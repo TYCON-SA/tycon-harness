@@ -26,7 +26,7 @@ obvious: as usual.
 - A technical term is explained the first time it appears.
 - Section headings only if the answer has distinct parts; for a pointed question, the direct answer.
 - Raw output of tests, scripts or reviews, and long tables, go to a file: the answer summarizes and
-  gives the path. **Never paste what already lives in a file.**
+  gives the path. **Never paste what already lives in a file** (`response-style-meter.js` measures the length).
 
 ## Subagents and notices
 

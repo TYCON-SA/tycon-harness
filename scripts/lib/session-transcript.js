@@ -258,6 +258,44 @@ function readTranscript(file, { io = fs } = {}) {
 }
 
 /**
+ * Los últimos `n` pasos de una sesión de Claude, leídos del final de su conversación (T-526, `coordination.js peek`):
+ * `[{ texto, at, corriendo }]`, del más viejo al más nuevo. `texto` es la acción en llano con lo que la nombra: de un
+ * comando o un agente su descripción (nunca el comando, que puede traer una clave), de un archivo su nombre. `corriendo`:
+ * el paso todavía no tiene resultado. Sin el archivo o sin pasos, `[]`; nunca escribe.
+ */
+function recentSteps(file, { n = 5 } = {}) {
+  let fd;
+  try { fd = fs.openSync(file, 'r'); } catch { return []; }
+  let lines;
+  try {
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, TAIL_BYTES);
+    const buf = Buffer.alloc(len);
+    if (len) fs.readSync(fd, buf, 0, len, size - len);
+    lines = wholeLines(buf.toString('utf8'), size > len, false);
+  } catch { return []; } finally { fs.closeSync(fd); }
+  const steps = [];
+  const done = new Set();
+  for (const line of lines) {
+    const d = parsed(line);
+    const content = d && d.message && Array.isArray(d.message.content) ? d.message.content : [];
+    if (d && d.type === 'user') for (const c of content) if (c && c.type === 'tool_result' && c.tool_use_id) done.add(c.tool_use_id);
+    if (!d || d.type !== 'assistant') continue;
+    for (const c of content) {
+      if (!c || c.type !== 'tool_use') continue;
+      const input = c.input && typeof c.input === 'object' ? c.input : {};
+      // de una herramienta externa (`mcp__<servidor>__<nombre>`) basta su nombre
+      const parts = [ACTIONS[c.name] || `Usar ${String(c.name || 'una herramienta').split('__').pop().slice(0, 40)}`];
+      const target = [input.file_path, input.notebook_path, input.path].find((v) => typeof v === 'string' && v);
+      if (typeof input.description === 'string' && input.description.trim()) parts.push(cut(oneLine(coverSecrets(input.description)), 80));
+      else if (target) parts.push(path.basename(target));
+      steps.push({ id: c.id, texto: parts.join(' · '), at: atOf(d) });
+    }
+  }
+  return steps.slice(-n).map((s) => ({ texto: s.texto, at: s.at, corriendo: !s.id || !done.has(s.id) }));
+}
+
+/**
  * El archivo de conversación de una sesión de Codex, por su id en el nombre, en las carpetas por día de los últimos
  * `days` días; null si no está. Sólo mira nombres: no abre ninguno.
  */
@@ -604,4 +642,4 @@ function readConversation(file, { coordinator, isCoordinator = false, background
   return out;
 }
 
-module.exports = { officeOf, peerOf, readTranscript, backgroundPendingIds, wholeLines, codexTranscript, peerMessagesSince, readConversation, coverSecrets, readSessionTokens, dayTokens, contextLimit, encargoOf, HEAD_BYTES, TAIL_BYTES, ENCARGO_MAX, FRASE_MAX };
+module.exports = { officeOf, peerOf, readTranscript, recentSteps, backgroundPendingIds, wholeLines, codexTranscript, peerMessagesSince, readConversation, coverSecrets, readSessionTokens, dayTokens, contextLimit, encargoOf, HEAD_BYTES, TAIL_BYTES, ENCARGO_MAX, FRASE_MAX };

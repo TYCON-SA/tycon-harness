@@ -27,7 +27,7 @@ chico o lo obvio: como siempre.
 - Títulos de sección sólo si la respuesta tiene partes distintas; para una pregunta puntual, la
   respuesta directa.
 - El resultado crudo de pruebas, scripts o revisiones, y las tablas largas, van a un archivo: la
-  respuesta resume y da la ruta. **Nunca se pega lo que ya vive en un archivo.**
+  respuesta resume y da la ruta. **Nunca se pega lo que ya vive en un archivo** (el largo lo mide `response-style-meter.js`).
 
 ## Subagentes y avisos
 

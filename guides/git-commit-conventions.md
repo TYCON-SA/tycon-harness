@@ -242,7 +242,7 @@ se trae ya pasó por su propio pedido. Lo que se resolvió a mano sí se juzga.
 
 ### Operaciones destructivas
 
-- `git push --force` a `main` o `master` → **nunca**, sin excepción. A `dev` o feature branch solo con consentimiento explícito del usuario.
+- `git push --force` a `main` o `master` → **nunca**, sin excepción (lo frena `scripts/hooks/safety-guard-pre.sh`). A `dev` o feature branch solo con consentimiento explícito del usuario.
 - `git reset --hard` sobre cambios no pusheados → preguntar primero, puede destruir trabajo.
 - `git checkout .` / `git restore .` masivo → mismo criterio.
 - `git branch -D` → preguntar antes.
@@ -265,7 +265,7 @@ Algunos repos del equipo tienen, de forma **permanente y esperada**, un working
 tree con docenas de archivos modificados / untracked que **NO se commitean**. Son
 artefactos locales (output de installers, skills auto-generadas, caches). El commit
 SIEMPRE es **selectivo**: `git add` de los archivos puntuales que tocaste, nunca
-`git add -A` / `git add .`.
+`git add -A` / `git add .`. En `~/.claude/agent-skills` lo frena `scripts/hooks/safety-guard-pre.sh` (GIT-C4).
 
 ### El clon de skills de una máquina en transición (`~/.claude/agent-skills` como carpeta real)
 

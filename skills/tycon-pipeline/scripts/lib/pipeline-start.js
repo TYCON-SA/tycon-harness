@@ -595,6 +595,18 @@ function computeStart(args) {
     return { ready: false, story_id: storyId, branch, pauses, ...faltasOut, actions_done: actions, ...(warnings.length ? { warnings } : {}), note: 'NADA mutado (salvo .gitignore idempotente). Resolvé las pausas y re-corré start.' };
   }
 
+  // PIPE-C1 (la base): una ejecución nueva fija su base en HEAD. Sobre un main viejo, todo lo que entre a main hasta
+  // que la rama lo traiga contaría como tocado (T-545: una base 5041 commits atrás, 1064 suites en el portón). Sin
+  // trabajo propio la rama se trae sola; con trabajo propio, se frena. Retomar la misma historia no mueve la base: para
+  // eso está `marker.js reanchor-base`. Después de las otras pausas: con cualquiera, nada cambia.
+  if (!propioDeEstaStory && !firstTimeGit) {
+    const sb = require('./stale-base.js').alArrancar(repo);
+    if (sb.accion === 'blocked') {
+      return { ready: false, story_id: storyId, branch, pauses: [{ id: 'PIPE-C1-base-vieja', detail: sb.texto }], ...faltasOut, actions_done: actions, ...(warnings.length ? { warnings } : {}), note: 'NADA mutado (salvo .gitignore idempotente). Resolvé la pausa y re-corré start.' };
+    }
+    if (sb.texto) actions.push(sb.texto);
+  }
+
   // el tamaño de la corrida y su tiempo estimado, ANTES de lanzar nada; quedan en el marcador.
   const sizeCls = computeRunSize({ story: storyPath, repo, runSize: args.runSize });
   const est = runSizeLib.estimate({ size: sizeCls.size, historyDir: path.join(stateDirOf(os.homedir()), 'timing-history') });

@@ -866,6 +866,15 @@ click. Mira cada 2 segundos y termina con una línea por novedad, y terminar la 
 Hay uno por máquina, y sin coordinadora confirmada sale enseguida. Si no está corriendo, el aviso de cada turno lo dice
 con el comando. `coordination.js status` muestra las «Trabadas» y las «Cerradas por Claude Code».
 
+### Preguntarle a una sesión en qué está, sin interrumpirla
+
+`node "<arnés>/scripts/tools/coordination.js" peek <nombre o principio de su id>` (con `--json`, en datos) dice en qué
+está una sesión sin escribirle: un mensaje la despierta o le llega al terminar el paso, y la saca de lo que hacía. Junta
+lo que ya anotan otros: su nota de «en qué estoy» (`marker.js doing`) con su edad y su hora de fin, si espera un permiso
+o una respuesta, su encargo, lo último que dijo y sus últimos pasos, con el que todavía no terminó marcado «corriendo».
+Si la nota quedó vieja frente a lo que viene haciendo, lo dice. De un comando muestra su descripción, nunca el comando.
+No escribe nada: ni en el buzón de la oficina, ni en su estado, ni en su conversación (T-526, `scripts/lib/session-peek.js`).
+
 ### El permiso de una sesión de fondo, como cuadro
 
 Con la lista encendida, una coordinadora confirmada y viva y su `owner-wait` corriendo, **el permiso que pide una sesión de
