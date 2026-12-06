@@ -1245,6 +1245,8 @@ function cmdClear(rest = []) {
       // Las firmas de la corrida, del registro común: las de sus sesiones entre el arranque y este cierre. Que falle no
       // frena el archivo: queda `no_medido` con su motivo.
       dump.firmas = firmasDelVolcado(dump);
+      // T-520: requisito, plan y revisores para el sitio (nunca lanza)
+      dump.historia = require('./story-trail.js').historiaDelVolcado(marker);
       const safeStory = String(marker.storyId).replace(/[^\w.-]/g, '_');
       const ts = nowIso().replace(/[:.]/g, '').slice(0, 15);
       // 1) Historia global (sobrevive aunque el repo no exista).
