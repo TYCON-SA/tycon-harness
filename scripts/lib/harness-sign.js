@@ -300,8 +300,7 @@ function sign({ id, reason = '', request = null, commit = false, target = null, 
   if (t.windows && t.enVentana && !t.enVentana()) {
     // el proceso de afuera no firma nada: sale con el código de la ventana, donde el comando corre otra vez entero
     const v = t.abrir({ programa: process.execPath, script: argv[0], args: argv.slice(1), titulo: 'Firma de la emergencia' });
-    if (v.estado === 'vencida') return no(1, `harness sign: la ventana venció a los ${v.tope} s sin firmar`);
-    if (v.estado !== 'cerrada') return no(1, `harness sign: no pude abrir la ventana para firmar (${v.motivo})`);
+    if (v.estado !== 'cerrada') return no(1, `harness sign: ${require(path.join(LIB, 'runtime-waiver.js')).porQueNoFirmoLaVentana(v)}`);
     return { code: v.codigo === 0 ? 0 : (v.codigo || 1), lines: [v.codigo === 0 ? '✅ firmado en la ventana nueva' : 'harness sign: no se firmó en la ventana nueva'] };
   }
   if (t.windows && t.dentro) t.dentro();
@@ -379,8 +378,7 @@ function acknowledge({ session, seal, text, tty, origen, arbol, pid = process.pi
   const t = tty || ttyDeVerdad();
   if (t.windows && t.enVentana && !t.enVentana()) {
     const v = t.abrir({ programa: process.execPath, script: argv[0], args: argv.slice(1), titulo: 'Constancia en la terminal' });
-    if (v.estado === 'vencida') return no(1, `harness sign acknowledge: la ventana venció a los ${v.tope} s sin firmar`);
-    if (v.estado !== 'cerrada') return no(1, `harness sign acknowledge: no pude abrir la ventana para firmar (${v.motivo})`);
+    if (v.estado !== 'cerrada') return no(1, `harness sign acknowledge: ${require(path.join(LIB, 'runtime-waiver.js')).porQueNoFirmoLaVentana(v)}`);
     return { code: v.codigo === 0 ? 0 : (v.codigo || 1), lines: [v.codigo === 0 ? '✅ constancia anotada en la ventana nueva' : 'harness sign acknowledge: no se firmó en la ventana nueva'] };
   }
   if (t.windows && t.dentro) t.dentro();
