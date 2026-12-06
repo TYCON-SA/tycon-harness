@@ -238,9 +238,12 @@ first time and then edits in place. It finds it by the run's hidden marker, whic
 (`statusMarker(key)` in the contract); it only edits one with that marker written by the same account, and leaves it
 alone when the text is the same. A comment list that was not read in full is `no_medido`: with it, it would create
 another. The run's writer calls it in the background (`skills/tycon-pipeline/scripts/lib/status-comment-writer.js`); a
-`no` never stops the run. Today: GitHub on the pull request and the issue; Azure DevOps on the pull request (a thread
-born closed, so it does not block completion). Pending: the Azure DevOps work item (its comment is stored as HTML and
-keeping the marker was not measured), GitLab and ClickUp.
+`no` never stops the run. Today: GitHub and GitLab on the pull request and the issue; Azure DevOps on the pull request
+(a thread born closed, so it does not block completion) and on the work item; ClickUp on the task. The Azure DevOps work
+item stores sanitized HTML and ClickUp stores plain text: there the marker is visible (the contract's `statusToken`, a
+small line at the bottom) and is found with `hasStatusMark`, because an HTML comment is either removed or shown as
+text. `pipeline.status_comment: off` in the organization's configuration turns it off, or `TYCON_STATUS_COMMENT=0` in
+one session.
 
 `change-request.open` has its own shape (the contract's `openProblem`): branches without disguised options or `..`, a
 text that does not start with `-` or `@`. The layer validates it before calling the connector. If the platform has no

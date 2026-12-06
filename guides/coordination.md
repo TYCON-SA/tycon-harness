@@ -866,6 +866,15 @@ click. Mira cada 2 segundos y termina con una línea por novedad, y terminar la 
 Hay uno por máquina, y sin coordinadora confirmada sale enseguida. Si no está corriendo, el aviso de cada turno lo dice
 con el comando. `coordination.js status` muestra las «Trabadas» y las «Cerradas por Claude Code».
 
+### Preguntarle a una sesión en qué está, sin interrumpirla
+
+`node "<arnés>/scripts/tools/coordination.js" peek <nombre o principio de su id>` (con `--json`, en datos) dice en qué
+está una sesión sin escribirle: un mensaje la despierta o le llega al terminar el paso, y la saca de lo que hacía. Junta
+lo que ya anotan otros: su nota de «en qué estoy» (`marker.js doing`) con su edad y su hora de fin, si espera un permiso
+o una respuesta, su encargo, lo último que dijo y sus últimos pasos, con el que todavía no terminó marcado «corriendo».
+Si la nota quedó vieja frente a lo que viene haciendo, lo dice. De un comando muestra su descripción, nunca el comando.
+No escribe nada: ni en el buzón de la oficina, ni en su estado, ni en su conversación (T-526, `scripts/lib/session-peek.js`).
+
 ### El permiso de una sesión de fondo, como cuadro
 
 Con la lista encendida, una coordinadora confirmada y viva y su `owner-wait` corriendo, **el permiso que pide una sesión de
@@ -1172,6 +1181,37 @@ que firma el dueño. Ninguna de las dos pide firma: la marca no autoriza nada. P
 
 La hora prometida de un arreglo rápido la anota su sesión con `marker.js adhoc until HH:MM`. La oficina y `/wip` la
 muestran como su fin, y miden el atraso contra ella; sin hora, dicen «sin hora estimada».
+
+## El tablero en el sitio
+
+Con el sitio de la organización (`site.url`), la clave de la máquina aprobada y un sitio que ya tiene tablero, el tablero
+vive en el sitio: `board.js` manda cada cambio al sitio, firmado con la clave de la máquina, y todas las máquinas ven el
+mismo. Los comandos son los mismos. Sin sitio, con la clave sin aprobar o con un sitio de una versión vieja, `board.js`
+sigue con el tablero de la máquina, como siempre.
+
+**Pasar el tablero al sitio, una vez.** La máquina que tiene el tablero de hoy corre `board.js migrate-to-site`. Sube el
+tablero, los números, las fotos y los hechos, en partes; el sitio los arma aparte, la máquina compara las filas y el
+contador, y recién ahí el sitio lo toma. Si algo no coincide o se corta, el sitio sigue sin tablero y se repite desde el
+principio. Una fila que el sitio no acepta frena todo antes de mandar nada, con la fila y el motivo. Si el sitio ya tiene
+tablero, no se pisa: dice quién lo migró y cuándo. El tablero de la máquina queda como estaba, con una copia en
+`board-backups/` y la marca en `tablero-migrado.json`. Si el sitio pierde el tablero, se vuelve a subir desde la copia
+del sitio que guardó cualquier máquina: `board.js migrate-to-site --from-copy` (el contador nunca baja).
+
+**Lo que queda en la máquina.** La última lectura del sitio queda en `coordination/tablero-sitio.json`: de ahí leen la
+oficina, `coordination.js` y los demás. El tablero local (`tablero.json`) no se escribe más.
+
+**Sin red.** Un cambio que no llega al sitio va a la cola, `coordination/tablero-cola.jsonl`, y sale solo cuando vuelve
+la red: con el próximo comando de `board.js` o con el reloj de la oficina, cada minuto. Una fila nueva sin red se llama
+`pendiente-1`, `pendiente-2`… hasta que el sitio le da su `T-n`; con ese nombre se la puede cambiar o cerrar mientras
+tanto, y el nombre sigue valiendo 7 días después de salir. Un cambio de más de 23 h no se manda: queda rechazado.
+`save`, `restore`, `backups` y `photo` necesitan el sitio y no van a la cola.
+
+**La cola trabada.** Si el sitio rechaza un cambio, o la fila cambió desde que la viste (un choque), ese cambio queda en
+la cola marcado, y los que vienen detrás sobre la misma fila esperan con él. `board.js check` dice cuántos hay.
+`board.js queue` los lista con su número y su motivo, y `board.js queue drop <n>` saca uno y los suyos.
+
+**Lo que no se puede.** Un comando que el sitio no sabe hacer (como `set-meta`) sale con «el tablero vive en el sitio».
+Para cambiar algo más: `board.js export --to <archivo>`, editarlo y `board.js save --from <archivo>`.
 
 ## Las reglas del día a día
 

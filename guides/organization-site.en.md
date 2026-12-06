@@ -386,7 +386,7 @@ site runs. Below, the night dashboard cards, grouped by their questions (see «T
 
 The night dashboard measures the harness and the projects in six questions. The site shows those cards in their tab,
 with the same number as the dashboard. Harness groups its own by question: four of the six, because the cards of the other
-two are in Projects and Runs, in a grid above their table. There are 29 (19 in Harness, 7 in Projects and 3 in Runs), all of
+two are in Projects and Runs, in a grid above their table. There are 30 (20 in Harness, 7 in Projects and 3 in Runs), all of
 them about the organization: only maintainers see them. A person sees their tabs as before.
 
 **In Harness:**
@@ -407,6 +407,7 @@ them about the organization: only maintainers see them. A person sees their tabs
 - **Escapes concentrated in a single rule** (`escapes_regla_dominante`). Whether what escapes the controls comes almost entirely from a single rule.
 - **Rules that are candidates for retirement: tested, never found anything** (`reglas_candidatas`). Rules that can turn red but never found anything, despite plenty of mileage.
 - **Rules the test bench actually tested** (`reglas_probadas`). A rule without a test that forces it to fire is not judged: it shows as "not tested", never as a candidate.
+- **Reviewers worth a second look: they stop little and cost a lot** (`revisores_costo_beneficio`). How many reviewers almost never see what they flag get fixed and spend many tokens per launch: the mark only proposes keeping them for critical changes; a person decides.
 - **Commits per lane: pipeline, declared shortcut or none** (`carriles`). How many commits went through the pipeline, how many through a declared shortcut and how many through none.
 - **Machines with an active rollback: they do not update on their own** (`vueltas_atras`). How many machines undid an update and hold it back until a later version comes out.
 - **Machines with the production guard outside today's origin** (`origen_freno`). How many machines have the production guard installed from the old origin or another one. With none left, the installer stops accepting the old one.
@@ -1079,7 +1080,10 @@ be, to copy it and open the request by hand.
   wait for a person. With the cut, the wait doesn't carry the conversation into every turn: the new session starts with
   a notice that says which run to resume. It is never offered with a reviewer, the adversarial pass or the plan review
   in flight. Empty means `off`: the run stays in the same session. A machine overrides it with `TYCON_PIPELINE_CUT`. It
-  lives in `team-profile.json` → `pipeline.cut_session`.
+  lives in `team-profile.json` → `pipeline.cut_session`. And whether the run writes its live comment (the steps and each
+  criterion) on the change request and on the story's work item, one comment edited in place. Empty means `on`; `off`
+  turns it off on every machine of the organization. A session turns it off for itself with `TYCON_STATUS_COMMENT=0`.
+  It lives in `team-profile.json` → `pipeline.status_comment`.
 - **Integrations**: which services each machine uses (the time clock, the memory, the mailbox, the
   night, the CodeGraph code index); a machine can turn one off for itself. With CodeGraph on, the installer sets it up
   for each dev and the harness warns when a machine lacks it. It lives in `team-profile.json`, in the profile repo. A

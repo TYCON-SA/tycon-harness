@@ -3977,14 +3977,15 @@ function close(opts = {}) {
   const unknown = [];
   // sólo una quieta: `shell` es un comando corriendo, y un estado que no se conoce tampoco es estar quieta
   if (s.alive && s.status !== 'idle') missing.push(`está trabajando (${oneLine(s.status) || 'sin estado'})`);
-  // la sesión viva que arrancó después en su misma carpeta: si la carpeta es un puesto fijo, lo heredó. Sin una así, la
-  // que arrancó antes y está ahí ahora: puede haber llegado al puesto después de la suelta (lo dice el registro)
+  // la primera sesión que arrancó después en su misma carpeta, viva o ya terminada: si la carpeta es un puesto fijo, lo
+  // heredó, y desde que llegó nada de ahí es de la que cierra, aunque después haya pasado a una tercera (T-541). Sin una
+  // así, la viva que arrancó antes y está ahí ahora: puede haber llegado al puesto después de la suelta (lo dice el registro)
   const real = realDir;
-  const others = s.cwd && Number.isFinite(s.startedAt)
-    ? [...sessions.entries()].filter(([o, x]) => o !== sid && x.alive && x.cwd && Number.isFinite(x.startedAt) && real(x.cwd) === real(s.cwd)).map(([, x]) => x)
+  const sameDir = s.cwd && Number.isFinite(s.startedAt)
+    ? [...sessions.entries()].filter(([o, x]) => o !== sid && x.cwd && Number.isFinite(x.startedAt) && real(x.cwd) === real(s.cwd)).map(([, x]) => x)
     : [];
-  const heir = others.filter((x) => x.startedAt > s.startedAt).sort((a, b) => a.startedAt - b.startedAt)[0]
-    || others.sort((a, b) => b.startedAt - a.startedAt)[0] || null;
+  const heir = sameDir.filter((x) => x.startedAt > s.startedAt).sort((a, b) => a.startedAt - b.startedAt)[0]
+    || sameDir.filter((x) => x.alive).sort((a, b) => b.startedAt - a.startedAt)[0] || null;
   let folder = s.cwd ? folderGaps(s.cwd, { home, env, arnes: opts.arnes, startedAt: s.startedAt, heir }) : { missing: [], unknown: ['no anotó su carpeta: no puedo mirarla'] };
   // una sesión que ya no corre y cuya carpeta se borró no tiene nada que dejar ahí: se cierra igual, y se dice
   const sinCarpeta = folder.gone && !s.alive;
@@ -4328,6 +4329,13 @@ function main(argv) {
     const s = status({ ...base, ...STATUS_READS });
     process.stdout.write(f.json ? `${JSON.stringify(s, null, 2)}\n` : `${statusText(s)}\n`);
     return 0;
+  }
+  if (cmd === 'peek') {
+    // T-526: en qué está una sesión, sin escribirle (scripts/lib/session-peek.js)
+    const P = require(path.join(__dirname, '..', 'lib', 'session-peek.js'));
+    const r = P.peek({ home: require('os').homedir(), query: f.rest.join(' ') });
+    process.stdout.write(f.json ? `${JSON.stringify(r, null, 2)}\n` : `${P.peekText(r)}\n`);
+    return r.problem ? 1 : 0;
   }
   if (cmd === 'coordinate') {
     const r = coordinate(base);

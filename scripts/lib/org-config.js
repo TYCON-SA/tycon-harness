@@ -82,9 +82,10 @@ const SECCIONES = Object.freeze([
   // lo que la máquina limpia sola y cuándo avisa que el disco se llena (maintenance). Con el orden de siempre: la
   // variable o la configuración de una máquina pisan al perfil, porque cuánto aguanta depende de la máquina
   Object.freeze({ id: 'mantenimiento', titulo: 'Lo que la máquina limpia sola', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['maintenance'], rutas: Object.freeze(['maintenance.worktree_idle_hours', 'maintenance.temp_days', 'maintenance.disk_warn_percent']), idCorto: 'profile', necesita: ['maintenance'] }),
-  // el pipeline: si una ejecución ofrece cortar la sesión en sus puntos de control (pipeline.cut_session). Con el orden
+  // el pipeline: si una ejecución ofrece cortar la sesión en sus puntos de control (pipeline.cut_session) y si escribe su
+  // comentario vivo en el pedido y la tarjeta (pipeline.status_comment). Con el orden
   // de siempre: la variable o la máquina ganan al perfil
-  Object.freeze({ id: 'pipeline', titulo: 'El pipeline', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['pipeline'], rutas: Object.freeze(['pipeline.cut_session']), idCorto: 'profile', necesita: ['pipeline'] }),
+  Object.freeze({ id: 'pipeline', titulo: 'El pipeline', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['pipeline'], rutas: Object.freeze(['pipeline.cut_session', 'pipeline.status_comment']), idCorto: 'profile', necesita: ['pipeline'] }),
   // cómo se pone al día el freno de producción de cada máquina (guard.update): con la contraseña de su persona
   // o solo, con la versión publicada; vale sólo desde el perfil, y cada máquina instala el permiso con su contraseña
   Object.freeze({ id: 'frenoProduccion', titulo: 'Cómo se actualiza el freno de producción', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['guard'], rutas: Object.freeze(['guard.update']), idCorto: 'profile', necesita: ['guard'] }),
@@ -460,10 +461,12 @@ const PULL_REQUESTS_SINCE = '2026.11.20.99';
  */
 const MAINTENANCE_SINCE = '2026.11.24.99';
 /**
- * 🔴 La primera versión del arnés cuyo lector conoce `pipeline` en el perfil del equipo (`pipeline.cut_session`, el corte
- * de la sesión en los puntos de control). Provisoria hasta la etiqueta del merge que la trae, como MAINTENANCE_SINCE.
+ * 🔴 La primera versión del arnés cuyo lector conoce `pipeline` en el perfil del equipo con sus dos claves
+ * (`pipeline.cut_session`, el corte de la sesión en los puntos de control, y `pipeline.status_comment`, el comentario
+ * vivo de la ejecución, T-539): una anterior rechazaría el perfil entero por la clave que no conoce. Provisoria hasta la
+ * etiqueta del merge que trae la segunda, como MAINTENANCE_SINCE.
  */
-const PIPELINE_SINCE = '2026.12.04.99';
+const PIPELINE_SINCE = '2026.12.05.99';
 /**
  * 🔴 La primera versión del arnés cuyo lector conoce `engram` y `context_budget` en el perfil del equipo (el proyecto
  * global de engram y las preferencias del medidor de contexto, T-410). Provisoria hasta la etiqueta del merge que la
@@ -3208,11 +3211,13 @@ ${trabajandoJs}
     box.appendChild(el('p', { class: 'muted', text: T('pantalla.mantenimientoAyuda') }));
     return box;
   }
-  // el corte de la sesión en los puntos de control: «sin declarar» saca la clave y vale off, el de fábrica
+  // el corte de la sesión en los puntos de control: «sin declarar» saca la clave y vale off, el de fábrica; el comentario
+  // vivo de la ejecución: «sin declarar» vale on, el de fábrica
   function editorPipeline(s, d, pr) {
     var p = d.pipeline || {};
     var box = el('div', { class: 'pila' },
-      selector(T('pantalla.pipelineCorte'), p.cut_session, [['', T('pantalla.pipelineCorteSinDeclarar')], ['off', T('pantalla.pipelineCorteOff')], ['on', T('pantalla.pipelineCorteOn')]], function (v) { hoja(d, 'pipeline', 'cut_session', v); }, 'pipeline.cut_session', pr));
+      selector(T('pantalla.pipelineCorte'), p.cut_session, [['', T('pantalla.pipelineCorteSinDeclarar')], ['off', T('pantalla.pipelineCorteOff')], ['on', T('pantalla.pipelineCorteOn')]], function (v) { hoja(d, 'pipeline', 'cut_session', v); }, 'pipeline.cut_session', pr),
+      selector(T('pantalla.pipelineComentario'), p.status_comment, [['', T('pantalla.pipelineComentarioSinDeclarar')], ['on', T('pantalla.pipelineComentarioOn')], ['off', T('pantalla.pipelineComentarioOff')]], function (v) { hoja(d, 'pipeline', 'status_comment', v); }, 'pipeline.status_comment', pr));
     box.appendChild(el('p', { class: 'muted', text: T('pantalla.pipelineAyuda') }));
     return box;
   }

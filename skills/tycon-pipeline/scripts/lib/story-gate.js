@@ -148,8 +148,9 @@ const cupoDelCarril = (adhoc, defecto = DEFAULT_ADHOC_MAX_FILES) => (Number.isFi
 // PowerShell; una firma se imprime con la ruta absoluta (signatureCommand), porque la forma de la firma exige un literal
 const MARKER_REL = pipelineRel('scripts/marker.js');
 const MARKER_JS = homePath(MARKER_REL);
-// el tablero de la oficina, en la carpeta de estado: lo escribe sólo su comando
-const BOARD_FILE = /(^|[\\/])coordination[\\/]tablero\.json$/;
+// el tablero de la oficina, en la carpeta de estado: lo escribe sólo su comando. Con el tablero en el sitio (historia
+// 8.341), también la copia del sitio, la cola sin red y los nombres de los pendientes
+const BOARD_FILE = /(^|[\\/])coordination[\\/]tablero(-sitio\.json|-cola\.jsonl|-cola-nombres\.json|\.json)$/;
 const BOARD_JS = homePath('.tycon/harness/scripts/tools/office/board.js');
 
 function norm(p) {
@@ -806,6 +807,8 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  evidencia: escribirla es eximirse solo. Si un criterio no se puede probar en vivo, pedile la firma a la persona.',
       // con un merge en curso, por qué la escritura no es la unión de las dos puntas (lib/waiver-merge-union.js)
       r.union ? `  Con un merge en curso pasa sólo la unión de los renglones firmados de las dos puntas, y ésta ${r.union}.` : '',
+      '  Cómo seguir: si chocó un merge en este archivo, escribí la unión de las dos puntas con la herramienta de edición',
+      '  (Write o Edit, que la verifica) o corré `node scripts/tools/catch-up-main.js --repo <repo>`; si no, pedile la firma.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'run-approvals') {

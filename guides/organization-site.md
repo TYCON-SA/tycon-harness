@@ -389,7 +389,7 @@ fichas del tablero»).
 
 El tablero de la noche mide el arnés y los proyectos en seis preguntas. El sitio muestra esas fichas en su pestaña, con
 el mismo número que el tablero. Arnés agrupa las suyas por pregunta: son cuatro de las seis, porque las fichas de las otras
-dos están en Proyectos y en Ejecuciones, en una grilla arriba de su tabla. Son 29 (19 en Arnés, 7 en Proyectos y 3 en
+dos están en Proyectos y en Ejecuciones, en una grilla arriba de su tabla. Son 30 (20 en Arnés, 7 en Proyectos y 3 en
 Ejecuciones), todas de la organización: sólo las ve quien mantiene. Una persona ve sus pestañas como antes.
 
 **En Arnés:**
@@ -410,6 +410,7 @@ Ejecuciones), todas de la organización: sólo las ve quien mantiene. Una person
 - **Escapes concentrados en una sola regla** (`escapes_regla_dominante`). Si lo que se escapa de los controles viene casi todo de una sola regla.
 - **Reglas candidatas a retiro: probadas, que nunca encontraron nada** (`reglas_candidatas`). Reglas que saben ponerse rojas y nunca encontraron nada con recorrido de sobra.
 - **Reglas que el banco de pruebas probó de verdad** (`reglas_probadas`). Una regla sin prueba que la obligue a marcar no se juzga: sale «sin probar», nunca candidata.
+- **Revisores para revisar: frenan poco y cuestan mucho** (`revisores_costo_beneficio`). Cuántos revisores casi nunca ven arreglado lo que avisan y gastan muchos tokens por lanzamiento: la marca sólo propone dejarlos para los cambios críticos; decide una persona.
 - **Commits por carril: pipeline, atajo declarado o ninguno** (`carriles`). Cuántos commits pasaron por el pipeline, cuántos por un atajo declarado y cuántos por ninguno.
 - **Máquinas con una vuelta atrás vigente: no se actualizan solas** (`vueltas_atras`). Cuántas máquinas deshicieron una actualización y la retienen hasta que sale una versión posterior.
 - **Máquinas con el freno de producción fuera del origen de hoy** (`origen_freno`). Cuántas máquinas tienen el freno de producción instalado desde el origen viejo o desde otro. Con ninguna, el instalador deja de aceptar el viejo.
@@ -1055,7 +1056,10 @@ lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano
   esperan a una persona. Con el corte, la espera no arrastra la conversación a cada turno: la sesión nueva arranca con
   un aviso que dice qué ejecución retomar. Nunca se ofrece con un revisor, el pase adversarial o la revisión del plan en
   vuelo. Sin valor, `off`: la ejecución sigue en la misma sesión. Una máquina lo pisa con `TYCON_PIPELINE_CUT`. Queda en
-  `team-profile.json` → `pipeline.cut_session`.
+  `team-profile.json` → `pipeline.cut_session`. Y si la ejecución escribe su comentario vivo (los pasos y cada criterio)
+  en el pedido de cambio y en la tarjeta de la historia, uno solo que se edita en el lugar. Sin valor, `on`; con `off`
+  no comenta en ninguna máquina de la organización. Una sesión lo apaga para ella con `TYCON_STATUS_COMMENT=0`. Queda en
+  `team-profile.json` → `pipeline.status_comment`.
 - **Integraciones**: qué servicios usa cada máquina (el reloj de horas, la memoria, el buzón, la noche, el índice de
   código de CodeGraph); una máquina puede apagar una para ella sola. Con CodeGraph prendido, el instalador se lo instala
   a cada dev y el arnés avisa si una máquina no lo tiene. Queda en `team-profile.json`, en el repo del perfil. Lo

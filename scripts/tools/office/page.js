@@ -62,7 +62,7 @@ const EN={
   "coordina":"coordinates",
   // lo que espera una sesión, como lo dicen las ejecuciones
   "el plan espera tu firma":"the plan waits for your signature","Espera su turno para entrar":"Waits for its turn to merge",
-  "Libre":"Free","Coordinando":"Coordinating","Inactiva":"Inactive","Terminado, falta cerrar":"Done, still to close","Pasada de la hora":"Past its time","En hora":"On time",
+  "Libre":"Free","Coordinando":"Coordinating","Inactiva":"Inactive","Terminado, falta cerrar":"Done, still to close","Pasada de la hora":"Past its time","Atrasada":"Behind","En hora":"On time",
   "Agentes de IA":"AI agents","Pendientes":"Pending","Cómo viene":"How it is going","Pendientes por día":"Pending per day","tocá para ver el detalle":"tap to see the detail","TU FIRMA":"SIGN","PARADA":"STOPPED",
   "A medio camino":"Halfway","Camino corto":"Short path","Cargando las oficinas…":"Loading the offices…","Con la coordinadora":"With the coordinator","Con las sesiones":"With the sessions",
   "Con quién":"With whom","Con qué sesión":"With which session","Con vos":"With you","De la historia":"From the story","Detalle de la sesión":"Session detail","Detalle de la tarjeta":"Card detail",
@@ -148,7 +148,7 @@ const PATRONES_EN=[
   [/^La (T-\d+|\d+) no está en el tablero\.$/,"$1 is not on the board."],[/^(⌘|Ctrl) \+ rueda para acercar$/,"$1 + wheel to zoom"],
   [/^Y (\d+) sesión\(es\) más: están en las tarjetas de abajo\.$/,"And $1 more session(s): they are in the cards below."],[/^(\d+) s\.$/,"$1 s."],
   // las de la foto
-  [/^\+(.+) tarde$/,"+$1 late"],[/^(\d.*) antes$/,"$1 early"],[/^estaba para (.+)$/,"was due $1"],[/^desde las (.+)$/,"since $1"],[/^parada desde las (.+)$/,"stopped since $1"],
+  [/^\+(.+) tarde$/,"+$1 late"],[/^(\d.*) antes$/,"$1 early"],[/^estaba para (.+)$/,"was due $1"],[/^desde las (.+)$/,"since $1"],[/^venció la espera «(.+)» \(anotada el (.+)\)$/,"its wait for «$1» expired (noted on $2)"],[/^parada desde las (.+)$/,"stopped since $1"],
   [/^Sin novedades desde las (.+)$/,"No news since $1"],[/^la anotó a las (.+)$/,"noted at $1"],[/^recalculada al pasar a (.+)$/,"recalculated on moving to $1"],[/^Va por el paso «(.+)»\.$/,"On the step «$1»."],
   [/^espera (\d+) tareas de fondo$/,"waits for $1 background tasks"],[/^(\d+) esperan entrar$/,"$1 waiting to merge"],[/^(\d+) esperan tu firma$/,"$1 waiting for your signature"],[/^(\d+) pasaron su hora$/,"$1 past their time"],
   [/^(\d+) terminados hoy$/,"$1 done today"],[/^(\d+) a medio camino$/,"$1 halfway"],[/^(\d+) sin hora$/,"$1 without a time"],[/^(\d+) con hora$/,"$1 with a time"],[/^(\d+) no se pudieron leer$/,"$1 could not be read"],
@@ -235,8 +235,10 @@ const finTxt=a=>a.fin||null;
 // el pie de «Las sesiones» explica «Prometido» y el color de la diferencia: sólo sale si alguna sesión muestra uno
 const conPrometido=lista=>(lista||[]).some(a=>!!(a&&(a.estimadaIso||(finTxt(a)&&finTxt(a).dif))));
 // los pendientes: cinco columnas siempre, del estado real y del tablero de la coordinadora. Todo va como texto, nunca como HTML
-// cómo va una tarjeta de «En curso», de lo que ya dice su hora: lo calcula la oficina, con su margen de 15 minutos. Sin hora, nada
-function estadoDeHora(i){const h=i.hora||"";if(i.espera||/^espera\b|parada/.test(h))return ["Esperando","#d19a00"];if(/tarde|se pasó|estaba para/.test(h))return ["Pasada de la hora","#e5534b"];if(/en hora|antes$/.test(h))return ["En hora","#2fa866"];return null}
+// cómo va una tarjeta de «En curso», de lo que ya dice su hora: lo calcula la oficina, con su margen de 15 minutos. Sin hora, nada.
+// «Pasada de la hora» es sólo la que pasó el pronóstico de su paso; la que va en hora en su paso pero tarde contra lo
+// prometido al arrancar, que puede ser de ayer, va «Atrasada»
+function estadoDeHora(i){const h=i.hora||"";if(i.espera||/^espera\b|parada/.test(h))return ["Esperando","#d19a00"];if(/se pasó|estaba para/.test(h))return ["Pasada de la hora","#e5534b"];if(/tarde$/.test(h))return ["Atrasada","#d19a00"];if(/en hora|antes$/.test(h))return ["En hora","#2fa866"];return null}
 // la línea plegada de las historias de tus proyectos en «Sin sesión»: lo abierto sigue abierto con cada foto nueva
 const historiasAbiertas=new Set();
 function renderBoard(){const body=document.getElementById(renderBoard.destino||"boardBody"),k=DATA.kanban,t=DATA.tablero,KC={firma:"#ffa53d",curso:"#5aa9ff",entrando:"#a59fc4",sinEmpezar:"#9aa3a0",hechos:"#3ddc84"};body.replaceChildren();

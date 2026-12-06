@@ -546,6 +546,10 @@
     },
     "_vocabularies": "Las listas CERRADAS con que el recolector proyecta cada hallazgo; lo que no está sale «otro» y se cuenta. Medidas sobre 732 hallazgos reales el 2026-09-16 (ya había un valor fuera: severity «robustness»). La de gravedad es la MISMA que reductor.metricas.hallazgos_por_gravedad.valores: un caso de collect-findings.test.sh (T13) exige que coincidan.",
     "max_findings_days": 3,
+    "exit_min_runs": 20,
+    "exit_max_applied_pct": 10,
+    "exit_min_tokens_median": 50000,
+    "_exit": "story 2.80 (D4, decidido por el dueño el 2026-12-05, antes de mirar la tabla): la tabla por revisor marca «proponer: sólo en cambios críticos (7.56)» al revisor con al menos 20 corridas en la ventana, menos del 10 % de sus hallazgos aplicados y una mediana de 50 000 tokens o más por lanzamiento. 20 corridas es el mismo recorrido mínimo de threshold_opportunities; el 10 % y los 50 000 tokens son los de la ficha de la revisión externa (medido el 5/12: lo aplicado va del 58 % al 96 % y la mediana de tokens, de 37 000 a 64 000, así que hoy no se marca a nadie). La marca sólo propone: no apaga, no mueve ni reconfigura un revisor; decide una persona. Sin uno de los tres, la propuesta sale «no medido» y la poda mide igual.",
     "_max_days": "Una serie de hallazgos más vieja que esto no cuenta como medida (el recolector dejó de correr, o se apagó): ni la subida la declara medida ni el cruce la suma. 3 días, igual que el atraso del reductor."
   }
 }

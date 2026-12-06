@@ -57,6 +57,12 @@
       "requiere": []
     },
     {
+      "__nota": "el censo de reglas escritas que nada hace cumplir (scripts/tools/unenforced-rules.js): cuenta los «nunca» y «siempre» de las guías y los CLAUDE.md, y ve sólo los controles que existen. Arneses de juguete y una pasada sobre el árbol; un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/unenforced-rules.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el banco no deja pasar un freno que para sin decir cómo seguir: un callejón nuevo es rojo, la deuda de antes (way-forward-debt.json) sólo se achica. Corre el banco con casos de juguete; segundos.",
       "raiz": "arnes",
       "ruta": "tests/bench-way-forward.test.js",
@@ -767,6 +773,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-514: la revisión del plan converge. Cada hallazgo lleva un número estable entre vueltas de la misma historia, la vuelta siguiente dice cuáles quedaron resueltos, cuáles siguen y cuáles son nuevos, y a la 3.ª vuelta con hallazgos nuevos propone partir la historia en vez de otra vuelta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-review-convergence.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "una sesión no queda quieta esperando a una coordinadora que no atiende: si la designada no vive, la revisión del plan la lanza la sesión; si vive y no toma el pedido que le anota el arnés en plan_review.coordinator_wait_minutes, también, y la coordinadora lo ve en su aviso. Una revisión suya en curso cuenta como tomada y cada relanzamiento tiene su propio plazo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-review-wait.test.js",
@@ -860,6 +872,12 @@
       "__nota": "T-518: el commit de una ejecución lleva su historia, su ejecución y el nivel del modelo, sacados del marcador; sin ellas el freno del commit frena y dice el comando exacto que las agrega; sin ejecución no agrega ni frena; en el camino rápido sólo avisa.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/commit-trailers.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-545: la base de una ejecución no queda en un main viejo: start trae main solo sin trabajo propio o frena con el comando, y marker.js reanchor-base mueve la base de una ejecución empezada a la bifurcación con main, sólo hacia adelante.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/stale-base.test.js",
       "requiere": []
     },
     {
@@ -2998,6 +3016,18 @@
       "requiere": []
     },
     {
+      "__nota": "board.js contra el tablero del sitio: la elección sitio o local, la copia, la cola sin red, los choques y los hechos de la oficina (historia 8.341).",
+      "raiz": "arnes",
+      "ruta": "tests/office-board-remote.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la migración del tablero de una máquina al sitio, en partes de menos de 64 KB (historia 8.341).",
+      "raiz": "arnes",
+      "ruta": "tests/office-board-migrate.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "con el tablero en el sitio, la foto de cada máquina sale sin sus filas y el tablero se dibuja una vez (historia 8.342): la oficina local junta los dos, Oficinas lo recibe aparte.",
       "raiz": "arnes",
       "ruta": "tests/office-shared-board-view.test.js",
@@ -3108,6 +3138,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/session-peek.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/office-site-link.test.js",
       "requiere": []
     },
@@ -3186,6 +3221,16 @@
     {
       "raiz": "arnes",
       "ruta": "tests/coordination-notice.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/fails-on-base.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/coordination-close-heir.test.js",
       "requiere": []
     },
     {
@@ -4252,6 +4297,12 @@
       "__nota": "el perfil por modelo (scripts/lib/control-profile.js): una preferencia firmada y relajada para un perfil deja de frenar sólo para sus modelos; exigencia, sin modelo, sin firmar o vencida, todo prendido. Con el freno de un pedido por repo y un az de mentira. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/control-profile.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-543: el modo sombra de los frenos nuevos (scripts/lib/shadow-mode.js). En sombra, un freno nuevo anota sin frenar; sin entrada en el perfil o con una mala, frena; seguridad, producción, firmas y los frenos de antes nunca entran; vencida sigue en sombra hasta que decide una persona. Un freno nuevo de guard-record.js sin soporte de sombra no pasa. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/shadow-mode.test.js",
       "requiere": []
     },
     {
@@ -6507,6 +6558,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/steps-per-run.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-525: el informe de una ejecución larga o trabada. Sólo lee una corrida y un estado de mentira en un tmpdir.",
+      "raiz": "arnes",
+      "ruta": "tests/run-report.test.js",
       "requiere": []
     },
     {

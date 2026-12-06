@@ -237,7 +237,7 @@ const VOCABULARIO = Object.freeze({
   // lo acepta
   assigned: Object.freeze({ live: 'aceptada', every_minutes: 'aceptada' }),
   // si la ejecución ofrece cortar la sesión en sus puntos de control: el freno no lo usa, pero lo acepta
-  pipeline: Object.freeze({ cut_session: 'aceptada' }),
+  pipeline: Object.freeze({ cut_session: 'aceptada', status_comment: 'aceptada' }),
   // lo que la máquina limpia sola (las horas de una carpeta de trabajo, los días de un temporal, el aviso de disco): el
   // freno no lo usa, pero lo acepta
   maintenance: Object.freeze({ worktree_idle_hours: 'aceptada', temp_days: 'aceptada', disk_warn_percent: 'aceptada' }),

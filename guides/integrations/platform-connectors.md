@@ -235,9 +235,11 @@ crea la primera vez y después edita en el lugar. Lo encuentra por la marca ocul
 en `text` (`statusMarker(key)` del contrato); edita sólo uno con esa marca y escrito por la misma cuenta, y con el
 mismo texto no lo toca. Una lista de comentarios que no se leyó entera es `no_medido`: con ella crearía otro. Lo llama
 de fondo el escritor de la ejecución (`skills/tycon-pipeline/scripts/lib/status-comment-writer.js`); un `no` nunca
-frena la ejecución. Hoy: GitHub en el pedido y en el issue; Azure DevOps en el pedido (un hilo que nace cerrado, para no
-trabar la entrada). Pendientes: la tarjeta de Azure DevOps (el comentario se guarda como HTML y no se midió que conserve
-la marca), GitLab y ClickUp.
+frena la ejecución. Hoy: GitHub y GitLab en el pedido y en el issue; Azure DevOps en el pedido (un hilo que nace cerrado,
+para no trabar la entrada) y en la tarjeta; ClickUp en la tarea. La tarjeta de Azure DevOps se guarda como HTML saneado
+y ClickUp guarda texto plano: ahí la marca va a la vista (`statusToken` del contrato, un renglón chico al pie) y se
+busca con `hasStatusMark`, porque un comentario HTML se borra o se ve escrito. Lo apaga `pipeline.status_comment: off`
+en la configuración de la organización, o `TYCON_STATUS_COMMENT=0` en una sesión.
 
 `change-request.open` tiene forma propia (`openProblem` del contrato): ramas sin opciones disfrazadas ni `..`, un texto
 que no empiece con `-` ni `@`. La capa la valida antes de llamar al conector. Si la plataforma no tiene entrada

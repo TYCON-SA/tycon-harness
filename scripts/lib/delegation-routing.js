@@ -140,6 +140,15 @@ function plazoMs({ casa, arnes, env } = {}) {
  * owner-next (signature-list.js `viaQueAnda`) antes de ofrecerle la firma a la coordinadora.
  */
 function deUnaPersona({ firma, casa, destino } = {}) {
+  // eximir de la comparación con main: el control previo que corre marker.js por delegación, con el mismo marcador. Con
+  // la historia delicada, desviada a la coordinadora se negaba y no le llegaba al dueño (T-542)
+  if (firma === 'compare-waiver') {
+    let c;
+    try { c = require(path.join(SKILL_LIB, 'plan-review.js')).rutinaDelDestino({ estado: stateDir(casa), destino }); } catch (e) {
+      c = { motivo: `historia delicada o sin saber (${e.message}), y sin persona no sale` };
+    }
+    return c ? String(c.motivo) : null;
+  }
   if (firma !== 'plan-approval') return null;
   let r;
   try { r = require(path.join(SKILL_LIB, 'plan-review.js')).planParaDelegar({ estado: stateDir(casa), destino }); } catch (e) {

@@ -312,8 +312,11 @@ const VOCABULARIO = Object.freeze({
   assigned: Object.freeze({ live: 'opcion:on|off', every_minutes: 'entero:1-1440' }),
   // El pipeline. `cut_session`: si una ejecución ofrece cortar la sesión en sus dos puntos de control («Aprobar el plan»
   // y «Hallazgos»), para retomarla en una sesión nueva sin arrastrar la conversación (marker.js cut). Sin valor, `off`:
-  // la ejecución sigue en la misma sesión, como siempre. Con el orden de siempre.
-  pipeline: Object.freeze({ cut_session: 'opcion:off|on' }),
+  // la ejecución sigue en la misma sesión, como siempre. Con el orden de siempre. `status_comment`: si una ejecución
+  // escribe su comentario vivo (los pasos y la matriz por criterio) en el pedido de cambio y en la tarjeta de la historia
+  // (status-comment-writer.js). Sin valor, `on`, como desde que existe; `off` lo apaga en toda la organización, además de
+  // TYCON_STATUS_COMMENT=0 por sesión. No apaga un control. Con el orden de siempre.
+  pipeline: Object.freeze({ cut_session: 'opcion:off|on', status_comment: 'opcion:on|off' }),
   // Lo que la máquina limpia sola. `worktree_idle_hours`: cuántas horas sin uso tiene que pasar una carpeta de trabajo
   // para que el barrido de cada arranque la borre (scripts/hooks/worktree-sweep.js); sin valor, 4. `temp_days`: cuántos
   // días sin uso tiene que pasar una carpeta temporal para barrerla; sin valor, 2. `disk_warn_percent`: con cuánto disco
@@ -1595,8 +1598,8 @@ function coordinacion(config) {
     max_awaiting_review: con('max_awaiting_review', 8), light_list: con('light_list', null), away_notify: con('away_notify', 'signatures') };
 }
 /**
- * El pipeline, según una configuración YA cargada: `{ cut_session: { value, origin } }`. Sin valor (o con uno que el
- * lector rechazó), `off` con origen `sin-valor`.
+ * El pipeline, según una configuración YA cargada: `{ cut_session, status_comment }`, cada uno `{ value, origin }`. Sin
+ * valor (o con uno que el lector rechazó), `off` y `on`, con origen `sin-valor`.
  */
 function pipelineDe(config) {
   const v = (config && config.valores && config.valores.pipeline) || {};
@@ -1604,7 +1607,7 @@ function pipelineDe(config) {
   const con = (clave, defecto) => (v[clave] === null || v[clave] === undefined
     ? { value: defecto, origin: 'sin-valor' }
     : { value: v[clave], origin: o[`pipeline.${clave}`] });
-  return { cut_session: con('cut_session', 'off') };
+  return { cut_session: con('cut_session', 'off'), status_comment: con('status_comment', 'on') };
 }
 /**
  * Lo que la máquina limpia sola, según una configuración YA cargada: `{ worktree_idle_hours, temp_days,
@@ -1838,7 +1841,7 @@ const GUARD_INSTALL = 'sudo bash ~/.tycon/harness/scripts/production/install-gua
 // Las claves que no se escriben si el freno instalado no las conoce: las guarda una sesión a pedido de la persona, y un
 // aviso de «configuración ROTA» en cada sesión por haber elegido nombres es un costo que no vale. Se escribe después de
 // poner al día el freno.
-const GUARD_FIRST = Object.freeze(['coordination.session_names', 'integraciones.mcp_servers', 'coordination.away_notify', 'assigned.live', 'assigned.every_minutes']);
+const GUARD_FIRST = Object.freeze(['coordination.session_names', 'integraciones.mcp_servers', 'coordination.away_notify', 'pipeline.status_comment', 'assigned.live', 'assigned.every_minutes']);
 // Lo mismo, por valor: una opción nueva de una clave que el freno instalado ya conoce. Con un freno anterior, `auto` en
 // el archivo de la máquina es una opción fuera de su lista y la configuración entera queda ROTA para él. El perfil del
 // equipo no cuenta: el freno instalado no lo lee.

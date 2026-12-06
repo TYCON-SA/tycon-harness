@@ -1066,10 +1066,12 @@ function main(argv, { home = os.homedir(), out = (t) => process.stdout.write(`${
 }
 
 module.exports = {
-  paths, taskId, taskCount, leftOf, photo, orderRows, readNumbers, readBoardRaw, rowProblems, numberRows, quienWarnings, exportTo, save, backups, restore, add, set, close, drop, check, sync, tocaState, toca, tocaConfirm, tocaDrop, mergeFacts, readFacts, lastFactLine, printCheck, ESTADOS, ID, main,
+  paths, taskId, metaProblem, taskCount, leftOf, photo, orderRows, readNumbers, readBoardRaw, rowProblems, numberRows, quienWarnings, exportTo, save, backups, restore, add, set, close, drop, check, sync, tocaState, toca, tocaConfirm, tocaDrop, mergeFacts, readFacts, lastFactLine, printCheck, ESTADOS, ID, main,
   // el pronóstico de pendientes (historia 8.339): el lector de las fotos y la fecha de arranque
   photos, setMeta, movesOf,
   // lo que comparte con el tablero del sitio (historia 8.340)
   rowShape, prepare, changes, factsChange, photoOf, validZone, validLocalHour, localIso, localDay, tocaId, tocaKeys, metaOf, baseOf, problemLines, FIELDS, FACT_WEIGHT, TEXT_MAX, BACKUP_NAME, BACKUPS_KEPT, SHRINK_MIN_ROWS,
   useLiveSessions,
+  // la escritura aparte y con renombre, que usa también board-remote.js (historia 8.341)
+  writeAtomic,
 };

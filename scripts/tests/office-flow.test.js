@@ -1,7 +1,7 @@
 'use strict';
 // office-flow.test.js — la vista «Flujo» de la oficina: seis cajas en fila (Por empezar, Validar, Planear, Programar,
 // Revisar, Cerrar), cuántas historias hay en cada una, cuáles esperan una de las tres firmas del dueño (aprobar el plan,
-// decidir los hallazgos, aprobar el pull request) y, al tocar una caja, la lista de sus historias, sólo para leer.
+// decidir los hallazgos, dar el sí para abrir el pull request) y, al tocar una caja, la lista de sus historias, sólo para leer.
 // Los datos salen de scripts/tools/office.js (buildOffice) y de scripts/tools/office/flow.js; la página los dibuja con
 // scripts/tools/office/page.js. Nada acá lee la HOME real ni abre un navegador.
 // stable-data: cada fecha entra por argumento.
@@ -61,14 +61,14 @@ test('F2 CadaHistoriaEnLaCajaDeSuPaso: la cuenta de cada caja sale del paso en q
   assert.ok(!JSON.stringify(flujo.cajas).includes('arreglo chico'), 'un arreglo suelto no es una historia del recorrido: va en «Sin pipeline» (F14)');
 });
 
-test('F3 SoloLasTresFirmas: aprobar el plan, decidir los hallazgos y aprobar el pull request; un permiso suelto no cuenta', () => {
+test('F3 SoloLasTresFirmas: aprobar el plan, decidir los hallazgos y abrir el pull request; un permiso suelto no cuenta', () => {
   const { flujo, agents } = machine();
   assert.strictEqual(agents.find((a) => a.nombre === 'Dora').estado, 'firma', 'Dora espera un permiso');
   assert.strictEqual(caja(flujo, 'programar').firmas, 0, 'pero ese permiso no es una de las tres firmas');
   assert.strictEqual(caja(flujo, 'revisar').historias[0].firma, 'que decidas los hallazgos');
-  assert.strictEqual(caja(flujo, 'cerrar').historias[0].firma, 'que apruebes el pull request');
+  assert.strictEqual(caja(flujo, 'cerrar').historias[0].firma, 'tu sí para abrir el pull request');
   assert.strictEqual(flujo.firmas, 3);
-  assert.strictEqual(flujo.firmasLinea, 'una para aprobar un plan, una para decidir hallazgos y una para aprobar un pull request');
+  assert.strictEqual(flujo.firmasLinea, 'una para aprobar un plan, una para decidir hallazgos y una para abrir un pull request');
   // una pregunta fuera de «Hallazgos» tampoco cuenta
   const { data } = buildOffice({ wip: wip([{ session: 'Iris', status: 'waiting_for_input', extra: pipeline('implement') }]), nowMs: NOW });
   assert.strictEqual(data.flujo.firmas, 0);
@@ -91,7 +91,7 @@ test('F5 SesionCerrada_SigueEnSuCaja: el plan de una sesión cerrada espera tu f
     nowMs: NOW,
   });
   assert.deepStrictEqual(caja(data.flujo, 'planear').historias.map((h) => [h.titulo, h.quien, h.firma]), [['Un plan sin aprobar', 'Theta', 'que apruebes el plan']]);
-  assert.deepStrictEqual(caja(data.flujo, 'cerrar').historias.map((h) => [h.titulo, h.quien, h.firma]), [['Guardar lo hecho', 'Iota', 'que apruebes el pull request']]);
+  assert.deepStrictEqual(caja(data.flujo, 'cerrar').historias.map((h) => [h.titulo, h.quien, h.firma]), [['Guardar lo hecho', 'Iota', 'tu sí para abrir el pull request']]);
   assert.strictEqual(data.flujo.firmas, 2);
 });
 
@@ -170,7 +170,7 @@ test('F9 Pagina_SeisCajasConSuCuenta: Por empezar y las cinco del recorrido, con
   assert.deepStrictEqual(b.map((n) => textOf(all(n, (x) => /\bmarca\b/.test(x.className))[0])), ['Sin firmas en este paso', 'Nada espera tu firma', '✋ 1 espera tu firma', 'Nada espera tu firma', '✋ 1 espera tu firma', '✋ 1 espera tu firma', 'Fuera del recorrido']);
   const arriba = all(sec, (n) => /\btotal\b/.test(n.className))[0];
   assert.match(textOf(arriba), /^3 historias esperan tu firma/);
-  assert.match(textOf(arriba), /una para aprobar un plan, una para decidir hallazgos y una para aprobar un pull request/);
+  assert.match(textOf(arriba), /una para aprobar un plan, una para decidir hallazgos y una para abrir un pull request/);
   assert.strictEqual(all(sec, (n) => /\bflecha\b/.test(n.className)).length, 5, 'una flecha entre cada par de cajas del recorrido; «Sin pipeline» va aparte, sin flecha');
 });
 
@@ -187,7 +187,7 @@ test('F10 Pagina_TocarUnaCaja_MuestraSusHistorias: la lista de esa caja, sólo p
   lista = all(sec, (n) => /\blista-flujo\b/.test(n.className))[0];
   assert.match(textOf(lista), /^Cerrar · 2 historias/);
   assert.match(textOf(lista), /Tablero de ventas/);
-  assert.match(textOf(lista), /✋ Espera tu firma: que apruebes el pull request/);
+  assert.match(textOf(lista), /✋ Espera tu firma: tu sí para abrir el pull request/);
   assert.match(textOf(lista), /Pantalla de turnos/);
   redraw(machine());
   lista = all(sec, (n) => /\blista-flujo\b/.test(n.className))[0];
@@ -274,4 +274,12 @@ test('F16 Pagina_SinPipelineYElCierre: la caja «Sin pipeline» con sus trabajos
   assert.ok(cierre, 'el renglón del cierre');
   const { total, conPipeline } = data.flujo.enCurso;
   assert.match(textOf(cierre), new RegExp(`En curso en el kanban: ${total} = ${conPipeline} con pipeline \\+ ${data.flujo.sinPipeline.cantidad} sin pipeline`));
+});
+
+test('F534 SinPullRequest_SoloElSiParaAbrirlo @T-534: la ejecución terminada que espera el sí para abrir el pull request no dice «aprobar el pull request»', () => {
+  // Caso del 5/12: «abrir el pull request» en su sesión y «aprobar el pull request» en «Tu firma», sin ninguno abierto
+  const { data } = buildOffice({ wip: wip([], { halfwayItems: [{ kind: 'run', text: 'Guardar lo hecho', name: 'Iota', awaits: 'save', storyId: '2.2' }] }), nowMs: NOW });
+  assert.doesNotMatch(JSON.stringify(data.flujo), /apruebes el pull request|aprobar (un|el) pull request|aprobar pull requests/);
+  assert.strictEqual(caja(data.flujo, 'cerrar').historias[0].firma, 'tu sí para abrir el pull request');
+  assert.strictEqual(data.flujo.firmasLinea, 'una para abrir un pull request');
 });

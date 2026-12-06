@@ -562,6 +562,11 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
     if (!replaced && !x.mark && typeof x.stepLine === 'string' && x.stepLine) a.renglon = x.stepLine;
     a.fin = a.termina ? { hora: a.termina, dif: '', cls: '' } : null;
     if (waitingFor && !x.mark && Number.isFinite(x0.waitingSince)) a.fin.dif = `desde las ${hhmm(x0.waitingSince)}`;
+    // la espera que la sesión no repitió en 12 h venció (work-in-progress.js, T-537): no espera nada, y se dice qué esperaba
+    if (!waitingFor && !x.mark && a.fin && typeof x0.waitExpired === 'string' && Number.isFinite(x0.waitExpiredAt)) {
+      const t = new Date(x0.waitExpiredAt);
+      a.fin.dif = `venció la espera «${plain(x0.waitExpired)}» (anotada el ${t.getDate()}/${t.getMonth() + 1})`;
+    }
     // la sesión que tomó el arreglo de main lo dice, como en /wip: es uno solo para todas las que esperan
     const fixIds = (wip.mainFixers || {})[String(d.sid)];
     if (Array.isArray(fixIds) && fixIds.length && !x.mark) a.haciendo = `${a.haciendo ? `${a.haciendo} · ` : ''}arregla main (${fixIds.join(', ')})`;
@@ -1734,12 +1739,14 @@ function settleRowPrs(board, answers, memory) {
  * de arranque y las filas crudas del tablero ya leído, y la cuenta de ahora en lugar de la foto de hoy (la foto se anota
  * después, y no en toda lectura). Sólo lee. Si algo falla, «sin dato» con el motivo: la oficina sigue.
  */
-function boardForecast(sdir, board, nowMs, { photos = boardTool.photos } = {}) {
+function boardForecast(sdir, board, nowMs, { photos = boardTool.photos, compartido = null } = {}) {
   try {
     const rows = board.crudas || [];
     const read = photos(sdir);
     const hoy = { ...boardTool.leftOf(rows), ...boardTool.movesOf(rows, boardTool.localDay(nowMs)) };
-    return FORECAST.forecast({ fotos: read.fotos, error: read.error || null, desde: board.pronosticoDesde, rows, hoy, now: nowMs });
+    // con el tablero en el sitio y las fotos de esta máquina, la línea lo dice (historia 8.341, AC 26)
+    const origen = compartido && read.origen !== 'sitio' ? 'maquina-en-compartido' : 'maquina';
+    return FORECAST.forecast({ fotos: read.fotos, error: read.error || null, desde: board.pronosticoDesde, rows, hoy, now: nowMs, origen });
   } catch (e) {
     return FORECAST.forecast({ error: `no pude leer las fotos del tablero (${e.message})`, now: nowMs });
   }
@@ -1754,6 +1761,30 @@ function readBoard(file, { now } = {}) {
   }
   try { return { board: buildBoard(JSON.parse(raw), { now, writtenAt }), writtenAt }; } catch (e) {
     return { board: null, problem: `el tablero de la coordinadora no se pudo leer (${e.message})` };
+  }
+}
+
+/**
+ * El tablero que lee la oficina (historia 8.341). Sin el tablero en el sitio, el archivo de la máquina, como siempre. Con
+ * él, el de la copia del sitio, con la cola sin red adentro: `{ board, writtenAt, compartido: true, copiaHora, cola }`.
+ * Sin copia todavía, no hay tablero ni `sync` hasta la primera lectura.
+ */
+function boardReadOf(sdir, { now } = {}) {
+  const BR = require(path.join(__dirname, 'office', 'board-remote.js'));
+  let c;
+  // una copia que no se puede leer no es «sin sitio»: se dice, y no se dibuja el tablero local congelado
+  try { c = BR.leerCopia(sdir); } catch (e) { return { board: null, problem: `el tablero del sitio: ${e.message}` }; }
+  if (!(c && c.compartido === true)) return readBoard(path.join(sdir, 'coordination', 'tablero.json'), { now });
+  if (!c || !Array.isArray(c.filas)) return { board: null, problem: 'el tablero del sitio todavía no se leyó' };
+  const cambio = Date.parse(c.ultimoCambio || '');
+  const writtenAt = Number.isFinite(cambio) ? cambio : (Number.isFinite(c.hora) ? c.hora : null);
+  // con las fechas de «Te toca» (vencen a las 24 h) y el inicio del pronóstico, igual que el tablero local
+  const meta = BR.metaDeLaCopia(c);
+  const raw = { pendientes: c.filas, ...(meta ? { meta } : {}) };
+  let cola = [];
+  try { cola = BR.pendientesDeCola(sdir); } catch { /* sin cola legible, sin tarjetas de la cola */ }
+  try { return { board: buildBoard(raw, { now, writtenAt }), writtenAt, compartido: true, copiaHora: Number.isFinite(c.hora) ? c.hora : null, cola }; } catch (e) {
+    return { board: null, problem: `la copia del tablero del sitio no se pudo leer (${e.message})`, compartido: true, cola };
   }
 }
 
@@ -2399,6 +2430,21 @@ function closedSessionLastAt(home, name) {
 
 /** Mueve el tablero con los hechos de la foto. La foto sale igual si falla: el motivo va una vez a lo que no se pudo leer. */
 function syncBoardFromPhoto(sdir, facts, complete, problems, { now, home, sync = boardTool.sync, photo = sync === boardTool.sync ? boardTool.photo : null } = {}) {
+  // con el tablero en el sitio, los hechos van al sitio en el mismo proceso, sin esperar y sin cola (historia 8.341,
+  // AC 21): la foto no se traba; un fallo sale en la foto siguiente
+  if (sync === boardTool.sync) {
+    const BR = require(path.join(__dirname, 'office', 'board-remote.js'));
+    let compartida;
+    try { compartida = BR.sharedMode(sdir); } catch (e) { problems.push(`el tablero no se movió solo: ${e.message}`); return null; }
+    if (compartida) {
+      if (lastSiteSyncProblem) { problems.push(lastSiteSyncProblem); lastSiteSyncProblem = null; }
+      const c = BR.leerCopia(sdir) || {};
+      if (facts && facts.length && c.site) {
+        BR.sync(sdir, c.site, facts).then((r) => { if (!r.ok) lastSiteSyncProblem = `los hechos no llegaron al sitio: ${r.motivo}`; }, (e) => { lastSiteSyncProblem = `los hechos no llegaron al sitio: ${e.message}`; });
+      }
+      return null;
+    }
+  }
   try {
     const r = sync(sdir, facts, { complete, now, home });
     if (r && r.aviso) problems.push(r.aviso);
@@ -2411,6 +2457,9 @@ function syncBoardFromPhoto(sdir, facts, complete, problems, { now, home, sync =
     return null;
   }
 }
+
+// lo que pasó con los hechos mandados al sitio en la foto anterior: se dice en la siguiente
+let lastSiteSyncProblem = null;
 
 // El proceso de la oficina de esta máquina está vivo: es él quien mueve el tablero.
 function officeProcessAlive(sdir) {
@@ -2598,7 +2647,7 @@ async function collect(opts = {}) {
   else if (q && q.code === 0 && quietMin !== qn) problems.push(`office.quiet_minutes no es un número de minutos (${String(q.out || '').trim().slice(0, 40)}); uso ${QUIET_DEFAULT_MIN} min`);
   // `noBoard`: sin el tablero de la coordinadora, como lo pide /wip, que muestra sólo lo que pasa en la máquina
   // `boardRead`: quien lee el tablero; con el tablero en el sitio dice `compartido` y la hora de la copia (historia 8.342)
-  const board = opts.noBoard ? { board: null } : (opts.boardRead || ((dir, o) => readBoard(path.join(dir, 'coordination', 'tablero.json'), o)))(sdir, { now: nowMs });
+  const board = opts.noBoard ? { board: null } : (opts.boardRead || boardReadOf)(sdir, { now: nowMs });
   const compartido = board.board && board.compartido ? { hora: Number.isFinite(board.writtenAt) ? board.writtenAt : null, copia: Number.isFinite(board.copiaHora) ? board.copiaHora : null, cola: Array.isArray(board.cola) ? board.cola : [] } : null;
   if (board.problem) problems.push(board.problem);
   if (board.board) problems.push(...board.board.avisos);
@@ -2644,7 +2693,7 @@ async function collect(opts = {}) {
   // la ficha de cada espera, con un solo tiempo para todas; quien llama con su propio límite lo pasa en `riskUntil`
   const budget = waitCard.newBudget({ until: opts.riskUntil });
   const ownerCard = ({ row, sid }) => waitCard.card({ row, marker: waitCard.markerOf(sdir, sid), budget });
-  const { data, promises, facts, factsComplete } = buildOffice({ ownerCard, wip, signatures, coordinatorSid, coordinatorName, promises: saved.promises, nowMs, sessionFiles: states, codexNames: cxNames, runningAgents, quietMin, board: board.board, prAnswers, transcripts, backgroundTasks, lastWrites, processes, openPrs: open.prs, openPrsNote: open.note, enteredPrs: readEnteredToday(sdir, nowMs), waitingPrs, testSessions, personSessions, otherProjects: otherProjectsOf(wip, open, remoteOf), projectOf, projectOfRepo, projectStories, pronostico: board.board ? boardForecast(sdir, board.board, nowMs) : null, compartido });
+  const { data, promises, facts, factsComplete } = buildOffice({ ownerCard, wip, signatures, coordinatorSid, coordinatorName, promises: saved.promises, nowMs, sessionFiles: states, codexNames: cxNames, runningAgents, quietMin, board: board.board, prAnswers, transcripts, backgroundTasks, lastWrites, processes, openPrs: open.prs, openPrsNote: open.note, enteredPrs: readEnteredToday(sdir, nowMs), waitingPrs, testSessions, personSessions, otherProjects: otherProjectsOf(wip, open, remoteOf), projectOf, projectOfRepo, projectStories, pronostico: board.board ? boardForecast(sdir, board.board, nowMs, { compartido }) : null, compartido });
   // el tablero se mueve solo con los hechos de esta foto: lo hace sólo quien tiene el candado de la oficina, con board.js
   if (opts.syncBoard && board.board && !opts.readOnly) syncBoardFromPhoto(sdir, facts, factsComplete && open.measured !== false, problems, { now: nowMs, home, sync: opts.boardSync });
   // por qué no sale una tarjeta, al registro del proceso de la oficina (su salida de errores va a server.log): sólo él
@@ -2872,4 +2921,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardForecast, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, applyRowPrs, settleRowPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };
+module.exports = { transcriptOf, answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardForecast, boardReadOf, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, applyRowPrs, settleRowPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };

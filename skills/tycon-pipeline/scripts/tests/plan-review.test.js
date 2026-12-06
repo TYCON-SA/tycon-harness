@@ -1284,6 +1284,36 @@ test('PlanReview_ElRenglonDeGatesLogTraeHuellaHallazgosCorridaEInformativa (T53)
   assert.strictEqual(renglonesDe(lab, 'plan-review').pop().informativa, false);
 });
 
+test('PlanReview_ConvergeONoConverge @T-514 — los números llegan al revisor y al cuadro; a la 3.ª vuelta con nuevos se propone partir', (t) => {
+  const lab = laboratorio(t);
+  // el tope de rechazos en 5: lo que lleva a la persona a la 3.ª vuelta es que no converge, no el tope
+  const config = cfgCon({ plan_review: { routine: 'always' }, review: { max_rounds: 5 } });
+  const accion = () => PR().accionDelPlan({ estado: lab.estado, sesion: DESTINO, marker: markerDe(lab), config, home: lab.home });
+  const plan = (n) => fs.writeFileSync(lab.planFile, `${PLAN}${n}. paso ${n}\n`);
+  const otro = (summary, lens = 'suposicion-falsa', file = 'lib/a.js') => ({ ...HALLAZGO, lens, file, summary });
+  const v1 = lab.revisar({ ...RECHAZADO, confirmed: [HALLAZGO] });
+  assert.deepStrictEqual(v1.hallazgos.map((h) => h.numero), ['H1']);
+  // la vuelta siguiente le pasa al revisor lo de antes, con su número
+  plan(3);
+  let args = null;
+  lab.revisar({ ...RECHAZADO, confirmed: [otro('la función leerConfig no existe en lib/a.js')] }, { antesDeAnotar: (p) => { args = p.args; } });
+  assert.deepStrictEqual(args.previos.map((x) => x.numero), ['H1']);
+  const cuadro = PR().lineaDelCuadro({ estado: lab.estado, destino: DESTINO, marker: markerDe(lab), config });
+  assert.match(cuadro.detalle[0], /^vuelta 2: resueltos H1; nuevos H2/);
+  assert.ok(cuadro.detalle.some((l) => l.startsWith('- H2 [suposicion-falsa]')), cuadro.detalle.join('\n'));
+  assert.strictEqual(accion().partir, undefined, 'a la 2.ª no se propone partir');
+  assert.strictEqual(accion().alDueno.llega, false);
+  // tercera vuelta con un hallazgo nuevo: llega a una persona con la propuesta, aunque no llegó al tope de rechazos
+  plan(4);
+  lab.revisar({ ...RECHAZADO, confirmed: [otro('el paso 4 borra la carpeta de estado sin copia', 'riesgo-sin-defensa', 'scripts/x.sh')] });
+  const a = accion();
+  assert.strictEqual(a.rechazos, 3);
+  assert.strictEqual(a.partir, true);
+  assert.strictEqual(a.alDueno.llega, true);
+  assert.match(a.alDueno.motivo, /partir la historia/);
+  assert.doesNotMatch(a.alDueno.motivo, /corregí el plan/);
+});
+
 test('PlanReview_AlTercerRechazoSeguidoLlegaAlDueno (T49) @story-8.221 @ac-38', (t) => {
   const lab = laboratorio(t);
   const config = cfgCon({ plan_review: { routine: 'always' } });

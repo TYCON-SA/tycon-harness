@@ -407,6 +407,11 @@ function fotosCompletas({ ahora, hoy, ayer, archivos }) {
         rehechas: { conteo: { 'defecto-propio': [1, 0, 1, 1, 0, 1, 0][i], 'cambio-de-requisito': [0, 1, 0, 0, 1, 1, 0][i], 'deuda-declarada': [0, 0, 1, 0, 0, 1, 0][i], descubrimiento: [1, 0, 0, 1, 0, 0, 1][i] },
           sin_declarar: [0, 1, 0, 0, 0, 0, 0][i], fuera_de_vocabulario: {} } };
     }), sin_fecha: 0, fuera_de_ventana: { entregadas: 2, rehechas: 1 }, causa_aparte: 'deuda-declarada', repos_medidos: 2, repos_total: 2 },
+    // lo que se le pasó a la revisión: la ventana de la poda (120 días hasta ayer), por revisor
+    revision_y_defectos: { ventana: { desde: d(120), hasta: d(1) }, historias_revisadas: 12, con_defecto: 2, defectos: 3,
+      revisores: { 'tycon-story-validator': { revisadas: 12, con_defecto: 2, defectos: 3 }, 'tycon-plugin-security-basics': { revisadas: 12, con_defecto: 2, defectos: 3 },
+        'tycon-silent-failure-hunter': { revisadas: 11, con_defecto: 2, defectos: 3 }, 'tycon-deferral-tracker': { revisadas: 4, con_defecto: 1, defectos: 1 } },
+      sin_registro: 1, defectos_sin_registro: 0, defectos_ambiguos: 0, rosters_ilegibles: 0, sin_fecha: 0, repos_medidos: 2, repos_total: 2 },
     sin_transiciones: 0, estados_desconocidos: {} },
   repos: [
     { repo: '/home/dev/acme/Producto-X/historias', stories_total: 12, done_total: 8, rework_ratio: { num: 1, den: 8 }, dod_evidence_ratio: { num: 7, den: 8 }, not_measured: [],

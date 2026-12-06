@@ -18,6 +18,10 @@ HOME="$(mktemp -d)"; export HOME
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+# copia_escribible <destino> [origen]: copia scripts/ del árbol (u otro origen) a un temporal y le devuelve al dueño el
+# permiso de escribir. El pase adversarial corre esta suite en una copia de sólo lectura y `cp -R` copia ese permiso:
+# sin el chmod, el caso que rompe a propósito un archivo de su copia daba «Permission denied» (T-540).
+copia_escribible() { cp -R "${2:-$RAIZ/scripts}" "$1" && chmod -R u+w "$1"; }
 
 # Huella del entregable ANTES de correr nada — la lee C-27, al final del archivo.
 # Se compara ANTES/DESPUÉS y NO "¿el árbol está limpio?": el dev puede tenerlo modificado a
@@ -28,6 +32,10 @@ ENTREGABLE="$RAIZ/artifacts/tablero-del-arnes.html"
 HUELLA_ANTES="$(huella "$ENTREGABLE")"
 DECLARADOS="$RAIZ/scripts/nightly/dashboard/declared.json"
 HUELLA_DECL_ANTES="$(huella "$DECLARADOS")"
+# La hora de modificación, además de la huella: un caso que muta el archivo y lo devuelve deja la huella igual y la hora
+# no. La lee C-T540a, al final del archivo.
+hora_mod() { python3 -c "import os,sys;print(os.stat(sys.argv[1]).st_mtime_ns)" "$1" 2>/dev/null || echo AUSENTE; }
+HORA_DECL_ANTES="$(hora_mod "$DECLARADOS")"
 
 hoy() { python3 -c "from datetime import datetime,timezone;print(datetime.now(timezone.utc).date())"; }
 hace() { python3 -c "
@@ -252,22 +260,17 @@ rm -rf "$T"
 
 # ── C-12 · un dato DECLARADO vencido no se dibuja como medido ──
 # 🔴 rojo previo: quitar la comparación con `revisar_antes_de` en extra().
-T=$(mktemp -d); montar_sano "$T"
-D="$RAIZ/scripts/nightly/dashboard/declared.json"; cp "$D" "$T/declarados.bak"
-# 🔴 El archivo commiteado se MUTA a propósito (dashboard.js lo lee de una ruta fija, no hay flag) y
-# el `cp` de abajo lo devuelve. El `trap` cubre el caso en que la suite muera en el medio —una
-# señal, un Ctrl-C—: sin él quedaba un JSON commiteable con todas las declaraciones vencidas
-# (2026-09-06). C-28, al final del archivo, vigila que se haya devuelto.
-trap 'cp "$T/declarados.bak" "$D" 2>/dev/null' EXIT INT TERM
-python3 - "$D" <<'PY'
+T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/copia"; copia_escribible "$T/copia/scripts"
+# dashboard.js lee declared.json de su propio árbol (no hay flag): se vencen las declaraciones en una copia temporal y
+# corre el tablero de esa copia. El árbol de verdad no se toca: puede ser de sólo lectura (T-540), y una suite que muere
+# a mitad de camino no deja un JSON commiteable con todo vencido. C-28 y C-T540a, al final del archivo, lo vigilan.
+python3 - "$T/copia/scripts/nightly/dashboard/declared.json" <<'PY'
 import json,sys
 p=sys.argv[1]; d=json.load(open(p))
 for x in d['declared']: x['review_before']='2000-01-01'
 json.dump(d,open(p,'w'))
 PY
-node "$TABLERO" --dir "$T" --output "$T/o.html" >/dev/null 2>&1
-cp "$T/declarados.bak" "$D"
-trap - EXIT INT TERM
+node "$T/copia/scripts/nightly/dashboard/dashboard.js" --dir "$T" --output "$T/o.html" >/dev/null 2>&1
 grep -q "declaración vencida" "$T/o.html" && ok "C-12 una declaración vencida sale como no medida, con el motivo" || mal "C-12 la declaración vencida se dibujó como medida"
 if grep -q 'class="tile decl"' "$T/o.html"; then mal "C-12 quedó una ficha declarada dibujada con la declaración vencida"; else ok "C-12 no queda ninguna ficha declarada dibujada"; fi
 rm -rf "$T"
@@ -788,7 +791,7 @@ rm -rf "$T"
 # ── C-44 · si la cuenta de tiempos se rompe, la ficha dice eso y no «corridas viejas» (2.7 · silencioso) ──
 # 🔴 rojo previo: el catch descartaba el error y la ficha publicaba «ninguna corrida anotó el arranque».
 T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/copia"
-cp -R "$RAIZ/scripts" "$T/copia/scripts"
+copia_escribible "$T/copia/scripts"
 echo 'throw new Error("roto a propósito");' > "$T/copia/scripts/metrics/step-times.js"
 mkdir -p "$HOME/.claude/.tycon-pipeline/timing-history"
 echo '{"archivedAt":"2026-09-16T10:00:00Z","marker":{"startedAt":"2026-09-16T09:00:00Z","lastTouch":"2026-09-16T10:00:00Z","stepTimings":{"1":{"startedAt":"2026-09-16T09:00:00Z","completedAt":"2026-09-16T09:30:00Z"}}}}' > "$HOME/.claude/.tycon-pipeline/timing-history/c44.json"
@@ -1069,18 +1072,46 @@ else
 fi
 
 # ── C-28 · la suite tampoco deja tocado scripts/nightly/dashboard/declared.json (2026-09-06) ──────────
-# 🔴 rojo previo: quitarle a C-12 la línea que restaura (`cp "$T/declarados.bak" "$D"`).
-# C-12 MUTA el archivo commiteado a propósito (dashboard.js lo lee de una ruta fija, no hay flag) y
-# lo devuelve con un `cp`. Sin este guardián, un C-12 que muera entre la mutación y el `cp` —una
-# señal, un Ctrl-C— deja el JSON con `revisar_antes_de: 2000-01-01`, commiteable, y nadie se
-# entera hasta que el tablero dibuje todas las declaraciones como vencidas. Mismo defecto que
-# tenía C-11 con el html; misma familia de guardián que C-27.
+# 🔴 rojo previo: que C-12 vuelva a vencer las declaraciones en el declared.json del árbol y no lo devuelva.
+# C-12 vence las declaraciones en una copia temporal (T-540). Antes mutaba el archivo commiteado y lo devolvía
+# con un `cp`: un C-12 que muriera entre la mutación y el `cp` —una señal, un Ctrl-C— dejaba el JSON con
+# `revisar_antes_de: 2000-01-01`, commiteable. Este guardián queda para cualquier caso futuro que lo toque.
+# Misma familia que C-27; C-T540a mira además la hora, que ve también la escritura que se devuelve.
 HUELLA_DECL_DESPUES="$(huella "$DECLARADOS")"
 if [ "$HUELLA_DECL_ANTES" = "$HUELLA_DECL_DESPUES" ]; then
   ok "C-28 la suite no dejó tocado scripts/nightly/dashboard/declared.json"
 else
   mal "C-28 la suite DEJÓ MODIFICADO scripts/nightly/dashboard/declared.json (antes ${HUELLA_DECL_ANTES:0:12}… / después ${HUELLA_DECL_DESPUES:0:12}…) — un caso lo mutó y no lo devolvió"
 fi
+
+# ── C-T540a · la suite no escribe declared.json en su árbol, ni para devolverlo (T-540) ──
+# 🔴 rojo previo: C-12 mutando el declared.json del árbol y devolviéndolo con un `cp`. La huella de C-28 queda igual; la
+#    hora del archivo, no. El pase adversarial corre esta suite en una copia de sólo lectura, y ahí esa escritura daba
+#    «Permission denied» y C-12 salía en rojo sin que el tablero tuviera nada roto.
+HORA_DECL_DESPUES="$(hora_mod "$DECLARADOS")"
+if [ "$HORA_DECL_ANTES" = "$HORA_DECL_DESPUES" ]; then
+  ok "C-T540a la suite no escribió scripts/nightly/dashboard/declared.json"
+else
+  mal "C-T540a la suite ESCRIBIÓ scripts/nightly/dashboard/declared.json (la hora cambió): un caso lo muta en el árbol en vez de en una copia temporal"
+fi
+
+# ── C-T540b · la copia de scripts/ que rompen los casos queda escribible aunque el árbol sea de sólo lectura (T-540) ──
+# 🔴 rojo previo: sacarle el `chmod -R u+w` a copia_escribible. `cp -R` copia el permiso de sólo lectura del árbol
+#    congelado, y el caso que rompe step-times.js, states.json o sources.json en su copia daba «Permission denied».
+T=$(mktemp -d); mkdir -p "$T/origen/metrics"; echo '{}' > "$T/origen/metrics/states.json"; chmod a-w "$T/origen/metrics/states.json"
+copia_escribible "$T/copia" "$T/origen" 2>/dev/null
+if { echo '{ roto' > "$T/copia/metrics/states.json"; } 2>/dev/null; then
+  ok "C-T540b la copia de un árbol de sólo lectura se puede romper a propósito"
+else
+  mal "C-T540b la copia heredó el sólo lectura: el caso no puede escribir en ella"
+fi
+chmod -R u+w "$T"; rm -rf "$T"
+
+# ── C-T540c · ningún caso copia scripts/ por su cuenta (T-540) ──
+# 🔴 rojo previo: un caso nuevo con un cp -R suelto del scripts/ del árbol, sin pasar por copia_escribible.
+SUELTOS=$(grep -c 'cp -R "\$RAIZ/scripts"' "$RAIZ/scripts/tests/dashboard.test.sh")
+[ "$SUELTOS" = 0 ] && ok "C-T540c todas las copias de scripts/ pasan por copia_escribible" \
+  || mal "C-T540c hay $SUELTOS copia(s) de scripts/ sin copia_escribible: en un árbol de sólo lectura no se pueden romper"
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════════
 # story 2.9 — la tabla por regla: el criterio de poda en la pregunta 4
@@ -1234,6 +1265,226 @@ esac
 if grep -q 'zutana' "$T2/j.out" "$T2/o.html" 2>/dev/null; then mal "C-43 🔴 FUGA: el nombre de la máquina llegó a la página"
 else ok "C-43 el nombre de la máquina no sale"; fi
 rm -rf "$T" "$T2"
+
+# ══════════════════════════════════════════════════════════════════════════════════════════════════
+# story 2.80 — cada revisor: cuánto frenó, cuánto costó y cuánto se le pasó (la tabla, la propuesta y la ficha)
+# ══════════════════════════════════════════════════════════════════════════════════════════════════
+# Los fixtures de la 2.9 con cuatro revisores (adv-c llega como «adv-c (iter 3)» en el volcado), cada lanzamiento con su
+# renglón de `detalle`, una regla de adv-b con 10 hallazgos y ninguno arreglado, y el archivo del día con
+# `revision_y_defectos` de la MISMA ventana que el cruce. La configuración es la real: los umbrales de salida commiteados.
+poda_280_fixtures() {   # <T> [tokens de adv-b]
+  local T="$1" TOK_B="${2:-60000}"
+  poda_fixtures "$T"
+  printf 'name = "adv-b"\n' > "$T/poda/revisores/adv-b.toml"
+  printf '\n## Revisor B — `adv-b`\n\n| Regla | Qué | Fix |\n|---|---|---|\n| **B-C1** | d | d |\n' >> "$T/poda/catalogo.md"
+  python3 - "$T" "$TOK_B" "$(fecha_hace 3)" "$(fecha_hace 120)" "$(fecha_hace 1)" <<'PY2'
+import glob, json, os, sys
+T, tok_b, dia, desde, hasta = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+for f in glob.glob(os.path.join(T, 'poda', 'historia', '*.json')):
+    d = json.load(open(f))
+    d['marker']['sessionId'] = 'sesion-unica-280-' + os.path.basename(f)
+    d['marker']['repoPath'] = '/'.join(['', 'Users', 'zutano', 'SourceCode', 'RepoUnico280'])   # armada para que no quede escrita
+    d['revisores'] = {'estado': 'medido', 'por_tipo': {'adv-a': 1, 'adv-b': 1, 'adv-c (iter 3)': 1, 'adv-d': 1},
+      'detalle': [{'tipo': 'adv-a', 'estado': 'medido', 'duracion_ms': 30000, 'tokens': 40000},
+                  {'tipo': 'adv-b', 'estado': 'medido', 'duracion_ms': 60000, 'tokens': tok_b},
+                  {'tipo': 'adv-c (iter 3)', 'estado': 'medido', 'duracion_ms': 45000, 'tokens': 70000},
+                  {'tipo': 'adv-d', 'estado': 'medido', 'duracion_ms': 20000, 'tokens': 60000}]}
+    json.dump(d, open(f, 'w'))
+h = os.path.join(T, 'local', 'hallazgos.jsonl')
+lineas = open(h).read().splitlines()
+nuevas = [json.dumps({'ts': f'{dia}T11:00:00Z', 'corrida': f'c-00000000b2{i:02d}', 'regla': 'B-C1', 'dueno': 'adv-b',
+                      'severidad': 'WARNING', 'disposicion': 'open' if i < 6 else 'refuted'}) for i in range(10)]
+open(h, 'w').write('\n'.join(nuevas + lineas) + '\n')
+s = os.path.join(T, 'local', 'findings-seal.json'); sello = json.load(open(s)); sello['hallazgos'] = 12; json.dump(sello, open(s, 'w'))
+f = glob.glob(os.path.join(T, 'sdlc-stage-*.json'))[0]
+d = json.load(open(f))
+d['global']['revision_y_defectos'] = {'ventana': {'desde': desde, 'hasta': hasta}, 'historias_revisadas': 20, 'con_defecto': 4,
+  'defectos': 5, 'revisores': {'adv-a': {'revisadas': 19, 'con_defecto': 3, 'defectos': 4},
+  'adv-b': {'revisadas': 19, 'con_defecto': 3, 'defectos': 4}, 'adv-c': {'revisadas': 19, 'con_defecto': 4, 'defectos': 5},
+  'adv-e': {'revisadas': 2, 'con_defecto': 0, 'defectos': 0}}, 'sin_registro': 3, 'defectos_sin_registro': 2,
+  'defectos_ambiguos': 0, 'rosters_ilegibles': 0, 'sin_fecha': 1, 'repos_medidos': 2, 'repos_total': 3}
+json.dump(d, open(f, 'w'))
+PY2
+}
+filas_280() {      # <j.out> — las filas de la tabla por revisor, por nombre
+  python3 - "$1" <<'PY2'
+import json, sys
+t = open(sys.argv[1]).read(); i = t.find('\n{')
+d, _ = json.JSONDecoder().raw_decode(t[i+1:] if i >= 0 else t)
+tabla = d['poda'].get('tablaRevisores') or {}
+print(json.dumps({f['revisor']: f for f in tabla.get('filas', [])}, sort_keys=True))
+PY2
+}
+seccion_280() {    # <o.html> — el HTML de la tabla por revisor, de su título al cierre de su <details>
+  python3 - "$1" <<'PY2'
+import sys
+h = open(sys.argv[1], encoding='utf8').read(); i = h.find('Cada revisor: cuánto frenó')
+print(h[i:h.find('</details>', i)] if i >= 0 else '')
+PY2
+}
+colectar_280() {   # <T> <config> <salida.html> — colectar() con otra configuración, como el sitio le pasa su copia, y render()
+  TYCON_CATALOG="$1/poda/catalogo.md" TYCON_REVIEWERS_DIR="$1/poda/revisores" TYCON_CASES_DIR="$1/poda/casos" \
+  TYCON_EXAM="$1/poda/examen.json" TYCON_HISTORY_DIR="$1/poda/historia" TYCON_MACHINE=maquina-poda \
+  node -e '
+    const T = require(process.argv[1]); const fs = require("fs");
+    const d = T.colectar({ dir: process.argv[2], logs: process.argv[2] + "/local", mailbox: process.argv[2] + "/nada", config: process.argv[3] });
+    fs.writeFileSync(process.argv[4], T.render(d));
+    process.stdout.write(JSON.stringify({ tabla: d.paneles.poda.tablaRevisores, ficha: d.paneles.poda.revisores }));' "$TABLERO" "$1" "$2" "$3"
+}
+sin_clave_280() {  # <config de salida> <clave de prune> — una copia de la configuración real sin esa clave
+  python3 - "$RAIZ/scripts/nightly/dashboard/sources.json" "$1" "$2" <<'PY2'
+import json, sys
+d = json.load(open(sys.argv[1])); d['prune'].pop(sys.argv[3], None); json.dump(d, open(sys.argv[2], 'w'))
+PY2
+}
+
+# ── C-2.80a la tabla por revisor: columnas, revisión base y pie (AC 10, 12) ──
+# 🔴 Mutación que lo pone en rojo: unir las dos mitades por el nombre crudo → «adv-c (iter 3)» sin defectos y adv-c sin
+#    lanzamientos; marcar «revisión base» por número fijo → adv-d también; un pie sin los sin registro o sin la ventana.
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T"
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null; RC=$?
+F="$(filas_280 "$T/j.out")"
+python3 -c "
+import json,sys
+f=json.loads(sys.argv[1])
+assert sorted(f) == ['adv-a','adv-b','adv-c','adv-d'], sorted(f)
+c=f['adv-c']; assert c['corridas']==25 and c['revisadas']==19 and c['defectos']==5 and c['tokens_mediana']==70000, c
+assert [f[r]['base'] for r in ['adv-a','adv-b','adv-c','adv-d']] == [True,True,True,False], f
+assert f['adv-d']['defectos_estado']=='sin_registro' and f['adv-d']['revisadas'] is None, f['adv-d']
+a=f['adv-a']; assert a['hallazgos']==2 and a['pct_aplicados']==100 and a['minutos_mediana']==0.5 and a['tokens_mediana']==40000, a
+" "$F" 2>/dev/null && [ "$RC" = "0" ] \
+  && ok "C-2.80a una fila por revisor; «adv-c (iter 3)» se une con adv-c; revisión base en los tres del 95 %; adv-d «sin registro»" \
+  || mal "C-2.80a rc=$RC filas=${F:0:600}"
+S="$(seccion_280 "$T/o.html")"
+TASA='tasa de resolución: qué parte de sus avisos terminó en un arreglo'
+[ "$(grep -o "$TASA" "$T/o.html" | wc -l | tr -d ' ')" = "2" ] && grep -q '<th>Refutados</th>' "$T/o.html" \
+  && ok "C-2.80a la columna de la tasa de resolución, con su rótulo, en las dos tablas; la tabla por regla suma refutados" \
+  || mal "C-2.80a rótulo de la tasa: $(grep -o "$TASA" "$T/o.html" | wc -l) vez/veces; refutados por regla: $(grep -c '<th>Refutados</th>' "$T/o.html")"
+python3 - "$S" "$(fecha_hace 120)" "$(fecha_hace 1)" <<'PY2' && ok "C-2.80a el pie: ventana, máquinas, repos, lo reciente, los sin registro, las sin fecha y el revisor sin fila" || mal "C-2.80a pie: ${S: -900}"
+import sys
+s, desde, hasta = sys.argv[1:4]
+for parte in [desde, hasta, '1 máquina', '2 de 3 repos', 'hace poco', '2 defectos', '1 historia cerrada', '1 revisor del registro de autoría', 'revisión entera']:
+    assert parte in s, parte
+PY2
+# con otra ventana en el archivo del día, la columna de defectos no se mide
+python3 - "$T" <<'PY2'
+import glob, json, sys
+f = glob.glob(sys.argv[1] + '/sdlc-stage-*.json')[0]; d = json.load(open(f))
+d['global']['revision_y_defectos']['ventana']['desde'] = '2020-01-01'; json.dump(d, open(f, 'w'))
+PY2
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+F="$(filas_280 "$T/j.out")"
+python3 -c "
+import json,sys
+f=json.loads(sys.argv[1])
+assert all(x['defectos_estado']=='no_medido' and x['defectos'] is None for x in f.values()), f
+assert f['adv-a']['tokens_mediana']==40000
+" "$F" 2>/dev/null && grep -q 'no medido: las dos mitades no son del mismo período' "$T/o.html" \
+  && ok "C-2.80a con otra ventana en el archivo del día: la columna de defectos «no medido» con el motivo del período; el resto igual" \
+  || mal "C-2.80a otra ventana: ${F:0:400}"
+rm -rf "$T"
+
+# ── C-2.80b la propuesta de salida sale de sources.json y no toca nada (AC 11) ──
+# 🔴 Mutación: un umbral escrito en el código (con la clave borrada sigue marcando); marcar con la tasa null como «< 10 %».
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T"
+ANTES="$(cd "$T" && find . -type f | sort | xargs shasum 2>/dev/null | shasum)"; CFG_ANTES="$(huella "$RAIZ/scripts/nightly/dashboard/sources.json")"
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+rm -f "$T/j.out" "$T/o.html"
+DESPUES="$(cd "$T" && find . -type f | sort | xargs shasum 2>/dev/null | shasum)"
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+F="$(filas_280 "$T/j.out")"
+python3 -c "
+import json,sys
+f=json.loads(sys.argv[1])
+assert [r for r in f if f[r]['propuesta'] is True] == ['adv-b'], f
+assert all(f[r]['propuesta'] is False for r in ['adv-a','adv-c','adv-d']), f
+" "$F" 2>/dev/null && [ "$ANTES" = "$DESPUES" ] && [ "$CFG_ANTES" = "$(huella "$RAIZ/scripts/nightly/dashboard/sources.json")" ] \
+  && grep -q 'proponer: sólo en cambios críticos (7.56)' "$T/o.html" \
+  && ok "C-2.80b adv-b (25 corridas, 0 % arreglado, 60 000 tokens) lleva la propuesta y nadie más; no se escribió ningún archivo" \
+  || mal "C-2.80b filas=${F:0:500} archivos iguales=$([ "$ANTES" = "$DESPUES" ] && echo sí || echo no)"
+sin_clave_280 "$T/sin-tokens.json" exit_min_tokens_median
+J="$(colectar_280 "$T" "$T/sin-tokens.json" "$T/o2.html" 2>/dev/null)"
+python3 -c "
+import json,sys
+j=json.loads(sys.argv[1]); t=j['tabla']
+assert t['umbrales']['estado']=='no_medido' and 'exit_min_tokens_median' in t['umbrales']['motivo'], t['umbrales']
+assert all(f['propuesta'] is None for f in t['filas']), t['filas']
+" "$J" 2>/dev/null && grep -q 'exit_min_tokens_median' "$T/o2.html" \
+  && ok "C-2.80b sin exit_min_tokens_median: la columna de la propuesta «no medido» con el motivo, sin valor por defecto" \
+  || mal "C-2.80b sin umbral: ${J:0:500}"
+rm -rf "$T"
+
+# ── C-2.80c sin el campo de defectos: esa columna no medida, el resto igual (AC 13) ──
+# 🔴 Mutación: leer el campo ausente como ceros → «0 historias con defecto» medido; tirar la tabla entera.
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T"
+for variante in sin null; do
+  python3 - "$T" "$variante" <<'PY2'
+import glob, json, sys
+f = glob.glob(sys.argv[1] + '/sdlc-stage-*.json')[0]; d = json.load(open(f))
+if sys.argv[2] == 'sin': d['global'].pop('revision_y_defectos', None)
+else: d['global']['revision_y_defectos'] = None
+json.dump(d, open(f, 'w'))
+PY2
+  tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+  F="$(filas_280 "$T/j.out")"
+  python3 -c "
+import json,sys
+f=json.loads(sys.argv[1])
+assert len(f)==4 and all(x['defectos_estado']=='no_medido' and x['revisadas'] is None for x in f.values()), f
+assert f['adv-b']['tokens_mediana']==60000 and f['adv-a']['hallazgos']==2
+" "$F" 2>/dev/null && grep -q 'Cada revisor: cuánto frenó' "$T/o.html" \
+    && ok "C-2.80c archivo del día ${variante} el campo: defectos «no medido», el resto con sus números" \
+    || mal "C-2.80c ${variante}: ${F:0:400}"
+done
+printf 'nada\n' > "$T/poda/catalogo.md"
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+S="$(seccion_280 "$T/o.html")"
+case "$S" in *"no medido"*) ok "C-2.80c con el cruce sin medir, la tabla entera sale «no medido»" ;; *) mal "C-2.80c cruce sin medir: ${S:0:300}" ;; esac
+rm -rf "$T"
+
+# ── C-2.80d la ficha de revisores para revisar (AC 14) ──
+# 🔴 Mutación: la ficha antes de las candidatas o fuera de la pregunta 4; cero como «no medido»; sin umbrales, medida.
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T"
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+R="$(json_poda "$T/j.out" revisores)"
+python3 - "$T/o.html" "$R" <<'PY2' && ok "C-2.80d la ficha en la pregunta 4, después de las candidatas: 1 de 4 revisores" || mal "C-2.80d ficha=${R:0:300}"
+import json, sys
+h = open(sys.argv[1], encoding='utf8').read(); r = json.loads(sys.argv[2])
+assert r['estado'] == 'medido' and r['valor'] == 1 and r['total'] == 4, r
+q4, q5 = h.find('¿Los controles sirven, o estorban?'), h.find('<span class="q-n">5</span>')
+cand, rev = h.find('Reglas candidatas a retiro'), h.find('Revisores para revisar: frenan poco y cuestan mucho')
+assert q4 < cand < rev and (q5 < 0 or rev < q5), (q4, cand, rev, q5)
+PY2
+rm -rf "$T"
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T" 40000
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+R="$(json_poda "$T/j.out" revisores)"
+python3 -c "import json,sys; r=json.loads(sys.argv[1]); assert r['estado']=='medido' and r['valor']==0, r" "$R" 2>/dev/null \
+  && ok "C-2.80d nadie cumple los tres umbrales: 0, medido" || mal "C-2.80d con cero: ${R:0:300}"
+sin_clave_280 "$T/sin-corridas.json" exit_min_runs
+J="$(colectar_280 "$T" "$T/sin-corridas.json" "$T/o2.html" 2>/dev/null)"
+python3 -c "import json,sys; f=json.loads(sys.argv[1])['ficha']; assert f['estado']=='no_medido' and 'exit_min_runs' in f['motivo'], f" "$J" 2>/dev/null \
+  && ok "C-2.80d sin umbrales válidos, la ficha sale «no medida» con el motivo" || mal "C-2.80d sin umbral: ${J:0:300}"
+rm -rf "$T"
+
+# ── C-2.80e nada por persona en la página (AC 17) ──
+# 🔴 Mutación: copiar del volcado la sesión o la ruta a la fila; nombrar repos en la tabla por revisor.
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T"
+python3 - "$T" <<'PY2'
+import glob, json, sys
+f = glob.glob(sys.argv[1] + '/sdlc-stage-*.json')[0]; d = json.load(open(f))
+d['repos'][0]['revision_y_defectos'] = dict(d['global']['revision_y_defectos']); d['repos'][0]['repo'] = 'Cliente/RepoUnico280'
+d['repos'][0]['dod_evidence_ratio'] = {'num': 30, 'den': 40}
+json.dump(d, open(f, 'w'))
+PY2
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+S="$(seccion_280 "$T/o.html")"
+R="$(json_poda "$T/j.out" revisores)"; TB="$(json_poda "$T/j.out" tablaRevisores)"
+if grep -qE 'sesion-unica-280|zutano' "$T/o.html" || echo "$S$R$TB" | grep -E 'RepoUnico280|sesion-unica-280|zutano|RV-[0-9]' >/dev/null; then
+  mal "C-2.80e 🔴 FUGA: una sesión, una ruta o un repo llegó a la página o a la ficha"
+elif [ -z "$S" ] || [ "$R" = "null" ]; then mal "C-2.80e no se armó la tabla o la ficha (no prueba nada)"
+else ok "C-2.80e ni sesiones, ni rutas, ni repos en la tabla por revisor y su ficha: sólo nombres de revisor y cuentas"; fi
+rm -rf "$T"
 
 # ═══════════ story 2.8 — mutación y guía de QA como serie del equipo ═══════════
 # reg_mut <archivo> <fecha> <estado> <killed/total|null> ... — una línea `mutation` por par
@@ -1429,7 +1680,7 @@ T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/local"
 reg_gates "$T/local/gates.log" "$AYER25" tests 10 1
 reg_frenos "$T/local/frenos.jsonl" "$AYER25" on-pre-commit roster 5 1 0
 maq_buzon "$T/buzon" maquina-local-l "$AYER25" "$T/local"
-cp -R "$RAIZ/scripts" "$T/copia-scripts"
+copia_escribible "$T/copia-scripts"
 python3 - "$T/copia-scripts/nightly/dashboard/sources.json" <<'PY2'
 import json,sys
 p=sys.argv[1]; d=json.load(open(p)); d['reducer']['metrics'].pop('evidencia_rechazada_por_hook', None); json.dump(d,open(p,'w'),ensure_ascii=False)
@@ -1680,7 +1931,7 @@ rm -rf "$T"
 
 # ── C-63b · Etapa_NingunaLlegaAlPiso_YDiccionarioRoto @story-2.21 @ac-7 ──
 c63b() {  # c63b <etiqueta> <motivo esperado> <qué romper: piso|dicc|floor>
-  local T; T=$(mktemp -d); montar_sano "$T"; con_etapas_hoy "$T"; cp -R "$RAIZ/scripts" "$T/copia-scripts"
+  local T; T=$(mktemp -d); montar_sano "$T"; con_etapas_hoy "$T"; copia_escribible "$T/copia-scripts"
   case "$3" in
     piso) python3 - "$T" <<'PY'
 import json,sys,os,glob
@@ -1760,7 +2011,7 @@ fi
 if grep -En "OBS[A-Z_]*\s*=\s*['\"][0-9]{4}-[0-9]{2}-[0-9]{2}['\"]" "$TABLERO" >/dev/null; then mal "C-65b dashboard.js tiene su propia fecha de observación: $(grep -En "OBS[A-Z_]*\s*=\s*['\"][0-9]{4}" "$TABLERO")"
 else ok "C-65b dashboard.js no define ninguna fecha de observación: la toma de test-gate-report.js"; fi
 # el módulo que no carga no tira la página: el pie lo dice
-T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/local" "$T/copia"; cp -R "$RAIZ/scripts" "$T/copia/scripts"
+T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/local" "$T/copia"; copia_escribible "$T/copia/scripts"
 reg_gates "$T/local/gates.log" "$AYER25" tests 10 1; reg_cobertura "$T/local/gates.log" "$AYER25" 5 3 2
 maq_buzon "$T/buzon" maquina-local-l "$AYER25" "$T/local"
 TYCON_MACHINE=maquina-local-l node "$T/copia/scripts/nightly/dashboard/dashboard.js" --dir "$T" --logs "$T/local" --mailbox "$T/buzon" --output "$T/o.html" --json > "$T/j.out" 2>/dev/null; RC=$?
@@ -1867,7 +2118,7 @@ assert d['estado']=='medido' and d['valor']==60 and d['medidos']==3, d
 assert 'de 2 máquinas' in d['detalle'] or 'midieron 2 de 2' in d['detalle'], d
 assert '→' in d['detalle'], d   # la ventana
 " "$(jpanel "$T/j.out" local gates_dur)" 2>/dev/null && ok "C-67 en el nocturno la duración de la suite sale medida: 60 s sobre la unión de 3 muestras de 2 máquinas, con la ventana" || mal "C-67 medida: $(jpanel "$T/j.out" local gates_dur)"
-cp -R "$RAIZ/scripts" "$T/copia-scripts"
+copia_escribible "$T/copia-scripts"
 python3 - "$T/copia-scripts/nightly/dashboard/sources.json" <<'PY'
 import json,sys
 p=sys.argv[1]; d=json.load(open(p)); d['reducer']['metrics'].pop('suite_duracion', None); json.dump(d,open(p,'w'),ensure_ascii=False)

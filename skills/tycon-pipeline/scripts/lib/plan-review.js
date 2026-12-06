@@ -484,7 +484,9 @@ function preparar({ lanza, destino, estado, designada, config, home = require('o
   const args = { modo: 'plan', repo: marker.repoPath || path.dirname(storyFile), storyTexto, planTexto: plan.texto, model: MODELO, runDir: plan.runDir, pedido: numero,
     // el cambio de la historia va aparte: lo juzga su propia lente (`cambio-de-historia`), no se lee como parte de la historia
     ...(revalida ? { cambioDeHistoria: require('./story-revalidation.js').textoDelCambio(revalida.cambios) } : {}),
-    lenses: cfg.plan_review.lenses.slice(), verifiers: cfg.review_runner.verifiers, blocking_severity: corte, ...(parte ? { parte } : {}) };
+    lenses: cfg.plan_review.lenses.slice(), verifiers: cfg.review_runner.verifiers, blocking_severity: corte, ...(parte ? { parte } : {}),
+    // los hallazgos de las vueltas anteriores de esta historia, con su número: el revisor marca el que sigue sin resolver
+    ...(() => { const previos = previosDe(estado, String(marker.storyId), historiaDe(marker)); return previos.length ? { previos } : {}; })() };
   const pedido = {
     numero, lanzo: lanza, destino: dest, informativa, corte, corrida: corridaDe(marker), storyId: String(marker.storyId), planFile: plan.file, storyFile,
     huellas: { plan: sha(plan.texto), story: sha(storyTexto), construccion: huellaDeConstruccion(storyTexto) }, delicate, hora: new Date().toISOString(), ...(parte ? { parte } : {}),
@@ -589,6 +591,136 @@ const VIAS_DE_PERSONA = ['ventana', 'terminal', 'click', 'mensaje'];
 /** El archivo de la historia de la corrida, sin su carpeta: la misma historia en otra copia es la misma. */
 const historiaDe = (marker) => { try { return path.basename(storyDe(marker)); } catch (_) { return null; } };
 
+// ── la convergencia: cada hallazgo con un número estable entre vueltas ──────────────────────────────────────────────
+//
+// La numeración es de la historia (su id y su archivo, como las vueltas de `cuartaVuelta`), no de la sesión: la
+// coordinadora y la propia sesión revisan la misma historia y numeran en el mismo registro,
+// `plan-review-numeracion/<huella>.json`. Un hallazgo conserva su número si el revisor lo marca con `previo` y ese
+// número existe, o si es de la misma lente, el mismo archivo y dice casi lo mismo; si no, toma el siguiente.
+
+// desde esta vuelta, un rechazo con hallazgos nuevos propone partir la historia en vez de otra vuelta
+const VUELTA_PARA_PARTIR = 3;
+const CARPETA_NUMERACION = 'plan-review-numeracion';
+// lo que se guarda y se le muestra al revisor de cada hallazgo anterior
+const RESUMEN_MAXIMO = 300;
+// la parte de las palabras de un resumen que tiene que estar en el otro para ser el mismo hallazgo
+const PARECIDO_MINIMO = 0.6;
+
+const rutaNumeracion = (estado, storyId, historia) => path.join(estado, CARPETA_NUMERACION, `${sha(`${storyId}|${historia || ''}`).slice(0, 16)}.json`);
+
+/** El registro de la numeración de una historia: `{ hallazgos: [], vueltas: [] }` si todavía no hay. */
+function leerNumeracion(estado, storyId, historia) {
+  try {
+    const r = JSON.parse(fs.readFileSync(rutaNumeracion(estado, storyId, historia), 'utf8'));
+    if (esObjeto(r) && Array.isArray(r.hallazgos) && Array.isArray(r.vueltas)) return r;
+  } catch (_) { /* sin registro, o ilegible: se empieza de nuevo */ }
+  return { storyId: String(storyId), historia: historia || null, hallazgos: [], vueltas: [] };
+}
+
+const palabrasDe = (s) => new Set(String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .split(/[^a-z0-9_.]+/).filter((w) => w.length > 3));
+function parecido(a, b) {
+  const A = palabrasDe(a);
+  const B = palabrasDe(b);
+  if (!A.size || !B.size) return 0;
+  let comunes = 0;
+  for (const w of A) if (B.has(w)) comunes++;
+  return comunes / Math.min(A.size, B.size);
+}
+
+/**
+ * Le pone a cada hallazgo (`{ lente, archivo, resumen, previo }`) su número: el `previo` que marcó el revisor si existe
+ * en `conocidos` y nadie lo tomó en esta vuelta; si no, el del conocido de la misma lente y el mismo archivo que más se
+ * le parece; si no, el siguiente libre. Devuelve los números en el orden de `hallazgos` y los conocidos nuevos.
+ */
+function numerar(conocidos, hallazgos) {
+  const tomados = new Set();
+  let siguiente = conocidos.reduce((m, h) => Math.max(m, Number(String(h.numero).slice(1)) || 0), 0) + 1;
+  const nuevos = [];
+  const asignados = hallazgos.map((h) => {
+    const marcado = typeof h.previo === 'string' ? h.previo.trim().toUpperCase() : '';
+    if (marcado && !tomados.has(marcado) && conocidos.some((c) => c.numero === marcado)) { tomados.add(marcado); return marcado; }
+    let mejor = null;
+    let puntos = 0;
+    for (const c of conocidos) {
+      if (tomados.has(c.numero) || c.lente !== h.lente || (c.archivo || '') !== (h.archivo || '')) continue;
+      const p = parecido(c.resumen, h.resumen);
+      if (p >= PARECIDO_MINIMO && p > puntos) { mejor = c.numero; puntos = p; }
+    }
+    if (mejor) { tomados.add(mejor); return mejor; }
+    const n = `H${siguiente++}`;
+    tomados.add(n);
+    nuevos.push({ numero: n, lente: h.lente || null, archivo: h.archivo || null, resumen: String(h.resumen || '').slice(0, RESUMEN_MAXIMO) });
+    return n;
+  });
+  return { asignados, nuevos };
+}
+
+/**
+ * La vuelta de la revisión `pedido` de la historia: su lugar entre las lanzadas de esa historia en gates.log (las mismas
+ * que cuenta `cuartaVuelta`); sin su renglón, la siguiente a las anotadas en la numeración.
+ */
+function vueltaDe(estado, storyId, historia, pedido, registro) {
+  const lanzadas = renglones(estado).filter((j) => j.name === LANZADA && j.story === String(storyId) && (j.historia || null) === (historia || null));
+  const k = lanzadas.findIndex((j) => j.pedido === pedido);
+  return k >= 0 ? k + 1 : registro.vueltas.length + 1;
+}
+
+/**
+ * Numera los hallazgos y las notas de una revisión con veredicto y la compara con la última vuelta con veredicto de la
+ * misma historia: `{ vuelta, resueltos, siguen, nuevos, partir }`. Resueltos: los que frenaban en esa vuelta y ya no
+ * aparecen; siguen: los que frenaban y frenan; nuevos: los que frenan y nunca se habían visto. Anota la vuelta en el
+ * registro. Si no se puede escribir, se dice y la revisión sigue sin números.
+ */
+function convergenciaDe({ estado, storyId, historia, pedido, veredicto, hallazgos, notas, ahora }) {
+  const registro = leerNumeracion(estado, storyId, historia);
+  const vuelta = vueltaDe(estado, storyId, historia, pedido, registro);
+  const conocidos = registro.hallazgos.slice();
+  const { asignados, nuevos: altas } = numerar(conocidos, [...hallazgos, ...notas]);
+  const deHallazgos = asignados.slice(0, hallazgos.length);
+  const deNotas = asignados.slice(hallazgos.length);
+  const anterior = registro.vueltas.filter((v) => v.pedido !== pedido && v.veredicto !== 'sin-veredicto').pop() || null;
+  const antes = new Set(anterior ? anterior.hallazgos : []);
+  const vistos = new Set(conocidos.map((c) => c.numero));
+  const ahoraTodos = new Set(asignados);
+  const conv = {
+    vuelta,
+    resueltos: [...antes].filter((n) => !ahoraTodos.has(n)),
+    siguen: deHallazgos.filter((n) => antes.has(n)),
+    nuevos: deHallazgos.filter((n) => !vistos.has(n)),
+    ...(anterior ? { comparada_con: anterior.vuelta } : {}),
+  };
+  conv.partir = veredicto === 'rechazado' && vuelta >= VUELTA_PARA_PARTIR && conv.nuevos.length > 0;
+  registro.hallazgos = [...conocidos, ...altas];
+  registro.vueltas = [...registro.vueltas.filter((v) => v.pedido !== pedido),
+    { vuelta, pedido, hora: new Date(ahora).toISOString(), veredicto, hallazgos: deHallazgos, notas: deNotas }];
+  fs.mkdirSync(path.join(estado, CARPETA_NUMERACION), { recursive: true });
+  escribirDeUnaVez(rutaNumeracion(estado, storyId, historia), `${JSON.stringify(registro, null, 2)}\n`);
+  return { conv, deHallazgos, deNotas };
+}
+
+/**
+ * La convergencia en palabras, para la salida de la revisión y el cuadro de la firma; null en la primera vuelta, que no
+ * tiene con qué compararse.
+ */
+function textoDeConvergencia(conv) {
+  if (!conv || !conv.vuelta || conv.vuelta < 2) return null;
+  const lista = (ns) => ns.join(', ');
+  const partes = [conv.resueltos.length ? `resueltos ${lista(conv.resueltos)}` : 'ninguno resuelto'];
+  if (conv.siguen.length) partes.push(`siguen ${lista(conv.siguen)}`);
+  partes.push(conv.nuevos.length ? `nuevos ${lista(conv.nuevos)}` : 'sin nuevos');
+  const base = `vuelta ${conv.vuelta}: ${partes.join('; ')}`;
+  if (!conv.partir) return base;
+  return `${base}. A la ${conv.vuelta}.ª vuelta aparecieron ${conv.nuevos.length} ${conv.nuevos.length === 1 ? 'hallazgo nuevo' : 'hallazgos nuevos'} (${lista(conv.nuevos)}): `
+    + 'el plan no converge. Propuesta: partir la historia (lo resuelto queda en ésta; lo nuevo va a una historia aparte, con followup_of) '
+    + 'en vez de otra vuelta. Lo decide una persona';
+}
+
+/** Los hallazgos ya numerados de la historia, para que el revisor de la vuelta siguiente marque el mismo con su número. */
+function previosDe(estado, storyId, historia) {
+  return leerNumeracion(estado, storyId, historia).hallazgos.map((h) => ({ numero: h.numero, lente: h.lente, archivo: h.archivo, resumen: h.resumen }));
+}
+
 /**
  * Anota el resultado de la revisión preparada: devuelve la constancia escrita, o `{ codigo: 2, motivo }` si no hay pedido.
  * `resultado`: lo que devolvió el pase en modo plan. `sinHerramienta`: el motivo de no poder correrlo (sin veredicto).
@@ -659,11 +791,28 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
       revalidacion = { kinds: rv.kinds, partes: rv.partes, escritas };
     } catch (e) { revalidacion = { kinds: rv.kinds, partes: rv.partes, error: e.message }; }
   }
+  const frenan = confirmados.filter((h) => blocks(h.adjusted_severity || h.severity, corte));
+  const noFrenan = confirmados.filter((h) => !blocks(h.adjusted_severity || h.severity, corte));
+  const hallazgos = frenan.map(aHallazgo);
+  const notas = noFrenan.map(aHallazgo);
+  // con veredicto, cada hallazgo y cada nota llevan su número de la historia, y la vuelta se compara con la anterior
+  let convergencia = null;
+  if (veredicto !== 'sin-veredicto') {
+    try {
+      // el número que marcó el revisor (`previo`) sirve para numerar; en la constancia queda sólo el número
+      const conPrevio = (fuente, lista) => lista.map((h, k) => ({ ...h, previo: fuente[k].previo }));
+      const r = convergenciaDe({ estado, storyId: pedido.storyId, historia: pedido.storyFile ? path.basename(pedido.storyFile) : null, pedido: pedido.numero,
+        veredicto, hallazgos: conPrevio(frenan, hallazgos), notas: conPrevio(noFrenan, notas), ahora });
+      r.deHallazgos.forEach((n, k) => { hallazgos[k].numero = n; });
+      r.deNotas.forEach((n, k) => { notas[k].numero = n; });
+      convergencia = r.conv;
+    } catch (e) { process.stderr.write(`⚠️  no pude numerar los hallazgos de la revisión (${e.code || e.message}): esta vuelta queda sin números\n`); }
+  }
   const constancia = {
     id,
     veredicto, motivo, informativa: !!pedido.informativa,
-    hallazgos: confirmados.filter((h) => blocks(h.adjusted_severity || h.severity, corte)).map(aHallazgo),
-    notas: confirmados.filter((h) => !blocks(h.adjusted_severity || h.severity, corte)).map(aHallazgo),
+    hallazgos, notas,
+    ...(convergencia ? { convergencia } : {}),
     corte, modelo, proveedor, hora: new Date(ahora).toISOString(), lanzo: lanza, destino: dest,
     corrida: pedido.corrida, storyId: pedido.storyId, huellas: pedido.huellas, delicate: pedido.delicate, uso, resultado_guardado: guardado,
     ...(usoGuardado ? { uso_guardado: usoGuardado } : {}),
@@ -677,6 +826,7 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
   anotarRenglon(estado, {
     name: 'plan-review', status: 'ok', sesion: lanza, destino: dest, story: pedido.storyId, veredicto, motivo, huella: sha(texto),
     huellaPlan: pedido.huellas.plan, hallazgos: constancia.hallazgos.length, notas: constancia.notas.length, corrida: pedido.corrida, informativa: !!pedido.informativa,
+    ...(convergencia ? { vuelta: convergencia.vuelta, nuevos: convergencia.nuevos.length, resueltos: convergencia.resueltos.length, partir: convergencia.partir } : {}),
   }, ahora);
   return reintentar ? { ...constancia, reintentar: true } : constancia;
 }
@@ -955,7 +1105,9 @@ function lineaDelCuadroSola({ estado, destino, marker, config }) {
     return { linea: 'sin revisión (todavía no corrió sobre este plan)', detalle: [] };
   }
   if (!huellaPlan || deEsta.huellas.plan !== huellaPlan) return { linea: 'la revisión es de otra versión del plan', detalle: [] };
-  const lista = (hs) => (hs || []).map((h) => `- [${h.lente || '?'}] ${h.resumen}`);
+  // con su número de la historia, y arriba qué quedó resuelto y qué es nuevo desde la vuelta anterior
+  const conv = textoDeConvergencia(deEsta.convergencia);
+  const lista = (hs) => [...(conv ? [conv] : []), ...(hs || []).map((h) => `- ${h.numero ? `${h.numero} ` : ''}[${h.lente || '?'}] ${h.resumen}`)];
   if (deEsta.veredicto === 'sin-veredicto') return { linea: `no se pudo revisar: ${deEsta.motivo || 'el pase no midió todo'}`, detalle: [] };
   if (deEsta.veredicto === 'rechazado') {
     const n = rechazosSeguidos({ estado, destino: destinos, corrida });
@@ -1131,6 +1283,19 @@ function rutinaParaDelegar({ marker = null, story = null, repo = null } = {}) {
 }
 
 /**
+ * `rutinaParaDelegar` medido con el marcador de la sesión `destino`, como lo corre marker.js al eximir de la comparación
+ * con main por delegación. El freno lo pregunta antes de desviarle esa firma a la coordinadora: con la historia delicada,
+ * marker.js la niega y el dueño se quedaba sin renglón en su lista (T-542). null para delegar, o `{ codigo: 2, motivo }`;
+ * sin poder leer el marcador, cuenta como delicada.
+ */
+function rutinaDelDestino({ estado, destino } = {}) {
+  if (!estado || !SESION.test(String(destino || ''))) return no('historia delicada o sin saber: no sé de qué sesión es la firma, y sin persona no sale');
+  let marker;
+  try { marker = marcadorDe(estado, String(destino)); } catch (e) { return no(`historia delicada o sin saber: ${e.message}, y sin persona no sale`); }
+  return rutinaParaDelegar({ marker });
+}
+
+/**
  * Lo que la aprobación del plan comprueba con el pedido sin gastar: sólo por delegación; la ventana y la terminal, no.
  * La aprobación sin click de la propia sesión no pasa por acá: `complete-step approve-plan` llama a `antesDeAprobar`
  * directo, con la propia sesión como firmante y destino.
@@ -1191,11 +1356,14 @@ function accionDelPlan({ estado, sesion, marker, config, home, ahora = Date.now(
     const n = rechazosSeguidos({ estado, destino: destinos, corrida: corridaDe(marker) });
     // el mismo tope que las vueltas de revisores del código: el repo manda sobre la organización
     const tope = topeDeRechazos(cfg, marker.repoPath);
-    const llega = cfg.plan_review.rejected_reaches_owner || n >= tope;
-    const motivo = cfg.plan_review.rejected_reaches_owner ? 'el perfil manda los rechazos a una persona (plan_review.rejected_reaches_owner: true)'
+    // a la 3.ª vuelta con hallazgos nuevos, el plan no converge: llega a una persona con la propuesta de partir la historia
+    const partir = !!(c.convergencia && c.convergencia.partir);
+    const llega = cfg.plan_review.rejected_reaches_owner || n >= tope || partir;
+    const motivo = partir ? textoDeConvergencia(c.convergencia)
+      : cfg.plan_review.rejected_reaches_owner ? 'el perfil manda los rechazos a una persona (plan_review.rejected_reaches_owner: true)'
       : n >= tope ? `rechazado ${n} ${n === 1 ? 'vez' : 'veces seguidas'}, el tope es ${tope} (review.max_rounds): decide una persona, partir la historia o firmar una vuelta extra`
         : `rechazado ${n} de ${tope} (review.max_rounds): corregí el plan y volvé a cerrarlo`;
-    return { ...out, revisado: c.veredicto, rechazos: n, alDueno: { llega, motivo } };
+    return { ...out, revisado: c.veredicto, rechazos: n, alDueno: { llega, motivo }, ...(partir ? { partir: true } : {}) };
   }
   if (revisado && c.veredicto !== 'sin-veredicto') return { ...out, revisado: c.veredicto };
   // sin veredicto sobre este mismo plan porque cambió la historia mientras corría: se relanza como un plan cambiado
@@ -1297,9 +1465,10 @@ function guardarUso(estado, lanza, destino) {
 
 module.exports = {
   rutaResultado, resultadosGuardados, guardarResultado, rutaUso, guardarUso, configUsada, CARPETA, VEREDICTOS, APROBADOS, KINDS, CHOICES, configDeLaOrganizacion, veredictoDe, comandoLite, preparar, anotar, leerConstancia,
-  ultimaDelDestino, antesDeAprobar, planParaDelegar, rutinaParaDelegar, antesDelPlan, planDe, rutaConstancia, anotarPregunta, anotarRespuesta, skipPorElPerfil, preguntasAbiertas,
+  ultimaDelDestino, antesDeAprobar, planParaDelegar, rutinaParaDelegar, rutinaDelDestino, antesDelPlan, planDe, rutaConstancia, anotarPregunta, anotarRespuesta, skipPorElPerfil, preguntasAbiertas,
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
   tieneRenglon, sesionesDeLaCorrida, ultimaDeLaCorrida, mismaCorrida, corridaDe, parteDe, problemaDelAprobador, textoPropioPorLaRevision, textoDeLaAprobacion, revisionEnContra, esProblemaDelAprobador, revisionesViejas, textoDeConstruccion, huellaDeConstruccion, cuartaVuelta, VUELTAS_SIN_PREGUNTAR,
+  textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR,
 };
 
 // el tope de rechazos, para sus pruebas (start-silences.test.js)

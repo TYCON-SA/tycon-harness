@@ -2,7 +2,7 @@
 /*
  * flow.js — los datos de la vista «Flujo» de la oficina: el recorrido de una historia en cinco cajas (Validar, Planear,
  * Programar, Revisar, Cerrar), cuántas historias de esta máquina hay en cada una y cuáles esperan una de las tres firmas
- * del dueño: aprobar el plan, decidir los hallazgos y aprobar el pull request. Las preguntas y los permisos sueltos no
+ * del dueño: aprobar el plan, decidir los hallazgos y dar el sí para abrir el pull request. Las preguntas y los permisos sueltos no
  * cuentan como firma. Aparte, «Por empezar»: las historias listas de los proyectos sin ninguna sesión trabajándolas.
  *
  * No lee nada: recibe las ejecuciones que ya armó la foto (office.js, `buildOffice`), cada una con su paso. Sólo muestra.
@@ -30,13 +30,14 @@ const STEP_ORDER = new Map(ALL_STEPS.map((s, i) => [s.id, i]));
 const SIGNATURES = Object.freeze({
   plan: { espera: 'que apruebes el plan', una: 'una para aprobar un plan', varias: (n) => `${n} para aprobar planes` },
   hallazgos: { espera: 'que decidas los hallazgos', una: 'una para decidir hallazgos', varias: (n) => `${n} para decidir hallazgos` },
-  pedido: { espera: 'que apruebes el pull request', una: 'una para aprobar un pull request', varias: (n) => `${n} para aprobar pull requests` },
+  // la tercera es el sí para ABRIR el pull request: todavía no hay ninguno que aprobar (T-534)
+  pedido: { espera: 'tu sí para abrir el pull request', una: 'una para abrir un pull request', varias: (n) => `${n} para abrir pull requests` },
 });
 
 /** El nombre de máquina de un paso dicho por su nombre llano (el archivo de una sesión de Codex lo guarda así), o null. */
 const stepIdOfName = (name) => STEP_OF_NAME.get(String(name || '')) || null;
 
-/** «una para aprobar un plan, 2 para decidir hallazgos y una para aprobar un pull request»; sin firmas, vacío. */
+/** «una para aprobar un plan, 2 para decidir hallazgos y una para abrir un pull request»; sin firmas, vacío. */
 function signaturesLine(byKind) {
   const parts = Object.entries(SIGNATURES).filter(([k]) => byKind[k] > 0).map(([k, s]) => (byKind[k] === 1 ? s.una : s.varias(byKind[k])));
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}` : parts.join('');

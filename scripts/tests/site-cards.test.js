@@ -103,7 +103,7 @@ test('2.36-Lista_ConSuIdentificador: cada ficha tiene identificador fijo, pregun
     assert.ok(f.titulo && f.paraQue && Array.isArray(f.de) && f.de.length === 2, `${f.id}: título, para qué y de dónde`);
     assert.ok(['pct', 'num1', 'entero', 'redondo'].includes(f.formato), `${f.id}: formato`);
   }
-  assert.strictEqual(fichas.FICHAS.length, 29);
+  assert.strictEqual(fichas.FICHAS.length, 30);
 });
 
 test('2.36-Lista_IgualAlTablero: cada ficha del tablero está en la lista o declarada «ya estaba», y al revés', () => {
@@ -210,15 +210,15 @@ test('2.36-UnaSolaCuenta_TableroYSitio: sobre la misma foto, cada ficha da en el
 test('2.36-Oculta_NoSeCalculaNiLlega: una ficha oculta no entra al modelo, y el modelo dice cuántas hay ocultas', () => {
   const paneles = { extra: { backlog: { estado: 'medido', valor: 3, medidos: 3, total: 3 }, estados_sin_diccionario: { estado: 'medido', valor: 1, medidos: 1, total: 1 } }, local: {}, mejora: {}, poda: {} };
   const todas = fichas.modeloDeFichas(paneles, {});
-  assert.strictEqual(todas.lista.length, 29);
+  assert.strictEqual(todas.lista.length, 30);
   assert.strictEqual(todas.ocultas, 0);
   const algunas = fichas.modeloDeFichas(paneles, { ocultas: ['backlog', 'estados_sin_diccionario'] });
-  assert.strictEqual(algunas.lista.length, 27);
+  assert.strictEqual(algunas.lista.length, 28);
   assert.strictEqual(algunas.ocultas, 2);
   assert.ok(!algunas.lista.some((f) => f.id === 'backlog' || f.id === 'estados_sin_diccionario'));
   assert.ok(!/backlog|estados_sin_diccionario/.test(JSON.stringify(algunas)), 'el nombre de una ficha oculta viajó al modelo');
   // sin la clave se muestran todas, también con algo que no es una lista
-  assert.strictEqual(fichas.modeloDeFichas(paneles, { ocultas: 'backlog' }).lista.length, 29);
+  assert.strictEqual(fichas.modeloDeFichas(paneles, { ocultas: 'backlog' }).lista.length, 30);
 });
 
 // ── el sitio: Arnés con sus fichas ───────────────────────────────────────────────────────────────────────────
@@ -382,7 +382,7 @@ test('2.36-Oculta_NoSeCalculaNiLlega (sitio): las ocultas por site.hidden_cards 
   assert.doesNotMatch(views.paginaArnes({ modelo: todas, quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: 0 }), /fichas? ocultas?/);
   // el cálculo roto no tira el sitio: cada ficha sale no medida
   const sinClon = fichas.fichasDelClon({ clon: path.join(clon, 'no-existe'), ahora: AHORA, ocultas: [] });
-  assert.strictEqual(sinClon.lista.length, 29);
+  assert.strictEqual(sinClon.lista.length, 30);
   assert.ok(sinClon.lista.every((f) => f.estado === 'no_medido'));
 });
 
@@ -476,7 +476,7 @@ test('2.36-Sello_CompletoComoElAviso: el sello de Arnés dice «completa» con l
 test('2.36-Guia_ListaYComoOcultar: la guía, en los dos idiomas, trae las 26 con su para qué, cómo se oculta una y lo que todavía no se mide', () => {
   const { t } = require(path.join(H.SITE, 'texts.js'));
   const guias = { es: fs.readFileSync(path.join(RAIZ, 'guides', 'organization-site.md'), 'utf8'), en: fs.readFileSync(path.join(RAIZ, 'guides', 'organization-site.en.md'), 'utf8') };
-  assert.strictEqual(fichas.FICHAS.length, 29);
+  assert.strictEqual(fichas.FICHAS.length, 30);
   for (const [idioma, guia] of Object.entries(guias)) {
     for (const f of fichas.FICHAS) {
       assert.ok(guia.includes(t(idioma, `ficha.${f.id}.titulo`)), `${idioma}: falta el título de ${f.id}`);
@@ -673,7 +673,7 @@ test('A142 Fichas_ConDesgloseComoDato — frenos, carriles y reproceso por carri
 test('8.327-Sitio_FichaMesPorMes: mismo número y filas que el tablero, título en dos idiomas', () => {
   const def = fichas.FICHAS.find((x) => x.id === 'rework_por_mes');
   assert.ok(def, 'la ficha rework_por_mes está en la lista del sitio');
-  assert.strictEqual(fichas.FICHAS.length, 29);
+  assert.strictEqual(fichas.FICHAS.length, 30);
   assert.strictEqual(def.pregunta, 2);
   const OPS = require('../lib/operations-config.js');
   assert.ok(OPS.CARD_IDS.includes('rework_por_mes'), 'se puede esconder con site.hidden_cards');
@@ -746,5 +746,62 @@ test('8.327-Guia_FichaMesPorMes_EnLasDosGuias', () => {
     assert.ok(linea.includes(t(idioma, 'ficha.rework_por_mes.paraQue')), `${idioma}: y qué contesta`);
     const causa = guia.indexOf('(`rework_por_causa`)');
     assert.ok(causa >= 0 && guia.indexOf('(`rework_por_mes`)') > causa, `${idioma}: en la lista de la pregunta 2, después de «por qué volvió»`);
+  }
+});
+
+// ── la ficha de los revisores que frenan poco y cuestan mucho ──
+const FILA_280 = (extra = {}) => ({ revisor: 'adv-b', corridas: 25, pct_aplicados: 0, tokens_mediana: 60000, minutos_mediana: 1,
+  revisadas: 19, con_defecto: 3, base: true, propuesta: true, ...extra });
+
+test('2.80-Sitio_FichaRevisores: mismo número que el tablero, filas por lista blanca', () => {
+  // 🔴 rojo: sin la ficha en la lista (29), sin su caso en proyectar (las filas no viajan), o dejando pasar una fila sin
+  //    la forma (un revisor en mayúsculas, una cuenta en texto) o un campo de más (la sesión, la ruta).
+  const def = fichas.FICHAS.find((x) => x.id === 'revisores_costo_beneficio');
+  assert.ok(def, 'la ficha está en la lista del sitio');
+  assert.strictEqual(fichas.FICHAS.length, 30);
+  assert.strictEqual(def.pregunta, 4);
+  assert.deepStrictEqual(def.de, ['poda', 'revisores']);
+  const ids = fichas.FICHAS.map((f) => f.id);
+  assert.strictEqual(ids.indexOf('revisores_costo_beneficio'), ids.indexOf('reglas_probadas') + 1, 'justo después de las reglas probadas');
+  const delTablero = { estado: 'medido', valor: 1, medidos: 4, total: 4, unidad: 'conteo', den_etiqueta: 'revisores con fila',
+    filas: [
+      FILA_280({ sesion: 'sesion-unica-280', ruta: ['', 'Users', 'zutano', 'x'].join('/') }),   // armada para que no quede escrita
+      FILA_280({ revisor: 'adv-a', pct_aplicados: 100, propuesta: false, tokens_mediana: 40000 }),
+      FILA_280({ revisor: 'ADV-MAYUS' }),
+      FILA_280({ revisor: 'adv-c', corridas: '25' }),
+      FILA_280({ revisor: 'adv-d', revisadas: null, con_defecto: null, pct_aplicados: null, base: false, propuesta: false }),
+    ] };
+  const p = fichas.proyectar(def, delTablero, {});
+  assert.strictEqual(p.estado, 'medido');
+  assert.strictEqual(p.valor, 1, 'el mismo número que el tablero');
+  assert.strictEqual(p.den, 'revisoresConFila', 'el denominador viaja por su código');
+  assert.deepStrictEqual(p.filas.map((f) => f.revisor), ['adv-b', 'adv-a', 'adv-d'], 'las dos filas malas no viajan');
+  for (const f of p.filas) {
+    assert.deepStrictEqual(Object.keys(f).sort(), ['base', 'con_defecto', 'corridas', 'minutos_mediana', 'pct_aplicados', 'propuesta', 'revisadas', 'revisor', 'tokens_mediana'].sort());
+  }
+  assert.ok(!/sesion-unica|zutano/.test(JSON.stringify(p)), 'un campo de más llegó al modelo');
+  const muchas = fichas.proyectar(def, { ...delTablero, filas: Array.from({ length: 60 }, (_, i) => FILA_280({ revisor: `adv-${i}` })) }, {});
+  assert.strictEqual(muchas.filas.length, 40, 'a lo sumo 40 filas');
+  for (const idioma of ['es', 'en']) {
+    assert.ok(fichas.tituloDe('revisores_costo_beneficio', idioma) !== 'revisores_costo_beneficio', `${idioma}: título`);
+    assert.ok(fichas.paraQueDe('revisores_costo_beneficio', idioma), `${idioma}: para qué`);
+  }
+  const paneles = { poda: { revisores: delTablero }, extra: {}, local: {}, mejora: {} };
+  const oculta = fichas.modeloDeFichas(paneles, { ocultas: ['revisores_costo_beneficio'] });
+  assert.ok(!oculta.lista.some((f) => f.id === 'revisores_costo_beneficio') && oculta.ocultas === 1, 'site.hidden_cards la esconde');
+  assert.ok(fichas.modeloDeFichas(paneles, {}).lista.some((f) => f.id === 'revisores_costo_beneficio' && f.valor === 1));
+});
+
+test('2.80-Guia_FichaRevisores_EnLasDosGuias', () => {
+  // 🔴 rojo: una guía sin la línea de la ficha, o la ficha fuera de la pregunta 4.
+  const { t } = require(path.join(RAIZ, 'scripts', 'site', 'texts.js'));
+  const guias = { es: fs.readFileSync(path.join(RAIZ, 'guides', 'organization-site.md'), 'utf8'), en: fs.readFileSync(path.join(RAIZ, 'guides', 'organization-site.en.md'), 'utf8') };
+  for (const [idioma, guia] of Object.entries(guias)) {
+    const linea = guia.split('\n').find((l) => l.includes('(`revisores_costo_beneficio`)'));
+    assert.ok(linea, `${idioma}: la guía nombra la ficha`);
+    assert.ok(linea.includes(t(idioma, 'ficha.revisores_costo_beneficio.titulo')), `${idioma}: con su título`);
+    assert.ok(linea.includes(t(idioma, 'ficha.revisores_costo_beneficio.paraQue')), `${idioma}: y qué contesta`);
+    const probadas = guia.indexOf('(`reglas_probadas`)');
+    assert.ok(probadas >= 0 && guia.indexOf('(`revisores_costo_beneficio`)') > probadas, `${idioma}: en la pregunta 4, después de las reglas probadas`);
   }
 });
