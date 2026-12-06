@@ -461,89 +461,15 @@ const GROUPS = Object.freeze(Object.fromEntries(['refresh-after-main', 'adversar
   .map((g) => [g, Object.freeze(g === 'escape-phrases' ? ESCAPES_DEL_GRUPO : [g])])));
 
 /**
- * Lo que el ok de guardar por delegación (`save`) no cubre: un cambio que toca algo de esta lista lo firma el dueño.
- * Rutas relativas a la raíz de cada repo, en minúsculas; `*` es un tramo sin `/` y `**` cualquier cosa. Además cuenta
- * todo archivo que hace `require` de uno de REQUIERE_SENSIBLE (save-ok.js lo mira en el texto, un nivel).
+ * Lo que el ok de guardar por delegación (`save`) no cubre: un cambio que toca algo de esta lista lo firma el dueño, y la
+ * CI pide su constancia en cada cambio. La lista vive en sensitive-paths.json, la misma que lee el juez de la CI desde
+ * la base: rutas relativas a la raíz de cada repo, en minúsculas; `*` es un tramo sin `/` y `**` cualquier cosa, en
+ * grupos con su motivo. Además cuenta todo archivo que hace `require` de uno de REQUIERE_SENSIBLE (save-ok.js lo mira en
+ * el texto, un nivel).
  */
-const SENSITIVE = Object.freeze([
-  // los que definen o verifican firmas
-  'scripts/lib/signatures.js', 'scripts/lib/owner-window.js', 'scripts/lib/delegated-signing.js', 'scripts/lib/signature-sources.js',
-  // el que confirma que un mensaje lo tipeó la persona, y la marca de ausente que lo usa: editarlos dejaría al agente
-  // ponerse la marca solo
-  'scripts/lib/owner-approvals.js', 'scripts/lib/owner-away.js',
-  'skills/tycon-pipeline/scripts/lib/approvals.js', 'skills/tycon-pipeline/scripts/lib/adversarial-skip.js',
-  'skills/tycon-pipeline/scripts/lib/atdd-skip.js',
-  'skills/tycon-pipeline/scripts/lib/save-ok.js',
-  // los que deciden qué cambiado después de la última vuelta de revisores no pide otra (el portón de «Preparar» y la vuelta
-  // sin código que pasa el tope sola)
-  'skills/tycon-pipeline/scripts/lib/reviewed-diff.js', 'skills/tycon-pipeline/scripts/lib/reloop-code.js',
-  // lo que decide qué le llega a cada revisor del núcleo de los paquetes activos (sus notas)
-  'skills/tycon-pipeline/scripts/lib/reviewer-notes.js',
-  // los que consumen o exigen una firma por un camino armado (`require(path.join(...))`, que la clausura no ve)
-  'skills/tycon-pipeline/scripts/dispatch.js', 'skills/tycon-pipeline/scripts/on-*.js',
-  'skills/tycon-pipeline/scripts/lib/story-skill-gate*.js', 'skills/tycon-pipeline/scripts/e2e-setup.js',
-  // los frenos
-  'scripts/hooks/safety-guard*', 'skills/tycon-pipeline/scripts/lib/marker-command.js', 'scripts/production/**',
-  // el portón de carril: lo que deja editar sin historia
-  'skills/tycon-pipeline/scripts/lib/story-gate.js', 'skills/tycon-pipeline/scripts/lib/story-gate-io.js',
-  // la mirada de después: la foto de lo protegido, y el freno que deja cuando no pudo mirar
-  'skills/tycon-pipeline/scripts/lib/protected-photo.js', 'skills/tycon-pipeline/scripts/on-bash-write-after.js',
-  // lo que decide si la story está limpia: el pase, los hallazgos, las exenciones y el portón de pruebas
-  'skills/tycon-pipeline/scripts/marker.js', 'skills/tycon-pipeline/scripts/pipeline.js',
-  // lo que sale de esos dos y del freno de guiones al partirlos sigue siendo sensible: lo que carga un sensible, lo es
-  'skills/tycon-pipeline/scripts/lib/marker-*.js', 'skills/tycon-pipeline/scripts/lib/pipeline-*.js',
-  'skills/tycon-pipeline/scripts/lib/bash-gate-*.js',
-  // el criterio de las listas congeladas: lo cargan la puerta de la consola y el freno de Edit y Write
-  'scripts/lib/frozen-lists.js',
-  // el nombre de la sesión lo carga el marcador al escribir: corre dentro de él
-  'scripts/lib/session-name.js',
-  // el lector del bloque `pipelines:` lo carga el cierre de tanda del marcador: decide si una tanda pasa a done
-  'scripts/lib/pipelines-block.js',
-  // lo que el cierre del marcador carga para decir que la sesión termina: corre dentro de él
-  'skills/tycon-pipeline/scripts/lib/resume-state.js',
-  // el corte de la sesión en un punto de control: el marcador lo carga en `cut` y en `adopt-session`, y decide si se corta
-  'skills/tycon-pipeline/scripts/lib/session-cut.js',
-  // la base de la ejecución contra main (T-545): el arranque la mide antes de fijarla y el marcador la re-ancla
-  'skills/tycon-pipeline/scripts/lib/stale-base.js',
-  // la historia de la ejecución para el volcado (T-520): el marcador la junta al archivar
-  'skills/tycon-pipeline/scripts/lib/story-trail.js',
-  // el comentario vivo de la ejecución (T-521): el marcador lanza el escritor al cerrar un paso, al medir y al cerrar
-  'skills/tycon-pipeline/scripts/lib/status-comment-writer.js', 'skills/tycon-pipeline/scripts/lib/run-status-comment.js',
-  // el registro de los frenos: el marcador lo carga al cerrar la ejecución de otra sesión, y en él queda el escape
-  'skills/tycon-pipeline/scripts/lib/closing-record.js',
-  'skills/tycon-pipeline/scripts/lib/adversarial-verdict.js', 'skills/tycon-pipeline/scripts/lib/critical-waivers.js',
-  // lo que el cierre y write-findings cargan para decir, junto con la firma que ofrecen, qué más frena
-  'skills/tycon-pipeline/scripts/lib/closure-blocks.js',
-  'skills/tycon-pipeline/scripts/lib/runtime-waiver.js', 'skills/tycon-pipeline/scripts/test-gate.sh',
-  'skills/tycon-pipeline/scripts/lib/test-gate-*.js', 'skills/tycon-pipeline/scripts/lib/test-scope.js',
-  'scripts/lib/test-scope.js', 'scripts/lib/test-scope-options.json', '.test-gate.yaml',
-  // lo que decide si se frena al guardar lo no revisado y qué evidencia en vivo cuenta
-  'skills/tycon-pipeline/scripts/lib/frozen-tree.js', 'skills/tycon-pipeline/scripts/lib/comment-only.js', 'skills/tycon-pipeline/scripts/runtime-matrix.js',
-  'skills/tycon-pipeline/scripts/smoke-run.sh', 'skills/tycon-pipeline/scripts/lib/evidence-vs-commit.js',
-  'skills/tycon-pipeline/scripts/lib/commit-story.js', 'skills/tycon-pipeline/scripts/lib/story-requests.js',
-  'skills/tycon-pipeline/scripts/lib/nightly-coverage.js', 'skills/tycon-pipeline/scripts/lib/nightly-green.js',
-  // el arreglo de un rojo de CI sin plan ni revisores, el cierre de una ejecución reemplazada sin firma y lo que una vuelta
-  // de arreglo deja a seguimiento: los cargan marker.js y pipeline.js
-  'skills/tycon-pipeline/scripts/lib/ci-red-lane.js', 'skills/tycon-pipeline/scripts/lib/replaced-run.js', 'skills/tycon-pipeline/scripts/lib/fix-scope.js',
-  // lo que decide si un hallazgo marcado preexistente cae fuera de lo que cambió la historia: lo carga pipeline.js
-  'skills/tycon-pipeline/scripts/lib/preexisting-scope.js',
-  // lo que el cierre de «Armar el plan» comprueba de las suposiciones del plan: lo carga marker.js
-  'skills/tycon-pipeline/scripts/lib/plan-assumptions.js',
-  // lo que decide si el dueño se entera
-  'scripts/lib/notify.js', 'scripts/lib/notify-mail.js', 'scripts/lib/tycon-*-notify.sh',
-  'scripts/lib/integrations.js', 'scripts/lib/tycon-config.js',
-  // lo que registra los ganchos y las plantillas de permisos que instala el arnés
-  '**/hooks.json', 'scripts/setup/hooks-list.json', 'scripts/setup/harness/managed.js',
-  'scripts/setup/harness/read-permissions.js', 'scripts/production/managed-settings*',
-  // el poder de la coordinadora y cómo se usa el ok
-  'scripts/tools/coordination.js', 'skills/tycon-pipeline/steps/step-11-prepare-commit.md',
-  'guides/coordination.md', 'guides/coordination.en.md',
-  // los permisos y el perfil del equipo
-  // los ajustes de Claude con cualquier sufijo, en cualquier carpeta: más ancho que la carpeta de Claude, nunca menos
-  '**/settings*.json', 'settings*.json',
-  '**/team-profile.json', 'team-profile.json',
-]);
-const REQUIERE_SENSIBLE = Object.freeze(['signatures.js', 'owner-window.js', 'delegated-signing.js', 'approvals.js', 'notify.js']);
+const LISTA_SENSIBLE = require('./sensitive-paths.json');
+const SENSITIVE = Object.freeze(LISTA_SENSIBLE.sensitive.flatMap((g) => g.paths));
+const REQUIERE_SENSIBLE = Object.freeze([...LISTA_SENSIBLE.requires_sensitive]);
 
 /**
  * La firma que pide un `adhoc set`, para que el freno y el guion nunca discrepen. `args`: lo que sigue a `set`, cada palabra
