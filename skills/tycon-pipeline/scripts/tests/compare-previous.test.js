@@ -485,3 +485,30 @@ test('T-483 Compare_RaizDesdeElRepoDeLasHistorias_UsaElRepoDelCodigo @story-8.16
   // lo encontraría, así que la comparación tampoco corre otra cosa que la que corre el humo
   assert.strictEqual(desdeHistorias(['raiz', '--state-dir', L.state, '--sid', L.sid, '--', process.execPath, 'tool.js']).stdout, fs.realpathSync(historias));
 });
+
+// T-557: un humo comparado que corre dentro de una casa de prueba (`env HOME=<temporal> TYCON_CHROME=0 node …`) perdía qué
+// archivo cubre, y el cierre lo daba «sin humo». Además el comparador y la corrida única tienen que llevar TYCON_CHROME=0:
+// con eso envolver el humo deja de hacer falta.
+test('T-557a Compare_ConEnvDelante_SabeQueArchivoCorre @T-557 — `env HOME=… TYCON_CHROME=0 node tool.js` corre tool.js', () => {
+  const L = laboratorio();
+  const tool = fs.realpathSync(path.join(L.repo, 'tool.js'));
+  for (const argv of [['env', 'HOME=/tmp/casa-de-prueba', 'TYCON_CHROME=0', 'node', 'tool.js', 'show'],
+    ['env', '-u', 'FOO', 'HOME=/tmp/casa-de-prueba', 'node', '{raiz}/tool.js'],
+    ['timeout', '30', 'env', 'TYCON_CHROME=0', 'node', 'tool.js']]) {
+    assert.strictEqual(cp().archivoQueCorre(argv, { cwd: L.repo, raiz: L.repo }), tool, argv.join(' '));
+  }
+  // el humo comparado entero: la entrada del informe nombra el archivo, y así cubre sin --covers
+  const casa = tmp('casa-de-prueba-');
+  const { e } = L.comparar(['env', `HOME=${casa}`, 'TYCON_CHROME=0', process.execPath, 'tool.js']);
+  assert.strictEqual(e.archivo, 'tool.js', JSON.stringify(e));
+});
+
+test('T-557b Compare_LasCorridasLlevanElNavegadorApagado @T-557 — los dos lados del comparador y la corrida única corren con TYCON_CHROME=0', () => {
+  // sale 3 si el navegador no está apagado: así el código de salida dice con qué corrió cada lado
+  const L = laboratorio({ herramienta: 'process.exit(process.env.TYCON_CHROME === "0" ? 0 : 3);\n' });
+  const { e } = L.comparar(node('tool.js'), { TYCON_CHROME: '1' });
+  assert.deepStrictEqual([e.main.exit, e.cambio.exit], [0, 0], JSON.stringify(e));
+  const r = spawnSync('bash', [SMOKE, path.join(L.repo, '.advisors', 'dod-runtime'), path.join(L.repo, 'specs', 'story-9.7-cmp.md'), '--compare', '--', process.execPath, 'tool.js'],
+    { cwd: L.repo, encoding: 'utf8', env: L.env({ TYCON_CHROME: '1' }) });
+  assert.strictEqual(r.status, 0, `la corrida única también: ${r.stderr}`);
+});
