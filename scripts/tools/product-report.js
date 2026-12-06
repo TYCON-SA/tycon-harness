@@ -9,8 +9,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * el arnés (frenos, controles, firmas) y run-report.js explica una ejecución; esto cuenta lo que le llegó al producto.
  *
  * De dónde sale cada dato: el historial de la rama principal de cada repo, sólo sus commits de primer padre del
- * período. Un pedido es un merge de GitHub («Merge pull request #N from …», con el título abajo), uno de Azure DevOps
- * («Merged PR N: título») o un pedido aplastado (el asunto termina en «(#N)»). Un commit directo a main no es un
+ * período. Un pedido es el merge que deja la plataforma («Merge pull request #N from …», con el título abajo, o
+ * «Merged PR N: título») o un pedido aplastado (el asunto termina en «(#N)»). Un commit directo a main no es un
  * pedido y no sale. El tipo y las historias salen del título: `feat` es nuevo, `fix` es arreglo, `docs` es
  * documentación y el resto es mantenimiento; las historias son los `T-NNN` y los «historia X.Y» que nombra.
  *
