@@ -3217,6 +3217,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/signed-record-folders.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/coordination-fill-gate.test.js",
       "requiere": []
     },
