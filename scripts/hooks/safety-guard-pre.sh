@@ -751,8 +751,9 @@ fi
 # emergencia (lib/harness-sign.js), que la consumiría. Mira el comando sin comillas (`si''gn` es `sign`), con `sign`
 # como palabra suelta seguida de cualquier signo (`sign;true`, `sign|…`, `sign>x`). Lo que no ve: el nombre armado en
 # una variable, una copia con otro nombre o un comodín; para eso `sign` mira además quién lo lanzó y no firma si viene
-# de la herramienta. Un comando que sólo lee la biblioteca (`grep`, `cat`, `git log`…) no la corre: eso lo decide el
-# lector de marker-command.js, y si no está, se cae o no contesta en 5 s, frena. La salida va a un archivo: un programa
+# de la herramienta. Con la biblioteca, frena sólo el comando que la puede CORRER: leerla,
+# buscarla, mostrarla, guardarla en git y correr sus pruebas pasa. Lo decide el lector de marker-command.js (`leerFirma`),
+# y si no está, se cae o no contesta en 5 s, frena. La salida va a un archivo: un programa
 # colgado que dejó un hijo no la deja abierta. El archivo va en $TMPDIR con plantilla: en macOS, `mktemp` sin argumentos
 # usa la carpeta temporal del sistema aunque $TMPDIR diga otra, y en un encierro que sólo deja escribir en $TMPDIR (la
 # corrida aislada de los humos) no lo crearía, y el freno frenaría lo que sólo lee. Con un $TMPDIR que no sirve (borrado
@@ -775,7 +776,13 @@ _firma_solo_lee() {
   [[ "$_respuesta" == "firma=0" ]]
 }
 _sign_re='harness(\.js)?[^;&|]*[^[:alnum:]_-]sign([^[:alnum:]_-]|$)'
-if [[ "$_esc_cmd" =~ $_sign_re ]] || { [[ "$_esc_cmd" == *harness-sign* ]] && ! _firma_solo_lee; }; then
+# sin distinguir mayúsculas: en un disco que no las distingue, `HARNESS-SIGN.js` abre el mismo archivo
+shopt -s nocasematch
+_c3_firma=0; _c3_lib=0
+[[ "$_esc_cmd" =~ $_sign_re ]] && _c3_firma=1
+[[ "$_esc_cmd" == *harness-sign* ]] && _c3_lib=1
+shopt -u nocasematch
+if [[ "$_c3_firma" == 1 ]] || { [[ "$_c3_lib" == 1 ]] && ! _firma_solo_lee; }; then
   ESC_CARTEL="Esto lo corre la persona en su terminal, no el agente: explicale qué hay que firmar y por qué, y el comando exacto."
   block "ESC-C3" \
     "Firmar con harness.js sign, o usar la biblioteca de la emergencia, lo hace la persona en su terminal: un agente no, ni abriéndose una terminal propia." \

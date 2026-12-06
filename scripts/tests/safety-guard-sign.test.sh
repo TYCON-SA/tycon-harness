@@ -44,11 +44,28 @@ case "$ERR" in *"$EMERGENCIA"*) no "T16 SignGate_CompareWaiverNamesTheLibraryAsD
 correr "$GUARD" "$RAIZ/sin-casa" "node $MARKER compare-waiver --command a.js --reason x; node scripts/lib/$LIB.js"
 case "$ERR" in *"$EMERGENCIA"*) ok "la exención seguida de correr la biblioteca frena por la biblioteca" ;; *) no "T16 SignGate_CompareWaiverNamesTheLibraryAsData · correr la biblioteca detrás de la exención no frenó por la biblioteca" ;; esac
 
+# Frena sólo cuando el comando puede correr la biblioteca: leerla detrás de un cd, buscarla, guardarla en git y correr
+# sus pruebas pasa, porque una historia que la toca tiene que poder hacerlo
+pasa "cd /tmp && grep -c function scripts/lib/$LIB.js"
+pasa "grep -c function scripts/lib/$LIB.js 2>&1 | head -3"
+frena "ls $LIB.js; node x"
+frena "cat scripts/lib/$LIB.js; node \$_"
+frena "node scripts/lib/$(printf '%s' "$LIB" | tr '[:lower:]' '[:upper:]').js"
+# stable-data: el commit de abajo es el texto que juzga el freno; la prueba no lo corre
+pasa "git add scripts/lib/$LIB.js && git commit -m x -- scripts/lib/$LIB.js"
+pasa "rg -n sign scripts/lib/$LIB.js"
+pasa "node --test scripts/tests/$LIB.test.js"
+
 frena "node $LIB.js"
 frena "./$LIB.js"
 frena "cat $LIB.js | node"
 frena "grep x $LIB.js > y"
-frena "ls $LIB.js; node x"
+frena "bash -c \"node scripts/lib/$LIB.js\""
+frena "X=scripts/lib/$LIB.js; node \$X"
+frena "echo scripts/lib/$LIB.js | xargs node"
+frena "cat scripts/lib/$LIB.js > /tmp/x.js"
+frena "node -r ./scripts/lib/$LIB.js x.js"
+frena "GIT_EXTERNAL_DIFF=node git diff scripts/lib/$LIB.js"
 frena "$LIB\$1"
 frena "git diff --output $LIB.js"
 frena "bash run-base-controls.sh approve $LIB"
