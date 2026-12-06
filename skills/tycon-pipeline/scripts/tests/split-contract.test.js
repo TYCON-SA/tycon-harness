@@ -169,6 +169,7 @@ const CASOS = [
   { id: 'conditions', marcador: true, argv: ['conditions', 'ninguna'] },
   { id: 'order-sin-texto', marcador: true, argv: ['order'] },
   { id: 'cut-apagado', marcador: true, argv: ['cut'] },
+  { id: 'reanchor-base-sin-base', marcador: true, argv: ['reanchor-base'] },
   { id: 'story-skill-bypass', argv: ['story-skill-bypass'] },
   { id: 'sign-file-sin-args', argv: ['sign-file'] },
   { id: 'approve-mockup-sin-args', marcador: true, argv: ['approve-mockup'] },

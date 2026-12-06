@@ -78,6 +78,18 @@ Rama feature/dev/bugfix: sigue sin pausar. **La historia de primera vez** (marca
 que deja el guion de `tycon-create-story`) no pausa: `start` hace `git init` si no hay git, crea `story/<número>` y lo
 dice en `actions_done`; si esa rama ya existe, pausa nombrándola. La marca sola (escrita a mano) no alcanza.
 
+### PIPE-C1 — la rama está muy atrás de main (`PIPE-C1-base-vieja`, bloquea)
+
+La base de la ejecución es el commit donde arranca: lo que cambia desde ahí es lo tocado, y el portón corre sus pruebas.
+Sobre un main viejo, todo lo que entre a main hasta traerlo contaría como tocado (T-545: una base 5041 commits atrás
+hizo correr 1064 suites). Con la rama más de 50 pedidos atrás de la principal, `start` la trae sola si no tiene trabajo
+propio (avance rápido, lo dice en `actions_done`); si tiene trabajo propio, pausa con el comando para traer main. Se trae,
+se resuelve si choca y se vuelve a correr start.
+
+Una ejecución **ya empezada** con la base vieja no se arregla con `marker.js set` (no la cambia, a propósito):
+`marker.js reanchor-base` la pasa a la bifurcación real con main, sólo hacia adelante, y lo anota en el marcador
+(`baseReanchored`). Lo propio de la ejecución sigue contando como tocado.
+
 ### PIPE-C5 — la story ya está `in-progress` sin marcador activo (CRITICAL, bloquea)
 
 Es un pipeline abandonado (sesión cerrada sin «Preparar el pull request»). Mostrar la fecha del último cambio del

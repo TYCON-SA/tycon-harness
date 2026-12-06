@@ -239,7 +239,7 @@ the branch being brought in already went through its own pull request. What was 
 
 ### Destructive operations
 
-- `git push --force` to `main` or `master` → **never**, no exceptions. To `dev` or a feature branch only with the user's explicit consent.
+- `git push --force` to `main` or `master` → **never**, no exceptions (`scripts/hooks/safety-guard-pre.sh` blocks it). To `dev` or a feature branch only with the user's explicit consent.
 - `git reset --hard` over unpushed changes → ask first, it can destroy work.
 - Bulk `git checkout .` / `git restore .` → same rule.
 - `git branch -D` → ask first.
@@ -262,7 +262,7 @@ Some team repos have, **permanently and on purpose**, a working
 tree with dozens of modified / untracked files that are **NOT committed**. They are
 local artifacts (installer output, auto-generated skills, caches). The commit is
 ALWAYS **selective**: `git add` of the specific files you touched, never
-`git add -A` / `git add .`.
+`git add -A` / `git add .`. In `~/.claude/agent-skills`, `scripts/hooks/safety-guard-pre.sh` blocks it (GIT-C4).
 
 ### The skills clone on a machine in transition (`~/.claude/agent-skills` as a real folder)
 
