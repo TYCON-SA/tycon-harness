@@ -447,3 +447,117 @@ test('T16 SenalMigracionDestructiva_Dispara @story-9.3 @ac-4 @ac-10', (t) => {
   const faltan = Object.keys(PAQUETES).filter((n) => !medidos.includes(n));
   if (faltan.length) t.diagnostic(faltan.map(NO_MEDIDO).join('; '));
 });
+
+// ── el detector propio del código del arnés (@T-576) ────────────────────────────────────────────────────────────────
+const DEL_ARNES = () => SS().validarSenales(SS().DEL_ARNES, 'arnés');
+const cargarComo = (arnes) => (o) => SS().cargar({ ...o, esDelArnes: () => arnes });
+const NEUTRO = 'const x = leer(archivo);';
+
+test('T17 DelArnes_RepoDelArnes_CubreSuCodigoSinPaquetes @T-576', (t) => {
+  assert.deepStrictEqual(DEL_ARNES().avisos, []);
+  // la organización no activa ningún paquete: en un repo del arnés, su código no queda «sin detector»
+  conEnv(t, { TYCON_PACKS_DIR: carpetaDePaquetes(t, {}), TYCON_PACKS_DEFAULT: 'none' });
+  const d = repo(t);
+  const propios = ['scripts/tools/a.js', 'scripts/lib/b.mjs', 'scripts/lib/c.cjs', 'mods/x/hooks/d.tsx', 'mods/x/types/e.d.ts', 'scripts/f.py'];
+  for (const f of propios) escribir(d, f, `${NEUTRO}\n`);
+  const conDetector = buscar(carril([d]), (x) => cargarComo(true)({ repo: x }).senales);
+  assert.deepStrictEqual(conDetector.fallas, []);
+  assert.deepStrictEqual(conDetector.hallazgos, []);
+  const pasa = brake().frenoDeDatos(carril([d]), SID, home(t), [d], { sinSeguir: true, cargar: cargarComo(true) });
+  assert.ok(!(pasa && pasa.texto), JSON.stringify(pasa));
+  // el mismo cambio en un repo de producto: cada archivo «sin detector», y el freno no guarda
+  const sinDetectorEnProducto = sinDetector(buscar(carril([d]), (x) => cargarComo(false)({ repo: x }).senales)).map((h) => h.file).sort();
+  assert.deepStrictEqual(sinDetectorEnProducto, [...propios].sort());
+  const frena = brake().frenoDeDatos(carril([d]), SID, home(t), [d], { sinSeguir: true, cargar: cargarComo(false) });
+  assert.ok(frena && /no tengo detector de quién ve qué dato/.test(frena.texto), JSON.stringify(frena));
+  // un lenguaje en que no está escrito el arnés sigue «sin detector», también en su repo
+  const e = repo(t, {}, 'otro');
+  escribir(e, 'src/Cliente.java', 'class Cliente {}\n');
+  assert.deepStrictEqual(sinDetector(buscar(carril([e]), (x) => cargarComo(true)({ repo: x }).senales)).map((h) => h.texto), ['.java']);
+});
+
+const DE_LA_REGLA = {
+  'if (!people.puedeVer(ctx, corrida, quien)) continue;': 'llamada-a-la-regla',
+  'const lista = listaDeAcceso(config);': 'llamada-a-la-regla',
+  'const m = mantenedores (config, process.env.X);': 'llamada-a-la-regla',
+  'return access.filtrar(datos, quien);': 'llamada-a-la-regla',
+  "if (quien.rol === 'maintainer') return todo;": 'rol-de-quien-entra',
+  "if (rol !== 'person') return [];": 'rol-de-quien-entra',
+  "const ve = 'maintainer' === pedido.rol;": 'rol-de-quien-entra',
+  "entradas.push({ role: 'dev', emails });": 'rol-de-quien-entra',
+  "{ method: 'GET', path: '/arnes', needs: ['maintainer', 'person'], ver },": 'rol-de-quien-entra',
+  'if (!r.needs.includes(quien.rol)) return prohibido();': 'rol-de-quien-entra',
+  "const solo = ['maintainer'];": 'rol-de-quien-entra',
+  "    case 'person': return propias;": 'rol-de-quien-entra',
+  "return { rol: 'person', ...datos };": 'rol-de-quien-entra',
+  'const ocultas = cfg.people.hidden_machines || [];': 'lista-de-acceso',
+  'const lista = cfg.site?.access;': 'lista-de-acceso',
+  'const primero = process.env.SITE_FIRST_MAINTAINER;': 'lista-de-acceso',
+  'const lista = operations.site.access;': 'lista-de-acceso',
+};
+const NO_SON_DE_LA_REGLA = [
+  "if (m.role !== 'assistant') continue;", "if (n.role === 'tabpanel') return n;", "if (rol === 'ledger-visible') x();",
+  'const filas = filtrar(lineas, patron);', "const ramas = ['dev', 'main'];", 'const v = cfg.site.accessible;', 'const v = puedeVerse;', '// los mantenedores del repo', NEUTRO,
+];
+
+test('T18 DelArnes_LaReglaDeQuienVe_DisparaSoloEnLoSuyo @T-576', (t) => {
+  conEnv(t, { TYCON_PACKS_DIR: carpetaDePaquetes(t, {}), TYCON_PACKS_DEFAULT: 'none' });
+  const senales = DEL_ARNES().validas;
+  const r = disparos(t, senales, 'scripts/site/tabs/runs.js', [...Object.keys(DE_LA_REGLA), ...NO_SON_DE_LA_REGLA]);
+  for (const [l, id] of Object.entries(DE_LA_REGLA)) assert.deepStrictEqual(r[l], [id], l);
+  for (const l of NO_SON_DE_LA_REGLA) assert.strictEqual(r[l], undefined, l);
+  // los dos archivos de la regla: cualquier renglón que cambie, aunque sea neutro
+  for (const f of ['scripts/lib/people.js', 'scripts/site/access.js']) assert.deepStrictEqual(disparos(t, senales, f, [NEUTRO]), { [NEUTRO]: ['regla-de-quien-ve'] }, f);
+  // una prueba no cuenta, y un archivo que no es código del arnés tampoco
+  assert.deepStrictEqual(disparos(t, senales, 'scripts/tests/access.test.js', Object.keys(DE_LA_REGLA)), {});
+  assert.deepStrictEqual(disparos(t, senales, 'scripts/site/tests/x.js', Object.keys(DE_LA_REGLA)), {});
+  assert.deepStrictEqual(disparos(t, senales, 'guides/organization-site.md', Object.keys(DE_LA_REGLA)), {});
+  // con la señal, el freno de guardar no guarda y nombra lo que encontró
+  const d = repo(t, { 'scripts/site/views.js': `${NEUTRO}\n` });
+  escribir(d, 'scripts/site/views.js', `${NEUTRO}\nif (quien.rol === 'maintainer') return todo;\n`);
+  const f = brake().frenoDeDatos(carril([d]), SID, home(t), [d], { sinSeguir: true, cargar: cargarComo(true) });
+  assert.ok(f && /una decisión por el rol de quien entra al sitio, scripts\/site\/views\.js:2/.test(f.texto), JSON.stringify(f));
+});
+
+test('T19 DelArnes_RepoDeProducto_ElCriterioDeVerdadNoLaCarga @T-576', (t) => {
+  conEnv(t, { TYCON_PACKS_DIR: carpetaDePaquetes(t, {}), TYCON_PACKS_DEFAULT: 'none' });
+  const d = repo(t);
+  // sin `esDelArnes`, decide el criterio del arnés: un repo de juguete no es del arnés
+  assert.deepStrictEqual(SS().cargar({ repo: d }).senales, [...SS().DEBILES]);
+  // sin repo, tampoco: las del arnés no se suman a ciegas
+  assert.deepStrictEqual(SS().cargar({ esDelArnes: () => true }).senales, [...SS().DEBILES]);
+  // con el criterio diciendo que sí, se suman todas, después de las de los paquetes y antes de las débiles
+  const ids = SS().cargar({ repo: d, esDelArnes: (r) => r === d }).senales.map((s) => s.id);
+  assert.deepStrictEqual(ids, [...SS().DEL_ARNES.map((s) => s.id), ...SS().DEBILES.map((s) => s.id)]);
+});
+
+test('T20 DelArnes_Windows_BarraInvertidaLetraDeDiscoYCrlf @T-576', (t) => {
+  conEnv(t, { TYCON_PACKS_DIR: carpetaDePaquetes(t, {}), TYCON_PACKS_DEFAULT: 'none' });
+  const senales = DEL_ARNES().validas;
+  const { matchGlob } = require(path.join(SCRIPTS, 'lib', 'match-glob.js'));
+  const cubre = (rel) => senales.some((s) => s.files.some((g) => matchGlob(rel, g)) && !s.exclude.some((g) => matchGlob(rel, g)));
+  // (a) una ruta con barra invertida: la cubren las mismas señales, y una prueba sigue siendo prueba
+  for (const rel of ['scripts\\tools\\a.js', 'mods\\x\\hooks\\d.tsx', 'scripts\\lib\\people.js', 'scripts\\site\\access.js']) assert.ok(cubre(rel), rel);
+  assert.ok(!cubre('scripts\\tests\\access.test.js'));
+  assert.ok(SS().esDePrueba('scripts\\site\\tests\\x.js'));
+  const regla = senales.find((s) => s.id === 'regla-de-quien-ve');
+  assert.ok(regla.files.some((g) => matchGlob('scripts\\site\\access.js', g)));
+  // (b) un repo con letra de disco: el criterio recibe la ruta tal cual, y decide él
+  const vistos = [];
+  const ids = SS().cargar({ repo: 'C:\\Users\\dev\\SourceCode\\arnes', esDelArnes: (r) => { vistos.push(r); return true; } }).senales.map((s) => s.id);
+  assert.deepStrictEqual(vistos, ['C:\\Users\\dev\\SourceCode\\arnes']);
+  assert.deepStrictEqual(ids, [...SS().DEL_ARNES.map((s) => s.id), ...SS().DEBILES.map((s) => s.id)]);
+  // con el criterio de verdad, una ruta de Windows que no existe no rompe la carga
+  assert.doesNotThrow(() => SS().cargar({ repo: 'D:\\proyectos\\producto' }));
+  // (c) archivos con CRLF: las señales disparan igual, y un renglón vacío no cuenta como cambio de la regla
+  const d = repo(t, { 'scripts/site/access.js': 'a\r\n', 'scripts/site/views.js': 'a\r\n' }, 'crlf');
+  sh(d, 'config', 'core.autocrlf', 'false');
+  escribir(d, 'scripts/site/views.js', "a\r\nif (quien.rol === 'maintainer') return todo;\r\nconst m = listaDeAcceso(config);\r\n\r\n");
+  escribir(d, 'scripts/site/access.js', 'a\r\n\r\n\r\n');
+  const r = buscar(carril([d]), senales);
+  assert.deepStrictEqual(r.fallas, []);
+  assert.deepStrictEqual(r.hallazgos.map((h) => [h.id, h.file, h.line]).sort(),
+    [['llamada-a-la-regla', 'scripts/site/views.js', 3], ['rol-de-quien-entra', 'scripts/site/views.js', 2]]);
+  // y el texto que queda en la huella no lleva el retorno de carro
+  assert.ok(r.hallazgos.every((h) => !/\r/.test(h.texto)), JSON.stringify(r.hallazgos));
+});
