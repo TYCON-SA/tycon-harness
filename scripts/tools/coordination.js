@@ -4330,6 +4330,13 @@ function main(argv) {
     process.stdout.write(f.json ? `${JSON.stringify(s, null, 2)}\n` : `${statusText(s)}\n`);
     return 0;
   }
+  if (cmd === 'peek') {
+    // T-526: en qué está una sesión, sin escribirle (scripts/lib/session-peek.js)
+    const P = require(path.join(__dirname, '..', 'lib', 'session-peek.js'));
+    const r = P.peek({ home: require('os').homedir(), query: f.rest.join(' ') });
+    process.stdout.write(f.json ? `${JSON.stringify(r, null, 2)}\n` : `${P.peekText(r)}\n`);
+    return r.problem ? 1 : 0;
+  }
   if (cmd === 'coordinate') {
     const r = coordinate(base);
     process.stdout.write(`${r.text}\n`);

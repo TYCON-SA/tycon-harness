@@ -3138,6 +3138,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/session-peek.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/office-site-link.test.js",
       "requiere": []
     },
@@ -4274,6 +4279,12 @@
       "__nota": "el perfil por modelo (scripts/lib/control-profile.js): una preferencia firmada y relajada para un perfil deja de frenar sólo para sus modelos; exigencia, sin modelo, sin firmar o vencida, todo prendido. Con el freno de un pedido por repo y un az de mentira. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/control-profile.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-543: el modo sombra de los frenos nuevos (scripts/lib/shadow-mode.js). En sombra, un freno nuevo anota sin frenar; sin entrada en el perfil o con una mala, frena; seguridad, producción, firmas y los frenos de antes nunca entran; vencida sigue en sombra hasta que decide una persona. Un freno nuevo de guard-record.js sin soporte de sombra no pasa. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/shadow-mode.test.js",
       "requiere": []
     },
     {
