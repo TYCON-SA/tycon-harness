@@ -1116,16 +1116,35 @@ const shadowNote = (r) => (new Date().toISOString().slice(0, 10) > r.until
  * (un verde sin mirarlos dejaría pasar justo eso).
  */
 function declaredControlChange(root, desde, hasta) {
-  const r = git(root, ['log', '--format=%H%x00%B%x1e', `${desde}..${hasta}`], { allowFail: true });
+  // -z: cada commit termina en NUL, que un mensaje de git no puede traer (otro separador lo podría traer el texto)
+  const r = git(root, ['log', '-z', '--format=%H%n%B', `${desde}..${hasta}`], { allowFail: true });
   if (r.status !== 0) notRun(`no pude leer los commits del pedido (${desde.slice(0, 12)}..${String(hasta).slice(0, 12)}) para saber si declara un cambio de control`);
   const out = [];
-  for (const reg of String(r.stdout).split('\x1e')) {
-    const i = reg.indexOf('\0');
-    if (i < 0) continue;
-    const sha = reg.slice(0, i).trim();
-    if (reg.slice(i + 1).split(/\r?\n/).some((l) => /^cambia-control:.*[\p{L}\p{N}]/iu.test(l))) out.push(short(sha));
+  for (const reg of String(r.stdout).split('\0')) {
+    const [sha, ...lineas] = reg.split(/\r?\n/);
+    if (/^[0-9a-f]{40,64}$/.test(sha.trim()) && declaraEn(lineas)) out.push(short(sha.trim()));
   }
   return out;
+}
+// ¿Los renglones de un mensaje declaran un cambio de control? Como los lee el cuadro de la firma (explicacionDe, en
+// scripts/lib/signature-sources.js): el valor de «Cambia-control:» sigue en los renglones de abajo hasta uno en blanco,
+// otra clave de las tres (Cambia-control, Por-que, Riesgo) o una nota al pie con guion («Co-Authored-By:»). Declara si
+// el valor dice algo: una letra o un número
+const CLAVE_EXPLICA = /^(cambia-control|por-qu[eé]|riesgo)$/i;
+function declaraEn(lineas) {
+  let abierto = null;
+  const dice = () => abierto !== null && /[\p{L}\p{N}]/u.test(abierto.join(' '));
+  for (const linea of lineas) {
+    const m = /^([\p{L}][\p{L}-]*):\s*(.*?)\s*$/u.exec(linea);
+    const clave = m && CLAVE_EXPLICA.test(m[1]);
+    if (clave || (m && m[1].includes('-')) || !linea.trim()) {
+      if (dice()) return true;
+      abierto = clave && /^cambia-control$/i.test(m[1]) ? [m[2]] : null;
+      continue;
+    }
+    if (abierto) abierto.push(linea.trim());
+  }
+  return dice();
 }
 function printChanges(a) {
   if (a.sinListaSensible) console.log(`base-controls: la base no trae ${SENSITIVE_LIST}: lo sensible del freno local no pide la constancia (no aplica)`);

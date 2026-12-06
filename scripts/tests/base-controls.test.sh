@@ -2555,6 +2555,17 @@ R="${T}/t575d"; t575_base "${R}" "${FRENA}"; t575_change "${R}" 'Ver la línea C
 Cambia-control:'
 run "${R}" "${T}/t575d.out"
 is "T-575 la marca a mitad de renglón o vacía no cuenta: verde" "0" "${RC}"
+# el valor en los renglones de abajo, como lo lee el cuadro de la firma (lo encontró el pase adversarial): declara
+R="${T}/t575p"; t575_base "${R}" "${FRENA}"; t575_change "${R}" 'Cambia-control:
+  scripts/ci/toy-check.sh corre toy-extra.js
+Riesgo: bajo.'
+run "${R}" "${T}/t575p.out"
+is "T-575 la marca con el valor en el renglón de abajo cuenta: rojo" "1" "${RC}"
+has "T-575 …por la marca" "${T}/t575p.out" "el pedido declara un cambio de control"
+# un carácter de control en el mensaje (0x1e) no corta la lectura de los renglones que siguen
+R="${T}/t575x"; t575_base "${R}" "${FRENA}"; t575_change "${R}" "$(printf 'nota \036 rara\nCambia-control: toy-check.sh corre toy-extra.js')"
+run "${R}" "${T}/t575x.out"
+is "T-575 un 0x1e en el mensaje no esconde la marca: rojo" "1" "${RC}"
 # un commit escrito en Windows (renglones con CRLF, en minúsculas): declara igual
 R="${T}/t575w"; t575_base "${R}" "${FRENA}"; t575_change "${R}" "$(printf 'cambia-control: toy-check.sh corre toy-extra.js\r\nRiesgo: bajo.\r')"
 run "${R}" "${T}/t575w.out"
