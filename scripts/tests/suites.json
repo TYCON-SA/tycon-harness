@@ -2120,6 +2120,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-407 (de la 7.56): el cambio de cada ejecución trae su clase de riesgo en modo aviso (crítico por la regla de risk-paths.js, trivial hasta 6 archivos propios, normal con más, sin clase si no cambió nada propio; .advisors/ no cuenta). Repos efímeros y HOME de prueba por caso; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/run-change-risk.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/marker-archive-change.test.js",
       "requiere": []
