@@ -7,14 +7,14 @@ freno ni una prueba depende de que el modelo se acuerde, y eso falla justo cuand
 
 | | Cuántas |
 |---|---:|
-| Oraciones con «nunca» o «siempre» (84 archivos) | 849 |
-| Con un freno o una prueba nombrados en su párrafo | 351 |
+| Oraciones con «nunca» o «siempre» (84 archivos) | 848 |
+| Con un freno o una prueba nombrados en su párrafo | 359 |
 | Sólo con un revisor | 13 |
 | Sólo nombran una herramienta que no frena | 89 |
-| Sin nada a la vista | 396 |
-| **Sin freno ni prueba** | **498 (59 %)** |
-| Marcadas como regla (en mayúsculas, en negrita o al principio de la oración) | 236 |
-| **Marcadas como regla y sin freno ni prueba** | **132** |
+| Sin nada a la vista | 387 |
+| **Sin freno ni prueba** | **489 (58 %)** |
+| Marcadas como regla (en mayúsculas, en negrita o al principio de la oración) | 230 |
+| **Marcadas como regla y sin freno ni prueba** | **123** |
 | Marcadas «no es pauta» en su guía (se listan aparte, no cuentan) | 5 |
 
 El CLAUDE.md de la máquina del dueño, medido aparte con `--extra` (sólo los números: tiene datos personales): 14
@@ -67,7 +67,7 @@ el índice) había 27 pautas marcadas. Quedaron así:
 | Ya citaban su freno o su prueba | 10 |
 | Tenían un freno que la guía no citaba: ahora lo citan | 3 |
 | No son pautas: marcadas «no es pauta» en su guía | 5 |
-| **Sin ningún control: las decide el dueño** | **9** |
+| **Sin ningún control: las decidió el dueño (6/12)** | **9** |
 
 Las que ahora citan su freno:
 
@@ -77,18 +77,19 @@ Las que ahora citan su freno:
   portón mismo no mira si hay subagentes, y la guía lo dice.
 - De paso, sin estar marcada: `git reset --hard` con cambios sin commitear lo frena GIT-C6.
 
-### Las nueve sin control, para que decida el dueño
+### Las nueve sin control: lo que decidió el dueño
 
-Cada una pide una de tres cosas: un freno, una prueba, o bajarla a recomendación (escrita sin «nunca» ni «siempre»).
+Cada una pedía una de tres cosas: un freno, una prueba, o bajarla a recomendación (escrita sin «nunca» ni «siempre»). El
+dueño aprobó las seis recomendaciones el 6/12, y quedaron hechas así:
 
-| # | Dónde | La pauta | Recomendación | Lo que gana | Lo que cuesta |
+| # | Dónde | La pauta | Recomendación | Decisión | Cómo quedó |
 |---|---|---|---|---|---|
-| 1 | `INDEX.md:132`, `guides/git-commit-conventions.md:19` y `:20` | Fuera de una ejecución, no commitear ni empujar sin que la persona lo pida | **Un freno que pregunte** en la ventana de permiso antes de `git push` fuera de una ejecución; el commit local queda en prosa | Lo que sale de la máquina no sale sin un sí; es la pauta más cara de romper | Un cuadro más por empuje manual; hay que distinguir bien «dentro» y «fuera» de una ejecución |
-| 2 | `guides/git-commit-conventions.md:69` | Ningún mensaje genérico (`fix`, `update`, `wip`, `merge`…) | **Un freno en el commit** que rechace sólo esa lista cerrada, el mensaje entero igual a una de esas palabras | Barato y sin falsos positivos: la lista es corta y exacta | Un `wip` de trabajo en curso, que el freno de stash sugiere hoy, pasa a necesitar otra palabra |
-| 3 | `guides/git-commit-conventions.md:70` | El mensaje arranca con qué cambió y por qué | **Bajarla a recomendación** | Deja de prometer algo que nada puede medir | Queda como consejo, sin control |
-| 4 | `guides/git-commit-conventions.md:89` | No commitear código que no compila | **Bajarla a recomendación fuera de una ejecución**; dentro, el portón de pruebas ya compila lo que prueba | No promete un control que fuera de una ejecución no existe | Fuera de una ejecución depende del agente |
-| 5 | `guides/git-commit-conventions.md:258` | No `git config --global` sin pedido | **Un freno que pregunte**, una regla más del freno de mano | Protege el correo, el nombre y las llaves de la persona; la forma del comando es inequívoca | Una regla más en el freno de mano |
-| 6 | `guides/test-execution-discipline.md:218` (dos oraciones) | No validar una ejecución larga con la salida cortada por `tail`/`head`; mandarla a un archivo y leerlo | **Bajarla a recomendación** | Es un consejo para ver el progreso; el rojo tapado ya lo cubre la regla del código de salida | Queda como consejo |
+| 1 | `INDEX.md:132`, `guides/git-commit-conventions.md:19` y `:20` | Fuera de una ejecución, no commitear ni empujar sin que la persona lo pida | **Un freno que pregunte** en la ventana de permiso antes de `git push` fuera de una ejecución; el commit local queda en prosa | Aprobada | **Freno**: fuera de una ejecución y de un camino rápido, todo `git push` pregunta (el freno de guardar, `save-brake.js`); dentro, el agente empuja su rama de trabajo solo. El empuje de prueba no pregunta. El commit local quedó como recomendación. Prueba: `save-brake-push-outside.test.js`, dentro y fuera |
+| 2 | `guides/git-commit-conventions.md:69` | Ningún mensaje genérico (`fix`, `update`, `wip`, `merge`…) | **Un freno en el commit** que rechace sólo esa lista cerrada, el mensaje entero igual a una de esas palabras | Aprobada | **Freno** en el commit (`on-pre-commit.js`), sólo para el mensaje escrito con `-m`. El freno de stash (GIT-C6) ya no sugiere `-m wip`. Prueba: `pre-commit-generic-message.test.js` |
+| 3 | `guides/git-commit-conventions.md:70` | El mensaje arranca con qué cambió y por qué | **Bajarla a recomendación** | Aprobada | **Recomendación** |
+| 4 | `guides/git-commit-conventions.md:89` | No commitear código que no compila | **Bajarla a recomendación fuera de una ejecución**; dentro, el portón de pruebas ya compila lo que prueba | Aprobada | **Recomendación** fuera de una ejecución; la guía dice que dentro compila el portón |
+| 5 | `guides/git-commit-conventions.md:258` | No `git config --global` sin pedido | **Un freno que pregunte**, una regla más del freno de mano | Aprobada | **Freno**: regla GIT-C9 del freno de mano, con la firma `escape:global-git-config` (nivel 3, nunca por delegación). Leer y la configuración del repo pasan; escrita de otra forma, frena. Prueba: `global-git-config.test.js` |
+| 6 | `guides/test-execution-discipline.md:218` (dos oraciones) | No validar una ejecución larga con la salida cortada por `tail`/`head`; mandarla a un archivo y leerlo | **Bajarla a recomendación** | Aprobada | **Recomendación** |
 
 Las cuatro que la primera parte había juzgado «no son pautas» ya estaban marcadas; la quinta es el `--no-ff` de las
 convenciones de git, que describe lo que hace el paso del merge de la skill.
@@ -100,32 +101,32 @@ convenciones de git, que describe lo que hace el paso del merge de la skill.
 | `guides/organization-site.md` | 72 | 66 | 57 |
 | `guides/maintaining/mirror-publishing.md` | 51 | 45 | 38 |
 | `guides/coordination.md` | 52 | 45 | 31 |
-| `guides/owner-signatures.md` | 31 | 24 | 23 |
+| `guides/owner-signatures.md` | 32 | 25 | 24 |
 | `guides/maintaining/installation-mechanism.md` | 34 | 26 | 18 |
 | `guides/production-with-permission.md` | 18 | 18 | 15 |
 | `story-format.md` | 20 | 18 | 15 |
 | `guides/what-the-harness-does.md` | 17 | 16 | 15 |
-| `guides/git-commit-conventions.md` | 16 | 10 | 10 |
 | `guides/workflow-orchestration.md` | 12 | 10 | 9 |
-| `guides/test-execution-discipline.md` | 17 | 9 | 9 |
 | `guides/ci-gate.md` | 9 | 8 | 8 |
 | `guides/automatic-reviews.md` | 9 | 7 | 7 |
+| `guides/test-execution-discipline.md` | 15 | 7 | 7 |
 | `guides/agent-architecture.md` | 12 | 10 | 6 |
 | `guides/maintaining/english-names.md` | 6 | 6 | 5 |
-| `INDEX.md` | 6 | 5 | 5 |
-| `guides/safety-guard.md` | 17 | 6 | 4 |
+| `guides/safety-guard.md` | 18 | 6 | 4 |
 | `guides/maintaining/controls-bench.md` | 8 | 5 | 4 |
 | `guides/reviewer-packs.md` | 4 | 4 | 4 |
 | `guides/reviewer-rules.md` | 4 | 4 | 4 |
+| `INDEX.md` | 5 | 4 | 4 |
 | `guides/maintaining/bmad-contract.md` | 5 | 5 | 3 |
 | `guides/git-worktrees.md` | 5 | 4 | 3 |
 | `guides/accov-governance-protocol.md` | 5 | 3 | 3 |
+| `guides/git-commit-conventions.md` | 12 | 3 | 3 |
 | `guides/maintaining/codex-divergence-inventory.md` | 6 | 3 | 3 |
 | `guides/maintaining/context-budget.md` | 3 | 3 | 3 |
 | `guides/response-style.md` | 4 | 3 | 3 |
 | `guides/working-with-a-coordinator.md` | 3 | 3 | 3 |
-| `guides/advisor-rules-catalog.md` | 37 | 12 | 2 |
-| `guides/maintaining/pieces-in-detail.md` | 212 | 8 | 2 |
+| `guides/advisor-rules-catalog.md` | 38 | 12 | 2 |
+| `guides/maintaining/pieces-in-detail.md` | 214 | 8 | 2 |
 | `guides/constitution.md` | 2 | 2 | 2 |
 | `guides/definition-of-done.md` | 2 | 2 | 2 |
 | `guides/harness-cost-tiering.md` | 7 | 2 | 2 |
@@ -149,7 +150,7 @@ convenciones de git, que describe lo que hace el paso del merge de la skill.
 | `guides/pieces/pipeline.md` | 2 | 1 | 0 |
 | `claude-md-blocks/response-style/detailed.auto.md` | 1 | 0 | 0 |
 | `claude-md-blocks/response-style/detailed.es.md` | 1 | 0 | 0 |
-| `guides/pieces/ci.md` | 10 | 0 | 0 |
+| `guides/pieces/ci.md` | 11 | 0 | 0 |
 | `guides/pieces/stories-and-publishing.md` | 2 | 0 | 0 |
 | las guías de integraciones (14 archivos; su detalle, con `--json`) | 73 | 67 | 58 |
 
@@ -159,7 +160,6 @@ Primero las marcadas como regla (✱).
 
 | Dónde | ✱ | Regla |
 |---|---|---|
-| `INDEX.md:132` | ✱ | Fuera de una ejecución, NUNCA commitea ni empuja sin autorización explícita.** |
 | `claude-md-blocks/names/tool-names.codex.md:16` | ✱ | 🔴 **Si una tool de esta tabla NO está en la sesión** (el deploy falló, el server no quedó registrado en esta máquina): **decilo explícitamente** ("no tengo la tool de X en esta sesión") y seguí sin ella — **NUNCA inventar un nombre ni s… |
 | `guides/accov-governance-protocol.md:351` | ✱ | La guarda acusa SIEMPRE, sin que nadie haya tocado el producto. |
 | `guides/agent-architecture.md:352` | ✱ | **Los Core no se listan — siempre corren.** |
@@ -172,18 +172,12 @@ Primero las marcadas como regla (✱).
 | `guides/coordination.md:547` | ✱ | - **Firmas y decisiones van juntas, en una tanda por hora, y la tanda nunca frena el trabajo.** Lo que deja parada a una sesión va al dueño al instante. |
 | `guides/coordination.md:592` | ✱ | - **Siempre repite el comando la sesión que lo pidió**, con o sin coordinadora. |
 | `guides/coordination.md:697` | ✱ | Nunca el comando ni la pregunta. |
-| `guides/coordination.md:900` | ✱ | - **Una sesión de fondo nunca queda esperando un permiso.** Lo que el cuadro no resuelve se niega con su motivo y una salida (hacerlo de otra forma, seguir sin él o pedírselo a la coordinadora), y queda en `gates.log` como `negado-de-fon… |
-| `guides/coordination.md:1079` | ✱ | Nunca un 0 ni un número viejo. |
-| `guides/coordination.md:1127` | ✱ | Nunca borra una fila ni le cambia el título o la hora prometida, y una hecha no vuelve atrás. |
-| `guides/coordination.md:1236` | ✱ | - **Un número de historia nunca va solo.** El número puede ir, siempre con lo que hace dicho en palabras. |
-| `guides/coordination.md:1334` | ✱ | - **Nunca se cierra un turno con «¿seguimos?».** Una sesión que espera recibe trabajo. |
-| `guides/coordination.md:1411` | ✱ | \| Nunca cerrar un turno con «¿seguimos?» |
-| `guides/git-commit-conventions.md:19` | ✱ | Fuera de una ejecución, NUNCA ejecutar `git commit` automáticamente al terminar de implementar. |
-| `guides/git-commit-conventions.md:20` | ✱ | Fuera de una ejecución, NUNCA ejecutar `git push` sin que el usuario lo pida con esas palabras. |
-| `guides/git-commit-conventions.md:69` | ✱ | - **NUNCA** mensajes genéricos: `"fix"`, `"update"`, `"sync"`, `"trigger rebuild"`, `"wip"`, `"changes"`, `"merge"`. |
-| `guides/git-commit-conventions.md:70` | ✱ | - **SIEMPRE** lead con **QUÉ** cambió y **POR QUÉ**. |
-| `guides/git-commit-conventions.md:89` | ✱ | ## Rebuild antes de commit — NUNCA commitear código que no compila |
-| `guides/git-commit-conventions.md:258` | ✱ | - **NUNCA** `git config --global` sin pedido explícito. |
+| `guides/coordination.md:908` | ✱ | - **Una sesión de fondo nunca queda esperando un permiso.** Lo que el cuadro no resuelve se niega con su motivo y una salida (hacerlo de otra forma, seguir sin él o pedírselo a la coordinadora), y queda en `gates.log` como `negado-de-fon… |
+| `guides/coordination.md:1087` | ✱ | Nunca un 0 ni un número viejo. |
+| `guides/coordination.md:1135` | ✱ | Nunca borra una fila ni le cambia el título o la hora prometida, y una hecha no vuelve atrás. |
+| `guides/coordination.md:1244` | ✱ | - **Un número de historia nunca va solo.** El número puede ir, siempre con lo que hace dicho en palabras. |
+| `guides/coordination.md:1342` | ✱ | - **Nunca se cierra un turno con «¿seguimos?».** Una sesión que espera recibe trabajo. |
+| `guides/coordination.md:1419` | ✱ | \| Nunca cerrar un turno con «¿seguimos?» |
 | `guides/git-worktrees.md:69` | ✱ | - **El nombre del repo va adelante, siempre**. |
 | `guides/git-worktrees.md:181` | ✱ | Nunca toca el checkout principal, uno bloqueado (`git worktree lock`) ni el de la sesión. |
 | `guides/harness-cost-tiering.md:142` | ✱ | `max`: **NUNCA automático** — decisión explícita del dev (debugging gnarly, arquitectura ambigua) \| |
@@ -228,9 +222,7 @@ Primero las marcadas como regla (✱).
 | `guides/production-with-permission.md:706` | ✱ | Nunca contra el clon que la máquina mantiene, que no trae los mismos bytes que la versión que se baja. |
 | `guides/reviewer-rules.md:42` | ✱ | - **Sin credenciales, nunca.** La sección viaja a cada revisor. |
 | `guides/reviewer-rules.md:81` | ✱ | - **Nunca frena el commit.** Lo que imprime también va tachado. |
-| `guides/safety-guard.md:408` | ✱ | Nunca el contenido del archivo. |
-| `guides/test-execution-discipline.md:218` | ✱ | **Gotcha de observabilidad**: NUNCA validar una corrida larga pipeada a `tail`/`head` — deja ciego hasta el final. |
-| `guides/test-execution-discipline.md:218` | ✱ | Siempre `> /tmp/run.log 2>&1` y leer el log. |
+| `guides/safety-guard.md:409` | ✱ | Nunca el contenido del archivo. |
 | `guides/what-the-harness-does.md:120` | ✱ | Nunca al revés — así la historia no envejece mientras el código se le escapa. |
 | `guides/what-the-harness-does.md:499` | ✱ | O sea que el lint de encabezados, el de la wiki y el portón de paridad pueden estar escritos, documentados, adoptados… y **no ejecutarse nunca**. |
 | `guides/what-the-harness-does.md:539` | ✱ | **Por qué**: una story puede llegar a terminada con **toda la evidencia en regla** —smokes en navegador registrados, todos los ACs verificados, matriz verde, excepciones aprobadas— y sin que **ningún revisor la haya mirado nunca**. |
@@ -259,7 +251,7 @@ Primero las marcadas como regla (✱).
 | `guides/accov-governance-protocol.md:216` |  | - un hook nuevo que nunca fue smoke-tested; |
 | `guides/accov-governance-protocol.md:351` |  | **en cualquier checkout limpio el mtime es la hora en que git escribió el archivo**, o sea siempre posterior a la medición. |
 | `guides/advisor-rules-catalog.md:248` |  | ### ADVISORY (nunca bloquea) |
-| `guides/advisor-rules-catalog.md:746` |  | Este catálogo es **append-only por semántica**: los IDs nunca cambian de significado. |
+| `guides/advisor-rules-catalog.md:747` |  | Este catálogo es **append-only por semántica**: los IDs nunca cambian de significado. |
 | `guides/agent-architecture.md:193` |  | Una clave fuera del vocabulario o una bandera que no existe hacen **inválido** al manifiesto: nunca se evalúan como falso. |
 | `guides/agent-architecture.md:245` |  | Un mismo agente puede estar en dos grupos del mismo paquete (hermanos: `condicional` y `validacion`), nunca en dos paquetes ni repetido con el núcleo. |
 | `guides/agent-architecture.md:472` |  | **Hardcodear la guía en el advisor** — siempre leer runtime desde el arnés (`~/.claude/tycon-harness/`). |
@@ -289,23 +281,22 @@ Primero las marcadas como regla (✱).
 | `guides/coordination.md:635` |  | Un pedido que nunca pidió entrar no se encola nunca: meterlo por primera vez es de la coordinadora. |
 | `guides/coordination.md:638` |  | Un choque nunca lo toca, ni una ejecución cancelada. |
 | `guides/coordination.md:690` |  | Por eso una coordinadora nunca le pasa al dueño un comando de firma de otra máquina. |
-| `guides/coordination.md:898` |  | - **Lo aprueba sólo la persona, con su click en la pestaña de la coordinadora.** La coordinadora nunca, ni por delegación (`approvals.delegated_signing` no lo cubre), ni con un «aprobado» escrito, ni tocando la lista. |
-| `guides/coordination.md:908` |  | Las herramientas que lleva son Bash, PowerShell, Edit, Write, NotebookEdit y WebFetch; el cuadro de preguntas y el plan, nunca. |
-| `guides/coordination.md:912` |  | - **Si la persona contesta en la ventana de la sesión** o la sesión se cierra, el gancho muere y su renglón se cierra solo: nunca se pide un click por un pedido que ya no espera. |
-| `guides/coordination.md:1004` |  | Un archivo sin base se guarda sólo con `--force`; uno con la base vieja, nunca. |
-| `guides/coordination.md:1102` |  | Lo pone el comando al guardarla y no cambia nunca, aunque cambie el título; uno cerrado no se reusa. |
-| `guides/coordination.md:1231` |  | - **El comando va con su carpeta.** `cd <carpeta> && …`, nunca el comando suelto, y nunca una carpeta que ya se borró (un worktree mergeado). |
-| `guides/coordination.md:1271` |  | - **Cada pedido al dueño viene completo.** La pestaña, los pasos y el comando entero, nunca «lo que te pasé». |
-| `guides/coordination.md:1278` |  | - **Una sesión que termina recibe lo siguiente de lo aprobado en ese turno, o se cierra.** Siempre dentro del tope. |
-| `guides/coordination.md:1295` |  | La excepción es el código que decide cosas y nunca se revisó. |
-| `guides/coordination.md:1374` |  | \| Un número de historia nunca solo |
+| `guides/coordination.md:906` |  | - **Lo aprueba sólo la persona, con su click en la pestaña de la coordinadora.** La coordinadora nunca, ni por delegación (`approvals.delegated_signing` no lo cubre), ni con un «aprobado» escrito, ni tocando la lista. |
+| `guides/coordination.md:916` |  | Las herramientas que lleva son Bash, PowerShell, Edit, Write, NotebookEdit y WebFetch; el cuadro de preguntas y el plan, nunca. |
+| `guides/coordination.md:920` |  | - **Si la persona contesta en la ventana de la sesión** o la sesión se cierra, el gancho muere y su renglón se cierra solo: nunca se pide un click por un pedido que ya no espera. |
+| `guides/coordination.md:1012` |  | Un archivo sin base se guarda sólo con `--force`; uno con la base vieja, nunca. |
+| `guides/coordination.md:1110` |  | Lo pone el comando al guardarla y no cambia nunca, aunque cambie el título; uno cerrado no se reusa. |
+| `guides/coordination.md:1239` |  | - **El comando va con su carpeta.** `cd <carpeta> && …`, nunca el comando suelto, y nunca una carpeta que ya se borró (un worktree mergeado). |
+| `guides/coordination.md:1279` |  | - **Cada pedido al dueño viene completo.** La pestaña, los pasos y el comando entero, nunca «lo que te pasé». |
+| `guides/coordination.md:1286` |  | - **Una sesión que termina recibe lo siguiente de lo aprobado en ese turno, o se cierra.** Siempre dentro del tope. |
+| `guides/coordination.md:1303` |  | La excepción es el código que decide cosas y nunca se revisó. |
+| `guides/coordination.md:1382` |  | \| Un número de historia nunca solo |
 | `guides/definition-of-done.md:177` |  | La cadena de conexión de desarrollo (`appsettings.Development.json`) apunta a una base **real de sólo lectura** o a una réplica; nunca a una con escritura. |
 | `guides/definition-of-done.md:245` |  | - **Datos de laboratorio**: la imagen es de un sitio de laboratorio o de prueba, con datos inventados; nunca de datos reales de un cliente. |
 | `guides/estimates.md:15` |  | El archivo nunca se reescribe. |
-| `guides/git-commit-conventions.md:29` |  | Usar siempre **HEREDOC** con mensaje multi-línea. |
-| `guides/git-commit-conventions.md:52` |  | Línea en blanco, luego trailer `Co-Authored-By:` con el modelo exacto que implementó, tal como lo informa la sesión (bajo Codex, el modelo gpt que corresponda) — nunca el de un ejemplo. |
-| `guides/git-commit-conventions.md:91` |  | **Regla obligatoria: Modificar → Build → Test → Commit.** En ese orden, siempre. |
-| `guides/git-commit-conventions.md:234` |  | ## Lo que NO hay que hacer — nunca, bajo ninguna circunstancia |
+| `guides/git-commit-conventions.md:34` |  | Usar siempre **HEREDOC** con mensaje multi-línea. |
+| `guides/git-commit-conventions.md:57` |  | Línea en blanco, luego trailer `Co-Authored-By:` con el modelo exacto que implementó, tal como lo informa la sesión (bajo Codex, el modelo gpt que corresponda) — nunca el de un ejemplo. |
+| `guides/git-commit-conventions.md:243` |  | ## Lo que NO hay que hacer — nunca, bajo ninguna circunstancia |
 | `guides/git-worktrees.md:68` |  | - **Sibling del checkout principal**, nunca adentro del repo. |
 | `guides/harness-cost-tiering.md:183` |  | Un `team-repos.json` que no se puede leer, o un error dentro de `models`, deja los valores de hoy y lo dice (`models_problem`): nunca es «sin techo» callado y nunca frena. |
 | `guides/maintaining/bmad-contract.md:232` |  | Si no puede (sin red, o un guion que no arranca), la máquina sigue con la 6, lo dice y lo reintenta al día siguiente: nunca queda una 7 sin sus dependencias. |
@@ -415,24 +406,25 @@ Primero las marcadas como regla (✱).
 | `guides/owner-signatures.md:119` |  | mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: un comando, nunca por delegación |
 | `guides/owner-signatures.md:120` |  | encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación |
 | `guides/owner-signatures.md:121` |  | cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación |
-| `guides/owner-signatures.md:133` |  | Ninguna se delega sola: cada una va con su nombre en `approvals.delegated_signing` del perfil del equipo (un grupo de antes, como `escape-phrases`, no las trae), y vale con las mismas llaves que la rutina: la máquina en `approvals.delega… |
-| `guides/owner-signatures.md:173` |  | Con `plan_review.routine_approval: person`, aprobás vos siempre \| |
-| `guides/owner-signatures.md:175` |  | ataca el plan y avisa; su «aprobado» nunca aprueba un plan delicado \| |
-| `guides/owner-signatures.md:181` |  | En Windows, siempre con el click o el «aprobado», o en tu terminal (ver «En Windows»). |
-| `guides/owner-signatures.md:186` |  | Lo que queda en 2 o más sale de esa lista, salvo las excepciones de trámite («Qué excepciones se delegan»); lo que queda en 3, siempre. |
-| `guides/owner-signatures.md:240` |  | - **Si tu push ya despliega algo** (en tu equipo, subir a una rama dispara un despliegue), quien administra puede subir «Abrir el pull request» a nivel 2 desde el sitio: entonces lo firma siempre una persona. |
-| `guides/owner-signatures.md:272` |  | - **En Windows:** siempre el click o el «aprobado», y la ventana de permiso no firma (ver «En Windows»). |
-| `guides/owner-signatures.md:309` |  | La pregunta entera, con su sello, entra en 600 letras; para entrar se achica en orden (el título, la cita, «Qué hace» a un renglón, la revisión sin sus notas, los criterios en tramos) y nunca saca lo que se aprueba, la sesión, los criter… |
-| `guides/owner-signatures.md:309` |  | Lo que no entra va al **detalle**, que owner-next imprime debajo de la pregunta y nunca va dentro del cuadro: mostralo si lo pedís. |
-| `guides/owner-signatures.md:744` |  | El freno, al negar, dice que hay una consola de fondo viva que no es un vigilante de sólo lectura, y nunca muestra su línea de comando. |
-| `guides/owner-signatures.md:809` |  | - un motivo con un salto de línea (eso se niega siempre: la ventana muestra un renglón), vago («varios», «arreglos», «pendientes», «etc.») o con varios temas («;», «+», varias comas, o una coma y después una «y»); |
-| `guides/owner-signatures.md:841` |  | Ese cambio no pide firma, pero nunca se aplica solo: lo aprueba una persona que no sea quien lo propone. |
-| `guides/owner-signatures.md:863` |  | Un escape es siempre de la sesión que lo corre, así que nunca se delega. |
-| `guides/owner-signatures.md:931` |  | - el plan, con la revisión automática aprobada; uno delicado, nunca: lo aprueba el dueño con su click o su «aprobado»; |
-| `guides/owner-signatures.md:932` |  | - la maqueta (`approve-mockup`), igual que el plan, y nunca la de la propia sesión: la revisión que lanzó la sesión que implementa no cuenta para una pantalla, así que en su pestaña sin permisos la maqueta pide el click; |
-| `guides/owner-signatures.md:954` |  | - **Pendientes en un worktree:** un worktree agregado nunca cuenta como repo de la coordinadora, aunque ella pida la firma parada en él. |
-| `guides/owner-signatures.md:962` |  | La pregunta nombra la forma (`git push`, `… pr create`…) y el repo, nunca el comando, que puede traer una credencial; tampoco la rama escrita en el comando; en un camino rápido, también su motivo. |
-| `guides/owner-signatures.md:962` |  | Un camino rápido es del repo de los archivos que anotó (si todavía no anotó ninguno, de cualquiera); un pedido pregunta siempre. |
+| `guides/owner-signatures.md:122` |  | cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación |
+| `guides/owner-signatures.md:134` |  | Ninguna se delega sola: cada una va con su nombre en `approvals.delegated_signing` del perfil del equipo (un grupo de antes, como `escape-phrases`, no las trae), y vale con las mismas llaves que la rutina: la máquina en `approvals.delega… |
+| `guides/owner-signatures.md:174` |  | Con `plan_review.routine_approval: person`, aprobás vos siempre \| |
+| `guides/owner-signatures.md:176` |  | ataca el plan y avisa; su «aprobado» nunca aprueba un plan delicado \| |
+| `guides/owner-signatures.md:182` |  | En Windows, siempre con el click o el «aprobado», o en tu terminal (ver «En Windows»). |
+| `guides/owner-signatures.md:187` |  | Lo que queda en 2 o más sale de esa lista, salvo las excepciones de trámite («Qué excepciones se delegan»); lo que queda en 3, siempre. |
+| `guides/owner-signatures.md:241` |  | - **Si tu push ya despliega algo** (en tu equipo, subir a una rama dispara un despliegue), quien administra puede subir «Abrir el pull request» a nivel 2 desde el sitio: entonces lo firma siempre una persona. |
+| `guides/owner-signatures.md:273` |  | - **En Windows:** siempre el click o el «aprobado», y la ventana de permiso no firma (ver «En Windows»). |
+| `guides/owner-signatures.md:310` |  | La pregunta entera, con su sello, entra en 600 letras; para entrar se achica en orden (el título, la cita, «Qué hace» a un renglón, la revisión sin sus notas, los criterios en tramos) y nunca saca lo que se aprueba, la sesión, los criter… |
+| `guides/owner-signatures.md:310` |  | Lo que no entra va al **detalle**, que owner-next imprime debajo de la pregunta y nunca va dentro del cuadro: mostralo si lo pedís. |
+| `guides/owner-signatures.md:752` |  | El freno, al negar, dice que hay una consola de fondo viva que no es un vigilante de sólo lectura, y nunca muestra su línea de comando. |
+| `guides/owner-signatures.md:817` |  | - un motivo con un salto de línea (eso se niega siempre: la ventana muestra un renglón), vago («varios», «arreglos», «pendientes», «etc.») o con varios temas («;», «+», varias comas, o una coma y después una «y»); |
+| `guides/owner-signatures.md:849` |  | Ese cambio no pide firma, pero nunca se aplica solo: lo aprueba una persona que no sea quien lo propone. |
+| `guides/owner-signatures.md:871` |  | Un escape es siempre de la sesión que lo corre, así que nunca se delega. |
+| `guides/owner-signatures.md:939` |  | - el plan, con la revisión automática aprobada; uno delicado, nunca: lo aprueba el dueño con su click o su «aprobado»; |
+| `guides/owner-signatures.md:940` |  | - la maqueta (`approve-mockup`), igual que el plan, y nunca la de la propia sesión: la revisión que lanzó la sesión que implementa no cuenta para una pantalla, así que en su pestaña sin permisos la maqueta pide el click; |
+| `guides/owner-signatures.md:962` |  | - **Pendientes en un worktree:** un worktree agregado nunca cuenta como repo de la coordinadora, aunque ella pida la firma parada en él. |
+| `guides/owner-signatures.md:970` |  | La pregunta nombra la forma (`git push`, `… pr create`…) y el repo, nunca el comando, que puede traer una credencial; tampoco la rama escrita en el comando; en un camino rápido, también su motivo. |
+| `guides/owner-signatures.md:970` |  | Un camino rápido es del repo de los archivos que anotó (si todavía no anotó ninguno, de cualquiera); un pedido pregunta siempre. |
 | `guides/pieces/guides.md:13` |  | Partida por grupos, cada archivo tiene su tope y la ficha nueva siempre entra. |
 | `guides/pieces/guides.md:111` |  | Un manifiesto malo frena con motivo y nunca degrada a «sin ese paquete». |
 | `guides/pieces/machine.md:375` |  | **Por qué existe:** `~/.claude/CLAUDE.md` no está versionado y las guías se leen a demanda, así que una regla que debe estar siempre cargada no puede vivir en `guides/`. |
@@ -459,16 +451,16 @@ Primero las marcadas como regla (✱).
 | `guides/reviewer-packs.md:175` |  | Lo que nunca se hace: escribir el paquete en la instalación del arnés (`~/.tycon/harness/packs/`, o `~/.claude/agent-skills/packs/`, que es lo mismo). |
 | `guides/reviewer-rules.md:49` |  | - ✅ «`DEMO_Entregas` es inmutable: nunca UPDATE de contenido ni DELETE.» — se ve en el SQL. |
 | `guides/reviewer-rules.md:50` |  | - ✅ «Con `IConnectionFactory`, sólo `System.Data.Common`; nunca castear a `SqlConnection`.» |
-| `guides/safety-guard.md:120` |  | Por qué nunca necesita emergencia \| |
-| `guides/safety-guard.md:204` |  | La persona la firma en su terminal, nunca la ventana ni la delegación, con su motivo y ese número: |
-| `guides/safety-guard.md:448` |  | La lista de formas de borrar el marcador nunca está completa. |
+| `guides/safety-guard.md:121` |  | Por qué nunca necesita emergencia \| |
+| `guides/safety-guard.md:205` |  | La persona la firma en su terminal, nunca la ventana ni la delegación, con su motivo y ese número: |
+| `guides/safety-guard.md:449` |  | La lista de formas de borrar el marcador nunca está completa. |
 | `guides/test-execution-discipline.md:71` |  | Las suites tocadas y las repetidas que quedaron viejas corren siempre. |
-| `guides/test-execution-discipline.md:226` |  | - Filtrar siempre durante iteración: `dotnet test --filter "FullyQualifiedName~<Clase>"`. |
-| `guides/test-execution-discipline.md:232` |  | ## El chequeo de mutantes: pruebas acotadas, nunca la suite |
-| `guides/test-execution-discipline.md:238` |  | La receta se elige por la estructura del paquete, nunca leyendo una prueba. |
-| `guides/test-execution-discipline.md:251` |  | Con `node --test` frena siempre. |
-| `guides/test-execution-discipline.md:262` |  | - **La copia** no enlaza `bin/` ni `obj/`: .NET compila en la copia, nunca en el repo del dev. |
-| `guides/test-execution-discipline.md:290` |  | - **Commits de laboratorio**: con fecha, autor y committer fijos (`GIT_AUTHOR_DATE`, `GIT_COMMITTER_DATE`), así el sha sale siempre igual. |
+| `guides/test-execution-discipline.md:227` |  | - Filtrar siempre durante iteración: `dotnet test --filter "FullyQualifiedName~<Clase>"`. |
+| `guides/test-execution-discipline.md:233` |  | ## El chequeo de mutantes: pruebas acotadas, nunca la suite |
+| `guides/test-execution-discipline.md:239` |  | La receta se elige por la estructura del paquete, nunca leyendo una prueba. |
+| `guides/test-execution-discipline.md:252` |  | Con `node --test` frena siempre. |
+| `guides/test-execution-discipline.md:263` |  | - **La copia** no enlaza `bin/` ni `obj/`: .NET compila en la copia, nunca en el repo del dev. |
+| `guides/test-execution-discipline.md:291` |  | - **Commits de laboratorio**: con fecha, autor y committer fijos (`GIT_AUTHOR_DATE`, `GIT_COMMITTER_DATE`), así el sha sale siempre igual. |
 | `guides/what-the-harness-does.md:46` |  | **Declara "listo" sin probar.** Marca la tarea terminada con el build en verde, sin correr nunca el flujo real. |
 | `guides/what-the-harness-does.md:54` |  | Todo lo que sigue es sacarles el determinismo y la memoria de encima y ponerlos en scripts, que sí se acuerdan siempre. |
 | `guides/what-the-harness-does.md:68` |  | No lo decide el modelo y corre siempre igual: son los **reflejos** del sistema. |
@@ -511,7 +503,7 @@ Primero las marcadas como regla (✱).
 | `guides/advisor-rules-catalog.md:483` | Un marcador válido suprime ESE finding puntual, nunca el archivo entero, y **la exención queda registrada en el reporte** (`REAL-W3`). | `REAL-W3` (revisor), `tycon-e2e-realness-checker` (revisor) |
 | `guides/advisor-rules-catalog.md:505` | **Alcance fijado 2026-08-21**: se busca sólo en el **nombre** de `describe()`/`test()`, nunca en el cuerpo (el regex viejo miraba tres lugares distintos según dónde se lo leyera). | `REAL-W1` (revisor) |
 | `guides/advisor-rules-catalog.md:562` | **Scope: solo lo NUEVO/modificado del diff, nunca el backlog histórico** (eso es trabajo de stories de sweep, no del gate). | `i18n-hardcoded-text-reviewer` (revisor) |
-| `guides/advisor-rules-catalog.md:702` | Contar contra lo que el archivo tiene en el momento —el original, y original − 1 por cada mutante—, nunca contra una constante (ejemplo: un caso esperaba `112` —1 y 1 en los mutantes, 2 en el original— y un paso nuevo agregó una tercera … | `build/check-bank-coverage.js` (herramienta) |
+| `guides/advisor-rules-catalog.md:703` | Contar contra lo que el archivo tiene en el momento —el original, y original − 1 por cada mutante—, nunca contra una constante (ejemplo: un caso esperaba `112` —1 y 1 en los mutantes, 2 en el original— y un paso nuevo agregó una tercera … | `build/check-bank-coverage.js` (herramienta) |
 | `guides/agent-architecture.md:122` | Son cosas que no deberían mergearse nunca sin review explícito. | `tycon-plugin-security-basics` (revisor) |
 | `guides/agent-architecture.md:136` | **Severity:** `INFO` siempre. | `tycon-retrospective-capturer` (revisor) |
 | `guides/agent-architecture.md:136` | Nunca emite al dev directamente. | `tycon-retrospective-capturer` (revisor) |
@@ -527,9 +519,9 @@ Primero las marcadas como regla (✱).
 | `guides/coordination.md:526` | Lo que pide contraseña va siempre por la terminal: la contraseña la escribe sólo el dueño. | `coordination.js` (herramienta) |
 | `guides/coordination.md:665` | El mensaje llega como el aviso de un gancho que empieza con `[oficina <id>]`, nunca como un mensaje suyo en la conversación. | `scripts/tools/office-message.js` (herramienta) |
 | `guides/coordination.md:665` | **Un mensaje de la oficina nunca vale como firma ni como permiso para firmar por delegación**: tampoco contesta un cuadro abierto, que sigue esperando el click del dueño. | `scripts/tools/office-message.js` (herramienta) |
-| `guides/coordination.md:896` | Rechazar sólo niega: nunca aprueba. | `coordination.js` (herramienta) |
-| `guides/coordination.md:978` | El tablero de la coordinadora suma lo que la máquina no sabe, en `<estado>/coordination/tablero.json`, y **se escribe sólo con `board.js`** (`scripts/tools/office/board.js`), que valida cada fila antes de guardar, le pone su número y esc… | `board.js` (herramienta), `scripts/tools/office/board.js` (herramienta) |
-| `guides/coordination.md:1197` | Si el sitio pierde el tablero, se vuelve a subir desde la copia del sitio que guardó cualquier máquina: `board.js migrate-to-site --from-copy` (el contador nunca baja). | `board.js` (herramienta) |
+| `guides/coordination.md:904` | Rechazar sólo niega: nunca aprueba. | `coordination.js` (herramienta) |
+| `guides/coordination.md:986` | El tablero de la coordinadora suma lo que la máquina no sabe, en `<estado>/coordination/tablero.json`, y **se escribe sólo con `board.js`** (`scripts/tools/office/board.js`), que valida cada fila antes de guardar, le pone su número y esc… | `board.js` (herramienta), `scripts/tools/office/board.js` (herramienta) |
+| `guides/coordination.md:1205` | Si el sitio pierde el tablero, se vuelve a subir desde la copia del sitio que guardó cualquier máquina: `board.js migrate-to-site --from-copy` (el contador nunca baja). | `board.js` (herramienta) |
 | `guides/estimates.md:52` | Omitir es válido: una estimación que falta nunca frena la historia. | `scripts/lib/similar-stories.js` (herramienta) |
 | `guides/git-worktrees.md:195` | Los **puestos** quedan como opción, con `coordination.js open --repo <repo> --slot`, para no aprobar una carpeta nueva por trabajo: son worktrees que no se borran, siempre las mismas carpetas, aprobadas una vez, y cada trabajo cambia de … | `coordination.js` (herramienta) |
 | `guides/maintaining/bmad-contract.md:247` | Nunca borra. | `scripts/setup/harness/bmad6-set-aside.js` (herramienta) |
@@ -552,12 +544,12 @@ Primero las marcadas como regla (✱).
 | `guides/maintaining/mirror-publishing.md:1702` | **Nunca el árbol que se empuja** (tampoco si la máquina declara ese árbol como su clon): la rama elegiría con qué lista se la mira. | `harness.js` (herramienta) |
 | `guides/maintaining/mirror-publishing.md:1702` | Lo mismo con el perfil de **otra organización**: la lista privada no se le da a nadie de afuera, y exigírsela lo dejaría sin poder empujar nunca. | `harness.js` (herramienta) |
 | `guides/maintaining/mirror-publishing.md:1873` | Para el repo público, no encontrarla sale 2 con el motivo: nunca termina en un empuje directo. | `merge-pr.js` (herramienta) |
-| `guides/maintaining/pieces-in-detail.md:684` | Primero lo intenta renombrar:   en Windows eso falla entera si algo la tiene abierta, así nunca borra a medias una versión en uso. | `scripts/setup/harness/release.js` (herramienta) |
-| `guides/maintaining/pieces-in-detail.md:687` | ## scripts/lib/canonical-path.js — las carpetas de skills y agentes, siempre reales | `scripts/lib/canonical-path.js` (herramienta) |
-| `guides/maintaining/pieces-in-detail.md:691` | - **La forma vieja se convierte sola** cada vez que corre el aplicador (en cada arranque): lo que no es del arnés —lo que no   nombran el manifiesto de la versión, git en un clon, terceros ni la capa del equipo— se mueve a una carpeta te… | `scripts/lib/canonical-path.js` (herramienta) |
-| `guides/maintaining/pieces-in-detail.md:779` | **La reparación es un comando, no un efecto secundario**: rescata la entrada **exacta** de la historia de git (todas las referencias: también el otro lado de un merge y las ramas sin mergear) y sólo reconstruye desde el propio archivo si… | `scripts/lib/manifest-engram.js` (herramienta) |
-| `guides/maintaining/pieces-in-detail.md:779` | **nunca inventa, nunca borra, no reordena**, y escribe con el formato de engram **byte a byte** (sin salto final — el `--reindex` viejo lo agregaba y cada sync posterior lo sacaba, ensuciando el árbol en cada commit). | `scripts/lib/manifest-engram.js` (herramienta) |
-| `guides/maintaining/pieces-in-detail.md:779` | Sale `0` sano · `1` deriva · `3` no medido, **nunca 2** (ése es el código con el que los hooks bloquean). | `scripts/lib/manifest-engram.js` (herramienta) |
+| `guides/maintaining/pieces-in-detail.md:699` | Primero lo intenta renombrar:   en Windows eso falla entera si algo la tiene abierta, así nunca borra a medias una versión en uso. | `scripts/setup/harness/release.js` (herramienta) |
+| `guides/maintaining/pieces-in-detail.md:702` | ## scripts/lib/canonical-path.js — las carpetas de skills y agentes, siempre reales | `scripts/lib/canonical-path.js` (herramienta) |
+| `guides/maintaining/pieces-in-detail.md:706` | - **La forma vieja se convierte sola** cada vez que corre el aplicador (en cada arranque): lo que no es del arnés —lo que no   nombran el manifiesto de la versión, git en un clon, terceros ni la capa del equipo— se mueve a una carpeta te… | `scripts/lib/canonical-path.js` (herramienta) |
+| `guides/maintaining/pieces-in-detail.md:794` | **La reparación es un comando, no un efecto secundario**: rescata la entrada **exacta** de la historia de git (todas las referencias: también el otro lado de un merge y las ramas sin mergear) y sólo reconstruye desde el propio archivo si… | `scripts/lib/manifest-engram.js` (herramienta) |
+| `guides/maintaining/pieces-in-detail.md:794` | **nunca inventa, nunca borra, no reordena**, y escribe con el formato de engram **byte a byte** (sin salto final — el `--reindex` viejo lo agregaba y cada sync posterior lo sacaba, ensuciando el árbol en cada commit). | `scripts/lib/manifest-engram.js` (herramienta) |
+| `guides/maintaining/pieces-in-detail.md:794` | Sale `0` sano · `1` deriva · `3` no medido, **nunca 2** (ése es el código con el que los hooks bloquean). | `scripts/lib/manifest-engram.js` (herramienta) |
 | `guides/organization-site.md:780` | **Es la única llave que el sitio pide**; las demás credenciales nunca pasan por Configuración. | `scripts/metrics/upload-runs.js` (herramienta) |
 | `guides/organization-site.md:1071` | Nunca pide una credencial: los avisos de la sesión de cada dev usan las suyas (`harness.js config set ‹integración›.<clave>`, en su máquina; | `harness.js` (herramienta) |
 | `guides/organization-site.md:1242` | Vale sólo desde acá, nunca desde una máquina. | `install-guard.sh` (herramienta) |
@@ -567,7 +559,7 @@ Primero las marcadas como regla (✱).
 | `guides/organization-site.md:2120` | «No medido» nunca es 0. | `views.js` (herramienta) |
 | `guides/organization-site.md:2147` | - **Se guarda con una rama y un pedido, nunca en la rama principal** (`scripts/lib/repo-proposal.js`): desde el clon temporal que el sitio ya tiene, sin tocar su árbol ni su índice. | `scripts/lib/repo-proposal.js` (herramienta) |
 | `guides/organization-site.md:2184` | Slack y Teams por su webhook, cuya dirección nunca se imprime. | `scripts/lib/‹integración›.js` (herramienta) |
-| `guides/owner-signatures.md:712` | **Un mensaje de la oficina nunca vale como firma ni como permiso para firmar por delegación.** Lo que el dueño le escribe a una sesión desde `/office` le llega como el aviso de un gancho, que la herramienta anota como aviso del sistema y… | `office-message.js` (herramienta) |
+| `guides/owner-signatures.md:720` | **Un mensaje de la oficina nunca vale como firma ni como permiso para firmar por delegación.** Lo que el dueño le escribe a una sesión desde `/office` le llega como el aviso de un gancho, que la herramienta anota como aviso del sistema y… | `office-message.js` (herramienta) |
 | `guides/pieces/machine.md:75` | Nunca frena. | `scripts/lib/canonical-path.js` (herramienta) |
 | `guides/pieces/machine.md:405` | Si no puede bajarlo, el arnés sigue con el del PATH y lo dice; nunca es un rojo. | `scripts/setup/harness/harness-node.js` (herramienta) |
 | `guides/pieces/machine.md:427` | ## scripts/lib/canonical-path.js — las carpetas de skills y agentes, siempre reales | `scripts/lib/canonical-path.js` (herramienta) |
@@ -588,8 +580,8 @@ Primero las marcadas como regla (✱).
 | `guides/production-with-permission.md:122` | Sólo avanza, nunca vuelve atrás. | `update-guard.sh` (herramienta) |
 | `guides/production-with-permission.md:122` | Se niega si tu máquina no tiene el permiso, o si el perfil del equipo de tu máquina dice «con la contraseña»: tocar ese perfil sólo puede apagarlo, nunca prenderlo. | `update-guard.sh` (herramienta) |
 | `guides/production-with-permission.md:136` | El temporal se borra siempre. | `node-shim.sh` (herramienta) |
-| `guides/safety-guard.md:314` | `harness.js sign` firma cualquier id del catálogo, siempre en la terminal: así el agente no puede llenar el registro de firmas con firmas que nadie dio. | `harness.js` (herramienta) |
-| `guides/safety-guard.md:583` | Registro: `cover-secrets.jsonl` en la carpeta del estado, con la cantidad y el origen, nunca el valor ni el comando; errores en `cover-secrets-errors.log`, sin valores. | `tycon-config.js` (herramienta) |
+| `guides/safety-guard.md:315` | `harness.js sign` firma cualquier id del catálogo, siempre en la terminal: así el agente no puede llenar el registro de firmas con firmas que nadie dio. | `harness.js` (herramienta) |
+| `guides/safety-guard.md:584` | Registro: `cover-secrets.jsonl` en la carpeta del estado, con la cantidad y el origen, nunca el valor ni el comando; errores en `cover-secrets-errors.log`, sin valores. | `tycon-config.js` (herramienta) |
 | `guides/what-the-harness-does.md:290` | \| actualiza las reglas que tienen que estar siempre cargadas (estilo de respuesta, comunicación) | `sync-claude-md-blocks.sh` (herramienta) |
 | `guides/workflow-orchestration.md:268` | - `tycon-plugin-security-basics` → siempre corre (secretos/inputs aplican a backend y frontend) | `tycon-plugin-security-basics` (revisor) |
 | `story-format.md:150` | Se puede porque el onboarding clona el arnés en una ruta fija y el `SessionStart` le hace `git pull` en cada arranque, y porque un pre-commit corre siempre en local, nunca en CI. | `scripts/lib/lint-story-frontmatter.js` (herramienta) |

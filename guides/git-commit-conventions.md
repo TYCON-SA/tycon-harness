@@ -14,10 +14,15 @@ deja en `gates.log`. Abrir o mergear un pull request, y empujar a una rama compa
 `release/*`), pregunta en la ventana de permiso, con la evidencia de la ejecución, y frena si el pull request no está
 preparado o si el código cambió desde entonces.
 
-**Fuera de una ejecución, POR NINGÚN MOTIVO ejecutar `git commit` o `git push` sin consentimiento explícito del usuario.**
+**Fuera de una ejecución, cada `git push` pregunta en la ventana de permiso, y el commit se hace cuando la persona lo pide.**
 
-- En una ejecución, el agente commitea y empuja su rama de trabajo solo. Fuera de una ejecución, NUNCA ejecutar `git commit` automáticamente al terminar de implementar.
-- En una ejecución, el empuje a una rama compartida igual pasa por la ventana de permiso. Fuera de una ejecución, NUNCA ejecutar `git push` sin que el usuario lo pida con esas palabras.
+- En una ejecución, el agente commitea y empuja su rama de trabajo solo. Fuera de una ejecución, la recomendación es no
+  commitear por cuenta propia al terminar de implementar: el commit local queda en la máquina y nada lo frena.
+- En una ejecución, el empuje a una rama compartida igual pasa por la ventana de permiso. Fuera de una ejecución y de un
+  camino rápido, todo `git push` pregunta en la ventana de permiso: lo que sale de la máquina sale con el sí de la persona.
+  Lo hace el freno de guardar (`skills/tycon-pipeline/scripts/lib/save-brake.js`, que llama `on-pre-commit.js`); un
+  empuje de prueba (`--dry-run`) no pregunta. En una pestaña que no pide permisos la ventana se aprobaría sola: el freno
+  lo dice en pantalla y empuja.
 - Fuera de una ejecución, "arreglá el bug Y" / "agregá la feature Z" **NO** implica commitear: implica dejar los archivos modificados y esperar review. "Implementá la story X" arranca una ejecución, y ahí vale lo de arriba.
 - El usuario pide explícitamente con frases como: "commiteá", "hacé commit", "llevalo a main", "pusheá", "mergeá a main". Sin esas palabras (o equivalentes claros), no se toca el historial git.
 - Si tenés dudas de si corresponde commitear, **preguntá antes**. Un commit no solicitado cuesta más revertir que un "¿querés que commitee?" cuesta responder.
@@ -66,8 +71,11 @@ En los repos cuyo pipeline publica los mensajes de commit como notas de versión
 
 ### Reglas
 
-- **NUNCA** mensajes genéricos: `"fix"`, `"update"`, `"sync"`, `"trigger rebuild"`, `"wip"`, `"changes"`, `"merge"`.
-- **SIEMPRE** lead con **QUÉ** cambió y **POR QUÉ**. El cómo ya está en el diff.
+- **NUNCA** mensajes genéricos: `"fix"`, `"update"`, `"sync"`, `"trigger rebuild"`, `"wip"`, `"changes"`, `"merge"`. Un
+  commit cuyo mensaje entero es una de esas palabras no se crea: lo frena el freno del commit
+  (`skills/tycon-pipeline/scripts/on-pre-commit.js`), con el mensaje escrito con `-m`. Una de esas palabras dentro de un
+  mensaje que dice algo más pasa.
+- Recomendación: que el mensaje arranque con **qué** cambió y **por qué**. El cómo ya está en el diff.
 - Aunque el hook rechace, aunque haya merge conflict, aunque estés apurado — **tomarse 5 segundos** para escribir algo descriptivo. El mensaje queda en la release note para siempre.
 - Si el commit es puramente para re-trigger de un pipeline, decirlo explícito y describir qué se espera: `chore(ci): re-trigger deploy pipeline tras fix de secret en Azure Vault`.
 
@@ -86,9 +94,10 @@ BIEN: chore(ci): re-trigger pipeline tras rotación del permiso de la CI en Key 
 
 ---
 
-## Rebuild antes de commit — NUNCA commitear código que no compila
+## Rebuild antes de commit — no commitear código que no compila
 
-**Regla obligatoria: Modificar → Build → Test → Commit.** En ese orden, siempre.
+Dentro de una ejecución, el portón de pruebas compila lo que prueba antes del commit. Fuera de una ejecución es una
+recomendación, sin control: modificar → compilar → probar → commitear, en ese orden.
 
 ### Backends .NET
 
@@ -107,7 +116,7 @@ npm run build:dev                   # verificar que el bundle se genera
 # Si pasa → commit. Si falla → arreglar antes de commitear.
 ```
 
-### Regla dura
+### Si falla
 
 - Si `build` tira error → **NO commitear** — arreglar primero.
 - Si tests fallan → **NO commitear** — arreglar o excluir con justificación explícita.
@@ -255,7 +264,7 @@ se trae ya pasó por su propio pedido. Lo que se resolvió a mano sí se juzga.
 
 ### Config de git
 
-- **NUNCA** `git config --global` sin pedido explícito. No tocar `user.email`, `user.name`, signing keys, ni aliases del usuario.
+- **NUNCA** `git config --global` sin pedido explícito. No tocar `user.email`, `user.name`, signing keys, ni aliases del usuario. Cambiar la configuración global lo aprueba la persona en la ventana de permiso, nunca por delegación: lo frena GIT-C9 (`scripts/hooks/safety-guard-pre.sh`). Leerla, o cambiar la de un repo sin `--global`, pasa.
 
 ---
 

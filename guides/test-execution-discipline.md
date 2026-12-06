@@ -215,8 +215,9 @@ test: {
 - Palanca siguiente si hace falta más: `environmentMatchGlobs` para correr stores/services/utils
   en `node` (sin jsdom), y fake timers en los archivos lentos que esperan timers reales.
 
-**Gotcha de observabilidad**: NUNCA validar una corrida larga
-pipeada a `tail`/`head` — deja ciego hasta el final. Siempre `> /tmp/run.log 2>&1` y leer el log.
+**Gotcha de observabilidad** (recomendación): una corrida larga pipeada a `tail`/`head` deja ciego hasta el final.
+Conviene mandarla a un archivo (`> /tmp/run.log 2>&1`) y leer el log. El rojo tapado por el tubo ya lo cubre la regla
+del código de salida.
 
 ### .NET (`dotnet test`)
 
