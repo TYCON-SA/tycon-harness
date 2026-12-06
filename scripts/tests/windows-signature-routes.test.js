@@ -406,3 +406,55 @@ test('T1c Freno_SignFile_ClickComoEnMac_TerminalDeEmergencia @story-8.319 @ac-1 
     assert.match(r.texto, /corré la firma por la consola Bash de la herramienta, o con --terminal/, r.texto);
   } finally { fs.rmSync(casa, { recursive: true, force: true }); }
 });
+
+// ── T-581: el despertador de la coordinadora (owner-wait) vivo no frena la firma, en Mac, Linux y Windows ────────────
+// La coordinadora lo apagaba antes de cada constancia y una sesión trabada quedaba sin aviso. owner-wait sólo lee y
+// escribe sus tres archivos de la coordinación, que la firma no lee. El cuidador de pedidos (pr-keeper) encola y trae
+// main: sigue frenando, y la negativa lo nombra.
+const COORD_REAL = fs.realpathSync(path.join(RAIZ, 'scripts', 'tools', 'coordination.js'));
+const fondoMac = (casa, cmd) => ({ pid: 500, ppid: 100, comando: `/bin/zsh -c source ${casa}/.claude/shell-snapshots/snapshot-zsh-1793030721191-z5n7vi.sh 2>/dev/null || true`
+  + ' && setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL 2>/dev/null || true'
+  + ` && eval '${cmd.replace(/'/g, `'"'"'`)}' && pwd -P >| /tmp/claude-b725-cwd` });
+const WG = 'C:\\Program Files\\Git\\bin\\bash.exe';
+const WCASA = 'C:\\Users\\x';
+const WCOORD = `${WCASA}\\.tycon\\harness\\scripts\\tools\\coordination.js`;
+const msys = (c) => String(c).replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`).replace(/\\/g, '/');
+const citaW = (s) => `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+const fondoWin = (cmd) => ({ pid: 500, ppid: 100, ejecutable: WG, comando: `"${WG}" -c ${citaW(`source ${msys(WCASA)}/.claude/shell-snapshots/snapshot-bash-1793-ab12.sh 2>/dev/null || true && export TEMP='${WCASA}\\AppData\\Local\\Temp' TMP='${WCASA}\\AppData\\Local\\Temp' && shopt -u extglob 2>/dev/null || true && eval '${cmd.replace(/'/g, `'"'"'`)}' && pwd -P >| ${msys(WCASA)}/AppData/Local/Temp/claude-0ab1-cwd`)}` });
+const enWin = { casa: WCASA, plataforma: 'win32', real: (r) => r, propio: WCOORD };
+
+test('T21 OwnerWait_DeFondo_NoFrena_EnSusFormas — @T-581', (t) => {
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'ow-581-'));
+  t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
+  // Mac y Linux: la ruta entera, entre comillas o no, y con `~/` desde la carpeta personal
+  const enCasa = path.join(casa, 'h', 'coordination.js');
+  fs.mkdirSync(path.dirname(enCasa), { recursive: true });
+  fs.symlinkSync(COORD_REAL, enCasa);
+  for (const cmd of [`node "${COORD_REAL}" owner-wait`, `node ${COORD_REAL} owner-wait`, 'node ~/h/coordination.js owner-wait']) {
+    assert.deepStrictEqual(ow.consolaQueFrena(fondoMac(casa, cmd), { casa, plataforma: 'darwin' }).frena, false, cmd);
+  }
+  // otra copia, otra palabra, un fin de línea adentro o el cuidador de pedidos: frenan
+  for (const cmd of ['node /otra/copia/coordination.js owner-wait', `node ${COORD_REAL} owner-wait --x`, `node ${COORD_REAL} owner-wait\r`,
+    `node ${COORD_REAL} owner-wait > /tmp/x`, `node "${path.join(RAIZ, 'scripts', 'tools', 'pr-keeper.js')}" run`, 'sleep 100']) {
+    assert.strictEqual(ow.consolaQueFrena(fondoMac(casa, cmd), { casa, plataforma: 'darwin' }).frena, true, JSON.stringify(cmd));
+  }
+  assert.strictEqual(ow.esCuidador(`node "${path.join(RAIZ, 'scripts', 'tools', 'pr-keeper.js')}" run`), true);
+});
+
+test('T22 OwnerWait_DeFondo_Windows_BarrasUnidadYGitBash — @T-581', () => {
+  // Windows: la consola Bash de Git medida, con la ruta con barra invertida entre comillas, con `/`, al estilo `/c/…`,
+  // con `~/` y con node.exe
+  for (const cmd of [`node "${WCOORD}" owner-wait`, 'node C:/Users/x/.tycon/harness/scripts/tools/coordination.js owner-wait',
+    'node.exe /c/Users/x/.tycon/harness/scripts/tools/coordination.js owner-wait', 'node ~/.tycon/harness/scripts/tools/coordination.js owner-wait',
+    'node c:/users/X/.tycon/harness/scripts/tools/coordination.js owner-wait']) {
+    assert.strictEqual(ow.consolaQueFrena(fondoWin(cmd), enWin).frena, false, cmd);
+  }
+  // sin comillas Git Bash se come las barras invertidas; otra unidad; un CR adentro; una PowerShell, que no dice qué corre
+  for (const cmd of [`node ${WCOORD} owner-wait`, 'node D:/otra/coordination.js owner-wait', 'node /c/Users/x/.tycon/harness/scripts/tools/coordination.js owner-wait\r', 'sleep 100']) {
+    assert.strictEqual(ow.consolaQueFrena(fondoWin(cmd), enWin).frena, true, JSON.stringify(cmd));
+  }
+  const ps = { pid: 501, ppid: 100, ejecutable: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', comando: 'powershell.exe -NoProfile' };
+  assert.strictEqual(ow.consolaQueFrena(ps, enWin).frena, true, 'una PowerShell frena');
+  // el vigilante de sólo lectura de un pedido, también en Windows
+  assert.strictEqual(ow.consolaQueFrena(fondoWin('node C:/Users/x/.tycon/harness/scripts/tools/coordination.js pr-wait --repo acme/arnes --number 7'), enWin).frena, false);
+});

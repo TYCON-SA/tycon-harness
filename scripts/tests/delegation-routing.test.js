@@ -867,3 +867,34 @@ test('CambioDeOrigin_DeFondo_RenglonConLaDireccionEnElCuadro (T32) — @T-546', 
   assert.strictEqual(e.decision, 'deny', e.texto);
   assert.match(e.texto, /escondido/, e.texto);
 });
+
+// 🔴 Falla con (T-581): la coordinadora apagaba su despertador (owner-wait) antes de firmar, porque el freno lo contaba
+// como una consola de fondo cuando lo lanzaba con `~/`, y la negativa no decía cuál frenaba. Ahora owner-wait vivo, en
+// cualquiera de sus formas, no frena; el cuidador de pedidos (pr-keeper) sí, y la negativa lo nombra y dice que
+// owner-wait no hace falta pararlo.
+test('Firma_ConOwnerWaitDeFondo_NoFrena_ConElCuidadorSi (T34) — @T-581', (t) => {
+  const COORD = fs.realpathSync(path.join(RAIZ, 'scripts', 'tools', 'coordination.js'));
+  const KEEPER = path.join(RAIZ, 'scripts', 'tools', 'pr-keeper.js');
+  const fondo = (casa, cmd, pid) => ({ pid, ppid: 100, inicio: INICIO, comando: `/bin/zsh -c source ${casa}/.claude/shell-snapshots/snapshot-zsh-1793030721191-z5n7vi.sh 2>/dev/null || true`
+    + ` && setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL 2>/dev/null || true && eval '${cmd}' && pwd -P >| /tmp/claude-b725-cwd` });
+  const cmd = `node ${MARKER} compare-waiver --story specs/s.md --command c --reason r --for-session ses-a`;
+  const firma = (L, consolas) => ow.decidir(pedido(L, 'ses-coord', cmd, { cwd: L.propio, arbol: [...DE_PESTANA, ...consolas], modo: 'default' }));
+  for (const forma of ['abs', 'casa']) {
+    const L = laboratorio(t);
+    let ruta = COORD;
+    if (forma === 'casa') {
+      fs.mkdirSync(path.join(L.casa, 'arnes'), { recursive: true });
+      fs.symlinkSync(COORD, path.join(L.casa, 'arnes', 'coordination.js'));
+      ruta = '~/arnes/coordination.js';
+    }
+    const r = firma(L, [fondo(L.casa, `node ${ruta} owner-wait`, 500)]);
+    assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], `${forma}: ${r.texto}`);
+  }
+  const L = laboratorio(t);
+  const r = firma(L, [fondo(L.casa, `node "${COORD}" owner-wait`, 500), fondo(L.casa, `node "${KEEPER}" run`, 501)]);
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.match(r.texto, /la consola de fondo es el proceso 501/, r.texto);
+  assert.match(r.texto, /El proceso 501 es el cuidador de pedidos \(pr-keeper\)/, r.texto);
+  assert.match(r.texto, /owner-wait\) no frena: no lo pares/, r.texto);
+  assert.doesNotMatch(r.texto, /pr-keeper\.js|coordination\.js/, 'sin la línea de comando');
+});
