@@ -4230,7 +4230,7 @@
       "requiere": []
     },
     {
-      "__nota": "censo de reglas sin control, recomendación 5 (6/12): cambiar la configuración global de git lo aprueba el dueño (regla GIT-C9, escape:global-git-config): el lector (bash-gate-origin.js configGlobal) y el freno de la sesión de verdad con una casa de juguete. Leer y la configuración del repo pasan.",
+      "__nota": "censo de reglas sin control, recomendación 5 (6/12): cambiar la configuración global de git lo aprueba el dueño (regla GIT-C9, escape:global-git-config): el lector (save-brake.js configGlobal) y el freno de la sesión de verdad con una casa de juguete. Leer y la configuración del repo pasan.",
       "raiz": "arnes",
       "ruta": "tests/global-git-config.test.js",
       "requiere": []

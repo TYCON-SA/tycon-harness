@@ -872,9 +872,9 @@ function delCambioDeOrigin(comando) {
   return { que: `cambiar a dónde apunta origin, a ${url}`, queHace: [linea], fuente: linea };
 }
 
-/** El cambio de la configuración global de git escrito a la vista, o null (bash-gate-origin.js, el lector del freno). */
+/** El cambio de la configuración global de git escrito a la vista, o null (save-brake.js, el lector del freno). */
 function cambioDeLaConfigGlobal(comando) {
-  const r = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-origin.js')).configGlobal(comando);
+  const r = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-brake.js')).configGlobal(comando);
   return r && r.firma ? r.cambio : null;
 }
 

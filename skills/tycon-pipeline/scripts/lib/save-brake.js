@@ -2484,4 +2484,46 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
   return { texto: textoFaltanRevisoresYPase({ harness, regla: marca.regla, archivo: marca.archivo }), faltanRevisores: { regla: marca.regla, archivo: marca.archivo }, rutaPropia };
 }
 
-module.exports = { cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+// ── la configuración global de git (regla GIT-C9) ────────────────────────────────────────────────────────────────────
+
+// `--global` y sus abreviaturas que git acepta (`--gl`, `--glo`…): `--g` choca con `--get`
+const ES_GLOBAL = /^--gl(?:o(?:b(?:a(?:l)?)?)?)?$/;
+// las opciones de `git config` que escriben, y las que sólo leen
+const CONFIG_ESCRIBE = /^(-e|--edit|--unset|--unset-all|--add|--replace-all|--rename-section|--remove-section)$/;
+const CONFIG_LEE = /^(-l|--list|--get(-[a-z]+)?)$/;
+// los subcomandos de la forma nueva (`git config set …`, git 2.46): los que leen
+const CONFIG_SUB_LEE = new Set(['get', 'list']);
+const CONFIG_SUB_ESCRIBE = new Set(['set', 'unset', 'rename-section', 'remove-section', 'edit']);
+/** ¿Las palabras que siguen a `config` escriben? Leer es `--get…`, `--list`, `get`, `list`, o nombrar sólo la clave. */
+function escribeLaConfig(resto) {
+  const args = resto.filter((a) => !String(a).startsWith('-'));
+  if (CONFIG_SUB_ESCRIBE.has(args[0])) return true;
+  if (CONFIG_SUB_LEE.has(args[0])) return false;
+  if (resto.some((a) => CONFIG_ESCRIBE.test(a))) return true;
+  if (resto.some((a) => CONFIG_LEE.test(a))) return false;
+  return args.length > 1;
+}
+// una palabra a la vista: sin nada que la terminal interprete, o entre comillas sin variables ni sustituciones
+const PALABRA_A_LA_VISTA = '(?:[A-Za-z0-9@%+=:,./~_-]+|"[^"$\\x60\\\\!]*"|\'[^\']*\')';
+const CONFIG_A_LA_VISTA = new RegExp(String.raw`^git[ 	]+config((?:[ 	]+${PALABRA_A_LA_VISTA})+)[ 	]*$`);
+
+/**
+ * Lo que un comando hace con la configuración global de git: null si no la escribe (leerla, o escribir la del repo, no
+ * cuenta); `{ firma: true, cambio }` si el comando entero es un `git config --global …` que escribe, solo y a la vista
+ * (sin variables, sustituciones ni otro comando al lado): es la forma que pide la firma `escape:global-git-config` y que
+ * muestra el cuadro; `{ escondido: true }` si la escribe de otra forma. Lee el comando con el mismo lector de este freno;
+ * lo que no se lee como un `git config` (una variable con el programa, un guion) no lo ve. Lo usan el freno de mano
+ * (regla GIT-C9) y el cuadro de la firma.
+ */
+function configGlobal(comando) {
+  const texto = String(comando == null ? '' : comando).trim();
+  if (!/config/.test(texto) || !/--gl/.test(texto)) return null;
+  const gits = gitsDelShell(texto);
+  const escribe = gits.some((g) => g.sub === 'config' && Array.isArray(g.resto) && g.resto.some((a) => ES_GLOBAL.test(a)) && escribeLaConfig(g.resto));
+  if (!escribe) return null;
+  const m = CONFIG_A_LA_VISTA.exec(texto);
+  if (!m || gits.length !== 1) return { escondido: true };
+  return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
+}
+
+module.exports = { configGlobal, cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };

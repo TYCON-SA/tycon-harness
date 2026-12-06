@@ -5,7 +5,7 @@
  * nombre y las llaves de la persona: un commit con otro correo que llega a un repo público no se borra. Decisión del
  * dueño del 6/12, recomendación 5 de docs/censo-reglas-sin-control.md.
  *
- * Mira dos capas: el lector (skills/tycon-pipeline/scripts/lib/bash-gate-origin.js `configGlobal`), que dice si un
+ * Mira dos capas: el lector (skills/tycon-pipeline/scripts/lib/save-brake.js `configGlobal`), que dice si un
  * comando escribe la configuración global y si está escrito solo y a la vista; y el freno de la sesión de verdad
  * (scripts/hooks/safety-guard-pre.sh) con una casa de juguete. Leer la configuración, y escribir la del repo, pasan.
  *
@@ -19,7 +19,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const LECTOR = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-origin.js');
+const LECTOR = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-brake.js');
 const SID = 's-global-config';
 const GLOBAL = ['--', 'global'].join('');
 

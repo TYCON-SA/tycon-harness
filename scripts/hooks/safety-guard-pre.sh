@@ -1152,11 +1152,11 @@ fi
 # persona en todos sus repos: un commit con otro correo que llega a un repo público no se borra. Escrito solo y a la
 # vista suma la firma `escape:global-git-config`: el cuadro muestra el cambio y el click vale para ese comando, nunca por
 # delegación. Escrito de otra forma (con una variable, otro comando al lado) frena y dice cómo escribirlo. Leer la
-# configuración, o escribir la del repo, pasa. Lo lee bash-gate-origin.js (`configGlobal`); si el lector no está o se
+# configuración, o escribir la del repo, pasa. Lo lee save-brake.js (`configGlobal`); si el lector no está o se
 # cae, frena: sólo se lo consulta cuando el comando nombra `config` y `--gl…`. La pauta y su porqué:
 # docs/censo-reglas-sin-control.md. Casos: scripts/tests/global-git-config.test.js.
 if [[ "$_esc_cmd" == *config* && "$_esc_cmd" == *--gl* ]]; then
-  _c9_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/bash-gate-origin.js" || _c9_lib=""
+  _c9_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/save-brake.js" || _c9_lib=""
   _c9="?"
   if [[ -n "$_c9_lib" && -f "$_c9_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
     _c9="$(printf '%s' "$CMD" | "$HNODE" -e 'let t="";process.stdin.on("data",(d)=>{t+=d;}).on("end",()=>{const r=require(process.argv[1]).configGlobal(t);process.stdout.write(r?(r.firma?"firma":"escondido"):"no");});' "$_c9_lib" 2>/dev/null)" || _c9="?"

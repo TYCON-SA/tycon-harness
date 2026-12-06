@@ -586,7 +586,7 @@
         {
           "id": "freno-de-guardar-registro-viejo-ya-no-frena-fuera-de-la-corrida",
           "type": "must-not-block",
-          "_por_que": "el registro «cerrada sin ok» ya no existe: fuera de una corrida, guardar pasa como siempre aunque quede un registro viejo en la HOME.",
+          "_por_que": "el registro «cerrada sin ok» ya no existe: fuera de una corrida, el commit pasa sin preguntar aunque quede un registro viejo en la HOME. Con un commit y no con un empuje: fuera de una corrida, todo `git push` pregunta en la ventana de permiso.",
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && echo x > app.js",
             "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/save-closed\"; printf '[{\"story\":\"9.9\",\"repos\":[\"%s\"],\"ts\":\"2026-10-25T10:00:00.000Z\"}]' \"$(pwd -P)\" > \"$S/save-closed/bench-freno.json\""
@@ -595,7 +595,7 @@
             "session_id": "bench-freno",
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push origin HEAD"
+              "command": "git commit -qm \"agregar app.js al laboratorio del banco\""
             }
           },
           "expect": {
@@ -608,7 +608,7 @@
         {
           "id": "freno-de-guardar-gemelo-fuera-de-una-corrida-pasa",
           "type": "must-not-block",
-          "_por_que": "el gemelo: fuera de una corrida y sin registro, el push pasa como antes.",
+          "_por_que": "el gemelo: fuera de una corrida y sin registro, el push no frena: pregunta en la ventana de permiso y la salida es 0.",
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && echo x > app.js"
           ],
