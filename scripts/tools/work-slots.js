@@ -12,7 +12,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * QUÉ ES UN PUESTO. Un worktree hermano del checkout principal, `<repo>--slot-<n>`, con n de 1 al tope de sesiones de
  * la organización (`coordination.max_working`, el mismo que usa la coordinadora; 3 sin valor). Está bloqueado con
  * `git worktree lock`, así el barrido de worktrees no lo borra. Está LIBRE si está sin rama (sobre main) y sin cambios
- * sin commitear; un puesto con rama, o con cambios, lo está usando un trabajo.
+ * sin commitear; un puesto con rama, o con cambios, lo está usando un trabajo. `take` además saltea un puesto libre con
+ * otra sesión viva adentro (la que lo soltó y sigue ahí, o una que trabaja sobre main): la señal es la del freno de git
+ * de esa copia (`others` de lib/live-sessions.js, con su ventana), que si no frenaría el commit de quien lo tomó.
  *
  *   ensure [--repo <r>]                         crea los puestos que falten hasta el tope; nunca borra uno
  *   list [--repo <r>] [--json]                  los puestos, libres u ocupados, cada uno con su cd
@@ -55,6 +57,15 @@ const STALE_LOCK_MS = 2 * 60000;
 const DEFAULT_CAP = 3;
 
 const no = (message) => ({ ok: false, message });
+
+/**
+ * Las otras sesiones vivas en un puesto, con la misma lectura que el freno de git (session-collision-guard.js): sólo las
+ * transcripciones, sin subagentes ni marcadores, y su ventana. `self` es la sesión que toma: no se cuenta a sí misma.
+ */
+function vivasEn(dir, { self, home }) {
+  const live = require(path.join(__dirname, '..', 'lib', 'live-sessions.js'));
+  return live.others({ root: dir, selfSessionId: self, home, now: Date.now(), sources: { subagents: false, markers: false } }).sessions;
+}
 
 function git(cwd, args) {
   const r = spawnSync('git', ['-c', 'maintenance.auto=false', ...args], { cwd, encoding: 'utf8', timeout: 60000, windowsHide: true });
@@ -265,9 +276,17 @@ function take(opts = {}) {
   return withLock(r.common, () => {
     const p = present(r.main);
     if (p.problem) return no(`No pude listar los worktrees de ${r.main} (${p.problem}).`);
-    const s = p.slots.find((x) => x.free && (!opts.trusted || opts.trusted(x.path)));
-    if (!s && opts.trusted) return { ok: false, none: true, message: `En ${r.main} no hay un puesto libre que Claude Code ya haya aceptado: no tomé ninguno.` };
-    if (!s) return no(`En ${r.main} no hay puesto libre (${p.slots.length - p.slots.filter((x) => x.free).length} de ${p.slots.length} ocupados): no tomé ninguno.`);
+    const self = opts.sessionId !== undefined ? opts.sessionId : require(path.join(__dirname, '..', 'lib', 'live-sessions.js')).selfFromEnv();
+    const conVida = [];
+    const s = p.slots.find((x) => {
+      if (!x.free || (opts.trusted && !opts.trusted(x.path))) return false;
+      const vivas = vivasEn(x.path, { self, home: opts.home || os.homedir() });
+      if (vivas.length) conVida.push(`${x.n} (sesión ${vivas.map((v) => v.id).join(', ')})`);
+      return !vivas.length;
+    });
+    const porVida = conVida.length ? ` Libres pero con otra sesión viva adentro: ${conVida.join('; ')}.` : '';
+    if (!s && opts.trusted) return { ok: false, none: true, message: `En ${r.main} no hay un puesto libre que Claude Code ya haya aceptado: no tomé ninguno.${porVida}` };
+    if (!s) return no(`En ${r.main} no hay puesto libre (${p.slots.length - p.slots.filter((x) => x.free).length} de ${p.slots.length} ocupados): no tomé ninguno.${porVida}`);
     const exists = !git(r.main, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`]).problem;
     if (!exists) git(r.main, ['fetch', '-q', 'origin', 'main']);
     const from = opts.from || (git(r.main, ['rev-parse', '--verify', '-q', BASE]).problem ? 'HEAD' : BASE);
