@@ -189,3 +189,20 @@ test('T8 TextosDelClienteEnDosIdiomas: cada clave «cc…» del cliente está en
     assert.ok(t && t.es && t.en, `falta corridas.c.${k}`);
   }
 });
+
+// T9 RutasConEspaciosSeTapanEnteras @T-578
+// 🔴 Falla con: dejar en la página el pedazo de una ruta de la máquina después de un espacio (el apellido de una carpeta
+// «Nombre Apellido»), o mutilar una ruta del repo o una fecha.
+test('T9 RutasConEspaciosSeTapanEnteras: lo absoluto se tapa entero; lo del repo y las fechas quedan', () => {
+  const dir = tmp('registro-t9');
+  const conEspacio = ['', 'Users', 'Fulano Ejemplo', 'repo', 'ran-with.js'].join('/');
+  const windows = ['C:', 'Users', 'Mengano Ejemplo', 'x.js'].join('\\');
+  escribir(path.join(dir, 'a.json'), JSON.stringify(volcado('s1', '2026-12-01T10:00:00.000Z', { estado: 'no_medido', motivo: `falló en ${conEspacio} (EACCES)` })));
+  escribir(path.join(dir, 'b.json'), JSON.stringify(volcado('s2', '2026-12-02T10:00:00.000Z', { ...anotado('2026.12.01.1', 'c1'),
+    team: { estado: 'no_medido', motivo: `no se pudo leer ${windows}; el 12/3/2026 scripts/lib/x.js` } })));
+  const reg = RUNS.leerRegistro(dir, RUNS.nombresDePasos().nombres);
+  const de = (sid) => reg.corridas.find((x) => x.id === RUNS.idEstable(null, sid));
+  assert.ok(!/Ejemplo/.test(JSON.stringify(reg.corridas)), 'ningún pedazo de la carpeta de la máquina');
+  assert.strictEqual(de('s1').corrio_con.motivo, 'falló en …)');
+  assert.match(de('s2').corrio_con.team.motivo, /^no se pudo leer …; el 12\/3\/2026 scripts\/lib\/x\.js$/);
+});
