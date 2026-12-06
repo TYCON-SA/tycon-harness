@@ -210,11 +210,11 @@ _(scripts/ci/run-base-controls.sh + scripts/ci/controls-from-base.json + scripts
 
 **Qué es:** El guion que revisa un pedido con los controles de la base, según `scripts/ci/controls-from-base.json`, y el banco con los casos de la base.
 
-**Por qué existe:** Un pedido podía aflojar el control que lo frenaba y saltearlo. Aflojarlo exige la constancia del dueño; si no se puede correr, es rojo.
+**Por qué existe:** Un pedido podía aflojar el control que lo frenaba y saltearlo. Aflojarlo exige la constancia del dueño; si no se puede correr, es rojo. Lo sensible (`sensitive-paths.json`) la pide siempre.
 
 **Quién la usa:** La CI de GitHub (`ci.yml` vía `public-ci.sh --base`) y la validación de pedidos del repo de mantenimiento.
 
-**Dónde se prueba:** `scripts/tests/base-controls.test.sh`, `scripts/tests/public-ci.test.sh`
+**Dónde se prueba:** `scripts/tests/base-controls.test.sh`, `scripts/tests/public-ci.test.sh`, `scripts/tests/sensitive-parity.test.js`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscirun-base-controlssh)
 

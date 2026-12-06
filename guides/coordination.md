@@ -786,8 +786,16 @@ migraciones y `.sql`, claves, autorización, pagos, producción, instalador y ga
 por el camino corto común, con revisores y pase), y con el control que falló declarado para correr en local (sin él, va
 por el camino corto de siempre). No pide plan, revisores ni pase:
 antes de guardar corren otra vez todos los controles de CI que el repo declara en local, y las pruebas tocadas. Un
+pedido tiene hasta 2 arreglos por este carril (volver a abrirlo sobre el carril abierto también cuenta) y hasta 3
+archivos entre todos; los cuenta un registro por pedido que sobrevive al cierre, y si no se puede leer, no abre. Un
 arreglo común y el del rojo no se mezclan: se cierra uno y se abre el otro. Después de empujar, `marker.js adhoc
 ci-wait` espera la compilación y, con verde, cierra el arreglo.
+
+**El cierre de un camino corto común también espera la CI.** `marker.js adhoc clear` lanza de fondo la espera de la CI de
+la rama de cada repo del carril: si la rama está empujada y tiene un pedido abierto, lo espera como el cierre de una
+historia, y si sale en rojo avisa «Camino corto (rama …)» con el comando del arreglo (`--ci-red <pedido>`). Sin empujar,
+sin pedido o sin respuesta de la plataforma en 10 segundos, no espera nada y lo deja en `gates.log`. El cierre no espera
+ni falla por esto.
 
 **Los revisores de un arreglo no ensanchan su alcance.** Desde la segunda vuelta de revisores, lo que encuentran fuera de
 las líneas que cambió el arreglo pasa a seguimiento (`deuda: fuera-del-arreglo`) y no abre otra vuelta; un crítico
