@@ -887,6 +887,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-522: la pantalla antes y después en el comentario del pedido: una fila por pantalla con las dos imágenes, lo que falta dicho en palabras, sólo direcciones https, sin pantallas el texto de siempre, el tope y la huella.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-status-comment-screens.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el cambio a mano del estado de una historia lo ve el freno en cada tanda del bloque pipelines (la forma de lista y la de mapa), no sólo en la última.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/story-transition.test.js",
@@ -1619,6 +1625,12 @@
       "__nota": "story 8.121: la ejecución perdida (marcador, apertura o copia que faltan) frena, y su salida es del dueño.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lost-marker.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-550: la poda de marcadores viejos no toca el de la sesión que lo guarda (el caso del banco de la foto de iteración fallaba al azar).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/own-marker-prune.test.js",
       "requiere": []
     },
     {
@@ -3138,6 +3150,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/session-peek.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/office-site-link.test.js",
       "requiere": []
     },
@@ -3212,7 +3229,17 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/week-map.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/coordination-close-heir.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/signed-record-folders.test.js",
       "requiere": []
     },
     {
@@ -4279,6 +4306,12 @@
       "__nota": "el perfil por modelo (scripts/lib/control-profile.js): una preferencia firmada y relajada para un perfil deja de frenar sólo para sus modelos; exigencia, sin modelo, sin firmar o vencida, todo prendido. Con el freno de un pedido por repo y un az de mentira. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/control-profile.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-543: el modo sombra de los frenos nuevos (scripts/lib/shadow-mode.js). En sombra, un freno nuevo anota sin frenar; sin entrada en el perfil o con una mala, frena; seguridad, producción, firmas y los frenos de antes nunca entran; vencida sigue en sombra hasta que decide una persona. Un freno nuevo de guard-record.js sin soporte de sombra no pasa. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/shadow-mode.test.js",
       "requiere": []
     },
     {
@@ -6185,6 +6218,12 @@
       "__nota": "los ganchos propios del repo en .git/hooks/ (pre-commit, post-commit y pre-push), disparados por commits y empujes DE VERDAD con la carpeta global de ganchos puesta como la pone el instalador: su rechazo frena (salvo post-commit), corren en orden después del .local y antes de .githooks/ y del freno de publicación, no corren dos veces (enlace, copia del gancho del arnés, la carpeta global misma), no hacen lazo, avisan una sola vez por repo y gancho, y andan desde un worktree enlazado. Repos de laboratorio, sin red; unos 20 segundos.",
       "raiz": "arnes",
       "ruta": "tests/githook-git-dir-chain.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-533: el gancho global prepare-commit-msg pone el rastro de la ejecución (Harness-Story, Harness-Run) en un commit hecho fuera del freno de la consola; sin sesión o sin ejecución no toca el mensaje, no duplica las líneas, un merge no las lleva y el gancho del repo sigue corriendo. Commits de verdad en un repo de laboratorio.",
+      "raiz": "arnes",
+      "ruta": "tests/githook-prepare-commit-msg.test.js",
       "requiere": []
     },
     {

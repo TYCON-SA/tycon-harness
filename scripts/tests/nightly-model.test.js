@@ -206,7 +206,10 @@ test('T24 NightlyCombos_SameTableEverywhere @story-4.15 @ac-20', async () => {
       const nightly = { access, provider, model: provider === 'anthropic' ? 'haiku' : 'modelo:1b' };
       const lector = TEAM.modelsProblems({ nightly }).map((p) => p.path);
       const r = NM.resolveNightly({ orgConfig: nueva(nightly), env: { [KEY]: 'x' } });
-      const c = await NC.call({ choice: nightly, secretEnv: KEY, env: { [KEY]: 'x' }, prompt: 'p', maxTokens: 10, fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ content: [{ type: 'text', text: 'a' }], choices: [{ message: { content: 'a' } }], message: { content: 'a' } }) }), spawnSync: () => ({ status: 0, stdout: 'a' }) });
+      const c = await NC.call({ choice: nightly, secretEnv: KEY, env: { [KEY]: 'x' }, prompt: 'p', maxTokens: 10,
+        // una combinación no soportada no llama: si lo hace, `nada` tira
+        fetchImpl: combo.status === 'ok' ? async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ content: [{ type: 'text', text: 'a' }], choices: [{ message: { content: 'a' } }], message: { content: 'a' } }) }) : nada,
+        spawnSync: combo.status === 'ok' ? () => ({ status: 0, stdout: 'a' }) : nada });
       const texto = TEXTOS[`pantalla.nocheCombo.${provider}.${access}`];
       if (combo.status === 'ok') {
         assert.deepStrictEqual(lector, [], `${provider}/${access}: el lector la acepta`);

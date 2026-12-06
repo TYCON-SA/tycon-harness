@@ -210,6 +210,7 @@ En [pieces/machine.md](pieces/machine.md):
 - [scripts/install-tycon-hooks.sh](pieces/machine.md#scriptsinstall-tycon-hookssh) _(scripts/install-tycon-hooks.sh y scripts/install-tycon-hooks.ps1)_
 - [.githooks/pre-commit](pieces/machine.md#githookspre-commit) _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-commit-global.sh)_
 - [scripts/hooks/git-post-commit-global.sh](pieces/machine.md#scriptshooksgit-post-commit-globalsh)
+- [scripts/hooks/git-prepare-commit-msg-global.sh](pieces/machine.md#scriptshooksgit-prepare-commit-msg-globalsh)
 - [scripts/hooks/session-collision-guard.js](pieces/machine.md#scriptshookssession-collision-guardjs)
 - [scripts/lib/canonical-path.js](pieces/machine.md#scriptslibcanonical-pathjs)
 - [scripts/lib/harness-repo.js](pieces/machine.md#scriptslibharness-repojs)

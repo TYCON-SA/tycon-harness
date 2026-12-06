@@ -205,8 +205,13 @@ function pruneStale() {
   const cutoff = Date.now() - STALE_HOURS * 3600 * 1000;
   let files = [];
   try { files = fs.readdirSync(ACTIVE_DIR); } catch (_e) { return; }
+  // el marcador de la sesión que corre el comando no se poda: esa sesión está viva. Podarlo lo borraba, lo archivaba y
+  // cerraba su ejecución como abandonada justo antes de que `writeMarker` lo reescribiera; un corte en ese hueco la
+  // dejaba sin marcador (T-550, own-marker-prune.test.js)
+  const propio = estado.SID && estado.SID !== '_nosession' ? path.basename(markerFilePath(estado.SID)) : null;
   for (const f of files) {
     const full = path.join(ACTIVE_DIR, f);
+    if (f === propio) continue;
     if (f.endsWith('.tmp')) {
       // tmp huérfano de un write atómico interrumpido — borrar si >1d.
       try {

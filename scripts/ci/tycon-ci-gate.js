@@ -656,8 +656,8 @@ try {
   approvalsLib = require(path.join(skills, 'tycon-pipeline', 'scripts', 'lib', 'approvals.js'));
 } catch (e) { approvalsFalta = e.message; }
 
-// La constancia del dueño de una exención, en el repo: un renglón de `.tycon/exemptions.jsonl` con la historia y la
-// exención. La anota el gancho del encabezado con la firma (lib/exemptions.js del skill); acá se lee con lo propio del
+// La constancia del dueño de una exención, en el repo: un renglón de `.tycon/exemptions.jsonl` o un archivo de
+// `.tycon/exemptions/` (T-515), con la historia y la exención. La anota el gancho del encabezado con la firma (lib/exemptions.js del skill); acá se lee con lo propio del
 // portón, que corre también donde el skill no está. Un renglón ilegible no cuenta.
 const CONSTANCIAS_DE_EXENCIONES = '.tycon/exemptions.jsonl';
 // la historia y el archivo, las dos cosas: un número de historia se repite entre archivos
@@ -665,6 +665,18 @@ function tieneConstanciaDeExencion(texto, story, campo, archivo) {
   return String(texto || '').split('\n').some((l) => {
     try { const r = JSON.parse(l); return !!r && String(r.story) === String(story) && r.campo === campo && r.archivo === archivo; } catch (_e) { return false; }
   });
+}
+// Las constancias en `ref`: el archivo viejo y cada archivo de `.tycon/exemptions/`, donde va cada firma nueva (un
+// archivo por firma, T-515). Lo mismo que lee lib/signed-record-folder.js del skill, que este portón no puede cargar.
+const CARPETA_DE_EXENCIONES = '.tycon/exemptions';
+function constanciasDeExencionesEn(repo, ref) {
+  let nombres = [];
+  try {
+    nombres = git(repo, ['ls-tree', '-z', '--full-tree', '--name-only', ref, '--', `${CARPETA_DE_EXENCIONES}/`]).split('\0')
+      .filter((r) => path.posix.dirname(r) === CARPETA_DE_EXENCIONES && /\.json$/i.test(r)).sort();
+  } catch (_e) { nombres = []; }
+  const textos = [CONSTANCIAS_DE_EXENCIONES, ...nombres].map((r) => contenidoEn(repo, ref, r)).filter((t) => t);
+  return textos.length ? textos.map((t) => (t.endsWith('\n') ? t : `${t}\n`)).join('') : null;
 }
 // el `story:` como lo anota el gancho: sin comillas ni comentario
 const idDeLaConstancia = (id) => String(id || '').replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, '');
@@ -1116,7 +1128,9 @@ const RUTAS_DEL_CATALOGO = Object.freeze([
   ':(icase).github/control-changes.jsonl',
   ':(icase).tycon/control-changes.jsonl',
   ':(icase).tycon/exemptions.jsonl',
+  ':(glob,icase).tycon/exemptions/*.json',
   ':(icase).tycon/runtime-waivers.jsonl',
+  ':(glob,icase).tycon/runtime-waivers/*.json',
   ':(glob,icase)**/.advisors/pipeline-runs/*/approvals.jsonl',
 ]);
 // el renglón que nombra una aprobación, como lo busca `git grep` en el árbol de la base
@@ -1394,7 +1408,7 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit }) {
       const fmAntes = (antes !== null && frontmatter(antes)) || '';
       const eraEsta = !!fmAntes && idDeLaConstancia(escalar(fmAntes, 'story')) === idDeLaConstancia(idBruto);
       const nuevas = exentaAhora.filter((c) => !(eraEsta && new RegExp(`^${c}:\\s*true\\b`, 'm').test(fmAntes)));
-      const constancias = nuevas.length ? contenidoEn(repo, refNuevo, CONSTANCIAS_DE_EXENCIONES) : null;
+      const constancias = nuevas.length ? constanciasDeExencionesEn(repo, refNuevo) : null;
       const faltan = nuevas.filter((c) => !tieneConstanciaDeExencion(constancias, idDeLaConstancia(idBruto), c, rel));
       if (faltan.length) {
         hallazgos.push({ archivo: rel, story: idBruto, regla: 'exencion-sin-constancia',

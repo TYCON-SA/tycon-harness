@@ -593,7 +593,7 @@ test('RuntimeWaiver_OkDelDev_FirmaSinTerminal @story-8.63 @ac-7', () => {
   const lib = require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js'));
   const firmados = lib.waivedAcs('9.91', { declHashByAc: { 1: lib.declHashFor('x', 'T1') }, repoRoot: lab.repo });
   assert.ok(firmados.has(1), 'la matriz lo cuenta');
-  const [e] = lineas(lib.repoWaiverLogPath(lab.repo));
+  const [e] = lib.repoWaiverLogs(lab.repo).flatMap(lineas);
   assert.deepEqual([e.tty, e.ok && e.ok.tipo, e.ok && e.ok.via, e.ok && e.ok.cita], [false, 'manual', 'ventana', undefined]);
   const ap = lineas(path.join(lab.runDir, 'approvals.jsonl')).find((l) => /AC 1/.test(l.que));
   assert.deepEqual([ap.tipo, ap.quien], ['manual', 'Dev de Prueba']);
@@ -606,7 +606,7 @@ test('RuntimeWaiver_OkDelDev_FirmaSinTerminal @story-8.63 @ac-7', () => {
 // `runtime-waiver` es una firma para el arnés, y le abriría al dueño el cuadro.
 const nadaFirmado = (lab) => {
   const lib = require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js'));
-  return !fs.existsSync(lib.repoWaiverLogPath(lab.repo)) && !fs.existsSync(lab.env.TYCON_WAIVER_LOG)
+  return !lib.repoWaiverLogs(lab.repo).some((f) => fs.existsSync(f)) && !fs.existsSync(lab.env.TYCON_WAIVER_LOG)
     && !lineas(path.join(lab.runDir, 'approvals.jsonl')).some((l) => /AC 1/.test(l.que));
 };
 
@@ -658,7 +658,7 @@ test('T233c CheckRuntimeWaiver_OtherAc_WouldBeRejected — un criterio que no es
 
 test('RuntimeWaiver_SinOk_Frena @story-8.63 @ac-7', () => {
   const lab = laboratorioDeCriterio([delAgente(CITA)]);
-  const log = () => fs.existsSync(require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js')).repoWaiverLogPath(lab.repo));
+  const log = () => require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js')).repoWaiverLogs(lab.repo).some((f) => fs.existsSync(f));
   // la cita ya no firma
   const r = lab.marker(['runtime-waiver', lab.story, '--acs', '1', '--approved-by', 'Dev de Prueba', '--quote', CITA]);
   assert.notEqual(r.status, 0);

@@ -1775,7 +1775,7 @@ function boardReadOf(sdir, { now } = {}) {
   // una copia que no se puede leer no es «sin sitio»: se dice, y no se dibuja el tablero local congelado
   try { c = BR.leerCopia(sdir); } catch (e) { return { board: null, problem: `el tablero del sitio: ${e.message}` }; }
   if (!(c && c.compartido === true)) return readBoard(path.join(sdir, 'coordination', 'tablero.json'), { now });
-  if (!c || !Array.isArray(c.filas)) return { board: null, problem: 'el tablero del sitio todavía no se leyó' };
+  if (!Array.isArray(c.filas)) return { board: null, problem: 'el tablero del sitio todavía no se leyó' };
   const cambio = Date.parse(c.ultimoCambio || '');
   const writtenAt = Number.isFinite(cambio) ? cambio : (Number.isFinite(c.hora) ? c.hora : null);
   // con las fechas de «Te toca» (vencen a las 24 h) y el inicio del pronóstico, igual que el tablero local
@@ -2907,4 +2907,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardForecast, boardReadOf, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, applyRowPrs, settleRowPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };
+module.exports = { transcriptOf, answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardForecast, boardReadOf, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, applyRowPrs, settleRowPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };
