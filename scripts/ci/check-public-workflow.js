@@ -317,7 +317,6 @@ const SHAPE = [
   '          path: coverage.xml',
   '          if-no-files-found: ignore',
   pinned('      - uses: ', 'actions/upload-code-coverage'),
-  "        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository",
   '        continue-on-error: true',
   '        with:',
   '          file: coverage.xml',

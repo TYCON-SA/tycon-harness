@@ -186,7 +186,7 @@ const COBERTURA = process.env.TYCON_COVERAGE_OUT || '';
 let V8 = null;
 const coberturaAcumulada = new Map();
 const coberturaFuentes = new Map();
-const coberturaCuenta = { procesos: 0, ilegibles: 0, ms: 0 };
+const coberturaCuenta = { procesos: 0, ilegibles: 0, ms: 0, sinMedir: 0 };
 if (COBERTURA) {
   try { V8 = require(path.join(RAIZ, 'scripts', 'ci', 'v8-coverage.js')); } catch (e) { console.log(`⚠️  suites-portables: no pude cargar el lector de la cobertura (${e.message}): no la mido`); }
 }
@@ -205,7 +205,7 @@ function escribirCobertura() {
   try {
     fs.mkdirSync(path.dirname(COBERTURA), { recursive: true });
     fs.writeFileSync(COBERTURA, V8.aLcov(coberturaAcumulada));
-    console.log(`suites-portables: cobertura de ${coberturaCuenta.procesos} proceso(s) de Node, ${coberturaAcumulada.size} archivo(s) del repo${coberturaCuenta.ilegibles ? `, ${coberturaCuenta.ilegibles} medición(es) ilegible(s)` : ''} → ${COBERTURA} (leerla llevó ${seg(coberturaCuenta.ms)})`);
+    console.log(`suites-portables: cobertura de ${coberturaCuenta.procesos} proceso(s) de Node, ${coberturaAcumulada.size} archivo(s) del repo${coberturaCuenta.ilegibles ? `, ${coberturaCuenta.ilegibles} medición(es) ilegible(s)` : ''}${coberturaCuenta.sinMedir ? `, ${coberturaCuenta.sinMedir} suite(s) sin medir (no_coverage en suites.json)` : ''} → ${COBERTURA} (leerla llevó ${seg(coberturaCuenta.ms)})`);
   } catch (e) { console.log(`⚠️  suites-portables: no pude escribir la cobertura en ${COBERTURA} (${e.message})`); }
 }
 /** La HOME vacía de UNA suite: sólo los dos enlaces de instalación. Una por suite, así no se pisan entre sí. */
@@ -334,7 +334,9 @@ function siguiente() {
     let salida = '';
     let agotado = false;
     const casa = casaVacia();
-    const dirCobertura = V8 ? path.join(T, 'v8', path.basename(casa.home)) : null;
+    // una suite con `no_coverage` en suites.json corre sin medir: es una prueba de tiempos que la medición vuelve lenta
+    if (V8 && e.no_coverage) coberturaCuenta.sinMedir++;
+    const dirCobertura = V8 && !e.no_coverage ? path.join(T, 'v8', path.basename(casa.home)) : null;
     if (dirCobertura) casa.env.NODE_V8_COVERAGE = dirCobertura;
     // `detached`: la suite es el líder de su propio grupo de procesos. Al agotarse el tope se mata EL GRUPO (-pid): matar
     // sólo al bash de la suite deja vivos a sus hijos, que retienen la salida y el `close` no llega nunca (medido: una

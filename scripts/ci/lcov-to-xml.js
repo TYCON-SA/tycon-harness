@@ -5,7 +5,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
 /**
  * lcov-to-xml.js — convierte un reporte lcov (el que emite `node --test --experimental-test-coverage
  * --test-reporter=lcov`, Node puro, sin dependencias) a Cobertura XML, el formato que pide la subida de la cobertura de
- * código de GitHub (actions/upload-code-coverage, que rechaza un lcov).
+ * código de la plataforma (actions/upload-code-coverage, que rechaza un lcov).
  *
  * POR QUÉ ASÍ: lcov ya trae, por línea y por rama, la cuenta de ejecuciones (`DA:`, `BRDA:`); esto es un REMAPEO de
  * campos a otro formato, no una reconstrucción a partir de un agregado. No agrega ninguna dependencia de npm: el arnés
@@ -15,7 +15,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * `SF:`/`end_of_record` para el mismo archivo (una ejecución por tanda de pruebas): los bloques del mismo `SF:` se SUMAN
  * línea por línea y rama por rama antes de escribir el XML.
  *
- * RUTAS: GitHub ubica cada archivo por su ruta relativa a la raíz del repo. Con `--root <carpeta>` (sin él, la carpeta
+ * RUTAS: la plataforma ubica cada archivo por su ruta relativa a la raíz del repo. Con `--root <carpeta>` (sin él, la carpeta
  * actual) cada `SF:` absoluto se escribe relativo a esa raíz, con `/`; uno que queda afuera (una biblioteca de Node, otra
  * copia) no entra.
  *

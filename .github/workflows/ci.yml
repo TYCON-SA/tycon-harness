@@ -241,9 +241,9 @@ jobs:
   #
   # Después del veredicto, y sólo con el veredicto en verde, junta la cobertura que midieron las partes suites, la pasa a
   # Cobertura XML (scripts/ci/lcov-to-xml.js), la deja como archivo de la corrida y la sube a la cobertura de
-  # código de GitHub (T-588). Cada paso de la cobertura lleva `continue-on-error`: si falla, el veredicto que ya salió no
-  # cambia. Para subir pide `code-quality: write`, sólo en este trabajo; no sube en un pedido de una copia ajena (un fork,
-  # que de todos modos no tiene ese permiso), y en la cola la acción no sube nada.
+  # código de la plataforma (T-588). Cada paso de la cobertura lleva `continue-on-error`: si falla, el veredicto que ya
+  # salió no cambia. Para subir pide `code-quality: write`, sólo en este trabajo. En un pedido de una copia ajena (un
+  # fork) el token no tiene ese permiso y la acción de subida lo detecta y no sube; en la cola tampoco sube nada.
   public-ci:
     if: always() && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
     needs: [checks, installer-floor, windows]
@@ -299,7 +299,6 @@ jobs:
           path: coverage.xml
           if-no-files-found: ignore
       - uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52 # v1.4.4
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         with:
           file: coverage.xml
