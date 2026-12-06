@@ -124,3 +124,31 @@ test('T7 · PortonDeCI_AceptaLaConstanciaDeLaCarpeta', (t) => {
     assert.deepEqual(r.hallazgos.filter((h) => h.regla === 'exencion-sin-constancia'), []);
   } finally { SRA.MODO = modo; }
 });
+
+// Con `--staged` (el `.githooks/pre-commit`) la carpeta se lee del árbol del índice: si no, el commit con la constancia
+// en la carpeta frena por «exención sin constancia» y la CI del mismo commit lo acepta.
+test('T8 · PortonDeCI_ConStaged_LeeLaCarpetaDelIndice', (t) => {
+  const dir = repo(t);
+  fs.mkdirSync(path.join(dir, 'specs', 'stories'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'specs', 'stories', '1.1.md'), '---\nstory: "1.1"\nepic: "1"\nstatus: in-progress\ndod_runtime_exempt: true\ndod_runtime_exempt_reason: prueba\n---\n# 1.1\n');
+  firmaEnCarpeta(dir, '1.1');
+  git(dir, 'add', '-A');
+  const SRA = require(path.join(ROOT, 'scripts', 'lib', 'signed-record-approval.js'));
+  const modo = SRA.MODO;
+  SRA.MODO = 'aviso';
+  try {
+    const { revisar } = require(path.join(ROOT, 'scripts', 'ci', 'tycon-ci-gate.js'));
+    const r = revisar({ hoy: '2026-11-01', repo: dir, base: 'HEAD', staged: true });
+    assert.deepEqual(r.hallazgos.filter((h) => h.regla === 'exencion-sin-constancia'), []);
+  } finally { SRA.MODO = modo; }
+});
+
+test('T9 · PortonDeCI_ConStaged_SinConstancia_SigueFrenando', (t) => {
+  const dir = repo(t);
+  fs.mkdirSync(path.join(dir, 'specs', 'stories'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'specs', 'stories', '1.1.md'), '---\nstory: "1.1"\nepic: "1"\nstatus: in-progress\ndod_runtime_exempt: true\ndod_runtime_exempt_reason: prueba\n---\n# 1.1\n');
+  git(dir, 'add', '-A');
+  const { revisar } = require(path.join(ROOT, 'scripts', 'ci', 'tycon-ci-gate.js'));
+  const r = revisar({ hoy: '2026-11-01', repo: dir, base: 'HEAD', staged: true });
+  assert.equal(r.hallazgos.filter((h) => h.regla === 'exencion-sin-constancia').length, 1);
+});
