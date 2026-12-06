@@ -281,8 +281,9 @@ la conversación.
 **A distancia, igual.** Si la sesión tiene el control remoto encendido, el cuadro lo podés contestar desde claude.ai o
 desde el teléfono, en la sesión que firma o en la coordinadora: tu click firma el plan, también el de una historia
 delicada. Es el mismo cuadro con la misma prueba: la pregunta la arma el freno, el agente no puede contestarla, el click
-sirve una vez para ese plan y vence a los 30 minutos. Lo probado es el click desde el teléfono; desde claude.ai en un
-navegador no se midió. Tu «aprobado» escrito sobre esa pregunta también sigue valiendo.
+sirve una vez para ese plan y vence a los 30 minutos. Está probado el click desde el teléfono y, desde el 6/12/2026,
+también desde claude.ai en un navegador: el dueño firmó así el cuadro de un cambio de control y la constancia quedó
+escrita. Tu «aprobado» escrito sobre esa pregunta también sigue valiendo.
 Lo que hoy sólo se firma en la terminal (la emergencia) sigue ahí, con o sin control remoto. Las demás firmas de nivel 3
 (`control-change`, `escape:TYCON_NEW_NAMES`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change` y `escape:global-git-config`) se aprueban como en la
 máquina, así que también a distancia.
