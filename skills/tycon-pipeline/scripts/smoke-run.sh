@@ -84,6 +84,9 @@ EJERCITA=""
 # --compare (historia 8.167): además del humo de siempre, el comando se corre con main y con el cambio, aislados y sin
 # red, y el resultado queda en compare-previous.json de la corrida. --covers <archivo>[:<subcomando>],…: los
 # candidatos que cubre un humo que corre un laboratorio con {raiz}; va sólo con --compare.
+# Un humo comparado ya corre en una casa de prueba y con el navegador apagado (TYCON_CHROME=0): la corrida única por
+# lib/isolated-run.js y los dos lados de la comparación por lib/compare-previous.js. Envolverlo en
+# `env HOME=<temporal> TYCON_CHROME=0` no hace falta; si viene envuelto, igual se sabe qué archivo corre y cubre sin --covers.
 COMPARE=0
 PROJECT_TEST=0
 COVERS=""; COVERS_SET=0
@@ -187,6 +190,11 @@ if [ -n "$ACS" ] && [ "$PASA_SI_SET" != 1 ]; then
   echo "  forma: smoke-run.sh <evidence-dir> <story> --acs $ACS --pass-if '<qué tiene que pasar>' [--fail-if '<…>'] -- <comando…>" >&2
   echo "  (sembrar las precondiciones de un AC va sin --acs)" >&2
   exit 2
+fi
+
+# Un humo comparado envuelto en `env HOME=…`: la casa de prueba ya la pone la ejecución aislada. Se dice y corre igual.
+if [ "$COMPARE" = 1 ] && [ "${1:-}" = env ]; then
+  case " $* " in *" HOME="*) echo "[smoke-run] el humo comparado ya corre en una casa de prueba y con TYCON_CHROME=0: el env HOME=… sobra (no molesta)." >&2 ;; esac
 fi
 
 # ── La ejecución aislada (historia 8.314) ──

@@ -320,6 +320,9 @@ function entornoDeCorrida({ casa, marcas, gitReal }) {
   return {
     ...e,
     HOME: casa, USERPROFILE: casa,
+    // el navegador apagado, como en las suites y en la corrida única (isolated-run.js): con la casa aparte, envolver el
+    // humo en `env HOME=… TYCON_CHROME=0` no hace falta
+    TYCON_CHROME: '0',
     PATH: `${SHIMS}${path.delimiter}${e.PATH || ''}`,
     GIT_ALLOW_PROTOCOL: '',
     HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1',
@@ -337,7 +340,11 @@ const CON_VALOR = new Set(['-r', '--require', '--import', '--loader', '--experim
   '--env-file', '--title', '-o', '-O', '--rcfile', '--init-file', '-W', '-X', '-m']);
 /** El archivo que corre el comando (el primero que no es el intérprete), con `{raiz}` reemplazado; null si no hay. */
 function archivoQueCorre(argv, { cwd, raiz }) {
-  const toks = argv.map((a) => (raiz ? String(a).split('{raiz}').join(raiz) : String(a)));
+  // lo que va delante del programa no es el programa: `env HOME=<casa de prueba> TYCON_CHROME=0`, `timeout 30`, `VAR=valor`
+  // (las mismas envolturas que lee la ejecución aislada). Con `env -C <dir>`, el programa se lee desde esa carpeta
+  const { a: sinEnvoltura, chdir } = require('./isolated-run.js').envolturas(argv);
+  if (chdir) cwd = path.resolve(cwd, raiz ? String(chdir).split('{raiz}').join(raiz) : String(chdir));
+  const toks = sinEnvoltura.map((a) => (raiz ? String(a).split('{raiz}').join(raiz) : String(a)));
   let i = 0;
   if (toks[0] && INTERPRETES.test(path.basename(toks[0]))) {
     i = 1;

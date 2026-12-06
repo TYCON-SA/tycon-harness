@@ -501,6 +501,7 @@ test('T-557a Compare_ConEnvDelante_SabeQueArchivoCorre @T-557 — `env HOME=… 
   const casa = tmp('casa-de-prueba-');
   const { e } = L.comparar(['env', `HOME=${casa}`, 'TYCON_CHROME=0', process.execPath, 'tool.js']);
   assert.strictEqual(e.archivo, 'tool.js', JSON.stringify(e));
+  assert.strictEqual(e.resultado, 'igual', `cuenta para el cierre: ${JSON.stringify(e)}`);
 });
 
 test('T-557b Compare_LasCorridasLlevanElNavegadorApagado @T-557 — los dos lados del comparador y la corrida única corren con TYCON_CHROME=0', () => {
