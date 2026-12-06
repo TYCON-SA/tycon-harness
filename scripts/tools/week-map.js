@@ -136,7 +136,7 @@ function buildMap({ home, now, since }) {
       // la sesión de origen la abrió si nadie la nombró antes: va justo antes que la adopción y sólo cuenta para abrirla
       events.push({ ts: g.ts, sid: g.desde, repoPath: repoOf.get(g.desde) || null, main: String(g.story), mentions: [], como: 'siguió', origin: true });
     }
-    events.push({ ts: g.ts, sid: g.a, repoPath: g.sessionId === g.a ? g.repoPath : (repoOf.get(g.a) || g.repoPath), main: String(g.story), mentions: [], como: 'adoptó la corrida' });
+    events.push({ ts: g.ts, sid: g.a, repoPath: g.sessionId === g.a ? g.repoPath : (repoOf.get(g.a) || g.repoPath), main: String(g.story), mentions: [], como: 'adoptó la ejecución' });
   }
   events.sort((x, y) => (Date.parse(x.ts) - Date.parse(y.ts)) || ((y.origin ? 1 : 0) - (x.origin ? 1 : 0)));
 

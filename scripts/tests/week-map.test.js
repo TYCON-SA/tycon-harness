@@ -59,7 +59,7 @@ test('T2 AdopcionCuentaComoRetoma @T-524 — a session that adopted a run picked
   assert.strictEqual(r.code, 0, r.stderr);
   const t = item(r.out, '8.341');
   assert.strictEqual(t.abrio.nombre, 'MB-8341');
-  assert.deepStrictEqual(t.retomaron.map((x) => [x.nombre, x.como]), [['Guanaco', 'adoptó la corrida']]);
+  assert.deepStrictEqual(t.retomaron.map((x) => [x.nombre, x.como]), [['Guanaco', 'adoptó la ejecución']]);
 });
 
 test('T3 QueSigueAQue @T-524 — within a session, each task follows the one before it; a task only named in passing is a mention', () => {
