@@ -922,6 +922,16 @@ test('OwnerWindow_Refirma_DelegadaSinVentana + OwnerWindow_RefirmaNoComprobada_P
   let casa = casaConDesignada(t);
   let pedidoAlClasificador = null;
   const refirma = (palabras, cwd) => { pedidoAlClasificador = { palabras, cwd }; return { clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) }; };
+  // con la regla del cuadro en freno, la refirma no se delega: su constancia saldría sin el cuadro del dueño y el portón
+  // la rechazaría (T-583). Va a la ventana del dueño
+  const enFreno = pedir(casaConDesignada(t), cmd, { evento: { ...DE_LA_COORD, cwd: '/r' }, delegacion: delegacionReal(), clasificar: refirma });
+  assert.notStrictEqual(enFreno.via, 'delegacion', enFreno.texto);
+  assert.deepStrictEqual(enFreno.firmas, ['refresh-after-main']);
+  // con la regla en aviso, se delega como siempre
+  const SRA = require('../lib/signed-record-approval.js');
+  const modoAntes = SRA.MODO;
+  SRA.MODO = 'aviso';
+  t.after(() => { SRA.MODO = modoAntes; });
   let r = pedir(casa, cmd, { evento: { ...DE_LA_COORD, cwd: '/r' }, delegacion: delegacionReal(), clasificar: refirma });
   assert.strictEqual(r.decision, 'allow', r.texto);
   assert.strictEqual(r.via, 'delegacion');
