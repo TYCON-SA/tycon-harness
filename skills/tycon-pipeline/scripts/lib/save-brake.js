@@ -30,7 +30,8 @@
  *   · decidir             null (pasa), `{ aviso }` (pasa y lo dice en pantalla), `{ pregunta }` (el texto de la ventana)
  *                         o `{ texto }` (no guarda: un pedido sin preparar o con el código cambiado, o un camino rápido
  *                         al que le faltan los revisores y el pase, o la maqueta y la captura de su pantalla). Sin una
- *                         corrida ni un camino rápido abierto, o sin un comando que guarda ni una duda, no lee nada.
+ *                         corrida ni un camino rápido abierto, sólo el `git push` que se lee pregunta (`decidirFuera`):
+ *                         el commit, el pedido y las dudas pasan, y un comando que no nombra `push` no se lee.
  *
  * Ninguna frase, opción ni variable saltea la ventana. El texto nombra la forma (`git push`, `… pr create`…) y el repo,
  * nunca el comando: un comando puede traer una credencial.
@@ -1270,9 +1271,12 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
       const limpios = [];
       let todas = false;
       let borraTodo = false;
+      // un empuje de prueba (`--dry-run`, `-n`) no manda nada: fuera de una ejecución no pregunta
+      let simulado = false;
       for (let k = 0; k < resto.length; k++) {
         const w = resto[k];
         if (conValor.has(w) || (w === '--recurse-submodules' && VALOR_SUBMODULOS.test(resto[k + 1] || ''))) { k += 1; continue; }
+        if (acorta(w, '--dry-run') || /^-[A-Za-z]*n[A-Za-z]*$/.test(w)) simulado = true;
         // git acepta una opción larga acortada mientras no sea ambigua (`--al`, `--del`), y las cortas juntas
         // (`-fd`): un borrado o «todas las ramas» escritos así son lo mismo
         if (['--all', '--mirror', '--branches'].some((o) => acorta(w, o))) todas = true;
@@ -1291,7 +1295,8 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
       // un borrado (`:rama`, `+:rama`, `--delete`, `-d`) no es un empuje común a esa rama: cambia la rama del equipo.
       // `origen`: lo que se empuja (la rama o el commit de la izquierda del refspec; sin refspec, la rama actual)
       const push = (rama, borra, origen) => guardar({ tipo: 'push', forma: 'git push', dir, remoto: remoto || null, rama,
-        origen: borra ? null : origen, ...(incierto ? { incierto: true } : {}), ...(borra ? { borrado: true } : {}) });
+        origen: borra ? null : origen, ...(incierto ? { incierto: true } : {}), ...(borra ? { borrado: true } : {}),
+        ...(simulado ? { simulado: true } : {}) });
       if (todas) push(TODAS_LAS_RAMAS, borraTodo, null);
       else if (!refspecs.length) push(null, borraTodo, 'HEAD');
       else {
@@ -1775,7 +1780,7 @@ function decidirCarril({ command, cwd, sid, home }) {
     if (!haciaElEquipo) return { aviso: `no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): «${cs[0].forma}» guarda sin preguntar.` };
     return { pregunta: `¿GUARDO? no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): no sé si le faltan los revisores. ${COMO_SE_AUTORIZA}` };
   }
-  if (!a) return null;
+  if (!a) return decidirFuera({ command, cwd, home });
   const donde = cwd || process.cwd();
   const { cs, dudas, segura } = leerComando(command, donde, 0, [], home);
   if (!cs.length && !dudas.length) return null;
@@ -1870,6 +1875,29 @@ function decidirCarril({ command, cwd, sid, home }) {
   }
   const mostrar = [...(guarda ? [pantalla && pantalla.mostrar, datos && datos.mostrar].filter(Boolean) : []), ...sinAnotar];
   return mostrar.length ? { aviso: mostrar.join(' ') } : null;
+}
+
+/**
+ * Fuera de una ejecución y de un camino rápido, sólo el empuje pregunta: lo que sale de la máquina no sale sin el sí de la
+ * persona, y es lo más caro de deshacer (docs/censo-reglas-sin-control.md). El commit local, el pedido
+ * y lo que no se lee con certeza pasan como siempre afuera; un empuje de prueba (`--dry-run`, `-n`) no manda nada y
+ * también pasa. Dentro de una ejecución o de un camino rápido decide `decidir` o `decidirCarril`: la rama de trabajo la
+ * empuja el agente solo. El texto nombra el repo y la rama, nunca el comando.
+ */
+function decidirFuera({ command, cwd, home }) {
+  if (!/push/i.test(String(command || ''))) return null;
+  const { cs } = leerComando(command, cwd || process.cwd(), 0, [], home);
+  const empujes = cs.filter((c) => c.tipo === 'push' && !c.simulado);
+  if (!empujes.length) return null;
+  const donde = [...new Set(empujes.map((c) => {
+    let r = null;
+    try { r = c.dir ? SO().raizDe(c.dir) : null; } catch (_) { r = null; }
+    const repo = r ? path.basename(r) : 'un repo';
+    let rama = null;
+    try { rama = destinoDelEmpuje(c).rama; } catch (_) { rama = null; }
+    return rama && !c.borrado ? `${repo}, rama ${rama}` : repo;
+  }))];
+  return { pregunta: `¿EMPUJO? «git push» (${donde.join('; ')}), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.` };
 }
 
 /**

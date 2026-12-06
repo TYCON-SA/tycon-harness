@@ -872,6 +872,24 @@ function delCambioDeOrigin(comando) {
   return { que: `cambiar a dónde apunta origin, a ${url}`, queHace: [linea], fuente: linea };
 }
 
+/** El cambio de la configuración global de git escrito a la vista, o null (bash-gate-origin.js, el lector del freno). */
+function cambioDeLaConfigGlobal(comando) {
+  const r = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-origin.js')).configGlobal(comando);
+  return r && r.firma ? r.cambio : null;
+}
+
+/**
+ * Cambiar la configuración global de git (regla GIT-C9): el cambio entra en la pregunta y en la fuente del cuadro, así el
+ * click vale para ese cambio y no para otro. Sin la forma a la vista, no hay cuadro.
+ */
+function delCambioDeLaConfigGlobal(comando) {
+  let cambio = null;
+  try { cambio = cambioDeLaConfigGlobal(comando); } catch (_) { cambio = null; }
+  if (!cambio) return { error: 'el cambio de la configuración global no está escrito a la vista (git config --global <clave> <valor>, solo): no hay cuadro' };
+  const linea = `la configuración global de git de esta máquina, para todos los repos: ${cambio}`;
+  return { que: `cambiar la configuración global de git: ${cambio}`, queHace: [linea], fuente: linea };
+}
+
 function deSaltearLaCola(comando, cwd) {
   if (comando == null) return null;
   let hs;
@@ -904,6 +922,7 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   if (firma === 'autonomy-resume') return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'autonomy-decision.js')).partes(marcador, { casa, sesion: destino });
   if (firma === 'escape:external-pr') return delPedidoDeAfuera(palabras, cwd, casa, comando);
   if (firma === 'escape:origin-change') return delCambioDeOrigin(comando);
+  if (firma === 'escape:global-git-config') return delCambioDeLaConfigGlobal(comando);
   if (!palabras) return null;
   if (firma === 'plan-approval') return palabras[1] === 'approve-mockup' ? deLaMaqueta(palabras, marcador) : delPlan(palabras, marcador, { estado, destino });
   if (firma === 'control-change' || firma === 'refresh-after-main') return deControles(palabras, cwd, estado);
@@ -917,4 +936,4 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango };
+module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango };
