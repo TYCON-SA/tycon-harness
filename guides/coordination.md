@@ -826,6 +826,13 @@ nuevo. Las pruebas, las guías, los estilos y los guiones no cuentan. Las señal
 organización: el `packs:` del repo achica sus revisores, no las señales. La señal débil, el nombre del archivo, sólo
 avisa y también entiende castellano (`Autorizacion.cs`, `RolUsuario.ts`); `UsuarioRol.ts` no avisa.
 
+**El código del arnés tiene su propio detector.** En un repo del arnés, el núcleo suma sus señales, active la
+organización los paquetes que active: su código (`.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.py`) no queda «sin detector» ni
+cubierto de rebote por la señal de un paquete de producto. Lo que miran es la regla de quién ve qué en el sitio de la
+organización: cualquier renglón que cambie en `scripts/lib/people.js` o en `scripts/site/access.js`, una llamada a esa
+regla, una comparación del rol de quien entra (`maintainer`, `dev`, `person`) y la lista de quién entra o de las máquinas
+que no se muestran. Medido contra los 59 guardados de camino corto del mes anterior, no frenó ninguno de más.
+
 **Una migración que borra datos siempre frena.** Cada paquete de tecnología trae la señal `migracion-destructiva`: un
 renglón de un `.sql` con un `DROP`, un `TRUNCATE`, o un `DELETE FROM` o un `UPDATE … SET` sin `WHERE` en el mismo
 renglón frena en cualquier modo. Frena de más con el `WHERE` en otro renglón, con `ON UPDATE SET NULL` o `ON UPDATE SET
