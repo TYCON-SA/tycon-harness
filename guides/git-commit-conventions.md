@@ -138,7 +138,7 @@ Agente:  git merge dev -m "merge dev to main"    ← igual de inútil
 
 - La skill corre `git log origin/main..dev --oneline` primero y agrupa los cambios por story/scope.
 - Un pipeline que publica notas de versión extrae el **mensaje del merge commit**. Un `--no-edit` o un mensaje genérico deja a los clientes sin visibilidad de qué cambió.
-- Siempre `--no-ff` (merge commit explícito) — no fast-forward.
+- Siempre `--no-ff` (merge commit explícito) — no fast-forward: así lo hace el paso del merge de la skill. <!-- censo: no es pauta -->
 
 ### La rama se borra al entrar
 
@@ -243,15 +243,15 @@ se trae ya pasó por su propio pedido. Lo que se resolvió a mano sí se juzga.
 ### Operaciones destructivas
 
 - `git push --force` a `main` o `master` → **nunca**, sin excepción (lo frena `scripts/hooks/safety-guard-pre.sh`). A `dev` o feature branch solo con consentimiento explícito del usuario.
-- `git reset --hard` sobre cambios no pusheados → preguntar primero, puede destruir trabajo.
+- `git reset --hard` sobre cambios no pusheados → preguntar primero, puede destruir trabajo. Con cambios sin commitear lo frena GIT-C6 (`scripts/hooks/safety-guard-pre.sh`).
 - `git checkout .` / `git restore .` masivo → mismo criterio.
 - `git branch -D` → preguntar antes.
 
 ### Amend de commits pusheados
 
-- `git commit --amend` sobre un commit ya pusheado → **nunca**. Reescribe historial remoto y rompe checkouts de otros.
+- `git commit --amend` sobre un commit ya pusheado → **nunca**. Reescribe historial remoto y rompe checkouts de otros. En `main`, `master`, `dev` y `release/*`, el empuje forzado que haría falta después lo frena GIT-C1 (`scripts/hooks/safety-guard-pre.sh`); en una rama propia no lo frena nada.
 - Si un pre-commit hook falla, el commit **NO ocurrió** — hacer un commit nuevo con el fix, no `--amend` sobre el anterior.
-- La regla simple: **siempre commit nuevo**, salvo que el usuario pida amend explícitamente Y el commit no esté pusheado.
+- La regla simple: **siempre commit nuevo**, salvo que el usuario pida amend explícitamente Y el commit no esté pusheado. Reescribir una rama compartida ya empujada lo frena GIT-C1 (`scripts/hooks/safety-guard-pre.sh`).
 
 ### Config de git
 

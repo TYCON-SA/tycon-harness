@@ -668,11 +668,14 @@ function tieneConstanciaDeExencion(texto, story, campo, archivo) {
 }
 // Las constancias en `ref`: el archivo viejo y cada archivo de `.tycon/exemptions/`, donde va cada firma nueva (un
 // archivo por firma, T-515). Lo mismo que lee lib/signed-record-folder.js del skill, que este portón no puede cargar.
+// `ref` vacío es el índice (`--staged`): la carpeta se lista en el árbol de `write-tree`, porque `ls-tree` no acepta
+// una referencia vacía y su error se leería como «no hay constancia».
 const CARPETA_DE_EXENCIONES = '.tycon/exemptions';
 function constanciasDeExencionesEn(repo, ref) {
   let nombres = [];
   try {
-    nombres = git(repo, ['ls-tree', '-z', '--full-tree', '--name-only', ref, '--', `${CARPETA_DE_EXENCIONES}/`]).split('\0')
+    const arbol = ref || git(repo, ['write-tree']).trim();
+    nombres = git(repo, ['ls-tree', '-z', '--full-tree', '--name-only', arbol, '--', `${CARPETA_DE_EXENCIONES}/`]).split('\0')
       .filter((r) => path.posix.dirname(r) === CARPETA_DE_EXENCIONES && /\.json$/i.test(r)).sort();
   } catch (_e) { nombres = []; }
   const textos = [CONSTANCIAS_DE_EXENCIONES, ...nombres].map((r) => contenidoEn(repo, ref, r)).filter((t) => t);

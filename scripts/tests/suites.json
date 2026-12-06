@@ -4356,6 +4356,12 @@
       "requiere": []
     },
     {
+      "__nota": "los modos de trabajo como dato (scripts/lib/work-modes.js): los cuatro de fábrica, la sección work_modes de team-repos.json, la validación de cada modo (uno roto cae solo), el predeterminado que nunca falta y la línea de comandos. Todavía no la lee nada. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-modes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-543: el modo sombra de los frenos nuevos (scripts/lib/shadow-mode.js). En sombra, un freno nuevo anota sin frenar; sin entrada en el perfil o con una mala, frena; seguridad, producción, firmas y los frenos de antes nunca entran; vencida sigue en sombra hasta que decide una persona. Un freno nuevo de guard-record.js sin soporte de sombra no pasa. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/shadow-mode.test.js",

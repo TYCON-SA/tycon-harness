@@ -115,3 +115,13 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 **Dónde se prueba:** `unit.test.js`, `test-runtime-matrix.js`, `dod-hook-smoke-test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibruntime-waiverjs--el-registro-de-firmas-de-la-matriz)
+
+## scripts/lib/work-modes.js — los modos de trabajo
+
+**Qué es:** Los modos de trabajo como dato: qué pasos de la ejecución se hacen y qué controles corren adentro de cada paso. Sin la sección `work_modes` de `team-repos.json` valen los cuatro de fábrica (Funcionalidad nueva, Mejora, Cambio chico y Urgencia); un modo de la organización con el mismo id reemplaza al de fábrica. Un modo roto cae solo. `work-modes.js check` dice los modos y los problemas.
+
+**Por qué existe:** Para que todo el arnés lea de un solo lugar qué pasos y qué controles tiene cada modo, y que la organización nunca quede sin modos ni sin predeterminado.
+
+**Quién la usa:** Todavía no la lee nada: la va a leer la ejecución cuando corra según un modo.
+
+**Dónde se prueba:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
