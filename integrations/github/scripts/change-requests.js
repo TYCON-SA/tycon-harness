@@ -354,7 +354,9 @@ function deGraphql(p) {
 // Por eso el pedido lleva su propio `codeScanning`: `{ estado, motivo }`, con estado
 //   verde        el control está en la punta, terminó en success y el pedido no tiene alertas abiertas
 //   rojo         el control falló, o el pedido tiene alertas abiertas
-//   corriendo    el control está en la punta y todavía no terminó
+//   corriendo    el control está en la punta y todavía no terminó, o terminó en neutral: GitHub lo deja así
+//                («1 configuration not found») mientras falta el resultado de un lenguaje, y lo pasa a success
+//                cuando llega. No es rojo, y tampoco verde
 //   falta        el repo tiene análisis y la punta no tiene su control (no corrió)
 //   no-aplica    el repo no tiene análisis de seguridad
 //   no-se-pudo   algo no se pudo leer: nunca es verde
@@ -400,7 +402,9 @@ function analisisDelPedido(ctx, repo, p, rollup, llamar = gh, { conAlertas = tru
   const suyos = rollup.nodes.filter((n) => n && n.__typename === 'CheckRun' && n.checkSuite && n.checkSuite.app && n.checkSuite.app.slug === APP_DEL_ANALISIS);
   if (!suyos.length) return { estado: 'falta', motivo: 'el análisis de seguridad no corrió (o todavía no empezó) en la punta' };
   if (suyos.some((n) => String(n.status || '').toUpperCase() !== 'COMPLETED')) return { estado: 'corriendo', motivo: 'el análisis de seguridad todavía corre' };
-  const malo = suyos.find((n) => String(n.conclusion || '').toUpperCase() !== 'SUCCESS');
+  const conclusion = (n) => String(n.conclusion || '').toUpperCase();
+  const malo = suyos.find((n) => !['SUCCESS', 'NEUTRAL'].includes(conclusion(n)));
+  if (!malo && suyos.some((n) => conclusion(n) === 'NEUTRAL')) return { estado: 'corriendo', motivo: 'el análisis de seguridad terminó en neutral: espera el resultado de un lenguaje que todavía no subió' };
   if (malo) return { estado: 'rojo', motivo: `el análisis de seguridad terminó en ${String(malo.conclusion || 'sin resultado').toLowerCase()}` };
   if (!conAlertas) return { estado: 'sin-mirar', motivo: 'sus alertas no se leen hasta que pueda entrar' };
   if (sinTiempo) return { estado: 'no-se-pudo', motivo: 'no hubo tiempo de leer sus alertas en esta lectura', sinTiempo: true };
