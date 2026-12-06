@@ -14,11 +14,11 @@ deja en `gates.log`. Abrir o mergear un pull request, y empujar a una rama compa
 `release/*`), pregunta en la ventana de permiso, con la evidencia de la ejecución, y frena si el pull request no está
 preparado o si el código cambió desde entonces.
 
-**Fuera de eso, POR NINGÚN MOTIVO ejecutar `git commit` o `git push` sin consentimiento explícito del usuario.**
+**Fuera de una ejecución, POR NINGÚN MOTIVO ejecutar `git commit` o `git push` sin consentimiento explícito del usuario.**
 
-- NUNCA ejecutar `git commit` automáticamente al terminar de implementar.
-- NUNCA ejecutar `git push` sin que el usuario lo pida con esas palabras.
-- "Implementá la story X" / "arreglá el bug Y" / "agregá la feature Z" **NO** implica commitear. Implica dejar los archivos modificados y esperar review.
+- En una ejecución, el agente commitea y empuja su rama de trabajo solo. Fuera de una ejecución, NUNCA ejecutar `git commit` automáticamente al terminar de implementar.
+- En una ejecución, el empuje a una rama compartida igual pasa por la ventana de permiso. Fuera de una ejecución, NUNCA ejecutar `git push` sin que el usuario lo pida con esas palabras.
+- Fuera de una ejecución, "arreglá el bug Y" / "agregá la feature Z" **NO** implica commitear: implica dejar los archivos modificados y esperar review. "Implementá la story X" arranca una ejecución, y ahí vale lo de arriba.
 - El usuario pide explícitamente con frases como: "commiteá", "hacé commit", "llevalo a main", "pusheá", "mergeá a main". Sin esas palabras (o equivalentes claros), no se toca el historial git.
 - Si tenés dudas de si corresponde commitear, **preguntá antes**. Un commit no solicitado cuesta más revertir que un "¿querés que commitee?" cuesta responder.
 
