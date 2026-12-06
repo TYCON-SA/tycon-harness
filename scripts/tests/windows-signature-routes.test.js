@@ -164,7 +164,8 @@ test('T5 OwnerNext_OtraSesionNo_DaLaPestana @story-8.319 @ac-4', (t) => {
   designar(toy.casa);
   sesion(toy.casa, 'ses-coord');
   sesion(toy.casa, 'ses-a');
-  const v = sl.viaQueAnda({ id: 'f-e', firma: 'escape:cerrar-la-ejecucion', destino: 'ses-a', comando: `node ${MARKER} clear` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: () => ({ ok: false }) });
+  // (cerrar la ejecución ya no es el ejemplo: la sesión repite su comando y lleva su cuadro, T-577)
+  const v = sl.viaQueAnda({ id: 'f-e', firma: 'escape:no-mutation', destino: 'ses-a', comando: `node ${MARKER} complete-step run-tests --no-mutation --reason r` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: () => ({ ok: false }) });
   assert.ok(v, 'un escape de otra sesión no va por el cuadro');
   assert.match(v.texto, /no muestres un cuadro/);
   assert.match(v.texto, /pestaña de ses-a/);
@@ -457,4 +458,26 @@ test('T22 OwnerWait_DeFondo_Windows_BarrasUnidadYGitBash — @T-581', () => {
   assert.strictEqual(ow.consolaQueFrena(ps, enWin).frena, true, 'una PowerShell frena');
   // el vigilante de sólo lectura de un pedido, también en Windows
   assert.strictEqual(ow.consolaQueFrena(fondoWin('node C:/Users/x/.tycon/harness/scripts/tools/coordination.js pr-wait --repo acme/arnes --number 7'), enWin).frena, false);
+});
+
+// T-577: el cierre de una ejecución escrito con rutas de Windows (entre comillas, con barras o al estilo de Git Bash) se
+// reconoce a la vista, igual que en Mac. En Windows el escape sigue sólo por la terminal de la persona: no se muestra un
+// cuadro en la pestaña de la sesión, que es lo que pasaba en Mac
+test('T20 CerrarLaEjecucion_RutasDeWindows — @T-577', (t) => {
+  const W = 'C:\\Users\\x\\.tycon\\harness\\skills\\tycon-pipeline\\scripts\\marker.js';
+  for (const cmd of [`node '${W}' clear`, 'node "C:/Users/x/.tycon/harness/skills/tycon-pipeline/scripts/marker.js" update-story-status specs/story-1.md done', 'node /c/Users/x/.tycon/harness/skills/tycon-pipeline/scripts/marker.js clear-session ses-a']) {
+    assert.strictEqual(ow.cierreALaVista(cmd), true, cmd);
+  }
+  // sin comillas, Git Bash se come las barras invertidas: no es la ruta que se ve, y no se reconoce
+  assert.strictEqual(ow.cierreALaVista(`node ${W} clear`), false);
+  const toy = casaNueva(t);
+  designar(toy.casa);
+  sesion(toy.casa, 'ses-coord');
+  sesion(toy.casa, 'ses-a');
+  for (const tool of ['Bash', 'PowerShell']) {
+    const r = ow.decidir({ plataforma: 'win32', evento: evento(`node '${W}' clear`, { tool_name: tool }), escapes: ['escape:cerrar-la-ejecucion'], casa: toy.casa, ahora: AHORA, gitBash: CON_GIT, lista: { arnes: toy.arnes, env: toy.env } });
+    assert.strictEqual(r.decision, 'deny', `${tool}: ${r.texto}`);
+    assert.match(r.texto, tool === 'Bash' ? /en Windows un escape no se aprueba en la pestaña/ : /consola PowerShell.*terminal/, `${tool}: ${r.texto}`);
+    assert.doesNotMatch(r.texto, /mostrale AskUserQuestion/, `${tool}: sin cuadro en la pestaña`);
+  }
 });
