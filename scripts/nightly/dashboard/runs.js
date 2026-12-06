@@ -697,6 +697,80 @@ function cierreDeCorrida(d) {
 const REVISION_HECHA = new Set(['limpio', 'corregido', 'preguntado', 'revalidada']);
 const NOTA_SIN_REVISION = 'sin revisión previa';
 
+// «Corrió con» (scripts/lib/ran-with.js): la marca «cambió desde» la calcula su `differences`. Sin la pieza, la línea
+// sale igual y sin la marca.
+let corrioConLib = null;
+try { corrioConLib = require('../../lib/ran-with.js'); } catch (_e) { corrioConLib = null; }
+// lista blanca, objeto por objeto: sólo estos campos llegan a la página
+const CORRIO_CON_CAMPOS = Object.freeze({
+  harness: ['version', 'commit', 'forma', 'modo', 'canal', 'origen'],
+  team: ['nombre', 'commit'],
+  config: ['huella'],
+  modes: ['activos', 'predeterminado', 'huella', 'problemas'],
+});
+const ESTADOS_CORRIO_CON = new Set(['medido', 'sin_perfil', 'sin_archivo', 'no_medido']);
+// un motivo no trae rutas de la máquina a la página: se tapan
+const sinRutas = (x) => String(x == null ? '' : x).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/)»]+){2,}/g, '…').slice(0, 200);
+const corto = (x) => (typeof x === 'string' && x.length <= 60 && !/[\\/]/.test(x) ? x : null);
+
+/**
+ * Con qué versión del arnés y qué configuración arrancó la ejecución (`marker.ranWith`). Una ejecución anterior a la
+ * anotación sale `no_anotado`, nunca como «sin cambios»; un objeto que no se pudo leer, `no_medido` con su motivo.
+ * `cambio_desde` lo llena `marcarCambiosDesde` con el registro entero a la vista.
+ */
+function corrioConDe(m) {
+  const r = m && m.ranWith;
+  if (!r || typeof r !== 'object') return { estado: 'no_anotado' };
+  if (r.estado === 'no_medido') return { estado: 'no_medido', motivo: sinRutas(r.motivo) };
+  const out = { estado: 'anotado', at: typeof r.at === 'string' ? r.at.slice(0, 30) : null };
+  for (const [k, campos] of Object.entries(CORRIO_CON_CAMPOS)) {
+    const o = r[k];
+    if (!o || typeof o !== 'object' || !ESTADOS_CORRIO_CON.has(o.estado)) { out[k] = { estado: 'no_medido', motivo: 'no anotado' }; continue; }
+    const x = { estado: o.estado };
+    if (o.estado === 'no_medido') x.motivo = sinRutas(o.motivo);
+    if (o.estado === 'medido') {
+      for (const c of campos) {
+        const v = o[c];
+        x[c] = Array.isArray(v) ? v.map(corto).filter((y) => y !== null).slice(0, 20)
+          : typeof v === 'number' && Number.isFinite(v) ? v : corto(v);
+      }
+    }
+    out[k] = x;
+  }
+  out.cambio_desde = [];
+  return out;
+}
+
+/** Cómo se nombra la revisión de un objeto en la marca «cambió desde» (la de la última ejecución de la máquina). */
+function revisionDe(k, o) {
+  if (!o || o.estado !== 'medido') return null;
+  if (k === 'harness') return o.version || o.commit || null;
+  if (k === 'team') return o.commit || null;
+  return o.huella || null;
+}
+
+/**
+ * La marca «cambió desde»: cada ejecución anotada contra la última anotada de SU máquina (la más nueva por inicio). Lo
+ * que difiere se anota con la revisión de ahora. Sin máquina declarada se comparan entre sí las que tampoco la tienen.
+ */
+function marcarCambiosDesde(corridas) {
+  if (!corrioConLib) return;
+  const ultima = new Map();
+  for (const c of corridas) {
+    if (!c.corrio_con || c.corrio_con.estado !== 'anotado') continue;
+    const k = c.maquina || '';
+    const prev = ultima.get(k);
+    if (!prev || String(c.inicio || '') > String(prev.inicio || '')) ultima.set(k, c);
+  }
+  for (const c of corridas) {
+    if (!c.corrio_con || c.corrio_con.estado !== 'anotado') continue;
+    const u = ultima.get(c.maquina || '');
+    if (!u || u === c) continue;
+    c.corrio_con.cambio_desde = corrioConLib.differences(c.corrio_con, u.corrio_con)
+      .map((k) => ({ objeto: k, ahora: revisionDe(k, u.corrio_con[k]) }));
+  }
+}
+
 /**
  * La revisión de la historia antes de programar, de la constancia que el cierre copia al volcado. Sólo un estado de
  * vocabulario cerrado y números: ni el modelo, ni las reglas, ni el texto de los hallazgos. Un volcado sin el campo es
@@ -1069,6 +1143,7 @@ function modeloDeCorrida(d, nombresPasos) {
     revisores,
     validador,
     revision_previa: revisionPreviaDe(d),
+    corrio_con: corrioConDe(m),
     firmas: firmasDe(d),
     historia: historiaDe(d),
   };
@@ -1487,6 +1562,7 @@ function leerRegistro(dir, nombresPasos, opts = {}) {
     out.corridas.push(c);
   }
   out.corridas.sort((a, b) => String(b.inicio || '').localeCompare(String(a.inicio || '')));
+  marcarCambiosDesde(out.corridas);
   return out;
 }
 
@@ -2812,6 +2888,28 @@ const CLIENTE_FUENTE = String.raw`(function () {
     }).catch(function (err) { alFallarElCambio(det, caja, err, pintarCambio); });
   }
 
+  // «Corrió con»: la versión del arnés y la configuración con que arrancó la ejecución, y lo que cambió desde entonces en
+  // su máquina (la última ejecución anotada de la misma máquina). Una anterior a la anotación lo dice; nunca «sin cambios».
+  function corrioConLinea(c) {
+    var r = c.corrio_con;
+    if (!r || r.estado === 'no_anotado') return '<div class="mono sub nd">' + T('ccNoAnotado') + '</div>';
+    if (r.estado !== 'anotado') return '<div class="mono sub nd">' + T('ccNoMedido', { m: esc(r.motivo || '') }) + '</div>';
+    var nombre = { harness: T('ccObjArnes'), team: T('ccObjPerfil'), config: T('ccObjConfig'), modes: T('ccObjModos') };
+    var pieza = function (k, o) {
+      if (!o || o.estado === 'no_medido') return esc(nombre[k]) + ' ' + T('ccSinMedir');
+      if (o.estado === 'sin_perfil') return T('ccSinPerfil');
+      if (o.estado === 'sin_archivo') return T('ccSinConfig');
+      if (k === 'harness') return esc(nombre[k]) + ' ' + esc(o.version || o.commit || '?') + (o.version && o.commit ? ' (' + esc(o.commit) + ')' : '') + (o.canal ? ' · ' + T('ccCanal', { v: esc(o.canal) }) : '');
+      if (k === 'team') return esc(nombre[k]) + ' ' + esc((o.nombre ? o.nombre + ' ' : '') + (o.commit || '?'));
+      if (k === 'config') return esc(nombre[k]) + ' ' + esc(o.huella || '?');
+      return esc(nombre[k]) + ' ' + esc((o.activos || []).join(', ') || '?') + (o.predeterminado ? ' · ' + T('ccPredeterminado', { v: esc(o.predeterminado) }) : '');
+    };
+    var partes = ['harness', 'team', 'config', 'modes'].map(function (k) { return pieza(k, r[k]); });
+    var cambios = (r.cambio_desde || []).map(function (x) { return T('ccAhora', { o: esc(nombre[x.objeto] || x.objeto), v: esc(x.ahora || '?') }); });
+    return '<div class="mono sub" title="' + T('ccTitulo') + '">' + T('ccCorrioCon') + ' ' + partes.join(' · ')
+      + (cambios.length ? ' <span class="chip warn"><span class="g">◆</span>' + T('ccCambioDesde', { v: cambios.join(', ') }) + '</span>' : '') + '</div>';
+  }
+
   // story 2.27: 'idx' es la fila de la corrida en C. En el sitio, 'c' es el detalle que trajo la red (otro objeto que
   // C[idx]): buscarlo con indexOf daba -1 y ningún cambio ni parche se podía abrir (pase adversarial)
   function detalle(c, idx) {
@@ -2826,7 +2924,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
       + '<div class="det-head"><div><b>Story ' + esc(c.story || '—') + '</b> <span class="mono">' + esc(c.producto ? rotulo(c.producto) : T('productoSinRegistrar')) + '</span>'
       + (M.multi ? ' <span class="mono">· ' + (c.maquina ? esc(c.maquina) + (c.maquina_nota ? ' (' + esc(c.maquina_nota) + ')' : '') : T('maquinaSinDeclarar') + ' ' + esc(c.maquina_motivo || '')) + '</span>' : '')
       + (c.descripcion ? '<div class="det-desc">' + esc(c.descripcion.texto) + ' <span class="nd">' + T('descSegun', { f: esc(c.descripcion.fuente) }) + '</span></div>' : '<div class="det-desc nd">' + T('sinDescripcion') + '</div>')
-      + '<div class="mono sub">' + esc(enLaHoraDeQuienMira(c.inicio, 'fechaHora', (c.inicio || '').slice(0, 16).replace('T', ' ') + ' UTC')) + ' · ' + (c.dur_ms ? dt(c.dur_ms / 60000) : T('sinDuracion')) + '</div></div>'
+      + '<div class="mono sub">' + esc(enLaHoraDeQuienMira(c.inicio, 'fechaHora', (c.inicio || '').slice(0, 16).replace('T', ' ') + ' UTC')) + ' · ' + (c.dur_ms ? dt(c.dur_ms / 60000) : T('sinDuracion')) + '</div>' + corrioConLinea(c) + '</div>'
       + '<div class="det-chips">' + chips + '<button class="cerrar">' + T('cerrar') + ' ✕</button></div></div>'
       + '<div class="tl">' + tl + '</div><div class="qtok" hidden></div>'
       + ((c._notas && c._notas.length) ? '<p class="fuera">' + c._notas.join(' ') + '</p>' : '')
