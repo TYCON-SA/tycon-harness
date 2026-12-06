@@ -810,6 +810,24 @@ pestaña o en la tuya: «Sí, aprobar» la deja pasar, y «No» manda a la sesi�
 carril si el dueño lo dice. No vale un «aprobado» escrito, la ventana ni la delegación. El click cubre esas señales: otra
 línea con una señal frena de nuevo. Ante la duda, historia.
 
+**Sin detector, no medido; el repo no saca las señales.** Cada paquete de tecnología declara sus señales: quién ve qué
+dato y de dónde sale. Si el carril toca un archivo de un lenguaje que lee o filtra datos (`.cs`, `.ts`, `.js`, `.go`,
+`.py`, `.java`, `.sql` y otros) y ninguna señal de los paquetes activos lo cubre, el freno no lo da por limpio. Dice «no
+tengo detector de quién ve qué dato para .java» y pide el mismo click que una señal; otro archivo sin detector frena de
+nuevo. Las pruebas, las guías, los estilos y los guiones no cuentan. Las señales salen de los paquetes que activa la
+organización: el `packs:` del repo achica sus revisores, no las señales. La señal débil, el nombre del archivo, sólo
+avisa y también entiende castellano (`Autorizacion.cs`, `RolUsuario.ts`); `UsuarioRol.ts` no avisa.
+
+**Una migración que borra datos siempre frena.** Cada paquete de tecnología trae la señal `migracion-destructiva`: un
+renglón de un `.sql` con un `DROP`, un `TRUNCATE`, o un `DELETE FROM` o un `UPDATE … SET` sin `WHERE` en el mismo
+renglón frena en cualquier modo. Frena de más con el `WHERE` en otro renglón, con `ON UPDATE SET NULL` o `ON UPDATE SET
+DEFAULT` de una clave foránea y con un `DROP … IF EXISTS`: es el costo aceptado, y lo decide el mismo click.
+
+**Sin pruebas no es verde.** `marker.js adhoc test` lee la salida del comando. Si sale 0 sin correr ninguna prueba
+(`node --test`, vitest, jest, `dotnet test`, pytest o `go test`), dice «sin pruebas», sale 1 y guardar no pasa, también
+en un carril de varios repos. Si no reconoce el corredor, o lo guardado de la salida no alcanza para saberlo, anota el
+verde y lo dice: «no pude saber cuántas pruebas corrió». Una suite de otra carpeta que corre y pasa sigue contando.
+
 **Un guardado ajeno, con el carril esperando sus revisores, pide el click.** Mientras un camino corto de riesgo alto espera
 sus revisores y el pase, la sesión no guarda nada, tampoco en otro repo u otro worktree. Si lo que guarda no es del carril
 y se puede ver entero, el freno anota el pedido y le da a la sesión `marker.js adhoc allow-foreign-save`. Ese comando

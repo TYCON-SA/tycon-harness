@@ -801,6 +801,25 @@ owner's click approves it, in their tab or in yours: «Sí, aprobar» lets it th
 story, or to discard what the lane did if the owner says so. A written «aprobado», the permission window and delegation do
 not count. The click covers those signals: another line with a signal stops it again. When in doubt, a story.
 
+**No detector, not measured; the repo does not remove the signals.** Every technology pack declares its signals: who
+sees which data and where it comes from. If the lane touches a file in a language that reads or filters data (`.cs`,
+`.ts`, `.js`, `.go`, `.py`, `.java`, `.sql` and others) and no signal of the active packs covers it, the brake does not
+call it clean. It says «no tengo detector de quién ve qué dato para .java» and asks for the same click as a signal;
+another file with no detector stops it again. Tests, guides, styles and scripts do not count. The signals come from the
+packs the organization turns on: the repo's `packs:` trims its reviewers, not the signals. The weak signal, the file
+name, only warns and also understands Spanish (`Autorizacion.cs`, `RolUsuario.ts`); `UsuarioRol.ts` does not warn.
+
+**A migration that deletes data always stops.** Every technology pack carries the `migracion-destructiva` signal: a line
+of a `.sql` with a `DROP`, a `TRUNCATE`, or a `DELETE FROM` or an `UPDATE … SET` with no `WHERE` on the same line stops
+in every mode. It stops too much with the `WHERE` on another line, with a foreign key's `ON UPDATE SET NULL` or `ON
+UPDATE SET DEFAULT` and with a `DROP … IF EXISTS`: that is the accepted cost, and the same click decides it.
+
+**No tests is not green.** `marker.js adhoc test` reads the command's output. If it exits 0 without running any test
+(`node --test`, vitest, jest, `dotnet test`, pytest or `go test`), it says «sin pruebas», exits 1 and saving does not go
+through, in a multi-repo lane too. If it does not recognize the runner, or the saved output is not enough to tell, it
+writes down the green run and says so: «no pude saber cuántas pruebas corrió». A suite from another folder that runs and
+passes still counts.
+
 **A foreign save, while the lane waits for its reviewers, asks for the click.** While a high-risk short path waits for its
 reviewers and the pass, the session saves nothing, not in another repo or another worktree either. If what it saves is
 not part of the lane and can be seen whole, the brake writes down the request and gives the session `marker.js adhoc

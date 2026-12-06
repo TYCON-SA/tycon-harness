@@ -22,6 +22,8 @@ const { spawnSync } = require('child_process');
 const SCRIPTS = path.join(__dirname, '..');
 // Sin arnés instalado packs.default no se puede leer y el freno de paquetes frenaría: la suite fija el valor del perfil
 process.env.TYCON_PACKS_DEFAULT = 'all';
+// el escenario tiene el paquete que cubre su código de juguete: sin él, el freno de datos lo da por «no medido»
+require('./lib/core-signals-pack.js').instalar();
 const SID = 'ses-punta';
 const RAMA = 'story/la-punta';
 

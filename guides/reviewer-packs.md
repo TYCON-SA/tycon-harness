@@ -67,6 +67,23 @@ archivo con ese nombre. `timeoutSeconds` (opcional, de 1 a 600; 120 por defecto)
 `.tycon/ci-local-checks.json` (`{ "checks": [...] }`), y apaga los del paquete con `"fromPacks": false`; ese archivo se
 lee de lo commiteado. Un control mal escrito, o que no termina, frena con «no medido»: no es verde.
 
+**Las señales del freno de datos.** Un paquete de tecnología declara en `shortPathSignals` cómo se ve en su stack que un
+cambio toca quién ve qué dato o de dónde sale. Cada señal fuerte lleva el `pattern` que busca en cada renglón agregado o
+borrado, los archivos que mira (`files`), los que no (`exclude`, las pruebas) y lo que dice (`says`). Entre todas tienen
+que cubrir las terminaciones de tu stack: un archivo de un lenguaje que lee o filtra datos que ninguna señal fuerte
+cubre frena como «no medido», y una señal sin `files` cubre todas. Sumá también `migracion-destructiva`, igual a la de
+`packs/go/pack.json`, que frena una migración que borra datos y no cubre ninguna terminación. Los patrones se compilan
+distinguiendo mayúsculas: una palabra de SQL va con sus dos letras por posición (`[Ww][Hh][Ee][Rr][Ee]`). Una señal rota
+avisa y no cuenta. Cada señal se prueba con un renglón que la dispara y uno parecido que no; el ejemplo
+`examples/packs/svelte-fastapi` trae las de un front en Svelte y un back en FastAPI.
+
+```json
+"shortPathSignals": [
+  { "id": "usuario-actual", "strength": "strong", "files": ["**/*.py"], "exclude": ["**/tests/**", "**/test_*.py"],
+    "pattern": "\\bDepends\\(\\s*get_current_\\w+", "says": "la dependencia del usuario actual en un endpoint" }
+]
+```
+
 ## Cuándo corre un revisor
 
 Lo decide `when` en `pack.json`. El vocabulario es cerrado (`detection`, `files`, `added`, `all`, `any`, `no`): una clave
