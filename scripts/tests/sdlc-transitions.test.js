@@ -2009,3 +2009,47 @@ test('T6 (2.80) · Revision_Global_SumaSoloLosMedidos', () => {
   assert.strictEqual(d.repos[2].revision_y_defectos, null, 'el repo sin carpeta publica null');
   assert.ok(d.repos[0].revision_y_defectos && d.repos[1].revision_y_defectos, 'cada repo medido publica el suyo');
 });
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+// Quién cuenta como revisor (la lista de la poda) y qué carpeta de corrida es de una historia (también las de tandas).
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+
+/** El `prune` del sources.json real, con la ventana de la fixture: así la prueba usa la lista de verdad. */
+function pruneReal() {
+  const real = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'nightly', 'dashboard', 'sources.json'), 'utf8'));
+  return { ...real.prune, window_days: 120 };
+}
+
+test('T-561 · Revision_NoRevisores_NoCuentanComoRevisor', () => {
+  // 🔴 rojo: el medidor suma a cualquier agente del registro → «fork» y «claude-code-guide» aparecen como revisores, y el
+  //    pie de la tabla los cuenta como «revisores sin fila». La lista es la misma de la poda: prune.not_reviewers.
+  const { root, repo } = nuevoRepo('rev-t561');
+  escribir(repo, 'specs/a.md', story('NR-1', 'in-progress'));
+  commit(repo, 'nace', '2026-09-01T10:00:00-03:00');
+  escribir(repo, 'specs/a.md', story('NR-1', 'done'));
+  escribir(repo, corridaRev('NR-1', '20261001100000'), rosterRev('NR-1', ['adv-a', 'fork', 'claude-code-guide', 'general-purpose']));
+  commit(repo, 'NR-1 se cierra', '2026-10-10T10:00:00-03:00');
+  const r = M.measureRepo(repo, null, { hoy: HOY_REV, fuentes: fuentesRev(root, pruneReal()) }).revisionYDefectos;
+  assert.ok(r, 'se mide');
+  assert.strictEqual(r.historias_revisadas, 1);
+  assert.deepStrictEqual(Object.keys(r.revisores), ['adv-a'], 'sólo los revisores de verdad');
+});
+
+test('T-562 · Revision_CarpetasDeTanda_SonDeSuHistoria', () => {
+  // 🔴 rojo: la regla «<clave>-<8 dígitos>» deja afuera las carpetas de tandas («8.10-A-20260928-211155»,
+  //    «8.17-W0-gaps-20261005T1650») y las fechadas con guiones («8.13-2026-10-02T11-51-12»): la historia sale «sin
+  //    registro». Y la carpeta de tanda de 8.10 no es de 8.1.
+  const { root, repo } = nuevoRepo('rev-t562');
+  for (const id of ['8.10', '8.13', '8.17', '8.1']) escribir(repo, `specs/s${id}.md`, story(id, 'in-progress'));
+  commit(repo, 'nacen', '2026-09-01T10:00:00-03:00');
+  for (const id of ['8.10', '8.13', '8.17', '8.1']) escribir(repo, `specs/s${id}.md`, story(id, 'done'));
+  escribir(repo, corridaRev('8.10-A', '20260928-211155'), rosterRev('8.10', ['adv-a']));
+  escribir(repo, corridaRev('8.13', '2026-10-02T11-51-12'), rosterRev('8.13', ['adv-b']));
+  escribir(repo, corridaRev('8.17-W0-gaps', '20261005T1650'), rosterRev('8.17', ['adv-c']));
+  commit(repo, 'se cierran', '2026-10-10T10:00:00-03:00');
+  const r = M.measureRepo(repo, null, { hoy: HOY_REV, fuentes: fuentesRev(root) }).revisionYDefectos;
+  assert.ok(r, 'se mide');
+  assert.strictEqual(r.historias_revisadas, 3, '8.10, 8.13 y 8.17 tienen su registro en una carpeta de tanda');
+  assert.deepStrictEqual(Object.keys(r.revisores), ['adv-a', 'adv-b', 'adv-c']);
+  assert.strictEqual(r.sin_registro, 1, '8.1 no toma la carpeta de tanda de 8.10');
+});
