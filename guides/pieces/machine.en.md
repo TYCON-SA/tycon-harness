@@ -34,6 +34,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#githookspre-commit)
 
+## scripts/hooks/git-prepare-commit-msg-global.sh
+
+**What it is:** On every commit of a run, it adds the lines saying which story, run and model it came from (`Harness-Story`, `Harness-Run` and the model lines).
+
+**Why it exists:** The console's commit brake requires those lines, but it doesn't see a commit made by a script, an `sh -c` or the editor: that one went out with no trail (T-533). Outside a run, and on a merge, it changes nothing; it never blocks over the trail.
+
+**Who uses it:** Git, from `~/.git-hooks/prepare-commit-msg`, which `install-tycon-hooks.sh` (and the `.ps1`) installs. The one the person already had stays as `.local` and runs first, as does the repo's own.
+
+**Where it is tested:** `scripts/tests/githook-prepare-commit-msg.test.js`
+
 ## scripts/hooks/git-post-commit-global.sh
 
 **What it is:** After each commit it says, in one line, which files were left out.

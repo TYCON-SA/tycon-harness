@@ -1628,6 +1628,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-550: la poda de marcadores viejos no toca el de la sesión que lo guarda (el caso del banco de la foto de iteración fallaba al azar).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/own-marker-prune.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.318: la ejecución perdida frena el cierre de turno una vez por turno, el cartel da comandos que andan en Windows y la consola frena borrar la carpeta de una ejecución abierta.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lost-run-loop.test.js",
@@ -3218,6 +3224,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/week-map.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/coordination-close-heir.test.js",
       "requiere": []
     },
@@ -4296,6 +4307,12 @@
       "__nota": "T-543: el modo sombra de los frenos nuevos (scripts/lib/shadow-mode.js). En sombra, un freno nuevo anota sin frenar; sin entrada en el perfil o con una mala, frena; seguridad, producción, firmas y los frenos de antes nunca entran; vencida sigue en sombra hasta que decide una persona. Un freno nuevo de guard-record.js sin soporte de sombra no pasa. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/shadow-mode.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-547: el aviso al arrancar de las reglas en sombra (scripts/hooks/shadow-notice.js): vencida o por vencer, una línea con su ficha y quién decide; sin nada por vencer calla y no abre el registro de frenos; apagado o con el perfil roto, sale 0 y mudo. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/shadow-notice.test.js",
       "requiere": []
     },
     {
@@ -6202,6 +6219,12 @@
       "__nota": "los ganchos propios del repo en .git/hooks/ (pre-commit, post-commit y pre-push), disparados por commits y empujes DE VERDAD con la carpeta global de ganchos puesta como la pone el instalador: su rechazo frena (salvo post-commit), corren en orden después del .local y antes de .githooks/ y del freno de publicación, no corren dos veces (enlace, copia del gancho del arnés, la carpeta global misma), no hacen lazo, avisan una sola vez por repo y gancho, y andan desde un worktree enlazado. Repos de laboratorio, sin red; unos 20 segundos.",
       "raiz": "arnes",
       "ruta": "tests/githook-git-dir-chain.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-533: el gancho global prepare-commit-msg pone el rastro de la ejecución (Harness-Story, Harness-Run) en un commit hecho fuera del freno de la consola; sin sesión o sin ejecución no toca el mensaje, no duplica las líneas, un merge no las lleva y el gancho del repo sigue corriendo. Commits de verdad en un repo de laboratorio.",
+      "raiz": "arnes",
+      "ruta": "tests/githook-prepare-commit-msg.test.js",
       "requiere": []
     },
     {

@@ -406,3 +406,21 @@ test('RuntimeWaiver_NeverRoutineNorDelegated_WaitsForTheOwner @story-8.274 @ac-1
   assert.ok(require('../lib/delegated-signing.js').NUNCA_DELEGABLES.has('runtime-waiver'), 'tampoco se delega a la coordinadora');
   assert.ok(A.esDeTramite({ firma: 'plan-approval', perfil }).ok, 'lo demás del perfil sigue igual');
 });
+
+// 🔴 Falla con: el registro acepta sólo los escapes con nombre: cada firma de guion aprobada (compare-waiver,
+// control-change…) se anota sin su nombre y deja «escape fuera de la lista en safety-guard» en hook-errors.log (T-542)
+test('GuardRecord_CadaFirmaDelCatalogo_SeAnotaConSuNombre @T-542', (t) => {
+  const casa = casaNueva(t);
+  const gr = require('../lib/guard-record.js');
+  const FIRMAS = require('../lib/signatures.js').SIGNATURES.map((s) => s.id).filter((id) => !id.startsWith('escape:'));
+  assert.ok(FIRMAS.includes('compare-waiver') && FIRMAS.includes('control-change'), 'el catálogo trae las firmas de guion');
+  for (const id of FIRMAS) gr.anotar({ freno: 'safety-guard', regla: 'ESC-C3', veredicto: 'escape', cmd: 'x', home: casa, via: 'click', sesion: 'ses-a', escape: id });
+  const dir = path.join(casa, '.claude', '.tycon-pipeline');
+  const lineas = () => fs.readFileSync(path.join(dir, 'frenos.jsonl'), 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+  assert.deepStrictEqual(lineas().map((l) => l.escape), FIRMAS);
+  assert.ok(!fs.existsSync(path.join(dir, 'hook-errors.log')), () => fs.readFileSync(path.join(dir, 'hook-errors.log'), 'utf8'));
+  // un nombre que no es de ninguna lista sigue sin anotarse, con su aviso
+  gr.anotar({ freno: 'safety-guard', regla: 'ESC-C3', veredicto: 'escape', cmd: 'x', home: casa, via: 'click', sesion: 'ses-a', escape: 'inventada' });
+  assert.strictEqual(lineas().pop().escape, undefined);
+  assert.match(fs.readFileSync(path.join(dir, 'hook-errors.log'), 'utf8'), /escape fuera de la lista en safety-guard: inventada/);
+});

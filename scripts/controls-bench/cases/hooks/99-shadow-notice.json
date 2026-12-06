@@ -1,0 +1,53 @@
+{
+  "__doc": "Reglas en sombra por vencer: al arrancar sesión, shadow-notice.js lee las reglas en sombra del perfil del equipo (team-repos.json → shadow.rules) y avisa, una línea por regla, las que vencieron o vencen en 3 días o menos, con lo que habrían frenado y quién decide. Una regla lejos de vencer, o ninguna, calla. El árbol del perfil se arma en el HOME del caso y se le pasa con TYCON_SHADOW_NOTICE_TREE; el reloj, con TYCON_SHADOW_NOTICE_NOW.",
+  "hooks": [
+    {
+      "hook": "shadow-notice.js (el aviso de las reglas en sombra por vencer)",
+      "script": "${TCG}/scripts/hooks/shadow-notice.js",
+      "event": "SessionStart",
+      "matcher": "*",
+      "cases": [
+        {
+          "id": "regla-vencida-avisa-con-su-ficha-y-quien-decide",
+          "type": "must-emit",
+          "__doc": "Una regla en sombra que venció el 31/12 y el reloj en el 2/1: el aviso dice que venció, que sigue en sombra, lo que habría frenado y quién decide entre frenar, retirar o prorrogar. ROJO PREVIO: la fecha de salida pasaba sin que nadie lo viera y la regla quedaba en sombra para siempre.",
+          "setup": [
+            "mkdir -p arbol && printf '%s' '{\"version\":1,\"public\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"pub\"},\"profile\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"prof\"},\"operations\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"ops\"},\"shadow\":{\"rules\":[{\"guard\":\"freno-de-ejemplo\",\"rule\":\"regla-x\",\"from\":\"2026-12-01\",\"until\":\"2026-12-31\",\"decides\":\"la persona de ejemplo\",\"why\":\"una regla nueva\"}]}}' > arbol/team-repos.json"
+          ],
+          "stdin": {
+            "source": "startup"
+          },
+          "env": {
+            "TYCON_SHADOW_NOTICE_TREE": "${FIXTURE}/arbol",
+            "TYCON_SHADOW_NOTICE_NOW": "2027-01-02T12:00:00Z"
+          },
+          "expect": {
+            "stdout_re": [
+              "regla en sombra freno-de-ejemplo/regla-x: venció el 2026-12-31 y sigue en sombra",
+              "habría frenado 0 veces en 0 sesiones desde el 2026-12-01",
+              "decide la persona de ejemplo: frenar, retirar o prorrogar una vez"
+            ]
+          }
+        },
+        {
+          "id": "regla-lejos-de-vencer-calla",
+          "type": "must-stay-quiet",
+          "__doc": "La misma regla con el reloj en el 10/12, a 21 días de vencer: el arranque no dice nada. ROJO PREVIO: un aviso en cada arranque mientras la regla junta datos, que enseña a no leerlo.",
+          "setup": [
+            "mkdir -p arbol && printf '%s' '{\"version\":1,\"public\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"pub\"},\"profile\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"prof\"},\"operations\":{\"platform\":\"github\",\"org\":\"acme\",\"repo\":\"ops\"},\"shadow\":{\"rules\":[{\"guard\":\"freno-de-ejemplo\",\"rule\":\"regla-x\",\"from\":\"2026-12-01\",\"until\":\"2026-12-31\",\"decides\":\"la persona de ejemplo\",\"why\":\"una regla nueva\"}]}}' > arbol/team-repos.json"
+          ],
+          "stdin": {
+            "source": "startup"
+          },
+          "env": {
+            "TYCON_SHADOW_NOTICE_TREE": "${FIXTURE}/arbol",
+            "TYCON_SHADOW_NOTICE_NOW": "2026-12-10T12:00:00Z"
+          },
+          "expect": {
+            "exit": 0
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1004,6 +1004,10 @@
   ],
   "allowed": [
     {
+      "words": ["msg"],
+      "reason": "el nombre del gancho de git prepare-commit-msg (y el de su archivo, git-<gancho>-global.sh, que busca la desinstalación): es de git, no se traduce; decidido por el dueño el 2026-12-05"
+    },
+    {
       "words": ["reedit", "pathspec", "textconv", "forc", "int", "inc", "onl", "patc"],
       "reason": "opciones de git (--reedit-message, --pathspec-from-file, --no-textconv) y abreviaturas de opciones de git (--forc, --int, --inc, --onl, --patc) que el freno del guardado ajeno reconoce y que sus pruebas escriben a propósito: son de git, no se traducen; decidido por el dueño el 2026-11-09"
     },

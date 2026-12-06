@@ -688,6 +688,8 @@
     "harness-env-publish.sh::publica-la-llave-codex-y-los-optin-del-ambiente": true,
     "git-post-commit-global.sh::nombra-lo-que-quedo-afuera-del-commit": true,
     "git-post-commit-global.sh::no-nombra-al-archivo-que-si-entro": true,
+    "git-prepare-commit-msg-global.sh::pone-el-rastro-en-un-commit-de-la-ejecucion": true,
+    "git-prepare-commit-msg-global.sh::sin-sesion-no-toca-el-mensaje": true,
     "git-post-commit-global.sh::quiet-commit-completo": true,
     "git-post-commit-global.sh::quiet-lo-ignorado-por-git-no-cuenta": true,
     "git-post-commit-global.sh::quiet-lista-de-ignorados-del-repo": true,
