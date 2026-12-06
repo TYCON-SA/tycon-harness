@@ -117,8 +117,20 @@ test('T5 Detalle_DibujaLaHistoria', () => {
   fs.writeFileSync(path.join(dir, '9.1-2026-12-05T1200.json'), JSON.stringify({ archivedAt: '2026-12-05T12:00:00Z', marker, gates: [], historia }));
   const M = runs.modelo(dir);
   const html = runs.render(M);
-  const modelo = (html.match(/<script id="modelo" type="application\/json">([\s\S]*?)<\/script>/) || [])[1];
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  // los bloques de la página, por búsqueda de texto sin distinguir mayúsculas (sin expresión regular sobre HTML)
+  const bajo = html.toLowerCase();
+  const bloques = (apertura) => {
+    const out = [];
+    for (let i = bajo.indexOf(apertura); i >= 0; i = bajo.indexOf(apertura, i + 1)) {
+      const desde = i + apertura.length;
+      const hasta = bajo.indexOf('</script', desde);
+      if (hasta < 0) break;
+      out.push(html.slice(desde, hasta));
+    }
+    return out;
+  };
+  const modelo = bloques('<script id="modelo" type="application/json">')[0];
+  const scripts = bloques('<script>');
   const el = () => ({ innerHTML: '', textContent: '', value: '', checked: false, hidden: false, rows: [], dataset: {}, addEventListener() {}, querySelectorAll: () => [], querySelector: () => el(), classList: { add() {}, remove() {}, contains: () => false } });
   const nodos = {};
   const w = { location: { pathname: '/corridas', search: '', hash: '' }, history: { replaceState() {} } };
@@ -126,7 +138,12 @@ test('T5 Detalle_DibujaLaHistoria', () => {
   const documento = { addEventListener() {}, querySelectorAll: () => [], createElement: () => el(), getElementById: (id) => (id === 'modelo' ? { textContent: modelo } : (nodos[id] = nodos[id] || el())) };
   new Function('window', 'document', 'location', 'history', scripts[scripts.length - 1])(w, documento, w.location, w.history);
   const det = w.__detalle(JSON.parse(modelo).corridas[0]);
-  const texto = det.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  let texto = '';
+  for (let i = 0, dentro = false; i < det.length; i += 1) {
+    if (det[i] === '<') dentro = true;
+    else if (det[i] === '>') { dentro = false; texto += ' '; } else if (!dentro) texto += det[i];
+  }
+  texto = texto.split(/\s+/).join(' ');
   assert.match(texto, /La historia de punta a punta/);
   assert.match(texto, /El tablero dice quién revisó/);
   assert.match(texto, /Qué cambia/);
