@@ -3737,8 +3737,9 @@ function uncommittedFiles(top, salida, startedAt) {
 
 // De quién es el puesto, según lo que anota work-slots.js al tomarlo y al soltarlo: una toma de otra sesión le quita el
 // puesto a la que cierra hasta la suelta siguiente, aunque la otra haya arrancado en otra carpeta. `ahora` es
-// 'otra' o 'suya' por la última toma o suelta anotada, y `otraEn(ms)` dice si a esa hora el puesto lo tenía otra. Una
-// toma sin sesión ni nombre no dice de quién es. null si no hay nada anotado del puesto, o no se pudo leer.
+// 'otra' o 'suya' por la última toma o suelta anotada, y `deOtra(rama, ms)` dice si una rama de la que alguien se fue en
+// el puesto es de otra. Una toma sin sesión ni nombre no dice de quién es. null si no hay nada anotado del puesto, o no
+// se pudo leer.
 function slotTurns(home, slotPath, self) {
   const { entries, problem } = workSlots.slotLog(home, slotPath);
   if (problem || !entries.length || !self) return null;
@@ -3753,7 +3754,13 @@ function slotTurns(home, slotPath, self) {
     for (const x of entries) if (x.at < ms) e = x; else break;
     return Boolean(e && otra(e));
   };
-  return { ahora: quien(ultima), nombre: ultima.name || null, otraEn };
+  // una rama anotada en una toma dice de quién es sin mirar la hora: si otra la toma y la suelta en el mismo segundo,
+  // la hora no las separa. Una rama que tomó ella es suya aunque también la haya tomado otra
+  const tomadas = (f) => new Set(entries.filter((e) => e.action === 'take' && e.branch && f(e)).map((e) => e.branch));
+  const suyas = tomadas(suya);
+  const deOtras = tomadas(otra);
+  const deOtra = (rama, ms) => !suyas.has(rama) && (deOtras.has(rama) || otraEn(ms));
+  return { ahora: quien(ultima), nombre: ultima.name || null, deOtra };
 }
 
 // Lo que le falta a la carpeta de una sesión para cerrarla: `{ missing, unknown, before }`, con `before` cuántos archivos
@@ -3851,7 +3858,7 @@ function folderGaps(dir, opts) {
     // en un puesto heredado, sólo hasta que llegó la otra sesión: lo de después es suyo. Con lo anotado, nada de lo que
     // pasó mientras el puesto lo tenía otra
     const ms = Number(m && m[1]) * 1000;
-    const deOtra = turnos ? turnos.otraEn(ms) : (porRegistro && ms >= solto.llegada);
+    const deOtra = turnos ? turnos.deOtra(m && m[2], ms) : (porRegistro && ms >= solto.llegada);
     if (m && ms >= opts.startedAt && !deOtra) left.add(m[2]);
   }
   for (const b of left) {

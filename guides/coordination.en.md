@@ -214,7 +214,7 @@ closing it checks four things, and if one is missing it does not close and says 
 3. That its branch got into `main`, and so did the branches it left in that folder since it started. A sibling copy is
    checked like any working folder and is not removed on closing; with `--slot`, the slot has to be released. What
    another session took in that slot afterwards is not the closing one's, even if the other started in another folder:
-   `work-slots.js` records who takes and who releases each slot, and closing reads it.
+   every time a slot is taken or released, who did it is recorded, and closing reads it.
 4. That it has no open run and no open quick fix.
 
 What it cannot look at (a folder it did not record or that is gone, git not answering, an unreadable record) comes out
