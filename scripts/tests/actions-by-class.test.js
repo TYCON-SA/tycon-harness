@@ -66,6 +66,18 @@ t('T2 un comando toma la clase más grave de sus partes', () => {
   assert.strictEqual(b('find . -name "*.tmp" -delete'), 'destructiva');
 });
 
+t('T2b la herramienta de una plataforma se juzga por el verbo de su subcomando, sin nombrarla', () => {
+  const { classify } = cargar();
+  const b = (summary) => classify({ tool: 'Bash', summary });
+  assert.strictEqual(b('plataforma pr view 12 --json title'), 'lectura');
+  assert.strictEqual(b('plataforma pr create --title x'), 'escritura');
+  assert.strictEqual(b('plataforma repo delete org/x'), 'destructiva');
+  assert.strictEqual(b('plataforma api -X DELETE repos/x'), 'destructiva');
+  assert.strictEqual(b('plataforma api -X POST repos/x/issues'), 'escritura');
+  assert.strictEqual(b('plataforma api repos/x'), 'sin clasificar');
+  assert.strictEqual(b('./deploy.sh list'), 'sin clasificar');
+});
+
 t('T3 lo que no se reconoce queda sin clasificar, no como lectura', () => {
   const { classify } = cargar();
   assert.strictEqual(classify({ tool: 'Bash', summary: 'node scripts/tools/algo.js --apply' }), 'sin clasificar');
