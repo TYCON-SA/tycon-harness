@@ -130,3 +130,47 @@ test('T10 Inventory_SensitivePaths_SignOnChange @story-8.347 @ac-6: el inventari
   const regla = bc.rules.find((r) => (typeof r === 'string' ? r : r.path) === 'scripts/lib/sensitive-paths.json');
   assert.ok(regla && regla.sign_on_change === true, 'scripts/lib/sensitive-paths.json es regla de base-controls con sign_on_change');
 });
+
+test('T11 SensitivePaths_ScriptsCi_PideConstancia @T-574: todo lo de scripts/ci es sensible, en la máquina y en la CI (el portón de la CI no entraba sin constancia)', () => {
+  assert.ok(saveOk.esSensible('scripts/ci/tycon-ci-gate.js'), 'el portón de la CI es sensible');
+  assert.ok(saveOk.esSensible('scripts/ci/uno-nuevo.js'), 'un guion nuevo de scripts/ci es sensible');
+  assert.ok(saveOk.esSensible('scripts/ci/lib/algo.sh'), 'también lo de sus subcarpetas');
+  assert.ok(!saveOk.esSensible('scripts/cio/otro.js'), 'el nombre parecido no cuenta');
+  const u = lab('ci');
+  const w = (rel, texto) => { const f = path.join(u.repo, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, texto); };
+  w('scripts/lib/sensitive-paths.json', fs.readFileSync(LISTA, 'utf8'));
+  w('scripts/ci/tycon-ci-gate.js', '// sin cargar nada sensible\n');
+  w('scripts/ci/lib/algo.sh', 'echo hola\n');
+  w('scripts/cio/otro.js', '// nada\n');
+  u.git('add', '-A');
+  u.git('commit', '-qm', 'ci');
+  const ci = comparar(u, ['scripts/ci/tycon-ci-gate.js', 'scripts/ci/lib/algo.sh', 'scripts/cio/otro.js']);
+  assert.deepStrictEqual([...ci].sort(), ['scripts/ci/lib/algo.sh', 'scripts/ci/tycon-ci-gate.js']);
+});
+
+test('T12 RequiereSensible_RutaArmada_PathJoin @T-574: cargar un archivo de firmas armando la ruta con path.join o path.resolve también cuenta, en la máquina y en la CI', () => {
+  const si = [
+    "const a = require(path.join(skills, 'tycon-pipeline', 'scripts', 'lib', 'approvals.js'));",
+    'const a = require(path.join(__dirname, "..", "lib", "signatures"));',
+    "const a = require( path.resolve(os.homedir(), 'x', 'notify.js') );",
+    "const a = require(path.join(process.env.D || '', '..', 'lib', 'owner-window.js'));",
+    "const a = require(join(RAIZ, 'scripts/lib/delegated-signing.js'));",
+    "const a = await import(path.join(RAIZ, 'lib', 'approvals.js'));",
+  ];
+  const no = [
+    "const a = require(path.join(RAIZ, 'lib', 'approvals-viejas.js'));",
+    "const a = path.join(RAIZ, 'lib', 'approvals.js');",
+    "const a = require(path.join(RAIZ, 'lib', 'otra.js')); const b = 'approvals.js';",
+  ];
+  for (const t of si) assert.strictEqual(saveOk.requiereSensible(t), true, `cuenta: ${t}`);
+  for (const t of no) assert.strictEqual(saveOk.requiereSensible(t), false, `no cuenta: ${t}`);
+  const u = lab('armada');
+  const w = (rel, texto) => { const f = path.join(u.repo, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, texto); };
+  w('scripts/lib/sensitive-paths.json', fs.readFileSync(LISTA, 'utf8'));
+  const rutas = [];
+  [...si, ...no].forEach((t, i) => { const rel = `tools/c${i}.js`; w(rel, `${t}\n`); rutas.push(rel); });
+  u.git('add', '-A');
+  u.git('commit', '-qm', 'armadas');
+  const ci = comparar(u, rutas);
+  assert.deepStrictEqual([...ci].sort(), rutas.slice(0, si.length).sort());
+});
