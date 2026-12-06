@@ -75,6 +75,7 @@ operación sin pedirle nada: `node scripts/lib/platform/platform.js choose <oper
   | `estimate` | `field` · `comment` · `project-or-comment` | dónde queda la estimación vigente de la historia |
   | `workItemType` | `native` · `label` | el tipo del pedido (historia, error) es nativo o va como etiqueta |
   | `autoComplete` | `native` · `auto` · `auto-or-wait` | el pedido de cambio entra solo, o el conector espera los controles y lo mergea |
+  | `draftChangeRequest` | `native` | el conector abre el pedido en borrador y sin entrada automática cuando la capa se lo pide (`draft: true`). La capa lo pide en un repo que entra sólo con el sí del dueño (el de mantenimiento, o uno con `merge.owner_approval: true`); sin esta clave, ahí no abre el pedido |
 
 - `rawCommands` son los comandos crudos de la plataforma que no se corren a mano porque hay una operación que los
   reemplaza (crear un pedido, cerrar uno). Los frenos los leen de acá (`platform.js raw-command '<comando>'`): un

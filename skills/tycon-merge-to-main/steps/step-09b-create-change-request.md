@@ -14,6 +14,13 @@ cd '<carpeta del repo>' && node "${TYCON_GUIDES_DIR:-$HOME/.claude/tycon-harness
 La capa elige el conector por la plataforma del repo y devuelve un JSON: `{ ok: true, value }` o
 `{ ok: false, reason, detail }`. **Leé el JSON, no lo supongas.**
 
+🔴 **El repo que entra sólo con el sí del dueño** — el de mantenimiento que declara el perfil instalado
+(`team-repos.json → maintainers`), o uno que declara `merge.owner_approval: true` en su `.tycon/advisors.yaml`. Ahí la
+capa **no** prende el auto-completar: abre el pedido en borrador y devuelve `modo: borrador` con `ownerApproval: true`.
+El paso lo dice y para: el pedido espera ese sí (ver 9b.7). La regla es la misma del freno de pedidos hechos a mano
+(`scripts/lib/owner-approval.js`). Si el conector de la plataforma no sabe abrir en borrador, la capa no abre y contesta
+`rechazado`: abierto, entraría solo.
+
 - **Azure DevOps**: la misma secuencia de siempre (`~/.claude/tycon-harness/guides/integrations/ado-in-the-core.md`; reusa el pedido abierto de ese par de ramas o lo
   crea, fija el mensaje de merge «Merged PR N: asunto», prende el auto-completar sin aplastar y lo verifica releyendo
   el pedido). El modo es siempre `auto`: el servidor lo completa cuando sus políticas dan verde.
@@ -190,6 +197,7 @@ Con `ok: true`, el valor trae `id`, `url`, `modo`, `reused` (el pedido ya estaba
 | Resultado | Qué pasó | Qué sigue |
 |---|---|---|
 | `modo: auto` | el pedido entra solo cuando su control da verde | reportar y NO esperar: pasar al Step 10 |
+| `modo: borrador` (`ownerApproval: true`) | el repo entra sólo con el sí del dueño: el pedido quedó en borrador, sin auto-completar | reportar que espera el sí (abajo) y pasar al Step 10. **No se publica ni se le prende el auto-completar**: lo hace quien tiene el sí, después de darlo |
 | `modo: espera-y-mergea`, `merged: true` | GitHub: el control dio verde y el conector mergeó atado a la punta | verificar la versión y borrar la rama (abajo) |
 | `rechazado` | un control terminó en rojo, un conflicto, un merge que la plataforma rechazó, el freno de publicación, o un pedido que no se pudo abrir (ya hay uno de esa rama, no hay commits de diferencia) | no entra. `detail` dice la causa y, si el pedido quedó abierto, su número y su dirección: reportarlo con el enlace |
 | `no_medido` | el control no terminó en el tope | el pedido queda abierto. Volver a correr el 9b.5 lo reusa y vuelve a esperar: no se pierde nada |
@@ -205,6 +213,15 @@ Un «no pude preguntar» nunca es «está en verde».
 ✅ Pedido #<id> abierto — <url>
    <source> → <target>, auto-completar ON.
    Entra solo cuando el control dé verde. No hace falta que aprueben nada a mano.
+```
+
+**Con `modo: borrador`, reportar que espera el sí del dueño:**
+
+```
+⏸ Pedido #<id> abierto en borrador — <url>
+   <source> → <target>, sin auto-completar: este repo entra sólo con el sí del dueño.
+   Pasale el número a quien da el sí. Con el sí se publica con las banderas de cierre
+   (en Azure DevOps: --draft false --auto-complete true --squash false --delete-source-branch <true|false>).
 ```
 
 **Con `merged: true` (GitHub)**, traer la destino y comprobar que su número de versión subió:
@@ -266,7 +283,8 @@ mergeadas: decirlo en una línea.
   "platform": "azure | github | <la del campo repo del plan>",
   "pr_id": 123,
   "pr_url": "https://...",
-  "modo": "auto | espera-y-mergea",
+  "modo": "auto | espera-y-mergea | borrador",
+  "owner_approval": false,
   "merged": false,
   "reused_existing": false,
   "source_pushed_at": "<sha>"
