@@ -11,7 +11,9 @@
  *
  * T1 MyAssigned_Medido_ListaBlanca · T2 MyAssigned_NuncaElToken · T3 MyAssigned_Falla_NoEsCero ·
  * T4 MyAssigned_EnlaceSoloHttp · T11 Office_Asignados_CadaIntervalo · T12 Office_Asignados_TresMomentos ·
- * T13 Office_Asignados_PisoYEspera · T14 Office_Asignados_Apagado · T23 ProjectStories_AsignadaAVos
+ * T13 Office_Asignados_PisoYEspera · T14 Office_Asignados_Apagado · T23 ProjectStories_AsignadaAVos ·
+ * T29 ProjectStories_PedidoConElLectorDelArnes · T30 MyAssigned_DosEspaciosDeTrabajo_Recortada ·
+ * T31 MyAssigned_ApagadoNoSeSalteaConVariable
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -361,4 +363,57 @@ test('T23 ProjectStories_AsignadaAVos @story-8.343 @ac-19: «asignada a vos» si
   assert.strictEqual(MA().readMine(m.sdir, { env: m.env, home: m.home, tree: m.tree }), null);
   fs.writeFileSync(MA().fileOf(m.sdir), JSON.stringify({ ...mine, medido_en: new Date(Date.now() - 3600e3).toISOString() }));
   assert.strictEqual(MA().readMine(m.sdir, { env: m.env, home: m.home, tree: m.tree }).estado, 'medido');
+});
+
+// ── Regresiones del pase adversarial ─────────────────────────────────────────────────────────
+
+test('T29 ProjectStories_PedidoConElLectorDelArnes @story-8.343 @ac-19: TBD, null y ~ son «sin pedido», y vale el nombre viejo del campo', () => {
+  const historia = (campo) => PS().parseStory(`---\nstory: "1.2"\nstatus: ready-for-dev\n${campo}\n---\ncuerpo\n`, 'story-1.2.md').story;
+  for (const vacio of ['work_item: TBD', 'work_item: null', 'work_item: ~']) assert.strictEqual(historia(vacio).trabajo, null, vacio);
+  assert.strictEqual(historia('ado_work_item: 4571').trabajo, '4571', 'el nombre viejo del campo');
+  assert.strictEqual(historia('work_item: "A1b2"').trabajo, 'A1b2', 'entre comillas, tal cual');
+  const mine = { v: 1, estado: 'medido', motivo: null, plataforma: 'azure-devops', medido_en: new Date().toISOString(), recortado: false, pedidos: [{ id: '4571', proyecto: 'P' }] };
+  const cruce = PS().assignedMatcher(mine, 'azure-devops');
+  assert.strictEqual(cruce(historia('work_item: TBD'), { remoto: 'azure/org/p/r' }), null, 'sin pedido no dice «no»: como hoy');
+  assert.strictEqual(cruce(historia('ado_work_item: 4571'), { remoto: 'azure/org/p/r' }), 'yes', 'el campo viejo también cruza');
+});
+
+test('T30 MyAssigned_DosEspaciosDeTrabajo_Recortada @story-8.343 @ac-4 @ac-19: con carpetas de dos espacios se lee uno, y la lista va como recortada', async () => {
+  const m = maquina();
+  const repoA = tmp('mia-a-');
+  const repoB = tmp('mia-b-');
+  for (const [dir, org] of [[repoA, '111'], [repoB, '222']]) {
+    fs.mkdirSync(path.join(dir, '.tycon'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.tycon', 'work-items.yaml'), `platform: clickup\norg: "${org}"\n`);
+  }
+  const ps = PS();
+  const original = ps.sessionFolders;
+  try {
+    ps.sessionFolders = () => new Set([repoB, repoA]);
+    const p = plataforma([{ ok: true, value: [{ id: 'task111', titulo: 'del primero', estado: 'Open', asignado: 'ana', enlace: 'https://app.clickup.com/t/task111' }] }]);
+    const doc = await MA().refresh({ sdir: m.sdir, env: m.env, home: m.home, tree: m.tree, platform: p, now: Date.now() });
+    assert.strictEqual(p.pedidos.length, 1, 'una sola consulta');
+    assert.strictEqual(p.pedidos[0].args.repoDir, [repoA, repoB].sort()[0], 'la primera en orden');
+    assert.strictEqual(doc.estado, 'medido');
+    assert.strictEqual(doc.recortado, true, 'la del otro espacio no se leyó: no es la lista entera');
+    const cruce = ps.assignedMatcher({ ...doc, plataforma: 'clickup' }, 'clickup');
+    assert.strictEqual(cruce({ trabajo: 'task222' }, { remoto: 'clickup/x' }), null, 'no dice «no está asignada a vos»');
+    // con un solo espacio (o los dos iguales), la lista es entera
+    fs.writeFileSync(path.join(repoB, '.tycon', 'work-items.yaml'), 'platform: clickup\norg: "111"\n');
+    const entera = await MA().refresh({ sdir: m.sdir, env: m.env, home: m.home, tree: m.tree, platform: plataforma([{ ok: true, value: [] }]), now: Date.now() });
+    assert.strictEqual(entera.recortado, false);
+  } finally { ps.sessionFolders = original; }
+});
+
+test('T31 MyAssigned_ApagadoNoSeSalteaConVariable @story-8.343 @ac-11: TYCON_PROFILE no prende lo que el perfil del árbol apagó', () => {
+  for (const valor of ['0', '/no/existe/team-profile.json']) {
+    const m = maquina({ perfil: { assigned: { live: 'off' } }, more: { TYCON_PROFILE: valor } });
+    const s = MA().liveSwitch({ env: m.env, home: m.home, tree: m.tree });
+    assert.strictEqual(s.on, false, `TYCON_PROFILE=${valor}`);
+    assert.match(s.porque, /perfil del equipo/);
+  }
+  const roto = maquina();
+  fs.writeFileSync(path.join(roto.tree, 'team-profile.json'), '{ no es json');
+  assert.strictEqual(MA().liveSwitch({ env: { ...roto.env, TYCON_PROFILE: '0' }, home: roto.home, tree: roto.tree }).on, false, 'un perfil del árbol que no se lee: apagado');
+  assert.strictEqual(MA().liveSwitch(maquina()).on, true, 'sin perfil, prendido como antes');
 });

@@ -11,7 +11,8 @@
  *
  * T15 SiteLink_Asignados_SoloSiElSitioLoAnuncia · T16 SiteLink_Asignados_Recorte64KB · T17 LiveHub_Asignados_PersonaDeLaClave ·
  * T18 LiveHub_Asignados_MaquinaReasignada · T19 Site_Asignados_SoloLaPersona · T20 LiveHub_Asignados_TopeYHora ·
- * T21 Site_Asignados_GanaLoMasNuevo · T24 Config_Assigned_SeccionNueva · T25 SinLaPieza_ComoHoy
+ * T21 Site_Asignados_GanaLoMasNuevo · T24 Config_Assigned_SeccionNueva · T25 SinLaPieza_ComoHoy ·
+ * T26 SiteLink_Asignados_CuentaYEnlaceIntactos · T27 Site_Asignados_FallaSinPlataforma · T28 LiveHub_Asignados_FallaNoBorraLaBuena
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -408,5 +409,67 @@ test('T25 SinLaPieza_ComoHoy @story-8.343 @ac-22: sin listas en vivo el Inicio e
   try {
     const html = await inicioDe(h, A);
     assert.ok(html.includes('DE-LA-NOCHE-AZURE') && html.includes(t('es', 'inicio.asignadoAtraso')));
+  } finally { await h.cerrar(); }
+});
+
+// ── Regresiones del pase adversarial ─────────────────────────────────────────────────────────
+
+test('T26 SiteLink_Asignados_CuentaYEnlaceIntactos @story-8.343 @ac-1 @ac-18: el correo de la cuenta y una dirección de un repo «home» llegan al sitio tal cual', () => {
+  const ids = { todas: new Set([A]), conAlias: false };
+  const ahora = Date.parse(`${HOY}T15:00:00Z`);
+  const porLaMaquina = (asignado, enlace) => {
+    const d = JSON.parse(SL.fitAsignados(vivo([fila('9', 'VIVA', { asignado, enlace })], { medido_en: `${HOY}T14:55:00.000Z` }), os.homedir())).datos;
+    const r = require(path.join(H.SITE, 'live-hub.js')).limpiarAsignados(d);
+    assert.strictEqual(r.ok, true);
+    return r.datos;
+  };
+  // las direcciones se arman al correr: escritas enteras, el freno de publicación las toma por rutas de una máquina
+  const issue = (dueno, repo, n) => ['https://github.com', dueno, repo, 'issues', n].join('/');
+  const repoHome = issue('acme', 'home', '77');
+  const duenoUsers = issue('Users', 'app', '78');
+  // la cuenta propia (un correo) no se tapa: la página no avisa de «otra cuenta»
+  const propia = porLaMaquina(A, repoHome);
+  assert.strictEqual(propia.pedidos[0].asignado, A, 'el correo viaja tal cual');
+  assert.strictEqual(propia.pedidos[0].enlace, repoHome, 'un repo llamado home no parte la dirección');
+  assert.deepStrictEqual(access.juntarAsignados({ noche: NOCHE, vivas: [propia], identidades: ids, ahora }).cuentas, []);
+  // una cuenta ajena sí se nota
+  const ajena = porLaMaquina('bob@otra.example', duenoUsers);
+  assert.strictEqual(ajena.pedidos[0].enlace, duenoUsers, 'un dueño llamado Users tampoco');
+  assert.deepStrictEqual(access.juntarAsignados({ noche: NOCHE, vivas: [ajena], identidades: ids, ahora }).cuentas, ['bob@otra.example']);
+  // lo que no es un correo se sigue saneando, y una dirección con usuario y clave o que no es web no viaja
+  const token = `ghp_${'x'.repeat(36)}`;
+  const conClave = porLaMaquina(`token=${token}`, 'https://user:pass@example.test/x');
+  assert.ok(!conClave.pedidos[0].asignado.includes(token), 'un secreto en la cuenta se tapa');
+  assert.strictEqual(conClave.pedidos[0].enlace, null, 'sin usuario ni clave');
+  assert.strictEqual(porLaMaquina(A, 'file:///etc/passwd').pedidos[0].enlace, null, 'sólo http y https');
+});
+
+test('T27 Site_Asignados_FallaSinPlataforma @story-8.343 @ac-18: una máquina que no pudo elegir su plataforma dice «no pudo leer»', () => {
+  const ids = { todas: new Set([A]), conAlias: false };
+  const ahora = Date.parse(`${HOY}T15:00:00Z`);
+  const falla = { v: 1, estado: 'no_medido', motivo: 'sin_plataforma', plataforma: null, medido_en: `${HOY}T14:50:00.000Z`, recortado: false };
+  const j = access.juntarAsignados({ noche: NOCHE, vivas: [falla], identidades: ids, ahora });
+  assert.deepStrictEqual(j.fallas.map((f) => [f.plataforma, f.motivo]), [[null, 'sin_plataforma']]);
+  assert.deepStrictEqual(j.lista.map((x) => x.titulo).sort(), ['DE-LA-NOCHE-AZURE', 'DE-LA-NOCHE-GITHUB'], 'no reemplaza nada');
+  // una lista leída después de la falla la deja atrás
+  const despues = access.juntarAsignados({ noche: NOCHE, vivas: [falla, vivo([fila('9', 'VIVA')], { medido_en: `${HOY}T14:55:00.000Z` })], identidades: ids, ahora });
+  assert.deepStrictEqual(despues.fallas, []);
+});
+
+test('T28 LiveHub_Asignados_FallaNoBorraLaBuena @story-8.343 @ac-18: la falla de la misma máquina no borra su última lista buena', async () => {
+  const reloj = { t: Date.parse(`${HOY}T14:00:00Z`) };
+  const h = await montar({ reloj });
+  try {
+    const ma = await maquina(h, par(), 'maquina-a');
+    ma.mandar(vivo([fila(5, 'HOY-NUEVO')], { medido_en: new Date(reloj.t).toISOString() }));
+    await hasta(() => guardadas(h, A).length === 1, 3000, 'la lista buena');
+    reloj.t += 31000;
+    ma.mandar({ v: 1, estado: 'no_medido', motivo: 'red', plataforma: 'azure-devops', medido_en: new Date(reloj.t).toISOString(), recortado: false });
+    await hasta(() => guardadas(h, A).some((g) => g.estado === 'no_medido'), 3000, 'la falla');
+    const g = guardadas(h, A);
+    assert.deepStrictEqual(g.map((x) => x.estado), ['medido', 'no_medido'], 'las dos: la buena y la falla');
+    const j = access.juntarAsignados({ noche: NOCHE, vivas: g, identidades: { todas: new Set([A]), conAlias: false }, ahora: reloj.t });
+    assert.ok(j.lista.some((x) => x.titulo === 'HOY-NUEVO'), 'se ve la última buena, no la de la noche');
+    assert.deepStrictEqual(j.fallas.map((f) => f.motivo), ['red']);
   } finally { await h.cerrar(); }
 });

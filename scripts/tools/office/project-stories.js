@@ -44,6 +44,8 @@ const swb = () => require(path.join(ROOT, 'skills', 'tycon-create-story', 'scrip
 const STATES = require(path.join(ROOT, 'scripts', 'metrics', 'states.json'));
 const wip = () => require(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js'));
 const evidence = () => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'evidence-config.js'));
+// el id del pedido de trabajo de un frontmatter, o null; sin el lector (una copia vieja), sin pedido: el cruce queda como hoy
+const workItemId = (fm) => { try { return require(path.join(ROOT, 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(`---${fm}\n---`); } catch { return null; } };
 
 const WORK_DAYS = 7;
 const DAY_MS = 24 * 3600e3;
@@ -290,7 +292,8 @@ function parseStory(text, archivo) {
   const pausa = pausedDate(fm);
   const abierta = { id: numero, archivo, estado, ...(pausa ? { pausa } : {}) };
   if (!ENTER.has(estado)) return { out: true, id: numero, estado, abierta, dependsOn: dependsList(fm) };
-  const story = { id: numero, archivo, titulo: scalar(fm, 'title'), estado, prioridad: scalar(fm, 'priority'), trabajo: scalar(fm, 'work_item') };
+  // el pedido de trabajo con el lector del arnés: `TBD`, `null` y `~` son «sin pedido», y vale el nombre viejo del campo
+  const story = { id: numero, archivo, titulo: scalar(fm, 'title'), estado, prioridad: scalar(fm, 'priority'), trabajo: workItemId(fm) };
   if (pausa) story.pausa = pausa;
   return { story, dependsOn: dependsList(fm), abierta };
 }

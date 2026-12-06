@@ -379,6 +379,13 @@ function juntarAsignados({ noche, vivas, identidades = null } = {}) {
     origenes.push({ tipo: 'maquina', plataforma: P, medido_en: mejor.medido_en });
     for (const f of filas) if (f.asignado && identidades && identidades.todas && !identidades.todas.has(norm(f.asignado))) cuentas.add(f.asignado);
   }
+  // una máquina que ni siquiera pudo elegir su plataforma (sin conector, sin plataforma elegida) manda la falla sin
+  // `plataforma`: no reemplaza nada, pero la línea de «no pudo leer» se dice igual, si es posterior a toda lista leída
+  const ultimaMedida = Math.max(-Infinity, ...vs.filter((v) => v.estado === 'medido').map((v) => cuando(v.medido_en) ?? -Infinity));
+  const sinPlataforma = (Array.isArray(vivas) ? vivas : [])
+    .filter((v) => isObject(v) && !(typeof v.plataforma === 'string' && v.plataforma) && v.estado === 'no_medido' && (cuando(v.medido_en) ?? -Infinity) > ultimaMedida)
+    .sort((a, b) => cuando(b.medido_en) - cuando(a.medido_en))[0];
+  if (sinPlataforma) fallas.push({ plataforma: null, medido_en: sinPlataforma.medido_en, motivo: sinPlataforma.motivo || 'no_medido' });
   if (lista.some((x) => x.origen === 'noche')) origenes.push({ tipo: 'noche', fecha: n.fecha || null, momento: n.momento || null });
   const estado = nocheMedida || usadas ? 'medido' : 'no_medido';
   return {

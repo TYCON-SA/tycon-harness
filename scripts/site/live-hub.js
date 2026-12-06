@@ -30,7 +30,7 @@
  */
 const crypto = require('crypto');
 const { WebSocketServer } = require('../tools/office/vendor/ws');
-const { FIELDS, CHARLA, ASIGNADOS, ASSIGNED_MAX, CAPABILITIES, CLOSE, TEXT_MAX, CHARLA_TEXT_MAX, MAX_MESSAGE_BYTES, MESSAGES, signedText, fingerprintOf, validHour } = require('../tools/office/fields.js');
+const { FIELDS, CHARLA, ASIGNADOS, ASSIGNED_MAX, LINK_MAX, CAPABILITIES, CLOSE, TEXT_MAX, CHARLA_TEXT_MAX, MAX_MESSAGE_BYTES, MESSAGES, signedText, fingerprintOf, validHour } = require('../tools/office/fields.js');
 const access = require('./access.js');
 const session = require('./session.js');
 const TABLES = require('../tools/office/tables.js');
@@ -176,7 +176,10 @@ function valorSegun(spec, value, donde, desconocidos) {
   if (value === null) return null;
   switch (spec.form) {
     case 'text':
+    case 'account':
     case 'action': return typeof value === 'string' && value.length <= TEXT_MAX ? value : MALA;
+    // la dirección de un pedido: una que no es web no tira el mensaje entero, se saca (como antes, `enlaceWeb`)
+    case 'link': return typeof value === 'string' && value.length <= LINK_MAX ? enlaceWeb(value) : null;
     case 'longText': return typeof value === 'string' && value.length <= CHARLA_TEXT_MAX ? value : MALA;
     case 'byName': {
       if (typeof value !== 'object' || Array.isArray(value)) return MALA;
@@ -624,7 +627,12 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
     // una hora del futuro (un reloj adelantado) no puede hacerla ganarle a la noche: se baja a la de recepción
     const medido = Date.parse(datos.medido_en);
     datos.medido_en = new Date(Number.isFinite(medido) && medido <= t ? medido : t).toISOString();
-    asignadas.set(conn.id, { persona: String(m.person).trim().toLowerCase(), datos, recibido: t, avisado: false });
+    const persona = String(m.person).trim().toLowerCase();
+    // una lectura que falló no borra la última buena de la misma máquina y la misma persona: se guardan las dos, y la
+    // página muestra la buena con la línea de la falla (AC 18)
+    const buena = datos.estado === 'medido' ? null
+      : previa && previa.persona === persona ? (previa.datos.estado === 'medido' ? previa.datos : previa.buena || null) : null;
+    asignadas.set(conn.id, { persona, datos, buena, recibido: t, avisado: false });
     const n = Array.isArray(datos.pedidos) ? datos.pedidos.length : 0;
     log(`oficinas: asignados de ${conn.id}: ${n} ${n === 1 ? 'pedido' : 'pedidos'}, ${datos.estado}`);
     return undefined;
@@ -645,6 +653,7 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
       const m = reglas.maquina(id);
       const persona = m && m.person ? String(m.person).trim().toLowerCase() : null;
       if (m.estado !== 'confirmada' || !persona || persona !== a.persona || !suyos.has(persona)) continue;
+      if (a.buena) out.push(JSON.parse(JSON.stringify(a.buena)));
       out.push(JSON.parse(JSON.stringify(a.datos)));
     }
     return out;

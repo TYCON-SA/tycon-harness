@@ -60,6 +60,14 @@ function liveSwitch({ env = process.env, home = os.homedir(), tree } = {}) {
   if (String(env.TYCON_ASSIGNED_LIVE || '').trim() === '0') return { on: false, porque: 'TYCON_ASSIGNED_LIVE=0 en esta máquina' };
   const C = config();
   const arnes = treeOf(env, tree);
+  // el apagado de la organización se lee también del perfil del árbol del arnés, sin TYCON_PROFILE: una variable de la
+  // máquina (TYCON_PROFILE=0, u otro archivo) no puede prenderlo donde la organización lo apagó (AC 11)
+  const delArbol = C.perfilDelArbol(arnes);
+  let docArbol = null;
+  try { docArbol = JSON.parse(fs.readFileSync(delArbol.ruta, 'utf8')); } catch (e) {
+    if (e && e.code !== 'ENOENT') return { on: false, porque: 'el perfil del equipo no se pudo leer' };
+  }
+  if (docArbol && docArbol.assigned && typeof docArbol.assigned === 'object' && docArbol.assigned.live === 'off') return { on: false, porque: 'assigned.live: off en el perfil del equipo' };
   const perfil = C.leerPerfil({ arnes, home, env });
   if (perfil.estado === 'roto') return { on: false, porque: 'el perfil del equipo no se pudo leer' };
   if (perfil.entradas.some((e) => e.ruta === 'assigned.live' && e.valor === 'off')) return { on: false, porque: 'assigned.live: off en el perfil del equipo' };
@@ -148,11 +156,21 @@ function forSite(doc) {
   return rest;
 }
 
-/** La carpeta de trabajo reciente de la persona con `.tycon/work-items.yaml` (la que lee algún conector), o null. */
+/**
+ * La carpeta de trabajo reciente de la persona con `.tycon/work-items.yaml` (la que lee algún conector): `{ dir, varios }`.
+ * `dir` es la primera en orden, o null. `varios` es true si hay otras con un work-items.yaml distinto (otro espacio de
+ * trabajo u otra organización): la consulta lee sólo el de `dir`, así que la lista puede estar incompleta.
+ */
 function workRepo(home, now) {
   let folders = [];
-  try { folders = [...require('./project-stories.js').sessionFolders(home, now - WORK_DAYS * 24 * 3600 * 1000)]; } catch { return null; }
-  return folders.filter((f) => { try { return fs.statSync(path.join(f, '.tycon', 'work-items.yaml')).isFile(); } catch { return false; } }).sort()[0] || null;
+  try { folders = [...require('./project-stories.js').sessionFolders(home, now - WORK_DAYS * 24 * 3600 * 1000)]; } catch { return { dir: null, varios: false }; }
+  const conArchivo = [];
+  for (const f of folders) {
+    try { conArchivo.push({ f, texto: fs.readFileSync(path.join(f, '.tycon', 'work-items.yaml'), 'utf8').trim() }); } catch { /* sin el archivo */ }
+  }
+  conArchivo.sort((a, b) => (a.f < b.f ? -1 : a.f > b.f ? 1 : 0));
+  if (!conArchivo.length) return { dir: null, varios: false };
+  return { dir: conArchivo[0].f, varios: new Set(conArchivo.map((x) => x.texto)).size > 1 };
 }
 
 function write(sdir, doc) {
@@ -177,9 +195,10 @@ async function refresh({ sdir = stateDir(os.homedir()), env = process.env, home 
   const plat = platform || { choose: (op) => P.choose(op, opts), run: (op, args) => P.run(op, args, opts) };
   const c = plat.choose('assigned.list');
   const plataforma = c && c.ok && c.value ? String(c.value.connector) : null;
+  const trabajo = workRepo(home, now);
   let r;
   try {
-    r = c && c.ok ? await plat.run('assigned.list', { mine: true, repoDir: workRepo(home, now) || undefined }) : c;
+    r = c && c.ok ? await plat.run('assigned.list', { mine: true, repoDir: trabajo.dir || undefined }) : c;
   } catch (e) {
     r = { ok: false, reason: 'no_medido', detail: `la lectura falló: ${(e && e.message) || e}` };
   }
@@ -188,7 +207,9 @@ async function refresh({ sdir = stateDir(os.homedir()), env = process.env, home 
   let doc;
   if (r && r.ok === true && Array.isArray(r.value)) {
     const { pedidos, recortado } = normalize(r.value);
-    doc = { v: 1, estado: 'medido', motivo: null, plataforma, medido_en, recortado, pedidos };
+    // con carpetas de dos espacios de trabajo se leyó uno solo: la lista va como recortada, así no reemplaza la de la
+    // noche ni dice «no está asignada a vos»
+    doc = { v: 1, estado: 'medido', motivo: null, plataforma, medido_en, recortado: recortado || trabajo.varios, pedidos };
   } else {
     const motivo = r && r.ok === false && REASONS.includes(r.reason) ? r.reason : 'no_medido';
     const nota = P.limpiar(r && r.ok === false ? r.detail : 'la plataforma no contestó una lista') || null;
