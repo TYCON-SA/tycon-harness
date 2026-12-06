@@ -779,8 +779,10 @@ propio pedido y no pide revisores; lo de riesgo alto que la rama cambió, sí.
 firma `adhoc-lane:ci-rojo`. La aprueba el dueño, o vos si el perfil la tiene en `delegated_signing`; por delegación le
 llega al dueño una línea con el pedido, el control y los archivos. Abre sólo sobre el pedido en rojo de esa sesión, con
 la punta en el commit que dio rojo, hasta 3 archivos del repo del pedido (pruebas incluidas), sin lo sensible, sin la
-compilación ni la carpeta `.tycon/` del repo, y con el control que falló declarado para correr en local (sin él, va por
-el camino corto de siempre). La ventana dice si la lista toca una ruta de riesgo alto. No pide plan, revisores ni pase:
+compilación ni la carpeta `.tycon/` del repo, sin ninguna ruta de riesgo alto (la misma lista que frena la delegación:
+migraciones y `.sql`, claves, autorización, pagos, producción, instalador y ganchos; ni con el click de una persona: va
+por el camino corto común, con revisores y pase), y con el control que falló declarado para correr en local (sin él, va
+por el camino corto de siempre). No pide plan, revisores ni pase:
 antes de guardar corren otra vez todos los controles de CI que el repo declara en local, y las pruebas tocadas. Un
 arreglo común y el del rojo no se mezclan: se cierra uno y se abre el otro. Después de empujar, `marker.js adhoc
 ci-wait` espera la compilación y, con verde, cierra el arreglo.
