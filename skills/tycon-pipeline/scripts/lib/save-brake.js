@@ -2058,7 +2058,12 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
     }
     return { texto: textoFaltanLasPruebas({ porque, archivos: enRepo, comando, repo: nombre }) };
   };
-  const porqueDe = (p) => (!p ? 'no hay una corrida de pruebas' : p.codigo !== 0 ? `la última corrida salió con ${p.codigo}` : 'el código cambió después de la última corrida');
+  // una corrida que salió 0 sin correr ninguna prueba no es verde (@story-9.3); si no se sabe cuántas, sigue como antes
+  const { cuantasPruebas } = require('./zero-tests.js');
+  const sinPruebas = (p) => !!p && p.codigo === 0 && cuantasPruebas(p.salida, p.comando) === 0;
+  const verde = (p, huella) => !!p && p.codigo === 0 && !sinPruebas(p) && p.huella === huella && base.huellaCompleta(huella);
+  const porqueDe = (p) => (!p ? 'no hay una corrida de pruebas' : p.codigo !== 0 ? `la última corrida salió con ${p.codigo}`
+    : sinPruebas(p) ? 'la última ejecución no corrió ninguna prueba (sin pruebas no es verde): no hay pruebas' : 'el código cambió después de la última corrida');
   // un carril de varios repos (la misma cuenta que `adhoc test --repo`: todos los repos del carril) pide una corrida en
   // verde por cada repo con código, con `--repo`: la general no cuenta, porque corre en la carpeta de la sesión
   const delCarril = base.reposDelCarril(a);
@@ -2069,7 +2074,7 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
       const huella = base.huellaDelCarril(a, m, { repo });
       const clave = Object.keys(corridas).find((k) => base.mismoRepo(k, repo));
       const p = clave ? corridas[clave] : null;
-      if (p && p.codigo === 0 && p.huella === huella && base.huellaCompleta(huella)) continue;
+      if (verde(p, huella)) continue;
       const nombre = path.basename(require('./repo-group.js').checkoutPrincipal(repo) || repo);
       return frenar(porqueDe(p), archivos.filter((f) => f.startsWith(repo + path.sep)), p && p.comando, nombre);
     }
@@ -2077,7 +2082,7 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
   }
   const huella = base.huellaDelCarril(a, m);
   const p = a.pruebas;
-  if (p && p.codigo === 0 && p.huella === huella && base.huellaCompleta(huella)) return null;
+  if (verde(p, huella)) return null;
   return frenar(porqueDe(p), archivos, p && p.comando, null);
 }
 
@@ -2290,7 +2295,8 @@ function frenoDeDatos(a, sid, home, repos, { sinSeguir = false, cargar, medir, r
     return { texto: `🔒 GUARDAR: no pude medir si este camino corto cambia de dónde sale un dato o quién lo ve (${r.fallas[0]}). Sin medir no guarda: arreglá eso y repetí el comando.` };
   }
   for (const m of r.avisos) avisar(m);
-  const fuertes = r.hallazgos.filter((h) => h.strength === 'strong');
+  // las señales primero y después «sin detector», de todos los repos: el mensaje nombra la señal si hay una
+  const fuertes = [...r.hallazgos.filter((h) => h.strength === 'strong' && h.id !== ss.SIN_DETECTOR), ...r.hallazgos.filter((h) => h.strength === 'strong' && h.id === ss.SIN_DETECTOR)];
   const debiles = r.hallazgos.filter((h) => h.strength !== 'strong');
   const mostrar = debiles.length ? `Aviso: el nombre de ${[...new Set(debiles.map((h) => h.file))].slice(0, 3).join(', ')} habla de roles o permisos; mirá que el cambio no toque quién ve qué.` : null;
   if (!fuertes.length) return mostrar ? { mostrar } : null;
@@ -2304,6 +2310,15 @@ function frenoDeDatos(a, sid, home, repos, { sinSeguir = false, cargar, medir, r
   io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto que cambia de dónde sale un dato o quién lo ve: ${ss.descripcion(fuertes[0])}`, huella });
   const marker = require('./story-gate.js').MARKER_JS;
   const mas = fuertes.length > 1 ? `; y ${fuertes.length - 1} más` : '';
+  // sin detector para esa tecnología (@story-9.3): no se sabe si toca datos, y sin medir decide una persona
+  if (fuertes[0].id === ss.SIN_DETECTOR) {
+    return { huella, texto: [
+      `🔴 No guardo: no tengo cómo medir si esto cambia de dónde sale un dato o quién lo ve (${ss.descripcion(fuertes[0])}${mas}).`,
+      '   Ningún paquete activo trae un detector para esa tecnología: no medido no es limpio. Si toca quién ve qué dato, va por historia.',
+      '   Si no lo toca, lo decide una persona con un click: pedíselo a la coordinadora con',
+      `   node ${marker} adhoc allow-data-change --changed "<qué cambió, en una frase>" --recommends <pasar|historia|descartar> --why "<por qué>"`,
+    ].join('\n') };
+  }
   return { huella, texto: [
     `🔴 No guardo: esto cambia de dónde sale un dato o quién lo ve (${ss.descripcion(fuertes[0])}${mas}).`,
     `   Eso no es camino corto: va por historia, aunque sea corta. Ante la duda, historia.${a.datos === 'sin-cambio' ? ` Abriste el carril y declaraste que no («datos: sin-cambio»), y el cambio trae ${fuertes[0].says}.` : ''}`,

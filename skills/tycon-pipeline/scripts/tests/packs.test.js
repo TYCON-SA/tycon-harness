@@ -1234,12 +1234,15 @@ test('T23 Packs_ShortPathSignals_EnElVocabularioYEnElLector @story-8.196 @ac-15'
   assert.match(require('../lib/source-signals.js').validarSenales(malformada.paquetes[0].senales, 'prueba').avisos.join('\n'), /no es una lista/);
 });
 
-test('T18 Pack_Bizuit_SenalesValidas @story-8.196 @ac-6 @ac-15', (t) => {
+// en el árbol armado (el público con la capa del equipo encima), las cuatro señales de datos de `bizuit` y la de las
+// migraciones; en la copia pública sola, el paquete no está y se dice
+test('T18 Pack_Bizuit_SenalesValidas @story-8.196 @ac-6 @ac-15 @story-9.3 @ac-3', (t) => {
   const archivo = path.join(PACKS_REALES, 'bizuit', 'pack.json');
   if (!fs.existsSync(archivo)) { t.skip(`NO MEDIDO: el paquete del stack no está en ${PACKS_REALES} (${SKIP_PUBLIC || 'copia sin el paquete'}); se mide en el repo del equipo`); return; }
   const json = JSON.parse(fs.readFileSync(archivo, 'utf8'));
   const v = require('../lib/source-signals.js').validarSenales(json.shortPathSignals, 'bizuit');
   assert.deepEqual(v.avisos, []);
-  assert.deepEqual(v.validas.map((s) => s.id).sort(), ['autorizacion', 'proceso', 'rol-en-pantalla']);
+  assert.deepEqual(v.validas.filter((s) => s.id !== 'migracion-destructiva').map((s) => s.id).sort(), ['autorizacion', 'filtro-sql', 'proceso', 'rol-en-pantalla']);
+  assert.ok(v.validas.some((s) => s.id === 'migracion-destructiva'), 'la señal de las migraciones que borran datos');
   assert.ok(v.validas.every((s) => s.strength === 'strong'));
 });

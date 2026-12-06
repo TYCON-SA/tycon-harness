@@ -1,0 +1,43 @@
+{
+  "__doc": "B1 Banco_CaminoCortoSinDetector_NoGuarda @story-9.3 @ac-4. Un camino corto toca un .java en un producto cuyo único paquete (de juguete, acme) trae una señal para .ts: ningún detector cubre .java. El freno de guardar no guarda: «no medido» no es limpio, y lo decide una persona con un click (allow-data-change), como una señal fuerte.",
+  "hooks": [
+    {
+      "hook": "on-pre-commit.js",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-pre-commit.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "camino-corto-sin-detector-de-datos-no-guarda",
+          "type": "must-block",
+          "_por_que": "el arreglo toca un .java y ningún paquete activo trae un detector de quién ve qué dato para .java: no medido no es limpio, y lo decide una persona.",
+          "env": {
+            "TYCON_PACKS_DIR": "${FIXTURE}/.senales",
+            "TYCON_PACKS_DEFAULT": "all"
+          },
+          "setup": [
+            "git init -q -b main . && mkdir -p src && printf 'class Cliente {}\\n' > src/Cliente.java && printf '.senales/\\n' > .gitignore && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b arreglo",
+            "mkdir -p .senales/acme/agents && printf -- '---\\nname: rev-acme\\n---\\n# rev-acme\\n' > .senales/acme/agents/rev-acme.md && printf '%s' '{\"name\":\"acme\",\"description\":\"señales del banco\",\"reviewers\":[{\"agent\":\"rev-acme\",\"group\":\"base\",\"when\":{\"detection\":\"csModified\"},\"surface\":{\"paths\":[\"**/*.cs\"]},\"depth\":\"lean\",\"prefixes\":[\"ACM\"]}],\"shortPathSignals\":[{\"id\":\"proceso\",\"strength\":\"strong\",\"files\":[\"**/*.ts\"],\"pattern\":\"\\\\.process\\\\.\\\\w+\\\\(|processName\\\\s*:\",\"says\":\"una llamada a un proceso\"}]}' > .senales/acme/pack.json",
+            "printf 'class Cliente { String nombre; }\\n' > src/Cliente.java && git add src/Cliente.java",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; R=$(pwd -P); T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el nombre del cliente\",\"maxFiles\":5,\"datos\":\"sin-cambio\",\"files\":[\"%s/src/Cliente.java\"],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$R\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-sin-detector.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-sin-detector\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+          ],
+          "stdin": {
+            "session_id": "bench-sin-detector",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m 'fix: el botón'"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "no tengo cómo medir si esto cambia de dónde sale un dato o quién lo ve",
+              "no tengo detector de quién ve qué dato para \\.java, src/Cliente\\.java",
+              "adhoc allow-data-change"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -11,10 +11,12 @@
           "id": "camino-corto-topes-carril-sin-numero-frena-con-el-tope-que-rige",
           "type": "must-block",
           "_por_que": "un carril sin número legible con nueve archivos de implementación: se mide con el tope que rige (8 sin perfil) y el mensaje lo nombra.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b arreglo",
             "mkdir -p src && for i in 1 2 3 4 5 6 7 8 9; do echo x > src/a$i.js; done && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm nueve",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-topes.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-topes\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-topes.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-topes\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": { "session_id": "bench-topes", "tool_name": "Bash", "tool_input": { "command": "git commit -m 'feat: x'" } },
           "expect": { "exit": 2, "stderr_re": ["PASÓ EL TOPE", "cupo 8\\b"] }
@@ -23,10 +25,12 @@
           "id": "camino-corto-topes-carril-sin-numero-dentro-del-tope-calla",
           "type": "must-stay-quiet",
           "_por_que": "el mismo carril sin número con ocho archivos: entra en el tope que rige y el commit pasa sin pregunta (la persona aprueba el pedido).",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b arreglo",
             "mkdir -p src && for i in 1 2 3 4 5 6 7 8; do echo x > src/a$i.js; done && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm ocho",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-topes.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-topes\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-topes.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-topes\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": { "session_id": "bench-topes", "tool_name": "Bash", "tool_input": { "command": "git commit -m 'feat: x'" } },
           "expect": { "stdout_not_re": ["permissionDecision", "PASÓ EL TOPE"], "stderr_not_re": ["PASÓ EL TOPE"] }
@@ -35,10 +39,12 @@
           "id": "camino-corto-topes-carril-con-su-numero-lo-conserva",
           "type": "must-stay-quiet",
           "_por_que": "un carril abierto con su número (10, elegido por la persona) y nueve archivos: termina con su número aunque el tope que rige sea otro.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b arreglo",
             "mkdir -p src && for i in 1 2 3 4 5 6 7 8 9; do echo x > src/a$i.js; done && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm nueve",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"maxFiles\":10,\"sobreCupo\":true,\"cupoPedido\":10,\"eligio\":\"persona\",\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-topes.json\"; printf '{\"name\":\"adhoc-lane:sobre-cupo-signed\",\"status\":\"ok\",\"destino\":\"bench-topes\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"maxFiles\":10,\"sobreCupo\":true,\"cupoPedido\":10,\"eligio\":\"persona\",\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-topes.json\"; printf '{\"name\":\"adhoc-lane:sobre-cupo-signed\",\"status\":\"ok\",\"destino\":\"bench-topes\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": { "session_id": "bench-topes", "tool_name": "Bash", "tool_input": { "command": "git commit -m 'feat: x'" } },
           "expect": { "stdout_not_re": ["permissionDecision", "PASÓ EL TOPE"], "stderr_not_re": ["PASÓ EL TOPE"] }

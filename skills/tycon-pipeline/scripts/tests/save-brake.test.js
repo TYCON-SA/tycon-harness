@@ -23,6 +23,8 @@ const SCRIPTS = path.join(__dirname, '..');
 // el árbol, el freno de paquetes frena todo lo que esta suite lanza. La suite fija el valor del perfil del equipo, en
 // este proceso y en todo lo que lanza (antes de SIN_SESION, que copia el entorno al cargar).
 process.env.TYCON_PACKS_DEFAULT = 'all';
+// el escenario tiene el paquete que cubre su código de juguete: sin él, el freno de datos lo da por «no medido»
+require('./lib/core-signals-pack.js').instalar();
 // El gancho y el tope de los que corren de a varios (`ganchos`). Las dos variables son sólo para
 // save-brake-hook-cap.test.js, que prueba el tope con un gancho de juguete que no termina.
 const HOOK = process.env.TYCON_SAVE_BRAKE_TEST_HOOK || path.join(SCRIPTS, 'on-pre-commit.js');
