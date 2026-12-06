@@ -285,19 +285,58 @@ const COORDINACION = path.join(__dirname, '..', 'tools', 'coordination.js');
 const real = (ruta) => { try { return fs.realpathSync(ruta); } catch (_) { return null; } };
 
 /**
- * ¿El comando de una consola de fondo es exactamente el despertador de la coordinadora? `node <coordination.js> owner-wait`,
- * con el coordination.js de este arnés, sin nada más en la línea: ni otra palabra, ni otro comando, ni redirecciones, ni
- * nada armado. Es la única consola de fondo que no le quita el click al dueño: la coordinadora la tiene viva siempre.
+ * Las palabras de una consola de fondo, si son un solo comando a la vista: un tramo, todas literales, sin redirecciones,
+ * sin nada armado ni un fin de línea (un CR de Windows dentro del comando lo vuelve otro argumento). null si no.
  */
-function esOwnerWait(comando) {
+function palabrasALaVista(comando) {
+  if (/[\r\n]/.test(String(comando))) return null;
   let t;
-  try { t = markerCommand().tramos(String(comando), 'bash'); } catch (_) { return false; }
-  if (t.abierta || t.subs.length || t.tramos.length !== 1 || t.tramos[0].heredocs.length) return false;
-  const w = t.tramos[0].palabras;
-  if (w.length !== 3 || w.some((x) => !x.literal || /^\d*[<>&|]/.test(x.texto) || /[\r\n]/.test(x.texto))) return false;
-  if (!NODES.has(base(w[0].texto)) || w[2].texto !== 'owner-wait' || !path.isAbsolute(w[1].texto)) return false;
-  const propio = real(COORDINACION);
-  return propio !== null && real(w[1].texto) === propio;
+  try { t = markerCommand().tramos(String(comando), 'bash'); } catch (_) { return null; }
+  if (t.abierta || t.subs.length || t.tramos.length !== 1 || t.tramos[0].heredocs.length) return null;
+  const p = t.tramos[0].palabras;
+  if (p.some((x) => !x.literal || /^\d*[<>&|]/.test(x.texto) || /[\r\n]/.test(x.texto))) return null;
+  return p.map((x) => x.texto);
+}
+
+/** `node` o `nodejs`, también con `.exe` (Windows). */
+const esNode = (w) => NODES.has(base(w).replace(/\.exe$/, ''));
+
+/**
+ * ¿La palabra es la ruta del coordination.js de este arnés? Absoluta, o con `~/` (la consola la abre en la carpeta
+ * personal, `casa`). En Windows además con letra de unidad y cualquier barra, o al estilo de Git Bash (`/c/…`). Se compara
+ * por la ruta real; `real` y `propio` se pasan en las pruebas (en otra plataforma no hay cómo resolver una ruta de Windows).
+ */
+function esCoordinacionPropia(palabra, { casa, plataforma = process.platform, real: resolver = real, propio = real(COORDINACION) } = {}) {
+  if (!propio || typeof palabra !== 'string' || !palabra) return false;
+  const win = plataforma === 'win32';
+  const P = win ? path.win32 : path.posix;
+  let ruta = palabra;
+  if (ruta.startsWith('~/')) {
+    if (!casa) return false;
+    ruta = P.join(casa, ruta.slice(2));
+  } else if (win && /^\/[a-zA-Z]\//.test(ruta)) ruta = `${ruta[1].toUpperCase()}:${ruta.slice(2)}`;
+  if (!P.isAbsolute(ruta) || (win && !/^[a-zA-Z]:[\\/]/.test(ruta))) return false;
+  const visto = resolver(win ? P.normalize(ruta) : ruta);
+  if (!visto) return false;
+  return win ? P.normalize(visto).toLowerCase() === P.normalize(propio).toLowerCase() : visto === propio;
+}
+
+/**
+ * ¿El comando de una consola de fondo es exactamente el despertador de la coordinadora? `node <coordination.js> owner-wait`,
+ * con el coordination.js de este arnés (`esCoordinacionPropia`), sin nada más en la línea: ni otra palabra, ni otro comando,
+ * ni redirecciones, ni nada armado. Sólo lee lo que espera al dueño y escribe sus tres archivos de la coordinación (su pid,
+ * lo ya anunciado y cuándo despertó), que la firma no lee: no le quita el click al dueño, y la coordinadora la tiene viva
+ * siempre. `donde`: `{ casa, plataforma }` y, en las pruebas, `real` y `propio`.
+ */
+function esOwnerWait(comando, donde = {}) {
+  const w = palabrasALaVista(comando);
+  return !!w && w.length === 3 && esNode(w[0]) && w[2] === 'owner-wait' && esCoordinacionPropia(w[1], donde);
+}
+
+/** ¿El comando es el cuidador de pedidos (`pr-keeper.js run`)? Sólo para nombrarlo: encola y trae main, así que frena. */
+function esCuidador(comando) {
+  const w = palabrasALaVista(comando);
+  return !!w && w.length >= 3 && esNode(w[0]) && base(w[1]) === 'pr-keeper.js' && w[2] === 'run';
 }
 
 /**
@@ -317,21 +356,29 @@ const ENTERO = /^[1-9]\d*$/;
 const ORG_REPO = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const HISTORIA = /^\d+(?:\.\d+)*$/;
 const ORG_PROYECTO_REPO = /^[A-Za-z0-9._-]+\/(?:[A-Za-z0-9._-][A-Za-z0-9._ -]*[A-Za-z0-9._-]|[A-Za-z0-9._-])\/[A-Za-z0-9._-]+$/;
-function esVigilanteDeLectura(comando) {
-  let t;
-  try { t = markerCommand().tramos(String(comando), 'bash'); } catch (_) { return false; }
-  if (t.abierta || t.subs.length || t.tramos.length !== 1 || t.tramos[0].heredocs.length) return false;
-  const p = t.tramos[0].palabras;
-  if (p.some((x) => !x.literal || /^\d*[<>&|]/.test(x.texto) || /[\r\n]/.test(x.texto))) return false;
-  const w = p.map((x) => x.texto);
+function esVigilanteDeLectura(comando, donde = {}) {
+  const w = palabrasALaVista(comando);
+  if (!w) return false;
   const intervalo = (resto) => resto.length === 0 || (resto.length === 2 && resto[0] === '--interval' && ENTERO.test(resto[1]));
   const cual = (w[5] === '--number' && ENTERO.test(w[6] || '')) || (w[5] === '--story' && HISTORIA.test(w[6] || ''));
-  if (NODES.has(base(w[0])) && path.isAbsolute(w[1] || '') && w[2] === 'pr-wait' && w[3] === '--repo' && (ORG_REPO.test(w[4] || '') || ORG_PROYECTO_REPO.test(w[4] || ''))
-    && cual && intervalo(w.slice(7))) {
-    const propio = real(COORDINACION);
-    return propio !== null && real(w[1]) === propio;
-  }
-  return false;
+  return esNode(w[0] || '') && w[2] === 'pr-wait' && w[3] === '--repo' && (ORG_REPO.test(w[4] || '') || ORG_PROYECTO_REPO.test(w[4] || ''))
+    && cual && intervalo(w.slice(7)) && esCoordinacionPropia(w[1], donde);
+}
+
+/**
+ * ¿La consola de fondo `p` (hijo directo de la herramienta) le quita el click al dueño? Toda consola viva frena, salvo el
+ * despertador de la coordinadora y los vigilantes de sólo lectura, leídos de su línea: en Mac y Linux con `desenvolver`, y
+ * en Windows con la consola Bash de Git medida (`desenvolverWindows`). Una PowerShell no dice qué corre: frena.
+ * `{ frena, comando }`: el comando sólo para nombrar qué es, nunca para mostrarlo.
+ */
+function consolaQueFrena(p, { casa, plataforma = process.platform, real: resolver, propio } = {}) {
+  const enWindows = plataforma === 'win32';
+  const vive = enWindows ? esConsolaVivaDeWindows(p) : desenvolver(p.comando, casa) !== null;
+  if (!vive) return { frena: false, comando: null };
+  const comando = enWindows ? desenvolverWindows(p.comando, casa) : desenvolver(p.comando, casa);
+  const donde = { casa, plataforma, ...(resolver ? { real: resolver } : {}), ...(propio ? { propio } : {}) };
+  const deLectura = comando !== null && (esOwnerWait(comando, donde) || esVigilanteDeLectura(comando, donde));
+  return { frena: !deLectura, comando };
 }
 
 /**
@@ -2013,14 +2060,11 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   const esConsola = (p) => (enWindows ? esConsolaDeWindows(p) : desenvolver(p.comando, casa) !== null);
   const otra = (p) => (esHerramienta(p) && !esAnfitrionDeFondoDe(tool, p, arriba[i + 1])) || esConsola(p);
   const deFondo = arriba.slice(i + 1).some(esHerramienta);
-  // una consola de fondo frena, salvo el owner-wait de la coordinadora y los vigilantes de sólo lectura (sólo en Mac y
-  // Linux: en Windows no se midió). El motivo nunca lleva la línea de comando de la consola
-  const viva = (p) => {
-    if (enWindows) return esConsolaVivaDeWindows(p);
-    if (!esConsola(p)) return false;
-    const comando = desenvolver(p.comando, casa);
-    return !esOwnerWait(comando) && !esVigilanteDeLectura(comando);
-  };
+  // una consola de fondo frena, salvo el owner-wait de la coordinadora y los vigilantes de sólo lectura (`consolaQueFrena`).
+  // El motivo nunca lleva la línea de comando de la consola: nombra el cuidador de pedidos, y que owner-wait no frena
+  const consolas = new Map();
+  const deFondoDe = (p) => { if (!consolas.has(p)) consolas.set(p, consolaQueFrena(p, { casa, plataforma })); return consolas.get(p); };
+  const viva = (p) => deFondoDe(p).frena;
   // estos tres existen para que la ventana le llegue a una persona: una firma de trámite no abre ventana, y los mira sólo
   // si al final no sale sola
   const arbolNiega = () => {
@@ -2028,10 +2072,19 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     // sin pantalla no hay cuadro que mostrar: la terminal es la única vía
     if (sinPantalla(tool)) return negarCon('la sesión no tiene pantalla (-p o --print): no hay ventana', pendientes, paraTerminal, { terminal: true });
     // dice cuál cerrar por su número de proceso (la herramienta no expone el id de la tarea), nunca su línea de comando
-    const vivas = arbol.filter((p) => p.ppid === tool.pid && viva(p)).map((p) => Number(p.pid)).filter(Number.isInteger);
+    const hijas = arbol.filter((p) => p.ppid === tool.pid);
+    const frenan = hijas.filter(viva);
+    const vivas = frenan.map((p) => Number(p.pid)).filter(Number.isInteger);
     if (vivas.length) {
       const cual = vivas.length === 1 ? `la consola de fondo es el proceso ${vivas[0]}` : `las consolas de fondo son los procesos ${vivas.join(', ')}`;
-      return negar(`cerrá los procesos de fondo: hay una consola de fondo viva que no es un vigilante de sólo lectura (${cual}: pará esa tarea de fondo (o kill ${vivas.join(' ')}) y repetí el comando)`, pendientes);
+      const cuidador = frenan.filter((p) => deFondoDe(p).comando && esCuidador(deFondoDe(p).comando)).map((p) => p.pid);
+      const despertador = hijas.some((p) => !deFondoDe(p).frena && deFondoDe(p).comando && esOwnerWait(deFondoDe(p).comando, { casa, plataforma }));
+      // la negativa agrega su propio punto: las notas van sin el último
+      const notas = [
+        cuidador.length ? `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): encola y trae main, así que frena` : null,
+        despertador ? 'El despertador de la coordinadora (owner-wait) no frena: no lo pares' : null,
+      ].filter(Boolean).map((x) => `. ${x}`).join('');
+      return negar(`cerrá los procesos de fondo: hay una consola de fondo viva que no es un vigilante de sólo lectura (${cual}: pará esa tarea de fondo (o kill ${vivas.join(' ')}) y repetí el comando)${notas}`, pendientes);
     }
     return null;
   };
@@ -2986,7 +3039,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

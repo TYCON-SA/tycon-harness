@@ -380,8 +380,9 @@ La terminal también es la salida cuando el freno no puede decidir:
 - con el comando escondido detrás de otro (`cd … && <firma>`);
 - con la herramienta lanzada por otra herramienta o por su consola;
 - en una sesión sin pantalla (`-p`);
-- con una consola de fondo viva: se cierra, o se firma en la terminal. No frenan, salvo en Windows: el `owner-wait` de
-  la coordinadora, con la ruta completa de este mismo arnés y nada más en la línea, y el vigilante de sólo lectura de
+- con una consola de fondo viva: se cierra, o se firma en la terminal. No frenan, salvo en una PowerShell de Windows: el
+  `owner-wait` de la coordinadora, con el coordination.js de este mismo arnés (la ruta completa, con `~/`, o en Windows
+  con letra de unidad o `/c/…` desde la consola Bash de Git) y nada más en la línea, y el vigilante de sólo lectura de
   «Aprobar en nombre del dueño».
 
 ### En Codex
@@ -443,7 +444,9 @@ Esto no firma en Windows:
   `sign-file`) sí se firma con tu click o tu «aprobado»: corrido solo y en su forma exacta, es una firma de guion.
 
 Una consola de fondo viva frena, y también una PowerShell viva, porque no se puede leer qué corre. Se cierra, o se firma en
-la terminal.
+la terminal. El `owner-wait` y el vigilante de sólo lectura, corridos desde la consola Bash de Git, no frenan. El cuidador
+de pedidos (`pr-keeper.js run`) sí frena, porque encola y trae main a los pedidos: la negativa lo nombra por su número de
+proceso, y dice que el `owner-wait` no hace falta pararlo.
 
 **El freno ofrece sólo lo que anda en tu consola.** En Windows la firma por cuadro o por «aprobado» anda sólo desde la
 consola Bash de Git. Si el agente pidió la firma desde la consola PowerShell, el freno no le ofrece la ventana, el cuadro
