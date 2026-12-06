@@ -82,7 +82,9 @@ Se agrava cuando, **al mismo tiempo**, el agente tiene **8–11 subagentes (advi
    por vez. Si otra tiene el turno, el portón sale 75 sin correr nada y dice quién lo tiene.
 
 3. **Nunca full-suite + fan-out de subagentes simultáneo.** Si hay advisors/subagentes corriendo,
-   **esperar** a que terminen antes de lanzar la suite completa (y viceversa). Secuenciar, no superponer.
+   **esperar** a que terminen antes de lanzar la suite completa (y viceversa). Secuenciar, no superponer. Fuera del
+   portón, la suite sin filtro la frena `scripts/hooks/test-scope-guard-pre.sh`; el portón mismo no mira si hay
+   subagentes corriendo.
 
 4. **Cap de subagentes en paralelo.** No spawnear 8–11 agentes de una. Batchear en grupos de **≤4–5**
    o secuenciar. (El runtime ya capa la concurrencia, pero un fan-out grande igual suma carga de I/O.)
