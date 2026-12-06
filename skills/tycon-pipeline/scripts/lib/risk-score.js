@@ -81,7 +81,8 @@ function puntaje({ repos = [], findings = null, archivosDe = archivosDeGit } = {
     let r;
     try { r = archivosDe(repo); } catch (e) { r = { error: e.message }; }
     if (!r || r.error) return { estado: 'no_medido', motivo: `${path.basename(repo)}: ${(r && r.error) || 'sin respuesta'}` };
-    porRepo.push({ repo, rutas: (r.archivos || []).map((f) => String(f).replace(/\\/g, '/')).filter((f) => !DE_LA_EVIDENCIA.test(f)) });
+    // en Windows la ruta puede venir con barra invertida y un `\r` final (un renglón CRLF): se comparan en la forma de git
+    porRepo.push({ repo, rutas: (r.archivos || []).map((f) => String(f).replace(/\r$/, '').replace(/\\/g, '/')).filter((f) => f && !DE_LA_EVIDENCIA.test(f)) });
   }
   const todas = porRepo.flatMap((x) => x.rutas);
   if (!todas.length) return { estado: 'no_medido', motivo: 'la ejecución no cambió archivos propios (lo de .advisors/ es del pipeline)' };

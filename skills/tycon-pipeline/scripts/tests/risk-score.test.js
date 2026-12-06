@@ -167,3 +167,37 @@ test('T8 RutasConEspaciosSeTapanEnteras: lo absoluto se tapa entero; lo del repo
   assert.strictEqual(r.reglas[1].detalle, 'toca riesgo alto (controles: scripts/x.js)');
   assert.match(r.reglas[2].detalle, /el 12\/3\/2026 src\/auth\/login\.ts$/);
 });
+
+// T9 WindowsBarraInvertidaYCRLF @T-566 (pedido del dueño antes de firmar)
+// 🔴 Falla con: no reconocer una ruta de Windows (barra invertida) o una que trae el `\r` de un renglón CRLF, o no leer
+// un findings.json escrito con CRLF.
+test('T9 WindowsBarraInvertidaYCRLF: rutas con barra invertida y renglones CRLF se miden igual', () => {
+  const repo = tmp('repo');
+  let p = RS.puntaje({ repos: [repo], archivosDe: con(['src\\auth\\login.js\r', 'package.json\r']), findings: [] });
+  assert.deepStrictEqual([p.valor, ids(p)], [0.9, ['riesgo-alto:rutas-sensibles', 'dependencias', 'codigo-sin-pruebas']]);
+  assert.match(p.linea, /rutas-sensibles: src\/auth\/login\.js\)/);
+  p = RS.puntaje({ repos: [repo], archivosDe: con(['Proj\\User.cs\r', 'Proj.Tests\\UserTests.cs\r']), findings: [] });
+  assert.deepStrictEqual([p.valor, ids(p)], [0.1, ['chico']], 'la prueba de C# con barra invertida cuenta como prueba');
+  p = RS.puntaje({ repos: [repo], archivosDe: con(['\r', 'README.md\r']), findings: [] });
+  assert.strictEqual(p.archivos, 1, 'un renglón vacío no es un archivo');
+  const crlf = '{\r\n  "findings": [\r\n    { "severity": "CRITICAL", "disposition": "open" }\r\n  ]\r\n}\r\n';
+  p = RS.puntaje({ repos: [repo], archivosDe: con(['README.md']), findings: JSON.parse(crlf) });
+  assert.strictEqual(p.valor, 1);
+});
+
+// T10 NuncaFrenaNiRompe @T-566 (pedido del dueño antes de firmar)
+// 🔴 Falla con: que un puntaje raro o ausente rompa la ventana del pedido, o que un dato raro haga tirar al puntaje.
+test('T10 NuncaFrenaNiRompe: la ventana sigue con un puntaje raro; el puntaje no tira con datos raros', () => {
+  for (const riskScore of [undefined, null, 'x', 7, [], { estado: 'medido' }, { estado: 'medido', linea: 9 }, { estado: 'no_medido', motivo: { a: 1 } }]) {
+    let e;
+    assert.doesNotThrow(() => { e = SO.evidenciaDelPedido({ marker: { riskScore } }); }, JSON.stringify(riskScore));
+    assert.match(e, / · Riesgo: no medido/, JSON.stringify(riskScore));
+  }
+  const repo = tmp('repo');
+  for (const findings of ['x', { findings: 'y' }, [null, 7, 'z'], { findings: [{ severity: 3 }] }]) {
+    assert.doesNotThrow(() => RS.puntaje({ repos: [repo], archivosDe: con(['src/a.js']), findings }), JSON.stringify(findings));
+  }
+  assert.doesNotThrow(() => RS.puntaje({ repos: [repo], archivosDe: () => null }));
+  assert.strictEqual(RS.puntaje({ repos: [repo], archivosDe: () => null }).estado, 'no_medido');
+  assert.doesNotThrow(() => RS.puntaje({ repos: [repo], archivosDe: con([null, 5, 'src/a.js']) }));
+});
