@@ -225,7 +225,7 @@ function conTablero(d){const V=d&&d.tableroVista;if(!V||!d.kanban)return d;
   const T=d.tablas||{},VT=V.tablas||{},tablas={...T};
   ["hoy","pendientes"].forEach(k=>{if(!T[k]&&!VT[k])return;const t=T[k]||VT[k];tablas[k]={...t,filas:[...((T[k]&&T[k].filas)||[]),...((VT[k]&&VT[k].filas)||[]).filter(filaNueva)],cruce:cruceDe(kanban,k)}});
   if(VT.hechos)tablas.hechos={...(T.hechos||VT.hechos),filas:[...((T.hechos&&T.hechos.filas)||[]),...(VT.hechos.filas||[])]};
-  return {...d,kanban,meta:{...m,teToca,...(tocaAviso?{tocaAviso}:{})},tablas}}
+  return {...d,kanban,meta:{...m,teToca,...(tocaAviso?{tocaAviso}:{})},tablas};}
 function setData(d){DATA=conTablero(d||{});agents=DATA.agents||[];items=DATA.items||[];meta=DATA.meta||null}
 // el enlace al sitio sale sólo de lo que armó office.js, nunca de un mensaje del WebSocket, y sólo si es web
 const SITE=(()=>{try{const u=new URL(RAIZ.dataset.site||"");return u.protocol==="https:"||u.protocol==="http:"?u.href:null}catch(e){return null}})();
@@ -310,9 +310,9 @@ function renderFlujo(){const sec=document.getElementById("flujo"),f=DATA.flujo;i
     b.appendChild(el("h3",null,sinP.nombre));
     const cifra=el("span","cifra");cifra.appendChild(el("span","cuenta",String(sinP.cantidad)));cifra.appendChild(el("span",null,sinP.cantidad===1?"trabajo":"trabajos"));b.appendChild(cifra);
     b.appendChild(el("span","pasos",sinP.pasos.join(" · ")));b.appendChild(el("span","marca","Fuera del recorrido"));
-    b.onclick=()=>{cajaElegida=sinP.id;renderFlujo()};fila.appendChild(b)}
+    b.onclick=()=>{cajaElegida=sinP.id;renderFlujo();};fila.appendChild(b);}
   sec.appendChild(fila);
-  if((f.cierre||[]).length){const ci=el("div","cierre");ci.appendChild(el("h3",null,"Cómo cierra con el kanban"));f.cierre.forEach(c=>ci.appendChild(el("p",null,lineaCierre(c))));sec.appendChild(ci)}
+  if((f.cierre||[]).length){const ci=el("div","cierre");ci.appendChild(el("h3",null,"Cómo cierra con el kanban"));f.cierre.forEach(c=>ci.appendChild(el("p",null,lineaCierre(c))));sec.appendChild(ci);}
   const c=[...cajas,sinP].filter(Boolean).find(x=>x.id===elegida);
   if(c){const lista=el("div","lista-flujo");lista.style.setProperty("--k",CAJA_COLOR[c.id]||"var(--line)");
     const h=el("h3",null,c.nombre+" · "+(c.cantidad==null?"Se ve en la oficina local":c.trabajos?trabajosTxt(c.cantidad):historiasTxt(c.cantidad)));if(c.firmas)h.appendChild(el("small",null,esperanTxt(c.firmas)));lista.appendChild(h);
@@ -1241,7 +1241,7 @@ function pintarTableroCompartido(V){const sec=document.getElementById("tableroCo
   const datos=DATA;DATA={kanban:{columnas:V.columnas||[],anteriores:V.anteriores||[],medioCamino:[]},tablas:V.tablas||null,meta:{teToca:toca}};
   // las dos funciones dibujan en su lugar de siempre salvo que se les diga otro (`destino`), por el rato que dura esto
   renderTablas.destino="tableroTablas";renderBoard.destino="tableroKanban";
-  try{renderTablas();renderBoard()}finally{DATA=datos;renderTablas.destino=renderBoard.destino=null}}
+  try{renderTablas();renderBoard();}finally{DATA=datos;renderTablas.destino=renderBoard.destino=null;}}
 function arrancarOficinas(){
   const $=id=>document.getElementById(id),sec=$("oficinas"),wrap=$("offices"),crews=$("crews"),back=$("back"),vacio=$("oficinasVacio"),avisoEl=$("oficinasAviso"),detalle=$("detalleOficina");
   let oficinas=new Map(),elegida=oficinaDelHash(location.hash),pedida=elegida,llego=false,cortada=false;const fichas=new Map();

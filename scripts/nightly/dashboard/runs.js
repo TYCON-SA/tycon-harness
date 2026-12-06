@@ -782,6 +782,65 @@ function firmasDe(d) {
   return { estado: 'leido', lineas, ilegibles, recortadas: cuenta(f.recortadas) };
 }
 
+/**
+ * T-520 — LA HISTORIA DE PUNTA A PUNTA: el requisito, el plan, los commits, las pruebas y los revisores, cada parte con
+ * su estado. El requisito, los títulos del plan y los revisores los deja la máquina en `d.historia`
+ * (skills/tycon-pipeline/scripts/lib/story-trail.js); el resto ya viajaba en el volcado. Lista blanca y saneado de
+ * nuevo: el archivo pudo escribirlo la máquina de otro. Lo que falta dice «no medido» con su motivo, nunca vacío.
+ */
+function historiaDe(d) {
+  const m = (d && d.marker) || {};
+  const h = d && d.historia && typeof d.historia === 'object' ? d.historia : {};
+  const VIEJA = 'la ejecución es de antes de que la historia viajara al sitio';
+  const txt = (s, n) => Array.from(String(limpio(String(s || ''), '') || '')).slice(0, n).join('');
+  const nm = (x) => ({ estado: 'no_medido', motivo: x && x.motivo ? txt(x.motivo, 300) : VIEJA });
+  const ent = (x) => (Number.isFinite(x) ? x : 0);
+  const r = h.requisito;
+  const requisito = r && (r.estado === 'leido' || r.estado === 'parcial')
+    ? { estado: r.estado, titulo: r.titulo ? txt(r.titulo, 200) : null,
+      criterios: (Array.isArray(r.criterios) ? r.criterios : []).slice(0, 40).filter((c) => c && Number.isFinite(c.n)).map((c) => ({ n: c.n, texto: txt(c.texto, 200) })),
+      recortados: ent(r.recortados) }
+    : nm(r);
+  const pa = m.planApproval && typeof m.planApproval === 'object' ? m.planApproval : null;
+  const aprobado = pa ? { via: pa.via ? txt(pa.via, 40) : null, cuando: pa.at && Number.isFinite(Date.parse(pa.at)) ? new Date(Date.parse(pa.at)).toISOString() : null, modo: pa.mode ? txt(pa.mode, 40) : null } : null;
+  const p = h.plan;
+  const plan = p && p.estado === 'leido'
+    ? { estado: 'leido', titulos: (Array.isArray(p.titulos) ? p.titulos : []).slice(0, 20).map((t) => txt(t, 120)), lineas: Number.isFinite(p.lineas) ? p.lineas : null, aprobado }
+    : { ...nm(p), aprobado };
+  const prs = m.prs && typeof m.prs === 'object' ? Object.entries(m.prs) : (m.pr && m.pr.repo ? [[m.pr.repo, m.pr.number]] : []);
+  const cz = d && d.cambio && typeof d.cambio === 'object' ? d.cambio : null;
+  const commits = {
+    estado: cz && cz.estado ? txt(cz.estado, 40) : 'no_medido',
+    repos: cz && Number.isFinite(cz.repos) ? cz.repos : null,
+    archivos: cz && Number.isFinite(cz.archivos) ? cz.archivos : null,
+    pedidos: prs.filter(([, n]) => Number.isInteger(n) && n > 0).map(([repo, n]) => ({ repo: txt(repo, 80), numero: n })),
+  };
+  const ch = m.checks && typeof m.checks === 'object' ? m.checks : {};
+  const controles = Object.fromEntries(Object.entries(ch).filter(([k, v]) => /^tests/.test(k) && typeof v === 'string').map(([k, v]) => [txt(k, 40), txt(v, 20)]));
+  const pruebas = Object.keys(controles).length
+    ? { estado: 'medido', controles, fallaron: Array.isArray(m.testsFailed) ? m.testsFailed.length : 0 }
+    : { estado: 'no_medido', motivo: 'la ejecución no anotó el resultado de sus pruebas' };
+  const rv = h.revisores;
+  let revisores;
+  if (rv && rv.estado === 'leido') {
+    const hz = rv.hallazgos && typeof rv.hallazgos === 'object' ? rv.hallazgos : null;
+    const por = {};
+    if (hz && hz.estado === 'leido' && hz.por_revisor && typeof hz.por_revisor === 'object') {
+      for (const [a, x] of Object.entries(hz.por_revisor).slice(0, 40)) {
+        if (!x || typeof x !== 'object') continue;
+        por[txt(a, 80)] = { total: ent(x.total), criticos: ent(x.criticos), arreglados: ent(x.arreglados), diferidos: ent(x.diferidos), otros: ent(x.otros), reglas: (Array.isArray(x.reglas) ? x.reglas : []).slice(0, 12).map((s) => txt(s, 40)) };
+      }
+    }
+    revisores = {
+      estado: 'leido',
+      implementa: rv.implementa && typeof rv.implementa === 'object' ? { tipo: txt(rv.implementa.tipo, 40), modelo: rv.implementa.modelo ? txt(rv.implementa.modelo, 40) : null } : null,
+      revisaron: (Array.isArray(rv.revisaron) ? rv.revisaron : []).slice(0, 40).filter((x) => x && x.agente).map((x) => ({ agente: txt(x.agente, 80), modelo: x.modelo ? txt(x.modelo, 40) : null, vueltas: ent(x.vueltas) })),
+      hallazgos: hz && hz.estado === 'leido' ? { estado: 'leido', total: ent(hz.total), por_revisor: por } : nm(hz),
+    };
+  } else revisores = nm(rv);
+  return { requisito, plan, commits, pruebas, revisores };
+}
+
 function modeloDeCorrida(d, nombresPasos) {
   const m = d.marker || {};
   const ini = Date.parse(m.startedAt || '');
@@ -1011,6 +1070,7 @@ function modeloDeCorrida(d, nombresPasos) {
     validador,
     revision_previa: revisionPreviaDe(d),
     firmas: firmasDe(d),
+    historia: historiaDe(d),
   };
 }
 
@@ -1951,6 +2011,7 @@ tr.abierta td{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--accent)
 .fuera{font-size:11.5px;line-height:1.45;color:var(--ink-3);margin:7px 0 0;text-wrap:pretty}.fuera b{color:var(--ink-2)}
 .minis{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-top:13px}
 .mini.ancha{grid-column:span 2}@media (max-width:900px){.mini.ancha{grid-column:auto}}
+.hist .hist-parte{margin:8px 0 0;padding-top:6px;border-top:1px solid var(--line)}.hist h5{margin:0 0 4px;font-size:12px}.hist ol,.hist ul{margin:4px 0 0 18px;padding:0}.hist li{margin:2px 0}
 .mini{background:var(--surface);border:1px solid var(--line);padding:12px 14px}
 .mini.blind{border-style:dashed;background-image:repeating-linear-gradient(135deg,transparent 0 7px,color-mix(in srgb,var(--hatch) 20%,transparent) 7px 8px)}
 .mini h4{margin:0 0 8px;font-size:12.5px;font-weight:600}.mini p{margin:0;font-size:12px;color:var(--ink-3)}.mini .kv{margin-bottom:7px;font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--ink-2)}
@@ -2470,6 +2531,51 @@ const CLIENTE_FUENTE = String.raw`(function () {
       }).join('') + '</ul>' + pie + '</div>';
   }
 
+  // T-520: la historia de punta a punta — el requisito, el plan, los commits, las pruebas y los revisores, en una
+  // tarjeta. Cada parte dice «no medido» con su motivo cuando la ejecución no lo trajo.
+  function tarjetaHistoria(c) {
+    var h = c.historia;
+    if (!h) return '<div class="mini blind ancha"><h4>' + T('histTitulo') + '</h4><p>' + T('histAnterior') + '</p></div>';
+    var nm = function (x) { return '<span class="rev-nd">' + T('histNoMedido') + (x && x.motivo ? ': ' + esc(x.motivo) : '') + '</span>'; };
+    var parte = function (titulo, cuerpo) { return '<div class="hist-parte"><h5>' + titulo + '</h5>' + cuerpo + '</div>'; };
+    var r = h.requisito, req;
+    if (r.estado === 'no_medido') req = nm(r);
+    else {
+      req = (r.titulo ? '<p><b>' + esc(r.titulo) + '</b></p>' : '')
+        + '<details><summary>' + T('histCriterios', { n: r.criterios.length }) + (r.recortados ? ' ' + T('histRecortados', { n: r.recortados }) : '') + '</summary><ol class="hist-criterios">'
+        + r.criterios.map(function (a) { return '<li value="' + a.n + '">' + esc(a.texto) + '</li>'; }).join('') + '</ol></details>'
+        + (r.motivo ? nm(r) : '');
+    }
+    var p = h.plan;
+    var apr = p.aprobado && p.aprobado.cuando
+      ? '<p>' + T('histAprobado', { f: esc(enLaHoraDeQuienMira(p.aprobado.cuando, 'fecha', String(p.aprobado.cuando).slice(0, 10))), v: esc(p.aprobado.via || p.aprobado.modo || '?') }) + '</p>'
+      : '<p class="rev-nd">' + T('histSinAprobar') + '</p>';
+    var plan = apr + (p.estado === 'leido' ? '<ul class="hist-plan">' + p.titulos.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : nm(p));
+    var k = h.commits;
+    var com = (k.estado === 'medido' && k.archivos !== null ? '<p>' + T('histCambio', { a: k.archivos, r: k.repos === null ? '?' : k.repos }) + '</p>' : '<p>' + nm(null) + '</p>')
+      + (k.pedidos.length ? '<p>' + k.pedidos.map(function (x) { return T('histPedido') + ' ' + esc(x.repo) + ' #' + x.numero; }).join(' · ') + '</p>' : '<p class="rev-nd">' + T('histPedidoFalta') + '</p>');
+    var u = h.pruebas, pru;
+    if (u.estado !== 'medido') pru = nm(u);
+    else pru = '<p>' + Object.keys(u.controles).map(function (x) { return esc(x) + ': <b>' + esc(u.controles[x]) + '</b>'; }).join(' · ') + '</p>'
+      + '<p>' + (u.fallaron ? T('histFallaron', { n: u.fallaron }) : T('histNingunaRoja')) + '</p>';
+    var v = h.revisores, rev;
+    if (v.estado !== 'leido') rev = nm(v);
+    else {
+      var hz = v.hallazgos, por = hz.estado === 'leido' ? hz.por_revisor : {};
+      rev = (v.implementa ? '<p>' + T('histImplementa', { t: esc(v.implementa.tipo + (v.implementa.modelo ? ' · ' + v.implementa.modelo : '')) }) + '</p>' : '')
+        + '<ul class="hist-revisores">' + v.revisaron.map(function (x) {
+          var f = por[x.agente];
+          return '<li><b>' + esc(x.agente.replace(/^tycon-/, '')) + '</b>' + (x.modelo ? ' <i>' + esc(x.modelo) + '</i>' : '') + ' — ' + T('histVueltas', { n: x.vueltas })
+            + ' · ' + (f ? T('histHallazgos', { n: f.total }) + ' (' + T('histDetalleHallazgos', { c: f.criticos, a: f.arreglados, d: f.diferidos }) + ')' + (f.reglas.length ? ' <span class="rev-nd">' + esc(f.reglas.join(', ')) + '</span>' : '') : T('histSinHallazgos'))
+            + '</li>';
+        }).join('') + '</ul>'
+        + (hz.estado === 'leido' ? '<p>' + T('histHallazgos', { n: hz.total }) + '</p>' : '<p>' + nm(hz) + '</p>');
+    }
+    return '<div class="mini ancha hist"><h4>' + T('histTitulo') + '</h4>'
+      + parte(T('histRequisito'), req) + parte(T('histPlan'), plan) + parte(T('histCommits'), com) + parte(T('histPruebas'), pru) + parte(T('histRevisores'), rev)
+      + '</div>';
+  }
+
   function tarjetaLoQueEncontraron(c) {
     if (!c.controles) return '';
     var g = c.eventos_agrupados;
@@ -2737,7 +2843,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
       + '<p class="tlnota">' + T('ejeNota1') + ' <b>' + T('ejeNota2') + '</b> ' + T('ejeNota3')
       + notaTiempos(c)
       + (c.motivo_tramos ? ' <b>' + esc(c.motivo_tramos) + '.</b>' : '') + '</p>'
-      + '<div class="minis">' + tarjetaLoQueEncontraron(c) + tarjetaControles(c) + tarjetaAgentes(c) + tarjetaConsumo(c) + tarjetaFirmas(c) + '</div>'
+      + '<div class="minis">' + tarjetaHistoria(c) + tarjetaLoQueEncontraron(c) + tarjetaControles(c) + tarjetaAgentes(c) + tarjetaConsumo(c) + tarjetaFirmas(c) + '</div>'
       + tarjetaCambios(c, idx) + '</div>';
   }
   if (typeof window !== 'undefined') { window.__detalle = detalle; }

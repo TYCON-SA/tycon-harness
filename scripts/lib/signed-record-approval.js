@@ -66,6 +66,10 @@ const CATALOGO = Object.freeze([
   { nombre: 'exemptions', patron: /^\.tycon\/exemptions\.jsonl$/i,
     firmas: (l) => (l && FIRMA_DE_EXENCION[l.campo] ? [FIRMA_DE_EXENCION[l.campo]] : []) },
   { nombre: 'runtime-waivers', patron: /^\.tycon\/runtime-waivers\.jsonl$/i, firmas: () => ['runtime-waiver'] },
+  // las mismas dos, un archivo por firma (lib/signed-record-folder.js del skill, T-515)
+  { nombre: 'exemptions', patron: /^\.tycon\/exemptions\/[^/]+\.json$/i, entero: true,
+    firmas: (l) => (l && FIRMA_DE_EXENCION[l.campo] ? [FIRMA_DE_EXENCION[l.campo]] : []) },
+  { nombre: 'runtime-waivers', patron: /^\.tycon\/runtime-waivers\/[^/]+\.json$/i, entero: true, firmas: () => ['runtime-waiver'] },
   // las de una ejecución, en la raíz o en una subcarpeta (como las lee `carpetasDeCorrida` de approvals.js); cada línea
   // manual nombra la firma que la escribió, y vale cualquiera del catálogo de las firmas
   { nombre: 'approvals', patron: /(?:^|\/)\.advisors\/pipeline-runs\/[^/]+\/approvals\.jsonl$/i,

@@ -156,7 +156,7 @@ SIGNED_RECORDS=0
 _staged_lower="$(printf '%s\n' "$STAGED_ACMR" | tr '[:upper:]' '[:lower:]')"
 while IFS= read -r f; do
   case "$f" in
-    .github/control-changes*|.tycon/control-changes*|.tycon/exemptions.jsonl|.tycon/runtime-waivers.jsonl|*.advisors/pipeline-runs/*/approvals.jsonl) SIGNED_RECORDS=1 ;;
+    .github/control-changes*|.tycon/control-changes*|.tycon/exemptions.jsonl|.tycon/exemptions/*|.tycon/runtime-waivers.jsonl|.tycon/runtime-waivers/*|*.advisors/pipeline-runs/*/approvals.jsonl) SIGNED_RECORDS=1 ;;
   esac
 done < <(printf '%s\n' "$_staged_lower")
 # el portón usa el detector del lint: sin el lint tampoco corre, y eso ya se avisó arriba

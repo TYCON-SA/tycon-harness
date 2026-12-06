@@ -82,6 +82,10 @@
           },
           {
             "type": "command",
+            "command": "node ${TCG}/scripts/hooks/shadow-notice.js"
+          },
+          {
+            "type": "command",
             "command": "node ${TCG}/scripts/hooks/finished-open-notice.js"
           },
           {
@@ -396,6 +400,7 @@
         "git-pre-commit-global.sh",
         "git-post-commit-global.sh",
         "git-pre-push-global.sh",
+        "git-prepare-commit-msg-global.sh",
         "harness-env-publish.sh",
         "wrapper.sh",
         "instinct-observe.sh",

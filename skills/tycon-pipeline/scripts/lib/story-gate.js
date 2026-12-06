@@ -274,12 +274,14 @@ function isPlanReviewRecord(p) { return PLAN_REVIEW_DIR.test(norm(String(p || ''
 const TERMINAL_ACKS_DIR = /(^|\/)(?:\.tycon\/state|\.tycon-pipeline)\/terminal-acknowledgments(\/|$)/i;
 function isTerminalAcknowledgmentsRecord(p) { return TERMINAL_ACKS_DIR.test(norm(String(p || ''))); }
 // Las constancias de las exenciones de las historias (lib/exemptions.js): las anota sólo el gancho del encabezado, con la
-// firma del dueño, y los portones del commit y de CI las piden. Escribir una es eximirse solo. En cualquier repo
-const EXEMPTIONS_FILE = /(^|\/)\.tycon\/exemptions\.jsonl$/i;
+// firma del dueño, y los portones del commit y de CI las piden. Escribir una es eximirse solo. En cualquier repo, en el
+// archivo viejo o en un archivo de su carpeta (un archivo por firma, T-515)
+const EXEMPTIONS_FILE = /(^|\/)\.tycon\/exemptions(?:\.jsonl|\/[^/]+)$/i;
 function isExemptionsRecord(p) { return EXEMPTIONS_FILE.test(norm(String(p || ''))); }
 // Las exenciones en vivo de un criterio (lib/runtime-waiver.js): las anota sólo `marker.js runtime-waiver`, con la firma
-// del dueño, y el cierre las acepta en lugar de la evidencia. Escribir una es eximirse solo. En cualquier repo
-const RUNTIME_WAIVERS_FILE = /(^|\/)\.tycon\/runtime-waivers\.jsonl$/i;
+// del dueño, y el cierre las acepta en lugar de la evidencia. Escribir una es eximirse solo. En cualquier repo, en el
+// archivo viejo o en un archivo de su carpeta (T-515)
+const RUNTIME_WAIVERS_FILE = /(^|\/)\.tycon\/runtime-waivers(?:\.jsonl|\/[^/]+)$/i;
 function isRuntimeWaiversRecord(p) { return RUNTIME_WAIVERS_FILE.test(norm(String(p || ''))); }
 // Las aprobaciones de una ejecución (lib/approvals.js): las anotan sólo los comandos de `marker.js`, y las manuales llevan
 // la firma de una persona. En la carpeta de corridas del repo o de una subcarpeta (`carpetasDeCorrida` de approvals.js)
@@ -287,7 +289,7 @@ const RUN_APPROVALS_FILE = /(^|\/)\.advisors\/pipeline-runs\/[^/]+\/approvals\.j
 function isRunApprovalsRecord(p) { return RUN_APPROVALS_FILE.test(norm(String(p || ''))); }
 // Las carpetas de constancias del repo: donde todo archivo es una constancia, o donde vive el archivo de una. Un comodín o
 // una copia con un origen que no se lee frena si cae en una de éstas, y en ninguna otra
-const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.github\/control-changes|tasks\/pending-approvals|\.advisors\/pipeline-runs\/[^/]+)\/?$/i;
+const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.tycon\/exemptions|\.tycon\/runtime-waivers|\.github\/control-changes|tasks\/pending-approvals|\.advisors\/pipeline-runs\/[^/]+)\/?$/i;
 function isRecordsDir(p) { return RECORDS_DIR.test(norm(String(p || ''))); }
 // Los nombres de los archivos de constancias, en la carpeta que sea (el comodín o la ruta armada que los nombra)
 const RECORD_FILE_NAMES = ['exemptions.jsonl', 'control-changes.jsonl', 'adversarial-skips.jsonl', 'pending-approvals.jsonl', 'runtime-waivers.jsonl', 'approvals.jsonl'];
@@ -715,6 +717,17 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
         '  harness.js team-init --local, aunque seas una sola persona (guides/reviewer-packs.md, «Si trabajás solo»).',
       ] : []),
       '  Cómo seguir: hacé el cambio en una copia de trabajo del repo del arnés y proponelo con un pedido.',
+    ].filter((l) => l !== '').join('\n');
+  }
+  // cambiar a dónde apunta origin no se habilita con la firma de los controles: tiene la suya, para la forma a la vista
+  if (r.kind === 'control-approvals' && /cambiar a dónde apunta origin/.test(f)) {
+    return [
+      '⛔ cambiar a dónde apunta origin, así escrito, no se puede firmar',
+      viaLine.replace(/\n$/, ''),
+      `  ${f}`,
+      '  Los controles que comparan con main le creen a origin: el cambio lo aprueba la persona, para la dirección que ve.',
+      '  Cómo seguir: corré `git remote set-url origin <url>` solo, con la dirección escrita (sin variables, comillas ni',
+      '  otro comando al lado): la persona lo aprueba en la ventana o con un click en su cuadro, que muestra la dirección.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'control-approvals') {

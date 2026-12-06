@@ -69,4 +69,19 @@ function recienIniciado(previos, tramo) {
   return false;
 }
 
-module.exports = { yaHayOrigin, recienIniciado };
+// la dirección de un cambio de origin a la vista: sin nada que la terminal interprete (variables, comillas, comodines,
+// operadores), así la que muestra el cuadro es la que queda
+const URL_A_LA_VISTA = /^[A-Za-z0-9@%+=:,./~_-]+$/;
+
+/**
+ * La dirección de un cambio de origin escrito a la vista, o null: el comando entero es `git remote set-url origin <url>`,
+ * solo, sin opciones, envolturas ni otro comando al lado. Es la única forma que la firma «cambiar a dónde apunta origin»
+ * (`escape:origin-change`, regla GIT-C8) deja pasar, y vale para esa dirección: el cuadro la muestra (T-546). Cualquier
+ * otra forma de cambiar origin la sigue frenando el freno de escrituras por consola.
+ */
+function cambioDeOriginALaVista(comando) {
+  const m = /^git[ \t]+remote[ \t]+set-url[ \t]+origin[ \t]+(\S+)[ \t]*$/.exec(String(comando == null ? '' : comando).trim());
+  return m && URL_A_LA_VISTA.test(m[1]) ? m[1] : null;
+}
+
+module.exports = { yaHayOrigin, recienIniciado, cambioDeOriginALaVista };

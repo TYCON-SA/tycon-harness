@@ -232,6 +232,14 @@ ni credenciales), con tope de largo, sin ningún id de sesión entero y con un t
 quedan afuera se cuentan. Si la tarjeta no tiene filas, dice por qué: la ejecución es anterior a la tarjeta, la máquina
 no tenía el registro, no hubo firmas o no se pudieron leer.
 
+Arriba de todo, la tarjeta **«La historia de punta a punta»** junta en un lugar lo que pidió la historia y cómo se hizo:
+el requisito (el título y sus criterios), el plan (cuándo y cómo se aprobó, y los títulos del plan aprobado), los commits
+(cuántos archivos y en qué repos, y el número de cada pedido), las pruebas (cómo terminaron y cuántas quedaron en rojo) y
+los revisores (quién implementó, quién revisó, en cuántas vueltas y cuántos hallazgos dejó cada uno, con el código de la
+regla). Del plan viajan sólo sus títulos y de los hallazgos sólo la cuenta: el texto del plan, el motivo de cada hallazgo
+y los archivos que nombra se quedan en la máquina. Una parte que la ejecución no trajo dice «no medido» y por qué; las
+ejecuciones de antes de la tarjeta lo dicen una vez.
+
 **Qué hacer:** una ejecución que «quedó en el 4» puede estar en curso o abandonada; su detalle dice hasta dónde llegó.
 Una persona ve sólo las ejecuciones de sus máquinas confirmadas; quien mantiene ve todas.
 

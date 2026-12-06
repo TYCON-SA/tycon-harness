@@ -109,6 +109,7 @@ const LEVELS_EN = Object.freeze({
   emergency: 'the emergency exit: let one command that a brake stops go through, with a reason and for that command only',
   'escape:merge-bypass': "merge skipping main's queue and CI, or loosen the branch policies: one command, never delegated",
   'escape:external-pr': 'queue or merge a pull request from someone outside the team: one command, never delegated',
+  'escape:origin-change': 'change where origin points, to the URL the box shows: one command, never delegated',
 });
 
 // id, nivel, perfiles, qué aprueba
@@ -158,6 +159,7 @@ const LEVELS = Object.freeze([
   ['emergency', 3, AMBOS, 'la salida de emergencia: dejar pasar un comando que un freno para, con motivo y para ese comando solo'],
   ['escape:merge-bypass', 3, AMBOS, 'mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: un comando, nunca por delegación'],
   ['escape:external-pr', 3, AMBOS, 'encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación'],
+  ['escape:origin-change', 3, AMBOS, 'cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación'],
 ].map(([id, level, profiles, approves]) => Object.freeze({ id, level, profiles, approves, approvesEn: LEVELS_EN[id] || null })));
 
 // lo que cubre cada firma de hoy que no es su propio id de la tabla: las dos que juntan dos cosas de distinto peso y
@@ -238,6 +240,7 @@ const CON_NOMBRE = [
   ['cambiar-el-estado', 'cambiar a mano el estado de una story', 'file'],
   ['merge-bypass', 'mergear salteando la cola y la CI de main, o aflojar las políticas de la rama', 'gh pr merge <n> --admin (o un merge, una regla o una política por la API)'],
   ['external-pr', 'encolar o mergear un pull request de alguien de afuera del equipo', 'el comando que encola o mergea el pull request (o la API)'],
+  ['origin-change', 'cambiar a dónde apunta origin', 'git remote set-url origin <url>'],
 ];
 
 // qué pasa si sale mal: lo dice el cuadro de opciones que arma el guion de la firma (owner-window.js `cuadroPara`). Cada
@@ -268,6 +271,7 @@ const SI_SALE_MAL = Object.freeze({
   'escape:advisors_exempt': 'la historia se cierra sin que ningún revisor la mire, y un error puede pasar sin que nadie lo vea',
   'escape:merge-bypass': 'el cambio entra a main sin la cola ni la CI, o una política de la rama queda floja, y lo que la CI frenaba llega a main',
   'escape:external-pr': 'el código de alguien de afuera entra a main, y lo que hace corre en cada máquina que se actualiza',
+  'escape:origin-change': 'el repo baja y empuja contra otra dirección, y los controles que comparan con main le creen a esa',
   'plan-approval': 'se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión',
   'extra-round': 'se gasta una vuelta más de revisores; no cambia el código',
   'refresh-after-main': 'queda firmado un control con lo que trajo main; se revierte con otro pedido',
@@ -349,6 +353,7 @@ const APPROVES_EN = {
   'escape:cambiar-el-estado': "change a story's status by hand",
   'escape:merge-bypass': "merge skipping main's queue and CI, or loosen the branch policies",
   'escape:external-pr': 'queue or merge a pull request from someone outside the team',
+  'escape:origin-change': 'change where origin points',
 };
 
 // las firmas que se dan sobre un archivo (`file` en vez del comando, en CON_NOMBRE): `marker.js sign-file` las pide en
@@ -448,7 +453,7 @@ const SIGNATURES = Object.freeze([
 const ESCAPES = SIGNATURES.filter((s) => s.id.startsWith('escape:')).map((s) => s.id);
 // lo que nunca se delega (delegated-signing.js NUNCA_DELEGABLES) no entra al grupo que se delega junto; editar la prueba
 // de un control tampoco: se delega sólo nombrándola
-const FUERA_DEL_GRUPO = Object.freeze(['merge-bypass', 'external-pr', 'red-control-test-edit']);
+const FUERA_DEL_GRUPO = Object.freeze(['merge-bypass', 'external-pr', 'origin-change', 'red-control-test-edit']);
 const ESCAPES_DEL_GRUPO = ESCAPES.filter((id) => ![...POR_GUION, ...POR_SU_PASO].includes(id.slice('escape:'.length)) && !FUERA_DEL_GRUPO.includes(id.slice('escape:'.length)));
 
 const GROUPS = Object.freeze(Object.fromEntries(['refresh-after-main', 'adversarial-skip', 'critical-waiver', 'escape-phrases',
@@ -500,6 +505,8 @@ const SENSITIVE = Object.freeze([
   'skills/tycon-pipeline/scripts/lib/session-cut.js',
   // la base de la ejecución contra main (T-545): el arranque la mide antes de fijarla y el marcador la re-ancla
   'skills/tycon-pipeline/scripts/lib/stale-base.js',
+  // la historia de la ejecución para el volcado (T-520): el marcador la junta al archivar
+  'skills/tycon-pipeline/scripts/lib/story-trail.js',
   // el comentario vivo de la ejecución (T-521): el marcador lanza el escritor al cerrar un paso, al medir y al cerrar
   'skills/tycon-pipeline/scripts/lib/status-comment-writer.js', 'skills/tycon-pipeline/scripts/lib/run-status-comment.js',
   // el registro de los frenos: el marcador lo carga al cerrar la ejecución de otra sesión, y en él queda el escape

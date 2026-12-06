@@ -4187,6 +4187,34 @@ test('OwnerNext_SalteoAdversarial_CuadroEnLaCoordinadora_LaSesionRepite — T-47
   }
 });
 
+// 🔴 Falla con (T-546): cambiar a dónde apunta origin no tenía firma: el dueño elegía en un cuadro y nada lo habilitaba.
+// Ahora la sesión de fondo lo pide escrito a la vista, el renglón queda en la lista con la dirección en el cuadro, la
+// coordinadora lo muestra, la persona hace click en su pestaña y la sesión repite el comando: pasa una vez, y queda en el
+// registro común, que cierra el renglón
+test('OwnerNext_CambioDeOrigin_CuadroConLaDireccion_LaSesionRepite — T-546', (t) => {
+  const URL = 'https://github.com/acme/operaciones.git';
+  const cmd = `git remote set-url origin ${URL}`;
+  const ORIGIN = ['escape:origin-change'];
+  const casa = casaDeLista(t);
+  const neg = pedirConLista(casa, cmd, { arbol: CON_COORD, escapes: ORIGIN });
+  assert.strictEqual(neg.decision, 'deny', neg.texto);
+  assert.deepStrictEqual(neg.firmas, ORIGIN);
+  assert.strictEqual(renglones(casa).length, 1);
+  const r = pasada(casa, 'ses-coord');
+  assert.strictEqual(r.tipo, 'firma', JSON.stringify(r));
+  assert.strictEqual(r.pregunta, neg.cuadro.pregunta, 'la pregunta de owner-next es la del freno de la sesión');
+  assert.ok(r.pregunta.includes(URL), r.pregunta);
+  clickEnLaCoordinadora(casa, r.pregunta);
+  // otra dirección no usa ese click
+  const otra = pedirConLista(casa, 'git remote set-url origin https://otra.example/r.git', { arbol: CON_COORD, escapes: ORIGIN, aprobaciones: aprobacionesDeLaLista(casa) });
+  assert.strictEqual(otra.decision, 'deny', otra.texto);
+  const fin = pedirConLista(casa, cmd, { arbol: CON_COORD, escapes: ORIGIN, aprobaciones: aprobacionesDeLaLista(casa) });
+  assert.strictEqual(fin.decision, 'allow', fin.texto);
+  assert.strictEqual(fin.via, 'click');
+  // el click se gastó: repetirlo otra vez pide la firma de nuevo
+  assert.strictEqual(pedirConLista(casa, cmd, { arbol: CON_COORD, escapes: ORIGIN, aprobaciones: aprobacionesDeLaLista(casa) }).decision, 'deny');
+});
+
 test('Aviso_SinCoordinadora_AprobadoAlCuadroYaMostrado (T10) — @story-8.153 @ac-10', (t) => {
   const casa = casaDeLista(t, { coord: null });
   const neg = pedirConLista(casa, MANUAL_T);
@@ -4621,8 +4649,9 @@ test('T6 SoloTerminal_ClickConControlRemoto_NoFirma @story-8.304 @ac-9', (t) => 
 test('T14 FirmasDelFreno_ClickConControlRemoto_AvisanSinRenglon @story-8.304 @ac-13', (t) => {
   const { SIGNATURES, ONLY_IN_TERMINAL } = require('../lib/signatures.js');
   // `escape:rojo-esperado-de-la-matriz` pide además la historia de una corrida para armar su cuadro; pasa por la misma rama.
-  // `escape:external-pr` pide un pedido de verdad para su cuadro: lo prueba external-pr.test.js
-  const afuera = new Set(['escape:merge-bypass', 'escape:external-pr', 'escape:rojo-esperado-de-la-matriz', ...ONLY_IN_TERMINAL]);
+  // `escape:external-pr` pide un pedido de verdad para su cuadro: lo prueba external-pr.test.js. `escape:origin-change` pide
+  // el `set-url` de origin a la vista y, como merge-bypass, queda en el registro común: lo prueba su caso de owner-next (T-546)
+  const afuera = new Set(['escape:merge-bypass', 'escape:external-pr', 'escape:origin-change', 'escape:rojo-esperado-de-la-matriz', ...ONLY_IN_TERMINAL]);
   const firmas = SIGNATURES.filter((s) => s.kind === 'freno' && !afuera.has(s.id)).map((s) => s.id);
   assert.ok(firmas.includes('escape:DOD_BYPASS') && firmas.includes('escape:TYCON_NEW_NAMES'), firmas.join(' '));
   // cada una con su forma a la vista: la variable delante del comando, o el guion que la pide

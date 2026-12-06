@@ -149,7 +149,7 @@ function runtimeWaiverConOk(storyPath, argv, m) {
   const aprobacion = aprobacionDelCuadro(firma, 'runtime-waiver');
   const entry = waiver.appendWaiver({
     story: matrix.key || matrix.sid, acs: pedidos, matrixHash: matrix.hash, approvedBy: e.quien, nowIso: nowIso(), declHashByAc,
-    logPath: repoRoot ? waiver.repoWaiverLogPath(repoRoot) : undefined,
+    repoRoot: repoRoot || undefined,
     ok: { tipo: e.tipo, quien: e.quien, via: e.via, ...(sesion ? { sesion } : {}) }, aprobacion,
   });
   appendLog('gates.log', { type: 'RUNTIME_WAIVER', story: matrix.sid, acs: pedidos, matrixHash: matrix.hash, approvedBy: e.quien, via: e.via,
@@ -158,7 +158,7 @@ function runtimeWaiverConOk(storyPath, argv, m) {
   for (const n of pedidos) {
     anotarAprobacion(mk, { que: `AC ${n} imposible de verificar en vivo`, via: e.via, tipo: e.tipo, quien: e.quien, ...(e.delegacion ? { delegacion: e.delegacion } : {}), aprobacion });
   }
-  if (repoRoot) console.error(`📌 Firmado en ${waiver.repoWaiverLogPath(repoRoot)} — commitealo: así vale en otra máquina y en CI.`);
+  if (repoRoot) console.error(`📌 Firmado en ${path.join(repoRoot, '.tycon', 'runtime-waivers')}${path.sep} (un archivo por firma) — commitealo: así vale en otra máquina y en CI.`);
   console.error(`✅ Firmado en la ventana de permiso (${e.quien}): story ${matrix.sid}, AC ${pedidos.join(',')}. Cadena: ${entry.chain}`);
   process.exit(0);
 }
@@ -1365,10 +1365,10 @@ function cmdRuntimeWaiver(storyArg, argv = []) {
   const entry = waiver.appendWaiver({
     story: matrix.key || matrix.sid, acs: approved, matrixHash: matrix.hash, approvedBy, nowIso: nowIso(),
     declHashByAc,
-    logPath: repoRoot ? waiver.repoWaiverLogPath(repoRoot) : undefined, aprobacion,
+    repoRoot: repoRoot || undefined, aprobacion,
   });
   if (repoRoot) {
-    console.error(`\n📌 Firmado en ${waiver.repoWaiverLogPath(repoRoot)}`);
+    console.error(`\n📌 Firmado en ${path.join(repoRoot, '.tycon', 'runtime-waivers')}${path.sep} (un archivo por firma)`);
     console.error('   COMMITEALO: es lo que hace que tu aprobación valga en otra máquina y en CI.');
   }
   appendLog('gates.log', { type: 'RUNTIME_WAIVER', story: matrix.sid, acs: approved, rejected, matrixHash: matrix.hash, approvedBy });

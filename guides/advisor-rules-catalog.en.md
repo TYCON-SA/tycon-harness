@@ -605,6 +605,7 @@ A `PreToolUse` hook with matcher `Bash|PowerShell` (Claude Code's PowerShell too
 | **GIT-C3** | `git clean -fdx` (includes gitignored) | Without `-x`: `git clean -fd`. For a preview: `git clean -ndx` |
 | **GIT-C6** | `git reset --hard` or `git stash` (also `clear` and `drop` without saying which) with uncommitted changes or something in the stack: they may belong to another session | A work-in-progress commit (`git add <tus archivos> && git commit -m wip`, your files), or `git stash push -m <etiqueta> -- <tus archivos>` (a label) |
 | **GIT-C7** | Queuing or merging a GitHub pull request whose author is not on the team (`pull_requests.team_authors` of the profile): merging the pull request with its command, with or without `--auto`; `enqueuePullRequest`, `enablePullRequestAutoMerge` or `mergePullRequest` through the API; a merge on `pulls/<n>/merge`. Without knowing whose pull request it is, it blocks | The owner's signature (`escape:external-pr`) in the window, with a click or an «aprobado» (approved); never by delegation |
+| **GIT-C8** | Changing where `origin` points with `git remote set-url origin <url>`, written alone and with the address in plain sight. Any other way of changing it is stopped by the console write guard | The owner's signature (`escape:origin-change`) in the window, with a click or an «aprobado» (approved), for the address the box shows; never by delegation |
 
 ### CRITICAL — Supply chain
 

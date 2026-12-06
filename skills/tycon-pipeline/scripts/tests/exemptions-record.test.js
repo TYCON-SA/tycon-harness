@@ -160,7 +160,8 @@ test('T4 Encabezado_ExencionFirmada_AnotaLaConstanciaEnElRepo; sin repo, frena',
     ow.firmarArchivo({ firma: campo, via: 'ventana', sesion: SID, archivo: f, casa: r.home });
     const p = correr(r.home, agregar(f, campo));
     assert.strictEqual(p.status, 0, `${campo}: ${p.stderr}`);
-    const texto = fs.readFileSync(path.join(r.dir, EX.RUTA), 'utf8');
+    // el archivo viejo y cada firma de su carpeta (un archivo por firma, T-515)
+    const texto = EX.leerConstancias(r.dir);
     assert.ok(EX.tieneConstancia(texto, '9.9', campo, REL), texto);
     const renglon = JSON.parse(texto.trim().split('\n').pop());
     assert.strictEqual(renglon.archivo, REL);
@@ -168,7 +169,7 @@ test('T4 Encabezado_ExencionFirmada_AnotaLaConstanciaEnElRepo; sin repo, frena',
     // sin firma, frena y no anota nada
     const otro = repo(t, { [REL]: historia('in-progress') });
     assert.strictEqual(correr(otro.home, agregar(path.join(otro.dir, REL), campo)).status, 2);
-    assert.ok(!fs.existsSync(path.join(otro.dir, EX.RUTA)), 'sin firma no hay constancia');
+    assert.strictEqual(EX.leerConstancias(otro.dir), '', 'sin firma no hay constancia');
   }
   // una historia fuera de un repo: la firma vale pero la constancia no se puede anotar, y frena diciéndolo
   const suelta = fs.mkdtempSync(path.join(os.tmpdir(), 'exenciones-suelta-'));

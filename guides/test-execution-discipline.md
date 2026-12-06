@@ -162,7 +162,7 @@ El escape `TYCON_FULL_SUITE=1` vale cuando acompaña al comando de pruebas: como
 
 La disciplina de comportamiento no alcanza (un dev humano, o un agente futuro, puede correr la suite
 completa igual). **Acotá los workers en la config** para que la suite completa **nunca** sature, aun
-cuando se corra entera:
+cuando se corra entera: <!-- censo: no es pauta -->
 
 ### Vitest (`vitest.config.ts`)
 
@@ -231,7 +231,7 @@ xUnit parallelization). El riesgo es menor, pero para suites grandes:
 
 Al cerrar «Correr las pruebas», el chequeo de mutantes rompe el código nuevo a propósito y corre **sólo las pruebas que
 la historia declara**, una vez por mutante, sobre una copia del repo. Nunca la suite entera: si no puede acotar, sale
-«estructural» y no corre nada.
+«estructural» y no corre nada. <!-- censo: no es pauta -->
 
 - **Qué recetas mutan:** Jest y Vitest (con el binario del paquete, `node_modules/.bin/…`), .NET (`dotnet test` con el
   `.csproj` de pruebas más cercano y un filtro por clase), pytest y `node --test`. Muta JavaScript/TypeScript, C# y
@@ -271,7 +271,7 @@ su HOME falsa a mano y a su manera, y alguna termina ensuciando los registros re
   `fake_home_create <dir> [--installer]` arma la HOME falsa (y fija el arnés y agent-skills con lo que
   resolvía la real); se puede llamar una vez por caso, o dentro de una subshell para que no salga de ahí.
 - El control es **evidencia positiva**: `fake_home_count <registro> <texto>` cuenta lo que quedó en la HOME
-  falsa. Nunca «el registro real no creció»: las sesiones del dev escriben ahí al mismo tiempo.
+  falsa. Nunca «el registro real no creció»: las sesiones del dev escriben ahí al mismo tiempo. <!-- censo: no es pauta -->
 - En `node --test`, lo mismo a mano: HOME temporal ANTES de los `require` (hay rutas que se fijan al cargar
   el módulo) y devuelta en `test.after`, con una afirmación positiva sobre la temporal.
 - La carpeta del laboratorio se protege con `scripts/tests/lib/lab-guard.js`: en bash,

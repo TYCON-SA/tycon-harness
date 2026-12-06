@@ -24,7 +24,6 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  * El freno del commit (on-pre-commit.js) usa `expectedFor` y `missingIn`.
  */
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 

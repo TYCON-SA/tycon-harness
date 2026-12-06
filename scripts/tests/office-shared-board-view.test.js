@@ -470,7 +470,7 @@ test('T15 Page_Sala3D_TeToca — @story-8.342 @ac-14', () => {
   assert.match(sala, /m\.type==="tablero"\)\{pintarTableroCompartido\(m\.tablero\)/);
   const pinta = pageFn('pintarTableroCompartido');
   assert.match(pinta, /renderTablas\.destino="tableroTablas";renderBoard\.destino="tableroKanban"/);
-  assert.match(pinta, /finally\{DATA=datos;renderTablas\.destino=renderBoard\.destino=null\}/);
+  assert.match(pinta, /finally\{DATA=datos;renderTablas\.destino=renderBoard\.destino=null;\}/);
   const html = fs.readFileSync(path.join(path.dirname(X.OFFICE), 'office', 'page.html'), 'utf8');
   for (const id of ['tableroCompartido', 'tableroLinea', 'tableroAviso', 'tableroToca', 'tableroTablas', 'tableroKanban']) assert.match(html, new RegExp(`id="${id}"`));
 });
