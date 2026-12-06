@@ -116,6 +116,9 @@ function workOfCard(id, c) {
   return { titulo: c.tituloTrabajo || c.titulo, quien: c.quien || '', como: [COLUMN_WORD[id], c.tituloTrabajo ? c.titulo : '', c.espera, c.motivo, hour].filter(Boolean).join(' · '), ...(c.numero ? { numero: c.numero } : {}), ...(c.otro || c.sinSaber ? { otro: true } : {}) };
 }
 
+// La columna «Tema» de una fila sola del tablero: su título ya va en «Qué tendremos», y repetirlo empujaba la tabla
+const NO_TOPIC = 'Sin tema';
+
 // Las tarjetas de una tabla, juntas por tema: de más a menos trabajos, y al final «Otro proyecto» y «Otros». Con
 // `porFila` (el tablero, que no tiene temas guardados) una tarjeta sin tema es su propia fila, en lugar de ir a «Otros».
 function rowsByTopic(entries, ctx, line, nowMs, c, porFila = false) {
@@ -129,18 +132,19 @@ function rowsByTopic(entries, ctx, line, nowMs, c, porFila = false) {
     const tema = topics.topicOf(card, ctx);
     const alone = porFila && tema === topics.OTHERS;
     const key = alone ? `fila:${card.numero && card.numero !== NO_NUMBER ? card.numero : `#${suelta++}`}` : topics.topicKey(tema);
-    if (!groups.has(key)) groups.set(key, { grupo: alone ? card.titulo : reserved.get(key) || tema, alone, list: [] });
+    if (!groups.has(key)) groups.set(key, { grupo: alone ? NO_TOPIC : reserved.get(key) || tema, alone, key, list: [] });
     groups.get(key).list.push({ id, card });
   }
-  // el título de una fila sola no es un grupo reservado, aunque se llame igual
+  // una fila sola no es un grupo reservado, aunque su título se llame igual
   const last = (g) => (g.alone ? 0 : g.grupo === topics.OTHERS ? 2 : g.grupo === topics.OTHER_PROJECT ? 1 : 0);
   return [...groups.values()]
     .sort((x, y) => last(x) - last(y) || y.list.length - x.list.length)
-    .map(({ grupo, alone, list }) => {
+    .map(({ grupo, alone, key, list }) => {
       const trabajos = list.map(({ id, card }) => workOfCard(id, card));
       const of = { curso: [], firma: [], entrando: [], hechos: [], sinEmpezar: [], medio: [] };
       for (const { id, card } of list) of[id].push(card);
-      return { grupo, que: namedWorks(trabajos), col: line(of, nowMs, c), trabajos, ...((!alone && grupo === topics.OTHER_PROJECT) || trabajos.some((w) => w.otro) ? { otro: true } : {}) };
+      // una fila sola lleva su clave: dos filas «Sin tema» se abren cada una por su cuenta
+      return { grupo, que: namedWorks(trabajos), col: line(of, nowMs, c), trabajos, ...(alone ? { fila: key } : {}), ...((!alone && grupo === topics.OTHER_PROJECT) || trabajos.some((w) => w.otro) ? { otro: true } : {}) };
     });
 }
 

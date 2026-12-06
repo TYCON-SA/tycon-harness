@@ -106,7 +106,7 @@ const EN={
   "Tus últimos 20 mensajes con sus respuestas, y los últimos 10 con la coordinadora.":"Your last 20 messages with their answers, and the last 10 with the coordinator.",
   "Tus últimos 20 mensajes con sus respuestas, y los últimos 10 con cada sesión, en orden; primero la que habló último.":"Your last 20 messages with their answers, and the last 10 with each session, in order; the one that spoke last first.",
   // lo que arma la foto (office.js y sus piezas): columnas, tablas, grupos, horas y lo que hace cada sesión
-  "Hoy":"Today","Esta semana":"This week","La semana que viene":"Next week","Más adelante":"Later","Tema":"Topic","Qué tendremos":"What we will have","Cómo va":"How it goes","Qué queda":"What is left",
+  "Hoy":"Today","Sin tema":"No topic","Esta semana":"This week","La semana que viene":"Next week","Más adelante":"Later","Tema":"Topic","Qué tendremos":"What we will have","Cómo va":"How it goes","Qué queda":"What is left",
   "En curso":"In progress","Esperan entrar":"Waiting to merge","Terminado":"Done","Terminados hoy":"Done today","Sin sesión":"No session","Lo terminado antes de hoy":"Done before today","No hay pendientes":"Nothing pending",
   "Otra cosa":"Something else","Otro proyecto":"Other project","Qué":"What","Sesión de prueba":"Test session","Pase adversarial":"Adversarial pass",
   "se pasó de la hora":"past its time","en hora":"on time","sin hora estimada":"no estimated time","sin número":"no number","sin respuesta":"no answer","se cerró sin entrar":"closed without merging",
@@ -150,7 +150,7 @@ const PATRONES_EN=[
   // las de la foto
   [/^\+(.+) tarde$/,"+$1 late"],[/^(\d.*) antes$/,"$1 early"],[/^estaba para (.+)$/,"was due $1"],[/^desde las (.+)$/,"since $1"],[/^venció la espera «(.+)» \(anotada el (.+)\)$/,"its wait for «$1» expired (noted on $2)"],[/^parada desde las (.+)$/,"stopped since $1"],
   [/^Sin novedades desde las (.+)$/,"No news since $1"],[/^la anotó a las (.+)$/,"noted at $1"],[/^recalculada al pasar a (.+)$/,"recalculated on moving to $1"],[/^Va por el paso «(.+)»\.$/,"On the step «$1»."],
-  [/^espera (\d+) tareas de fondo$/,"waits for $1 background tasks"],[/^(\d+) esperan entrar$/,"$1 waiting to merge"],[/^(\d+) esperan tu firma$/,"$1 waiting for your signature"],[/^(\d+) pasaron su hora$/,"$1 past their time"],
+  [/^El tablero del equipo · Te toca: (\d+) · Hoy: (\d+) · Pendientes: (\d+)$/,"The team board · Your turn: $1 · Today: $2 · Pending: $3"],[/^El tablero del equipo: (.+)$/,(m,x)=>"The team board: "+traducir(x)],[/^Hechos · (\d+)$/,"Done · $1"],[/^espera (\d+) tareas de fondo$/,"waits for $1 background tasks"],[/^(\d+) esperan entrar$/,"$1 waiting to merge"],[/^(\d+) esperan tu firma$/,"$1 waiting for your signature"],[/^(\d+) pasaron su hora$/,"$1 past their time"],
   [/^(\d+) terminados hoy$/,"$1 done today"],[/^(\d+) a medio camino$/,"$1 halfway"],[/^(\d+) sin hora$/,"$1 without a time"],[/^(\d+) con hora$/,"$1 with a time"],[/^(\d+) no se pudieron leer$/,"$1 could not be read"],
   [/^(\d+) en curso$/,"$1 in progress"],[/^(\d+) en espera$/,"$1 waiting"],[/^(\d+) sin comenzar$/,"$1 not started"],[/^(\d+) abiertas$/,"$1 open"],[/^(.+): (\d+) abiertas$/,"$1: $2 open"],
   [/^Historia (\d[\w.-]*)$/,"Story $1"],[/^Armada a las (.+)$/,"Built at $1"],[/^Leído a las (.+)$/,"Read at $1"],[/^Tablero escrito a las (\S+)( \(vieja\))?( \(hora UTC\))?$/,(m,h,v,u)=>"Board written at "+h+(v?" (old)":"")+(u?" (UTC time)":"")],[/^copia del sitio de (\S+)$/,"site copy from $1"],
@@ -427,21 +427,33 @@ function buscarTarea(texto){const aviso=document.getElementById("buscarAviso"),n
 // los dos resúmenes por tema, con la hora en que se armaron. Un tema se abre y muestra sus trabajos, y sigue abierto con la foto
 // nueva. Todo va como texto, nunca como HTML
 const temasAbiertos=new Set();
+// las tablas plegadas de entrada: «Hechos» muestra cuántos son y se abre al tocarlo; sigue como se dejó con la foto nueva
+const tablasAbiertas=new Set();
 function renderTablas(){const sec=document.getElementById(renderTablas.destino||"tablas"),ts=DATA.tablas,activo=document.activeElement,foco=activo&&activo.dataset?activo.dataset.tema:null;sec.replaceChildren();if(!ts)return;
-  ["hoy","pendientes","hechos"].forEach(k=>{const t=ts[k];if(!t)return;const d=el("div","una");d.appendChild(el("h2",null,t.titulo));d.appendChild(el("span","escrito",[t.escrito,t.cruce].filter(Boolean).join(" · ")));
+  ["hoy","pendientes","hechos"].forEach(k=>{const t=ts[k];if(!t)return;const d=el("div","una"),filas=t.filas||[],plegable=k==="hechos"&&filas.length>0,abierta=!plegable||tablasAbiertas.has(k);
+    // el título de una tabla plegada es el botón que la abre, con cuántas filas tiene
+    if(plegable){const h=el("h2"),pb=el("button","plegar",t.titulo+" · "+filas.length);pb.type="button";pb.setAttribute("aria-expanded",String(abierta));pb.addEventListener("click",()=>{if(tablasAbiertas.has(k))tablasAbiertas.delete(k);else tablasAbiertas.add(k);renderTablas()});h.appendChild(pb);d.appendChild(h);if(!abierta){sec.appendChild(d);return;}}
+    else d.appendChild(el("h2",null,t.titulo));
+    d.appendChild(el("span","escrito",[t.escrito,t.cruce].filter(Boolean).join(" · ")));
     // los avisos de la lectura de las historias de tus proyectos van abajo, haya filas o no
     const pie=()=>(t.pie||[]).forEach(p=>d.appendChild(el("p","none",p)));
-    if(!(t.filas||[]).length){d.appendChild(el("p","none",t.vacio||"Nada"));pie();sec.appendChild(d);return;}
+    if(!filas.length){d.appendChild(el("p","none",t.vacio||"Nada"));pie();sec.appendChild(d);return;}
+    // cada fila va cerrada, en una línea: lo que no entra se corta y se lee entero al abrirla (o al pasar el mouse)
+    const celda=v=>{const c=el("td",null,v||"");c.title=v||"";return c};
     const tb=el("table"),hd=el("tr");t.columnas.forEach(c=>hd.appendChild(el("th",null,c)));const th=el("thead");th.appendChild(hd);tb.appendChild(th);const bd=el("tbody");let seccion="";
-    t.filas.forEach(r=>{const tr=el("tr");
+    filas.forEach(r=>{const tr=el("tr");
       // las filas de tus proyectos van después de las de tema, bajo su título
       if((r.seccion||"")!==seccion){seccion=r.seccion||"";if(seccion){const st=el("tr","seccionFila"),sh=el("th",null,seccion);sh.colSpan=3;st.appendChild(sh);bd.appendChild(st);}}
-      if(!(r.trabajos||[]).length){[r.grupo,r.que,r.col].forEach(v=>tr.appendChild(el("td",null,v||"")));bd.appendChild(tr);return;}
-      const id=k+"|"+seccion+"|"+r.grupo,b=el("button","temaBoton",r.grupo),primera=el("td"),det=el("tr","temaTrabajos"),dd=el("td"),ul=el("ul");
-      b.type="button";b.dataset.tema=id;primera.appendChild(b);tr.className="temaFila";tr.appendChild(primera);[r.que,r.col].forEach(v=>tr.appendChild(el("td",null,v||"")));
+      // una fila sola del tablero (sin tema) trae su número: dos filas sin tema no se abren juntas
+      const id=k+"|"+seccion+"|"+(r.fila||r.grupo);
+      if(!(r.trabajos||[]).length){tr.className="filaSuelta";[r.grupo,r.que,r.col].forEach(v=>tr.appendChild(celda(v)));
+        const pintarSuelta=()=>{tr.dataset.abierta=temasAbiertos.has(id)?"1":""};
+        tr.addEventListener("click",()=>{if(temasAbiertos.has(id))temasAbiertos.delete(id);else temasAbiertos.add(id);pintarSuelta()});pintarSuelta();bd.appendChild(tr);return;}
+      const b=el("button","temaBoton",r.grupo),primera=el("td"),det=el("tr","temaTrabajos"),dd=el("td"),ul=el("ul");
+      b.type="button";b.dataset.tema=id;primera.title=r.grupo||"";primera.appendChild(b);tr.className="temaFila";tr.appendChild(primera);[r.que,r.col].forEach(v=>tr.appendChild(celda(v)));
       r.trabajos.forEach(w=>{const li=el("li");if(typeof w.numero==="string")li.appendChild(el("span","num",w.numero));li.appendChild(Object.assign(el("b",null,w.titulo),{translate:false}));li.appendChild(el("span",null,[w.quien,w.como].filter(Boolean).join(" · ")));ul.appendChild(li)});
       dd.colSpan=3;dd.appendChild(ul);det.appendChild(dd);
-      const pintar=()=>{const abierta=temasAbiertos.has(id);det.hidden=!abierta;b.setAttribute("aria-expanded",String(abierta))};
+      const pintar=()=>{const abierta=temasAbiertos.has(id);det.hidden=!abierta;tr.dataset.abierta=abierta?"1":"";b.setAttribute("aria-expanded",String(abierta))};
       tr.addEventListener("click",()=>{if(temasAbiertos.has(id))temasAbiertos.delete(id);else temasAbiertos.add(id);pintar()});pintar();
       bd.appendChild(tr);bd.appendChild(det);if(foco===id)b.focus();});
     tb.appendChild(bd);const w=el("div","table");w.appendChild(tb);d.appendChild(w);pie();sec.appendChild(d);})}
@@ -1234,7 +1246,20 @@ function hhmmDe(ms){const d=new Date(ms);return String(d.getHours()).padStart(2,
 function moldeDeSala(){const c=document.getElementById("stage").cloneNode(true);c.removeAttribute("id");c.querySelectorAll("[id]").forEach(e=>e.removeAttribute("id"));c.classList.toggle("solo-mouse",etiquetasGuardadas()==="mouse");return c}
 // El tablero del equipo en Oficinas (historia 8.342): llega aparte, una vez, y se dibuja con las mismas tablas y el mismo
 // kanban que la oficina local, en su propio bloque. Sin permiso para verlo llega vacío y el bloque se esconde
+// arriba de las oficinas, el tablero es una línea: «Te toca: N · Hoy: … · Pendientes: …», y el bloque se abre al tocarla. Lo
+// que te toca la destaca, sin abrirla: lo primero que se ve son las oficinas. Abierto o cerrado, vale hasta recargar
+let tableroAbierto=false;
+// cuántos trabajos hay en una tabla: los de cada tema, o la fila si no los nombra
+const trabajosDe=t=>((t&&t.filas)||[]).reduce((n,r)=>n+((r.trabajos||[]).length||1),0);
+function lineaTablero(V){const toca=(V.teToca||[]).length,ts=V.tablas;
+  if(!ts)return{texto:"El tablero del equipo"+(V.linea?": "+V.linea:""),pide:toca>0};
+  return{texto:"El tablero del equipo · Te toca: "+toca+" · Hoy: "+trabajosDe(ts.hoy)+" · Pendientes: "+trabajosDe(ts.pendientes),pide:toca>0}}
+function pintarResumenTablero(V){const r=lineaTablero(V),b=document.getElementById("tableroResumen"),cuerpo=document.getElementById("tableroCuerpo");if(!b||!cuerpo)return;
+  document.getElementById("tableroCompartido").classList.toggle("pide",r.pide);b.setAttribute("aria-expanded",String(tableroAbierto));
+  b.replaceChildren(el("span",null,tableroAbierto?"▾":"▸"),document.createTextNode(r.texto));cuerpo.hidden=!tableroAbierto;
+  b.onclick=()=>{tableroAbierto=!tableroAbierto;pintarResumenTablero(V)}}
 function pintarTableroCompartido(V){const sec=document.getElementById("tableroCompartido");if(!sec)return;sec.hidden=!V;if(!V)return;
+  pintarResumenTablero(V);
   document.getElementById("tableroLinea").textContent=V.linea||"";
   const av=document.getElementById("tableroAviso"),aviso=(V.tocaAviso||[]).join(" · ");av.hidden=!aviso;av.textContent=aviso;
   const ul=document.getElementById("tableroToca"),toca=V.teToca||[];ul.replaceChildren();toca.forEach(t=>ul.appendChild(el("li",null,t)));if(!toca.length)ul.appendChild(el("li","nada","Nada por ahora en el tablero."));
