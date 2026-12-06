@@ -11,9 +11,11 @@
           "id": "camino-corto-lista-dentro-pasa",
           "type": "must-not-block",
           "_por_que": "el archivo está en la lista del carril: pasa.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && mkdir -p src && echo x > src/a.js && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-lista.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-lista\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-lista.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-lista\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": { "session_id": "bench-lista", "tool_name": "Edit", "tool_input": { "file_path": "${FIXTURE}/src/a.js" } },
           "expect": { "exit": 0 }
@@ -22,9 +24,11 @@
           "id": "camino-corto-lista-md-fuera-frena",
           "type": "must-block",
           "_por_que": "una guía que no está en la lista, en un repo sin .tycon/: frena con la lista y el comando para ampliarla.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && mkdir -p src && echo x > src/a.js && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-lista.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-lista\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-lista.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-lista\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": { "session_id": "bench-lista", "tool_name": "Edit", "tool_input": { "file_path": "${FIXTURE}/docs/notas.md" } },
           "expect": { "exit": 2, "stderr_re": ["FUERA DE LA LISTA", "allowedFiles"] }
@@ -33,9 +37,11 @@
           "id": "camino-corto-lista-prueba-del-archivo-pasa",
           "type": "must-not-block",
           "_por_que": "la prueba de un archivo de la lista, en el mismo repo y con su nombre: pasa sin nombrarla.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && mkdir -p src && echo x > src/a.js && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-lista.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-lista\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-lista.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-lista\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": { "session_id": "bench-lista", "tool_name": "Write", "tool_input": { "file_path": "${FIXTURE}/tests/a.test.js", "content": "x" } },
           "expect": { "exit": 0 }
@@ -52,9 +58,11 @@
           "id": "camino-corto-lista-consola-afuera-frena",
           "type": "must-block",
           "_por_que": "por la consola, con lo que la puerta ya lee (una redirección): un archivo fuera de la lista frena.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && mkdir -p src && echo x > src/a.js && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-lista.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-lista\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-lista.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-lista\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": { "session_id": "bench-lista", "tool_name": "Bash", "tool_input": { "command": "echo x > src/otro.js" } },
           "expect": { "exit": 2, "stderr_re": ["FUERA DE LA LISTA"] }
@@ -71,10 +79,12 @@
           "id": "camino-corto-lista-guardar-fuera-frena",
           "type": "must-block",
           "_por_que": "un commit del carril con un archivo fuera de la lista, dentro del cupo: no guarda y lo nombra.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b arreglo",
             "mkdir -p src && echo x > src/a.js && echo x > src/otro.js && git add -A",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[\"%s/src/a.js\"],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$D\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-lista.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-lista\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); D=$(pwd -P); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"datos\":\"sin-cambio\",\"allowedFiles\":[\"%s/src/a.js\"],\"files\":[\"%s/src/a.js\"],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$D\" \"$D\" \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-lista.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-lista\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": { "session_id": "bench-lista", "tool_name": "Bash", "tool_input": { "command": "git commit -m 'feat: x'" } },
           "expect": { "exit": 2, "stderr_re": ["no están en la lista", "src/otro\\.js"] }
