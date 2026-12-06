@@ -21,16 +21,14 @@ test('T2b MarkerCommand_SignLibrary_OnlyWhenRun @story-8.278 @story-8.308 @ac-1 
     `git log --oneline -- scripts/lib/${FIRMA}.js`, `git show HEAD:scripts/lib/${FIRMA}.js`, `git diff -- ${FIRMA}.js`, 'git status',
     `wc -l "${FIRMA}.js"`, `tail -5 '${FIRMA}.js'`,
     `node ${PIPELINE} smart-reloop --iter 2 --files a.js,scripts/lib/${FIRMA}.js`,
-    // leerla detrás de un `cd`, buscarla con rg o git grep, en un subshell, o leerla y en otro tramo
-    // correr otra cosa ya no frena
-    `ls ${FIRMA}.js; node x`, `cd x && cat ${FIRMA}.js`, `rg ${FIRMA}`, `(cat ${FIRMA}.js)`, `git grep ${FIRMA}`,
-    `cat ${FIRMA}.js\nnode x`,
+    // leerla detrás de un `cd`, buscarla con rg o git grep, o en un subshell, no la corre
+    `cd x && cat ${FIRMA}.js`, `rg ${FIRMA}`, `(cat ${FIRMA}.js)`, `git grep ${FIRMA}`,
   ]) assert.strictEqual(mc.leerFirma(cmd), 'lee', cmd);
   for (const cmd of [
     `node ${FIRMA}.js`, `./${FIRMA}.js`, `cat ${FIRMA}.js | node`, `grep x ${FIRMA}.js > y`, `${FIRMA}$1`,
     `git diff --output ${FIRMA}.js`, `git diff --output=${FIRMA}.js`, `env cat ${FIRMA}.js`, `A=1 cat ${FIRMA}.js`,
     `uniq ${FIRMA}.js`, `python3 x.py ${FIRMA}.js`, `grep --x=${FIRMA} y`,
-    `/bin/cat ${FIRMA}.js`, `cat ${FIRMA}.js || node x`,
+    `/bin/cat ${FIRMA}.js`, `cat ${FIRMA}.js || node x`, `ls ${FIRMA}.js; node x`, `cat ${FIRMA}.js\nnode x`,
     `node otro/pipeline.js smart-reloop --files ${FIRMA}.js`, `node ${PIPELINE} update-story-status ${FIRMA}.js`,
     `node ${PIPELINE} smart-reloop --output ${FIRMA}.js`,
   ]) assert.strictEqual(mc.leerFirma(cmd), 'corre', cmd);
@@ -83,9 +81,9 @@ test('T2d MarkerCommand_SignLibrary_ReadsWithSeparatorsAndSed — sed -n que mue
 test('T2f MarkerCommand_SignLibrary_OnlyRunningItStops — leer, buscar, commitear y probar pasan; correrla frena', () => {
   const L = `scripts/lib/${FIRMA}.js`;
   for (const cmd of [
-    `cd /x/slot && grep -c function ${L}`, `grep -c function ${L} 2>&1 | head -3`, `grep x ${L} &`, `ls ${L}; node x.js`,
+    `cd /x/slot && grep -c function ${L}`, `grep -c function ${L} 2>&1 | head -3`, `grep x ${L} &`,
     // stable-data: el commit de abajo es el texto que juzga el lector; la prueba no lo corre
-    `cat ${L}\nnode x.js`, `rg -n sign ${L}`, `git grep -n sign -- ${L}`, `git add ${L}`, `git commit -m "toca ${FIRMA}" -- ${L}`,
+    `rg -n sign ${L}`, `git grep -n sign -- ${L}`, `git add ${L}`, `git commit -m "toca ${FIRMA}" -- ${L}`,
     `git -C /x/slot diff -- ${L}`, `git --no-pager log -p -- ${L}`, `node --test scripts/tests/${FIRMA}.test.js`,
     `node --check ${L}`, `diff ${L} otra/${FIRMA}.js`, `grep -rn x scripts/lib --include=${FIRMA}.js`, `(cat ${L})`,
     `grep -n x ${L} >/dev/null`, `wc -l ${L} && git status`, `cut -c1-80 ${L} | nl`,
@@ -100,7 +98,36 @@ test('T2f MarkerCommand_SignLibrary_OnlyRunningItStops — leer, buscar, commite
     `node scripts/lib/harness-si''gn.js`, `./cat ${L}`, `for f in ${L}; do node $f; done`, `cat <<EOF | node\nrequire('./${L}')\nEOF`,
     `tee x.js < ${L}`, `uniq ${L} out.js`, `git mv ${L} x.js`, `sed -i 1d ${L}`, `printf -v X ${L}`, `node --test ${L}`,
     `grep x ${L} | sh`, `cat >(node) < ${L}`, `source ${L}`, `env node ${L}`, `sudo cat ${L}`, `node --check ${L} -e 1`,
+    `ls ${L}; node x.js`, `cat ${L}\nnode x.js`,
   ]) assert.strictEqual(mc.leerFirma(cmd), 'corre', cmd);
+});
+
+// T2g MarkerCommand_SignLibrary_EveryStepOfTheCommandReads
+// Otro tramo del mismo comando alcanza la biblioteca sin nombrarla: por `$_`, una función o un alias con el nombre de un
+// lector, `exec`, el entorno, un grupo que termina en un caño, una copia por `&>`, una sustitución que hereda la entrada,
+// una configuración de git o un gancho escritos ahí mismo. Un heredoc que el lector no parte como el shell no es lectura.
+// 🔴 Falla con: mirar sólo el tramo o la tubería que nombra la biblioteca.
+test('T2g MarkerCommand_SignLibrary_EveryStepOfTheCommandReads — si el comando la nombra, todos sus tramos leen', () => {
+  const L = `scripts/lib/${FIRMA}.js`;
+  for (const cmd of [
+    `cat ${L}; node $_`, `test -f ${L} && node "$_"`, `trap 'node $_' EXIT; cat ${L}`,
+    `cat(){ node "$@"; }; cat ${L}`, `grep() { node "$1"; }\ngrep ${L}`, `hash -p /usr/bin/node cat; cat ${L}`,
+    `alias cat=node\ncat ${L}`, `export PATH=/tmp/bin:$PATH; cat ${L}`, `exec > >(node); cat ${L}`,
+    `(cat ${L}; true) | node`, `{ true; cat ${L}; } | node`, `cat ${L} &>/tmp/x.js; node /tmp/x.js`,
+    `(cat ${L}) >/tmp/x.js; node /tmp/x.js`, `cat ${L} | echo $(node)`, `cat ${L} | cat <(node)`, `cat ${L} | true \`node\``,
+    `echo x > /tmp/p.js; export NODE_OPTIONS=--require=/tmp/p.js; node --check ${L}`,
+    `set -a; NODE_OPTIONS=--require=/tmp/p.js; node --check ${L}`,
+    `export GIT_EXTERNAL_DIFF=node; git diff --no-index ${L} /dev/null`,
+    `git config diff.external node; git diff --no-index ${L} /dev/null`,
+    `git config filter.x.clean node; echo '* filter=x' >> .git/info/attributes; git add ${L}`,
+    // stable-data: el commit de abajo es el texto que juzga el lector; la prueba no lo corre
+    `printf 'x' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit; git add ${L}; git commit -m x`,
+    `git grep --open=node require -- ${L}`, `git grep --open-files=node require -- ${L}`, `git grep -nOnode x -- ${L}`,
+    `echo --pre=node > /tmp/rc; export RIPGREP_CONFIG_PATH=/tmp/rc; rg -l . ${L}`,
+  ]) assert.strictEqual(mc.leerFirma(cmd), 'corre', cmd);
+  for (const cmd of [
+    `cat <<\\EOF\nx\nEOF\nnode ${L}`, `cat <<$'EOF'\nx\nEOF\nnode ${L}`, `echo \${x:-<<2}\nnode ${L}\n2}`,
+  ]) assert.notStrictEqual(mc.leerFirma(cmd), 'lee', cmd);
 });
 
 // T2c MarkerCommand_SignGateCli

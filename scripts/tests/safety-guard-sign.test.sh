@@ -48,7 +48,9 @@ case "$ERR" in *"$EMERGENCIA"*) ok "la exención seguida de correr la biblioteca
 # sus pruebas pasa, porque una historia que la toca tiene que poder hacerlo
 pasa "cd /tmp && grep -c function scripts/lib/$LIB.js"
 pasa "grep -c function scripts/lib/$LIB.js 2>&1 | head -3"
-pasa "ls $LIB.js; node x"
+frena "ls $LIB.js; node x"
+frena "cat scripts/lib/$LIB.js; node \$_"
+frena "node scripts/lib/$(printf '%s' "$LIB" | tr '[:lower:]' '[:upper:]').js"
 # stable-data: el commit de abajo es el texto que juzga el freno; la prueba no lo corre
 pasa "git add scripts/lib/$LIB.js && git commit -m x -- scripts/lib/$LIB.js"
 pasa "rg -n sign scripts/lib/$LIB.js"

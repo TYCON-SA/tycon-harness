@@ -258,7 +258,7 @@ const esElPipelineInstalado = (ruta) => esElGuionInstalado(ruta, 'pipeline.js');
 const SED_QUE_MUESTRA = /^\d+(,\d+)?p$/;
 
 /**
- * ¿Un tramo que tiene la biblioteca a mano (en sus palabras, su heredoc o su tubería) la deja sin correr? Sólo con un
+ * ¿Un tramo de un comando que nombra la biblioteca la deja sin correr? Sólo con un
  * programa de la lista, escrito como nombre suelto (`./cat` es un guion propio), sin asignaciones delante (una variable
  * del entorno puede hacer que `git` corra un programa), sin otra redirección que las inocuas y sin una opción que
  * nombre la biblioteca, salvo como filtro de archivos.
@@ -276,7 +276,8 @@ function tramoQueNoLaCorre(tr) {
     let k = 1;
     while (w[k] === '--no-pager' || (w[k] === '-C' && k + 1 < w.length)) k += w[k] === '-C' ? 2 : 1;
     if (!GIT_NO_LA_CORRE.has(w[k])) return false;
-    return !(w[k] === 'grep' && w.some((x) => /^(-O|--open-files-in-pager)/.test(x)));
+    // `git grep -O` (también junta con otras cortas, y `--op…`, porque git acepta la opción abreviada) abre un programa
+    return !(w[k] === 'grep' && w.some((x) => /^-[^-]*O|^--op/.test(x)));
   }
   // `node --check` mira la sintaxis sin correr nada; con cualquier otra opción, no
   if (w[0] === 'node' && w[1] === '--check') return w.slice(2).every((x) => !x.startsWith('-'));
@@ -293,49 +294,47 @@ function tramoDeUnGuionQueLaNombra(w) {
   return w.every((p, k) => !p.includes(BIBLIOTECA_DE_FIRMA) || w[k - 1] === '--files');
 }
 
+// Un heredoc cuyo delimitador el lector no parte como el shell (`<<\EOF`, `<<$'EOF'`), o un `<<` dentro de `${…}`, que
+// el shell no abre: el lector se tragaría los renglones que siguen como si fueran el cuerpo
+const HEREDOC_QUE_NO_SE_LEE = /<<-?[ \t]*[^\s'"<>;&|()]*[\\$]|\$\{[^}]*<</;
+
 /**
- * Qué hace con la biblioteca de firma un comando que la nombra: `'corre'` si algún tramo la puede correr, `'lee'` si
- * ninguno, o `'ilegible'`. ESC-C3 frena sólo cuando de verdad se corre la firma;
- * leerla, buscarla, mostrarla, mirarla o guardarla en git y correr sus pruebas pasa.
- *
- * Se lee como lo lee el shell (`tramos`, con comillas, heredocs y sustituciones). La biblioteca está «a mano» en una
- * tubería (`|`, y `||`, que se lee igual) si la nombra una de sus palabras o sus heredocs: lo que sale de un tramo entra
- * al siguiente. Está a mano en TODO el comando si la nombra una asignación (`X=…`, `export X=…`: el nombre llega a otro
- * tramo por la variable) o un `$(…)`/`<(…)` (su salida puede llegar a cualquier lado; el de adentro se lee además como
- * otro comando). Cada tramo de una tubería que la tiene a mano tiene que ser de los que no la corren
- * (`tramoQueNoLaCorre`); los tramos separados por `;`, `&&`, `&` o un renglón que no la tienen a mano no se miran.
- * Lo que sigue sin ver, como antes: el nombre armado por partes en una variable, un comodín, una copia hecha en otro
- * comando y la configuración de git que corre un programa (`diff.external`, un `textconv`); para eso la firma mira además
- * quién la lanzó y no firma si viene de la herramienta.
+ * Lo que dice un comando de la biblioteca: `{ ilegible }`, o `{ nombra, todoLee }`. `nombra`: alguna palabra, heredoc o
+ * sustitución la nombra. `todoLee`: cada tramo, también los de adentro de cada `$(…)`, `<(…)` y comillas invertidas, es
+ * de los que no la corren.
  */
-function leerFirma(cmd, profundidad = 0) {
-  const texto = String(cmd).replace(REDIRECCION_INOCUA, '$1');
-  if (texto.includes('\r') || profundidad > 4) return 'ilegible';
-  // una tubería que no termina: el shell espera el resto
-  if (/\|\s*$/.test(texto)) return 'ilegible';
+function lectura(texto, profundidad) {
+  if (profundidad > 4 || texto.includes('\r') || /\|\s*$/.test(texto) || HEREDOC_QUE_NO_SE_LEE.test(texto)) return { ilegible: true };
   let t;
-  try { t = tramos(texto, 'bash'); } catch { return 'ilegible'; }
-  if (t.abierta) return 'ilegible';
-  let enTodo = t.tramos.some((tr) => tr.palabras.some((p) => ASIGNACION.test(p.texto) && nombraLaFirma(p.texto)));
+  try { t = tramos(texto, 'bash'); } catch { return { ilegible: true }; }
+  if (t.abierta) return { ilegible: true };
+  let nombra = t.tramos.some((tr) => tr.palabras.some((p) => nombraLaFirma(p.texto)) || tr.heredocs.some(nombraLaFirma));
+  let todoLee = t.tramos.every(tramoQueNoLaCorre);
   for (const sub of t.subs) {
-    if (!nombraLaFirma(sub)) continue;
-    const adentro = leerFirma(sub, profundidad + 1);
-    if (adentro !== 'lee') return adentro;
-    enTodo = true;
+    const adentro = lectura(sub, profundidad + 1);
+    if (adentro.ilegible) return adentro;
+    nombra = nombra || adentro.nombra || nombraLaFirma(sub);
+    todoLee = todoLee && adentro.todoLee;
   }
-  // las tuberías: cada tramo que viene de un `|` (o de un `||`) va con el anterior
-  const tuberias = [];
-  for (const tr of t.tramos) {
-    const ultima = tuberias[tuberias.length - 1];
-    if (tr.desde && ultima) ultima.push(tr);
-    else tuberias.push([tr]);
-  }
-  const laNombra = (tr) => tr.palabras.some((p) => nombraLaFirma(p.texto)) || tr.heredocs.some(nombraLaFirma);
-  for (const tuberia of tuberias) {
-    if (!enTodo && !tuberia.some(laNombra)) continue;
-    if (!tuberia.every(tramoQueNoLaCorre)) return 'corre';
-  }
-  return 'lee';
+  return { nombra, todoLee };
+}
+
+/**
+ * Qué hace con la biblioteca de firma un comando que la nombra: `'lee'`, `'corre'` o `'ilegible'`. ESC-C3 frena sólo
+ * cuando el comando puede correr la firma: leerla, buscarla, mostrarla, mirarla o guardarla en git, correr sus pruebas y
+ * encadenar esas lecturas (con `cd`, `;`, `&&`, `|` o `&`) pasa.
+ *
+ * Se lee como lo lee el shell (`tramos`, con comillas, heredocs y sustituciones). Si el comando nombra la biblioteca,
+ * TODOS sus tramos tienen que ser de los que no la corren (`tramoQueNoLaCorre`), no sólo el que la nombra: otro tramo
+ * del mismo comando la alcanza por `$_`, una variable, una función o un alias con el nombre de un lector, `exec`, el
+ * entorno, un grupo `( … ) |`, una configuración de git o un gancho escritos ahí mismo. Lo dudoso es `'ilegible'`, y el
+ * freno lo frena. Lo que sigue sin ver: el nombre armado por partes, un comodín, una copia o una configuración de git
+ * hechas en otro comando; para eso la firma mira además quién la lanzó y no firma si viene de la herramienta.
+ */
+function leerFirma(cmd) {
+  const l = lectura(String(cmd).replace(REDIRECCION_INOCUA, '$1'), 0);
+  if (l.ilegible) return 'ilegible';
+  return !l.nombra || l.todoLee ? 'lee' : 'corre';
 }
 
 const base = (t) => t.replace(/\{[^}]*\}/g, '').split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
