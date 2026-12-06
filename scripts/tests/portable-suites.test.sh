@@ -178,6 +178,36 @@ if (ONLY.length) {
   console.log(`suites-portables: sólo ${portables.length} (TYCON_PORTABLE_ONLY): ${ONLY.join(', ')}`);
 }
 
+// La cobertura de código (T-588): con TYCON_COVERAGE_OUT=<archivo.lcov>, cada suite corre con NODE_V8_COVERAGE en su
+// propia carpeta (Node mide también los procesos que la suite lanza), lo medido se suma al cerrar la suite y la carpeta se
+// borra; al final queda un lcov (scripts/ci/v8-coverage.js). No cambia cómo corre ninguna suite ni el veredicto: medir
+// mal se dice en una línea y la corrida sigue.
+const COBERTURA = process.env.TYCON_COVERAGE_OUT || '';
+let V8 = null;
+const coberturaAcumulada = new Map();
+const coberturaFuentes = new Map();
+const coberturaCuenta = { procesos: 0, ilegibles: 0, ms: 0, sinMedir: 0 };
+if (COBERTURA) {
+  try { V8 = require(path.join(RAIZ, 'scripts', 'ci', 'v8-coverage.js')); } catch (e) { console.log(`⚠️  suites-portables: no pude cargar el lector de la cobertura (${e.message}): no la mido`); }
+}
+function medirCobertura(dir) {
+  if (!V8) return;
+  const t0 = Date.now();
+  try {
+    const r = V8.acumular(dir, coberturaAcumulada, { raiz: RAIZ, fuentes: coberturaFuentes });
+    coberturaCuenta.procesos += r.procesos; coberturaCuenta.ilegibles += r.ilegibles;
+  } catch (e) { console.log(`⚠️  suites-portables: no pude leer la cobertura de ${dir} (${e.message})`); }
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* se borra entera al final igual */ }
+  coberturaCuenta.ms += Date.now() - t0;
+}
+function escribirCobertura() {
+  if (!V8) return;
+  try {
+    fs.mkdirSync(path.dirname(COBERTURA), { recursive: true });
+    fs.writeFileSync(COBERTURA, V8.aLcov(coberturaAcumulada));
+    console.log(`suites-portables: cobertura de ${coberturaCuenta.procesos} proceso(s) de Node, ${coberturaAcumulada.size} archivo(s) del repo${coberturaCuenta.ilegibles ? `, ${coberturaCuenta.ilegibles} medición(es) ilegible(s)` : ''}${coberturaCuenta.sinMedir ? `, ${coberturaCuenta.sinMedir} suite(s) sin medir (no_coverage en suites.json)` : ''} → ${COBERTURA} (leerla llevó ${seg(coberturaCuenta.ms)})`);
+  } catch (e) { console.log(`⚠️  suites-portables: no pude escribir la cobertura en ${COBERTURA} (${e.message})`); }
+}
 /** La HOME vacía de UNA suite: sólo los dos enlaces de instalación. Una por suite, así no se pisan entre sí. */
 let nCasa = 0;
 function casaVacia() {
@@ -304,6 +334,10 @@ function siguiente() {
     let salida = '';
     let agotado = false;
     const casa = casaVacia();
+    // una suite con `no_coverage` en suites.json corre sin medir: es una prueba de tiempos que la medición vuelve lenta
+    if (V8 && e.no_coverage) coberturaCuenta.sinMedir++;
+    const dirCobertura = V8 && !e.no_coverage ? path.join(T, 'v8', path.basename(casa.home)) : null;
+    if (dirCobertura) casa.env.NODE_V8_COVERAGE = dirCobertura;
     // `detached`: la suite es el líder de su propio grupo de procesos. Al agotarse el tope se mata EL GRUPO (-pid): matar
     // sólo al bash de la suite deja vivos a sus hijos, que retienen la salida y el `close` no llega nunca (medido: una
     // suite colgada en la máquina vacía dejó la corrida entera esperando, con el tope «vencido» y sin veredicto).
@@ -327,6 +361,7 @@ function siguiente() {
       avisarGuardian('-', p.pid);
       vivos--;
       try { fs.rmSync(casa.home, { recursive: true, force: true }); } catch (_) { /* se borra entera al final igual */ }
+      if (dirCobertura) medirCobertura(dirCobertura);
       const b = path.basename(e.ruta);
       tiempos.push({ s: e.ruta, ms: Date.now() - t0, exit: agotado ? 124 : (code === null ? 124 : code) });
       if (code === 0 && !agotado) { verdes++; console.log(`✅ ${b} (${seg(Date.now() - t0)})`); }
@@ -368,6 +403,7 @@ function anotarTiempos() {
 }
 function fin() {
   anotarTiempos();
+  escribirCobertura();
   const corridas = verdes + rojas.length;
   console.log(`\nsuites-portables: ${corridas} corridas · ${verdes} verdes · ${rojas.length} rojas · ${noMedidas.length} no medidas · ${seg(Date.now() - inicio)} con ${POOL} a la vez${esperas.veces ? ` · esperó ${esperas.veces} vez/veces (${seg(esperas.ms)}) por la carga` : ''}`);
   if (rojas.length) {

@@ -413,6 +413,18 @@
       "requiere": []
     },
     {
+      "__nota": "T-588: el conversor de la cobertura de código (lcov de node --test a Cobertura XML, el formato que pide la subida de GitHub).",
+      "raiz": "arnes",
+      "ruta": "tests/lcov-to-xml.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-588: el lector de la cobertura de V8 (lo que deja NODE_V8_COVERAGE, sumado por línea y escrito como lcov).",
+      "raiz": "arnes",
+      "ruta": "tests/v8-coverage.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/sync-codex-detection.test.sh",
       "requiere": []
@@ -1365,7 +1377,8 @@
       "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-path.test.js",
-      "requiere": []
+      "requiere": [],
+      "no_coverage": "su T13 mide que una lectura tarde menos de 1,5 s, y con la medición de la cobertura tardó 1,8 s en la CI (#2395)"
     },
     {
       "__nota": "Un guion en archivo con una historia entre sus argumentos que escribe sin nombrar su destino (modo en una variable, en el lugar, un programa que lanza) cuenta como escritura de la historia; el que sólo la lee pasa.",
@@ -1471,7 +1484,8 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-clock.test.js",
-      "requiere": []
+      "requiere": [],
+      "no_coverage": "su T9 espera que el freno decida antes de su tope de 20 s con 1 MB de entrada, y con la medición de la cobertura no llegó en la CI (#2395)"
     },
     {
       "__nota": "marker.js partido por responsabilidad (8.163 B): cada subcomando contra la foto de antes de partir, el despachador bajo el tope y cada parte con su responsabilidad y su prueba, la parte que falta, las exportaciones, lo nuevo sensible, lo publicado y el recorrido del freno de guiones (que lee entero lo partido y no corta callado). Carpetas fijas en el temporal; sin red.",
@@ -2486,6 +2500,24 @@
       "requiere": []
     },
     {
+      "__nota": "el laboratorio de los cazadores del pase (hunter-lab.js): su repo de prueba, sus commits y sus pruebas sin chocar con los frenos de la sesión, sólo sobre un laboratorio propio, y el conteo de pruebas leído de la salida entera. Raíz de laboratorios propia de cada prueba, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/hunter-lab.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "los controles del commit corren en seco antes de lanzar los revisores y el pase (lib/commit-checks-first.js): un freno del commit no los deja lanzar, y un árbol que ya pasó no los paga dos veces. Repos de juguete sin la configuración global de git.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/commit-checks-first.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "un pase con lentes sin medir se completa repitiendo sólo esas lentes (solo_lentes) y juntándolas con adversarial-verdict.js juntar, sólo sobre lo mismo congelado. Carpetas temporales, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adversarial-repeat.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.217: un .js que sólo movió comentarios no pide otra vuelta de revisores; el lector de tokens ante la duda no decide. Textos de juguete y los .js de lib/ leídos, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/comment-only.test.js",
@@ -3333,6 +3365,12 @@
       "__nota": "un pase lanzado sin el pipeline pasa por el turno de tarea pesada (scripts/hooks/agile-pass-turn.js, fila 126 a): qué cuenta como pase (el revisor único de historias no), el freno con quién tiene el turno, el «arrancá» y la reserva para la sesión; el gancho entero con casa de juguete.",
       "raiz": "arnes",
       "ruta": "tests/agile-pass-turn.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la regla pase-abierto del freno de pruebas (scripts/lib/pass-open-tests.js): la sesión no corre pruebas con su pase adversarial corriendo; los cazadores, un texto que sólo nombra una prueba y un pase ya anotado o muerto pasan. El gancho entero con casa de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/pass-open-tests.test.js",
       "requiere": []
     },
     {

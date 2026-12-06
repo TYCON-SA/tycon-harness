@@ -19,7 +19,8 @@
  *   pull-request-target  `pull_request_target` no aparece en ninguna parte (ni en un comentario)
  *   secrets              no lee ningún secreto: ni el contexto de secretos ni el token por otro camino (ni en un comentario)
  *   uses-by-sha          cada `uses:` va fijado por el sha completo (40 hex) de su commit, con el tag como comentario
- *   permissions          un solo bloque `permissions`, arriba de todo, con `contents: read` y nada más
+ *   permissions          un bloque `permissions` arriba de todo, con `contents: read` y nada más; aparte, sólo el trabajo
+ *                        `public-ci` lleva el suyo, con `contents: read` y `code-quality: write` (subir la cobertura)
  *   fetch-depth          el checkout trae la historia completa (`fetch-depth: 0`): la necesita `--range`
  *   node-matrix          la matriz es Node 24 y es la que se instala; aparte, el job `installer-floor` instala Node 22 (el
  *                        piso del instalador) y es el único que no instala el de la matriz
@@ -28,7 +29,9 @@
  *                        `--base`, y en la cola la base es la del grupo
  *   clean-machine        toda llamada a `public-ci.sh` lleva `--clean-machine`
  *   aggregate-job        el job `public-ci` corre siempre, depende de todos los demás y falla si alguno no terminó bien
- *                        (en un pedido acepta «salteado» sólo de `installer-floor` y `windows`, que ahí no corren)
+ *                        (en un pedido acepta «salteado» sólo de `installer-floor` y `windows`, que ahí no corren).
+ *                        `continue-on-error` va sólo en un paso de la cobertura: en `public-ci`, después del veredicto;
+ *                        en otro trabajo, uno que sólo mueve la cobertura. Nunca a nivel de trabajo
  *   parts                la matriz parte la corrida en `checks`, `controls-bench`, `controls-bench-base` y
  *                        `suites-1-of-<n>` … `suites-<n>-of-<n>`, todas, en orden y una vez, y la parte llega a
  *                        public-ci.sh desde la matriz (`TYCON_PUBLIC_CI_PART: ${{ matrix.part }}`): una parte que falta
@@ -53,7 +56,7 @@
  *    un salto de línea y para un lector por texto no. Perseguirlas una por una no termina. Entonces el control lleva
  *    adentro LA FORMA EXACTA del `ci.yml` que hay: sacadas las líneas vacías y las que son sólo comentario, las líneas
  *    del archivo tienen que ser ésas, literales (con su sangría, sin un comentario al final que la forma no tenga), y en
- *    ese orden. Sólo en las dos líneas `uses:` el sha (40 hex) y el tag del comentario (`# vX.Y.Z`) son un patrón. Antes
+ *    ese orden. Sólo en las líneas `uses:` el sha (40 hex) y el tag del comentario (`# vX.Y.Z`) son un patrón. Antes
  *    de partir en líneas, un `\r` que no va seguido de `\n`, un tabulador o un carácter de control son rojo (un `\r\n`
  *    de Windows se acepta). Lo que ninguna regla con nombre ve, lo frena `shape`.
  * 🔴 CONSECUENCIA BUSCADA: cambiar el `ci.yml` obliga a cambiar `SHAPE` acá, en el mismo commit. No es un descuido que
@@ -169,6 +172,7 @@ const SHAPE = [
   '          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}',
   '          BASE_SHA: ${{ github.event.merge_group.base_sha }}',
   '          TYCON_PUBLIC_CI_EVENT: ${{ github.event_name }}',
+  '          TYCON_COVERAGE_OUT: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov',
   '        run: |',
   '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then',
   '            BASE="${BASE_SHA:-$(git rev-parse --verify "origin/${BASE_REF#refs/heads/}^{commit}")}" || exit 1',
@@ -200,6 +204,13 @@ const SHAPE = [
   '            tr \'\\r\' \' \' < "${f}" | sed -e \':a\' -e \'s/::/: :/\' -e \'ta\' -e \':b\' -e \'s/##/# #/\' -e \'tb\'',
   '            echo "::endgroup::"',
   '          done',
+  pinned('      - uses: ', 'actions/upload-artifact'),
+  "        if: startsWith(matrix.part, 'suites-')",
+  '        continue-on-error: true',
+  '        with:',
+  '          name: coverage-${{ matrix.part }}',
+  '          path: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov',
+  '          if-no-files-found: ignore',
   '  installer-floor:',
   '    name: Node 22 · installer-floor',
   `    if: ${QUEUE_ONLY_IF}`,
@@ -259,7 +270,10 @@ const SHAPE = [
   `    if: always() && (${AFTER_QUEUE})`,
   '    needs: [checks, installer-floor, windows]',
   '    runs-on: ubuntu-latest',
-  '    timeout-minutes: 5',
+  '    timeout-minutes: 10',
+  '    permissions:',
+  '      contents: read',
+  '      code-quality: write',
   '    steps:',
   '      - name: Todos los jobs terminaron bien',
   '        env:',
@@ -280,6 +294,35 @@ const SHAPE = [
   '          for r in ${RESULTS}; do',
   '            [ "${r}" = "success" ] || exit 1',
   '          done',
+  pinned('      - uses: ', 'actions/checkout'),
+  '        continue-on-error: true',
+  '        with:',
+  '          fetch-depth: 0',
+  '          persist-credentials: false',
+  pinned('      - uses: ', 'actions/download-artifact'),
+  '        continue-on-error: true',
+  '        with:',
+  '          pattern: coverage-suites-*',
+  '          merge-multiple: true',
+  '          path: ${{ runner.temp }}/coverage',
+  '      - name: La cobertura de las partes suites, en Cobertura XML',
+  '        continue-on-error: true',
+  '        run: |',
+  '          cat "${RUNNER_TEMP}"/coverage/*.lcov > "${RUNNER_TEMP}/coverage.lcov"',
+  '          node scripts/ci/lcov-to-xml.js "${RUNNER_TEMP}/coverage.lcov" --out coverage.xml --root .',
+  pinned('      - uses: ', 'actions/upload-artifact'),
+  '        continue-on-error: true',
+  '        with:',
+  '          name: coverage-cobertura',
+  '          path: coverage.xml',
+  '          if-no-files-found: ignore',
+  pinned('      - uses: ', 'actions/upload-code-coverage'),
+  '        continue-on-error: true',
+  '        with:',
+  '          file: coverage.xml',
+  '          language: JavaScript',
+  '          label: code-coverage/node',
+  '          fail-on-error: false',
 ];
 
 /**
@@ -662,13 +705,24 @@ const RULES = [
     id: 'permissions',
     check(lines) {
       const all = lines.filter((l) => l.code && /^(?:-\s+)?["']?permissions["']?\s*:/.test(l.body));
-      if (all.length !== 1 || all[0].indent !== 0) {
-        return all.length ? `\`permissions\` va una sola vez y arriba de todo (línea ${at(all)})` : 'falta `permissions: contents: read` arriba de todo';
+      // el bloque de arriba, y a lo sumo otro: el del trabajo `public-ci`, que sube la cobertura (T-588)
+      const job = jobBlock(lines, 'public-ci');
+      const own = all.filter((l) => l.indent === 4 && job.includes(l) && childrenOf(job).includes(l));
+      const top = all.filter((l) => !own.includes(l));
+      if (top.length !== 1 || top[0].indent !== 0 || own.length > 1) {
+        return all.length ? `\`permissions\` va una vez arriba de todo y, aparte, sólo en el trabajo \`public-ci\` (línea ${at(all)})` : 'falta `permissions: contents: read` arriba de todo';
       }
-      const i = lines.indexOf(all[0]);
-      const inside = blockOf(lines, i).map((l) => l.body.replace(/\s+#.*$/, ''));
-      if (valueOf(all[0].body) || inside.length !== 1 || !/^contents:\s*read$/.test(inside[0])) {
-        return `\`permissions\` lleva \`contents: read\` y nada más (línea ${all[0].n})`;
+      const inside = (l) => blockOf(lines, lines.indexOf(l)).map((x) => x.body.replace(/\s+#.*$/, ''));
+      const arriba = inside(top[0]);
+      if (valueOf(top[0].body) || arriba.length !== 1 || !/^contents:\s*read$/.test(arriba[0])) {
+        return `\`permissions\` lleva \`contents: read\` y nada más (línea ${top[0].n})`;
+      }
+      // el de `public-ci`: leer el repo y subir la cobertura de código, y nada más
+      if (own.length) {
+        const suyo = inside(own[0]);
+        if (valueOf(own[0].body) || suyo.length !== 2 || !/^contents:\s*read$/.test(suyo[0]) || !/^code-quality:\s*write$/.test(suyo[1])) {
+          return `el trabajo \`public-ci\` lleva \`contents: read\` y \`code-quality: write\` y nada más (línea ${own[0].n})`;
+        }
       }
       return null;
     },
@@ -761,8 +815,20 @@ const RULES = [
   {
     id: 'aggregate-job',
     check(lines) {
-      const tolerant = lines.filter((l) => l.code && /continue-on-error/.test(l.body));
-      if (tolerant.length) return `\`continue-on-error\` deja pasar un rojo (línea ${at(tolerant)})`;
+      // `continue-on-error` deja pasar un rojo. Se acepta sólo en un PASO de la cobertura (T-588): en el trabajo
+      // `public-ci`, después del paso del veredicto, que ya decidió; en otro trabajo, uno que sólo mueve la cobertura
+      // (dice `coverage` y no corre public-ci.sh, una prueba ni el ensayo). Nunca a nivel de trabajo
+      const veredicto = lines.findIndex((l) => l.code && /needs\.\*\.result/.test(l.body));
+      const delVeredicto = jobBlock(lines, 'public-ci');
+      const tolerant = lines.filter((l) => {
+        if (!l.code || !/continue-on-error/.test(l.body)) return false;
+        const paso = parentOf(lines, lines.indexOf(l));
+        if (l.body !== 'continue-on-error: true' || !paso || !paso.body.startsWith('- ')) return true;
+        const texto = [paso, ...blockOf(lines, lines.indexOf(paso))].map((x) => x.body).join('\n');
+        if (delVeredicto.includes(l)) return veredicto < 0 || !delVeredicto.includes(lines[veredicto]) || lines.indexOf(paso) < veredicto;
+        return !/coverage/.test(texto) || /public-ci\.sh|node --test|windows-rehearsal/.test(texto);
+      });
+      if (tolerant.length) return `\`continue-on-error\` deja pasar un rojo (línea ${at(tolerant)}): sólo va en un paso de la cobertura`;
       const i = topLevel(lines, 'jobs');
       if (i < 0) return 'no hay un único `jobs:` arriba de todo';
       const jobs = childrenOf(blockOf(lines, i));

@@ -9,6 +9,10 @@
 
 ## Forma canónica (H17 §4) — `pipeline.js`, NO inferir a mano
 
+`pipeline.js advisors` y `smart-reloop` corren primero, en seco, los controles del commit sobre el cambio entero
+(`lib/commit-checks-first.js`). Si frenan, la vuelta no se lanza: se arregla antes de revisar, porque arreglarlo después
+cambia la huella y vence lo revisado.
+
 **🔴 La AUTORIDAD del set de advisors es el script, no este markdown.** Antes de invocar,
 corré:
 
