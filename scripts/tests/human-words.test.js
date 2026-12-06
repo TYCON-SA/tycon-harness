@@ -213,9 +213,9 @@ test('T6 HumanWords_GenericClaudePhrasesGone @story-8.87 @ac-5', () => {
 test('T7 HumanWords_SiteGuideAnchorFollowsTitle @story-8.87 @ac-6 @story-2.79 @ac-37', () => {
   const es = leer('guides/organization-site.md');
   const en = leer('guides/organization-site.en.md');
-  assert.match(es, /^### Cómo trabaja el agente$/m);
+  assert.match(es, /^### Modelos y topes$/m);
   // el título inglés va sin el nombre castellano entre paréntesis
-  assert.match(en, /^### How the agent works$/m);
+  assert.match(en, /^### Models and limits$/m);
   for (const [g, t] of [['es', es], ['en', en]]) {
     assert.doesNotMatch(t, /Cómo trabaja Claude|How Claude works|Cómo contesta Claude|How Claude answers/, `${g}: el nombre viejo`);
     assert.doesNotMatch(t, /#c(ó|%C3%B3|o)mo-trabaja-claude|#how-claude-works/i, `${g}: un enlace al ancla vieja`);

@@ -523,6 +523,39 @@ function sinPermisoDeEjecucion(comando, { plataforma = process.platform, cwd } =
 }
 
 /**
+ * La firma de un cambio de control (`run-base-controls.sh approve`) corrida con el guion de una copia de trabajo, en una
+ * máquina con el arnés instalado: una constancia la escribe sólo el guion del instalado, y el freno de las escrituras por
+ * consola (bash-gate-archives.js `firmaConGuionDeCopia`) niega esa forma. Los dos frenos corren a la vez, así que el click
+ * del dueño se gastaba en un comando que no corría, y la sesión, al repetir con la ruta del instalado, ya no tenía click
+ * (T-582: el #2382, el dueño firmó dos veces). Se niega acá, antes de la ventana y de gastar la aprobación, con el mismo
+ * comando y la ruta del instalado. null si el guion es el del instalado, si la máquina no tiene el arnés instalado (ahí
+ * decide el otro freno, como siempre) o si la ruta no se puede leer. En Windows, la ruta de Git Bash (`/c/…`), la letra
+ * de unidad y la barra invertida se leen como la misma ruta.
+ */
+function firmaDeControlConGuionDeCopia(comando, { cwd, casa, plataforma = process.platform, raices, existe = fs.existsSync } = {}) {
+  const palabras = canonica(comando);
+  if (!palabras || base(palabras[0]) !== 'run-base-controls.sh') return null;
+  const it = require(path.join(LIB, 'installed-tree.js'));
+  const instalados = raices || it.roots({ home: casa || os.homedir() });
+  const conGuion = instalados.map((r) => path.join(r, 'scripts', 'ci', 'run-base-controls.sh')).find((g) => existe(g));
+  if (!conGuion) return null;
+  let ruta = String(palabras[0]);
+  if (/^~(?=[\\/]|$)/.test(ruta)) ruta = (casa || os.homedir()) + ruta.slice(1);
+  if (plataforma === 'win32') {
+    ruta = ruta.replace(/\\/g, '/');
+    const gitBash = /^\/([A-Za-z])(\/|$)/.exec(ruta);
+    if (gitBash) ruta = `${gitBash[1].toUpperCase()}:/${ruta.slice(3)}`;
+  }
+  // con las reglas de ruta de Windows aunque el freno corra en otra (las pruebas, la CI): `C:/…` es absoluta
+  const p = plataforma === 'win32' ? path.win32 : path;
+  const absoluta = p.isAbsolute(ruta) ? ruta : p.resolve(cwd || process.cwd(), ruta);
+  // la ruta real resuelve los enlaces; una de Windows leída desde otro sistema se compara tal cual (minúsculas y barras)
+  if (it.inside(instalados, plataforma === 'win32' ? absoluta.replace(/\\/g, '/') : absoluta, { real: plataforma === 'win32' && process.platform !== 'win32' })) return null;
+  const repetir = ['bash', rutaParaLaConsola(conGuion.replace(/\\/g, '/')), ...palabras.slice(1).map((w) => rutaParaLaConsola(String(w)))].join(' ');
+  return `la firma de un cambio de control va con el guion del arnés instalado, no con el de una copia (${una(String(palabras[0]), 200)}): el freno de las constancias la niega después y el click del dueño se gastaría. No se pidió ni se gastó ninguna aprobación: corré el mismo comando con esa ruta, solo: ${una(repetir, 900)}`;
+}
+
+/**
  * La firma `guion` que piden las palabras de un llamado (el guion, el subcomando y sus argumentos), o null. Las palabras
  * llegan como texto, o como las lee marker-command.js (`{ texto, literal }`); un texto con `$` o una comilla invertida
  * cuenta como armado. Con `llamada` (la de marker-command.js), una bandera de pipeline.js se busca con su lector: un
@@ -1933,6 +1966,9 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // un guion sin permiso de ejecución no corre: se niega antes de la ventana y de gastar la aprobación
   const sinPermiso = guion ? sinPermisoDeEjecucion(comando, { plataforma, cwd: evento.cwd }) : null;
   if (sinPermiso) return negar(sinPermiso, pedidas);
+  // la firma de control con el guion de una copia: otro freno la niega después de gastar el click (T-582)
+  const deCopia = guion && DE_CONTROL.has(guion) ? firmaDeControlConGuionDeCopia(comando, { cwd: evento.cwd, casa, plataforma }) : null;
+  if (deCopia) return negar(deCopia, pedidas);
   for (const id of escapes) {
     const nombre = id.slice('escape:'.length);
     const s = firmaDe(id);
@@ -2950,7 +2986,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

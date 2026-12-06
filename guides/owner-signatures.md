@@ -327,7 +327,10 @@ Lo que tiene que cumplir esa aprobación:
   siendo la segunda llave: un pedido que cambia un control pide la constancia de `control-change`, y sin ella sale en
   rojo. Antes del cuadro, la sesión te muestra la salida de `run-base-controls.sh pending` y el diff de esas rutas; nada
   lo frena, es lo que se espera de ella. El cuadro dice qué cambia, por qué y el riesgo, con lo que escribió la sesión en
-  sus commits; cuántos archivos toca y de qué zonas va en el detalle.
+  sus commits; cuántos archivos toca y de qué zonas va en el detalle. En una máquina con el arnés instalado, la firma va
+  con el guion del instalado: si la sesión la pide con el de una copia, la ventana la niega antes de pedirte el click y
+  le da el mismo comando con la ruta del instalado. Así tu click no se gasta en un comando que otro freno no deja correr
+  (T-582).
 - **El cambio de controles se explica primero.** El cuadro de `control-change` dice, después de lo que se aprueba, qué
   cambia en el comportamiento del control (qué deja de frenar, qué empieza a frenar), por qué y el riesgo concreto de ese
   cambio. Lo escribe la sesión que hizo el cambio, en sus commits, con tres renglones: `Cambia-control: …`,

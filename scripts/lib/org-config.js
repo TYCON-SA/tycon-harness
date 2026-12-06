@@ -1849,12 +1849,15 @@ ${trabajandoJs}
     aplicar: { t: T('pantalla.losCambiosDeUnMantenedor'), d: T('pantalla.siUnCambioQuePropone'), corto: T('pantalla.losCambiosDeUnMantenedor') },
     aldia: { t: T('pantalla.comoSeActualizaElSitio'), d: T('pantalla.siElSitioSePone'), corto: T('pantalla.actualizacionDelSitio') },
   };
-  // las pestañas: [id, nombre, secciones, tablas para mirar]. Se ve una por vez; el resumen de arriba, en todas
-  var PESTANAS = [['personas', T('pantalla.personas'), ['organizacion', 'sitio', 'aplicar', 'aldia', 'direccionSitio', 'personas', 'responsables'], []], ['repos', T('pantalla.reposYProductos'), ['repos', 'despliegues', 'paridad', 'ado'], ['productos']], ['avisos', T('pantalla.avisosYLaNoche'), ['canal', 'espera', 'umbrales', 'fichas', 'pedidos', 'contexto'], []], ['claude', T('pantalla.comoTrabajaClaude'), ['respuesta', 'modelos', 'suites', 'cobertura', 'revisionSemanal', 'revision', 'tecnologia', 'aprobaciones', 'pruebaAMano', 'interruptores', 'coordinacion', 'caminoCorto', 'oficina', 'asignados', 'mantenimiento', 'pipeline', 'integraciones', 'hilos', 'estimaciones', 'paseAdversarial', 'revisionDelPlan', 'conQueRevisa'], []], ['instalacion', T('pantalla.instalacionYActualizacion'), ['actualizacion', 'instalacion', 'paquetes', 'frenoProduccion'], ['contenido', 'versiones']]];
+  // las pestañas, por tema: [id, nombre, secciones, tablas para mirar]. Se ve una por vez; el resumen de arriba, en todas
+  var PESTANAS = [['quien', T('pantalla.quienPuedeQue'), ['sitio', 'personas', 'responsables', 'aprobaciones', 'aplicar'], []], ['repos', T('pantalla.repos'), ['repos', 'despliegues', 'paridad', 'tecnologia', 'pedidos'], ['productos']], ['modelos', T('pantalla.modelosYTopes'), ['respuesta', 'modelos', 'estimaciones', 'caminoCorto', 'coordinacion', 'oficina', 'asignados', 'mantenimiento', 'umbrales'], []], ['merge', T('pantalla.reglasDeMerge'), ['pipeline', 'suites', 'cobertura', 'revision', 'revisionSemanal', 'pruebaAMano', 'interruptores', 'paseAdversarial', 'revisionDelPlan', 'conQueRevisa'], []], ['credenciales', T('pantalla.credenciales'), ['integraciones', 'ado', 'frenoProduccion'], []], ['avisos', T('pantalla.avisosYLaNoche'), ['canal', 'espera', 'contexto', 'fichas', 'hilos'], []], ['instalacion', T('pantalla.elSitioYLaInstalacion'), ['organizacion', 'direccionSitio', 'aldia', 'actualizacion', 'instalacion', 'paquetes'], ['contenido', 'versiones']]];
+  // las pestañas de antes, para que un enlace guardado siga abriendo la que hoy tiene lo suyo
+  var PESTANA_VIEJA = { personas: 'quien', claude: 'modelos' };
   /** La pestaña de un ancla (#pestana-x, #seccion-x o una tabla para mirar); null si no es de ninguna. */
   function pestanaDe(ancla) {
     var id = String(ancla || '').replace(/^#/, '');
     var hit = null;
+    if (id.indexOf('pestana-') === 0 && PESTANA_VIEJA[id.slice(8)]) id = 'pestana-' + PESTANA_VIEJA[id.slice(8)];
     PESTANAS.forEach(function (p) { if (hit) return; if (id === 'pestana-' + p[0] || p[2].some(function (x) { return id === 'seccion-' + x; }) || p[3].indexOf(id) >= 0) hit = p[0]; });
     // una sección que esta pantalla no conoce va a la última pestaña, donde se muestra
     if (!hit && id.indexOf('seccion-') === 0 && S.secciones.some(function (s) { return 'seccion-' + s.id === id; })) hit = PESTANAS[PESTANAS.length - 1][0];
@@ -5020,7 +5023,7 @@ ${trabajandoJs}
       secs.forEach(function (s) { pila.appendChild(seccion(s)); });
       panel.appendChild(pila);
       if (p[0] === 'repos' && ex.reposDeProducto) panel.appendChild(bloqueRepos(ex.reposDeProducto));
-      if (p[0] === 'personas') panel.appendChild(bloqueBuzon());
+      if (p[0] === 'credenciales') panel.appendChild(bloqueBuzon());
       var mirar = p[3].filter(function (t) { return tablas[t]; });
       if (mirar.length) {
         panel.appendChild(el('h3', { class: 'block' }, el('span', { text: T('pantalla.paraMirar2') }), el('span', { class: 'aside', text: T('pantalla.noSeCambiaDesdeAca') })));
