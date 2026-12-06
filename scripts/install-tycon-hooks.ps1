@@ -1668,6 +1668,8 @@ if ($env:TYCON_NO_GIT_HOOKS -ne '1' -and $ProfileFull) {
         try { [System.IO.File]::WriteAllText((Join-Path $GitHooksDir 'places.sh'), "$ghText`n", (New-Object System.Text.UTF8Encoding $false)) } catch { }
     }
     Install-GitHook 'git-post-commit-global.sh' 'post-commit' 'git-post-commit-global.sh' 'avisa en una línea lo que quedó afuera de cada commit'
+    # el rastro de la ejecución en cada commit (T-533; espejo del bloque del .sh)
+    Install-GitHook 'git-prepare-commit-msg-global.sh' 'prepare-commit-msg' 'git-prepare-commit-msg-global.sh' 'pone el rastro de la ejecución en cada commit'
     # el freno antes de publicar, en cualquier clon del arnés (espejo del bloque del .sh)
     Install-GitHook 'git-pre-push-global.sh' 'pre-push' 'git-pre-push-global.sh' 'el freno antes de publicar corre en cualquier clon del arnés'
     # La carpeta GLOBAL de hooks de git, ¿es la que este instalador llena? (espejo del bloque del .sh). Avisar sólo cuando

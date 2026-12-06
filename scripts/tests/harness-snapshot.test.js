@@ -87,9 +87,11 @@ test('T20 · files() es la lista fija de la medición §2 (AC 17), con sus rutas
     '/Users/Lab-user/.git-hooks/pre-commit',
     '/Users/Lab-user/.git-hooks/post-commit',
     '/Users/Lab-user/.git-hooks/pre-push',
+    '/Users/Lab-user/.git-hooks/prepare-commit-msg',
     '/Users/Lab-user/.git-hooks/pre-commit.local',
     '/Users/Lab-user/.git-hooks/post-commit.local',
     '/Users/Lab-user/.git-hooks/pre-push.local',
+    '/Users/Lab-user/.git-hooks/prepare-commit-msg.local',
     '/Users/Lab-user/.claude/commands/tycon-instincts.md',
     '/Users/Lab-user/.claude/commands/tycon-vigilante.md',
     '/Users/Lab-user/Library/LaunchAgents/ar.com.tycon.harness-env.plist',
@@ -112,8 +114,9 @@ test('T20 · files() respeta TYCON_SETTINGS_PATH, CLAUDE_MD_PATH, CODEX_HOME y T
   };
   const list = snapshot().files({ home, env, tree: makeTree('env', ['tycon-instincts.md']) });
   for (const p of ['/srv/Lab/settings-x.json', '/srv/Lab/CLAUDE-x.md', '/srv/Lab/codex/AGENTS.md', '/srv/Lab/codex/hooks.json',
-    '/srv/Lab/codex/config.toml', '/srv/Lab/git-hooks/pre-commit', '/srv/Lab/git-hooks/post-commit', '/srv/Lab/git-hooks/pre-push',
-    '/srv/Lab/git-hooks/pre-commit.local', '/srv/Lab/git-hooks/post-commit.local', '/srv/Lab/git-hooks/pre-push.local']) {
+    '/srv/Lab/codex/config.toml', '/srv/Lab/git-hooks/pre-commit', '/srv/Lab/git-hooks/post-commit', '/srv/Lab/git-hooks/pre-push', '/srv/Lab/git-hooks/prepare-commit-msg',
+    '/srv/Lab/git-hooks/pre-commit.local', '/srv/Lab/git-hooks/post-commit.local', '/srv/Lab/git-hooks/pre-push.local',
+    '/srv/Lab/git-hooks/prepare-commit-msg.local']) {
     assert.ok(list.includes(p), `falta ${p} en ${JSON.stringify(list)}`);
   }
   for (const p of ['/Users/Lab-user/.claude/settings.json', '/Users/Lab-user/.claude/CLAUDE.md', '/Users/Lab-user/.codex/hooks.json',
