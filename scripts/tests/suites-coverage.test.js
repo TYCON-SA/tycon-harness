@@ -277,6 +277,8 @@ function validarCamposDelGate(cfgSuites) {
       if (!e || !e.ruta) continue;
       const id = `${familia} · ${e.raiz}:${e.ruta}`;
       if ('exclusive' in e && typeof e.exclusive !== 'boolean') errores.push(`${id} — «exclusive» tiene que ser true o false, no ${JSON.stringify(e.exclusive)}`);
+      // la suite que corre sin medir la cobertura (T-588) dice por qué: una prueba de tiempos que la medición vuelve lenta
+      if ('no_coverage' in e && (typeof e.no_coverage !== 'string' || !e.no_coverage.trim())) errores.push(`${id} — «no_coverage» es el motivo, en texto, no ${JSON.stringify(e.no_coverage)}`);
       if ('gate_only_when_touching' in e) {
         const g = e.gate_only_when_touching;
         if (!Array.isArray(g) || !g.length || !g.every((p) => typeof p === 'string' && PATRON_CARPETA.test(p))) {
@@ -303,15 +305,17 @@ test('T19 SuitesJson_NewFieldsHaveValidShape — los campos del gate están bien
   assert.equal(exp.exclusive, true, 'cuando corre, corre sola');
 });
 
-test('T19 — una copia con exclusive: 1 y un patrón sin /** falla nombrando cada suite', () => {
+test('T19 — una copia con exclusive: 1, un patrón sin /** y no_coverage sin motivo falla nombrando cada suite', () => {
   // 🔴 Si sólo se validara que el campo exista, `1` y «scripts/lab-folder» pasarían.
   const copia = JSON.parse(JSON.stringify(cfg));
   copia.diarias.push({ raiz: 'arnes', ruta: 'tests/inventada-exclusiva.test.sh', requiere: [], exclusive: 1 });
   copia.diarias.push({ raiz: 'arnes', ruta: 'tests/inventada-patron.test.sh', requiere: [], gate_only_when_touching: ['scripts/lab-folder'] });
+  copia.diarias.push({ raiz: 'arnes', ruta: 'tests/inventada-sin-medir.test.sh', requiere: [], no_coverage: true });
   const errores = validarCamposDelGate(copia);
-  assert.equal(errores.length, 2, `esperaba DOS errores (las inventadas), no ${errores.length}: ${errores.join(' · ')}`);
+  assert.equal(errores.length, 3, `esperaba TRES errores (las inventadas), no ${errores.length}: ${errores.join(' · ')}`);
   assert.match(errores[0], /inventada-exclusiva\.test\.sh.*exclusive/);
   assert.match(errores[1], /inventada-patron\.test\.sh.*gate_only_when_touching/);
+  assert.match(errores[2], /inventada-sin-medir\.test\.sh.*no_coverage/);
 });
 
 module.exports = { validarRequiere, VOCABULARIO_REQUIERE, validarCamposDelGate };
