@@ -220,3 +220,53 @@ test('APT11 ElFreno_NombraLaSesion', () => {
   const r = G.decidir(pase, maquina());
   assert.match(r.message, /reserve --for "<qué>" --to ses-a/);
 });
+
+// 🔴 mutación: frenar sin anotar a la sesión en la fila (queda esperando sin que nadie lo sepa), o decir que quedó en la
+// fila cuando no se pudo anotar.
+test('APT12 SinTurno_QuedaEnLaFila_YLoDice @T-580', () => {
+  const anotadas = [];
+  const conFila = maquina({ anotarEspera: (sid, what) => { anotadas.push([sid, what]); return true; } });
+  const r = G.decidir({ toolName: 'Workflow', toolInput: {}, sid: 'ses-a' }, conFila);
+  assert.strictEqual(r.status, 'freno');
+  assert.deepStrictEqual(anotadas, [['ses-a', 'pase adversarial (Workflow)']]);
+  assert.match(r.message, /Quedaste en la fila del turno: cuando se libere, la coordinadora te lo reserva y te avisa; lanzalo entonces, directo, sin take\./);
+  assert.ok(!/Pedile a la coordinadora la reserva/.test(r.message));
+  // sin poder anotarse, el mensaje de siempre: cómo pedirla a mano
+  const sinFila = G.decidir(pase, maquina({ anotarEspera: () => false }));
+  assert.match(sinFila.message, /Pedile a la coordinadora la reserva para lanzarlo \(heavy-turn\.js reserve --for "<qué>" --to ses-a\)/);
+  // con turno, o con el turno propio para otra cosa, no se anota
+  anotadas.length = 0;
+  G.decidir(pase, maquina({ arranca: () => ({ to: 'ses-a' }), anotarEspera: (s, w) => { anotadas.push([s, w]); return true; } }));
+  G.decidir(pase, maquina({ propios: () => [{ texto: 'Ana (40 suites)', what: 'suites' }], anotarEspera: (s, w) => { anotadas.push([s, w]); return true; } }));
+  assert.deepStrictEqual(anotadas, []);
+  // el lector de verdad la anota en la fila de la máquina (una casa de prueba)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'apt-fila-'));
+  try {
+    assert.strictEqual(G.lectores(home, Date.now()).anotarEspera('ses-a', 'pase adversarial'), true);
+    assert.strictEqual(require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js')).readWait(home, 'ses-a').what, 'pase adversarial');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación (hallazgo del pase de T-580): dejar en la fila a la sesión que lanzó su pase con turno (con el «arrancá»
+// manual de la coordinadora), que owner-wait volvería a reservarle el turno 90 minutos sin que lo use.
+test('APT13 ConTurno_SaleDeLaFila_SinTurnoNo @T-580', () => {
+  const ev = { tool_name: 'Workflow', tool_input: {}, session_id: 'ses-a' };
+  const salieron = [];
+  const conTurno = G.responder(ev, {}, () => maquina({ arranca: () => ({ to: 'ses-a' }), salirDeLaFila: (s) => salieron.push(s) }));
+  assert.strictEqual(conTurno.fila.status, 'con-turno');
+  assert.deepStrictEqual(salieron, ['ses-a']);
+  // frenada, sigue en la fila; y si sacarla falla, la decisión no cambia
+  salieron.length = 0;
+  assert.strictEqual(G.responder(ev, {}, () => maquina({ salirDeLaFila: (s) => salieron.push(s) })).fila.status, 'freno');
+  assert.deepStrictEqual(salieron, []);
+  const roto = G.responder(ev, {}, () => maquina({ arranca: () => ({ to: 'ses-a' }), salirDeLaFila: () => { throw new Error('EACCES'); } }));
+  assert.strictEqual(roto.fila.status, 'con-turno');
+  // el lector de verdad la saca de la fila de la máquina (una casa de prueba)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'apt-sale-'));
+  try {
+    const HT = require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
+    HT.noteWait(home, 'ses-a', 'pase adversarial', Date.now());
+    G.lectores(home, Date.now()).salirDeLaFila('ses-a');
+    assert.strictEqual(HT.readWait(home, 'ses-a'), null);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

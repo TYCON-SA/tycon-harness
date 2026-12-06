@@ -211,7 +211,20 @@ tr:last-child td{border-bottom:0}
    que quedó a medio camino plegado debajo */
 .board{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 .board .sum{margin:0;font-size:.95rem}
-.tablas .una{min-width:0} .tablas h2{margin:0 0 2px} .tablas .escrito{font-size:.8rem;color:var(--muted)} .tablas .table{overflow-x:auto} .tablas table{min-width:520px;margin-top:6px} .tablas td:first-child{white-space:nowrap}
+.tablas .una{min-width:0} .tablas h2{margin:0 0 2px} .tablas .escrito{font-size:.8rem;color:var(--muted)} .tablas .table{overflow-x:auto} .tablas table{min-width:0;width:100%;table-layout:fixed;margin-top:6px}
+/* cada fila, cerrada en una línea: el texto que no entra se corta, y se lee entero al abrir la fila (o en el título que da
+   el mouse). Las tres columnas tienen ancho fijo, así una fila larga no empuja la tabla fuera de la pantalla */
+.tablas th:nth-child(1){width:26%} .tablas th:nth-child(2){width:44%} .tablas th:nth-child(3){width:30%}
+.tablas td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tablas tr[data-abierta="1"] td,.tablas .temaTrabajos td{white-space:normal;overflow:visible}
+.filaSuelta{cursor:pointer} .filaSuelta:hover td{background:var(--line)}
+/* el tablero del equipo en Oficinas: una línea de resumen arriba de las oficinas, y el bloque se abre al tocarla. Lo que te
+   toca la destaca, sin abrirla sola */
+.tableroCompartido{background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--line);border-radius:6px;margin:8px 0}
+.tableroCompartido.pide{border-color:#a8640b} .tableroCompartido.pide .resumen-linea{color:#a8640b;font-weight:700}
+#tableroCuerpo{padding:0 16px 12px}
+.oculto{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.plegar{all:unset;cursor:pointer} .plegar:focus-visible{outline:2px solid var(--accent);outline-offset:2px} .plegar::before{content:"▸ ";color:var(--muted)} .plegar[aria-expanded="true"]::before{content:"▾ "}
 .temaFila{cursor:pointer} .temaFila:hover td{background:var(--line)} .temaBoton{all:unset;cursor:pointer;font-weight:700} .temaBoton:focus-visible{outline:2px solid var(--accent);outline-offset:2px} .temaBoton::before{content:"▸ ";color:var(--muted)} .temaBoton[aria-expanded="true"]::before{content:"▾ "}
 .temaTrabajos ul{list-style:none;margin:0;padding:2px 0 6px 14px} .temaTrabajos li{padding:3px 0;white-space:normal} .temaTrabajos b{display:block;font-weight:600} .temaTrabajos span{font-size:.85rem;color:var(--muted)}
 .seccionFila th{text-align:left;font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding-top:14px;border-bottom:1px solid var(--line)}
@@ -312,12 +325,15 @@ tr:last-child td{border-bottom:0}
     <div><button class="volver" id="back" type="button" hidden>← Volver a todas</button></div>
     <p class="vacio" id="oficinasVacio"></p>
     <section class="tableroCompartido" id="tableroCompartido" hidden aria-labelledby="tableroCompartidoTitulo">
-      <h2 id="tableroCompartidoTitulo">El tablero del equipo</h2>
-      <p class="nota" id="tableroLinea"></p>
-      <p class="toca-aviso" id="tableroAviso" hidden></p>
-      <div class="you"><h3>Te toca a vos</h3><ul id="tableroToca"></ul></div>
-      <div class="board tablas" id="tableroTablas"></div>
-      <div class="board" id="tableroKanban"></div>
+      <h2 id="tableroCompartidoTitulo" class="oculto">El tablero del equipo</h2>
+      <button type="button" class="resumen-linea" id="tableroResumen" aria-expanded="false" aria-controls="tableroCuerpo"></button>
+      <div id="tableroCuerpo" hidden>
+        <p class="nota" id="tableroLinea"></p>
+        <p class="toca-aviso" id="tableroAviso" hidden></p>
+        <div class="you"><h3>Te toca a vos</h3><ul id="tableroToca"></ul></div>
+        <div class="board tablas" id="tableroTablas"></div>
+        <div class="board" id="tableroKanban"></div>
+      </div>
     </section>
     <div class="offices" id="offices"></div>
     <div class="crews" id="crews"></div>

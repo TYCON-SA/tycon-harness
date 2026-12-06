@@ -523,6 +523,39 @@ function sinPermisoDeEjecucion(comando, { plataforma = process.platform, cwd } =
 }
 
 /**
+ * La firma de un cambio de control (`run-base-controls.sh approve`) corrida con el guion de una copia de trabajo, en una
+ * máquina con el arnés instalado: una constancia la escribe sólo el guion del instalado, y el freno de las escrituras por
+ * consola (bash-gate-archives.js `firmaConGuionDeCopia`) niega esa forma. Los dos frenos corren a la vez, así que el click
+ * del dueño se gastaba en un comando que no corría, y la sesión, al repetir con la ruta del instalado, ya no tenía click
+ * (T-582: el #2382, el dueño firmó dos veces). Se niega acá, antes de la ventana y de gastar la aprobación, con el mismo
+ * comando y la ruta del instalado. null si el guion es el del instalado, si la máquina no tiene el arnés instalado (ahí
+ * decide el otro freno, como siempre) o si la ruta no se puede leer. En Windows, la ruta de Git Bash (`/c/…`), la letra
+ * de unidad y la barra invertida se leen como la misma ruta.
+ */
+function firmaDeControlConGuionDeCopia(comando, { cwd, casa, plataforma = process.platform, raices, existe = fs.existsSync } = {}) {
+  const palabras = canonica(comando);
+  if (!palabras || base(palabras[0]) !== 'run-base-controls.sh') return null;
+  const it = require(path.join(LIB, 'installed-tree.js'));
+  const instalados = raices || it.roots({ home: casa || os.homedir() });
+  const conGuion = instalados.map((r) => path.join(r, 'scripts', 'ci', 'run-base-controls.sh')).find((g) => existe(g));
+  if (!conGuion) return null;
+  let ruta = String(palabras[0]);
+  if (/^~(?=[\\/]|$)/.test(ruta)) ruta = (casa || os.homedir()) + ruta.slice(1);
+  if (plataforma === 'win32') {
+    ruta = ruta.replace(/\\/g, '/');
+    const gitBash = /^\/([A-Za-z])(\/|$)/.exec(ruta);
+    if (gitBash) ruta = `${gitBash[1].toUpperCase()}:/${ruta.slice(3)}`;
+  }
+  // con las reglas de ruta de Windows aunque el freno corra en otra (las pruebas, la CI): `C:/…` es absoluta
+  const p = plataforma === 'win32' ? path.win32 : path;
+  const absoluta = p.isAbsolute(ruta) ? ruta : p.resolve(cwd || process.cwd(), ruta);
+  // la ruta real resuelve los enlaces; una de Windows leída desde otro sistema se compara tal cual (minúsculas y barras)
+  if (it.inside(instalados, plataforma === 'win32' ? absoluta.replace(/\\/g, '/') : absoluta, { real: plataforma === 'win32' && process.platform !== 'win32' })) return null;
+  const repetir = ['bash', rutaParaLaConsola(conGuion.replace(/\\/g, '/')), ...palabras.slice(1).map((w) => rutaParaLaConsola(String(w)))].join(' ');
+  return `la firma de un cambio de control va con el guion del arnés instalado, no con el de una copia (${una(String(palabras[0]), 200)}): el freno de las constancias la niega después y el click del dueño se gastaría. No se pidió ni se gastó ninguna aprobación: corré el mismo comando con esa ruta, solo: ${una(repetir, 900)}`;
+}
+
+/**
  * La firma `guion` que piden las palabras de un llamado (el guion, el subcomando y sus argumentos), o null. Las palabras
  * llegan como texto, o como las lee marker-command.js (`{ texto, literal }`); un texto con `$` o una comilla invertida
  * cuenta como armado. Con `llamada` (la de marker-command.js), una bandera de pipeline.js se busca con su lector: un
@@ -1933,6 +1966,9 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // un guion sin permiso de ejecución no corre: se niega antes de la ventana y de gastar la aprobación
   const sinPermiso = guion ? sinPermisoDeEjecucion(comando, { plataforma, cwd: evento.cwd }) : null;
   if (sinPermiso) return negar(sinPermiso, pedidas);
+  // la firma de control con el guion de una copia: otro freno la niega después de gastar el click (T-582)
+  const deCopia = guion && DE_CONTROL.has(guion) ? firmaDeControlConGuionDeCopia(comando, { cwd: evento.cwd, casa, plataforma }) : null;
+  if (deCopia) return negar(deCopia, pedidas);
   for (const id of escapes) {
     const nombre = id.slice('escape:'.length);
     const s = firmaDe(id);
@@ -2030,6 +2066,12 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // guion; lo que eso niega va a una persona, con los controles del árbol de siempre
   if (!automatica.ok && firmaGuion === REFIRMA && !escapes.length) automatica = deTramite(pendientes);
   if (automatica.ok && destino !== sesion && SIN_TRAMITE_PARA_OTRA.has(firmaGuion)) automatica = { ok: false, motivo: null };
+  // la constancia de esta firma la revisa la CI con el cuadro del dueño (signed-record-approval.js, con la regla en freno):
+  // sin una persona (el trámite, la delegación, el desvío a la coordinadora) saldría sin cuadro, el portón la rechazaría y
+  // repetir el comando caería otra vez en lo mismo. Va a la persona, con su cuadro; sin poder saberlo, también
+  let pideCuadro = false;
+  try { pideCuadro = pendientes.length === 1 && require('./signed-record-approval.js').pideCuadro(pendientes[0]); } catch (_) { pideCuadro = pendientes.length === 1 && [REFIRMA, 'control-change'].includes(pendientes[0]); }
+  if (automatica.ok && pideCuadro) automatica = { ok: false, motivo: 'la CI pide el cuadro del dueño en esta constancia, y la firma de trámite no lo trae' };
   // un click o un «aprobado» de la persona a ESTE pedido (el cuadro de este comando, con su sello) gana a la firma de
   // trámite: si la persona aprobó, la firma es suya y queda con su vía. Acá sólo se mira; se gasta más abajo, donde se
   // gastan todas. El cuadro se arma sólo si hay alguna aprobación anotada sin vencer: sin ella, el trámite sigue igual
@@ -2082,7 +2124,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   const clickDelDueno = pendientes.length === 1 && !!(firmaDe(pendientes[0]) || {}).clickDelDueno;
   // una firma de click que no es de esas no llega a preguntarle a la delegación, diga lo que diga el perfil
   // y la que es sólo del dueño aunque se pida para otra sesión no le pregunta nunca, diga lo que diga la delegación
-  const clickDelegable = (!(soloClick || clickDelDueno) || DELEGABLE_EXCEPTIONS.includes(pendientes[0])) && !pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id));
+  const clickDelegable = (!(soloClick || clickDelDueno) || DELEGABLE_EXCEPTIONS.includes(pendientes[0])) && !pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id)) && !pideCuadro;
   if (!enWindows && clickDelegable) try {
     const estado = stateDir(casa);
     const rs = pendientes.map((id) => delegacion({ firma: id, sesion, destino, home: casa, estado, cwd: evento.cwd, repo: repoDe(can && can.palabras), pendiente: pendienteDe(can && can.palabras) }));
@@ -2111,7 +2153,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // el guion iba a negar se niega con su texto, sin renglón
   let sinDesvio = null;
   const pideParaSi = Boolean(guion) && pendientes.length === 1 && pendientes[0] === firmaGuion && !escapes.length && destino === sesion
-    && forSessionDe(can && can.palabras) === null && !enWindows && !soloClick && !clickDelDueno && !delegada;
+    && forSessionDe(can && can.palabras) === null && !enWindows && !soloClick && !clickDelDueno && !delegada && !pideCuadro;
   if (pideParaSi) {
     const DR = require('./delegation-routing.js');
     let d;
@@ -2944,7 +2986,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

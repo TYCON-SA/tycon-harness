@@ -196,12 +196,13 @@ test('Desvio_Fondo_PendienteParaSi_SinCuadroYConComando (T1) — @story-8.295 @a
   const ve = ow.decidir(pedido(L, 'ses-a', EXTRA(), { cwd: L.ajeno, id: 'toolu_05', delegacion: delegacionReal({ perfil: conVuelta }) }));
   assert.notStrictEqual(ve.via, 'desviada', ve.texto);
   assert.ok(!desviados(L.casa).some((g) => g.firma === 'extra-round'), 'la vuelta extra no queda desviada');
-  // la refirma tras traer main sin --root: el desviado lo lleva absoluto, y el freno lo sigue leyendo como su firma
+  // la refirma tras traer main no se desvía: su constancia la revisa la CI con el cuadro del dueño (la regla en freno), y
+  // la delegación la escribiría sin él (T-583). Queda en la lista del dueño, con su cuadro
   const rr = ow.decidir(pedido(L, 'ses-a', REFIRMA(), { cwd: L.ajeno, id: 'toolu_03', clasificar: esRefirma }));
-  assert.deepStrictEqual([rr.decision, rr.via], ['deny', 'desviada'], rr.texto);
-  const g = desviados(L.casa).find((y) => y.firma === 'refresh-after-main');
-  assert.match(g.delegable.comando, new RegExp(` --root ${L.ajeno} --for-session ses-a$`));
-  assert.strictEqual(ow.canonicaDe(g.delegable.comando).id, 'control-change', 'la forma de su guion; el clasificador la vuelve refirma');
+  assert.strictEqual(rr.decision, 'deny', rr.texto);
+  assert.notStrictEqual(rr.via, 'desviada', rr.texto);
+  assert.ok(!desviados(L.casa).some((y) => y.firma === 'refresh-after-main'), 'la refirma no queda desviada');
+  assert.ok(renglones(L.casa).some((y) => y.firma === 'refresh-after-main' && !y.delegable), 'queda en la lista del dueño');
 });
 
 test('Desvio_Pestana_VueltaExtraYPendiente_SinVentana (T2) — @story-8.295 @ac-1', (t) => {

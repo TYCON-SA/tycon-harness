@@ -360,7 +360,10 @@ test('T17 TableroVista_FilasSinTema_UnaPorFila — @story-8.342 @ac-5', () => {
     { id: 'T-4', titulo: 'Cuatro', estado: 'sin-empezar', pedido: { repo: 'arnes', numero: 7 } },
   ] };
   const v = LV().vistaDelTablero({ estado: 'cargado', raw, hora: NOW - HOUR, zona: Z }, [], { nowMs: NOW });
-  assert.deepStrictEqual(v.tablas.pendientes.filas.map((f) => f.grupo).sort(), ['Cuatro', 'Dos', 'Tres', 'Uno']);
+  // T-587: el título va en «Qué tendremos» y no se repite en «Tema»; cada fila lleva su clave, para abrirse por su cuenta
+  assert.deepStrictEqual(v.tablas.pendientes.filas.map((f) => f.que).sort(), ['Cuatro', 'Dos', 'Tres', 'Uno']);
+  assert.deepStrictEqual([...new Set(v.tablas.pendientes.filas.map((f) => f.grupo))], ['Sin tema']);
+  assert.deepStrictEqual(v.tablas.pendientes.filas.map((f) => f.fila).sort(), ['fila:T-1', 'fila:T-2', 'fila:T-3', 'fila:T-4']);
   // una fila sin tema que se llama como el grupo reservado no pasa a ser «otro proyecto»
   const w = LV().vistaDelTablero({ estado: 'cargado', raw: { pendientes: [{ id: 'T-9', titulo: 'Otro proyecto', estado: 'sin-empezar' }] }, hora: NOW - HOUR, zona: Z }, [], { nowMs: NOW });
   assert.strictEqual(w.tablas.pendientes.filas[0].otro, undefined);
@@ -473,4 +476,39 @@ test('T15 Page_Sala3D_TeToca — @story-8.342 @ac-14', () => {
   assert.match(pinta, /finally\{DATA=datos;renderTablas\.destino=renderBoard\.destino=null;\}/);
   const html = fs.readFileSync(path.join(path.dirname(X.OFFICE), 'office', 'page.html'), 'utf8');
   for (const id of ['tableroCompartido', 'tableroLinea', 'tableroAviso', 'tableroToca', 'tableroTablas', 'tableroKanban']) assert.match(html, new RegExp(`id="${id}"`));
+});
+
+// ── T-587: el tablero del equipo, a pedido ──────────────────────────────────────────────────────────────────────────
+
+test('T587a Oficinas_TableroEnUnaLinea_NoSeAbreSolo — @T-587', () => {
+  // la línea de resumen: cuántos te tocan y cuántos trabajos hay hoy y pendientes; lo que te toca la destaca
+  const code = pageFn('lineaTablero');
+  const trabajos = PAGE_SRC().match(/const trabajosDe=[^\n]*/)[0];
+  const linea = new Function(`${trabajos};${code};return lineaTablero;`)();
+  const V = { teToca: ['Firmar el plan de X'], tablas: {
+    hoy: { filas: [{ grupo: 'Frenos', trabajos: [{ titulo: 'A' }, { titulo: 'B' }] }, { grupo: 'Sin tema', trabajos: [] }] },
+    pendientes: { filas: [{ grupo: 'Sin tema', trabajos: [{ titulo: 'C' }] }] },
+  } };
+  assert.deepStrictEqual(linea(V), { texto: 'El tablero del equipo · Te toca: 1 · Hoy: 3 · Pendientes: 1', pide: true });
+  assert.deepStrictEqual(linea({ teToca: [], linea: 'el sitio no tiene tablero' }), { texto: 'El tablero del equipo: el sitio no tiene tablero', pide: false });
+  // el bloque arranca cerrado y no se abre solo aunque algo te toque: lo primero que se ve son las oficinas
+  const pinta = pageFn('pintarResumenTablero');
+  assert.match(PAGE_SRC(), /let tableroAbierto=false;/);
+  assert.doesNotMatch(pinta, /tableroAbierto=(?:true|r\.pide)/, 'lo que te toca no lo abre');
+  assert.match(pinta, /cuerpo\.hidden=!tableroAbierto/);
+  assert.match(pageFn('pintarTableroCompartido'), /pintarResumenTablero\(V\)/);
+  const html = fs.readFileSync(path.join(path.dirname(X.OFFICE), 'office', 'page.html'), 'utf8');
+  assert.match(html, /<button type="button" class="resumen-linea" id="tableroResumen" aria-expanded="false" aria-controls="tableroCuerpo"><\/button>/);
+  assert.match(html, /<div id="tableroCuerpo" hidden>[\s\S]*id="tableroTablas"[\s\S]*id="tableroKanban"[\s\S]*<\/div>\s*<\/section>/, 'Te toca, las tablas y el kanban, adentro del bloque plegado');
+  assert.ok(html.indexOf('id="tableroCompartido"') < html.indexOf('id="offices"'), 'la línea va arriba de las oficinas');
+});
+
+test('T587b Oficinas_TablasEnUnaLinea_NoSeSalenDeLaPantalla — @T-587', () => {
+  // las tres columnas con ancho fijo y cada celda en una línea: una fila larga no empuja la tabla a la derecha
+  const html = fs.readFileSync(path.join(path.dirname(X.OFFICE), 'office', 'page.html'), 'utf8');
+  assert.match(html, /\.tablas table\{min-width:0;width:100%;table-layout:fixed;margin-top:6px\}/);
+  assert.match(html, /\.tablas td\{white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/);
+  assert.match(html, /\.tablas tr\[data-abierta="1"\] td,\.tablas \.temaTrabajos td\{white-space:normal;overflow:visible\}/);
+  assert.doesNotMatch(html, /\.tablas table\{min-width:520px/, 'sin el ancho mínimo que la sacaba de la pantalla');
+  assert.doesNotMatch(html, /\.tablas td:first-child\{white-space:nowrap\}/, 'sin el tema que no se cortaba');
 });

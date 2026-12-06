@@ -41,7 +41,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            novedad, cuando otra sesión queda frenada en un permiso, cuando una frenada se cierra,
  *                            cuando Claude Code cierra una sesión de fondo, o cuando el permiso de una sesión de
  *                            fondo le llega como cuadro (scripts/hooks/permission-relay.js; cada renglón se anuncia una
- *                            vez). Terminar la despierta. Lo que no pide nada (la frenada que siguió, la que ya no
+ *                            vez), o cuando la reserva del turno de tarea pesada vence o se reemplaza; con el turno libre,
+ *                            se lo da a la primera de la fila y lo dice (@T-580). Terminar la despierta. Lo que no pide nada (la frenada que siguió, la que ya no
  *                            espera a la persona) no la despierta: sale con la próxima novedad. Uno por máquina; sin
  *                            coordinadora confirmada, o desde otra sesión, sale enseguida. Sin owner-wait vivo, el
  *                            gancho de permisos no lleva nada
@@ -759,7 +760,7 @@ function status(opts = {}) {
       // portón acotado se la haya borrado: está frenada de verdad, así que no se le pregunta si sigue esperando
       else if (!(runningHeavy && runningHeavy.has(String(sid)))) {
         const held = require('./heavy-turn.js').readWait(home, sid, now, { keep: true });
-        if (held) suiteWaiting.push({ session: nameOf(sid), sid, since: held.at, worked: false });
+        if (held) suiteWaiting.push({ session: nameOf(sid), sid, since: held.at, worked: false, ...(held.what ? { what: label(held.what, 80) } : {}) });
       }
     } catch (e) { problems.push(`la nota de ${nameOf(sid)} (${e.message})`); }
     const st = stalledOf(s, files.get(String(sid)), now);
@@ -866,6 +867,17 @@ function status(opts = {}) {
   // un solo turno de tarea pesada por máquina: lo tiene la ejecución grande o el pase más viejo en vuelo
   const firstPass = [...adversarial].sort((a, b) => Date.parse(a.since) - Date.parse(b.since))[0];
   const heavyTurn = suiteRow ? { kind: 'suite', ...suiteRow } : firstPass ? { kind: 'pass', ...firstPass } : null;
+  // la reserva del turno (vigente o vencida sin soltar) y el último «arrancá» (@T-580): el estado los muestra y owner-wait
+  // avisa la reserva que vence y le da el turno libre a la primera de la fila
+  let turnReserve = null;
+  let turnGrant = null;
+  try {
+    const HT = require('./heavy-turn.js');
+    const rv = HT.lastReserve({ home, now });
+    if (rv) turnReserve = { at: rv.at, what: label(rv.what), sid: rv.sid || null, session: rv.session ? label(rv.session) : null, to: rv.to || null, toSession: rv.toSession ? label(rv.toSession) : null, inForce: rv.inForce, venceAt: rv.venceAt, vencio: rv.vencio };
+    const g = HT.lastGrant({ home, now });
+    if (g) turnGrant = { to: g.to, toSession: nameOf(g.to), at: g.at, inForce: g.inForce, venceAt: g.at + HT.GRANT_MS };
+  } catch (e) { problems.push(`la reserva y el «arrancá» del turno (${e.message})`); }
   // las corridas detenidas con plan firmado se buscan sólo con la fila del portón larga: es lo único que las nombra
   const stopped = suiteWaiting.filter((w) => !w.worked).length >= 2 ? stoppedRuns(home, now, markers, aliveSids, nameOf, problems) : null;
   // una designación anotada después de la confirmada no cuenta hasta que el dueño la confirme (historia 8.314): se dice
@@ -884,7 +896,7 @@ function status(opts = {}) {
     // lo que espera revisión, de la foto del arranque: para mostrar, nunca para decidir
     review: RL.leerFoto(stateDir(home), now), reviewCap: r.max_awaiting_review,
     retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts),
-    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, gates,
+    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, gates, turnReserve, turnGrant,
     signatures, plansWaiting: planWaits, pendingDesignation,
     unnamed, problems,
   };
@@ -894,6 +906,27 @@ const ORIGIN = { perfil: 'del perfil del equipo', maquina: 'de esta máquina', e
 const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '?' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 const backgroundStalledLine = (b) => `${b.session} espera una tarea de fondo sin actividad hace ${b.minutes} min`;
+
+// lo que se espera para un pase: el turno va con la reserva, no con el «arrancá» (heavy-turn.js PARA_UN_PASE)
+const PARA_UN_PASE = /\b(pase|adversari\w*|workflow)\b/i;
+const reserveWho = (r) => r.toSession || r.session || 'su sesión';
+// la reserva del turno en una línea: vigente con su vencimiento, o vencida sin soltar con lo que falta (@T-580)
+const reserveText = (r) => (r.inForce
+  ? `«${r.what}» de ${reserveWho(r)}, desde las ${hhmm(r.at)} (vence a las ${hhmm(r.venceAt)})`
+  : `«${r.what}» de ${reserveWho(r)} venció ${r.vencio === 'tiempo' ? `a las ${hhmm(r.venceAt)}` : 'porque su sesión se cerró'} sin soltarse: el turno no se da solo hasta que la sueltes (heavy-turn.js release --reserve) o la renueves`);
+
+/**
+ * La fila del turno, en orden: las que esperan y no trabajaron después de anotarse, sin `sid` (la coordinadora), de la más
+ * vieja a la más nueva; la que dejó vencer su «arrancá» pasa detrás de las demás (@T-580: la usan el aviso y owner-wait).
+ */
+function turnQueue(s, sid, grant) {
+  const queue = (s.suiteWaiting || []).filter((x) => x.sid !== sid && !x.worked).sort((a, b) => a.since - b.since);
+  if (grant && !grant.inForce) {
+    const late = queue.findIndex((x) => x.sid === grant.to);
+    if (late >= 0 && queue.length > 1) queue.push(...queue.splice(late, 1));
+  }
+  return queue;
+}
 
 function statusText(s) {
   const lines = [`Trabajando: ${s.working.length} de ${s.cap.value} (tope ${ORIGIN[s.cap.origin] || s.cap.origin})`];
@@ -923,12 +956,16 @@ function statusText(s) {
   // los demás pases anotados en vuelo, si los hay, a continuación: dos a la vez no deberían pasar, y si pasan se ven
   const others = s.adversarial.filter((a) => !(h && h.kind === 'pass' && a.session === h.session && a.since === h.since));
   lines.push(`Turno de tarea pesada: ${holderText}${others.length ? `; además en vuelo: ${others.map(passText).join(' · ')}` : ''}`);
+  const rv = s.turnReserve;
+  if (rv) lines.push(`Reserva del turno: ${reserveText(rv)}`);
+  const g = s.turnGrant;
+  if (g && g.inForce) lines.push(`«Arrancá» vigente: ${g.toSession || label(String(g.to).slice(0, 8))} desde las ${hhmm(g.at)} (vence a las ${hhmm(g.venceAt)})`);
   // al lado de un pase en vuelo, el portón lo dice: la coordinadora ve que van juntos
   const beside = h && h.kind === 'pass' ? `, al lado del pase de ${h.storyId ? `la ${h.storyId}` : 'una sesión sin story'}` : '';
   const gateCount = (g) => (g.suites != null && !String(g.what).startsWith(`${g.suites} suites`) ? `, ${g.suites} suites` : '');
   if (s.gates && s.gates.length) lines.push(`Portón acotado en curso: ${s.gates.map((g) => `${g.session || 'una sesión sin nombre'} (${g.what}${gateCount(g)}${beside}, desde las ${hhmm(g.since)})`).join(' · ')}`);
   if (s.outsideWaiting && s.outsideWaiting.length) lines.push(`Esperan algo de afuera: ${s.outsideWaiting.map((w) => `${w.session} (${w.waitingFor})${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}`).join(' · ')}`);
-  if (s.suiteWaiting && s.suiteWaiting.length) lines.push(`Esperando turno de suite o portón: ${[...s.suiteWaiting].sort((a, b) => a.since - b.since).map((w) => `${w.session} desde las ${hhmm(w.since)}${w.worked ? ' (trabajó después: ¿sigue esperando?)' : ''}`).join(' · ')}`);
+  if (s.suiteWaiting && s.suiteWaiting.length) lines.push(`Esperando turno de suite o portón: ${[...s.suiteWaiting].sort((a, b) => a.since - b.since).map((w) => `${w.session} desde las ${hhmm(w.since)}${w.what && PARA_UN_PASE.test(w.what) ? ` (${w.what})` : ''}${w.worked ? ' (trabajó después: ¿sigue esperando?)' : ''}`).join(' · ')}`);
   lines.push(`De fondo y quietas: ${s.quiet.length ? s.quiet.map((q) => `${q.session} hace ${q.minutes} min`).join(' · ') : 'ninguna'}`);
   if (s.agentSilent && s.agentSilent.length) lines.push(`Esperan a un agente callado: ${s.agentSilent.map(agentSilentLine).join(' · ')}`);
   if (s.busySilent && s.busySilent.length) lines.push(`Trabajando sin novedades: ${s.busySilent.map(busySilentLine).join(' · ')}`);
@@ -1197,6 +1234,9 @@ function readAnnounced(home) {
     waits: obj(a && a.waits), retired: obj(a && a.retired), delegables: obj(a && a.delegables), agents: obj(a && a.agents), permisos: obj(a && a.permisos),
     owner: { leidoAt: Number.isFinite(o.leidoAt) ? o.leidoAt : null, esperas: obj(o.esperas), motivos: obj(o.motivos),
       fallas: Number.isInteger(o.fallas) && o.fallas > 0 ? o.fallas : 0 },
+    // la última reserva del turno vista (@T-580): si ya se avisó que venció, y el último turno libre que no se pudo dar
+    reserva: a && a.reserva && typeof a.reserva === 'object' && Number.isFinite(a.reserva.at) ? a.reserva : null,
+    turnoFallido: a && typeof a.turnoFallido === 'string' ? a.turnoFallido : null,
     // lo que no pidió nada y espera la próxima novedad para salir con ella
     guardadas: Array.isArray(a && a.guardadas) ? a.guardadas.filter((l) => typeof l === 'string').slice(-OWNER_WAIT_KEPT_MAX) : [],
   };
@@ -1519,14 +1559,61 @@ function ownerWaitOnce(opts = {}) {
   const routed = delegatedTurn(opts, a, lines, { home, me, now: at, sessions });
   const asked = permissionTurn(opts, a, lines, { home, now: at, sessions });
   const read = ownerWaitTurn(opts, a, lines, { home, me, stalled: s.stalled.map((x) => x.sid), now: at, quiet });
+  let turno = false;
+  try { turno = heavyTurnTurn(opts, a, lines, { home, me, now: at, s }); } catch (e) { lines.push(`no pude mirar el turno de tarea pesada (${oneLine(e.message)})`); }
   // una que pide algo despierta, aunque venga junto a una que no, y lleva delante las guardadas; si ninguna pide nada,
   // se guardan para la próxima
   const wake = lines.some((l) => !quiet.has(l));
   let out = lines;
   if (wake) { out = [...a.guardadas, ...lines]; a.guardadas = []; } else if (lines.length) a.guardadas = [...a.guardadas, ...lines].slice(-OWNER_WAIT_KEPT_MAX);
   // las guardadas cambian sólo en una vuelta con líneas: sin novedades, el archivo no se reescribe cada 2 s
-  if (lines.length || read || dropped || routed || asked) writeJson(ownerWaitFile(home), a);
+  if (lines.length || read || dropped || routed || asked || turno) writeJson(ownerWaitFile(home), a);
   return { lines: out, wake, stop: false };
+}
+
+/**
+ * El turno de tarea pesada en una vuelta de owner-wait (@T-580): una reserva que vence sin soltarse, o que se reemplaza por
+ * la de otra sesión, se anuncia una vez (a la coordinadora, que le avisa a la sesión dueña: nadie la despierta sola). Con
+ * el turno libre del todo (sin ejecución grande, portón, pase en vuelo, reserva escrita ni «arrancá» vigente), la primera
+ * de la fila lo recibe sola: la reserva si espera un pase, el «arrancá» si espera un portón (heavy-turn.js giveTurn, a
+ * nombre de la coordinadora). Una reserva vencida sin soltar no deja dar el turno: lo reservado puede seguir corriendo.
+ * Devuelve si cambió lo anotado en `a`.
+ */
+function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
+  const HT = require('./heavy-turn.js');
+  const rv = s.turnReserve;
+  const prev = a.reserva;
+  const antes = JSON.stringify(a.reserva || null) + String(a.turnoFallido);
+  // reemplazada por la de otra sesión antes de avisar: la de antes ya no tiene el turno, y nadie se lo dijo
+  if (prev && !prev.avisada && rv && rv.at !== prev.at && (rv.to || null) !== (prev.to || null)) {
+    lines.push(`La reserva del turno para «${prev.what}» (de ${reserveWho(prev)}) se reemplazó por la de «${rv.what}» (de ${reserveWho(rv)}): avisale a ${reserveWho(prev)} que ya no tiene el turno.`);
+  }
+  if (rv && !rv.inForce && !(prev && prev.at === rv.at && prev.avisada)) {
+    lines.push(`La reserva del turno ${reserveText(rv)}. Avisale a ${reserveWho(rv)} que ya no tiene el turno, y soltala o renovala.`);
+  }
+  a.reserva = rv ? { at: rv.at, what: rv.what, session: rv.session, to: rv.to, toSession: rv.toSession, avisada: !rv.inForce } : null;
+  const runs = s.suites || (s.suite ? [s.suite] : []);
+  // un pase de una sesión cerrada o de más de una hora no ocupa el lugar, con el mismo criterio que el portón
+  const pase = (s.adversarial || []).some((x) => !passIsStale(x.since, now));
+  const libre = !runs.length && !(s.gates || []).length && !pase && !rv && !(s.turnGrant && s.turnGrant.inForce);
+  const queue = libre ? turnQueue(s, me, s.turnGrant) : [];
+  if (queue.length) {
+    const first = queue[0];
+    const w = HT.readWait(home, first.sid, now, { keep: true });
+    const env = { ...(opts.env || process.env), CLAUDE_CODE_SESSION_ID: me };
+    const r = HT.giveTurn({ home, env, arnes: opts.arnes, to: first.sid, what: w && w.what, now });
+    const clave = `${first.sid}@${first.since}`;
+    if (r.ok) {
+      a.turnoFallido = null;
+      lines.push(r.como === 'reserva'
+        ? `El turno de tarea pesada quedó libre y se lo reservé a ${first.session}, la primera de la fila (desde las ${hhmm(first.since)}): avisale que lance su pase, sin take, y que al terminar lo suelte (heavy-turn.js release --reserve).`
+        : `El turno de tarea pesada quedó libre y le di el «arrancá» a ${first.session}, la primera de la fila (desde las ${hhmm(first.since)}): avisale que corra; si no lo toma en ${HT.GRANT_MS / 60000} min, vence y sigue la próxima.`);
+    } else if (a.turnoFallido !== clave) {
+      a.turnoFallido = clave;
+      lines.push(`El turno de tarea pesada quedó libre y no pude dárselo a ${first.session}, la primera de la fila (${oneLine(r.message)}): dáselo vos.`);
+    }
+  }
+  return JSON.stringify(a.reserva || null) + String(a.turnoFallido) !== antes;
 }
 
 /**
@@ -2356,20 +2443,19 @@ function capNotice(opts = {}) {
   // corriendo no está parada: se dice cuál y quién sigue. Con una ejecución grande corriendo, se dice si entra una segunda
   // (la memoria y el piso); con dos, quién sigue cuando termine una. Quien trabajó después de anotar la espera no está en
   // la fila hasta que confirme que sigue esperando.
-  const queue = s.suiteWaiting.filter((x) => x.sid !== sid && !x.worked).sort((a, b) => a.since - b.since);
   const runs = s.suites || (s.suite ? [s.suite] : []);
   // el «arrancá» es el comando que deja tomar el turno (heavy-turn.js grant): uno vigente no se vuelve a pedir, y la
   // sesión que dejó vencer el suyo pasa detrás de las demás
   let grant = null;
   try { grant = require('./heavy-turn.js').lastGrant({ home: opts.home || require('os').homedir(), now: opts.now == null ? Date.now() : Number(opts.now) }); } catch (e) { problems.push(`el «arrancá» dado (${e.message})`); }
-  if (grant && !grant.inForce) {
-    const late = queue.findIndex((x) => x.sid === grant.to);
-    if (late >= 0 && queue.length > 1) queue.push(...queue.splice(late, 1));
-  }
+  const queue = turnQueue(s, sid, grant);
+  // la reserva que venció sin soltarse frena el turno hasta que la coordinadora decida (@T-580)
+  if (s.turnReserve && !s.turnReserve.inForce) lines.push(`Coordinación: la reserva del turno ${reserveText(s.turnReserve)}; avisale a ${reserveWho(s.turnReserve)} que ya no lo tiene.`);
   const given = grant && grant.inForce ? (s.suiteWaiting.find((x) => x.sid === grant.to) || { session: label(String(grant.to).slice(0, 8)) }) : null;
   const arranca = (w) => (given
     ? `ya le diste el «arrancá» a ${given.session} a las ${hhmm(grant.at)}: si no lo toma en 10 min, vence y sigue la próxima`
-    : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
+    : w.what && PARA_UN_PASE.test(w.what) ? `reservale el turno a ${w.session} para su pase: heavy-turn.js reserve --for "${w.what}" --to ${w.sid}`
+      : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
   if (queue.length && !runs.length) {
     lines.push(s.gates.length
       ? `Coordinación: corre ${s.gates.map(gateText).join(' y ')} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.`

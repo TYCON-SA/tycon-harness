@@ -389,10 +389,35 @@ function cartelVersionNueva(ctx) {
   const u = ctx.ultima;
   const que = esc(T('cartel.versionNueva', { nueva: u.version, tuya: ctx.version }));
   // es un aviso, no un error: la caja de `.banda` es la de lo que está roto
-  if (ctx.modoActualizacion === 'auto') return `<div class="aviso">${que}${esc(T('cartel.seInstalaSola'))}</div>`;
+  if (ctx.modoActualizacion === 'auto') return `<div class="aviso">${que}${esc(T('cartel.seInstalaSola'))}${botonActualizarAhora(ctx)}</div>`;
   const guia = idioma === 'en' ? 'organization-site.en.md#how-it-keeps-itself-up-to-date' : 'organization-site.md#c%C3%B3mo-se-mantiene-al-d%C3%ADa';
   const receta = u.fuente ? `<a href="${esc(`${u.fuente}/blob/main/guides/${guia}`)}">${esc(T('cartel.laReceta'))}</a>` : esc(T('cartel.laRecetaSinEnlace'));
   return `<div class="aviso">${que}${esc(T('cartel.comoSeActualiza'))}${receta}</div>`;
+}
+
+/**
+ * «Actualizar ahora», al lado del aviso del automático: sólo en el Inicio, sólo para quien mantiene (el servidor no le
+ * pasa `actualizarAhora` a nadie más) y sin una corrida en curso. Un formulario: anda sin JavaScript.
+ */
+function botonActualizarAhora(ctx) {
+  const a = ctx && ctx.actualizarAhora;
+  if (!a || ctx.activa !== 'inicio' || (a.estado && a.estado.estado === 'en_curso')) return '';
+  const tok = ctx.sesion && typeof ctx.sesion.tok === 'string' ? ctx.sesion.tok : '';
+  return ` <form class="actualizar-ahora" method="post" action="/actualizar-ahora"><input type="hidden" name="tok" value="${esc(tok)}"><button type="submit">${esc(t(idiomaDe(ctx), 'cartel.actualizarAhora'))}</button></form>`;
+}
+
+/** Cómo va lo último que se lanzó con «Actualizar ahora» (de las últimas 24 horas), en el Inicio de quien mantiene. */
+function resultadoActualizarAhora(ctx) {
+  const a = ctx && ctx.actualizarAhora;
+  const e = a && a.estado;
+  if (!e || ctx.activa !== 'inicio') return '';
+  const idioma = idiomaDe(ctx);
+  const T = (k, v) => t(idioma, k, v);
+  const v = { quien: e.quien || '', hora: hora(e.desde, idioma) };
+  const clave = { en_curso: 'actualizar.enCurso', bien: 'actualizar.bien', mal: 'actualizar.mal', cancelada: 'actualizar.cancelada' }[e.estado];
+  const texto = clave ? T(clave, v) : T('actualizar.noSeLanzo', { ...v, motivo: T(`actualizar.motivo.${['sin_permiso', 'no_existe', 'sin_identidad'].includes(e.motivo) ? e.motivo : 'sin_respuesta'}`) });
+  const enlace = e.enlace && /^https:\/\//.test(e.enlace) ? ` <a href="${esc(e.enlace)}">${esc(T('actualizar.verEjecucion'))}</a>` : '';
+  return `<div class="${e.estado === 'mal' || e.estado === 'no_se_lanzo' ? 'banda' : 'aviso'}" role="status">${esc(texto)}${enlace}</div>`;
 }
 
 /** El selector de tema: lo atiende site.js (sin él, la página queda con el tema del sistema). */
@@ -441,6 +466,7 @@ function layout(ctx, titulo, cuerpo, lede = null) {
     ctx && ctx.avisoEtiqueta ? banda(T('banda.etiqueta')) : '',
     ctx && ctx.avisoSesiones ? banda(T('banda.sesiones')) : '',
     cartelVersionNueva(ctx),
+    resultadoActualizarAhora(ctx),
   ].join('');
   // la barra de arriba: la marca de la organización (su logo, o su nombre), el producto y quién entró
   const m = (ctx && ctx.marca) || {};

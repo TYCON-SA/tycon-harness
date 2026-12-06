@@ -561,11 +561,11 @@ goes through it section by section.
 
 At the top there are four cards: machines to confirm, sections with something to fix, sections up to date, and machines
 with an old harness version or "no news" (they have not sent runs for a while, so their version is not
-known). Below, five tabs: **People**, **Repos and products**,
-**Notices and night runs**, **How the agent works** and **Installation and
-updates**. A number next to a tab says how many things are waiting there.
+known). Below, seven tabs, one per theme: **Who can do what**, **Repos**, **Models and limits**,
+**Merge rules**, **Credentials**, **Notices and night runs** and **The site and
+installation**. A number next to a tab says how many things are waiting there.
 
-![Configuration: the four cards at the top and the People tab](sitio-de-la-organizacion/capturas/configuracion-personas.png)
+![Configuration: the four cards at the top and the Who can do what tab](sitio-de-la-organizacion/capturas/configuracion-personas.png)
 
 <!-- /maintainers-only -->
 
@@ -724,11 +724,8 @@ yet. To change them, first do what they say.
 
 The sections, in the order of the screen:
 
-### People
+### Who can do what
 
-- **The organization**: the name and logo shown in the top bar and the footer. It lives in
-  `operations.json`, in the operations repo. A maintainer reviews it, unless the organization turned on "A
-  maintainer's changes": then the site approves it itself.
 - **Who gets into the site**: the list of who gets in and what they see, one row per person,
   with their role ("Maintains the site" or "Developer") and one or more emails. Nobody gets in if they
   are not here, with any sign-in. Maintainers see the Configuration tab and propose changes; devs see their own things.
@@ -745,207 +742,24 @@ The sections, in the order of the screen:
   repo, the profile repo and the mailbox again more often while it is awake: more reads to the cloud, which cost a bit
   more on an installation billed by use. It does not keep it awake: asleep it reads nothing, and on waking it reads
   everything.
+
 - **How often the site rereads its data** (`site.refresh_minutes`, also in "Who gets into the site"): how many minutes
   pass before the site reads again the configuration (this operations repo), the runs mailbox and the team profile. It
   goes from 5 to 120 minutes; if you do not declare it, it is 15. It does not install versions: that is "How the site
-  updates", in Installation and updating. What the site itself changes does not wait for this interval: it shows as
+  updates", in The site and installation. What the site itself changes does not wait for this interval: it shows as
   soon as it goes into the main branch.
-- **"The changes of a site maintainer"**: whether a change proposed by a site maintainer goes in
-  by itself, or stays as a request for another person to approve. It is off by default: undeclared, the request stays.
-  The organization's rule turns it on ("The branch policy of the operations repo", below).
-  On ("yes", `site.auto_apply` in `operations.json`), "Propose" opens the request, approves it with the site's identity
-  and completes it; right after, the site reads the repo again and the section says "Applied". It only
-  happens if the main branch's policies are met with that vote: if they ask for more (another reviewer, a named
-  reviewer, a build), the site says what is missing and leaves the request to be approved. On GitHub, where whoever
-  opens a request cannot approve it, the site does not vote: it merges directly if the repository lets its identity
-  bypass the review, and if it requires someone else's approval it turns on auto-merge and the change goes in as soon as
-  someone approves it; if the repository does not allow auto-merge either, the request stays. Before proposing, next to
-  the button, the section says what will
-  happen. Who did it stays written: the request's description names who asked for it, and the site's log records
-  `cambio aplicado: <file>, pedido <link>` (change applied: file, request). What counts is the option already in the repo: the change that
-  turns it on is left to be approved like any other, and only after that do changes go in by themselves. It lives in
-  `operations.json`, in the operations repo.
-- **"How the site is updated"**: whether the site brings itself up to date with the new
-  harness version or only notifies (`site.update` in `operations.json`). Undeclared, notice only. Automatic needs the
-  update nightly and its permission: the recipe, in "How it keeps itself up to date".
-- **The site's address on each machine**: the page that the `/org-site` command opens on each team member's machine
-  (`site.url`). It must start with `https`. It only counts from the team profile: a machine cannot change it. Without
-  an address, the command explains how to set it. It lives in `team-profile.json`, in the profile repo. It is the only
-  site address: the machines read it, and so do the night processes (the morning summary, the findings cycle). If it is
-  only in `operations.json` (where it used to live), the section says so and shows the value to move it to the profile;
-  meanwhile the night keeps reading the one in `operations.json`, which stays as a fallback.
+
 - **People and machines**: whose each machine that sends runs is, and which projects each
   person works on. A new machine shows up in "To confirm" with the email it claims; **Confirm**
   puts it in that person's name. It lives in `operations.json`, in the operations repo. A maintainer
   reviews it.
-- **Who gets the notices and the requests**: who gets assigned what the
-  night finds (an old dependency, a watcher finding). It lives in `operations.json`, in the operations repo. A
-  maintainer reviews it.
-- **The run storage**: the key the machines upload their runs to the run storage (the machines' mailbox) with. **It is the only key the site
-  asks for**; every other credential stays out of Configuration. With **Load a new key** you choose where the run storage is
-  and paste the key: in Cloud Storage, the bucket and the HMAC key's id and secret; in Azure, the account, the container
-  and the create-only SAS. Each one carries its rotation date. **Review** checks the shape and shows the file with the
-  secret covered. **Test the key and propose it** tests it against the cloud with the same test the upload runs: listing,
-  reading and deleting must come back «no permission». If the key can read, list or delete, the site rejects it and says
-  why. If the cloud does not answer, it says «the key could not be tested» and proposes nothing. Only a key that can
-  only create opens the pull request to the team profile, in `scripts/metrics/corridas-buzon.json`, with the date of the
-  change. The secret goes in that file and nowhere else: the screen, the responses, the pull request's body and the
-  site's logs show it covered, and it is never shown again. Creating the key in the cloud is still done outside the site
-  (`guides/integrations/gcs-mailbox.en.md`). The test does not see whether the key can create (the first upload from a
-  machine confirms it), nor, in Azure, whether the stored policy lets it overwrite a file that is already there
-  (`node scripts/metrics/upload-runs.js --check-create-only` checks it from a machine). Whoever maintains the harness
-  reviews it.
 
 ![People and machines: one machine to confirm and the confirmed ones](sitio-de-la-organizacion/capturas/configuracion-confirmar-maquina.png)
 
-### Repos and products
+- **Who gets the notices and the requests**: who gets assigned what the
+  night finds (an old dependency, a watcher finding). It lives in `operations.json`, in the operations repo. A
+  maintainer reviews it.
 
-- **Where each repo lives**: where the harness, the team profile and the operations repo are.
-  It reaches every machine. It lives in `team-repos.json`, in the profile repo. Whoever maintains the harness reviews
-  it.
-- **Each product's deployments**: which step of each pipeline is test and which is
-  production, so that Projects says which version is out. It lives in `operations.json`, in the operations repo.
-  Whoever knows the product's pipelines reviews it.
-- **Accepted differences between products**: what a product does differently
-  on purpose, with a date to look at it again; the night does not count it as a difference. It lives in
-  `scripts/ci/product-parity.json`, in the operations repo. Whoever maintains the harness reviews it.
-- **Azure DevOps**: the team's Azure DevOps organization. It reaches each machine. It lives in `team-profile.json`, in
-  the profile repo. Whoever maintains the harness reviews it.
-
-Below is **Products** (the ones the night checks). **What the organization provides** (the skills, reviewers,
-onboarding guides and packs of the profile repo, each with its link) is in the Installation and updates tab. Both are
-view only: they are changed with a request in their repo.
-
-**The configuration of each repo** shows, for each product repo, what the
-`.tycon/advisors.yaml` of its main branch says. The repos are those of the dependency review and of `team-repos.json`,
-without the public one, the profile repo or the operations repo. Each repo is read only when you open it. Today it edits
-the **deprecated code** (`deprecated`): the old folders or files the agent must not copy or touch without a reason. It
-goes row by row: path, level (frozen or dead), reason and a date to review it; on top, whether editing deprecated code
-without a story warns or blocks. "Review changes" validates with the same reader the harness uses: a badly written row
-says what it is missing and is not proposed. A row whose path no longer exists on the main branch, or whose date has
-passed, is marked, but it can be proposed anyway. The request changes only that block of the file: the other keys and
-the comments stay as they are. Without the file, the request creates it. Whoever maintains the site proposes it, with
-`SITE_PRODUCTS_WRITE_TOKEN` (below); without that secret, the section shows what is declared and the file as it would
-be, to copy it and open the request by hand.
-
-![Repos and products](sitio-de-la-organizacion/capturas/configuracion-repos.png)
-
-### Notices and night runs
-
-- **Where the morning summary is sent**: the notice channel, chosen from a
-  list (Telegram, Slack, Teams, email or none); with email, the sender and the recipients. The chat, the channel address
-  or the email password do not go here: they are secrets of the nightly processes. It lives in `operations.json`, in the
-  operations repo. A maintainer reviews it.
-- **Waiting notice**: whether the notice runs and how many minutes a run waits for a person before
-  giving notice. It reaches every machine. Empty, it runs, as by default; "Off for every machine" turns it off, except
-  on a machine that set `TYCON_WAIT_NOTICE` (the variable wins). With a coordinator designated and alive, at the first
-  deadline the wait reaches her, on her next turn, and the owner only at the second one: the minutes since the wait
-  started (30 by default), if it is still unresolved. When the session waits for another session (a turn it asked the
-  coordinator for), the owner hears about it at a deadline of its own (120 minutes by default). With no coordinator,
-  the owner gets the notice at the first deadline. It lives in `team-repos.json` → `wait_notice`, in the profile repo. A maintainer reviews it.
-- **Thresholds: when something is painted green or red**: the limits
-  the dashboard uses to color each number; in between, yellow. It lives in `scripts/nightly/dashboard/sources.json`, in
-  the operations repo. A maintainer reviews it.
-- **Cards the site shows**: one checkbox per card of the night dashboard that the site
-  shows in Harness, Projects and Runs. Untick the ones you do not use: they stop being built and shown, and Harness
-  says how many are hidden. It lives in `operations.json`, in the operations repo (`site.hidden_cards`). A maintainer
-  reviews it.
-- **Work items**: where and how the night requests work. At the top, the **organization** and
-  the **project** that receive the work items of the run review and the watcher; if one is missing, the section says
-  which one and that the run review and the watcher will not request work; vulnerabilities still do, in each
-  repo's project. Then, in a box, the **type** (empty, each project uses its
-  backlog item) and the **fixed fields**. Below, **by severity**, a table with one row per field and one column per
-  severity (critical, high, moderate and low); its values win over the fixed ones when the field matches. The fixed
-  fields and the table apply to vulnerabilities only, and the section says so. With an organization and a project, the
-  site reads the types, each type's fields and their allowed values from that project; without them, from the
-  products' projects: each field shows its name (with its reference name underneath) and
-  each value is picked from a dropdown. Values that start with a symbol, such as a colored circle, are shown without it
-  and saved exactly as Azure DevOps accepts them. A field without fixed values is typed in. Without the work item read
-  permission, or if Azure DevOps does not answer, a notice says why and everything is typed in by its reference name. A
-  field's ✕ removes it (from all four severities, in the table) and can be undone until you save. The title, text, tags
-  and assignment are set by the harness and cannot be changed here. "Review changes" validates it with the same reader
-  the night uses: a field the harness sets, a value that is empty, starts with "@" or has a line break, or a severity
-  that is not one of the four, is marked on its field and not proposed. A project without the chosen type uses its own,
-  and the morning summary says so. It lives in `operations.json`, in the operations repo (`work_items`). A maintainer
-  reviews it.
-- **Context notice**: from how many tokens a session asks the agent to recommend clearing the conversation
-  (`/clear`) or opening a new session, once the current step ends; it warns again every 100 thousand more. It warns, it
-  does not stop. From 100,000 to 900,000; empty, 300,000. A machine can set its own number with
-  `TYCON_CONTEXT_NOTICE_TOKENS` (the variable wins). It lives in `team-repos.json` → `context_notice`, in the profile
-  repo. A maintainer reviews it.
-
-![Work items](sitio-de-la-organizacion/capturas/configuracion-pedidos.png)
-
-![Notices and night runs](sitio-de-la-organizacion/capturas/configuracion-avisos.png)
-
-### How the agent works
-
-- **How the agent answers**: the language, style and length of the answers on every machine. It
-  lives in `team-profile.json`, in the profile repo. A maintainer reviews it.
-- **Which model each pipeline job uses**: the model of the reviewers, the
-  adversarial pass, the helpers and the session, as a level, in one table per group with each job's default next to it;
-  «the default» keeps the one the installed version comes with. There are four levels, written in the file as
-  `economy`, `balanced`, `strong` and `max`. Each provider translates them to its own models,
-  and a small line next to each selector says which: «Anthropic: sonnet · OpenAI: gpt-5.6-luna · Ollama: the dev’s · Cursor: the dev’s». A configuration saved with
-  Claude's names (sonnet, opus) still works: it shows as levels and the next change to the section saves it as levels.
-  With levels, the profile has to require the harness version that reads them; otherwise the site does not let you
-  propose and says which one to require. With the required ceiling, a job set above the ceiling is marked in red and
-  the change cannot be proposed. Below the reviewers' general level, each installed reviewer, grouped by pack, with the
-  level it uses today, where it comes from (the first round, its own, or changed by the organization) and its dropdown;
-  «like the first round» lets it follow the general level. The list comes folded and opens by itself if the
-  organization changed any. It lives in `team-repos.json`, in the profile repo. A maintainer reviews it, looking at the
-  cost.
-- **Which model each level is, by provider**: below the job tables, one
-  table per provider (Anthropic, OpenAI, Ollama, Cursor) with one row per level (`models.providers.<provider>.<level>`).
-  Jobs still choose a level; this table says which model that level is in each provider, and each machine uses its
-  provider's table (`models.provider` in `~/.tycon/config.json`, or `TYCON_MODEL_PROVIDER`; undeclared, Codex is OpenAI
-  and everything else Anthropic). Anthropic's is fixed: each level is its alias. OpenAI's comes with today's models.
-  Ollama's and Cursor's start as «the dev's» (`inherit`): with no model loaded, each dev keeps their own. Cursor's is
-  saved but not applied yet. Below each table, the provider's **allowed models list** (`models.allowed`,
-  comma-separated): with a list, the site does not let you propose a model outside it, and a machine that still gets
-  one uses the dev's and warns. With tables, allowed lists or the nightly row, the profile has to require the harness
-  version that reads them.
-- **The nightly process**: one row where the team chooses once, for the whole night (learnings, finding proposals and
-  office topics), the **access**, the **provider** and the **model** (`models.nightly`):
-
-  | Access | Anthropic | OpenAI | Ollama |
-  |---|---|---|---|
-  | Subscription | ✅ (the token from `claude setup-token`) | ⏳ not yet: how long its token lasts is still to be measured | ❌ Ollama Cloud is used with its key |
-  | API key | ✅ | ✅ | ✅ (Ollama Cloud) |
-  | Local | ❌ it has no local models | ❌ its open models run on Ollama | ✅ (with its address) |
-
-  The ones that do not exist or are not done yet show up disabled in the selector, with their reason, and the site does
-  not let you propose them. There is a single key, the secret variable `NIGHTLY_MODEL_KEY` of the nightly pipeline: with
-  the Anthropic subscription, the token from `claude setup-token`; with an API key, that key. Local needs no key, but the
-  agent that runs the night has to reach the Ollama server (the address, by default `http://localhost:11434`). With
-  Anthropic the model is an alias (haiku, sonnet, opus or fable) and the mandatory ceiling disables the ones above it;
-  with OpenAI and Ollama you type its name, with suggestions from its table and the allowed list. With OpenAI, prefer a
-  model without reasoning: in one that reasons, the answer cap also counts the reasoning, and the short finding
-  proposals can come out cut every time. The key is created in
-  the pipeline and never goes through the profile. **Before choosing the Anthropic subscription**, the copies of
-  `instinct-proposals.yml` and `dependency-audit.yml` in the operations repo must be up to date: they are the ones that
-  install the `claude` CLI, which only that access uses. The old form of the row (provider and level, with
-  `OLLAMA_API_KEY` or `ANTHROPIC_API_KEY`) keeps working and shows as its equivalent; saving the row writes the new form,
-  and from then on `NIGHTLY_MODEL_KEY` has to exist. Without the row, the nightly run still runs, but does not write with
-  a model: no learnings, no finding proposals and no office topics.
-- **Where the full tests run on merge**: on the machine or on the
-  server, repo by repo, one row per repo (✎ opens its details). A repo without a full tests pipeline says what happens
-  with its rule. It lives in `team-repos.json`, in the profile repo. A maintainer reviews it.
-- **Test coverage**: the percentage of covered new lines below which the test control gives
-  notice (it warns, it does not stop). It lives in `team-repos.json`, in the profile repo. A maintainer reviews it.
-- **Weekly review**: whether the review that reads the week's merged work together once a week and proposes a control for each
-  cause that repeats runs at all (empty, on), its cap in dollars per run (empty, 5) and its material cap in characters
-  (empty, 600,000). It never applies anything: a person decides each proposal. It lives in `team-repos.json`, in the
-  profile repo. A maintainer reviews it.
-- **Reviewer rounds**: how many reviewer rounds a story gets before it stops, and how many rejections of its plan in a
-  row before the owner decides (1 to 6; empty, 3). At the cap, a security or data critical is decided by a person and the rest stays as visible debt. You can also add
-  rules that count as security or data. A repo can adjust the cap in its `.tycon/advisors.yaml`. It lives in
-  `team-repos.json` → `review`, in the profile repo. A maintainer reviews it.
-- **Your technology**: what the harness already recognizes, the file endings your team adds as code,
-  the test tools (the built-in ones, and the ones your organization changed or added) and three rules: the test name
-  style, which screens need a browser test and the application's language. Without saying anything, the harness does
-  not impose any team's style. It lives in `team-repos.json` → `stack`, in the profile repo. A maintainer reviews it. A
-  tool that is not on the list is requested with «Ask your agent» (below, §Your technology).
 - **Who relays a developer's OK**: whether the organization works with a
   coordinating session that passes a developer's OK on to the session doing the work, to waive a reviewer's critical
   finding or sign off a criterion that cannot be tested live. «No» (the default): the developer writes the OK in their
@@ -1033,123 +847,81 @@ be, to copy it and open the request by hand.
     `guides/owner-signatures.md`, «Aprobar en nombre del dueño»). It is recognized by its conversation, keeps counting
     after a restart, and has to be repeated after a new chat or a `/clear`. If nobody designated it, nobody confirmed
     the designation, or the session is closed, there is no coordinator: everything goes to the developer.
-- **Hand-testing each criterion**: whether, besides what the harness tests, a person
-  has to mark each criterion of the tester guide before the story is closed. «No» (the default): the guide says what the
-  harness tested. «Yes»: closing stops until a person marks each criterion by answering in their own session's chat,
-  naming it; the harness first shows them what they are about to mark, and neither the agent nor a relayed message can
-  mark it. It only counts from here, never from a machine. It lives in `team-profile.json` → `qa.manual_check`, in the
-  profile repo.
-- **Brakes and meters**: which brakes and meters run on every machine. **Brakes** stop a command
-  before it runs: the unscoped-tests brake, the two-sessions-in-one-folder brake and the one-pull-request-per-repo
-  brake. From here they can only be turned on: "As it comes by default" or "On for every machine"; written by hand,
-  "on" in any case or `true` is accepted. Turning a brake off is not done from the profile: it belongs to each machine,
-  with its variable (for example, `TYCON_SESSION_GUARD=0`), and an "off" written by hand in the profile is ignored, the
-  reader names it and the site does not propose it. The dangerous-command brake and the brake on pull requests to main
-  that do not complete on their own are not here: they are always on and can only be turned off on each machine.
-  **Meters** (response length and long waits) do not stop anything: they can be turned on or off. Either way, a
-  machine that set the variable keeps its own setting. Empty, each one as it comes by default. Beware of any other value
-  written by hand (a number, a text that is none of these): the reader does not understand it and treats the whole
-  configuration of every machine as broken, not just this switch; the site does not let you propose it. It lives in
-  `team-profile.json` → `switches`, in the profile repo.
-- **The sessions on each machine**: when one session coordinates the others,
-  how many can be working at the same time on one machine (1 to 20; empty means 3) before the next one waits its turn,
-  and what names new ones get: as today (whoever opens names it) or a built-in theme (animals, rivers, colors or
-  trees) or an **Own list**, with an example of the names that come out. The own list is written here, one name per
-  line: letters without accents, digits, hyphen and underscore, up to 40 characters and 200 names, no repeats; empty
-  lines do not count. The machine's own reader checks it before it is proposed. Each machine can change both for
-  itself, and its list wins over the profile's. The folder where the owner's signatures are left belongs to each
-  machine and is not set here. It lives in `team-profile.json` → `coordination.max_working` and
-  `coordination.session_names`; the whole recipe is in `guides/coordination.en.md`.
-- **The short path limits**: how many implementation files a quick fix without a story can change. Two fields: what
-  opens without a person, the coordinator by delegation or a tab without permissions (1 to 6; empty means 5), and how far
-  the regular signature goes (1 to 12; empty means 8): more needs the person's separate click. Raising the first leaves
-  more files without reviewers or the adversarial pass when the risk is normal; raising the second removes the separate
-  click on larger fixes. Sensitive files, high risk and the notice to the person do not change, and the first cannot
-  exceed the second. An empty field removes the key from the profile. **This section never applies by itself**, even if
-  the organization has «The changes of a site maintainer» turned on: it opens the request and a person other than the one who
-  proposes it approves it. If the profile repo's main branch does not require such a reviewer, «Propose» stays off and
-  says why. Neither the machine nor a variable changes the limits. It lives in `team-profile.json` →
-  `short_path.coordinator_max_files` and `short_path.max_files`; who signs what is in `guides/owner-signatures.md`.
-- **The /office office**: how many minutes without news a working session has to go before the office says «no news
-  since HH:MM» (1 to 1440; empty means 15). The page measures it with its own clock, without asking the machine
-  anything; a session in a long step is still alive and is only marked as quiet. It lives in `team-profile.json` →
-  `office.quiet_minutes`.
-- **Live assigned work**: whether each dev's machine reads what is assigned to its person with their own token and
-  sends it to the site (`on` or `off`; empty means `on`), and how often in minutes (1 to 1440; empty means 5). With
-  `off`, Home shows the night's read, as before, and a machine cannot turn it on. A single machine turns it off with
-  `TYCON_ASSIGNED_LIVE=0`. It lives in `team-profile.json` → `assigned.live` and `assigned.every_minutes`.
-- **What each machine cleans up on its own**: three numbers. How many idle hours pass before a work folder that is
-  already merged is deleted (0 to 720; empty means 4). How many untouched days pass before the temporary folder of a
-  session that is no longer alive is deleted (1 to 365; empty means 2). How much free disk, as a percentage, triggers
-  the startup warning (1 to 99; empty means 15). Nothing with unsaved work is ever deleted, and the disk warning only
-  shows the cleanup commands. A machine can override all three in its own configuration. It lives in
-  `team-profile.json` → `maintenance`.
-- **The pipeline**: whether a run offers to cut the session at «Approve the plan» and «Findings», the two steps that
-  wait for a person. With the cut, the wait doesn't carry the conversation into every turn: the new session starts with
-  a notice that says which run to resume. It is never offered with a reviewer, the adversarial pass or the plan review
-  in flight. Empty means `off`: the run stays in the same session. A machine overrides it with `TYCON_PIPELINE_CUT`. It
-  lives in `team-profile.json` → `pipeline.cut_session`. And whether the run writes its live comment (the steps and each
-  criterion) on the change request and on the story's work item, one comment edited in place. Empty means `on`; `off`
-  turns it off on every machine of the organization. A session turns it off for itself with `TYCON_STATUS_COMMENT=0`.
-  It lives in `team-profile.json` → `pipeline.status_comment`.
-- **Integrations**: which services each machine uses (the time clock, the memory, the mailbox, the
-  night, the CodeGraph code index); a machine can turn one off for itself. With CodeGraph on, the installer sets it up
-  for each dev and the harness warns when a machine lacks it. It lives in `team-profile.json`, in the profile repo. A
-  maintainer reviews it. The **«Avisos»** (notices) row chooses where the harness notifies (a run waiting for a person,
-  the morning summary, the watcher): one or more of Telegram, Slack, Teams and email, or none; not declared, Telegram,
-  as until now. With email, the server and its port. It never asks for a credential: each dev's session notices use
-  their own (`harness.js config set notify.<key>`, on their machine; Telegram, the machine's bot) and the night ones,
-  the server's secret variables (`pipelines/operations/README.md`). Saving the channels also raises the profile's
-  `requires.harness` to the first version that reads them, with the rule in "When new data needs a newer harness",
-  above.
-  The **platform** rows choose where each thing goes (`integrations.platform`): the team's, the work items' and the
-  queue's. Each one offers only the platforms that can serve it, by the operations their connector declares: the
-  team's opens change requests, the work items' creates them and the queue's reads it. A platform that only holds the
-  cards is offered **only for the work items**, while the code stays on another one; choosing it there writes
-  `integrations.platform.workItems` with its name, and its token belongs to each person, on their machine. Which
-  connectors there are and what each one does: `guides/integrations/platform-connectors.en.md`.
-- **Run conversations**: whether the site also downloads what was said in each run;
-  with that, the Runs detail shows the files it touched. It lives in `operations.json`, in the operations repo. A
-  maintainer reviews it.
-- **Estimates**: the unit your organization estimates in (hours, days or points), the hours in a
-  working day (1 to 24; empty, 8) and the hours a point is worth (empty: no rate, and with points the error is not
-  calculated). Below, the unit the machines read today. Changing the unit does not rewrite what was already estimated.
-  Each story's current estimate also reaches its work item, in Azure DevOps, GitHub or GitLab.
-  It lives in `team-repos.json` → `estimates`, in the profile repo; the profile has to require a harness version that
-  reads the key. A maintainer reviews it.
-- **Adversarial pass**: when the pass that runs a story's code to hunt for defects runs. Automatic (the
-  default): by risk, and always when the story touches one of the repo's brakes, security or data. Always: on every
-  story. There is no option to turn it off: skipping it is signed by the owner on each story. A repo that asks for
-  automatic in its `.tycon/advisors.yaml` (`deep_review: auto`) wins over «always». It lives in `team-repos.json` →
-  `deep_review`, in the profile repo. A maintainer reviews it.
-- **Plan review** and **What runs the review**, and the new options of **Adversarial pass** and of **Reviewer rounds**:
-  the automatic reviews, of the plan and of the code. When each one runs, who approves it, with what reviewer and when
-  the owner counts as away; the whole guide is `guides/automatic-reviews.en.md`. They live in `team-repos.json` →
-  `plan_review`, `review_runner`, `deep_review` and `review`, in the profile repo; a bad value falls back to the
-  built-in only in its key. A maintainer reviews it. The options:
 
-| Option | What it does | Key | Values | Built-in | When to change it |
-|---|---|---|---|---|---|
-| O1 | Plan review on delicate stories | `plan_review.delicate` | `always` · `ask` | `always` | `ask` if you prefer to decide each time, even on delicate ones |
-| O2 | Plan review on routine stories | `plan_review.routine` | `always` · `ask` · `never` | `ask` | `always` to never ask; `never` if your team does not want it |
-| O3 | Routine plan review with the owner away | `plan_review.routine_owner_away` | `review` · `wait` · `skip` | `review` | `wait` if you prefer it to wait; `skip` to go on without review |
-| O4 | Who approves a routine plan reviewed with no bugs: the review (with or without a coordinator) or a person | `plan_review.routine_approval` | `review` · `person` | `review` | `person` if you want to sign every plan yourself (the old name, `plan_review.coordinator_approves: false`, means the same) |
-| O5 | A rejected plan reaches the owner right away | `plan_review.rejected_reaches_owner` | `true` · `false` | `false` | `true` if you want to see every rejection, not only at the cap |
-| O6 | Code review on delicate stories | `deep_review.delicate` | `always` · `ask` | `always` | `ask` if you prefer to decide each time |
-| O7 | Up to how many code files a change is small | `deep_review.small_max_files` | integer from 1 to 50 | `6` | higher if your stories touch many small files |
-| O8 | Code review, routine and small, with the owner around | `deep_review.small_routine_day` | `ask` · `run` · `skip` | `ask` | `run` to always run it; `skip` for the old behavior |
-| O9 | Code review, routine and small, with the owner away | `deep_review.small_routine_owner_away` | `run` · `skip` · `wait` | `run` | `wait` if you prefer it to wait for the owner |
-| O10 | Code review, routine and large | `deep_review.large_routine` | `run` · `ask` | `run` | `ask` if you prefer to decide each time |
-| O11 | The reviewer | `review_runner.order[0]` | `claude` · `codex` · `cursor` · `claude-ollama` · `custom` | `claude` | if your team works with another tool |
-| O12 | The reviewers' fallback order | `review_runner.order` | list of those values, no repeats | `["claude"]` | to have a fallback when one hits its usage limit |
-| O13 | Minutes without an answer to count the owner as away | `plan_review.owner_away_minutes` | integer from 5 to 240 | `20` | more if the owner usually answers late |
-| O14 | Your own reviewer's command (only with `custom`) | `review_runner.custom_command` | text | — | with a reviewer that is not a built-in one |
-| O15 | The rounds cap, the same for plan and code | `review.max_rounds` | integer from 1 to 6 | `3` | lower to stop sooner; higher if your stories are long |
-| O16 | How many verifiers | `review_runner.verifiers` | `per_lens` · `per_finding` | `per_lens` | `per_finding` to measure one per finding |
-| O17 | From what severity a confirmed finding blocks | `review.blocking_severity` | `bug` · `robustness` · `all` | `bug` | `robustness` or `all` to also block on the rest |
-| O18 | Which lenses the plan review runs | `plan_review.lenses` | list of `suposicion-falsa` · `ac-sin-cubrir` · `prueba-que-falta` · `riesgo-sin-defensa` | `["suposicion-falsa"]` | add lenses for a wider review, at the cost of more agents |
+- **"The changes of a site maintainer"**: whether a change proposed by a site maintainer goes in
+  by itself, or stays as a request for another person to approve. It is off by default: undeclared, the request stays.
+  The organization's rule turns it on ("The branch policy of the operations repo", below).
+  On ("yes", `site.auto_apply` in `operations.json`), "Propose" opens the request, approves it with the site's identity
+  and completes it; right after, the site reads the repo again and the section says "Applied". It only
+  happens if the main branch's policies are met with that vote: if they ask for more (another reviewer, a named
+  reviewer, a build), the site says what is missing and leaves the request to be approved. On GitHub, where whoever
+  opens a request cannot approve it, the site does not vote: it merges directly if the repository lets its identity
+  bypass the review, and if it requires someone else's approval it turns on auto-merge and the change goes in as soon as
+  someone approves it; if the repository does not allow auto-merge either, the request stays. Before proposing, next to
+  the button, the section says what will
+  happen. Who did it stays written: the request's description names who asked for it, and the site's log records
+  `cambio aplicado: <file>, pedido <link>` (change applied: file, request). What counts is the option already in the repo: the change that
+  turns it on is left to be approved like any other, and only after that do changes go in by themselves. It lives in
+  `operations.json`, in the operations repo.
 
-![How the agent works](sitio-de-la-organizacion/capturas/configuracion-claude.png)
+### Repos
+
+- **Where each repo lives**: where the harness, the team profile and the operations repo are.
+  It reaches every machine. It lives in `team-repos.json`, in the profile repo. Whoever maintains the harness reviews
+  it.
+
+- **Each product's deployments**: which step of each pipeline is test and which is
+  production, so that Projects says which version is out. It lives in `operations.json`, in the operations repo.
+  Whoever knows the product's pipelines reviews it.
+
+- **Accepted differences between products**: what a product does differently
+  on purpose, with a date to look at it again; the night does not count it as a difference. It lives in
+  `scripts/ci/product-parity.json`, in the operations repo. Whoever maintains the harness reviews it.
+
+- **Your technology**: what the harness already recognizes, the file endings your team adds as code,
+  the test tools (the built-in ones, and the ones your organization changed or added) and three rules: the test name
+  style, which screens need a browser test and the application's language. Without saying anything, the harness does
+  not impose any team's style. It lives in `team-repos.json` → `stack`, in the profile repo. A maintainer reviews it. A
+  tool that is not on the list is requested with «Ask your agent» (below, §Your technology).
+
+- **Work items**: where and how the night requests work. At the top, the **organization** and
+  the **project** that receive the work items of the run review and the watcher; if one is missing, the section says
+  which one and that the run review and the watcher will not request work; vulnerabilities still do, in each
+  repo's project. Then, in a box, the **type** (empty, each project uses its
+  backlog item) and the **fixed fields**. Below, **by severity**, a table with one row per field and one column per
+  severity (critical, high, moderate and low); its values win over the fixed ones when the field matches. The fixed
+  fields and the table apply to vulnerabilities only, and the section says so. With an organization and a project, the
+  site reads the types, each type's fields and their allowed values from that project; without them, from the
+  products' projects: each field shows its name (with its reference name underneath) and
+  each value is picked from a dropdown. Values that start with a symbol, such as a colored circle, are shown without it
+  and saved exactly as Azure DevOps accepts them. A field without fixed values is typed in. Without the work item read
+  permission, or if Azure DevOps does not answer, a notice says why and everything is typed in by its reference name. A
+  field's ✕ removes it (from all four severities, in the table) and can be undone until you save. The title, text, tags
+  and assignment are set by the harness and cannot be changed here. "Review changes" validates it with the same reader
+  the night uses: a field the harness sets, a value that is empty, starts with "@" or has a line break, or a severity
+  that is not one of the four, is marked on its field and not proposed. A project without the chosen type uses its own,
+  and the morning summary says so. It lives in `operations.json`, in the operations repo (`work_items`). A maintainer
+  reviews it.
+
+![Work items](sitio-de-la-organizacion/capturas/configuracion-pedidos.png)
+
+Below is **Products** (the ones the night checks). **What the organization provides** (the skills, reviewers,
+onboarding guides and packs of the profile repo, each with its link) is in The site and installation tab. Both are
+view only: they are changed with a request in their repo.
+
+**The configuration of each repo** shows, for each product repo, what the
+`.tycon/advisors.yaml` of its main branch says. The repos are those of the dependency review and of `team-repos.json`,
+without the public one, the profile repo or the operations repo. Each repo is read only when you open it. Today it edits
+the **deprecated code** (`deprecated`): the old folders or files the agent must not copy or touch without a reason. It
+goes row by row: path, level (frozen or dead), reason and a date to review it; on top, whether editing deprecated code
+without a story warns or blocks. "Review changes" validates with the same reader the harness uses: a badly written row
+says what it is missing and is not proposed. A row whose path no longer exists on the main branch, or whose date has
+passed, is marked, but it can be proposed anyway. The request changes only that block of the file: the other keys and
+the comments stay as they are. Without the file, the request creates it. Whoever maintains the site proposes it, with
+`SITE_PRODUCTS_WRITE_TOKEN` (below); without that secret, the section shows what is declared and the file as it would
+be, to copy it and open the request by hand.
+
+![Repos](sitio-de-la-organizacion/capturas/configuracion-repos.png)
 
 ### Your technology
 
@@ -1250,17 +1022,214 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
   done is taken down anyway.
 - **To turn it off** on a machine or in a CI that sets up the environment on its own: `TYCON_TEST_ENV=off`.
 
-### Installation and updates
+### Models and limits
 
-- **How the machines update**: which version each machine takes and how it is
-  applied. "Automatic, notice only": each machine updates itself on startup and tells the dev, who cannot skip it. "Asks
-  each dev" (the default): the machine says a new version is out and each dev decides when to install it, with
-  `npx @tyconsa/harness@latest`. It lives in `team-profile.json`, in the profile repo. A maintainer reviews it.
-- **Installation profile**: how much the harness installs on each machine (minimal or full),
-  with the list of what each one brings. It lives in `team-profile.json`, in the profile repo. A maintainer reviews it.
-- **The organization's packs**: which harness packs (the reviewers and guides of a
-  product or a client) are turned on on every machine. It lives in `team-profile.json`, in the profile repo. A
-  maintainer reviews it.
+- **How the agent answers**: the language, style and length of the answers on every machine. It
+  lives in `team-profile.json`, in the profile repo. A maintainer reviews it.
+
+- **Which model each pipeline job uses**: the model of the reviewers, the
+  adversarial pass, the helpers and the session, as a level, in one table per group with each job's default next to it;
+  «the default» keeps the one the installed version comes with. There are four levels, written in the file as
+  `economy`, `balanced`, `strong` and `max`. Each provider translates them to its own models,
+  and a small line next to each selector says which: «Anthropic: sonnet · OpenAI: gpt-5.6-luna · Ollama: the dev’s · Cursor: the dev’s». A configuration saved with
+  Claude's names (sonnet, opus) still works: it shows as levels and the next change to the section saves it as levels.
+  With levels, the profile has to require the harness version that reads them; otherwise the site does not let you
+  propose and says which one to require. With the required ceiling, a job set above the ceiling is marked in red and
+  the change cannot be proposed. Below the reviewers' general level, each installed reviewer, grouped by pack, with the
+  level it uses today, where it comes from (the first round, its own, or changed by the organization) and its dropdown;
+  «like the first round» lets it follow the general level. The list comes folded and opens by itself if the
+  organization changed any. It lives in `team-repos.json`, in the profile repo. A maintainer reviews it, looking at the
+  cost.
+
+- **Which model each level is, by provider**: below the job tables, one
+  table per provider (Anthropic, OpenAI, Ollama, Cursor) with one row per level (`models.providers.<provider>.<level>`).
+  Jobs still choose a level; this table says which model that level is in each provider, and each machine uses its
+  provider's table (`models.provider` in `~/.tycon/config.json`, or `TYCON_MODEL_PROVIDER`; undeclared, Codex is OpenAI
+  and everything else Anthropic). Anthropic's is fixed: each level is its alias. OpenAI's comes with today's models.
+  Ollama's and Cursor's start as «the dev's» (`inherit`): with no model loaded, each dev keeps their own. Cursor's is
+  saved but not applied yet. Below each table, the provider's **allowed models list** (`models.allowed`,
+  comma-separated): with a list, the site does not let you propose a model outside it, and a machine that still gets
+  one uses the dev's and warns. With tables, allowed lists or the nightly row, the profile has to require the harness
+  version that reads them.
+
+- **The nightly process**: one row where the team chooses once, for the whole night (learnings, finding proposals and
+  office topics), the **access**, the **provider** and the **model** (`models.nightly`):
+
+  | Access | Anthropic | OpenAI | Ollama |
+  |---|---|---|---|
+  | Subscription | ✅ (the token from `claude setup-token`) | ⏳ not yet: how long its token lasts is still to be measured | ❌ Ollama Cloud is used with its key |
+  | API key | ✅ | ✅ | ✅ (Ollama Cloud) |
+  | Local | ❌ it has no local models | ❌ its open models run on Ollama | ✅ (with its address) |
+
+  The ones that do not exist or are not done yet show up disabled in the selector, with their reason, and the site does
+  not let you propose them. There is a single key, the secret variable `NIGHTLY_MODEL_KEY` of the nightly pipeline: with
+  the Anthropic subscription, the token from `claude setup-token`; with an API key, that key. Local needs no key, but the
+  agent that runs the night has to reach the Ollama server (the address, by default `http://localhost:11434`). With
+  Anthropic the model is an alias (haiku, sonnet, opus or fable) and the mandatory ceiling disables the ones above it;
+  with OpenAI and Ollama you type its name, with suggestions from its table and the allowed list. With OpenAI, prefer a
+  model without reasoning: in one that reasons, the answer cap also counts the reasoning, and the short finding
+  proposals can come out cut every time. The key is created in
+  the pipeline and never goes through the profile. **Before choosing the Anthropic subscription**, the copies of
+  `instinct-proposals.yml` and `dependency-audit.yml` in the operations repo must be up to date: they are the ones that
+  install the `claude` CLI, which only that access uses. The old form of the row (provider and level, with
+  `OLLAMA_API_KEY` or `ANTHROPIC_API_KEY`) keeps working and shows as its equivalent; saving the row writes the new form,
+  and from then on `NIGHTLY_MODEL_KEY` has to exist. Without the row, the nightly run still runs, but does not write with
+  a model: no learnings, no finding proposals and no office topics.
+
+- **Estimates**: the unit your organization estimates in (hours, days or points), the hours in a
+  working day (1 to 24; empty, 8) and the hours a point is worth (empty: no rate, and with points the error is not
+  calculated). Below, the unit the machines read today. Changing the unit does not rewrite what was already estimated.
+  Each story's current estimate also reaches its work item, in Azure DevOps, GitHub or GitLab.
+  It lives in `team-repos.json` → `estimates`, in the profile repo; the profile has to require a harness version that
+  reads the key. A maintainer reviews it.
+
+- **The short path limits**: how many implementation files a quick fix without a story can change. Two fields: what
+  opens without a person, the coordinator by delegation or a tab without permissions (1 to 6; empty means 5), and how far
+  the regular signature goes (1 to 12; empty means 8): more needs the person's separate click. Raising the first leaves
+  more files without reviewers or the adversarial pass when the risk is normal; raising the second removes the separate
+  click on larger fixes. Sensitive files, high risk and the notice to the person do not change, and the first cannot
+  exceed the second. An empty field removes the key from the profile. **This section never applies by itself**, even if
+  the organization has «The changes of a site maintainer» turned on: it opens the request and a person other than the one who
+  proposes it approves it. If the profile repo's main branch does not require such a reviewer, «Propose» stays off and
+  says why. Neither the machine nor a variable changes the limits. It lives in `team-profile.json` →
+  `short_path.coordinator_max_files` and `short_path.max_files`; who signs what is in `guides/owner-signatures.md`.
+
+- **The sessions on each machine**: when one session coordinates the others,
+  how many can be working at the same time on one machine (1 to 20; empty means 3) before the next one waits its turn,
+  and what names new ones get: as today (whoever opens names it) or a built-in theme (animals, rivers, colors or
+  trees) or an **Own list**, with an example of the names that come out. The own list is written here, one name per
+  line: letters without accents, digits, hyphen and underscore, up to 40 characters and 200 names, no repeats; empty
+  lines do not count. The machine's own reader checks it before it is proposed. Each machine can change both for
+  itself, and its list wins over the profile's. The folder where the owner's signatures are left belongs to each
+  machine and is not set here. It lives in `team-profile.json` → `coordination.max_working` and
+  `coordination.session_names`; the whole recipe is in `guides/coordination.en.md`.
+
+- **The /office office**: how many minutes without news a working session has to go before the office says «no news
+  since HH:MM» (1 to 1440; empty means 15). The page measures it with its own clock, without asking the machine
+  anything; a session in a long step is still alive and is only marked as quiet. It lives in `team-profile.json` →
+  `office.quiet_minutes`.
+
+- **Live assigned work**: whether each dev's machine reads what is assigned to its person with their own token and
+  sends it to the site (`on` or `off`; empty means `on`), and how often in minutes (1 to 1440; empty means 5). With
+  `off`, Home shows the night's read, as before, and a machine cannot turn it on. A single machine turns it off with
+  `TYCON_ASSIGNED_LIVE=0`. It lives in `team-profile.json` → `assigned.live` and `assigned.every_minutes`.
+
+- **What each machine cleans up on its own**: three numbers. How many idle hours pass before a work folder that is
+  already merged is deleted (0 to 720; empty means 4). How many untouched days pass before the temporary folder of a
+  session that is no longer alive is deleted (1 to 365; empty means 2). How much free disk, as a percentage, triggers
+  the startup warning (1 to 99; empty means 15). Nothing with unsaved work is ever deleted, and the disk warning only
+  shows the cleanup commands. A machine can override all three in its own configuration. It lives in
+  `team-profile.json` → `maintenance`.
+
+- **Thresholds: when something is painted green or red**: the limits
+  the dashboard uses to color each number; in between, yellow. It lives in `scripts/nightly/dashboard/sources.json`, in
+  the operations repo. A maintainer reviews it.
+
+![Models and limits](sitio-de-la-organizacion/capturas/configuracion-claude.png)
+
+### Merge rules
+
+- **The pipeline**: whether a run offers to cut the session at «Approve the plan» and «Findings», the two steps that
+  wait for a person. With the cut, the wait doesn't carry the conversation into every turn: the new session starts with
+  a notice that says which run to resume. It is never offered with a reviewer, the adversarial pass or the plan review
+  in flight. Empty means `off`: the run stays in the same session. A machine overrides it with `TYCON_PIPELINE_CUT`. It
+  lives in `team-profile.json` → `pipeline.cut_session`. And whether the run writes its live comment (the steps and each
+  criterion) on the change request and on the story's work item, one comment edited in place. Empty means `on`; `off`
+  turns it off on every machine of the organization. A session turns it off for itself with `TYCON_STATUS_COMMENT=0`.
+  It lives in `team-profile.json` → `pipeline.status_comment`.
+
+- **Where the full tests run on merge**: on the machine or on the
+  server, repo by repo, one row per repo (✎ opens its details). A repo without a full tests pipeline says what happens
+  with its rule. It lives in `team-repos.json`, in the profile repo. A maintainer reviews it.
+
+- **Test coverage**: the percentage of covered new lines below which the test control gives
+  notice (it warns, it does not stop). It lives in `team-repos.json`, in the profile repo. A maintainer reviews it.
+
+- **Reviewer rounds**: how many reviewer rounds a story gets before it stops, and how many rejections of its plan in a
+  row before the owner decides (1 to 6; empty, 3). At the cap, a security or data critical is decided by a person and the rest stays as visible debt. You can also add
+  rules that count as security or data. A repo can adjust the cap in its `.tycon/advisors.yaml`. It lives in
+  `team-repos.json` → `review`, in the profile repo. A maintainer reviews it.
+
+- **Weekly review**: whether the review that reads the week's merged work together once a week and proposes a control for each
+  cause that repeats runs at all (empty, on), its cap in dollars per run (empty, 5) and its material cap in characters
+  (empty, 600,000). It never applies anything: a person decides each proposal. It lives in `team-repos.json`, in the
+  profile repo. A maintainer reviews it.
+
+- **Hand-testing each criterion**: whether, besides what the harness tests, a person
+  has to mark each criterion of the tester guide before the story is closed. «No» (the default): the guide says what the
+  harness tested. «Yes»: closing stops until a person marks each criterion by answering in their own session's chat,
+  naming it; the harness first shows them what they are about to mark, and neither the agent nor a relayed message can
+  mark it. It only counts from here, never from a machine. It lives in `team-profile.json` → `qa.manual_check`, in the
+  profile repo.
+
+- **Brakes and meters**: which brakes and meters run on every machine. **Brakes** stop a command
+  before it runs: the unscoped-tests brake, the two-sessions-in-one-folder brake and the one-pull-request-per-repo
+  brake. From here they can only be turned on: "As it comes by default" or "On for every machine"; written by hand,
+  "on" in any case or `true` is accepted. Turning a brake off is not done from the profile: it belongs to each machine,
+  with its variable (for example, `TYCON_SESSION_GUARD=0`), and an "off" written by hand in the profile is ignored, the
+  reader names it and the site does not propose it. The dangerous-command brake and the brake on pull requests to main
+  that do not complete on their own are not here: they are always on and can only be turned off on each machine.
+  **Meters** (response length and long waits) do not stop anything: they can be turned on or off. Either way, a
+  machine that set the variable keeps its own setting. Empty, each one as it comes by default. Beware of any other value
+  written by hand (a number, a text that is none of these): the reader does not understand it and treats the whole
+  configuration of every machine as broken, not just this switch; the site does not let you propose it. It lives in
+  `team-profile.json` → `switches`, in the profile repo.
+
+- **Adversarial pass**: when the pass that runs a story's code to hunt for defects runs. Automatic (the
+  default): by risk, and always when the story touches one of the repo's brakes, security or data. Always: on every
+  story. There is no option to turn it off: skipping it is signed by the owner on each story. A repo that asks for
+  automatic in its `.tycon/advisors.yaml` (`deep_review: auto`) wins over «always». It lives in `team-repos.json` →
+  `deep_review`, in the profile repo. A maintainer reviews it.
+
+- **Plan review** and **What runs the review**, and the new options of **Adversarial pass** and of **Reviewer rounds**:
+  the automatic reviews, of the plan and of the code. When each one runs, who approves it, with what reviewer and when
+  the owner counts as away; the whole guide is `guides/automatic-reviews.en.md`. They live in `team-repos.json` →
+  `plan_review`, `review_runner`, `deep_review` and `review`, in the profile repo; a bad value falls back to the
+  built-in only in its key. A maintainer reviews it. The options:
+
+| Option | What it does | Key | Values | Built-in | When to change it |
+|---|---|---|---|---|---|
+| O1 | Plan review on delicate stories | `plan_review.delicate` | `always` · `ask` | `always` | `ask` if you prefer to decide each time, even on delicate ones |
+| O2 | Plan review on routine stories | `plan_review.routine` | `always` · `ask` · `never` | `ask` | `always` to never ask; `never` if your team does not want it |
+| O3 | Routine plan review with the owner away | `plan_review.routine_owner_away` | `review` · `wait` · `skip` | `review` | `wait` if you prefer it to wait; `skip` to go on without review |
+| O4 | Who approves a routine plan reviewed with no bugs: the review (with or without a coordinator) or a person | `plan_review.routine_approval` | `review` · `person` | `review` | `person` if you want to sign every plan yourself (the old name, `plan_review.coordinator_approves: false`, means the same) |
+| O5 | A rejected plan reaches the owner right away | `plan_review.rejected_reaches_owner` | `true` · `false` | `false` | `true` if you want to see every rejection, not only at the cap |
+| O6 | Code review on delicate stories | `deep_review.delicate` | `always` · `ask` | `always` | `ask` if you prefer to decide each time |
+| O7 | Up to how many code files a change is small | `deep_review.small_max_files` | integer from 1 to 50 | `6` | higher if your stories touch many small files |
+| O8 | Code review, routine and small, with the owner around | `deep_review.small_routine_day` | `ask` · `run` · `skip` | `ask` | `run` to always run it; `skip` for the old behavior |
+| O9 | Code review, routine and small, with the owner away | `deep_review.small_routine_owner_away` | `run` · `skip` · `wait` | `run` | `wait` if you prefer it to wait for the owner |
+| O10 | Code review, routine and large | `deep_review.large_routine` | `run` · `ask` | `run` | `ask` if you prefer to decide each time |
+| O11 | The reviewer | `review_runner.order[0]` | `claude` · `codex` · `cursor` · `claude-ollama` · `custom` | `claude` | if your team works with another tool |
+| O12 | The reviewers' fallback order | `review_runner.order` | list of those values, no repeats | `["claude"]` | to have a fallback when one hits its usage limit |
+| O13 | Minutes without an answer to count the owner as away | `plan_review.owner_away_minutes` | integer from 5 to 240 | `20` | more if the owner usually answers late |
+| O14 | Your own reviewer's command (only with `custom`) | `review_runner.custom_command` | text | — | with a reviewer that is not a built-in one |
+| O15 | The rounds cap, the same for plan and code | `review.max_rounds` | integer from 1 to 6 | `3` | lower to stop sooner; higher if your stories are long |
+| O16 | How many verifiers | `review_runner.verifiers` | `per_lens` · `per_finding` | `per_lens` | `per_finding` to measure one per finding |
+| O17 | From what severity a confirmed finding blocks | `review.blocking_severity` | `bug` · `robustness` · `all` | `bug` | `robustness` or `all` to also block on the rest |
+| O18 | Which lenses the plan review runs | `plan_review.lenses` | list of `suposicion-falsa` · `ac-sin-cubrir` · `prueba-que-falta` · `riesgo-sin-defensa` | `["suposicion-falsa"]` | add lenses for a wider review, at the cost of more agents |
+
+### Credentials
+
+- **Integrations**: which services each machine uses (the time clock, the memory, the mailbox, the
+  night, the CodeGraph code index); a machine can turn one off for itself. With CodeGraph on, the installer sets it up
+  for each dev and the harness warns when a machine lacks it. It lives in `team-profile.json`, in the profile repo. A
+  maintainer reviews it. The **«Avisos»** (notices) row chooses where the harness notifies (a run waiting for a person,
+  the morning summary, the watcher): one or more of Telegram, Slack, Teams and email, or none; not declared, Telegram,
+  as until now. With email, the server and its port. It never asks for a credential: each dev's session notices use
+  their own (`harness.js config set notify.<key>`, on their machine; Telegram, the machine's bot) and the night ones,
+  the server's secret variables (`pipelines/operations/README.md`). Saving the channels also raises the profile's
+  `requires.harness` to the first version that reads them, with the rule in "When new data needs a newer harness",
+  above.
+  The **platform** rows choose where each thing goes (`integrations.platform`): the team's, the work items' and the
+  queue's. Each one offers only the platforms that can serve it, by the operations their connector declares: the
+  team's opens change requests, the work items' creates them and the queue's reads it. A platform that only holds the
+  cards is offered **only for the work items**, while the code stays on another one; choosing it there writes
+  `integrations.platform.workItems` with its name, and its token belongs to each person, on their machine. Which
+  connectors there are and what each one does: `guides/integrations/platform-connectors.en.md`.
+
+- **Azure DevOps**: the team's Azure DevOps organization. It reaches each machine. It lives in `team-profile.json`, in
+  the profile repo. Whoever maintains the harness reviews it.
+
 - **How the production guard updates** (`guard.update`): how the guard that
   protects the production databases gets up to date on the authorized machines. The two options, each with its cost:
   - "With the person's password" (the default, the safest): each update is done by that machine's person, typing their
@@ -1275,12 +1244,122 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
   (`--remove-auto-update`). It counts only from here, never from a machine. It lives in `team-profile.json` →
   `guard.update`, in the profile repo.
 
+- **The run storage**: the key the machines upload their runs to the run storage (the machines' mailbox) with. **It is the only key the site
+  asks for**; every other credential stays out of Configuration. With **Load a new key** you choose where the run storage is
+  and paste the key: in Cloud Storage, the bucket and the HMAC key's id and secret; in Azure, the account, the container
+  and the create-only SAS. Each one carries its rotation date. **Review** checks the shape and shows the file with the
+  secret covered. **Test the key and propose it** tests it against the cloud with the same test the upload runs: listing,
+  reading and deleting must come back «no permission». If the key can read, list or delete, the site rejects it and says
+  why. If the cloud does not answer, it says «the key could not be tested» and proposes nothing. Only a key that can
+  only create opens the pull request to the team profile, in `scripts/metrics/corridas-buzon.json`, with the date of the
+  change. The secret goes in that file and nowhere else: the screen, the responses, the pull request's body and the
+  site's logs show it covered, and it is never shown again. Creating the key in the cloud is still done outside the site
+  (`guides/integrations/gcs-mailbox.en.md`). The test does not see whether the key can create (the first upload from a
+  machine confirms it), nor, in Azure, whether the stored policy lets it overwrite a file that is already there
+  (`node scripts/metrics/upload-runs.js --check-create-only` checks it from a machine). Whoever maintains the harness
+  reviews it.
+
 By default, both new options are at the safest setting: delegated signing off and the guard with the password.
+
+### Notices and night runs
+
+- **Where the morning summary is sent**: the notice channel, chosen from a
+  list (Telegram, Slack, Teams, email or none); with email, the sender and the recipients. The chat, the channel address
+  or the email password do not go here: they are secrets of the nightly processes. It lives in `operations.json`, in the
+  operations repo. A maintainer reviews it.
+
+- **Waiting notice**: whether the notice runs and how many minutes a run waits for a person before
+  giving notice. It reaches every machine. Empty, it runs, as by default; "Off for every machine" turns it off, except
+  on a machine that set `TYCON_WAIT_NOTICE` (the variable wins). With a coordinator designated and alive, at the first
+  deadline the wait reaches her, on her next turn, and the owner only at the second one: the minutes since the wait
+  started (30 by default), if it is still unresolved. When the session waits for another session (a turn it asked the
+  coordinator for), the owner hears about it at a deadline of its own (120 minutes by default). With no coordinator,
+  the owner gets the notice at the first deadline. It lives in `team-repos.json` → `wait_notice`, in the profile repo. A maintainer reviews it.
+
+- **Context notice**: from how many tokens a session asks the agent to recommend clearing the conversation
+  (`/clear`) or opening a new session, once the current step ends; it warns again every 100 thousand more. It warns, it
+  does not stop. From 100,000 to 900,000; empty, 300,000. A machine can set its own number with
+  `TYCON_CONTEXT_NOTICE_TOKENS` (the variable wins). It lives in `team-repos.json` → `context_notice`, in the profile
+  repo. A maintainer reviews it.
+
+- **Cards the site shows**: one checkbox per card of the night dashboard that the site
+  shows in Harness, Projects and Runs. Untick the ones you do not use: they stop being built and shown, and Harness
+  says how many are hidden. It lives in `operations.json`, in the operations repo (`site.hidden_cards`). A maintainer
+  reviews it.
+
+- **Run conversations**: whether the site also downloads what was said in each run;
+  with that, the Runs detail shows the files it touched. It lives in `operations.json`, in the operations repo. A
+  maintainer reviews it.
+
+![Notices and night runs](sitio-de-la-organizacion/capturas/configuracion-avisos.png)
+
+### The site and installation
+
+- **The organization**: the name and logo shown in the top bar and the footer. It lives in
+  `operations.json`, in the operations repo. A maintainer reviews it, unless the organization turned on "A
+  maintainer's changes": then the site approves it itself.
+
+- **The site's address on each machine**: the page that the `/org-site` command opens on each team member's machine
+  (`site.url`). It must start with `https`. It only counts from the team profile: a machine cannot change it. Without
+  an address, the command explains how to set it. It lives in `team-profile.json`, in the profile repo. It is the only
+  site address: the machines read it, and so do the night processes (the morning summary, the findings cycle). If it is
+  only in `operations.json` (where it used to live), the section says so and shows the value to move it to the profile;
+  meanwhile the night keeps reading the one in `operations.json`, which stays as a fallback.
+
+- **"How the site is updated"**: whether the site brings itself up to date with the new
+  harness version or only notifies (`site.update` in `operations.json`). Undeclared, notice only. Automatic needs the
+  update nightly and its permission: the recipe, in "How it keeps itself up to date".
+
+- **How the machines update**: which version each machine takes and how it is
+  applied. "Automatic, notice only": each machine updates itself on startup and tells the dev, who cannot skip it. "Asks
+  each dev" (the default): the machine says a new version is out and each dev decides when to install it, with
+  `npx @tyconsa/harness@latest`. It lives in `team-profile.json`, in the profile repo. A maintainer reviews it.
+
+- **Installation profile**: how much the harness installs on each machine (minimal or full),
+  with the list of what each one brings. It lives in `team-profile.json`, in the profile repo. A maintainer reviews it.
+
+- **The organization's packs**: which harness packs (the reviewers and guides of a
+  product or a client) are turned on on every machine. It lives in `team-profile.json`, in the profile repo. A
+  maintainer reviews it.
 
 Below is **Which harness version each machine has**, the one each machine
 reported in its latest daily upload, with or without runs. It is view only: how they update is set by the option above (by default, on startup each machine asks its dev).
 
-![Installation and updates](sitio-de-la-organizacion/capturas/configuracion-instalacion.png)
+![The site and installation](sitio-de-la-organizacion/capturas/configuracion-instalacion.png)
+
+### The permission for "Update now"
+
+With automatic mode on, the new-version notice on Home brings an **"Update now"** button, only for the site's
+maintainers. It starts the same nightly that updates the site (`site-update.yml` in the operations repo) instead of
+waiting for the night, and Home says how it goes: running (the page reloads itself), finished fine, failed (the site
+keeps the version it was running) or did not start, with the reason and the link to the run. What was started shows
+for a day. While a run is going, the button does not show: one run at a time.
+
+It is turned on with a variable, not a secret: `SITE_UPDATE_PIPELINE=<number>`, the number of that nightly's pipeline in
+the operations repo's project. The site calls with its **managed identity**: no stored key or token. Today Azure DevOps
+serves it; with the operations repo on another platform, the button does not show. Azure DevOps accepts a managed
+identity only in an organization connected to Microsoft Entra: in one that is not, there is no button yet.
+
+**The minimum permission.** The identity can only start that pipeline and read its runs. Nothing of the application
+(neither its configuration nor its image), nor its secrets, nor any other pipeline, nor the repo's code:
+
+1. **The identity in the Azure DevOps organization**, with a *Stakeholder* license (free) and **in no group** of the
+   project: neither *Readers* nor *Contributors*, which open the code and every pipeline.
+2. **View the project** of the operations repo (*View project-level information*), and nothing else of the project.
+3. **On that pipeline alone**, in *Pipelines → the site nightly → Manage security*: *View builds* and *Queue builds* set
+   to "Allow". No other (no *Edit build pipeline*, no *Delete*, no *Manage permissions*).
+
+What the nightly runs, it runs with the project's build identity, as every night: starting it earlier adds no
+permission. Not a permission but worth knowing: the identity picks no branch, variables or parameters; the site asks
+for the run as it is.
+
+**How to remove it.** Without `SITE_UPDATE_PIPELINE` the button goes away. To remove the permission, delete the identity
+in that pipeline's *Manage security*, and remove it from the organization in *Organization settings → Users* if it does
+nothing else there.
+
+**If it says "did not start".** "no permission": step 3 is missing, or the identity is not in the organization. "does
+not exist": the `SITE_UPDATE_PIPELINE` number is not that pipeline, or step 2 is missing. "no managed identity": the
+site runs where there is none (outside Azure).
 
 ## What each role sees
 
@@ -1870,7 +1949,7 @@ there is something new:
   (yours: Y)", and the Harness tab adds "last published". The site looks at the registry once an hour at most, without
   credentials; if it cannot look, it says so and never says "up to date" without having looked. The morning summary
   brings the site line. The version is not visible without a session.
-- **Automatic or notice only**, in Configuration → People → "How the site is updated" (`site.update` in
+- **Automatic or notice only**, in Configuration → The site and installation → "How the site is updated" (`site.update` in
   `operations.json`). **Without the key, notice only**: automatic needs permissions the organization grants
   deliberately. Before turning it on, a manual update that goes well, and the morning notice channel configured: a
   rollback leaves the nightly green and is reported in that notice.
