@@ -218,8 +218,10 @@ node scripts/tools/work-slots.js list                   # libres y ocupados, cad
 node scripts/tools/work-slots.js pending-trust          # los que no tienen aprobación a la vista, con su cd
 ```
 
-`take` crea la rama desde origin/main si no existe; `release` se niega si quedan cambios sin commitear. La coordinadora
-abre una sesión de fondo en un puesto con `coordination.js open --repo <repo> --slot` (`guides/coordination.md`).
+`take` crea la rama desde origin/main si no existe; `release` se niega si quedan cambios sin commitear. Los dos anotan
+quién tomó o soltó el puesto (la sesión, o el nombre de la que abre la coordinadora): al cerrar una sesión, lo que otra
+tomó en su puesto después no se le cobra. La coordinadora abre una sesión de fondo en un puesto con
+`coordination.js open --repo <repo> --slot` (`guides/coordination.md`).
 
 Para aprobarlos de una tanda, el dueño corre cada línea que imprime `pending-trust` (`cd "<puesto>" && claude`) y acepta
 la pregunta de Claude Code. Es una vez por puesto; la aprobación la da una persona, el guion no la escribe. Un puesto

@@ -206,7 +206,8 @@ cerrar mira cuatro cosas, y si falta una no cierra y dice cuál:
 2. Que en su carpeta no quede nada sin commitear ni sin empujar.
 3. Que su rama haya entrado a `main`, también las ramas de las que se fue en esa carpeta desde que arrancó. Una copia
    hermana se mira como cualquier carpeta de trabajo y no se borra al cerrar; con `--slot`, el puesto tiene que estar
-   suelto.
+   suelto. Lo que otra sesión tomó en ese puesto después no es de la que cierra, aunque la otra haya arrancado en otra
+   carpeta: cada vez que se toma o se suelta un puesto queda anotado quién lo hizo, y el cierre lo lee.
 4. Que no tenga una corrida ni un arreglo rápido abiertos.
 
 Lo que no puede mirar (una carpeta que no anotó o que ya no está, git que no contesta, un registro ilegible) sale como
