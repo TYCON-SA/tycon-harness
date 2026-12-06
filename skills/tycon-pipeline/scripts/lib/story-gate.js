@@ -797,7 +797,8 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       viaLine.replace(/\n$/, ''),
       `  ${f}`,
       '  La anota sólo el arnés cuando la persona firma la exención sobre la historia, y los portones del commit y de CI',
-      '  la piden: escribirla es eximirse solo. Si la historia necesita una exención, pedile la firma a la persona.',
+      '  la piden: escribirla es eximirse solo.',
+      '  Cómo seguir: si la historia necesita una exención, pedile la firma a la persona.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'runtime-waivers') {
