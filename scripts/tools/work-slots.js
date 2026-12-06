@@ -25,6 +25,10 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                                               uno con el cd para aprobarlo; sin repo, los de todos los repos con
  *                                               puestos
  *
+ * `take` y `release` anotan quién tomó o soltó cada puesto en `<estado>/coordination/slot-log.jsonl`: la sesión del
+ * entorno, o el nombre de la que abre `coordination.js open`. El cierre de una sesión lo lee para no cobrarle lo que otra
+ * tomó después en el puesto donde arrancó.
+ *
  * El repo por defecto es el de la carpeta actual. Los repos con puestos quedan anotados en
  * `<estado>/coordination/slots.json`, para que `pending-trust` los encuentre. Un puesto cuenta como aprobado con su
  * propia entrada en la configuración de Claude Code (`~/.claude.json`, o la de `CLAUDE_CONFIG_DIR`, por la ruta exacta
@@ -173,6 +177,55 @@ function list(opts = {}) {
   return { ok: true, main: r.main, cap: cap(opts), slots: p.slots };
 }
 
+// Quién tomó y quién soltó cada puesto, un renglón por vez. Una sesión toma un puesto desde la carpeta donde arrancó,
+// que puede ser otro puesto: `coordination.js close` lo lee para no cargarle a la que arrancó en un puesto lo que otra
+// tomó ahí después. La sesión es la del entorno; `open` anota en cambio el nombre de la que abre, que todavía
+// no tiene id. Sin poder anotarlo el puesto se toma igual, y el mensaje lo dice.
+const slotLogFile = (home) => path.join(stateDir(home || os.homedir()), 'coordination', 'slot-log.jsonl');
+// pasado este tamaño, al anotar quedan sólo los últimos renglones
+const SLOT_LOG_MAX_BYTES = 512 * 1024;
+const SLOT_LOG_KEEP = 2000;
+function noteSlot(opts, action, slot, branch) {
+  const owner = opts.owner && typeof opts.owner === 'object' ? opts.owner : {};
+  const env = opts.env || process.env;
+  const session = owner.name ? null : (owner.session || env.CLAUDE_CODE_SESSION_ID || null);
+  const entry = { at: opts.now == null ? Date.now() : Number(opts.now), action, slot, branch: branch || null, session, name: owner.name || null };
+  const file = slotLogFile(opts.home);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    let size = 0;
+    try { size = fs.statSync(file).size; } catch { size = 0; }
+    if (size > SLOT_LOG_MAX_BYTES) {
+      const keep = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-SLOT_LOG_KEEP);
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, `${keep.join('\n')}\n`);
+      fs.renameSync(tmp, file);
+    }
+    fs.appendFileSync(file, `${JSON.stringify(entry)}\n`);
+    return '';
+  } catch (e) {
+    return ` No pude anotar quién lo ${action === 'take' ? 'tomó' : 'soltó'} (${e.code || e.message}): al cerrar, lo de este puesto se le puede cargar a otra sesión.`;
+  }
+}
+
+/** Lo anotado de un puesto, del más viejo al más nuevo: `[{ at, action, branch, session, name }]`. Sin archivo, ninguno. */
+function slotLog(home, slot) {
+  let raw = '';
+  try { raw = fs.readFileSync(slotLogFile(home), 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return { entries: [] };
+    return { entries: [], problem: e.code || e.message };
+  }
+  const entries = [];
+  for (const l of raw.split('\n')) {
+    if (!l.trim()) continue;
+    let e;
+    try { e = JSON.parse(l); } catch { continue; }
+    if (!e || e.slot !== slot || !Number.isFinite(e.at) || !['take', 'release'].includes(e.action)) continue;
+    entries.push({ at: e.at, action: e.action, branch: typeof e.branch === 'string' ? e.branch : null, session: typeof e.session === 'string' ? e.session : null, name: typeof e.name === 'string' ? e.name : null });
+  }
+  return { entries: entries.sort((a, b) => a.at - b.at) };
+}
+
 // Un candado por repo, para que dos sesiones no tomen el mismo puesto a la vez.
 function withLock(common, fn) {
   const lock = path.join(common, 'tycon-slots.lock');
@@ -220,7 +273,8 @@ function take(opts = {}) {
     const from = opts.from || (git(r.main, ['rev-parse', '--verify', '-q', BASE]).problem ? 'HEAD' : BASE);
     const sw = exists ? git(s.path, ['switch', '-q', branch]) : git(s.path, ['switch', '-q', '--no-track', '-c', branch, from]);
     if (sw.problem) return no(`No pude cambiar el puesto ${s.path} a la rama ${branch} (${sw.problem}): sigue libre.`);
-    return { ok: true, path: s.path, n: s.n, branch, created: !exists, message: `Tomé el puesto ${s.n} de ${r.main}, en la rama ${branch}.` };
+    const sinAnotar = noteSlot(opts, 'take', s.path, branch);
+    return { ok: true, path: s.path, n: s.n, branch, created: !exists, message: `Tomé el puesto ${s.n} de ${r.main}, en la rama ${branch}.${sinAnotar}` };
   });
 }
 
@@ -240,7 +294,8 @@ function release(opts = {}) {
   if (!base) return no(`El puesto ${s.path} no tiene ${BASE}: no sé dónde dejarlo.`);
   const sw = git(s.path, ['switch', '-q', '--detach', base]);
   if (sw.problem) return no(`No pude dejar el puesto ${s.path} sobre main (${sw.problem}).`);
-  return { ok: true, path: s.path, branch: s.branch, message: `Solté el puesto ${s.n}: quedó sobre main y libre${s.branch ? `; la rama ${s.branch} queda` : ''}.` };
+  const sinAnotar = noteSlot(opts, 'release', s.path, s.branch);
+  return { ok: true, path: s.path, branch: s.branch, message: `Solté el puesto ${s.n}: quedó sobre main y libre${s.branch ? `; la rama ${s.branch} queda` : ''}.${sinAnotar}` };
 }
 
 const claudeConfigFile = (home, env) => (env && env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home, '.claude.json'));
@@ -363,4 +418,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { ensure, list, take, release, pendingTrust, slotPath, trustCheck, noteAccepted, acceptedFile };
+module.exports = { ensure, list, take, release, pendingTrust, slotPath, trustCheck, noteAccepted, acceptedFile, slotLog, slotLogFile };

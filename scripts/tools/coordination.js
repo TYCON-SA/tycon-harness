@@ -3535,7 +3535,7 @@ function openNow(opts) {
       if (!u.ok) return no(u.message);
       ({ slot, copy } = u);
     } else if (opts.slot) {
-      const tk = workSlots.take({ home, env, arnes: opts.arnes, repo: opts.repo, branch });
+      const tk = workSlots.take({ home, env, arnes: opts.arnes, repo: opts.repo, branch, owner: { name } });
       if (!tk.ok) return no(`${tk.message.replace(/\.$/, '')}; no la abrí.`);
       slot = tk;
     } else {
@@ -3544,7 +3544,7 @@ function openNow(opts) {
       const tc = workSlots.trustCheck({ home, env });
       const ocupadas = new Set(live.filter((x) => x.cwd).map((x) => realDir(x.cwd)));
       const trusted = tc.trusted ? (p) => tc.trusted(p) && !ocupadas.has(realDir(p)) : null;
-      const tk = trusted ? workSlots.take({ home, env, arnes: opts.arnes, repo: opts.repo, branch, trusted }) : null;
+      const tk = trusted ? workSlots.take({ home, env, arnes: opts.arnes, repo: opts.repo, branch, trusted, owner: { name } }) : null;
       if (tk && tk.ok) {
         slot = tk;
         preferred = true;
@@ -3563,7 +3563,7 @@ function openNow(opts) {
   const fail = (message) => {
     if (opts.reuse) return no(`${message} La ${slot ? 'carpeta del puesto' : 'copia'} ${where} queda como estaba.`);
     if (slot) {
-      workSlots.release({ home, env, slot: slot.path });
+      workSlots.release({ home, env, slot: slot.path, owner: { name } });
       if (slot.created) spawnSync('git', ['-C', slot.path, 'branch', '-d', slot.branch], { encoding: 'utf8', windowsHide: true });
     }
     // con una copia, el mensaje dice si se pudo borrar: nunca «la borré» sin haberlo comprobado
@@ -3735,6 +3735,34 @@ function uncommittedFiles(top, salida, startedAt) {
   return { own: [...own, ...before.filter((r) => movidos.has(r))], before: before.filter((r) => !movidos.has(r)) };
 }
 
+// De quién es el puesto, según lo que anota work-slots.js al tomarlo y al soltarlo: una toma de otra sesión le quita el
+// puesto a la que cierra hasta la suelta siguiente, aunque la otra haya arrancado en otra carpeta. `ahora` es
+// 'otra' o 'suya' por la última toma o suelta anotada, y `deOtra(rama, ms)` dice si una rama de la que alguien se fue en
+// el puesto es de otra. Una toma sin sesión ni nombre no dice de quién es. null si no hay nada anotado del puesto, o no
+// se pudo leer.
+function slotTurns(home, slotPath, self) {
+  const { entries, problem } = workSlots.slotLog(home, slotPath);
+  if (problem || !entries.length || !self) return null;
+  const suya = (e) => Boolean((e.session && e.session === self.sid) || (!e.session && e.name && self.name && listedName(e.name) === self.name));
+  const otra = (e) => e.action === 'take' && Boolean(e.session || e.name) && !suya(e);
+  const quien = (e) => (otra(e) ? 'otra' : e.action === 'take' && suya(e) ? 'suya' : null);
+  const ultima = entries[entries.length - 1];
+  // la toma y la suelta se anotan después de cambiar de rama, y el registro de git trunca al segundo: un movimiento es de
+  // quien tenía el puesto según lo anotado antes de ese segundo, así la suelta de otra todavía es suya
+  const otraEn = (ms) => {
+    let e = null;
+    for (const x of entries) if (x.at < ms) e = x; else break;
+    return Boolean(e && otra(e));
+  };
+  // una rama anotada en una toma dice de quién es sin mirar la hora: si otra la toma y la suelta en el mismo segundo,
+  // la hora no las separa. Una rama que tomó ella es suya aunque también la haya tomado otra
+  const tomadas = (f) => new Set(entries.filter((e) => e.action === 'take' && e.branch && f(e)).map((e) => e.branch));
+  const suyas = tomadas(suya);
+  const deOtras = tomadas(otra);
+  const deOtra = (rama, ms) => !suyas.has(rama) && (deOtras.has(rama) || otraEn(ms));
+  return { ahora: quien(ultima), nombre: ultima.name || null, deOtra };
+}
+
 // Lo que le falta a la carpeta de una sesión para cerrarla: `{ missing, unknown, before }`, con `before` cuántos archivos
 // sin commitear ya estaban antes de que arrancara. Lo que no se pudo mirar va a `unknown`: «no sé» nunca es «está limpia».
 // Un puesto fijo se suelta, no se borra (work-slots.js).
@@ -3761,12 +3789,16 @@ function folderGaps(dir, opts) {
   // cambios, la rama, el puesto tomado) es de la otra, y lo suyo son las ramas que dejó ahí antes de que la otra llegara.
   // Sin el registro que diga que lo soltó, o con la rama de ahora entre las suyas, se mira todo como siempre.
   const solto = slot && opts.heir && Number.isFinite(opts.startedAt) ? soltoElPuesto(dir, opts.startedAt, opts.heir.startedAt) : null;
-  const heredado = Boolean(solto && solto.solto && !(onBranch && solto.propias.has(branch.out)));
+  // lo anotado al tomar y soltar el puesto manda sobre lo que se deduce del registro de git: dice quién lo tomó aunque no
+  // haya arrancado ahí
+  const turnos = slot ? slotTurns(opts.home, slot.path, opts.self) : null;
+  const porRegistro = Boolean(solto && solto.solto && !(onBranch && solto.propias.has(branch.out)));
+  const heredado = turnos && turnos.ahora ? turnos.ahora === 'otra' : porRegistro;
   // con otra sesión viva en el puesto y sin una suelta en el registro, lo de ahora puede ser de cualquiera de las dos: no
   // cierra, y lo dice como «no sé», nombrando a la otra, en vez de cargárselo a la que cierra como faltante suyo. Con una
   // suelta y la rama de ahora entre las suyas, o una suelta seguida de su propio movimiento antes de que arrancara la
   // otra, el registro sí lo dice: es suyo, y se mira todo como siempre
-  const compartido = Boolean(slot && opts.heir && !(solto && (solto.solto || solto.volvio)));
+  const compartido = Boolean(slot && opts.heir && !(turnos && turnos.ahora) && !(solto && (solto.solto || solto.volvio)));
   const own = compartido ? [] : missing;
   const done = () => {
     if (own.length && own !== missing) unknown.push(`no puedo separar lo suyo de lo de ${opts.heir.name || 'la otra sesión'}, que también está en el puesto, y el registro no muestra que lo soltara: ${own.join('; ')}`);
@@ -3823,8 +3855,11 @@ function folderGaps(dir, opts) {
   const left = new Set();
   for (const l of lines) {
     const m = /^HEAD@\{(\d+)\} checkout: moving from (\S+) to /.exec(l);
-    // en un puesto heredado, sólo hasta que llegó la otra sesión: lo de después es suyo
-    if (m && Number(m[1]) * 1000 >= opts.startedAt && !(heredado && Number(m[1]) * 1000 >= solto.llegada)) left.add(m[2]);
+    // en un puesto heredado, sólo hasta que llegó la otra sesión: lo de después es suyo. Con lo anotado, nada de lo que
+    // pasó mientras el puesto lo tenía otra
+    const ms = Number(m && m[1]) * 1000;
+    const deOtra = turnos ? turnos.deOtra(m && m[2], ms) : (porRegistro && ms >= solto.llegada);
+    if (m && ms >= opts.startedAt && !deOtra) left.add(m[2]);
   }
   for (const b of left) {
     if (b === branch.out && !heredado) continue;
@@ -3986,7 +4021,7 @@ function close(opts = {}) {
     : [];
   const heir = sameDir.filter((x) => x.startedAt > s.startedAt).sort((a, b) => a.startedAt - b.startedAt)[0]
     || sameDir.filter((x) => x.alive).sort((a, b) => b.startedAt - a.startedAt)[0] || null;
-  let folder = s.cwd ? folderGaps(s.cwd, { home, env, arnes: opts.arnes, startedAt: s.startedAt, heir }) : { missing: [], unknown: ['no anotó su carpeta: no puedo mirarla'] };
+  let folder = s.cwd ? folderGaps(s.cwd, { home, env, arnes: opts.arnes, startedAt: s.startedAt, heir, self: { sid, name: s.name } }) : { missing: [], unknown: ['no anotó su carpeta: no puedo mirarla'] };
   // una sesión que ya no corre y cuya carpeta se borró no tiene nada que dejar ahí: se cierra igual, y se dice
   const sinCarpeta = folder.gone && !s.alive;
   if (sinCarpeta) folder = { missing: [], unknown: [] };

@@ -121,3 +121,99 @@ test('T541b Close_SlotPassedThroughTwo_OwnBranchStillCounts @T-541: su propia ra
   assert.doesNotMatch(r.message, /wt\/segunda/, r.message);
   assert.deepStrictEqual(closed(t), []);
 });
+
+// Una sesión que toma un puesto desde su propia carpeta (work-slots.js take) no arranca ahí: el cierre no la veía como la
+// que llegó después, y le cargaba a la que arrancó en ese puesto la rama de ahora y las que pasaron por él (T-558).
+const WS = require(path.join(ROOT, 'scripts', 'tools', 'work-slots.js'));
+const tomar = (t, sid, branch, extra = {}) => WS.take({ home: t.home, env: { CLAUDE_CODE_SESSION_ID: sid }, repo: t.repo, branch, count: 2, ...extra });
+const soltar = (t, sid, slot) => WS.release({ home: t.home, env: { CLAUDE_CODE_SESSION_ID: sid }, slot });
+
+// 🔴 Falla con: «el puesto … sigue tomado por la rama wt/otra» y «la rama local wt/tercera … no entró a main», aunque las
+// tomaron otras sesiones que arrancaron en otra carpeta, después de que la que cierra soltó el puesto.
+test('T558 Close_SlotTakenFromAnotherFolder @T-558: lo que tomaron en su puesto sesiones de otra carpeta no es suyo', () => {
+  const t = closeLab();
+  const slot = path.join(t.root, 'repo--slot-1');
+  // la primera arrancó en el puesto 1, que le abrió la coordinadora con su rama
+  const suyo = tomar(t, COORD_SID, 'wt/primera', { owner: { name: 'primera' } });
+  assert.strictEqual(suyo.path, slot, suyo.message);
+  bg(t, 'primera', slot, { startedAt: Date.now() - 1000 });
+  commitIn(slot);
+  git(slot, 'push', '-q', 'origin', 'wt/primera');
+  git(t.repo, 'fetch', '-q', 'origin', 'wt/primera');
+  git(t.repo, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
+  git(t.repo, 'push', '-q', 'origin', 'main');
+  assert.ok(soltar(t, 'sid-primera', slot).ok);
+  // la tercera, que arrancó en el puesto 2 y ya terminó, tomó el 1, dejó su rama sin entrar y lo soltó
+  esperar(1100);
+  bg(t, 'tercera', path.join(t.root, 'repo--slot-2'), { startedAt: 1000, pid: 2147483646 });
+  assert.strictEqual(tomar(t, 'sid-tercera', 'wt/tercera').path, slot);
+  commitIn(slot, 'c.txt');
+  assert.ok(soltar(t, 'sid-tercera', slot).ok);
+  // la otra, viva y con su carpeta en otro lado, lo ocupa ahora con su rama y un cambio sin commitear
+  esperar(1100);
+  bg(t, 'otra', t.repo, { startedAt: 1000 });
+  assert.strictEqual(tomar(t, 'sid-otra', 'wt/otra').path, slot);
+  commitIn(slot, 'd.txt');
+  fs.writeFileSync(path.join(slot, 'a-medio-hacer.txt'), 'x\n');
+  const r = closeIt(t, 'primera');
+  assert.doesNotMatch(r.message, /sin commitear|wt\/tercera|wt\/otra|sigue tomado|sin empujar/, `lo de las otras no es suyo: ${r.message}`);
+  assert.strictEqual(r.closed, true, r.message);
+  assert.deepStrictEqual(closed(t), ['stop job-primera', 'rm job-primera']);
+  assert.ok(fs.existsSync(path.join(slot, 'a-medio-hacer.txt')), 'el trabajo de la otra no se toca');
+});
+
+// Lo suyo se sigue cobrando: su rama sin entrar, aunque el puesto lo tenga ahora otra.
+test('T558b Close_SlotTakenFromAnotherFolder_OwnBranchStillCounts @T-558: su rama sin entrar sigue frenando el cierre', () => {
+  const t = closeLab();
+  const slot = path.join(t.root, 'repo--slot-1');
+  tomar(t, COORD_SID, 'wt/primera', { owner: { name: 'primera' } });
+  bg(t, 'primera', slot, { startedAt: Date.now() - 1000 });
+  commitIn(slot);
+  git(slot, 'push', '-q', 'origin', 'wt/primera');
+  assert.ok(soltar(t, 'sid-primera', slot).ok);
+  esperar(1100);
+  bg(t, 'otra', t.repo, { startedAt: 1000 });
+  assert.strictEqual(tomar(t, 'sid-otra', 'wt/otra').path, slot);
+  const r = closeIt(t, 'primera');
+  assert.match(r.message, /la rama local wt\/primera .*no entró a main/, r.message);
+  assert.doesNotMatch(r.message, /wt\/otra/, r.message);
+  assert.deepStrictEqual(closed(t), []);
+});
+
+// Si el puesto lo volvió a tomar ella misma, lo de ahora es suyo: el registro de quién lo tomó no la exime.
+test('T558c Close_SlotRetakenBySelf @T-558: el puesto que tomó ella misma sigue frenando el cierre', () => {
+  const t = closeLab();
+  const slot = path.join(t.root, 'repo--slot-1');
+  tomar(t, COORD_SID, 'wt/primera', { owner: { name: 'primera' } });
+  bg(t, 'primera', slot, { startedAt: Date.now() - 1000 });
+  assert.ok(soltar(t, 'sid-primera', slot).ok);
+  esperar(1100);
+  assert.strictEqual(tomar(t, 'sid-primera', 'wt/primera-dos').path, slot);
+  const r = closeIt(t, 'primera');
+  assert.match(r.message, /sigue tomado por la rama wt\/primera-dos/, r.message);
+  assert.deepStrictEqual(closed(t), []);
+});
+
+// 🔴 Falla con: «la rama local wt/tercera … no entró a main» cuando la otra toma y suelta el puesto en el mismo segundo:
+// el registro de git trunca al segundo y la hora sola no separa su toma de su suelta. Lo anotado se corre adelante para
+// que la hora nunca alcance, como pasaba en la CI.
+test('T558d Close_SlotTakenAndReleasedSameSecond @T-558: la rama que tomó otra no es suya aunque la hora no lo separe', () => {
+  const t = closeLab();
+  const slot = path.join(t.root, 'repo--slot-1');
+  tomar(t, COORD_SID, 'wt/primera', { owner: { name: 'primera' } });
+  bg(t, 'primera', slot, { startedAt: Date.now() - 1000 });
+  commitIn(slot);
+  git(slot, 'push', '-q', 'origin', 'wt/primera');
+  git(t.repo, 'fetch', '-q', 'origin', 'wt/primera');
+  git(t.repo, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
+  git(t.repo, 'push', '-q', 'origin', 'main');
+  assert.ok(soltar(t, 'sid-primera', slot).ok);
+  esperar(1100);
+  const adelante = Date.now() + 5000;
+  assert.strictEqual(tomar(t, 'sid-tercera', 'wt/tercera', { now: adelante }).path, slot);
+  commitIn(slot, 'c.txt');
+  assert.ok(WS.release({ home: t.home, env: { CLAUDE_CODE_SESSION_ID: 'sid-tercera' }, slot, now: adelante + 1 }).ok);
+  const r = closeIt(t, 'primera');
+  assert.doesNotMatch(r.message, /wt\/tercera/, `la rama de la tercera no es suya: ${r.message}`);
+  assert.strictEqual(r.closed, true, r.message);
+});
