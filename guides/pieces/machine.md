@@ -140,6 +140,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Dónde se prueba:** `scripts/tests/stuck-pr-notice.test.js`, `scripts/tests/outside-contributions.test.js`
 
+## scripts/hooks/shadow-notice.js
+
+**Qué es:** Avisa al abrir la sesión qué reglas en sombra (`scripts/lib/shadow-mode.js`) vencieron o vencen en 3 días o menos, con cuántas veces habrían frenado, en cuántas sesiones, desde cuándo y quién decide.
+
+**Por qué existe:** Una regla en sombra no pasa a frenar sola al vencer: espera la decisión de la persona que nombra el perfil del equipo. Sin el aviso, la fecha pasa sin que nadie lo vea y la regla queda en sombra para siempre.
+
+**Quién la usa:** El arranque de sesión. Sin reglas por vencer calla y no abre el registro de frenos. Se apaga con `TYCON_SHADOW_NOTICE=0`.
+
+**Dónde se prueba:** `scripts/tests/shadow-notice.test.js`
+
 ## scripts/tools/pr-keeper.js
 
 **Qué es:** El cuidador de pedidos de la máquina: un proceso que lee los pedidos abiertos del arnés cada 9 minutos y avisa a la coordinadora. Lo mecánico lo arregla solo, con topes.
