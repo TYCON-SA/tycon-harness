@@ -1096,14 +1096,7 @@ function lanzarEsperaDeCompilacion(marker) {
   for (const x of p.problemas) process.stderr.write(`[marker] ${x}\n`);
   if (!p.pedidos.length) return null;
   try {
-    const dir = path.join(STATE_DIR, 'pr-build-wait');
-    fs.mkdirSync(dir, { recursive: true });
-    const archivo = path.join(dir, `${estado.SID}-${Date.now()}.json`);
-    fs.writeFileSync(archivo, JSON.stringify({ session: estado.SID, storyId: String(marker.storyId), pedidos: p.pedidos }), 'utf8');
-    const hijo = require('child_process').spawn(process.execPath, [path.join(SCRIPTS_DIR, 'lib', 'pr-build-wait.js'), '--file', archivo], {
-      detached: true, stdio: 'ignore', windowsHide: true, env: process.env,
-    });
-    hijo.unref();
+    require('./ci-red-lane.js').lanzarDeFondo({ stateDir: STATE_DIR, session: estado.SID, lista: { session: estado.SID, storyId: String(marker.storyId), pedidos: p.pedidos }, modo: '--file' });
     return p.pedidos;
   } catch (e) {
     process.stderr.write(`[marker] no pude lanzar la espera de la compilación (${e.message}): los pedidos NO están listos hasta ver su compilación en verde\n`);
