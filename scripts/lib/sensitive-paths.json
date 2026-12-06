@@ -118,6 +118,12 @@
       ]
     },
     {
+      "why": "«Corrió con» (T-565): el marcador la carga al nacer cada ejecución y anota lo que devuelve",
+      "paths": [
+        "scripts/lib/ran-with.js"
+      ]
+    },
+    {
       "why": "la historia de la ejecución para el volcado (T-520): el marcador la junta al archivar",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/story-trail.js"
