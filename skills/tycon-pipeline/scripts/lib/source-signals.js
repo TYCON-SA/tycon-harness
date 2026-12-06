@@ -62,10 +62,12 @@ const DEL_ARNES = Object.freeze([
     pattern: '\\b(?:puedeVer|esPersona|listaDeAcceso|correosDe|estadoDeMaquina|maquinasPorConfirmar|dondeTrabaja|quienPide|oficinasQueVe|filtrarCorridas|crearReglas|mantenedores)\\s*\\(|\\b(?:access|acceso|reglas)\\.filtrar\\s*\\(',
     says: 'una llamada a la regla de quién ve qué en el sitio' },
   { id: 'rol-de-quien-entra', strength: 'strong', files: CODIGO_DEL_ARNES, exclude: PRUEBAS,
-    pattern: '\\b(?:rol|role)\\s*[!=]==?\\s*[\'"`](?:maintainer|person|dev|none)[\'"`]|[\'"`](?:maintainer|person|dev|none)[\'"`]\\s*[!=]==?\\s*[\\w.]*\\b(?:rol|role)\\b|\\brole\\s*:\\s*[\'"`](?:maintainer|dev)[\'"`]',
-    says: 'una comparación del rol de quien entra al sitio' },
+    // la comparación con un rol, la lista de roles de una ruta o de una pestaña (`needs: ['maintainer', 'person']`),
+    // `includes(quien.rol)`, un `case` por rol y el rol que se le pone a quien entra
+    pattern: '\\b(?:rol|role)\\s*[!=]==?\\s*[\'"`](?:maintainer|person|dev|none)[\'"`]|[\'"`](?:maintainer|person|dev|none)[\'"`]\\s*[!=]==?\\s*[\\w.]*\\b(?:rol|role)\\b|\\brole\\s*:\\s*[\'"`](?:maintainer|dev)[\'"`]|\\[[^\\]]*[\'"`](?:maintainer|person)[\'"`]|\\.includes\\(\\s*[\\w.?]*\\b(?:rol|role)\\s*\\)|\\bcase\\s+[\'"`](?:maintainer|person|dev|none)[\'"`]\\s*:|\\brol\\s*:\\s*[\'"`](?:maintainer|person|none)[\'"`]',
+    says: 'una decisión por el rol de quien entra al sitio' },
   { id: 'lista-de-acceso', strength: 'strong', files: CODIGO_DEL_ARNES, exclude: PRUEBAS,
-    pattern: '\\bhidden_machines\\b|\\bSITE_FIRST_MAINTAINER\\b|\\bsite\\.access\\b|\\breported_sha256\\b',
+    pattern: '\\bhidden_machines\\b|\\bSITE_FIRST_MAINTAINER\\b|\\bsite(?:\\??\\.access\\b|\\[[\'"]access[\'"]\\])|\\breported_sha256\\b',
     says: 'la lista de quién entra al sitio o de las máquinas que no se muestran' },
 ].map((s) => Object.freeze({ ...s, files: Object.freeze([...s.files]) })));
 const FUERZAS = ['strong', 'weak'];

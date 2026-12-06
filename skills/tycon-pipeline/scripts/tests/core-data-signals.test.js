@@ -485,13 +485,19 @@ const DE_LA_REGLA = {
   "if (rol !== 'person') return [];": 'rol-de-quien-entra',
   "const ve = 'maintainer' === pedido.rol;": 'rol-de-quien-entra',
   "entradas.push({ role: 'dev', emails });": 'rol-de-quien-entra',
+  "{ method: 'GET', path: '/arnes', needs: ['maintainer', 'person'], ver },": 'rol-de-quien-entra',
+  'if (!r.needs.includes(quien.rol)) return prohibido();': 'rol-de-quien-entra',
+  "const solo = ['maintainer'];": 'rol-de-quien-entra',
+  "    case 'person': return propias;": 'rol-de-quien-entra',
+  "return { rol: 'person', ...datos };": 'rol-de-quien-entra',
   'const ocultas = cfg.people.hidden_machines || [];': 'lista-de-acceso',
+  'const lista = cfg.site?.access;': 'lista-de-acceso',
   'const primero = process.env.SITE_FIRST_MAINTAINER;': 'lista-de-acceso',
   'const lista = operations.site.access;': 'lista-de-acceso',
 };
 const NO_SON_DE_LA_REGLA = [
   "if (m.role !== 'assistant') continue;", "if (n.role === 'tabpanel') return n;", "if (rol === 'ledger-visible') x();",
-  'const filas = filtrar(lineas, patron);', 'const v = puedeVerse;', '// los mantenedores del repo', NEUTRO,
+  'const filas = filtrar(lineas, patron);', "const ramas = ['dev', 'main'];", 'const v = cfg.site.accessible;', 'const v = puedeVerse;', '// los mantenedores del repo', NEUTRO,
 ];
 
 test('T18 DelArnes_LaReglaDeQuienVe_DisparaSoloEnLoSuyo @T-576', (t) => {
@@ -510,7 +516,7 @@ test('T18 DelArnes_LaReglaDeQuienVe_DisparaSoloEnLoSuyo @T-576', (t) => {
   const d = repo(t, { 'scripts/site/views.js': `${NEUTRO}\n` });
   escribir(d, 'scripts/site/views.js', `${NEUTRO}\nif (quien.rol === 'maintainer') return todo;\n`);
   const f = brake().frenoDeDatos(carril([d]), SID, home(t), [d], { sinSeguir: true, cargar: cargarComo(true) });
-  assert.ok(f && /una comparación del rol de quien entra al sitio, scripts\/site\/views\.js:2/.test(f.texto), JSON.stringify(f));
+  assert.ok(f && /una decisión por el rol de quien entra al sitio, scripts\/site\/views\.js:2/.test(f.texto), JSON.stringify(f));
 });
 
 test('T19 DelArnes_RepoDeProducto_ElCriterioDeVerdadNoLaCarga @T-576', (t) => {
