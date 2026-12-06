@@ -603,6 +603,7 @@ Hook `PreToolUse` matcher `Bash|PowerShell` (la herramienta PowerShell de Claude
 | **GIT-C3** | `git clean -fdx` (incluye gitignored) | Sin `-x`: `git clean -fd`. Para preview: `git clean -ndx` |
 | **GIT-C6** | `git reset --hard` o `git stash` (también `clear` y `drop` sin decir cuál) con cambios sin commitear o la pila con algo: pueden ser de otra sesión | Un commit de trabajo en curso (`git add <tus archivos> && git commit -m wip`), o `git stash push -m <etiqueta> -- <tus archivos>` |
 | **GIT-C7** | Encolar o mergear un pedido de GitHub cuyo autor no es del equipo (`pull_requests.team_authors` del perfil): el merge del pedido por su comando, con o sin `--auto`; `enqueuePullRequest`, `enablePullRequestAutoMerge` o `mergePullRequest` por la API; un merge sobre `pulls/<n>/merge`. Sin saber de quién es el pedido, frena | La firma del dueño (`escape:external-pr`) en la ventana, con un click o un «aprobado»; nunca por delegación |
+| **GIT-C8** | Cambiar a dónde apunta `origin` con `git remote set-url origin <url>`, escrito solo y con la dirección a la vista. Otra forma de cambiarlo la frena el freno de escrituras por consola | La firma del dueño (`escape:origin-change`) en la ventana, con un click o un «aprobado», para la dirección que muestra el cuadro; nunca por delegación |
 
 ### CRITICAL — Supply chain
 

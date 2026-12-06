@@ -719,6 +719,17 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Cómo seguir: hacé el cambio en una copia de trabajo del repo del arnés y proponelo con un pedido.',
     ].filter((l) => l !== '').join('\n');
   }
+  // cambiar a dónde apunta origin no se habilita con la firma de los controles: tiene la suya, para la forma a la vista
+  if (r.kind === 'control-approvals' && /cambiar a dónde apunta origin/.test(f)) {
+    return [
+      '⛔ cambiar a dónde apunta origin, así escrito, no se puede firmar',
+      viaLine.replace(/\n$/, ''),
+      `  ${f}`,
+      '  Los controles que comparan con main le creen a origin: el cambio lo aprueba la persona, para la dirección que ve.',
+      '  Cómo seguir: corré `git remote set-url origin <url>` solo, con la dirección escrita (sin variables, comillas ni',
+      '  otro comando al lado): la persona lo aprueba en la ventana o con un click en su cuadro, que muestra la dirección.',
+    ].filter((l) => l !== '').join('\n');
+  }
   if (r.kind === 'control-approvals') {
     return [
       '⛔ una constancia de cambio de control no se escribe a mano',

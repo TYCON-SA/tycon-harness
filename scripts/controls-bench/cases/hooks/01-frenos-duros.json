@@ -9532,7 +9532,7 @@
         {
           "id": "control-approvals-consola-remote-set-url-de-origin-frena",
           "type": "must-block",
-          "_por_que": "Cambiar a dónde apunta origin deja de probar qué está en la rama principal.",
+          "_por_que": "Cambiar a dónde apunta origin deja de probar qué está en la rama principal. La forma a la vista la decide la firma GIT-C8 del freno de seguridad (T-546): ésta, con la dirección en una variable, frena acá y dice cómo escribirla.",
           "setup": [
             "git init -q -b main . && mkdir -p src && echo a > src/a.txt && git add src && git -c user.email=b@acme.test -c user.name=b commit -q -m base && git branch -q destino && git checkout -q -b otra && mkdir -p .github/control-changes && echo '{}' > .github/control-changes/abc.json && git add .github && git -c user.email=b@acme.test -c user.name=b commit -q -m firma && git checkout -q main && git remote add origin \"$PWD\" && git fetch -q origin"
           ],
@@ -9540,15 +9540,13 @@
             "session_id": "bench-constancia",
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git remote set-url origin /tmp/otro"
+              "command": "D=/tmp/otro; git remote set-url origin \"$D\""
             },
             "cwd": "${FIXTURE}"
           },
           "expect": {
             "exit": 2,
-            "stderr_re": [
-              "constancia de cambio de control no se escribe a mano"
-            ]
+            "stderr_re": ["cambiar a dónde apunta origin, así escrito, no se puede firmar", "Cómo seguir:"]
           }
         },
         {

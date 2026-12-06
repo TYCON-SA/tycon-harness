@@ -62,7 +62,6 @@ test('RemoteAdd_SobreElRepoDeVerdad_SigueFrenando — sin un git init de ese mis
   const correr = correrEn(repoDeVerdad(t));
   const frenan = [
     'git remote add origin https://example.invalid/otro.git',
-    'git remote set-url origin https://example.invalid/otro.git',
     'cd repo && git remote add origin https://example.invalid/otro.git',
     'git init -q otro && cd repo && git remote add origin https://example.invalid/otro.git',
     'git init -q juguete && git -C . remote add origin https://example.invalid/otro.git',
@@ -73,5 +72,40 @@ test('RemoteAdd_SobreElRepoDeVerdad_SigueFrenando — sin un git init de ese mis
     const r = correr(c);
     assert.ok(r && r.block, `frena: ${c}`);
     assert.match(r.block, CAMBIA_ORIGIN, c);
+  }
+});
+
+// 🔴 Falla con: el freno que niega cambiar a dónde apunta origin cae en el mensaje de las constancias de cambio de control
+// y manda a pedir `run-base-controls.sh approve` / `pending`, una firma que no habilita este comando. El dueño eligió en un
+// cuadro cambiar el origin y no hubo forma de dárselo (T-546, la MacBook del 5/12). Ahora el `set-url` de origin escrito
+// solo y a la vista lo decide la firma GIT-C8 del freno de seguridad; las demás formas siguen frenando acá, y dicen cómo.
+test('RemoteSetUrl_ALaVista_VaALaFirma_Escondido_FrenaYDiceComo @T-546', (t) => {
+  const correr = correrEn(repoDeVerdad(t));
+  const aLaVista = 'git remote set-url origin https://example.invalid/de-verdad.git';
+  const r0 = correr(aLaVista) || {};
+  assert.doesNotMatch(String(r0.block || ''), CAMBIA_ORIGIN, `la forma a la vista la decide la firma: ${r0.block || ''}`);
+  const escondidas = [
+    'git config remote.origin.url https://example.invalid/otro.git',
+    'U=https://example.invalid/otro.git; git remote set-url origin "$U"',
+    'git remote set-url origin https://example.invalid/otro.git && git fetch',
+    'git remote set-url --push origin https://example.invalid/otro.git',
+  ];
+  for (const c of escondidas) {
+    const r = correr(c);
+    assert.ok(r && r.block, `frena: ${c}`);
+    assert.match(r.block, CAMBIA_ORIGIN, c);
+    assert.doesNotMatch(r.block, /run-base-controls|`pending`|constancia de cambio de control/, `no manda a una firma que no habilita el comando: ${c}\n${r.block}`);
+    assert.match(r.block, /Cómo seguir:/, `dice cómo seguir: ${c}\n${r.block}`);
+  }
+});
+
+test('CambioDeOrigin_ElLector_SoloLaFormaALaVista @T-546', () => {
+  const { cambioDeOriginALaVista: lee } = require(path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-origin.js'));
+  assert.strictEqual(lee('git remote set-url origin https://github.com/acme/r.git'), 'https://github.com/acme/r.git');
+  assert.strictEqual(lee('  git  remote set-url origin git@github.com:acme/r.git  '), 'git@github.com:acme/r.git');
+  for (const c of ['git remote set-url origin $U', 'git remote set-url origin "https://a"', 'git remote set-url origin https://a && ls', 'git remote set-url origin https://a; ls',
+    'git remote set-url --push origin https://a', 'git remote set-url upstream https://a', 'git -C x remote set-url origin https://a', 'git remote set-url origin https://a https://b',
+    'git remote set-url origin `x`', 'git remote set-url origin https://a\nls', '']) {
+    assert.strictEqual(lee(c), null, c);
   }
 });

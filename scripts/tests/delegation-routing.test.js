@@ -842,3 +842,28 @@ test('CompareWaiver_HistoriaDelicada_VaALaListaDelDueno (T30) — @T-542', (t) =
   assert.strictEqual(n.firma, 'compare-waiver');
   assert.ok(n.pregunta, 'el cuadro de la persona');
 });
+
+// 🔴 Falla con: no hay firma para cambiar a dónde apunta origin: el dueño elige en un cuadro y nada lo habilita, ni queda
+// renglón en owner-next (T-546). Ahora la forma a la vista pide `escape:origin-change` (GIT-C8): de fondo queda en la
+// lista del dueño, y el cuadro muestra la dirección, que es la que habilita el click.
+test('CambioDeOrigin_DeFondo_RenglonConLaDireccionEnElCuadro (T32) — @T-546', (t) => {
+  const L = laboratorio(t);
+  const URL = 'https://github.com/acme/operaciones.git';
+  const cmd = `git remote set-url origin ${URL}`;
+  const r = ow.decidir({ ...pedido(L, 'ses-a', cmd, { cwd: L.ajeno }), escapes: ['escape:origin-change'] });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.notStrictEqual(r.via, 'desviada', 'nunca por delegación');
+  assert.match(r.texto, /quedó anotado en su lista/, r.texto);
+  const f = renglones(L.casa).find((g) => g.firma === 'escape:origin-change');
+  assert.ok(f, `el renglón del dueño: ${JSON.stringify(renglones(L.casa))}`);
+  assert.strictEqual(f.comando, cmd, 'el comando que repite la sesión');
+  const n = siguiente(L, 'ses-coord');
+  assert.strictEqual(n.tipo, 'firma', JSON.stringify(n));
+  assert.strictEqual(n.firma, 'escape:origin-change');
+  assert.strictEqual(n.pregunta, r.cuadro.pregunta, 'la pregunta de owner-next es la del freno: el click vale para la sesión');
+  assert.ok(n.pregunta && n.pregunta.includes(URL), `el cuadro muestra la dirección: ${n.pregunta}`);
+  // la dirección escondida no tiene cuadro: el escape se niega sin ventana
+  const e = ow.decidir({ ...pedido(L, 'ses-a', 'U=https://otra.example/r.git; git remote set-url origin "$U"', { cwd: L.ajeno, id: 'toolu_09' }), escapes: ['escape:origin-change'] });
+  assert.strictEqual(e.decision, 'deny', e.texto);
+  assert.match(e.texto, /escondido/, e.texto);
+});

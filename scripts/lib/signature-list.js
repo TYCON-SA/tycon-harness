@@ -468,7 +468,8 @@ function limpiar(casa, { ahora = Date.now(), s = sesiones(casa) } = {}) {
  * misma huella, que cambia si cambió lo que se mostró. `can`: la forma canónica del comando, si ya se leyó.
  */
 function cuadroDeLaFila(f, casa, can = ow().canonicaDe(f.comando)) {
-  return ow().cuadroPara({ firma: f.firma, comando: f.comando, palabras: can && can.palabras, destino: f.destino, cwd: f.cwd, casa, sesion: f.destino });
+  // el cambio de origin no es un guion: el freno arma su cuadro sin palabras, y el sello tiene que ser el mismo (T-546)
+  return ow().cuadroPara({ firma: f.firma, comando: f.comando, palabras: can && !can.sinGuion ? can.palabras : null, destino: f.destino, cwd: f.cwd, casa, sesion: f.destino });
 }
 
 /**
@@ -478,7 +479,11 @@ function cuadroDeLaFila(f, casa, can = ow().canonicaDe(f.comando)) {
  * `error` si `buscar` tiró (`dado` queda sin aprobar).
  */
 function aprobacionDe(f, { casa, coord, ahora, arbol, validar }) {
-  const can = ow().canonicaDe(f.comando);
+  // el cambio de origin no es un guion: su forma es el comando a la vista (owner-window.js `anotarNegativa`, T-546)
+  let can = ow().canonicaDe(f.comando);
+  if (!can && f.firma === 'escape:origin-change') {
+    try { if (require('./signature-sources.js').direccionDelCambioDeOrigin(f.comando)) can = { id: f.firma, palabras: String(f.comando).trim().split(/[ \t]+/), sinGuion: true }; } catch (_) { can = null; }
+  }
   const esSuya = can && (can.id === f.firma || (f.firma === 'refresh-after-main' && can.id === 'control-change'));
   if (!esSuya) return { saltado: `su comando no tiene la forma de la firma «${una(f.firma)}»` };
   const cuadro = cuadroDeLaFila(f, casa, can);
@@ -624,7 +629,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
 // Las firmas de guion que no se corren desde otra pestaña pero que la sesión destino repite tal cual: su cuadro lo muestra
 // la coordinadora. Quedan afuera los escapes (una variable o un comando que la sesión no repite como firma) y la
 // confirmación de la designación, que no se da desde la pestaña de la coordinadora que se confirma
-const REPITE_LA_SESION = new Set(['adversarial-skip', 'atdd-skip']);
+const REPITE_LA_SESION = new Set(['adversarial-skip', 'atdd-skip', 'escape:origin-change']);
 
 /**
  * La vía que anda para la firma de la fila `f`, de otra sesión, cuando el cuadro en la pestaña de la coordinadora `sesion`
