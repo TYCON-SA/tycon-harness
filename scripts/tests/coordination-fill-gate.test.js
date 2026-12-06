@@ -896,3 +896,16 @@ test('T-501 FillGate_MailboxNotRead_SaysSo @T-501: sin la bajada al día lo dice
     assert.match(r.reason, /No pude leer: .*buzón/, `${nombre}: el aviso lo dice`);
   }
 });
+
+// 🔴 Falla con (T-577): el aviso de «historia lista» ofrecía abrir la 8.346 aunque su trabajo ya había entrado a main
+// (#2363), porque sólo miraba el estado de la ficha. La lectura de proyectos la marca `enMain`, y el freno no la ofrece.
+test('FillGate_TrabajoYaEnMain_NoSeOfrece — @T-577', () => {
+  const t = toy();
+  busy(t, 's-a', 'Uno');
+  snapshot(t, [proyecto([story('A', { enMain: { commit: 'abc123def456', repo: 'repo' } }), story('B')])]);
+  const r = C.fillCheck(opts(t));
+  assert.strictEqual(r.block, true, JSON.stringify(r));
+  assert.deepStrictEqual(keysOf(r), ['story:B'], 'la que ya entró no se ofrece');
+  snapshot(t, [proyecto([story('A', { enMain: { commit: 'abc123def456', repo: 'repo' } })])]);
+  assert.strictEqual(C.fillCheck(opts(t)).why, 'sin-trabajo', 'sin otra lista, no hay trabajo');
+});

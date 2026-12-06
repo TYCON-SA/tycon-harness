@@ -990,3 +990,71 @@ test('T6 ProjectStories_RepoDePedidos_NoViaja @story-8.346 @ac-6 — el repo de 
   assert.ok(!JSON.stringify(sent).includes('backlog-secreto'), 'no viaja al sitio');
   assert.ok(!('repoPedidos' in FIELDS_MOD.FIELDS), 'no es un campo de la foto que viaja');
 });
+
+// 🔴 Falla con (T-577): una historia lista cuyo trabajo ya entró a main (la 8.346, #2363) seguía como lista para abrir: la
+// lectura sólo miraba el estado de la ficha. Ahora la marca `enMain` un commit de la rama principal que la nombra en el
+// alcance del asunto y toca algo más que las historias; el commit que sólo escribe la historia no cuenta.
+test('ProjectStories_TrabajoYaEnMain_SeMarca — @T-577', () => {
+  const raiz = tmp('raiz');
+  const archivos = {
+    'specs/a.md': historia('9.1', 'ready-for-dev'),
+    'specs/b.md': historia('9.2', 'ready-for-dev'),
+    'specs/c.md': historia('9.3', 'ready-for-dev'),
+    'specs/d.md': historia('9.4', 'in-progress'),
+  };
+  const r = repo(raiz, 'r', { remoto: 'https://github.com/acme/r.git', archivos });
+  const commit = (msg, files) => {
+    for (const [rel, txt] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(r, rel)), { recursive: true }); fs.writeFileSync(path.join(r, rel), txt); }
+    git(r, 'add', '-A');
+    git(r, 'commit', '-q', '-m', msg);
+  };
+  // 9.1: su trabajo entró (código); 9.2: sólo se escribió la historia y la memoria; 9.3: nombrada fuera del alcance
+  commit('fix(9.1): el arreglo', { 'src/x.js': '1' });
+  commit('docs(9.2): la historia', { 'specs/b.md': historia('9.2', 'ready-for-dev', { priority: 'P1' }), '.engram/m.json': '{}' });
+  commit('chore: algo de la 9.3', { 'src/y.js': '2' });
+  commit('test(banco, 9.4): las pruebas', { 'src/z.js': '3' });
+  git(r, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const by = Object.fromEntries(PS.collect(base({ home: casa([{ cwd: r }]) })).proyectos[0].historias.map((h) => [h.id, h]));
+  assert.strictEqual(by['9.1'].enMain && by['9.1'].enMain.repo, 'r', JSON.stringify(by['9.1']));
+  assert.match(by['9.1'].enMain.commit, /^[0-9a-f]{12}$/);
+  assert.strictEqual(by['9.2'].enMain, undefined, 'el commit que sólo escribe la historia no es su trabajo');
+  assert.strictEqual(by['9.3'].enMain, undefined, 'un número fuera del alcance del asunto no cuenta');
+  assert.strictEqual(by['9.4'].enMain, undefined, 'sólo se marcan las listas para programar');
+  // el trabajo en otro repo que lee las historias de éste (el público que implementa lo del privado)
+  const raiz2 = tmp('raiz');
+  const specs = repo(raiz2, 'specs', { remoto: 'https://github.com/acme/specs.git', archivos: { 'specs/a.md': historia('9.5', 'ready-for-dev') } });
+  const codigo = repo(raiz2, 'codigo', { remoto: 'https://github.com/acme/codigo.git', archivos: { '.tycon/advisors.yaml': 'stories:\n  repo: ../specs\n' } });
+  fs.writeFileSync(path.join(codigo, 'x.js'), '1');
+  git(codigo, 'add', '-A');
+  git(codigo, 'commit', '-q', '-m', 'fix(9.5): el arreglo');
+  git(codigo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const lectura = PS.collect(base({ home: casa([{ cwd: codigo }, { cwd: specs }]) }));
+  const h = lectura.proyectos.flatMap((p) => p.historias).find((x) => x.id === '9.5');
+  assert.ok(h && h.enMain && h.enMain.repo === 'codigo', JSON.stringify(lectura.proyectos));
+  // leída de la copia (sin rama principal traída), no se marca: la copia no dice qué entró
+  const raiz3 = tmp('raiz');
+  const copia = repo(raiz3, 'c', { remoto: 'https://github.com/acme/c.git', traida: false, archivos: { 'specs/a.md': historia('9.6', 'ready-for-dev'), 'src/x.js': '1' } });
+  git(copia, 'commit', '-q', '--allow-empty', '-m', 'fix(9.6): el arreglo');
+  assert.strictEqual(PS.collect(base({ home: casa([{ cwd: copia }]) })).proyectos[0].historias[0].enMain, undefined);
+});
+
+test('IdsOfSubject_SoloElAlcance — @T-577', () => {
+  assert.deepStrictEqual(PS.idsOfSubject('fix(8.346): la oficina'), ['8.346']);
+  assert.deepStrictEqual(PS.idsOfSubject('test(banco, 8.346): x'), ['banco', '8.346']);
+  assert.deepStrictEqual(PS.idsOfSubject('feat(story-8.346)!: x'), ['8.346']);
+  assert.deepStrictEqual(PS.idsOfSubject('Merge pull request #2363 from TYCON-SA/wt/x'), []);
+  assert.deepStrictEqual(PS.idsOfSubject('chore: 8.346'), []);
+});
+
+// T-577 en Windows: git de Windows puede devolver fines de línea CRLF; el número y los archivos se leen igual
+test('WorkInMain_FinesDeLineaDeWindows — @T-577', () => {
+  const SHA = 'a'.repeat(40);
+  const run = (cwd, args) => {
+    if (args[0] === 'rev-parse') return { ok: true, out: 'b'.repeat(40) + '\r\n' };
+    if (args[0] === 'log' && args[1] === '-1') return { ok: true, out: '\r\nsrc/x.js\r\n' };
+    if (args[0] === 'log') return { ok: true, out: `${SHA}\tfix(9.1): el arreglo\r\n` };
+    return { ok: false, out: '', err: 'no' };
+  };
+  const m = PS.workInMain({ repos: [{ root: 'C:\\r\\codigo', common: 'C:\\r\\codigo\\.git' }], ids: ['9.1'], storyCommon: 'C:\\r\\specs\\.git', storyDir: 'specs', run });
+  assert.strictEqual(m.get('9.1') && m.get('9.1').commit, SHA.slice(0, 12), JSON.stringify([...m]));
+});

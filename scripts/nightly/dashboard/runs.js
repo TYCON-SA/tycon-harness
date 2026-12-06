@@ -709,8 +709,11 @@ const CORRIO_CON_CAMPOS = Object.freeze({
   modes: ['activos', 'predeterminado', 'huella', 'problemas'],
 });
 const ESTADOS_CORRIO_CON = new Set(['medido', 'sin_perfil', 'sin_archivo', 'no_medido']);
-// un motivo no trae rutas de la máquina a la página: se tapan
-const sinRutas = (x) => String(x == null ? '' : x).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/)»]+){2,}/g, '…').slice(0, 200);
+// un motivo no trae rutas de la máquina a la página (T-578): se tapa cada ruta ABSOLUTA (`/…`, `C:\…`, `~/…`) hasta el cierre
+// de su paréntesis, su `;` o el fin del renglón, con espacios adentro (una carpeta «Nombre Apellido» no deja el apellido).
+// Las rutas del repo (`scripts/x.js`) y las fechas (`12/3/2026`) no son de la máquina y quedan como están
+const sinRutas = (x) => String(x == null ? '' : x)
+  .replace(/(?<![\w.\\/])(?:[A-Za-z]:[\\/]|~[\\/]|\/(?=[^\s/]))[^)»;\n]*/g, '…').slice(0, 200);
 const corto = (x) => (typeof x === 'string' && x.length <= 60 && !/[\\/]/.test(x) ? x : null);
 
 /**

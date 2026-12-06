@@ -439,7 +439,8 @@ ni el «aprobado»: le dice que la corra por la consola Bash de Git (si está) o
 ningún guion comprueba o un guion `.sh` van sólo por la terminal, también desde Bash de Git. La lista de firmas guarda con qué consola se pidió cada
 una, y `owner-next` le da a la coordinadora la terminal en lugar del cuadro cuando el cuadro no firmaría; lo mismo con una
 firma que no se da desde la pestaña de otra sesión. Los salteos con constancia (el del pase adversarial y el de «pruebas
-primero») son la excepción: la coordinadora muestra su cuadro, y con tu click la sesión que lo pidió repite el comando.
+primero») y cerrar una ejecución con un control en rojo son la excepción: la coordinadora muestra su cuadro, y con tu
+click la sesión que lo pidió repite el comando.
 
 **Un solo comando para las tres consolas.** La forma de la terminal es `node "<carpeta personal>/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js" …`,
 con comillas dobles, sin `~`, sin `cd` ni `&&`, y con `--terminal --for-session <sesión>` al final: se pega igual en
@@ -710,6 +711,12 @@ cuando el comando es `git remote set-url origin <url>`, solo y con la dirección
 el click vale para ese comando y esa dirección, una vez. Una sesión de fondo la deja en tu lista: owner-next le da el
 cuadro a la coordinadora, y la sesión repite el comando. Otra forma de cambiar `origin` no se firma: el freno de
 escrituras por consola la frena y dice cómo escribirla.
+
+**Cerrar una ejecución con un control en rojo (`cerrar-la-ejecucion`) va a tu lista como las demás.** La pide el freno
+de la sesión (regla ESC-C3) ante `marker.js clear`, `clear-session` o el paso de la historia a revisión o a terminada,
+escrito a la vista. Con una coordinadora viva, o en una sesión de fondo, queda en tu lista: owner-next le da el cuadro a la
+coordinadora, y con tu click la sesión repite el comando. En Windows
+sigue sólo por tu terminal, como todo escape.
 
 **Cambiar la configuración global de git (`global-git-config`) tampoco se delega.** La pide el freno de la sesión (regla
 GIT-C9) cuando el comando es `git config --global <clave> <valor>` (también `--unset`, `--add` o `git config set --global`),
