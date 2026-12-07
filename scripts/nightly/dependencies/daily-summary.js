@@ -125,9 +125,11 @@ const TOPE_MENSAJE = { lineas: 40, caracteres: 3500 };
 const TOPE_TOTAL = 4000;
 // 320: entra entera la línea de aprendizajes (hasta 314, con su enlace al final) y la de fichas
 const TOPE_RENGLON_COLA = 320;
-const TOPE_RENGLON_SITIO = 600;
-// lo que la cola deja siempre para el cuerpo: si la cola pasa de TOPE_TOTAL - CUERPO_MINIMO, salen renglones de la cola
-const CUERPO_MINIMO = 1000;
+// la línea del sitio entra entera: la dirección y los tres avisos del vocabulario juntos son ~700
+const TOPE_RENGLON_SITIO = 1000;
+// lo que la cola deja siempre para el cuerpo: si la cola pasa de TOPE_TOTAL - CUERPO_MINIMO, salen renglones de la cola.
+// El cuerpo trae la sección de las 08:00 (el vigilante) detrás de la de las 04:00: necesita más lugar que la cola
+const CUERPO_MINIMO = 2200;
 const DIA_MS = 86400000;
 
 class NoSePuede extends Error {}
@@ -681,15 +683,43 @@ function caber(cuerpo, cola, tope) {
   const L = cola.split('\n');
   // sólo el renglón que pasa su tope se toca: los demás quedan como están, con su sangría
   const largo = L.map((l, i) => { const n = i === L.length - 1 ? TOPE_RENGLON_SITIO : TOPE_RENGLON_COLA; return l.length > n ? recortar(l, n) : l; });
-  // una cola que no deja lugar al cuerpo pierde renglones desde arriba, y lo dice; la última (el sitio) nunca sale
+  // una cola que no deja lugar al cuerpo pierde renglones desde arriba, y lo dice; la última (el sitio) nunca sale. Un
+  // renglón sale con los suyos (los que siguen con «· » o «🆕 », como las causas de las ejecuciones), y los renglones en
+  // blanco que separan secciones quedan
   const maximo = TOPE_TOTAL - CUERPO_MINIMO;
   let quitados = 0;
   const conMarca = () => (quitados ? [largo[0], `(+${quitados} renglón(es) de la cola recortados)`, ...largo.slice(1)] : largo).join('\n');
-  while (conMarca().length > maximo && largo.length > 2) { largo.splice(1, 1); quitados += 1; }
+  const esDetalle = (l) => /^(· |🆕 |\s)/u.test(l);
+  while (conMarca().length > maximo) {
+    const i = largo.findIndex((l, k) => k > 0 && k < largo.length - 1 && l.trim() !== '' && !esDetalle(l));
+    if (i < 0) break;
+    let n = 1;
+    while (i + n < largo.length - 1 && esDetalle(largo[i + n])) n += 1;
+    largo.splice(i, n);
+    quitados += n;
+  }
   const colaCorta = conMarca();
   const libre = TOPE_TOTAL - colaCorta.length;
   // acotar necesita lugar para su «…»: un tope que el bloque de ejecuciones dejó en casi nada queda en 10
-  return `${acotar(cuerpo, { lineas: tope.lineas, caracteres: Math.max(10, Math.min(tope.caracteres, libre)) })}${colaCorta}`;
+  const caracteres = Math.max(10, Math.min(tope.caracteres, libre));
+  return `${acotar(primeroLaDeArriba(cuerpo, caracteres), { lineas: tope.lineas, caracteres })}${colaCorta}`;
+}
+
+/**
+ * Un cuerpo de varias secciones (separadas por un renglón en blanco) que no entra pierde renglones desde el final de la
+ * PRIMERA sección, que es la de las 04:00 y ya se leyó: la última, la nueva, queda entera. El título de cada sección
+ * queda, y una marca dice cuántos salieron. Si con eso no alcanza, `acotar` hace el resto.
+ */
+function primeroLaDeArriba(cuerpo, caracteres) {
+  if (cuerpo.length <= caracteres) return cuerpo;
+  const secciones = cuerpo.split('\n\n');
+  if (secciones.length < 2) return cuerpo;
+  const primera = secciones[0].split('\n');
+  const resto = secciones.slice(1).join('\n\n');
+  let quitados = 0;
+  const armar = () => [...primera, ...(quitados ? [`(+${quitados} línea(s) recortadas)`] : [])].join('\n');
+  while (`${armar()}\n\n${resto}`.length > caracteres && primera.length > 1) { primera.pop(); quitados += 1; }
+  return `${armar()}\n\n${resto}`;
 }
 
 /** La sección acotada a su tope; `reserva` (renglones y caracteres) deja lugar a lo que se le agrega después. */
