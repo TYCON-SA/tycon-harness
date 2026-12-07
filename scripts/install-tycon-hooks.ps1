@@ -723,7 +723,7 @@ if ($ReadBatch -and $ReadBatch['statedir'] -and $ReadBatch['statedir'].Rc -eq 0)
 if (-not $StateDir -and -not $ClaudeOff) {
     # sin respuesta de node: la misma regla que tycon-home.js (stateDir), la casa propia (TYCON_HOME absoluta, o ~/.tycon)
     # si existe su carpeta del estado, y si no la de siempre; nunca la de siempre en una máquina mudada, que se retira
-    $ownRoot = if ($env:TYCON_HOME -and [System.IO.Path]::IsPathRooted($env:TYCON_HOME.Trim())) { $env:TYCON_HOME.Trim() } else { Join-Path $HOME '.tycon' }
+    $ownRoot = if ($env:TYCON_HOME -and [System.IO.Path]::IsPathRooted($env:TYCON_HOME.Trim())) { $env:TYCON_HOME.Trim() } else { Join-Path (Get-TyconHome) '.tycon' }
     $ownState = Join-Path $ownRoot 'state'
     $StateDir = if (Test-Path -LiteralPath $ownState -PathType Container) { $ownState } else { Join-Path $ClaudeDir '.tycon-pipeline' }
 }

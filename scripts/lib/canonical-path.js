@@ -833,15 +833,17 @@ function rewriteOldStateMentions({ home, check = false, env = process.env, platf
 }
 
 /**
- * Los archivos de `REWRITABLE` que nombran todavía `~/.claude/.tycon-pipeline` en cualquier forma (`.claude` y el
- * nombre con cualquier separador, sin importar mayúsculas en Windows): la red de texto de antes de sacar el enlace, como
+ * Los archivos de `REWRITABLE` que nombran todavía la carpeta del estado de siempre en cualquier forma (la carpeta de
+ * Claude Code y el nombre, con cualquier separador, sin importar mayúsculas en Windows): la red de texto de antes de sacar el enlace, como
  * la del aplicador de ganchos. Un archivo que no se lee cuenta como que lo nombra. Sólo lee.
  */
 function rawOldStateMentions({ home, env = process.env } = {}) {
   const out = [];
   let entries = [];
   try { entries = require('./legacy-names.js').rerootFiles({ home: home || os.homedir(), env }).filter((x) => REWRITABLE.includes(x.label)); } catch (_) { return ['la lista de archivos (no la pude armar)']; }
-  const re = new RegExp(`\\.claude[\\\\/]+${path.basename(tyconHome().legacyStateDir(home || os.homedir())).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`, process.platform === 'win32' ? 'i' : '');
+  const TH = tyconHome();
+  const esc = (x) => path.basename(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`${esc(TH.claudeDir(home || os.homedir()))}[\\\\/]+${esc(TH.legacyStateDir(home || os.homedir()))}(?![\\w.-])`, process.platform === 'win32' ? 'i' : '');
   for (const e of entries) {
     let text;
     try { text = fs.readFileSync(e.file, 'utf8'); } catch (err) { if (!['ENOENT', 'ENOTDIR'].includes(err && err.code)) out.push(`${e.label} (no se lee)`); continue; }
