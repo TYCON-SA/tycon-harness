@@ -636,8 +636,11 @@ function abiertoDeLaCorrida(dir) {
   if (!h.existe) return uno('No hay informe de hallazgos en esta ejecución', null);
   const lista = rr.abiertos(h.lista);
   if (!lista.length) return uno('Nada abierto en el informe de hallazgos', lista);
-  // cada hallazgo por su resumen, en castellano (la regla y el archivo están en el informe, que el cuadro nombra)
-  return uno(`Sigue abierto: ${lista.map((a) => `${a.resumen ? `«${a.resumen}»` : `${a.regla}${a.file ? ` en ${a.file}` : ''}`}, ${a.bloquea ? 'bloquea' : 'no bloquea'}`).join('; ')}`, lista);
+  // cuántos y cuántos bloquean, primero (lo que el corte del renglón nunca esconde); después cada hallazgo por su resumen
+  // corto, en castellano (la regla y el archivo están en el informe, que el cuadro nombra)
+  const corto = (t) => { const s = String(t).trim(); if (s.length <= 50) return s; const c = s.slice(0, 50); const e = c.lastIndexOf(' '); return e > 20 ? c.slice(0, e) : c; };
+  const bloquean = lista.filter((a) => a.bloquea).length;
+  return uno(`Sigue abierto: ${lista.length} (${bloquean} bloquea${bloquean === 1 ? '' : 'n'}): ${lista.map((a) => `${a.resumen ? `«${corto(a.resumen)}»` : `${a.regla}${a.file ? ` en ${a.file}` : ''}`}, ${a.bloquea ? 'bloquea' : 'no bloquea'}`).join('; ')}`, lista);
 }
 
 // Los topes cuando el que arma el cuadro no los pasa: la lectura de story-gate-io.js, o los de fábrica si no carga
@@ -746,7 +749,31 @@ function delGuardadoAjeno(estado, destino) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(completo, `${lineas.join('\n')}\n`);
   } catch (_) { completo = null; }
-  return { queHace: lineas, completo, completoEnPalabras: completo ? 'el guardado entero, en un archivo de la ejecución' : null, fuente };
+  return { queHace: lineas, queHaceALaVista: resumenDelGuardado(p), completo, completoEnPalabras: completo ? 'el guardado entero, en un archivo de la ejecución' : null, fuente };
+}
+
+/**
+ * Lo que el cuadro dice del guardado ajeno, en dos renglones llanos que siempre entran: qué guarda (el commit y a qué
+ * servidor empuja) y qué corre al guardar (cuántos hooks y cuántos ajustes de la máquina que corren programas). Sale de
+ * lo que se guarda, no del texto del comando: un mensaje de commit largo no esconde un push. Lo entero va al archivo.
+ */
+function resumenDelGuardado(p) {
+  const servidor = (url) => {
+    const u = String(url || '');
+    const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/:]+)/i.exec(u) || /^(?:[^@/]+@)?([^:/]+):/.exec(u);
+    return m ? m[1] : null;
+  };
+  const carpeta = path.basename(String(p.repo || '')) || 'el repo';
+  // lo que sale de la máquina va primero: el corte del renglón no lo esconde
+  const ordenados = [...(p.guarda || [])].sort((a, b) => (a.tipo === 'commit' ? 1 : 0) - (b.tipo === 'commit' ? 1 : 0));
+  const guarda = ordenados.map((g) => (g.tipo === 'commit'
+    ? `un commit en ${carpeta}, rama ${p.rama}, con ${(g.archivos || []).length} archivo(s)${g.todos ? ' (todos los que tienen cambios)' : ''}`
+    : `empuja ${(g.commits || []).length} commit(s) ${servidor(g.url) ? `al servidor ${servidor(g.url)}` : `a ${g.remoto || 'otro repo'}`}, rama ${g.rama}`));
+  const hooks = (p.hooks || []).length;
+  const ajustes = (p.configuracion || []).length;
+  const corre = `${hooks ? `corren ${hooks} hook(s) de la máquina` : 'no corre ningún hook'}${ajustes ? ` y ${ajustes} ajuste(s) de la máquina que corren programas` : ''}`;
+  const primero = guarda.join('; ') || 'nada que guardar';
+  return [`${primero.charAt(0).toUpperCase()}${primero.slice(1)}`, `Al guardar ${corre}`];
 }
 
 /**

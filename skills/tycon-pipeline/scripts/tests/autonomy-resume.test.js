@@ -695,7 +695,8 @@ test('T16 DetencionVieja_SinHora_SePideYSeRetoma @story-8.298 @ac-12', (t) => {
   const f = frenoDeFondo(c, CMD);
   assert.strictEqual(f.decision, 'deny', JSON.stringify(f));
   assert.ok(f.cuadro, f.texto);
-  assert.match(f.cuadro.pregunta, /detenida antes de que se anotara la hora/);
+  // T-615: el cuadro resume; la línea de la detención vieja, entera en el detalle
+  assert.ok(f.cuadro.detalle.some((l) => /detenida antes de que se anotara la hora/.test(l)), JSON.stringify(f.cuadro.detalle));
   assert.match(f.cuadro.pregunta, /la vuelta no resolvió ninguno de los fallos de la anterior/);
   assert.strictEqual(filas(c).length, 1, 'la negativa anota el renglón');
   const r = marker(c, ['resume-autonomy'], { ventana: { via: 'click' } });

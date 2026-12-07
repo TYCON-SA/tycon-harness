@@ -1619,7 +1619,7 @@ test('Presencia_ClickEnUnCuadro_CuentaComoPresente — cualquier respuesta real 
 // fuente: renglones largos, nombres de archivo, códigos de regla, comandos, la explicación de un cambio de control con
 // varias vueltas. La pregunta (sin su sello) entra en 600 letras y no nombra archivos ni códigos de regla; lo entero va
 // al detalle. Sin excepciones: el guardado ajeno y los cuadros del click del dueño también.
-const NOMBRE_DE_ARCHIVO_A_LA_VISTA = /(?<![\p{L}\p{N}_@/.-])(?:[\p{L}\p{N}_.-]+\/)*[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?![\p{L}\p{N}_])/u;
+const NOMBRE_DE_ARCHIVO_A_LA_VISTA = /(?<![\p{L}\p{N}_@/.-])(?:[\p{L}\p{N}_.-]+\/)*\.?[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?![\p{L}\p{N}_])/u;
 const CODIGO_A_LA_VISTA = /(?<![\p{L}\p{N}_-])[A-Z]{2,8}(?:-[A-Z]{1,8})?-[A-Z]\d{1,3}[a-z]?(?![\p{L}\p{N}_])/u;
 const largoDe = (n, tema) => Array.from({ length: n }, (_, i) => `${tema} ${i + 1} sigue explicando con más palabras`).join(', ');
 const PEOR = {
@@ -1627,6 +1627,7 @@ const PEOR = {
     `corre node scripts/ci/run-base-controls.sh approve --root /Users/x/repo --base abc y ${largoDe(6, 'el paso')}`,
     `el freno GIT-C7 y la regla PIPE-C8 cambian en skills/tycon-pipeline/scripts/on-pre-commit.js; ${largoDe(5, 'el detalle')}`,
     'una tercera línea que también nombra harness.js',
+    'y la configuración de .mcp.json y .eslintrc.json',
   ],
   nota: `nota con scripts/lib/owner-window.js y ${largoDe(3, 'la nota')}`,
   archivos: ['scripts/ci/run-base-controls.sh', 'scripts/lib/owner-approvals.js', 'guides/owner-signatures.md'],
@@ -1641,7 +1642,14 @@ const EXPLICA_PEOR = { cambia: `scripts/ci/run-base-controls.sh lee la declaraci
   riesgo: `bajo; ${largoDe(5, 'el riesgo')}`, reemplazadas: 10, historial: '/Users/x/.tycon/state/firmas/explicaciones-0123456789abcdef.md', altoAntes: true };
 
 test('OwnerApprovals_EveryBox_PlainAndShort @T-615 — cada firma del catálogo, en su peor caso: 600 letras sin el sello, sin archivos ni códigos de regla', () => {
-  const firmas = require('../lib/signatures.js').SIGNATURES.filter((s) => !s.retired);
+  // la única excepción, con su motivo: la sentencia contra producción se ve entera y tal cual, aunque pase el tope
+  assert.deepStrictEqual([...oa.FIRMAS_QUE_SE_VEN_ENTERAS.keys()], ['production-query']);
+  assert.match(oa.FIRMAS_QUE_SE_VEN_ENTERAS.get('production-query'), /corre en producción/);
+  const sentencia = `SELECT * FROM tabla_${'x'.repeat(700)} WHERE id = 1`;
+  const prod = oa.cuadroDe({ firma: 'production-query', destino: 'ses-a', que: 'correr una sentencia en producción', queHace: [sentencia], todoQueHace: true, siSaleMal: 'x', huella: 'h', clickDelDueno: true, descripciones: ['se corre', 'no se corre nada'] });
+  assert.ok(prod.pregunta.includes(sentencia), 'la sentencia, entera y tal cual');
+  assert.strictEqual(prod.pasaElTope, true);
+  const firmas = require('../lib/signatures.js').SIGNATURES.filter((s) => !s.retired && !oa.FIRMAS_QUE_SE_VEN_ENTERAS.has(s.id));
   assert.ok(firmas.length > 40, `el catálogo trae ${firmas.length} firmas`);
   const malas = [];
   for (const s of firmas) {

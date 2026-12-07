@@ -81,7 +81,7 @@ function partes(marker, { casa, sesion } = {}) {
   const lineas = [`Motivo: ${d.reason}`, d.at ? `Hora: ${horaCorta(d.at)}` : 'Hora: detenida antes de que se anotara la hora', ...vistos.map((f) => `Fallo: ${f}`)];
   if (d.failures.length > vistos.length) lineas.push(`y ${d.failures.length - vistos.length} más`);
   const deQuien = marker.storyId ? `de la historia ${marker.storyId}` : `de la sesión ${nombreDe(casa, sesion || marker.sessionId)}`;
-  return { que: `que la ejecución ${deQuien} vuelva al modo autónomo, con las vueltas en cero`, queHace: lineas, todoQueHace: true,
+  return { que: `que la ejecución ${deQuien} vuelva al modo autónomo, con las vueltas en cero`, queHace: lineas,
     fuente: `${d.reason}\n${d.failures.join('\n')}\n${d.at || ''}` };
 }
 

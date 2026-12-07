@@ -261,7 +261,7 @@ test('SignatureQuestion_WaiversAndExtraRound_FromTheirSource (T37)', (t) => {
   // la vuelta extra: la vuelta, lo abierto del informe y su nota, con ella y sin ella
   const extra = () => conFirma('extra-round')(c, `node ${PIPELINE} smart-reloop --iter 3 --extra-round`).pregunta;
   // 8.275: dos renglones, la vuelta con lo abierto y la nota
-  assert.match(extra(), /Qué hace: Vuelta 3 de revisores: Sigue abierto: «secreto en el código 1», bloquea; .* · Sin nota de repensar de la vuelta 3\./);
+  assert.match(extra(), /Qué hace: Vuelta 3 de revisores: Sigue abierto: 6 \(6 bloquean\): «secreto en el código 1», bloquea.* · Sin nota de repensar de la vuelta 3\./);
   assert.ok(extra().includes('Completo en: la carpeta de la ejecución.'), extra());
   const nota = path.join(c.runDir, 'rethink', 'iter-3.json');
   fs.mkdirSync(path.dirname(nota), { recursive: true });
@@ -1100,7 +1100,7 @@ test('SignatureQuestion_ExtraRound_NamesRoundOpenAndItsNote (T8) @story-8.267 @a
   const [vuelta, deLaNota] = queHace.split(' · ');
   // un tramo por hallazgo abierto, en un renglón: la nota tiene que entrar
   // T-615: cada hallazgo por su resumen, sin el código de la regla ni el archivo (están en el informe)
-  assert.strictEqual(vuelta, 'Vuelta 4 de revisores: Sigue abierto: «secreto», bloquea; «falta una prueba», no bloquea', q.pregunta);
+  assert.strictEqual(vuelta, 'Vuelta 4 de revisores: Sigue abierto: 2 (1 bloquea): «secreto», bloquea; «falta una prueba», no bloquea', q.pregunta);
   assert.strictEqual(deLaNota, 'Nota de la vuelta 4: Se repitió: vuelve el mismo hallazgo; Cambia: se parte el archivo; Cambia la historia: ninguno', q.pregunta);
   assert.doesNotMatch(queHace, /arreglado/, 'lo arreglado no sigue abierto');
   // lo abierto va en la fuente: si cambia después del cuadro, el sello cambia y el click no vale
@@ -1488,10 +1488,10 @@ test('SignatureQuestion_OverCap_GivenWithLine (T11) @story-8.275 @ac-12', (t) =>
   for (const [firma, cmd] of Object.entries(casos)) {
     const real = conFirma(firma)(c, cmd);
     assert.ok(real.pregunta, `${firma}: ${real.error}`);
-    // T-615: todo cuadro real se achica hasta entrar; el renglón del tope queda para lo que igual no entra (acá, el sello
-    // de una sesión con un id larguísimo)
-    assert.strictEqual(real.pasaElTope, false, `${firma}: ${real.pregunta.length}`);
-    const q = oa.cuadroDe({ firma, destino: `ses-${'x'.repeat(700)}`, que: 'aprobar esto', queHace: ['uno'], siSaleMal: 'se revierte', huella: 'ab12cd34' });
+    // T-615: los cuadros reales se achican hasta entrar, salvo los criterios de una exención, que no dejan el cuadro (son lo
+    // que se aprueba): 60 salteados no entran. Para el de datos, el renglón del tope se prueba con un sello larguísimo
+    if (firma !== 'runtime-waiver') assert.strictEqual(real.pasaElTope, false, `${firma}: ${real.pregunta.length}`);
+    const q = firma === 'runtime-waiver' ? real : oa.cuadroDe({ firma, destino: `ses-${'x'.repeat(700)}`, que: 'aprobar esto', queHace: ['uno'], siSaleMal: 'se revierte', huella: 'ab12cd34' });
     assert.strictEqual(q.pasaElTope, true, `${firma}: ${q.pregunta.length}`);
     const linea = oa.renglonDelTope(q);
     assert.strictEqual(linea, `Este cuadro pasa el tope del teléfono (${q.pregunta.length} de ${oa.LARGO_EN_TELEFONO} letras): leelo en la máquina si no se ve entero.`);
