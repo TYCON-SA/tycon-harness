@@ -343,6 +343,34 @@ function arbolDelCommit(repo, ref) {
   }
 }
 
+/**
+ * Los archivos sin seguir de ahora que explican la diferencia entre la foto (`arbol`) y lo que sale (`otro`): si la
+ * foto sin ellos es `otro`, sus rutas; si no (o no hay ninguno), una lista vacía. La foto toma todo lo del disco que no
+ * está ignorado, así que un archivo que nadie va a commitear (el tablero de otra herramienta) la separa del remoto.
+ * Quien llama decide qué hacer: esto no dice si el archivo va o no en el pedido. `{ rutas }` o `{ error }`.
+ */
+function sinSeguirQueSeparan(repo, arbol, otro) {
+  const sin = git(repo, ['ls-files', '-z', '--others', '--exclude-standard']);
+  if (!sin.ok) return { error: `no pude listar los archivos sin seguimiento (${sin.err})` };
+  const rutas = sin.crudo.split('\0').filter(Boolean);
+  if (!rutas.length) return { rutas: [] };
+  const gitDir = git(repo, ['rev-parse', '--absolute-git-dir']);
+  if (!gitDir.ok) return { error: gitDir.err || 'no es un repo de git' };
+  const indice = path.join(gitDir.out, `save-ok-sueltos-${process.pid}-${Date.now()}`);
+  try {
+    const env = { GIT_INDEX_FILE: indice };
+    const r = git(repo, ['read-tree', arbol], env);
+    if (!r.ok) return { error: `git read-tree: ${r.err}` };
+    const rm = git(repo, ['update-index', '--force-remove', '-z', '--stdin'], env, rutas.map((f) => `${f}\0`).join(''));
+    if (!rm.ok) return { error: `git update-index: ${rm.err}` };
+    const w = git(repo, ['write-tree'], env);
+    if (!w.ok) return { error: `git write-tree: ${w.err}` };
+    return { rutas: w.out === otro ? rutas : [] };
+  } finally {
+    try { fs.unlinkSync(indice); } catch (_) { /* no llegó a existir */ }
+  }
+}
+
 // lo que puede tardar la lectura de la punta en el remoto antes de darla por perdida
 const PUNTA_MS = Number(process.env.TYCON_SAVE_REMOTE_MS) > 0 ? Number(process.env.TYCON_SAVE_REMOTE_MS) : 15000;
 
@@ -853,4 +881,4 @@ function evidenciaDelPedido({ marker = {}, findings = null } = {}) {
   return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos} · Riesgo: ${riesgo}`;
 }
 
-module.exports = { FIRMA: 'save', raizDe, tieneCambios, esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
+module.exports = { FIRMA: 'save', raizDe, tieneCambios, esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
