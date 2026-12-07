@@ -700,13 +700,13 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
     if (quien.status) return rechazar(quien.status, quien.status === 401 ? 'clave_desconocida' : 'sin_permiso', quien.motivo);
     if ((enVueloPorDireccion.get(de) || 0) >= TOPES.sinAutenticarPorDireccion) return demasiados('demasiados pedidos sin autenticar en vuelo desde esta dirección');
     // (2) un cuerpo declarado de más, sin leerlo
-    const grande = () => contestar(413, { ok: false, codigo: 'grande', motivo: texto('es', 'tablero.grande', { kb: Math.round(TOPES.bytesAutenticada / 1024) }) });
+    const grande = () => contestar(413, { ok: false, codigo: 'grande', motivo: texto('es', 'tablero.grande', { kb: Math.round(TOPES.bytesTablero / 1024) }) });
     const declarado = Number(req.headers['content-length']);
-    if (Number.isFinite(declarado) && declarado > TOPES.bytesAutenticada) return grande();
+    if (Number.isFinite(declarado) && declarado > TOPES.bytesTablero) return grande();
     // (3) el cuerpo con su tope, la hora y la firma
     enVueloPorDireccion.set(de, (enVueloPorDireccion.get(de) || 0) + 1);
     let leido;
-    try { leido = await leerCuerpoDelTablero(req, TOPES.bytesAutenticada); } finally {
+    try { leido = await leerCuerpoDelTablero(req, TOPES.bytesTablero); } finally {
       const n = (enVueloPorDireccion.get(de) || 1) - 1;
       if (n > 0) enVueloPorDireccion.set(de, n); else enVueloPorDireccion.delete(de);
     }
