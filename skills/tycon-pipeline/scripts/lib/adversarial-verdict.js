@@ -212,6 +212,10 @@ function motivoDeLente(l, { detalle, resultado, repo, desde }) {
     try { piso = fs.statSync(resultado).mtimeMs - VENTANA_SIN_LANZAMIENTO_MS; } catch (_) { piso = NaN; }
   }
   if (Number.isFinite(piso) && st.mtimeMs < piso) return 'la prueba es de un pase anterior';
+  // una lente repetida (juntarRepeticion) comparte el lanzamiento con su primer intento: su prueba tiene que ser
+  // posterior al resultado de ese intento, o vale la que dejó el cazador que se cortó
+  const repetida = Date.parse(l.prueba_desde);
+  if (Number.isFinite(repetida) && st.mtimeMs < repetida) return 'la prueba es del primer intento, no de la repetición';
   return null;
 }
 
@@ -409,8 +413,11 @@ const sumar = (a, b, k) => (Number(a[k]) || 0) + (Number(b[k]) || 0);
  * congelado (los mismos `sellos` y la misma base): una lente medida sobre otro árbol no vale para éste. Una lente que el
  * pase ya había medido no se repite: sería pagarla dos veces, y no se sabría cuál vale. Después se comprueba en disco
  * como cualquier resultado (comprobarLentes), con la ruta del resultado juntado.
+ * `previoEscrito` (ms): cuándo se escribió el resultado del pase. La repetición no relanza el pase, así que el piso del
+ * lanzamiento (`desde`) no separa las dos vueltas: cada lente repetida lleva `prueba_desde` con esa hora, y su prueba
+ * tiene que ser posterior. Si no, valdría el `COMO-SE-CORRIO.txt` que dejó el cazador cortado del primer intento.
  */
-function juntarRepeticion(previo, parte, { resultado, repo, desde } = {}) {
+function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito } = {}) {
   const esObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
   if (!esObj(previo) || !Array.isArray(previo.lentes)) return { error: 'el pase anterior no trae `lentes`' };
   if (!esObj(parte) || !Array.isArray(parte.lentes)) return { error: 'la repetición no trae `lentes`' };
@@ -420,7 +427,12 @@ function juntarRepeticion(previo, parte, { resultado, repo, desde } = {}) {
   if (!mismo(previo.base_del_pase, parte.base_del_pase)) return { error: 'la repetición no es contra la misma base: relanzá el pase entero' };
   const yaMedidas = solo.filter((k) => previo.lentes.some((l) => l && l.lens === k && l.estado === 'medida'));
   if (yaMedidas.length) return { error: `el pase ya había medido ${yaMedidas.join(', ')}: se repite sólo lo que quedó sin medir` };
-  const deLaParte = (k) => parte.lentes.find((l) => l && l.lens === k) || { lens: k, estado: 'sin-medir', count: 0, motivo: 'la repetición no la trae' };
+  const piso = Number.isFinite(previoEscrito) ? new Date(previoEscrito).toISOString() : null;
+  const deLaParte = (k) => {
+    const l = parte.lentes.find((x) => x && x.lens === k);
+    if (!l) return { lens: k, estado: 'sin-medir', count: 0, motivo: 'la repetición no la trae' };
+    return piso ? { ...l, prueba_desde: piso } : l;
+  };
   const lentes = [
     ...previo.lentes.filter((l) => l && !solo.includes(l.lens)),
     ...solo.map(deLaParte),
@@ -471,7 +483,10 @@ if (require.main === module && process.argv[2] === 'juntar') {
   }
   const leer = (f) => { try { return JSON.parse(fs.readFileSync(path.resolve(f), 'utf8')); } catch (e) { process.stderr.write(`adversarial-verdict: no pude leer ${f} como JSON (${String(e.message).split('\n')[0]})\n`); return process.exit(2); } };
   const out = path.resolve(argv[io + 1]);
-  const r = juntarRepeticion(leer(argv[1]), leer(argv[2]), { resultado: out, repo: process.cwd() });
+  // la hora del resultado del pase, antes de escribir encima (`--out` suele ser el mismo archivo)
+  let previoEscrito;
+  try { previoEscrito = fs.statSync(path.resolve(argv[1])).mtimeMs; } catch (_) { previoEscrito = undefined; }
+  const r = juntarRepeticion(leer(argv[1]), leer(argv[2]), { resultado: out, repo: process.cwd(), previoEscrito });
   if (r.error) { process.stderr.write(`adversarial-verdict: ${r.error} — no escribí nada\n`); process.exit(2); }
   try { fs.writeFileSync(out, `${JSON.stringify(r.obj, null, 1)}\n`); } catch (e) {
     process.stderr.write(`adversarial-verdict: no pude escribir ${out} (${e.code || e.message})\n`);
