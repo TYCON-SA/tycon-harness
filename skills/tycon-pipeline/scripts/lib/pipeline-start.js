@@ -244,7 +244,8 @@ function copiaPropiaDelArranque({ storyId, storyPath, repo }) {
     if (plan.base.startsWith('origin/')) pasos.push(`«git -C "${raiz}" fetch origin ${plan.base.slice('origin/'.length)}»`);
     pasos.push(`«git -C "${raiz}" worktree add --no-track -b "wt/${nombre}" "${wt}" ${plan.base}»`);
     if (plan.copiar) pasos.push(`«mkdir -p "${path.dirname(path.join(wt, plan.rel))}"»`);
-    if (plan.copiar) pasos.push(`«cp "${plan.abs}" "${path.join(wt, plan.rel)}"» (la historia no está commiteada igual en ${plan.base}: se copia, y se commitea en el worktree)`);
+    if (plan.copiar) pasos.push(`«rm -f "${path.join(wt, plan.rel)}"»`);
+    if (plan.copiar) pasos.push(`«cp "${plan.abs}" "${path.join(wt, plan.rel)}"» (la historia no está commiteada igual en ${plan.base} según lo último que trajiste de origin: se copia, y se commitea en el worktree; si después del fetch ya está igual ahí, salteá el rm y el cp)`);
     pasos.push(`«${process.execPath} ${path.join(estadoPipeline.SCRIPTS_DIR, 'pipeline.js')} start --story "${plan.dentro ? path.join(wt, plan.rel) : plan.abs}" --repo "${wt}"»`);
     return { pause: { id: 'PIPE-C11-shared-copy', detail: `${raiz} es la copia compartida del repo: es la carpeta principal y de `
       + `ella cuelgan ${compartida.worktrees} worktree(s) de trabajo, y una historia no arranca ahí. ${motivo} `
@@ -314,13 +315,18 @@ function copiaPropiaDelArranque({ storyId, storyPath, repo }) {
     try { igualEnCopia = fs.readFileSync(destino, 'utf8').trim() === fs.readFileSync(abs, 'utf8').trim(); } catch (_) { igualEnCopia = false; }
     if (!igualEnCopia) {
       fs.mkdirSync(path.dirname(destino), { recursive: true });
-      try { if (fs.lstatSync(destino).isSymbolicLink()) fs.unlinkSync(destino); } catch (_) { /* no existe */ }
-      fs.copyFileSync(abs, destino);
-      copiada = `la historia ${rel} no estaba commiteada en ${baseLabel}: la copié a la copia propia (commiteala ahí); la de la copia compartida quedó, sacala si era tuya`;
+      let enlace = null;
+      try { if (fs.lstatSync(destino).isSymbolicLink()) fs.unlinkSync(destino); } catch (e) { if (e.code !== 'ENOENT') enlace = e; }
+      if (enlace) {
+        copiada = `la historia ${rel} no estaba commiteada en ${baseLabel} y no pude reemplazar el enlace ${destino} (${enlace.code || enlace.message}): copiala a mano a la copia propia antes de seguir`;
+      } else {
+        fs.copyFileSync(abs, destino);
+        copiada = `la historia ${rel} no estaba commiteada en ${baseLabel}: la copié a la copia propia (commiteala ahí); la de la copia compartida quedó, sacala si era tuya`;
+      }
     }
   }
   return { copy, baseLabel, because, rule: regla, storyInCopy: dentro ? path.join(copy.path, rel) : abs, ...avisoYa,
-    ...(copiada ? { warning: [avisoYa.warning, copiada].filter(Boolean).join('; ') } : {}) };
+    ...(copiada ? { copied: copiada } : {}) };
 }
 
 // De dónde nace a mano la copia propia en la copia compartida (la pausa de PIPE-C11): la rama principal del remoto si
@@ -367,7 +373,9 @@ function copiaYaAbierta({ storyId, storyPath, raiz, main, sib }) {
   if (dir === real(raiz) || sib.mainOf(dir) !== main) return null;
   const abs = real(path.resolve(storyPath));
   const storyInCopy = abs.startsWith(real(raiz) + path.sep) ? path.join(dir, path.relative(real(raiz), abs)) : abs;
-  if (typeof m.storyPath === 'string' && path.resolve(m.storyPath) !== storyInCopy && real(m.storyPath) !== real(storyInCopy)) return null;
+  if (typeof m.storyPath === 'string' && path.resolve(m.storyPath) !== storyInCopy && real(m.storyPath) !== real(storyInCopy)) {
+    return { warning: `no puedo seguir en la copia ${dir}: su ejecución es de la historia en ${m.storyPath}, no en ${storyInCopy}; abro otra y esa queda abandonada` };
+  }
   const rama = sib.gitIn(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
   if (rama.code !== 0 || !fs.existsSync(storyInCopy)) {
     return { warning: `no puedo seguir en la copia ${dir} (${rama.code !== 0 ? rama.err : 'no tiene la historia'}): abro otra y esa queda abandonada` };
@@ -509,6 +517,7 @@ function computeStart(args) {
   if (!pauses.length && !args.inOwnCopy) {
     const cp = copiaPropiaDelArranque({ storyId, storyPath, repo });
     if (cp.warning) warnings.push(cp.warning);
+    if (cp.copied) warnings.push(cp.copied);
     if (cp.pause) {
       return { ready: false, story_id: storyId, pauses: [cp.pause], actions_done: actions, ...(warnings.length ? { warnings } : {}), note: 'NADA mutado: no creé una copia ni escribí el marcador. Resolvé la pausa y re-corré start.' };
     }

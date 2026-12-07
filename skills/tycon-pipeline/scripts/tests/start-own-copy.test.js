@@ -297,6 +297,19 @@ test('SC8 Start_RepeatedFromCheckout_ReusesItsCopy @story-8.292 @ac-2', () => {
   fs.writeFileSync(path.join(stateDir(L.home), 'active', `${SID}.json`), '{roto');
   const tres = start(L, story, d).json;
   assert.ok((tres.warnings || []).some((w) => /no pude leer el marcador de esta sesión/.test(w)), JSON.stringify(tres.warnings));
+  // la copia ya abierta es de la misma historia por número pero de otra ruta: no se sigue en ella, y lo dice
+  // 🔴 mutación: comparar sólo el número de la historia
+  const L2 = laboratorio();
+  const d2 = producto(L2);
+  const story2 = path.join(d2, 'specs', 'story-1-1.md');
+  otraViva(L2.home, d2);
+  const a2 = start(L2, story2, d2).json;
+  const mk = path.join(stateDir(L2.home), 'active', `${SID}.json`);
+  const m2 = JSON.parse(fs.readFileSync(mk, 'utf8'));
+  m2.storyPath = path.join(a2.work_copy.path, 'specs', 'viejas', 'story-1-1.md');
+  fs.writeFileSync(mk, JSON.stringify(m2));
+  const b2 = start(L2, story2, d2).json;
+  assert.ok((b2.warnings || []).some((w) => /su ejecución es de la historia en .*queda abandonada/.test(w)), JSON.stringify(b2.warnings));
 });
 
 test('SC9 Start_OneSourceUnreadable_SaysSo @story-8.292 @ac-6', { skip: process.getuid && process.getuid() === 0 ? 'como root se lee todo' : false }, () => {
@@ -377,6 +390,8 @@ test('SC10 Start_InSharedCopy_OpensOwnCopyOrPausesWithTheStep @T-606', () => {
   fs.appendFileSync(path.join(h6, 'specs', 'story-1-1.md'), '\nun cambio sin commitear\n');
   const p6 = (start(L6, path.join(h6, 'specs', 'story-1-1.md'), h6).json.pauses || []).find((x) => x.id === 'PIPE-C11-shared-copy');
   assert.ok(p6 && /«cp "[^"]+" "[^"]+story-1-1\.md"»/.test(p6.detail), JSON.stringify(p6));
+  // 🔴 mutación: sacar el mkdir o el rm -f del paso a mano
+  assert.match(p6.detail, /«mkdir -p "[^"]+specs"».*«rm -f "[^"]+story-1-1\.md"».*«cp /);
   // (d) los worktrees que el arnés cuelga solo (uno suelto) no vuelven compartida la copia de un dev: como hoy
   const L4 = laboratorio();
   const d4 = producto(L4);
