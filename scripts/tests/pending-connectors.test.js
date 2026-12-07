@@ -174,7 +174,8 @@ test('T7 Ado_CrearListarCerrar', async () => {
   assert.deepStrictEqual([w.proyecto, w.tipo, w.titulo, w.tags], ['Producto', 'Task', 'DEF-12 · El lector de fotos no avisa si el archivo está roto', 'pendiente/deuda']);
   // la descripción va por archivo: az no la lee como opción ni la consola la parte
   const crear = llamadasAz(m).find(([p]) => p === 'crear')[1];
-  assert.ok(crear.args.includes('https://dev.azure.com/acme'), JSON.stringify(crear.args));
+  // la organización, como el argumento entero de --organization (no como un pedazo de un texto)
+  assert.strictEqual(crear.args[crear.args.indexOf('--organization') + 1], 'https://dev.azure.com/acme', JSON.stringify(crear.args));
   assert.match(Object.values(crear.archivos).join('\n'), /Se vio el 6\/12\.[\s\S]*Historia: 9\.4/);
   const otra = await m.run('pending.create', { kind: 'propuesta-guia', key: 'guia-3', title: 'Guía de los pendientes en Azure DevOps' });
   const l = await m.run('pending.list', {});
