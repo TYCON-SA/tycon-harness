@@ -292,7 +292,7 @@ test('T11 OwnerWait_SesionSiguio_AvisaUnaVez @story-8.202 @ac-7', () => {
 
 // 🔴 Falla con: owner-wait termina (y despierta a la coordinadora, que lo relanza) con una novedad que no pide nada, como
 // «siguió», o se traga esa línea en vez de darla con la próxima que sí pide algo (fila 83 b)
-test('T11b OwnerWait_SiguioNoDespierta_SaleConLaProxima — lo que no pide acción queda para la próxima novedad', () => {
+test('T11b OwnerWait_SiguioNoDespierta_SaleConLaProxima — lo que no pide acción queda para la próxima novedad', async () => {
   const t = toy();
   claudeFile(t, OTRA, 'hora-mensajes', { status: 'waiting' });
   claudeFile(t, 'tercera-3', 'tercera', { status: 'waiting' });
@@ -318,7 +318,7 @@ test('T11b OwnerWait_SiguioNoDespierta_SaleConLaProxima — lo que no pide acci�
   vuelta(t2);
   stateFile(t2, OTRA, { permission: null, waitingForOwner: false, waitingFor: null });
   claudeFile(t2, 'tercera-3', 'tercera', { status: 'waiting', dead: true });
-  const fin = C.ownerWait({ ...t2.opts, sessionId: COORD, env: { TYCON_OWNER_WAIT_POLL_MS: '1' } });
+  const fin = await C.ownerWait({ ...t2.opts, sessionId: COORD, env: { TYCON_OWNER_WAIT_POLL_MS: '1' } });
   assert.deepStrictEqual(fin.text.split('\n').sort(), ['hora-mensajes siguió: el permiso ya no está abierto', 'tercera se cerró con un permiso abierto']);
 });
 
