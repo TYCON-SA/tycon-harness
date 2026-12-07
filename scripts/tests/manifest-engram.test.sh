@@ -673,6 +673,22 @@ rebuild
   && ok "8.131 T1 Rebuild_NoIndex_DeclaresEveryChunk: 5 entradas, escrito como engram (sin salto final) y nada stageado" \
   || no "8.131 T1 Rebuild_NoIndex_DeclaresEveryChunk: rc=$RC · ids=[$(ids_indice 2>/dev/null)] · stageado=[$(git -C "$R" diff --cached --name-only)] · $ERR"
 
+# ---------------------------------------------------------------- #2289 H1. Rebuild_LocalIndex_IsVersion2
+# engram 3.7 se niega a importar con un índice en versión 1 si ya hay sesiones con dueño. El local nace en 2; el que
+# está en 1 sube a 2 aunque no haya chunks nuevos, sin stagear; el que ya está en 2 no se reescribe.
+version_indice(){ node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version))' "$R/.engram/manifest.json"; }
+V_NUEVO="$(version_indice)"
+repo_local v1aa v2bb
+indice 'v1aa|t|2026-01-01T00:00:00Z' 'v2bb|t|2026-01-02T00:00:00Z'
+rebuild
+V_SUBIDO="$(version_indice)"; IDS_SUBIDO="$(ids_indice)"; STAGE_SUBIDO="$(git -C "$R" diff --cached --name-only)"
+MTIME_V2="$(node -e 'process.stdout.write(String(require("fs").statSync(process.argv[1]).mtimeMs))' "$R/.engram/manifest.json")"
+sleep 0.05; rebuild
+[ "$V_NUEVO" = "2" ] && [ "$V_SUBIDO" = "2" ] && [ "$IDS_SUBIDO" = "v1aa,v2bb" ] && [ -z "$STAGE_SUBIDO" ] \
+  && [ "$(node -e 'process.stdout.write(String(require("fs").statSync(process.argv[1]).mtimeMs))' "$R/.engram/manifest.json")" = "$MTIME_V2" ] \
+  && ok "#2289 H1 Rebuild_LocalIndex_IsVersion2: nace en 2, el de 1 sube a 2 sin chunks nuevos ni stage, y el de 2 queda sin tocar" \
+  || no "#2289 H1 Rebuild_LocalIndex_IsVersion2: nuevo=$V_NUEVO · subido=$V_SUBIDO · ids=[$IDS_SUBIDO] · stageado=[$STAGE_SUBIDO] · $ERR"
+
 chunk_fechado(){  # $1 id · $2 updated_at de su observación (texto tal cual) · $3 sync_id — un chunk con fecha adentro
   node -e 'process.stdout.write(JSON.stringify({sessions:null,observations:[{sync_id:process.argv[2],title:"t",content:"c "+process.argv[1],created_at:process.argv[1],updated_at:process.argv[1]}],prompts:null})+"\n")' \
     "$2" "${3:-obs-$1}" | gzip -c > "$R/.engram/chunks/$1.jsonl.gz"
@@ -803,10 +819,11 @@ if [ -n "$ENGRAM_REAL" ]; then
   N8="$(ls "$R/.engram/chunks" 2>/dev/null | grep -c '\.jsonl\.gz$')"
   cp "$R/.engram/manifest.json" "$BASE8/original.json" 2>/dev/null
   (cd "$R" && ENGRAM_DATA_DIR="$BASE8/a" "$ENGRAM_REAL" sync --import >/dev/null 2>&1)
-  OBS_A="$(cd "$R" && ENGRAM_DATA_DIR="$BASE8/a" "$ENGRAM_REAL" stats 2>/dev/null | awk '/Observations:/{print $2}')"
+  # engram 3.7 cuenta por proyecto: sin --project, stats da 0 aunque la memoria haya entrado
+  OBS_A="$(cd "$R" && ENGRAM_DATA_DIR="$BASE8/a" "$ENGRAM_REAL" stats --project p8 2>/dev/null | awk '/Observations:/{print $2}')"
   rm -f "$R/.engram/manifest.json"; (cd "$R" && node "$LIB" rebuild --repo "$R" >/dev/null 2>&1)
   (cd "$R" && ENGRAM_DATA_DIR="$BASE8/b" "$ENGRAM_REAL" sync --import >/dev/null 2>&1)
-  OBS_B="$(cd "$R" && ENGRAM_DATA_DIR="$BASE8/b" "$ENGRAM_REAL" stats 2>/dev/null | awk '/Observations:/{print $2}')"
+  OBS_B="$(cd "$R" && ENGRAM_DATA_DIR="$BASE8/b" "$ENGRAM_REAL" stats --project p8 2>/dev/null | awk '/Observations:/{print $2}')"
   [ "${N8:-0}" -ge 2 ] && [ -n "$OBS_A" ] && [ "$OBS_A" = "$OBS_B" ] && [ "$OBS_A" -ge 2 ] \
     && ok "8.131 T8 Import_RebuiltIndex_SameAsOriginal: con el engram de verdad, el índice rehecho importa lo mismo ($OBS_A observaciones de $N8 chunks)" \
     || no "8.131 T8 Import_RebuiltIndex_SameAsOriginal: chunks=$N8 · observaciones con el original=$OBS_A · con el rehecho=$OBS_B"
@@ -1031,7 +1048,7 @@ EN_COMMITS="$(git -C "$R" log --name-only --format= main..loc1 main..loc2 | grep
 git -C "$R" merge-tree --write-tree loc1 loc2 >"$TMP/mt-loc" 2>&1; RC_LOC=$?
 git -C "$R" checkout -q loc1 && git -C "$R" merge -q --no-edit loc2 >/dev/null 2>&1; RC_MERGE=$?
 node "$LIB" rebuild --repo "$R" >/dev/null 2>&1
-VALIDO="$(node -e 'try{const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(m.version===1&&Array.isArray(m.chunks)?"si":"no")}catch(e){process.stdout.write("no")}' "$R/.engram/manifest.json")"
+VALIDO="$(node -e 'try{const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(m.version===2&&Array.isArray(m.chunks)?"si":"no")}catch(e){process.stdout.write("no")}' "$R/.engram/manifest.json")"
 [ "$RC_VER" -ne 0 ] && grep -q 'manifest.json' "$TMP/mt-ver" \
   && ok "Adopt_TwoBranches (antes): con el índice en git, dos ramas desde la misma base chocan en .engram/manifest.json" \
   || no "Adopt_TwoBranches (antes): se esperaba choque en el índice versionado (rc=$RC_VER) · $(head -c 300 "$TMP/mt-ver")"

@@ -299,7 +299,11 @@ const VOCABULARIO = Object.freeze({
   // `signatures` (un aviso por cada firma o permiso que lo espera; lo de antes), `broken-only` (sólo lo que se rompió) o
   // `never`. Las firmas lo esperan igual en su lista. Con el orden de siempre. Sin valor, `signatures`: así el dueño
   // sigue enterándose de lo que lo espera, como antes de que existiera la opción (guides/autonomous-mode.md).
-  coordination: Object.freeze({ max_working: 'entero:1-20', owner_folder: 'ruta', session_names: 'nombres-de-sesion', second_heavy_min_free_pct: 'entero:1-100', max_stories_in_cycle: 'entero:1-20', permission_wait_minutes: 'entero:1-30', max_awaiting_review: 'entero:1-50', light_list: 'ruta', away_notify: 'opcion:signatures|broken-only|never' }),
+  // `pr_keeper_machine`: el nombre de la máquina donde corre el cuidador de pedidos de la organización
+  // (scripts/tools/pr-keeper.js), con el nombre que lleva en la pestaña Oficinas del sitio (`mac-mini-b274e100`). Las
+  // demás máquinas no lanzan el suyo: todas miraban los mismos pedidos de la misma cuenta, cada una por su lado (T-600).
+  // Sin variable a propósito: una máquina no se designa sola. Sin valor, un cuidador por máquina, como antes.
+  coordination: Object.freeze({ max_working: 'entero:1-20', owner_folder: 'ruta', session_names: 'nombres-de-sesion', second_heavy_min_free_pct: 'entero:1-100', max_stories_in_cycle: 'entero:1-20', permission_wait_minutes: 'entero:1-30', max_awaiting_review: 'entero:1-50', light_list: 'ruta', away_notify: 'opcion:signatures|broken-only|never', pr_keeper_machine: 'texto' }),
   // La oficina de /office. `quiet_minutes`: cuántos minutos sin novedades tiene que pasar una sesión que trabaja para que
   // la página diga «sin novedades desde las HH:MM». Sin valor, 15.
   office: Object.freeze({ quiet_minutes: 'entero:1-1440' }),
@@ -1612,7 +1616,7 @@ function coordinacion(config) {
     ? { value: defecto, origin: 'sin-valor' }
     : { value: v[clave], origin: o[`coordination.${clave}`] });
   return { max_working: con('max_working', 3), owner_folder: con('owner_folder', null), session_names: con('session_names', null), second_heavy_min_free_pct: con('second_heavy_min_free_pct', 50), max_stories_in_cycle: con('max_stories_in_cycle', 4), permission_wait_minutes: con('permission_wait_minutes', 10),
-    max_awaiting_review: con('max_awaiting_review', 8), light_list: con('light_list', null), away_notify: con('away_notify', 'signatures') };
+    max_awaiting_review: con('max_awaiting_review', 8), light_list: con('light_list', null), away_notify: con('away_notify', 'signatures'), pr_keeper_machine: con('pr_keeper_machine', null) };
 }
 /**
  * El pipeline, según una configuración YA cargada: `{ cut_session, status_comment }`, cada uno `{ value, origin }`. Sin

@@ -1084,6 +1084,23 @@ function installPlan(ctx, { pinned = null } = {}) {
  * Nunca frena la instalación del arnés: si falla, devuelve `{ ok: false, note }` con qué pasó y cómo reintentar.
  * @returns {{ ok: boolean, note: string|null }}
  */
+/**
+ * uv y un Python 3.11 o más, requisitos de BMAD 7 (T-599): los instala si faltan, sin administrador, o devuelve el aviso
+ * con el paso exacto. Lo hace ensure-uv-python.js del árbol instalado; un árbol que no lo trae, o una casa de laboratorio,
+ * no da renglones. Nunca hace fallar la instalación.
+ */
+function uvPythonInstall(ctx, tree) {
+  const script = path.join(tree, 'scripts', 'setup', 'ensure-uv-python.js');
+  if (!fs.existsSync(script)) return [];
+  try {
+    let stateDir = null;
+    try { stateDir = require(path.join(tree, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(ctx.home); } catch (_) { /* sin sello */ }
+    return require(script).paraInstalar({ home: ctx.home, env: ctx.env, stateDir });
+  } catch (e) {
+    return [`uv y Python: no pude revisarlos (${String(e && e.message).split('\n')[0]}); el arnés quedó instalado`];
+  }
+}
+
 function codegraphInstall({ tree, env = process.env, platform = process.platform }) {
   const win = platform === 'win32';
   const script = path.join(tree, 'scripts', 'setup', win ? 'install-codegraph.ps1' : 'install-codegraph.sh');
@@ -1938,6 +1955,13 @@ function redetectSources(state, detected, tree, notes, blind = []) {
  * Las piezas de este archivo que la instalación `release` (scripts/setup/harness/release.js) reusa:
  * todo lo que no sabe de git. Lo que sí sabe de git (sources.js, report.derive, currentSources sobre un clon) no entra.
  */
+// Lo que la persona lee en el arranque cuando la memoria del equipo no entró: cortada por el tope de 60 s (la primera
+// importación en una máquina nueva tarda más) o rechazada por engram
+function importNotice(e) {
+  if (e && e.status === null) return 'engram: la primera importación de la memoria del equipo tarda más que el arranque; corré una vez  engram sync --import  en este repo';
+  return 'engram: no entró la memoria del equipo en este repo (engram sync --import falló); corrélo a mano para ver el motivo';
+}
+
 function releaseHelpers(ctx) {
   const S = mod('state');
   return {
@@ -1950,7 +1974,11 @@ function releaseHelpers(ctx) {
       const rehecho = rebuildLocalEngramIndex(process.cwd());
       if (rehecho) mod('report').log(c.home, `startup: ${rehecho}`);
       const e = spawnSync('engram', ['sync', '--import'], { windowsHide: true, encoding: 'utf8', env: c.env, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
-      if (e.status !== 0) mod('report').log(c.home, `startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`);
+      if (e.status === 0) return null;
+      // lo que la persona tiene que leer va de vuelta: release.js lo suma a la línea del arranque
+      const n = importNotice(e);
+      mod('report').log(c.home, `startup: engram sync --import salió ${e.status === null ? 'matado' : e.status} · ${n}`);
+      return n;
     },
     isRelease: (state) => S.isRelease(state),
   };
@@ -2408,6 +2436,8 @@ function cmdInstall(ctx) {
     // los pasos que hizo el programa o «sin cambios»
     // CodeGraph, si la organización lo prende y faltaba: lo cubrió el «¿Instalo?»; si falla, el arnés sigue y lo dice
     const cgLine = asked.codegraphInstall ? codegraphInstall({ tree, env: ctx.env }).note : null;
+    // uv y Python para BMAD 7: sólo con el aplicador corrido acá (en --from-existing lo hace la instalación de su padre)
+    const uvLines = applied ? uvPythonInstall(ctx, tree) : [];
     if (!applied) {
       const steps = pieces.length ? `piezas escritas: ${pieces.join(', ')}` : 'sin cambios: ya estaba instalado así';
       const lines = [head, `versión: ${state.version.number}`, `canal: ${state.channel} · aplicación: ${policy.apply}`, steps, ...notes, ...(cgLine ? [cgLine] : [])];
@@ -2427,8 +2457,8 @@ function cmdInstall(ctx) {
       thirdParty: ctx.env.TYCON_NO_AUTOINSTALL === '1' ? null : (ctx.env.TYCON_THIRD_PARTY === '0' ? 'off' : thirdPartyDeclared(tree)),
       warnings: applied.warnings, backup: snap && snap.dir, log: S.paths(ctx.home).log,
     });
-    if (blindLine) return { code: 1, lines: [head, ...summary, ...(cgLine ? [cgLine] : []), blindLine] };
-    return { code: 0, lines: [head, ...summary, ...(cgLine ? [cgLine] : [])] };
+    if (blindLine) return { code: 1, lines: [head, ...summary, ...(cgLine ? [cgLine] : []), ...uvLines, blindLine] };
+    return { code: 0, lines: [head, ...summary, ...(cgLine ? [cgLine] : []), ...uvLines] };
   }, { env: ctx.env, onBusy: busy });
 }
 
@@ -3286,12 +3316,14 @@ function cmdStartup(ctx) {
       log(`startup: salud pendiente: ${u.lines.join(' · ')}`);
     }
 
-    // 1. engram, sólo con la integración prendida
+    // 1. engram, sólo con la integración prendida. Si la memoria del equipo no entró, la persona lo lee en la línea del
+    // arranque: se suma al final, así no lo pisa lo que diga la actualización
+    let engramLine = null;
     if (engramOn(ctx, tree) && findInPath('engram', ctx.env)) {
       const rehecho = rebuildLocalEngramIndex(process.cwd());
       if (rehecho) { log(`startup: ${rehecho}`); line = line ? `${line} · ${rehecho}` : rehecho; }
       const e = spawnSync('engram', ['sync', '--import'], { windowsHide: true, encoding: 'utf8', env: ctx.env, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
-      if (e.status !== 0) log(`startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`);
+      if (e.status !== 0) { log(`startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`); engramLine = importNotice(e); }
     }
 
     // 1b. la llave de la transición a un solo repo: re-apuntar el clon viejo de skills, o deshacerlo, ANTES
@@ -3443,6 +3475,7 @@ function cmdStartup(ctx) {
     // este arranque tuvo el candado y llegó al final: lo anotado por «candado ocupado» ya no vale (lo de la red
     // lo borra sólo una mirada sana, más arriba)
     R.clearUpdateFailure(ctx.home, { kind: 'busy' });
+    if (engramLine) line = line ? `${line} · ${engramLine}` : engramLine;
     return say(line);
   }, { env: ctx.env, onBusy: (lock) => {
     log(`startup: ${lock.reason} — me voy`);
@@ -3771,6 +3804,76 @@ function placeFacts(ctx, tree, { count = true } = {}) {
   }
   return { place, legacy, registered, retired };
 }
+/**
+ * La regla de los lugares viejos (canonical-path.js) que trae `fn`: la de este programa si corre desde un árbol, y si no
+ * (la copia fija, o un programa más viejo) la del árbol. Así una vuelta atrás a un árbol de antes del retiro usa las
+ * preguntas de hoy. null si ninguna la trae.
+ */
+function oldPlacesLib(tree, fn) {
+  for (const lib of [path.join(__dirname, '..', 'lib', 'canonical-path.js'), tree ? path.join(tree, 'scripts', 'lib', 'canonical-path.js') : null]) {
+    try { if (lib && fs.existsSync(lib)) { const m = require(lib); if (m && typeof m[fn] === 'function') return m; } } catch (_) { /* la que sigue */ }
+  }
+  return null;
+}
+/**
+ * ¿El árbol restaurado es de antes del retiro de los lugares viejos? Su regla del lugar no trae `retireOldPlaces`: usa la
+ * carpeta del estado de siempre por caminos que la cuenta de hoy no ve. Sin poder leerla, se toma como de antes (repone).
+ */
+function treeBeforeRetire(tree) {
+  if (!tree) return true;
+  try { return !fs.readFileSync(path.join(tree, 'scripts', 'lib', 'canonical-path.js'), 'utf8').includes('retireOldPlaces'); } catch (_) { return true; }
+}
+/**
+ * La vuelta atrás sin la regla de los lugares viejos (la copia fija sin `lib/`, y un árbol de antes del retiro): el camino
+ * mínimo para que la línea de arranque restaurada no quede sin archivo. En una máquina que vive en la casa propia, si la
+ * carpeta del estado de siempre no está y settings.json la nombra, se repone como enlace al estado en uso; lo demás lo
+ * dice doctor. Devuelve las líneas para la persona (una, si hizo o no pudo algo).
+ */
+function restoreStateLinkMinimal(ctx) {
+  const TH = mod('tycon-home');
+  if (!TH.livesInOwnHome(ctx.home)) return [];
+  const old = TH.legacyStateDir(ctx.home);
+  if (kindOf(old)) return [];
+  let text = '';
+  try { text = fs.readFileSync(settingsPath(ctx), 'utf8'); } catch (_) { return []; }
+  if (!text.includes(`${path.basename(old)}/harness/bootstrap`) && !text.includes(`${path.basename(old)}\\harness\\bootstrap`)) return [];
+  try { TH.makeLink(TH.ownStateDir(ctx.home), old, { platform: ctx.platform }); }
+  catch (e) { return [`lo restaurado nombra ${old} y no pude reponerlo (${e.code || e.message}): sin eso la línea de arranque no encuentra la copia fija — harness.js doctor`]; }
+  return [`repuse ${old} → ${TH.ownStateDir(ctx.home)}: la línea de arranque restaurada lo nombra (esta versión no trae la regla de los lugares viejos)`];
+}
+/**
+ * Las líneas de doctor sobre los otros dos lugares viejos de una máquina que vive en la casa propia (la carpeta del
+ * estado de siempre y la configuración vieja), una por lugar: se retiró, se retira solo en el próximo arranque, o queda y
+ * por qué. Las preguntas son las de la regla del lugar (`oldPlacesPlan` de canonical-path.js, ver `oldPlacesLib`); sin
+ * ella no dice nada. Nunca tira.
+ */
+function oldPlacesItems(ctx, tree, add) {
+  let plan;
+  try {
+    const CP = oldPlacesLib(tree || ctx.tree, 'oldPlacesPlan');
+    if (!CP) { if (mod('tycon-home').livesInOwnHome(ctx.home)) add('warn', 'los lugares viejos de la carpeta de Claude Code: no pude mirarlos (ni este programa ni el árbol traen su regla)'); return; }
+    plan = CP.oldPlacesPlan({ home: ctx.home, env: ctx.env, platform: ctx.platform });
+  } catch (e) { add('warn', `los lugares viejos de la carpeta de Claude Code: no pude mirarlos (${(e && e.message) || e})`); return; }
+  for (const it of plan) {
+    if (!it.own) continue;
+    const name = tildePath(ctx, it.ruta);
+    const now = tildePath(ctx, it.now);
+    if (!it.kind) { if (it.retired) add('ok', `${name} se retiró (${String(it.retired.at || '').slice(0, 10)}${it.retired.rewritten ? `; ${it.retired.rewritten} renglón(es) pasaron a ${now}` : ''}${it.retired.permissions ? `; ${it.retired.permissions} permiso(s) quedaron con ${now}` : ''})`); continue; }
+    if (it.retire) { add('ok', `${name} sigue como enlace a ${now} — se retira solo la próxima vez que arranque o se instale${it.rewrite ? `, después de pasar a ${now} los ${it.rewrite} renglón(es) que lo nombran` : ', porque nada más lo usa'}`); continue; }
+    const guardFix = `reinstalá el freno de producción: sudo bash ${path.join(tree || ctx.tree || '', 'scripts', 'production', 'install-guard.sh')}`;
+    const why = {
+      dangling: 'está colgado: ya no se repara; borralo si nada lo usa',
+      folder: `es una carpeta real: no la toco; el arnés usa ${now}`,
+      file: `es un archivo real: no lo toco; el arnés usa ${now}${it.id === 'tycon.json' ? ' — si lo que trae ya está ahí (harness.js config get <clave>), podés borrarlo, y si no, pasalo con harness.js config set' : ''}`,
+      elsewhere: `es un enlace a ${it.target}, no a ${now}: no lo toco`,
+      line: `queda: ${it.reason}; el próximo arranque la pasa a ${now} y lo retira`,
+      guard: `queda: ${it.reason}, y el freno sigue leyéndolo — ${guardFix}`,
+      use: `queda: ${it.reason}; no se retira mientras algo registrado lo nombre`,
+      unknown: `queda: ${it.reason}`,
+    }[it.keep] || `queda (${it.keep})`;
+    add('warn', `${name} ${why}`);
+  }
+}
 /** Las líneas de doctor sobre el lugar. El conflicto y «ningún nombre resuelve» (rojo) los dice el bloque del enlace. */
 function placeItems(ctx, f, add) {
   if (f.place.path && f.place.target) {
@@ -4091,6 +4194,8 @@ function cmdDoctor(ctx) {
     add('ok', `versión ${state.version.number} (bajada) · instalada ${state.version && state.version.installed_at ? state.version.installed_at : '—'}`);
     // el nombre viejo del lugar también en una máquina mudada: si quedó (y por qué) o si se retiró
     if (withClaude) legacyItems(ctx, placeFacts(ctx, tree), add);
+    // los otros dos lugares viejos (la carpeta del estado de siempre y la configuración vieja): si quedan, por qué
+    if (withClaude) oldPlacesItems(ctx, tree, add);
     // sin Claude Code no hay enlace en su carpeta: el lugar del arnés es su árbol
     facts = { place: { path: withClaude ? linkPath(ctx.home) : tree, dir: tree, kind: 'release' } };
     return out('managed (versión bajada)', items.some((i) => i.level === 'fail') ? 1 : 0);
@@ -4104,6 +4209,7 @@ function cmdDoctor(ctx) {
   } else if (!linkResolvesTo(ctx, tree)) add('fail', `el enlace ${linkPath(ctx.home)} no apunta al árbol ${tree} (${where.dir || 'colgado o ausente'}): harness.js install, o link --local`);
   facts = placeFacts(ctx, tree);
   placeItems(ctx, facts, add);
+  oldPlacesItems(ctx, tree, add);
   // la mudanza a ~/.tycon: una que falló y se deshizo no se reintenta sola; una cortada, la repara el arranque
   if (state.migrate_home && state.migrate_home.status === 'failed') add('warn', `la mudanza a ~/.tycon falló (${state.migrate_home.reason || '—'}, ${state.migrate_home.at || '—'}) y se deshizo: no se reintenta sola — a mano: harness.js migrate --to-home`);
   { const MH = mod('move-home'); const j = MH.readJournal(ctx); if (j) add('fail', `hay una mudanza a ~/.tycon a medias (${MH.journalPath(ctx)}, etapa «${j.stage}»): el próximo arranque la completa o la deshace`); }
@@ -4850,6 +4956,11 @@ function cmdRollback(ctx) {
   const need = needState(ctx);
   if (need.fail) return { code: need.fail.code, lines: [need.fail.line] };
   const log = (l) => R.log(ctx.home, `rollback: ${l}`);
+  // la regla de los lugares viejos se carga ANTES de mover los árboles: después, el árbol puede ser uno de antes del
+  // retiro, sin `restoreOldPlaces`, y la reposición del enlace no correría nunca
+  let oldPlacesBefore = null;
+  try { oldPlacesBefore = oldPlacesLib(need.state && need.state.tree, 'restoreOldPlaces'); } catch (_) { oldPlacesBefore = null; }
+  const oldPlacesNow = (tree) => oldPlacesBefore || oldPlacesLib(tree, 'restoreOldPlaces');
   if (ctx.opts.release) {
     if (ctx.opts.to) return { code: 2, lines: ['harness.js rollback: --release y --to no van juntos'] };
     return L.withLock(ctx.home, () => {
@@ -4873,6 +4984,11 @@ function cmdRollback(ctx) {
     if (S.isRelease(state) && !ctx.opts.to) {
       const res = mod('release').rollback(ctx, state, releaseHelpers(ctx), { log });
       if (!res.ok) return { code: 2, lines: res.lines };
+      // los lugares viejos que la versión de antes vuelva a usar, repuestos (la máquina mudada sale por acá)
+      try {
+        const CP = oldPlacesNow(state.tree);
+        for (const l of CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform, siempre: treeBeforeRetire(state.tree) }) : restoreStateLinkMinimal(ctx)) { log(l); res.lines.push(l); }
+      } catch (e) { res.lines.push(`no pude reponer los lugares viejos (${e.message}): harness.js doctor dice qué falta`); }
       if (state.hold && res.undone && state.hold.commit === state.version.number) {
         res.lines.push(`deshiciste la vuelta atrás: retención levantada (había deshecho ${state.hold.commit})`);
         state.hold = null; R.clearNotice(state);
@@ -4914,6 +5030,13 @@ function cmdRollback(ctx) {
     let legacyBack = null;
     try { legacyBack = restoreLegacyIfUsed(ctx, state.tree, state); } catch (e) { legacyBack = `no pude reponer el nombre viejo del lugar (${e.message}): harness.js relocate muda lo restaurado al lugar`; }
     if (legacyBack) log(legacyBack);
+    // …y lo mismo con los otros dos lugares viejos (la línea de arranque de antes nombra la carpeta del estado de siempre)
+    let oldBack = [];
+    try {
+      const CP = oldPlacesNow(state.tree);
+      oldBack = CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform, siempre: treeBeforeRetire(state.tree) }) : restoreStateLinkMinimal(ctx);
+    } catch (e) { oldBack = [`no pude reponer los lugares viejos (${e.message}): harness.js doctor dice qué falta`]; }
+    for (const l of oldBack) log(l);
     // sólo si los árboles se movieron cambia lo registrado: una vuelta atrás frenada (una fuente en otra rama, con commits
     // propios) no re-registra ese clon como la versión instalada
     if (moved.length) {
@@ -4924,6 +5047,7 @@ function cmdRollback(ctx) {
     state.last_apply = nowIso();
     const lines = [`vuelta atrás a ${pick.reason}`];
     if (legacyBack) lines.push(legacyBack);
+    lines.push(...oldBack);
     if (state.mode === 'developer') lines.push(`modo desarrollador: restauré piezas y archivos; el git de ${state.tree} no se tocó`);
     // un rollback que vuelve a lo que la retención había deshecho (la copia `before-rollback` del anterior) la LEVANTA:
     // deshacer un rollback no deja una retención sobre la versión vieja

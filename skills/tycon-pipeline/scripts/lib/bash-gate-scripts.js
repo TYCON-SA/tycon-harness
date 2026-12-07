@@ -776,9 +776,11 @@ function cuerposDistintos(hs) {
 }
 
 function destinosResueltos(cmd, cwd, platform = process.platform, { keep = null, cuentas = false } = {}) {
-  return extractWriteTargets(cmd, { keep, cuentas }).map((raw) => {
-    const { valor, sinResolver, temporal } = expandirRuta(cmd, raw);
-    return { raw, abs: resolveTarget(valor, cwd, platform, { homeVariable: true }), sinResolver, ...(temporal ? { temporal } : {}) };
+  // con una variable de una asignación condicional, también el destino de la otra rama (la variable vacía), como uno más
+  return extractWriteTargets(cmd, { keep, cuentas }).flatMap((raw) => {
+    const { valor, sinResolver, temporal, alternativas = [] } = expandirRuta(cmd, raw, { alternativas: true });
+    return [{ raw, abs: resolveTarget(valor, cwd, platform, { homeVariable: true }), sinResolver, ...(temporal ? { temporal } : {}) },
+      ...alternativas.map((alt) => ({ raw, abs: resolveTarget(alt, cwd, platform, { homeVariable: true }), sinResolver: [], alternativa: true }))];
   });
 }
 

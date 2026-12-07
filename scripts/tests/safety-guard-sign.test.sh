@@ -48,7 +48,8 @@ case "$ERR" in *"$EMERGENCIA"*) ok "la exención seguida de correr la biblioteca
 # sus pruebas pasa, porque una historia que la toca tiene que poder hacerlo
 pasa "cd /tmp && grep -c function scripts/lib/$LIB.js"
 pasa "grep -c function scripts/lib/$LIB.js 2>&1 | head -3"
-frena "ls $LIB.js; node x"
+# nombrarla como dato no es usarla: otro tramo que corre un guion escrito tal cual no la alcanza
+pasa "ls $LIB.js; node x"
 frena "cat scripts/lib/$LIB.js; node \$_"
 frena "node scripts/lib/$(printf '%s' "$LIB" | tr '[:lower:]' '[:upper:]').js"
 # stable-data: el commit de abajo es el texto que juzga el freno; la prueba no lo corre
@@ -68,7 +69,8 @@ frena "node -r ./scripts/lib/$LIB.js x.js"
 frena "GIT_EXTERNAL_DIFF=node git diff scripts/lib/$LIB.js"
 frena "$LIB\$1"
 frena "git diff --output $LIB.js"
-frena "bash run-base-controls.sh approve $LIB"
+# el approve la recibe como dato; sin la ventana del dueño lo frena su propia regla, no la de la biblioteca
+pasa "bash run-base-controls.sh approve $LIB"
 frena "node -e \"require('./$LIB')\""
 frena "node harness.js sign emergency x"
 frena "cat \"$LIB.js"

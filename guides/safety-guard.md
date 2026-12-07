@@ -414,7 +414,13 @@ comando: mira lo que quedó escrito.
 - **Qué deshace, con el deshacer prendido.** Lo que cambió y no correspondía vuelve a lo que tenía la foto, o se borra
   si no existía, y el aviso le llega al agente.
 - **Qué no deshace.** Lo que escribió `marker.js` o un guion del arnés instalado, solos en el comando (con lectores en
-  la tubería o dentro de un `for`, sin redirecciones ni sustituciones); lo que trajo un comando con git, aunque vaya con
+  la tubería o dentro de un `for`, sin sustituciones). La ruta del guion puede venir en una variable asignada al
+  principio del comando, una sola vez (`P=<copia>; node $P/pipeline.js`), y su salida puede ir a un archivo de una
+  carpeta temporal (`> /tmp/x.log`), sin enlaces; una ruta relativa después de un `cd` no cuenta. Lo que dejaron
+  ediciones de OTRAS sesiones con su herramienta de edición mientras corría el comando, cuando son todo lo que cambió
+  el archivo y cada una está en la conversación de su sesión, no es del comando: queda `escritura-de-otra-sesion` en
+  `gates.log` (y, con el deshacer, avisado); si el comando también escribió, o la otra sesión escribió por consola,
+  sigue contando. Lo que trajo un comando con git, aunque vaya con
   tuberías u otros programas, y quedó igual a lo commiteado, al merge en curso o a `origin/main`. Una copia de trabajo
   que desapareció entera (movida a la Papelera) no se hace nacer de nuevo: queda `copia-ausente` en `gates.log`. Un
   cambio que pudo hacer otra sesión viva en la misma copia,

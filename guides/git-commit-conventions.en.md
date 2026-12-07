@@ -17,7 +17,12 @@ not prepared or if the code changed since then.
 **Outside a run, every `git push` asks in the permission window, and the commit is made when the person asks for it.**
 
 - In a run, the agent commits and pushes its working branch on its own. Outside a run, the recommendation is not to
-  commit on your own when the implementation is done: the local commit stays on the machine and nothing stops it.
+  commit on your own when the implementation is done. In a Claude Code tab that asks for permissions, the commit hook asks
+  the person about every `git commit` outside a run (rule `commit-fuera`; not in Codex, where the question becomes a deny
+  and would stop every commit, nor when the hook does not know the tab's mode), unless the team profile puts the rule in
+  shadow mode (`scripts/lib/shadow-mode.js`): then it records it without asking, with its end date and who decides. The
+  owner put it in shadow mode because, measured against the last month, in part of the commits the person had already
+  asked for it.
 - In a run, a push to a shared branch still goes through the permission window. Outside a run and a fast lane, every
   `git push` asks in the permission window: what leaves the machine leaves with the person's yes. The save brake does it
   (`skills/tycon-pipeline/scripts/lib/save-brake.js`, called by `on-pre-commit.js`); a test push (`--dry-run`) does not
@@ -90,8 +95,9 @@ BIEN: chore(ci): re-trigger pipeline tras rotación del permiso de la CI en Key 
 
 ## Rebuild before commit — do not commit code that does not compile
 
-Inside a run, the test gate builds what it tests before the commit. Outside a run it is a recommendation, with no
-check: modify → build → test → commit, in that order.
+It is a recommendation: the product CI builds every push; entering with red is not asked for. Inside a run, the test
+gate also builds what it tests before the commit. Outside a run, the recommended order is modify → build → test →
+commit. It has no brake of its own.
 
 ### .NET backends
 
@@ -141,7 +147,13 @@ Agente:  git merge dev -m "merge dev to main"    ← igual de inútil
 
 - The skill runs `git log origin/main..dev --oneline` first and groups the changes by story/scope.
 - A pipeline that publishes release notes takes the **merge commit message**. A `--no-edit` or a generic message leaves customers with no view of what changed.
-- Always `--no-ff` (explicit merge commit) — no fast-forward.
+- Always `--no-ff` (explicit merge commit) — no fast-forward. A `git merge` or `git pull <remote> <branch>` of another
+  branch onto `main` or `master` without `--no-ff`, and a `git rebase` of another branch onto them (with or without
+  `--no-ff`: a rebase never leaves a merge commit), are stopped by the commit hook
+  (`skills/tycon-pipeline/scripts/lib/git-history-rules.js`, called by `on-pre-commit.js`; test:
+  `git-history-rules.test.js`), also with `--ff-only` and with another branch's remote (`git merge origin/<branch>`).
+  Bringing in the same branch's remote (`git merge origin/main`, `git pull` on main), what main already contains, and a
+  merge onto another branch pass.
 
 ### The branch is deleted when it goes in
 
@@ -254,7 +266,7 @@ the branch being brought in already went through its own pull request. What was 
 
 ### Amending pushed commits
 
-- `git commit --amend` on a commit that was already pushed → **never**. It rewrites remote history and breaks other people's checkouts.
+- `git commit --amend` on a commit that was already pushed → **never**. It rewrites remote history and breaks other people's checkouts. The commit hook stops it on any branch when the commit is already on a remote branch (`skills/tycon-pipeline/scripts/lib/git-history-rules.js`, called by `on-pre-commit.js`; test: `git-history-rules.test.js`); what it cannot know for sure (after a pull, a rebase or a new commit in the same command) it does not judge. On `main`, `master`, `dev` and `release/*`, the force push needed afterwards is also stopped by GIT-C1 (`scripts/hooks/safety-guard-pre.sh`).
 - If a pre-commit hook fails, the commit **DID NOT happen** — make a new commit with the fix, not `--amend` over the previous one.
 - The simple rule: **always a new commit**, unless the user explicitly asks for an amend AND the commit is not pushed.
 

@@ -931,6 +931,7 @@ function advance(ctx, j, H, { log, snap = null }) {
   rmrf(journalPath(ctx));
   const p = places(ctx, j.oldTree);
   log(`mudanza: la máquina pasó a ${p.own.harness} (versión ${j.version}); el estado en ${p.newStateDir}; el clon ${j.oldTree} quedó donde estaba`);
+  const rewrote = rewriteOldStateMentions(ctx, p, log);
   const pr = j.personal || {};
   const cnt = (r) => (r ? (r.moved || []).length + (r.linked || []).length : 0);
   const nS = cnt(pr.skills), nA = cnt(pr.agents);
@@ -949,8 +950,40 @@ function advance(ctx, j, H, { log, snap = null }) {
     // lo que no se pudo clasificar (manifiesto de terceros roto, carpeta vieja ilegible) se dice también en la corrida real
     ...((j.personalPlan && j.personalPlan.problems) || []).map((w) => `⚠️ ${w}`),
     ...(j.notes || []),
+    ...(rewrote ? [rewrote] : []),
   ];
   return { ok: true, lines };
+}
+
+/**
+ * Con la mudanza ya sana y en el mismo arranque: lo que nombra la carpeta del estado de siempre en la configuración de
+ * Claude Code y de Codex (ganchos, permisos y lo demás) pasa a nombrar el estado nuevo, con la regla de los lugares viejos
+ * del árbol nuevo (`rewriteOldStateMentions` de canonical-path.js: respaldo al lado de cada archivo). La carpeta del estado
+ * de siempre queda como enlace (D8): lo que no se pudo reescribir sigue valiendo por él, y el arranque siguiente la
+ * retira si ya nada la nombra. Un árbol sin esa regla no reescribe nada. Devuelve la línea para la persona, o null. Nunca tira.
+ */
+function rewriteOldStateMentions(ctx, p, log) {
+  try {
+    const lib = path.join(p.own.harness, 'scripts', 'lib', 'canonical-path.js');
+    const CP = fs.existsSync(lib) ? require(lib) : null;
+    if (!CP || typeof CP.rewriteOldStateMentions !== 'function') return null;
+    const w = CP.rewriteOldStateMentions({ home: ctx.home, env: ctx.env || process.env, platform: ctx.platform || process.platform });
+    if (w.notes.length) {
+      log(`mudanza: no pude reescribir todo lo que nombra la carpeta del estado de siempre (${w.rewritten} renglón(es) sí): ${w.notes.join('; ')}`);
+      return `⚠️ no pude reescribir todo lo que nombra la carpeta del estado de siempre (${w.notes.join('; ')})${w.rewritten ? `; ${w.rewritten} renglón(es) sí pasaron a ${p.newStateDir}, con respaldo` : ''}: lo demás sigue valiendo por el enlace; harness.js doctor lo dice`;
+    }
+    if (!w.files.length) return null;
+    const what = [w.rewritten ? `${w.rewritten} renglón(es)` : null, w.permissions ? `${w.permissions} permiso(s) (al lado de los viejos)` : null].filter(Boolean).join(' y ');
+    const extra = [
+      ...(w.dropped.length ? [`${w.dropped.length} gancho(s) salieron por repetidos: ${w.dropped.map((d) => `${d.label} ${d.event}`).join(', ')}`] : []),
+      ...(w.codex ? ['Codex va a pedir aprobar otra vez los ganchos cambiados'] : []),
+    ];
+    log(`mudanza: ${what} de ${w.files.join(', ')} pasaron a ${p.newStateDir}${extra.length ? ` · ${extra.join(' · ')}` : ''}`);
+    return `${what} de ${w.files.join(', ')} que nombraban la carpeta del estado de siempre pasaron a ${p.newStateDir} (con respaldo al lado); la carpeta vieja queda como enlace y el arranque siguiente la retira${extra.length ? ` · ${extra.join(' · ')}` : ''}`;
+  } catch (e) {
+    try { log(`mudanza: no pude reescribir lo que nombra la carpeta del estado de siempre (${(e && e.message) || e})`); } catch (_) { /* nada */ }
+    return `⚠️ no pude reescribir lo que nombra la carpeta del estado de siempre (${(e && e.message) || e}): sigue valiendo por el enlace`;
+  }
 }
 
 /** Deshace lo que el diario anotó, en orden inverso. Nunca tira; lo que no pudo queda dicho. */

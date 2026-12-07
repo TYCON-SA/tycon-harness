@@ -1526,7 +1526,9 @@ function findPlutil(env) {
 
 /**
  * `--reroot <de> <a>`: la raíz de lo escrito en la máquina, de `<de>` a `<a>`. `check`: cuenta y no escribe.
- * `onlyExisting`: reescribe una ruta sólo si existe bajo `<a>`. Devuelve
+ * `onlyExisting`: reescribe una ruta sólo si existe bajo `<a>`. `only`: los nombres (`label` de `rerootFiles`) de los
+ * archivos que se miran; sin él, todos. `keepBare`: no reescribe una mención de `<de>` pelado (la carpeta entera, sin
+ * un archivo adentro): `rm -rf <enlace>` y `rm -rf <carpeta>` no son lo mismo. Devuelve
  * { rerooted, files: [{ path, label, rerooted, permissions_added, dropped, note }], notes, dropped }. Tira un
  * LegacyNamesError con `exitCode = 1` si `<a>` no resuelve a una carpeta (y entonces no escribió nada).
  */
@@ -1543,7 +1545,9 @@ function rerootMachine(opts = {}) {
   } catch (e) {
     throw Object.assign(new LegacyNamesError(`--reroot: ${to} no resuelve a una carpeta (${(e && e.code) || (e && e.message) || e}) — no toqué nada`), { exitCode: 1 });
   }
-  const keep = opts.onlyExisting ? (after) => { const rel = restOfPath(after); return rel !== '' && !fs.existsSync(path.join(realTo, rel)); } : null;
+  const keepMissing = opts.onlyExisting ? (after) => { const rel = restOfPath(after); return rel !== '' && !fs.existsSync(path.join(realTo, rel)); } : null;
+  const keepBare = opts.keepBare ? (after) => restOfPath(after) === '' : null;
+  const keep = keepMissing || keepBare ? (after) => Boolean((keepMissing && keepMissing(after)) || (keepBare && keepBare(after))) : null;
   const rule = rerootRule({ from, to, home, platform, keep });
   const norm = rerootNormalizer(to, realTo, home, platform);
   const res = { rerooted: 0, files: [], notes: [], dropped: [] };
@@ -1552,7 +1556,16 @@ function rerootMachine(opts = {}) {
   // un plist no se respalda al lado: launchd podría cargar el respaldo como un segundo trabajo con la ruta vieja
   const plistBak = path.join(stateDirOf(home), 'reroot-bak');
   const bakOf = (file) => (path.extname(file) === '.plist' ? path.join(plistBak, `${path.basename(file)}.bak-reroot-${stamp}`) : `${file}.bak-reroot-${stamp}`);
-  const backup = (file) => { if (path.extname(file) === '.plist') fs.mkdirSync(plistBak, { recursive: true }); fs.copyFileSync(file, bakOf(file)); };
+  // un respaldo nunca pisa a otro (dos corridas en el mismo segundo): el primero guarda el original
+  const made = new Map();
+  const backup = (file) => {
+    if (path.extname(file) === '.plist') fs.mkdirSync(plistBak, { recursive: true });
+    for (let i = 0; i < 100; i++) {
+      const cand = i ? `${bakOf(file)}-${i}` : bakOf(file);
+      try { fs.copyFileSync(file, cand, fs.constants.COPYFILE_EXCL); made.set(file, cand); return; } catch (e) { if (!(e && e.code === 'EEXIST')) throw e; }
+    }
+    throw new Error('sin nombre libre para el respaldo');
+  };
   const record = (entry, n, extra = {}) => {
     const f = { path: entry.file, label: entry.label, rerooted: n, ...extra };
     res.files.push(f);
@@ -1563,14 +1576,19 @@ function rerootMachine(opts = {}) {
   const write = (entry, text) => {
     if (opts.check) return true;
     try { backup(entry.file); } catch (e) { res.notes.push(`${entry.label} (${entry.file}): no pude respaldarlo (${why(e)}) — no lo toqué; sigue por el nombre viejo, que resuelve`); return false; }
-    try { writeAtomic(entry.file, text); } catch (e) { res.notes.push(`${entry.label} (${entry.file}): no pude reescribirlo (${why(e)}) — sigue por el nombre viejo, que resuelve`); return false; }
+    try { writeAtomic(entry.file, text); } catch (e) {
+      // el archivo quedó como estaba: su respaldo no sirve, y uno por corrida se acumularía
+      try { if (made.has(entry.file)) fs.unlinkSync(made.get(entry.file)); } catch (_) { /* queda: no cambia nada */ }
+      res.notes.push(`${entry.label} (${entry.file}): no pude reescribirlo (${why(e)}) — sigue por el nombre viejo, que resuelve`); return false;
+    }
     return true;
   };
   const launchctl = env.LAUNCHCTL_BIN || null;
   const isRealHome = realHome() && path.resolve(realHome()) === path.resolve(home);
   const { spawnSync } = require('child_process');
   const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
-  for (const entry of rerootFiles({ home, env, tree: realTo })) {
+  const only = Array.isArray(opts.only) ? new Set(opts.only) : null;
+  for (const entry of rerootFiles({ home, env, tree: realTo }).filter((x) => !only || only.has(x.label))) {
     let buf;
     try { buf = fs.readFileSync(entry.file); } catch (e) {
       if (!NO_EXISTE.has(e && e.code)) res.notes.push(`${entry.label} (${entry.file}): no pude leerlo (${why(e)}) — no lo toqué`);
