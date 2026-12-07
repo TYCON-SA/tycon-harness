@@ -359,6 +359,24 @@ test('SC10 Start_InSharedCopy_OpensOwnCopyOrPausesWithTheStep @T-606', () => {
   const c = start(L3, path.join(d3, 'specs', 'story-1-1.md'), d3).json;
   assert.ok(!c.work_copy, JSON.stringify(c));
   assert.ok((c.warnings || []).some((w) => /ya estaba abierta en la copia compartida/.test(w)), JSON.stringify(c.warnings));
+  // (e) la historia sin commitear en la copia compartida: viaja copiada a la copia propia (commitearla en la copia
+  // compartida lo frena el freno del commit); en el arnés, la pausa trae el cp
+  const L5 = laboratorio();
+  const d5 = producto(L5);
+  git(L5.home, d5, 'worktree', 'add', '-q', '-b', 'wt/otra', `${d5}--wt-otra`);
+  const st5 = path.join(d5, 'specs', 'story-1-1.md');
+  fs.appendFileSync(st5, '\nun cambio sin commitear\n');
+  const e5 = start(L5, st5, d5).json;
+  assert.strictEqual(e5.ready, true, JSON.stringify(e5));
+  assert.ok(e5.work_copy && e5.work_copy.created, JSON.stringify(e5));
+  assert.match(fs.readFileSync(path.join(e5.work_copy.path, 'specs', 'story-1-1.md'), 'utf8'), /un cambio sin commitear/);
+  assert.ok((e5.warnings || []).some((w) => /la copié a la copia propia/.test(w)), JSON.stringify(e5.warnings));
+  const L6 = laboratorio();
+  const h6 = producto(L6, 'tycon-harness');
+  git(L6.home, h6, 'worktree', 'add', '-q', '-b', 'wt/otra', `${h6}--wt-otra`);
+  fs.appendFileSync(path.join(h6, 'specs', 'story-1-1.md'), '\nun cambio sin commitear\n');
+  const p6 = (start(L6, path.join(h6, 'specs', 'story-1-1.md'), h6).json.pauses || []).find((x) => x.id === 'PIPE-C11-shared-copy');
+  assert.ok(p6 && /«cp "[^"]+" "[^"]+story-1-1\.md"»/.test(p6.detail), JSON.stringify(p6));
   // (d) los worktrees que el arnés cuelga solo (uno suelto) no vuelven compartida la copia de un dev: como hoy
   const L4 = laboratorio();
   const d4 = producto(L4);

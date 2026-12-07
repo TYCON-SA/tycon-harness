@@ -114,8 +114,14 @@ function separar(resto) {
     const larga = (w) => (w.length >= 4 && !OTRAS_LARGAS.has(w) ? LARGAS_QUE_CREAN.filter((o) => o.startsWith(w)) : []);
     if (conIgual && larga(conIgual[1]).length === 1) { out.push(larga(conIgual[1])[0], conIgual[2]); continue; }
     if (/^--[a-z-]+$/.test(x) && !LARGAS_QUE_CREAN.includes(x) && larga(x).length === 1) { out.push(larga(x)[0]); continue; }
-    const grupo = /^-([a-zA-Z]*)([bBcC])$/.exec(x);
-    if (grupo && grupo[1] && !/^[bBcC]/.test(grupo[1])) { for (const l of grupo[1]) out.push(`-${l}`); out.push(`-${grupo[2]}`); continue; }
+    // un grupo de cortas sin valor (`-q`, `-f`…) y la que crea, con su valor pegado o no: `-qb`, `-fbx`
+    const grupo = /^-([a-zA-Z]+?)([bBcC])(.*)$/.exec(x);
+    if (grupo && !/[bBcC]/.test(grupo[1])) {
+      for (const l of grupo[1]) out.push(`-${l}`);
+      out.push(`-${grupo[2]}`);
+      if (grupo[3]) out.push(grupo[3]);
+      continue;
+    }
     const corta = /^-([bBcC])(.+)$/.exec(x);
     if (corta) { out.push(`-${corta[1]}`, corta[2]); continue; }
     out.push(x);

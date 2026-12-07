@@ -164,6 +164,8 @@ test('T1b CopiaCompartida_RamaCreadaEnElMismoComandoFrena @T-606', (t) => {
   git(L.repo, 'switch', '-q', 'main');
   const poc = REGLA().copiaCompartida('git checkout -bpoc && git commit --allow-empty -m x', { cwd: L.repo });
   assert.ok(poc && poc.rama === 'poc', JSON.stringify(poc));
+  const fbx = REGLA().copiaCompartida('git checkout -fbx && git commit --allow-empty -m x', { cwd: L.repo });
+  assert.ok(fbx && fbx.rama === 'x', JSON.stringify(fbx));
   // una rama que ya existe (empujada) con la copia en main: el worktree la usa, sin -b
   git(L.repo, 'branch', 'wt/ya-existe');
   const ya = REGLA().copiaCompartida('git push origin wt/ya-existe', { cwd: L.repo });
