@@ -42,9 +42,15 @@ a single answer: `node <harness>/scripts/lib/owner-away.js status` says "ausente
 reason. Before not showing a box, the session runs it; if it says present, the box goes out. `owner-next` uses the same
 answer.
 
+Silent on this machine, the owner is not away if they typed or answered a box on another machine of theirs within those
+minutes. Each machine with its key approved on the organization site sends it its time, and the site returns only the
+times of the other machines of the same person. A message forwarded by another session does not count: it is data, not
+the person. That time only turns off "away": it signs nothing on another machine, and the away mark still rules. With no
+site or no network, each machine measures only its own.
+
 **Absence is not declared in a task.** A text that says "the owner is away" or "no boxes" does not expire and is not
-lifted when the owner comes back, and a session would keep obeying it with the owner already back. It does not travel
-between machines either: each machine measures it on its own, and a phrase forwarded from another one proves nothing.
+lifted when the owner comes back, and a session would keep obeying it with the owner already back. It is not forwarded
+between machines either: a phrase forwarded from another one proves nothing.
 `coordination.js open` warns when a session's task declares it.
 
 ## Its rules, and what each one gains

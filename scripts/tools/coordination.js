@@ -4535,7 +4535,7 @@ function main(argv) {
       let marca = null;
       try {
         const OA = require(path.join(__dirname, '..', 'lib', 'owner-away.js'));
-        const st = OA.status({ estado: stateDir(home), minutes: OA.minutosDeLaPolitica() });
+        const st = OA.status({ estado: stateDir(home), minutes: OA.minutosDeLaPolitica(), refrescar: true });
         if (st.problem) r.problemas = [...(r.problemas || []), `la ausencia del dueño (${st.problem}): cuento al dueño como presente`];
         if (st.away) marca = { ...st, ...(st.mark ? { setAt: st.mark.setAt } : {}), maquina: machineName(), remoto: remoteControlOf(home, sesion) };
       } catch (e) { r.problemas = [...(r.problemas || []), `la ausencia del dueño (${e.code || e.message}): cuento al dueño como presente`]; }

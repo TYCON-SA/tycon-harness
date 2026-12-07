@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * owner-presence.js — la presencia del dueño entre sus máquinas. Cada máquina mide sola cuándo la persona
+ * escribió o contestó un cuadro en ella (owner-away.js `noteTyped`, que ya deja afuera un mensaje reenviado por otra
+ * sesión: es un dato, no la persona). Esa hora viaja al sitio de la organización por `POST /live/board` (comando
+ * `presencia`, firmado con la clave de la máquina), y el sitio devuelve las horas de las otras máquinas de la MISMA
+ * persona: la persona y la máquina las pone el sitio por la clave, nunca el cuerpo.
+ *
+ * Para qué sirve, y para qué no: sólo apaga el «ausente» por silencio de owner-away.js `status` (el dueño que escribe en
+ * la Mac mini no está ausente para la coordinadora de la MacBook). Nunca firma ni habilita una firma: el freno de firmas
+ * (owner-window.js) y las aprobaciones (owner-approvals.js) no leen esta pieza. Con el dueño presente, lo único que
+ * cambia es que se muestra el cuadro en vez de mandarle un aviso; el cuadro lo contesta igual la persona.
+ *
+ * Archivos, en la carpeta de estado de la máquina:
+ *   owner-presence.json         lo último que contestó el sitio: `{ leidoAt, yo, presencias: [{ maquina, at }] }`
+ *   owner-presence-sent.json    la última vez que se lanzó el envío de fondo, para no lanzarlo más de una vez por minuto
+ *
+ * Sin sitio, sin la clave aprobada o sin red, no pasa nada: el silencio se mide como siempre, sólo en esta máquina.
+ *
+ * Consola: `node owner-presence.js sync` — manda la hora propia y guarda la de las otras. Sale 0 si guardó lo que contestó
+ * el sitio y 1 si no; lo que no pudo, a la salida de errores.
+ */
+const fs = require('fs');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+
+const CACHE = 'owner-presence.json';
+const ENVIADO = 'owner-presence-sent.json';
+// el envío de fondo sale a lo sumo una vez por minuto: los minutos del «ausente» son decenas
+const CADA_MS = 60 * 1000;
+// lo que espera owner-next a que el sitio conteste antes de decidir que el dueño está ausente
+const ESPERA_MS = 8 * 1000;
+
+const estadoDe = (o) => o.estado || require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(o.home);
+const SL = () => require(path.join(__dirname, '..', 'tools', 'office', 'site-link.js'));
+const BR = () => require(path.join(__dirname, '..', 'tools', 'office', 'board-remote.js'));
+
+function escribirAparte(file, valor) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify(valor)}\n`, { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+
+/** La dirección del sitio con el que la máquina trabaja: la de la copia del tablero, o `site.url` de la configuración. */
+function sitioDe(estado) {
+  try {
+    const c = BR().leerCopia(estado);
+    if (c && typeof c.site === 'string' && c.site) return c.site;
+  } catch (_) { /* sin copia */ }
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'tycon-config.js'), 'get', 'site.url'], { input: '', encoding: 'utf8', timeout: 5000, windowsHide: true });
+  return r.status === 0 ? String(r.stdout || '').trim() : '';
+}
+
+/** ¿La máquina puede hablar con el sitio? Con la clave aprobada. */
+function conClave(estado) {
+  try { return SL().readLinkState(estado) === 'aprobada'; } catch (_) { return false; }
+}
+
+/** La hora propia (ms) que se manda: la del último mensaje o cuadro de la persona en esta máquina, o null. */
+function horaPropia(estado) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(estado, require('./owner-away.js').TYPED_FILE), 'utf8'));
+    const at = j && typeof j.at === 'string' ? Date.parse(j.at) : NaN;
+    return Number.isFinite(at) ? at : null;
+  } catch (_) { return null; }
+}
+
+/**
+ * Manda la hora propia y guarda lo que contesta el sitio. `{ ok, motivo?, yo?, presencias? }`. `pedir` (las pruebas lo
+ * cambian): el pedido firmado de board-remote.js.
+ */
+async function sincronizar(o = {}) {
+  const estado = estadoDe(o);
+  const ahora = o.ahora == null ? Date.now() : o.ahora;
+  if (!o.pedir && !conClave(estado)) return { ok: false, motivo: 'la máquina no tiene la clave aprobada en el sitio' };
+  const site = o.site !== undefined ? o.site : sitioDe(estado);
+  if (!site) return { ok: false, motivo: 'sin sitio (site.url)' };
+  const at = o.at !== undefined ? o.at : horaPropia(estado);
+  const pedir = o.pedir || BR().pedir;
+  const r = await pedir(estado, site, { comando: 'presencia', ...(Number.isFinite(at) ? { at } : {}) });
+  if (!r || r.clase !== 'ok') return { ok: false, motivo: (r && r.motivo) || 'el sitio no contestó' };
+  const c = r.cuerpo || {};
+  const yo = typeof c.yo === 'string' ? c.yo : null;
+  const presencias = (Array.isArray(c.presencias) ? c.presencias : [])
+    .filter((p) => p && typeof p.maquina === 'string' && Number.isFinite(p.at))
+    .map((p) => ({ maquina: p.maquina.slice(0, 64), at: p.at }));
+  if (!yo) return { ok: false, motivo: 'el sitio no dijo qué máquina es ésta' };
+  escribirAparte(path.join(estado, CACHE), { leidoAt: new Date(ahora).toISOString(), yo, presencias });
+  return { ok: true, yo, presencias };
+}
+
+/**
+ * La presencia más nueva del dueño en OTRA máquina que esté en lo último leído del sitio: `{ maquina, at }` o null. Sólo
+ * la de una máquina que no es ésta (`yo`, como la nombra el sitio), y sólo si es posterior a `desde` (ms).
+ */
+function otraMaquina(o = {}) {
+  const estado = estadoDe(o);
+  let j;
+  try { j = JSON.parse(fs.readFileSync(path.join(estado, CACHE), 'utf8')); } catch (_) { return null; }
+  if (!j || typeof j.yo !== 'string' || !Array.isArray(j.presencias)) return null;
+  const desde = Number.isFinite(o.desde) ? o.desde : -Infinity;
+  let mejor = null;
+  for (const p of j.presencias) {
+    if (!p || typeof p.maquina !== 'string' || p.maquina === j.yo || !Number.isFinite(p.at) || p.at <= desde) continue;
+    if (!mejor || p.at > mejor.at) mejor = { maquina: p.maquina, at: p.at };
+  }
+  return mejor;
+}
+
+/** Corre `sync` y espera su fin, con tope: lo usa quien está por dar al dueño por ausente. true si terminó bien. */
+function refrescar(o = {}) {
+  const estado = estadoDe(o);
+  if (!conClave(estado)) return false;
+  const r = spawnSync(process.execPath, [__filename, 'sync', '--state-dir', estado], { input: '', encoding: 'utf8', timeout: o.timeoutMs || ESPERA_MS, windowsHide: true });
+  return r.status === 0;
+}
+
+/**
+ * Lanza `sync` de fondo, sin esperarlo, a lo sumo una vez por minuto. Lo llama owner-away.js `noteTyped`: el gancho de
+ * cada mensaje no espera a la red. Sin la clave aprobada no lanza nada. `lanzar` (las pruebas lo cambian): spawn.
+ */
+function avisar(o = {}) {
+  const estado = estadoDe(o);
+  const ahora = o.ahora == null ? Date.now() : o.ahora;
+  if (!conClave(estado)) return false;
+  const marca = path.join(estado, ENVIADO);
+  try {
+    const previa = Date.parse(JSON.parse(fs.readFileSync(marca, 'utf8')).at);
+    if (Number.isFinite(previa) && ahora - previa < CADA_MS && ahora >= previa) return false;
+  } catch (_) { /* sin marca: se lanza */ }
+  escribirAparte(marca, { at: new Date(ahora).toISOString() });
+  const lanzar = o.lanzar || spawn;
+  const hijo = lanzar(process.execPath, [__filename, 'sync', '--state-dir', estado], { detached: true, stdio: 'ignore', windowsHide: true });
+  if (hijo && typeof hijo.unref === 'function') hijo.unref();
+  return true;
+}
+
+module.exports = { CACHE, ENVIADO, CADA_MS, ESPERA_MS, sincronizar, otraMaquina, refrescar, avisar, horaPropia };
+
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  const i = args.indexOf('--state-dir');
+  const estado = i >= 0 ? args[i + 1] : null;
+  if (args[0] !== 'sync' || (i >= 0 && !estado)) {
+    process.stderr.write('uso: owner-presence.js sync [--state-dir <carpeta>]\n');
+    process.exit(2);
+  }
+  const o = estado ? { estado } : { home: require('./real-home.js').casaDeLaCuenta() };
+  sincronizar(o).then((r) => {
+    if (!r.ok) process.stderr.write(`owner-presence: ${r.motivo}\n`);
+    process.exit(r.ok ? 0 : 1);
+  }, (e) => { process.stderr.write(`owner-presence: ${e.message}\n`); process.exit(1); });
+}
