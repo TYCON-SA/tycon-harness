@@ -340,6 +340,24 @@ test('CiRedLane_EsperaDelCaminoCorto_NoPisaElRojo (T13) @story-9.2 @ac-7', async
   await espera.esperarRamas({ lista: { session: 's9', ramas: [{ repo: m.repo, nombre: 'backend', rama: 'story/9.2' }] }, stateDir: m.state, listar: listar17, leer: rojo, puntaDe: () => ({ sha: m.commit }), topeMs: 1000, esperaMs: 2000, cadaMs: 1, notificar: false });
   const delCamino = abrir(m, ['src/a.js'], { sesion: 's9' });
   assert.ok(delCamino.ciRojo, `el rojo del camino corto abre: ${delCamino.problema}`);
+  // la espera de después de empujar el arreglo deja su propio archivo: no pisa el rojo de la corrida
+  const antes = fs.readFileSync(path.join(m.state, 'pr-build-wait', 's1-resultado.json'), 'utf8');
+  espera.avisar({ stateDir: m.state, session: 's1', storyId: '9.2', resultado: { estado: 'listos', pedidos: [{ repo: m.repo, nombre: 'backend', numero: 20, veredicto: 'verde' }] }, sufijo: 'ci-red', notificar: false });
+  assert.strictEqual(fs.readFileSync(path.join(m.state, 'pr-build-wait', 's1-resultado.json'), 'utf8'), antes);
+  assert.ok(fs.existsSync(path.join(m.state, 'pr-build-wait', 's1-ci-red-resultado.json')));
+});
+
+// 🔴 Falla con: elegir entre dos esperas que vieron el mismo pedido sin mirar qué leyó cada una: una espera más nueva que
+//    cortó sin leerlo tapaba el rojo, o se tomaba la lectura vieja en vez de la nueva.
+test('CiRedLane_MismoPedidoEnDosEsperas_LaLecturaFirmeYNueva (T17) @story-9.2 @ac-7', (t) => {
+  const m = mundo(t);
+  const escribirEspera = (archivo, ts, veredicto, commit) => fs.writeFileSync(path.join(m.state, 'pr-build-wait', archivo),
+    JSON.stringify({ ts, storyId: '9.2', estado: veredicto === 'rojo' ? 'rojo' : 'no-medido', pedidos: [{ repo: m.repo, nombre: 'backend', numero: 17, rama: 'story/9.2', commit, veredicto, etapa: 'CI · Build' }] }));
+  escribirEspera('s1-resultado.json', '2026-12-07T10:00:00Z', 'rojo', m.commit);
+  escribirEspera('s1-adhoc-resultado.json', '2026-12-07T11:00:00Z', 'sin-leer', m.commit);
+  assert.ok(abrir(m, ['src/a.js']).ciRojo, 'una espera nueva que no leyó no tapa el rojo');
+  escribirEspera('s1-adhoc-resultado.json', '2026-12-07T11:00:00Z', 'rojo', 'f'.repeat(40));
+  assert.match(String(abrir(m, ['src/a.js']).problema), /no es la que dio rojo \(ffffffffffff\)/, 'entre dos rojos, el más nuevo');
 });
 
 // 🔴 Falla con: una lista de la compilación que sólo mira los archivos principales de cada plataforma: las plantillas de
@@ -350,6 +368,8 @@ test('CiRedLane_PlantillasDeLaCompilacion_NoAbre (T14) @story-9.2 @ac-1', (t) =>
   for (const rel of ['.azure-pipelines/ci.yml', 'azure-pipelines/steps.yml', '.pipelines/ci.yml', 'templates/build.yml', 'ci/templates/steps.yaml', '.gitlab/ci/test.yml']) {
     assert.match(String(abrir(m, [rel]).problema), /la compilación o los controles del repo/, rel);
   }
+  // los `templates/` de más adentro (un chart de Helm) no son de la compilación
+  assert.doesNotMatch(String(abrir(m, ['charts/app/templates/deployment.yaml']).problema), /la compilación o los controles del repo/);
 });
 
 // 🔴 Falla con: buscar el pedido sólo por número: con dos repos de la historia que tienen un pedido con el mismo número,
@@ -376,5 +396,9 @@ test('CiRedLane_FueraDelRepo_EnlacesYPuntos (T16) @story-9.2 @ac-1', (t) => {
   assert.strictEqual(lane.fueraDelRepo(m.repo, path.join(m.repo, '..cache', 'x.js')), false, 'una carpeta «..cache» es del repo');
   assert.strictEqual(lane.fueraDelRepo(m.repo, path.join(m.repo, '..', 'fuera.js')), true, 'lo de afuera sigue afuera');
   assert.strictEqual(lane.fueraDelRepo(m.repo, path.join(path.dirname(m.repo), 'otro', 'x.js')), true);
+  // un enlace del repo que apunta afuera sigue afuera, también para un archivo nuevo debajo
+  const afuera = tmp(t, 'ci-topes-afuera-');
+  fs.symlinkSync(afuera, path.join(m.repo, 'afuera'));
+  assert.strictEqual(lane.fueraDelRepo(m.repo, path.join(m.repo, 'afuera', 'nuevo', 'x.js')), true, 'un enlace hacia afuera');
   assert.doesNotMatch(String(abrir(m, [], { allowedFiles: [path.join(enlace, 'src', 'nueva', 'x.js')] }).problema), /no son del repo/);
 });

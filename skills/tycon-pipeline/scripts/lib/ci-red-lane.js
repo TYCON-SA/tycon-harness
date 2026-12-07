@@ -37,10 +37,11 @@ const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path
 
 // la compilación del repo y la configuración del arnés (donde se declaran los controles locales y sus paquetes): tocarlas
 // apagaría el control en rojo en vez de arreglarlo
-// de las plataformas del arnés (Azure DevOps, GitHub y GitLab), con sus plantillas: un `templates/*.yml` o una carpeta
-// `.azure-pipelines/`, `azure-pipelines/` o `.pipelines/` que los pipelines incluyen, y lo que incluye `.gitlab/`
+// de las plataformas del arnés (Azure DevOps, GitHub y GitLab), con sus plantillas: los `.yml` de `templates/` en la raíz
+// o en `ci/` o `build/`, una carpeta `.azure-pipelines/`, `azure-pipelines/` o `.pipelines/` que los pipelines incluyen, y
+// lo que incluye `.gitlab/`. Un `templates/` más adentro (los de un chart de Helm) no es de la compilación
 const DE_LA_COMPILACION = [/^\.tycon\//i, /^\.github\/(?:workflows|actions)\//i, /(?:^|\/)azure-pipelines[^/]*\.ya?ml$/i, /^pipelines\/.*\.ya?ml$/i, /(?:^|\/)\.gitlab-ci\.ya?ml$/i,
-  /(?:^|\/)\.?azure-pipelines\//i, /^\.pipelines\//i, /(?:^|\/)templates\/(?:.*\/)?[^/]*\.ya?ml$/i, /^\.gitlab\//i];
+  /(?:^|\/)\.?azure-pipelines\//i, /^\.pipelines\//i, /^(?:(?:ci|build)\/)?templates\/[^/]*\.ya?ml$/i, /^\.gitlab\//i];
 
 // los arreglos por este carril que admite un pedido (D19: fijo, no se configura)
 const TOPE_ARREGLOS = 2;
@@ -99,13 +100,14 @@ function topesDelPedido(stateDir, repo, pedido, rels, tope) {
 }
 
 /**
- * Los resultados de las esperas de la compilación de la sesión: la de la corrida (`<sesión>-resultado.json`) y la del
- * camino corto común (`<sesión>-adhoc-resultado.json`), cada una en su archivo para que una no pise el rojo de la otra.
- * `{ resultados }` con al menos uno, o `{ problema }`.
+ * Los resultados de las esperas de la compilación de la sesión: la de la corrida (`<sesión>-resultado.json`), la del
+ * camino corto común (`<sesión>-adhoc-resultado.json`) y la de después de empujar el arreglo de un rojo
+ * (`<sesión>-ci-red-resultado.json`), cada una en su archivo para que una no pise el rojo de otra. `{ resultados }` con
+ * al menos uno, o `{ problema }`.
  */
 function resultadosDeLaSesion(stateDir, sesion) {
   const resultados = [];
-  for (const nombre of [`${sesion}-resultado.json`, `${sesion}-adhoc-resultado.json`]) {
+  for (const nombre of [`${sesion}-resultado.json`, `${sesion}-adhoc-resultado.json`, `${sesion}-ci-red-resultado.json`]) {
     try { resultados.push(JSON.parse(fs.readFileSync(path.join(stateDir, 'pr-build-wait', nombre), 'utf8'))); } catch (e) {
       if (e.code !== 'ENOENT') return { problema: `no pude leer la espera de la compilación de esta sesión (${e.message})` };
     }
@@ -161,11 +163,14 @@ function validarApertura({ stateDir, sesion, pedido, control, allowedFiles = [],
   const rs = resultadosDeLaSesion(stateDir, sesion);
   if (rs.problema) return { problema: rs.problema };
   const todos = rs.resultados.flatMap((r) => (r.pedidos || []).map((p) => ({ r, p })));
-  // el mismo pedido visto por las dos esperas cuenta una vez, con la lectura más nueva
+  // el mismo pedido visto por varias esperas cuenta una vez: la lectura firme (rojo o verde) gana a la que no leyó (una
+  // espera que cortó o no midió no tapa un rojo), y entre las dos firmes o las dos no, la más nueva
+  const firme = (x) => (x.p.veredicto === 'rojo' || x.p.veredicto === 'verde' ? 1 : 0);
+  const gana = (a, b) => firme(a) !== firme(b) ? firme(a) > firme(b) : String(a.r.ts || '') > String(b.r.ts || '');
   const porRepo = new Map();
   for (const x of todos.filter(({ p }) => Number(p.numero) === Number(pedido))) {
     const k = real(x.p.repo);
-    if (!porRepo.has(k) || String(x.r.ts || '') > String(porRepo.get(k).r.ts || '')) porRepo.set(k, x);
+    if (!porRepo.has(k) || gana(x, porRepo.get(k))) porRepo.set(k, x);
   }
   let candidatos = [...porRepo.values()];
   if (!candidatos.length) return { problema: `el pedido #${pedido} no es de la espera de compilación de esta sesión (${todos.map(({ p }) => `#${p.numero}`).join(', ') || 'ninguno'}): el arreglo de un rojo de CI va en la sesión que abrió el pedido` };

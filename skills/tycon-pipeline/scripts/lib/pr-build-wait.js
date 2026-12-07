@@ -17,8 +17,9 @@
  * se arregla esperando (sin plataforma, sin credencial, la operación no la atiende) termina enseguida en «no medido».
  *
  * El resultado queda además en `<estado>/pr-build-wait/<sesión>-resultado.json` y en `gates.log` (`pr-build`). La espera
- * del camino corto común (`origen: 'adhoc'`) lo deja en `<sesión>-adhoc-resultado.json`: no pisa el rojo de la corrida, que
- * el arreglo de la CI en rojo sigue pudiendo abrir.
+ * del camino corto común (`origen: 'adhoc'`) lo deja en `<sesión>-adhoc-resultado.json`, y la del arreglo de un rojo
+ * después de empujar (`closeAdhoc`), en `<sesión>-ci-red-resultado.json`: ninguna pisa el rojo de otra, que el arreglo de
+ * la CI en rojo sigue pudiendo abrir.
  *
  *   node pr-build-wait.js --file <lista>   la lista que escribe el cierre: { session, storyId, pedidos: [{ repo, nombre, numero, rama }] }
  *   node pr-build-wait.js --branches <lista>  la que escribe el cierre de un camino corto común (`marker.js adhoc clear`):
@@ -123,13 +124,13 @@ function lectorReal({ env = process.env } = {}) {
 }
 
 /** Deja el resultado en el estado, en `gates.log` y en los canales de la sesión. Nunca tira. */
-function avisar({ stateDir, session, storyId, resultado, origen = null, encabezado = null, notificar = true }) {
+function avisar({ stateDir, session, storyId, resultado, origen = null, encabezado = null, notificar = true, sufijo = origen }) {
   const t = texto({ storyId, resultado, encabezado });
   const deDonde = origen ? { origen } : {};
   try {
     const dir = path.join(stateDir, 'pr-build-wait');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${session}${origen ? `-${origen}` : ''}-resultado.json`), JSON.stringify({ ts: new Date().toISOString(), storyId, ...deDonde, ...resultado, texto: t }, null, 2));
+    fs.writeFileSync(path.join(dir, `${session}${sufijo ? `-${sufijo}` : ''}-resultado.json`), JSON.stringify({ ts: new Date().toISOString(), storyId, ...deDonde, ...resultado, texto: t }, null, 2));
   } catch (_) { /* el aviso sale igual */ }
   try {
     fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), session, name: 'pr-build', story: storyId, ...deDonde, estado: resultado.estado,
@@ -242,7 +243,7 @@ async function main(argv) {
   // el del pedido; no se da por listo
   const movida = lista.closeAdhoc && resultado.estado === 'listos' ? puntaMovida(lista) : null;
   const final = movida ? { estado: 'no-medido', pedidos: resultado.pedidos.map((p) => ({ ...p, veredicto: 'no-medido', motivo: movida })) } : resultado;
-  process.stdout.write(`${avisar({ stateDir: stateDir(), session: lista.session, storyId: lista.storyId, resultado: final })}\n`);
+  process.stdout.write(`${avisar({ stateDir: stateDir(), session: lista.session, storyId: lista.storyId, resultado: final, sufijo: lista.closeAdhoc ? 'ci-red' : null })}\n`);
   // el arreglo de un rojo de CI (marker.js adhoc ci-wait): con verde se cierra, como lo cerraría la sesión
   if (lista.closeAdhoc && final.estado === 'listos') cerrarArreglo(lista.session, { pedido: (lista.pedidos[0] || {}).numero, stateDir: stateDir() });
   return final.estado === 'listos' ? 0 : 1;
