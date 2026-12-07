@@ -561,3 +561,60 @@ test('T20 DelArnes_Windows_BarraInvertidaLetraDeDiscoYCrlf @T-576', (t) => {
   // y el texto que queda en la huella no lleva el retorno de carro
   assert.ok(r.hallazgos.every((h) => !/\r/.test(h.texto)), JSON.stringify(r.hallazgos));
 });
+
+// ── lo que confirmó la revisión a fondo de la historia («Ajustes después de la firma») ────────────────────────────
+
+// 🔴 Falla con: dejar Rust, Swift y `.cts` fuera de los lenguajes con datos: el arnés los cuenta como código, y un cambio
+//    en uno de ellos pasaba como limpio en vez de «no medido».
+test('T21 FrenoDeDatos_RustSwiftCts_NoMedido @story-9.3 @ac-4', (t) => {
+  deFabrica(t);
+  for (const f of ['src/clientes.rs', 'Sources/Clientes.swift', 'src/clientes.cts']) {
+    const d = repo(t, {}, path.basename(f).replace(/\W/g, '-'));
+    escribir(d, f, 'leer clientes\n');
+    assert.deepStrictEqual(sinDetector(buscar(carril([d]), (x) => SS().cargar({ repo: x }).senales)).map((h) => h.file), [f], f);
+  }
+});
+
+// 🔴 Falla con: no reconocer como pruebas los archivos de las carpetas de pruebas (los ayudantes, los dobles, los de e2e):
+//    cambiar sólo uno de ellos pedía la firma de «no medido». Una carpeta `spec/` o `test/` más adentro sigue siendo código.
+test('T22 FrenoDeDatos_AyudantesDePrueba_NoFrenan @story-9.3 @ac-5', (t) => {
+  deFabrica(t);
+  const d = repo(t);
+  for (const f of ['test/helpers.js', 'e2e/flujo.ts', 'web/e2e/flujo.ts', 'spec/cliente_helper.rb', 'conftest.py', 'api/conftest.py', 'src/__mocks__/db.js', 'src/test/java/Ayuda.java', 'playwright/fixtures.ts'])
+    escribir(d, f, 'algo\n');
+  assert.deepStrictEqual(sinDetector(buscar(carril([d]), (x) => SS().cargar({ repo: x }).senales)), []);
+  const e = repo(t, {}, 'adentro');
+  for (const f of ['src/spec/cliente.rb', 'lib/test/x.js']) escribir(e, f, 'algo\n');
+  assert.deepStrictEqual(sinDetector(buscar(carril([e]), (x) => SS().cargar({ repo: x }).senales)).map((h) => h.file).sort(), ['lib/test/x.js', 'src/spec/cliente.rb']);
+});
+
+// 🔴 Falla con: no reconocer el cero de `dotnet test` con un filtro que no coincide o con el SDK en castellano («no sé»,
+//    que cuenta como verde), ni el de `node --test`, que cuenta como una prueba cada archivo que no corrió ninguna.
+test('T23 ZeroTests_DotnetYNodeQueNoCorrieronNinguna @story-9.3 @ac-8', () => {
+  assert.strictEqual(cuantasPruebas('No test matches the given testcase filter `FullyQualifiedName~X` in /r/bin/Debug/net8.0/App.Tests.dll\n', 'dotnet test --filter X'), 0);
+  assert.strictEqual(cuantasPruebas('No hay ninguna prueba disponible en /r/bin/Debug/net8.0/App.Tests.dll.\n', 'dotnet test'), 0);
+  // node --test: un archivo vacío, o con todas sus pruebas filtradas, da «# tests 1»
+  const vacio = '# Subtest: vacio.test.js\nok 1 - vacio.test.js\n  ---\n  duration_ms: 40.1\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n';
+  assert.strictEqual(cuantasPruebas(vacio, 'node --test'), 0, 'tap');
+  assert.strictEqual(cuantasPruebas('✔ vacio.test.js (28.54ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\n', 'node --test'), 0, 'spec');
+  // un archivo con una prueba y otro vacío: una
+  const mezcla = '# Subtest: uno\nok 1 - uno\n  ---\n  duration_ms: 0.4\n  ...\n# Subtest: vacio.test.js\nok 2 - vacio.test.js\n  ---\n  duration_ms: 40.1\n  ...\n1..2\n# tests 2\n';
+  assert.strictEqual(cuantasPruebas(mezcla, 'node --test'), 1);
+  // una prueba que se llama como un archivo pero no lo es (sin su `# Subtest:` justo antes) cuenta
+  assert.strictEqual(cuantasPruebas('# Subtest: lee config.js\nok 1 - lee config.js\n# tests 1\n', 'node --test'), 1);
+});
+
+// 🔴 Falla con: buscar la frase de «sin pruebas» en toda la salida (una prueba de mocha que se titula «No tests found»
+//    daba cero y frenaba el guardado), o medir lo recortado después de sacar los colores (un `go test` recortado con
+//    colores se daba por completo y su cero frenaba).
+test('T24 ZeroTests_FraseEnUnTituloYRecorteConColores @story-9.3 @ac-8 @ac-9', () => {
+  assert.strictEqual(cuantasPruebas('  la lista\n    ✓ No tests found\n    ✔ no tests ran\n\n  5 passing (3ms)\n', 'npm test'), null, 'mocha: no es el resumen');
+  assert.strictEqual(cuantasPruebas('  1) No tests found\n', 'npm test'), null);
+  // la frase del corredor, en su propio renglón, sigue contando
+  assert.strictEqual(cuantasPruebas('No tests found, exiting with code 1\n', 'npx jest'), 0);
+  // 4000 caracteres guardados, con colores y \r: sin ellos quedan menos, pero es lo que se recortó
+  const linea = '\x1b[33m?\x1b[0m   \texample.com/app/paquete\t[no test files]\r\n';
+  const recortada = linea.repeat(Math.ceil(4000 / linea.length)).slice(-4000);
+  assert.strictEqual(recortada.length, 4000);
+  assert.strictEqual(cuantasPruebas(recortada, 'go test ./...'), null);
+});

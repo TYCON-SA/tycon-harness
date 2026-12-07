@@ -21,29 +21,52 @@ const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
 
 const todos = (re, texto) => [...texto.matchAll(re)].map((m) => Number(m[1]));
 const suma = (ns) => ns.reduce((a, b) => a + b, 0);
+// el renglón de una prueba (un título, que puede decir cualquier cosa): con la marca de pasó o falló, un número de
+// mocha o un renglón de tap; una frase de «sin pruebas» ahí no es la del corredor
+const DE_UNA_PRUEBA = /^\s*(?:[✓✔✗✖×√]|\d+\)|(?:not )?ok\b)/;
+/** ¿Alguna línea de la salida, que no sea el título de una prueba, dice la frase? */
+const frase = (re, texto) => texto.split('\n').some((l) => re.test(l) && !DE_UNA_PRUEBA.test(l));
+
+/**
+ * Los archivos que `node --test` cuenta como una prueba porque no corrió ninguna de las suyas (un archivo vacío, o con
+ * todas filtradas por `--test-name-pattern`): en tap, `ok N - <archivo>` justo después de su `# Subtest: <archivo>`, sin
+ * pruebas adentro; en spec, `✔ <archivo> (…)` en la primera columna.
+ */
+function archivosSinPruebasDeNode(texto) {
+  const archivo = /^\S+\.(?:c|m)?[jt]sx?$/i; // la ruta que muestra node, sin espacios: una prueba que se llama «lee config.js» no lo es
+  const lineas = texto.split('\n');
+  let n = 0;
+  for (let i = 0; i < lineas.length; i++) {
+    const m = /^(?:not )?ok \d+ - (.+?)\s*$/.exec(lineas[i]);
+    if (m && i > 0 && archivo.test(m[1]) && lineas[i - 1].trim() === `# Subtest: ${m[1]}`) n++;
+    else if (/^[✔✖] (\S+\.(?:c|m)?[jt]sx?) \([\d.]+m?s\)\s*$/i.test(lineas[i])) n++;
+  }
+  return n;
+}
 
 /** Los resúmenes de cada corredor que aparece en la salida: `[{ corredor, n, porPartes }]`. */
 function resumenes(texto, { esGo = false } = {}) {
   const out = [];
-  // node --test: el resumen de cada corrida (tap o spec)
+  // node --test: el resumen de cada corrida (tap o spec), sin los archivos que contó como prueba sin correr ninguna
   const node = todos(/^(?:#|ℹ) tests (\d+)\s*$/gm, texto);
-  if (node.length) out.push({ corredor: 'node', n: suma(node), porPartes: node.length > 1 });
+  if (node.length) out.push({ corredor: 'node', n: Math.max(0, suma(node) - archivosSinPruebasDeNode(texto)), porPartes: node.length > 1 });
   // vitest
   const vitest = todos(/^\s*Tests\s+[^\n]*\((\d+)\)\s*$/gm, texto);
   if (vitest.length) out.push({ corredor: 'vitest', n: suma(vitest) });
-  else if (/No test files found/.test(texto)) out.push({ corredor: 'vitest', n: 0 });
+  else if (frase(/No test files found/, texto)) out.push({ corredor: 'vitest', n: 0 });
   // jest
   const jest = todos(/^Tests:\s+[^\n]*?(\d+) total/gm, texto);
   if (jest.length) out.push({ corredor: 'jest', n: suma(jest) });
-  else if (/No tests found/.test(texto)) out.push({ corredor: 'jest', n: 0 });
-  // dotnet test: «Total tests: N», «Passed! - Failed: 0, Passed: 5, Skipped: 0, Total: 5» o «Test summary: total: 5»
+  else if (frase(/No tests found/, texto)) out.push({ corredor: 'jest', n: 0 });
+  // dotnet test: «Total tests: N», «Passed! - Failed: 0, Passed: 5, Skipped: 0, Total: 5» o «Test summary: total: 5»;
+  // sin pruebas, en inglés o en castellano, y con un filtro que no coincide con ninguna
   const dotnet = todos(/(?:Total tests:|\bTotal:|Test summary: total:)\s*(\d+)/g, texto);
   if (dotnet.length) out.push({ corredor: 'dotnet', n: suma(dotnet) });
-  else if (/No test is available/.test(texto)) out.push({ corredor: 'dotnet', n: 0 });
+  else if (frase(/No test is available|No test matches the given testcase filter|No hay ninguna prueba disponible|Ninguna prueba coincide con el filtro/i, texto)) out.push({ corredor: 'dotnet', n: 0 });
   // pytest
   const pytest = todos(/^=+ [^\n]*?\b(\d+) passed\b[^\n]* in [\d.]+s\b/gm, texto);
   if (pytest.length) out.push({ corredor: 'pytest', n: suma(pytest) });
-  else if (/\bno tests ran\b/.test(texto)) out.push({ corredor: 'pytest', n: 0 });
+  else if (frase(/\bno tests ran\b/, texto)) out.push({ corredor: 'pytest', n: 0 });
   // go test: una línea por paquete
   // (con tab entre las columnas; sin tab, sólo si el comando es `go test`)
   const paquetes = texto.split('\n').filter((l) => /^(?:ok|\?|FAIL)\s+\S+/.test(l) && (/\t/.test(l) || esGo));
@@ -62,8 +85,8 @@ function cuantasPruebas(salida, comando) {
   if (!r.length) return null;
   const n = suma(r.map((x) => x.n));
   // recortada: un cero que sale de sumar partes (los paquetes de go, varias corridas de node) puede haber perdido las
-  // primeras, que tenían pruebas
-  if (n === 0 && texto.length >= TOPE && r.some((x) => x.porPartes || x.corredor === 'node')) return null;
+  // primeras, que tenían pruebas. Se mide lo guardado tal cual, con colores y \r: lo que se recorta son esos caracteres
+  if (n === 0 && String(salida || '').length >= TOPE && r.some((x) => x.porPartes || x.corredor === 'node')) return null;
   return n;
 }
 

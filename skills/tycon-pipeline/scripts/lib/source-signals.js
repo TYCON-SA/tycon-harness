@@ -45,11 +45,15 @@ const DEBILES = Object.freeze([Object.freeze({ id: 'nombre-de-archivo', strength
   says: 'el nombre del archivo habla de roles o permisos' })]);
 // las de los lenguajes que leen o filtran datos; `isCodeFile` no sirve: cuenta `.css` o `.sh`, que no tocan datos
 const LENGUAJES_CON_DATOS = Object.freeze(['.cs', '.razor', '.cshtml', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts',
-  '.go', '.py', '.java', '.kt', '.rb', '.php', '.svelte', '.vue', '.sql']);
+  '.cts', '.go', '.py', '.java', '.kt', '.rb', '.php', '.rs', '.swift', '.svelte', '.vue', '.sql']);
 // la señal de las migraciones mira otra cosa (si borra datos), no quién ve qué dato: no cubre una terminación
 const MIGRACION = 'migracion-destructiva';
 const SIN_DETECTOR = 'sin-detector';
 const PRUEBAS = Object.freeze(['**/*.test.*', '**/*.spec.*', '**/tests/**', '**/__tests__/**', '**/*Tests/**']);
+// para decir si un cambio es sólo de pruebas (no para sacar archivos de las señales): también las carpetas de pruebas de
+// code-files.js (`e2e/`, `src/test/`, `test/` y `playwright/` en la raíz), los dobles de jest (`__mocks__/`), las de
+// rspec (`spec/` en la raíz) y los ayudantes de pytest (`conftest.py`)
+const CARPETAS_DE_PRUEBA = Object.freeze(['**/e2e/**', '**/src/test/**', 'test/**', 'playwright/**', 'spec/**', '**/__mocks__/**', '**/conftest.py']);
 // los lenguajes en que está escrito el arnés: con ellos, ningún archivo suyo queda «sin detector»
 const CODIGO_DEL_ARNES = Object.freeze(['**/*.js', '**/*.mjs', '**/*.cjs', '**/*.jsx', '**/*.ts', '**/*.mts', '**/*.tsx', '**/*.py']);
 // la regla de quién ve qué en el sitio vive en dos archivos (scripts/lib/people.js la escribe y scripts/site/access.js la
@@ -215,7 +219,7 @@ const aplica = (s, rel) => {
 /** ¿Un archivo de prueba? Los que el arnés ya trata como tales, o los que las señales excluyen como pruebas. */
 function esDePrueba(rel) {
   const { matchGlob } = require('./match-glob.js');
-  return require('./code-files.js').isTestFile(rel) || PRUEBAS.some((g) => matchGlob(rel, g));
+  return require('./code-files.js').isTestFile(rel) || [...PRUEBAS, ...CARPETAS_DE_PRUEBA].some((g) => matchGlob(rel, g));
 }
 
 /** La terminación de un archivo, en minúsculas, si es de un lenguaje que lee o filtra datos; si no, null. */
