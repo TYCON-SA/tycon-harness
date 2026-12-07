@@ -191,8 +191,46 @@ test('T3b Merge_LosDesviosFrenan @T-551', (t) => {
 test('T3c Amend_TrasOtroCommitDelMismoComando_Pasa @T-551', (t) => {
   const L = lab(t);
   assert.strictEqual(HIST().amendEmpujado('git commit -m "feat: algo" && git commit --amend --no-edit', { cwd: L.repo }), null);
-  assert.strictEqual(HIST().amendEmpujado('git reset --soft HEAD~1 && git commit --amend --no-edit', { cwd: L.repo }), null);
   assert.ok(HIST().amendEmpujado('git status && git commit --amend --no-edit', { cwd: L.repo }), 'un git que no mueve el HEAD no cambia nada');
+});
+
+// T3d Merge_FetchHead_SeJuzgaPorLaRamaTraida @T-551
+// 🔴 Falla con: `git fetch origin <rama> && git merge FETCH_HEAD` sobre main, que mete otra rama sin commit de merge y
+// pasaba porque FETCH_HEAD no se leía como una rama.
+test('T3d Merge_FetchHead_SeJuzgaPorLaRamaTraida @T-551', (t) => {
+  const L = lab(t);
+  git(L.repo, 'switch', '-q', 'main');
+  assert.ok(HIST().mergeSinNoFf(`git fetch origin ${RAMA} && git merge FETCH_HEAD`, { cwd: L.repo }), 'el fetch del mismo comando trae otra rama');
+  assert.strictEqual(HIST().mergeSinNoFf('git fetch origin main && git merge FETCH_HEAD', { cwd: L.repo }), null, 'trae la misma rama');
+  assert.strictEqual(HIST().mergeSinNoFf(`git fetch origin ${RAMA} && git merge --no-ff FETCH_HEAD`, { cwd: L.repo }), null, 'con --no-ff');
+  // lo que quedó anotado en FETCH_HEAD de un fetch anterior
+  git(L.repo, 'fetch', '-q', 'origin', RAMA);
+  const m = HIST().mergeSinNoFf('git merge FETCH_HEAD', { cwd: L.repo });
+  assert.ok(m && /FETCH_HEAD \(wt\/la-rama\)/.test(m.que), JSON.stringify(m));
+  git(L.repo, 'fetch', '-q', 'origin', 'main');
+  assert.strictEqual(HIST().mergeSinNoFf('git merge FETCH_HEAD', { cwd: L.repo }), null, 'FETCH_HEAD de main');
+  // un fetch sin ramas no dice qué queda para mezclar: no se juzga
+  assert.strictEqual(HIST().mergeSinNoFf('git fetch origin && git merge FETCH_HEAD', { cwd: L.repo }), null, 'fetch sin ramas');
+});
+
+// T3e Amend_SigueAlCommitDelCheckoutYDelReset @T-551
+// 🔴 Falla con: un amend detrás de `git checkout main`, `git reset` o `git stash` que no se juzga, o que se juzga contra el
+// HEAD de antes de moverlo.
+test('T3e Amend_SigueAlCommitDelCheckoutYDelReset @T-551', (t) => {
+  const L = lab(t);
+  commitear(L.repo, 'local.js', 'x\n', 'un commit que no salió de la máquina');
+  assert.strictEqual(HIST().amendEmpujado('git commit --amend --no-edit', { cwd: L.repo }), null, 'el HEAD local pasa');
+  for (const cmd of ['git checkout main && git commit --amend --no-edit', 'git switch main; git commit --amend --no-edit',
+    'git reset --soft HEAD~1 && git commit --amend --no-edit', 'git reset HEAD~1 && git commit --amend --no-edit']) {
+    assert.ok(HIST().amendEmpujado(cmd, { cwd: L.repo }), `«${cmd}» frena: el commit al que queda el HEAD ya está empujado`);
+  }
+  git(L.repo, 'switch', '-q', 'main');
+  for (const cmd of ['git reset HEAD app.js && git commit --amend --no-edit', 'git stash && git commit --amend --no-edit',
+    'git checkout main -- app.js && git commit --amend --no-edit']) {
+    assert.ok(HIST().amendEmpujado(cmd, { cwd: L.repo }), `«${cmd}» frena: no mueve el HEAD`);
+  }
+  assert.strictEqual(HIST().amendEmpujado(`git checkout ${RAMA} && git commit --amend --no-edit`, { cwd: L.repo }), null, 'la rama con el commit local');
+  assert.strictEqual(HIST().amendEmpujado(`git checkout -b otra ${RAMA} && git commit --amend --no-edit`, { cwd: L.repo }), null, 'una rama nueva desde la local');
 });
 
 // T5 Reglas_PasanPorLaSombraDelPerfil @T-551

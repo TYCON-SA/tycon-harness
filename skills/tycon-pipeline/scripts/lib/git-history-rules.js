@@ -5,10 +5,11 @@
  *   · amend-empujado: `git commit --amend` sobre un commit que ya está en el remoto. Reescribe una historia que otros ya
  *     bajaron: para subirlo hace falta un empuje forzado, y en una rama compartida rompe las copias de los demás. Se
  *     arregla con un commit nuevo. Un `--amend` sobre un commit que no salió de la máquina pasa, y también uno que va
- *     después de otro git que mueve el HEAD en el mismo comando (`git commit -m … && git commit --amend`): el freno no
- *     sabe sobre qué commit cae, y no saber no es una violación.
+ *     después de otro git que crea un commit en el mismo comando (`git commit -m … && git commit --amend`): cae sobre un
+ *     commit nuevo. Después de un `checkout`, `switch` o `reset` del mismo comando se juzga el commit al que dejaron el HEAD.
  *   · merge-sin-no-ff: `git merge` (o `git pull <remoto> <rama>`) de otra rama sobre `main` o `master` sin `--no-ff`.
- *     Sin el commit de merge la historia de main no dice qué entró junto. Traer la remota de la MISMA rama
+ *     Sin el commit de merge la historia de main no dice qué entró junto. `git merge FETCH_HEAD` se juzga por la rama que
+ *     trajo el fetch (el del mismo comando, o el que quedó anotado en FETCH_HEAD). Traer la remota de la MISMA rama
  *     (`git merge origin/main` o `git pull` sobre main, con cualquier remoto que tenga el repo), `--abort`, `--continue`,
  *     `--quit` y `git merge main` sobre main pasan: no mezclan trabajo. `--ff-only` de otra rama frena: adelanta main
  *     sin commit de merge, que es lo que la regla evita. Un repo sin remoto (un laboratorio) no se juzga.
@@ -30,8 +31,10 @@ const MERGE_QUE_PASA = new Set(['--no-ff', '--abort', '--continue', '--quit']);
 // las opciones de `git merge`, `git pull` y de `git checkout`/`switch` con el valor en la palabra siguiente
 const CON_VALOR = new Set(['-m', '-F', '--file', '-s', '--strategy', '-X', '--strategy-option', '--into-name', '--cleanup', '-b', '-B', '-c', '-C', '--orphan',
   '--depth', '--deepen', '--shallow-since', '--shallow-exclude', '-j', '--jobs', '--recurse-submodules-default', '-o', '--server-option']);
-// los git que mueven el HEAD: después de uno, en el mismo comando, el freno no sabe sobre qué commit cae un `--amend`
-const MUEVEN_HEAD = new Set(['commit', 'merge', 'pull', 'reset', 'checkout', 'switch', 'rebase', 'cherry-pick', 'revert', 'am']);
+// los git que crean commits nuevos: después de uno, en el mismo comando, un `--amend` cae sobre un commit que todavía no
+// existe (no salió de la máquina). `checkout`, `switch` y `reset` no van acá: se sigue a qué commit dejan el HEAD
+const CREAN_COMMITS = new Set(['commit', 'merge', 'pull', 'rebase', 'cherry-pick', 'revert', 'am']);
+const RESET_MUEVE = new Set(['--soft', '--mixed', '--hard', '--keep', '--merge']);
 // la carpeta de un git, si se sabe con certeza; null si no
 const carpeta = (g) => (!g.cdOpaco && Array.isArray(g.dirs) && g.dirs.length === 1 ? g.dirs[0] : null);
 
@@ -53,23 +56,48 @@ function nombres(resto) {
   return out;
 }
 
-/** `{ dir, sha, remotas }` del primer `git commit --amend` sobre un commit que ya está en el remoto, o null. */
+/**
+ * `{ dir, sha, remotas }` del primer `git commit --amend` sobre un commit que ya está en el remoto, o null. El commit es el
+ * HEAD, o al que lo dejó un `checkout`, `switch` o `reset` anterior del mismo comando (`git checkout main && git commit
+ * --amend` enmienda la punta de main). Después de un git que crea un commit, no se juzga: cae sobre uno nuevo.
+ */
 function amendEmpujado(command, { cwd = process.cwd(), home, consultar = git } = {}) {
   if (!/--amend/.test(String(command || ''))) return null;
-  const movido = new Set(); // carpetas donde un git anterior del mismo comando movió el HEAD
+  const nuevo = new Set();     // carpetas donde un git anterior del mismo comando creó un commit
+  const objetivo = new Map();  // carpeta → a qué commit dejó el HEAD un checkout/switch/reset anterior (una expresión de git)
+  const desde = (dir, rev) => { const o = objetivo.get(dir); return o && /^HEAD(?=$|[~^@])/.test(rev) ? o + rev.slice(4) : rev; };
   for (const g of gits(command, cwd, home)) {
     const dirs = g.dirs || [];
     const una = carpeta(g);
-    if (g.sub === 'commit' && (g.resto || []).includes('--amend') && una) {
-      for (const dir of [una]) {
-        if (movido.has(dir)) continue;
-        const head = consultar(dir, ['rev-parse', '--verify', '--quiet', 'HEAD']);
-        if (!head.ok || !head.out) continue;
-        const remotas = consultar(dir, ['branch', '-r', '--contains', head.out]);
-        if (remotas.ok && remotas.out) return { dir, sha: head.out, remotas: remotas.out.split('\n').map((x) => x.trim()).filter(Boolean) };
+    const resto = g.resto || [];
+    if (g.sub === 'commit' && resto.includes('--amend') && una && !nuevo.has(una)) {
+      const rev = objetivo.get(una) || 'HEAD';
+      const head = consultar(una, ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`]);
+      if (head.ok && head.out) {
+        const remotas = consultar(una, ['branch', '-r', '--contains', head.out]);
+        if (remotas.ok && remotas.out) return { dir: una, sha: head.out, remotas: remotas.out.split('\n').map((x) => x.trim()).filter(Boolean) };
       }
     }
-    if (MUEVEN_HEAD.has(g.sub)) for (const d of dirs) movido.add(d);
+    if (CREAN_COMMITS.has(g.sub)) { for (const d of dirs) nuevo.add(d); continue; }
+    if (!una) continue;
+    if ((g.sub === 'checkout' || g.sub === 'switch') && !resto.includes('--')) {
+      // con -b/-c, la rama nueva nace del punto de partida (sin él, del HEAD); `-` es la anterior; si no, la nombrada
+      const k = resto.findIndex((x) => ['-b', '-B', '-c', '-C'].includes(x));
+      if (k >= 0) { const punto = nombres(resto.slice(k + 2))[0]; if (punto) objetivo.set(una, desde(una, punto)); continue; }
+      const queda = resto.includes('-') ? '@{-1}' : nombres(resto)[0];
+      if (queda) objetivo.set(una, queda);
+      continue;
+    }
+    if (g.sub === 'reset' && !resto.includes('--')) {
+      // mueve el HEAD con un modo, o con un solo nombre que es un commit (`git reset HEAD~1`); `git reset HEAD archivo` no
+      const ns = nombres(resto);
+      const conModo = resto.some((x) => RESET_MUEVE.has(x));
+      if (ns.length > 1) continue;
+      const rev = ns[0] || (conModo ? 'HEAD' : null);
+      if (!rev) continue;
+      if (!conModo && !consultar(una, ['rev-parse', '--verify', '--quiet', `${desde(una, rev)}^{commit}`]).ok) continue;
+      objetivo.set(una, desde(una, rev));
+    }
   }
   return null;
 }
@@ -82,6 +110,18 @@ function amendEmpujado(command, { cwd = process.cwd(), home, consultar = git } =
 function mergeSinNoFf(command, { cwd = process.cwd(), home, consultar = git } = {}) {
   if (!/merge|pull/.test(String(command || ''))) return null;
   const ramaPuesta = new Map(); // carpeta → rama que dejó un checkout/switch anterior del mismo comando
+  const traido = new Map();     // carpeta → lo que trajo un `git fetch <remoto> <ramas>` anterior del mismo comando
+  // lo que está en FETCH_HEAD para mezclar (la primera rama que no es `not-for-merge`), o null si no se sabe
+  const deFetchHead = (dir) => {
+    if (traido.has(dir)) return traido.get(dir);
+    const r = consultar(dir, ['rev-parse', '--git-path', 'FETCH_HEAD']);
+    if (!r.ok || !r.out) return null;
+    let text = '';
+    try { text = require('fs').readFileSync(require('path').resolve(dir, r.out), 'utf8'); } catch (_) { return null; }
+    const linea = text.split('\n').find((l) => l.trim() && !/\tnot-for-merge\t/.test(l));
+    const m = linea && /\tbranch '([^']+)' of /.exec(linea);
+    return m ? [m[1]] : null;
+  };
   const remotosDe = new Map();
   const remotos = (dir) => {
     if (!remotosDe.has(dir)) { const r = consultar(dir, ['remote']); remotosDe.set(dir, r.ok ? r.out.split('\n').map((x) => x.trim()).filter(Boolean) : null); }
@@ -102,7 +142,14 @@ function mergeSinNoFf(command, { cwd = process.cwd(), home, consultar = git } = 
       }
       continue;
     }
+    if (g.sub === 'fetch') {
+      const [remoto, ...refs] = nombres(resto);
+      if (remoto && refs.length) for (const d of dirs) traido.set(d, refs.map((x) => x.replace(/^\+/, '').replace(/^refs\/heads\//, '').split(':')[0]));
+      else for (const d of dirs) traido.set(d, null);   // trae lo de siempre: no se sabe qué queda para mezclar
+      continue;
+    }
     if ((g.sub !== 'merge' && g.sub !== 'pull') || resto.some((x) => MERGE_QUE_PASA.has(x))) continue;
+    const conFetchHead = g.sub === 'merge' && nombres(resto).includes('FETCH_HEAD');
     const args = nombres(resto).filter((x) => x !== 'FETCH_HEAD');
     for (const dir of dirs) {
       const rs = remotos(dir);
@@ -120,12 +167,16 @@ function mergeSinNoFf(command, { cwd = process.cwd(), home, consultar = git } = 
         const [remoto, ...refs] = args;
         if (!refs.length) continue;
         entra = refs.map((x) => (remoto === '.' ? x : `${remoto}/${x.replace(/^refs\/heads\//, '').split(':')[0]}`));
-      } else entra = args;
+      } else {
+        entra = args;
+        // `git merge FETCH_HEAD`: lo que trajo el fetch (de este comando, o el que quedó anotado en FETCH_HEAD)
+        if (conFetchHead) { const f = deFetchHead(dir); if (f) entra = [...entra, ...f.map((x) => `FETCH_HEAD (${x})`)]; }
+      }
       if (!entra.length) continue;
       // la remota de la misma rama (con cualquier remoto del repo, o una dirección en un pull), la misma rama, `HEAD` o la
       // de seguimiento (`@{u}`): no mezcla trabajo
       const sola = (x) => x.replace(/^.*\//, '');
-      const misma = (x) => x === rama || /^(HEAD|@\{(u|upstream)\}|[\w./-]*@\{(u|upstream)\})$/.test(x)
+      const misma = (x) => x === rama || x === `FETCH_HEAD (${rama})` || /^(HEAD|@\{(u|upstream)\}|[\w./-]*@\{(u|upstream)\})$/.test(x)
         || rs.some((rm) => x === `${rm}/${rama}` || x === `refs/remotes/${rm}/${rama}`)
         || (g.sub === 'pull' && (sola(x) === rama || sola(x) === 'HEAD'));
       const otras = entra.filter((x) => !misma(x));
