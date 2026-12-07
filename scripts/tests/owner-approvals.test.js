@@ -531,8 +531,8 @@ test('T12 Cuadro_SobreCupo_TextoFijoDeLasOpciones @story-8.181 @ac-5', () => {
   assert.ok(!c.error, c.error);
   assert.match(c.pregunta, /pasa? el tope de archivos del camino corto/);
   assert.match(c.pregunta, /se recomienda una historia/);
-  // T-615: en un cuadro con opciones, «Qué hace» cede su lugar a las opciones si no entra: va entero al detalle
-  assert.ok(c.detalle.some((l) => /hasta 12 archivos de implementación, sin pruebas ni guías/.test(l)), JSON.stringify(c.detalle));
+  // T-615: el número se ve en la pregunta, o entero en el detalle si el cuadro tuvo que achicarse
+  assert.ok([c.pregunta, ...c.detalle].some((l) => /hasta 12 archivos de implementación, sin pruebas ni guías/.test(l)), JSON.stringify(c.detalle));
   assert.ok(c.pregunta.length <= 600, `${c.pregunta.length}: ${c.pregunta}`);
   assert.deepStrictEqual(c.opciones, ['Sí, aprobar', 'No']);
   // lo aprueba el click del dueño: las descripciones de las opciones van dentro de la pregunta, que ata el sello

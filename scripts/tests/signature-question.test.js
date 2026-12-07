@@ -1488,10 +1488,10 @@ test('SignatureQuestion_OverCap_GivenWithLine (T11) @story-8.275 @ac-12', (t) =>
   for (const [firma, cmd] of Object.entries(casos)) {
     const real = conFirma(firma)(c, cmd);
     assert.ok(real.pregunta, `${firma}: ${real.error}`);
-    // T-615: los cuadros reales se achican hasta entrar, salvo los criterios de una exención, que no dejan el cuadro (son lo
-    // que se aprueba): 60 salteados no entran. Para el de datos, el renglón del tope se prueba con un sello larguísimo
-    if (firma !== 'runtime-waiver') assert.strictEqual(real.pasaElTope, false, `${firma}: ${real.pregunta.length}`);
-    const q = firma === 'runtime-waiver' ? real : oa.cuadroDe({ firma, destino: `ses-${'x'.repeat(700)}`, que: 'aprobar esto', queHace: ['uno'], siSaleMal: 'se revierte', huella: 'ab12cd34' });
+    // T-615: los cuadros reales se achican hasta entrar (también la exención con 60 criterios salteados); el renglón del
+    // tope se prueba con un cuadro que igual no entra: el sello de una sesión con un id larguísimo
+    assert.strictEqual(real.pasaElTope, false, `${firma}: ${real.pregunta.length}`);
+    const q = oa.cuadroDe({ firma, destino: `ses-${'x'.repeat(700)}`, que: 'aprobar esto', queHace: ['uno'], siSaleMal: 'se revierte', huella: 'ab12cd34' });
     assert.strictEqual(q.pasaElTope, true, `${firma}: ${q.pregunta.length}`);
     const linea = oa.renglonDelTope(q);
     assert.strictEqual(linea, `Este cuadro pasa el tope del teléfono (${q.pregunta.length} de ${oa.LARGO_EN_TELEFONO} letras): leelo en la máquina si no se ve entero.`);

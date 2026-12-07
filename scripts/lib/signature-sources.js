@@ -758,10 +758,13 @@ function delGuardadoAjeno(estado, destino) {
  * lo que se guarda, no del texto del comando: un mensaje de commit largo no esconde un push. Lo entero va al archivo.
  */
 function resumenDelGuardado(p) {
+  // el servidor y el repo de destino («host.example, acme/ajeno»): un push a otro repo del mismo servidor no se lee igual
   const servidor = (url) => {
     const u = String(url || '');
-    const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/:]+)/i.exec(u) || /^(?:[^@/]+@)?([^:/]+):/.exec(u);
-    return m ? m[1] : null;
+    const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.*)$/i.exec(u) || /^(?:[^@/]+@)?([^:/]+):(.*)$/.exec(u);
+    if (!m) return null;
+    const repo = String(m[2] || '').replace(/\.git\/?$/, '').replace(/^\/+|\/+$/g, '');
+    return repo ? `${m[1]}, ${repo}` : m[1];
   };
   const carpeta = path.basename(String(p.repo || '')) || 'el repo';
   // lo que sale de la máquina va primero: el corte del renglón no lo esconde
@@ -771,9 +774,12 @@ function resumenDelGuardado(p) {
     : `empuja ${(g.commits || []).length} commit(s) ${servidor(g.url) ? `al servidor ${servidor(g.url)}` : `a ${g.remoto || 'otro repo'}`}, rama ${g.rama}`));
   const hooks = (p.hooks || []).length;
   const ajustes = (p.configuracion || []).length;
-  const corre = `${hooks ? `corren ${hooks} hook(s) de la máquina` : 'no corre ningún hook'}${ajustes ? ` y ${ajustes} ajuste(s) de la máquina que corren programas` : ''}`;
-  const primero = guarda.join('; ') || 'nada que guardar';
-  return [`${primero.charAt(0).toUpperCase()}${primero.slice(1)}`, `Al guardar ${corre}`];
+  const corre = `${hooks ? `corren ${hooks} hook(s)` : 'no corre ningún hook'}${ajustes ? ` y ${ajustes} ajuste(s) que corren programas` : ''}`;
+  // un solo renglón (un cuadro achicado muestra uno): lo que empuja, lo que corre al guardar, y el commit al final
+  const empuja = guarda.filter((g) => g.startsWith('empuja'));
+  const commit = guarda.filter((g) => !g.startsWith('empuja'));
+  const todo = [...empuja, `al guardar ${corre}`, ...commit].join('; ');
+  return [`${todo.charAt(0).toUpperCase()}${todo.slice(1)}`];
 }
 
 /**

@@ -259,7 +259,7 @@ const primeraOracion = (s) => { const t = enUnRenglon(s); const m = /^(.+?[.!?])
  * para una. El sello lleva el id entero de la sesión (el que da Claude Code, de 36 letras; otros guiones lo comparan con
  * el de la sesión), así que con un id real la pregunta llega más larga que con uno corto. Si con todo eso no entra, salen
  * al detalle los criterios y los archivos (nivel 9), la revisión (nivel 10), y en un cuadro con opciones «Qué hace» antes
- * que acortar las opciones (niveles 11 y 12). Lo que se aprueba, la sesión, «si sale mal» y el sello no se sacan; si
+ * que acortar las opciones (niveles 11 a 13). Lo que se aprueba, la sesión, «si sale mal» y el sello no se sacan; si
  * igual no entra, `pasaElTope` lo dice y la pregunta se da entera (`renglonDelTope`). No hay excepciones: el guardado
  * ajeno (`todoQueHace`, que ya no cambia nada) y los cuadros del click del dueño se achican igual; lo que guarda el
  * guardado ajeno, entero y tal cual, lo escribe su fuente a un archivo.
@@ -378,7 +378,7 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
     // (los archivos, la revisión automática) deja el cuadro en los últimos niveles: va al detalle
     if (nums.length) partes.push(`Criterios: AC ${criteriosEnPalabras(nums, nivel >= 5)}.`);
     // en un cuadro con opciones, «Qué hace» deja el cuadro antes que las opciones (nivel 11): ellas dicen qué pasa
-    if (lineas.length && !(clickDelDueno && !soloClick && nivel >= 11)) {
+    if (lineas.length && !(clickDelDueno && !soloClick && nivel >= 12)) {
       const cuantas = todoEntero ? lineas.length : nivel >= 3 ? 1 : LINEAS_QUE_HACE;
       const vistas = todoEntero ? lineas : lineas.slice(0, cuantas).map((l) => sinPunto(recortar(sinComando(l), largoQueHace)));
       const resto = lineas.length - vistas.length;
@@ -397,10 +397,10 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
       partes.push(`Revisión automática: ${sinPunto(recortar(vista(revision.linea), corta(nivel)))}${debajo.length ? `: ${debajo.join(' · ')}${masNotas}` : ''}.`);
     }
     // «si sale mal» es de lo que el dueño tiene que leer: entero hasta el último nivel
-    partes.push(`Si sale mal: ${sinPunto(recortar(vista(siSaleMal), nivel < 10 ? LARGO_DE_FRASE : LARGO_DE_LINEA))}.`);
+    partes.push(`Si sale mal: ${sinPunto(recortar(vista(siSaleMal), nivel < 10 ? LARGO_DE_FRASE : nivel < 11 ? LARGO_DE_LINEA : MINIMO_QUE_HACE))}.`);
     if (cita && nivel < 7) partes.push(`Cita de la sesión: «${recortar(nivel >= 2 ? primeraOracion(vista(cita)) : vista(cita), LARGO_DE_FRASE)}».`);
     // el click del dueño: lo que hace cada opción va en la pregunta, que la coordinadora muestra tal cual desde su lista
-    if (clickDelDueno && !soloClick && Array.isArray(descripciones)) { const n = nivel >= 12 ? MINIMO_QUE_HACE : LARGO_DE_LINEA; partes.push(`«${APRUEBA}»: ${sinPunto(recortar(vista(descripciones[0]), n))}. «${NIEGA}»: ${sinPunto(recortar(vista(descripciones[1]), n))}. Sólo vale tu click.`); }
+    if (clickDelDueno && !soloClick && Array.isArray(descripciones)) { const n = nivel >= 13 ? MINIMO_QUE_HACE : LARGO_DE_LINEA; partes.push(`«${APRUEBA}»: ${sinPunto(recortar(vista(descripciones[0]), n))}. «${NIEGA}»: ${sinPunto(recortar(vista(descripciones[1]), n))}. Sólo vale tu click.`); }
     return `${partes.join(' ')} (${sello})`;
   };
 
@@ -410,10 +410,12 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
   // con todo lo demás achicado, «Qué hace» toma el lugar que queda, sin bajar de 60 letras
   let largoQueHace = LARGO_DE_LINEA;
   if (nivel === 8) while (largoQueHace > MINIMO_QUE_HACE && armar(nivel, largoQueHace).length > LARGO_EN_TELEFONO) largoQueHace -= 5;
-  // si igual no entra, lo secundario deja el cuadro (niveles 9 y 10: va al detalle), y recién al final se acortan las
-  // opciones del click del dueño, que dicen qué pasa con cada una: antes sale «Qué hace» (nivel 11), y después se acortan
-  // ellas (nivel 12)
-  while (!todoEntero && nivel >= 8 && nivel < 12 && armar(nivel, largoQueHace).length > LARGO_EN_TELEFONO) nivel += 1;
+  // si igual no entra, lo secundario deja el cuadro (niveles 9 y 10: va al detalle), «si sale mal» se acorta a lo mínimo
+  // (11), en un cuadro con opciones sale «Qué hace» (12), y recién al final se acortan las opciones, que dicen qué pasa
+  // con cada una (13)
+  while (!todoEntero && nivel >= 8 && nivel < 13 && armar(nivel, largoQueHace).length > LARGO_EN_TELEFONO) nivel += 1;
+  // con el nivel elegido, «Qué hace» recupera el lugar que sobró (hasta su largo de siempre)
+  while (!todoEntero && nivel > 8 && largoQueHace < LARGO_DE_LINEA && armar(nivel, largoQueHace + 5).length <= LARGO_EN_TELEFONO) largoQueHace += 5;
   const pregunta = armar(nivel, largoQueHace);
   const texto = pregunta.slice(0, pregunta.length - sello.length - 3);
 
