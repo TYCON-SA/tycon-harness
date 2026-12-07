@@ -1145,10 +1145,39 @@ const e = S.caber(cuerpo, enorme, S.TOPE_MENSAJE);
 // la línea de aprendizajes (hasta 314, con el enlace al final) entra entera
 const apr = "Aprendizajes: " + "e".repeat(260) + " https://sitio.acme.example/aprendizajes";
 const a = S.caber("a", NL + apr + NL + sitio, S.TOPE_MENSAJE);
+// la línea del sitio con los tres avisos del vocabulario entra entera
+const CD = require(process.argv[1].replace(/nightly.dependencies.daily-summary\.js$/, "site/check-deploy.js"));
+const tres = "sitio: https://sitio-de-la-organizacion.acme.example (probado 04:12 UTC)" + CD.AVISOS.map((x) => " · aviso: " + x).join("");
+const conTres = S.caber("a", NL + tres, S.TOPE_MENSAJE);
+// con dos secciones, se achica la de arriba (la de las 04:00): la de abajo (las 08:00) queda entera
+const arriba = Array.from({ length: 30 }, (_, i) => "dep " + i + " " + "f".repeat(60)).join(NL);
+const abajo = "🌙 vigilante" + NL + Array.from({ length: 15 }, (_, i) => "vig " + i + " " + "g".repeat(70)).join(NL);
+const cola2 = NL + Array.from({ length: 6 }, (_, i) => "cola " + i + " " + "h".repeat(300)).join(NL) + NL + sitio;
+const dos = S.caber(arriba + NL + NL + abajo, cola2, S.TOPE_MENSAJE);
+// un mensaje que entra no pierde nada de la cola, aunque la cola sea larga
+const colaLarga = NL + Array.from({ length: 9 }, (_, i) => "larga " + i + " " + "i".repeat(200)).join(NL) + NL + sitio;
+const entra = S.caber("corto", colaLarga, S.TOPE_MENSAJE);
+// con el tope de renglones, también se achica la de arriba y no la del vigilante
+const arriba24 = Array.from({ length: 24 }, (_, i) => "dep " + i).join(NL);
+const porLineas = S.caber(arriba24 + NL + NL + abajo, NL + sitio, { lineas: 30, caracteres: 3500 });
+// el bloque de ejecuciones sale con sus causas y su renglón de escapes: nada queda suelto
+// (alcanza con sacar ese bloque: si el renglón de escapes no saliera con él, quedaría suelto)
+const ej = NL + "ejecuciones: " + "k".repeat(280) + NL + "· una causa: 2" + NL + "escapes autorizados: 0" + NL + Array.from({ length: 4 }, (_, i) => "otra " + i + " " + "j".repeat(254)).join(NL) + NL + sitio;
+const sinSueltos = S.caber("x".repeat(3000), ej, S.TOPE_MENSAJE);
+// un cuerpo acotado por su tope (el bloque de ejecuciones lo achica) no le quita lugar a una cola que entra
+const colaJusta = NL + Array.from({ length: 5 }, (_, i) => "justa " + i + " " + "m".repeat(290)).join(NL) + NL + sitio;
+const conTopeChico = S.caber("y".repeat(2500), colaJusta, { lineas: 40, caracteres: 1999 });
+// una sección de arriba de título y un renglón: el recorte baja un renglón de verdad y la de abajo queda entera
+const chica = "dependencias" + NL + "un renglón";
+const abajo2 = Array.from({ length: 29 }, (_, i) => "vig " + i).join(NL);
+const ajustada = S.caber(chica + NL + NL + abajo2, NL + sitio, { lineas: 31, caracteres: 3500 });
 console.log([t.length <= S.TOPE_TOTAL, t.split(NL).pop() === sitio, S.caber("a" + NL + "b", NL + "  · sangría", S.TOPE_MENSAJE) === "a" + NL + "b" + NL + "  · sangría",
-  e.length <= S.TOPE_TOTAL, e.split(NL).pop() === sitio, /renglón\(es\) de la cola recortados/.test(e), e.startsWith("renglón 0"), a.split(NL)[1] === apr].join(","));
+  e.length <= S.TOPE_TOTAL, e.split(NL).pop() === sitio, /renglón\(es\) de la cola recortados/.test(e), e.startsWith("renglón 0"), a.split(NL)[1] === apr,
+  conTres.split(NL).pop() === tres, dos.length <= S.TOPE_TOTAL, dos.includes(abajo), /línea\(s\) recortadas/.test(dos), dos.startsWith("dep 0"),
+  entra === "corto" + colaLarga, porLineas.includes(abajo) && porLineas.split(NL).length <= 31, !/escapes autorizados|una causa/.test(sinSueltos) && sinSueltos.length <= S.TOPE_TOTAL,
+  conTopeChico.endsWith(colaJusta), ajustada.includes(abajo2) && ajustada.startsWith("dependencias (+1 línea(s) recortadas)")].join(","));
 ' "$RAIZ/scripts/nightly/dependencies/daily-summary.js")
-[ "$CABER" = "true,true,true,true,true,true,true,true" ] && ok "T-586 con una cola larga el mensaje no pasa del tope y la línea del sitio queda entera" || no "T-586 tope del mensaje: $CABER"
+[ "$CABER" = "true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true" ] && ok "T-586 con una cola larga el mensaje no pasa del tope y la línea del sitio queda entera" || no "T-586 tope del mensaje: $CABER"
 # el vigilante no copia la línea guardada: la rearma de lo que dejó dependencias (resultado, motivo,
 # hora) y de site.url. Una línea cambiada en el snapshot no llega al aviso.
 constancia "$D/out/dependencias-$HOY.json" "$(q "$D/out/dependencias-$HOY.json" '({ ...j.resumen, sitio: { ...j.resumen.sitio, linea: "sitio: https://otro.example\n#2912 RepoMarcador" } })')"

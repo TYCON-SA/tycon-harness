@@ -165,6 +165,8 @@ function clasificar(r, { hayCopia }) {
   if (!r.delTablero) {
     // la redirección del candado de la plataforma no es un sitio viejo: el sitio está, y el candado no deja pasar el tablero
     if (r.alCandado) return { clase: 'sin-red', motivo: `el sitio no contestó como tablero (${r.status} al inicio de sesión de la plataforma, sin el encabezado ${F.SITE_HEADER})` };
+    // a otro dominio no se sabe: un sitio viejo que pide iniciar sesión, o un candado de otro delante (un túnel)
+    if (!hayCopia && r.otroOrigen) return { clase: 'viejo', candadoPosible: true, motivo: `el sitio no contestó como tablero: redirige a otro dominio (${r.status}; un sitio viejo, o un candado delante, como el de un túnel)` };
     if (!hayCopia && (r.status === 200 || (r.status >= 300 && r.status < 400))) return { clase: 'viejo', motivo: 'el sitio no tiene tablero (es una versión vieja)' };
     return { clase: 'sin-red', motivo: `el sitio no contestó como tablero (${r.status}, sin el encabezado ${F.SITE_HEADER})` };
   }
@@ -639,9 +641,16 @@ async function compartido(ctx, cmd, rest, flags) {
 
 // ── La elección y la línea de comandos ──────────────────────────────────────────────────────────────────────────────
 
+/**
+ * `site.url` de la configuración: `{ url, problema }`. Sin valor (la salida 3 de tycon-config.js), `url` vacía y sin
+ * problema; una configuración rota, un error o un vencimiento son un problema: no es lo mismo que «no hay sitio».
+ */
 function leerSitio() {
   const r = spawnSync(process.execPath, [path.join(__dirname, '..', '..', 'lib', 'tycon-config.js'), 'get', 'site.url'], { input: '', encoding: 'utf8', timeout: 5000, windowsHide: true });
-  return r.status === 0 ? String(r.stdout || '').trim() : '';
+  if (r.status === 0) return { url: String(r.stdout || '').trim(), problema: null };
+  if (r.status === 3) return { url: '', problema: null };
+  const porque = r.error ? (r.error.code || r.error.message) : String(r.stderr || '').trim().split('\n')[0] || `salió ${r.status}`;
+  return { url: '', problema: porque };
 }
 
 /** Sitio o local: `{ modo: 'local'|'compartido'|'lost'|'error', enLinea, puede, motivo, lines }` ('lost': el sitio perdió el tablero). */
@@ -662,14 +671,17 @@ async function decidir(sdir, site, { zona, now, pausa }) {
     l = await leerDelSitio(sdir, site, { zona });
   }
   const marcarLocal = () => { if (copia) mezclarCopia(sdir, { compartido: false }); };
-  // `cae`: la máquina tiene sitio y clave aprobada, le preguntó al sitio y el tablero quedó en el local
+  // `cae`: la máquina tiene sitio y clave aprobada, le preguntó al sitio y el tablero quedó en el local. `siempre` cuando
+  // algo no anda (sin conexión, el candado, la máquina que no puede escribir); `al-dia` en los estados que la guía da por
+  // normales (un sitio viejo, sin centro, sin migrar, sin disco): se dice una vez por día y por motivo
   switch (l.clase) {
     case 'ok': return { modo: 'compartido', enLinea: true, puede: true, lines };
-    case 'viejo': case 'sin-centro': case 'sin-tablero': case 'sin-disco': marcarLocal(); return { modo: 'local', cae: true, motivo: l.motivo };
+    // a otro dominio puede ser un candado (el de un túnel): eso no es un estado normal, se dice siempre
+    case 'viejo': case 'sin-centro': case 'sin-tablero': case 'sin-disco': marcarLocal(); return { modo: 'local', cae: l.candadoPosible ? 'siempre' : 'al-dia', motivo: l.motivo };
     case 'lost': return { modo: 'lost', motivo: l.motivo };
     case 'invalida': return { modo: 'error', motivo: l.motivo };
-    case 'no-puede': return compartida ? { modo: 'compartido', enLinea: false, puede: false, motivo: l.motivo } : { modo: 'local', cae: true, motivo: `${l.motivo}: sigo con el tablero local` };
-    default: return compartida ? { modo: 'compartido', enLinea: false, puede: true, motivo: l.motivo } : { modo: 'local', cae: true, motivo: `${l.motivo}: sigo con el tablero local` };
+    case 'no-puede': return compartida ? { modo: 'compartido', enLinea: false, puede: false, motivo: l.motivo } : { modo: 'local', cae: 'siempre', motivo: `${l.motivo}: sigo con el tablero local` };
+    default: return compartida ? { modo: 'compartido', enLinea: false, puede: true, motivo: l.motivo } : { modo: 'local', cae: 'siempre', motivo: `${l.motivo}: sigo con el tablero local` };
   }
 }
 
@@ -679,8 +691,36 @@ async function decidir(sdir, site, { zona, now, pausa }) {
  * falta dejar pasar.
  */
 function lineaDeCaida(motivo) {
-  const candado = /\((401|403), sin el encabezado |\(3\d\d al inicio de sesión de la plataforma/.test(String(motivo));
-  return `⚠️ el tablero no va al sitio, uso el local: ${motivo}${candado ? ' · si es el candado de la plataforma, le falta dejar pasar /live/board (check-deploy.js --url <sitio> lo confirma)' : ''}`;
+  const m = String(motivo);
+  // la prueba sin sesión del sitio reconoce el candado de la plataforma en el mismo host; el de otro dominio, no
+  const delHost = /\((401|403), sin el encabezado |\(3\d\d al inicio de sesión de la plataforma/.test(m);
+  const deOtro = /un candado delante/.test(m);
+  const pista = delHost ? ' · si es un candado delante del sitio, le falta dejar pasar /live/board: la receta de tu entorno trae la orden, y la prueba sin sesión del sitio (check-deploy.js --url <sitio>) lo revisa'
+    : deOtro ? ' · si es un candado delante del sitio, le falta dejar pasar /live/board: la receta de tu entorno trae la orden' : '';
+  return `⚠️ el tablero no va al sitio, uso el local: ${m}${pista}`;
+}
+
+/** El renglón de la caída entre las líneas de un proceso hijo, sin el signo de adelante; null si no cayó. */
+function caidaDe(lines) {
+  const l = (Array.isArray(lines) ? lines : []).find((x) => typeof x === 'string' && x.startsWith('⚠️ el tablero no va al sitio'));
+  return l ? l.replace(/^⚠️\s*/, '') : null;
+}
+
+const AVISOS_DEL_DIA = 'tablero-aviso-caida.json';
+/**
+ * ¿Toca decir hoy esta caída? Una vez por día y por motivo: lo anota en `<estado>/coordination/tablero-aviso-caida.json`.
+ * Si el archivo no se puede leer o escribir, se dice: callar por un archivo roto sería volver al silencio.
+ */
+function tocaAvisarHoy(sdir, motivo, now) {
+  const f = path.join(sdir, 'coordination', AVISOS_DEL_DIA);
+  const dia = core.localIso(now).slice(0, 10);
+  let v = {};
+  try { v = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') return true; }
+  if (!esObjeto(v)) v = {};
+  if (v[motivo] === dia) return false;
+  const hoy = Object.fromEntries(Object.entries(v).filter(([, d]) => d === dia));
+  try { core.writeAtomic(f, texto({ ...hoy, [motivo]: dia })); } catch { /* se dice igual */ }
+  return true;
 }
 
 /**
@@ -697,22 +737,28 @@ async function run(argv, opts = {}) {
   const local = [...argv];
   const iSite = local.indexOf('--site');
   const siteFlag = iSite >= 0 ? local.splice(iSite, 2)[1] : null;
+  // `--no-mark` es de esta capa (abajo): board-core no la conoce
+  const iSinAnotar = local.indexOf('--no-mark');
+  if (iSinAnotar >= 0) local.splice(iSinAnotar, 1);
   const args = [...local];
   const take = (flag, withValue = true) => { const i = args.indexOf(flag); if (i < 0) return null; const v = withValue ? args[i + 1] : true; args.splice(i, withValue ? 2 : 1); return v; };
   const sdir = take('--state-dir') || stateDir(home);
   const flags = { from: take('--from'), real: take('--real'), reason: take('--reason'), to: take('--to'), facts: take('--facts'), allowShrink: take('--allow-shrink', false) === true, fromCopy: take('--from-copy', false) === true };
   take('--complete', false);
   take('--force', false);
+  // `--no-mark`: lo pone el proceso hijo de las funciones exportadas (la oficina, main-check): dice la caída sin gastar
+  // el aviso del día, que es de quien corre board.js a mano
+  const sinAnotar = iSinAnotar >= 0;
   const [cmd, ...rest] = args;
   const imprimir = (res) => { for (const l of res.lines) (res.code === 0 ? out : err)(l); return res.code; };
-  const corrLocal = (motivo, { cae = false } = {}) => {
+  const corrLocal = (motivo, { cae = null } = {}) => {
     if (cmd === 'check' && motivo) out(`el tablero es el local: ${motivo}`);
     if (cmd === 'queue') return imprimir({ code: 0, lines: lineasDeCola(sdir) });
     if (cmd === 'migrate-to-site') return imprimir({ code: 2, lines: ['⛔ la migración necesita el sitio (site.url) y la clave de la máquina aprobada'] });
     const code = core.main(local, { home, out, err });
     // fuera de `check`, la caída al local se dice: en silencio, un sitio que no deja pasar /live/board pasó días sin que
     // nadie lo viera. Va después de la salida del comando, para que un error siga siendo su primer renglón
-    if (cae && cmd !== 'check') err(lineaDeCaida(motivo));
+    if (cae && cmd !== 'check' && (cae === 'siempre' || sinAnotar || tocaAvisarHoy(sdir, motivo, now))) err(lineaDeCaida(motivo));
     return code;
   };
   // sin clave aprobada y sin haber trabajado en compartido no hace falta leer la configuración: es el local
@@ -721,7 +767,13 @@ async function run(argv, opts = {}) {
   let site = opts.site !== undefined ? opts.site : siteFlag;
   if (site == null) {
     if (estado !== 'aprobada' && !(copia && copia.compartido === true) && cmd !== 'check') return corrLocal(null);
-    site = (copia && copia.site) || leerSitio();
+    const leido = copia && copia.site ? { url: copia.site, problema: null } : leerSitio();
+    site = leido.url;
+    // una clave aprobada dice que hubo sitio: sin site.url, el tablero queda en el local y se dice (un error al leerlo,
+    // siempre; sin valor, que puede ser a propósito, una vez por día)
+    if (!site && estado === 'aprobada') {
+      return corrLocal(leido.problema ? `no pude leer site.url (${leido.problema}): sigo con el tablero local` : 'la clave de la máquina está aprobada y no hay site.url: sigo con el tablero local', { cae: leido.problema ? 'siempre' : 'al-dia' });
+    }
   }
   const zona = opts.zona || zonaLocal();
   if (cmd === 'migrate-to-site') {
@@ -730,7 +782,7 @@ async function run(argv, opts = {}) {
   }
   const decision = await decidir(sdir, site, { zona, now, pausa });
   for (const l of decision.lines || []) out(l);
-  if (decision.modo === 'local') return corrLocal(decision.motivo, { cae: decision.cae === true });
+  if (decision.modo === 'local') return corrLocal(decision.motivo, { cae: decision.cae || null });
   if (decision.modo === 'error') return imprimir({ code: 2, lines: [`⛔ ${decision.motivo}`] });
   if (decision.modo === 'lost') {
     if (cmd === 'queue') return imprimir({ code: 0, lines: lineasDeCola(sdir) });
@@ -751,7 +803,7 @@ function usaElSitio(sdir) {
 /** Corre board.js como proceso hijo (sin shell, 15 s), que decide con red. `{ code, lines }`. */
 function porElHijo(sdir, argv) {
   const c = leerCopia(sdir);
-  const r = spawnSync(process.execPath, [path.join(__dirname, 'board.js'), ...argv, '--state-dir', sdir, ...(c && c.site ? ['--site', c.site] : [])], { encoding: 'utf8', timeout: 15000, windowsHide: true });
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'board.js'), ...argv, '--state-dir', sdir, '--no-mark', ...(c && c.site ? ['--site', c.site] : [])], { encoding: 'utf8', timeout: 15000, windowsHide: true });
   const lines = `${r.stdout || ''}${r.stderr || ''}`.split('\n').filter((l) => l.trim());
   return { code: r.status == null ? 2 : r.status, lines: lines.length ? lines : [r.error ? `⛔ board.js no corrió (${r.error.message})` : '⛔ board.js no dijo nada'] };
 }
@@ -777,6 +829,6 @@ function metaDeLaCopia(c) {
 }
 
 module.exports = {
-  run, decidir, lineaDeCaida, drain, vaciarCola, sync, migrar, sharedMode, usaElSitio, porElHijo, rawDeLaCopia, metaDeLaCopia,
+  run, decidir, lineaDeCaida, caidaDe, drain, vaciarCola, sync, migrar, sharedMode, usaElSitio, porElHijo, rawDeLaCopia, metaDeLaCopia,
   leerCopia, escribirCopia, leerCola, pendientesDeCola, leerNombres, clasificar, cortar, files, PARTE_TOPE, VIEJO_MS, pedir,
 };

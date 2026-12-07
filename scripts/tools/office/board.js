@@ -73,7 +73,12 @@ const restore = porSitio('restore', core.restore, (sdir, name) => hijo(sdir, ['r
 const save = porSitio('save', core.save, (sdir, raw, { allowShrink = false } = {}) => conArchivo(raw, (f) => hijo(sdir, ['save', '--from', f, ...(allowShrink ? ['--allow-shrink'] : [])])));
 const sync = porSitio('sync', core.sync, (sdir, facts) => conArchivo(facts || [], (f) => hijo(sdir, ['sync', '--facts', f])));
 const setMeta = porSitio('setMeta', core.setMeta, () => ({ code: 2, lines: ['⛔ el tablero vive en el sitio: set-meta no se puede hacer desde acá. Para cambiar algo más, board.js export --to <archivo>, editalo y board.js save --from <archivo>'] }));
-const photo = porSitio('photo', core.photo, (sdir) => { const r = hijo(sdir, ['photo']); return r.code === 0 ? { written: true } : { written: false, aviso: r.lines.join(' ') }; });
+// la caída al tablero local que dijo el hijo vuelve como aviso: la oficina lo muestra
+const photo = porSitio('photo', core.photo, (sdir) => {
+  const r = hijo(sdir, ['photo']);
+  const caida = BR().caidaDe(r.lines);
+  return r.code === 0 ? { written: true, ...(caida ? { aviso: caida } : {}) } : { written: false, aviso: r.lines.join(' ') };
+});
 const check = porSitio('check', core.check, (sdir) => hijo(sdir, ['check']));
 
 /** El tablero crudo: con el tablero en el sitio, el de la copia con las filas de la cola. */
