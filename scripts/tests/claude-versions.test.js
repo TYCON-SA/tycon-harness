@@ -249,64 +249,86 @@ test('SaleElCuadro_LeeElArbolComoElFreno @fix-T-611', () => {
   assert.deepStrictEqual(ow.saleElCuadro({ arbol: null, pid: GANCHO, casa: '/Users/u', plataforma: 'darwin' }).ok, null, 'sin árbol no es «sale»');
 });
 
+// los árboles de estas pruebas son de Mac: la plataforma va fija, salvo donde la prueba pide Windows
+const boxNotice = (o) => cv.boxNotice({ platform: 'darwin', ...o });
+
 test('CuadroAlArrancar_VersionNuevaSinElArreglo_AvisaUnaVezYLoAnota @fix-T-611', (t) => {
   const casa = casaDePrueba(t);
   const d = diagnostico(casa, SIN_ARREGLO);
-  const lineas = cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: d });
+  const lineas = boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: d });
   assert.strictEqual(d.veces, 1);
   assert.strictEqual(lineas.length, 1, JSON.stringify(lineas));
   assert.match(lineas[0], /con Claude Code 2\.1\.400 la firma con cuadro no va a salir \(sesión de fondo\): la herramienta la lanzó otra herramienta/);
   assert.doesNotMatch(lineas[0], /--session-id|0b6c/);
   assert.match(registro(casa), /\] claude-versions: con Claude Code 2\.1\.400 la firma con cuadro no va a salir/);
   // la misma versión y la misma forma de sesión no se vuelven a avisar ni a anotar
-  assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: d }), []);
+  assert.deepStrictEqual(boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: d }), []);
   assert.strictEqual(registro(casa).split('\n').filter(Boolean).length, 1, 'se anota una vez');
   // otra versión, sí
-  assert.strictEqual(cv.boxNotice({ env: enTerminal('2.1.401'), home: casa, diagnose: d }).length, 1, 'una versión nueva se mide y avisa');
+  assert.strictEqual(boxNotice({ env: enTerminal('2.1.401'), home: casa, diagnose: d }).length, 1, 'una versión nueva se mide y avisa');
 });
 
 test('CuadroAlArrancar_TerminalBienYDeFondoRota_LaMismaVersionAvisa @fix-T-611', (t) => {
   // con 2.1.337 se rompieron sólo las sesiones de fondo: que la terminal mida bien primero no las deja sin medir
   const casa = casaDePrueba(t);
   const frente = diagnostico(casa, ARBOLES.terminal);
-  assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: frente }), []);
+  assert.deepStrictEqual(boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: frente }), []);
   const fondo = diagnostico(casa, SIN_ARREGLO);
-  const lineas = cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: fondo });
+  const lineas = boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: fondo });
   assert.strictEqual(lineas.length, 1, 'la sesión de fondo de la misma versión se mide');
   assert.match(lineas[0], /no va a salir \(sesión de fondo\)/);
+});
+
+test('CuadroAlArrancar_UnaLecturaFallida_NoApagaLaVersion @fix-T-611', (t) => {
+  // `ps` puede fallar una vez (la máquina cargada): se avisa «no medido» una vez y la forma que falta se sigue midiendo
+  const casa = casaDePrueba(t);
+  assert.deepStrictEqual(boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: diagnostico(casa, ARBOLES.terminal) }), []);
+  assert.match(boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: diagnostico(casa, null) })[0], /no medido/);
+  assert.deepStrictEqual(boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: diagnostico(casa, null) }), [], '«no medido» sale una vez');
+  assert.match(boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: diagnostico(casa, SIN_ARREGLO) })[0], /no va a salir \(sesión de fondo\)/);
+});
+
+test('CuadroAlArrancar_VsCode_LaSesionDelEditorAlcanza @fix-T-611', (t) => {
+  // las sesiones de fondo entran por la consola: en VS Code no hay otra forma que esperar
+  const casa = casaDePrueba(t);
+  const vscode = { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', AI_AGENT: agente('2.1.337') };
+  boxNotice({ env: vscode, home: casa, diagnose: diagnostico(casa, ARBOLES.terminal) });
+  const d = diagnostico(casa, SIN_ARREGLO);
+  assert.deepStrictEqual(boxNotice({ env: vscode, home: casa, diagnose: d }), []);
+  assert.strictEqual(d.veces, 0);
 });
 
 test('CuadroAlArrancar_ConElArreglo_NoAvisaYConLasDosFormasNoVuelveAMedir @fix-T-611', (t) => {
   for (const [nombre, arbol] of Object.entries(ARBOLES)) {
     const casa = casaDePrueba(t);
-    assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: diagnostico(casa, arbol) }), [], nombre);
+    assert.deepStrictEqual(boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: diagnostico(casa, arbol) }), [], nombre);
     assert.strictEqual(registro(casa), '', `${nombre}: sin nada que anotar`);
   }
   // medidas la terminal y la de fondo, la versión no se vuelve a leer
   const casa = casaDePrueba(t);
-  cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: diagnostico(casa, ARBOLES.terminal) });
-  cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: diagnostico(casa, ARBOLES['Tero-2']) });
+  boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: diagnostico(casa, ARBOLES.terminal) });
+  boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: diagnostico(casa, ARBOLES['Tero-2']) });
   const d = diagnostico(casa, SIN_ARREGLO);
-  assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: d }), []);
+  assert.deepStrictEqual(boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: d }), []);
   assert.strictEqual(d.veces, 0, 'con las dos formas medidas no lee los procesos');
 });
 
 test('CuadroAlArrancar_Windows_SinArbolEsNoMedidoUnaVez @fix-T-611', (t) => {
   const casa = casaDePrueba(t);
   const d = diagnostico(casa, null, 'win32');
-  const lineas = cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, platform: 'win32', diagnose: d });
+  const lineas = boxNotice({ env: enTerminal('2.1.337'), home: casa, platform: 'win32', diagnose: d });
   assert.strictEqual(lineas.length, 1);
   assert.match(lineas[0], /con Claude Code 2\.1\.337 no medido si la firma con cuadro sale: no pude leer los procesos/);
   assert.doesNotMatch(lineas[0], /no va a salir/, 'lo que no se leyó no es una rotura');
   assert.match(registro(casa), /no medido/);
-  assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, platform: 'win32', diagnose: d }), []);
+  assert.deepStrictEqual(boxNotice({ env: enTerminal('2.1.337'), home: casa, platform: 'win32', diagnose: d }), []);
   assert.strictEqual(d.veces, 1, 'en Windows se mide una vez por versión');
 });
 
 /** Mide las dos formas de sesión de una versión, con el arreglo. */
 function medirLasDos(casa, env) {
-  cv.boxNotice({ env, home: casa, diagnose: diagnostico(casa, ARBOLES.terminal) });
-  cv.boxNotice({ env, home: casa, diagnose: diagnostico(casa, ARBOLES['Tero-2']) });
+  boxNotice({ env, home: casa, diagnose: diagnostico(casa, ARBOLES.terminal) });
+  boxNotice({ env, home: casa, diagnose: diagnostico(casa, ARBOLES['Tero-2']) });
 }
 
 test('CuadroAlArrancar_CadaFormaDeEntrarYCadaVersionSeRecuerdan @fix-T-611', (t) => {
@@ -317,7 +339,7 @@ test('CuadroAlArrancar_CadaFormaDeEntrarYCadaVersionSeRecuerdan @fix-T-611', (t)
   for (const env of [enTerminal('2.1.337'), enTerminal('2.1.336'), vscode]) medirLasDos(casa, env);
   const d = diagnostico(casa, SIN_ARREGLO);
   for (const env of [enTerminal('2.1.337'), vscode, enTerminal('2.1.336'), enTerminal('2.1.337')]) {
-    assert.deepStrictEqual(cv.boxNotice({ env, home: casa, diagnose: d }), []);
+    assert.deepStrictEqual(boxNotice({ env, home: casa, diagnose: d }), []);
   }
   assert.strictEqual(d.veces, 0);
 });
@@ -327,7 +349,7 @@ test('CuadroAlArrancar_EstadoRoto_MideYLoRehace @fix-T-611', (t) => {
     const casa = casaDePrueba(t);
     fs.mkdirSync(estado(casa), { recursive: true });
     fs.writeFileSync(path.join(estado(casa), 'claude-box-check.json'), roto);
-    const lineas = cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: diagnostico(casa, SIN_ARREGLO) });
+    const lineas = boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: diagnostico(casa, SIN_ARREGLO) });
     assert.strictEqual(lineas.length, 1, `${roto}: avisa`);
     const nuevo = JSON.parse(fs.readFileSync(path.join(estado(casa), 'claude-box-check.json'), 'utf8'));
     assert.strictEqual(nuevo.cli['2.1.400'].fondo.ok, false, roto);
@@ -340,7 +362,7 @@ test('CuadroAlArrancar_SinPoderAnotar_AvisaIgualCadaVez @fix-T-611', (t) => {
   fs.mkdirSync(path.dirname(estado(casa)), { recursive: true });
   fs.writeFileSync(estado(casa), 'un archivo donde va la carpeta');
   for (let k = 0; k < 2; k += 1) {
-    assert.strictEqual(cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: diagnostico(casa, SIN_ARREGLO) }).length, 1, `vez ${k + 1}`);
+    assert.strictEqual(boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: diagnostico(casa, SIN_ARREGLO) }).length, 1, `vez ${k + 1}`);
   }
 });
 
@@ -354,7 +376,7 @@ test('CuadroAlArrancar_SinPersonaSinVersionOApagado_NoMideNiAnota @fix-T-611', (
   for (const [nombre, env] of Object.entries(casos)) {
     const casa = casaDePrueba(t);
     const d = diagnostico(casa, SIN_ARREGLO);
-    assert.deepStrictEqual(cv.boxNotice({ env, home: casa, diagnose: d }), [], nombre);
+    assert.deepStrictEqual(boxNotice({ env, home: casa, diagnose: d }), [], nombre);
     assert.strictEqual(d.veces, 0, nombre);
     assert.ok(!fs.existsSync(estado(casa)), `${nombre}: no escribe nada`);
   }
@@ -366,6 +388,9 @@ test('Gancho_AnotaLaVersionMedidaYAvisaSiNoSale @fix-T-611', (t) => {
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-box-gancho-'));
   t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
   const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_MAINTAINERS_SYNC: '0', ...enTerminal('2.1.399') };
+  // los interruptores de la máquina no se heredan: apagarían lo que la prueba mira
+  delete env.TYCON_CLAUDE_VERSION_NOTICE;
+  delete env.TYCON_BRANCH_GUARD;
   const r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', env, input: '{}', timeout: 30000 });
   assert.strictEqual(r.status, 0, r.stderr);
   const medido = Object.values(JSON.parse(fs.readFileSync(path.join(estado(casa), 'claude-box-check.json'), 'utf8')).cli['2.1.399']);

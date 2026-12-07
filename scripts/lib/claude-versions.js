@@ -121,9 +121,11 @@ const BOX_CHECK_KEEP = 5;
  * de fondo): la primera sesión de cada versión, por forma de entrar y por forma de sesión (la de la terminal y la de
  * fondo), corre la lectura del árbol del freno (`saleElCuadro` del freno de firmas) y avisa una vez si el cuadro no va
  * a salir, o si no lo pudo medir. Lo anota en hook-errors.log. Con las dos formas medidas, la versión no se vuelve a
- * leer; hasta entonces cada arranque lee los procesos (unos 80 ms) para saber cuál es. En Windows esa lectura tarda
- * segundos, así que se mide una vez por versión. Sin persona (`claude -p`), sin versión leída o con el aviso apagado, ni
- * mide ni anota.
+ * leer; hasta entonces cada arranque lee los procesos (unos 80 ms) para saber cuál es, también en una máquina que nunca
+ * abre sesiones de fondo: es el costo de no perder la forma que se rompe. En Windows esa lectura tarda segundos, así que
+ * se mide una vez por versión. Un `claude` abierto dentro de otro no puede dar el cuadro y cuenta como de fondo: avisa
+ * una vez por versión, con los procesos en el motivo. Sin persona (`claude -p`), sin versión leída o con el aviso
+ * apagado, ni mide ni anota.
  */
 function boxNotice({ env = process.env, home = os.homedir(), platform = process.platform, diagnose, now = Date.now() } = {}) {
   if (env.TYCON_CLAUDE_VERSION_NOTICE === '0') return [];
@@ -139,11 +141,13 @@ function boxNotice({ env = process.env, home = os.homedir(), platform = process.
   const versions = isObject(checked[entrypoint]) ? checked[entrypoint] : {};
   const seen = isObject(versions[version]) ? versions[version] : {};
   const windows = platform === 'win32';
-  // ya medida: en Windows, una vez; si no se pudo leer el árbol, una vez; si no, la terminal y la de fondo
-  if (windows ? Object.keys(seen).length > 0 : (seen['sin-arbol'] || (seen.frente && seen.fondo))) return [];
+  // ya medida: en Windows, una vez; en VS Code, la sesión del editor (las de fondo entran por la consola); si no, la
+  // terminal y la de fondo. Una lectura fallida no cuenta como medida: se avisa una vez y se sigue probando
+  if (windows ? Object.keys(seen).length > 0 : entrypoint === VSCODE_ENTRYPOINT ? seen.frente : (seen.frente && seen.fondo)) return [];
   let r;
   try {
-    r = (diagnose || (() => require('./owner-window.js').saleElCuadro({ casa: home, plataforma: platform })))();
+    // la casa del diagnóstico es la de la cuenta, la misma que usa el freno, aunque HOME apunte a otro lado
+    r = (diagnose || (() => require('./owner-window.js').saleElCuadro({ plataforma: platform })))();
   } catch (e) { r = { ok: null, motivo: `el diagnóstico falló (${e.message})`, forma: null }; }
   if (!r || (r.ok !== true && r.ok !== false)) r = { ok: null, motivo: (r && r.motivo) || 'el diagnóstico no dio respuesta', forma: (r && r.forma) || null };
   const key = windows ? 'windows' : r.forma === 'frente' || r.forma === 'fondo' ? r.forma : r.ok === null ? 'sin-arbol' : 'desconocida';
@@ -154,7 +158,7 @@ function boxNotice({ env = process.env, home = os.homedir(), platform = process.
     .map(([v, forms]) => [v, forms, Math.max(0, ...Object.values(isObject(forms) ? forms : {}).map((f) => Date.parse((f && f.at) || '') || 0))])
     .sort((x, y) => y[2] - x[2]).slice(0, BOX_CHECK_KEEP);
   // se anota antes de avisar y de una vez (archivo aparte y renombre): si no se puede escribir, el aviso sale de nuevo
-  // en el próximo arranque, nunca se calla
+  // en el próximo arranque, nunca se calla. Si el gancho se corta después de anotar, el aviso queda en hook-errors.log
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     fs.mkdirSync(dir, { recursive: true });
