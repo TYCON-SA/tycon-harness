@@ -1547,26 +1547,35 @@ function approveInNewWindow(rw, root, out, entries, clasificar) {
 }
 
 // la firma por la terminal queda en el registro común de firmas, como la de la ventana o el cuadro: así la lista del
-// dueño cierra el renglón que dejó el freno para esa sesión (`--for-session`). Va por destino y sin clave, como las firmas
-// por la terminal de los otros guiones, en la casa de quien firma (la terminal es la de la persona, en su casa; una
-// prueba, en la suya). La constancia ya está escrita: si el registro no se puede escribir, se dice y
-// sigue. `clasificar` da la clase de la firma (el cambio de control o la refirma tras traer main); si falla, cambio de
-// control, como ante cualquier duda
+// dueño cierra el renglón que dejó el freno para ese pedido. Va con la sesión que lo pidió (`--for-session`) y con la
+// clave del pedido, la misma que anotó el freno: cierra sólo ese renglón, no los otros pedidos de controles de la sesión.
+// La clave sale del comando sin `--terminal`; en Windows el freno lo anota con la entrada de node, en Mac y Linux con
+// este guion. Se anota en la casa de quien firma (la terminal es la de la persona, en su casa; una prueba, en la suya).
+// La constancia ya está escrita: lo que no se puede anotar se dice y el pedido sigue en la lista hasta que venza, de
+// más y nunca de menos. `clasificar` da la clase de la firma (el cambio de control o la refirma tras traer main); si
+// falla, cambio de control, como ante cualquier duda
 function anotarFirmaPorTerminal(root, entries, clasificar) {
-  const pedida = opt('--for-session');
-  const destino = pedida && /^[\w-]+$/.test(pedida) ? pedida : null;
+  const sigue = 'el pedido sigue en la lista del dueño hasta que venza';
+  const i = rest.indexOf('--for-session');
+  const pedida = i >= 0 ? rest[i + 1] : null;
+  if (!pedida || !/^[\w-]+$/.test(pedida)) {
+    console.error(`ℹ️ run-base-controls approve: ${i >= 0 ? '--for-session no trae una sesión que se pueda leer' : 'sin --for-session la firma no nombra la sesión que la pidió'}: ${sigue}.`);
+    return;
+  }
   let c = null;
   try { c = clasificar ? clasificar() : null; } catch (_) { c = null; }
   const firma = c && c.clase === REFRESH ? REFRESH : 'control-change';
+  const enWindows = process.platform === 'win32' || process.env.TYCON_WAIVER_PLATFORM === 'win32';
+  const palabras = [enWindows ? 'run-base-controls-window.js' : 'run-base-controls.sh', cmd, ...rest.filter((w) => w !== '--terminal')];
   let quien = null;
   try { quien = os.userInfo().username; } catch (_) { quien = null; }
   let r;
   try {
-    const log = require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', 'lib', 'signature-log.js'));
-    r = log.appendSignature({ signature: firma, via: 'terminal', signer: quien, target: destino, reason: entries.map((e) => e.path).join(', '), source: 'run-base-controls.sh', remoteControl: false, home: os.homedir() });
+    const lib = path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', 'lib');
+    const key = require(path.join(lib, 'signature-list.js')).claveDe(firma, pedida, palabras, { cwd: process.cwd() });
+    r = require(path.join(lib, 'signature-log.js')).appendSignature({ signature: firma, via: 'terminal', signer: quien, target: pedida, key, reason: entries.map((e) => e.path).join(', '), source: 'run-base-controls.sh', remoteControl: false, home: os.homedir() });
   } catch (e) { r = { ok: false, error: String((e && e.message) || e).split('\n')[0] }; }
-  if (!r || !r.ok) console.error(`⚠️ run-base-controls approve: la constancia está escrita, pero la firma no quedó en el registro común de firmas (${(r && r.error) || 'sin respuesta'}): el pedido sigue en la lista del dueño hasta que venza.`);
-  else if (!destino) console.error('ℹ️ run-base-controls approve: sin --for-session la firma no nombra la sesión que la pidió: su pedido sigue en la lista del dueño hasta que venza.');
+  if (!r || !r.ok) console.error(`⚠️ run-base-controls approve: la constancia está escrita, pero la firma no quedó en el registro común de firmas (${(r && r.error) || 'sin respuesta'}): ${sigue}.`);
 }
 
 function readFromTty(prompt) {

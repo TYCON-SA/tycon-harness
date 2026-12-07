@@ -1150,18 +1150,26 @@ if command -v script > /dev/null 2>&1 && [ "$(uname -s | cut -c1-5)" != MINGW ] 
   aprobar ".tycon/enlazada/"
   is "T22 la carpeta de destino es un enlace: exit 2" "2" "${RC}"
   [ -z "$(ls -A "${T}/t22-otra")" ] && ok "T22 …sin escribir del otro lado del enlace" || no "T22 escribió del otro lado del enlace"
-  # la firma por la terminal queda en el registro común de firmas, con la sesión que la pidió: así la lista del dueño
-  # cierra el renglón que dejó el freno. Sin --for-session queda sin destino, y se dice
+  # la firma por la terminal queda en el registro común de firmas, con la sesión que la pidió y la clave de su pedido
+  # (la misma que anota el freno): así la lista del dueño cierra ese renglón y no los otros pedidos de la sesión
   LOGC="$(node -e 'process.stdout.write(require(process.argv[1]).logPath(process.argv[2]))' "${ROOT}/scripts/lib/signature-log.js" "${HOME}")"
+  CLAVE="$(node -e 'const a=process.argv;process.stdout.write(require(a[1]).claveDe("control-change","ses-t22c",["run-base-controls.sh","approve","--root",a[2],"--entries",a[3],"--out",a[4]]))' "${ROOT}/scripts/lib/signature-list.js" "${R}" "${ENTRIES}" "${CARPETA}")"
   rm -f "${LOGC}" "${R}/${CARPETA}${H}.json"
   aprobar "${CARPETA}" --terminal --for-session ses-t22c
   is "T22c approve --terminal --for-session firma (exit 0)" "0" "${RC}"
-  if grep -q '"signature":"control-change".*"via":"terminal".*"target":"ses-t22c"' "${LOGC}" 2>/dev/null; then ok "T22c …y la firma queda en el registro común, para la sesión que la pidió"; else no "T22c la firma por la terminal no quedó en el registro común: ${OUT}"; fi
+  if grep -q "\"signature\":\"control-change\".*\"via\":\"terminal\".*\"target\":\"ses-t22c\".*\"key\":\"${CLAVE}\"" "${LOGC}" 2>/dev/null; then ok "T22c …y la firma queda en el registro común, para esa sesión y con la clave de su pedido"; else no "T22c la firma por la terminal no quedó en el registro común con la clave ${CLAVE}: ${OUT}"; fi
+  # la clave es la del pedido firmado: otro pedido de la misma sesión (otra carpeta de destino) tiene otra
+  OTRA="$(node -e 'const a=process.argv;process.stdout.write(require(a[1]).claveDe("control-change","ses-t22c",["run-base-controls.sh","approve","--root",a[2],"--entries",a[3],"--out",".tycon/otra/"]))' "${ROOT}/scripts/lib/signature-list.js" "${R}" "${ENTRIES}")"
+  [ -n "${OTRA}" ] && [ "${OTRA}" != "${CLAVE}" ] && ok "T22c …y otro pedido de la sesión tiene otra clave (no lo cierra)" || no "T22c la clave no distingue otro pedido de la sesión"
   rm -f "${LOGC}" "${R}/${CARPETA}${H}.json"
   aprobar "${CARPETA}" --terminal
   is "T22c sin --for-session también firma (exit 0)" "0" "${RC}"
-  grep -q '"via":"terminal".*"target":null' "${LOGC}" 2>/dev/null && ok "T22c …queda en el registro sin destino" || no "T22c sin --for-session no quedó en el registro común"
+  [ ! -s "${LOGC}" ] && ok "T22c …sin anotar en el registro común (no sabe qué pedido cierra)" || no "T22c sin --for-session anotó en el registro común"
   case "${OUT}" in *"sin --for-session la firma no nombra la sesión"*) ok "T22c …y dice que el pedido sigue en la lista";; *) no "T22c sin --for-session no lo dijo: ${OUT}";; esac
+  rm -f "${LOGC}" "${R}/${CARPETA}${H}.json"
+  aprobar "${CARPETA}" --terminal --for-session
+  is "T22c --for-session sin sesión: firma igual (exit 0), la constancia ya está escrita" "0" "${RC}"
+  [ ! -s "${LOGC}" ] && ok "T22c …sin anotar en el registro común" || no "T22c con --for-session vacío anotó en el registro común"
 else
   echo "⚠️ T22 NO MEDIDO: este sistema no tiene \`script\` (la terminal de mentira); la escritura de approve no se midió acá"
 fi
