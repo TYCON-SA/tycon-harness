@@ -263,3 +263,68 @@ test('T17 WorkModes_NadieLosLeeTodavia @story-9.1 @ac-15', () => {
   walk(ROOT);
   assert.deepEqual(found, [], 'ningún freno, paso ni guion lee los modos todavía (salvo los que sólo los anotan)');
 });
+
+// T18 WorkModes_ReemplazoConNombreRepetido_VuelveElDeFabrica
+// 🔴 Falla con: descartar el modo de la organización que reemplaza a uno de fábrica y choca de nombre con otro activo, sin
+//    devolver el de fábrica. La organización perdía «Urgencia» entera por un nombre repetido; con un modo inválido, el de
+//    fábrica quedaba.
+test('T18 WorkModes_ReemplazoConNombreRepetido_VuelveElDeFabrica @story-9.1 @ac-5 @ac-10', () => {
+  const choca = { ...factory('urgent'), name: 'Mejora' };
+  const r = WM.readModes({ tree: withModes({ urgent: choca }) });
+  const urgent = r.active.find((m) => m.id === 'urgent');
+  assert.ok(urgent, `el modo urgent sigue: ${JSON.stringify(ids(r.active))}`);
+  assert.equal(urgent.source, 'factory', 'vuelve el de fábrica');
+  assert.equal(urgent.name, 'Urgencia');
+  assert.match(r.problems.join('\n'), /modo «urgent» no se usa \(queda el de fábrica\): se llama igual que «improvement»/);
+  // uno nuevo, sin uno de fábrica atrás, sigue quedando afuera
+  const nuevo = WM.readModes({ tree: withModes({ 'otra-mejora': { ...factory('small-change'), id: 'otra-mejora', name: 'Mejora', default: false } }) });
+  assert.ok(!ids(nuevo.active).includes('otra-mejora'));
+  assert.match(nuevo.problems.join('\n'), /modo «otra-mejora» no se usa: se llama igual/);
+  // el de fábrica no vuelve si su nombre ya lo usa otro activo: nunca dos activos con el mismo nombre
+  const dos = WM.readModes({ tree: withModes({ improvement: { ...factory('improvement'), name: 'Urgencia' }, urgent: { ...factory('urgent'), name: 'Urgencia' } }) });
+  assert.equal(dos.active.filter((m) => m.name === 'Urgencia').length, 1, JSON.stringify(dos.active.map((m) => [m.id, m.name])));
+  assert.ok(!ids(dos.active).includes('urgent'));
+  // ni desplaza a un modo que vale y viene después con ese nombre
+  const desplaza = WM.readModes({ tree: withModes({ improvement: { ...factory('improvement'), name: 'Funcionalidad nueva' }, 'x-nuevo': { ...factory('small-change'), id: 'x-nuevo', name: 'Mejora', default: false } }) });
+  assert.ok(ids(desplaza.active).includes('x-nuevo'), `el modo nuevo queda: ${JSON.stringify(ids(desplaza.active))}`);
+  assert.ok(!ids(desplaza.active).includes('improvement'));
+});
+
+// T19 WorkModes_NombreCasiIgual_EsRepetido
+// 🔴 Falla con: comparar los nombres sólo sin mayúsculas: «Cambio  chico» (dos espacios) o una «é» escrita como «e» más la
+//    tilde aparte pasaban como nombres distintos y quien elige veía dos modos con el mismo nombre.
+test('T19 WorkModes_NombreCasiIgual_EsRepetido @story-9.1 @ac-5', () => {
+  for (const [caso, name] of [['dos espacios', 'Cambio  chico'], ['espacio al borde', ' cambio chico '], ['tilde aparte', 'Mejora rápida'.normalize('NFD')]]) {
+    const base = caso === 'tilde aparte' ? { 'mejora-rapida': { ...factory('small-change'), id: 'mejora-rapida', name: 'Mejora rápida', default: false } } : {};
+    const r = WM.readModes({ tree: withModes({ ...base, 'otro-modo': { ...factory('small-change'), id: 'otro-modo', name, default: false } }) });
+    assert.ok(!ids(r.active).includes('otro-modo'), `${caso}: «${name}» es el mismo nombre que otro activo`);
+    assert.match(r.problems.join('\n'), /modo «otro-modo» no se usa: se llama igual/, caso);
+  }
+});
+
+// T20 WorkModes_TopeDelNombre_CuentaLetras
+// 🔴 Falla con: contar el largo del nombre en unidades de texto del lenguaje y no en letras: 25 emojis se rechazaban por
+//    pasar las 40 letras.
+test('T20 WorkModes_TopeDelNombre_CuentaLetras @story-9.1 @ac-5', () => {
+  const con = (name) => WM.validateMode({ ...factory('small-change'), id: 'x', name, default: false }, { key: 'x' }).filter((p) => /name/.test(p));
+  assert.deepEqual(con('🚀'.repeat(40)), [], '40 emojis son 40 letras');
+  assert.equal(con('🚀'.repeat(41)).length, 1, '41 pasan el tope');
+  assert.deepEqual(con('ñ'.repeat(40)), []);
+  assert.deepEqual(con('é'.normalize('NFD').repeat(40)), [], 'una tilde escrita aparte no cuenta como otra letra');
+});
+
+// T21 WorkModesCli_List_SaleComoCheck
+// 🔴 Falla con: que `list --json` salga 0 cuando la capa pide una versión del arnés que no conoce la sección, mientras
+//    `check` sale 1 con la misma carpeta: la cabecera promete el mismo código de salida para la línea de comandos.
+test('T21 WorkModesCli_List_SaleComoCheck @story-9.1 @ac-14', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'work-modes-home-'));
+  temps.push(home);
+  const sano = { 'new-feature': { ...factory('new-feature'), delegate: false } };
+  const pideViejo = tree({ 'team-repos.json': goodTeam({ work_modes: sano }), 'team-layer.json': { schema: 1, name: 'acme', requires: { harness: '>= 2026.10.13.10' } } });
+  const run = (cmd) => spawnSync(process.execPath, [CLI, ...cmd, '--tree', pideViejo], { encoding: 'utf8', env: { ...process.env, HOME: home }, windowsHide: true });
+  assert.equal(run(['check']).status, 1);
+  const list = run(['list', '--json']);
+  assert.equal(list.status, 1, 'sale como check');
+  assert.match(list.stderr, /work_modes lo conoce desde/, 'y dice por qué');
+  assert.deepEqual(JSON.parse(list.stdout), JSON.parse(JSON.stringify(WM.readModes({ tree: pideViejo }))), 'imprime lo mismo que readModes');
+});
