@@ -82,7 +82,7 @@ const dayMs = (d) => Date.parse(`${d}T00:00:00Z`);
 // frenar, o se retira la regla). En el informe, una del perfil con el mismo freno y regla manda sobre la de acá
 const IN_CODE = [
   { guard: 'test-scope-guard', rule: 'pase-abierto', from: '2026-12-06', until: '2027-01-05', decides: 'el dueño del arnés',
-    why: 'scripts/lib/pass-open-tests.js: medida con 400 corridas de más en 53 sesiones (el gancho no ve el fin del pase)' },
+    why: 'scripts/lib/pass-open-tests.js: medida con 400 frenos de más en 53 sesiones (el gancho no ve el fin del pase)' },
 ];
 
 /** Las reglas en sombra del perfil del equipo, ya validadas por team-repos.js; `[]` si no hay o no se pueden leer. */
