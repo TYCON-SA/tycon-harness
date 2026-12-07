@@ -762,7 +762,7 @@ test('T27 Gitlab_Pending_CreateOnceListClose @fix-T-596', async () => {
   const b = await pendiente(m, 'pending.create', { kind: 'deuda', key: 'DEF-12', title: 'otra redacción' });
   assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
   assert.strictEqual(m.guardado().issues[PROYECTO].length, 2);
-  await pendiente(m, 'pending.create', { kind: 'hallazgo-vigilante', key: 'V-3', title: 'un hallazgo' });
+  await pendiente(m, 'pending.create', { kind: 'propuesta-guia', key: 'G-3', title: 'una guía' });
   // un título largo se recorta a lo que acepta GitLab, con la clave entera, y va entero en la descripción
   const largo = 'x'.repeat(300);
   const t3 = await pendiente(m, 'pending.create', { kind: 'deuda', key: 'DEF-300', title: largo });
@@ -774,9 +774,9 @@ test('T27 Gitlab_Pending_CreateOnceListClose @fix-T-596', async () => {
   // listar: sólo los pendientes abiertos, de todas las clases o de una
   let l = await pendiente(m, 'pending.list', {});
   assert.strictEqual(l.ok, true, JSON.stringify(l));
-  assert.deepStrictEqual(l.value.map((x) => `${x.kind} ${x.key} ${x.title} ${x.state}`).sort(), ['deuda DEF-12 falta la prueba de Windows abierto', 'hallazgo-vigilante V-3 un hallazgo abierto']);
-  l = await pendiente(m, 'pending.list', { kind: 'hallazgo-vigilante' });
-  assert.deepStrictEqual(l.value.map((x) => x.key), ['V-3']);
+  assert.deepStrictEqual(l.value.map((x) => `${x.kind} ${x.key} ${x.title} ${x.state}`).sort(), ['deuda DEF-12 falta la prueba de Windows abierto', 'propuesta-guia G-3 una guía abierto']);
+  l = await pendiente(m, 'pending.list', { kind: 'propuesta-guia' });
+  assert.deepStrictEqual(l.value.map((x) => x.key), ['G-3']);
   // cerrar: comenta el motivo y lo cierra; ya no se lista, y cerrarlo otra vez no falla
   const c = await pendiente(m, 'pending.close', { id: a.value.id, outcome: 'hecho', reason: 'se sumó la prueba' });
   assert.deepStrictEqual(c.value, { id: a.value.id, outcome: 'hecho' });

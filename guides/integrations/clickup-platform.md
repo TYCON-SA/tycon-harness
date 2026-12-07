@@ -79,7 +79,7 @@ Se pega en la terminal, sin eco. También vale la variable `TYCON_CLICKUP_TOKEN`
 
 ## Los pendientes del equipo
 
-Las deudas, las propuestas y los hallazgos van al tablero del sitio, salvo que el perfil del equipo elija ClickUp para
+Las deudas y las propuestas de guías van al tablero del sitio, salvo que el perfil del equipo elija ClickUp para
 ellos: `integrations.platform.pending: "clickup"` y la lista en `integrations.platform.pending_place: { "list": "<id de
 lista>" }`. Cada pendiente es una tarea de esa lista con la etiqueta `pendiente/<clase>` y la clave al principio del
 nombre (`DEF-12 · …`). Crear con una clave que ya está abierta devuelve esa tarea, sin otra. Cerrar comenta el motivo y

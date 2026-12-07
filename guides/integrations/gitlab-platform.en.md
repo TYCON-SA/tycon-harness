@@ -81,7 +81,7 @@ be read, the operation answers «no medido» (not measured): it sends nothing to
 
 ## The team's pending items
 
-Debts, proposals and findings go to the site board, unless the team profile picks GitLab for them:
+Debts and guide proposals go to the site board, unless the team profile picks GitLab for them:
 `integrations.platform.pending: "gitlab"` and the project in `integrations.platform.pending_place: { "project":
 "group/project" }`. Each pending item is an issue with the label `pendiente/<kind>` and its key at the start of the title
 (`DEF-12 · …`). Creating with a key that is already open returns that issue, without another one. Closing comments the

@@ -652,12 +652,12 @@ test('T39 ClickUp_Pending_CreateOnceListClose @fix-T-596', async (t) => {
   // la lectura pide también las subtareas y las tareas agregadas desde otra lista: un pendiente movido ahí no se duplica
   const lecturas = m.de('GET', new RegExp(`^/list/${PENDIENTES}/task$`));
   assert.ok(lecturas.length && lecturas.every((x) => (x.query.subtasks || [])[0] === 'true' && (x.query.include_timl || [])[0] === 'true'), JSON.stringify(lecturas.map((x) => x.query)));
-  await m.pendiente('pending.create', { kind: 'propuesta-instinto', key: 'I-4', title: 'un instinto' });
+  await m.pendiente('pending.create', { kind: 'propuesta-guia', key: 'G-4', title: 'una guía' });
   let l = await m.pendiente('pending.list', {});
   assert.strictEqual(l.ok, true, JSON.stringify(l));
-  assert.deepStrictEqual(l.value.map((x) => `${x.kind} ${x.key} ${x.title} ${x.state}`).sort(), ['deuda DEF-12 falta la prueba abierto', 'propuesta-instinto I-4 un instinto abierto']);
-  l = await m.pendiente('pending.list', { kind: 'propuesta-instinto' });
-  assert.deepStrictEqual(l.value.map((x) => x.key), ['I-4']);
+  assert.deepStrictEqual(l.value.map((x) => `${x.kind} ${x.key} ${x.title} ${x.state}`).sort(), ['deuda DEF-12 falta la prueba abierto', 'propuesta-guia G-4 una guía abierto']);
+  l = await m.pendiente('pending.list', { kind: 'propuesta-guia' });
+  assert.deepStrictEqual(l.value.map((x) => x.key), ['G-4']);
   // cerrar: comenta el motivo y la pasa al estado cerrado de su lista; ya no se lista, y otra vez no falla
   const c = await m.pendiente('pending.close', { id: a.value.id, outcome: 'descartado', reason: 'ya no aplica' });
   assert.deepStrictEqual(c.value, { id: a.value.id, outcome: 'descartado' }, JSON.stringify(c));
@@ -712,11 +712,11 @@ test('T41 ClickUp_Pending_WindowsHomeToken @fix-T-596', async (t) => {
   for (const k of ['HOME', 'USERPROFILE', 'TYCON_HOME']) assert.ok(m.env[k] && m.env[k].startsWith(os.tmpdir()), `${k} es la casa de juguete`);
   fs.mkdirSync(path.join(m.env.TYCON_HOME, 'secrets'), { recursive: true });
   fs.writeFileSync(path.join(m.env.TYCON_HOME, 'secrets', 'clickup.json'), JSON.stringify({ token: `${TOKEN}\r\n` }));
-  const a = await m.pendiente('pending.create', { kind: 'hallazgo-dependencias', key: 'npm:lodash', title: 'lodash · vulnerable' });
+  const a = await m.pendiente('pending.create', { kind: 'deuda', key: 'DEF-41', title: 'lodash · vulnerable' });
   assert.strictEqual(a.ok, true, JSON.stringify(a));
   assert.ok(m.api.llamadas.every((x) => x.auth === TOKEN), 'el token sin el fin de línea de Windows');
-  const l = await m.pendiente('pending.list', { kind: 'hallazgo-dependencias' });
-  assert.deepStrictEqual(l.value.map((x) => [x.key, x.title]), [['npm:lodash', 'lodash · vulnerable']]);
+  const l = await m.pendiente('pending.list', { kind: 'deuda' });
+  assert.deepStrictEqual(l.value.map((x) => [x.key, x.title]), [['DEF-41', 'lodash · vulnerable']]);
 });
 
 test('T42 ClickUp_Pending_ThroughTheDoor @fix-T-596', async (t) => {

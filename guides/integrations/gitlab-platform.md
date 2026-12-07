@@ -79,7 +79,7 @@ la operación contesta «no medido»: no manda nada al servidor público por las
 
 ## Los pendientes del equipo
 
-Las deudas, las propuestas y los hallazgos van al tablero del sitio, salvo que el perfil del equipo elija GitLab para
+Las deudas y las propuestas de guías van al tablero del sitio, salvo que el perfil del equipo elija GitLab para
 ellos: `integrations.platform.pending: "gitlab"` y el proyecto en `integrations.platform.pending_place: { "project":
 "grupo/proyecto" }`. Cada pendiente es un issue con la etiqueta `pendiente/<clase>` y la clave al principio del título
 (`DEF-12 · …`). Crear con una clave que ya está abierta devuelve ese issue, sin otro. Cerrar comenta el motivo y cierra el
