@@ -486,15 +486,28 @@ test('T8c PrPhoto_NotRenewedWithKeeperAlive @T-600: con el cuidador de pedidos v
   // el latido de un cuidador vivo: este mismo proceso, latiendo ahora
   fs.mkdirSync(path.join(m.sdir, 'pr-keeper'), { recursive: true });
   fs.writeFileSync(path.join(m.sdir, 'pr-keeper', 'keeper.json'), JSON.stringify({ pid: process.pid, interval: 540, beatAt: new Date().toISOString() }));
+  // la foto que dejó su última vuelta, de ahora
+  const photo = path.join(m.sdir, 'stuck-prs-photo.json');
+  fs.writeFileSync(photo, JSON.stringify({ at: new Date().toISOString(), lecturas: {} }));
   openSync(m, { TYCON_OFFICE_PR_REFRESH: script, TYCON_OFFICE_PR_PHOTO_MS: '200' });
   const p = page(readLock(m));
   await p.next();
   await sleep(1000);
   assert.strictEqual(runs(), 0, 'la foto la deja el cuidador');
+  // un cuidador que cuenta como vivo pero no dejó foto en 13 minutos: la oficina la renueva igual
+  const vieja = (Date.now() - 13 * 60000) / 1000;
+  fs.utimesSync(photo, vieja, vieja);
+  await sleep(1000);
+  assert.ok(runs() >= 1, `con la foto vieja lee ella (${runs()})`);
+  const conVieja = runs();
+  fs.writeFileSync(photo, JSON.stringify({ at: new Date().toISOString(), lecturas: {} }));
+  await sleep(600);
+  assert.ok(runs() <= conVieja + 1, 'con la foto nueva del cuidador vuelve a no leer');
   // sin cuidador, la oficina vuelve a leer sola
   fs.rmSync(path.join(m.sdir, 'pr-keeper', 'keeper.json'));
+  const antes = runs();
   await sleep(1000);
-  assert.ok(runs() >= 1, `sin cuidador lee ella (${runs()})`);
+  assert.ok(runs() > antes, `sin cuidador lee ella (${runs()})`);
   p.close();
 });
 

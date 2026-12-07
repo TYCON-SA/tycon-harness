@@ -655,7 +655,8 @@ and what it sees on each request.
   whole machine: another session waiting for the same request reads the saved one and does not go to the network. The
   interval is 60 s or more.
 - **The office does not read while the keeper runs.** With the keeper alive, the office uses its reading instead of
-  renewing it every 3 minutes.
+  renewing it every 3 minutes. The request of each board row and those of «Tu firma» are read once per machine every
+  5 minutes (`<state>/office/pr-reads.json`); one that was merged, only once.
 - **One keeper for the organization.** With `coordination.pr_keeper_machine` in the team profile (the machine's name in
   the site's Offices tab), the keeper runs only on that machine: the others do not launch it and their turn does not ask
   for it. Without the key, one per machine, as before. Both machines watched the same requests of the same account, and

@@ -157,7 +157,7 @@ test('PrKeeper_Run_OnePerMachine', async () => {
   const w = mundo();
   // el puesto lo tiene otro proceso vivo: aunque todavía no haya latido, no se lanza otro
   assert.strictEqual(K.reserve({ home: w.home, pid: process.ppid }), true);
-  const r = await K.run({ home: w.home, vuelta: async () => { throw new Error('no debía dar vueltas'); }, coordinadora: () => true, vueltas: 1 });
+  const r = await K.run({ home: w.home, maquina: () => ({ otra: false }), vuelta: async () => { throw new Error('no debía dar vueltas'); }, coordinadora: () => true, vueltas: 1 });
   assert.match(r.text, new RegExp(`ya hay un cuidador en esta máquina \\(proceso ${process.ppid}\\)`));
 });
 
@@ -258,7 +258,7 @@ test('PrKeeper_Notices_DeletedOnlyAfterDelivery', async () => {
 test('PrKeeper_Run_EndsAfterThreePassesWithoutCoordinator', async () => {
   const w = mundo();
   let n = 0;
-  const r = await K.run({ home: w.home, intervalo: 1, sleep: async () => {}, coordinadora: () => false,
+  const r = await K.run({ home: w.home, maquina: () => ({ otra: false }), intervalo: 1, sleep: async () => {}, coordinadora: () => false,
     vuelta: async () => { n += 1; return { ok: true, problems: [], open: 0, notices: 0 }; } });
   assert.strictEqual(n, 3);
   assert.match(r.text, /sin coordinadora confirmada en 3 vueltas seguidas/);
@@ -286,7 +286,7 @@ test('PrKeeper_CoordinatorTurn_NoticesOnceAndLaunchCommand', async () => {
   const w = mundo();
   await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(16, { mergeState: 'conflict' })]), readOne: sinLeer });
   const problemas = [];
-  const l1 = C.keeperLines({ home: w.home, arnes: w.tree }, problemas);
+  const l1 = C.keeperLines({ home: w.home, arnes: w.tree, keeperMachine: () => ({ otra: false }) }, problemas);
   assert.deepStrictEqual(problemas, []);
   assert.match(l1[0], /^Coordinación: pedido 16 \(harness\) choca con su destino/);
   assert.match(l1[1], /^Coordinación: el cuidador de pedidos no corre: lanzalo de fondo con node ".*pr-keeper\.js" run$/);
