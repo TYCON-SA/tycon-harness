@@ -236,20 +236,23 @@ if printf '%s\n' "$SH" | grep "El intento automático del 2026-12-07 19:30 (UTC)
 else
   no "T14 esperaba el intento fallido con fecha, motivo y registro — sh: $SH — ps1: $PS"
 fi
-# T15: el intento que pudo se dice una vez (con --check, sin anotarlo), con lo que falta hacer a mano
+# T15: el intento que pudo se dice en los tres arranques siguientes (con --check, sin contarlo), con lo que falta hacer a
+# mano; los dos chequeos cuentan sobre el mismo archivo, y el del .ps1 lo deja legible para el .sh
 printf '#!/bin/sh\necho "engram 9.9.9"\n' > "$T/bin/engram"
 F15='{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":0,"resumen":"✓ engram 9.9.9 instalado, con la memoria contada completa. Respaldo: /resp\n   Falta, en una terminal (hace preguntas): engram setup claude-code — y reiniciar las sesiones."}'
 estado_auto "$T/h15" "$F15"
 SALC="$(env -i HOME="$T/h15" PATH="$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" --check 2>&1)"
-correr "$T/h15"; UNA="$SAL"; correr "$T/h15"; DOS="$SAL"
-mkdir -p "$T/h15b"; estado_auto "$T/h15b" "$F15"; pwsh_de "$T/h15b"; PS1A="$PS"; pwsh_de "$T/h15b"; PS1B="$PS"
+correr "$T/h15"; UNA="$SAL"; correr "$T/h15"; DOS="$SAL"; correr "$T/h15"; TRES="$SAL"; correr "$T/h15"; CUATRO="$SAL"
+mkdir -p "$T/h15b"; estado_auto "$T/h15b" "$F15"; pwsh_de "$T/h15b"; PS1A="$PS"; correr "$T/h15b"; MEZCLA="$SAL"; pwsh_de "$T/h15b"; PS1B="$PS"; pwsh_de "$T/h15b"; PS1C="$PS"
 if printf '%s\n' "$SALC" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null \
    && printf '%s\n' "$UNA" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null && printf '%s\n' "$UNA" | grep "engram setup claude-code" >/dev/null \
-   && ! printf '%s\n' "$DOS" | grep "se actualizó solo" >/dev/null \
-   && { [ "$PS1A" = "(sin pwsh)" ] || { printf '%s\n' "$PS1A" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null && ! printf '%s\n' "$PS1B" | grep "se actualizó solo" >/dev/null; }; }; then
-  ok "T15 el intento que pudo se dice una vez, con lo que falta (y --check no lo da por dicho)"
+   && printf '%s\n%s\n' "$DOS" "$TRES" | grep -c "se actualizó solo" | grep -x 2 >/dev/null \
+   && ! printf '%s\n' "$CUATRO" | grep "se actualizó solo" >/dev/null \
+   && { [ "$PS1A" = "(sin pwsh)" ] || { printf '%s\n%s\n%s\n' "$PS1A" "$MEZCLA" "$PS1B" | grep -c "se actualizó solo, de la 1.20.0 a la 9.9.9" | grep -x 3 >/dev/null \
+        && ! printf '%s\n' "$PS1C" | grep "se actualizó solo" >/dev/null; }; }; then
+  ok "T15 el intento que pudo se dice en tres arranques, con lo que falta (y --check no lo cuenta)"
 else
-  no "T15 esperaba el ✓ una sola vez — check: $SALC — 1: $UNA — 2: $DOS — ps1: $PS1A / $PS1B"
+  no "T15 esperaba el ✓ en tres arranques — check: $SALC — 1: $UNA — 2: $DOS — 3: $TRES — 4: $CUATRO — ps1: $PS1A / $MEZCLA / $PS1B / $PS1C"
 fi
 printf '#!/bin/sh\necho "engram 1.20.0"\n' > "$T/bin/engram"
 # T16: la última espera encontró sesiones abiertas (más nueva que el intento que falló): lo dice, sin mandar a nadie a
@@ -260,11 +263,11 @@ mkdir -p "$T/h16b"; estado_auto "$T/h16b" "$F16"; pwsh_de "$T/h16b"
 F16C='{"intento":"2026-12-07T22:00:00.000Z","estado":"terminado","salida":1,"resumen":"⛔ nuevo","registro":"/r.log","servidor":"vuelto a lanzar","espera":{"fecha":"2026-12-07T21:05:00.000Z","procesos":2,"hasta":"9.9.9"}}'
 estado_auto "$T/h16c" "$F16C"; correr "$T/h16c"; SHC="$SAL"
 mkdir -p "$T/h16d"; estado_auto "$T/h16d" "$F16C"; PSB="$PS"; pwsh_de "$T/h16d"; PSC="$PS"; PS="$PSB"
-if printf '%s\n' "$SH" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo: seguían 2 sesión(es) de Claude Code o de Codex usando engram" >/dev/null \
+if printf '%s\n' "$SH" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo: seguían 2 proceso(s) de engram (de sesiones de Claude Code o de Codex abiertas, u otro uso de engram)" >/dev/null \
    && ! printf '%s\n%s\n' "$SH" "$SHC" | grep -- "--stop-server lo" >/dev/null && ! printf '%s\n' "$SH" | grep "⛔ viejo" >/dev/null \
    && printf '%s\n' "$SHC" | grep "no pudo: ⛔ nuevo" >/dev/null && ! printf '%s\n' "$SHC" | grep "seguían" >/dev/null \
    && printf '%s\n' "$SHC" | grep "El servidor compartido de engram: vuelto a lanzar." >/dev/null \
-   && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo: seguían 2 sesión" >/dev/null && ! printf '%s\n' "$PS" | grep "⛔ viejo" >/dev/null \
+   && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo: seguían 2 proceso" >/dev/null && ! printf '%s\n' "$PS" | grep "⛔ viejo" >/dev/null \
         && printf '%s\n' "$PSC" | grep "El servidor compartido de engram: vuelto a lanzar." >/dev/null; }; }; then
   ok "T16 la espera con sesiones abiertas sale sin mandar a cerrar engram, y un intento más nuevo la reemplaza con el servidor"
 else

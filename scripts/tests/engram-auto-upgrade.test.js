@@ -44,7 +44,14 @@ test('decide_LanzaConTodoEnOrden_yNoConCadaFreno', () => {
 
     fs.writeFileSync(path.join(st, 'engram-upgrade-alarm.json'), '{}');
     assert.strictEqual(A.decide(base(st)).launch, false, 'con la alarma');
+    fs.writeFileSync(path.join(st, 'engram-upgrade-alarm.json'), '{"fase":"instalando","respaldo":"/r"}');
+    assert.strictEqual(A.decide(base(st)).launch, true, 'la de una ejecución cortada mientras instalaba la decide la mirada previa');
     fs.rmSync(path.join(st, 'engram-upgrade-alarm.json'));
+
+    assert.strictEqual(A.decide(base(st, { event: { reason: 'clear' } })).launch, false, '/clear deja la sesión viva');
+    assert.strictEqual(A.decide(base(st, { event: { reason: 'logout' } })).launch, true);
+    assert.strictEqual(A.decide(base(st, { env: { ENGRAM_DATA_DIR: '/lab/otra-base' } })).launch, false, 'otra base que la de siempre');
+    assert.strictEqual(A.decide(base(st, { env: { ENGRAM_DATA_DIR: path.join('/casa', '.engram') } })).launch, true, 'la de siempre, escrita');
 
     fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify({ intento: new Date(NOW - 3600e3).toISOString() }));
     assert.strictEqual(A.decide(base(st)).launch, false, 'intentó hace una hora');
@@ -64,9 +71,10 @@ test('launch_LanzaSueltoSinEsperarlo', () => {
   const llamadas = [];
   let soltado = false;
   const fake = (cmd, args, opts) => { llamadas.push({ cmd, args, opts }); return { on() {}, unref() { soltado = true; } }; };
-  assert.strictEqual(A.launch({ home: '/casa', env: { X: '1' }, spawnFn: fake }), true);
+  assert.strictEqual(A.launch({ home: '/casa', env: { X: '1', TYCON_ENGRAM_RELEASES_URL: 'https://espejo.invalid' }, spawnFn: fake }), true);
   assert.strictEqual(llamadas.length, 1);
   const { cmd, args, opts } = llamadas[0];
+  assert.deepStrictEqual(opts.env, { X: '1' }, 'el ejecutable sale de las versiones publicadas, no de un espejo heredado');
   assert.strictEqual(cmd, process.execPath);
   assert.deepStrictEqual(args, [HOOK, '--background']);
   assert.strictEqual(opts.detached, true);
@@ -83,10 +91,12 @@ test('launch_LanzaSueltoSinEsperarlo', () => {
  * `alarmAfter`: si la actualización deja la alarma. Anota en `orden` lo que hizo con el servidor y la actualización.
  */
 function deps({ local = [1, 20, 0], pin = [3, 7, 2], procs = [[]], server = null, stopOk = true, startOk = true, alarmAfter = false,
+  pre = { status: 0, out: '   haría: respaldo, instalar, contar de nuevo\n' }, start = NOW,
   upgrade = { status: 0, out: 'engram 1.20.0 → 3.7.2\n✓ engram 3.7.2 instalado, con la memoria contada completa. Respaldo: /r\n   Falta, en una terminal (hace preguntas): engram setup claude-code — y reiniciar las sesiones.\n' } } = {}) {
-  let t = NOW; let i = 0;
+  let t = start; let i = 0;
   const d = {
     corridas: 0, esperas: 0, orden: [],
+    preflight: () => { d.orden.push('mirar'); return pre; },
     now: () => t,
     sleep: async (ms) => { d.esperas++; t += ms; },
     cmp: (a, b) => { for (let k = 0; k < 3; k++) if (a[k] !== b[k]) return a[k] - b[k]; return 0; },
@@ -228,7 +238,7 @@ test('background_ConSoloElServidorCompartido_LoParaActualizaYLoVuelveALanzar', a
   try {
     const d = deps({ procs: [[4242], []], server: 6374 });
     assert.strictEqual(await A.background({ stateDir: st, deps: d, quietWaitMs: 60000, pollMs: 5000 }), 'actualizado');
-    assert.deepStrictEqual(d.orden, ['parar 6374', 'actualizar', 'lanzar'], 'lo para antes y lo lanza después, una vez');
+    assert.deepStrictEqual(d.orden, ['mirar', 'parar 6374', 'actualizar', 'lanzar'], 'mira antes, lo para antes y lo lanza después, una vez');
     const s = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
     assert.strictEqual(s.servidor, 'vuelto a lanzar');
     assert.strictEqual(s.salida, 0);
@@ -250,7 +260,7 @@ test('background_SiNoPuedeParaElServidor_NoActualiza', async () => {
   try {
     const d = deps({ server: 6374, stopOk: false });
     assert.strictEqual(await A.background({ stateDir: st, deps: d }), 'fallo');
-    assert.deepStrictEqual(d.orden, ['parar 6374']);
+    assert.deepStrictEqual(d.orden, ['mirar', 'parar 6374']);
     const s = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
     assert.strictEqual(s.salida, 1);
     assert.match(s.resumen, /^⛔ no pude parar el servidor compartido de engram \(proceso 6374\): no actualicé nada/);
@@ -262,24 +272,23 @@ test('background_ConLaAlarmaDespuesDeActualizar_NoVuelveALanzarElServidor', asyn
   try {
     const d = deps({ server: 6374, alarmAfter: true, upgrade: { status: 3, out: '🛑 BAJÓ LA MEMORIA CONTADA\n' } });
     assert.strictEqual(await A.background({ stateDir: st, deps: d }), 'fallo');
-    assert.deepStrictEqual(d.orden, ['parar 6374', 'actualizar'], 'con la alarma no se abre la base con nada');
+    assert.deepStrictEqual(d.orden, ['mirar', 'parar 6374', 'actualizar'], 'con la alarma no se abre la base con nada');
     assert.match(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).servidor, /^no lo volví a lanzar: quedó la alarma/);
     // y una actualización que no pudo (salida 1, sin alarma) lo vuelve a lanzar con el engram que quedó
     const st2 = tmp();
     try {
       const d2 = deps({ server: 6374, upgrade: { status: 1, out: '⛔ no se pudo\n' } });
       await A.background({ stateDir: st2, deps: d2 });
-      assert.deepStrictEqual(d2.orden, ['parar 6374', 'actualizar', 'lanzar']);
+      assert.deepStrictEqual(d2.orden, ['mirar', 'parar 6374', 'actualizar', 'lanzar']);
     } finally { fs.rmSync(st2, { recursive: true, force: true }); }
   } finally { fs.rmSync(st, { recursive: true, force: true }); }
 });
 
-test('serverPort_ElDelPluginOElDeclarado_yNingunoConUnServidorExterno', () => {
+test('serverPort_ElDelPluginOElDeclarado_yNingunoConENGRAM_URLoSocket', () => {
   assert.strictEqual(A.serverPort({}), 7437, 'el del plugin');
   assert.strictEqual(A.serverPort({ ENGRAM_PORT: '7500' }), 7500);
   assert.strictEqual(A.serverPort({ ENGRAM_PORT: 'abc' }), 7437, 'uno que no es un puerto: el del plugin, como el plugin');
-  assert.strictEqual(A.serverPort({ ENGRAM_URL: 'http://127.0.0.1:7600' }), 7600, 'una dirección de esta máquina');
-  assert.strictEqual(A.serverPort({ ENGRAM_URL: 'http://localhost:7601/' }), 7601);
+  assert.strictEqual(A.serverPort({ ENGRAM_URL: 'http://127.0.0.1:7600' }), null, 'con ENGRAM_URL, aunque sea de esta máquina, el plugin no maneja el servidor');
   assert.strictEqual(A.serverPort({ ENGRAM_URL: 'https://engram.ejemplo.invalid:7437' }), null, 'un servidor externo no se toca');
   assert.strictEqual(A.serverPort({ ENGRAM_URL: 'no es una dirección' }), null);
   assert.strictEqual(A.serverPort({ ENGRAM_SOCKET: '/tmp/engram.sock' }), null);
@@ -339,4 +348,84 @@ test('servidor_DePuntaAPunta_LanzarVerYParar', { skip: process.platform === 'win
     if (pid) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya no está */ } }
     fs.rmSync(casa, { recursive: true, force: true });
   }
+});
+
+// ── lo que encontró la revisión: fallos que se repiten, la mirada previa, una sesión que se abre, el candado ─────────
+
+test('background_UnFalloQueSeRepite_EsperaCadaVezMasYNoDejaUnRespaldoPorDia', async () => {
+  const st = tmp();
+  try {
+    const falla = { status: 1, out: '⛔ Homebrew trae la 3.8.0, no la 3.7.2\n   No se instaló nada.\n' };
+    assert.strictEqual(await A.background({ stateDir: st, deps: deps({ upgrade: falla }) }), 'fallo');
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).fallos, 1);
+    // al otro día (25 h) se reintenta una vez; falla igual: ya son dos
+    const d2 = deps({ upgrade: falla, start: NOW + 25 * 3600e3 });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d2 }), 'fallo');
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).fallos, 2);
+    // un día después del segundo, todavía no (espera 2 días): ni mira ni actualiza
+    const d3 = deps({ upgrade: falla, start: NOW + 50 * 3600e3 });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d3 }), 'espera-fallo');
+    assert.deepStrictEqual(d3.orden, []);
+    // si cambió la versión pedida, se intenta enseguida
+    const d4 = deps({ pin: [3, 8, 0], start: NOW + 50 * 3600e3 });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d4 }), 'actualizado');
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).fallos, undefined, 'el que pudo no cuenta fallos');
+    assert.deepStrictEqual([1, 2, 3, 4, 9].map(A.backoffDays), [1, 2, 4, 7, 7]);
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('background_SiLaMiradaPreviaNoPuede_NoParaElServidorNiRespalda', async () => {
+  const st = tmp();
+  try {
+    const d = deps({ server: 6374, pre: { status: 1, out: '⛔ falta la herramienta de la base: sin ella no puedo respaldar\n' } });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d }), 'fallo');
+    assert.deepStrictEqual(d.orden, ['mirar'], 'ni para el servidor ni corre la actualización');
+    const s = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
+    assert.match(s.resumen, /^⛔ falta la herramienta de la base/);
+    assert.strictEqual(s.fallos, 1);
+    // con engram apagado en el arnés, ni lo anota como fallo
+    const st2 = tmp();
+    try {
+      const d2 = deps({ server: 6374, pre: { status: 0, out: '⚠ engram está instalado pero el arnés lo tiene apagado en esta máquina\n' } });
+      assert.strictEqual(await A.background({ stateDir: st2, deps: d2 }), 'apagado');
+      assert.deepStrictEqual(d2.orden, ['mirar']);
+      assert.ok(!fs.existsSync(path.join(st2, A.STATUS)));
+    } finally { fs.rmSync(st2, { recursive: true, force: true }); }
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('background_UnaSesionQueSeAbreJustoAntes_NoGastaElIntentoYVuelveAlServidor', async () => {
+  const st = tmp();
+  try {
+    const d = deps({ server: 6374, upgrade: { status: 1, out: '⛔ hay 1 proceso(s) de engram andando (las sesiones…). No toqué nada.\n' } });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d }), 'ocupado');
+    assert.deepStrictEqual(d.orden, ['mirar', 'parar 6374', 'actualizar', 'lanzar'], 'vuelve a lanzar el servidor que paró');
+    const s = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
+    assert.strictEqual(s.intento, undefined, 'no gastó el intento del día');
+    assert.ok(s.espera);
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('background_EsperaTresMiradasQuietas_AntesDeTocarNada', async () => {
+  const st = tmp();
+  try {
+    // quieto, una sesión que vuelve, quieto otra vez: necesita tres quietas seguidas
+    const d = deps({ procs: [[], [9], [], [], []] });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d, quietWaitMs: 60000, pollMs: 5000 }), 'actualizado');
+    assert.strictEqual(d.esperas, 4, 'una mirada con una sesión vuelve a contar desde cero');
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('takeLock_ElDeUnProcesoMuertoSeRetoma_yCadaUnoSueltaSoloElPropio', () => {
+  const st = tmp();
+  try {
+    fs.writeFileSync(path.join(st, A.LOCK), '999999999');
+    const soltar = A.takeLock(st);
+    assert.ok(soltar, 'el candado de un proceso muerto se retoma');
+    assert.strictEqual(fs.readFileSync(path.join(st, A.LOCK), 'utf8'), String(process.pid));
+    assert.strictEqual(A.takeLock(st), null, 'el propio, vivo, no se toma dos veces');
+    fs.writeFileSync(path.join(st, A.LOCK), '1');   // otro lo tomó en el medio
+    soltar();
+    assert.ok(fs.existsSync(path.join(st, A.LOCK)), 'no borra el candado de otro');
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
 });

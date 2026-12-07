@@ -77,12 +77,13 @@ if [[ -n "$ALARM_FILE" && -f "$ALARM_FILE" ]]; then
 fi
 
 # El último intento de la actualización automática: lo deja scripts/hooks/engram-auto-upgrade.js en la carpeta del
-# estado, al lado de la alarma. Si pudo, se dice una vez, con lo que dijo engram-upgrade.js (lo que falta hacer a mano);
-# con --check se dice sin anotarlo. Si no pudo, lo dice el aviso de «atrasado», más abajo.
+# estado, al lado de la alarma. Si pudo, se dice en los tres arranques siguientes, con lo que dijo engram-upgrade.js (lo
+# que falta hacer a mano, que una sola vez entre los demás avisos se pierde); con --check se dice sin contarlo. Si no
+# pudo, lo dice el aviso de «atrasado», más abajo.
 AUTO_FILE=""
 [[ -n "$ALARM_FILE" ]] && AUTO_FILE="$(dirname "$ALARM_FILE")/engram-auto-upgrade.json"
 if [[ -n "$AUTO_FILE" && -f "$AUTO_FILE" ]]; then
-  "$HNODE" -e 'const fs=require("fs"); const f=process.argv[1]; const a=JSON.parse(fs.readFileSync(f,"utf8")); if (a.estado!=="terminado"||a.salida!==0||a.avisado) process.exit(0); console.log("✓ tycon: engram se actualizó solo, de la "+a.desde+" a la "+a.hasta+". Lo que dijo:"); for (const l of String(a.resumen||"").split("\n")) if (l.trim()) console.log("   "+l.trim()); if (process.argv[2]!=="1") { a.avisado=new Date().toISOString(); fs.writeFileSync(f, JSON.stringify(a,null,2)+"\n"); }' \
+  "$HNODE" -e 'const fs=require("fs"); const f=process.argv[1]; const a=JSON.parse(fs.readFileSync(f,"utf8")); if (a.estado!=="terminado"||a.salida!==0||(a.avisos||0)>=3) process.exit(0); console.log("✓ tycon: engram se actualizó solo, de la "+a.desde+" a la "+a.hasta+". Lo que dijo:"); for (const l of String(a.resumen||"").split("\n")) if (l.trim()) console.log("   "+l.trim()); if (process.argv[2]!=="1") { a.avisos=(a.avisos||0)+1; fs.writeFileSync(f, JSON.stringify(a,null,2)+"\n"); }' \
     "$AUTO_FILE" "$FORCE" 2>/dev/null || true
 fi
 
@@ -220,9 +221,10 @@ elif [[ "${TYCON_HARNESS_CLAUDE:-}" == "off" ]]; then
 elif [[ -f "$UPGRADER" ]]; then
   echo "   Se actualiza sola, de fondo, al cerrarse una sesión de Claude Code sin otra de Claude Code ni de Codex abierta (un intento por día)."
   # lo último que pasó, si no pudo: el intento que falló (cuándo, qué dijo, qué pasó con el servidor compartido y dónde
-  # está todo) o la espera que encontró sesiones abiertas, lo más nuevo de los dos
+  # está todo) o la espera que encontró procesos de engram, lo más nuevo de los dos. Las fechas se comparan y se escriben
+  # leídas como fechas: el .ps1 puede haber dejado otro formato
   if [[ -n "$AUTO_FILE" && -f "$AUTO_FILE" ]]; then
-    "$HNODE" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const f=(t)=>String(t||"").slice(0,16).replace("T"," "); const e=a.espera; if (e && !(a.intento && String(a.intento)>String(e.fecha))) { console.log("   El cierre de sesión del "+f(e.fecha)+" (UTC) no pudo: seguían "+e.procesos+" sesión(es) de Claude Code o de Codex usando engram. Lo intenta de nuevo al cerrarse la última."); process.exit(0); } if (a.estado!=="terminado"||a.salida===0) process.exit(0); const l=String(a.resumen||"").split("\n").map((x)=>x.trim()).filter(Boolean); console.log("   El intento automático del "+f(a.intento)+" (UTC) no pudo: "+(l[0]||("salió "+a.salida))); for (const x of l.slice(1)) console.log("     "+x); if (a.servidor) console.log("   El servidor compartido de engram: "+a.servidor+"."); console.log("   Todo lo que dijo: "+a.registro);' \
+    "$HNODE" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const f=(t)=>{ const d=new Date(t); return isNaN(d) ? String(t||"") : d.toISOString().slice(0,16).replace("T"," "); }; const e=a.espera; if (e && !(a.intento && Date.parse(a.intento)>Date.parse(e.fecha))) { console.log("   El cierre de sesión del "+f(e.fecha)+" (UTC) no pudo: seguían "+e.procesos+" proceso(s) de engram (de sesiones de Claude Code o de Codex abiertas, u otro uso de engram). Lo intenta de nuevo al cerrarse la última."); process.exit(0); } if (a.estado!=="terminado"||a.salida===0) process.exit(0); const l=String(a.resumen||"").split("\n").map((x)=>x.trim()).filter(Boolean); console.log("   El intento automático del "+f(a.intento)+" (UTC) no pudo: "+(l[0]||("salió "+a.salida))); for (const x of l.slice(1)) console.log("     "+x); if (a.servidor) console.log("   El servidor compartido de engram: "+a.servidor+"."); console.log("   Todo lo que dijo: "+a.registro);' \
       "$AUTO_FILE" 2>/dev/null || true
   fi
 fi

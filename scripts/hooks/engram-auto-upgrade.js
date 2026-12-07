@@ -4,44 +4,53 @@
  * engram-auto-upgrade.js — pone engram en la versión que fija el arnés (el archivo `engram-version`) sin que nadie
  * tenga que correr nada a mano. Una máquina que ignora el aviso del arranque no queda atrás para siempre.
  *
- * CUÁNDO. Al cerrarse una sesión de Claude Code (SessionEnd). Desde la 3.x engram migra la base al abrirla, y cada sesión
- * abierta de Claude Code o de Codex tiene su proceso de engram: actualizar con una abierta migraría la memoria con alguien
- * escribiéndola. El cierre de una sesión es el momento en que puede no quedar ninguna. Codex no avisa cuando se cierra:
- * con Codex solo, sigue el aviso del arranque con el comando.
+ * CUÁNDO. Al cerrarse una sesión de Claude Code (SessionEnd; no con `/clear`, que deja la sesión viva). Desde la 3.x
+ * engram migra la base al abrirla, y cada sesión abierta de Claude Code o de Codex tiene su proceso de engram: actualizar
+ * con una abierta migraría la memoria con alguien escribiéndola. El cierre de una sesión es el momento en que puede no
+ * quedar ninguna. Codex no avisa cuando se cierra: con Codex solo, sigue el aviso del arranque con el comando.
  *
  * CÓMO. El gancho no espera nada: mira lo barato y lanza este mismo guion de fondo (`--background`), suelto de la consola
  * que lo lanzó, sin entrada ni salida. El proceso de fondo:
  *   1. lee la versión instalada y la que fija el arnés; si engram no está, ya está en esa versión o tiene una MÁS NUEVA,
  *      no hace nada (nunca baja de versión: la más nueva sólo recibe el aviso del arranque);
- *   2. espera hasta 3 minutos a que no quede ningún proceso de engram de una sesión (el de la sesión que se cierra tarda
- *      un poco en irse). Si sigue habiendo alguno, hay otra sesión abierta: se va sin hacer nada y lo intenta al cerrarse
- *      la próxima;
- *   3. si el servidor compartido de engram está andando, lo para (ver EL SERVIDOR, abajo);
- *   4. corre `scripts/setup/engram-upgrade.js`, el mismo que corre una persona: respalda la base y el ejecutable, instala
+ *   2. toma su candado: mientras espera, otro cierre no lanza otro proceso de fondo;
+ *   3. espera hasta 3 minutos a que no quede ningún proceso de engram de una sesión (el de la sesión que se cierra tarda
+ *      un poco en irse), y quieto en tres miradas seguidas: una sesión que se reabre enseguida no lo encuentra a mitad.
+ *      Si sigue habiendo alguno, se va sin hacer nada y lo intenta al cerrarse la próxima;
+ *   4. mira antes, sin cambiar nada (`engram-upgrade.js --status`), que la actualización pueda correr: si no puede, no
+ *      para nada ni respalda;
+ *   5. si el servidor compartido de engram está andando, lo para (ver EL SERVIDOR, abajo);
+ *   6. corre `scripts/setup/engram-upgrade.js`, el mismo que corre una persona: respalda la base y el ejecutable, instala
  *      el número exacto, cuenta la memoria antes y después y, si algo baja, deja la alarma que el arranque muestra en
  *      cada sesión con el comando para volver. Sin `--stop-server`: con un proceso de engram vivo no toca nada;
- *   5. vuelve a lanzar el servidor compartido, como lo lanza el plugin, con el engram que quedó instalado.
+ *   7. vuelve a lanzar el servidor compartido, como lo lanza el plugin, con el engram que quedó instalado.
  *
  * EL SERVIDOR. El plugin de engram para Claude Code, al arrancar una sesión, lanza `engram serve` de fondo si no anda, y
  * ese proceso queda vivo a propósito después de cerrarse la sesión: lo comparten todas. No es de ninguna sesión, así que
  * esperar a que se vaya sería esperar para siempre. Se lo reconoce igual en Mac, Linux y Windows: es el proceso de engram
- * que escucha en el puerto del servidor local (ENGRAM_PORT, o el de ENGRAM_URL si apunta a esta máquina, o el 7437 del
- * plugin). No por su padre: en Windows un huérfano no pasa a tener otro. Con ENGRAM_URL a otra máquina o con
- * ENGRAM_SOCKET el servidor no es el local del plugin: no se toca, y si hay algún proceso de engram, se espera como
- * siempre. Si no se lo puede parar, no se actualiza. Con la alarma puesta después de actualizar no se lo vuelve a
- * lanzar: lo lanza el plugin en la próxima sesión, después de que una persona la revise.
+ * que escucha en el puerto del servidor local del plugin (ENGRAM_PORT, o el 7437). No por su padre: en Windows un
+ * huérfano no pasa a tener otro. Con ENGRAM_URL (aunque sea de esta máquina) o con ENGRAM_SOCKET, el plugin no maneja
+ * ningún servidor local, y éste tampoco: si hay algún proceso de engram, se espera como siempre. Si no se lo puede parar,
+ * no se actualiza. Con la alarma puesta después de actualizar no se lo vuelve a lanzar: lo lanza el plugin en la próxima
+ * sesión, después de que una persona la revise.
  *
  * CUÁNTAS VECES. Un intento por día como mucho: el día cuenta desde que corrió engram-upgrade.js, no desde que se lanzó.
- * Una espera que no encontró engram quieto no gasta el intento del día.
+ * Una espera que no encontró engram quieto no gasta el intento. Un intento que falla igual que el anterior (la misma
+ * versión instalada y la misma pedida) espera cada vez más: 1, 2, 4 y después 7 días. Cada intento deja un respaldo
+ * entero de la base, y un fallo que no se arregla solo (Homebrew delante en el PATH, sin red) no tiene que dejar uno por
+ * día. Si cambia la versión instalada o la pedida, se intenta enseguida.
  *
- * NUNCA: con la casa de un laboratorio (una HOME que no es la de la cuenta), con la alarma de una actualización anterior
- * puesta, con otro intento corriendo, con administrador (instala en la carpeta del usuario, como engram-upgrade.js).
+ * NUNCA: con la casa de un laboratorio (una HOME que no es la de la cuenta), con ENGRAM_DATA_DIR apuntando a otra base
+ * que la de siempre, con la alarma de una actualización anterior puesta (salvo la de una ejecución que se cortó antes de
+ * cambiar nada, que engram-upgrade.js retoma sola), con otro intento corriendo, con administrador (instala en la carpeta
+ * del usuario, como engram-upgrade.js). El proceso de fondo no hereda TYCON_ENGRAM_RELEASES_URL: el ejecutable sale
+ * siempre de las versiones publicadas.
  *
  * QUÉ DEJA, en la carpeta del estado: `engram-auto-upgrade.json` (cuándo intentó, desde y hacia qué versión, cómo salió,
- * las últimas líneas que dijo y qué pasó con el servidor; o, si la última espera encontró sesiones abiertas, cuándo y
- * cuántas) y `engram-auto-upgrade.log` (todo lo que dijo, con tope). El chequeo del arranque
- * (scripts/setup/check-engram-version.sh y .ps1) los lee: si el intento no pudo o seguía habiendo sesiones, lo dice; si
- * pudo, lo dice una vez.
+ * las últimas líneas que dijo, cuántas veces seguidas falló y qué pasó con el servidor; o, si la última espera encontró
+ * procesos de engram, cuándo y cuántos) y `engram-auto-upgrade.log` (todo lo que dijo, con tope). El chequeo del
+ * arranque (scripts/setup/check-engram-version.sh y .ps1) los lee: si el intento no pudo o seguía habiendo procesos, lo
+ * dice; si pudo, lo dice en los tres arranques siguientes.
  *
  * Apagado: TYCON_ENGRAM_AUTO_UPGRADE=0 (sigue el aviso del arranque con el comando). Nunca frena: todo sale 0.
  * Casos: scripts/tests/engram-auto-upgrade.test.js
@@ -61,16 +70,24 @@ const LOG_MAX = 64 * 1024;
 const DAY_MS = 24 * 3600 * 1000;
 const QUIET_WAIT_MS = 3 * 60 * 1000;
 const POLL_MS = 5000;
+const QUIET_LOOKS = 3;
 // engram-upgrade.js con Homebrew corre `brew update` y `brew upgrade` (minutos cada uno)
 const UPGRADE_TIMEOUT_MS = 45 * 60 * 1000;
+// lo que dice engram-upgrade.js cuando encuentra procesos de engram y no toca nada
+const BUSY_RE = /proceso\(s\) de engram andando/;
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } };
+const IS_WIN = process.platform === 'win32';
 
 function stateDirOf(home) {
   try { return require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home); } catch (_) { return null; }
 }
 function sandboxHome(home) {
   try { return require(path.join(ROOT, 'scripts', 'lib', 'sandbox-home.js')).isSandboxHome(home); } catch (_) { return true; }
+}
+function samePath(a, b) {
+  const n = (p) => { const r = path.resolve(p); return IS_WIN ? r.toLowerCase() : r; };
+  return n(a) === n(b);
 }
 
 /** ¿Corrió engram-upgrade.js hace menos de un día? Una fecha apenas adelantada (el reloj que se corrigió) también
@@ -80,22 +97,65 @@ function triedToday(status, now) {
   return Number.isFinite(t) && Math.abs(now - t) < DAY_MS;
 }
 
+/** Los días que espera un intento que vuelve a fallar igual: 1, 2, 4 y después 7. */
+function backoffDays(fallos) { return Math.min(2 ** Math.max(0, (fallos || 1) - 1), 7); }
+/**
+ * ¿El último intento falló con la misma versión instalada y la misma pedida, y todavía no pasó su espera? Entonces no se
+ * vuelve a intentar: se repetiría el mismo fallo con otro respaldo entero.
+ */
+function sameFailureWaiting(status, { desde, hasta, now }) {
+  if (!status || status.estado !== 'terminado' || status.salida === 0 || status.desde !== desde || status.hasta !== hasta) return false;
+  const t = Date.parse(status.intento);
+  return Number.isFinite(t) && now - t < backoffDays(status.fallos) * DAY_MS;
+}
+
 function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
-function lockAlive(stateDir) {
-  try { return pidAlive(Number(fs.readFileSync(path.join(stateDir, LOCK), 'utf8').trim())); } catch (_) { return false; }
+function lockPid(stateDir) {
+  try { return Number(fs.readFileSync(path.join(stateDir, LOCK), 'utf8').trim()); } catch (_) { return null; }
+}
+const lockAlive = (stateDir) => pidAlive(lockPid(stateDir));
+
+/**
+ * El candado del proceso de fondo, tomado antes de esperar: dos cierres seguidos no dejan dos procesos mirando lo mismo.
+ * El de un proceso muerto se borra y se vuelve a tomar con exclusión (dos que llegan juntos no entran los dos). Devuelve
+ * la función que lo suelta (sólo si sigue siendo el propio), o null si lo tiene otro.
+ */
+function takeLock(stateDir) {
+  const f = path.join(stateDir, LOCK);
+  fs.mkdirSync(stateDir, { recursive: true });
+  for (let i = 0; i < 2; i++) {
+    try {
+      fs.writeFileSync(f, String(process.pid), { flag: 'wx' });
+      return () => { try { if (lockPid(stateDir) === process.pid) fs.rmSync(f, { force: true }); } catch (_) { /* se libera solo: el pid ya no vive */ } };
+    } catch (e) {
+      if (e.code !== 'EEXIST' || lockAlive(stateDir)) return null;
+      try { fs.rmSync(f, { force: true }); } catch (_) { return null; }
+    }
+  }
+  return null;
+}
+
+/** ¿La alarma es la de una ejecución que se cortó mientras instalaba? Ésa la retoma engram-upgrade.js; el prevuelo decide. */
+function alarmIsCut(stateDir) {
+  const a = readJson(path.join(stateDir, ALARM));
+  return Boolean(a && a.fase === 'instalando');
 }
 
 /**
- * Lo que mira el gancho antes de lanzar: sólo archivos y variables, nada que tarde. `{ launch, why }`.
+ * Lo que mira el gancho antes de lanzar: sólo archivos y variables, nada que tarde. `event` es la entrada del gancho
+ * (SessionEnd), o null en el proceso de fondo. `{ launch, why }`.
  */
-function decide({ env, home, stateDir, now, isSandbox = sandboxHome }) {
+function decide({ env, home, stateDir, now, event = null, isSandbox = sandboxHome }) {
   if (env.TYCON_ENGRAM_AUTO_UPGRADE === '0') return { launch: false, why: 'apagado (TYCON_ENGRAM_AUTO_UPGRADE=0)' };
+  if (event && event.reason === 'clear') return { launch: false, why: '/clear: la sesión sigue viva' };
   if (isSandbox(home)) return { launch: false, why: 'casa de laboratorio' };
+  const data = String(env.ENGRAM_DATA_DIR || '').trim();
+  if (data && !samePath(data, path.join(home, '.engram'))) return { launch: false, why: 'ENGRAM_DATA_DIR apunta a otra base' };
   if (!stateDir) return { launch: false, why: 'sin carpeta del estado' };
-  if (fs.existsSync(path.join(stateDir, ALARM))) return { launch: false, why: 'alarma de una actualización anterior' };
+  if (fs.existsSync(path.join(stateDir, ALARM)) && !alarmIsCut(stateDir)) return { launch: false, why: 'alarma de una actualización anterior' };
   if (triedToday(readJson(path.join(stateDir, STATUS)), now)) return { launch: false, why: 'ya intentó hoy' };
   if (lockAlive(stateDir)) return { launch: false, why: 'otro intento corriendo' };
   return { launch: true, why: '' };
@@ -104,8 +164,10 @@ function decide({ env, home, stateDir, now, isSandbox = sandboxHome }) {
 /** Lanza el proceso de fondo y no lo espera. Devuelve si lo lanzó. Nunca tira. `spawnFn` se pasa en las pruebas. */
 function launch({ home, env, spawnFn = spawn }) {
   try {
+    // el ejecutable sale siempre de las versiones publicadas: la dirección de un espejo la pone una persona a mano
+    const { TYCON_ENGRAM_RELEASES_URL: _fuera, ...limpio } = env;
     // suelto: sin entrada ni salida, en su propio grupo, y desde la casa (en Windows `cmd` busca primero en la carpeta actual)
-    const hijo = spawnFn(process.execPath, [__filename, '--background'], { detached: true, stdio: 'ignore', windowsHide: true, cwd: home, env });
+    const hijo = spawnFn(process.execPath, [__filename, '--background'], { detached: true, stdio: 'ignore', windowsHide: true, cwd: home, env: limpio });
     if (hijo && typeof hijo.on === 'function') hijo.on('error', () => { /* se dice en el próximo intento */ });
     if (hijo && typeof hijo.unref === 'function') hijo.unref();
     return true;
@@ -137,22 +199,14 @@ function summary(out) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const IS_WIN = process.platform === 'win32';
 
 // ── el servidor compartido ────────────────────────────────────────────────────────────────────────
 /**
- * El puerto del servidor local de engram, o null si el servidor no es el local del plugin (ENGRAM_URL a otra máquina,
- * ENGRAM_SOCKET). La misma regla que el plugin: ENGRAM_URL manda, después ENGRAM_SOCKET, después ENGRAM_PORT, y si no
- * el 7437.
+ * El puerto del servidor local del plugin, o null si el plugin no maneja ninguno: con ENGRAM_URL (aunque apunte a esta
+ * máquina, el plugin la trata como un servidor de otro) o con ENGRAM_SOCKET. Si no, ENGRAM_PORT o el 7437, como el plugin.
  */
 function serverPort(env) {
-  const url = String(env.ENGRAM_URL || '').trim();
-  if (url) {
-    let u; try { u = new URL(url); } catch (_) { return null; }
-    if (!/^(127\.0\.0\.1|localhost|\[::1\])$/i.test(u.hostname)) return null;
-    const p = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
-    return p > 0 && p < 65536 ? p : null;
-  }
+  if (String(env.ENGRAM_URL || '').trim()) return null;
   if (String(env.ENGRAM_SOCKET || '').trim()) return null;
   const p = String(env.ENGRAM_PORT || '').trim();
   return /^\d+$/.test(p) && Number(p) > 0 && Number(p) < 65536 ? Number(p) : 7437;
@@ -211,11 +265,18 @@ function engramState({ env, processes, listeners = listenerPids }) {
   return { sessions: pids.filter((p) => p !== server), server, port };
 }
 
+/** ¿Sigue vivo? Si no se puede mirar (tasklist que falla), se lo da por vivo: sin saber, no se sigue. */
 function pidAliveAny(pid) {
-  if (IS_WIN) return runOut('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']).out.includes(`"${pid}"`);
+  if (IS_WIN) {
+    const r = runOut('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']);
+    return r.status !== 0 || r.out.includes(`"${pid}"`);
+  }
   return pidAlive(pid);
 }
-/** Para el servidor: primero pidiéndoselo, y si no se va en 8 segundos, a la fuerza. Devuelve si ya no está. */
+/**
+ * Para el servidor y espera hasta 8 segundos a que se vaya. En Mac y Linux se lo pide primero (SIGTERM) y, si no se va,
+ * a la fuerza; en Windows, `taskkill /F` (un proceso suelto y sin ventana no recibe el pedido amable). Devuelve si ya no está.
+ */
 async function stopServer(pid) {
   if (IS_WIN) runOut('taskkill', ['/PID', String(pid), '/F']);
   else { try { process.kill(pid, 'SIGTERM'); } catch (_) { /* ya no está */ } }
@@ -236,7 +297,7 @@ async function startServer({ home, env, port, which }) {
   try { fs.mkdirSync(dataDir, { recursive: true }); err = fs.openSync(path.join(dataDir, 'serve.err.log'), 'a'); } catch (_) { /* sin registro de errores */ }
   try {
     const hijo = spawn(bin, ['serve'], { detached: true, stdio: ['ignore', 'ignore', err], windowsHide: true, cwd: home,
-      env: { ...env, ENGRAM_CLOUD_AUTOSYNC: '1', ...(env.ENGRAM_URL ? {} : { ENGRAM_PORT: String(port) }) } });
+      env: { ...env, ENGRAM_CLOUD_AUTOSYNC: '1', ENGRAM_PORT: String(port) } });
     hijo.on('error', () => { /* se ve abajo: no escucha */ });
     hijo.unref();
   } catch (e) { return { ok: false, detail: `no se pudo lanzar: ${e.message}` }; } finally { if (typeof err === 'number') fs.closeSync(err); }
@@ -248,10 +309,18 @@ async function startServer({ home, env, port, which }) {
   return { ok: false, detail: `se lanzó, pero no escucha en el puerto ${port}` };
 }
 
+function writeStatus(file, obj) { fs.writeFileSync(file, JSON.stringify(obj, null, 2) + '\n'); }
+/** Anota que la espera encontró procesos de engram, sin gastar el intento: el arranque lo muestra mientras siga atrasado. */
+function noteWait(stateDir, n, pin, now, fmt) {
+  const f = path.join(stateDir, STATUS);
+  try { writeStatus(f, { ...(readJson(f) || {}), espera: { fecha: stamp(now), procesos: n, hasta: fmt(pin) } }); } catch (_) { /* queda el registro */ }
+}
+
 /**
  * El proceso de fondo. `deps` reemplaza en las pruebas lo que toca la máquina: `versions()` → `{ local, pin }` (arreglos
- * [x,y,z] o null), `engramState()` → `{ sessions, server }` (pids; el servidor, o null) o null, `stopServer(pid)` y
- * `startServer()` (ver arriba), `alarm()` → si quedó la alarma, `runUpgrade()` → `{ status, out }`, `now()`, `sleep(ms)`.
+ * [x,y,z] o null), `engramState()` → `{ sessions, server }` (pids; el servidor, o null) o null, `preflight()` →
+ * `{ status, out }` de `engram-upgrade.js --status`, `stopServer(pid)` y `startServer()` (ver arriba), `alarm()` → si
+ * quedó la alarma, `runUpgrade()` → `{ status, out }`, `now()`, `sleep(ms)`.
  * Devuelve qué hizo, en una palabra, para las pruebas.
  */
 async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs = POLL_MS }) {
@@ -264,69 +333,98 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
     if (cmp > 0) log(`engram ${deps.fmt(local)} es más nueva que la ${deps.fmt(pin)} que fija el arnés: no se baja de versión`);
     return cmp > 0 ? 'adelantada' : 'al-dia';
   }
-  const hasta = deps.now() + quietWaitMs;
-  let st;
-  for (;;) {
-    st = deps.engramState();
-    if (st === null) { log('no pude ver qué procesos andan (ps / tasklist): no actualizo'); return 'sin-procesos'; }
-    if (!st.sessions.length) break;
-    if (deps.now() >= hasta) {
-      log(`siguen ${st.sessions.length} proceso(s) de engram de sesiones: hay una sesión de Claude Code o de Codex abierta. Lo intento al cerrarse la próxima`);
-      // no gasta el intento del día, pero queda dicho: el arranque lo muestra mientras siga atrasado
-      const statusFile = path.join(stateDir, STATUS);
-      try {
-        fs.mkdirSync(stateDir, { recursive: true });
-        const prev = readJson(statusFile) || {};
-        fs.writeFileSync(statusFile, JSON.stringify({ ...prev, espera: { fecha: stamp(deps.now()), procesos: st.sessions.length, hasta: deps.fmt(pin) } }, null, 2) + '\n');
-      } catch (_) { /* queda el registro */ }
-      return 'ocupado';
-    }
-    await deps.sleep(pollMs);
+  const statusFile = path.join(stateDir, STATUS);
+  const desde = deps.fmt(local); const hasta = deps.fmt(pin);
+  const prev = readJson(statusFile);
+  if (sameFailureWaiting(prev, { desde, hasta, now: deps.now() })) {
+    log(`el último intento (${desde} → ${hasta}) falló ${prev.fallos || 1} vez/veces seguidas: espero ${backoffDays(prev.fallos)} día(s) antes de repetirlo`);
+    return 'espera-fallo';
   }
-  // el candado: dos sesiones que se cierran juntas lanzan dos procesos de fondo
-  const lockFile = path.join(stateDir, LOCK);
-  try { fs.mkdirSync(stateDir, { recursive: true }); fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx' }); } catch (e) {
-    if (e.code !== 'EEXIST' || lockAlive(stateDir)) { log('otro intento tiene el candado: me voy'); return 'candado'; }
-    try { fs.writeFileSync(lockFile, String(process.pid)); } catch (_) { return 'candado'; }
-  }
+  const soltar = takeLock(stateDir);
+  if (!soltar) { log('otro intento tiene el candado: me voy'); return 'candado'; }
+  let parado = null;
   try {
-    const statusFile = path.join(stateDir, STATUS);
+    const limite = deps.now() + quietWaitMs;
+    let st; let quietas = 0;
+    for (;;) {
+      st = deps.engramState();
+      if (st === null) { log('no pude ver qué procesos andan (ps / tasklist): no actualizo'); return 'sin-procesos'; }
+      quietas = st.sessions.length ? 0 : quietas + 1;
+      if (quietas >= QUIET_LOOKS) break;
+      if (st.sessions.length && deps.now() >= limite) {
+        log(`siguen ${st.sessions.length} proceso(s) de engram que no son el servidor compartido (${st.sessions.join(', ')}): hay una sesión de Claude Code o de Codex abierta, u otro uso de engram. Lo intento al cerrarse la próxima`);
+        noteWait(stateDir, st.sessions.length, pin, deps.now(), deps.fmt);
+        return 'ocupado';
+      }
+      await deps.sleep(pollMs);
+    }
     if (triedToday(readJson(statusFile), deps.now())) { log('otro intento ya corrió hoy'); return 'ya-hoy'; }
-    const base = { intento: stamp(deps.now()), desde: deps.fmt(local), hasta: deps.fmt(pin), registro: path.join(stateDir, LOG) };
-    fs.writeFileSync(statusFile, JSON.stringify({ ...base, estado: 'corriendo' }, null, 2) + '\n');
+    const fallosAntes = prev && prev.estado === 'terminado' && prev.salida !== 0 && prev.desde === desde && prev.hasta === hasta ? (prev.fallos || 1) : 0;
+    const base = { intento: stamp(deps.now()), desde, hasta, registro: path.join(stateDir, LOG) };
+    const terminar = (res) => {
+      const fin = { ...base, estado: 'terminado', ...res, terminado: stamp(deps.now()) };
+      if (fin.salida !== 0) fin.fallos = fallosAntes + 1;
+      writeStatus(statusFile, fin);
+      return fin;
+    };
+    // antes de parar nada ni respaldar: ¿puede correr? (sqlite3, la integración, la alarma de una ejecución cortada)
+    const pre = deps.preflight();
+    if (/lo tiene apagado/.test(pre.out || '')) { log('engram está apagado en el arnés: no actualizo'); return 'apagado'; }
+    if (pre.status !== 0) {
+      appendLog(stateDir, String(pre.out || '').trimEnd());
+      const fin = terminar({ salida: pre.status, resumen: summary(pre.out) || `⛔ la mirada previa salió ${pre.status}` });
+      log(`la mirada previa (engram-upgrade.js --status) salió ${pre.status}: no paré nada ni respaldé. Lo repito en ${backoffDays(fin.fallos)} día(s)`);
+      return 'fallo';
+    }
+    writeStatus(statusFile, { ...base, estado: 'corriendo' });
     if (st.server) {
       log(`el servidor compartido de engram (proceso ${st.server}) anda sin sesiones: lo paro para actualizar y después lo vuelvo a lanzar`);
       if (!(await deps.stopServer(st.server))) {
-        const res = { ...base, estado: 'terminado', salida: 1, resumen: `⛔ no pude parar el servidor compartido de engram (proceso ${st.server}): no actualicé nada`, terminado: stamp(deps.now()) };
-        fs.writeFileSync(statusFile, JSON.stringify(res, null, 2) + '\n');
-        log(res.resumen);
+        const fin = terminar({ salida: 1, resumen: `⛔ no pude parar el servidor compartido de engram (proceso ${st.server}): no actualicé nada` });
+        log(fin.resumen);
         return 'fallo';
       }
+      parado = st.server;
     }
-    log(`engram ${base.desde} → ${base.hasta}: corro engram-upgrade.js`);
+    log(`engram ${desde} → ${hasta}: corro engram-upgrade.js`);
     const r = deps.runUpgrade();
     appendLog(stateDir, String(r.out || '').trimEnd());
     log(`engram-upgrade.js salió ${r.status}`);
-    // el intento corrido reemplaza todo lo anterior, también la espera de un cierre anterior
-    const res = { ...base, estado: 'terminado', salida: r.status, resumen: summary(r.out), terminado: stamp(deps.now()) };
-    if (st.server) {
-      if (deps.alarm()) res.servidor = 'no lo volví a lanzar: quedó la alarma de la actualización (lo lanza el plugin en la próxima sesión)';
+    let servidor;
+    if (parado) {
+      if (deps.alarm()) servidor = 'no lo volví a lanzar: quedó la alarma de la actualización (lo lanza el plugin en la próxima sesión)';
       else {
         const s = await deps.startServer();
-        res.servidor = s.ok ? 'vuelto a lanzar' : `no lo pude volver a lanzar (${s.detail}): lo lanza el plugin en la próxima sesión`;
+        servidor = s.ok ? 'vuelto a lanzar' : `no lo pude volver a lanzar (${s.detail}): lo lanza el plugin en la próxima sesión`;
       }
-      log(`servidor compartido: ${res.servidor}`);
+      log(`servidor compartido: ${servidor}`);
     }
-    fs.writeFileSync(statusFile, JSON.stringify(res, null, 2) + '\n');
+    if (r.status === 1 && BUSY_RE.test(r.out || '')) {
+      // una sesión se abrió justo antes: no tocó nada, y no gasta el intento
+      writeStatus(statusFile, prev || {});
+      noteWait(stateDir, 1, pin, deps.now(), deps.fmt);
+      log('una sesión se abrió justo antes de actualizar: no se tocó nada. Lo intento al cerrarse la próxima');
+      return 'ocupado';
+    }
+    // el intento corrido reemplaza todo lo anterior, también la espera de un cierre anterior
+    terminar({ salida: r.status, resumen: summary(r.out), ...(servidor ? { servidor } : {}) });
     return r.status === 0 ? 'actualizado' : 'fallo';
   } finally {
-    try { fs.rmSync(lockFile, { force: true }); } catch (_) { /* se libera solo: el pid ya no vive */ }
+    soltar();
   }
 }
 
 function realDeps(home, stateDir, env) {
   const U = require(UPGRADER);
   let port = null;
+  const upgrader = (args) => {
+    const r = spawnSync(process.execPath, [UPGRADER, ...args], {
+      encoding: 'utf8', windowsHide: true, cwd: home, timeout: UPGRADE_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const out = `${r.stdout || ''}${r.stderr || ''}${r.error ? `\n⛔ no pude correr engram-upgrade.js: ${r.error.message}` : ''}`;
+    return { status: r.error ? -1 : r.status, out };
+  };
   return {
     now: () => Date.now(),
     sleep,
@@ -341,18 +439,17 @@ function realDeps(home, stateDir, env) {
       if (st) port = st.port;
       return st;
     },
+    preflight: () => upgrader(['--status']),
     stopServer,
     startServer: () => startServer({ home, env, port, which: U.which }),
     alarm: () => fs.existsSync(path.join(stateDir, ALARM)),
-    runUpgrade: () => {
-      const r = spawnSync(process.execPath, [UPGRADER], {
-        encoding: 'utf8', windowsHide: true, cwd: home, timeout: UPGRADE_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      const out = `${r.stdout || ''}${r.stderr || ''}${r.error ? `\n⛔ no pude correr engram-upgrade.js: ${r.error.message}` : ''}`;
-      return { status: r.error ? -1 : r.status, out };
-    },
+    runUpgrade: () => upgrader([]),
   };
+}
+
+/** La entrada del gancho (SessionEnd trae `reason`), o null si no se puede leer. */
+function readEvent() {
+  try { return JSON.parse(fs.readFileSync(0, 'utf8') || 'null'); } catch (_) { return null; }
 }
 
 async function main(argv) {
@@ -365,8 +462,7 @@ async function main(argv) {
     await background({ stateDir, deps: realDeps(home, stateDir, process.env) });
     return 0;
   }
-  // el gancho: el evento que llega por la entrada no hace falta
-  const d = decide({ env: process.env, home, stateDir, now: Date.now() });
+  const d = decide({ env: process.env, home, stateDir, now: Date.now(), event: readEvent() });
   if (d.launch) launch({ home, env: process.env });
   return 0;
 }
@@ -375,4 +471,7 @@ if (require.main === module) {
   main(process.argv.slice(2)).then((c) => process.exit(c), () => process.exit(0));
 }
 
-module.exports = { decide, launch, background, summary, triedToday, serverPort, parseLsof, parseSs, parseNetstat, engramState, listenerPids, stopServer, startServer, STATUS, LOG, LOCK };
+module.exports = {
+  decide, launch, background, summary, triedToday, backoffDays, sameFailureWaiting, takeLock, serverPort, parseLsof, parseSs,
+  parseNetstat, engramState, listenerPids, stopServer, startServer, STATUS, LOG, LOCK,
+};

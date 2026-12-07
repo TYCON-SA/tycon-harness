@@ -118,16 +118,21 @@ try {
                 Write-Host "   Los dos los corre la persona, en una terminal, con las sesiones de Claude Code y de Codex cerradas."
             }
             # el último intento de la actualización automática (scripts/hooks/engram-auto-upgrade.js), al lado de la
-            # alarma: si pudo, se dice una vez con lo que dijo engram-upgrade.js; con -Check, sin anotarlo
+            # alarma: si pudo, se dice en los tres arranques siguientes con lo que dijo engram-upgrade.js; con -Check, sin
+            # contarlo. Sólo se escribe la cuenta, sobre el texto del archivo: reescribirlo entero desde ConvertFrom-Json
+            # cambiaría el formato de las fechas que leen el gancho y el .sh
             $autoFile = if ($alarmDir) { Join-Path $alarmDir 'engram-auto-upgrade.json' } else { $null }
             if ($autoFile -and (Test-Path $autoFile)) {
-                $script:Auto = Get-Content $autoFile -Raw | ConvertFrom-Json
-                if ($script:Auto.estado -eq 'terminado' -and $script:Auto.salida -eq 0 -and -not $script:Auto.avisado) {
+                $autoText = Get-Content $autoFile -Raw
+                $script:Auto = $autoText | ConvertFrom-Json
+                $avisos = if ($script:Auto.avisos) { [int]$script:Auto.avisos } else { 0 }
+                if ($script:Auto.estado -eq 'terminado' -and $script:Auto.salida -eq 0 -and $avisos -lt 3) {
                     Write-Host "✓ tycon: engram se actualizó solo, de la $($script:Auto.desde) a la $($script:Auto.hasta). Lo que dijo:"
                     foreach ($l in ("$($script:Auto.resumen)" -split "`n")) { if ($l.Trim()) { Write-Host "   $($l.Trim())" } }
                     if (-not $Check) {
-                        $script:Auto | Add-Member -NotePropertyName avisado -NotePropertyValue ((Get-Date).ToUniversalTime().ToString('o')) -Force
-                        Set-Content -Path $autoFile -Value ($script:Auto | ConvertTo-Json -Depth 4)
+                        $sinCuenta = $autoText.TrimEnd() -replace ',\s*"avisos"\s*:\s*\d+', ''
+                        $nuevo = $sinCuenta.Substring(0, $sinCuenta.LastIndexOf('}')).TrimEnd() + ",`n  `"avisos`": $($avisos + 1)`n}`n"
+                        Set-Content -Path $autoFile -Value $nuevo -NoNewline
                     }
                 }
             }
@@ -173,11 +178,12 @@ try {
                 # dónde está todo) o la espera que encontró sesiones abiertas, lo más nuevo de los dos.
                 # ConvertFrom-Json lee las fechas ISO como fechas del sistema: se vuelven a escribir en UTC, como el .sh
                 $a = $script:Auto
-                $utc = { param($t) if ($t -is [datetime]) { $t.ToUniversalTime().ToString('yyyy-MM-dd HH:mm') } else { $x = "$t"; if ($x.Length -ge 16) { $x.Substring(0, 16).Replace('T', ' ') } else { $x } } }
+                # con la cultura fija: en una con otro calendario o separador de hora, el año y el «:» saldrían distintos del .sh
+                $utc = { param($t) if ($t -is [datetime]) { $t.ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture) } else { $x = "$t"; if ($x.Length -ge 16) { $x.Substring(0, 16).Replace('T', ' ') } else { $x } } }
                 $e = if ($a) { $a.espera } else { $null }
                 $esperaNueva = $e -and -not ($a.intento -and ((& $utc $a.intento) -gt (& $utc $e.fecha)))
                 if ($esperaNueva) {
-                    Write-Host "   El cierre de sesión del $(& $utc $e.fecha) (UTC) no pudo: seguían $($e.procesos) sesión(es) de Claude Code o de Codex usando engram. Lo intenta de nuevo al cerrarse la última."
+                    Write-Host "   El cierre de sesión del $(& $utc $e.fecha) (UTC) no pudo: seguían $($e.procesos) proceso(s) de engram (de sesiones de Claude Code o de Codex abiertas, u otro uso de engram). Lo intenta de nuevo al cerrarse la última."
                 } elseif ($a -and $a.estado -eq 'terminado' -and $a.salida -ne 0) {
                     $ls = @(("$($a.resumen)" -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
                     $primera = if ($ls.Count) { $ls[0] } else { "salió $($a.salida)" }
