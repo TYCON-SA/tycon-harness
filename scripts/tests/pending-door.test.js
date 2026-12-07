@@ -41,6 +41,10 @@ test('T1 Pendientes_Argumentos_FueraDelContrato_Rechazados @T-596', async () => 
   const m = maquina();
   const malos = [
     ['pending.create', { kind: 'otra-cosa', key: 'DEF-1', title: 'x' }, /kind/],
+    // instintos, vigilante y dependencias tienen su ciclo propio: el tablero los lee, no se escriben por la puerta
+    ['pending.create', { kind: 'propuesta-instinto', key: 'I-1', title: 'x' }, /kind/],
+    ['pending.create', { kind: 'hallazgo-vigilante', key: 'vig:1', title: 'x' }, /kind/],
+    ['pending.create', { kind: 'hallazgo-dependencias', key: 'dep:1', title: 'x' }, /kind/],
     ['pending.create', { kind: 'deuda', key: 'con espacio', title: 'x' }, /key/],
     ['pending.create', { kind: 'deuda', key: 'DEF-1', title: 'dos\nlíneas' }, /title/],
     ['pending.create', { kind: 'deuda', key: 'DEF-1', title: 'x', detail: 'y'.repeat(2001) }, /detail/],
@@ -69,7 +73,7 @@ test('T2 Pendientes_Tablero_CrearListarCerrar @T-596', async () => {
   // la misma clave abierta: el mismo pendiente, no otro
   const otra = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-12', title: 'otro título' }, m);
   assert.deepStrictEqual(otra.value, { id: a.value.id, created: false });
-  const h = await PD.run('pending.create', { kind: 'hallazgo-vigilante', key: 'vig:abc123', title: 'Un 500 en el portal' }, m);
+  const h = await PD.run('pending.create', { kind: 'propuesta-guia', key: 'guia:abc123', title: 'Una guía para el portal' }, m);
   assert.strictEqual(h.value.created, true);
   // una fila de trabajo del tablero no es un pendiente; la de la historia 8.3 tampoco, y no choca con el pendiente
   const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
@@ -84,7 +88,7 @@ test('T2 Pendientes_Tablero_CrearListarCerrar @T-596', async () => {
   assert.strictEqual(todos.ok, true);
   assert.deepStrictEqual(todos.value.map((p) => [p.kind, p.key, p.title, p.state]).sort(), [
     ['deuda', 'DEF-12', 'Falta la prueba del caso Windows', 'abierto'],
-    ['hallazgo-vigilante', 'vig:abc123', 'Un 500 en el portal', 'abierto'],
+    ['propuesta-guia', 'guia:abc123', 'Una guía para el portal', 'abierto'],
   ]);
   assert.deepStrictEqual((await PD.run('pending.list', { kind: 'deuda' }, m)).value.map((p) => p.id), [a.value.id]);
   const fila = B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === a.value.id);
