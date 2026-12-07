@@ -258,7 +258,7 @@ post-merge: `close-work-item`.
 
 ## Marker
 
-Estado persistente por sesión en `~/.tycon/state/active/<sessionId>.json` (`marker.js` saca el
+Estado por sesión en `active/<sessionId>.json` de la carpeta del estado (`marker.js` saca el
 `sessionId` de `CLAUDE_CODE_SESSION_ID`; los hooks, del evento). Un marker nuevo sin «Aprobar el plan» queda en
 `bypass.log` como `MARKER_SKIPS_PLAN`.
 

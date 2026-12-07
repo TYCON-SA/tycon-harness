@@ -171,8 +171,18 @@ function restoreFiles(copy, state, { say, home, env, tree }) {
     return out;
   }
   const registered = new Set((Array.isArray(state.managed) ? state.managed : []).map((p) => p && p.where).filter(Boolean));
+  // los lugares viejos de una máquina mudada (la configuración vieja y la carpeta del estado de siempre) eran enlaces: no se
+  // restauran como archivo, que dejaría una configuración aparte (con el token) que el retiro ya no toca. Si lo restaurado
+  // los usa, la regla de los lugares viejos los repone como enlace (restoreOldPlaces)
+  let viejos = [];
+  try {
+    const TH = require('./tycon-home.js');
+    if (TH.livesInOwnHome(home)) viejos = [TH.legacyConfigFile(home), TH.legacyStateDir(home)].map((x) => path.resolve(x));
+  } catch (_) { viejos = []; }
+  const esViejo = (p) => viejos.some((v) => { const q = path.resolve(p); return q === v || q.startsWith(v + path.sep); });
   for (const f of files) {
     if (!f || typeof f.path !== 'string') continue;
+    if (esViejo(f.path)) { say(`${f.path}: es un lugar viejo de la carpeta de Claude Code: no lo restauro como archivo; si lo restaurado lo usa, vuelve como enlace`); continue; }
     let cur;
     try { cur = hashOf(f.path); } catch (e) { out.problems.push(`${f.path}: no lo pude leer (${e.code || e.message}): lo dejo como está`); continue; }
     const before = f.existed ? (f.sha256 || null) : null;
@@ -510,4 +520,4 @@ function dropUnreported(state, applied, { home = os.homedir(), env = process.env
   return result;
 }
 
-module.exports = { dropMissingLauncher, pickTarget, restore, dropUnreported, newestFirst, defaultIsOwnPiece };
+module.exports = { dropMissingLauncher, pickTarget, restore, dropUnreported, newestFirst, defaultIsOwnPiece, restoreFiles };

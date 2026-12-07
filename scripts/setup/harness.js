@@ -3783,6 +3783,14 @@ function oldPlacesLib(tree, fn) {
   return null;
 }
 /**
+ * ¿El árbol restaurado es de antes del retiro de los lugares viejos? Su regla del lugar no trae `retireOldPlaces`: usa la
+ * carpeta del estado de siempre por caminos que la cuenta de hoy no ve. Sin poder leerla, se toma como de antes (repone).
+ */
+function treeBeforeRetire(tree) {
+  if (!tree) return true;
+  try { return !fs.readFileSync(path.join(tree, 'scripts', 'lib', 'canonical-path.js'), 'utf8').includes('retireOldPlaces'); } catch (_) { return true; }
+}
+/**
  * La vuelta atrás sin la regla de los lugares viejos (la copia fija sin `lib/`, y un árbol de antes del retiro): el camino
  * mínimo para que la línea de arranque restaurada no quede sin archivo. En una máquina que vive en la casa propia, si la
  * carpeta del estado de siempre no está y settings.json la nombra, se repone como enlace al estado en uso; lo demás lo
@@ -4941,7 +4949,7 @@ function cmdRollback(ctx) {
       // los lugares viejos que la versión de antes vuelva a usar, repuestos (la máquina mudada sale por acá)
       try {
         const CP = oldPlacesLib(state.tree, 'restoreOldPlaces');
-        for (const l of CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform }) : restoreStateLinkMinimal(ctx)) { log(l); res.lines.push(l); }
+        for (const l of CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform, siempre: treeBeforeRetire(state.tree) }) : restoreStateLinkMinimal(ctx)) { log(l); res.lines.push(l); }
       } catch (e) { res.lines.push(`no pude reponer los lugares viejos (${e.message}): harness.js doctor dice qué falta`); }
       if (state.hold && res.undone && state.hold.commit === state.version.number) {
         res.lines.push(`deshiciste la vuelta atrás: retención levantada (había deshecho ${state.hold.commit})`);
@@ -4988,7 +4996,7 @@ function cmdRollback(ctx) {
     let oldBack = [];
     try {
       const CP = oldPlacesLib(state.tree, 'restoreOldPlaces');
-      oldBack = CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform }) : restoreStateLinkMinimal(ctx);
+      oldBack = CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform, siempre: treeBeforeRetire(state.tree) }) : restoreStateLinkMinimal(ctx);
     } catch (e) { oldBack = [`no pude reponer los lugares viejos (${e.message}): harness.js doctor dice qué falta`]; }
     for (const l of oldBack) log(l);
     // sólo si los árboles se movieron cambia lo registrado: una vuelta atrás frenada (una fuente en otra rama, con commits

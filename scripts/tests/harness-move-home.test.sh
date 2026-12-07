@@ -1019,7 +1019,7 @@ PY2
   to_new "$OLDS" "$NEWS" && ok "T5b (c) con settings.json ilegible, la carpeta vieja queda" || bad "T5b (c) se retiró sin poder leer la línea — $OUT"
   case "$(doctor_line ".tycon-pipeline")" in *queda*) ok "T5b (c) …y doctor lo dice" ;; *) bad "T5b (c) doctor: $(doctor_line ".tycon-pipeline")" ;; esac
   cp "$BASE/t5b-ok.json" "$TYCON_SETTINGS_PATH"
-  # (d) un hook registrado con la carpeta vieja: es un uso; queda y settings.json no se toca
+  # (d) un hook registrado en settings.json con la carpeta vieja: pasa al estado nuevo (con respaldo) y la carpeta vieja se retira
   python3 - "$TYCON_SETTINGS_PATH" <<'PY2'
 import json, sys
 p = sys.argv[1]

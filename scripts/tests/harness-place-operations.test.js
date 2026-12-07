@@ -60,6 +60,7 @@ test.after(() => { try { fs.rmSync(LAB, { recursive: true, force: true }); } cat
 
 let seq = 0;
 const dir = (...p) => { const d = path.join(LAB, ...p); fs.mkdirSync(d, { recursive: true }); return d; };
+const dir2 = (name) => dir('copias', `${name}-${++seq}`);
 /** Un clon de juguete del arnés: tiene scripts/install-tycon-hooks.sh (el criterio de «clon válido»). */
 function clone(name) {
   const d = dir('clones', `${name}-${++seq}`);
@@ -798,6 +799,52 @@ test('T46b OldStateDir_BareMentionKept_RealFolderUntouched_LocalAndCodexHooks_Wr
       if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
   }
+});
+
+// ── T46c ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Una vuelta atrás en una máquina mudada no restaura `~/.claude/tycon.json` (ni algo bajo la carpeta del estado de siempre)
+// como archivo: dejaría una configuración aparte, con el token, que el retiro ya no toca. Si lo restaurado la usa, la
+// repone la regla de los lugares viejos como enlace. Y volver a un árbol de antes del retiro repone el enlace siempre.
+test('T46c Rollback_OldPlacesNotRestoredAsFiles_TreeBeforeRetireRelinks @story-8.24 @ac-5 @ac-7', () => {
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const RB = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'rollback.js'));
+  const crypto = require('crypto');
+  const h = home('vuelta-lugares-viejos');
+  const st = path.join(h, '.tycon', 'state'); fs.mkdirSync(st, { recursive: true });
+  fs.writeFileSync(path.join(h, '.tycon', 'config.json'), '{ "github": { "token": "de-prueba" } }\n');
+  // la copia de la actualización: guardó tycon.json cuando era un enlace (su contenido) y lo vio desaparecer (el retiro)
+  const dir = dir2('copia-vuelta');
+  const texto = '{ "github": { "token": "de-prueba" } }\n';
+  fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'files', 'f1'), texto);
+  const sha = crypto.createHash('sha256').update(texto).digest('hex');
+  // una copia cerrada (con un archivo que no cambió, para que tenga su huella de después) como las que deja una actualización
+  const settings = path.join(h, '.claude', 'settings.json'); fs.writeFileSync(settings, '{}\n');
+  const shaS = crypto.createHash('sha256').update('{}\n').digest('hex');
+  const copy = { name: 'copia-de-prueba', dir, manifest: { files: [
+    { path: TH.legacyConfigFile(h), existed: true, sha256: sha, sha256_after: null, copy: 'files/f1' },
+    { path: settings, existed: true, sha256: shaS, sha256_after: shaS, copy: null },
+  ] } };
+  const dichos = [];
+  const r = RB.restoreFiles(copy, { managed: [] }, { say: (l) => dichos.push(l), home: h, env: {}, tree: null });
+  assert.ok(!exists(TH.legacyConfigFile(h)), `tycon.json volvió como archivo: ${JSON.stringify(r)} · ${dichos.join(' · ')}`);
+  assert.deepStrictEqual(r.restored, [], JSON.stringify(r));
+  assert.match(dichos.join(' · '), /lugar viejo/, dichos.join(' · '));
+  // volver a un árbol de antes del retiro: el enlace de la carpeta del estado vuelve, aunque nada que la cuenta vea la use
+  CP.noteOldPlaceRetired(h, '.tycon-pipeline', 0);
+  assert.deepStrictEqual(CP.restoreOldPlaces({ home: h }), [], 'sin `siempre`, nada la usa: no se repone');
+  const back = CP.restoreOldPlaces({ home: h, siempre: true });
+  assert.ok(isLink(TH.legacyStateDir(h)) && real(TH.legacyStateDir(h)) === real(st), `no se repuso: ${back.join(' · ')}`);
+  // un gancho de git propio la nombra con una forma que la cuenta no ve ("$HOME"/.claude/…): el enlace queda y lo dice
+  const SL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'startup-line.js'));
+  fs.writeFileSync(settings, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: SL.lineFor(st, h, process.platform).command }] }] } }, null, 2) + '\n');
+  fs.mkdirSync(path.join(h, '.git-hooks'), { recursive: true });
+  fs.writeFileSync(path.join(h, '.git-hooks', 'pre-push.local'), '#!/bin/sh\nS="$HOME"/.claude/.tycon-pipeline\nls "$S" >/dev/null\n');
+  const prev = process.env.TYCON_GIT_HOOKS_DIR; delete process.env.TYCON_GIT_HOOKS_DIR;
+  let r2;
+  try { r2 = CP.retireOldPlaces({ home: h }); } finally { if (prev !== undefined) process.env.TYCON_GIT_HOOKS_DIR = prev; }
+  assert.ok(isLink(TH.legacyStateDir(h)), `se retiró con un gancho de git que la nombra: ${r2.lines.join(' · ')}`);
+  assert.match(r2.lines.join(' · '), /git-hooks\/pre-push\.local/, r2.lines.join(' · '));
 });
 
 test('T7 Birth_Conflict_PlaceForeign_CannotCreate_CheckReadOnly_TwoProcessesLock', async () => {

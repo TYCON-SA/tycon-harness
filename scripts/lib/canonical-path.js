@@ -833,14 +833,19 @@ function rewriteOldStateMentions({ home, check = false, env = process.env, platf
 }
 
 /**
- * Los archivos de `REWRITABLE` que nombran todavía la carpeta del estado de siempre en cualquier forma (la carpeta de
- * Claude Code y el nombre, con cualquier separador, sin importar mayúsculas en Windows): la red de texto de antes de sacar el enlace, como
- * la del aplicador de ganchos. Un archivo que no se lee cuenta como que lo nombra. Sólo lee.
+ * Los archivos que nombran todavía la carpeta del estado de siempre en cualquier forma (la carpeta de Claude Code y el
+ * nombre, con cualquier separador, sin importar mayúsculas en Windows): la red de texto de antes de sacar el enlace, como
+ * la del aplicador de ganchos. Mira todo lo que mira `--reroot` (la configuración de Claude Code y de Codex, los ganchos
+ * de git propios, los LaunchAgents, los comandos propios) y CLAUDE.md: un guion propio que la nombra con una forma que la
+ * cuenta no ve (la casa entre comillas y la ruta afuera, o una ruta relativa) se rompería al sacar el enlace. Las copias que gestiona el arnés
+ * no cuentan. Un archivo que no se lee cuenta como que lo nombra. Sólo lee.
  */
 function rawOldStateMentions({ home, env = process.env } = {}) {
   const out = [];
   let entries = [];
-  try { entries = require('./legacy-names.js').rerootFiles({ home: home || os.homedir(), env }).filter((x) => REWRITABLE.includes(x.label)); } catch (_) { return ['la lista de archivos (no la pude armar)']; }
+  const h = home || os.homedir();
+  try { entries = require('./legacy-names.js').rerootFiles({ home: h, env, tree: real(PLACE().placePath(h)) }); } catch (_) { return ['la lista de archivos (no la pude armar)']; }
+  entries.push({ file: env.CLAUDE_MD_PATH || path.join(tyconHome().claudeDir(h), 'CLAUDE.md'), label: 'CLAUDE.md' });
   const TH = tyconHome();
   const esc = (x) => path.basename(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`${esc(TH.claudeDir(home || os.homedir()))}[\\\\/]+${esc(TH.legacyStateDir(home || os.homedir()))}(?![\\w.-])`, process.platform === 'win32' ? 'i' : '');
@@ -882,6 +887,7 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
       ];
       let again = null;
       try { again = oldPlacesPlan({ home: h, env, platform, systemRoot }).find((x) => x.id === it.id); } catch (_) { again = null; }
+      if (again && !again.kind) continue;   // otra sesión lo retiró recién
       if (!again || !again.retire || again.rewrite) {
         res.lines.push(`⚠️ tycon: ${it.ruta} queda: ${!again ? 'no lo pude volver a mirar' : (again.retire ? `${again.rewrite} renglón(es) lo siguen nombrando` : (again.reason || `cambió (${again.keep})`))}${rewritten ? `; ${rewritten} renglón(es) ya pasaron a ${it.now} (con respaldo)` : ''}`);
         continue;
@@ -902,6 +908,7 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
     // no se pudo reescribir (el lugar nuevo fuera de la casa: `~/` no llega) seguiría nombrando un lugar que ya no existe
     let fresh = null;
     try { fresh = oldPlacesPlan({ home: h, env, platform, systemRoot }).find((x) => x.id === it.id); } catch (_) { fresh = null; }
+    if (fresh && !fresh.kind) continue;   // otra sesión lo retiró recién
     if (!fresh || !fresh.retire || fresh.permissions || fresh.rewrite) {
       res.lines.push(`⚠️ tycon: ${it.ruta} queda: ${!fresh ? 'no lo pude volver a mirar' : (fresh.retire ? `${fresh.permissions} permiso(s) y ${fresh.rewrite || 0} renglón(es) lo siguen nombrando y no los puedo pasar a ${it.now}` : (fresh.reason || `cambió (${fresh.keep})`))}`);
       continue;
@@ -931,9 +938,11 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
  * Después de una vuelta atrás: un lugar viejo que retiró el arnés (su nota) y que lo restaurado vuelve a usar (la línea
  * de arranque vieja, un hook, la línea de CLAUDE.md: lo que no es un permiso) se repone como enlace a su lugar nuevo,
  * como lo dejaban las versiones de antes del retiro. Sin la nota (lo borró la persona), con algo en ese nombre o fuera
- * de la casa propia, no se toca. El arranque siguiente lo vuelve a retirar cuando ya nada lo use. Devuelve las líneas.
+ * de la casa propia, no se toca. El arranque siguiente lo vuelve a retirar cuando ya nada lo use. Con `siempre` (lo restaurado
+ * es un árbol de antes del retiro, que usa la carpeta vieja por caminos que esta cuenta no ve), se repone sin mirar si
+ * algo lo usa. Devuelve las líneas.
  */
-function restoreOldPlaces({ home, env = process.env, platform = process.platform } = {}) {
+function restoreOldPlaces({ home, env = process.env, platform = process.platform, siempre = false } = {}) {
   const h = home || os.homedir();
   const TH = tyconHome();
   const out = [];
@@ -943,7 +952,7 @@ function restoreOldPlaces({ home, env = process.env, platform = process.platform
   for (const [id, ruta, now, dir] of [['.tycon-pipeline', TH.legacyStateDir(h), TH.ownStateDir(h), true], ['tycon.json', TH.legacyConfigFile(h), TH.configFile(h), false]]) {
     if (!notes[id]) continue;
     try { fs.lstatSync(ruta); continue; } catch (_) { /* no está: se mira si hace falta */ }
-    const line = id === '.tycon-pipeline' ? startupLineKeepsOldState({ home: h, env, platform }) : { ok: true };
+    const line = siempre ? { ok: false, reason: 'lo restaurado es de antes del retiro' } : (id === '.tycon-pipeline' ? startupLineKeepsOldState({ home: h, env, platform }) : { ok: true });
     const uses = line.ok ? legacyUses({ home: h, from: ruta, tree: real(PLACE().placePath(h)) }) : { ok: false };
     if (line.ok && uses.ok) continue;
     if (!fs.existsSync(now)) { out.push(`lo restaurado nombra ${ruta} y no lo repuse: ${now} no está`); continue; }
