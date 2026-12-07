@@ -174,9 +174,22 @@ function arbolDeLaPlataforma(arbol, plataforma = process.platform) {
  * ¿Es el proceso de la herramienta? `claude` (o `node <…>/claude`, el lanzador del paquete), con minúscula: la app de
  * escritorio, `Claude`, no lo es. El ejecutable puede venir aparte (una ruta con espacios, la de la copia de escritorio).
  */
+// El binario de una versión de Claude Code (`~/.local/share/claude/versions/2.1.337`): un nombre que es sólo un número de
+// versión, dentro de una carpeta `versions` de claude. Desde 2.1.337 la sesión de fondo corre directo desde ese binario
+// (lanzada con --session-id), en vez de la sesión de reserva renombrada `claude bg-spare`; `ps` da su ruta como el
+// ejecutable. Un número de versión fuera de esa carpeta no es la herramienta.
+const BINARIO_DE_VERSION = /(^|[\\/])claude[\\/]versions[\\/]v?\d+(\.\d+){1,3}([-+][\w.-]*)?(\.exe)?$/i;
+
+/** El nombre de un proceso para un mensaje: el de su programa, sin la ruta ni los argumentos. */
+function nombreDelProceso(p) {
+  const e = String((p && (p.ejecutable || String(p.comando || '').trim().split(/\s+/)[0])) || '?');
+  return una(e.split(/[\\/]/).pop(), 40) || '?';
+}
+
 function esHerramienta(p) {
   const linea = String((p && p.comando) || '').trim();
   const exe = p && p.ejecutable ? String(p.ejecutable) : '';
+  if (BINARIO_DE_VERSION.test(exe) || BINARIO_DE_VERSION.test(linea.split(/\s+/)[0] || '')) return true;
   // la sesión de fondo (`claude --bg`) corre en un proceso que se renombra `claude bg-spare`: su ejecutable ya no se
   // llama `claude`, y la consola de sus comandos cuelga de él
   if (/^claude(\.exe)?\s+bg-spare(\s|$)/.test(linea) || /^claude(\.exe)?\s+bg-spare$/.test(exe)) return true;
@@ -196,7 +209,8 @@ function esHerramienta(p) {
 function primeraDeClaude(p) {
   const linea = String((p && p.comando) || '').trim();
   // el ejecutable sólo ayuda si es el de claude: uno renombrado (`claude bg-pty-host`) se lee por palabras
-  const exe = p && p.ejecutable && /^claude(\.exe)?$/i.test(String(p.ejecutable).split(/[\\/]/).pop()) ? String(p.ejecutable) : '';
+  const esClaude = (x) => /^claude(\.exe)?$/i.test(String(x).split(/[\\/]/).pop()) || BINARIO_DE_VERSION.test(String(x));
+  const exe = p && p.ejecutable && esClaude(p.ejecutable) ? String(p.ejecutable) : '';
   let programa;
   let resto;
   if (exe && linea.startsWith(`"${exe}"`)) { programa = exe; resto = linea.slice(exe.length + 2); } else if (exe && linea.startsWith(exe)) { programa = exe; resto = linea.slice(exe.length); } else {
@@ -205,7 +219,9 @@ function primeraDeClaude(p) {
     programa = m[1] !== undefined ? m[1] : m[2];
     resto = m[3];
   }
-  if (!/^claude(\.exe)?$/i.test(String(programa).split(/[\\/]/).pop())) return null;
+  // el binario de una versión (`…/claude/versions/2.1.337`) también es claude: el daemon o la terminal virtual pueden
+  // correr desde él
+  if (!esClaude(programa)) return null;
   return String(resto).trim().split(/\s+/)[0] || null;
 }
 
@@ -2053,7 +2069,9 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   if (!arbol) return negarCon('no pude leer los procesos de la máquina', pendientes, paraTerminal, { terminal: true });
   const arriba = padres(arbol, pid);
   const i = arriba.findIndex(esHerramienta);
-  if (i < 0) return negarCon('no encontré el proceso de la herramienta', pendientes, paraTerminal, { terminal: true });
+  // la cadena de procesos, de la consola hacia arriba, sólo con sus nombres: dice qué no se reconoció
+  const cadena = (hasta) => arriba.slice(0, hasta).map(nombreDelProceso).join(' → ');
+  if (i < 0) return negarCon(`no encontré el proceso de la herramienta (procesos: ${cadena(6)})`, pendientes, paraTerminal, { terminal: true });
   const tool = arriba[i];
   // una consola de la herramienta que no se reconoce no cuenta como consola: el freno no la ve, y eso se anota
   if (!enWindows && [...arriba.slice(i + 1), ...arbol.filter((p) => p.ppid === tool.pid)].some((p) => consolaDesconocida(p.comando, casa))) {
@@ -2072,7 +2090,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // estos tres existen para que la ventana le llegue a una persona: una firma de trámite no abre ventana, y los mira sólo
   // si al final no sale sola
   const arbolNiega = () => {
-    if (arriba.slice(i + 1).some(otra)) return negarCon('la herramienta la lanzó otra herramienta o su consola', pendientes, paraTerminal, { terminal: true });
+    const ajena = arriba.slice(i + 1).find(otra);
+    if (ajena) return negarCon(`la herramienta la lanzó otra herramienta o su consola (${nombreDelProceso(ajena)}; procesos: ${cadena(Math.min(arriba.length, i + 3))})`, pendientes, paraTerminal, { terminal: true });
     // sin pantalla no hay cuadro que mostrar: la terminal es la única vía
     if (sinPantalla(tool)) return negarCon('la sesión no tiene pantalla (-p o --print): no hay ventana', pendientes, paraTerminal, { terminal: true });
     // dice cuál cerrar por su número de proceso (la herramienta no expone el id de la tarea), nunca su línea de comando

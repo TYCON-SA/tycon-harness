@@ -3298,6 +3298,60 @@ test('Aprobacion_SesionDeFondo_SinAprobacionSeNiega_ConAprobacionFirma', (t) => 
   assert.match(pedirSinVentana(casa2, SAVE, { arbol: anidada }).texto, /la lanzó otra herramienta/);
 });
 
+// T-607 Aprobacion_SesionDeFondoDesdeElBinarioDeVersion
+// Desde Claude Code 2.1.337 la sesión de fondo corre directo desde el binario de su versión
+// (`~/.local/share/claude/versions/2.1.337`, lanzado con --session-id) debajo de la terminal virtual y del daemon, y ya no
+// como `claude bg-spare`. El freno tiene que reconocerla igual que a la de siempre, en las máquinas con y sin la
+// actualización; y lo que no reconoce lo dice por su nombre, sin argumentos.
+// 🔴 Falla con: reconocer la herramienta sólo por `claude` o `claude bg-spare` (la sesión nueva queda como «la lanzó otra
+// herramienta» y la firma sólo se ofrece en la terminal), o aceptar un número de versión fuera de la carpeta de claude.
+test('Aprobacion_SesionDeFondoDesdeElBinarioDeVersion @fix-T-607', (t) => {
+  const VERSION = '/Users/u/.local/share/claude/versions/2.1.337';
+  const arriba = [
+    { pid: 50, ppid: 1, inicio: INICIO, ejecutable: '/u/node_modules/@anthropic-ai/claude-code/bin/claude.exe', comando: '/u/node_modules/@anthropic-ai/claude-code/bin/claude.exe daemon run --origin transient' },
+    { pid: 60, ppid: 50, inicio: INICIO, ejecutable: '/Applications/ClaudeCode.app/Contents/MacOS/claude', comando: 'claude --bg-pty-host /tmp/x.pty.sock 200 50 -- /u/claude' }];
+  const debajo = [
+    { pid: 200, ppid: 100, inicio: INICIO, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' },
+    { pid: 201, ppid: 200, inicio: INICIO, comando: 'node /h/scripts/lib/owner-window.js gate' }];
+  const sesion = (ejecutable, comando) => [...BASE, ...arriba, { pid: 100, ppid: 60, inicio: INICIO, ejecutable, comando }, ...debajo];
+  const formas = {
+    // la de Tero-2: el binario de la versión, con su ruta en la línea y como ejecutable
+    'binario de la versión': sesion(VERSION, `${VERSION} --session-id 0b6c --bg`),
+    // la misma, con la línea que conserva el nombre `claude`
+    'binario con la línea claude': sesion(VERSION, 'claude --session-id 0b6c --bg'),
+    // la de Halcon: la sesión de reserva de siempre
+    'claude bg-spare': sesion('claude bg-spare', 'claude bg-spare --bg-spare /tmp/x.claim.sock'),
+    // el daemon y la terminal virtual también corriendo desde el binario de la versión
+    'todo desde el binario': [...BASE,
+      { pid: 50, ppid: 1, inicio: INICIO, ejecutable: VERSION, comando: `${VERSION} daemon run --origin transient` },
+      { pid: 60, ppid: 50, inicio: INICIO, ejecutable: VERSION, comando: `${VERSION} --bg-pty-host /tmp/x.pty.sock 200 50 -- /u/claude` },
+      { pid: 100, ppid: 60, inicio: INICIO, ejecutable: VERSION, comando: `${VERSION} --session-id 0b6c --bg` }, ...debajo],
+  };
+  for (const [nombre, arbol] of Object.entries(formas)) {
+    const casa = casaNueva(t);
+    const sin = pedirSinVentana(casa, SAVE, { arbol, evento: { permission_mode: 'default' } });
+    assert.strictEqual(sin.decision, 'deny', `${nombre}: ${sin.texto}`);
+    assert.match(sin.texto, /corre de fondo/, nombre);
+    assert.doesNotMatch(sin.texto, /otra herramienta|no encontré el proceso/, nombre);
+    anotarAprobacion(casa, 'ses-coord');
+    const con = pedirSinVentana(casa, SAVE, { arbol, evento: { permission_mode: 'default' } });
+    assert.strictEqual(con.decision, 'allow', `${nombre}: ${con.texto}`);
+    assert.strictEqual(con.via, 'mensaje', nombre);
+  }
+  // un número de versión fuera de la carpeta de claude no es la herramienta, y el motivo nombra los procesos sin sus
+  // argumentos
+  for (const ajeno of ['/Users/u/otro/versions/2.1.337', '/Users/u/.local/share/claude/2.1.337']) {
+    const casa = casaNueva(t);
+    anotarAprobacion(casa, 'ses-coord');
+    const r = pedirSinVentana(casa, SAVE, { arbol: sesion(ajeno, `${ajeno} --session-id 0b6c --bg`), evento: { permission_mode: 'default' } });
+    assert.strictEqual(r.decision, 'deny', `${ajeno}: ${r.texto}`);
+    assert.match(r.texto, /otra herramienta|no encontré el proceso/, ajeno);
+    assert.match(r.texto, /2\.1\.337/, `${ajeno}: el motivo no nombra el proceso`);
+    assert.doesNotMatch(r.texto, /--session-id|0b6c/, `${ajeno}: el motivo trae argumentos`);
+  }
+  assert.strictEqual(ow.esHerramienta({ ejecutable: 'C:\\Users\\u\\.local\\share\\claude\\versions\\2.1.337.exe', comando: 'x' }), true, 'Windows');
+});
+
 test('Aprobacion_RutinaSinAprobacion_SigueHechaYAvisada_ConAprobacionEsDeLaPersona', (t) => {
   const casa = casaNueva(t);
   assert.strictEqual(pedirSinVentana(casa, SAVE).via, 'avisado');
