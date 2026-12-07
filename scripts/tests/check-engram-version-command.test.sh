@@ -252,18 +252,21 @@ else
   no "T15 esperaba el ✓ una sola vez — check: $SALC — 1: $UNA — 2: $DOS — ps1: $PS1A / $PS1B"
 fi
 printf '#!/bin/sh\necho "engram 1.20.0"\n' > "$T/bin/engram"
-# T16: la última espera encontró engram ocupado (más nueva que el intento que falló): lo dice, con cómo destrabar un
-# engram suelto; un intento más nuevo que la espera vuelve a mostrar el intento
+# T16: la última espera encontró sesiones abiertas (más nueva que el intento que falló): lo dice, sin mandar a nadie a
+# cerrar engram a la fuerza; un intento más nuevo que la espera vuelve a mostrar el intento, con qué pasó con el servidor
 F16='{"intento":"2026-12-06T10:00:00.000Z","estado":"terminado","salida":1,"resumen":"⛔ viejo","registro":"/r.log","espera":{"fecha":"2026-12-07T21:05:00.000Z","procesos":2,"hasta":"9.9.9"}}'
 estado_auto "$T/h16" "$F16"; correr "$T/h16"; SH="$SAL"
 mkdir -p "$T/h16b"; estado_auto "$T/h16b" "$F16"; pwsh_de "$T/h16b"
-F16C='{"intento":"2026-12-07T22:00:00.000Z","estado":"terminado","salida":1,"resumen":"⛔ nuevo","registro":"/r.log","espera":{"fecha":"2026-12-07T21:05:00.000Z","procesos":2,"hasta":"9.9.9"}}'
+F16C='{"intento":"2026-12-07T22:00:00.000Z","estado":"terminado","salida":1,"resumen":"⛔ nuevo","registro":"/r.log","servidor":"vuelto a lanzar","espera":{"fecha":"2026-12-07T21:05:00.000Z","procesos":2,"hasta":"9.9.9"}}'
 estado_auto "$T/h16c" "$F16C"; correr "$T/h16c"; SHC="$SAL"
-if printf '%s\n' "$SH" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo: después de esperar 3 minutos seguían 2 proceso(s) de engram" >/dev/null \
-   && printf '%s\n' "$SH" | grep -- "--stop-server lo cierra" >/dev/null && ! printf '%s\n' "$SH" | grep "⛔ viejo" >/dev/null \
+mkdir -p "$T/h16d"; estado_auto "$T/h16d" "$F16C"; PSB="$PS"; pwsh_de "$T/h16d"; PSC="$PS"; PS="$PSB"
+if printf '%s\n' "$SH" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo: seguían 2 sesión(es) de Claude Code o de Codex usando engram" >/dev/null \
+   && ! printf '%s\n%s\n' "$SH" "$SHC" | grep -- "--stop-server lo" >/dev/null && ! printf '%s\n' "$SH" | grep "⛔ viejo" >/dev/null \
    && printf '%s\n' "$SHC" | grep "no pudo: ⛔ nuevo" >/dev/null && ! printf '%s\n' "$SHC" | grep "seguían" >/dev/null \
-   && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo" >/dev/null && ! printf '%s\n' "$PS" | grep "⛔ viejo" >/dev/null; }; }; then
-  ok "T16 la espera que encontró engram ocupado sale con cómo destrabarlo, y un intento más nuevo la reemplaza"
+   && printf '%s\n' "$SHC" | grep "El servidor compartido de engram: vuelto a lanzar." >/dev/null \
+   && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo: seguían 2 sesión" >/dev/null && ! printf '%s\n' "$PS" | grep "⛔ viejo" >/dev/null \
+        && printf '%s\n' "$PSC" | grep "El servidor compartido de engram: vuelto a lanzar." >/dev/null; }; }; then
+  ok "T16 la espera con sesiones abiertas sale sin mandar a cerrar engram, y un intento más nuevo la reemplaza con el servidor"
 else
   no "T16 esperaba la espera ocupada (o el intento más nuevo) — sh: $SH — sh nuevo: $SHC — ps1: $PS"
 fi

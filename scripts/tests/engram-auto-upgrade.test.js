@@ -77,18 +77,29 @@ test('launch_LanzaSueltoSinEsperarlo', () => {
   assert.strictEqual(A.launch({ home: '/casa', env: {}, spawnFn: () => { throw new Error('sin node'); } }), false, 'un lanzamiento que falla no tira');
 });
 
-/** Lo que toca la máquina, de prueba. `procs`: lista de respuestas de processes(), la última se repite. */
-function deps({ local = [1, 20, 0], pin = [3, 7, 2], procs = [[]], upgrade = { status: 0, out: 'engram 1.20.0 → 3.7.2\n✓ engram 3.7.2 instalado, con la memoria contada completa. Respaldo: /r\n   Falta, en una terminal (hace preguntas): engram setup claude-code — y reiniciar las sesiones.\n' } } = {}) {
+/**
+ * Lo que toca la máquina, de prueba. `procs`: lista de respuestas (los pids de las sesiones; null = no se pueden ver), la
+ * última se repite. `server`: el pid del servidor compartido, o null. `stopOk`/`startOk`: si pararlo y relanzarlo andan.
+ * `alarmAfter`: si la actualización deja la alarma. Anota en `orden` lo que hizo con el servidor y la actualización.
+ */
+function deps({ local = [1, 20, 0], pin = [3, 7, 2], procs = [[]], server = null, stopOk = true, startOk = true, alarmAfter = false,
+  upgrade = { status: 0, out: 'engram 1.20.0 → 3.7.2\n✓ engram 3.7.2 instalado, con la memoria contada completa. Respaldo: /r\n   Falta, en una terminal (hace preguntas): engram setup claude-code — y reiniciar las sesiones.\n' } } = {}) {
   let t = NOW; let i = 0;
   const d = {
-    corridas: 0, esperas: 0,
+    corridas: 0, esperas: 0, orden: [],
     now: () => t,
     sleep: async (ms) => { d.esperas++; t += ms; },
     cmp: (a, b) => { for (let k = 0; k < 3; k++) if (a[k] !== b[k]) return a[k] - b[k]; return 0; },
     fmt: (v) => v.join('.'),
     versions: () => ({ local, pin }),
-    processes: () => procs[Math.min(i++, procs.length - 1)],
-    runUpgrade: () => { d.corridas++; return upgrade; },
+    engramState: () => {
+      const s = procs[Math.min(i++, procs.length - 1)];
+      return s === null ? null : { sessions: s, server, port: 7437 };
+    },
+    stopServer: async (pid) => { d.orden.push(`parar ${pid}`); return stopOk; },
+    startServer: async () => { d.orden.push('lanzar'); return startOk ? { ok: true, detail: '' } : { ok: false, detail: 'no escucha' }; },
+    alarm: () => alarmAfter,
+    runUpgrade: () => { d.corridas++; d.orden.push('actualizar'); return upgrade; },
   };
   return d;
 }
@@ -114,7 +125,7 @@ test('background_ConUnaSesionAbierta_SeVaSinCorrerYSinGastarElIntento', async ()
     assert.strictEqual(await A.background({ stateDir: st, deps: d, quietWaitMs: 30000, pollMs: 5000 }), 'ocupado');
     assert.strictEqual(d.corridas, 0);
     assert.ok(d.esperas >= 5, 'esperó a que se fuera el engram de la sesión que se cerraba');
-    // queda dicho que esperó (un engram suelto lo trabaría siempre en silencio), sin gastar el intento del día
+    // queda dicho que esperó, sin gastar el intento del día
     const s1 = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
     assert.deepStrictEqual(s1.espera, { fecha: new Date(NOW + 30000).toISOString(), procesos: 1, hasta: '3.7.2' });
     assert.strictEqual(s1.intento, undefined);
@@ -208,4 +219,124 @@ test('guion_ConUnaCasaDeLaboratorio_NoLanzaNiEscribe', () => {
 test('summary_TomaElVeredictoYLoQueSigue', () => {
   assert.strictEqual(A.summary('a\nb\n✓ listo\n   falta x\n   y\nz\n'), '✓ listo\n   falta x\n   y');
   assert.strictEqual(A.summary('uno\ndos\ntres\ncuatro'), 'dos\ntres\ncuatro', 'sin veredicto: las últimas tres');
+});
+
+// ── el servidor compartido que lanza el plugin de engram (`engram serve`, vivo sin sesiones a propósito) ──────────
+
+test('background_ConSoloElServidorCompartido_LoParaActualizaYLoVuelveALanzar', async () => {
+  const st = tmp();
+  try {
+    const d = deps({ procs: [[4242], []], server: 6374 });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d, quietWaitMs: 60000, pollMs: 5000 }), 'actualizado');
+    assert.deepStrictEqual(d.orden, ['parar 6374', 'actualizar', 'lanzar'], 'lo para antes y lo lanza después, una vez');
+    const s = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
+    assert.strictEqual(s.servidor, 'vuelto a lanzar');
+    assert.strictEqual(s.salida, 0);
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('background_ConSesionesYElServidor_EsperaSinTocarElServidor', async () => {
+  const st = tmp();
+  try {
+    const d = deps({ procs: [[4242]], server: 6374 });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d, quietWaitMs: 20000, pollMs: 5000 }), 'ocupado');
+    assert.deepStrictEqual(d.orden, [], 'con una sesión abierta, ni lo para ni actualiza');
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).espera.procesos, 1, 'cuenta sólo las sesiones');
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('background_SiNoPuedeParaElServidor_NoActualiza', async () => {
+  const st = tmp();
+  try {
+    const d = deps({ server: 6374, stopOk: false });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d }), 'fallo');
+    assert.deepStrictEqual(d.orden, ['parar 6374']);
+    const s = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
+    assert.strictEqual(s.salida, 1);
+    assert.match(s.resumen, /^⛔ no pude parar el servidor compartido de engram \(proceso 6374\): no actualicé nada/);
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('background_ConLaAlarmaDespuesDeActualizar_NoVuelveALanzarElServidor', async () => {
+  const st = tmp();
+  try {
+    const d = deps({ server: 6374, alarmAfter: true, upgrade: { status: 3, out: '🛑 BAJÓ LA MEMORIA CONTADA\n' } });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d }), 'fallo');
+    assert.deepStrictEqual(d.orden, ['parar 6374', 'actualizar'], 'con la alarma no se abre la base con nada');
+    assert.match(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).servidor, /^no lo volví a lanzar: quedó la alarma/);
+    // y una actualización que no pudo (salida 1, sin alarma) lo vuelve a lanzar con el engram que quedó
+    const st2 = tmp();
+    try {
+      const d2 = deps({ server: 6374, upgrade: { status: 1, out: '⛔ no se pudo\n' } });
+      await A.background({ stateDir: st2, deps: d2 });
+      assert.deepStrictEqual(d2.orden, ['parar 6374', 'actualizar', 'lanzar']);
+    } finally { fs.rmSync(st2, { recursive: true, force: true }); }
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('serverPort_ElDelPluginOElDeclarado_yNingunoConUnServidorExterno', () => {
+  assert.strictEqual(A.serverPort({}), 7437, 'el del plugin');
+  assert.strictEqual(A.serverPort({ ENGRAM_PORT: '7500' }), 7500);
+  assert.strictEqual(A.serverPort({ ENGRAM_PORT: 'abc' }), 7437, 'uno que no es un puerto: el del plugin, como el plugin');
+  assert.strictEqual(A.serverPort({ ENGRAM_URL: 'http://127.0.0.1:7600' }), 7600, 'una dirección de esta máquina');
+  assert.strictEqual(A.serverPort({ ENGRAM_URL: 'http://localhost:7601/' }), 7601);
+  assert.strictEqual(A.serverPort({ ENGRAM_URL: 'https://engram.ejemplo.invalid:7437' }), null, 'un servidor externo no se toca');
+  assert.strictEqual(A.serverPort({ ENGRAM_URL: 'no es una dirección' }), null);
+  assert.strictEqual(A.serverPort({ ENGRAM_SOCKET: '/tmp/engram.sock' }), null);
+});
+
+test('parse_QuienEscuchaEnElPuerto_EnLasTresFormas', () => {
+  assert.deepStrictEqual([...A.parseLsof('6374\n')], [6374]);
+  assert.deepStrictEqual([...A.parseLsof('')], []);
+  const ss = 'LISTEN 0 4096 127.0.0.1:7437 0.0.0.0:* users:(("engram",pid=6374,fd=3))\nLISTEN 0 4096 127.0.0.1:17437 0.0.0.0:* users:(("otro",pid=99,fd=3))\n';
+  assert.deepStrictEqual([...A.parseSs(ss, 7437)], [6374], 'sólo el del puerto, no uno que termina igual');
+  const netstat = [
+    '  Proto  Local Address          Foreign Address        State           PID',
+    '  TCP    127.0.0.1:7437         0.0.0.0:0              LISTENING       6374',
+    '  TCP    127.0.0.1:7437         127.0.0.1:50000        ESTABLISHED     6374',
+    '  TCP    127.0.0.1:50000        127.0.0.1:7437         ESTABLISHED     8000',
+    '  TCP    [::]:7437              [::]:0                 ABHÖREN         6375',
+    '  TCP    0.0.0.0:17437          0.0.0.0:0              LISTENING       99',
+  ].join('\r\n');
+  assert.deepStrictEqual([...A.parseNetstat(netstat, 7437)].sort(), [6374, 6375], 'sólo los que escuchan, en cualquier idioma');
+});
+
+test('engramState_SeparaElServidorDeLasSesiones', () => {
+  const lst = (port) => (port === 7437 ? new Set([6374]) : new Set());
+  assert.deepStrictEqual(A.engramState({ env: {}, processes: () => [100, 6374, 200], listeners: lst }), { sessions: [100, 200], server: 6374, port: 7437 });
+  assert.deepStrictEqual(A.engramState({ env: { ENGRAM_URL: 'https://otra.invalid' }, processes: () => [6374], listeners: lst }),
+    { sessions: [6374], server: null, port: null }, 'con un servidor externo, todo engram local cuenta como sesión');
+  assert.deepStrictEqual(A.engramState({ env: {}, processes: () => [100], listeners: () => null }), { sessions: [100], server: null, port: 7437 },
+    'sin poder ver quién escucha, no se toca nada');
+  assert.strictEqual(A.engramState({ env: {}, processes: () => null }), null);
+});
+
+// De punta a punta, con un servidor de mentira en un puerto libre y una casa de prueba (nunca el servidor real): el
+// relanzamiento lo deja escuchando, quién escucha se ve con lsof / ss, y pararlo lo saca. En Windows (netstat y
+// taskkill) lo mide el laboratorio de Windows.
+test('servidor_DePuntaAPunta_LanzarVerYParar', { skip: process.platform === 'win32' ? 'lo mide el laboratorio de Windows' : false }, async (t) => {
+  if (A.listenerPids(1) === null) { t.skip('sin lsof ni ss en esta máquina: NO MEDIDO'); return; }
+  const casa = tmp();
+  const port = await new Promise((res) => { const s = require('net').createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
+  const bin = path.join(casa, 'bin', 'engram');
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  // `engram serve` de mentira: escucha en ENGRAM_PORT y anota con qué lo lanzaron
+  fs.writeFileSync(bin, `#!/bin/sh\necho "$1 autosync=$ENGRAM_CLOUD_AUTOSYNC" > "${casa}/lanzado.txt"\nexec "${process.execPath}" -e 'require("http").createServer((q,r)=>r.end("ok")).listen(Number(process.env.ENGRAM_PORT),"127.0.0.1")'\n`);
+  fs.chmodSync(bin, 0o755);
+  let pid = null;
+  try {
+    const r = await A.startServer({ home: casa, env: { PATH: process.env.PATH }, port, which: () => bin });
+    const l = A.listenerPids(port);
+    assert.deepStrictEqual(r, { ok: true, detail: '' }, 'escucha después de lanzarlo');
+    assert.strictEqual(fs.readFileSync(path.join(casa, 'lanzado.txt'), 'utf8').trim(), 'serve autosync=1', 'como lo lanza el plugin');
+    assert.ok(fs.existsSync(path.join(casa, '.engram', 'serve.err.log')), 'los errores, al mismo archivo que el plugin');
+    assert.strictEqual(l.size, 1);
+    pid = [...l][0];
+    assert.strictEqual(await A.stopServer(pid), true, 'pararlo lo saca');
+    assert.strictEqual(A.listenerPids(port).size, 0);
+    pid = null;
+  } finally {
+    if (pid) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya no está */ } }
+    fs.rmSync(casa, { recursive: true, force: true });
+  }
 });

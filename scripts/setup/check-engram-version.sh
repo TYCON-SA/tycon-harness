@@ -219,10 +219,10 @@ elif [[ "${TYCON_HARNESS_CLAUDE:-}" == "off" ]]; then
   echo "   Sin Claude Code en esta máquina no se actualiza sola (la lanza el cierre de una sesión de Claude Code)."
 elif [[ -f "$UPGRADER" ]]; then
   echo "   Se actualiza sola, de fondo, al cerrarse una sesión de Claude Code sin otra de Claude Code ni de Codex abierta (un intento por día)."
-  # lo último que pasó, si no pudo: el intento que falló (cuándo, qué dijo y dónde está todo) o la espera que encontró
-  # engram ocupado (un engram suelto, sin sesión, la trabaría siempre), lo más nuevo de los dos
+  # lo último que pasó, si no pudo: el intento que falló (cuándo, qué dijo, qué pasó con el servidor compartido y dónde
+  # está todo) o la espera que encontró sesiones abiertas, lo más nuevo de los dos
   if [[ -n "$AUTO_FILE" && -f "$AUTO_FILE" ]]; then
-    "$HNODE" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const f=(t)=>String(t||"").slice(0,16).replace("T"," "); const e=a.espera; if (e && !(a.intento && String(a.intento)>String(e.fecha))) { console.log("   El cierre de sesión del "+f(e.fecha)+" (UTC) no pudo: después de esperar 3 minutos seguían "+e.procesos+" proceso(s) de engram."); console.log("     Si no tenés ninguna sesión de Claude Code ni de Codex abierta, es un engram suelto: el comando de abajo con --stop-server lo cierra."); process.exit(0); } if (a.estado!=="terminado"||a.salida===0) process.exit(0); const l=String(a.resumen||"").split("\n").map((x)=>x.trim()).filter(Boolean); console.log("   El intento automático del "+f(a.intento)+" (UTC) no pudo: "+(l[0]||("salió "+a.salida))); for (const x of l.slice(1)) console.log("     "+x); console.log("   Todo lo que dijo: "+a.registro);' \
+    "$HNODE" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const f=(t)=>String(t||"").slice(0,16).replace("T"," "); const e=a.espera; if (e && !(a.intento && String(a.intento)>String(e.fecha))) { console.log("   El cierre de sesión del "+f(e.fecha)+" (UTC) no pudo: seguían "+e.procesos+" sesión(es) de Claude Code o de Codex usando engram. Lo intenta de nuevo al cerrarse la última."); process.exit(0); } if (a.estado!=="terminado"||a.salida===0) process.exit(0); const l=String(a.resumen||"").split("\n").map((x)=>x.trim()).filter(Boolean); console.log("   El intento automático del "+f(a.intento)+" (UTC) no pudo: "+(l[0]||("salió "+a.salida))); for (const x of l.slice(1)) console.log("     "+x); if (a.servidor) console.log("   El servidor compartido de engram: "+a.servidor+"."); console.log("   Todo lo que dijo: "+a.registro);' \
       "$AUTO_FILE" 2>/dev/null || true
   fi
 fi

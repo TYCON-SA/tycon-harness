@@ -169,21 +169,21 @@ try {
                 Write-Host "   Sin Claude Code en esta máquina no se actualiza sola (la lanza el cierre de una sesión de Claude Code)."
             } elseif ($hasUpgrader) {
                 Write-Host "   Se actualiza sola, de fondo, al cerrarse una sesión de Claude Code sin otra de Claude Code ni de Codex abierta (un intento por día)."
-                # lo último que pasó, si no pudo: el intento que falló (cuándo, qué dijo y dónde está todo) o la espera que
-                # encontró engram ocupado (un engram suelto, sin sesión, la trabaría siempre), lo más nuevo de los dos.
+                # lo último que pasó, si no pudo: el intento que falló (cuándo, qué dijo, qué pasó con el servidor compartido y
+                # dónde está todo) o la espera que encontró sesiones abiertas, lo más nuevo de los dos.
                 # ConvertFrom-Json lee las fechas ISO como fechas del sistema: se vuelven a escribir en UTC, como el .sh
                 $a = $script:Auto
                 $utc = { param($t) if ($t -is [datetime]) { $t.ToUniversalTime().ToString('yyyy-MM-dd HH:mm') } else { $x = "$t"; if ($x.Length -ge 16) { $x.Substring(0, 16).Replace('T', ' ') } else { $x } } }
                 $e = if ($a) { $a.espera } else { $null }
                 $esperaNueva = $e -and -not ($a.intento -and ((& $utc $a.intento) -gt (& $utc $e.fecha)))
                 if ($esperaNueva) {
-                    Write-Host "   El cierre de sesión del $(& $utc $e.fecha) (UTC) no pudo: después de esperar 3 minutos seguían $($e.procesos) proceso(s) de engram."
-                    Write-Host "     Si no tenés ninguna sesión de Claude Code ni de Codex abierta, es un engram suelto: el comando de abajo con --stop-server lo cierra."
+                    Write-Host "   El cierre de sesión del $(& $utc $e.fecha) (UTC) no pudo: seguían $($e.procesos) sesión(es) de Claude Code o de Codex usando engram. Lo intenta de nuevo al cerrarse la última."
                 } elseif ($a -and $a.estado -eq 'terminado' -and $a.salida -ne 0) {
                     $ls = @(("$($a.resumen)" -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
                     $primera = if ($ls.Count) { $ls[0] } else { "salió $($a.salida)" }
                     Write-Host "   El intento automático del $(& $utc $a.intento) (UTC) no pudo: $primera"
                     foreach ($x in ($ls | Select-Object -Skip 1)) { Write-Host "     $x" }
+                    if ($a.servidor) { Write-Host "   El servidor compartido de engram: $($a.servidor)." }
                     Write-Host "   Todo lo que dijo: $($a.registro)"
                 }
             }
