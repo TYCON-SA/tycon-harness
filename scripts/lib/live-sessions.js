@@ -15,8 +15,8 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  *    (la raíz o debajo), no el nombre de la carpeta: la de una copia `…/repo--wt-X` empieza igual que la de `…/repo`.
  * 2. El marcador del pipeline (`<estado>/active/<sesión>.json`) con `repoPath` en este checkout, aunque su transcripción
  *    esté quieta: una sesión que espera a la persona tampoco escribe.
- * En un checkout que es un puesto de trabajo (work-slots.js), la transcripción de la sesión que lo soltó y no lo volvió a
- * tomar no cuenta: su cwd sigue siendo la carpeta donde arrancó, pero trabaja en otro puesto (`soltaronElPuesto`).
+ * En un checkout que es un puesto de trabajo (work-slots.js), la transcripción de la sesión que lo soltó y tiene otro
+ * puesto tomado no cuenta: su cwd sigue siendo la carpeta donde arrancó, pero trabaja en el otro (`soltaronElPuesto`).
  *
  * ── VIVO POR MARCADOR ─────────────────────────────────────────────────────────────────────────────────────────────
  * El corte de `pruneStale` de marker.js (que corre `list-all` antes de listar), sin podar: `lastTouch` de menos de
@@ -289,10 +289,12 @@ const mismaCarpeta = (a, b, plataforma = process.platform) => {
 
 /**
  * Las sesiones que soltaron el puesto `raiz` (work-slots.js release, en `<estado>/coordination/slot-log.jsonl`), no lo
- * volvieron a tomar y DESPUÉS tomaron otro puesto. Su transcripción sigue anotando la carpeta donde arrancaron, pero
+ * volvieron a tomar y TIENEN AHORA otro puesto tomado. Su transcripción sigue anotando la carpeta donde arrancaron, pero
  * trabajan en el otro puesto: no están en éste, y contarlas frenaría los commits de quien lo recibió. La que soltó y no
- * tomó otro puede seguir en su carpeta (sobre main, o con una rama creada a mano): ésa sigue contando. Si una que se fue
- * vuelve a tocar git acá, la frena la sesión nueva, que sí está. Sin registro, ninguna; ilegible, ninguna y se dice.
+ * tiene otro (no tomó ninguno, o ya lo soltó) puede seguir en su carpeta: ésa sigue contando. El dueño de un puesto es
+ * la sesión de su último `take`; un `release` de ese puesto o un `take` de otra (también por nombre) lo deja sin ella.
+ * Si una que se fue vuelve a tocar git acá, la frena la sesión nueva, que sí está. Sin registro, ninguna; ilegible,
+ * ninguna y se dice.
  */
 function soltaronElPuesto(raiz, home, problems, plataforma = process.platform) {
   let texto;
@@ -306,16 +308,21 @@ function soltaronElPuesto(raiz, home, problems, plataforma = process.platform) {
     if (!reales.has(slot)) reales.set(slot, mismaCarpeta(real(slot), aca, plataforma) || mismaCarpeta(slot, aca, plataforma));
     return reales.get(slot);
   };
-  // lo último que hizo cada sesión con este puesto, en el orden del registro, y si después de soltarlo tomó otro
+  // en el orden del registro: lo último que hizo cada sesión con este puesto, y quién tiene cada uno de los otros
+  const clave = (slot) => (plataforma === 'win32' ? String(slot).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : String(slot));
   const ultima = new Map();
+  const duenoDe = new Map();
   for (const l of texto.split('\n')) {
     let r;
     try { r = l.trim() ? JSON.parse(l) : null; } catch { r = null; }
-    if (!r || typeof r.session !== 'string' || !r.session || typeof r.slot !== 'string' || !['take', 'release'].includes(r.action)) continue;
-    if (esAca(r.slot)) ultima.set(r.session, { action: r.action, otro: false });
-    else if (r.action === 'take' && ultima.has(r.session) && ultima.get(r.session).action === 'release') ultima.get(r.session).otro = true;
+    if (!r || typeof r.slot !== 'string' || !['take', 'release'].includes(r.action)) continue;
+    const sesion = typeof r.session === 'string' && r.session ? r.session : null;
+    if (esAca(r.slot)) { if (sesion) ultima.set(sesion, r.action); continue; }
+    // otro puesto: lo tiene la sesión de su último take; uno por nombre, o soltado, no es de ninguna sesión conocida
+    duenoDe.set(clave(r.slot), r.action === 'take' ? sesion : null);
   }
-  return new Set([...ultima].filter(([, u]) => u.action === 'release' && u.otro).map(([s]) => s));
+  const conOtro = new Set([...duenoDe.values()].filter(Boolean));
+  return new Set([...ultima].filter(([s, a]) => a === 'release' && conOtro.has(s)).map(([s]) => s));
 }
 
 function others({ root, selfSessionId = '', selfTranscript = '', now = Date.now(), home = os.homedir(), extras = [], scope = 'checkout', sources = {}, env = process.env, plataforma = process.platform } = {}) {

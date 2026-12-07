@@ -192,13 +192,27 @@ test('LS7 Slot_ReleasedBySessionStillAlive_NotInside @fix-T-595', () => {
     { at: 3, action: 'take', slot: puesto, branch: 'wt/b', session: null, name: 'Nueva-2' },
   ]);
   assert.deepStrictEqual(others(t, puesto).sessions.map((s) => s.id).sort(), ['sigue-aca', 'soltó-y-sigue'], 'soltar solo no la saca');
-  // tomar otro puesto ANTES de soltar éste tampoco
+  // tomó otro y después soltó ése: quedó sin puesto, en su carpeta, y cuenta otra vez
+  slotLog(t, [
+    { at: 1, action: 'release', slot: puesto, session: 'soltó-y-sigue' },
+    { at: 2, action: 'take', slot: otroPuesto, session: 'soltó-y-sigue' },
+    { at: 3, action: 'release', slot: otroPuesto, session: 'soltó-y-sigue' },
+  ]);
+  assert.deepStrictEqual(others(t, puesto).sessions.map((s) => s.id).sort(), ['sigue-aca', 'soltó-y-sigue'], 'soltó el otro y quedó sin puesto');
+  // el otro puesto lo tomó después otra sesión (por nombre): ya no es suyo, y cuenta acá
+  slotLog(t, [
+    { at: 1, action: 'release', slot: puesto, session: 'soltó-y-sigue' },
+    { at: 2, action: 'take', slot: otroPuesto, session: 'soltó-y-sigue' },
+    { at: 3, action: 'take', slot: otroPuesto, session: null, name: 'Otra-4' },
+  ]);
+  assert.deepStrictEqual(others(t, puesto).sessions.map((s) => s.id).sort(), ['sigue-aca', 'soltó-y-sigue'], 'el otro puesto ya no es suyo');
+  // tomó el otro ANTES de soltar éste (éste esperaba una firma): tiene el otro, y acá no cuenta
   slotLog(t, [
     { at: 1, action: 'take', slot: puesto, session: 'soltó-y-sigue' },
     { at: 2, action: 'take', slot: otroPuesto, session: 'soltó-y-sigue' },
     { at: 3, action: 'release', slot: puesto, session: 'soltó-y-sigue' },
   ]);
-  assert.deepStrictEqual(others(t, puesto).sessions.map((s) => s.id).sort(), ['sigue-aca', 'soltó-y-sigue']);
+  assert.deepStrictEqual(others(t, puesto).sessions.map((s) => s.id), ['sigue-aca'], 'tiene otro puesto tomado');
   // soltó y después tomó otro: trabaja allá, y acá no cuenta
   slotLog(t, [
     { at: 1, action: 'take', slot: puesto, branch: 'wt/a', session: 'soltó-y-sigue', name: null },
@@ -238,6 +252,11 @@ test('LS8 Slot_Windows_SameFolderOtherSpelling @fix-T-595', () => {
   // fuera de Windows las mayúsculas cuentan
   assert.ok(!LS.mismaCarpeta('/src/Repo', '/src/repo', 'darwin'));
   const t = toy();
+  slotLog(t, [{ at: 2, action: 'release', slot: 'C:/Src/repo--slot-1', session: 'soltó' }, { at: 3, action: 'take', slot: 'C:/Src/repo--slot-3', session: 'soltó' }]);
+  assert.deepStrictEqual([...LS.soltaronElPuesto('c:\\src\\repo--slot-1', t.home, [], 'win32')], ['soltó']);
+  // el otro puesto soltado con otra escritura (barras y mayúsculas) es el mismo: ya no lo tiene
+  slotLog(t, [{ at: 2, action: 'release', slot: 'C:/Src/repo--slot-1', session: 'soltó' }, { at: 3, action: 'take', slot: 'C:/Src/repo--slot-3', session: 'soltó' }, { at: 4, action: 'release', slot: 'c:\\src\\REPO--slot-3', session: 'soltó' }]);
+  assert.deepStrictEqual([...LS.soltaronElPuesto('c:\\src\\repo--slot-1', t.home, [], 'win32')], []);
   slotLog(t, [{ at: 2, action: 'release', slot: 'C:/Src/repo--slot-1', session: 'soltó' }, { at: 3, action: 'take', slot: 'C:/Src/repo--slot-3', session: 'soltó' }]);
   const problemas = [];
   assert.deepStrictEqual([...LS.soltaronElPuesto('c:\\src\\repo--slot-1', t.home, problemas, 'win32')], ['soltó']);
