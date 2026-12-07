@@ -25,7 +25,7 @@
 #         línea vieja que no se puede reescribir, un enlace a otro lado o un uso fuera de esa configuración, queda y doctor lo dice.
 #   T5d · la vuelta atrás a una versión de antes del retiro repone esa carpeta como enlace al estado en uso, por
 #         `harness.js rollback` y por la copia fija: la regla del lugar de hoy se carga antes de mover los árboles.
-#   T7  ·la configuración vieja (`tycon.json`) espera al freno de producción: sin freno, o con uno que anota
+#   T7  · la configuración vieja (`tycon.json`) espera al freno de producción: sin freno, o con uno que anota
 #         `config_file` fuera de la carpeta de Claude Code y igual a la que ve la persona (con `TYCON_HOME`), se retira;
 #         sin la clave o con ella bajo la carpeta de Claude Code, queda y doctor pide reinstalar el freno.
 #   T14 · un clon de antes del lector de team-repos.json se muda con una capa que lo trae: la capa se juzga con los lectores

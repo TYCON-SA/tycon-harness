@@ -861,7 +861,7 @@ function rawOldStateMentions({ home, env = process.env } = {}) {
   let entries = [];
   const h = home || os.homedir();
   try { entries = require('./legacy-names.js').rerootFiles({ home: h, env, tree: real(PLACE().placePath(h)) }); } catch (_) { return ['la lista de archivos (no la pude armar)']; }
-  // de CLAUDE.md cuentan sólo las líneas `@` (lo que Claude carga, como en `legacyUses`): una nota que la nombra no la usa
+  // de CLAUDE.md cuentan sólo las líneas con `@` (lo que Claude puede cargar): una nota que la nombra no la usa
   entries.push({ file: env.CLAUDE_MD_PATH || path.join(tyconHome().claudeDir(h), 'CLAUDE.md'), label: 'CLAUDE.md', imports: true });
   const TH = tyconHome();
   const esc = (x) => path.basename(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -869,7 +869,7 @@ function rawOldStateMentions({ home, env = process.env } = {}) {
   for (const e of entries) {
     let text;
     try { text = fs.readFileSync(e.file, 'utf8'); } catch (err) { if (!['ENOENT', 'ENOTDIR'].includes(err && err.code)) out.push(`${e.label} (no se lee)`); continue; }
-    if (e.imports) text = text.split('\n').filter((l) => /(?:^|\s)@\S/.test(l)).join('\n');
+    if (e.imports) text = text.split('\n').filter((l) => l.includes('@')).join('\n');
     if (re.test(text)) out.push(e.label);
   }
   return out;
@@ -887,7 +887,12 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
   const res = { lines: [], retired: [], planned: [] };
   if (keepLegacy || moveInProgress(h)) return res;
   // un «queda» que sale de mirar otra vez durante el retiro, sólo si el lugar sigue ahí (ver `retiredMeanwhile`)
-  const warn = (it, text) => { if (!retiredMeanwhile(it.ruta)) res.lines.push(text); };
+  // Si se calla y algo lo sigue nombrando (dos sesiones que escriben settings.json a la vez), eso sí se dice.
+  const warn = (it, text) => {
+    if (!retiredMeanwhile(it.ruta)) { res.lines.push(text); return; }
+    const raw = it.id === '.tycon-pipeline' ? rawOldStateMentions({ home: h, env }) : [];
+    if (raw.length) res.lines.push(`⚠️ tycon: otra sesión retiró ${it.ruta}, pero lo sigue nombrando ${raw.join(', ')}; corregilo a mano`);
+  };
   let plan;
   try { plan = oldPlacesPlan({ home: h, env, platform, systemRoot }); } catch (e) { res.lines.push(`⚠️ tycon: no pude mirar los lugares viejos (${e && e.message}); quedan como estaban`); return res; }
   for (let it of plan.filter((x) => x.retire)) {
@@ -899,7 +904,7 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
     let extra = [];
     if (it.rewrite) {
       const w = rewriteOldStateMentions({ home: h, env, platform });
-      if (w.notes.length) { warn(it, `⚠️ tycon: ${it.ruta} queda: no pude reescribir todo lo que lo nombra (${w.notes.join('; ')})${w.rewritten ? `; ${w.rewritten} renglón(es) ya pasaron a ${it.now} (con respaldo)` : ''}`); continue; }
+      if (w.notes.length) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: no pude reescribir todo lo que lo nombra (${w.notes.join('; ')})${w.rewritten ? `; ${w.rewritten} renglón(es) ya pasaron a ${it.now} (con respaldo)` : ''}`); continue; }
       rewritten = w.rewritten;
       extra = [
         ...(w.dropped.length ? [`${w.dropped.length} gancho(s) salieron por repetidos (ya estaban por ${it.now}): ${w.dropped.map((d) => `${d.label} ${d.event}`).join(', ')}`] : []),
@@ -918,7 +923,7 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
     if (it.permissions) {
       let r;
       try { r = retirePermissions({ from: it.ruta, to: it.now, home: h }); } catch (e) { r = { notes: [e && e.message ? e.message : String(e)] }; }
-      if (r.notes.length) { warn(it, `⚠️ tycon: ${it.ruta} queda: no pude sacar los permisos que lo nombran (${r.notes.join('; ')})${rewritten ? `; ${rewritten} renglón(es) ya pasaron a ${it.now} (con respaldo)` : ''}`); continue; }
+      if (r.notes.length) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: no pude sacar los permisos que lo nombran (${r.notes.join('; ')})${rewritten ? `; ${rewritten} renglón(es) ya pasaron a ${it.now} (con respaldo)` : ''}`); continue; }
       moved = r.removed + r.replaced;
       // un permiso que no se pudo reescribir (el lugar nuevo fuera de la casa: `~/` no llega) seguiría nombrando un lugar
       // que ya no existe: se vuelve a contar y, si queda alguno, el enlace queda
