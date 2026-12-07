@@ -88,7 +88,7 @@ test('8.242-PrepararElPedido_ControlesDelCommitAntesDeLaFoto (T29) @story-8.242 
  * pruebas, la prueba en vivo con su humo, los hallazgos y el pase): sólo queda la foto. `ganchoLectura` es lo que hace
  * el pre-commit del repo en sólo lectura; `extra` pisa campos del marcador antes del cierre.
  */
-function cierrePorMarker(t, { ganchoLectura = 'exit 0', extra = {} } = {}) {
+function cierrePorMarker(t, { ganchoLectura = 'exit 0', extra = {}, antes = null, previo = null } = {}) {
   const SCRIPTS = path.join(__dirname, '..');
   const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
   const base = tmp(t, 'foto-cierre-');
@@ -112,6 +112,7 @@ function cierrePorMarker(t, { ganchoLectura = 'exit 0', extra = {} } = {}) {
   const env = { ...process.env, ...GIT_ENV, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 's-foto', TYCON_LANE_LLM: '0', TYCON_HOME: '', TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '' };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID']) delete env[k];
   const correr = (args, input = '') => spawnSync(process.execPath, args, { encoding: 'utf8', env, input, cwd: d });
+  if (previo) previo(d);
   let r = correr([path.join(SCRIPTS, 'pipeline.js'), 'start', '--story', story, '--repo', d, '--brief']);
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
   fs.writeFileSync(path.join(d, 'src', 'a.js'), '2\n');
@@ -127,6 +128,7 @@ function cierrePorMarker(t, { ganchoLectura = 'exit 0', extra = {} } = {}) {
     checks: { tests: 'green', acmatrix: 'green', advisors: 'green' }, checksProvenance: { tests: 'run-check', acmatrix: 'run-check', advisors: 'run-check' },
   }, extra);
   fs.writeFileSync(activo, JSON.stringify(m));
+  if (antes) antes(d);
   r = correr([path.join(SCRIPTS, 'marker.js'), 'complete-step', 'prepare-commit', '--out-of-order']);
   const marcador = JSON.parse(fs.readFileSync(activo, 'utf8'));
   let gates = [];
@@ -158,6 +160,34 @@ test('8.242-PrepararElPedido_CierrePorMarker_SinFotoSale2_ConVerdeLaToma (T29) @
   assert.ok((c.marcador.stepsCompleted || []).includes('prepare-commit'), c.salida);
   assert.strictEqual(c.marcador.prepareCommitHuellas.length, 1);
   assert.strictEqual(c.marcador.prepareCommitHuellas[0].arbol, SO.huella(c.repo).arbol);
+});
+
+// 🔴 Falla con: un cierre de «Preparar» que toma la foto con un archivo sin seguir adentro (un tablero de otra
+// herramienta): el remoto nunca lo tiene y el freno de guardar lo descubre recién al abrir el pedido (T-604). El paso no
+// cierra, lo nombra y dice las tres salidas; sumado al índice, o ignorado, cierra.
+test('T605-PrepararElPedido_SinSeguirEnLaFoto_NoCierraYLosNombra', { skip: process.platform === 'win32' }, (t) => {
+  // el archivo ya estaba antes de arrancar: no es de la corrida, y el control de lo no declarado no lo mira
+  let suelto = null;
+  const c = cierrePorMarker(t, { previo: (d) => { suelto = d; fs.writeFileSync(path.join(d, 'board.json'), '{}\n'); } });
+  assert.strictEqual(c.r.status, 2, c.salida);
+  assert.match(c.salida, /board\.json/, 'nombra el archivo');
+  assert.match(c.salida, /sin seguir/);
+  assert.match(c.salida, /git add/);
+  // la ruta real del exclude de la copia (en un worktree no es `.git/info/exclude`)
+  assert.match(c.salida, /para ignorarlos: \S*info\/exclude/);
+  assert.ok(!c.marcador.prepareCommitHuellas, 'sin foto');
+  assert.ok(!(c.marcador.stepsCompleted || []).includes('prepare-commit'), 'el paso no cierra');
+  assert.strictEqual(c.gates.length, 1);
+  assert.strictEqual(c.gates[0].status, 'blocked');
+  assert.ok(suelto);
+  // ignorado en la copia: cierra
+  const i = cierrePorMarker(t, { previo: (d) => fs.writeFileSync(path.join(d, 'board.json'), '{}\n'), antes: (d) => {
+    fs.appendFileSync(path.join(d, '.git', 'info', 'exclude'), 'board.json\n');
+  } });
+  assert.strictEqual(i.r.status, 0, i.salida);
+  // sumado al índice (va en el pedido): cierra, con el archivo en la foto
+  const g = cierrePorMarker(t, { previo: (d) => fs.writeFileSync(path.join(d, 'nuevo.js'), '1\n'), antes: (d) => sh(d, 'add', 'nuevo.js') });
+  assert.strictEqual(g.r.status, 0, g.salida);
 });
 
 /**
