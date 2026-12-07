@@ -427,8 +427,13 @@ const ultimas = (texto, max = 1200) => {
  */
 function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', story = null }) {
   const pedido = para === 'pedido';
-  const volver = pedido ? 'commiteá lo regenerado y volvé a cerrar «Preparar el pull request»' : 'volvé a pedir la firma';
-  const vencido = pedido ? 'la foto del pull request nacería vieja' : 'el ok nacería vencido';
+  // 'revision': antes de lanzar los revisores o el pase (lib/commit-checks-first.js). Mira todo el disco, como la foto
+  // del pedido: lo que se revisa es el cambio entero, no lo preparado
+  const revision = para === 'revision';
+  const volver = pedido ? 'commiteá lo regenerado y volvé a cerrar «Preparar el pull request»'
+    : revision ? 'volvé a lanzar' : 'volvé a pedir la firma';
+  const vencido = pedido ? 'la foto del pull request nacería vieja'
+    : revision ? 'lo revisado no sería lo que se guarda' : 'el ok nacería vencido';
   const limite = Date.now() + timeoutMs;
   for (const repo of repos) {
     const nombre = path.basename(repo);
@@ -460,7 +465,7 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
       const delIndice = git(repo, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
       // la foto del pull request mide todo el disco, así que sus controles también: el cierre del paso prepara la memoria
       // antes, y mirar sólo eso dejaría afuera el código que el commit va a guardar
-      const hayPreparado = !pedido && tieneHead && delIndice.ok && spawnSync('git', ['-C', repo, 'diff', '--cached', '--quiet'], { windowsHide: true, encoding: 'utf8' }).status === 1;
+      const hayPreparado = !pedido && !revision && tieneHead && delIndice.ok && spawnSync('git', ['-C', repo, 'diff', '--cached', '--quiet'], { windowsHide: true, encoding: 'utf8' }).status === 1;
       if (hayPreparado) {
         try { fs.copyFileSync(delIndice.out, indice); preparado = true; } catch (e) { return no(`no pude copiar lo preparado (${e.code || e.message})`); }
       } else {
@@ -475,12 +480,14 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
         cwd: repo, encoding: 'utf8', timeout: queda, env: { ...process.env, ...env, ...(publico ? { TYCON_GUIDES_DIR: publico } : {}) }, maxBuffer: 16 * 1024 * 1024,
       });
       if (r.error || r.status === null) {
-        const sinSaber = pedido ? 'sin saber si el commit pasa no hay foto del pull request' : 'no se firma sin saber si el commit pasa';
+        const sinSaber = pedido ? 'sin saber si el commit pasa no hay foto del pull request'
+          : revision ? 'no se revisa sin saber si el commit pasa' : 'no se firma sin saber si el commit pasa';
         return no(`los controles del commit no terminaron en ${Math.round(timeoutMs / 1000)} s (${r.error ? r.error.code || r.error.message : r.signal}): ${sinSaber}. Probá \`git hook run pre-commit\` en ${repo} y ${pedido ? 'volvé a cerrar «Preparar el pull request»' : volver}`);
       }
       if (r.status !== 0) {
         const sobre = preparado ? 'los controles del commit, sobre lo preparado,' : 'los controles del commit, sobre todo lo del disco (no hay nada preparado),';
-        const despues = pedido ? 'y el pull request frenaría después del commit' : 'y arreglarlo después vencería el ok';
+        const despues = pedido ? 'y el pull request frenaría después del commit'
+          : revision ? 'y arreglarlo después de revisar cambiaría la huella y vencería las constancias de los revisores y del pase' : 'y arreglarlo después vencería el ok';
         return no(`${sobre} lo frenarían, ${despues}. Lo que dijeron: ${ultimas(`${r.stderr}\n${r.stdout}`)}. ${pedido ? `Arreglá eso (si es un archivo que hay que regenerar, regeneralo), ${volver}` : `Arreglá eso y ${volver}`}`);
       }
     } finally {

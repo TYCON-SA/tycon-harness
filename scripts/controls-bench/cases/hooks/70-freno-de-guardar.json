@@ -586,13 +586,14 @@
         {
           "id": "freno-de-guardar-registro-viejo-ya-no-frena-fuera-de-la-corrida",
           "type": "must-not-block",
-          "_por_que": "el registro «cerrada sin ok» ya no existe: fuera de una corrida, el commit pasa sin preguntar aunque quede un registro viejo en la HOME. Con un commit y no con un empuje: fuera de una corrida, todo `git push` pregunta en la ventana de permiso.",
+          "_por_que": "el registro «cerrada sin ok» ya no existe: fuera de una corrida, el commit pasa sin preguntar aunque quede un registro viejo en la HOME. Con un commit y no con un empuje: fuera de una corrida, todo `git push` pregunta en la ventana de permiso. En una pestaña sin permisos: en una que los pide, el commit fuera de una ejecución pregunta por su propia regla (commit-fuera) mientras el perfil del equipo no la ponga en sombra, y eso no es lo que mide este caso.",
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && echo x > app.js",
             "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/save-closed\"; printf '[{\"story\":\"9.9\",\"repos\":[\"%s\"],\"ts\":\"2026-10-25T10:00:00.000Z\"}]' \"$(pwd -P)\" > \"$S/save-closed/bench-freno.json\""
           ],
           "stdin": {
             "session_id": "bench-freno",
+            "permission_mode": "bypassPermissions",
             "tool_name": "Bash",
             "tool_input": {
               "command": "git commit -qm \"agregar app.js al laboratorio del banco\""

@@ -346,7 +346,10 @@ function normalizar(texto, m) {
     .replace(/"(pid|ppid|durationMs|duration_ms|ms)":\s?\d+/g, '"$1":<N>')
     // «Corrió con» (T-565) dice con qué árbol y qué casa corre la prueba, no lo que hace el subcomando: se compara que
     // esté, no su contenido (lo cubre scripts/tests/ran-with.test.js)
-    .replace(/^( *)"ranWith": \{[\s\S]*?\n\1\}/gm, '$1"ranWith": <CORRIO_CON>');
+    .replace(/^( *)"ranWith": \{[\s\S]*?\n\1\}/gm, '$1"ranWith": <CORRIO_CON>')
+    // la herramienta del laboratorio de los cazadores que `freeze-adversarial` le pasa al pase: un campo que se
+    // agrega, no un cambio de lo que hacía el subcomando (lo cubre hunter-lab.test.js)
+    .replace(/,\n *"laboratorio": "[^"\n]*hunter-lab\.js"/g, '');
 }
 
 /**
@@ -375,7 +378,10 @@ function correr(caso, scripts = SCRIPTS) {
     { cwd: m.repo, env, encoding: 'utf8', timeout: 30000, input: '' });
   const despues = archivos(m);
   const cambiados = {};
-  for (const [k, v] of Object.entries(despues)) if (antes[k] !== v) cambiados[normalizar(k, m)] = normalizar(v, m);
+  // lo que anota el chequeo de los controles del commit antes de revisar (lib/commit-checks-first.js): el árbol
+  // que ya pasó, para no pagarlos dos veces. Lo cubre commit-checks-first.test.js
+  const delChequeo = (k) => /[\\/]commit-checks-first[\\/]/.test(k);
+  for (const [k, v] of Object.entries(despues)) if (antes[k] !== v && !delChequeo(k)) cambiados[normalizar(k, m)] = normalizar(v, m);
   for (const k of Object.keys(antes)) if (!(k in despues)) cambiados[normalizar(k, m)] = '<BORRADO>';
   const out = { status: r.status, signal: r.signal || null, stdout: normalizar(r.stdout || '', m), stderr: normalizar(r.stderr || '', m), archivos: cambiados };
   fs.rmSync(m.raiz, { recursive: true, force: true });

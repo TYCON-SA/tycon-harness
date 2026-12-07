@@ -719,14 +719,14 @@ function commitsDelShell(command) {
 }
 
 // Cada programa del comando, leído como lo lee el freno. Un `git`: sus palabras, el índice y el nombre del subcomando, lo
-// que lo sigue y sus carpetas; otro programa: `{ otro }` con su nombre (el guardado ajeno los mira para negar, nunca para
+// que lo sigue, sus carpetas y `cdOpaco` (un `cd` anterior que no se pudo leer: sus carpetas no son seguras); otro programa: `{ otro }` con su nombre (el guardado ajeno los mira para negar, nunca para
 // dejar pasar)
 function gitsDelShell(command, cwd, home) {
   const out = [];
   porComando(command, (ps, cmd, ctx) => {
     if (cmd !== 'git') { out.push({ otro: cmd || String(ps[0] || '') }); return; }
     const g = leerGit(ps, { ...ctx, dirs: ctx.dirs });
-    out.push({ ps, i: g.i, sub: g.sub, resto: ps.slice(g.i + 1), dirs: g.dirs });
+    out.push({ ps, i: g.i, sub: g.sub, resto: ps.slice(g.i + 1), dirs: g.dirs, cdOpaco: Boolean(ctx.cdOpaco) });
   }, 0, nuevoCtx([cwd || process.cwd()], [], home));
   return out;
 }
@@ -1885,10 +1885,14 @@ function decidirCarril({ command, cwd, sid, home }) {
  * empuja el agente solo. El texto nombra el repo y la rama, nunca el comando.
  */
 function decidirFuera({ command, cwd, home }) {
-  if (!/push/i.test(String(command || ''))) return null;
+  if (!/push|commit/i.test(String(command || ''))) return null;
   const { cs } = leerComando(command, cwd || process.cwd(), 0, [], home);
+  // `git commit` fuera de una ejecución: la regla `commit-fuera`. Si pregunta o queda en sombra lo decide el freno del
+  // commit (on-pre-commit.js) con el modo sombra del perfil del equipo (scripts/lib/shadow-mode.js)
+  const commit = cs.find((c) => c.tipo === 'commit');
+  const sombra = commit ? { sombra: { regla: 'commit-fuera', forma: commit.forma } } : {};
   const empujes = cs.filter((c) => c.tipo === 'push' && !c.simulado);
-  if (!empujes.length) return null;
+  if (!empujes.length) return commit ? sombra : null;
   const donde = [...new Set(empujes.map((c) => {
     let r = null;
     try { r = c.dir ? SO().raizDe(c.dir) : null; } catch (_) { r = null; }
@@ -1897,7 +1901,7 @@ function decidirFuera({ command, cwd, home }) {
     try { rama = destinoDelEmpuje(c).rama; } catch (_) { rama = null; }
     return rama && !c.borrado ? `${repo}, rama ${rama}` : repo;
   }))];
-  return { pregunta: `¿EMPUJO? «git push» (${donde.join('; ')}), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.` };
+  return { pregunta: `¿EMPUJO? «git push» (${donde.join('; ')}), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.`, ...sombra };
 }
 
 /**

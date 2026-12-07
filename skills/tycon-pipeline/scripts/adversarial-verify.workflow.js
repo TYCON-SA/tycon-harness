@@ -72,7 +72,7 @@ const REPO = REPOS.length ? REPOS[0].repo : ((A && A.repo) || '.')
 const SELLOS = (A && A.sellos && typeof A.sellos === 'object' && !Array.isArray(A.sellos)) ? A.sellos : null
 // El resultado lleva además el repo y la base del pase: quien lo anota comprueba con git que la base está en el repo,
 // y sin ella ninguna lente cuenta, diga lo que diga su cazador. Con varios repos, una lista con la base de cada uno.
-const conSellos = (r) => ({ ...r, ...(SELLOS ? { sellos: SELLOS } : {}), ...(BASE_VALIDA ? { base_del_pase: BASE_DEL_PASE } : {}) })
+const conSellos = (r) => ({ ...r, ...(SELLOS ? { sellos: SELLOS } : {}), ...(BASE_VALIDA ? { base_del_pase: BASE_DEL_PASE } : {}), ...PARCIAL })
 const FILES = REPOS.length ? (VARIOS ? REPOS.flatMap((r) => r.files) : REPOS[0].files) : []
 const STORY = (A && A.storyPath) || '(no provista)'
 const DECISIONS = (A && A.decisions) || '(ninguna declarada — usá el criterio: no re-flaggees lo que el diff documenta como decisión intencional)'
@@ -96,6 +96,26 @@ const COPIAS = (A && A.copias && typeof A.copias === 'object' && !Array.isArray(
 const copiaDe = (repo) => selloDe(repo) && typeof COPIAS[repo] === 'string' ? COPIAS[repo].trim() : ''
 const SELLO = selloDe(REPO)
 const COPIA = copiaDe(REPO)
+// La herramienta del laboratorio de los cazadores (hunter-lab.js): la ruta la da `marker.js freeze-adversarial` en
+// `laboratorio`. Con ella el cazador arma su repo de prueba, guarda en él y corre sus pruebas sin escribir el comando de
+// git que los frenos de la sesión no saben ubicar, y el conteo de sus pruebas queda en un archivo. Sin ella, el pedido de
+// siempre.
+const LAB_TOOL = (A && typeof A.laboratorio === 'string' && /hunter-lab\.js$/.test(A.laboratorio.trim())) ? A.laboratorio.trim() : ''
+const LAB_CMD = LAB_TOOL ? `node ${/^[\w@%+=:,./-]+$/.test(LAB_TOOL) ? LAB_TOOL : `'${LAB_TOOL.replace(/'/g, `'\\''`)}'`}` : ''
+const LABORATORIO = LAB_TOOL ? `
+TU LABORATORIO, CON SU HERRAMIENTA (no-negociable): no armes el repo de prueba a mano (un \`git init\` y sus commits sobre
+una variable): los frenos de la sesión no saben adónde va ese commit, lo toman como uno sobre el repo de la sesión y lo
+frenan. Usá:
+  ${LAB_CMD} new --from <la copia congelada o una carpeta tuya> [--deps <repo con sus dependencias instaladas>]
+  ${LAB_CMD} new --repo <repo> --rev <commit>          (el árbol de ese commit, por ejemplo la base)
+Imprime el laboratorio, su \`repo/\` (un repo de git con un commit «base») y su \`casa/\` (la casa de prueba). Copiá
+esas rutas TAL CUAL en los comandos que siguen, sin guardarlas en variables. Para guardar un cambio en el laboratorio:
+  ${LAB_CMD} commit <laboratorio> -m "<mensaje>"
+Para correr pruebas (con su filtro, nunca la suite entera):
+  ${LAB_CMD} test <laboratorio> --out <tu carpeta de prueba> -- <comando de pruebas>
+Guarda la salida entera y el conteo en <tu carpeta de prueba>/conteo-de-las-pruebas.json y lo repite en su última
+línea. CUÁNTAS PRUEBAS CORRIERON LO DICE ESE ARCHIVO, no lo que ves en la salida: un \`| tail\` o un \`| grep\` tuyo la
+recorta. Corta a los 100 s con la salida guardada (salida 124): partí la prueba antes que perderla.` : ''
 
 // Agrupar los hallazgos por causa antes de verificarlos. Se apaga con la variable
 // TYCON_5B_GROUP=0 —como los demás recortes del arnés— o con `agrupar: false` en los args (que es
@@ -207,7 +227,7 @@ copia de trabajo del equipo):
 3. Nunca llames a git sin una carpeta: \`git -C ""\` NO cambia de carpeta, opera sobre el repo donde estás parado. Antes
    de un \`git -C "<variable>"\`, comprobá que la variable tenga valor y que la carpeta exista.
 4. El repo bajo revisión es de SÓLO LECTURA para git: ni commit, ni checkout, ni add, ni stash, ni reset ahí. Si
-   necesitás un repo con historia, cloná o copiá lo que te haga falta a tu laboratorio.
+   necesitás un repo con historia, cloná o copiá lo que te haga falta a tu laboratorio.${LAB_TOOL ? ' Para eso está la herramienta del laboratorio, abajo.' : ''}
 5. NUNCA BORRES CON rm desde la terminal: ni \`rm -rf\`, ni comodines (\`tmpd/*\`), ni rutas relativas después de un
    \`cd\`, ni una variable o un \`$(…)\`. Claude Code frena todo borrado que no puede resolver antes de correrlo y espera
    el click de una persona, aun sin permisos: nadie mira, y tu guion queda parado. Si necesitás una carpeta vacía,
@@ -218,6 +238,7 @@ copia de trabajo del equipo):
    ensucia el registro que mide los frenos. Armá la casa adentro del laboratorio y pasala en cada comando:
    \`mkdir -p "$LAB/casa" && HOME="$LAB/casa" USERPROFILE="$LAB/casa" TYCON_HOME= node …\` (o exportalas al comienzo del
    guion). Un guion que necesita algo de la casa real lo copia a la de prueba.
+${LABORATORIO}
 
 HERRAMIENTAS DE CÓDIGO (usá la mejor disponible, en este orden): (1) si el harness expone tools
 mcp__codegraph*__* o mcp__codebase_memory__* (buscalas con ToolSearch), usalas para lookup de símbolos,
@@ -280,6 +301,17 @@ corre sobre el MISMO estado/objeto que el resto del pipeline (no re-parsea/dupli
 correctamente lo que debe? Probá el flujo integrado (no solo la unidad) con true/false del flag y con el error path.`,
   },
 ]
+
+// Repetir sólo lo que quedó sin medir (`solo_lentes`): un pase con una lente sin medir se completa corriendo esa lente
+// sobre lo mismo congelado, no las seis. El resultado de esta vuelta trae sólo esas lentes y `solo_lentes`; lo junta con
+// el anterior `adversarial-verdict.js juntar`, que exige los mismos sellos. Una lista sin ninguna lente conocida corre
+// las seis y lo dice.
+const SOLO_PEDIDAS = (A && Array.isArray(A.solo_lentes)) ? A.solo_lentes.filter((k) => typeof k === 'string') : null
+const SOLO = SOLO_PEDIDAS ? LENSES.filter((l) => SOLO_PEDIDAS.includes(l.key)).map((l) => l.key) : []
+if (SOLO_PEDIDAS && !SOLO.length) log(`adversarial-verify: solo_lentes [${SOLO_PEDIDAS.join(', ')}] no nombra ninguna lente: corro las ${LENSES.length}.`)
+const LENTES = SOLO.length ? LENSES.filter((l) => SOLO.includes(l.key)) : LENSES
+const PARCIAL = SOLO.length ? { solo_lentes: SOLO } : {}
+if (SOLO.length) log(`adversarial-verify: repito sólo ${SOLO.length} lente(s) sin medir: ${SOLO.join(', ')}.`)
 
 const FINDINGS_SCHEMA = {
   type: 'object',
@@ -427,7 +459,9 @@ function pruebaDeLaCaza(dir) {
 1. Creá la carpeta ${dir}
 2. Copiá ahí cada archivo que escribiste para probar (el guion, los datos de entrada), con ".txt" agregado al nombre
    (probe.js → probe.js.txt), para que ningún compilador ni corredor de pruebas lo levante.
-3. Escribí ${dir}/COMO-SE-CORRIO.txt con cada comando que corriste, desde qué carpeta${VARIOS ? ' y sobre qué repo' : ''}, y lo que mostró (unas líneas).
+3. Escribí ${dir}/COMO-SE-CORRIO.txt con cada comando que corriste, desde qué carpeta${VARIOS ? ' y sobre qué repo' : ''}, y lo que mostró (unas líneas).${LAB_TOOL ? `
+   Las pruebas corrélas con  ${LAB_CMD} test <laboratorio> --out ${dir} -- <comando>: su conteo queda en
+   ${dir}/conteo-de-las-pruebas.json, y quien anota el pase lo lee de ahí.` : ''}
 4. Tapá credenciales en lo que guardás: cadenas de conexión, contraseñas, tokens, claves → <REDACTED>.
 5. Devolvé probe_dir = "${dir}", también si encontraste hallazgos: un hallazgo no reemplaza la prueba de que buscaste.
 
@@ -1063,7 +1097,7 @@ const cazar = (lens, extra = '') => agent(`${COMMON}\n\n${lens.prompt}${lens.key
   model: MODEL,
 })
 const hunts = await parallel(
-  LENSES.map((lens) => () =>
+  LENTES.map((lens) => () =>
     cazar(lens).then((h) => (dijoSinBase(h)
       ? cazar(lens, otraVezSinBase(h)).then((h2) => ({ lens: lens.key, hunt: h2, otraVez: true }))
       : { lens: lens.key, hunt: h }))
@@ -1108,7 +1142,7 @@ function juzgarLente(key, r) {
   if (String(h.probe_dir).replace(/\/+$/, '') !== carpetaDeCaza(key)) return { motivo: 'no guardó la prueba que corrió' }
   return { ok: true }
 }
-const lentes = LENSES.map((lens, i) => {
+const lentes = LENTES.map((lens, i) => {
   const r = hunts[i]
   const j = juzgarLente(lens.key, r)
   const h = r && r.hunt
@@ -1148,7 +1182,7 @@ if (todos.length === 0) {
     return conSellos({ confirmed: [], probes_dir: PROBES_DIR, all_lenses: [], lentes, lentes_sin_medir: lentesSinMedir, detalle: [], medido: false, aviso,
       hallazgos: 0, clases: 0, agentes_ahorrados: 0, sin_veredicto: 0, hallazgos_sin_veredicto: 0, a_verificar_aparte: 0 })
   }
-  log(`adversarial-verify: ${LENSES.length} lentes medidas y limpias, nada que verificar.`)
+  log(`adversarial-verify: ${LENTES.length} lentes medidas y limpias, nada que verificar.`)
   return conSellos({ confirmed: [], probes_dir: PROBES_DIR, all_lenses: lentes.map((l) => ({ lens: l.lens, count: 0 })), lentes, lentes_sin_medir: [], detalle: [], medido: true,
     hallazgos: 0, clases: 0, agentes_ahorrados: 0, sin_veredicto: 0, hallazgos_sin_veredicto: 0, a_verificar_aparte: 0 })
 }
@@ -1333,7 +1367,7 @@ if (aVerificarAparte.length) {
 }
 
 const sinPrueba = confirmed.filter((c) => !c.probe_dir).length
-log(`adversarial-verify: ${confirmed.length} CONFIRMED sobre ${LENSES.length} lentes (model=${MODEL}), ` +
+log(`adversarial-verify: ${confirmed.length} CONFIRMED sobre ${LENTES.length} lentes (model=${MODEL}), ` +
   `${grupos.clases.length} verificadores para ${todos.length} hallazgos.` +
   (confirmed.length ? ` Pruebas en ${PROBES_DIR}${sinPrueba ? ` — ${sinPrueba} sin guardar (ver su reasoning)` : ''}.` : ''))
 return {
@@ -1364,4 +1398,5 @@ return {
   respuestas_descartadas: descartadas,
   ...(SELLOS ? { sellos: SELLOS } : {}),
   base_del_pase: BASE_DEL_PASE,
+  ...PARCIAL,
 }

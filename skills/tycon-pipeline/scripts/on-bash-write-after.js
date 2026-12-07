@@ -21,13 +21,20 @@
  *
  * No deshace un comando cuyos programas son todos reconocidos: marker.js o un guion de este mismo arnés (por su ruta
  * real; en el arnés instalado, que no trae .git, por la huella de su manifiesto), más `cd`, `echo`, `true`, `pwd`, `test`,
- * los lectores (grep, head, wc…) y la cabecera de un `for`, sin redirecciones a archivos, sin asignaciones delante y sin
- * sustituciones. Un comando que mezcla un programa reconocido con otro se deshace entero: después de correr no se sabe
- * cuál escribió cada cosa, y el aviso dice que marker.js va en un comando aparte.
+ * los lectores (grep, head, wc…) y la cabecera de un `for`, sin asignaciones delante y sin sustituciones. La ruta del
+ * guion puede venir en una variable asignada al principio del comando, una sola vez (asignacionesDelPrincipio); una
+ * ruta relativa después de un `cd` no cuenta. Una redirección a un archivo cuenta sólo si va a una carpeta temporal,
+ * fuera de los repos de la foto y de la carpeta del estado, sin enlaces (redireccionATemporal). Un comando que mezcla
+ * un programa reconocido con otro se deshace entero: después de correr no se sabe cuál escribió cada cosa, y el aviso dice que
+ * marker.js va en un comando aparte.
  *
  * Lo que no se deshace: lo que trajo un comando con git (aunque vaya con tuberías, lectores u otros programas) y quedó
  * igual a lo commiteado, al merge en curso o a origin/main; lo de una copia de trabajo que desapareció entera (movida a
  * la Papelera): se anota `copia-ausente` y no se hace nacer de nuevo; lo que escribió un Edit o
+ * un Write de OTRA sesión, cuando todo lo que cambió el archivo son ediciones de otras sesiones en cadena, desde la foto
+ * hasta lo que hay, cada una con su llamada en la conversación de su sesión (escritoPorOtraSesion): se anota
+ * `escritura-de-otra-sesion` y, con el deshacer, se avisa. Un comando que fabrica esos registros y esa conversación en
+ * el mismo paso no se ve: es el límite de la trampa preparada, de abajo. Lo que escribió un Edit o
  * un Write de la misma sesión sobre ese archivo mientras corría el comando (el gancho anota cuándo empieza y termina
  * cada uno, en `write-photos/in-progress/`, y lo cree sólo si la conversación de la sesión trae esa llamada). Lo dudoso no
  * se deshace: se anota `escritura-dudosa` en gates.log y se avisa. Es dudoso un cambio con otra sesión viva en el mismo
@@ -192,6 +199,83 @@ function redirigeAArchivo(comando) {
   return false;
 }
 
+/**
+ * Los destinos de las redirecciones a archivo fuera de comillas (`> x`, `>> x`, `2> x`, `&> x`), sin `/dev/null` ni las
+ * que duplican o cierran un descriptor; null si hay una forma que no se lee (`>&archivo`, el citado `$'…'`).
+ */
+function destinosDeRedireccion(comando) {
+  let q = null;
+  const s = String(comando);
+  if (s.includes("$'")) return null;
+  const out = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === q) q = null; else if (c === '\\' && q === '"') i++; continue; }
+    if (c === '\\') { i++; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    if (c !== '>') continue;
+    let j = i + 1;
+    if (s[j] === '>' || s[j] === '|') j++;
+    if (s[j] === '&') {
+      if (/[\d-]/.test(s[j + 1] || '') && /^(?:$|[\s;&|)<>])/.test(s.slice(j + 2))) { i = j + 1; continue; }
+      return null;
+    }
+    while (s[j] === ' ' || s[j] === '\t') j++;
+    let w = '';
+    let qq = null;
+    for (; j < s.length; j++) {
+      const d = s[j];
+      if (qq) { if (d === qq) qq = null; else w += d; continue; }
+      if (d === "'" || d === '"') { qq = d; continue; }
+      if (/[\s;&|)<>]/.test(d)) break;
+      w += d;
+    }
+    if (!w) return null;
+    i = j - 1;
+    if (w !== '/dev/null') out.push(w);
+  }
+  return out;
+}
+
+/** La ruta real por el sistema (en un disco que no distingue mayúsculas, con las del disco), o null. */
+const realNativa = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return null; } };
+// en macOS y Windows el disco no distingue mayúsculas: `/TMP/x` y `/tmp/x` son el mismo archivo
+const igualCaja = (p) => (process.platform === 'darwin' || process.platform === 'win32' ? p.toLowerCase() : p);
+const adentroDe = (p, raiz) => { const a = igualCaja(p); const r = igualCaja(raiz); return a === r || a.startsWith(r + path.sep); };
+
+/**
+ * Las carpetas temporales: la del sistema, /tmp, /var/tmp y la de cada trabajo de fondo de Claude Code
+ * (`<carpeta de Claude Code>/jobs/<id>/tmp`), por su ruta real.
+ */
+function carpetasTemporales() {
+  const out = [os.tmpdir(), '/tmp', '/var/tmp'].map(realNativa).filter(Boolean);
+  try {
+    const jobs = path.join(require('./lib/state-dir.js').claudeDir(), 'jobs');
+    for (const n of fs.readdirSync(jobs)) { const t = realNativa(path.join(jobs, n, 'tmp')); if (t) out.push(t); }
+  } catch (_) { /* sin trabajos de fondo */ }
+  return [...new Set(out)];
+}
+
+/**
+ * ¿La redirección a `palabra` escribe sólo un archivo temporal? Una ruta absoluta (o con `~`) sin variables, comodines,
+ * barras invertidas ni `..`; su carpeta real dentro de una carpeta temporal y fuera de lo que se mira; y el archivo, si
+ * ya existe, ni un enlace ni con otro nombre (un enlace duro escribiría otro archivo).
+ */
+function redireccionATemporal(palabra, protegido) {
+  if (/[$`\\*?[\]{}]/.test(palabra)) return false;
+  const abs = expandirCasa(palabra);
+  if (!path.isAbsolute(abs) || abs.split(/[\\/]/).includes('..')) return false;
+  const carpeta = realNativa(path.dirname(abs));
+  if (!carpeta) return false;
+  const destino = path.join(carpeta, path.basename(abs));
+  try {
+    const st = fs.lstatSync(destino);
+    if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) return false;
+  } catch (e) { if (e.code !== 'ENOENT') return false; }
+  if (!carpetasTemporales().some((t) => adentroDe(carpeta, t))) return false;
+  return ![abs, destino].some((r) => protegido(r));
+}
+
 const realOrNull = (p) => { try { return fs.realpathSync(p); } catch (_) { return null; } };
 
 /**
@@ -229,6 +313,108 @@ function guionDelManifiesto(raiz, rel, real) {
   } catch (_) { return false; }
 }
 
+/**
+ * Lo que queda fuera de comillas, con lo de adentro en blanco: para buscar operadores del shell sin confundirlos con el
+ * texto de un argumento (`grep -oE '"(a|b)"'`).
+ */
+function fueraDeComillas(comando) {
+  let q = null;
+  let out = '';
+  const s = String(comando || '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === q) q = null; else if (c === '\\' && q === '"') i++; out += ' '; continue; }
+    if (c === '\\') { i++; out += '  '; continue; }
+    if (c === "'" || c === '"') { q = c; out += ' '; continue; }
+    out += c;
+  }
+  return out;
+}
+
+const ASIGNACION = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
+
+// las variables que, asignadas para lo que sigue, cambian qué programa corre o desde dónde
+const ENTORNO_QUE_CAMBIA = /^(?:PATH|HOME|NODE_OPTIONS|NODE_PATH|BASH_ENV|ENV|IFS|CDPATH|LD_PRELOAD|DYLD_[A-Z_]+|ZDOTDIR)=/;
+
+/** ¿Hay un comentario (`#` al principio de una palabra, fuera de comillas)? Lo que sigue no se lee como el shell. */
+function tieneComentario(comando) {
+  let q = null;
+  const s = String(comando || '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === q) q = null; else if (c === '\\' && q === '"') i++; continue; }
+    if (c === '\\') { i++; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    if (c === '#' && (i === 0 || /[\s;&|(]/.test(s[i - 1]))) return true;
+  }
+  return false;
+}
+
+// las que maneja el shell (`cd` cambia PWD; otras cambian solas o cambian cómo se lee el comando): no se siguen
+const VARIABLES_DEL_SHELL = new Set(['PWD', 'OLDPWD', 'HOME', 'IFS', 'PATH', 'CDPATH', 'RANDOM', 'SRANDOM', 'SECONDS', 'LINENO',
+  'BASHPID', 'EPOCHSECONDS', 'EPOCHREALTIME', 'SHLVL', '_', 'REPLY', 'OPTARG', 'OPTIND', 'PPID', 'UID', 'EUID', 'BASH_ENV', 'ENV']);
+
+/**
+ * Las variables que el comando asigna al PRINCIPIO, antes de cualquier otra cosa: `NOMBRE=valor` sin comillas alrededor
+ * de la asignación, seguido de `;` o `&&` (la asignación siempre corre y siempre en la misma consola). Una asignación más
+ * adelante puede no correr (`false && P=…`), correr en otra consola (`P=… &`, `P=… |`) o dentro de un bucle: no se
+ * sigue. El nombre tiene que aparecer asignado una sola vez en todo el comando y nunca suelto (`for P in`, `read P`,
+ * `export P`, `unset P` lo cambian). El valor es una palabra sin comodines ni sustituciones, que puede nombrar `~`,
+ * `$HOME` o una variable ya seguida. Devuelve `Map<nombre, valor expandido>`.
+ */
+function asignacionesDelPrincipio(comando, segs) {
+  const vars = new Map();
+  let resto = String(comando || '');
+  const re = /^[ \t]*([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"`\\]*)"|([^\s;&|<>()'"`\\*?[\]{}]*))[ \t]*(?:;|&&)/;
+  for (let m = re.exec(resto); m; m = re.exec(resto)) {
+    resto = resto.slice(m[0].length);
+    const nombre = m[1];
+    const valor = m[2] !== undefined ? m[2] : m[3];
+    if (VARIABLES_DEL_SHELL.has(nombre) || /\$\(|[*?[\]{}]/.test(valor.replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, ''))) continue;
+    // entre comillas, `~` no se expande: la consola usa la ruta literal
+    if (m[2] !== undefined && valor.startsWith('~')) continue;
+    const expandido = expandirVariables(valor, vars);
+    if (expandido !== null) vars.set(nombre, expandido);
+  }
+  if (!vars.size) return vars;
+  // una sola asignación del nombre en todo el comando, y nunca suelto
+  const veces = new Map();
+  const sueltos = new Set();
+  for (const seg of segs) for (const t of seg) {
+    const m = ASIGNACION.exec(t.texto);
+    if (m) veces.set(m[1], (veces.get(m[1]) || 0) + 1);
+    else if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(t.texto)) sueltos.add(t.texto);
+  }
+  // en el texto crudo (comillas incluidas: `$((P = 1))`, `${P::=…}`, `declare P=…` también asignan) el nombre aparece sólo
+  // en su asignación y leído como `$P` o `${P}`; y nunca leído entre comillas simples, donde la consola no lo expande
+  const crudo = String(comando || '');
+  const simples = (crudo.match(/'[^']*'/g) || []).join(' ');
+  for (const k of [...vars.keys()]) {
+    const todas = (crudo.match(new RegExp(`(^|[^A-Za-z0-9_])${k}(?![A-Za-z0-9_])`, 'g')) || []).length;
+    const leidas = (crudo.match(new RegExp(`\\$${k}(?![A-Za-z0-9_])|\\$\\{${k}\\}`, 'g')) || []).length;
+    const enSimples = new RegExp(`\\$\\{?${k}(?![A-Za-z0-9_])`).test(simples);
+    if (veces.get(k) !== 1 || sueltos.has(k) || todas !== leidas + 1 || enSimples) vars.delete(k);
+  }
+  return vars;
+}
+
+/**
+ * La palabra con sus variables reemplazadas por lo que el mismo comando les asignó antes (`P=<copia>; node $P/x.js`),
+ * o null si queda alguna que no se sabe: `$HOME` vale la carpeta de la cuenta; otra, sólo si está en `vars`.
+ */
+function expandirVariables(palabra, vars) {
+  let falta = false;
+  const out = String(palabra).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (_, a, b) => {
+    const k = a || b;
+    if (k === 'HOME') return os.homedir();
+    if (vars.has(k)) return vars.get(k);
+    falta = true;
+    return '';
+  });
+  if (falta || /[$`]/.test(out)) return null;
+  return expandirCasa(out);
+}
+
 /** ¿Es el `node` de verdad? `node` a secas, o una ruta al mismo ejecutable que corre este gancho. */
 const esNode = (p) => p === 'node' || p === 'node.exe' || (path.isAbsolute(p) && realOrNull(p) === realOrNull(process.execPath));
 
@@ -237,7 +423,7 @@ const esNode = (p) => p === 'node' || p === 'node.exe' || (path.isAbsolute(p) &&
  * este arnés, corrido con node o directo, sin asignaciones delante (`NODE_OPTIONS=`, `PATH=` cambian lo que corre); los
  * de SIN_ESCRIBIR no cuentan para ningún lado. `soloGit`: todos los programas son git, sin asignaciones.
  */
-function programas(comando, cwd, { powershell = false } = {}) {
+function programas(comando, cwd, { powershell = false, protegido = null } = {}) {
   const { segmentos } = require(path.join(RAIZ_DEL_ARNES, 'scripts', 'lib', 'command-tokens.js'));
   let reconocidos = 0;
   let otros = 0;
@@ -245,7 +431,17 @@ function programas(comando, cwd, { powershell = false } = {}) {
   const nombres = [];
   // con una sustitución (`$(…)`, acentos graves) un lector o un `for` pueden correr otra cosa: no pasan como que no escriben
   const sust = SUSTITUCION.test(String(comando || ''));
-  for (const seg of segmentos(String(comando || ''), { powershell })) {
+  const segs = segmentos(String(comando || ''), { powershell });
+  // las variables con la ruta de un guion (`P=<copia>; node $P/pipeline.js`): sólo las del principio del comando
+  const vars = powershell ? new Map() : asignacionesDelPrincipio(comando, segs);
+  // lo que cambia qué corre o cómo se lee el resto: un comentario (sus comillas no cuentan y pueden esconder una
+  // redirección), o un tramo que asigna PATH, HOME, NODE_OPTIONS y parecidas para lo que sigue
+  const cambiaElEntorno = !powershell && (tieneComentario(comando)
+    || segs.some((seg) => seg.length && seg.every((t) => ASIGNACION.test(t.texto)) && seg.some((t) => ENTORNO_QUE_CAMBIA.test(t.texto))));
+  if (cambiaElEntorno) otros++;
+  // después de un `cd` o un `pushd`, una ruta relativa es de otra carpeta: no se compara con la de la sesión
+  let cambioDeCarpeta = false;
+  for (const seg of segs) {
     let i = 0;
     while (seg[i] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(seg[i].texto)) i++;
     // con una asignación delante (`PATH=…`, `NODE_OPTIONS=…`) lo que corre puede ser otro programa: no hay excepción
@@ -254,6 +450,7 @@ function programas(comando, cwd, { powershell = false } = {}) {
     if (sinAsignar && seg[0] && seg[0].esBandera && ['do', 'then', 'else'].includes(seg[0].texto) && !sust) i = 1;
     const p = seg[i];
     if (!p) continue;
+    if (['cd', 'pushd', 'popd'].includes(p.texto)) cambioDeCarpeta = true;
     if (nombres.length < 12) nombres.push(path.basename(p.texto).slice(0, 40));
     if (!p.esBandera) { otros++; continue; }
     if (SIN_ESCRIBIR.has(p.texto) && sinAsignar) continue;
@@ -268,9 +465,17 @@ function programas(comando, cwd, { powershell = false } = {}) {
       if (!g || g.texto.startsWith('-')) { otros++; continue; }
       guion = g.texto;
     }
-    if (guionDelArnes(guion, cwd)) reconocidos++; else otros++;
+    const ruta = cambiaElEntorno ? null : /[$]/.test(guion) ? expandirVariables(guion, vars) : expandirCasa(guion);
+    const relativaTrasCd = ruta !== null && cambioDeCarpeta && !path.isAbsolute(ruta);
+    if (ruta !== null && !relativaTrasCd && guionDelArnes(ruta, cwd)) reconocidos++; else otros++;
   }
-  const limpio = !redirigeAArchivo(comando);
+  // una redirección a un archivo deja el comando sin reconocer, salvo la que va a una carpeta temporal (redirecciónATemporal)
+  // y fuera de lo que se mira (`protegido`: los repos de la foto y la carpeta del estado): la salida de un guion del arnés
+  // a un registro en /tmp no escribe ninguna historia
+  const limpio = !redirigeAArchivo(comando) || (!powershell && typeof protegido === 'function' && (() => {
+    const destinos = destinosDeRedireccion(comando);
+    return Boolean(destinos) && destinos.every((w) => redireccionATemporal(w, protegido));
+  })());
   return {
     todosReconocidos: limpio && reconocidos > 0 && otros === 0 && gits === 0,
     algunoReconocido: reconocidos > 0,
@@ -407,10 +612,10 @@ function barrerRegistrosViejos(stateDir, ahora = Date.now()) { // stable-data: l
 // cuánto queda la foto de un comando terminado, para un evento de después repetido
 const ESPERA_DEL_REPETIDO_MS = 60 * 1000;
 
-function anotarFin(stateDir, input) {
+function anotarFin(stateDir, input, extra = {}) {
   const f = archivoEnCurso(stateDir, input);
   try {
-    const r = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const r = Object.assign(JSON.parse(fs.readFileSync(f, 'utf8')), extra);
     r.fin = Date.now(); // stable-data: la hora de fin, para ver qué corrió a la vez
     photo.writeWhole(f, JSON.stringify(r));
   } catch (_) { /* sin registro de inicio: no hay nada que cerrar */ }
@@ -500,6 +705,90 @@ function sesionesVivas(roots, input) {
   return out;
 }
 
+/** La huella (sha256, la misma de la foto) de cada archivo que nombra una edición: `{ ruta real: huella | null }`. */
+function huellasDe(archivos) {
+  const out = {};
+  for (const a of strings(archivos)) {
+    const real = rutaReal(a);
+    try {
+      if (fs.statSync(real).size > TOPE_DE_LA_HUELLA) { out[real] = 'grande'; continue; }
+      out[real] = require('crypto').createHash('sha256').update(fs.readFileSync(real)).digest('hex');
+    } catch (e) { out[real] = e.code === 'ENOENT' ? null : 'ilegible'; }
+  }
+  return out;
+}
+// una historia pesa unos KB: un archivo enorme queda sin huella y no se descuenta
+const TOPE_DE_LA_HUELLA = 4 * 1024 * 1024;
+
+/** ¿La conversación de otra sesión trae esa llamada (id, herramienta y archivo)? Mira la cola del archivo. */
+function llamadaEnSuConversacion(r, real, desde, hasta) {
+  try {
+    const t = String(r.transcript || '');
+    const proyectos = realOrNull(path.join(require('./lib/state-dir.js').claudeDir(), 'projects'));
+    const tReal = realOrNull(t);
+    const suya = path.basename(t) === `${r.sesion}.jsonl` || t.includes(`${path.sep}${r.sesion}${path.sep}subagents${path.sep}`);
+    if (!proyectos || !tReal || !tReal.startsWith(proyectos + path.sep) || !suya) return false;
+    // la llamada, con su hora dentro del comando: una llamada vieja y real no respalda un registro nuevo
+    const fd = fs.openSync(tReal, 'r');
+    let texto;
+    try {
+      const tam = fs.fstatSync(fd).size;
+      const largo = Math.min(tam, TOPE_DE_LA_CONVERSACION);
+      const buf = Buffer.alloc(largo);
+      fs.readSync(fd, buf, 0, largo, tam - largo);
+      texto = buf.toString('utf8');
+    } finally { fs.closeSync(fd); }
+    return texto.split('\n').some((linea) => {
+      if (!linea.includes(r.id)) return false;
+      let o;
+      try { o = JSON.parse(linea); } catch (_) { return false; }
+      const t = Date.parse(o && o.timestamp);
+      if (!Number.isFinite(t) || t < desde || t > hasta) return false;
+      const contenido = o.message && Array.isArray(o.message.content) ? o.message.content : [];
+      return contenido.some((c) => c && c.type === 'tool_use' && c.id === r.id && c.name === r.tool && c.input
+        && [c.input.file_path, c.input.notebook_path].some((x) => typeof x === 'string' && rutaReal(x) === real));
+    });
+  } catch (_) { return false; }
+}
+
+/**
+ * ¿Todo lo que cambió en `d` mientras corría el comando lo hicieron ediciones de OTRAS sesiones? Lo dicen los registros
+ * de inicio y fin de cada Edit o Write (los anota este gancho en cualquier sesión, con la huella del archivo antes y
+ * después): las de otras sesiones sobre ese archivo, empezadas y terminadas dentro del comando, en cadena — la primera
+ * parte de lo que tenía la foto, cada una parte de lo que dejó la anterior y la última deja lo que hay — y cada una con
+ * su llamada en la conversación de su sesión. Si el comando escribió en el medio, la cadena se corta y cuenta. Sin
+ * registros (un comando de más de diez minutos ya no los tiene), sin huellas o sin la llamada: no, y el renglón queda.
+ */
+function escritoPorOtraSesion(stateDir, input, foto, d, ahora = Date.now()) { // stable-data: el fin de la ventana del comando
+  const real = rutaReal(d.abs);
+  const propia = input.session_id || null;
+  let nombres = [];
+  try { nombres = fs.readdirSync(dirEnCurso(stateDir)).filter((n) => n.endsWith('.json')); } catch (_) { return false; }
+  const ediciones = [];
+  for (const n of nombres) {
+    let r;
+    try { r = JSON.parse(fs.readFileSync(path.join(dirEnCurso(stateDir), n), 'utf8')); } catch (_) { continue; }
+    if (!r || !HERRAMIENTAS_QUE_EDITAN.includes(r.tool) || !r.sesion || r.sesion === propia || typeof r.id !== 'string') continue;
+    if (!r.antes || !r.despues || !(real in r.antes) || !(real in r.despues)) continue;
+    if (!(r.inicio >= foto.at) || !(typeof r.fin === 'number' && r.fin <= ahora)) continue;
+    ediciones.push(r);
+  }
+  if (!ediciones.length) return false;
+  ediciones.sort((a, b) => a.inicio - b.inicio);
+  // dos ediciones que se pisan en el tiempo no dan una cadena clara
+  for (let k = 1; k < ediciones.length; k++) if (ediciones[k].inicio < ediciones[k - 1].fin) return false;
+  const deLaFoto = foto.files && foto.files[d.abs];
+  let previa = deLaFoto ? deLaFoto.sha : null;
+  if (deLaFoto && !deLaFoto.sha) return false;
+  for (const r of ediciones) {
+    if (r.antes[real] !== previa || typeof r.despues[real] !== 'string' || r.despues[real].length !== 64) return false;
+    previa = r.despues[real];
+  }
+  const ahoraHay = huellasDe([d.abs])[real];
+  if (ahoraHay !== previa) return false;
+  return ediciones.every((r) => llamadaEnSuConversacion(r, real, foto.at, ahora));
+}
+
 /**
  * Separa las diferencias: las que escribió un Edit o un Write de la misma sesión sobre ese archivo mientras corría el
  * comando no cuentan; las dudosas no se deshacen y se avisan: con otra sesión viva en el repo desde antes del comando
@@ -516,10 +805,13 @@ function separar(foto, diferencias, input, stateDir) {
   const ahora = Object.keys(antes).length ? sesionesVivas(Object.keys(antes), input) : {};
   const deshacer = [];
   const dudosas = [];
+  const ajenas = [];
   for (const d of diferencias) {
     // una edición pedida en el mismo mensaje basta para esta excepción, aunque todavía no haya corrido: el comando pudo
     // escribir con su id. No se deshace, pero se anota y se avisa
     if (editados.has(rutaReal(d.abs))) { dudosas.push({ ...d, porque: 'una edición de esta sesión sobre ese archivo corría a la vez' }); continue; }
+    // lo que dejó una edición de otra sesión mientras corría el comando no es del comando: queda anotado aparte
+    if ((d.kind === 'story' || d.kind === 'md') && escritoPorOtraSesion(stateDir, input, foto, d)) { ajenas.push(d); continue; }
     if (d.kind === 'marker' && !marcadorPropio(d.abs) && marcadorVivo(stateDir, d)) { dudosas.push({ ...d, porque: 'es el marcador de otra sesión, que puede haber cerrado su ejecución' }); continue; }
     if (nombradosPorMarker.has(rutaReal(d.abs)) || (d.kind === 'marker' && juntas.some((r) => r.reconocido))) { dudosas.push({ ...d, porque: 'mientras corría, otro comando de esta sesión corría el del orquestador (marker.js) sobre ese archivo' }); continue; }
     const raiz = foto.roots.find((r) => d.abs.startsWith(r + path.sep));
@@ -527,7 +819,7 @@ function separar(foto, diferencias, input, stateDir) {
     if (otras.length) { dudosas.push({ ...d, porque: `otra sesión trabaja en el mismo repo (${otras.map((s) => s.slice(0, 8)).join(', ')})` }); continue; }
     deshacer.push(d);
   }
-  return { deshacer, dudosas };
+  return { deshacer, dudosas, ajenas };
 }
 
 function mensaje(hechas, fallas, mezclado) {
@@ -650,7 +942,10 @@ function despues(input, stateDir) {
   if (!diferencias.length) return;
   const comando = String((input.tool_input || {}).command || '');
   const cwd = input.cwd || process.cwd();
-  const prog = programas(comando, cwd, { powershell: input.tool_name === 'PowerShell' });
+  // lo que se mira: los repos de la foto y la carpeta del estado, por su ruta y por su ruta real
+  const zonas = [...foto.roots, stateDir].flatMap((r) => [r, realOrNull(r)]).filter(Boolean);
+  const protegido = (abs) => zonas.some((z) => adentroDe(abs, z));
+  const prog = programas(comando, cwd, { powershell: input.tool_name === 'PowerShell', protegido });
   if (prog.todosReconocidos) return;
   // una copia de trabajo que desapareció entera (movida a la Papelera, borrada) no se restaura: se anota. Restaurar la
   // haría nacer de nuevo, con sus historias y constancias, donde ya no tiene que estar
@@ -671,8 +966,8 @@ function despues(input, stateDir) {
     diferencias = diferencias.filter((d) => !deGit.has(d));
     if (!diferencias.length) return;
   }
-  const { deshacer, dudosas } = separar(foto, diferencias, input, stateDir);
-  if (!deshacer.length && !dudosas.length) return;
+  const { deshacer, dudosas, ajenas } = separar(foto, diferencias, input, stateDir);
+  if (!deshacer.length && !dudosas.length && !ajenas.length) return;
   const ts = new Date().toISOString(); // stable-data: la hora del renglón del registro
   const programa = comando.replace(/\s+/g, ' ').slice(0, 160);
   // la forma del comando, para medir en el modo que anota qué deshacería y por qué: git solo, git con otro programa, un
@@ -684,6 +979,8 @@ function despues(input, stateDir) {
   const renglon = (name, status, d) => ({ ts, name, status, modo: m, forma, id: input.tool_use_id || null, sesion: input.session_id || null,
     archivo: d.abs, kind: d.kind, que: d.que, deshacer: d.deshacer, programas: prog.nombres, programa,
     ...(igualesAHead ? { igualAHead: igualesAHead.has(d.abs) } : {}), ...(d.porque ? { porque: d.porque } : {}) });
+  // lo de otra sesión no se deshace en ningún modo: queda el renglón, y con el deshacer prendido, el aviso
+  for (const d of ajenas) anotarEnGates(stateDir, renglon('escritura-de-otra-sesion', 'kept', d));
   if (m === 'anota') {
     // compara y anota: no deshace, no frena y no le dice nada al agente
     for (const d of deshacer) anotarEnGates(stateDir, renglon('escritura-vista-despues', 'would-undo', d));
@@ -700,6 +997,8 @@ function despues(input, stateDir) {
   if (hechas.length || fallas.length) partes.push(mensaje(hechas, fallas, prog.algunoReconocido));
   if (fallas.length) partes.push(`${frenada}\n${COMO_SE_LIBERA(input.session_id)}`);
   if (dudosas.length) partes.push(mensajeDudosas(dudosas));
+  if (ajenas.length) partes.push(['ℹ️ tycon-pipeline — mientras corría el comando, otra sesión editó (y no lo deshice):',
+    ...ajenas.map((d) => `  · ${d.abs.replace(os.homedir(), '~')}`)].join('\n'));
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: partes.join('\n\n') } }) + '\n');
 }
 
@@ -720,8 +1019,12 @@ function main() {
     const ti = input.tool_input || {};
     if (HERRAMIENTAS_QUE_EDITAN.includes(input.tool_name)) {
       // un Edit o un Write a la vez que un comando: lo que escriben no lo deshace la mirada del comando
-      if (input.hook_event_name === 'PreToolUse') anotarInicio(stateDir, input, { archivos: [ti.file_path, ti.notebook_path].filter(Boolean) });
-      else if (EVENTOS_DE_DESPUES.includes(input.hook_event_name)) anotarFin(stateDir, input);
+      // con la huella del archivo antes y después y la conversación de la sesión: la mirada de un comando de OTRA sesión
+      // descuenta lo que dejó esta edición (escritoPorOtraSesion)
+      const archivos = [ti.file_path, ti.notebook_path].filter(Boolean);
+      if (input.hook_event_name === 'PreToolUse') anotarInicio(stateDir, input, { archivos, antes: huellasDe(archivos), transcript: input.transcript_path || null });
+      // una edición que falló no deja huella de después: lo que haya ahí no es suyo
+      else if (EVENTOS_DE_DESPUES.includes(input.hook_event_name)) anotarFin(stateDir, input, input.hook_event_name === 'PostToolUse' ? { despues: huellasDe(archivos) } : {});
       return;
     }
     // un comando de consola llega con el nombre de la herramienta que lo corre (Bash, PowerShell, Monitor…): se mira por

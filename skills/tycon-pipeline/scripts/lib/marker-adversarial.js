@@ -40,6 +40,15 @@ function congelarPase(marker, etiqueta, quien) {
   const ft = require('./frozen-tree.js');
   // el pase mira también el código de los repos hermanos: se sellan con los de la vuelta
   const rutas = ft.reposDelPase({ story: resolveStoryPath(marker.storyPath, marker) || marker.storyPath, repo: marker.repoPath });
+  // los controles del commit, en seco y antes de sellar (lib/commit-checks-first.js): si frenan, el pase no se lanza
+  const antes = rutas.error || !rutas.repos.length ? { ok: true } : require('./commit-checks-first.js').antesDeRevisar({
+    repos: rutas.repos, stateDir: STATE_DIR, sid: estado.SID, quien: 'el pase adversarial', story: resolveStoryPath(marker.storyPath, marker) || marker.storyPath || null,
+  });
+  if (antes.error) {
+    appendLog('gates.log', { name: 'commit-checks-first', status: 'blocked', quien, motivo: antes.error.slice(0, 600) });
+    console.error(`marker.js ${quien} BLOQUEADO — ${antes.error}. No se anotó nada.`);
+    process.exit(2);
+  }
   const congelada = rutas.error ? rutas
     : rutas.repos.length ? ft.sealAndFreeze({ stateDir: STATE_DIR, sid: estado.SID, etiqueta, repos: rutas.repos, tipo: 'pase', story: marker.storyId || null })
       : { repos: [] };
@@ -68,7 +77,10 @@ function cmdFreezeAdversarial() {
   // repo sin base sale igual, con el motivo: si tiene código en el diff, el paso no lanza el pase
   const ft = require('./frozen-tree.js');
   const repos = Object.keys(sellos).map((repo) => ({ repo, sello: sellos[repo], copia: copias[repo], ...ft.baseDelPase(repo) }));
-  process.stdout.write(JSON.stringify({ sellos, copias, repos }, null, 2) + '\n');
+  // `laboratorio`: la herramienta con la que los cazadores arman su repo de prueba y corren sus pruebas (hunter-lab.js).
+  // Va a los args del pase tal cual: sin ella, el cazador arma el laboratorio a mano y los frenos de la sesión lo frenan
+  const laboratorio = path.join(SCRIPTS_DIR, 'hunter-lab.js').replace(/\\/g, '/');
+  process.stdout.write(JSON.stringify({ sellos, copias, repos, laboratorio }, null, 2) + '\n');
 }
 
 function cmdMarkAdversarialLaunched(runId, stepRaw) {
@@ -613,6 +625,16 @@ function cmdMarkAdversarialResult(countRaw) {
     writeMarker(corrida);
     // Un pase que corrió y midió: si la ejecución no tiene un salteo firmado, el registro de autoría no puede decirlo.
     if (tipo === '5b' && corrida.deepReviewDone && !require('./adversarial-skip.js').firmasDelSalteo(corrida).length) quitarSalteoDelRegistro(corrida);
+  }
+  // un pase con lentes medidas y otras sin medir se completa repitiendo sólo las que faltan, no el pase entero
+  if (medicion && !medicion.medido && medicion.ruta && Array.isArray(medicion.lentes_sin_medir) && medicion.lentes_sin_medir.length
+    && medicion.lentes_sin_medir.length < require('./adversarial-verdict.js').LENTES_DEL_PASE.length) {
+    const dir = path.dirname(medicion.ruta);
+    const verdict = homeCommand(pipelineRel('scripts/lib/adversarial-verdict.js'));
+    console.error(`ℹ️  marker.js mark-adversarial-result: quedaron sin medir ${medicion.lentes_sin_medir.join(', ')}. No relances el pase entero: corré el mismo pase, sin relanzarlo, con`);
+    console.error(`    solo_lentes: ${JSON.stringify(medicion.lentes_sin_medir)} en sus args (los mismos sellos y copias) y su resultado en ${path.join(dir, 'repeticion-del-pase.json')}; después`);
+    console.error(`    ${verdict} juntar ${medicion.ruta} ${path.join(dir, 'repeticion-del-pase.json')} --out ${medicion.ruta}`);
+    console.error('    y volvé a anotar el resultado con este mismo comando.');
   }
   process.stdout.write(JSON.stringify({ storyId, ...pase }, null, 2) + '\n');
 }
