@@ -28,7 +28,8 @@
  *      si sale rojo queda como hallazgo.
  *  12. el comando de la firma de un cambio de control que imprime `run-base-controls.sh pending`, con el guion en una
  *      carpeta con espacio y apóstrofo: lleva la ruta completa con barras `/` (`/c/…` o `C:/…`) y corre en Git Bash desde
- *      otra carpeta (con `classify`, que no firma nada).
+ *      otra carpeta (con `classify`, que no firma nada). En Windows entra por node, con la entrada que está al lado del
+ *      guion: es la forma que el click firma desde una pestaña.
  * Si la ventana ni siquiera arranca el comando en este agente, el paso 2 lo dice como hallazgo (no se probó la espera).
  *
  * Fuera de Windows no mide nada (no medido). Uso: node scripts/tests/windows/waiver-probe.js --lab <laboratorio> --out <carpeta del reporte>
@@ -42,6 +43,7 @@ const SKILLS = path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline'
 const MARKER = path.join(SKILLS, 'marker.js');
 const LIB = path.join(SKILLS, 'lib', 'runtime-waiver.js');
 const CONTROLES = path.join(__dirname, '..', '..', 'ci', 'run-base-controls.sh');
+const ENTRADA_DE_NODE = 'run-base-controls-window.js';
 const say = (s) => process.stdout.write(`${s}\n`);
 
 /** Una story de juguete con un AC declarado imposible de verificar corriendo: lo que el waiver firmaría. */
@@ -195,14 +197,21 @@ function comandoDeControles({ dir, env, rec }) {
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'base'); git('checkout', '-q', '-b', 'pedido');
   fs.writeFileSync(path.join(repo, 'scripts', 'ci', 'toy-rules.json'), '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }\n');
   git('commit', '-qam', 'afloja');
+  // el guion y su entrada de node, que vive a su lado: en Windows el comando de la firma entra por ella
   fs.copyFileSync(CONTROLES, copia);
+  fs.copyFileSync(path.join(path.dirname(CONTROLES), ENTRADA_DE_NODE), path.join(path.dirname(copia), ENTRADA_DE_NODE));
   const p = L.run(bash, [copia, 'pending', '--root', repo, '--base', 'main', '--range', 'main...pedido'], { env, cwd: path.dirname(path.dirname(path.dirname(copia))), timeoutMs: 180000 });
   const salida = `${p.stdout || ''}${p.stderr || ''}`;
   const linea = (salida.split(/\r?\n/).find((l) => l.startsWith('la firma, desde la sesión')) || '').replace(/^[^:]*\): /, '');
-  // la ruta tal cual, sin el escape del apóstrofo de las comillas simples ('\'')
-  const ruta = ((/^bash '((?:[^']|'\\'')*)' approve /.exec(linea) || [])[1] || '').replace(/'\\''/g, "'") || null;
-  const fact = { pending: p.exit, ruta };
+  // la ruta tal cual, sin el escape del apóstrofo de las comillas simples ('\''); delante, `node` en Windows y `bash` fuera
+  const forma = /^(bash|node) '((?:[^']|'\\'')*)' approve /.exec(linea);
+  const ruta = forma ? forma[2].replace(/'\\''/g, "'") || null : null;
+  const fact = { pending: p.exit, ruta, lanzador: forma ? forma[1] : null };
   if (!ruta) { rec.fact('control_change_command', fact); rec.finding('waiver:control-change-command-not-printed', 'waiver', `pending no imprimió el comando con la ruta entre comillas (salida ${p.exit}): ${salida.slice(0, 300)}`); return; }
+  // en Windows la firma desde una pestaña entra por node: con bash el click no se puede comprobar
+  if (process.platform === 'win32' && (forma[1] !== 'node' || path.basename(ruta) !== ENTRADA_DE_NODE)) {
+    rec.finding('waiver:control-change-command-not-node', 'waiver', `en Windows el comando de la firma entra por node y la entrada del guion, y pending dio: ${linea.slice(0, 200)}`);
+  }
   if (ruta.includes('\\')) rec.finding('waiver:control-change-command-backslash', 'waiver', `la ruta del guion trae barras invertidas: ${ruta}`);
   if (!/^(\/[a-z]\/|[A-Za-z]:\/)/.test(ruta)) rec.finding('waiver:control-change-command-unexpected-form', 'waiver', `la ruta del guion no empieza con /c/ ni con C:/: ${ruta}`);
   // el comando va en un archivo: así le llega a bash con sus comillas tal cual, como lo pega una persona

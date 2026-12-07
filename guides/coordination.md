@@ -1095,7 +1095,9 @@ aparte para `save --from` va fuera de la carpeta de estado. Si algo lo cambió s
   `estado` y el motivo va a «No se pudo leer». `repo` es el nombre de un repo de una ejecución de esta máquina o de los que
   declara `team-repos.json`. `estado` vale sólo cuando no hay de dónde sacarlo.
 - `meta`: `actualizado` y `teToca` (lo que le toca al dueño, una línea cada cosa). «Te toca» sale de las firmas, de
-  las preguntas abiertas y de esta lista: las notas no se leen, así que lo que le toca al dueño va acá. `meta.resumen` se
+  las preguntas abiertas, de las filas en `firma` y de esta lista: las notas no se leen, así que lo que le toca al dueño
+  va acá. Una fila en `firma` entra sola, con su número y su título, en la oficina local y en el sitio; no hace falta
+  copiarla en esta lista, y si una línea ya la nombra por su número, no se repite. `meta.resumen` se
   ignora, como `tablas`: la línea de arriba del kanban se arma sola de las tarjetas («Sale primero: T-52 … · 19:30 · Tu
   firma: 2 · Trabado: 1 · Tablero escrito a las 16:29», o «Nada con hora en curso»).
 - Una línea de `teToca` vence a las 24 horas: deja de mostrarse y la oficina dice cuántas vencieron en la franja del
@@ -1226,7 +1228,9 @@ manda: va a «Otro proyecto». Tampoco el que nombra a una persona de la lista p
 modelo, el tema sale de los títulos de los pedidos recientes, y la tabla lo dice. El gasto tiene un tope por día; `node
 scripts/tools/office/topics.js --report` dice cuánto va.
 
-Si un tema quedó mal, se corrige con `tema` en la fila del tablero: gana sobre el modelo. Una fila no puede escribir la línea
+Las filas del tablero del sitio también se clasifican: la oficina las manda al modelo y su tema viaja con la foto, por
+el número, la historia o el pedido de la fila (nunca por su título), y el sitio, que no tiene modelo, agrupa con eso. Si un
+tema quedó mal, se corrige con `tema` en la fila del tablero: gana sobre el modelo. Una fila no puede escribir la línea
 de estado. Una fila abierta que nombra en `quien` a una sesión viva, y es la única que la nombra, recuerda el pedido de su
 rama: cuando entra, pasa a «Terminados» con su hora, aunque la sesión ya esté cerrada.
 

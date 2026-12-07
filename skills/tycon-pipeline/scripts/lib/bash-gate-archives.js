@@ -67,13 +67,68 @@ function carpetaDeMktemp(cmd, palabra) {
 
 // El guion de las firmas de control de una copia (el del instalado no se lee): una constancia la escribe sólo el
 // instalado (T-469). Con un comando que nombra una constancia, el motivo dice esa causa y la ruta del instalado, no lo que
-// el lector encuentre en el texto del guion (sus comentarios citan `bash <(git show …)`). null si no es el caso.
+// el lector encuentre en el texto del guion (sus comentarios citan `bash <(git show …)`). Vale igual para la entrada de
+// node de ese guion, que corre su mismo programa (la forma con que la firma se pide en Windows). null si no es el caso.
+const GUION_DE_CONTROL = 'run-base-controls.sh';
+const ENTRADA_DE_CONTROL = 'run-base-controls-window.js';
 function firmaConGuionDeCopia(archivo, cmd, instalados) {
-  if (path.basename(archivo) !== 'run-base-controls.sh' || !/control-changes|gates\.log|exemptions\.jsonl/i.test(String(cmd))) return null;
-  const raiz = (instalados || []).find((r) => r && fs.existsSync(path.join(r, 'scripts', 'ci', 'run-base-controls.sh')));
+  const nombre = path.basename(archivo);
+  if (![GUION_DE_CONTROL, ENTRADA_DE_CONTROL].includes(nombre) || !/control-changes|gates\.log|exemptions\.jsonl/i.test(String(cmd))) return null;
+  const raiz = (instalados || []).find((r) => r && fs.existsSync(path.join(r, 'scripts', 'ci', nombre)));
+  const lanzador = nombre === ENTRADA_DE_CONTROL ? 'node' : 'bash';
   return raiz
-    ? `${archivo} (es el guion de una copia, no el del arnés instalado: la firma va con bash '${path.join(raiz, 'scripts', 'ci', 'run-base-controls.sh')}', el mismo comando con esa ruta)`
+    ? `${archivo} (es el guion de una copia, no el del arnés instalado: la firma va con ${lanzador} '${path.join(raiz, 'scripts', 'ci', nombre)}', el mismo comando con esa ruta)`
     : `${archivo} (es el guion de una copia y esta máquina no tiene el arnés instalado: la firma va con el guion de una instalación)`;
 }
 
-module.exports = { firmaConGuionDeCopia, dejaConstancia, estaEnOtraCarpeta, carpetaDeMktemp };
+/**
+ * La entrada de node del guion de las firmas de control que nombra `archivo`, fuera del árbol instalado del arnés, con
+ * su nombre escrito como el del arnés; null si no es la entrada o si es la del instalado. El nombre se compara sin
+ * mayúsculas y sin `.js`, como lo encuentran node y un disco que no distingue mayúsculas. La del instalado es la que
+ * firma; la de una copia corre el programa de esa copia.
+ */
+function entradaDeControlDeCopia(archivo, instalados) {
+  const nombre = path.basename(String(archivo)).toLowerCase();
+  const sinJs = ENTRADA_DE_CONTROL.replace(/\.js$/, '');
+  if (nombre !== ENTRADA_DE_CONTROL && nombre !== sinJs) return null;
+  let real;
+  try { real = fs.realpathSync.native(nombre === sinJs && !fs.existsSync(archivo) ? `${archivo}.js` : archivo); } catch (_) { return null; }
+  if ((instalados || []).some((r) => r && (real === r || real.startsWith(`${String(r).replace(/[\\/]+$/, '')}${path.sep}`)))) return null;
+  return path.join(path.dirname(real), ENTRADA_DE_CONTROL);
+}
+
+/**
+ * La entrada de node del guion de las firmas de control que el comando corre desde una copia (`node <ruta> approve …`,
+ * también anidado), mirada desde cada carpeta de `bases`: lo que frena, con la misma causa que el guion de bash de una
+ * copia (`firmaConGuionDeCopia`). Vacío si el comando no la corre, si es la del instalado o si no nombra una constancia.
+ * Los lectores del comando se cargan acá: los módulos que los traen no cargan éste.
+ */
+function entradasDeNodeDeCopia(cmd, bases, instalados) {
+  if (!/run-base-controls-window/i.test(String(cmd))) return [];
+  const { palabras } = require('./bash-gate-words.js');
+  const { nombreDeComando, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
+  const { tramos } = require('./bash-gate-targets.js');
+  const { anidadosHasta } = require('./bash-gate-commands.js');
+  const { expandirRuta } = require('./command-vars.js');
+  const fuera = [];
+  for (const tramo of [String(cmd), ...anidadosHasta(cmd).leidos].flatMap((t) => tramos(t))) {
+    const words = palabras(sinPalabrasDelShell(String(tramo))).filter((w) => w !== '');
+    if (!/^(?:node|nodejs)$/.test(nombreDeComando(words[0]))) continue;
+    const entrada = words.slice(1).find((w) => !w.startsWith('-'));
+    if (!entrada) continue;
+    for (const b of new Set(bases)) {
+      const archivo = resolveTarget(expandirRuta(cmd, entrada).valor, b, process.platform, { homeVariable: true });
+      const deControl = entradaDeControlDeCopia(archivo, instalados);
+      const deCopia = deControl ? firmaConGuionDeCopia(deControl, cmd, instalados) : null;
+      if (deCopia) { fuera.push(deCopia); break; }
+    }
+  }
+  return fuera;
+}
+
+/** ¿`g` es un guion que no se lee entero y nombra una constancia (o no se pudo leer nada de él)? */
+function grandeQueNombraConstancia(g) {
+  return g.grande && (!g.texto || /control-changes|exemptions|runtime-waivers|approvals\.jsonl|adversarial-skips|pending-approvals/i.test(g.texto));
+}
+
+module.exports = { firmaConGuionDeCopia, entradasDeNodeDeCopia, grandeQueNombraConstancia, dejaConstancia, estaEnOtraCarpeta, carpetaDeMktemp };

@@ -3383,6 +3383,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/coordination-launch-env.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/signed-record-folders.test.js",
       "requiere": []
     },
@@ -4282,6 +4287,12 @@
       "__nota": "story 8.319: en Windows el freno y la lista de firmas del dueño ofrecen sólo la vía de firma que anda en esa consola; el comando de la terminal se pega tal cual; adhoc set con --repo; el «aprobado» encolado vale.",
       "raiz": "arnes",
       "ruta": "tests/windows-signature-routes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "en Windows la firma de un cambio de controles sale con un click desde la pestaña: entra por la entrada de node del guion, que la consola lanza directo (la cadena de tres niveles medida). `pending` da ese comando, el freno da su cuadro y el guion lo comprueba; siguen negados el guion de bash por la pestaña, la entrada de una copia, otros argumentos, la consola PowerShell y, en Mac y Linux, la entrada de node. Árboles de procesos inventados con la forma medida, casa y repo de juguete con mkdtemp; unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-control-signature.test.js",
       "requiere": []
     },
     {
