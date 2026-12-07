@@ -37,11 +37,11 @@ const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path
 
 // la compilación del repo y la configuración del arnés (donde se declaran los controles locales y sus paquetes): tocarlas
 // apagaría el control en rojo en vez de arreglarlo
-// de las plataformas del arnés (Azure DevOps, GitHub y GitLab), con sus plantillas: los `.yml` de `templates/` en la raíz
+// de las plataformas del arnés (Azure DevOps, GitHub y GitLab), con sus plantillas: los `.yml` de `templates/` (y sus subcarpetas) en la raíz
 // o en `ci/` o `build/`, una carpeta `.azure-pipelines/`, `azure-pipelines/` o `.pipelines/` que los pipelines incluyen, y
 // lo que incluye `.gitlab/`. Un `templates/` más adentro (los de un chart de Helm) no es de la compilación
 const DE_LA_COMPILACION = [/^\.tycon\//i, /^\.github\/(?:workflows|actions)\//i, /(?:^|\/)azure-pipelines[^/]*\.ya?ml$/i, /^pipelines\/.*\.ya?ml$/i, /(?:^|\/)\.gitlab-ci\.ya?ml$/i,
-  /(?:^|\/)\.?azure-pipelines\//i, /^\.pipelines\//i, /^(?:(?:ci|build)\/)?templates\/[^/]*\.ya?ml$/i, /^\.gitlab\//i];
+  /(?:^|\/)\.?azure-pipelines\//i, /^\.pipelines\//i, /^(?:(?:ci|build)\/)?templates\/(?:.*\/)?[^/]*\.ya?ml$/i, /^\.gitlab\//i];
 
 // los arreglos por este carril que admite un pedido (D19: fijo, no se configura)
 const TOPE_ARREGLOS = 2;
@@ -101,13 +101,15 @@ function topesDelPedido(stateDir, repo, pedido, rels, tope) {
 
 /**
  * Los resultados de las esperas de la compilación de la sesión: la de la corrida (`<sesión>-resultado.json`), la del
- * camino corto común (`<sesión>-adhoc-resultado.json`) y la de después de empujar el arreglo de un rojo
- * (`<sesión>-ci-red-resultado.json`), cada una en su archivo para que una no pise el rojo de otra. `{ resultados }` con
- * al menos uno, o `{ problema }`.
+ * camino corto común (`<sesión>-adhoc-resultado.json`) y las de después de empujar el arreglo de un rojo, una por pedido
+ * (`<sesión>-ci-red-<pedido>-resultado.json`), cada una en su archivo para que una no pise el rojo de otra.
+ * `{ resultados }` con al menos uno, o `{ problema }`.
  */
 function resultadosDeLaSesion(stateDir, sesion) {
   const resultados = [];
-  for (const nombre of [`${sesion}-resultado.json`, `${sesion}-adhoc-resultado.json`, `${sesion}-ci-red-resultado.json`]) {
+  let delArreglo = [];
+  try { delArreglo = fs.readdirSync(path.join(stateDir, 'pr-build-wait')).filter((f) => f.startsWith(`${sesion}-ci-red-`) && f.endsWith('-resultado.json')).sort(); } catch (_) { /* sin carpeta: no hay ninguna */ }
+  for (const nombre of [`${sesion}-resultado.json`, `${sesion}-adhoc-resultado.json`, ...delArreglo]) {
     try { resultados.push(JSON.parse(fs.readFileSync(path.join(stateDir, 'pr-build-wait', nombre), 'utf8'))); } catch (e) {
       if (e.code !== 'ENOENT') return { problema: `no pude leer la espera de la compilación de esta sesión (${e.message})` };
     }

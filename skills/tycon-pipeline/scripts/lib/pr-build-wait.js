@@ -18,7 +18,7 @@
  *
  * El resultado queda además en `<estado>/pr-build-wait/<sesión>-resultado.json` y en `gates.log` (`pr-build`). La espera
  * del camino corto común (`origen: 'adhoc'`) lo deja en `<sesión>-adhoc-resultado.json`, y la del arreglo de un rojo
- * después de empujar (`closeAdhoc`), en `<sesión>-ci-red-resultado.json`: ninguna pisa el rojo de otra, que el arreglo de
+ * después de empujar (`closeAdhoc`), en `<sesión>-ci-red-<pedido>-resultado.json`: ninguna pisa el rojo de otra, que el arreglo de
  * la CI en rojo sigue pudiendo abrir.
  *
  *   node pr-build-wait.js --file <lista>   la lista que escribe el cierre: { session, storyId, pedidos: [{ repo, nombre, numero, rama }] }
@@ -121,6 +121,14 @@ function lectorReal({ env = process.env } = {}) {
     if (!repo) return { ok: false, reason: 'sin_plataforma', detail: `${p.nombre}: su remoto no es de una plataforma conocida` };
     return platform.run('ci.read', { pullRequest: p.numero, commit: p.commit, ...(p.rama ? { branch: p.rama } : {}), deadlineMs: Date.now() + 120000 }, { env, repo, tree: RAIZ });
   };
+}
+
+/**
+ * Cómo se distingue el archivo del resultado de una lista de `--file`: la espera de después de empujar el arreglo de un
+ * rojo (`closeAdhoc`) deja uno por pedido (`ci-red-<número>`); la de la corrida, el de siempre (null).
+ */
+function sufijoDeLaLista(lista) {
+  return lista && lista.closeAdhoc ? `ci-red-${Number(((lista.pedidos || [])[0] || {}).numero) || 0}` : null;
 }
 
 /** Deja el resultado en el estado, en `gates.log` y en los canales de la sesión. Nunca tira. */
@@ -243,7 +251,7 @@ async function main(argv) {
   // el del pedido; no se da por listo
   const movida = lista.closeAdhoc && resultado.estado === 'listos' ? puntaMovida(lista) : null;
   const final = movida ? { estado: 'no-medido', pedidos: resultado.pedidos.map((p) => ({ ...p, veredicto: 'no-medido', motivo: movida })) } : resultado;
-  process.stdout.write(`${avisar({ stateDir: stateDir(), session: lista.session, storyId: lista.storyId, resultado: final, sufijo: lista.closeAdhoc ? 'ci-red' : null })}\n`);
+  process.stdout.write(`${avisar({ stateDir: stateDir(), session: lista.session, storyId: lista.storyId, resultado: final, sufijo: sufijoDeLaLista(lista) })}\n`);
   // el arreglo de un rojo de CI (marker.js adhoc ci-wait): con verde se cierra, como lo cerraría la sesión
   if (lista.closeAdhoc && final.estado === 'listos') cerrarArreglo(lista.session, { pedido: (lista.pedidos[0] || {}).numero, stateDir: stateDir() });
   return final.estado === 'listos' ? 0 : 1;
@@ -259,4 +267,4 @@ function puntaMovida(lista) {
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { process.stderr.write(`pr-build-wait: ${e.message}\n`); process.exit(2); });
 
-module.exports = { esperar, texto, avisar, etapaQueFallo, lectorReal, cerrarArreglo, puntaMovida, main, esperarRamas };
+module.exports = { esperar, texto, avisar, etapaQueFallo, lectorReal, cerrarArreglo, puntaMovida, main, esperarRamas, sufijoDeLaLista };

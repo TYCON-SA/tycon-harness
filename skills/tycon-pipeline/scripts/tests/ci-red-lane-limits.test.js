@@ -340,11 +340,21 @@ test('CiRedLane_EsperaDelCaminoCorto_NoPisaElRojo (T13) @story-9.2 @ac-7', async
   await espera.esperarRamas({ lista: { session: 's9', ramas: [{ repo: m.repo, nombre: 'backend', rama: 'story/9.2' }] }, stateDir: m.state, listar: listar17, leer: rojo, puntaDe: () => ({ sha: m.commit }), topeMs: 1000, esperaMs: 2000, cadaMs: 1, notificar: false });
   const delCamino = abrir(m, ['src/a.js'], { sesion: 's9' });
   assert.ok(delCamino.ciRojo, `el rojo del camino corto abre: ${delCamino.problema}`);
-  // la espera de después de empujar el arreglo deja su propio archivo: no pisa el rojo de la corrida
+  // la espera de después de empujar el arreglo (`closeAdhoc`) deja un archivo por pedido: no pisa el rojo de la corrida
+  // ni el de otro arreglo
+  assert.strictEqual(espera.sufijoDeLaLista({ closeAdhoc: true, pedidos: [{ numero: 20 }] }), 'ci-red-20');
+  assert.strictEqual(espera.sufijoDeLaLista({ pedidos: [{ numero: 17 }] }), null, 'la de la corrida, el archivo de siempre');
   const antes = fs.readFileSync(path.join(m.state, 'pr-build-wait', 's1-resultado.json'), 'utf8');
-  espera.avisar({ stateDir: m.state, session: 's1', storyId: '9.2', resultado: { estado: 'listos', pedidos: [{ repo: m.repo, nombre: 'backend', numero: 20, veredicto: 'verde' }] }, sufijo: 'ci-red', notificar: false });
+  const enRojo = (numero) => ({ estado: 'rojo', pedidos: [{ repo: m.repo, nombre: 'backend', numero, rama: 'story/9.2', commit: m.commit, veredicto: 'rojo', etapa: 'CI · Build' }] });
+  espera.avisar({ stateDir: m.state, session: 's1', storyId: '9.2', resultado: enRojo(20), sufijo: espera.sufijoDeLaLista({ closeAdhoc: true, pedidos: [{ numero: 20 }] }), notificar: false });
+  espera.avisar({ stateDir: m.state, session: 's1', storyId: '9.2', resultado: enRojo(21), sufijo: espera.sufijoDeLaLista({ closeAdhoc: true, pedidos: [{ numero: 21 }] }), notificar: false });
   assert.strictEqual(fs.readFileSync(path.join(m.state, 'pr-build-wait', 's1-resultado.json'), 'utf8'), antes);
-  assert.ok(fs.existsSync(path.join(m.state, 'pr-build-wait', 's1-ci-red-resultado.json')));
+  // el arreglo lee los rojos de las esperas de después de empujar: el segundo intento de cada pedido abre
+  for (const numero of [20, 21]) {
+    const r = abrir(m, ['src/a.js'], { pedido: numero });
+    assert.ok(r.ciRojo, `#${numero}: ${r.problema}`);
+  }
+  assert.ok(abrir(m, ['src/a.js']).ciRojo, 'y el rojo de la corrida sigue');
 });
 
 // 🔴 Falla con: elegir entre dos esperas que vieron el mismo pedido sin mirar qué leyó cada una: una espera más nueva que
@@ -365,7 +375,8 @@ test('CiRedLane_MismoPedidoEnDosEsperas_LaLecturaFirmeYNueva (T17) @story-9.2 @a
 //    (`.gitlab/`) se podían editar por el arreglo de un rojo, que apagaría el control en vez de arreglarlo.
 test('CiRedLane_PlantillasDeLaCompilacion_NoAbre (T14) @story-9.2 @ac-1', (t) => {
   const m = mundo(t);
-  for (const rel of ['.azure-pipelines/ci.yml', 'azure-pipelines/steps.yml', '.pipelines/ci.yml', 'templates/build.yml', 'ci/templates/steps.yaml', '.gitlab/ci/test.yml']) {
+  for (const rel of ['.azure-pipelines/ci.yml', 'azure-pipelines/steps.yml', '.pipelines/ci.yml', 'templates/build.yml', 'templates/steps/build.yml',
+    'ci/templates/steps.yaml', 'ci/templates/jobs/x.yml', 'build/templates/a.yml', '.gitlab/ci/test.yml']) {
     assert.match(String(abrir(m, [rel]).problema), /la compilación o los controles del repo/, rel);
   }
   // los `templates/` de más adentro (un chart de Helm) no son de la compilación
