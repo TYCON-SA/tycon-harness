@@ -289,11 +289,11 @@ function buildBoard(raw, { now = Date.now(), writtenAt = null, tz = null } = {})
   // salvo que una línea vigente ya la nombre por su número (T-3 no es T-31)
   const vigentes = toca.vigentes.map(text).filter(Boolean);
   const nombrada = (id) => { const re = new RegExp(`(^|[^\\w-])${id.replace(/-/g, '\\-')}(?![\\w-])`); return vigentes.some((l) => re.test(l)); };
-  const firmas = filas.filter((f) => f.estado === 'firma' && !(f.numero && nombrada(f.numero))).map((f) => `Firmar: ${f.numero ? `${f.numero} · ` : ''}${f.titulo}`);
+  const firmas = filas.filter((f) => f.estado === 'firma' && !(f.numero && nombrada(f.numero))).map((f) => ({ fila: f, linea: `Firmar: ${f.numero ? `${f.numero} · ` : ''}${f.titulo}` }));
   // `meta.resumen` no se muestra: la línea de arriba del kanban se arma sola de las tarjetas
   return Object.defineProperties({
     actualizado: boardHour(meta.actualizado) || text(meta.actualizado),
-    teToca: [...vigentes, ...firmas],
+    teToca: [...vigentes, ...firmas.map((x) => x.linea)],
     tocaAviso,
     filas,
     avisos,
@@ -302,11 +302,25 @@ function buildBoard(raw, { now = Date.now(), writtenAt = null, tz = null } = {})
     // no viajan ni cambian la forma que lee la página
     pronosticoDesde: { value: typeof meta.pronosticoDesde === 'string' ? meta.pronosticoDesde : (meta.pronosticoDesde == null ? null : String(meta.pronosticoDesde)) },
     crudas: { value: (raw.pendientes || []).filter((p) => p && typeof p === 'object') },
+    // «Te toca» por partes, para `tocaDelTablero`: las líneas de meta.teToca y la de cada fila en firma, con su fila
+    tocaMeta: { value: vigentes },
+    firmas: { value: firmas },
   });
 }
 
 /** La línea de las filas quietas: no cuentan en «Sin sesión» y la coordinadora las vuelve a guardar o las cierra. */
 const quietLine = (n) => (n ? `el tablero: ${n === 1 ? '1 fila' : `${n} filas`} sin movimiento hace más de ${BOARD_QUIET_DAYS} días no se cuentan en «Sin sesión»: la coordinadora las vuelve a guardar o las cierra con board.js` : null);
+
+/**
+ * «Te toca» del tablero: las líneas de meta.teToca y la de cada fila en firma que sigue esperando sola. `enFirma` son las
+ * filas (de `buildBoard`) que quedaron en «Tu firma» sin una sesión ni una oficina que ya lo digan: una fila unida a una
+ * sesión la dice esa sesión, y una cuya sesión ya no está no espera a nadie. Sin `enFirma`, todas.
+ */
+function tocaDelTablero(board, enFirma = null) {
+  if (!board) return [];
+  const meta = board.tocaMeta || board.teToca || [];
+  return [...meta, ...(board.firmas || []).filter((x) => !enFirma || enFirma.has(x.fila)).map((x) => x.linea)];
+}
 
 // ── El tablero del sitio, dibujado una vez (historia 8.342) ─────────────────────────────────────────────────────────
 
@@ -395,6 +409,6 @@ function boardView({ tarjetas = null, filas = null, estado = null, quietas = 0, 
 }
 
 module.exports = {
-  buildTables, buildBoard, filaDelSitio, boardView, workCards, halfwayWorks, quietLine, clockOf,
+  buildTables, buildBoard, tocaDelTablero, filaDelSitio, boardView, workCards, halfwayWorks, quietLine, clockOf,
   KANBAN_COLUMNS, BOARD_QUIET_DAYS, NO_NUMBER, DAYS,
 };

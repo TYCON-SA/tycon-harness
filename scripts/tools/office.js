@@ -52,7 +52,7 @@ const { designacionVigente } = require(path.join(ROOT, 'skills', 'tycon-pipeline
 const { OVERDUE_HOUR: OVERDUE, wipNow, sessionsBySid, codexNames, realState, replacedByNewer, hourVerdict, readPrs, offQueueOf, identityOf, remoteOfFolder, SAFE_SID, LOOSE_STALE_MS, SAVE_WAIT, SAVE_ASK, SAVE_WAITS, SAVE_OK, listedName } = require('./work-in-progress.js');
 const topics = require(path.join(__dirname, 'office', 'topics.js'));
 // las tablas y las filas del tablero viven aparte: la imagen del sitio las carga sin office.js (historia 8.342)
-const { buildTables, buildBoard, boardView, workCards, quietLine, KANBAN_COLUMNS, NO_NUMBER } = require(path.join(__dirname, 'office', 'tables.js'));
+const { buildTables, buildBoard, tocaDelTablero, boardView, workCards, quietLine, KANBAN_COLUMNS, NO_NUMBER } = require(path.join(__dirname, 'office', 'tables.js'));
 const boardTool = require(path.join(__dirname, 'office', 'board.js'));
 const PS = require(path.join(__dirname, 'office', 'project-stories.js'));
 const FLOW = require(path.join(__dirname, 'office', 'flow.js'));
@@ -863,11 +863,13 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
   // «te toca» es sólo lo que pide una firma o una decisión del dueño: las firmas, lo que le preguntan y la lista del tablero,
   // que mantiene la coordinadora. Las notas no se leen: una frase no dice si es para ahora
   // con el tablero en el sitio (`compartido`, historia 8.342) sus líneas van una vez, en `tableroVista`, no en cada foto
-  const teToca = [...signatureCards.filter((s) => !s.yaAvisada).map((s) => s.linea), ...toldOwner, ...((!compartido && board && board.teToca) || [])];
   // lo que entró hoy sin que nadie lo anote: las historias que pasaron a cerradas en main (de la lectura de fondo) y los
   // pedidos de la persona que entraron
   const closedStories = projectStories && projectStories.snap ? (projectStories.snap.proyectos || []).flatMap((p) => (p.cerradasHoy || []).map((h) => ({ ...h, proyecto: p.nombre, remoto: p.remoto }))) : [];
   const kanban = buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, signatures: signatureCards.filter((s) => !s.conTarjeta), repeatCards, board, prAnswers, openPrs, openPrsNote, doneToday: { historias: closedStories, pedidos: enteredPrs }, nowMs, projectOf, projectOfRepo, sidOf });
+  // del tablero, sólo la fila en firma que quedó sola en «Tu firma»: la unida a una sesión ya la dice esa sesión, y la de
+  // una sesión que ya no está no espera a nadie
+  const teToca = [...signatureCards.filter((s) => !s.yaAvisada).map((s) => s.linea), ...toldOwner, ...((!compartido && tocaDelTablero(board, boardInFirma(kanban))) || [])];
   if (halfwayUnknown) kanban.medioCaminoNoSe = halfwayUnknown === 1 ? 'De un trabajo de una sesión cerrada no se pudo saber si dejó algo sin terminar.' : `De ${halfwayUnknown} trabajos de sesiones cerradas no se pudo saber si dejaron algo sin terminar.`;
   if (kanban.medioCamino.length || kanban.medioCaminoNoSe) kanban.medioCaminoLeido = `Leído a las ${hhmm(wip.halfwayReadAt || nowMs)}`;
   // las historias de los proyectos de la persona, de la lectura de fondo (`{ snap, nota, runs }`): van al final de «Sin
@@ -915,6 +917,11 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
   return { data: { agents, items, kanban, flujo, meta, rows, free: (wip.free || []).filter((name) => !notFree.has(name)), unreadable: wip.unreadable || [], cerradas, ...(tableroVista ? { tableroVista } : {}) }, promises: kept, facts: facts.list, factsComplete: facts.complete && !halfwayUnknown };
 }
 
+/** Las filas del tablero que quedaron solas en «Tu firma» del kanban (sin una sesión que las haga). */
+function boardInFirma(kanban) {
+  return new Set(((kanban && kanban.deTablero) || []).filter((b) => b.id === 'firma').map((b) => b.f));
+}
+
 /**
  * Con el tablero en el sitio (historia 8.342): saca del kanban de la foto las tarjetas que salieron de una fila sin
  * sesión, de sus columnas y de `anteriores`, y las devuelve armadas como `tableroVista`, que no viaja. Una fila unida a
@@ -937,7 +944,7 @@ function shareBoard(kanban, { board, pronostico, compartido, nowMs, topicsCtx = 
   return boardView({
     tarjetas: own.filter((b) => where.has(b.card)).map((b) => ({ id: where.get(b.card), card: b.card })),
     quietas: kanban.quietas || 0,
-    teToca: (board && board.teToca) || [],
+    teToca: tocaDelTablero(board, new Set(own.filter((b) => where.get(b.card) === 'firma').map((b) => b.f))),
     tocaAviso: [board && board.tocaAviso],
     hora: compartido.hora, copia: compartido.copia, cola: compartido.cola || [], pronostico, nowMs, tz: compartido.tz || null,
     ...(topicsCtx || {}),
@@ -1104,7 +1111,8 @@ function ownerNeeds({ agents, kanban, board }) {
       add({ clase: 'espera', que: said, quien: a.nombre, donde: 'acá: tu respuesta le llega como un mensaje de la oficina' }, said);
     }
   }
-  for (const line of (board && board.teToca) || []) add({ clase: 'tablero', que: String(line), donde: COORD }, line);
+  // las filas en firma ya se contaron como tarjetas de «Tu firma»: del tablero, sólo sus líneas
+  for (const line of (board && (board.tocaMeta || board.teToca)) || []) add({ clase: 'tablero', que: String(line), donde: COORD }, line);
   return out;
 }
 
@@ -2720,7 +2728,7 @@ async function collect(opts = {}) {
   if (data.tokens) for (const a of data.agents) { const t = data.tokens[a.nombre]; if (t) { a.modelo = t.modelo; a.modeloCompleto = t.modeloCompleto; a.esfuerzo = t.esfuerzo; } }
   // lo del tablero que no es una fila: su resumen, lo que dice que le toca al dueño y cuándo se escribió
   if (savedTopics.problem) problems.push(savedTopics.problem);
-  data.tablas = buildTables({ kanban: data.kanban, ...topicsCtx, nota: topics.tableNote(topicState, nowMs) });
+  data.tablas = buildTables({ kanban: data.kanban, nowMs, ...topicsCtx, nota: topics.tableNote(topicState, nowMs) });
   // las tarjetas del tablero compartido salieron del kanban de la foto: se clasifican igual, y sus temas viajan por su
   // número, historia o pedido (nunca por su título) para que el sitio, sin modelo, las agrupe
   const boardWorkCards = data.tableroVista ? workCards({ columnas: [...data.tableroVista.columnas, { tarjetas: data.tableroVista.anteriores || [] }] }) : [];
@@ -2737,7 +2745,7 @@ async function collect(opts = {}) {
     try { topics.writePending(sdir, topics.pendingWorks([...workCards(data.kanban), ...boardWorkCards], savedTopics.temas)); } catch (e) { problems.push(`los trabajos por clasificar no se pudieron guardar (${e.code || e.message})`); }
   }
   // con el tablero en el sitio, lo suyo va en `tableroVista`, que no viaja
-  data.tablero = board.board && !compartido ? { actualizado: board.board.actualizado, teToca: board.board.teToca } : null;
+  data.tablero = board.board && !compartido ? { actualizado: board.board.actualizado, teToca: tocaDelTablero(board.board, boardInFirma(data.kanban)) } : null;
   // la marca del dueño ausente (lib/owner-away.js): mientras está puesta, las revisiones siguen la celda de «dueño ausente»
   data.meta.ausente = null;
   try {
