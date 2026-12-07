@@ -495,23 +495,30 @@ function transcripcionDe(casa, sesion) {
 }
 
 /**
- * Por qué no está la transcripción de `sesion` en la casa de la cuenta, cuando está en otra: la carpeta de Claude Code
- * que ve este proceso (HOME, o USERPROFILE en Windows) o la de `CLAUDE_CONFIG_DIR`. Pasa en una casa de prueba: la
- * sesión guarda su conversación en la casa que le dieron, y el click se comprueba sólo en la de la cuenta, a propósito
- * (una casa que pone el ambiente no confirma nada). Sólo explica la negativa: nunca lee esa otra transcripción. null si
- * no está en ninguna de las otras.
+ * Por qué no está la transcripción de `sesion` en la casa de la cuenta, cuando está en otra: la casa que ve este proceso
+ * (HOME, o USERPROFILE en Windows; una casa de prueba) o la carpeta de `CLAUDE_CONFIG_DIR`. El click se comprueba sólo
+ * en la casa de la cuenta, a propósito: una carpeta que pone el ambiente no confirma nada. Sólo explica la negativa: mira
+ * si el archivo existe y nunca lo lee. La causa va primero, porque la nota que llega al sitio se corta a 200 caracteres.
+ * null si no está en ninguna de las otras.
  */
 function transcripcionEnOtraCasa(casa, sesion, { env = process.env, casaDelAmbiente = os.homedir() } = {}) {
   // la misma carpeta que lee `transcripcionDe`
   const propias = path.resolve(path.join(casa, '.claude', 'projects'));
+  const donde = (dir) => `La conversación de la sesión ${sesion} está en ${dir}, no en ${casa}`;
   const otras = [];
-  if (casaDelAmbiente) otras.push({ raiz: path.join(carpetaClaude(casaDelAmbiente), 'projects'), por: `la casa que dice el ambiente (${casaDelAmbiente})` });
-  if (env.CLAUDE_CONFIG_DIR && path.isAbsolute(String(env.CLAUDE_CONFIG_DIR))) otras.push({ raiz: path.join(String(env.CLAUDE_CONFIG_DIR), 'projects'), por: `CLAUDE_CONFIG_DIR (${env.CLAUDE_CONFIG_DIR})` });
+  if (casaDelAmbiente) {
+    otras.push({ raiz: path.join(carpetaClaude(casaDelAmbiente), 'projects'),
+      motivo: `la sesión corre con otra casa (HOME o USERPROFILE cambiados) y el click sólo se comprueba en la de la cuenta: abrí la sesión con la casa de la cuenta. ${donde(casaDelAmbiente)}` });
+  }
+  const config = env.CLAUDE_CONFIG_DIR === undefined ? '' : String(env.CLAUDE_CONFIG_DIR);
+  // una relativa no se resuelve contra ninguna carpeta: no se adivina
+  if (config && path.isAbsolute(config)) {
+    otras.push({ raiz: path.join(config, 'projects'),
+      motivo: `la sesión guarda su conversación en CLAUDE_CONFIG_DIR y el click sólo se comprueba en la casa de la cuenta: para firmar con un click, abrí la sesión sin esa variable. ${donde(config)}` });
+  }
   for (const o of otras) {
     if (path.resolve(o.raiz) === propias) continue;
-    if (enRaiz(o.raiz, sesion)) {
-      return `no encontré la transcripción de la sesión ${sesion} en la casa de la cuenta (${casa}): está en ${o.por}. La sesión corre con otra casa (una casa de prueba, HOME o USERPROFILE cambiados) y el click sólo se comprueba con la de la cuenta. Para firmar con un click, abrí la sesión con la casa de la cuenta`;
-    }
+    if (enRaiz(o.raiz, sesion)) return o.motivo;
   }
   return null;
 }

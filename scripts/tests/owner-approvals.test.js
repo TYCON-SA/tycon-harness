@@ -656,23 +656,30 @@ test('Transcripcion_MensajeQueNoEsDeLaPersonaDeOtraHoraOParaOtraFirma_NoVale', (
 
 // La sesión de una casa de prueba (HOME o USERPROFILE cambiados) guarda su conversación en esa casa, y el click se
 // comprueba sólo en la de la cuenta: la negativa lo dice, y la transcripción de la otra casa no se lee nunca
-test('Transcripcion_EnOtraCasa_LaNegativaDiceLaCausaYNoLaLee', (t) => {
+test('Transcripcion_EnOtraCasa_LaNegativaDiceLaCausaPrimeroYNoVale', (t) => {
   const cuenta = casaNueva(t);
   const prueba = casaNueva(t);
   transcripcion(prueba, 'ses-a', [cuadro('toolu_1'), respuesta('toolu_1')]);
   const r = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: prueba, env: {} }));
   assert.strictEqual(r.ok, false, 'el click de una conversación en otra casa no vale');
-  assert.match(r.motivo, /no encontré la transcripción de la sesión ses-a en la casa de la cuenta/);
-  assert.ok(r.motivo.includes(`la casa que dice el ambiente (${prueba})`), r.motivo);
-  assert.match(r.motivo, /abrí la sesión con la casa de la cuenta/);
-  // lo mismo con la carpeta de Claude Code movida por CLAUDE_CONFIG_DIR
+  assert.strictEqual(r.noLeida, true, 'sigue siendo una lectura que no se pudo hacer');
+  // la causa y qué hacer, antes del corte de 200 caracteres de la nota que llega al sitio
+  assert.match(r.motivo.slice(0, 200), /corre con otra casa \(HOME o USERPROFILE cambiados\).*abrí la sesión con la casa de la cuenta/);
+  assert.ok(r.motivo.includes(`está en ${prueba}, no en ${cuenta}`), r.motivo);
+  // con la carpeta de Claude Code movida por CLAUDE_CONFIG_DIR, la casa es la misma: lo que hay que sacar es la variable
   const config = path.join(prueba, '.claude');
   const r2 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: { CLAUDE_CONFIG_DIR: config } }));
   assert.strictEqual(r2.ok, false);
-  assert.ok(r2.motivo.includes(`CLAUDE_CONFIG_DIR (${config})`), r2.motivo);
-  // sin la transcripción en ninguna casa, la negativa de siempre
-  const r3 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: {} }));
+  assert.strictEqual(r2.noLeida, true);
+  assert.match(r2.motivo.slice(0, 200), /guarda su conversación en CLAUDE_CONFIG_DIR.*abrí la sesión sin esa variable/);
+  assert.ok(r2.motivo.includes(`está en ${config}, no en ${cuenta}`), r2.motivo);
+  assert.doesNotMatch(r2.motivo, /USERPROFILE/);
+  // una CLAUDE_CONFIG_DIR relativa no se resuelve contra ninguna carpeta: la negativa de siempre
+  const r3 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: { CLAUDE_CONFIG_DIR: path.relative(process.cwd(), config) } }));
   assert.strictEqual(r3.motivo, 'no encontré la transcripción de la sesión ses-a');
+  // sin la transcripción en ninguna otra casa, la negativa de siempre
+  const r4 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: {} }));
+  assert.strictEqual(r4.motivo, 'no encontré la transcripción de la sesión ses-a');
 });
 
 test('Transcripcion_ClickDeLaPersona_Vale_DeUnGanchoOtraRespuestaOtraHoraNo', (t) => {

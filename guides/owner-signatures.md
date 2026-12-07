@@ -477,10 +477,12 @@ Los límites de esto:
   tu aprobación se pierde: hay que pedirla de nuevo.
 - El gancho que anota tu aprobación se midió en una sesión sin pantalla (`claude -p`), no en una con pantalla.
 - Un motivo con acentos todavía no se probó de punta a punta.
-- Una sesión con una casa de prueba (`USERPROFILE` o `HOME` cambiados, o `CLAUDE_CONFIG_DIR`) guarda su conversación en
-  esa casa, y el freno comprueba tu click sólo en la casa de la cuenta, a propósito: una casa que pone el ambiente no
-  confirma nada. Ahí el click no vale, y la negativa dice dónde está la conversación. Para probar una firma con un click
-  en un laboratorio, abrí la sesión con la casa de la cuenta. Pasa igual en Mac y en Linux.
+- El freno comprueba tu click sólo en la casa de la cuenta, a propósito: una carpeta que pone el ambiente no confirma
+  nada. Una sesión con una casa de prueba (`USERPROFILE` o `HOME` cambiados) guarda su conversación en esa casa, y ahí
+  el click no vale: para probar una firma con un click en un laboratorio, abrí la sesión con la casa de la cuenta. Lo
+  mismo con `CLAUDE_CONFIG_DIR`, también si la usás todos los días: con esa variable ninguna firma sale con un click, y
+  hay que abrir la sesión sin ella. En los dos casos la negativa dice la causa y dónde está la conversación. Pasa igual
+  en Mac y en Linux.
 
 ### En Linux
 
