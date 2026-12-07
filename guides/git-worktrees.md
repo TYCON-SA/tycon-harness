@@ -220,7 +220,8 @@ node scripts/tools/work-slots.js pending-trust          # los que no tienen apro
 
 `take` crea la rama desde origin/main si no existe; `release` se niega si quedan cambios sin commitear. Los dos anotan
 quién tomó o soltó el puesto (la sesión, o el nombre de la que abre la coordinadora): al cerrar una sesión, lo que otra
-tomó en su puesto después no se le cobra. La coordinadora abre una sesión de fondo en un puesto con
+tomó en su puesto después no se le cobra. Y la sesión que soltó el puesto donde arrancó y sigue viva en otro deja de
+contar como «adentro» para el freno de git: no frena los commits de quien lo recibió. La coordinadora abre una sesión de fondo en un puesto con
 `coordination.js open --repo <repo> --slot` (`guides/coordination.md`).
 
 Para aprobarlos de una tanda, el dueño corre cada línea que imprime `pending-trust` (`cd "<puesto>" && claude`) y acepta
