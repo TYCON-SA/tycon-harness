@@ -720,7 +720,13 @@ if ($ReadBatch -and $ReadBatch['statedir'] -and $ReadBatch['statedir'].Rc -eq 0)
     try { $sd = (& node -e 'process.stdout.write(require(process.argv[1]).stateDir())' $tyconHomeJs 2>$null | Out-String).Trim(); if ($LASTEXITCODE -eq 0 -and $sd) { $StateDir = $sd } }
     catch { } finally { $ErrorActionPreference = $eapS }
 }
-if (-not $StateDir -and -not $ClaudeOff) { $StateDir = Join-Path $ClaudeDir '.tycon-pipeline' }
+if (-not $StateDir -and -not $ClaudeOff) {
+    # sin respuesta de node: la misma regla que tycon-home.js (stateDir), la casa propia (TYCON_HOME absoluta, o ~/.tycon)
+    # si existe su carpeta del estado, y si no la de siempre; nunca la de siempre en una máquina mudada, que se retira
+    $ownRoot = if ($env:TYCON_HOME -and [System.IO.Path]::IsPathRooted($env:TYCON_HOME.Trim())) { $env:TYCON_HOME.Trim() } else { Join-Path (Get-TyconHome) '.tycon' }
+    $ownState = Join-Path $ownRoot 'state'
+    $StateDir = if (Test-Path -LiteralPath $ownState -PathType Container) { $ownState } else { Join-Path $ClaudeDir '.tycon-pipeline' }
+}
 if (-not $StateDir) { Write-Host "⚠ tycon: no supe cuál es la carpeta del estado (scripts/setup/harness/tycon-home.js no contestó): no corre lo que escribe ahí" }
 
 # ▼ CLAUDE_OFF: desde acá hasta «▲ CLAUDE_OFF» (dónde están las skills, settings.json y la verificación de agent-skills) no corre sin Claude Code

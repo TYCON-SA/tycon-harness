@@ -26,6 +26,8 @@ const LAB_JS = path.join(SCRIPTS, 'hunter-lab.js');
 const lab = require(LAB_JS);
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+// la carpeta de la prueba de una lente, como la arma el pase: <carpeta de la ejecución>/step-05b-probes/caza-<lente>
+const cazaDir = (nombre = 'caza-x') => path.join(tmp('hunter-lab-repo-'), '.advisors', 'pipeline-runs', 'r', 'step-05b-probes', nombre);
 // los commits de las pruebas con fecha fija y sin el mantenimiento automático de git
 const ENV_FIJO = { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
 const gitOut = (dir, ...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-C', dir, ...a], { encoding: 'utf8', env: ENV_FIJO }).trim();
@@ -87,7 +89,7 @@ test('T3 NoEsUnHueco_SoloLaboratoriosPropios — un repo, una carpeta suelta, si
   const sinGit = lab.nuevo({ from: src }, ctx);
   fs.rmSync(path.join(sinGit.repo, '.git'), { recursive: true, force: true });
   for (const [p, re] of [[repoReal, /no está en un laboratorio/], [suelta, /no está en un laboratorio/], [sinMarca, /no tiene la marca/],
-    [conRemoto.lab, /tiene un remoto/], [sinGit.lab, /no es la raíz de su propio repo/], [path.join(root, 'no-existe'), /no existe/]]) {
+    [conRemoto.lab, /tiene un remoto/], [sinGit.lab, /no tiene repo\/\.git/], [path.join(root, 'no-existe'), /no existe/]]) {
     const c = lab.commitear(p, 'x', ctx);
     assert.match(String(c.error), re, p);
   }
@@ -100,7 +102,7 @@ test('T3 NoEsUnHueco_SoloLaboratoriosPropios — un repo, una carpeta suelta, si
 test('T4 Test_ElConteoSaleDeLaSalidaEntera — archivo con el conteo y la salida, aunque la consola se filtre', () => {
   const { src, ctx } = corral();
   const r = lab.nuevo({ from: src }, ctx);
-  const out = tmp('hunter-lab-probe-');
+  const out = cazaDir();
   const t = lab.probar(r.lab, { out, comando: [process.execPath, '--test', 'a.test.js'] }, ctx);
   assert.ok(!t.error, t.error);
   assert.equal(t.codigo, 0);
@@ -117,7 +119,7 @@ test('T4 Test_ElConteoSaleDeLaSalidaEntera — archivo con el conteo y la salida
 test('T5 Cli_LaUltimaLineaDiceElConteo — y «sin pruebas» se cuenta como 0', () => {
   const { src, ctx } = corral();
   const r = lab.nuevo({ from: src }, ctx);
-  const out = tmp('hunter-lab-probe-');
+  const out = cazaDir();
   // la raíz de la prueba no es la de la máquina: se llama con el módulo, como lo hace la línea de comandos
   const cli = (args) => spawnSync(process.execPath, ['-e', `
     const l = require(${JSON.stringify(LAB_JS)});
@@ -140,7 +142,7 @@ test('T5 Cli_LaUltimaLineaDiceElConteo — y «sin pruebas» se cuenta como 0', 
 test('T6 Test_CortaAntesQueLaHerramientaYGuarda — salida 124 con la evidencia escrita', () => {
   const { src, ctx } = corral();
   const r = lab.nuevo({ from: src }, ctx);
-  const out = tmp('hunter-lab-probe-');
+  const out = cazaDir();
   const t = lab.probar(r.lab, { out, timeoutS: 1, comando: [process.execPath, '-e', "console.log('empezó'); setTimeout(()=>{}, 5000)"] }, ctx);
   assert.equal(t.codigo, 124);
   assert.equal(t.cortado, true);
@@ -152,7 +154,7 @@ test('T6 Test_CortaAntesQueLaHerramientaYGuarda — salida 124 con la evidencia 
 test('T7 Test_NoSaleDelLaboratorio — --cwd fuera del laboratorio se rechaza', () => {
   const { src, ctx } = corral();
   const r = lab.nuevo({ from: src }, ctx);
-  const t = lab.probar(r.lab, { out: tmp('hunter-lab-probe-'), cwd: '../../..', comando: ['true'] }, ctx);
+  const t = lab.probar(r.lab, { out: cazaDir(), cwd: '../../..', comando: ['true'] }, ctx);
   assert.match(String(t.error), /fuera del laboratorio/);
 });
 
@@ -232,4 +234,213 @@ test('T12 ElPaseLeeElConteoDeLaEvidencia — cada lente lleva las pruebas que di
   assert.equal(medida.estado, 'medida');
   assert.deepEqual(medida.pruebas, { n: 3, codigo: 0, cortado: false, comando: 'node --test a.test.js' });
   assert.equal(out.lentes.find((l) => l.lens === 'false-positive-edge').pruebas, undefined);
+});
+
+// T13 Test_LaSuiteEnteraSeRechaza
+// 🔴 Falla con: `npm test` o `npx vitest run` corridos por la herramienta, que el freno de pruebas de la consola no ve
+// (seis cazadores con la suite entera congelan la máquina). Una prueba acotada sigue pasando.
+test('T13 Test_LaSuiteEnteraSeRechaza — npm test, npx vitest run y dotnet test sin filtro: error; con filtro, no', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  for (const c of [['npm', 'test'], ['npx', 'vitest', 'run'], ['dotnet', 'test']]) {
+    const t = lab.probar(r.lab, { out: cazaDir(), comando: c }, ctx);
+    assert.match(String(t.error), /suite entera sin filtro/, c.join(' '));
+  }
+  const acotada = lab.probar(r.lab, { out: cazaDir(), comando: [process.execPath, '--test', 'a.test.js'] }, ctx);
+  assert.ok(!acotada.error, acotada.error);
+});
+
+/** ¿El proceso sigue vivo? Espera hasta 3 s a que el sistema recoja al que se mató. */
+function vivo(pid) {
+  for (let i = 0; i < 30; i++) {
+    try { process.kill(pid, 0); } catch (_) { return false; }
+    spawnSync('sleep', ['0.1']);
+  }
+  return true;
+}
+
+// T14 Test_AlCortarMataElGrupoEntero
+// 🔴 Falla con: el tope que mata sólo al proceso lanzado y deja vivas a las pruebas que lanzó (huérfanas consumiendo la
+// máquina mientras el cazador relanza encima); o un proceso de fondo que queda vivo después de un comando que terminó.
+test('T14 Test_AlCortarMataElGrupoEntero — el hijo de fondo muere al vencer el tope y al terminar el comando', { skip: process.platform === 'win32' }, () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  const pidDe = () => Number(fs.readFileSync(path.join(r.casa, 'pid'), 'utf8').trim());
+  const t = lab.probar(r.lab, { out: cazaDir(), timeoutS: 1, comando: ['bash', '-c', 'sleep 47 & echo $! > "$HOME/pid"; wait'] }, ctx);
+  assert.equal(t.codigo, 124);
+  assert.equal(t.cortado, true);
+  assert.equal(vivo(pidDe()), false, 'el hijo de las pruebas quedó vivo después del tope');
+  const fondo = lab.probar(r.lab, { out: cazaDir(), comando: ['bash', '-c', 'sleep 47 > /dev/null 2>&1 & echo $! > "$HOME/pid"; exit 0'] }, ctx);
+  assert.equal(fondo.codigo, 0);
+  assert.equal(fondo.cortado, false);
+  assert.equal(vivo(pidDe()), false, 'lo lanzado de fondo quedó vivo después del comando');
+});
+
+// T15 NoEsUnHueco_RepoEnlazado
+// 🔴 Falla con: un laboratorio cuyo `repo/` (o su `.git`) es un enlace a otro repo sin remotos: la herramienta hacía
+// `add -A` y commit sin ganchos en ese otro repo.
+test('T15 NoEsUnHueco_RepoEnlazado — repo/ o repo/.git enlazados a otro repo: salida 2 y el otro repo sin commits', { skip: process.platform === 'win32' }, () => {
+  const { src, ctx } = corral();
+  const otro = tmp('hunter-lab-otro-');
+  execFileSync('git', ['init', '-q', otro]);
+  fs.writeFileSync(path.join(otro, 'pendiente.txt'), 'sin guardar\n');
+  const a = lab.nuevo({ from: src }, ctx);
+  fs.rmSync(a.repo, { recursive: true, force: true });
+  fs.symlinkSync(otro, a.repo);
+  assert.match(String(lab.commitear(a.lab, 'x', ctx).error), /no es una carpeta propia/);
+  const b = lab.nuevo({ from: src }, ctx);
+  fs.rmSync(path.join(b.repo, '.git'), { recursive: true, force: true });
+  fs.symlinkSync(path.join(otro, '.git'), path.join(b.repo, '.git'));
+  assert.match(String(lab.commitear(b.lab, 'x', ctx).error), /no es una carpeta propia/);
+  assert.match(String(lab.probar(a.lab, { out: cazaDir(), comando: ['true'] }, ctx).error), /no es una carpeta propia/);
+  assert.equal(gitOut(otro, 'rev-list', '--all', '--count'), '0');
+});
+
+// T16 NoEscribeFueraDelLaboratorio
+// 🔴 Falla con: `--out` en cualquier carpeta (escribe donde la consola no lo ve), o `--deps` que enlaza la carpeta
+// entera de dependencias y deja la caché de las pruebas en el repo de verdad.
+test('T16 NoEscribeFueraDelLaboratorio — --out ajeno se rechaza; con --deps la caché queda en el laboratorio', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src, deps: src }, ctx);
+  assert.ok(!r.error, r.error);
+  const ajena = tmp('hunter-lab-ajena-');
+  assert.match(String(lab.probar(r.lab, { out: ajena, comando: ['true'] }, ctx).error), /no es una carpeta de prueba/);
+  for (const o of [path.join(ajena, 'caza-x'), path.join(ajena, 'step-05b-probes', 'caza-x'), path.join(ajena, 'pipeline-runs', 'r', 'step-05b-probes', 'caza-x')]) {
+    assert.match(String(lab.probar(r.lab, { out: o, comando: ['true'] }, ctx).error), /no es una carpeta de prueba/, o);
+  }
+  assert.deepEqual(fs.readdirSync(ajena), []);
+  const dentro = lab.probar(r.lab, { out: path.join(r.lab, 'prueba'), comando: [process.execPath, '-e', '1'] }, ctx);
+  assert.ok(!dentro.error, dentro.error);
+  const nm = path.join(r.repo, 'node_modules');
+  assert.ok(fs.lstatSync(nm).isDirectory(), 'node_modules es una carpeta propia del laboratorio');
+  assert.equal(fs.readFileSync(path.join(nm, 'x.js'), 'utf8'), '1\n');
+  fs.mkdirSync(path.join(nm, '.vite'));
+  fs.writeFileSync(path.join(nm, '.vite', 'cache.json'), '{}');
+  assert.equal(fs.existsSync(path.join(src, 'node_modules', '.vite')), false, 'la caché cayó en el repo de verdad');
+  assert.equal(gitOut(r.repo, 'ls-files'), 'a.test.js');
+});
+
+// T17 Out_RutasRealesYCarpetasDelPase
+// 🔴 Falla con: en macOS (`/tmp` es un enlace a `/private/tmp`) un `--out` adentro del laboratorio rechazado; la carpeta
+// de un verificador (`<lente>-<n>`) rechazada; o un enlace adentro del laboratorio que lleva la escritura afuera.
+test('T17 Out_RutasRealesYCarpetasDelPase — por un enlace al laboratorio sí; verificador sí; enlace hacia afuera no', { skip: process.platform === 'win32' }, () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  const alias = path.join(tmp('hunter-lab-alias-'), 'lab');
+  fs.symlinkSync(r.lab, alias);
+  const porAlias = lab.probar(r.lab, { out: path.join(alias, 'prueba'), comando: [process.execPath, '-e', '1'] }, ctx);
+  assert.ok(!porAlias.error, porAlias.error);
+  const verif = lab.probar(r.lab, { out: cazaDir('false-positive-edge-2'), comando: [process.execPath, '-e', '1'] }, ctx);
+  assert.ok(!verif.error, verif.error);
+  const afuera = tmp('hunter-lab-afuera-');
+  fs.symlinkSync(afuera, path.join(r.lab, 'salida'));
+  assert.match(String(lab.probar(r.lab, { out: path.join(r.lab, 'salida', 'x'), comando: ['true'] }, ctx).error), /no es una carpeta de prueba/);
+  assert.deepEqual(fs.readdirSync(afuera), []);
+});
+
+// T18 Vigilante_SoloLoLanzaProbar_YNoDejaHuerfanos
+// 🔴 Falla con: `__vigilar` llamado a mano que corre cualquier comando o pisa un archivo; o el vigilante muerto (Ctrl-C,
+// un corredor que mata su grupo) que deja vivas las pruebas, ahora en otro grupo y sin tope.
+test('T18 Vigilante_SoloLoLanzaProbar_YNoDejaHuerfanos — a mano sale 2; matado, se lleva las pruebas', { skip: process.platform === 'win32' }, () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  const victima = path.join(tmp('hunter-lab-victima-'), 'v.txt');
+  fs.writeFileSync(victima, 'intacto\n');
+  const env = { ...process.env };
+  delete env.TYCON_HUNTER_LAB_VIGILANTE;
+  const aMano = spawnSync(process.execPath, [LAB_JS, '__vigilar', '1000', victima, '--', 'bash', '-c', 'echo corrió'], { encoding: 'utf8', env });
+  assert.equal(aMano.status, 2);
+  assert.doesNotMatch(aMano.stdout, /corrió/);
+  assert.equal(fs.readFileSync(victima, 'utf8'), 'intacto\n');
+  // `probar` en un proceso aparte, al que se mata con SIGTERM mientras sus pruebas corren
+  const pid = path.join(r.casa, 'pid');
+  const guion = `require(${JSON.stringify(LAB_JS)}).probar(${JSON.stringify(r.lab)}, { out: ${JSON.stringify(path.join(r.lab, 'p'))}, timeoutS: 60, comando: ['bash', '-c', 'sleep 47 & echo $! > "$HOME/pid"; wait'] }, { root: ${JSON.stringify(ctx.root)} });`;
+  const { spawn } = require('child_process');
+  const corredor = spawn(process.execPath, ['-e', guion], { stdio: 'ignore', detached: true });
+  for (let i = 0; i < 50 && !fs.existsSync(pid); i++) spawnSync('sleep', ['0.1']);
+  const hijo = Number(fs.readFileSync(pid, 'utf8').trim());
+  // el corredor y el vigilante comparten grupo: matar el grupo es lo que hace un Ctrl-C
+  process.kill(-corredor.pid, 'SIGTERM');
+  assert.equal(vivo(hijo), false, 'las pruebas quedaron vivas después de matar al vigilante');
+});
+
+// T19 Git_NoHeredaElRepoDeAfuera
+// 🔴 Falla con: un GIT_DIR heredado (lo pone un gancho de git) que hace que el laboratorio guarde en otro repo.
+test('T19 Git_NoHeredaElRepoDeAfuera — con GIT_DIR de otro repo, el commit queda en el laboratorio', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  const otro = tmp('hunter-lab-otro-');
+  execFileSync('git', ['init', '-q', otro]);
+  const antes = process.env.GIT_DIR;
+  process.env.GIT_DIR = path.join(otro, '.git');
+  try {
+    const c = lab.commitear(r.lab, 'en el laboratorio', ctx);
+    assert.ok(!c.error, c.error);
+  } finally { if (antes === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = antes; }
+  assert.equal(gitOut(otro, 'rev-list', '--all', '--count'), '0');
+  assert.equal(gitOut(r.repo, 'log', '-1', '--format=%s'), 'en el laboratorio');
+});
+
+// T20 NodeTestSinArchivos_EsLaSuiteEntera
+// 🔴 Falla con: `node --test` sin archivos, que corre todas las pruebas de la carpeta, aceptado como acotado.
+test('T20 NodeTestSinArchivos_EsLaSuiteEntera — sin archivo ni patrón se rechaza', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  assert.match(String(lab.probar(r.lab, { out: cazaDir(), comando: [process.execPath, '--test'] }, ctx).error), /suite entera/);
+  assert.ok(!lab.probar(r.lab, { out: cazaDir(), comando: [process.execPath, '--test', '--test-name-pattern=a'] }, ctx).error);
+});
+
+// T21 Cwd_EnlaceHaciaAfuera
+// 🔴 Falla con: un `--cwd` que es un enlace adentro de `repo/` hacia otra carpeta, aceptado como adentro del laboratorio.
+test('T21 Cwd_EnlaceHaciaAfuera — un --cwd enlazado afuera se rechaza', { skip: process.platform === 'win32' }, () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  fs.symlinkSync(tmp('hunter-lab-afuera-'), path.join(r.repo, 'afuera'));
+  assert.match(String(lab.probar(r.lab, { out: cazaDir(), cwd: 'afuera', comando: ['true'] }, ctx).error), /fuera del laboratorio/);
+});
+
+// T22 NodeTest_ElValorDeUnaOpcionNoAcota
+// 🔴 Falla con: `node --test --test-reporter spec` (o `--test-concurrency 1`) aceptado como acotado: el valor suelto de
+// la opción se tomaba por un archivo.
+test('T22 NodeTest_ElValorDeUnaOpcionNoAcota — el valor de --test-reporter o --test-concurrency no es un archivo', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  for (const extra of [['--test-reporter', 'spec'], ['--test-concurrency', '1'], ['--test-timeout', '5000']]) {
+    assert.match(String(lab.probar(r.lab, { out: cazaDir(), comando: [process.execPath, '--test', ...extra] }, ctx).error), /suite entera/, extra.join(' '));
+  }
+  assert.ok(!lab.probar(r.lab, { out: cazaDir(), comando: [process.execPath, '--test', '--test-reporter', 'spec', 'a.test.js'] }, ctx).error);
+});
+
+// T23 Rutas_UnNombreQueEmpiezaConPuntos
+// 🔴 Falla con: una carpeta del laboratorio llamada `..x` tomada como de afuera (se miraba el prefijo, no el tramo `..`).
+test('T23 Rutas_UnNombreQueEmpiezaConPuntos — --out y --cwd llamados ..x quedan adentro', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  fs.mkdirSync(path.join(r.repo, '..x'));
+  const t = lab.probar(r.lab, { out: path.join(r.lab, '..x'), cwd: '..x', comando: [process.execPath, '-e', '1'] }, ctx);
+  assert.ok(!t.error, t.error);
+  assert.match(String(lab.probar(r.lab, { out: cazaDir(), cwd: '../..', comando: ['true'] }, ctx).error), /fuera del laboratorio/);
+});
+
+// T24 NodeTest_LaRutaDeUnaOpcionNoAcota
+// 🔴 Falla con: `node --test --import ./setup.mjs` (o `--require ./x`, `--test-reporter-destination /ruta`) aceptado como
+// acotado: la ruta que es el valor de la opción se tomaba por un archivo de prueba.
+test('T24 NodeTest_LaRutaDeUnaOpcionNoAcota — --import, --require y el destino del reporte no acotan', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  for (const extra of [['--import', './setup.mjs'], ['--require', './setup.js'], ['--test-reporter', 'spec', '--test-reporter-destination', '/tmp/out.txt']]) {
+    assert.match(String(lab.probar(r.lab, { out: cazaDir(), comando: [process.execPath, '--test', ...extra] }, ctx).error), /suite entera/, extra.join(' '));
+  }
+});
+
+// T25 Tope_UnTopeEnormeNoCortaAlInstante
+// 🔴 Falla con: un --timeout-s de millones de segundos que desborda el `setTimeout` del vigilante y corta el comando al
+// instante con 124.
+test('T25 Tope_UnTopeEnormeNoCortaAlInstante — --timeout-s 3000000 deja correr el comando', () => {
+  const { src, ctx } = corral();
+  const r = lab.nuevo({ from: src }, ctx);
+  const t = lab.probar(r.lab, { out: cazaDir(), timeoutS: 3000000, comando: [process.execPath, '-e', 'setTimeout(()=>console.log("listo"),300)'] }, ctx);
+  assert.equal(t.codigo, 0);
+  assert.equal(t.cortado, false);
+  assert.match(t.salida, /listo/);
 });

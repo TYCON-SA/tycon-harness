@@ -19,7 +19,7 @@
  * Está en sombra sólo si se cumple todo:
  *   1. el perfil del equipo (`team-repos.json → shadow.rules`, del árbol del arnés) la declara, con su fecha de salida a
  *      30 días como mucho (60 con la única prórroga) y quién decide. Lo valida team-repos.js: una entrada mal escrita deja
- *      la sección sin usar;
+ *      la sección sin usar. O la declara el código (`IN_CODE`, con lo mismo), para todas las organizaciones;
  *   2. no es de seguridad, de producción ni de firmas (`EXCLUDED`, una lista cerrada acá, no en el perfil: ninguna
  *      organización la puede ampliar);
  *   3. es nueva: un freno que ya frenaba antes de la sombra (`BEFORE_SHADOW`) no entra. La sombra no afloja nada.
@@ -74,13 +74,34 @@ const stateDir = (home) => require(path.join(ROOT, 'scripts', 'setup', 'harness'
 const today = (now) => new Date(now).toISOString().slice(0, 10);
 const dayMs = (d) => Date.parse(`${d}T00:00:00Z`);
 
+// las reglas que entran en sombra desde el código, para todas las organizaciones: las que se midieron con falsos
+// positivos y no pueden frenar en ninguna máquina hasta que alguien decida. Llevan lo mismo que una del perfil (fecha
+// de salida a 30 días, quién decide, por qué) y salen en el informe y en el aviso de vencimiento. Su freno las anota con
+// `recordShadow` (la línea y la muestra) mientras su propio código diga sombra: no cambian lo que decide `blocks`, que
+// sigue leyendo sólo el perfil. Decidir es sacarlas de acá con un pedido, en el mismo commit que cambia su freno (pasa a
+// frenar, o se retira la regla). En el informe, una del perfil con el mismo freno y regla manda sobre la de acá
+const IN_CODE = [
+  { guard: 'test-scope-guard', rule: 'pase-abierto', from: '2026-12-06', until: '2027-01-05', decides: 'el dueño del arnés',
+    why: 'scripts/lib/pass-open-tests.js: medida con 400 frenos de más en 53 sesiones (el gancho no ve el fin del pase)' },
+];
+
 /** Las reglas en sombra del perfil del equipo, ya validadas por team-repos.js; `[]` si no hay o no se pueden leer. */
-function entriesOf(tree) {
+function profileEntries(tree) {
   let text;
   try { text = fs.readFileSync(path.join(tree || ROOT, 'team-repos.json'), 'utf8'); } catch (_) { return []; }
   const r = require('./team-repos.js').parse(text.replace(/^﻿/, ''));
   const sec = r && r.data && r.data.shadow;
   return sec && Array.isArray(sec.rules) ? sec.rules : [];
+}
+
+/**
+ * Las del informe: las del perfil, y después las del código que el perfil no nombra. Las del código se suman al leer el
+ * árbol del arnés (sin `tree`), no el de una prueba, salvo que la prueba las pase en `inCode`.
+ */
+function reportEntries(tree, inCode) {
+  const perfil = profileEntries(tree);
+  const delCodigo = inCode || (tree ? [] : IN_CODE);
+  return [...perfil, ...delCodigo.filter((c) => !perfil.some((e) => e && e.guard === c.guard && e.rule === c.rule))];
 }
 
 /** Por qué una regla no puede estar en sombra nunca, o null si puede. */
@@ -100,7 +121,7 @@ function decide({ guard, rule, tree = null, entries = null, now = Date.now() } =
   try {
     const never = neverShadow(guard, rule);
     if (never) return { shadow: false, reason: never };
-    const e = (entries || entriesOf(tree)).find((x) => x && x.guard === guard && x.rule === rule);
+    const e = (entries || profileEntries(tree)).find((x) => x && x.guard === guard && x.rule === rule);
     if (!e) return { shadow: false, reason: 'el perfil del equipo no la pone en sombra' };
     const expired = today(now) > e.until;
     return { shadow: true, from: e.from, until: e.until, decides: e.decides, expired,
@@ -131,9 +152,14 @@ function keepSample({ guard, rule, cmd, session, home }) {
 function blocks({ guard, rule, cmd, session = null, home = os.homedir(), tree = null, now = Date.now() } = {}) {
   const d = decide({ guard, rule, tree, now });
   if (!d.shadow) return true;
+  recordShadow({ guard, rule, cmd, session, home });
+  return false;
+}
+
+/** Anota lo que la regla habría frenado: la línea `sombra` en frenos.jsonl y el texto en la muestra local. Nunca tira. */
+function recordShadow({ guard, rule, cmd, session = null, home = os.homedir() } = {}) {
   try { require('./guard-record.js').anotar({ freno: guard, regla: rule, veredicto: 'sombra', cmd, home, sesion: session }); } catch (_) { /* anotar nunca tira */ }
   keepSample({ guard, rule, cmd, session, home });
-  return false;
 }
 
 /** Las líneas `sombra` del registro de frenos: descarta sin leerla como JSON cualquier línea que no lo sea (pesa megas). */
@@ -148,8 +174,8 @@ function shadowLines(file) {
  * La ficha de cada regla en sombra del perfil: veces, sesiones, muestra, vencimiento y quién decide. `which(entrada,
  * hoy)` elige las reglas; sin ninguna elegida no abre el registro de frenos ni la muestra.
  */
-function report({ home = os.homedir(), tree = null, now = Date.now(), which = null } = {}) {
-  const entries = entriesOf(tree).filter((e) => !which || which(e, today(now)));
+function report({ home = os.homedir(), tree = null, now = Date.now(), which = null, inCode = null } = {}) {
+  const entries = reportEntries(tree, inCode).filter((e) => !which || which(e, today(now)));
   if (!entries.length) return [];
   const dir = stateDir(home);
   const lines = shadowLines(path.join(dir, 'frenos.jsonl'));
@@ -195,7 +221,7 @@ function forget({ guard, rule, home = os.homedir() } = {}) {
   return all.length - keep.length;
 }
 
-module.exports = { decide, blocks, report, reportText, today, missingShadowSupport, forget, EXCLUDED, BEFORE_SHADOW, SAMPLES_MAX };
+module.exports = { decide, blocks, recordShadow, report, reportText, today, missingShadowSupport, forget, EXCLUDED, BEFORE_SHADOW, IN_CODE, SAMPLES_MAX };
 
 if (require.main === module) {
   const [cmd, a, b] = process.argv.slice(2);

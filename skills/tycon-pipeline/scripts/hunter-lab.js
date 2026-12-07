@@ -17,8 +17,8 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  *   new [--from <carpeta>] [--repo <repo> --rev <commit>] [--deps <repo>]
  *       arma <temporal>/tycon-lab.XXXXXX con `repo/` (un repo de git con un commit «base»: lo de la carpeta, o el árbol
  *       de ese commit de ese repo), `casa/` (la casa de prueba) y la marca del laboratorio. Con `--deps`, `repo/node_modules`
- *       apunta a las dependencias instaladas de ese repo (no se copian, y git no las ve). Imprime un JSON con las tres
- *       rutas.
+ *       es una carpeta propia con un enlace a cada paquete instalado de ese repo (no se copian, git no las ve, y las
+ *       cachés que escriben las pruebas quedan en el laboratorio). Imprime un JSON con las tres rutas.
  *   commit <laboratorio> -m <mensaje>
  *       `add -A` y commit en `repo/`, sin ganchos y con una identidad de laboratorio. Imprime el hash.
  *   test <laboratorio> --out <carpeta de la prueba> [--cwd <subcarpeta>] [--timeout-s N] -- <comando…>
@@ -26,12 +26,16 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  *       <out>/salida-de-las-pruebas.txt y el conteo en <out>/conteo-de-las-pruebas.json. El conteo sale de la salida
  *       entera (lib/zero-tests.js), no de lo que la sesión deja ver. La última línea lo repite. Sale con el código del
  *       comando, con 1 si salió 0 sin correr ninguna prueba, y con 124 si pasó su tope (antes que el de la herramienta,
- *       para que la salida quede guardada).
+ *       para que la salida quede guardada; al vencer mata el grupo entero de procesos de las pruebas, no sólo el
+ *       primero). Una suite entera sin filtro se rechaza con 2, como la rechaza el freno de pruebas en la consola.
+ *       `--out` va adentro del laboratorio o en una carpeta de prueba del pase
+ *       (`<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>`, la de un cazador o un verificador).
  *
  * POR QUÉ NO ES UN HUECO. Sólo opera sobre un laboratorio que armó él: una carpeta `tycon-lab.*` hija directa de la
- * carpeta temporal, con su marca, cuyo `repo/` es la raíz de su propio git y no tiene remotos. Un repo de verdad, una
- * carpeta cualquiera o un laboratorio con un remoto agregado se rechazan con salida 2. No empuja, no lee la casa real y
- * no escribe fuera del laboratorio salvo en `--out`, que es la carpeta de la prueba.
+ * carpeta temporal, con su marca, cuyo `repo/` (y su `.git`) es una carpeta propia, la raíz de su propio git y sin
+ * remotos. Un repo de verdad, una carpeta cualquiera, un `repo/` que es un enlace a otro repo o un laboratorio con un
+ * remoto agregado se rechazan con salida 2. No empuja, no lee la casa real y no escribe fuera del laboratorio salvo en
+ * `--out`, que es la carpeta de la prueba de la lente.
  *
  * Windows: la carpeta temporal es la del sistema (`os.tmpdir()`), las rutas que imprime van con `/` (las entienden el bash
  * de Git y Node), y acepta las formas de Git Bash (`/c/Users/…`, `/tmp/…`).
@@ -50,8 +54,16 @@ const PREFIJO = 'tycon-lab.';
 const NOMBRE = /^tycon-lab\.[A-Za-z0-9_-]+$/;
 const SALIDA = 'salida-de-las-pruebas.txt';
 const CONTEO = 'conteo-de-las-pruebas.json';
+// la variable con la que `probar` lanza al vigilante: sin ella, `__vigilar` no corre nada
+const VIGILANTE = 'TYCON_HUNTER_LAB_VIGILANTE';
+// las variables de git que mandan sobre `-C`: heredadas (un gancho de git las pone), el laboratorio operaría sobre otro
+// repo pasando todos sus chequeos
+const GIT_AJENO = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE', 'GIT_CEILING_DIRECTORIES'];
+const sinGitAjeno = (env) => { const e = { ...env }; for (const k of GIT_AJENO) delete e[k]; return e; };
 // el tope de la herramienta de consola es 120 s: el de acá corta antes, para que la salida quede guardada
 const TOPE_S = 100;
+// el tope más largo que acepta `--timeout-s` (24 h), muy por debajo del máximo de `setTimeout`
+const TOPE_MAX_MS = 24 * 3600 * 1000;
 
 const unaLinea = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean)[0] || '';
 
@@ -80,7 +92,7 @@ const mismaRuta = (a, b, platform = process.platform) => (platform === 'win32' |
   ? String(a).toLowerCase() === String(b).toLowerCase() : a === b);
 
 function git(args, opts = {}) {
-  const r = spawnSync('git', args, { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts });
+  const r = spawnSync('git', args, { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts, env: opts.env || sinGitAjeno(process.env) });
   return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim(), err: unaLinea(r.stderr) || (r.error && r.error.message) || `salió ${r.status}` };
 }
 
@@ -116,6 +128,15 @@ function laboratorio(p, ctx = {}) {
   try { marca = JSON.parse(fs.readFileSync(path.join(actual, MARCA), 'utf8')); } catch (_) { return { error: `${conBarras(actual)} no tiene la marca de un laboratorio: no lo armó hunter-lab.js new` }; }
   if (!marca || marca.lab !== path.basename(actual)) return { error: `la marca de ${conBarras(actual)} no es la suya` };
   const repo = path.join(actual, 'repo');
+  // `repo/` y su `.git` son carpetas propias, no enlaces: con un enlace, la raíz que dice git y `real(repo)` resuelven
+  // las dos al destino, y la herramienta haría `add -A` y commit sin ganchos en otro repo
+  for (const [p2, que] of [[repo, 'repo/'], [path.join(repo, '.git'), 'repo/.git']]) {
+    let st;
+    try { st = fs.lstatSync(p2); } catch (_) { return { error: `${conBarras(actual)} no tiene ${que}` }; }
+    if (!st.isDirectory()) return { error: `${conBarras(actual)}/${que} no es una carpeta propia del laboratorio (es un enlace o un archivo)` };
+  }
+  const repoReal = real(repo);
+  if (!repoReal || !mismaRuta(path.dirname(repoReal), actual, platform)) return { error: `${conBarras(repo)} no queda dentro del laboratorio` };
   const top = git(['-C', repo, 'rev-parse', '--show-toplevel']);
   if (!top.ok || !real(rutaNativa(top.out, ctx)) || !mismaRuta(real(rutaNativa(top.out, ctx)), real(repo), platform)) {
     return { error: `${conBarras(repo)} no es la raíz de su propio repo` };
@@ -164,7 +185,7 @@ function nuevo({ from = null, repo = null, rev = null, deps = null } = {}, ctx =
   }
   if (delRepo) {
     // el árbol del commit, con un índice aparte dentro del laboratorio: el repo de origen sólo se lee
-    const env = { ...process.env, GIT_INDEX_FILE: path.join(dir, 'indice-de-origen') };
+    const env = { ...sinGitAjeno(process.env), GIT_INDEX_FILE: path.join(dir, 'indice-de-origen') };
     const largas = (ctx.platform || process.platform) === 'win32' ? ['-c', 'core.longpaths=true'] : [];
     const rt = git([...largas, '-C', delRepo, 'read-tree', `${rev}^{tree}`], { env });
     if (!rt.ok) return { error: `no pude leer ${rev} en ${repo}: ${rt.err}` };
@@ -174,7 +195,16 @@ function nuevo({ from = null, repo = null, rev = null, deps = null } = {}, ctx =
   }
   if (conDeps) {
     try {
-      fs.symlinkSync(path.join(conDeps, 'node_modules'), path.join(lab.repo, 'node_modules'), 'junction');
+      // una carpeta propia con un enlace por paquete, no un enlace a la carpeta entera: lo que una prueba escribe en
+      // `node_modules` (la caché de Vite y Vitest) queda en el laboratorio y no en el repo de verdad
+      const nm = path.join(conDeps, 'node_modules');
+      const propio = path.join(lab.repo, 'node_modules');
+      fs.mkdirSync(propio);
+      for (const e of fs.readdirSync(nm, { withFileTypes: true })) {
+        if (['.vite', '.vitest', '.cache'].includes(e.name)) continue;
+        if (e.isFile()) fs.copyFileSync(path.join(nm, e.name), path.join(propio, e.name));
+        else fs.symlinkSync(path.join(nm, e.name), path.join(propio, e.name), 'junction');
+      }
       fs.appendFileSync(path.join(lab.repo, '.git', 'info', 'exclude'), '\nnode_modules\n');
     } catch (e) { return { error: `no pude enlazar las dependencias de ${deps}: ${e.message}` }; }
   }
@@ -200,6 +230,134 @@ function commitear(p, mensaje, ctx = {}) {
   return h.ok ? { commit: h.out } : { error: `git rev-parse: ${h.err}` };
 }
 
+// en Windows `npm`, `npx` o `yarn` son `.cmd` y sólo corren por la consola: ahí va con su shell, cada palabra citada
+const citarWin = (w) => (/[\s"&|<>^]/.test(w) ? `"${String(w).replace(/"/g, '""')}"` : w);
+// el comando como lo lee el freno de pruebas: cada palabra citada para el shell cuando hace falta
+const citarSh = (w) => (/^[A-Za-z0-9_/.:=@%+,-]+$/.test(w) ? w : `'${String(w).replace(/'/g, "'\\''")}'`);
+
+/**
+ * ¿El comando corre una suite entera sin filtro? Lo decide el lector del freno de pruebas (scripts/lib/test-scope.js),
+ * el mismo que frena `npm test` en la consola: por la herramienta pasaba sin que el freno lo viera, y con seis cazadores
+ * a la vez es justo la carga que congela la máquina. Devuelve el comando que lo decidió, o null. Sin el lector (un skill
+ * instalado sin el resto del arnés), no mira.
+ */
+function suiteEntera(comando, cwd) {
+  // `node --test` sin archivos ni patrón corre todos los `*.test.*` de la carpeta: el lector no lo mira
+  const esNode = /^node(\.exe)?$/i.test(path.basename(String(comando[0])));
+  const resto = comando.slice(1);
+  // acota un archivo o un patrón de archivos (con `/`, `*` o extensión de código), o `--test-name-pattern`; una palabra
+  // suelta puede ser el valor de una opción (`--test-reporter spec`) y no acota
+  // (el valor de una opción que lleva uno, `--import ./setup.mjs`, tampoco: es una ruta y no acota)
+  const conValor = new Set(['--import', '--require', '-r', '--loader', '--experimental-loader', '--test-reporter',
+    '--test-reporter-destination', '--test-concurrency', '--test-timeout', '--test-shard', '--test-skip-pattern',
+    '--env-file', '--conditions', '-C', '--input-type', '--test-coverage-include', '--test-coverage-exclude', '--watch-path']);
+  const acota = (a, i) => a.startsWith('--test-name-pattern')
+    || (!a.startsWith('-') && !conValor.has(resto[i - 1]) && /[/\\*]|\.[cm]?[jt]sx?$/.test(a));
+  if (esNode && resto.includes('--test') && !resto.some(acota)) return comando.join(' ');
+  let analizar;
+  try { ({ analizar } = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'test-scope.js'))); } catch (_) { return null; }
+  const v = analizar(comando.map(citarSh).join(' '), { cwd });
+  return v && v.veredicto === 'frena' ? (v.comando || comando.join(' ')) : null;
+}
+
+/**
+ * La ruta real de `p` aunque todavía no exista: la del ancestro más cercano que existe (resueltos sus enlaces, las rutas
+ * cortas de Windows y `/tmp` → `/private/tmp` de macOS), más los tramos que faltan, que no pueden ser enlaces.
+ */
+function rutaReal(p) {
+  const faltan = [];
+  let actual = path.resolve(p);
+  for (;;) {
+    const r = real(actual);
+    if (r) return path.join(r, ...faltan);
+    const padre = path.dirname(actual);
+    if (padre === actual) return null;
+    faltan.unshift(path.basename(actual));
+    actual = padre;
+  }
+}
+
+const NOMBRE_DE_PRUEBA = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+// ¿una ruta relativa sale de su carpeta? El tramo `..` entero, no un nombre que empieza con `..` (`..x` queda adentro)
+const sale = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || rel.startsWith('../') || path.isAbsolute(rel);
+
+/**
+ * ¿`--out` es una carpeta de prueba? Adentro del laboratorio, o una carpeta de prueba del pase: hija directa de
+ * `<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/` (la de un cazador, `caza-<lente>`, o la de un
+ * verificador, `<lente>-<n>`). Se mira la ruta real: un enlace en el camino no la saca de ahí. Otra ruta sería escribir
+ * fuera del laboratorio, donde la consola no lo ve.
+ */
+function carpetaDePrueba(carpeta, lab, platform = process.platform) {
+  const r = rutaReal(carpeta);
+  if (!r) return false;
+  const dentro = path.relative(lab.dir, r);
+  const enElLab = !!dentro && !sale(dentro);
+  const t = r.split(path.sep);
+  const n = t.length;
+  const igual = (a, b) => mismaRuta(a, b, platform);
+  const delPase = n >= 6 && NOMBRE_DE_PRUEBA.test(t[n - 1]) && igual(t[n - 2], 'step-05b-probes')
+    && NOMBRE_DE_PRUEBA.test(t[n - 3]) && igual(t[n - 4], 'pipeline-runs') && igual(t[n - 5], '.advisors');
+  return enElLab || delPase;
+}
+
+/**
+ * El vigilante (`__vigilar <ms> <marca> -- <comando…>`; sólo lo lanza `probar`): corre el comando en su propio grupo de
+ * procesos y, al vencer el tope, deja la marca y mata el grupo entero. El tope de spawnSync mata sólo al proceso que
+ * lanzó, y sus hijos (`node --test` lanza uno por archivo; `bash x.test.sh` y `npm test`, los suyos) seguían
+ * consumiendo la máquina mientras el cazador relanzaba encima. Al terminar el comando también mata lo que quedó vivo
+ * del grupo (algo lanzado de fondo). En Windows, con `taskkill /T`.
+ */
+function vigilar(argv, env = process.env) {
+  const ms = Number(argv[0]);
+  const marca = argv[1];
+  const comando = argv.slice(argv.indexOf('--') + 1);
+  // sólo lo lanza `probar`: con la variable que pone ella y una marca adentro de un laboratorio. Llamado a mano correría
+  // cualquier comando sin laboratorio ni el chequeo de la suite entera, y escribiría la marca en cualquier archivo
+  const dirMarca = marca ? real(path.dirname(marca)) : null;
+  let suya = false;
+  try { suya = !!dirMarca && JSON.parse(fs.readFileSync(path.join(dirMarca, MARCA), 'utf8')).lab === path.basename(dirMarca); } catch (_) { suya = false; }
+  if (env[VIGILANTE] !== '1' || !suya || !NOMBRE.test(path.basename(dirMarca)) || !/^\.cortado-[0-9]+-[0-9]+$/.test(path.basename(marca))
+    || !(ms > 0) || !comando.length) {
+    process.stderr.write('hunter-lab: el vigilante sólo lo lanza `hunter-lab.js test`\n');
+    process.exitCode = 2;
+    return;
+  }
+  const enWindows = process.platform === 'win32';
+  const { spawn } = require('child_process');
+  const hijoEnv = { ...process.env };
+  delete hijoEnv[VIGILANTE];
+  const hijo = spawn(enWindows ? citarWin(comando[0]) : comando[0], enWindows ? comando.slice(1).map(citarWin) : comando.slice(1), {
+    stdio: 'inherit', detached: !enWindows, shell: enWindows, windowsHide: true, env: hijoEnv,
+  });
+  let cortado = false;
+  const matar = () => {
+    if (!hijo.pid) return;
+    if (enWindows) { try { spawnSync('taskkill', ['/pid', String(hijo.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch (_) { /* ya no está */ } return; }
+    try { process.kill(-hijo.pid, 'SIGKILL'); } catch (_) { /* el grupo ya no tiene a nadie */ }
+  };
+  const tope = setTimeout(() => {
+    cortado = true;
+    try { fs.writeFileSync(marca, 'cortado por el tope\n'); } catch (_) { /* el código 124 lo dice igual */ }
+    matar();
+  }, Math.max(1, ms));
+  // el comando corre en otro grupo: si matan al vigilante (Ctrl-C, un corredor que mata por grupo, el tope de respaldo
+  // de `probar`), se lleva las pruebas con él. Con SIGKILL no hay señal que atender: lo cubre mirar si el padre murió
+  for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => { matar(); process.exit(128 + (s === 'SIGINT' ? 2 : s === 'SIGHUP' ? 1 : 15)); });
+  const padre = process.ppid;
+  const huerfano = setInterval(() => {
+    let vivo = true;
+    try { process.kill(padre, 0); } catch (e) { vivo = e.code === 'EPERM'; }
+    if (!vivo || process.ppid !== padre) { matar(); process.exit(1); }
+  }, 1000);
+  huerfano.unref();
+  hijo.on('error', (e) => { clearTimeout(tope); clearInterval(huerfano); process.stderr.write(`${e.message}\n`); process.exitCode = 127; });
+  hijo.on('exit', (code) => {
+    clearTimeout(tope);
+    if (!enWindows) matar();
+    process.exit(cortado ? 124 : (code === null ? 1 : code));
+  });
+}
+
 /**
  * `test`: corre el comando en el laboratorio y guarda la evidencia. `{ codigo, pruebas, salida, conteo, cortado }` o
  * `{ error }`. `pruebas`: las que corrieron según la salida entera, `0` si ninguna, `null` si no se puede saber.
@@ -210,24 +368,34 @@ function probar(p, { out, cwd = null, timeoutS = TOPE_S, comando = [] } = {}, ct
   const lab = laboratorio(p, ctx);
   if (lab.error) return lab;
   const donde = cwd ? path.resolve(lab.repo, rutaNativa(cwd, ctx)) : lab.repo;
-  const dentro = path.relative(lab.dir, donde);
-  if (dentro.startsWith('..') || path.isAbsolute(dentro)) return { error: `--cwd ${cwd} queda fuera del laboratorio` };
+  // la ruta real: un enlace adentro de `repo/` no lleva el comando fuera del laboratorio
+  const dondeReal = rutaReal(donde);
+  const dentro = dondeReal ? path.relative(lab.dir, dondeReal) : '..';
+  if (sale(dentro)) return { error: `--cwd ${cwd} queda fuera del laboratorio` };
+  const entera = suiteEntera(comando, donde);
+  if (entera) {
+    return { error: `el comando corre la suite entera sin filtro (${entera}): en el laboratorio también se corre sólo lo que la lente necesita (un archivo de prueba, un --filter). Seis cazadores con la suite entera congelan la máquina` };
+  }
   const carpeta = path.resolve(rutaNativa(out, ctx));
+  if (!carpetaDePrueba(carpeta, lab, ctx.platform || process.platform)) {
+    return { error: `--out ${out} no es una carpeta de prueba: va adentro del laboratorio o en tu carpeta de prueba del pase (<repo>/.advisors/pipeline-runs/<ejecución>/step-05b-probes/<carpeta>)` };
+  }
   try { fs.mkdirSync(carpeta, { recursive: true }); } catch (e) { return { error: `no pude crear ${out}: ${e.message}` }; }
-  const platform = ctx.platform || process.platform;
-  const enWindows = platform === 'win32';
-  // en Windows `npm`, `npx` o `yarn` son `.cmd` y sólo corren por la consola: ahí va con su shell, cada palabra citada
-  const citarWin = (w) => (/[\s"&|<>^]/.test(w) ? `"${String(w).replace(/"/g, '""')}"` : w);
-  const env = { ...process.env, HOME: lab.casa, USERPROFILE: lab.casa, TYCON_HOME: '' };
+  const env = { ...sinGitAjeno(process.env), HOME: lab.casa, USERPROFILE: lab.casa, TYCON_HOME: '', [VIGILANTE]: '1' };
   // las pruebas del laboratorio son una corrida propia: heredada de un `node --test` de afuera, esta variable hace que
   // node escriba su resumen en otro formato, sin la línea del conteo
   delete env.NODE_TEST_CONTEXT;
+  // con tope: un `setTimeout` de más de 2^31-1 ms se dispara al instante y cortaría el comando antes de empezar
+  const tope = Math.min(Math.max(1, Number(timeoutS) || TOPE_S) * 1000, TOPE_MAX_MS);
+  const marca = path.join(lab.dir, `.cortado-${process.pid}-${Date.now()}`);
   const desde = Date.now();
-  const r = spawnSync(enWindows ? citarWin(comando[0]) : comando[0], enWindows ? comando.slice(1).map(citarWin) : comando.slice(1), {
-    cwd: donde, env, windowsHide: true, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, shell: enWindows,
-    timeout: Math.max(1, Number(timeoutS) || TOPE_S) * 1000, killSignal: 'SIGKILL',
+  // el vigilante corta a los `tope` ms y mata el grupo entero; el tope de acá es el respaldo si el vigilante se traba
+  const r = spawnSync(process.execPath, [__filename, '__vigilar', String(tope), marca, '--', ...comando], {
+    cwd: donde, env, windowsHide: true, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024,
+    timeout: tope + 10000, killSignal: 'SIGKILL',
   });
-  const cortado = !!(r.error && r.error.code === 'ETIMEDOUT');
+  let cortado = !!(r.error && r.error.code === 'ETIMEDOUT');
+  try { fs.unlinkSync(marca); cortado = true; } catch (_) { /* sin marca: no venció el tope */ }
   const salida = `${r.stdout || ''}${r.stderr || ''}${r.error && !cortado ? `\n${r.error.message}` : ''}`;
   const codigo = cortado ? 124 : (r.error ? 127 : (r.status === null ? 1 : r.status));
   const { cuantasPruebas } = require('./lib/zero-tests.js');
@@ -278,6 +446,7 @@ function main(argv) {
     process.stdout.write(`${r.commit}\n`);
     return 0;
   }
+  if (sub === '__vigilar') { vigilar(argv.slice(1)); return undefined; }
   if (sub === 'test') {
     const r = probar(opciones[0], { out: valor('--out'), cwd: valor('--cwd'), timeoutS: valor('--timeout-s'), comando: fin >= 0 ? argv.slice(fin + 1) : [] });
     if (r.error) return falla(r.error);
@@ -293,4 +462,8 @@ function main(argv) {
 
 module.exports = { raizDeLaboratorios, rutaNativa, laboratorio, nuevo, commitear, probar, conteoGuardado, SALIDA, CONTEO, MARCA };
 
-if (require.main === module) process.exitCode = main(process.argv.slice(2));
+if (require.main === module) {
+  const codigo = main(process.argv.slice(2));
+  // el vigilante sale solo cuando termina el comando
+  if (codigo !== undefined) process.exitCode = codigo;
+}
