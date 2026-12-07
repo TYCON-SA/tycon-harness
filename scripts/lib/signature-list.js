@@ -229,11 +229,12 @@ function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
   if (!raiz) return null;
   const win = plataforma === 'win32';
   const resolver = win ? path.win32.resolve : path.resolve;
-  const absoluta = win ? path.win32.isAbsolute(String(raiz).replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:')) : path.isAbsolute(raiz);
+  // Git Bash escribe C:\x como /c/x, y la raíz del disco como /c
+  const deGitBash = (x) => String(x).replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:').replace(/^([a-zA-Z]:)$/, '$1/');
+  const absoluta = win ? path.win32.isAbsolute(deGitBash(raiz)) : path.isAbsolute(raiz);
   // una carpeta relativa sin la carpeta del pedido no se sabe cuál es: resolverla contra la de quien lee las juntaría
   if (!absoluta && !f.cwd) return null;
-  // Git Bash escribe C:\x como /c/x
-  let r = resolver(f.cwd || '', win ? String(raiz).replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:') : raiz);
+  let r = resolver(f.cwd || '', win ? deGitBash(raiz) : raiz);
   if (!win) { try { r = fs.realpathSync(r); } catch (_) { /* la carpeta ya no está: su ruta tal cual */ } }
   // en Windows la misma carpeta se escribe con otras mayúsculas o barras
   if (win) r = r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -242,13 +243,15 @@ function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
 
 // ¿la ejecución de la sesión ya anotó la aprobación del plan después del pedido? Con eso la sesión sigue programando, y el
 // pedido no espera a nadie aunque la firma haya llegado con otra forma del comando
-function planYaAprobado(casa, f) {
-  let m = null;
-  try { m = ow().marcadorEn(path.join(stateDir(casa), 'active', `${f.destino}.json`)); } catch (_) { m = null; }
+function marcadorDe(casa, f) {
+  try { return ow().marcadorEn(path.join(stateDir(casa), 'active', `${f.destino}.json`)); } catch (_) { return null; }
+}
+// el plan que el cierre devolvió a una persona y todavía no aprobó una (batch-scope.js `planEsperaPersona`): la
+// aprobación de la revisión, de la delegación o de trámite no lo saca de su lista
+const planEsperaPersona = (m) => Boolean(m && m.planVueltoAPersona && (!m.planApproval || m.planApproval.mode === 'revision'));
+function planYaAprobado(casa, f, m = marcadorDe(casa, f)) {
+  if (planEsperaPersona(m)) return false;
   const at = m && m.planApproval ? Date.parse(m.planApproval.at) : NaN;
-  // el plan que el cierre devolvió a una persona sigue esperándola aunque lo apruebe la revisión (batch-scope.js
-  // `planEsperaPersona`): esa aprobación no lo saca de su lista
-  if (m && m.planVueltoAPersona && m.planApproval && m.planApproval.mode === 'revision') return false;
   return Number.isFinite(at) && at > f.at;
 }
 
@@ -280,11 +283,16 @@ function criterioDeCierre(casa, ahora, s, problemas, lista = []) {
     if (lista.some((x) => tipoDe(x) === 'firma' && x.destino === f.destino && x.at > f.at && reemplaza(x.firma, f))) return true;
     const pedido = pedidoDe(f);
     if (pedido && lista.some((x) => x !== f && tipoDe(x) === 'firma' && x.at > f.at && pedidoDe(x) === pedido)) return true;
-    if (pedido && pedido.startsWith('plan|') && planYaAprobado(casa, f)) return true;
+    const delPlan = Boolean(pedido && pedido.startsWith('plan|'));
+    const m = delPlan ? marcadorDe(casa, f) : null;
+    if (delPlan && planYaAprobado(casa, f, m)) return true;
+    // mientras el plan espera a una persona, una firma sin persona del registro común (revisión, delegación, trámite)
+    // tampoco cierra su renglón
+    const sinPersonaNoCuenta = delPlan && planEsperaPersona(m);
     if (!dadas) dadas = firmasDelRegistroComun(casa, problemas);
     // un renglón con la clave del pedido cierra sólo esa fila: las otras de la misma firma y destino siguen esperando
     const mismaFirma = (r) => (r.key ? r.key === f.key : r.target === f.destino || sinDestinoEsDe(r, f));
-    return dadas.some((r) => Date.parse(r.ts) > f.at && ((r.signature === f.firma && mismaFirma(r))
+    return dadas.some((r) => Date.parse(r.ts) > f.at && !(sinPersonaNoCuenta && r.delegated === true) && ((r.signature === f.firma && mismaFirma(r))
       || (r.target === f.destino && reemplaza(r.signature, f))));
   };
 }

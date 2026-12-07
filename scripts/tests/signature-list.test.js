@@ -1213,7 +1213,17 @@ test('Lista_PlanVueltoAPersona_RevisionNoLoSaca (H2) — @fix-T-593', (t) => {
   const marcador = (extra) => fs.writeFileSync(path.join(estado(toy.casa), 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', ...extra }));
   marcador({ planVueltoAPersona: { at: new Date(antes(40)).toISOString() }, planApproval: { mode: 'revision', at: new Date(antes(10)).toISOString() } });
   assert.deepStrictEqual(abiertos(toy).filas.map((f) => f.id), [pedido.id], 'la revisión no aprueba lo que volvió a la persona');
+  // la aprobación por revisión deja también su renglón en el registro común, sin clave: tampoco cierra la fila
+  for (const via of ['review', 'delegation', 'automatic']) appendSignature({ signature: 'plan-approval', via, target: 'ses-a', home: toy.casa, now: antes(9), huella: () => ({ huella: 'h' }) });
+  assert.deepStrictEqual(abiertos(toy).filas.map((f) => f.id), [pedido.id], 'el registro común sin persona la cerró');
+  // la firma de la persona en el registro sí la cierra, aunque el marcador todavía no lo anotó
+  appendSignature({ signature: 'plan-approval', via: 'click', target: 'ses-a', key: crudas(toy)[0].key, home: toy.casa, now: antes(8), huella: () => ({ huella: 'h' }) });
+  assert.deepStrictEqual(abiertos(toy).filas, [], 'el click de la persona no la cerró');
+  fs.rmSync(sl.archivo(toy.casa));
+  fs.rmSync(require('../lib/signature-log.js').logPath(toy.casa));
+  const otro = plan(toy, 'a la espera', 30);
   marcador({ planVueltoAPersona: { at: new Date(antes(40)).toISOString() }, planApproval: { mode: 'user', at: new Date(antes(10)).toISOString() } });
+  assert.ok(otro.nuevo);
   assert.deepStrictEqual(abiertos(toy).filas, [], 'la aprobación de la persona sí');
   marcador({ planApproval: { mode: 'revision', at: new Date(antes(10)).toISOString() } });
   assert.deepStrictEqual(abiertos(toy).filas, [], 'sin volver a la persona, la revisión también');
@@ -1229,10 +1239,19 @@ test('Lista_NoAlPedidoNuevo_NoReapareceElViejo (H3) — @fix-T-593', (t) => {
   const vieja = controles(toy, slot, 'a', 30);
   const nueva = controles(toy, slot, 'b', 20);
   const otraCarpeta = controles(toy, path.join(toy.raiz, 'slot-3'), 'c', 25);
+  // la de otra sesión con la misma carpeta, y una más nueva del mismo pedido, no las saca el «No»
+  sesion(toy.casa, 'ses-b');
+  const deOtraSesion = controles(toy, slot, 'd', 28, { ses: 'ses-b' });
   const r = sl.rechazar({ casa: toy.casa, id: nueva.id, sesion: 'ses-coord' });
   assert.strictEqual(r.ok, true, JSON.stringify(r));
-  assert.deepStrictEqual(abiertos(toy).filas.map((f) => f.id), [otraCarpeta.id], 'volvió el pedido viejo');
+  assert.deepStrictEqual(abiertos(toy).filas.map((f) => f.id).sort(), [otraCarpeta.id, deOtraSesion.id].sort(), 'volvió el pedido viejo');
   assert.ok(!crudas(toy).some((f) => f.id === vieja.id));
+  const masNueva = controles(toy, slot, 'e', 10);
+  const vieja2 = crudas(toy).find((f) => f.id === masNueva.id);
+  assert.ok(vieja2);
+  const conVieja = controles(toy, slot, 'f', 40);
+  assert.strictEqual(sl.rechazar({ casa: toy.casa, id: conVieja.id, sesion: 'ses-coord' }).ok, true);
+  assert.ok(crudas(toy).some((f) => f.id === masNueva.id), 'el «No» a una vieja sacó la más nueva');
 });
 
 test('Lista_RaizRelativaSinCarpeta_NoSeJunta (H4) — @fix-T-593', () => {
@@ -1245,4 +1264,8 @@ test('Lista_RaizRelativaSinCarpeta_NoSeJunta (H4) — @fix-T-593', () => {
   assert.ok(sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd: null, comando: APROBAR_CONTROLES('/r/slot-2', 'a') }));
   assert.ok(sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd: null, comando: APROBAR_CONTROLES('C:\\Src\\slot-2', 'a') }, { plataforma: 'win32' }));
   assert.ok(sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd: null, comando: APROBAR_CONTROLES('/c/Src/slot-2', 'a') }, { plataforma: 'win32' }));
+  // la raíz del disco en Git Bash (/c) es la raíz, no la carpeta del pedido en ese disco
+  const win = (raiz) => sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd: 'C:\\Src\\slot-2', comando: APROBAR_CONTROLES(raiz, 'a') }, { plataforma: 'win32' });
+  assert.notStrictEqual(win('/c'), win('.'));
+  assert.strictEqual(win('/c'), win('C:\\'));
 });
