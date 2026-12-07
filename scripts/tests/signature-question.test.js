@@ -2165,8 +2165,6 @@ test('SignatureQuestion_ControlChange_CorrectedExplanation_OnlyTheNewest', (t) =
     porque,
     'bajo. Si la pieza nueva falla, el dato queda «no medido» con su motivo y el marcador se escribe igual. La lista de lo sensible sólo crece.');
   const q = conCommits(t, [
-    // un commit de código con una explicación de antes: también la reemplaza la que sólo explica, más nueva
-    { archivo: true, mensaje: explica('feat: cada ejecución anota con qué corrió', 'un borrador de lo que cambia', porque, 'un borrador del riesgo') },
     { mensaje: vieja },
     { archivo: true, mensaje: 'fix: el contrato del marcador conoce «Corrió con»' },
     { mensaje: nueva },
@@ -2174,8 +2172,41 @@ test('SignatureQuestion_ControlChange_CorrectedExplanation_OnlyTheNewest', (t) =
   assert.ok(!q.error, q.error);
   assert.match(q.pregunta, /La pieza nueva que lo arma entra en la lista de lo sensible/);
   assert.match(q.pregunta, /La lista de lo sensible sólo crece/);
-  for (const vieja of ['ninguno lee ese dato', 'un borrador']) assert.ok(!q.pregunta.includes(vieja), `${vieja}: ${q.pregunta}`);
+  assert.ok(!q.pregunta.includes('ninguno lee ese dato'), q.pregunta);
   assert.ok(!/Qué cambia: [^.]*·/.test(q.pregunta), q.pregunta);
+  assert.match(q.pregunta, /reemplaza 1 explicación\(es\)/, 'el dueño sabe que hay una explicación de antes que no ve');
+});
+
+// 🔴 Falla con: «reemplaza 1 explicación(es)» cuando la sesión repite la misma explicación al volver a pedir la firma:
+//    no se esconde nada, y el conteo cambiaría la huella del click ya dado.
+test('SignatureQuestion_ControlChange_RepeatedExplanation_NotCountedAsReplaced', (t) => {
+  const igual = explica('chore: qué firma el dueño en este pedido', 'el cuadro muestra la ruta del diff.', 'el dueño no lo encontraba.', 'bajo.');
+  const q = conCommits(t, [{ archivo: true, mensaje: 'fix: la ruta del diff' }, { mensaje: igual }, { mensaje: igual }]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /muestra la ruta del diff/);
+  assert.ok(!/reemplaza \d+ explicación/.test(q.pregunta), q.pregunta);
+});
+
+// 🔴 Falla con: lo que explica un commit con código (su propio control, con «Riesgo: ALTO») borrado del cuadro porque
+//    un commit que sólo explica, más nuevo, declara los mismos renglones para otro control.
+test('SignatureQuestion_ControlChange_ExplanationOnlyCommit_KeepsCodeCommitRisk', (t) => {
+  const q = conCommits(t, [
+    { archivo: true, mensaje: explica('feat: el freno de borrar mira también las carpetas de estado',
+      'el freno de borrar frena un rm sobre la carpeta de estado del arnés.',
+      'una sesión borró los registros de firmas creyendo que eran temporales.',
+      'ALTO. Frena comandos que hoy pasan; una sesión que limpia su carpeta de trabajo puede quedar frenada.') },
+    { mensaje: explica('chore: qué firma el dueño en este pedido',
+      'el cuadro de la firma muestra la ruta del diff completo.',
+      'el dueño no encontraba el diff.',
+      'bajo; sólo cambia lo que se muestra.') },
+  ]);
+  assert.ok(!q.error, q.error);
+  const texto = [q.pregunta, ...(q.detalle || [])].join(' ');
+  assert.match(q.pregunta, /Riesgo: [^?]*ALTO/, 'el riesgo alto del commit con código se ve en el cuadro');
+  for (const va of ['frena un rm sobre la carpeta de estado', 'muestra la ruta del diff completo', 'bajo; sólo cambia lo que se muestra']) {
+    assert.ok(texto.includes(va), `${va}: ${texto}`);
+  }
+  assert.ok(!/reemplaza \d+ explicación/.test(q.pregunta), `nada se reemplazó: ${q.pregunta}`);
 });
 
 // 🔴 Falla con: la explicación de un control perdida porque otro commit con código explica otro (pedido real: tres

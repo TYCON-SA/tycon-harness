@@ -35,6 +35,14 @@ const DESCARTADOS_EN_RESPUESTA = 20;
 const FIRMAS_MARGEN = 64;
 const CAMBIOS = ['add', 'set', 'close', 'drop', 'due', 'save', 'restore', 'sync'];
 const LECTURAS = ['read', 'photos', 'hechos', 'copias'];
+// la presencia del dueño entre sus máquinas: cada máquina manda la hora de la última vez que la persona escribió o
+// contestó un cuadro en ella, y recibe las de las otras máquinas de la misma persona. No necesita tablero ni lleva id de
+// pedido: guardar la hora más nueva es lo mismo dos veces. Sólo apaga el «ausente» de owner-away.js: nunca firma
+const PRESENCIA = 'presencia';
+// una hora del futuro, hasta este margen, se guarda como la del sitio; más allá, o de más de 24 h, no se guarda
+const PRESENCIA_ADELANTO_MS = 5 * 60 * 1000;
+// las máquinas por persona que se guardan: las más nuevas
+const PRESENCIA_MAQUINAS_MAX = 20;
 // la migración del tablero de una máquina (historia 8.341): sólo tiene sentido sin tablero, así que se atiende antes del
 // corte por estado y no pasa por la repetición de `meta.pedidos`, que vive en un tablero que todavía no existe
 const MIGRAR = ['migrar-parte', 'migrar-armar', 'migrar-confirmar'];
@@ -144,6 +152,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     tablero: path.join(dir, 'tablero.json'), numeros: path.join(dir, 'tablero-numeros.json'), estado: path.join(dir, 'estado.json'),
     historia: path.join(dir, 'historia.jsonl'), fotos: path.join(dir, 'tablero-fotos.json'), firmas: path.join(dir, 'firmas-vistas.jsonl'),
     copias: path.join(dir, 'board-backups'), hechos: path.join(dir, 'tablero-hechos.json'), migracion: path.join(dir, 'migracion.json'),
+    presencias: path.join(dir, 'presencias.json'),
   } : null;
 
   // un cambio por vez: cada pedido espera al anterior, sin trabar el proceso
@@ -733,19 +742,60 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
   }
 
   /**
+   * La presencia de la persona de la clave: guarda `cuerpo.at` (ms) como la hora de la máquina de la clave, si es
+   * más nueva que la guardada, y devuelve las horas de las máquinas de esa misma persona, nunca las de otra. La persona y
+   * la máquina son las de la clave, nunca las del cuerpo. Sin `at`, sólo lee; con `ausente: true`, borra la de esa máquina.
+   */
+  async function presencia(cuerpo, quien) {
+    const persona = String(quien.persona || '');
+    const maquina = String(quien.maquina || '');
+    if (!persona || !maquina) return falla(403, 'sin_persona', 'la clave no tiene persona ni máquina confirmadas');
+    if (cuerpo.at != null && !Number.isFinite(cuerpo.at)) return regla(['la presencia va con `at`, la hora en milisegundos']);
+    let todas;
+    try { todas = (await leerJson(f.presencias)).valor; } catch (e) { log(`tablero: el registro de presencias estaba roto, empiezo otro (${e.message})`); todas = null; }
+    if (!esObjeto(todas)) todas = {};
+    const t = ahora();
+    const previas = esObjeto(todas[persona]) && Object.hasOwn(todas, persona) ? todas[persona] : {};
+    const mias = Object.fromEntries(Object.entries(previas).filter(([, at]) => Number.isFinite(at) && t - at < DIA_MS));
+    let cambio = Object.keys(mias).length !== Object.keys(previas).length;
+    // «me fui»: la máquina puso la marca de ausente y su hora deja de contar
+    if (cuerpo.ausente === true) { if (Object.hasOwn(mias, maquina)) { delete mias[maquina]; cambio = true; } } else if (Number.isFinite(cuerpo.at) && cuerpo.at <= t + PRESENCIA_ADELANTO_MS && t - cuerpo.at < DIA_MS) {
+      const at = Math.min(cuerpo.at, t);
+      if (!(Object.hasOwn(mias, maquina) && mias[maquina] >= at)) { mias[maquina] = at; cambio = true; }
+    }
+    const lista = Object.entries(mias).sort((a, b) => b[1] - a[1]).slice(0, PRESENCIA_MAQUINAS_MAX);
+    if (cambio) {
+      try { await escribirAparte(f.presencias, `${JSON.stringify({ ...todas, [persona]: Object.fromEntries(lista) }, null, 2)}\n`); } catch (e) {
+        log(`tablero: no anoté la presencia (${e.code || e.message})`);
+        return falla(500, 'disco', `no pude anotar la presencia (${e.code || e.message})`);
+      }
+    }
+    return ok({ yo: maquina, presencias: lista.map(([m, at]) => ({ maquina: m, at })) });
+  }
+
+  /**
    * Atiende un pedido ya firmado. `quien`: `{ persona, maquina, huella }` de la clave que firmó (nunca del cuerpo).
    * Devuelve `{ status, cuerpo }`.
    */
   function atender(cuerpo, quien) {
     if (!esObjeto(cuerpo)) return Promise.resolve(regla(['el pedido va como un objeto']));
     const comando = cuerpo.comando;
-    if (!CAMBIOS.includes(comando) && !LECTURAS.includes(comando) && !MIGRAR.includes(comando)) return Promise.resolve(regla([`no conozco el comando «${String(comando).slice(0, 40)}»: van ${[...LECTURAS, ...CAMBIOS, ...MIGRAR].join(', ')}`]));
+    if (!CAMBIOS.includes(comando) && !LECTURAS.includes(comando) && !MIGRAR.includes(comando) && comando !== PRESENCIA) return Promise.resolve(regla([`no conozco el comando «${String(comando).slice(0, 40)}»: van ${[...LECTURAS, ...CAMBIOS, ...MIGRAR, PRESENCIA].join(', ')}`]));
     if (!B.validZone(cuerpo.zona)) return Promise.resolve(regla([`la zona «${String(cuerpo.zona == null ? '' : cuerpo.zona).slice(0, 64)}» no existe: va el nombre de la zona de la máquina, como America/Argentina/Buenos_Aires`]));
     if (!dir) return Promise.resolve(ESTADOS.sin_disco());
     const esCambio = CAMBIOS.includes(comando) || MIGRAR.includes(comando);
     if (esCambio && (typeof cuerpo.pedido !== 'string' || !cuerpo.pedido || cuerpo.pedido.length > PEDIDO_MAX)) return Promise.resolve(falla(400, 'pedido_sin_id', 'un cambio lleva su id (pedido), para no aplicarlo dos veces'));
     // un cambio de más de 24 h: el sitio ya no recuerda si lo aplicó, así que no lo aplica (historia 8.341)
     if (CAMBIOS.includes(comando) && Number.isFinite(cuerpo.at) && ahora() - cuerpo.at > DIA_MS) return Promise.resolve(falla(409, 'viejo', 'el cambio tiene más de 24 h: el sitio ya no puede saber si lo aplicó, así que no lo aplicó'));
+    // la presencia no necesita tablero: va antes del corte por estado
+    if (comando === PRESENCIA) {
+      return enFila(async () => {
+        try { return await presencia(cuerpo, quien); } catch (e) {
+          log(`tablero: la presencia falló (${e.code || e.message})`);
+          return falla(500, 'disco', `no pude atender la presencia (${e.code || e.message})`);
+        }
+      });
+    }
     // la migración va antes del corte por estado: sólo tiene sentido sin tablero
     if (MIGRAR.includes(comando)) {
       return enFila(async () => {

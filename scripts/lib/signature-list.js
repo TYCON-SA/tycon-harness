@@ -201,6 +201,60 @@ function firmasDelRegistroComun(casa, problemas) {
 // reemplaza al viejo. Las demás firmas pueden esperar varias a la vez (dos criterios probados a mano, por ejemplo)
 const UNA_POR_SESION = new Set(['adhoc-lane', 'adhoc-lane:sobre-cupo']);
 
+// lo que firma un pedido, sin lo que cambia al pedirlo de nuevo: el cambio de controles de una carpeta (`--root`), sea cual
+// sea su base o su huella, y la aprobación del plan o de la maqueta de una sesión, sea cual sea la cita. Cuando la sesión
+// vuelve a pedirlo con otra forma (trajo main y cambió la huella, o cambió la cita), el pedido viejo ya no se va a firmar:
+// lo reemplaza el nuevo, y su firma lo cierra. null si la fila no es de éstos o no se lee: entonces sólo la cierra su clave
+const FAMILIA = { 'control-change': 'controles', 'refresh-after-main': 'controles', 'plan-approval': 'plan' };
+function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
+  const familia = f && FAMILIA[f.firma];
+  if (!familia || !f.destino) return null;
+  let p;
+  try { p = ow().canonica(f.comando); } catch (_) { p = null; }
+  if (!Array.isArray(p) || !p.length) return null;
+  const guion = String(p[0]).replace(/\\/g, '/').split('/').pop();
+  if (familia === 'plan') {
+    if (guion !== 'marker.js') return null;
+    // `complete-step 3` es `approve-plan`; la maqueta suelta es otro pedido
+    if (p[1] === 'complete-step' && ['approve-plan', '3'].includes(p[2])) return `plan|${f.destino}`;
+    if (p[1] === 'approve-mockup') return `maqueta|${f.destino}`;
+    return null;
+  }
+  if (guion !== 'run-base-controls.sh' || p[1] !== 'approve') return null;
+  // la firma de un archivo que trajo main (`--file <ruta> --rev <commit>`) es una por archivo, independiente de las
+  // otras y del cambio del pedido: no reemplaza ni la reemplazan, la cierra sólo su clave
+  if (p.includes('--file')) return null;
+  const i = p.indexOf('--root');
+  const raiz = i > 0 ? p[i + 1] : null;
+  if (!raiz) return null;
+  const win = plataforma === 'win32';
+  const resolver = win ? path.win32.resolve : path.resolve;
+  // Git Bash escribe C:\x como /c/x, y la raíz del disco como /c
+  const deGitBash = (x) => String(x).replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:').replace(/^([a-zA-Z]:)$/, '$1/');
+  const absoluta = win ? path.win32.isAbsolute(deGitBash(raiz)) : path.isAbsolute(raiz);
+  // una carpeta relativa sin la carpeta del pedido no se sabe cuál es: resolverla contra la de quien lee las juntaría
+  if (!absoluta && !f.cwd) return null;
+  let r = resolver(f.cwd || '', win ? deGitBash(raiz) : raiz);
+  if (!win) { try { r = fs.realpathSync(r); } catch (_) { /* la carpeta ya no está: su ruta tal cual */ } }
+  // en Windows la misma carpeta se escribe con otras mayúsculas o barras
+  if (win) r = r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return `controles|${f.destino}|${r}`;
+}
+
+// ¿la ejecución de la sesión ya anotó la aprobación del plan después del pedido? Con eso la sesión sigue programando, y el
+// pedido no espera a nadie aunque la firma haya llegado con otra forma del comando
+function marcadorDe(casa, f) {
+  try { return ow().marcadorEn(path.join(stateDir(casa), 'active', `${f.destino}.json`)); } catch (_) { return null; }
+}
+// el plan que el cierre devolvió a una persona y todavía no aprobó una (batch-scope.js `planEsperaPersona`): la
+// aprobación de la revisión, de la delegación o de trámite no lo saca de su lista
+const planEsperaPersona = (m) => Boolean(m && m.planVueltoAPersona && (!m.planApproval || m.planApproval.mode === 'revision'));
+function planYaAprobado(casa, f, m = marcadorDe(casa, f)) {
+  if (planEsperaPersona(m)) return false;
+  const at = m && m.planApproval ? Date.parse(m.planApproval.at) : NaN;
+  return Number.isFinite(at) && at > f.at;
+}
+
 // ¿Vive el proceso que anotó el renglón? `kill 0` no le hace nada: sólo pregunta. Sin permiso para preguntar, vive.
 function procesoVivo(pid) {
   const n = Number(pid);
@@ -218,16 +272,27 @@ const permisoCerrado = (f, ahora) => esDelGancho(f) && (Boolean(f.rechazado) || 
 function criterioDeCierre(casa, ahora, s, problemas, lista = []) {
   let dadas = null;
   const reemplaza = (id, f) => UNA_POR_SESION.has(id) && UNA_POR_SESION.has(f.firma);
+  // el pedido de cada fila se lee una vez por pasada, no una por cada par de filas
+  const pedidos = new Map();
+  const pedidoDe = (x) => { if (!pedidos.has(x)) pedidos.set(x, pedidoDeLaFila(x)); return pedidos.get(x); };
   return (f) => {
     if (esDelGancho(f)) return permisoCerrado(f, ahora);
     if (tipoDe(f) !== 'firma') return false;
     if (ahora - f.at > VENCE_MS) return true;
     if (vive(s, f.destino) === false) return true;
     if (lista.some((x) => tipoDe(x) === 'firma' && x.destino === f.destino && x.at > f.at && reemplaza(x.firma, f))) return true;
+    const pedido = pedidoDe(f);
+    if (pedido && lista.some((x) => x !== f && tipoDe(x) === 'firma' && x.at > f.at && pedidoDe(x) === pedido)) return true;
+    const delPlan = Boolean(pedido && pedido.startsWith('plan|'));
+    const m = delPlan ? marcadorDe(casa, f) : null;
+    if (delPlan && planYaAprobado(casa, f, m)) return true;
+    // mientras el plan espera a una persona, una firma sin persona del registro común (revisión, delegación, trámite)
+    // tampoco cierra su renglón
+    const sinPersonaNoCuenta = delPlan && planEsperaPersona(m);
     if (!dadas) dadas = firmasDelRegistroComun(casa, problemas);
     // un renglón con la clave del pedido cierra sólo esa fila: las otras de la misma firma y destino siguen esperando
     const mismaFirma = (r) => (r.key ? r.key === f.key : r.target === f.destino || sinDestinoEsDe(r, f));
-    return dadas.some((r) => Date.parse(r.ts) > f.at && ((r.signature === f.firma && mismaFirma(r))
+    return dadas.some((r) => Date.parse(r.ts) > f.at && !(sinPersonaNoCuenta && r.delegated === true) && ((r.signature === f.firma && mismaFirma(r))
       || (r.target === f.destino && reemplaza(r.signature, f))));
   };
 }
@@ -732,7 +797,11 @@ function rechazar({ casa, id, sesion }) {
       // el del gancho de permisos queda marcado: el gancho lo lee, niega el pedido y lo saca. Un «No» sólo niega
       const delGancho = esDelGancho(f);
       if (delGancho && f.rechazado) return { ok: false, mensaje: `«${id}» ya tiene el «No» de la persona: su gancho lo niega en unos segundos` };
-      escribir(casa, delGancho ? lista.map((x) => (x === f ? { ...f, rechazado: new Date().toISOString(), rechazadoPor: sesion } : x)) : lista.filter((x) => x !== f));
+      // el «No» al pedido nuevo es también para los que reemplazó (el mismo pedido con otra forma): si quedaran, volverían
+      // a la lista al salir el nuevo
+      const pedido = tipoDe(f) === 'firma' ? pedidoDeLaFila(f) : null;
+      const reemplazado = (x) => Boolean(pedido) && x !== f && tipoDe(x) === 'firma' && x.at < f.at && pedidoDeLaFila(x) === pedido;
+      escribir(casa, delGancho ? lista.map((x) => (x === f ? { ...f, rechazado: new Date().toISOString(), rechazadoPor: sesion } : x)) : lista.filter((x) => x !== f && !reemplazado(x)));
       // el «No» queda en el registro: la sesión destino puede saber que la persona ya dijo que no a ese pedido y no
       // volver a preguntar sola (la decisión de seguir en autónomo lo lee). Sin poder anotarlo, el renglón sale igual
       let sinAnotar = '';
@@ -806,4 +875,4 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { RELAY_VENCE_MS, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, siguiente, textoDeSaltados, rechazar, esDeLaPersona };
+module.exports = { RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, siguiente, textoDeSaltados, rechazar, esDeLaPersona };

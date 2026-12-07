@@ -19,6 +19,7 @@
  * T13 BoardRemote_ClaveDeBaja_ColaIntacta       T21 BoardRemote_PlataformasYGuia
  * T22 BoardRemote_Cola_AddRechazado_FrenaLosSuyos  T23 BoardRemote_Cola_DosProcesos_UnCandado
  * T24 BoardRemote_Sync_AlSitio_SinCola          T26 BoardRemote_Pronostico_FotosDeEstaMaquina
+ * T34 BoardRemote_CaidaAlLocal_SeAvisa (T-586)
  * y los hallazgos de la revisión del plan: los nombres pendiente-n después de vaciar la cola, las funciones de board.js
  * en modo compartido y la lectura de la oficina con la cola adentro.
  */
@@ -85,6 +86,8 @@ async function sitioDePrueba({ dataDir = tmp('sitio-'), conDisco = true, fsp } =
       if (m === '429') return sinEncabezado(429, 'demasiados');
       if (m === '404centro') return con(404, null);
       if (m === '503') return con(503, { ok: false, codigo: 'cargando', motivo: 'el sitio está cargando' }, { 'retry-after': '1' });
+      if (m === '401candado') return sinEncabezado(401, '', { 'www-authenticate': 'Bearer realm="candado"' });
+      if (m === '302candado') return sinEncabezado(302, '', { location: '/.auth/login/aad?post_login_redirect_uri=/live/board' });
       if (m === '401hora') return con(401, { ok: false, codigo: 'hora', motivo: 'la hora del pedido difiere en más de 5 minutos de la del sitio' });
       const huella = req.headers[F.BOARD_HEADERS.key];
       const k = claves.get(huella);
@@ -227,6 +230,70 @@ test('T1 BoardRemote_SinSitio_Local @story-8.341 @ac-1 @ac-19', async () => {
     assert.strictEqual(cola(m).length, 0, 'ni a la cola');
     assert.match((await correr(m, perdido.base, ['check'])).texto, /el sitio perdió el tablero: corré `board\.js migrate-to-site --from-copy`/);
   } finally { await perdido.cerrar(); }
+});
+
+test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
+  // T-585: el candado de la plataforma contestaba /live/board con 401 y la máquina seguía con su tablero local, callada
+  const AVISO = /^⚠️ el tablero no va al sitio, uso el local: /;
+  const avisos = (r) => r.lines.filter((l) => AVISO.test(l));
+  const sitio = await sitioDePrueba();
+  try {
+    sitio.modo = '401candado';
+    const m = maquina(sitio);
+    const add = await correr(m, sitio.base, ['add', 'titulo=Tapada', 'estado=sin-empezar']);
+    assert.strictEqual(add.code, 0, add.texto);
+    assert.ok(fs.existsSync(coord(m, 'tablero.json')), 'escribe el local, como antes');
+    assert.strictEqual(avisos(add).length, 1, add.texto);
+    assert.match(add.lines[add.lines.length - 1], /401, sin el encabezado .*: sigo con el tablero local · si es el candado de la plataforma, le falta dejar pasar \/live\/board/);
+    // un comando que falla: su error sigue primero y el aviso va último
+    const mal = await correr(m, sitio.base, ['set', 'T-999', 'nota=x']);
+    assert.notStrictEqual(mal.code, 0, mal.texto);
+    assert.doesNotMatch(mal.lines[0], AVISO, mal.texto);
+    assert.match(mal.lines[mal.lines.length - 1], AVISO);
+    // el candado que contesta con una redirección a su inicio de sesión: tampoco es un sitio viejo, y nombra /live/board
+    sitio.modo = '302candado';
+    const m302 = maquina(sitio);
+    const r302 = await correr(m302, sitio.base, ['add', 'titulo=Redirigida', 'estado=sin-empezar']);
+    assert.strictEqual(r302.code, 0, r302.texto);
+    assert.match(r302.lines[r302.lines.length - 1], /302 al inicio de sesión de la plataforma, sin el encabezado .* · si es el candado de la plataforma, le falta dejar pasar \/live\/board/);
+    assert.doesNotMatch(r302.texto, /versión vieja/);
+    // un 302 a otra página (un sitio viejo) sigue siendo el sitio viejo
+    sitio.modo = '302';
+    const viejo = await correr(maquina(sitio), sitio.base, ['add', 'titulo=Vieja', 'estado=sin-empezar']);
+    assert.match(viejo.lines[viejo.lines.length - 1], /es una versión vieja\)$/);
+    sitio.modo = '401candado';
+    // check ya lo decía: no se repite
+    const chk = await correr(m, sitio.base, ['check']);
+    assert.match(chk.texto, /el tablero es el local: el sitio no contestó como tablero \(401/);
+    assert.strictEqual(avisos(chk).length, 0, chk.texto);
+    // sin migrar: también cae al local, con su motivo y sin la pista del candado
+    sitio.modo = null;
+    const sinMigrar = maquina(sitio);
+    const r = await correr(sinMigrar, sitio.base, ['backups']);
+    assert.strictEqual(avisos(r).length, 1, r.texto);
+    assert.match(avisos(r)[0], /se migra con board\.js migrate-to-site$/);
+
+    // cuando todo anda, ningún aviso: sin sitio, la clave sin aprobar, el tablero en el sitio y, con la copia, sin red
+    const sola = maquina(null);
+    const pendiente = maquina(sitio, { estado: 'pendiente' });
+    sembrar(sitio.dataDir, [F1]);
+    const comp = maquina(sitio);
+    const casos = [
+      [sola, '', ['add', 'titulo=Sola', 'estado=sin-empezar']],
+      [pendiente, sitio.base, ['add', 'titulo=Espera', 'estado=sin-empezar']],
+      [comp, sitio.base, ['add', 'titulo=En el sitio', 'estado=sin-empezar']],
+      [comp, sitio.base, ['backups']],
+    ];
+    for (const [sdir, site, argv] of casos) {
+      const x = await correr(sdir, site, argv);
+      assert.strictEqual(x.code, 0, x.texto);
+      assert.strictEqual(avisos(x).length, 0, `${argv.join(' ')}: ${x.texto}`);
+    }
+    sitio.modo = '401candado';
+    const cola1 = await correr(comp, sitio.base, ['add', 'titulo=A la cola', 'estado=sin-empezar']);
+    assert.match(cola1.texto, /quedó en la cola/);
+    assert.strictEqual(avisos(cola1).length, 0, cola1.texto);
+  } finally { await sitio.cerrar(); }
 });
 
 test('T1b BoardRemote_SinEncabezado_ConCopia_VaALaCola @story-8.341 @ac-1 @ac-5', async () => {
