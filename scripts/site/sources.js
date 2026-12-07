@@ -671,8 +671,10 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
       proyecto = texto(fuente.id, 200);
     }
     if (!proyecto) continue;
-    if (!porProducto.has(texto(r.producto))) porProducto.set(texto(r.producto), { proyectos: new Set(), rutas: new Set(), fuentes: [] });
+    if (!porProducto.has(texto(r.producto))) porProducto.set(texto(r.producto), { proyectos: new Set(), rutas: new Set(), repos: new Set(), fuentes: [] });
     porProducto.get(texto(r.producto)).proyectos.add(proyecto);
+    // el repo de la plataforma («proyecto/repo», decodificado): con él, un pull request se nombra por su producto
+    if (texto(r.ado) && texto(r.ado).includes('/')) porProducto.get(texto(r.producto)).repos.add(decodificar(texto(r.ado, 200)));
     if (deSusPedidos) porProducto.get(texto(r.producto)).proyectos.add(deSusPedidos);
     if (fuente) porProducto.get(texto(r.producto)).fuentes.push(fuente);
     if (texto(r.ruta)) porProducto.get(texto(r.producto)).rutas.add(texto(r.ruta, 200));
@@ -706,7 +708,7 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
     // el mismo repo declarado dos veces en un producto se nombra una vez
     const vistos = new Set();
     const sinMedir = s.fuentes.map(sinMedirDeFuente).filter(Boolean).filter((x) => { const k = x.proyecto.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; });
-    return { producto, proyectos: [...s.proyectos], rutas: [...s.rutas], ...(sinMedir.length ? { fuente_no_medida: sinMedir } : {}) };
+    return { producto, proyectos: [...s.proyectos], rutas: [...s.rutas], repos: [...s.repos], ...(sinMedir.length ? { fuente_no_medida: sinMedir } : {}) };
   });
   if (repos.doc && Array.isArray(repos.doc.repos)) m.productosFuente = fuente('medido', null, hoy);
   else { m.productosFuente = noMedida(repos.doc ? 'ilegible' : repos.codigo); log(`repos.json del repo de operaciones: ${m.productosFuente.codigo}`); }
@@ -771,7 +773,9 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
   else m.prs = prs.ok ? noMedida('no_medido_noche', prs.fecha) : prs.fuente;
   const asig = foto('assigned', 'assigned-*.json');
   if (asig.ok && asig.doc.estado === 'medido' && Array.isArray(asig.doc.pedidos)) {
-    m.pedidos = fuenteDeFoto(asig, { lista: asig.doc.pedidos.filter(isObject).map((p) => ({ id: num(p.id), proyecto: texto(p.proyecto), tipo: texto(p.tipo, 40), estado: texto(p.estado, 40), asignado: texto(p.asignado, 200), dias: num(p.dias_en_estado), enlace: enlace(p.enlace), dependencias: p.dependencias === true, titulo: texto(p.titulo, 120) })),
+    m.pedidos = fuenteDeFoto(asig, { lista: asig.doc.pedidos.filter(isObject).map((p) => ({ id: num(p.id), proyecto: texto(p.proyecto), tipo: texto(p.tipo, 40), estado: texto(p.estado, 40), asignado: texto(p.asignado, 200), dias: num(p.dias_en_estado), enlace: enlace(p.enlace), dependencias: p.dependencias === true, titulo: texto(p.titulo, 120),
+        // de qué plataforma es (el nombre del conector): la lista en vivo de una máquina reemplaza sólo las de la suya
+        plataforma: typeof p.plataforma === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(p.plataforma) ? p.plataforma : null })),
       // de los proyectos que la noche no pudo medir, sólo el nombre: el motivo trae texto de la plataforma
       sin_medir: (Array.isArray(asig.doc.proyectos_no_medidos) ? asig.doc.proyectos_no_medidos : []).filter(isObject).map((x) => texto(x.proyecto)).filter(Boolean).map(decodificar) });
   } else if (asig.ok && asig.doc.estado === 'medido') { m.pedidos = noMedida('ilegible', asig.fecha); log(`la foto de pedidos asignados del ${asig.fecha} dice medido y no trae la lista`); }

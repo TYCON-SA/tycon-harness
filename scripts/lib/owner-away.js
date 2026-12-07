@@ -12,11 +12,20 @@
  * borrado dejan un renglón `owner-away` en gates.log con quién la puso o qué la borró, la hora y la frase.
  *
  * La marca vive en la carpeta de estado del arnés (`owner-away.json`): es de la máquina, no de una sesión.
+ *
+ * La ausencia no viaja entre máquinas ni se declara en el texto de un encargo: cada máquina la mide sola (`status`). Ausente
+ * es la marca puesta, o ningún mensaje tipeado por la persona en esta máquina en los últimos minutos de la política
+ * (`plan_review.owner_away_minutes`). La hora del último mensaje la anota el gancho de cada mensaje
+ * (coordination.js `recordOwnerReply`, `noteTyped`) en `owner-typed.json`. Sin ese registro no hay silencio que medir y
+ * el dueño cuenta como presente, igual que con una marca ilegible. Desde la consola de un agente:
+ * `node owner-away.js status [--json]` — una línea «ausente: …» o «presente: …».
  */
 const fs = require('fs');
 const path = require('path');
 
 const ARCHIVO = 'owner-away.json';
+// la hora del último mensaje tipeado por la persona en esta máquina, para medir el silencio
+const TYPED_FILE = 'owner-typed.json';
 const VENCE_MS = 24 * 3600 * 1000;
 // las vías de una firma que da el dueño en persona (las de owner-window.js); `delegacion` y `revision` son de la coordinadora
 const VIAS_DEL_DUENO = Object.freeze(['ventana', 'terminal', 'click', 'mensaje']);
@@ -128,4 +137,90 @@ function get(o = {}) {
   return r.problem ? { mark: null, problem: `la marca ya no vale (${motivo}) y no la pude borrar: ${r.problem}` } : { mark: null };
 }
 
-module.exports = { ARCHIVO, VENCE_MS, VIAS_DEL_DUENO, set, clear, get };
+/** Anota la hora de un mensaje tipeado por la persona en la sesión `sesion`. Lo llama el gancho de cada mensaje. */
+function noteTyped(o = {}) {
+  const estado = estadoDe(o);
+  const ahora = o.ahora == null ? Date.now() : o.ahora;
+  fs.mkdirSync(estado, { recursive: true });
+  const tmp = `${path.join(estado, TYPED_FILE)}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify({ at: new Date(ahora).toISOString(), sesion: String(o.sesion || '').slice(0, 80) })}\n`, { mode: 0o600 });
+  fs.renameSync(tmp, path.join(estado, TYPED_FILE));
+}
+
+// `{ at }` (ms, null sin registro) o `{ at: null, problem }`: un registro ilegible no es silencio
+function ultimoTipeo(estado) {
+  let texto;
+  try { texto = fs.readFileSync(path.join(estado, TYPED_FILE), 'utf8'); } catch (e) {
+    return e.code === 'ENOENT' ? { at: null } : { at: null, problem: `no pude leer ${TYPED_FILE} (${e.code || e.message})` };
+  }
+  let j;
+  try { j = JSON.parse(texto); } catch (_) { return { at: null, problem: `${TYPED_FILE} no es JSON válido` }; }
+  const at = j && typeof j.at === 'string' ? Date.parse(j.at) : NaN;
+  return Number.isFinite(at) ? { at } : { at: null, problem: `${TYPED_FILE} no tiene una hora legible` };
+}
+
+// la hora (ms) de la firma más nueva del dueño en persona, o null: un click en un cuadro también dice que está
+function ultimaFirmaDelDueno(estado) {
+  let lineas = [];
+  try { lineas = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n'); } catch (_) { return null; }
+  let ultima = null;
+  for (const l of lineas) {
+    if (!l || l.indexOf('-signed') < 0) continue;
+    let j;
+    try { j = JSON.parse(l); } catch (_) { continue; }
+    if (!j || typeof j.name !== 'string' || !/-signed$/.test(j.name) || j.status !== 'ok' || !VIAS_DEL_DUENO.includes(j.via)) continue;
+    const ts = Date.parse(j.ts);
+    if (Number.isFinite(ts) && (ultima === null || ts > ultima)) ultima = ts;
+  }
+  return ultima;
+}
+
+/**
+ * La respuesta única a «¿el dueño está ausente en esta máquina?»: `{ away, reason, mark, lastTypedAt, problem? }`. La
+ * marca, o el silencio de `minutes` minutos (review-policy.js `ownerAway`): ni un mensaje tipeado ni una firma suya en
+ * persona. Lo que no se pudo leer cuenta como presente y va en `problem`: ante la duda, el cuadro se muestra.
+ */
+function status(o = {}) {
+  const estado = estadoDe(o);
+  const ahora = o.ahora == null ? Date.now() : o.ahora;
+  const P = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'review-policy.js'));
+  const minutes = Number.isFinite(o.minutes) ? o.minutes : P.DEFAULTS.plan_review.owner_away_minutes;
+  const problemas = [];
+  const g = get({ estado, ahora });
+  if (g.problem) problemas.push(g.problem);
+  const t = ultimoTipeo(estado);
+  if (t.problem) problemas.push(t.problem);
+  const out = (r) => ({ ...r, mark: g.mark || null, lastTypedAt: t.at, ...(problemas.length ? { problem: problemas.join('; ') } : {}) });
+  if (g.mark) return out(P.ownerAway({ mark: g.mark, now: ahora, minutes }));
+  if (t.at === null) {
+    return out({ away: false, reason: t.problem ? 'no pude leer cuándo escribió la persona por última vez: cuenta como presente'
+      : 'no hay registro de un mensaje tipeado por la persona en esta máquina: cuenta como presente' });
+  }
+  // una firma suya más nueva que el último mensaje también es presencia: contestó un cuadro sin tipear
+  const f = ultimaFirmaDelDueno(estado);
+  const firmo = f !== null && f > t.at;
+  return out(P.ownerAway({ mark: null, lastTypedAt: firmo ? f : t.at, seenAs: firmo ? 'firmó' : 'escribió', now: ahora, minutes }));
+}
+
+// los minutos de la política de la organización; sin poder leerla, los de fábrica
+function minutosDeLaPolitica() {
+  try {
+    const PR = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
+    return PR.configDeLaOrganizacion().values.plan_review.owner_away_minutes;
+  } catch (_) { return undefined; }
+}
+
+module.exports = { ARCHIVO, TYPED_FILE, VENCE_MS, VIAS_DEL_DUENO, set, clear, get, noteTyped, status, minutosDeLaPolitica };
+
+if (require.main === module) {
+  const [accion, ...resto] = process.argv.slice(2);
+  if (accion !== 'status') {
+    process.stderr.write('uso: owner-away.js status [--json]\n');
+    process.exit(2);
+  }
+  const home = process.env.HOME || process.env.USERPROFILE || require('os').homedir();
+  const r = status({ home, minutes: minutosDeLaPolitica() });
+  if (resto.includes('--json')) process.stdout.write(`${JSON.stringify(r)}\n`);
+  else process.stdout.write(`${r.away ? 'ausente' : 'presente'}: ${r.reason}${r.problem ? ` (${r.problem})` : ''}\n`);
+  process.exit(0);
+}

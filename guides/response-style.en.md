@@ -40,7 +40,7 @@ DECIDE, not to show the work done.**
 
 1. **Conclusion first**, in business words: what happened / what is being done / what comes next.
 2. **Zero untranslated jargon** the first time it appears.
-3. **The detail never travels alone**: it stays saved in a file and is delivered only if the person asks for it.
+3. **The detail never travels alone**: it stays saved in a file and is delivered only if the person asks for it. `scripts/hooks/response-style-meter.js` measures the length of every answer when the turn ends.
 4. **Every question carries clear context + a clear question**, and one decision at a time — if the reader cannot
    decide with what you sent, the message failed.
 

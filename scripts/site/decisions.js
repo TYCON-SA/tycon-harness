@@ -34,7 +34,13 @@ const textoCorto = (x, n = 120) => (typeof x === 'string' && x.trim() ? x.trim()
 
 /** El título de una ficha, con lo que trae la foto de su cola. */
 function tituloDe(fuente, x) {
-  if (fuente === 'dependencias') return textoCorto(x.paquete);
+  // el mismo paquete aceptado en dos fichas se distingue por sus repos (el último tramo del nombre, hasta tres)
+  if (fuente === 'dependencias') {
+    const repos = Array.isArray(x.repos) ? x.repos.filter((r) => typeof r === 'string' && r).map((r) => r.split('/').pop()) : [];
+    const donde = repos.length ? ` (${repos.slice(0, 3).join(', ')}${repos.length > 3 ? ` y ${repos.length - 3} más` : ''})` : '';
+    const p = textoCorto(x.paquete);
+    return p ? `${p}${donde}` : null;
+  }
   if (fuente === 'vigilante') return [textoCorto(x.producto, 60), textoCorto(x.regla, 60)].filter(Boolean).join(' · ') || null;
   return textoCorto(x.titulo);
 }
@@ -48,7 +54,7 @@ function seguimientoDeLaFicha(clon, carpeta, id, dentroDe) {
   // una ficha con su decisión en main (`inbox/<carpeta>/decisions/<id>.json`) ya no espera a nadie: la aplica la noche
   const archivoDecision = path.join(clon, 'inbox', carpeta, 'decisions', `${id}.json`);
   const decidida = dentroDe(clon, archivoDecision) && fs.existsSync(archivoDecision);
-  const vacio = { pr: null, prCerrado: false, conTarea: false, severidad: null, noches: null, decidida };
+  const vacio = { pr: null, prCerrado: false, conTarea: false, tareas: [], severidad: null, noches: null, decidida };
   for (const estado of ESTADOS) {
     const archivo = path.join(clon, 'inbox', carpeta, estado, `${id}.yaml`);
     if (!dentroDe(clon, archivo) || !fs.existsSync(archivo)) continue;
@@ -59,7 +65,9 @@ function seguimientoDeLaFicha(clon, carpeta, id, dentroDe) {
     // las tareas son los renglones `  - <proyecto>: <n>` que siguen a `pedidos:`, hasta la próxima clave
     const tareas = texto.match(/^pedidos:[ \t]*\n((?:[ \t]+-[^\n]*\n?)*)/m);
     const noches = /^\d{1,4}$/.test(escalar('noches') || '') ? Number(escalar('noches')) : null;
-    return { pr, prCerrado: !!escalar('pr_cerrado'), conTarea: !!(tareas && /\d/.test(tareas[1])), severidad: textoCorto(escalar('severidad'), 20), noches, decidida };
+    // el número de cada tarea (`  - <proyecto>: <n>`), para decir en qué tarea se sigue
+    const numeros = tareas ? [...tareas[1].matchAll(/:[ \t]*#?(\d{1,9})[ \t]*$/gm)].map((t) => Number(t[1])).slice(0, 5) : [];
+    return { pr, prCerrado: !!escalar('pr_cerrado'), conTarea: !!(tareas && /\d/.test(tareas[1])), tareas: numeros, severidad: textoCorto(escalar('severidad'), 20), noches, decidida };
   }
   return vacio;
 }
@@ -151,7 +159,8 @@ function decisiones(m, { operationsRepo = null, remoto = null } = {}) {
     // Mantenimiento (la noche no le abre otro). Con el suyo cerrado y ninguna tarea, nadie la sigue: el pull request
     // cerrado no es su seguimiento.
     if (aceptada && pr && x.prCerrado === true && x.conTarea !== true) sinLugar = 'nadie_lo_sigue';
-    else if (aceptada && (!pr || x.prCerrado === true)) sinLugar = 'en_su_tarea';
+    // con su tarea se dice cuál; sin ninguna, que está decidida y todavía no tiene tarea (no que se sigue en una)
+    else if (aceptada && (!pr || x.prCerrado === true)) sinLugar = x.conTarea === true ? 'en_su_tarea' : 'decidida_sin_tarea';
     // un borrador del vigilante sin pedido activo se decide en Mantenimiento: la noche no reabre un pedido cerrado
     else if (x.fuente === 'vigilante' && x.rubro === 'pendientes' && (!pr || x.prCerrado === true)) sinLugar = 'en_mantenimiento';
     else if (!repo) sinLugar = 'sin_repo_https';
@@ -160,6 +169,7 @@ function decisiones(m, { operationsRepo = null, remoto = null } = {}) {
     else enlace = repo.plataforma === 'github' ? `${repo.base}/pull/${pr}` : `${repo.base}/pullrequest/${pr}`;
     return {
       fuente: String(x.fuente || ''), rubro: String(x.rubro || ''), id: String(x.id || ''), titulo: x.titulo || null, pr, enlace, sinLugar,
+      tareas: Array.isArray(x.tareas) ? x.tareas.filter((t) => Number.isInteger(t) && t > 0) : [],
       severidad: textoCorto(x.severidad, 20), noches: Number.isInteger(x.noches) ? x.noches : null,
     };
   }).sort(compararDecisiones);
@@ -170,4 +180,4 @@ function fraseSinLugar(codigo, idioma = 'es', vars = undefined) {
   return require('./texts.js').t(idioma, `decidir.${codigo}`, vars);
 }
 
-module.exports = { COLAS, ESPERAN_DECISION, itemsDeLasColas, decisiones, compararDecisiones, gravedadNormal, fraseSinLugar, repoNavegable };
+module.exports = { COLAS, ESPERAN_DECISION, itemsDeLasColas, decisiones, compararDecisiones, gravedadNormal, fraseSinLugar, repoNavegable, tituloDe };

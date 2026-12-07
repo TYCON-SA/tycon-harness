@@ -399,6 +399,26 @@ test('Findings_CoreReviewersCloseWithVerdict — los revisores del núcleo y el 
   assert.doesNotMatch(paso, /detalle completo en <esa ruta>/, 'el paso todavía le pide al revisor escribir su detalle a un archivo');
 });
 
+// Los revisores de los paquetes que viajan en esta copia (`packs/*/agents/`) y los del paquete de ejemplo que la guía
+// manda copiar (`examples/packs/*/agents/`) también piden el renglón: uno copiado del ejemplo sin él queda «no leído» y
+// la historia no cierra (el revisor de Go nació así, y lo vio recién la noche, con el árbol armado).
+test('Findings_PackReviewersCloseWithVerdict — los revisores de los paquetes de esta copia y los del ejemplo piden el renglón de veredicto @story-8.83 @ac-1', () => {
+  const raiz = path.join(SCRIPTS, '..', '..', '..');
+  const revisores = [];
+  for (const base of ['packs', path.join('examples', 'packs')]) {
+    const dir = path.join(raiz, base);
+    if (!fs.existsSync(dir)) continue;
+    for (const p of fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory())) {
+      const agentes = path.join(dir, p.name, 'agents');
+      if (!fs.existsSync(agentes)) continue;
+      for (const f of fs.readdirSync(agentes).filter((n) => n.endsWith('.md'))) revisores.push(path.join(base, p.name, 'agents', f));
+    }
+  }
+  assert.ok(revisores.some((f) => f.startsWith('examples')), `no encontré los revisores del ejemplo en ${raiz}: la lista vino corta`);
+  const sinRenglon = revisores.filter((f) => !RE_PIDE_VEREDICTO.test(fs.readFileSync(path.join(raiz, f), 'utf8')));
+  assert.deepStrictEqual(sinRenglon, [], `no piden cerrar con la regla una vez por hallazgo: ${sinRenglon.join(', ')}`);
+});
+
 // ── T13 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Un revisor que salió (el registro de lanzamientos de la sesión, el que cuenta check-count, lo tiene) y cuyo lanzamiento
 // no quedó en el registro de críticos: sin el cruce con ese registro, el cierre no lo veía y pasaba como «nada que decir».
@@ -1306,11 +1326,14 @@ test('ReviewerAgents_MapaDeLaCorrida @A64 — por revisor, cada salida con su vu
   const sin = spawnSync(process.execPath, [PIPELINE, 'reviewer-agents'], { cwd: l.repo, encoding: 'utf8', env: { ...l.env, CLAUDE_CODE_SESSION_ID: 'otra-sesion' } });
   assert.equal(sin.status, 1, out(sin));
   assert.match(out(sin), /no hay una corrida abierta/);
-  // el freno que para la lectura del registro con un intérprete dice cómo obtenerlo
-  const lectura = `python3 -c "import json; print([json.loads(x) for x in open('${l.registro}').read().replace('a','a').splitlines()])"`;
-  const g = spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', tool_input: { command: lectura }, cwd: l.repo }), encoding: 'utf8', env: l.env });
+  // el freno que para un intérprete que mueve el registro dice cómo obtener lo que se buscaba en él
+  const gate = (command) => spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', tool_input: { command }, cwd: l.repo }), encoding: 'utf8', env: l.env });
+  const g = gate(`python3 -c "import os; os.replace('${l.registro}', '${l.registro}.leido')"`);
   assert.equal(g.status, 2, out(g));
   assert.match(out(g), /pipeline\.js reviewer-agents/);
+  // leerlo con un intérprete que reemplaza un texto (`s.replace`, no `os.replace`) no lo toca: pasa (T-411)
+  const lectura = gate(`python3 -c "import json; print([json.loads(x) for x in open('${l.registro}').read().replace('a','a').splitlines()])"`);
+  assert.equal(lectura.status, 0, out(lectura));
 });
 
 // ── Preexistentes (F23 b) ───────────────────────────────────────────────────────────────────────────────────────────

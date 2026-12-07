@@ -1,5 +1,5 @@
 {
-  "__doc": "Freno de preguntas de las sesiones que abrió la coordinadora (story 8.211, 2026-11-04): con la coordinadora confirmada y viva, una sesión de fondo abierta por coordination.js open no le muestra el cuadro de opciones ni el dictado a la persona. Lo que el banco fija: lo que NO frena (sin coordinadora, otra herramienta, la salida del modo plan, apagado, entrada rota), porque frenar de más traba a las sesiones que abre la persona. El caso que niega necesita una coordinadora con un proceso vivo, que el banco no arma igual en las tres plataformas; vive en scripts/tests/background-question-guard.test.js (T1 a T3, también como proceso).",
+  "__doc": "Freno de preguntas de las sesiones que abrió la coordinadora (story 8.211, 2026-11-04): con la coordinadora confirmada y viva, una sesión de fondo abierta por coordination.js open no le muestra el cuadro de opciones ni el dictado a la persona. Lo que el banco fija: lo que NO frena (sin coordinadora, otra herramienta, la salida del modo plan, apagado, entrada rota), porque frenar de más traba a las sesiones que abre la persona. También fija el cuadro de aprobación con un agregado («Sí, aprobar (Recommended)», T-442), que se niega en cualquier sesión. El caso que niega por la coordinadora necesita una coordinadora con un proceso vivo, que el banco no arma igual en las tres plataformas; vive en scripts/tests/background-question-guard.test.js (T1 a T3, también como proceso).",
   "hooks": [
     {
       "hook": "background-question-guard.js (las preguntas de una sesión que abrió la coordinadora)",
@@ -40,6 +40,30 @@
             "session_id": "bench-bq5",
             "tool_name": "SendMessage",
             "tool_input": { "to": "Acme1", "message": "¿cómo vas?", "summary": "pregunta" }
+          },
+          "expect": { "exit": 0, "stdout_not_re": ["permissionDecision"] }
+        },
+        {
+          "id": "aprobar-con-recommended-sin-codigo-se-niega",
+          "type": "must-block",
+          "__doc": "T-442, el cuadro de la 4.15: el agente armó su propia pregunta con la opción «Sí, aprobar (Recommended)». En cualquier sesión, sin coordinadora: ese click no firma nada y el dueño lo pierde. ROJO PREVIO: comparar la etiqueta exacta, que dejó pasar el agregado.",
+          "stdin": {
+            "hook_event_name": "PreToolUse",
+            "session_id": "bench-bq6",
+            "tool_name": "AskUserQuestion",
+            "tool_input": { "questions": [{ "question": "Historia 4.15, el modelo de la noche: ¿aprobás el plan para que empiece a implementarse?", "header": "Aprobar", "multiSelect": false, "options": [{ "label": "Sí, aprobar (Recommended)", "description": "a" }, { "label": "No, cambiar algo", "description": "b" }] }] }
+          },
+          "expect": { "exit": 0, "stdout_re": ["permissionDecision", "exactamente como la imprimió"] }
+        },
+        {
+          "id": "aprobar-el-plan-con-palabras-pasa",
+          "type": "must-not-block",
+          "__doc": "Una pregunta de decisión con otras palabras después de «Sí, aprobar» («Sí, aprobar el plan») sigue pasando: no es la etiqueta de los cuadros de firma (fila 149). ROJO PREVIO: tratar cualquier texto después de «Sí, aprobar» como agregado.",
+          "stdin": {
+            "hook_event_name": "PreToolUse",
+            "session_id": "bench-bq7",
+            "tool_name": "AskUserQuestion",
+            "tool_input": { "questions": [{ "question": "¿Entra la 8.163 C?", "header": "Entrar", "multiSelect": false, "options": [{ "label": "Sí, aprobar el plan", "description": "a" }, { "label": "No", "description": "b" }] }] }
           },
           "expect": { "exit": 0, "stdout_not_re": ["permissionDecision"] }
         },

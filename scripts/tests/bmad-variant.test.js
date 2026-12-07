@@ -15,6 +15,9 @@
  *   T5 · una carpeta tocada a mano (no es ni la 6 ni la 7) no se reemplaza ni se borra: se dice;
  *   T6 · en un árbol recién bajado (no el que está en uso) no hay nada tocado a mano: se pone lo que corresponde;
  *   T7 · la caché de uv se calienta una vez por versión con la 7 en su lugar; sin red, se dice y se reintenta.
+ *   T18 · lo que el interruptor le dice a la persona (falta uv con su comando, no se pudo preparar la 7) llega al aviso
+ *        del arranque, también cuando sólo cambió la capa del equipo; con la capa que no se refrescó, no;
+ *   T19 · la vez que la 7 queda puesta, se dice: activada, y que cada repo que planifica con BMAD pide su puesta a punto.
  *
  * 🔴 Sin `scripts/setup/harness/bmad-variant.js` todo falla.
  * 🔴 Nada acá toca la HOME real ni la red: el árbol, la caché de terceros y el estado son de juguete, y la restitución
@@ -346,13 +349,13 @@ test('T16 BmadVariant_SevenInPlace_SetsAsideOldInstallerSix', () => {
   assert.strictEqual(r.changed, true);
   assert.match(r.notes.join('\n'), /BMAD 6 del instalador viejo: aparté/);
   c = casa();
-  r = aplicar(arbol(), c);
+  aplicar(arbol(), c);
   assert.deepEqual(quedan(c), [true, true], 'fuera del piloto no se toca');
   c = casa();
-  r = aplicar(arbol({ pilot: PILOTO }), { ...c, live: false });
+  aplicar(arbol({ pilot: PILOTO }), { ...c, live: false });
   assert.deepEqual(quedan(c), [true, true], 'un árbol recién bajado todavía no está en uso: se aparta en la vuelta al día');
   c = casa();
-  r = aplicar(arbol({ pilot: PILOTO }), { ...c, uv: { check: () => ({ ok: false, falta: 'uv', comando: 'brew install uv' }), warm: () => ({ ok: true }) } });
+  aplicar(arbol({ pilot: PILOTO }), { ...c, uv: { check: () => ({ ok: false, falta: 'uv', comando: 'brew install uv' }), warm: () => ({ ok: true }) } });
   assert.deepEqual(quedan(c), [true, true], 'sin uv sigue la 6: no se toca');
 });
 
@@ -371,7 +374,6 @@ test('T17 Startup_SetAsideNotes_ReachThePerson', () => {
   const c = (() => {
     const crypto = require('crypto');
     const home = tmp('bmadvar-casa6b-');
-    const txt = '# tea 6\n';
     const yaml = 'installation:\n  version: 6.3.0\n';
     const h = (x) => crypto.createHash('sha256').update(x).digest('hex');
     fs.mkdirSync(path.join(home, '_bmad', '_config'), { recursive: true });
@@ -381,4 +383,38 @@ test('T17 Startup_SetAsideNotes_ReachThePerson', () => {
   })();
   const r = aplicar(arbol({ pilot: PILOTO }), c);
   assert.ok(Array.isArray(r.asideNotes) && r.asideNotes.length === 1 && /aparté ~\/_bmad/.test(r.asideNotes[0]), JSON.stringify(r));
+});
+
+// T18 Startup_SwitchNotes_ReachThePerson
+// 🔴 Falla con: el arranque al día que descarta las líneas de update, y con ellas «falta uv, instalalo con …»: la máquina
+// sigue con la 6 sin que nadie se entere (T-498, la liberación de BMAD 7 llega con la capa del equipo, sin versión nueva)
+test('T18 Startup_SwitchNotes_ReachThePerson', () => {
+  const RL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  const uv = '⚠️ BMAD 7: esta máquina sigue con la 6 porque falta uv. Instalalo: brew install uv';
+  const aparte = 'BMAD 6 del instalador viejo: aparté ~/_bmad, sin cambios.';
+  const up = RL.upToDateUpkeep({ refreshTeam: null, variant: () => ({ notes: [uv, aparte], changed: false, asideNotes: [aparte] }) });
+  assert.deepStrictEqual(up.bmadNotes, [uv, aparte], 'las notas del interruptor viajan para el aviso');
+  assert.deepStrictEqual(RL.startupBmadNotes(up), [uv, aparte], 'el arranque muestra todas, una vez cada una');
+  assert.deepStrictEqual(RL.startupBmadNotes({ asideNotes: [aparte] }), [aparte], 'sin las del interruptor, las del apartado');
+  assert.deepStrictEqual(RL.startupBmadNotes({}), [], 'sin nada, nada');
+  const fallida = RL.upToDateUpkeep({ refreshTeam: () => ({ status: 'failed', lines: ['no pude'] }), variant: () => assert.fail('no corre') });
+  assert.deepStrictEqual(RL.startupBmadNotes(fallida), [], 'con la capa sin refrescar, el aviso de la capa ya lo dice');
+  // con el interruptor de verdad: sin uv, la nota con el comando es la que llega
+  const a = arbol({ pilot: PILOTO });
+  const r = aplicar(a, { uv: { check: () => ({ ok: false, falta: 'uv', comando: 'brew install uv' }), warm: () => assert.fail('no calienta sin uv') } });
+  const real = RL.upToDateUpkeep({ refreshTeam: null, variant: () => r });
+  assert.match(RL.startupBmadNotes(real).join('\n'), /BMAD 7.*brew install uv/);
+});
+
+// T19 BmadVariant_SevenPut_SaysItOnce
+// 🔴 Falla con: una máquina que pasa a la 7 en silencio, sin saber que cada repo pide su puesta a punto.
+test('T19 BmadVariant_SevenPut_SaysItOnce', () => {
+  const a = arbol({ pilot: PILOTO });
+  const r = aplicar(a);
+  assert.equal(r.version, '7.1.0');
+  const activada = r.notes.filter((n) => /activada/.test(n));
+  assert.strictEqual(activada.length, 1, JSON.stringify(r.notes));
+  assert.match(activada[0], /BMAD 7\.1\.0/);
+  assert.match(activada[0], /bmad-repo-setup\.js/);
+  assert.ok(!aplicar(a).notes.some((n) => /activada/.test(n)), 'con la 7 ya puesta, no se repite');
 });

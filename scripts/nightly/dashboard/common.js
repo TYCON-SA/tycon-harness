@@ -136,10 +136,10 @@ const DENOMINADORES = Object.freeze({
   vecesQueFreno: 'veces que un freno frenó', decisionesSobreEvidencia: 'decisiones sobre una evidencia',
   commitsDesdeSesion: 'commits hechos desde una sesión', ejecucionesDeTestGate: 'ejecuciones de test-gate',
   chequeosConPuntaje: 'chequeos con puntaje', cierresConGuia: 'cierres que necesitaban guía (registro completo)',
-  maquinasQueDeclararon: 'máquinas que lo declararon', ejecuciones: 'ejecuciones', reglasDelCatalogo: 'reglas del catálogo',
+  maquinasQueDeclararon: 'máquinas que lo declararon', maquinasConElFrenoQueDeclararon: 'máquinas con el freno que lo declararon', ejecuciones: 'ejecuciones', reglasDelCatalogo: 'reglas del catálogo',
   reglasConRevisor: 'reglas con revisor', productosMedidos: 'productos medidos', storiesEmpezadas: 'stories empezadas con dato',
   entradasDeCodigo: 'entradas de código', reposConCierres: 'repos con cierres', productosDeclarados: 'productos declarados',
-  pedidosAMain: 'pull requests que entraron a main',
+  pedidosAMain: 'pull requests que entraron a main', revisoresConFila: 'revisores con fila',
 });
 
 // La forma de comparar el nombre de un producto entre fuentes que lo escriben distinto: la lista de la organización

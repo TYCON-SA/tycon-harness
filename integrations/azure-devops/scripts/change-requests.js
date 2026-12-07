@@ -12,6 +12,9 @@
 //   az repos pr update --id <n> [--title <título> --description <texto>] --merge-commit-message "Merged PR <n>: <asunto>"
 //     --auto-complete true --squash false --delete-source-branch <true|false> -o json
 //   az repos pr show --id <n> --query "{ac:autoCompleteSetBy.id, msg:completionOptions.mergeCommitMessage}" -o json
+// Con `draft: true` (lo pone la capa en un repo que entra sólo con el sí del dueño) el create lleva `--draft true` en vez
+// de `--auto-complete true`, el update `--draft true --auto-complete false`, y `show` verifica además `isDraft`: el pedido
+// queda en borrador y sin auto-completar (`modo: borrador`), o es un «no» con su número.
 // El update lleva las cuatro opciones juntas: el create de `az` no manda `completionOptions` si ninguna opción es
 // verdadera ni hay mensaje (medido con un pedido de prueba: `completionOptions: null` después del create), así que el
 // `--squash false` del create no viaja; el que lo fija es el update.
@@ -190,6 +193,8 @@ function abrirPedido(args, ctx) {
   const texto = String(args.text).replace(/\n+$/, '');
   const titulo = args.title || texto.split('\n', 1)[0];
   const borrar = args.deleteSourceBranch ? 'true' : 'false';
+  // `draft`: lo pone la capa para un repo que entra sólo con el sí del dueño (se abre en borrador, sin auto-completar)
+  const borrador = args.draft === true;
   const dir = process.platform === 'win32' ? fs.mkdtempSync(path.join(os.tmpdir(), 'pedido-')) : null;
   try {
     const t = (v, n) => textoParaAz(v, dir, n);
@@ -206,7 +211,7 @@ function abrirPedido(args, ctx) {
     } else {
       const c = correrAz(ctx, ['repos', 'pr', 'create', '--org', o.value, '--project', repo.project, '--repository', repo.repo,
         '--source-branch', args.sourceBranch, '--target-branch', args.targetBranch, '--title', t(titulo, 'titulo'), '--description', t(texto, 'descripcion'),
-        '--auto-complete', 'true', '--delete-source-branch', borrar, '--squash', 'false', '-o', 'json'], { cwd });
+        ...(borrador ? ['--draft', 'true'] : ['--auto-complete', 'true']), '--delete-source-branch', borrar, '--squash', 'false', '-o', 'json'], { cwd });
       if (c.problem) return c.problem;
       id = Number(c.value && c.value.pullRequestId);
       url = String((c.value && c.value.url) || '');
@@ -215,17 +220,26 @@ function abrirPedido(args, ctx) {
     // el asunto sale del mensaje aprobado, no de un título propio del pedido
     const mensaje = `Merged PR ${id}: ${asunto(texto)}`;
     // el auto-completar va también en el update: uno abierto a mano, o con el auto-completar apagado, no lo tiene
+    // en borrador, el update lo deja en borrador y le saca el auto-completar a uno que ya estaba abierto y publicado
     const u = correrAz(ctx, ['repos', 'pr', 'update', '--id', String(id),
       ...(previo ? ['--title', t(titulo, 'titulo'), '--description', t(texto, 'descripcion')] : []),
-      '--merge-commit-message', t(mensaje, 'mensaje'), '--auto-complete', 'true', '--squash', 'false', '--delete-source-branch', borrar, '-o', 'json'], { cwd });
+      '--merge-commit-message', t(mensaje, 'mensaje'), ...(borrador ? ['--draft', 'true', '--auto-complete', 'false'] : ['--auto-complete', 'true']),
+      '--squash', 'false', '--delete-source-branch', borrar, '-o', 'json'], { cwd });
+    const consulta = `{ac:autoCompleteSetBy.id, msg:completionOptions.mergeCommitMessage${borrador ? ', draft:isDraft' : ''}}`;
     const s = correrAz(ctx, ['repos', 'pr', 'show', '--id', String(id),
-      ...(process.platform === 'win32' ? [] : ['--query', '{ac:autoCompleteSetBy.id, msg:completionOptions.mergeCommitMessage}']), '-o', 'json'], { cwd });
-    if (s.problem) return no(s.problem.reason, `pedido #${id}: no pude verificar el auto-completar (${s.problem.detail})`);
+      ...(process.platform === 'win32' ? [] : ['--query', consulta]), '-o', 'json'], { cwd });
+    if (s.problem) return no(s.problem.reason, `pedido #${id}: no pude verificar ${borrador ? 'que quedó en borrador' : 'el auto-completar'} (${s.problem.detail})`);
     const v = s.value || {};
-    const ac = 'ac' in v ? v.ac : v.autoCompleteSetBy && v.autoCompleteSetBy.id;
+    const acCrudo = 'ac' in v ? v.ac : v.autoCompleteSetBy && v.autoCompleteSetBy.id;
+    // Azure marca un auto-completar sacado con la identidad vacía
+    const ac = acCrudo && !/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(String(acCrudo)) ? acCrudo : null;
     const msg = 'msg' in v ? v.msg : v.completionOptions && v.completionOptions.mergeCommitMessage;
-    if (!ac) return no('rechazado', `pedido #${id}: quedó abierto sin auto-completar${u.problem ? ` (${u.problem.detail})` : ''}`);
-    const value = { id, url, modo: 'auto', reused: Boolean(previo) };
+    const enBorrador = 'draft' in v ? v.draft === true : v.isDraft === true;
+    if (borrador && (!enBorrador || ac)) {
+      return no('rechazado', `pedido #${id}: tenía que quedar en borrador y sin auto-completar, y quedó ${enBorrador ? 'en borrador' : 'publicado'}${ac ? ' con auto-completar' : ''}${u.problem ? ` (${u.problem.detail})` : ''}`);
+    }
+    if (!borrador && !ac) return no('rechazado', `pedido #${id}: quedó abierto sin auto-completar${u.problem ? ` (${u.problem.detail})` : ''}`);
+    const value = borrador ? { id, url, modo: 'borrador', draft: true, reused: Boolean(previo) } : { id, url, modo: 'auto', reused: Boolean(previo) };
     if (previo && previo.mergeStatus === 'conflicts') value.conflict = true;
     // sin el mensaje el pedido entra igual, pero el merge se titula «Merge pull request N»: se dice
     if (msg !== mensaje) value.warnings = [`pedido #${id}: quedó sin mensaje de merge (entra como «Merge pull request ${id}»)`];
@@ -288,6 +302,14 @@ function leerPedido(args, ctx) {
   };
 }
 
-module.exports = { 'change-request.open': abrirPedido, 'change-request.list': listarPedidos, 'change-request.read': leerPedido };
+/** El comentario vivo de la ejecución en el pedido (T-521): un hilo cerrado, status-comments.js. */
+function comentarioDeLaEjecucion(args, ctx) {
+  const repo = ctx.repo || {};
+  const o = orgDe(repo);
+  if (o.problem) return o.problem;
+  return require('./status-comments.js').upsertThread(ctx, { org: o.value, repo, args, correrAz, no });
+}
+
+module.exports = { 'change-request.open': abrirPedido, 'change-request.list': listarPedidos, 'change-request.read': leerPedido, 'change-request.status-comment': comentarioDeLaEjecucion };
 // para las pruebas; no enumerables, así el conector no las toma por operaciones
 for (const [k, v] of Object.entries({ llamadaAz, asunto, textoParaAz, correrAz, orgDe })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });

@@ -29,7 +29,7 @@ const https = require('https');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
-const { MAX_MESSAGE_BYTES, CHARLA_EVERY_MS, CHARLA_GAP_MS, CLOSE, MESSAGES, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, pick, fitPhoto, pickCharla, sessionName } = require('./fields.js');
+const { BOARD_HEADERS, SITE_HEADER, bodyHash, boardSignedText, MAX_MESSAGE_BYTES, CHARLA_EVERY_MS, CHARLA_GAP_MS, CLOSE, MESSAGES, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, pick, fitPhoto, pickCharla, sessionName, pickAsignados, ASSIGNED_MAX } = require('./fields.js');
 
 const HEARTBEAT_MS = 60 * 1000;
 const RETRY_MIN_MS = 2 * 1000;
@@ -185,6 +185,58 @@ function postJson(url, body, timeoutMs) {
   });
 }
 
+// lo más que se lee de una respuesta del tablero: la lectura `hechos` trae hasta 500 (unos 100 KB); el tope de 64 KB del
+// sitio es para lo que entra, no para lo que contesta
+const BOARD_REPLY_MAX = 1024 * 1024;
+
+/**
+ * El pedido del tablero firmado (historia 8.341): el cuerpo en texto y los encabezados con la huella, la hora en ms y la
+ * firma Ed25519 de `boardSignedText`. Tira si la máquina no tiene llave.
+ */
+function signBoardRequest(sdir, site, body, now = Date.now()) {
+  const key = readKey(sdir);
+  if (!key) throw new Error('la máquina no tiene llave para firmar el pedido del tablero');
+  const texto = typeof body === 'string' ? body : JSON.stringify(body);
+  const firma = crypto.sign(null, Buffer.from(boardSignedText(site, now, bodyHash(texto))), crypto.createPrivateKey(key.privateKey)).toString('base64');
+  return { body: texto, headers: { 'content-type': 'application/json', [BOARD_HEADERS.key]: key.fingerprint, [BOARD_HEADERS.time]: String(now), [BOARD_HEADERS.signature]: firma } };
+}
+
+/**
+ * Manda el pedido del tablero a `<sitio>/live/board`, sin seguir redirecciones. Nunca rechaza: devuelve
+ * `{ status, cuerpo, retryAfter, delTablero }` (`delTablero`: la respuesta trae el encabezado del sitio; `cuerpo` es el
+ * JSON leído, o null) o `{ error }`.
+ */
+function boardRequest(site, body, headers, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    let u;
+    try { u = new URL('/live/board', site); } catch (e) { resolve({ error: e }); return; }
+    let done = false;
+    const end = (v) => { if (!done) { done = true; resolve(v); } };
+    const req = (u.protocol === 'https:' ? https : http).request(u, { method: 'POST', timeout: timeoutMs, headers: { ...headers, 'content-length': Buffer.byteLength(body) } }, (res) => {
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > BOARD_REPLY_MAX) { res.destroy(); end({ error: Object.assign(new Error('la respuesta del sitio pasa de 1 MB'), { code: 'EGRANDE' }) }); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => {
+        let cuerpo = null;
+        try { cuerpo = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { cuerpo = null; }
+        const ra = Number(res.headers['retry-after']);
+        end({ status: res.statusCode, cuerpo, retryAfter: Number.isFinite(ra) ? ra : null, delTablero: res.headers[SITE_HEADER] === '1' });
+      });
+      res.on('error', (error) => end({ error }));
+    });
+    const giveUp = setTimeout(() => req.destroy(Object.assign(new Error('sin respuesta'), { code: 'ETIMEDOUT' })), timeoutMs);
+    giveUp.unref();
+    req.on('timeout', () => req.destroy(Object.assign(new Error('sin respuesta'), { code: 'ETIMEDOUT' })));
+    req.on('error', (error) => { clearTimeout(giveUp); end({ error }); });
+    req.on('close', () => clearTimeout(giveUp));
+    req.end(body);
+  });
+}
+
 /** Toma un candado por crear un archivo. Uno de otro que murió a mitad vence solo. */
 function claim(file) {
   for (let i = 0; i < 2; i += 1) {
@@ -307,12 +359,41 @@ function fitCharla(name, datos, home) {
   }
 }
 
+/**
+ * Lo asignado a la persona (my-assigned.js), con la forma de `ASIGNADOS`: hasta ASSIGNED_MAX pedidos y, si el mensaje no
+ * entra en 64 KB, los del final salen hasta que entre; lo cortado queda `recortado: true`. Devuelve el texto del mensaje,
+ * o null si ni sin pedidos entra.
+ */
+function fitAsignados(datos, home) {
+  const d = pickAsignados(datos, home);
+  const all = Array.isArray(d.pedidos) ? d.pedidos : null;
+  const msgWith = (n) => {
+    if (all) { d.pedidos = all.slice(0, n); d.recortado = datos && datos.recortado === true ? true : n < all.length; }
+    return JSON.stringify({ type: 'asignados', datos: d });
+  };
+  if (!all) { const m = JSON.stringify({ type: 'asignados', datos: d }); return Buffer.byteLength(m) <= MAX_MESSAGE_BYTES ? m : null; }
+  // la mayor cantidad que entra, desde el principio de la lista
+  let lo = 0;
+  let hi = Math.min(all.length, ASSIGNED_MAX);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (Buffer.byteLength(msgWith(mid)) <= MAX_MESSAGE_BYTES) lo = mid; else hi = mid - 1;
+  }
+  const msg = msgWith(lo);
+  return Buffer.byteLength(msg) <= MAX_MESSAGE_BYTES ? msg : null;
+}
+
 function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./vendor/ws'), clock = { now: Date.now, setTimeout, clearTimeout }, random = Math.random, onCharlaReady = () => {} }) {
   const url = machineUrl(site);
   let sock = null;
   let authed = false;
   // ¿el sitio de esta conexión entiende la conversación? Lo dice su `ack`; uno anterior no la recibe nunca
   let takesCharla = false;
+  // lo asignado a la persona: va sólo a un sitio que lo anuncia; sale cuando cambia y al conectar
+  let takesAsignados = false;
+  let assignedLatest = null;
+  let assignedSent = null;
+  let assignedNoted = false;
   // de cada sesión: su última conversación, lo último que se le mandó y a qué hora, y su envío pendiente
   const talks = new Map();
   // las que tocan salir, en orden, y cuándo salió la última
@@ -387,6 +468,16 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
     fotoNames = names;
   }
 
+  // lo asignado sale si el sitio lo entiende y cambió desde lo último que recibió esta conexión
+  function sendAsignados() {
+    if (!sock || !authed || !takesAsignados || !assignedLatest) return;
+    const msg = fitAsignados(assignedLatest, home);
+    if (msg === null) { if (!assignedNoted) { assignedNoted = true; note('lo asignado no entra en 64 KB ni sin pedidos: no se mandó'); } return; }
+    if (msg === assignedSent) return;
+    sock.send(msg);
+    assignedSent = msg;
+  }
+
   // a lo sumo una por minuto por sesión: lo que llega antes espera su turno, y sale la última. Al conectar salen todas
   function sendCharla(name, force = false) {
     const t = talks.get(name);
@@ -457,10 +548,12 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
       authed = true;
       // de lo que trae el `ack` se lee sólo esto, y sólo para saber si el sitio entiende la conversación
       takesCharla = Array.isArray(msg.puede) && msg.puede.includes('charla');
+      takesAsignados = Array.isArray(msg.puede) && msg.puede.includes('asignados');
       clearGreet();
       setState('aprobada');
       armBeat();
       sendFoto();
+      sendAsignados();
       if (takesCharla) { for (const name of talks.keys()) sendCharla(name, true); onCharlaReady(); }
       return;
     }
@@ -479,6 +572,8 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
     sock = null;
     authed = false;
     takesCharla = false;
+    takesAsignados = false;
+    assignedSent = null;
     clearTalkTimers();
     for (const t of talks.values()) t.sent = null;
     awaitingPong = false;
@@ -549,6 +644,8 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
     },
     /** ¿Vale la pena leer las conversaciones? Sólo con un sitio que las entiende. */
     takesCharla() { return takesCharla; },
+    /** Lo asignado a la persona (my-assigned.js): sale si el sitio lo anuncia y cambió; al reconectar sale la última. */
+    asignados(datos) { assignedLatest = datos; sendAsignados(); },
     wake() {
       attempts = 0;
       // una conexión abierta se resuelve sola: la cortan el reloj del saludo o el del latido, y reintenta desde la base
@@ -566,4 +663,4 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
   };
 }
 
-module.exports = { GREETING_MS, OWNER_WAIT_MS, keyFile, stateFile, logFile, appendLog, readKey, ensureKey, readLinkState, writeLinkState, linkedSite, enrollLine, waitingLine, enrollIfNeeded, lockOwner, launchServer, createLink };
+module.exports = { signBoardRequest, boardRequest, GREETING_MS, OWNER_WAIT_MS, keyFile, stateFile, logFile, appendLog, readKey, ensureKey, readLinkState, writeLinkState, linkedSite, enrollLine, waitingLine, enrollIfNeeded, lockOwner, launchServer, createLink, fitAsignados };

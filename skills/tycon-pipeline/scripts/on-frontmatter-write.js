@@ -725,7 +725,7 @@ function handle(event, { casa } = {}) {
       pl.push('Única salida sin correrla: eximir la story (sólo si NO tiene UI/E2E reales), que lo decide la persona y lo firma:');
       for (const l of comoSeFirmaAca('dod_runtime_exempt', filePath, event.session_id)) pl.push(`  · ${l}`);
       pl.push('');
-      pl.push('Caso disparador: Ceibo Stories 4.2 + 4.3.1 (2026-05-20) — E2E declarados "PASS"');
+      pl.push('Caso disparador (2026-05-20): dos historias con E2E declarados "PASS"');
       pl.push('sin correrse / con mocks. Freshness agregada 2026-06-09 (evidencia vieja');
       pl.push('satisfacía el gate para siempre).');
       anotarDecision(pw.stale ? 'evidencia-vieja' : 'e2e-gate-rojo', 'bloqueo', storyId, newS);
@@ -759,7 +759,7 @@ function handle(event, { casa } = {}) {
   lines.push('      no el agente. Lo firma:');
   for (const l of comoSeFirmaAca('dod_runtime_exempt', filePath, event.session_id)) lines.push(`      · ${l}`);
   lines.push('');
-  lines.push('Caso disparador: Ceibo Story 4.2 2026-05-20 — Claude marcó done sin');
+  lines.push('Caso disparador (2026-05-20): una historia que Claude marcó done sin');
   lines.push('ejecutar E2E. Este hook es la infra que lo enforce. Docs:');
   lines.push(`  ${require('./lib/harness-path.js').enlaceParaMostrar()}/guides/definition-of-done.md`);
 

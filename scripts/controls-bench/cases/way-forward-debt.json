@@ -1,0 +1,8 @@
+{
+  "__doc": "Los casos del banco que frenan sin decir cómo seguir, de antes de que el banco lo exigiera. La lista sólo se achica: un caso que ya lo dice (un renglón «Cómo seguir: …», un comando o un renglón que empieza con «Usá», «Corré», «Pedile»…) sale de acá, y mientras siga es un rojo. Un caso nuevo que frena sin salida no entra: se le agrega la salida al cartel.",
+  "cases": {
+    "on-bash-write-gate.js": [
+      "freno-por-el-piso-con-node-viejo-sale-dos"
+    ]
+  }
+}

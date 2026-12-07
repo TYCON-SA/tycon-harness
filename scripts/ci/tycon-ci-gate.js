@@ -41,7 +41,9 @@
  *   7. **Constancias con su cuadro** (`constancia-sin-cuadro`) — cada línea nueva de una constancia que firma una persona
  *      (el catálogo de `lib/signed-record-approval.js`) trae el registro del cuadro con que el dueño la aprobó: su firma
  *      vale en ese archivo, su huella es la de esa línea y su aprobación no se usó antes en el historial de la base. El
- *      modo lo fija la biblioteca: en `aviso` la lista y pasa; en `freno` frena.
+ *      modo lo fija la biblioteca: en `aviso` la lista y pasa; en `freno` frena. Con `--staged` en el commit de un merge,
+ *      lo que trae el otro padre (`MERGE_HEAD`) no cuenta como nuevo. La revisión de un pedido la corre además sola
+ *      (`--only-signed-records`) en una pasada desde la base que ninguna constancia tapa.
  *   8. **Las pruebas del repo no cargan nada de la máquina ni del arnés** (`prueba-con-ruta-de-maquina`) — lo que el pedido
  *      agrega en sus archivos de prueba, con `check-test-machine-paths.js`: una prueba que carga un ayudante desde la carpeta
  *      del arnés pasa en la máquina del dev y en la CI del proyecto da «Cannot find module». Sólo en el servidor: en el
@@ -72,7 +74,8 @@
  * es decisión del dev, no de un script. El snippet de ADO está en `guides/ci-gate.md`. Dónde no está lo dice cada noche
  * el inventario de adopción (`scripts/nightly/gate-adoption/gate-adoption.js`).
  *
- * Uso:  node tycon-ci-gate.js [--repo <dir>] [--base <ref>] [--staged] [--json] [--selftest]
+ * Uso:  node tycon-ci-gate.js [--repo <dir>] [--base <ref>] [--staged] [--only-signed-records] [--json] [--selftest]
+ *       `--only-signed-records` corre sólo la regla 7 (la pasada de la revisión que ninguna constancia tapa).
  *       `--staged` mira lo que está por commitearse (para el `.githooks/pre-commit` del repo) en
  *       vez del diff contra una rama; mismo criterio, mismo mensaje, diez segundos antes.
  * Exit: 0 al día · 1 hay stories que no deberían haber llegado al servidor
@@ -653,8 +656,8 @@ try {
   approvalsLib = require(path.join(skills, 'tycon-pipeline', 'scripts', 'lib', 'approvals.js'));
 } catch (e) { approvalsFalta = e.message; }
 
-// La constancia del dueño de una exención, en el repo: un renglón de `.tycon/exemptions.jsonl` con la historia y la
-// exención. La anota el gancho del encabezado con la firma (lib/exemptions.js del skill); acá se lee con lo propio del
+// La constancia del dueño de una exención, en el repo: un renglón de `.tycon/exemptions.jsonl` o un archivo de
+// `.tycon/exemptions/` (T-515), con la historia y la exención. La anota el gancho del encabezado con la firma (lib/exemptions.js del skill); acá se lee con lo propio del
 // portón, que corre también donde el skill no está. Un renglón ilegible no cuenta.
 const CONSTANCIAS_DE_EXENCIONES = '.tycon/exemptions.jsonl';
 // la historia y el archivo, las dos cosas: un número de historia se repite entre archivos
@@ -662,6 +665,21 @@ function tieneConstanciaDeExencion(texto, story, campo, archivo) {
   return String(texto || '').split('\n').some((l) => {
     try { const r = JSON.parse(l); return !!r && String(r.story) === String(story) && r.campo === campo && r.archivo === archivo; } catch (_e) { return false; }
   });
+}
+// Las constancias en `ref`: el archivo viejo y cada archivo de `.tycon/exemptions/`, donde va cada firma nueva (un
+// archivo por firma, T-515). Lo mismo que lee lib/signed-record-folder.js del skill, que este portón no puede cargar.
+// `ref` vacío es el índice (`--staged`): la carpeta se lista en el árbol de `write-tree`, porque `ls-tree` no acepta
+// una referencia vacía y su error se leería como «no hay constancia».
+const CARPETA_DE_EXENCIONES = '.tycon/exemptions';
+function constanciasDeExencionesEn(repo, ref) {
+  let nombres = [];
+  try {
+    const arbol = ref || git(repo, ['write-tree']).trim();
+    nombres = git(repo, ['ls-tree', '-z', '--full-tree', '--name-only', arbol, '--', `${CARPETA_DE_EXENCIONES}/`]).split('\0')
+      .filter((r) => path.posix.dirname(r) === CARPETA_DE_EXENCIONES && /\.json$/i.test(r)).sort();
+  } catch (_e) { nombres = []; }
+  const textos = [CONSTANCIAS_DE_EXENCIONES, ...nombres].map((r) => contenidoEn(repo, ref, r)).filter((t) => t);
+  return textos.length ? textos.map((t) => (t.endsWith('\n') ? t : `${t}\n`)).join('') : null;
 }
 // el `story:` como lo anota el gancho: sin comillas ni comentario
 const idDeLaConstancia = (id) => String(id || '').replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, '');
@@ -1113,7 +1131,9 @@ const RUTAS_DEL_CATALOGO = Object.freeze([
   ':(icase).github/control-changes.jsonl',
   ':(icase).tycon/control-changes.jsonl',
   ':(icase).tycon/exemptions.jsonl',
+  ':(glob,icase).tycon/exemptions/*.json',
   ':(icase).tycon/runtime-waivers.jsonl',
+  ':(glob,icase).tycon/runtime-waivers/*.json',
   ':(glob,icase)**/.advisors/pipeline-runs/*/approvals.jsonl',
 ]);
 // el renglón que nombra una aprobación, como lo busca `git grep` en el árbol de la base
@@ -1123,6 +1143,18 @@ const esCommit = (repo, ref) => { try { git(repo, ['rev-parse', '--verify', '-q'
 const mergeBase = (repo, a, b) => { try { return git(repo, ['merge-base', a, b]).trim() || null; } catch (_e) { return null; } };
 const renglones = (t) => String(t).split('\n').map((l) => l.replace(/\r$/, ''));
 const objetoDe = (t) => { try { const o = JSON.parse(String(t)); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch (_e) { return null; } };
+
+/**
+ * Los otros padres del commit que está por hacerse, si es el de un merge (`MERGE_HEAD`, uno por renglón): lo que trae
+ * cada uno ya es una constancia de otra rama, no de este commit. Fuera de un merge, o si git no contesta, ninguno.
+ */
+function otrosPadres(repo) {
+  try {
+    const f = path.resolve(repo, git(repo, ['rev-parse', '--git-path', 'MERGE_HEAD']).trim());
+    if (!fs.existsSync(f)) return [];
+    return fs.readFileSync(f, 'utf8').split('\n').map((l) => l.trim()).filter((c) => /^[0-9a-f]{40,64}$/.test(c) && esCommit(repo, c));
+  } catch (_e) { return []; }
+}
 
 /** Los archivos del catálogo que cambian entre `viejo` y la punta (el índice con `staged`): `[{ estado, ruta }]`. */
 function cambiosDelCatalogo(repo, viejo, staged) {
@@ -1170,9 +1202,12 @@ function revisarConstancias({ repo, base, staged }) {
 
   // lo de antes, lo nuevo y el historial donde se buscan las aprobaciones ya usadas
   let viejo; let nuevo; let historial;
+  // al cerrar a mano un merge, lo que trae el otro padre (main) está antes que este commit: no cuenta como nuevo
+  let padres = [];
   if (staged) {
     nuevo = '';
     viejo = esCommit(repo, 'HEAD') ? 'HEAD' : null;
+    padres = viejo ? otrosPadres(repo) : [];
     // antes del commit, el historial llega hasta donde la rama salió de la principal: una aprobación de un commit
     // anterior de la misma rama es del mismo pedido, y la mira el portón del pedido
     historial = viejo && esCommit(repo, 'origin/main') ? (mergeBase(repo, 'origin/main', 'HEAD') || viejo) : viejo;
@@ -1212,15 +1247,21 @@ function revisarConstancias({ repo, base, staged }) {
     const texto = contenidoEn(repo, nuevo, c.ruta);
     if (texto === null) continue;
     if (SRA.entradaDe(c.ruta).entero) {
+      if (padres.some((p) => contenidoEn(repo, p, c.ruta) === texto)) continue;
       const o = c.estado === 'A' ? objetoDe(texto) : null;
       const h = o && SRA.huella(o);
       if (h && sacadas.get(h)) { sacadas.set(h, sacadas.get(h) - 1); continue; }
       nuevas.push({ ruta: c.ruta, texto, linea: null });
       continue;
     }
+    // las líneas de antes, contando las copias: en un merge, las de cada padre, con la cuenta mayor de cada línea
     const antes = new Map();
-    const previo = viejo && c.estado !== 'A' ? contenidoEn(repo, viejo, c.ruta) : null;
-    for (const l of renglones(previo || '')) if (l.trim()) antes.set(l, (antes.get(l) || 0) + 1);
+    const previos = [viejo && c.estado !== 'A' ? contenidoEn(repo, viejo, c.ruta) : null, ...padres.map((p) => contenidoEn(repo, p, c.ruta))];
+    for (const previo of previos) {
+      const cuenta = new Map();
+      for (const l of renglones(previo || '')) if (l.trim()) cuenta.set(l, (cuenta.get(l) || 0) + 1);
+      for (const [l, n] of cuenta) if (n > (antes.get(l) || 0)) antes.set(l, n);
+    }
     renglones(texto).forEach((l, i) => {
       if (!l.trim()) return;
       const n = antes.get(l) || 0;
@@ -1370,7 +1411,7 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit }) {
       const fmAntes = (antes !== null && frontmatter(antes)) || '';
       const eraEsta = !!fmAntes && idDeLaConstancia(escalar(fmAntes, 'story')) === idDeLaConstancia(idBruto);
       const nuevas = exentaAhora.filter((c) => !(eraEsta && new RegExp(`^${c}:\\s*true\\b`, 'm').test(fmAntes)));
-      const constancias = nuevas.length ? contenidoEn(repo, refNuevo, CONSTANCIAS_DE_EXENCIONES) : null;
+      const constancias = nuevas.length ? constanciasDeExencionesEn(repo, refNuevo) : null;
       const faltan = nuevas.filter((c) => !tieneConstanciaDeExencion(constancias, idDeLaConstancia(idBruto), c, rel));
       if (faltan.length) {
         hallazgos.push({ archivo: rel, story: idBruto, regla: 'exencion-sin-constancia',
@@ -1684,7 +1725,22 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit }) {
 }
 
 // ── selftest ────────────────────────────────────────────────────────────────────────────────────
+// La autoprueba mide las reglas de las historias, no la del cuadro (que tiene sus pruebas propias): sus exenciones de
+// juguete no traen cuadro, y el modo de esa regla se fija en `aviso` dentro de este proceso, como lo fijan las pruebas.
+// Un verificador no arma cuadros: eso lo hacen sólo los escritores de las constancias
+// El portón corrido por la consola dentro de la autoprueba arranca con el modo fijado por un módulo que se carga antes
+let EN_AVISO = [];
 function selftest() {
+  const antes = SRA.MODO;
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'cigate-modo-'));
+  const fijar = path.join(dir, 'modo-aviso.js');
+  fs.writeFileSync(fijar, `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'signed-record-approval.js'))}).MODO = 'aviso';\n`);
+  EN_AVISO = ['-r', fijar];
+  SRA.MODO = 'aviso';
+  try { return autoprueba(); } finally { SRA.MODO = antes; EN_AVISO = []; fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+function autoprueba() {
   // La autoprueba deja la evidencia en el disco sin commitearla: con un `hoy` fijo, anterior a las fechas de corte, no se
   // pone roja sola el día que llega una. Lo que pasa desde cada fecha lo prueban sus suites.
   const HOY_FIJO = '2026-11-01';
@@ -1866,7 +1922,7 @@ function selftest() {
   if (llaveVieja === undefined) delete process.env.TYCON_REVIEW_A_DONE; else process.env.TYCON_REVIEW_A_DONE = llaveVieja;
   const ciInterna = revisar({ hoy: HOY_FIJO, repo: tmp, base });        // en el pull request sigue frenando
   let cliInterna = -1;
-  try { execFileSync(process.execPath, [__filename, '--repo', tmp, '--staged'], { stdio: 'ignore' }); cliInterna = 0; }
+  try { execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp, '--staged'], { stdio: 'ignore' }); cliInterna = 0; }
   catch (e) { cliInterna = e.status; }
 
   // (j) el CLI en modo `--staged` tiene que SALIR 1: es lo único que git mira para frenar el
@@ -1886,12 +1942,12 @@ function selftest() {
   // equivocado. Así que se le pide la salida y se exige que nombre la regla.
   let cliStaged = { code: 0, out: '' };
   try {
-    cliStaged.out = execFileSync(process.execPath, [__filename, '--repo', tmp, '--staged', '--json'],
+    cliStaged.out = execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp, '--staged', '--json'],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   } catch (e) { cliStaged = { code: e.status, out: String(e.stdout || '') }; }
   let cliSinStaged = -1;
   try {
-    execFileSync(process.execPath, [__filename, '--repo', tmp, '--base', base], { stdio: 'ignore' });
+    execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp, '--base', base], { stdio: 'ignore' });
     cliSinStaged = 0;
   } catch (e) { cliSinStaged = e.status; }
 
@@ -1903,7 +1959,7 @@ function selftest() {
   conStory('---\nstory: "1.1"\nstatus: done\n# falta el cierre\n');
   let cliSalida = 0;
   try {
-    execFileSync(process.execPath, [__filename, '--repo', tmp, '--base', base], { stdio: 'ignore' });
+    execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp, '--base', base], { stdio: 'ignore' });
   } catch (e) { cliSalida = e.status; }
 
   // ── Chequeo 5: el índice de memoria ───────────────────────────────────────────────
@@ -1996,7 +2052,7 @@ function selftest() {
   // (tmp3 todavía existe acá: se borra más abajo junto con los otros). El aviso sale por stderr y el
   // CLI termina en 0, así que se capturan las DOS salidas con spawnSync — execFileSync sólo devuelve
   // stdout cuando el código es 0.
-  const cliAviso = require('child_process').spawnSync(process.execPath, [__filename, '--repo', tmp3, '--base', baseHeredada], { encoding: 'utf8' });
+  const cliAviso = require('child_process').spawnSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp3, '--base', baseHeredada], { encoding: 'utf8' });
   const cliAvisoEngramOut = String(cliAviso.stdout || '') + String(cliAviso.stderr || '');
 
   // 🔴 Sin base de merge (historias sin ancestro común, clon shallow) → AVISA, no cae a la punta.
@@ -2048,11 +2104,11 @@ function selftest() {
   for (const t of [tmp7, tmp8, tmp9]) fs.rmSync(t.d, { recursive: true, force: true });
 
   let cliEngram = 0;
-  try { execFileSync(process.execPath, [__filename, '--repo', tmp2, '--base', baseEngram], { stdio: 'ignore' }); }
+  try { execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp2, '--base', baseEngram], { stdio: 'ignore' }); }
   catch (e) { cliEngram = e.status; }
   // Sale 1 (hay hallazgo), así que execFileSync tira: el JSON viene igual por stdout.
   let jsonEngram = {};
-  try { jsonEngram = JSON.parse(execFileSync(process.execPath, [__filename, '--repo', tmp2, '--base', baseEngram, '--json'], { encoding: 'utf8' })); }
+  try { jsonEngram = JSON.parse(execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp2, '--base', baseEngram, '--json'], { encoding: 'utf8' })); }
   catch (e) { try { jsonEngram = JSON.parse(String(e.stdout || '{}')); } catch { jsonEngram = {}; } }
 
   for (const d of [tmp2, tmp3, tmp4]) fs.rmSync(d, { recursive: true, force: true });
@@ -2129,6 +2185,28 @@ function selftest() {
   return bad ? 1 : 0;
 }
 
+/** `--only-signed-records`: la regla del cuadro sola, con la misma salida que en el portón entero. */
+function soloConstancias({ repo, base, staged }) {
+  const c = revisarConstancias({ repo, base, staged });
+  if (process.argv.includes('--json')) {
+    console.log(JSON.stringify({ repo, base: staged ? 'HEAD' : base, staged, ...c }, null, 2));
+    return c.hallazgos.length ? 1 : 0;
+  }
+  const dicho = (v) => (v ? `: ${v.detalle}` : '');
+  if (c.avisos.length) {
+    console.error('\n⚠️  AVISO — constancias nuevas que no corresponden a un cuadro del dueño (la regla avisa; en freno, frena):');
+    for (const h of c.avisos) console.error(`   · [${h.regla}] ${h.archivo}: ${h.mensaje}`);
+  }
+  if (c.hallazgos.length) {
+    console.error(`\n❌ tycon-ci-gate — ${c.hallazgos.length} constancia(s) que no corresponden a un cuadro del dueño${dicho(c.verificacion[0])}:`);
+    for (const h of c.hallazgos) console.error(`   · [${h.regla}] ${h.archivo}: ${h.mensaje}`);
+    return 1;
+  }
+  if (c.avisos.length) console.log(`tycon-ci-gate: la regla del cuadro avisa y deja pasar${dicho(c.verificacion[0])}.`);
+  else console.log(`✅ tycon-ci-gate: constancias con su cuadro${c.verificacion.length ? dicho(c.verificacion[0]) : ': el cambio no trae constancias nuevas'}.`);
+  return 0;
+}
+
 function main() {
   if (process.argv.includes('--selftest')) return selftest();
   const arg = (n, def) => { const i = process.argv.indexOf(n); return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
@@ -2137,6 +2215,9 @@ function main() {
   // a propósito: en un pre-commit lo de antes es siempre el último commit, no una rama remota.
   const staged = process.argv.includes('--staged');
   const base = arg('--base', process.env.TYCON_CI_BASE || 'origin/main');
+  // sólo la regla del cuadro: la pasada propia de la revisión de un pedido, que corre siempre con el código de la base
+  // (scripts/ci/controls-from-base.json, `not_covered_by_approval`), porque mira las constancias mismas
+  if (process.argv.includes('--only-signed-records')) return soloConstancias({ repo, base, staged });
   const r = revisar({ repo, base, staged });
 
   if (process.argv.includes('--json')) {

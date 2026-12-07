@@ -28,7 +28,8 @@
 #   TYCON_AZ_GARBAGE=<paso>[:<patrón>][,…]  ese paso sale 0 con texto que no es JSON
 # Pasos: version identidad wiql wi revisiones estados categorias campos grupo miembros equipo iteracion crear comentario actualizar prs lote
 #        grupos-agentes pedidos-agentes (la cola de la organización)
-#        pr-listar pr-crear pr-actualizar pr-ver (los pedidos de cambio de un repo: `repos pr list|create|update|show`)
+#        pr-listar pr-crear pr-actualizar pr-ver (los pedidos de cambio de un repo: `repos pr list|create|update|show`;
+#        `--draft` en create y update deja el pedido en borrador, `--auto-complete false` le saca el auto-completar)
 #        repo-ver politicas (la regla de aprobación de una rama: `repos show` y `repos policy list`)
 #
 # · `repo-ver`: `repos show --repository R --project P` → `repo-R.json`; sin fixture, `{id: 'id-R', name: R,
@@ -334,7 +335,7 @@ if (/^pr-/.test(paso)) {
   }
   if (paso === 'pr-crear') {
     const p = { pullRequestId: 100 + pedidos.length + 1, status: 'active', sourceRefName: ref(arg('--source-branch')), targetRefName: ref(arg('--target-branch')),
-      title: arg('--title'), description: arg('--description'), mergeStatus: 'queued', autoCompleteSetBy: null, completionOptions: {} };
+      title: arg('--title'), description: arg('--description'), mergeStatus: 'queued', autoCompleteSetBy: null, completionOptions: {}, isDraft: arg('--draft') === 'true' };
     pedidos.push(p); guardar(); out(conUrl(p));
   }
   // un pedido sembrado con `org` sólo está en esa organización: con otra escrita en el comando, no se encuentra
@@ -346,10 +347,15 @@ if (/^pr-/.test(paso)) {
     if (arg('--description') !== undefined) p.description = arg('--description');
     if (arg('--merge-commit-message') !== undefined) p.completionOptions = { ...p.completionOptions, mergeCommitMessage: arg('--merge-commit-message') };
     if (arg('--auto-complete') === 'true' && process.env.TYCON_AZ_PR_WITHOUT_AUTO !== '1') p.autoCompleteSetBy = { id: 'quien-pide' };
+    if (arg('--auto-complete') === 'false') p.autoCompleteSetBy = null;
+    // `TYCON_AZ_PR_DRAFT_IGNORED=1`: la plataforma no lo deja en borrador (para probar que el paso lo verifica)
+    if (arg('--draft') !== undefined && process.env.TYCON_AZ_PR_DRAFT_IGNORED !== '1') p.isDraft = arg('--draft') === 'true';
     guardar(); out(conUrl(p));
   }
   // `show --query "{ac:autoCompleteSetBy.id, msg:completionOptions.mergeCommitMessage}"`: lo que verifica el paso
-  if (/ac:autoCompleteSetBy\.id/.test(String(arg('--query') || ''))) out({ ac: (p.autoCompleteSetBy && p.autoCompleteSetBy.id) || null, msg: p.completionOptions.mergeCommitMessage || null });
+  if (/ac:autoCompleteSetBy\.id/.test(String(arg('--query') || ''))) {
+    out({ ac: (p.autoCompleteSetBy && p.autoCompleteSetBy.id) || null, msg: p.completionOptions.mergeCommitMessage || null, ...(/draft:isDraft/.test(arg('--query')) ? { draft: p.isDraft === true } : {}) });
+  }
   out(conUrl(p));
 }
 if (paso === 'desconocido') falla(`doble-az: comando no reconocido: ${args.join(' ')}`, 2);
@@ -378,6 +384,14 @@ switch (paso) {
     let cuerpo;
     try { cuerpo = JSON.parse(archivos[arg('--in-file')] || ''); } catch { falla('--in-file no es JSON'); }
     const q = String(cuerpo.query || '');
+    // sin proyecto en la ruta: la consulta de toda la organización, sólo con la macro de la persona del token (Me). Contesta
+    // `wiql-organizacion.json`; una consulta de organización sin esa macro no es de esta prueba
+    if (proyecto === undefined) {
+      const deLaPersona = new RegExp('\\[System\\.AssignedTo\\]\\s*=\\s*' + '@' + 'Me\\b', 'i');
+      if (!deLaPersona.test(q)) falla('consulta de organización sin la macro de la persona del token en System.AssignedTo');
+      out({ queryType: 'flat', ...fixJson('wiql-organizacion.json', { workItems: [] }) });
+      break;
+    }
     if (!/\[System\.TeamProject\]\s*=\s*@project/i.test(q)) {
       falla('consulta sin [System.TeamProject] = @project: la ruta /{proyecto}/ NO acota (medido: 183 contra 0)');
     }

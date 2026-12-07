@@ -26,7 +26,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Who uses it:** The products' pipelines.
 
-**Where it is tested:** `scripts/tests/release-notes.test.sh`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `release-notes-template.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscirelease-notessh)
 
@@ -38,7 +38,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Who uses it:** The products' forms pipelines.
 
-**Where it is tested:** `scripts/tests/recompute-zip-notes.test.sh`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `recompute-zip-notes-template.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscirecompute-zip-notessh)
 
@@ -50,7 +50,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Who uses it:** The daily suite, which `install-tycon-hooks.sh` launches.
 
-**Where it is tested:** `scripts/tests/release-notes-parity.test.sh`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `release-notes-parity-template.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptstoolsrelease-notes-parityjs)
 
@@ -62,7 +62,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Who uses it:** The pipelines of the five products, through `forms-to-version.sh`.
 
-**Where it is tested:** `scripts/tests/publish-bump.test.sh`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `publish-bump-template.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscipublish-bumpsh)
 
@@ -78,21 +78,9 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptslibmeter-backupsh)
 
-## packs/bizuit/guides/deuda-de-pruebas-formularios.md
-
-**What it is:** The guide to leaving a form without tests without the pipeline failing: it is declared in `pending-tests.json` with a reason and a review date. It belongs to the bizuit pack.
-
-**Why it exists:** Deleting the entry without adding tests leaves `main` red, which is why it is deleted in the same pull request.
-
-**Who uses it:** Any dev who declares or pays off a test debt.
-
-**Where it is tested:** no suite of its own
-
-**Detail:** [see](../maintaining/pieces-in-detail.md)
-
 ## scripts/ci/product-scripts-retire.js
 
-**What it is:** The list of the 13 scripts that only the product pipelines run, with the date they leave the core: 15/1/2027.
+**What it is:** The list of the 15 scripts that only the product pipelines run, with the date they leave the core: 15/1/2027.
 
 **Why it exists:** Those scripts belong to an organization's products: their place is the products pack of the team profile. Until that date, the core copy warns on every Azure run; from that date, the test stops while one is left.
 
@@ -110,7 +98,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Who uses it:** The forms pipelines and `forms-to-version.sh`.
 
-**Where it is tested:** `scripts/tests/affected-forms.test.sh`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `affected-forms-template.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptsciaffected-formsjs)
 
@@ -122,7 +110,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Who uses it:** The test stage of the forms pipelines, in warning mode with a review date.
 
-**Where it is tested:** `scripts/tests/typecheck-forms.test.js`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `typecheck-forms-template.test.js`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscitypecheck-formsjs)
 
@@ -144,9 +132,9 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Why it exists:** Without it, repeating a run or testing the harness left an empty version in staging, the bot's bump on `main` and a production request. When in doubt it creates a version and warns; the `versionarYDesplegar` checkbox forces the usual path.
 
-**Who uses it:** The backend pipeline of each product and the canonical one of the bizuit pack.
+**Who uses it:** The backend pipeline of each product and the canonical one of the organization pack that ships it.
 
-**Where it is tested:** `scripts/tests/backend-to-version.test.sh`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `backend-to-version-template.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscibackend-to-versionsh)
 
@@ -160,7 +148,7 @@ _scripts/ci/label-prs.sh + scripts/ci/run-base.sh_
 
 **Who uses it:** The `main` build job of each product.
 
-**Where it is tested:** `scripts/tests/label-prs.test.sh`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `label-prs-template.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscilabel-prssh)
 
@@ -222,11 +210,11 @@ _(scripts/ci/run-base-controls.sh + scripts/ci/controls-from-base.json + scripts
 
 **What it is:** The script that reviews a pull request with the base's controls, according to `scripts/ci/controls-from-base.json`, and the bench with the base's cases.
 
-**Why it exists:** A pull request could loosen the control that was blocking it and skip it. Loosening it requires the owner's signature record; if it cannot be run, it is red.
+**Why it exists:** A pull request could loosen the control that was blocking it and skip it. Loosening it requires the owner's signature record; if it cannot be run, it is red. What is sensitive (`sensitive-paths.json`) always requires it.
 
 **Who uses it:** The GitHub CI (`ci.yml` through `public-ci.sh --base`) and the validation of pull requests in the maintenance repo.
 
-**Where it is tested:** `scripts/tests/base-controls.test.sh`, `scripts/tests/public-ci.test.sh`
+**Where it is tested:** `scripts/tests/base-controls.test.sh`, `scripts/tests/public-ci.test.sh`, `scripts/tests/sensitive-parity.test.js`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscirun-base-controlssh)
 
@@ -266,7 +254,7 @@ _(scripts/tests/clean-machine.test.sh + scripts/tests/clean-machine/ + scripts/t
 
 **Who uses it:** The four production pipelines.
 
-**Where it is tested:** `scripts/tests/rollback-guard.test.sh`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `rollback-guard-template.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscirollback-guardsh)
 
@@ -280,7 +268,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Who uses it:** The deployment pipelines of each product, which publish `scripts/ci` from `main`.
 
-**Where it is tested:** `scripts/tests/smoke.test.sh`, `scripts/tests/smoke-forms-reason.test.sh`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `smoke-template.test.sh`, `smoke-forms-reason-template.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscismoke-pluginsh)
 
@@ -292,7 +280,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Who uses it:** The deployment pipelines of each product, which publish `scripts/ci` from `main`.
 
-**Where it is tested:** `scripts/tests/deploy-plugin.test.sh`, `scripts/tests/deploy-plugin-config.test.sh`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `deploy-plugin-template.test.sh`, `deploy-plugin-config-template.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscideploy-pluginsh)
 
@@ -304,7 +292,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Who uses it:** The smoke tests and `deploy-plugin.sh`, which load it inside an Azure run.
 
-**Where it is tested:** `scripts/tests/deploy-record.test.sh`
+**Where it is tested:** in the organization's private repo, against the team-profile template: `deploy-record-template.test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscideploy-recordsh)
 

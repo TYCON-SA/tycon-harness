@@ -865,6 +865,55 @@ test('T5b ModelsFueraDeLaLista_NocheConTope @story-2.73 @ac-5 @ac-25 — la list
   assert.deepStrictEqual(TEAM.modelsOutsideAllowed(ollama).map((p) => p.path), ['models.providers.ollama.strong'], 'la tabla se mira entera; la noche, recortada');
 });
 
+test('T15 TeamRepos_NightlyChoice_TwoShapes @story-4.15 @ac-10', () => {
+  // la forma nueva, una por cada combinación que existe
+  for (const nightly of [
+    { access: 'subscription', provider: 'anthropic', model: 'haiku' },
+    { access: 'api_key', provider: 'anthropic', model: 'claude-sonnet-5-5' },
+    { access: 'api_key', provider: 'anthropic', model: 'fable' },
+    { access: 'api_key', provider: 'openai', model: 'gpt-5-mini' },
+    { access: 'api_key', provider: 'ollama', model: 'gemma4:31b-cloud' },
+    { access: 'local', provider: 'ollama', model: 'llama3:8b' },
+    { access: 'local', provider: 'ollama', model: 'llama3:8b', url: 'https://ollama.interno:11434' },
+  ]) assert.deepStrictEqual(problemasDeModels({ nightly }), [], JSON.stringify(nightly));
+  // la vieja sigue valiendo
+  assert.deepStrictEqual(problemasDeModels({ nightly: { provider: 'ollama', level: 'economy' } }), []);
+  for (const [nightly, ruta] of [
+    [{ access: 'api_key', provider: 'ollama', model: 'gemma4:31b', level: 'economy' }, 'models.nightly.level'],
+    [{ access: 'local', provider: 'anthropic', model: 'haiku' }, 'models.nightly.access'],
+    [{ access: 'subscription', provider: 'openai', model: 'gpt-5-mini' }, 'models.nightly.access'],
+    [{ access: 'subscription', provider: 'ollama', model: 'gemma4:31b' }, 'models.nightly.access'],
+    [{ access: 'nube', provider: 'ollama', model: 'gemma4:31b' }, 'models.nightly.access'],
+    [{ access: 'api_key', provider: 'cursor', model: 'x' }, 'models.nightly.provider'],
+    [{ access: 'api_key', provider: 'ollama' }, 'models.nightly.model'],
+    [{ access: 'api_key', provider: 'ollama', model: 'a b' }, 'models.nightly.model'],
+    [{ access: 'api_key', provider: 'anthropic', model: 'gpt-5-mini' }, 'models.nightly.model'],
+    [{ access: 'api_key', provider: 'ollama', model: 'gemma4:31b', url: 'http://x:11434' }, 'models.nightly.url'],
+    [{ access: 'local', provider: 'ollama', model: 'gemma4:31b', url: 'ftp://x' }, 'models.nightly.url'],
+  ]) assert.deepStrictEqual(problemasDeModels({ nightly }).map((p) => p.path), [ruta], JSON.stringify(nightly));
+
+  // los permitidos miden el modelo de la elección, no el de una tabla por nivel
+  const adentro = { allowed: { ollama: ['gemma4:31b-cloud'] }, nightly: { access: 'api_key', provider: 'ollama', model: 'gemma4:31b-cloud' } };
+  assert.deepStrictEqual(TEAM.modelsOutsideAllowed(adentro), []);
+  const afuera = TEAM.modelsOutsideAllowed({ allowed: { openai: ['gpt-5-mini'] }, nightly: { access: 'api_key', provider: 'openai', model: 'gpt-5' } });
+  assert.deepStrictEqual(afuera.map((p) => p.path), ['models.nightly']);
+  assert.match(afuera[0].message, /^gpt-5 no está entre los permitidos de openai/);
+  // con el tope, un apodo de Anthropic baja al del tope antes de mirar la lista
+  assert.deepStrictEqual(TEAM.modelsOutsideAllowed({ mandatory_ceiling: true, ceiling: 'economy', allowed: { anthropic: ['haiku'] }, nightly: { access: 'api_key', provider: 'anthropic', model: 'opus' } }), []);
+  // el nivel de la noche: el del modelo si está en una tabla; si no, ninguno
+  assert.strictEqual(TEAM.nightlyLevel({ nightly: { access: 'api_key', provider: 'anthropic', model: 'sonnet' } }), 'balanced');
+  assert.strictEqual(TEAM.nightlyLevel({ providers: { ollama: { strong: 'qwen3:480b-cloud' } }, nightly: { access: 'api_key', provider: 'ollama', model: 'qwen3:480b-cloud' } }), 'strong');
+  assert.strictEqual(TEAM.nightlyLevel({ nightly: { access: 'local', provider: 'ollama', model: 'sin-tabla' } }), null);
+});
+
+test('R3 TeamRepos_NightlyChoice_InheritNotAllowed @story-4.15 @ac-10 — regresión del pase adversarial: «inherit» no es un modelo de la noche', () => {
+  for (const nightly of [{ access: 'api_key', provider: 'ollama', model: 'inherit' }, { access: 'api_key', provider: 'openai', model: 'inherit' }, { access: 'local', provider: 'ollama', model: 'inherit' }]) {
+    const p = problemasDeModels({ nightly });
+    assert.deepStrictEqual(p.map((x) => x.path), ['models.nightly.model'], JSON.stringify(nightly));
+    assert.match(p[0].message, /inherit/);
+  }
+});
+
 test('T6 Providers_NombresIgualesAModelsJs @story-2.73 @ac-1', () => {
   const { resolveSkillsDirs } = require(path.join(ROOT, 'scripts', 'lib', 'skills-dir.js'));
   const M = require(path.join(resolveSkillsDirs().skills, 'tycon-pipeline', 'scripts', 'lib', 'models.js'));
@@ -1147,4 +1196,37 @@ test('OH18 OperationsConfig_PrecioDeEscrituraDeCache — los dos precios de escr
   assert.deepStrictEqual(bueno.problems, []);
   const malo = OPS.parse(JSON.stringify(opsWithSite({ prices: { 'claude-opus-5-5': precio({ cache_escrita_5m: -1, cache_escrita_1h: '8' }) } })));
   assert.deepStrictEqual(paths(malo), ['site.prices.claude-opus-5-5.cache_escrita_1h', 'site.prices.claude-opus-5-5.cache_escrita_5m']);
+});
+
+// ── la sección `work_modes` (los modos de trabajo; cada modo lo valida lib/work-modes.js) ─────────────
+const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
+const unModo = () => JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === 'urgent')));
+
+test('T8 TeamRepos_WorkModes_ClaveConocida @story-9.1 @ac-6', () => {
+  const r = TEAM.parse(JSON.stringify({ ...goodTeam(), work_modes: { urgent: unModo() } }));
+  assert.strictEqual(r.ok, true, JSON.stringify(r.problems));
+  assert.deepStrictEqual(r.problems, []);
+  assert.strictEqual(r.sectionProblems, undefined);
+  assert.deepStrictEqual(r.data.work_modes, { urgent: unModo() });
+  assert.ok(TEAM.KEYS.includes('work_modes'));
+  assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'), 'utf8'), /^\/\/ {5}"work_modes": \{/m, 'la cabecera dice la sección');
+});
+
+test('T9 TeamRepos_WorkModes_FormaMala_SoloCaeLaSeccion @story-9.1 @ac-6 @ac-10', () => {
+  const formas = { lista: [unModo()], texto: 'urgente', 'un modo que es un número': { urgent: 3 } };
+  for (const [caso, work_modes] of Object.entries(formas)) {
+    const r = TEAM.parse(JSON.stringify({ ...goodTeam(), work_modes }));
+    assert.strictEqual(r.ok, true, caso);
+    assert.ok(r.sectionProblems && r.sectionProblems.work_modes.length, caso);
+    assert.strictEqual(r.data.work_modes, undefined, caso);
+    assert.deepStrictEqual(r.data, goodTeam(), `${caso}: el resto igual`);
+  }
+  assert.strictEqual(TEAM.parse(JSON.stringify({ ...goodTeam(), work_modes: { urgent: 3 } })).sectionProblems.work_modes[0].path, 'work_modes.urgent');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'team-repos-work-modes-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'team-repos.json'), JSON.stringify({ ...goodTeam(), work_modes: formas.lista }));
+    const modos = WM.readModes({ tree: dir });
+    assert.deepStrictEqual(modos.active.map((m) => m.id), ['new-feature', 'improvement', 'small-change', 'urgent']);
+    assert.ok(modos.problems.some((p) => /work_modes: tiene que ser un objeto de modos/.test(p)), JSON.stringify(modos.problems));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

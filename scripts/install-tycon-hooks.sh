@@ -616,7 +616,7 @@ TMP_REPORT=$(mktemp)   # lo limpia _tycon_cleanup (el handler único de salida �
 # LaunchAgent del examen. Se reescriben ANTES del bloque de hooks, así éste encuentra el hook nuevo ya registrado y no
 # lo duplica. Compara la ruta COMPLETA (`runs.js` está dentro de `upload-runs.js`), recarga un LaunchAgent sólo si
 # estaba cargado, y con el mapa vacío no toca nada. El .ps1 llama al mismo guion. Guía: guides/maintaining/english-names.md.
-RENAMED_N=0; RENAMED_OUT=""
+RENAMED_N=0; RENAMED_OUT=""; RETIRED_N=0
 if command -v node >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/lib/legacy-names.js" ]]; then
   _LN_ARGS=(--migrate-machine --guides "$(dirname "$SCRIPT_DIR")" --skills "$AGENT_SKILLS_REPO")
   [[ "$CHECK_ONLY" == "1" ]] && _LN_ARGS+=(--check)
@@ -628,6 +628,7 @@ if command -v node >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/lib/legacy-names.js" ]]
   }
   RENAMED_N="$(printf '%s\n' "$RENAMED_OUT" | sed -n 's/^RENAMED:\([0-9][0-9]*\)$/\1/p' | head -1)"
   RENAMED_N="${RENAMED_N:-0}"
+  RETIRED_N="$(printf '%s\n' "$RENAMED_OUT" | sed -n 's/^RETIRED:\([0-9][0-9]*\)$/\1/p' | head -1)"
 fi
 
 _APPLY_ARGS=(--settings "$SETTINGS" --hooks-dir "$TCG_HOOKS_DIR" --skills "$AGENT_SKILLS" --platform posix --report-out "$TMP_REPORT")
@@ -663,6 +664,16 @@ elif printf '%s\n' "$RENAMED_OUT" | grep '^  ⚠' >/dev/null; then
   # nada reescrito, pero algo quedó sin tocar (un plist binario, un archivo sin respaldo): se dice igual
   echo "⚠ tycon: la migración de nombres viejos dejó avisos (story 8.9):"
   printf '%s\n' "$RENAMED_OUT" | grep '^  ⚠' || true
+fi
+# La última pasada de los nombres viejos: los estados con nombre viejo al nuevo, los respaldos de reescrituras anteriores
+# y el registro de usos que el buzón ya no mide. Sus renglones empiezan con «~ » y van sólo acá.
+if [[ "${RETIRED_N:-0}" != "0" ]]; then
+  if [[ "$CHECK_ONLY" == "1" ]]; then
+    echo "⚠ tycon: ${RETIRED_N} estado(s) con nombre viejo por migrar en esta máquina — corré install-tycon-hooks.sh"
+  else
+    echo "✓ tycon: la última pasada de los nombres viejos dejó ${RETIRED_N} cosa(s) en orden:"
+  fi
+  printf '%s\n' "$RENAMED_OUT" | sed -n 's/^~ /  /p'
 fi
 
 # ============================================================
@@ -1303,8 +1314,8 @@ ENGRAM_VER_CHECK="$SCRIPT_DIR/setup/check-engram-version.sh"
 # Los tres chequeos de engram (versión, sqlite3, nombre de proyecto) sólo con la integración prendida.
 if [[ "$TYCON_INTEG_ENGRAM" == "1" && -f "$ENGRAM_VER_CHECK" ]]; then
   if [[ "$CHECK_ONLY" == "1" ]]; then
-    # --check no escribe: el `--check` de ese script fuerza los avisos, no frena su auto-alineación
-    # (que actualiza engram con una versión atrasada). Con la variable queda el aviso y no se actualiza nada.
+    # --check no escribe: el `--check` de ese script fuerza los avisos. El chequeo ya no actualiza engram nunca;
+    # la variable se sigue pasando y no cambia nada.
     TYCON_ENGRAM_AUTO_UPGRADE=0 bash "$ENGRAM_VER_CHECK" --check 2>/dev/null || true
   else
     bash "$ENGRAM_VER_CHECK" 2>/dev/null || true
@@ -1626,6 +1637,36 @@ if [[ "${TYCON_NO_GIT_HOOKS:-0}" != "1" && "$PROFILE_FULL" == "1" && -f "$GIT_HO
     fi
   fi
   if [[ -f "$POST_HOOK_SRC" ]] && cmp -s "$POST_HOOK_SRC" "$POST_HOOK_DST" 2>/dev/null; then record git-hook "$POST_HOOK_DST" post-commit; fi
+  # ── prepare-commit-msg global: el rastro de la ejecución en cada commit (T-533) ──
+  # Las líneas Harness-* de una ejecución las exige el freno del commit de la consola, que no ve un commit hecho por un
+  # guion o el editor: éste las pone en cualquier commit de una sesión con su ejecución abierta en ese repo. Nunca frena
+  # por el rastro. Mismas reglas que los otros: sólo si difiere; el que la persona ya tenía pasa a `.local` y corre antes.
+  PCM_HOOK_SRC="$SCRIPT_DIR/hooks/git-prepare-commit-msg-global.sh"
+  PCM_HOOK_DST="$GIT_HOOKS_DIR/prepare-commit-msg"
+  [[ -f "$PCM_HOOK_SRC" ]] && plan_copy git-hook "$PCM_HOOK_SRC" "$PCM_HOOK_DST" prepare-commit-msg
+  if [[ -f "$PCM_HOOK_SRC" ]] && ! cmp -s "$PCM_HOOK_SRC" "$PCM_HOOK_DST" 2>/dev/null; then
+    if [[ "$CHECK_ONLY" == "1" ]]; then
+      echo "⚠ el prepare-commit-msg global de git está desactualizado (o falta): $PCM_HOOK_DST"
+    else
+      mkdir -p "$GIT_HOOKS_DIR"
+      if [[ -f "$PCM_HOOK_DST" ]] && ! grep -q 'git-prepare-commit-msg-global.sh' "$PCM_HOOK_DST" 2>/dev/null; then
+        # el prepare-commit-msg que el dev ya tenía no se pisa: queda como .local y el nuestro lo invoca primero
+        if [[ ! -e "$GIT_HOOKS_DIR/prepare-commit-msg.local" ]]; then
+          mv "$PCM_HOOK_DST" "$GIT_HOOKS_DIR/prepare-commit-msg.local" && chmod +x "$GIT_HOOKS_DIR/prepare-commit-msg.local"
+          echo "ℹ tu prepare-commit-msg global anterior sigue corriendo desde $GIT_HOOKS_DIR/prepare-commit-msg.local (lo invoca el nuestro primero; si rechaza, rechaza)"
+        else
+          # también bajo harness.js (ver el pre-commit, arriba)
+          cp "$PCM_HOOK_DST" "$PCM_HOOK_DST.bak-$(date +%Y%m%d%H%M%S)"
+          echo "⚠ había un prepare-commit-msg global ajeno y ya existe prepare-commit-msg.local: el ajeno quedó en .bak, revisalo"
+        fi
+      elif [[ -f "$PCM_HOOK_DST" && -z "${TYCON_HARNESS_SNAPSHOT_DIR:-}" ]]; then
+        cp "$PCM_HOOK_DST" "$PCM_HOOK_DST.bak-$(date +%Y%m%d%H%M%S)"
+      fi
+      cp "$PCM_HOOK_SRC" "$PCM_HOOK_DST" && chmod +x "$PCM_HOOK_DST"
+      echo "✓ prepare-commit-msg global de git instalado ($PCM_HOOK_DST) — pone el rastro de la ejecución en cada commit"
+    fi
+  fi
+  if [[ -f "$PCM_HOOK_SRC" ]] && cmp -s "$PCM_HOOK_SRC" "$PCM_HOOK_DST" 2>/dev/null; then record git-hook "$PCM_HOOK_DST" prepare-commit-msg; fi
   # ── pre-push global: el freno antes de publicar ──────────────────────────────────
   # El arnés se mantiene en un repo público: una rama empujada ya es pública. El freno (scripts/hooks/public-push-guard.js)
   # tiene que correr en CUALQUIER clon, y con `core.hooksPath` global el `.githooks/pre-push` de un repo no lo llama nadie:

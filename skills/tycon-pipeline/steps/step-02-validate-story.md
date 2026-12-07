@@ -147,9 +147,9 @@ fan-out no ocurrió (partes del Arranque salteadas, orden secuencial), lanzar lo
    la historia corregida** (el mismo bucle de «arreglar» de abajo); la revisión no se repite.
 
    **Cost tiering**: el `modelo` de cada lanzamiento viene del manifiesto del paquete (para el
-   revisor de hermanos, `sonnet` de base: medido, con Opus era el spawn
-   más caro del pre-flight, 2× Opus ≈ 200K tokens para confirmar anclas que VAL-C8 ya resolvía).
-   La única excepción para pasar `model: "opus"` explícito viene en su `nota` (la story NO tiene
+   revisor de hermanos, el nivel equilibrado de base: medido, con el potente era el spawn
+   más caro del pre-flight, 2× potente ≈ 200K tokens para confirmar anclas que VAL-C8 ya resolvía).
+   La única excepción para pasar el potente explícito (`model: "opus"`) viene en su `nota` (la story NO tiene
    sección «Patrón de referencia verificado» o sus anclas son dudosas/nuevas) — anunciarlo.
 
 4. Los reportes de los subagentes YA llegan como resumen ejecutivo (su formato vive en la

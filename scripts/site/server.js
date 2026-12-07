@@ -37,7 +37,9 @@
  *                 SITE_FIRST_MAINTAINER (un correo) · SITE_AUTH_ALLOWED_DOMAINS (donde el proveedor no la exige) ·
  *                 SITE_DATA_DIR (un disco persistente; sin ella, una carpeta temporal, y se dice) · SITE_TRUST_PROXY=1 (detrás
  *                 de un intermediario que escribe X-Forwarded-For: los topes de las oficinas cuentan la última dirección) ·
- *                 SITE_OFFICE_RECONNECT_MINUTES (cada cuántos minutos renueva la conexión de cada máquina: 10; 0 no la corta)
+ *                 SITE_OFFICE_RECONNECT_MINUTES (cada cuántos minutos renueva la conexión de cada máquina: 10; 0 no la corta) ·
+ *                 SITE_UPDATE_PIPELINE (el número del pipeline del nocturno que actualiza el sitio: prende «Actualizar ahora»
+ *                 en el Inicio, con la identidad administrada; update-now.js)
  *   de la pestaña Configuración (todas apagadas por defecto: sin una, su sección queda en sólo
  *   lectura o «no configurado», y el sitio arranca igual)
  *                 SITE_OPERATIONS_WRITE_TOKEN (proponer cambios al repo de operaciones: rama y pedido, nunca main) ·
@@ -88,6 +90,8 @@ const VARIABLES = ['SITE_PUBLIC_URL', 'SITE_SESSION_KEY', 'SITE_AUTH_PROVIDER', 
   'SITE_MAILBOX_SAS', 'SITE_MAILBOX_IDENTITY', 'SITE_FIRST_MAINTAINER', 'SITE_DATA_DIR', 'PORT', 'SITE_TRUST_PROXY',
   'SITE_OPERATIONS_WRITE_TOKEN', 'SITE_PROFILE_REPO', 'SITE_PROFILE_TOKEN', 'SITE_PROFILE_WRITE_TOKEN', 'SITE_PIPELINES_TOKEN', 'SITE_PRODUCTS_WRITE_TOKEN',
   'SITE_OPERATIONS_SOURCE', 'SITE_OPERATIONS_COPY', 'SITE_OPERATIONS_COPY_SAS',
+  // «Actualizar ahora» en el Inicio (update-now.js): el pipeline del nocturno del sitio
+  'SITE_UPDATE_PIPELINE',
   // invitar desde Personas (invitations.js): el tope por día
   'SITE_INVITATIONS_PER_DAY',
   // cada cuántos minutos el sitio renueva la conexión de cada máquina de las oficinas (live-hub.js)
@@ -214,6 +218,12 @@ function validarConfiguracion(env) {
   } else cfg.profileRepo = null;
   cfg.escritura = { operaciones: env.SITE_OPERATIONS_WRITE_TOKEN || null, perfil: env.SITE_PROFILE_WRITE_TOKEN || null, productos: env.SITE_PRODUCTS_WRITE_TOKEN || null };
   cfg.pipelinesToken = env.SITE_PIPELINES_TOKEN || null;
+  // «Actualizar ahora»: el número del pipeline del nocturno del sitio, en el proyecto del repo de operaciones
+  cfg.updatePipeline = null;
+  if (env.SITE_UPDATE_PIPELINE) {
+    if (!/^[1-9]\d{0,8}$/.test(String(env.SITE_UPDATE_PIPELINE).trim())) falta('SITE_UPDATE_PIPELINE', 'tiene que ser el número del pipeline del nocturno que actualiza el sitio');
+    else cfg.updatePipeline = Number(String(env.SITE_UPDATE_PIPELINE).trim());
+  }
 
   if (env.PORT !== undefined && env.PORT !== '') {
     const p = Number(env.PORT);
@@ -301,7 +311,7 @@ function etiquetaDe(cuerpo) {
  * que no tiene sesión de navegador: la protege su firma (live-hub.js). Rutas exactas, sin comodines.
  */
 const SONDAS = new Set(['/livez', '/healthz', '/health', '/readyz']);
-const RUTAS_SIN_SESION = ['/healthz', '/health', '/livez', '/saliste', '/idioma', '/static/site.css', '/static/site.js', '/static/fonts/lato-400.woff2', '/static/fonts/lato-700.woff2', '/live/machine', '/live/enroll'];
+const RUTAS_SIN_SESION = ['/healthz', '/health', '/livez', '/saliste', '/idioma', '/static/site.css', '/static/site.js', '/static/fonts/lato-400.woff2', '/static/fonts/lato-700.woff2', '/live/machine', '/live/enroll', '/live/board'];
 
 function leerEstatico() {
   const { CSS_BASE, CSS_CHIPS } = require('../nightly/dashboard/common.js');
@@ -333,7 +343,7 @@ function textoDeLaRaiz(nombre, anexos = []) {
  * El sitio, sin escuchar todavía. `fuentes` cumple el contrato de sources.js (estado, config, modelo, refrescar,
  * detener); `ahora` (ms) y `log` se inyectan en las pruebas; `rutasExtra` es como las pestañas Corridas y Configuración suman las suyas.
  */
-function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) => process.stdout.write(`${l}\n`), rutasExtra = [], version = VERSION, vigia = null, alEntrar = null, demo = null, llaves = null, centroOpciones = {} } = {}) {
+function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) => process.stdout.write(`${l}\n`), rutasExtra = [], version = VERSION, vigia = null, actualizarAhora = null, alEntrar = null, demo = null, llaves = null, centroOpciones = {}, tableroOpciones = {} } = {}) {
   // el modo demo (demo.js) trae su propia configuración, sin proveedor ni credenciales
   const v = demo ? { ok: true, cfg: demo.cfg } : validarConfiguracion(env);
   if (!v.ok) throw Object.assign(new Error(v.problemas.map((p) => `${p.variable}: ${p.motivo}`).join('\n')), { problemas: v.problemas });
@@ -341,6 +351,8 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
   // la última publicada en `stable`: una vez por hora como máximo, sin credenciales, guardada en el disco.
   // Nunca frena un pedido: se mira de fondo y la página dice lo que se sabe hasta ahí
   const ultima = vigia || require('./latest-release.js').crearVigia({ imagen: IMAGEN, dataDir: cfg.dataDir, ahora, log: (l) => log(l) });
+  // «Actualizar ahora»: lanza el nocturno del sitio con la identidad administrada (nunca en el demo)
+  const actualizar = demo ? null : (actualizarAhora || require('./update-now.js').crearActualizarAhora({ cfg, remote: require('../lib/repo-proposal.js').remoteOf(cfg.operationsRepo), pipeline: cfg.updatePipeline, ahora, log: (l) => log(l) }));
   const rutas = validarRutas([...RUTAS, ...rutasExtra]).map((r) => ({ ...r, coincide: patronDe(r.path) }));
   if (!fuentes) throw new Error('crearSitio necesita las fuentes (scripts/site/sources.js)');
   const proveedor = demo ? demo.proveedor : PROVEEDORES[cfg.provider].crear(cfg, { ahora });
@@ -503,6 +515,20 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
     const b = Buffer.from(String(recibido || ''));
     return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
   };
+  // POST /actualizar-ahora: quien mantiene lanza el nocturno del sitio desde el Inicio. Mismo origen y el token de la
+  // sesión, como «Salir»; vuelve al Inicio, que dice cómo va la corrida
+  if (actualizar && actualizar.disponible) {
+    const lanzarAhora = { method: 'POST', path: '/actualizar-ahora', needs: ['maintainer'], handler: async (ctx) => {
+      const form = await leerFormulario(ctx.req);
+      if (!delSitio(ctx.req) || !mismoToken(ctx.sesion, form.get('tok'))) {
+        registrar('actualizar ahora: pedido rechazado, viene de otro origen o sin el token de la sesión');
+        return { status: 403, tipo: 'text/plain; charset=utf-8', cuerpo: '' };
+      }
+      await actualizar.lanzar(ctx.quien.email);
+      return { status: 303, cuerpo: '', extra: { Location: '/' } };
+    } };
+    rutas.push(...validarRutas([...rutas, lanzarAhora]).slice(-1).map((r) => ({ ...r, coincide: patronDe(r.path) })));
+  }
   async function cambiarIdioma(req, res, cookies) {
     if (req.method !== 'POST') return enviar(res, { status: 405, cuerpo: '', extra: { Allow: 'POST' } });
     if (!delSitio(req)) { registrar('idioma: cambio rechazado, la solicitud viene de otro origen'); return enviar(res, { status: 403, tipo: 'text/plain; charset=utf-8', cuerpo: '' }); }
@@ -614,6 +640,105 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
     return contestar(status);
   }
 
+  // ── El tablero compartido (`POST /live/board`, historia 8.340) ──
+  // Sin el candado de la plataforma: lo frena un limitador propio, con los números de los TOPES del centro (allí se cuentan
+  // por conexión). Una firma inválida o una clave que no puede cuentan contra la dirección; sólo una firma válida gasta el
+  // cupo de su clave: nadie gasta el cupo de una máquina sin su clave.
+  const tablero = centro ? require('./shared-board.js').crearTableroCompartido({ dataDir: cfg.dataDir, ahora, log: (l) => registrar(l), ...tableroOpciones }) : null;
+  // las oficinas dibujan el tablero una vez, aparte (historia 8.342): el centro ya existe y se entera de cada cambio
+  if (tablero && tablero.conDisco) centro.usarTablero(tablero);
+  const VENTANA_MS = 1000;
+  const HORA_TOLERADA_MS = 5 * 60 * 1000;
+  const CUENTAS_MAX = 10000;
+  const fallasPorDireccion = new Map();
+  const pedidosPorClave = new Map();
+  const enVueloPorDireccion = new Map();
+  /** Suma uno a la ventana de un segundo de `k`; devuelve si ya estaba en el tope. */
+  function contar(mapa, k, tope, sumar = true) {
+    const t = ahora();
+    const lista = (mapa.get(k) || []).filter((x) => t - x < VENTANA_MS);
+    const lleno = lista.length >= tope;
+    if (sumar && !lleno) lista.push(t);
+    if (lista.length) mapa.set(k, lista); else mapa.delete(k);
+    if (mapa.size > CUENTAS_MAX) mapa.delete(mapa.keys().next().value);
+    return lleno;
+  }
+
+  /** El cuerpo con su tope: `{ buf }`, o `{ grande: true }` apenas pasa, sin guardar lo que sigue llegando. */
+  const leerCuerpoDelTablero = (req, tope) => new Promise((resolve) => {
+    let n = 0; let partes = []; let listo = false;
+    req.on('data', (c) => {
+      n += c.length;
+      if (listo) { if (n > 16 * tope) req.destroy(); return; }
+      if (n > tope) { listo = true; partes = []; resolve({ grande: true }); } else partes.push(c);
+    });
+    req.on('end', () => { if (!listo) { listo = true; resolve({ buf: Buffer.concat(partes) }); } });
+    req.on('error', () => { if (!listo) { listo = true; resolve({ error: true }); } });
+  });
+
+  async function rutaDelTablero(req, res) {
+    const F = require('../tools/office/fields.js');
+    const { TOPES, direccionDe } = require('./live-hub.js');
+    const contestar = (status, cuerpo = null, extra = {}) => enviar(res, { status, tipo: cuerpo ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', cuerpo: cuerpo ? JSON.stringify(cuerpo) : '', extra: { [F.SITE_HEADER]: '1', 'Cache-Control': 'no-store', ...extra } });
+    if (req.method !== 'POST') return contestar(405, null, { Allow: 'POST' });
+    const de = direccionDe(req, cfg.trustProxy);
+    const rechazar = (status, codigo, motivo) => {
+      contar(fallasPorDireccion, de, TOPES.mensajesPorSegundo);
+      registrar(`tablero: ${status} de ${de}: ${motivo}`);
+      return contestar(status, { ok: false, codigo, motivo });
+    };
+    const demasiados = (motivo) => contestar(429, { ok: false, codigo: 'demasiados', motivo }, { 'Retry-After': '1' });
+    if (contar(fallasPorDireccion, de, TOPES.mensajesPorSegundo, false)) return demasiados('demasiados pedidos rechazados desde esta dirección');
+    const uno = (h) => { const v = req.headers[h]; return typeof v === 'string' ? v : null; };
+    const huella = uno(F.BOARD_HEADERS.key);
+    const horaTexto = uno(F.BOARD_HEADERS.time);
+    const firma = uno(F.BOARD_HEADERS.signature);
+    if (!huella || !horaTexto || !firma) return rechazar(401, 'sin_firma', 'el pedido no trae la huella, la hora y la firma');
+    // (1) la clave, sin leer el cuerpo
+    const quien = centro.permisoDelTablero(huella);
+    if (quien.status === 503) return contestar(503, { ok: false, codigo: 'cargando', motivo: quien.motivo }, { 'Retry-After': '30' });
+    if (quien.status) return rechazar(quien.status, quien.status === 401 ? 'clave_desconocida' : 'sin_permiso', quien.motivo);
+    if ((enVueloPorDireccion.get(de) || 0) >= TOPES.sinAutenticarPorDireccion) return demasiados('demasiados pedidos sin autenticar en vuelo desde esta dirección');
+    // (2) un cuerpo declarado de más, sin leerlo
+    const grande = () => contestar(413, { ok: false, codigo: 'grande', motivo: texto('es', 'tablero.grande', { kb: Math.round(TOPES.bytesAutenticada / 1024) }) });
+    const declarado = Number(req.headers['content-length']);
+    if (Number.isFinite(declarado) && declarado > TOPES.bytesAutenticada) return grande();
+    // (3) el cuerpo con su tope, la hora y la firma
+    enVueloPorDireccion.set(de, (enVueloPorDireccion.get(de) || 0) + 1);
+    let leido;
+    try { leido = await leerCuerpoDelTablero(req, TOPES.bytesAutenticada); } finally {
+      const n = (enVueloPorDireccion.get(de) || 1) - 1;
+      if (n > 0) enVueloPorDireccion.set(de, n); else enVueloPorDireccion.delete(de);
+    }
+    if (leido.grande) return grande();
+    if (leido.error) return undefined;
+    const hora = Number(horaTexto);
+    if (!/^\d{1,16}$/.test(horaTexto) || Math.abs(ahora() - hora) > HORA_TOLERADA_MS) return rechazar(401, 'hora', 'la hora del pedido difiere en más de 5 minutos de la del sitio');
+    let valida = false;
+    // la firma va en base64 canónico: el decodificador acepta otras grafías de los mismos bytes (sin el relleno, con
+    // basura al final), y cada una pasaría como una firma nueva ante la defensa contra repetirla
+    const bytes = Buffer.from(firma, 'base64');
+    if (bytes.length !== 64 || bytes.toString('base64') !== firma) return rechazar(401, 'firma', 'la firma va en base64 canónico, de 64 bytes');
+    try {
+      const x = Buffer.from(quien.publicKey, 'base64').toString('base64url');
+      const clave = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x }, format: 'jwk' });
+      valida = crypto.verify(null, Buffer.from(F.boardSignedText(cfg.publicUrl, horaTexto, F.bodyHash(leido.buf))), clave, bytes);
+    } catch { valida = false; }
+    if (!valida) return rechazar(401, 'firma', 'la firma no vale');
+    let repetida;
+    try { repetida = await tablero.yaVista(firma); } catch (e) {
+      registrar(`tablero: 503 de ${de}: ${e.message}`);
+      return contestar(503, { ok: false, codigo: 'firmas', motivo: 'no puedo anotar las firmas vistas: el pedido no se atiende' }, { 'Retry-After': '30' });
+    }
+    if (repetida) return rechazar(401, 'firma_repetida', 'esa firma ya se usó');
+    // (4) recién con la firma válida, el cupo de la clave
+    if (contar(pedidosPorClave, huella, TOPES.mensajesPorSegundo)) return demasiados('demasiados pedidos de esta clave');
+    let doc;
+    try { doc = JSON.parse(leido.buf.toString('utf8')); } catch { return contestar(400, { ok: false, codigo: 'cuerpo', motivo: 'el cuerpo no es JSON' }); }
+    const r = await tablero.atender(doc, { persona: quien.persona, maquina: quien.maquina, huella });
+    return contestar(r.status, r.cuerpo);
+  }
+
   async function manejar(req, res) {
     let u;
     try { u = new URL(req.url, 'http://sitio.invalid'); } catch { return enviar(res, { status: 400, cuerpo: '' }); }
@@ -633,6 +758,11 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
     if (ruta === '/readyz') return st.cargado ? json(res, 200, { ok: true }) : json(res, 503, { ok: false, motivo: 'cargando' }, { 'Retry-After': '5' });
     if (estatico[ruta] && req.method === 'GET') return enviar(res, { status: 200, ...estatico[ruta] });
     if (centro && (ruta === '/live/machine' || ruta === '/live/enroll')) return rutaDeLaMaquina(req, res, ruta, st);
+    // sin el centro de las máquinas (o en la demo), la puerta del tablero no existe: 404 propio, sin pasar a las rutas con sesión
+    if (ruta === '/live/board') {
+      if (!centro) return enviar(res, { status: 404, tipo: 'text/plain; charset=utf-8', cuerpo: '', extra: { [require('../tools/office/fields.js').SITE_HEADER]: '1' } });
+      return rutaDelTablero(req, res);
+    }
 
     const cookies = session.leerCookies(req.headers.cookie);
     // el idioma antes de saber quién pide: la cookie y el navegador; con sesión, abajo, la persona primero
@@ -716,16 +846,20 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
     }
     let params = null;
     const r = rutas.find((x) => x.method === req.method && (params = x.coincide(ruta)) !== null);
-    if (!r) return esApi ? enviar(res, { status: 404, tipo: 'text/plain; charset=utf-8', cuerpo: '' }) : enviar(res, { status: 404, cuerpo: views.paginaSimple(texto(idioma, 'servidor.noExisteTitulo'), texto(idioma, 'servidor.noExiste'), { quien, sesion: ses, pestanas: pestanasPara(quien.rol, idioma), idioma, url: u }) });
+    if (!r) return esApi ? enviar(res, { status: 404, tipo: 'text/plain; charset=utf-8', cuerpo: '' }) : enviar(res, { status: 404, cuerpo: views.paginaSimple(texto(idioma, 'servidor.noExisteTitulo'), texto(idioma, 'servidor.noExiste'), { quien, sesion: ses, pestanas: pestanasPara(quien.rol, idioma), idioma, url: u, marca: marcaDe(config), version }) });
     if (!r.needs.includes(quien.rol)) return esApi ? rechazoApi(403, 'sin_rol', texto(idioma, 'servidor.apiNoMantiene', { cuenta: quien.email })) : enviar(res, { status: 403, cuerpo: views.paginaSimple(texto(idioma, 'servidor.sinPermisoTitulo'), texto(idioma, 'servidor.sinPermiso'), { quien, sesion: ses, pestanas: pestanasPara(quien.rol, idioma), idioma, url: u }) });
 
     // la regla de quién es quién (people.js) en cada pedido, con la configuración vigente y lo informado por las
     // máquinas, que viaja aparte del modelo: ningún correo informado llega a una vista
     const personas = typeof fuentes.personas === 'function' ? fuentes.personas() : null;
-    const modelo = access.filtrar(fuentes.modelo(), quien, access.crearReglas({ config, modelo: fuentes.modelo(), personas }));
+    const reglas = access.crearReglas({ config, modelo: fuentes.modelo(), personas });
+    const modelo = access.filtrar(fuentes.modelo(), quien, reglas);
     const ctx = {
       req, sesion: ses, params: params || {}, url: u,
       modelo, quien, idioma, pestanas: pestanasPara(quien.rol, idioma), activa: r.pestana ? r.pestana.id : null, marca: marcaDe(config),
+      // lo asignado en vivo desde las máquinas de la persona: sólo para ella, nunca en el modelo
+      asignadosEnVivo: quien.rol === 'person' && centro ? centro.asignadosDe(quien) : null,
+      identidades: quien.rol === 'person' ? reglas.identidades(quien.email) : null,
       bandaRefresco: st.bandaRefresco || null,
       bandaConfig: quien.rol === 'maintainer' ? (st.bandaConfig || null) : null,
       avisoVariable: quien.rol === 'maintainer' && quien.variableSobrante,
@@ -742,8 +876,15 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
       // sólo quienes mantienen saben de la última publicada (los que pueden actuar); el modo sale de site.update
       ultima: quien.rol === 'maintainer' ? ultima.estado() : null,
       modoActualizacion: config && config.site && config.site.update === 'auto' ? 'auto' : 'notice',
+      // «Actualizar ahora»: sólo quien mantiene, con el pipeline configurado; lo último lanzado y cómo terminó
+      actualizarAhora: quien.rol === 'maintainer' && actualizar && actualizar.disponible ? { estado: actualizar.estado() } : null,
     };
     if (quien.rol === 'maintainer') ultima.mirar();
+    if (ctx.actualizarAhora) {
+      actualizar.mirar();
+      // con la corrida en curso, el Inicio se recarga solo para mostrar cómo terminó
+      if (ruta === '/' && ctx.actualizarAhora.estado && ctx.actualizarAhora.estado.estado === 'en_curso') ctx.recargar = 30;
+    }
     // una ruta puede ser asíncrona y leer el pedido (las escrituras de la pestaña Configuración)
     const salida = await r.handler(ctx);
     return enviar(res, salida);

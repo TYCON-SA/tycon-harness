@@ -66,11 +66,26 @@ const INSTALACION = { es: 'Qué hace falta antes', en: 'What you need first' };
 // que Oficinas no quede vacía tras desplegar (SITE_OFFICE_RECONNECT_MINUTES); y su párrafo «Al día» (la plataforma
 // cloudrun del actualizador); y el nombre del ajuste «Los cambios de quien mantiene el sitio», como en la pantalla (A171);
 // y, en inglés, la traducción entre paréntesis de los mensajes del control sin sesión y del registro que se citan en
-// castellano (A200).
+// castellano (A200); y /live/board, la puerta del tablero compartido, en la orden de rutas libres de Azure (historia 8.340);
+// y «Cómo se actualiza el sitio» en la pestaña «El sitio y la instalación», con las pestañas por tema (T-569).
 const HUELLA_INSTALACION = {
-  es: '7b451e641095c6bce929ba6681639db41d773604ddd3d5d58c3e0944327b8e12',
-  en: '4894fcdd79def6d20067931fa67ec5d06ecbfed7968d4ff6ede1eca34b30daa6',
+  es: '7107bdf8e088c20371327ba7b7dad97b006feaf6e71a3ceb2fbd7a364004f31f',
+  en: 'a569d895500968e12aeb3e8f88442bfc31fb257224a4ba16806bc6531ed0cd4b',
 };
+
+// 🔴 Falla con: la guía que dice «Son 26» y lista otras tantas, o «seis preguntas» con Arnés agrupando cuatro: el conteo
+//    escrito a mano se separa de las fichas de verdad
+test('F21-m Guia_LasFichas_CuentaLasDeVerdad', () => {
+  const C = require(path.join(ROOT, 'scripts', 'site', 'tabs', 'cards.js'));
+  const por = (p) => C.FICHAS.filter((f) => f.pestana === p).length;
+  const preguntasArnes = new Set(C.FICHAS.filter((f) => f.pestana === 'arnes').map((f) => f.pregunta)).size;
+  const es = fs.readFileSync(GUIA, 'utf8');
+  const en = fs.readFileSync(GUIA_EN, 'utf8');
+  assert.ok(es.includes(`Son ${C.FICHAS.length} (${por('arnes')} en Arnés, ${por('proyectos')} en Proyectos y ${por('corridas')} en\nEjecuciones)`), 'el total y el reparto, en castellano');
+  assert.ok(en.includes(`There are ${C.FICHAS.length} (${por('arnes')} in Harness, ${por('proyectos')} in Projects and ${por('corridas')} in Runs)`), 'en inglés');
+  assert.strictEqual(preguntasArnes, 4);
+  assert.match(es, /son cuatro de las seis/);
+});
 
 test('T5 Guia_LasPartesDeUso @story-2.32 @ac-3 @ac-4 @ac-5 @ac-7 @ac-8', () => {
   const t = leer(GUIA);
@@ -487,8 +502,8 @@ test('T13 2.78-Guia_TarjetaDeFirmas @story-2.78 @ac-12 — la tarjeta de las fir
   //    saneado con tope, en cualquiera de las dos guías.
   const sub = (t, titulo) => { const i = t.indexOf(`\n### ${titulo}\n`); if (i < 0) return ''; const j = t.indexOf('\n### ', i + 5); return t.slice(i, j < 0 ? undefined : j); };
   const casos = [
-    [GUIA, 'Ejecuciones', [/«Las firmas»/, /registro común de firmas/, /«Tuya»/, /«Por delegación»/, /«Hecha y avisada»/, /otra carpeta/, /saneado/, /tope/, /8 caracteres/]],
-    [GUIA_EN, 'Runs', [/«Signatures»/, /common signature log/, /«Yours»/, /«By delegation»/, /«Done and notified»/, /another folder/, /sanitized/, /capped/, /8 characters/]],
+    [GUIA, 'Ejecuciones', [/«Las firmas»/, /registro común de firmas/, /«De una persona»/, /«Por delegación»/, /«Hecha y avisada»/, /otra carpeta/, /saneado/, /tope/, /8 caracteres/]],
+    [GUIA_EN, 'Runs', [/«Signatures»/, /common signature log/, /«By a person»/, /«By delegation»/, /«Done and notified»/, /another folder/, /sanitized/, /capped/, /8 characters/]],
   ];
   for (const [guia, titulo, exige] of casos) {
     const s = sub(leer(guia), titulo);

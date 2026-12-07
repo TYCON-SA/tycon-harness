@@ -1003,6 +1003,35 @@ test('T10 4.14-Report_HasFilteredAndRecommended @story-4.14 @ac-6 @ac-7 @ac-11 �
   assert.deepStrictEqual(fs.readFileSync(path.join(b.ops, '.dashboard', 'instincts', 'recomendaciones.json')), antes);
 });
 
+// T-403: para decidir el umbral con el dueño hace falta ver dónde se pierden los candidatos que se repiten en 2 o más
+// máquinas. El informe cuenta cuántos hay, cuántos ya tenían propuesta y, por cada filtro de ruido en el orden en que la
+// noche los aplica, cuántos llegan y cuántos siguen. Sólo números.
+// 🔴 Falla con: no contar, contar también los de una sola máquina, o contar en otro orden que el de la noche.
+test('T-403 Report_TwoMachinesFunnel — por filtro de ruido, los candidatos de 2 o más máquinas antes y después', async () => {
+  const b = base('t403');
+  const d = diaMenos(1);
+  const carpetas = candidatos([['acme/api', ''], ['acme/api', 'cd /private/tmp/a'], ['acme/api', 'cd /private/tmp/b'], ['acme/api', 'cd /c/acme'],
+    ['agent-skills', 'npm run lint'], ['acme/api', 'npm run lint'], ['acme/api', 'npm run deploy']]);
+  // uno de una sola máquina: no entra en esta cuenta
+  carpetas['mac-a-11111111'][d] = [...carpetas['mac-a-11111111'][d], ...veces(3, d, 'acme/api', 'npm run solo')];
+  espejo(b.espejo, carpetas);
+  vieja(b, 'npm run deploy');
+  await noche(b);
+  assert.deepStrictEqual(informeDe(b).dos_o_mas_maquinas, {
+    candidatos: 7, ya_propuestas: 1,
+    filtros: {
+      conteo_sin_leccion: { antes: 6, despues: 5 },
+      carpeta_de_trabajo: { antes: 5, despues: 3 },
+      ruta_de_una_maquina: { antes: 3, despues: 2 },
+      repo_del_arnes: { antes: 2, despues: 1 },
+    },
+    nuevos: 1,
+  });
+  // lo que no se midió es null, nunca 0
+  await noche(b, { bajar: async () => ({ codigo: 0, res: { estado: 'sin_az' } }), today: '2026-11-01' });
+  assert.strictEqual(informeDe(b, '2026-11-01').dos_o_mas_maquinas, null);
+});
+
 test('T11 4.14-Recommend_TextIsSanitized @story-4.14 @ac-10 — el porqué del modelo pasa por el saneado antes de escribirse', async () => {
   // una casa sin barras: pasa el filtro de frases, que rechaza toda ruta, y sólo la saca el saneado
   const CASA = 'casa-lab-9';
@@ -1257,4 +1286,19 @@ test('T52 Nightly_WordsInTeamLanguage — la noche pide la redacción en el idio
   assert.match(await pedido({}), /Write trigger, action and reasoning in Spanish/, 'sin idioma en el perfil, castellano');
   assert.match(await pedido({ response: { language: 'auto' } }), /in Spanish/, 'con «auto», castellano');
   assert.match(await pedido({ response: { language: 'en' } }), /Write trigger, action and reasoning in English/);
+});
+
+test('R11 Nightly_SaveChildGetsNoModelKeys @story-4.15 — el proceso que guarda no recibe las llaves del modelo', () => {
+  const env = { PATH: '/usr/bin', HOME: '/h', NIGHTLY_MODEL_KEY: 'k1', ANTHROPIC_API_KEY: 'k2', OLLAMA_API_KEY: 'k3', OPS_TOKEN: 'el-del-repo', SYSTEM_ACCESSTOKEN: 'el-de-azure' };
+  const hijo = N.ambienteDelQueGuarda(env);
+  for (const k of ['NIGHTLY_MODEL_KEY', 'ANTHROPIC_API_KEY', 'OLLAMA_API_KEY']) assert.ok(!(k in hijo), `${k} no llega al que guarda`);
+  // lo que el que guarda sí usa (empujar al repo de operaciones) llega igual
+  for (const k of ['PATH', 'HOME', 'OPS_TOKEN', 'SYSTEM_ACCESSTOKEN']) assert.strictEqual(hijo[k], env[k], k);
+  // los dos lanzamientos del que guarda usan ese ambiente
+  const fuente = fs.readFileSync(path.join(RAIZ, 'scripts', 'instincts', 'instinct-nightly.js'), 'utf8');
+  const lanzamientos = fuente.split('\n').filter((l) => /push-nightly-data\.js/.test(l) && /spawnSync\(/.test(l));
+  assert.strictEqual(lanzamientos.length, 2);
+  const cuerpos = fuente.match(/function (guardarConPush|sincronizarConPush)\([^]*?\n}\n/g) || [];
+  assert.strictEqual(cuerpos.length, 2);
+  for (const c of cuerpos) assert.match(c, /env: ambienteDelQueGuarda\(process\.env\)/, c.split('\n')[0]);
 });

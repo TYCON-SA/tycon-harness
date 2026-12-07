@@ -36,6 +36,14 @@ function homeDeMaquina() {
     hooks: { SessionStart: [] },
     effortLevel: 'xhigh',
   }));
+  // los servidores del usuario: engram instalado aparte (el complemento nuevo no lo trae) y otro que no va
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({
+    mcpServers: {
+      engram: { type: 'stdio', command: '/opt/engram/bin/engram', args: ['mcp', '--tools=agent'], env: {} },
+      codegraph: { type: 'stdio', command: 'codegraph', args: ['serve'] },
+    },
+    projects: { '/srv/fuera-de-la-caja': { mcpServers: { otro: { command: 'otro' } } } },
+  }));
   return home;
 }
 
@@ -70,6 +78,25 @@ test('Claude_SinConfiguracionDelUsuario — la sesión no carga el settings.json
   // sin engram en la máquina, nada que habilitar: no se inventa
   const vacia = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-iso-vacia-'));
   assert.deepStrictEqual(iso.claudeIsolation({ home: vacia }).settings.enabledPlugins, undefined);
+  assert.ok(!iso.claudeIsolation({ home: vacia }).args.includes('--mcp-config'), 'sin servidor engram, ningún servidor');
+});
+
+test('Claude_ServidorEngramDelUsuario — el servidor engram instalado aparte llega a la sesión, y ningún otro', () => {
+  const iso = require(ISOLATION);
+  const r = iso.claudeIsolation({ home: homeDeMaquina() });
+  const i = r.args.indexOf('--mcp-config');
+  assert.ok(i >= 0, `pasa --mcp-config: ${r.args.join(' ')}`);
+  const cfg = JSON.parse(r.args[i + 1]);
+  assert.deepStrictEqual(Object.keys(cfg.mcpServers), ['engram'], 'sólo engram: ni codegraph ni los servidores de un proyecto');
+  assert.equal(cfg.mcpServers.engram.command, '/opt/engram/bin/engram', 'tal como lo tiene el usuario');
+  assert.ok(r.args.includes('--strict-mcp-config'), 'estricto: sin los conectores de la cuenta');
+  assert.equal(r.warning, null);
+  // un ~/.claude.json ilegible se dice: los casos con memoria caerían sin motivo
+  const rota = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-iso-rota-'));
+  fs.writeFileSync(path.join(rota, '.claude.json'), '{ no es json');
+  const r2 = iso.claudeIsolation({ home: rota });
+  assert.ok(!r2.args.includes('--mcp-config'));
+  assert.match(String(r2.warning), /\.claude\.json/);
 });
 
 test('Codex_SinConfiguracionDelUsuario — la sesión corre con una CODEX_HOME propia: el perfil y la llave, nada más', () => {
@@ -172,4 +199,78 @@ test('Corral_DejaLeerLaCasaPropia — toda ruta ~/.tycon que nombra un revisor q
   const cubre = (p) => permitidos.some((d) => { const r = path.relative(path.resolve(d), p); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); });
   const fuera = [...rutas].filter((r) => !cubre(path.join(os.homedir(), r.slice(2))));
   assert.deepStrictEqual(fuera, [], `rutas que el revisor nombra y el examen no le deja leer:\n${fuera.join('\n')}`);
+});
+
+// ── T-532: cada sesión de Claude del examen y de los disparos arranca en una carpeta temporal nueva, y Claude Code la anota
+// en ~/.claude.json. En la Mac mini se juntaron 2188 (1,4 MB que cada sesión lee y reescribe). Al terminar cada tanda se
+// sacan las que ya no existen; nada más.
+const TMP_DE_PRUEBA = '/tmp-de-prueba/T';
+function casaConProyectos(projects) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-iso-cfg-'));
+  const doc = { mcpServers: { clockify: { command: 'mcp_clockify', env: { CLOCKIFY_API_KEY: 'clave-de-prueba' } } }, projects, otra: { queda: true } };
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify(doc), { mode: 0o600 });
+  return home;
+}
+const leer = (home) => JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'));
+
+// 🔴 Falla con: las carpetas del examen quedan anotadas para siempre (o se saca un proyecto real o una carpeta que sigue viva).
+test('ForgetTempProjects_SacaSoloLasTemporalesQueYaNoEstan @T-532', () => {
+  const { forgetTempProjects } = require(ISOLATION);
+  const viva = `${TMP_DE_PRUEBA}/advbench-VIVA01`;
+  const home = casaConProyectos({ [`${TMP_DE_PRUEBA}/advbench-AAAAAA`]: {}, [`${TMP_DE_PRUEBA}/tycon-livefire-BBBBBB/fixture`]: {}, [viva]: {}, '/proyectos/repo': { a: 1 } });
+  const r = forgetTempProjects({ home, env: {}, tmpRoots: [TMP_DE_PRUEBA], exists: (p) => p === viva });
+  assert.deepStrictEqual(r, { removed: 2, error: null });
+  const doc = leer(home);
+  assert.deepStrictEqual(Object.keys(doc.projects).sort(), ['/proyectos/repo', viva].sort());
+  assert.deepStrictEqual(doc.mcpServers.clockify.env, { CLOCKIFY_API_KEY: 'clave-de-prueba' }, 'lo demás del archivo queda igual');
+  assert.deepStrictEqual(doc.otra, { queda: true });
+  assert.strictEqual(fs.statSync(path.join(home, '.claude.json')).mode & 0o777, 0o600, 'el archivo sigue privado');
+  assert.deepStrictEqual(fs.readdirSync(home), ['.claude.json'], 'sin temporales sueltos');
+  // la segunda vez no hay nada que sacar y no se reescribe
+  const antes = fs.statSync(path.join(home, '.claude.json')).mtimeMs;
+  assert.deepStrictEqual(forgetTempProjects({ home, env: {}, tmpRoots: [TMP_DE_PRUEBA], exists: (p) => p === viva }), { removed: 0, error: null });
+  assert.strictEqual(fs.statSync(path.join(home, '.claude.json')).mtimeMs, antes);
+});
+
+// 🔴 Falla con: se pisa lo que una sesión viva escribió mientras se limpiaba.
+test('ForgetTempProjects_OtraSesionEscribeEnElMedio_SeReleeYNoSePisa @T-532', () => {
+  const { forgetTempProjects } = require(ISOLATION);
+  const home = casaConProyectos({ [`${TMP_DE_PRUEBA}/advbench-AAAAAA`]: {} });
+  let escribio = false;
+  // la sesión viva anota un proyecto nuevo justo mientras se arma el cambio
+  const exists = () => {
+    if (!escribio) {
+      escribio = true;
+      const doc = leer(home);
+      doc.projects['/proyectos/nuevo'] = {};
+      fs.writeFileSync(path.join(home, '.claude.json'), `${JSON.stringify(doc)}\n`);
+    }
+    return false;
+  };
+  const r = forgetTempProjects({ home, env: {}, tmpRoots: [TMP_DE_PRUEBA], exists });
+  assert.deepStrictEqual(r, { removed: 1, error: null });
+  assert.deepStrictEqual(Object.keys(leer(home).projects), ['/proyectos/nuevo'], 'lo de la sesión viva quedó');
+});
+
+// 🔴 Falla con: la limpieza frena la tanda o rompe el archivo cuando no lo puede leer.
+test('ForgetTempProjects_SinArchivoOIlegible_NoFrenaNiToca @T-532', () => {
+  const { forgetTempProjects } = require(ISOLATION);
+  const vacia = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-iso-cfg-'));
+  assert.deepStrictEqual(forgetTempProjects({ home: vacia, env: {}, tmpRoots: [TMP_DE_PRUEBA] }), { removed: 0, error: null });
+  fs.writeFileSync(path.join(vacia, '.claude.json'), '{ roto');
+  const r = forgetTempProjects({ home: vacia, env: {}, tmpRoots: [TMP_DE_PRUEBA] });
+  assert.strictEqual(r.removed, 0);
+  assert.ok(r.error, 'dice por qué no pudo');
+  assert.strictEqual(fs.readFileSync(path.join(vacia, '.claude.json'), 'utf8'), '{ roto');
+  // con CLAUDE_CONFIG_DIR, el archivo de esa carpeta
+  const otra = casaConProyectos({ [`${TMP_DE_PRUEBA}/advbench-AAAAAA`]: {} });
+  assert.strictEqual(forgetTempProjects({ home: vacia, env: { CLAUDE_CONFIG_DIR: otra }, tmpRoots: [TMP_DE_PRUEBA], exists: () => false }).removed, 1);
+});
+
+// 🔴 Falla con: una tanda del examen o de los disparos termina sin limpiar (así se juntaron las 2188).
+test('Tandas_LimpianAlTerminar @T-532', () => {
+  for (const f of ['advisor-runner.js', 'live-fire.js', 'live-fire-stop.js']) {
+    const src = fs.readFileSync(path.join(RAIZ, 'scripts', 'controls-bench', f), 'utf8');
+    assert.match(src, /forgetTempProjectsOnExit\(/, `${f} no saca sus carpetas de prueba al terminar`);
+  }
 });

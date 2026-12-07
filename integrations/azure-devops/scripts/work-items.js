@@ -430,5 +430,26 @@ function read(args, ctx) {
   return { ok: true, value: { id: Number(id), estado, cerrado: fila.category === 'Completed' || fila.category === 'Removed', warnings: [...d.warnings] } };
 }
 
-module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read };
+/**
+ * El comentario vivo de la ejecución en la tarjeta (T-539): status-comments.js. El proyecto es el de la configuración del
+ * repo; si no lo dice, el de la tarjeta, leído de Azure DevOps.
+ */
+function statusComment(args, ctx) {
+  if (!idValido(args.id)) return no('rechazado', `el id del pedido de trabajo no es un número: ${JSON.stringify(args.id)}`);
+  const d = destino(args, ctx);
+  if (d.problem) return d.problem;
+  const { c, org } = d;
+  const id = String(args.id).trim();
+  let project = c.project || ctx.env.TYCON_ADO_PROJECT;
+  if (!project) {
+    const s = azJson(ctx, ['boards', 'work-item', 'show', '--organization', org, '--id', id, '--output', 'json']);
+    if (s.problem) return s.problem;
+    project = s.value && s.value.fields && s.value.fields['System.TeamProject'];
+  }
+  // va a --route-parameters: un valor con «=» o un espacio de más agregaría otro parámetro de ruta
+  if (!proyectoConForma(project)) return no('no_medido', `no sé en qué proyecto de Azure DevOps está la tarjeta #${id}: project en .tycon/work-items.yaml`);
+  return require('./status-comments.js').upsertWorkItemComment(ctx, { org, project, id: Number(id), args, azJson, no });
+}
+
+module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read, 'work-item.status-comment': statusComment };
 Object.defineProperty(module.exports, 'azConsoleCall', { value: azConsoleCall, enumerable: false });

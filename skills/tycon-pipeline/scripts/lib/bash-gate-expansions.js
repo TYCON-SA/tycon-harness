@@ -24,7 +24,7 @@ const { NEVER_CODE_SEGMENTS } = require('./story-gate.js');
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
 const { expandirRuta } = require('./command-vars.js');
 const { FORMAS_DE_ESCRIBIR, logHookError } = require('./bash-gate-net.js');
-const { COMANDO_DE_POWERSHELL, COMANDO_CODIFICADO_DE_POWERSHELL, REDIRECCION_DE_ENTRADA_O_PROCESO, ARCHIVO_DE_POWERSHELL, ANTES_DEL_PROGRAMA, ARGUMENTOS_DE_LECTURA, ARGUMENTO_CON_NOMBRE, CLASES_POSIX, CORCHETE_TOPE, MODO_SOLO_LEE, OPEN_LLAMADA, PREFIJO, SOLO_VARIABLE, argumentosDeLlamada, guionDeSedSinEfectos, nativePath, noSeLeeElPrograma, palabras, palabrasDelComando, posicionesDeComando, sinComillasDeLosBordes, sinEscapesDeComillas, sinGrupo, sinRedireccionesDelante, ultimosArgumentos } = require('./bash-gate-words.js');
+const { noEsHistoriaPorSuLugar, COMANDO_DE_POWERSHELL, COMANDO_CODIFICADO_DE_POWERSHELL, REDIRECCION_DE_ENTRADA_O_PROCESO, ARCHIVO_DE_POWERSHELL, ANTES_DEL_PROGRAMA, ARGUMENTOS_DE_LECTURA, ARGUMENTO_CON_NOMBRE, CLASES_POSIX, CORCHETE_TOPE, MODO_SOLO_LEE, OPEN_LLAMADA, PREFIJO, SOLO_VARIABLE, argumentosDeLlamada, guionDeSedSinEfectos, nativePath, noSeLeeElPrograma, palabras, palabrasDelComando, posicionesDeComando, sinComillasDeLosBordes, sinEscapesDeComillas, sinGrupo, sinRedireccionesDelante, ultimosArgumentos } = require('./bash-gate-words.js');
 
 // Las opciones de un envoltorio que llevan su valor en la palabra siguiente: las de `ENVOLTORIOS_CON_VALOR` (más abajo en
 // el archivo: se juntan la primera vez que se piden) y las de estos
@@ -144,8 +144,10 @@ function algunOpenEscribe(texto) {
   for (const m of s.matchAll(OPEN_LLAMADA)) if (abreParaEscribir(s, m.index + m[0].length, Boolean(m[1]))) return true;
   return false;
 }
-// una variable del shell en un guion de `sed`: `$n`, `${n}`, `$((n+28))`; no un `$w x`, `$W x` o `$e x` (la última línea)
-const VARIABLE_EN_GUION_DE_SED = /\$\{[^}]*\}|\$\(\((?:[^()]|\([^()]*\))*\)\)|\$(?![wWe][ \t])[A-Za-z_]\w*/g;
+// una variable del shell en un guion de `sed`: `$n`, `${n}`, `$((n+28))`; no un `$w x`, `$W x` o `$e x` (la última línea).
+// También un `$(…)` en el lugar de una dirección (seguido de `p`, `d`, `q`, `=`, una coma o `{`): el renglón que da un
+// `grep -n` (T-412, `sed -n "$(grep -n X f | cut -d: -f1)p" f`)
+const VARIABLE_EN_GUION_DE_SED = /\$\{[^}]*\}|\$\(\((?:[^()]|\([^()]*\))*\)\)|\$\((?:[^()]|\([^()]*\))*\)(?=[pdq=,{])|\$(?![wWe][ \t])[A-Za-z_]\w*/g;
 
 /**
  * El guion de `sed` con cada variable como un número, como en el uso diario (`sed -n "${n}p"`, `"s|a|$X|"`). Un guion
@@ -424,8 +426,10 @@ function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
     const automatico = args.some((w) => /^(?:-a|--auto|-d|--delete)$/.test(w));
     // `add origin` en un repo sin origin no cambia a dónde apunta: no apuntaba a ningún lado. Como sacar origin frena
     // (`remove`, `rename origin …`, `git config`), un repo sin origin no lo tuvo, o lo perdió editando .git a mano.
-    const nuevo = sub === 'add' && resto[0] === 'origin'
-      && (origen.yaHayOrigin(base) === false || origen.recienIniciado(extra.previos, tramo));
+    const nuevo = (sub === 'add' && resto[0] === 'origin'
+      && (origen.yaHayOrigin(base) === false || origen.recienIniciado(extra.previos, tramo)))
+      // `set-url origin <url>` solo y a la vista: lo firma la persona por su cuadro (GIT-C8 del freno de seguridad, T-546)
+      || (sub === 'set-url' && Boolean(origen.cambioDeOriginALaVista(extra.comando)));
     if ((/^(?:set-url|add|remove|rm)$/.test(sub || '') && resto[0] === 'origin' && !nuevo) || (sub === 'rename' && (resto[0] === 'origin' || resto[1] === 'origin')) || (sub === 'set-head' && resto[0] === 'origin' && !automatico)) {
       out.push('cambiar a dónde apunta origin deja de probar qué está en la rama principal');
     }
@@ -577,7 +581,14 @@ function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
     else if (args.some((w) => /^(?:-M|-C)$/.test(w) || (/^(?:-m|-c|--move|--copy)$/.test(w) && args.some((x) => /^(?:-f|--force)$/.test(x)))) && sueltas.length >= 2) mover(sueltas[1], sueltas[0]);
   } else if (c === 'git update-ref') {
     if (args.some((w) => /^(?:-d|--delete)$/.test(w))) return out;
-    if (sueltas.length >= 2) mover(sueltas[0], sueltas[1]);
+    if (sueltas.length < 2) return out;
+    // una ref con nombre propio fuera de `refs/heads/` (`refs/base/<sha>`, una etiqueta) no mueve ninguna rama: lo que
+    // traiga lo mira después el merge, el reset o el avance que mueva una rama hasta ella (T-485). Salvo que sea una ref
+    // simbólica, que `update-ref` sigue hasta la rama a la que apunta
+    const nombre = sueltas[0];
+    const simbolica = /^refs\//.test(nombre) ? (git(['symbolic-ref', '-q', '--end-of-options', nombre]) || '').trim() : '';
+    if (/^refs\/(?!heads\/|remotes\/)[\w.-]+\//.test(nombre) && !simbolica) return out;
+    mover(simbolica || nombre, sueltas[1]);
   } else if (c === 'git symbolic-ref') {
     if (args.some((w) => /^(?:-d|--delete)$/.test(w)) || sueltas.length < 2) return out;
     if (/^refs\/remotes\//.test(sueltas[0])) out.push(`${sueltas[0]}: la copia del remoto la escribe git fetch, no a mano`);
@@ -1291,6 +1302,7 @@ const NO_VA_FUERA_DEL_FOR = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'eval',
  * marca de orden de bytes y con CRLF. Un archivo que existe y no se puede leer cuenta como historia (del lado que frena).
  */
 function estadoDeHistoria(abs) {
+  if (noEsHistoriaPorSuLugar(abs)) return null;
   let texto = '';
   try { texto = fs.readFileSync(abs, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n'); } catch (e) { logHookError(e); return '?'; }
   let declares = (t) => /^---[\s\S]*?^[ \t]*story[ \t]*:/m.test(t);

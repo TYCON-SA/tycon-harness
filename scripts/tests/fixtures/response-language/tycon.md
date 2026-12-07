@@ -54,7 +54,7 @@ respuesta** —run dir del pipeline, scratchpad de la sesión, `.md` en el repo 
 Artifact si es visual— y al chat va conclusión + ruta. Sin destino, el volcado gana siempre; por
 eso el orden. Aplica a: reportes de advisors · resultados de subagentes (relayar es resumir, no
 transcribir) · output crudo de scripts, tests o linters · listados de archivos tocados · tablas de
-más de ~8 filas · transcripciones. **Nunca se pega lo que ya vive en un archivo.**
+más de ~8 filas · transcripciones. **Nunca se pega lo que ya vive en un archivo** (el largo lo mide `response-style-meter.js`).
 
 ## Avisos de progreso
 

@@ -9,6 +9,10 @@
 
 ## Forma canónica (H17 §4) — `pipeline.js`, NO inferir a mano
 
+`pipeline.js advisors` y `smart-reloop` corren primero, en seco, los controles del commit sobre el cambio entero
+(`lib/commit-checks-first.js`). Si frenan, la vuelta no se lanza: se arregla antes de revisar, porque arreglarlo después
+cambia la huella y vence lo revisado.
+
 **🔴 La AUTORIDAD del set de advisors es el script, no este markdown.** Antes de invocar,
 corré:
 
@@ -195,8 +199,8 @@ cierra la máquina de estados del pipeline.
 > Devuelve `{rerun, skipped}` con razón mecánica por advisor — NO es cherry-pick
 > por inferencia LLM, es decisión del script con tabla `ADVISOR_AUDITED_SURFACE` declarada
 > en pipeline.js. TODA invocación con `--iter N>1` (smart-reloop, force-full, o `advisors`
-> fallback) emite **`reloop_model_hints`**: advisors tier deep (Opus) → **pasar
-> `model: sonnet` al Agent() es MANDATORY** — única excepción: el delta toca specs
+> fallback) emite **`reloop_model_hints`**: advisors tier deep (nivel potente) → **pasar
+> el equilibrado (`model: sonnet`) al Agent() es MANDATORY** — única excepción: el delta toca specs
 > (anunciarlo). Persiste `expected=rerun` en el log (coherente con `check-count`).
 > **Con `reviewer_models` en la salida** (la organización declaró `team-repos.json → models`, o el dev
 > pidió un modelo para la corrida con `marker.js set-models`) ése es el ÚNICO campo de modelos de revisores: pasar

@@ -1,0 +1,70 @@
+'use strict';
+/**
+ * zero-tests.js — cuántas pruebas corrió un comando de pruebas, leído de su salida (@story-9.3).
+ *
+ * Un comando que sale 0 sin correr ninguna prueba no es verde: «sin pruebas». Lo usa `adhoc test` (marker-adhoc.js),
+ * que guarda los últimos `TOPE` caracteres de la salida, y el freno de guardar (`frenoDeLasPruebas` de save-brake.js).
+ *
+ *   cuantasPruebas(salida, comando)  un número (las que corrieron), `0` si no corrió ninguna, o `null` si no lo puedo
+ *                                    saber: un corredor que no reconozco, o una salida recortada en la que no se puede
+ *                                    decidir (`go test` con más paquetes de los que entran en lo guardado).
+ *
+ * Se reconoce por la salida, no sólo por el comando: `npm test` puede correr cualquier corredor. Los que conoce:
+ * `node --test` (`# tests N` en tap, `ℹ tests N` en spec), vitest y jest («No test files found», «No tests found» y sus
+ * resúmenes), `dotnet test` («No test is available» y el total), pytest («no tests ran» y «N passed») y `go test` (las
+ * líneas de cada paquete: todas «[no test files]» o «[no tests to run]» es cero). Varios resúmenes en una salida se suman.
+ */
+
+const TOPE = 4000;
+// los colores de la consola: vitest y jest los ponen aunque la salida no sea una terminal
+const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
+
+const todos = (re, texto) => [...texto.matchAll(re)].map((m) => Number(m[1]));
+const suma = (ns) => ns.reduce((a, b) => a + b, 0);
+
+/** Los resúmenes de cada corredor que aparece en la salida: `[{ corredor, n, porPartes }]`. */
+function resumenes(texto, { esGo = false } = {}) {
+  const out = [];
+  // node --test: el resumen de cada corrida (tap o spec)
+  const node = todos(/^(?:#|ℹ) tests (\d+)\s*$/gm, texto);
+  if (node.length) out.push({ corredor: 'node', n: suma(node), porPartes: node.length > 1 });
+  // vitest
+  const vitest = todos(/^\s*Tests\s+[^\n]*\((\d+)\)\s*$/gm, texto);
+  if (vitest.length) out.push({ corredor: 'vitest', n: suma(vitest) });
+  else if (/No test files found/.test(texto)) out.push({ corredor: 'vitest', n: 0 });
+  // jest
+  const jest = todos(/^Tests:\s+[^\n]*?(\d+) total/gm, texto);
+  if (jest.length) out.push({ corredor: 'jest', n: suma(jest) });
+  else if (/No tests found/.test(texto)) out.push({ corredor: 'jest', n: 0 });
+  // dotnet test: «Total tests: N», «Passed! - Failed: 0, Passed: 5, Skipped: 0, Total: 5» o «Test summary: total: 5»
+  const dotnet = todos(/(?:Total tests:|\bTotal:|Test summary: total:)\s*(\d+)/g, texto);
+  if (dotnet.length) out.push({ corredor: 'dotnet', n: suma(dotnet) });
+  else if (/No test is available/.test(texto)) out.push({ corredor: 'dotnet', n: 0 });
+  // pytest
+  const pytest = todos(/^=+ [^\n]*?\b(\d+) passed\b[^\n]* in [\d.]+s\b/gm, texto);
+  if (pytest.length) out.push({ corredor: 'pytest', n: suma(pytest) });
+  else if (/\bno tests ran\b/.test(texto)) out.push({ corredor: 'pytest', n: 0 });
+  // go test: una línea por paquete
+  // (con tab entre las columnas; sin tab, sólo si el comando es `go test`)
+  const paquetes = texto.split('\n').filter((l) => /^(?:ok|\?|FAIL)\s+\S+/.test(l) && (/\t/.test(l) || esGo));
+  if (paquetes.length) {
+    const conPruebas = paquetes.filter((l) => /^ok\s/.test(l) && !/\[no tests to run\]/.test(l)).length;
+    const corridas = /^(?:=== RUN|--- (?:PASS|FAIL))/m.test(texto);
+    out.push({ corredor: 'go', n: conPruebas || (corridas ? 1 : 0), porPartes: true });
+  }
+  return out;
+}
+
+/** Cuántas pruebas corrió el comando, según su salida: un número, `0` (ninguna) o `null` (no se sabe). */
+function cuantasPruebas(salida, comando) {
+  const texto = String(salida || '').replace(ANSI, '').replace(/\r\n?/g, '\n');
+  const r = resumenes(texto, { esGo: /\bgo\s+test\b/.test(String(comando || '')) });
+  if (!r.length) return null;
+  const n = suma(r.map((x) => x.n));
+  // recortada: un cero que sale de sumar partes (los paquetes de go, varias corridas de node) puede haber perdido las
+  // primeras, que tenían pruebas
+  if (n === 0 && texto.length >= TOPE && r.some((x) => x.porPartes || x.corredor === 'node')) return null;
+  return n;
+}
+
+module.exports = { cuantasPruebas, TOPE };

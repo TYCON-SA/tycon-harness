@@ -140,6 +140,24 @@ test('ApproveSave_Ventana_EscribeHuellas (T3) @story-8.143 @ac-2', (t) => {
   assert.throws(() => SO.reposDeLaCorrida({ marker: { ...marker, repoPath: fuera } }), /no está en un repo/);
 });
 
+// Una corrida trae cientos de archivos en pocas carpetas: la raíz se le pregunta a git una vez por carpeta (medido: 402
+// eventos en 28 carpetas, 10 s en el freno del commit). Mutación: no mirar `recordadas` antes de preguntar → la segunda
+// llamada devuelve la raíz real y no la recordada.
+test('raizDe recuerda la raíz por carpeta sólo con un Map, y .map(raizDe) sigue andando', (t) => {
+  const a = repo(t);
+  escribir(a, 'src/uno.js', '1\n');
+  const recordadas = new Map();
+  assert.strictEqual(SO.raizDe(path.join(a, 'src', 'uno.js'), recordadas), a);
+  assert.deepStrictEqual([...recordadas], [[path.join(a, 'src'), a]], 'la clave es la carpeta, no el archivo');
+  recordadas.set(path.join(a, 'src'), '/recordada');
+  assert.strictEqual(SO.raizDe(path.join(a, 'src', 'otro-que-no-existe.js'), recordadas), '/recordada', 'la segunda vez no pregunta');
+  assert.deepStrictEqual([path.join(a, 'src', 'uno.js'), a].map(SO.raizDe), [a, a], 'el índice de map no se toma por recordadas');
+  escribir(a, 'specs/story-9.99.md', '---\nstory_id: "9.99"\n---\n');
+  const marker = corridaLimpia([a]);
+  const eventos = Array.from({ length: 50 }, (_, i) => ({ path: path.join(a, 'src', `f${i}.js`) }));
+  assert.deepStrictEqual(SO.reposDeLaCorrida({ marker: { ...marker, fileEvents: eventos }, hermanos: [] }), [a]);
+});
+
 test('SaveCheck_Vigente_Commiteado_Cambiado (T4) @story-8.143 @ac-3', (t) => {
   const a = repo(t);
   escribir(a, 'LEEME.md', 'cambiado\n');
@@ -894,7 +912,8 @@ test('8.242-Rev_Evidencia_NoInventaCeros @story-8.242 @ac-3', () => {
   assert.match(e, /Pase: cerrado, sin el número de confirmados/, e);
   assert.match(e, /Hallazgos: 1 crítico, 0 avisos, 2 sin clasificar/, e);
   const limpio = SO.evidenciaDelPedido({ marker: { adversarial: true, adversarialPasses: [{ tipo: '5b', confirmados: 0 }] }, findings: [] });
-  assert.match(limpio, /Pase: cerrado con 0 confirmados · Hallazgos: 0 críticos, 0 avisos$/, limpio);
+  // el riesgo del cambio (T-566) va último: sin anotar dice «no medido», nunca un número
+  assert.match(limpio, /Pase: cerrado con 0 confirmados · Hallazgos: 0 críticos, 0 avisos · Riesgo: no medido$/, limpio);
 });
 
 test('8.242-Huella_ElPapeleoNoLaVence (T27) @story-8.242 @ac-19', (t) => {

@@ -382,14 +382,22 @@ if corre T40; then
     #   safety-guard-pre.sh mira también Monitor — el freno de comandos cubre los comandos que vigilan
     #   on-advisor-run.js también en PostToolUse — anota los críticos del revisor cuando termina
     #   on-bash-write-gate.js mira también Monitor — el freno de escrituras por consola cubre el comando que vigila
+    #   los avisos de arranque, en SessionStart con «startup|resume|clear» — no corren al compactar (T-434); dos de
+    #   ellos (retro-pending.js, unpushed-work-notice.js) siguen además en Stop y PostToolUse, que no cambian
     # «ruta-vieja>ruta-nueva»: el hook renombrado · «ruta@matcher»: el matcher de hoy de ese hook · «ruta+Evento@matcher»:
-    # el hook se registra también en ese evento, y al settings viejo le suma esa entrada.
+    # el hook se registra también en ese evento, y al settings viejo le suma esa entrada · «Evento:ruta@matcher»: como
+    # «ruta@matcher», pero sólo en ese evento (el mismo hook en otro evento queda como estaba).
     # El nombre viejo se arma en dos partes: escrito entero, el control de nombres viejos lo cuenta como una mención.
     OLD_NOTICE="scripts/hooks/produc""cion-notice.js"
     T40_CHANGED=("${OLD_NOTICE}>scripts/hooks/production-notice.js"
       "scripts/hooks/safety-guard-pre.sh@Bash|PowerShell|Monitor"
       "tycon-pipeline/scripts/on-advisor-run.js+PostToolUse@Task|Agent"
       "tycon-pipeline/scripts/on-bash-write-gate.js@Bash|PowerShell|Monitor")
+    for _aviso in bench-notice.js branch-guard-notice.js dashboard-notice.js dependencies-notice.js engram-drift-notice.js \
+                  harness-bootstrap-heal.sh lane-llm-notice.js production-notice.js retro-pending.js retro-staleness-notice.js \
+                  unpushed-work-notice.js; do
+      T40_CHANGED+=("SessionStart:scripts/hooks/${_aviso}@startup|resume|clear")
+    done
     t40_changed() { # t40_changed <salida> <faltantes> <cambios...> → el settings de antes con los cambios declarados
       local out="$1" faltan="$2"; shift 2
       python3 - "$T/t40/old/.claude/settings.json" "$OLD" "$TREE" "$out" "$faltan" "$@" <<'PY'
@@ -420,8 +428,13 @@ for change in sys.argv[6:]:
     else:
         # sólo ese hook pasa al matcher de hoy, en un grupo propio: los demás de su grupo quedan donde estaban
         ruta, matcher = change.split("@", 1)
+        only = None
+        if ":" in ruta:
+            only, ruta = ruta.split(":", 1)
         found = False
         for event, groups in data["hooks"].items():
+            if only and event != only:
+                continue
             moved = []
             for group in groups:
                 if group.get("matcher") == matcher:
@@ -445,6 +458,25 @@ PY
     if [ "$(sort "$T/t40/plus-check.out" | tr '\n' ' ')" = "scripts/hooks/no-existe.js+PostToolUse@Task tycon-pipeline/scripts/on-advisor-run.js+PreToolUse@Task|Agent " ]; then
       ok "T40 un registro de más sobre un hook que no estaba, o en un evento donde ya estaba, sale como cambio que ya no está"
     else mal "T40 el registro de más inventó un hook: $(tr '\n' ' ' < "$T/t40/plus-check.out")"; fi
+    # un cambio de matcher con su evento mueve el hook sólo en ese evento: retro-pending.js sigue en Stop y en
+    # PostToolUse como estaba; y en un evento donde el hook no está, sale como cambio que ya no está
+    t40_changed "$T/t40/scoped-base.json" "$T/t40/scoped-base.out"
+    t40_changed "$T/t40/scoped-check.json" "$T/t40/scoped-check.out" "SessionStart:scripts/hooks/retro-pending.js@startup|resume|clear" \
+      "UserPromptSubmit:scripts/hooks/retro-pending.js@startup"
+    if python3 - "$T/t40/scoped-base.json" "$T/t40/scoped-check.json" <<'PY'
+import json, sys
+base, got = (json.load(open(f, encoding="utf-8"))["hooks"] for f in sys.argv[1:3])
+def where(hooks, event):
+    return sorted(g.get("matcher") or "" for g in hooks.get(event, []) for h in g.get("hooks") or []
+                  if "/scripts/hooks/retro-pending.js" in str(h.get("command", "")))
+others = all(where(base, e) == where(got, e) for e in set(base) | set(got) if e != "SessionStart")
+sys.exit(0 if others and where(got, "SessionStart") == ["startup|resume|clear"] and where(base, "Stop") else 1)
+PY
+    then
+      if [ "$(tr '\n' ' ' < "$T/t40/scoped-check.out")" = "UserPromptSubmit:scripts/hooks/retro-pending.js@startup" ]; then
+        ok "T40 un cambio de matcher con su evento no mueve el hook en los otros eventos"
+      else mal "T40 el cambio con evento en un evento sin el hook no salió como que ya no está: $(tr '\n' ' ' < "$T/t40/scoped-check.out")"; fi
+    else mal "T40 el cambio de matcher con su evento movió el hook fuera de ese evento, o no lo movió en él"; fi
     [ -s "$T/t40/changed.out" ] && mal "T40 cambios declarados que ya no están del lado de ${BASE_REF}: $(tr '\n' ' ' < "$T/t40/changed.out")"
     sed "s#$T/t40/new#@HOME@#g" "$T/t40/new/.claude/settings.json" > "$T/t40/new-floor.json"
     # La instalación corre con TYCON_HARNESS_NODE=0 (no baja Node de la red: ver `base`), y con el interruptor apagado el

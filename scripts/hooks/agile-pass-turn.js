@@ -17,13 +17,16 @@
  * puede dar el turno (TYCON_SUITE_TURN=0, o el perfil sin el rol), no hay a quién mandar la sesión y el gancho calla.
  *
  * Sin turno FRENA el lanzamiento y dice, al modelo y a la persona, con quién está el turno y cómo pedirlo: varios pases
- * a la vez dejan la máquina sin procesos, y un aviso no los separaba. Cada freno o lanzamiento con turno queda en
+ * a la vez dejan la máquina sin procesos, y un aviso no los separaba. La sesión frenada queda en la fila del turno
+ * (`heavy-turn.js noteWait`, @T-580): cuando el turno se libera, owner-wait le reserva el turno a la primera de la fila y
+ * la coordinadora le avisa. La que lanza con turno (su «arrancá», su reserva o su turno propio) sale de la fila. Cada freno o lanzamiento con turno queda en
  * gates.log (`agile-pass-turn`: la herramienta, la sesión y el resultado, sin el pedido).
  * Codex no tiene estas herramientas (adapters/codex/hooks.json). Off: TYCON_AGILE_PASS_TURN=0 (el freno de mano no
  * deja apagarlo desde el arranque de la consola: scripts/lib/env-switches.json).
  *
  * Un error al leer la máquina (el turno, la designación, las ejecuciones) NO frena: calla y anota `no-medido`, que sale
- * al arrancar con las fallas de los controles. Frenar ahí trabaría todo lanzamiento de agentes por un archivo de
+ * al arrancar con las fallas de los controles. Una pieza del arnés que falta o no carga no es ese error: llega a la red
+ * de arranque, que deja pasar, lo anota en hook-errors.log y se lo dice a la persona (hook-boot-net.test.js). Frenar ahí trabaría todo lanzamiento de agentes por un archivo de
  * coordinación ilegible, y lo que este freno cuida (no llenar la máquina de procesos) no justifica eso. Si Node mismo
  * falla (o es más viejo que el piso y la máquina no tiene el Node del arnés), el aplicador lo lanza como freno
  * (`effect: blocks` en scripts/setup/hooks-list.json) y falla cerrado como los demás frenos: ahí frena todo Agent, Task
@@ -31,6 +34,42 @@
  * cargada, que es lo que cuida.
  * `MODO = 'warn'` vuelve al aviso de antes.
  */
+// ── red de arranque (8.159): un error que se le escapa a este freno (una pieza que falta, un módulo roto) no deja pasar
+// callado. Queda en hook-errors.log, que el aviso de arranque de la sesión cuenta, y se le dice a la persona. Frenar o
+// pasar no cambia: la salida 1 de antes también dejaba pasar, y un 2 ya decidido se respeta. Usa sólo módulos de Node,
+// porque la pieza que falta puede ser cualquiera del arnés. El mismo texto en cada freno (hook-boot-net.test.js).
+if (require.main === module) {
+  process.on('uncaughtException', (e) => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const nombre = path.basename(__filename);
+    const frena = process.exitCode === 2;
+    const que = String((e && e.message) || e).split('\n')[0].replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').slice(0, 300);
+    try {
+      // la carpeta del estado la decide el arnés (tycon-home.js, buscado hacia arriba desde este guion); sin él no se anota
+      // y queda el aviso. Nunca se crea: que exista la casa propia cambia qué estado usa la máquina
+      let dir = null;
+      try {
+        for (let d = __dirname, i = 0; i < 6 && !dir; i++, d = path.dirname(d)) {
+          const lib = path.join(d, 'scripts', 'setup', 'harness', 'tycon-home.js');
+          if (fs.existsSync(lib)) dir = require(lib).stateDir(os.homedir());
+        }
+      } catch (_) { dir = null; }
+      if (dir && fs.existsSync(dir)) {
+        fs.appendFileSync(path.join(dir, 'hook-errors.log'),
+          `[${new Date().toISOString()}] ${nombre} ${frena ? 'FAILED CLOSED' : 'FAILED OPEN'}: se cayó sin revisar (${que})\n`);
+      }
+    } catch (_) { /* sin dónde anotarlo, queda el aviso */ }
+    const aviso = `⚠️ TYCON ${nombre} se cayó y ${frena ? 'frenó' : 'dejó pasar sin revisar'}: ${que}. `
+      + 'Reparalo: /tycon-harness dice si el arnés quedó bien instalado.';
+    const escribio = (process.stdout.bytesWritten || 0) + (process.stdout.writableLength || 0) > 0;
+    try { if (!frena && !escribio) fs.writeSync(1, `${JSON.stringify({ systemMessage: aviso })}\n`); } catch (_) { /* queda la salida de errores */ }
+    try { fs.writeSync(2, `${aviso}\n`); } catch (_) { /* no hay otro canal */ }
+    process.exit(frena ? 2 : 0);
+  });
+}
+// ── fin de la red de arranque
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -90,7 +129,10 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   // el turno que ya tiene esta sesión, tomado para otra cosa (su portón): lanzar el pase encima serían dos ejecuciones
   // grandes de una sesión
   if (propios.length) {
+    // A491 (3/12): una sesión tomó el turno con take para su pase de revisores y el freno la paró acá; el cartel dice cómo
+    // salir, porque un pase va con la reserva de la coordinadora y sin take
     const message = `Lanzás ${que}, pero el turno de esta sesión es para ${propios.map((p) => p.texto).join(' y ')}: es para una cosa por vez. Lanzalo cuando termine.`
+      + ` Si lo tomaste con take para este pase, soltalo (heavy-turn.js release --process <el número que usaste en el take>) y lanzalo con la reserva de la coordinadora (reserve --for "<qué>" --to ${sid}), sin take.`
       + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
     return { status: modo === 'block' ? 'freno' : 'aviso', message };
   }
@@ -99,8 +141,12 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
     ...d.pases(),
     ...(r ? [`la reserva de la coordinadora para «${r.what}»${r.toSession ? ` de ${r.toSession}` : ''}`] : []),
   ];
+  // la sesión queda en la fila del turno (@T-580): cuando se libere, owner-wait se lo reserva y la coordinadora le avisa
+  const enFila = Boolean(d.anotarEspera && d.anotarEspera(sid, toolName === 'Workflow' ? 'pase adversarial (Workflow)' : 'pase adversarial'));
   const message = `Lanzás ${que} sin el turno de tarea pesada de esta máquina. ${quien.length ? `Lo tiene: ${quien.join(' · ')}.` : 'Nadie lo tiene, pero la coordinadora no te lo dio.'} `
-    + `Pedile turno a la coordinadora (te lo da con heavy-turn.js grant --to ${sid}, o reserve --for "<qué>" --to ${sid}) y lanzalo cuando te lo dé: varios pases a la vez dejan la máquina sin procesos.`
+    + (enFila ? 'Quedaste en la fila del turno: cuando se libere, la coordinadora te lo reserva y te avisa; lanzalo entonces, directo, sin take. '
+      : `Pedile a la coordinadora la reserva para lanzarlo (heavy-turn.js reserve --for "<qué>" --to ${sid}) y, cuando te la dé, lanzalo directo, sin take. `)
+    + 'Varios pases a la vez dejan la máquina sin procesos.'
     + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
   return { status: modo === 'block' ? 'freno' : 'aviso', message };
 }
@@ -124,6 +170,9 @@ function lectores(home, now) {
     propios: (sid) => HT.holders({ home, now }).filter((h) => h.sid === sid).map((h) => ({ texto: HT.describe(h), what: h.what })),
     pases: () => require(path.join(ROOT, 'scripts', 'tools', 'coordination.js')).heavyPassesInFlight({ home, now })
       .passes.filter((p) => !p.stale).map((p) => `el pase de ${p.storyId ? `la ${p.storyId}` : 'una sesión sin story'} (${p.session})`),
+    // anotarse en la fila no frena ni deja pasar: si no se puede escribir, el mensaje dice cómo pedir el turno a mano
+    salirDeLaFila: (sid) => HT.dropWait(home, sid),
+    anotarEspera: (sid, what) => { try { HT.noteWait(home, sid, what, now); return Boolean(HT.readWait(home, sid, now, { keep: true })); } catch { return false; } },
   };
 }
 
@@ -145,10 +194,16 @@ function responder(ev, env, leer, modo = MODO) {
   if (!esPase(toolName, ev.tool_input)) return null;
   const sid = ev.session_id || env.CLAUDE_CODE_SESSION_ID || null;
   let r;
-  try { r = decidir({ toolName, toolInput: ev.tool_input, sid, modo }, leer()); } catch (e) {
+  let d = null;
+  try { d = leer(); r = decidir({ toolName, toolInput: ev.tool_input, sid, modo }, d); } catch (e) {
+    // una pieza del arnés que falta o no carga no es un error al leer la máquina: la anota y la dice la red de arranque
+    if (e && (e.code === 'MODULE_NOT_FOUND' || e instanceof SyntaxError)) throw e;
     return { fila: { sessionId: sid, tool: toolName, status: 'no-medido', why: String((e && e.code) || (e && e.message) || e).slice(0, 160) }, salida: null };
   }
   if (r.status === 'fuera') return null;
+  // con turno, la sesión ya no espera: sale de la fila, o owner-wait le daría el turno otra vez cuando se libere (@T-580).
+  // No poder sacarla no cambia la decisión
+  if (r.status === 'con-turno' && d && typeof d.salirDeLaFila === 'function') { try { d.salirDeLaFila(sid); } catch { /* queda en la fila */ } }
   let salida = null;
   if (r.message && r.status === 'freno') salida = { systemMessage: `⛔ ${r.message}`, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.message } };
   else if (r.message) salida = { systemMessage: `⚠️ ${r.message}`, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: r.message } };
@@ -168,6 +223,7 @@ function main() {
 module.exports = { MODO, NOMBRE, esPase, decidir, responder, lectores };
 
 if (require.main === module) {
-  try { main(); } catch { /* nunca romper un lanzamiento */ }
+  // lo que se le escapa a main lo atrapa la red de arranque: deja pasar, lo anota y lo dice
+  main();
   process.exit(0);
 }

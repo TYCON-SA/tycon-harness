@@ -42,7 +42,7 @@ ENTIENDA y pueda DECIDIR, no para demostrar el trabajo hecho.**
 1. **Conclusión primero**, en palabras de negocio: qué pasó / qué se está haciendo / qué sigue.
 2. **Cero tecnicismos sin traducir** la primera vez que aparecen.
 3. **El detalle nunca viaja solo**: queda guardado en un archivo y se entrega únicamente si la persona
-   lo pide.
+   lo pide. El largo de cada respuesta lo mide `scripts/hooks/response-style-meter.js` al cerrar el turno.
 4. **Toda pregunta lleva contexto claro + pregunta clarita**, y una decisión por vez — si el lector no
    puede decidir con lo que le mandaste, el mensaje falló.
 
@@ -97,7 +97,7 @@ extendida al subagente.
 
 **La instrucción imposible.** Un advisor vuelca su tabla
 completa al chat si el prompt le pide escribir un archivo **que no puede crear**. Casi todos los
-advisors TYCON son read-only (`tools: [Read, Grep, Glob]` — 15 de 16 al 2026-07-27; la única excepción
+advisors del arnés son read-only (`tools: [Read, Grep, Glob]` — 15 de 16 al 2026-07-27; la única excepción
 era `tycon-retrospective-capturer`). Pedirle a uno de ésos que escriba un `.md` es pedirle algo
 imposible, y bajo esa contradicción el modelo hace lo único que le queda: volcar el detalle al chat. La
 regla no se rompe por descuido — la rompe una instrucción que no se puede cumplir. De ahí el deber del
@@ -121,7 +121,7 @@ por `install-tycon-hooks.sh` en cada máquina; casos en `scripts/controls-bench/
 - **Qué cuenta**: caracteres de prosa FUERA de bloques de código; las tablas y el código no cuentan (un
   artefacto que el user pidió no es verbosidad). También líneas de prosa y títulos de sección.
 - **Umbrales**: `TYCON_RESPONSE_MAX_PROSE_CHARS` (el que gatea; sin la variable, `response.max_chars` del perfil del
-  equipo o el tope del estilo elegido: **1300** ≈13 renglones en `executive`, el de TYCON) ·
+  equipo o el tope del estilo elegido: **1300** ≈13 renglones en `executive`) ·
   `TYCON_RESPONSE_MAX_LINES` (15) · `TYCON_RESPONSE_MAX_HEADERS` (1) ·
   `TYCON_RESPONSE_MAX_SENTENCE_WORDS` (35, la oración más larga del mensaje).
 - **Largo de oración (2026-10-02)**: de ASD-STE100 (el inglés técnico simplificado, que no existe en

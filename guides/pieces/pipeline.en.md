@@ -46,13 +46,25 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 ## scripts/lib/nightly-model.js — the model of the nightly process
 
-**What it is:** Says which provider and which model a nightly process runs with (`team-repos.json → models.nightly`, translated with its provider's table, with the ceiling and the allowed list) and which key it needs. Without configuration, without a model, outside the list or without a key, it returns a state and does not run.
+**What it is:** Says which access, which provider and which model the night runs with (`team-repos.json → models.nightly`: the team's choice, with the ceiling and the allowed list; the old form, provider and level, is still read) and which key it needs (a single one, `NIGHTLY_MODEL_KEY`; none with local). It holds the table of combinations that the reader, the site and the call share. Without configuration, without a model, outside the list, with a combination that is not done or without a key, it returns a state and does not run.
 
 **Why it exists:** A nightly process is not a dev's machine: it has no provider and no session, so «the dev's model» does not apply. The model is changed from the site, not with a code pull request.
 
-**Who uses it:** The nightly process that drafts the team's learnings.
+**Who uses it:** The nightly processes (learnings and finding proposals) and the office topics.
 
 **Where it is tested:** `scripts/tests/nightly-model.test.js`
+
+**Guide:** [organization-site](../organization-site.en.md)
+
+## scripts/lib/nightly-call.js — the call to the nightly model
+
+**What it is:** The single call to the nightly model: it takes the choice (access, provider and model), the name of the key's variable and the request, and returns the text or a code from a closed list (`http_429`, `tiempo`, `cortada`, `sin_llave`…). Anthropic with an API key, OpenAI and Ollama go over HTTP; the Anthropic subscription goes through the `claude` CLI with the token from `claude setup-token`. It never throws and the key never shows.
+
+**Why it exists:** Each process used to have its own call, with different failures and cutoffs for the same thing. A single one makes a new combination serve the whole night at once.
+
+**Who uses it:** `scripts/instincts/instinct-model.js` (learnings and office topics) and `scripts/nightly/findings/propose.js` (finding proposals).
+
+**Where it is tested:** `scripts/tests/nightly-call.test.js`
 
 **Guide:** [organization-site](../organization-site.en.md)
 
@@ -103,3 +115,13 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 **Where it is tested:** `unit.test.js`, `test-runtime-matrix.js`, `dod-hook-smoke-test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibruntime-waiverjs--el-registro-de-firmas-de-la-matriz)
+
+## scripts/lib/work-modes.js — the work modes
+
+**What it is:** The work modes as data: which steps of the run are done and which controls run inside each step. Without the `work_modes` section of `team-repos.json` the four factory modes apply (New feature, Improvement, Small change and Urgent); an organization mode with the same id replaces the factory one. A broken mode drops out alone. `work-modes.js check` prints the modes and the problems.
+
+**Why it exists:** So that the whole harness reads from a single place which steps and controls each mode has, and the organization is never left without modes or without a default.
+
+**Who uses it:** Nothing reads it yet: the run will read it once it runs by a mode.
+
+**Where it is tested:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`

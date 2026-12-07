@@ -98,7 +98,7 @@ test('Lista_FilaVieja_YStatus (T4) — @story-8.153 @ac-4', (t) => {
 
   // `signature` y `signature-done` conservan los renglones ajenos, con la carpeta de firmas de la máquina
   fs.writeFileSync(path.join(toy.casa, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'on' }, coordination: { owner_folder: carpeta } }));
-  const nueva = C.signature({ home: toy.casa, arnes: toy.arnes, env: {}, now: AHORA, kind: 'tema', title: 'otra', cwd: '/r', command: ['echo', 'hola'] });
+  const nueva = C.signature({ home: toy.casa, arnes: toy.arnes, env: {}, now: AHORA, kind: 'tema', title: 'otra', cwd: '/r', command: ['sudo', 'echo', 'hola'] });
   assert.ok(nueva.wrote, nueva.message);
   assert.strictEqual(crudas(toy).length, 4);
   assert.ok(C.signatureDone(nueva.id, { home: toy.casa, arnes: toy.arnes, env: {} }).ok);
@@ -255,15 +255,16 @@ test('OwnerNext_SinDistincion_YTerminal (T12) — @story-8.153 @ac-12', (t) => {
   designar(toy.casa);
   sesion(toy.casa, 'ses-coord');
   sesion(toy.casa, 'ses-a');
-  // `adversarial-skip` no se corre desde otra pestaña y no se delega: a la coordinadora no le da cuadro, le da la pestaña
-  // de su sesión y la terminal (@story-8.319 AC 4)
-  const cmd = `node ${MARKER} sign-adversarial-skip --story s --reason porque`;
-  firma(toy, { firmaId: 'adversarial-skip', comando: cmd, titulo: 'saltear el pase adversarial con constancia' });
+  // la confirmación de la designación no se corre desde otra pestaña y no se delega: a la coordinadora no le da cuadro,
+  // le da la pestaña de su sesión y la terminal (@story-8.319 AC 4). Los salteos con constancia sí llevan su cuadro
+  // (T-475: owner-window.test.js)
+  const cmd = `node ${path.join(__dirname, '..', 'lib', 'delegated-signing.js')} confirm-designation`;
+  firma(toy, { firmaId: 'designation-confirm', comando: cmd, titulo: 'confirmar la designación' });
   const r = sl.siguiente(opts(toy, { sesion: 'ses-coord', validar: () => ({ ok: false }) }));
   assert.strictEqual(r.tipo, 'via', JSON.stringify(r));
   assert.strictEqual(r.destino, 'ses-a');
   assert.strictEqual(r.pregunta, undefined);
-  assert.match(r.texto, /sign-adversarial-skip/);
+  assert.match(r.texto, /no se da desde la pestaña de otra sesión/);
   // un renglón de la terminal sale al final, sin cuadro
   const crudo = crudas(toy);
   fs.writeFileSync(sl.archivo(toy.casa), JSON.stringify([{ id: 't1', key: 'k', file: '/f/t1.command', kind: 'x', title: 'por la terminal', at: antes(100) }, ...crudo]));
@@ -718,7 +719,7 @@ test('Pase_PermisosDelRegistro — @story-8.153 @ac-5', { skip: process.platform
   assert.strictEqual(modo(), 0o600);
   fs.writeFileSync(path.join(toy.casa, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'on' }, coordination: { owner_folder: path.join(toy.raiz, 'firmas') } }));
   const perfil = { home: toy.casa, arnes: toy.arnes, env: {} };
-  const r = C.signature({ ...perfil, kind: 'tema', title: 'por la terminal', cwd: toy.raiz, command: ['true'] });
+  const r = C.signature({ ...perfil, kind: 'tema', title: 'por la terminal', cwd: toy.raiz, command: ['sudo', 'true'] });
   assert.ok(r.id, r.message);
   assert.strictEqual(modo(), 0o600, 'una firma de la terminal no lo abre');
   assert.ok(C.signatureDone(r.id, perfil).ok);

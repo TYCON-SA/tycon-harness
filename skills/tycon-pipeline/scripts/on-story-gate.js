@@ -37,6 +37,8 @@ function handle(event, opts = {}) {
     cwd: event?.cwd,
     via: event?.tool_name || 'Edit',
     stateDir: opts.stateDir || io.DEFAULT_STATE_DIR,
+    // lo que deja la escritura: el choque de un merge en las exenciones en vivo se cierra con la unión (T-508)
+    toolInput: event?.tool_input,
   });
   if (r.verdict.action !== 'block') return null;
   return { block: r.message + '\n' };

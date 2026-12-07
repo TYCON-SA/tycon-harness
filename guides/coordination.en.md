@@ -212,7 +212,11 @@ closing it checks four things, and if one is missing it does not close and says 
 1. That it is idle: one running a command is not closed either.
 2. That its folder has nothing uncommitted or unpushed.
 3. That its branch got into `main`, and so did the branches it left in that folder since it started. A sibling copy is
-   checked like any working folder and is not removed on closing; with `--slot`, the slot has to be released.
+   checked like any working folder and is not removed on closing; with `--slot`, the slot has to be released. What
+   another session took in that slot afterwards is not the closing one's, even if the other started in another folder:
+   every time a slot is taken or released, who did it is recorded, and closing reads it. For the same reason, a slot the
+   session took away from its starting folder is checked too: if it is still taken or holds a branch that did not get
+   in, it does not close.
 4. That it has no open run and no open quick fix.
 
 What it cannot look at (a folder it did not record or that is gone, git not answering, an unreadable record) comes out
@@ -401,7 +405,7 @@ The harness controls this, not anyone's memory:
   <session>` (the id, its start or the session's name), and only the coordinator gives it; the notice's queue line
   carries it whole. It holds for both places of the turn. While it is in force no other session takes the free turn; it
   expires after 10 minutes if its session does not take it, or when that session closes, and the queue moves to the next
-  one. A session that never got a «wait» takes a free turn as always. A noted wait lasts three hours. The startup quick
+  one. A session that never got a «wait» takes a free turn as always. A noted wait lasts three hours; a session that will not run anymore leaves the queue with `heavy-turn.js drop-wait` (or when it lets go with `release --process`), and only the coordinator removes another one, with `drop-wait --session <session>`. The startup quick
   suite is not a gate: it is not noted and does not spend its session's «arrancá». If the coordinator closes or stops
   being designated, everything goes back to as always: the waiting gate takes the free turn.
 - **The reservation, for what asks for no turn.** Reviewers and the pass are launched by the coordinator and have no
@@ -412,14 +416,23 @@ The harness controls this, not anyone's memory:
   `--to <session>`, the reservation belongs to that session: it launches what was reserved (its pass without the
   pipeline, the next point) and its gate takes the turn with no separate «go», even if it was in the queue. It is for
   one thing at a time: if its gate is already running, the pass hook blocks; with the pass in flight nothing stops its
-  gate, so the session does not run it until the pass ends. Other sessions wait until it is released.
+  gate, so the session does not run it until the pass ends. Other sessions wait until it is released. The session it is
+  for can also release it when it is done.
+- **A reservation that expires warns, and the free turn is given by itself.** On 6/12 Pinola-2 had the turn reserved for
+  its pass: the reservation expired after 90 minutes without anyone knowing, and the session stayed stuck for 63 minutes
+  believing it was waiting. Now `owner-wait` wakes the coordinator when a reservation expires without being released or
+  is replaced by another session's, and tells her whom to warn. An expired reservation that was not released holds the
+  turn until she releases or renews it, because what was reserved may still be running. With the turn fully free (no
+  large run, gate, pass in flight, reservation or «go» in force), `owner-wait` gives it to the first one in the queue:
+  the reservation if it waits for a pass, the «go» if it waits for a gate. The coordinator tells it to start.
+  `coordination.js status` shows the reservation, the «go» in force and the queue.
 - **The pass without the pipeline also asks for the turn.** A session without a pipeline run (one the coordinator
   opened for a fix, or a loose one) launches its pass with the Agent or Workflow tool, with no marker to count it. On
   23/11 at 05:45, with several of those at once, the machine ran out of processes. The `agile-pass-turn.js` hook looks
   at each launch: every Workflow (the fan-out of agents that fills the machine) and an Agent whose description or type
   says adversarial (small reviewers and searches do not count; the request text is not read). If the session has neither the «go» (`grant --to`) nor a
   reservation for it (`reserve --for "<what>" --to <session>`), or if its gate already runs with that reservation, it
-  blocks the launch, tells the session and the person who holds the turn and how to ask for it, and logs it in
+  blocks the launch, tells the session and the person who holds the turn, puts the session in the turn queue, and logs it in
   `gates.log` (`agile-pass-turn`). An error reading the turn or the designation does not block: it is logged as not
   measured. It does not look without a
   coordinator, at the coordinator itself, or at a pipeline session. `TYCON_AGILE_PASS_TURN=0` turns it off.
@@ -495,13 +508,21 @@ the coordinator:
 already signed makes the owner sign twice. The control signature is confirmed by comparing the signed content with the
 branch's.
 
+**Everything another session asks reaches her.** With the coordinator confirmed and alive, no other session asks the
+owner or opens the permission window in its own tab, whether she opened it or not: the question is sent to her, and the
+signature goes to the list (which is on while there is a coordinator). The question does not go back to the session's
+tab however long it takes: it shows in her notice on each turn for an hour. Why: a common tab's Findings box sat open
+there for almost two hours, and the coordinator only saw «waiting for a permission».
+
 Then she asks for it through the path that applies:
 
 - **With the owner's click or «aprobado».** Where the window does not reach, this comes first for every signature that
   accepts them. The coordinator shows the options box in her tab, with one question: what is approved, «firma <id>» and,
   if another session signs, «sesión <id>». It leaves no pending entry. The rules are in `guides/owner-signatures.md`,
   «Aprobar sin terminal».
-- **Through the owner's terminal**, only what does not accept the click: with `coordination.js signature --kind <topic>
+- **Through the owner's terminal**, only what does not accept the click, which is the emergency and whatever asks for
+  the Mac's password (`sudo`): `signature` refuses any other command and neither writes nor prints anything. It is
+  requested with `coordination.js signature --kind <topic>
   --title <what is signed> --cwd <folder> -- <command>`. If the machine has a signatures folder (`coordination.owner_folder`, only in the
   machine's file or its variable, never in the profile), it writes one file per signature there,
   `YYYY-MM-DD-<topic>.command` (on Windows, `.cmd`). The owner opens it with a double click: it says what it is in one
@@ -548,7 +569,9 @@ The owner signs from the phone, with a click in the coordinator's box. For that 
   A session that waits for the owner and has no other work counts as stopped: first the coordinator gives it work from
   the queue, if there is something it can take; if not, the question goes to the owner right away.
 - **The background `owner-wait` does not take the click away from the owner**: the brake lets it through if it runs
-  exactly as its notice asks. Neither does the read-only watcher of a pull request
+  exactly as its notice asks (with the full path or with `~/`, also on Windows from the Git Bash console). There is no
+  need to stop it to sign: if the brake denies because of a background console, it says which one, and it names the pull
+  request keeper, which does stop it. Neither does the read-only watcher of a pull request
   (`coordination.js pr-wait --repo <org/repo> --number <n>`), nor the wait for a story to open its pull request
   (`pr-wait --repo <org/repo> --story <story>`). Both also keep delegated signing possible
   (`guides/owner-signatures.md`, «Aprobar en nombre del dueño»). Any other live background console does stop it: close
@@ -688,6 +711,29 @@ argument, `watch-tasks` says which one is declared; `watch-tasks --off` removes 
 not declared. To turn it off: `TYCON_TASKS_WATCH=0`. Limit: on Windows the watcher is not armed, like the office mailbox
 one.
 
+### A signature that lives on another machine
+
+**The signature does not travel; the notice does.** A signature stays in the list of the machine where it was asked for,
+and its box is built by `owner-next` in that machine's coordinator. The click counts only there: a question copied to
+another machine, or a forwarded command, signs nothing. So a coordinator never hands the owner a signing command from
+another machine.
+
+- **With the owner away on the signature's machine** (`owner-away.js status`), `owner-next` does not build the box and
+  gives the line for the notice channels, as is: "Tenés un cuadro esperando en la coordinadora de <machine>: <what is
+  decided>. Contestalo en esa máquina o por control remoto." It carries no command and not the box's question.
+- **The coordinator on the other machine**, if it learns of it through its task file or a message, hands the owner that
+  same line. Never the command or the question.
+- **The owner answers it** sitting at that machine, or from the phone by remote control. That is why each coordinator runs
+  with remote control on (`/remote-control` in its tab). If it is off, the line says so. The click from claude.ai in a
+  browser has not been measured yet; what was measured is the phone.
+- **When the owner answers**, the origin coordinator leaves a line in the other machine's task file: what was signed.
+  No command.
+
+**A task does not declare absence.** "The owner is away" or "no boxes" in a task's text does not count: it does not
+expire and is not lifted when the owner comes back. Each session decides whether to show a box with `owner-away.js
+status`, which measures the mark and the minutes since the owner last typed or signed on that machine. `coordination.js open` warns
+when the task says so. The detail is in `guides/autonomous-mode.en.md`.
+
 ## Saving is authorized in the permission window
 
 Saving a story (commit, push and the pull requests) carries no signature and does not go through the coordinator.
@@ -755,6 +801,28 @@ it comes from: if it belongs to another repo, choose with the click. Risk is mea
 integration branch: a high-risk path that `dev` brought, on a branch born from `dev`, already went through its own pull request
 and asks for no reviewers; a high-risk path the branch changed still does.
 
+**The CI red of an already-reviewed pull request has its own short path.** When the build wait (`marker.js clear` launches
+it) reports "red", the fix does not open another run: the pull request's session runs `marker.js adhoc set --ci-red
+<request> --check "<the check that failed>" --reason "<what it fixes>" --data sin-cambio --file <path>`, with the
+signature `adhoc-lane:ci-rojo`. The owner approves it, or you do if the profile has it in `delegated_signing`; by
+delegation the owner gets one line with the request, the check and the files. It opens only on that session's red pull
+request, with the tip at the commit that went red, up to 3 files of the request's repo (tests included), without the
+sensitive files, without the repo's build or its `.tycon/` folder, without any high-risk path (the same list that stops the
+delegation: migrations and `.sql`, keys, authorization, payments, production, installer and hooks; not even with a
+person's click: that goes through the common short path, with reviewers and the adversarial pass), and with the failed
+check declared to run locally (without it, it goes through the usual short path). It asks for no plan, reviewers or pass:
+before saving, every CI check the repo declares locally runs again, and the touched tests. A request has up to 2 fixes
+through this lane (opening it again over the open lane also counts) and up to 3 files among all of them; a record per
+request counts them and outlives the close, and if it cannot be read, the lane does not open. A common fix and the red
+one do not mix: close one and open the other. After pushing, `marker.js adhoc ci-wait` waits for the build and, when it
+is green, closes the fix.
+
+**Closing a common short path also waits for the CI.** `marker.js adhoc clear` launches in the background the CI wait of
+the branch of each repo in the lane: if the branch is pushed and has an open pull request, it waits for it like the close
+of a story, and if it goes red it says "Camino corto (rama …)" with the fix command (`--ci-red <request>`). Not pushed,
+no pull request, or no answer from the platform in 10 seconds: it waits for nothing and leaves it in `gates.log`. The
+close neither waits nor fails because of this.
+
 **A change to the data is not a short path.** On opening, the session answers whether the change alters where a piece of
 data comes from or who can see it (`"datos": "sin-cambio"` or `"cambian"`); with «cambian» it does not open, and an open
 lane does not change. On saving, the brake looks for the stack pack's signals (a call to a process, a role check, an
@@ -765,6 +833,32 @@ with the line's text, what really changed and what it recommends. The signature 
 owner's click approves it, in their tab or in yours: «Sí, aprobar» lets it through, and «No» sends the session to write the
 story, or to discard what the lane did if the owner says so. A written «aprobado», the permission window and delegation do
 not count. The click covers those signals: another line with a signal stops it again. When in doubt, a story.
+
+**No detector, not measured; the repo does not remove the signals.** Every technology pack declares its signals: who
+sees which data and where it comes from. If the lane touches a file in a language that reads or filters data (`.cs`,
+`.ts`, `.js`, `.go`, `.py`, `.java`, `.sql` and others) and no signal of the active packs covers it, the brake does not
+call it clean. It says «no tengo detector de quién ve qué dato para .java» and asks for the same click as a signal;
+another file with no detector stops it again. Tests, guides, styles and scripts do not count. The signals come from the
+packs the organization turns on: the repo's `packs:` trims its reviewers, not the signals. The weak signal, the file
+name, only warns and also understands Spanish (`Autorizacion.cs`, `RolUsuario.ts`); `UsuarioRol.ts` does not warn.
+
+**The harness code has its own detector.** In a harness repo the core adds its own signals, whatever packs the
+organization turns on: its code (`.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.py`) is neither «no medido» nor covered by
+accident by a product pack's signal. They look at the rule of who sees what on the organization site: any line that
+changes in `scripts/lib/people.js` or `scripts/site/access.js`, a call to that rule, a comparison of the role of who
+signs in (`maintainer`, `dev`, `person`) and the list of who signs in or of the hidden machines. Measured against the 59
+short-path saves of the previous month, it stopped none too many.
+
+**A migration that deletes data always stops.** Every technology pack carries the `migracion-destructiva` signal: a line
+of a `.sql` with a `DROP`, a `TRUNCATE`, or a `DELETE FROM` or an `UPDATE … SET` with no `WHERE` on the same line stops
+in every mode. It stops too much with the `WHERE` on another line, with a foreign key's `ON UPDATE SET NULL` or `ON
+UPDATE SET DEFAULT` and with a `DROP … IF EXISTS`: that is the accepted cost, and the same click decides it.
+
+**No tests is not green.** `marker.js adhoc test` reads the command's output. If it exits 0 without running any test
+(`node --test`, vitest, jest, `dotnet test`, pytest or `go test`), it says «sin pruebas», exits 1 and saving does not go
+through, in a multi-repo lane too. If it does not recognize the runner, or the saved output is not enough to tell, it
+writes down the green run and says so: «no pude saber cuántas pruebas corrió». A suite from another folder that runs and
+passes still counts.
 
 **A foreign save, while the lane waits for its reviewers, asks for the click.** While a high-risk short path waits for its
 reviewers and the pass, the session saves nothing, not in another repo or another worktree either. If what it saves is
@@ -824,6 +918,16 @@ is the only background console with which the owner can still sign with a click.
 There is one per machine, and without a confirmed coordinator it exits at once. If it is not running, the notice of each
 turn says so with the command. `coordination.js status` shows the stuck sessions ("Trabadas") and the ones Claude Code
 closed ("Cerradas por Claude Code").
+
+### Asking a session what it is doing, without interrupting it
+
+`node "<harness>/scripts/tools/coordination.js" peek <name or start of its id>` (with `--json`, as data) says what a
+session is doing without writing to it: a message wakes it or reaches it when its step ends, and pulls it off its work.
+It gathers what others already record: its "what I am doing" note (`marker.js doing`) with its age and end time, whether
+it waits for a permission or an answer, its assignment, the last thing it said and its last steps, with the one not yet
+finished marked "corriendo". If the note is older than what it has been doing, it says so. For a command it shows its
+description, never the command. It writes nothing: not the office inbox, not its state, not its conversation (T-526,
+`scripts/lib/session-peek.js`).
 
 ### A background session's permission, as a box
 
@@ -955,6 +1059,18 @@ an old base, never. The base does not stay in the board. For a single row, `add`
 
 A test (`TYCON_TEST_RUN=1`, the mark `smoke-run.sh` sets) does not write the real board.
 
+**Pending items go to the board, and to no other file.** Each pending item is a row (`board.js add`). The board belongs
+to the machine: the other machine sends its pending items through its task file (`coordination.js watch-tasks`) and
+the coordinator loads them with `add`. Only the coordinator saves the whole board (`save --from`), from an `export`.
+An assignment carries the number of its row (T-41), and the session puts it in what it is doing
+(`marker.js doing "T-41 · …"`).
+
+**Old lists stay frozen.** A pending list that is no longer used carries the mark `tycon:congelada` on its line 1 (in a
+comment: `<!-- tycon:congelada -->`). The frozen-list brake does not let anyone write or delete it, through Edit, Write
+or the console (PowerShell too), and points to `board.js add`. Reading it stays free. It takes any file with the mark,
+whatever its name. If something fails while looking, it lets it through and records it in the hook error log. It is
+turned off with `TYCON_FROZEN_LIST_GUARD=0`.
+
 Writing it by hand (Edit, Write or the console) is stopped with the command that does the same. Reading it stays free, and
 the separate file for `save --from` lives outside the state folder. If something changed it without the command, the office
 says so once under «No se pudo leer». A badly written row is not saved: `board.js` exits 2 and names the row and the rule.
@@ -1068,6 +1184,30 @@ changes its title or promised time, and a done row never goes back. If something
 comes from not seeing it. On a board without numbers or with a badly written row it does not write: it says so under «No se
 pudo leer» until a `save` makes it sound.
 
+### The forecast of what is left
+
+The board keeps one photo per day of how many pending items are left. With those photos, the office says how fast what is
+left goes down or up. The line above the kanban ends in «Pendientes: …», and the Pendientes panel (the one on the wall,
+when tapped) shows the same line, a curve with one dot per day with a photo, and the week's additions and closings.
+
+What the line can say (the office speaks Spanish):
+
+- «a este ritmo se vacía el DD/MM»: it goes down, and at this pace nothing is left on that day;
+- «baja N por semana»: it goes down, but so slowly that it would empty in more than 90 days;
+- «crece N por semana»: more comes in than is closed;
+- «estable»: it moves less than 1 item per week, either way;
+- «sin dato: N de 7 días»: there are fewer than 7 days with a photo, and the curve shows the ones there are.
+
+The count uses the last 14 days with a photo, from the start date. A day without a photo is not filled in: the office was
+not open, and that does not mean nothing changed. The pace comes from the line that best fits those days, so one day with
+many additions or closings does not change the forecast on its own. Rows waiting with a date in `termina` («antes del
+7/12») are counted apart: «· N esperan una fecha de afuera». With the board on the site and this machine's photos, the
+line adds «con las fotos de esta máquina».
+
+A person or the coordinator sets the start date with `board.js set-meta pronosticoDesde YYYY-MM-DD`. A date that does not
+exist is not saved. If the board's date is not valid, the line says so («la fecha de arranque del pronóstico no vale:
+cuento todo»). If the board grows over 7 photos in a row, the board's notice says «el tablero crece hace N días seguidos».
+
 ### The «Hoy» and «Pendientes» tables
 
 The two tables build themselves from the same cards as the kanban, and nobody writes them: not the coordinator, not a
@@ -1077,8 +1217,11 @@ There is one row per topic, naming up to two pieces of work, with a line counted
 termina a las 23:30 · 2 esperan entrar · 6 terminados hoy». Touching the row opens its work.
 
 A model picks the topic of each piece of work once, in the background, and it stays saved: it does not change when the work
-changes its time or its session. It is the organization's nightly model (`models.nightly`), or that same model through the
-local service if the machine does not have its key. It receives only the title of the new work and the topics already used.
+changes its time or its session. It is the organization's nightly model (`models.nightly`), through the same call as the
+nightly processes. If the choice is Ollama with an API key (Ollama Cloud) and the machine lacks that key (`NIGHTLY_MODEL_KEY`,
+or `OLLAMA_API_KEY` with the old form of the row), it goes through the local service with the same model, and the table says
+which variable is missing. With any other choice and no key, there is no model. It receives only the title of the new work
+and the topics already used.
 The title of another project is not sent: it goes to «Otro proyecto». Neither is one naming a person on the private list, if
 the list is on the machine: it goes to «Otros». With no model, the topic comes from the titles of recent pull requests, and
 the table says so. The spending has a daily cap; `node scripts/tools/office/topics.js --report` says how much has gone.
@@ -1101,6 +1244,38 @@ mark authorizes nothing. Why: clearing one of those loses the work.
 
 A quick fix's promised time is set by its session with `marker.js adhoc until HH:MM`. The office and `/wip` show it as
 its end and measure the delay against it; without a time they say «sin hora estimada».
+
+## The board on the site
+
+With the organization's site (`site.url`), the machine's key approved and a site that already has a board, the board
+lives on the site: `board.js` sends each change to the site, signed with the machine's key, and every machine sees the
+same one. The commands are the same. Without a site, with the key not yet approved, or with a site on an old version,
+`board.js` keeps using the machine's board, as always.
+
+**Moving the board to the site, once.** The machine that holds today's board runs `board.js migrate-to-site`. It uploads
+the board, the numbers, the photos and the facts, in parts; the site assembles them aside, the machine compares the rows
+and the counter, and only then does the site take it. If something doesn't match or the upload breaks, the site stays
+without a board and the migration starts over. A row the site doesn't accept stops everything before anything is sent,
+with the row and the reason. If the site already has a board, it isn't overwritten: it says who migrated it and when.
+The machine's board stays as it was, with a copy in `board-backups/` and the mark in `tablero-migrado.json`. If the site
+loses the board, it is uploaded again from the copy of the site any machine kept: `board.js migrate-to-site --from-copy`
+(the counter never goes down).
+
+**What stays on the machine.** The last read from the site is kept in `coordination/tablero-sitio.json`: the office,
+`coordination.js` and the rest read from there. The local board (`tablero.json`) is no longer written.
+
+**Without network.** A change that doesn't reach the site goes to the queue, `coordination/tablero-cola.jsonl`, and goes
+out on its own when the network is back: with the next `board.js` command or with the office's clock, every minute. A new
+row without network is called `pendiente-1`, `pendiente-2`… until the site gives it its `T-n`; with that name it can be
+changed or closed in the meantime, and the name keeps working for 7 days after it goes out. A change older than 23 h is
+not sent: it is marked rejected. `save`, `restore`, `backups` and `photo` need the site and don't go to the queue.
+
+**A stuck queue.** If the site rejects a change, or the row changed since you saw it (a clash), that change stays in the
+queue, marked, and the ones behind it on the same row wait with it. `board.js check` says how many there are.
+`board.js queue` lists them with their number and reason, and `board.js queue drop <n>` removes one and its followers.
+
+**What can't be done.** A command the site doesn't know (like `set-meta`) exits with «el tablero vive en el sitio». To
+change anything else: `board.js export --to <file>`, edit it and `board.js save --from <file>`.
 
 ## The everyday rules
 
@@ -1284,6 +1459,7 @@ product's. Each one, with its why.
 | Size before assigning | nadie | It is the coordinator's judgment call. |
 | A session that finishes gets work or is closed | aviso | The notice about idle background sessions, after 15 minutes. |
 | A waiting session gets the light work | aviso | The coordinator's notice on each turn: it names the background session that noted it waits for the CI, the queue or a signature, with up to three light rows from the board, and proposes a new session for a story when there is a slot and memory. With two or more in the gate queue, it says which to stop and which stopped run with a signed plan to reopen. A session that did not note its wait is not seen. |
+| Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status and `todo.md` do not count. It neither stops nor orders: the coordinator decides the order. Another machine's work is not seen (`scripts/lib/shared-files.js`). |
 | With a free slot, free memory and ready work, the coordinator does not close her turn | freno | The turn-closing hook, only in the designated session: with a free slot (the others working plus her, below the cap), free memory at 40 % or more and a ready story without a session from her project (no open dependencies, no pause), it won't let the turn end until she opens a session or writes the reason with `coordination.js keep-free`, which lasts 30 min and covers only the work it saw; three blocks in a row and on the fourth it lets the turn close, noted as «cerró sin abrir ni motivo». Stopped runs are not included: with two or more waiting for the gate, the long-queue notice keeps proposing to reopen the oldest. Unable to read the state or measure memory, it does not block. |
 | A red is not left behind | nadie | The controls stop your own; someone else's red is seen by whoever finds it. |
 | Do not loosen a review, do not do paperwork | nadie | It is a judgment call: no data separates a review from paperwork. |

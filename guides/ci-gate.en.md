@@ -196,9 +196,10 @@ Running it against `HEAD~40` in real repos shows dozens of findings — but they
 existed, not the PR's debt. With the right base (the target branch, or the previous commit in a `main` build), only what
 that change brings is judged.
 
-**(b) Turning it on blocking on day one puts in red what is already in `main`.** The same lesson as the hook census's
-declared debt: a control that blocks everyone on day one is the fast track to someone turning it off. Recommended path:
-come in **warning** (step with `continueOnError`), watch one or two weeks of real PRs, and only then make it blocking.
+**(b) The gate blocks from day one, and that is why `--base` matters.** The stage that gets installed (the snippet
+below and `stories-gate.yml`) has no `continueOnError`: a red blocks the PR. It does not put what is already in `main` in
+red, because it only judges the stories the change takes to `review`/`done` against the target branch (trap (a)). With
+an old `--base`, though, it blocks everyone on day one, and that is the fast track to someone turning it off.
 
 **(c) 🔴 THE GATE IS INSTALLED WHERE THE STORIES LIVE, NOT WHERE THE CODE LIVES.**
 
@@ -207,7 +208,7 @@ and comes out **green**. The stage says "Controles del arnés: OK" and that read
 really means *there was nothing to check*.
 
 The gate judges **a diff**: it looks for stories that declare themselves `review`/`done` in THAT change. If the product's
-stories live in the specifications repo —which is the usual case in the team— and the gate is only in the code repo,
+stories live in the specifications repo —which is the usual case— and the gate is only in the code repo,
 then **the change that has to be blocked happens in a repo where the gate is not**. Measured on 2026-08-31, with the
 gate already installed a day before:
 
@@ -247,7 +248,7 @@ resources:
   repositories:
     - repository: tcg
       type: git
-      name: tycon-claude-guides/tycon-claude-guides
+      name: <harness-project>/<harness-repo>   # where your organization keeps its copy of the harness
       ref: refs/heads/main
 
 stages:
@@ -273,7 +274,7 @@ stages:
               versionSpec: '24.x'
           - script: |
               set -u
-              GATE="$(Build.SourcesDirectory)/tycon-claude-guides/scripts/ci/tycon-ci-gate.js"
+              GATE="$(Build.SourcesDirectory)/<harness-repo>/scripts/ci/tycon-ci-gate.js"
               REPO="$(Build.SourcesDirectory)/$(Build.Repository.Name)"
               # La variable trae a veces `refs/heads/main` y a veces `main`: se normaliza, porque
               # un --base mal armado hace que el portón juzgue historia vieja y no este cambio.
@@ -466,21 +467,29 @@ A new line matches a dialog if:
 A line that is not JSON does not match, and the gate says which one it is.
 
 **The mode.** The library's `MODO` constant sets it. In `aviso` (warning), the gate lists each line that does not match
-and lets it pass. In `freno` (block), it is a finding that blocks. An unknown value counts as `freno`. It starts in
-`aviso`, and moves to `freno` with a commit that changes the value and brings its control-change record. No variable or
+and lets it pass. In `freno` (block), it is a finding that blocks. An unknown value counts as `freno`. It is in
+`freno`. Going back to `aviso` is a commit that changes the value and brings its control-change record. No variable or
 option changes it.
 
-Before moving to `freno` there are three things to fix, because in `aviso` they hold nothing up and in `freno` they do:
+**So it blocks neither too much nor too little.**
 
-- When closing by hand the main merge that conflicted, the pre-commit compares against `HEAD`: the records main brought
-  count as new and without a dialog, and the merge commit would be rejected. CI does not suffer it: it compares against
-  the base.
-- «Sign again with the dialog» does not fix a record without a dialog that already occupies its file: `approve` answers
-  that it is already signed and does not touch it, and in a `.jsonl` it adds another line and the old one stays without
-  a dialog. A path that rewrites it with its dialog is needed.
-- A pull request that brings a hand-written record and at the same time changes the dialog library or the pre-commit
-  can give red on the base and green on the pull request; the record matches its hash, so the third pass runs the pull
-  request's version. The rule has to run with the base's code, like the other controls.
+- When closing by hand a main merge that conflicted, the pre-commit compares against `HEAD` and against the merge's other
+  parent (`MERGE_HEAD`): what main brought does not count as new. What is written by hand while resolving the conflict
+  does count: a line that was in no parent, or a record from main that was changed.
+- A control-change record that the pull request brings without a dialog is fixed by signing again:
+  `run-base-controls.sh approve` rewrites it with the dialog in the same place (the folder's file, or the `.jsonl`
+  line), instead of answering that it is already signed or adding another line. It rewrites only the pull request's
+  ones: one that is already in the common ancestor with the base (`--base`, or `origin/main`) is left alone, because the
+  rule does not look at it and changing it would ask for another signature. If it does not know the base, it adds the
+  new one and says so. Exemptions, runtime exemptions and manual approvals do the same when signed again with the
+  dialog: the new line replaces the pull request's line that signs the same thing without a dialog (same story, field
+  and file; same story and criteria; same manual approval). Lines in the common ancestor with `origin/main` are not
+  touched, and without `origin/main` the new line is added and it says so.
+- The rule runs with the base's code, in a pass of its own in the pull request review: `signed-records` in
+  `scripts/ci/controls-from-base.json`, which runs `tycon-ci-gate.js --staged --only-signed-records` and is marked
+  `not_covered_by_approval`. Its red in the base pass is red even if the pull request brings the record of its change.
+  Otherwise a hand-written record, together with a change to the dialog library, the gate or the pre-commit that lets it
+  through, would approve itself.
 
 **Signatures by delegation.** The re-signature after bringing main (`refresh-after-main`) and the classic delegation
 (`via: delegacion`) go without a dialog. With the rule in `freno`, that pull request does not get in until the owner
@@ -493,9 +502,9 @@ In `freno` it blocks, and in `aviso` it warns.
 
 **Who runs it.** Always with code from outside the pull request:
 
-- in the public repo, the review runs the base's pre-commit, which calls the gate with `--staged` when the commit brings
-  a record. The library enters the base's code through its `require`, and each change to it asks for the owner's
-  signature (`scripts/ci/controls-from-base.json`);
+- in the public repo, the review runs the `signed-records` pass from the base, and also the base's pre-commit, which
+  calls the gate with `--staged` when the commit brings a record. The library enters the base's code through its
+  `require`, and each change to it asks for the owner's signature (`scripts/ci/controls-from-base.json`);
 - in the private repo and in the product repos, the pipeline runs the installed harness's `tycon-ci-gate.js --base`.
 
 Before the commit, the same pre-commit says it on the machine.
@@ -503,7 +512,7 @@ Before the commit, the same pre-commit says it on the machine.
 ### What it does not protect
 
 - A `cuadro` built by hand and written through a path the write guard does not see: there is no key that prevents it.
-- What was already in the base, and everything while the mode is `aviso`.
+- What was already in the base.
 - Records by delegation and pending approvals.
 - An invented automatic line in `approvals.jsonl`: it carries no dialog, and it does not replace a manual one.
 - A pull request that gets in with the platform's administrator permission, without going through CI.

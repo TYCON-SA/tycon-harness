@@ -7,14 +7,14 @@ página-tema resume el estado vigente + decisiones + cambios pendientes + las st
 + links a las fuentes canónicas. Permite responder *"¿cuál es el estado de X?"* abriendo **una**
 página, en vez de reconstruir desde 5-6 archivos.
 
-> **Guía compartida desde 2026-06-27**, para que cualquier repo de specs TYCON lo adopte con la versión
+> **Guía compartida desde 2026-06-27**, para que cualquier repo de specs lo adopte con la versión
 > performante del lint (ver §Lint — la primera versión colgaba el pre-commit con muchas stories).
 
 ## Cuándo usarlo
 
 Repos de **specs** (PRD / architecture / stories) donde un mismo tema se toca desde muchas
 stories y reconstruir su estado vigente cuesta abrir varios archivos. **Opt-in por repo** — no
-todos los proyectos lo necesitan. Hoy lo usa solo Ceibo; esta guía es para el próximo que lo adopte.
+todos los proyectos lo necesitan. Hoy lo usa un solo producto; esta guía es para el próximo que lo adopte.
 
 ## Estructura
 

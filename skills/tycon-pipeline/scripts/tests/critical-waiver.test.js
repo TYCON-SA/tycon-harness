@@ -171,6 +171,98 @@ test('DesignacionVigente_ClickDesignation_IsReturned (T5) @story-8.207 @ac-3', (
   assert.strictEqual(cw.designacionVigente({ home }), null);
 });
 
+// ── T-531: owner-wait pregunta quién coordina cada 2 s y la oficina en cada foto; el registro pesa decenas de MB ──
+// Los bytes que lee una llamada: se cuentan en fs.readSync y fs.readFileSync, las dos formas de leer el registro.
+function bytesLeidos(fn) {
+  const { readSync, readFileSync } = fs;
+  let n = 0;
+  fs.readSync = function (...a) { const k = readSync.apply(this, a); n += k; return k; };
+  fs.readFileSync = function (...a) { const r = readFileSync.apply(this, a); n += Buffer.byteLength(r); return r; };
+  try { return { valor: fn(), bytes: n }; } finally { fs.readSync = readSync; fs.readFileSync = readFileSync; }
+}
+const designa = (sesion, ts) => ({ name: 'relay-designation', status: 'ok', ts, sesion, rol: 'coordinadora', quien: 'el dueño', via: 'click' });
+// la vigente leyendo el registro entero desde cero, como antes: lo que tiene que dar la lectura por partes
+function vigenteDesdeCero(cw, log) { return cw.vigenteDe(cw.plegarRenglones(cw.estadoInicial(), fs.readFileSync(log, 'utf8'))); }
+function registroGrande(prefijo, renglones) {
+  const dir = tmp(prefijo);
+  const relleno = `${JSON.stringify({ ts: T(-100), name: 'atdd-commit', status: 'ok', reason: 'x'.repeat(180) })}\n`;
+  fs.writeFileSync(path.join(dir, 'gates.log'), relleno.repeat(renglones));
+  return { dir, log: path.join(dir, 'gates.log') };
+}
+
+// 🔴 Falla con: cada pregunta lee el registro entero (con 36 MB, owner-wait gastaba el 15 % del procesador y 300 MB).
+test('DesignacionVigente_RegistroQueCrece_LeeSoloLoAgregado @T-531', () => {
+  const cw = require(path.join(SCRIPTS, 'lib', 'critical-waivers.js'));
+  const { dir, log } = registroGrande('cw-crece-', 20000);
+  const d = designa('s-coord', T(-10));
+  fs.appendFileSync(log, `${JSON.stringify(d)}\n`);
+  const primera = bytesLeidos(() => cw.designacionVigente({ dir }));
+  assert.equal(primera.valor.sesion, 's-coord');
+  assert.ok(primera.bytes >= fs.statSync(log).size, 'la primera vez lee el registro entero');
+  // el dueño confirma y el registro sigue creciendo: cada pregunta lee lo agregado, no los 4 MB de antes
+  fs.appendFileSync(log, `${JSON.stringify(cw.confirmationRecord(cw.designacionVigente({ dir }), T(-5)))}\n`);
+  for (let i = 0; i < 5; i++) {
+    fs.appendFileSync(log, `${JSON.stringify({ ts: T(i), name: 'story-gate', status: 'ok' })}\n`);
+    const otra = bytesLeidos(() => cw.designacionConfirmada({ dir }));
+    assert.ok(otra.bytes < 4096, `una pregunta con el registro crecido leyó ${otra.bytes} bytes`);
+    assert.equal(otra.valor.sesion, 's-coord', 'la confirmación agregada cuenta');
+  }
+  assert.deepStrictEqual(cw.designacionVigente({ dir }), vigenteDesdeCero(cw, log));
+});
+
+// 🔴 Falla con: un renglón a medio escribir que se pliega dos veces (la designación repetida borra su confirmación).
+test('DesignacionVigente_RenglonAMedioEscribir_SePliegaUnaVez @T-531', () => {
+  const cw = require(path.join(SCRIPTS, 'lib', 'critical-waivers.js'));
+  const { dir, log } = registroGrande('cw-medio-', 10);
+  const d = designa('s-coord', T(-10));
+  fs.appendFileSync(log, `${JSON.stringify(d)}\n`);
+  const linea = JSON.stringify(cw.confirmationRecord(cw.designacionVigente({ dir }), T(-5)));
+  // la confirmación llega en dos escrituras: con la mitad todavía no confirma
+  fs.appendFileSync(log, linea.slice(0, 40));
+  assert.equal(cw.designacionConfirmada({ dir }), null);
+  fs.appendFileSync(log, `${linea.slice(40)}\n`);
+  assert.equal(cw.designacionConfirmada({ dir }).sesion, 's-coord');
+  // un renglón completo sin fin de renglón se lee, como antes, y se vuelve a leer una sola vez cuando se completa
+  fs.appendFileSync(log, JSON.stringify(designa('s-otra', T(-3))));
+  assert.equal(cw.designacionVigente({ dir }).pendiente.sesion, 's-otra');
+  fs.appendFileSync(log, '\n');
+  const v = cw.designacionVigente({ dir });
+  assert.deepStrictEqual([v.sesion, v.pendiente.sesion], ['s-coord', 's-otra']);
+  assert.deepStrictEqual(v, vigenteDesdeCero(cw, log));
+});
+
+// 🔴 Falla con: lo recordado de un registro que se reescribió (vaciado, reemplazado, cambiado más arriba) sigue valiendo.
+test('DesignacionVigente_RegistroReescrito_SeLeeEntero @T-531', () => {
+  const cw = require(path.join(SCRIPTS, 'lib', 'critical-waivers.js'));
+  const { dir, log } = registroGrande('cw-reescrito-', 50);
+  fs.appendFileSync(log, `${JSON.stringify(designa('s-vieja', T(-10)))}\n`);
+  assert.equal(cw.designacionVigente({ dir }).sesion, 's-vieja');
+  // reescrito en el mismo archivo, más largo, con otra designación más arriba
+  fs.writeFileSync(log, `${JSON.stringify(designa('s-nueva', T(-9)))}\n${fs.readFileSync(log, 'utf8').replace('s-vieja', 's-otra')}`);
+  assert.deepStrictEqual(cw.designacionVigente({ dir }), vigenteDesdeCero(cw, log));
+  assert.equal(cw.designacionVigente({ dir }).sesion, 's-otra');
+  // vaciado y escrito de nuevo, más corto
+  fs.writeFileSync(log, `${JSON.stringify(designa('s-corta', T(-8)))}\n`);
+  assert.equal(cw.designacionVigente({ dir }).sesion, 's-corta');
+  // reemplazado por otro archivo (escritura atómica)
+  fs.writeFileSync(`${log}.tmp`, `${JSON.stringify(designa('s-renombre', T(-7)))}\n`);
+  fs.renameSync(`${log}.tmp`, log);
+  assert.equal(cw.designacionVigente({ dir }).sesion, 's-renombre');
+  // borrado: nadie coordina
+  fs.rmSync(log);
+  assert.equal(cw.designacionVigente({ dir }), null);
+});
+
+// 🔴 Falla con: la pregunta de cada 2 s devuelve el estado guardado y quien lo cambia cambia el de la próxima.
+test('DesignacionVigente_LoDevueltoNoTocaLoGuardado @T-531', () => {
+  const cw = require(path.join(SCRIPTS, 'lib', 'critical-waivers.js'));
+  const { dir, log } = registroGrande('cw-copia-', 5);
+  fs.appendFileSync(log, `${JSON.stringify(designa('s-coord', T(-10)))}\n`);
+  const v = cw.designacionVigente({ dir });
+  v.sesion = 'cambiada';
+  assert.equal(cw.ultimaDesignacion({ dir }).sesion, 's-coord');
+});
+
 // 🔴 Falla con: la frase de respaldo que cambia de forma o pide el click que no usa.
 test('DesignateRelay_WithQuote_SameAsToday (T19) @story-8.207 @ac-14', () => {
   const cw = require(path.join(SCRIPTS, 'lib', 'critical-waivers.js'));
@@ -501,7 +593,7 @@ test('RuntimeWaiver_OkDelDev_FirmaSinTerminal @story-8.63 @ac-7', () => {
   const lib = require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js'));
   const firmados = lib.waivedAcs('9.91', { declHashByAc: { 1: lib.declHashFor('x', 'T1') }, repoRoot: lab.repo });
   assert.ok(firmados.has(1), 'la matriz lo cuenta');
-  const [e] = lineas(lib.repoWaiverLogPath(lab.repo));
+  const [e] = lib.repoWaiverLogs(lab.repo).flatMap(lineas);
   assert.deepEqual([e.tty, e.ok && e.ok.tipo, e.ok && e.ok.via, e.ok && e.ok.cita], [false, 'manual', 'ventana', undefined]);
   const ap = lineas(path.join(lab.runDir, 'approvals.jsonl')).find((l) => /AC 1/.test(l.que));
   assert.deepEqual([ap.tipo, ap.quien], ['manual', 'Dev de Prueba']);
@@ -514,7 +606,7 @@ test('RuntimeWaiver_OkDelDev_FirmaSinTerminal @story-8.63 @ac-7', () => {
 // `runtime-waiver` es una firma para el arnés, y le abriría al dueño el cuadro.
 const nadaFirmado = (lab) => {
   const lib = require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js'));
-  return !fs.existsSync(lib.repoWaiverLogPath(lab.repo)) && !fs.existsSync(lab.env.TYCON_WAIVER_LOG)
+  return !lib.repoWaiverLogs(lab.repo).some((f) => fs.existsSync(f)) && !fs.existsSync(lab.env.TYCON_WAIVER_LOG)
     && !lineas(path.join(lab.runDir, 'approvals.jsonl')).some((l) => /AC 1/.test(l.que));
 };
 
@@ -566,7 +658,7 @@ test('T233c CheckRuntimeWaiver_OtherAc_WouldBeRejected — un criterio que no es
 
 test('RuntimeWaiver_SinOk_Frena @story-8.63 @ac-7', () => {
   const lab = laboratorioDeCriterio([delAgente(CITA)]);
-  const log = () => fs.existsSync(require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js')).repoWaiverLogPath(lab.repo));
+  const log = () => require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js')).repoWaiverLogs(lab.repo).some((f) => fs.existsSync(f));
   // la cita ya no firma
   const r = lab.marker(['runtime-waiver', lab.story, '--acs', '1', '--approved-by', 'Dev de Prueba', '--quote', CITA]);
   assert.notEqual(r.status, 0);

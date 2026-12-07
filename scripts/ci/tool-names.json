@@ -11,6 +11,10 @@
       "reason": "copia congelada del lector que usa el freno de producción instalado con sudo; se actualiza a conciencia, no con cada cambio"
     },
     {
+      "path": "scripts/lib/env-switches.json",
+      "reason": "la lista de variables nombra la variable vieja de la herramienta de horas, la que tycon-config.js sigue leyendo (decisión 1): una variable leída tiene que estar en la lista"
+    },
+    {
       "path": "scripts/setup/hooks-list.json",
       "reason": "las rutas de antes de la mudanza a integrations/ (superseded y moved_to) están registradas en settings.json de las máquinas de hoy"
     },
@@ -53,6 +57,22 @@
     {
       "path": "guides/sitio-de-la-organizacion/capturas/como-trabaja.html",
       "reason": "captura del sitio de verdad: muestra el nombre de cada herramienta de horas porque lo lee de su manifiesto (el selector de la herramienta y los textos de sus hooks) (decisión 16)"
+    },
+    {
+      "path": "docs/charla/index.html",
+      "reason": "la charla del arnés (T-410, decisión del dueño): material para contarle el arnés a otros, no algo que el núcleo corre. Muestra la integración opcional de horas con su nombre (las herramientas que se pueden enchufar, la skill que abre y cierra los registros) como ejemplo de cómo se suma una herramienta."
+    },
+    {
+      "path": "docs/charla/index-slides.html",
+      "reason": "la charla del arnés (T-410, decisión del dueño): material para contarle el arnés a otros, no algo que el núcleo corre. Nombra la carpeta de estado de la integración de horas en el dibujo de lo que el arnés guarda en cada máquina."
+    },
+    {
+      "path": "docs/charla/mapa-del-arnes.html",
+      "reason": "la charla del arnés (T-410, decisión del dueño): material para contarle el arnés a otros, no algo que el núcleo corre. Las fichas del mapa de la integración de horas la nombran, con sus herramientas y su skill, igual que en su guía de integraciones."
+    },
+    {
+      "path": "docs/charla/guion.md",
+      "reason": "la charla del arnés (T-410, decisión del dueño): material para contarle el arnés a otros, no algo que el núcleo corre. El guion de la parte que cuenta qué define cada organización nombra, de ejemplo, dos herramientas de horas que se pueden enchufar."
     },
     {
       "path": "guides/sitio-de-la-organizacion/capturas/configuracion-avisos.html",

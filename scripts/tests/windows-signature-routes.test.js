@@ -158,26 +158,31 @@ test('T4 OwnerNext_RenglonSoloTerminal_DaLaTerminal @story-8.319 @ac-3', (t) => 
 });
 
 // `otherSession: 'no'` de otra sesión, sin delegar: sin cuadro, la pestaña destino y la terminal. La delegada sigue con
-// su cuadro (owner-window.test.js T20)
+// su cuadro (owner-window.test.js T20). Los salteos con constancia, que la sesión destino repite, llevan su cuadro (T-475)
 test('T5 OwnerNext_OtraSesionNo_DaLaPestana @story-8.319 @ac-4', (t) => {
   const toy = casaNueva(t);
   designar(toy.casa);
   sesion(toy.casa, 'ses-coord');
   sesion(toy.casa, 'ses-a');
+  // (cerrar la ejecución ya no es el ejemplo: la sesión repite su comando y lleva su cuadro, T-577)
+  const v = sl.viaQueAnda({ id: 'f-e', firma: 'escape:no-mutation', destino: 'ses-a', comando: `node ${MARKER} complete-step run-tests --no-mutation --reason r` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: () => ({ ok: false }) });
+  assert.ok(v, 'un escape de otra sesión no va por el cuadro');
+  assert.match(v.texto, /no muestres un cuadro/);
+  assert.match(v.texto, /pestaña de ses-a/);
+  assert.ok(v.texto.includes('--terminal --for-session ses-a'), v.texto);
+  // el salteo del pase adversarial lo repite ses-a: la coordinadora muestra su cuadro
   const cmd = `node ${MARKER} sign-adversarial-skip --story s --reason porque`;
   renglon(toy, { firmaId: 'adversarial-skip', comando: cmd, titulo: 'saltear el pase adversarial con constancia' });
   const r = pasar(toy);
-  assert.strictEqual(r.tipo, 'via', JSON.stringify(r));
-  assert.strictEqual(r.pregunta, undefined, 'sin cuadro');
-  assert.match(r.texto, /pestaña de ses-a/);
-  assert.ok(r.texto.includes('--terminal --for-session ses-a'), r.texto);
+  assert.strictEqual(r.tipo, 'firma', JSON.stringify(r));
+  assert.ok(r.pregunta, 'con su cuadro');
 });
 
 test('T6 OwnerNext_DelegadaSigueDelegada @story-8.319 @ac-4', (t) => {
   const toy = casaNueva(t);
-  // no con el plan: el de una historia delicada, o sin marcador que diga cuál, lo da una persona aunque el perfil lo
-  // delegue (fila 127, delegation-routing.test.js)
-  const v = sl.viaQueAnda({ id: 'f-d', firma: 'compare-waiver', destino: 'ses-a', comando: `node ${MARKER} compare-waiver --reason x` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', coord: 'ses-coord', delegacion: () => ({ ok: true }) });
+  // no con el plan ni con eximir de la comparación con main: con una historia delicada, o sin marcador que diga cuál, los
+  // da una persona aunque el perfil los delegue (fila 127 y T-542, delegation-routing.test.js)
+  const v = sl.viaQueAnda({ id: 'f-d', firma: 'pending-approval', destino: 'ses-a', comando: `node ${MARKER} approve-pending --id DEF-x --repo .` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', coord: 'ses-coord', delegacion: () => ({ ok: true }) });
   assert.strictEqual(v.delegada, true, 'lo que el perfil delega sigue delegado');
 });
 
@@ -216,7 +221,7 @@ test('T8b Renglon_YaAbierto_RecibeLaMarca @story-8.319 @ac-3 — del pase advers
 test('T9b SignFile_RutaDeRed_SinFormaDeTerminal @story-8.319 @ac-6 — del pase adversarial', () => {
   const r = ow.formasDeFirmar('ALLOW_DOD_EVIDENCE_WRITE', '\\\\servidor\\carpeta\\a.md', 'ses-a', { casa: '/Users/x' });
   assert.strictEqual(r.terminal, null, 'dos barras invertidas: bash las lee como una');
-  assert.match(r.renglones[1], /dos barras invertidas/);
+  assert.match(r.renglonTerminal, /dos barras invertidas/);
 });
 
 test('T4b OwnerNext_AdhocEnJson_LaTerminalVaPorBanderas @story-8.319 @ac-3 — del pase adversarial', () => {
@@ -245,7 +250,7 @@ test('T9 SignFile_FormaDeLaTerminal_SePega @story-8.319 @ac-6', () => {
   for (const [archivo, home] of [['/repo/a$b.md', casa], ['/repo/a%b%.md', casa], ['/repo/a.md', 'C:\\Users\\x%y'], ['/repo/a.md', '/Users/$x']]) {
     const r = ow.formasDeFirmar('ALLOW_DOD_EVIDENCE_WRITE', archivo, 'ses-a', { casa: home });
     assert.strictEqual(r.terminal, null, `${archivo} / ${home}`);
-    assert.match(r.renglones[1], /forma de la terminal no se puede/, `sin forma de la terminal: ${r.renglones[1]}`);
+    assert.match(r.renglonTerminal, /forma de la terminal no se puede/, `sin forma de la terminal: ${r.renglonTerminal}`);
   }
   // signatureCommand no cita una carpeta con %
   const { signatureCommand } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'home-command.js'));
@@ -401,4 +406,78 @@ test('T1c Freno_SignFile_ClickComoEnMac_TerminalDeEmergencia @story-8.319 @ac-1 
     assert.strictEqual(r.decision, 'deny');
     assert.match(r.texto, /corré la firma por la consola Bash de la herramienta, o con --terminal/, r.texto);
   } finally { fs.rmSync(casa, { recursive: true, force: true }); }
+});
+
+// ── T-581: el despertador de la coordinadora (owner-wait) vivo no frena la firma, en Mac, Linux y Windows ────────────
+// La coordinadora lo apagaba antes de cada constancia y una sesión trabada quedaba sin aviso. owner-wait sólo lee y
+// escribe sus tres archivos de la coordinación, que la firma no lee. El cuidador de pedidos (pr-keeper) encola y trae
+// main: sigue frenando, y la negativa lo nombra.
+const COORD_REAL = fs.realpathSync(path.join(RAIZ, 'scripts', 'tools', 'coordination.js'));
+const fondoMac = (casa, cmd) => ({ pid: 500, ppid: 100, comando: `/bin/zsh -c source ${casa}/.claude/shell-snapshots/snapshot-zsh-1793030721191-z5n7vi.sh 2>/dev/null || true`
+  + ' && setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL 2>/dev/null || true'
+  + ` && eval '${cmd.replace(/'/g, `'"'"'`)}' && pwd -P >| /tmp/claude-b725-cwd` });
+const WG = 'C:\\Program Files\\Git\\bin\\bash.exe';
+const WCASA = 'C:\\Users\\x';
+const WCOORD = `${WCASA}\\.tycon\\harness\\scripts\\tools\\coordination.js`;
+const msys = (c) => String(c).replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`).replace(/\\/g, '/');
+const citaW = (s) => `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+const fondoWin = (cmd) => ({ pid: 500, ppid: 100, ejecutable: WG, comando: `"${WG}" -c ${citaW(`source ${msys(WCASA)}/.claude/shell-snapshots/snapshot-bash-1793-ab12.sh 2>/dev/null || true && export TEMP='${WCASA}\\AppData\\Local\\Temp' TMP='${WCASA}\\AppData\\Local\\Temp' && shopt -u extglob 2>/dev/null || true && eval '${cmd.replace(/'/g, `'"'"'`)}' && pwd -P >| ${msys(WCASA)}/AppData/Local/Temp/claude-0ab1-cwd`)}` });
+const enWin = { casa: WCASA, plataforma: 'win32', real: (r) => r, propio: WCOORD };
+
+test('T21 OwnerWait_DeFondo_NoFrena_EnSusFormas — @T-581', (t) => {
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'ow-581-'));
+  t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
+  // Mac y Linux: la ruta entera, entre comillas o no, y con `~/` desde la carpeta personal
+  const enCasa = path.join(casa, 'h', 'coordination.js');
+  fs.mkdirSync(path.dirname(enCasa), { recursive: true });
+  fs.symlinkSync(COORD_REAL, enCasa);
+  for (const cmd of [`node "${COORD_REAL}" owner-wait`, `node ${COORD_REAL} owner-wait`, 'node ~/h/coordination.js owner-wait']) {
+    assert.deepStrictEqual(ow.consolaQueFrena(fondoMac(casa, cmd), { casa, plataforma: 'darwin' }).frena, false, cmd);
+  }
+  // otra copia, otra palabra, un fin de línea adentro o el cuidador de pedidos: frenan
+  for (const cmd of ['node /otra/copia/coordination.js owner-wait', `node ${COORD_REAL} owner-wait --x`, `node ${COORD_REAL} owner-wait\r`,
+    `node ${COORD_REAL} owner-wait > /tmp/x`, `node "${path.join(RAIZ, 'scripts', 'tools', 'pr-keeper.js')}" run`, 'sleep 100']) {
+    assert.strictEqual(ow.consolaQueFrena(fondoMac(casa, cmd), { casa, plataforma: 'darwin' }).frena, true, JSON.stringify(cmd));
+  }
+  assert.strictEqual(ow.esCuidador(`node "${path.join(RAIZ, 'scripts', 'tools', 'pr-keeper.js')}" run`), true);
+});
+
+test('T22 OwnerWait_DeFondo_Windows_BarrasUnidadYGitBash — @T-581', () => {
+  // Windows: la consola Bash de Git medida, con la ruta con barra invertida entre comillas, con `/`, al estilo `/c/…`,
+  // con `~/` y con node.exe
+  for (const cmd of [`node "${WCOORD}" owner-wait`, 'node C:/Users/x/.tycon/harness/scripts/tools/coordination.js owner-wait',
+    'node.exe /c/Users/x/.tycon/harness/scripts/tools/coordination.js owner-wait', 'node ~/.tycon/harness/scripts/tools/coordination.js owner-wait',
+    'node c:/users/X/.tycon/harness/scripts/tools/coordination.js owner-wait']) {
+    assert.strictEqual(ow.consolaQueFrena(fondoWin(cmd), enWin).frena, false, cmd);
+  }
+  // sin comillas Git Bash se come las barras invertidas; otra unidad; un CR adentro; una PowerShell, que no dice qué corre
+  for (const cmd of [`node ${WCOORD} owner-wait`, 'node D:/otra/coordination.js owner-wait', 'node /c/Users/x/.tycon/harness/scripts/tools/coordination.js owner-wait\r', 'sleep 100']) {
+    assert.strictEqual(ow.consolaQueFrena(fondoWin(cmd), enWin).frena, true, JSON.stringify(cmd));
+  }
+  const ps = { pid: 501, ppid: 100, ejecutable: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', comando: 'powershell.exe -NoProfile' };
+  assert.strictEqual(ow.consolaQueFrena(ps, enWin).frena, true, 'una PowerShell frena');
+  // el vigilante de sólo lectura de un pedido, también en Windows
+  assert.strictEqual(ow.consolaQueFrena(fondoWin('node C:/Users/x/.tycon/harness/scripts/tools/coordination.js pr-wait --repo acme/arnes --number 7'), enWin).frena, false);
+});
+
+// T-577: el cierre de una ejecución escrito con rutas de Windows (entre comillas, con barras o al estilo de Git Bash) se
+// reconoce a la vista, igual que en Mac. En Windows el escape sigue sólo por la terminal de la persona: no se muestra un
+// cuadro en la pestaña de la sesión, que es lo que pasaba en Mac
+test('T20 CerrarLaEjecucion_RutasDeWindows — @T-577', (t) => {
+  const W = 'C:\\Users\\x\\.tycon\\harness\\skills\\tycon-pipeline\\scripts\\marker.js';
+  for (const cmd of [`node '${W}' clear`, 'node "C:/Users/x/.tycon/harness/skills/tycon-pipeline/scripts/marker.js" update-story-status specs/story-1.md done', 'node /c/Users/x/.tycon/harness/skills/tycon-pipeline/scripts/marker.js clear-session ses-a']) {
+    assert.strictEqual(ow.cierreALaVista(cmd), true, cmd);
+  }
+  // sin comillas, Git Bash se come las barras invertidas: no es la ruta que se ve, y no se reconoce
+  assert.strictEqual(ow.cierreALaVista(`node ${W} clear`), false);
+  const toy = casaNueva(t);
+  designar(toy.casa);
+  sesion(toy.casa, 'ses-coord');
+  sesion(toy.casa, 'ses-a');
+  for (const tool of ['Bash', 'PowerShell']) {
+    const r = ow.decidir({ plataforma: 'win32', evento: evento(`node '${W}' clear`, { tool_name: tool }), escapes: ['escape:cerrar-la-ejecucion'], casa: toy.casa, ahora: AHORA, gitBash: CON_GIT, lista: { arnes: toy.arnes, env: toy.env } });
+    assert.strictEqual(r.decision, 'deny', `${tool}: ${r.texto}`);
+    assert.match(r.texto, tool === 'Bash' ? /en Windows un escape no se aprueba en la pestaña/ : /consola PowerShell.*terminal/, `${tool}: ${r.texto}`);
+    assert.doesNotMatch(r.texto, /mostrale AskUserQuestion/, `${tool}: sin cuadro en la pestaña`);
+  }
 });

@@ -310,6 +310,7 @@ function insistir(event, { stateDir, home = require('os').homedir(), env = proce
       ...siguen.map((f) => `⛔ falta validar ${f}: corré el validador de historias (tycon-story-validator) sobre ese archivo y, si pasa, pasala a ready-for-dev.`),
       verified ? '   No digas que la historia quedó creada y verificada: está en borrador y no está verificada hasta que corra el validador.' : '',
       `   (vuelta ${Math.max(...siguen.map((f) => stories[f].intentos))} de ${INSIST_MAX})`,
+      '   Cómo seguir: corré el validador de historias sobre ese archivo antes de cerrar.',
     ].filter(Boolean).join('\n'),
     aviso,
   };

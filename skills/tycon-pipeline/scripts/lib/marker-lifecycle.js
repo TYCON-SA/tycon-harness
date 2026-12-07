@@ -16,6 +16,18 @@ const {
   resolveStoryPath, sinFirmaNoSeEscribe, syncSessionState, writeMarker,
 } = require('./marker-shared.js');
 
+/**
+ * «Corrió con» de esta máquina, ahora (scripts/lib/ran-with.js). Nunca tira: sin la pieza (un laboratorio que copia
+ * carpetas sueltas, una máquina atrasada) queda «no_medido» con el motivo, y el marcador se escribe igual.
+ */
+function corrioCon() {
+  try {
+    return require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'ran-with.js')).capture();
+  } catch (e) {
+    return { estado: 'no_medido', motivo: `no pude anotar con qué corrió (${(e && (e.code || e.message)) || e})`, at: nowIso() };
+  }
+}
+
 function clearMarker() {
   sinFirmaNoSeEscribe();
   const own = markerFilePath(estado.SID);
@@ -199,6 +211,8 @@ function cmdSet(payloadJson) {
       pr,
       // las sesiones que pasaron son de la corrida: heredadas, la ficha de la nueva nombraría sesiones de la anterior
       sesiones,
+      // con qué versión y configuración nació la corrida: heredado, la nueva diría que corrió con lo de la anterior
+      ranWith,
       ...carryOver
     } = existing;
     console.error(
@@ -328,6 +342,9 @@ function cmdSet(payloadJson) {
     sprint: nn(payload.sprint, nn(at(existing, 'sprint'), null)),
     sessionId: estado.SID,
     startedAt: at(existing, 'startedAt') || nowIso(),
+    // «Corrió con»: la versión del arnés y la configuración con que nació la corrida. Como el arranque, gana la
+    // existente: retomar la misma story no la vuelve a anotar.
+    ranWith: at(existing, 'ranWith') || corrioCon(),
     lastTouch: nowIso(),
     // el esquema lo trae `pipeline.js start` (2: pasos por nombre); un marcador viejo sigue sin él hasta terminar
     ...(payload.stepScheme !== undefined ? { stepScheme: payload.stepScheme } : {}),
@@ -877,6 +894,8 @@ function decirRenglonesDelCierre(marker, dump, runDir) {
     fin = RL.final({ dump, runDir: runDir || marker.runDir, stateDir: STATE_DIR });
     for (const l of ls) process.stderr.write(`[corrida] ${l.text}\n`);
     process.stderr.write(`[corrida] ${fin}\n`);
+    // la última versión del comentario vivo, con el renglón final (T-521): de fondo, nunca frena el cierre
+    try { require('./status-comment-writer.js').launch({ marker, final: fin, measure: true }); } catch (_) { /* no frena */ }
   } catch (e) {
     process.stderr.write(`[corrida] no pude armar los renglones de la corrida (${e.message})\n`);
     return;
@@ -1094,14 +1113,7 @@ function lanzarEsperaDeCompilacion(marker) {
   for (const x of p.problemas) process.stderr.write(`[marker] ${x}\n`);
   if (!p.pedidos.length) return null;
   try {
-    const dir = path.join(STATE_DIR, 'pr-build-wait');
-    fs.mkdirSync(dir, { recursive: true });
-    const archivo = path.join(dir, `${estado.SID}-${Date.now()}.json`);
-    fs.writeFileSync(archivo, JSON.stringify({ session: estado.SID, storyId: String(marker.storyId), pedidos: p.pedidos }), 'utf8');
-    const hijo = require('child_process').spawn(process.execPath, [path.join(SCRIPTS_DIR, 'lib', 'pr-build-wait.js'), '--file', archivo], {
-      detached: true, stdio: 'ignore', windowsHide: true, env: process.env,
-    });
-    hijo.unref();
+    require('./ci-red-lane.js').lanzarDeFondo({ stateDir: STATE_DIR, session: estado.SID, lista: { session: estado.SID, storyId: String(marker.storyId), pedidos: p.pedidos }, modo: '--file' });
     return p.pedidos;
   } catch (e) {
     process.stderr.write(`[marker] no pude lanzar la espera de la compilación (${e.message}): los pedidos NO están listos hasta ver su compilación en verde\n`);
@@ -1243,6 +1255,8 @@ function cmdClear(rest = []) {
       // Las firmas de la corrida, del registro común: las de sus sesiones entre el arranque y este cierre. Que falle no
       // frena el archivo: queda `no_medido` con su motivo.
       dump.firmas = firmasDelVolcado(dump);
+      // T-520: requisito, plan y revisores para el sitio (nunca lanza)
+      dump.historia = require('./story-trail.js').historiaDelVolcado(marker);
       const safeStory = String(marker.storyId).replace(/[^\w.-]/g, '_');
       const ts = nowIso().replace(/[:.]/g, '').slice(0, 15);
       // 1) Historia global (sobrevive aunque el repo no exista).

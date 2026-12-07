@@ -220,6 +220,10 @@ La huella de una máquina la da `node scripts/lib/machine-id.js`. El archivo lle
 El repo que lo suma sube en el mismo commit `requires.harness` de `team-layer.json` a esta versión del arnés; si no, una
 máquina con una versión anterior rechaza la capa entera.
 
+**Para liberarla a todo el equipo**, la lista de máquinas pasa a ser `"all"`: `{ "version": "7.1.0", "machines": "all" }`.
+Cada máquina activa la 7 en su próxima actualización, sin anotar su huella. Un arnés anterior no conoce `"all"`: el
+mismo commit sube `requires.harness` a la primera versión que lo entiende. Volver atrás es volver a la lista.
+
 **La máquina no lo pisa.** Sólo cuenta el archivo de la capa del equipo: ni la configuración de la máquina, ni una
 variable, ni un archivo en la casa de la persona meten una máquina en el piloto. Si la máquina pudiera decirlo, el agente
 se metería solo. **Sin el archivo, el interruptor está apagado** y todas las máquinas quedan con la 6. Un archivo roto
@@ -310,15 +314,20 @@ arregle el problema, lo rehace.
 
 ---
 
-## Qué falta medir: los planes sin BMAD
+## Lo medido: los planes sin BMAD
 
-Dejar de pasar los planes por BMAD puede bajar su calidad, y la revisión automática sólo corre sobre el plan de una
-corrida abierta. Por eso se mide en las **tres primeras corridas reales** con el plan escrito por el orquestador: el primer
-veredicto de la revisión de cada una.
+Dejar de pasar los planes por BMAD podía bajar su calidad. Se midió el primer veredicto de la revisión automática del
+plan en cada corrida, antes y después del cambio, en el registro de una máquina del equipo (los renglones `plan-review`
+de `gates.log`, agrupados por corrida):
 
-La base son los 149 resultados guardados en una máquina del equipo el 18/11: 22 rechazados (15 %), 126 aprobados y
-1 sin veredicto. Con **2 o más rechazos de 3**, el caso vuelve al dueño con los hallazgos. Tres planes son una muestra
-chica: sirven para ver un problema grande, no para afirmar que la calidad es igual.
+| | Antes del cambio | Después (hasta el 4/12) |
+|---|---|---|
+| Corridas medidas | 143 corridas | 22 corridas |
+| Primer veredicto «rechazado» | 52 % | 45 % |
+
+No hay empeoramiento, y la medición se cerró el 4/12. La primera regla comparaba el primer veredicto de tres corridas
+contra una base de 149 resultados (15 % rechazados) que guardaba el último veredicto de cada sesión, después de corregir
+el plan: no eran comparables. Para volver a medir, se compara primer veredicto contra primer veredicto.
 
 ---
 

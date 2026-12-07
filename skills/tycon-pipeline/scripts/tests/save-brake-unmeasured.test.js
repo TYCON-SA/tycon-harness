@@ -258,7 +258,10 @@ test('Cierre_SinPoderMedirElDiffEntero_NoGuarda', (t) => {
   const h = home(t);
   const a = repoConOrigin(t);
   abrir(h, preparada(a));
-  assert.strictEqual(gancho(h, 'git commit -m x', { cwd: a }).status, 0, 'con la medida sana, el commit de la corrida pasa');
+  // con las líneas de rastro de la ejecución (T-518): sin ellas, el commit de una corrida frena por eso
+  const CT = require(path.join(SCRIPTS, 'lib', 'commit-trailers.js'));
+  const rastro = CT.trailerOptions(CT.expectedFor({ repo: CT.gitTop(a), sessionId: SID, stateDir: estado(h), env: {} }).trailers);
+  assert.strictEqual(gancho(h, `git commit -m x ${rastro}`, { cwd: a }).status, 0, 'con la medida sana, el commit de la corrida pasa');
   const p = path.join(tmp(t, 'cierre-roto-'), 'cierre-roto.js');
   fs.writeFileSync(p, `require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'batch-scope.js'))}).frenoDelCierre = () => { throw new Error('medida rota de prueba'); };\n`);
   const r = gancho(h, 'git commit -m x', { cwd: a, preload: p });

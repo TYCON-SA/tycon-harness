@@ -46,6 +46,8 @@
  *   marker.js append-file <abs-path>  → agrega path a filesTouched (dedup)
  *   marker.js clear        → borra el marker de esta sesión
  *   marker.js is-active    → exit 0 si esta sesión tiene marker, 1 si no
+ *   marker.js reanchor-base → la base de la ejecución pasa a la bifurcación con la rama principal, sólo hacia adelante
+ *                            (lo que trajo main deja de contar como tocado; T-545)
  *
  * Antes de pedir la firma de un criterio imposible de probar en vivo:
  *   marker.js check-runtime-waiver <spec> [--acs n,m] → si la firma de runtime-waiver pasaría, sin firmar
@@ -73,6 +75,10 @@
  *                                                  Con una story abierta sólo anota `doing --waiting-for "<qué espera>"`.
  *   marker.js conditions "<texto>"              → anota en la ejecución las condiciones que puso el dev al pedirla
  *                                                  (o «ninguna»): `next` las pide antes de cada punto de control
+ *   marker.js order "<texto>"                   → anota una orden del dueño a mitad de ejecución, en el turno en que
+ *                                                  llega (tope: 4000 caracteres, 50 órdenes)
+ *   marker.js cut                               → corta la sesión en un punto de control, si `next` lo ofrece
+ *                                                  (pipeline.cut_session): la sesión nueva la retoma con adopt-session
  *   marker.js adopt-session <sessionId>         → ADOPTA el marker completo de otra
  *                                                  sesión (resume cross-session sin pérdida:
  *                                                  filesTouched/iterations/checks/dodRuntimeChecked
@@ -197,6 +203,8 @@ const cmdWaitingOnMain = (...a) => parte(() => require('./lib/marker-lifecycle.j
 const cmdAdoptSession = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdAdoptSession(...a);
 const cmdClearSession = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdClearSession(...a);
 const cmdConditions = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdConditions(...a);
+const cmdOrder = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdOrder(...a);
+const cmdCut = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdCut(...a);
 const cmdDoing = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdDoing(...a);
 const cmdFindByStory = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdFindByStory(...a);
 const cmdListAll = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdListAll(...a);
@@ -229,6 +237,7 @@ const cmdRethink = (...a) => parte(() => require('./lib/marker-steps.js'), 'mark
 const cmdSetBatch = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetBatch(...a);
 const cmdSetModels = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetModels(...a);
 const cmdSetSize = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetSize(...a);
+const cmdReanchorBase = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdReanchorBase(...a);
 const cmdSnapshotIter = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSnapshotIter(...a);
 const cmdStartStep = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdStartStep(...a);
 const cmdStorySkillBypass = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdStorySkillBypass(...a);
@@ -334,6 +343,9 @@ switch (cmd) {
   case 'set-size':
     cmdSetSize(process.argv.slice(3));
     break;
+  case 'reanchor-base':
+    cmdReanchorBase();
+    break;
   case 'set-models':
     cmdSetModels(process.argv.slice(3));
     break;
@@ -427,6 +439,12 @@ switch (cmd) {
     break;
   case 'conditions':
     cmdConditions(process.argv.slice(3));
+    break;
+  case 'order':
+    cmdOrder(process.argv.slice(3));
+    break;
+  case 'cut':
+    cmdCut();
     break;
   case 'waiting-on-main':
     cmdWaitingOnMain(process.argv.slice(3));

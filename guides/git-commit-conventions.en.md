@@ -1,8 +1,8 @@
-# Git Commit Conventions — TYCON guide
+# Git Commit Conventions — harness guide
 
 In Spanish: [git-commit-conventions.md](git-commit-conventions.md).
 
-A single guide for commits, merges and pushes in every TYCON repo (FRESNO, Ebano, Totora, Pacara and the platform forms repo). It brings together the rules scattered across each repo's `CLAUDE.md`.
+A single guide for commits, merges and pushes in every repo of the team. It brings together the rules scattered across each repo's `CLAUDE.md`.
 
 ---
 
@@ -14,11 +14,15 @@ request); the hook records it in `gates.log`. Opening or merging a pull request,
 `master`, `dev`, `release/*`), asks in the permission window, with the run's evidence, and stops if the pull request is
 not prepared or if the code changed since then.
 
-**Outside of that, UNDER NO CIRCUMSTANCES run `git commit` or `git push` without the user's explicit consent.**
+**Outside a run, every `git push` asks in the permission window, and the commit is made when the person asks for it.**
 
-- NEVER run `git commit` automatically when the implementation is done.
-- NEVER run `git push` unless the user asks for it in those words.
-- "Implement story X" / "fix bug Y" / "add feature Z" does **NOT** mean commit. It means leaving the modified files and waiting for review.
+- In a run, the agent commits and pushes its working branch on its own. Outside a run, the recommendation is not to
+  commit on your own when the implementation is done: the local commit stays on the machine and nothing stops it.
+- In a run, a push to a shared branch still goes through the permission window. Outside a run and a fast lane, every
+  `git push` asks in the permission window: what leaves the machine leaves with the person's yes. The save brake does it
+  (`skills/tycon-pipeline/scripts/lib/save-brake.js`, called by `on-pre-commit.js`); a test push (`--dry-run`) does not
+  ask. In a tab that does not ask for permissions the window would approve itself: the brake says so on screen and pushes.
+- Outside a run, "fix bug Y" / "add feature Z" does **NOT** mean commit: it means leaving the modified files and waiting for review. "Implement story X" starts a run, and there the rule above applies.
 - The user asks explicitly with phrases like: "commit it", "make a commit", "take it to main", "push it", "merge to main". Without those words (or clear equivalents), the git history is not touched.
 - If you are not sure whether a commit is expected, **ask first**. An unrequested commit costs more to revert than a "do you want me to commit?" costs to answer.
 
@@ -61,8 +65,11 @@ In repos whose pipeline publishes commit messages as release notes, the messages
 
 ### Rules
 
-- **NEVER** generic messages: `"fix"`, `"update"`, `"sync"`, `"trigger rebuild"`, `"wip"`, `"changes"`, `"merge"`.
-- **ALWAYS** lead with **WHAT** changed and **WHY**. The how is already in the diff.
+- **NEVER** generic messages: `"fix"`, `"update"`, `"sync"`, `"trigger rebuild"`, `"wip"`, `"changes"`, `"merge"`. A
+  commit whose whole message is one of those words is not created: the commit brake stops it
+  (`skills/tycon-pipeline/scripts/on-pre-commit.js`), for a message written with `-m`. One of those words inside a
+  message that says something more passes.
+- Recommendation: start the message with **what** changed and **why**. The how is already in the diff.
 - Even if the hook rejects, even if there is a merge conflict, even if you are in a hurry — **take 5 seconds** to write something descriptive. The message stays in the release note forever.
 - If the commit only exists to re-trigger a pipeline, say so explicitly and describe what is expected: `chore(ci): re-trigger deploy pipeline tras fix de secret en Azure Vault`.
 
@@ -81,11 +88,12 @@ BIEN: chore(ci): re-trigger pipeline tras rotación del permiso de la CI en Key 
 
 ---
 
-## Rebuild before commit — NEVER commit code that does not compile
+## Rebuild before commit — do not commit code that does not compile
 
-**Mandatory rule: Modify → Build → Test → Commit.** In that order, always.
+Inside a run, the test gate builds what it tests before the commit. Outside a run it is a recommendation, with no
+check: modify → build → test → commit, in that order.
 
-### .NET backends (FRESNO, Ebano, Totora, Pacara)
+### .NET backends
 
 ```bash
 dotnet build                        # 0 errores obligatorio
@@ -94,7 +102,7 @@ dotnet test --filter "<TestScope>"  # tests de la feature (scoped)
 # cuando el dev la pide o al cierre del Step 4 del pipeline. Ver test-execution-discipline.md.
 ```
 
-### Angular/TS frontends (calden-tablero, FRESNOBZExtForms)
+### Angular/TS frontends
 
 ```bash
 npm run type-check                  # obligatorio antes de push a main
@@ -102,7 +110,7 @@ npm run build:dev                   # verificar que el bundle se genera
 # Si pasa → commit. Si falla → arreglar antes de commitear.
 ```
 
-### Hard rule
+### If it fails
 
 - If `build` fails → **DO NOT commit** — fix it first.
 - If tests fail → **DO NOT commit** — fix them or exclude them with an explicit justification.
@@ -239,7 +247,7 @@ the branch being brought in already went through its own pull request. What was 
 
 ### Destructive operations
 
-- `git push --force` to `main` or `master` → **never**, no exceptions. To `dev` or a feature branch only with the user's explicit consent.
+- `git push --force` to `main` or `master` → **never**, no exceptions (`scripts/hooks/safety-guard-pre.sh` blocks it). To `dev` or a feature branch only with the user's explicit consent.
 - `git reset --hard` over unpushed changes → ask first, it can destroy work.
 - Bulk `git checkout .` / `git restore .` → same rule.
 - `git branch -D` → ask first.
@@ -252,7 +260,7 @@ the branch being brought in already went through its own pull request. What was 
 
 ### Git config
 
-- **NEVER** `git config --global` without an explicit request. Do not touch the user's `user.email`, `user.name`, signing keys or aliases.
+- **NEVER** `git config --global` without an explicit request. Do not touch the user's `user.email`, `user.name`, signing keys or aliases. Changing the global configuration is approved by the person in the permission window, never by delegation: GIT-C9 stops it (`scripts/hooks/safety-guard-pre.sh`). Reading it, or changing a repo's own configuration without `--global`, passes.
 
 ---
 
@@ -262,7 +270,7 @@ Some team repos have, **permanently and on purpose**, a working
 tree with dozens of modified / untracked files that are **NOT committed**. They are
 local artifacts (installer output, auto-generated skills, caches). The commit is
 ALWAYS **selective**: `git add` of the specific files you touched, never
-`git add -A` / `git add .`.
+`git add -A` / `git add .`. In `~/.claude/agent-skills`, `scripts/hooks/safety-guard-pre.sh` blocks it (GIT-C4).
 
 ### The skills clone on a machine in transition (`~/.claude/agent-skills` as a real folder)
 

@@ -42,7 +42,11 @@ const DE_LA_STORY = ['plan-approval', 'extra-round', 'refresh-after-main', 'cont
   // mergear salteando la cola y la CI de main (regla GIT-C5)
   'escape:merge-bypass',
   // encolar o mergear un pedido de alguien de afuera del equipo (regla GIT-C7)
-  'escape:external-pr'];
+  'escape:external-pr',
+  // cambiar a dónde apunta origin (regla GIT-C8, T-546)
+  'escape:origin-change',
+  // cambiar la configuración global de git (regla GIT-C9, censo de reglas sin control, recomendación 5)
+  'escape:global-git-config'];
 
 const OTRA_SESION = { yes: 'sí', no: 'no, en la pestaña de esa sesión', pending: 'todavía sin comando' };
 
@@ -248,6 +252,8 @@ const TABLA_DE_NIVELES = [
   ['control-change', 3, ['mant']], ['escape:TYCON_SAFETY_OFF', 3, ['dev', 'mant']], ['escape:TYCON_PROD_LINT', 3, ['dev', 'mant']],
   ['escape:TYCON_NEW_NAMES', 3, ['mant']], ['emergency', 3, ['dev', 'mant']], ['escape:merge-bypass', 3, ['dev', 'mant']],
   ['escape:external-pr', 3, ['dev', 'mant']],
+  ['escape:origin-change', 3, ['dev', 'mant']],
+  ['escape:global-git-config', 3, ['dev', 'mant']],
 ];
 
 // Lo que cubre cada firma de hoy que no es su propio id de la tabla: las tres que se parten y los siete escapes que se
@@ -272,7 +278,7 @@ test('niveles T1 Catalogo_TablaDeNiveles', () => {
   const cat = require(CATALOGO);
   assert.deepStrictEqual(cat.LEVELS.map((l) => [l.id, l.level, [...l.profiles]]), TABLA_DE_NIVELES);
   const cuenta = [1, 2, 3].map((n) => cat.LEVELS.filter((l) => l.level === n).length);
-  assert.deepStrictEqual(cuenta, [9, 29, 7], '9 de rutina (con compare-waiver, lost-run:particion y adhoc-lane:ci-rojo), 29 de excepción (con extra-round, write-after-release, adhoc-lane:guardado-ajeno, autonomy-resume, red-control-test-edit, atdd-skip, review-skip y escape:advisors_exempt), 7 irreversibles (con external-pr)');
+  assert.deepStrictEqual(cuenta, [9, 29, 9], '9 de rutina (con compare-waiver, lost-run:particion y adhoc-lane:ci-rojo), 29 de excepción (con extra-round, write-after-release, adhoc-lane:guardado-ajeno, autonomy-resume, red-control-test-edit, atdd-skip, review-skip y escape:advisors_exempt), 9 irreversibles (con external-pr, origin-change y global-git-config)');
   for (const l of cat.LEVELS) assert.ok(typeof l.approves === 'string' && l.approves.trim(), `${l.id}: falta qué aprueba`);
 });
 

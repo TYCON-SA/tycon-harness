@@ -37,8 +37,11 @@ núcleo no reciben notas, porque no corren con el pedido que arma el pipeline: e
 
 **El revisor** es un `.md` con frontmatter (`name`, `tools`, `model`, `description`) y un catálogo de reglas. Cada regla
 tiene un ID con el prefijo del revisor (`FASTAPI-C1` es crítica, `FASTAPI-W1` es un aviso), y cada hallazgo sale como
-`- [FASTAPI-C1] archivo:línea …`. Copiá uno de los dos del ejemplo y cambiale el nombre, el prefijo y las reglas. Dos
-paquetes no pueden declarar el mismo agente.
+`- [FASTAPI-C1] archivo:línea …`. Su respuesta termina siempre con el renglón de veredicto
+(`Veredicto: hallazgos (FASTAPI-C1, FASTAPI-C1) · bloquea: sí`, o `Veredicto: limpio`), con la regla una vez por
+hallazgo: lo lee el arnés, y sin ese renglón el reporte queda como no leído y la historia no cierra. Copiá uno de los dos
+del ejemplo, que ya lo piden, y cambiale el nombre, el prefijo y las reglas. Dos paquetes no pueden declarar el mismo
+agente.
 
 **Las instrucciones de un revisor viven en su paquete**: en `packs/<paquete>/agents/<revisor>.md`, o en la carpeta que
 declare `agents` en el `pack.json`. Uno que sólo está en `agents/` de la raíz del perfil es un problema, y el pipeline lo
@@ -63,6 +66,23 @@ palabra se reemplazan por la carpeta del arnés y la del repo, y también van en
 archivo con ese nombre. `timeoutSeconds` (opcional, de 1 a 600; 120 por defecto). Un repo suma los suyos en
 `.tycon/ci-local-checks.json` (`{ "checks": [...] }`), y apaga los del paquete con `"fromPacks": false`; ese archivo se
 lee de lo commiteado. Un control mal escrito, o que no termina, frena con «no medido»: no es verde.
+
+**Las señales del freno de datos.** Un paquete de tecnología declara en `shortPathSignals` cómo se ve en su stack que un
+cambio toca quién ve qué dato o de dónde sale. Cada señal fuerte lleva el `pattern` que busca en cada renglón agregado o
+borrado, los archivos que mira (`files`), los que no (`exclude`, las pruebas) y lo que dice (`says`). Entre todas tienen
+que cubrir las terminaciones de tu stack: un archivo de un lenguaje que lee o filtra datos que ninguna señal fuerte
+cubre frena como «no medido», y una señal sin `files` cubre todas. Sumá también `migracion-destructiva`, igual a la de
+`packs/go/pack.json`, que frena una migración que borra datos y no cubre ninguna terminación. Los patrones se compilan
+distinguiendo mayúsculas: una palabra de SQL va con sus dos letras por posición (`[Ww][Hh][Ee][Rr][Ee]`). Una señal rota
+avisa y no cuenta. Cada señal se prueba con un renglón que la dispara y uno parecido que no; el ejemplo
+`examples/packs/svelte-fastapi` trae las de un front en Svelte y un back en FastAPI.
+
+```json
+"shortPathSignals": [
+  { "id": "usuario-actual", "strength": "strong", "files": ["**/*.py"], "exclude": ["**/tests/**", "**/test_*.py"],
+    "pattern": "\\bDepends\\(\\s*get_current_\\w+", "says": "la dependencia del usuario actual en un endpoint" }
+]
+```
 
 ## Cuándo corre un revisor
 

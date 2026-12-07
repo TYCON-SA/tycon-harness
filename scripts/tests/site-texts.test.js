@@ -416,14 +416,14 @@ test('2.57 · Textos_ElCatalogoEnElIdiomaDeLaPagina @story-2.57 @ac-4', async ()
   // en inglés: el título, el detalle y dónde se cambia, con la frase del interruptor en inglés
   for (const x of [guarda.en.title, guarda.en.does, frenos.en.title, frenos.en.does]) assert.ok(en.textos.includes(x), `en inglés falta «${x}»`);
   // el freno de dos sesiones lo enciende la organización desde «Frenos y medidores»: la frase dice dónde, en inglés
-  const donde = T.t('en', 'pantalla.vieneApagado') + T.t('en', 'pantalla.seCambiaEnConfiguracion') + T.t('en', 'pantalla.comoTrabajaClaude') + ' → ' + T.t('en', 'pantalla.interruptoresTitulo') + '.';
-  assert.strictEqual(donde, 'Off by default. Change it in Configuration → How the agent works → Brakes and meters.', 'la frase se lee entera en inglés');
+  const donde = T.t('en', 'pantalla.vieneApagado') + T.t('en', 'pantalla.seCambiaEnConfiguracion') + T.t('en', 'pantalla.reglasDeMerge') + ' → ' + T.t('en', 'pantalla.interruptoresTitulo') + '.';
+  assert.strictEqual(donde, 'Off by default. Change it in Configuration → Merge rules → Brakes and meters.', 'la frase se lee entera en inglés');
   assert.ok(en.textos.some((t) => t.startsWith(donde)), `en inglés: «${donde}» (${en.textos.filter((t) => t.includes('Brakes and meters')).join(' | ')})`);
   for (const x of [guarda.title, guarda.does, frenos.title, guarda.switch]) assert.ok(!en.textos.some((t) => t.includes(x)), `en inglés sale el castellano «${x}»`);
   // en castellano: lo mismo, en castellano
   const es = await configuracionAcme('es');
   for (const x of [guarda.title, guarda.does, frenos.title]) assert.ok(es.textos.includes(x), `en castellano falta «${x}»`);
-  assert.ok(es.textos.some((t) => t.startsWith('Viene apagado. Se cambia en Configuración → Cómo trabaja el agente → Frenos y medidores.')), 'en castellano, dónde se cambia');
+  assert.ok(es.textos.some((t) => t.startsWith('Viene apagado. Se cambia en Configuración → Reglas de merge → Frenos y medidores.')), 'en castellano, dónde se cambia');
   assert.ok(!es.textos.includes(guarda.en.title), 'en castellano no sale el inglés');
   // una pieza sin su inglés, con la página en inglés: sale en castellano (decisión 7), no vacía
   const api = JSON.parse(JSON.stringify(en.api));
@@ -452,12 +452,12 @@ test('2.57 · Textos_TodasLasSeccionesDeConfiguracionEnIngles @story-2.57 @ac-6 
   assert.match(TX.t('en', 'pantalla.deN'), /^out of $/);
   assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'org-config.js'), 'utf8'), /T\('pantalla\.deN'\) \+ \(ex\.versiones \|\| \[\]\)\.length \+ T\('pantalla\.queInforman'\)/);
   const { textos, ids, api } = await configuracionAcme('en');
-  // la pantalla dibujó cada sección que mandó el servidor, en sus cinco pestañas
+  // la pantalla dibujó cada sección que mandó el servidor, en sus siete pestañas por tema
   const secciones = api.secciones.map((s) => s.id);
   assert.ok(secciones.length >= 20, `las secciones de Configuración (${secciones.length})`);
   const faltan = secciones.filter((id) => !ids.includes(`seccion-${id}`));
   assert.deepStrictEqual(faltan, [], 'secciones que la pantalla no dibujó');
-  for (const p of ['personas', 'repos', 'avisos', 'claude', 'instalacion']) assert.ok(ids.includes(`pestana-${p}`), `la pestaña ${p}`);
+  for (const p of ['quien', 'repos', 'modelos', 'merge', 'credenciales', 'avisos', 'instalacion']) assert.ok(ids.includes(`pestana-${p}`), `la pestaña ${p}`);
   // y ninguna trae castellano: ni sus títulos, ni sus ayudas, ni el catálogo de lo que instala el arnés
   const restos = enCastellano(textos, [...DATOS, ...IDS_DE_FIRMAS, 'acme-mac-1','acmeruns', 'bizuit', 'operations.json', 'team-profile.json', 'team-repos.json']);
   assert.deepStrictEqual(restos, [], `Configuración en inglés con castellano:\n${restos.join('\n')}`);

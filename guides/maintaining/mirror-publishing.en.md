@@ -69,7 +69,7 @@ stays out within it:
 | arnes | `.advisors/` `.dashboard/` `.engram/` `_bmad/` `inbox/` _(del repo del equipo; no está en esta copia)_ `qa/` `specs/` `tasks/` | fixed (see below) |
 | arnes | `pipelines/` | goes in (core): `pipelines/operations/**` (the pipelines each organization's operations repo runs); the rest of the folder, fixed (see below): the validation of each pull request and its templates belong to the private repo |
 | arnes | `perfil-equipo.json` _(del repo del equipo; no está en esta copia)_ | fixed (see below) |
-| arnes | `README.md` `README.es.md` `INDEX.md` `INSTALL.md` `story-format.md` `story-format.en.md` `engram-version` `.gitignore` `.gitattributes` `.test-gate.yaml` _(del repo del equipo; no está en esta copia)_ `.githooks/` `adapters/` `build/` `claude-md-blocks/` `commands/` `integrations/` `mods/` `examples/` | goes in (core) |
+| arnes | `README.md` `README.es.md` `INDEX.md` `INSTALL.md` `story-format.md` `story-format.en.md` `engram-version` `.gitignore` `.gitattributes` `.test-gate.yaml` _(del repo del equipo; no está en esta copia)_ `.githooks/` `adapters/` `build/` `claude-md-blocks/` `commands/` `integrations/` `mods/` `examples/` `docs/` | goes in (core) |
 | arnes | `getting-started/` | goes in (core): `getting-started/reference.md` `getting-started/reference.es.md` (the installation reference, in both languages) and `getting-started/one-minute.md` `getting-started/one-minute.es.md` (the harness in one minute) and `getting-started/mac.md` `getting-started/windows.md` `getting-started/linux.md` (the guides for each system) |
 | arnes | `scripts/` | goes in (core), except `scripts/tools/harness-map/*.json` _(del repo del equipo; no está en esta copia)_ (the map's exclusions and the configuration of its public version: data of the internal map, which stays out; the folder's code does go out) `scripts/tests/fixtures/legacy-names-d1/` _(del repo del equipo; no está en esta copia)_ (it names the old names on purpose), `scripts/tests/fixtures/legacy-names-f/` _(del repo del equipo; no está en esta copia)_ (the classification of the old names: its test is skipped without the team's map), `scripts/publishing/public-repos.json` _(del repo del equipo; no está en esta copia)_ (the exporter, the sync and the harness's repo recognizer read it, in the internal repo), `scripts/publishing/split.json` _(del repo del equipo; no está en esta copia)_ and `scripts/publishing/split.js` _(del repo del equipo; no está en esta copia)_ (the split of the cut to GitHub: it names the private folders and runs once, in the internal repo), `scripts/publishing/team-repo.js` _(del repo del equipo; no está en esta copia)_ and `scripts/publishing/team-layer.json` _(del repo del equipo; no está en esta copia)_ (they publish the team layer to the team's private repo: the owner runs them), `scripts/ci/overlay-harness.js` _(del repo del equipo; no está en esta copia)_ (it puts the GitHub copy on top of the Azure checkout in the team's nightlies, which stay out, and uses the split), `scripts/controls-bench/evidence/` _(del repo del equipo; no está en esta copia)_ (raw output of real runs; the conclusions are in the guides) `scripts/tests/fixtures/product-pipeline/` _(del repo del equipo; no está en esta copia)_ (the pipelines of a team product; only a test that does not travel uses them) and `scripts/nightly/dashboard/declared.json` (the team's operational data: the copy carries a synthetic one) |
 | arnes | `guides/` | goes in (core), except `guides/decisions/vuelta-atras-2026-08-31.md` _(del repo del equipo; no está en esta copia)_ (a risk inventory of a client's production) and `guides/decisions/revision-adversarial-engram-2026-08-25-codex.md` _(del repo del equipo; no está en esta copia)_ (dated, and nothing that goes out names it) |
@@ -307,7 +307,7 @@ in the test. Each one that could be made portable is left for a separate story.
 | Why it does not travel | What |
 |---|---|
 | Its code or its data stay out | `open-pr-per-finding`, `nightly-publishes-report`, `suites-report`, `pr-verdict`, `nightly-dashboard` |
-| It uses what is private to publishing | `export-real.test.sh` (the table and the deny list do not travel) |
+| It uses what is private to publishing | `export-real.test.sh`, deleted on 2026-10-13 (see «The real test») |
 | It waits for another story (`pendientes` of the `--json`) | bizuit's, its Codex translations, its bench cases and its catalog sections |
 
 Two tests declare the key of their integration instead of relying on the team profile turning it on:
@@ -554,8 +554,8 @@ they say with whom and on what the team works. Each appearance falls into one of
   product are platform code a plugin sees in its trace: they stay.
 
 It also holds for the installation files (a comment of the installer, a hook's label). The rule is the
-usual one: with the real table, the core goes out without any replacement, and `export-real.test.sh` measures that; a mention
-«covered by the pair» turns it red.
+usual one: with the real table, the core goes out without any replacement. `export-real.test.sh` measured that until 2026-10-13
+(see «The real test»); today the names brake keeps it, by not letting in a mention «covered by the pair».
 
 ### The examples with real code
 
@@ -573,7 +573,7 @@ they give away whoever has the code. All of them are invented, with four rules:
   product»).
 - **The source is rewritten; the list stays as a net.** Each real identifier is a term of the deny list
   —case-exact, and it also holds stuck to another word— with its pair in the table. The names brake does not let one
-  into a commit, and `export-real.test.sh` looks for them in the copy with `scripts/publishing/code-identifiers.js`:
+  into a commit, and until 2026-10-13 `export-real.test.sh` looked for them in the copy with `scripts/publishing/code-identifiers.js`:
   each flattened name —without dashes, dots or underscores, and without case—, in the content and in the names of files
   and folders, so the same thing written with another spelling is also a red. It matches only between word boundaries
   (`abrirAlgoModal` yes, a longer word that contains it no), and an identifier that stuck together and in lowercase is an
@@ -709,7 +709,7 @@ public mode (`TYCON_CLEAN_MACHINE=1` and `TYCON_CLEAN_MACHINE_SOURCE=<raíz>` (r
   `<i>` of the portable ones, spread by weight with `scripts/ci/suites-shard.js` (the `pr` set). `checks`, `controls-bench`
   and the `<n>` parts of the suites together are the whole run; a single part is not the verdict, and the summary says so.
   GitHub's CI runs like this: a Node × part matrix, with five parts of the suites, and the `public-ci` job gathers them all.
-- The sixth step does not run `export-real.test.sh`: it is the suite that runs this script, and inside it it would be infinite.
+- The sixth step did not run `export-real.test.sh`, which ran this script (inside it would be infinite); the suite was deleted on 2026-10-13.
 - **`--root` decides the repo, not the caller's environment.** The script removes at startup the variables git passes to
   what a hook launches (`GIT_DIR`, `GIT_INDEX_FILE`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`…): with them set it would list the
   files of another repo, and a suite that builds test repos would commit on the caller's branch. An empty `--root`
@@ -759,8 +759,8 @@ first line that does not match: its number, what there is and what was expected.
 Net: `scripts/tests/public-ci.test.sh` (portable; it also runs inside the copy) —the script over a fake repo
 with a minimal script per step, and the real `ci.yml` plus altered copies: one per rule and one for each of those
 classes—. The suite runs whole with `GIT_DIR` and company pointing to an outside repo, which at the end has to be
-identical. `export-real.test.sh` runs the real script over the whole repo, in the copy and in the internal one, and compares the two
-verdicts: in the commit gate of whoever touches publishing; in the nightly it is off until the cut (it did not fit).
+identical. Today the public CI itself runs the real script over the whole repo, in each pull request. Until 2026-10-13
+`export-real.test.sh` also ran it, in the copy and in the internal one, and compared the two verdicts.
 
 With `--clean-machine` the script also runs `scripts/tests/clean-machine.test.sh` in its public mode (see «The clean
 machine»). If that file is missing, the step is red «no pude correr», like any missing file: there is no
@@ -805,6 +805,15 @@ content, not deciding whether they are loaded. The mechanism accepts any integra
 depend on one, it is marked on its first line and nothing more. Net: `scripts/tests/integrations-off.test.sh` (T32).
 
 ## The real test: `export-real.test.sh`
+
+> **It no longer exists.** `export-real.test.sh` was deleted on 2026-10-13, together with `harness-layer-real`,
+> `third-party-real` and `public-papers`: they built the public copy from the private repo, which no longer builds it, and
+> came out NO MEDIDO every night. What they measured is measured today on what is published: the papers with
+> `repo-papers.test.js`, third-party work with `third-party-attribution.test.js`, the installation in an empty home with
+> `clean-machine.test.sh`, the suites' verdict with the public CI (`scripts/ci/public-ci.sh`) and the names in Spanish
+> with the thermometer (`spanish-names.js --count --json`). The brake of each commit keeps both names ceilings
+> (`names-ceiling.json` and `spanish-names-ceiling.json`): no suite compares the count with the ceiling by itself. What
+> follows stays as history.
 
 `export.test.js` tests the mechanism with fake repos; this test runs it over the real repos and measures what can only be
 seen there. It exports `nucleo` and `bizuit` and checks, in a folder with a fixed base (`/tmp/tycon-exportador.XXXXXX`, never the
@@ -905,7 +914,7 @@ own history (the parent, with the other repo's shape, of the union's merge).
 (`--range <base>...HEAD`). Without a range —a run that is not a PR's, on `main`— it warns «no medido» (not measured) and does not add to the
 failures.
 
-**The thermometer**: `export-real.test.sh` exports both copies with the table **empty** and compares, per
+**The thermometer** (until 2026-10-13; see «The real test»): `export-real.test.sh` exported both copies with the table **empty** and compares, per
 package, the names the detector sees (content and paths) plus the stuck ones against
 `scripts/publishing/names-ceiling.json`. Above is red, with both figures and the five files with the most; equal,
 green; below, green with «bajó a N: bajá el techo» (it went down to N: lower the ceiling). The ceiling only goes down —each cleanup batch lowers it to what it
@@ -917,7 +926,7 @@ branch policy that queues that pipeline (today a PR does not queue it). All of t
 next commit and does not stop again: the thermometer turns it red that night.
 
 **With the core clean**: the ceiling is at 0 in both packages and exporting with the
-real table replaces nothing —all the pairs stay in `paresSinUso` (unused pairs), and `export-real.test.sh` demands it (T46)—. The
+real table replaces nothing —all the pairs stay in `paresSinUso` (unused pairs), and `export-real.test.sh` demanded it (T46) until 2026-10-13—. The
 two private files stay, they are neither deleted nor emptied, and each one plays another role: **the list (`denylist.json`) is
 the control** —the brake, the thermometer and the detector look with it—; **the table (`replacements.json`) is the net** —it covers when
 exporting what escaped—. A replacement when exporting is a name that passed the brake, and the thermometer already turned it red:
@@ -955,7 +964,7 @@ today; and that is measured by content, not by name.
   `--autostash` of the startup line left the index in conflict—, it removes from the index only those paths: the dev's file
   stays on disk (and is named as modified), the stash too. Another conflict it names and does not touch.
 - **The test against the origins**: `scripts/tests/third-party-origin.test.sh`, nightly and with network: each entry has
-  to give its tree in its origin; without network it exits NO MEDIDO, never green. `third-party-real.test.sh` compares the manifest
+  to give its tree in its origin; without network it exits NO MEDIDO, never green. `third-party-real.test.sh` compared the manifest (until 2026-10-13)
   with the real agent-skills; `pipeline.js tooling-expected` warns if a skill the pipeline invokes is missing.
 - **The detector** adds the `foreign-license` pattern: a line with the copyright notice and the reservation of all
   rights together, or a proprietary skill's frontmatter, is a finding; the sentence quoted in prose is not.
@@ -965,9 +974,9 @@ skill team-wide», adding a team-wide skill). **Moving its version**: another `c
 nothing updates by itself. Today agent-skills
 versions only its own and the derived, each target of what belongs to others is in its `.gitignore`, and `.agents/`, `.claude/` and
 `skills-lock.json` are not versioned. The equivalence, folder by folder and with the table of declared
-differences, is measured by `third-party-real.test.sh` (T24, and T25
+differences, was measured by `third-party-real.test.sh` until 2026-10-13 (T24, and T25
 with the real startup line). The public copy does not have agent-skills' history: its step downloads from the origins
-(`export-real.test.sh` runs it without network and demands the «no pude preguntar», I could not ask).
+(`export-real.test.sh` measured it, without network, until 2026-10-13).
 
 ## What publishing receives
 
@@ -1360,7 +1369,7 @@ half a minute, still not measured. Off, the daily verification does not run eith
 
 ```bash
 # <id>: the number of the publicacion-espejo pipeline in Azure DevOps
-az pipelines run --id <id> --branch main --project tycon-claude-guides --parameters mode=plan
+az pipelines run --id <id> --branch main --project <harness-project> --parameters mode=plan
 ```
 
 Queuing a run is the harness owner's decision. A relaunched old run does not move the pull request back:
@@ -1407,7 +1416,7 @@ bash scripts/tests/mirror-pipeline.test.sh
 node scripts/ci/check-tolerant-steps.js pipelines/azure-pipelines-public-leak-check.yml
 node scripts/ci/check-stage-dependencies.js pipelines/azure-pipelines-public-leak-check.yml
 # against Azure, without running or queuing
-bash integrations/azure-devops/scripts/validate-pipeline-in-ado.sh --project tycon-claude-guides --pipeline <id> \
+bash integrations/azure-devops/scripts/validate-pipeline-in-ado.sh --project <harness-project> --pipeline <id> \
   --yaml pipelines/azure-pipelines-public-leak-check.yml
 ```
 

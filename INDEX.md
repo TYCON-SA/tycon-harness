@@ -32,7 +32,9 @@ la fila aplica.
 | Entender el arnés entero, explicárselo a alguien, o dar la charla | `guides/what-the-harness-does.md` |
 | Entender en detalle UNA pieza — su porqué, su medición, su red de pruebas | `guides/harness-pieces.md` (este archivo es el índice; el detalle está ahí) |
 | Ver qué versión del arnés tenés, si está bien instalado y si hay una nueva | el comando `/tycon-harness` (sólo mira, no cambia nada) |
+| Armar el borrador del parte del producto de la semana (qué entró a main: lo nuevo, los arreglos, la documentación, con su historia) para que el dueño lo edite y lo mande | `node scripts/tools/product-report.js --repo <repo>... [--since AAAA-MM-DD] [--until AAAA-MM-DD] [--out <archivo>]` (sólo lee) |
 | Ver qué está en curso en esta máquina: qué hace cada sesión, en qué paso va, a qué hora termina y qué sesiones están libres | el comando `/wip` (sólo mira, no cambia nada) |
+| Ver la historia de la semana en esta máquina: qué sesión abrió cada trabajo, quién lo retomó, qué siguió a qué y qué sesiones abrió la coordinadora | `node scripts/tools/week-map.js [--days N] [--json]` (sólo lee los registros; no cambia nada) |
 | Ver lo mismo dibujado como una oficina en 3D: una persona por sesión, con su estado, su hora de fin y los pasos de su corrida · escribirle a una sesión desde su ventana · recibir un aviso de gancho que empieza con `[oficina <id>]` | el comando `/office` (no cambia nada; lo que le escribís a una sesión nunca firma) · `commands/office.md` §«Escribirle a una sesión»; `/office-local` abre la página local aunque la máquina esté aprobada en el sitio |
 | Abrir el sitio de la organización en el navegador · el comando dice que la organización no cargó la dirección | el comando `/org-site` (sólo abre, no cambia nada; la dirección es `site.url` del perfil del equipo) |
 | Coordinar varias sesiones en una máquina: qué va al dueño, abrir y nombrar sesiones, el tope, los turnos del pase adversarial, las firmas, el permiso de una sesión de fondo que llega como cuadro · el comando `/coordinate` | `guides/coordination.md` (en inglés, `guides/coordination.en.md`) + `scripts/tools/coordination.js` |
@@ -61,16 +63,16 @@ la fila aplica.
 | Cuándo corren la revisión del plan y la del código, quién la lanza, con qué revisor, quién aprueba, cuándo el dueño cuenta como ausente (`skills/tycon-pipeline/scripts/marker.js owner-away`), o configurarlas | `guides/automatic-reviews.md` (en inglés, `guides/automatic-reviews.en.md`) |
 | Entender qué hace el pase adversarial del pipeline (el paso «Pase adversarial»), leer las pruebas con las que confirmó un hallazgo, o promoverlas a la suite (`skills/tycon-pipeline/scripts/marker.js promote-probe`) | `skills/tycon-pipeline/steps/step-08-adversarial-pass.md` |
 | Entender por qué un advisor reportó X, agregar/retirar reglas | `guides/advisor-rules-catalog.md` |
+| Qué reglas escritas («nunca», «siempre») no tienen un freno ni una prueba · antes de sumar una regla en prosa a una guía | `node scripts/tools/unenforced-rules.js` (el censo; sólo informa) + el último informe en `docs/censo-reglas-sin-control.md` |
 | Armar un paquete de revisores propio para el stack de tu organización: qué archivos lleva, cuándo corre un revisor, cómo se activa y cómo se examina (con un ejemplo para Svelte y FastAPI) | `guides/reviewer-packs.md` (en inglés, `guides/reviewer-packs.en.md`) + `examples/packs/svelte-fastapi/` |
+| Las guías de un paquete de tu organización (su stack, sus formularios, sus hooks) · qué guías trae un paquete activo | `packs/<paquete>/guides/` del paquete activo (`harness.js config` dice cuáles están activos); qué guía leer en cada caso lo dice el bloque del paquete (`packs/<paquete>/claude-md-blocks/`), que se escribe en el CLAUDE.md sólo con el paquete activo |
 | Cerrar una story (transición a `review`/`done`) — protocolo ACCOV-C7..C10 | `guides/accov-governance-protocol.md` |
-| Configurar hooks `.claude/settings.json` en un proyecto .NET TYCON (migraciones inmutables, dotnet format) (paquete bizuit) | `packs/bizuit/guides/dotnet-hooks.md` |
 | Pasar una story de `review` → `done` (sign-off post-implementación) | `guides/definition-of-done.md` |
-| Un formulario queda sin pruebas y el pipeline lo frena · declarar o pagar una deuda de pruebas en `pending-tests.json` | `packs/bizuit/guides/deuda-de-pruebas-formularios.md` (paquete bizuit) |
 | Se versionaron y redesplegaron TODOS los formularios de un repo sin motivo · por qué el detector de cambios no cuenta los merges | cabecera y bucle de `scripts/ci/forms-to-version.sh` |
 | Por qué en `main` se construyen y empaquetan TODOS los formularios aunque sólo algunos suban de versión · antes de proponer «construir sólo lo que sube» | `guides/harness-pieces.md` §`affected-forms.js` («construir en `main` también los que NO suben de versión… pone al día producción») |
 | Un merge de **sólo documentación** construyó, desplegó a staging, subió la versión y pidió aprobación de PROD · qué rutas pueden ir en el `trigger` de un pipeline y cuáles no (`.tycon/**` no) · un sitio sin filtro de rutas | `scripts/ci/check-trigger-without-docs.js` (cabecera; se corre a mano sin argumentos) |
 | Escribí pruebas de navegador y quiero saber si el pipeline las corre · el control dice que un repo tiene pruebas sin correr | `scripts/ci/check-tests-without-ci.js` (cabecera; se corre a mano sin argumentos, avisa y no frena) |
-| **Correr CUALQUIER test** (vitest/jest/dotnet) — SIEMPRE antes de `npm test`/`dotnet test` | `guides/test-execution-discipline.md` |
+| **Correr CUALQUIER test** (vitest/jest/dotnet) — SIEMPRE antes de `npm test`/`dotnet test` | `guides/test-execution-discipline.md` (sin filtro, lo frena `scripts/hooks/test-scope-guard-pre.sh`) |
 | Cambiar la matriz o un control de cierre: probarlos sobre un producto de tres repos, contar cuántas historias cambian entre dos versiones, sumar un caso al laboratorio | `scripts/tests/lib/product-lab.js` y `scripts/tools/compare-matrix.js` (cabeceras) |
 | Instalar el MCP de la herramienta de horas (opcional) | `guides/integrations/clockify-mcp.md` |
 | Registro automático de horas (timer con confirmación + cierre por inactividad) | `guides/integrations/clocki-tracking.md` |
@@ -81,6 +83,9 @@ la fila aplica.
 | Crear stories que generen su pedido de trabajo en la plataforma del equipo; configurar `.tycon/work-items.yaml` · sumar un conector de plataforma | `guides/integrations/ado-projects.md` (Azure DevOps), `guides/integrations/github-platform.md` (GitHub), `guides/integrations/clickup-platform.md` (las tarjetas en ClickUp, el código en otra plataforma), `guides/integrations/platform-connectors.md` (uno nuevo) |
 | Consultar una base de PRODUCCIÓN · te frenó el freno de producción y querés saber por qué · declarar un servidor en `.tycon/production.json` · instalar o actualizar el freno (pide `sudo`) | `guides/production-with-permission.md` |
 | Activar/desactivar el freno de mano del harness (bloqueo de `rm -rf /`, `--no-verify`, `curl\|bash`, `DROP DATABASE`, etc.) | `guides/safety-guard.md` |
+| «¿Por qué me frenó?» (los últimos frenos de la sesión, con la regla y cómo seguir) · «¿me frenaría este comando?» sin correrlo | `node scripts/tools/why-blocked.js recent` · `check -- <comando>` (sólo informa) + `guides/safety-guard.md` §«¿Por qué me frenó? ¿Me frenaría?» |
+| Escribir un freno nuevo (arranca en sombra: anota lo que habría frenado, sin frenar) · poner una regla en sombra en el perfil del equipo (`shadow.rules`) · ver qué habría frenado y decidir al vencer | cabecera de `scripts/lib/shadow-mode.js` · `node scripts/lib/shadow-mode.js report` |
+| Apareció «regla en sombra … venció» o «… vence en N días» al arrancar · decidir si una regla en sombra pasa a frenar, se retira o se prorroga | `scripts/hooks/shadow-notice.js` (cabecera) · `node scripts/lib/shadow-mode.js report` |
 | Qué firmas le pide el arnés al dueño, cuáles se pueden delegar a la coordinadora y cuáles son sólo del dueño (`approvals.delegated_signing`, `approvals.owner_only`) | `guides/owner-signatures.md` |
 | Setup del grabador silencioso (instinct mining) + comando `/tycon-instincts` | `guides/integrations/instinct-mining.md` |
 | Bajar costo del pipeline TYCON (Haiku como executor, Opus como advisor on-demand) + flag `--cost-tier lean` + qué effort/modelo de sesión usar para una story (effort hint PIPE-C8) | `guides/harness-cost-tiering.md` |
@@ -97,10 +102,6 @@ la fila aplica.
 | La matriz da un criterio por corrido con evidencia de otra story · evidencia huérfana | `skills/tycon-pipeline/scripts/pipeline.js evidence-key --story <ruta>` |
 | Una auditoría del arnés dice «0 repos» · un revisor dice «no encontré hermanos» · querés saber dónde cree el arnés que están tus repos, o decírselo | `node ~/.claude/tycon-harness/scripts/lib/repos-root.js` (imprime la raíz y de dónde salió) · `TYCON_REPOS_ROOT` es la única variable, para auditorías y revisores |
 | Apareció "ARNÉS ATRASADO" al arrancar, o "tu copia del arnés estaba N commits atrás" al primer prompt · un dev choca contra un freno cuyo habilitador "no está registrado" · un control nuevo no llega a una máquina aunque el clon "se actualiza solo" | `skills/tycon-pipeline/scripts/lib/guides-heal.js` |
-| Backend .NET de plugins Bizuit (paquete bizuit) | packs/bizuit/guides/bizuit-plugin-dotnet.md |
-| Frontend React/TS de plugins Bizuit (paquete bizuit) | packs/bizuit/guides/bizuit-plugin-react.md |
-| Frontend Next.js (App Router) de plugins Bizuit (paquete bizuit) | packs/bizuit/guides/bizuit-plugin-nextjs.md |
-| La spec de un proceso BPMN de BIZUIT, o por qué uno «pasó todos los controles» sin sus reglas (paquete bizuit) | packs/bizuit/guides/bizuit-bpmn-spec-contract.md |
 | Mantener el arnés: publicar, el banco de controles, el catálogo de reglas, la auditoría, el costo del pipeline, el lado Codex, los procesos de la noche | `guides/maintaining/maintaining-the-harness.md` |
 
 
@@ -129,8 +130,8 @@ aplica. Setup (opcional, por dev): `guides/integrations/codegraph-mcp.md`.
 - Merge a main: `/tycon-merge-to-main`. Drift de stories: `/check-story-drift`.
 - Engram (si la integración está prendida): siempre con `project:` (nombres canónicos en `guides/integrations/engram-workflow.md`).
 - **Commits: en una ejecución, el agente commitea y empuja su rama de trabajo solo; la persona aprueba el pull request y cada
-  empuje a una rama compartida, en la ventana de permiso. Fuera de una ejecución, NUNCA commitea ni empuja sin
-  autorización explícita.**
+  empuje a una rama compartida, en la ventana de permiso. Fuera de una ejecución, cada `git push` pregunta en la ventana
+  de permiso (el freno de guardar), y el commit se hace cuando la persona lo pide.**
 
 ---
 

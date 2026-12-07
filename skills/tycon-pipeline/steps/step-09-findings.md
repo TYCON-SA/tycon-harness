@@ -81,9 +81,9 @@ El volcado crudo de este reporte al chat es un anti-pattern explícito — enter
 {Por cada CRITICAL, formato "- [advisor-name] {mensaje}"}
 
 ### Ejemplos (con rule ID citado):
-- [SEC-C1] `Features/Voice/PacaraService.cs:147` callId interpolado raw en URL. Fix: `Uri.EscapeDataString(callId)` + route constraint `{callId:guid}`.
+- [SEC-C1] `Features/Voice/VoiceService.cs:147` callId interpolado raw en URL. Fix: `Uri.EscapeDataString(callId)` + route constraint `{callId:guid}`.
 - [DOTNET-C2] `Features/Auth/AuthEndpoints.cs:18` `HttpContext.User.FindFirst("sub")` usado. Fix: inyectar `IUserIdResolver` y usar `GetRequiredUserIdAsync()`.
-- [TEST-C2] `PacaraService.IniciarLlamadaVozAsync` (línea 124) tiene 0% coverage. Fix: mockear `HttpMessageHandler`, no el service.
+- [TEST-C2] `VoiceService.IniciarLlamadaVozAsync` (línea 124) tiene 0% coverage. Fix: mockear `HttpMessageHandler`, no el service.
 
 **Regla crítica del reporte consolidado**: todo finding DEBE citar su rule ID entre corchetes al inicio (ver `guides/advisor-rules-catalog.md`). Si un advisor reportó un finding sin rule ID, el consolidator lo marca como `[NO-ID]` y agrega una nota al final del reporte indicando que el advisor está mal calibrado.
 
@@ -220,6 +220,20 @@ stories sanas con hallazgos que eran del propio control.
     "file": "Features/Armado/ArmadoService.cs", "disposition": "waived", "reason": "auto_waive en .tycon/advisors.yaml" }
 ]
 ```
+
+## Cortar la sesión antes de la decisión del dev (`pipeline.cut_session`)
+
+Con la clave `pipeline.cut_session` en `on` (de fábrica, `off`), `next` trae `cut` en este paso. Con `cut.ok: true`,
+después de mandar el resumen de los hallazgos al chat, corré `marker.js cut` (el comando exacto viene en
+`cut.comando`) y decile al dev que escriba `/clear`: su decisión puede tardar, y la espera no tiene que arrastrar esta
+conversación.
+
+- **Cuándo no se corta**: con revisores en vuelo (lanzados sin su informe en disco), con el pase adversarial lanzado y
+  sin resultado, con un turno de tarea pesada de esta sesión, o sin las condiciones del pedido en disco. `cut.ok: false`
+  dice el motivo; `marker.js cut` se niega igual y no toca nada.
+- **La sesión nueva**: al arrancar recibe un aviso con la historia, el paso y el comando
+  `marker.js adopt-session <sesión vieja>`. Lo corre antes de cualquier otra cosa, relee `SKILL.md` y este paso, y
+  sigue con `pipeline.js next`. El informe consolidado y `findings.json` ya están en disco.
 
 ## Persistir Review Follow-ups EN la story (adopción BMAD 2026-07-02)
 

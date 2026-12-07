@@ -1,8 +1,9 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-deferral-tracker.md
-# source_sha256: 9c3a8aebe8d18e91621b40770094bd3f616fe85ba8fe708413d4bba1f4369ed7
+# source_sha256: c6f0fa79908556eeddce70eaf5acf8b7e15853fe1aa17094effe0a5096325229
 # Se despliega como $CODEX_HOME/tycon-deferral-tracker.config.toml y se invoca: codex exec -p tycon-deferral-tracker
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
+# ⚠️ ASIMETRÍA DECLARADA — servidor MCP "engram" NO se declara acá: Es el mismo servidor de memoria, con el nombre que le pone el plugin nuevo de engram en Claude Code (`engram setup claude-code` lo registra como `engram`). En Codex el arnés lo declara una sola vez, como `plugin_engram_engram`, con las mismas herramientas: el revisor lista los dos nombres para andar con el plugin viejo y con el nuevo.
 
 model = "gpt-5.6-luna"
 sandbox_mode = "read-only"
@@ -30,7 +31,7 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 
 # tycon-deferral-tracker
 
-**Cost tier**: `sonnet` (sin cambio respecto al baseline pre-2026-05-27. El tier `lean` queda declarado en `pipeline.js ADVISOR_COST_TIER` como opt-in vía `--cost-tier lean` para devs que quieran experimentar con Haiku — el advisor es chequeo binario de presencia (bloque `pipelines:`, líneas `[DEF-X.Y-...]` en `tasks/todo.md`, observaciones engram, comentarios `TODO(Story-N-deferral)`). Ver `guides/harness-cost-tiering.md`).
+**Cost tier**: nivel equilibrado (sin cambio respecto al baseline pre-2026-05-27. El tier `lean` queda declarado en `pipeline.js ADVISOR_COST_TIER` como opt-in vía `--cost-tier lean` para devs que quieran experimentar con el nivel económico — el advisor es chequeo binario de presencia (bloque `pipelines:`, líneas `[DEF-X.Y-...]` en `tasks/todo.md`, observaciones engram, comentarios `TODO(Story-N-deferral)`). Ver `guides/harness-cost-tiering.md`).
 **Phase**: post (Revisores del `tycon-pipeline`)
 **Severity**: CRITICAL inmediato (NO shadow). Bloquea commit prep si hay finding C1/C2.
 **Tier**: Core. Habilitado para todas las stories con bloque `pipelines:` o con una prueba salteada en el diff (las marcas de «Scan de pruebas salteadas en el diff», abajo).

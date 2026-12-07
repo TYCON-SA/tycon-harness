@@ -455,3 +455,61 @@ test('ComparePrevious_MeasureAnySpacing @story-8.260 @ac-18', () => {
     assert.strictEqual(n(`TYCON_MEASURE${sep}p95=180ms\n`), n(`TYCON_MEASURE${sep}p95=210ms\n`), JSON.stringify(sep));
   }
 });
+
+// 🔴 Falla con: `{raiz}` resuelto siempre con el repo de la carpeta desde donde corre el humo. Corrido desde el repo de
+// las historias, el humo de siempre y los dos clones buscaban el guion del repo del código en el de las historias: no
+// lo encontraban, los dos lados salían con el mismo error y la comparación daba «igual» sin haber corrido nada (T-483)
+test('T-483 Compare_RaizDesdeElRepoDeLasHistorias_UsaElRepoDelCodigo @story-8.167 @ac-18 — `{raiz}` es el repo de la corrida que tiene el archivo, aunque el humo corra desde otro', () => {
+  const L = laboratorio({ herramienta: 'console.log("raíz:", process.argv[2]);\n', cambio: 'console.log("raíz cambiada:", process.argv[2]);\n' });
+  // el repo de las historias: otro repo de git, sin el guion; la historia vive ahí y el código en el del laboratorio
+  const historias = path.join(L.base, 'historias');
+  fs.mkdirSync(path.join(historias, 'specs'), { recursive: true });
+  execFileSync('git', ['init', '-q', '-b', 'main', historias]);
+  const story = path.join(historias, 'specs', 'story-9.7-cmp.md');
+  fs.writeFileSync(story, fs.readFileSync(path.join(L.repo, 'specs', 'story-9.7-cmp.md')));
+  fs.writeFileSync(path.join(L.state, 'active', `${L.sid}.json`), JSON.stringify({ storyId: '9.7', storyPath: story, repoPath: L.repo, runDir: L.runDir, sessionId: L.sid }));
+  const desdeHistorias = (args) => spawnSync(process.execPath, [CP, ...args], { cwd: historias, encoding: 'utf8', env: L.env() });
+  // la raíz que recibe el humo de siempre
+  const raiz = desdeHistorias(['raiz', '--state-dir', L.state, '--sid', L.sid, '--', process.execPath, '{raiz}/tool.js']);
+  assert.strictEqual(raiz.stdout, L.repo, `la raíz es la del repo del código, no la de las historias: ${raiz.stdout} ${raiz.stderr}`);
+  // la comparación: corre el guion del repo del código en cada clon y ve la diferencia del cambio
+  const h = desdeHistorias(['humo', '--run-dir', L.runDir, '--state-dir', L.state, '--sid', L.sid, '--', process.execPath, '{raiz}/tool.js', 'x']);
+  const informe = cp().leerInforme(L.runDir);
+  const e = informe[informe.length - 1];
+  assert.ok(e, h.stderr);
+  assert.strictEqual(e.repo, L.repo, JSON.stringify(e));
+  assert.strictEqual(e.archivo, 'tool.js', JSON.stringify(e));
+  assert.strictEqual(e.resultado, 'distinto', `los dos lados corrieron el guion: ${JSON.stringify(e)}`);
+  assert.deepStrictEqual([e.main.exit, e.cambio.exit], [0, 0], JSON.stringify(e));
+  // un camino relativo sin `{raiz}` no se busca en otro repo: el humo de siempre corre desde la carpeta en que está y no
+  // lo encontraría, así que la comparación tampoco corre otra cosa que la que corre el humo
+  assert.strictEqual(desdeHistorias(['raiz', '--state-dir', L.state, '--sid', L.sid, '--', process.execPath, 'tool.js']).stdout, fs.realpathSync(historias));
+});
+
+// T-557: un humo comparado que corre dentro de una casa de prueba (`env HOME=<temporal> TYCON_CHROME=0 node …`) perdía qué
+// archivo cubre, y el cierre lo daba «sin humo». Además el comparador y la corrida única tienen que llevar TYCON_CHROME=0:
+// con eso envolver el humo deja de hacer falta.
+test('T-557a Compare_ConEnvDelante_SabeQueArchivoCorre @T-557 — `env HOME=… TYCON_CHROME=0 node tool.js` corre tool.js', () => {
+  const L = laboratorio();
+  const tool = fs.realpathSync(path.join(L.repo, 'tool.js'));
+  for (const argv of [['env', 'HOME=/tmp/casa-de-prueba', 'TYCON_CHROME=0', 'node', 'tool.js', 'show'],
+    ['env', '-u', 'FOO', 'HOME=/tmp/casa-de-prueba', 'node', '{raiz}/tool.js'],
+    ['timeout', '30', 'env', 'TYCON_CHROME=0', 'node', 'tool.js']]) {
+    assert.strictEqual(cp().archivoQueCorre(argv, { cwd: L.repo, raiz: L.repo }), tool, argv.join(' '));
+  }
+  // el humo comparado entero: la entrada del informe nombra el archivo, y así cubre sin --covers
+  const casa = tmp('casa-de-prueba-');
+  const { e } = L.comparar(['env', `HOME=${casa}`, 'TYCON_CHROME=0', process.execPath, 'tool.js']);
+  assert.strictEqual(e.archivo, 'tool.js', JSON.stringify(e));
+  assert.strictEqual(e.resultado, 'igual', `cuenta para el cierre: ${JSON.stringify(e)}`);
+});
+
+test('T-557b Compare_LasCorridasLlevanElNavegadorApagado @T-557 — los dos lados del comparador y la corrida única corren con TYCON_CHROME=0', () => {
+  // sale 3 si el navegador no está apagado: así el código de salida dice con qué corrió cada lado
+  const L = laboratorio({ herramienta: 'process.exit(process.env.TYCON_CHROME === "0" ? 0 : 3);\n' });
+  const { e } = L.comparar(node('tool.js'), { TYCON_CHROME: '1' });
+  assert.deepStrictEqual([e.main.exit, e.cambio.exit], [0, 0], JSON.stringify(e));
+  const r = spawnSync('bash', [SMOKE, path.join(L.repo, '.advisors', 'dod-runtime'), path.join(L.repo, 'specs', 'story-9.7-cmp.md'), '--compare', '--', process.execPath, 'tool.js'],
+    { cwd: L.repo, encoding: 'utf8', env: L.env({ TYCON_CHROME: '1' }) });
+  assert.strictEqual(r.status, 0, `la corrida única también: ${r.stderr}`);
+});

@@ -130,3 +130,27 @@ test('T45 Arranque_VersionAtras_LoDiceAntesDeLasHoras @story-8.93 @ac-23 — el 
   assert.match(JSON.parse(E2.correr(['next'], 's-t45b').stdout).harness_notice, /no sé si está al día/);
   assert.strictEqual(JSON.parse(E2.correr(['next'], 's-t45b').stdout).harness_notice, undefined);
 });
+
+// 🔴 Falla con: el Arranque repitiendo el tramo «a medias» del aviso guardado cuando ya no hay ninguna copia abierta
+// (T-474). Ese tramo lo calcula el arranque de la sesión; doctor lo vuelve a mirar y lo saca, y el Arranque decía
+// «un cambio del arnés se cortó … rollback» con doctor en orden: proponía volver atrás la máquina entera sin motivo.
+test('T46 Arranque_AvisoDeCopiaCerrada_NoProponeRollback — el tramo «a medias» se vuelve a mirar, como en doctor', () => {
+  const pasos = path.join(SCRIPTS, '..', 'steps');
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 't474-casa-'));
+  try {
+    const revisar = (notice) => F().revisar({ stepsDir: pasos, nextFile: null, scriptDir: SCRIPTS, home: casa,
+      leerEstado: () => ({ status: 'ok', state: { mode: 'developer', tree: RAIZ, notice } }) });
+    const CORTE = 'a medias: un cambio del arnés se cortó (copia 20261204-164418, update, 2026-12-04T16:44:18Z): harness.js rollback --to 20261204-164418 vuelve a como estaba';
+    // sin copias abiertas: el tramo sale; lo demás del aviso queda
+    assert.deepStrictEqual(revisar(CORTE), {}, 'sólo el tramo de una copia que ya no está abierta: nada que decir');
+    const r = revisar(`hay una versión nueva: 2026.12.04.10 · ${CORTE}`);
+    assert.match(r.aviso, /hay una versión nueva/);
+    assert.doesNotMatch(r.aviso, /a medias|rollback/, r.aviso);
+    // con la copia abierta de verdad, el aviso sigue entero
+    const SN = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'snapshot.js'));
+    const copia = path.join(SN.backupsRoot(casa), '20261204-164418');
+    fs.mkdirSync(copia, { recursive: true });
+    fs.writeFileSync(path.join(copia, 'manifest.json'), JSON.stringify({ open: true, reason: 'update', at: '2026-12-04T16:44:18Z', files: [] }));
+    assert.match(revisar(CORTE).aviso, /a medias: un cambio del arnés se cortó/);
+  } finally { fs.rmSync(casa, { recursive: true, force: true }); }
+});

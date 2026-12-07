@@ -375,11 +375,23 @@ const EXPLICA = [['cambia', /^cambia-control$/i], ['porque', /^por-qu[eé]$/i], 
  * Lo que los commits de `rango` (o el commit `uno`) declaran sobre el cambio: `{ cambia, porque, riesgo, texto }`, con
  * cada valor sin repetir; null si ninguno declara nada; undefined si git no pudo leer los commits (no se sabe: el cuadro
  * queda como siempre). `texto` entra en la huella: otro texto pide otro click.
+ *
+ * Una explicación que se corrige no se suma a la vieja: un commit que sólo explica (sin archivos) reemplaza lo que los
+ * commits anteriores dijeron en cada renglón que él declara. Las explicaciones de los commits con código se suman: cada
+ * uno explica su propio control. Medido en un mes de pedidos con firma: 29 corregían la explicación (el cuadro mostraba
+ * la vieja pegada a la nueva), 73 sumaban la de varios controles (se conservan) y 9 mezclaban las dos.
  */
-function explicacionDe(raiz, { rango = null, uno = null }) {
-  const r = rango ? git(raiz, ['log', '--format=%B%x00', `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', '--format=%B%x00', uno]);
+function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) {
+  // `primerPadre`: sólo los commits de la rama, sin los que trajo al mezclar main (la firma por huella con una base vieja
+  // los vería, y el cuadro cambiaría sólo porque main avanzó)
+  // cada commit: su hash y sus padres, un separador y su mensaje; del más nuevo al más viejo
+  const formato = '--format=%H %P%x01%B%x00';
+  const r = rango ? git(raiz, ['log', ...(primerPadre ? ['--first-parent'] : []), formato, `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', formato, uno]);
   if (r.status !== 0) return undefined;
   const valores = { cambia: [], porque: [], riesgo: [] };
+  // los renglones que ya fijó un commit que sólo explica: lo que dijeron los commits anteriores en ese renglón no se suma
+  const cerrados = new Set();
+  let delCommit = null; // los valores del commit que se está leyendo
   // un renglón partido en el commit sigue en los de abajo: el valor va hasta el renglón en blanco, la próxima de las tres
   // claves, una nota al pie con guion («Co-Authored-By:», «Signed-off-by:») o el fin del commit. Si no, el cuadro cortaría
   // la oración a la mitad. Un renglón que sigue y empieza con «palabra:» (una dirección, «Nota:») es parte del valor
@@ -392,11 +404,24 @@ function explicacionDe(raiz, { rango = null, uno = null }) {
     // sin una letra o un número no dice nada; con letras que no se ven (de control, de dirección, invisibles) el cuadro
     // mostraría otra cosa que lo escrito: no se muestra, y lo dice
     const valor = !/[\p{L}\p{N}]/u.test(texto) ? null : NO_SE_VE.test(texto) ? '(lo escrito trae letras que no se ven: no se muestra)' : texto;
-    if (valor && !valores[clave].includes(valor)) valores[clave].push(valor);
+    if (valor && !delCommit[clave].includes(valor)) delCommit[clave].push(valor);
+  };
+  // ¿El commit sólo explica? Sin archivos, y no es una mezcla (la mezcla de main trae archivos aunque el diff contra su
+  // primer padre se vea vacío). Si git no lo puede decir, no: sus renglones se suman, como antes
+  const soloExplica = (cabecera) => {
+    const [hash, ...padres] = cabecera.trim().split(/\s+/);
+    if (!/^[0-9a-f]{7,64}$/i.test(hash || '') || padres.length > 1) return false;
+    const d = git(raiz, ['diff-tree', '--no-commit-id', '--name-only', '-r', ...(padres.length ? [] : ['--root']), hash]);
+    return d.status === 0 && !String(d.stdout).trim();
   };
   // los commits van separados por NUL: un mensaje sin salto final (de la web o de la API) lo deja pegado a su último
   // renglón, así que se parte por commit antes que por renglón
-  for (const mensaje of String(r.stdout).split('\0')) {
+  for (const crudo of String(r.stdout).split('\0')) {
+    const corte = crudo.indexOf('\x01');
+    if (corte < 0) continue;
+    const cabecera = crudo.slice(0, corte);
+    const mensaje = crudo.slice(corte + 1);
+    delCommit = { cambia: [], porque: [], riesgo: [] };
     for (const linea of mensaje.split(/\r?\n/)) {
       const m = /^([\p{L}][\p{L}-]*):\s*(.*?)\s*$/u.exec(linea);
       const clave = m && EXPLICA.find(([, re]) => re.test(m[1]));
@@ -409,6 +434,14 @@ function explicacionDe(raiz, { rango = null, uno = null }) {
       if (abierto) abierto.partes.push(linea.trim());
     }
     cerrar();
+    const declara = Object.keys(delCommit).filter((k) => delCommit[k].length);
+    if (!declara.length) continue;
+    for (const k of declara) {
+      if (cerrados.has(k)) continue;
+      for (const v of delCommit[k]) if (!valores[k].includes(v)) valores[k].push(v);
+    }
+    // el más nuevo va primero: un commit que sólo explica cierra sus renglones para los que vienen (los más viejos)
+    if (soloExplica(cabecera)) for (const k of declara) cerrados.add(k);
   }
   if (!valores.cambia.length && !valores.porque.length && !valores.riesgo.length) return null;
   const out = Object.fromEntries(Object.entries(valores).map(([k, v]) => [k, v.length ? v.join(' · ') : null]));
@@ -486,7 +519,9 @@ function deControles(palabras, cwd, estado) {
   }
   const cuantas = cambiadas.length < rutas.length ? `${cambiadas.length} de ${rutas.length} archivo(s) de control pedidos` : `${rutas.length} archivo(s) de control`;
   // lo que la sesión que hizo el cambio declara en sus commits: va primero en el cuadro, y entra en la huella
-  const explica = explicacionDe(raiz, { rango });
+  // la firma por huella (T-469): el mismo cuadro con otra base, aunque la rama haya traído main
+  const porHuella = !conArchivo && valor(palabras, '--range') != null && /^[0-9a-f]{64}$/.test(String(valor(palabras, '--expect') || ''));
+  const explica = explicacionDe(raiz, { rango, primerPadre: porHuella });
   return { queHace: [`Cambia ${cuantas}: +${mas} −${menos} líneas`], archivos: rutas, completo, completoEnPalabras: completo ? 'el cambio, en un archivo de la ejecución' : null, explica,
     fuente: explica ? `${diff.stdout}\0${explica.texto}` : diff.stdout };
 }
@@ -851,6 +886,41 @@ function loQueManda(manda, cwd) {
  * Saltear la cola o aflojar las reglas: lo que el lector (ci-bypass.js) dice de cada forma del comando. Sólo con un
  * conjunto de reglas de GitHub tiene texto propio (qué le hace y lo que manda); lo demás, el cuadro de siempre.
  */
+/** La dirección del cambio de origin escrito a la vista, o null (bash-gate-origin.js, el lector del freno). */
+function direccionDelCambioDeOrigin(comando) {
+  return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-origin.js')).cambioDeOriginALaVista(comando);
+}
+
+/**
+ * Cambiar a dónde apunta origin: la dirección nueva entra en la pregunta y en la fuente del cuadro, así el click vale para
+ * esa dirección y no para otra (T-546). Sin la forma a la vista, no hay cuadro.
+ */
+function delCambioDeOrigin(comando) {
+  let url = null;
+  try { url = direccionDelCambioDeOrigin(comando); } catch (_) { url = null; }
+  if (!url) return { error: 'el cambio de origin no está escrito a la vista (git remote set-url origin <url>, solo): no hay cuadro' };
+  const linea = `origin pasa a apuntar a ${url}`;
+  return { que: `cambiar a dónde apunta origin, a ${url}`, queHace: [linea], fuente: linea };
+}
+
+/** El cambio de la configuración global de git escrito a la vista, o null (save-brake.js, el lector del freno). */
+function cambioDeLaConfigGlobal(comando) {
+  const r = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-brake.js')).configGlobal(comando);
+  return r && r.firma ? r.cambio : null;
+}
+
+/**
+ * Cambiar la configuración global de git (regla GIT-C9): el cambio entra en la pregunta y en la fuente del cuadro, así el
+ * click vale para ese cambio y no para otro. Sin la forma a la vista, no hay cuadro.
+ */
+function delCambioDeLaConfigGlobal(comando) {
+  let cambio = null;
+  try { cambio = cambioDeLaConfigGlobal(comando); } catch (_) { cambio = null; }
+  if (!cambio) return { error: 'el cambio de la configuración global no está escrito a la vista (git config --global <clave> <valor>, solo): no hay cuadro' };
+  const linea = `la configuración global de git de esta máquina, para todos los repos: ${cambio}`;
+  return { que: `cambiar la configuración global de git: ${cambio}`, queHace: [linea], fuente: linea };
+}
+
 function deSaltearLaCola(comando, cwd) {
   if (comando == null) return null;
   let hs;
@@ -882,6 +952,8 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   // volver al modo autónomo: el cuadro sale de la detención que el control de cierre anotó en el marcador de la sesión
   if (firma === 'autonomy-resume') return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'autonomy-decision.js')).partes(marcador, { casa, sesion: destino });
   if (firma === 'escape:external-pr') return delPedidoDeAfuera(palabras, cwd, casa, comando);
+  if (firma === 'escape:origin-change') return delCambioDeOrigin(comando);
+  if (firma === 'escape:global-git-config') return delCambioDeLaConfigGlobal(comando);
   if (!palabras) return null;
   if (firma === 'plan-approval') return palabras[1] === 'approve-mockup' ? deLaMaqueta(palabras, marcador) : delPlan(palabras, marcador, { estado, destino });
   if (firma === 'control-change' || firma === 'refresh-after-main') return deControles(palabras, cwd, estado);
@@ -895,4 +967,4 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango };
+module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango };

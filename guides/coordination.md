@@ -206,7 +206,10 @@ cerrar mira cuatro cosas, y si falta una no cierra y dice cuál:
 2. Que en su carpeta no quede nada sin commitear ni sin empujar.
 3. Que su rama haya entrado a `main`, también las ramas de las que se fue en esa carpeta desde que arrancó. Una copia
    hermana se mira como cualquier carpeta de trabajo y no se borra al cerrar; con `--slot`, el puesto tiene que estar
-   suelto.
+   suelto. Lo que otra sesión tomó en ese puesto después no es de la que cierra, aunque la otra haya arrancado en otra
+   carpeta: cada vez que se toma o se suelta un puesto queda anotado quién lo hizo, y el cierre lo lee. Por lo mismo, un
+   puesto que la sesión tomó lejos de su carpeta de arranque se mira igual: si sigue tomado o dejó ahí una rama sin
+   entrar, no cierra.
 4. Que no tenga una corrida ni un arreglo rápido abiertos.
 
 Lo que no puede mirar (una carpeta que no anotó o que ya no está, git que no contesta, un registro ilegible) sale como
@@ -399,7 +402,7 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   (el id, su comienzo o el nombre de la sesión), y lo da sólo la coordinadora; la fila del aviso lo trae entero. Vale para
   los dos lugares del turno. Mientras está vigente, ninguna otra sesión toma el turno libre; vence a los 10 minutos si su
   sesión no lo toma, o al cerrarse esa sesión, y la fila pasa a la siguiente. Una sesión que nunca recibió un «esperá»
-  toma el turno libre como siempre. La espera anotada vale tres horas. La suite rápida del arranque no es un portón: no
+  toma el turno libre como siempre. La espera anotada vale tres horas; una sesión que ya no va a correr sale de la fila con `heavy-turn.js drop-wait` (o al soltar con `release --process`), y a otra la saca sólo la coordinadora, con `drop-wait --session <sesión>`. La suite rápida del arranque no es un portón: no
   se anota ni gasta el «arrancá» de su sesión. Si la coordinadora se cierra o deja de estar designada, todo vuelve a lo
   de siempre: el portón en espera toma el turno libre.
 - **La reserva, para lo que no pide turno.** Los revisores y el pase los lanza la coordinadora y no tienen un proceso
@@ -410,14 +413,22 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   `--to <sesión>`, la reserva es de esa sesión: lanza lo reservado (su pase sin el pipeline, el punto que sigue) y su
   portón toma el turno sin otro «arrancá», aunque estuviera en la fila. Es para una cosa por vez: si su portón ya corre,
   el gancho del pase lo frena; con el pase en vuelo, nada frena a su portón, así que la sesión no lo corre hasta que el
-  pase termine. Las demás sesiones esperan hasta que se suelte.
+  pase termine. Las demás sesiones esperan hasta que se suelte. La suelta también la sesión para la que es, al terminar.
+- **La reserva que vence avisa, y el turno libre se da solo.** El 6/12 Pinola-2 tenía reservado el turno para su pase: la
+  reserva venció a los 90 minutos sin que nadie se enterara, y la sesión quedó 63 minutos trabada creyendo que esperaba.
+  Ahora `owner-wait` despierta a la coordinadora cuando una reserva vence sin soltarse o se reemplaza por la de otra
+  sesión, y le dice a quién avisarle. Una reserva vencida sin soltar frena el turno hasta que ella la suelte o la renueve,
+  porque lo reservado puede seguir corriendo. Con el turno libre del todo (sin ejecución grande, portón, pase en vuelo,
+  reserva ni «arrancá» vigente), `owner-wait` se lo da a la primera de la fila: la reserva si espera un pase, el «arrancá»
+  si espera un portón. La coordinadora le avisa que arranque. `coordination.js status` muestra la reserva, el «arrancá»
+  vigente y la fila.
 - **El pase sin el pipeline también pide turno.** Una sesión sin una ejecución del pipeline (la que abrió la coordinadora para
   un arreglo, o una suelta) lanza su pase con la herramienta Agent o Workflow, sin marcador que lo cuente. El 23/11 a las
   05:45, con varios de esos a la vez, la máquina se quedó sin procesos. El gancho `agile-pass-turn.js` mira cada
   lanzamiento: todo Workflow (el abanico de agentes que llena la máquina) y un Agent cuya descripción o tipo dice
   adversarial (los revisores chicos y las búsquedas no; el pedido no se mira). Si la sesión no tiene el «arrancá» (`grant --to`) ni una reserva para ella
   (`reserve --for "<qué>" --to <sesión>`), o si con esa reserva ya corre su portón, frena el lanzamiento, dice a la sesión
-  y a la persona quién tiene el turno y cómo pedirlo, y lo anota en `gates.log` (`agile-pass-turn`). Un error al leer el
+  y a la persona quién tiene el turno, la anota en la fila del turno y lo anota en `gates.log` (`agile-pass-turn`). Un error al leer el
   turno o la designación no frena: queda anotado como no medido. No mira sin coordinadora, en la coordinadora misma ni en una sesión del pipeline.
   `TYCON_AGILE_PASS_TURN=0` lo apaga.
 
@@ -490,14 +501,21 @@ una, la coordinadora:
 **Antes de pedir una firma, la coordinadora confirma que todavía falta.** Pedir una firma de algo ya firmado hace
 firmar dos veces. La de los controles se confirma comparando el contenido firmado con el de la rama.
 
+**Todo lo que pide otra sesión le llega a ella.** Con la coordinadora confirmada y viva, ninguna otra sesión le pregunta
+al dueño ni le abre la ventana de permiso en su pestaña, la haya abierto la coordinadora o no: la pregunta se la manda a
+ella, y la firma queda en la lista (que está prendida mientras haya coordinadora). La pregunta no vuelve a la pestaña de
+la sesión aunque tarde: sale en su aviso de cada turno durante una hora. Por qué: el cuadro de Hallazgos de una pestaña
+común quedó casi dos horas abierto ahí, y la coordinadora sólo veía «esperando un permiso».
+
 Después la pide por la vía que corresponde:
 
 - **Con un click o un «aprobado» del dueño.** Donde la ventana no llega, es lo primero para toda firma que los acepta. La
   coordinadora le muestra el cuadro de opciones en su pestaña, con una sola pregunta: qué se aprueba, «firma <id>» y, si
   firma otra sesión, «sesión <id>». No deja pendiente. Las reglas están en `guides/owner-signatures.md`, «Aprobar sin
   terminal».
-- **Por la terminal del dueño**, sólo lo que no acepta el click: con `coordination.js signature --kind <tema> --title
-  <qué se firma> --cwd <carpeta> -- <comando>`. Si la máquina tiene carpeta de firmas (`coordination.owner_folder`, sólo en el archivo
+- **Por la terminal del dueño**, sólo lo que no acepta el click, que es la emergencia y lo que pide la contraseña del Mac
+  (`sudo`): `signature` niega cualquier otro comando y no escribe ni imprime nada. Se pide con
+  `coordination.js signature --kind <tema> --title <qué se firma> --cwd <carpeta> -- <comando>`. Si la máquina tiene carpeta de firmas (`coordination.owner_folder`, sólo en el archivo
   de la máquina o en su variable, nunca en el perfil), escribe ahí un archivo por firma, `AAAA-MM-DD-<tema>.command`
   (en Windows, `.cmd`). El dueño lo abre con doble clic: dice qué es en una línea, entra a la carpeta, corre el comando
   y espera una tecla. Si ya hay un archivo con el mismo comando, no escribe otro y lo dice. Sin carpeta, no escribe
@@ -540,7 +558,8 @@ El dueño firma desde el celular, con un click en el cuadro de la coordinadora. 
   dueño y no tiene otro trabajo cuenta como parada: primero la coordinadora le da trabajo de la fila, si hay algo que
   pueda tomar; si no hay, la pregunta va al dueño al instante.
 - **El `owner-wait` de fondo no le quita el click al dueño**: el freno lo deja pasar, si corre exactamente como lo pide su
-  aviso. Tampoco el vigilante de sólo lectura de un pedido
+  aviso (con la ruta completa o con `~/`, también en Windows desde la consola Bash de Git). No hace falta pararlo para
+  firmar: si el freno niega por una consola de fondo, dice cuál es, y nombra al cuidador de pedidos, que sí frena. Tampoco el vigilante de sólo lectura de un pedido
   (`coordination.js pr-wait --repo <org/repo> --number <n>`), ni la espera de que una historia abra su pedido
   (`pr-wait --repo <org/repo> --story <historia>`). Los dos además dejan firmar por delegación (`guides/owner-signatures.md`, «Aprobar en
   nombre del dueño»). Cualquier otra consola de fondo viva sí lo frena: se cierra antes de pedir el cuadro.
@@ -675,6 +694,29 @@ La declaración es de la máquina y vale para la coordinadora designada que est�
 `watch-tasks` dice cuál está declarado; `watch-tasks --off` lo saca. `/coordinate` lo recuerda mientras no esté
 declarado. Apagarlo: `TYCON_TASKS_WATCH=0`. Límite: en Windows el vigilante no se arma, como el del buzón de la oficina.
 
+### La firma que vive en otra máquina
+
+**La firma no viaja; viaja el aviso.** Una firma queda en la lista de la máquina donde se pidió, y su cuadro lo arma
+`owner-next` en la coordinadora de esa máquina. El click vale sólo ahí: una pregunta copiada a otra máquina, o un comando
+reenviado, no firma nada. Por eso una coordinadora nunca le pasa al dueño un comando de firma de otra máquina.
+
+- **Con el dueño ausente en la máquina de la firma** (`owner-away.js status`), `owner-next` no arma el cuadro y da la
+  línea para los canales de los avisos, tal cual: «Tenés un cuadro esperando en la coordinadora de <máquina>: <qué se
+  decide>. Contestalo en esa máquina o por control remoto.» No lleva un comando ni la pregunta del cuadro.
+- **La coordinadora de la otra máquina**, si se entera por su archivo de tareas o por un mensaje, le pasa al dueño esa
+  misma línea. Nunca el comando ni la pregunta.
+- **El dueño lo contesta** sentado en esa máquina, o desde el teléfono por control remoto. Por eso cada coordinadora corre
+  con el control remoto encendido (`/remote-control` en su pestaña). Si no lo tiene, la línea lo dice: «Contestalo en esa
+  máquina: su coordinadora no tiene el control remoto encendido». El click desde claude.ai en un navegador todavía no se
+  midió; lo medido es el teléfono.
+- **Cuando el dueño contesta**, la coordinadora de origen deja una línea en el archivo de tareas de la otra máquina:
+  qué quedó firmado. Sin comando.
+
+**Un encargo no declara la ausencia.** «El dueño está ausente» o «sin cuadros» en el texto de un encargo no vale: no vence
+ni se levanta cuando el dueño vuelve. Cada sesión decide si muestra un cuadro con `owner-away.js status`, que mide la marca
+y los minutos sin que el dueño escriba ni firme en esa máquina. `coordination.js open` avisa si el encargo lo dice. El detalle, en
+`guides/autonomous-mode.md`.
+
 ## Guardar se autoriza en la ventana
 
 Guardar una historia no lleva firma ni pasa por la coordinadora, y la persona aprueba el pull request, no cada commit.
@@ -748,11 +790,21 @@ propio pedido y no pide revisores; lo de riesgo alto que la rama cambió, sí.
 firma `adhoc-lane:ci-rojo`. La aprueba el dueño, o vos si el perfil la tiene en `delegated_signing`; por delegación le
 llega al dueño una línea con el pedido, el control y los archivos. Abre sólo sobre el pedido en rojo de esa sesión, con
 la punta en el commit que dio rojo, hasta 3 archivos del repo del pedido (pruebas incluidas), sin lo sensible, sin la
-compilación ni la carpeta `.tycon/` del repo, y con el control que falló declarado para correr en local (sin él, va por
-el camino corto de siempre). La ventana dice si la lista toca una ruta de riesgo alto. No pide plan, revisores ni pase:
+compilación ni la carpeta `.tycon/` del repo, sin ninguna ruta de riesgo alto (la misma lista que frena la delegación:
+migraciones y `.sql`, claves, autorización, pagos, producción, instalador y ganchos; ni con el click de una persona: va
+por el camino corto común, con revisores y pase), y con el control que falló declarado para correr en local (sin él, va
+por el camino corto de siempre). No pide plan, revisores ni pase:
 antes de guardar corren otra vez todos los controles de CI que el repo declara en local, y las pruebas tocadas. Un
+pedido tiene hasta 2 arreglos por este carril (volver a abrirlo sobre el carril abierto también cuenta) y hasta 3
+archivos entre todos; los cuenta un registro por pedido que sobrevive al cierre, y si no se puede leer, no abre. Un
 arreglo común y el del rojo no se mezclan: se cierra uno y se abre el otro. Después de empujar, `marker.js adhoc
 ci-wait` espera la compilación y, con verde, cierra el arreglo.
+
+**El cierre de un camino corto común también espera la CI.** `marker.js adhoc clear` lanza de fondo la espera de la CI de
+la rama de cada repo del carril: si la rama está empujada y tiene un pedido abierto, lo espera como el cierre de una
+historia, y si sale en rojo avisa «Camino corto (rama …)» con el comando del arreglo (`--ci-red <pedido>`). Sin empujar,
+sin pedido o sin respuesta de la plataforma en 10 segundos, no espera nada y lo deja en `gates.log`. El cierre no espera
+ni falla por esto.
 
 **Los revisores de un arreglo no ensanchan su alcance.** Desde la segunda vuelta de revisores, lo que encuentran fuera de
 las líneas que cambió el arreglo pasa a seguimiento (`deuda: fuera-del-arreglo`) y no abre otra vuelta; un crítico
@@ -774,6 +826,31 @@ línea, qué cambió de verdad y qué recomienda. La firma es `adhoc-lane:datos`
 pestaña o en la tuya: «Sí, aprobar» la deja pasar, y «No» manda a la sesión a escribir la historia, o a descartar lo del
 carril si el dueño lo dice. No vale un «aprobado» escrito, la ventana ni la delegación. El click cubre esas señales: otra
 línea con una señal frena de nuevo. Ante la duda, historia.
+
+**Sin detector, no medido; el repo no saca las señales.** Cada paquete de tecnología declara sus señales: quién ve qué
+dato y de dónde sale. Si el carril toca un archivo de un lenguaje que lee o filtra datos (`.cs`, `.ts`, `.js`, `.go`,
+`.py`, `.java`, `.sql` y otros) y ninguna señal de los paquetes activos lo cubre, el freno no lo da por limpio. Dice «no
+tengo detector de quién ve qué dato para .java» y pide el mismo click que una señal; otro archivo sin detector frena de
+nuevo. Las pruebas, las guías, los estilos y los guiones no cuentan. Las señales salen de los paquetes que activa la
+organización: el `packs:` del repo achica sus revisores, no las señales. La señal débil, el nombre del archivo, sólo
+avisa y también entiende castellano (`Autorizacion.cs`, `RolUsuario.ts`); `UsuarioRol.ts` no avisa.
+
+**El código del arnés tiene su propio detector.** En un repo del arnés, el núcleo suma sus señales, active la
+organización los paquetes que active: su código (`.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.py`) no queda «sin detector» ni
+cubierto de rebote por la señal de un paquete de producto. Lo que miran es la regla de quién ve qué en el sitio de la
+organización: cualquier renglón que cambie en `scripts/lib/people.js` o en `scripts/site/access.js`, una llamada a esa
+regla, una comparación del rol de quien entra (`maintainer`, `dev`, `person`) y la lista de quién entra o de las máquinas
+que no se muestran. Medido contra los 59 guardados de camino corto del mes anterior, no frenó ninguno de más.
+
+**Una migración que borra datos siempre frena.** Cada paquete de tecnología trae la señal `migracion-destructiva`: un
+renglón de un `.sql` con un `DROP`, un `TRUNCATE`, o un `DELETE FROM` o un `UPDATE … SET` sin `WHERE` en el mismo
+renglón frena en cualquier modo. Frena de más con el `WHERE` en otro renglón, con `ON UPDATE SET NULL` o `ON UPDATE SET
+DEFAULT` de una clave foránea y con un `DROP … IF EXISTS`: es el costo aceptado, y lo decide el mismo click.
+
+**Sin pruebas no es verde.** `marker.js adhoc test` lee la salida del comando. Si sale 0 sin correr ninguna prueba
+(`node --test`, vitest, jest, `dotnet test`, pytest o `go test`), dice «sin pruebas», sale 1 y guardar no pasa, también
+en un carril de varios repos. Si no reconoce el corredor, o lo guardado de la salida no alcanza para saberlo, anota el
+verde y lo dice: «no pude saber cuántas pruebas corrió». Una suite de otra carpeta que corre y pasa sigue contando.
 
 **Un guardado ajeno, con el carril esperando sus revisores, pide el click.** Mientras un camino corto de riesgo alto espera
 sus revisores y el pase, la sesión no guarda nada, tampoco en otro repo u otro worktree. Si lo que guarda no es del carril
@@ -835,6 +912,15 @@ click. Mira cada 2 segundos y termina con una línea por novedad, y terminar la 
 
 Hay uno por máquina, y sin coordinadora confirmada sale enseguida. Si no está corriendo, el aviso de cada turno lo dice
 con el comando. `coordination.js status` muestra las «Trabadas» y las «Cerradas por Claude Code».
+
+### Preguntarle a una sesión en qué está, sin interrumpirla
+
+`node "<arnés>/scripts/tools/coordination.js" peek <nombre o principio de su id>` (con `--json`, en datos) dice en qué
+está una sesión sin escribirle: un mensaje la despierta o le llega al terminar el paso, y la saca de lo que hacía. Junta
+lo que ya anotan otros: su nota de «en qué estoy» (`marker.js doing`) con su edad y su hora de fin, si espera un permiso
+o una respuesta, su encargo, lo último que dijo y sus últimos pasos, con el que todavía no terminó marcado «corriendo».
+Si la nota quedó vieja frente a lo que viene haciendo, lo dice. De un comando muestra su descripción, nunca el comando.
+No escribe nada: ni en el buzón de la oficina, ni en su estado, ni en su conversación (T-526, `scripts/lib/session-peek.js`).
 
 ### El permiso de una sesión de fondo, como cuadro
 
@@ -965,6 +1051,17 @@ en el tablero. Para una fila sola, `add`, `set` y `close` no necesitan nada de e
 
 Una prueba (`TYCON_TEST_RUN=1`, la marca que pone `smoke-run.sh`) no escribe el tablero real.
 
+**Los pendientes van al tablero, y a ningún otro archivo.** Cada pendiente es una fila (`board.js add`). El tablero es de
+la máquina: la otra máquina manda sus pendientes por su archivo de tareas (`coordination.js watch-tasks`) y la
+coordinadora los carga con `add`. El tablero entero (`save --from`) lo guarda sólo la coordinadora, desde un `export`.
+Un encargo lleva el número de su fila (T-41), y la sesión lo pone en lo que hace (`marker.js doing "T-41 · …"`).
+
+**Las listas viejas quedan congeladas.** Una lista de pendientes que ya no se usa lleva en su renglón 1 la marca
+`tycon:congelada` (en un comentario: `<!-- tycon:congelada -->`). El freno de listas congeladas no deja escribirla ni
+borrarla, por Edit, Write ni la consola (también PowerShell), y manda a `board.js add`. Leerla sigue libre. Toma
+cualquier archivo con la marca, se llame como se llame. Si algo falla al mirar, deja pasar y lo anota en el registro de
+errores de ganchos. Se apaga con `TYCON_FROZEN_LIST_GUARD=0`.
+
 Escribirlo a mano (Edit, Write o la consola) se frena con el comando que hace lo mismo. Leerlo sigue libre, y el archivo
 aparte para `save --from` va fuera de la carpeta de estado. Si algo lo cambió sin el comando, la oficina lo dice una vez en
 «No se pudo leer»: «el tablero se editó fuera del comando a las HH:MM: corré board.js check». Lo mal escrito no se guarda:
@@ -1073,6 +1170,30 @@ Cada hecho se aplica una vez: una corrección con `set` no se pisa hasta que lle
 título o la hora prometida, y una hecha no vuelve atrás. Si algo no se pudo leer, no aplica lo que sale de no verlo. Sobre
 un tablero sin números o con una fila mal escrita no escribe: lo dice en «No se pudo leer» hasta que un `save` lo deje sano.
 
+### El pronóstico de pendientes
+
+El tablero guarda una foto por día de cuántos pendientes quedan. Con esas fotos, la oficina dice a qué ritmo baja o crece
+lo que queda. La línea de arriba del kanban termina en «Pendientes: …», y el panel Pendientes (el de la pared, al tocarlo)
+muestra la misma línea, una curva con un punto por día con foto y las altas y los cierres de la semana.
+
+Lo que puede decir la línea:
+
+- «a este ritmo se vacía el DD/MM»: baja, y a ese ritmo no queda nada ese día;
+- «baja N por semana»: baja, pero tan lento que se vaciaría en más de 90 días;
+- «crece N por semana»: entra más de lo que se cierra;
+- «estable»: se mueve menos de 1 pendiente por semana, en cualquier sentido;
+- «sin dato: N de 7 días»: hay menos de 7 días con foto, y la curva muestra los que hay.
+
+La cuenta usa los últimos 14 días con foto, desde la fecha de arranque. Un día sin foto no se rellena: la oficina no estuvo
+abierta, y eso no quiere decir que no hubo cambios. El ritmo sale de la recta que mejor pasa por esos días, así un día de
+muchas altas o muchos cierres no cambia solo el pronóstico. Las filas en espera con una fecha en `termina` («antes del
+7/12») se cuentan aparte: «· N esperan una fecha de afuera». Con el tablero en el sitio y las fotos de esta máquina, la
+línea suma «con las fotos de esta máquina».
+
+La fecha de arranque la pone una persona o la coordinadora, con `board.js set-meta pronosticoDesde AAAA-MM-DD`. Una fecha
+que no existe no se guarda. Si la del tablero no vale, la línea lo dice («la fecha de arranque del pronóstico no vale:
+cuento todo»). Si el tablero crece en 7 fotos seguidas, el aviso del tablero dice «el tablero crece hace N días seguidos».
+
 ### Las tablas «Hoy» y «Pendientes»
 
 Las dos tablas se arman solas de las mismas tarjetas que el kanban, y nadie las escribe: ni la coordinadora ni una sesión.
@@ -1082,8 +1203,10 @@ por tema, con hasta dos trabajos nombrados y una línea contada de las tarjetas:
 2 esperan entrar · 6 terminados hoy». Al tocar la fila se abren sus trabajos.
 
 El tema de un trabajo lo elige una vez un modelo, de fondo, y queda guardado: no cambia si el trabajo cambia de hora o de
-sesión. Es el modelo de la noche de la organización (`models.nightly`), o el mismo por el servicio local si la máquina no
-tiene su llave. Se le manda sólo el título de los trabajos nuevos y los temas ya usados. El título de otro proyecto no se
+sesión. Es el modelo de la noche de la organización (`models.nightly`), con la misma llamada que los procesos de la noche.
+Si la elección es Ollama con llave de API (Ollama Cloud) y a la máquina le falta esa llave (`NIGHTLY_MODEL_KEY`, o
+`OLLAMA_API_KEY` con la forma vieja de la fila), va por el servicio local con el mismo modelo, y la tabla dice qué variable
+falta. Con otra elección sin llave, no hay modelo. Se le manda sólo el título de los trabajos nuevos y los temas ya usados. El título de otro proyecto no se
 manda: va a «Otro proyecto». Tampoco el que nombra a una persona de la lista privada, si está en la máquina: va a «Otros». Sin
 modelo, el tema sale de los títulos de los pedidos recientes, y la tabla lo dice. El gasto tiene un tope por día; `node
 scripts/tools/office/topics.js --report` dice cuánto va.
@@ -1105,6 +1228,37 @@ que firma el dueño. Ninguna de las dos pide firma: la marca no autoriza nada. P
 
 La hora prometida de un arreglo rápido la anota su sesión con `marker.js adhoc until HH:MM`. La oficina y `/wip` la
 muestran como su fin, y miden el atraso contra ella; sin hora, dicen «sin hora estimada».
+
+## El tablero en el sitio
+
+Con el sitio de la organización (`site.url`), la clave de la máquina aprobada y un sitio que ya tiene tablero, el tablero
+vive en el sitio: `board.js` manda cada cambio al sitio, firmado con la clave de la máquina, y todas las máquinas ven el
+mismo. Los comandos son los mismos. Sin sitio, con la clave sin aprobar o con un sitio de una versión vieja, `board.js`
+sigue con el tablero de la máquina, como siempre.
+
+**Pasar el tablero al sitio, una vez.** La máquina que tiene el tablero de hoy corre `board.js migrate-to-site`. Sube el
+tablero, los números, las fotos y los hechos, en partes; el sitio los arma aparte, la máquina compara las filas y el
+contador, y recién ahí el sitio lo toma. Si algo no coincide o se corta, el sitio sigue sin tablero y se repite desde el
+principio. Una fila que el sitio no acepta frena todo antes de mandar nada, con la fila y el motivo. Si el sitio ya tiene
+tablero, no se pisa: dice quién lo migró y cuándo. El tablero de la máquina queda como estaba, con una copia en
+`board-backups/` y la marca en `tablero-migrado.json`. Si el sitio pierde el tablero, se vuelve a subir desde la copia
+del sitio que guardó cualquier máquina: `board.js migrate-to-site --from-copy` (el contador nunca baja).
+
+**Lo que queda en la máquina.** La última lectura del sitio queda en `coordination/tablero-sitio.json`: de ahí leen la
+oficina, `coordination.js` y los demás. El tablero local (`tablero.json`) no se escribe más.
+
+**Sin red.** Un cambio que no llega al sitio va a la cola, `coordination/tablero-cola.jsonl`, y sale solo cuando vuelve
+la red: con el próximo comando de `board.js` o con el reloj de la oficina, cada minuto. Una fila nueva sin red se llama
+`pendiente-1`, `pendiente-2`… hasta que el sitio le da su `T-n`; con ese nombre se la puede cambiar o cerrar mientras
+tanto, y el nombre sigue valiendo 7 días después de salir. Un cambio de más de 23 h no se manda: queda rechazado.
+`save`, `restore`, `backups` y `photo` necesitan el sitio y no van a la cola.
+
+**La cola trabada.** Si el sitio rechaza un cambio, o la fila cambió desde que la viste (un choque), ese cambio queda en
+la cola marcado, y los que vienen detrás sobre la misma fila esperan con él. `board.js check` dice cuántos hay.
+`board.js queue` los lista con su número y su motivo, y `board.js queue drop <n>` saca uno y los suyos.
+
+**Lo que no se puede.** Un comando que el sitio no sabe hacer (como `set-meta`) sale con «el tablero vive en el sitio».
+Para cambiar algo más: `board.js export --to <archivo>`, editarlo y `board.js save --from <archivo>`.
 
 ## Las reglas del día a día
 
@@ -1281,6 +1435,7 @@ la de un producto. Cada una, con su porqué.
 | Dimensionar antes de asignar | nadie | Es criterio de la coordinadora. |
 | Una sesión que termina recibe trabajo o se cierra | aviso | El aviso de las sesiones de fondo quietas, pasados 15 minutos. |
 | Una sesión que espera recibe lo liviano | aviso | El aviso de cada turno de la coordinadora: nombra a la sesión de fondo que anotó que espera la CI, la cola o una firma, con hasta tres filas livianas del tablero, y propone una sesión nueva para una historia si hay lugar y memoria. Con dos o más en la fila del portón, dice a cuáles parar y qué ejecución detenida con plan firmado reabrir. Una sesión que no anotó su espera no se ve. |
+| Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint ni `todo.md`. No frena ni ordena: el orden lo decide la coordinadora. Lo de otra máquina no se ve (`scripts/lib/shared-files.js`). |
 | Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno | freno | El gancho del cierre del turno, sólo en la sesión designada: con lugar (las otras que trabajan más ella, por debajo del tope), memoria libre de 40 % o más y una historia lista sin sesión de su proyecto (sin dependencias abiertas ni pausa), no deja cerrar hasta que abra una sesión o anote el motivo con `coordination.js keep-free`, que vale 30 min y cubre sólo el trabajo que vio; tres bloqueos seguidos y al cuarto deja cerrar, anotado como «cerró sin abrir ni motivo». Las ejecuciones detenidas no entran: con dos o más esperando el portón, el aviso de la fila larga sigue proponiendo reabrir la más vieja. Sin poder leer el estado o medir la memoria, no frena. |
 | Un rojo no se deja | nadie | Los controles frenan lo propio; un rojo ajeno lo ve quien lo encuentra. |
 | No aflojar una revisión, no hacer papeleo | nadie | Es criterio: ningún dato separa una revisión de un papeleo. |

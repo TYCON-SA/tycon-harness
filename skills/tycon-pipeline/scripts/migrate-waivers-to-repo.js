@@ -153,7 +153,8 @@ function escribirPlan(plan) {
     const logPath = waiver.repoWaiverLogPath(repo);
     // Sólo las VÁLIDAS del destino: una migración descartada no está hecha, se vuelve a escribir.
     const yaHay = new Set();
-    for (const p of waiver.verifyChain(logPath).entries) yaHay.add(`${p.story}|${(p.acs || []).join(',')}|${p.ts}`);
+    // el archivo viejo y cada firma de su carpeta (T-515)
+    for (const log of waiver.repoWaiverLogs(repo)) for (const p of waiver.verifyChain(log).entries) yaHay.add(`${p.story}|${(p.acs || []).join(',')}|${p.ts}`);
     for (const a of arr) {
       if (yaHay.has(`${a.story}|${a.acs.join(',')}|${a.nowIso}`)) continue; // idempotente
       waiver.appendWaiver({ ...a, logPath });

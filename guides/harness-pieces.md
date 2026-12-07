@@ -36,6 +36,7 @@ pipelines/                  los seis azure-pipelines-*.yml
   pipelines/templates/      sus pedazos compartidos
 packs/                      su README y go/ (el paquete de Go, apagado); los de un equipo (revisores, skills, guías, plantillas) llegan con su perfil
 examples/packs/             paquetes de ejemplo para copiar: no se instalan ni se activan
+docs/charla/                la charla y el mapa del arnés, para contarlo a otros (páginas HTML que se abren sin servidor)
 inbox/                      lo que espera que alguien decida
   inbox/instincts/          los instintos minados
   inbox/dependencies/ · inbox/watcher/   las fichas de los dos nocturnos
@@ -74,10 +75,6 @@ En [pieces/guides.md](pieces/guides.md):
 - [guides/integrations/engram-workflow.md](pieces/guides.md#guidesintegrationsengram-workflowmd)
 - [guides/git-commit-conventions.md](pieces/guides.md#guidesgit-commit-conventionsmd)
 - [guides/workflow-orchestration.md](pieces/guides.md#guidesworkflow-orchestrationmd)
-- [packs/bizuit/guides/bizuit-plugin-dotnet.md](pieces/guides.md)
-- [packs/bizuit/guides/bizuit-plugin-react.md](pieces/guides.md)
-- [packs/bizuit/guides/bizuit-plugin-nextjs.md](pieces/guides.md)
-- [packs/bizuit/guides/bizuit-bpmn-spec-contract.md](pieces/guides.md)
 - [guides/agent-architecture.md](pieces/guides.md#guidesagent-architecturemd)
 - [packs/ (agent-skills) — paquetes de revisores](pieces/guides.md#packs-agent-skills--paquetes-de-revisores)
 - [scripts/lib/tycon-config.js + team-profile.json — la configuración del arnés](pieces/guides.md#scriptslibtycon-configjs--team-profilejson--la-configuración-del-arnés)
@@ -86,7 +83,6 @@ En [pieces/guides.md](pieces/guides.md):
 - [guides/advisor-rules-catalog.md](pieces/guides.md#guidesadvisor-rules-catalogmd)
 - [guides/accov-governance-protocol.md](pieces/guides.md#guidesaccov-governance-protocolmd)
 - [guides/guide-update-proposals.md](pieces/guides.md#guidesguide-update-proposalsmd)
-- [packs/bizuit/guides/dotnet-hooks.md](pieces/guides.md#packsbizuitguidesdotnet-hooksmd)
 - [guides/definition-of-done.md](pieces/guides.md#guidesdefinition-of-donemd)
 - [guides/test-execution-discipline.md](pieces/guides.md#guidestest-execution-disciplinemd)
 - [guides/git-worktrees.md](pieces/guides.md#guidesgit-worktreesmd) _(guides/git-worktrees.md + scripts/tools/tycon-worktree.sh)_
@@ -101,7 +97,6 @@ En [pieces/ci.md](pieces/ci.md):
 - [scripts/tools/release-notes-parity.js](pieces/ci.md#scriptstoolsrelease-notes-parityjs)
 - [scripts/ci/publish-bump.sh](pieces/ci.md#scriptscipublish-bumpsh)
 - [scripts/lib/meter-backup.sh](pieces/ci.md#scriptslibmeter-backupsh)
-- [packs/bizuit/guides/deuda-de-pruebas-formularios.md](pieces/ci.md#packsbizuitguidesdeuda-de-pruebas-formulariosmd)
 - [scripts/ci/product-scripts-retire.js](pieces/ci.md#scriptsciproduct-scripts-retirejs)
 - [scripts/ci/affected-forms.js](pieces/ci.md#scriptsciaffected-formsjs)
 - [scripts/ci/typecheck-forms.js](pieces/ci.md#scriptscitypecheck-formsjs)
@@ -132,10 +127,12 @@ En [pieces/pipeline.md](pieces/pipeline.md):
 - [skills/tycon-pipeline/scripts/lib/models.js — el modelo de cada trabajo del pipeline](pieces/pipeline.md#skillstycon-pipelinescriptslibmodelsjs--el-modelo-de-cada-trabajo-del-pipeline)
 - [scripts/lib/models-env.js — las variables de Claude Code sobre otro proveedor](pieces/pipeline.md#scriptslibmodels-envjs--las-variables-de-claude-code-sobre-otro-proveedor)
 - [scripts/lib/nightly-model.js — el modelo del proceso de la noche](pieces/pipeline.md#scriptslibnightly-modeljs--el-modelo-del-proceso-de-la-noche)
+- [scripts/lib/nightly-call.js — la llamada al modelo de la noche](pieces/pipeline.md#scriptslibnightly-calljs--la-llamada-al-modelo-de-la-noche)
 - [skills/tycon-pipeline/scripts/lib/run-size.js — el tamaño de la ejecución](pieces/pipeline.md#skillstycon-pipelinescriptslibrun-sizejs--el-tamaño-de-la-corrida)
 - [skills/tycon-pipeline/scripts/lib/suite-times.js — tiempos y suites a la vez](pieces/pipeline.md#skillstycon-pipelinescriptslibsuite-timesjs--tiempos-y-suites-a-la-vez)
 - [skills/tycon-pipeline/scripts/lib/story-review-record.js — la revisión de la historia antes de programar](pieces/pipeline.md#skillstycon-pipelinescriptslibstory-review-recordjs--la-revisión-de-la-historia-antes-de-programar)
 - [skills/tycon-pipeline/scripts/lib/runtime-waiver.js — el registro de firmas de la matriz](pieces/pipeline.md#skillstycon-pipelinescriptslibruntime-waiverjs--el-registro-de-firmas-de-la-matriz)
+- [scripts/lib/work-modes.js — los modos de trabajo](pieces/pipeline.md#scriptslibwork-modesjs--los-modos-de-trabajo)
 
 ## Los procesos de la noche y el sitio
 
@@ -214,6 +211,7 @@ En [pieces/machine.md](pieces/machine.md):
 - [scripts/install-tycon-hooks.sh](pieces/machine.md#scriptsinstall-tycon-hookssh) _(scripts/install-tycon-hooks.sh y scripts/install-tycon-hooks.ps1)_
 - [.githooks/pre-commit](pieces/machine.md#githookspre-commit) _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-commit-global.sh)_
 - [scripts/hooks/git-post-commit-global.sh](pieces/machine.md#scriptshooksgit-post-commit-globalsh)
+- [scripts/hooks/git-prepare-commit-msg-global.sh](pieces/machine.md#scriptshooksgit-prepare-commit-msg-globalsh)
 - [scripts/hooks/session-collision-guard.js](pieces/machine.md#scriptshookssession-collision-guardjs)
 - [scripts/lib/canonical-path.js](pieces/machine.md#scriptslibcanonical-pathjs)
 - [scripts/lib/harness-repo.js](pieces/machine.md#scriptslibharness-repojs)
@@ -222,6 +220,7 @@ En [pieces/machine.md](pieces/machine.md):
 - [scripts/hooks/worktree-sweep.js](pieces/machine.md#scriptshooksworktree-sweepjs)
 - [scripts/hooks/dev-behind-main-notice.js](pieces/machine.md#scriptshooksdev-behind-main-noticejs)
 - [scripts/hooks/stuck-pr-notice.js](pieces/machine.md#scriptshooksstuck-pr-noticejs)
+- [scripts/hooks/shadow-notice.js](pieces/machine.md#scriptshooksshadow-noticejs)
 - [scripts/tools/pr-keeper.js](pieces/machine.md#scriptstoolspr-keeperjs)
 - [scripts/lib/outside-contributions.js](pieces/machine.md#scriptsliboutside-contributionsjs)
 - [scripts/hooks/extension-notices.js](pieces/machine.md#scriptshooksextension-noticesjs)

@@ -247,8 +247,8 @@ has "T21 (d) el archivo de cada suite trae SU salida" "${R}.ci/agent-skills-suit
 variant green9
 ( cd "${T}/elsewhere" && TYCON_SKILLS_DIR="${T}/no-skills" bash "${SCRIPT}" --root "${R}" --range 'HEAD~1...HEAD' --clean-machine ) > "${R}.out" 2>&1; RC=$?
 is "T21 (d) todo verde con --range y --clean-machine sale 0" 0 "${RC}"
-is "T21 (d) los trece pasos, en orden" "${SEVEN} bench-copied-deps spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
-is "T21 (d) el resumen cuenta los trece" "✅ public-ci: 13 pasos verdes" "$(tail -n 1 "${R}.out")"
+is "T21 (d) los catorce pasos, en orden" "${SEVEN} bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
+is "T21 (d) el resumen cuenta los catorce" "✅ public-ci: 14 pasos verdes" "$(tail -n 1 "${R}.out")"
 has "T21 (d) bench-copied-deps sin su guion lo dice como aviso del pedido y sigue verde" "${R}.out" "::warning::⚠️ bench-copied-deps: no pude medir: falta scripts/ci/bench-copied-deps.js"
 is "T21 (d) el freno de nombres recibe el rango, el pre-commit ve lo que trae el rango sobre la base, y la máquina limpia va al final" \
   "spanish-names --range HEAD~1...HEAD|repo-lint head=base staged=build/check.js version.json |clean-machine |" \
@@ -256,10 +256,10 @@ is "T21 (d) el freno de nombres recibe el rango, el pre-commit ve lo que trae el
 is "T21 (d) la copia de trabajo del pre-commit no queda" "" "$(git -C "${R}" worktree list | sed -n 2p)"
 lacks "T21 (d) tampoco con todas las opciones corre el detector" "${R}/.calls" "detector"
 OUT_DIR="$(sed -n 's/^public-ci: la salida de cada paso quedó en \(.*\)$/\1/p' "${R}.out")"
-if [ -n "${OUT_DIR}" ] && [ -f "${OUT_DIR}/13-clean-machine.log" ]; then
+if [ -n "${OUT_DIR}" ] && [ -f "${OUT_DIR}/14-clean-machine.log" ]; then
   ok "T21 (d) sin TYCON_PUBLIC_CI_OUT la salida va a una carpeta temporal que el resumen nombra"
   # la máquina limpia corre en su modo PÚBLICO: pedida de forma explícita y sobre el repo de --root
-  has "T21 (d) la máquina limpia recibe TYCON_CLEAN_MACHINE=1 y TYCON_CLEAN_MACHINE_SOURCE=<raíz>" "${OUT_DIR}/13-clean-machine.log" \
+  has "T21 (d) la máquina limpia recibe TYCON_CLEAN_MACHINE=1 y TYCON_CLEAN_MACHINE_SOURCE=<raíz>" "${OUT_DIR}/14-clean-machine.log" \
     "TYCON_CLEAN_MACHINE=1 TYCON_CLEAN_MACHINE_SOURCE=${R}"
   rm -rf "${OUT_DIR}"
 else no "T21 (d) el resumen no nombra una carpeta con la salida de cada paso («${OUT_DIR}»): $(tail -n 3 "${R}.out" | tr '\n' ' ')"; fi
@@ -280,7 +280,7 @@ lacks "T21 (e) …sin un «::» entero (GitHub)" "${R}.out" "::error::"
 lacks "T21 (e) …ni un «##» entero (Azure)" "${R}.out" "##vso"
 # el único «::» permitido es el prefijo que pone el propio guion a los avisos del tamaño, al principio del renglón; el
 # texto que le sigue también va neutralizado
-if sed -e 's/^::warning::⚠️ control-size: /⚠️ control-size: /' -e 's/^::warning::⚠️ bench-copied-deps: /⚠️ bench-copied-deps: /' "${R}.out" | grep -E '::|##' >/dev/null; then no "T21 (e) un «:::», «###» o un retorno de carro dejó un par entero"; else ok "T21 (e) …tampoco de a tres ni detrás de un retorno de carro"; fi
+if sed -e 's/^::warning::⚠️ control-size: /⚠️ control-size: /' -e 's/^::warning::⚠️ bench-copied-deps: /⚠️ bench-copied-deps: /' -e 's/^::warning::⚠️ fix-reproduces: /⚠️ fix-reproduces: /' "${R}.out" | grep -E '::|##' >/dev/null; then no "T21 (e) un «:::», «###» o un retorno de carro dejó un par entero"; else ok "T21 (e) …tampoco de a tres ni detrás de un retorno de carro"; fi
 # el nombre del registro de una suite sale de suites.json del pedido: no arma una línea ni un comando de la CI
 variant weirdsuite; SKILLS_ENV=""
 node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.diarias.push({raiz:"arnes",ruta:"tests/x\n::warning::y.test.sh",requiere:["agent-skills"]});require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "${R}/scripts/tests/suites.json"
@@ -399,7 +399,7 @@ lacks "T21 (c) el freno de nombres no se llama con un rango que no resuelve" "${
 has "T21 (c) el pre-commit del rango tampoco corre: «no pude correr»" "${R}.out" "❌ public-ci: repo-lint — no pude correr: "
 has "T21 (c) ni la versión: «no pude correr»" "${R}.out" "❌ public-ci: version — no pude correr: "
 lacks "T21 (c) el pre-commit no se llama con un rango que no resuelve" "${R}/.calls" "repo-lint"
-is "T21 (c) el resumen nombra los tres pasos del rango" "❌ public-ci: 3 de 12 pasos en rojo: spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
+is "T21 (c) el resumen nombra los tres pasos del rango" "❌ public-ci: 3 de 13 pasos en rojo: spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
 variant badrange; run_ci --range 'HEAD'
 has "T21 (c) un rango que no es <base>...<punta> también es «no pude correr»" "${R}.out" "❌ public-ci: spanish-names — no pude correr: "
 
@@ -515,16 +515,27 @@ is "T2 con control-size roto sale 0" 0 "${RC}"
 has "T2 …lo dice como aviso" "${R}.out" "::warning::⚠️ control-size: no pude medir: el guion salió 1"
 has "T2 …y el paso sigue verde" "${R}.out" "✅ public-ci: control-size ("
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# T29 · fix-reproduces (T-513): con --range, un arreglo se mide contra su base; avisa y nunca frena
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+variant fixnone; run_ci --range 'HEAD~1...HEAD'
+is "T29 un rango sin arreglos sale 0" 0 "${RC}"
+has "T29 …no aplica, y lo dice en su salida" "$(ls "${R}.ci/"*-fix-reproduces.log 2>/dev/null | head -n 1)" "fix-reproduces: el rango no trae arreglos"
+lacks "T29 …sin aviso en el pedido" "${R}.out" "::warning::⚠️ fix-reproduces"
+variant fixmissing; ( cd "${R}" && lab_git commit -q --amend -m "fix(algo): un arreglo" ) > /dev/null 2>&1 || no "T29 no pude reescribir el asunto del último commit"; run_ci --range 'HEAD~1...HEAD'
+is "T29 un arreglo sin la herramienta sale 0" 0 "${RC}"
+has "T29 …lo dice como aviso del pedido" "${R}.out" "::warning::⚠️ fix-reproduces: no pude medir: falta scripts/tools/fails-on-base.js"
+has "T29 …y el paso sigue verde" "${R}.out" "✅ public-ci: fix-reproduces ("
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # T24 (a) · la corrida partida (TYCON_PUBLIC_CI_PART): checks + el banco + las partes de las suites = la corrida entera
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-ELEVEN="${SEVEN} bench-copied-deps spanish-names repo-lint version clean-machine"
+ELEVEN="${SEVEN} bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine"
 variant partchecks; export TYCON_PUBLIC_CI_PART=checks; run_ci --range 'HEAD~1...HEAD' --clean-machine; unset TYCON_PUBLIC_CI_PART
 is "T24 (a) la parte checks, todo verde, sale 0" 0 "${RC}"
-is "T24 (a) la parte checks corre todos los pasos menos las portables y el banco, en orden" "node-check build-check build-generate suites-coverage agent-skills-suites control-size bench-copied-deps spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
+is "T24 (a) la parte checks corre todos los pasos menos las portables y el banco, en orden" "node-check build-check build-generate suites-coverage agent-skills-suites control-size bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
 lacks "T24 (a) …y no llama a las portables" "${R}/.calls" "portable-suites"
 lacks "T24 (a) …ni al banco" "${R}/.calls" "controls-bench"
 has "T24 (a) …y lo dice al arrancar" "${R}.out" "public-ci: parte checks — todos los pasos menos portable-suites y controls-bench"
-is "T24 (a) el resumen dice que es sólo una parte" "✅ public-ci: 11 pasos verdes (sólo la parte checks)" "$(tail -n 1 "${R}.out")"
+is "T24 (a) el resumen dice que es sólo una parte" "✅ public-ci: 12 pasos verdes (sólo la parte checks)" "$(tail -n 1 "${R}.out")"
 STEPS_CHECKS="$(steps_of "${R}.out")"
 variant partbench; export TYCON_PUBLIC_CI_PART=controls-bench; run_ci --range 'HEAD~1...HEAD' --clean-machine; unset TYCON_PUBLIC_CI_PART
 is "T24 (a) la parte del banco, todo verde, sale 0" 0 "${RC}"
@@ -840,6 +851,13 @@ else
   altered "con el job public-ci con otro nombre visible" "aggregate-job" 'return t.replace(/^  public-ci:\n/m, "  public-ci:\n    name: all green\n");'
   altered "con el job public-ci que no mira los resultados" "aggregate-job" 'return t.replace(/needs\.\*\.result/, "needs.*.outputs");'
   altered "con un job que deja pasar su rojo" "aggregate-job" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    continue-on-error: true");'
+  # la cobertura de código (T-588): `continue-on-error` sólo en sus pasos, y el permiso de subirla sólo en public-ci
+  altered "el veredicto deja pasar su rojo" "aggregate-job" 'return t.replace(/^(      - name: Todos los jobs terminaron bien)$/m, "$1\n        continue-on-error: true");'
+  altered "las suites dejan pasar su rojo" "aggregate-job" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        continue-on-error: true");'
+  altered "un paso de la cobertura con una expresión" "aggregate-job" 'return t.replace(/^        continue-on-error: true$/m, "        continue-on-error: ${{ true }}");'
+  altered "subir la cobertura desde otro trabajo" "permissions" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    permissions:\n      contents: read\n      code-quality: write");'
+  altered "public-ci con un permiso de más" "permissions" 'return t.replace(/^(      code-quality: write)$/m, "$1\n      pull-requests: write");'
+  altered "public-ci escribiendo el repo" "permissions" 'return t.replace(/^      contents: read\n(      code-quality: write)$/m, "      contents: write\n$1");'
   # lo que el control no encuentra es rojo, nunca limpio: una regla cuyo bloque no existe no se da por cumplida
   altered "sin on ni jobs" "after-queue aggregate-job base-controls clean-machine fetch-depth node-matrix parts permissions range triggers windows" 'return "name: x\n";'
   altered "sin el bloque de la matriz" "node-matrix parts" 'return t.replace(/^    strategy:\n(?:      .*\n)+/m, "");'
@@ -849,9 +867,9 @@ else
 
   # ── `shape`, la forma exacta: las líneas de código del archivo son las que el control lleva adentro, en ese orden ──
   altered "con una línea de más al final" "" 'return t + "          echo fin\n";'
-  altered "sin la última línea" "" 'return t.replace(/\n          done\n$/, "\n");'
+  altered "sin la última línea" "" 'return t.replace(/\n          fail-on-error: false\n$/, "\n");'
   altered "con otra indentación en una línea" "" 'return t.replace("          echo \"resultados: ${RESULTS}\"", "            echo \"resultados: ${RESULTS}\"");'
-  altered "con un comentario al final de una línea de código" "" 'return t.replace(/^(    timeout-minutes: 5)$/m, "$1 # corto");'
+  altered "con un comentario al final de una línea de código" "" 'return t.replace(/^(    timeout-minutes: 10)$/m, "$1 # corto");'
   # lo que NO es código no rompe la forma; y las dos líneas `uses:` admiten otro sha completo y otro tag
   still_green "con un comentario y una línea vacía de más" 'return t.replace(/^jobs:$/m, "# una nota\n\njobs:");'
   still_green "con los finales de línea de Windows" 'return t.replace(/\n/g, "\r\n");'

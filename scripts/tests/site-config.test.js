@@ -1142,13 +1142,13 @@ const esRetirada = (id) => /\(retirada/.test(String((require(path.join(ROOT, 'sc
 const SEC = (id, extra = {}) => Object.assign({ id, titulo: id, repo: 'operaciones', estado: 'cargado', soloLectura: false, borrador: {}, problems: [], avisos: [] }, extra);
 const TODAS = ['sitio', 'personas', 'responsables', 'repos', 'despliegues', 'paridad', 'ado', 'canal', 'espera', 'umbrales', 'respuesta', 'modelos', 'suites', 'integraciones', 'hilos', 'actualizacion', 'instalacion'];
 
-test('Pestanas_CincoPorTema_UnaVisible — las secciones se reparten en cinco pestañas y el resumen queda arriba de todas', async () => {
+test('Pestanas_PorTema_UnaVisible — las secciones se reparten en siete pestañas por tema y el resumen queda arriba de todas', async () => {
   const r = await pantallaConPestanas({ secciones: TODAS.map((id) => SEC(id)) });
-  assert.deepStrictEqual(r.tabs.map((t) => t.id), ['tab-personas', 'tab-repos', 'tab-avisos', 'tab-claude', 'tab-instalacion']);
-  assert.deepStrictEqual(r.visibles, ['pestana-personas'], 'sin ancla, se abre la primera y las otras quedan ocultas');
-  const esperado = { personas: ['sitio', 'personas', 'responsables'], repos: ['repos', 'despliegues', 'paridad', 'ado', 'productos'], avisos: ['canal', 'espera', 'umbrales'], claude: ['respuesta', 'modelos', 'suites', 'integraciones', 'hilos'], instalacion: ['actualizacion', 'instalacion', 'versiones'] };
+  assert.deepStrictEqual(r.tabs.map((t) => t.id), ['tab-quien', 'tab-repos', 'tab-modelos', 'tab-merge', 'tab-credenciales', 'tab-avisos', 'tab-instalacion']);
+  assert.deepStrictEqual(r.visibles, ['pestana-quien'], 'sin ancla, se abre la primera y las otras quedan ocultas');
+  const esperado = { quien: ['sitio', 'personas', 'responsables'], repos: ['repos', 'despliegues', 'paridad', 'productos'], modelos: ['modelos', 'respuesta', 'umbrales'], merge: ['suites'], credenciales: ['integraciones', 'ado', 'buzon-de-las-maquinas'], avisos: ['canal', 'espera', 'hilos'], instalacion: ['actualizacion', 'instalacion', 'versiones'] };
   for (const [tab, ids] of Object.entries(esperado)) for (const id of ids) {
-    const dom = ['productos', 'versiones'].includes(id) ? id : `seccion-${id}`;
+    const dom = ['productos', 'versiones', 'buzon-de-las-maquinas'].includes(id) ? id : `seccion-${id}`;
     assert.strictEqual((r.panelDe(dom) || { attrs: {} }).attrs.id, `pestana-${tab}`, `${id} va en ${tab}`);
   }
   assert.strictEqual(r.resumen.attrs.class, 'grid', 'el resumen va primero, fuera de las pestañas');
@@ -1159,15 +1159,18 @@ test('Pestanas_MarcanLoPendiente — cada pestaña cuenta las secciones con algo
   const secs = TODAS.map((id) => SEC(id, id === 'umbrales' ? { problems: [{ path: 'thresholds.x', message: 'mal' }] } : id === 'modelos' ? { estado: 'ilegible', motivo: 'roto' } : {}));
   const r = await pantallaConPestanas({ secciones: secs, extras: { versiones: [{ maquina: 'm1', estado: 'atrasada' }, { maquina: 'm2', estado: 'al_dia' }] } });
   const cuenta = Object.fromEntries(r.tabs.map((t) => [t.id, t.cuenta]));
-  assert.deepStrictEqual(cuenta, { 'tab-personas': '', 'tab-repos': '', 'tab-avisos': '1', 'tab-claude': '1', 'tab-instalacion': '1' });
+  assert.deepStrictEqual(cuenta, { 'tab-quien': '', 'tab-repos': '', 'tab-modelos': '2', 'tab-merge': '', 'tab-credenciales': '', 'tab-avisos': '', 'tab-instalacion': '1' });
 });
 
 test('Pestanas_EnlaceDirectoAbreSuPestana — #seccion-… y #pestana-… abren la pestaña que corresponde', async () => {
   const secs = TODAS.map((id) => SEC(id));
-  assert.deepStrictEqual((await pantallaConPestanas({ secciones: secs, hash: '#seccion-umbrales' })).visibles, ['pestana-avisos']);
-  assert.deepStrictEqual((await pantallaConPestanas({ secciones: secs, hash: '#pestana-claude' })).visibles, ['pestana-claude']);
+  assert.deepStrictEqual((await pantallaConPestanas({ secciones: secs, hash: '#seccion-umbrales' })).visibles, ['pestana-modelos']);
+  assert.deepStrictEqual((await pantallaConPestanas({ secciones: secs, hash: '#pestana-merge' })).visibles, ['pestana-merge']);
+  // los enlaces guardados con las pestañas de antes abren la que hoy tiene lo suyo
+  assert.deepStrictEqual((await pantallaConPestanas({ secciones: secs, hash: '#pestana-claude' })).visibles, ['pestana-modelos']);
+  assert.deepStrictEqual((await pantallaConPestanas({ secciones: secs, hash: '#pestana-personas' })).visibles, ['pestana-quien']);
   assert.deepStrictEqual((await pantallaConPestanas({ secciones: secs, hash: '#versiones' })).visibles, ['pestana-instalacion']);
-  assert.deepStrictEqual((await pantallaConPestanas({ secciones: secs, hash: '#nada' })).visibles, ['pestana-personas'], 'un ancla desconocida abre la primera');
+  assert.deepStrictEqual((await pantallaConPestanas({ secciones: secs, hash: '#nada' })).visibles, ['pestana-quien'], 'un ancla desconocida abre la primera');
   // una sección que el arnés sume y la pantalla no conozca se muestra igual, en la última pestaña
   const r = await pantallaConPestanas({ secciones: secs.concat(SEC('nueva')), hash: '#seccion-nueva' });
   assert.deepStrictEqual(r.visibles, ['pestana-instalacion']);
@@ -1765,11 +1768,11 @@ test('T12 7.31-Cobertura_SeccionConSuPorton @story-7.31 @ac-11 @ac-12 — el umb
   }
 });
 
-test('T13 7.31-Cobertura_EnSuBloque @story-7.31 @ac-11 — la sección va en «Cómo trabaja el agente», después de «Pruebas al mergear»', async () => {
+test('T13 7.31-Cobertura_EnSuBloque @story-7.31 @ac-11 — la sección va en «Reglas de merge»', async () => {
   // 🔴 rojo: la sección en otra pestaña, o fuera de su lugar.
   const r = await pantallaConPestanas({ secciones: [...TODAS, 'cobertura'].map((id) => SEC(id)) });
   const panel = r.panelDe('seccion-cobertura');
-  assert.strictEqual((panel || { attrs: {} }).attrs.id, 'pestana-claude');
+  assert.strictEqual((panel || { attrs: {} }).attrs.id, 'pestana-merge');
   const orden = []; const walk = (x) => { if (/^seccion-/.test(x.attrs.id || '')) orden.push(x.attrs.id); (x.hijos || []).forEach(walk); }; walk(panel);
   assert.deepStrictEqual(orden.slice(orden.indexOf('seccion-suites'), orden.indexOf('seccion-suites') + 2), ['seccion-suites', 'seccion-cobertura']);
 });
@@ -1821,12 +1824,12 @@ test('Review_MaxRounds_EditableOnSite @story-7.37 @ac-4 — el tope de vueltas d
     assert.strictEqual(malo.ok, false, JSON.stringify(lista));
     assert.deepStrictEqual(malo.problems.map((p) => p.path), [ruta]);
   }
-  // el campo está en la pantalla, dentro de «Cómo trabaja el agente»
+  // el campo está en la pantalla, dentro de «Reglas de merge»
   const r = await pantallaConPestanas({ secciones: [...TODAS.map((id) => SEC(id)), SEC('revision', { repo: 'perfil', borrador: {} })] });
   const caja = r.creados.filter((n) => n.attrs.id === 'seccion-revision').pop();
   const hallados = []; const walk = (x) => { if (x.tag === 'input' && x.attrs['data-path'] === 'review.max_rounds') hallados.push(x); (x.hijos || []).forEach(walk); }; walk(caja);
   assert.strictEqual(hallados.length, 1, 'la sección trae el campo del tope');
-  assert.strictEqual(r.panelDe('seccion-revision').attrs.id, 'pestana-claude');
+  assert.strictEqual(r.panelDe('seccion-revision').attrs.id, 'pestana-merge');
 });
 
 test('T12 …la clase: ningún campo numérico de la pantalla convierte un texto en null @story-7.31 @ac-11', () => {
@@ -1899,7 +1902,7 @@ test('Perfil_LoQueApuntaElArchivo_ExisteEnElSitio — cada sección y pestaña q
   const efectos = JSON.parse(texto('scripts/setup/install-effects.json')).effects;
   const secciones = ORG.SECCIONES.map((s) => s.id);
   const pestanas = [...pantallaEnCastellano().matchAll(/\['([a-z]+)', '[^']+', \[[^\]]*\], \[[^\]]*\]\]/g)].map((m) => m[1]);
-  assert.deepStrictEqual(pestanas, ['personas', 'repos', 'avisos', 'claude', 'instalacion'], 'las pestañas, leídas de la pantalla');
+  assert.deepStrictEqual(pestanas, ['quien', 'repos', 'modelos', 'merge', 'credenciales', 'avisos', 'instalacion'], 'las pestañas, leídas de la pantalla');
   for (const e of efectos) {
     if (e.site_section) assert.ok(secciones.includes(e.site_section), `${e.title}: la sección ${e.site_section}`);
     if (e.site_pending) assert.ok(pestanas.includes(e.site_pending), `${e.title}: la pestaña ${e.site_pending}`);
@@ -1909,7 +1912,7 @@ test('Perfil_LoQueApuntaElArchivo_ExisteEnElSitio — cada sección y pestaña q
 
 test('Perfil_PorTema_ElMinimoYLoQueSumaElCompleto — grupos con su cuenta, una línea por cosa y dónde se cambia', async () => {
   const f = (title, group, extra = {}) => ({ title, group, does: `${title}, en detalle.`, default: 'on', when: 'always', switch: null, site_section: null, site_pending: null, ...extra });
-  const frenos = f('Frena comandos destructivos', 'safety', { switch: 'TYCON_SAFETY_GUARD=0', site_pending: 'claude' });
+  const frenos = f('Frena comandos destructivos', 'safety', { switch: 'TYCON_SAFETY_GUARD=0', site_pending: 'merge' });
   const reloj = f('Propone abrir el timer', 'time', { when: 'integration:clockify', site_section: 'integraciones' });
   const sesion = f('Frena git si otra sesión usa la copia', 'safety', { default: 'off', switch: 'TYCON_SESSION_GUARD=1 lo prende' });
   const arranque = f('Guarda una copia del arranque', 'install');
@@ -1924,8 +1927,8 @@ test('Perfil_PorTema_ElMinimoYLoQueSumaElCompleto — grupos con su cuenta, una 
   const grupos = p.todo(p.sec('instalacion')).filter((n) => n.tag === 'details' && n.attrs.class === 'grupo').map((d) => d.hijos[0].textContent);
   assert.deepStrictEqual(grupos, ['Frenos de seguridad (1)', 'Registro de tiempo (1)', 'Frenos de seguridad (1)', 'Instalación y actualización (1)'], 'por grupo, con su cuenta');
   assert.ok(p.todo(p.sec('instalacion')).filter((n) => n.tag === 'details' && n.attrs.class === 'grupo').every((d) => !d.attrs.open), 'cerrados');
-  assert.match(t, /Viene con su integración\. Se cambia en Configuración → Cómo trabaja el agente → Integraciones\./, 'lo de la organización, en su sección');
-  assert.match(t, /Viene prendido\. Sólo en tu máquina, con TYCON_SAFETY_GUARD=0\. Pendiente: que se pueda cambiar desde Configuración → Cómo trabaja el agente\./);
+  assert.match(t, /Viene con su integración\. Se cambia en Configuración → Credenciales → Integraciones\./, 'lo de la organización, en su sección');
+  assert.match(t, /Viene prendido\. Sólo en tu máquina, con TYCON_SAFETY_GUARD=0\. Pendiente: que se pueda cambiar desde Configuración → Reglas de merge\./);
   assert.match(t, /Viene apagado\. Sólo en tu máquina, con TYCON_SESSION_GUARD=1 lo prende\./);
   assert.match(t, /Viene prendido\. Es parte del arnés: no se apaga\./);
   const titulos = p.todo(p.sec('instalacion')).filter((n) => n.tag === 'summary').map((n) => n.textContent);
@@ -2188,7 +2191,7 @@ test('T2 Seccion_AutoApply_CambiaSoloSuHoja @story-2.39 @ac-2', () => {
   assert.strictEqual(r.texto, ORG.formatJson({ ...base, site: { ...base.site, auto_apply: true } }), 'sólo la hoja del interruptor');
   // en la pestaña Personas, junto a «El sitio», con su editor de tres opciones
   const codigo = pantallaEnCastellano();
-  assert.match(codigo, /\['personas', 'Personas', \['organizacion', 'sitio', 'aplicar',/);
+  assert.match(codigo, /\['quien', 'Quién puede qué', \['sitio', 'personas', 'responsables', 'aprobaciones', 'aplicar'\]/);
   assert.match(codigo, /aplicar: editorAplicar/);
   for (const t of ['Otra persona lo aprueba (de fábrica)', 'Entra directo: el sitio lo aprueba solo', 'Otra persona lo aprueba: el cambio espera su visto bueno']) assert.ok(codigo.includes(t), t);
 });
@@ -2528,7 +2531,7 @@ test('T17 2.36-Seccion_FichasQueMuestraElSitio @story-2.36 @ac-2 — la sección
   const vuelta = ORG.revisar({ seccion: 'fichas', texto: r.texto, borrador: { site: { maintainers: [LEAD], refresh_minutes: 15 } }, lectores: { 'operations-config.js': OPS } });
   assert.strictEqual(vuelta.texto, ORG.formatJson(base));
   const codigo = pantallaEnCastellano();
-  assert.match(codigo, /\['avisos', 'Avisos y la noche', \['canal', 'espera', 'umbrales', 'fichas', 'pedidos', 'contexto'\]/);
+  assert.match(codigo, /\['avisos', 'Avisos y la noche', \['canal', 'espera', 'contexto', 'fichas', 'hilos'\]/);
   assert.match(codigo, /fichas: editorFichas/);
   // en el sitio, la sección llega con las 25 fichas y su casilla
   const ops = clon({ 'operations.json': opsBase() });
@@ -2591,7 +2594,7 @@ test('T23 2.33-Seccion_ProponeComoLasDemas @story-2.33 @ac-18 — «Cómo se act
   assert.strictEqual(r.ok, true, JSON.stringify(r.problems));
   assert.strictEqual(r.texto, ORG.formatJson({ ...base, site: { ...base.site, update: 'auto' } }), 'sólo la hoja de la actualización');
   const codigo = pantallaEnCastellano();
-  assert.match(codigo, /\['personas', 'Personas', \['organizacion', 'sitio', 'aplicar', 'aldia',/);
+  assert.match(codigo, /\['instalacion', 'El sitio y la instalación', \['organizacion', 'direccionSitio', 'aldia',/);
   assert.match(codigo, /aldia: editorActualizacionSitio/);
   for (const t of ['Sólo aviso (de fábrica, recomendado)', 'Automático: cada noche instala la versión nueva y, si algo falla, vuelve a la anterior', 'Sólo aviso: el sitio dice que hay una versión nueva y alguien la instala a mano']) assert.ok(codigo.includes(t), t);
   // la pestaña muestra el valor que hay
@@ -2994,13 +2997,13 @@ test('T30d SiteConfig_ReplaceBuiltIn_CopiesPhraseForThatTool — «Reemplazar» 
   } finally { if (sinPortapapeles) Object.defineProperty(globalThis, 'navigator', sinPortapapeles); }
 });
 
-test('E1 SiteConfig_TuTecnologia_RendersInPage @story-8.48 @ac-25 @ac-28 @ac-36 — la sección en su pestaña, al lado de Cobertura, de punta a punta', async () => {
-  // 🔴 rojo: la sección no está en «Cómo trabaja el agente» o el recorrido se corta.
-  const r = await pantallaConPestanas({ secciones: [...TODAS, 'cobertura', 'tecnologia'].map((id) => SEC(id, id === 'tecnologia' ? { repo: 'perfil', extras: TEC_EXTRAS } : {})) });
+test('E1 SiteConfig_TuTecnologia_RendersInPage @story-8.48 @ac-25 @ac-28 @ac-36 — la sección en su pestaña, en Repos, de punta a punta', async () => {
+  // 🔴 rojo: la sección no está en «Repos» o el recorrido se corta.
+  const r = await pantallaConPestanas({ secciones: [...TODAS, 'tecnologia'].map((id) => SEC(id, id === 'tecnologia' ? { repo: 'perfil', extras: TEC_EXTRAS } : {})) });
   const panel = r.panelDe('seccion-tecnologia');
-  assert.strictEqual((panel || { attrs: {} }).attrs.id, 'pestana-claude');
+  assert.strictEqual((panel || { attrs: {} }).attrs.id, 'pestana-repos');
   const orden = []; const walk = (x) => { if (/^seccion-/.test(x.attrs.id || '')) orden.push(x.attrs.id); (x.hijos || []).forEach(walk); }; walk(panel);
-  assert.deepStrictEqual(orden.slice(orden.indexOf('seccion-cobertura'), orden.indexOf('seccion-cobertura') + 2), ['seccion-cobertura', 'seccion-tecnologia']);
+  assert.deepStrictEqual(orden.slice(orden.indexOf('seccion-paridad'), orden.indexOf('seccion-paridad') + 2), ['seccion-paridad', 'seccion-tecnologia']);
   const p = await pantallaTec({ stack: { test_runners: [MIX] } });
   const carga = p.todos().find((n) => n.attrs['data-runner'] === 'mix');
   assert.ok(carga, 'la agregada por la organización se ve');
@@ -3617,7 +3620,7 @@ test('T4 Repos_QueHace_HojaConTema @story-2.59.2 @ac-4', () => {
 });
 
 // ── Quién puede reenviar el ok de un dev (approvals.relay_session) ─────────────────────────────────────
-test('8.63 Seccion_ReenvioDelOk @story-8.63 @ac-12 — la sección valida con el lector de la máquina y va en «Cómo trabaja el agente»', () => {
+test('8.63 Seccion_ReenvioDelOk @story-8.63 @ac-12 — la sección valida con el lector de la máquina y va en «Quién puede qué»', () => {
   const s = ORG.seccionPorId('aprobaciones');
   assert.ok(s, 'la sección existe');
   assert.deepStrictEqual([s.archivo, s.repo, s.lector, s.claves, s.rutas], ['team-profile.json', 'perfil', 'harness-config', ['approvals'], ['approvals.relay_session', 'approvals.delegated_signing', 'approvals.owner_only', 'approvals.delegated_machines', 'approvals.levels', 'approvals.local_commit']]);
@@ -3628,11 +3631,11 @@ test('8.63 Seccion_ReenvioDelOk @story-8.63 @ac-12 — la sección valida con el
   const malo = rev({ approvals: { relay_session: 42 } });
   assert.strictEqual(malo.ok, false);
   assert.ok(malo.problems.some((p) => p.path === 'approvals.relay_session'), JSON.stringify(malo.problems));
-  // la pantalla la dibuja en «Cómo trabaja el agente», con sus textos en las dos lenguas
+  // la pantalla la dibuja en «Quién puede qué», con sus textos en las dos lenguas
   for (const idioma of ['es', 'en']) {
     const js = ORG.pantalla(idioma);
     assert.match(js, /aprobaciones: editorAprobaciones/);
-    assert.match(js, /'respuesta', 'modelos', 'suites', 'cobertura', 'revisionSemanal', 'revision', 'tecnologia', 'aprobaciones'/);
+    assert.match(js, /'sitio', 'personas', 'responsables', 'aprobaciones'/);
     // sí o no: el «sí» escribe el rol que ya tenga o «coordinadora» (su nombre se cambia aparte; la prueba de abajo);
     // la sesión se designa en la máquina, así que la pantalla nunca pide el nombre de una sesión
     assert.match(js, /selector\(T\('pantalla\.quienReenviaElOk'\), rol \? 'si' : ''/);
@@ -4406,11 +4409,11 @@ test('T16 Config_SeccionPedidosMuestraTipoCamposYTabla_EsEn @story-4.9 @ac-10 �
   assert.deepStrictEqual([s.titulo, s.archivo, s.repo, s.lector, s.claves, s.idCorto, s.necesita], ['Pedidos de trabajo', 'operations.json', 'operaciones', 'operations-config.js', ['work_items'], 'operations', ['work_items']]);
   assert.strictEqual(ORG.lectorSabe(OPS, s), true, 'el lector de hoy conoce la clave');
   assert.strictEqual(ORG.lectorSabe({ ...OPS, KEYS: OPS.KEYS.filter((k) => k !== 'work_items') }, s), false, 'uno anterior deja la sección en «todavía no sabe leer»');
-  assert.match(pantallaEnCastellano(), /\['avisos', 'Avisos y la noche', \['canal', 'espera', 'umbrales', 'fichas', 'pedidos', 'contexto'\]/);
+  assert.match(pantallaEnCastellano(), /\['repos', 'Repos', \['repos', 'despliegues', 'paridad', 'tecnologia', 'pedidos'\]/);
   for (const idioma of ['es', 'en']) {
     const sec = SEC('pedidos', { borrador: { work_items: WI_RIESGO } });
     const r = await pantallaConPestanas({ secciones: [...TODAS.map((id) => SEC(id)), sec], idioma, hash: '#seccion-pedidos' });
-    assert.strictEqual((r.panelDe('seccion-pedidos') || { attrs: {} }).attrs.id, 'pestana-avisos', `${idioma}: en «Avisos y la noche»`);
+    assert.strictEqual((r.panelDe('seccion-pedidos') || { attrs: {} }).attrs.id, 'pestana-repos', `${idioma}: en «Repos»`);
     const caja = r.creados.filter((n) => n.attrs.id === 'seccion-pedidos').pop();
     const nodos = []; const walk = (x) => { nodos.push(x); (x.hijos || []).forEach(walk); }; walk(caja);
     const rutas = nodos.filter((n) => n.tag === 'input').map((n) => n.attrs['data-path']);
@@ -5078,10 +5081,14 @@ test('T37 Permitidos_FueraDeLaListaFrenaProponer @story-2.73 @ac-29', async () =
   assert.strictEqual((await p.revisado()).models.allowed, undefined, 'vacío saca la lista');
 });
 
+// un árbol de la organización anterior a la historia 4.15: su nightly-model.js no trae la tabla de combinaciones, y el
+// sitio muestra la fila vieja (proveedor y nivel)
+const arbolViejo = () => ({ proveedores: { ...ORG.proveedoresDe(ROOT), combos: null, llaveUnica: null } });
+
 test('T38 Noche_FilaProveedorYNivel @story-2.73 @ac-30', async () => {
   const fila = (p) => p.renglones(p.tablas().find((t) => p.clases(t).includes('noche')))[0];
   const selProv = (p) => p.todo(p.sec('modelos')).find((n) => n.tag === 'select' && n.attrs['data-path'] === 'models.nightly.provider');
-  let p = await compacta(secProveedores({ providers: { ollama: { economy: 'gemma4:31b-cloud' } }, nightly: { provider: 'ollama', level: 'economy' } }));
+  let p = await compacta(secProveedores({ providers: { ollama: { economy: 'gemma4:31b-cloud' } }, nightly: { provider: 'ollama', level: 'economy' } }, arbolViejo()));
   assert.deepStrictEqual(p.todo(selProv(p)).filter((n) => n.tag === 'option').map((o) => o.attrs.value), ['', 'anthropic', 'ollama'], 'sólo Anthropic y Ollama');
   assert.match(p.texto(fila(p)), /hoy: gemma4:31b-cloud/);
   assert.match(p.texto(fila(p)), /OLLAMA_API_KEY/);
@@ -5089,7 +5096,7 @@ test('T38 Noche_FilaProveedorYNivel @story-2.73 @ac-30', async () => {
   assert.match(p.texto(fila(p)), /hoy: haiku/);
   assert.match(p.texto(fila(p)), /ANTHROPIC_API_KEY/);
   assert.deepStrictEqual((await p.revisado()).models.nightly, { provider: 'anthropic', level: 'economy' });
-  p = await compacta(secProveedores({ nightly: { provider: 'ollama', level: 'balanced' } }));
+  p = await compacta(secProveedores({ nightly: { provider: 'ollama', level: 'balanced' } }, arbolViejo()));
   assert.match(p.texto(fila(p)), /sin modelo cargado para este nivel/);
   const frenado = revisarModelos({ nightly: { provider: 'ollama', level: 'balanced' } });
   assert.strictEqual(frenado.ok, false);
@@ -5108,9 +5115,95 @@ test('T38b Noche_ConTope_ElSitioMiraElNivelRecortado @story-2.73 @ac-25 @ac-30 �
   const conModelo = revisarModelos({ mandatory_ceiling: true, ceiling: 'economy', providers: { ollama: { economy: 'acme-good' } }, nightly: { provider: 'ollama', level: 'strong' } });
   assert.strictEqual(conModelo.ok, true, JSON.stringify(conModelo.problems));
   // la fila dice el modelo que va a usar, con el tope aplicado
-  const p = await compacta(secProveedores({ mandatory_ceiling: true, ceiling: 'economy', providers: { ollama: { economy: 'acme-good' } }, nightly: { provider: 'ollama', level: 'strong' } }));
+  const p = await compacta(secProveedores({ mandatory_ceiling: true, ceiling: 'economy', providers: { ollama: { economy: 'acme-good' } }, nightly: { provider: 'ollama', level: 'strong' } }, arbolViejo()));
   const fila = p.renglones(p.tablas().find((t) => p.clases(t).includes('noche')))[0];
   assert.match(p.texto(fila), /hoy: acme-good/);
+});
+
+test('T18 SiteConfig_NightlyRow_AccessProviderModel @story-4.15 @ac-13 @ac-20', async () => {
+  const sec = (p) => p.sec('modelos');
+  const fila = (p) => p.renglones(p.tablas().find((t) => p.clases(t).includes('noche')))[0];
+  const sel = (p, ruta) => p.todo(sec(p)).find((n) => (n.tag === 'select' || n.tag === 'input') && n.attrs['data-path'] === ruta);
+  const opciones = (p, ruta) => p.todo(sel(p, ruta)).filter((n) => n.tag === 'option');
+  const habilitadas = (p, ruta) => opciones(p, ruta).filter((o) => !o.attrs.disabled).map((o) => o.attrs.value);
+  const cambiar = async (p, ruta, v) => { sel(p, ruta).on.change({ target: { value: v } }); await p.esperar(); };
+
+  // una configuración vieja se muestra como su equivalente, sin tocar el archivo
+  let p = await compacta(secProveedores({ providers: { ollama: { economy: 'gemma4:31b-cloud' } }, nightly: { provider: 'ollama', level: 'economy' } }));
+  assert.deepStrictEqual([sel(p, 'models.nightly.access').value, sel(p, 'models.nightly.provider').value, sel(p, 'models.nightly.model').value], ['api_key', 'ollama', 'gemma4:31b-cloud']);
+  assert.match(p.texto(fila(p)), /NIGHTLY_MODEL_KEY/);
+  assert.match(p.texto(fila(p)), /al guardar/);
+  assert.deepStrictEqual((await p.revisado()).models.nightly, { provider: 'ollama', level: 'economy' }, 'mirar no cambia nada');
+
+  // la suscripción: sólo Anthropic; OpenAI y Ollama deshabilitadas, con su motivo
+  await cambiar(p, 'models.nightly.access', 'subscription');
+  assert.deepStrictEqual(habilitadas(p, 'models.nightly.provider'), ['anthropic']);
+  const ollamaSus = opciones(p, 'models.nightly.provider').find((o) => o.attrs.value === 'ollama');
+  assert.match(ollamaSus.attrs.text || ollamaSus.textContent || '', /Ollama Cloud se usa con su llave/);
+  assert.deepStrictEqual(habilitadas(p, 'models.nightly.model'), ['haiku', 'sonnet', 'opus', 'fable']);
+  await cambiar(p, 'models.nightly.model', 'sonnet');
+  assert.deepStrictEqual((await p.revisado()).models.nightly, { access: 'subscription', provider: 'anthropic', model: 'sonnet' }, 'sin provider viejo ni level');
+  assert.match(p.texto(fila(p)), /claude setup-token/);
+
+  // local: sólo Ollama, con su dirección
+  await cambiar(p, 'models.nightly.access', 'local');
+  assert.deepStrictEqual(habilitadas(p, 'models.nightly.provider'), ['ollama']);
+  sel(p, 'models.nightly.url').on.input({ target: { value: 'http://ollama.interno:11434' } });
+  await cambiar(p, 'models.nightly.model', 'gemma4:31b-cloud');
+  assert.deepStrictEqual((await p.revisado()).models.nightly, { access: 'local', provider: 'ollama', model: 'gemma4:31b-cloud', url: 'http://ollama.interno:11434' });
+  assert.match(p.texto(fila(p)), /sin llave/);
+
+  // sin forma: sin modelo de noche
+  await cambiar(p, 'models.nightly.access', '');
+  assert.strictEqual((await p.revisado()).models.nightly, undefined);
+
+  // los permitidos y el tope recortan el selector de modelo
+  p = await compacta(secProveedores({ mandatory_ceiling: true, ceiling: 'balanced', allowed: { anthropic: ['haiku', 'sonnet', 'opus'] }, nightly: { access: 'api_key', provider: 'anthropic', model: 'haiku' } }));
+  assert.deepStrictEqual(habilitadas(p, 'models.nightly.model'), ['haiku', 'sonnet']);
+
+  // el servidor no deja proponer una elección sin modelo
+  const sinModelo = revisarModelos({ nightly: { access: 'api_key', provider: 'ollama' } });
+  assert.strictEqual(sinModelo.ok, false);
+  assert.ok(sinModelo.problems.some((x) => String(x.path).startsWith('models.nightly')), JSON.stringify(sinModelo.problems));
+  assert.strictEqual(revisarModelos({ nightly: { access: 'api_key', provider: 'ollama', model: 'gemma4:31b-cloud' } }).ok, true);
+
+  // un árbol anterior: la fila vieja, sin la suscripción
+  p = await compacta(secProveedores({ nightly: { provider: 'anthropic', level: 'economy' } }, arbolViejo()));
+  assert.ok(!sel(p, 'models.nightly.access'), 'sin selector de forma');
+  assert.deepStrictEqual(opciones(p, 'models.nightly.provider').map((o) => o.attrs.value), ['', 'anthropic', 'ollama']);
+
+  // los textos nuevos, en los dos idiomas, y usados por el código
+  const { TEXTOS } = require(path.join(ROOT, 'scripts', 'site', 'texts.js'));
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'org-config.js'), 'utf8');
+  for (const k of ['pantalla.nocheForma', 'pantalla.nocheModelo', 'pantalla.nocheDireccion', 'pantalla.nocheSinForma', 'pantalla.nocheLlaveUnica', 'pantalla.nocheTokenSuscripcion', 'pantalla.nocheLocalSinLlave', 'pantalla.nocheFormaVieja']) {
+    assert.ok(src.includes(`'${k}'`), `el código usa ${k}`);
+    assert.ok(TEXTOS[k] && TEXTOS[k].es && TEXTOS[k].en, `falta ${k} en los dos idiomas`);
+  }
+  for (const a of ['subscription', 'api_key', 'local']) assert.ok(TEXTOS[`pantalla.nocheAcceso.${a}`] && TEXTOS[`pantalla.nocheAcceso.${a}`].en, a);
+});
+
+test('R4 SiteConfig_NightlyChoice_CeilingWithoutModel_Blocks @story-4.15 @ac-13 — regresión del pase adversarial: el sitio frena lo que la noche no corre', () => {
+  const tope = { mandatory_ceiling: true, ceiling: 'economy' };
+  const sinModelo = revisarModelos({ ...tope, providers: { ollama: { strong: 'big-model' } }, nightly: { access: 'api_key', provider: 'ollama', model: 'big-model' } });
+  assert.strictEqual(sinModelo.ok, false);
+  assert.deepStrictEqual(sinModelo.problems.map((x) => x.path), ['models.nightly']);
+  assert.match(sinModelo.problems[0].message, /economy/);
+  const inherit = revisarModelos({ ...tope, providers: { ollama: { economy: 'inherit', strong: 'big-model' } }, nightly: { access: 'api_key', provider: 'ollama', model: 'big-model' } });
+  assert.strictEqual(inherit.ok, false, 'el modelo del tope «inherit» tampoco');
+  // con modelo en el nivel del tope, se recorta y se deja proponer; un modelo sin tabla, también
+  assert.strictEqual(revisarModelos({ ...tope, providers: { ollama: { economy: 'chico', strong: 'big-model' } }, nightly: { access: 'api_key', provider: 'ollama', model: 'big-model' } }).ok, true);
+  assert.strictEqual(revisarModelos({ ...tope, nightly: { access: 'api_key', provider: 'ollama', model: 'sin-tabla' } }).ok, true);
+});
+
+test('T19 SiteConfig_NightlyAccess_AsksHarnessVersion @story-4.15 @ac-14', () => {
+  const nueva = { nightly: { access: 'api_key', provider: 'ollama', model: 'gemma4:31b-cloud' } };
+  assert.ok(ORG.NIGHTLY_ACCESS_SINCE, 'la constante exportada');
+  assert.strictEqual(ORG.versionQuePide({ ...TR_BASE, models: nueva }).version, ORG.NIGHTLY_ACCESS_SINCE);
+  assert.ok(!ORG.versionQuePide({ ...TR_BASE, models: nueva }).claves.includes('models.nightly.access'), 'una clave anidada no entra en la lista');
+  assert.strictEqual(ORG.versionQuePide({ ...TR_BASE, models: { nightly: { provider: 'ollama', level: 'economy' } } }).version, ORG.MODEL_PROVIDERS_SINCE, 'la forma vieja pide lo de antes');
+  // con otra clave que pide una versión más alta, la más alta
+  const masAlta = ORG.versionQuePide({ ...TR_BASE, models: nueva, story_index: { mode: 'generated' } });
+  assert.ok(ORG.versionAtLeast(masAlta.version, ORG.NIGHTLY_ACCESS_SINCE) && ORG.versionAtLeast(masAlta.version, ORG.STORY_INDEX_SINCE || '0'), masAlta.version);
 });
 
 test('T36b Proveedores_NoReordenaLasClavesDelArchivo @story-2.73 @ac-28 — cambiar otra cosa no mueve las tablas', async () => {
@@ -5513,7 +5606,7 @@ test('2.75-T23 Seccion_Estimaciones @story-2.75 @ac-20 — la sección con la un
   assert.deepStrictEqual([s.archivo, s.repo, s.lector, s.claves, s.idCorto], ['team-repos.json', 'perfil', 'team-repos.js', ['estimates'], 'repos']);
   const hoy = { unit: 'hours', hours_per_day: 8, hours_per_point: null };
   const r = await pantallaConPestanas({ secciones: [...TODAS.map((id) => SEC(id)), SEC('estimaciones', { repo: 'perfil', borrador: {}, extras: { hoy } })] });
-  assert.strictEqual(r.panelDe('seccion-estimaciones').attrs.id, 'pestana-claude', 'en «Cómo trabaja el agente»');
+  assert.strictEqual(r.panelDe('seccion-estimaciones').attrs.id, 'pestana-modelos', 'en «Modelos y topes»');
   const unidad = nodosDe(r, 'estimaciones', (n) => n.tag === 'select' && n.attrs['data-path'] === 'estimates.unit');
   assert.strictEqual(unidad.length, 1, 'el selector de la unidad');
   assert.deepStrictEqual(unidad[0].hijos.map((o) => o.attrs.value), ['', 'hours', 'days', 'points']);
@@ -6775,7 +6868,7 @@ test('DeepReviewDefault_EditableOnSite_NoOff @story-7.54 @ac-6 — la política 
   assert.strictEqual(selects.length, 1, 'la sección trae el selector');
   const valores = selects[0].hijos.filter((h) => h.tag === 'option').map((o) => (o.attrs.value !== undefined ? o.attrs.value : o.value));
   assert.deepStrictEqual(valores, ['', 'always', 'auto'], 'dos valores y el de fábrica; sin off');
-  assert.strictEqual(r.panelDe('seccion-paseAdversarial').attrs.id, 'pestana-claude');
+  assert.strictEqual(r.panelDe('seccion-paseAdversarial').attrs.id, 'pestana-merge');
   const { TEXTOS } = require(path.join(ROOT, 'scripts', 'site', 'texts.js'));
   assert.ok(TEXTOS['pantalla.paseAdversarialTitulo'] && TEXTOS['pantalla.paseAdversarialAyuda'], 'los textos de la sección');
 });
@@ -6801,9 +6894,9 @@ test('RevisionSemanal_SeccionConSusTresCampos @story-2.58 @ac-1 — la sección 
   assert.strictEqual(valor('weekly_review.budget_usd').attrs.value, '2.5');
   assert.strictEqual(valor('weekly_review.max_chars').attrs.value, '300000');
   assert.strictEqual(valor('weekly_review.enabled').value, 'false', 'el selector muestra «apagada»');
-  // en «Cómo trabaja el agente», justo después de «Cobertura de las pruebas»
+  // en «Reglas de merge»
   const panel = llena.panelDe('seccion-revisionSemanal');
-  assert.strictEqual((panel || { attrs: {} }).attrs.id, 'pestana-claude');
+  assert.strictEqual((panel || { attrs: {} }).attrs.id, 'pestana-merge');
   const orden = []; const walk = (x) => { if (/^seccion-/.test(x.attrs.id || '')) orden.push(x.attrs.id); (x.hijos || []).forEach(walk); }; walk(panel);
   assert.strictEqual(orden[orden.indexOf('seccion-cobertura') + 1], 'seccion-revisionSemanal');
 });
@@ -7106,7 +7199,7 @@ test('SiteConfig_LaSeccionDelRevisor (T9) @story-8.221 @ac-9 — el revisor, el 
   assert.strictEqual(bien.ok, true, JSON.stringify(bien.problems));
   assert.deepStrictEqual(JSON.parse(bien.texto).review_runner, { order: ['codex', 'claude'], verifiers: 'per_lens' });
   assert.strictEqual(revisarCon('conQueRevisa', { review_runner: { order: ['custom'] } }).ok, false, 'custom sin comando no se propone');
-  assert.strictEqual(conCustom.panelDe('seccion-conQueRevisa').attrs.id, 'pestana-claude');
+  assert.strictEqual(conCustom.panelDe('seccion-conQueRevisa').attrs.id, 'pestana-merge');
   for (const [k, t] of RA_TEXTOS('pantalla.conQueRevisa')) assert.ok(t.es && t.en, `${k} en los dos idiomas`);
   const para = RA_TEXTOS('pantalla.para.conQueRevisa');
   assert.ok(para.length && /Para qué/.test(para[0][1].es) && /What for/.test(para[0][1].en), 'su «Para qué»');
@@ -7422,9 +7515,9 @@ test('A188 Campos_DicenSuValorDeFabrica — cobertura «75 (de fábrica)», camb
 });
 
 // 🔴 mutación: la Ayuda que pone «Lo que trae la organización» debajo de Repos y productos, cuando está en la pestaña
-// Instalación y actualización (A189).
-test('A189 Ayuda_LoQueTraeLaOrganizacion_EnSuPestana — la guía la manda a Instalación y actualización', () => {
-  for (const [archivo, bloque, pestana] of [['organization-site.md', 'Lo que trae la organización', 'Instalación y actualización'], ['organization-site.en.md', 'What the organization provides', 'Installation and updates']]) {
+// El sitio y la instalación (A189).
+test('A189 Ayuda_LoQueTraeLaOrganizacion_EnSuPestana — la guía la manda a El sitio y la instalación', () => {
+  for (const [archivo, bloque, pestana] of [['organization-site.md', 'Lo que trae la organización', 'El sitio y la instalación'], ['organization-site.en.md', 'What the organization provides', 'The site and installation']]) {
     const texto = fs.readFileSync(path.join(ROOT, 'guides', archivo), 'utf8');
     const parrafo = (texto.split(/\n\s*\n/).find((p) => p.includes(`**${bloque}**`)) || '').replace(/\s+/g, ' ');
     assert.ok(parrafo, `${archivo}: el párrafo está`);

@@ -46,6 +46,10 @@ function carpeta(t, nombre) {
 }
 const hex = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const lineas = (f) => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean);
+// las exenciones de un repo: el archivo viejo y cada firma de su carpeta (un archivo por firma, T-515)
+const FIRMAS_EN_CARPETA = require(path.join(LIB, 'signed-record-folder.js'));
+const textoDeExenciones = (repo) => FIRMAS_EN_CARPETA.leer(repo, '.tycon/exemptions.jsonl');
+const lineasDeExenciones = (repo) => textoDeExenciones(repo).split('\n').filter(Boolean);
 // lo que devuelve `exigir` para cada vía de una persona
 // como lo escribe la ventana (owner-window.js): `aprobada_en` es la sesión donde aprobó el dueño y `ts`, la hora
 const CLICK = { codigo: 0, via: 'click', registro: { aprobacion: hex('click'), aprobada_en: 'sesion-del-dueno-1', ts: '2026-11-25T12:00:05.000Z' } };
@@ -96,7 +100,7 @@ test('T11 Escritores_RegistranElCuadro', (t) => {
   const repo = carpeta(t, 'repo');
   exemptions.anotar(repo, { story: '9.9', campo: 'advisors_exempt', archivo: 'specs/x.md', via: 'click', sesion: 's1',
     aprobacion: sra.aprobacionDe(CLICK, 'advisors_exempt'), avisar: () => {} });
-  const [ex] = lineas(path.join(repo, '.tycon', 'exemptions.jsonl'));
+  const [ex] = lineasDeExenciones(repo);
   const exl = JSON.parse(ex);
   assert.deepStrictEqual(Object.keys(exl.cuadro).sort(), ['aprobacion', 'aprobada_en', 'firma', 'huella', 'via']);
   assert.deepStrictEqual(sra.verificar({ ruta: '.tycon/exemptions.jsonl', texto: ex }), { ok: true });
@@ -162,7 +166,7 @@ test('T12 Escritores_SinCuadro_LoDicen', (t) => {
   const repo = carpeta(t, 'repo');
   let dijo = '';
   exemptions.anotar(repo, { story: '9.9', campo: 'advisors_exempt', archivo: 'specs/x.md', via: 'delegacion', sesion: 's1', avisar: (x) => { dijo += x; } });
-  const [l] = lineas(path.join(repo, '.tycon', 'exemptions.jsonl'));
+  const [l] = lineasDeExenciones(repo);
   assert.strictEqual(JSON.parse(l).cuadro, undefined);
   assert.match(dijo, /va sin el cuadro del dueño: con la CI en freno, el pedido no entra; repetí la firma con el cuadro/);
   assert.strictEqual(sra.verificar({ ruta: '.tycon/exemptions.jsonl', texto: l }).ok, false, 'la CI no la da por buena');
@@ -176,8 +180,8 @@ test('T13 Lectores_IgnoranElCuadro', (t) => {
   const base = { story: '9.9', campo: 'advisors_exempt', archivo: 'specs/x.md', via: 'click', sesion: 's1', ts: '2026-11-25T12:00:00.000Z', avisar: () => {} };
   exemptions.anotar(conC, { ...base, aprobacion: sra.aprobacionDe(CLICK, 'advisors_exempt') });
   exemptions.anotar(sinC, base);
-  const tc = fs.readFileSync(path.join(conC, '.tycon', 'exemptions.jsonl'), 'utf8');
-  const ts = fs.readFileSync(path.join(sinC, '.tycon', 'exemptions.jsonl'), 'utf8');
+  const tc = textoDeExenciones(conC);
+  const ts = textoDeExenciones(sinC);
   assert.notStrictEqual(tc, ts);
   assert.strictEqual(exemptions.tieneConstancia(tc, '9.9', 'advisors_exempt', 'specs/x.md'), exemptions.tieneConstancia(ts, '9.9', 'advisors_exempt', 'specs/x.md'));
   assert.strictEqual(exemptions.tieneConstancia(tc, '9.9', 'advisors_exempt', 'specs/x.md'), true);
@@ -216,7 +220,7 @@ test('T14 NadaRegistraDespues', (t) => {
   // un archivo ya escrito no cambia por leerlo ni verificarlo
   const repo = carpeta(t, 'repo');
   exemptions.anotar(repo, { story: '9.9', campo: 'advisors_exempt', archivo: 'specs/x.md', via: 'delegacion', sesion: 's1', avisar: () => {} });
-  const f = path.join(repo, '.tycon', 'exemptions.jsonl');
+  const [f] = FIRMAS_EN_CARPETA.archivos(repo, '.tycon/exemptions.jsonl').filter((x) => fs.existsSync(x));
   const antes = fs.readFileSync(f);
   for (const l of lineas(f)) sra.verificar({ ruta: '.tycon/exemptions.jsonl', texto: l });
   exemptions.tieneConstancia(antes.toString('utf8'), '9.9', 'advisors_exempt', 'specs/x.md');
@@ -253,4 +257,59 @@ test('T15 Cuadro_AprobadaEnEsLaHora', () => {
   // un registro sin `ts` con la hora en `aprobada_en` (una forma vieja) la sigue tomando; una sesión, nunca
   assert.strictEqual(sra.aprobacionDe({ codigo: 0, via: 'click', registro: { aprobacion: hex('v'), aprobada_en: ts } }, 'f').aprobada_en, ts);
   assert.strictEqual(sra.aprobacionDe({ codigo: 0, via: 'click', registro: { aprobacion: hex('s'), aprobada_en: sesion } }, 'f').aprobada_en, '');
+});
+
+// T16 · 🔴 Falla con: firmar de nuevo una exención, una exención en vivo o una aprobación manual que el pedido trae sin
+//    el cuadro suma otra línea y deja la vieja sin cuadro en el pedido, que la CI en freno no deja entrar. Se reescribe
+//    en su lugar, como hace `run-base-controls.sh approve` con los cambios de control. Lo que ya está en el ancestro con
+//    la base no se toca: la regla no lo mira y cambiarlo pediría otra firma.
+test('T16 FirmarDeNuevo_ReescribeLaDelPedidoSinCuadro', (t) => {
+  const { execFileSync } = require('child_process');
+  const repo = carpeta(t, 'repo-git');
+  const fecha = { GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'user.email=t@t', '-c', 'user.name=t', ...a],
+    { stdio: 'pipe', env: { ...process.env, ...fecha } });
+  git('init', '-q', '-b', 'main');
+  // en main: una exención de otra historia, sin cuadro
+  const exArchivo = path.join(repo, '.tycon', 'exemptions.jsonl');
+  const deLaBase = JSON.stringify({ story: '9.8', campo: 'advisors_exempt', archivo: 'specs/y.md', via: 'delegacion', sesion: 's0', ts: '2026-11-01T00:00:00.000Z' });
+  fs.mkdirSync(path.dirname(exArchivo), { recursive: true });
+  fs.writeFileSync(exArchivo, `${deLaBase}\n`);
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  // en el pedido, las tres firmadas sin cuadro (por delegación)
+  exemptions.anotar(repo, { story: '9.9', campo: 'advisors_exempt', archivo: 'specs/x.md', via: 'delegacion', sesion: 's1', avisar: () => {} });
+  const log = path.join(repo, '.tycon', 'runtime-waivers.jsonl');
+  waiver.appendWaiver({ story: '9.9', acs: [2, 1], matrixHash: 'm1', approvedBy: 'Ana', nowIso: '2026-11-25T12:00:00.000Z', logPath: log });
+  const run = path.join(repo, '.advisors', 'pipeline-runs', 'r1');
+  approvals.anotar(run, { que: 'plan', tipo: 'manual', quien: 'Ana', via: 'mensaje' });
+  approvals.anotar(run, { que: 'algo automático', tipo: 'automatica', quien: 'el arnés' });
+  // la firma de nuevo, con el cuadro
+  exemptions.anotar(repo, { story: '9.9', campo: 'advisors_exempt', archivo: 'specs/x.md', via: 'click', sesion: 's1',
+    aprobacion: sra.aprobacionDe(CLICK, 'advisors_exempt'), avisar: () => {} });
+  waiver.appendWaiver({ story: '9.9', acs: [1, 2], matrixHash: 'm1', approvedBy: 'Ana', nowIso: '2026-11-25T12:01:10.000Z', logPath: log,
+    ok: { tipo: 'manual', quien: 'Ana', via: 'mensaje' }, aprobacion: sra.aprobacionDe(MENSAJE, 'runtime-waiver') });
+  approvals.anotar(run, { que: 'plan', tipo: 'manual', quien: 'Ana', via: 'click', aprobacion: sra.aprobacionDe(CLICK, 'plan-approval') });
+  const ok = (ruta, l) => sra.verificar({ ruta, texto: l }).ok;
+  const ex = lineasDeExenciones(repo);
+  assert.deepStrictEqual(ex.length, 2, `la de la base y la reescrita, sin la vieja del pedido:\n${ex.join('\n')}`);
+  assert.strictEqual(ex[0], deLaBase, 'la de la base, intacta');
+  assert.ok(ok('.tycon/exemptions.jsonl', ex[1]), 'la del pedido, con su cuadro');
+  const w = lineas(log);
+  assert.strictEqual(w.length, 1, `la exención en vivo, reescrita:\n${w.join('\n')}`);
+  assert.ok(ok('.tycon/runtime-waivers.jsonl', w[0]));
+  assert.strictEqual(waiver.verifyChain(log).entries.length, 1, 'la cadena se sigue leyendo');
+  const a = lineas(path.join(run, 'approvals.jsonl'));
+  assert.deepStrictEqual(a.map((l) => JSON.parse(l).que), ['plan', 'algo automático'], 'la manual en su lugar; la automática no se toca');
+  assert.ok(ok('.advisors/pipeline-runs/r1/approvals.jsonl', a[0]));
+  // la de la base firmada de nuevo: se suma, y la de la base queda como estaba
+  exemptions.anotar(repo, { story: '9.8', campo: 'advisors_exempt', archivo: 'specs/y.md', via: 'click', sesion: 's1',
+    aprobacion: sra.aprobacionDe(MENSAJE, 'advisors_exempt'), avisar: () => {} });
+  const ex2 = lineasDeExenciones(repo);
+  assert.strictEqual(ex2.length, 3);
+  assert.strictEqual(ex2[0], deLaBase);
+  // una firma sin cuadro (la delegación) no reescribe nada: se suma como siempre
+  approvals.anotar(run, { que: 'plan', tipo: 'manual', quien: 'Ana', via: 'mensaje' });
+  assert.strictEqual(lineas(path.join(run, 'approvals.jsonl')).length, 3);
 });

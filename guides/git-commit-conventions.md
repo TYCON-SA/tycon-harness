@@ -1,8 +1,8 @@
-# Git Commit Conventions — Guía TYCON
+# Git Commit Conventions — guía del arnés
 
 En inglés: [git-commit-conventions.en.md](git-commit-conventions.en.md).
 
-Guía única para commits, merges y push en todos los repos TYCON (FRESNO, Ebano, Totora, Pacara y el repo de formularios de la plataforma). Consolida las reglas que viven dispersas en los `CLAUDE.md` de cada repo.
+Guía única para commits, merges y push en todos los repos del equipo. Consolida las reglas que viven dispersas en los `CLAUDE.md` de cada repo.
 
 ---
 
@@ -14,11 +14,16 @@ deja en `gates.log`. Abrir o mergear un pull request, y empujar a una rama compa
 `release/*`), pregunta en la ventana de permiso, con la evidencia de la ejecución, y frena si el pull request no está
 preparado o si el código cambió desde entonces.
 
-**Fuera de eso, POR NINGÚN MOTIVO ejecutar `git commit` o `git push` sin consentimiento explícito del usuario.**
+**Fuera de una ejecución, cada `git push` pregunta en la ventana de permiso, y el commit se hace cuando la persona lo pide.**
 
-- NUNCA ejecutar `git commit` automáticamente al terminar de implementar.
-- NUNCA ejecutar `git push` sin que el usuario lo pida con esas palabras.
-- "Implementá la story X" / "arreglá el bug Y" / "agregá la feature Z" **NO** implica commitear. Implica dejar los archivos modificados y esperar review.
+- En una ejecución, el agente commitea y empuja su rama de trabajo solo. Fuera de una ejecución, la recomendación es no
+  commitear por cuenta propia al terminar de implementar: el commit local queda en la máquina y nada lo frena.
+- En una ejecución, el empuje a una rama compartida igual pasa por la ventana de permiso. Fuera de una ejecución y de un
+  camino rápido, todo `git push` pregunta en la ventana de permiso: lo que sale de la máquina sale con el sí de la persona.
+  Lo hace el freno de guardar (`skills/tycon-pipeline/scripts/lib/save-brake.js`, que llama `on-pre-commit.js`); un
+  empuje de prueba (`--dry-run`) no pregunta. En una pestaña que no pide permisos la ventana se aprobaría sola: el freno
+  lo dice en pantalla y empuja.
+- Fuera de una ejecución, "arreglá el bug Y" / "agregá la feature Z" **NO** implica commitear: implica dejar los archivos modificados y esperar review. "Implementá la story X" arranca una ejecución, y ahí vale lo de arriba.
 - El usuario pide explícitamente con frases como: "commiteá", "hacé commit", "llevalo a main", "pusheá", "mergeá a main". Sin esas palabras (o equivalentes claros), no se toca el historial git.
 - Si tenés dudas de si corresponde commitear, **preguntá antes**. Un commit no solicitado cuesta más revertir que un "¿querés que commitee?" cuesta responder.
 
@@ -52,6 +57,11 @@ EOF
 4. Línea en blanco, luego trailer `Co-Authored-By:` con el modelo exacto que implementó, tal como lo
    informa la sesión (bajo Codex, el modelo gpt que corresponda) — nunca el de un ejemplo.
 5. Cerrar con `EOF` y `)"`.
+6. **Dentro de una ejecución o de un camino rápido**, el mensaje va a un archivo y las líneas de rastro las agrega
+   `node <arnés>/skills/tycon-pipeline/scripts/lib/commit-trailers.js add <archivo>` desde el estado de la ejecución
+   (historia, carpeta de la ejecución, nivel del modelo); después, `git commit -F <archivo>`. Nunca se escriben a mano:
+   en una ejecución, el freno del commit frena el mensaje que no las trae o las trae con otro valor; en el camino
+   rápido, avisa. Fuera de una ejecución no se agrega nada.
 
 ---
 
@@ -61,8 +71,11 @@ En los repos cuyo pipeline publica los mensajes de commit como notas de versión
 
 ### Reglas
 
-- **NUNCA** mensajes genéricos: `"fix"`, `"update"`, `"sync"`, `"trigger rebuild"`, `"wip"`, `"changes"`, `"merge"`.
-- **SIEMPRE** lead con **QUÉ** cambió y **POR QUÉ**. El cómo ya está en el diff.
+- **NUNCA** mensajes genéricos: `"fix"`, `"update"`, `"sync"`, `"trigger rebuild"`, `"wip"`, `"changes"`, `"merge"`. Un
+  commit cuyo mensaje entero es una de esas palabras no se crea: lo frena el freno del commit
+  (`skills/tycon-pipeline/scripts/on-pre-commit.js`), con el mensaje escrito con `-m`. Una de esas palabras dentro de un
+  mensaje que dice algo más pasa.
+- Recomendación: que el mensaje arranque con **qué** cambió y **por qué**. El cómo ya está en el diff.
 - Aunque el hook rechace, aunque haya merge conflict, aunque estés apurado — **tomarse 5 segundos** para escribir algo descriptivo. El mensaje queda en la release note para siempre.
 - Si el commit es puramente para re-trigger de un pipeline, decirlo explícito y describir qué se espera: `chore(ci): re-trigger deploy pipeline tras fix de secret en Azure Vault`.
 
@@ -81,11 +94,12 @@ BIEN: chore(ci): re-trigger pipeline tras rotación del permiso de la CI en Key 
 
 ---
 
-## Rebuild antes de commit — NUNCA commitear código que no compila
+## Rebuild antes de commit — no commitear código que no compila
 
-**Regla obligatoria: Modificar → Build → Test → Commit.** En ese orden, siempre.
+Dentro de una ejecución, el portón de pruebas compila lo que prueba antes del commit. Fuera de una ejecución es una
+recomendación, sin control: modificar → compilar → probar → commitear, en ese orden.
 
-### Backends .NET (FRESNO, Ebano, Totora, Pacara)
+### Backends .NET
 
 ```bash
 dotnet build                        # 0 errores obligatorio
@@ -94,7 +108,7 @@ dotnet test --filter "<TestScope>"  # tests de la feature (scoped)
 # cuando el dev la pide o al cierre del Step 4 del pipeline. Ver test-execution-discipline.md.
 ```
 
-### Frontends Angular/TS (calden-tablero, FRESNOBZExtForms)
+### Frontends Angular/TS
 
 ```bash
 npm run type-check                  # obligatorio antes de push a main
@@ -102,7 +116,7 @@ npm run build:dev                   # verificar que el bundle se genera
 # Si pasa → commit. Si falla → arreglar antes de commitear.
 ```
 
-### Regla dura
+### Si falla
 
 - Si `build` tira error → **NO commitear** — arreglar primero.
 - Si tests fallan → **NO commitear** — arreglar o excluir con justificación explícita.
@@ -133,7 +147,7 @@ Agente:  git merge dev -m "merge dev to main"    ← igual de inútil
 
 - La skill corre `git log origin/main..dev --oneline` primero y agrupa los cambios por story/scope.
 - Un pipeline que publica notas de versión extrae el **mensaje del merge commit**. Un `--no-edit` o un mensaje genérico deja a los clientes sin visibilidad de qué cambió.
-- Siempre `--no-ff` (merge commit explícito) — no fast-forward.
+- Siempre `--no-ff` (merge commit explícito) — no fast-forward: así lo hace el paso del merge de la skill. <!-- censo: no es pauta -->
 
 ### La rama se borra al entrar
 
@@ -237,20 +251,20 @@ se trae ya pasó por su propio pedido. Lo que se resolvió a mano sí se juzga.
 
 ### Operaciones destructivas
 
-- `git push --force` a `main` o `master` → **nunca**, sin excepción. A `dev` o feature branch solo con consentimiento explícito del usuario.
-- `git reset --hard` sobre cambios no pusheados → preguntar primero, puede destruir trabajo.
+- `git push --force` a `main` o `master` → **nunca**, sin excepción (lo frena `scripts/hooks/safety-guard-pre.sh`). A `dev` o feature branch solo con consentimiento explícito del usuario.
+- `git reset --hard` sobre cambios no pusheados → preguntar primero, puede destruir trabajo. Con cambios sin commitear lo frena GIT-C6 (`scripts/hooks/safety-guard-pre.sh`).
 - `git checkout .` / `git restore .` masivo → mismo criterio.
 - `git branch -D` → preguntar antes.
 
 ### Amend de commits pusheados
 
-- `git commit --amend` sobre un commit ya pusheado → **nunca**. Reescribe historial remoto y rompe checkouts de otros.
+- `git commit --amend` sobre un commit ya pusheado → **nunca**. Reescribe historial remoto y rompe checkouts de otros. En `main`, `master`, `dev` y `release/*`, el empuje forzado que haría falta después lo frena GIT-C1 (`scripts/hooks/safety-guard-pre.sh`); en una rama propia no lo frena nada.
 - Si un pre-commit hook falla, el commit **NO ocurrió** — hacer un commit nuevo con el fix, no `--amend` sobre el anterior.
-- La regla simple: **siempre commit nuevo**, salvo que el usuario pida amend explícitamente Y el commit no esté pusheado.
+- La regla simple: **siempre commit nuevo**, salvo que el usuario pida amend explícitamente Y el commit no esté pusheado. Reescribir una rama compartida ya empujada lo frena GIT-C1 (`scripts/hooks/safety-guard-pre.sh`).
 
 ### Config de git
 
-- **NUNCA** `git config --global` sin pedido explícito. No tocar `user.email`, `user.name`, signing keys, ni aliases del usuario.
+- **NUNCA** `git config --global` sin pedido explícito. No tocar `user.email`, `user.name`, signing keys, ni aliases del usuario. Cambiar la configuración global lo aprueba la persona en la ventana de permiso, nunca por delegación: lo frena GIT-C9 (`scripts/hooks/safety-guard-pre.sh`). Leerla, o cambiar la de un repo sin `--global`, pasa.
 
 ---
 
@@ -260,14 +274,14 @@ Algunos repos del equipo tienen, de forma **permanente y esperada**, un working
 tree con docenas de archivos modificados / untracked que **NO se commitean**. Son
 artefactos locales (output de installers, skills auto-generadas, caches). El commit
 SIEMPRE es **selectivo**: `git add` de los archivos puntuales que tocaste, nunca
-`git add -A` / `git add .`.
+`git add -A` / `git add .`. En `~/.claude/agent-skills` lo frena `scripts/hooks/safety-guard-pre.sh` (GIT-C4).
 
 ### El clon de skills de una máquina en transición (`~/.claude/agent-skills` como carpeta real)
 
 El arnés es **un solo repo** (las skills viven en `skills/` del mismo clon) y usar el
 arnés no necesita clon: en una máquina instalada sin clonar `~/.claude/agent-skills` es un enlace a `~/.tycon/harness` y
 esta sección no aplica. Aplica sólo a quien MANTIENE el arnés desde un clon y todavía tiene el clon viejo de skills como
-carpeta real (la transición a un solo repo). Es el caso más notorio. Al hacer `git status` ahí vas a ver, **siempre**:
+carpeta real (la transición a un solo repo). Es el caso más notorio. Al hacer `git status` ahí vas a ver, **siempre**: <!-- censo: no es pauta -->
 
 - ~50 archivos `skills/bmad-*/SKILL.md` + `bmad-skill-manifest.yaml` **modificados**.
 - ~70 carpetas **untracked**: `skills/gds-*`, `skills/wds-*`, `skills/bmad-tea/`,

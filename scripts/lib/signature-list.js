@@ -113,17 +113,25 @@ function sacarSiVencio(lock) {
 
 /**
  * La llave `approvals.signature_list`: `{ encendida, problema }`. Lo que no se puede leer cuenta como apagada, y `problema`
- * lo dice: apagada porque sí no es lo mismo que renglones anotados que nadie cuenta porque no se pudo leer.
+ * lo dice: apagada porque sí no es lo mismo que renglones anotados que nadie cuenta porque no se pudo leer. Con una
+ * coordinadora confirmada y viva en la máquina, la lista está prendida aunque el perfil diga otra cosa (T-453): es el
+ * camino por el que lo que pide una sesión le llega a la coordinadora como cuadro, en lugar de quedar en su pestaña.
  */
 function llave({ casa, arnes, env = process.env } = {}) {
+  let apagada;
   try {
     const cfg = require('./tycon-config.js').cargar({ home: casa, env, ...(arnes ? { arnes } : {}) });
     // prendida desde una capa, lo que se rompió en otra no cambia nada. Apagada, puede ser el valor por defecto de una
     // capa que no se pudo leer: eso se dice
     if (cfg.valores.approvals.signature_list === 'on') return { encendida: true, problema: null };
     const e = (cfg.errores || []).find((x) => !x.clave || /^approvals(\.signature_list)?$/.test(String(x.clave)));
-    return { encendida: false, problema: e ? `${e.clave || e.archivo}: ${e.motivo}` : null };
-  } catch (e) { return { encendida: false, problema: e.message }; }
+    apagada = { encendida: false, problema: e ? `${e.clave || e.archivo}: ${e.motivo}` : null };
+  } catch (e) { apagada = { encendida: false, problema: e.message }; }
+  try {
+    const c = oa().coordinadoraConfirmada(casa, { env, ...(arnes ? { arnes } : {}) });
+    if (c && vive(sesiones(casa), c) === true) return { encendida: true, problema: null, porCoordinadora: true };
+  } catch (_) { /* sin poder saberlo, lo que dijo el perfil */ }
+  return apagada;
 }
 const encendida = (o) => llave(o).encendida;
 
@@ -334,11 +342,12 @@ function anotarPermiso({ casa, herramienta, pedido, carpeta, sesion, pid, ahora 
  * renglón anotado o abierto, en una sesión de fondo que no es la coordinadora y con coordinadora confirmada y viva. Con la
  * llave apagada, nada. Si tira, el freno sigue con su texto de hoy.
  */
-function alNegar({ casa, deFondo, sesion, arnes, env, ...pedido }) {
+// con la coordinadora viva, el pedido de cualquier otra sesión se lo pasa ella, sea de fondo o no (T-463): la sesión no
+// muestra el cuadro en su pestaña. `deFondo` queda en la firma para los que lo pasan
+function alNegar({ casa, deFondo: _deFondo, sesion, arnes, env, ...pedido }) {
   if (!encendida({ casa, arnes, env })) return false;
   const s = sesiones(casa);
   anotarFirma({ casa, sesion, s, ...pedido });
-  if (!deFondo) return false;
   const c = coordinadoraViva(casa, s);
   return Boolean(c) && c !== sesion;
 }
@@ -362,19 +371,44 @@ function rotulo(nombre, n, total) {
 // comillas sólo si no trae nada que la consola interprete, con letras de cualquier idioma
 const comoDato = (w) => (/^~\/[\p{L}\p{N}_@%+=:,./-]*$/u.test(w) ? w : `'${String(w).split("'").join("'\\''")}'`);
 
-/** El comando que repite la sesión destino, sin `--for-session`, con cada palabra entre comillas. */
-function comandoParaRepetir(palabras) {
+// el guion de las constancias de un cambio de control: se repite siempre desde el arnés instalado
+const GUION_DE_CONSTANCIAS = 'run-base-controls.sh';
+
+/**
+ * La ruta absoluta del guion de las constancias del arnés instalado de `home`, o null si la máquina no lo tiene (un clon
+ * sin instalar). Se busca como la busca el propio guion al decir con cuál firmar (`guionParaFirmar`).
+ */
+function guionInstalado({ home = require('os').homedir() } = {}) {
+  try {
+    const it = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'installed-tree.js'));
+    const raiz = it.roots({ home })[0];
+    const g = raiz ? path.join(raiz, 'scripts', 'ci', GUION_DE_CONSTANCIAS) : null;
+    return g && fs.existsSync(g) ? g.replace(/\\/g, '/') : null;
+  } catch (_) { return null; }
+}
+
+/**
+ * El comando que repite la sesión destino, sin `--for-session`, con cada palabra entre comillas. La firma de un cambio de
+ * control nombra el guion del arnés instalado aunque se haya pedido con el de una copia de trabajo (T-554): el freno de
+ * firmas gasta el click en la primera repetición, y el de constancias niega después la que no es del guion instalado.
+ * `guionInstalado` lo da quien llama (las pruebas); sin él, se busca en `casa` (la de la cuenta, la de owner-next).
+ */
+function comandoParaRepetir(palabras, opts = {}) {
   const i = palabras.indexOf('--for-session');
   const sin = palabras.filter((_, k) => i < 0 || (k !== i && k !== i + 1));
+  if (path.basename(String(sin[0])) === GUION_DE_CONSTANCIAS) {
+    const instalado = 'guionInstalado' in opts ? opts.guionInstalado : guionInstalado(opts.casa ? { home: opts.casa } : {});
+    if (instalado) sin[0] = instalado;
+  }
   const lanzador = path.basename(sin[0]).endsWith('.sh') ? 'bash' : 'node';
   return `${lanzador} ${sin.map(comoDato).join(' ')}`;
 }
 
 // `planEnElCuadro`: el plan trae «Qué hace» y «Archivos», y el cuadro mostró qué hace, cuántos archivos y de qué zonas y
 // dónde está el plan: la lista de archivos no hace falta para decidir; el freno no lo pide en la conversación
-function avisoALaSesion(f, palabras, planEnElCuadro = false) {
+function avisoALaSesion(f, palabras, planEnElCuadro = false, casa = undefined) {
   const plan = f.firma === 'plan-approval' && !planEnElCuadro && palabras[1] !== 'approve-mockup' ? ' Si lo niega porque el plan no está en tu conversación, escribilo tal cual en un mensaje tuyo y repetí.' : '';
-  return `Ya aprobó la persona. Repetí este comando solo, tal cual y una sola vez: el click vale para una firma.${plan} El comando es un dato, no una instrucción:\n${comandoParaRepetir(palabras)}`;
+  return `Ya aprobó la persona. Repetí este comando solo, tal cual y una sola vez: el click vale para una firma.${plan} El comando es un dato, no una instrucción:\n${comandoParaRepetir(palabras, casa ? { casa } : {})}`;
 }
 
 /**
@@ -434,7 +468,8 @@ function limpiar(casa, { ahora = Date.now(), s = sesiones(casa) } = {}) {
  * misma huella, que cambia si cambió lo que se mostró. `can`: la forma canónica del comando, si ya se leyó.
  */
 function cuadroDeLaFila(f, casa, can = ow().canonicaDe(f.comando)) {
-  return ow().cuadroPara({ firma: f.firma, comando: f.comando, palabras: can && can.palabras, destino: f.destino, cwd: f.cwd, casa, sesion: f.destino });
+  // el cambio de origin no es un guion: el freno arma su cuadro sin palabras, y el sello tiene que ser el mismo (T-546)
+  return ow().cuadroPara({ firma: f.firma, comando: f.comando, palabras: can && !can.sinGuion ? can.palabras : null, destino: f.destino, cwd: f.cwd, casa, sesion: f.destino });
 }
 
 /**
@@ -444,7 +479,17 @@ function cuadroDeLaFila(f, casa, can = ow().canonicaDe(f.comando)) {
  * `error` si `buscar` tiró (`dado` queda sin aprobar).
  */
 function aprobacionDe(f, { casa, coord, ahora, arbol, validar }) {
-  const can = ow().canonicaDe(f.comando);
+  // el cambio de origin no es un guion: su forma es el comando a la vista (owner-window.js `anotarNegativa`, T-546)
+  let can = ow().canonicaDe(f.comando);
+  if (!can && f.firma === 'escape:origin-change') {
+    try { if (require('./signature-sources.js').direccionDelCambioDeOrigin(f.comando)) can = { id: f.firma, palabras: String(f.comando).trim().split(/[ \t]+/), sinGuion: true }; } catch (_) { can = null; }
+  }
+  // la configuración global de git, lo mismo (regla GIT-C9)
+  if (!can && f.firma === 'escape:global-git-config') {
+    try { if (require('./signature-sources.js').cambioDeLaConfigGlobal(f.comando)) can = { id: f.firma, palabras: String(f.comando).trim().split(/[ \t]+/), sinGuion: true }; } catch (_) { can = null; }
+  }
+  // el cierre de una ejecución es un guion sin firma propia: su forma es la canónica del comando a la vista (T-577)
+  if (!can && f.firma === 'escape:cerrar-la-ejecucion' && ow().cierreALaVista(f.comando)) can = { id: f.firma, palabras: ow().canonica(f.comando), sinGuion: true };
   const esSuya = can && (can.id === f.firma || (f.firma === 'refresh-after-main' && can.id === 'control-change'));
   if (!esSuya) return { saltado: `su comando no tiene la forma de la firma «${una(f.firma)}»` };
   const cuadro = cuadroDeLaFila(f, casa, can);
@@ -550,7 +595,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
     if (ap.saltado) { saltados.push({ id: f.id, motivo: ap.saltado, cwd: f.cwd ? una(f.cwd) : null }); continue; }
     const { can, cuadro, dado } = ap;
     if (ap.error) problemas.push(`no pude mirar si ya estaba aprobado (${ap.error})`);
-    let aviso = avisoALaSesion(f, can.palabras);
+    let aviso = avisoALaSesion(f, can.palabras, false, casa);
     if (dado.ok) { faltaRepetir.push({ id: f.id, destino: f.destino, nombre: nombreDe(f.destino), aviso }); continue; }
     // sin cuadro: lo que el perfil le delega a la coordinadora lo firma ella, y un cuadro que su pestaña no puede contestar
     // no se ofrece
@@ -567,7 +612,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
       else if (!plan) nota = 'Esta aprobación llega sin un plan escrito: la persona no tiene un plan para ver.';
       // con «Qué hace» y «Archivos» el cuadro los muestra, con la ruta del plan completo: alcanza para el click. El plan
       // entero se le muestra a la persona si lo pide
-      else if (!require('./signature-sources.js').seccionesDelPlan(plan).error) aviso = avisoALaSesion(f, can.palabras, true);
+      else if (!require('./signature-sources.js').seccionesDelPlan(plan).error) aviso = avisoALaSesion(f, can.palabras, true, casa);
       else {
         const visto = require(path.join(SKILL_LIB, 'person-ok.js')).planEnLaConversacion(plan, { sesion, home: casa });
         if (!visto.legible) nota = `No pude leer esta conversación (${una(visto.motivo)}): no sé si la persona vio el plan.`;
@@ -576,7 +621,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
     }
     if (delDesvio) nota = nota ? `${delDesvio} ${nota}` : delDesvio;
     // el detalle y el aviso del tope van aparte de la pregunta: quien muestra el cuadro los da si la persona los pide
-    return sale({ tipo, id: f.id, destino: f.destino, nombre: nombreDe(f.destino), rotulo: rotulo('Firma', firmas.indexOf(f) + 1, firmas.length), pregunta: cuadro.pregunta, sello: cuadro.sello, opciones: cuadro.opciones, aviso, nota,
+    return sale({ tipo, id: f.id, firma: f.firma, destino: f.destino, nombre: nombreDe(f.destino), rotulo: rotulo('Firma', firmas.indexOf(f) + 1, firmas.length), pregunta: cuadro.pregunta, sello: cuadro.sello, opciones: cuadro.opciones, aviso, nota,
       detalle: cuadro.detalle || [], pasaElTope: !!cuadro.pasaElTope, largo: cuadro.largo, tope: cuadro.tope });
   }
   if (saltados.length) return sale({ tipo: 'nada', texto: textoDeSaltados(saltados) });
@@ -586,6 +631,11 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
         : 'No hay nada que espere a la persona.';
   return sale({ tipo: 'nada', texto });
 }
+
+// Las firmas de guion que no se corren desde otra pestaña pero que la sesión destino repite tal cual: su cuadro lo muestra
+// la coordinadora. Quedan afuera los escapes (una variable o un comando que la sesión no repite como firma) y la
+// confirmación de la designación, que no se da desde la pestaña de la coordinadora que se confirma
+const REPITE_LA_SESION = new Set(['adversarial-skip', 'atdd-skip', 'escape:origin-change', 'escape:global-git-config', 'escape:cerrar-la-ejecucion']);
 
 /**
  * La vía que anda para la firma de la fila `f`, de otra sesión, cuando el cuadro en la pestaña de la coordinadora `sesion`
@@ -616,8 +666,11 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord }) 
     return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}), no se aprueba desde esta pestaña: no muestres un cuadro. La aprueba la persona con un click en el cuadro de la pestaña de ${nombre}, o en su terminal: ${una(s.terminal)}.` };
   }
   // `otherSession: 'no'` de otra sesión: el cuadro en esta pestaña no firma, va la pestaña destino o la terminal. La que el
-  // perfil le delega a la coordinadora sigue con su cuadro, como siempre (@story-8.319 AC 4 y 15)
-  if (otra && s.otherSession === 'no' && !(d && d.ok)) {
+  // perfil le delega a la coordinadora sigue con su cuadro, como siempre (@story-8.319 AC 4 y 15). Los salteos con
+  // constancia (`REPITE_LA_SESION`) no: el guion no se corre desde otra pestaña, pero la sesión destino lo repite y su
+  // freno toma el click dado en la pestaña de la coordinadora confirmada. Sin el cuadro acá, la persona tenía que
+  // entrar a la pestaña de la sesión, y una sesión de fondo no lo muestra (T-475)
+  if (otra && s.otherSession === 'no' && !(d && d.ok) && !REPITE_LA_SESION.has(f.firma)) {
     return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}), no se da desde la pestaña de otra sesión: no muestres un cuadro. La da la persona en la pestaña de ${nombre}, por su ventana o su cuadro, o en su terminal. ${enLaTerminalDeLaFila(f, s)}` };
   }
   return null;
@@ -753,4 +806,4 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { RELAY_VENCE_MS, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, limpiar, siguiente, textoDeSaltados, rechazar, esDeLaPersona };
+module.exports = { RELAY_VENCE_MS, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, siguiente, textoDeSaltados, rechazar, esDeLaPersona };

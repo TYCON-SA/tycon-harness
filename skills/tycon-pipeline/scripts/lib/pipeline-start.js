@@ -595,6 +595,18 @@ function computeStart(args) {
     return { ready: false, story_id: storyId, branch, pauses, ...faltasOut, actions_done: actions, ...(warnings.length ? { warnings } : {}), note: 'NADA mutado (salvo .gitignore idempotente). Resolvé las pausas y re-corré start.' };
   }
 
+  // PIPE-C1 (la base): una ejecución nueva fija su base en HEAD. Sobre un main viejo, todo lo que entre a main hasta
+  // que la rama lo traiga contaría como tocado (T-545: una base 5041 commits atrás, 1064 suites en el portón). Sin
+  // trabajo propio la rama se trae sola; con trabajo propio, se frena. Retomar la misma historia no mueve la base: para
+  // eso está `marker.js reanchor-base`. Después de las otras pausas: con cualquiera, nada cambia.
+  if (!propioDeEstaStory && !firstTimeGit) {
+    const sb = require('./stale-base.js').alArrancar(repo);
+    if (sb.accion === 'blocked') {
+      return { ready: false, story_id: storyId, branch, pauses: [{ id: 'PIPE-C1-base-vieja', detail: sb.texto }], ...faltasOut, actions_done: actions, ...(warnings.length ? { warnings } : {}), note: 'NADA mutado (salvo .gitignore idempotente). Resolvé la pausa y re-corré start.' };
+    }
+    if (sb.texto) actions.push(sb.texto);
+  }
+
   // el tamaño de la corrida y su tiempo estimado, ANTES de lanzar nada; quedan en el marcador.
   const sizeCls = computeRunSize({ story: storyPath, repo, runSize: args.runSize });
   const est = runSizeLib.estimate({ size: sizeCls.size, historyDir: path.join(stateDirOf(os.homedir()), 'timing-history') });
@@ -1050,13 +1062,15 @@ function computeToolingExpected(repo, opts = {}) {
     const bin = findBinary(KNOWN_CLI.engram.bin);
     expected.push({
       name: 'engram',
-      mcp_prefix: 'mcp__plugin_engram_engram__',
+      mcp_prefix: 'mcp__engram__',
+      // el nombre del plugin viejo de engram (el que trae el servidor adentro): con ese plugin las herramientas se llaman así
+      mcp_prefix_alt: 'mcp__plugin_engram_engram__',
       why: 'protocolo de memoria persistente SIEMPRE activo (guides/integrations/engram-workflow.md) — el paso «Armar el plan» inyecta gotchas previos del repo y el cierre guarda session_summary',
       binary_found: bin,
       cli_fallback: KNOWN_CLI.engram.cli,
       fallback: 'run sin memoria persistente (el paso «Armar el plan» pierde las lecciones previas; el cierre no guarda summary)',
       raise_it: raisePlaybook(bin, KNOWN_CLI.engram),
-      if_unavailable: 'AVISAR al user en 1 línea ANTES de seguir: "engram MCP no disponible → este run pierde memoria persistente". Después seguir `raise_it` (el CLI engram cubre search/sync para este run).',
+      if_unavailable: 'Si no hay herramientas con ninguno de los dos prefijos: AVISAR al user en 1 línea ANTES de seguir: "engram MCP no disponible → este run pierde memoria persistente". Después seguir `raise_it` (el CLI engram cubre search/sync para este run).',
     });
   }
   expected.push({

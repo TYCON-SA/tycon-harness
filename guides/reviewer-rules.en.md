@@ -7,12 +7,12 @@ In Spanish: [reviewer-rules.md](reviewer-rules.md).
 ```markdown
 ## Reglas para revisores
 
-- Toda operación de base con SafeQueryBuilder; nunca SQL armado por concatenación.
-- Las tablas NO llevan prefijo `OC_`.
+- Toda operación de base con el constructor de consultas parametrizadas del proyecto; nunca SQL armado por concatenación.
+- Las tablas NO llevan prefijo `XY_`.
 ```
 
 (The heading is matched literally, in Spanish: `## Reglas para revisores`. The example rules say: «Every database
-operation with SafeQueryBuilder; never SQL built by concatenation» and «Tables do NOT carry the `OC_` prefix».)
+operation with the project's parameterized query builder; never SQL built by concatenation» and «Tables do NOT carry the `XY_` prefix».)
 
 The pipeline cuts it out and pastes it **at the start of each reviewer's context**, marked as «rules to check». It is
 the only way a step-5 reviewer sees the repo's own rules: reviewers **do not load the `CLAUDE.md`**

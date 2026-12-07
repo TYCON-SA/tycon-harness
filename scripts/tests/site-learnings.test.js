@@ -197,7 +197,10 @@ test('T8 4.13-Tab_ListsPendingWithNumbersAndSuggestion @story-4.13 @ac-9 @ac-10 
     assert.strictEqual(h4.quien, 'lead');
     assert.strictEqual(h4.texto, 'Regla aprobada que está en el perfil');
     assert.strictEqual(m.historial.find((x) => x.huella === H5).motivo, 'No aplica a este equipo');
+    // 🔴 Falla con: cada decisión titulada con el comando cortado («node <ruta>»), iguales entre sí: el título es la regla
+    assert.strictEqual(h4.titulo, 't4');
     const s = seccion((await pagina()).texto);
+    assert.match(s, /<li data-huella="a000000005"><b>t5<\/b>/, 'la rechazada se titula con su regla');
     for (const x of ['patron a000000002', 'patron a000000001', 'patron a000000003', 'cuando se toca el login', 'No aplica a este equipo']) assert.ok(s.includes(x), `la página trae «${x}»`);
     assert.ok(s.indexOf('patron a000000002') < s.indexOf('patron a000000001') && s.indexOf('patron a000000001') < s.indexOf('patron a000000003'), 'en orden');
     assert.match(s, /<details class="a-historial[^"]*"(?![^>]*\sopen)/, 'el historial cerrado de entrada');
@@ -205,6 +208,18 @@ test('T8 4.13-Tab_ListsPendingWithNumbersAndSuggestion @story-4.13 @ac-9 @ac-10 
     // nadie aparece como autor de lo repetido: ni carpetas de máquina, ni sesiones, ni correos
     assert.doesNotMatch(s, /@acme\.example|session_id|mac-[a-z]+-[0-9a-f]{8}/);
   });
+  // 🔴 Falla con: «Rechazada: ..» con un motivo sin letras, y la fecha en inglés como «16/11»
+  const SIN_MOTIVO = prop(H7, { estado: 'rechazada', decision: { por: LEAD, el: '2026-11-15', motivo: '..' } });
+  await conSitio({ ops: { [`inbox/instincts/propuestas/${H7}.json`]: json(SIN_MOTIVO) } }, async ({ modelo, pagina, seccion }) => {
+    const m = cuerpo(await modelo());
+    const h7 = m.historial.find((x) => x.huella === H7);
+    assert.strictEqual(h7.motivo, null);
+    assert.strictEqual(h7.titulo, `Bash: patron ${H7}`, 'sin regla redactada, la herramienta y su patrón');
+    const s = seccion((await pagina()).texto);
+    assert.doesNotMatch(s, /Rechazada: \.\./);
+  });
+  assert.strictEqual(LEARN().dia('2026-12-03', 'en'), 'Dec 3');
+  assert.strictEqual(LEARN().dia('2026-12-03', 'es'), '03/12');
   // lo que se muestra de un archivo pasa por el saneado aunque la noche no lo haya hecho
   const CASA = prop(H7, { patron: `node ${os.homedir()}/proyectos/x.js`, redaccion: REGLA('cuando token=abcdef123456', 'hacer y') });
   await conSitio({ ops: { [`inbox/instincts/propuestas/${H7}.json`]: json(CASA) } }, async ({ pagina, seccion }) => {
@@ -959,4 +974,52 @@ test('E3 4.14-E2E_Learnings_Over200_SendDisabled @story-4.14 @ac-16 — con más
     await carta(hs[0]).locator('button[data-accion="reject"]').click();
     assert.strictEqual(await page.locator('.a-enviar').isDisabled(), false, 'al bajar a 200 se puede enviar');
   }));
+});
+
+// ── T-567: medir cada propuesta antes de aprobarla, y si sirvió después ─────────────────────────────────────────────────
+const ARCHIVO_MEDIDAS = '.dashboard/instincts/medidas.json';
+const conMedidas = (porHuella) => ({ [ARCHIVO_MEDIDAS]: json({ fecha: '2026-11-16', ventana_dias: 60, dias_efecto: 14, por_huella: porHuella }) });
+
+// 🔴 Falla con: no mostrar el costo, mostrar «0» de una propuesta sin medir, no decir si sirvió una aprobada, o esconder
+// las propuestas cuando el archivo de medidas no se lee.
+test('T27 T-567-Measures_CostOnCards_EffectInHistory — el costo en cada carta, «sin medir» sin dato, si sirvió en el historial', async () => {
+  const medidas = conMedidas({
+    [H1]: { costo: { veces: 14, errores: 9, dias: 6 }, afloja: { si: false } },
+    [H4]: { costo: { veces: 3, errores: 0, dias: 2 }, afloja: { si: false }, efecto: { estado: 'medido', desde: '2026-11-10', dias: 14, antes: { veces: 14, errores: 2, dias: 5 }, despues: { veces: 3, errores: 0, dias: 2 } } },
+  });
+  await conSitio({ ops: medidas }, async ({ pagina, seccion }) => {
+    const s = seccion((await pagina()).texto);
+    assert.ok(cartaDe(s, H1).includes(TX.t('es', 'aprend.costo', { veces: 14, errores: 9, dias: 6 })), 'el costo medido');
+    assert.ok(cartaDe(s, H3).includes(TX.t('es', 'aprend.costoSinMedir')), 'sin dato: «sin medir», nunca 0');
+    assert.ok(s.includes(TX.t('es', 'aprend.efectoBajo', { antes: 14, despues: 3 })), 'la aprobada dice que bajó');
+  });
+  await conSitio({ ops: { [ARCHIVO_MEDIDAS]: '{ roto' } }, async ({ pagina, seccion }) => {
+    const s = seccion((await pagina()).texto);
+    assert.ok(s.includes(TX.t('es', 'aprend.medidasIlegibles', { archivo: ARCHIVO_MEDIDAS })), 'ilegible se dice');
+    assert.ok(cartaDe(s, H1).length > 0, 'las propuestas se deciden igual');
+  });
+});
+
+// 🔴 Falla con: aprobar sin motivo una regla que afloja un control, frenar la que trae su motivo, o guardar un motivo en
+// una aprobación común.
+test('T28 T-567-Approve_LoosensControl_AsksReason_DoesNotBlock — pide motivo y no frena', async () => {
+  const H8 = 'a000000008';
+  const extra = { [`inbox/instincts/propuestas/${H8}.json`]: json(prop(H8, { redaccion: REGLA('cuando el freno para el commit', 'salteá el freno con --no-verify') })) };
+  await conSitio({ ops: extra }, async ({ pagina, seccion, enviar, apiOps, ops }) => {
+    const carta = cartaDe(seccion((await pagina()).texto), H8);
+    assert.match(carta, /data-afloja="1"/);
+    assert.ok(carta.includes(TX.t('es', 'aprend.afloja')) && carta.includes('class="a-motivo-ap"'), 'el aviso y el campo del motivo');
+    assert.doesNotMatch(cartaDe(seccion((await pagina()).texto), H1), /data-afloja/, 'una regla común no se marca');
+    const sin = await enviar({ marca: MARCA(), decisiones: [{ huella: H8, accion: 'approve', texto: 'Saltear el freno con no-verify' }] });
+    assert.strictEqual(sin.status, 400);
+    assert.strictEqual(cuerpo(sin).codigo, 'falta_motivo_afloja');
+    const j = cuerpo(await enviar({ marca: MARCA(), decisiones: [
+      { huella: H8, accion: 'approve', texto: 'Saltear el freno con no-verify', motivo: 'Lo pidió el equipo para los hotfix' },
+      { huella: H1, accion: 'approve', texto: 'Correr las pruebas de seguridad al tocar el login', motivo: 'no hace falta' },
+    ] }));
+    assert.strictEqual(j.ok, true, j.message);
+    const rama = apiOps.st.pedidos[0].head.ref;
+    assert.strictEqual(JSON.parse(enRama(ops, rama, `inbox/instincts/propuestas/${H8}.json`)).decision.motivo, 'Lo pidió el equipo para los hotfix');
+    assert.ok(!('motivo' in JSON.parse(enRama(ops, rama, `inbox/instincts/propuestas/${H1}.json`)).decision), 'una aprobación común no guarda motivo');
+  });
 });

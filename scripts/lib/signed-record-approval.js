@@ -17,16 +17,18 @@
  *   · huella(linea): el sha256 de la línea sin `cuadro`, en JSON con las claves ordenadas y sin blancos.
  *   · verificar(...): si una línea nueva corresponde a un cuadro (la regla `constancia-sin-cuadro` de tycon-ci-gate.js).
  *   · MODO: 'aviso' (la CI lo dice y pasa) o 'freno' (frena). Lo cambia un commit, nunca una variable ni una opción.
+ *   · reemplazarSinCuadro(...): la firma de nuevo con el cuadro en el lugar de la del pedido que no lo traía (T-464); la
+ *     usan los escritores por skills/tycon-pipeline/scripts/lib/signed-record-resign.js, que lee el archivo y la base.
  *
  * Sin dependencias fuera del arnés: sólo `crypto` y el catálogo de las firmas (signatures.js, que no carga nada).
  */
 const crypto = require('crypto');
 const { isId } = require('./signatures.js');
 
-// 'aviso' mientras haya máquinas que firman sin escribir el cuadro. Pasar a 'freno' es un commit que cambia este valor,
-// con su constancia de cambio de control; ninguna variable, opción ni archivo lo cambia. Las pruebas lo fijan dentro del
+// 'freno': las máquinas que firman ya escriben el cuadro. Volver a 'aviso' es un commit que cambia este valor, con su
+// constancia de cambio de control; ninguna variable, opción ni archivo lo cambia. Las pruebas lo fijan dentro del
 // proceso con `module.exports.MODO`
-const MODO = 'aviso';
+const MODO = 'freno';
 const modo = () => (module.exports.MODO === 'aviso' ? 'aviso' : 'freno');
 
 // las vías con que una persona aprueba: el click en el cuadro, el «aprobado» tipeado, la terminal y la ventana de permiso
@@ -64,6 +66,10 @@ const CATALOGO = Object.freeze([
   { nombre: 'exemptions', patron: /^\.tycon\/exemptions\.jsonl$/i,
     firmas: (l) => (l && FIRMA_DE_EXENCION[l.campo] ? [FIRMA_DE_EXENCION[l.campo]] : []) },
   { nombre: 'runtime-waivers', patron: /^\.tycon\/runtime-waivers\.jsonl$/i, firmas: () => ['runtime-waiver'] },
+  // las mismas dos, un archivo por firma (lib/signed-record-folder.js del skill, T-515)
+  { nombre: 'exemptions', patron: /^\.tycon\/exemptions\/[^/]+\.json$/i, entero: true,
+    firmas: (l) => (l && FIRMA_DE_EXENCION[l.campo] ? [FIRMA_DE_EXENCION[l.campo]] : []) },
+  { nombre: 'runtime-waivers', patron: /^\.tycon\/runtime-waivers\/[^/]+\.json$/i, entero: true, firmas: () => ['runtime-waiver'] },
   // las de una ejecución, en la raíz o en una subcarpeta (como las lee `carpetasDeCorrida` de approvals.js); cada línea
   // manual nombra la firma que la escribió, y vale cualquiera del catálogo de las firmas
   { nombre: 'approvals', patron: /(?:^|\/)\.advisors\/pipeline-runs\/[^/]+\/approvals\.jsonl$/i,
@@ -113,6 +119,19 @@ function conCuadro(linea, aprobacion) {
   return { ...resto, cuadro: { ...aprobacion, huella: huella(resto) } };
 }
 
+// las firmas cuya constancia revisa la CI con el cuadro (fuera de las aprobaciones de una ejecución, que miran sólo las
+// líneas manuales): con la regla en freno, firmarlas sin una persona escribe una constancia que el pedido no deja entrar
+const FIRMAS_CON_CUADRO = Object.freeze(['control-change', 'refresh-after-main', 'runtime-waiver', ...Object.values(FIRMA_DE_EXENCION)]);
+/**
+ * ¿La CI va a pedir el cuadro del dueño en la constancia que escribe la firma `id` (también `escape:<firma>`)? Sólo con la
+ * regla en freno: en aviso, la constancia sin cuadro entra. Lo usa el freno de firmas (owner-window.js) para no dar esas
+ * firmas sin una persona (trámite, delegación): el portón las rechazaría y no quedaría camino al cuadro.
+ */
+function pideCuadro(id) {
+  const firma = String(id || '').replace(/^escape:/, '');
+  return modo() === 'freno' && FIRMAS_CON_CUADRO.includes(firma);
+}
+
 /** El aviso de un escritor que escribe una constancia sin cuadro: la CI en freno no la deja entrar. */
 const SIN_CUADRO = 'va sin el cuadro del dueño: con la CI en freno, el pedido no entra; repetí la firma con el cuadro';
 
@@ -150,7 +169,44 @@ function verificar({ ruta, texto, aprobacionesDeLaBase = new Set(), delPedido = 
   return { ok: true };
 }
 
+/**
+ * Firmar de nuevo, con el cuadro, una constancia que el pedido trae sin él (T-464; lo mismo que hace
+ * `run-base-controls.sh approve` con los cambios de control). Sin esto, la firma nueva se suma al final, la vieja sin
+ * cuadro sigue en el pedido y, con la regla en freno, el pedido no entra.
+ *   · ruta: la del archivo, relativa a la raíz del repo; texto: el archivo como está; linea: el texto JSON nuevo;
+ *   · mismo(obj): si una línea firma lo mismo que la nueva;
+ *   · lineasDeLaBase: las del archivo en el ancestro común con la base (contando las copias), o null si no se sabe.
+ * Devuelve el texto nuevo del archivo, con `linea` en el lugar de la primera del pedido que firma lo mismo sin cuadro y
+ * sin las demás; o null para sumarla al final como siempre: la nueva tampoco trae el cuadro (la delegación), no hay
+ * nada que reemplazar, o no se sabe qué es de la base. Las de la base no se tocan: la regla no las mira y cambiarlas
+ * pediría otra firma.
+ */
+function reemplazarSinCuadro({ ruta, texto, linea, mismo, lineasDeLaBase }) {
+  if (!entradaDe(ruta) || !Array.isArray(lineasDeLaBase) || verificar({ ruta, texto: linea }).ok !== true) return null;
+  const renglones = String(texto || '').split('\n');
+  const candidatas = [];
+  renglones.forEach((l, i) => {
+    let o;
+    try { o = JSON.parse(l); } catch (_) { return; }
+    if (o && typeof o === 'object' && !Array.isArray(o) && mismo(o) && !verificar({ ruta, texto: l }).ok) candidatas.push(i);
+  });
+  if (!candidatas.length) return null;
+  const enLaBase = new Map();
+  for (const l of lineasDeLaBase) if (String(l).trim()) enLaBase.set(l, (enLaBase.get(l) || 0) + 1);
+  const delPedido = [];
+  for (const i of candidatas) {
+    const n = enLaBase.get(renglones[i]) || 0;
+    if (n) enLaBase.set(renglones[i], n - 1);
+    else delPedido.push(i);
+  }
+  if (!delPedido.length) return null;
+  const fuera = new Set(delPedido.slice(1));
+  renglones[delPedido[0]] = linea;
+  return renglones.filter((_, i) => !fuera.has(i)).join('\n');
+}
+
 module.exports = {
-  MODO, modo, VIAS, CATALOGO, FIRMA_DE_EXENCION, SIN_CUADRO,
+  MODO, modo, VIAS, CATALOGO, FIRMA_DE_EXENCION, FIRMAS_CON_CUADRO, pideCuadro, SIN_CUADRO,
   canonico, huella, entradaDe, aprobacionDe, conCuadro, aprobacionesEnTexto, verificar,
+  reemplazarSinCuadro,
 };

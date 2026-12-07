@@ -266,6 +266,14 @@
     "ganchos": [],
     "dentro_de": "skills/tycon-pipeline/scripts/hook-pre-edit.js"
   },
+  "on-frozen-list-write": {
+    "tipo": "preferencia",
+    "motivo": "Un orden de trabajo: los pendientes viven en el tablero y una lista vieja congelada no se vuelve a escribir. Tiene variable de apagado y deja pasar si falla.",
+    "review_before": "2027-03-04",
+    "estado": "propuesta",
+    "ganchos": [],
+    "dentro_de": "skills/tycon-pipeline/scripts/hook-pre-edit.js"
+  },
   "on-atdd-preedit": {
     "tipo": "preferencia",
     "motivo": "Un orden de trabajo: el primer archivo de código después de tocar una prueba.",
@@ -504,6 +512,14 @@
     "tipo": "exigencia",
     "motivo": "Protege las historias: el cierre de una tanda cubre el diff entero de la historia, no una parte.",
     "review_before": "2027-11-26",
+    "estado": "propuesta",
+    "ganchos": [],
+    "del_pipeline": true
+  },
+  "commit-checks-first": {
+    "tipo": "exigencia",
+    "motivo": "Protege las constancias de revisores y pase: los controles del commit corren en seco antes de lanzarlos; si frenan, no se lanzan, porque arreglarlo después cambia la huella y las vence.",
+    "review_before": "2027-12-06",
     "estado": "propuesta",
     "ganchos": [],
     "del_pipeline": true

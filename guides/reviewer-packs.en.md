@@ -37,13 +37,33 @@ retrospective one (`tycon-retrospective-capturer`) and the signed-scope one (`ty
 
 **A reviewer** is a `.md` file with frontmatter (`name`, `tools`, `model`, `description`) and a rule catalog. Each rule
 has an ID with the reviewer's prefix (`FASTAPI-C1` is critical, `FASTAPI-W1` is a warning), and each finding comes out
-as `- [FASTAPI-C1] file:line …`. Copy one of the two in the example and change its name, prefix and rules. Two packs
-cannot declare the same agent.
+as `- [FASTAPI-C1] file:line …`. Its answer always ends with the verdict line
+(`Veredicto: hallazgos (FASTAPI-C1, FASTAPI-C1) · bloquea: sí`, or `Veredicto: limpio`), with the rule once per
+finding: the harness reads it, and without that line the report counts as unread and the story does not close. Copy one
+of the two in the example, which already ask for it, and change its name, prefix and rules. Two packs cannot declare the
+same agent.
 
 **A reviewer's instructions live in its pack**: at `packs/<pack>/agents/<reviewer>.md`, or in the folder that `agents`
 declares in `pack.json`. One that is only in `agents/` at the root of the profile is a problem, and the pipeline says
 so, in Spanish: «las instrucciones de X tienen que estar en packs/<pack>/agents/X.md (hoy están en agents/X.md)». To
 move it, put the file in its pack's folder; having it in both places at once is also a problem.
+
+**The data brake's signals.** A technology pack declares in `shortPathSignals` how, in its stack, a change touches who
+sees which data or where it comes from. Each strong signal carries the `pattern` it looks for in every added or removed
+line, the files it reads (`files`), the ones it skips (`exclude`, the tests) and what it says (`says`). Together they
+must cover your stack's file endings: a file in a language that reads or filters data that no strong signal covers stops
+as «no medido» (not measured), and a signal with no `files` covers them all. Add `migracion-destructiva` too, the same
+as in `packs/go/pack.json`: it stops a migration that deletes data and covers no file ending. Patterns are compiled
+case-sensitive: an SQL word goes with both letters per position (`[Ww][Hh][Ee][Rr][Ee]`). A broken signal warns and does
+not count. Test each signal with a line that fires it and a similar one that does not; the
+`examples/packs/svelte-fastapi` example carries the ones for a Svelte front end and a FastAPI back end.
+
+```json
+"shortPathSignals": [
+  { "id": "usuario-actual", "strength": "strong", "files": ["**/*.py"], "exclude": ["**/tests/**", "**/test_*.py"],
+    "pattern": "\\bDepends\\(\\s*get_current_\\w+", "says": "la dependencia del usuario actual en un endpoint" }
+]
+```
 
 ## When a reviewer runs
 

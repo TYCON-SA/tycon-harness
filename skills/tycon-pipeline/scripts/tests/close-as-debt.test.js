@@ -463,7 +463,7 @@ test('T3 UltimoPaso_RevisoresDeNuevo_Cierra @story-8.195 @ac-3 — con los revis
   assert.deepStrictEqual(frenos(r.stderr), frenos(control.stderr));
 });
 
-test('T4 Next_CambioDespuesDelUltimoPaso_PideRevisoresYElUltimoPaso @story-8.195 @ac-4 — el caso de Gustavo: revisores, el último paso otra vez, y recién ahí cerrar', () => {
+test('T4 Next_CambioDespuesDelUltimoPaso_PideRevisoresYElUltimoPaso @story-8.195 @ac-4 — el caso de una sesión: revisores, el último paso otra vez, y recién ahí cerrar', () => {
   const E = entorno();
   const sid = 's-8195-t4';
   listaParaElUltimo(E, sid, { cambios: ['src/a.js'], timings: { 'prepare-commit': { completedAt: DESPUES(3) } } });

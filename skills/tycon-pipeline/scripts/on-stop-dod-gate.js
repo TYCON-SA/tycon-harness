@@ -100,6 +100,54 @@ function runInFlight(sessionId, now = Date.now()) {
   return null;
 }
 
+// Cierres con la misma medición que se dejan pasar por trabajo en marcha (`workInFlight`), como mucho, por medición: cada
+// tarea nueva deja pasar uno, y sin este tope lanzar algo trivial en cada cierre no escalaría nunca.
+const MAX_FORGIVEN_PER_MEASURE = 3;
+
+/**
+ * Trabajo de la sesión que todavía no volvió a medir nada, o null (T-449). Dos señales, de menos de una hora:
+ * - la tarea de fondo más nueva lanzada y sin terminar, leída de la conversación (`transcript_path`): un Bash con
+ *   `run_in_background` cuyo resultado dice que arrancó y sin su `<task-notification>`. Cubre las repeticiones acotadas
+ *   y el portón antes de tomar el candado de `run-check`, que `runInFlight` no ve;
+ * - la espera de turno de esta sesión en la fila del turno pesado (heavy-turn.js `readWait`).
+ * Sin conversación legible ni fila, null: el cierre cuenta como siempre. `{ key, what, since }`.
+ */
+function workInFlight(event, sessionId, now = Date.now()) {
+  const fresh = (ms) => Number.isFinite(ms) && now - ms <= RUN_IN_FLIGHT_MAX_MS;
+  let records = null;
+  try {
+    const p = event && event.transcript_path;
+    if (p) records = fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch (_) { records = null; }
+  if (records) {
+    const launched = new Map();
+    for (const r of records) {
+      const c = r && r.message && r.message.content;
+      if (r.type === 'assistant' && Array.isArray(c)) {
+        for (const b of c) if (b && b.type === 'tool_use' && b.name === 'Bash' && b.input && b.input.run_in_background === true) launched.set(b.id, { at: Date.parse(r.timestamp), what: b.input.description || 'tarea de fondo', started: false });
+      } else if (r.type === 'user') {
+        const text = typeof c === 'string' ? c : JSON.stringify(c || '');
+        if (Array.isArray(c)) {
+          for (const b of c) {
+            if (!b || b.type !== 'tool_result' || !launched.has(b.tool_use_id)) continue;
+            const body = typeof b.content === 'string' ? b.content : JSON.stringify(b.content || '');
+            if (/running in background/i.test(body)) launched.get(b.tool_use_id).started = true; else launched.delete(b.tool_use_id);
+          }
+        }
+        if (text.includes('<task-notification>')) for (const m of text.matchAll(/<tool-use-id>([^<]+)<\/tool-use-id>/g)) launched.delete(m[1]);
+      }
+    }
+    const alive = [...launched].filter(([, v]) => v.started && fresh(v.at)).sort((a, b) => b[1].at - a[1].at);
+    if (alive.length) return { key: `fondo:${alive[0][0]}`, what: alive[0][1].what, since: new Date(alive[0][1].at).toISOString() };
+  }
+  try {
+    const ht = require(path.join(__dirname, '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js'));
+    const w = ht.readWait(os.homedir(), sessionId, now, { keep: true });
+    if (w && fresh(w.at)) return { key: `turno:${w.at}`, what: `la espera del turno (${w.what || 'ejecución grande'})`, since: new Date(w.at).toISOString() };
+  } catch (_) { /* sin el turno (un árbol sin el arnés) no se sabe: cuenta como siempre */ }
+  return null;
+}
+
 // Lo que se midió: el estado y la hora de cada control, la cantidad de pruebas en rojo y los fallos. Si es igual al de
 // la vuelta anterior, nada se volvió a correr: no hay vuelta nueva que juzgar.
 const measureOf = (marker, failedNow, failures) => JSON.stringify({ checks: marker.checks || {}, at: marker.checksAt || {}, failed: failedNow, failures });
@@ -303,21 +351,21 @@ function escalate(sessionId, marker, reason, failures) {
   writeMarker(sessionId, marker);
   // La decisión de seguir le llega al dueño como un pendiente (lib/autonomy-decision.js): el renglón en su lista, con el
   // cuadro que sale de la detención. El botón de pánico no: lo saca una persona a mano. Si la lista no se pudo escribir,
-  // el cierre se deja pasar igual, y la decisión queda en la sesión o en la terminal del dueño.
+  // el cierre se deja pasar igual, y la decisión queda en el cuadro que arma la sesión con resume-autonomy.
   const ad = require('./lib/autonomy-decision.js');
   const markerJs = path.join(__dirname, 'marker.js');
-  const terminal = ad.comandoDeLaTerminal(markerJs, sessionId);
   let decision;
   if (/^hard-escape/.test(String(reason))) decision = ad.textoDelPanico(ad.panico(STATE_DIR, process.env) || 'STOP_AUTONOMY');
   else {
     let anotado;
     try { anotado = ad.anotar({ casa: os.homedir(), sesion: sessionId, marker, cwd: marker.repoPath || process.cwd(), markerJs }); } catch (e) { anotado = { ok: false, motivo: String((e && e.message) || e) }; }
     if (!anotado.ok) require('./lib/story-gate-io.js').appendLog(STATE_DIR, 'gates.log', sessionId, { repoPath: marker.repoPath || null, name: 'autonomy-decision', status: 'error', motivo: anotado.motivo });
-    decision = ad.textoDelBloqueo({ anotado, terminal });
+    decision = ad.textoDelBloqueo({ anotado });
   }
-  // La persona ve el rojo tal como quedó registrado, sin depender de que el agente lo transcriba, y cómo sigue desde su terminal.
+  // La persona ve el rojo tal como quedó registrado, sin depender de que el agente lo transcriba, y cómo sigue: con su
+  // click en el cuadro, no con un comando de la terminal (T-453)
   const crudo = `🛑 El modo autónomo se detuvo: ${reason}. Sigue en rojo, tal cual:\n${fallos.map((f) => `  - ${f}`).join('\n')}\n` +
-    `Para que siga en autónomo, desde tu terminal: ${terminal}`;
+    'Para que siga en autónomo: tu click en el cuadro que te muestra la sesión, o la coordinadora si la sesión es de fondo.';
   toPerson = toPerson ? `${toPerson}\n${crudo}` : crudo;
   // Un block de un solo tiro: fuerza a Claude a relayear al humano ANTES de cerrar; como
   // autonomous ya es false, el próximo intento de stop se permite.
@@ -439,9 +487,10 @@ function main() {
   const gate = computeGate(marker);
   if (gate.green) {                     // objetivo cumplido → deja cerrar
     // Un verde cierra el lazo: el próximo rojo es un primer rojo, aunque repita uno de antes.
-    if (last.length || marker.noProgressStreak || 'lastTestsFailed' in marker || marker.lastMeasure || marker.sameMeasureStreak || marker.waitedRun) {
+    if (last.length || marker.noProgressStreak || 'lastTestsFailed' in marker || marker.lastMeasure || marker.sameMeasureStreak || marker.waitedRun || marker.waitedWork) {
       marker.lastFailures = []; marker.noProgressStreak = 0; delete marker.lastTestsFailed;
       delete marker.lastMeasure; delete marker.sameMeasureStreak; delete marker.waitedRun;
+      delete marker.waitedWork; delete marker.forgivenSameMeasure;
       writeMarker(sessionId, marker);
     }
     if ((marker.checks || {}).tests === 'sin-turno') {
@@ -487,6 +536,16 @@ function main() {
   // vueltas sin progreso; tres seguidas escalan, para que el rojo no quede sin mirar.
   const medida = measureOf(marker, failedNow, gate.failures);
   if (last.length && marker.lastMeasure === medida) {
+    // Con una tarea de fondo viva o una espera de turno, la sesión no está ociosa: este cierre pasa, una vez por tarea o
+    // espera y hasta MAX_FORGIVEN_PER_MEASURE por medición (T-449).
+    const work = workInFlight(event, sessionId);
+    if (work && marker.waitedWork !== work.key && (marker.forgivenSameMeasure || 0) < MAX_FORGIVEN_PER_MEASURE) {
+      marker.waitedWork = work.key;
+      marker.forgivenSameMeasure = (marker.forgivenSameMeasure || 0) + 1;
+      writeMarker(sessionId, marker);
+      toPerson = [toPerson, `El portón no mide todavía: ${work.what} sigue en marcha (desde ${work.since}). Se mide cuando vuelva a correr.`].filter(Boolean).join('\n');
+      return allowStop();
+    }
     marker.sameMeasureStreak = (marker.sameMeasureStreak || 0) + 1;
     if (marker.sameMeasureStreak >= MAX_SAME_MEASURE) {
       return escalate(sessionId, marker, `${MAX_SAME_MEASURE} cierres seguidos sin volver a correr nada`, gate.failures);
@@ -500,6 +559,7 @@ function main() {
   }
   marker.lastMeasure = medida;
   marker.sameMeasureStreak = 0;
+  delete marker.waitedWork; delete marker.forgivenSameMeasure;
   const failedBefore = Number.isInteger(marker.lastTestsFailed) ? marker.lastTestsFailed : null;
   const fewerTests = failedNow !== null && failedBefore !== null && failedNow < failedBefore;
   const progressed = last.some((f) => !gate.failures.includes(f)) || fewerTests;
@@ -532,7 +592,8 @@ function main() {
     : '';
   blockStop(
     `⛔ DoD todavía rojo (iter ${marker.iter}/${CAP}). NO cierres — arreglá y re-corré:\n` +
-    gate.failures.map((f) => `  - ${f}`).join('\n') + pista,
+    gate.failures.map((f) => `  - ${f}`).join('\n') + pista
+    + '\nCómo seguir: arreglá lo que sigue en rojo y volvé a correr el control antes de cerrar.',
   );
 }
 

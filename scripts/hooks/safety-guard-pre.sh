@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# safety-guard-pre.sh — freno de mano del harness TYCON.
+# safety-guard-pre.sh — freno de mano del arnés.
 #
 # Hook PreToolUse matcher=Bash|PowerShell|Monitor (Monitor corre su comando en la misma consola). Intercepta comandos destructivos irreversibles
 # y los BLOQUEA (exit 2) antes de que se ejecuten. Inspirado en ECC safety-guard
-# pero adaptado al stack TYCON (.NET, SQL Server, monorepos, multi-tenant).
+# pero adaptado a repos con .NET, SQL Server, monorepos y multi-tenant.
 #
 # 🔴 PowerShell: en Windows Claude Code corre los comandos con su herramienta PowerShell
 # (`tool_name: "PowerShell"`, la misma entrada `tool_input.command`; fuente: code.claude.com/docs/en/
@@ -331,6 +331,7 @@ cannot_read() {
     fix="que node (requisito del arnés) esté en el PATH con el que arranca la herramienta: abrila desde una terminal donde ande node -v, o sumá la carpeta de node al PATH de tu perfil, y reiniciá la sesión"
   fi
   echo "⛔ TYCON safety-guard no pudo leer este comando y lo frenó: ${reason}. Sin leerlo no sabe si es un rm -rf / o un push forzado a main. Arreglo: ${fix}." >&2
+  echo "Cómo seguir: hacé ese arreglo y volvé a correr el comando." >&2
   exit 2
 }
 
@@ -750,8 +751,9 @@ fi
 # emergencia (lib/harness-sign.js), que la consumiría. Mira el comando sin comillas (`si''gn` es `sign`), con `sign`
 # como palabra suelta seguida de cualquier signo (`sign;true`, `sign|…`, `sign>x`). Lo que no ve: el nombre armado en
 # una variable, una copia con otro nombre o un comodín; para eso `sign` mira además quién lo lanzó y no firma si viene
-# de la herramienta. Un comando que sólo lee la biblioteca (`grep`, `cat`, `git log`…) no la corre: eso lo decide el
-# lector de marker-command.js, y si no está, se cae o no contesta en 5 s, frena. La salida va a un archivo: un programa
+# de la herramienta. Con la biblioteca, frena sólo el comando que la puede CORRER: leerla,
+# buscarla, mostrarla, guardarla en git y correr sus pruebas pasa. Lo decide el lector de marker-command.js (`leerFirma`),
+# y si no está, se cae o no contesta en 5 s, frena. La salida va a un archivo: un programa
 # colgado que dejó un hijo no la deja abierta. El archivo va en $TMPDIR con plantilla: en macOS, `mktemp` sin argumentos
 # usa la carpeta temporal del sistema aunque $TMPDIR diga otra, y en un encierro que sólo deja escribir en $TMPDIR (la
 # corrida aislada de los humos) no lo crearía, y el freno frenaría lo que sólo lee. Con un $TMPDIR que no sirve (borrado
@@ -774,7 +776,13 @@ _firma_solo_lee() {
   [[ "$_respuesta" == "firma=0" ]]
 }
 _sign_re='harness(\.js)?[^;&|]*[^[:alnum:]_-]sign([^[:alnum:]_-]|$)'
-if [[ "$_esc_cmd" =~ $_sign_re ]] || { [[ "$_esc_cmd" == *harness-sign* ]] && ! _firma_solo_lee; }; then
+# sin distinguir mayúsculas: en un disco que no las distingue, `HARNESS-SIGN.js` abre el mismo archivo
+shopt -s nocasematch
+_c3_firma=0; _c3_lib=0
+[[ "$_esc_cmd" =~ $_sign_re ]] && _c3_firma=1
+[[ "$_esc_cmd" == *harness-sign* ]] && _c3_lib=1
+shopt -u nocasematch
+if [[ "$_c3_firma" == 1 ]] || { [[ "$_c3_lib" == 1 ]] && ! _firma_solo_lee; }; then
   ESC_CARTEL="Esto lo corre la persona en su terminal, no el agente: explicale qué hay que firmar y por qué, y el comando exacto."
   block "ESC-C3" \
     "Firmar con harness.js sign, o usar la biblioteca de la emergencia, lo hace la persona en su terminal: un agente no, ni abriéndose una terminal propia." \
@@ -961,7 +969,7 @@ if [[ "$_arm_hit" == "1" ]]; then
   ESC_CARTEL=""
   block "ESC-C1" \
     "El comando asigna una variable con el nombre armado (en otra variable) y corre los guiones del pipeline: el nombre de la variable no se ve, así que el freno no puede saber si es un escape." \
-    "Escribí el nombre de la variable entero: si es un escape, su regla decide y la persona lo aprueba en la ventana de permiso."
+    "Escribí el nombre de la variable entero: si es un escape, su regla decide y la persona lo aprueba en la ventana de permiso. ¿Sólo estaba en un texto que escribís a un archivo (un heredoc a python que edita un .ps1, un -m)? Este freno mira el comando entero: hacé ese cambio con la herramienta de edición, o poné el texto en un archivo aparte."
 fi
 
 # ESC-C3: apagar el lazo de las pruebas o cerrar una ejecución que no terminó lo decide la persona. Con un control en
@@ -1131,6 +1139,47 @@ if [[ "$_c7_mira" == "1" ]]; then
   if [[ -n "$_c7_firma" ]]; then OW_ESCAPES+=("escape:external-pr"); fi
 fi
 
+# --- GIT-C8: cambiar a dónde apunta origin --------------------------------------
+# El cambio de origin escrito solo y a la vista (`git remote set-url origin <url>`, la dirección sin nada que la terminal
+# interprete) suma la firma `escape:origin-change`: el cuadro muestra la dirección y el click vale para ese comando. Lo
+# lee bash-gate-origin.js, el mismo lector que el cuadro y el freno de escrituras por consola, que deja esta forma a la
+# firma y sigue frenando cualquier otra. Un lector que no está o que se cae no suma nada: frena el de escrituras (T-546).
+# Casos: scripts/tests/remote-add-test-repos.test.js.
+if [[ "$_esc_cmd" =~ set-url ]]; then
+  _c8_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/bash-gate-origin.js" || _c8_lib=""
+  _c8_url=""
+  if [[ -n "$_c8_lib" && -f "$_c8_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
+    _c8_url="$(printf '%s' "$CMD" | "$HNODE" -e 'let t="";process.stdin.on("data",(d)=>{t+=d;}).on("end",()=>{process.stdout.write(require(process.argv[1]).cambioDeOriginALaVista(t)||"");});' "$_c8_lib" 2>/dev/null)" || _c8_url=""
+  fi
+  if [[ -n "$_c8_url" ]]; then OW_ESCAPES+=("escape:origin-change"); fi
+fi
+
+# --- GIT-C9: la configuración global de git -------------------------------------
+# Escribir la configuración global (`git config --global …`) cambia el correo, el nombre, las llaves o los alias de la
+# persona en todos sus repos: un commit con otro correo que llega a un repo público no se borra. Escrito solo y a la
+# vista suma la firma `escape:global-git-config`: el cuadro muestra el cambio y el click vale para ese comando, nunca por
+# delegación. Escrito de otra forma (con una variable, otro comando al lado) frena y dice cómo escribirlo. Leer la
+# configuración, o escribir la del repo, pasa. Lo lee save-brake.js (`configGlobal`); si el lector no está o se
+# cae, frena: sólo se lo consulta cuando el comando nombra `config` y `--gl…`. La pauta y su porqué:
+# docs/censo-reglas-sin-control.md. Casos: scripts/tests/global-git-config.test.js.
+if [[ "$_esc_cmd" == *config* && "$_esc_cmd" == *--gl* ]]; then
+  _c9_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/save-brake.js" || _c9_lib=""
+  _c9="?"
+  if [[ -n "$_c9_lib" && -f "$_c9_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
+    _c9="$(printf '%s' "$CMD" | "$HNODE" -e 'let t="";process.stdin.on("data",(d)=>{t+=d;}).on("end",()=>{const r=require(process.argv[1]).configGlobal(t);process.stdout.write(r?(r.firma?"firma":"escondido"):"no");});' "$_c9_lib" 2>/dev/null)" || _c9="?"
+  fi
+  case "$_c9" in
+    firma) OW_ESCAPES+=("escape:global-git-config") ;;
+    no) ;;
+    escondido) block "GIT-C9" \
+        "Cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona) lo aprueba la persona, y así escrito (con una variable, una sustitución u otro comando al lado) no se puede mostrar en el cuadro." \
+        "Escribilo solo y a la vista, por ejemplo git config --global user.email <correo>: la persona lo aprueba en la ventana. Si es para un repo solo, sin --global: git config user.email <correo>." ;;
+    *) block "GIT-C9" \
+        "No pude leer si este comando cambia la configuración global de git, que aprueba la persona." \
+        "Si sólo lee, usá git config --global --get <clave>. Si la cambia, decíselo a la persona y escribilo solo y a la vista: git config --global <clave> <valor>." ;;
+  esac
+fi
+
 # --- La ventana de permiso: las firmas del dueño -----------------------------
 # Una sola consulta a lib/owner-window.js con las firmas `freno` que juntaron ESC-C1, ESC-C3 y ESC-C4; las de los
 # guiones (aprobar el plan, ESC-C6; aprobar un control, ESC-C7; eximir un crítico, la vuelta extra, …) las lee el propio
@@ -1151,6 +1200,8 @@ ow_regla() { # $1 = la firma → la regla con que frena o deja constancia
     control-change|refresh-after-main) echo "ESC-C7" ;;
     escape:merge-bypass) echo "GIT-C5" ;;
     escape:external-pr) echo "GIT-C7" ;;
+    escape:origin-change) echo "GIT-C8" ;;
+    escape:global-git-config) echo "GIT-C9" ;;
     *) echo "ESC-C3" ;;
   esac
 }
@@ -1206,6 +1257,12 @@ Primero lo que no necesita a la persona: lo de «Alternativa». Si no se puede, 
     escape:external-pr) block "GIT-C7" \
         "Encolar o mergear un pedido de alguien de afuera del equipo lo aprueba la persona, una vez por comando, y nunca por delegación: ${_c7_firma:-un pedido de afuera}." \
         "Decíselo a la persona con el autor, el número y el título. ${alt:-Lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
+    escape:origin-change) block "GIT-C8" \
+        "Cambiar a dónde apunta origin lo aprueba la persona, una vez por comando y para la dirección que muestra el cuadro, y nunca por delegación: los controles que comparan con main le creen a origin." \
+        "Decíselo a la persona con la dirección nueva y por qué. ${alt:-Lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
+    escape:global-git-config) block "GIT-C9" \
+        "Cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona) lo aprueba la persona, una vez por comando y para el cambio que muestra el cuadro, y nunca por delegación." \
+        "Decíselo a la persona con el cambio y por qué; si es para un repo solo, va sin --global. ${alt:-Lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
     *) [ "$regla" = "ESC-C3" ] && BLOCK_MOTIVO="firma-fuera-de-la-ventana"; block "$regla" \
         "Esto lo firma la persona, y este comando no la puede pedir en la ventana de permiso." \
         "${alt:-Corré el comando de la firma en su forma exacta, solo: la persona lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito (lo irreversible, en su terminal).}" ;;
@@ -1322,9 +1379,11 @@ if [[ -n "$_c5_esc" ]]; then
       _c5_out="$("$HNODE" "$_c5_ow" "${_c5_args[@]}" 2>/dev/null)" || _c5_out=""
       _c5_lv="$(printf '%s\n' "$_c5_out" | sed -n 's/^line_window=//p')"
       _c5_lt="$(printf '%s\n' "$_c5_out" | sed -n 's/^line_terminal=//p')"
-      [[ -n "$_c5_lv" && -n "$_c5_lt" ]] && _c5_formas="${_c5_lv}; ${_c5_lt}"
+      # la terminal no se le da a la sesión (T-453): sólo en Windows, donde el click no siempre se puede comprobar
+      [[ -n "$_c5_lv" ]] && _c5_formas="${_c5_lv}"
+      [[ -n "$_c5_formas" && -n "$_c5_lt" && "${OSTYPE:-}" =~ ^(msys|cygwin|win) ]] && _c5_formas="${_c5_formas}; ${_c5_lt}"
     fi
-    [[ -n "$_c5_formas" ]] || _c5_formas="la firma de archivo ${_c5_esc}, en la ventana de permiso (no pude armar el comando: owner-window.js no dio las dos formas)"
+    [[ -n "$_c5_formas" ]] || _c5_formas="la firma de archivo ${_c5_esc}, en la ventana de permiso o con un click en el cuadro (no pude armar el comando: owner-window.js no dio la forma)"
     ESC_CARTEL="Esto lo decide la persona, no el agente: explicale qué falta y por qué. Si quiere darlo, lo firma ${_c5_formas}. La escritura va después con Edit o Write, nunca por la consola. Cómo lo da ella está en guides/safety-guard.md."
     if [[ "$_c5_esc" == "ALLOW_DOD_EVIDENCE_WRITE" ]]; then
       block "ESC-C5" \
@@ -1603,7 +1662,7 @@ if [[ "$CMD" == *git* ]] && { [[ "$CMD" == *reset* || "$CMD" == *stash* || "$CMD
       if [[ -n "$_c6_motivos" ]]; then
         block "GIT-C6" \
           "${_c6_motivos}. Esos cambios pueden ser de otra sesión o de la persona." \
-          "Si son tuyos, guardalos antes con un commit de trabajo en curso (git add <tus archivos> && git commit -m wip) y deshacelo después; para esconder sólo lo tuyo, git stash push -m <etiqueta> -- <tus archivos>. Si no son tuyos, no los toques: avisale a la persona."
+          "Si son tuyos, guardalos antes con un commit de trabajo en curso (git add <tus archivos> && git commit -m 'trabajo en curso: <qué>') y deshacelo después; para esconder sólo lo tuyo, git stash push -m <etiqueta> -- <tus archivos>. Si no son tuyos, no los toques: avisale a la persona."
       fi
     else
       block "GIT-C6" \
@@ -2463,6 +2522,29 @@ _sql_c1_solo_busca() {
   return 0
 }
 _sql_c1_cliente_re='(^|[^[:alnum:]_-])(sqlcmd|osql|isql|psql|mysql|mariadb|sqlite3|bcp|invoke-sqlcmd|mssql-cli|usql|sqlpackage)([^[:alnum:]_-]|$)'
+# Un buscador de texto en un comando compuesto (`curl … -o s.go; grep -n "…" s.go | head`, T-413) también sólo lee:
+# lo decide scripts/lib/sql-text-search.js con el lector de comandos del arnés (comillas, tramos, heredocs). Se
+# consulta sólo cuando la regla ya iba a frenar, con un tope de 5 s; sin node, o si no contesta, frena como siempre.
+_sql_solo_busca_texto() {
+  tool_is_ps && return 1
+  local _raiz _lib _salida _pid _vigia _respuesta
+  # la ruta escrita desde la raíz: así el inventario de controls (run-base-controls.sh) ve el lector como código del freno
+  _raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)" || return 1
+  _lib="$_raiz/scripts/lib/sql-text-search.js"
+  [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
+  # la tubería entera de fondo (un programa solo de fondo lee de /dev/null en un shell que no es interactivo), con su
+  # respuesta en un archivo de la carpeta temporal, como `_firma_solo_lee`
+  _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-sql.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
+  printf '%s' "$CMD" | "$HNODE" "$_lib" >"$_salida" 2>/dev/null &
+  _pid=$!
+  ( sleep 5; kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
+  _vigia=$!
+  wait "$_pid" 2>/dev/null
+  kill "$_vigia" 2>/dev/null
+  _respuesta="$(cat "$_salida" 2>/dev/null)"
+  rm -f "$_salida"
+  [[ "$_respuesta" == "busca=1" ]]
+}
 _sql_c1=0
 if [[ "$CMD" =~ DROP[[:space:]]+DATABASE ]]; then
   _sql_c1=1
@@ -2471,7 +2553,7 @@ else
   [[ "$CMD" =~ $_sql_c1_cliente_re && "$CMD" =~ $_sql_c1_re ]] && _sql_c1=1
   shopt -u nocasematch
 fi
-if [ "$_sql_c1" = 1 ] && ! _sql_c1_solo_busca; then
+if [ "$_sql_c1" = 1 ] && ! _sql_c1_solo_busca && ! _sql_solo_busca_texto; then
   block "SQL-C1" \
     "DROP DATABASE. Te llevás esquema + datos + historial." \
     "Si hay que recrear la base (típicamente *_DEV), lo autoriza la persona (abajo); después se restaura el backup."
@@ -2479,9 +2561,9 @@ fi
 
 # DROP TABLE — block solo si NO está en un .sql migration file (esos son legítimos).
 # Heurística: si el comando incluye 'DROP TABLE' y NO incluye un path .sql, block.
-if [[ "$CMD" =~ DROP[[:space:]]+TABLE ]] && [[ ! "$CMD" =~ \.sql ]]; then
+if [[ "$CMD" =~ DROP[[:space:]]+TABLE ]] && [[ ! "$CMD" =~ \.sql ]] && ! _sql_solo_busca_texto; then
   block "SQL-C2" \
-    "DROP TABLE inline (no en una migration file). Las modificaciones de schema en TYCON van por migration numerada." \
+    "DROP TABLE inline (no en una migration file). Las modificaciones de schema van por una migración numerada del repo." \
     "Creá una migration nueva con tycon-new-migration y dropéa la tabla ahí. Si es exploratorio en *_DEV, lo autoriza la persona (abajo)."
 fi
 

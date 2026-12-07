@@ -34,7 +34,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
-const { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, ESTIMATE_OPERATIONS, areaOf, shapeProblem, estimateProblem, openProblem, sourceArgsProblem } = require('./contract.js');
+const { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, ESTIMATE_OPERATIONS, areaOf, shapeProblem, estimateProblem, openProblem, sourceArgsProblem, STATUS_OPERATIONS, statusCommentProblem } = require('./contract.js');
 const INT = require('../integrations.js');
 const TEAM_REPOS = require('../team-repos.js');
 
@@ -356,6 +356,11 @@ async function call(manifest, operation, args, opts) {
     const malo = openProblem(args);
     if (malo) return no('rechazado', `pedido de cambio sin forma: ${malo}`);
   }
+  // el comentario vivo sin su marca no llega al conector: no lo encontraría para editarlo y crearía uno por vez
+  if (STATUS_OPERATIONS.includes(operation)) {
+    const malo = statusCommentProblem(operation, args);
+    if (malo) return no('rechazado', `comentario de la ejecución sin forma: ${malo}`);
+  }
   // un pedido de fuente sin forma no llega al conector: el id va a la dirección del clon
   if (SOURCE_OPERATIONS.includes(operation)) {
     const malo = sourceArgsProblem(operation, args);
@@ -415,6 +420,21 @@ function summary(operation, r, label) {
   return limpiar(t);
 }
 
+/**
+ * ¿El pedido que se abre va a un repo que entra sólo con el sí del dueño? El repo de mantenimiento sale del
+ * team-repos.json del árbol del arnés que corre, nunca del repo del pedido; la marca `merge.owner_approval`, del repo de la
+ * carpeta desde donde se abre (`repoDir`, o la carpeta actual), y vale sólo para un pedido a ese mismo repo.
+ */
+function pideElSiDelDueno(args, opts) {
+  const OA = require('../owner-approval.js');
+  const destino = repoOf(opts.repo);
+  if (!destino) return false;
+  const tr = teamRepos(opts);
+  const dir = (args && typeof args.repoDir === 'string' && args.repoDir) || process.cwd();
+  const marcado = OA.markedByRepo(dir);
+  return OA.requiresOwnerYes({ target: destino, maintainers: tr.data && tr.data.maintainers, folder: marcado ? OA.folderRepo(dir) : null, marked: marcado });
+}
+
 /** Elige el conector de la operación y le pasa el pedido. Las del pedido de trabajo traen además su `summary`. */
 async function run(operation, args = {}, opts = {}) {
   // una operación de fuente se elige por la fuente que viene en el pedido
@@ -430,7 +450,15 @@ async function run(operation, args = {}, opts = {}) {
     const otro = repoParaConector(pedido, declaredFor(pedido, opts).all || []);
     if (otro) para = { ...opts, repo: otro };
   }
-  const r = c.ok ? await call(manifest, operation, args, para) : c;
+  // el repo que entra sólo con el sí del dueño (scripts/lib/owner-approval.js): el pedido se abre en borrador, sin
+  // auto-completar, y espera ese sí. Un conector que no sabe abrir en borrador no abre: el pedido entraría solo.
+  const delDueno = c.ok && operation === 'change-request.open' && pideElSiDelDueno(args, para);
+  if (delDueno && !(manifest && manifest.capabilities && manifest.capabilities.draftChangeRequest === 'native')) {
+    return no('rechazado', `este repo entra sólo con el sí del dueño y ${(manifest && manifest.label) || 'su plataforma'} no abre el pedido en borrador: no lo abrí, porque entraría solo. Se abre a mano en borrador y se le pasa el número a quien da el sí`);
+  }
+  if (c.ok && operation === 'change-request.open') args = { ...args, draft: delDueno };
+  let r = c.ok ? await call(manifest, operation, args, para) : c;
+  if (delDueno && r.ok) r = { ...r, value: { ...r.value, ownerApproval: true } };
   if (!operation.startsWith('work-item.')) return r;
   // los avisos del conector pueden traer el texto de un error de la plataforma: pasan por la misma limpieza que un «no»
   let v = r.ok && r.value && Array.isArray(r.value.warnings) ? { ...r, value: { ...r.value, warnings: r.value.warnings.map(limpiar) } } : r;
@@ -460,7 +488,9 @@ async function conformance(name, opts = {}) {
   const plataforma = Object.keys(TEAM_REPOS.CONNECTORS).find((p) => TEAM_REPOS.CONNECTORS[p] === name) || name;
   const FUENTE = { source: { platform: plataforma }, id: 'prueba/conformidad', dest: path.join(os.tmpdir(), `conformidad-${process.pid}-${Date.now()}`, 'clon'), depth: 1 };
   for (const op of c.manifest.operations) {
-    const args = SOURCE_OPERATIONS.includes(op) ? { ...PRUEBA, ...FUENTE } : PRUEBA;
+    // el comentario vivo llega al conector sólo con su marca: el de prueba la trae, con un pedido y una tarjeta de prueba
+    const COMENTARIO = { key: 'prueba-conformidad', text: `${require('./contract.js').statusMarker('prueba-conformidad')}\nprueba de conformidad`, number: 1, id: 1 };
+    const args = SOURCE_OPERATIONS.includes(op) ? { ...PRUEBA, ...FUENTE } : STATUS_OPERATIONS.includes(op) ? { ...PRUEBA, ...COMENTARIO } : PRUEBA;
     const r = await call(c.manifest, op, args, { ...opts, repo: opts.repo || { org: 'acme', repo: 'portal' } });
     const mal = shapeProblem(r);
     if (mal) problems.push(`${op}: ${mal}`);

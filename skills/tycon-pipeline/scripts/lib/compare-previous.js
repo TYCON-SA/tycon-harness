@@ -320,6 +320,9 @@ function entornoDeCorrida({ casa, marcas, gitReal }) {
   return {
     ...e,
     HOME: casa, USERPROFILE: casa,
+    // el navegador apagado, como en las suites y en la corrida única (isolated-run.js): con la casa aparte, envolver el
+    // humo en `env HOME=… TYCON_CHROME=0` no hace falta
+    TYCON_CHROME: '0',
     PATH: `${SHIMS}${path.delimiter}${e.PATH || ''}`,
     GIT_ALLOW_PROTOCOL: '',
     HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1',
@@ -337,7 +340,11 @@ const CON_VALOR = new Set(['-r', '--require', '--import', '--loader', '--experim
   '--env-file', '--title', '-o', '-O', '--rcfile', '--init-file', '-W', '-X', '-m']);
 /** El archivo que corre el comando (el primero que no es el intérprete), con `{raiz}` reemplazado; null si no hay. */
 function archivoQueCorre(argv, { cwd, raiz }) {
-  const toks = argv.map((a) => (raiz ? String(a).split('{raiz}').join(raiz) : String(a)));
+  // lo que va delante del programa no es el programa: `env HOME=<casa de prueba> TYCON_CHROME=0`, `timeout 30`, `VAR=valor`
+  // (las mismas envolturas que lee la ejecución aislada). Con `env -C <dir>`, el programa se lee desde esa carpeta
+  const { a: sinEnvoltura, chdir } = require('./isolated-run.js').envolturas(argv);
+  if (chdir) cwd = path.resolve(cwd, raiz ? String(chdir).split('{raiz}').join(raiz) : String(chdir));
+  const toks = sinEnvoltura.map((a) => (raiz ? String(a).split('{raiz}').join(raiz) : String(a)));
   let i = 0;
   if (toks[0] && INTERPRETES.test(path.basename(toks[0]))) {
     i = 1;
@@ -368,6 +375,10 @@ function reposDeLaSesion({ stateDir, sid, cwd }) {
 /**
  * La raíz de `{raiz}` (decisión 13): la del repo de los `--covers`, o la del archivo que corre el comando. Con
  * `--covers` de dos repos, o de un archivo que no está en ningún repo de la corrida, es ambigua.
+ * Un `{raiz}/…` que no está en el repo de la carpeta desde donde corre el humo se busca en los otros repos de la corrida:
+ * el humo de una historia corre muchas veces desde el repo de las historias y su guion vive en el del código. En dos o
+ * más de ellos, es ambigua. Un camino relativo sin `{raiz}` no se busca afuera: el humo de siempre corre desde su
+ * carpeta y no lo encontraría.
  * `{ raiz, repo, ambigua? }`.
  */
 function raizDelHumo({ argv, covers = [], cwd, repos }) {
@@ -382,6 +393,11 @@ function raizDelHumo({ argv, covers = [], cwd, repos }) {
   }
   const delCwd = raizDe(cwd);
   const archivo = archivoQueCorre(argv, { cwd, raiz: delCwd });
+  if (!archivo && argv.some((a) => String(a).includes('{raiz}'))) {
+    const conElArchivo = repos.filter((r) => r !== delCwd && archivoQueCorre(argv, { cwd, raiz: r }));
+    if (conElArchivo.length > 1) return { ambigua: `el archivo de {raiz} está en dos repos de la corrida (${conElArchivo.map((r) => path.basename(r)).join(', ')})` };
+    if (conElArchivo.length === 1) return { raiz: conElArchivo[0], repo: conElArchivo[0] };
+  }
   const repo = (archivo && raizDe(archivo)) || delCwd;
   return { raiz: repo, repo };
 }

@@ -109,6 +109,8 @@ const LEVELS_EN = Object.freeze({
   emergency: 'the emergency exit: let one command that a brake stops go through, with a reason and for that command only',
   'escape:merge-bypass': "merge skipping main's queue and CI, or loosen the branch policies: one command, never delegated",
   'escape:external-pr': 'queue or merge a pull request from someone outside the team: one command, never delegated',
+  'escape:origin-change': 'change where origin points, to the URL the box shows: one command, never delegated',
+  'escape:global-git-config': "change git's global configuration (the person's email, name, keys or aliases), the change the box shows: one command, never delegated",
 });
 
 // id, nivel, perfiles, qué aprueba
@@ -158,6 +160,8 @@ const LEVELS = Object.freeze([
   ['emergency', 3, AMBOS, 'la salida de emergencia: dejar pasar un comando que un freno para, con motivo y para ese comando solo'],
   ['escape:merge-bypass', 3, AMBOS, 'mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: un comando, nunca por delegación'],
   ['escape:external-pr', 3, AMBOS, 'encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación'],
+  ['escape:origin-change', 3, AMBOS, 'cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación'],
+  ['escape:global-git-config', 3, AMBOS, 'cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación'],
 ].map(([id, level, profiles, approves]) => Object.freeze({ id, level, profiles, approves, approvesEn: LEVELS_EN[id] || null })));
 
 // lo que cubre cada firma de hoy que no es su propio id de la tabla: las dos que juntan dos cosas de distinto peso y
@@ -238,6 +242,8 @@ const CON_NOMBRE = [
   ['cambiar-el-estado', 'cambiar a mano el estado de una story', 'file'],
   ['merge-bypass', 'mergear salteando la cola y la CI de main, o aflojar las políticas de la rama', 'gh pr merge <n> --admin (o un merge, una regla o una política por la API)'],
   ['external-pr', 'encolar o mergear un pull request de alguien de afuera del equipo', 'el comando que encola o mergea el pull request (o la API)'],
+  ['origin-change', 'cambiar a dónde apunta origin', 'git remote set-url origin <url>'],
+  ['global-git-config', 'cambiar la configuración global de git', 'git config --global <clave> <valor>'],
 ];
 
 // qué pasa si sale mal: lo dice el cuadro de opciones que arma el guion de la firma (owner-window.js `cuadroPara`). Cada
@@ -268,6 +274,8 @@ const SI_SALE_MAL = Object.freeze({
   'escape:advisors_exempt': 'la historia se cierra sin que ningún revisor la mire, y un error puede pasar sin que nadie lo vea',
   'escape:merge-bypass': 'el cambio entra a main sin la cola ni la CI, o una política de la rama queda floja, y lo que la CI frenaba llega a main',
   'escape:external-pr': 'el código de alguien de afuera entra a main, y lo que hace corre en cada máquina que se actualiza',
+  'escape:origin-change': 'el repo baja y empuja contra otra dirección, y los controles que comparan con main le creen a esa',
+  'escape:global-git-config': 'los commits de todos los repos de la máquina salen con otro correo, otro nombre u otra llave, y uno que llega a un repo público no se borra',
   'plan-approval': 'se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión',
   'extra-round': 'se gasta una vuelta más de revisores; no cambia el código',
   'refresh-after-main': 'queda firmado un control con lo que trajo main; se revierte con otro pedido',
@@ -349,6 +357,8 @@ const APPROVES_EN = {
   'escape:cambiar-el-estado': "change a story's status by hand",
   'escape:merge-bypass': "merge skipping main's queue and CI, or loosen the branch policies",
   'escape:external-pr': 'queue or merge a pull request from someone outside the team',
+  'escape:origin-change': 'change where origin points',
+  'escape:global-git-config': "change git's global configuration",
 };
 
 // las firmas que se dan sobre un archivo (`file` en vez del comando, en CON_NOMBRE): `marker.js sign-file` las pide en
@@ -448,7 +458,7 @@ const SIGNATURES = Object.freeze([
 const ESCAPES = SIGNATURES.filter((s) => s.id.startsWith('escape:')).map((s) => s.id);
 // lo que nunca se delega (delegated-signing.js NUNCA_DELEGABLES) no entra al grupo que se delega junto; editar la prueba
 // de un control tampoco: se delega sólo nombrándola
-const FUERA_DEL_GRUPO = Object.freeze(['merge-bypass', 'external-pr', 'red-control-test-edit']);
+const FUERA_DEL_GRUPO = Object.freeze(['merge-bypass', 'external-pr', 'origin-change', 'global-git-config', 'red-control-test-edit']);
 const ESCAPES_DEL_GRUPO = ESCAPES.filter((id) => ![...POR_GUION, ...POR_SU_PASO].includes(id.slice('escape:'.length)) && !FUERA_DEL_GRUPO.includes(id.slice('escape:'.length)));
 
 const GROUPS = Object.freeze(Object.fromEntries(['refresh-after-main', 'adversarial-skip', 'critical-waiver', 'escape-phrases',
@@ -456,79 +466,15 @@ const GROUPS = Object.freeze(Object.fromEntries(['refresh-after-main', 'adversar
   .map((g) => [g, Object.freeze(g === 'escape-phrases' ? ESCAPES_DEL_GRUPO : [g])])));
 
 /**
- * Lo que el ok de guardar por delegación (`save`) no cubre: un cambio que toca algo de esta lista lo firma el dueño.
- * Rutas relativas a la raíz de cada repo, en minúsculas; `*` es un tramo sin `/` y `**` cualquier cosa. Además cuenta
- * todo archivo que hace `require` de uno de REQUIERE_SENSIBLE (save-ok.js lo mira en el texto, un nivel).
+ * Lo que el ok de guardar por delegación (`save`) no cubre: un cambio que toca algo de esta lista lo firma el dueño, y la
+ * CI pide su constancia en cada cambio. La lista vive en sensitive-paths.json, la misma que lee el juez de la CI desde
+ * la base: rutas relativas a la raíz de cada repo, en minúsculas; `*` es un tramo sin `/` y `**` cualquier cosa, en
+ * grupos con su motivo. Además cuenta todo archivo que hace `require` de uno de REQUIERE_SENSIBLE (save-ok.js lo mira en
+ * el texto, un nivel).
  */
-const SENSITIVE = Object.freeze([
-  // los que definen o verifican firmas
-  'scripts/lib/signatures.js', 'scripts/lib/owner-window.js', 'scripts/lib/delegated-signing.js', 'scripts/lib/signature-sources.js',
-  // el que confirma que un mensaje lo tipeó la persona, y la marca de ausente que lo usa: editarlos dejaría al agente
-  // ponerse la marca solo
-  'scripts/lib/owner-approvals.js', 'scripts/lib/owner-away.js',
-  'skills/tycon-pipeline/scripts/lib/approvals.js', 'skills/tycon-pipeline/scripts/lib/adversarial-skip.js',
-  'skills/tycon-pipeline/scripts/lib/atdd-skip.js',
-  'skills/tycon-pipeline/scripts/lib/save-ok.js',
-  // los que deciden qué cambiado después de la última vuelta de revisores no pide otra (el portón de «Preparar» y la vuelta
-  // sin código que pasa el tope sola)
-  'skills/tycon-pipeline/scripts/lib/reviewed-diff.js', 'skills/tycon-pipeline/scripts/lib/reloop-code.js',
-  // lo que decide qué le llega a cada revisor del núcleo de los paquetes activos (sus notas)
-  'skills/tycon-pipeline/scripts/lib/reviewer-notes.js',
-  // los que consumen o exigen una firma por un camino armado (`require(path.join(...))`, que la clausura no ve)
-  'skills/tycon-pipeline/scripts/dispatch.js', 'skills/tycon-pipeline/scripts/on-*.js',
-  'skills/tycon-pipeline/scripts/lib/story-skill-gate*.js', 'skills/tycon-pipeline/scripts/e2e-setup.js',
-  // los frenos
-  'scripts/hooks/safety-guard*', 'skills/tycon-pipeline/scripts/lib/marker-command.js', 'scripts/production/**',
-  // el portón de carril: lo que deja editar sin historia
-  'skills/tycon-pipeline/scripts/lib/story-gate.js', 'skills/tycon-pipeline/scripts/lib/story-gate-io.js',
-  // la mirada de después: la foto de lo protegido, y el freno que deja cuando no pudo mirar
-  'skills/tycon-pipeline/scripts/lib/protected-photo.js', 'skills/tycon-pipeline/scripts/on-bash-write-after.js',
-  // lo que decide si la story está limpia: el pase, los hallazgos, las exenciones y el portón de pruebas
-  'skills/tycon-pipeline/scripts/marker.js', 'skills/tycon-pipeline/scripts/pipeline.js',
-  // lo que sale de esos dos y del freno de guiones al partirlos sigue siendo sensible: lo que carga un sensible, lo es
-  'skills/tycon-pipeline/scripts/lib/marker-*.js', 'skills/tycon-pipeline/scripts/lib/pipeline-*.js',
-  'skills/tycon-pipeline/scripts/lib/bash-gate-*.js',
-  // el nombre de la sesión lo carga el marcador al escribir: corre dentro de él
-  'scripts/lib/session-name.js',
-  // el lector del bloque `pipelines:` lo carga el cierre de tanda del marcador: decide si una tanda pasa a done
-  'scripts/lib/pipelines-block.js',
-  // lo que el cierre del marcador carga para decir que la sesión termina: corre dentro de él
-  'skills/tycon-pipeline/scripts/lib/resume-state.js',
-  // el registro de los frenos: el marcador lo carga al cerrar la ejecución de otra sesión, y en él queda el escape
-  'skills/tycon-pipeline/scripts/lib/closing-record.js',
-  'skills/tycon-pipeline/scripts/lib/adversarial-verdict.js', 'skills/tycon-pipeline/scripts/lib/critical-waivers.js',
-  // lo que el cierre y write-findings cargan para decir, junto con la firma que ofrecen, qué más frena
-  'skills/tycon-pipeline/scripts/lib/closure-blocks.js',
-  'skills/tycon-pipeline/scripts/lib/runtime-waiver.js', 'skills/tycon-pipeline/scripts/test-gate.sh',
-  'skills/tycon-pipeline/scripts/lib/test-gate-*.js', 'skills/tycon-pipeline/scripts/lib/test-scope.js',
-  'scripts/lib/test-scope.js', 'scripts/lib/test-scope-options.json', '.test-gate.yaml',
-  // lo que decide si se frena al guardar lo no revisado y qué evidencia en vivo cuenta
-  'skills/tycon-pipeline/scripts/lib/frozen-tree.js', 'skills/tycon-pipeline/scripts/lib/comment-only.js', 'skills/tycon-pipeline/scripts/runtime-matrix.js',
-  'skills/tycon-pipeline/scripts/smoke-run.sh', 'skills/tycon-pipeline/scripts/lib/evidence-vs-commit.js',
-  'skills/tycon-pipeline/scripts/lib/commit-story.js', 'skills/tycon-pipeline/scripts/lib/story-requests.js',
-  'skills/tycon-pipeline/scripts/lib/nightly-coverage.js', 'skills/tycon-pipeline/scripts/lib/nightly-green.js',
-  // el arreglo de un rojo de CI sin plan ni revisores, el cierre de una ejecución reemplazada sin firma y lo que una vuelta
-  // de arreglo deja a seguimiento: los cargan marker.js y pipeline.js
-  'skills/tycon-pipeline/scripts/lib/ci-red-lane.js', 'skills/tycon-pipeline/scripts/lib/replaced-run.js', 'skills/tycon-pipeline/scripts/lib/fix-scope.js',
-  // lo que decide si un hallazgo marcado preexistente cae fuera de lo que cambió la historia: lo carga pipeline.js
-  'skills/tycon-pipeline/scripts/lib/preexisting-scope.js',
-  // lo que el cierre de «Armar el plan» comprueba de las suposiciones del plan: lo carga marker.js
-  'skills/tycon-pipeline/scripts/lib/plan-assumptions.js',
-  // lo que decide si el dueño se entera
-  'scripts/lib/notify.js', 'scripts/lib/notify-mail.js', 'scripts/lib/tycon-*-notify.sh',
-  'scripts/lib/integrations.js', 'scripts/lib/tycon-config.js',
-  // lo que registra los ganchos y las plantillas de permisos que instala el arnés
-  '**/hooks.json', 'scripts/setup/hooks-list.json', 'scripts/setup/harness/managed.js',
-  'scripts/setup/harness/read-permissions.js', 'scripts/production/managed-settings*',
-  // el poder de la coordinadora y cómo se usa el ok
-  'scripts/tools/coordination.js', 'skills/tycon-pipeline/steps/step-11-prepare-commit.md',
-  'guides/coordination.md', 'guides/coordination.en.md',
-  // los permisos y el perfil del equipo
-  // los ajustes de Claude con cualquier sufijo, en cualquier carpeta: más ancho que la carpeta de Claude, nunca menos
-  '**/settings*.json', 'settings*.json',
-  '**/team-profile.json', 'team-profile.json',
-]);
-const REQUIERE_SENSIBLE = Object.freeze(['signatures.js', 'owner-window.js', 'delegated-signing.js', 'approvals.js', 'notify.js']);
+const LISTA_SENSIBLE = require('./sensitive-paths.json');
+const SENSITIVE = Object.freeze(LISTA_SENSIBLE.sensitive.flatMap((g) => g.paths));
+const REQUIERE_SENSIBLE = Object.freeze([...LISTA_SENSIBLE.requires_sensitive]);
 
 /**
  * La firma que pide un `adhoc set`, para que el freno y el guion nunca discrepen. `args`: lo que sigue a `set`, cada palabra

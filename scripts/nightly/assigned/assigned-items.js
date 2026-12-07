@@ -16,7 +16,9 @@
  * un estado terminado con nombre propio pasaba por abierto. Sólo lecturas. Habla con Azure sólo por `TYCON_ADO_CMD` (por
  * defecto `az`), siempre con `--org` y `-o json`; las suites usan scripts/tests/lib/fake-az.sh.
  *
- * QUÉ ESCRIBE (lista blanca): por pedido, `id`, `proyecto`, `tipo`, `estado`, `asignado` (la identidad única, en
+ * QUÉ ESCRIBE (lista blanca; además, `plataforma`: el nombre del conector de la plataforma de cada fila, con el que el
+ * sitio junta lo de la noche con lo que manda en vivo la máquina de cada dev y reemplaza sólo lo de su plataforma): por
+ * pedido, `id`, `proyecto`, `tipo`, `estado`, `asignado` (la identidad única, en
  * minúsculas), `dias_en_estado` (null si la plataforma no da la fecha: nunca 0), `enlace`, `dependencias` (true si es un
  * Bug de dependencias del arnés: la etiqueta `arnes-hallazgo`) y `titulo` (en una línea, hasta 120 caracteres; null sin
  * título). NUNCA el nombre para mostrar. Van del cambio más reciente al más viejo; sin fecha, al final; empate por id.
@@ -50,6 +52,9 @@ const { crearAz, cacheDeCategorias } = require(path.join(__dirname, '..', '..', 
 
 const LOTE = 200;
 const ABIERTAS = new Set(['Proposed', 'InProgress']);
+// cada fila dice de qué plataforma es (el nombre del conector): el sitio junta lo de la noche con la lista en vivo que
+// manda la máquina de cada dev y reemplaza sólo las filas de su plataforma
+const AZURE = require('../../lib/team-repos.js').connectorOf('azure');
 const CAMPOS = ['System.Id', 'System.TeamProject', 'System.WorkItemType', 'System.State', 'System.AssignedTo', 'Microsoft.VSTS.Common.StateChangeDate', 'System.Tags', 'System.Title', 'System.ChangedDate'];
 const TITULO = 120;
 const DIA = 86400000;
@@ -139,7 +144,7 @@ function delProyecto({ cmd, org, hoy, proyecto, tmp, categoriasDe }) {
     for (const w of l.value) {
       const f = (w && w.fields) || {};
       // el tipo y el estado ENTEROS para juzgar: la fila los guarda recortados y un nombre largo no se encontraría
-      todos.push({ p: fila(w, { hoy, org }), cambio: cambioDe(w), tipo: f['System.WorkItemType'], estado: f['System.State'] });
+      todos.push({ p: { ...fila(w, { hoy, org }), plataforma: AZURE }, cambio: cambioDe(w), tipo: f['System.WorkItemType'], estado: f['System.State'] });
     }
   }
   const abiertos = [];
@@ -205,7 +210,7 @@ async function consultarGithub(repos) {
     if (!l.ok) { noMedidos.push({ proyecto: nombre, motivo: recortar(`${nombre}: ${l.reason} — ${l.detail}`, 240) }); continue; }
     for (const f of l.value) {
       const titulo = String(f.titulo || '').replace(/\s+/g, ' ').trim().slice(0, TITULO) || null;
-      pedidos.push({ id: f.id, proyecto: nombre, tipo: f.tipo, estado: f.estado, asignado: f.asignado, dias_en_estado: null, enlace: f.enlace, dependencias: false, titulo });
+      pedidos.push({ id: f.id, proyecto: nombre, tipo: f.tipo, estado: f.estado, asignado: f.asignado, dias_en_estado: null, enlace: f.enlace, dependencias: false, titulo, plataforma: c.manifest ? c.manifest.name : null });
     }
   }
   // los repos de las fuentes de la noche (`source`): por la plataforma de cada uno, con la credencial de la fuente; el
@@ -213,10 +218,10 @@ async function consultarGithub(repos) {
   const fuentes = await require(path.join(__dirname, '..', 'open-prs', 'open-prs.js')).deLasFuentes(repos, 'assigned.list', {});
   for (const d of fuentes.descartadas) console.log(`::warning::pedidos asignados: una entrada de fuente de repos.json no se lee — ${d}`);
   noMedidos.push(...fuentes.noMedidos);
-  for (const { id, value } of fuentes.medidos) {
+  for (const { id, value, platform } of fuentes.medidos) {
     for (const f of value) {
       const titulo = String(f.titulo || '').replace(/\s+/g, ' ').trim().slice(0, TITULO) || null;
-      pedidos.push({ id: f.id, proyecto: id, tipo: f.tipo, estado: f.estado, asignado: f.asignado, dias_en_estado: null, enlace: f.enlace, dependencias: false, titulo });
+      pedidos.push({ id: f.id, proyecto: id, tipo: f.tipo, estado: f.estado, asignado: f.asignado, dias_en_estado: null, enlace: f.enlace, dependencias: false, titulo, plataforma: platform || null });
     }
   }
   pedidos.sort((a, b) => a.id - b.id || a.proyecto.localeCompare(b.proyecto) || a.asignado.localeCompare(b.asignado));

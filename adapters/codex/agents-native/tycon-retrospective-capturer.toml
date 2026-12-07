@@ -1,9 +1,10 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-retrospective-capturer.md
-# source_sha256: 037ba4520ed474f2d25e2ab9579f95909a6c439592fb093c635639ef9430f70e
+# source_sha256: 1c26e43f5e8f32cea51ae8c4a84434d3a15bca5449281cc490c318894dd6a55a
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-retrospective-capturer.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-retrospective-capturer").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
+# ⚠️ ASIMETRÍA DECLARADA — servidor MCP "engram" NO se declara acá: Es el mismo servidor de memoria, con el nombre que le pone el plugin nuevo de engram en Claude Code (`engram setup claude-code` lo registra como `engram`). En Codex el arnés lo declara una sola vez, como `plugin_engram_engram`, con las mismas herramientas: el revisor lista los dos nombres para andar con el plugin viejo y con el nuevo.
 
 name = "tycon-retrospective-capturer"
 description = "Observer post-commit asíncrono. Captura learnings, correlaciona warnings con incidentes, emite métricas y alimenta engram. Usar post-merge, no interactivo."
@@ -195,7 +196,8 @@ Este paso se registra en `.advisors/audit-log.md` con nombre del auditor y resul
 
 ## Integración con engram
 
-El capturer usa las tools `mcp__plugin_engram_engram__*`:
+El capturer usa las tools de engram, que se llaman `mcp__engram__*` con el plugin de engram 0.1.22 o más nuevo y
+`mcp__plugin_engram_engram__*` con el de antes (usá las que estén en la sesión):
 
 - `mem_save` — decisiones, learnings, gotchas
 - `mem_search` — antes de save, chequear que no sea duplicado

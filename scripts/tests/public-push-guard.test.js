@@ -51,6 +51,43 @@ const PIECES = ['scripts/hooks/public-push-guard.js', 'scripts/lib/command-token
 // control que corre.
 const HISTORY = 'scripts/publishing/internal-history.js';
 
+/**
+ * La cobertura de las copias del laboratorio, a nombre del repo. El freno corre desde una copia (el arnés de
+ * laboratorio es lo que la prueba controla), y el medidor de Node descarta lo que queda fuera de la carpeta del repo;
+ * además, el laboratorio se borra antes de que arme el informe. Antes de borrarlo, en los datos de cobertura que
+ * dejaron sus procesos, la ruta de cada copia que es igual byte por byte a la del repo pasa a ser la del repo: los
+ * desplazamientos valen igual. Una copia cambiada por la prueba no se traduce. Sin medidor, no hace nada.
+ */
+function coberturaAlRepo(harness) {
+  const dir = process.env.NODE_V8_COVERAGE;
+  if (!dir) return;
+  const { pathToFileURL } = require('url');
+  const base = `${pathToFileURL(harness).href}/`;
+  const iguales = new Map();
+  for (const rel of [...PIECES, HISTORY]) {
+    try {
+      if (fs.readFileSync(path.join(harness, rel)).equals(fs.readFileSync(path.join(REPO, rel)))) {
+        iguales.set(`${base}${rel.split(path.sep).join('/')}`, pathToFileURL(path.join(REPO, rel)).href);
+      }
+    } catch (_) { /* una copia que la prueba borró no se traduce */ }
+  }
+  let nombres = [];
+  try { nombres = fs.readdirSync(dir).filter((n) => n.endsWith('.json')); } catch (_) { return; }
+  for (const n of nombres) {
+    const f = path.join(dir, n);
+    let texto;
+    try { texto = fs.readFileSync(f, 'utf8'); } catch (_) { continue; }
+    if (!texto.includes(base)) continue;
+    let datos;
+    try { datos = JSON.parse(texto); } catch (_) { continue; }
+    for (const r of datos.result || []) if (iguales.has(r.url)) r.url = iguales.get(r.url);
+    // el nombre provisorio no termina en .json: el medidor no lo lee a medias
+    const tmp = `${f}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(datos));
+    fs.renameSync(tmp, f);
+  }
+}
+
 const cleanEnv = () => {
   const env = {};
   for (const k of ['PATH', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'ComSpec', 'PATHEXT', 'LANG']) if (process.env[k] !== undefined) env[k] = process.env[k];
@@ -70,8 +107,10 @@ function git(cwd, args, { who = GOOD, committer = who, env = {}, tolerate = fals
 /** Un laboratorio: el arnés de la «máquina» (con o sin perfil del equipo), el repo de trabajo y los remotos. */
 function lab(t, { team = true, harnessTree = true } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ppg-')));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const harness = path.join(root, 'arnes');
+  t.after(() => {
+    try { coberturaAlRepo(harness); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
   for (const p of PIECES) {
     fs.mkdirSync(path.dirname(path.join(harness, p)), { recursive: true });
     fs.copyFileSync(path.join(REPO, p), path.join(harness, p));
@@ -191,6 +230,25 @@ test('PublicPushGuard_Cobertura_LoMide @story-8.282 @ac-26', (t) => {
   const medidos = fs.readdirSync(carpeta).filter((f) => f.endsWith('.json'))
     .flatMap((f) => (JSON.parse(fs.readFileSync(path.join(carpeta, f), 'utf8')).result || []).map((s) => s.url));
   assert.ok(medidos.some((u) => u.endsWith('/scripts/hooks/public-push-guard.js')), `el freno no quedó medido: ${medidos.length} archivos`);
+});
+
+const sinMarcasDeAfuera = (env) => { const e = { ...env }; delete e.NODE_TEST_CONTEXT; delete e.NODE_V8_COVERAGE; return e; };
+
+// 🔴 Falla con: el freno corre desde la copia del laboratorio, fuera de la carpeta del repo, y el informe de cobertura
+// (el lcov del medidor de Node, el mismo que arma el portón) no nombra scripts/hooks/public-push-guard.js.
+test('PublicPushGuard_Cobertura_EnElInformeDelRepo @story-8.282 @ac-26', { skip: Boolean(process.env.PUBLIC_PUSH_GUARD_COVERAGE_INNER) }, (t) => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'ppg-lcov-'));
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  const lcov = path.join(out, 'informe.lcov');
+  const r = spawnSync(process.execPath, ['--experimental-test-coverage', '--test-reporter=lcov', `--test-reporter-destination=${lcov}`,
+    '--test-name-pattern=^T22_PublicPush_CleanBranch', __filename],
+  // sin la marca del corredor de afuera (con ella, la corrida de adentro le pasa sus resultados en vez de escribir el
+  // informe) ni su carpeta de cobertura (el medidor de adentro arma la suya)
+  { cwd: REPO, encoding: 'utf8', env: sinMarcasDeAfuera({ ...process.env, PUBLIC_PUSH_GUARD_COVERAGE_INNER: '1' }), timeout: 180000 });
+  assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  const archivos = fs.readFileSync(lcov, 'utf8').split('\n').filter((l) => l.startsWith('SF:')).map((l) => l.slice(3));
+  assert.ok(archivos.some((f) => path.resolve(REPO, f) === path.join(REPO, 'scripts', 'hooks', 'public-push-guard.js')),
+    `el informe no nombra el freno del repo; nombra: ${archivos.join(', ') || 'nada'}`);
 });
 
 test('T22_PublicPush_CleanBranch_Passes_AndSaysWhatItLooked', (t) => {
@@ -2529,4 +2587,54 @@ test('T92 LaVersionAnteriorSoloSiHaceFalta_ElRenglonNuevo_OtroTexto_YUnMerge', (
   git(fx.work, ['push', '--quiet', 'origin', 'main']);
   commitOn(fx, 'cambia-token', { 'scripts/tests/mixto.test.js': `const casa = '${RUTA}';\nconst t = '${OTRO_TOKEN}';\n` });
   assertBlocked(fx, guard(fx, branchLine(fx, 'cambia-token')), { category: 'secreto', secret: [OTRO_TOKEN] });
+});
+
+test('T93 ApiDeContenidos_EscribirEsUnEmpuje_LeerPasa', (t) => {
+  // Escribir archivos por la API de contenidos de GitHub (`PUT|DELETE repos/<o>/<r>/contents/…`), por la de datos de git
+  // (`git/blobs|trees|commits`) o por GraphQL (`createCommitOnBranch`) deja un commit en una rama del repo sin pasar
+  // por `git push`: sin el freno de publicación sobre cada commit y sin las reglas del repo. Es un empuje, y las reglas
+  // del empuje no pueden correr sobre algo que nunca fue un commit local: frena. Leer (GET) pasa.
+  const fx = lab(t);
+  git(fx.work, ['remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git']);
+  const hook = (command, cwd = fx.work) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js')], {
+    cwd, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }), encoding: 'utf8',
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+      TYCON_PUBLISH_DENYLIST: fx.list },
+  });
+  // el contenido limpio, en base64 como lo pide la API: el freno no lo puede leer y tampoco hace falta
+  const content = Buffer.from('limpio\n').toString('base64');
+  const writes = [
+    `gh api -X PUT repos/acme/widgets/contents/guides/a.md -f message="docs: un cambio" -f content=${content} -f branch=dev`,
+    `gh api --method PUT repos/acme/widgets/contents/guides/a.md -f message=m -f content=${content}`,
+    'gh api -X DELETE repos/acme/widgets/contents/guides/a.md -f message=m -f sha=abc123',
+    // el repo lo decide la carpeta (un clon del arnés): el caso del banco
+    `gh api -X PUT repos/{owner}/{repo}/contents/docs/a.md -f message="docs: a" -f content=${content}`,
+    `gh api repos/acme/widgets/contents/guides/a.md -f message=m -f content=${content}`,
+    'gh api -XPUT /repos/acme/widgets/contents/guides/a.md --input cuerpo.json',
+    `gh api -X POST repos/acme/widgets/git/blobs -f content=${content} -f encoding=base64`,
+    'gh api -X POST repos/acme/widgets/git/trees -f base_tree=abc',
+    'gh api -X POST repos/acme/widgets/git/commits -f message=m -f tree=abc',
+    `gh api graphql -f query='mutation { createCommitOnBranch(input: {branch: {repositoryNameWithOwner: "acme/widgets", branchName: "dev"}, message: {headline: "m"}, expectedHeadOid: "abc", fileChanges: {additions: [{path: "a.md", contents: "${content}"}]}}) { commit { oid } } }'`,
+  ];
+  for (const cmd of writes) {
+    const r = hook(cmd);
+    assert.strictEqual(r.status, 2, `una escritura por la API es un empuje y tenía que frenar:\n${cmd}\n${r.stderr}`);
+    assert.match(r.stderr, /empuje/, `dice que es un empuje:\n${r.stderr}`);
+    assert.match(r.stderr, /Cómo seguir:/, `dice cómo seguir:\n${r.stderr}`);
+    assert.match(r.stderr, /git push/, `el camino es git push:\n${r.stderr}`);
+  }
+  // los gemelos: leer por la API pasa, y escribir lo que no es un archivo de una rama sigue con su propia revisión
+  for (const cmd of ['gh api repos/acme/widgets/contents/guides/a.md', 'gh api -X GET repos/acme/widgets/contents/guides/a.md -f ref=dev',
+    'gh api -X GET repos/{owner}/{repo}/contents/docs/a.md -f ref=main',
+    'gh api --method GET repos/acme/widgets/git/commits/abc', 'gh api repos/acme/widgets/git/trees/abc?recursive=1',
+    "gh api graphql -f query='query { repository(owner: \"acme\", name: \"widgets\") { object(expression: \"dev:a.md\") { id } } }'",
+    'gh api -X POST repos/acme/widgets/issues/3/comments -f body="un comentario limpio"']) {
+    const r = hook(cmd);
+    assert.strictEqual(r.status, 0, `no es un empuje y tenía que pasar:\n${cmd}\n${r.stderr}`);
+  }
+  // a otro repo, desde una carpeta que no es un clon del arnés: igual que un `git push` ahí, no es asunto de este freno
+  const nowhere = path.join(fx.root, 'suelta');
+  fs.mkdirSync(nowhere);
+  const other = hook(`gh api -X PUT repos/otra/cosa/contents/a.md -f message=m -f content=${content}`, nowhere);
+  assert.strictEqual(other.status, 0, `a otro repo pasa, como un git push ahí:\n${other.stderr}`);
 });

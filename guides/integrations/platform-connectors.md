@@ -75,6 +75,7 @@ operación sin pedirle nada: `node scripts/lib/platform/platform.js choose <oper
   | `estimate` | `field` · `comment` · `project-or-comment` | dónde queda la estimación vigente de la historia |
   | `workItemType` | `native` · `label` | el tipo del pedido (historia, error) es nativo o va como etiqueta |
   | `autoComplete` | `native` · `auto` · `auto-or-wait` | el pedido de cambio entra solo, o el conector espera los controles y lo mergea |
+  | `draftChangeRequest` | `native` | el conector abre el pedido en borrador y sin entrada automática cuando la capa se lo pide (`draft: true`). La capa lo pide en un repo que entra sólo con el sí del dueño (el de mantenimiento, o uno con `merge.owner_approval: true`); sin esta clave, ahí no abre el pedido |
 
 - `rawCommands` son los comandos crudos de la plataforma que no se corren a mano porque hay una operación que los
   reemplaza (crear un pedido, cerrar uno). Los frenos los leen de acá (`platform.js raw-command '<comando>'`): un
@@ -212,6 +213,7 @@ crear el pedido).
 | `work-item.close` | `id`, `hours` (o `seconds`), `comment`, `fields` | `id`, `hours`, `hoursAs` (`field` o `comment`), `unsupported` |
 | `work-item.find` | `tag`: la etiqueta exacta | `tag`, `ids` (abiertos y cerrados, de todas las páginas) |
 | `work-item.read` | `id` | `id`, `estado`, `cerrado` (true o false) |
+| `work-item.status-comment` | `id`, `key`, `text` | `id` del comentario, `created`; `unchanged: true` si ya decía lo mismo |
 
 `estimate` tiene forma propia (`{ value, unit, hours?, level?, version? }`, con `unit` en `hours`, `days` o `points`);
 la capa la valida antes de llamar al conector y una sin forma es `rechazado`. Dónde queda la decide el conector y lo
@@ -227,6 +229,18 @@ declara en `capabilities.estimate`.
 | `change-request.read` | `number` | `number`, `state` (`open`, `merged` o `closed`), `draft`, `autoComplete`, `inQueue`, `mergedAt`, `mergeCommit`, `title`; uno que no existe es `no_encontrado` |
 | `change-request.files` | `number` | las rutas de los archivos que cambia el pedido; lo lee el cuidador de pedidos para saber si lleva una constancia de cambio de control |
 | `change-request.update` | `number`, `expectedHead` | `updated`: trajo la rama destino a la del pedido en la plataforma, sólo si la punta sigue siendo `expectedHead`; con otra punta o con choque, `rechazado`. Lo pide el cuidador de pedidos |
+| `change-request.status-comment` | `number`, `key`, `text` | `id` del comentario, `created`; `unchanged: true` si ya decía lo mismo |
+
+**El comentario vivo de una ejecución** (`*.status-comment`, T-521): un solo comentario por destino, que el conector
+crea la primera vez y después edita en el lugar. Lo encuentra por la marca oculta de la ejecución, que el núcleo pone
+en `text` (`statusMarker(key)` del contrato); edita sólo uno con esa marca y escrito por la misma cuenta, y con el
+mismo texto no lo toca. Una lista de comentarios que no se leyó entera es `no_medido`: con ella crearía otro. Lo llama
+de fondo el escritor de la ejecución (`skills/tycon-pipeline/scripts/lib/status-comment-writer.js`); un `no` nunca
+frena la ejecución. Hoy: GitHub y GitLab en el pedido y en el issue; Azure DevOps en el pedido (un hilo que nace cerrado,
+para no trabar la entrada) y en la tarjeta; ClickUp en la tarea. La tarjeta de Azure DevOps se guarda como HTML saneado
+y ClickUp guarda texto plano: ahí la marca va a la vista (`statusToken` del contrato, un renglón chico al pie) y se
+busca con `hasStatusMark`, porque un comentario HTML se borra o se ve escrito. Lo apaga `pipeline.status_comment: off`
+en la configuración de la organización, o `TYCON_STATUS_COMMENT=0` en una sesión.
 
 `change-request.open` tiene forma propia (`openProblem` del contrato): ramas sin opciones disfrazadas ni `..`, un texto
 que no empiece con `-` ni `@`. La capa la valida antes de llamar al conector. Si la plataforma no tiene entrada
@@ -237,7 +251,7 @@ controles que no terminan a tiempo son `no_medido`, nunca «entró».
 
 | Operación | Recibe | Devuelve en `value` |
 |---|---|---|
-| `assigned.list` | nada | una fila por persona asignada: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace` |
+| `assigned.list` | nada; o `mine: true` | una fila por persona asignada: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace`. Con `mine: true`, lo asignado a la persona del token en toda la plataforma, sin repo (ver abajo) |
 | `ci.read` | `branch` o `commit` | `state` (`succeeded`, `failed`, `running` o `none`) y `stages`: cada control con su conclusión |
 | `ci.why` | `commit` | `kind` y `text`: por qué salió en rojo la CI de esa punta, del registro de sus trabajos (`constancia`, `controles`, `suites`, `paso`, `cancelado`, o `azar` si ninguno dice por qué), `jobs` y `runs` (las ejecuciones que clasificó: de cada flujo cuenta la más nueva); sin ejecución en rojo, `no_encontrado` |
 | `ci.rerun` | `commit`, `runs` | `rerun`: de las ejecuciones pedidas (las que clasificó `ci.why`), las que siguen siendo la más nueva de su flujo y salieron en rojo; una cancelada nunca. Sin ninguna así, `no_encontrado`. Lo pide el cuidador de pedidos con un rojo por azar |
@@ -245,6 +259,20 @@ controles que no terminan a tiempo son `no_medido`, nunca «entró».
 | `deployments.read` | `entrada` (el pipeline o repo, sus etapas, el entorno) y `entorno` | los despliegues de ese entorno |
 | `branch-rules.read` | opcional `branch` (si no, la rama principal del repo) | `branch` y `approval`: la regla de aprobación mínima de esa rama (`enabled`, `blocking`, `minimum`, `creatorVoteCounts`, `resetOnSourcePush`), o `null` si no tiene; con varias, la que menos le falta |
 | `security-alerts.list` | nada | las alertas abiertas del análisis de seguridad en la rama principal del repo: `number`, `rule`, `severity`, `path`, `line`, `createdAt`; un repo sin análisis es `no_soportado`. La lee el aviso de pedidos trabados: el chequeo de antes de encolar mira las referencias del pedido, y una alerta que aparece recién en main no la ve |
+
+**Lo asignado a la persona del token (`mine: true`).** Lo pide la máquina de cada dev con su propio token
+(`scripts/tools/office/my-assigned.js`), para que el sitio de la organización muestre lo asignado en vivo sin tener una
+credencial de toda la organización. Cada conector contesta lo de la persona del token, en toda la plataforma:
+
+- **ClickUp**: igual que sin `mine`, porque su lectura ya es la de la persona del token. Lee el espacio de trabajo del
+  `.tycon/work-items.yaml` del repo que recibe en `repoDir`: la máquina le pasa su carpeta de trabajo reciente que lo tiene.
+- **GitHub**: los issues y pull requests abiertos asignados al usuario del token en todos los repos que el token ve
+  (`issues?filter=assigned`); `proyecto` es `dueño/repo` y `asignado`, el usuario del token.
+- **Azure DevOps**: una consulta de la organización con `[System.AssignedTo] = @Me`, sin proyecto; abierto es la categoría
+  del estado de cada tipo, como la lectura de la noche. Si un proyecto no se puede medir, la respuesta entera es
+  `no_medido`. Sin `mine` contesta `no_soportado`: lo de todos lo lee la noche con su propio código.
+- **GitLab**: todavía `no_soportado`. Un conector que no sabe leer lo de la persona contesta `no_soportado`: nunca usa la
+  lectura por repo como si fuera la de la persona.
 
 ### Los repos de una fuente (la noche)
 

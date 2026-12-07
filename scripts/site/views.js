@@ -71,6 +71,8 @@ const leidoPorElSitio = (m, f, ahora, { propio = false } = {}) => {
     : { leidoDia: f && f.fecha ? f.fecha : null };
 };
 const SOLO_SEGUIMIENTO = new Set(['dependencias_rechazadas_sin_deuda']);
+// una aceptada ya se decidió: su ficha pide decidir sólo si hay alguna que nadie sigue (la de su pedido cerrado sin tarea)
+const ACEPTADAS_YA_DECIDIDAS = new Set(['en_su_tarea', 'decidida_sin_tarea']);
 function filaNoMedida(clave, titulo, motivo) { return { clave, titulo, estado: 'no_medido', valor: null, motivo }; }
 
 /** Cuántos de `hoy` no estaban en `ayer`. */
@@ -96,7 +98,12 @@ function filasInicioMantenedor(m, { ahora = Date.now(), enlaceOperaciones = null
     if (!rub) filas.push(filaNoMedida(clave, titulo, cf(dep)));
     else if (!Number.isFinite(rub[k])) filas.push(filaNoMedida(clave, titulo, sinDato));
     // las rechazadas sin deuda no se deciden en el sitio: cada equipo las sigue en su tarea
-    else filas.push(filaMedida(clave, titulo, rub[k], { fecha: dep.fecha, momento: dep.momento, ...(SOLO_SEGUIMIENTO.has(clave) ? { seguimiento: true } : {}) }));
+    else {
+      const lista = k === 'aceptadas_sin_resolver' && m.decisiones && m.decisiones.estado === 'medido'
+        ? require('./decisions.js').decisiones(m).filter((d) => d.fuente === 'dependencias' && d.rubro === k) : null;
+      const soloSeguir = SOLO_SEGUIMIENTO.has(clave) || (lista && lista.length > 0 && lista.every((d) => ACEPTADAS_YA_DECIDIDAS.has(d.sinLugar)));
+      filas.push(filaMedida(clave, titulo, rub[k], { fecha: dep.fecha, momento: dep.momento, ...(soloSeguir ? { seguimiento: true } : {}) }));
+    }
   }
   const vig = m.vigilante;
   for (const k of ['pendientes', 'aceptadas_sin_story']) {
@@ -382,10 +389,35 @@ function cartelVersionNueva(ctx) {
   const u = ctx.ultima;
   const que = esc(T('cartel.versionNueva', { nueva: u.version, tuya: ctx.version }));
   // es un aviso, no un error: la caja de `.banda` es la de lo que está roto
-  if (ctx.modoActualizacion === 'auto') return `<div class="aviso">${que}${esc(T('cartel.seInstalaSola'))}</div>`;
+  if (ctx.modoActualizacion === 'auto') return `<div class="aviso">${que}${esc(T('cartel.seInstalaSola'))}${botonActualizarAhora(ctx)}</div>`;
   const guia = idioma === 'en' ? 'organization-site.en.md#how-it-keeps-itself-up-to-date' : 'organization-site.md#c%C3%B3mo-se-mantiene-al-d%C3%ADa';
   const receta = u.fuente ? `<a href="${esc(`${u.fuente}/blob/main/guides/${guia}`)}">${esc(T('cartel.laReceta'))}</a>` : esc(T('cartel.laRecetaSinEnlace'));
   return `<div class="aviso">${que}${esc(T('cartel.comoSeActualiza'))}${receta}</div>`;
+}
+
+/**
+ * «Actualizar ahora», al lado del aviso del automático: sólo en el Inicio, sólo para quien mantiene (el servidor no le
+ * pasa `actualizarAhora` a nadie más) y sin una corrida en curso. Un formulario: anda sin JavaScript.
+ */
+function botonActualizarAhora(ctx) {
+  const a = ctx && ctx.actualizarAhora;
+  if (!a || ctx.activa !== 'inicio' || (a.estado && a.estado.estado === 'en_curso')) return '';
+  const tok = ctx.sesion && typeof ctx.sesion.tok === 'string' ? ctx.sesion.tok : '';
+  return ` <form class="actualizar-ahora" method="post" action="/actualizar-ahora"><input type="hidden" name="tok" value="${esc(tok)}"><button type="submit">${esc(t(idiomaDe(ctx), 'cartel.actualizarAhora'))}</button></form>`;
+}
+
+/** Cómo va lo último que se lanzó con «Actualizar ahora» (de las últimas 24 horas), en el Inicio de quien mantiene. */
+function resultadoActualizarAhora(ctx) {
+  const a = ctx && ctx.actualizarAhora;
+  const e = a && a.estado;
+  if (!e || ctx.activa !== 'inicio') return '';
+  const idioma = idiomaDe(ctx);
+  const T = (k, v) => t(idioma, k, v);
+  const v = { quien: e.quien || '', hora: hora(e.desde, idioma) };
+  const clave = { en_curso: 'actualizar.enCurso', bien: 'actualizar.bien', mal: 'actualizar.mal', cancelada: 'actualizar.cancelada' }[e.estado];
+  const texto = clave ? T(clave, v) : T('actualizar.noSeLanzo', { ...v, motivo: T(`actualizar.motivo.${['sin_permiso', 'no_existe', 'sin_identidad'].includes(e.motivo) ? e.motivo : 'sin_respuesta'}`) });
+  const enlace = e.enlace && /^https:\/\//.test(e.enlace) ? ` <a href="${esc(e.enlace)}">${esc(T('actualizar.verEjecucion'))}</a>` : '';
+  return `<div class="${e.estado === 'mal' || e.estado === 'no_se_lanzo' ? 'banda' : 'aviso'}" role="status">${esc(texto)}${enlace}</div>`;
 }
 
 /** El selector de tema: lo atiende site.js (sin él, la página queda con el tema del sistema). */
@@ -434,6 +466,7 @@ function layout(ctx, titulo, cuerpo, lede = null) {
     ctx && ctx.avisoEtiqueta ? banda(T('banda.etiqueta')) : '',
     ctx && ctx.avisoSesiones ? banda(T('banda.sesiones')) : '',
     cartelVersionNueva(ctx),
+    resultadoActualizarAhora(ctx),
   ].join('');
   // la barra de arriba: la marca de la organización (su logo, o su nombre), el producto y quién entró
   const m = (ctx && ctx.marca) || {};
@@ -457,9 +490,26 @@ const dias = (n, idioma) => t(idioma, n === 1 ? 'vista.dia' : 'vista.dias', { n 
 
 // el número con su enlace (o, sin enlace, con el texto) y el resto del renglón: [enlace | null, texto], ya escapados
 const conNumeroDe = (u, numero, resto) => (enlace(u) ? [`<a href="${esc(u)}">${numero}</a>`, resto] : [null, `${numero} ${resto}`]);
-/** El renglón de un pull request de la persona: «Proyecto / repo · N días» (el proyecto, como lo ve quien mantiene). */
-function renglonDePr(p, idioma = POR_DEFECTO) {
-  const donde = [p.proyecto, p.repo].filter(Boolean).map(esc).join(' / ');
+/**
+ * El nombre que manda para el proyecto de la plataforma de un pull request: el producto declarado en la lista de
+ * productos (repos.json), el mismo que usan Proyectos y Ejecuciones. Cruza primero por proyecto y repo exactos; si no,
+ * por el proyecto, cuando lo declara un único producto. Sin cruce, el proyecto tal cual: no se inventa un producto.
+ */
+function nombradorDeProductos(productos) {
+  const porRepo = new Map(), porProyecto = new Map();
+  const k = (x) => String(x || '').trim().toLowerCase();
+  const unico = (mapa, clave, producto) => mapa.set(clave, !mapa.has(clave) || mapa.get(clave) === producto ? producto : null);
+  for (const p of Array.isArray(productos) ? productos : []) {
+    if (!p || typeof p.producto !== 'string' || !p.producto.trim()) continue;
+    for (const proy of Array.isArray(p.proyectos) ? p.proyectos : []) unico(porProyecto, k(proy), p.producto);
+    for (const r of Array.isArray(p.repos) ? p.repos : []) unico(porRepo, k(r), p.producto);
+  }
+  return (proyecto, repo) => (proyecto && (porRepo.get(`${k(proyecto)}/${k(repo)}`) || porProyecto.get(k(proyecto)))) || proyecto;
+}
+
+/** El renglón de un pull request de la persona: «Producto / repo · N días» (el producto declarado, como lo ve quien mantiene). */
+function renglonDePr(p, idioma = POR_DEFECTO, nombrar = (x) => x) {
+  const donde = [nombrar(p.proyecto, p.repo), p.repo].filter(Boolean).map(esc).join(' / ');
   return conNumeroDe(p.enlace, `#${esc(p.numero)}`, [donde, esc(dias(p.dias, idioma))].filter(Boolean).join(' · '));
 }
 // los tipos y estados de las plataformas que se conocen, por su nombre en minúsculas (castellano o inglés); uno que no se
@@ -478,12 +528,12 @@ function renglonDePedido(p, idioma = POR_DEFECTO) {
 }
 
 /** La lista de los PR abiertos hace más de 2 días (y los sin fecha), a donde lleva su ficha del Inicio de quien mantiene. */
-function prsTrabados(prs, idioma) {
+function prsTrabados(prs, idioma, nombrar = (x) => x) {
   const T = (k, v) => t(idioma, k, v);
   const titulo = T('inicio.prs_trabados');
   if (!medida(prs)) return seccion(titulo, `<p class="q-note">${esc(conFecha(prs, idioma))}</p>`, null, 'prs-trabados');
   const lista = (prs.lista || []).filter((p) => !Number.isFinite(p.dias) || p.dias > 2).sort((a, b) => (Number.isFinite(b.dias) ? b.dias : -1) - (Number.isFinite(a.dias) ? a.dias : -1));
-  const fila = (p) => renglonDeLista(enlace(p.enlace) ? `<a href="${esc(p.enlace)}">#${esc(p.numero)}</a>` : null, `${enlace(p.enlace) ? '' : `#${esc(p.numero)} · `}${esc(p.proyecto)} / ${esc(p.repo)} · ${esc(Number.isFinite(p.dias) ? dias(p.dias, idioma) : T('vista.sinFecha'))}`);
+  const fila = (p) => renglonDeLista(enlace(p.enlace) ? `<a href="${esc(p.enlace)}">#${esc(p.numero)}</a>` : null, `${enlace(p.enlace) ? '' : `#${esc(p.numero)} · `}${esc(nombrar(p.proyecto, p.repo))} / ${esc(p.repo)} · ${esc(Number.isFinite(p.dias) ? dias(p.dias, idioma) : T('vista.sinFecha'))}`);
   return seccion(titulo, lista.length ? `<ul class="lista dos">${lista.map(fila).join('')}</ul>` : `<p class="q-note">${esc(T('vista.ninguno'))}</p>`, T('vista.deLaNocheDel', { fecha: W.fechaDeLaFuente(prs.fecha, prs.momento, idioma) }), 'prs-trabados');
 }
 
@@ -519,7 +569,7 @@ function listasDeDecision(m, { enlaceOperaciones = null, remotoOperaciones = nul
       const dec = m.declarados;
       const vencen = medida(dec) ? (dec.lista || []).filter((d) => { const x = Date.parse(`${d.review_before}T00:00:00Z`); return Number.isFinite(x) && x - ahora <= 7 * DIA; }) : [];
       const cuerpo = medida(dec)
-        ? `<p class="q-note">${esc(T('decidir.declaradosDonde'))}</p>${ul(vencen.map((d) => renglonDeLista(null, `${esc(d.id)} · ${esc(T('decidir.vence', { fecha: d.review_before }))}`)), 'vista.ninguno')}`
+        ? `<p class="q-note">${esc(T('decidir.declaradosDonde'))}</p>${ul(vencen.map((d) => renglonDeLista(null, `${esc(d.id)} · ${esc(T(Date.parse(`${d.review_before}T00:00:00Z`) < ahora ? 'decidir.vencio' : 'decidir.vence', { fecha: d.review_before }))}`)), 'vista.ninguno')}`
         : `<p class="q-note">${esc(conFecha(dec, idioma))}</p>`;
       out.push(seccion(titulo, cuerpo, null, `decidir-${clave}`));
       continue;
@@ -537,12 +587,30 @@ function listasDeDecision(m, { enlaceOperaciones = null, remotoOperaciones = nul
       const nombre = [esc(d.id), d.titulo ? esc(d.titulo) : null, ...gravedadYNoches(d).map(esc)].filter(Boolean).join(' · ');
       return d.enlace && enlace(d.enlace)
         ? renglonDeLista(`<a href="${esc(d.enlace)}">${esc(T('decidir.pedido', { n: d.pr }))}</a>`, nombre)
-        : d.sinLugar === 'en_su_tarea' || d.sinLugar === 'en_mantenimiento' ? renglonDeLista(`<a href="/mantenimiento">${esc(DEC.fraseSinLugar(d.sinLugar, idioma))}</a>`, nombre)
+        : d.sinLugar === 'en_su_tarea' && d.tareas && d.tareas.length ? renglonDeLista(`<a href="/mantenimiento">${esc(DEC.fraseSinLugar('en_su_tareaN', idioma, { tareas: d.tareas.join(', ') }))}</a>`, nombre)
+        : d.sinLugar === 'en_su_tarea' || d.sinLugar === 'en_mantenimiento' || d.sinLugar === 'decidida_sin_tarea' ? renglonDeLista(`<a href="/mantenimiento">${esc(DEC.fraseSinLugar(d.sinLugar, idioma))}</a>`, nombre)
           : renglonDeLista(null, `${nombre} · ${esc(DEC.fraseSinLugar(d.sinLugar, idioma, { n: d.pr, tarea: d.tarea, proyecto: d.proyecto || '—' }))}`);
     };
     out.push(seccion(titulo, ul(suyas.map(fila)), T('vista.deLaNocheDel', { fecha: W.fechaDeLaFuente(m.decisiones.fecha, m.decisiones.momento, idioma) }), `decidir-${clave}`));
   }
   return out.join('');
+}
+
+/**
+ * Las líneas de debajo de «Lo que tenés asignado» cuando hay listas en vivo: de dónde sale cada parte («al día hace N
+ * min, desde tu máquina» o «de la noche del dd/mm»), la lectura de la máquina que falló, con su hora y su motivo, y la
+ * cuenta de la plataforma que no es de la persona.
+ */
+function lineasDeAsignado(j, ahora = Date.now(), idioma = POR_DEFECTO) {
+  const T = (k, v) => t(idioma, k, v);
+  const out = [];
+  for (const o of j.origenes || []) {
+    if (o.tipo === 'maquina') out.push(T('inicio.asignadoDeTuMaquina', { min: Math.max(0, Math.round((ahora - Date.parse(o.medido_en)) / 60000)) }));
+    else if (o.tipo === 'noche') out.push(T('inicio.asignadoDeLaNoche', { fecha: W.fechaDeLaFuente(o.fecha, o.momento, idioma) }));
+  }
+  for (const f of j.fallas || []) out.push(T('inicio.asignadoFallo', { hora: hora(f.medido_en, idioma), motivo: f.motivo }));
+  for (const c of j.cuentas || []) out.push(T('inicio.asignadoOtraCuenta', { cuenta: c }));
+  return out;
 }
 
 function paginaInicio(ctx) {
@@ -552,7 +620,7 @@ function paginaInicio(ctx) {
   if (ctx.quien.rol === 'maintainer') {
     const filas = filasInicioMantenedor(m, { ahora: ctx.ahora, enlaceOperaciones: ctx.enlaceOperaciones, idioma, esperan: ctx.esperan });
     // mientras alguna ficha carga, la página se recarga sola
-    return layout(filas.some((f) => f.estado === 'cargando') ? { ...ctx, recargar: 10 } : ctx, T('pestana.inicio'), seccion(T('inicio.queDecidir'), `<div class="grid">${filas.map((f) => tile(f, idioma)).join('')}</div>`, T('inicio.cadaFicha')) + prsTrabados(m.prs, idioma) + retrosPendientes(m.retros, idioma) + listasDeDecision(m, { enlaceOperaciones: ctx.enlaceOperaciones, remotoOperaciones: ctx.remotoOperaciones, ahora: ctx.ahora, idioma }), T('inicio.ledeMantiene'));
+    return layout(filas.some((f) => f.estado === 'cargando') ? { ...ctx, recargar: 10 } : ctx, T('pestana.inicio'), seccion(T('inicio.queDecidir'), `<div class="grid">${filas.map((f) => tile(f, idioma)).join('')}</div>`, T('inicio.cadaFicha')) + prsTrabados(m.prs, idioma, nombradorDeProductos(m.productos)) + retrosPendientes(m.retros, idioma) + listasDeDecision(m, { enlaceOperaciones: ctx.enlaceOperaciones, remotoOperaciones: ctx.remotoOperaciones, ahora: ctx.ahora, idioma }), T('inicio.ledeMantiene'));
   }
   const d = inicioDev(m, { ahora: ctx.ahora, idioma });
   const corridasPestana = (ctx.pestanas || []).some((p) => p.id === 'corridas');
@@ -562,13 +630,23 @@ function paginaInicio(ctx) {
     : filaNo(T('inicio.tusCorridas'), d.corridas.motivo);
   // cada renglón: el enlace (o el marcador vacío) y el texto; sin enlace, el número va con el texto
   const lista = (items, fmt) => (items.length ? `<ul class="lista dos">${items.map((x) => renglonDeLista(...fmt(x))).join('')}</ul>` : `<p class="q-note">${esc(T('vista.ninguno'))}</p>`);
-  const prs = d.prs.estado === 'medido' ? lista(d.prs.lista, (p) => renglonDePr(p, idioma)) : filaNo(T('inicio.tusPrs'), d.prs.motivo);
+  const prs = d.prs.estado === 'medido' ? lista(d.prs.lista, (p) => renglonDePr(p, idioma, nombradorDeProductos(m.productos))) : filaNo(T('inicio.tusPrs'), d.prs.motivo);
   const ped = d.pedidos.estado === 'medido' ? lista(d.pedidos.lista, (p) => renglonDePedido(p, idioma)) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo);
   const proy = d.proyectos.estado === 'medido' ? lista(d.proyectos.lista, (p) => [null, esc(p)]) : filaNo(T('inicio.tusProyectos'), d.proyectos.motivo);
+  const sinMedirAsignado = Array.isArray(d.pedidos.sin_medir) && d.pedidos.sin_medir.length ? `<p class="q-note">${esc(T('inicio.asignadoSinMedir', { proyectos: d.pedidos.sin_medir.join(', ') }))}</p>` : '';
+  // con listas en vivo de sus máquinas, lo de la noche se junta con ellas y la línea fija del atraso
+  // deja lugar a la de cada origen; sin ellas, lo de siempre
+  const vivas = Array.isArray(ctx.asignadosEnVivo) ? ctx.asignadosEnVivo : [];
+  let asignado = `${ped}${sinMedirAsignado}<p class="q-note">${esc(T('inicio.asignadoAtraso'))}</p>`;
+  if (vivas.length) {
+    const j = require('./access.js').juntarAsignados({ noche: m.pedidos, vivas, identidades: ctx.identidades });
+    const cuerpo = j.estado === 'medido' ? lista(j.lista, (p) => renglonDePedido(p, idioma)) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo || T('vista.noMedido'));
+    asignado = `${cuerpo}${sinMedirAsignado}${lineasDeAsignado(j, ctx.ahora, idioma).map((l) => `<p class="q-note">${esc(l)}</p>`).join('')}`;
+  }
   return layout(ctx, T('pestana.inicio'), [
     seccion(T('inicio.tusCorridas'), `<div class="grid">${corr}</div>`),
     seccion(T('inicio.tusPrs'), `${prs}${d.prs.sin_medir.length ? `<p class="q-note">${esc(T('inicio.prsSinMedir', { proyectos: d.prs.sin_medir.join(', ') }))}</p>` : ''}`),
-    seccion(T('inicio.loAsignado'), `${ped}${Array.isArray(d.pedidos.sin_medir) && d.pedidos.sin_medir.length ? `<p class="q-note">${esc(T('inicio.asignadoSinMedir', { proyectos: d.pedidos.sin_medir.join(', ') }))}</p>` : ''}<p class="q-note">${esc(T('inicio.asignadoAtraso'))}</p>`),
+    seccion(T('inicio.loAsignado'), asignado),
     seccion(T('inicio.tusProyectos'), proy),
   ].join(''), T('inicio.ledePersona'));
 }
@@ -657,7 +735,7 @@ function paginaProyectos(ctx) {
   };
   const filasHtml = filas.map((f) => `<tr data-producto="${esc(f.producto)}" data-por-proyecto="${esc(JSON.stringify(f.por_proyecto || {}))}"><th scope="row">${esc(f.producto)}${f.compartido ? ` <span class="nota">${esc(T('proyectos.compartido', { n: f.compartido }))}</span>` : ''}${f.fuente_no_medida ? ` <span class="nota nm">${esc(f.fuente_no_medida)}</span>` : ''}</th>${f.medido
     ? `<td>${esc(T('proyectos.enCursoCelda', { n: f.en_curso, revision: f.en_revision }))}</td>${f.edad.estado === 'medido'
-      ? `<td>${esc(T('proyectos.paradasCelda', { paradas: f.paradas, sinMedir: f.sin_medir }))}</td><td>${esc(T('proyectos.edadCelda', { d1: f.edad.d1, d2: f.edad.d2, n1: f.edad.mas_de_d1, n2: f.edad.mas_de_d2 }))}</td>`
+      ? `<td>${esc(T('proyectos.paradasCelda', { paradas: f.paradas, conFecha: f.en_curso - f.sin_medir, sinMedir: f.sin_medir }))}</td><td>${esc(T('proyectos.edadCelda', { d1: f.edad.d1, d2: f.edad.d2, n1: f.edad.mas_de_d1, n2: f.edad.mas_de_d2 }))}</td>`
       : `<td class="nm" colspan="2">${noMedido(f.edad.motivo)}</td>`}<td>${f.bloqueadas}</td>`
     : `<td class="nm" colspan="4">${f.sin_stories ? esc(f.motivo) : noMedido(f.motivo)}</td>`}${celdaDep(f.despliegues)}<td>${esc(f.vigilado === null ? T('vista.noMedido') : T(f.vigilado ? 'vista.si' : 'vista.no'))}</td><td>${f.vivas === null ? esc(T('vista.noMedido')) : esc(f.vivas)}</td><td${f.paridad.estado === 'no_medido' ? ' class="nm"' : ''}>${esc(f.paridad.texto)}</td></tr>`).join('');
   // el encabezado nombra los días de la configuración; sin ellos, sin número
@@ -743,7 +821,14 @@ function inicioJson(ctx) { return W.sinMarcas(inicioJsonCrudo(ctx)); }
 function inicioJsonCrudo(ctx) {
   const idioma = idiomaDe(ctx);
   if (ctx.quien.rol === 'maintainer') return { rol: 'maintainer', filas: filasInicioMantenedor(ctx.modelo || {}, { ahora: ctx.ahora, enlaceOperaciones: ctx.enlaceOperaciones, idioma, esperan: ctx.esperan }) };
-  return { rol: 'person', ...inicioDev(ctx.modelo || {}, { ahora: ctx.ahora, idioma }) };
+  const d = inicioDev(ctx.modelo || {}, { ahora: ctx.ahora, idioma });
+  const vivas = Array.isArray(ctx.asignadosEnVivo) ? ctx.asignadosEnVivo : [];
+  if (vivas.length) {
+    // con listas en vivo de sus máquinas, lo mismo que dibuja la página: lo juntado y las líneas de origen
+    const j = require('./access.js').juntarAsignados({ noche: (ctx.modelo || {}).pedidos, vivas, identidades: ctx.identidades });
+    d.pedidos = { estado: j.estado, ...(j.estado === 'medido' ? {} : { motivo: d.pedidos.motivo }), lista: j.estado === 'medido' ? j.lista : [], sin_medir: d.pedidos.sin_medir, lineas: lineasDeAsignado(j, ctx.ahora, idioma) };
+  }
+  return { rol: 'person', ...d };
 }
 
 function paginaSimple(titulo, texto, ctx = {}) { return layout(ctx, titulo, `<p class="lede">${esc(texto)}</p>`); }
@@ -784,7 +869,7 @@ const paginaFrenado = ({ desde, idioma = POR_DEFECTO, url = null }) => layout({ 
 const paginaCargando = (ctx = {}) => layout({ ...ctx, recargar: 5 }, t(idiomaDe(ctx), 'cargando.titulo'), `<p class="lede">${esc(t(idiomaDe(ctx), 'cargando.texto'))}</p>`);
 
 module.exports = {
-  renglonDePr, renglonDePedido,
+  renglonDePr, renglonDePedido, nombradorDeProductos,
   hora, FRASES, frasesEn, fraseDe, conFecha, filasInicioMantenedor, inicioDev, filasProyectos, filasEstimaciones, filasArnes,
   paginaInicio, paginaProyectos, paginaArnes, inicioJson, listasDeDecision,
   paginaSimple, paginaEntrar, paginaNoEntro, paginaSinRol, paginaSaliste, paginaSinMantenedores, paginaFrenado, paginaCargando, layout, umbralValido,

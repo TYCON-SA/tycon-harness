@@ -57,6 +57,14 @@ const list = (of) => ({ form: 'list', of });
 const record = (fields) => ({ form: 'object', fields });
 // un objeto cuyas claves son nombres de sesión (como los tokens): la clave se sanea y se corta como un texto
 const byName = (of) => ({ form: 'byName', of });
+// la cuenta de una plataforma (en Azure DevOps, el correo): el sitio la compara con las identidades de la persona, así que
+// un correo entero viaja tal cual; cualquier otra cosa se sanea como un texto
+const account = { form: 'account' };
+// la dirección web de un pedido: sólo http o https, sin usuario ni clave, sin blancos y hasta 400 caracteres; el saneador
+// de texto no pasa por acá porque partiría una dirección legítima (un repo `home` o un dueño `Users`)
+const link = { form: 'link' };
+const ACCOUNT_EMAIL = /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/;
+const LINK_MAX = 400;
 const END = record({ hora: text, dif: text, cls: oneOf(END_CLASSES) });
 const OTHER_PROJECT = 'Otro proyecto';
 // Una fila de una tabla. El título de un trabajo de otro proyecto, o de uno que no se sabe de qué proyecto es, no sale de la
@@ -73,8 +81,8 @@ const FIELDS = {
     nombre: text, estado: oneOf(AGENT_STATES), comoTrabaja: text, titulo: text, historia: text, historiaTitulo: text, tarea: text, encargo: text, haciendo: text, renglon: text, haciendoAhora: text, agentesAhora: text, ultimaAccion: action,
     espera: text, parada: text, callada: text, mientras: text, mientrasEstado: oneOf(AGENT_STATES), enPausa: text,
     fin: END, horaPorque: text, estimadaIso: hour, avance: number, carpeta: folder, pasos: list(record({ name: text, done: flag })), novedadMs: number, sinPid: flag,
-    // a quién espera la mano levantada, y con qué modelo y qué esfuerzo corre la sesión
-    ficha: WAIT_CARD, mano: oneOf(HANDS), manoEtiqueta: text, manoPor: text, modelo: text, esfuerzo: text,
+    // a quién espera la mano levantada, y con qué modelo (corto, y el completo para el title) y qué esfuerzo corre la sesión
+    ficha: WAIT_CARD, mano: oneOf(HANDS), manoEtiqueta: text, manoPor: text, modelo: text, modeloCompleto: text, esfuerzo: text,
   })),
   kanban: record({
     escrito: text,
@@ -86,6 +94,9 @@ const FIELDS = {
     medioCamino: list(record({ titulo: text, quien: text, accion: text })),
     medioCaminoNoSe: text,
     medioCaminoLeido: text,
+    // el pronóstico de pendientes (historia 8.339): sin modo compartido viaja en cada foto; con modo compartido, una sola
+    // vez, del tablero del sitio (8.342). Viaja lo que dibuja el panel: la línea, la curva y la semana
+    pronostico: record({ linea: text, puntos: list(record({ dia: text, tareas: count })), semana: record({ altas: count, cierres: count }) }),
   }),
   tablas: record({ hoy: TABLE, pendientes: TABLE, hechos: TABLE }),
   // la vista «Flujo»: cuántas historias de la máquina hay en cada caja del recorrido y cuáles esperan una de las tres firmas
@@ -93,6 +104,11 @@ const FIELDS = {
     cajas: list(record({ id: oneOf(FLOW_BOXES), nombre: text, pasos: list(text), cantidad: count, firmas: count, historias: list(record({ titulo: text, quien: text, paso: text, firma: text })) })),
     firmas: count,
     firmasLinea: text,
+    // el trabajo en curso sin ejecución del pipeline, de las mismas tarjetas de «En curso» del kanban, y el renglón de
+    // cada columna que dice cuánto de ella cuenta Flujo: así los números de las dos vistas cierran (T-538)
+    sinPipeline: record({ cantidad: count, trabajos: list(record({ titulo: text, quien: text })) }),
+    enCurso: record({ total: count, conPipeline: count }),
+    cierre: list(record({ id: oneOf(KANBAN_COLUMNS), nombre: text, total: count, delFlujo: count })),
   }),
   meta: record({ esperan: record({ dueno: list(text), main: list(text), sesion: list(text) }), actualizado: text, pedidosLeidos: text, teToca: list(text), tocaAviso: text, trabado: list(record({ titulo: text, filas: list(text) })), extra: number, puestos: list(list(number)), sitio: text, quietMin: number, recorte: text,
     // la memoria y el procesador en uso, para los racks: sólo los dos porcentajes, nada que diga qué máquina es
@@ -125,6 +141,8 @@ const LOCAL_ONLY = Object.freeze({
   'kanban.columnas.tarjetas.cls': 'el color de la hora de una tarjeta lo calcula la página desde `hora`; la clase no se usa',
   'tablero.actualizado': 'la hora en que se escribió el tablero llega en `kanban.escrito`, que viaja',
   'tablero.teToca': 'lo que te toca llega en `meta.teToca`, que lo junta con las firmas y viaja',
+  // con el tablero en el sitio (historia 8.342) el sitio arma el suyo una vez: cada máquina no lo manda en su foto
+  tableroVista: 'el tablero compartido armado en esta máquina: el sitio arma el suyo una vez y no lo repite en cada oficina',
   // las historias de los proyectos de la persona son de cada máquina: ni sus tarjetas ni sus filas ni sus avisos salen
   'kanban.historias': 'las filas y los avisos de las historias de los proyectos de esta máquina: en el sitio no dicen nada de la máquina que mira',
   'kanban.abiertas': 'el número de historias abiertas de los proyectos de esta máquina, por grupo: es de la máquina que lee, no de la que mira',
@@ -133,7 +151,18 @@ const LOCAL_ONLY = Object.freeze({
   'tablas.pendientes.filas.local': 'marca la fila de un proyecto de esta máquina, que no viaja entera',
   'tablas.pendientes.filas.seccion': 'el título «De tus proyectos» va sólo con las filas de proyecto, que no viajan',
   'flujo.porEmpezar': 'las historias listas de los proyectos de esta máquina, sin sesión: como sus tarjetas del kanban, son de la máquina que lee, no de quien mira',
-  'meta.teNecesita': 'la página de lo que te necesita es de la oficina local: desde ella se le contesta a una sesión de esta máquina',});
+  'meta.teNecesita': 'la página de lo que te necesita es de la oficina local: desde ella se le contesta a una sesión de esta máquina',
+  // el pronóstico de pendientes (historia 8.339): la línea ya dice lo que la página muestra de cada uno
+  'kanban.pronostico.estado': 'si baja, crece o está estable lo dice la línea, que viaja',
+  'kanban.pronostico.ritmoSemana': 'el ritmo por semana va escrito en la línea, que viaja',
+  'kanban.pronostico.vaciaEl': 'la fecha en que se vacía va escrita en la línea, que viaja',
+  'kanban.pronostico.esperanFecha': 'cuántas esperan una fecha de afuera va escrito en la línea, que viaja',
+  'kanban.pronostico.dias': 'cuántos días con foto hay lo dicen los puntos de la curva, que viajan, y la línea cuando es «sin dato»',
+  'kanban.pronostico.saltadas': 'cuántas fotos rotas no cuentan va escrito en la línea, que viaja',
+  'kanban.pronostico.aviso': 'el aviso de que el tablero crece viaja en `meta.tocaAviso`, con los otros avisos del tablero',
+  'kanban.pronostico.motivo': 'el motivo de un pronóstico sin dato trae el error de leer un archivo de esta máquina; la línea, que viaja, ya dice que no se pudo leer',
+  'kanban.pronostico.puntos.altas': 'el panel muestra las altas de la semana, que viajan sumadas en `semana`; las de cada día no se dibujan',
+  'kanban.pronostico.puntos.cierres': 'el panel muestra los cierres de la semana, que viajan sumados en `semana`; los de cada día no se dibujan',});
 
 // La conversación de una sesión: lo que devuelve la ruta local de la conversación (`readConversation`), con cada texto
 // hasta CHARLA_TEXT_MAX. `recortada`: no entraba en 64 KB y se sacaron los mensajes más viejos.
@@ -145,6 +174,16 @@ const CHARLA = record({
   conVos: list(record({ quien: text, texto: longText, at: number })),
   conSesiones: list(record({ sesion: text, at: number, cerrada: flag, ultimaActividad: number, mensajes: list(MESSAGE) })),
   recortada: flag,
+});
+
+// Lo asignado a la persona de la máquina: lo que deja my-assigned.js, con la misma lista blanca que la
+// noche. `nota` (el detalle del «no») y `ultimo_medido` no están en la forma: no viajan. `motivo` es sólo un código del
+// contrato de la capa de plataforma. Hasta ASSIGNED_MAX pedidos; lo que no entra en 64 KB se corta desde el final.
+const ASSIGNED_MAX = 200;
+const ASSIGNED_STATES = ['medido', 'no_medido'];
+const ASIGNADOS = record({
+  v: count, estado: oneOf(ASSIGNED_STATES), motivo: oneOf(require('../../lib/platform/contract.js').REASONS), plataforma: text, medido_en: text, recortado: flag,
+  pedidos: list(record({ id: text, proyecto: text, tipo: text, estado: text, asignado: account, dias_en_estado: count, enlace: link, dependencias: flag, titulo: text })),
 });
 
 function validHour(value) {
@@ -182,6 +221,16 @@ function cleaned(spec, value, home, sanitize) {
         if (c !== undefined && c !== null) out[cut(k)] = c;
       }
       return out;
+    }
+    case 'account':
+      if (typeof value !== 'string') return undefined;
+      return value.length <= TEXT_MAX && ACCOUNT_EMAIL.test(value) ? value : cut(value);
+    case 'link': {
+      if (typeof value !== 'string' || value.length > LINK_MAX || /[\s"'<>]/.test(value)) return null;
+      try {
+        const u = new URL(value);
+        return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password ? value : null;
+      } catch { return null; }
     }
     case 'folder': return typeof value === 'string' ? cut(folderName(value)) : undefined;
     case 'action': return typeof value === 'string' ? cut(withoutFile(value)) : undefined;
@@ -283,16 +332,22 @@ function pickCharla(datos, home) {
   return pickFields(CHARLA.fields, datos && typeof datos === 'object' && !Array.isArray(datos) ? datos : {}, home, sanear);
 }
 
+/** Lo asignado que sale de la máquina: con la forma de `ASIGNADOS`, cada texto saneado y recortado. */
+function pickAsignados(datos, home) {
+  const { sanear } = require(path.join(__dirname, '..', '..', 'metrics', 'tokens-digest.js'));
+  return pickFields(ASIGNADOS.fields, datos && typeof datos === 'object' && !Array.isArray(datos) ? datos : {}, home, sanear);
+}
+
 /** El nombre de una sesión como sale en la foto: la conversación se busca en el sitio por ese mismo valor. */
 function sessionName(name, home) {
   const { sanear } = require(path.join(__dirname, '..', '..', 'metrics', 'tokens-digest.js'));
   return cleaned(text, String(name), home, sanear);
 }
 
-// El protocolo. Lo que la máquina le puede mandar al sitio y lo único que acepta de él. `charla` va sólo a un sitio cuyo
-// `ack` trae `puede` con `charla` (CAPABILITIES): uno anterior cierra con 1008 un tipo que no conoce.
-const MESSAGES = Object.freeze({ toSite: ['auth', 'foto', 'ping', 'charla'], toMachine: ['challenge', 'ack', 'pong'] });
-const CAPABILITIES = Object.freeze(['charla']);
+// El protocolo. Lo que la máquina le puede mandar al sitio y lo único que acepta de él. `charla` y `asignados` van sólo a
+// un sitio cuyo `ack` trae `puede` con su nombre (CAPABILITIES): uno anterior cierra con 1008 un tipo que no conoce.
+const MESSAGES = Object.freeze({ toSite: ['auth', 'foto', 'ping', 'charla', 'asignados'], toMachine: ['challenge', 'ack', 'pong'] });
+const CAPABILITIES = Object.freeze(['charla', 'asignados']);
 const CLOSE = Object.freeze({ pending: 4401, revoked: 4403, unknown: 4404, displaced: 4409, policy: 1008 });
 // lo pone el sitio al contestar sus rutas de la máquina: así se distingue del candado de la plataforma, que va delante
 const SITE_HEADER = 'x-tycon-offices';
@@ -305,6 +360,15 @@ const siteAddress = (site) => new URL(site).origin;
 const signedText = (site, nonce) => `${SIGNATURE_PREFIX}|${siteAddress(site)}|${nonce}`;
 /** ¿El desafío trae un nonce de 32 bytes? */
 const validNonce = (nonce) => typeof nonce === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(nonce) && Buffer.from(nonce, 'base64').length === NONCE_BYTES;
+
+// El pedido al tablero compartido (`POST /live/board`, historia 8.340): la máquina firma la dirección del sitio, la hora
+// y la huella del cuerpo, y lo manda en tres encabezados. Lo arman la máquina y el sitio con la misma función.
+const BOARD_SIGNATURE_PREFIX = 'tycon-board-v1';
+const BOARD_HEADERS = Object.freeze({ key: 'x-tycon-board-key', time: 'x-tycon-board-time', signature: 'x-tycon-board-signature' });
+/** La huella del cuerpo: sha256 en hexadecimal de sus bytes tal como viajan. */
+const bodyHash = (body) => crypto.createHash('sha256').update(Buffer.isBuffer(body) ? body : Buffer.from(String(body))).digest('hex');
+/** Lo que firma la máquina para un pedido al tablero: la hora en milisegundos y la huella del cuerpo. */
+const boardSignedText = (site, hora, hash) => `${BOARD_SIGNATURE_PREFIX}|${siteAddress(site)}|${hora}|${hash}`;
 
 /** La dirección de la conexión de la máquina, o null si la dirección del sitio no es web. */
 function machineUrl(site) {
@@ -320,4 +384,4 @@ const fingerprintOf = (publicKey) => crypto.createHash('sha256').update(Buffer.f
 /** La huella como la ven las personas: sus primeros 16 caracteres en grupos de cuatro, igual en la máquina y en el sitio. */
 const displayFingerprint = (fingerprint) => String(fingerprint).slice(0, 16).match(/.{1,4}/g).join('-');
 
-module.exports = { FIELDS, LOCAL_ONLY, CHARLA, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint };
+module.exports = { FIELDS, LOCAL_ONLY, CHARLA, ASIGNADOS, ASSIGNED_MAX, LINK_MAX, pickAsignados, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, BOARD_SIGNATURE_PREFIX, BOARD_HEADERS, bodyHash, boardSignedText };

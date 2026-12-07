@@ -27,7 +27,7 @@ It gets worse when, **at the same time**, the agent has **8–11 subagents (advi
 1. **While iterating: only the touched file.**
    - Vitest/Jest: `npm test -- <patrón-del-archivo>` (e.g. `npm test -- ZonasResumen`).
    - .NET xUnit: `dotnet test --filter "FullyQualifiedName~<Clase>"` or `--filter "Name~<Test>"`.
-   - **NEVER** `npm test` / `vitest run` / `dotnet test` **without scope** while iterating.
+   - **NEVER** `npm test` / `vitest run` / `dotnet test` **without scope** while iterating (`scripts/hooks/test-scope-guard-pre.sh` blocks it).
 
 2. **The full suite: in the `/tycon-merge-to-main` gate, with the dev's OK, or inside the
    story pipeline.** Outside the pipeline, a commit to `dev` goes with the tests of the touched area: the
@@ -213,8 +213,9 @@ test: {
 - Next lever if more is needed: `environmentMatchGlobs` to run stores/services/utils
   in `node` (without jsdom), and fake timers in the slow files that wait for real timers.
 
-**Observability gotcha**: NEVER validate a long run
-piped to `tail`/`head` — it leaves you blind until the end. Always `> /tmp/run.log 2>&1` and read the log.
+**Observability gotcha** (recommendation): a long run piped to `tail`/`head` leaves you blind until the end. Better
+to send it to a file (`> /tmp/run.log 2>&1`) and read the log. A red hidden by the pipe is already covered by the
+exit-code rule.
 
 ### .NET (`dotnet test`)
 

@@ -207,10 +207,11 @@ hallazgos — pero son historia anterior a que los gates locales existieran, no 
 base correcto (la rama destino, o el commit anterior en un build de `main`), sólo se juzga lo que
 ese cambio trae.
 
-**(b) Encenderlo bloqueando el primer día pone en rojo lo que ya está en `main`.** Misma lección
-que la deuda declarada del censo de hooks: un control que frena a todo el mundo el primer día es la
-vía rápida a que alguien lo apague. Camino recomendado: entrar **avisando** (paso con
-`continueOnError`), mirar una o dos semanas de PRs reales, y recién ahí volverlo bloqueante.
+**(b) El portón frena desde el primer día, y por eso el `--base` importa.** La etapa que se instala
+(el snippet de abajo y `stories-gate.yml`) no lleva `continueOnError`: un rojo frena el PR. Lo que
+ya está en `main` no lo pone en rojo, porque sólo juzga las stories que el cambio lleva a
+`review`/`done` contra la rama destino (la trampa (a)). Con un `--base` viejo, en cambio, frena a
+todo el mundo el primer día, y ésa es la vía rápida a que alguien lo apague.
 
 **(c) 🔴 EL PORTÓN SE INSTALA DONDE VIVEN LAS STORIES, NO DONDE VIVE EL CÓDIGO.**
 
@@ -219,16 +220,16 @@ nada y sale **verde**. La etapa dice "Controles del arnés: OK" y eso se lee com
 bien*, cuando en realidad significa *no había nada que revisar*.
 
 El portón juzga **un diff**: busca stories que se declaran `review`/`done` en ESE cambio. Si las
-stories del producto viven en el repo de especificaciones —que es lo habitual en el equipo— y el
+stories del producto viven en el repo de especificaciones —que es lo habitual— y el
 portón está sólo en el repo de código, entonces **el cambio que hay que frenar ocurre en un repo
 donde el portón no está**. Medido el 2026-08-31, con el portón ya instalado un día antes:
 
 | Producto | Stories en repos de CÓDIGO | Stories en repos de ESPECIFICACIONES | Cubiertas |
 |---|---|---|---|
-| Totora | 33 (Backend) | 23 | 33 de 56 |
-| Ceibo | 0 | 345 | **0 de 345** |
-| URUTAU | 0 | 49 | **0 de 49** |
-| Lapacho | 0 | 20 | **0 de 20** |
+| Producto A | 33 (Backend) | 23 | 33 de 56 |
+| Producto B | 0 | 345 | **0 de 345** |
+| Producto C | 0 | 49 | **0 de 49** |
+| Producto D | 0 | 20 | **0 de 20** |
 
 **Antes de instalarlo, contá.** Uno por repo del producto, sobre `origin/main` (no sobre la copia
 local — una rama atrasada da un número plausible y equivocado):
@@ -259,7 +260,7 @@ resources:
   repositories:
     - repository: tcg
       type: git
-      name: tycon-claude-guides/tycon-claude-guides
+      name: <proyecto-del-arnés>/<repo-del-arnés>   # dónde vive la copia del arnés en tu organización
       ref: refs/heads/main
 
 stages:
@@ -285,7 +286,7 @@ stages:
               versionSpec: '24.x'
           - script: |
               set -u
-              GATE="$(Build.SourcesDirectory)/tycon-claude-guides/scripts/ci/tycon-ci-gate.js"
+              GATE="$(Build.SourcesDirectory)/<repo-del-arnés>/scripts/ci/tycon-ci-gate.js"
               REPO="$(Build.SourcesDirectory)/$(Build.Repository.Name)"
               # La variable trae a veces `refs/heads/main` y a veces `main`: se normaliza, porque
               # un --base mal armado hace que el portón juzgue historia vieja y no este cambio.
@@ -317,8 +318,8 @@ se acepta `Skipped` explícitamente:
 ```
 
 Y **todo stage que declaraba `dependsOn` implícito hay que revisarlo**: un stage sin `dependsOn`
-depende del ANTERIOR, así que al insertar el portón cambia de padre. Medido tres veces (URUTAU,
-Ceibo, Lapacho): el stage de `Build` colgaba de `SecurityScan`, y al volver ése "solo PRs",
+depende del ANTERIOR, así que al insertar el portón cambia de padre. Medido tres veces, en tres
+productos: el stage de `Build` colgaba de `SecurityScan`, y al volver ése "solo PRs",
 `main` habría dejado de construir NADA, sin un solo error.
 
 ## Permisos cross-project — con el scope de jobs CERRADO (medido en un producto del equipo, 2026-08-31)
@@ -469,19 +470,27 @@ Una línea nueva corresponde a un cuadro si:
 Una línea que no es JSON no corresponde, y el portón dice cuál es.
 
 **El modo.** Lo fija la constante `MODO` de la biblioteca. En `aviso`, el portón lista cada línea que no corresponde y
-deja pasar. En `freno`, es un hallazgo que frena. Un valor desconocido cuenta como `freno`. Arranca en `aviso`, y pasa a
-`freno` con un commit que cambia el valor y trae su constancia de cambio de control. Ninguna variable ni opción lo cambia.
+deja pasar. En `freno`, es un hallazgo que frena. Un valor desconocido cuenta como `freno`. Está en `freno`. Volver a
+`aviso` es un commit que cambia el valor y trae su constancia de cambio de control. Ninguna variable ni opción lo cambia.
 
-Antes de pasar a `freno` hay tres cosas que arreglar, porque en `aviso` no traban nada y en `freno` sí:
+**Para no frenar de más, ni de menos.**
 
-- Al cerrar a mano el merge de main que chocó, el pre-commit compara contra `HEAD`: las constancias que trajo main
-  cuentan como nuevas y sin cuadro, y el commit del merge se rechazaría. La CI no lo sufre: compara contra la base.
-- «Repetí la firma con el cuadro» no arregla una constancia sin cuadro que ya ocupa su archivo: `approve` contesta que ya
-  está firmada y no la toca, y en un `.jsonl` suma otra línea y la vieja sigue sin cuadro. Hace falta un camino que la
-  reescriba con su cuadro.
-- Un pedido que trae una constancia escrita a mano y a la vez cambia la biblioteca del cuadro o el pre-commit puede dar
-  rojo en la base y verde en el pedido; la constancia cuadra con su hash, así que la tercera pasada corre la versión
-  del pedido. La regla tiene que correr con el código de la base, como los demás controles.
+- Al cerrar a mano un merge de main que chocó, el pre-commit compara contra `HEAD` y contra el otro padre del merge
+  (`MERGE_HEAD`): lo que trajo main no cuenta como nuevo. Sí cuenta lo que se escribe a mano al resolver el choque: una
+  línea que no estaba en ningún padre, o una constancia de main cambiada.
+- Una constancia de cambio de control que el pedido trae sin cuadro se arregla firmando de nuevo: `run-base-controls.sh
+  approve` la reescribe con el cuadro en su mismo lugar (el archivo de la carpeta, o la línea del `.jsonl`), en vez de
+  contestar que ya está firmada o de sumar otra línea. Reescribe sólo las del pedido: una que ya está en el ancestro con
+  la base (`--base`, o `origin/main`) no la toca, porque la regla no la mira y cambiarla pediría otra firma. Si no sabe
+  cuál es la base, suma la nueva y lo dice. Las exenciones, las exenciones en vivo y las aprobaciones manuales hacen lo
+  mismo al firmarlas de nuevo con el cuadro: la nueva reemplaza la del pedido que firma lo mismo sin cuadro (la misma
+  historia, campo y archivo; la misma historia y criterios; la misma aprobación manual). Las del ancestro con
+  `origin/main` no se tocan, y sin `origin/main` se suma la nueva y lo dice.
+- La regla corre con el código de la base, en una pasada propia de la revisión del pedido: `signed-records` en
+  `scripts/ci/controls-from-base.json`, que corre `tycon-ci-gate.js --staged --only-signed-records` y está marcada
+  `not_covered_by_approval`. Su rojo en la pasada de la base es rojo aunque el pedido traiga la constancia de su cambio.
+  Si no, una constancia escrita a mano junto con un cambio de la biblioteca del cuadro, del portón o del pre-commit que
+  la deja pasar se aprobaría sola.
 
 **Las firmas por delegación.** La refirma tras traer main (`refresh-after-main`) y la delegación clásica
 (`via: delegacion`) van sin cuadro. Con la regla en `freno`, ese pedido no entra hasta que el dueño firma otra vez con su
@@ -493,9 +502,9 @@ historial entero no se ve una aprobación repetida. En `freno` frena, y en `avis
 
 **Quién la corre.** Siempre con código de afuera del pedido:
 
-- en el repo público, la revisión corre el pre-commit de la base, que llama al portón con `--staged` cuando el commit trae
-  una constancia. La biblioteca entra en el código de la base por su `require`, y cada cambio suyo pide la firma del dueño
-  (`scripts/ci/controls-from-base.json`);
+- en el repo público, la revisión corre la pasada `signed-records` desde la base, y también el pre-commit de la base, que
+  llama al portón con `--staged` cuando el commit trae una constancia. La biblioteca entra en el código de la base por su
+  `require`, y cada cambio suyo pide la firma del dueño (`scripts/ci/controls-from-base.json`);
 - en el repo privado y en los repos de producto, el pipeline corre `tycon-ci-gate.js --base` del arnés instalado.
 
 Antes del commit, el mismo pre-commit lo dice en la máquina.
@@ -503,7 +512,7 @@ Antes del commit, el mismo pre-commit lo dice en la máquina.
 ### Lo que no protege
 
 - Un `cuadro` armado a mano y escrito por un camino que el freno de escrituras no ve: no hay llave que lo impida.
-- Lo que ya estaba en la base, y todo mientras el modo es `aviso`.
+- Lo que ya estaba en la base.
 - Las constancias por delegación y las aprobaciones pendientes.
 - Una línea automática inventada en `approvals.jsonl`: no lleva cuadro, y no reemplaza a una manual.
 - Un pedido que entra con el permiso de administrador de la plataforma, sin pasar por la CI.

@@ -3,6 +3,8 @@
 // siempre de juguete: ninguna prueba sale a la red.
 // stable-data: toda fecha entra por argumento.
 
+// la llamada única reintenta un 429, un 5xx o la red con espera: acá sin esperar
+process.env.TYCON_NIGHTLY_RETRY_WAIT_MS = '0';
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -638,6 +640,57 @@ test('T27 Page_FoldsAndKeepsOpen @story-8.184 @ac-3: la fila se abre y sigue abi
   assert.strictEqual(find().filter((n) => n.className === 'temaFila').length, 1);
 });
 
+test('T587c Page_FilasCerradasYHechosPlegado @T-587: cada fila se abre sola al tocarla, y «Hechos» arranca plegado', () => {
+  const html = page(buildOffice({ wip: wip([]), nowMs: SUNDAY }).data);
+  const code = (html.match(/const temasAbiertos=[\s\S]*?(?=\nfunction renderCrew\()/) || [])[0];
+  assert.ok(code && !/innerHTML/.test(code), 'como texto');
+  const node = (tag) => ({ tag, children: [], attrs: {}, dataset: {}, handlers: {}, hidden: false, textContent: '', className: '',
+    appendChild(c) { this.children.push(c); return c; }, replaceChildren() { this.children = []; }, setAttribute(k, v) { this.attrs[k] = String(v); },
+    addEventListener(t, f) { this.handlers[t] = f; }, focus() {} });
+  const walk = (n, out = []) => { out.push(n); n.children.forEach((c) => walk(c, out)); return out; };
+  const section = node('div');
+  const document = { createElement: node, getElementById: () => section };
+  const el = (t, c, txt) => { const e = node(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
+  const hechos = Array.from({ length: 130 }, (_, i) => ({ grupo: `Viejo ${i}`, que: 'Paz', col: 'lun 09:00' }));
+  const DATA = { tablas: {
+    hoy: { titulo: 'Hoy', columnas: ['Tema', 'Qué tendremos', 'Cómo va'], escrito: 'x', filas: [
+      { grupo: 'Sin tema', fila: 'fila:T-1', que: 'Uno largo', col: '1 en curso', trabajos: [{ titulo: 'Uno largo', quien: 'Paz', como: 'En curso' }] },
+      { grupo: 'Sin tema', fila: 'fila:T-2', que: 'Dos', col: '1 en curso', trabajos: [{ titulo: 'Dos', quien: 'Ana', como: 'En curso' }] },
+    ] },
+    pendientes: { titulo: 'Pendientes', columnas: ['Tema', 'Qué queda', 'Cuándo'], escrito: 'x', filas: [{ grupo: 'Suelta', que: 'Algo largo que no entra', col: 'sin hora' }] },
+    hechos: { titulo: 'Hechos', columnas: ['Qué', 'Quién', 'Cuándo'], escrito: 'x', filas: hechos },
+  } };
+  const api = new Function('document', 'el', 'DATA', `${code};return { renderTablas };`)(document, el, DATA);
+  api.renderTablas();
+  const find = () => walk(section);
+  // dos filas sin tema se abren cada una por su cuenta
+  const filas = () => find().filter((n) => n.className === 'temaFila');
+  const detalles = () => find().filter((n) => n.className === 'temaTrabajos');
+  assert.strictEqual(filas().length, 2);
+  assert.deepStrictEqual(detalles().map((d) => d.hidden), [true, true], 'de entrada, cerradas');
+  filas()[0].handlers.click();
+  assert.deepStrictEqual(detalles().map((d) => d.hidden), [false, true], 'abre sólo la tocada');
+  assert.strictEqual(filas()[0].dataset.abierta, '1', 'la fila abierta muestra su texto entero');
+  // una fila sin trabajos también se abre: su texto cortado se lee entero
+  const suelta = () => find().find((n) => n.className === 'filaSuelta');
+  assert.strictEqual(suelta().dataset.abierta, '');
+  assert.strictEqual(suelta().children[1].title, 'Algo largo que no entra', 'el texto entero, también al pasar el mouse');
+  suelta().handlers.click();
+  assert.strictEqual(suelta().dataset.abierta, '1');
+  // «Hechos», plegado: dice cuántos son y no dibuja las 130 filas hasta que se lo toca
+  const plegar = () => find().find((n) => n.className === 'plegar');
+  assert.strictEqual(plegar().textContent, 'Hechos · 130');
+  assert.strictEqual(plegar().attrs['aria-expanded'], 'false');
+  assert.ok(!find().some((n) => n.textContent === 'Viejo 0'), 'plegado no dibuja sus filas');
+  plegar().handlers.click();
+  assert.strictEqual(plegar().attrs['aria-expanded'], 'true');
+  assert.ok(find().some((n) => n.textContent === 'Viejo 129'), 'abierto, todas');
+  // con la foto nueva sigue como se dejó
+  api.renderTablas();
+  assert.strictEqual(plegar().attrs['aria-expanded'], 'true');
+  assert.deepStrictEqual(detalles().map((d) => d.hidden), [false, true]);
+});
+
 // ── Lo que encontró el pase adversarial ─────────────────────────────────────────────────────────────────────────────
 
 const { pick } = require(path.join(__dirname, '..', 'tools', 'office', 'fields.js'));
@@ -897,7 +950,14 @@ test('Regresion_SinModelo_SeLimpiaAunqueNoHayaPendientes @story-8.184 @ac-13: si
   const m = toy();
   fs.writeFileSync(path.join(m.sdir, 'office', 'topics-state.json'), JSON.stringify({ version: 1, sinModelo: true, nextAt: NOW - 1000 }));
   await T.classify(opts(m, localService()));
-  assert.strictEqual(T.tableNote(T.readState(m.sdir).state, NOW), null);
+  // volvió por el servicio local (la máquina no tiene la llave): ya no dice «Sin modelo», dice qué le falta (historia 4.15)
+  assert.notStrictEqual(T.tableNote(T.readState(m.sdir).state, NOW), T.NOTE_NO_MODEL);
+  assert.match(String(T.tableNote(T.readState(m.sdir).state, NOW)), /servicio local: a esta máquina le falta OLLAMA_API_KEY/);
+  // con la llave, nada que decir
+  const k = toy();
+  fs.writeFileSync(path.join(k.sdir, 'office', 'topics-state.json'), JSON.stringify({ version: 1, sinModelo: true, nextAt: NOW - 1000 }));
+  await T.classify(opts(k, localService({ models: [] }), { env: { OLLAMA_API_KEY: 'de juguete' } }));
+  assert.strictEqual(T.tableNote(T.readState(k.sdir).state, NOW), null);
 });
 
 test('Regresion_NotaDeEstado_NoEsElTitulo @story-8.184 @ac-1 @ac-7 @ac-10: en la tabla sale el trabajo y la nota queda de detalle; al modelo va el trabajo', () => {
@@ -988,4 +1048,61 @@ M.prototype.require = function (id) {
   const salida = spawnSync('node', ['-r', previa, TOPICS, '--unmatched'], { env, encoding: 'utf8' });
   assert.ok(fs.existsSync(anotadas), `${salida.status} ${salida.stdout} ${salida.stderr}`);
   assert.strictEqual(JSON.parse(fs.readFileSync(anotadas, 'utf8')).machine, false);
+});
+
+test('T25 OfficeTopics_SameCall_LocalFallbackSaysWhy @story-4.15 @ac-21', async () => {
+  const cloud = { access: 'api_key', provider: 'ollama', model: 'gemma-chico-cloud' };
+  const llaveDeJuguete = 'de juguete';
+  // la forma nueva, en una máquina con la llave vieja y sin la nueva: el servicio local, y la tabla dice qué falta
+  const m = toy({ nightly: cloud, pending: [work('Uno')] });
+  const svc = localService();
+  await T.classify(opts(m, svc, { env: { OLLAMA_API_KEY: llaveDeJuguete } }));
+  assert.strictEqual(svc.calls[0].url, 'http://localhost:11434/api/chat');
+  assert.strictEqual(svc.calls[0].body.model, 'gemma-chico-cloud', 'con el nombre que el servicio tiene registrado');
+  assert.match(String(T.tableNote(T.readState(m.sdir).state, NOW)), /servicio local[\s\S]*NIGHTLY_MODEL_KEY/);
+  // el servicio lo tiene registrado como «<modelo>:cloud»: llama con ese nombre
+  const etiqueta = toy({ nightly: { ...cloud, model: 'gemma-chico' }, pending: [work('Uno')] });
+  const conEtiqueta = localService({ models: ['gemma-chico:cloud'] });
+  await T.classify(opts(etiqueta, conEtiqueta));
+  assert.strictEqual(conEtiqueta.calls[0].body.model, 'gemma-chico:cloud');
+  // con la llave de la elección: Ollama Cloud, y la tabla no dice nada del servicio local
+  const k = toy({ nightly: cloud, pending: [work('Uno')] });
+  const directo = localService({ models: [] });
+  await T.classify(opts(k, directo, { env: { NIGHTLY_MODEL_KEY: llaveDeJuguete } }));
+  assert.strictEqual(directo.calls[0].url, 'https://ollama.com/api/chat');
+  assert.strictEqual(T.tableNote(T.readState(k.sdir).state, NOW), null);
+  // la forma vieja sin su llave: el servicio local, y la tabla nombra OLLAMA_API_KEY
+  const vieja = toy({ pending: [work('Uno')] });
+  const svcVieja = localService();
+  await T.classify(opts(vieja, svcVieja));
+  assert.strictEqual(svcVieja.calls[0].url, 'http://localhost:11434/api/chat');
+  assert.match(String(T.tableNote(T.readState(vieja.sdir).state, NOW)), /OLLAMA_API_KEY/);
+  // Anthropic sin llave: sin modelo, nada al servicio local
+  const a = toy({ nightly: { access: 'api_key', provider: 'anthropic', model: 'haiku' }, pending: [work('Uno')] });
+  const svcA = localService();
+  await T.classify(opts(a, svcA));
+  assert.strictEqual(svcA.calls.length, 0);
+  assert.strictEqual(T.readState(a.sdir).state.sinModelo, true);
+  // no queda otra llamada a Ollama en los temas
+  assert.doesNotMatch(fs.readFileSync(TOPICS, 'utf8'), /function callLocal|\/api\/chat/);
+});
+
+test('R6 OfficeTopics_OwnTokenCap @story-4.15 @ac-21 — regresión de los revisores: los temas piden una respuesta corta, no la de los aprendizajes', async () => {
+  const m = toy({ nightly: { access: 'api_key', provider: 'anthropic', model: 'haiku' }, pending: [work('Uno')] });
+  const pedidos = [];
+  const impl = async (url, init) => { pedidos.push(JSON.parse(init.body)); return { ok: true, status: 200, text: async () => JSON.stringify({ content: [{ type: 'text', text: '["Oficina"]' }] }) }; };
+  await T.classify(opts(m, { impl }, { env: { NIGHTLY_MODEL_KEY: 'de juguete' } }));
+  assert.strictEqual(pedidos.length, 1);
+  assert.strictEqual(pedidos[0].max_tokens, T.TOPICS_MAX_TOKENS);
+  assert.ok(T.TOPICS_MAX_TOKENS > 0 && T.TOPICS_MAX_TOKENS <= 600, `tope propio y chico: ${T.TOPICS_MAX_TOKENS}`);
+});
+
+test('T26 OfficeTopics_CutReplyMayHaveSpent @story-4.15 @ac-21', async () => {
+  const m = toy({ nightly: { access: 'api_key', provider: 'anthropic', model: 'haiku' }, pending: [work('Uno'), work('Dos')] });
+  const cortada = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ content: [{ type: 'text', text: '["Ofi' }], stop_reason: 'max_tokens' }) });
+  const r = await T.classify(opts(m, { impl: cortada }, { env: { NIGHTLY_MODEL_KEY: 'de juguete' } }));
+  assert.strictEqual(r.fallo, 'cortada');
+  const dia = Object.values(T.readUsage(m.sdir).dias)[0];
+  assert.strictEqual(dia.titulos, 2, 'una respuesta cortada pudo gastar: sus títulos se cuentan');
+  assert.strictEqual(dia.fallidas, 1);
 });

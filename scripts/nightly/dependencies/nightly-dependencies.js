@@ -1219,7 +1219,7 @@ function vigilarFichas(pendingDir, hoy, snapshot, apagadosEtiq, cfg, yaReactivad
         if (estado === 'promoted') {
           res.aceptadas_sin_resolver.push({
             id: idFicha, paquete: fi.escalares.paquete || null, desde: fi.escalares.detectado || null,
-            bloqueada_por: apagados.length ? `repo apagado: ${apagados.join(', ')}` : null,
+            bloqueada_por: apagados.length ? `repo apagado: ${apagados.join(', ')}` : null, repos: [...reposFicha].sort(),
           });
         }
         continue;
@@ -1246,6 +1246,7 @@ function vigilarFichas(pendingDir, hoy, snapshot, apagadosEtiq, cfg, yaReactivad
           if (estado === 'promoted') {
             res.aceptadas_sin_resolver.push({
               id: idFicha, paquete: fi.escalares.paquete || null, desde: fi.escalares.detectado || null, bloqueada_por: null,
+              repos: [...reposFicha].sort(),
             });
           }
           continue;

@@ -296,3 +296,87 @@ test('T24b OwnerAway_BrokenTranscript_SameReason @story-8.256 @ac-23 — una tra
   assert.strictEqual(r.codigo, 2);
   assert.match(r.motivo, /tipeado por la persona/);
 });
+
+// ── T-445 C: la ausencia se mide en cada máquina, nunca se lee del texto de un encargo ──
+// 🔴 Falla con: la única respuesta era la marca. Sin marca, una sesión no tenía cómo saber si el dueño estaba en la
+// máquina, y la coordinadora de otra máquina declaraba «ausente» en el texto de sus encargos, sin vencimiento.
+
+test('T-445C1 OwnerAway_Silencio_CuentaComoAusente @t-445 — sin escribir en la máquina los minutos de la política: ausente; escribiendo: presente aunque haya una pregunta vieja', () => {
+  const min = 60000;
+  const lejos = P.ownerAway({ mark: null, lastTypedAt: T0 - 25 * min, now: T0, minutes: 20 });
+  assert.strictEqual(lejos.away, true);
+  assert.match(lejos.reason, /25 minutos sin escribir/);
+  // la persona escribió hace 5 minutos en la máquina: está, aunque la pregunta lleve 30 sin respuesta
+  const cerca = P.ownerAway({ mark: null, lastTypedAt: T0 - 5 * min, askedAt: T0 - 30 * min, now: T0, minutes: 20 });
+  assert.strictEqual(cerca.away, false);
+  assert.match(cerca.reason, /escribió hace 5 minutos/);
+  // la marca gana siempre
+  assert.strictEqual(P.ownerAway({ mark: { setAt: 'x' }, lastTypedAt: T0, now: T0, minutes: 20 }).away, true);
+  // sin el dato del último mensaje, como antes: los minutos de la pregunta
+  assert.strictEqual(P.ownerAway({ mark: null, askedAt: T0 - 30 * min, now: T0, minutes: 20 }).away, true);
+  assert.strictEqual(P.ownerAway({ mark: null, now: T0, minutes: 20 }).away, false);
+});
+
+test('T-445C2 OwnerAway_Status_MarcaOSilencio @t-445 — una sola respuesta: la marca, el último mensaje tipeado en la máquina o «sin registro»', (t) => {
+  const L = lab(t);
+  const min = 60000;
+  // sin ningún mensaje anotado: no hay cómo medir el silencio, y el dueño cuenta como presente, con el motivo
+  const sin = OA.status({ estado: L.estado, ahora: T0, minutes: 20 });
+  assert.strictEqual(sin.away, false);
+  assert.match(sin.reason, /no hay registro/);
+  OA.noteTyped({ estado: L.estado, ahora: T0, sesion: 'ses-a' });
+  const ya = OA.status({ estado: L.estado, ahora: T0 + 5 * min, minutes: 20 });
+  assert.strictEqual(ya.away, false);
+  assert.strictEqual(ya.lastTypedAt, T0);
+  const tarde = OA.status({ estado: L.estado, ahora: T0 + 21 * min, minutes: 20 });
+  assert.strictEqual(tarde.away, true);
+  assert.match(tarde.reason, /21 minutos sin escribir/);
+  // la marca vale aunque haya escrito recién
+  OA.set({ estado: L.estado, quien: 'coordinadora', frase: 'me voy', ahora: T0 + 6 * min });
+  const marcada = OA.status({ estado: L.estado, ahora: T0 + 7 * min, minutes: 20 });
+  assert.strictEqual(marcada.away, true);
+  assert.ok(marcada.mark);
+  // un registro ilegible no es silencio: cuenta como presente y se dice
+  OA.clear({ estado: L.estado, ahora: T0 + 8 * min, motivo: 'prueba' });
+  fs.writeFileSync(path.join(L.estado, OA.TYPED_FILE), '{roto');
+  const rota = OA.status({ estado: L.estado, ahora: T0 + 60 * min, minutes: 20 });
+  assert.strictEqual(rota.away, false);
+  assert.match(rota.problem, /no es JSON/);
+});
+
+test('T-445C3 OwnerAway_StatusCli_UnaLinea @t-445 — `owner-away.js status` dice ausente o presente con el motivo; --json para un programa', (t) => {
+  const L = lab(t);
+  const correr = (...args) => spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'lib', 'owner-away.js'), 'status', ...args], {
+    encoding: 'utf8', env: { ...process.env, HOME: L.home, USERPROFILE: L.home },
+  });
+  OA.noteTyped({ estado: L.estado, ahora: Date.now() - 2 * 60000, sesion: 'ses-a' });
+  const r = correr();
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^presente: /);
+  const j = correr('--json');
+  assert.strictEqual(j.status, 0, j.stderr);
+  assert.strictEqual(JSON.parse(j.stdout).away, false);
+  OA.noteTyped({ estado: L.estado, ahora: Date.now() - 5 * 3600000, sesion: 'ses-a' });
+  assert.match(correr().stdout, /^ausente: /);
+  const mal = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'lib', 'owner-away.js'), 'otra'], { encoding: 'utf8', env: { ...process.env, HOME: L.home } });
+  assert.strictEqual(mal.status, 2);
+});
+
+// 🔴 Falla con: un dueño que contesta cuadros con clicks, sin tipear, contaba como ausente a los 20 minutos, y owner-next
+// dejaba de armarle los cuadros que estaba contestando.
+test('T-445C6 OwnerAway_Status_UnaFirmaTambienEsPresencia @t-445 — su firma por click, ventana o terminal cuenta como presencia; la delegación no', (t) => {
+  const L = lab(t);
+  const min = 60000;
+  OA.noteTyped({ estado: L.estado, ahora: T0, sesion: 'ses-a' });
+  L.firma('click', T0 + 15 * min);
+  const r = OA.status({ estado: L.estado, ahora: T0 + 25 * min, minutes: 20 });
+  assert.strictEqual(r.away, false);
+  assert.match(r.reason, /firmó hace 10 minutos/);
+  // una firma por delegación es de la coordinadora: no dice que el dueño esté
+  const D = lab(t);
+  OA.noteTyped({ estado: D.estado, ahora: T0, sesion: 'ses-a' });
+  D.firma('delegacion', T0 + 15 * min);
+  const d = OA.status({ estado: D.estado, ahora: T0 + 25 * min, minutes: 20 });
+  assert.strictEqual(d.away, true);
+  assert.match(d.reason, /25 minutos sin escribir ni firmar/);
+});

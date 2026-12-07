@@ -155,6 +155,7 @@ marcar_tests_en_rojo() {
 # se lanza el portón, no desde el repo.
 if [[ "$STORY_ARG" == *.md && ! -f "$STORY_ARG" ]]; then
   echo "[test-gate] 🔴 no encontré la story «${STORY_ARG}» desde $(pwd): sin ella no sé qué tocó ni qué rama medir, y no corro nada. Pasá la ruta absoluta de la story." >&2
+  echo "Cómo seguir: volvé a correrlo con la ruta absoluta de la historia." >&2
   marcar_tests_en_rojo 2 "no encontré la story $STORY_ARG: no corrí nada"
   exit 2
 fi

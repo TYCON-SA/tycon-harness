@@ -1219,3 +1219,100 @@ test('Turno_TakeSinProcess_FallaYLoDice (fila 131)', () => {
   assert.strictEqual(Number(HT.holder({ home: m.home }).pid), process.pid, 'el turno sigue de quien lo tomó');
   HT.release({ home: m.home, pid: process.pid });
 });
+
+// T-447: una sesión que recibió un 77 y abandonó (no va a correr) quedaba en la fila hasta vencer a las tres horas:
+// `release --process` no tocaba su espera, y `dropWait` no estaba en la línea de comandos.
+// 🔴 mutación: `release` sin borrar la espera de su sesión, o `drop-wait` sin existir, la dejan en la fila.
+test('Turno_ReleaseYDropWait_SacanLaEsperaDeLaFila (T-447)', (t) => {
+  const m = toy();
+  installed(m);
+  addSession(m, 's-ana', 'Ana');
+  addSession(m, 's-bea', 'Bea');
+  const other = otherProcess(t);
+  assert.strictEqual(HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' }, pid: other, what: 'portables' }).taken, true);
+  assert.strictEqual(asSid(m, 's-ana').ok, false);
+  assert.strictEqual(asSid(m, 's-bea').ok, false);
+  assert.ok(fs.existsSync(waitFile(m, 's-ana')) && fs.existsSync(waitFile(m, 's-bea')), 'las dos quedaron en la fila');
+  const cli = (sid, ...a) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'), ...a],
+    { env: { ...machineEnv(m), CLAUDE_CODE_SESSION_ID: sid }, encoding: 'utf8' });
+  // `release --process` de Ana saca su espera; la de Bea no se toca, y el turno de otro tampoco
+  const suelta = cli('s-ana', 'release', '--process', String(process.pid));
+  assert.strictEqual(suelta.status, 0, suelta.stderr);
+  assert.ok(!fs.existsSync(waitFile(m, 's-ana')), 'release saca la espera de su sesión');
+  assert.ok(fs.existsSync(waitFile(m, 's-bea')), 'la de otra sesión queda');
+  assert.strictEqual(Number(HT.holder({ home: m.home }).pid), other, 'el turno de otro proceso sigue tomado');
+  // `drop-wait` saca la propia
+  const propia = cli('s-bea', 'drop-wait');
+  assert.strictEqual(propia.status, 0, propia.stderr);
+  assert.match(propia.stdout, /espera de Bea borrada/);
+  assert.ok(!fs.existsSync(waitFile(m, 's-bea')));
+  assert.match(cli('s-bea', 'drop-wait').stdout, /Bea no estaba en la fila/);
+  // la de otra sesión, sólo la coordinadora
+  assert.strictEqual(asSid(m, 's-ana').ok, false);
+  const ajena = cli('s-bea', 'drop-wait', '--session', 's-ana');
+  assert.strictEqual(ajena.status, 2);
+  assert.match(ajena.stderr, /sólo la coordinadora saca de la fila a otra sesión/);
+  assert.ok(fs.existsSync(waitFile(m, 's-ana')));
+  const coord = cli(COORD, 'drop-wait', '--session', 'Ana');
+  assert.strictEqual(coord.status, 0, coord.stderr);
+  assert.ok(!fs.existsSync(waitFile(m, 's-ana')), 'la coordinadora la saca, también por nombre');
+  // sin sesión ni --session no hay a quién sacar
+  assert.strictEqual(cli('', 'drop-wait').status, 2);
+  HT.release({ home: m.home, pid: other });
+});
+
+// ── La reserva que vence y el turno que se da solo (@T-580) ──────────────────────────────────────────────────────────
+
+// 🔴 mutación: tratar la reserva vencida como si no existiera (nadie se entera de que venció), o leer `null` un archivo
+// escrito en Windows con la marca de orden de bytes.
+test('HT-T580a LastReserve_VigenteVencidaPorTiempoOPorSesion_YLeeArchivosDeWindows @T-580', () => {
+  const m = toy();
+  const at = Date.now();
+  assert.strictEqual(HT.reserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, what: 'pase 9.9', to: 's-uma', now: at }).ok, true);
+  const vigente = HT.lastReserve({ home: m.home, now: at + 60000 });
+  assert.deepStrictEqual([vigente.inForce, vigente.vencio, vigente.venceAt, vigente.to], [true, null, at + HT.RESERVE_MS, 's-uma']);
+  // a los 90 minutos vence por tiempo y queda escrita: nadie la soltó
+  const vencida = HT.lastReserve({ home: m.home, now: at + HT.RESERVE_MS + 1000 });
+  assert.deepStrictEqual([vencida.inForce, vencida.vencio], [false, 'tiempo']);
+  assert.ok(fs.existsSync(coordFile(m, 'suite-reserve.json')));
+  // con la sesión que reservó cerrada, vence a los 10 minutos
+  fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ sid: 's-muerta', session: 'Vieja', what: 'x', at: Date.now() - 11 * 60000 }));
+  assert.strictEqual(HT.lastReserve({ home: m.home }).vencio, 'sesion');
+  // sin reserva, null
+  fs.rmSync(coordFile(m, 'suite-reserve.json'));
+  assert.strictEqual(HT.lastReserve({ home: m.home }), null);
+  // un archivo con la marca de orden de bytes y renglones CRLF (PowerShell, un editor de Windows) se lee igual
+  fs.writeFileSync(coordFile(m, 'suite-reserve.json'), `\uFEFF{\r\n  "sid": "${COORD}",\r\n  "what": "pase 9.9",\r\n  "to": "s-uma",\r\n  "at": ${Date.now()}\r\n}\r\n`);
+  assert.deepStrictEqual([HT.lastReserve({ home: m.home }).inForce, HT.reserveInForce({ home: m.home }).to], [true, 's-uma']);
+  fs.mkdirSync(path.dirname(waitFile(m, 's-ana')), { recursive: true });
+  fs.writeFileSync(waitFile(m, 's-ana'), `\uFEFF{"sid":"s-ana","what":"pase adversarial","at":${Date.now()}}\r\n`);
+  assert.strictEqual(HT.readWait(m.home, 's-ana').what, 'pase adversarial');
+  // una sesión con barras de Windows en el id no sale de la carpeta de la fila
+  HT.noteWait(m.home, 'C:\\Users\\dev\\ses', 'portón', Date.now());
+  assert.ok(fs.existsSync(path.join(path.dirname(waitFile(m, 'x')), 'C:_Users_dev_ses.json')));
+  assert.strictEqual(HT.readWait(m.home, 'C:\\Users\\dev\\ses').sid, 'C:\\Users\\dev\\ses');
+});
+
+// 🔴 mutación: darle el «arrancá» a quien espera un pase (vence a los 10 minutos con el pase corriendo), dejar a la sesión
+// en la fila después de reservarle el turno, o no dejar que la sesión para la que es suelte su reserva.
+test('HT-T580b GiveTurn_PaseConReserva_PortonConArranca_SoloLaCoordinadora @T-580', () => {
+  const m = toy();
+  addSession(m, 's-ana', 'Ana');
+  addSession(m, 's-bea', 'Bea');
+  const coord = { CLAUDE_CODE_SESSION_ID: COORD };
+  HT.noteWait(m.home, 's-ana', 'pase adversarial (Workflow)', Date.now());
+  const pase = HT.giveTurn({ home: m.home, arnes: m.arnes, env: coord, to: 's-ana', what: 'pase adversarial (Workflow)' });
+  assert.deepStrictEqual([pase.ok, pase.como], [true, 'reserva'], pase.message);
+  assert.deepStrictEqual([HT.reserveInForce({ home: m.home }).to, HT.grantInForce({ home: m.home })], ['s-ana', null]);
+  assert.ok(!fs.existsSync(waitFile(m, 's-ana')), 'con la reserva, sale de la fila');
+  // la suelta la sesión para la que es; otra, no
+  assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-bea' } }), false);
+  assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-ana' } }), true);
+  // un portón recibe el «arrancá»
+  const porton = HT.giveTurn({ home: m.home, arnes: m.arnes, env: coord, to: 's-bea', what: '120 suites de repo' });
+  assert.deepStrictEqual([porton.ok, porton.como, HT.grantInForce({ home: m.home }).to], [true, 'arranca', 's-bea']);
+  assert.ok(!fs.existsSync(coordFile(m, 'suite-reserve.json')));
+  // sólo la coordinadora da el turno
+  const otra = HT.giveTurn({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-bea' }, to: 's-ana', what: 'pase' });
+  assert.deepStrictEqual([otra.ok, otra.code], [false, 2]);
+});

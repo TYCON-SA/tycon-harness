@@ -33,9 +33,7 @@
  *     propia lista le declara (`ve`) y no ve sus contramuestras (`noVe`), y la entrada de llavero con el inventado de
  *     cualquier cliente de la tabla de reemplazos se ve, sin una lista copiada a mano que se desfase.
  *   · T34 — T23 ve también una cartera partida por el corte de renglón.
- *   · T35 — las dos listas de la suite de humo no repiten ningún nombre de las de antes, ni entero ni lo de después
- *     del prefijo. Las listas viejas se leen de la historia del repo (no viven en el árbol); sin esa historia, NO MEDIDO.
- *     T29, además, exige que cada patrón de la lista traiga las dos mitades: muestras y contramuestras.
+ *   · T29, además, exige que cada patrón de la lista traiga las dos mitades: muestras y contramuestras.
  */
 
 const test = require('node:test');
@@ -419,66 +417,6 @@ test('T30 RealList_KeychainEntry_AnyClientAliasIsSeen — la entrada de llavero 
   for (const neutral of ['acme', 'globex', 'x']) assert.strictEqual(seen(`la entrada ${prefix}-${neutral} del llavero`), false, `la entrada neutra «${neutral}» dejó de pasar`);
 });
 
-// ── Las dos listas de la suite de humo contra las de antes ───────────────────────────────────────────────
-// Las listas de antes no viven en el árbol: traen nombres de verdad. Se leen de la HISTORIA del repo del equipo, por
-// commit, y nunca se copian acá. Sin esa historia
-// (la copia pública, un clon sin profundidad) no hay contra qué comparar: NO MEDIDO.
-const OLD_SMOKE_LISTS = [
-  { commit: '8087e112219b05e08fd193d9952bbc16f32945a9', what: 'la de antes de la story' },
-  { commit: '3d39d1020b1292047e267839114d0944a5ca69bb', what: 'la de la primera vuelta' },
-];
-
-/** Las dos listas (plugins y formularios) de un texto de smoke.test.sh, por la forma de la asignación y no por su nombre. */
-function smokeLists(text) {
-  const list = (word) => {
-    const m = text.match(new RegExp(`^[A-Z_]*${word}[A-Z_]*="([^"]*)"$`, 'm'));
-    return m ? m[1].split(/\s+/).filter(Boolean) : [];
-  };
-  return { plugins: list('PLUGINS'), forms: list('FORMS') };
-}
-
-/** El archivo en un commit, o null si esta copia no tiene ese commit. Sin las variables de git de un hook que nos llame. */
-function fileAtCommit(commit, rel) {
-  const env = { ...process.env };
-  for (const k of Object.keys(env)) if (/^GIT_/.test(k)) delete env[k];
-  const r = require('child_process').spawnSync('git', ['show', `${commit}:${rel}`], { cwd: ROOT, env, encoding: 'utf8', maxBuffer: 1 << 26 });
-  return r.status === 0 ? r.stdout : null;
-}
-
-test('T35 SmokeLists_NothingFromTheOldLists — ningún nombre de las listas de humo repite uno de las de antes, ni entero ni su cola', (t) => {
-  const rel = 'scripts/tests/smoke.test.sh';
-  const now = smokeLists(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
-  assert.strictEqual(now.plugins.length, 9, 'la lista de plugins de hoy');
-  assert.strictEqual(now.forms.length, 65, 'la lista de formularios de hoy');
-  const tail = (name) => name.replace(/^[A-Za-z0-9]+[-_]/, '').toLowerCase();   // lo de después del prefijo
-  // el control: la cola se saca bien, y una lista que repite una cola vieja se ve
-  assert.strictEqual(tail('ACME-EtiquetaBolsa'), 'etiquetabolsa');
-  assert.strictEqual(tail('demo_stock'), 'stock');
-
-  const problems = [];
-  const measured = [];
-  for (const { commit, what } of OLD_SMOKE_LISTS) {
-    const text = fileAtCommit(commit, rel);
-    if (text === null) continue;
-    const old = smokeLists(text);
-    assert.ok(old.plugins.length >= 9 && old.forms.length >= 65, `${what}: el commit está pero no pude leer sus dos listas (${old.plugins.length} y ${old.forms.length})`);
-    measured.push(what);
-    const whole = new Set([...old.plugins, ...old.forms].map((n) => n.toLowerCase()));
-    const tails = new Set(old.forms.map(tail));
-    // el mensaje dice la posición, nunca el nombre: el de antes puede ser de verdad
-    now.plugins.forEach((n, i) => { if (whole.has(n.toLowerCase())) problems.push(`plugins[${i}] repite un nombre entero de ${what}`); });
-    now.forms.forEach((n, i) => {
-      if (whole.has(n.toLowerCase())) problems.push(`formularios[${i}] repite un nombre entero de ${what}`);
-      else if (tails.has(tail(n))) problems.push(`formularios[${i}] repite la cola de un nombre de ${what}`);
-    });
-  }
-  if (measured.length === 0) {
-    t.skip('NO MEDIDO: esta copia no tiene la historia con las listas de antes (la copia pública, o un clon sin profundidad)');
-    return;
-  }
-  assert.deepStrictEqual(problems, [], `las listas de humo repiten algo de las de antes (medido contra: ${measured.join(' y ')}):\n  ${problems.join('\n  ')}`);
-});
-
 // ── T36 · una sigla «pegada» que cae ADENTRO de otro nombre de la lista no es un hallazgo aparte ──────────────────────
 // Sin esto, con `ACME` y `AcmeCorp` en la lista,
 // la forma pegada de la sigla (`Acme` delante de otra palabra en CamelCase) coincide también con el comienzo de
@@ -701,4 +639,16 @@ test('8.10.2 T15 FlattenedLine_CountsByPosition — la pasada sin comillas no pi
 
 test('8.10.2 T16 LineJoin_SameOccurrence_CountsOnce — la unión de renglones no repite una aparición', () => {
   assert.strictEqual(ruleHits(sweepCfg(), 'run ZRB\\\ns --go', 'ZRB'), 1);
+});
+
+// 🔴 Falla con: una sigla de la lista aparece pegada por azar adentro de una foto incrustada en base64, y el control de
+// nombres pegados frena una página que no nombra a nadie (T-410: la charla del arnés, con sus fotos).
+test('T-410 GluedNames_InsideAnEmbeddedFile_AreNotNames — una sigla pegada adentro de una foto en base64 no es un nombre; lo demás sí', () => {
+  const { nombresPegados } = require(path.join(ROOT, 'scripts', 'publishing', 'export.js'));
+  const tira = 'h77ulI+RfQJSYvUuAEKCgdiDWs5SCHolB4HWdohuzKXErnM3lByQ9Dq'.repeat(5);
+  const zrb = (text) => nombresPegados([['x.html', text]], SWEEP_LIST.terminos).filter((h) => h.termino === 'ZRB').length;
+  assert.strictEqual(zrb(`<img src="data:image/jpeg;base64,${tira}/ZRBBackq${tira}">`), 0, 'adentro de la foto');
+  assert.strictEqual(zrb('la clase ZRBBackend'), 1, 'en el texto sigue siendo un nombre pegado');
+  assert.strictEqual(zrb(`ZRBCert=${tira}`), 1, 'pegado a un valor largo que no es un archivo incrustado');
+  assert.strictEqual(zrb(`https://cdn.example.org/ZRBBackend/${tira}`), 1, 'en una ruta antes de un token');
 });

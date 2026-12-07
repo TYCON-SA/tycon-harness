@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * adversarial-repeat.test.js — un pase con una lente sin medir se completa repitiendo sólo esa lente.
+ *
+ * QUÉ CUIDA: que la repetición de un pase no vuelva a pagar las seis lentes cuando sólo una quedó sin medir: el guion
+ * corre sólo las de `solo_lentes`, y `adversarial-verdict.js juntar` las suma al pase, sólo sobre lo mismo congelado
+ * (mismos sellos y misma base) y sólo para lentes que no estaban medidas.
+ *
+ * Nunca toca la casa real: todo en carpetas temporales.
+ *
+ * Correr: node --test skills/tycon-pipeline/scripts/tests/adversarial-repeat.test.js
+ */
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const SCRIPTS = path.join(__dirname, '..');
+const VERDICT = path.join(SCRIPTS, 'lib', 'adversarial-verdict.js');
+const { juntarRepeticion, LENTES_DEL_PASE } = require(VERDICT);
+
+const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+const SELLOS = { '/r': 'a'.repeat(40) };
+const BASE = { repo: '/r', base: 'b'.repeat(40) };
+
+/** Una carpeta de corrida con la prueba guardada de cada lente nombrada. */
+function corrida(lentes) {
+  const run = tmp('adv-repeat-');
+  for (const k of lentes) {
+    const d = path.join(run, 'step-05b-probes', `caza-${k}`);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), `node probe.js desde el laboratorio de ${k}: corrió el caso límite y dio lo esperado, sin diferencias\n`);
+  }
+  return run;
+}
+const medida = (run, k) => ({ lens: k, estado: 'medida', count: 0, probe_dir: path.join(run, 'step-05b-probes', `caza-${k}`) });
+
+function pase(run, sinMedir) {
+  return {
+    confirmed: [], all_lenses: [], hallazgos: 0, clases: 0, sin_veredicto: 0, hallazgos_sin_veredicto: 0, detalle: [],
+    lentes: LENTES_DEL_PASE.map((k) => (sinMedir.includes(k) ? { lens: k, estado: 'sin-medir', count: 0, motivo: 'su cazador no contestó' } : medida(run, k))),
+    lentes_sin_medir: sinMedir, medido: false, sellos: SELLOS, base_del_pase: BASE,
+  };
+}
+
+// T1 Juntar_CompletaElPaseConLaLenteRepetida
+// 🔴 Falla con: el pase que queda no medido aunque la lente que faltaba ya se midió, o que pierde lo de las otras cinco.
+test('T1 Juntar_CompletaElPaseConLaLenteRepetida — medido, con las cinco de antes y la repetida', () => {
+  const k = 'false-positive-edge';
+  const run = corrida(LENTES_DEL_PASE);
+  const parte = { lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE, confirmed: [], hallazgos: 0, hallazgos_sin_veredicto: 0 };
+  const r = juntarRepeticion(pase(run, [k]), parte, { resultado: path.join(run, 'step-05b-adversarial.json'), repo: run, desde: 0 });
+  assert.ok(!r.error, r.error);
+  assert.equal(r.obj.medido, true);
+  assert.equal(r.obj.lentes.length, LENTES_DEL_PASE.length);
+  assert.deepEqual(r.obj.lentes_sin_medir, []);
+  assert.deepEqual(r.obj.repeticion, { lentes: [k] });
+  assert.equal(r.obj.solo_lentes, undefined);
+});
+
+// T2 Juntar_SoloSobreLoMismoCongelado
+// 🔴 Falla con: una lente medida sobre otro árbol (otro sello u otra base) sumada a este pase.
+test('T2 Juntar_SoloSobreLoMismoCongelado — otro sello, otra base o sin solo_lentes: no junta', () => {
+  const k = 'false-positive-edge';
+  const run = corrida(LENTES_DEL_PASE);
+  const parte = { lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE };
+  assert.match(juntarRepeticion(pase(run, [k]), { ...parte, sellos: { '/r': 'c'.repeat(40) } }).error, /otros `sellos`/);
+  assert.match(juntarRepeticion(pase(run, [k]), { ...parte, base_del_pase: { repo: '/r', base: 'd'.repeat(40) } }).error, /misma base/);
+  assert.match(juntarRepeticion(pase(run, [k]), { ...parte, solo_lentes: undefined }).error, /solo_lentes/);
+});
+
+// T3 Juntar_NoRepiteLoMedido
+// 🔴 Falla con: una lente ya medida pagada otra vez, y sin saber cuál de las dos vale.
+test('T3 Juntar_NoRepiteLoMedido — una lente medida no se reemplaza', () => {
+  const run = corrida(LENTES_DEL_PASE);
+  const parte = { lentes: [medida(run, 'determinism-ordering')], solo_lentes: ['determinism-ordering'], sellos: SELLOS, base_del_pase: BASE };
+  assert.match(juntarRepeticion(pase(run, ['false-positive-edge']), parte).error, /ya había medido determinism-ordering/);
+});
+
+// T4 Juntar_LaRepetidaSinConstanciaSigueSinMedir
+// 🔴 Falla con: una lente repetida que dice medida sin su prueba en disco, aceptada al juntar.
+test('T4 Juntar_LaRepetidaSinConstanciaSigueSinMedir — y el pase sigue no medido', () => {
+  const k = 'false-positive-edge';
+  const run = corrida(LENTES_DEL_PASE.filter((x) => x !== k));
+  const parte = { lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE };
+  const r = juntarRepeticion(pase(run, [k]), parte, { resultado: path.join(run, 'step-05b-adversarial.json'), repo: run, desde: 0 });
+  assert.equal(r.obj.medido, false);
+  assert.deepEqual(r.obj.lentes_sin_medir, [k]);
+});
+
+// T5 Cli_Juntar
+// 🔴 Falla con: la orden que no escribe el resultado juntado o que lo escribe con un error.
+test('T5 Cli_Juntar — escribe el resultado y sale 0; con otro sello sale 2 sin escribir', () => {
+  const k = 'false-positive-edge';
+  const run = corrida(LENTES_DEL_PASE);
+  const previo = path.join(run, 'step-05b-adversarial.json');
+  const rep = path.join(run, 'repeticion-del-pase.json');
+  fs.writeFileSync(previo, JSON.stringify(pase(run, [k])));
+  fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE }));
+  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(previo, 'utf8')).medido, true);
+  fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], sellos: { '/r': 'e'.repeat(40) }, base_del_pase: BASE }));
+  const antes = fs.readFileSync(previo, 'utf8');
+  const mal = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run });
+  assert.equal(mal.status, 2);
+  assert.equal(fs.readFileSync(previo, 'utf8'), antes);
+});
+
+// T6 Guion_CorreSoloLasLentesPedidas
+// 🔴 Falla con: un pase repetido que vuelve a lanzar los seis cazadores.
+test('T6 Guion_CorreSoloLasLentesPedidas — un solo pedido de cazador, y el resultado dice cuál', () => {
+  const dir = tmp('adv-repeat-ag-');
+  const args = path.join(dir, 'args.json');
+  fs.writeFileSync(args, JSON.stringify({ repo: '/tmp/x', base: 'abcdef1234567', files: ['a.js'], storyPath: '/tmp/s.md', runDir: path.join(dir, 'run'), solo_lentes: ['determinism-ordering'] }));
+  const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args-file', args, '--agents-dir', path.join(dir, 'ag'), '--out', path.join(dir, 'out.json')], { encoding: 'utf8' });
+  const pedidos = fs.readdirSync(path.join(dir, 'ag')).filter((f) => f.endsWith('.prompt.txt'));
+  assert.deepEqual(pedidos.map((f) => f.replace(/-[0-9a-f]+\.prompt\.txt$/, '')), ['hunt_determinism-ordering'], r.stderr);
+});

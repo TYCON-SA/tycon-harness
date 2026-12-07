@@ -14,7 +14,8 @@
  * coordinadora viva o, sin ella, a la sesión destino de cada uno. Con coordinadora confirmada y viva, lo que la persona
  * tipea en otra sesión se anota para ella (sólo el mensaje de la persona, nunca uno envuelto ni el encargo de una sesión de
  * fondo), y en su turno le llega, con las sesiones que le preguntaron algo a la persona en su pestaña. Cualquier otra
- * sesión no ve nada: sin coordinadora
+ * sesión no ve nada. A la coordinadora viva también le avisa si en su turno anterior le pasó al dueño un comando de firma
+ * por terminal, o si una sesión le mandó uno (lib/terminal-offer.js). Sin coordinadora
  * designada, o en otra sesión, el hook calla. El
  * tope no abre conversaciones; la lista mira la de esta sesión, sólo en una de fondo, para no contar su encargo como la persona.
  * Un error propio nunca frena el turno. Opt-out: TYCON_COORDINATION_NOTICE=0
@@ -82,6 +83,16 @@ function main() {
     notices.push(capNotice({ sessionId, env: process.env }));
     // Codex firma por terminal: no entra a la lista
     if (!event.turn_id) notices.push(listNotice({ sessionId, env: process.env, prompt: event.prompt, transcript: event.transcript_path }));
+    // un comando de firma por terminal que la coordinadora le pasó al dueño, o que una sesión le mandó para él (T-453).
+    // Sólo en la coordinadora viva, y no en Codex, donde la terminal es la vía
+    if (!event.turn_id && event.hook_event_name === 'UserPromptSubmit') {
+      try {
+        const home = process.env.HOME || process.env.USERPROFILE || require('os').homedir();
+        if (require(path.join(__dirname, '..', 'lib', 'signature-list.js')).coordinadoraViva(home) === sessionId) {
+          notices.push(require(path.join(__dirname, '..', 'lib', 'terminal-offer.js')).aviso({ transcript: event.transcript_path, prompt: event.prompt }));
+        }
+      } catch (e) { process.stderr.write(`coordination-notice: no pude mirar los comandos de terminal: ${String((e && e.message) || e).split('\n')[0]}\n`); }
+    }
   }
   const notice = notices.filter(Boolean).join('\n');
   if (notice) process.stdout.write(`<system-reminder>\n${notice}\n</system-reminder>\n`);

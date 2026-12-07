@@ -11,7 +11,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   coordinate               lo mismo, sólo para la sesión designada; a cualquier otra le dice qué falta
  *   signature --kind <tema> --title <qué firma> --cwd <carpeta> -- <comando...>
  *                            deja el archivo que el dueño abre con doble clic para firmar en su terminal; sin carpeta
- *                            de firmas en esta máquina, sólo imprime el comando
+ *                            de firmas en esta máquina, sólo imprime el comando. Sólo para la emergencia y lo que pide
+ *                            la contraseña del Mac: cualquier otro comando lo niega y no escribe nada
  *   signature-done <id>      borra el archivo y su pendiente
  *   owner-next [--after <id>]
  *                            lo corre el agente: da lo que sigue de la lista de firmas (scripts/lib/signature-list.js), un
@@ -40,7 +41,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            novedad, cuando otra sesión queda frenada en un permiso, cuando una frenada se cierra,
  *                            cuando Claude Code cierra una sesión de fondo, o cuando el permiso de una sesión de
  *                            fondo le llega como cuadro (scripts/hooks/permission-relay.js; cada renglón se anuncia una
- *                            vez). Terminar la despierta. Lo que no pide nada (la frenada que siguió, la que ya no
+ *                            vez), o cuando la reserva del turno de tarea pesada vence o se reemplaza; con el turno libre,
+ *                            se lo da a la primera de la fila y lo dice (@T-580). Terminar la despierta. Lo que no pide nada (la frenada que siguió, la que ya no
  *                            espera a la persona) no la despierta: sale con la próxima novedad. Uno por máquina; sin
  *                            coordinadora confirmada, o desde otra sesión, sale enseguida. Sin owner-wait vivo, el
  *                            gancho de permisos no lleva nada
@@ -758,7 +760,7 @@ function status(opts = {}) {
       // portón acotado se la haya borrado: está frenada de verdad, así que no se le pregunta si sigue esperando
       else if (!(runningHeavy && runningHeavy.has(String(sid)))) {
         const held = require('./heavy-turn.js').readWait(home, sid, now, { keep: true });
-        if (held) suiteWaiting.push({ session: nameOf(sid), sid, since: held.at, worked: false });
+        if (held) suiteWaiting.push({ session: nameOf(sid), sid, since: held.at, worked: false, ...(held.what ? { what: label(held.what, 80) } : {}) });
       }
     } catch (e) { problems.push(`la nota de ${nameOf(sid)} (${e.message})`); }
     const st = stalledOf(s, files.get(String(sid)), now);
@@ -865,6 +867,17 @@ function status(opts = {}) {
   // un solo turno de tarea pesada por máquina: lo tiene la ejecución grande o el pase más viejo en vuelo
   const firstPass = [...adversarial].sort((a, b) => Date.parse(a.since) - Date.parse(b.since))[0];
   const heavyTurn = suiteRow ? { kind: 'suite', ...suiteRow } : firstPass ? { kind: 'pass', ...firstPass } : null;
+  // la reserva del turno (vigente o vencida sin soltar) y el último «arrancá» (@T-580): el estado los muestra y owner-wait
+  // avisa la reserva que vence y le da el turno libre a la primera de la fila
+  let turnReserve = null;
+  let turnGrant = null;
+  try {
+    const HT = require('./heavy-turn.js');
+    const rv = HT.lastReserve({ home, now });
+    if (rv) turnReserve = { at: rv.at, what: label(rv.what), sid: rv.sid || null, session: rv.session ? label(rv.session) : null, to: rv.to || null, toSession: rv.toSession ? label(rv.toSession) : null, inForce: rv.inForce, venceAt: rv.venceAt, vencio: rv.vencio };
+    const g = HT.lastGrant({ home, now });
+    if (g) turnGrant = { to: g.to, toSession: nameOf(g.to), at: g.at, inForce: g.inForce, venceAt: g.at + HT.GRANT_MS };
+  } catch (e) { problems.push(`la reserva y el «arrancá» del turno (${e.message})`); }
   // las corridas detenidas con plan firmado se buscan sólo con la fila del portón larga: es lo único que las nombra
   const stopped = suiteWaiting.filter((w) => !w.worked).length >= 2 ? stoppedRuns(home, now, markers, aliveSids, nameOf, problems) : null;
   // una designación anotada después de la confirmada no cuenta hasta que el dueño la confirme (historia 8.314): se dice
@@ -872,12 +885,18 @@ function status(opts = {}) {
   const vigente = designacionVigente({ home });
   if (vigente && vigente.error) problems.push(vigente.error);
   else if (vigente && vigente.pendiente) pendingDesignation = { sesion: vigente.pendiente.sesion, ts: vigente.pendiente.ts };
+  // dos trabajos vivos que declaran el mismo archivo (shared-files.js): un aviso, el orden lo decide la coordinadora
+  let overlaps = [];
+  try {
+    const SF = require(path.join(__dirname, '..', 'lib', 'shared-files.js'));
+    overlaps = SF.overlapLines(SF.collect({ stateDir: stateDir(home), isLive: (x) => aliveSids.has(String(x)), labelOf: nameOf, home }));
+  } catch (e) { problems.push(`los archivos que declara cada trabajo (${e.code || e.message})`); }
   return {
-    now, working, waiting, quiet, agentSilent, busySilent, backgroundStalled, passWaiting, suiteWaiting, outsideWaiting, stopped, cap: r.max_working, storiesCap: r.max_stories_in_cycle, adversarial, stalled, asking,
+    now, overlaps, working, waiting, quiet, agentSilent, busySilent, backgroundStalled, passWaiting, suiteWaiting, outsideWaiting, stopped, cap: r.max_working, storiesCap: r.max_stories_in_cycle, adversarial, stalled, asking,
     // lo que espera revisión, de la foto del arranque: para mostrar, nunca para decidir
     review: RL.leerFoto(stateDir(home), now), reviewCap: r.max_awaiting_review,
     retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts),
-    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, gates,
+    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, gates, turnReserve, turnGrant,
     signatures, plansWaiting: planWaits, pendingDesignation,
     unnamed, problems,
   };
@@ -887,6 +906,27 @@ const ORIGIN = { perfil: 'del perfil del equipo', maquina: 'de esta máquina', e
 const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '?' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 const backgroundStalledLine = (b) => `${b.session} espera una tarea de fondo sin actividad hace ${b.minutes} min`;
+
+// lo que se espera para un pase: el turno va con la reserva, no con el «arrancá» (heavy-turn.js PARA_UN_PASE)
+const PARA_UN_PASE = /\b(pase|adversari\w*|workflow)\b/i;
+const reserveWho = (r) => r.toSession || r.session || 'su sesión';
+// la reserva del turno en una línea: vigente con su vencimiento, o vencida sin soltar con lo que falta (@T-580)
+const reserveText = (r) => (r.inForce
+  ? `«${r.what}» de ${reserveWho(r)}, desde las ${hhmm(r.at)} (vence a las ${hhmm(r.venceAt)})`
+  : `«${r.what}» de ${reserveWho(r)} venció ${r.vencio === 'tiempo' ? `a las ${hhmm(r.venceAt)}` : 'porque su sesión se cerró'} sin soltarse: el turno no se da solo hasta que la sueltes (heavy-turn.js release --reserve) o la renueves`);
+
+/**
+ * La fila del turno, en orden: las que esperan y no trabajaron después de anotarse, sin `sid` (la coordinadora), de la más
+ * vieja a la más nueva; la que dejó vencer su «arrancá» pasa detrás de las demás (@T-580: la usan el aviso y owner-wait).
+ */
+function turnQueue(s, sid, grant) {
+  const queue = (s.suiteWaiting || []).filter((x) => x.sid !== sid && !x.worked).sort((a, b) => a.since - b.since);
+  if (grant && !grant.inForce) {
+    const late = queue.findIndex((x) => x.sid === grant.to);
+    if (late >= 0 && queue.length > 1) queue.push(...queue.splice(late, 1));
+  }
+  return queue;
+}
 
 function statusText(s) {
   const lines = [`Trabajando: ${s.working.length} de ${s.cap.value} (tope ${ORIGIN[s.cap.origin] || s.cap.origin})`];
@@ -899,6 +939,7 @@ function statusText(s) {
   if (s.stalled && s.stalled.length) lines.push(`Trabadas: ${s.stalled.map((x) => `${x.session}: esperando un permiso${x.tool ? ` (${permissionText(x)})` : ''}, hace ${Math.max(0, Math.floor((s.now - x.since) / 60000))} min${x.relay ? `; no te llegó como cuadro: ${x.relay}` : ''}`).join(' · ')}`);
   lines.push(`Esperando: ${s.waiting.length}`);
   for (const w of s.waiting) lines.push(`  · ${w.session} — ${w.why}`);
+  for (const l of s.overlaps || []) lines.push(l);
   if (s.retiredMeasured === false) lines.push(`Sesiones cerradas por Claude Code: no medido (${oneLine(s.retiredWhy).slice(0, 160)})`);
   else if (s.retired && s.retired.length) lines.push(`Cerradas por Claude Code: ${s.retired.map(retiredLine).join(' · ')}`);
   const swap = swapLine(s);
@@ -915,12 +956,16 @@ function statusText(s) {
   // los demás pases anotados en vuelo, si los hay, a continuación: dos a la vez no deberían pasar, y si pasan se ven
   const others = s.adversarial.filter((a) => !(h && h.kind === 'pass' && a.session === h.session && a.since === h.since));
   lines.push(`Turno de tarea pesada: ${holderText}${others.length ? `; además en vuelo: ${others.map(passText).join(' · ')}` : ''}`);
+  const rv = s.turnReserve;
+  if (rv) lines.push(`Reserva del turno: ${reserveText(rv)}`);
+  const g = s.turnGrant;
+  if (g && g.inForce) lines.push(`«Arrancá» vigente: ${g.toSession || label(String(g.to).slice(0, 8))} desde las ${hhmm(g.at)} (vence a las ${hhmm(g.venceAt)})`);
   // al lado de un pase en vuelo, el portón lo dice: la coordinadora ve que van juntos
   const beside = h && h.kind === 'pass' ? `, al lado del pase de ${h.storyId ? `la ${h.storyId}` : 'una sesión sin story'}` : '';
   const gateCount = (g) => (g.suites != null && !String(g.what).startsWith(`${g.suites} suites`) ? `, ${g.suites} suites` : '');
   if (s.gates && s.gates.length) lines.push(`Portón acotado en curso: ${s.gates.map((g) => `${g.session || 'una sesión sin nombre'} (${g.what}${gateCount(g)}${beside}, desde las ${hhmm(g.since)})`).join(' · ')}`);
   if (s.outsideWaiting && s.outsideWaiting.length) lines.push(`Esperan algo de afuera: ${s.outsideWaiting.map((w) => `${w.session} (${w.waitingFor})${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}`).join(' · ')}`);
-  if (s.suiteWaiting && s.suiteWaiting.length) lines.push(`Esperando turno de suite o portón: ${[...s.suiteWaiting].sort((a, b) => a.since - b.since).map((w) => `${w.session} desde las ${hhmm(w.since)}${w.worked ? ' (trabajó después: ¿sigue esperando?)' : ''}`).join(' · ')}`);
+  if (s.suiteWaiting && s.suiteWaiting.length) lines.push(`Esperando turno de suite o portón: ${[...s.suiteWaiting].sort((a, b) => a.since - b.since).map((w) => `${w.session} desde las ${hhmm(w.since)}${w.what && PARA_UN_PASE.test(w.what) ? ` (${w.what})` : ''}${w.worked ? ' (trabajó después: ¿sigue esperando?)' : ''}`).join(' · ')}`);
   lines.push(`De fondo y quietas: ${s.quiet.length ? s.quiet.map((q) => `${q.session} hace ${q.minutes} min`).join(' · ') : 'ninguna'}`);
   if (s.agentSilent && s.agentSilent.length) lines.push(`Esperan a un agente callado: ${s.agentSilent.map(agentSilentLine).join(' · ')}`);
   if (s.busySilent && s.busySilent.length) lines.push(`Trabajando sin novedades: ${s.busySilent.map(busySilentLine).join(' · ')}`);
@@ -1189,6 +1234,9 @@ function readAnnounced(home) {
     waits: obj(a && a.waits), retired: obj(a && a.retired), delegables: obj(a && a.delegables), agents: obj(a && a.agents), permisos: obj(a && a.permisos),
     owner: { leidoAt: Number.isFinite(o.leidoAt) ? o.leidoAt : null, esperas: obj(o.esperas), motivos: obj(o.motivos),
       fallas: Number.isInteger(o.fallas) && o.fallas > 0 ? o.fallas : 0 },
+    // la última reserva del turno vista (@T-580): si ya se avisó que venció, y el último turno libre que no se pudo dar
+    reserva: a && a.reserva && typeof a.reserva === 'object' && Number.isFinite(a.reserva.at) ? a.reserva : null,
+    turnoFallido: a && typeof a.turnoFallido === 'string' ? a.turnoFallido : null,
     // lo que no pidió nada y espera la próxima novedad para salir con ella
     guardadas: Array.isArray(a && a.guardadas) ? a.guardadas.filter((l) => typeof l === 'string').slice(-OWNER_WAIT_KEPT_MAX) : [],
   };
@@ -1511,14 +1559,61 @@ function ownerWaitOnce(opts = {}) {
   const routed = delegatedTurn(opts, a, lines, { home, me, now: at, sessions });
   const asked = permissionTurn(opts, a, lines, { home, now: at, sessions });
   const read = ownerWaitTurn(opts, a, lines, { home, me, stalled: s.stalled.map((x) => x.sid), now: at, quiet });
+  let turno = false;
+  try { turno = heavyTurnTurn(opts, a, lines, { home, me, now: at, s }); } catch (e) { lines.push(`no pude mirar el turno de tarea pesada (${oneLine(e.message)})`); }
   // una que pide algo despierta, aunque venga junto a una que no, y lleva delante las guardadas; si ninguna pide nada,
   // se guardan para la próxima
   const wake = lines.some((l) => !quiet.has(l));
   let out = lines;
   if (wake) { out = [...a.guardadas, ...lines]; a.guardadas = []; } else if (lines.length) a.guardadas = [...a.guardadas, ...lines].slice(-OWNER_WAIT_KEPT_MAX);
   // las guardadas cambian sólo en una vuelta con líneas: sin novedades, el archivo no se reescribe cada 2 s
-  if (lines.length || read || dropped || routed || asked) writeJson(ownerWaitFile(home), a);
+  if (lines.length || read || dropped || routed || asked || turno) writeJson(ownerWaitFile(home), a);
   return { lines: out, wake, stop: false };
+}
+
+/**
+ * El turno de tarea pesada en una vuelta de owner-wait (@T-580): una reserva que vence sin soltarse, o que se reemplaza por
+ * la de otra sesión, se anuncia una vez (a la coordinadora, que le avisa a la sesión dueña: nadie la despierta sola). Con
+ * el turno libre del todo (sin ejecución grande, portón, pase en vuelo, reserva escrita ni «arrancá» vigente), la primera
+ * de la fila lo recibe sola: la reserva si espera un pase, el «arrancá» si espera un portón (heavy-turn.js giveTurn, a
+ * nombre de la coordinadora). Una reserva vencida sin soltar no deja dar el turno: lo reservado puede seguir corriendo.
+ * Devuelve si cambió lo anotado en `a`.
+ */
+function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
+  const HT = require('./heavy-turn.js');
+  const rv = s.turnReserve;
+  const prev = a.reserva;
+  const antes = JSON.stringify(a.reserva || null) + String(a.turnoFallido);
+  // reemplazada por la de otra sesión antes de avisar: la de antes ya no tiene el turno, y nadie se lo dijo
+  if (prev && !prev.avisada && rv && rv.at !== prev.at && (rv.to || null) !== (prev.to || null)) {
+    lines.push(`La reserva del turno para «${prev.what}» (de ${reserveWho(prev)}) se reemplazó por la de «${rv.what}» (de ${reserveWho(rv)}): avisale a ${reserveWho(prev)} que ya no tiene el turno.`);
+  }
+  if (rv && !rv.inForce && !(prev && prev.at === rv.at && prev.avisada)) {
+    lines.push(`La reserva del turno ${reserveText(rv)}. Avisale a ${reserveWho(rv)} que ya no tiene el turno, y soltala o renovala.`);
+  }
+  a.reserva = rv ? { at: rv.at, what: rv.what, session: rv.session, to: rv.to, toSession: rv.toSession, avisada: !rv.inForce } : null;
+  const runs = s.suites || (s.suite ? [s.suite] : []);
+  // un pase de una sesión cerrada o de más de una hora no ocupa el lugar, con el mismo criterio que el portón
+  const pase = (s.adversarial || []).some((x) => !passIsStale(x.since, now));
+  const libre = !runs.length && !(s.gates || []).length && !pase && !rv && !(s.turnGrant && s.turnGrant.inForce);
+  const queue = libre ? turnQueue(s, me, s.turnGrant) : [];
+  if (queue.length) {
+    const first = queue[0];
+    const w = HT.readWait(home, first.sid, now, { keep: true });
+    const env = { ...(opts.env || process.env), CLAUDE_CODE_SESSION_ID: me };
+    const r = HT.giveTurn({ home, env, arnes: opts.arnes, to: first.sid, what: w && w.what, now });
+    const clave = `${first.sid}@${first.since}`;
+    if (r.ok) {
+      a.turnoFallido = null;
+      lines.push(r.como === 'reserva'
+        ? `El turno de tarea pesada quedó libre y se lo reservé a ${first.session}, la primera de la fila (desde las ${hhmm(first.since)}): avisale que lance su pase, sin take, y que al terminar lo suelte (heavy-turn.js release --reserve).`
+        : `El turno de tarea pesada quedó libre y le di el «arrancá» a ${first.session}, la primera de la fila (desde las ${hhmm(first.since)}): avisale que corra; si no lo toma en ${HT.GRANT_MS / 60000} min, vence y sigue la próxima.`);
+    } else if (a.turnoFallido !== clave) {
+      a.turnoFallido = clave;
+      lines.push(`El turno de tarea pesada quedó libre y no pude dárselo a ${first.session}, la primera de la fila (${oneLine(r.message)}): dáselo vos.`);
+    }
+  }
+  return JSON.stringify(a.reserva || null) + String(a.turnoFallido) !== antes;
 }
 
 /**
@@ -1827,6 +1922,31 @@ function noteReplyProblem(home, now, sid, problem) {
  * en una de fondo, para reconocer su encargo. Sin poder leer las sesiones, deja un renglón sin texto que la coordinadora
  * lee en «No pude leer». Devuelve 'anotado' o por qué no; un error de escritura se lanza, y quien llama lo dice sin frenar.
  */
+// un encargo que declara al dueño ausente o prohíbe los cuadros (T-445): ese texto no vence ni se levanta cuando vuelve
+const AWAY_CLAIM = /\b(?:due[ñn]o|persona)\s+(?:est[áa]\s+)?ausente\b|\bausente\s+(?:el\s+)?due[ñn]o\b|\bsin\s+cuadros?\b|\bno\s+(?:abras|abrás|muestres|mostrés|abran|muestren)\s+(?:ning[úu]n\s+)?cuadros?\b|\bdue[ñn]o\s+no\s+est[áa]\b/i;
+
+/**
+ * El aviso para un encargo que declara la ausencia del dueño, o null. No frena: la regla es que la ausencia se mide en
+ * cada máquina (owner-away.js `status`) y no se escribe en un encargo, que no vence ni se levanta cuando el dueño vuelve.
+ */
+function awayClaimNotice(task) {
+  if (!AWAY_CLAIM.test(String(task || ''))) return null;
+  const oa = path.join(__dirname, '..', 'lib', 'owner-away.js');
+  return `Aviso: el encargo dice que el dueño está ausente o que no se abran cuadros. Eso no vale: no vence ni se levanta cuando vuelve. La sesión decide si muestra un cuadro con node "${oa}" status, que mide la marca y los minutos sin que el dueño escriba ni firme en esta máquina.`;
+}
+
+function noteTypedIfPerson(home, now, sid, text, transcript) {
+  try {
+    const kind = (signatureList.sesiones(home).mapa.get(sid) || {}).kind;
+    if (kind === null || kind === undefined) return;
+    if ((kind === 'bg' || kind === 'background') && !signatureList.esDeLaPersona({ prompt: text, kind, transcript })) return;
+    require(path.join(__dirname, '..', 'lib', 'owner-away.js')).noteTyped({ estado: stateDir(home), ahora: now, sesion: sid });
+  } catch (e) {
+    // sin la hora, el silencio se mide desde el mensaje anterior: se dice y el turno sigue
+    process.stderr.write(`coordination: no pude anotar la hora del mensaje de la persona (${e.code || e.message})\n`);
+  }
+}
+
 function recordOwnerReply(opts = {}) {
   const home = opts.home || require('os').homedir();
   const now = opts.now == null ? Date.now() : Number(opts.now);
@@ -1839,6 +1959,9 @@ function recordOwnerReply(opts = {}) {
   if (SEAL.test(text)) return 'tiene la forma de un sello';
   const t = opts.transcript;
   if (!isTranscriptOf(home, t, sid)) return 'sin conversación';
+  // en cualquier sesión, con o sin coordinadora: la hora del último mensaje de la persona en esta máquina, para medir su
+  // silencio (owner-away.js `status`). Nunca el encargo de una sesión de fondo, y sin dato de la sesión, tampoco
+  noteTypedIfPerson(home, now, sid, text, t);
   // la coordinadora antes que las sesiones: sin ella no hace falta leer nada más
   const coord = oa.coordinadoraConfirmada(home);
   if (!coord) return 'sin coordinadora';
@@ -2244,6 +2367,17 @@ function reviewChanged(opts, sid, cuenta, problems) {
   try { writeJson(file, now); } catch (e) { if (at) problems.push(`no pude anotar el aviso de la revisión: ${e.code || e.message}`); }
   return at;
 }
+const overlapNoticeFile = (home, sid) => path.join(coordinationDir(home), `overlap-notice-${sid}.json`);
+/** ¿Cambiaron los choques de archivos desde el último aviso a esta sesión? Lo anota; sin poder leerlo, cuenta como cambio. */
+function overlapsChanged(opts, sid, lines, problems) {
+  if (!sid || !SAFE_SID.test(String(sid))) return true;
+  const file = overlapNoticeFile(opts.home || require('os').homedir(), sid);
+  let prev = null;
+  try { prev = readJson(file, null); } catch (e) { problems.push(`el archivo del aviso de archivos compartidos (${e.message}): lo cuento como no avisado`); }
+  if (prev && JSON.stringify(prev) === JSON.stringify(lines)) return false;
+  try { writeJson(file, lines); } catch (e) { problems.push(`no pude anotar el aviso de archivos compartidos: ${e.code || e.message}`); }
+  return true;
+}
 /** La edad de la foto, en palabras. */
 const edadDeFoto = (ms) => (ms < 90000 ? 'hace un momento' : ms < 5400000 ? `hace ${Math.round(ms / 60000)} min` : `hace ${Math.round(ms / 3600000)} h`);
 
@@ -2271,6 +2405,9 @@ function capNotice(opts = {}) {
     const n = (k) => (c.partes[k] === null ? '?' : c.partes[k]);
     lines.push(`Coordinación: ${c.total} cosas esperan revisión de la persona (tope ${c.tope.value}): ${n('firmas')} firmas, ${n('terminados')} terminados, ${n('carpetas')} carpetas, ${n('pedidos')} pedidos (foto ${edadDeFoto(s.review.edadMs)}). Antes de abrir otra, cerrá o guardá algo.`);
   }
+  // el mismo archivo en dos trabajos vivos: una vez por cada cambio de los choques, no en cada turno
+  // (también se anota cuando no queda ninguno: si el mismo choque vuelve, se avisa de nuevo)
+  if (overlapsChanged(opts, sid, s.overlaps || [], problems) && (s.overlaps || []).length) lines.push(...s.overlaps.map((l) => `Coordinación: ${l}`));
   // el tablero (y la lista liviana) se lee una vez por turno, y sólo si algún renglón lo pide
   let boardCache = null;
   const getBoard = () => boardCache || (boardCache = boardRows(opts.home || require('os').homedir(), opts));
@@ -2306,20 +2443,19 @@ function capNotice(opts = {}) {
   // corriendo no está parada: se dice cuál y quién sigue. Con una ejecución grande corriendo, se dice si entra una segunda
   // (la memoria y el piso); con dos, quién sigue cuando termine una. Quien trabajó después de anotar la espera no está en
   // la fila hasta que confirme que sigue esperando.
-  const queue = s.suiteWaiting.filter((x) => x.sid !== sid && !x.worked).sort((a, b) => a.since - b.since);
   const runs = s.suites || (s.suite ? [s.suite] : []);
   // el «arrancá» es el comando que deja tomar el turno (heavy-turn.js grant): uno vigente no se vuelve a pedir, y la
   // sesión que dejó vencer el suyo pasa detrás de las demás
   let grant = null;
   try { grant = require('./heavy-turn.js').lastGrant({ home: opts.home || require('os').homedir(), now: opts.now == null ? Date.now() : Number(opts.now) }); } catch (e) { problems.push(`el «arrancá» dado (${e.message})`); }
-  if (grant && !grant.inForce) {
-    const late = queue.findIndex((x) => x.sid === grant.to);
-    if (late >= 0 && queue.length > 1) queue.push(...queue.splice(late, 1));
-  }
+  const queue = turnQueue(s, sid, grant);
+  // la reserva que venció sin soltarse frena el turno hasta que la coordinadora decida (@T-580)
+  if (s.turnReserve && !s.turnReserve.inForce) lines.push(`Coordinación: la reserva del turno ${reserveText(s.turnReserve)}; avisale a ${reserveWho(s.turnReserve)} que ya no lo tiene.`);
   const given = grant && grant.inForce ? (s.suiteWaiting.find((x) => x.sid === grant.to) || { session: label(String(grant.to).slice(0, 8)) }) : null;
   const arranca = (w) => (given
     ? `ya le diste el «arrancá» a ${given.session} a las ${hhmm(grant.at)}: si no lo toma en 10 min, vence y sigue la próxima`
-    : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
+    : w.what && PARA_UN_PASE.test(w.what) ? `reservale el turno a ${w.session} para su pase: heavy-turn.js reserve --for "${w.what}" --to ${w.sid}`
+      : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
   if (queue.length && !runs.length) {
     lines.push(s.gates.length
       ? `Coordinación: corre ${s.gates.map(gateText).join(' y ')} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.`
@@ -2392,7 +2528,10 @@ function launchRefresh(launcher, problems = []) {
  * Las historias listas sin sesión del proyecto de la coordinadora, de la prioridad más urgente a la menos y por número:
  * `[{ key: 'story:<id>', kind: 'story', id, titulo, prioridad }]`. Salen de la lectura de proyectos (project-stories.js), y
  * cuentan sólo las `ready-for-dev` de los proyectos cuyo `repos` trae el remoto de la carpeta de la coordinadora, leídos de
- * la rama principal (no `deTuCopia`), sin `pausa` de hoy o futura, sin `pendientes`, sin corrida en esta máquina, y que
+ * la rama principal (no `deTuCopia`), sin `pausa` de hoy o futura, sin `pendientes`, sin `enMain` (su trabajo ya entró a
+ * main aunque la ficha siga lista: project-stories.js `workInMain`, T-577), sin corrida en esta máquina, sin
+ * corrida en curso ni cerrada hace menos de 14 días en otra máquina (el espejo del buzón: una cerrada que sigue lista en
+ * main está en review, y ése es el visto bueno del dueño; T-501), y que
  * ninguna fila del tablero sin `hecho` nombre, salvo una `sin-empezar` libre. Las corridas detenidas no entran (las sigue
  * nombrando el aviso de la fila larga del portón). Ante la duda, nada cuenta: una lectura ausente, vencida o sin `repos`,
  * una carpeta sin remoto, un tablero que existe y no se lee o una corrida que no se lee dejan la lista vacía, y lo que no
@@ -2420,6 +2559,9 @@ function readyStories({ home, now, cwd, launcher, problems }) {
   const runs = PS.runsOfThisMachine({ stateDir: sdir, now, problems });
   // una corrida que no se lee puede ser la de cualquiera de estas historias: ante la duda, ninguna cuenta
   if (problems.length > before) return [];
+  // las de las otras máquinas, del espejo del buzón (T-501): lo que no se pudo leer se dice en el aviso y no vacía la
+  // lista; la fila del tablero a mano sigue sacando la historia
+  const elsewhere = PS.runsOfTheMailbox({ stateDir: sdir, now, problems });
   const today = localDate(now);
   const out = [];
   // un mismo remoto arma una fila por cada lugar de historias del repo: se recorren todas
@@ -2429,7 +2571,9 @@ function readyStories({ home, now, cwd, launcher, problems }) {
       if (!st || st.estado !== PS.READY) continue;
       if (st.pausa && String(st.pausa) >= today) continue;
       if (Array.isArray(st.pendientes) && st.pendientes.length) continue;
-      if (PS.runOf(st, runs)) continue;
+      // su trabajo ya entró a main aunque la ficha siga lista: no se ofrece (T-577)
+      if (st.enMain) continue;
+      if (PS.runOf(st, runs) || PS.runOf(st, elsewhere)) continue;
       const id = String(st.id);
       if (taken.has(id)) continue;
       out.push({ key: `story:${id}`, kind: 'story', id, titulo: st.titulo || st.archivo || null, prioridad: st.prioridad || null });
@@ -2715,13 +2859,55 @@ function listNotice(opts = {}) {
   return `${dice}${noLeido} Si este mensaje lo escribió la persona y no un programa, contestale primero lo que escribió; después pasáselas de a una, sin firmar nada vos: node "${__filename}" owner-next, y mostrá el cuadro que da, sin cambiarle una letra.`;
 }
 
+// lo que se le pasa a un shell entre comillas simples, sin que nada adentro se expanda
+const shellQuote = (x) => `'${String(x).replace(/'/g, "'\\''")}'`;
+
+/** El nombre corto de esta máquina, sin el dominio: el que nombra el aviso al dueño. */
+function machineName() {
+  const h = String(require('os').hostname() || '').replace(/\.(local|lan|home)$/i, '').split('.')[0];
+  return h.replace(/[^\p{L}\p{N} ._()-]/gu, '').slice(0, 40) || 'esta máquina';
+}
+
+/**
+ * ¿La sesión `sid` tiene el control remoto encendido? `true`/`false`, o `null` sin saberlo (owner-approvals.js
+ * `controlRemotoDelProceso`): sólo cambia cómo dice la línea al dueño dónde contestar.
+ */
+function remoteControlOf(home, sid) {
+  try {
+    const x = signatureList.sesiones(home).mapa.get(sid);
+    if (!x) return null;
+    const r = require('../lib/owner-approvals.js').controlRemotoDelProceso(home, x.pid, sid);
+    return typeof r === 'boolean' ? r : null;
+  } catch (_) { return null; }
+}
+
+/**
+ * La línea que le llega al dueño ausente cuando un renglón lo espera (T-453, paso 3): en qué coordinadora espera el cuadro
+ * y qué se decide, en una frase. Nunca un comando ni la pregunta del cuadro: la firma no viaja entre máquinas, la contesta
+ * el dueño en esa máquina o por control remoto. `aus`: `{ maquina, remoto }` (`remoto` false: la coordinadora no tiene el
+ * control remoto encendido).
+ */
+function awayNoticeLine(r, aus = {}) {
+  const maquina = aus.maquina || machineName();
+  let que;
+  if (r.tipo === 'permiso') que = `un permiso que pidió ${r.nombre}`;
+  else {
+    const s = r.firma ? require('../lib/signatures.js').SIGNATURES.find((x) => x.id === r.firma) : null;
+    que = s && s.approves ? `${s.approves}, para ${r.nombre}` : `una firma que pidió ${r.nombre}`;
+  }
+  const donde = aus.remoto === false ? 'Contestalo en esa máquina: su coordinadora no tiene el control remoto encendido.' : 'Contestalo en esa máquina o por control remoto.';
+  return `Tenés un cuadro esperando en la coordinadora de ${maquina}: ${que}. ${donde}`;
+}
+
 /**
  * Lo que imprime `owner-next`: lo que hay que hacer con ese renglón, para el agente. `nota` es lo de «Tu firma» de la
- * oficina (`ownerWaitsNote`), que va debajo del texto o en su lugar. `marca` es la marca de ausente vigente
- * (lib/owner-away.js): con ella, una firma o un permiso no arman el cuadro, que dejaría la sesión esperando a quien no
- * está; se le avisa al dueño por los canales de los avisos y se espera a que escriba. El renglón queda igual.
+ * oficina (`ownerWaitsNote`), que va debajo del texto o en su lugar. `ausencia` es lo que midió owner-away.js `status`
+ * (`{ away, reason, maquina, remoto }`; la forma vieja, la marca `{ setAt }`, también vale): con el dueño ausente, una
+ * firma o un permiso no arman el cuadro, que dejaría la sesión esperando a quien no está; se le avisa al dueño con una
+ * línea por los canales de los avisos y se espera a que escriba. El renglón queda igual.
  */
-function ownerNextText(r, sesion, nota = null, marca = null, avisos = 'signatures') {
+function ownerNextText(r, sesion, nota = null, ausencia = null, avisos = 'signatures') {
+  const marca = ausencia && (ausencia.away === true || (ausencia.away === undefined && ausencia.setAt)) ? ausencia : null;
   const lines = [];
   for (const p of r.problemas) lines.push(`Aviso: ${p}.`);
   for (const f of r.faltaRepetir) lines.push(f.destino === sesion ? `${f.id} ya está aprobado y es de esta sesión: repetí el comando, si todavía no lo hiciste.` : `${f.id} ya está aprobado y falta que su sesión repita el comando. Si todavía no se lo mandaste, mandale este mensaje a ${f.nombre}; si ya se lo mandaste, no se lo repitas:`, f.aviso, '');
@@ -2736,10 +2922,12 @@ function ownerNextText(r, sesion, nota = null, marca = null, avisos = 'signature
   }
   if ((r.tipo === 'firma' || r.tipo === 'permiso') && marca) {
     const notify = path.join(__dirname, '..', 'lib', 'notify.js');
-    lines.push(`Renglón ${r.id}. El dueño está ausente (marca de ausente desde ${marca.setAt}): no muestres el cuadro de opciones, que dejaría esta sesión esperando a alguien que no está.`);
-    // qué le llega al dueño ausente lo elige la organización (coordination.away_notify); de fábrica, un aviso por firma
+    const motivo = marca.reason || `marca de ausente desde ${marca.setAt}`;
+    lines.push(`Renglón ${r.id}. El dueño está ausente (${motivo}): no muestres el cuadro de opciones, que dejaría esta sesión esperando a alguien que no está.`);
+    // qué le llega al dueño ausente lo elige la organización (coordination.away_notify); de fábrica, un aviso por firma.
+    // La línea no lleva el comando ni la pregunta: la firma se da acá, en el cuadro, cuando el dueño vuelve o por control remoto
     if (avisos === 'broken-only' || avisos === 'never') lines.push(`No le avises: el perfil dice coordination.away_notify: ${avisos}, y una firma que espera no es algo roto. La encuentra en su lista cuando vuelva.`);
-    else lines.push(`Avisale por los canales de los avisos del equipo, en una línea, que tiene ${r.tipo === 'firma' ? 'una firma' : 'un permiso'} esperando: «${r.pregunta}». El comando: node "${notify}" --side session -- "<el aviso>".`);
+    else lines.push(`Avisale por los canales de los avisos del equipo que tiene ${r.tipo === 'firma' ? 'una firma' : 'un permiso'} esperando, con esta línea, sin cambiarle una letra y sin agregarle un comando ni la pregunta: node "${notify}" --side session -- ${shellQuote(awayNoticeLine(r, marca))}`);
     lines.push(`Después esperá a que escriba, y seguí con lo demás mientras tanto. El renglón queda en la lista, sin cambios: cuando vuelva, owner-next le arma el cuadro. Lo que sigue en la lista: owner-next --after ${r.id}.`);
     return [...lines, ...saltados].join('\n');
   }
@@ -2869,6 +3057,11 @@ function signature(opts = {}) {
   if (!command.length) return { wrote: false, file: null, id: null, message: 'falta el comando de la firma, después de --' };
   // Un salto de línea parte el renglón del comando: en un .cmd lo que sigue se ejecuta solo.
   if ([cwd, ...command].some((s) => /[\r\n\0]/.test(s))) return { wrote: false, file: null, id: null, message: 'la carpeta o el comando de la firma traen un salto de línea: no escribí el archivo' };
+  // Por la terminal van sólo la emergencia y lo que pide la contraseña del Mac (T-453, T-466): lo demás tiene su cuadro
+  // en la sesión que lo pidió, y un archivo para el doble clic le volvía a dar al dueño un comando de terminal.
+  if (!require('../lib/terminal-offer.js').vaPorLaTerminal(command.join(' '))) {
+    return { wrote: false, file: null, id: null, message: `«${oneLine(title)}» no va por la terminal: por ahí van sólo la emergencia y lo que pide la contraseña del Mac (sudo). Esta firma va por su cuadro, en la sesión que la pidió (owner-next), o por delegación. No escribí nada.` };
+  }
   const printed = `cd ${shQuote(cwd)} && ${command.map(shQuote).join(' ')}`;
   const r = recipe({ home, arnes: opts.arnes, env });
   const folder = r.owner_folder.value;
@@ -3154,12 +3347,11 @@ function questionRelay({ home, sesion, a, pregunta, ahora = Date.now(), minutos 
 }
 
 /**
- * Las líneas del aviso de cada turno de la coordinadora `sid`: las preguntas que le mandó el freno y siguen esperándola,
- * y las que se le pasaron a la persona porque no las resolvió a tiempo (durante una hora).
+ * Las líneas del aviso de cada turno de la coordinadora `sid`: las preguntas que le mandó el freno, durante una hora.
+ * Ninguna se le pasa a la persona en la pestaña de la sesión (T-463).
  */
 function questionRelayLines(opts, sid, now = Date.now()) {
   const home = opts.home || require('os').homedir();
-  const minutos = opts.relayMinutes || relayMinutes();
   const porPregunta = new Map();
   for (const r of questionRelays(home)) {
     if (r.a !== sid) continue;
@@ -3172,15 +3364,11 @@ function questionRelayLines(opts, sid, now = Date.now()) {
   const nombres = signatureList.sesiones(home).mapa;
   const quienEs = (s) => (nombres.get(s) && nombres.get(s).name ? `${nombres.get(s).name} (${s})` : s);
   const out = [];
+  // la pregunta no vuelve a la pestaña de la sesión (T-463): sale en el aviso durante una hora, la resuelva o no ella
   for (const x of porPregunta.values()) {
-    if (!Number.isFinite(x.desde)) continue;
-    if (Number.isFinite(x.paso)) {
-      if (now - x.paso < RELAY_SEEN_MS) out.push(`Coordinación: ${quienEs(x.sesion)} te mandó una pregunta a las ${hhmm(x.desde)}, no la resolviste en ${minutos} min, y a las ${hhmm(x.paso)} se la hizo directo a la persona.`);
-      continue;
-    }
-    if (now - x.desde >= minutos * 60000) continue;
-    const quedan = Math.max(1, Math.ceil(minutos - (now - x.desde) / 60000));
-    out.push(`Coordinación: ${quienEs(x.sesion)} quiso preguntarle algo a la persona a las ${hhmm(x.desde)} y el freno se lo mandó a vos: buscalo en tus mensajes (SendMessage) y contestale o mostráselo a la persona. Si no, en ${quedan} min la pregunta le llega a la persona sin vos.`);
+    if (!Number.isFinite(x.desde) || now - x.desde >= RELAY_SEEN_MS) continue;
+    const hace = Math.max(0, Math.floor((now - x.desde) / 60000));
+    out.push(`Coordinación: ${quienEs(x.sesion)} quiso preguntarle algo a la persona a las ${hhmm(x.desde)} y el freno te la mandó a vos; si sigue sin resolver (hace ${hace} min), buscala en tus mensajes (SendMessage) y contestale o mostrásela a la persona en tu pestaña. En la pestaña de la sesión no se le muestra.`);
   }
   return out;
 }
@@ -3410,7 +3598,11 @@ function openNow(opts) {
   if (s.atCap) return no(`Ya hay ${s.working.length} trabajando y el tope es ${s.cap.value} (${ORIGIN[s.cap.origin] || s.cap.origin}): no la abrí, espera su turno.`);
   const rev = reviewVerdict(s, { home, donde: 'open' });
   if (rev.niega) return no(rev.niega);
-  const conNota = (r) => (rev.nota ? { ...r, message: `${r.message} ${rev.nota}` } : r);
+  const reclamo = awayClaimNotice(task);
+  const conNota = (r) => {
+    const extra = [rev.nota, reclamo].filter(Boolean).join(' ');
+    return extra ? { ...r, message: `${r.message} ${extra}` } : r;
+  };
   if (cwd && opts.repo) return no('Va o la carpeta o el repo, no los dos: no la abrí.');
   if (opts.slot && !opts.repo) return no('--slot va con --repo (toma un puesto de ese repo): no la abrí.');
   // La sesión nueva arranca en el modo de la que la abre: en otro modo se traba en permisos que nadie ve y no recibe
@@ -3432,7 +3624,7 @@ function openNow(opts) {
       if (!u.ok) return no(u.message);
       ({ slot, copy } = u);
     } else if (opts.slot) {
-      const tk = workSlots.take({ home, env, arnes: opts.arnes, repo: opts.repo, branch });
+      const tk = workSlots.take({ home, env, arnes: opts.arnes, repo: opts.repo, branch, owner: { name } });
       if (!tk.ok) return no(`${tk.message.replace(/\.$/, '')}; no la abrí.`);
       slot = tk;
     } else {
@@ -3441,7 +3633,7 @@ function openNow(opts) {
       const tc = workSlots.trustCheck({ home, env });
       const ocupadas = new Set(live.filter((x) => x.cwd).map((x) => realDir(x.cwd)));
       const trusted = tc.trusted ? (p) => tc.trusted(p) && !ocupadas.has(realDir(p)) : null;
-      const tk = trusted ? workSlots.take({ home, env, arnes: opts.arnes, repo: opts.repo, branch, trusted }) : null;
+      const tk = trusted ? workSlots.take({ home, env, arnes: opts.arnes, repo: opts.repo, branch, trusted, owner: { name } }) : null;
       if (tk && tk.ok) {
         slot = tk;
         preferred = true;
@@ -3460,7 +3652,7 @@ function openNow(opts) {
   const fail = (message) => {
     if (opts.reuse) return no(`${message} La ${slot ? 'carpeta del puesto' : 'copia'} ${where} queda como estaba.`);
     if (slot) {
-      workSlots.release({ home, env, slot: slot.path });
+      workSlots.release({ home, env, slot: slot.path, owner: { name } });
       if (slot.created) spawnSync('git', ['-C', slot.path, 'branch', '-d', slot.branch], { encoding: 'utf8', windowsHide: true });
     }
     // con una copia, el mensaje dice si se pudo borrar: nunca «la borré» sin haberlo comprobado
@@ -3632,6 +3824,53 @@ function uncommittedFiles(top, salida, startedAt) {
   return { own: [...own, ...before.filter((r) => movidos.has(r))], before: before.filter((r) => !movidos.has(r)) };
 }
 
+// De quién es el puesto, según lo que anota work-slots.js al tomarlo y al soltarlo: una toma de otra sesión le quita el
+// puesto a la que cierra hasta la suelta siguiente, aunque la otra haya arrancado en otra carpeta. `ahora` es
+// 'otra' o 'suya' por la última toma o suelta anotada, y `deOtra(rama, ms)` dice si una rama de la que alguien se fue en
+// el puesto es de otra. Una toma sin sesión ni nombre no dice de quién es. null si no hay nada anotado del puesto, o no
+// se pudo leer.
+function slotTurns(home, slotPath, self) {
+  const { entries, problem } = workSlots.slotLog(home, slotPath);
+  if (problem || !entries.length || !self) return null;
+  const suya = (e) => Boolean((e.session && e.session === self.sid) || (!e.session && e.name && self.name && listedName(e.name) === self.name));
+  const otra = (e) => e.action === 'take' && Boolean(e.session || e.name) && !suya(e);
+  const quien = (e) => (otra(e) ? 'otra' : e.action === 'take' && suya(e) ? 'suya' : null);
+  const ultima = entries[entries.length - 1];
+  // la toma y la suelta se anotan después de cambiar de rama, y el registro de git trunca al segundo: un movimiento es de
+  // quien tenía el puesto según lo anotado antes de ese segundo, así la suelta de otra todavía es suya
+  const otraEn = (ms) => {
+    let e = null;
+    for (const x of entries) if (x.at < ms) e = x; else break;
+    return Boolean(e && otra(e));
+  };
+  // una rama anotada en una toma dice de quién es sin mirar la hora: si otra la toma y la suelta en el mismo segundo,
+  // la hora no las separa. Una rama que tomó ella es suya aunque también la haya tomado otra
+  const tomadas = (f) => new Set(entries.filter((e) => e.action === 'take' && e.branch && f(e)).map((e) => e.branch));
+  const suyas = tomadas(suya);
+  const deOtras = tomadas(otra);
+  const deOtra = (rama, ms) => !suyas.has(rama) && (deOtras.has(rama) || otraEn(ms));
+  return { ahora: quien(ultima), nombre: ultima.name || null, deOtra };
+}
+
+// Los puestos que la sesión tomó, según lo anotado al tomarlos: `[{ slot, desde, ramas }]`, con `desde` la hora de su
+// primera toma ahí y `ramas` las que tomó en ese puesto. Una sesión toma puestos desde su carpeta de arranque, y lo que dejó en ellos también es suyo. Sólo cuentan
+// las tomas desde que arrancó: un nombre se repite de un día a otro. El margen es para la toma de `open`, que la
+// coordinadora hace antes de lanzarla. `{ problem }` si lo anotado no se pudo leer.
+const TAKE_BEFORE_START_MS = 15 * 60000;
+function slotsTaken(home, self, startedAt) {
+  const { entries, problem } = workSlots.slotLog(home, null);
+  if (problem) return { problem };
+  const desde = new Map();
+  for (const e of entries) {
+    const suya = (e.session && e.session === self.sid) || (!e.session && e.name && self.name && listedName(e.name) === self.name);
+    const despues = !Number.isFinite(startedAt) || e.at >= startedAt - TAKE_BEFORE_START_MS;
+    if (e.action !== 'take' || !suya || !despues) continue;
+    if (!desde.has(e.slot)) desde.set(e.slot, { at: e.at, ramas: new Set() });
+    if (e.branch) desde.get(e.slot).ramas.add(e.branch);
+  }
+  return { slots: [...desde].map(([slot, d]) => ({ slot, desde: d.at, ramas: d.ramas })) };
+}
+
 // Lo que le falta a la carpeta de una sesión para cerrarla: `{ missing, unknown, before }`, con `before` cuántos archivos
 // sin commitear ya estaban antes de que arrancara. Lo que no se pudo mirar va a `unknown`: «no sé» nunca es «está limpia».
 // Un puesto fijo se suelta, no se borra (work-slots.js).
@@ -3658,12 +3897,16 @@ function folderGaps(dir, opts) {
   // cambios, la rama, el puesto tomado) es de la otra, y lo suyo son las ramas que dejó ahí antes de que la otra llegara.
   // Sin el registro que diga que lo soltó, o con la rama de ahora entre las suyas, se mira todo como siempre.
   const solto = slot && opts.heir && Number.isFinite(opts.startedAt) ? soltoElPuesto(dir, opts.startedAt, opts.heir.startedAt) : null;
-  const heredado = Boolean(solto && solto.solto && !(onBranch && solto.propias.has(branch.out)));
+  // lo anotado al tomar y soltar el puesto manda sobre lo que se deduce del registro de git: dice quién lo tomó aunque no
+  // haya arrancado ahí
+  const turnos = slot ? slotTurns(opts.home, slot.path, opts.self) : null;
+  const porRegistro = Boolean(solto && solto.solto && !(onBranch && solto.propias.has(branch.out)));
+  const heredado = turnos && turnos.ahora ? turnos.ahora === 'otra' : porRegistro;
   // con otra sesión viva en el puesto y sin una suelta en el registro, lo de ahora puede ser de cualquiera de las dos: no
   // cierra, y lo dice como «no sé», nombrando a la otra, en vez de cargárselo a la que cierra como faltante suyo. Con una
   // suelta y la rama de ahora entre las suyas, o una suelta seguida de su propio movimiento antes de que arrancara la
   // otra, el registro sí lo dice: es suyo, y se mira todo como siempre
-  const compartido = Boolean(slot && opts.heir && !(solto && (solto.solto || solto.volvio)));
+  const compartido = Boolean(slot && opts.heir && !(turnos && turnos.ahora) && !(solto && (solto.solto || solto.volvio)));
   const own = compartido ? [] : missing;
   const done = () => {
     if (own.length && own !== missing) unknown.push(`no puedo separar lo suyo de lo de ${opts.heir.name || 'la otra sesión'}, que también está en el puesto, y el registro no muestra que lo soltara: ${own.join('; ')}`);
@@ -3720,9 +3963,15 @@ function folderGaps(dir, opts) {
   const left = new Set();
   for (const l of lines) {
     const m = /^HEAD@\{(\d+)\} checkout: moving from (\S+) to /.exec(l);
-    // en un puesto heredado, sólo hasta que llegó la otra sesión: lo de después es suyo
-    if (m && Number(m[1]) * 1000 >= opts.startedAt && !(heredado && Number(m[1]) * 1000 >= solto.llegada)) left.add(m[2]);
+    // en un puesto heredado, sólo hasta que llegó la otra sesión: lo de después es suyo. Con lo anotado, nada de lo que
+    // pasó mientras el puesto lo tenía otra
+    const ms = Number(m && m[1]) * 1000;
+    const deOtra = turnos ? turnos.deOtra(m && m[2], ms) : (porRegistro && ms >= solto.llegada);
+    if (m && ms >= opts.startedAt && !deOtra) left.add(m[2]);
   }
+  // las ramas que anotó al tomar el puesto son suyas sin mirar la hora: el registro de git trunca al segundo, y una toma
+  // y una suelta en el mismo segundo dejan su movimiento antes de la hora de la toma
+  for (const b of opts.ramasSuyas || []) left.add(b);
   for (const b of left) {
     if (b === branch.out && !heredado) continue;
     // el código 1 es «ya no existe»; otro es que no se pudo mirar
@@ -3874,19 +4123,31 @@ function close(opts = {}) {
   const unknown = [];
   // sólo una quieta: `shell` es un comando corriendo, y un estado que no se conoce tampoco es estar quieta
   if (s.alive && s.status !== 'idle') missing.push(`está trabajando (${oneLine(s.status) || 'sin estado'})`);
-  // la sesión viva que arrancó después en su misma carpeta: si la carpeta es un puesto fijo, lo heredó. Sin una así, la
-  // que arrancó antes y está ahí ahora: puede haber llegado al puesto después de la suelta (lo dice el registro)
+  // la primera sesión que arrancó después en su misma carpeta, viva o ya terminada: si la carpeta es un puesto fijo, lo
+  // heredó, y desde que llegó nada de ahí es de la que cierra, aunque después haya pasado a una tercera (T-541). Sin una
+  // así, la viva que arrancó antes y está ahí ahora: puede haber llegado al puesto después de la suelta (lo dice el registro)
   const real = realDir;
-  const others = s.cwd && Number.isFinite(s.startedAt)
-    ? [...sessions.entries()].filter(([o, x]) => o !== sid && x.alive && x.cwd && Number.isFinite(x.startedAt) && real(x.cwd) === real(s.cwd)).map(([, x]) => x)
+  const sameDir = s.cwd && Number.isFinite(s.startedAt)
+    ? [...sessions.entries()].filter(([o, x]) => o !== sid && x.cwd && Number.isFinite(x.startedAt) && real(x.cwd) === real(s.cwd)).map(([, x]) => x)
     : [];
-  const heir = others.filter((x) => x.startedAt > s.startedAt).sort((a, b) => a.startedAt - b.startedAt)[0]
-    || others.sort((a, b) => b.startedAt - a.startedAt)[0] || null;
-  let folder = s.cwd ? folderGaps(s.cwd, { home, env, arnes: opts.arnes, startedAt: s.startedAt, heir }) : { missing: [], unknown: ['no anotó su carpeta: no puedo mirarla'] };
+  const heir = sameDir.filter((x) => x.startedAt > s.startedAt).sort((a, b) => a.startedAt - b.startedAt)[0]
+    || sameDir.filter((x) => x.alive).sort((a, b) => b.startedAt - a.startedAt)[0] || null;
+  let folder = s.cwd ? folderGaps(s.cwd, { home, env, arnes: opts.arnes, startedAt: s.startedAt, heir, self: { sid, name: s.name } }) : { missing: [], unknown: ['no anotó su carpeta: no puedo mirarla'] };
   // una sesión que ya no corre y cuya carpeta se borró no tiene nada que dejar ahí: se cierra igual, y se dice
   const sinCarpeta = folder.gone && !s.alive;
   if (sinCarpeta) folder = { missing: [], unknown: [] };
   const nota = sinCarpeta ? ` Su carpeta ${s.cwd} ya no estaba: no pude mirar si dejó commits sin empujar en su rama.` : '';
+  // los puestos que tomó lejos de su carpeta de arranque se miran igual, desde que los tomó: lo de antes no es suyo, y lo
+  // de otra que llegó después lo separa lo anotado. Un puesto que ya no está no tiene nada que dejar
+  const tomados = slotsTaken(home, { sid, name: s.name }, s.startedAt);
+  if (tomados.problem) folder.unknown.push(`no pude leer qué puestos tomó (${tomados.problem})`);
+  for (const t of tomados.slots || []) {
+    if (s.cwd && real(t.slot) === real(s.cwd)) continue;
+    const g = folderGaps(t.slot, { home, env, arnes: opts.arnes, startedAt: t.desde, heir: null, self: { sid, name: s.name }, ramasSuyas: t.ramas });
+    if (g.gone) continue;
+    folder.missing.push(...g.missing);
+    folder.unknown.push(...g.unknown);
+  }
   const run = runGaps(sid, home);
   missing.push(...folder.missing, ...run.missing);
   unknown.push(...folder.unknown, ...run.unknown);
@@ -4226,6 +4487,13 @@ function main(argv) {
     process.stdout.write(f.json ? `${JSON.stringify(s, null, 2)}\n` : `${statusText(s)}\n`);
     return 0;
   }
+  if (cmd === 'peek') {
+    // T-526: en qué está una sesión, sin escribirle (scripts/lib/session-peek.js)
+    const P = require(path.join(__dirname, '..', 'lib', 'session-peek.js'));
+    const r = P.peek({ home: require('os').homedir(), query: f.rest.join(' ') });
+    process.stdout.write(f.json ? `${JSON.stringify(r, null, 2)}\n` : `${P.peekText(r)}\n`);
+    return r.problem ? 1 : 0;
+  }
   if (cmd === 'coordinate') {
     const r = coordinate(base);
     process.stdout.write(`${r.text}\n`);
@@ -4262,13 +4530,15 @@ function main(argv) {
       try { planes = ownerNextPlans({ home, sesion }); } catch (e) { planes = [`No pude mirar los planes que esperan su aprobación (${e.code || e.message}).`]; }
       const sinRenglon = OWNER_NOTE_TYPES.has(r.tipo);
       if (planes.length && sinRenglon) nota = { reemplaza: nota ? nota.reemplaza : (r.tipo === 'nada' && r.texto === NOTHING_FOR_OWNER), lineas: [...(nota ? nota.lineas : []), ...planes] };
-      // la marca de ausente, con la misma lectura que el resto: sin poder leerla, el dueño cuenta como presente y se dice
+      // la ausencia medida en esta máquina (la marca o el silencio), nunca la que diga un encargo: sin poder leerla, el
+      // dueño cuenta como presente y se dice
       let marca = null;
       try {
-        const g = require(path.join(__dirname, '..', 'lib', 'owner-away.js')).get({ estado: stateDir(home) });
-        marca = g.mark;
-        if (g.problem) r.problemas = [...(r.problemas || []), `la marca de ausente (${g.problem}): cuento al dueño como presente`];
-      } catch (e) { r.problemas = [...(r.problemas || []), `la marca de ausente (${e.code || e.message}): cuento al dueño como presente`]; }
+        const OA = require(path.join(__dirname, '..', 'lib', 'owner-away.js'));
+        const st = OA.status({ estado: stateDir(home), minutes: OA.minutosDeLaPolitica() });
+        if (st.problem) r.problemas = [...(r.problemas || []), `la ausencia del dueño (${st.problem}): cuento al dueño como presente`];
+        if (st.away) marca = { ...st, ...(st.mark ? { setAt: st.mark.setAt } : {}), maquina: machineName(), remoto: remoteControlOf(home, sesion) };
+      } catch (e) { r.problemas = [...(r.problemas || []), `la ausencia del dueño (${e.code || e.message}): cuento al dueño como presente`]; }
       // qué le llega al dueño ausente (coordination.away_notify); sin poder leerlo, lo de fábrica
       let avisos = 'signatures';
       try { avisos = recipe({ home, env: process.env }).away_notify.value || 'signatures'; } catch { /* lo de fábrica */ }
@@ -4345,6 +4615,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };

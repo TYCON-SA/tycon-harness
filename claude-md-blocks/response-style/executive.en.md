@@ -56,7 +56,7 @@ answer** —the pipeline run dir, the session scratchpad, a `.md` in the repo if
 an Artifact if it is visual— and the chat gets conclusion + path. Without a destination, the dump
 always wins; hence the order. Applies to: advisor reports · subagent results (relaying is
 summarizing, not transcribing) · raw output of scripts, tests or linters · lists of touched files ·
-tables of more than ~8 rows · transcripts. **Never paste what already lives in a file.**
+tables of more than ~8 rows · transcripts. **Never paste what already lives in a file** (`response-style-meter.js` measures the length).
 
 ## Progress notices
 

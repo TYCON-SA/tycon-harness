@@ -2440,15 +2440,7 @@ function cmdInstall(ctx) {
  * se pudo leer todo, sale entero y dice que no se pudo confirmar. Sin ese tramo, el aviso tal cual. No escribe nada.
  */
 function pendingNotice(ctx, notice) {
-  if (!notice) return null;
-  const SN = mod('snapshot');
-  if (!String(notice).split(' · ').some((part) => part.startsWith(SN.CUT_NOTICE_PREFIX))) return notice;
-  const problems = [];
-  let open = false;
-  try { open = Boolean(SN.openCopyNotice(SN.list(ctx.home, { problems }), { cmd: 'harness.js' })); } catch (e) { problems.push(e.message); }
-  if (open) return notice;
-  if (problems.length) return `${notice} (no pude confirmar si la copia sigue abierta: ${problems.join('; ')})`;
-  return SN.stripCutNotice(notice);
+  return mod('snapshot').pendingNotice(ctx.home, notice, { cmd: 'harness.js' });
 }
 
 /** El texto de la retención que dejó un `rollback` (el aviso de cada arranque y lo que dice `update`). */

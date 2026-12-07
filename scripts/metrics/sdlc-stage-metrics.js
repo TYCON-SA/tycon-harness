@@ -49,6 +49,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const crypto = require('crypto');
 const FO = require(path.join(__dirname, '..', 'lib', 'followup-of.js'));
 const { readEnv } = require(path.join(__dirname, '..', 'lib', 'legacy-names.js'));
 // Qué archivo cuenta como «evidencia de cierre» lo decide el portón de CI, no este medidor:
@@ -192,6 +193,8 @@ function parseFrontmatter(body) {
     // vocabulario se publica con su nombre en `fuera_de_vocabulario`, no se descarta).
     followupReason: get('followup_reason'),
     followupTypes: FO.tiposDeFollowupOf(fm),
+    // los ids de las madres: con ellos se encuentra la historia que volvió con un defecto propio
+    followupIds: FO.idsDeFollowupOf(fm),
     dodExempt: /^\s*dod_runtime_exempt:\s*true\b/m.test(fm),
   };
 }
@@ -250,6 +253,25 @@ function storyDates(repo, file) {
   return { createdAt: createdAt || null, lastAt: last || null };
 }
 
+// ── de qué historia es una carpeta de corrida ───────────────────────────────────
+//
+// La carpeta es `<clave>-<fecha>`, o `<clave>-<tanda>-<fecha>` cuando la historia se hizo en tandas
+// («8.10-A-20260928-211155», «8.17-W0-gaps-20261005T1650»). La fecha son ocho dígitos seguidos o
+// `AAAA-MM-DDT` («8.13-2026-10-02T11-51-12»). Entre la clave y la fecha puede haber pedazos de tanda.
+// 🔴 Si dos claves del repo calzan, la carpeta es de la MÁS LARGA: con las historias «1.3» y «1.3-B»,
+//    «1.3-B-20260601T1000» es de 1.3-B. Y la de «1.10» nunca es de «1.1»: después de la clave va un guion.
+const RESTO_DE_CARPETA = /^(?:[A-Za-z0-9]+-)*?(?:\d{8}|\d{4}-\d{2}-\d{2}T)/;
+
+/** La clave dueña de `carpeta` entre las de `claves` (un Set), o null. */
+function claveDeCarpeta(carpeta, claves) {
+  let duena = null;
+  for (let i = carpeta.indexOf('-'); i > 0; i = carpeta.indexOf('-', i + 1)) {
+    const clave = carpeta.slice(0, i);
+    if (claves.has(clave) && RESTO_DE_CARPETA.test(carpeta.slice(i + 1))) duena = clave;
+  }
+  return duena;
+}
+
 // ── el reproceso por CARRIL ──────────────────────────────────────────────────────
 //
 // ¿Lo que pasó por el pipeline vuelve menos que lo que no? El carril de una STORY se deduce de lo
@@ -263,7 +285,7 @@ function storyDates(repo, file) {
 // 🔴 El grupo se llama «sin constancia de corrida», no «a mano»: una corrida que no se guardó cae ahí.
 // Repo sin la carpeta → `null` con motivo, nunca dos ceros.
 /** @param {Map} cierreDe story → fecha ISO de su cierre (o null: no se pudo fechar). */
-function reworkPorCarril(repo, done, cierreDe, claveDe = (s) => s.id) {
+function reworkPorCarril(repo, done, cierreDe, claveDe = (s) => s.id, todas = done) {
   const lista = git(repo, ['ls-tree', '-d', '--name-only', 'HEAD', '.advisors/pipeline-runs/']);
   if (lista === null) return { valor: null, motivo: 'rework por carril: no se pudo leer el árbol del repo' };
   const corridas = lista.split('\n').map((l) => path.basename(l.trim())).filter(Boolean);
@@ -272,6 +294,7 @@ function reworkPorCarril(repo, done, cierreDe, claveDe = (s) => s.id) {
   const primera = altas ? altas.split('\n').filter(Boolean).pop() : null;
   const desde = primera ? primera.slice(0, 10) : null;
   if (!desde) return { valor: null, motivo: 'rework por carril: no se pudo fechar la primera ejecución guardada' };
+  const claves = new Set([...todas, ...done].map((x) => String(claveDe(x))));
   const con = { num: 0, den: 0 };
   const sin = { num: 0, den: 0 };
   let fuera = 0;
@@ -280,16 +303,190 @@ function reworkPorCarril(repo, done, cierreDe, claveDe = (s) => s.id) {
     const cierre = cierreDe.get(s);
     if (!cierre) { sinFecha += 1; continue; }
     if (cierre.slice(0, 10) < desde) { fuera += 1; continue; }
-    // La carpeta es `<clave>-<fecha>`: después del guion viene la fecha (8 dígitos). Así la corrida de
-    // «1.10» no le da constancia a «1.1», ni la de «1.3-B» a «1.3». La clave es el número si
-    // es único en el repo y `<tema>__<número>` si se repite: una corrida de otra story del mismo número
-    // no cuenta como «pasó por el pipeline».
-    const suya = new RegExp(`^${String(claveDe(s)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d{8}`);
-    const g = corridas.some((c) => suya.test(c)) ? con : sin;
+    // La carpeta es de su clave (ver claveDeCarpeta). La clave es el número si es único en el repo y
+    // `<tema>__<número>` si se repite: una corrida de otra story del mismo número no cuenta como «pasó por el pipeline».
+    const clave = String(claveDe(s));
+    const g = corridas.some((c) => claveDeCarpeta(c, claves) === clave) ? con : sin;
     g.den += 1;
     if (s.followups) g.num += 1;
   }
   return { valor: { desde, con_corrida: con, sin_constancia: sin, fuera_de_ventana: fuera, sin_fecha: sinFecha }, motivo: null };
+}
+
+// ── lo que se le pasó a la revisión ────────────────────────────────────────────────────────────
+//
+// ¿Cuántas de las historias que revisó cada revisor volvieron después con un defecto propio? Una historia REVISADA está
+// cerrada, su cierre cae en la ventana de la poda y tiene al menos un registro de autoría (`review-roster.json`) en una
+// carpeta de corrida suya (la regla de `reworkPorCarril`). Sus revisores son la unión de los de sus registros. Cada hija
+// `followup_reason: defecto-propio` que la nombra en `followup_of:` suma a ella y a cada uno de sus revisores (D1: por
+// historia; los seis de siempre reciben casi el mismo número, y el tablero lo dice).
+//
+// 🔴 La ventana es `prune.window_days` del MISMO sources.json que lee la poda (D2): así las dos mitades de la tabla del
+//    tablero hablan del mismo período, y el tablero lo comprueba con la ventana publicada. No hay un número propio acá.
+// 🔴 Del registro se leen sólo `story` y `reviewers[].agent`. `implementer`, `session_id`, modelos y huellas no salen
+//    de esta función: el tablero no muestra nada por persona.
+// 🔴 Un registro que no se puede leer suma a `rosters_ilegibles` y nunca se lee como «nadie la revisó».
+const CAUSA_DEFECTO = 'defecto-propio';
+const FUENTES_PATH = path.join(TCG, 'scripts', 'nightly', 'dashboard', 'sources.json');
+const CARPETA_REGISTRO = /^\.advisors\/pipeline-runs\/([^/]+)\/review-roster\.json$/;
+
+/** El nombre canónico de un revisor: el de `review-roster.js`, o la misma regla si la biblioteca no está en este árbol. */
+const nombreCanonico = (() => {
+  for (const base of [SKILLS_DIR, path.join(TCG, 'skills')]) {
+    try { return require(path.join(base, 'tycon-pipeline', 'scripts', 'lib', 'review-roster.js')).nombreCanonico; } catch { /* sigue */ }
+  }
+  // la misma regla: el paréntesis final («(iter 3)») es una anotación, nunca parte del nombre
+  return (n) => String(n || '').replace(/\s*\([^()]*\)\s*$/, '').trim();
+})();
+
+/**
+ * La ventana de la poda: `{ ventana: { desde, hasta }, fuente: { ruta, hash } }` o `{ motivo }`. `desde` es hoy menos
+ * `window_days` días y `hasta`, ayer: la misma cuenta que `podar`. La ruta se publica relativa al árbol del arnés (nunca
+ * una ruta del disco) y el hash dice qué archivo se usó de verdad, como `diccionario` y `causas_reproceso`.
+ */
+function ventanaDeRevision(hoy, fuentes) {
+  const ruta = fuentes || readEnv('TYCON_SOURCES_JSON', { where: 'scripts/metrics/sdlc-stage-metrics.js' }) || FUENTES_PATH;
+  let texto;
+  try { texto = fs.readFileSync(ruta, 'utf8'); } catch (e) { return { motivo: `no se pudo leer sources.json (${e.code || 'error'}) — sin la ventana de la poda no se cuenta` }; }
+  let cfg;
+  try { cfg = JSON.parse(texto); } catch { return { motivo: 'sources.json no es un JSON válido — sin la ventana de la poda no se cuenta' }; }
+  const n = cfg && cfg.prune ? cfg.prune.window_days : undefined;
+  if (!Number.isInteger(n) || n < 1) {
+    return { motivo: `prune.window_days de sources.json tiene que ser un entero positivo (es ${JSON.stringify(n === undefined ? null : n)}) — sin la ventana de la poda no se cuenta` };
+  }
+  const dia = Date.parse(`${hoyDe(hoy)}T00:00:00Z`);
+  const restar = (k) => new Date(dia - k * 86400000).toISOString().slice(0, 10);
+  const rel = path.relative(TCG, path.resolve(ruta));
+  const dentro = rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  // los lanzamientos que no son revisiones: la MISMA lista con que la poda los saca de su tabla
+  const nr = cfg.prune.not_reviewers;
+  if (nr !== undefined && (!Array.isArray(nr) || nr.some((x) => typeof x !== 'string'))) {
+    return { motivo: 'prune.not_reviewers de sources.json tiene que ser una lista de nombres — sin ella no se sabe quién revisó' };
+  }
+  return { ventana: { desde: restar(n), hasta: restar(1) }, noRevisores: new Set((nr || []).map((x) => nombreCanonico(x))),
+    fuente: { ruta: dentro ? rel.split(path.sep).join('/') : 'fuera del árbol del arnés', hash: crypto.createHash('sha256').update(texto).digest('hex').slice(0, 16) } };
+}
+
+/**
+ * `{ valor, motivo }`. `o`: `stories` (con `followupIds`), `done`, `cierreDe` (story → fecha ISO o null), `claveDe`,
+ * `vocab` (el de las causas), `hoy`, `fuentes` (la ruta de sources.json), y `reloj` y `budgetMs` (el presupuesto de las
+ * transiciones). Con `motivo`, `valor` es `null`: nunca un cero donde no se midió.
+ */
+function revisionYDefectos(repo, o = {}) {
+  const no = (motivo) => ({ valor: null, motivo: `revisión y defectos: ${motivo}` });
+  const stories = o.stories || [];
+  const done = o.done || [];
+  const cierreDe = o.cierreDe || new Map();
+  const claveDe = typeof o.claveDe === 'function' ? o.claveDe : (s) => s.id;
+  const vocab = o.vocab;
+  if (!vocab || vocab.motivo || !Array.isArray(vocab.causas)) {
+    return no(`el vocabulario de causas no se pudo leer${vocab && vocab.motivo ? ` (${vocab.motivo})` : ''} — sin él no se sabe qué hija es un defecto propio`);
+  }
+  if (!vocab.causas.includes(CAUSA_DEFECTO)) return no(`el vocabulario de causas no trae «${CAUSA_DEFECTO}»`);
+  const v = ventanaDeRevision(o.hoy, o.fuentes);
+  if (v.motivo) return no(v.motivo);
+  const ahora = typeof o.reloj === 'function' ? o.reloj : Date.now;
+  const budget = Number.isFinite(o.budgetMs) ? o.budgetMs : BUDGET_TRANSICIONES_MS;
+  const t0 = ahora();
+  const agotado = () => ahora() - t0 > budget;
+
+  // 1 · los OIDs de los registros, desde el árbol de HEAD: cero red
+  const arbol = git(repo, ['-c', 'core.quotepath=false', 'ls-tree', '-r', '-z', 'HEAD', '--', '.advisors/pipeline-runs/']);
+  if (arbol === null) return no('no se pudo leer el árbol del repo');
+  const entradas = arbol.split('\0').filter(Boolean);
+  if (!entradas.length) return no('el repo no guarda las ejecuciones del pipeline (.advisors/pipeline-runs/) — sin ellas no se sabe quién revisó qué');
+  const registros = [];   // { carpeta, oid }
+  for (const e of entradas) {
+    const tab = e.indexOf('\t');
+    const m = tab > 0 ? CARPETA_REGISTRO.exec(e.slice(tab + 1)) : null;
+    if (m) registros.push({ carpeta: m[1], oid: e.slice(0, tab).split(' ')[2] });
+  }
+
+  // las cerradas que importan: las de la ventana y las que no se pudieron fechar (éstas sólo se cuentan)
+  const claves = new Set([...stories, ...done].map((x) => String(claveDe(x))));
+  const deLa = (s) => {
+    const clave = String(claveDe(s));
+    return registros.filter((r) => claveDeCarpeta(r.carpeta, claves) === clave);
+  };
+  const enVentana = [];
+  let sinFecha = 0;
+  for (const s of done) {
+    const cierre = cierreDe.get(s);
+    if (!cierre) { if (deLa(s).length) sinFecha += 1; continue; }
+    const dia = cierre.slice(0, 10);
+    if (dia >= v.ventana.desde && dia <= v.ventana.hasta) enVentana.push({ s, suyos: deLa(s) });
+  }
+
+  // 2 y 3 · un solo `git fetch` si el clon es parcial, y `cat-file --batch`, bajo el presupuesto
+  if (agotado()) return no(`presupuesto de tiempo agotado (${budget} ms) antes de leer los registros de autoría`);
+  const oids = [...new Set(enVentana.flatMap((x) => x.suyos.map((r) => r.oid)))];
+  if (oids.length && esClonParcial(repo)) traerBlobs(repo, oids);
+  if (agotado()) return no(`presupuesto de tiempo agotado (${budget} ms) mientras se bajaban los registros de autoría`);
+  const { textos } = leerBlobs(repo, oids);
+
+  const revisadas = new Map();   // story → Set de revisores
+  const sinRegistro = new Set();
+  let ilegibles = 0;
+  for (const { s, suyos } of enVentana) {
+    const revisores = new Set();
+    let legibles = 0;
+    for (const r of suyos) {
+      let j = null;
+      try { j = JSON.parse(textos.get(r.oid)); } catch { j = null; }
+      // sólo `story` y `reviewers[].agent`; un registro de otra historia, sin la lista o con un nombre que no es texto no vale
+      const lista = j && Array.isArray(j.reviewers) ? j.reviewers.map((x) => (x ? x.agent : null)) : null;
+      if (!lista || lista.some((a) => typeof a !== 'string' || !a.trim()) || (typeof j.story === 'string' && j.story !== s.id)) {
+        ilegibles += 1;
+        continue;
+      }
+      legibles += 1;
+      for (const a of lista) {
+        const c = nombreCanonico(a);
+        if (!v.noRevisores.has(c)) revisores.add(c);
+      }
+    }
+    if (legibles) revisadas.set(s, revisores);
+    else sinRegistro.add(s);
+  }
+
+  // las hijas con defecto propio, por el id de cada madre (un id repetido en el repo no se adivina)
+  const porId = new Map();
+  for (const s of stories) { if (!porId.has(s.id)) porId.set(s.id, []); porId.get(s.id).push(s); }
+  const defectosDe = new Map();
+  let defectosSinRegistro = 0;
+  let ambiguos = 0;
+  for (const h of stories) {
+    if (String(h.followupReason == null ? '' : h.followupReason).trim() !== CAUSA_DEFECTO) continue;
+    for (const id of h.followupIds || []) {
+      const madres = porId.get(id) || [];
+      if (madres.length > 1) { ambiguos += 1; continue; }
+      const m = madres[0];
+      if (!m) continue;
+      if (revisadas.has(m)) defectosDe.set(m, (defectosDe.get(m) || 0) + 1);
+      else if (sinRegistro.has(m)) defectosSinRegistro += 1;
+    }
+  }
+
+  const porRevisor = new Map();
+  let conDefecto = 0;
+  let defectos = 0;
+  for (const [s, revisores] of revisadas) {
+    const n = defectosDe.get(s) || 0;
+    if (n) { conDefecto += 1; defectos += n; }
+    for (const a of revisores) {
+      if (!porRevisor.has(a)) porRevisor.set(a, { revisadas: 0, con_defecto: 0, defectos: 0 });
+      const x = porRevisor.get(a);
+      x.revisadas += 1;
+      if (n) { x.con_defecto += 1; x.defectos += n; }
+    }
+  }
+  return { valor: {
+    ventana: v.ventana, fuente: v.fuente,
+    historias_revisadas: revisadas.size, con_defecto: conDefecto, defectos,
+    revisores: Object.fromEntries([...porRevisor].sort((a, b) => a[0].localeCompare(b[0]))),
+    sin_registro: sinRegistro.size, defectos_sin_registro: defectosSinRegistro, defectos_ambiguos: ambiguos,
+    rosters_ilegibles: ilegibles, sin_fecha: sinFecha,
+  }, motivo: null };
 }
 
 // ── transiciones de estado derivadas de git ──────────────────────────────────────
@@ -1114,6 +1311,7 @@ function measureRepo(repo, since, opts = {}) {
       estadosPorCanonico: null,
       reworkPorCausa,
       reworkPorMes: null,
+      revisionYDefectos: null,
       leads: null,
       rework: null,
       dod: null,
@@ -1224,9 +1422,13 @@ function measureRepo(repo, since, opts = {}) {
   // 3c · lo rehecho por mes: la entrega con la misma fecha de cierre que el carril, la rehecha con su alta. Sin el
   //      historial, o sin el vocabulario de causas, es `null` con motivo: nunca siete meses en cero.
   let reworkPorMesRepo = null;
+  // 3d · lo que se le pasó a la revisión: con la misma fecha de cierre y la misma regla de carpeta que el
+  //      carril. Sin historial no hay cierre, y sin cierre no hay ventana: `null` con motivo.
+  let revisionYDefectosRepo = null;
   if (noMedido) {
     notMeasured.push('rework por carril: no se pudo leer el historial de estados, y sin él no hay fecha de cierre confiable — no se separa por carril');
     notMeasured.push('rehecho por mes: no se pudo leer el historial de estados, y sin él no hay fecha de cierre ni de alta — no se separa por mes');
+    notMeasured.push('revisión y defectos: no se pudo leer el historial de estados, y sin él no hay fecha de cierre — no se sabe qué historias cerraron en la ventana');
   } else {
     const faltan = new Set([...(tr.storiesFaltantes || []), ...(tr.conIlegibles || [])]);
     const cierreDe = new Map();
@@ -1237,9 +1439,14 @@ function measureRepo(repo, since, opts = {}) {
       // Sin transición a cerrado la story NACIÓ cerrada: su cierre es su primera versión.
       cierreDe.set(s, entrada ? entrada.fecha : ((tr.altas || {})[s.id] || null));
     }
-    const rpc = reworkPorCarril(repo, done, cierreDe, (s) => (claves && claves.get(path.resolve(s.file))) || s.id);
+    const claveDe = (s) => (claves && claves.get(path.resolve(s.file))) || s.id;
+    const rpc = reworkPorCarril(repo, done, cierreDe, claveDe, stories);
     if (rpc.motivo) notMeasured.push(rpc.motivo);
     reworkPorCarrilRepo = rpc.valor;
+    const ryd = revisionYDefectos(repo, { stories, done, cierreDe, claveDe, vocab: vocabCausas, hoy: opts.hoy,
+      fuentes: opts.fuentes, reloj: opts.reloj, budgetMs: opts.budgetMs });
+    if (ryd.motivo) notMeasured.push(ryd.motivo);
+    revisionYDefectosRepo = ryd.valor;
     if (vocabCausas.motivo) {
       notMeasured.push(`rehecho por mes: ${vocabCausas.motivo} (${vocabCausas.ruta}) — sin el vocabulario no se publican meses en cero`);
     } else {
@@ -1272,6 +1479,7 @@ function measureRepo(repo, since, opts = {}) {
     reworkPorCausa,
     reworkPorCarril: reworkPorCarrilRepo,
     reworkPorMes: reworkPorMesRepo,
+    revisionYDefectos: revisionYDefectosRepo,
     leads,
     rework,
     dod,
@@ -1506,6 +1714,32 @@ function main() {
       repos_medidos: rpmRepos.length, repos_total: repos.length };
   }
 
+  // Lo que se le pasó a la revisión, sumado entre los repos que lo midieron, con la MISMA ventana (un repo
+  // medido con otra —la medición cruzó la medianoche— no se suma con los demás). Ninguno medido → `null`.
+  const rydRepos = repos.filter((r) => r.revisionYDefectos);
+  let rydGlobal = null;
+  if (rydRepos.length) {
+    const base = rydRepos[0].revisionYDefectos;
+    const mismos = rydRepos.filter((r) => r.revisionYDefectos.ventana.desde === base.ventana.desde
+      && r.revisionYDefectos.ventana.hasta === base.ventana.hasta);
+    const sumar = ['historias_revisadas', 'con_defecto', 'defectos', 'sin_registro', 'defectos_sin_registro',
+      'defectos_ambiguos', 'rosters_ilegibles', 'sin_fecha'];
+    rydGlobal = { ventana: base.ventana, fuente: base.fuente, ...Object.fromEntries(sumar.map((k) => [k, 0])), revisores: {} };
+    const porRevisor = new Map();
+    for (const r of mismos) {
+      const x = r.revisionYDefectos;
+      for (const k of sumar) rydGlobal[k] += x[k];
+      for (const [a, c] of Object.entries(x.revisores)) {
+        if (!porRevisor.has(a)) porRevisor.set(a, { revisadas: 0, con_defecto: 0, defectos: 0 });
+        const g = porRevisor.get(a);
+        g.revisadas += c.revisadas; g.con_defecto += c.con_defecto; g.defectos += c.defectos;
+      }
+    }
+    rydGlobal.revisores = Object.fromEntries([...porRevisor].sort((a, b) => a[0].localeCompare(b[0])));
+    rydGlobal.repos_medidos = mismos.length;
+    rydGlobal.repos_total = repos.length;
+  }
+
   const global = {
     lead_time_days: stats(allLeads.map((l) => l.days)),
     lead_time_monthly: monthly,
@@ -1541,6 +1775,8 @@ function main() {
     rework_por_causa: rpcMedible ? rpcGlobal : null,
     // Lo entregado y lo rehecho de cada mes, lado a lado: dos conteos, no un porcentaje.
     rework_por_mes: rpmGlobal,
+    // Lo que se le pasó a la revisión, por revisor: historias revisadas y las que volvieron con un defecto.
+    revision_y_defectos: rydGlobal,
     // Mismo rastro que `diccionario`: qué vocabulario se usó de verdad, para que
     // `TYCON_CAUSES_PATH` no sea un interruptor invisible.
     causas_reproceso: { ruta: causasReproceso().ruta, hash: causasReproceso().hash },
@@ -1594,6 +1830,9 @@ function main() {
         rework_por_causa: r.reworkPorCausa || null,
         // Lo rehecho por mes: `null` con motivo en `not_measured` cuando el historial o el vocabulario no se pudieron leer.
         rework_por_mes: r.reworkPorMes || null,
+        // Lo que se le pasó a la revisión: `null` con motivo en `not_measured` (sin carpeta de corridas, sin historial,
+        // sin la ventana, sin el vocabulario o con el presupuesto agotado).
+        revision_y_defectos: r.revisionYDefectos || null,
         not_measured: r.notMeasured,
       })),
   });
@@ -1684,4 +1923,5 @@ module.exports = {
   readFrontmatter, parseFrontmatter, fmKeyRe, measureRepo, firstPassFromDashboard,
   stats, discoverRepos, derivarTransiciones, tiempoPorEtapa, canonEstado, esClonParcial, reworkPorCarril,
   diccionario, validarDiccionario, contarEstados, ESTADOS_PATH, dirsDeEvidencia, tieneHuellaDelArnes, reworkPorMes,
+  revisionYDefectos, ventanaDeRevision,
 };

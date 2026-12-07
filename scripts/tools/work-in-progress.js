@@ -89,6 +89,9 @@ const IDLE_MS = 3 * 3600 * 1000;
 const LOOSE_STALE_MS = 3600 * 1000;
 // una espera anotada hace más que esto no le gana a la sesión ocupada: está trabajando, no esperando
 const WAIT_OUTLIVED_MS = 5 * 60000;
+// una espera que la sesión no repitió en este tiempo vence: lo que esperaba pudo resolverse hace días, y decir «espera» le
+// hace creer al dueño que debe algo (T-537). Repetirla (`doing --waiting-for` otra vez) la renueva
+const WAIT_EXPIRED_MS = 12 * 3600 * 1000;
 // una sesión quieta que tocó un archivo hace menos que esto sigue con algo: no está libre
 const RECENT_FILE_MS = 30 * 60 * 1000;
 const MARKER_JS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
@@ -1083,6 +1086,8 @@ function hourOfNote(d) {
 const waitText = (w) => (/^espera\b/i.test(String(w)) ? String(w) : `espera ${w}`);
 // a qué espera, si la nota lo dice: la oficina la pone en su grupo
 const waitingKindOf = (d) => (d.waitingKind === 'main' || d.waitingKind === 'session' ? { waitingKind: d.waitingKind } : {});
+// la espera vencida (T-537): qué esperaba y el día que se anotó por última vez
+const expiredEnd = (e) => `venció la espera «${e.waitExpired}» (anotada el ${new Date(e.waitExpiredAt).getDate()}/${new Date(e.waitExpiredAt).getMonth() + 1}, ${hhmm(e.waitExpiredAt)})`;
 const waitingEnd = (d) => {
   const since = Date.parse(d.waitingSince);
   return `${waitText(d.waitingFor)}${Number.isFinite(since) ? ` desde las ${hhmm(since)}` : ''}`;
@@ -1525,6 +1530,18 @@ function buildWip(opts = {}) {
       if (!d.text) continue;
       d = { ...d, waitingFor: undefined, waitingSince: undefined };
     }
+    // la espera vieja vence: no se dice como espera, se dice que venció, con lo que esperaba y cuándo se anotó por última vez
+    const noteAt = Date.parse(d.at);
+    let expired = null;
+    if (d.waitingFor && Number.isFinite(noteAt) && nowMs - noteAt > WAIT_EXPIRED_MS) {
+      expired = { waitExpired: oneLine(String(d.waitingFor)).slice(0, 80), waitExpiredAt: noteAt };
+      const target = pipe ? extra[pipe.i] : looseRow !== undefined ? extra[looseRow] : null;
+      if (target) Object.assign(target, expired);
+      if (pipe && !rows[pipe.i].end) rows[pipe.i].end = expiredEnd(expired);
+      if (looseRow !== undefined && /^espera\b/.test(String(rows[looseRow].end || ''))) rows[looseRow].end = expiredEnd(expired);
+      if (!d.text) continue;
+      d = { ...d, waitingFor: undefined, waitingSince: undefined };
+    }
     const work = cut(String(d.text || '(sin texto)'), TITLE_MAX);
     const at = Date.parse(d.at);
     // con un arreglo rápido abierto, la nota no abre otra fila: le da su hora, o dice qué espera
@@ -1581,8 +1598,8 @@ function buildWip(opts = {}) {
     if (Number.isFinite(at) && nowMs - at > LOOSE_STALE_MS) parts.push(`¿terminó? borrala desde su sesión: node ${MARKER_JS} doing clear`);
     const until = Date.parse(d.endAt);
     const declared = Number.isFinite(until);
-    addRow({ work, state: parts.join(' · '), end: d.waitingFor ? waitingEnd(d) : hourVerdict({ endAt: until, hourAt: at, nowMs }) || declaredEnd(d.endAt, until), session: label, folder: folderOf(sid) }, sid,
-      { ...touchedField(sdir, sid, home, nowMs, unreadable), kind: 'note', text: String(d.text || ''), endAt: declared ? until : null, hourAt: Number.isFinite(at) ? at : null, promiseAt: Number.isFinite(at) ? at : null, ...(finishedStory.has(sid) ? { finishedStoryId: finishedStory.get(sid) } : {}), ...hourOfNote(d) });
+    addRow({ work, state: parts.join(' · '), end: d.waitingFor ? waitingEnd(d) : expired && !declared ? expiredEnd(expired) : hourVerdict({ endAt: until, hourAt: at, nowMs }) || declaredEnd(d.endAt, until), session: label, folder: folderOf(sid) }, sid,
+      { ...touchedField(sdir, sid, home, nowMs, unreadable), ...(expired || {}), kind: 'note', text: String(d.text || ''), endAt: declared ? until : null, hourAt: Number.isFinite(at) ? at : null, promiseAt: Number.isFinite(at) ? at : null, ...(finishedStory.has(sid) ? { finishedStoryId: finishedStory.get(sid) } : {}), ...hourOfNote(d) });
   }
 
   // sin arreglo ni nota: si lo último que tocó la sesión está en un repo que no es de su story, eso hace mientras tanto
@@ -1663,9 +1680,22 @@ function buildWip(opts = {}) {
   const retired = retiredNow(home, nowMs, sessions, unreadable);
   const freeSlots = freeSlotsNow(sdir, nowMs, unreadable);
   const review = reviewNow(sdir, nowMs);
-  const text = render(rows, free, noData, idle, halfway, unreadable, internal, notes, freeNotes, extra.map((x) => x.stepLine || null)) + renderRetired(retired) + renderFreeSlots(freeSlots) + renderReview(review);
-  return { review, testSids, rows, details, extra, free, freeSids, freeStatus, idle, halfway, halfwayItems, halfwayReadAt: (gitCtx.memory && gitCtx.memory.halfwayReadAt) || nowMs, unreadable, wanted, runRepos, internal, retired, freeSlots, mainFixers: Object.fromEntries(fixers), text };
+  // dos trabajos vivos que declaran el mismo archivo: un renglón de aviso, sin frenar ni ordenar (shared-files.js)
+  const overlaps = overlapsNow(sdir, sessions, home);
+  const text = render(rows, free, noData, idle, halfway, unreadable, internal, notes, freeNotes, extra.map((x) => x.stepLine || null)) + renderOverlaps(overlaps) + renderRetired(retired) + renderFreeSlots(freeSlots) + renderReview(review);
+  return { review, overlaps, testSids, rows, details, extra, free, freeSids, freeStatus, idle, halfway, halfwayItems, halfwayReadAt: (gitCtx.memory && gitCtx.memory.halfwayReadAt) || nowMs, unreadable, wanted, runRepos, internal, retired, freeSlots, mainFixers: Object.fromEntries(fixers), text };
 }
+
+/** Los renglones de «mismo archivo» de los trabajos con sesión viva, con el nombre visible de cada sesión. Nunca tira. */
+function overlapsNow(sdir, sessions, home) {
+  try {
+    const SF = require('../lib/shared-files.js');
+    const live = (sid) => { const s = sessions.get(String(sid)); return Boolean(s && s.alive); };
+    const label = (sid) => { const s = sessions.get(String(sid)); return (s && s.name) || shortId(String(sid)); };
+    return SF.overlapLines(SF.collect({ stateDir: sdir, isLive: live, labelOf: label, home }));
+  } catch (_) { return []; }
+}
+function renderOverlaps(lines) { return lines.length ? `\n\n${lines.join('\n')}` : ''; }
 
 // Lo que espera la revisión de la persona, de la foto que deja el arranque (scripts/lib/review-load.js): `{ cuenta, edadMs }`
 // o null. Sólo para mostrar: /wip nunca decide con ella.
@@ -1889,7 +1919,8 @@ async function main(argv) {
 // La salida de --json: cada fila con la sesión que la trae (su id, su estado y de dónde salió su nombre).
 function jsonOf(r) {
   const rows = r.rows.map((row, i) => ({ ...row, ...((r.details && r.details[i]) || {}), ...(r.extra && r.extra[i] && r.extra[i].stepLine ? { stepLine: r.extra[i].stepLine } : {}) }));
-  return { rows, free: r.free, idle: r.idle, halfway: r.halfway, unreadable: r.unreadable };
+  // los choques de archivos, sólo cuando hay: sin ellos, la forma de siempre
+  return { rows, free: r.free, idle: r.idle, halfway: r.halfway, unreadable: r.unreadable, ...(r.overlaps && r.overlaps.length ? { overlaps: r.overlaps } : {}) };
 }
 
 if (require.main === module) {

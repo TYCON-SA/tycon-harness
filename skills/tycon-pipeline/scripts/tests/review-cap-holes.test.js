@@ -311,3 +311,48 @@ test('CapHoles_CheckCountAlTope_DiceLasSalidasReales (2.2): sin la ronda en el r
   assert.match(r2.stderr, /Corré `pipeline\.js advisors /);
   assert.doesNotMatch(r2.stderr, /tope de 3 vueltas/);
 });
+
+// 🔴 Falla con: el freno contando como «ya lanzado en la vuelta» el renglón que el anotador escribió para este mismo
+// lanzamiento. Claude Code corre los dos ganchos del lanzamiento a la vez: si el anotador escribe antes de que el freno
+// lea, el freno niega al revisor de la vuelta abierta y check-count lo cuenta como corrido sin que haya arrancado
+test('CapHoles_ParallelHooks_SameLaunchNotARelaunch (T-457)', () => {
+  const lab = laboratorio();
+  lab.registro([{ ts: HACE(30), event: 'step5-start', expected: ['tycon-plugin-security-basics', 'tycon-plugin-tests-coverage'], iter: 4 }]);
+  const lanzar = (archivo, id) => spawnSync(process.execPath, [archivo], {
+    encoding: 'utf8', cwd: lab.repo, env: lab.env,
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: SID, tool_use_id: id, cwd: lab.repo, tool_input: { subagent_type: 'tycon-plugin-tests-coverage', prompt: 'revisá' } }),
+  });
+  // el anotador ganó la carrera: su renglón ya está cuando el freno lee
+  assert.equal(lanzar(HOOK, 'toolu_A').status, 0);
+  const freno = lanzar(FRENO, 'toolu_A');
+  assert.equal(freno.status, 0, `el freno negó el mismo lanzamiento que el anotador acababa de anotar: ${freno.stderr}`);
+  // otro lanzamiento del mismo revisor en la vuelta al tope sí es una vuelta más
+  const otro = lanzar(FRENO, 'toolu_B');
+  assert.equal(otro.status, 2, 'relanzarlo con otra llamada sigue negado');
+  assert.match(otro.stderr, /no es de la vuelta abierta/);
+});
+
+// 🔴 Falla con: la foto de la vuelta al lanzarla con un tope de segundos. La foto vuelve a comprobar la copia congelada
+// de cada repo; con varios repos y la máquina cargada tarda más que eso, se corta con ETIMEDOUT y la vuelta siguiente
+// vuelve a correr el set entero. El guardado de juguete tarda 30 s (sin esperarlos): el tope tiene que dejarlo terminar, y
+// seguir siendo un tope, para un proceso colgado
+test('CapHoles_LaunchPhoto_SlowSaveNotCut (T-457)', () => {
+  const lab = laboratorio();
+  const ctx = path.join(SCRIPTS, 'lib', 'pipeline-advisor-context.js');
+  const guion = `
+    const cp = require('child_process');
+    const vistos = [];
+    cp.execFileSync = (bin, args, opts) => {
+      vistos.push(opts && opts.timeout);
+      if (!(opts && Number.isFinite(opts.timeout)) || opts.timeout >= 30000) return '';
+      const e = new Error('spawnSync ' + bin + ' ETIMEDOUT'); e.code = 'ETIMEDOUT'; throw e;
+    };
+    require(${JSON.stringify(ctx)}).fotoAlLanzar(4, new Date().toISOString());
+    process.stdout.write(JSON.stringify(vistos));`;
+  const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', cwd: lab.repo, env: lab.env });
+  assert.equal(r.status, 0, r.stderr);
+  const vistos = JSON.parse(r.stdout);
+  assert.equal(vistos.length, 1, 'pidió la foto una vez');
+  assert.doesNotMatch(r.stderr, /no pude guardar la foto/, `un guardado de 30 s se cortó: ${r.stderr}`);
+  assert.ok(Number.isFinite(vistos[0]) && vistos[0] <= 600000, `sigue habiendo un tope contra un cuelgue: ${vistos[0]}`);
+});

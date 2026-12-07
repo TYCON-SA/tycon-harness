@@ -543,5 +543,53 @@ rc=$(corre "$BIEN --description \"\$(cat /tmp/pr-body.md)\"")
 rc=$(corre "X=\`$BIEN\`")
 [ "$rc" -eq 0 ] && ok "8.225-OtroCamino_NoPasaSinMirar un pedido bien armado entre comillas invertidas sigue pasando" || no "8.225 frenó un pedido bien armado entre comillas invertidas ($rc)"
 
+# ---------------------------------------------------------------- T-564: el repo que entra sólo con el sí del dueño
+# El repo de mantenimiento del perfil instalado (team-repos.json → maintainers), o uno que lo declara en su
+# .tycon/advisors.yaml (merge.owner_approval: true), entra sólo con el sí del dueño. Ahí el freno ofrecía «agregá
+# --auto-complete true» y el pedido se completó solo, sin el voto (privado 7545 y 7341, diciembre). Ahora ofrece sólo el
+# borrador y frena el create con --auto-complete true, también con el prefijo. Un laboratorio: el freno copiado a un
+# arnés con su team-repos.json, que lee el perfil del arnés que corre, nunca el del repo.
+LAB="$TMP/arnes"; mkdir -p "$LAB/scripts/hooks"
+cp "$HOOK" "$LAB/scripts/hooks/"
+for d in lib setup; do ln -s "$AQUI/scripts/$d" "$LAB/scripts/$d"; done
+ln -s "$AQUI/skills" "$LAB/skills"; ln -s "$AQUI/integrations" "$LAB/integrations"
+cat >"$LAB/team-repos.json" <<'EOF'
+{ "version": 1, "maintainers": { "platform": "azure", "org": "org-del-equipo", "project": "Mantenimiento", "repo": "arnes-privado" } }
+EOF
+correLab(){ # <comando> [carpeta]
+  node -e 'const e={tool_input:{command:process.argv[1]}};if(process.argv[2])e.cwd=process.argv[2];process.stdout.write(JSON.stringify(e))' "$1" "${2:-}" \
+    | node "$LAB/scripts/hooks/pr-auto-complete-guard.js" >"$TMP/out.txt" 2>"$TMP/err.txt"
+  echo $?
+}
+PRIV='az repos pr create --organization https://dev.azure.com/org-del-equipo --project Mantenimiento --repository arnes-privado --source-branch wt/historia-9-3 --target-branch main --title t'
+CIERRE='--auto-complete true --squash false --delete-source-branch true'
+rc=$(correLab "$PRIV $CIERRE")
+[ "$rc" -eq 2 ] && ok "T564-Privado_CreateConAutoComplete_Frena el create del 7545 (con las tres banderas) frena en el repo de mantenimiento" || no "T564-Privado_CreateConAutoComplete_Frena pasó ($rc)"
+grep -q "sí del dueño" "$TMP/err.txt" && grep -q -- "--draft true" "$TMP/err.txt" && ok "T564-Privado_CreateConAutoComplete_Frena …y dice por qué y el borrador" || no "T564-Privado_CreateConAutoComplete_Frena no dijo el sí del dueño ni el borrador: $(head -c 300 "$TMP/err.txt")"
+rc=$(correLab "$PRIV")
+[ "$rc" -eq 2 ] && ok "T564-Privado_SinBanderas_OfreceSoloBorrador sin auto-complete ni borrador sigue frenando" || no "T564-Privado_SinBanderas_OfreceSoloBorrador pasó ($rc)"
+grep -q -- "--draft true" "$TMP/err.txt" && ! grep -q -- "--source-branch <rama> --auto-complete true" "$TMP/err.txt" && ! grep -q "tycon-merge-to-main" "$TMP/err.txt" \
+  && ok "T564-Privado_SinBanderas_OfreceSoloBorrador …y ofrece sólo el borrador: ni las banderas ni el skill" || no "T564-Privado_SinBanderas_OfreceSoloBorrador ofreció otra salida: $(head -c 400 "$TMP/err.txt")"
+rc=$(correLab "$PRIV --draft true")
+[ "$rc" -eq 0 ] && ok "T564-Privado_Borrador_Pasa el borrador sin auto-complete pasa" || no "T564-Privado_Borrador_Pasa frenó el borrador ($rc)"
+grep -q "sí del dueño" "$TMP/err.txt" && ok "T564-Privado_Borrador_Pasa …y recuerda que se publica con el sí del dueño" || no "T564-Privado_Borrador_Pasa no lo recordó: $(head -c 300 "$TMP/err.txt")"
+rc=$(correLab "$PRIV --draft true --auto-complete true")
+[ "$rc" -eq 2 ] && ok "T564-Privado_BorradorConAutoComplete_Frena un borrador que ya trae --auto-complete true frena" || no "T564-Privado_BorradorConAutoComplete_Frena pasó ($rc)"
+rc=$(correLab "TYCON_PR_BY_HAND=1 $PRIV $CIERRE")
+[ "$rc" -eq 2 ] && ok "T564-Privado_ConPrefijo_Frena el prefijo no reemplaza el sí del dueño" || no "T564-Privado_ConPrefijo_Frena el prefijo lo dejó pasar ($rc)"
+rc=$(correLab "${PRIV/--repository arnes-privado/-r ARNES-PRIVADO} $CIERRE")
+[ "$rc" -eq 2 ] && ok "T564-Privado_RepoCorto_Frena -r y otras mayúsculas también" || no "T564-Privado_RepoCorto_Frena pasó ($rc)"
+REPO_PRIV="$TMP/clon-privado"; git init -q "$REPO_PRIV"; git -C "$REPO_PRIV" remote add origin https://org-del-equipo@dev.azure.com/org-del-equipo/Mantenimiento/_git/arnes-privado
+rc=$(correLab "az repos pr create --source-branch wt/x --target-branch main --title t $CIERRE" "$REPO_PRIV")
+[ "$rc" -eq 2 ] && ok "T564-Privado_PorLaCarpeta_Frena sin --repository, el repo de la carpeta es el privado: frena" || no "T564-Privado_PorLaCarpeta_Frena pasó ($rc)"
+REPO_MARCA="$TMP/clon-marcado"; git init -q "$REPO_MARCA"; git -C "$REPO_MARCA" remote add origin https://dev.azure.com/org-del-equipo/Ceibo/_git/CeiboBackend
+mkdir -p "$REPO_MARCA/.tycon"; printf 'merge:\n  mode: pr\n  owner_approval: true\n' >"$REPO_MARCA/.tycon/advisors.yaml"
+rc=$(correLab "az repos pr create --source-branch wt/x --target-branch main --title t $CIERRE" "$REPO_MARCA")
+[ "$rc" -eq 2 ] && ok "T564-Marcado_CreateConAutoComplete_Frena un repo que declara merge.owner_approval: true también" || no "T564-Marcado_CreateConAutoComplete_Frena pasó ($rc)"
+rc=$(correLab "$BIEN")
+[ "$rc" -eq 0 ] && ok "T564-OtroRepo_BienArmado_Pasa en otro repo el pedido bien armado sigue pasando" || no "T564-OtroRepo_BienArmado_Pasa lo frenó ($rc): $(head -c 300 "$TMP/err.txt")"
+rc=$(correLab "az repos pr create --source-branch wt/x --target-branch main --title t $CIERRE" "$TMP")
+[ "$rc" -eq 0 ] && ok "T564-OtroRepo_CarpetaSinRepo_Pasa fuera de un repo, el pedido bien armado pasa" || no "T564-OtroRepo_CarpetaSinRepo_Pasa lo frenó ($rc)"
+
 echo "─────────────"
 [ "$fallos" -eq 0 ] && { echo "✅ pr-sin-auto-complete: todo verde ($casos casos)"; exit 0; } || { echo "❌ pr-sin-auto-complete: $fallos falla(s) de $casos"; exit 1; }

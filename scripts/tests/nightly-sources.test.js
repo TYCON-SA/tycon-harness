@@ -702,6 +702,12 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   const sube = nombresNuevos(cambio('scripts/metrics/x.js', ["const h = 'github.com';"], ["const h = 'github.com';", "const g = 'gitlab.com';"]), names, core);
   assert.deepStrictEqual([...new Set(sube.map((x) => x.archivo))], ['scripts/metrics/x.js'], 'una línea más que nombra una plataforma sí frena');
   assert.ok(sube.some((x) => x.linea === "const g = 'gitlab.com';"), 'el rojo trae la línea nueva');
+  // 🔴 en el HTML de una captura cuenta cada plataforma: el mismo nombre partido en dos renglones no suma; uno nuevo
+  //    frena aunque otro baje; la opción de un selector de plataforma no cuenta (T-569)
+  const cap = 'guides/sitio-de-la-organizacion/capturas/configuracion-repos.html';
+  assert.deepStrictEqual(nombresNuevos(cambio(cap, ['<p>GitHub y GitLab</p>'], ['<p>GitHub</p>', '<p>GitLab</p>']), names, core), [], 'partir un renglón de una captura no suma');
+  assert.deepStrictEqual(nombresNuevos(cambio(cap, ['<p>GitHub, GitHub</p>'], ['<p>GitHub y GitLab</p>']), names, core).map((x) => x.archivo), [cap], 'un nombre nuevo frena aunque otro baje');
+  assert.deepStrictEqual(nombresNuevos(cambio(cap, ['<select><option value="github">GitHub</option></select>'], ['<select><option value="github">GitHub</option><option value="gitlab">GitLab</option></select>']), names, core), [], 'una opción más en el selector de plataforma no cuenta');
   // una traducción nombra lo que nombra su original en castellano, y no más
   const enOriginal = fs.readFileSync(path.join(ROOT, 'guides', 'ci-gate.md'), 'utf8').split('\n').filter((l) => new RegExp(`\\b(${names.join('|')})\\b`, 'i').test(l)).length;
   assert.ok(enOriginal > 0, 'guides/ci-gate.md nombra alguna plataforma');
@@ -1394,6 +1400,9 @@ function diffReal() {
 const EXCLUIDOS = ['pipelines/operations/github/README.md', 'pipelines/operations/examples/operations.json', 'NOTICE',
   'scripts/publishing/third-party-skills.json'];
 
+/** El HTML de una captura de la guía del sitio: ahí `nombresNuevos` cuenta cada plataforma, no los renglones. */
+const CAPTURA_HTML = /^guides\/sitio-de-la-organizacion\/capturas\/[^/]+\.html$/;
+
 /** Las líneas agregadas a un archivo del núcleo que nombran una plataforma. */
 /**
  * Una guía en inglés (`x.en.md`) nombra las plataformas que nombra su original en castellano (`x.md`): mientras no
@@ -1428,18 +1437,34 @@ function nombresNuevos(diff, names, core) {
     // GitHub y el ejemplo) y los registros de la corrida, que no son código
     // el aviso de licencia de una skill derivada (`skills/<skill>/NOTICE.md`) es atribución, como el NOTICE de la raíz:
     // tiene que nombrar el repositorio de origen con su dirección (lo exige third-party-attribution.test.js)
-    if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^skills\/[^/]+\/NOTICE\.md$/.test(archivo) || /^(stories|\.advisors)\//.test(archivo)) continue;
+    // la charla (docs/charla/, T-410) cita fuentes de afuera con su dirección —el kit de specs, sus artículos, los videos
+    // alojados en la plataforma—, como el aviso de licencia: es material para contar el arnés, no código del núcleo
+    if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^skills\/[^/]+\/NOTICE\.md$/.test(archivo) || /^(stories|\.advisors|docs\/charla)\//.test(archivo)) continue;
     // una ruta a la carpeta de un conector (`integrations/<nombre>/…`) no es un nombre: tampoco la cuenta la regla
     // la guía para contribuir enlaza los papeles del repo desde la raíz, para que anden también en la pestaña
     // «Contributing», y esos papeles viven en la carpeta que impone la plataforma: la ruta no la nombra por elección
     let sinRutas = l.replace(/\bintegrations\/[\w.-]+\//g, 'integrations/<conector>/');
     if (archivo === '.github/CONTRIBUTING.md') sinRutas = sinRutas.replace(/\(\/\.github\/(CODE_OF_CONDUCT|SECURITY)\.md\)/g, '(/<papeles>/$1.md)');
     if (!re.test(sinRutas)) continue;
-    const c = porArchivo.get(archivo) || { entran: [], salen: 0 };
+    const c = porArchivo.get(archivo) || { entran: [], salen: 0, porNombre: new Map() };
     if (l.startsWith('+')) c.entran.push(l.slice(1).trim()); else c.salen++;
+    // el HTML de una captura del sitio parte sus renglones donde cae un bloque con saltos: mover una sección cambia
+    // cuántos renglones nombran una plataforma sin sumar ningún nombre. Ahí se cuenta cada plataforma por separado, y no
+    // cuenta la opción de un selector de plataforma (`<option value="<conector>">`), que nombra los conectores que trae
+    // el arnés: un nombre que sube fuera de esas opciones frena, aunque otro baje
+    if (CAPTURA_HTML.test(archivo)) {
+      const fuera = sinRutas.replace(/<option\b[^>]*>[^<]*<\/option>/gi, '');
+      for (const m of fuera.match(new RegExp(re.source, 'gi')) || []) {
+        const k = m.toLowerCase();
+        c.porNombre.set(k, (c.porNombre.get(k) || 0) + (l.startsWith('+') ? 1 : -1));
+      }
+    }
     porArchivo.set(archivo, c);
   }
   const out = [];
-  for (const [a, c] of porArchivo) if (c.entran.length > c.salen) for (const linea of c.entran) out.push({ archivo: a, linea });
+  for (const [a, c] of porArchivo) {
+    const sube = CAPTURA_HTML.test(a) ? [...c.porNombre.values()].some((n) => n > 0) : c.entran.length > c.salen;
+    if (sube) for (const linea of c.entran) out.push({ archivo: a, linea });
+  }
   return out;
 }

@@ -74,13 +74,20 @@ function seal(repo) {
 /**
  * El punto en común de `HEAD` con main (`origin/main`, o `main` sin él): `{ sha }` o `{ error }` en una línea. Lo anota
  * el sello de cada vuelta y se vuelve a calcular al guardar: lo que cambió entre los dos es lo que la rama trajo de main,
- * por merge o por rebase. Si main avanza sin que la rama lo traiga, el punto en común no se mueve.
+ * por merge o por rebase. Si main avanza sin que la rama lo traiga, el punto en común no se mueve. Con una mezcla sin
+ * cerrar (`MERGE_HEAD`, un choque resuelto antes del commit) es el de la mezcla, si es más nuevo: lo que trae ya está en
+ * la carpeta aunque `HEAD` no se haya movido.
  */
 function puntoComunConMain(repo) {
   const ref = ['origin/main', 'main'].find((r) => git(['-C', repo, 'rev-parse', '--verify', '-q', `${r}^{commit}`]).ok);
   if (!ref) return { error: `${path.basename(repo)}: sin origin/main ni main` };
   const mb = git(['-C', repo, 'merge-base', 'HEAD', ref]);
   if (!mb.ok || !/^[0-9a-f]{40}$/.test(mb.out)) return { error: `${path.basename(repo)}: no encontré el punto en común con ${ref} (${unaLinea(mb.err || mb.out)})` };
+  if (git(['-C', repo, 'rev-parse', '--verify', '-q', 'MERGE_HEAD^{commit}']).ok) {
+    const enMezcla = git(['-C', repo, 'merge-base', 'MERGE_HEAD', ref]);
+    if (enMezcla.ok && /^[0-9a-f]{40}$/.test(enMezcla.out) && enMezcla.out !== mb.out
+      && git(['-C', repo, 'merge-base', '--is-ancestor', mb.out, enMezcla.out]).ok) return { sha: enMezcla.out };
+  }
   return { sha: mb.out };
 }
 
@@ -827,9 +834,11 @@ const sinRenglonDeLaHistoria = (txt, clave) => String(txt).split('\n')
  * su sección de seguimientos, y el `sprint-status.yaml` de la carpeta de la historia cuando sólo cambió el renglón de
  * esa historia (lo pasa a review el cierre). Si el estado del sprint no está en alguno de los dos sellos, o la historia no
  * dice qué número es, cuenta como cambio.
- * Con `mainAntes` y `mainAhora` (el punto en común con main del sello y el de ahora), un archivo que en la foto revisada
- * es igual al de `mainAntes` y ahora es igual al de `mainAhora` va a `deMain`: lo cambió main y la corrida no lo tocó
- * (en el estado del sprint, sin el renglón de la historia). Un archivo que la corrida tocó cuenta aunque main también.
+ * Con `mainAntes` y `mainAhora` (el punto en común con main del sello y el de ahora, distintos: la rama trajo main), un
+ * archivo que ahora es igual al de `mainAhora` va a `deMain`: el pedido no lo cambia respecto de main, aunque la foto
+ * revisada trajera otra versión (una rama apilada sobre otra historia que ya entró a main). En el estado del sprint,
+ * sin el renglón de la historia. Un archivo que la corrida cambió, y que no quedó igual al de main, cuenta aunque main
+ * también lo haya cambiado; también lo escrito a mano al resolver un choque.
  * Con `comentarios` (historia 8.217), un archivo con el mismo modo en los dos árboles cuyo cambio no pide otra vuelta
  * (sólo comentarios o espacios, lib/change-kind.js; también textos si el dueño eligió que no la pidan,
  * lib/review-change-policy.js) va a `comentarios` y no a `files`; cualquier error al mirarlo lo deja en `files`. Sin la
@@ -899,7 +908,8 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
       const b = leer(ty, rel);
       return a !== null && b !== null && sinPropio(a) === sinPropio(b);
     };
-    return igual(treeA, mainAntes) && igual(treeB, mainAhora);
+    // ahora igual al de main: el pedido no cambia ese archivo, venga de donde venga la versión de la foto
+    return igual(treeB, mainAhora);
   };
   for (let i = 0; i + 1 < partes.length; i += 2) {
     const meta = partes[i].replace(/^:/, '').split(' ');

@@ -197,7 +197,9 @@ function armarTabla({ maquinas, ilegibles = {}, problema = null, sinJornadas = [
   return { dias, maquinas: nombres, celdas, totales, problema, sinJornadas: sinJornadas.slice().sort() };
 }
 
-const horasDe = (s) => `${(s / 3600).toFixed(1)} h`;
+// los decimales con coma en castellano, como el resto del sitio («2,1 h»); con punto en inglés
+const decimal = (x, d, idioma) => (idioma === 'en' ? x.toFixed(d) : x.toFixed(d).replace('.', ','));
+const horasDe = (s, idioma) => `${decimal(s / 3600, 1, idioma)} h`;
 function abreviar(n) {
   if (n < 1000) return String(n);
   if (n < 1e6) return n < 1e4 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n / 1000)}k`;
@@ -208,7 +210,7 @@ function abreviar(n) {
 function lineas(idioma, { horas, tokens, horasMotivo, tokensMotivo }) {
   const t = (k, v) => TX.t(idioma, k, v);
   const out = [];
-  if (horas) out.push(`<div>${esc(t('horas.arnes'))}: ${horasDe(horas.arnes_segundos)}</div>`, `<div>${esc(t('horas.sesion'))}: ${horasDe(horas.sesion_segundos)}</div>`);
+  if (horas) out.push(`<div>${esc(t('horas.arnes'))}: ${horasDe(horas.arnes_segundos, idioma)}</div>`, `<div>${esc(t('horas.sesion'))}: ${horasDe(horas.sesion_segundos, idioma)}</div>`);
   // el motivo va a la vista, no sólo al pasar el mouse
   else out.push(`<div>${esc(horasMotivo ? t('horas.noMedidasPorque', { que: t('horas.horasNoMedidas'), motivo: horasMotivo }) : t('horas.horasNoMedidas'))}</div>`);
   if (tokens) out.push(`<div>${esc(t('horas.tokens'))}: ${abreviar(tokens.lectura)} · ${abreviar(tokens.escritura)} · ${abreviar(tokens.cache)}</div>`);
@@ -293,7 +295,7 @@ const costoSabido = (c) => c.conCosto && (c.conPrecio || (![...c.sinPrecio].leng
 const cerrarCosto = (c) => ({ usd: costoSabido(c) ? c.usd : null, conCosto: c.conCosto, conPrecio: c.conPrecio, sinModelo: c.sinModelo, sinPrecio: [...c.sinPrecio].sort(), sinPrecioCache: [...c.sinPrecioCache].sort() });
 
 /** El costo en texto: «US$ 12.00 estimado» y lo que no se contó, o por qué no hay costo; nunca cero sin medir. */
-function textoCosto(c, t) {
+function textoCosto(c, t, idioma) {
   // los modelos sin precio se cuentan en el texto y se nombran aparte, en chico: la lista entera no entra en la ficha
   const n = c.sinPrecio.length;
   const sinPrecio = n ? t(n === 1 ? 'horas.sinPrecio1' : 'horas.sinPrecioN', { n }) : null;
@@ -305,7 +307,8 @@ function textoCosto(c, t) {
     return `${esc([sinPrecio, sinModelo ? t('horas.sinModelo') : null].filter(Boolean).join(' · '))}${lista}`;
   }
   const faltan = [sinModelo, sinPrecio, sinPrecioCache].filter(Boolean);
-  return `${esc(t('horas.costoEstimado', { valor: c.usd.toFixed(2) }))}${faltan.length ? `<div class="nota">${esc(t('horas.costoParcial', { partes: faltan.join(' · ') }))}</div>` : ''}${lista}`;
+  // con algo sin contar, el número es un piso: lo dice el número mismo, no sólo la nota de abajo
+  return `${esc(t(faltan.length ? 'horas.costoAlMenos' : 'horas.costoEstimado', { valor: decimal(c.usd, 2, idioma) }))}${faltan.length ? `<div class="nota">${esc(t('horas.costoParcial', { partes: faltan.join(' · ') }))}</div>` : ''}${lista}`;
 }
 
 /**
@@ -398,7 +401,7 @@ const nombreDeFila = (p, t) => (p.sinPersona ? t('horas.maquinaSinPersona', { ma
 function htmlResumen(r, idioma) {
   const t = (k, v) => TX.t(idioma, k, v);
   const nm = esc(t('horas.noMedido'));
-  const h = (s) => (s === null ? nm : horasDe(s));
+  const h = (s) => (s === null ? nm : horasDe(s, idioma));
   const tk = (n) => (n === null ? nm : abreviar(n));
   // la anterior con menos días medidos que ésta no se compara: lo dice, sin flecha (una semana de 3 días contra una de
   // 7 hace creer que el consumo bajó)
@@ -412,12 +415,12 @@ function htmlResumen(r, idioma) {
   const ficha = (titulo, valor, extra = '') => `<div class="ficha"><div class="ficha-titulo">${esc(titulo)}</div><div class="ficha-valor">${valor}</div>${extra}</div>`;
   const dias = r.semana.dias;
   const titulo = dias.length ? `<h2>${esc(t('horas.semanaTitulo', { desde: textoDia(dias[dias.length - 1], idioma), hasta: textoDia(dias[0], idioma, 'fecha') }))}</h2>` : '';
-  const fichas = `<div class="fichas">${ficha(t('horas.fichaHoras'), h(r.semana.promedioDia), ant(r.anterior.promedioDia === null ? t('horas.noMedido') : horasDe(r.anterior.promedioDia), r.semana.promedioDia, r.anterior.promedioDia))}`
+  const fichas = `<div class="fichas">${ficha(t('horas.fichaHoras'), h(r.semana.promedioDia), ant(r.anterior.promedioDia === null ? t('horas.noMedido') : horasDe(r.anterior.promedioDia, idioma), r.semana.promedioDia, r.anterior.promedioDia))}`
     + `${ficha(t('horas.fichaTokens'), tk(r.semana.tokens), ant(r.anterior.tokens === null ? t('horas.noMedido') : abreviar(r.anterior.tokens), r.semana.tokens, r.anterior.tokens)
       + (r.semana.tokensSinMedir ? `<div class="ficha-ant">${esc(r.semana.tokensSinMedir === 1 ? t('horas.tokensFaltan1') : t('horas.tokensFaltanN', { n: r.semana.tokensSinMedir }))}</div>` : ''))}`
-    + `${ficha(t('horas.fichaSinMedir'), String(r.semana.sinMedir))}${ficha(t('horas.fichaCosto'), textoCosto(r.semana.costo, t))}</div>`;
+    + `${ficha(t('horas.fichaSinMedir'), String(r.semana.sinMedir))}${ficha(t('horas.fichaCosto'), textoCosto(r.semana.costo, t, idioma))}</div>`;
   const filas = r.personas.map((f) => `<tr><th scope="row">${esc(nombreDeFila(f, t))}${f.maquinas.length > 1 || f.maquinas[0] !== f.persona ? `<div class="maquinas">${esc(t('horas.maquinasDe', { lista: f.maquinas.join(', ') }))}</div>` : ''}</th>`
-    + `<td>${h(f.promedioDia)}</td><td>${h(f.segundos)}</td><td>${esc(t('horas.nDe7', { n: f.diasMedidos }))}</td><td>${tk(f.tokens)}</td><td>${textoCosto(f.costo, t)}</td></tr>`).join('');
+    + `<td>${h(f.promedioDia)}</td><td>${h(f.segundos)}</td><td>${esc(t('horas.nDe7', { n: f.diasMedidos }))}</td><td>${tk(f.tokens)}</td><td>${textoCosto(f.costo, t, idioma)}</td></tr>`).join('');
   const tabla = r.personas.length ? `<h3>${esc(t('horas.porPersona'))}</h3><div class="desliza" tabindex="0"><table class="horas-personas"><thead><tr><th>${esc(t('horas.persona'))}</th><th>${esc(t('horas.promedioDia'))}</th><th>${esc(t('horas.totalSemana'))}</th><th>${esc(t('horas.diasMedidos'))}</th><th>${esc(t('horas.tokensSinCache'))}</th><th>${esc(t('horas.costoColumna'))}</th></tr></thead><tbody>${filas}</tbody></table></div>` : '';
   const fuera = r.fuera ? `<p class="nota">${esc(r.fuera === 1 ? t('horas.fuera1') : t('horas.fueraN', { n: r.fuera }))}</p>` : '';
   const avisos = (r.sinHoras || []).map((m) => `<p class="aviso">${esc(t('horas.sinHoras', { maquina: m }))}</p>`).join('');
@@ -474,7 +477,7 @@ function htmlSemanas(r, idioma) {
   };
   const horas = semanas.map((s) => nombres.map((persona, i) => ({ persona, i, valor: s.porPersona[persona] })).filter((p) => p.valor !== null));
   const leyenda = `<ul class="leyenda">${nombres.map((n, i) => `<li><span class="muestra" style="background:${color(i)}"></span>${esc(i < SERIES ? etiquetas[i] : `${etiquetas[i]} (${t('horas.otras')})`)}</li>`).join('')}</ul>`;
-  return `<h3>${esc(t('horas.evolucion'))}</h3>${grafico(t('horas.graficoHoras'), horas, horasDe, true)}${leyenda}${grafico(t('horas.graficoTokens'), semanas.map((s) => s.tokens), abreviar, false)}`;
+  return `<h3>${esc(t('horas.evolucion'))}</h3>${grafico(t('horas.graficoHoras'), horas, (v) => horasDe(v, idioma), true)}${leyenda}${grafico(t('horas.graficoTokens'), semanas.map((s) => s.tokens), abreviar, false)}`;
 }
 
 /** La tabla de cada día por persona: las horas con el arnés trabajando de sus máquinas sumadas, o «no medido». */
@@ -487,7 +490,7 @@ function htmlDiaPorPersona(tabla, r, idioma) {
     const celdas = dias.map((d) => {
       let s = 0; let medido = false;
       for (const m of p.maquinas) { const c = tabla.celdas[d][m]; if (c && c.estado === 'medido' && c.horas) { s += c.horas.arnes_segundos; medido = true; } }
-      return medido ? `<td>${horasDe(s)}</td>` : `<td class="no-medido">${esc(t('horas.noMedido'))}</td>`;
+      return medido ? `<td>${horasDe(s, idioma)}</td>` : `<td class="no-medido">${esc(t('horas.noMedido'))}</td>`;
     }).join('');
     return `<tr><th scope="row">${esc(nombreDeFila(p, t))}</th>${celdas}</tr>`;
   }).join('');

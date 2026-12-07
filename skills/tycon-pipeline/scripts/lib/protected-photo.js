@@ -232,20 +232,28 @@ function carpetaSinEnlaces(foto, abs) {
 }
 
 /**
- * Las diferencias que trajo git y no un guion: con un comando que es sólo git, lo que quedó es igual a lo commiteado
- * (`HEAD` después del comando), o lo borrado no está en `HEAD`. Un gancho de git que escribe otra cosa no coincide.
+ * Las diferencias que trajo git y no un guion: lo que quedó es igual a lo commiteado (`HEAD` después del comando), a lo
+ * que trae el merge en curso (`MERGE_HEAD`) o a `origin/main` (un merge con choque o a medias deja eso en el árbol), o lo
+ * borrado no está en `HEAD`. Un gancho de git o un guion que escribe otra cosa no coincide con ninguna.
  */
 function traidasPorGit(foto, diferencias) {
   const raizDe = (abs) => foto.roots.find((r) => abs.startsWith(r + path.sep));
+  const show = (raiz, ref, rel) => {
+    try { return execFileSync('git', ['-C', raiz, 'show', `${ref}:${rel}`], { windowsHide: true, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) { return null; }
+  };
   return diferencias.filter((d) => {
     const raiz = raizDe(d.abs);
     if (!raiz || d.kind === 'marker') return false;
     const rel = path.relative(raiz, d.abs).split(path.sep).join('/');
-    let enHead = null;
-    try { enHead = execFileSync('git', ['-C', raiz, 'show', `HEAD:${rel}`], { windowsHide: true, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) { enHead = null; }
+    const enHead = show(raiz, 'HEAD', rel);
     const m = mirar(d.abs);
     if (!m) return enHead === null;
-    return Boolean(enHead && m.contenido && Buffer.compare(enHead, m.contenido) === 0);
+    if (!m.contenido) return false;
+    for (const ref of ['HEAD', 'MERGE_HEAD', 'origin/main']) {
+      const c = ref === 'HEAD' ? enHead : show(raiz, ref, rel);
+      if (c && Buffer.compare(c, m.contenido) === 0) return true;
+    }
+    return false;
   });
 }
 

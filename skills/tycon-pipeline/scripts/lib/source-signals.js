@@ -8,14 +8,26 @@
  * agrega o borra (`git diff -U0` contra la base propia de cada repo, la de adhoc-base.js), nunca en lo que no tocó: las de
  * la copia de trabajo y las preparadas para guardar, y un archivo renombrado con su nombre viejo.
  *
- *   DEBILES                    las señales del núcleo: el nombre del archivo habla de roles o permisos.
+ *   DEBILES                    las señales del núcleo: el nombre del archivo habla de roles o permisos (en inglés o en
+ *                              castellano; `rol` sólo al comienzo de un tramo de la ruta, para no confundir `Controller`).
+ *   LENGUAJES_CON_DATOS        las terminaciones de los lenguajes que leen o filtran datos (@story-9.3). Un archivo con
+ *                              una de ellas, que no es de prueba y que ninguna señal fuerte cubre, da el hallazgo fuerte
+ *                              `sin-detector`: sin detector para esa tecnología, «no medido», y decide una persona.
+ *   DEL_ARNES                  el detector propio del código del arnés (@T-576): la regla de quién ve qué en el sitio
+ *                              de la organización (quién entra, con qué rol, qué corridas y máquinas ve cada uno). Cubre
+ *                              los lenguajes en que está escrito el arnés, y sólo en un repo del arnés: así su código no
+ *                              queda cubierto de rebote por la señal de un paquete de producto, ni frena «sin detector»
+ *                              cuando la organización no activa ese paquete.
  *   validarSenales(lista, p)   `{ validas, avisos }`: una señal rota es un aviso con el nombre del paquete, no un
  *                              paquete roto.
- *   cargar({ repo, packsDir }) `{ senales, avisos }`: las de los paquetes activos en `repo` más las del núcleo. Un
- *                              paquete roto sube (PackError): quien llama lo trata como «sin medir».
+ *   cargar({ repo, packsDir }) `{ senales, avisos }`: las de los paquetes que activa la organización más las del
+ *                              núcleo, y en un repo del arnés también DEL_ARNES (lo decide `esDelArnes`, por defecto el
+ *                              criterio de story-gate-io.js). El `packs:` del repo achica los revisores, no las señales:
+ *                              el núcleo no lo saca el repo (@story-9.3). Un paquete roto, o uno que la organización pide
+ *                              y no está instalado, sube (PackError): quien llama lo trata como «sin medir».
  *   buscar(adhoc, senales, o)  `{ hallazgos, avisos, fallas }`. `senales` es una lista, o una función repo → lista.
  *                              Un hallazgo: `{ id, strength, says, repo, file, line, borrada, texto }`; la línea de una
- *                              borrada es la del archivo de antes, y la débil no tiene línea. `fallas`: git que no
+ *                              borrada es la del archivo de antes, y la débil y `sin-detector` no tienen línea. `fallas`: git que no
  *                              contestó, o un archivo nuevo que no se pudo leer; con una falla la medición está
  *                              incompleta. Sin base, un archivo seguido que ya no está es un aviso, no una falla.
  *   huella(hallazgos)         lo que cubre el click del dueño: las fuertes, contadas, sin el número de línea.
@@ -26,8 +38,38 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const DEBILES = Object.freeze([Object.freeze({ id: 'nombre-de-archivo', strength: 'weak', path: 'role|permis|polic|authoriz',
+// `autoriz` es el castellano de `authoriz`; `rol` va al comienzo de un tramo de la ruta y sin una `l` después, para no
+// confundir `Controller`, `Payroll`, `Patrol`, `Enrollment` ni `rollback` (`UsuarioRol.ts` no avisa: límite conocido)
+const DEBILES = Object.freeze([Object.freeze({ id: 'nombre-de-archivo', strength: 'weak',
+  path: 'role|permis|polic|authoriz|autoriz|(?:^|[/_.-])rol(?!l)',
   says: 'el nombre del archivo habla de roles o permisos' })]);
+// las de los lenguajes que leen o filtran datos; `isCodeFile` no sirve: cuenta `.css` o `.sh`, que no tocan datos
+const LENGUAJES_CON_DATOS = Object.freeze(['.cs', '.razor', '.cshtml', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts',
+  '.go', '.py', '.java', '.kt', '.rb', '.php', '.svelte', '.vue', '.sql']);
+// la señal de las migraciones mira otra cosa (si borra datos), no quién ve qué dato: no cubre una terminación
+const MIGRACION = 'migracion-destructiva';
+const SIN_DETECTOR = 'sin-detector';
+const PRUEBAS = Object.freeze(['**/*.test.*', '**/*.spec.*', '**/tests/**', '**/__tests__/**', '**/*Tests/**']);
+// los lenguajes en que está escrito el arnés: con ellos, ningún archivo suyo queda «sin detector»
+const CODIGO_DEL_ARNES = Object.freeze(['**/*.js', '**/*.mjs', '**/*.cjs', '**/*.jsx', '**/*.ts', '**/*.mts', '**/*.tsx', '**/*.py']);
+// la regla de quién ve qué en el sitio vive en dos archivos (scripts/lib/people.js la escribe y scripts/site/access.js la
+// aplica en cada pedido): cualquier línea que cambie ahí cambia quién ve qué. Fuera de ellos, cuenta la línea que la
+// llama, la que compara el rol de quien entra y la que lee la lista de acceso o las máquinas ocultas
+const DEL_ARNES = Object.freeze([
+  { id: 'regla-de-quien-ve', strength: 'strong', files: ['scripts/lib/people.js', 'scripts/site/access.js'], exclude: PRUEBAS,
+    pattern: '\\S', says: 'un cambio en la regla de quién ve qué en el sitio' },
+  { id: 'llamada-a-la-regla', strength: 'strong', files: CODIGO_DEL_ARNES, exclude: PRUEBAS,
+    pattern: '\\b(?:puedeVer|esPersona|listaDeAcceso|correosDe|estadoDeMaquina|maquinasPorConfirmar|dondeTrabaja|quienPide|oficinasQueVe|filtrarCorridas|crearReglas|mantenedores)\\s*\\(|\\b(?:access|acceso|reglas)\\.filtrar\\s*\\(',
+    says: 'una llamada a la regla de quién ve qué en el sitio' },
+  { id: 'rol-de-quien-entra', strength: 'strong', files: CODIGO_DEL_ARNES, exclude: PRUEBAS,
+    // la comparación con un rol, la lista de roles de una ruta o de una pestaña (`needs: ['maintainer', 'person']`),
+    // `includes(quien.rol)`, un `case` por rol y el rol que se le pone a quien entra
+    pattern: '\\b(?:rol|role)\\s*[!=]==?\\s*[\'"`](?:maintainer|person|dev|none)[\'"`]|[\'"`](?:maintainer|person|dev|none)[\'"`]\\s*[!=]==?\\s*[\\w.]*\\b(?:rol|role)\\b|\\brole\\s*:\\s*[\'"`](?:maintainer|dev)[\'"`]|\\[[^\\]]*[\'"`](?:maintainer|person)[\'"`]|\\.includes\\(\\s*[\\w.?]*\\b(?:rol|role)\\s*\\)|\\bcase\\s+[\'"`](?:maintainer|person|dev|none)[\'"`]\\s*:|\\brol\\s*:\\s*[\'"`](?:maintainer|person|none)[\'"`]',
+    says: 'una decisión por el rol de quien entra al sitio' },
+  { id: 'lista-de-acceso', strength: 'strong', files: CODIGO_DEL_ARNES, exclude: PRUEBAS,
+    pattern: '\\bhidden_machines\\b|\\bSITE_FIRST_MAINTAINER\\b|\\bsite(?:\\??\\.access\\b|\\[[\'"]access[\'"]\\])|\\breported_sha256\\b',
+    says: 'la lista de quién entra al sitio o de las máquinas que no se muestran' },
+].map((s) => Object.freeze({ ...s, files: Object.freeze([...s.files]) })));
 const FUERZAS = ['strong', 'weak'];
 const TEXTO_MAX = 200;
 const SALIDA_MAX = 64 * 1024 * 1024;
@@ -55,12 +97,16 @@ function validarSenales(lista, paquete) {
   return { validas, avisos };
 }
 
-/** Las señales de los paquetes activos en `repo`, más las del núcleo. */
-function cargar({ repo, packsDir } = {}) {
+/**
+ * Las señales de los paquetes que activa la organización, más las del núcleo. `repo` no recorta: un repo con `packs: []`
+ * o con una lista corta achica sus revisores, pero las señales son el núcleo que ningún repo ni modo apaga.
+ */
+function cargar({ repo, packsDir, esDelArnes = (r) => require('./story-gate-io.js').isHarnessRepo(r) } = {}) {
   const packs = require('./packs.js');
   // con las banderas de detectStack: sin ellas, un revisor con `when.detection` vuelve inválido al paquete
   const instalados = packs.cargarPaquetes({ packsDir, banderas: packs.BANDERAS });
-  const activos = packs.paquetesActivos({ repo, instalados, packsDir });
+  // sin repo, `paquetesActivos` da los de la organización (`packs.default`), sin el recorte de `packs:` del repo
+  const activos = packs.paquetesActivos({ repo: null, instalados, packsDir });
   const senales = [];
   const avisos = [];
   for (const p of activos) {
@@ -68,7 +114,9 @@ function cargar({ repo, packsDir } = {}) {
     senales.push(...v.validas);
     avisos.push(...v.avisos);
   }
-  return { senales: [...senales, ...DEBILES], avisos };
+  // el detector propio del arnés, sólo en sus repos (@T-576): en un repo de producto cubriría su .js de rebote
+  const propias = repo && esDelArnes(repo) ? validarSenales(DEL_ARNES, 'arnés').validas : [];
+  return { senales: [...senales, ...propias, ...DEBILES], avisos };
 }
 
 function gitPorDefecto(repo, args) {
@@ -164,6 +212,39 @@ const aplica = (s, rel) => {
   if (s.files && !s.files.some((g) => matchGlob(rel, g))) return false;
   return !(s.exclude || []).some((g) => matchGlob(rel, g));
 };
+/** ¿Un archivo de prueba? Los que el arnés ya trata como tales, o los que las señales excluyen como pruebas. */
+function esDePrueba(rel) {
+  const { matchGlob } = require('./match-glob.js');
+  return require('./code-files.js').isTestFile(rel) || PRUEBAS.some((g) => matchGlob(rel, g));
+}
+
+/** La terminación de un archivo, en minúsculas, si es de un lenguaje que lee o filtra datos; si no, null. */
+function terminacionConDatos(rel) {
+  const base = String(rel).replace(/\\/g, '/').split('/').pop();
+  const i = base.lastIndexOf('.');
+  const t = i > 0 ? base.slice(i).toLowerCase() : '';
+  return LENGUAJES_CON_DATOS.includes(t) ? t : null;
+}
+
+/**
+ * Los archivos de lenguajes con datos que ninguna señal fuerte cubre (por su `files`; sin `files` cubre todo, y
+ * `migracion-destructiva` no cuenta), sin los de prueba: un hallazgo fuerte `sin-detector` por archivo. Un archivo
+ * renombrado cuenta por su ruta nueva; uno borrado, con `borrada`.
+ */
+function sinDetector(repo, rels, lista) {
+  const { matchGlob } = require('./match-glob.js');
+  const cubren = lista.filter((s) => s.strength === 'strong' && s.id !== MIGRACION && s.id !== SIN_DETECTOR);
+  const out = [];
+  for (const rel of rels) {
+    const t = terminacionConDatos(rel);
+    if (!t || esDePrueba(rel)) continue;
+    if (cubren.some((s) => !s.files || s.files.some((g) => matchGlob(rel, g)))) continue;
+    out.push({ id: SIN_DETECTOR, strength: 'strong', says: `no tengo detector de quién ve qué dato para ${t}`, repo, file: rel,
+      line: null, borrada: !fs.existsSync(path.join(repo, rel)), texto: t });
+  }
+  return out;
+}
+
 const corto = (t) => { const x = String(t).trim(); return x.length > TEXTO_MAX ? `${x.slice(0, TEXTO_MAX)}…` : x; };
 
 const primerRenglon = (e) => String((e && e.message) || e).split('\n')[0];
@@ -245,6 +326,7 @@ function buscar(adhoc, senales, { repos = [], sinSeguir = false, git = gitPorDef
         if (!isCodeFile(rel)) continue;
         for (const s of deRuta) if (s.re.test(rel)) hallazgos.push({ id: s.id, strength: s.strength, says: s.says, repo, file: rel, line: null, borrada: false, texto: '' });
       }
+      hallazgos.push(...sinDetector(repo, rels, lista));
     } catch (e) {
       fallas.push(`camino corto: no pude leer las líneas cambiadas en ${repo} (${primerRenglon(e)}${primerErrorDePaquete(e)})`);
     }
@@ -260,4 +342,4 @@ function huella(hallazgos) {
 
 const descripcion = (h) => `${h.says}, ${h.file}${h.line ? `:${h.line}` : ''}${h.borrada ? ' (borrada)' : ''}`;
 
-module.exports = { DEBILES, validarSenales, cargar, buscar, huella, descripcion, lineasDelDiff };
+module.exports = { DEBILES, DEL_ARNES, LENGUAJES_CON_DATOS, SIN_DETECTOR, MIGRACION, esDePrueba, validarSenales, cargar, buscar, huella, descripcion, lineasDelDiff };

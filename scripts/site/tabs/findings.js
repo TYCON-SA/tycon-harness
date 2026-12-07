@@ -536,10 +536,14 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
    */
   function dondeDe(f) {
     const lista = (xs) => (Array.isArray(xs) ? xs.filter((x) => typeof x === 'string' && x) : []);
+    // cada lista con hasta tres y «+N» por el resto; máquinas e historias en tramos aparte, separados por « · », para que no
+    // se lean como una sola lista; un corte termina en «…», así se ve que hay más
+    const tramo = (xs) => (xs.length ? `${xs.slice(0, 3).join(', ')}${xs.length > 3 ? ` +${xs.length - 3}` : ''}` : null);
     const partes = f.fuente === 'vigilante' ? [f.hechos && f.hechos.producto].filter((x) => typeof x === 'string' && x)
-      : f.fuente === 'dependencias' ? lista(f.repos_etiquetas)
-        : [...lista(f.contexto && f.contexto.maquinas), ...lista(f.contexto && f.contexto.stories)];
-    return partes.length ? partes.join(', ').slice(0, 300) : null;
+      : f.fuente === 'dependencias' ? [tramo(lista(f.repos_etiquetas))].filter(Boolean)
+        : [tramo(lista(f.contexto && f.contexto.maquinas)), tramo(lista(f.contexto && f.contexto.stories))].filter(Boolean);
+    const texto = partes.join(' · ');
+    return texto ? (texto.length > 300 ? `${texto.slice(0, 299)}…` : texto) : null;
   }
 
   /**

@@ -92,6 +92,13 @@
  *    Junto a la carpeta va `machine_id`: la huella de la máquina (`scripts/lib/machine-id.js`, 16 hexadecimales), con
  *    la que el sitio nombra las máquinas de la lista para firmar por delegación, o `no_medido` con el motivo.
  *
+ * 🔴 Y LAS CORRIDAS EN CURSO: cada marcador vivo de `active/` deja un archivo en `en-curso-buzon/` (las dos carpetas al
+ *    lado del registro de corridas) y sube a `<maquina>/en-curso/<historia>-<arranque>.json`, después de los merges y
+ *    antes de las corridas. Trae `enCurso: true` y sólo lo que ya sube el cierre de esa corrida: la historia, su archivo,
+ *    el repo, la sesión y el arranque (`prepararEnCurso`). No cambia mientras la corrida sigue: sube una vez. Así otra
+ *    máquina no ofrece como libre una historia que ésta está corriendo (T-501). Cerrada la corrida, el archivo local se
+ *    borra; en el buzón queda, y lo que la da por terminada es su cierre. Pruebas: upload-runs-open.test.js.
+ *
  * Nada de esto pregunta ni abre un login: no usa git, ni `az`, ni credenciales de la persona.
  *
  * Uso:
@@ -807,6 +814,10 @@ function prepararRegistros(opts = {}) {
   let hold;
   try { hold = holdForMailbox(); } catch (e) { hold = { status: 'no_medido', reason: `no se pudo mirar (${(e && e.code) || 'error'})` }; }
   cobertura.hold = hold;
+  // el origen fijado del freno de producción, para el tablero del equipo (el retiro del origen viejo lo espera)
+  let prodOrigin;
+  try { prodOrigin = prodOriginForMailbox(opts.prodRoot); } catch (e) { prodOrigin = { status: 'no_medido', reason: `no se pudo mirar (${(e && e.code) || 'error'})` }; }
+  cobertura.prod_origin = prodOrigin;
   escribirAtomico(coberturaArchivo, `${JSON.stringify(cobertura, null, 1)}\n`);
   return { estado: 'preparado', fuentes, version: preparado };
 }
@@ -1028,6 +1039,36 @@ function placeFactsForMailbox(day, folder = null) {
   if (skillsDir) { try { commit = headCommit(skillsDir); } catch (e) { commit = notMeasured(`no se pudo leer el commit (${code(e)})`); } }
   out.skills = { separate, commit };
   out.install = installFacts(state);
+  out.bmad = bmadFacts({ tree });
+  return out;
+}
+/**
+ * Qué BMAD tiene esta máquina y si puede correr la 7, para el buzón: `{ variant, version, uv, python311 }`, sin rutas.
+ * `variant` es «7» si el árbol tiene alguna de las carpetas que sólo trae la 7 (el bloque `bmad7` del manifiesto de
+ * terceros: las que la 6 no tiene; volver a la 6 las saca), si no «6»; `version`, la de la 7 que trae el manifiesto. `uv`,
+ * la versión de uv; `python311`, si uv encuentra un Python 3.11 o más (scripts/lib/uv-check.js). Lo que no se pudo
+ * mirar va null: sin uv no se sabe si hay Python, y eso no es un «no». `check` se pasa en las pruebas.
+ */
+function bmadFacts({ tree, check } = {}) {
+  const out = { variant: null, version: null, uv: null, python311: null };
+  try {
+    const m = tree ? JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'publishing', 'third-party-skills.json'), 'utf8')) : null;
+    const b7 = m && m.bmad7 && Array.isArray(m.bmad7.entries) ? m.bmad7 : null;
+    if (b7) {
+      const seis = new Set((Array.isArray(m.third_party) ? m.third_party : []).map((x) => x && x.target));
+      const soloSiete = b7.entries.map((e) => e && e.target).filter((x) => typeof x === 'string' && !seis.has(x));
+      const tiene = soloSiete.some((x) => fs.existsSync(path.join(tree, ...x.split('/'))));
+      out.variant = tiene ? '7' : '6';
+      out.version = tiene && typeof b7.version === 'string' && /^\d+\.\d+\.\d+$/.test(b7.version) ? b7.version : null;
+    } else if (m) out.variant = '6';
+  } catch (_) { /* sin el manifiesto no se sabe */ }
+  try {
+    const c = (check || ((o) => require('../lib/uv-check.js').check(o)))({});
+    if (c && c.falta !== 'uv') {
+      out.uv = typeof c.version === 'string' && /^\d+\.\d+\.\d+$/.test(c.version) ? c.version : null;
+      out.python311 = c.ok === true ? true : (c.falta === 'python' ? false : null);
+    }
+  } catch (_) { /* sin poder mirar, null */ }
   return out;
 }
 /**
@@ -1097,6 +1138,53 @@ function holdForMailbox(file = path.join(stateDirOf(os.homedir()), 'harness-stat
     undone: typeof h.commit === 'string' && FORMA_DESHECHA.test(h.commit) ? h.commit : null,
     since: typeof h.at === 'string' && FORMA_MOMENTO.test(h.at) ? h.at : null,
   };
+}
+// las mudanzas oficiales del origen del freno: la misma lista que lee su instalador, en el árbol del arnés
+const MUDANZAS_DEL_ORIGEN = path.join(__dirname, '..', 'production', 'origin-moves.json');
+/**
+ * De qué origen se instaló el freno de producción: el que fijó la persona por teclado en la primera instalación, que el
+ * instalador guarda al lado del freno (`<raíz>/production/trusted-origin.json`, o con el nombre viejo
+ * `produccion/origen-de-confianza.json`). Se clasifica con las mudanzas oficiales (`origin-moves.json`), sin nombrar
+ * ninguna plataforma, y viaja sólo la clase, nunca la URL ni la organización (la URL puede traer un usuario):
+ *   · `{ origin: 'actual' }` → el destino de una mudanza: el origen de hoy;
+ *   · `{ origin: 'viejo' }` → el origen de una mudanza: el que se retira del instalador cuando ninguna máquina lo tenga;
+ *   · `{ origin: 'otro' }` → ninguno de los dos;
+ *   · `{ status: 'no_aplica', reason }` → la máquina no tiene el freno;
+ *   · `{ status: 'no_medido', reason }` → lo tiene y el origen (o la lista de mudanzas) no se pudo leer. Nunca null.
+ * `raiz` y `mudanzas` son para las pruebas: la raíz del freno es fija, como en el freno mismo.
+ */
+function prodOriginForMailbox(raiz = '/opt/tycon', mudanzas = MUDANZAS_DEL_ORIGEN) {
+  if (!fs.existsSync(raiz)) return { status: 'no_aplica', reason: 'sin el freno de producción' };
+  const candidatos = [path.join(raiz, 'production', 'trusted-origin.json'), path.join(raiz, 'produccion', 'origen-de-confianza.json')];
+  let d;
+  for (const f of candidatos) {
+    let texto;
+    try { texto = fs.readFileSync(f, 'utf8'); } catch (e) {
+      if (e && e.code === 'ENOENT') continue;
+      // sólo el código del error: el mensaje trae la ruta
+      return { status: 'no_medido', reason: `el origen fijado no se pudo leer (${(e && e.code) || 'error'})` };
+    }
+    try { d = JSON.parse(texto.replace(/^\uFEFF/, '')); } catch (_) { return { status: 'no_medido', reason: 'el origen fijado es ilegible' }; }
+    break;
+  }
+  if (d === undefined) return { status: 'no_medido', reason: 'el freno está y no tiene origen fijado' };
+  if (!d || typeof d !== 'object' || Array.isArray(d) || typeof d.url !== 'string') return { status: 'no_medido', reason: 'el origen fijado tiene otra forma' };
+  let lista;
+  try { lista = JSON.parse(fs.readFileSync(mudanzas, 'utf8')).moves; } catch (_) { lista = null; }
+  if (!Array.isArray(lista)) return { status: 'no_medido', reason: 'la lista de mudanzas del origen no se pudo leer' };
+  // la ruta de la URL, sin el usuario ni el host: lo que comparan las mudanzas
+  const m = /^https:\/\/(?:[^@/]+@)?[^/]+\/(.+)$/.exec(d.url);
+  const ruta = m ? m[1].replace(/\.git$/, '').replace(/\/+$/, '') : null;
+  const repo = typeof d.repo === 'string' ? d.repo : null;
+  for (const mv of lista) {
+    const destino = mv && mv.to && Object.values(mv.to).find((v) => typeof v === 'string');
+    if (destino && (repo === destino || ruta === destino)) return { origin: 'actual' };
+  }
+  for (const mv of lista) {
+    const desde = mv && mv.from && Object.values(mv.from).find((v) => typeof v === 'string');
+    if (desde && ruta && (ruta === desde || ruta.endsWith(`/${desde}`))) return { origin: 'viejo' };
+  }
+  return { origin: 'otro' };
 }
 /**
  * El commit de HEAD de un clon, LEYENDO .git (sin invocar git: este guion no usa git para nada, T18). Sigue `gitdir:` de
@@ -1278,6 +1366,52 @@ function prepararSinCerrar({ origen, home, stateDir, projectsDir, tmp, now, log 
     log(`no pude buscar ejecuciones sin cerrar: ${e.message}`);
     return { written: [], runs: [], problems: [e.message] };
   }
+}
+
+// Los campos del marcador de una corrida en curso que suben: los mismos que trae su cierre, sin los que cambian en cada
+// paso (así sube una sola vez) ni texto de la persona.
+const CAMPOS_EN_CURSO = ['storyId', 'storyPath', 'repoPath', 'sessionId', 'startedAt'];
+/**
+ * Las corridas EN CURSO de esta máquina (T-501): un archivo por marcador vivo de `active/` (la carpeta al lado del
+ * registro de corridas), en `en-curso-buzon/`, también al lado. Sin esto, otra máquina no sabe que esta historia ya se
+ * está corriendo y la ofrece como libre. El archivo trae `enCurso: true`, sólo `CAMPOS_EN_CURSO` del marcador y el repo
+ * real, lo mismo que sube su cierre; no cambia mientras la corrida sigue, así que sube una vez. Cerrada la corrida, el
+ * archivo local se borra (en el buzón queda: lo que lo da por terminado es su cierre). Un marcador sin historia o sin
+ * arranque legible no sube. `{ dir, files, problemas }`; nunca frena la subida.
+ */
+function prepararEnCurso({ origen }) {
+  const base = path.dirname(origen);
+  const dir = path.join(base, 'en-curso-buzon');
+  const files = [];
+  const problemas = [];
+  let marcadores = [];
+  try { marcadores = fs.readdirSync(path.join(base, 'active')).filter((f) => f.endsWith('.json')).sort(); }
+  catch (e) { if (e.code !== 'ENOENT') problemas.push(`las ejecuciones en curso de active/ (${e.code || e.message})`); }
+  let repoReal = () => null;
+  try { repoReal = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'repo-attrib.js')).realRepo; } catch (_) { /* una copia suelta sube sin el repo */ }
+  for (const f of marcadores) {
+    let m;
+    try { m = JSON.parse(fs.readFileSync(path.join(base, 'active', f), 'utf8')); } catch (e) { problemas.push(`la ejecución en curso ${f} (${e.code || 'no es JSON'})`); continue; }
+    if (!m || typeof m !== 'object' || typeof m.storyId !== 'string' || !m.storyId.trim()) continue;
+    const arranque = Date.parse(m.startedAt);
+    if (!Number.isFinite(arranque)) continue;
+    const nombre = `${m.storyId.trim().replace(/[^A-Za-z0-9._-]/g, '_').replace(/^[^A-Za-z0-9]+/, '')}-${new Date(arranque).toISOString().replace(/\D/g, '').slice(0, 14)}.json`;
+    if (!FORMA_ARCHIVO.test(nombre)) continue;
+    const marker = Object.fromEntries(CAMPOS_EN_CURSO.filter((k) => typeof m[k] === 'string').map((k) => [k, m[k]]));
+    const doc = { archivedAt: null, enCurso: true, marker };
+    try { const real = m.repoPath ? repoReal(m.repoPath) : null; if (real) doc.repo = real; } catch (_) { /* sin el repo real, va sin él */ }
+    const texto = `${JSON.stringify(doc, null, 2)}\n`;
+    const archivo = path.join(dir, nombre);
+    // igual que el de la pasada anterior, no se toca: su fecha queda y la subida lo da por subido
+    let igual = false;
+    try { igual = fs.readFileSync(archivo, 'utf8') === texto; } catch (_) { igual = false; }
+    try { if (!igual) { fs.mkdirSync(dir, { recursive: true }); escribirAtomico(archivo, texto); } files.push(nombre); }
+    catch (e) { problemas.push(`la ejecución en curso ${nombre} (${e.code || e.message})`); }
+  }
+  // las que ya cerraron: su archivo local se va
+  try { for (const f of fs.readdirSync(dir)) if (FORMA_ARCHIVO.test(f) && !files.includes(f)) fs.rmSync(path.join(dir, f), { force: true }); }
+  catch (e) { if (e.code !== 'ENOENT') problemas.push(`la carpeta de las ejecuciones en curso (${e.code || e.message})`); }
+  return { dir, files, problemas };
 }
 
 // merge-metrics.js se carga SI ESTÁ, como tycon-home.js: este archivo viaja suelto. Sin él, la fase de merges no corre
@@ -1468,6 +1602,13 @@ async function subir(opts = {}) {
       }
     } catch (e) { noLeidos.push(`archivos de los merges (${e.code || 'error'})`); }
   } else res.merges = null;
+  // las corridas en curso: después de los merges y antes de las corridas cerradas (pesan poco y otra máquina las espera).
+  // Uno que cambió va a `en-curso/v<versión>/`
+  const enCurso = prepararEnCurso({ origen });
+  for (const p of enCurso.problemas) noLeidos.push(p);
+  for (const f of enCurso.files) {
+    entradas.push({ dir: enCurso.dir, f, juego: null, clave: `${maquina}/en-curso/${f}`, blob: `${maquina}/en-curso/${f}`, aVersion: (v) => `${maquina}/en-curso/${v}/${f}` });
+  }
   const leida = huellaDeLaOficina();
   const oficina = leida && !leida.problema ? leida : null;
   if (leida && leida.problema) noLeidos.push(`la clave de la oficina (${leida.problema}): la próxima sesión la reemplaza y vuelve a pedir el alta`);
@@ -1772,7 +1913,7 @@ async function chequearSoloCrear(opts = {}) {
   return fin(1, 'no_medido', `no medido: ningún blob confirmado de esta máquina tiene todavía su archivo local con el mismo sha256 (${candidatos.length} anotado(s)): no se manda nada distinto de lo confirmado`);
 }
 
-module.exports = { validarLlaveLeida, sinCredencialesEnDirecciones, placeFactsForMailbox, startupLineFact, holdForMailbox, FORMA_DESHECHA, FORMA_MOMENTO, subir, prepararSinCerrar, chequearSoloCrear, motivoDeLaboratorio, MARCAS_DE_CI, respuestaDelBuzon, versionDe, msDeVersion, FORMA_VERSION, nombreDeMaquina, nombreBaseDeMaquina, carpetaDeMaquina, leerCodigoDeMaquina, rutaCodigoDeMaquina, correoDeGitGlobal, huellaDeCorridas, FORMA_CODIGO, normalizarNombreDeMaquina, leerConfig, integracionBuzon, negativaDeLaLlave, negativaDeLaLlaveDe, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, rutaConfig, urlBase, FORMA_MAQUINA, FORMA_ARCHIVO, FORMA_REGISTRO, formaRegistro, FORMA_INSTINTO, FORMA_JORNADA, REGISTROS, prepararRegistros, usosParaElBuzon, X_MS_VERSION };
+module.exports = { bmadFacts, validarLlaveLeida, sinCredencialesEnDirecciones, placeFactsForMailbox, startupLineFact, holdForMailbox, prodOriginForMailbox, FORMA_DESHECHA, FORMA_MOMENTO, subir, prepararSinCerrar, chequearSoloCrear, motivoDeLaboratorio, MARCAS_DE_CI, respuestaDelBuzon, versionDe, msDeVersion, FORMA_VERSION, nombreDeMaquina, nombreBaseDeMaquina, carpetaDeMaquina, leerCodigoDeMaquina, rutaCodigoDeMaquina, correoDeGitGlobal, huellaDeCorridas, FORMA_CODIGO, normalizarNombreDeMaquina, leerConfig, integracionBuzon, negativaDeLaLlave, negativaDeLaLlaveDe, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, rutaConfig, urlBase, FORMA_MAQUINA, FORMA_ARCHIVO, FORMA_REGISTRO, formaRegistro, FORMA_INSTINTO, FORMA_JORNADA, REGISTROS, prepararRegistros, usosParaElBuzon, X_MS_VERSION };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
