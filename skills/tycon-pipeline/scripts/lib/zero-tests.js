@@ -5,9 +5,9 @@
  * Un comando que sale 0 sin correr ninguna prueba no es verde: «sin pruebas». Lo usa `adhoc test` (marker-adhoc.js),
  * que guarda los últimos `TOPE` caracteres de la salida, y el freno de guardar (`frenoDeLasPruebas` de save-brake.js).
  *
- *   cuantasPruebas(salida, comando)  un número (las que corrieron), `0` si no corrió ninguna, o `null` si no lo puedo
+ *   cuantasPruebas(salida, comando, { entera })  un número (las que corrieron), `0` si no corrió ninguna, o `null` si no lo puedo
  *                                    saber: un corredor que no reconozco, o una salida recortada en la que no se puede
- *                                    decidir (`go test` con más paquetes de los que entran en lo guardado).
+ *                                    decidir (`go test` con más paquetes de los que entran en lo guardado). Con `entera`, la salida no se recortó.
  *
  * Se reconoce por la salida, no sólo por el comando: `npm test` puede correr cualquier corredor. Los que conoce:
  * `node --test` (`# tests N` en tap, `ℹ tests N` en spec), vitest y jest («No test files found», «No tests found» y sus
@@ -27,29 +27,40 @@ const DE_UNA_PRUEBA = /^\s*(?:[✓✔✗✖×√]|\d+\)|(?:not )?ok\b)/;
 /** ¿Alguna línea de la salida, que no sea el título de una prueba, dice la frase? */
 const frase = (re, texto) => texto.split('\n').some((l) => re.test(l) && !DE_UNA_PRUEBA.test(l));
 
+// los archivos que `node --test` busca solo: `*.test.*`, `*-test.*`, `*_test.*`, `test-*`, `test.*` y lo de `test/`
+const ARCHIVO_DE_PRUEBA_DE_NODE = /(?:^|\/)(?:test\/.+|[^/]*[.\-_]test\.[^/]+|test-[^/]+|test\.[^/]+)$/i;
+
 /**
  * Los archivos que `node --test` cuenta como una prueba porque no corrió ninguna de las suyas (un archivo vacío, o con
  * todas filtradas por `--test-name-pattern`): en tap, `ok N - <archivo>` justo después de su `# Subtest: <archivo>`, sin
- * pruebas adentro; en spec, `✔ <archivo> (…)` en la primera columna.
+ * pruebas adentro; en spec, `✔ <archivo> (…)` en la primera columna. Es un archivo si se llama como los que node busca
+ * solo o si el comando lo nombra: una prueba que se llama `lib/a.js` no lo es.
  */
-function archivosSinPruebasDeNode(texto) {
-  const archivo = /^\S+\.(?:c|m)?[jt]sx?$/i; // la ruta que muestra node, sin espacios: una prueba que se llama «lee config.js» no lo es
+function archivosSinPruebasDeNode(texto, comando) {
+  const nombrados = new Set(String(comando || '').split(/\s+/).filter(Boolean).map((w) => w.replace(/^\.\//, '')));
+  const esArchivo = (n) => /\.(?:c|m)?[jt]sx?$/i.test(n) && (ARCHIVO_DE_PRUEBA_DE_NODE.test(n) || nombrados.has(n.replace(/^\.\//, '')));
   const lineas = texto.split('\n');
   let n = 0;
   for (let i = 0; i < lineas.length; i++) {
     const m = /^(?:not )?ok \d+ - (.+?)\s*$/.exec(lineas[i]);
-    if (m && i > 0 && archivo.test(m[1]) && lineas[i - 1].trim() === `# Subtest: ${m[1]}`) n++;
-    else if (/^[✔✖] (\S+\.(?:c|m)?[jt]sx?) \([\d.]+m?s\)\s*$/i.test(lineas[i])) n++;
+    if (m && i > 0 && esArchivo(m[1]) && lineas[i - 1].trim() === `# Subtest: ${m[1]}`) { n++; continue; }
+    const s = /^[✔✖] (.+) \([\d.]+m?s\)\s*$/.exec(lineas[i]);
+    if (s && esArchivo(s[1])) n++;
   }
   return n;
 }
 
 /** Los resúmenes de cada corredor que aparece en la salida: `[{ corredor, n, porPartes }]`. */
-function resumenes(texto, { esGo = false } = {}) {
+function resumenes(texto, { esGo = false, comando = '' } = {}) {
   const out = [];
-  // node --test: el resumen de cada corrida (tap o spec), sin los archivos que contó como prueba sin correr ninguna
+  // node --test: las pruebas que corrieron (pasaron o fallaron: una salteada por un filtro no corrió), sin los archivos
+  // que contó como prueba sin correr ninguna; sin esos renglones, el total
   const node = todos(/^(?:#|ℹ) tests (\d+)\s*$/gm, texto);
-  if (node.length) out.push({ corredor: 'node', n: Math.max(0, suma(node) - archivosSinPruebasDeNode(texto)), porPartes: node.length > 1 });
+  if (node.length) {
+    const corrieron = todos(/^(?:#|ℹ) (?:pass|fail|cancelled) (\d+)\s*$/gm, texto);
+    const total = corrieron.length ? suma(corrieron) : suma(node);
+    out.push({ corredor: 'node', n: Math.max(0, total - archivosSinPruebasDeNode(texto, comando)), porPartes: node.length > 1 });
+  }
   // vitest
   const vitest = todos(/^\s*Tests\s+[^\n]*\((\d+)\)\s*$/gm, texto);
   if (vitest.length) out.push({ corredor: 'vitest', n: suma(vitest) });
@@ -79,14 +90,14 @@ function resumenes(texto, { esGo = false } = {}) {
 }
 
 /** Cuántas pruebas corrió el comando, según su salida: un número, `0` (ninguna) o `null` (no se sabe). */
-function cuantasPruebas(salida, comando) {
+function cuantasPruebas(salida, comando, { entera = false } = {}) {
   const texto = String(salida || '').replace(ANSI, '').replace(/\r\n?/g, '\n');
-  const r = resumenes(texto, { esGo: /\bgo\s+test\b/.test(String(comando || '')) });
+  const r = resumenes(texto, { esGo: /\bgo\s+test\b/.test(String(comando || '')), comando });
   if (!r.length) return null;
   const n = suma(r.map((x) => x.n));
   // recortada: un cero que sale de sumar partes (los paquetes de go, varias corridas de node) puede haber perdido las
   // primeras, que tenían pruebas. Se mide lo guardado tal cual, con colores y \r: lo que se recorta son esos caracteres
-  if (n === 0 && String(salida || '').length >= TOPE && r.some((x) => x.porPartes || x.corredor === 'node')) return null;
+  if (n === 0 && !entera && String(salida || '').length >= TOPE && r.some((x) => x.porPartes || x.corredor === 'node')) return null;
   return n;
 }
 

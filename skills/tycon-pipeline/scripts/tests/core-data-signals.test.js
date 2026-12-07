@@ -382,13 +382,16 @@ test('T12 FrenoDePruebas_NoSeSabe_ComoHoyConAviso @story-9.3 @ac-9', (t) => {
   assert.match(r.stderr, /en verde; anotado en el camino corto \(no pude saber cuántas pruebas corrió\)/);
   const g = guardar(dir, 's-nose', h);
   assert.ok(!(g && g.texto), JSON.stringify(g));
-  // `go test` con más paquetes de los que entran en lo guardado: no se puede decidir
+  // `go test` con más paquetes de los que entran en lo guardado: `adhoc test` cuenta sobre la salida entera, y ve el
+  // paquete con pruebas que el recorte pierde (sobre lo guardado, en cambio, no se puede decidir)
   const largo = Array.from({ length: 120 }, (_, i) => `?   \texample.com/app/paquete${i}\t[no test files]`).join('\n');
   const h2 = home(t);
   const [d2] = reposConCodigo(t, h2, 's-go', ['producto']);
-  const r2 = marker(h2, 's-go', ['adhoc', 'test', '--', process.execPath, '-e', `process.stdout.write(${JSON.stringify(`ok  \texample.com/app/primero\t0.1s\n${largo}\n`)})`, 'go test ./...'], d2);
+  const salidaGo = `ok  \texample.com/app/primero\t0.1s\n${largo}\n`;
+  assert.strictEqual(cuantasPruebas(salidaGo.slice(-4000), 'go test ./...'), null, 'sobre lo guardado no se sabe');
+  const r2 = marker(h2, 's-go', ['adhoc', 'test', '--', process.execPath, '-e', `process.stdout.write(${JSON.stringify(salidaGo)})`, 'go test ./...'], d2);
   assert.strictEqual(r2.status, 0, r2.stderr);
-  assert.match(r2.stderr, /no pude saber cuántas pruebas corrió/);
+  assert.match(r2.stderr, /en verde; anotado en el camino corto\./);
   assert.ok(!(guardar(d2, 's-go', h2) || {}).texto);
 });
 
@@ -600,8 +603,33 @@ test('T23 ZeroTests_DotnetYNodeQueNoCorrieronNinguna @story-9.3 @ac-8', () => {
   // un archivo con una prueba y otro vacío: una
   const mezcla = '# Subtest: uno\nok 1 - uno\n  ---\n  duration_ms: 0.4\n  ...\n# Subtest: vacio.test.js\nok 2 - vacio.test.js\n  ---\n  duration_ms: 40.1\n  ...\n1..2\n# tests 2\n';
   assert.strictEqual(cuantasPruebas(mezcla, 'node --test'), 1);
-  // una prueba que se llama como un archivo pero no lo es (sin su `# Subtest:` justo antes) cuenta
-  assert.strictEqual(cuantasPruebas('# Subtest: lee config.js\nok 1 - lee config.js\n# tests 1\n', 'node --test'), 1);
+  // una prueba que se llama como un archivo pero no lo es cuenta: un nombre que node no busca solo ni nombra el comando,
+  // o un archivo sin su `# Subtest:` justo antes
+  assert.strictEqual(cuantasPruebas('# Subtest: lee config.js\nok 1 - lee config.js\n# tests 1\n# pass 1\n', 'node --test'), 1);
+  assert.strictEqual(cuantasPruebas('# Subtest: lib/a.js\nok 1 - lib/a.js\n# tests 1\n# pass 1\n', 'node --test'), 1, 'una prueba que se llama lib/a.js');
+  assert.strictEqual(cuantasPruebas('# Subtest: otra\nok 1 - vacio.test.js\n# tests 1\n# pass 1\n', 'node --test'), 1, 'sin su # Subtest:');
+  // un archivo vacío con un espacio en la ruta, o nombrado por el comando aunque node no lo buscara solo
+  assert.strictEqual(cuantasPruebas('# Subtest: mi carpeta/vacio.test.js\nok 1 - mi carpeta/vacio.test.js\n# tests 1\n# pass 1\n', 'node --test'), 0, 'con espacio');
+  assert.strictEqual(cuantasPruebas('# Subtest: chequeo.js\nok 1 - chequeo.js\n# tests 1\n# pass 1\n', 'node --test chequeo.js'), 0, 'nombrado');
+  // node 18 y 20: las filtradas salen salteadas; no corrió ninguna
+  assert.strictEqual(cuantasPruebas('# Subtest: uno\nok 1 - uno # SKIP test name does not match pattern\n# Subtest: dos\nok 2 - dos # SKIP test name does not match pattern\n1..2\n# tests 2\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 2\n# todo 0\n', 'node --test --test-name-pattern=x'), 0);
+});
+
+// 🔴 Falla con: contar las pruebas sobre lo guardado (los últimos 4000 caracteres): con muchos archivos sin pruebas de
+//    node el recorte pierde los primeros y deja más de cero, y una corrida de varias partes pierde el resumen de una.
+//    `adhoc test` cuenta sobre la salida entera y guarda la cuenta, que es la que usa el freno de guardar.
+test('T25 ZeroTests_SeCuentaAntesDeRecortar @story-9.3 @ac-8', (t) => {
+  paqueteDelJs(t);
+  const h = home(t);
+  const [dir] = reposConCodigo(t, h, 's-largo', ['producto']);
+  const archivos = Array.from({ length: 150 }, (_, i) => `# Subtest: test/vacio${i}.test.js\nok ${i + 1} - test/vacio${i}.test.js\n  ---\n  duration_ms: 1.5\n  ...`).join('\n');
+  const salida = `${archivos}\n1..150\n# tests 150\n# suites 0\n# pass 150\n# fail 0\n`;
+  assert.ok(salida.length > 4000, 'la salida pasa lo que se guarda');
+  assert.ok(cuantasPruebas(salida.slice(-4000), 'node --test') > 0, 'sobre lo recortado se ve más de cero');
+  const r = marker(h, 's-largo', ['adhoc', 'test', ...imprime(salida)], dir);
+  assert.strictEqual(r.status, 1, r.stderr);
+  assert.match(r.stderr, /sin pruebas: el comando no corrió ninguna/);
+  assert.ok((guardar(dir, 's-largo', h) || {}).texto, 'y el freno de guardar no guarda');
 });
 
 // 🔴 Falla con: buscar la frase de «sin pruebas» en toda la salida (una prueba de mocha que se titula «No tests found»
