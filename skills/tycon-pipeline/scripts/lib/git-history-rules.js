@@ -202,7 +202,8 @@ function amendEmpujado(command, { cwd = process.cwd(), home, consultar = git } =
     if (sub === 'push') {
       // sube la rama del HEAD: sin nombres, o con ella, HEAD o `--all` entre lo que nombra
       const ns = nombres(resto).slice(1);
-      if (!resto.includes('--dry-run') && !resto.includes('-n') && !s.incierto
+      // borrar una rama remota o subir sólo etiquetas no sube la rama
+      if (!resto.some((x) => ['--dry-run', '-n', '--delete', '-d', '--tags'].includes(x)) && !s.incierto
         && (!ns.length || resto.includes('--all') || ns.some((x) => { const de2 = x.replace(/^\+/, '').split(':')[0]; return de2 === 'HEAD' || (s.rama && de2 === s.rama); }))) s.empuja = true;
       continue;
     }
@@ -320,7 +321,8 @@ function mergeSinNoFf(command, { cwd = process.cwd(), home, consultar = git } = 
       else traido.set(r, null);   // trae lo de siempre: no se sabe qué queda para mezclar
       continue;
     }
-    if (!['merge', 'pull', 'rebase'].includes(g.sub) || resto.some((x) => MERGE_QUE_PASA.has(x))) continue;
+    // en un rebase, `--no-ff` no crea un commit de merge (sólo fuerza a reescribir): no lo deja pasar
+    if (!['merge', 'pull', 'rebase'].includes(g.sub) || resto.some((x) => MERGE_QUE_PASA.has(x) && !(g.sub === 'rebase' && x === '--no-ff'))) continue;
     if (g.sub === 'rebase' && resto.some((x) => ['--skip', '--show-current-patch'].includes(x))) continue;
     if (g.sub === 'merge' && R.sinAvance(una) && !resto.some((x) => x === '--ff' || x === '--ff-only')) continue;   // merge.ff = false
     const rs = R.remotos(una);

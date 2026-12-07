@@ -355,6 +355,8 @@ test('T3i Amend_LoQueDistingueCadaCaso @T-551', (t) => {
   si(`git push origin ${RAMA} && git commit --amend --no-edit`, 'ídem nombrando la rama');
   no('git push origin main && git commit --amend --no-edit', 'empuja otra rama');
   no('git push --dry-run && git commit --amend --no-edit', 'un push de prueba no sube nada');
+  no('git push origin --delete vieja && git commit --amend --no-edit', 'borrar una rama remota no sube la rama');
+  no('git push --tags && git commit --amend --no-edit', 'subir etiquetas no sube la rama');
 });
 
 // T3j Merge_LosAtajosDeGit @T-551
@@ -376,6 +378,7 @@ test('T3j Merge_LosAtajosDeGit @T-551', (t) => {
   si(`git merge ${RAMA}@{u}`, 'la remota de otra rama');
   si(`git checkout HEAD && git merge ${RAMA}`, 'git checkout HEAD no cambia de rama');
   si(`git rebase ${RAMA}`, 'un rebase de otra rama adelanta main sin commit de merge');
+  si(`git rebase --no-ff ${RAMA}`, 'en un rebase, --no-ff no crea un commit de merge');
   no('git rebase origin/main', 'la remota de la misma rama');
   git(L.repo, 'config', 'merge.ff', 'false');
   no(`git merge ${RAMA}`, 'merge.ff = false hace cada merge con su commit');
