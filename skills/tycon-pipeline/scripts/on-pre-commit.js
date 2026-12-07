@@ -1350,7 +1350,7 @@ function main() {
     if (merge && frena('merge-sin-no-ff')) {
       anotar('merge-sin-no-ff');
       process.stderr.write(`🔒 merge sin --no-ff sobre ${merge.rama} (en ${merge.dir}): «${merge.que}» entraría sin su commit de merge, y la historia de ${merge.rama} no diría qué entró junto. `
-        + `Cómo seguir: git merge --no-ff ${merge.que} (guides/git-commit-conventions.md §Merges a main).\n`);
+        + `Cómo seguir: git merge --no-ff ${merge.comando || merge.que} (guides/git-commit-conventions.md §Merges a main).\n`);
       process.exit(2);
     }
   }

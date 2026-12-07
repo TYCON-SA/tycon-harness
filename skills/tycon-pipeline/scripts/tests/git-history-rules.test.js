@@ -209,8 +209,19 @@ test('T3d Merge_FetchHead_SeJuzgaPorLaRamaTraida @T-551', (t) => {
   assert.ok(m && /FETCH_HEAD \(wt\/la-rama\)/.test(m.que), JSON.stringify(m));
   git(L.repo, 'fetch', '-q', 'origin', 'main');
   assert.strictEqual(HIST().mergeSinNoFf('git merge FETCH_HEAD', { cwd: L.repo }), null, 'FETCH_HEAD de main');
-  // un fetch sin ramas no dice qué queda para mezclar: no se juzga
+  // un fetch sin ramas no dice qué queda para mezclar: no se juzga, aunque lo anotado de antes sea otra rama
+  git(L.repo, 'fetch', '-q', 'origin', RAMA);
   assert.strictEqual(HIST().mergeSinNoFf('git fetch origin && git merge FETCH_HEAD', { cwd: L.repo }), null, 'fetch sin ramas');
+  // el «Cómo seguir» se puede correr: FETCH_HEAD sin la rama entre paréntesis
+  const c = HIST().mergeSinNoFf('git merge FETCH_HEAD', { cwd: L.repo });
+  assert.strictEqual(c && c.comando, 'FETCH_HEAD', JSON.stringify(c));
+  // traer HEAD (la rama por defecto del remoto) pasa, como con pull
+  assert.strictEqual(HIST().mergeSinNoFf('git fetch origin HEAD && git merge FETCH_HEAD', { cwd: L.repo }), null, 'fetch de HEAD');
+  // una línea que no es una rama (la referencia de un pedido) también se juzga
+  const fh = path.join(L.repo, '.git', 'FETCH_HEAD');
+  fs.writeFileSync(fh, `${git(L.repo, 'rev-parse', RAMA)}\t\t'refs/pull/12/head' of ${git(L.repo, 'remote', 'get-url', 'origin')}\n`);
+  const pr = HIST().mergeSinNoFf('git merge FETCH_HEAD', { cwd: L.repo });
+  assert.ok(pr && /refs\/pull\/12\/head/.test(pr.que), JSON.stringify(pr));
 });
 
 // T3e Amend_SigueAlCommitDelCheckoutYDelReset @T-551
@@ -231,6 +242,42 @@ test('T3e Amend_SigueAlCommitDelCheckoutYDelReset @T-551', (t) => {
   }
   assert.strictEqual(HIST().amendEmpujado(`git checkout ${RAMA} && git commit --amend --no-edit`, { cwd: L.repo }), null, 'la rama con el commit local');
   assert.strictEqual(HIST().amendEmpujado(`git checkout -b otra ${RAMA} && git commit --amend --no-edit`, { cwd: L.repo }), null, 'una rama nueva desde la local');
+});
+
+// T3f Amend_LoQueTraeArchivosNoMueve_LoQueAvanzaSi @T-551
+// 🔴 Falla con: un checkout de archivos leído como cambio de rama (frena el amend de un commit local o deja pasar uno sobre
+// main), un objetivo que no resuelve y deja pasar callado, un pull o merge que avanza sin crear commit tomado como commit
+// nuevo, la marca de commit nuevo que no se borra con un checkout posterior, o una carpeta del mismo repo que no comparte
+// a dónde quedó el HEAD.
+test('T3f Amend_LoQueTraeArchivosNoMueve_LoQueAvanzaSi @T-551', (t) => {
+  const L = lab(t);
+  commitear(L.repo, 'local.js', 'x\n', 'un commit que no salió de la máquina');
+  fs.mkdirSync(path.join(L.repo, 'sub'));
+  const no = (cmd, por) => assert.strictEqual(HIST().amendEmpujado(cmd, { cwd: L.repo }), null, `«${cmd}» pasa: ${por}`);
+  const si = (cmd, por) => assert.ok(HIST().amendEmpujado(cmd, { cwd: L.repo }), `«${cmd}» frena: ${por}`);
+  // parado en la rama con el commit local (sin empujar)
+  no('git checkout main app.js && git commit --amend --no-edit', 'una rama con un archivo no mueve el HEAD');
+  no('git checkout HEAD~1 app.js && git commit --amend --no-edit', 'ídem con una expresión');
+  no('git checkout main -- app.js && git commit --amend --no-edit', 'la forma con --');
+  no('git checkout main && git checkout - && git commit --amend --no-edit', '`-` vuelve a la rama del comienzo');
+  si('git checkout -m main && git commit --amend --no-edit', '`-m` no lleva valor en checkout');
+  si('git checkout origin/main -b nueva && git commit --amend --no-edit', 'el punto de partida antes de -b');
+  si(`git -C ${path.join(L.repo, 'sub')} checkout main && git commit --amend --no-edit`, 'otra carpeta del mismo repo');
+  si('git commit -m wip && git checkout main && git commit --amend --no-edit', 'el checkout después del commit nuevo vuelve a poner el HEAD');
+  // una rama que sólo existe en el remoto: git la crea en local en la punta remota, que está empujada
+  git(L.repo, 'push', '-q', 'origin', `main:refs/heads/solo-remota`);
+  git(L.repo, 'fetch', '-q', 'origin');
+  si('git checkout solo-remota && git commit --amend --no-edit', 'la rama que sólo existe en el remoto');
+  // parado en main (empujado)
+  git(L.repo, 'switch', '-q', 'main');
+  si(`git checkout ${RAMA} app.js && git commit --amend --no-edit`, 'traer un archivo de la rama local no cambia de rama');
+  si('git checkout app.js && git commit --amend --no-edit', 'descartar un archivo no mueve el HEAD');
+  si('git checkout . && git commit --amend --no-edit', 'ídem con .');
+  si('git pull && git commit --amend --no-edit', 'el pull que avanza deja el HEAD en la punta empujada');
+  si('git merge --ff-only origin/main && git commit --amend --no-edit', 'el merge que avanza');
+  si(`git merge --squash ${RAMA} && git commit --amend --no-edit`, '--squash no mueve el HEAD');
+  si(`git cherry-pick -n ${RAMA} && git commit --amend --no-edit`, 'cherry-pick -n no crea un commit');
+  no(`git merge ${RAMA} && git commit --amend --no-edit`, 'un merge que no avanza crea un commit nuevo');
 });
 
 // T5 Reglas_PasanPorLaSombraDelPerfil @T-551
