@@ -1341,6 +1341,16 @@ if [[ "$TYCON_INTEG_ENGRAM" == "1" && -f "$SQLITE_ENSURE" && "$CHECK_ONLY" != "1
 fi
 
 # ============================================================
+# Requisitos de BMAD 7: `uv` y un Python 3.11 o más. Si faltan, los instala sin pedir administrador cuando puede
+# (Homebrew, pipx, `uv python install`); si no, avisa con el paso exacto y la instalación sigue. Silencioso si ya están.
+# Sin `2>/dev/null`, como el de sqlite3: el aviso va por stderr. Opt-outs: TYCON_NO_UV_CHECK=1 · TYCON_UV_AUTO_INSTALL=0.
+# ============================================================
+UV_ENSURE="$SCRIPT_DIR/setup/ensure-uv-python.js"
+if [[ -f "$UV_ENSURE" && "$CHECK_ONLY" != "1" ]] && command -v node >/dev/null 2>&1; then
+  node "$UV_ENSURE" || true
+fi
+
+# ============================================================
 # Nombre de proyecto de engram: UNO por repo.
 # `.engram/config.json → project_name` (lo usa la sesión) y `.engram-project` (lo usa el hook
 # de commit) pueden desacordar sin ningún error — y la memoria se parte en dos cajones.

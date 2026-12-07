@@ -230,7 +230,8 @@ same commit raises `requires.harness` to the first version that understands it. 
 not a file in the person's home. If the machine could say it, the agent would enrol itself. **Without the file, the switch
 is off** and every machine stays on 6. A broken file also leaves 6: the layer is not stacked and the installer says why.
 
-**What the machine needs.** `uv` and a Python 3.11 or newer that `uv` can find. If something is missing, the machine stays
+**What the machine needs.** `uv` and a Python 3.11 or newer that `uv` can find. The installer installs them if they are
+missing, without admin rights (`scripts/setup/ensure-uv-python.js`). If something is still missing, the machine stays
 on 6 and says so once a day, with its package manager's command (Homebrew, winget, dnf, pacman or pipx). **Before putting 7 in
 place**, the harness downloads it to its cache and runs each script once with `--help` to fill the `uv` cache, within a
 time cap. If it cannot (no network, or a script that does not start), the machine stays on 6, says so and retries the
