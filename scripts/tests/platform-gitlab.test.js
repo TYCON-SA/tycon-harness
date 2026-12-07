@@ -763,6 +763,14 @@ test('T27 Gitlab_Pending_CreateOnceListClose @fix-T-596', async () => {
   assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
   assert.strictEqual(m.guardado().issues[PROYECTO].length, 2);
   await pendiente(m, 'pending.create', { kind: 'hallazgo-vigilante', key: 'V-3', title: 'un hallazgo' });
+  // un título largo se recorta a lo que acepta GitLab, con la clave entera, y va entero en la descripción
+  const largo = 'x'.repeat(300);
+  const t3 = await pendiente(m, 'pending.create', { kind: 'deuda', key: 'DEF-300', title: largo });
+  const issue = m.guardado().issues[PROYECTO].find((i) => String(i.iid) === t3.value.id);
+  assert.ok([...issue.title].length <= 255 && issue.title.startsWith('DEF-300 · x'), issue.title.length);
+  assert.ok(issue.description.includes(largo));
+  assert.deepStrictEqual((await pendiente(m, 'pending.create', { kind: 'deuda', key: 'DEF-300', title: largo })).value, { id: t3.value.id, created: false });
+  await pendiente(m, 'pending.close', { id: t3.value.id, outcome: 'descartado', reason: 'era de prueba' });
   // listar: sólo los pendientes abiertos, de todas las clases o de una
   let l = await pendiente(m, 'pending.list', {});
   assert.strictEqual(l.ok, true, JSON.stringify(l));

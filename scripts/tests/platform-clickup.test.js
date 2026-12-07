@@ -665,13 +665,15 @@ test('T39 ClickUp_Pending_CreateOnceListClose @fix-T-596', async (t) => {
   assert.deepStrictEqual(m.de('POST', /^\/task\/[^/]+\/comment$/).map((x) => x.cuerpo.comment_text), ['Cerrado como descartado: ya no aplica']);
   assert.deepStrictEqual((await m.pendiente('pending.list', { kind: 'deuda' })).value, []);
   assert.strictEqual((await m.pendiente('pending.close', { id: a.value.id, outcome: 'hecho', reason: 'otra vez' })).ok, true);
-  // una tarea que no es un pendiente, o un pendiente de otra lista, no se cierra por esta puerta
+  // una tarea de la lista sin la etiqueta, una con otra lista o una sin etiqueta: no se cierran por esta puerta
   m.st.tareas.ajena9 = tareaPendiente('ajena9', 'deuda', 'DEF-9 · de otra lista', { lista: L.story });
-  for (const id of ['otra1', 'ajena9']) {
+  m.st.tareas.suelta8 = { ...tarea('suelta8', { lista: PENDIENTES }), name: 'DEF-8 · sin etiqueta' };
+  for (const id of ['otra1', 'ajena9', 'suelta8']) {
     const r = await m.pendiente('pending.close', { id, outcome: 'hecho', reason: 'no' });
     assert.deepStrictEqual([r.ok, r.reason], [false, 'rechazado'], id);
   }
   assert.strictEqual(m.st.tareas.otra1.status.status, 'Open');
+  assert.strictEqual(m.st.tareas.suelta8.status.status, 'Open');
 });
 
 test('T40 ClickUp_Pending_PlaceTokenAndCutRead @fix-T-596', async (t) => {
@@ -703,12 +705,11 @@ test('T40 ClickUp_Pending_PlaceTokenAndCutRead @fix-T-596', async (t) => {
 });
 
 test('T41 ClickUp_Pending_WindowsHomeToken @fix-T-596', async (t) => {
-  // en Windows no hay HOME, sólo USERPROFILE, y el token guardado en el archivo de secretos de la casa del arnés lleva el
-  // \r\n de un editor de Windows. TYCON_HOME sigue en la casa de juguete: sin ella, la casa sería la real de la máquina
+  // en Windows el token guardado en el archivo de secretos de la casa del arnés lleva el \r\n de un editor de Windows.
+  // HOME, USERPROFILE y TYCON_HOME quedan en la casa de juguete: sin HOME la capa caería a la casa real de la máquina
   const m = await mundoDePendientes(t, { token: false });
   m.env.USERPROFILE = m.env.HOME;
-  delete m.env.HOME;
-  assert.ok(m.env.TYCON_HOME && m.env.TYCON_HOME.startsWith(os.tmpdir()), 'la casa del arnés es la de juguete');
+  for (const k of ['HOME', 'USERPROFILE', 'TYCON_HOME']) assert.ok(m.env[k] && m.env[k].startsWith(os.tmpdir()), `${k} es la casa de juguete`);
   fs.mkdirSync(path.join(m.env.TYCON_HOME, 'secrets'), { recursive: true });
   fs.writeFileSync(path.join(m.env.TYCON_HOME, 'secrets', 'clickup.json'), JSON.stringify({ token: `${TOKEN}\r\n` }));
   const a = await m.pendiente('pending.create', { kind: 'hallazgo-dependencias', key: 'npm:lodash', title: 'lodash · vulnerable' });

@@ -12,6 +12,8 @@ const { glab, todas, no, servidorDe, projectPath } = require('./glab-api.js');
 
 const ETIQUETA = 'pendiente/';
 const SEP = ' · ';
+// GitLab no acepta un título de más de 255 caracteres: se recorta el texto (nunca la clave) y va entero en la descripción
+const TITULO_MAX = 255;
 const idValido = (id) => /^\d+$/.test(String(id == null ? '' : id).trim());
 const etiquetas = (issue) => ((issue && issue.labels) || []).map((l) => (typeof l === 'string' ? l : l && l.name)).filter(Boolean);
 
@@ -64,8 +66,11 @@ function create(args, ctx) {
   if (a.problem) return a.problem;
   const ya = a.value.find((i) => partir(i.title).key === args.key);
   if (ya) return { ok: true, value: { id: String(ya.iid), created: false } };
-  const description = [args.detail, args.story ? `Historia: ${args.story}` : null].filter((x) => x && String(x).trim()).join('\n\n');
-  const r = glab(ctx, d.host, 'POST', `${d.p}/issues`, { title: `${args.key}${SEP}${args.title}`, description, labels: ETIQUETA + args.kind });
+  const entero = `${args.key}${SEP}${args.title}`;
+  const recortado = [...entero].length > TITULO_MAX;
+  const title = recortado ? `${[...entero].slice(0, TITULO_MAX - 1).join('')}…` : entero;
+  const description = [recortado ? args.title : null, args.detail, args.story ? `Historia: ${args.story}` : null].filter((x) => x && String(x).trim()).join('\n\n');
+  const r = glab(ctx, d.host, 'POST', `${d.p}/issues`, { title, description, labels: ETIQUETA + args.kind });
   if (r.problem) return r.problem;
   const iid = r.value && r.value.iid;
   if (!Number.isInteger(iid)) return no('no_medido', 'glab creó algo, pero la respuesta no trae el número');
