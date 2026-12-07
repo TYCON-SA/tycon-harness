@@ -280,6 +280,14 @@ test('T18 WorkModes_ReemplazoConNombreRepetido_VuelveElDeFabrica @story-9.1 @ac-
   const nuevo = WM.readModes({ tree: withModes({ 'otra-mejora': { ...factory('small-change'), id: 'otra-mejora', name: 'Mejora', default: false } }) });
   assert.ok(!ids(nuevo.active).includes('otra-mejora'));
   assert.match(nuevo.problems.join('\n'), /modo «otra-mejora» no se usa: se llama igual/);
+  // el de fábrica no vuelve si su nombre ya lo usa otro activo: nunca dos activos con el mismo nombre
+  const dos = WM.readModes({ tree: withModes({ improvement: { ...factory('improvement'), name: 'Urgencia' }, urgent: { ...factory('urgent'), name: 'Urgencia' } }) });
+  assert.equal(dos.active.filter((m) => m.name === 'Urgencia').length, 1, JSON.stringify(dos.active.map((m) => [m.id, m.name])));
+  assert.ok(!ids(dos.active).includes('urgent'));
+  // ni desplaza a un modo que vale y viene después con ese nombre
+  const desplaza = WM.readModes({ tree: withModes({ improvement: { ...factory('improvement'), name: 'Funcionalidad nueva' }, 'x-nuevo': { ...factory('small-change'), id: 'x-nuevo', name: 'Mejora', default: false } }) });
+  assert.ok(ids(desplaza.active).includes('x-nuevo'), `el modo nuevo queda: ${JSON.stringify(ids(desplaza.active))}`);
+  assert.ok(!ids(desplaza.active).includes('improvement'));
 });
 
 // T19 WorkModes_NombreCasiIgual_EsRepetido
@@ -302,6 +310,7 @@ test('T20 WorkModes_TopeDelNombre_CuentaLetras @story-9.1 @ac-5', () => {
   assert.deepEqual(con('🚀'.repeat(40)), [], '40 emojis son 40 letras');
   assert.equal(con('🚀'.repeat(41)).length, 1, '41 pasan el tope');
   assert.deepEqual(con('ñ'.repeat(40)), []);
+  assert.deepEqual(con('é'.normalize('NFD').repeat(40)), [], 'una tilde escrita aparte no cuenta como otra letra');
 });
 
 // T21 WorkModesCli_List_SaleComoCheck
@@ -316,5 +325,6 @@ test('T21 WorkModesCli_List_SaleComoCheck @story-9.1 @ac-14', () => {
   assert.equal(run(['check']).status, 1);
   const list = run(['list', '--json']);
   assert.equal(list.status, 1, 'sale como check');
+  assert.match(list.stderr, /work_modes lo conoce desde/, 'y dice por qué');
   assert.deepEqual(JSON.parse(list.stdout), JSON.parse(JSON.stringify(WM.readModes({ tree: pideViejo }))), 'imprime lo mismo que readModes');
 });
