@@ -52,7 +52,7 @@ function eventsFile(stateDir, sessionId) {
  * Registra una edición. Append puro (una línea JSON) — sin read-modify-write, así que dos
  * sesiones concurrentes no se pisan ni necesitan lock.
  */
-function recordFileEvent(stateDir, sessionId, filePath, ts = new Date().toISOString()) {
+function recordFileEvent(stateDir, sessionId, filePath, ts = new Date().toISOString(), { sha = null } = {}) {
   // El `ts` va como STRING ISO, no epoch: `computeAtddOrder` descarta todo evento cuyo `ts` no
   // sea string (`typeof e.ts === 'string'`), y con la lista vacía devuelve `warn-unknown` — o sea
   // que el gate quedaría siempre mudo sin que nada falle: los eventos se graban bien y el
@@ -60,7 +60,9 @@ function recordFileEvent(stateDir, sessionId, filePath, ts = new Date().toISOStr
   const iso = typeof ts === 'string' ? ts : new Date(ts).toISOString();
   try {
     fs.mkdirSync(eventsDir(stateDir), { recursive: true });
-    fs.appendFileSync(eventsFile(stateDir, sessionId), JSON.stringify({ path: filePath, ts: iso }) + '\n', 'utf8');
+    // `sha`: la huella del contenido que dejó la edición. La pieza de después de un comando (on-bash-write-after.js) la
+    // compara con lo que hay: lo que escribió otra sesión mientras corría el comando no es de ese comando
+    fs.appendFileSync(eventsFile(stateDir, sessionId), JSON.stringify({ path: filePath, ts: iso, ...(sha ? { sha } : {}) }) + '\n', 'utf8');
   } catch { /* nunca romper una edición por no poder registrarla */ }
 }
 
