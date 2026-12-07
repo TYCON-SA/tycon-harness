@@ -562,6 +562,18 @@ test('TT1b TeToca_LaFilaDeUnaSesion_LaDiceLaSesion', () => {
   }
 });
 
+test('TT1c TeToca_FilaUnidaAUnaSesionCerrada_LaDiceLaFoto', () => {
+  // T-4 (historia 9.9) queda unida a lo que dejó una sesión cerrada: con el tablero en el sitio, la foto la reclama y la
+  // dice su «Te toca»; el tablero no. Sin compartir, la dice la oficina una vez
+  const rows = BOARD_ROWS.map((r) => (r.id === 'T-4' ? { ...r, estado: 'firma' } : r));
+  const linea = 'Firmar: T-4 · Otro nombre';
+  const shared = sharedOffice({ rows });
+  assert.strictEqual(shared.meta.teToca.filter((l) => l === linea).length, 1, shared.meta.teToca.join(' | '));
+  assert.ok(!shared.tableroVista.teToca.includes(linea));
+  const local = sharedOffice({ rows, compartido: null });
+  assert.strictEqual(local.meta.teToca.filter((l) => l === linea).length, 1, local.meta.teToca.join(' | '));
+});
+
 test('TT2 Temas_ElSitioUsaLosQueMandanLasOficinas', () => {
   const raw = { pendientes: [
     { id: 'T-1', titulo: 'Uno', estado: 'sin-empezar', alta: '2026-10-17' },

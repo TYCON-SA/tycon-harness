@@ -860,16 +860,19 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
     const FS = require(path.join(ROOT, 'scripts', 'lib', 'free-slots.js'));
     items.push({ titulo: FS.line(r), quien: plain(r.session || String(r.sid || '').slice(0, 8)), estado: 'riesgo', estimadaIso: null, pronosticoIso: null, fin: null, espera: `vale hasta las ${hhmm(Date.parse(r.expiresAt))}` });
   }
-  // «te toca» es sólo lo que pide una firma o una decisión del dueño: las firmas, lo que le preguntan y la lista del tablero,
-  // que mantiene la coordinadora. Las notas no se leen: una frase no dice si es para ahora
-  // con el tablero en el sitio (`compartido`, historia 8.342) sus líneas van una vez, en `tableroVista`, no en cada foto
   // lo que entró hoy sin que nadie lo anote: las historias que pasaron a cerradas en main (de la lectura de fondo) y los
   // pedidos de la persona que entraron
   const closedStories = projectStories && projectStories.snap ? (projectStories.snap.proyectos || []).flatMap((p) => (p.cerradasHoy || []).map((h) => ({ ...h, proyecto: p.nombre, remoto: p.remoto }))) : [];
   const kanban = buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, signatures: signatureCards.filter((s) => !s.conTarjeta), repeatCards, board, prAnswers, openPrs, openPrsNote, doneToday: { historias: closedStories, pedidos: enteredPrs }, nowMs, projectOf, projectOfRepo, sidOf });
-  // del tablero, sólo la fila en firma que quedó sola en «Tu firma»: la unida a una sesión ya la dice esa sesión, y la de
-  // una sesión que ya no está no espera a nadie
-  const teToca = [...signatureCards.filter((s) => !s.yaAvisada).map((s) => s.linea), ...toldOwner, ...((!compartido && tocaDelTablero(board, boardInFirma(kanban))) || [])];
+  // «te toca» es sólo lo que pide una firma o una decisión del dueño: las firmas, lo que le preguntan y la lista del tablero,
+  // que mantiene la coordinadora. Las notas no se leen: una frase no dice si es para ahora. Del tablero, sólo la fila en
+  // firma que quedó sola en «Tu firma»: la unida a una sesión ya la dice esa sesión, y la de una sesión que ya no está no
+  // espera a nadie. Con el tablero en el sitio (`compartido`, historia 8.342) sus líneas van una vez, en `tableroVista`,
+  // salvo la fila en firma unida a lo que dejó una sesión cerrada: se queda en la foto, que la reclama, y la dice la foto
+  const enLaFoto = new Set((kanban.deTablero || []).filter((b) => b.id === 'firma' && b.parked).map((b) => b.f));
+  const delTablero = !compartido ? tocaDelTablero(board, boardInFirma(kanban))
+    : ((board && board.firmas) || []).filter((x) => enLaFoto.has(x.fila)).map((x) => x.linea);
+  const teToca = [...signatureCards.filter((s) => !s.yaAvisada).map((s) => s.linea), ...toldOwner, ...delTablero];
   if (halfwayUnknown) kanban.medioCaminoNoSe = halfwayUnknown === 1 ? 'De un trabajo de una sesión cerrada no se pudo saber si dejó algo sin terminar.' : `De ${halfwayUnknown} trabajos de sesiones cerradas no se pudo saber si dejaron algo sin terminar.`;
   if (kanban.medioCamino.length || kanban.medioCaminoNoSe) kanban.medioCaminoLeido = `Leído a las ${hhmm(wip.halfwayReadAt || nowMs)}`;
   // las historias de los proyectos de la persona, de la lectura de fondo (`{ snap, nota, runs }`): van al final de «Sin

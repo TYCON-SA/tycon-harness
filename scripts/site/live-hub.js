@@ -57,10 +57,11 @@ function vistaDelTablero(leido, fotos, { nowMs = Date.now() } = {}) {
     for (const [clave, tema] of Object.entries(suyos)) if (typeof tema === 'string' && tema && !Object.hasOwn(temas, clave)) temas[clave] = tema;
   }
   const board = TABLES.buildBoard(leido.raw, { now: nowMs, writtenAt: leido.hora, tz: tz || 'UTC' });
+  const libres = board.filas.filter((f) => !(f.numero && reclamadas.has(f.numero)));
   return TABLES.boardView({
-    filas: board.filas.filter((f) => !(f.numero && reclamadas.has(f.numero))),
+    filas: libres,
     // la fila en firma que reclama una oficina la dice esa oficina en su «Te toca»: no se cuenta dos veces
-    teToca: TABLES.tocaDelTablero(board, new Set(board.filas.filter((f) => !(f.numero && reclamadas.has(f.numero))))), tocaAviso: [board.tocaAviso], hora: leido.hora, nowMs, tz, zonaUtc: !tz,
+    teToca: TABLES.tocaDelTablero(board, new Set(libres)), tocaAviso: [board.tocaAviso], hora: leido.hora, nowMs, tz, zonaUtc: !tz,
     pronostico: pronosticoDelSitio(leido, board, nowMs),
     temas,
   });
