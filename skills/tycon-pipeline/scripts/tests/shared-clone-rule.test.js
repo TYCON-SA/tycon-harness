@@ -118,7 +118,8 @@ test('T1 CopiaCompartida_RamaDeTrabajoConCommitYEmpujeFrena @T-606', (t) => {
   assert.strictEqual(gancho(L, 'git push -u origin wt/historia-implementada').status, 2);
   assert.ok(REGLA().copiaCompartida(`cd ${L.repo} && git push`, { cwd: os.tmpdir() }), 'la carpeta sale del cd');
   assert.ok(REGLA().copiaCompartida(`git -C ${L.repo} push origin HEAD`, { cwd: L.wt }), 'la carpeta sale del -C');
-  assert.match(r.stderr, /worktree add/);
+  assert.match(r.stderr, /stash push -u -m[\s\S]*switch[\s\S]*worktree add[\s\S]*stash apply/, "los pasos, en orden");
+  assert.match(r.stderr, /ejecución del pipeline abierta[\s\S]*coordinadora/);
   assert.ok(!/\bmain\b/.test(REGLA().mensaje(c)), 'el mensaje no fija el nombre de la rama principal');
   assert.match(REGLA().mensaje(c), /stash\^\{\/<nombre>\}/, 'el stash se aplica por nombre');
   // el valor de -m no es una opción

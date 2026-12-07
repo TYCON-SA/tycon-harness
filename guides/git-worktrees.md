@@ -56,14 +56,31 @@ cuando se corre una story a la vez, que es el caso del 95% del tiempo.
 | Default de todo pipeline run | ❌ | Costo fijo por worktree sin beneficio si no hay paralelismo real. |
 | Worktrees de `~/.claude/agent-skills` o el arnés | ❌ | El safety-guard (GIT-C4, `git add -A` bloqueado en agent-skills) matchea por **substring literal del path** — un worktree en otra ruta lo esquiva. Y ambos repos se auto-pullean vía `SessionStart` en su ruta fija: un worktree no recibe ese sync. |
 
-**La copia compartida no se usa para trabajar.** En un repo con worktrees de trabajo (en una rama propia), su carpeta
-principal (la que no es un worktree) es de todas las sesiones de la máquina: ahí sólo se pone al día (`git fetch`,
-`git merge origin/main`, `git pull`) y se vuelve a main. El freno del commit frena el `git commit` y el `git push` de
-una rama de trabajo desde esa carpeta (regla `copia-compartida`, `skills/tycon-pipeline/scripts/lib/shared-clone-rule.js`):
-una rama de una sesión ahí le cambia el piso a las demás. El commit y el empuje de una rama compartida (`main`, `dev`…)
-no los juzga esta regla: los cuida el freno de guardar, y así se pone `dev` al día. Los worktrees que el arnés cuelga
-por su cuenta (sueltos, de subagentes, de merge) no vuelven compartida a la copia de un dev; un repo sin worktrees de
-trabajo se commitea en su única copia como siempre.
+### La copia compartida
+
+**No se usa para trabajar.** En un repo con worktrees de trabajo (en una rama propia), su carpeta principal (la que no
+es un worktree) es de todas las sesiones de la máquina: ahí sólo se pone al día (`git fetch`, `git merge origin/main`,
+`git pull`) y se vuelve a main. El freno del commit frena el `git commit` y el `git push` de una rama de trabajo desde
+esa carpeta (regla `copia-compartida`, `skills/tycon-pipeline/scripts/lib/shared-clone-rule.js`): una rama de una sesión
+ahí le cambia el piso a las demás. El commit y el empuje de una rama compartida (`main`, `dev`…) no los juzga esta
+regla: los cuida el freno de guardar, y así se pone `dev` al día. Los worktrees que el arnés cuelga por su cuenta
+(sueltos, de subagentes, de merge) no vuelven compartida a la copia de un dev; un repo sin worktrees de trabajo se
+commitea en su única copia como siempre. Vale también para el dev que trabajaba solo en su copia cuando el pipeline le
+abre un worktree a otra historia (PIPE-C10): desde ese momento su copia es compartida, y su trabajo pasa a un worktree.
+
+Cómo pasar el trabajo de la copia compartida a un worktree propio, sin perder la rama ni lo que está sin commitear (el
+mensaje del freno los trae con las rutas y los nombres ya puestos):
+
+1. `git -C <copia> stash push -u -m <nombre>`, sólo si hay algo sin commitear.
+2. `git -C <copia> switch <rama principal>`: la copia vuelve a la rama principal.
+3. `git -C <copia> worktree add ../<repo>--wt-<nombre> <rama>`; si la rama todavía no existe,
+   `-b <rama> origin/<rama principal>`.
+4. En el worktree, `git stash apply "stash^{/<nombre>}"`: por nombre, porque la pila de stash es de todas las copias.
+5. Commitear y empujar desde el worktree.
+
+Si en la copia hay una ejecución del pipeline abierta, se para antes del paso 2 y se avisa a la coordinadora o a la
+persona: el marcador de la ejecución guarda las rutas de la copia (el repo, la historia, la carpeta de la ejecución) y
+no se muda con estos pasos.
 
 ---
 

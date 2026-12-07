@@ -94,7 +94,10 @@ function copiaDe(dir, consultar) {
   const deTrabajo = bloques.slice(1).filter(esDeTrabajo).length;
   if (!deTrabajo) return null;
   const rama = consultar(dir, ['symbolic-ref', '--short', '-q', 'HEAD']);
-  return { raiz, rama: rama.ok && rama.out ? rama.out : null, worktrees: deTrabajo };
+  // la rama principal del remoto (`origin/HEAD`), para el mensaje; sin ella, se dice «la rama principal»
+  const pr = consultar(dir, ['symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD']);
+  const principal = pr.ok && pr.out.startsWith('origin/') ? pr.out.slice('origin/'.length) : null;
+  return { raiz, rama: rama.ok && rama.out ? rama.out : null, worktrees: deTrabajo, principal };
 }
 
 /**
@@ -194,22 +197,38 @@ function copiaCompartida(command, { cwd = process.cwd(), home, consultar = git }
     let rama = null;
     if (g.sub === 'commit') rama = !tiene(resto, '--dry-run') && actual && !esCompartida(actual) ? actual : null;
     else rama = ramaDelEmpuje(g, una, actual, ramas.has(c.raiz), consultar);
-    if (rama) return { dir: una, raiz: c.raiz, sub: g.sub, rama, worktrees: c.worktrees, ramaDeAntes: c.rama };
+    if (rama) return { dir: una, raiz: c.raiz, sub: g.sub, rama, worktrees: c.worktrees, ramaDeAntes: c.rama, principal: c.principal };
   }
   return null;
 }
 
-/** El texto del freno: qué pasó y desde dónde trabajar en su lugar. */
+/**
+ * El texto del freno: qué pasó y, paso por paso, cómo pasar ese trabajo a un worktree propio sin perder la rama ni lo
+ * que está sin commitear. Una ejecución del pipeline abierta en esa copia guarda sus rutas en el marcador: no se mueve
+ * con estos pasos, y el texto dice que se pare y se avise.
+ */
 function mensaje(c) {
   const que = c.sub === 'commit' ? 'commit' : 'empuje';
-  return `🔒 ${que} de la rama ${c.rama} desde la copia compartida de ${c.raiz}: es la carpeta principal del repo y de ella `
-    + `cuelgan ${c.worktrees} worktree(s) de trabajo. Esa carpeta es de todas las sesiones de la máquina: una rama de trabajo `
-    + 'ahí le cambia el piso a las demás.\n'
-    + `Cómo seguir: volvé la copia a su rama principal y seguí la rama ${c.rama} desde un worktree propio: `
-    + `\`git -C ${c.raiz} worktree add ../<repo>--wt-<nombre> ${c.rama}\` (o \`-b <rama> origin/<rama principal>\` para una nueva). `
-    + 'Lo que tengas sin commitear viaja con `git stash push -u -m <nombre>` acá y `git stash apply "stash^{/<nombre>}"` allá '
-    + '(la pila de stash es de todas las copias: por nombre, no la última). Después commiteá '
-    + 'y empujá desde el worktree (guides/git-worktrees.md).\n';
+  const principal = c.principal ? `\`${c.principal}\`` : 'la rama principal';
+  const volver = c.principal ? c.principal : '<rama principal>';
+  const wt = `${path.dirname(c.raiz)}${path.sep}${path.basename(c.raiz)}--wt-<nombre>`;
+  const enRama = c.ramaDeAntes === c.rama;
+  return [
+    `🔒 ${que} de la rama ${c.rama} desde la copia compartida de ${c.raiz}: es la carpeta principal del repo y de ella `
+      + `cuelgan ${c.worktrees} worktree(s) de trabajo. Esa carpeta es de todas las sesiones de la máquina: una rama de `
+      + 'trabajo ahí le cambia el piso a las demás.',
+    'Cómo pasar este trabajo a un worktree propio, sin perder la rama ni lo que está sin commitear:',
+    `  1. git -C ${c.raiz} stash push -u -m <nombre>      (sólo si hay algo sin commitear)`,
+    enRama
+      ? `  2. git -C ${c.raiz} switch ${volver}      (la copia vuelve a ${principal})`
+      : `  2. la copia ya está fuera de ${c.rama}: si la cambiaste en este comando, no lo corras; si no, git -C ${c.raiz} switch ${volver}`,
+    `  3. git -C ${c.raiz} worktree add ${wt} ${c.rama}      (si la rama no existe todavía: -b ${c.rama} origin/${volver})`,
+    `  4. cd ${wt} && git stash apply "stash^{/<nombre>}"      (por nombre: la pila de stash es de todas las copias)`,
+    '  5. commiteá y empujá desde el worktree (guides/git-worktrees.md §«La copia compartida»).',
+    'Si en esta copia hay una ejecución del pipeline abierta, pará antes del paso 2 y avisá a la coordinadora o a la '
+      + 'persona: el marcador de la ejecución guarda las rutas de esta copia y no se muda con estos pasos.',
+    '',
+  ].join('\n');
 }
 
 module.exports = { copiaCompartida, copiaDe, esDeTrabajo, mensaje, RULE: 'copia-compartida' };
