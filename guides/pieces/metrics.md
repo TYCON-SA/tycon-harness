@@ -421,3 +421,23 @@ _(pipelines/azure-pipelines-tablero.yml + scripts/nightly/dashboard/seal.js + sc
 **Dónde se prueba:** sin suite propia
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscontrols-benchreport-namejs)
+
+## scripts/hooks/pending-outside-notice.js
+
+**Qué es:** Avisa al abrir la sesión si un commit de los últimos 7 días escribió una deuda o una propuesta de guía en `tasks/todo.md` o en `guides/guide-update-proposals.md`, congelados desde la mudanza de los pendientes (T-596).
+
+**Por qué existe:** El tablero es la única fuente de los pendientes: lo que se escribe en el archivo viejo no lo ve nadie.
+
+**Quién la usa:** El arranque, en el repo de la sesión. Compara por clave con el commit anterior: reescribir, cerrar o mover no cuenta. Medido contra el mes anterior: ningún falso, por eso no va en sombra. Se apaga con `TYCON_PENDING_OUTSIDE_NOTICE=0`.
+
+**Dónde se prueba:** `scripts/tests/pending-outside-door.test.js`
+
+## scripts/tools/pending.js
+
+**Qué es:** Los pendientes del equipo desde la terminal: `list`, `create` y `close` por la puerta (`scripts/lib/pending/pending.js`).
+
+**Por qué existe:** Desde T-596 nadie escribe un pendiente en un archivo propio: personas, agentes y guiones lo anotan por acá.
+
+**Quién la usa:** Quien difiere algo (el paso «Implementar», el cierre como deuda) y el guion de la mudanza del privado.
+
+**Dónde se prueba:** `scripts/tests/pending-door.test.js`

@@ -86,6 +86,10 @@
           },
           {
             "type": "command",
+            "command": "node ${TCG}/scripts/hooks/pending-outside-notice.js"
+          },
+          {
+            "type": "command",
             "command": "node ${TCG}/scripts/hooks/finished-open-notice.js"
           },
           {
