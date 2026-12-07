@@ -371,3 +371,53 @@ test('T12 Pendientes_Tablero_NotaDentroDelTope @T-596: un detalle en el tope de 
   const l = PD.listSync({ kind: 'deuda' }, m);
   assert.strictEqual(l.value[0].story, '9.4');
 });
+
+test('T13 Pendientes_DeudaEnlazada_SeCierraConSuFila @T-596: cerrar la fila de trabajo cierra en el mismo cambio sus deudas «enlazada a T-n»; al leer, una enlazada a una fila hecha no cuenta, sin escribir; crearla de nuevo no duplica; la marca va al principio', async () => {
+  const m = maquina();
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const fila = (titulo, extra = []) => { assert.strictEqual(B.add(m.stateDir, [`titulo=${titulo}`, 'estado=curso', ...extra], { home: m.home }).code, 0); return B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.titulo === titulo).id; };
+  const trabajo = fila('El trabajo de la 8.7', ['historia=8.7']);
+  const crear = (key, detail) => PD.run('pending.create', { kind: 'deuda', key, title: key, detail }, m);
+  const d = await crear('DEF-8.7-x', `enlazada a ${trabajo} · lo que falta`);
+  const huerfana = await crear('DEF-8.8-y', 'enlazada a T-999 · su fila no está');
+  const enMedio = await crear('DEF-8.9-z', `ya no está enlazada a ${trabajo}: la marca va al principio`);
+  for (const x of [d, huerfana, enMedio]) assert.strictEqual(x.ok, true, x.detail);
+  const claves = async () => (await PD.run('pending.list', { kind: 'deuda' }, m)).value.map((p) => p.key).sort();
+  assert.deepStrictEqual(await claves(), ['DEF-8.7-x', 'DEF-8.8-y', 'DEF-8.9-z']);
+  const c = B.close(m.stateDir, trabajo, { home: m.home });
+  assert.strictEqual(c.code, 0, c.lines.join('\n'));
+  assert.ok(c.lines.some((l) => /cerré también 1 deuda\(s\) enlazada\(s\)/.test(l)), c.lines.join('\n'));
+  const filas = B.readBoardRaw(m.stateDir).raw.pendientes;
+  assert.strictEqual(filas.find((r) => r.id === d.value.id).estado, 'hecho', 'cerrada en el mismo cambio, en el tablero');
+  assert.notStrictEqual(filas.find((r) => r.id === enMedio.value.id).estado, 'hecho', 'la marca en medio del texto no enlaza');
+  assert.deepStrictEqual(await claves(), ['DEF-8.8-y', 'DEF-8.9-z'], 'la de una fila que no está sigue abierta');
+  // una enlazada a una fila que ya estaba hecha nace cerrada en el tablero, y crear devuelve su número
+  const tarde = await crear('DEF-8.7-tarde', `enlazada a ${trabajo}`);
+  assert.deepStrictEqual([tarde.ok, tarde.value && tarde.value.created], [true, true], tarde.detail);
+  assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === tarde.value.id).estado, 'hecho');
+  const antes = fs.readFileSync(path.join(m.stateDir, 'coordination', 'tablero.json'), 'utf8');
+  assert.ok(!(await claves()).includes('DEF-8.7-tarde'));
+  assert.strictEqual(fs.readFileSync(path.join(m.stateDir, 'coordination', 'tablero.json'), 'utf8'), antes, 'leer no escribe');
+  // pasar una fila de trabajo a hecho con set cierra también su enlazada
+  const otro = fila('Otro trabajo');
+  const e2 = await crear('DEF-8.10-a', `enlazada a ${otro}`);
+  const st = B.set(m.stateDir, otro, ['estado=hecho', 'realIso=2026-12-07T10:00'], { home: m.home });
+  assert.strictEqual(st.code, 0, st.lines.join('\n'));
+  assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === e2.value.id).estado, 'hecho', 'set a hecho la cierra');
+});
+
+test('T14 Pendientes_DeudaEnlazada_SeCierraConElMergeDeSync @T-596: cuando sync da por hecha la fila de una historia con un merge, sus deudas enlazadas se cierran en el mismo cambio', () => {
+  const core = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board-core.js'));
+  const raw = { pendientes: [
+    { id: 'T-1', titulo: 'El trabajo de la 8.7', historia: '8.7', estado: 'curso', grupo: 'Hoy' },
+    { id: 'T-2', titulo: 'DEF-8.7-x · falta', tema: 'pendiente/deuda', estado: 'sin-empezar', grupo: 'Más adelante', nota: 'enlazada a T-1 · lo que falta' },
+    { id: 'T-3', titulo: 'DEF-8.7-y · otra', tema: 'pendiente/deuda', estado: 'sin-empezar', grupo: 'Más adelante', nota: 'enlazada a T-12 · de otra fila' },
+  ] };
+  const at = Date.parse('2026-12-07T15:00:00Z');
+  const out = core.factsChange(raw, [{ tipo: 'merge', historia: '8.7', clave: 'merge:abc', at }], { now: at });
+  assert.ok(out.raw, JSON.stringify(out));
+  const por = (id) => out.raw.pendientes.find((r) => r.id === id);
+  assert.strictEqual(por('T-1').estado, 'hecho');
+  assert.strictEqual(por('T-2').estado, 'hecho', 'la enlazada a T-1 se cierra con el merge');
+  assert.strictEqual(por('T-3').estado, 'sin-empezar', 'la enlazada a T-12 no');
+});
