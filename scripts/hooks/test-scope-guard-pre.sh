@@ -259,6 +259,19 @@ if [[ "$HAS_NODE" == "1" && "$CMD" =~ (test|jest) && "${TYCON_PASS_OPEN_TESTS:-}
   fi
 fi
 
+# Regla «salida-cortada» (scripts/lib/test-output-cut.js): una corrida de pruebas con su salida por `tail`/`head`. Sólo
+# se arranca Node si el texto dice `test`/`jest` y además corta la salida; la regla pregunta al modo sombra del perfil
+# antes de frenar.
+if [[ "$HAS_NODE" == "1" && "$CMD" =~ (test|jest) && "$CMD" =~ (tail|head|[Ss]elect) && "${TYCON_TEST_OUTPUT_CUT:-}" != "0" ]]; then
+  _CORTE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/test-output-cut.js"
+  if [[ -f "$_CORTE" ]]; then
+    # con `||`: la trampa de ERR de arriba convertiría la salida 2 en un «deja pasar»
+    _CORTE_RC=0
+    printf '%s' "$INPUT" | "$HNODE" "$_CORTE" || _CORTE_RC=$?
+    if [[ "$_CORTE_RC" == "2" ]]; then exit 2; fi
+  fi
+fi
+
 # Puerta rápida: este freno corre en cada comando, y casi ninguno nombra una herramienta de pruebas. Sin nombrarla no
 # hay nada que decidir y se sale sin arrancar Node. La lista es la misma que NOMBRA en scripts/lib/test-scope.js.
 NOMBRA_PRUEBAS='dotnet|npm|pnpm|pnpx|yarn|bunx?|npx|vitest|jest|pytest|py\.test|(pwsh|powershell).*[[:space:]]-e'

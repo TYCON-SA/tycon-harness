@@ -81,16 +81,22 @@ Se agrava cuando, **al mismo tiempo**, el agente tiene **8–11 subagentes (advi
    *Una ejecución grande espera su turno*: en una máquina con coordinadora, desde 100 suites por correr, acotada o no, va una
    por vez. Si otra tiene el turno, el portón sale 75 sin correr nada y dice quién lo tiene.
 
-3. **Nunca full-suite + fan-out de subagentes simultáneo.** Si hay advisors/subagentes corriendo,
-   **esperar** a que terminen antes de lanzar la suite completa (y viceversa). Secuenciar, no superponer. Fuera del
+3. **Suite completa y abanico de subagentes, mejor uno después del otro** (recomendación). Si hay revisores o
+   subagentes corriendo, conviene esperar a que terminen antes de lanzar la suite completa (y viceversa). Fuera del
    portón, la suite sin filtro la frena `scripts/hooks/test-scope-guard-pre.sh`; el portón mismo no mira si hay
-   subagentes corriendo.
+   subagentes corriendo. No lleva freno propio: casi nunca se pide una suite completa fuera del portón, y entre
+   sesiones ya ordena la máquina el turno pesado.
 
 4. **Cap de subagentes en paralelo.** No spawnear 8–11 agentes de una. Batchear en grupos de **≤4–5**
    o secuenciar. (El runtime ya capa la concurrencia, pero un fan-out grande igual suma carga de I/O.)
 
 5. **Gatear sobre el exit code real, NO sobre output pipeado.** `npm test | tail` devuelve el exit del
-   `tail` (0), enmascarando el rojo. Capturar `$?` del comando directo o leer el resumen real.
+   `tail` (0), enmascarando el rojo. Capturar `$?` del comando directo o leer el resumen real. Las pruebas con la
+   salida por `| tail` o `| head` las mira el freno de pruebas (regla `salida-cortada`,
+   `scripts/lib/test-output-cut.js`; prueba: `test-output-cut.test.js`). Hoy está **en sombra**: es muy común, así que
+   anota lo que habría frenado sin frenar, con su fecha de salida y quién decide en el perfil del equipo. Para decidir,
+   `node scripts/lib/test-output-cut.js green-report` cuenta cuántas veces la sesión dio las pruebas por verdes después
+   de cortar su salida, y en cuántas lo que vio mostraba fallas.
 
 6. **Flakes que pasan en aislamiento = no re-confirmar** corriendo la suite de nuevo. Correr el archivo
    solo; si pasa aislado, es flake de carga, se documenta, no se re-corre el conjunto.
@@ -220,9 +226,9 @@ test: {
 - Palanca siguiente si hace falta más: `environmentMatchGlobs` para correr stores/services/utils
   en `node` (sin jsdom), y fake timers en los archivos lentos que esperan timers reales.
 
-**Gotcha de observabilidad** (recomendación): una corrida larga pipeada a `tail`/`head` deja ciego hasta el final.
-Conviene mandarla a un archivo (`> /tmp/run.log 2>&1`) y leer el log. El rojo tapado por el tubo ya lo cubre la regla
-del código de salida.
+**Gotcha de observabilidad**: una ejecución larga pipeada a `tail`/`head` deja ciego hasta el final.
+Conviene mandarla a un archivo (`> /tmp/run.log 2>&1`) y leer el log. Lo mira la regla `salida-cortada` del freno de
+pruebas, hoy en sombra (regla 5).
 
 ### .NET (`dotnet test`)
 
