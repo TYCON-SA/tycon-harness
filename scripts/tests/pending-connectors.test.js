@@ -93,7 +93,7 @@ test('T2 GitHub_ClaveAbierta_NoDuplica', async () => {
   assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
   assert.strictEqual(m.leerGh().issues[REPO].length, 1);
   // la misma clave en otro tipo es otro pendiente; cerrado, la clave se puede volver a abrir
-  assert.strictEqual((await m.run('pending.create', { ...DEUDA, kind: 'hallazgo-vigilante' })).value.created, true);
+  assert.strictEqual((await m.run('pending.create', { ...DEUDA, kind: 'propuesta-guia' })).value.created, true);
   await m.run('pending.close', { id: a.value.id, outcome: 'hecho', reason: 'listo' });
   assert.strictEqual((await m.run('pending.create', DEUDA)).value.created, true);
 });
@@ -175,10 +175,10 @@ test('T7 Ado_CrearListarCerrar', async () => {
   const crear = llamadasAz(m).find(([p]) => p === 'crear')[1];
   assert.ok(crear.args.includes('https://dev.azure.com/acme'), JSON.stringify(crear.args));
   assert.match(Object.values(crear.archivos).join('\n'), /Se vio el 6\/12\.[\s\S]*Historia: 9\.4/);
-  const otra = await m.run('pending.create', { kind: 'hallazgo-dependencias', key: 'npm-lodash-1', title: 'lodash vieja' });
+  const otra = await m.run('pending.create', { kind: 'propuesta-guia', key: 'guia-3', title: 'Guía de los pendientes en Azure DevOps' });
   const l = await m.run('pending.list', {});
   assert.strictEqual(l.ok, true, JSON.stringify(l));
-  assert.deepStrictEqual(l.value.map((p) => [p.kind, p.key, p.state]).sort(), [['deuda', 'DEF-12', 'abierto'], ['hallazgo-dependencias', 'npm-lodash-1', 'abierto']]);
+  assert.deepStrictEqual(l.value.map((p) => [p.kind, p.key, p.state]).sort(), [['deuda', 'DEF-12', 'abierto'], ['propuesta-guia', 'guia-3', 'abierto']]);
   assert.strictEqual((await m.run('pending.close', { id: c.value.id, outcome: 'hecho', reason: 'quedó hecho' })).ok, true);
   assert.strictEqual((await m.run('pending.close', { id: otra.value.id, outcome: 'descartado', reason: 'no aplica' })).ok, true);
   assert.deepStrictEqual([estadoDe(m, c.value.id), estadoDe(m, otra.value.id)], ['Closed', 'Removed']);
