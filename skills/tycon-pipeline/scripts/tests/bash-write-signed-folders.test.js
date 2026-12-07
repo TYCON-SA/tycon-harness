@@ -238,3 +238,16 @@ test('T15 TerceraVueltaDelPase — & al fondo, git rm -n, una ruta con .. y ls |
   fs.writeFileSync(path.join(suelta, '.tycon', 'exemptions', 'a.json'), '{}\n');
   pasa(lab, `rm -rf ${lab.repo}/../plana/.tycon/exemptions`, lab.raiz);
 });
+
+// CodeQL (js/incomplete-sanitization): el nombre de cada carpeta entra a las expresiones escapado entero, barra invertida
+// incluida, no sólo el guion
+test('T16 EscapeCompleto — el escape de los nombres cubre la barra invertida y los demás caracteres especiales', () => {
+  const { escRe, NOMBRA } = require(path.join(__dirname, '..', 'lib', 'bash-gate-signed-folders.js'));
+  for (const s of ['a\\b', 'runtime-waivers', 'x.y*z', '(p|q)', '[r]^$']) {
+    assert.ok(new RegExp(`^${escRe(s)}$`).test(s), `escRe(${s}) no se lee literal`);
+  }
+  assert.ok(!new RegExp(`^${escRe('a.b')}$`).test('axb'), 'el punto escapado no vale por cualquier carácter');
+  assert.ok(NOMBRA.test('.tycon/runtime-waivers/a.json'));
+  assert.ok(NOMBRA.test('.tycon\\work-mode-choices\\x.json'));
+  assert.ok(!NOMBRA.test('.tycon/runtimeXwaivers/a.json'));
+});

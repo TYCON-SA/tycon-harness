@@ -46,7 +46,9 @@ const TIPOS = {
   'work-mode-choices': (ruta, via) => require('./story-gate.js').blockMessage({ kind: 'work-mode-choices' }, { filePath: ruta, via }),
 };
 const CARPETAS = Object.keys(TIPOS);
-const ALTERNATIVAS = CARPETAS.map((c) => c.replace(/[-]/g, '\\-')).join('|');
+// cada nombre entra a las expresiones literal: el escape cubre todos los caracteres especiales, barra invertida incluida
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ALTERNATIVAS = CARPETAS.map(escRe).join('|');
 // un texto que nombra una de las carpetas, o su archivo viejo: `.tycon/exemptions`, `.tycon/runtime-waivers.jsonl`; el
 // grupo 1 es el tipo
 const NOMBRA = new RegExp(`\\.tycon[\\\\/]+(${ALTERNATIVAS})(?:\\.jsonl)?(?![\\w-])`, 'i');
@@ -304,4 +306,4 @@ function firmasPorConsola(event) {
   return { block: `${mensaje(primera, `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`)}\n` };
 }
 
-module.exports = { firmasPorConsola, firmasBorradas, NOMBRA };
+module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe };
