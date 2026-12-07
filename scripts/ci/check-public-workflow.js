@@ -17,10 +17,13 @@
  *   triggers             corre en `pull_request`, en `merge_group` (la cola de merge) y en `push` a `main`, y en nada más;
  *                        el pedido, también al salir del borrador (`ready_for_review`)
  *   pull-request-target  `pull_request_target` no aparece en ninguna parte (ni en un comentario)
- *   secrets              no lee ningún secreto: ni el contexto de secretos ni el token por otro camino (ni en un comentario)
+ *   secrets              no lee ningún secreto: ni el contexto de secretos ni el token por otro camino (ni en un comentario).
+ *                        La única excepción es un renglón fijo en el trabajo `coverage-main` (`COVERAGE_TOKEN_LINE`)
  *   uses-by-sha          cada `uses:` va fijado por el sha completo (40 hex) de su commit, con el tag como comentario
  *   permissions          un bloque `permissions` arriba de todo, con `contents: read` y nada más; aparte, sólo el trabajo
- *                        `public-ci` lleva el suyo, con `contents: read` y `code-quality: write` (subir la cobertura)
+ *                        `public-ci` lleva el suyo, con `contents: read` y `code-quality: write` (subir la cobertura), y
+ *                        `coverage-main` el suyo, con `contents: read`, `actions: read` y `code-quality: write`. Esos
+ *                        dos no hacen checkout ni corren código del repo
  *   fetch-depth          el checkout trae la historia completa (`fetch-depth: 0`): la necesita `--range`
  *   node-matrix          la matriz es Node 24 y es la que se instala; aparte, el job `installer-floor` instala Node 22 (el
  *                        piso del instalador) y es el único que no instala el de la matriz
@@ -31,7 +34,9 @@
  *   aggregate-job        el job `public-ci` corre siempre, depende de todos los demás y falla si alguno no terminó bien
  *                        (en un pedido acepta «salteado» sólo de `installer-floor` y `windows`, que ahí no corren).
  *                        `continue-on-error` va sólo en un paso de la cobertura: en `public-ci`, después del veredicto;
- *                        en otro trabajo, uno que sólo mueve la cobertura. Nunca a nivel de trabajo
+ *                        en otro trabajo, uno que sólo mueve la cobertura o cualquiera de un trabajo de la cobertura
+ *                        (`COVERAGE_JOBS`), siempre con su `timeout-minutes`. Nunca a nivel de trabajo. `coverage-main` no lo espera: corre sólo cuando
+ *                        `public-ci` se saltea
  *   parts                la matriz parte la corrida en `checks`, `controls-bench`, `controls-bench-base` y
  *                        `suites-1-of-<n>` … `suites-<n>-of-<n>`, todas, en orden y una vez, y la parte llega a
  *                        public-ci.sh desde la matriz (`TYCON_PUBLIC_CI_PART: ${{ matrix.part }}`): una parte que falta
@@ -45,7 +50,9 @@
  *                        corren en un pedido en borrador (`github.event.pull_request.draft != true`, que fuera de un
  *                        pedido es verdadera: la cola nunca se saltea); `public-ci` sí corre ahí, y sale rojo.
  *                        `installer-floor` y `windows` llevan otra: no corren en ningún pedido (no piden máquina para
- *                        terminar al instante), y en la cola y en el push a main corren enteros
+ *                        terminar al instante), y en la cola y en el push a main corren enteros. `coverage-main` lleva
+ *                        la opuesta: corre SÓLO en el push a main de la cola (sube la cobertura de main).
+ *                        `coverage-xml` no lleva ninguna: espera sólo a `checks` y se saltea donde ella se saltea
  * …y la decimocuarta es la red:
  *   shape                las líneas de código del archivo son EXACTAMENTE las de `SHAPE` (abajo), en ese orden
  *
@@ -114,6 +121,18 @@ const QUEUE_ONLY_JOBS = ['installer-floor', 'windows'];
 // escribe otra vez en el núcleo
 const EVENT_NAME = AFTER_QUEUE.split(' ')[0];
 const QUEUE_ONLY_IF = `${EVENT_NAME} != 'pull_request' && (${AFTER_QUEUE})`;
+/**
+ * Los trabajos de la cobertura de código (T-588): no deciden nada. `coverage-xml` la arma sin permisos (y `public-ci` lo
+ * espera, como a todos); `coverage-main` la sube a main en el push que hace la cola, el único evento en que corre.
+ */
+const COVERAGE_JOBS = ['coverage-xml', 'coverage-main'];
+/** La condición de `coverage-main`: la opuesta a la de la cola, sólo el push a main que hace su bot. */
+const COVERAGE_MAIN_IF = AFTER_QUEUE.replace(/ != /g, ' == ').replace(' || ', ' && ');
+/**
+ * El único renglón que lee el token, en el paso de `coverage-main` que busca la corrida de la cola y baja su archivo.
+ * Ese trabajo no hace checkout ni corre código del repo, y corre sólo en un push a main.
+ */
+const COVERAGE_TOKEN_LINE = '          GH_TOKEN: ${{ github.token }}';
 /** El disparador de un pedido: los de siempre más `ready_for_review`, que corre todo al sacarlo del borrador. */
 const PR_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
 
@@ -142,7 +161,7 @@ const SHAPE = [
   '    branches: [main]',
   '  merge_group:',
   'concurrency:',
-  '  group: public-ci-${{ github.ref }}',
+  "  group: public-ci-${{ github.event_name == 'push' && github.actor == 'github-merge-queue[bot]' && github.sha || github.ref }}",
   "  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}",
   'permissions:',
   '  contents: read',
@@ -171,9 +190,9 @@ const SHAPE = [
   '          TYCON_PUBLIC_CI_PART: ${{ matrix.part }}',
   '          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}',
   '          BASE_SHA: ${{ github.event.merge_group.base_sha }}',
-  '          TYCON_PUBLIC_CI_EVENT: ${{ github.event_name }}',
   '          TYCON_COVERAGE_OUT: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov',
   '        run: |',
+  '          export TYCON_PUBLIC_CI_EVENT="${GITHUB_EVENT_NAME}"',
   '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then',
   '            BASE="${BASE_SHA:-$(git rev-parse --verify "origin/${BASE_REF#refs/heads/}^{commit}")}" || exit 1',
   '            git cat-file -e "${BASE}^{commit}" || exit 1',
@@ -207,6 +226,7 @@ const SHAPE = [
   pinned('      - uses: ', 'actions/upload-artifact'),
   "        if: startsWith(matrix.part, 'suites-')",
   '        continue-on-error: true',
+  '        timeout-minutes: 5',
   '        with:',
   '          name: coverage-${{ matrix.part }}',
   '          path: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov',
@@ -266,9 +286,40 @@ const SHAPE = [
   '        run: |',
   '          node scripts/ci/windows-rehearsal.js --scenario "$env:SCENARIO" --work "$env:WORK"',
   '          exit $LASTEXITCODE',
+  '  coverage-xml:',
+  '    needs: [checks]',
+  '    runs-on: ubuntu-latest',
+  '    timeout-minutes: 20',
+  '    steps:',
+  pinned('      - uses: ', 'actions/checkout'),
+  '        continue-on-error: true',
+  '        timeout-minutes: 5',
+  '        with:',
+  '          fetch-depth: 0',
+  '          persist-credentials: false',
+  pinned('      - uses: ', 'actions/download-artifact'),
+  '        continue-on-error: true',
+  '        timeout-minutes: 4',
+  '        with:',
+  '          pattern: coverage-suites-*',
+  '          merge-multiple: true',
+  '          path: ${{ runner.temp }}/coverage',
+  '      - name: La cobertura de las partes suites, en Cobertura XML',
+  '        continue-on-error: true',
+  '        timeout-minutes: 4',
+  '        run: |',
+  '          cat "${RUNNER_TEMP}"/coverage/*.lcov > "${RUNNER_TEMP}/coverage.lcov"',
+  '          node scripts/ci/lcov-to-xml.js "${RUNNER_TEMP}/coverage.lcov" --out coverage.xml --root .',
+  pinned('      - uses: ', 'actions/upload-artifact'),
+  '        continue-on-error: true',
+  '        timeout-minutes: 4',
+  '        with:',
+  '          name: coverage-cobertura',
+  '          path: coverage.xml',
+  '          if-no-files-found: ignore',
   '  public-ci:',
   `    if: always() && (${AFTER_QUEUE})`,
-  '    needs: [checks, installer-floor, windows]',
+  '    needs: [checks, installer-floor, windows, coverage-xml]',
   '    runs-on: ubuntu-latest',
   '    timeout-minutes: 10',
   '    permissions:',
@@ -294,30 +345,44 @@ const SHAPE = [
   '          for r in ${RESULTS}; do',
   '            [ "${r}" = "success" ] || exit 1',
   '          done',
-  pinned('      - uses: ', 'actions/checkout'),
-  '        continue-on-error: true',
-  '        with:',
-  '          fetch-depth: 0',
-  '          persist-credentials: false',
   pinned('      - uses: ', 'actions/download-artifact'),
   '        continue-on-error: true',
-  '        with:',
-  '          pattern: coverage-suites-*',
-  '          merge-multiple: true',
-  '          path: ${{ runner.temp }}/coverage',
-  '      - name: La cobertura de las partes suites, en Cobertura XML',
-  '        continue-on-error: true',
-  '        run: |',
-  '          cat "${RUNNER_TEMP}"/coverage/*.lcov > "${RUNNER_TEMP}/coverage.lcov"',
-  '          node scripts/ci/lcov-to-xml.js "${RUNNER_TEMP}/coverage.lcov" --out coverage.xml --root .',
-  pinned('      - uses: ', 'actions/upload-artifact'),
-  '        continue-on-error: true',
+  '        timeout-minutes: 3',
   '        with:',
   '          name: coverage-cobertura',
-  '          path: coverage.xml',
-  '          if-no-files-found: ignore',
   pinned('      - uses: ', 'actions/upload-code-coverage'),
   '        continue-on-error: true',
+  '        timeout-minutes: 5',
+  '        with:',
+  '          file: coverage.xml',
+  '          language: JavaScript',
+  '          label: code-coverage/node',
+  '          fail-on-error: false',
+  '  coverage-main:',
+  `    if: ${COVERAGE_MAIN_IF}`,
+  '    runs-on: ubuntu-latest',
+  '    timeout-minutes: 10',
+  '    permissions:',
+  '      contents: read',
+  '      actions: read',
+  '      code-quality: write',
+  '    steps:',
+  '      - name: La cobertura que armó la cola para este commit (coverage-cobertura)',
+  '        continue-on-error: true',
+  '        timeout-minutes: 4',
+  '        env:',
+  COVERAGE_TOKEN_LINE,
+  '        run: |',
+  '          for intento in 1 2 3 4 5 6; do',
+  "            RUN=\"$(gh run list --repo \"${GITHUB_REPOSITORY}\" --workflow ci.yml --event merge_group --commit \"${GITHUB_SHA}\" --limit 1 --json databaseId --jq '.[0].databaseId // empty')\" || RUN=\"\"",
+  '            if [ -n "${RUN}" ] && gh run download "${RUN}" --repo "${GITHUB_REPOSITORY}" --name coverage-cobertura --dir .; then exit 0; fi',
+  '            sleep 20',
+  '          done',
+  '          echo "::warning::no encontré la cobertura de la cola para ${GITHUB_SHA}: main queda sin la de este commit"',
+  '          exit 1',
+  pinned('      - uses: ', 'actions/upload-code-coverage'),
+  '        continue-on-error: true',
+  '        timeout-minutes: 5',
   '        with:',
   '          file: coverage.xml',
   '          language: JavaScript',
@@ -686,8 +751,11 @@ const RULES = [
     id: 'secrets',
     check(lines) {
       // el contexto de secretos, y el token por cualquier camino: con punto, por índice, o volcando el contexto entero
-      const hits = lines.filter((l) => /\bsecrets\b/i.test(l.raw) || /\bgithub\s*\.\s*token\b/i.test(l.raw)
-        || /\bgithub\s*\[/i.test(l.raw) || /\btojson\s*\(\s*github\s*\)/i.test(l.raw));
+      // salvo el renglón fijo del trabajo `coverage-main`, literal y dentro de ese trabajo
+      const main = jobBlock(lines, 'coverage-main');
+      const hits = lines.filter((l) => !(l.raw === COVERAGE_TOKEN_LINE && main.includes(l))
+        && (/\bsecrets\b/i.test(l.raw) || /\bgithub\s*\.\s*token\b/i.test(l.raw)
+        || /\bgithub\s*\[/i.test(l.raw) || /\btojson\s*\(\s*github\s*\)/i.test(l.raw)));
       return hits.length ? `lee un secreto (línea ${at(hits)}): la CI pública no usa ninguno` : null;
     },
   },
@@ -705,12 +773,16 @@ const RULES = [
     id: 'permissions',
     check(lines) {
       const all = lines.filter((l) => l.code && /^(?:-\s+)?["']?permissions["']?\s*:/.test(l.body));
-      // el bloque de arriba, y a lo sumo otro: el del trabajo `public-ci`, que sube la cobertura (T-588)
-      const job = jobBlock(lines, 'public-ci');
-      const own = all.filter((l) => l.indent === 4 && job.includes(l) && childrenOf(job).includes(l));
-      const top = all.filter((l) => !own.includes(l));
-      if (top.length !== 1 || top[0].indent !== 0 || own.length > 1) {
-        return all.length ? `\`permissions\` va una vez arriba de todo y, aparte, sólo en el trabajo \`public-ci\` (línea ${at(all)})` : 'falta `permissions: contents: read` arriba de todo';
+      // el bloque de arriba, y a lo sumo uno en cada trabajo que sube la cobertura (T-588): `public-ci` y `coverage-main`
+      const propio = (id) => {
+        const job = jobBlock(lines, id);
+        return all.filter((l) => l.indent === 4 && job.includes(l) && childrenOf(job).includes(l));
+      };
+      const own = propio('public-ci');
+      const delMain = propio('coverage-main');
+      const top = all.filter((l) => !own.includes(l) && !delMain.includes(l));
+      if (top.length !== 1 || top[0].indent !== 0 || own.length > 1 || delMain.length > 1) {
+        return all.length ? `\`permissions\` va una vez arriba de todo y, aparte, sólo en los trabajos \`public-ci\` y \`coverage-main\` (línea ${at(all)})` : 'falta `permissions: contents: read` arriba de todo';
       }
       const inside = (l) => blockOf(lines, lines.indexOf(l)).map((x) => x.body.replace(/\s+#.*$/, ''));
       const arriba = inside(top[0]);
@@ -722,6 +794,17 @@ const RULES = [
         const suyo = inside(own[0]);
         if (valueOf(own[0].body) || suyo.length !== 2 || !/^contents:\s*read$/.test(suyo[0]) || !/^code-quality:\s*write$/.test(suyo[1])) {
           return `el trabajo \`public-ci\` lleva \`contents: read\` y \`code-quality: write\` y nada más (línea ${own[0].n})`;
+        }
+      }
+      // un trabajo con el permiso de subir no hace checkout ni corre código del repo (T-597): el XML lo arma `coverage-xml`
+      const corre = [...jobBlock(lines, 'public-ci'), ...jobBlock(lines, 'coverage-main')]
+        .filter((l) => l.code && (/uses:\s+actions\/checkout@/.test(l.body) || /(^|[\s;&|(])(node|bash|sh|python3?|npx|npm)\s/.test(l.body)));
+      if (corre.length) return `un trabajo con \`code-quality: write\` hace checkout o corre código del repo (línea ${at(corre)}): eso va en \`coverage-xml\`, sin permisos`;
+      // el de `coverage-main`: además, leer las corridas, para bajar la cobertura que armó la cola
+      if (delMain.length) {
+        const suyo = inside(delMain[0]);
+        if (valueOf(delMain[0].body) || suyo.join('|') !== 'contents: read|actions: read|code-quality: write') {
+          return `el trabajo \`coverage-main\` lleva \`contents: read\`, \`actions: read\` y \`code-quality: write\` y nada más (línea ${delMain[0].n})`;
         }
       }
       return null;
@@ -820,15 +903,23 @@ const RULES = [
       // (dice `coverage` y no corre public-ci.sh, una prueba ni el ensayo). Nunca a nivel de trabajo
       const veredicto = lines.findIndex((l) => l.code && /needs\.\*\.result/.test(l.body));
       const delVeredicto = jobBlock(lines, 'public-ci');
+      const deCobertura = COVERAGE_JOBS.flatMap((id) => jobBlock(lines, id));
       const tolerant = lines.filter((l) => {
         if (!l.code || !/continue-on-error/.test(l.body)) return false;
         const paso = parentOf(lines, lines.indexOf(l));
         if (l.body !== 'continue-on-error: true' || !paso || !paso.body.startsWith('- ')) return true;
         const texto = [paso, ...blockOf(lines, lines.indexOf(paso))].map((x) => x.body).join('\n');
         if (delVeredicto.includes(l)) return veredicto < 0 || !delVeredicto.includes(lines[veredicto]) || lines.indexOf(paso) < veredicto;
-        return !/coverage/.test(texto) || /public-ci\.sh|node --test|windows-rehearsal/.test(texto);
+        return (!/coverage/.test(texto) && !deCobertura.includes(l)) || /public-ci\.sh|node --test|windows-rehearsal/.test(texto);
       });
       if (tolerant.length) return `\`continue-on-error\` deja pasar un rojo (línea ${at(tolerant)}): sólo va en un paso de la cobertura`;
+      // y lleva su propio tope (T-597): un paso colgado llega al tope del trabajo, y un trabajo cancelado es rojo
+      const sinTope = lines.filter((l) => {
+        if (!l.code || l.body !== 'continue-on-error: true') return false;
+        const paso = parentOf(lines, lines.indexOf(l));
+        return !blockOf(lines, lines.indexOf(paso)).some((x) => x.indent === l.indent && /^timeout-minutes:\s*\d+$/.test(x.body));
+      });
+      if (sinTope.length) return `un paso con \`continue-on-error\` sin su \`timeout-minutes\` (línea ${at(sinTope)}): colgado, se lleva el trabajo entero`;
       const i = topLevel(lines, 'jobs');
       if (i < 0) return 'no hay un único `jobs:` arriba de todo';
       const jobs = childrenOf(blockOf(lines, i));
@@ -844,7 +935,8 @@ const RULES = [
       if (!cond || !/^(\$\{\{\s*)?always\(\)(\s*&&.*?)?(\s*\}\})?$/.test(valueOf(cond.body))) return 'el job `public-ci` lleva `if: always()`: sin eso se saltea cuando otro falla, y un chequeo salteado cuenta como aprobado';
       const needs = kid('needs');
       const waits = needs ? listAt(lines, lines.indexOf(needs)) : [];
-      const missing = ids.filter((id) => id !== 'public-ci' && !waits.includes(id));
+      // `coverage-main` corre sólo en el push a main de la cola, cuando éste se saltea: esperarlo lo dejaría rojo en todo lo demás
+      const missing = ids.filter((id) => id !== 'public-ci' && id !== 'coverage-main' && !waits.includes(id));
       if (missing.length) return `el job \`public-ci\` no depende (\`needs\`) de: ${missing.join(', ')}`;
       const text = block.map((l) => l.body).join('\n');
       // la lista entera (`needs.*.result`): nombrar el resultado de algunos jobs uno por uno no alcanza, porque uno que se
@@ -889,7 +981,14 @@ const RULES = [
       const bad = jobs.filter((job) => {
         const id = unquote(job.body.replace(/\s*:.*$/, ''));
         const cond = childrenOf(blockOf(lines, lines.indexOf(job))).find((l) => /^if\s*:/.test(l.body));
-        const want = id === 'public-ci' ? `always() && (${AFTER_QUEUE})` : QUEUE_ONLY_JOBS.includes(id) ? QUEUE_ONLY_IF : JOB_IF;
+        // `coverage-xml` no lleva `if:`: espera sólo a `checks` y hereda su salteo (el implícito «si terminó bien»)
+        if (id === 'coverage-xml') {
+          const kids = childrenOf(blockOf(lines, lines.indexOf(job)));
+          const needs = kids.find((l) => /^needs\s*:/.test(l.body));
+          return Boolean(cond) || !needs || listAt(lines, lines.indexOf(needs)).join(',') !== 'checks';
+        }
+        const want = id === 'public-ci' ? `always() && (${AFTER_QUEUE})` : id === 'coverage-main' ? COVERAGE_MAIN_IF
+          : QUEUE_ONLY_JOBS.includes(id) ? QUEUE_ONLY_IF : JOB_IF;
         return !cond || valueOf(cond.body) !== want;
       });
       return bad.length ? `el job ${bad.map((l) => `\`${unquote(l.body.replace(/\s*:.*$/, ''))}\``).join(', ')} no lleva \`if: ${JOB_IF}\` (\`public-ci\`, \`if: always() && (${AFTER_QUEUE})\`): se saltea sólo el push a main de la cola, que ya probó ese commit, y un pedido en borrador; \`public-ci\` corre siempre (línea ${at(bad)})` : null;
