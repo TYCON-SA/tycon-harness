@@ -322,7 +322,19 @@
    "--expose-gc",
    "--preserve-symlinks",
    "--abort-on-uncaught-exception",
-   "--frozen-intrinsics"
+   "--frozen-intrinsics",
+   "--inspect",
+   "--inspect-brk",
+   "--inspect-wait",
+   "--experimental-require-module",
+   "--no-experimental-require-module",
+   "--permission",
+   "--experimental-permission",
+   "--experimental-detect-module",
+   "--experimental-wasm-modules",
+   "--experimental-global-webcrypto",
+   "--no-addons",
+   "--trace-exit"
   ]
  },
  "gestores": {

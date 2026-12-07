@@ -34,7 +34,7 @@ const sp = require('./shell-parse.js');
 
 // Si el texto no nombra ninguna de estas, no hay nada que mirar. El guion del freno filtra con la misma lista
 // (NOMBRA_PRUEBAS) antes de arrancar Node: si se agrega una herramienta acá, va también allá.
-const NOMBRA = /dotnet|npm|pnpm|pnpx|yarn|bunx?|npx|vitest|jest|pytest|py\.test|node[^\n]*\s--test|(?:pwsh|powershell)[^\n]{0,300}\s-e/i;
+const NOMBRA = /dotnet|npm|pnpm|pnpx|yarn|bunx?|npx|vitest|jest|pytest|py\.test|node\b[\s\S]{0,2000}?\s--test|(?:pwsh|powershell)[^\n]{0,300}\s-e/i;
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'ksh', 'dash', 'fish']);
 // los programas que este lector sabe seguir: sirven para encontrar el comando adentro de un envoltorio
