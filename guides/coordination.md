@@ -560,7 +560,7 @@ El dueño firma desde el celular, con un click en el cuadro de la coordinadora. 
 - **El `owner-wait` de fondo no le quita el click al dueño**: el freno lo deja pasar, si corre exactamente como lo pide su
   aviso (con la ruta completa o con `~/`, también en Windows desde la consola Bash de Git). No hace falta pararlo para
   firmar: si el freno niega por una consola de fondo, dice cuál es, y nombra al cuidador de pedidos, que sí frena. Tampoco el vigilante de sólo lectura de un pedido
-  (`coordination.js pr-wait --repo <org/repo> --number <n>`), ni la espera de que una historia abra su pedido
+  (`coordination.js pr-wait --repo <org/repo> --number <n>`, también con `--ci`), ni la espera de que una historia abra su pedido
   (`pr-wait --repo <org/repo> --story <historia>`). Los dos además dejan firmar por delegación (`guides/owner-signatures.md`, «Aprobar en
   nombre del dueño»). Cualquier otra consola de fondo viva sí lo frena: se cierra antes de pedir el cuadro.
 - **Un pedido sin código lo aprueba la coordinadora**: si trae sólo historias, registros, evidencia, memoria o
@@ -639,6 +639,17 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   estado por pedido en `~/.tycon/state/pr-keeper/`. Con el cuidador vivo, el aviso de arranque y el turno de la
   coordinadora usan esa lectura y no salen a la red. `pr-wait --number` espera a que el cuidador vea el pedido cerrado.
   Sin cuidador vivo, los tres leen como antes.
+- **Una espera de la CI por pedido, para toda la máquina.** Para esperar la CI de un pedido va
+  `node <arnés>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, no un bucle propio con
+  la consola de la plataforma y un `sleep`: termina con «ci verde» (0) o «ci rojo: <controles>» (1). La lectura es una para toda la
+  máquina: otra sesión que espera el mismo pedido lee la guardada y no sale a la red. El intervalo va de 60 s para arriba.
+- **La oficina no lee si el cuidador corre.** Con el cuidador vivo, la oficina usa su lectura en vez de renovarla cada 3
+  minutos. El pedido de cada fila del tablero y los de «Tu firma» se leen una vez por máquina cada 5 minutos
+  (`<estado>/office/pr-reads.json`); uno que entró, una sola vez.
+- **Un cuidador para la organización.** Con `coordination.pr_keeper_machine` en el perfil del equipo (el nombre de la
+  máquina en la pestaña Oficinas del sitio), el cuidador corre sólo en esa máquina: las demás no lo lanzan y su turno no
+  lo pide. Sin la clave, uno por máquina, como antes. Las dos máquinas miraban los mismos pedidos de la misma cuenta, y
+  el cupo de consultas a la plataforma es uno por cuenta (T-600).
 - **Qué avisa.** Un pedido que choca con su destino, al que le falta lo último de su destino, con sus comprobaciones en
   rojo o con su análisis de seguridad en rojo. Cada aviso dice qué hacer y sale una vez por pedido, causa
   y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Las caídas de la
