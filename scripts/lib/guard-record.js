@@ -89,13 +89,16 @@ const FRENOS = {
     veredictos: ['bloqueo', 'paso', 'escape'],
   },
   // `aviso` es la transición interna `review → done`: hoy avisa en vez de frenar (TYCON_REVIEW_A_DONE).
+  // `amend-empujado` y `merge-sin-no-ff` (lib/git-history-rules.js) frenan, y `commit-fuera` (un `git commit` fuera de
+  // una ejecución, en una pestaña que pide permisos) pregunta; las tres pasan por el modo sombra (lib/shadow-mode.js).
   'on-pre-commit': {
     reglas: [
       'advisors-gate', 'roster', 'evidencia-ausente', 'evidencia-fallida', 'evidencia-incompleta',
       'sin-playwright', 'matriz-roja', 'matriz-estructural', 'self-audit', 'convergencia',
-      'evidencia-ok', 'sin-superficie-runtime', 'exenta',
+      'evidencia-ok', 'sin-superficie-runtime', 'exenta', 'amend-empujado', 'merge-sin-no-ff', 'commit-fuera',
     ],
     veredictos: ['bloqueo', 'paso', 'aviso'],
+    sombra: true,
   },
   // El cruce del índice de memoria contra sus archivos, en el commit. Anota `paso` en
   // CADA commit de un repo con memoria (a diferencia de `safety-guard`): el denominador es «commits
