@@ -52,6 +52,13 @@ index, disk) is not justified when one story runs at a time, which is the case 9
 | Default of every pipeline run | ❌ | A fixed cost per worktree with no benefit if there is no real parallelism. |
 | Worktrees of `~/.claude/agent-skills` or the harness | ❌ | The safety-guard (GIT-C4, `git add -A` blocked in agent-skills) matches by a **literal substring of the path** — a worktree at another path dodges it. And both repos auto-pull through `SessionStart` at their fixed path: a worktree does not get that sync. |
 
+**The shared copy is not for working.** In a repo with worktrees, its main folder (the one that is not a worktree)
+belongs to every session on the machine: it is only brought up to date (`git fetch`, `git merge origin/main`,
+`git pull`) and returned to main. The commit brake stops `git commit` and `git push` from that folder (rule
+`copia-compartida`, `skills/tycon-pipeline/scripts/lib/shared-clone-rule.js`): one session's branch or commit there
+changes the ground under the others. It lets through the commit that finishes an update with conflicts on main. A repo
+with no worktrees has no shared copy: you commit in its only copy as usual.
+
 ---
 
 ## 2. Naming and location convention

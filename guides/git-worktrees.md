@@ -56,6 +56,13 @@ cuando se corre una story a la vez, que es el caso del 95% del tiempo.
 | Default de todo pipeline run | ❌ | Costo fijo por worktree sin beneficio si no hay paralelismo real. |
 | Worktrees de `~/.claude/agent-skills` o el arnés | ❌ | El safety-guard (GIT-C4, `git add -A` bloqueado en agent-skills) matchea por **substring literal del path** — un worktree en otra ruta lo esquiva. Y ambos repos se auto-pullean vía `SessionStart` en su ruta fija: un worktree no recibe ese sync. |
 
+**La copia compartida no se usa para trabajar.** En un repo con worktrees, su carpeta principal (la que no es un
+worktree) es de todas las sesiones de la máquina: ahí sólo se pone al día (`git fetch`, `git merge origin/main`,
+`git pull`) y se vuelve a main. El freno del commit frena `git commit` y `git push` desde esa carpeta (regla
+`copia-compartida`, `skills/tycon-pipeline/scripts/lib/shared-clone-rule.js`): una rama o un commit de una sesión ahí
+le cambian el piso a las demás. Deja pasar el commit que termina una puesta al día con conflictos sobre main. Un repo
+sin worktrees no tiene copia compartida: se commitea en su única copia como siempre.
+
 ---
 
 ## 2. Convención de naming y ubicación
