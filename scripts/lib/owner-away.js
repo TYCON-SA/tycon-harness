@@ -196,6 +196,9 @@ function ultimaFirmaDelDueno(estado) {
 function status(o = {}) {
   const estado = estadoDe(o);
   const ahora = o.ahora == null ? Date.now() : o.ahora;
+  // quien mide con `refrescar` (owner-next y la consola) manda también lo propio, de fondo: una firma por la ventana o la
+  // terminal no pasa por el gancho de los mensajes, y sin esto no viajaría
+  if (o.refrescar) { try { (o.avisar || require('./owner-presence.js').avisar)({ estado, ahora }); } catch (_) { /* la otra máquina mide sola */ } }
   const P = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'review-policy.js'));
   const minutes = Number.isFinite(o.minutes) ? o.minutes : P.DEFAULTS.plan_review.owner_away_minutes;
   const problemas = [];

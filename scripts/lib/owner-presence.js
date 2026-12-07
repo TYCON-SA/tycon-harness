@@ -20,6 +20,7 @@
  *   owner-presence.json         lo último que contestó el sitio: `{ leidoAt, yo, presencias: [{ maquina, at }] }`
  *   owner-presence-sent.json    la última vez que se lanzó el envío de fondo, para no lanzarlo más de una vez por minuto
  *   owner-presence-verified.json  la hora del último mensaje que la conversación confirmó como tipeado por la persona
+ *   owner-presence-left.json   la hora de la última marca de ausente: lo de antes no vuelve a viajar
  *
  * Sin sitio, sin la clave aprobada o sin red, no pasa nada: el silencio se mide como siempre, sólo en esta máquina.
  *
@@ -33,6 +34,7 @@ const { spawn, spawnSync } = require('child_process');
 const CACHE = 'owner-presence.json';
 const ENVIADO = 'owner-presence-sent.json';
 const VERIFICADO = 'owner-presence-verified.json';
+const IDO = 'owner-presence-left.json';
 // el envío de fondo sale a lo sumo una vez por minuto: los minutos del «ausente» son decenas
 const CADA_MS = 60 * 1000;
 // lo que espera owner-next a que el sitio conteste antes de decidir que el dueño está ausente
@@ -69,8 +71,8 @@ function conClave(estado) {
 // envío corre de fondo, después del gancho: espera hasta este tope a que la conversación lo anote, y si no, no viaja.
 const CONFIRMA_MS = 10 * 1000;
 const CONFIRMA_PASO_MS = 500;
-// lo que se mira hacia atrás en la conversación: el mensaje es de la hora anotada, con este margen
-const MARGEN_MS = 60 * 1000;
+// el mensaje de la conversación es el de la hora que anotó el gancho, con este margen: uno igual de otra hora no lo prueba
+const MARGEN_MS = 30 * 1000;
 const sha = (t) => require('crypto').createHash('sha256').update(String(t)).digest('hex');
 const textoDe = (r) => {
   const c = r && r.message && r.message.content;
@@ -92,7 +94,8 @@ function mensajeDeLaPersona({ transcript, huella, desde }) {
     rs = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'jsonl-lines.js'))
       .leerDesdeElFinal(transcript, { tope: true, hasta: (_r, hora) => Number.isFinite(hora) && hora < desde - MARGEN_MS });
   } catch (_) { return 'todavia'; }
-  const r = [...rs].reverse().find((x) => x && x.type === 'user' && textoDe(x) !== null && sha(String(textoDe(x)).trim()) === huella);
+  const cerca = (x) => { const t = Date.parse(x && x.timestamp); return Number.isFinite(t) && Math.abs(t - desde) <= MARGEN_MS; };
+  const r = [...rs].reverse().find((x) => x && x.type === 'user' && cerca(x) && textoDe(x) !== null && sha(String(textoDe(x)).trim()) === huella);
   if (!r) return 'todavia';
   const humano = r.isMeta !== true && r.origin && r.origin.kind === 'human' && (OA.TIPEADO[r.entrypoint] || []).includes(r.promptSource) && !OA.ENVUELTO.test(textoDe(r));
   return humano ? 'si' : 'no';
@@ -140,9 +143,16 @@ async function sincronizar(o = {}) {
   if (!o.pedir && !conClave(estado)) return { ok: false, motivo: 'la máquina no tiene la clave aprobada en el sitio' };
   const site = o.site !== undefined ? o.site : sitioDe(estado);
   if (!site) return { ok: false, motivo: 'sin sitio (site.url)' };
+  // la hora primero y la marca después: una marca puesta mientras se confirma el mensaje gana
+  const propia = o.at !== undefined ? o.at : await horaPropia(estado, { esperaMs: o.esperaMs });
   let marca = null;
   try { marca = require('./owner-away.js').get({ estado, ahora }).mark; } catch (_) { marca = null; }
-  const at = marca ? null : (o.at !== undefined ? o.at : await horaPropia(estado, { esperaMs: o.esperaMs }));
+  const ido = path.join(estado, IDO);
+  if (marca) escribirAparte(ido, { at: marca.setAt });
+  // una hora de antes del último «me fui» no viaja: borrada la marca sin un mensaje nuevo, el «me voy» no vuelve a contar
+  let fue = null;
+  try { fue = Date.parse(JSON.parse(fs.readFileSync(ido, 'utf8')).at); } catch (_) { fue = null; }
+  const at = marca || !Number.isFinite(propia) || (Number.isFinite(fue) && propia <= fue) ? null : propia;
   const pedir = o.pedir || BR().pedir;
   const r = await pedir(estado, site, { comando: 'presencia', ...(marca ? { ausente: true } : Number.isFinite(at) ? { at } : {}) });
   if (!r || r.clase !== 'ok') return { ok: false, motivo: (r && r.motivo) || 'el sitio no contestó' };
@@ -185,7 +195,8 @@ function refrescar(o = {}) {
 
 /**
  * Lanza `sync` de fondo, sin esperarlo, a lo sumo una vez por minuto (`forzar`: aunque haya salido uno recién, como al
- * poner la marca de ausente). Lo llaman owner-away.js `noteTyped` y `set`: el gancho de cada mensaje no espera a la red.
+ * poner la marca de ausente). Lo llaman owner-away.js `noteTyped`, `set` y `status` con `refrescar` (owner-next y su
+ * consola, que así mandan también una firma en persona): el gancho de cada mensaje no espera a la red.
  * Sin la clave aprobada no lanza nada. `lanzar` (las pruebas lo cambian): spawn.
  */
 function avisar(o = {}) {
@@ -193,18 +204,20 @@ function avisar(o = {}) {
   const ahora = o.ahora == null ? Date.now() : o.ahora;
   if (!conClave(estado)) return false;
   const marca = path.join(estado, ENVIADO);
+  // después de un envío forzado (la marca de ausente) el siguiente no espera el minuto: un «volví» enseguida tiene que salir
   if (!o.forzar) try {
-    const previa = Date.parse(JSON.parse(fs.readFileSync(marca, 'utf8')).at);
-    if (Number.isFinite(previa) && ahora - previa < CADA_MS && ahora >= previa) return false;
+    const j = JSON.parse(fs.readFileSync(marca, 'utf8'));
+    const previa = Date.parse(j.at);
+    if (j.forzado !== true && Number.isFinite(previa) && ahora - previa < CADA_MS && ahora >= previa) return false;
   } catch (_) { /* sin marca: se lanza */ }
-  escribirAparte(marca, { at: new Date(ahora).toISOString() });
+  escribirAparte(marca, { at: new Date(ahora).toISOString(), ...(o.forzar ? { forzado: true } : {}) });
   const lanzar = o.lanzar || spawn;
   const hijo = lanzar(process.execPath, [__filename, 'sync', '--state-dir', estado], { detached: true, stdio: 'ignore', windowsHide: true });
   if (hijo && typeof hijo.unref === 'function') hijo.unref();
   return true;
 }
 
-module.exports = { CACHE, ENVIADO, VERIFICADO, CADA_MS, ESPERA_MS, sincronizar, otraMaquina, refrescar, avisar, horaPropia, mensajeDeLaPersona, sha };
+module.exports = { CACHE, ENVIADO, VERIFICADO, IDO, CADA_MS, ESPERA_MS, sincronizar, otraMaquina, refrescar, avisar, horaPropia, mensajeDeLaPersona, sha };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

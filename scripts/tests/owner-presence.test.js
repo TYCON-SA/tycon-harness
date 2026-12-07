@@ -265,3 +265,57 @@ test('T589-11 FirmaEnPersona_Viaja', async (t) => {
   await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0, esperaMs: 0, pedir: pedidoDe(sitio, MINI) });
   assert.deepStrictEqual((await sitio.atender({ comando: 'presencia', zona: ZONA }, BOOK)).cuerpo.presencias, [{ maquina: 'mac-mini', at: T0 - 4 * MIN }]);
 });
+
+// ── La segunda revisión ──
+// 🔴 Falla con: la marca se borraba sin un mensaje nuevo (un despertador en una pestaña) y el envío siguiente volvía a
+// mandar la hora del «me voy»: la otra máquina daba «presente» otra vez.
+test('T589-12 MarcaBorradaSinMensajeNuevo_ElMeVoyNoVuelve', async (t) => {
+  const sitio = SB.crearTableroCompartido({ dataDir: carpeta(t, 'site-presence-'), ahora: () => T0 });
+  const mini = maquina(t);
+  const book = maquina(t);
+  OA.noteTyped({ estado: book.estado, ahora: T0 - 60 * MIN, sesion: 'coord-book' });
+  OA.noteTyped({ estado: mini.estado, ahora: T0 - 3 * MIN, sesion: 'coord-mini' });
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0 - 2 * MIN, esperaMs: 0, pedir: pedidoDe(sitio, MINI) });
+  OA.set({ estado: mini.estado, ahora: T0 - 2 * MIN, quien: 'coord-mini', frase: 'me voy a dormir' });
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0 - MIN, esperaMs: 0, pedir: pedidoDe(sitio, MINI) });
+  OA.clear({ estado: mini.estado, ahora: T0 - MIN, motivo: 'un mensaje sin envoltura' });
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0, esperaMs: 0, pedir: pedidoDe(sitio, MINI) });
+  await OP.sincronizar({ estado: book.estado, site: 'https://sitio', ahora: T0, esperaMs: 0, pedir: pedidoDe(sitio, BOOK) });
+  assert.strictEqual(OA.status({ estado: book.estado, ahora: T0, minutes: 20 }).away, true);
+});
+
+// 🔴 Falla con: la marca se leía antes de esperar a que la conversación confirmara el mensaje; puesta durante esa espera,
+// el «me fui» salía primero y este envío reponía la hora después.
+test('T589-13 MarcaPuestaMientrasConfirma_GanaLaMarca', async (t) => {
+  const sitio = SB.crearTableroCompartido({ dataDir: carpeta(t, 'site-presence-'), ahora: () => T0 });
+  const mini = maquina(t);
+  OA.noteTyped({ estado: mini.estado, ahora: T0 - 5 * MIN, sesion: 'coord-mini' });
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0 - 4 * MIN, esperaMs: 0, pedir: pedidoDe(sitio, MINI) });
+  // un mensaje que la conversación todavía no anotó, y la marca puesta mientras el envío lo espera
+  OA.noteTyped({ estado: mini.estado, ahora: T0 - MIN, sesion: 'coord-mini', prompt: 'me voy a dormir' });
+  const reloj = setTimeout(() => OA.set({ estado: mini.estado, ahora: T0 - MIN, quien: 'coord-mini', frase: 'me voy a dormir' }), 100);
+  t.after(() => clearTimeout(reloj));
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0, esperaMs: 600, pedir: pedidoDe(sitio, MINI) });
+  assert.deepStrictEqual((await sitio.atender({ comando: 'presencia', zona: ZONA }, BOOK)).cuerpo.presencias, []);
+});
+
+test('T589-14 Avisar_TrasLaMarca_ElVolviSaleEnseguida', (t) => {
+  const llamadas = [];
+  const lanzar = (exe, args, opts) => { llamadas.push(args); return { unref() {} }; };
+  const m = maquina(t, { aprobada: true });
+  assert.strictEqual(OP.avisar({ estado: m.estado, ahora: T0, lanzar, forzar: true }), true);
+  assert.strictEqual(OP.avisar({ estado: m.estado, ahora: T0 + 10 * 1000, lanzar }), true, 'el «volví» no espera el minuto');
+  assert.strictEqual(OP.avisar({ estado: m.estado, ahora: T0 + 20 * 1000, lanzar }), false, 'después, sí');
+  assert.strictEqual(llamadas.length, 2);
+});
+
+// 🔴 Falla con: una firma por la ventana o la terminal no pasa por el gancho de los mensajes y no lanzaba ningún envío.
+test('T589-15 Status_ConRefrescar_MandaLoPropio', (t) => {
+  const m = maquina(t);
+  OA.noteTyped({ estado: m.estado, ahora: T0 - 2 * MIN, sesion: 's' });
+  let veces = 0;
+  OA.status({ estado: m.estado, ahora: T0, minutes: 20, refrescar: () => {}, avisar: () => { veces += 1; } });
+  assert.strictEqual(veces, 1);
+  OA.status({ estado: m.estado, ahora: T0, minutes: 20, avisar: () => { veces += 1; } });
+  assert.strictEqual(veces, 1, 'sin refrescar, status sólo mide');
+});
