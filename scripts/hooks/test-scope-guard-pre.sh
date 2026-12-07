@@ -10,6 +10,9 @@
 #   - `npm test` / `npm run test` / `npm run test:coverage` SIN patrón posicional
 #   - `vitest run` / `npx vitest run` / `vitest` SIN archivo/patrón
 #   - `dotnet test` SIN --filter NI un .csproj/.dll/dir de proyecto específico
+#   - `node --test` SIN un archivo de pruebas (el filtro de nombres no acota: node arranca cada archivo igual)
+#   - un archivo o un filtro que es sólo una variable (`node --test $c`, `dotnet test --filter "$F"`): no se sabe qué
+#     llega (en zsh una variable con espacios llega como UN argumento)
 #
 #   - Regla `salida-cortada` (scripts/lib/test-output-cut.js): una corrida de pruebas con la salida por `| tail`/`| head`,
 #     salvo que el perfil del equipo la ponga en sombra (anota y deja pasar). Apagado: TYCON_TEST_OUTPUT_CUT=0.
@@ -224,6 +227,15 @@ block() {
   fi
   # El cartel no dicta el escape: con él a la vista, el agente lo usa o se lo pide a la persona en vez de acotar el
   # comando. La forma (también la de PowerShell) está en la guía, y la conocen el portón del merge y test-gate.sh.
+  # Con una variable o una sustitución en el comando, el alcance puede venir de ahí: el freno no sabe qué llega, y lo dice
+  local _variable=""
+  if [[ "$1" == *'$'* || "$1" == *'`'* ]]; then
+    _variable="
+Si los archivos o el filtro salen de una variable (\$c, \"\${X}\", \$(…)), el freno no sabe qué va a correr: en zsh una
+variable con espacios llega como UN argumento, y la herramienta la toma como un filtro sin archivos y corre todo.
+Escribí los archivos o el filtro literales, uno por comando.
+"
+  fi
   cat >&2 <<EOF
 🛑 TYCON test-scope-guard BLOCK [TEST-DISCIPLINE]
 
@@ -231,12 +243,13 @@ Comando: $1
 
 Motivo: comando de test SIN scope. La full-suite sin filtro paraleliza en ~cores-1
 workers y en esta máquina (8c/16GB) ya la congeló 2 veces (swap thrash).
-
+${_variable}
 Regla (test-execution-discipline.md):
   - Iterando → SOLO el archivo tocado, con filtro:
       npm test -- <patrón>            (vitest posicional)
       dotnet test --filter "FullyQualifiedName~<Clase>"
       dotnet test tests/<Proyecto>/<Proyecto>.csproj
+      node --test <archivo>.test.js
   - Suite completa → en el portón de /tycon-merge-to-main o cuando el dev la pide (el paso «Correr las pruebas» del
     pipeline la corre por test-gate.sh). Mejor no en paralelo con subagentes. Fuera de eso, correrla igual
     lo decide la persona, no el agente: no le dictes cómo. Si pregunta cómo seguir, señalale la guía
@@ -250,7 +263,7 @@ EOF
 
 # Regla «pase-abierto» (scripts/lib/pass-open-tests.js): la sesión no corre pruebas mientras su pase adversarial está
 # corriendo; sus cazadores las corren en ese rato y las de la sesión les quitan la máquina. Va antes de la puerta rápida:
-# también una prueba acotada, y también `node --test`, que el lector de abajo no mira. Sólo se arranca Node si el texto
+# también una prueba acotada, y también un `node --test` con sus archivos. Sólo se arranca Node si el texto
 # dice `test` o `jest`; la regla decide con el marcador de la ejecución, y deja pasar a un subagente (los cazadores).
 if [[ "$HAS_NODE" == "1" && "$CMD" =~ (test|jest) && "${TYCON_PASS_OPEN_TESTS:-}" != "0" ]]; then
   _PASE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/pass-open-tests.js"
@@ -283,7 +296,7 @@ fi
 
 # Puerta rápida: este freno corre en cada comando, y casi ninguno nombra una herramienta de pruebas. Sin nombrarla no
 # hay nada que decidir y se sale sin arrancar Node. La lista es la misma que NOMBRA en scripts/lib/test-scope.js.
-NOMBRA_PRUEBAS='dotnet|npm|pnpm|pnpx|yarn|bunx?|npx|vitest|jest|pytest|py\.test|(pwsh|powershell).*[[:space:]]-e'
+NOMBRA_PRUEBAS='dotnet|npm|pnpm|pnpx|yarn|bunx?|npx|vitest|jest|pytest|py\.test|node.*[[:space:]]--test|(pwsh|powershell).*[[:space:]]-e'
 # Con el escape en el texto y Node, no se sale acá: el lector dice si el prefijo sobra (`bash smoke-run.sh` no es una
 # suite). Sin Node se anota como antes.
 shopt -s nocasematch

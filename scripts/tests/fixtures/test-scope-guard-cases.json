@@ -2858,6 +2858,90 @@
    "espera": "pasa",
    "grupo": "adversarial",
    "nota": "con el delimitador comillado el cuerpo es texto"
+  },
+  {
+   "cmd": "for c in \"--test-name-pattern=T16 skills/tycon-pipeline/scripts/tests/split-contract.test.js\" \"--test-name-pattern=T7 skills/tycon-pipeline/scripts/tests/split-contract.test.js\"; do node --test $c < /dev/null; done",
+   "espera": "frena",
+   "grupo": "node-test-variable",
+   "nota": "caso real (7/12): en zsh $c llega como UN argumento, node lo toma como patrón sin archivos y corre la suite entera del repo"
+  },
+  {
+   "cmd": "node --test --test-name-pattern=T16 skills/tycon-pipeline/scripts/tests/split-contract.test.js",
+   "espera": "pasa",
+   "grupo": "node-test-variable",
+   "nota": "el mismo, literal"
+  },
+  {
+   "cmd": "node --test",
+   "espera": "frena",
+   "grupo": "node-test-variable",
+   "nota": "sin archivos, node corre todas las pruebas de la carpeta"
+  },
+  {
+   "cmd": "node --test --test-name-pattern=T16",
+   "espera": "frena",
+   "grupo": "node-test-variable",
+   "nota": "el filtro de nombres no acota: node arranca igual cada archivo de pruebas"
+  },
+  {
+   "cmd": "node --test \"$c\"",
+   "espera": "frena",
+   "grupo": "node-test-variable"
+  },
+  {
+   "cmd": "node --test $(cat lista.txt)",
+   "espera": "frena",
+   "grupo": "node-test-variable"
+  },
+  {
+   "cmd": "node --test \"${ARCHIVOS}\"",
+   "espera": "frena",
+   "grupo": "node-test-variable"
+  },
+  {
+   "cmd": "for f in a b; do node --test $f.test.js; done",
+   "espera": "pasa",
+   "grupo": "node-test-variable",
+   "nota": "la parte fija nombra un archivo: es alcance aunque la variable cambie"
+  },
+  {
+   "cmd": "node --test --test-reporter spec tests/a.test.js",
+   "espera": "pasa",
+   "grupo": "node-test-variable"
+  },
+  {
+   "cmd": "node --test-reporter=spec --test tests/a.test.js",
+   "espera": "pasa",
+   "grupo": "node-test-variable"
+  },
+  {
+   "cmd": "node --test --test-reporter spec",
+   "espera": "frena",
+   "grupo": "node-test-variable",
+   "nota": "spec es el valor de la opción, no un archivo"
+  },
+  {
+   "cmd": "node scripts/x.js --test",
+   "espera": "pasa",
+   "grupo": "node-test-variable",
+   "nota": "--test después del guion es un argumento del guion, no del node"
+  },
+  {
+   "cmd": "TYCON_FULL_SUITE=1 node --test",
+   "espera": "pasa",
+   "grupo": "node-test-variable"
+  },
+  {
+   "cmd": "dotnet test --filter \"$F\"",
+   "espera": "frena",
+   "grupo": "node-test-variable",
+   "nota": "el filtro sale de una variable: vacía, corre todo"
+  },
+  {
+   "cmd": "dotnet test --filter \"FullyQualifiedName~$CLASE\"",
+   "espera": "pasa",
+   "grupo": "node-test-variable",
+   "nota": "la parte fija acota"
   }
  ]
 }

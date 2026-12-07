@@ -129,13 +129,18 @@ y frena la suite completa sin acotar aunque no esté al principio:
   `su -c`, `script -c`, `tmux`, `screen`, `find -exec` y, en PowerShell, `&`, `iex`, `pwsh -Command`, `cmd /c` y
   `Start-Process`;
 - **por otro gestor o con su ruta**: `pnpm`, `yarn`, `bun test`, `npx -y`, `npm t`, `npm run test:*`,
-  `uv`/`poetry`/`pipenv run`, `python -m pytest`, `py.test`, `node_modules/.bin/vitest`, `dotnet.exe`.
+  `uv`/`poetry`/`pipenv run`, `python -m pytest`, `py.test`, `node_modules/.bin/vitest`, `dotnet.exe`, y `node --test`.
 
 Qué cuenta como alcance, por herramienta: un archivo o una carpeta de pruebas concreta (no `.` ni `./`), `--filter` de
-`dotnet test` con valor, `-k` de `pytest` con valor, el patrón después de `--` en `npm test`. **No** cuentan el valor de
-una opción (`-o bin/out`, `--reporter verbose`, `--project web`), un filtro vacío, algo que sólo se sabe al correr
-(`pytest $X`) ni un filtro por nombre de vitest o jest (`-t`, `--grep`): esos igual cargan todos los archivos, en
-paralelo. Lo que no puede leer (comillas sin cerrar, el texto de un shell armado con variables) frena y lo dice.
+`dotnet test` con valor, `-k` de `pytest` con valor, el patrón después de `--` en `npm test`, un archivo después de
+`node --test`. **No** cuentan el valor de una opción (`-o bin/out`, `--reporter verbose`, `--project web`), un filtro
+vacío, algo que sólo se sabe al correr (`pytest $X`, `node --test $c`, `dotnet test --filter "$F"`) ni un filtro por
+nombre de vitest, jest o `node --test` (`-t`, `--grep`, `--test-name-pattern`): esos igual cargan todos los archivos,
+en paralelo. Una variable con una parte fija que nombra el archivo (`node --test $f.test.js`) sí acota. Lo que sale
+sólo de una variable no: en zsh una variable con espacios llega como UN argumento (`for c in "--test-name-pattern=X
+a.test.js"; do node --test $c; done` le pasa a node un patrón sin archivos, y corre la suite entera). Se escriben los
+archivos o el filtro literales. Lo que no puede leer (comillas sin cerrar, el texto de un shell armado con variables)
+frena y lo dice.
 
 El escape `TYCON_FULL_SUITE=1` vale cuando acompaña al comando de pruebas: como prefijo, con `env`, exportado o con
 `$env:` antes en el mismo comando. Nombrarlo en un texto (un `echo`, un mensaje de commit) no lo usa.
