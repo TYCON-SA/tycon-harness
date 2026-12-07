@@ -387,13 +387,14 @@ test('SC10 Start_InSharedCopy_OpensOwnCopyOrPausesWithTheStep @T-606', () => {
   const L6 = laboratorio();
   const h6 = producto(L6, 'tycon-harness');
   git(L6.home, h6, 'worktree', 'add', '-q', '-b', 'wt/otra', `${h6}--wt-otra`);
+  git(L6.home, h6, 'remote', 'set-head', 'origin', 'main'); // el clon de un origin vacío no deja origin/HEAD
   fs.appendFileSync(path.join(h6, 'specs', 'story-1-1.md'), '\nun cambio sin commitear\n');
   const p6 = (start(L6, path.join(h6, 'specs', 'story-1-1.md'), h6).json.pauses || []).find((x) => x.id === 'PIPE-C11-shared-copy');
   assert.ok(p6 && /«cp "[^"]+" "[^"]+story-1-1\.md"»/.test(p6.detail), JSON.stringify(p6));
   // 🔴 mutación: sacar el mkdir o el rm -f del paso a mano
   assert.match(p6.detail, /«mkdir -p "[^"]+specs"».*«rm -f "[^"]+story-1-1\.md"».*«cp /);
   // 🔴 mutación: sacar el fetch del paso cuando la base es la rama del remoto
-  if (/worktree add [^»]* origin\//.test(p6.detail)) assert.match(p6.detail, /«git -C "[^"]+" fetch origin \S+»/);
+  assert.match(p6.detail, /«git -C "[^"]+" fetch origin main».*worktree add --no-track -b \S+ "[^"]+" origin\/main»/);
   // (d) los worktrees que el arnés cuelga solo (uno suelto) no vuelven compartida la copia de un dev: como hoy
   const L4 = laboratorio();
   const d4 = producto(L4);
