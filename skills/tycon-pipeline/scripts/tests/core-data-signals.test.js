@@ -612,6 +612,7 @@ test('T23 ZeroTests_DotnetYNodeQueNoCorrieronNinguna @story-9.3 @ac-8', () => {
   assert.strictEqual(cuantasPruebas('# Subtest: otra\nok 1 - vacio.test.js\n# tests 1\n# pass 1\n', 'node --test'), 1, 'sin su # Subtest:');
   // lo que el archivo escribió sin salto de línea queda pegado delante: igual es un archivo sin pruebas
   assert.strictEqual(cuantasPruebas('cargando datos...✔ a.test.js (46.1ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\n', 'node --test'), 0, 'spec con texto delante');
+  assert.strictEqual(cuantasPruebas('▶ cargando ✔ a.test.js (92.9ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\n', 'node --test'), 0, 'con otra marca delante');
   assert.strictEqual(cuantasPruebas('cargando datos...# Subtest: a.test.js\nok 1 - a.test.js\n# tests 1\n# pass 1\n', 'node --test'), 0, 'tap con texto delante');
   // …aunque sean sólo espacios (sin un carácter visible)
   for (const delante of ['  cargando', '\tcargando', ' ', '  ', '\t']) {
@@ -630,8 +631,21 @@ test('T23 ZeroTests_DotnetYNodeQueNoCorrieronNinguna @story-9.3 @ac-8', () => {
   assert.strictEqual(cuantasPruebas('▶ parser.js\n  ✔ separa (0.5ms)\n✔ parser.js (2ms)\nℹ tests 1\nℹ suites 1\nℹ pass 1\n', 'node --test'), 1, 'describe');
   assert.strictEqual(cuantasPruebas('  listo▶ parser.js\n  ✔ parsea (0.6ms)\n✔ parser.js (1.1ms)\nℹ tests 1\nℹ suites 1\nℹ pass 1\n', 'node --test'), 1, 'describe con texto delante');
   assert.strictEqual(cuantasPruebas('▶ parser.js\n  ▶ g\n    ✔ x.js (0.3ms)\n  ✔ g (0.6ms)\n✔ parser.js (0.8ms)\nℹ tests 1\nℹ suites 2\nℹ pass 1\n', 'node --test'), 1, 'anidado');
-  // un renglón de la salida del archivo que parece un encabezado, sin su cierre, no esconde a un archivo sin pruebas
+  // un renglón de la salida del archivo que parece un encabezado, sin su cierre, no esconde a un archivo sin pruebas;
+  // tampoco uno con el nombre del archivo (un corredor que pone un cartel por archivo), ni el de otro archivo
   assert.strictEqual(cuantasPruebas('▶ arrancando\n✔ a.test.js (40ms)\nℹ tests 1\nℹ pass 1\n', 'node --test'), 0, 'encabezado suelto');
+  assert.strictEqual(cuantasPruebas('▶ test/a.test.js\n✔ test/a.test.js (138ms)\nℹ tests 1\nℹ pass 1\n▶ test/b.test.js\n✔ test/b.test.js (128ms)\nℹ tests 1\nℹ pass 1\n', 'node --test'), 0, 'cartel');
+  assert.strictEqual(cuantasPruebas('▶ b.test.js\n✔ a.test.js (31ms)\n✔ b.test.js (29ms)\nℹ tests 2\nℹ pass 2\n', 'node --test'), 0, 'cartel de otro');
+  // el cierre de un grupo marcado (`# TODO`, `# SKIP`) también cierra: ni frena de más ni deja un grupo abierto
+  assert.strictEqual(cuantasPruebas('▶ modulo\n  ✔ carga a.js (1.1ms)\n✔ modulo (2.2ms) # TODO\nℹ tests 1\nℹ suites 1\nℹ pass 1\n', 'node --test'), 1, 'grupo # TODO');
+  assert.strictEqual(cuantasPruebas('▶ grupo\n  ﹣ x (1.1ms) # SKIP\n✔ grupo (2.2ms) # TODO\n▶ grupo\n  ﹣ y (1.1ms) # SKIP\n✔ grupo (2.7ms)\n✔ c.test.js (85ms)\nℹ tests 3\nℹ suites 2\nℹ pass 1\nℹ skipped 2\n', 'node --test'), 0, 'dos grupos del mismo nombre');
+  // una prueba que se llama como su grupo no lo cierra: va con la sangría de adentro
+  assert.strictEqual(cuantasPruebas('▶ a.js\n  ✔ a.js (1.3ms)\n  ✔ b.js (0.2ms)\n✔ a.js (3.1ms)\nℹ tests 2\nℹ suites 1\nℹ pass 2\n', 'node --test'), 2, 'prueba con el nombre del grupo');
+  // y no tarda: muchos encabezados sueltos se leen en una pasada
+  const muchos = Array.from({ length: 20000 }, (_, i) => `▶ paso ${i}\n✔ prueba ${i} (1ms)`).join('\n') + '\nℹ tests 20000\nℹ pass 20000\n';
+  const desde = Date.now();
+  assert.strictEqual(cuantasPruebas(muchos, 'node --test', { entera: true }), 20000);
+  assert.ok(Date.now() - desde < 2000, `tardó ${Date.now() - desde} ms`);
   // límite conocido: una prueba de primer nivel cuyo título termina como un archivo se toma por archivo; frena de más,
   // nunca deja pasar un cero
   assert.strictEqual(cuantasPruebas('# Subtest: carga a.test.js\nok 1 - carga a.test.js\n# tests 1\n# pass 1\n', 'node --test'), 0);

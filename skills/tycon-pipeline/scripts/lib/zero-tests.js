@@ -32,36 +32,47 @@ const frase = (re, texto) => texto.split('\n').some((l) => re.test(l) && !DE_UNA
  * todas filtradas por `--test-name-pattern`): en tap, `ok N - <archivo>` justo después de su `# Subtest: <archivo>`, sin
  * pruebas adentro; en spec, `✔ <archivo> (…)` fuera de todo grupo. Lo que el archivo escribió sin salto de línea puede
  * quedar pegado delante (`cargando…✔ a.test.js (46ms)`, o sólo espacios), y lo que escribió antes puede terminar con
- * sangría (una pila de error): por eso en spec no se mira la sangría sino los grupos. Un grupo (`describe`, o una prueba
- * con pruebas adentro) abre con `▶ <nombre>` y cierra con `✔`, `✖` o (node 18) `▶ <nombre> (…)`; lo de adentro, y su
- * cierre aunque se llame como un archivo, no es un archivo sin pruebas. Un `▶` sin su cierre más abajo es texto del
- * archivo, no un grupo. Es un archivo todo lo que termina en `.js`, `.ts` y parecidos, con la ruta que sea (relativa,
- * absoluta en node 18 y 20, de un comodín o de `npm test`). Límites conocidos: una prueba de primer nivel cuyo título
- * termina así (`test('carga a.test.js')`) se toma por archivo, y frena de más; un archivo sin esas terminaciones
- * (`.snapshot`, sin extensión) no se descuenta.
+ * sangría (una pila de error): por eso en spec no se mira el renglón de arriba sino los grupos. Un grupo (`describe`, o
+ * una prueba con pruebas adentro) abre con `▶ <nombre>`, con su primer hijo justo debajo y con sangría, y cierra más
+ * abajo con `✔`, `✖` o (node 18) `▶ <nombre> (…)`, con menos sangría que sus hijos y quizás una marca (`# TODO`). Lo de
+ * adentro, y su cierre aunque se llame como un archivo, no es un archivo sin pruebas. Un `▶` sin hijo debajo o sin su
+ * cierre es texto del archivo (un cartel de un corredor), no un grupo. Es un archivo todo lo que termina en `.js`, `.ts`
+ * y parecidos, con la ruta que sea (relativa, absoluta en node 18 y 20, de un comodín o de `npm test`). Límites
+ * conocidos, que frenan de más: una prueba de primer nivel cuyo título termina así (`test('carga a.test.js')`) se toma
+ * por archivo, igual que un `describe` vacío con ese nombre, un renglón que imprime una prueba con la forma de un
+ * resultado (`✔ compilado a.ts (12ms)`) y las pruebas de un grupo cuyo nombre tiene un salto de línea; un archivo sin
+ * esas terminaciones (`.snapshot`, sin extensión) no se descuenta.
  */
 function archivosSinPruebasDeNode(texto) {
   const esArchivo = (n) => /\.(?:c|m)?[jt]sx?$/i.test(n);
   const lineas = texto.split('\n');
-  // spec: el renglón de un resultado (con lo que haya quedado pegado delante) y el encabezado de un grupo
-  const resultado = (l) => /^.*?[✔✖▶] (.+) \([\d.]+m?s\)\s*$/.exec(l);
-  const encabezado = (l) => (resultado(l) ? null : /^.*?▶ (.+?)\s*$/.exec(l));
+  // spec: el renglón de un resultado (marca y nombre, con lo que haya quedado pegado delante, aunque traiga otra marca:
+  // vale la última) y su sangría
+  const resultados = lineas.map((l) => /^.*([✔✖▶]) (.+) \([\d.]+m?s\)(?: # .*)?\s*$/.exec(l));
+  const sangria = (l) => /^[ \t]*/.exec(l)[0].length;
+  // el último resultado de cada nombre: «¿tiene su cierre más abajo?» se contesta sin volver a recorrer la salida
+  const ultimo = new Map();
+  resultados.forEach((r, i) => { if (r) ultimo.set(r[2], i); });
   const abiertos = [];
   let n = 0;
   for (let i = 0; i < lineas.length; i++) {
     const m = /^(?:not )?ok \d+ - (.+?)\s*$/.exec(lineas[i]);
     if (m && i > 0 && esArchivo(m[1]) && lineas[i - 1].trimEnd().endsWith(`# Subtest: ${m[1]}`)) { n++; continue; }
-    const e = encabezado(lineas[i]);
-    if (e) {
-      // es un grupo sólo si más abajo está su cierre
-      if (lineas.slice(i + 1).some((l) => (resultado(l) || [])[1] === e[1])) abiertos.push(e[1]);
+    const r = resultados[i];
+    if (!r) {
+      const e = /^.*▶ (.+?)\s*$/.exec(lineas[i]);
+      const hijo = i + 1 < lineas.length ? lineas[i + 1] : '';
+      if (e && /^[ \t]+\S/.test(hijo) && (ultimo.get(e[1]) ?? -1) > i + 1) abiertos.push({ nombre: e[1], hijos: sangria(hijo) });
       continue;
     }
-    const r = resultado(lineas[i]);
-    if (!r) continue;
-    const k = abiertos.lastIndexOf(r[1]);
+    const s = sangria(lineas[i]);
+    // de adentro del último grupo abierto
+    if (abiertos.length && s >= abiertos[abiertos.length - 1].hijos) continue;
+    // el cierre de un grupo abierto (los de adentro que hayan quedado sin cerrar se cierran con él)
+    let k = abiertos.length - 1;
+    while (k >= 0 && !(abiertos[k].nombre === r[2] && s < abiertos[k].hijos)) k--;
     if (k >= 0) { abiertos.length = k; continue; }
-    if (!abiertos.length && /[✔✖]/.test(lineas[i]) && esArchivo(r[1])) n++;
+    if (r[1] !== '▶' && esArchivo(r[2])) n++;
   }
   return n;
 }
