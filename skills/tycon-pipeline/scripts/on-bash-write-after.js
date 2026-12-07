@@ -333,6 +333,23 @@ function fueraDeComillas(comando) {
 
 const ASIGNACION = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
 
+// las variables que, asignadas para lo que sigue, cambian qué programa corre o desde dónde
+const ENTORNO_QUE_CAMBIA = /^(?:PATH|HOME|NODE_OPTIONS|NODE_PATH|BASH_ENV|ENV|IFS|CDPATH|LD_PRELOAD|DYLD_[A-Z_]+|ZDOTDIR)=/;
+
+/** ¿Hay un comentario (`#` al principio de una palabra, fuera de comillas)? Lo que sigue no se lee como el shell. */
+function tieneComentario(comando) {
+  let q = null;
+  const s = String(comando || '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === q) q = null; else if (c === '\\' && q === '"') i++; continue; }
+    if (c === '\\') { i++; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    if (c === '#' && (i === 0 || /[\s;&|(]/.test(s[i - 1]))) return true;
+  }
+  return false;
+}
+
 // las que maneja el shell (`cd` cambia PWD; otras cambian solas o cambian cómo se lee el comando): no se siguen
 const VARIABLES_DEL_SHELL = new Set(['PWD', 'OLDPWD', 'HOME', 'IFS', 'PATH', 'CDPATH', 'RANDOM', 'SRANDOM', 'SECONDS', 'LINENO',
   'BASHPID', 'EPOCHSECONDS', 'EPOCHREALTIME', 'SHLVL', '_', 'REPLY', 'OPTARG', 'OPTIND', 'PPID', 'UID', 'EUID', 'BASH_ENV', 'ENV']);
@@ -354,6 +371,8 @@ function asignacionesDelPrincipio(comando, segs) {
     const nombre = m[1];
     const valor = m[2] !== undefined ? m[2] : m[3];
     if (VARIABLES_DEL_SHELL.has(nombre) || /\$\(|[*?[\]{}]/.test(valor.replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, ''))) continue;
+    // entre comillas, `~` no se expande: la consola usa la ruta literal
+    if (m[2] !== undefined && valor.startsWith('~')) continue;
     const expandido = expandirVariables(valor, vars);
     if (expandido !== null) vars.set(nombre, expandido);
   }
@@ -366,11 +385,15 @@ function asignacionesDelPrincipio(comando, segs) {
     if (m) veces.set(m[1], (veces.get(m[1]) || 0) + 1);
     else if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(t.texto)) sueltos.add(t.texto);
   }
-  // un `=` dentro de una palabra (`declare P=…`, `let P=…`, `${P:=…}`) también asigna
-  const textoAfuera = fueraDeComillas(comando);
+  // en el texto crudo (comillas incluidas: `$((P = 1))`, `${P::=…}`, `declare P=…` también asignan) el nombre aparece sólo
+  // en su asignación y leído como `$P` o `${P}`; y nunca leído entre comillas simples, donde la consola no lo expande
+  const crudo = String(comando || '');
+  const simples = (crudo.match(/'[^']*'/g) || []).join(' ');
   for (const k of [...vars.keys()]) {
-    const asignaciones = (textoAfuera.match(new RegExp(`(^|[^A-Za-z0-9_])${k}:?=`, 'g')) || []).length;
-    if (veces.get(k) !== 1 || sueltos.has(k) || asignaciones !== 1) vars.delete(k);
+    const todas = (crudo.match(new RegExp(`(^|[^A-Za-z0-9_])${k}(?![A-Za-z0-9_])`, 'g')) || []).length;
+    const leidas = (crudo.match(new RegExp(`\\$${k}(?![A-Za-z0-9_])|\\$\\{${k}\\}`, 'g')) || []).length;
+    const enSimples = new RegExp(`\\$\\{?${k}(?![A-Za-z0-9_])`).test(simples);
+    if (veces.get(k) !== 1 || sueltos.has(k) || todas !== leidas + 1 || enSimples) vars.delete(k);
   }
   return vars;
 }
@@ -411,6 +434,11 @@ function programas(comando, cwd, { powershell = false, protegido = null } = {}) 
   const segs = segmentos(String(comando || ''), { powershell });
   // las variables con la ruta de un guion (`P=<copia>; node $P/pipeline.js`): sólo las del principio del comando
   const vars = powershell ? new Map() : asignacionesDelPrincipio(comando, segs);
+  // lo que cambia qué corre o cómo se lee el resto: un comentario (sus comillas no cuentan y pueden esconder una
+  // redirección), o un tramo que asigna PATH, HOME, NODE_OPTIONS y parecidas para lo que sigue
+  const cambiaElEntorno = !powershell && (tieneComentario(comando)
+    || segs.some((seg) => seg.length && seg.every((t) => ASIGNACION.test(t.texto)) && seg.some((t) => ENTORNO_QUE_CAMBIA.test(t.texto))));
+  if (cambiaElEntorno) otros++;
   // después de un `cd` o un `pushd`, una ruta relativa es de otra carpeta: no se compara con la de la sesión
   let cambioDeCarpeta = false;
   for (const seg of segs) {
@@ -437,7 +465,7 @@ function programas(comando, cwd, { powershell = false, protegido = null } = {}) 
       if (!g || g.texto.startsWith('-')) { otros++; continue; }
       guion = g.texto;
     }
-    const ruta = /[$]/.test(guion) ? expandirVariables(guion, vars) : expandirCasa(guion);
+    const ruta = cambiaElEntorno ? null : /[$]/.test(guion) ? expandirVariables(guion, vars) : expandirCasa(guion);
     const relativaTrasCd = ruta !== null && cambioDeCarpeta && !path.isAbsolute(ruta);
     if (ruta !== null && !relativaTrasCd && guionDelArnes(ruta, cwd)) reconocidos++; else otros++;
   }
@@ -490,7 +518,7 @@ const TOPE_DE_LA_CONVERSACION = 8 * 1024 * 1024;
  * ya están escritas ahí (la herramienta escribe el mensaje entero antes de correrlas); lo que se agregó después lo pudo
  * escribir el comando mismo y no cuenta. Sin conversación legible, el mapa queda vacío.
  */
-function llamadasDeLaConversacion(transcriptPath, ids, hasta, { conResultado = false } = {}) {
+function llamadasDeLaConversacion(transcriptPath, ids, hasta) {
   const out = new Map();
   if (!transcriptPath || !ids.length || !(hasta > 0)) return out;
   let texto;
@@ -517,8 +545,7 @@ function llamadasDeLaConversacion(transcriptPath, ids, hasta, { conResultado = f
       if (c && c.type === 'tool_result' && ids.includes(c.tool_use_id)) terminadas.add(c.tool_use_id);
     }
   }
-  // `conResultado`: la de otra sesión ya terminó, y eso es lo que se busca
-  if (!conResultado) for (const id of terminadas) out.delete(id);
+  for (const id of terminadas) out.delete(id);
   return out;
 }
 
@@ -694,16 +721,33 @@ function huellasDe(archivos) {
 const TOPE_DE_LA_HUELLA = 4 * 1024 * 1024;
 
 /** ¿La conversación de otra sesión trae esa llamada (id, herramienta y archivo)? Mira la cola del archivo. */
-function llamadaEnSuConversacion(r, real) {
+function llamadaEnSuConversacion(r, real, desde, hasta) {
   try {
     const t = String(r.transcript || '');
     const proyectos = realOrNull(path.join(require('./lib/state-dir.js').claudeDir(), 'projects'));
     const tReal = realOrNull(t);
     const suya = path.basename(t) === `${r.sesion}.jsonl` || t.includes(`${path.sep}${r.sesion}${path.sep}subagents${path.sep}`);
     if (!proyectos || !tReal || !tReal.startsWith(proyectos + path.sep) || !suya) return false;
-    const llamadas = llamadasDeLaConversacion(tReal, [r.id], fs.statSync(tReal).size, { conResultado: true });
-    const l = llamadas.get(r.id);
-    return Boolean(l && l.name === r.tool && [l.input.file_path, l.input.notebook_path].some((x) => typeof x === 'string' && rutaReal(x) === real));
+    // la llamada, con su hora dentro del comando: una llamada vieja y real no respalda un registro nuevo
+    const fd = fs.openSync(tReal, 'r');
+    let texto;
+    try {
+      const tam = fs.fstatSync(fd).size;
+      const largo = Math.min(tam, TOPE_DE_LA_CONVERSACION);
+      const buf = Buffer.alloc(largo);
+      fs.readSync(fd, buf, 0, largo, tam - largo);
+      texto = buf.toString('utf8');
+    } finally { fs.closeSync(fd); }
+    return texto.split('\n').some((linea) => {
+      if (!linea.includes(r.id)) return false;
+      let o;
+      try { o = JSON.parse(linea); } catch (_) { return false; }
+      const t = Date.parse(o && o.timestamp);
+      if (!Number.isFinite(t) || t < desde || t > hasta) return false;
+      const contenido = o.message && Array.isArray(o.message.content) ? o.message.content : [];
+      return contenido.some((c) => c && c.type === 'tool_use' && c.id === r.id && c.name === r.tool && c.input
+        && [c.input.file_path, c.input.notebook_path].some((x) => typeof x === 'string' && rutaReal(x) === real));
+    });
   } catch (_) { return false; }
 }
 
@@ -742,7 +786,7 @@ function escritoPorOtraSesion(stateDir, input, foto, d, ahora = Date.now()) { //
   }
   const ahoraHay = huellasDe([d.abs])[real];
   if (ahoraHay !== previa) return false;
-  return ediciones.every((r) => llamadaEnSuConversacion(r, real));
+  return ediciones.every((r) => llamadaEnSuConversacion(r, real, foto.at, ahora));
 }
 
 /**
@@ -979,7 +1023,8 @@ function main() {
       // descuenta lo que dejó esta edición (escritoPorOtraSesion)
       const archivos = [ti.file_path, ti.notebook_path].filter(Boolean);
       if (input.hook_event_name === 'PreToolUse') anotarInicio(stateDir, input, { archivos, antes: huellasDe(archivos), transcript: input.transcript_path || null });
-      else if (EVENTOS_DE_DESPUES.includes(input.hook_event_name)) anotarFin(stateDir, input, { despues: huellasDe(archivos) });
+      // una edición que falló no deja huella de después: lo que haya ahí no es suyo
+      else if (EVENTOS_DE_DESPUES.includes(input.hook_event_name)) anotarFin(stateDir, input, input.hook_event_name === 'PostToolUse' ? { despues: huellasDe(archivos) } : {});
       return;
     }
     // un comando de consola llega con el nombre de la herramienta que lo corre (Bash, PowerShell, Monitor…): se mira por

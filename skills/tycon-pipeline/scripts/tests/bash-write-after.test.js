@@ -1185,7 +1185,11 @@ test('T35 · WriteAfter_HarnessScriptPathInVariable_Recognized @story-8.320 @ac-
     `P=${scripts}; (P=${falso}); node $P/marker.js status`, `false || P=${scripts}; node $P/marker.js status`,
     `false && P=${scripts}; node $P/marker.js status`, `P=${scripts} & node $P/marker.js status`, `P=${scripts} | node $P/marker.js status`,
     `"P=${scripts}"; node $P/marker.js status`, `PWD=${scripts}; cd ${falso}; node $PWD/marker.js status`,
-    `P=${scripts}; declare P=${falso}; node $P/marker.js status`, `P=${scripts}; : \${P:=x}; node $P/marker.js status`]) {
+    `P=${scripts}; declare P=${falso}; node $P/marker.js status`, `P=${scripts}; : \${P:=x}; node $P/marker.js status`,
+    `P=${scripts}; : "$((P = 1))"; node $P/marker.js status`, `P=${scripts}; : \${P::=${falso}}; node $P/marker.js status`,
+    `P="~/${path.relative(l.home, scripts)}"; node $P/marker.js status`, `P=${scripts}; node '$P/marker.js' status`,
+    `HOME=${falso}; node $HOME/marker.js status`, `PATH=${falso}; node ${MARKER} status`,
+    `node ${MARKER} status # don't\necho x > ${l.f('specs/story-1.1-hecha.md')} # '`]) {
     alrededor(l, c, escribe('in-progress'));
     assert.match(historiaDe(), /status: done/, `se siguió una variable que puede valer otra cosa: ${c}`);
   }
@@ -1202,15 +1206,15 @@ let edicion = 0;
  * Una edición con la herramienta de edición de otra sesión, como la ve el gancho: su llamada en la conversación de esa
  * sesión (bajo la carpeta de Claude Code), el evento de antes, la escritura y el de después.
  */
-function editaOtraSesion(l, sesion, archivo, contenido, { enSuConversacion = true } = {}) {
+function editaOtraSesion(l, sesion, archivo, contenido, { enSuConversacion = true, hora = new Date(), despues = 'PostToolUse' } = {}) {
   const tr = path.join(l.home, '.claude', 'projects', 'p', `${sesion}.jsonl`);
   fs.mkdirSync(path.dirname(tr), { recursive: true });
   const id = `toolu_edit_${++edicion}`;
-  fs.appendFileSync(tr, enSuConversacion ? `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Edit', input: { file_path: archivo } }] } })}\n` : '');
+  fs.appendFileSync(tr, enSuConversacion ? `${JSON.stringify({ type: 'assistant', timestamp: hora.toISOString(), message: { content: [{ type: 'tool_use', id, name: 'Edit', input: { file_path: archivo } }] } })}\n` : '');
   const ev = (e) => JSON.stringify({ session_id: sesion, tool_use_id: id, transcript_path: tr, cwd: l.repo, hook_event_name: e, tool_name: 'Edit', tool_input: { file_path: archivo } });
   assert.strictEqual(spawnSync(process.execPath, [HOOK], { input: ev('PreToolUse'), env: l.env, encoding: 'utf8' }).status, 0);
   fs.writeFileSync(archivo, contenido);
-  assert.strictEqual(spawnSync(process.execPath, [HOOK], { input: ev('PostToolUse'), env: l.env, encoding: 'utf8' }).status, 0);
+  assert.strictEqual(spawnSync(process.execPath, [HOOK], { input: ev(despues), env: l.env, encoding: 'utf8' }).status, 0);
 }
 
 // 🔴 Falla con: lo que escribe otra sesión con Edit mientras corre un comando largo de ésta se le atribuye al comando y
@@ -1238,6 +1242,9 @@ test('T37 · WriteAfter_OtherSessionEdit_CommandAlsoWrote_StillCounts @story-8.3
     'el comando escribió antes de la edición de otra sesión': (l, f) => { fs.writeFileSync(f, historia('1.1', 'done')); editaOtraSesion(l, 's2', f, `${historia('1.1', 'done')}\nmás\n`); },
     'la otra escritura fue por consola (sin registro)': (l, f) => fs.writeFileSync(f, historia('1.1', 'review')),
     'la edición de otra sesión no está en su conversación': (l, f) => editaOtraSesion(l, 's2', f, historia('1.1', 'review'), { enSuConversacion: false }),
+    'la edición de otra sesión falló': (l, f) => editaOtraSesion(l, 's2', f, historia('1.1', 'review'), { despues: 'PostToolUseFailure' }),
+    'su llamada en la conversación es de antes del comando': (l, f) => editaOtraSesion(l, 's2', f, historia('1.1', 'review'), { hora: new Date(Date.now() - 60 * 60 * 1000) }), // stable-data: una hora antes
+
   };
   for (const [que, hacer] of Object.entries(casos)) {
     const l = lab();
