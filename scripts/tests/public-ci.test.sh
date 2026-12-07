@@ -866,7 +866,9 @@ else
   altered "el token de la cobertura de main en otro trabajo" "secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "GH_TOKEN: ${{ github.token }}");'
   altered "el trabajo que sube la cobertura vuelve a hacer checkout" "permissions" 'return t.replace(/^(    steps:\n      - name: Todos los jobs terminaron bien)$/m, "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          fetch-depth: 0\n      - name: Todos los jobs terminaron bien");'
   altered "el trabajo que sube la cobertura corre el conversor" "permissions" 'return t.replace(/^(          fail-on-error: false\n\n  # La cobertura de main)/m, "          fail-on-error: false\n      - run: node scripts/ci/lcov-to-xml.js x.lcov --out coverage.xml\n\n  # La cobertura de main");'
-  altered "el token de la cobertura de main con otro nombre" "secrets" 'return t.replace("          GH_TOKEN: ${{ github.token }}", "          GITHUB_TOKEN: ${{ github.token }}");'
+  altered "el token de la cobertura de main con otro nombre" "secrets" 'return t.replace("          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}", "          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}");'
+  altered "la cobertura en XML con un if propio" "after-queue" 'return t.replace(/^(  coverage-xml:)$/m, "$1\n    if: always()");'
+  altered "la cobertura en XML esperando otro trabajo" "after-queue" 'return t.replace(/^(  coverage-xml:\n)    needs: \[checks\]$/m, "$1    needs: [checks, windows]");'
   altered "un paso de la cobertura sin su tope" "aggregate-job" 'return t.replace(/^(        continue-on-error: true\n)        timeout-minutes: 3\n/m, "$1");'
   # lo que el control no encuentra es rojo, nunca limpio: una regla cuyo bloque no existe no se da por cumplida
   altered "sin on ni jobs" "after-queue aggregate-job base-controls clean-machine fetch-depth node-matrix parts permissions range triggers windows" 'return "name: x\n";'

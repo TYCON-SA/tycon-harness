@@ -51,7 +51,8 @@
  *                        pedido es verdadera: la cola nunca se saltea); `public-ci` sí corre ahí, y sale rojo.
  *                        `installer-floor` y `windows` llevan otra: no corren en ningún pedido (no piden máquina para
  *                        terminar al instante), y en la cola y en el push a main corren enteros. `coverage-main` lleva
- *                        la opuesta: corre SÓLO en el push a main de la cola (sube la cobertura de main)
+ *                        la opuesta: corre SÓLO en el push a main de la cola (sube la cobertura de main).
+ *                        `coverage-xml` no lleva ninguna: espera sólo a `checks` y se saltea donde ella se saltea
  * …y la decimocuarta es la red:
  *   shape                las líneas de código del archivo son EXACTAMENTE las de `SHAPE` (abajo), en ese orden
  *
@@ -126,12 +127,12 @@ const QUEUE_ONLY_IF = `${EVENT_NAME} != 'pull_request' && (${AFTER_QUEUE})`;
  */
 const COVERAGE_JOBS = ['coverage-xml', 'coverage-main'];
 /** La condición de `coverage-main`: la opuesta a la de la cola, sólo el push a main que hace su bot. */
-const COVERAGE_MAIN_IF = `${EVENT_NAME} == 'push' && github.actor == 'github-merge-queue[bot]'`;
+const COVERAGE_MAIN_IF = AFTER_QUEUE.replace(/ != /g, ' == ').replace(' || ', ' && ');
 /**
  * El único renglón que lee el token, en el paso de `coverage-main` que busca la corrida de la cola y baja su archivo.
  * Ese trabajo no hace checkout ni corre código del repo, y corre sólo en un push a main.
  */
-const COVERAGE_TOKEN_LINE = '          GH_TOKEN: ${{ github.token }}';
+const COVERAGE_TOKEN_LINE = '          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}';
 /** El disparador de un pedido: los de siempre más `ready_for_review`, que corre todo al sacarlo del borrador. */
 const PR_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
 
@@ -286,7 +287,6 @@ const SHAPE = [
   '          node scripts/ci/windows-rehearsal.js --scenario "$env:SCENARIO" --work "$env:WORK"',
   '          exit $LASTEXITCODE',
   '  coverage-xml:',
-  `    if: ${JOB_IF}`,
   '    needs: [checks]',
   '    runs-on: ubuntu-latest',
   '    timeout-minutes: 20',
@@ -981,6 +981,12 @@ const RULES = [
       const bad = jobs.filter((job) => {
         const id = unquote(job.body.replace(/\s*:.*$/, ''));
         const cond = childrenOf(blockOf(lines, lines.indexOf(job))).find((l) => /^if\s*:/.test(l.body));
+        // `coverage-xml` no lleva `if:`: espera sólo a `checks` y hereda su salteo (el implícito «si terminó bien»)
+        if (id === 'coverage-xml') {
+          const kids = childrenOf(blockOf(lines, lines.indexOf(job)));
+          const needs = kids.find((l) => /^needs\s*:/.test(l.body));
+          return Boolean(cond) || !needs || listAt(lines, lines.indexOf(needs)).join(',') !== 'checks';
+        }
         const want = id === 'public-ci' ? `always() && (${AFTER_QUEUE})` : id === 'coverage-main' ? COVERAGE_MAIN_IF
           : QUEUE_ONLY_JOBS.includes(id) ? QUEUE_ONLY_IF : JOB_IF;
         return !cond || valueOf(cond.body) !== want;

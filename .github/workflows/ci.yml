@@ -7,9 +7,9 @@
 #     nunca el que corre con los permisos del repo de destino. La cola prueba cada pedido combinado con los
 #     que entraron antes que él, en orden, antes de que llegue a main: corre sobre una rama temporal
 #     gh-readonly-queue/main/…, con la misma CI que un pedido y el freno de nombres comparando contra main;
-#   · el push a main que hace la cola al entrar un pedido NO corre nada: la cola ya probó exactamente ese
-#     commit. Cada job lleva la misma condición: se saltea sólo cuando el evento es `push` y quien empujó es
-#     `github-merge-queue[bot]`. Cualquier otro push a main corre entero, como el merge directo de un administrador que
+#   · el push a main que hace la cola al entrar un pedido no corre las pruebas: la cola ya probó exactamente ese
+#     commit. Cada job lleva la misma condición: se saltea sólo cuando el evento es `push` y quien empujó es el bot de
+#     la cola (sólo `coverage-main` corre ahí, y sólo ahí). Cualquier otro push a main corre entero, como el merge directo de un administrador que
 #     salteó la cola (la salida de urgencia). En un pedido y en la cola la condición es siempre verdadera: no cambia nada;
 #   · el permiso del token es de sólo lectura; las únicas excepciones son las de la cobertura de código (T-588): el trabajo
 #     `public-ci` lleva `code-quality: write` para subirla después del veredicto, y `coverage-main` lleva además
@@ -246,8 +246,9 @@ jobs:
   # Cada paso lleva `continue-on-error` y su tope, y los topes suman menos que el del trabajo: un paso que falla o se
   # cuelga no cambia el veredicto. Lo que falla fuera de un paso (la máquina se pierde, la preparación no baja una
   # acción) deja el trabajo en rojo, y con él a `public-ci`: falla hacia el rojo, como cualquier otro trabajo.
+  # Sin `if:` propio: espera a `checks` y corre sólo si terminó bien, así que se saltea donde `checks` se saltea (el
+  # push a main de la cola, un pedido en borrador).
   coverage-xml:
-    if: github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
     needs: [checks]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -364,7 +365,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 4
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           for intento in 1 2 3 4 5 6; do
             RUN="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow ci.yml --event merge_group --commit "${GITHUB_SHA}" --limit 1 --json databaseId --jq '.[0].databaseId // empty')" || RUN=""
