@@ -38,6 +38,8 @@ if (require.main === module) {
   });
 }
 // ── fin de la red de arranque
+// el parte corto del arranque: una línea por aviso, el texto entero en un archivo de la sesión (lib/startup-brief.js)
+if (require.main === module) { try { require('../lib/startup-brief.js').begin(__filename); } catch (_) { /* sin el parte corto, el aviso sale entero */ } }
 // retro-pending.js — "push a main sin retrospectiva"
 //
 // POR QUÉ EXISTE: un único disparador de la retrospectiva —un paso al FINAL del skill de merge— depende de que el agente

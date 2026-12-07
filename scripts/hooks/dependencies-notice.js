@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 'use strict';
+// el parte corto del arranque: una línea por aviso, el texto entero en un archivo de la sesión (lib/startup-brief.js)
+if (require.main === module) { try { require('../lib/startup-brief.js').begin(__filename, { peek: true }); } catch (_) { /* sin el parte corto, el aviso sale entero */ } }
 /**
  * dependencies-notice.js — el cobrador de la revisión nocturna de dependencias.
  *

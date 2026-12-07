@@ -6527,6 +6527,12 @@
       "requiere": []
     },
     {
+      "__nota": "scripts/lib/startup-brief.js, el parte corto del arranque (T-467). Las funciones: una línea por aviso en orden de gravedad, el detalle al archivo, las frases para el agente y lo que el guion marca no se pierden, el recorte, la vuelta atrás por modelo. Un aviso de juguete como proceso con un HOME de prueba: con modelo sale el parte y el texto entero queda en el archivo de la sesión; sin modelo, con el modelo vuelto atrás, en otro evento o con salida JSON, sale entero; el modelo del arranque anterior vale después de /clear y vence al día; un aviso que no lee la entrada no se cuelga con la entrada abierta. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/startup-brief.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "scripts/lib/bmad-guard.js y su llamada desde safety-guard-pre.sh (F18, pedido 4): BMAD-C1 la limpieza de BMAD 6 (migrate_v6.py --clean y sus abreviaturas) en un repo con historias nuestras o que no se pudo saber; BMAD-C2 el instalador de skills sobre BMAD (add, update de todo con BMAD en el registro, install del registro del proyecto); BMAD-C3 npx bmad-method salvo su ayuda. Repos y casas de juguete; el freno entero con una casa de prueba. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/bmad-guard.test.js",

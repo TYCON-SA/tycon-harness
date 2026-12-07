@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 'use strict';
+// el parte corto del arranque: una línea por aviso, el texto entero en un archivo de la sesión (lib/startup-brief.js)
+if (require.main === module) { try { require('../lib/startup-brief.js').begin(__filename); } catch (_) { /* sin el parte corto, el aviso sale entero */ } }
 // hook-failures-notice.js — SessionStart: las fallas de los controles del arnés de las últimas 24 horas, una línea por
 // control, con cuántas veces falló dejando pasar y cuántas frenando, y la ruta del registro.
 //

@@ -44,6 +44,8 @@
 // Fail-open total: cualquier error → exit 0 sin output (nunca rompe el arranque).
 
 'use strict';
+// el parte corto del arranque: una línea por aviso, el texto entero en un archivo de la sesión (lib/startup-brief.js)
+if (require.main === module) { try { require('../lib/startup-brief.js').begin(__filename, { peek: true }); } catch (_) { /* sin el parte corto, el aviso sale entero */ } }
 const path = require('path');
 // El comando con la carpeta de la persona lo arma skills/tycon-pipeline/scripts/lib/home-command.js; suelto, este
 // archivo escribe el mismo texto.

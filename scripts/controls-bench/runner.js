@@ -288,7 +288,9 @@ function followHome(env, declared, ctx) {
 function hookEnv({ sandbox, vars, hookDef, caseDef, bash, ctx }) {
   const declaredVars = bash ? forBash(vars, ctx, null) : vars;
   const base = isolationEnv({ sandbox, vars, ctx });
-  const env = Object.assign(bash ? forBash(base, ctx) : base, substDeep(hookDef.env || {}, declaredVars), substDeep(caseDef.env || {}, declaredVars));
+  // los avisos de arranque, enteros: la entrada de una herramienta trae el modelo y los acortaría (scripts/lib/
+  // startup-brief.js), y el caso mide lo que el aviso dice. El parte corto tiene su propia suite; un caso lo pide con su env
+  const env = Object.assign(bash ? forBash(base, ctx) : base, { TYCON_STARTUP_BRIEF_FULL: 'all' }, substDeep(hookDef.env || {}, declaredVars), substDeep(caseDef.env || {}, declaredVars));
   return followHome(env, Object.assign({}, hookDef.env || {}, caseDef.env || {}), ctx);
 }
 

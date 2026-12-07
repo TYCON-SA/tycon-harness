@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 'use strict';
+// el parte corto del arranque: una línea por aviso, el texto entero en un archivo de la sesión (lib/startup-brief.js)
+if (require.main === module) { try { require('../lib/startup-brief.js').begin(__filename); } catch (_) { /* sin el parte corto, el aviso sale entero */ } }
 // dev-behind-main-notice.js — SessionStart: en un repo de producto, dice en una línea si a `dev` le faltan commits de
 // `main` y si hay trabajo en `dev` que hace días no llega a `main`. Reemplaza al paso «Warn if dev fell behind main» de
 // los pipelines de producto, que avisaba en el log de una ejecución verde que nadie abre.

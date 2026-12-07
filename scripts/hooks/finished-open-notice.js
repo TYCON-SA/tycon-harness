@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 'use strict';
+// el parte corto del arranque: una línea por aviso, el texto entero en un archivo de la sesión (lib/startup-brief.js)
+if (require.main === module) { try { require('../lib/startup-brief.js').begin(__filename); } catch (_) { /* sin el parte corto, el aviso sale entero */ } }
 // finished-open-notice.js — SessionStart: lo terminado sin cerrar de esta máquina, de cualquier sesión. Una ejecución
 // con todos sus pasos hechos que sigue abierta, o un camino corto con su pedido abierto o su rama ya en main
 // (skills/tycon-pipeline/scripts/lib/finished-open.js decide qué es eso). Además, las carpetas de trabajo con cambios

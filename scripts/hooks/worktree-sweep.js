@@ -2,6 +2,8 @@
 'use strict';
 // el piso de Node: con uno viejo, este guion se vuelve a lanzar con el Node del arnés o lo dice en una línea
 if (require.main === module) { try { require('../lib/node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
+// el parte corto del arranque: una línea por aviso, el texto entero en un archivo de la sesión (lib/startup-brief.js)
+if (require.main === module) { try { require('../lib/startup-brief.js').begin(__filename, { peek: true }); } catch (_) { /* sin el parte corto, el aviso sale entero */ } }
 /**
  * worktree-sweep.js — las carpetas de trabajo (worktrees de git) que ya se mergearon se borran solas.
  *
