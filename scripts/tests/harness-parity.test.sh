@@ -67,6 +67,21 @@ OUT=$(HOME="$LAB" CODEX_HOME="$LAB/codex" node "$PARITY" 2>&1); RC=$?
 case "$OUT" in *"ilegible"*) ok "hooks.json corrupto → la causa se reporta";; *) bad "causa reportada" "$(echo "$OUT" | head -3)";; esac
 rm -rf "$LAB"
 
+# ── 3b. Un gancho sin aprobar → el aviso dice cuál y cómo se aprueba ─────────────────────────
+# Dos ganchos de arranque desplegados y sólo el primero aprobado en config.toml: el rojo de trust nombra el segundo (el
+# archivo, sin la ruta) y dice que se aprueba con /hooks en Codex. Sin el nombre, nadie sabe qué aprobar.
+LAB=$(mktemp -d); mkdir -p "$LAB/codex"
+printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node /x/aviso-uno.js"},{"type":"command","command":"node /x/aviso-nuevo.js --quiet"}]}]}}\n' > "$LAB/codex/hooks.json"
+printf '[hooks.state."%s/codex/hooks.json:session_start:0:0"]\ntrusted_hash = "sha256:00"\n' "$LAB" > "$LAB/codex/config.toml"
+OUT=$(HOME="$LAB" CODEX_HOME="$LAB/codex" node "$PARITY" 2>&1)
+LINEA=$(echo "$OUT" | grep '🔴 trust' | head -1)
+case "$LINEA" in *"1/2"*) ok "gancho sin aprobar → 🔴 trust 1/2";; *) bad "gancho sin aprobar → 🔴 trust 1/2" "${LINEA:-no apareció}";; esac
+case "$LINEA" in *"aviso-nuevo.js"*) ok "gancho sin aprobar → nombra cuál falta";; *) bad "gancho sin aprobar → nombra cuál falta" "${LINEA:-no apareció}";; esac
+case "$LINEA" in *"aviso-uno.js"*) bad "gancho sin aprobar → no nombra el aprobado" "$LINEA";; *) ok "gancho sin aprobar → no nombra el aprobado";; esac
+case "$LINEA" in *"/x/"*) bad "gancho sin aprobar → sin la ruta" "$LINEA";; *) ok "gancho sin aprobar → sin la ruta";; esac
+case "$LINEA" in *"/hooks"*) ok "gancho sin aprobar → dice cómo (/hooks en Codex)";; *) bad "gancho sin aprobar → dice cómo" "${LINEA:-no apareció}";; esac
+rm -rf "$LAB"
+
 # ── 3c. T69: la tabla de Codex se compara con las filas de la herramienta de horas ELEGIDA ─────────────────────────────
 # Las filas de cada herramienta viven en su integración; con otra elegida (o ninguna), su servidor no se registra y la
 # tabla tampoco lo nombra: no es un «fantasma». Con la suya elegida y registrada, no queda «oculto».

@@ -369,9 +369,21 @@ function sWritableRoots(ctx) {
 function sTrust(ctx) {
   let total = 0;
   const posiciones = new Set();
+  // qué gancho hay en cada posición, para nombrar el que falta aprobar: el evento y el archivo que corre, sin su ruta
+  const nombres = new Map();
   const norm = (e) => String(e).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const archivoDe = (h) => {
+    const palabras = String((h && h.command) || '').trim().split(/\s+/).filter(Boolean);
+    const guion = palabras.find((w) => /\.(c?m?js|sh|ps1|py)$/i.test(w)) || palabras[0] || '?';
+    return guion.replace(/^["']|["']$/g, '').split(/[\\/]/).pop();
+  };
   for (const [ev, gs] of Object.entries(ctx.hooksDeployed)) {
-    gs.forEach((g, gi) => (g.hooks || []).forEach((_, hi) => { total++; posiciones.add(`${norm(ev)}:${gi}:${hi}`); }));
+    gs.forEach((g, gi) => (g.hooks || []).forEach((h, hi) => {
+      total++;
+      const pos = `${norm(ev)}:${gi}:${hi}`;
+      posiciones.add(pos);
+      nombres.set(pos, `${ev} ${archivoDe(h)}`);
+    }));
   }
   if (total === 0) return { name: 'trust', ok: true, detail: 'sin hooks desplegados' };
   const hooksPath = path.join(CODEX(), 'hooks.json');
@@ -399,7 +411,10 @@ function sTrust(ctx) {
     return { name: 'trust', ok: false, detail: `hay ${clavesTotales} entradas de hooks.state pero NINGUNA parsea con el formato conocido — ¿cambió codex su layout interno? Re-sondear antes de confiar en este conteo` };
   }
   const ok = cubiertas.size >= total;
-  return { name: 'trust', ok, detail: ok ? `${cubiertas.size}/${total} aprobados` : `${cubiertas.size}/${total} hooks aprobados para el hooks.json actual — los no aprobados NO corren en sesiones interactivas y no dan error. Correr /hooks en una sesión de codex y aprobar` };
+  if (ok) return { name: 'trust', ok, detail: `${cubiertas.size}/${total} aprobados` };
+  const faltan = [...posiciones].filter((p) => !cubiertas.has(p)).map((p) => nombres.get(p));
+  const cuales = faltan.slice(0, 5).join(', ') + (faltan.length > 5 ? ` (y ${faltan.length - 5} más)` : '');
+  return { name: 'trust', ok, detail: `${cubiertas.size}/${total} hooks aprobados para el hooks.json actual — los no aprobados NO corren en sesiones interactivas y no dan error. Falta aprobar: ${cuales}. Se aprueban una vez: abrí Codex, escribí /hooks y aprobalos` };
 }
 
 // las reglas que le prohíben a Codex borrar la raíz o la carpeta personal: el archivo tiene que ser el que escribiría
