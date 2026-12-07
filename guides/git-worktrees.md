@@ -67,8 +67,8 @@ regla: los cuida el freno de guardar, y así se pone `dev` al día. Los worktree
 (sueltos, de subagentes, de merge) no vuelven compartida a la copia de un dev; un repo sin worktrees de trabajo se
 commitea en su única copia como siempre. Vale también para el dev que trabajaba solo en su copia cuando el pipeline le
 abre un worktree a otra historia (PIPE-C10): desde ese momento su copia es compartida, y su trabajo pasa a un worktree.
-Tampoco se arranca una historia ahí: el pipeline pausa con `PIPE-C11-shared-copy` y da el paso exacto para abrir el
-worktree propio y arrancar desde él.
+Tampoco se arranca una historia ahí: el pipeline la arranca en su copia propia (PIPE-C11), o, donde no la crea solo (el
+arnés, una coordinadora viva), pausa con `PIPE-C11-shared-copy` y da el paso exacto para abrir el worktree y arrancar.
 
 Si en la copia hay una ejecución del pipeline abierta, no se sigue: se avisa a la coordinadora o a la persona. El
 marcador de la ejecución guarda las rutas de la copia (el repo, la historia, la carpeta de la ejecución) y no se muda

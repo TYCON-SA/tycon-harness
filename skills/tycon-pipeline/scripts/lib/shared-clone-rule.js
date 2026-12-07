@@ -104,15 +104,18 @@ function copiaDe(dir, consultar = git) {
 // Las formas que git acepta para crear una rama, escritas como `-b <rama>`: `-bwt/x` y `--create=wt/x` (pegadas), `-qb`
 // (un grupo de cortas: la que crea va última) y `--cr` (una larga abreviada sin ambigüedad).
 const LARGAS_QUE_CREAN = ['--create', '--force-create', '--orphan'];
+const OTRAS_LARGAS = new Set(['--force', '--conflict', '--detach', '--discard-changes', '--merge', '--no-track', '--track',
+  '--quiet', '--progress', '--guess', '--no-guess', '--ignore-other-worktrees', '--recurse-submodules', '--overlay', '--no-overlay']);
 function separar(resto) {
   const out = [];
   for (const x of resto) {
     const conIgual = /^(--[a-z-]+)=(.+)$/.exec(x);
-    const larga = (w) => (w.length >= 4 ? LARGAS_QUE_CREAN.filter((o) => o.startsWith(w)) : []);
+    // una abreviatura de las que crean, y no otra opción entera (`--force` es `--force`, no `--force-create`)
+    const larga = (w) => (w.length >= 4 && !OTRAS_LARGAS.has(w) ? LARGAS_QUE_CREAN.filter((o) => o.startsWith(w)) : []);
     if (conIgual && larga(conIgual[1]).length === 1) { out.push(larga(conIgual[1])[0], conIgual[2]); continue; }
     if (/^--[a-z-]+$/.test(x) && !LARGAS_QUE_CREAN.includes(x) && larga(x).length === 1) { out.push(larga(x)[0]); continue; }
     const grupo = /^-([a-zA-Z]*)([bBcC])$/.exec(x);
-    if (grupo && grupo[1]) { for (const l of grupo[1]) out.push(`-${l}`); out.push(`-${grupo[2]}`); continue; }
+    if (grupo && grupo[1] && !/^[bBcC]/.test(grupo[1])) { for (const l of grupo[1]) out.push(`-${l}`); out.push(`-${grupo[2]}`); continue; }
     const corta = /^-([bBcC])(.+)$/.exec(x);
     if (corta) { out.push(`-${corta[1]}`, corta[2]); continue; }
     out.push(x);

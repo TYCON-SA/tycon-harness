@@ -157,6 +157,13 @@ test('T1b CopiaCompartida_RamaCreadaEnElMismoComandoFrena @T-606', (t) => {
   assert.match(texto, /worktree add -b wt\/nueva /);
   assert.match(texto, /stash push -u -m <nombre> -- <tus archivos>/, 'el stash nombra los archivos (GIT-C6)');
   assert.ok(texto.indexOf('ejecución del pipeline abierta') < texto.indexOf('  1. '), 'la ejecución abierta se avisa antes del primer paso');
+  // `--force` no es `--force-create`, y `-bpoc` es `-b poc`
+  git(L.repo, 'switch', '-q', '-c', 'wt/forzada');
+  const fz = REGLA().copiaCompartida('git checkout --force && git commit --allow-empty -m x', { cwd: L.repo });
+  assert.ok(fz && fz.rama === 'wt/forzada', JSON.stringify(fz));
+  git(L.repo, 'switch', '-q', 'main');
+  const poc = REGLA().copiaCompartida('git checkout -bpoc && git commit --allow-empty -m x', { cwd: L.repo });
+  assert.ok(poc && poc.rama === 'poc', JSON.stringify(poc));
   // una rama que ya existe (empujada) con la copia en main: el worktree la usa, sin -b
   git(L.repo, 'branch', 'wt/ya-existe');
   const ya = REGLA().copiaCompartida('git push origin wt/ya-existe', { cwd: L.repo });

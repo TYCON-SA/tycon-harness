@@ -63,8 +63,9 @@ not judged by this rule: the save brake covers them, and that is how `dev` is br
 harness adds on its own (detached, for subagents, for merges) do not make a dev's copy shared; a repo with no work
 worktrees is committed in its only copy as usual. This also applies to a dev who was working alone in their copy when
 the pipeline opens a worktree for another story (PIPE-C10): from then on their copy is shared, and their work moves to a
-worktree. Nor does a story start there: the pipeline pauses with `PIPE-C11-shared-copy` and gives the exact step to open
-your own worktree and start from it.
+worktree. Nor does a story start there: the pipeline starts it in its own copy (PIPE-C11) or, where it does not create one on
+its own (the harness, a live coordinator), pauses with `PIPE-C11-shared-copy` and gives the exact step to open the
+worktree and start.
 
 If a pipeline run is open in the copy, do not go on: tell the coordinator or the person. The run's marker keeps the
 copy's paths (the repo, the story, the run folder) and does not move with these steps. Otherwise, this is how to move
