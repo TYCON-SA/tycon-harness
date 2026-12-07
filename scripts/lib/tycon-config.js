@@ -798,7 +798,8 @@ function nombreArchivoMaquina(home) {
 function comoSePrende(llave, home, config) {
   if (llave === 'ado' && config && config.valores) {
     const elegida = plataforma(config).value;
-    const todas = elegida ? Object.values(elegida) : [];
+    // sólo los nombres de conector: `pending_place` es un lugar, no una plataforma
+    const todas = elegida ? Object.values(elegida).filter((v) => typeof v === 'string') : [];
     if (todas.length && !todas.includes('azure-devops')) return `Azure DevOps no es la plataforma de tu organización (eligió ${[...new Set(todas)].join(' y ')} en integrations.platform del perfil)`;
   }
   return String(COMO_SE_PRENDE[llave] || '').split('el archivo de la máquina').join(nombreArchivoMaquina(home));

@@ -31,14 +31,20 @@ await PD.run('pending.close',  { id, outcome: 'hecho' | 'descartado', reason }, 
 - `opts`: los de la capa (`env`, `home`) y, para el tablero, `stateDir`. Las pruebas pasan `connector: 'site'` y una
   carpeta de estado temporal.
 
-Lectores, sin copiar: `PD.readStories(repoDir)` (el frontmatter, por `story-index.js`), `PD.readOpenRequests(repo)`
-(`change-request.list` de la plataforma del repo) y `PD.readSignatures(home)` (`signature-list.js`).
+Lectores, sin copiar: `PD.readStories(repoDir)` (el frontmatter, por `story-index.js`; con una historia que no se pudo
+leer, `no_medido`), `PD.readOpenRequests(repo)` (`change-request.list` de la plataforma del repo) y
+`PD.readSignatures(home)` (`signature-list.js`).
 
 ## Dónde vive
 
 - **Por defecto, el tablero** (`site-connector.js` sobre `board.js`, que decide sitio o máquina y encola sin red). El
-  pendiente es una fila con `tema: pendiente/<kind>` y el título `<clave> · <título>`. Son campos que el sitio ya
-  acepta: no hace falta actualizar el sitio.
+  pendiente es una fila con `tema: pendiente/<kind>` y el título `<clave> · <título>`; `story` va en la nota
+  («historia <id>»), no en el campo `historia`, que es de la fila del trabajo de esa historia. Son campos que el sitio
+  ya acepta: no hace falta actualizar el sitio.
+  - Antes de crear, listar o cerrar, lee el sitio (la copia de la máquina puede no tener lo que sumó otra). Una
+    máquina con el tablero en el sitio que todavía no lo pudo leer contesta `no_medido`: no usa su tablero local.
+  - El número del pendiente sale del tablero, no de la salida de `board.js` (en el sitio, la salida trae antes lo que
+    se vació de la cola). Sin red, el número es `pendiente-n`, como en la cola.
 - **Otra plataforma, sólo si el perfil la elige para el área `pending` y dice dónde.** Las dos claves van juntas en el
   perfil del equipo:
 
@@ -106,6 +112,12 @@ la muestra vacía como si no hubiera pendientes.
    puede correr dos veces.
 4. El control de arranque (paso 3 del encargo) avisa si aparece un pendiente escrito fuera del tablero. Va con la
    mudanza o en su propio pedido.
+
+## Falta (seguimiento)
+
+- La versión mínima del arnés para `pending` y `pending_place` (`scripts/lib/org-config.js`, como `PLATFORM_SINCE`): es
+  la etiqueta del merge de este pedido, que todavía no existe. Hasta entonces, una máquina vieja rechaza un perfil que
+  traiga esas claves. Nadie las pone antes de que entre.
 
 ## Qué no cambia
 

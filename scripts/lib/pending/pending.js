@@ -111,14 +111,15 @@ async function run(op, args = {}, opts = {}) {
 
 // ── Lo que el tablero lee y no copia ────────────────────────────────────────────────────────────────────────────────
 
-/** Las historias de un repo, desde su frontmatter: `[{ id, title, status, rel }]`, o no_medido si el escaneo no fue entero. */
+/** Las historias de un repo, desde su frontmatter: `[{ id, title, status, rel }]`, o no_medido si alguna no se pudo leer. */
 function readStories(repoDir) {
   let r;
   try { r = require(path.join(__dirname, '..', '..', 'tools', 'story-index.js')).collect(repoDir); } catch (e) {
     return no('no_medido', `no pude leer las historias de ${repoDir} (${String((e && e.message) || e).split('\n')[0]})`);
   }
-  const incompleto = (r.problems || []).find((x) => /incompleto|no se puede leer la carpeta/.test(x));
-  if (incompleto) return no('no_medido', incompleto);
+  // una historia que no se pudo leer entera no está en la lista: la lista ya no es entera
+  const problemas = r.problems || [];
+  if (problemas.length) return no('no_medido', `${problemas[0]}${problemas.length > 1 ? ` (y ${problemas.length - 1} más)` : ''}`);
   return { ok: true, value: (r.stories || []).map((s) => ({ id: String(s.id), title: s.title, status: s.status, rel: s.rel })) };
 }
 
