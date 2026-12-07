@@ -278,19 +278,22 @@ function motivoDeArriba({ arriba, i, tool, casa, enWindows }) {
  * ¿Puede salir el cuadro de una firma en la sesión de `pid`? La misma lectura del árbol que el freno: encuentra la
  * herramienta, no hay otra herramienta arriba y hay pantalla. Sólo lee: no firma, no anota ni gasta nada.
  * `{ ok: true }`, `{ ok: false, motivo }` con los nombres de los procesos sin argumentos, o `{ ok: null, motivo }` si no
- * se pudo medir (sin el árbol): lo que no se lee no es «sale».
+ * se pudo medir (sin el árbol): lo que no se lee no es «sale». `forma` dice qué sesión se midió: `frente` (la herramienta
+ * sin otra herramienta arriba), `fondo` (debajo de sus anfitriones, o de otra herramienta) o null (sin la herramienta o
+ * sin el árbol). Una versión nueva puede romper una forma y no la otra.
  */
 function saleElCuadro({ arbol, pid = process.pid, casa, plataforma = process.platform } = {}) {
   let a;
   try { a = arbolDeLaPlataforma(arbol, plataforma); } catch (e) { return { ok: null, motivo: `no pude leer los procesos de la máquina (${e.message})` }; }
-  if (!a) return { ok: null, motivo: 'no pude leer los procesos de la máquina' };
+  if (!a) return { ok: null, motivo: 'no pude leer los procesos de la máquina', forma: null };
   const { arriba, i, tool } = herramientaDelArbol(a, pid);
-  if (i < 0) return { ok: false, motivo: sinHerramienta(arriba) };
+  if (i < 0) return { ok: false, motivo: sinHerramienta(arriba), forma: null };
+  const forma = arriba.slice(i + 1).some(esHerramienta) ? 'fondo' : 'frente';
   if (casa === undefined) {
-    try { casa = casaDeLaCuenta(); } catch (e) { return { ok: null, motivo: `no pude resolver la casa de la cuenta (${e.message})` }; }
+    try { casa = casaDeLaCuenta(); } catch (e) { return { ok: null, motivo: `no pude resolver la casa de la cuenta (${e.message})`, forma }; }
   }
   const motivo = motivoDeArriba({ arriba, i, tool, casa, enWindows: plataforma === 'win32' });
-  return motivo ? { ok: false, motivo } : { ok: true, motivo: null };
+  return motivo ? { ok: false, motivo, forma } : { ok: true, motivo: null, forma };
 }
 
 /**

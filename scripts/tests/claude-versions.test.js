@@ -236,7 +236,7 @@ const enTerminal = (v) => ({ CLAUDE_CODE_ENTRYPOINT: 'cli', AI_AGENT: agente(v) 
 
 test('SaleElCuadro_LeeElArbolComoElFreno @fix-T-611', () => {
   for (const [nombre, arbol] of Object.entries(ARBOLES)) {
-    assert.deepStrictEqual(ow.saleElCuadro({ arbol, pid: GANCHO, casa: '/Users/u', plataforma: 'darwin' }), { ok: true, motivo: null }, nombre);
+    assert.deepStrictEqual(ow.saleElCuadro({ arbol, pid: GANCHO, casa: '/Users/u', plataforma: 'darwin' }), { ok: true, motivo: null, forma: nombre === 'terminal' ? 'frente' : 'fondo' }, nombre);
   }
   const roto = ow.saleElCuadro({ arbol: SIN_ARREGLO, pid: GANCHO, casa: '/Users/u', plataforma: 'darwin' });
   assert.strictEqual(roto.ok, false);
@@ -255,27 +255,40 @@ test('CuadroAlArrancar_VersionNuevaSinElArreglo_AvisaUnaVezYLoAnota @fix-T-611',
   const lineas = cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: d });
   assert.strictEqual(d.veces, 1);
   assert.strictEqual(lineas.length, 1, JSON.stringify(lineas));
-  assert.match(lineas[0], /con Claude Code 2\.1\.400 la firma con cuadro no va a salir: la herramienta la lanzó otra herramienta/);
+  assert.match(lineas[0], /con Claude Code 2\.1\.400 la firma con cuadro no va a salir \(sesión de fondo\): la herramienta la lanzó otra herramienta/);
   assert.doesNotMatch(lineas[0], /--session-id|0b6c/);
   assert.match(registro(casa), /\] claude-versions: con Claude Code 2\.1\.400 la firma con cuadro no va a salir/);
-  // la misma versión no se vuelve a probar ni a avisar
+  // la misma versión y la misma forma de sesión no se vuelven a avisar ni a anotar
   assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: d }), []);
-  assert.strictEqual(d.veces, 1, 'la misma versión no se vuelve a medir');
   assert.strictEqual(registro(casa).split('\n').filter(Boolean).length, 1, 'se anota una vez');
   // otra versión, sí
-  cv.boxNotice({ env: enTerminal('2.1.401'), home: casa, diagnose: d });
-  assert.strictEqual(d.veces, 2, 'una versión nueva se mide');
+  assert.strictEqual(cv.boxNotice({ env: enTerminal('2.1.401'), home: casa, diagnose: d }).length, 1, 'una versión nueva se mide y avisa');
 });
 
-test('CuadroAlArrancar_ConElArreglo_NoAvisaYNoVuelveAMedir @fix-T-611', (t) => {
+test('CuadroAlArrancar_TerminalBienYDeFondoRota_LaMismaVersionAvisa @fix-T-611', (t) => {
+  // con 2.1.337 se rompieron sólo las sesiones de fondo: que la terminal mida bien primero no las deja sin medir
+  const casa = casaDePrueba(t);
+  const frente = diagnostico(casa, ARBOLES.terminal);
+  assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: frente }), []);
+  const fondo = diagnostico(casa, SIN_ARREGLO);
+  const lineas = cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: fondo });
+  assert.strictEqual(lineas.length, 1, 'la sesión de fondo de la misma versión se mide');
+  assert.match(lineas[0], /no va a salir \(sesión de fondo\)/);
+});
+
+test('CuadroAlArrancar_ConElArreglo_NoAvisaYConLasDosFormasNoVuelveAMedir @fix-T-611', (t) => {
   for (const [nombre, arbol] of Object.entries(ARBOLES)) {
     const casa = casaDePrueba(t);
-    const d = diagnostico(casa, arbol);
-    assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: d }), [], nombre);
-    assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: d }), [], nombre);
-    assert.strictEqual(d.veces, 1, `${nombre}: la misma versión no se vuelve a medir`);
+    assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: diagnostico(casa, arbol) }), [], nombre);
     assert.strictEqual(registro(casa), '', `${nombre}: sin nada que anotar`);
   }
+  // medidas la terminal y la de fondo, la versión no se vuelve a leer
+  const casa = casaDePrueba(t);
+  cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: diagnostico(casa, ARBOLES.terminal) });
+  cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: diagnostico(casa, ARBOLES['Tero-2']) });
+  const d = diagnostico(casa, SIN_ARREGLO);
+  assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: d }), []);
+  assert.strictEqual(d.veces, 0, 'con las dos formas medidas no lee los procesos');
 });
 
 test('CuadroAlArrancar_Windows_SinArbolEsNoMedidoUnaVez @fix-T-611', (t) => {
@@ -287,18 +300,48 @@ test('CuadroAlArrancar_Windows_SinArbolEsNoMedidoUnaVez @fix-T-611', (t) => {
   assert.doesNotMatch(lineas[0], /no va a salir/, 'lo que no se leyó no es una rotura');
   assert.match(registro(casa), /no medido/);
   assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, platform: 'win32', diagnose: d }), []);
-  assert.strictEqual(d.veces, 1);
+  assert.strictEqual(d.veces, 1, 'en Windows se mide una vez por versión');
 });
 
-test('CuadroAlArrancar_CadaFormaDeEntrarTieneSuVersion @fix-T-611', (t) => {
-  // la consola y la extensión de VS Code se actualizan por separado: pasar de una a otra no vuelve a medir
+/** Mide las dos formas de sesión de una versión, con el arreglo. */
+function medirLasDos(casa, env) {
+  cv.boxNotice({ env, home: casa, diagnose: diagnostico(casa, ARBOLES.terminal) });
+  cv.boxNotice({ env, home: casa, diagnose: diagnostico(casa, ARBOLES['Tero-2']) });
+}
+
+test('CuadroAlArrancar_CadaFormaDeEntrarYCadaVersionSeRecuerdan @fix-T-611', (t) => {
+  // la consola y la extensión de VS Code se actualizan por separado, y dos versiones pueden convivir (el daemon sigue
+  // con la anterior): pasar de una a otra no vuelve a medir
   const casa = casaDePrueba(t);
-  const d = diagnostico(casa, ARBOLES.terminal);
-  cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: d });
-  cv.boxNotice({ env: { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', AI_AGENT: agente('2.1.330') }, home: casa, diagnose: d });
-  cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: d });
-  cv.boxNotice({ env: { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', AI_AGENT: agente('2.1.330') }, home: casa, diagnose: d });
-  assert.strictEqual(d.veces, 2);
+  const vscode = { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', AI_AGENT: agente('2.1.330') };
+  for (const env of [enTerminal('2.1.337'), enTerminal('2.1.336'), vscode]) medirLasDos(casa, env);
+  const d = diagnostico(casa, SIN_ARREGLO);
+  for (const env of [enTerminal('2.1.337'), vscode, enTerminal('2.1.336'), enTerminal('2.1.337')]) {
+    assert.deepStrictEqual(cv.boxNotice({ env, home: casa, diagnose: d }), []);
+  }
+  assert.strictEqual(d.veces, 0);
+});
+
+test('CuadroAlArrancar_EstadoRoto_MideYLoRehace @fix-T-611', (t) => {
+  for (const roto of ['{ no es json', '[1,2]', '{"cli":null}', '{"cli":"texto"}', '{"cli":{"2.1.400":null}}', '{"cli":{"2.1.400":{"fondo":null}}}']) {
+    const casa = casaDePrueba(t);
+    fs.mkdirSync(estado(casa), { recursive: true });
+    fs.writeFileSync(path.join(estado(casa), 'claude-box-check.json'), roto);
+    const lineas = cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: diagnostico(casa, SIN_ARREGLO) });
+    assert.strictEqual(lineas.length, 1, `${roto}: avisa`);
+    const nuevo = JSON.parse(fs.readFileSync(path.join(estado(casa), 'claude-box-check.json'), 'utf8'));
+    assert.strictEqual(nuevo.cli['2.1.400'].fondo.ok, false, roto);
+  }
+});
+
+test('CuadroAlArrancar_SinPoderAnotar_AvisaIgualCadaVez @fix-T-611', (t) => {
+  // si la carpeta del estado no se puede escribir, el aviso no se calla: sale en cada arranque
+  const casa = casaDePrueba(t);
+  fs.mkdirSync(path.dirname(estado(casa)), { recursive: true });
+  fs.writeFileSync(estado(casa), 'un archivo donde va la carpeta');
+  for (let k = 0; k < 2; k += 1) {
+    assert.strictEqual(cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: diagnostico(casa, SIN_ARREGLO) }).length, 1, `vez ${k + 1}`);
+  }
 });
 
 test('CuadroAlArrancar_SinPersonaSinVersionOApagado_NoMideNiAnota @fix-T-611', (t) => {
@@ -317,13 +360,16 @@ test('CuadroAlArrancar_SinPersonaSinVersionOApagado_NoMideNiAnota @fix-T-611', (
   }
 });
 
-test('Gancho_AnotaLaVersionMedida @fix-T-611', (t) => {
-  // el gancho de verdad, en una casa de prueba: anota la versión que midió para esta forma de entrar
+test('Gancho_AnotaLaVersionMedidaYAvisaSiNoSale @fix-T-611', (t) => {
+  // el gancho de verdad, en una casa de prueba: anota lo que midió en esta máquina, y si no da bien, el aviso llega a la
+  // salida del arranque
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-box-gancho-'));
   t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
   const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_MAINTAINERS_SYNC: '0', ...enTerminal('2.1.399') };
   const r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', env, input: '{}', timeout: 30000 });
   assert.strictEqual(r.status, 0, r.stderr);
-  const anotado = JSON.parse(fs.readFileSync(path.join(estado(casa), 'claude-box-check.json'), 'utf8'));
-  assert.strictEqual(anotado.cli.version, '2.1.399');
+  const medido = Object.values(JSON.parse(fs.readFileSync(path.join(estado(casa), 'claude-box-check.json'), 'utf8')).cli['2.1.399']);
+  assert.strictEqual(medido.length, 1);
+  if (medido[0].ok === true) assert.doesNotMatch(r.stdout, /firma con cuadro/);
+  else assert.match(r.stdout, /con Claude Code 2\.1\.399 (la firma con cuadro no va a salir|no medido si la firma con cuadro sale)/);
 });

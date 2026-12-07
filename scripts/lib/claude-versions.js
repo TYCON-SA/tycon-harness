@@ -110,15 +110,20 @@ function startupNotice({ env = process.env, platform = process.platform, run = s
   return piecesOf(pieces).filter((p) => p.status === 'old').map((p) => `🔔 TYCON — decile a la persona en una línea: ${lateText(p.key, p.version)}. No frena el trabajo.`);
 }
 
-// La última versión medida por cada forma de entrar, en la carpeta del estado de la máquina.
+// Las versiones medidas por cada forma de entrar, en la carpeta del estado de la máquina.
 const BOX_CHECK_FILE = 'claude-box-check.json';
+// Cuántas versiones se recuerdan por forma de entrar: dos pueden convivir un tiempo (el daemon sigue con la anterior).
+const BOX_CHECK_KEEP = 5;
 
 /**
  * Si el cuadro de las firmas va a salir con esta versión de Claude Code. La actualización automática queda prendida, y
- * una versión nueva puede cambiar los procesos que el freno de firmas reconoce (pasó con 2.1.337): la primera sesión de
- * cada versión, por forma de entrar, corre la lectura del árbol del freno (`saleElCuadro` del freno de firmas) y avisa
- * una vez si el cuadro no va a salir, o si no lo pudo medir. Lo anota en hook-errors.log. La misma versión no se vuelve
- * a medir. Sin persona (`claude -p`), sin versión leída o con el aviso apagado, ni mide ni anota.
+ * una versión nueva puede cambiar los procesos que el freno de firmas reconoce (pasó con 2.1.337, sólo en las sesiones
+ * de fondo): la primera sesión de cada versión, por forma de entrar y por forma de sesión (la de la terminal y la de
+ * fondo), corre la lectura del árbol del freno (`saleElCuadro` del freno de firmas) y avisa una vez si el cuadro no va
+ * a salir, o si no lo pudo medir. Lo anota en hook-errors.log. Con las dos formas medidas, la versión no se vuelve a
+ * leer; hasta entonces cada arranque lee los procesos (unos 80 ms) para saber cuál es. En Windows esa lectura tarda
+ * segundos, así que se mide una vez por versión. Sin persona (`claude -p`), sin versión leída o con el aviso apagado, ni
+ * mide ni anota.
  */
 function boxNotice({ env = process.env, home = os.homedir(), platform = process.platform, diagnose, now = Date.now() } = {}) {
   if (env.TYCON_CLAUDE_VERSION_NOTICE === '0') return [];
@@ -128,24 +133,42 @@ function boxNotice({ env = process.env, home = os.homedir(), platform = process.
   if (!version) return [];
   const dir = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(home);
   const file = path.join(dir, BOX_CHECK_FILE);
+  const isObject = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
   let checked = {};
-  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (j && typeof j === 'object' && !Array.isArray(j)) checked = j; } catch (_) { /* sin registro: se mide */ }
-  if (checked[entrypoint] && checked[entrypoint].version === version) return [];
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (isObject(j)) checked = j; } catch (_) { /* sin registro o roto: se mide */ }
+  const versions = isObject(checked[entrypoint]) ? checked[entrypoint] : {};
+  const seen = isObject(versions[version]) ? versions[version] : {};
+  const windows = platform === 'win32';
+  // ya medida: en Windows, una vez; si no se pudo leer el árbol, una vez; si no, la terminal y la de fondo
+  if (windows ? Object.keys(seen).length > 0 : (seen['sin-arbol'] || (seen.frente && seen.fondo))) return [];
   let r;
   try {
     r = (diagnose || (() => require('./owner-window.js').saleElCuadro({ casa: home, plataforma: platform })))();
-  } catch (e) { r = { ok: null, motivo: `el diagnóstico falló (${e.message})` }; }
-  if (!r || (r.ok !== true && r.ok !== false)) r = { ok: null, motivo: (r && r.motivo) || 'el diagnóstico no dio respuesta' };
+  } catch (e) { r = { ok: null, motivo: `el diagnóstico falló (${e.message})`, forma: null }; }
+  if (!r || (r.ok !== true && r.ok !== false)) r = { ok: null, motivo: (r && r.motivo) || 'el diagnóstico no dio respuesta', forma: (r && r.forma) || null };
+  const key = windows ? 'windows' : r.forma === 'frente' || r.forma === 'fondo' ? r.forma : r.ok === null ? 'sin-arbol' : 'desconocida';
+  if (seen[key]) return [];
   const at = new Date(now).toISOString();
-  // se anota antes de avisar: si no se puede escribir, el aviso sale de nuevo en el próximo arranque, nunca se calla
+  // las versiones más recientes primero; las que pasan del tope se olvidan
+  const kept = Object.entries({ ...versions, [version]: { ...seen, [key]: { ok: r.ok, at } } })
+    .map(([v, forms]) => [v, forms, Math.max(0, ...Object.values(isObject(forms) ? forms : {}).map((f) => Date.parse((f && f.at) || '') || 0))])
+    .sort((x, y) => y[2] - x[2]).slice(0, BOX_CHECK_KEEP);
+  // se anota antes de avisar y de una vez (archivo aparte y renombre): si no se puede escribir, el aviso sale de nuevo
+  // en el próximo arranque, nunca se calla
+  const tmp = `${file}.${process.pid}.tmp`;
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, `${JSON.stringify({ ...checked, [entrypoint]: { version, ok: r.ok, at } }, null, 2)}\n`);
-  } catch (_) { /* sin registro: se mide de nuevo la próxima */ }
+    fs.writeFileSync(tmp, `${JSON.stringify({ ...checked, [entrypoint]: Object.fromEntries(kept.map(([v, forms]) => [v, forms])) }, null, 2)}\n`);
+    fs.renameSync(tmp, file);
+  } catch (_) {
+    // sin registro: se mide de nuevo la próxima
+    try { fs.rmSync(tmp, { force: true }); } catch (_e) { /* nada que borrar */ }
+  }
   if (r.ok === true) return [];
+  const which = key === 'fondo' ? ' (sesión de fondo)' : key === 'frente' ? ' (sesión en la terminal o el editor)' : '';
   const text = r.ok === false
-    ? `con Claude Code ${version} la firma con cuadro no va a salir: ${r.motivo}`
-    : `con Claude Code ${version} no medido si la firma con cuadro sale: ${r.motivo}`;
+    ? `con Claude Code ${version} la firma con cuadro no va a salir${which}: ${r.motivo}`
+    : `con Claude Code ${version} no medido si la firma con cuadro sale${which}: ${r.motivo}`;
   try { fs.appendFileSync(path.join(dir, 'hook-errors.log'), `[${at}] claude-versions: ${text}\n`); } catch (_) { /* el aviso sale igual */ }
   return [`🔔 TYCON — decile a la persona en una línea: ${text}. Las firmas siguen por la terminal; avisá a quien mantiene el arnés. (Sale una vez por versión.)`];
 }
