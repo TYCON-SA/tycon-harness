@@ -3010,7 +3010,7 @@ const TEXTOS = {
   'tablero.sinDisco': { es: 'el sitio no tiene disco: no guarda el tablero (falta SITE_DATA_DIR)', en: 'the site has no disk: it does not keep the board (SITE_DATA_DIR is missing)' },
   'tablero.sinTablero': { es: 'sin tablero, listo para migrar: el tablero se sube con la migración en partes', en: 'no board yet, ready to migrate: the board is uploaded with the migration in parts' },
   'tablero.perdido': { es: 'el tablero no está en el disco: hubo uno y falta tablero.json. Sólo lo vuelve a cargar la migración en partes', en: 'the board is not on the disk: there was one and tablero.json is missing. Only the migration in parts loads it again' },
-  'tablero.grande': { es: 'lo que mandó la máquina pasa de {kb} KB: un tablero así se sube con la migración en partes', en: 'what the machine sent is over {kb} KB: a board this size is uploaded with the migration in parts' },
+  'tablero.grande': { es: 'lo que mandó la máquina pasa de {kb} KB: no lo tomé. Los cambios van de a uno, con board.js add y set', en: 'what the machine sent is over {kb} KB: I did not take it. Changes go one at a time, with board.js add and set' },
 };
 
 // lo que dice un proveedor de inicio de sesión que nombra su nube o su marca vive en su archivo (auth-providers/, la

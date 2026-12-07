@@ -79,6 +79,10 @@ function veElTablero(quien, perilla) {
 
 const TOPES = Object.freeze({
   maquinas: 50, bytesAutenticada: MAX_MESSAGE_BYTES, bytesSinAutenticar: 2 * 1024, mensajesPorSegundo: 10,
+  // un pedido firmado del tablero (/live/board): el save manda el tablero entero, y 255 filas ya pasan de 110 KB. 512 KB
+  // son unas cuatro veces eso, y dejan lugar a la lectura (las filas más el título de cada número dado), que la máquina
+  // corta en 1 MB. El de los mensajes de la oficina (bytesAutenticada) sigue en 64 KB
+  bytesTablero: 512 * 1024,
   navegadoresPorCuenta: 5, navegadoresTotal: 200, sinAutenticarPorDireccion: 2, sinAutenticarTotal: 1000,
   // un navegador que no lee se corta antes de llenar la memoria del sitio
   bufferNavegadorBytes: 4 * 1024 * 1024,
