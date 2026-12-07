@@ -27,13 +27,16 @@
  * nueva por huella, sin su correo. Un lugar sale `con-uso` si una máquina registra con él algo que no es un permiso (un
  * permiso lo saca el retiro), y `sin-medir` si una máquina no lo cuenta (una versión que no lo sube). Una máquina sin la
  * versión bajada va en `machines_not_moved`, y una callada en la ventana, en `machines_unreported`. La fecha es la más
- * tardía de las `retire_after` de legacy-home-names.json.
+ * tardía de las `retire_after` de legacy-home-names.json. Con `--home` es un AVISO, no un portón: cada máquina retira sola
+ * en su arranque, con su revisión local, lo que en ella ya nada usa (y antes reescribe lo que lo nombra en la
+ * configuración de Claude Code y de Codex), así que lo que dice no frena el retiro de nadie: sale 0 aunque haya usos o
+ * máquinas calladas, y 2 sólo si una consulta falló.
  *
  * Uso: node scripts/tools/legacy-retire-check.js [--json] [--today AAAA-MM-DD] [--map <f>] [--sources <f>]
  *        [--mirror <dir>] [--no-download] [--parity <f>] [--repos-root <dir>] [--az <ejecutable>]
  *      node scripts/tools/legacy-retire-check.js --home [--json] [--today AAAA-MM-DD] [--homes <f>] [--mirror <dir>]
  *        [--no-download]
- * Salida: 2 si una consulta falló o una máquina esperada no reportó · si no, 1 si la fecha no llegó o alguna entrada no
+ * Salida (sin `--home`): 2 si una consulta falló o una máquina esperada no reportó · si no, 1 si la fecha no llegó o alguna entrada no
  *         está limpia · si no, 0. El retiro parcial se arma con el `--json`, nunca con el código de salida.
  */
 
@@ -485,7 +488,9 @@ function checkHome(o) {
   if (unreported.length) reasons.push(`${unreported.length} máquina(s) sin reportar en la ventana: ${unreported.join(', ')}`);
   for (const f of failed) reasons.push(`no pude medir ${f.source}: ${f.error}`);
 
-  const code = failed.length || unreported.length ? 2 : (reasons.length ? 1 : 0);
+  // un aviso, no un portón: cada máquina retira sola en su arranque, con su revisión local, lo que en ella ya nada usa; lo
+  // que dice no frena ningún retiro (D9 de la historia 8.24). Sale 2 sólo si una consulta falló
+  const code = failed.length ? 2 : 0;
   return {
     code,
     report: {
@@ -504,7 +509,7 @@ function main(argv) {
   if (o.json) process.stdout.write(`${JSON.stringify(r.report, null, 1)}\n`);
   else if (o.home) {
     const n = (s) => r.report.places.filter((p) => p.state === s).length;
-    process.stdout.write(`${r.code === 0 ? 'Se pueden retirar los tres lugares viejos' : r.code === 1 ? 'Todavía no se retiran los lugares viejos' : 'No pude medir todo'} (${r.report.today}, ${r.report.machines.length} máquina(s)): ${n('limpia')} limpio(s), ${n('con-uso')} con uso, ${n('sin-medir')} sin medir.\n`);
+    process.stdout.write(`${r.code === 2 ? 'No pude medir todo' : (r.report.reasons.length ? 'Aviso: hay algo que mirar en los lugares viejos (no frena: cada máquina los retira sola en su arranque cuando ya nada los usa)' : 'Los tres lugares viejos ya no se usan')} (${r.report.today}, ${r.report.machines.length} máquina(s)): ${n('limpia')} limpio(s), ${n('con-uso')} con uso, ${n('sin-medir')} sin medir.\n`);
     for (const m of r.report.reasons) process.stdout.write(`  · ${m}\n`);
   } else {
     const n = (s) => r.report.entries.filter((e) => e.state === s).length;
