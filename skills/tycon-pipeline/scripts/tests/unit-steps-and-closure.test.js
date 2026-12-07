@@ -1162,9 +1162,10 @@ test('smoke-run.sh: tapar el cmd no toca los campos con los que se cruza el espe
   fs.mkdirSync(repo, { recursive: true });
   execFileSync('git', ['init', '-q'], { cwd: repo });
   const evidence = path.join(repo, '.advisors', 'dod-runtime');
-  // el comando que se mide no pasa por un shell: node con la clave en su texto, que el tapado tiene que sacar
+  // el comando que se mide no pasa por un shell: node con la clave en su texto, que el tapado tiene que sacar. El texto no
+  // empieza con «/»: Git Bash, en Windows, lo tomaría por una ruta y lo reescribiría
   spawnSync('bash', [path.join(SCRIPTS, 'smoke-run.sh'), evidence, '9.5', '--acs', '4,5', '--pass-if', 'el comando termina bien', '--',
-    process.execPath, '-e', '/* curl -H "X-Api-Key: omni_AbCdEfGh_1234567890123456789012345" http://x */'], {
+    process.execPath, '-e', '0 // curl -H "X-Api-Key: omni_AbCdEfGh_1234567890123456789012345" http://x'], {
     env: { ...process.env, ...fakeHomeEnv(fakeHome) }, cwd: os.tmpdir(), encoding: 'utf8',
   });
   const led = fs.readFileSync(path.join(evidence, '9.5-smoke-ledger.jsonl'), 'utf8')
@@ -1175,6 +1176,7 @@ test('smoke-run.sh: tapar el cmd no toca los campos con los que se cruza el espe
   assert.equal(led.ts, esp.ts, 'mismo ts → el cruce sigue apareando');
   assert.deepEqual(led.acs, esp.acs);
   assert.equal(led.exit, esp.exit);
+  assert.equal(led.exit, 0, 'el comando que se mide corrió bien');
   assert.ok(!led.cmd.includes('omni_AbCdEfGh'), 'y la clave no viajó');
   fs.rmSync(fakeHome, { recursive: true, force: true });
 });
