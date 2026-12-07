@@ -1306,10 +1306,14 @@ function main() {
     if (freno && freno.aviso) process.stderr.write(`⚠️  ${freno.aviso}\n`);
     // el commit fuera de una ejecución (`commit-fuera`): sólo donde la ventana le llega a una persona, pregunta, salvo que
     // el perfil del equipo lo ponga en sombra (scripts/lib/shadow-mode.js: anota lo que habría preguntado, con su fecha de
-    // salida y quién decide, y no le dice nada al agente). Sin poder preguntarle a la sombra, pregunta
+    // salida y quién decide, y no le dice nada al agente). Sin poder preguntarle a la sombra, pregunta. Sin el dato del
+    // modo no pregunta (no se sabe si la ventana le llega a alguien), y en Codex tampoco: ahí la pregunta sale como
+    // negativa y frenaría cada commit
     if (freno && freno.sombra) {
       const modo = event.permission_mode == null ? null : String(event.permission_mode);
-      if (modo === null || ['default', 'acceptEdits', 'plan'].includes(modo)) {
+      let codex = false;
+      try { codex = require('../../../scripts/lib/hook-ask.js').esCodex(event); } catch (_) { codex = false; }
+      if (!codex && modo !== null && ['default', 'acceptEdits', 'plan'].includes(modo)) {
         let frena = true;
         try { frena = require('../../../scripts/lib/shadow-mode.js').blocks({ guard: 'on-pre-commit', rule: freno.sombra.regla, cmd: command, session: event.session_id }); } catch (_) { frena = true; }
         if (frena && !freno.pregunta) freno.pregunta = '¿COMMITEO? «git commit» fuera de una ejecución: el commit se hace cuando la persona lo pide. Con el sí, commitea.';

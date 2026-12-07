@@ -61,8 +61,8 @@ function lab(t) {
   git(repo, 'push', '-q', '-u', 'origin', RAMA);
   return { home, repo };
 }
-function gancho(L, command, modo, pre = null) {
-  const ev = { session_id: SID, tool_name: 'Bash', tool_input: { command }, cwd: L.repo, ...(modo ? { permission_mode: modo } : {}) };
+function gancho(L, command, modo, pre = null, extra = {}) {
+  const ev = { session_id: SID, tool_name: 'Bash', tool_input: { command }, cwd: L.repo, ...(modo ? { permission_mode: modo } : {}), ...extra };
   const r = spawnSync(process.execPath, [...(pre ? ['-r', pre] : []), HOOK], {
     cwd: L.repo, input: JSON.stringify(ev), encoding: 'utf8', timeout: 60000,
     env: { ...SIN_SESION, ...GIT_ENV, HOME: L.home, USERPROFILE: L.home, TYCON_CLOSURE_RECORD: 'off', TYCON_ADVISORS_GATE: 'off' },
@@ -232,6 +232,10 @@ test('T4 CommitFuera_EnSombra @T-551', (t) => {
   const sinEntrada = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default', conSombra(t, []).pre);
   assert.match(sinEntrada.stdout, VENTANA, 'sin la sombra del perfil, pregunta');
   assert.match(sinEntrada.stdout, /COMMITEO/);
+  // sin el dato del modo, o en Codex (donde la pregunta saldría como negativa y frenaría cada commit), no pregunta
+  assert.doesNotMatch(gancho(L, 'git commit -m "agregar el combo de provincias"', null, conSombra(t, []).pre).stdout, VENTANA, 'sin el modo');
+  const codex = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default', conSombra(t, []).pre, { turn_id: 'turn-1' });
+  assert.doesNotMatch(codex.stdout, /permissionDecision/, `en Codex: ${codex.stdout}`);
   // la regla puede estar en sombra: no es de seguridad ni ya frenaba antes
   const SM = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'shadow-mode.js'));
   const e = { guard: 'on-pre-commit', rule: 'commit-fuera', from: '2026-12-06', until: '2027-01-05', decides: 'el dueño del arnés', why: 'medida contra el mes' };
