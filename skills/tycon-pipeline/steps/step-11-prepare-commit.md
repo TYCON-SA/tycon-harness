@@ -31,8 +31,11 @@ El comando frena en código lo siguiente (no hace falta repetir la verificación
   el ok de guardar, `tasks/todo.md`, y de la historia de la corrida su estado, sus tildes, su Change Log, su Dev Agent
   Record y sus «Cambios de comportamiento». Tampoco frena lo que trajo `main`: con la rama al día (también con la mezcla
   sin cerrar, antes de su commit), un archivo que quedó igual al de `main` no lo cambia el pedido, aunque la foto
-  revisada trajera otra versión (una rama apilada sobre otra historia que ya entró). Lo escrito a mano al resolver un
-  choque sí frena. Sale 2, nombra cada archivo y el `smart-reloop` de la vuelta siguiente (con `--files` del diff completo, como
+  revisada trajera otra versión (una rama apilada sobre otra historia que ya entró). Si todo lo distinto es lo revisado
+  más una mezcla limpia de `main` en archivos que la rama también cambia (la misma regla que la constancia de
+  controles: `git merge-file` sin choques da lo de ahora), frena pidiendo la **vuelta de main**: un `smart-reloop` sólo
+  sobre esos archivos, que no cuenta para el tope de vueltas ni pide firma aunque el tope ya se haya pasado. Lo escrito
+  a mano al resolver un choque, o un cambio propio, frena como siempre. Sale 2, nombra cada archivo y el `smart-reloop` de la vuelta siguiente (con `--files` del diff completo, como
   siempre). Lo sin commitear adentro de un submódulo o de un repo anidado, que el sello no ve (anota de cada uno sólo su
   commit), también frena, con su carpeta adelante: otra vuelta no lo arregla, se commitea en su repo o se descarta. Uno
   que no se puede mirar frena igual. Igual sin cambios: «lo que se guarda es lo revisado (<sellos>)». Antes comprueba que la copia de la vuelta

@@ -575,7 +575,7 @@ function pasosDeLaVueltaExtra({ iter, runDir, repoAbs = null, storyPath = null, 
   return pasos.map((p, i) => `${i + 1}) ${p}`);
 }
 
-function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, storyPath = null, sesion = null, vueltaChica = false, sinCodigo = false, baseIter = null }) {
+function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, storyId, storyPath = null, sesion = null, vueltaChica = false, sinCodigo = false, baseIter = null, vueltaDeMain = false }) {
   const tope = rr.tope({ repo: repoAbs });
   const stateDir = stateDirOf(os.homedir());
   const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), story: storyId, iter, ...g })}\n`); };
@@ -586,7 +586,17 @@ function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, storyPath = n
     process.stderr.write(`🛑 La corrida de la sesión ${estadoPipeline.paraOtra.pedida} es de la story ${estadoPipeline.paraOtra.storyId}, y --story nombra la ${storyId}. No escribí nada.\n`);
     process.exit(2);
   }
-  if (iter <= tope.value) {
+  // la vuelta de main (sólo lo que trajo una mezcla limpia de main en archivos de la rama) no cuenta para el tope ni pide
+  // firma: se anota, y las vueltas de main anteriores tampoco cuentan para las que siguen
+  if (vueltaDeMain && !estadoPipeline.paraOtra) {
+    if (args.extraRound) return `🛑 La vuelta ${iter} es una vuelta de main (sólo lo que trajo una mezcla limpia de main): no cuenta para el tope ni pide firma. Pedí el set sin --extra-round.\n`;
+    anotar({ name: 'main-merge-round', status: 'ok', tope: tope.value });
+    process.stderr.write(`ℹ️  La vuelta ${iter} es una vuelta de main: revisa sólo lo que trajo una mezcla limpia de main en archivos de la rama. No cuenta para el tope de ${tope.value} ni pide firma.\n`);
+    return null;
+  }
+  // sólo las de esta corrida: sin la hora de arranque del marcador, ninguna cuenta
+  const deMainAntes = marcador && marcador.startedAt ? rr.vueltasDeMain({ stateDir, story: storyId, desde: marcador.startedAt }).filter((n) => n < iter).length : 0;
+  if (iter - deMainAntes <= tope.value) {
     if (estadoPipeline.paraOtra) return `🛑 La vuelta ${iter} está dentro del tope de ${tope.value}: no necesita la vuelta extra ni la firma. ${laPideLaCorrida}.\n`;
     if (args.extraRound) return `🛑 La vuelta ${iter} no necesita la vuelta extra ni la firma: está dentro del tope de ${tope.value}. Pedí el set sin --extra-round.\n`;
     for (const p of tope.problems || []) process.stderr.write(`⚠️  ${p}\n`);
@@ -748,7 +758,7 @@ function fotoAlLanzar(iter, horaDelSello) {
 
 // ¿Cambió algo desde la última vuelta sellada de esta sesión que «Preparar» contaría? `{ vacio: true }` si nada, o
 // `{ vacio: false, motivo }` (lo cambiado, o por qué no se pudo mirar: ante la duda, no está vacío).
-function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null }) {
+function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null, sellosVistos = null }) {
   try {
     const ft = require('./frozen-tree.js');
     const sid = sessionIdFileKey();
@@ -757,6 +767,8 @@ function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null }) {
       : ft.ultimaVuelta(stateDirOf(os.homedir()), sid, 'revisores');
     if (!v || !(v.repos || []).length) return { vacio: false, sinMedir: true, motivo: 'no hay una vuelta sellada con qué comparar' };
     if (v.story !== undefined && v.story !== null && String(v.story) !== String(storyId)) return { vacio: false, sinMedir: true, motivo: 'la última vuelta sellada es de otra historia' };
+    // con `sellosVistos` (los de la foto al lanzar), la vuelta sellada tiene que ser la que leyeron los revisores
+    if (sellosVistos && !(v.repos || []).every((r) => sellosVistos[r.repo] === r.tree)) return { vacio: false, sinMedir: true, motivo: 'el sello de la vuelta no es el que leyeron sus revisores' };
     const { marcador } = readSessionMarkerStrict();
     const marker = marcador || { storyId, repoPath: repoAbs };
     const storyArg = args.story || marker.storyPath || null;
@@ -766,6 +778,11 @@ function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null }) {
     if (c.error) return { vacio: false, sinMedir: true, motivo: c.error };
     if (!c.distintos.length) return { vacio: true };
     const lista = c.distintos.map((d) => d.f);
+    // todo lo distinto es lo revisado más una mezcla limpia de main: la vuelta de main (topeDeVueltas)
+    const mezcla = c.mezclaLimpia || [];
+    if (mezcla.length === c.distintos.length && !c.adentro.length) {
+      return { vacio: false, soloMezcla: true, archivos: mezcla.map((d) => ({ repo: d.repo, f: d.f })), motivo: `lo que trajo una mezcla limpia de main en ${lista.slice(0, 5).join(', ')}${lista.length > 5 ? '…' : ''}` };
+    }
     return { vacio: false, motivo: `cambió después de la última vuelta revisada ${lista.slice(0, 5).join(', ')}${lista.length > 5 ? '…' : ''}` };
   } catch (e) { return { vacio: false, sinMedir: true, motivo: `no pude comparar con lo revisado (${(e && e.message) || e})` }; }
 }
@@ -878,7 +895,7 @@ function movidaDesde(desde, marcador, storyId, repoAbs) {
 // `vueltaChica`: el re-loop ya calculó que desde la última vuelta sólo cambiaron textos. Esa vuelta pasa el tope sin firma
 // y no pide la nota de repensar: no es un arreglo que se repite. `sinCodigo`: la vuelta no trae código ni revisores que
 // lanzar; se cierra sola, sin tope, sin firma y sin nota.
-function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = null } = {}) {
+function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = null, vueltaDeMain = false } = {}) {
   const rt = require('./rethink.js');
   // La vuelta que vale es la MAYOR entre la que declara quien llama, la que cuenta el marcador (las fotos de iteración
   // guardadas: la última + 1, o el `iter` que lleve alguna) y la de la propia carpeta de la corrida: si ya se sirvió alguna
@@ -978,9 +995,9 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   const ultimaLanzada = ultima > 0 && (!deEstaCorrida || rr.lanzada(marcador, ultima) || movidaDesde(servidaEn, marcador, storyId, repoAbs));
   const iter = ultima > 0 ? Math.max(pedida, ultimaLanzada ? ultima + 1 : ultima) : pedida;
   // El tope de vueltas: más allá, sólo una vuelta extra que autorizó una persona.
-  const bloqueoDelTope = topeDeVueltas({ args, iter, rr, marcador, runDir, repoAbs, storyId, vueltaChica, sinCodigo, baseIter });
+  const bloqueoDelTope = topeDeVueltas({ args, iter, rr, marcador, runDir, repoAbs, storyId, vueltaChica, sinCodigo, baseIter, vueltaDeMain });
   if (bloqueoDelTope) return bloqueoDelTope;
-  if (iter >= rt.FIRST_ITER && !vueltaChica && !sinCodigo) {
+  if (iter >= rt.FIRST_ITER && !vueltaChica && !sinCodigo && !vueltaDeMain) {
     const dice = [];
     if (iter !== declarada) {
       dice.push(`Pediste la vuelta ${args.iter === undefined ? '(sin --iter)' : declarada}, pero ${iter === pedida
@@ -1014,4 +1031,4 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   return null;
 }
 
-module.exports = { pasosDeLaVueltaExtra, horaDe, movidaDesde, fotoAlLanzar, topeDeVueltas, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start };
+module.exports = { pasosDeLaVueltaExtra, horaDe, movidaDesde, fotoAlLanzar, topeDeVueltas, cambiosDesdeLoRevisado, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start };
