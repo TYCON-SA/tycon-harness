@@ -38,7 +38,7 @@ const CON_VALOR = new Set(['-m', '--message', '-F', '--file', '-C', '--reuse-mes
   '-b', '-B', '--orphan', '--create', '--force-create']);
 const CREA = new Set(['-b', '-B', '-c', '-C', '--orphan', '--create', '--force-create']);
 // la rama actual escrita como un comando (`$(git branch --show-current)`): es HEAD
-const RAMA_ACTUAL = /^\$\(\s*git\s+(branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+--short\s+(-q\s+)?HEAD)\s*\)$/;
+const RAMA_ACTUAL = /^(?:\$\(|`)\s*git\s+(branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+--short\s+(-q\s+)?HEAD)\s*(?:\)|`)$/;
 const DE_CHECKOUT = new Set(['checkout', 'switch']);
 
 function git(dir, args) {
@@ -79,10 +79,11 @@ function esDeTrabajo(bloque) {
 }
 
 /**
- * ¿La carpeta está en la copia compartida? `{ raiz, rama, worktrees }` si sí; null si no o si no se sabe. `worktrees`:
+ * ¿La carpeta está en la copia compartida? `{ raiz, rama, worktrees, principal }` si sí; null si no o si no se sabe. Es la
+ * definición única de «copia compartida»: la usan esta regla y el arranque del pipeline. `worktrees`:
  * cuántos worktrees de trabajo cuelgan de ella; `rama`: la rama de antes del comando (null si está suelta).
  */
-function copiaDe(dir, consultar) {
+function copiaDe(dir, consultar = git) {
   const r = consultar(dir, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-dir', '--git-common-dir', '--is-bare-repository']);
   if (!r.ok) return null;
   const [raiz, gitDir, comun, desnudo] = r.out.split('\n').map((x) => x.trim());
@@ -104,9 +105,22 @@ function copiaDe(dir, consultar) {
  * A qué rama deja la copia un `checkout`/`switch`: el nombre, `null` si la deja suelta o no se sabe, o `undefined` si
  * no la mueve (trae archivos).
  */
+// `-bwt/x` y `--create=wt/x` son `-b wt/x` y `--create wt/x`
+function separar(resto) {
+  const out = [];
+  for (const x of resto) {
+    const larga = /^(--create|--force-create|--orphan)=(.+)$/.exec(x);
+    const corta = /^-([bBcC])(.+)$/.exec(x);
+    if (larga) out.push(larga[1], larga[2]);
+    else if (corta) out.push(`-${corta[1]}`, corta[2]);
+    else out.push(x);
+  }
+  return out;
+}
+
 function ramaDespuesDe(g, dir, consultar, movida) {
   const sigue = (g.resto || []).some((x) => x === '-t' || x === '--track');
-  const resto = (g.resto || []).filter((x) => x !== '-t' && x !== '--track');
+  const resto = separar((g.resto || []).filter((x) => x !== '-t' && x !== '--track'));
   if (tiene(resto, '-p', '--patch')) return undefined;
   const corte = resto.indexOf('--');
   if (corte >= 0 && corte < resto.length - 1) return undefined;   // archivos después de `--`
@@ -204,29 +218,35 @@ function copiaCompartida(command, { cwd = process.cwd(), home, consultar = git }
 
 /**
  * El texto del freno: qué pasó y, paso por paso, cómo pasar ese trabajo a un worktree propio sin perder la rama ni lo
- * que está sin commitear. Una ejecución del pipeline abierta en esa copia guarda sus rutas en el marcador: no se mueve
- * con estos pasos, y el texto dice que se pare y se avise.
+ * que está sin commitear. Lo sin commitear se guarda nombrando los archivos: el freno de los cambios escondidos
+ * (GIT-C6) frena un stash de toda la copia, porque en la copia compartida puede haber cambios de otra sesión. Una
+ * ejecución del pipeline abierta en esa copia guarda sus rutas en el marcador: no se mueve con estos pasos, y el texto
+ * dice que se pare antes del primero y se avise.
  */
 function mensaje(c) {
   const que = c.sub === 'commit' ? 'commit' : 'empuje';
-  const principal = c.principal ? `\`${c.principal}\`` : 'la rama principal';
-  const volver = c.principal ? c.principal : '<rama principal>';
+  const volver = c.principal || '<rama principal>';
   const wt = `${path.dirname(c.raiz)}${path.sep}${path.basename(c.raiz)}--wt-<nombre>`;
-  const enRama = c.ramaDeAntes === c.rama;
+  // el comando frenado no corrió: la copia sigue en `ramaDeAntes`, y una rama que el comando creaba todavía no existe
+  const existe = c.ramaDeAntes === c.rama;
+  const yaEnLaPrincipal = c.ramaDeAntes && esCompartida(c.ramaDeAntes);
   return [
     `🔒 ${que} de la rama ${c.rama} desde la copia compartida de ${c.raiz}: es la carpeta principal del repo y de ella `
       + `cuelgan ${c.worktrees} worktree(s) de trabajo. Esa carpeta es de todas las sesiones de la máquina: una rama de `
       + 'trabajo ahí le cambia el piso a las demás.',
-    'Cómo pasar este trabajo a un worktree propio, sin perder la rama ni lo que está sin commitear:',
-    `  1. git -C ${c.raiz} stash push -u -m <nombre>      (sólo si hay algo sin commitear)`,
-    enRama
-      ? `  2. git -C ${c.raiz} switch ${volver}      (la copia vuelve a ${principal})`
-      : `  2. la copia ya está fuera de ${c.rama}: si la cambiaste en este comando, no lo corras; si no, git -C ${c.raiz} switch ${volver}`,
-    `  3. git -C ${c.raiz} worktree add ${wt} ${c.rama}      (si la rama no existe todavía: -b ${c.rama} origin/${volver})`,
-    `  4. cd ${wt} && git stash apply "stash^{/<nombre>}"      (por nombre: la pila de stash es de todas las copias)`,
+    'Si en esta copia hay una ejecución del pipeline abierta, no sigas: avisá a la coordinadora o a la persona. El marcador '
+      + 'de la ejecución guarda las rutas de esta copia y no se muda con estos pasos.',
+    'Si no, cómo pasar este trabajo a un worktree propio, sin perder la rama ni lo que está sin commitear:',
+    `  1. git -C ${c.raiz} stash push -u -m <nombre> -- <tus archivos>      (sólo si hay algo tuyo sin commitear; nombrá `
+      + 'tus archivos: en la copia compartida puede haber cambios de otra sesión)',
+    yaEnLaPrincipal
+      ? `  2. la copia ya está en ${c.ramaDeAntes}: salteá este paso.`
+      : `  2. git -C ${c.raiz} switch ${volver}      (la copia vuelve a la rama principal)`,
+    existe
+      ? `  3. git -C ${c.raiz} worktree add ${wt} ${c.rama}`
+      : `  3. git -C ${c.raiz} worktree add -b ${c.rama} ${wt} origin/${volver}      (la rama todavía no existe)`,
+    `  4. cd ${wt}, git stash list (el tuyo es la línea con <nombre>: stash@{N}) y git stash apply stash@{N}`,
     '  5. commiteá y empujá desde el worktree (guides/git-worktrees.md §«La copia compartida»).',
-    'Si en esta copia hay una ejecución del pipeline abierta, pará antes del paso 2 y avisá a la coordinadora o a la '
-      + 'persona: el marcador de la ejecución guarda las rutas de esta copia y no se muda con estos pasos.',
     '',
   ].join('\n');
 }

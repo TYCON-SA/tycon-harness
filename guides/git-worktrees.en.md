@@ -65,18 +65,20 @@ worktrees is committed in its only copy as usual. This also applies to a dev who
 the pipeline opens a worktree for another story (PIPE-C10): from then on their copy is shared, and their work moves to a
 worktree.
 
-How to move the work from the shared copy to a worktree of your own without losing the branch or what is uncommitted
-(the brake's message brings them with the paths and names already filled in):
+If a pipeline run is open in the copy, do not go on: tell the coordinator or the person. The run's marker keeps the
+copy's paths (the repo, the story, the run folder) and does not move with these steps. Otherwise, this is how to move
+the work to a worktree of your own without losing the branch or what is uncommitted (the brake's message brings them
+with the paths and names already filled in):
 
-1. `git -C <copy> stash push -u -m <name>`, only if something is uncommitted.
-2. `git -C <copy> switch <main branch>`: the copy goes back to the main branch.
+1. `git -C <copy> stash push -u -m <name> -- <your files>`, only if something of yours is uncommitted. Name the files:
+   the shared copy may hold another session's changes, and the hidden-changes brake (GIT-C6) stops a stash of the whole
+   copy.
+2. `git -C <copy> switch <main branch>`: the copy goes back to the main branch (skip it if it is already there).
 3. `git -C <copy> worktree add ../<repo>--wt-<name> <branch>`; if the branch does not exist yet,
-   `-b <branch> origin/<main branch>`.
-4. In the worktree, `git stash apply "stash^{/<name>}"`: by name, because the stash stack is shared by every copy.
+   `git -C <copy> worktree add -b <branch> ../<repo>--wt-<name> origin/<main branch>`.
+4. In the worktree, `git stash list` gives the number of yours (the line with `<name>`: `stash@{N}`), and
+   `git stash apply stash@{N}` applies it. By number, because the stash stack is shared by every copy.
 5. Commit and push from the worktree.
-
-If a pipeline run is open in the copy, stop before step 2 and tell the coordinator or the person: the run's marker keeps
-the copy's paths (the repo, the story, the run folder) and does not move with these steps.
 
 ---
 

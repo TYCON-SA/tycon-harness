@@ -121,7 +121,7 @@ test('T1 CopiaCompartida_RamaDeTrabajoConCommitYEmpujeFrena @T-606', (t) => {
   assert.match(r.stderr, /stash push -u -m[\s\S]*switch[\s\S]*worktree add[\s\S]*stash apply/, "los pasos, en orden");
   assert.match(r.stderr, /ejecución del pipeline abierta[\s\S]*coordinadora/);
   assert.ok(!/\bmain\b/.test(REGLA().mensaje(c)), 'el mensaje no fija el nombre de la rama principal');
-  assert.match(REGLA().mensaje(c), /stash\^\{\/<nombre>\}/, 'el stash se aplica por nombre');
+  assert.match(REGLA().mensaje(c), /git stash list[\s\S]*git stash apply stash@\{N\}/, 'el stash se aplica por su número');
   // el valor de -m no es una opción
   assert.ok(REGLA().copiaCompartida('git commit --allow-empty -m "--dry-run"', { cwd: L.repo }), '-m "--dry-run"');
 });
@@ -143,6 +143,19 @@ test('T1b CopiaCompartida_RamaCreadaEnElMismoComandoFrena @T-606', (t) => {
     const c = REGLA().copiaCompartida(cmd, { cwd: L.repo });
     assert.ok(c && c.rama === 'wt/nueva', `${cmd} → ${JSON.stringify(c)}`);
   }
+  // las formas pegadas y la rama actual entre acentos graves
+  for (const cmd of ['git checkout -bwt/nueva && git commit --allow-empty -m x', 'git switch -cwt/nueva && git commit --allow-empty -m x',
+    'git switch --create=wt/nueva && git commit --allow-empty -m x', 'git switch -c wt/nueva && git push origin `git branch --show-current`']) {
+    const c = REGLA().copiaCompartida(cmd, { cwd: L.repo });
+    assert.ok(c && c.rama === 'wt/nueva', `${cmd} → ${JSON.stringify(c)}`);
+  }
+  // la rama nace en el comando frenado: la copia sigue en main (se saltea volver) y el worktree la crea con -b
+  const nueva = REGLA().copiaCompartida('git switch -c wt/nueva && git commit --allow-empty -m x', { cwd: L.repo });
+  const texto = REGLA().mensaje(nueva);
+  assert.match(texto, /ya está en main: salteá/);
+  assert.match(texto, /worktree add -b wt\/nueva /);
+  assert.match(texto, /stash push -u -m <nombre> -- <tus archivos>/, 'el stash nombra los archivos (GIT-C6)');
+  assert.ok(texto.indexOf('ejecución del pipeline abierta') < texto.indexOf('  1. '), 'la ejecución abierta se avisa antes del primer paso');
   // `switch -` vuelve a la rama anterior: la de trabajo
   git(L.repo, 'switch', '-q', '-c', 'wt/previa');
   git(L.repo, 'switch', '-q', 'main');
