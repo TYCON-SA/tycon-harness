@@ -40,7 +40,8 @@
  * versión instalada y la misma pedida) espera cada vez más: 1, 2 y 4 días, y después de 4 fallos iguales no se reintenta
  * solo. Cada intento deja un respaldo entero de la base, y un fallo que no se arregla solo (Homebrew delante en el PATH,
  * sin red) no tiene que dejar uno por día. Un intento que quedó a medias (la máquina se apagó) cuenta como un fallo. Si
- * cambia la versión instalada o la pedida, se intenta enseguida. El arranque dice cuándo lo vuelve a intentar, o que ya
+ * cambia la versión que fija el arnés, se intenta enseguida (y en el proceso de fondo, también si cambió la instalada).
+ * Una mirada previa que no puede (sin sqlite3) espera igual, pero no llega al tope: no dejó ningún respaldo. El arranque dice cuándo lo vuelve a intentar, o que ya
  * no lo hace solo, con el comando para hacerlo a mano.
  *
  * NUNCA: con la casa de un laboratorio (una HOME que no es la de la cuenta), con ENGRAM_DATA_DIR apuntando a otra base
@@ -387,7 +388,7 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
   if (sameFailureWaiting(prev, { desde, hasta, now: deps.now() })) {
     const n = priorFailures(prev, desde, hasta);
     log(n >= MAX_FAILURES
-      ? `el intento ${desde} → ${hasta} falló ${n} veces seguidas: no lo repito solo hasta que cambie la versión instalada o la pedida`
+      ? `el intento ${desde} → ${hasta} falló ${n} veces seguidas: no lo repito solo hasta que cambie la versión que fija el arnés`
       : `el último intento (${desde} → ${hasta}) falló ${n} vez/veces seguidas: espero ${backoffDays(n)} día(s) antes de repetirlo`);
     return 'espera-fallo';
   }
@@ -412,9 +413,10 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
     if (triedToday(readJson(statusFile), deps.now())) { log('otro intento ya corrió hoy'); return 'ya-hoy'; }
     const fallosAntes = priorFailures(prev, desde, hasta);
     const base = { intento: stamp(deps.now()), desde, hasta, registro: path.join(stateDir, LOG) };
-    const terminar = (res) => {
+    // `sinTope`: un fallo que no dejó respaldo (la mirada previa) espera, pero no llega al tope
+    const terminar = (res, { sinTope = false } = {}) => {
       const fin = { ...base, estado: 'terminado', ...res, terminado: stamp(deps.now()) };
-      if (fin.salida !== 0) fin.fallos = fallosAntes + 1;
+      if (fin.salida !== 0) fin.fallos = sinTope ? Math.min(fallosAntes + 1, MAX_FAILURES - 1) : fallosAntes + 1;
       writeStatus(statusFile, fin);
       return fin;
     };
@@ -423,7 +425,7 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
     if (OFF_RE.test(pre.out || '')) { log('engram está apagado en el arnés: no actualizo'); return 'apagado'; }
     if (pre.status !== 0) {
       appendLog(stateDir, String(pre.out || '').trimEnd());
-      const fin = terminar({ salida: pre.status, resumen: summary(pre.out) || `⛔ la mirada previa salió ${pre.status}` });
+      const fin = terminar({ salida: pre.status, resumen: summary(pre.out) || `⛔ la mirada previa salió ${pre.status}` }, { sinTope: true });
       log(`la mirada previa (engram-upgrade.js --status) salió ${pre.status}: no paré nada ni respaldé (${fin.fallos} fallo(s) seguidos)`);
       return 'fallo';
     }
@@ -462,11 +464,11 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
       }
       log(`servidor compartido: ${servidor}`);
     }
-    if (r.status === 1 && BUSY_RE.test(r.out || '')) {
-      // una sesión se abrió justo antes: no tocó nada, y no gasta el intento
+    if (r.status === 1 && (BUSY_RE.test(r.out || '') || OTHER_RUN_RE.test(r.out || ''))) {
+      // una sesión se abrió justo antes, o una persona lo está corriendo a mano: no tocó nada, y no gasta el intento
       writeStatus(statusFile, prev || {});
       noteWait(stateDir, 1, pin, deps.now(), deps.fmt);
-      log('una sesión se abrió justo antes de actualizar: no se tocó nada. Lo intento al cerrarse la próxima');
+      log('no se tocó nada: una sesión se abrió justo antes de actualizar, u otra ejecución lo está corriendo a mano. Lo intento al cerrarse la próxima');
       return 'ocupado';
     }
     // el intento corrido reemplaza todo lo anterior, también la espera de un cierre anterior

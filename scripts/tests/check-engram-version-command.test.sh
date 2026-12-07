@@ -290,17 +290,36 @@ dos_chequeos c '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"
 SHC="$SH"; PSC="$PS"
 dos_chequeos d '{"espera":{"fecha":"2026-12-07T21:05:00.000Z","procesos":1,"hasta":"9.9.9","externo":true}}'
 SHD="$SH"; PSD="$PS"
+# un intento que quedó «corriendo» sin candado (la máquina se apagó): se dice que se cortó, y cuenta como un fallo más
+dos_chequeos e '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"corriendo","fallos":1}'
+SHE="$SH"; PSE="$PS"
+# cuatro fallos hacia otra versión que la que se pide hoy: no se dice el tope (el gancho intenta enseguida)
+dos_chequeos f '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"8.0.0","registro":"/r.log","estado":"terminado","salida":1,"fallos":4,"resumen":"⛔ x"}'
+SHF="$SH"; PSF="$PS"
+# la alarma de «instalando» con la actualización automática corriendo: no es un 🛑, se está actualizando
+mkdir -p "$T/h17g/.claude/.tycon-pipeline" "$T/h17gb/.claude/.tycon-pipeline"
+for c in h17g h17gb; do
+  printf '%s' "$VIVO" > "$T/$c/.claude/.tycon-pipeline/engram-auto-upgrade.lock"
+  printf '{"motivo":"la actualización a la 9.9.9 no terminó","respaldo":"/r","fase":"instalando","volver":"x"}\n' > "$T/$c/.claude/.tycon-pipeline/engram-upgrade-alarm.json"
+done
+correr "$T/h17g"; SHG="$SAL"; pwsh_de "$T/h17gb"; PSG="$PS"
 if printf '%s\n' "$SHA" | grep "Lo vuelve a intentar desde el 2026-12-09 19:30 (UTC)" >/dev/null \
-   && printf '%s\n' "$SHB" | grep "Falló 4 veces seguidas igual: ya no lo intenta solo" >/dev/null && ! printf '%s\n' "$SHB" | grep "Lo vuelve a intentar" >/dev/null \
+   && printf '%s\n' "$SHB" | grep "Falló 4 veces seguidas: ya no lo intenta solo hasta que cambie la versión que fija el arnés" >/dev/null && ! printf '%s\n' "$SHB" | grep "Lo vuelve a intentar" >/dev/null \
    && printf '%s\n' "$SHC" | grep "Se está actualizando ahora, de fondo (desde el 2026-12-07 19:30 UTC)" >/dev/null \
    && printf '%s\n' "$SHD" | grep "Con ENGRAM_URL o ENGRAM_SOCKET puestos" >/dev/null \
+   && printf '%s\n' "$SHE" | grep "se cortó a mitad" >/dev/null && printf '%s\n' "$SHE" | grep "Lo vuelve a intentar desde el 2026-12-09 19:30 (UTC)" >/dev/null \
+   && ! printf '%s\n' "$SHF" | grep -E "Falló 4|Lo vuelve a intentar" >/dev/null && printf '%s\n' "$SHF" | grep "no pudo: ⛔ x" >/dev/null \
+   && printf '%s\n' "$SHG" | grep "engram se está actualizando ahora, de fondo" >/dev/null && ! printf '%s\n' "$SHG" | grep -E "🛑|--acknowledge" >/dev/null \
    && { [ "$PSA" = "(sin pwsh)" ] || { printf '%s\n' "$PSA" | grep "Lo vuelve a intentar desde el 2026-12-09 19:30 (UTC)" >/dev/null \
-        && printf '%s\n' "$PSB" | grep "Falló 4 veces seguidas igual" >/dev/null \
+        && printf '%s\n' "$PSB" | grep "Falló 4 veces seguidas: ya no lo intenta solo hasta que cambie la versión que fija el arnés" >/dev/null \
         && printf '%s\n' "$PSC" | grep "Se está actualizando ahora, de fondo (desde el 2026-12-07 19:30 UTC)" >/dev/null \
-        && printf '%s\n' "$PSD" | grep "Con ENGRAM_URL o ENGRAM_SOCKET puestos" >/dev/null; }; }; then
-  ok "T17 dice cuándo lo reintenta, el tope de fallos, que se está actualizando ahora y el servidor ajeno"
+        && printf '%s\n' "$PSD" | grep "Con ENGRAM_URL o ENGRAM_SOCKET puestos" >/dev/null \
+        && printf '%s\n' "$PSE" | grep "se cortó a mitad" >/dev/null && printf '%s\n' "$PSE" | grep "Lo vuelve a intentar desde el 2026-12-09 19:30 (UTC)" >/dev/null \
+        && ! printf '%s\n' "$PSF" | grep -E "Falló 4|Lo vuelve a intentar" >/dev/null \
+        && printf '%s\n' "$PSG" | grep "engram se está actualizando ahora, de fondo" >/dev/null && ! printf '%s\n' "$PSG" | grep -E "🛑|--acknowledge" >/dev/null; }; }; then
+  ok "T17 dice cuándo lo reintenta, el tope, el intento cortado, que se está actualizando ahora (sin 🛑) y el servidor ajeno"
 else
-  no "T17 — sh: $SHA / $SHB / $SHC / $SHD — ps1: $PSA / $PSB / $PSC / $PSD"
+  no "T17 — sh: $SHA / $SHB / $SHC / $SHD / $SHE / $SHF / $SHG — ps1: $PSA / $PSB / $PSC / $PSD / $PSE / $PSF / $PSG"
 fi
 
 echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"

@@ -70,7 +70,22 @@ if [[ -f "$SCRIPT_DIR/../lib/harness-node.sh" ]] && . "$SCRIPT_DIR/../lib/harnes
 # el comando que se le muestra a la persona: `node` si su terminal lo tiene; si no, el del arnés por su ruta
 NODE_CMD=node; command -v node >/dev/null 2>&1 || NODE_CMD="\"$HNODE\""
 ALARM_FILE="$("$HNODE" -e 'process.stdout.write(require("path").join(require(process.argv[1]).stateDir(), "engram-upgrade-alarm.json"))' "$SCRIPT_DIR/harness/tycon-home.js" 2>/dev/null || true)"
-if [[ -n "$ALARM_FILE" && -f "$ALARM_FILE" ]]; then
+# mientras la actualización automática corre (scripts/hooks/engram-auto-upgrade.js: su candado vivo y de menos de una
+# hora), engram-upgrade.js tiene puesta la alarma de «instalando» a propósito: no es una que haya que revisar, y correr
+# --acknowledge la sacaría de una actualización en curso. Se dice que se está actualizando, sin el 🛑 ni los comandos.
+EN_CURSO=0
+if [[ -n "$ALARM_FILE" && -f "$ALARM_FILE" ]] && "$HNODE" -e '
+const fs = require("fs"); const path = require("path");
+const a = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const lock = path.join(path.dirname(process.argv[1]), "engram-auto-upgrade.lock");
+const pid = Number(fs.readFileSync(lock, "utf8").trim());
+if (a.fase !== "instalando" || !(pid > 0) || Date.now() - fs.statSync(lock).mtimeMs >= 3600e3) process.exit(1);
+try { process.kill(pid, 0); } catch (e) { if (e.code !== "EPERM") process.exit(1); }
+' "$ALARM_FILE" 2>/dev/null; then
+  EN_CURSO=1
+  echo "ℹ tycon: engram se está actualizando ahora, de fondo: si abriste esta sesión recién, la memoria puede cortarse unos minutos."
+fi
+if [[ "$EN_CURSO" == "0" && -n "$ALARM_FILE" && -f "$ALARM_FILE" ]]; then
   echo "🛑 tycon: la última actualización de engram en esta máquina PERDIÓ memoria, no pudo abrir la base o no terminó:"
   "$HNODE" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const g=JSON.stringify(process.argv[2]); const n=process.argv[3]; console.log("   " + a.motivo); if (a.fase === "instalando") console.log("   Volvé a correr el guion: " + n + " " + g + " (si la corrida se cortó antes de cambiar nada, sigue sola; si no, dice cómo volver)"); else console.log("   Para volver: " + (a.respaldo ? n + " " + g + " --restore " + JSON.stringify(a.respaldo) : a.volver)); console.log("   Si una persona ya la revisó y no se perdió nada: " + n + " " + g + " --acknowledge"); console.log("   Los dos los corre la persona, en una terminal, con las sesiones de Claude Code y de Codex cerradas.")' \
     "$ALARM_FILE" "$SCRIPT_DIR/engram-upgrade.js" "$NODE_CMD" 2>/dev/null || echo "   (ver $ALARM_FILE)"
@@ -242,16 +257,26 @@ if (e && !(a.intento && Date.parse(a.intento) > Date.parse(e.fecha))) {
   if (e.externo) console.log("     Con ENGRAM_URL o ENGRAM_SOCKET puestos, el servidor de engram no es el del plugin: mientras ande, no se actualiza sola. Usá el comando de abajo.");
   process.exit(0);
 }
-if (a.estado !== "terminado" || a.salida === 0) process.exit(0);
-const l = String(a.resumen || "").split("\n").map((x) => x.trim()).filter(Boolean);
-console.log("   El intento automático del " + f(a.intento) + " (UTC) no pudo: " + (l[0] || ("salió " + a.salida)));
-for (const x of l.slice(1)) console.log("     " + x);
-if (a.servidor) console.log("   El servidor compartido de engram: " + a.servidor + ".");
-const n = a.fallos || 1;
-if (n >= 4) console.log("   Falló " + n + " veces seguidas igual: ya no lo intenta solo hasta que cambie la versión. Hacelo con el comando de abajo.");
-else console.log("   Lo vuelve a intentar desde el " + f(Date.parse(a.intento) + Math.min(2 ** (n - 1), 7) * 864e5) + " (UTC).");
+// un intento que quedó «corriendo» sin candado vivo se cortó a mitad: el gancho lo cuenta como un fallo, y se dice
+let n;
+if (a.estado === "corriendo") {
+  console.log("   El intento automático del " + f(a.intento) + " (UTC) se cortó a mitad (se apagó la máquina o venció su tope).");
+  n = (a.fallos || 0) + 1;
+} else {
+  if (a.estado !== "terminado" || a.salida === 0) process.exit(0);
+  const l = String(a.resumen || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  console.log("   El intento automático del " + f(a.intento) + " (UTC) no pudo: " + (l[0] || ("salió " + a.salida)));
+  for (const x of l.slice(1)) console.log("     " + x);
+  if (a.servidor) console.log("   El servidor compartido de engram: " + a.servidor + ".");
+  n = a.fallos || 1;
+}
+// cuándo lo vuelve a intentar, sólo si el intento iba a la versión que se pide hoy (con otra, el gancho intenta enseguida)
+if (a.hasta === process.argv[2]) {
+  if (n >= 4) console.log("   Falló " + n + " veces seguidas: ya no lo intenta solo hasta que cambie la versión que fija el arnés. Hacelo con el comando de abajo.");
+  else if (!isNaN(Date.parse(a.intento))) console.log("   Lo vuelve a intentar desde el " + f(Date.parse(a.intento) + Math.min(2 ** (n - 1), 7) * 864e5) + " (UTC).");
+}
 console.log("   Todo lo que dijo: " + a.registro);
-' "$AUTO_FILE" 2>/dev/null || true
+' "$AUTO_FILE" "$TARGET" 2>/dev/null || true
   fi
 fi
 # el paquete viejo de Homebrew (cask, abandonado en su primera versión): no sube nunca por Homebrew

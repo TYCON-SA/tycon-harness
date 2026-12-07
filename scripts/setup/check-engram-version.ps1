@@ -101,7 +101,25 @@ try {
             # sin comillas dobles dentro del node -e: pwsh 7.0 a 7.2 las pasan rotas y la alarma no saldría nunca
             $alarmDir = (& $script:EngramNode -e 'process.stdout.write(require(process.argv[1]).stateDir())' $tyconHomeLib 2>$null | Out-String).Trim()
             $alarmFile = if ($alarmDir) { Join-Path $alarmDir 'engram-upgrade-alarm.json' } else { $null }
+            # mientras la actualización automática corre (scripts/hooks/engram-auto-upgrade.js: su candado vivo y de menos de
+            # una hora), engram-upgrade.js tiene puesta la alarma de «instalando» a propósito: no es una que haya que revisar,
+            # y --acknowledge la sacaría de una actualización en curso. Se dice que se está actualizando, sin el 🛑 (espejo
+            # del .sh)
+            $enCurso = $false
             if ($alarmFile -and (Test-Path $alarmFile)) {
+                try {
+                    $al = Get-Content $alarmFile -Raw | ConvertFrom-Json
+                    $lk = Join-Path $alarmDir 'engram-auto-upgrade.lock'
+                    if ($al.fase -eq 'instalando' -and (Test-Path -LiteralPath $lk)) {
+                        $lkPid = [int]((Get-Content -LiteralPath $lk -Raw).Trim())
+                        $enCurso = ((Get-Date) - (Get-Item -LiteralPath $lk).LastWriteTime).TotalHours -lt 1 -and [bool](Get-Process -Id $lkPid -ErrorAction SilentlyContinue)
+                    }
+                } catch { }
+            }
+            if ($enCurso) {
+                Write-Host "ℹ tycon: engram se está actualizando ahora, de fondo: si abriste esta sesión recién, la memoria puede cortarse unos minutos."
+            }
+            if (-not $enCurso -and $alarmFile -and (Test-Path $alarmFile)) {
                 $alarm = Get-Content $alarmFile -Raw | ConvertFrom-Json
                 # el comando para volver se arma con la ruta de este guion y la carpeta del respaldo: la ruta que guardó la
                 # alarma puede ser la de una versión del arnés que ya no está
@@ -200,18 +218,27 @@ try {
                 } elseif ($esperaNueva) {
                     Write-Host "   El cierre de sesión del $(& $utc $e.fecha) (UTC) no pudo: seguían $($e.procesos) proceso(s) de engram (de sesiones de Claude Code o de Codex abiertas, u otro uso de engram). Lo intenta de nuevo al cerrarse la última."
                     if ($e.externo) { Write-Host "     Con ENGRAM_URL o ENGRAM_SOCKET puestos, el servidor de engram no es el del plugin: mientras ande, no se actualiza sola. Usá el comando de abajo." }
-                } elseif ($a -and $a.estado -eq 'terminado' -and $a.salida -ne 0) {
-                    $ls = @(("$($a.resumen)" -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-                    $primera = if ($ls.Count) { $ls[0] } else { "salió $($a.salida)" }
-                    Write-Host "   El intento automático del $(& $utc $a.intento) (UTC) no pudo: $primera"
-                    foreach ($x in ($ls | Select-Object -Skip 1)) { Write-Host "     $x" }
-                    if ($a.servidor) { Write-Host "   El servidor compartido de engram: $($a.servidor)." }
-                    $n = if ($a.fallos) { [int]$a.fallos } else { 1 }
-                    if ($n -ge 4) {
-                        Write-Host "   Falló $n veces seguidas igual: ya no lo intenta solo hasta que cambie la versión. Hacelo con el comando de abajo."
+                } elseif ($a -and (($a.estado -eq 'terminado' -and $a.salida -ne 0) -or $a.estado -eq 'corriendo')) {
+                    # un intento que quedó «corriendo» sin candado vivo se cortó a mitad: el gancho lo cuenta como un fallo
+                    if ($a.estado -eq 'corriendo') {
+                        Write-Host "   El intento automático del $(& $utc $a.intento) (UTC) se cortó a mitad (se apagó la máquina o venció su tope)."
+                        $n = $(if ($a.fallos) { [int]$a.fallos } else { 0 }) + 1
                     } else {
-                        $desde = & $aFecha $a.intento
-                        if ($desde) { Write-Host "   Lo vuelve a intentar desde el $(& $utc $desde.AddDays([math]::Min([math]::Pow(2, $n - 1), 7))) (UTC)." }
+                        $ls = @(("$($a.resumen)" -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                        $primera = if ($ls.Count) { $ls[0] } else { "salió $($a.salida)" }
+                        Write-Host "   El intento automático del $(& $utc $a.intento) (UTC) no pudo: $primera"
+                        foreach ($x in ($ls | Select-Object -Skip 1)) { Write-Host "     $x" }
+                        if ($a.servidor) { Write-Host "   El servidor compartido de engram: $($a.servidor)." }
+                        $n = if ($a.fallos) { [int]$a.fallos } else { 1 }
+                    }
+                    # cuándo lo vuelve a intentar, sólo si iba a la versión que se pide hoy (con otra, el gancho intenta enseguida)
+                    if ("$($a.hasta)" -eq "$pin") {
+                        if ($n -ge 4) {
+                            Write-Host "   Falló $n veces seguidas: ya no lo intenta solo hasta que cambie la versión que fija el arnés. Hacelo con el comando de abajo."
+                        } else {
+                            $desde = & $aFecha $a.intento
+                            if ($desde) { Write-Host "   Lo vuelve a intentar desde el $(& $utc $desde.AddDays([math]::Min([math]::Pow(2, $n - 1), 7))) (UTC)." }
+                        }
                     }
                     Write-Host "   Todo lo que dijo: $($a.registro)"
                 }

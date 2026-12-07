@@ -383,6 +383,10 @@ test('background_SiLaMiradaPreviaNoPuede_NoParaElServidorNiRespalda', async () =
     const s = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
     assert.match(s.resumen, /^⛔ falta la herramienta de la base/);
     assert.strictEqual(s.fallos, 1);
+    // no dejó respaldo: espera, pero nunca llega al tope (si se arregla, lo vuelve a intentar)
+    fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify({ ...s, fallos: A.MAX_FAILURES - 1, intento: new Date(NOW - 30 * 24 * 3600e3).toISOString() }));
+    await A.background({ stateDir: st, deps: deps({ server: 6374, pre: { status: 1, out: '⛔ falta la herramienta de la base\n' } }) });
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).fallos, A.MAX_FAILURES - 1);
     // con engram apagado en el arnés, ni lo anota como fallo
     const st2 = tmp();
     try {
@@ -475,9 +479,9 @@ test('background_ConOtraEjecucionAMano_NoVuelveALanzarElServidor', async () => {
   const st = tmp();
   try {
     const d = deps({ server: 6374, upgrade: { status: 1, out: '⛔ este guion ya se está ejecutando en otra terminal (proceso 4321). No toqué nada.\n' } });
-    await A.background({ stateDir: st, deps: d });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d }), 'ocupado', 'no gasta el intento del día');
     assert.deepStrictEqual(d.orden, ['mirar', 'parar 6374', 'actualizar'], 'relanzarlo en medio de la otra le dejaría la alarma');
-    assert.match(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).servidor, /otra ejecución/);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).intento, undefined);
   } finally { fs.rmSync(st, { recursive: true, force: true }); }
 });
 
