@@ -1307,6 +1307,21 @@ if ((Integ-Prendida 'engram') -and (Test-Path $sqliteEnsure) -and -not $Check) {
 }
 
 # ============================================================
+# Requisitos de BMAD 7: `uv` y un Python 3.11 o más. Si faltan, los instala sin pedir administrador cuando puede
+# (winget para uv, `uv python install` para Python); si no, avisa con el paso exacto y la instalación sigue. Silencioso
+# si ya están. Sólo hace algo corrido a mano en una consola: en cada arranque y en las pruebas sale callado (lo de la
+# instalación lo hace `harness.js install`). Opt-outs: TYCON_NO_UV_CHECK=1 - TYCON_UV_AUTO_INSTALL=0.
+# ============================================================
+$uvEnsure = Join-Path (Join-Path $PSScriptRoot 'setup') 'ensure-uv-python.js'
+# sólo con la salida en una consola (una persona que lo corre a mano): en el arranque de cada sesión no hace nada, y
+# lanzarlo igual suma un proceso de Node a cada arranque
+if ((Test-Path $uvEnsure) -and -not $Check -and -not [Console]::IsOutputRedirected -and (Get-Command node -ErrorAction SilentlyContinue)) {   # instala: con -Check no
+  # con 'Stop', Windows PowerShell 5.1 vuelve error lo que el hijo escribe por stderr, y ahí va el aviso: 'Continue'
+  $eapU = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { & node $uvEnsure } catch { } finally { $ErrorActionPreference = $eapU }
+}
+
+# ============================================================
 # Lado Codex (opt-in TYCON_CODEX=1). Espeja el bloque
 # equivalente de install-tycon-hooks.sh: despliega profiles de advisors,
 # hooks.json (merge quirúrgico + aviso de TRUST por hash), [mcp_servers]

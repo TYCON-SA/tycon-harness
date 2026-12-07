@@ -134,6 +134,7 @@ En [pieces/pipeline.md](pieces/pipeline.md):
 - [skills/tycon-pipeline/scripts/lib/runtime-waiver.js — el registro de firmas de la matriz](pieces/pipeline.md#skillstycon-pipelinescriptslibruntime-waiverjs--el-registro-de-firmas-de-la-matriz)
 - [scripts/lib/work-modes.js — los modos de trabajo](pieces/pipeline.md#scriptslibwork-modesjs--los-modos-de-trabajo)
 - [skills/tycon-pipeline/scripts/lib/topics.js — los temas que el arnés reconoce](pieces/pipeline.md#skillstycon-pipelinescriptslibtopicsjs--los-temas-que-el-arnés-reconoce)
+- [scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar](pieces/pipeline.md#scriptslibwork-mode-choicejs--el-modo-que-elige-el-dev-al-encargar)
 
 ## Los procesos de la noche y el sitio
 

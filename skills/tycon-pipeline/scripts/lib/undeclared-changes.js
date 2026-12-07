@@ -8,7 +8,7 @@
  * manifiesto lo está. Lo que sobra es lo que cambió por otro camino —un `node -e`, un gestor de paquetes, un comando que
  * el freno no reconoce— y nadie nombró.
  * Lo que ya estaba cambiado o sin rastrear antes de arrancar (su fecha es anterior al arranque) no es de la ejecución:
- * sale como aviso. Las líneas que el propio arranque agrega al `.gitignore` (las de `.advisors`) tampoco cuentan.
+ * sale como aviso. Las líneas que el propio arranque agrega al `.gitignore` (las de `.advisors` y la de `.dashboard/`) tampoco cuentan.
  * Lo borrado por la terminal que el freno deja pasar (node_modules) no aparece en git: sale de `console-writes`, como aviso.
  * Lo que entró por la rama troncal del repo después del arranque y quedó igual que en ella tampoco cuenta: la troncal es
  * la que el repo declara (`lib/trunk-branch.js`), o main.
@@ -102,7 +102,8 @@ const lineas = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter
 
 /** ¿El `.gitignore` sólo ganó líneas del propio arranque (las de `.advisors`, comentarios o vacías)? */
 function gitignoreDelArranque(repo, baseSha) {
-  const delArranque = (l) => /\.advisors/.test(l) || /^\+?\s*(#.*)?$/.test(l);
+  // las del bloque de `.advisors` y la de `.dashboard/` (pipeline-reports.js computeGitignoreNeeds), comentarios y vacías
+  const delArranque = (l) => /\.advisors/.test(l) || /^\+?\s*\.dashboard\/\s*$/.test(l) || /^\+?\s*(#.*)?$/.test(l);
   const d = git(repo, ['diff', '-U0', '--relative', baseSha, '--', '.gitignore']);
   if (d.error) return false;
   const cambios = String(d.out).split('\n').filter((l) => /^[+-](?![+-]{2} )/.test(l));
@@ -292,4 +293,4 @@ function consoleWritesOf(stateDir, sessionId) {
   return { lineas, problemas };
 }
 
-module.exports = { computeUndeclared, consoleWritesOf, fileListOf, LOCK_OF };
+module.exports = { computeUndeclared, consoleWritesOf, fileListOf, gitignoreDelArranque, LOCK_OF };

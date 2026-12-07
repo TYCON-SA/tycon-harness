@@ -1,0 +1,99 @@
+'use strict';
+/*
+ * site-connector.js — el conector de los pendientes por defecto: el tablero (board.js). board.js decide si escribe en
+ * el sitio o en la máquina, y con el sitio sin red deja el cambio en su cola; acá no se decide nada de eso.
+ *
+ * Cómo queda un pendiente en el tablero, sólo con campos que el sitio ya acepta:
+ *   titulo  «<clave> · <título>»       la clave adelante: así se encuentra el mismo pendiente y no se duplica
+ *   tema    «pendiente/<kind>»          lo marca como pendiente; la oficina agrupa por tema, así quedan juntos por tipo
+ *   estado  sin-empezar, grupo «Más adelante», nota = detail y «historia <id>» (no el campo `historia`: es de su trabajo)
+ * Cerrar con `hecho` es `close` (pasa por «hecho»); con `descartado` es `drop`, con el motivo en el registro de hechos.
+ *
+ * Contrato y motivos: scripts/lib/pending/pending.js. Casos: scripts/tests/pending-door.test.js
+ */
+const path = require('path');
+
+const TEMA = 'pendiente/';
+const SEP = ' · ';
+
+const no = (reason, detail) => ({ ok: false, reason, detail });
+const board = () => require(path.join(__dirname, '..', '..', 'tools', 'office', 'board.js'));
+const sdirDe = (opts) => opts.stateDir || require(path.join(__dirname, '..', '..', 'setup', 'harness', 'tycon-home.js')).stateDir(opts.home);
+const primera = (r) => String((r && r.lines && r.lines.find((l) => l && l.trim())) || `salió ${r && r.code}`);
+
+/** Una fila del tablero como pendiente, o null si no es un pendiente. */
+function comoPendiente(r) {
+  if (!r || typeof r !== 'object' || typeof r.tema !== 'string' || !r.tema.startsWith(TEMA)) return null;
+  const kind = r.tema.slice(TEMA.length);
+  const t = typeof r.titulo === 'string' ? r.titulo : '';
+  const i = t.indexOf(SEP);
+  if (i <= 0 || typeof r.id !== 'string') return null;
+  return { id: r.id, kind, key: t.slice(0, i), title: t.slice(i + SEP.length), state: r.estado === 'hecho' ? 'hecho' : 'abierto' };
+}
+
+/**
+ * Los pendientes abiertos del tablero, enteros. `{ ok, value }` o no_medido. Con `fresco`, y el tablero en el sitio,
+ * antes lee el sitio (board.js check deja la copia al día): sin eso, un pendiente que otra máquina sumó después de la
+ * última lectura no se ve y se duplicaría. Una máquina cuyo tablero vive en el sitio y todavía no lo pudo leer no tiene
+ * lista: leería el tablero local, que no es el del equipo.
+ */
+function abiertos(sdir, { fresco = false } = {}) {
+  const BR = require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js'));
+  if (fresco && BR.usaElSitio(sdir)) BR.porElHijo(sdir, ['check']);
+  if (BR.usaElSitio(sdir) && !BR.sharedMode(sdir)) return no('no_medido', 'el tablero vive en el sitio y no lo pude leer (board.js check dice por qué): no escribí ni leí el local');
+  let read;
+  try { read = board().readBoardRaw(sdir); } catch (e) { return no('no_medido', `no pude leer el tablero (${String((e && e.message) || e).split('\n')[0]})`); }
+  // sin tablero todavía no hay pendientes; uno que está y no tiene la forma no es «ninguno»
+  if (read.text === null) return { ok: true, value: [] };
+  const filas = read.raw && Array.isArray(read.raw.pendientes) ? read.raw.pendientes : null;
+  if (!filas) return no('no_medido', 'el tablero no tiene la forma de un tablero');
+  return { ok: true, value: filas.map(comoPendiente).filter((p) => p && p.state === 'abierto') };
+}
+
+function crear(a, opts) {
+  const sdir = sdirDe(opts);
+  const hay = abiertos(sdir, { fresco: true });
+  if (!hay.ok) return hay;
+  const esta = (p) => p.kind === a.kind && p.key === a.key;
+  const igual = hay.value.find(esta);
+  if (igual) return { ok: true, value: { id: igual.id, created: false } };
+  const titulo = `${a.key}${SEP}${a.title}`;
+  const pares = [`titulo=${titulo}`, 'estado=sin-empezar', 'grupo=Más adelante', `tema=${TEMA}${a.kind}`];
+  // la historia va en la nota y no en `historia`: el tablero admite una sola fila abierta por historia, y la de su
+  // trabajo la mueven sync y el merge
+  const nota = [a.detail, a.story ? `historia ${a.story}` : null].filter(Boolean).join(' · ');
+  if (nota) pares.push(`nota=${nota}`);
+  const r = board().add(sdir, pares, { home: opts.home });
+  if (r.code !== 0) return no('rechazado', `el tablero no lo sumó: ${primera(r)}`);
+  // el número sale del tablero y no de la salida: en el sitio, la salida trae antes lo que se vació de la cola (otros
+  // T-n y pendiente-n). Sin red, la cola lo da como pendiente-n
+  for (const fresco of [false, true]) {
+    const otra = abiertos(sdir, { fresco });
+    const fila = otra.ok ? otra.value.find(esta) : null;
+    if (fila) return { ok: true, value: { id: fila.id, created: true } };
+  }
+  return no('no_medido', 'lo sumé al tablero pero no encontré su número');
+}
+
+function cerrar(a, opts) {
+  const sdir = sdirDe(opts);
+  const hay = abiertos(sdir, { fresco: true });
+  if (!hay.ok) return hay;
+  // sólo se cierra un pendiente: una fila de trabajo del tablero no se toca por esta puerta
+  if (!hay.value.some((p) => p.id === a.id)) return no('no_encontrado', `no hay un pendiente abierto ${a.id} en el tablero`);
+  const B = board();
+  const r = a.outcome === 'hecho' ? B.close(sdir, a.id, { home: opts.home }) : B.drop(sdir, a.id, a.reason, { home: opts.home });
+  return r.code === 0 ? { ok: true, value: { id: a.id, outcome: a.outcome } } : no('rechazado', `el tablero no lo cerró: ${primera(r)}`);
+}
+
+function run(op, args, opts = {}) {
+  if (op === 'pending.create') return crear(args, opts);
+  if (op === 'pending.list') {
+    const r = abiertos(sdirDe(opts), { fresco: true });
+    return r.ok && args.kind ? { ok: true, value: r.value.filter((p) => p.kind === args.kind) } : r;
+  }
+  if (op === 'pending.close') return cerrar(args, opts);
+  return no('no_soportado', `el tablero no atiende ${op}`);
+}
+
+module.exports = { run, comoPendiente, TEMA, SEP };

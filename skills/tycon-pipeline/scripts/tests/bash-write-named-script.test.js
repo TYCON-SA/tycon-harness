@@ -7,6 +7,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+// un guion más grande que lo que el freno lee entero: sale del tope, así sigue siéndolo si el tope cambia
+const MAS_QUE_EL_TOPE = require(path.join(__dirname, '..', 'lib', 'bash-gate-words.js')).GUION_TOPE + 44 * 1024;
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
@@ -34,7 +36,7 @@ function corral() {
   }
   fs.writeFileSync(path.join(repo, 'specs', 'story-1.1.md'), '---\nstory: "1.1"\nepic: "1"\ntitle: "x"\nstatus: in-progress\n---\n\n# x\n');
   const relleno = `// ${'x'.repeat(200)}\n`;
-  const grande = `#!/usr/bin/env node\n// cambia el estado de la story\nrequire('fs').writeFileSync(process.argv[2], 'x');\n${relleno.repeat(1600)}`;
+  const grande = `#!/usr/bin/env node\n// cambia el estado de la story\nrequire('fs').writeFileSync(process.argv[2], 'x');\n${relleno.repeat(Math.ceil(MAS_QUE_EL_TOPE / relleno.length))}`;
   for (const n of ['marker.js', 'otro-grande.js']) fs.writeFileSync(path.join(repo, 'scripts', n), grande, { mode: 0o755 });
   // el mismo nombre en la instalación y plantado en el repo; el de la instalación importa muchos módulos, como el de
   // verdad; el plantado no escribe nada y corre lo que recibe
