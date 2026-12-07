@@ -495,6 +495,36 @@ function transcripcionDe(casa, sesion) {
 }
 
 /**
+ * Por qué no está la transcripción de `sesion` en la casa de la cuenta, cuando está en otra: la carpeta de Claude Code
+ * que ve este proceso (HOME, o USERPROFILE en Windows) o la de `CLAUDE_CONFIG_DIR`. Pasa en una casa de prueba: la
+ * sesión guarda su conversación en la casa que le dieron, y el click se comprueba sólo en la de la cuenta, a propósito
+ * (una casa que pone el ambiente no confirma nada). Sólo explica la negativa: nunca lee esa otra transcripción. null si
+ * no está en ninguna de las otras.
+ */
+function transcripcionEnOtraCasa(casa, sesion, { env = process.env, casaDelAmbiente = os.homedir() } = {}) {
+  // la misma carpeta que lee `transcripcionDe`
+  const propias = path.resolve(path.join(casa, '.claude', 'projects'));
+  const otras = [];
+  if (casaDelAmbiente) otras.push({ raiz: path.join(carpetaClaude(casaDelAmbiente), 'projects'), por: `la casa que dice el ambiente (${casaDelAmbiente})` });
+  if (env.CLAUDE_CONFIG_DIR && path.isAbsolute(String(env.CLAUDE_CONFIG_DIR))) otras.push({ raiz: path.join(String(env.CLAUDE_CONFIG_DIR), 'projects'), por: `CLAUDE_CONFIG_DIR (${env.CLAUDE_CONFIG_DIR})` });
+  for (const o of otras) {
+    if (path.resolve(o.raiz) === propias) continue;
+    if (enRaiz(o.raiz, sesion)) {
+      return `no encontré la transcripción de la sesión ${sesion} en la casa de la cuenta (${casa}): está en ${o.por}. La sesión corre con otra casa (una casa de prueba, HOME o USERPROFILE cambiados) y el click sólo se comprueba con la de la cuenta. Para firmar con un click, abrí la sesión con la casa de la cuenta`;
+    }
+  }
+  return null;
+}
+
+/** ¿Está `<raiz>/<carpeta>/<sesión>.jsonl`? */
+function enRaiz(raiz, sesion) {
+  if (!SESION.test(String(sesion || ''))) return false;
+  let dirs;
+  try { dirs = fs.readdirSync(raiz, { withFileTypes: true }); } catch (_) { return false; }
+  return dirs.some((d) => d.isDirectory() && fs.existsSync(path.join(raiz, d.name, `${sesion}.jsonl`)));
+}
+
+/**
  * Los renglones de la transcripción, de a trozos (una de más de 512 MB no entra en un texto). Con `filtro`, sólo los que
  * lo traen; con `tope`, una que pasa del tope no se lee (`code: 'ETOPE'`).
  */
@@ -1217,9 +1247,12 @@ function anotarEtapa(texto, env = process.env) {
  * `linea`: la del proceso de la herramienta que lo mostró. El «aprobado» sólo tiene que traer el sello: el texto lo
  * escribió el agente, y lo que lo ata a esta firma es el sello.
  */
-function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, cwdAprobacion } = {}) {
+function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, cwdAprobacion, env, casaDelAmbiente } = {}) {
   const ruta = transcripcionDe(casa, a.sesion);
-  if (!ruta) return { ok: false, motivo: `no encontré la transcripción de la sesión ${a.sesion}`, noLeida: true };
+  if (!ruta) {
+    const otra = transcripcionEnOtraCasa(casa, a.sesion, { ...(env ? { env } : {}), ...(casaDelAmbiente !== undefined ? { casaDelAmbiente } : {}) });
+    return { ok: false, motivo: otra || `no encontré la transcripción de la sesión ${a.sesion}`, noLeida: true };
+  }
   let mb = null;
   try { mb = fs.statSync(ruta).size / (1024 * 1024); } catch (_) { mb = null; }
   const tamano = mb === null ? '' : mb < 1 ? ', de menos de 1 MB' : `, de ${Math.round(mb)} MB`;
@@ -1234,5 +1267,5 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
 }
 
 module.exports = { VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, cuadroDe, recortar, sinRutas, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
-  anotar, leerSesion, consumir, devolver, transcripcionDe, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
+  anotar, leerSesion, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };
