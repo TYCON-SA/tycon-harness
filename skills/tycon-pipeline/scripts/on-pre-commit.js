@@ -1304,6 +1304,14 @@ function main() {
       process.exit(2);
     }
     if (freno && freno.aviso) process.stderr.write(`⚠️  ${freno.aviso}\n`);
+    // una regla en sombra (el commit fuera de una ejecución): se anota lo que habría preguntado, sólo donde la ventana le
+    // llega a una persona, y no se le dice nada al agente
+    if (freno && freno.sombra) {
+      const modo = event.permission_mode == null ? null : String(event.permission_mode);
+      if (modo === null || ['default', 'acceptEdits', 'plan'].includes(modo)) {
+        try { require('../../../scripts/lib/guard-record.js').anotar({ freno: 'on-pre-commit', regla: freno.sombra.regla, veredicto: 'sombra', cmd: command, sesion: event.session_id }); } catch (_) { /* anotar nunca cambia el veredicto */ }
+      }
+    }
     if (freno && freno.pregunta) {
       // los modos de la herramienta en los que la ventana le llega a una persona; sin el dato, se pregunta
       const modo = event.permission_mode == null ? null : String(event.permission_mode);
@@ -1313,6 +1321,32 @@ function main() {
       } else {
         process.stderr.write(`⚠️  ${freno.pregunta}\n   Esta pestaña no pide permisos (${modo.slice(0, 40)}): guarda sin preguntar.\n`);
       }
+    }
+  }
+
+  // La historia que otros ya bajaron no se reescribe, y lo que entra a main entra con su commit de merge
+  // (lib/git-history-rules.js): un `--amend` sobre un commit que ya está en el remoto y un `git merge` de una rama de
+  // trabajo sobre main sin `--no-ff` frenan, dentro o fuera de una ejecución. Si el lector se cae, no frena: no saber no
+  // es una violación, y lo dice.
+  {
+    let hist = null;
+    try { hist = require('./lib/git-history-rules.js'); } catch (e) { process.stderr.write(`⚠️  no pude cargar las reglas de la historia de git (${e.message}): no las miré.\n`); }
+    const anotar = (regla) => { try { require('../../../scripts/lib/guard-record.js').anotar({ freno: 'on-pre-commit', regla, veredicto: 'bloqueo', cmd: command, sesion: event.session_id }); } catch (_) { /* anotar nunca cambia el veredicto */ } };
+    let amend = null; let merge = null;
+    try { amend = hist && hist.amendEmpujado(command, { cwd: event.cwd || process.cwd() }); } catch (_) { amend = null; }
+    if (amend) {
+      anotar('amend-empujado');
+      process.stderr.write(`🔒 amend sobre un commit empujado: ${amend.sha.slice(0, 9)} ya está en ${amend.remotas.slice(0, 3).join(', ')}. `
+        + 'Enmendarlo reescribe una historia que otros ya bajaron y pide un empuje forzado. '
+        + 'Cómo seguir: hacé un commit nuevo con el arreglo (guides/git-commit-conventions.md §Amend de commits pusheados).\n');
+      process.exit(2);
+    }
+    try { merge = hist && hist.mergeSinNoFf(command, { cwd: event.cwd || process.cwd() }); } catch (_) { merge = null; }
+    if (merge) {
+      anotar('merge-sin-no-ff');
+      process.stderr.write(`🔒 merge sin --no-ff sobre ${merge.rama}: «${merge.que}» entraría sin su commit de merge, y la historia de ${merge.rama} no diría qué entró junto. `
+        + `Cómo seguir: git merge --no-ff ${merge.que} (guides/git-commit-conventions.md §Merges a main).\n`);
+      process.exit(2);
     }
   }
 

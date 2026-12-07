@@ -1885,10 +1885,14 @@ function decidirCarril({ command, cwd, sid, home }) {
  * empuja el agente solo. El texto nombra el repo y la rama, nunca el comando.
  */
 function decidirFuera({ command, cwd, home }) {
-  if (!/push/i.test(String(command || ''))) return null;
+  if (!/push|commit/i.test(String(command || ''))) return null;
   const { cs } = leerComando(command, cwd || process.cwd(), 0, [], home);
+  // `git commit` fuera de una ejecución: la regla de preguntar va en sombra (medida contra el mes, la persona ya lo había
+  // pedido en una parte de los casos): se anota, no se pregunta. Lo anota el freno del commit (on-pre-commit.js)
+  const commit = cs.find((c) => c.tipo === 'commit');
+  const sombra = commit ? { sombra: { regla: 'commit-fuera', forma: commit.forma } } : {};
   const empujes = cs.filter((c) => c.tipo === 'push' && !c.simulado);
-  if (!empujes.length) return null;
+  if (!empujes.length) return commit ? sombra : null;
   const donde = [...new Set(empujes.map((c) => {
     let r = null;
     try { r = c.dir ? SO().raizDe(c.dir) : null; } catch (_) { r = null; }
@@ -1897,7 +1901,7 @@ function decidirFuera({ command, cwd, home }) {
     try { rama = destinoDelEmpuje(c).rama; } catch (_) { rama = null; }
     return rama && !c.borrado ? `${repo}, rama ${rama}` : repo;
   }))];
-  return { pregunta: `¿EMPUJO? «git push» (${donde.join('; ')}), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.` };
+  return { pregunta: `¿EMPUJO? «git push» (${donde.join('; ')}), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.`, ...sombra };
 }
 
 /**
