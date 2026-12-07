@@ -29,6 +29,8 @@ function frena(bash, casa, c) {
   const env = Object.assign({}, process.env, { HOME: casa, USERPROFILE: casa });
   delete env.TYCON_TEST_SCOPE_GUARD;
   delete env.TYCON_FULL_SUITE;
+  // la tabla mide el alcance; la regla salida-cortada (`pytest a.py | tail -5`) tiene su propia suite, test-output-cut.test.js
+  env.TYCON_TEST_OUTPUT_CUT = '0';
   return new Promise((listo) => {
     const p = spawn(bash, [GUARD], { env, stdio: ['pipe', 'ignore', 'ignore'] });
     const reloj = setTimeout(() => { p.kill('SIGKILL'); listo(`venció el tope de ${TOPE_MS} ms`); }, TOPE_MS);

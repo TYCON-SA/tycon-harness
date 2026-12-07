@@ -101,7 +101,8 @@ node -e '
 MAL_T1=0; MAL_T2=0; N_T1=0; N_T2=0
 while IFS="$(printf '\t')" read -r i espera grupo cmd; do
   N_T1=$((N_T1 + 1))
-  env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" "$BASH" "$GUARD" < "$T/casos/$i.json" >/dev/null 2>&1
+  # la tabla mide el alcance; la regla salida-cortada (`pytest a.py | tail -5`) tiene su propia suite, test-output-cut.test.js
+  env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE TYCON_TEST_OUTPUT_CUT=0 HOME="$T" "$BASH" "$GUARD" < "$T/casos/$i.json" >/dev/null 2>&1
   dio=$?
   if [ "$grupo" = "pasan-7.51" ] && [ "$espera" = "0" ]; then N_T2=$((N_T2 + 1)); fi
   if [ "$dio" != "$espera" ]; then
