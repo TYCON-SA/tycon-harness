@@ -687,7 +687,8 @@ function caber(cuerpo, cola, tope) {
   // renglón sale con los suyos (los que siguen con «· » o «🆕 », como las causas de las ejecuciones), y los renglones en
   // blanco que separan secciones quedan
   // si el cuerpo es corto, la cola puede usar lo que sobra: sólo se recorta lo que no entra
-  const maximo = TOPE_TOTAL - Math.min(cuerpo.length, CUERPO_MINIMO);
+  // lo que el cuerpo puede ocupar de verdad: su largo, sin pasar de su tope ni de CUERPO_MINIMO
+  const maximo = TOPE_TOTAL - Math.min(cuerpo.length, tope.caracteres, CUERPO_MINIMO);
   let quitados = 0;
   const conMarca = () => (quitados ? [largo[0], `(+${quitados} renglón(es) de la cola recortados)`, ...largo.slice(1)] : largo).join('\n');
   const esDetalle = (l) => /^(· |🆕 |\s|escapes autorizados: )/u.test(l);
@@ -709,7 +710,7 @@ function caber(cuerpo, cola, tope) {
 /**
  * Un cuerpo de varias secciones (separadas por un renglón en blanco) que no entra pierde renglones desde el final de la
  * PRIMERA sección, que es la de las 04:00 y ya se leyó: la última, la nueva, queda entera. El título de cada sección
- * queda, y una marca dice cuántos salieron. Si con eso no alcanza, `acotar` hace el resto.
+ * queda, y una marca al final del título dice cuántos salieron. Si con eso no alcanza, `acotar` hace el resto.
  */
 function primeroLaDeArriba(cuerpo, caracteres, lineas = Infinity) {
   const entra = (t) => t.length <= caracteres && t.split('\n').length <= lineas;
@@ -719,7 +720,8 @@ function primeroLaDeArriba(cuerpo, caracteres, lineas = Infinity) {
   const primera = secciones[0].split('\n');
   const resto = secciones.slice(1).join('\n\n');
   let quitados = 0;
-  const armar = () => [...primera, ...(quitados ? [`(+${quitados} línea(s) recortadas)`] : [])].join('\n');
+  // la marca va en el renglón del título: en un renglón aparte, el primer recorte no bajaría ningún renglón
+  const armar = () => (quitados ? [`${primera[0]} (+${quitados} línea(s) recortadas)`, ...primera.slice(1)] : primera).join('\n');
   while (!entra(`${armar()}\n\n${resto}`) && primera.length > 1) { primera.pop(); quitados += 1; }
   return `${armar()}\n\n${resto}`;
 }
