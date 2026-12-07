@@ -613,12 +613,25 @@ test('T23 ZeroTests_DotnetYNodeQueNoCorrieronNinguna @story-9.3 @ac-8', () => {
   // lo que el archivo escribió sin salto de línea queda pegado delante: igual es un archivo sin pruebas
   assert.strictEqual(cuantasPruebas('cargando datos...✔ a.test.js (46.1ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\n', 'node --test'), 0, 'spec con texto delante');
   assert.strictEqual(cuantasPruebas('cargando datos...# Subtest: a.test.js\nok 1 - a.test.js\n# tests 1\n# pass 1\n', 'node --test'), 0, 'tap con texto delante');
-  for (const delante of ['  cargando', '\tcargando']) {
+  // …aunque sean sólo espacios (sin un carácter visible)
+  for (const delante of ['  cargando', '\tcargando', ' ', '  ', '\t']) {
     assert.strictEqual(cuantasPruebas(`${delante}✔ a.test.js (46.1ms)\nℹ tests 1\nℹ pass 1\n`, 'node --test'), 0, JSON.stringify(delante));
   }
-  // una prueba de adentro (con sangría) no es un archivo, ni el cierre de un `describe` que se llama como uno
+  // lo último que escribió el archivo va con sangría (una pila de error, un registro sangrado): su renglón sigue siendo
+  // el de un archivo sin pruebas
+  const pila = 'SyntaxError: Expected property name\n    at JSON.parse (<anonymous>)\n    at Object.<anonymous> (/r/a.test.js:1:12)\n';
+  for (const antes of [pila, 'config:\n  puerto: 3000\n', '  listo\n']) {
+    assert.strictEqual(cuantasPruebas(`${antes}✔ a.test.js (93.5ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\n`, 'node --test'), 0, JSON.stringify(antes));
+  }
+  assert.strictEqual(cuantasPruebas('  listo\n✔ a.test.js (104ms)\n✔ b.test.js (83ms)\nℹ tests 2\nℹ pass 2\n', 'node --test'), 0, 'dos archivos');
+  // una prueba de adentro (con sangría) no es un archivo, ni el cierre de un `describe` que se llama como uno, aunque lo
+  // que escribió el archivo quede pegado delante de su encabezado
   assert.strictEqual(cuantasPruebas('▶ a.test.js\n  ✔ lee x.js (1ms)\n▶ a.test.js (3ms)\nℹ tests 1\nℹ pass 1\n', 'node --test'), 1);
   assert.strictEqual(cuantasPruebas('▶ parser.js\n  ✔ separa (0.5ms)\n✔ parser.js (2ms)\nℹ tests 1\nℹ suites 1\nℹ pass 1\n', 'node --test'), 1, 'describe');
+  assert.strictEqual(cuantasPruebas('  listo▶ parser.js\n  ✔ parsea (0.6ms)\n✔ parser.js (1.1ms)\nℹ tests 1\nℹ suites 1\nℹ pass 1\n', 'node --test'), 1, 'describe con texto delante');
+  assert.strictEqual(cuantasPruebas('▶ parser.js\n  ▶ g\n    ✔ x.js (0.3ms)\n  ✔ g (0.6ms)\n✔ parser.js (0.8ms)\nℹ tests 1\nℹ suites 2\nℹ pass 1\n', 'node --test'), 1, 'anidado');
+  // un renglón de la salida del archivo que parece un encabezado, sin su cierre, no esconde a un archivo sin pruebas
+  assert.strictEqual(cuantasPruebas('▶ arrancando\n✔ a.test.js (40ms)\nℹ tests 1\nℹ pass 1\n', 'node --test'), 0, 'encabezado suelto');
   // límite conocido: una prueba de primer nivel cuyo título termina como un archivo se toma por archivo; frena de más,
   // nunca deja pasar un cero
   assert.strictEqual(cuantasPruebas('# Subtest: carga a.test.js\nok 1 - carga a.test.js\n# tests 1\n# pass 1\n', 'node --test'), 0);
