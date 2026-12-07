@@ -312,3 +312,17 @@ test('T-560 T1 Take_SkipsSlotWithLiveSession: un puesto libre con otra sesión v
   sessionIn(u, slot(u, 1), 'vieja', { ageMs: 60 * 60 * 1000 });
   assert.strictEqual(S.take({ ...u.opts, branch: 'feat/d', sessionId: 'la-mia' }).path, slot(u, 1));
 });
+
+test('S20 SlotLog_SessionFromAnyHarnessVariable @fix-T-595: el registro anota la sesión con la misma lectura que usa take', () => {
+  // 🔴 mutación: anotar sólo CLAUDE_CODE_SESSION_ID: una sesión del arnés o de Codex suelta con session null y el freno
+  // la sigue contando en el puesto que dejó
+  const t = toy({ cap: 2 });
+  for (const [variable, sid] of [['TYCON_SESSION_ID', 'ses-arnes'], ['CODEX_SESSION_ID', 'ses-codex']]) {
+    const env = { [variable]: sid };
+    const a = S.take({ ...t.opts, env, branch: `feat/${sid}` });
+    assert.strictEqual(a.ok, true, a.message);
+    assert.strictEqual(S.release({ ...t.opts, env, slot: a.path }).ok, true);
+  }
+  const renglones = fs.readFileSync(S.slotLogFile(t.home), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepStrictEqual(renglones.map((r) => `${r.action} ${r.session}`), ['take ses-arnes', 'release ses-arnes', 'take ses-codex', 'release ses-codex']);
+});

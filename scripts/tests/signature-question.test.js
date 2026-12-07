@@ -2131,3 +2131,123 @@ test('SignatureQuestion_RangeSignature_ReusedListOnlyInThePrecheck (A10)', { ski
   }
   assert.ok(!fs.existsSync(path.join(repo, '.tycon', 'control-changes')), 'ninguna corrida escribió una constancia');
 });
+
+// ── Una explicación corregida no se suma a la vieja (los tres casos medidos en un mes de pedidos con firma: 30
+//    correcciones, 69 complementos y 7 mezclas). Los mensajes son los de tres pedidos reales del repo público.
+
+/** Un repo de controles con una serie de commits: `[{ archivo?, mensaje }]`, del más viejo al más nuevo. */
+function conCommits(t, commits) {
+  const { c, git } = repoDeControles(t, ['a=1\n']);
+  const base = git('rev-parse', 'HEAD').stdout.trim();
+  commits.forEach((k, i) => {
+    if (k.archivo) {
+      fs.writeFileSync(path.join(c.repo, 'scripts', 'ci', 'ctl.sh'), `a=1\nb=${i}\n`);
+      git('add', 'scripts');
+      git('commit', '-qm', k.mensaje);
+    } else {
+      git('commit', '-q', '--allow-empty', '-m', k.mensaje);
+    }
+  });
+  return pideControl(c, base);
+}
+const explica = (titulo, cambia, porque, riesgo) => [titulo, '', `Cambia-control: ${cambia}`, `Por-que: ${porque}`, `Riesgo: ${riesgo}`].join('\n');
+
+// 🔴 Falla con: la explicación vieja pegada a la nueva con «·»: el cuadro mostraba las dos versiones y el dueño no sabía
+//    cuál firmaba (pedido real: «Corrió con», dos commits que sólo explican, el segundo al día).
+test('SignatureQuestion_ControlChange_CorrectedExplanation_OnlyTheNewest', (t) => {
+  const porque = 'idea «Ran with» aprobada por el dueño el 6/12; cuando una ejecución sale rara se ve si corrió con un arnés o una regla vieja.';
+  const vieja = explica('chore: qué firma el dueño en este pedido',
+    'el marcador de cada ejecución suma un dato nuevo, «Corrió con», y la vista de Ejecuciones lo muestra con la marca «cambió desde». No cambia ningún paso, freno ni portón: ninguno lee ese dato.',
+    porque,
+    'bajo. Si la pieza nueva falla, el dato queda «no medido» con su motivo y el marcador se escribe igual.');
+  const nueva = explica('chore: qué firma el dueño en este pedido, al día',
+    'el marcador de cada ejecución suma un dato nuevo, «Corrió con», y la vista de Ejecuciones lo muestra con la marca «cambió desde». La pieza nueva que lo arma entra en la lista de lo sensible.',
+    porque,
+    'bajo. Si la pieza nueva falla, el dato queda «no medido» con su motivo y el marcador se escribe igual. La lista de lo sensible sólo crece.');
+  const q = conCommits(t, [
+    { mensaje: vieja },
+    { archivo: true, mensaje: 'fix: el contrato del marcador conoce «Corrió con»' },
+    { mensaje: nueva },
+  ]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /La pieza nueva que lo arma entra en la lista de lo sensible/);
+  assert.match(q.pregunta, /La lista de lo sensible sólo crece/);
+  assert.ok(!q.pregunta.includes('ninguno lee ese dato'), q.pregunta);
+  assert.ok(!/Qué cambia: [^.]*·/.test(q.pregunta), q.pregunta);
+  assert.match(q.pregunta, /reemplaza 1 explicación\(es\)/, 'el dueño sabe que hay una explicación de antes que no ve');
+});
+
+// 🔴 Falla con: «reemplaza 1 explicación(es)» cuando la sesión repite la misma explicación al volver a pedir la firma:
+//    no se esconde nada, y el conteo cambiaría la huella del click ya dado.
+test('SignatureQuestion_ControlChange_RepeatedExplanation_NotCountedAsReplaced', (t) => {
+  const igual = explica('chore: qué firma el dueño en este pedido', 'el cuadro muestra la ruta del diff.', 'el dueño no lo encontraba.', 'bajo.');
+  const q = conCommits(t, [{ archivo: true, mensaje: 'fix: la ruta del diff' }, { mensaje: igual }, { mensaje: igual }]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /muestra la ruta del diff/);
+  assert.ok(!/reemplaza \d+ explicación/.test(q.pregunta), q.pregunta);
+});
+
+// 🔴 Falla con: lo que explica un commit con código (su propio control, con «Riesgo: ALTO») borrado del cuadro porque
+//    un commit que sólo explica, más nuevo, declara los mismos renglones para otro control.
+test('SignatureQuestion_ControlChange_ExplanationOnlyCommit_KeepsCodeCommitRisk', (t) => {
+  const q = conCommits(t, [
+    { archivo: true, mensaje: explica('feat: el freno de borrar mira también las carpetas de estado',
+      'el freno de borrar frena un rm sobre la carpeta de estado del arnés.',
+      'una sesión borró los registros de firmas creyendo que eran temporales.',
+      'ALTO. Frena comandos que hoy pasan; una sesión que limpia su carpeta de trabajo puede quedar frenada.') },
+    { mensaje: explica('chore: qué firma el dueño en este pedido',
+      'el cuadro de la firma muestra la ruta del diff completo.',
+      'el dueño no encontraba el diff.',
+      'bajo; sólo cambia lo que se muestra.') },
+  ]);
+  assert.ok(!q.error, q.error);
+  const texto = [q.pregunta, ...(q.detalle || [])].join(' ');
+  assert.match(q.pregunta, /Riesgo: [^?]*ALTO/, 'el riesgo alto del commit con código se ve en el cuadro');
+  for (const va of ['frena un rm sobre la carpeta de estado', 'muestra la ruta del diff completo', 'bajo; sólo cambia lo que se muestra']) {
+    assert.ok(texto.includes(va), `${va}: ${texto}`);
+  }
+  assert.ok(!/reemplaza \d+ explicación/.test(q.pregunta), `nada se reemplazó: ${q.pregunta}`);
+});
+
+// 🔴 Falla con: la explicación de un control perdida porque otro commit con código explica otro (pedido real: tres
+//    commits de código, cada uno con su control; el dueño tiene que ver los tres).
+test('SignatureQuestion_ControlChange_ComplementaryExplanations_AllKept', (t) => {
+  const q = conCommits(t, [
+    { archivo: true, mensaje: explica('fix: el juez de la CI exige la constancia del pedido que declara',
+      'scripts/ci/run-base-controls.sh pide la constancia del dueño cuando un commit del pedido declara «Cambia-control:».',
+      'un pedido se encoló con la CI en verde y la cola lo mergeó antes de que la sesión empujara la constancia.',
+      'más pedidos esperan la firma del dueño antes de entrar.') },
+    { archivo: true, mensaje: explica('fix: la regla del pedido que declara un cambio de control entra en sombra',
+      'scripts/ci/controls-from-base.json suma «declared_control_change» en sombra y run-base-controls.sh la lee.',
+      'frenar ya habría parado 197 pedidos del último mes que entraron sin ella.',
+      'ninguno mientras está en sombra.') },
+    { archivo: true, mensaje: explica('fix: la declaración se lee como la lee el cuadro de la firma',
+      'scripts/ci/run-base-controls.sh reconoce «Cambia-control:» con el valor en los renglones siguientes.',
+      'el juez y el cuadro de la firma leían distinto la misma declaración.',
+      'bajo; más formas de declarar cuentan, y la regla sigue en sombra.') },
+  ]);
+  assert.ok(!q.error, q.error);
+  const texto = [q.pregunta, ...(q.detalle || [])].join(' ');
+  for (const va of ['pide la constancia del dueño cuando un commit', 'suma «declared_control_change» en sombra', 'reconoce «Cambia-control:» con el valor']) {
+    assert.ok(texto.includes(va), `${va}: ${texto}`);
+  }
+});
+
+// 🔴 Falla con: un commit que sólo explica tapando lo que explica un commit de código más nuevo, o al revés (pedido
+//    real: un commit que sólo explica tres frenos y, después, uno de código que explica otro archivo de control).
+test('SignatureQuestion_ControlChange_MixedExplanations_NewerCodeKept', (t) => {
+  const q = conCommits(t, [
+    { archivo: true, mensaje: 'fix(frenos): tres falsos positivos de comandos reales' },
+    { mensaje: explica('chore: qué firma el dueño en este pedido',
+      'el freno de BMAD deja pasar un heredoc que sólo escribe un archivo; el freno de constancias deja pasar un tar que se abre fuera de todo repo.',
+      'los tres frenaron comandos reales del 3/12 que no hacían nada de lo que el freno cuida.',
+      'bajo. Un heredoc que corre un shell sigue frenando, con pruebas.') },
+    { archivo: true, mensaje: explica('ci: controls-from-base.json suma la parte nueva del freno',
+      'scripts/ci/controls-from-base.json suma bash-gate-archives.js con\nsign_on_change, como las otras 14 partes.',
+      'la regla de los frenos: piden firma en cada cambio.',
+      'ninguno hacia afuera; es más estricto. La huella de la constancia cambia y hay que\nvolver a firmar.') },
+  ]);
+  assert.ok(!q.error, q.error);
+  const texto = [q.pregunta, ...(q.detalle || [])].join(' ');
+  for (const va of ['deja pasar un heredoc que sólo escribe un archivo', 'suma bash-gate-archives.js con sign_on_change']) assert.ok(texto.includes(va), `${va}: ${texto}`);
+});

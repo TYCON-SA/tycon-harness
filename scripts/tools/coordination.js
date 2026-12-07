@@ -1940,7 +1940,7 @@ function noteTypedIfPerson(home, now, sid, text, transcript) {
     const kind = (signatureList.sesiones(home).mapa.get(sid) || {}).kind;
     if (kind === null || kind === undefined) return;
     if ((kind === 'bg' || kind === 'background') && !signatureList.esDeLaPersona({ prompt: text, kind, transcript })) return;
-    require(path.join(__dirname, '..', 'lib', 'owner-away.js')).noteTyped({ estado: stateDir(home), ahora: now, sesion: sid });
+    require(path.join(__dirname, '..', 'lib', 'owner-away.js')).noteTyped({ estado: stateDir(home), ahora: now, sesion: sid, prompt: text, transcript });
   } catch (e) {
     // sin la hora, el silencio se mide desde el mensaje anterior: se dice y el turno sigue
     process.stderr.write(`coordination: no pude anotar la hora del mensaje de la persona (${e.code || e.message})\n`);
@@ -4535,7 +4535,7 @@ function main(argv) {
       let marca = null;
       try {
         const OA = require(path.join(__dirname, '..', 'lib', 'owner-away.js'));
-        const st = OA.status({ estado: stateDir(home), minutes: OA.minutosDeLaPolitica() });
+        const st = OA.status({ estado: stateDir(home), minutes: OA.minutosDeLaPolitica(), refrescar: true });
         if (st.problem) r.problemas = [...(r.problemas || []), `la ausencia del dueño (${st.problem}): cuento al dueño como presente`];
         if (st.away) marca = { ...st, ...(st.mark ? { setAt: st.mark.setAt } : {}), maquina: machineName(), remoto: remoteControlOf(home, sesion) };
       } catch (e) { r.problemas = [...(r.problemas || []), `la ausencia del dueño (${e.code || e.message}): cuento al dueño como presente`]; }

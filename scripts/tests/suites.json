@@ -2288,6 +2288,12 @@
       "requiere": []
     },
     {
+      "__nota": "la presencia del dueño entre sus máquinas: el sitio devuelve sólo las de la misma persona, un mensaje reenviado no cuenta y nada de esto firma. HOME de laboratorio, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-presence.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las revisiones automáticas: la documentación dice lo que hace el código, y los valores de fábrica de sus tablas son los del lector.",
       "raiz": "arnes",
       "ruta": "tests/review-docs.test.js",
