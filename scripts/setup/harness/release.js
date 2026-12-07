@@ -2411,7 +2411,9 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
     }
   }
   // engram, sólo con la integración prendida (como en un clon)
-  if (H.engramOn(ctx, own.harness)) H.engramSync(ctx);
+  // si la memoria del equipo no entró, la persona lo lee en la línea del arranque (no sólo en el registro); se suma al
+  // final, así no lo pisa lo que diga la actualización
+  const engramLine = H.engramOn(ctx, own.harness) ? H.engramSync(ctx) : null;
   // mirar y actualizar según la política y sus ventanas
   let fetched = false;
   let teamNotice = null;
@@ -2547,6 +2549,7 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   if (notice) R.setNotice(state, notice); else R.clearNotice(state);
   S.write(ctx.home, state);
   R.clearUpdateFailure(ctx.home, { kind: 'busy' });
+  if (engramLine) line = line ? `${line} · ${engramLine}` : engramLine;
   return { code: 0, lines: line ? [line] : [] };
 }
 

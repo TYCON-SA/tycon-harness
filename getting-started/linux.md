@@ -118,13 +118,13 @@ TAL CUAL, en la terminal; si una salida no es la esperada, PARÁ y mostrámela t
 - Mi terminal: echo $SHELL. Si dice bash, el archivo de configuración es ~/.bashrc; si dice zsh, ~/.zshrc. Usá ese en
   lugar de <rc> abajo.
 
-A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa la versión 1.20.0 (archivo engram-version
+A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa la versión 3.7.2 (archivo engram-version
    del arnés).
-   A1. Se baja la 1.20.0 de las versiones publicadas de engram (NO con Homebrew: brew instala la última, que no es la
+   A1. Se baja la versión 3.7.2 de las versiones publicadas de engram (NO con Homebrew: brew instala la última, que no es la
        del equipo). Primero: uname -m  →  x86_64 es amd64; aarch64 es arm64. Con ese valor en lugar de <arq>:
-           cd /tmp && curl -fsSLO https://github.com/Gentleman-Programming/engram/releases/download/v1.20.0/engram_1.20.0_linux_<arq>.tar.gz && tar xzf engram_1.20.0_linux_<arq>.tar.gz && mkdir -p ~/.local/bin && mv engram ~/.local/bin/ && hash -r
+           cd /tmp && curl -fsSLO https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/engram_3.7.2_linux_<arq>.tar.gz && tar xzf engram_3.7.2_linux_<arq>.tar.gz && mkdir -p ~/.local/bin && mv engram ~/.local/bin/ && hash -r
            which engram && engram version
-       Esperado: ~/.local/bin/engram y «engram 1.20.0» (si además avisa que hay una versión nueva, ignoralo). Si which no
+       Esperado: ~/.local/bin/engram y «engram 3.7.2» (si además avisa que hay una versión nueva, ignoralo). Si which no
        lo encuentra, ~/.local/bin no está en mi PATH: decime que lo agregue en <rc> y que abra otra terminal. Si dice otro
        número, PARÁ.
    A2. Esto lo hago YO, porque hace preguntas. PARÁ y decime que en una terminal corra:
