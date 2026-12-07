@@ -161,6 +161,21 @@ ni el pipeline.
 - ❌ Bloquear la creación de la story o el pipeline por un error de ADO. Siempre log + seguir.
 - ❌ Asumir que todos los projects usan process Agile. Auto-detectar o fijar `ado_wi_type`.
 
+## Los pendientes del equipo
+
+Si el perfil del equipo elige Azure DevOps para los pendientes, cada pendiente es una Task del proyecto que dice el
+perfil (las cuatro plantillas de proceso la tienen), con la etiqueta `pendiente/<tipo>` y la clave al principio del
+título («DEF-12 · …»):
+
+```json
+"integrations": { "platform": { "pending": "azure-devops", "pending_place": { "project": "Producto", "org": "acme" } } }
+```
+
+Sin `org`, la organización de la máquina (`ado.org`); `type` cambia el tipo de pedido. Se crean, se listan y se cierran
+sólo por la puerta de los pendientes (`scripts/lib/pending/pending.js`). Abierto o cerrado sale de la categoría del
+estado en el proceso, no de su nombre. Cerrar como hecho lo pasa al primer estado «Completed» del tipo, y como
+descartado al primero «Removed» (Basic no tiene: va a «Done»); el motivo queda en la discusión.
+
 ## Por qué existe
 
 Para que el pipe de creación de historias, para todos los devs en

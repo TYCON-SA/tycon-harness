@@ -59,6 +59,20 @@ github:
 Sin `github.project`, o si el proyecto no se puede usar (sin permiso, el proyecto o el campo no existen), la estimación
 va como comentario y el resultado dice por qué.
 
+## Los pendientes del equipo
+
+Si el perfil del equipo elige GitHub para los pendientes, cada pendiente es un issue en el repo que dice el perfil, con
+la etiqueta `pendiente/<tipo>` y la clave al principio del título («DEF-12 · …»):
+
+```json
+"integrations": { "platform": { "pending": "github", "pending_place": { "repo": "acme/pendientes" } } }
+```
+
+Se crean, se listan y se cierran sólo por la puerta de los pendientes (`scripts/lib/pending/pending.js`). Crear con una
+clave que ya está abierta devuelve ese issue, sin otro. Cerrar como hecho lo cierra «completado», y como descartado lo
+cierra «no planeado»; en los dos casos el motivo queda en un comentario. La cuenta de `gh` necesita poder crear la
+etiqueta en ese repo: sin ella, el pendiente no se encuentra después, y el resultado lo avisa.
+
 ## Cómo entra un pedido de cambio
 
 1. El freno de publicación lee el pedido antes de que salga: si frena, no sale nada.

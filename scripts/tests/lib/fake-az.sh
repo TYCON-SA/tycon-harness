@@ -10,8 +10,9 @@
 # · Anota CADA llamada en `$FIXAZ/llamadas.log`: `<paso>\t{"args":[…],"archivos":{ruta: contenido}}`.
 #   Los archivos son los que el comando lee (`@archivo`, `Campo=@archivo`, `--in-file`), para poder
 #   afirmar sobre el cuerpo de un Bug o de un comentario.
-# · RECUERDA lo que crea (`$FIXAZ/creados/<id>.json`): la WIQL y `work-item show` lo devuelven igual
-#   que Azure. Sin eso no se puede probar la segunda noche después de un push perdido.
+# · RECUERDA lo que crea (`$FIXAZ/creados/<id>.json`): la WIQL, `work-item show` y el lote lo devuelven igual
+#   que Azure, con su título, su tipo y su estado (`estado-inicial` del escenario, o «New»; después, el último que le
+#   puso un update). Sin eso no se puede probar la segunda noche después de un push perdido.
 #
 # ── LAS TRAMPAS DE AZURE QUE REPRODUCE A PROPÓSITO ───────────────────────────────────────────────
 # · Sin `--org`/`--organization` sale 1: el default de `az devops configure` apunta a un proyecto
@@ -373,6 +374,10 @@ const creados = () => {
   catch { return []; }
 };
 
+// los campos de un pedido creado en la prueba: el estado, el último que le puso un update
+const camposDeCreado = (c) => ({ 'System.Tags': c.tags, 'System.TeamProject': c.proyecto, ...(c.titulo !== undefined ? {
+  'System.Title': c.titulo, 'System.WorkItemType': c.tipo, 'System.State': String(leerFix(`estado-${c.id}`) || c.estado).trim() } : {}) });
+
 switch (paso) {
   case 'identidad': {
     const mail = kv('--query-parameters').filterValue;
@@ -395,10 +400,13 @@ switch (paso) {
     if (!/\[System\.TeamProject\]\s*=\s*@project/i.test(q)) {
       falla('consulta sin [System.TeamProject] = @project: la ruta /{proyecto}/ NO acota (medido: 183 contra 0)');
     }
-    const etiqueta = (q.match(/'(arnes:[^']+)'/) || [])[1];
+    // las etiquetas de un pedido de la noche (`arnes:…`) o de los pendientes (`pendiente/<tipo>`, una por tipo unidas con
+    // OR), con su tipo de pedido si lo pide
+    const etiquetas = [...q.matchAll(/'((?:arnes:|pendiente\/)[^']*)'/g)].map((x) => x[1]);
+    const tipoPedido = (q.match(/\[System\.WorkItemType\]\s*=\s*'([^']+)'/) || [])[1];
     const base = fixJson(`wiql-${proyecto}.json`, { workItems: [] });
     const recordados = creados()
-      .filter((c) => c.proyecto === proyecto && etiqueta && String(c.tags).includes(etiqueta))
+      .filter((c) => c.proyecto === proyecto && etiquetas.some((e) => String(c.tags).includes(e)) && (!tipoPedido || c.tipo === tipoPedido))
       .map((c) => ({ id: c.id }));
     out({ queryType: 'flat', ...base, workItems: [...(base.workItems || []), ...recordados] });
     break;
@@ -410,7 +418,7 @@ switch (paso) {
     const f = fixJson(`wi-${id}.json`, null);
     if (f) out(f);
     const c = creados().find((x) => String(x.id) === String(id));
-    if (c) out({ id: c.id, fields: { 'System.Tags': c.tags, 'System.TeamProject': c.proyecto } });
+    if (c) out({ id: c.id, fields: camposDeCreado(c) });
     falla(`TF401232: el work item ${id} no existe o no tenés permiso para leerlo`);
     break;
   }
@@ -456,7 +464,9 @@ switch (paso) {
     let cuerpo;
     try { cuerpo = JSON.parse(archivos[arg('--in-file')] || ''); } catch { falla('--in-file no es JSON'); }
     if (!Array.isArray(cuerpo.ids) || cuerpo.ids.length > 200) falla('workitemsbatch: ids tiene que ser una lista de hasta 200');
-    out({ count: cuerpo.ids.length, value: cuerpo.ids.map((id) => fixJson(`wi-${id}.json`, null)).filter(Boolean) });
+    // lo creado en la prueba vuelve con sus campos, como el `show`
+    const lote = cuerpo.ids.map((id) => fixJson(`wi-${id}.json`, null) || (() => { const c = creados().find((x) => String(x.id) === String(id)); return c ? { id: c.id, fields: camposDeCreado(c) } : null; })());
+    out({ count: cuerpo.ids.length, value: lote.filter(Boolean) });
     break;
   }
   case 'definiciones': {
@@ -527,7 +537,7 @@ switch (paso) {
     const campos = kv('--fields');
     const tags = campos['System.Tags'] || '';
     fs.mkdirSync(dirCreados, { recursive: true });
-    fs.writeFileSync(path.join(dirCreados, `${n}.json`), JSON.stringify({ id: n, proyecto: arg('--project'), tags }));
+    fs.writeFileSync(path.join(dirCreados, `${n}.json`), JSON.stringify({ id: n, proyecto: arg('--project'), tags, titulo: arg('--title'), tipo: arg('--type'), estado: String(leerFix('estado-inicial') || 'New').trim() }));
     out({ id: n, fields: { 'System.Title': arg('--title'), 'System.Tags': tags, 'System.TeamProject': arg('--project') } });
     break;
   }
@@ -538,7 +548,9 @@ switch (paso) {
   }
   case 'comentario': {
     if (!arg('--id')) falla('work-item update: falta --id');
-    out({ id: Number(arg('--id')), fields: {} });
+    // con `--state` en el mismo update, como az: comenta y cambia el estado de una vez
+    if (arg('--state')) fs.writeFileSync(path.join(FIX, `estado-${arg('--id')}`), arg('--state'));
+    out({ id: Number(arg('--id')), fields: arg('--state') ? { 'System.State': arg('--state') } : {} });
     break;
   }
   case 'actualizar': {

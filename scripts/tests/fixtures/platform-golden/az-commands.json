@@ -208,6 +208,14 @@
   "integrations/azure-devops/scripts/dependency-notices.js": [
     "*    explícitos en cada llamada: el default de `az devops configure` apunta a un proyecto que ya no"
   ],
+  "integrations/azure-devops/scripts/pending.js": [
+    "//            az boards work-item update --organization <org> --id <id> --state <estado> --discussion <motivo> --output json",
+    "//            az devops invoke --organization <org> --area wit --resource workItemTypeStates --route-parameters project=<proyecto> type=<tipo> --api-version 7.1 --output json",
+    "//            az devops invoke --organization <org> --area wit --resource workitemsbatch --http-method POST --in-file <ids y campos> --api-version 7.1 --output json   (de a 200)",
+    "//   cerrar:  az boards work-item show --organization <org> --id <id> --output json   (y los estados de su tipo)",
+    "//   crear:   (listar) y az boards work-item create --organization <org> --project <proyecto> --type <tipo> --title <clave · título> --fields System.Tags=pendiente/<kind> [System.Description=@<archivo>] --output json",
+    "//   listar:  az devops invoke --organization <org> --area wit --resource wiql --route-parameters project=<proyecto> --http-method POST --in-file <consulta> --api-version 7.1 --output json"
+  ],
   "integrations/azure-devops/scripts/query-notice.js": [
     "*     `az repos|pipelines|boards|artifacts|devops …` (y SÓLO ahí: `az login -p` es una contraseña, `mkdir -p` no es az)",
     "*   · `clasificar({ pos, limpio })`: un `az … list/show` (y `az devops invoke` sin método de escritura) es una",

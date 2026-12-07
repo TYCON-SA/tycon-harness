@@ -60,6 +60,20 @@ github:
 Without `github.project`, or if the project cannot be used (no permission, the project or the field does not exist),
 the estimate goes as a comment and the result says why.
 
+## The team's pending items
+
+If the team profile picks GitHub for pending items, each one is an issue in the repo the profile names, with the label
+`pendiente/<kind>` and the key at the start of the title ("DEF-12 · …"):
+
+```json
+"integrations": { "platform": { "pending": "github", "pending_place": { "repo": "acme/pendientes" } } }
+```
+
+They are created, listed and closed only through the pending door (`scripts/lib/pending/pending.js`). Creating with a
+key that is already open returns that issue, without another one. Closing as done closes it "completed", and as
+discarded closes it "not planned"; either way the reason goes in a comment. The `gh` account needs to be able to create
+the label in that repo: without it the item is not found later, and the result says so.
+
 ## How a change request gets in
 
 1. The publishing brake reads the pull request before it goes out: if it stops it, nothing goes out.
