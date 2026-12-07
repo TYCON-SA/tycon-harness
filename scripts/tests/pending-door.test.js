@@ -115,20 +115,20 @@ test('T2 Pendientes_Tablero_CrearListarCerrar @T-596', async () => {
 
 test('T3 Pendientes_DondeViven_SoloElAreaPendingLosMueve @T-596', () => {
   // sin perfil que elija el área, el tablero, aunque el código viva en otra plataforma
-  for (const perfil of [{}, { integrations: { platform: { default: 'github' } } }, { integrations: { platform: { default: 'github', workItems: 'clickup' } } }]) {
+  for (const perfil of [{}, { integrations: { platform: { default: 'forja-codigo' } } }, { integrations: { platform: { default: 'forja-codigo', workItems: 'forja-tarjetas' } } }]) {
     const { env, home } = conPerfil(perfil);
     assert.deepStrictEqual(PD.where({ env, home }), { connector: 'site' }, JSON.stringify(perfil));
   }
   // la plataforma con su lugar: el conector, con el lugar del perfil
-  const con = conPerfil({ integrations: { platform: { default: 'github', pending: 'gitlab', pending_place: { project: 'acme/pendientes' } } } });
-  assert.deepStrictEqual(PD.where({ env: con.env, home: con.home }), { connector: 'gitlab', place: { project: 'acme/pendientes' } });
+  const con = conPerfil({ integrations: { platform: { default: 'forja-codigo', pending: 'forja-pendientes', pending_place: { project: 'acme/pendientes' } } } });
+  assert.deepStrictEqual(PD.where({ env: con.env, home: con.home }), { connector: 'forja-pendientes', place: { project: 'acme/pendientes' } });
   // la plataforma sin el lugar: el tablero, con el aviso (nunca el .tycon/work-items.yaml de la carpeta)
-  const sin = conPerfil({ integrations: { platform: { default: 'github', pending: 'gitlab' } } });
+  const sin = conPerfil({ integrations: { platform: { default: 'forja-codigo', pending: 'forja-pendientes' } } });
   const w0 = PD.where({ env: sin.env, home: sin.home });
   assert.strictEqual(w0.connector, 'site');
   assert.match(w0.aviso, /no dice dónde \(integrations\.platform\.pending_place\): van al tablero/);
   // un perfil roto, o con el lugar sin forma, no es «sin elegir»: no se escribe en ninguno
-  for (const malo of ['{ esto no es json', { integrations: { platform: { pending: 'gitlab', pending_place: 'acme/pendientes' } } }, { integrations: { platform: { pending: 'gitlab', pending_place: { project: 7 } } } }]) {
+  for (const malo of ['{ esto no es json', { integrations: { platform: { pending: 'forja-pendientes', pending_place: 'acme/pendientes' } } }, { integrations: { platform: { pending: 'forja-pendientes', pending_place: { project: 7 } } } }]) {
     const r = conPerfil(malo);
     const w = PD.where({ env: r.env, home: r.home });
     assert.ok(w.problem, `${JSON.stringify(malo)}: ${JSON.stringify(w)}`);
@@ -148,7 +148,7 @@ module.exports = { run(op, args) {
   return { ok: true, value: { id: args.id, outcome: args.outcome } };
 } };
 `);
-  const m = conPerfil({ integrations: { platform: { default: 'github', pending: 'forja', pending_place: { repo: 'acme/pendientes' } } } });
+  const m = conPerfil({ integrations: { platform: { default: 'forja-codigo', pending: 'forja', pending_place: { repo: 'acme/pendientes' } } } });
   const opts = { env: { ...m.env, TYCON_INTEGRATIONS_DIR: ints }, home: m.home };
   const c = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 'x' }, opts);
   assert.strictEqual(c.ok, true, c.detail);

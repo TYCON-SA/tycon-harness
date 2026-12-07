@@ -12,7 +12,7 @@
  * (scripts/lib/platform/platform.js) a su conector, con las mismas tres operaciones y el lugar en `args.place`: ningún
  * conector lee el perfil por su cuenta, ni el .tycon/work-items.yaml de la carpeta actual (un proceso de la noche puede
  * correr en cualquier carpeta). Con la plataforma y sin el lugar, el tablero, con un aviso. El valor por defecto del
- * perfil no cuenta: un equipo con GitHub para el código sigue con los pendientes en el tablero hasta que elija otra cosa.
+ * perfil no cuenta: un equipo con otra plataforma para el código sigue con los pendientes en el tablero hasta que elija.
  *
  * Además lee, sin copiar, lo que tiene otro dueño: el estado de las historias (su frontmatter), los pedidos abiertos de un
  * repo (su plataforma) y la lista de firmas (la escriben los frenos en la máquina).
