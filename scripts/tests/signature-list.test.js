@@ -1180,3 +1180,69 @@ test('Lista_PedidoDeLaFila_Windows — @fix-T-593', () => {
   assert.strictEqual(sl.pedidoDeLaFila({ firma: 'manual-test', destino: 'ses', cwd: '/r', comando: MANUAL }), null);
   assert.strictEqual(sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd: '/r', comando: 'algo que no se lee' }), null);
 });
+
+// ── lo que encontró la revisión de Fable del #2398 (T-593) ───────────────────────────────────────────────────────────
+
+const ARCHIVO_DE_MAIN = (raiz, archivo) => `bash '${GUION_CONTROLES}' approve --root '${raiz}' --file '${archivo}' --rev ${'c'.repeat(40)} --out '.github/control-changes/'`;
+
+test('Lista_FirmaDeUnArchivo_NoReemplazaNiEsReemplazada (H1) — @fix-T-593', (t) => {
+  // 🔴 mutación: contar --file como el mismo pedido de la carpeta (la firma de a.yml sale de la lista sin firmar)
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-coord');
+  const slot = path.join(toy.raiz, 'slot-2');
+  fs.mkdirSync(slot);
+  const deA = firma(toy, { firmaId: 'control-change', ses: 'ses-coord', comando: ARCHIVO_DE_MAIN(slot, 'a.yml'), titulo: 'controles', ahora: antes(30) });
+  const deB = firma(toy, { firmaId: 'control-change', ses: 'ses-coord', comando: ARCHIVO_DE_MAIN(slot, 'b.yml'), titulo: 'controles', ahora: antes(25) });
+  const delPedido = controles(toy, slot, 'a', 20);
+  assert.deepStrictEqual(abiertos(toy).filas.map((f) => f.id).sort(), [deA.id, deB.id, delPedido.id].sort());
+  // y el cambio del pedido seguido de un --file: tampoco se reemplazan
+  const toy2 = casaNueva(t);
+  sesion(toy2.casa, 'ses-coord');
+  fs.mkdirSync(path.join(toy2.raiz, 'slot-2'));
+  const primero = controles(toy2, path.join(toy2.raiz, 'slot-2'), 'a', 30);
+  const despues = firma(toy2, { firmaId: 'control-change', ses: 'ses-coord', comando: ARCHIVO_DE_MAIN(path.join(toy2.raiz, 'slot-2'), 'b.yml'), titulo: 'controles', ahora: antes(20) });
+  assert.deepStrictEqual(abiertos(toy2).filas.map((f) => f.id).sort(), [primero.id, despues.id].sort());
+  assert.strictEqual(sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd: '/r', comando: ARCHIVO_DE_MAIN('/r', 'a.yml') }), null);
+});
+
+test('Lista_PlanVueltoAPersona_RevisionNoLoSaca (H2) — @fix-T-593', (t) => {
+  // 🔴 mutación: mirar sólo la hora de la aprobación: la del cierre devuelto a una persona sacaría el pedido de su lista
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a');
+  const pedido = plan(toy, 'a la espera', 30);
+  const marcador = (extra) => fs.writeFileSync(path.join(estado(toy.casa), 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', ...extra }));
+  marcador({ planVueltoAPersona: { at: new Date(antes(40)).toISOString() }, planApproval: { mode: 'revision', at: new Date(antes(10)).toISOString() } });
+  assert.deepStrictEqual(abiertos(toy).filas.map((f) => f.id), [pedido.id], 'la revisión no aprueba lo que volvió a la persona');
+  marcador({ planVueltoAPersona: { at: new Date(antes(40)).toISOString() }, planApproval: { mode: 'user', at: new Date(antes(10)).toISOString() } });
+  assert.deepStrictEqual(abiertos(toy).filas, [], 'la aprobación de la persona sí');
+  marcador({ planApproval: { mode: 'revision', at: new Date(antes(10)).toISOString() } });
+  assert.deepStrictEqual(abiertos(toy).filas, [], 'sin volver a la persona, la revisión también');
+});
+
+test('Lista_NoAlPedidoNuevo_NoReapareceElViejo (H3) — @fix-T-593', (t) => {
+  // 🔴 mutación: sacar sólo la fila rechazada: el pedido viejo que reemplazaba vuelve a la lista
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-coord');
+  designar(toy.casa);
+  const slot = path.join(toy.raiz, 'slot-2');
+  fs.mkdirSync(slot);
+  const vieja = controles(toy, slot, 'a', 30);
+  const nueva = controles(toy, slot, 'b', 20);
+  const otraCarpeta = controles(toy, path.join(toy.raiz, 'slot-3'), 'c', 25);
+  const r = sl.rechazar({ casa: toy.casa, id: nueva.id, sesion: 'ses-coord' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual(abiertos(toy).filas.map((f) => f.id), [otraCarpeta.id], 'volvió el pedido viejo');
+  assert.ok(!crudas(toy).some((f) => f.id === vieja.id));
+});
+
+test('Lista_RaizRelativaSinCarpeta_NoSeJunta (H4) — @fix-T-593', () => {
+  // 🔴 mutación: resolver un --root relativo contra la carpeta de quien lee
+  const sinCarpeta = (huella) => ({ firma: 'control-change', destino: 'ses', cwd: null, comando: APROBAR_CONTROLES('.', huella) });
+  assert.strictEqual(sl.pedidoDeLaFila(sinCarpeta('a')), null);
+  assert.strictEqual(sl.pedidoDeLaFila(sinCarpeta('a'), { plataforma: 'win32' }), null);
+  // con la carpeta del pedido sí se resuelve, y absoluta no la necesita
+  assert.ok(sl.pedidoDeLaFila({ ...sinCarpeta('a'), cwd: '/r' }));
+  assert.ok(sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd: null, comando: APROBAR_CONTROLES('/r/slot-2', 'a') }));
+  assert.ok(sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd: null, comando: APROBAR_CONTROLES('C:\\Src\\slot-2', 'a') }, { plataforma: 'win32' }));
+  assert.ok(sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd: null, comando: APROBAR_CONTROLES('/c/Src/slot-2', 'a') }, { plataforma: 'win32' }));
+});

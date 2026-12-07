@@ -582,7 +582,8 @@ probarla.
   una por la terminal sin `--for-session`, cierra como siempre: la misma firma para ese destino, o el código del
   pendiente en su motivo. Sin poder leer las sesiones, sigue. El mismo pedido, hecho otra vez con otra forma,
   reemplaza al viejo: el cambio de controles de la misma carpeta con otra base o huella (main se movió), o el plan de la misma
-  sesión con otra cita. Cuenta sólo el último, y su firma cierra los dos. El plan también sale cuando la ejecución de su
+  sesión con otra cita. Cuenta sólo el último, y su firma cierra los dos. La firma de un archivo que trajo main
+  (`--file`) no reemplaza a nada: cada una espera la suya. Un «No» al último cierra también los que reemplazó. El plan también sale cuando la ejecución de su
   sesión ya anotó su aprobación.
 - **Cómo se pasan, con coordinadora.** Si está confirmada y viva, pasa todas ella. La sesión de fondo no muestra el cuadro ni
   manda mensajes: el freno le dice que espere el aviso. Cuando la persona escribe, a la coordinadora le llega un aviso: que

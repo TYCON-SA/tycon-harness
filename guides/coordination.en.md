@@ -596,7 +596,8 @@ turned on in the profile, or on the machine to try it out.
   signature for that target, or the pending item's code in its reason. If the sessions cannot be read, it stays. The same
   request asked again in another form replaces it: the control change of the same folder with another base or print
   (main moved), or the plan of the same session with another quote. Only the last one counts, and its signature closes
-  both. The plan also leaves when its session's run has already recorded its approval.
+  both. The signature of a file that main brought (`--file`) replaces nothing: each one waits for its own. A «No» to the
+  last one also closes the ones it replaced. The plan also leaves when its session's run has already recorded its approval.
 - **How they go through, with a coordinator.** If the coordinator is confirmed and alive, it passes them all. The background
   session does not show the box or send messages: the brake tells it to wait for the notice. When the person writes, the
   coordinator gets a notice: answer what the person wrote and run `coordination.js owner-next`.

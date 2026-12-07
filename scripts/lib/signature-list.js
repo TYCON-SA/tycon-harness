@@ -221,11 +221,17 @@ function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
     return null;
   }
   if (guion !== 'run-base-controls.sh' || p[1] !== 'approve') return null;
+  // la firma de un archivo que trajo main (`--file <ruta> --rev <commit>`) es una por archivo, independiente de las
+  // otras y del cambio del pedido: no reemplaza ni la reemplazan, la cierra sólo su clave
+  if (p.includes('--file')) return null;
   const i = p.indexOf('--root');
   const raiz = i > 0 ? p[i + 1] : null;
   if (!raiz) return null;
   const win = plataforma === 'win32';
   const resolver = win ? path.win32.resolve : path.resolve;
+  const absoluta = win ? path.win32.isAbsolute(String(raiz).replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:')) : path.isAbsolute(raiz);
+  // una carpeta relativa sin la carpeta del pedido no se sabe cuál es: resolverla contra la de quien lee las juntaría
+  if (!absoluta && !f.cwd) return null;
   // Git Bash escribe C:\x como /c/x
   let r = resolver(f.cwd || '', win ? String(raiz).replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:') : raiz);
   if (!win) { try { r = fs.realpathSync(r); } catch (_) { /* la carpeta ya no está: su ruta tal cual */ } }
@@ -240,6 +246,9 @@ function planYaAprobado(casa, f) {
   let m = null;
   try { m = ow().marcadorEn(path.join(stateDir(casa), 'active', `${f.destino}.json`)); } catch (_) { m = null; }
   const at = m && m.planApproval ? Date.parse(m.planApproval.at) : NaN;
+  // el plan que el cierre devolvió a una persona sigue esperándola aunque lo apruebe la revisión (batch-scope.js
+  // `planEsperaPersona`): esa aprobación no lo saca de su lista
+  if (m && m.planVueltoAPersona && m.planApproval && m.planApproval.mode === 'revision') return false;
   return Number.isFinite(at) && at > f.at;
 }
 
@@ -780,7 +789,11 @@ function rechazar({ casa, id, sesion }) {
       // el del gancho de permisos queda marcado: el gancho lo lee, niega el pedido y lo saca. Un «No» sólo niega
       const delGancho = esDelGancho(f);
       if (delGancho && f.rechazado) return { ok: false, mensaje: `«${id}» ya tiene el «No» de la persona: su gancho lo niega en unos segundos` };
-      escribir(casa, delGancho ? lista.map((x) => (x === f ? { ...f, rechazado: new Date().toISOString(), rechazadoPor: sesion } : x)) : lista.filter((x) => x !== f));
+      // el «No» al pedido nuevo es también para los que reemplazó (el mismo pedido con otra forma): si quedaran, volverían
+      // a la lista al salir el nuevo
+      const pedido = tipoDe(f) === 'firma' ? pedidoDeLaFila(f) : null;
+      const reemplazado = (x) => Boolean(pedido) && x !== f && tipoDe(x) === 'firma' && x.at < f.at && pedidoDeLaFila(x) === pedido;
+      escribir(casa, delGancho ? lista.map((x) => (x === f ? { ...f, rechazado: new Date().toISOString(), rechazadoPor: sesion } : x)) : lista.filter((x) => x !== f && !reemplazado(x)));
       // el «No» queda en el registro: la sesión destino puede saber que la persona ya dijo que no a ese pedido y no
       // volver a preguntar sola (la decisión de seguir en autónomo lo lee). Sin poder anotarlo, el renglón sale igual
       let sinAnotar = '';
