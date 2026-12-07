@@ -92,7 +92,8 @@ la muestra vacía como si no hubiera pendientes.
 2. Un pendiente es un pedido de trabajo (un issue, una tarea) **en el lugar de `args.place`**, con una marca que lo
    distingue: la etiqueta `pendiente/<kind>` y la clave al principio del título, como en el tablero. `list` busca por
    esa etiqueta y devuelve sólo los abiertos; `create` busca la clave antes de crear. Lo primero que hace cada
-   operación es validar `args.place` con la forma de su plataforma (la tabla de arriba).
+   operación es validar `args.place` con la forma de su plataforma (la tabla de `guides/integrations/platform-connectors.md`,
+   §«Los pendientes del equipo»).
 3. Se reusa lo que ya tiene el conector para `work-item.create`, `work-item.find` y `work-item.close`.
 4. La prueba: roja→verde contra el conector de mentira o la CLI de mentira que ya usan sus pruebas, con el caso del
    duplicado, el de la lectura cortada (`no_medido`) y el caso Windows. Más la conformidad de
