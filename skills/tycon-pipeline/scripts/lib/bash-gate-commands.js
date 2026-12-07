@@ -413,27 +413,23 @@ function marcadoresTocados(cmd, cwd, stateDir) {
  * Lo que el comando borra o mueve del registro de las aprobaciones de la persona (`owner-approvals/`, de cualquier
  * estado): lo gastado está en `usadas/`, y borrarlo devuelve una aprobación ya usada. Sin interruptor.
  */
-function aprobacionesTocadas(cmd, cwd, stateDir) {
-  const { isOwnerApprovalsRecord } = require('./story-gate.js');
+const aprobacionesTocadas = (cmd, cwd, stateDir) => registroTocado(cmd, cwd, stateDir, 'owner-approvals', require('./story-gate.js').isOwnerApprovalsRecord);
+
+// Lo borrado o movido de una carpeta de registro (`nombre`) de un estado o un repo. Sin interruptor
+function registroTocado(cmd, cwd, stateDir, nombre, pieza) {
   // el nombre alcanza donde la ruta no se puede resolver: un guion que la arma por partes, una variable, o una relativa con
   // un `cd` adelante. Una ruta que se lee sola se resuelve, y una carpeta de un producto que se llama igual no es el registro
   const conCd = /(^|[;&|(\s])(?:cd|pushd)\s/.test(String(cmd || ''));
   const noSeResuelve = (t) => /[\s$`(),'"]/.test(t) || (conCd && !/^(?:\/|~)/.test(t));
-  return zonaTocada(cmd, cwd, stateDir, { carpeta: 'owner-approvals', nombres: ['owner-approvals'], pieza: isOwnerApprovalsRecord,
-    enTexto: (t) => noSeResuelve(t) && /(^|[^\w.-])owner-approvals(?![\w.-])/i.test(t) });
+  return zonaTocada(cmd, cwd, stateDir, { carpeta: nombre, nombres: [nombre], pieza,
+    enTexto: (t) => noSeResuelve(t) && new RegExp(`(^|[^\\w.-])${nombre}(?![\\w.-])`, 'i').test(t) });
 }
 
-/**
- * Lo que el comando borra o mueve de las marcas de las constancias dadas en la terminal (`terminal-acknowledgments/`, de
- * cualquier estado): sin la marca, una constancia de Codex no vale, y una puesta a mano la finge. Sin interruptor.
- */
-function marcasDeTerminalTocadas(cmd, cwd, stateDir) {
-  const { isTerminalAcknowledgmentsRecord } = require('./story-gate.js');
-  const conCd = /(^|[;&|(\s])(?:cd|pushd)\s/.test(String(cmd || ''));
-  const noSeResuelve = (t) => /[\s$`(),'"]/.test(t) || (conCd && !/^(?:\/|~)/.test(t));
-  return zonaTocada(cmd, cwd, stateDir, { carpeta: 'terminal-acknowledgments', nombres: ['terminal-acknowledgments'], pieza: isTerminalAcknowledgmentsRecord,
-    enTexto: (t) => noSeResuelve(t) && /(^|[^\w.-])terminal-acknowledgments(?![\w.-])/i.test(t) });
-}
+// las marcas de las constancias de la terminal: sin la marca, la de Codex no vale; una puesta a mano la finge
+const marcasDeTerminalTocadas = (cmd, cwd, stateDir) => registroTocado(cmd, cwd, stateDir, 'terminal-acknowledgments', require('./story-gate.js').isTerminalAcknowledgmentsRecord);
+
+// el registro del modo de trabajo (work-mode-choice.js): borrar una elección o una propuesta cambia lo que eligió el dev
+const eleccionesDeModoTocadas = (cmd, cwd, stateDir) => registroTocado(cmd, cwd, stateDir, 'work-mode-choices', require('./story-gate.js').isWorkModeChoicesRecord);
 
 /**
  * Lo que el comando borra o mueve del registro de las sesiones que abrió la coordinadora (`coordination/launched.json`, de
@@ -1427,4 +1423,4 @@ function comandosPorOtroPrograma(cmd, cwd) {
 }
 
 
-module.exports = { cwdDelComando, carpetasDelComando, relativosDe, resolverCd, destinosBorrados, deshacenEnBloque, CD_INICIAL, CD_PERL, cdInicial, palabrasDelEditor, anidadosHasta, borradosProfundos, marcadoresTocados, aprobacionesTocadas, marcasDeTerminalTocadas, lanzadasTocadas, buzonTocado, criticosTocados, corridasDeRevisoresTocadas, fotosTocadas, revisionDelPlanTocada, zonaTocada, editaEnSitio, destinosDeGuionDeSed, palabrasDelSed, sedsLiterales, FOR_IN, movidosFueraDeMd, sinTextoDeHeredocs, sinCuerposDeTexto, PALABRA_CON_ANSI, CADENA_A_LA_ENTRADA, palabrasConAnsi, cuerpoDelShell, comandosAnidados, asignacionesDe, destinosDeCopia, guionesDeShellEscritos, guionesDeShellEnDisco, tuberiasDelRenglon, heredocVaAUnShell, entradaPorCadena, entradasPorCadena, comandosPorOtroPrograma };
+module.exports = { cwdDelComando, carpetasDelComando, relativosDe, resolverCd, destinosBorrados, deshacenEnBloque, CD_INICIAL, CD_PERL, cdInicial, palabrasDelEditor, anidadosHasta, borradosProfundos, marcadoresTocados, aprobacionesTocadas, marcasDeTerminalTocadas, eleccionesDeModoTocadas, lanzadasTocadas, buzonTocado, criticosTocados, corridasDeRevisoresTocadas, fotosTocadas, revisionDelPlanTocada, zonaTocada, editaEnSitio, destinosDeGuionDeSed, palabrasDelSed, sedsLiterales, FOR_IN, movidosFueraDeMd, sinTextoDeHeredocs, sinCuerposDeTexto, PALABRA_CON_ANSI, CADENA_A_LA_ENTRADA, palabrasConAnsi, cuerpoDelShell, comandosAnidados, asignacionesDe, destinosDeCopia, guionesDeShellEscritos, guionesDeShellEnDisco, tuberiasDelRenglon, heredocVaAUnShell, entradaPorCadena, entradasPorCadena, comandosPorOtroPrograma };

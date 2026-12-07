@@ -4,7 +4,8 @@
  * (scripts/lib/owner-approvals.js).
  *
  *   UserPromptSubmit                → si el mensaje lo escribió la persona y dice «aprob…», lo anota
- *   PostToolUse sobre AskUserQuestion → anota un click por cada pregunta del cuadro cuya respuesta aprueba; si es el
+ *   PostToolUse sobre AskUserQuestion → anota un click por cada pregunta del cuadro cuya respuesta aprueba, y la opción
+ *                                       elegida en un cuadro de modo de trabajo de la sesión (no aprueba nada); si es el
  *                                       cuadro de un permiso que ya no espera, le dice a la coordinadora que no aprobó nada
  *   PostToolUseFailure de un comando  → si salió 126 o 127 sin llegar a correr, el click que gastó vuelve a valer, una
  *                                       vez (owner-window.js `devolverSiNoCorrio`)
@@ -37,7 +38,12 @@ function registrosDe(evento, { ahora = Date.now() } = {}) {
   }
   if (e.hook_event_name === 'PostToolUse' && e.tool_name === 'AskUserQuestion') {
     const tool_use_id = e.tool_use_id ? String(e.tool_use_id) : null;
-    return oa.aprobadasDelCuadro(e.tool_response).map(({ pregunta, respuesta }) => ({ tipo: 'click', ...comun, tool_use_id, pregunta, respuesta }));
+    // la opción elegida en un cuadro de modo de trabajo de esta sesión (work-mode-choice.js) va en un renglón propio, que
+    // ninguna firma consume: elegir el modo no aprueba nada
+    return [
+      ...oa.aprobadasDelCuadro(e.tool_response).map(({ pregunta, respuesta }) => ({ tipo: 'click', ...comun, tool_use_id, pregunta, respuesta })),
+      ...oa.modosDelCuadro(e.tool_response, { sesion }).map(({ pregunta, respuesta }) => ({ tipo: 'modo', ...comun, tool_use_id, pregunta, respuesta })),
+    ];
   }
   return [];
 }

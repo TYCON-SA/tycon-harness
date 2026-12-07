@@ -122,6 +122,16 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para que todo el arnés lea de un solo lugar qué pasos y qué controles tiene cada modo, y que la organización nunca quede sin modos ni sin predeterminado.
 
-**Quién la usa:** Todavía no la lee nada: la va a leer la ejecución cuando corra según un modo.
+**Quién la usa:** Sólo el registro del modo que elige el dev (`work-mode-choice.js`, abajo), apagado; «Corrió con» anota qué modos estaban activos. La ejecución todavía no corre según un modo.
 
 **Dónde se prueba:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
+
+## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
+
+**Qué es:** El modo de trabajo que elige el dev en el cuadro de opciones al encargar una tarea (al arrancar una ejecución, al abrir un camino corto, o en el cuadro de la coordinadora), y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo del cambio, con la copia del modo y su huella, y el click que lo eligió. Sin persona presente se registra el predeterminado; subir de modo vale siempre y bajar sólo antes de programar. Desde Codex se elige en la terminal propia (`harness.js sign work-mode`). `pr-line` da el renglón del pedido. **Apagado hasta la salida de los modos:** la constante `LIVE` es `false` y ninguna variable la prende.
+
+**Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio: el modelo no llena la respuesta del cuadro, y los frenos de escritura (Edit, Write y la consola) no dejan tocar el registro a mano.
+
+**Quién la usa:** Las tres entradas del encargo (`pipeline.js start`, `marker.js adhoc set`, `coordination.js open`) y `harness.js sign work-mode`, todas detrás de `LIVE`. Todavía no la lee ningún portón ni la ejecución.
+
+**Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` (T19) y `skills/tycon-pipeline/scripts/tests/story-gate.test.js` (T12)
