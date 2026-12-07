@@ -522,11 +522,11 @@ test('T20 LiveBoard_Limitador_PorClaveYDireccion @story-8.340 @ac-19', async () 
     }));
     const estados = (await Promise.all(lentos)).map((x) => x.status);
     assert.ok(estados.includes(429), `uno de los tres sin autenticar se frena: ${estados}`);
-    // Content-Length de más del tope del tablero (1 MB): 413 sin leer
+    // Content-Length de más del tope del tablero (512 KB): 413 sin leer
     const pasa = TOPES.bytesTablero + 1024;
     const grande = await h.pedir('/live/board', { method: 'POST', headers: { ...firmado(h.base, ka, { a: 1 }).headers, 'content-length': String(pasa) }, body: 'x'.repeat(pasa) });
     assert.strictEqual(grande.status, 413);
-    // un save de más de 1 MB firmado, sin Content-Length (por partes): 413, y dice qué hacer (add y set), no la migración
+    // un save de más del tope firmado, sin Content-Length (por partes): 413, y dice qué hacer (add y set), no la migración
     const save = firmado(h.base, ka, { zona: ZONA, pedido: id(), comando: 'save', tablero: { pendientes: [{ titulo: 'x'.repeat(pasa) }] } });
     const saveR = await new Promise((resolve) => {
       const req = http.request(new URL('/live/board', h.base), { method: 'POST', headers: { ...save.headers, 'transfer-encoding': 'chunked', 'x-forwarded-for': '50.0.0.1' } }, (res) => { let t = ''; res.on('data', (c) => { t += c; }); res.on('end', () => resolve({ status: res.statusCode, texto: t })); });
@@ -543,7 +543,11 @@ test('T20 LiveBoard_Limitador_PorClaveYDireccion @story-8.340 @ac-19', async () 
 
 test('T-603 LiveBoard_SaveDeUnTableroGrande_Entra @T-603', async () => {
   // 255 filas como las del tablero de hoy pasan de 110 KB: el save entra (antes el tope era el de la oficina, 64 KB)
-  assert.ok(TOPES.bytesTablero >= 1024 * 1024, 'el tope del tablero es su propio número');
+  assert.ok(TOPES.bytesTablero >= 4 * 110 * 1024, 'el tope del tablero deja unas cuatro veces el de hoy');
+  // la lectura (las filas y los títulos dados) tiene que entrar en lo que la máquina acepta de respuesta
+  const m = /const BOARD_REPLY_MAX = (\d+) \* (\d+);/.exec(fs.readFileSync(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'), 'utf8'));
+  assert.ok(m, 'site-link.js declara BOARD_REPLY_MAX');
+  assert.ok(TOPES.bytesTablero * 2 <= Number(m[1]) * Number(m[2]), 'el save aceptado deja lugar a la lectura');
   assert.strictEqual(TOPES.bytesAutenticada, 64 * 1024, 'el de los mensajes de la oficina sigue en 64 KB');
   const h = await montar();
   try {
