@@ -321,6 +321,67 @@ test('T3g Amend_LoQueCreaUnCommitOLoDesconocidoNoSeJuzga @T-551', (t) => {
   si('git status && git commit --amend --no-edit', 'el HEAD de main está empujado');
 });
 
+// T3i Amend_LoQueDistingueCadaCaso @T-551
+// 🔴 Falla con: un merge --no-ff o un merge de lo que ya está mal leídos, un movimiento relativo que borra la duda de un
+// commit nuevo, un merge o rebase decidido con remotas que un fetch del mismo comando movió, un push anterior que no
+// cuenta, o un programa que crea un commit (npm version) que no deja la duda.
+test('T3i Amend_LoQueDistingueCadaCaso @T-551', (t) => {
+  const L = lab(t);
+  const no = (cmd, por) => assert.strictEqual(HIST().amendEmpujado(cmd, { cwd: L.repo }), null, `«${cmd}» pasa: ${por}`);
+  const si = (cmd, por) => assert.ok(HIST().amendEmpujado(cmd, { cwd: L.repo }), `«${cmd}» frena: ${por}`);
+  // parado en main (empujado y antepasado de la rama de trabajo, que también está empujada)
+  git(L.repo, 'switch', '-q', 'main');
+  no(`git merge --no-ff ${RAMA} && git commit --amend --no-edit`, '--no-ff crea un commit de merge aunque pueda avanzar');
+  si(`git merge ${RAMA} && git commit --amend --no-edit`, 'avanza a la punta empujada de la rama');
+  si(`git merge --ff-only ${RAMA} && git commit --amend --no-edit`, 'ídem con --ff-only');
+  no('git commit -m wip && git checkout -b nueva && git commit --amend --no-edit', '-b sin punto de partida: el commit nuevo');
+  no('git commit -m wip && git reset --soft HEAD~1 && git commit --amend --no-edit', 'relativo a un commit nuevo');
+  no('git commit -m wip && git reset --hard && git commit --amend --no-edit', 'el mismo commit nuevo');
+  no('git commit -m wip && git checkout HEAD~1 && git commit --amend --no-edit', 'relativo a un commit nuevo');
+  no('git commit -m wip && git merge origin/main && git commit --amend --no-edit', 'un merge sobre un HEAD que no se sabe');
+  no('git commit -m wip && git checkout main && git commit --amend --no-edit', 'main es la rama del commit nuevo');
+  no('git rebase && git commit --amend --no-edit', 'un rebase no se sigue');
+  no('npm version patch && git commit --amend --no-edit', 'npm version crea un commit');
+  // parado en la rama de trabajo (empujada, contiene a origin/main): lo que ya está no cambia nada
+  git(L.repo, 'switch', '-q', RAMA);
+  si('git merge origin/main && git commit --amend --no-edit', 'ya estaba: el HEAD sigue en la punta empujada');
+  no('git fetch origin && git merge origin/main && git commit --amend --no-edit', 'el fetch movió las remotas');
+  no('git fetch origin && git rebase origin/main && git commit --amend --no-edit', 'ídem con rebase');
+  no('git commit -m wip && git checkout main && git checkout - && git commit --amend --no-edit', '`-` vuelve a la rama del commit nuevo');
+  // un commit local: el push anterior del mismo comando lo sube
+  commitear(L.repo, 'local.js', 'x\n', 'un commit que no salió de la máquina');
+  no('git commit --amend --no-edit', 'local');
+  si('git push && git commit --amend --no-edit', 'el push de antes lo sube');
+  si(`git push origin ${RAMA} && git commit --amend --no-edit`, 'ídem nombrando la rama');
+  no('git push origin main && git commit --amend --no-edit', 'empuja otra rama');
+  no('git push --dry-run && git commit --amend --no-edit', 'un push de prueba no sube nada');
+});
+
+// T3j Merge_LosAtajosDeGit @T-551
+// 🔴 Falla con: `git merge -` que saltea la regla, `--detach` que la aplica sin tocar main, la rama por defecto del
+// remoto, lo que main ya contiene, `@{u}` de otra rama, `git checkout HEAD`, `merge.ff = false` o un rebase de otra rama
+// sobre main.
+test('T3j Merge_LosAtajosDeGit @T-551', (t) => {
+  const L = lab(t);
+  const no = (cmd, por) => assert.strictEqual(HIST().mergeSinNoFf(cmd, { cwd: L.repo }), null, `«${cmd}» pasa: ${por}`);
+  const si = (cmd, por) => assert.ok(HIST().mergeSinNoFf(cmd, { cwd: L.repo }), `«${cmd}» frena: ${por}`);
+  si('git checkout main && git merge -', '`-` es la rama de trabajo');
+  no(`git checkout --detach main && git merge ${RAMA}`, 'el HEAD suelto no es main');
+  no(`git switch -d main && git merge ${RAMA}`, 'ídem con switch -d');
+  git(L.repo, 'switch', '-q', 'main');
+  no('git merge origin', 'la rama por defecto del remoto');
+  no('git merge origin/HEAD', 'ídem');
+  git(L.repo, 'branch', '-q', 'contenida', 'main');
+  no('git merge contenida', 'main ya la contiene');
+  si(`git merge ${RAMA}@{u}`, 'la remota de otra rama');
+  si(`git checkout HEAD && git merge ${RAMA}`, 'git checkout HEAD no cambia de rama');
+  si(`git rebase ${RAMA}`, 'un rebase de otra rama adelanta main sin commit de merge');
+  no('git rebase origin/main', 'la remota de la misma rama');
+  git(L.repo, 'config', 'merge.ff', 'false');
+  no(`git merge ${RAMA}`, 'merge.ff = false hace cada merge con su commit');
+  si(`git merge --ff-only ${RAMA}`, '--ff-only igual adelanta');
+});
+
 // T3h Merge_LaRamaDeDestinoSeSigueBien @T-551
 // 🔴 Falla con: un checkout de un archivo tomado como cambio de rama (el merge sobre main pasa), una rama con archivos
 // que cambia el destino, `-` leído contra la rama de antes del comando, o `--track origin/main` que no deja `main`.
