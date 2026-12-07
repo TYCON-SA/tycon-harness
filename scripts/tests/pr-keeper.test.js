@@ -626,4 +626,9 @@ test('T600c Coordinadora_NoPideLanzarElCuidadorEnOtraMaquina @T-600 — el turno
   const pide = (keeperMachine) => C.keeperLines({ home: w.home, arnes: w.tree, keeperMachine }, []).some((l) => /el cuidador de pedidos no corre/.test(l));
   assert.strictEqual(pide(() => ({ otra: false })), true, 'sin designar otra, lo pide como antes');
   assert.strictEqual(pide(() => ({ otra: true })), false);
+  // cuando la línea no saldría (un árbol sin repos del arnés declarados), no pregunta qué máquina es ésta: en macOS
+  // eso lanza `scutil`, y el aviso corre en cada turno
+  let preguntas = 0;
+  C.keeperLines({ home: w.home, arnes: tmp('prk-arnes-'), keeperMachine: () => { preguntas += 1; return { otra: false }; } }, []);
+  assert.strictEqual(preguntas, 0, 'preguntó la máquina sin que la línea fuera a salir');
 });

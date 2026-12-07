@@ -1178,10 +1178,13 @@ function keeperLines(opts, problems) {
     const K = require('./pr-keeper.js');
     const avisos = K.peekNotices({ home });
     const lines = avisos.lines.map((l) => `Coordinación: ${l}`);
-    // con el cuidador designado en otra máquina (coordination.pr_keeper_machine, T-600), ésta no lanza el suyo
-    let enOtra = false;
-    try { enOtra = (opts.keeperMachine || (() => K.maquinaDelCuidador({ home, env: opts.env || process.env })))().otra === true; } catch { enOtra = false; }
-    if (!enOtra && !K.alive({ home, ...(opts.now == null ? {} : { now: Number(opts.now) }) }) && fs.existsSync(path.join(tree, 'team-repos.json'))) {
+    // con el cuidador designado en otra máquina (coordination.pr_keeper_machine, T-600), ésta no lanza el suyo. Se
+    // pregunta sólo cuando la línea saldría: saber qué máquina es ésta puede lanzar `scutil` en macOS, y el aviso corre
+    // en cada turno. El perfil es el del árbol del aviso
+    const enOtra = () => {
+      try { return (opts.keeperMachine || (() => K.maquinaDelCuidador({ home, env: opts.env || process.env, arnes: tree })))().otra === true; } catch { return false; }
+    };
+    if (!K.alive({ home, ...(opts.now == null ? {} : { now: Number(opts.now) }) }) && fs.existsSync(path.join(tree, 'team-repos.json')) && !enOtra()) {
       lines.push(`Coordinación: el cuidador de pedidos no corre: lanzalo de fondo con node "${path.join(__dirname, 'pr-keeper.js')}" run`);
     }
     // se borran recién con los renglones ya armados para el turno
