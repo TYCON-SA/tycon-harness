@@ -225,7 +225,7 @@ function boardRequest(site, body, headers, timeoutMs = 5000) {
         try { cuerpo = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { cuerpo = null; }
         const ra = Number(res.headers['retry-after']);
         // `alCandado`: una redirección al inicio de sesión de la plataforma en el mismo host (`/.auth/…`), como la reconoce
-        // scripts/site/check-deploy.js: el candado delante del sitio, no un sitio viejo
+        // la prueba sin sesión del sitio: el candado delante del sitio, no un sitio viejo
         let alCandado = false;
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           try { const d = new URL(res.headers.location, u); alCandado = d.origin === u.origin && d.pathname.startsWith('/.auth/'); } catch { alCandado = false; }
