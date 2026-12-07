@@ -14,10 +14,11 @@ const fs = require('fs');
 
 // lo que sí se firma en la terminal: la emergencia y lo que pide la contraseña del Mac
 const LEGITIMO = /harness\.js\s+sign\s+emergency\b|install-guard\.command|\bsudo\b/;
-// un comando de firma: un guion del arnés con --terminal, la constancia de controles o una firma del catálogo
+// un comando de firma: un guion del arnés con --terminal, la constancia de controles (por su guion de bash o por su
+// entrada de node, la forma de Windows) o una firma del catálogo
 const FORMAS = [
   /[\w./~-]*\.(?:js|sh)\b[^\n`]*?\s--terminal\b/,
-  /run-base-controls\.sh\s+approve\b/,
+  /run-base-controls(?:\.sh|-window\.js)['"]?\s+approve\b/,
   /harness\.js\s+sign\s+[\w:-]+/,
 ];
 // cuánto del final de la transcripción se lee: el turno anterior entra de sobra
