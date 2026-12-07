@@ -632,9 +632,11 @@ test('DEFTR-C1: la deuda anotada en el tasks/todo.md del repo de la STORY cuenta
     return { falla: r.findings.find((f) => f.rule === 'DEFTR-C1'), ok: r.ok.find((f) => f.rule === 'DEFTR-C1') };
   };
   // una casa temporal: DEFTR-C1 lee los pendientes por la puerta, y el tablero de la máquina no es de la prueba
-  const casaReal = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  // TYCON_HOME también: con HOME cambiado, la casa de la prueba pasa a ser «la propia» y TYCON_HOME la llevaría al tablero real
+  const casaReal = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, TYCON_HOME: process.env.TYCON_HOME };
   process.env.HOME = path.join(tmp, 'casa');
   process.env.USERPROFILE = process.env.HOME;
+  delete process.env.TYCON_HOME;
   try {
     const sinNada = deftr();
     assert.ok(sinNada.falla, 'sin la deuda anotada en ningún repo, DEFTR-C1 sigue frenando');

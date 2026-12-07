@@ -247,18 +247,6 @@ que no empiece con `-` ni `@`. La capa la valida antes de llamar al conector. Si
 automática, el conector espera los controles de la punta (sólo `check`, si viene) hasta `waitMinutes` y lo mergea; los
 controles que no terminan a tiempo son `no_medido`, nunca «entró».
 
-### Los pendientes del equipo (T-596)
-
-Sólo con el perfil eligiendo la plataforma para el área `pending` y su lugar (`integrations.platform.pending_place`);
-si no, los pendientes viven en el tablero. La puerta (`scripts/lib/pending/pending.js`) valida los argumentos, pone el
-lugar en `place` y revisa lo que contesta el conector. El diseño, en `docs/pendientes-la-puerta.md`.
-
-| Operación | Recibe | Devuelve en `value` |
-|---|---|---|
-| `pending.create` | `kind`, `key`, `title`, opcionales `detail` y `story`; `place` | `id`, `created` (`false` si la misma clave ya estaba abierta: no duplica) |
-| `pending.list` | opcional `kind`; `place` | los abiertos: `id`, `kind`, `key`, `title`, `state: 'abierto'` (y, si los sabe, `story` y `detail`); una lista cortada es `no_medido` |
-| `pending.close` | `id`, `outcome` (`hecho` o `descartado`), `reason`; `place` | `id`, `outcome` |
-
 ### Lo asignado, la CI, la cola y los despliegues
 
 | Operación | Recibe | Devuelve en `value` |
@@ -323,7 +311,7 @@ despliegue: eso lo dice `deployments.read`.
 | Operación | Recibe | Devuelve |
 |---|---|---|
 | `pending.create` | `{ kind, key, title, detail?, story?, place }` | `{ id, created }` (con la misma clave abierta: la misma, `created: false`) |
-| `pending.list` | `{ kind?, place }` | `[{ id, kind, key, title, state: 'abierto' }]`, sólo los abiertos |
+| `pending.list` | `{ kind?, place }` | `[{ id, kind, key, title, state: 'abierto' }]` (y, si los sabe, `story` y `detail`), sólo los abiertos; una lista cortada es `no_medido` |
 | `pending.close` | `{ id, outcome: 'hecho' \| 'descartado', reason, place }` | `{ id, outcome }` |
 
 Las llama sólo la puerta de los pendientes (`scripts/lib/pending/pending.js`), que valida los argumentos antes y lo que
