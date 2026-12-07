@@ -1162,8 +1162,9 @@ test('smoke-run.sh: tapar el cmd no toca los campos con los que se cruza el espe
   fs.mkdirSync(repo, { recursive: true });
   execFileSync('git', ['init', '-q'], { cwd: repo });
   const evidence = path.join(repo, '.advisors', 'dod-runtime');
+  // el comando que se mide no pasa por un shell: node con la clave en su texto, que el tapado tiene que sacar
   spawnSync('bash', [path.join(SCRIPTS, 'smoke-run.sh'), evidence, '9.5', '--acs', '4,5', '--pass-if', 'el comando termina bien', '--',
-    'bash', '-c', 'curl -H "X-Api-Key: omni_AbCdEfGh_1234567890123456789012345" http://x; true'], {
+    process.execPath, '-e', '/* curl -H "X-Api-Key: omni_AbCdEfGh_1234567890123456789012345" http://x */'], {
     env: { ...process.env, ...fakeHomeEnv(fakeHome) }, cwd: os.tmpdir(), encoding: 'utf8',
   });
   const led = fs.readFileSync(path.join(evidence, '9.5-smoke-ledger.jsonl'), 'utf8')
