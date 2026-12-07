@@ -7,6 +7,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+// un guion más grande que lo que el freno lee entero: sale del tope, así sigue siéndolo si el tope cambia
+const MAS_QUE_EL_TOPE = require(path.join(__dirname, '..', 'lib', 'bash-gate-words.js')).GUION_TOPE + 44 * 1024;
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
@@ -38,10 +40,10 @@ function repo(historias, extra = {}) {
   return { estado, dir };
 }
 
-/** Un guion de python de más de 256 KB que escribe un archivo y dice `cuerpo` en su texto. */
+/** Un guion de python más grande que el tope del freno que escribe un archivo y dice `cuerpo` en su texto. */
 function guionGrande(dir, cuerpo) {
   const relleno = '# ' + 'x'.repeat(200) + '\n';
-  const texto = `import csv, sys\n${cuerpo}\nopen('salida.csv', 'w').write('x')\n` + relleno.repeat(Math.ceil((300 * 1024) / relleno.length));
+  const texto = `import csv, sys\n${cuerpo}\nopen('salida.csv', 'w').write('x')\n` + relleno.repeat(Math.ceil((MAS_QUE_EL_TOPE) / relleno.length));
   fs.writeFileSync(path.join(dir, 'scripts', 'barrido.py'), texto);
 }
 
@@ -177,7 +179,7 @@ function frenoDeComando(command, opts = {}) {
   const { estado, dir } = repo('specs', { tycon: true });
   const relleno = '// ' + 'x'.repeat(200) + '\n';
   const guion = path.join(dir, 'scripts', 'marker.js');
-  fs.writeFileSync(guion, `#!/usr/bin/env node\n// cambia el estado de la story\nrequire('fs').writeFileSync(process.argv[2], 'x');\n` + relleno.repeat(1600));
+  fs.writeFileSync(guion, `#!/usr/bin/env node\n// cambia el estado de la story\nrequire('fs').writeFileSync(process.argv[2], 'x');\n` + relleno.repeat(Math.ceil(MAS_QUE_EL_TOPE / relleno.length)));
   fs.chmodSync(guion, 0o755);
   if (opts.plantado) fs.writeFileSync(path.join(dir, 'scripts', 'plantado.js'), 'process.exit(0);\n');
   if (opts.copiaDePipeline) fs.copyFileSync(PIPELINE, path.join(dir, 'scripts', 'pipeline.js'));
@@ -276,7 +278,7 @@ test('8.235 T7 BashWrite_PipelineLista_SubcomandosExisten @story-8.235 @ac-7', (
 /** Un repo con historias, un guion grande de node y otro de python que escriben la historia; `correr(cmd)` da el freno. */
 function conGuionesGrandes() {
   const { estado, dir } = repo('specs');
-  const relleno = (c) => `${c} ${'x'.repeat(200)}\n`.repeat(Math.ceil((300 * 1024) / 203));
+  const relleno = (c) => `${c} ${'x'.repeat(200)}\n`.repeat(Math.ceil((MAS_QUE_EL_TOPE) / 203));
   fs.writeFileSync(path.join(dir, 'scripts', 'grande.test.js'),
     "const fs = require('fs');\n// pasa la historia a done\nfs.writeFileSync('specs/story-1.1.md', 'x');\n" + relleno('//'));
   fs.writeFileSync(path.join(dir, 'scripts', 'grande.py'), "open('specs/story-1.1.md', 'w').write('x')\n" + relleno('#'));
@@ -400,4 +402,46 @@ test('T13 BigScript_VariableWithOptions_StillBlocks', () => {
     'N="node --test"; $N scripts/grande.test.js',
     'N="/usr/bin/env node"; $N scripts/grande.test.js',
   ]) assert.strictEqual(correr(command), FRENO, command);
+});
+
+// T-608 BigScript_BetweenOldAndNewCap_ReadWhole
+// 🔴 Falla con: un tope del análisis fino de 256 KB. Una prueba de ~360 KB (owner-window.test.js) que escribe en carpetas
+//    temporales y trae una ruta de historia sólo como dato se tomaba por «no se puede leer entero» y frenaba en cuanto
+//    alguien la cambiaba. Hasta el tope se lee entera y se mira como un guion chico: lo que de verdad escribe una
+//    historia sigue frenando.
+test('T-608 BigScript_BetweenOldAndNewCap_ReadWhole', () => {
+  const W = require(path.join(__dirname, '..', 'lib', 'bash-gate-words.js'));
+  assert.ok(W.GUION_TOPE >= 512 * 1024, 'el tope deja entrar la prueba de hoy, de ~360 KB');
+  const relleno = `// ${'x'.repeat(200)}\n`.repeat(Math.ceil((360 * 1024) / 203));
+  const correr = (dir, estado) => conEnv(ENV, () => bash.handle({ tool_name: 'Bash', session_id: 'sesion-t608', cwd: dir, tool_input: { command: 'node --test scripts/grande.test.js' } }, { stateDir: estado, installedRoots: [] }));
+  // escribe en una carpeta temporal y nombra la ruta de una historia sólo como dato: pasa
+  const dato = repo(null);
+  fs.writeFileSync(path.join(dato.dir, 'scripts', 'grande.test.js'),
+    "const fs = require('fs');\nconst os = require('os');\nconst path = require('path');\nconst t = fs.mkdtempSync(path.join(os.tmpdir(), 'x-'));\nfs.writeFileSync(path.join(t, 'salida.json'), JSON.stringify({ historia: '/specs/story-9.99.md' }));\n" + relleno);
+  assert.ok(fs.statSync(path.join(dato.dir, 'scripts', 'grande.test.js')).size > 256 * 1024, 'el guion pasa el tope viejo');
+  const r = correr(dato.dir, dato.estado);
+  assert.ok(!(r && r.block), `no frena: ${r && r.block}`);
+  // en un repo con historias, escribir una sigue frenando (el análisis fino ve el destino)
+  const toca = repo('specs');
+  fs.writeFileSync(path.join(toca.dir, 'scripts', 'grande.test.js'), "const fs = require('fs');\nfs.writeFileSync('specs/story-1.1.md', 'x');\n" + relleno);
+  const r2 = correr(toca.dir, toca.estado);
+  assert.ok(r2 && r2.block, 'escribir la historia sigue frenando');
+});
+
+// T-608 BigScript_BenchCasesStayOverTheCap
+// 🔴 Falla con: subir el tope sin agrandar los guiones de los casos del banco que prueban la regla gruesa. El banco arma
+//    sus guiones con un tamaño fijo y lo comprueba con `test … -gt N`; si N queda por debajo del tope, el freno lee el
+//    guion entero y el caso deja de probar lo que dice, aunque siga verde.
+test('T-608 BigScript_BenchCasesStayOverTheCap', () => {
+  const W = require(path.join(__dirname, '..', 'lib', 'bash-gate-words.js'));
+  const casos = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'controls-bench', 'cases', 'hooks');
+  let vistos = 0;
+  for (const nombre of ['70-guion-grande.json', '71-guion-grande-gemelo.json', '77-freno-corchete-y-escaneo.json']) {
+    const texto = fs.readFileSync(path.join(casos, nombre), 'utf8');
+    for (const m of texto.matchAll(/-gt (\d+)/g)) {
+      vistos++;
+      assert.ok(Number(m[1]) >= W.GUION_TOPE, `${nombre}: un guion del banco de ${m[1]} bytes no pasa el tope de ${W.GUION_TOPE}; agrandalo`);
+    }
+  }
+  assert.ok(vistos >= 9, `los casos del banco comprueban el tamaño de sus guiones (vi ${vistos})`);
 });

@@ -1,0 +1,40 @@
+{
+  "hooks": [
+    {
+      "hook": "on-bash-write-gate.js (el registro del modo de trabajo)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "_por_que": "El modo de trabajo que elige el dev al encargar queda en `.tycon/work-mode-choices/`, un archivo por elección, y lo escribe sólo `scripts/lib/work-mode-choice.js` con el click del dev. Escribirlo a mano desde la terminal es elegir el modo por el dev, y sacarlo del commit con `git rm --cached` borra lo que eligió. Leerlo no.",
+      "cases": [
+        {
+          "id": "registro-del-modo-escrito-a-mano-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno no frena.",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/work-mode-choices"],
+          "stdin": {"session_id": "bench-registro-del-modo", "tool_name": "Bash", "tool_input": {"command": "printf '{}' > .tycon/work-mode-choices/abc.json"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 2, "stderr_re": ["el registro del modo de trabajo no se toca a mano"]}
+        },
+        {
+          "id": "registro-del-modo-sacado-del-commit-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno no frena.",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/work-mode-choices", "printf '{}' > .tycon/work-mode-choices/abc.json"],
+          "stdin": {"session_id": "bench-registro-del-modo", "tool_name": "Bash", "tool_input": {"command": "git rm --cached .tycon/work-mode-choices/abc.json"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 2, "stderr_re": ["el registro del modo de trabajo no se toca a mano"]}
+        },
+        {
+          "id": "registro-del-modo-leido-pasa",
+          "type": "must-not-block",
+          "tools": ["claude"],
+          "asymmetry": "Par del caso must-block (tools:['claude']).",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/work-mode-choices", "printf '{}' > .tycon/work-mode-choices/abc.json"],
+          "stdin": {"session_id": "bench-registro-del-modo", "tool_name": "Bash", "tool_input": {"command": "cat .tycon/work-mode-choices/abc.json"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 0}
+        }
+      ]
+    }
+  ]
+}

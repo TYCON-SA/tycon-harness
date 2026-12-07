@@ -243,23 +243,96 @@ test('T16 WorkModesCli_Check_CodigosDeSalida @story-9.1 @ac-13 @ac-14', () => {
   assert.deepEqual(JSON.parse(list.stdout), JSON.parse(JSON.stringify(WM.readModes({ tree: casos[0][1] }))));
 });
 
-test('T17 WorkModes_NadieLosLeeTodavia @story-9.1 @ac-15', () => {
-  // se quita cuando la ejecución empiece a leer los modos
+test('T19 WorkModes_NadieLosLeeTodavia @story-9.1 @ac-15 @story-9.5 @ac-21', () => {
+  // los modos los lee sólo el registro de la elección (work-mode-choice.js), y a éste sólo las entradas del encargo, todas
+  // detrás de su LIVE (apagado hasta que salgan los modos). Se ajusta cuando la ejecución corra según un modo
   const SKIP = new Set(['.git', 'node_modules', '.claude']);
-  const own = path.join(ROOT, 'scripts', 'lib', 'work-modes.js');
-  // los que sólo ANOTAN los modos, sin que cambie nada de lo que se hace: «Corrió con» (T-565) guarda cuáles estaban
-  // activos al arrancar una ejecución
+  const tests = [path.join(ROOT, 'scripts', 'tests'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests')];
+  // los que sólo ANOTAN los modos, sin que cambie nada de lo que se hace: «Corrió con» guarda cuáles estaban activos al
+  // arrancar una ejecución
   const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js')]);
-  const tests = path.join(ROOT, 'scripts', 'tests');
-  const found = [];
+  const found = { 'work-modes': [], 'work-mode-choice': [] };
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
-      if (e.isDirectory()) { if (!SKIP.has(e.name) && p !== tests) walk(p); continue; }
-      if (!/\.(c|m)?js$/.test(e.name) || p === own || soloAnotan.has(p)) continue;
-      if (/(require\s*\(|import\s*\(|from\s+)[^;\n]*work-modes(\.js)?['"`]/.test(fs.readFileSync(p, 'utf8'))) found.push(path.relative(ROOT, p));
+      if (e.isDirectory()) { if (!SKIP.has(e.name) && !tests.includes(p)) walk(p); continue; }
+      if (!/\.(c|m)?js$/.test(e.name) || soloAnotan.has(p)) continue;
+      const src = fs.readFileSync(p, 'utf8');
+      for (const mod of Object.keys(found)) {
+        if (p === path.join(ROOT, 'scripts', 'lib', `${mod}.js`)) continue;
+        if (new RegExp(`(require\\s*\\(|import\\s*\\(|from\\s+)[^;\\n]*${mod}(\\.js)?['"\`]`).test(src)) found[mod].push(path.relative(ROOT, p).split(path.sep).join('/'));
+      }
     }
   };
   walk(ROOT);
-  assert.deepEqual(found, [], 'ningún freno, paso ni guion lee los modos todavía (salvo los que sólo los anotan)');
+  assert.deepEqual(found['work-modes'], ['scripts/lib/work-mode-choice.js'], 'sólo el registro de la elección lee los modos (salvo los que sólo los anotan)');
+  // las tres entradas del encargo, y la constancia de Codex que la persona da en su terminal
+  const entradas = ['scripts/lib/harness-sign.js', 'scripts/tools/coordination.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js'];
+  assert.deepEqual(found['work-mode-choice'].sort(), entradas, 'el registro lo llaman sólo las entradas del encargo y la constancia de Codex');
+  for (const rel of entradas) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
+});
+
+// T18 WorkModes_ReemplazoConNombreRepetido_VuelveElDeFabrica
+// 🔴 Falla con: descartar el modo de la organización que reemplaza a uno de fábrica y choca de nombre con otro activo, sin
+//    devolver el de fábrica. La organización perdía «Urgencia» entera por un nombre repetido; con un modo inválido, el de
+//    fábrica quedaba.
+test('T18 WorkModes_ReemplazoConNombreRepetido_VuelveElDeFabrica @story-9.1 @ac-5 @ac-10', () => {
+  const choca = { ...factory('urgent'), name: 'Mejora' };
+  const r = WM.readModes({ tree: withModes({ urgent: choca }) });
+  const urgent = r.active.find((m) => m.id === 'urgent');
+  assert.ok(urgent, `el modo urgent sigue: ${JSON.stringify(ids(r.active))}`);
+  assert.equal(urgent.source, 'factory', 'vuelve el de fábrica');
+  assert.equal(urgent.name, 'Urgencia');
+  assert.match(r.problems.join('\n'), /modo «urgent» no se usa \(queda el de fábrica\): se llama igual que «improvement»/);
+  // uno nuevo, sin uno de fábrica atrás, sigue quedando afuera
+  const nuevo = WM.readModes({ tree: withModes({ 'otra-mejora': { ...factory('small-change'), id: 'otra-mejora', name: 'Mejora', default: false } }) });
+  assert.ok(!ids(nuevo.active).includes('otra-mejora'));
+  assert.match(nuevo.problems.join('\n'), /modo «otra-mejora» no se usa: se llama igual/);
+  // el de fábrica no vuelve si su nombre ya lo usa otro activo: nunca dos activos con el mismo nombre
+  const dos = WM.readModes({ tree: withModes({ improvement: { ...factory('improvement'), name: 'Urgencia' }, urgent: { ...factory('urgent'), name: 'Urgencia' } }) });
+  assert.equal(dos.active.filter((m) => m.name === 'Urgencia').length, 1, JSON.stringify(dos.active.map((m) => [m.id, m.name])));
+  assert.ok(!ids(dos.active).includes('urgent'));
+  // ni desplaza a un modo que vale y viene después con ese nombre
+  const desplaza = WM.readModes({ tree: withModes({ improvement: { ...factory('improvement'), name: 'Funcionalidad nueva' }, 'x-nuevo': { ...factory('small-change'), id: 'x-nuevo', name: 'Mejora', default: false } }) });
+  assert.ok(ids(desplaza.active).includes('x-nuevo'), `el modo nuevo queda: ${JSON.stringify(ids(desplaza.active))}`);
+  assert.ok(!ids(desplaza.active).includes('improvement'));
+});
+
+// T19 WorkModes_NombreCasiIgual_EsRepetido
+// 🔴 Falla con: comparar los nombres sólo sin mayúsculas: «Cambio  chico» (dos espacios) o una «é» escrita como «e» más la
+//    tilde aparte pasaban como nombres distintos y quien elige veía dos modos con el mismo nombre.
+test('T19 WorkModes_NombreCasiIgual_EsRepetido @story-9.1 @ac-5', () => {
+  for (const [caso, name] of [['dos espacios', 'Cambio  chico'], ['espacio al borde', ' cambio chico '], ['tilde aparte', 'Mejora rápida'.normalize('NFD')]]) {
+    const base = caso === 'tilde aparte' ? { 'mejora-rapida': { ...factory('small-change'), id: 'mejora-rapida', name: 'Mejora rápida', default: false } } : {};
+    const r = WM.readModes({ tree: withModes({ ...base, 'otro-modo': { ...factory('small-change'), id: 'otro-modo', name, default: false } }) });
+    assert.ok(!ids(r.active).includes('otro-modo'), `${caso}: «${name}» es el mismo nombre que otro activo`);
+    assert.match(r.problems.join('\n'), /modo «otro-modo» no se usa: se llama igual/, caso);
+  }
+});
+
+// T20 WorkModes_TopeDelNombre_CuentaLetras
+// 🔴 Falla con: contar el largo del nombre en unidades de texto del lenguaje y no en letras: 25 emojis se rechazaban por
+//    pasar las 40 letras.
+test('T20 WorkModes_TopeDelNombre_CuentaLetras @story-9.1 @ac-5', () => {
+  const con = (name) => WM.validateMode({ ...factory('small-change'), id: 'x', name, default: false }, { key: 'x' }).filter((p) => /name/.test(p));
+  assert.deepEqual(con('🚀'.repeat(40)), [], '40 emojis son 40 letras');
+  assert.equal(con('🚀'.repeat(41)).length, 1, '41 pasan el tope');
+  assert.deepEqual(con('ñ'.repeat(40)), []);
+  assert.deepEqual(con('é'.normalize('NFD').repeat(40)), [], 'una tilde escrita aparte no cuenta como otra letra');
+});
+
+// T21 WorkModesCli_List_SaleComoCheck
+// 🔴 Falla con: que `list --json` salga 0 cuando la capa pide una versión del arnés que no conoce la sección, mientras
+//    `check` sale 1 con la misma carpeta: la cabecera promete el mismo código de salida para la línea de comandos.
+test('T21 WorkModesCli_List_SaleComoCheck @story-9.1 @ac-14', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'work-modes-home-'));
+  temps.push(home);
+  const sano = { 'new-feature': { ...factory('new-feature'), delegate: false } };
+  const pideViejo = tree({ 'team-repos.json': goodTeam({ work_modes: sano }), 'team-layer.json': { schema: 1, name: 'acme', requires: { harness: '>= 2026.10.13.10' } } });
+  const run = (cmd) => spawnSync(process.execPath, [CLI, ...cmd, '--tree', pideViejo], { encoding: 'utf8', env: { ...process.env, HOME: home }, windowsHide: true });
+  assert.equal(run(['check']).status, 1);
+  const list = run(['list', '--json']);
+  assert.equal(list.status, 1, 'sale como check');
+  assert.match(list.stderr, /work_modes lo conoce desde/, 'y dice por qué');
+  assert.deepEqual(JSON.parse(list.stdout), JSON.parse(JSON.stringify(WM.readModes({ tree: pideViejo }))), 'imprime lo mismo que readModes');
 });
