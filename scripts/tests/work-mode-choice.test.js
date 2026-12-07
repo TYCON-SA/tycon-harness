@@ -31,8 +31,11 @@ const temps = [];
 test.after(() => { for (const d of temps) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = (pre) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), pre)); temps.push(d); return d; };
 
+// git de juguete sin las variables de git del proceso: un `init --bare` que heredara GIT_DIR pelaría el repo de verdad
+const { sinGitDelPadre } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
+const ENV_GIT = sinGitDelPadre();
 const git = (cwd, ...args) => {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, env: ENV_GIT });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
   return r.stdout.trim();
 };

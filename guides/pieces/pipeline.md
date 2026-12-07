@@ -118,20 +118,20 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-modes.js — los modos de trabajo
 
-**Qué es:** Los modos de trabajo como dato: qué pasos de la ejecución se hacen y qué controles corren adentro de cada paso. Sin la sección `work_modes` de `team-repos.json` valen los cuatro de fábrica (Funcionalidad nueva, Mejora, Cambio chico y Urgencia); un modo de la organización con el mismo id reemplaza al de fábrica. Un modo roto cae solo. `work-modes.js check` dice los modos y los problemas.
+**Qué es:** Los modos de trabajo como dato: qué pasos de la ejecución se hacen y qué controles corren en cada uno. Sin la sección `work_modes` en `team-repos.json` valen los cuatro de fábrica; uno de la organización con el mismo id reemplaza al de fábrica, y uno roto cae solo. `work-modes.js check` los lista con sus fallas.
 
 **Por qué existe:** Para que todo el arnés lea de un solo lugar qué pasos y qué controles tiene cada modo, y que la organización nunca quede sin modos ni sin predeterminado.
 
-**Quién la usa:** Sólo el registro del modo que elige el dev (`work-mode-choice.js`, abajo), apagado; «Corrió con» anota qué modos estaban activos. La ejecución todavía no corre según un modo.
+**Quién la usa:** El registro del modo que elige el dev (`work-mode-choice.js`, abajo), apagado, y «Corrió con», que anota los modos activos. La ejecución todavía no corre según un modo.
 
 **Dónde se prueba:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
-**Qué es:** El modo de trabajo que elige el dev en el cuadro de opciones al encargar una tarea (al arrancar una ejecución, al abrir un camino corto, o en el cuadro de la coordinadora), y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo del cambio, con la copia del modo y su huella, y el click que lo eligió. Sin persona presente se registra el predeterminado; subir de modo vale siempre y bajar sólo antes de programar. Desde Codex se elige en la terminal propia (`harness.js sign work-mode`). `pr-line` da el renglón del pedido. **Apagado hasta la salida de los modos:** la constante `LIVE` es `false` y ninguna variable la prende.
+**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** `LIVE` es `false`.
 
-**Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio: el modelo no llena la respuesta del cuadro, y los frenos de escritura (Edit, Write y la consola) no dejan tocar el registro a mano.
+**Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
 
-**Quién la usa:** Las tres entradas del encargo (`pipeline.js start`, `marker.js adhoc set`, `coordination.js open`) y `harness.js sign work-mode`, todas detrás de `LIVE`. Todavía no la lee ningún portón ni la ejecución.
+**Quién la usa:** `pipeline.js start`, `marker.js adhoc set`, `coordination.js open` y `harness.js sign work-mode`, detrás de `LIVE`.
 
-**Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` (T19) y `skills/tycon-pipeline/scripts/tests/story-gate.test.js` (T12)
+**Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`

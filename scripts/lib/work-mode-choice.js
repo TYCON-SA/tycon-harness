@@ -113,9 +113,9 @@ const delNombre = (activos, texto) => activos.find((m) => igual(m.name, texto)) 
  * (`proceso`, la noche). El modo autónomo de la ejecución no cuenta: viene prendido en toda ejecución, y contarlo
  * dejaría al dev sin cuadro siempre.
  */
-function sinPersonaDe({ casa, sesion }) {
+function sinPersonaDe({ casa, sesion, ahora }) {
   if (!sesionDe({ sesion })) return 'proceso';
-  if (ausente(casa)) return 'owner-away';
+  if (ausente(casa, ahora)) return 'owner-away';
   return null;
 }
 
@@ -142,9 +142,10 @@ function opcionesDe(activos, { primero = null, porque = null } = {}) {
 // la sesión, o null sin ninguna: `_nosession` es el nombre de relleno que usa el arnés cuando no hay id (session-id.js)
 const sesionDe = (o) => (o.sesion && o.sesion !== '_nosession' ? o.sesion : null);
 
-// ¿está puesta la marca owner-away? Sin poder leerla, la persona cuenta como presente (como en sinPersonaPor)
-function ausente(casa) {
-  try { return Boolean(require('./owner-away.js').get({ estado: stateDir(casa) }).mark); } catch (_) { return false; }
+// ¿está puesta la marca owner-away a la hora `ahora` (la del llamador: la marca vence a las 24 h)? Sin poder leerla, la
+// persona cuenta como presente (como en sinPersonaPor)
+function ausente(casa, ahora) {
+  try { return Boolean(require('./owner-away.js').get({ estado: stateDir(casa), ahora }).mark); } catch (_) { return false; }
 }
 const AUSENTE = 'la persona no está (marca owner-away): no se arma el cuadro; corre el predeterminado, sin persona presente';
 
@@ -155,7 +156,7 @@ function askFor(o = {}) {
   const { activos } = modosDe(o.tree);
   if (activos.length < 2) return { sinModos: true, motivo: POCOS(activos.length) };
   if (!sesion) return { sinPersona: 'proceso', motivo: 'sin sesión no hay quién haga click: no se arma el cuadro; corre el predeterminado, sin persona presente' };
-  if (ausente(casa)) return { sinPersona: 'owner-away', motivo: AUSENTE };
+  if (ausente(casa, ahoraDe(o))) return { sinPersona: 'owner-away', motivo: AUSENTE };
   const tanda = o.tanda == null ? null : String(o.tanda);
   const historia = o.historia == null ? null : String(o.historia);
   const cambio = o.cambio || (o.repo ? ramaDe(o.repo) : null);
@@ -284,11 +285,11 @@ function record(o = {}) {
   let pendiente = fs.existsSync(pend) ? leerJson(pend) : null;
   // la propuesta sin persona vale mientras la persona siga ausente: si volvió antes de que arranque la sesión, se
   // descarta y la elección va por su cuadro
-  if (pendiente && pendiente.sinPersona === true && !ausente(casa)) {
+  if (pendiente && pendiente.sinPersona === true && !ausente(casa, ahora)) {
     try { fs.rmSync(pend, { force: true }); } catch (_) { /* sigue en el disco: la próxima entrada la vuelve a descartar */ }
     pendiente = null;
   }
-  const causa = o.presencia && typeof o.presencia === 'object' && 'causa' in o.presencia ? o.presencia.causa : sinPersonaDe({ casa, sesion });
+  const causa = o.presencia && typeof o.presencia === 'object' && 'causa' in o.presencia ? o.presencia.causa : sinPersonaDe({ casa, sesion, ahora });
   if (pendiente && pendiente.sinPersona === true) {
     // la propuesta de la coordinadora con la persona ausente (openProposal): el predeterminado, con su propuesta como nota
     const propuesto = activos.find((m) => m.id === pendiente.mode);
@@ -451,7 +452,7 @@ function proposeModes(o = {}) {
   if (!sesion || !/^[\w-]+$/.test(String(sesion))) return { ok: false, motivo: 'propose-modes lo corre una sesión: no sé cuál es ésta' };
   const tasks = Array.isArray(o.tasks) ? o.tasks : [];
   if (!tasks.length) return { ok: false, motivo: 'falta al menos una tarea (--task "<encargo>" --mode <id> --why "<porqué>")' };
-  if (ausente(casa)) return { ok: false, sinPersona: 'owner-away', motivo: AUSENTE };
+  if (ausente(casa, ahoraDe(o))) return { ok: false, sinPersona: 'owner-away', motivo: AUSENTE };
   const { activos } = modosDe(o.tree);
   if (activos.length < 2) return { ok: false, sinModos: true, motivo: POCOS(activos.length) };
   const hora = new Date(ahoraDe(o)).toISOString();
@@ -513,7 +514,7 @@ function openProposal(o = {}) {
   const casa = casaDe(o);
   const ahora = ahoraDe(o);
   if (!o.cwd) return { ok: false, motivo: 'falta la carpeta de la sesión' };
-  if (!ausente(casa)) return { ok: false, motivo: 'la persona está (sin marca owner-away): la propuesta va por el cuadro (propose-modes y --mode-choice)' };
+  if (!ausente(casa, ahora)) return { ok: false, motivo: 'la persona está (sin marca owner-away): la propuesta va por el cuadro (propose-modes y --mode-choice)' };
   const { activos } = modosDe(o.tree);
   if (activos.length < 2) return { ok: false, motivo: POCOS(activos.length) };
   const modo = activos.find((m) => m.id === o.mode);
