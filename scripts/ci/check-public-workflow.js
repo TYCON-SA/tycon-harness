@@ -132,7 +132,7 @@ const COVERAGE_MAIN_IF = AFTER_QUEUE.replace(/ != /g, ' == ').replace(' || ', ' 
  * El único renglón que lee el token, en el paso de `coverage-main` que busca la corrida de la cola y baja su archivo.
  * Ese trabajo no hace checkout ni corre código del repo, y corre sólo en un push a main.
  */
-const COVERAGE_TOKEN_LINE = '          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}';
+const COVERAGE_TOKEN_LINE = '          GH_TOKEN: ${{ github.token }}';
 /** El disparador de un pedido: los de siempre más `ready_for_review`, que corre todo al sacarlo del borrador. */
 const PR_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
 
@@ -190,9 +190,9 @@ const SHAPE = [
   '          TYCON_PUBLIC_CI_PART: ${{ matrix.part }}',
   '          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}',
   '          BASE_SHA: ${{ github.event.merge_group.base_sha }}',
-  '          TYCON_PUBLIC_CI_EVENT: ${{ github.event_name }}',
   '          TYCON_COVERAGE_OUT: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov',
   '        run: |',
+  '          export TYCON_PUBLIC_CI_EVENT="${GITHUB_EVENT_NAME}"',
   '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then',
   '            BASE="${BASE_SHA:-$(git rev-parse --verify "origin/${BASE_REF#refs/heads/}^{commit}")}" || exit 1',
   '            git cat-file -e "${BASE}^{commit}" || exit 1',

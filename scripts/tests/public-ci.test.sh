@@ -866,7 +866,7 @@ else
   altered "el token de la cobertura de main en otro trabajo" "secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "GH_TOKEN: ${{ github.token }}");'
   altered "el trabajo que sube la cobertura vuelve a hacer checkout" "permissions" 'return t.replace(/^(    steps:\n      - name: Todos los jobs terminaron bien)$/m, "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          fetch-depth: 0\n      - name: Todos los jobs terminaron bien");'
   altered "el trabajo que sube la cobertura corre el conversor" "permissions" 'return t.replace(/^(          fail-on-error: false\n\n  # La cobertura de main)/m, "          fail-on-error: false\n      - run: node scripts/ci/lcov-to-xml.js x.lcov --out coverage.xml\n\n  # La cobertura de main");'
-  altered "el token de la cobertura de main con otro nombre" "secrets" 'return t.replace("          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}", "          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}");'
+  altered "el token de la cobertura de main con otro nombre" "secrets" 'return t.replace("          GH_TOKEN: ${{ github.token }}", "          GITHUB_TOKEN: ${{ github.token }}");'
   altered "la cobertura en XML con un if propio" "after-queue" 'return t.replace(/^(  coverage-xml:)$/m, "$1\n    if: always()");'
   altered "la cobertura en XML esperando otro trabajo" "after-queue" 'return t.replace(/^(  coverage-xml:\n)    needs: \[checks\]$/m, "$1    needs: [checks, windows]");'
   altered "un paso de la cobertura sin su tope" "aggregate-job" 'return t.replace(/^(        continue-on-error: true\n)        timeout-minutes: 3\n/m, "$1");'
@@ -948,7 +948,7 @@ else
   # fila 281: el banco de la base ya no se saltea en el pedido desde el ci.yml (lo decide el public-ci.sh de la base), y
   # el guion tiene que saber en qué evento corre
   altered "en un pedido se saltea entero el banco de la base" "=shape" 'return t.replace(/^( *)# en un pedido BASE_REF/m, (m, s) => `${s}if [ "\${GITHUB_EVENT_NAME}" = "pull_request" ] && [ "\${TYCON_PUBLIC_CI_PART}" = "controls-bench-base" ]; then\n${s}  exit 0\n${s}fi\n${m}`);'
-  altered "sin decirle al guion en qué evento corre" "=shape" 'return t.replace(/^          TYCON_PUBLIC_CI_EVENT: .*\n/m, "");'
+  altered "sin decirle al guion en qué evento corre" "=shape" 'return t.replace(/^          export TYCON_PUBLIC_CI_EVENT=.*\n/m, "");'
   # una base que no conoce la parte del banco lo corre dentro de checks: la salida verde de esa parte vale sólo para ella
   altered "el banco sale verde aunque la base lo conozca" "=shape" 'return t.replace(" && ! grep -q -- \x27|controls-bench)\x27 \"${RUNNER_TEMP}/public-ci-base.sh\"", "");'
   altered "en main un push corta la corrida del anterior" "=shape" 'return t.replace("cancel-in-progress: ${{ github.ref != \x27refs/heads/main\x27 }}", "cancel-in-progress: true");'

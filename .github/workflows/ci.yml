@@ -100,15 +100,15 @@ jobs:
           TYCON_PUBLIC_CI_PART: ${{ matrix.part }}
           BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          # en un pedido, el banco de la base corre sólo si el pedido cambia un gancho, su biblioteca o un caso del
-          # banco: lo decide el public-ci.sh de la base, que necesita saber el evento (fila 281)
-          TYCON_PUBLIC_CI_EVENT: ${{ github.event_name }}
           # la cobertura de código (T-588): las portables de una parte suites-<i>-of-<n> la miden mientras corren y la
           # dejan acá (scripts/tests/portable-suites.test.sh); las demás partes no la usan. Medir hace más lentas las
           # suites: una prueba de tiempos puede salir roja sólo por eso, y entonces corre sin medir (`no_coverage` en
           # scripts/tests/suites.json, con el motivo). Fuera de eso no cambia ningún veredicto
           TYCON_COVERAGE_OUT: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov
         run: |
+          # en un pedido, el banco de la base corre sólo si el pedido cambia un gancho, su biblioteca o un caso del
+          # banco: lo decide el public-ci.sh de la base, que necesita saber el evento (fila 281)
+          export TYCON_PUBLIC_CI_EVENT="${GITHUB_EVENT_NAME}"
           # en un pedido BASE_REF es «main»; en la cola es «refs/heads/main»: se le saca el prefijo
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then
             # los controles y su regla salen de la base: en la cola, la base del grupo; en un pedido, la punta de la rama
@@ -365,7 +365,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 4
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           for intento in 1 2 3 4 5 6; do
             RUN="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow ci.yml --event merge_group --commit "${GITHUB_SHA}" --limit 1 --json databaseId --jq '.[0].databaseId // empty')" || RUN=""
