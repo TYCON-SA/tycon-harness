@@ -164,6 +164,19 @@ test('T2h MarkerCommand_SignLibrary_NamedAsDataIsNotUse @fix-T-601 — nombrarla
     // git con su configuración, o un subcomando que abre otro programa
     `git config core.pager node; git log ${L}`, `ls ${L}; git -c core.pager=node log`, `ls ${L}; git difftool`,
     `ls ${L}; git rebase --exec node main`,
+    // el guion corrido de lugar: el valor de una opción, `bun run`, un subcomando de node
+    `bun run ${L}`, `node --env-file .env ${L}`, `node --title x ${L}`, `node --title x -e "require(process.argv[1])" ${L}`,
+    `node inspect ${L}`, `bash -o pipefail -c 'node "$0"' ${L}`, `python3 -W ignore -c "import os" ${L}`,
+    // la biblioteca llega por una variable o por un caño a un programa con ruta, desconocido o a un shell
+    `X=${L}; /usr/bin/env node $X`, `X=${L}; caffeinate node $X`, `echo "node ${L}" | /bin/sh`,
+    `cat ${L} | /usr/bin/env node`, `echo ${L} | /usr/bin/xargs node`, `cat ${L} | node /dev/stdin`,
+    `cat <<EOF | /bin/bash\nnode ${L}\nEOF`, `ls ${L} | cat | /bin/sh`,
+    // el programa por la entrada con la biblioteca en los argumentos, y el heredoc de un shell, que se lee como comandos
+    `node - ${L} <<'EOF'\nrequire(process.argv[2])\nEOF`, `bash <<'EOF'\nF=${L}\nnode "$F"\nEOF`,
+    // zsh, gh, copias que corre git, rg
+    `commands[cat]=/opt/homebrew/bin/node; cat ${L}`, `node =(cat ${L})`, `gh alias set k --shell x; gh k ${L}`,
+    `python3 - <<'EOF'\nimport shutil\nshutil.copy('${L}', '.git/hooks/pre-commit')\nEOF\ngit commit -m x`,
+    `rg --hostname-bin ${L} x .`, `XDG_CONFIG_HOME=/tmp/c; git log ${L}`,
   ]) assert.strictEqual(mc.leerFirma(cmd), 'corre', cmd);
 });
 
