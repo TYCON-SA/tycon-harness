@@ -55,6 +55,11 @@
  * sólo la lea. Límite conocido: no ve la historia que el guion recibe por otro camino — por `xargs`, `find -exec`,
  * `$(cat lista)`, una variable de entorno, la entrada estándar o una carpeta entera que recorre. La orden que corre por
  * `find -exec`, `xargs` o un heredoc a un shell sí se mira como otro comando, por lo que escribe o borra ella misma.
+ * Límite conocido: en un guion de shell que se lee entero (hasta 256 KB), la variable de una redirección se resuelve
+ * con el comando de afuera, no con el guion, y un argumento de función (`$1`) no se resuelve:
+ * `R=.tycon/exemptions.jsonl` y después `echo x >> "$R"` pasa (más grande, frena por nombrar la constancia; un `eval`
+ * o un `sh -c` con la variable sí toma el valor del guion). No se resuelve: seguir las asignaciones del guion es
+ * interpretar el shell, y el freno es contra errores, no contra quien lo quiere esquivar.
  *
  * ── TERCERA: los marcadores de la ejecución ───────────────────────────────────────────────
  * Borrar o mover un marcador (`<estado>/active/`, `<estado>/active.json`, o una carpeta que los contiene), de esta

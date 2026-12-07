@@ -70,7 +70,7 @@ test('Platform_OperationsList_MatchesContract @story-8.85 @ac-1', () => {
   const ops = C().OPERATIONS;
   // el lector de configuración guarda su copia de las áreas: tienen que ser las mismas del contrato
   assert.deepStrictEqual([...require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js')).AREAS_PLATAFORMA], [...C().AREAS]);
-  assert.strictEqual(ops.length, 23, 'las veintitrés operaciones del dominio (T-521: los dos comentarios vivos de la ejecución)');
+  assert.strictEqual(ops.length, 26, 'las veintiséis operaciones del dominio (T-596: las tres de los pendientes)');
   // las dos de fuente (repos.list y repos.clone) no van por un área del perfil: las elige la plataforma de la fuente
   assert.deepStrictEqual([...C().SOURCE_OPERATIONS], ['repos.list', 'repos.clone']);
   for (const o of C().SOURCE_OPERATIONS) assert.strictEqual(C().areaOf(o), null, o);
@@ -243,9 +243,9 @@ test('T94 Contrato_DoceOperaciones_Conformidad', async () => {
   // el perfil que elige otra plataforma para el pedido de trabajo también decide buscar y leer
   const m = mundo({ platform: { default: 'azure-devops', workItems: 'github' } });
   for (const op of ['work-item.find', 'work-item.read']) assert.strictEqual(P().choose(op, { env: m.env }).value.connector, 'github', op);
-  // el de mentira declara todo menos votar: también las dos nuevas
+  // el de mentira declara todo menos votar y los pendientes (los prueba scripts/tests/pending-door.test.js): también las dos nuevas
   const fake = JSON.parse(fs.readFileSync(path.join(FAKE, 'integration.json'), 'utf8'));
-  assert.deepStrictEqual([...fake.operations].sort(), c.OPERATIONS.filter((o) => o !== 'change-request.vote').sort());
+  assert.deepStrictEqual([...fake.operations].sort(), c.OPERATIONS.filter((o) => o !== 'change-request.vote' && !o.startsWith('pending.')).sort());
 });
 
 test('Credentials_Missing_SaysCommandNeverPrints @story-8.85 @ac-28', async () => {

@@ -306,6 +306,29 @@ Lo que un control concluye de `ci.read` y de `queue.read` lo decide el contrato 
 ejecución que terminó bien. Un «no» de cualquier motivo, también `no_soportado`, es `no_medido`. Un control verde no es un
 despliegue: eso lo dice `deployments.read`.
 
+### Los pendientes del equipo
+
+| Operación | Recibe | Devuelve |
+|---|---|---|
+| `pending.create` | `{ kind, key, title, detail?, story?, place }` | `{ id, created }` (con la misma clave abierta: la misma, `created: false`) |
+| `pending.list` | `{ kind?, place }` | `[{ id, kind, key, title, state: 'abierto' }]`, sólo los abiertos |
+| `pending.close` | `{ id, outcome: 'hecho' \| 'descartado', reason, place }` | `{ id, outcome }` |
+
+Las llama sólo la puerta de los pendientes (`scripts/lib/pending/pending.js`), que valida los argumentos antes y lo que
+contesta el conector después. `kind` es `deuda` o `propuesta-guia`. `place` es el lugar que eligió el perfil del equipo
+(`integrations.platform.pending_place`): el conector valida su forma y no lee el perfil por su cuenta. Sin elegir el área
+`pending`, los pendientes viven en el tablero y la puerta no llama a ningún conector. El diseño completo está en
+`docs/pendientes-la-puerta.md`.
+
+La forma de `pending_place` en cada plataforma:
+
+| Plataforma | `pending_place` |
+|---|---|
+| Azure DevOps | `{ "project": "<proyecto>" }` |
+| GitHub | `{ "repo": "<dueño>/<repo>" }` |
+| GitLab | `{ "project": "<grupo>/<proyecto>" }` |
+| ClickUp | `{ "list": "<id de la lista>" }` |
+
 ---
 
 ## La prueba de conformidad

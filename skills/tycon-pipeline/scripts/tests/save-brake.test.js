@@ -1844,6 +1844,29 @@ test('8.242-TraerMain_VenceLaFotoYSeVuelveAPreparar (T28) @story-8.242 @ac-19', 
   assert.match((decide(h, 'gh pr create --fill', a) || {}).pregunta || '', ABRO);
 });
 
+// 🔴 Falla con: un archivo sin seguir que nadie va a commitear (el tablero de otra herramienta) entra en la foto de
+// «Preparar el pull request», el remoto nunca lo tiene, y el freno dice «empujá la rama» con la rama ya empujada (T-604).
+test('T604-SinSeguirEnLaFoto_NombraElArchivoYNoPideEmpujar', (t) => {
+  const h = home(t);
+  const a = repoConOrigin(t);
+  escribir(a, 'app.js', 'module.exports = 1;\n');
+  sh(a, 'add', 'app.js');
+  sh(a, 'commit', '-q', '-m', 'lo de la corrida');
+  sh(a, 'push', '-q');
+  escribir(a, 'board.json', '{}\n');
+  // la evidencia sin seguir no entra en la foto: no se nombra
+  escribir(a, '.advisors/pipeline-runs/x/notas.json', '{}\n');
+  abrir(h, preparada(a));
+  for (const cmd of ['gh pr create --draft --fill', 'gh pr ready']) {
+    const d = decide(h, cmd, a) || {};
+    assert.ok(d.texto, `«${cmd}» frena: ${JSON.stringify(d)}`);
+    assert.doesNotMatch(d.texto, /empujá la rama de trabajo/, `«${cmd}»: la rama ya está empujada`);
+    assert.match(d.texto, /board\.json/, `«${cmd}» nombra el archivo sin seguir`);
+    assert.match(d.texto, /sin seguir/, cmd);
+    assert.doesNotMatch(d.texto, /\.advisors/, `«${cmd}» no nombra lo que la foto no toma`);
+  }
+});
+
 // ── lo que confirmó el pase adversarial ─────────────────────────────────────────────────────────────────────────────
 
 // 🔴 Falla con: un marcador del esquema de números que cerró el paso 8 y frena todo pull request para siempre.
