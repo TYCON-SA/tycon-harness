@@ -216,6 +216,14 @@ function sinNombresTecnicos(texto) {
     .replace(/\s+([,;.:])(?=\s|$)/g, '$1');
 }
 
+/**
+ * ¿El riesgo dice ALTO? Con palabra entera: «ALTO», «ALTA» o «CRÍTICO» en mayúsculas en cualquier lugar, o al principio
+ * «alto», «alta», «muy alto» o «crítico» («falta» o «salto» no cuentan). La misma regla que lee la explicación.
+ */
+function esAlto(riesgo) {
+  return /^\s*(?:muy\s+)?(?:alt[oa]|cr[ií]tic[oa])(?![\p{L}\p{N}])/iu.test(riesgo) || /(?<![\p{L}\p{N}])(?:ALT[OA]|CR[IÍ]TIC[OA])(?![\p{L}\p{N}])/u.test(riesgo);
+}
+
 /** Los números de los criterios: todos, o en tramos («AC 3 a 9 y 12») si hace falta achicar. */
 function criteriosEnPalabras(nums, enTramos) {
   if (!enTramos) return nums.length > 1 ? `${nums.slice(0, -1).join(', ')} y ${nums[nums.length - 1]}` : String(nums[0]);
@@ -288,7 +296,7 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
       const corto = valor ? sinPunto(recortar(sinNombresTecnicos(vista(valor)), LARGO_DE_LINEA)) : 'el cambio no lo dice';
       // un riesgo ALTO de una vuelta de antes no se esconde
       const alto = rotulo !== 'Riesgo' ? '' : explica.altoAntes ? '; una vuelta anterior lo declaró ALTO'
-        : explica.alto && !/ALT[OA]|CR[IÍ]TIC[OA]/iu.test(corto) ? '; lo declara ALTO' : '';
+        : explica.alto && !esAlto(corto) ? '; lo declara ALTO' : '';
       partes.push(`${rotulo}: ${corto}${alto}.`);
     }
     // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle)

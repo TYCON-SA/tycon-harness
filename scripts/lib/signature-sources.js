@@ -441,8 +441,9 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
   // lo que el cuadro dice entra en la huella; con una sola vuelta el texto es el de siempre, y las huellas de antes valen
   if (reemplazadas) out.reemplazadas = reemplazadas;
   if (altoAntes) out.altoAntes = true;
-  if (valores.riesgo.some(esAlto)) out.alto = true;
-  return { reemplazadas: 0, ...out, texto: JSON.stringify(out), vueltas };
+  // si el riesgo final es ALTO (el cuadro lo dice aunque el corte lo deje afuera): fuera de `texto`, que es la huella, para
+  // que un pedido de una sola vuelta firme igual que antes
+  return { reemplazadas: 0, ...out, ...(valores.riesgo.some(esAlto) ? { alto: true } : {}), texto: JSON.stringify(out), vueltas };
 }
 
 /**
