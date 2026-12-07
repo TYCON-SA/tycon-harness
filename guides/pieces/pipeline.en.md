@@ -122,6 +122,16 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Why it exists:** So that the whole harness reads from a single place which steps and controls each mode has, and the organization is never left without modes or without a default.
 
-**Who uses it:** Nothing reads it yet: the run will read it once it runs by a mode.
+**Who uses it:** The record of the mode the dev chooses (`work-mode-choice.js`, below), switched off, and «Ran with», which notes the active modes. The run does not follow a mode yet.
 
 **Where it is tested:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
+
+## scripts/lib/work-mode-choice.js — the mode the dev chooses when assigning work
+
+**What it is:** The mode the dev chooses in the dialog when assigning a task, and its record: one file per choice in the repo's `.tycon/work-mode-choices/`, with the mode, its fingerprint and the click. With no person present the default mode applies. From Codex the mode is chosen with `harness.js sign work-mode`. **Switched off:** `LIVE` is `false`.
+
+**Why it exists:** So that the mode used for each change is written down where the agent cannot change it.
+
+**Who uses it:** `pipeline.js start`, `marker.js adhoc set`, `coordination.js open` and `harness.js sign work-mode`, behind `LIVE`.
+
+**Where it is tested:** `scripts/tests/work-mode-choice.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` and `story-gate.test.js`
