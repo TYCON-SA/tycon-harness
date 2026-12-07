@@ -280,7 +280,8 @@ test('UvPython_DeFondo_LaActualizacionLoLanzaSoltado', (t) => {
   t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
   const L = lanzador();
   const casa = os.userInfo().homedir;
-  assert.strictEqual(ENSURE().lanzarDeFondo({ falta: 'uv', home: casa, stateDir, env: { PATH: '/usr/bin' }, spawn: L.spawn }), true);
+  const env = { PATH: '/usr/bin' };
+  assert.strictEqual(ENSURE().lanzarDeFondo({ falta: 'uv', home: casa, stateDir, env, spawn: L.spawn }), true);
   assert.strictEqual(L.hechas.length, 1);
   const { cmd, args, opts, hijo } = L.hechas[0];
   assert.strictEqual(cmd, process.execPath);
@@ -289,6 +290,8 @@ test('UvPython_DeFondo_LaActualizacionLoLanzaSoltado', (t) => {
   assert.strictEqual(opts.detached, true, 'separado de la consola que lo lanzó');
   assert.strictEqual(opts.stdio, 'ignore', 'sin entrada ni salida atadas');
   assert.strictEqual(opts.windowsHide, true);
+  assert.strictEqual(opts.cwd, casa, 'corre desde la casa, no desde un repo');
+  assert.strictEqual(opts.env, env);
   assert.strictEqual(hijo.soltado, true, 'no se lo espera');
 });
 
@@ -307,9 +310,13 @@ test('UvPython_DeFondo_NoSeLanzaEnUnLaboratorioNiApagadoNiDosVecesPorDia', (t) =
   fs.writeFileSync(path.join(stateDir, E.SELLO.uv), `${Date.now()}\n`);
   assert.strictEqual(lanzar({}), false, 'uv ya se intentó hoy');
   assert.strictEqual(lanzar({ falta: 'python' }), true, 'Python no');
+  // un lanzamiento por día, aunque el intento no deje sello (sin gestor, o con uv fuera del PATH)
+  assert.strictEqual(lanzar({ falta: 'python' }), false, 'ya se lanzó hoy');
   assert.strictEqual(L.hechas.length, 1);
   // un lanzador que tira no sale de acá
-  assert.strictEqual(lanzar({ falta: 'python', spawn: () => { throw new Error('sin node'); } }), false);
+  const otra = fs.mkdtempSync(path.join(os.tmpdir(), 'ensure-uv-fondo-'));
+  t.after(() => fs.rmSync(otra, { recursive: true, force: true }));
+  assert.strictEqual(lanzar({ falta: 'python', stateDir: otra, spawn: () => { throw new Error('sin node'); } }), false);
 });
 
 test('UvPython_DeFondo_ElProcesoInstalaYDejaLoQueDijoEnSuRegistro', (t) => {
@@ -324,7 +331,15 @@ test('UvPython_DeFondo_ElProcesoInstalaYDejaLoQueDijoEnSuRegistro', (t) => {
   // un fallo también queda dicho, y sale igual
   const mal = maquina({ gestores: ['brew'], instalaBien: false });
   assert.strictEqual(ENSURE().deFondo({ env: { PATH: '/usr/bin' }, platform: 'darwin', run: mal.run, has: mal.has, stateDir, now: () => Date.now() + 2 * 24 * 3600000 }).estado, 'aviso');
-  assert.match(fs.readFileSync(path.join(stateDir, ENSURE().REGISTRO), 'utf8'), /no lo pude instalar solo/);
+  const dicho = fs.readFileSync(path.join(stateDir, ENSURE().REGISTRO), 'utf8');
+  assert.match(dicho, /no lo pude instalar solo/);
+  // de fondo no se dice lo de la instalación a mano
+  assert.match(dicho, /La actualización lo reintenta mañana/);
+  assert.doesNotMatch(dicho, /se instaló igual|volvé a instalar el arnés/);
+  // el registro tiene tope: pasado, queda la mitad más nueva
+  fs.writeFileSync(path.join(stateDir, ENSURE().REGISTRO), 'x'.repeat(ENSURE().REGISTRO_TOPE + 10));
+  ENSURE().deFondo({ env: { PATH: '/usr/bin' }, platform: 'darwin', run: mal.run, has: mal.has, stateDir, now: () => Date.now() + 4 * 24 * 3600000 });
+  assert.ok(fs.statSync(path.join(stateDir, ENSURE().REGISTRO)).size < ENSURE().REGISTRO_TOPE);
 });
 
 test('UvPython_DeFondo_ElGuionEnUnLaboratorio_SaleSinHacerNada', () => {

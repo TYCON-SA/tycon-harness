@@ -9,8 +9,9 @@
 // Qué decide, con las bibliotecas DEL ÁRBOL (las de la versión que va a quedar), cargadas al usarlas:
 //   · scripts/lib/bmad-switch.js: si esta máquina está en el piloto y la versión es la que trae el manifiesto;
 //   · scripts/lib/uv-check.js: si puede correr la 7 (uv y un Python 3.11 o más). Si no, queda la 6, lo avisa una vez
-//     por día con el comando de esa máquina y lanza de fondo la instalación (ensure-uv-python.js, sin esperarla): una
-//     máquina que ya tenía el arnés no vuelve a correr la instalación, y sin esto podía quedar en la 6 para siempre.
+//     por día con el comando de esa máquina y, sobre el árbol en uso, lanza de fondo la instalación (ensure-uv-python.js,
+//     sin esperarla): una máquina que ya tenía el arnés no vuelve a correr la instalación, y sin esto podía quedar en la 6
+//     para siempre.
 // Qué hace:
 //   · con la 7: pone las carpetas del bloque `bmad7` del manifiesto (las que se llaman como una de la 6, en su lugar);
 //   · con la 6: repone la 6 en esas carpetas y SACA las que sólo tiene la 7.
@@ -79,7 +80,9 @@ function quickSame(dir, e, cacheRoot, GH) {
  * `home` y `backupsRoot`: la casa y la carpeta de copias, para apartar lo del instalador viejo de la 6; sin ellos no se aparta.
  * `asideNotes`: las notas del apartado, que el arranque muestra (las demás `notes` sólo las imprime `update` a mano).
  * `launch({ falta, home, stateDir, env })`: lanza de fondo la instalación de lo que falta; sin él, `lanzarDeFondo` de
- * ensure-uv-python.js del árbol, que sólo lo hace con la casa real. Se pasa en las pruebas.
+ * ensure-uv-python.js del árbol, que sólo lo hace con la casa real, y sólo sobre el árbol en uso (`live`): una versión
+ * recién bajada se mueve enseguida (el proceso no encontraría su guion), y en `install --version` la persona todavía no
+ * dijo que sí. Se pasa en las pruebas.
  */
 function apply({ tree, restore, thirdPartyCache, stateDir, live = false, env = process.env, log = null, machine = null, uv = null, today = null, home = null, backupsRoot = null, launch = null }) {
   const notes = [];
@@ -105,7 +108,7 @@ function apply({ tree, restore, thirdPartyCache, stateDir, live = false, env = p
       if (n) notes.push(n);
       // la instalación de fondo: no se espera, y lo que no pudo lo vuelve a decir el aviso de cada día
       try {
-        const lanzar = launch || ((o) => { const f = fromTree(tree, 'scripts', 'setup', 'ensure-uv-python.js'); return fs.existsSync(f) ? require(f).lanzarDeFondo(o) : false; });
+        const lanzar = launch || (live ? (o) => { const f = fromTree(tree, 'scripts', 'setup', 'ensure-uv-python.js'); return fs.existsSync(f) ? require(f).lanzarDeFondo(o) : false; } : () => false);
         lanzar({ falta: u.falta, home: home || env.HOME || env.USERPROFILE || null, stateDir, env });
       } catch (_) { /* sin lanzar: queda el aviso */ }
       d = { version: '6', motivo: `falta ${u.falta}` };

@@ -48,8 +48,13 @@ const CADA_MS = 24 * 60 * 60 * 1000;
 // brew, winget y la descarga de Python pueden tardar; el instalador no puede quedar colgado
 const TOPE_MS = 5 * 60 * 1000;
 const SELLO = { uv: 'uv-install-last-try', python: 'python311-install-last-try' };
-// lo que dijo la instalación de fondo, en la carpeta del estado: nadie la mira mientras corre
+// lo que dijo la instalación de fondo, en la carpeta del estado: nadie la mira mientras corre. Con tope: pasado, queda
+// la mitad más nueva
 const REGISTRO = 'uv-python-install.log';
+const REGISTRO_TOPE = 64 * 1024;
+// el lanzamiento de fondo, una vez por día como mucho: sin gestor, o con uv fuera del PATH, el intento no deja sello y el
+// proceso se lanzaría en cada mirada
+const SELLO_LANZADO = 'uv-python-background-last-launch';
 
 /** ¿Esta carpeta de usuario es la de la persona? Un laboratorio de prueba pone otra en HOME; el sistema no la cambia. */
 function esLaCasaReal(home, { platform = process.platform, real = () => os.userInfo().homedir } = {}) {
@@ -120,13 +125,13 @@ function borrar(sello) {
   try { fs.unlinkSync(sello); } catch (_) { /* no estaba */ }
 }
 
-function aviso(r, extra, { apagado = false } = {}) {
+function aviso(r, extra, { apagado = false, deFondo = false } = {}) {
   const que = r.falta === 'uv' ? 'falta `uv`' : `falta un Python ${UV.PYTHON_MIN.slice(2)} o más que \`uv\` encuentre`;
   const por = apagado ? 'y la instalación sola está apagada (TYCON_UV_AUTO_INSTALL=0)' : 'y no lo pude instalar solo';
   const lineas = [`⚠️  tycon: ${que} ${por}. Sin él, BMAD 7 no corre y esta máquina queda con la 6.`];
   if (extra) lineas.push(`    ${extra}`);
   lineas.push(`    Instalalo a mano: ${r.comando}`);
-  lineas.push('    El resto del arnés se instaló igual. Silenciar: TYCON_NO_UV_CHECK=1');
+  lineas.push(deFondo ? '    La actualización lo reintenta mañana. Silenciar: TYCON_NO_UV_CHECK=1' : '    El resto del arnés se instaló igual. Silenciar: TYCON_NO_UV_CHECK=1');
   return lineas.join('\n');
 }
 
@@ -136,7 +141,7 @@ function aviso(r, extra, { apagado = false } = {}) {
  * avisa) · 'aviso' (falta algo y se avisó).
  * `run`, `has`, `listar` y `stateDir` se pasan en las pruebas.
  */
-function ensure({ env = process.env, platform = process.platform, run = runReal, has = null, listar = undefined, stateDir = null, now = Date.now, log = (m) => process.stdout.write(`${m}\n`), warn = (m) => process.stderr.write(`${m}\n`) } = {}) {
+function ensure({ env = process.env, platform = process.platform, run = runReal, has = null, listar = undefined, stateDir = null, now = Date.now, log = (m) => process.stdout.write(`${m}\n`), warn = (m) => process.stderr.write(`${m}\n`), deFondo = false } = {}) {
   if (env.TYCON_NO_UV_CHECK === '1') return { estado: 'apagado', falta: null, comando: null };
   const hay = has || hasReal(env, platform);
   const mirar = (e) => {
@@ -146,7 +151,7 @@ function ensure({ env = process.env, platform = process.platform, run = runReal,
   };
   let r = mirar(env);
   if (r.ok) return { estado: 'listo', falta: null, comando: null };
-  const salir = (extra, o) => { warn(aviso(r, extra, o)); return { estado: 'aviso', falta: r.falta, comando: r.comando }; };
+  const salir = (extra, o) => { warn(aviso(r, extra, { ...o, deFondo })); return { estado: 'aviso', falta: r.falta, comando: r.comando }; };
   if (env.TYCON_UV_AUTO_INSTALL === '0') return salir(null, { apagado: true });
   const sello = (cosa) => (stateDir ? path.join(stateDir, SELLO[cosa]) : null);
   const ahora = now();
@@ -178,7 +183,7 @@ function ensure({ env = process.env, platform = process.platform, run = runReal,
     e = conCarpetasNuevas(env, platform, listar);
     r = mirar(e);
     // instalado y no visible: el sello del intento se borra, así la próxima instalación (en una terminal nueva) sigue
-    if (r.falta === 'uv') { borrar(sello('uv')); return salir('Se instaló, pero esta consola todavía no lo ve: abrí una terminal nueva y volvé a instalar el arnés.'); }
+    if (r.falta === 'uv') { borrar(sello('uv')); return salir(deFondo ? 'Se instaló, pero esta sesión todavía no lo ve: abrí una terminal o una sesión nueva y la próxima actualización lo usa.' : 'Se instaló, pero esta consola todavía no lo ve: abrí una terminal nueva y volvé a instalar el arnés.'); }
     borrar(sello('uv'));
     fueraDelPath = mirar(env).falta === 'uv';
     if (r.ok) return terminar('uv instalado.');
@@ -217,7 +222,8 @@ function lanzarDeFondo({ falta, home, stateDir, env = process.env, spawn = requi
   try {
     if (env.TYCON_NO_UV_CHECK === '1' || env.TYCON_UV_AUTO_INSTALL === '0') return false;
     if (!stateDir || !SELLO[falta] || !esLaCasaReal(home)) return false;
-    if (reciente(path.join(stateDir, SELLO[falta]), now())) return false;
+    if (reciente(path.join(stateDir, SELLO[falta]), now()) || reciente(path.join(stateDir, SELLO_LANZADO), now())) return false;
+    anotar(path.join(stateDir, SELLO_LANZADO), now());
     // separado de la consola que lo lanzó y sin nada atado: termina solo, y el freno de firmas no lo cuenta como una consola
     // de fondo viva. Corre desde la casa: en Windows `cmd` busca primero en la carpeta actual
     const hijo = spawn(process.execPath, [__filename, '--background', '--state-dir', stateDir], { detached: true, stdio: 'ignore', windowsHide: true, cwd: home, env });
@@ -231,20 +237,24 @@ function lanzarDeFondo({ falta, home, stateDir, env = process.env, spawn = requi
 function deFondo({ env = process.env, platform = process.platform, run = undefined, has = undefined, stateDir, now = Date.now } = {}) {
   const archivo = path.join(stateDir, REGISTRO);
   const anotarLinea = (m) => { try { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(archivo, `${m}\n`); } catch (_) { /* sin registro: el aviso de cada día sigue */ } };
+  try {
+    if (fs.statSync(archivo).size > REGISTRO_TOPE) fs.writeFileSync(archivo, fs.readFileSync(archivo, 'utf8').slice(-REGISTRO_TOPE / 2));
+  } catch (_) { /* sin registro todavía */ }
   anotarLinea(`[${new Date(now()).toISOString()}] de fondo, en la actualización`);
-  try { return ensure({ env, platform, run, has, stateDir, now, log: anotarLinea, warn: anotarLinea }); } catch (e) {
+  try { return ensure({ env, platform, run, has, stateDir, now, log: anotarLinea, warn: anotarLinea, deFondo: true }); } catch (e) {
     anotarLinea(`⚠️  tycon: no pude revisar uv y Python (${String(e && e.message).split('\n')[0]})`);
     return { estado: 'aviso', falta: null, comando: null };
   }
 }
 
-module.exports = { ensure, paraInstalar, lanzarDeFondo, deFondo, esLaCasaReal, instaladorUv, conCarpetasNuevas, SELLO, REGISTRO };
+module.exports = { ensure, paraInstalar, lanzarDeFondo, deFondo, esLaCasaReal, instaladorUv, conCarpetasNuevas, SELLO, SELLO_LANZADO, REGISTRO, REGISTRO_TOPE };
 
 if (require.main === module && process.argv.includes('--background')) {
-  // lanzado por la actualización: sin terminal, y sólo con la casa de la persona y la carpeta del estado que le dijeron
+  // lanzado por la actualización: sin terminal, y sólo con la casa de la persona y la carpeta del estado que le dijeron.
+  // La casa es la misma que miró la actualización (`os.homedir()`): en Windows con HOME de Git Bash, HOME no lo es
   const i = process.argv.indexOf('--state-dir');
   const stateDir = i > 0 ? process.argv[i + 1] : null;
-  if (stateDir && esLaCasaReal(process.env.HOME || process.env.USERPROFILE)) deFondo({ stateDir });
+  if (stateDir && esLaCasaReal(os.homedir())) deFondo({ stateDir });
   process.exit(0);
 }
 

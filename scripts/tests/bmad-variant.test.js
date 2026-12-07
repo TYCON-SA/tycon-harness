@@ -108,7 +108,8 @@ function arbol({ pilot = null, puesta = '6', b7 = true } = {}) {
 }
 const PILOTO = { version: '7.1.0', machines: [{ id: ESTA, label: 'Mac de ejemplo' }] };
 const UV_OK = { check: () => ({ ok: true, version: '0.7.2' }), warm: () => ({ ok: true, corridos: 1, sinRed: false, fallidos: [] }) };
-const aplicar = (a, extra = {}) => lib().apply({ tree: a.tree, restore: a.restore, thirdPartyCache: a.cache, stateDir: a.estado, machine: () => ({ huella: ESTA }), uv: UV_OK, live: true, ...extra });
+// el lanzador de la instalación de fondo, apagado: una prueba nunca lanza un proceso de verdad en la casa del dev
+const aplicar = (a, extra = {}) => lib().apply({ tree: a.tree, restore: a.restore, thirdPartyCache: a.cache, stateDir: a.estado, machine: () => ({ huella: ESTA }), uv: UV_OK, live: true, launch: () => false, ...extra });
 const hay = (a, n) => fs.existsSync(path.join(a.tree, 'skills', n));
 const leer = (a, n) => fs.readFileSync(path.join(a.tree, 'skills', n, 'SKILL.md'), 'utf8');
 
@@ -423,7 +424,8 @@ test('T19 BmadVariant_SevenPut_SaysItOnce', () => {
 // Una máquina que ya tenía el arnés no vuelve a correr la instalación: si sólo se avisara, podría quedar en la 6 para
 // siempre. En el piloto y sin uv o sin Python, la actualización lanza la instalación de fondo, sin esperarla; con lo
 // necesario instalado, la próxima actualización pone la 7.
-// 🔴 Falla con: sólo avisar, lanzarla fuera del piloto o con uv listo, o esperarla (trabaría el arranque).
+// 🔴 Falla con: sólo avisar, lanzarla fuera del piloto o con uv listo, o lanzarla sobre una versión recién bajada (se mueve
+// enseguida) o en `install --version` antes del «¿Instalo?».
 test('T20 BmadVariant_InPilotWithoutUv_LaunchesTheInstallInTheBackground', () => {
   const sinUv = { check: () => ({ ok: false, falta: 'uv', comando: 'brew install uv' }), warm: () => assert.fail('no calienta sin uv') };
   const lanzadas = [];
@@ -439,4 +441,14 @@ test('T20 BmadVariant_InPilotWithoutUv_LaunchesTheInstallInTheBackground', () =>
   assert.strictEqual(lanzadas.length, 1);
   // un lanzador que tira no frena la actualización
   assert.strictEqual(aplicar(arbol({ pilot: PILOTO }), { uv: sinUv, launch: () => { throw new Error('sin node'); } }).version, '6');
+  // sin lanzador dado, el del árbol (ensure-uv-python.js, lanzarDeFondo), y sólo sobre el árbol en uso
+  const b = arbol({ pilot: PILOTO });
+  const marca = path.join(b.estado, 'lanzado.json');
+  fs.mkdirSync(path.join(b.tree, 'scripts', 'setup'), { recursive: true });
+  fs.writeFileSync(path.join(b.tree, 'scripts', 'setup', 'ensure-uv-python.js'), `module.exports = { lanzarDeFondo: (o) => { require('fs').writeFileSync(${JSON.stringify(marca)}, JSON.stringify(o.falta)); return true; } };\n`);
+  const sinLanzador = { uv: sinUv, launch: undefined, home: '/casa/de/ana' };
+  aplicar(b, { ...sinLanzador, live: false });
+  assert.ok(!fs.existsSync(marca), 'una versión recién bajada (o install --version) no lanza');
+  aplicar(b, sinLanzador);
+  assert.strictEqual(JSON.parse(fs.readFileSync(marca, 'utf8')), 'uv', 'el árbol en uso lanza con el guion del árbol');
 });
