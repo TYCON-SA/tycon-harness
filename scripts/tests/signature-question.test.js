@@ -2272,3 +2272,31 @@ test('SignatureQuestion_ControlChange_MixedExplanations_NewestShown', (t) => {
   const h = historialDe(q);
   assert.ok(h && h.texto.includes('deja pasar un heredoc que sólo escribe un archivo'), 'la vuelta de antes, en el historial');
 });
+
+// 🔴 Falla con: el riesgo de una vuelta anterior pegado a la explicación de un commit nuevo que sólo dice qué cambia:
+//    el cuadro mezcla dos estados, y el dueño no sabe que hay explicaciones que no ve.
+test('SignatureQuestion_ControlChange_NewestCommit_LinesNotBorrowed', (t) => {
+  const q = conCommits(t, [
+    { archivo: true, mensaje: explica('fix: el freno de borrar mira también las carpetas de estado',
+      'el freno de borrar frena un rm sobre la carpeta de estado del arnés.',
+      'una sesión borró los registros de firmas creyendo que eran temporales.',
+      'ALTO. Frena comandos que hoy pasan.') },
+    { archivo: true, mensaje: ['fix: la vuelta de la revisión', '', 'Cambia-control: el freno de borrar deja pasar la carpeta de trabajo de la sesión.'].join('\n') },
+  ]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /Qué cambia: el freno de borrar deja pasar la carpeta de trabajo de la sesión\./, q.pregunta);
+  assert.match(q.pregunta, /Por qué: el cambio no lo dice\./, q.pregunta);
+  assert.match(q.pregunta, /Riesgo: el cambio no lo dice; una vuelta anterior lo declaró ALTO\./, q.pregunta);
+  assert.ok(!q.pregunta.includes('creyendo que eran temporales'), q.pregunta);
+  assert.match(q.pregunta, /Hay 1 explicación\(es\) anterior\(es\) en el detalle\./, q.pregunta);
+});
+
+// 🔴 Falla con: un «ALTO» de la explicación más nueva que el corte del renglón deja afuera.
+test('SignatureQuestion_ControlChange_HighRiskPastTheCut_StillSaid', (t) => {
+  const riesgo = `${'bajo para casi todo, salvo un caso que sigue explicando con muchas palabras '.repeat(3)}y en ese caso es ALTO.`;
+  const q = conCommits(t, [{ archivo: true, mensaje: explica('fix: un freno', 'el freno frena un caso más.', 'una sesión lo esquivó.', riesgo) }]);
+  assert.ok(!q.error, q.error);
+  const [, , visto] = renglones(q.pregunta);
+  assert.ok(visto.length < riesgo.length, `el riesgo se cortó: ${visto}`);
+  assert.match(visto, /; lo declara ALTO$/, q.pregunta);
+});

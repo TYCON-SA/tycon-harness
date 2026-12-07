@@ -376,7 +376,7 @@ const EXPLICA = [['cambia', /^cambia-control$/i], ['porque', /^por-qu[eé]$/i], 
  * altoAntes, texto, vueltas }`; null si ninguno declara nada; undefined si git no pudo leer los commits (no se sabe: el
  * cuadro queda como siempre). `texto` (lo que el cuadro muestra) entra en la huella: otro texto pide otro click.
  *
- * El cuadro muestra el ESTADO FINAL: cada renglón, el del commit más nuevo que lo declara, tenga código o no. La sesión
+ * El cuadro muestra el ESTADO FINAL: los tres renglones del commit más nuevo que explica algo, tenga código o no. La sesión
  * reescribe la explicación entera en cada vuelta. Sin esto, un pedido con varias vueltas de revisión muestra cada
  * renglón una vez por vuelta, pegado con «·», y el dueño no sabe cuál firma. Las vueltas de antes van en
  * `vueltas` (del commit más nuevo al más viejo, cada uno con lo que declaró), que el historial escribe a un archivo
@@ -431,9 +431,9 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
     vueltas.push({ commit: cabecera.trim().split(/\s+/)[0] || '', ...delCommit });
   }
   if (!vueltas.length) return null;
-  // el estado final: cada renglón, el del commit más nuevo que lo declara
-  const valores = { cambia: [], porque: [], riesgo: [] };
-  for (const k of Object.keys(valores)) { const v = vueltas.find((x) => x[k].length); if (v) valores[k] = v[k]; }
+  // el estado final: los tres renglones del commit más nuevo que explica algo (un renglón que ese commit no dice queda
+  // sin decir: no se completa con el de otra vuelta, que hablaba de otro estado)
+  const valores = { cambia: vueltas[0].cambia, porque: vueltas[0].porque, riesgo: vueltas[0].riesgo };
   // una vuelta con algo que el cuadro no muestra (repetir la misma explicación no cuenta, ni cambia la huella)
   const reemplazadas = vueltas.filter((v) => Object.keys(valores).some((k) => v[k].some((x) => !valores[k].includes(x)))).length;
   const altoAntes = !valores.riesgo.some(esAlto) && vueltas.some((v) => v.riesgo.some(esAlto));
@@ -441,11 +441,17 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
   // lo que el cuadro dice entra en la huella; con una sola vuelta el texto es el de siempre, y las huellas de antes valen
   if (reemplazadas) out.reemplazadas = reemplazadas;
   if (altoAntes) out.altoAntes = true;
+  if (valores.riesgo.some(esAlto)) out.alto = true;
   return { reemplazadas: 0, ...out, texto: JSON.stringify(out), vueltas };
 }
 
-/** ¿El riesgo declarado es ALTO? Así lo escriben las sesiones: «ALTO» en mayúsculas, o «alto» al principio. */
-function esAlto(riesgo) { return /^\s*alto(?![\p{L}\p{N}])/iu.test(riesgo) || /(?<![\p{L}\p{N}])ALTO(?![\p{L}\p{N}])/u.test(riesgo); }
+/**
+ * ¿El riesgo declarado es ALTO? Así lo escriben las sesiones: «ALTO», «ALTA» o «CRÍTICO» en mayúsculas en cualquier
+ * lugar, o al principio «alto», «alta», «muy alto» o «crítico».
+ */
+function esAlto(riesgo) {
+  return /^\s*(?:muy\s+)?(?:alt[oa]|cr[ií]tic[oa])(?![\p{L}\p{N}])/iu.test(riesgo) || /(?<![\p{L}\p{N}])(?:ALT[OA]|CR[IÍ]TIC[OA])(?![\p{L}\p{N}])/u.test(riesgo);
+}
 
 /**
  * El historial de las explicaciones de un cambio de control: cada vuelta (el commit y lo que declaró), de la más nueva a

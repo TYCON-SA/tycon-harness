@@ -200,16 +200,20 @@ function sinRutas(texto) {
 
 // un nombre de archivo («run-base-controls.sh», «scripts/lib/a.js»: con su extensión) y un código de regla («GIT-C7»,
 // «PIPE-C8», «TEST-W2»): el dueño lee castellano llano; lo técnico va al detalle
-const NOMBRE_DE_ARCHIVO = /(?<![\p{L}\p{N}_@/.-])(?:[\p{L}\p{N}_.-]+\/)*[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?![\p{L}\p{N}_])/gu;
+const NOMBRE_DE_ARCHIVO = /(?<![\p{L}\p{N}_@/.-])(?!(?:Node|Next|Nuxt|Vue|Deno|Express)\.js(?![\p{L}\p{N}_]))(?:[\p{L}\p{N}_.-]+\/)*[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?![\p{L}\p{N}_])/gu;
 const CODIGO_DE_REGLA = /(?<![\p{L}\p{N}_-])[A-Z]{2,8}(?:-[A-Z]{1,8})?-[A-Z]\d{1,3}[a-z]?(?![\p{L}\p{N}_])/gu;
-/** El texto sin nombres de archivo ni códigos de regla: un archivo pasa a «un archivo», y un código sale (entre paréntesis, entero). */
+/**
+ * El texto sin nombres de archivo ni códigos de regla: un archivo pasa a «un archivo»; un código sale entero si va entre
+ * paréntesis o después de lo que nombra («el freno GIT-C7» → «el freno»), y si no pasa a «una regla».
+ */
 function sinNombresTecnicos(texto) {
   return enUnRenglon(String(texto == null ? '' : texto)
     .replace(/`/g, '')
     .replace(new RegExp(`\\s*\\(\\s*${CODIGO_DE_REGLA.source}\\s*\\)`, 'gu'), '')
-    .replace(CODIGO_DE_REGLA, '')
+    .replace(new RegExp(`((?:freno|regla|control|revisor|hallazgo)s?)\\s+${CODIGO_DE_REGLA.source}`, 'giu'), '$1')
+    .replace(CODIGO_DE_REGLA, 'una regla')
     .replace(NOMBRE_DE_ARCHIVO, 'un archivo'))
-    .replace(/\s+([,;.:])/g, '$1');
+    .replace(/\s+([,;.:])(?=\s|$)/g, '$1');
 }
 
 /** Los números de los criterios: todos, o en tramos («AC 3 a 9 y 12») si hace falta achicar. */
@@ -284,10 +288,13 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
       for (const [rotulo, valor] of [['Qué cambia', explica.cambia], ['Por qué', explica.porque], ['Riesgo', explica.riesgo]]) {
         dichos.push([rotulo, valor]);
         const corto = valor ? sinPunto(recortar(vista(valor), largo)) : 'el cambio no lo dice';
-        // un riesgo ALTO de una vuelta de antes no se esconde
-        const alto = rotulo === 'Riesgo' && explica.altoAntes ? '; una vuelta anterior lo declaró ALTO' : '';
+        // un riesgo ALTO no se esconde: el de una vuelta anterior, ni el de la última que el corte deja afuera
+        const alto = rotulo !== 'Riesgo' ? '' : explica.altoAntes ? '; una vuelta anterior lo declaró ALTO'
+          : explica.alto && !/ALT[OA]|CR[IÍ]TIC[OA]/iu.test(corto) ? '; lo declara ALTO' : '';
         partes.push(`${rotulo}: ${corto}${alto}.`);
       }
+      // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle)
+      if (explica.reemplazadas > 0) partes.push(`Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle.`);
     } else partes.push('El cambio no explica qué hace, por qué ni su riesgo: pedile a la sesión que lo escriba en sus commits (Cambia-control:, Por-que:, Riesgo:) antes de firmar.');
     if (clickDelDueno && !soloClick && Array.isArray(descripciones)) partes.push(`«${APRUEBA}»: ${sinPunto(recortar(vista(descripciones[0]), largo))}. «${NIEGA}»: ${sinPunto(recortar(vista(descripciones[1]), largo))}. Sólo vale tu click.`);
     return { pregunta: `${partes.join(' ')} (${sello})`, dichos };
