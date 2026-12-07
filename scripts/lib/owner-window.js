@@ -255,6 +255,57 @@ function sinPantalla(p) {
   return String(p.comando).trim().split(/\s+/).slice(1).some((w) => w === '-p' || w === '--print' || w.startsWith('--print='));
 }
 
+// --- la lectura del árbol para el cuadro: la del freno y la del diagnóstico del arranque -------------------------------
+
+/** La cadena de procesos de `pid` hacia arriba y la herramienta en ella: `{ arriba, i, tool }`, con `i` -1 si no está. */
+function herramientaDelArbol(arbol, pid) {
+  const arriba = padres(arbol, pid);
+  const i = arriba.findIndex(esHerramienta);
+  return { arriba, i, tool: i >= 0 ? arriba[i] : null };
+}
+
+/** Los nombres de los primeros `hasta` procesos de la cadena, sin rutas ni argumentos: dicen qué no se reconoció. */
+const cadenaDe = (arriba, hasta) => arriba.slice(0, hasta).map(nombreDelProceso).join(' → ');
+
+const sinHerramienta = (arriba) => `no encontré el proceso de la herramienta (procesos: ${cadenaDe(arriba, 6)})`;
+
+/**
+ * Por qué el cuadro no le llegaría a una persona mirando arriba de la herramienta, o null: otra herramienta o su consola
+ * la lanzó, o la sesión no tiene pantalla. Una sesión de fondo (`claude --bg`) corre debajo de sus anfitriones (el daemon
+ * y la terminal virtual): no son otra herramienta.
+ */
+function motivoDeArriba({ arriba, i, tool, casa, enWindows }) {
+  const esConsola = (p) => (enWindows ? esConsolaDeWindows(p) : desenvolver(p.comando, casa) !== null);
+  const otra = (p) => (esHerramienta(p) && !esAnfitrionDeFondoDe(tool, p, arriba[i + 1])) || esConsola(p);
+  const ajena = arriba.slice(i + 1).find(otra);
+  if (ajena) return `la herramienta la lanzó otra herramienta o su consola (${nombreDelProceso(ajena)}; procesos: ${cadenaDe(arriba, Math.min(arriba.length, i + 3))})`;
+  // sin pantalla no hay cuadro que mostrar: la terminal es la única vía
+  if (sinPantalla(tool)) return 'la sesión no tiene pantalla (-p o --print): no hay ventana';
+  return null;
+}
+
+/**
+ * ¿Puede salir el cuadro de una firma en la sesión de `pid`? La misma lectura del árbol que el freno: encuentra la
+ * herramienta, no hay otra herramienta arriba y hay pantalla. Sólo lee: no firma, no anota ni gasta nada.
+ * `{ ok: true }`, `{ ok: false, motivo }` con los nombres de los procesos sin argumentos, o `{ ok: null, motivo }` si no
+ * se pudo medir (sin el árbol): lo que no se lee no es «sale». `forma` dice qué sesión se midió: `frente` (la herramienta
+ * sin otra herramienta arriba), `fondo` (debajo de sus anfitriones, o de otra herramienta) o null (sin la herramienta o
+ * sin el árbol). Una versión nueva puede romper una forma y no la otra.
+ */
+function saleElCuadro({ arbol, pid = process.pid, casa, plataforma = process.platform } = {}) {
+  let a;
+  try { a = arbolDeLaPlataforma(arbol, plataforma); } catch (e) { return { ok: null, motivo: `no pude leer los procesos de la máquina (${e.message})` }; }
+  if (!a) return { ok: null, motivo: 'no pude leer los procesos de la máquina', forma: null };
+  const { arriba, i, tool } = herramientaDelArbol(a, pid);
+  if (i < 0) return { ok: false, motivo: sinHerramienta(arriba), forma: null };
+  const forma = arriba.slice(i + 1).some(esHerramienta) ? 'fondo' : 'frente';
+  if (casa === undefined) {
+    try { casa = casaDeLaCuenta(); } catch (e) { return { ok: null, motivo: `no pude resolver la casa de la cuenta (${e.message})`, forma }; }
+  }
+  const motivo = motivoDeArriba({ arriba, i, tool, casa, enWindows: plataforma === 'win32' });
+  return motivo ? { ok: false, motivo, forma } : { ok: true, motivo: null, forma };
+}
+
 /**
  * El comando que corre una consola de la herramienta, sacado de su envoltura medida; null si la línea no es esa
  * envoltura (otra casa en la foto del ambiente, otra forma, una comilla suelta adentro). La consola de fondo va sin
@@ -2139,20 +2190,15 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   arbol = arbolDeLaPlataforma(arbol, plataforma);
   // sin el árbol, o sin la herramienta en él, el click no se puede comprobar: ahí la terminal es la única vía
   if (!arbol) return negarCon('no pude leer los procesos de la máquina', pendientes, paraTerminal, { terminal: true });
-  const arriba = padres(arbol, pid);
-  const i = arriba.findIndex(esHerramienta);
-  // la cadena de procesos, de la consola hacia arriba, sólo con sus nombres: dice qué no se reconoció
-  const cadena = (hasta) => arriba.slice(0, hasta).map(nombreDelProceso).join(' → ');
-  if (i < 0) return negarCon(`no encontré el proceso de la herramienta (procesos: ${cadena(6)})`, pendientes, paraTerminal, { terminal: true });
-  const tool = arriba[i];
+  // la misma lectura que el diagnóstico del arranque (saleElCuadro)
+  const { arriba, i, tool } = herramientaDelArbol(arbol, pid);
+  if (i < 0) return negarCon(sinHerramienta(arriba), pendientes, paraTerminal, { terminal: true });
   // una consola de la herramienta que no se reconoce no cuenta como consola: el freno no la ve, y eso se anota
   if (!enWindows && [...arriba.slice(i + 1), ...arbol.filter((p) => p.ppid === tool.pid)].some((p) => consolaDesconocida(p.comando, casa))) {
     avisarConsolaDesconocida(casa, 'FAILED OPEN', 'el freno de firmas no ve esa consola (ni las de fondo ni las de un agente)', ahora);
   }
   // una sesión de fondo (`claude --bg`) corre debajo de sus anfitriones (el daemon y la terminal virtual): no son otra
   // herramienta, pero la ventana de permiso no le llega a nadie seguro. Ahí sólo vale la aprobación explícita
-  const esConsola = (p) => (enWindows ? esConsolaDeWindows(p) : desenvolver(p.comando, casa) !== null);
-  const otra = (p) => (esHerramienta(p) && !esAnfitrionDeFondoDe(tool, p, arriba[i + 1])) || esConsola(p);
   const deFondo = arriba.slice(i + 1).some(esHerramienta);
   // una consola de fondo frena, salvo el owner-wait de la coordinadora y los vigilantes de sólo lectura (`consolaQueFrena`).
   // El motivo nunca lleva la línea de comando de la consola: nombra el cuidador de pedidos, y que owner-wait no frena
@@ -2162,10 +2208,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // estos tres existen para que la ventana le llegue a una persona: una firma de trámite no abre ventana, y los mira sólo
   // si al final no sale sola
   const arbolNiega = () => {
-    const ajena = arriba.slice(i + 1).find(otra);
-    if (ajena) return negarCon(`la herramienta la lanzó otra herramienta o su consola (${nombreDelProceso(ajena)}; procesos: ${cadena(Math.min(arriba.length, i + 3))})`, pendientes, paraTerminal, { terminal: true });
-    // sin pantalla no hay cuadro que mostrar: la terminal es la única vía
-    if (sinPantalla(tool)) return negarCon('la sesión no tiene pantalla (-p o --print): no hay ventana', pendientes, paraTerminal, { terminal: true });
+    const arribaNiega = motivoDeArriba({ arriba, i, tool, casa, enWindows });
+    if (arribaNiega) return negarCon(arribaNiega, pendientes, paraTerminal, { terminal: true });
     // dice cuál cerrar por su número de proceso (la herramienta no expone el id de la tarea), nunca su línea de comando
     const hijas = arbol.filter((p) => p.ppid === tool.pid);
     const frenan = hijas.filter(viva);
@@ -3136,7 +3180,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { firmaDeControlConGuionDeCopia, controlEnLaOtraForma, ENTRADA_DE_CONTROL, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

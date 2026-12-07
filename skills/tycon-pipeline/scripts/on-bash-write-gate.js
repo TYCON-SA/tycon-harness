@@ -262,7 +262,7 @@ const { expandirRuta } = require('./lib/command-vars.js');
 const { BORRA_O_MUEVE, MENCIONA_HISTORIA, RAIZ_DEL_ARNES, SHELL_CON_C, archivoQueNoCompila, TOPE_DE_CABECERAS, variantesConSeparador, archivoQueNoEsElInstalado, blancoPorRedireccion, corredoresDeLaOrganizacion, esPiezaDelArnes, expandirLlaves, leadingCd, nativePath, programasPorEntrada, repoConHistorias, splitSegments, subcomandosComoComodin, vaAUnShell } = parte(() => require('./lib/bash-gate-words.js'));
 const { algunOpenEscribe, comodinDelShell, estadoDeHistoria, expandirComodin, inlineStoryText, resolveTarget, sinCierre, sinComentarioAlFinal } = parte(() => require('./lib/bash-gate-expansions.js'));
 const { anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, escritosDelGuion, extractWriteTargets, heredocs, mensajeCarpetaSinSeguir, mensajeRutaSinResolver, modoDeLectura, nameSuggestsStory, quitarCuerposDeHeredoc, salidaAjenaALaRevision, sinBarras, stripNonCommandText } = parte(() => require('./lib/bash-gate-targets.js'));
-const { aprobacionesTocadas, buzonTocado, carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, corridasDeRevisoresTocadas, criticosTocados, fotosTocadas, cwdDelComando, destinosBorrados, lanzadasTocadas, marcadoresTocados, marcasDeTerminalTocadas, relativosDe, resolverCd, revisionDelPlanTocada } = parte(() => require('./lib/bash-gate-commands.js'));
+const { aprobacionesTocadas, buzonTocado, carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, corridasDeRevisoresTocadas, criticosTocados, fotosTocadas, cwdDelComando, destinosBorrados, lanzadasTocadas, marcadoresTocados, marcasDeTerminalTocadas, eleccionesDeModoTocadas, relativosDe, resolverCd, revisionDelPlanTocada } = parte(() => require('./lib/bash-gate-commands.js'));
 const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, igualAlMainDeSuCopia, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
@@ -403,7 +403,7 @@ function handleUnaLectura(event, opts = {}) {
     try { firmas = firmasPorConsola(event); } catch (e) {
       logHookError(e);
       const cmd = String(event?.tool_input?.command || '');
-      firmas = NOMBRA_FIRMAS.test(cmd) && BORRA_O_MUEVE.test(cmd) ? { block: `🔒 FIRMA SIN MIRAR — no pude revisar si el comando borra o mueve la firma de una exención (${e.message}): frena hasta poder mirarlo.\n` } : null;
+      firmas = NOMBRA_FIRMAS.test(cmd) && BORRA_O_MUEVE.test(cmd) ? { block: `🔒 FIRMA SIN MIRAR — no pude revisar si el comando borra o mueve la firma de una exención o el registro del modo de trabajo (${e.message}): frena hasta poder mirarlo.\n` } : null;
     }
     if (firmas) return firmas;
   }
@@ -632,6 +632,15 @@ function handleCarrilEHistoria(event, opts = {}) {
     const directo = marcasDeTerminal.some((a) => /(^|[^\w.-])terminal-acknowledgments(?![\w.-])/i.test(String(a)));
     const tocados = directo || laneOff ? [] : marcadoresTocados(cmd, cwd, stateDir);
     return { block: (tocados.length ? sg.markerDeleteMessage(tocados, via) : sg.blockMessage({ kind: 'terminal-acknowledgments' }, { filePath: marcasDeTerminal[0], via })) + '\n' };
+  }
+  // el registro del modo de trabajo (las elecciones y las propuestas del estado, y la carpeta del repo), igual
+  const elecciones = constancias.length ? [] : eleccionesDeModoTocadas(cmd, cwd, stateDir);
+  if (elecciones.length) {
+    const sg = require('./lib/story-gate.js');
+    const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`;
+    const directo = elecciones.some((a) => /(^|[^\w.-])work-mode-choices(?![\w.-])/i.test(String(a)));
+    const tocados = directo || laneOff ? [] : marcadoresTocados(cmd, cwd, stateDir);
+    return { block: (tocados.length ? sg.markerDeleteMessage(tocados, via) : sg.blockMessage({ kind: 'work-mode-choices' }, { filePath: elecciones[0], via })) + '\n' };
   }
   // el registro de las sesiones que abrió la coordinadora, también al borrarlo o moverlo
   const lanzadas = constancias.length ? [] : lanzadasTocadas(cmd, cwd, stateDir);
