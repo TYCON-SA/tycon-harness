@@ -30,7 +30,8 @@
  *   · decidir             null (pasa), `{ aviso }` (pasa y lo dice en pantalla), `{ pregunta }` (el texto de la ventana)
  *                         o `{ texto }` (no guarda: un pedido sin preparar o con el código cambiado, o un camino rápido
  *                         al que le faltan los revisores y el pase, o la maqueta y la captura de su pantalla). Sin una
- *                         corrida ni un camino rápido abierto, o sin un comando que guarda ni una duda, no lee nada.
+ *                         corrida ni un camino rápido abierto, sólo el `git push` que se lee pregunta (`decidirFuera`):
+ *                         el commit, el pedido y las dudas pasan, y un comando que no nombra `push` no se lee.
  *
  * Ninguna frase, opción ni variable saltea la ventana. El texto nombra la forma (`git push`, `… pr create`…) y el repo,
  * nunca el comando: un comando puede traer una credencial.
@@ -1186,7 +1187,13 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
         const draft = plataforma.borradores.get(p.forma);
         const claro = !!draft && esBorrador(args, draft, ctx.xargs);
         const dudoso = draft && !claro ? borradorDudoso(args, draft) : null;
-        guardar({ tipo: 'pr', forma: p.forma, dir: ctx.dirs[0], palabras: args, ...(claro ? { borrador: true } : {}), ...(dudoso ? { borradorDudoso: dudoso } : {}) });
+        // al crear: el auto-completar que el conector declara para esa forma (con el valor en una variable, cuenta como
+        // puesto) y la opción del borrador, para decir cómo se escribe (`frenoDelPrivado`)
+        const crea = !/(^|\s)merge$/.test(p.forma);
+        const auto = crea ? autoCompletarDe(ps, cmd, plataforma.autos.filter((x) => x.command === p.forma)) : null;
+        const opcionBorrador = draft && draft.options && draft.options[0] ? draft.options[0].name : null;
+        guardar({ tipo: 'pr', forma: p.forma, dir: ctx.dirs[0], palabras: args, ...(claro ? { borrador: true } : {}), ...(dudoso ? { borradorDudoso: dudoso } : {}),
+          ...(crea ? { crea: true } : {}), ...(auto ? { autoCompletar: true } : {}), ...(opcionBorrador ? { opcionBorrador } : {}) });
         return;
       }
       // el pedido por la API de la plataforma, o el auto-completar prendido con un cambio del pedido (fila 189b)
@@ -1264,9 +1271,12 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
       const limpios = [];
       let todas = false;
       let borraTodo = false;
+      // un empuje de prueba (`--dry-run`, `-n`) no manda nada: fuera de una ejecución no pregunta
+      let simulado = false;
       for (let k = 0; k < resto.length; k++) {
         const w = resto[k];
         if (conValor.has(w) || (w === '--recurse-submodules' && VALOR_SUBMODULOS.test(resto[k + 1] || ''))) { k += 1; continue; }
+        if (acorta(w, '--dry-run') || /^-[A-Za-z]*n[A-Za-z]*$/.test(w)) simulado = true;
         // git acepta una opción larga acortada mientras no sea ambigua (`--al`, `--del`), y las cortas juntas
         // (`-fd`): un borrado o «todas las ramas» escritos así son lo mismo
         if (['--all', '--mirror', '--branches'].some((o) => acorta(w, o))) todas = true;
@@ -1285,7 +1295,8 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
       // un borrado (`:rama`, `+:rama`, `--delete`, `-d`) no es un empuje común a esa rama: cambia la rama del equipo.
       // `origen`: lo que se empuja (la rama o el commit de la izquierda del refspec; sin refspec, la rama actual)
       const push = (rama, borra, origen) => guardar({ tipo: 'push', forma: 'git push', dir, remoto: remoto || null, rama,
-        origen: borra ? null : origen, ...(incierto ? { incierto: true } : {}), ...(borra ? { borrado: true } : {}) });
+        origen: borra ? null : origen, ...(incierto ? { incierto: true } : {}), ...(borra ? { borrado: true } : {}),
+        ...(simulado ? { simulado: true } : {}) });
       if (todas) push(TODAS_LAS_RAMAS, borraTodo, null);
       else if (!refspecs.length) push(null, borraTodo, 'HEAD');
       else {
@@ -1559,6 +1570,31 @@ function preguntaDelPedido({ forma, m, repos, noLeo = false }) {
   return t.length > 1000 ? `${t.slice(0, 999)}…` : t;
 }
 
+// El repo PRIVADO del arnés (el de mantenimiento): un repo del arnés por su remoto que no es el público que declara el
+// clon. Sin poder juzgarlo no es privado: la regla es del arnés, y un repo de producto no la hereda por una duda.
+function esPrivadoDelArnes(dir) {
+  try {
+    const raiz = SO().raizDe(dir);
+    if (!raiz) return false;
+    const hr = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js'));
+    const j = hr.juzgarRepo(raiz);
+    return j.arnes === true && j.por === 'remoto' && !!j.id && !hr.esPublicoDeclarado(j.id);
+  } catch (_) { return false; }
+}
+// Un pull request del repo privado nace en borrador y sin auto-completar: entra sólo con el «sí» del dueño, y lo
+// publica la coordinadora cuando su par público ya entró (guides/coordination.md, «El orden de los pedidos»). Caso del
+// 5/12 (T-504): una corrida en una pestaña que no pide permisos abrió uno publicado y con auto-completar, y la
+// pregunta de la ventana se aprobó sola. Frena en cualquier pestaña, antes y después de «Preparar»; el borrador sin
+// auto-completar sigue con la pregunta de siempre. `{ texto }` o null.
+function frenoDelPrivado(cs) {
+  const c = cs.find((x) => x.tipo === 'pr' && x.crea && (!x.borrador || x.autoCompletar) && esPrivadoDelArnes(x.dir));
+  if (!c) return null;
+  const opcion = c.opcionBorrador ? `\`${c.opcionBorrador}\`` : 'la opción de borrador de su programa';
+  return { texto: `🔒 GUARDAR: «${c.forma}» abre un pull request del repo privado del arnés: nace en borrador y sin auto-completar. `
+    + 'Entra sólo con el «sí» de una persona, y lo publica la coordinadora cuando su par público ya entró. '
+    + `Abrilo con ${opcion} y sin auto-completar.` };
+}
+
 /**
  * Null (pasa), `{ aviso }` (pasa y lo dice en pantalla), `{ pregunta }` (el texto de la ventana de permiso) o `{ texto }`
  * (no guarda). Dentro de una corrida (el marcador de la sesión): el commit no pregunta y queda en el registro del freno;
@@ -1594,6 +1630,8 @@ function decidir({ command, cwd, sid, home, arnes }) {
     if (quien && quien.noSe) return { pregunta: preguntaCommitNoSe(cs.find((c) => c.tipo === 'commit').forma, null, quien.noSe) };
     return { aviso: `el marcador de la corrida no se puede leer o no dice de qué historia es: «${c0.forma}» guarda sin preguntar; un pull request no sale hasta arreglarlo.` };
   }
+  const privado = frenoDelPrivado(cs);
+  if (privado) return privado;
   const pasoCerrado = pasoPreparado(m);
   // lo que manda cada comando que sale: el pull request, la rama actual; el empuje, su origen
   // lo que sale en un pull request es lo que ya está en la rama remota, leída en vivo, y también tiene que ser lo
@@ -1742,10 +1780,12 @@ function decidirCarril({ command, cwd, sid, home }) {
     if (!haciaElEquipo) return { aviso: `no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): «${cs[0].forma}» guarda sin preguntar.` };
     return { pregunta: `¿GUARDO? no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): no sé si le faltan los revisores. ${COMO_SE_AUTORIZA}` };
   }
-  if (!a) return null;
+  if (!a) return decidirFuera({ command, cwd, home });
   const donde = cwd || process.cwd();
   const { cs, dudas, segura } = leerComando(command, donde, 0, [], home);
   if (!cs.length && !dudas.length) return null;
+  const privado = frenoDelPrivado(cs);
+  if (privado) return privado;
   const base = require('./adhoc-base.js');
   const raiz = (p) => SO().raizDe(p);
   // los repos se eligen en un solo lugar: el tope, la pantalla y los datos leen `delCarril`; el riesgo, también `delComando`
@@ -1835,6 +1875,29 @@ function decidirCarril({ command, cwd, sid, home }) {
   }
   const mostrar = [...(guarda ? [pantalla && pantalla.mostrar, datos && datos.mostrar].filter(Boolean) : []), ...sinAnotar];
   return mostrar.length ? { aviso: mostrar.join(' ') } : null;
+}
+
+/**
+ * Fuera de una ejecución y de un camino rápido, sólo el empuje pregunta: lo que sale de la máquina no sale sin el sí de la
+ * persona, y es lo más caro de deshacer (docs/censo-reglas-sin-control.md). El commit local, el pedido
+ * y lo que no se lee con certeza pasan como siempre afuera; un empuje de prueba (`--dry-run`, `-n`) no manda nada y
+ * también pasa. Dentro de una ejecución o de un camino rápido decide `decidir` o `decidirCarril`: la rama de trabajo la
+ * empuja el agente solo. El texto nombra el repo y la rama, nunca el comando.
+ */
+function decidirFuera({ command, cwd, home }) {
+  if (!/push/i.test(String(command || ''))) return null;
+  const { cs } = leerComando(command, cwd || process.cwd(), 0, [], home);
+  const empujes = cs.filter((c) => c.tipo === 'push' && !c.simulado);
+  if (!empujes.length) return null;
+  const donde = [...new Set(empujes.map((c) => {
+    let r = null;
+    try { r = c.dir ? SO().raizDe(c.dir) : null; } catch (_) { r = null; }
+    const repo = r ? path.basename(r) : 'un repo';
+    let rama = null;
+    try { rama = destinoDelEmpuje(c).rama; } catch (_) { rama = null; }
+    return rama && !c.borrado ? `${repo}, rama ${rama}` : repo;
+  }))];
+  return { pregunta: `¿EMPUJO? «git push» (${donde.join('; ')}), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.` };
 }
 
 /**
@@ -2023,7 +2086,12 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
     }
     return { texto: textoFaltanLasPruebas({ porque, archivos: enRepo, comando, repo: nombre }) };
   };
-  const porqueDe = (p) => (!p ? 'no hay una corrida de pruebas' : p.codigo !== 0 ? `la última corrida salió con ${p.codigo}` : 'el código cambió después de la última corrida');
+  // una corrida que salió 0 sin correr ninguna prueba no es verde (@story-9.3); si no se sabe cuántas, sigue como antes
+  const { cuantasPruebas } = require('./zero-tests.js');
+  const sinPruebas = (p) => !!p && p.codigo === 0 && cuantasPruebas(p.salida, p.comando) === 0;
+  const verde = (p, huella) => !!p && p.codigo === 0 && !sinPruebas(p) && p.huella === huella && base.huellaCompleta(huella);
+  const porqueDe = (p) => (!p ? 'no hay una corrida de pruebas' : p.codigo !== 0 ? `la última corrida salió con ${p.codigo}`
+    : sinPruebas(p) ? 'la última ejecución no corrió ninguna prueba (sin pruebas no es verde): no hay pruebas' : 'el código cambió después de la última corrida');
   // un carril de varios repos (la misma cuenta que `adhoc test --repo`: todos los repos del carril) pide una corrida en
   // verde por cada repo con código, con `--repo`: la general no cuenta, porque corre en la carpeta de la sesión
   const delCarril = base.reposDelCarril(a);
@@ -2034,7 +2102,7 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
       const huella = base.huellaDelCarril(a, m, { repo });
       const clave = Object.keys(corridas).find((k) => base.mismoRepo(k, repo));
       const p = clave ? corridas[clave] : null;
-      if (p && p.codigo === 0 && p.huella === huella && base.huellaCompleta(huella)) continue;
+      if (verde(p, huella)) continue;
       const nombre = path.basename(require('./repo-group.js').checkoutPrincipal(repo) || repo);
       return frenar(porqueDe(p), archivos.filter((f) => f.startsWith(repo + path.sep)), p && p.comando, nombre);
     }
@@ -2042,7 +2110,7 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
   }
   const huella = base.huellaDelCarril(a, m);
   const p = a.pruebas;
-  if (p && p.codigo === 0 && p.huella === huella && base.huellaCompleta(huella)) return null;
+  if (verde(p, huella)) return null;
   return frenar(porqueDe(p), archivos, p && p.comando, null);
 }
 
@@ -2149,6 +2217,7 @@ function textoCreaUnaRama({ rama = 'main', repo = '' } = {}) {
     `🔒 GUARDAR: creá una rama. Este camino corto pasó el tope de archivos, y su código no se guarda en la rama principal (${rama})${repo ? ` de ${repo}` : ''}.`,
     '  Creá vos una rama y guardá ahí, con las pruebas en verde:',
     '   git switch -c <nombre>',
+    '  Cómo seguir: creá la rama y volvé a guardar ahí.',
   ].join('\n');
 }
 
@@ -2159,7 +2228,7 @@ function textoFueraDeLaLista({ harness = true, archivos = [] } = {}) {
   const salida = harness
     ? '  Sacalos del cambio, o ampliá la lista con «marker.js adhoc set»: vuelve a pedir el sí de una persona, y por delegación la lista nueva contiene entera la firmada.'
     : '  Sacalos del cambio, o pedile al dev que amplíe la lista: con su sí, corré «marker.js adhoc set» con la lista nueva, solo; lo aprueba él en la ventana o el cuadro, como al abrir.';
-  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}`;
+  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}\n  Cómo seguir: sacá esos archivos del cambio, o ampliá la lista como dice arriba.`;
 }
 
 // ── la pantalla del camino rápido ───────────────────────────────────────────────────────────────────────────────────
@@ -2254,7 +2323,8 @@ function frenoDeDatos(a, sid, home, repos, { sinSeguir = false, cargar, medir, r
     return { texto: `🔒 GUARDAR: no pude medir si este camino corto cambia de dónde sale un dato o quién lo ve (${r.fallas[0]}). Sin medir no guarda: arreglá eso y repetí el comando.` };
   }
   for (const m of r.avisos) avisar(m);
-  const fuertes = r.hallazgos.filter((h) => h.strength === 'strong');
+  // las señales primero y después «sin detector», de todos los repos: el mensaje nombra la señal si hay una
+  const fuertes = [...r.hallazgos.filter((h) => h.strength === 'strong' && h.id !== ss.SIN_DETECTOR), ...r.hallazgos.filter((h) => h.strength === 'strong' && h.id === ss.SIN_DETECTOR)];
   const debiles = r.hallazgos.filter((h) => h.strength !== 'strong');
   const mostrar = debiles.length ? `Aviso: el nombre de ${[...new Set(debiles.map((h) => h.file))].slice(0, 3).join(', ')} habla de roles o permisos; mirá que el cambio no toque quién ve qué.` : null;
   if (!fuertes.length) return mostrar ? { mostrar } : null;
@@ -2268,6 +2338,15 @@ function frenoDeDatos(a, sid, home, repos, { sinSeguir = false, cargar, medir, r
   io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto que cambia de dónde sale un dato o quién lo ve: ${ss.descripcion(fuertes[0])}`, huella });
   const marker = require('./story-gate.js').MARKER_JS;
   const mas = fuertes.length > 1 ? `; y ${fuertes.length - 1} más` : '';
+  // sin detector para esa tecnología (@story-9.3): no se sabe si toca datos, y sin medir decide una persona
+  if (fuertes[0].id === ss.SIN_DETECTOR) {
+    return { huella, texto: [
+      `🔴 No guardo: no tengo cómo medir si esto cambia de dónde sale un dato o quién lo ve (${ss.descripcion(fuertes[0])}${mas}).`,
+      '   Ningún paquete activo trae un detector para esa tecnología: no medido no es limpio. Si toca quién ve qué dato, va por historia.',
+      '   Si no lo toca, lo decide una persona con un click: pedíselo a la coordinadora con',
+      `   node ${marker} adhoc allow-data-change --changed "<qué cambió, en una frase>" --recommends <pasar|historia|descartar> --why "<por qué>"`,
+    ].join('\n') };
+  }
   return { huella, texto: [
     `🔴 No guardo: esto cambia de dónde sale un dato o quién lo ve (${ss.descripcion(fuertes[0])}${mas}).`,
     `   Eso no es camino corto: va por historia, aunque sea corta. Ante la duda, historia.${a.datos === 'sin-cambio' ? ` Abriste el carril y declaraste que no («datos: sin-cambio»), y el cambio trae ${fuertes[0].says}.` : ''}`,
@@ -2420,4 +2499,46 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
   return { texto: textoFaltanRevisoresYPase({ harness, regla: marca.regla, archivo: marca.archivo }), faltanRevisores: { regla: marca.regla, archivo: marca.archivo }, rutaPropia };
 }
 
-module.exports = { cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+// ── la configuración global de git (regla GIT-C9) ────────────────────────────────────────────────────────────────────
+
+// `--global` y sus abreviaturas que git acepta (`--gl`, `--glo`…): `--g` choca con `--get`
+const ES_GLOBAL = /^--gl(?:o(?:b(?:a(?:l)?)?)?)?$/;
+// las opciones de `git config` que escriben, y las que sólo leen
+const CONFIG_ESCRIBE = /^(-e|--edit|--unset|--unset-all|--add|--replace-all|--rename-section|--remove-section)$/;
+const CONFIG_LEE = /^(-l|--list|--get(-[a-z]+)?)$/;
+// los subcomandos de la forma nueva (`git config set …`, git 2.46): los que leen
+const CONFIG_SUB_LEE = new Set(['get', 'list']);
+const CONFIG_SUB_ESCRIBE = new Set(['set', 'unset', 'rename-section', 'remove-section', 'edit']);
+/** ¿Las palabras que siguen a `config` escriben? Leer es `--get…`, `--list`, `get`, `list`, o nombrar sólo la clave. */
+function escribeLaConfig(resto) {
+  const args = resto.filter((a) => !String(a).startsWith('-'));
+  if (CONFIG_SUB_ESCRIBE.has(args[0])) return true;
+  if (CONFIG_SUB_LEE.has(args[0])) return false;
+  if (resto.some((a) => CONFIG_ESCRIBE.test(a))) return true;
+  if (resto.some((a) => CONFIG_LEE.test(a))) return false;
+  return args.length > 1;
+}
+// una palabra a la vista: sin nada que la terminal interprete, o entre comillas sin variables ni sustituciones
+const PALABRA_A_LA_VISTA = '(?:[A-Za-z0-9@%+=:,./~_-]+|"[^"$\\x60\\\\!]*"|\'[^\']*\')';
+const CONFIG_A_LA_VISTA = new RegExp(String.raw`^git[ 	]+config((?:[ 	]+${PALABRA_A_LA_VISTA})+)[ 	]*$`);
+
+/**
+ * Lo que un comando hace con la configuración global de git: null si no la escribe (leerla, o escribir la del repo, no
+ * cuenta); `{ firma: true, cambio }` si el comando entero es un `git config --global …` que escribe, solo y a la vista
+ * (sin variables, sustituciones ni otro comando al lado): es la forma que pide la firma `escape:global-git-config` y que
+ * muestra el cuadro; `{ escondido: true }` si la escribe de otra forma. Lee el comando con el mismo lector de este freno;
+ * lo que no se lee como un `git config` (una variable con el programa, un guion) no lo ve. Lo usan el freno de mano
+ * (regla GIT-C9) y el cuadro de la firma.
+ */
+function configGlobal(comando) {
+  const texto = String(comando == null ? '' : comando).trim();
+  if (!/config/.test(texto) || !/--gl/.test(texto)) return null;
+  const gits = gitsDelShell(texto);
+  const escribe = gits.some((g) => g.sub === 'config' && Array.isArray(g.resto) && g.resto.some((a) => ES_GLOBAL.test(a)) && escribeLaConfig(g.resto));
+  if (!escribe) return null;
+  const m = CONFIG_A_LA_VISTA.exec(texto);
+  if (!m || gits.length !== 1) return { escondido: true };
+  return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
+}
+
+module.exports = { configGlobal, cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };

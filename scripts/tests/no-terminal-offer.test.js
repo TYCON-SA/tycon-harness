@@ -139,3 +139,40 @@ test('T6 FormasDeFirmar_SinTerminal_FueraDeWindows @T-453', () => {
     }
   }
 });
+
+// 🔴 Falla con (T-466): `coordination.js signature` escribiendo el archivo de doble clic para cualquier comando. La firma
+//    de los controles o la vuelta a la autonomía tienen su cuadro: el archivo le volvía a dar al dueño la terminal
+test('T7 Signature_SoloEmergenciaYContrasena @T-466: por la terminal van la emergencia y lo que pide la contraseña; lo demás se niega sin escribir ni imprimir', (t) => {
+  const C = require('../tools/coordination.js');
+  const casa = casaNueva(t);
+  const arnes = path.join(casa, 'arnes');
+  fs.mkdirSync(arnes);
+  fs.writeFileSync(path.join(arnes, 'perfil-equipo.json'), '{}');
+  const carpeta = path.join(casa, 'firmas');
+  const conCarpeta = (si) => fs.writeFileSync(path.join(casa, '.claude', 'tycon.json'), JSON.stringify(si ? { coordination: { owner_folder: carpeta } } : {}));
+  const base = { home: casa, arnes, env: {}, now: AHORA, kind: 'install-guard', title: 'Firmar', cwd: casa };
+  conCarpeta(true);
+  for (const command of [
+    ['bash', 'scripts/ci/run-base-controls.sh', 'approve', '--root', casa, '--entries', '[]'],
+    ['node', MARKER, 'resume-autonomy', '--terminal'],
+    ['node', 'a.js'],
+  ]) {
+    const r = C.signature({ ...base, command });
+    assert.strictEqual(r.wrote, false, `${command.join(' ')}: ${r.message}`);
+    assert.ok(!r.printed, `${command.join(' ')}: tampoco se imprime para el chat`);
+    assert.match(r.message, /no va por la terminal/);
+    assert.match(r.message, /owner-next/);
+  }
+  assert.ok(!fs.existsSync(carpeta) || fs.readdirSync(carpeta).length === 0, 'no quedó ningún archivo');
+  // sin carpeta de firmas tampoco: un comando que no va por la terminal no se imprime para el chat
+  conCarpeta(false);
+  const sinCarpeta = C.signature({ ...base, command: ['node', 'a.js'] });
+  assert.ok(!sinCarpeta.printed && !sinCarpeta.wrote, sinCarpeta.message);
+  // la emergencia y lo que pide la contraseña sí
+  conCarpeta(true);
+  const emergencia = C.signature({ ...base, kind: 'emergency', command: ['node', 'scripts/tools/harness.js', 'sign', 'emergency', '--reason', 'x'] });
+  assert.strictEqual(emergencia.wrote, true, emergencia.message);
+  const clave = C.signature({ ...base, command: ['sudo', 'bash', 'install-guard.sh'] });
+  assert.strictEqual(clave.wrote, true, clave.message);
+  assert.strictEqual(fs.readdirSync(carpeta).length, 2);
+});

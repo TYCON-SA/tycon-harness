@@ -159,7 +159,25 @@ deciden en el repo de operaciones, donde la noche dejó su foto. Las fichas son:
 ![Inicio de quien mantiene: «Qué decidir hoy», con fichas en Decidir, Nada y No medido](sitio-de-la-organizacion/capturas/inicio-quien-mantiene.png)
 
 Para **una persona** es «Lo tuyo»: sus ejecuciones de los últimos 7 días (con un enlace a Ejecuciones), sus pedidos de cambio
-abiertos, lo que tiene asignado (con hasta un día de atraso, porque sale de la foto de la noche) y sus proyectos.
+abiertos, lo que tiene asignado y sus proyectos.
+
+**Lo que tenés asignado, en vivo.** La máquina de cada dev lee lo que su persona tiene asignado con su propio token (el
+mismo de su conector de plataforma) cada 5 minutos, y enseguida al abrir una sesión o la oficina y cuando una ejecución
+toma o suelta una historia; se lo manda al sitio por la conexión de su oficina. El sitio no tiene una credencial de la
+plataforma ni la consulta.
+
+- **Qué viaja**: lo de la lista blanca de la noche (número, proyecto, tipo, estado, la cuenta de la plataforma, días en
+  el estado, enlace y título), nunca el nombre para mostrar ni el token. Si la lectura falla, viaja sólo el código del
+  motivo.
+- **Quién lo ve**: sólo la persona confirmada de esa máquina, en su Inicio. No entra al resto del sitio: no lo ve quien
+  mantiene, ni otra persona, ni la pestaña Oficinas, y no se escribe a disco. La persona sale de la clave de la máquina,
+  nunca del mensaje; una máquina sin confirmar no manda nada, y una que pasó a otra persona no muestra lo de antes.
+- **Con lo de la noche**: de cada plataforma gana lo más nuevo. Debajo de la lista, una línea por origen («al día hace
+  N min, desde tu máquina» o «de la noche del dd/mm»); si tu máquina no pudo leer, lo dice, y se ve lo de la noche.
+  Si la cuenta de la plataforma no es una de tus identidades, la línea lo dice: así se nota un token equivocado.
+- **Cómo se apaga**: `assigned.live: off` en el perfil del equipo (Configuración → Lo asignado en vivo), para toda la
+  organización; una máquina sola, con `TYCON_ASSIGNED_LIVE=0`. Cada cuántos minutos: `assigned.every_minutes` (de 1 a
+  1440). Apagado, el Inicio muestra lo de la noche, como antes.
 
 ![Inicio de una persona: tus ejecuciones, tus pull requests abiertos, lo que tenés asignado y tus proyectos](sitio-de-la-organizacion/capturas/inicio-persona.png)
 
@@ -213,6 +231,14 @@ de otra carpeta (la de HOME, cuando no es la de la cuenta) lo dice también. Los
 ni credenciales), con tope de largo, sin ningún id de sesión entero y con un tope de 200 firmas por ejecución; las que
 quedan afuera se cuentan. Si la tarjeta no tiene filas, dice por qué: la ejecución es anterior a la tarjeta, la máquina
 no tenía el registro, no hubo firmas o no se pudieron leer.
+
+Arriba de todo, la tarjeta **«La historia de punta a punta»** junta en un lugar lo que pidió la historia y cómo se hizo:
+el requisito (el título y sus criterios), el plan (cuándo y cómo se aprobó, y los títulos del plan aprobado), los commits
+(cuántos archivos y en qué repos, y el número de cada pedido), las pruebas (cómo terminaron y cuántas quedaron en rojo) y
+los revisores (quién implementó, quién revisó, en cuántas vueltas y cuántos hallazgos dejó cada uno, con el código de la
+regla). Del plan viajan sólo sus títulos y de los hallazgos sólo la cuenta: el texto del plan, el motivo de cada hallazgo
+y los archivos que nombra se quedan en la máquina. Una parte que la ejecución no trajo dice «no medido» y por qué; las
+ejecuciones de antes de la tarjeta lo dicen una vez.
 
 **Qué hacer:** una ejecución que «quedó en el 4» puede estar en curso o abandonada; su detalle dice hasta dónde llegó.
 Una persona ve sólo las ejecuciones de sus máquinas confirmadas; quien mantiene ve todas.
@@ -371,7 +397,7 @@ fichas del tablero»).
 
 El tablero de la noche mide el arnés y los proyectos en seis preguntas. El sitio muestra esas fichas en su pestaña, con
 el mismo número que el tablero. Arnés agrupa las suyas por pregunta: son cuatro de las seis, porque las fichas de las otras
-dos están en Proyectos y en Ejecuciones, en una grilla arriba de su tabla. Son 29 (19 en Arnés, 7 en Proyectos y 3 en
+dos están en Proyectos y en Ejecuciones, en una grilla arriba de su tabla. Son 30 (20 en Arnés, 7 en Proyectos y 3 en
 Ejecuciones), todas de la organización: sólo las ve quien mantiene. Una persona ve sus pestañas como antes.
 
 **En Arnés:**
@@ -392,6 +418,7 @@ Ejecuciones), todas de la organización: sólo las ve quien mantiene. Una person
 - **Escapes concentrados en una sola regla** (`escapes_regla_dominante`). Si lo que se escapa de los controles viene casi todo de una sola regla.
 - **Reglas candidatas a retiro: probadas, que nunca encontraron nada** (`reglas_candidatas`). Reglas que saben ponerse rojas y nunca encontraron nada con recorrido de sobra.
 - **Reglas que el banco de pruebas probó de verdad** (`reglas_probadas`). Una regla sin prueba que la obligue a marcar no se juzga: sale «sin probar», nunca candidata.
+- **Revisores para revisar: frenan poco y cuestan mucho** (`revisores_costo_beneficio`). Cuántos revisores casi nunca ven arreglado lo que avisan y gastan muchos tokens por lanzamiento: la marca sólo propone dejarlos para los cambios críticos; decide una persona.
 - **Commits por carril: pipeline, atajo declarado o ninguno** (`carriles`). Cuántos commits pasaron por el pipeline, cuántos por un atajo declarado y cuántos por ninguno.
 - **Máquinas con una vuelta atrás vigente: no se actualizan solas** (`vueltas_atras`). Cuántas máquinas deshicieron una actualización y la retienen hasta que sale una versión posterior.
 - **Máquinas con el freno de producción fuera del origen de hoy** (`origen_freno`). Cuántas máquinas tienen el freno de producción instalado desde el origen viejo o desde otro. Con ninguna, el instalador deja de aceptar el viejo.
@@ -536,11 +563,11 @@ siguiente la cuenta sección por sección.
 
 Arriba hay cuatro fichas: las máquinas por confirmar, las secciones con algo para arreglar, las secciones al día y las
 máquinas con una versión vieja del arnés o «sin noticias» (que no mandan ejecuciones hace un tiempo, así que no se sabe qué
-versión tienen). Debajo, cinco pestañas: **Personas**, **Repos y productos**, **Avisos y la
-noche**, **Cómo trabaja el agente** e **Instalación y actualización**. Un número al lado de una pestaña dice cuántas cosas
+versión tienen). Debajo, siete pestañas, una por tema: **Quién puede qué**, **Repos**, **Modelos y topes**,
+**Reglas de merge**, **Credenciales**, **Avisos y la noche** y **El sitio y la instalación**. Un número al lado de una pestaña dice cuántas cosas
 esperan ahí.
 
-![Configuración: las cuatro fichas de arriba y la pestaña Personas](sitio-de-la-organizacion/capturas/configuracion-personas.png)
+![Configuración: las cuatro fichas de arriba y la pestaña Quién puede qué](sitio-de-la-organizacion/capturas/configuracion-personas.png)
 
 <!-- /maintainers-only -->
 
@@ -573,6 +600,18 @@ la carpeta personal ni las claves que se reconocen. La conversación viaja apart
 entiende, y el sitio la guarda sólo en memoria: nada de la oficina queda en su disco. Así, quien mantiene ve en vivo qué
 hace cada dev; cada dev lo sabe por la línea de la huella.
 
+**El tablero del equipo, una sola vez.** Cuando el tablero vive en el sitio, ninguna máquina lo manda en su foto: cada
+oficina muestra sólo lo suyo, sus sesiones con sus firmas y su «Te toca». El tablero se dibuja una vez, arriba de las
+oficinas, en «El tablero del equipo»: sus filas en sus columnas, su «Te toca», sus tablas y la hora del último cambio,
+dicha en la zona de la máquina que lo cambió. Una fila que ya hace una sesión no se repite: se ve en la oficina de esa
+sesión. Lo ve siempre quien mantiene, y una persona sólo con `site.offices.visibility: everyone`, porque el tablero cuenta
+el trabajo de todas las máquinas. En la oficina local de cada máquina se ven las dos cosas juntas, como antes.
+
+En el sitio una fila va a la columna de su estado: su pedido no la mueve a «Esperan entrar» ni a «Terminados», y una
+firma de una sesión que ya se cerró no pasa sola a «Sin sesión». Eso lo sigue haciendo la oficina local de cada máquina.
+Para que nada se cuente dos veces, el modo compartido pide el arnés al día en todas las máquinas: una que no lo está
+sigue mandando las filas del tablero en su foto, y el sitio la dibuja como hoy, con esas filas en su oficina.
+
 <!-- maintainers-only -->
 **Cómo funciona por dentro.**
 - **La red.** Cada máquina abre una conexión de salida al sitio (`wss://`, puerto 443). Nada entra a la máquina.
@@ -586,6 +625,11 @@ hace cada dev; cada dev lo sabe por la línea de la huella.
 - **Un proceso por máquina.** Corre de fondo, avisa cada cambio y vive mientras haya sesiones abiertas.
 - **Las rutas de la máquina.** `/live/machine` y `/live/enroll` quedan fuera del candado de la plataforma: la máquina
   entra con su clave, no con una sesión del navegador.
+- **El tablero compartido.** `/live/board` es la puerta del tablero de la oficina guardado en el sitio, también fuera
+  del candado. Cada pedido va firmado con la clave de la máquina, y el sitio sólo atiende a una aprobada, con una
+  persona confirmada. El tablero vive en el disco del sitio (`SITE_DATA_DIR/board/`), con la historia de quién cambió
+  qué. Sin `SITE_DATA_DIR`, el sitio contesta que no guarda el tablero. Lo frena un tope propio por dirección y por
+  clave, con los mismos números que las oficinas.
 
 <!-- /maintainers-only -->
 
@@ -597,7 +641,8 @@ espera la máquina se descarta y corta la conexión.
 candado de la plataforma de un sitio ya instalado no se entera solo. En Azure, se corre una vez la orden de
 `--excluded-paths` de la receta, que ya las nombra; en la receta local con túnel, se las deja libres en el candado del
 túnel. Lo comprueba la prueba sin sesión: `node scripts/site/check-deploy.js --url https://<dirección del sitio>`, que
-avisa «falta el paso de una vez» si el candado las tapa.
+avisa «falta el paso de una vez» si el candado las tapa. Con el tablero compartido se suma `/live/board`: un sitio
+instalado antes corre esa orden otra vez.
 
 **Al reiniciar o actualizar el sitio.** Cuando la plataforma avisa que apaga la instancia vieja, el sitio cierra cada
 conexión de máquina pidiéndole que reconecte (el código 1012), y la máquina vuelve enseguida. Si una máquina reconecta
@@ -679,10 +724,8 @@ la organización. Para cambiarlas, primero hay que cumplir lo que dicen.
 
 Las secciones, en el orden de la pantalla:
 
-### Personas
+### Quién puede qué
 
-- **La organización**: el nombre y el logo que muestra la barra de arriba y el pie. Queda en `operations.json`, en el
-  repo de operaciones. Lo revisa quien mantiene.
 - **Quién entra al sitio**: la lista de quién entra y qué ve, una fila por persona, con su rol («Mantiene el sitio» o
   «Programador») y uno o más correos. Nadie entra si no está acá, con cualquier inicio de sesión. Quienes mantienen ven la
   pestaña Configuración y proponen cambios; los devs ven lo suyo. Una persona entra con cualquiera de sus correos y ve lo
@@ -700,196 +743,22 @@ Las secciones, en el orden de la pantalla:
   vuelve a leer el repo de operaciones, el del perfil y el buzón más seguido mientras está despierto: más lecturas a
   la nube, que en una instalación que cobra por uso cuestan algo más. No lo mantiene despierto: dormido no lee nada, y
   al despertar lee todo.
+
 - **Cada cuánto el sitio relee sus datos** (`site.refresh_minutes`, también en «Quién entra al sitio»): cada cuántos
   minutos el sitio vuelve a leer la configuración (este repo de operaciones), el buzón de ejecuciones y el perfil del
   equipo. Va de 5 a 120 minutos; si no lo declarás, son 15. No instala versiones: eso es «Cómo se actualiza el sitio»,
-  en Instalación y actualización. Lo que cambia el propio sitio no espera este plazo: se ve en cuanto entra en la rama
+  en El sitio y la instalación. Lo que cambia el propio sitio no espera este plazo: se ve en cuanto entra en la rama
   principal.
-- **Los cambios de quien mantiene el sitio**: si un cambio que propone quien mantiene el sitio entra solo, o queda un pedido para
-  que lo apruebe otra persona. Viene apagada: sin declarar, queda el pedido. La regla de la organización la prende
-  («La política de rama del repo de operaciones», más abajo). Prendida («sí», `site.auto_apply` en
-  `operations.json`), «Proponer» abre el pedido, lo aprueba con la identidad del sitio y lo completa; enseguida el sitio
-  vuelve a leer el repo y la sección dice «Aplicado». Sólo pasa si las políticas de la rama principal quedan cumplidas
-  con ese voto: si piden algo más (otro revisor, un revisor nombrado, un build), el sitio dice qué falta y deja el
-  pedido para aprobar. En GitHub, donde quien abre un pedido no puede aprobarlo, el sitio no vota: lo mergea directo si
-  el repo deja a su identidad saltear la revisión, y si pide la aprobación de otra persona le prende el auto-merge y
-  entra en cuanto alguien lo apruebe; si el repo tampoco deja el auto-merge, queda el pedido. Antes de proponer, al
-  lado del botón, la sección dice qué va a pasar. Queda escrito quién lo hizo: la descripción del pedido nombra a quien
-  lo pidió, y el registro del sitio anota `cambio aplicado: <archivo>, pedido <enlace>`. Cuenta la opción
-  que ya está en el repo: el cambio que la prende queda para aprobar como cualquier otro, y recién después los cambios
-  entran solos. Queda en `operations.json`, en el repo de operaciones.
-- **Cómo se actualiza el sitio**: si el sitio se pone al día solo con la versión nueva del arnés o sólo avisa (`site.update`
-  de `operations.json`). Sin declarar, sólo aviso. «Automático» pide el nocturno de actualización y su permiso: la receta,
-  en «Cómo se mantiene al día».
-- **La dirección del sitio en cada máquina**: la página que abre el comando `/org-site` en la máquina de cada persona
-  del equipo (`site.url`). Tiene que empezar con `https`. Vale sólo desde el perfil del equipo: una máquina no la puede
-  cambiar. Sin dirección, el comando explica cómo cargarla. Queda en `team-profile.json`, en el repo del perfil. Es la
-  única dirección del sitio: la leen las máquinas y también los procesos de la noche (el resumen de la mañana, el ciclo
-  de las fichas). Si sólo está en `operations.json` (donde vivía antes), la sección lo dice y muestra el valor para
-  pasarlo al perfil; mientras tanto la noche sigue leyendo el de `operations.json`, que queda de respaldo.
+
 - **Personas y máquinas**: de quién es cada máquina que manda ejecuciones, y en qué proyectos trabaja cada persona. Una
   máquina nueva aparece en «Por confirmar» con el correo que dice ser; **Confirmar** la pone a nombre de esa persona.
   Queda en `operations.json`, en el repo de operaciones. Lo revisa quien mantiene.
-- **A quién le llegan los avisos y las tareas**: a quién se asigna lo que la noche encuentra (una dependencia vieja,
-  un hallazgo del vigilante). Queda en `operations.json`, en el repo de operaciones. Lo revisa quien mantiene.
-- **El depósito de las ejecuciones**: la llave con que las máquinas suben sus ejecuciones al depósito (el buzón de las
-  máquinas). **Es la única llave que el
-  sitio pide**; las demás credenciales nunca pasan por Configuración. Con **Cargar una llave nueva** elegís dónde está el
-  depósito y pegás la llave: en Cloud Storage, el bucket y el id y el secreto de la clave HMAC; en Azure, la cuenta, el
-  contenedor y la SAS de sólo crear. Cada una lleva su fecha de rotación. **Revisar** mira la forma y muestra cómo queda
-  el archivo, con el secreto tapado. **Probar la llave y proponerla** la prueba contra la nube, con la misma prueba de la
-  subida: listar, leer y borrar tienen que dar «sin permiso». Si la llave puede leer, listar o borrar, la rechaza y dice
-  por qué. Si la nube no contesta, dice «no se pudo probar la llave» y no propone nada. Sólo una llave que únicamente crea
-  abre el pull request al perfil del equipo, en `scripts/metrics/corridas-buzon.json`, con la fecha del cambio. El
-  secreto va en ese archivo y en ningún otro lado: la pantalla, las respuestas, el cuerpo del pull request y los
-  registros del sitio lo muestran tapado, y no se vuelve a ver. Crear la llave en la nube sigue fuera del sitio
-  (`guides/integrations/gcs-mailbox.md`). La prueba no ve si la llave puede crear (lo confirma la primera subida de una
-  máquina) ni, en Azure, si la política guardada deja pisar un archivo que ya está (lo mira
-  `node scripts/metrics/upload-runs.js --check-create-only` desde una máquina). Lo revisa quien mantiene el arnés.
 
 ![Personas y máquinas: una máquina por confirmar y las confirmadas](sitio-de-la-organizacion/capturas/configuracion-confirmar-maquina.png)
 
-### Repos y productos
+- **A quién le llegan los avisos y las tareas**: a quién se asigna lo que la noche encuentra (una dependencia vieja,
+  un hallazgo del vigilante). Queda en `operations.json`, en el repo de operaciones. Lo revisa quien mantiene.
 
-- **Dónde vive cada repo**: dónde están el arnés, el perfil del equipo y el repo de operaciones. Llega a todas las
-  máquinas. Queda en `team-repos.json`, en el repo del perfil. Lo revisa quien mantiene el arnés.
-- **Despliegues de cada producto**: qué paso de cada pipeline es la prueba y cuál es producción, para que Proyectos
-  diga qué versión está afuera. Queda en `operations.json`, en el repo de operaciones. Lo revisa quien conoce los
-  pipelines del producto.
-- **Diferencias aceptadas entre productos**: lo que un producto hace distinto a propósito, con una fecha para volver a
-  mirarlo; la noche no lo cuenta como diferencia. Queda en `scripts/ci/product-parity.json`, en el repo de operaciones.
-  Lo revisa quien mantiene el arnés.
-- **Azure DevOps**: la organización de Azure DevOps del equipo. Llega a cada máquina. Queda en `team-profile.json`, en
-  el repo del perfil. Lo revisa quien mantiene el arnés.
-
-Debajo está **Productos** (los que revisa la noche). **Lo que trae la organización** (las skills, los revisores, las
-guías del alta y los paquetes del repo del perfil, cada uno con su enlace) está en la pestaña Instalación y
-actualización. Los dos son para mirar: se cambian con un pedido en su repo.
-
-**La configuración de cada repo** muestra, por cada repo de producto, lo que dice el `.tycon/advisors.yaml` de su rama
-principal. Los repos son los de la revisión de dependencias y los de `team-repos.json`, sin el público, el del perfil ni
-el de operaciones. Cada repo se lee recién cuando lo abrís. Hoy se edita el **código deprecado** (`deprecated`): las
-carpetas o archivos viejos que el agente no tiene que copiar ni tocar sin motivo. Va fila por fila: ruta, nivel
-(congelado o muerto), motivo y una fecha para revisarlo; arriba, si editar algo deprecado sin una historia avisa o frena.
-«Revisar cambios» valida con el mismo lector que usa el arnés: una fila mal escrita dice qué le falta y no se propone. Una
-fila cuya ruta ya no existe en la rama principal, o cuya fecha pasó, se marca, pero se puede proponer igual. El pedido
-cambia sólo ese bloque del archivo: las otras claves y los comentarios quedan como están. Sin el archivo, el pedido lo
-crea. Lo propone quien mantiene el sitio, con `SITE_PRODUCTS_WRITE_TOKEN` (abajo); sin ese secreto, la sección muestra
-lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano.
-
-![Repos y productos](sitio-de-la-organizacion/capturas/configuracion-repos.png)
-
-### Avisos y la noche
-
-- **Dónde llega el resumen de cada mañana**: el canal del aviso, elegido de una lista (Telegram, Slack, Teams, correo o
-  ninguno); con correo, el remitente y los destinatarios. El chat, la dirección del canal o la contraseña del correo no
-  van acá: son secretos de los procesos de la noche. Queda en `operations.json`, en el repo de operaciones. Lo revisa
-  quien mantiene.
-- **Aviso de espera**: si el aviso corre y cuántos minutos espera una ejecución a una persona antes de avisar. Llega a
-  todas las máquinas. Sin valor, corre, como de fábrica; «Apagado en todas las máquinas» lo apaga, salvo en la máquina
-  que puso `TYCON_WAIT_NOTICE` (la variable gana). Con una coordinadora designada y viva, al primer plazo la espera le
-  llega a ella, en su próximo turno, y al dueño recién al segundo: los minutos desde que empezó la espera (30 de
-  fábrica), si sigue sin resolver. Si la sesión espera a otra sesión (un turno que le pidió a la coordinadora), el dueño
-  se entera a un plazo propio (120 minutos de fábrica). Sin coordinadora, el aviso va al dueño al primer plazo. Queda en
-  `team-repos.json` → `wait_notice`, en el repo del perfil. Lo revisa quien mantiene.
-- **Umbrales: cuándo algo se pinta verde o rojo**: los límites con que el tablero colorea cada número; entre los dos,
-  amarillo. Queda en `scripts/nightly/dashboard/sources.json`, en el repo de operaciones. Lo revisa quien mantiene.
-- **Fichas que muestra el sitio**: una casilla por cada ficha del tablero de la noche que el sitio muestra en Arnés,
-  Proyectos y Ejecuciones. Destildá las que no uses: dejan de armarse y de mostrarse, y Arnés dice cuántas hay ocultas.
-  Queda en `operations.json`, en el repo de operaciones (`site.hidden_cards`). Lo revisa quien mantiene.
-- **Tareas**: a dónde y cómo pide trabajo la noche. Arriba, la **organización** y el **proyecto** adonde van
-  los pedidos de la revisión de las ejecuciones y del vigilante; si falta alguno, la sección dice cuál y que
-  la revisión de las ejecuciones y el vigilante no van a pedir trabajo; las vulnerabilidades sí, al proyecto de cada repo. Después, en un recuadro, el **tipo** (vacío, cada proyecto usa su elemento de backlog) y los
-  **campos fijos**. Abajo, **según la gravedad**, una tabla con una fila por campo y una columna por gravedad (crítica,
-  alta, media y baja); sus valores ganan sobre los fijos si el campo coincide. Los campos fijos y la tabla valen sólo
-  para las vulnerabilidades, y la sección lo dice. Con organización y proyecto, el sitio lee de ese proyecto los tipos,
-  los campos de cada tipo y sus valores permitidos; sin ellos, de los proyectos de los productos: cada campo se ve con su nombre (y su nombre de referencia debajo) y cada
-  valor se elige de un desplegable. Los valores que traen un símbolo adelante, como un círculo de color, se ven sin él y
-  se guardan tal cual los acepta Azure DevOps. Un campo sin valores fijos se escribe. Sin permiso de lectura de work
-  items, o si Azure DevOps no contesta, un aviso dice por qué y todo se escribe con su referencia. La ✕ de un campo lo
-  quita (de las cuatro gravedades, en la tabla) y se puede deshacer hasta guardar. El título, el texto, las etiquetas y la
-  asignación los pone el arnés y no se cambian acá. «Revisar cambios» lo valida con el mismo lector que usa la noche: un
-  campo que el arnés fija, un valor vacío, que empieza con «@» o con un salto de línea, o una gravedad que no es una de
-  las cuatro, se marcan en su campo y no se proponen. Un proyecto que no tiene el tipo elegido usa el suyo, y el resumen
-  de la mañana lo dice. Queda en `operations.json`, en el repo de operaciones (`work_items`). Lo revisa quien mantiene.
-- **Aviso de contexto**: a partir de cuántos tokens una sesión le pide al agente que te recomiende limpiar la
-  conversación (`/clear`) o abrir una sesión nueva, al terminar el paso en curso; vuelve a avisar cada 100 mil más. Avisa,
-  no frena. De 100.000 a 900.000; vacío, 300.000. Una máquina puede poner su propio número con
-  `TYCON_CONTEXT_NOTICE_TOKENS` (la variable gana). Queda en `team-repos.json` → `context_notice`, en el repo del perfil.
-  Lo revisa quien mantiene.
-
-![Pedidos de trabajo](sitio-de-la-organizacion/capturas/configuracion-pedidos.png)
-
-![Avisos y la noche](sitio-de-la-organizacion/capturas/configuracion-avisos.png)
-
-### Cómo trabaja el agente
-
-- **Cómo contesta el agente**: el idioma, el estilo y el largo de las respuestas en todas las máquinas. Queda en
-  `team-profile.json`, en el repo del perfil. Lo revisa quien mantiene.
-- **Qué modelo usa cada trabajo del pipeline**: el nivel de los revisores, del pase adversarial, de los ayudantes y de
-  la sesión, en una tabla por grupo con el valor por defecto de cada trabajo al lado; «el por defecto» deja el que trae
-  la versión instalada. Los niveles son cuatro: económico, equilibrado, potente y máximo (en el archivo, en inglés:
-  `economy`, `balanced`, `strong`, `max`). Cada proveedor los traduce a sus modelos, y al costado de cada selector,
-  en chico, dice a cuál: «Anthropic: sonnet · OpenAI: gpt-5.6-luna · Ollama: el del dev · Cursor: el del dev». Una
-  configuración guardada con los nombres de Claude (sonnet, opus) sigue valiendo: se ve en niveles y el próximo cambio
-  de la sección la guarda en niveles. Con niveles, el perfil tiene que pedir la versión del arnés que los lee; si no, el
-  sitio no deja proponer y dice cuál pedir. Con el tope obligatorio, un trabajo elegido por encima del tope se marca en
-  rojo y el cambio no se puede proponer. Debajo del nivel general de los revisores, cada revisor instalado, agrupado por
-  paquete, con el nivel que usa hoy, de dónde sale (de la primera vuelta, el suyo propio o cambiado por la organización)
-  y su desplegable; «como la primera vuelta» lo deja seguir el nivel general. La lista viene plegada y se abre sola si la
-  organización cambió alguno. Queda en `team-repos.json`, en el repo del perfil. Lo revisa quien mantiene, mirando el
-  costo.
-- **Qué modelo es cada nivel, por proveedor**: debajo de las tablas de trabajos, una tabla por proveedor (Anthropic,
-  OpenAI, Ollama, Cursor) con una fila por nivel (`models.providers.<proveedor>.<nivel>`). Los trabajos siguen eligiendo
-  un nivel; esta tabla dice qué modelo es ese nivel en cada proveedor, y cada máquina usa la de su proveedor
-  (`models.provider` en `~/.tycon/config.json`, o `TYCON_MODEL_PROVIDER`; sin declarar, Codex es OpenAI y lo demás
-  Anthropic). La de Anthropic es fija: cada nivel es su alias. La de OpenAI trae los de hoy. Las de Ollama y Cursor
-  vienen en «el del dev» (`inherit`): sin modelo cargado, cada dev sigue con el suyo. La de Cursor se guarda pero
-  todavía no se aplica. Debajo de cada tabla, la **lista de modelos permitidos** del proveedor (`models.allowed`,
-  separados por coma): con una lista, el sitio no deja proponer un modelo que no esté en ella, y una máquina que igual
-  lo reciba usa el del dev y avisa. Con tablas, permitidos o la fila de la noche, el perfil tiene que pedir la versión
-  del arnés que los lee.
-- **El proceso de la noche**: una fila donde el equipo elige una vez, para toda la noche (los aprendizajes, las
-  propuestas de hallazgos y los temas de la oficina), la **forma**, el **proveedor** y el **modelo** (`models.nightly`):
-
-  | Forma | Anthropic | OpenAI | Ollama |
-  |---|---|---|---|
-  | Suscripción | ✅ (el token de `claude setup-token`) | ⏳ todavía no: falta medir cuánto dura su token | ❌ Ollama Cloud se usa con su llave |
-  | Llave de API | ✅ | ✅ | ✅ (Ollama Cloud) |
-  | Local | ❌ no tiene modelos locales | ❌ sus modelos abiertos se corren con Ollama | ✅ (con su dirección) |
-
-  Las que no existen o todavía no se hacen salen deshabilitadas en el selector, con su motivo, y el sitio no deja
-  proponerlas. La llave es una sola, la variable secreta `NIGHTLY_MODEL_KEY` del pipeline de la noche: con la
-  suscripción de Anthropic, el token que da `claude setup-token`; con una llave de API, esa llave. Local no lleva
-  llave, pero el agente que corre la noche tiene que alcanzar el servidor de Ollama (la dirección, por defecto
-  `http://localhost:11434`). Con Anthropic el modelo es un apodo (haiku, sonnet, opus o fable) y el tope obligatorio
-  deshabilita los que lo pasan; con OpenAI y Ollama se escribe su nombre, con las sugerencias de su tabla y de la lista
-  de permitidos. Con OpenAI conviene un modelo sin razonamiento: en uno que razona, el tope de la respuesta cuenta
-  también lo que razona, y las propuestas cortas de las fichas pueden salir siempre cortadas. La llave se crea en el pipeline y nunca pasa por el perfil. **Antes de elegir la suscripción de
-  Anthropic**, las copias de `instinct-proposals.yml` y `dependency-audit.yml` del repo de operaciones tienen que estar
-  al día: son las que instalan la CLI de `claude`, que sólo esa forma usa. La forma vieja de la fila (proveedor y
-  nivel, con `OLLAMA_API_KEY` o `ANTHROPIC_API_KEY`) sigue andando y se muestra como su equivalente; al guardar la fila
-  queda con la forma nueva, y desde ahí hay que crear `NIGHTLY_MODEL_KEY`. Sin la fila, la noche corre igual, pero no
-  redacta con un modelo: ni los aprendizajes, ni las propuestas de hallazgos, ni los temas de la oficina.
-- **Dónde corren las pruebas completas antes de sumar un cambio** (antes de mergear: de sumarlo a la rama principal): en la máquina o en el servidor, repo por repo, un renglón por repo
-  (✎ abre sus datos). Un repo sin pipeline de pruebas completas dice qué pasa con su regla. Queda en
-  `team-repos.json`, en el repo del perfil. Lo revisa quien mantiene.
-- **Cobertura de las pruebas**: el porcentaje de líneas nuevas cubiertas por debajo del cual el control de pruebas
-  avisa (avisa, no frena). Queda en `team-repos.json`, en el repo del perfil. Lo revisa quien mantiene.
-- **Revisión de la semana**: si corre la revisión que una vez por semana lee juntos los trabajos sumados y propone un control por
-  cada causa que se repite (vacío, prendida), su tope en dólares por ejecución (vacío, 5) y su tope de material en
-  caracteres (vacío, 600.000). Nunca aplica nada: las propuestas las decide una persona. Queda en `team-repos.json`, en
-  el repo del perfil. Lo revisa quien mantiene.
-- **Vueltas de revisores**: cuántas vueltas de revisores tiene una historia antes de cortar, y cuántos rechazos seguidos de su plan
-  antes de que decida el dueño (de 1 a 6; vacío, 3). Al
-  tope, un crítico de seguridad o de datos lo decide una persona y lo demás queda como deuda visible. También se suman
-  reglas a las que cuentan como seguridad o datos. Un repo puede ajustar el tope en su `.tycon/advisors.yaml`. Queda en
-  `team-repos.json` → `review`, en el repo del perfil. Lo revisa quien mantiene.
-- **Tu tecnología**: lo que el arnés ya reconoce, las terminaciones de archivo que tu equipo suma como código, las
-  herramientas de prueba (las de fábrica, las que tu organización cambió o agregó) y tres reglas: el estilo de los
-  nombres de prueba, qué pantallas piden una prueba en el navegador y el idioma de la aplicación. Sin decir nada, el
-  arnés no impone el estilo de ningún equipo. Queda en `team-repos.json` → `stack`, en el repo del perfil. Lo revisa quien
-  mantiene. Una herramienta que no está en la lista se pide con «Pedíselo a tu agente» (abajo, §Tu tecnología).
 - **Quién autoriza saltarse un control**: si la organización trabaja con una sesión coordinadora que le pasa el ok de un dev
   a la sesión que implementa, para eximir un crítico de los revisores o firmar un criterio que no se puede probar en
   vivo. La pregunta es «¿Quién pasa la autorización para saltarse un control grave?»: «Cada programador (de fábrica)»
@@ -967,108 +836,74 @@ lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano
     dueño lo aprueba con un click, o en su terminal (ver `guides/owner-signatures.md`, «Aprobar en nombre del dueño»). Se la reconoce por su
     conversación, sigue valiendo si se reinicia, y hay que repetirla tras un chat nuevo o un `/clear`. Si nadie la
     designó, nadie confirmó la designación, o la sesión está cerrada, no hay coordinadora: todo le llega al dev.
-- **Prueba a mano de cada punto**: si, además de lo que prueba el arnés, una persona tiene que marcar cada criterio de
-  la guía del tester antes de cerrar la historia. «No» (de fábrica): la guía dice qué probó el arnés. «Sí»: el cierre
-  frena hasta que una persona marque cada criterio contestando en el chat de su sesión, nombrándolo; el arnés le muestra
-  antes qué va a marcar, y el agente no puede marcarlo ni lo marca un reenvío. Vale sólo desde acá, nunca desde una
-  máquina. Queda en `team-profile.json` → `qa.manual_check`, en el repo del perfil.
-- **Frenos y medidores**: qué frenos y medidores corren en todas las máquinas. Los **frenos** paran un comando antes de
-  que corra: el de pruebas sin acotar, el de dos sesiones en la misma carpeta y el de un pedido a la vez por repo. Desde
-  acá sólo se encienden: «Como viene de fábrica» o «Encendido en todas las máquinas»; escrito a mano, vale «on» en
-  cualquier mayúscula o `true`. Apagar un freno no se hace desde el perfil: es de cada máquina, con su variable (por
-  ejemplo, `TYCON_SESSION_GUARD=0`), y un «off» escrito a mano en el perfil se ignora, el lector lo nombra y el sitio no
-  lo propone. El freno de comandos peligrosos y el de pedidos a main sin completarse solos no están acá: vienen siempre
-  encendidos y se apagan sólo en cada máquina. Los **medidores** (el del largo de las respuestas y el de esperas largas)
-  no frenan nada: se encienden o se apagan. En los dos casos, la máquina que puso la variable sigue con lo suyo. Sin
-  valor, cada uno como viene de fábrica. Ojo con otro valor escrito a mano (un número, un texto que no es ninguno de
-  éstos): el lector no lo entiende y da por rota la configuración entera de cada máquina, no sólo este interruptor; el
-  sitio no deja proponerlo. Queda en `team-profile.json` → `switches`, en el repo del perfil.
-- **Las sesiones de cada máquina**: cuando una sesión coordina a las demás, cuántas pueden estar trabajando al
-  mismo tiempo en una máquina (de 1 a 20; sin valor, 3) antes de que la próxima espere su turno, y con qué nombres se
-  abren las nuevas: como hoy (los pone quien abre), un tema de fábrica (animales, ríos, colores o árboles) o una
-  **Lista propia**, con un ejemplo de los nombres que salen. La lista propia se escribe acá, un nombre por renglón:
-  letras sin acento, números, guion y guion bajo, hasta 40 caracteres y 200 nombres, sin repetidos; los renglones vacíos
-  no cuentan. La revisa el mismo lector de la máquina antes de proponerla. Cada máquina puede cambiar las dos cosas para
-  sí, y su lista gana sobre la del perfil. La carpeta donde quedan las firmas del dueño es de cada máquina y no se pone acá.
-  Queda en `team-profile.json` → `coordination.max_working` y `coordination.session_names`; la receta entera está en
-  `guides/coordination.md`.
-- **Los topes del camino corto**: cuántos archivos de implementación puede cambiar un arreglo rápido sin historia. Dos
-  campos: lo que se abre sin una persona, la coordinadora por delegación o una pestaña sin permisos (de 1 a 6; sin valor,
-  5), y hasta dónde alcanza la firma común (de 1 a 12; sin valor, 8): más pide el click aparte de la persona. Subir el
-  primero deja más archivos sin revisores ni pase adversarial cuando el riesgo es normal; subir el segundo saca el click
-  aparte en arreglos más grandes. Lo sensible, el riesgo alto y el aviso a la persona no cambian, y el primero no puede
-  pasar del segundo. Un campo vacío saca la clave del perfil. **Esta sección nunca se aplica sola**, aunque la
-  organización tenga prendida «Los cambios de quien mantiene el sitio»: abre el pedido y lo aprueba una persona que no sea quien lo
-  propone. Si la rama principal del repo del perfil no exige un revisor así, «Proponer» queda apagado y dice por qué.
-  Ni la máquina ni una variable cambian los topes. Queda en `team-profile.json` → `short_path.coordinator_max_files` y
-  `short_path.max_files`; quién firma qué, en `guides/owner-signatures.md`.
-- **La oficina de /office**: cuántos minutos sin novedades tiene que pasar una sesión que trabaja para que la oficina diga
-  «sin novedades desde las HH:MM» (de 1 a 1440; sin valor, 15). Lo mide la página con su propio reloj, sin preguntarle
-  nada a la máquina; una sesión en un paso largo sigue viva y sólo se marca callada. Queda en `team-profile.json` →
-  `office.quiet_minutes`.
-- **Lo que la máquina limpia sola**: tres números. Cuántas horas sin uso pasan antes de borrar una carpeta de trabajo
-  ya mergeada (de 0 a 720; sin valor, 4). Cuántos días sin tocar pasan antes de borrar la carpeta temporal de una sesión
-  que ya no vive (de 1 a 365; sin valor, 2). Con cuánto disco libre, en porcentaje, avisa el arranque (de 1 a 99; sin
-  valor, 15). Nunca se borra algo con trabajo sin guardar, y el aviso de disco sólo muestra los comandos de limpieza.
-  Una máquina puede pisar los tres en su configuración. Queda en `team-profile.json` → `maintenance`.
-- **Integraciones**: qué servicios usa cada máquina (el reloj de horas, la memoria, el buzón, la noche, el índice de
-  código de CodeGraph); una máquina puede apagar una para ella sola. Con CodeGraph prendido, el instalador se lo instala
-  a cada dev y el arnés avisa si una máquina no lo tiene. Queda en `team-profile.json`, en el repo del perfil. Lo
-  revisa quien mantiene. El renglón **«Avisos»** elige por dónde avisa el arnés (la ejecución que espera a una persona,
-  el resumen de la mañana, el vigilante): uno o más de Telegram, Slack, Teams y correo, o ninguno; sin declarar,
-  Telegram, como hasta ahora. Con el correo, el servidor y su puerto. Nunca pide una credencial: los avisos de la sesión
-  de cada dev usan las suyas (`harness.js config set notify.<clave>`, en su máquina; Telegram, el bot de la máquina) y
-  los de la noche, las variables secretas del servidor (`pipelines/operations/README.md`). Guardar los canales sube
-  también `requires.harness` del perfil a la primera versión que los lee, con la regla de «Cuando un dato nuevo necesita
-  una versión más nueva del arnés», arriba.
-  Los renglones de la **plataforma** eligen dónde va cada cosa (`integrations.platform`): la del equipo, la de los
-  pedidos de trabajo y la de la cola. Cada uno ofrece sólo las plataformas que lo pueden atender, por las operaciones
-  que declara su conector: la del equipo abre pedidos de cambio, la de los pedidos de trabajo los crea y la de la cola
-  la lee. Una plataforma que sólo lleva las tarjetas se ofrece **sólo en los pedidos de trabajo**, mientras el código
-  sigue en otra; elegirla ahí escribe `integrations.platform.workItems` con su nombre, y su token es de cada persona,
-  en su máquina. Qué conectores hay y qué hace cada uno: `guides/integrations/platform-connectors.md`.
-- **Conversaciones de las ejecuciones**: si el sitio baja también lo que se habló en cada ejecución; con eso, el detalle de
-  Ejecuciones muestra los archivos que tocó. Queda en `operations.json`, en el repo de operaciones. Lo revisa quien
-  mantiene.
-- **Estimaciones**: la unidad en que estima la organización (horas, días o puntos), las horas de un día de trabajo (de
-  1 a 24; vacío, 8) y las horas que vale un punto (vacío: sin tasa, y con puntos el error no se calcula). Abajo dice la
-  unidad que leen hoy las máquinas. Cambiar la unidad no reescribe lo ya estimado. La estimación vigente de cada
-  historia llega también a su pedido de trabajo, en Azure DevOps, GitHub o GitLab. Queda en `team-repos.json` →
-  `estimates`, en el repo del perfil; el perfil tiene que pedir una versión del arnés que lea la clave. Lo revisa quien
-  mantiene.
-- **Pase adversarial**: cuándo corre el pase que ejecuta el código de una historia para buscarle defectos. Automático
-  (de fábrica): según el riesgo, y siempre que la historia toca un freno del repo, seguridad o datos. Siempre: en todas
-  las historias. No hay opción para apagarlo: saltearlo lo firma el dueño en cada historia. Un repo que pide automático en
-  su `.tycon/advisors.yaml` (`deep_review: auto`) gana sobre «siempre». Queda en `team-repos.json` → `deep_review`, en el
-  repo del perfil. Lo revisa quien mantiene.
-- **Revisión del plan** y **Con qué corre la revisión**, y las opciones nuevas de **Pase adversarial** y de **Vueltas de
-  revisores**: las revisiones automáticas, del plan y del código. Cuándo corre cada una, quién la aprueba, con qué
-  revisor y cuándo el dueño cuenta como ausente; la guía entera es `guides/automatic-reviews.md`. Quedan en
-  `team-repos.json` → `plan_review`, `review_runner`, `deep_review` y `review`, en el repo del perfil; un valor malo cae
-  al de fábrica sólo en su clave. Lo revisa quien mantiene. Las opciones:
 
-| Opción | Qué hace | Clave | Valores | De fábrica | Cuándo cambiarla |
-|---|---|---|---|---|---|
-| O1 | Revisión del plan en historias delicadas | `plan_review.delicate` | `always` · `ask` | `always` | `ask` si preferís decidir cada vez, aun en lo delicado |
-| O2 | Revisión del plan en historias de rutina | `plan_review.routine` | `always` · `ask` · `never` | `ask` | `always` para no preguntar nunca; `never` si tu equipo no la quiere |
-| O3 | Revisión del plan de rutina con el dueño ausente | `plan_review.routine_owner_away` | `review` · `wait` · `skip` | `review` | `wait` si preferís que espere; `skip` para seguir sin revisión |
-| O4 | Quién aprueba un plan de rutina revisado sin defectos: la revisión (con o sin coordinadora) o una persona | `plan_review.routine_approval` | `review` · `person` | `review` | `person` si querés firmar vos todos los planes (el nombre viejo, `plan_review.coordinator_approves: false`, vale lo mismo) |
-| O5 | Un plan rechazado le llega al dueño enseguida | `plan_review.rejected_reaches_owner` | `true` · `false` | `false` | `true` si querés ver cada rechazo, no sólo al llegar al tope |
-| O6 | Revisión del código en historias delicadas | `deep_review.delicate` | `always` · `ask` | `always` | `ask` si preferís decidir cada vez |
-| O7 | Hasta cuántos archivos de código un cambio es chico | `deep_review.small_max_files` | entero de 1 a 50 | `6` | más alto si tus historias tocan muchos archivos chicos |
-| O8 | Revisión del código, rutina y chica, con el dueño presente | `deep_review.small_routine_day` | `ask` · `run` · `skip` | `ask` | `run` para correrla siempre; `skip` para lo de antes |
-| O9 | Revisión del código, rutina y chica, con el dueño ausente | `deep_review.small_routine_owner_away` | `run` · `skip` · `wait` | `run` | `wait` si preferís que espere al dueño |
-| O10 | Revisión del código, rutina y grande | `deep_review.large_routine` | `run` · `ask` | `run` | `ask` si preferís decidir cada vez |
-| O11 | El revisor | `review_runner.order[0]` | `claude` · `codex` · `cursor` · `claude-ollama` · `custom` | `claude` | si tu equipo trabaja con otra herramienta |
-| O12 | El orden de respaldo de los revisores | `review_runner.order` | lista sin repetidos de esos valores | `["claude"]` | para tener un respaldo cuando uno llega a su tope de uso |
-| O13 | Minutos sin respuesta para contar al dueño como ausente | `plan_review.owner_away_minutes` | entero de 5 a 240 | `20` | más si el dueño suele contestar tarde |
-| O14 | El comando del revisor propio (sólo con `custom`) | `review_runner.custom_command` | texto | — | con un revisor que no es de los de fábrica |
-| O15 | El tope de vueltas, el mismo para el plan y el código | `review.max_rounds` | entero de 1 a 6 | `3` | menos para cortar antes; más si tus historias son largas |
-| O16 | Cuántos verificadores | `review_runner.verifiers` | `per_lens` · `per_finding` | `per_lens` | `per_finding` para medir uno por hallazgo |
-| O17 | Desde qué gravedad un hallazgo confirmado frena | `review.blocking_severity` | `bug` · `robustness` · `all` | `bug` | `robustness` o `all` para frenar también por lo demás |
-| O18 | Qué lentes corre la revisión del plan | `plan_review.lenses` | lista de `suposicion-falsa` · `ac-sin-cubrir` · `prueba-que-falta` · `riesgo-sin-defensa` | `["suposicion-falsa"]` | sumar lentes para una revisión más amplia, a cambio de más agentes |
+- **Los cambios de quien mantiene el sitio**: si un cambio que propone quien mantiene el sitio entra solo, o queda un pedido para
+  que lo apruebe otra persona. Viene apagada: sin declarar, queda el pedido. La regla de la organización la prende
+  («La política de rama del repo de operaciones», más abajo). Prendida («sí», `site.auto_apply` en
+  `operations.json`), «Proponer» abre el pedido, lo aprueba con la identidad del sitio y lo completa; enseguida el sitio
+  vuelve a leer el repo y la sección dice «Aplicado». Sólo pasa si las políticas de la rama principal quedan cumplidas
+  con ese voto: si piden algo más (otro revisor, un revisor nombrado, un build), el sitio dice qué falta y deja el
+  pedido para aprobar. En GitHub, donde quien abre un pedido no puede aprobarlo, el sitio no vota: lo mergea directo si
+  el repo deja a su identidad saltear la revisión, y si pide la aprobación de otra persona le prende el auto-merge y
+  entra en cuanto alguien lo apruebe; si el repo tampoco deja el auto-merge, queda el pedido. Antes de proponer, al
+  lado del botón, la sección dice qué va a pasar. Queda escrito quién lo hizo: la descripción del pedido nombra a quien
+  lo pidió, y el registro del sitio anota `cambio aplicado: <archivo>, pedido <enlace>`. Cuenta la opción
+  que ya está en el repo: el cambio que la prende queda para aprobar como cualquier otro, y recién después los cambios
+  entran solos. Queda en `operations.json`, en el repo de operaciones.
 
-![Cómo trabaja el agente](sitio-de-la-organizacion/capturas/configuracion-claude.png)
+### Repos
+
+- **Dónde vive cada repo**: dónde están el arnés, el perfil del equipo y el repo de operaciones. Llega a todas las
+  máquinas. Queda en `team-repos.json`, en el repo del perfil. Lo revisa quien mantiene el arnés.
+
+- **Despliegues de cada producto**: qué paso de cada pipeline es la prueba y cuál es producción, para que Proyectos
+  diga qué versión está afuera. Queda en `operations.json`, en el repo de operaciones. Lo revisa quien conoce los
+  pipelines del producto.
+
+- **Diferencias aceptadas entre productos**: lo que un producto hace distinto a propósito, con una fecha para volver a
+  mirarlo; la noche no lo cuenta como diferencia. Queda en `scripts/ci/product-parity.json`, en el repo de operaciones.
+  Lo revisa quien mantiene el arnés.
+
+- **Tu tecnología**: lo que el arnés ya reconoce, las terminaciones de archivo que tu equipo suma como código, las
+  herramientas de prueba (las de fábrica, las que tu organización cambió o agregó) y tres reglas: el estilo de los
+  nombres de prueba, qué pantallas piden una prueba en el navegador y el idioma de la aplicación. Sin decir nada, el
+  arnés no impone el estilo de ningún equipo. Queda en `team-repos.json` → `stack`, en el repo del perfil. Lo revisa quien
+  mantiene. Una herramienta que no está en la lista se pide con «Pedíselo a tu agente» (abajo, §Tu tecnología).
+
+- **Tareas**: a dónde y cómo pide trabajo la noche. Arriba, la **organización** y el **proyecto** adonde van
+  los pedidos de la revisión de las ejecuciones y del vigilante; si falta alguno, la sección dice cuál y que
+  la revisión de las ejecuciones y el vigilante no van a pedir trabajo; las vulnerabilidades sí, al proyecto de cada repo. Después, en un recuadro, el **tipo** (vacío, cada proyecto usa su elemento de backlog) y los
+  **campos fijos**. Abajo, **según la gravedad**, una tabla con una fila por campo y una columna por gravedad (crítica,
+  alta, media y baja); sus valores ganan sobre los fijos si el campo coincide. Los campos fijos y la tabla valen sólo
+  para las vulnerabilidades, y la sección lo dice. Con organización y proyecto, el sitio lee de ese proyecto los tipos,
+  los campos de cada tipo y sus valores permitidos; sin ellos, de los proyectos de los productos: cada campo se ve con su nombre (y su nombre de referencia debajo) y cada
+  valor se elige de un desplegable. Los valores que traen un símbolo adelante, como un círculo de color, se ven sin él y
+  se guardan tal cual los acepta Azure DevOps. Un campo sin valores fijos se escribe. Sin permiso de lectura de work
+  items, o si Azure DevOps no contesta, un aviso dice por qué y todo se escribe con su referencia. La ✕ de un campo lo
+  quita (de las cuatro gravedades, en la tabla) y se puede deshacer hasta guardar. El título, el texto, las etiquetas y la
+  asignación los pone el arnés y no se cambian acá. «Revisar cambios» lo valida con el mismo lector que usa la noche: un
+  campo que el arnés fija, un valor vacío, que empieza con «@» o con un salto de línea, o una gravedad que no es una de
+  las cuatro, se marcan en su campo y no se proponen. Un proyecto que no tiene el tipo elegido usa el suyo, y el resumen
+  de la mañana lo dice. Queda en `operations.json`, en el repo de operaciones (`work_items`). Lo revisa quien mantiene.
+
+![Pedidos de trabajo](sitio-de-la-organizacion/capturas/configuracion-pedidos.png)
+
+Debajo está **Productos** (los que revisa la noche). **Lo que trae la organización** (las skills, los revisores, las
+guías del alta y los paquetes del repo del perfil, cada uno con su enlace) está en la pestaña El sitio y la
+instalación. Los dos son para mirar: se cambian con un pedido en su repo.
+
+**La configuración de cada repo** muestra, por cada repo de producto, lo que dice el `.tycon/advisors.yaml` de su rama
+principal. Los repos son los de la revisión de dependencias y los de `team-repos.json`, sin el público, el del perfil ni
+el de operaciones. Cada repo se lee recién cuando lo abrís. Hoy se edita el **código deprecado** (`deprecated`): las
+carpetas o archivos viejos que el agente no tiene que copiar ni tocar sin motivo. Va fila por fila: ruta, nivel
+(congelado o muerto), motivo y una fecha para revisarlo; arriba, si editar algo deprecado sin una historia avisa o frena.
+«Revisar cambios» valida con el mismo lector que usa el arnés: una fila mal escrita dice qué le falta y no se propone. Una
+fila cuya ruta ya no existe en la rama principal, o cuya fecha pasó, se marca, pero se puede proponer igual. El pedido
+cambia sólo ese bloque del archivo: las otras claves y los comentarios quedan como están. Sin el archivo, el pedido lo
+crea. Lo propone quien mantiene el sitio, con `SITE_PRODUCTS_WRITE_TOKEN` (abajo); sin ese secreto, la sección muestra
+lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano.
+
+![Repos](sitio-de-la-organizacion/capturas/configuracion-repos.png)
 
 ### Tu tecnología
 
@@ -1168,16 +1003,210 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
   la suite y sale **8, «entorno sin preparar»**: ni verde ni rojo. Lo que la preparación dejó a medias se desarma igual.
 - **Para apagarlo** en una máquina o en una CI que prepara el entorno por su cuenta: `TYCON_TEST_ENV=off`.
 
-### Instalación y actualización
+### Modelos y topes
 
-- **Cómo se actualizan las computadoras del equipo**: qué versión toma cada máquina y cómo se aplica. «Automática, sólo
-  avisa»: cada máquina se actualiza sola al arrancar y le avisa al dev, que no la puede saltear. «Pregunta a cada dev»
-  (la de fábrica): la máquina avisa que hay una versión nueva y cada dev decide cuándo instalarla, con
-  `npx @tyconsa/harness@latest`. Queda en `team-profile.json`, en el repo del perfil. Lo revisa quien mantiene.
-- **Perfil de instalación**: cuánto instala el arnés en cada máquina (mínimo o completo), con la lista de lo que trae
-  cada uno. Queda en `team-profile.json`, en el repo del perfil. Lo revisa quien mantiene.
-- **Paquetes de la organización**: qué paquetes del arnés (los revisores y las guías de un producto o de un cliente)
-  se activan en todas las máquinas. Queda en `team-profile.json`, en el repo del perfil. Lo revisa quien mantiene.
+- **Cómo contesta el agente**: el idioma, el estilo y el largo de las respuestas en todas las máquinas. Queda en
+  `team-profile.json`, en el repo del perfil. Lo revisa quien mantiene.
+
+- **Qué modelo usa cada trabajo del pipeline**: el nivel de los revisores, del pase adversarial, de los ayudantes y de
+  la sesión, en una tabla por grupo con el valor por defecto de cada trabajo al lado; «el por defecto» deja el que trae
+  la versión instalada. Los niveles son cuatro: económico, equilibrado, potente y máximo (en el archivo, en inglés:
+  `economy`, `balanced`, `strong`, `max`). Cada proveedor los traduce a sus modelos, y al costado de cada selector,
+  en chico, dice a cuál: «Anthropic: sonnet · OpenAI: gpt-5.6-luna · Ollama: el del dev · Cursor: el del dev». Una
+  configuración guardada con los nombres de Claude (sonnet, opus) sigue valiendo: se ve en niveles y el próximo cambio
+  de la sección la guarda en niveles. Con niveles, el perfil tiene que pedir la versión del arnés que los lee; si no, el
+  sitio no deja proponer y dice cuál pedir. Con el tope obligatorio, un trabajo elegido por encima del tope se marca en
+  rojo y el cambio no se puede proponer. Debajo del nivel general de los revisores, cada revisor instalado, agrupado por
+  paquete, con el nivel que usa hoy, de dónde sale (de la primera vuelta, el suyo propio o cambiado por la organización)
+  y su desplegable; «como la primera vuelta» lo deja seguir el nivel general. La lista viene plegada y se abre sola si la
+  organización cambió alguno. Queda en `team-repos.json`, en el repo del perfil. Lo revisa quien mantiene, mirando el
+  costo.
+
+- **Qué modelo es cada nivel, por proveedor**: debajo de las tablas de trabajos, una tabla por proveedor (Anthropic,
+  OpenAI, Ollama, Cursor) con una fila por nivel (`models.providers.<proveedor>.<nivel>`). Los trabajos siguen eligiendo
+  un nivel; esta tabla dice qué modelo es ese nivel en cada proveedor, y cada máquina usa la de su proveedor
+  (`models.provider` en `~/.tycon/config.json`, o `TYCON_MODEL_PROVIDER`; sin declarar, Codex es OpenAI y lo demás
+  Anthropic). La de Anthropic es fija: cada nivel es su alias. La de OpenAI trae los de hoy. Las de Ollama y Cursor
+  vienen en «el del dev» (`inherit`): sin modelo cargado, cada dev sigue con el suyo. La de Cursor se guarda pero
+  todavía no se aplica. Debajo de cada tabla, la **lista de modelos permitidos** del proveedor (`models.allowed`,
+  separados por coma): con una lista, el sitio no deja proponer un modelo que no esté en ella, y una máquina que igual
+  lo reciba usa el del dev y avisa. Con tablas, permitidos o la fila de la noche, el perfil tiene que pedir la versión
+  del arnés que los lee.
+
+- **El proceso de la noche**: una fila donde el equipo elige una vez, para toda la noche (los aprendizajes, las
+  propuestas de hallazgos y los temas de la oficina), la **forma**, el **proveedor** y el **modelo** (`models.nightly`):
+
+  | Forma | Anthropic | OpenAI | Ollama |
+  |---|---|---|---|
+  | Suscripción | ✅ (el token de `claude setup-token`) | ⏳ todavía no: falta medir cuánto dura su token | ❌ Ollama Cloud se usa con su llave |
+  | Llave de API | ✅ | ✅ | ✅ (Ollama Cloud) |
+  | Local | ❌ no tiene modelos locales | ❌ sus modelos abiertos se corren con Ollama | ✅ (con su dirección) |
+
+  Las que no existen o todavía no se hacen salen deshabilitadas en el selector, con su motivo, y el sitio no deja
+  proponerlas. La llave es una sola, la variable secreta `NIGHTLY_MODEL_KEY` del pipeline de la noche: con la
+  suscripción de Anthropic, el token que da `claude setup-token`; con una llave de API, esa llave. Local no lleva
+  llave, pero el agente que corre la noche tiene que alcanzar el servidor de Ollama (la dirección, por defecto
+  `http://localhost:11434`). Con Anthropic el modelo es un apodo (haiku, sonnet, opus o fable) y el tope obligatorio
+  deshabilita los que lo pasan; con OpenAI y Ollama se escribe su nombre, con las sugerencias de su tabla y de la lista
+  de permitidos. Con OpenAI conviene un modelo sin razonamiento: en uno que razona, el tope de la respuesta cuenta
+  también lo que razona, y las propuestas cortas de las fichas pueden salir siempre cortadas. La llave se crea en el pipeline y nunca pasa por el perfil. **Antes de elegir la suscripción de
+  Anthropic**, las copias de `instinct-proposals.yml` y `dependency-audit.yml` del repo de operaciones tienen que estar
+  al día: son las que instalan la CLI de `claude`, que sólo esa forma usa. La forma vieja de la fila (proveedor y
+  nivel, con `OLLAMA_API_KEY` o `ANTHROPIC_API_KEY`) sigue andando y se muestra como su equivalente; al guardar la fila
+  queda con la forma nueva, y desde ahí hay que crear `NIGHTLY_MODEL_KEY`. Sin la fila, la noche corre igual, pero no
+  redacta con un modelo: ni los aprendizajes, ni las propuestas de hallazgos, ni los temas de la oficina.
+
+- **Estimaciones**: la unidad en que estima la organización (horas, días o puntos), las horas de un día de trabajo (de
+  1 a 24; vacío, 8) y las horas que vale un punto (vacío: sin tasa, y con puntos el error no se calcula). Abajo dice la
+  unidad que leen hoy las máquinas. Cambiar la unidad no reescribe lo ya estimado. La estimación vigente de cada
+  historia llega también a su pedido de trabajo, en Azure DevOps, GitHub o GitLab. Queda en `team-repos.json` →
+  `estimates`, en el repo del perfil; el perfil tiene que pedir una versión del arnés que lea la clave. Lo revisa quien
+  mantiene.
+
+- **Los topes del camino corto**: cuántos archivos de implementación puede cambiar un arreglo rápido sin historia. Dos
+  campos: lo que se abre sin una persona, la coordinadora por delegación o una pestaña sin permisos (de 1 a 6; sin valor,
+  5), y hasta dónde alcanza la firma común (de 1 a 12; sin valor, 8): más pide el click aparte de la persona. Subir el
+  primero deja más archivos sin revisores ni pase adversarial cuando el riesgo es normal; subir el segundo saca el click
+  aparte en arreglos más grandes. Lo sensible, el riesgo alto y el aviso a la persona no cambian, y el primero no puede
+  pasar del segundo. Un campo vacío saca la clave del perfil. **Esta sección nunca se aplica sola**, aunque la
+  organización tenga prendida «Los cambios de quien mantiene el sitio»: abre el pedido y lo aprueba una persona que no sea quien lo
+  propone. Si la rama principal del repo del perfil no exige un revisor así, «Proponer» queda apagado y dice por qué.
+  Ni la máquina ni una variable cambian los topes. Queda en `team-profile.json` → `short_path.coordinator_max_files` y
+  `short_path.max_files`; quién firma qué, en `guides/owner-signatures.md`.
+
+- **Las sesiones de cada máquina**: cuando una sesión coordina a las demás, cuántas pueden estar trabajando al
+  mismo tiempo en una máquina (de 1 a 20; sin valor, 3) antes de que la próxima espere su turno, y con qué nombres se
+  abren las nuevas: como hoy (los pone quien abre), un tema de fábrica (animales, ríos, colores o árboles) o una
+  **Lista propia**, con un ejemplo de los nombres que salen. La lista propia se escribe acá, un nombre por renglón:
+  letras sin acento, números, guion y guion bajo, hasta 40 caracteres y 200 nombres, sin repetidos; los renglones vacíos
+  no cuentan. La revisa el mismo lector de la máquina antes de proponerla. Cada máquina puede cambiar las dos cosas para
+  sí, y su lista gana sobre la del perfil. La carpeta donde quedan las firmas del dueño es de cada máquina y no se pone acá.
+  Queda en `team-profile.json` → `coordination.max_working` y `coordination.session_names`; la receta entera está en
+  `guides/coordination.md`.
+
+- **La oficina de /office**: cuántos minutos sin novedades tiene que pasar una sesión que trabaja para que la oficina diga
+  «sin novedades desde las HH:MM» (de 1 a 1440; sin valor, 15). Lo mide la página con su propio reloj, sin preguntarle
+  nada a la máquina; una sesión en un paso largo sigue viva y sólo se marca callada. Queda en `team-profile.json` →
+  `office.quiet_minutes`.
+
+- **Lo asignado en vivo**: si la máquina de cada dev lee lo que su persona tiene asignado con su propio token y lo manda
+  al sitio (`on` u `off`; sin valor, `on`), y cada cuántos minutos (de 1 a 1440; sin valor, 5). Con `off`, el Inicio
+  muestra lo de la noche, como antes, y una máquina no lo puede prender. Una máquina lo apaga sola con
+  `TYCON_ASSIGNED_LIVE=0`. Queda en `team-profile.json` → `assigned.live` y `assigned.every_minutes`.
+
+- **Lo que la máquina limpia sola**: tres números. Cuántas horas sin uso pasan antes de borrar una carpeta de trabajo
+  ya mergeada (de 0 a 720; sin valor, 4). Cuántos días sin tocar pasan antes de borrar la carpeta temporal de una sesión
+  que ya no vive (de 1 a 365; sin valor, 2). Con cuánto disco libre, en porcentaje, avisa el arranque (de 1 a 99; sin
+  valor, 15). Nunca se borra algo con trabajo sin guardar, y el aviso de disco sólo muestra los comandos de limpieza.
+  Una máquina puede pisar los tres en su configuración. Queda en `team-profile.json` → `maintenance`.
+
+- **Umbrales: cuándo algo se pinta verde o rojo**: los límites con que el tablero colorea cada número; entre los dos,
+  amarillo. Queda en `scripts/nightly/dashboard/sources.json`, en el repo de operaciones. Lo revisa quien mantiene.
+
+![Modelos y topes](sitio-de-la-organizacion/capturas/configuracion-claude.png)
+
+### Reglas de merge
+
+- **El pipeline**: si una ejecución ofrece cortar la sesión en «Aprobar el plan» y en «Hallazgos», los dos pasos que
+  esperan a una persona. Con el corte, la espera no arrastra la conversación a cada turno: la sesión nueva arranca con
+  un aviso que dice qué ejecución retomar. Nunca se ofrece con un revisor, el pase adversarial o la revisión del plan en
+  vuelo. Sin valor, `off`: la ejecución sigue en la misma sesión. Una máquina lo pisa con `TYCON_PIPELINE_CUT`. Queda en
+  `team-profile.json` → `pipeline.cut_session`. Y si la ejecución escribe su comentario vivo (los pasos y cada criterio)
+  en el pedido de cambio y en la tarjeta de la historia, uno solo que se edita en el lugar. Sin valor, `on`; con `off`
+  no comenta en ninguna máquina de la organización. Una sesión lo apaga para ella con `TYCON_STATUS_COMMENT=0`. Queda en
+  `team-profile.json` → `pipeline.status_comment`.
+
+- **Dónde corren las pruebas completas antes de sumar un cambio** (antes de mergear: de sumarlo a la rama principal): en la máquina o en el servidor, repo por repo, un renglón por repo
+  (✎ abre sus datos). Un repo sin pipeline de pruebas completas dice qué pasa con su regla. Queda en
+  `team-repos.json`, en el repo del perfil. Lo revisa quien mantiene.
+
+- **Cobertura de las pruebas**: el porcentaje de líneas nuevas cubiertas por debajo del cual el control de pruebas
+  avisa (avisa, no frena). Queda en `team-repos.json`, en el repo del perfil. Lo revisa quien mantiene.
+
+- **Vueltas de revisores**: cuántas vueltas de revisores tiene una historia antes de cortar, y cuántos rechazos seguidos de su plan
+  antes de que decida el dueño (de 1 a 6; vacío, 3). Al
+  tope, un crítico de seguridad o de datos lo decide una persona y lo demás queda como deuda visible. También se suman
+  reglas a las que cuentan como seguridad o datos. Un repo puede ajustar el tope en su `.tycon/advisors.yaml`. Queda en
+  `team-repos.json` → `review`, en el repo del perfil. Lo revisa quien mantiene.
+
+- **Revisión de la semana**: si corre la revisión que una vez por semana lee juntos los trabajos sumados y propone un control por
+  cada causa que se repite (vacío, prendida), su tope en dólares por ejecución (vacío, 5) y su tope de material en
+  caracteres (vacío, 600.000). Nunca aplica nada: las propuestas las decide una persona. Queda en `team-repos.json`, en
+  el repo del perfil. Lo revisa quien mantiene.
+
+- **Prueba a mano de cada punto**: si, además de lo que prueba el arnés, una persona tiene que marcar cada criterio de
+  la guía del tester antes de cerrar la historia. «No» (de fábrica): la guía dice qué probó el arnés. «Sí»: el cierre
+  frena hasta que una persona marque cada criterio contestando en el chat de su sesión, nombrándolo; el arnés le muestra
+  antes qué va a marcar, y el agente no puede marcarlo ni lo marca un reenvío. Vale sólo desde acá, nunca desde una
+  máquina. Queda en `team-profile.json` → `qa.manual_check`, en el repo del perfil.
+
+- **Frenos y medidores**: qué frenos y medidores corren en todas las máquinas. Los **frenos** paran un comando antes de
+  que corra: el de pruebas sin acotar, el de dos sesiones en la misma carpeta y el de un pedido a la vez por repo. Desde
+  acá sólo se encienden: «Como viene de fábrica» o «Encendido en todas las máquinas»; escrito a mano, vale «on» en
+  cualquier mayúscula o `true`. Apagar un freno no se hace desde el perfil: es de cada máquina, con su variable (por
+  ejemplo, `TYCON_SESSION_GUARD=0`), y un «off» escrito a mano en el perfil se ignora, el lector lo nombra y el sitio no
+  lo propone. El freno de comandos peligrosos y el de pedidos a main sin completarse solos no están acá: vienen siempre
+  encendidos y se apagan sólo en cada máquina. Los **medidores** (el del largo de las respuestas y el de esperas largas)
+  no frenan nada: se encienden o se apagan. En los dos casos, la máquina que puso la variable sigue con lo suyo. Sin
+  valor, cada uno como viene de fábrica. Ojo con otro valor escrito a mano (un número, un texto que no es ninguno de
+  éstos): el lector no lo entiende y da por rota la configuración entera de cada máquina, no sólo este interruptor; el
+  sitio no deja proponerlo. Queda en `team-profile.json` → `switches`, en el repo del perfil.
+
+- **Pase adversarial**: cuándo corre el pase que ejecuta el código de una historia para buscarle defectos. Automático
+  (de fábrica): según el riesgo, y siempre que la historia toca un freno del repo, seguridad o datos. Siempre: en todas
+  las historias. No hay opción para apagarlo: saltearlo lo firma el dueño en cada historia. Un repo que pide automático en
+  su `.tycon/advisors.yaml` (`deep_review: auto`) gana sobre «siempre». Queda en `team-repos.json` → `deep_review`, en el
+  repo del perfil. Lo revisa quien mantiene.
+
+- **Revisión del plan** y **Con qué corre la revisión**, y las opciones nuevas de **Pase adversarial** y de **Vueltas de
+  revisores**: las revisiones automáticas, del plan y del código. Cuándo corre cada una, quién la aprueba, con qué
+  revisor y cuándo el dueño cuenta como ausente; la guía entera es `guides/automatic-reviews.md`. Quedan en
+  `team-repos.json` → `plan_review`, `review_runner`, `deep_review` y `review`, en el repo del perfil; un valor malo cae
+  al de fábrica sólo en su clave. Lo revisa quien mantiene. Las opciones:
+
+| Opción | Qué hace | Clave | Valores | De fábrica | Cuándo cambiarla |
+|---|---|---|---|---|---|
+| O1 | Revisión del plan en historias delicadas | `plan_review.delicate` | `always` · `ask` | `always` | `ask` si preferís decidir cada vez, aun en lo delicado |
+| O2 | Revisión del plan en historias de rutina | `plan_review.routine` | `always` · `ask` · `never` | `ask` | `always` para no preguntar nunca; `never` si tu equipo no la quiere |
+| O3 | Revisión del plan de rutina con el dueño ausente | `plan_review.routine_owner_away` | `review` · `wait` · `skip` | `review` | `wait` si preferís que espere; `skip` para seguir sin revisión |
+| O4 | Quién aprueba un plan de rutina revisado sin defectos: la revisión (con o sin coordinadora) o una persona | `plan_review.routine_approval` | `review` · `person` | `review` | `person` si querés firmar vos todos los planes (el nombre viejo, `plan_review.coordinator_approves: false`, vale lo mismo) |
+| O5 | Un plan rechazado le llega al dueño enseguida | `plan_review.rejected_reaches_owner` | `true` · `false` | `false` | `true` si querés ver cada rechazo, no sólo al llegar al tope |
+| O6 | Revisión del código en historias delicadas | `deep_review.delicate` | `always` · `ask` | `always` | `ask` si preferís decidir cada vez |
+| O7 | Hasta cuántos archivos de código un cambio es chico | `deep_review.small_max_files` | entero de 1 a 50 | `6` | más alto si tus historias tocan muchos archivos chicos |
+| O8 | Revisión del código, rutina y chica, con el dueño presente | `deep_review.small_routine_day` | `ask` · `run` · `skip` | `ask` | `run` para correrla siempre; `skip` para lo de antes |
+| O9 | Revisión del código, rutina y chica, con el dueño ausente | `deep_review.small_routine_owner_away` | `run` · `skip` · `wait` | `run` | `wait` si preferís que espere al dueño |
+| O10 | Revisión del código, rutina y grande | `deep_review.large_routine` | `run` · `ask` | `run` | `ask` si preferís decidir cada vez |
+| O11 | El revisor | `review_runner.order[0]` | `claude` · `codex` · `cursor` · `claude-ollama` · `custom` | `claude` | si tu equipo trabaja con otra herramienta |
+| O12 | El orden de respaldo de los revisores | `review_runner.order` | lista sin repetidos de esos valores | `["claude"]` | para tener un respaldo cuando uno llega a su tope de uso |
+| O13 | Minutos sin respuesta para contar al dueño como ausente | `plan_review.owner_away_minutes` | entero de 5 a 240 | `20` | más si el dueño suele contestar tarde |
+| O14 | El comando del revisor propio (sólo con `custom`) | `review_runner.custom_command` | texto | — | con un revisor que no es de los de fábrica |
+| O15 | El tope de vueltas, el mismo para el plan y el código | `review.max_rounds` | entero de 1 a 6 | `3` | menos para cortar antes; más si tus historias son largas |
+| O16 | Cuántos verificadores | `review_runner.verifiers` | `per_lens` · `per_finding` | `per_lens` | `per_finding` para medir uno por hallazgo |
+| O17 | Desde qué gravedad un hallazgo confirmado frena | `review.blocking_severity` | `bug` · `robustness` · `all` | `bug` | `robustness` o `all` para frenar también por lo demás |
+| O18 | Qué lentes corre la revisión del plan | `plan_review.lenses` | lista de `suposicion-falsa` · `ac-sin-cubrir` · `prueba-que-falta` · `riesgo-sin-defensa` | `["suposicion-falsa"]` | sumar lentes para una revisión más amplia, a cambio de más agentes |
+
+### Credenciales
+
+- **Integraciones**: qué servicios usa cada máquina (el reloj de horas, la memoria, el buzón, la noche, el índice de
+  código de CodeGraph); una máquina puede apagar una para ella sola. Con CodeGraph prendido, el instalador se lo instala
+  a cada dev y el arnés avisa si una máquina no lo tiene. Queda en `team-profile.json`, en el repo del perfil. Lo
+  revisa quien mantiene. El renglón **«Avisos»** elige por dónde avisa el arnés (la ejecución que espera a una persona,
+  el resumen de la mañana, el vigilante): uno o más de Telegram, Slack, Teams y correo, o ninguno; sin declarar,
+  Telegram, como hasta ahora. Con el correo, el servidor y su puerto. Nunca pide una credencial: los avisos de la sesión
+  de cada dev usan las suyas (`harness.js config set notify.<clave>`, en su máquina; Telegram, el bot de la máquina) y
+  los de la noche, las variables secretas del servidor (`pipelines/operations/README.md`). Guardar los canales sube
+  también `requires.harness` del perfil a la primera versión que los lee, con la regla de «Cuando un dato nuevo necesita
+  una versión más nueva del arnés», arriba.
+  Los renglones de la **plataforma** eligen dónde va cada cosa (`integrations.platform`): la del equipo, la de los
+  pedidos de trabajo y la de la cola. Cada uno ofrece sólo las plataformas que lo pueden atender, por las operaciones
+  que declara su conector: la del equipo abre pedidos de cambio, la de los pedidos de trabajo los crea y la de la cola
+  la lee. Una plataforma que sólo lleva las tarjetas se ofrece **sólo en los pedidos de trabajo**, mientras el código
+  sigue en otra; elegirla ahí escribe `integrations.platform.workItems` con su nombre, y su token es de cada persona,
+  en su máquina. Qué conectores hay y qué hace cada uno: `guides/integrations/platform-connectors.md`.
+
+- **Azure DevOps**: la organización de Azure DevOps del equipo. Llega a cada máquina. Queda en `team-profile.json`, en
+  el repo del perfil. Lo revisa quien mantiene el arnés.
+
 - **Cómo se actualiza el freno de producción** (`guard.update`): cómo se pone al día el freno que protege las bases de
   producción en las máquinas autorizadas. Las dos opciones, cada una con su costo:
   - «Con la contraseña de la persona» (de fábrica, lo más seguro): cada actualización la hace la persona de esa máquina
@@ -1191,12 +1220,119 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
   la contraseña», el aviso de cada máquina con el permiso dice cómo sacarlo (`--remove-auto-update`). Vale sólo desde
   acá, nunca desde una máquina. Queda en `team-profile.json` → `guard.update`, en el repo del perfil.
 
+- **El depósito de las ejecuciones**: la llave con que las máquinas suben sus ejecuciones al depósito (el buzón de las
+  máquinas). **Es la única llave que el
+  sitio pide**; las demás credenciales nunca pasan por Configuración. Con **Cargar una llave nueva** elegís dónde está el
+  depósito y pegás la llave: en Cloud Storage, el bucket y el id y el secreto de la clave HMAC; en Azure, la cuenta, el
+  contenedor y la SAS de sólo crear. Cada una lleva su fecha de rotación. **Revisar** mira la forma y muestra cómo queda
+  el archivo, con el secreto tapado. **Probar la llave y proponerla** la prueba contra la nube, con la misma prueba de la
+  subida: listar, leer y borrar tienen que dar «sin permiso». Si la llave puede leer, listar o borrar, la rechaza y dice
+  por qué. Si la nube no contesta, dice «no se pudo probar la llave» y no propone nada. Sólo una llave que únicamente crea
+  abre el pull request al perfil del equipo, en `scripts/metrics/corridas-buzon.json`, con la fecha del cambio. El
+  secreto va en ese archivo y en ningún otro lado: la pantalla, las respuestas, el cuerpo del pull request y los
+  registros del sitio lo muestran tapado, y no se vuelve a ver. Crear la llave en la nube sigue fuera del sitio
+  (`guides/integrations/gcs-mailbox.md`). La prueba no ve si la llave puede crear (lo confirma la primera subida de una
+  máquina) ni, en Azure, si la política guardada deja pisar un archivo que ya está (lo mira
+  `node scripts/metrics/upload-runs.js --check-create-only` desde una máquina). Lo revisa quien mantiene el arnés.
+
 De fábrica, las dos opciones nuevas están en lo más seguro: la firma delegada apagada y el freno con la contraseña.
+
+### Avisos y la noche
+
+- **Dónde llega el resumen de cada mañana**: el canal del aviso, elegido de una lista (Telegram, Slack, Teams, correo o
+  ninguno); con correo, el remitente y los destinatarios. El chat, la dirección del canal o la contraseña del correo no
+  van acá: son secretos de los procesos de la noche. Queda en `operations.json`, en el repo de operaciones. Lo revisa
+  quien mantiene.
+
+- **Aviso de espera**: si el aviso corre y cuántos minutos espera una ejecución a una persona antes de avisar. Llega a
+  todas las máquinas. Sin valor, corre, como de fábrica; «Apagado en todas las máquinas» lo apaga, salvo en la máquina
+  que puso `TYCON_WAIT_NOTICE` (la variable gana). Con una coordinadora designada y viva, al primer plazo la espera le
+  llega a ella, en su próximo turno, y al dueño recién al segundo: los minutos desde que empezó la espera (30 de
+  fábrica), si sigue sin resolver. Si la sesión espera a otra sesión (un turno que le pidió a la coordinadora), el dueño
+  se entera a un plazo propio (120 minutos de fábrica). Sin coordinadora, el aviso va al dueño al primer plazo. Queda en
+  `team-repos.json` → `wait_notice`, en el repo del perfil. Lo revisa quien mantiene.
+
+- **Aviso de contexto**: a partir de cuántos tokens una sesión le pide al agente que te recomiende limpiar la
+  conversación (`/clear`) o abrir una sesión nueva, al terminar el paso en curso; vuelve a avisar cada 100 mil más. Avisa,
+  no frena. De 100.000 a 900.000; vacío, 300.000. Una máquina puede poner su propio número con
+  `TYCON_CONTEXT_NOTICE_TOKENS` (la variable gana). Queda en `team-repos.json` → `context_notice`, en el repo del perfil.
+  Lo revisa quien mantiene.
+
+- **Fichas que muestra el sitio**: una casilla por cada ficha del tablero de la noche que el sitio muestra en Arnés,
+  Proyectos y Ejecuciones. Destildá las que no uses: dejan de armarse y de mostrarse, y Arnés dice cuántas hay ocultas.
+  Queda en `operations.json`, en el repo de operaciones (`site.hidden_cards`). Lo revisa quien mantiene.
+
+- **Conversaciones de las ejecuciones**: si el sitio baja también lo que se habló en cada ejecución; con eso, el detalle de
+  Ejecuciones muestra los archivos que tocó. Queda en `operations.json`, en el repo de operaciones. Lo revisa quien
+  mantiene.
+
+![Avisos y la noche](sitio-de-la-organizacion/capturas/configuracion-avisos.png)
+
+### El sitio y la instalación
+
+- **La organización**: el nombre y el logo que muestra la barra de arriba y el pie. Queda en `operations.json`, en el
+  repo de operaciones. Lo revisa quien mantiene.
+
+- **La dirección del sitio en cada máquina**: la página que abre el comando `/org-site` en la máquina de cada persona
+  del equipo (`site.url`). Tiene que empezar con `https`. Vale sólo desde el perfil del equipo: una máquina no la puede
+  cambiar. Sin dirección, el comando explica cómo cargarla. Queda en `team-profile.json`, en el repo del perfil. Es la
+  única dirección del sitio: la leen las máquinas y también los procesos de la noche (el resumen de la mañana, el ciclo
+  de las fichas). Si sólo está en `operations.json` (donde vivía antes), la sección lo dice y muestra el valor para
+  pasarlo al perfil; mientras tanto la noche sigue leyendo el de `operations.json`, que queda de respaldo.
+
+- **Cómo se actualiza el sitio**: si el sitio se pone al día solo con la versión nueva del arnés o sólo avisa (`site.update`
+  de `operations.json`). Sin declarar, sólo aviso. «Automático» pide el nocturno de actualización y su permiso: la receta,
+  en «Cómo se mantiene al día».
+
+- **Cómo se actualizan las computadoras del equipo**: qué versión toma cada máquina y cómo se aplica. «Automática, sólo
+  avisa»: cada máquina se actualiza sola al arrancar y le avisa al dev, que no la puede saltear. «Pregunta a cada dev»
+  (la de fábrica): la máquina avisa que hay una versión nueva y cada dev decide cuándo instalarla, con
+  `npx @tyconsa/harness@latest`. Queda en `team-profile.json`, en el repo del perfil. Lo revisa quien mantiene.
+
+- **Perfil de instalación**: cuánto instala el arnés en cada máquina (mínimo o completo), con la lista de lo que trae
+  cada uno. Queda en `team-profile.json`, en el repo del perfil. Lo revisa quien mantiene.
+
+- **Paquetes de la organización**: qué paquetes del arnés (los revisores y las guías de un producto o de un cliente)
+  se activan en todas las máquinas. Queda en `team-profile.json`, en el repo del perfil. Lo revisa quien mantiene.
 
 Debajo está **Qué versión del arnés tiene cada máquina**, la que informó cada una en su última subida diaria, con o sin ejecuciones. Es para mirar:
 cómo se actualizan lo dice la opción de arriba (de fábrica, al arrancar cada máquina le pregunta a su dev).
 
-![Instalación y actualización](sitio-de-la-organizacion/capturas/configuracion-instalacion.png)
+![El sitio y la instalación](sitio-de-la-organizacion/capturas/configuracion-instalacion.png)
+
+### El permiso de «Actualizar ahora»
+
+Con el automático prendido, el aviso de versión nueva del Inicio trae un botón **«Actualizar ahora»**, sólo para quienes
+mantienen el sitio. Lanza el mismo nocturno que actualiza el sitio (`site-update.yml` del repo de operaciones) en vez de
+esperar a la noche, y el Inicio dice cómo va: en curso (la página se recarga sola), terminó bien, falló (el sitio sigue
+con la versión que corría) o no se lanzó, con el motivo y el enlace a la ejecución. Lo lanzado se ve un día. Con una
+corrida en curso, el botón no aparece: se lanza una por vez.
+
+Se prende con una variable, sin secreto: `SITE_UPDATE_PIPELINE=<número>`, el número del pipeline de ese nocturno en el
+proyecto del repo de operaciones. El sitio llama con su **identidad administrada**: ninguna clave ni token guardado. Hoy
+lo atiende Azure DevOps; con el repo de operaciones en otra plataforma, el botón no aparece. Azure DevOps acepta una
+identidad administrada sólo en una organización conectada a Microsoft Entra: en una que no lo está, todavía no hay botón.
+
+**El permiso mínimo.** La identidad sólo puede lanzar ese pipeline y leer sus ejecuciones. Nada de la aplicación (ni su
+configuración ni su imagen), ni de sus secretos, ni de otro pipeline, ni del código del repo:
+
+1. **La identidad en la organización de Azure DevOps**, con licencia *Stakeholder* (no cuesta) y **sin ningún grupo** del
+   proyecto: ni *Readers* ni *Contributors*, que abren el código y todos los pipelines.
+2. **Ver el proyecto** del repo de operaciones (*View project-level information*), y nada más del proyecto.
+3. **Sobre ese pipeline solo**, en *Pipelines → el nocturno del sitio → Manage security*: *View builds* y *Queue builds*
+   en «Allow». Ninguno más (ni *Edit build pipeline*, ni *Delete*, ni *Manage permissions*).
+
+Lo que corre el nocturno lo hace con la identidad de compilación del proyecto, como cada noche: lanzarlo antes no le
+suma permisos. Un dato que no es un permiso: la identidad no elige rama, variables ni parámetros; el sitio pide la
+corrida tal cual.
+
+**Cómo se quita.** Sacando `SITE_UPDATE_PIPELINE` el botón desaparece. Para quitar el permiso, en *Manage security* de
+ese pipeline se borra la identidad, y en *Organization settings → Users* se la saca de la organización si no hace nada
+más ahí.
+
+**Si dice «no se lanzó».** «sin permiso»: falta el paso 3, o la identidad no está en la organización. «no existe»: el
+número de `SITE_UPDATE_PIPELINE` no es ese pipeline, o falta el paso 2. «sin identidad administrada»: el sitio corre
+donde no hay una (fuera de Azure).
 
 ## Qué ve cada rol
 
@@ -1781,7 +1917,7 @@ pasó el escáner y su firma se verificó; `stable` nunca vuelve atrás. Con eso
   tuya: Y)», y la pestaña Arnés suma «última publicada». El sitio mira el registro una vez por hora como máximo, sin
   credenciales; si no puede mirar, lo dice y nunca dice «al día» sin haber mirado. El resumen de la mañana trae la línea
   del sitio. La versión no se ve sin sesión.
-- **Automático o sólo aviso**, en Configuración → Personas → «Cómo se actualiza el sitio» (`site.update` de
+- **Automático o sólo aviso**, en Configuración → El sitio y la instalación → «Cómo se actualiza el sitio» (`site.update` de
   `operations.json`). **Sin la clave, sólo aviso**: el automático pide permisos que la organización da a conciencia.
   Antes de prenderlo, una actualización a mano que salga bien, y el canal del aviso de la mañana configurado: una
   vuelta atrás deja el nocturno en verde y se cuenta en ese aviso.
@@ -1869,7 +2005,7 @@ quien corre el alta, como los otros secretos. Sin los dos, la pestaña Configura
 - **Inicio de sesión:** dos candados. Delante, el inicio integrado de la plataforma con el mismo registro de Entra ID.
   Detrás, el del sitio, que decide con su lista. `/healthz`, `/livez`, la página «Saliste» con lo que carga y `/idioma` quedan fuera del candado (sin eso, con el
   candado vencido, «Saliste» pasa antes por su inicio de sesión). Un sitio ya instalado se corrige una vez:
-  `az containerapp auth update -g <grupo> -n <app> --excluded-paths /healthz,/health,/livez,/saliste,/idioma,/static/site.css,/static/site.js,/static/fonts/lato-400.woff2,/static/fonts/lato-700.woff2,/live/machine,/live/enroll`; y para que los topes por dirección valgan, `az containerapp update -g <grupo> -n <app> --set-env-vars SITE_TRUST_PROXY=1`. Con `microsoftAccounts`
+  `az containerapp auth update -g <grupo> -n <app> --excluded-paths /healthz,/health,/livez,/saliste,/idioma,/static/site.css,/static/site.js,/static/fonts/lato-400.woff2,/static/fonts/lato-700.woff2,/live/machine,/live/enroll,/live/board`; y para que los topes por dirección valgan, `az containerapp update -g <grupo> -n <app> --set-env-vars SITE_TRUST_PROXY=1`. Con `microsoftAccounts`
   en el archivo de configuración se elige el modo:
   - `organization` (por defecto): un solo inquilino. Si el registro tiene «asignación requerida», las personas se
     asignan una por una en el portal (asignar un grupo pide una licencia Entra ID P1/P2).

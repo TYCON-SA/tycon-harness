@@ -303,6 +303,20 @@ const VOCABULARIO = Object.freeze({
   // La oficina de /office. `quiet_minutes`: cuántos minutos sin novedades tiene que pasar una sesión que trabaja para que
   // la página diga «sin novedades desde las HH:MM». Sin valor, 15.
   office: Object.freeze({ quiet_minutes: 'entero:1-1440' }),
+  // Lo asignado en vivo: la máquina de cada dev lee lo asignado a su persona con su propio token y lo manda al sitio
+  // (scripts/tools/office/my-assigned.js). `live`: `off` lo apaga; en el perfil del equipo lo apaga para toda la
+  // organización y la máquina no lo puede prender (my-assigned.js lo lee del perfil mismo); en el archivo de la máquina,
+  // sólo lo apaga en ella. `every_minutes`: cada cuántos minutos consulta, con el orden de siempre (variable › máquina ›
+  // perfil); nunca menos de 1. Sin valor, prendido y cada 5. Sección propia (no `office`): una máquina anterior a
+  // ASSIGNED_SINCE rechazaría el perfil entero por una clave nueva en una sección que ya conoce.
+  assigned: Object.freeze({ live: 'opcion:on|off', every_minutes: 'entero:1-1440' }),
+  // El pipeline. `cut_session`: si una ejecución ofrece cortar la sesión en sus dos puntos de control («Aprobar el plan»
+  // y «Hallazgos»), para retomarla en una sesión nueva sin arrastrar la conversación (marker.js cut). Sin valor, `off`:
+  // la ejecución sigue en la misma sesión, como siempre. Con el orden de siempre. `status_comment`: si una ejecución
+  // escribe su comentario vivo (los pasos y la matriz por criterio) en el pedido de cambio y en la tarjeta de la historia
+  // (status-comment-writer.js). Sin valor, `on`, como desde que existe; `off` lo apaga en toda la organización, además de
+  // TYCON_STATUS_COMMENT=0 por sesión. No apaga un control. Con el orden de siempre.
+  pipeline: Object.freeze({ cut_session: 'opcion:off|on', status_comment: 'opcion:on|off' }),
   // Lo que la máquina limpia sola. `worktree_idle_hours`: cuántas horas sin uso tiene que pasar una carpeta de trabajo
   // para que el barrido de cada arranque la borre (scripts/hooks/worktree-sweep.js); sin valor, 4. `temp_days`: cuántos
   // días sin uso tiene que pasar una carpeta temporal para barrerla; sin valor, 2. `disk_warn_percent`: con cuánto disco
@@ -589,6 +603,7 @@ const VARIABLES = Object.freeze({
   'rutas.arnes': ['TYCON_GUIDES_DIR'],
   'rutas.repos': ['TYCON_REPOS_ROOT'],
   'rutas.tree': ['TYCON_TREE'],
+  'pipeline.cut_session': ['TYCON_PIPELINE_CUT'],
   'ado.org': ['TYCON_ADO_ORG', 'ADO_ORG'],
   'telegram.chat_id': ['TYCON_TELEGRAM_CHAT_ID'],
   'integraciones.clockify': ['TYCON_CLOCKIFY'],
@@ -620,6 +635,9 @@ const VARIABLES = Object.freeze({
   'coordination.max_awaiting_review': ['TYCON_COORDINATION_MAX_AWAITING_REVIEW'],
   'coordination.light_list': ['TYCON_COORDINATION_LIGHT_LIST'],
   'maintenance.worktree_idle_hours': ['TYCON_WORKTREE_SWEEP_IDLE_HOURS'],
+  // sólo el intervalo: `assigned.live` no tiene variable, para que una variable no lo prenda donde la organización lo
+  // apagó (TYCON_ASSIGNED_LIVE=0 es un interruptor aparte, sólo para apagar, que lee my-assigned.js)
+  'assigned.every_minutes': ['TYCON_ASSIGNED_EVERY_MINUTES'],
 });
 
 // Los interruptores por hook que ya existían siguen valiendo POR ENCIMA de la llave de su
@@ -1580,6 +1598,18 @@ function coordinacion(config) {
     max_awaiting_review: con('max_awaiting_review', 8), light_list: con('light_list', null), away_notify: con('away_notify', 'signatures') };
 }
 /**
+ * El pipeline, según una configuración YA cargada: `{ cut_session, status_comment }`, cada uno `{ value, origin }`. Sin
+ * valor (o con uno que el lector rechazó), `off` y `on`, con origen `sin-valor`.
+ */
+function pipelineDe(config) {
+  const v = (config && config.valores && config.valores.pipeline) || {};
+  const o = (config && config.origenes) || {};
+  const con = (clave, defecto) => (v[clave] === null || v[clave] === undefined
+    ? { value: defecto, origin: 'sin-valor' }
+    : { value: v[clave], origin: o[`pipeline.${clave}`] });
+  return { cut_session: con('cut_session', 'off'), status_comment: con('status_comment', 'on') };
+}
+/**
  * Lo que la máquina limpia sola, según una configuración YA cargada: `{ worktree_idle_hours, temp_days,
  * disk_warn_percent }`, cada uno `{ value, origin }`. Sin valor, 4, 2 y 15 con origen `sin-valor`.
  */
@@ -1811,7 +1841,7 @@ const GUARD_INSTALL = 'sudo bash ~/.tycon/harness/scripts/production/install-gua
 // Las claves que no se escriben si el freno instalado no las conoce: las guarda una sesión a pedido de la persona, y un
 // aviso de «configuración ROTA» en cada sesión por haber elegido nombres es un costo que no vale. Se escribe después de
 // poner al día el freno.
-const GUARD_FIRST = Object.freeze(['coordination.session_names', 'integraciones.mcp_servers', 'coordination.away_notify']);
+const GUARD_FIRST = Object.freeze(['coordination.session_names', 'integraciones.mcp_servers', 'coordination.away_notify', 'pipeline.status_comment', 'assigned.live', 'assigned.every_minutes']);
 // Lo mismo, por valor: una opción nueva de una clave que el freno instalado ya conoce. Con un freno anterior, `auto` en
 // el archivo de la máquina es una opción fuera de su lista y la configuración entera queda ROTA para él. El perfil del
 // equipo no cuenta: el freno instalado no lo lee.
@@ -2048,7 +2078,7 @@ const KEYS = Object.freeze(Object.keys(VOCABULARIO).map((s) => enArchivo(s)));
 
 module.exports = {
   parse, KEYS, motivoPaquetes, paquetesDeTexto, CANALES_DE_AVISO,
-  VOCABULARIO, DEFAULTS, PROFILE_WINS, PROFILE_ONLY, SHORT_PATH_MAX, SHORT_PATH_FACTORY, caminoCorto, mantenimiento, INTEGRACIONES, LAS_OCHO, TOOLS, toolKeys, coordinacion, temasDeSesion, sessionNames, COMO_SE_PRENDE, VARIABLES, INTERRUPTORES_POR_HOOK, RAIZ_ARNES, NOMBRE_PERFIL, NOMBRE_PERFIL_VIEJO, perfilDelArbol, avisoNombrePerfil, NOMBRE_ENLACE, PLACE_NAME, LEGACY_PLACE_NAME, DONDE_CLAVES, ConfigError,
+  VOCABULARIO, DEFAULTS, PROFILE_WINS, PROFILE_ONLY, SHORT_PATH_MAX, SHORT_PATH_FACTORY, caminoCorto, mantenimiento, pipelineDe, INTEGRACIONES, LAS_OCHO, TOOLS, toolKeys, coordinacion, temasDeSesion, sessionNames, COMO_SE_PRENDE, VARIABLES, INTERRUPTORES_POR_HOOK, RAIZ_ARNES, NOMBRE_PERFIL, NOMBRE_PERFIL_VIEJO, perfilDelArbol, avisoNombrePerfil, NOMBRE_ENLACE, PLACE_NAME, LEGACY_PLACE_NAME, DONDE_CLAVES, ConfigError,
   rutaMaquina, nombreArchivoMaquina, comoSePrende, rutaPerfil, leerPerfil, rutaLlaveBuzon, cargar, leer, leerParaHook, avisoParaHook, valor, explicar, estadoEnlace, formaPersonal,
   normalizarOrg, nombreDeOrganizacion, resolverRutaDeArchivo, personalEnComentario,
   esIntegracion, estadoIntegracion, integraciones, timeTracking, plataforma, validarTipo, delegaFirma, AREAS_PLATAFORMA, respuesta, modelProvider, TOPE_POR_ESTILO, integracionParaComando, integracionParaHook, sinAnotar, setKey, guardKnows, guardAccepts, cli,

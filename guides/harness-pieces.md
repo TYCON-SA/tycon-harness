@@ -132,6 +132,7 @@ En [pieces/pipeline.md](pieces/pipeline.md):
 - [skills/tycon-pipeline/scripts/lib/suite-times.js — tiempos y suites a la vez](pieces/pipeline.md#skillstycon-pipelinescriptslibsuite-timesjs--tiempos-y-suites-a-la-vez)
 - [skills/tycon-pipeline/scripts/lib/story-review-record.js — la revisión de la historia antes de programar](pieces/pipeline.md#skillstycon-pipelinescriptslibstory-review-recordjs--la-revisión-de-la-historia-antes-de-programar)
 - [skills/tycon-pipeline/scripts/lib/runtime-waiver.js — el registro de firmas de la matriz](pieces/pipeline.md#skillstycon-pipelinescriptslibruntime-waiverjs--el-registro-de-firmas-de-la-matriz)
+- [scripts/lib/work-modes.js — los modos de trabajo](pieces/pipeline.md#scriptslibwork-modesjs--los-modos-de-trabajo)
 
 ## Los procesos de la noche y el sitio
 
@@ -210,6 +211,7 @@ En [pieces/machine.md](pieces/machine.md):
 - [scripts/install-tycon-hooks.sh](pieces/machine.md#scriptsinstall-tycon-hookssh) _(scripts/install-tycon-hooks.sh y scripts/install-tycon-hooks.ps1)_
 - [.githooks/pre-commit](pieces/machine.md#githookspre-commit) _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-commit-global.sh)_
 - [scripts/hooks/git-post-commit-global.sh](pieces/machine.md#scriptshooksgit-post-commit-globalsh)
+- [scripts/hooks/git-prepare-commit-msg-global.sh](pieces/machine.md#scriptshooksgit-prepare-commit-msg-globalsh)
 - [scripts/hooks/session-collision-guard.js](pieces/machine.md#scriptshookssession-collision-guardjs)
 - [scripts/lib/canonical-path.js](pieces/machine.md#scriptslibcanonical-pathjs)
 - [scripts/lib/harness-repo.js](pieces/machine.md#scriptslibharness-repojs)
@@ -218,6 +220,7 @@ En [pieces/machine.md](pieces/machine.md):
 - [scripts/hooks/worktree-sweep.js](pieces/machine.md#scriptshooksworktree-sweepjs)
 - [scripts/hooks/dev-behind-main-notice.js](pieces/machine.md#scriptshooksdev-behind-main-noticejs)
 - [scripts/hooks/stuck-pr-notice.js](pieces/machine.md#scriptshooksstuck-pr-noticejs)
+- [scripts/hooks/shadow-notice.js](pieces/machine.md#scriptshooksshadow-noticejs)
 - [scripts/tools/pr-keeper.js](pieces/machine.md#scriptstoolspr-keeperjs)
 - [scripts/lib/outside-contributions.js](pieces/machine.md#scriptsliboutside-contributionsjs)
 - [scripts/hooks/extension-notices.js](pieces/machine.md#scriptshooksextension-noticesjs)

@@ -7,8 +7,9 @@
 //   org, project (o `repo: dueño/nombre` en GitHub), type, area_path, iteration_path, iteration_root,
 //   iteration_auto_from_frontmatter, state_active, state_closed, auto_assign, default_tags, epic_links,
 //   fields (`estimate`: el campo de Azure DevOps de la estimación), github (`project: { owner, number, field }`: el
-//   campo numérico del proyecto de GitHub que recibe la estimación) y lists (un bloque con `story`, `bug` y `epic`: la
-//   lista donde nace el pedido de cada tipo, en una plataforma que los ordena en listas)
+//   campo numérico del proyecto de GitHub que recibe la estimación), lists (un bloque con `story`, `bug` y `epic`: la
+//   lista donde nace el pedido de cada tipo, en una plataforma que los ordena en listas) e intake_tag (la etiqueta con
+//   que una tarjeta pide su historia: la lee scripts/tools/card-intake.js)
 //
 // Un id (el de una lista, el de un proyecto) va entre comillas: sin ellas, `1e5` se lee como número y `null` como vacío.
 //
@@ -24,7 +25,7 @@ const path = require('path');
 const FILES = Object.freeze(['work-items.yaml', 'ado-config.yaml']);
 // las claves que se conocen (con su nombre de hoy); las demás vuelven en `unknown` para que el conector las diga
 const KEYS = Object.freeze(['org', 'project', 'repo', 'type', 'area_path', 'iteration_path', 'iteration_root',
-  'iteration_auto_from_frontmatter', 'state_active', 'state_closed', 'auto_assign', 'default_tags', 'epic_links', 'fields', 'github', 'lists']);
+  'iteration_auto_from_frontmatter', 'state_active', 'state_closed', 'auto_assign', 'default_tags', 'epic_links', 'fields', 'github', 'lists', 'intake_tag']);
 // el nombre de referencia de un campo de Azure DevOps (`Custom.Estimacion`, o el que Azure arma con un GUID): nunca algo
 // que az lea como opción
 const NOMBRE_DE_REFERENCIA = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_-]+)*$/;

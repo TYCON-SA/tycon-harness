@@ -12,7 +12,8 @@ if (require.main === module) { try { require('../../lib/node-floor.js').guard();
  * Cada proyecto trae también `abiertas` (las historias de los grupos «backlog», «en curso» y «bloqueado», con su archivo y
  * su estado, de donde la oficina saca el número de abiertas), `cerradasHoy` (las que pasaron a cerradas en la rama principal
  * desde las 0 de hoy, para «Terminados hoy»), `remoto`, `lugar` y `commit` (el commit leído de la rama principal, null si
- * se leyó de la copia).
+ * se leyó de la copia), y `repoPedidos` (el `dueño/nombre` donde nacen sus pedidos de trabajo, de su `.tycon/work-items.yaml`;
+ * null si no lo declara o no se pudo leer). La foto trae `problemas`: lo que no se pudo leer, como un work-items.yaml roto.
  *
  * Qué proyectos: un repo donde abriste una sesión de Claude o de Codex, o donde hiciste un commit propio, en los
  * últimos 7 días (WORK_DAYS). Tener el clon no cuenta, ni una ejecución automática.
@@ -30,8 +31,10 @@ if (require.main === module) { try { require('../../lib/node-floor.js').guard();
  * Cada proyecto trae `repos` (el remoto del lugar y los de los repos trabajados que leen de ahí), y cada historia que
  * declara `depends_on:` trae `pendientes` con lo que todavía no está en `done` ni en revisión en ese mismo lugar (sin
  * rama principal traída, todo lo declarado queda pendiente: lo leído es de la copia), y `pausa` con la fecha de
- * `paused_until:` si la tiene. Lo lee el freno del cierre del turno de la coordinadora (scripts/tools/coordination.js
- * `fillCheck`); la oficina no muestra esos campos.
+ * `paused_until:` si la tiene. Una lista para programar cuyo trabajo ya entró a la rama principal trae `enMain` con el
+ * commit y el repo (`workInMain`: un commit que la nombra en el alcance de su asunto y toca algo más que las historias).
+ * Lo lee el freno del cierre del turno de la coordinadora (scripts/tools/coordination.js `fillCheck`); la oficina no
+ * muestra esos campos.
  */
 const fs = require('fs');
 const os = require('os');
@@ -41,9 +44,12 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 // los lugares de las historias los dice la pieza de crear historias; se carga recién al leer, no cuando la oficina carga esto
 const swb = () => require(path.join(ROOT, 'skills', 'tycon-create-story', 'scripts', 'story-without-bmad.js'));
+const OWNER_REPO = /^[^/\s]+\/[^/\s]+$/;
 const STATES = require(path.join(ROOT, 'scripts', 'metrics', 'states.json'));
 const wip = () => require(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js'));
 const evidence = () => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'evidence-config.js'));
+// el id del pedido de trabajo de un frontmatter, o null; sin el lector (una copia vieja), sin pedido: el cruce queda como hoy
+const workItemId = (fm) => { try { return require(path.join(ROOT, 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(`---${fm}\n---`); } catch { return null; } };
 
 const WORK_DAYS = 7;
 const DAY_MS = 24 * 3600e3;
@@ -290,7 +296,8 @@ function parseStory(text, archivo) {
   const pausa = pausedDate(fm);
   const abierta = { id: numero, archivo, estado, ...(pausa ? { pausa } : {}) };
   if (!ENTER.has(estado)) return { out: true, id: numero, estado, abierta, dependsOn: dependsList(fm) };
-  const story = { id: numero, archivo, titulo: scalar(fm, 'title'), estado, prioridad: scalar(fm, 'priority'), trabajo: scalar(fm, 'work_item') };
+  // el pedido de trabajo con el lector del arnés: `TBD`, `null` y `~` son «sin pedido», y vale el nombre viejo del campo
+  const story = { id: numero, archivo, titulo: scalar(fm, 'title'), estado, prioridad: scalar(fm, 'priority'), trabajo: workItemId(fm) };
   if (pausa) story.pausa = pausa;
   return { story, dependsOn: dependsList(fm), abierta };
 }
@@ -443,6 +450,56 @@ function readPlace(place, run, now = Date.now()) {
   return { historias, abiertas, cerradasHoy, sinLeer, traidoAt: fetchedAt(r.common), deTuCopia: !ref, commit: main ? main.commit : null, ref, problem: null, common: r.common, root: r.root };
 }
 
+// cuántos commits de la rama principal de cada repo se miran para saber si el trabajo de una historia lista ya entró
+const IN_MAIN_COMMITS = 3000;
+
+/**
+ * Los números de historia que nombra el asunto de un commit en su alcance (`fix(<número>): …`, `test(banco, <número>): …`,
+ * `feat(story-<número>)!: …`), o []. Fuera del alcance no cuenta: un número en el texto puede ser cualquier cosa.
+ */
+function idsOfSubject(subject) {
+  const m = /^[A-Za-z]+\(([^)]*)\)!?:/.exec(String(subject || '').trim());
+  if (!m) return [];
+  return m[1].split(/[,\s]+/).map((x) => x.replace(/^story-/i, '')).filter(Boolean);
+}
+
+/**
+ * Las historias de `ids` cuyo trabajo ya entró a la rama principal de alguno de `repos` (`[{ root, common }]`): `Map<id,
+ * { commit, repo }>`. Cuenta un commit de esa rama que nombra la historia en el alcance de su asunto y toca algo más que
+ * las historias (la carpeta `storyDir` del repo de las historias, `storyCommon`) y las carpetas que empiezan con punto
+ * (.engram/): el commit que sólo escribe la historia no es su trabajo. Mira los últimos IN_MAIN_COMMITS de cada rama. Un
+ * repo sin rama principal traída, o que git no contesta, no dice nada: la historia sigue lista (T-577).
+ */
+function workInMain({ repos, ids, storyCommon, storyDir, run }) {
+  const out = new Map();
+  const want = new Set((ids || []).map(String));
+  if (!want.size) return out;
+  const seen = new Set();
+  for (const r of repos || []) {
+    if (!r || !r.root || seen.has(r.common || r.root)) continue;
+    seen.add(r.common || r.root);
+    const main = mainRef(r.root, run);
+    if (!main) continue;
+    const log = run(r.root, ['log', `--max-count=${IN_MAIN_COMMITS}`, '--format=%H%x09%s', main.ref]);
+    if (!log.ok) continue;
+    const ofStories = Boolean(storyCommon) && r.common === storyCommon;
+    const prefix = storyDir ? `${storyDir}/` : '';
+    const isWork = (f) => !f.split('/').some((seg) => seg.startsWith('.')) && !(ofStories && (prefix ? f.startsWith(prefix) : f.endsWith('.md')));
+    for (const line of log.out.split('\n')) {
+      const tab = line.indexOf('\t');
+      if (tab < 0) continue;
+      const hits = idsOfSubject(line.slice(tab + 1)).filter((id) => want.has(id) && !out.has(id));
+      if (!hits.length) continue;
+      const sha = line.slice(0, tab);
+      const files = run(r.root, ['log', '-1', '--format=', '--name-only', sha]);
+      if (!files.ok) continue;
+      if (!files.out.split('\n').map((f) => f.trim()).filter(Boolean).some(isWork)) continue;
+      for (const id of hits) out.set(id, { commit: sha.slice(0, 12), repo: path.basename(r.root) });
+    }
+  }
+  return out;
+}
+
 /** La lista de productos de la organización (la que elige configPorDefecto), plana: `[{ producto, ado?, github? }]`. */
 function loadProducts() {
   try {
@@ -470,7 +527,38 @@ function productOf(key, products) {
   return null;
 }
 
-/** La lectura entera: `{ at, proyectos, sinHistorias, commitsPropios }`. */
+/**
+ * El repo de los pedidos de un lugar: el `dueño/nombre` (sin mayúsculas) donde su `.tycon/work-items.yaml` crea los pedidos
+ * de trabajo de una plataforma que los numera por repo (`repo:`, o un `project:` con esa forma, como lo lee su conector).
+ * `{ repo, problem }`: `repo` null si el lugar no lo declara o no se pudo leer (no se adivina); `problem`, el motivo si el
+ * archivo no se pudo leer.
+ */
+function ordersRepoOf(dir) {
+  let read;
+  try { read = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'work-items-config.js')).read(dir); } catch (e) { return { repo: null, problem: `la configuración de los pedidos no se pudo leer (${e.code || e.message})` }; }
+  if (read.problem) return { repo: null, problem: read.problem };
+  const c = read.config;
+  if (!c) return { repo: null, problem: null };
+  const repo = String(c.repo || (String(c.project || '').includes('/') ? c.project : '')).trim().toLowerCase();
+  return { repo: OWNER_REPO.test(repo) ? repo : null, problem: null };
+}
+
+/**
+ * Las historias de una fila, con `enMain: { commit, repo }` en las listas para programar cuyo trabajo ya entró a la rama
+ * principal del repo de las historias o de los repos trabajados que leen de ahí (`workInMain`). Leídas de la copia, no
+ * se marca nada: la copia no dice qué entró a main.
+ */
+function markInMain(r, run) {
+  const historias = r.read.historias;
+  if (r.read.deTuCopia) return historias;
+  const ready = historias.filter((h) => h.estado === READY).map((h) => h.id);
+  if (!ready.length) return historias;
+  const storyDir = path.relative(r.place.repo, r.place.dir).split(path.sep).join('/');
+  const found = workInMain({ repos: [{ root: r.read.root, common: r.read.common }, ...r.roots], ids: ready, storyCommon: r.read.common, storyDir, run });
+  return found.size ? historias.map((h) => (h.estado === READY && found.has(String(h.id)) ? { ...h, enMain: found.get(String(h.id)) } : h)) : historias;
+}
+
+/** La lectura entera: `{ at, proyectos, sinHistorias, commitsPropios, problemas }`. */
 function collect({ home = os.homedir(), now = Date.now(), env = process.env, email, roots, rootsProblem, products = [], git } = {}) {
   const run = git || gitRunner();
   const p = projectsOf({ home, now, env, email, roots, rootsProblem, git: run });
@@ -486,8 +574,9 @@ function collect({ home = os.homedir(), now = Date.now(), env = process.env, ema
       any = true;
       const rel = path.relative(place.repo, place.dir).split(path.sep).join('/');
       const key = `${remoteKey(place.repo) || read.common}|${rel}`;
-      const row = rows.get(key) || { key, remote: remoteKey(place.repo), repoName: path.basename(read.root), worked: new Set(), read, place };
+      const row = rows.get(key) || { key, remote: remoteKey(place.repo), repoName: path.basename(read.root), worked: new Set(), roots: [], read, place };
       row.worked.add(remoteKey(repo.root));
+      row.roots.push(repo);
       rows.set(key, row);
     }
     if (!any) sinHistorias.push(path.basename(repo.root));
@@ -497,6 +586,16 @@ function collect({ home = os.homedir(), now = Date.now(), env = process.env, ema
   for (const r of named) if (r.producto) perProduct.set(r.producto, (perProduct.get(r.producto) || 0) + 1);
   // todo proyecto leído entra, aunque no tenga nada abierto: su número de abiertas es 0, no «no lo leí». La tabla y el
   // kanban saltean los que no tienen tarjetas ni historias sin leer (`view`)
+  const problemas = [];
+  const ordersOf = new Map();
+  const ordersRepo = (dir) => {
+    if (!ordersOf.has(dir)) {
+      const o = ordersRepoOf(dir);
+      if (o.problem) problemas.push(`${path.basename(dir)}: ${o.problem}; su repo de pedidos no se adivina`);
+      ordersOf.set(dir, o.repo);
+    }
+    return ordersOf.get(dir);
+  };
   const proyectos = named.map((r) => ({
     nombre: r.producto ? (perProduct.get(r.producto) > 1 ? `${r.producto} · ${r.repoName}` : r.producto) : r.repoName,
     traidoAt: r.read.traidoAt,
@@ -507,14 +606,17 @@ function collect({ home = os.homedir(), now = Date.now(), env = process.env, ema
     // el remoto del lugar, para elegir el proyecto de la coordinadora; el lugar y el commit leído, para saber si main se
     // movió (el lugar es de esta máquina: la foto no lo copia)
     remoto: r.remote,
+    // el repo donde nacen los pedidos de trabajo de sus historias (work-items.yaml), que puede no ser el del lugar: con él
+    // se cruza lo asignado (assignedMatcher). Es de esta máquina, como el lugar: la oficina no lo manda al sitio
+    repoPedidos: ordersRepo(r.place.repo),
     lugar: { repo: r.place.repo, ref: r.read.ref, common: r.read.common },
     commit: r.read.commit,
-    historias: r.read.historias,
+    historias: markInMain(r, run),
     abiertas: r.read.abiertas,
     // las que pasaron a cerradas en main hoy: la oficina las cuenta en «Terminados hoy»
     cerradasHoy: r.read.cerradasHoy,
   }));
-  return { at: new Date(now).toISOString(), proyectos, sinHistorias: [...new Set(sinHistorias)], commitsPropios: p.ownCommits };
+  return { at: new Date(now).toISOString(), proyectos, sinHistorias: [...new Set(sinHistorias)], commitsPropios: p.ownCommits, problemas };
 }
 
 /**
@@ -587,13 +689,126 @@ function runsOfThisMachine({ stateDir, now = Date.now(), problems = null }) {
   return out;
 }
 
+// Las corridas de las otras máquinas, del espejo del buzón (T-501): las que se leen y cuánto valen.
+// Un cierre de hace menos de 14 días con la historia todavía lista en main es una historia en review: el paso a done
+// es el visto bueno del dueño. Uno más viejo no tapa: la historia volvió a estar lista.
+const MAILBOX_RUNS_MS = 14 * DAY_MS;
+// una bajada de hace más de 6 horas no dice qué corre ahora otra máquina
+const MAILBOX_STALE_MS = 6 * 3600e3;
+// la corrida en curso que terminó: su cierre o su «sin cerrar» arrancan a menos de 5 minutos (unclosed-runs.js)
+const SAME_START_MS = 5 * 60e3;
+const MAILBOX_HINT = 'las historias que corra otra máquina no se descuentan: anotalas en el tablero, con la historia y quién la corre';
+const CLOSED_NAME = /^.+-(\d{4}-\d{2}-\d{2})T(\d{2})(\d{2})\.json$/;
+const UNCLOSED_NAME = /^.+-(\d{14})-sin-cerrar\.json$/;
+const OPEN_NAME = /^.+-(\d{14})\.json$/;
+const stampMs = (s) => Date.parse(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T${s.slice(8, 10)}:${s.slice(10, 12)}:${s.slice(12, 14)}Z`);
+
+/**
+ * Las ejecuciones de las OTRAS máquinas, del espejo del buzón (`corridas-buzon/` de la carpeta del estado, lo baja
+ * download-runs.js): las en curso (`<maquina>/en-curso/`) que no cerraron ni quedaron sin cerrar, y los cierres de los
+ * últimos 14 días. `[{ archivo, sessionId, maquina, enCurso?|cerrada? }]`, la misma forma que `runsOfThisMachine` (las
+ * de esta máquina también están en el espejo: se cuentan igual). Una bajada que no está, no terminó entera o es de hace
+ * más de 6 horas va a `problems` con lo que hay que hacer: lo que sí está en el espejo se usa igual, porque es mejor que
+ * nada. Un archivo que no se lee se dice y se saltea.
+ */
+function runsOfTheMailbox({ stateDir, now = Date.now(), problems = null }) {
+  const dir = path.join(stateDir, 'corridas-buzon');
+  const say = (what) => { if (problems) problems.push(`las ejecuciones de las otras máquinas (${what}): ${MAILBOX_HINT}`); };
+  let last;
+  try { last = JSON.parse(fs.readFileSync(path.join(dir, '.ultima-bajada.json'), 'utf8')); } catch (e) { last = e.code === 'ENOENT' ? undefined : null; }
+  const at = last ? Date.parse(last.at) : NaN;
+  if (last === undefined) say('el buzón nunca se bajó en esta máquina');
+  else if (!last || typeof last !== 'object' || !Number.isFinite(at)) say('no pude leer cómo terminó la última bajada del buzón');
+  else if (last.codigo !== 0 || last.completo !== true) say(`la última bajada del buzón no terminó entera: ${String(last.estado || 'sin estado').slice(0, 40)}`);
+  else if (now - at > MAILBOX_STALE_MS) say(`la última bajada del buzón es de hace ${Math.floor((now - at) / 3600e3)} h`);
+  const out = [];
+  let machines = [];
+  try { machines = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name); }
+  catch (e) { if (e.code !== 'ENOENT') say(`el espejo del buzón (${e.code || e.message})`); return out; }
+  const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { say(`${path.relative(dir, f)} (${e.code || 'roto'})`); return null; } };
+  const recent = (ms) => Number.isFinite(ms) && now - ms <= MAILBOX_RUNS_MS;
+  const take = (m, maquina, extra) => { if (m && m.storyPath) out.push({ archivo: path.basename(String(m.storyPath)), sessionId: m.sessionId || null, maquina, ...extra }); };
+  for (const maquina of machines) {
+    // lo que terminó en esa máquina (cerrado o abandonado): con su historia y su arranque, para dar por terminada la
+    // corrida en curso que es la misma
+    const ended = [];
+    let names = [];
+    try { names = fs.readdirSync(path.join(dir, maquina)); } catch (e) { say(`${maquina} (${e.code || e.message})`); continue; }
+    for (const f of names) {
+      const c = CLOSED_NAME.exec(f);
+      const u = c ? null : UNCLOSED_NAME.exec(f);
+      if (!c && !u) continue;
+      if (!recent(c ? Date.parse(`${c[1]}T${c[2]}:${c[3]}:00Z`) : stampMs(u[1]))) continue;
+      const j = read(path.join(dir, maquina, f));
+      const m = j && j.marker;
+      if (!m) continue;
+      ended.push({ storyId: String(m.storyId), start: Date.parse(m.startedAt) });
+      if (!j.sinCerrar && j.archivedAt) take(m, maquina, { cerrada: true });
+    }
+    let open = [];
+    try { open = fs.readdirSync(path.join(dir, maquina, 'en-curso')); } catch (e) { if (e.code !== 'ENOENT') say(`${maquina}/en-curso (${e.code || e.message})`); }
+    for (const f of open) {
+      const o = OPEN_NAME.exec(f);
+      if (!o || !recent(stampMs(o[1]))) continue;
+      const j = read(path.join(dir, maquina, 'en-curso', f));
+      const m = j && j.enCurso === true ? j.marker : null;
+      if (!m) continue;
+      const start = Date.parse(m.startedAt);
+      if (ended.some((x) => x.storyId === String(m.storyId) && Number.isFinite(x.start) && Math.abs(x.start - start) <= SAME_START_MS)) continue;
+      take(m, maquina, { enCurso: true });
+    }
+  }
+  return out;
+}
+
 /** La ejecución de esta máquina de una historia, por el nombre de su archivo (no por su número). */
 const runOf = (story, runs) => runs.find((r) => r.archivo === story.archivo) || null;
 
-/** Quién tiene una historia: la sesión de su ejecución en esta máquina, o «sin asignar». */
-function whoOf(story, runs, { nameOf = () => null } = {}) {
+/**
+ * Quién tiene una historia: la sesión de su ejecución en esta máquina; si no, lo que dice la lista de lo asignado a la
+ * persona (`assigned`: 'yes' o 'no', de `assignedMatcher`); si no se sabe, «sin asignar».
+ */
+function whoOf(story, runs, { nameOf = () => null, assigned = null } = {}) {
   const r = runOf(story, runs);
-  return r ? `${nameOf(r.sessionId) || r.sessionId || 'una sesión'}, en esta máquina` : 'sin asignar';
+  if (r) return `${nameOf(r.sessionId) || r.sessionId || 'una sesión'}, en esta máquina`;
+  if (assigned === 'yes') return 'asignada a vos';
+  if (assigned === 'no') return 'no está asignada a vos';
+  return 'sin asignar';
+}
+
+/**
+ * El cruce de una historia con lo asignado a la persona (`mine`, de my-assigned.js `readMine`): `(historia, proyecto)
+ * → 'yes' | 'no' | null`. Cuenta sólo una lista medida de la plataforma que el perfil elige hoy para los pedidos de
+ * trabajo (`workPlatform`); si no, siempre null (como hoy). Un pedido cuyo proyecto es `dueño/repo` tiene un número de
+ * cada repo: se cruza por número más el repo de los pedidos del proyecto (`repoPedidos`, de su work-items.yaml) o, si no
+ * lo declara, el remoto del lugar (sin la plataforma delante), sin mayúsculas. Sin ninguno de los dos con forma
+ * `dueño/repo` no se puede cruzar: null, nunca «no». Los demás tienen un id de toda la plataforma: se cruzan por id. Una
+ * lista recortada no dice «no».
+ */
+function assignedMatcher(mine, workPlatform) {
+  if (!mine || mine.estado !== 'medido' || !Array.isArray(mine.pedidos) || !mine.plataforma || mine.plataforma !== workPlatform) return () => null;
+  const ids = new Set();
+  const repoIds = new Set();
+  for (const p of mine.pedidos) {
+    const id = String((p && p.id) || '').trim().toLowerCase();
+    if (!id) continue;
+    if (typeof p.proyecto === 'string' && OWNER_REPO.test(p.proyecto)) repoIds.add(`${p.proyecto.toLowerCase()}#${id}`);
+    else ids.add(id);
+  }
+  return (story, project) => {
+    const w = String((story && story.trabajo) || '').trim().replace(/^#/, '').toLowerCase();
+    if (!w) return null;
+    if (ids.has(w)) return 'yes';
+    if (!repoIds.size) return mine.recortado ? null : 'no';
+    // el repo de los pedidos manda; si no, el remoto `<plataforma>/<dueño>/<repo>`: lo que va después de la plataforma
+    const declared = String((project && project.repoPedidos) || '').toLowerCase();
+    const remote = String((project && project.remoto) || '').toLowerCase().split('/').slice(1).join('/');
+    const repo = OWNER_REPO.test(declared) ? declared : remote;
+    if (OWNER_REPO.test(repo) && repoIds.has(`${repo}#${w}`)) return 'yes';
+    // sin un repo con qué cruzar no se sabe si un número de la lista es el suyo
+    if (!OWNER_REPO.test(repo)) return null;
+    return mine.recortado ? null : 'no';
+  };
 }
 
 // Una lectura de más de una hora no se muestra: una historia pudo terminar desde entonces.
@@ -635,31 +850,33 @@ const inOrder = (list) => [...list].sort((a, b) => priorityRank(a) - priorityRan
  * para «Pendientes»; `pie`, lo que la tabla dice abajo. Todo va con `local: true`: es de esta máquina y no viaja al sitio.
  * `wordOf` dice el estado en palabras: las pone la oficina, que es la que habla.
  */
-function view({ snap, nota = null, runs = [], filas = [], nameOf = () => null, wordOf = (e) => e, now = Date.now() }) {
+function view({ snap, nota = null, runs = [], filas = [], nameOf = () => null, wordOf = (e) => e, now = Date.now(), mine = null, workPlatform = null }) {
   const howItGoes = (s) => [wordOf(s.estado), s.trabajo ? `pedido de trabajo ${s.trabajo}` : ''].filter(Boolean).join(' · ');
   const pie = nota ? [nota] : [];
   if (!snap) return { cards: [], rows: [], pie };
+  const assignedOf = assignedMatcher(mine, workPlatform);
   const onBoard = new Set(filas.filter((f) => f.historia && f.estado !== 'hecho').map((f) => String(f.historia)));
   const cards = [];
   const rows = [];
   for (const p of snap.proyectos || []) {
     const hs = inOrder(p.historias || []);
     if (!hs.length && !p.sinLeer) continue;
-    const mine = hs.filter((s) => runOf(s, runs)).length;
+    const here = hs.filter((s) => runOf(s, runs)).length;
     const parts = [];
-    if (mine) parts.push(`${mine} en esta máquina`);
-    if (hs.length - mine) parts.push(`${hs.length - mine} sin asignar`);
+    if (here) parts.push(`${here} en esta máquina`);
+    if (hs.length - here) parts.push(`${hs.length - here} sin asignar`);
     if (p.sinLeer) parts.push(p.sinLeer === 1 ? '1 no se pudo leer' : `${p.sinLeer} no se pudieron leer`);
     const fetched = Date.parse(p.traidoAt);
     if (p.deTuCopia) parts.push('de tu copia');
     else if (Number.isFinite(fetched)) parts.push(`traído ${ago(now - fetched)}`);
     const titles = hs.map((s) => s.titulo || s.archivo);
     const que = [...titles.slice(0, 2), ...(titles.length > 2 ? [`y ${titles.length - 2} más`] : [])].join('; ');
-    rows.push({ grupo: p.nombre, que, col: parts.join(' · '), seccion: SECTION, local: true, trabajos: hs.map((s) => ({ numero: String(s.id), titulo: s.titulo || s.archivo, quien: whoOf(s, runs, { nameOf }), como: howItGoes(s) })) });
-    for (const s of hs) if (!runOf(s, runs) && !onBoard.has(String(s.id))) cards.push(s);
+    rows.push({ grupo: p.nombre, que, col: parts.join(' · '), seccion: SECTION, local: true, trabajos: hs.map((s) => ({ numero: String(s.id), titulo: s.titulo || s.archivo, quien: whoOf(s, runs, { nameOf, assigned: assignedOf(s, p) }), como: howItGoes(s) })) });
+    for (const s of hs) if (!runOf(s, runs) && !onBoard.has(String(s.id))) cards.push({ s, assigned: assignedOf(s, p) });
   }
   for (const repo of snap.sinHistorias || []) pie.push(`En ${repo} no encontré sus historias`);
-  return { cards: inOrder(cards).map((s) => ({ titulo: `${s.id} · ${s.titulo || s.archivo}`, quien: 'sin asignar', hora: '', grupo: 'Historias', nota: howItGoes(s), local: true })), rows, pie };
+  const byStory = new Map(cards.map((c) => [c.s, c.assigned]));
+  return { cards: inOrder(cards.map((c) => c.s)).map((s) => ({ titulo: `${s.id} · ${s.titulo || s.archivo}`, quien: whoOf(s, [], { assigned: byStory.get(s) }), hora: '', grupo: 'Historias', nota: howItGoes(s), local: true })), rows, pie };
 }
 
 if (require.main === module) {
@@ -690,4 +907,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { WORK_DAYS, READY, OPEN, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runOf, whoOf, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };
+module.exports = { WORK_DAYS, READY, OPEN, IN_MAIN_COMMITS, idsOfSubject, workInMain, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runsOfTheMailbox, runOf, whoOf, assignedMatcher, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };

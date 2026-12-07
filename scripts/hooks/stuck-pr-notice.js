@@ -37,7 +37,8 @@
 // (`requeued-prs.json`); si no, sale por qué no. Uno caído por choque o porque la cola venció, también con la misma punta.
 // Uno caído por pruebas en rojo, o por un motivo que no se conoce, con la misma punta no: volvería a caer; y si no se sabe
 // con qué punta cayó, tampoco: no se adivina por fechas. Las dos cosas se dicen. Lo mismo, y las caídas de la cola, le
-// llegan a la coordinadora en cada turno.
+// llegan a la coordinadora en cada turno. Sólo los del equipo (T-529): uno de afuera o desde un fork no se re-encola nunca,
+// y la mutación fija la punta revisada (`expectedHeadOid`).
 //
 // LISTO Y SIN ENTRAR, en GitHub: un pedido limpio, no borrador, sin auto-merge, fuera de la cola y sin caída registrada,
 // igual más de 10 minutos, sale con el comando para encolarlo: nadie lo va a mergear. Lo mismo le llega a la coordinadora en
@@ -403,7 +404,7 @@ async function refrescar(tree, home = os.homedir()) {
     escribirJson(propiosDe(dir), leerPropios({ repos: declarados.repos, ahora }));
     if (declarados.publico) escribirJson(afueraDe(dir), leerAfuera(declarados.publico, tree, ahora));
     escribirJson(alertasDe(dir), await leerAlertas(declarados.repos, tree, ahora));
-    reencolarLosListos(dir, declarados.repos, leidas, ahora);
+    reencolarLosListos(dir, declarados.repos, leidas, ahora, { home });
   } finally {
     try { fs.rmSync(candadoDe(dir), { force: true }); } catch { /* vence solo */ }
   }
@@ -505,8 +506,10 @@ function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { l
           linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) con los controles requeridos en verde hace ${haceDe(ms)}, pero no está listo: ${sinAnalisis}. No lo encoles hasta que su análisis de seguridad esté en verde y sin alertas · ${limpio(p.sourceBranch, 120)}` });
         continue;
       }
+      const deLaFoto = Number.isFinite(vieja) && vieja >= FOTO_MS;
       trabados.push({ ms, creado: Number.isFinite(creado) ? creado : Infinity, number: p.number,
-        linea: Number.isFinite(vieja) && vieja >= FOTO_MS
+        ...(!deLaFoto && ID_PEDIDO.test(String(p.nodeId || '')) ? { nodeId: String(p.nodeId) } : {}),
+        linea: deLaFoto
           ? `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) listo hace ${haceDe(ms)} según la lectura de hace ${haceDe(vieja)}: no sé si ya entró a la cola; la lectura nueva corre de fondo. Si sigue afuera, se encola con ${comandoParaEncolar(repo, p.number, p.nodeId)} · ${limpio(p.sourceBranch, 120)}`
           : `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) listo y sin auto-merge hace ${haceDe(ms)}, fuera de la cola: nadie lo va a mergear — encolalo con ${comandoParaEncolar(repo, p.number, p.nodeId)} · ${limpio(p.sourceBranch, 120)}` });
     }
@@ -519,10 +522,19 @@ function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { l
 // re-encola UNA vez por punta, y sólo si está aprobado (o no exige revisión), limpio (CLEAN) y con todas sus comprobaciones
 // en verde; si no, sólo avisa por qué no. Cada intento queda en `requeued-prs.json` (`<repo>#<n>`: punta, cuándo, si salió
 // y lo que dijo GitHub). Los de un bot, los borradores y los que ya están en la cola no cuentan.
+// SÓLO LOS DEL EQUIPO (T-529). Re-encolar no pasa por ningún click: un pedido de afuera del equipo (su autor no está en
+// `pull_requests.team_authors`, o sin lista no es la cuenta del CLI; la regla de scripts/lib/external-pr.js) o desde una
+// copia ajena del repo (un fork) no se re-encola nunca. Lo encola la persona con la firma del pedido de afuera, y un empuje
+// nuevo suyo no entra solo. Sin saber quién es del equipo, no se re-encola nada. Y la mutación lleva `expectedHeadOid` con
+// la punta que se revisó: un empuje que llega entre la lectura y la llamada no entra a la cola.
 // el identificador opaco de GitHub (base64: también `+` y `/`); nunca empieza con `-`, así que no se lee como opción
 const ID_PEDIDO = /^[A-Za-z0-9_=+/][A-Za-z0-9_=+/-]*$/;
+// la punta de un pedido: un commit entero (sha-1 o sha-256)
+const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const reencoladosDe = (dir) => path.join(dir, 'requeued-prs.json');
+// la que se le da a una persona para encolar a mano, y la del re-encolado de fondo, que fija la punta revisada
 const MUTACION_ENCOLAR = 'mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){mergeQueueEntry{state}}}';
+const MUTACION_REENCOLAR = 'mutation($id:ID!,$oid:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$oid}){mergeQueueEntry{state}}}';
 
 // Las caídas que pueden volver a la cola con la misma punta: el choque (la destino pudo cambiar) y la cola vencida (sus
 // controles no llegaron a terminar). Por pruebas en rojo, o por un motivo que no se conoce, la misma punta vuelve a caer.
@@ -602,12 +614,28 @@ function motivoParaNo(p) {
 }
 
 /**
- * Los pedidos para re-encolar y los que quedaron afuera con su motivo: `{ encolar: [{ clave, repo, number, nodeId,
- * punta }], esperan: [{ clave, linea }] }`. Un pedido ya intentado con la misma punta no se vuelve a intentar.
+ * Por qué un pedido no es del equipo para re-encolarlo (T-529), o null si lo es. `equipo` es `{ cuentas }` o `{ error }`
+ * (`cuentasDelEquipo` de external-pr.js); sin él no se sabe, y no se re-encola.
  */
-function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now()) {
+function deAfuera(p, equipo) {
+  if (p.fromFork === true) return 'viene de una copia ajena del repo (un fork): lo encola la persona con la firma del pedido de afuera';
+  if (!equipo || !Array.isArray(equipo.cuentas)) return null;
+  const EPR = require(path.join(__dirname, '..', 'lib', 'external-pr.js'));
+  const cuentas = new Set(equipo.cuentas.map(EPR.cuentaComparable));
+  return p.author && cuentas.has(EPR.cuentaComparable(p.author)) ? null
+    : `es de ${limpio(p.author || 'una cuenta que la plataforma no dijo', 40)}, de afuera del equipo: lo encola la persona con la firma del pedido de afuera`;
+}
+
+/**
+ * Los pedidos para re-encolar y los que quedaron afuera con su motivo: `{ encolar: [{ clave, repo, number, nodeId,
+ * punta }], esperan: [{ clave, linea }] }`. Un pedido ya intentado con la misma punta no se vuelve a intentar. Sólo se
+ * encola con `equipo` leído (`{ cuentas }`): sin él, o con `{ error }`, `encolar` sale vacío, y uno de afuera o de un
+ * fork sale en `esperan` sólo cuando se sabe.
+ */
+function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equipo } = {}) {
   const encolar = [];
   const esperan = [];
+  const conEquipo = Boolean(equipo && Array.isArray(equipo.cuentas));
   for (const repo of repos) {
     if (repo.platform !== 'github') continue;
     const r = leidas[claveDe(repo)];
@@ -615,24 +643,29 @@ function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now()) {
     for (const p of porNumero(r.value)) {
       if (p.draft || p.inQueue !== false || esBot(p.author) || !pidioEntrarAntes(p)) continue;
       const clave = `${claveDe(repo)}#${p.number}`;
-      const motivo = motivoParaNo(p);
+      const motivo = deAfuera(p, equipo) || motivoParaNo(p);
       if (motivo) {
         esperan.push({ clave, linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) quedó fuera de la cola ${comoQuedoAfuera(p, ahora)}: no lo re-encolo porque ${motivo} · ${limpio(p.sourceBranch, 120)}` });
         continue;
       }
       const antes = intentos[clave];
-      if (antes && antes.punta === p.sourceCommit) continue;
+      if (!conEquipo || (antes && antes.punta === p.sourceCommit)) continue;
       encolar.push({ clave, repo, number: p.number, nodeId: p.nodeId, punta: p.sourceCommit });
     }
   }
   return { encolar, esperan };
 }
 
-/** Encola cada uno con la mutación de GitHub y devuelve el intento de cada uno (`{ <clave>: { punta, at, ok, detalle } }`). */
+/**
+ * Encola cada uno con la mutación de la cola, fijando la punta revisada (`expectedHeadOid`), y devuelve el intento de cada
+ * uno (`{ <clave>: { punta, at, ok, detalle } }`). Una punta que no es un commit entero no se encola.
+ */
 function reencolar(lista, { env = process.env, plataforma = process.platform, run = spawnSync, ahora = Date.now() } = {}) {
   const intentos = {};
   for (const item of lista) {
-    const llamada = llamadaDe(env.TYCON_GH_CMD || 'gh', ['api', 'graphql', '-f', `query=${MUTACION_ENCOLAR}`, '-f', `id=${item.nodeId}`], plataforma);
+    const conPunta = OID.test(String(item.punta || ''));
+    const llamada = conPunta ? llamadaDe(env.TYCON_GH_CMD || 'gh', ['api', 'graphql', '-f', `query=${MUTACION_REENCOLAR}`, '-f', `id=${item.nodeId}`, '-f', `oid=${item.punta}`], plataforma)
+      : { problem: 'la plataforma no dio la punta del pedido: sin ella no se fija lo que entra, y no se encola' };
     let ok = false;
     let detalle;
     if (llamada.problem) detalle = llamada.problem;
@@ -663,11 +696,22 @@ function leerIntentos(dir) {
 /**
  * Re-encola los listos de la lectura, fallando cerrado: con los intentos ilegibles no hace nada, y cada intento se anota
  * ANTES de llamar a GitHub (si no se puede anotar, no se encola): un intento sin anotar se repetiría en cada lectura.
+ * Quién es del equipo sale de external-pr.js (`opciones.equipo` en las pruebas); si no se sabe, no se encola nada.
  */
 function reencolarLosListos(dir, repos, leidas, ahora, opciones = {}) {
   const { intentos, problema } = leerIntentos(dir);
   if (problema) return;
-  const { encolar } = paraReencolar(repos, leidas, intentos, ahora);
+  let equipo = opciones.equipo;
+  if (!equipo) {
+    const env = opciones.env || process.env;
+    // la cuenta del CLI, si el perfil no lista el equipo, con el mismo `gh` que la lectura (TYCON_GH_CMD en las pruebas)
+    const run = (_gh, args, o) => {
+      const l = llamadaDe(env.TYCON_GH_CMD || 'gh', args, opciones.plataforma || process.platform);
+      return l.problem ? { error: new Error(l.problem) } : spawnSync(l.file, l.args, { ...o, windowsHide: true, shell: l.shell });
+    };
+    try { equipo = require(path.join(__dirname, '..', 'lib', 'external-pr.js')).cuentasDelEquipo({ home: opciones.home, env, run }); } catch (e) { equipo = { error: e.message }; }
+  }
+  const { encolar } = paraReencolar(repos, leidas, intentos, ahora, { equipo });
   if (!encolar.length) return;
   const pendientes = Object.fromEntries(encolar.map((e) => [e.clave, { punta: e.punta, nodeId: e.nodeId, at: new Date(ahora).toISOString(), ok: false, detalle: 'sin respuesta todavía' }]));
   try { escribirJson(reencoladosDe(dir), { ...intentos, ...pendientes }); } catch { return; }
@@ -737,7 +781,28 @@ function avisoSinLeer(dir, sinLeer, tree, now) {
  * dejó la última lectura. No sale a la red: con la foto vencida o sin foto, lanza la lectura de fondo y usa la que hay
  * (o ninguna), y sin una lectura de la última hora lo dice en `problem`. Su reloj vive aparte (`green-prs.json`), para no mover el del arranque. `{ lines, problem }`.
  */
-function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now() } = {}) {
+/**
+ * Si cada pedido está ahora en la cola de merge de su plataforma: un mapa identificador → true/false, de una sola consulta; null
+ * si no contestó. Lo que no vino no entra al mapa: queda como no sabido.
+ */
+function colaEnVivo(ids, { env = process.env, plataforma = process.platform, run = (f, a, o) => spawnSync(f, a, { ...o, env, windowsHide: true }) } = {}) {
+  const lista = (ids || []).filter((id) => ID_PEDIDO.test(String(id)));
+  if (!lista.length) return new Map();
+  let dir;
+  try {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cola-'));
+    const cuerpo = path.join(dir, 'consulta.json');
+    fs.writeFileSync(cuerpo, JSON.stringify({ query: 'query($ids:[ID!]!){nodes(ids:$ids){... on PullRequest{id mergeQueueEntry{state}}}}', variables: { ids: lista } }));
+    const d = jsonDe(salidaDe(env.TYCON_GH_CMD || 'gh', ['api', 'graphql', '--method', 'POST', '--input', cuerpo], { plataforma, run }));
+    const nodes = d && d.data && Array.isArray(d.data.nodes) ? d.data.nodes : null;
+    if (!nodes) return null;
+    const out = new Map();
+    for (const n of nodes) if (n && typeof n.id === 'string' && 'mergeQueueEntry' in n) out.set(n.id, Boolean(n.mergeQueueEntry));
+    return out;
+  } catch { return null; } finally { if (dir) try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* temporal */ } }
+}
+
+function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now(), enLaCola = colaEnVivo } = {}) {
   if (readVar('TYCON_STUCK_PR_NOTICE') === '0') return { lines: [], problem: null };
   const declarados = reposDelArnes(tree);
   if (declarados.problema) return { lines: [], problem: declarados.problema };
@@ -761,7 +826,13 @@ function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env
   const previo = leerJson(relojArchivo) || {};
   // con la foto de más de FOTO_MS, ninguno se da por fuera de la cola (la lectura nueva ya se lanzó)
   const lecturaDeHace = edad >= FOTO_MS ? Object.fromEntries(declarados.repos.map((r) => [claveDe(r), edad])) : {};
-  const { trabados, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace });
+  const { trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace });
+  // la foto vale FOTO_MS: uno que entró a la cola después de ella saldría como afuera en cada turno. Antes de decirlo se
+  // pregunta por la cola de esos (una consulta); si no contesta, se avisa como antes
+  const aConfirmar = segunLaFoto.filter((t) => t.nodeId).map((t) => t.nodeId);
+  let cola = null;
+  if (aConfirmar.length) { try { cola = enLaCola(aConfirmar); } catch { cola = null; } }
+  const trabados = cola ? segunLaFoto.filter((t) => !(t.nodeId && cola.get(t.nodeId) === true)) : segunLaFoto;
   let problem = sinLeer.length ? avisoSinLeer(dir, sinLeer, tree, now) : null;
   try { escribirJson(relojArchivo, estado); } catch (e) { problem = `no pude guardar desde cuándo está verde cada pedido (${e.code || e.message})`; }
   trabados.sort((a, b) => b.ms - a.ms || a.creado - b.creado || a.number - b.number);
@@ -880,7 +951,7 @@ async function main() {
 
 // Si algo falla después de saber que el repo aplica, se dice; antes, se calla. El arranque nunca se rompe.
 let aplica = false;
-module.exports = { reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
+module.exports = { colaEnVivo, reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
 if (require.main !== module) { /* lo usa la coordinadora: no corre el arranque */ } else if (process.argv[2] === '--refresh') {
   refrescar(path.resolve(process.argv[3] || ROOT)).catch(() => { /* la próxima lo intenta otra vez */ }).finally(() => process.exit(0));
 } else main().catch((e) => {

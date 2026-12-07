@@ -127,16 +127,23 @@ test('T13 Signals_ExcluidosConfigPruebaMd_NoCuentan @story-8.196 @ac-11', (t) =>
   assert.deepStrictEqual(fuertes(buscar(carril([d]))), []);
 });
 
-test('T14 Signals_SinPaquete_SoloDebiles @story-8.196 @ac-12', (t) => {
+// 🔴 Falla con: sin paquetes, un .ts que guarda callado: «no medido» no es limpio.
+test('T17 SourceSignals_SinPaquete_NoMedido @story-8.196 @ac-12 @story-9.3 @ac-4', (t) => {
   const d = repo(t);
   escribir(d, 'src/roles.ts', 'sdk.process.start({ processName: "x" });\n');
   const r = buscar(carril([d]), SS().DEBILES);
-  assert.deepStrictEqual(fuertes(r), []);
-  assert.deepStrictEqual(r.hallazgos.map((h) => [h.strength, h.file]), [['weak', 'src/roles.ts']]);
+  // ninguna señal fuerte de un paquete: la débil avisa y el .ts queda «no medido»
+  assert.deepStrictEqual(r.hallazgos.map((h) => [h.id, h.strength, h.file]).sort(),
+    [['nombre-de-archivo', 'weak', 'src/roles.ts'], ['sin-detector', 'strong', 'src/roles.ts']]);
+  assert.strictEqual(fuertes(r)[0].texto, '.ts');
   // y sin paquetes instalados, cargar devuelve sólo las del núcleo
   const vacio = tmp(t, 'datos-packs-');
   const c = SS().cargar({ repo: d, packsDir: vacio });
   assert.deepStrictEqual(c.senales.map((s) => s.strength), SS().DEBILES.map(() => 'weak'));
+  // y el freno de guardar no guarda: pide la decisión de una persona
+  const h = home(t);
+  const f = brake().frenoDeDatos(carril([d]), SID, h, [d], { sinSeguir: true, cargar: () => ({ senales: [...SS().DEBILES], avisos: [] }) });
+  assert.ok(f && /no tengo detector de quién ve qué dato para \.ts/.test(f.texto) && /allow-data-change/.test(f.texto), JSON.stringify(f));
 });
 
 // 🔴 Falla con: el freno que sólo mira lo agregado, o lo preparado para guardar, o lo que git ya sigue.

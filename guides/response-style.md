@@ -42,7 +42,7 @@ ENTIENDA y pueda DECIDIR, no para demostrar el trabajo hecho.**
 1. **Conclusión primero**, en palabras de negocio: qué pasó / qué se está haciendo / qué sigue.
 2. **Cero tecnicismos sin traducir** la primera vez que aparecen.
 3. **El detalle nunca viaja solo**: queda guardado en un archivo y se entrega únicamente si la persona
-   lo pide.
+   lo pide. El largo de cada respuesta lo mide `scripts/hooks/response-style-meter.js` al cerrar el turno.
 4. **Toda pregunta lleva contexto claro + pregunta clarita**, y una decisión por vez — si el lector no
    puede decidir con lo que le mandaste, el mensaje falló.
 

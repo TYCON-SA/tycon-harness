@@ -1452,6 +1452,31 @@ test('TopeDeLaMaquina_MasSuitesQueElTope_CorrenLasMasCercanas — las demás que
   assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).scoped.capped, undefined, todas.stdout);
 });
 
+test('TopeDeLaMaquina_CorridaCruzada_TambienTopa @T-556 — con la historia en otro repo (--only-touched), pasado el tope corren las más cercanas', () => {
+  // 🔴 rojo si: el tope vive sólo en la corrida acotada por el repo → en la cruzada (la 8.343) tocar una pieza que
+  //    nombran cientos de suites las corre todas en la máquina del dev, aunque la completa la corra la CI del pedido.
+  const f = repoQueAcota();
+  const escribir = (rel, texto) => { const p = path.join(f.repo, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, texto); };
+  const lista = JSON.parse(fs.readFileSync(path.join(f.repo, 'scripts', 'tests', 'suites.json'), 'utf8'));
+  const nuevas = { 'pieza-propia.test.sh': 'pieza.js', 'por-ruta.test.sh': 'lib/pieza.js', 'n1.test.sh': 'pieza.js', 'n2.test.sh': 'pieza.js', 'n3.test.sh': 'pieza.js', 'tocada.test.sh': 'nada' };
+  for (const [nombre, lee] of Object.entries(nuevas)) {
+    escribir(`scripts/tests/${nombre}`, `#!/usr/bin/env bash\n# lee ${lee}\nexit 0\n`);
+    lista.diarias.push({ raiz: 'arnes', ruta: `tests/${nombre}` });
+  }
+  fs.writeFileSync(path.join(f.repo, 'scripts', 'tests', 'suites.json'), JSON.stringify(lista));
+  const touched = path.join(f.root, 't.json');
+  fs.writeFileSync(touched, JSON.stringify({ known: true, files: ['lib/pieza.js', 'scripts/tests/tocada.test.sh'], sources: {} }));
+  const out = path.join(f.root, 'o.json');
+  const r = spawnSync('node', [RUNNER, f.repo, out, '--skills', f.skills, '--touched', touched, '--only-touched', '--max-suites', '3'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  const resumen = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.deepEqual(resumen.capped, { max: 3, chosen: 6, deferred: 3 });
+  const diferidas = resumen.deferred_suites.filter((d) => /pasa el tope de 3 suites de la máquina/.test(d.reason)).map((d) => path.basename(d.suite)).sort();
+  assert.deepEqual(diferidas, ['n1.test.sh', 'n2.test.sh', 'n3.test.sh'], 'quedan afuera las menos cercanas');
+  assert.match(r.stdout, /tope de la máquina: 6 suites leen lo tocado; corren las 3 más cercanas y 3 quedan fuera \(la suite completa la corre la CI del pedido\)/);
+  assert.equal(resumen.corridas, 3);
+});
+
 test('ConBase_NoAvisa — sabiendo qué se tocó, y en un repo que no acota, no hay aviso', () => {
   // 🔴 mutación: avisar siempre gasta el aviso: se deja de leer.
   const f = repoQueAcota();

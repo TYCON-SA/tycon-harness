@@ -27,7 +27,7 @@ Se agrava cuando, **al mismo tiempo**, el agente tiene **8–11 subagentes (advi
 1. **Durante la iteración: solo el archivo tocado.**
    - Vitest/Jest: `npm test -- <patrón-del-archivo>` (ej: `npm test -- ZonasResumen`).
    - .NET xUnit: `dotnet test --filter "FullyQualifiedName~<Clase>"` o `--filter "Name~<Test>"`.
-   - **NUNCA** `npm test` / `vitest run` / `dotnet test` **sin scope** mientras se itera.
+   - **NUNCA** `npm test` / `vitest run` / `dotnet test` **sin scope** mientras se itera (lo frena `scripts/hooks/test-scope-guard-pre.sh`).
 
 2. **La suite completa: en el portón de `/tycon-merge-to-main`, con el OK del dev, o dentro del
    pipeline de stories.** Fuera del pipeline, un commit a `dev` va con los tests del área tocada: el
@@ -82,7 +82,9 @@ Se agrava cuando, **al mismo tiempo**, el agente tiene **8–11 subagentes (advi
    por vez. Si otra tiene el turno, el portón sale 75 sin correr nada y dice quién lo tiene.
 
 3. **Nunca full-suite + fan-out de subagentes simultáneo.** Si hay advisors/subagentes corriendo,
-   **esperar** a que terminen antes de lanzar la suite completa (y viceversa). Secuenciar, no superponer.
+   **esperar** a que terminen antes de lanzar la suite completa (y viceversa). Secuenciar, no superponer. Fuera del
+   portón, la suite sin filtro la frena `scripts/hooks/test-scope-guard-pre.sh`; el portón mismo no mira si hay
+   subagentes corriendo.
 
 4. **Cap de subagentes en paralelo.** No spawnear 8–11 agentes de una. Batchear en grupos de **≤4–5**
    o secuenciar. (El runtime ya capa la concurrencia, pero un fan-out grande igual suma carga de I/O.)
@@ -130,6 +132,11 @@ paralelo. Lo que no puede leer (comillas sin cerrar, el texto de un shell armado
 El escape `TYCON_FULL_SUITE=1` vale cuando acompaña al comando de pruebas: como prefijo, con `env`, exportado o con
 `$env:` antes en el mismo comando. Nombrarlo en un texto (un `echo`, un mensaje de commit) no lo usa.
 
+Además, con el pase adversarial de la ejecución corriendo, la sesión no corre pruebas, ni acotadas ni `node --test`:
+los cazadores corren las suyas en ese rato, y una sesión que corre las propias les quita la máquina hasta que la
+herramienta los corta y sus lentes quedan sin medir. Se espera la notificación del pase. El mismo freno lo mide en
+sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frenar, hasta que una persona decida.
+
 ## Las suites del arnés: cuántas a la vez, cuáles corren y cuáles son las lentas
 
 - **Cuántas a la vez.** El portón (`test-gate.sh`) y las portables corren `min(núcleos menos dos, núcleos menos la
@@ -162,7 +169,7 @@ El escape `TYCON_FULL_SUITE=1` vale cuando acompaña al comando de pruebas: como
 
 La disciplina de comportamiento no alcanza (un dev humano, o un agente futuro, puede correr la suite
 completa igual). **Acotá los workers en la config** para que la suite completa **nunca** sature, aun
-cuando se corra entera:
+cuando se corra entera: <!-- censo: no es pauta -->
 
 ### Vitest (`vitest.config.ts`)
 
@@ -213,8 +220,9 @@ test: {
 - Palanca siguiente si hace falta más: `environmentMatchGlobs` para correr stores/services/utils
   en `node` (sin jsdom), y fake timers en los archivos lentos que esperan timers reales.
 
-**Gotcha de observabilidad**: NUNCA validar una corrida larga
-pipeada a `tail`/`head` — deja ciego hasta el final. Siempre `> /tmp/run.log 2>&1` y leer el log.
+**Gotcha de observabilidad** (recomendación): una corrida larga pipeada a `tail`/`head` deja ciego hasta el final.
+Conviene mandarla a un archivo (`> /tmp/run.log 2>&1`) y leer el log. El rojo tapado por el tubo ya lo cubre la regla
+del código de salida.
 
 ### .NET (`dotnet test`)
 
@@ -231,7 +239,7 @@ xUnit parallelization). El riesgo es menor, pero para suites grandes:
 
 Al cerrar «Correr las pruebas», el chequeo de mutantes rompe el código nuevo a propósito y corre **sólo las pruebas que
 la historia declara**, una vez por mutante, sobre una copia del repo. Nunca la suite entera: si no puede acotar, sale
-«estructural» y no corre nada.
+«estructural» y no corre nada. <!-- censo: no es pauta -->
 
 - **Qué recetas mutan:** Jest y Vitest (con el binario del paquete, `node_modules/.bin/…`), .NET (`dotnet test` con el
   `.csproj` de pruebas más cercano y un filtro por clase), pytest y `node --test`. Muta JavaScript/TypeScript, C# y
@@ -271,7 +279,7 @@ su HOME falsa a mano y a su manera, y alguna termina ensuciando los registros re
   `fake_home_create <dir> [--installer]` arma la HOME falsa (y fija el arnés y agent-skills con lo que
   resolvía la real); se puede llamar una vez por caso, o dentro de una subshell para que no salga de ahí.
 - El control es **evidencia positiva**: `fake_home_count <registro> <texto>` cuenta lo que quedó en la HOME
-  falsa. Nunca «el registro real no creció»: las sesiones del dev escriben ahí al mismo tiempo.
+  falsa. Nunca «el registro real no creció»: las sesiones del dev escriben ahí al mismo tiempo. <!-- censo: no es pauta -->
 - En `node --test`, lo mismo a mano: HOME temporal ANTES de los `require` (hay rutas que se fijan al cargar
   el módulo) y devuelta en `test.after`, con una afirmación positiva sobre la temporal.
 - La carpeta del laboratorio se protege con `scripts/tests/lib/lab-guard.js`: en bash,

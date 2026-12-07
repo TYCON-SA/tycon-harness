@@ -2145,3 +2145,21 @@ test('MB5 Wip_MainWaitAndFix_Texts @story-8.294 @ac-14: la espera a main no dice
   fs.writeFileSync(path.join(m.state, 'main-check', 'acme-1234abcd.json'), JSON.stringify({ broken: [{ id: 'main-1', suites: [], waiting: [], fix: { session: 'arreg000-2' }, closed: NOW }] }));
   assert.doesNotMatch(String(run(m).rows.find((x) => x.session.startsWith('arreg')).state), /arregla main/);
 });
+
+// 🔴 Falla con: la espera anotada hace días sigue diciendo «espera …» (caso del 5/12: «espera la llave del modelo del
+// dueño», del 30/11 y ya resuelta, hizo creer que el dueño debía algo).
+test('T537 Wip_OldWaitExpires @T-537: la espera que la sesión no repitió en 12 h vence: deja de decir «espera» y dice que venció', () => {
+  const m = toyMachine();
+  const at = (min) => new Date(Date.parse(NOW) - min * 60000).toISOString();
+  fs.mkdirSync(path.join(m.state, 'doing'), { recursive: true });
+  fs.writeFileSync(path.join(m.state, 'doing', 'vieja000-1.json'), JSON.stringify({ text: 'probar el modelo', at: at(5 * 24 * 60), waitingFor: 'la llave del modelo del dueño', waitingSince: at(5 * 24 * 60) }));
+  session(m, process.pid, 'vieja000-1', 'vieja', { status: 'idle' });
+  // repetida hace una hora, aunque esté anotada desde hace días: sigue
+  fs.writeFileSync(path.join(m.state, 'doing', 'nueva000-2.json'), JSON.stringify({ text: 'otra cosa', at: at(60), waitingFor: 'la llave del modelo del dueño', waitingSince: at(5 * 24 * 60) }));
+  session(m, process.pid, 'nueva000-2', 'nueva', { status: 'idle' });
+  const r = run(m);
+  const of = (name) => r.rows[r.rows.findIndex((x) => x.session.startsWith(name))];
+  assert.doesNotMatch(String(of('vieja').end), /^espera/, JSON.stringify(of('vieja')));
+  assert.match(String(of('vieja').end), /venció la espera «la llave del modelo del dueño»/, JSON.stringify(of('vieja')));
+  assert.match(String(of('nueva').end), /^espera la llave del modelo del dueño/, 'la que la repite sigue esperando');
+});

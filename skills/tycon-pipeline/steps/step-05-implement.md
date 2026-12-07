@@ -76,7 +76,7 @@ DOS:
 
 Razón: con la story recién validada limpia y el plan dentro del contrato de archivos, no hay superficie de scope creep
 que detectar ANTES de codear; el re-chequeo posterior a la implementación en «Revisores» (que corre SIEMPRE) atrapa la
-deriva real del código. Medido en una ejecución: este chequeo previo costó ~80K tokens (Opus) para devolver 0 hallazgos
+deriva real del código. Medido en una ejecución: este chequeo previo costó ~80K tokens (nivel potente) para devolver 0 hallazgos
 sobre una story validada 5 minutos antes. Anunciar el salteo con la evidencia de ambas condiciones (regla E.i: salteo
 documentado + verificable, nunca inferido).
 

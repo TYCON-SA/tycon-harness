@@ -80,6 +80,8 @@ Cada regla tiene un rule ID estable (citado en el mensaje de bloqueo).
 | **GIT-C5** | Mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: `gh pr merge … --admin`; `gh api` que escribe un merge (`pulls/<n>/merge`, `merges`, `mergePullRequest`, `mergeBranch`), mueve una rama (`git/refs/heads/<rama>` con PATCH, `updateRef`), una regla (`rulesets`) o la protección de una rama; `az repos pr update\|create --bypass-policy` cierto; `az repos policy … create\|update\|delete` (crear una política con su tipo —aprobadores, compilación, estrategia de merge, tamaño de archivo, mayúsculas, revisores, comentarios, tareas vinculadas— o un conjunto de reglas nuevo de GitHub endurece la rama y no pide firma; cambiar o borrar un conjunto de reglas la pide con un cuadro que dice que lo reemplaza entero o lo borra, y lo que manda el comando); `az devops security permission update` con los bits 128, 32768, 2048 u 8192; `az rest` o `az devops invoke` que escriben sobre pedidos, políticas o permisos. Lo lee `scripts/lib/ci-bypass.js` | La cuenta del agente puede ser administradora: sin este freno, la CI y la constancia de los controles dejan de ser la segunda llave. Pide la firma `merge-bypass` (`escape:merge-bypass`, nivel 3) en la ventana o, sin ventana, con un click o un «aprobado»: vale para ese comando, una vez, y nunca por delegación (en Codex, por la terminal). Lo que el lector no entiende entero frena sin ventana: escondida (`bash -c`, `eval`, `$(…)`, una variable, `xargs`, `find -exec`, un cuerpo que no se lee), lanzada por un programa que no es una envoltura conocida (`arch`, `flock`, `sudo -E`), o con una palabra que arma la terminal donde puede ir la forma; si el lector no carga, frena. Leer y el camino normal (`gh pr merge <n> --merge`) pasan. El empuje directo a main del arnés público lo frena el freno de publicación, sin salida para el agente |
 | **GIT-C6** | `git reset --hard`, `git stash` (también `push`, `save`, `-u`), `git stash clear` y `git stash drop` sin decir cuál, cuando la copia tiene cambios sin commitear o la pila tiene algo. Pasan la copia limpia, la pila vacía y `git stash push -- <archivos>`, que esconde sólo lo que nombra | Borra o esconde trabajo sin commitear que puede ser de otra sesión o de la persona; la pila de `stash` la comparten todas las copias del repo |
 | **GIT-C7** | Encolar o mergear un pedido de GitHub de alguien de afuera del equipo (su autor no está en `pull_requests.team_authors` del perfil): el merge del pedido por su comando, `enqueuePullRequest`, `enablePullRequestAutoMerge`, `mergePullRequest`, `pulls/<n>/merge`. Pide la firma del dueño; si no sabe de quién es el pedido (sin red, el número armado, el perfil roto), frena | El código de alguien de afuera entraría a main sin que el dueño lo vea |
+| **GIT-C8** | Cambiar a dónde apunta `origin`. La forma escrita sola y a la vista, `git remote set-url origin <url>` con la dirección sin nada que la terminal interprete, pide la firma del dueño: el cuadro muestra la dirección y vale para ese comando. Cualquier otra forma (por `git config`, con una variable, con otro comando al lado) la sigue frenando el freno de escrituras por consola, y dice cómo escribirla | Los controles que comparan con main le creen a `origin`: apuntado a otro lado, dejan de probar lo que está en la rama principal |
+| **GIT-C9** | Cambiar la configuración global de git. La forma escrita sola y a la vista, `git config --global <clave> <valor>` (también `--unset`, `--add` o `git config set --global`), pide la firma del dueño: el cuadro muestra el cambio y vale para ese comando, nunca por delegación. Escrita de otra forma (con una variable, una sustitución u otro comando al lado) frena y dice cómo escribirla. Leer (`--get`, `--list`) y la configuración de un repo (sin `--global`) pasan. Lo lee `skills/tycon-pipeline/scripts/lib/save-brake.js` (`configGlobal`) | El correo, el nombre, las llaves y los alias de la persona valen para todos sus repos: un commit con otro correo que llega a un repo público no se borra |
 | **SUP-C1** | `curl ... \| bash` / `wget ... \| sh` | Ejecuta código remoto sin auditar — supply chain attack |
 | **SUP-C2** | `eval $(curl ...)` | Peor variante: ejecuta en el shell actual |
 | **BMAD-C1** | La limpieza de BMAD 6 (`migrate_v6.py --clean`, también abreviada: `--cl`, `--clea`…) en un repo con historias nuestras (`.tycon/` o una historia con su cabecera), o en uno que no se puede saber (la raíz en una variable, un `cd` que no se lee, la llamada dentro de `bash -c`). El informe sin `--clean` y la limpieza en otro repo pasan. Lo lee `scripts/lib/bmad-guard.js` | Borra `_bmad/bmm/config.yaml`: `tycon-create-story` deja de ver las historias y vuelve a numerar desde el principio. La puesta a punto de cada repo la hace el arnés, sin limpieza ni migración |
@@ -508,6 +510,26 @@ carpeta, y el Explorador o el IDE. Ahí sigue la cura de siempre: la ejecución 
 
 Límite: si se borran las tres piezas, en la sesión no se ve. Lo ve el portón de la CI, que pide el registro de autoría
 de la historia para mergear.
+
+## ¿Por qué me frenó? ¿Me frenaría?
+
+Todo freno dice cómo seguir: su mensaje trae un renglón `Cómo seguir: …` con el comando, el archivo o a quién pedirle.
+El banco de controles lo exige: un caso que frena sin decir cómo seguir sale en rojo. Los frenos de antes que todavía
+no lo dicen están en `scripts/controls-bench/cases/way-forward-debt.json`, una lista que sólo se achica.
+
+Para entender un freno después, o antes de correr algo, sin cambiar nada:
+
+```bash
+node ~/.tycon/harness/scripts/tools/why-blocked.js recent              # los últimos frenos de esta sesión, en llano
+node ~/.tycon/harness/scripts/tools/why-blocked.js check -- git push --force origin main   # ¿me frenaría?
+```
+
+`recent` lee el hilo de la sesión y muestra, por freno, la hora, el comando, la regla con su motivo (el de la tabla de
+arriba), qué dijo y cómo se sigue. `check` le pasa el comando a los frenos que sólo deciden, en una casa vacía, y dice
+cuál frenaría y cómo se sigue. No corre el comando, no firma ni gasta una firma, y no ve las firmas ni la ejecución en
+curso de la sesión: al correrlo de verdad la respuesta puede cambiar. Los ganchos que hacen algo más que decidir (la
+memoria al commitear, los controles del cierre) y el freno de producción no se adelantan: dicen lo suyo al correr.
+Probar otras formas del comando hasta que pase es esquivar el freno: el camino es el que dice su mensaje.
 
 ## Log de bloqueos
 

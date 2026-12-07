@@ -1526,9 +1526,13 @@ function status({ cwd = process.cwd(), env = process.env, fetch = false } = {}) 
 // Un pedido, un comentario o una versión creados con `gh` publican texto sin pasar por `git push`. Acá se mira el TEXTO
 // DEL COMANDO (el lector de `gh` de su conector, por scripts/lib/command-readers.js): todo `gh` que no es de lectura y que apunta al repo público del arnés —porque lo
 // nombra (`--repo`, `GH_REPO`, la ruta de `gh api`) o porque se corre en un clon del arnés con un remoto público—.
+// Una llamada a la API que escribe archivos en una rama (la de contenidos, la de datos de git, `createCommitOnBranch`) es un
+// empuje sin `git push`: frena siempre, porque las reglas del empuje no pueden correr sobre él (`empuja` del lector).
 // Límite declarado: es un freno de la sesión del agente. Un `gh` tecleado en una terminal, la web de GitHub u otra
 // herramienta no pasan por acá; eso lo mira la verificación de lo publicado, de noche.
 const ghReader = () => require(path.join(ROOT, 'scripts', 'lib', 'command-readers.js')).lectorDe('gh');
+// Cómo se sigue cuando el freno no pudo hacer su trabajo (se cayó, no leyó el evento, se le acabó el reloj).
+const RETRY_LINE = 'Cómo seguir: volvé a correr el comando; si vuelve a frenar así, avisale a quien mantiene el arnés.';
 const READABLE_FORM = 'La forma que este freno sí lee: el texto en un archivo escrito ANTES (en otra llamada) y pasado con `--body-file <archivo>` '
   + '(`--notes-file` en una versión), o el bloque "$(cat <<\'EOF\' … EOF)" con el delimitador entre comillas.';
 
@@ -1646,8 +1650,9 @@ function reviewGhCommand(command, { cwd = process.cwd(), env = process.env, powe
     return { code: 2, lines: [
       '⛔ FRENADO — esta línea cambia de dónde salen la lista o el freno (TYCON_PUBLISH_DENYLIST, TYCON_GUIDES_DIR, TYCON_HOME), o la',
       '   configuración con que git encuentra sus hooks (HOME, GIT_CONFIG_GLOBAL, core.hooksPath…), junto a un comando que publica (`push` o un `gh`).',
-      '   Con eso el comando se juzga con otro freno, o con ninguno: son de las pruebas, no para publicar. Corré el comando sin ellas;',
-      '   si el freno frena de más, la salida es una excepción con motivo en la lista privada (`permitidos`).',
+      '   Con eso el comando se juzga con otro freno, o con ninguno: son de las pruebas, no para publicar.',
+      '   Cómo seguir: corré el comando sin ellas; si el freno frena de más, la salida es una excepción con motivo en la',
+      '   lista privada (`permitidos`).',
     ] };
   };
   // Sólo cuando el empuje PUEDE ser del arnés: en un repo de producto esas variables junto a un `push` no son asunto
@@ -1701,6 +1706,23 @@ function reviewGhCommand(command, { cwd = process.cwd(), env = process.env, powe
     if (facts.sets) return blockedByVariables();
     const where = unknown ? 'no se sabe a qué repo va (se mira como si fuera al repo público del arnés)' : 'publica en el repo público del arnés';
 
+    // Escribir un archivo por la API (de contenidos, de datos de git, o `createCommitOnBranch`) deja un commit en una
+    // rama sin `git push`: es un empuje. Las reglas del empuje —este freno sobre cada commit nuevo y las reglas del repo
+    // (pre-push-repo-rules.js)— corren sobre commits locales, y éste nunca lo fue: no se pueden correr, así que frena,
+    // diga lo que diga el texto. Leer por la API (GET) no es un empuje y no llega acá (`lectura`).
+    const pushers = mine.filter(({ c }) => c.empuja);
+    if (pushers.length) {
+      record('api-push', 'bloqueo');
+      const pushNames = [...new Set(pushers.map(({ c }) => `\`${c.resumen}\``))].join(', ');
+      return { code: 2, lines: [
+        `⛔ ${pushNames} FRENADO — ${where} y escribe archivos en una rama por la API, sin \`git push\`: es un empuje.`,
+        '   Las reglas del empuje (el freno de publicación sobre cada commit y las reglas del repo) corren sobre commits',
+        '   locales, y éste no lo es: no se pueden correr. Nada se publicó.',
+        '   Cómo seguir: hacé el cambio en una copia local, commitealo y subilo con `git push`, así pasa por las mismas',
+        '   reglas que cualquier empuje. Leer por la API (GET) no frena.',
+      ] };
+    }
+
     const unreadable = [...new Set(mine.flatMap(({ c, dir }) => {
       const out = [...c.ilegible];
       // un archivo se lee AHORA y `gh` lo lee después: si otro comando de la misma línea puede escribirlo, o no se sabe
@@ -1715,7 +1737,8 @@ function reviewGhCommand(command, { cwd = process.cwd(), env = process.env, powe
       record('unreadable-text', 'bloqueo');
       return { code: 2, lines: [
         `⛔ ${names} FRENADO — ${where} y no pude mirar lo que publica: ${unreadable.join('; ')}.`,
-        `   «No pude mirar» no es «limpio»: nada se publicó. ${READABLE_FORM}`,
+        '   «No pude mirar» no es «limpio»: nada se publicó.',
+        `   Cómo seguir: escribilo en la forma que este freno sí lee. ${READABLE_FORM}`,
       ] };
     }
 
@@ -1734,7 +1757,8 @@ function reviewGhCommand(command, { cwd = process.cwd(), env = process.env, powe
       for (const f of R.findings.slice(0, MAX_SHOWN)) L.push(`   · [${f.category}${f.rule ? `/${f.rule}` : ''}] ${f.place}`);
       if (R.findings.length > MAX_SHOWN) L.push(`   · … y ${R.findings.length - MAX_SHOWN} más`);
       L.push(...publicProblemLines(R.findings, scan));
-      L.push('   Nada se publicó. Corregí el texto y volvé a correr el comando; si es un freno falso, la salida es una excepción');
+      L.push('   Nada se publicó.');
+      L.push('   Cómo seguir: corregí el texto y volvé a correr el comando; si es un freno falso, la salida es una excepción');
       L.push('   con motivo en la lista privada (`permitidos`), como en el exportador.');
       return { code: 2, lines: L };
     }
@@ -1751,6 +1775,8 @@ function reviewGhCommand(command, { cwd = process.cwd(), env = process.env, powe
     return { code: 2, lines: [
       `⛔ ${names} FRENADO — no pude mirar lo que publica: ${reason}.`,
       '   «No pude mirar» no es «limpio»: nada se publicó.',
+      '   Cómo seguir: arreglá lo que dice arriba (un archivo que exista y sea común, o la lista de lo que no se publica) y',
+      '   volvé a correr el comando; si el que falla es el freno, avisale a quien mantiene el arnés.',
     ] };
   }
 }
@@ -1821,7 +1847,7 @@ function hookMode(payloadText, env = process.env) {
   const command = input && typeof input === 'object' && typeof input.command === 'string' ? input.command : null;
   if (command === null) {
     if (GH_IN_RAW.test(String(payloadText).replace(/\\[nrt]/g, ' '))) {
-      return { code: 2, lines: ['⛔ FRENADO — no pude leer el comando de este evento y su texto trae un `gh` que puede publicar: lo que no pude mirar no sale.'] };
+      return { code: 2, lines: ['⛔ FRENADO — no pude leer el comando de este evento y su texto trae un `gh` que puede publicar: lo que no pude mirar no sale.', `   ${RETRY_LINE}`] };
     }
     return { code: 0, lines: [said('el evento no trae un comando que yo sepa leer')] };
   }
@@ -1836,7 +1862,7 @@ function hookMode(payloadText, env = process.env) {
     // un error propio: para la herramienta, cualquier código que no sea 2 deja correr el comando
     const kind = (e && (e.code || e.name)) || 'error';
     if (GH_IN_RAW.test(command) || /push/.test(command)) {
-      return { code: 2, lines: [`⛔ FRENADO — el freno de publicación falló por dentro (${kind}) con un comando que puede publicar: lo que no pude mirar no sale.`] };
+      return { code: 2, lines: [`⛔ FRENADO — el freno de publicación falló por dentro (${kind}) con un comando que puede publicar: lo que no pude mirar no sale.`, `   ${RETRY_LINE}`] };
     }
     return { code: 0, lines: [said(`el freno falló por dentro (${kind})`)] };
   }
@@ -1850,7 +1876,7 @@ function hookMode(payloadText, env = process.env) {
  */
 function hookWithClock(raw, env = process.env) {
   const emit = (r) => { for (const l of r.lines) process.stderr.write(`${l}\n`); return r.code; };
-  const fallen = (e) => ({ code: 2, lines: [`⛔ FRENADO — el freno de publicación falló por dentro (${(e && (e.code || e.name)) || 'error'}): lo que no pude mirar no sale.`] });
+  const fallen = (e) => ({ code: 2, lines: [`⛔ FRENADO — el freno de publicación falló por dentro (${(e && (e.code || e.name)) || 'error'}): lo que no pude mirar no sale.`, `   ${RETRY_LINE}`] });
   let Worker;
   try { ({ Worker } = require('worker_threads')); } catch (_) { Worker = null; }
   if (!Worker) {
@@ -1878,7 +1904,7 @@ function hookWithClock(raw, env = process.env) {
     timer = setTimeout(() => {
       const s = Math.round(limit / 1000);
       finish(raw !== null && inTerrain(terrainText(raw))
-        ? { code: 2, lines: [`⛔ FRENADO — el freno de publicación no alcanzó a revisar este comando en ${s} s, y puede publicar: lo que no se pudo mirar no sale. Volvé a intentarlo; si sigue, avisale a quien mantiene el arnés.`] }
+        ? { code: 2, lines: [`⛔ FRENADO — el freno de publicación no alcanzó a revisar este comando en ${s} s, y puede publicar: lo que no se pudo mirar no sale.`, '   Cómo seguir: volvé a intentarlo; si sigue, avisale a quien mantiene el arnés.'] }
         : { code: 0, lines: [`[public-push-guard] no alcancé a revisar este comando en ${s} s: no publica, así que pasa.`] });
     }, limit);
   });
@@ -1894,7 +1920,7 @@ function main(argv) {
     let r;
     try { r = hookMode(readInput()); } catch (e) {
       // para la herramienta sólo el 2 frena: un error acá no puede terminar en un código que deje correr un `gh`
-      r = { code: 2, lines: [`⛔ FRENADO — el freno de publicación falló por dentro (${(e && (e.code || e.name)) || 'error'}): lo que no pude mirar no sale.`] };
+      r = { code: 2, lines: [`⛔ FRENADO — el freno de publicación falló por dentro (${(e && (e.code || e.name)) || 'error'}): lo que no pude mirar no sale.`, `   ${RETRY_LINE}`] };
     }
     for (const l of r.lines) process.stderr.write(`${l}\n`);
     return r.code;

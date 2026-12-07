@@ -922,6 +922,16 @@ test('OwnerWindow_Refirma_DelegadaSinVentana + OwnerWindow_RefirmaNoComprobada_P
   let casa = casaConDesignada(t);
   let pedidoAlClasificador = null;
   const refirma = (palabras, cwd) => { pedidoAlClasificador = { palabras, cwd }; return { clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) }; };
+  // con la regla del cuadro en freno, la refirma no se delega: su constancia saldría sin el cuadro del dueño y el portón
+  // la rechazaría (T-583). Va a la ventana del dueño
+  const enFreno = pedir(casaConDesignada(t), cmd, { evento: { ...DE_LA_COORD, cwd: '/r' }, delegacion: delegacionReal(), clasificar: refirma });
+  assert.notStrictEqual(enFreno.via, 'delegacion', enFreno.texto);
+  assert.deepStrictEqual(enFreno.firmas, ['refresh-after-main']);
+  // con la regla en aviso, se delega como siempre
+  const SRA = require('../lib/signed-record-approval.js');
+  const modoAntes = SRA.MODO;
+  SRA.MODO = 'aviso';
+  t.after(() => { SRA.MODO = modoAntes; });
   let r = pedir(casa, cmd, { evento: { ...DE_LA_COORD, cwd: '/r' }, delegacion: delegacionReal(), clasificar: refirma });
   assert.strictEqual(r.decision, 'allow', r.texto);
   assert.strictEqual(r.via, 'delegacion');
@@ -4147,7 +4157,9 @@ test('OwnerNext_OtraSesionNo_SinCuadroSalvoDelegada (T20) — @story-8.319 @ac-4
   const anotar = (casa, firma, cmd, titulo) => sl.anotarFirma({ casa, firma, titulo, sesion: 'ses-a', destino: 'ses-a', comando: cmd, palabras: ow.canonica(cmd), cwd: '/r', ahora: AHORA - 600000 });
 
   const casa = casaDeLista(t);
-  const escape = sl.viaQueAnda({ id: 'f-e', firma: 'escape:cerrar-la-ejecucion', destino: 'ses-a', comando: `node ${MARKER} clear` }, { casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: SIN_DELEGACION });
+  // (cerrar la ejecución sí lleva su cuadro: la sesión repite su comando, T-577; el ejemplo es saltear la revisión de la
+  // historia, un escape por variable)
+  const escape = sl.viaQueAnda({ id: 'f-e', firma: 'escape:TYCON_STORY_REVIEW', destino: 'ses-a', comando: `TYCON_STORY_REVIEW=0 node ${MARKER} start` }, { casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: SIN_DELEGACION });
   assert.ok(escape, 'un escape de otra sesión no va por el cuadro');
   assert.strictEqual(escape.delegada, false);
   assert.match(escape.texto, /no se da desde la pestaña de otra sesión: no muestres un cuadro/);
@@ -4185,6 +4197,34 @@ test('OwnerNext_SalteoAdversarial_CuadroEnLaCoordinadora_LaSesionRepite — T-47
     assert.strictEqual(fin.via, 'click');
     assert.strictEqual(registroVigente(casa).aprobada_en, 'ses-coord');
   }
+});
+
+// 🔴 Falla con (T-546): cambiar a dónde apunta origin no tenía firma: el dueño elegía en un cuadro y nada lo habilitaba.
+// Ahora la sesión de fondo lo pide escrito a la vista, el renglón queda en la lista con la dirección en el cuadro, la
+// coordinadora lo muestra, la persona hace click en su pestaña y la sesión repite el comando: pasa una vez, y queda en el
+// registro común, que cierra el renglón
+test('OwnerNext_CambioDeOrigin_CuadroConLaDireccion_LaSesionRepite — T-546', (t) => {
+  const URL = 'https://github.com/acme/operaciones.git';
+  const cmd = `git remote set-url origin ${URL}`;
+  const ORIGIN = ['escape:origin-change'];
+  const casa = casaDeLista(t);
+  const neg = pedirConLista(casa, cmd, { arbol: CON_COORD, escapes: ORIGIN });
+  assert.strictEqual(neg.decision, 'deny', neg.texto);
+  assert.deepStrictEqual(neg.firmas, ORIGIN);
+  assert.strictEqual(renglones(casa).length, 1);
+  const r = pasada(casa, 'ses-coord');
+  assert.strictEqual(r.tipo, 'firma', JSON.stringify(r));
+  assert.strictEqual(r.pregunta, neg.cuadro.pregunta, 'la pregunta de owner-next es la del freno de la sesión');
+  assert.ok(r.pregunta.includes(URL), r.pregunta);
+  clickEnLaCoordinadora(casa, r.pregunta);
+  // otra dirección no usa ese click
+  const otra = pedirConLista(casa, 'git remote set-url origin https://otra.example/r.git', { arbol: CON_COORD, escapes: ORIGIN, aprobaciones: aprobacionesDeLaLista(casa) });
+  assert.strictEqual(otra.decision, 'deny', otra.texto);
+  const fin = pedirConLista(casa, cmd, { arbol: CON_COORD, escapes: ORIGIN, aprobaciones: aprobacionesDeLaLista(casa) });
+  assert.strictEqual(fin.decision, 'allow', fin.texto);
+  assert.strictEqual(fin.via, 'click');
+  // el click se gastó: repetirlo otra vez pide la firma de nuevo
+  assert.strictEqual(pedirConLista(casa, cmd, { arbol: CON_COORD, escapes: ORIGIN, aprobaciones: aprobacionesDeLaLista(casa) }).decision, 'deny');
 });
 
 test('Aviso_SinCoordinadora_AprobadoAlCuadroYaMostrado (T10) — @story-8.153 @ac-10', (t) => {
@@ -4621,8 +4661,12 @@ test('T6 SoloTerminal_ClickConControlRemoto_NoFirma @story-8.304 @ac-9', (t) => 
 test('T14 FirmasDelFreno_ClickConControlRemoto_AvisanSinRenglon @story-8.304 @ac-13', (t) => {
   const { SIGNATURES, ONLY_IN_TERMINAL } = require('../lib/signatures.js');
   // `escape:rojo-esperado-de-la-matriz` pide además la historia de una corrida para armar su cuadro; pasa por la misma rama.
-  // `escape:external-pr` pide un pedido de verdad para su cuadro: lo prueba external-pr.test.js
-  const afuera = new Set(['escape:merge-bypass', 'escape:external-pr', 'escape:rojo-esperado-de-la-matriz', ...ONLY_IN_TERMINAL]);
+  // `escape:external-pr` pide un pedido de verdad para su cuadro: lo prueba external-pr.test.js. `escape:origin-change` pide
+  // el `set-url` de origin a la vista y, como merge-bypass, queda en el registro común: lo prueba su caso de owner-next (T-546).
+  // `escape:global-git-config` pide el `git config --global` a la vista, igual que origin-change (global-git-config.test.js).
+  // `escape:cerrar-la-ejecucion` tiene renglón en la lista y, como origin-change, queda en el registro común: lo prueba su
+  // caso de owner-next en delegation-routing.test.js (T-577)
+  const afuera = new Set(['escape:merge-bypass', 'escape:external-pr', 'escape:origin-change', 'escape:global-git-config', 'escape:cerrar-la-ejecucion', 'escape:rojo-esperado-de-la-matriz', ...ONLY_IN_TERMINAL]);
   const firmas = SIGNATURES.filter((s) => s.kind === 'freno' && !afuera.has(s.id)).map((s) => s.id);
   assert.ok(firmas.includes('escape:DOD_BYPASS') && firmas.includes('escape:TYCON_NEW_NAMES'), firmas.join(' '));
   // cada una con su forma a la vista: la variable delante del comando, o el guion que la pide
@@ -4970,6 +5014,74 @@ test('T1 Decidir_ScriptWithoutExecBit_DeniesWithoutSpendingTheClick @fila-263', 
     const s = pedir(casaNueva(t), cmd, { aprobaciones: conClick([]) });
     assert.doesNotMatch(s.texto || '', /permiso de ejecución/, cmd);
   }
+});
+
+// T-582 (el #2382 de la MacBook): la firma de un cambio de control corrida con el guion de una copia de trabajo, en una
+// máquina con el arnés instalado. El freno de las escrituras por consola la niega (sólo el instalado escribe una
+// constancia), pero corre a la vez que éste: el click del dueño se gastaba en un comando que no corría, y al repetir con
+// la ruta del instalado ya no había click. Se niega antes de la ventana y del gasto, con el comando y la ruta del
+// instalado. 🔴 rojo con el código de antes: el click se gastaba y el comando no corría.
+function casaConArnesInstalado(t) {
+  const casa = casaNueva(t);
+  const inst = fs.mkdtempSync(path.join(os.tmpdir(), 'owner-window-instalado-'));
+  t.after(() => fs.rmSync(inst, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(casa, '.tycon', 'state'), { recursive: true });
+  fs.mkdirSync(path.join(inst, 'scripts', 'ci'), { recursive: true });
+  fs.writeFileSync(path.join(inst, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/sh\n');
+  fs.writeFileSync(path.join(inst, 'scripts', 'ci', 'run-base-controls.sh'), '#!/usr/bin/env bash\nexit 0\n');
+  fs.symlinkSync(inst, path.join(casa, '.claude', 'tycon-harness'));
+  fs.writeFileSync(path.join(casa, '.tycon', 'state', 'harness-state.json'), '{"sources":[{"kind":"release"}]}');
+  return { casa, inst: fs.realpathSync(inst) };
+}
+test('T-582 Decidir_ControlSignatureWithCopyScript_DeniesWithoutSpendingTheClick', { skip: process.platform === 'win32' }, (t) => {
+  const { casa, inst } = casaConArnesInstalado(t);
+  const instalado = path.join(inst, 'scripts', 'ci', 'run-base-controls.sh');
+  const resto = 'approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect abc --for-session ses-a';
+  const usos = [];
+  // la ruta entera de una copia: se niega sin pedir la ventana ni gastar el click, y da el comando con el instalado
+  const r = pedir(casa, `bash ${CONTROLES} ${resto}`, { aprobaciones: conClick(usos) });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.match(r.texto, /guion del arnés instalado, no con el de una copia/);
+  assert.ok(r.texto.includes(`bash ${instalado} ${resto}`), r.texto);
+  assert.deepStrictEqual(usos, [], 'el click sigue sin usar');
+  // relativa a la carpeta del evento (la copia del repo): igual
+  const rel = pedir(casa, `bash scripts/ci/run-base-controls.sh ${resto}`, { evento: { cwd: RAIZ }, aprobaciones: conClick(usos) });
+  assert.match(rel.texto || '', /guion del arnés instalado/, 'relativa al cwd del evento');
+  // la refirma tras traer main usa el mismo guion: también
+  assert.deepStrictEqual(usos, [], 'el click sigue sin usar');
+  // el guion del instalado, por su ruta real, por el enlace o con la tilde: esta negativa no aplica
+  for (const c of [`bash ${instalado} ${resto}`, `bash ${path.join(casa, '.claude', 'tycon-harness', 'scripts', 'ci', 'run-base-controls.sh')} ${resto}`, `bash ~/.claude/tycon-harness/scripts/ci/run-base-controls.sh ${resto}`]) {
+    const ok = pedir(casa, c, { aprobaciones: conClick([]) });
+    assert.doesNotMatch(ok.texto || '', /no con el de una copia/, c);
+  }
+  // sin el arnés instalado (un clon que mantiene el arnés) decide el resto como siempre
+  const sin = pedir(casaNueva(t), `bash ${CONTROLES} ${resto}`, { aprobaciones: conClick([]) });
+  assert.doesNotMatch(sin.texto || '', /no con el de una copia/);
+});
+
+test('T-582 ControlSignatureWithCopyScript_WindowsPaths', () => {
+  const raices = ['D:/casa/.tycon/harness'];
+  const o = { plataforma: 'win32', raices, existe: () => true, cwd: 'D:/casa/src/tycon-harness', casa: 'D:/casa' };
+  const f = (c) => ow.firmaDeControlConGuionDeCopia(c, o);
+  // el instalado con la barra invertida, con la letra de unidad, con la ruta de Git Bash o en otra caja: no es copia
+  assert.strictEqual(f("bash 'D:\\casa\\.tycon\\harness\\scripts\\ci\\run-base-controls.sh' approve --root x"), null);
+  assert.strictEqual(f('bash D:/casa/.tycon/harness/scripts/ci/run-base-controls.sh approve --root x'), null);
+  assert.strictEqual(f('bash /d/casa/.tycon/harness/scripts/ci/run-base-controls.sh approve --root x'), null);
+  assert.strictEqual(f('bash d:/CASA/.tycon/harness/scripts/ci/run-base-controls.sh approve --root x'), null);
+  // la copia, con la barra invertida, con Git Bash o relativa: se niega con el instalado en barras normales
+  for (const c of ["bash 'D:\\casa\\src\\tycon-harness\\scripts\\ci\\run-base-controls.sh' approve --root x",
+    'bash /d/casa/src/tycon-harness/scripts/ci/run-base-controls.sh approve --root x',
+    'bash scripts/ci/run-base-controls.sh approve --root x']) {
+    const m = f(c);
+    assert.ok(m && m.includes('bash D:/casa/.tycon/harness/scripts/ci/run-base-controls.sh approve --root x'), `${c}: ${m}`);
+  }
+  // con el fin de renglón de Windows (CRLF): la copia se niega igual, y el instalado pasa
+  assert.ok(f('bash scripts/ci/run-base-controls.sh approve --root x\r\n'));
+  assert.strictEqual(f('bash D:/casa/.tycon/harness/scripts/ci/run-base-controls.sh approve --root x\r\n'), null);
+  // otro guion de firma, u otro subcomando del mismo guion, no le toca
+  assert.strictEqual(f('node scripts/ci/marker.js approve --root x'), null);
+  // sin el guion en el instalado, no se sabe con qué firmar: decide el resto
+  assert.strictEqual(ow.firmaDeControlConGuionDeCopia('bash scripts/ci/run-base-controls.sh approve --root x', { ...o, existe: () => false }), null);
 });
 
 // El guion de los controles de la base va ejecutable en el repo: el instalador copia el permiso, y la forma directa corre

@@ -51,6 +51,24 @@
       "requiere": []
     },
     {
+      "__nota": "«¿por qué me frenó?» y «¿me frenaría?» desde la consola (scripts/tools/why-blocked.js): los últimos frenos del hilo con su regla y cómo seguir, y la consulta a los frenos que sólo deciden en una casa de juguete, sin correr el comando. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/why-blocked-tool.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el censo de reglas escritas que nada hace cumplir (scripts/tools/unenforced-rules.js): cuenta los «nunca» y «siempre» de las guías y los CLAUDE.md, y ve sólo los controles que existen. Arneses de juguete y una pasada sobre el árbol; un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/unenforced-rules.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el banco no deja pasar un freno que para sin decir cómo seguir: un callejón nuevo es rojo, la deuda de antes (way-forward-debt.json) sólo se achica. Corre el banco con casos de juguete; segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/bench-way-forward.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/nightly-dod-notice.test.sh",
       "requiere": []
@@ -127,6 +145,12 @@
       "__nota": "story 4.7, tanda C: la noche que propone aprendizajes (scripts/instincts/instinct-nightly.js) — cuenta sin modelo lo que se repite en el equipo con las máquinas resueltas, «no medido» con null y nunca 0, los topes de 20 con modelo y 50 nuevas, lo decidido no se toca ni se vuelve a pedir, el saneado de lo que escribe el modelo y el modelo del pipeline; y lo que se apaga en cada máquina (el disparador, el comando y el aviso). Sin red: el buzón, el modelo y el guardado son funciones de prueba.",
       "raiz": "arnes",
       "ruta": "tests/instinct-nightly.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-567: las medidas de cada propuesta de aprendizaje, sin modelo (medirPropuestas de instinct-nightly.js): el costo del patrón, la regla que afloja un control, si sirvió antes y después de aprobarla, lo que no se mide y el motivo de una aprobación. Datos inventados, sin disco. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/instinct-measures.test.js",
       "requiere": []
     },
     {
@@ -220,44 +244,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/release-notes-parity.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/release-notes.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/recompute-zip-notes.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/smoke.test.sh",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/ci/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/smoke-forms-reason.test.sh",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/ci/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-record.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/stage-dependencies.test.sh",
       "requiere": []
     },
@@ -290,21 +276,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/label-prs.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/affected-forms.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/typecheck-forms.test.js",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/core-pack-names.test.js",
       "requiere": []
     },
@@ -326,22 +297,7 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/rollback-guard.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/stub-pipeline-steps.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-plugin.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-plugin-config.test.sh",
       "requiere": []
     },
     {
@@ -454,6 +410,18 @@
       "__nota": "issue #2156: una prueba que queda en el repo del proyecto no carga nada de la máquina ni del arnés (check-test-machine-paths.js, en el freno del commit).",
       "raiz": "arnes",
       "ruta": "tests/test-machine-paths.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-588: el conversor de la cobertura de código (lcov de node --test a Cobertura XML, el formato que pide la subida de GitHub).",
+      "raiz": "arnes",
+      "ruta": "tests/lcov-to-xml.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-588: el lector de la cobertura de V8 (lo que deja NODE_V8_COVERAGE, sumado por línea y escrito como lcov).",
+      "raiz": "arnes",
+      "ruta": "tests/v8-coverage.test.js",
       "requiere": []
     },
     {
@@ -576,6 +544,18 @@
       "requiere": []
     },
     {
+      "__nota": "censo de reglas sin control, recomendación 2 (6/12): el freno del commit no deja pasar un mensaje que es entero una palabra genérica de la lista cerrada (wip, fix, update…); corre el hook de verdad con una HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/pre-commit-generic-message.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "censo de reglas sin control, recomendación 1 (6/12): fuera de una ejecución y de un camino rápido, git push pregunta en la ventana de permiso; dentro, el agente empuja su rama de trabajo solo; el commit local, el pedido y el empuje de prueba pasan afuera. Repo de git temporal con origin local, HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-push-outside.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el freno del commit avisa, sin frenar, cuando una historia cuyo id no entra en el patrón pasa a review o done; corre el hook de verdad sobre un repo de git temporal, con una HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/pre-commit-story-outside.test.js",
@@ -591,6 +571,12 @@
       "__nota": "story 8.334 (tanda A, fila 177): el freno de escrituras tapa los seis caminos por los que se escribía una constancia (un guion de shell, un comodín, la copia de una carpeta, un enlace duro, el `Move to` de Codex, una ruta armada) y protege también `.tycon/runtime-waivers.jsonl` y el `approvals.jsonl` de las ejecuciones, sin frenar de más. Repos de git temporales, HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/row-177-write-gate.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-508: el freno de edición deja cerrar el choque de un merge en `.tycon/runtime-waivers.jsonl` con la unión de los renglones firmados de las dos puntas, y sigue frenando un renglón nuevo, cambiado, sacado, repetido o reordenado, y la unión sin merge en curso. Repos de git temporales, HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/waiver-merge-union.test.js",
       "requiere": []
     },
     {
@@ -781,6 +767,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 7.57: cortar la sesión en «Aprobar el plan» y en «Hallazgos» — next lo ofrece, marker.js cut lo anota, adopt-session lo retoma, lo que no deja cortar (revisores, pase o revisión del plan en vuelo, turno pesado), las órdenes del dueño y la clave pipeline.cut_session.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/session-cut.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 1.29: la revisión automática del plan — qué es delicado, el modo plan del pase, la revisión que lanza la coordinadora y su constancia, la aprobación por delegación sólo con el veredicto aprobado, el corte sin persona en la CI y que ningún plan se aprueba solo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-review.test.js",
@@ -808,6 +800,12 @@
       "__nota": "cada revisión automática del plan deja su resultado con fecha, sin pisar la anterior, y su constancia guarda el consumo por agente y por tipo de token.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-review-history.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-514: la revisión del plan converge. Cada hallazgo lleva un número estable entre vueltas de la misma historia, la vuelta siguiente dice cuáles quedaron resueltos, cuáles siguen y cuáles son nuevos, y a la 3.ª vuelta con hallazgos nuevos propone partir la historia en vez de otra vuelta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-review-convergence.test.js",
       "requiere": []
     },
     {
@@ -859,6 +857,12 @@
       "requiere": []
     },
     {
+      "__nota": "la foto de «Preparar el pull request» no cuenta otra copia de un repo anidada sin commitear ni la carpeta de la corrida: con eso adentro no coincidía nunca con el commit empujado.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-ok-untracked.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "saltear pruebas primero pide la firma del dueño por ejecución (atdd-skip): sin ella no saltea, con la de otra ejecución tampoco, y se firma desde una terminal sin sesión (8.283).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/atdd-skip.test.js",
@@ -895,6 +899,36 @@
       "requiere": []
     },
     {
+      "__nota": "T-518: el commit de una ejecución lleva su historia, su ejecución y el nivel del modelo, sacados del marcador; sin ellas el freno del commit frena y dice el comando exacto que las agrega; sin ejecución no agrega ni frena; en el camino rápido sólo avisa.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/commit-trailers.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-545: la base de una ejecución no queda en un main viejo: start trae main solo sin trabajo propio o frena con el comando, y marker.js reanchor-base mueve la base de una ejecución empezada a la bifurcación con main, sólo hacia adelante.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/stale-base.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-553: el aviso del índice de código local en un lanzamiento de agente de exploración sale una vez por sesión (y con él el del modelo); otra sesión lo ve de nuevo, y el aviso del umbral de agentes sigue saliendo.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-codegraph-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-521: el comentario vivo de la ejecución en el pedido y la tarjeta: el texto (pasos, cumple/falta/verificar a mano, sin matriz, sin sitio, sin el texto de los criterios si la historia es de otro repo), el escritor (sólo si cambió, una falla no frena y se reintenta) y los conectores de GitHub y Azure DevOps contra plataformas falsas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-status-comment.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-522: la pantalla antes y después en el comentario del pedido: una fila por pantalla con las dos imágenes, lo que falta dicho en palabras, sólo direcciones https, sin pantallas el texto de siempre, el tope y la huella.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-status-comment-screens.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el cambio a mano del estado de una historia lo ve el freno en cada tanda del bloque pipelines (la forma de lista y la de mapa), no sólo en la última.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/story-transition.test.js",
@@ -907,9 +941,21 @@
       "requiere": []
     },
     {
+      "__nota": "el puntaje de riesgo del cambio (skills/tycon-pipeline/scripts/lib/risk-score.js, T-566): la regla más alta gana y se listan todas, «no medido» sin archivos legibles, los críticos cerrados no cuentan, git contra main, la ventana del pedido lo muestra y la vista de Ejecuciones lo publica por lista blanca. Repos de juguete y HOME temporal. Segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/risk-score.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.196: el camino corto no cambia de dónde salen los datos ni quién los ve — las señales del paquete en las líneas del carril, cada repo contra su base, el freno de guardar y la huella que levanta el click del dueño.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/source-signals.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 9.3: el núcleo fijo frena de verdad en todas las tecnologías — las señales de cada paquete, «no medido» sin detector, el repo que no saca las señales, la débil en castellano, la migración que borra datos y «sin pruebas» que no es verde.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/core-data-signals.test.js",
       "requiere": []
     },
     {
@@ -1275,11 +1321,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/publish-bump.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/meter-backup.test.sh",
       "requiere": []
     },
@@ -1327,10 +1368,17 @@
       "requiere": []
     },
     {
+      "__nota": "la puerta de la consola no deja borrar ni mover las firmas de las exenciones del repo (.tycon/exemptions/, .tycon/runtime-waivers/) con rm, mv, git rm, git mv, find -delete, la papelera ni las formas de Windows; leerlas, copiarlas o borrar lo de al lado pasa (T-572).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-signed-folders.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-path.test.js",
-      "requiere": []
+      "requiere": [],
+      "no_coverage": "su T13 mide que una lectura tarde menos de 1,5 s, y con la medición de la cobertura tardó 1,8 s en la CI (#2395)"
     },
     {
       "__nota": "Un guion en archivo con una historia entre sus argumentos que escribe sin nombrar su destino (modo en una variable, en el lugar, un programa que lanza) cuenta como escritura de la historia; el que sólo la lee pasa.",
@@ -1436,7 +1484,8 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-clock.test.js",
-      "requiere": []
+      "requiere": [],
+      "no_coverage": "su T9 espera que el freno decida antes de su tope de 20 s con 1 MB de entrada, y con la medición de la cobertura no llegó en la CI (#2395)"
     },
     {
       "__nota": "marker.js partido por responsabilidad (8.163 B): cada subcomando contra la foto de antes de partir, el despachador bajo el tope y cada parte con su responsabilidad y su prueba, la parte que falta, las exportaciones, lo nuevo sensible, lo publicado y el recorrido del freno de guiones (que lee entero lo partido y no corta callado). Carpetas fijas en el temporal; sin red.",
@@ -1579,6 +1628,11 @@
     },
     {
       "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/ci-red-lane-limits.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/replaced-run-close.test.js",
       "requiere": []
     },
@@ -1632,6 +1686,12 @@
       "__nota": "story 8.121: la ejecución perdida (marcador, apertura o copia que faltan) frena, y su salida es del dueño.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lost-marker.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-550: la poda de marcadores viejos no toca el de la sesión que lo guarda (el caso del banco de la foto de iteración fallaba al azar).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/own-marker-prune.test.js",
       "requiere": []
     },
     {
@@ -1988,6 +2048,18 @@
       "requiere": []
     },
     {
+      "__nota": "story 7.57: el consumo de una ejecución cortada suma las conversaciones de marker.sesiones; si falta una, parcial.",
+      "raiz": "arnes",
+      "ruta": "tests/tokens-digest-sessions.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 7.57: el aviso de arranque a la sesión nueva después de un corte de sesión del pipeline.",
+      "raiz": "arnes",
+      "ruta": "tests/pipeline-cut-notice.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/suggestion-choices.test.js",
       "requiere": []
@@ -2019,7 +2091,27 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/upload-runs-open.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/prod-guard-origin.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/bmad7-readiness.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-test-homes.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/remote-add-test-repos.test.js",
       "requiere": []
     },
     {
@@ -2074,7 +2166,18 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/download-runs-open.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/run-change.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-407 (de la 7.56): el cambio de cada ejecución trae su clase de riesgo en modo aviso (crítico por la regla de risk-paths.js, trivial hasta 6 archivos propios, normal con más, sin clase si no cambió nada propio; .advisors/ no cuenta). Repos efímeros y HOME de prueba por caso; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/run-change-risk.test.js",
       "requiere": []
     },
     {
@@ -2394,6 +2497,24 @@
       "__nota": "story 8.161: la copia congelada de lo que revisa cada vuelta (sello, copia de sólo lectura, comparación con lo que se guarda) y la procedencia de cada prueba. Repos de juguete en una carpeta temporal, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/frozen-tree.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el laboratorio de los cazadores del pase (hunter-lab.js): su repo de prueba, sus commits y sus pruebas sin chocar con los frenos de la sesión, sólo sobre un laboratorio propio, y el conteo de pruebas leído de la salida entera. Raíz de laboratorios propia de cada prueba, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/hunter-lab.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "los controles del commit corren en seco antes de lanzar los revisores y el pase (lib/commit-checks-first.js): un freno del commit no los deja lanzar, y un árbol que ya pasó no los paga dos veces. Repos de juguete sin la configuración global de git.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/commit-checks-first.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "un pase con lentes sin medir se completa repitiendo sólo esas lentes (solo_lentes) y juntándolas con adversarial-verdict.js juntar, sólo sobre lo mismo congelado. Carpetas temporales, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adversarial-repeat.test.js",
       "requiere": []
     },
     {
@@ -2992,6 +3113,24 @@
       "requiere": []
     },
     {
+      "__nota": "board.js contra el tablero del sitio: la elección sitio o local, la copia, la cola sin red, los choques y los hechos de la oficina (historia 8.341).",
+      "raiz": "arnes",
+      "ruta": "tests/office-board-remote.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la migración del tablero de una máquina al sitio, en partes de menos de 64 KB (historia 8.341).",
+      "raiz": "arnes",
+      "ruta": "tests/office-board-migrate.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "con el tablero en el sitio, la foto de cada máquina sale sin sus filas y el tablero se dibuja una vez (historia 8.342): la oficina local junta los dos, Oficinas lo recibe aparte.",
+      "raiz": "arnes",
+      "ruta": "tests/office-shared-board-view.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/test-run-isolation.test.js",
       "requiere": []
@@ -3096,6 +3235,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/session-peek.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/office-site-link.test.js",
       "requiere": []
     },
@@ -3103,6 +3247,30 @@
       "__nota": "story 8.171: el sitio recibe las oficinas de las máquinas y las reparte a quien las puede ver",
       "raiz": "arnes",
       "ruta": "tests/site-live-hub.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 8.343: lo asignado leído por la máquina de cada dev con su propio token (my-assigned.js), cuándo lo consulta el proceso de la oficina y «asignada a vos» en la oficina local. Sin red: un lector de juguete y relojes de prueba.",
+      "raiz": "arnes",
+      "ruta": "tests/office-my-assigned.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 8.343: assigned.list con mine (lo de la persona del token en toda la plataforma) en ClickUp, GitHub, Azure DevOps y GitLab. Sin red: fake-clickup.js, fake-gh.js y fake-az.sh.",
+      "raiz": "arnes",
+      "ruta": "tests/platform-assigned-mine.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 8.343: el mensaje asignados de la máquina al sitio, la persona de la clave, sólo en el Inicio de esa persona, junto con lo de la noche; la sección assigned del perfil.",
+      "raiz": "arnes",
+      "ruta": "tests/site-assigned-live.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 8.340: el tablero de la oficina guardado en el sitio y su puerta firmada, /live/board",
+      "raiz": "arnes",
+      "ruta": "tests/site-shared-board.test.js",
       "requiere": []
     },
     {
@@ -3154,6 +3322,31 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/fails-on-base.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/product-report.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/week-map.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/coordination-close-heir.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/signed-record-folders.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/coordination-fill-gate.test.js",
       "requiere": []
     },
@@ -3172,6 +3365,12 @@
       "__nota": "un pase lanzado sin el pipeline pasa por el turno de tarea pesada (scripts/hooks/agile-pass-turn.js, fila 126 a): qué cuenta como pase (el revisor único de historias no), el freno con quién tiene el turno, el «arrancá» y la reserva para la sesión; el gancho entero con casa de juguete.",
       "raiz": "arnes",
       "ruta": "tests/agile-pass-turn.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la regla pase-abierto del freno de pruebas (scripts/lib/pass-open-tests.js): la sesión no corre pruebas con su pase adversarial corriendo; los cazadores, un texto que sólo nombra una prueba y un pase ya anotado o muerto pasan. El gancho entero con casa de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/pass-open-tests.test.js",
       "requiere": []
     },
     {
@@ -3390,6 +3589,12 @@
       "__nota": "story 8.152: el banco de un pedido corre los casos, la línea de base y el corredor de la BASE contra los ganchos del pedido (scripts/ci/bench-against-base.js), sobre repos de juguete con git de verdad y el corredor real del banco, sin red: aflojar un gancho pide la firma del dueño aunque el pedido cambie también su caso, su línea de base o el corredor; endurecer o sumar casos no; la firma del dueño anclada al blob pasa y la delegación no; lo que no se pudo medir es rojo. ~1 min. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/bench-against-base.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 8.347: lo sensible es una sola lista (scripts/lib/sensitive-paths.json) y la CI (run-base-controls.sh sensitive) decide lo mismo que el freno local (save-ok.js) en cada archivo del arnés y en casos armados: las formas de cargar un archivo de firmas, las mayúsculas, los enlaces y un submódulo; el inventario pide la constancia en cada cambio de la lista. Repos en carpetas temporales, sin red. ~10 s. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/sensitive-parity.test.js",
       "requiere": []
     },
     {
@@ -3847,6 +4052,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-584: «Actualizar ahora» en el Inicio del sitio — el conector de Azure DevOps lanza sólo el pipeline del nocturno del sitio con la identidad administrada y lee cómo terminó; el núcleo lanza uno a la vez y lo guarda en el disco; el botón sólo para quien mantiene, en el Inicio, con el token de la sesión y el mismo origen. API de corridas y registro de imágenes, servidores locales.",
+      "raiz": "arnes",
+      "ruta": "tests/site-update-now.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 2.34: la copia de operaciones para el sitio — la foto y su índice en un contenedor (sólo lo que el sitio lee, sin enlaces ni rutas fuera), la bajada que cambia de carpeta de una vez, los códigos de falla, la edad de la copia como banda y freno, y la guía con las tres formas. Almacenamiento en memoria y un servidor local con la forma de Azure Blob.",
       "raiz": "arnes",
       "ruta": "tests/site-operations-copy.test.js",
@@ -4087,6 +4298,12 @@
       "requiere": []
     },
     {
+      "__nota": "censo de reglas sin control, recomendación 5 (6/12): cambiar la configuración global de git lo aprueba el dueño (regla GIT-C9, escape:global-git-config): el lector (save-brake.js configGlobal) y el freno de la sesión de verdad con una casa de juguete. Leer y la configuración del repo pasan.",
+      "raiz": "arnes",
+      "ruta": "tests/global-git-config.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "los pedidos y los issues de gente de afuera del equipo en el repo público (scripts/lib/outside-contributions.js, con la regla del freno de pedidos de afuera): el renglón del resumen diario (open-prs.js --outside-from, y su forma en daily-summary.js) y el del arranque (stuck-pr-notice.js). GitHub es un gh de juguete por TYCON_GH_CMD; casas temporales. No medido no es cero. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/outside-contributions.test.js",
@@ -4216,6 +4433,30 @@
       "__nota": "el perfil por modelo (scripts/lib/control-profile.js): una preferencia firmada y relajada para un perfil deja de frenar sólo para sus modelos; exigencia, sin modelo, sin firmar o vencida, todo prendido. Con el freno de un pedido por repo y un az de mentira. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/control-profile.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "los modos de trabajo como dato (scripts/lib/work-modes.js): los cuatro de fábrica, la sección work_modes de team-repos.json, la validación de cada modo (uno roto cae solo), el predeterminado que nunca falta y la línea de comandos. Todavía no la lee nada. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-modes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "«Corrió con» (scripts/lib/ran-with.js, T-565): la versión del arnés, el perfil, la huella de la configuración local y los modos con que arranca cada ejecución; marker.js set la anota al nacer; la vista de Ejecuciones la muestra por lista blanca con la marca «cambió desde». HOME temporal. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/ran-with.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-543: el modo sombra de los frenos nuevos (scripts/lib/shadow-mode.js). En sombra, un freno nuevo anota sin frenar; sin entrada en el perfil o con una mala, frena; seguridad, producción, firmas y los frenos de antes nunca entran; vencida sigue en sombra hasta que decide una persona. Un freno nuevo de guard-record.js sin soporte de sombra no pasa. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/shadow-mode.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-547: el aviso al arrancar de las reglas en sombra (scripts/hooks/shadow-notice.js): vencida o por vencer, una línea con su ficha y quién decide; sin nada por vencer calla y no abre el registro de frenos; apagado o con el perfil roto, sale 0 y mudo. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/shadow-notice.test.js",
       "requiere": []
     },
     {
@@ -4381,6 +4622,12 @@
       "requiere": []
     },
     {
+      "__nota": "Arrancar desde la tarjeta (T-527): una tarjeta con la etiqueta que declara el repo de historias deja su archivo de entrada para tycon-create-story; la ligada y la cerrada no; no se repite; una búsqueda sin medir no es «no hay»; sin etiqueta no llama; el texto de la tarjeta no se imprime (scripts/tools/card-intake.js).",
+      "raiz": "arnes",
+      "ruta": "tests/card-intake.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El conector de GitLab por la capa de plataforma, contra el glab de mentira: la identidad con namespace de grupos anidados y host en team-repos.json, el servidor de un repo sin declarar, el pedido de trabajo como issue, el merge request, la CI por estados de commit, lo asignado, las lecturas de varias páginas, sin glab y sin red, merge-pr.js y story-index.js con un remoto de GitLab, los pasos 0 y 9b del skill de merge y el freno de un pedido por repo.",
       "raiz": "arnes",
       "ruta": "tests/platform-gitlab.test.js",
@@ -4402,6 +4649,12 @@
       "__nota": "Los pedidos de cambio por la capa de plataforma: abrir uno en Azure DevOps y en GitHub contra el az y el gh de mentira (reusar el abierto, releerlo por rama si la respuesta no trae el número, lo que no abre), listar los de GitHub, el freno de un pedido por repo y los nocturnos que leen las dos plataformas.",
       "raiz": "arnes",
       "ruta": "tests/platform-change-request.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "La regla del repo que entra sólo con el sí del dueño (scripts/lib/owner-approval.js, T-568): el de mantenimiento del perfil instalado, o uno con merge.owner_approval: true para un pedido a ese mismo repo; la marca leída desde una subcarpeta y la identidad del origin.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-approval.test.js",
       "requiere": []
     },
     {
@@ -4906,6 +5159,12 @@
       "__nota": "story 2.27: la pestaña Corridas del sitio de la organización — todo lo de la vista de corridas (cabecera, once fichas, gráficos, tabla de trece columnas, detalle con parches y mensaje rescatado, enlaces por id estable), filtrado por persona en el servidor: el dev ve sólo sus máquinas confirmadas, sin conteos globales; ajena, suelta e inexistente contestan el mismo 404; la prueba de fuga recorre todas las respuestas con marcadores sembrados en lo ajeno; la lista es lista blanca; el armado corre en un worker y sirve el anterior entero mientras rearma o si falla; sin disco, lo del hilo sale «no medido»; la página no trae nada en línea. Levanta el servidor del sitio con sesiones reales del emisor local y un espejo fabricado; sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-runs.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-520: la historia de punta a punta en el detalle de una ejecución — el volcado lleva el requisito, los títulos del plan aprobado y quién revisó con sus hallazgos contados (sin motivos ni archivos); el modelo arma las cinco partes (requisito, plan, commits, pruebas, revisores) con «no medido» en lo que falta, y el detalle las dibuja. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/story-trail.test.js",
       "requiere": []
     },
     {
@@ -6125,6 +6384,18 @@
       "requiere": []
     },
     {
+      "__nota": "T-554: el comando que owner-next le pide repetir a la sesión para la firma de un cambio de control nombra siempre el guion del arnés instalado, aunque se haya pedido con el de una copia de trabajo (el click se gasta en la primera repetición); sin arnés instalado, queda como se pidió; los demás guiones no se tocan.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-next-installed-script.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-533: el gancho global prepare-commit-msg pone el rastro de la ejecución (Harness-Story, Harness-Run) en un commit hecho fuera del freno de la consola; sin sesión o sin ejecución no toca el mensaje, no duplica las líneas, un merge no las lleva y el gancho del repo sigue corriendo. Commits de verdad en un repo de laboratorio.",
+      "raiz": "arnes",
+      "ruta": "tests/githook-prepare-commit-msg.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.26, tanda F2 (T64): el título y el cuerpo de un pedido de GitHub, leídos de su API para que el freno de publicación los mire en la validación (scripts/ci/pr-texts.js). Contra una API de mentira en la propia máquina: los deja en dos archivos y no imprime ninguno; lo que no puede leer (403, 404, 500, algo que no es ese pedido, nadie que conteste) es 2 y no deja archivos, tampoco los de un intento anterior; la credencial sale del clon sólo si es la de GitHub, no aparece en ninguna salida y no viaja a donde mande una redirección; la base de la API va cifrada salvo hacia la propia máquina. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/pr-texts.test.js",
@@ -6293,7 +6564,7 @@
       "requiere": []
     },
     {
-      "__nota": "el aviso de arranque y el cierre del turno del reclamo de la retrospectiva (scripts/hooks/retro-pending.js) no juzgan el registro entero: el arranque no le pregunta a la plataforma y corta en su tope (TYCON_RETRO_NOTICE_MS), el cierre mira sólo los merges de su sesión y los de cerca, y más de tres entradas que ningún latido paga van en una línea con la ruta de su lista. Repos de juguete con git de verdad, y az, gh y git envueltos para anotar cada llamada. Sin red.",
+      "__nota": "el aviso de arranque y el cierre del turno del reclamo de la retrospectiva (scripts/hooks/retro-pending.js) no juzgan el registro entero: el arranque no le pregunta a la plataforma y corta en su tope (TYCON_RETRO_NOTICE_MS), el cierre mira sólo los merges de su sesión y los de cerca, y más de tres entradas que ningún latido paga van en una línea con la ruta de su lista. La sesión nueva dice la foto de la mirada anterior en su carpeta, con su edad y sin git, y la vuelta de fondo la renueva (F19); al reanudar, con la foto vencida o con TYCON_RETRO_NOTICE_BACKGROUND=0 mira en línea. Repos de juguete con git de verdad, y az, gh y git envueltos para anotar cada llamada. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-pending-budget.test.js",
       "requiere": []
@@ -6320,6 +6591,12 @@
       "__nota": "un latido de retrospectiva es sólo de un commit que entró a main, y uno falso se anula sin borrarlo: el pedido abierto que espera, entra o se abandona (scripts/hooks/retro-pending.js), la línea de main y --annul (scripts/metrics/retro-heartbeat.js) y lo que no cuenta (retro-coverage.js, weekly-review.js, dashboard-metrics.js, sdlc-stage-metrics.js). Repos de juguete con git de verdad, az y gh de mentira en el PATH y un buzón de mentira en el mismo proceso. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-heartbeat-main.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "un latido corrido desde un clon descartable sigue cubriendo su merge cuando el clon se borra (scripts/lib/retro-coverage.js y scripts/metrics/retro-heartbeat.js): el repo se reconoce por su remoto o, en los latidos viejos, por el nombre del archivo, siempre con el commit entero; una carpeta en pie de otro repo sigue mandando. Repos de juguete con git de verdad. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/retro-coverage-clone.test.js",
       "requiere": []
     },
     {
@@ -6449,16 +6726,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/forms-to-version.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/backend-to-version.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/trimmed-close.test.sh",
       "requiere": []
     },
@@ -6475,6 +6742,18 @@
     {
       "raiz": "arnes",
       "ruta": "tests/steps-per-run.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-525: el informe de una ejecución larga o trabada. Sólo lee una corrida y un estado de mentira en un tmpdir.",
+      "raiz": "arnes",
+      "ruta": "tests/run-report.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-528: las acciones de los agentes por clase, por repo y por semana. Sólo lee registros de mentira en un tmpdir.",
+      "raiz": "arnes",
+      "ruta": "tests/actions-by-class.test.js",
       "requiere": []
     },
     {

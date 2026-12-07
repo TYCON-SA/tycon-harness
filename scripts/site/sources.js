@@ -773,7 +773,9 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
   else m.prs = prs.ok ? noMedida('no_medido_noche', prs.fecha) : prs.fuente;
   const asig = foto('assigned', 'assigned-*.json');
   if (asig.ok && asig.doc.estado === 'medido' && Array.isArray(asig.doc.pedidos)) {
-    m.pedidos = fuenteDeFoto(asig, { lista: asig.doc.pedidos.filter(isObject).map((p) => ({ id: num(p.id), proyecto: texto(p.proyecto), tipo: texto(p.tipo, 40), estado: texto(p.estado, 40), asignado: texto(p.asignado, 200), dias: num(p.dias_en_estado), enlace: enlace(p.enlace), dependencias: p.dependencias === true, titulo: texto(p.titulo, 120) })),
+    m.pedidos = fuenteDeFoto(asig, { lista: asig.doc.pedidos.filter(isObject).map((p) => ({ id: num(p.id), proyecto: texto(p.proyecto), tipo: texto(p.tipo, 40), estado: texto(p.estado, 40), asignado: texto(p.asignado, 200), dias: num(p.dias_en_estado), enlace: enlace(p.enlace), dependencias: p.dependencias === true, titulo: texto(p.titulo, 120),
+        // de qué plataforma es (el nombre del conector): la lista en vivo de una máquina reemplaza sólo las de la suya
+        plataforma: typeof p.plataforma === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(p.plataforma) ? p.plataforma : null })),
       // de los proyectos que la noche no pudo medir, sólo el nombre: el motivo trae texto de la plataforma
       sin_medir: (Array.isArray(asig.doc.proyectos_no_medidos) ? asig.doc.proyectos_no_medidos : []).filter(isObject).map((x) => texto(x.proyecto)).filter(Boolean).map(decodificar) });
   } else if (asig.ok && asig.doc.estado === 'medido') { m.pedidos = noMedida('ilegible', asig.fecha); log(`la foto de pedidos asignados del ${asig.fecha} dice medido y no trae la lista`); }

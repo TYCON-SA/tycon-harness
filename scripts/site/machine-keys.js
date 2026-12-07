@@ -156,6 +156,23 @@ function crearLlaves({ dataDir, ahora = Date.now, log = () => {}, topes = {} }) 
   }
 
   /**
+   * Lo mismo que mira `alConectar`, sin escribir, renovar ni vencer nada: lo usa el tablero compartido (`/live/board`), que
+   * no es una conexión y no renueva el plazo de la clave. `{ codigo: null, clave }` si puede; si no, el código de
+   * `alConectar` (`unknown`: no se sabe quién es; `revoked` o `pending`: se sabe y no puede).
+   */
+  function permiso(fingerprint, permitida = () => true) {
+    const c = doc.claves[fingerprint];
+    const t = ahora();
+    if (!c || c.estado === 'vencida') return { codigo: CLOSE.unknown };
+    if (c.estado === 'rechazada') return { codigo: CLOSE.revoked };
+    if (c.estado === 'pendiente') return { codigo: t - c.renovadoEl > PLAZOS_ALTA.pendienteMs ? CLOSE.unknown : CLOSE.pending };
+    if (c.maquina && doc.bajas[c.maquina]) return { codigo: CLOSE.revoked };
+    if (c.maquina && !permitida(c.maquina)) return { codigo: CLOSE.revoked };
+    if (t - (c.ultimaConexion || c.aprobadaEl) > PLAZOS_ALTA.aprobadaMs) return { codigo: CLOSE.unknown };
+    return { codigo: null, clave: c };
+  }
+
+  /**
    * Una conexión abierta cuenta como conectada: se anota en memoria en cada revisión, y el disco se escribe cuando pasó
    * más de una hora desde la última escritura. Así la hora que sobrevive a un reinicio tiene a lo sumo una hora.
    */
@@ -388,7 +405,7 @@ function crearLlaves({ dataDir, ahora = Date.now, log = () => {}, topes = {} }) 
   }
 
   return {
-    pedir, alConectar, tocar, recientes, vencer, emparejar, deBajaSegun, aprobar, rechazar, confirmarHuella, darDeBaja, reactivar, retirar, anotarDesplazamiento, borrarMarca, vista,
+    pedir, alConectar, permiso, tocar, recientes, vencer, emparejar, deBajaSegun, aprobar, rechazar, confirmarHuella, darDeBaja, reactivar, retirar, anotarDesplazamiento, borrarMarca, vista,
     clave: (fingerprint) => doc.claves[fingerprint] || null,
     deBaja: (maquina) => Boolean(doc.bajas[maquina]),
     copiada: (maquina) => Boolean(doc.marcas[maquina] && doc.marcas[maquina].copiada),

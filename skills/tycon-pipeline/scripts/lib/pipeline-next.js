@@ -483,6 +483,21 @@ function cmdNext(cmd, args) {
       if (a) result.note = `${result.note ? `${result.note} ` : ''}${a}`;
     }
   } catch (e) { result.checkpoint_disk_aviso = `no pude mirar qué falta en disco (${e.message})`; }
+  // en un punto de control, con pipeline.cut_session en `on`: si se puede cortar la sesión acá (lib/session-cut.js).
+  // Con la clave apagada no suma ningún campo
+  try {
+    const m = readSessionMarker();
+    const CD = require('./resume-state.js');
+    if (m && CD.PUNTOS_DE_CONTROL.has(result.next_step)) {
+      const SC = require('./session-cut.js');
+      const c = SC.evaluar({ home: os.homedir(), env: process.env, sesion: sessionIdFileKey(), marker: m, paso: result.next_step, estado: stateDirOf(os.homedir()) });
+      if (c.cut) {
+        result.cut = c.cut;
+        if (c.cut.ok) result.note = `${result.note ? `${result.note} ` : ''}${SC.notaDelCorte(c.cut)}`;
+      }
+      if (c.cut_aviso) result.cut_aviso = c.cut_aviso;
+    }
+  } catch (e) { result.cut_aviso = `no pude mirar si se puede cortar la sesión (${e.message})`; }
   // Consultar `next` es el momento en que el orquestador ARRANCA ese paso — se anota la
   // hora. Lo escribe marker.js (un solo escritor del marker); él decide no mover un arranque ya
   // anotado ni arrancar un paso completo. Las partes del arranque, el pase adversarial y la prueba en vivo también: su trabajo no puede

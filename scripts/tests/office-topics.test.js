@@ -640,6 +640,57 @@ test('T27 Page_FoldsAndKeepsOpen @story-8.184 @ac-3: la fila se abre y sigue abi
   assert.strictEqual(find().filter((n) => n.className === 'temaFila').length, 1);
 });
 
+test('T587c Page_FilasCerradasYHechosPlegado @T-587: cada fila se abre sola al tocarla, y «Hechos» arranca plegado', () => {
+  const html = page(buildOffice({ wip: wip([]), nowMs: SUNDAY }).data);
+  const code = (html.match(/const temasAbiertos=[\s\S]*?(?=\nfunction renderCrew\()/) || [])[0];
+  assert.ok(code && !/innerHTML/.test(code), 'como texto');
+  const node = (tag) => ({ tag, children: [], attrs: {}, dataset: {}, handlers: {}, hidden: false, textContent: '', className: '',
+    appendChild(c) { this.children.push(c); return c; }, replaceChildren() { this.children = []; }, setAttribute(k, v) { this.attrs[k] = String(v); },
+    addEventListener(t, f) { this.handlers[t] = f; }, focus() {} });
+  const walk = (n, out = []) => { out.push(n); n.children.forEach((c) => walk(c, out)); return out; };
+  const section = node('div');
+  const document = { createElement: node, getElementById: () => section };
+  const el = (t, c, txt) => { const e = node(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
+  const hechos = Array.from({ length: 130 }, (_, i) => ({ grupo: `Viejo ${i}`, que: 'Paz', col: 'lun 09:00' }));
+  const DATA = { tablas: {
+    hoy: { titulo: 'Hoy', columnas: ['Tema', 'Qué tendremos', 'Cómo va'], escrito: 'x', filas: [
+      { grupo: 'Sin tema', fila: 'fila:T-1', que: 'Uno largo', col: '1 en curso', trabajos: [{ titulo: 'Uno largo', quien: 'Paz', como: 'En curso' }] },
+      { grupo: 'Sin tema', fila: 'fila:T-2', que: 'Dos', col: '1 en curso', trabajos: [{ titulo: 'Dos', quien: 'Ana', como: 'En curso' }] },
+    ] },
+    pendientes: { titulo: 'Pendientes', columnas: ['Tema', 'Qué queda', 'Cuándo'], escrito: 'x', filas: [{ grupo: 'Suelta', que: 'Algo largo que no entra', col: 'sin hora' }] },
+    hechos: { titulo: 'Hechos', columnas: ['Qué', 'Quién', 'Cuándo'], escrito: 'x', filas: hechos },
+  } };
+  const api = new Function('document', 'el', 'DATA', `${code};return { renderTablas };`)(document, el, DATA);
+  api.renderTablas();
+  const find = () => walk(section);
+  // dos filas sin tema se abren cada una por su cuenta
+  const filas = () => find().filter((n) => n.className === 'temaFila');
+  const detalles = () => find().filter((n) => n.className === 'temaTrabajos');
+  assert.strictEqual(filas().length, 2);
+  assert.deepStrictEqual(detalles().map((d) => d.hidden), [true, true], 'de entrada, cerradas');
+  filas()[0].handlers.click();
+  assert.deepStrictEqual(detalles().map((d) => d.hidden), [false, true], 'abre sólo la tocada');
+  assert.strictEqual(filas()[0].dataset.abierta, '1', 'la fila abierta muestra su texto entero');
+  // una fila sin trabajos también se abre: su texto cortado se lee entero
+  const suelta = () => find().find((n) => n.className === 'filaSuelta');
+  assert.strictEqual(suelta().dataset.abierta, '');
+  assert.strictEqual(suelta().children[1].title, 'Algo largo que no entra', 'el texto entero, también al pasar el mouse');
+  suelta().handlers.click();
+  assert.strictEqual(suelta().dataset.abierta, '1');
+  // «Hechos», plegado: dice cuántos son y no dibuja las 130 filas hasta que se lo toca
+  const plegar = () => find().find((n) => n.className === 'plegar');
+  assert.strictEqual(plegar().textContent, 'Hechos · 130');
+  assert.strictEqual(plegar().attrs['aria-expanded'], 'false');
+  assert.ok(!find().some((n) => n.textContent === 'Viejo 0'), 'plegado no dibuja sus filas');
+  plegar().handlers.click();
+  assert.strictEqual(plegar().attrs['aria-expanded'], 'true');
+  assert.ok(find().some((n) => n.textContent === 'Viejo 129'), 'abierto, todas');
+  // con la foto nueva sigue como se dejó
+  api.renderTablas();
+  assert.strictEqual(plegar().attrs['aria-expanded'], 'true');
+  assert.deepStrictEqual(detalles().map((d) => d.hidden), [false, true]);
+});
+
 // ── Lo que encontró el pase adversarial ─────────────────────────────────────────────────────────────────────────────
 
 const { pick } = require(path.join(__dirname, '..', 'tools', 'office', 'fields.js'));

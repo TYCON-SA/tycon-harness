@@ -136,7 +136,8 @@ async function deLasFuentes(decl, operacion, args, env = process.env) {
     if (!l.ok) out.noMedidos.push({ proyecto: id, motivo: limpio(`${id}: ${l.reason} — ${P.limpiar(l.detail || '')}`, 240) });
     // una respuesta que no es una lista no es «sin pedidos»: el repo queda no medido
     else if (!Array.isArray(l.value)) out.noMedidos.push({ proyecto: id, motivo: limpio(`${id}: respuesta_sin_forma — el conector no devolvió una lista`, 240) });
-    else out.medidos.push({ id, value: l.value });
+    // con el conector de su plataforma: lo asignado de la noche dice de qué plataforma es cada fila
+    else out.medidos.push({ id, value: l.value, platform: TR.connectorOf(r.source.platform) });
   }
   return out;
 }

@@ -19,6 +19,9 @@
  *    MODIFICADO DURANTE la corrida (fecha del archivo): una copia sucia de antes no es de la corrida. Medido: una
  *    corrida real de un repo del equipo cargaba 241 archivos sin commitear de corridas anteriores. Lo excluido se cuenta.
  *
+ * Y, para toda la corrida, `riesgo`: la clase del cambio (trivial, normal o crítico) en modo aviso, que sólo se
+ * anota (ver `riesgoDelCambio`). La línea de resumen la repite en `riesgo`.
+ *
  * Cada repo se nombra con `nombre` (el repo según su remoto; sin remoto, la carpeta) y `proyecto` (el
  * proyecto de Azure DevOps del remoto, decodificado y con su caja; `null` si el remoto no es de Azure o no hay). Con
  * los dos, la vista ubica la corrida en un producto de repos.json por `<proyecto>/<repo>`. Un cambio sin
@@ -454,6 +457,40 @@ function sinCommitear(top, cuenta, v) {
   return { partes, previo, omitidos };
 }
 
+// La clase de riesgo del cambio, en MODO AVISO: se anota y nada la usa todavía. La regla es la del
+// arnés, `riesgoDeArchivos` de risk-paths.js (la misma que dice si una historia es delicada): crítico si la cumple algún
+// archivo; si no, trivial con hasta LIMITE_TRIVIAL archivos propios (el tope de «superficie-chica» de `risk-class`) y
+// normal con más. Lo de `.advisors/` lo escribe el pipeline y no cuenta. Un laboratorio que copia sólo scripts/ no trae
+// la regla: ahí la clase es null con su motivo, y el cambio se mide igual.
+const LIMITE_TRIVIAL = 6;
+let reglaDeRiesgo = null;
+let motivoSinRegla = null;
+try {
+  reglaDeRiesgo = require('../../skills/tycon-pipeline/scripts/lib/risk-paths.js').riesgoDeArchivos;
+  if (typeof reglaDeRiesgo !== 'function') throw new Error('no exporta riesgoDeArchivos');
+} catch (e) {
+  reglaDeRiesgo = null;
+  motivoSinRegla = `no se pudo cargar la regla de riesgo (skills/tycon-pipeline/scripts/lib/risk-paths.js: ${e.code || e.message})`;
+}
+
+/** `porRepo`: [{ top, nombre, rutas }] de los repos medidos, con las rutas relativas que cambió la ejecución. */
+function riesgoDelCambio(porRepo) {
+  const aviso = { modo: 'aviso', clase: null, regla: null, archivo: null, repo: null, archivos: 0, limite_trivial: LIMITE_TRIVIAL, motivo: null };
+  const propios = porRepo.map((r) => ({ ...r, rutas: [...new Set(r.rutas)].filter((p) => !/(^|\/)\.advisors\//.test(p)) }));
+  aviso.archivos = propios.reduce((n, r) => n + r.rutas.length, 0);
+  if (!aviso.archivos) return { ...aviso, motivo: 'la ejecución no cambió archivos propios (lo de .advisors/ es del pipeline)' };
+  if (!reglaDeRiesgo) return { ...aviso, motivo: motivoSinRegla };
+  for (const r of propios) {
+    if (!r.rutas.length) continue;
+    let x;
+    try { x = reglaDeRiesgo(r.rutas.map((p) => path.join(r.top, p)), { repo: r.top }); } catch (e) {
+      x = { value: true, rule: 'no-pude-saber', file: null, reason: `no pude saber: ${e.message}` };
+    }
+    if (x && x.value) return { ...aviso, clase: 'critico', regla: x.rule, archivo: x.file || null, repo: r.nombre, motivo: x.rule === 'no-pude-saber' ? sanear(String(x.reason)) : null };
+  }
+  return { ...aviso, clase: aviso.archivos <= LIMITE_TRIVIAL ? 'trivial' : 'normal' };
+}
+
 function noMedido(motivo, extra) {
   return { version: VERSION, estado: 'no_medido', motivo, medido_en: new Date().toISOString(), ...(extra || {}) };
 }
@@ -521,6 +558,7 @@ function armar({ volcado, estado }) {
 
   const cuenta = { bytes: 0, cortados: 0, sin_parche_por_tope: 0, lleno: false };
   const salida = [];
+  const porRepo = []; // para la clase de riesgo: la carpeta de cada repo medido y lo que cambió ahí
   let hilo = null; // se lee una sola vez, y sólo si alguna copia se compartió
   if (!topPrincipal || !principalExiste) {
     // `otras_sesiones: null`, no 0: de un repo que no está no se puede saber quién escribió en él
@@ -562,6 +600,7 @@ function armar({ volcado, estado }) {
     }
     salida.push({ ...base, estado: 'medido', commits: c.commits ? commits : null, ...(c.commits ? {} : { commits_motivo: sanear(String(c.commits_motivo || 'sin motivo declarado')) }),
       ...(compartida && c.commits ? { commits_de_otras_sesiones: deOtras, ...(hilo && hilo.error ? { atribucion_motivo: sanear(hilo.error) } : {}) } : {}), sin_commitear: sc.partes, sin_commitear_previo: sc.previo, ...(sc.omitidos.length ? { sin_commitear_omitidos: sc.omitidos.length } : {}) });
+    porRepo.push({ top, nombre: base.nombre, rutas: [...commits.flatMap((k) => k.archivos.map((p) => p.ruta)), ...sc.partes.map((p) => p.ruta)] });
   }
 
   const archivos = new Set();
@@ -587,6 +626,7 @@ function armar({ volcado, estado }) {
     repos: salida,
     totales: { repos: salida.length, archivos: archivos.size, partes, cortados: cuenta.cortados, sin_parche_por_tope: cuenta.sin_parche_por_tope },
     topes: { por_parte: TOPE_PARTE, por_corrida: TOPE_CORRIDA },
+    riesgo: riesgoDelCambio(porRepo),
   };
 }
 
@@ -613,7 +653,8 @@ function main(argv) {
     process.stderr.write(`cambio-de-corrida: no pude escribir la salida (${e.code || e.message})\n`);
     return 2;
   }
-  const resumen = { estado: x.estado, repos: x.repos ? x.repos.length : 0, archivos: x.totales ? x.totales.archivos : 0, motivo: x.motivo || null };
+  const resumen = { estado: x.estado, repos: x.repos ? x.repos.length : 0, archivos: x.totales ? x.totales.archivos : 0, motivo: x.motivo || null,
+    riesgo: x.riesgo ? x.riesgo.clase : null };
   process.stdout.write(JSON.stringify(resumen) + '\n');
   return 0;
 }

@@ -516,6 +516,14 @@
     "ganchos": [],
     "del_pipeline": true
   },
+  "commit-checks-first": {
+    "tipo": "exigencia",
+    "motivo": "Protege las constancias de revisores y pase: los controles del commit corren en seco antes de lanzarlos; si frenan, no se lanzan, porque arreglarlo después cambia la huella y las vence.",
+    "review_before": "2027-12-06",
+    "estado": "propuesta",
+    "ganchos": [],
+    "del_pipeline": true
+  },
   "frozen-copy": {
     "tipo": "exigencia",
     "motivo": "Protege las constancias: el pase adversarial corre sobre una copia congelada del cambio; si no se puede congelar, frena.",

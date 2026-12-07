@@ -251,7 +251,7 @@ Canonical form: `pipeline.js start --story <spec> --repo <dir>` runs C0/C1/C2/C4
 
 | ID | Name | Action |
 |---|---|---|
-| **PIPE-C8** | The session's model and/or reasoning effort does not match the story's complexity (`pipeline.js model-hint`: LOW→sonnet/`medium` · NORMAL→opus/`high` · heavy→opus/`xhigh`, `fable` only if the organization declares it · `max` never automatic) | Suggest `/model` in 1 line (at most ONE announcement, effort only if the model already matches in the LOW/heavy band; in common NORMAL the default effort stays quiet). The user decides, the override is not re-discussed. (Model 2026-07-06; effort 2026-07-11.) |
+| **PIPE-C8** | The session's model and/or reasoning effort does not match the story's complexity (`pipeline.js model-hint`: LOW→balanced/`medium` · NORMAL→strong/`high` · heavy→strong/`xhigh`, the max level only if the organization declares it · `max` effort never automatic) | Suggest `/model` in 1 line (at most ONE announcement, effort only if the model already matches in the LOW/heavy band; in common NORMAL the default effort stays quiet). The user decides, the override is not re-discussed. (Model 2026-07-06; effort 2026-07-11.) |
 
 ---
 
@@ -603,8 +603,10 @@ A `PreToolUse` hook with matcher `Bash|PowerShell` (Claude Code's PowerShell too
 | **GIT-C1** | `git push --force` / `-f` / `--force-with-lease` to `main`/`master`/`dev`/`release/*` | For your own feature branch: `--force-with-lease` to that specific branch. For main: talk it over in the team |
 | **GIT-C2** | `--no-verify` in `git commit`/`push`/`merge`/`rebase` (also with git options before the subcommand), `git commit -n`, and `core.hooksPath` pointed at another folder for that command | Fix what the hook reports. If the hook is broken, fix it, do not bypass it. See `git-commit-conventions.md` |
 | **GIT-C3** | `git clean -fdx` (includes gitignored) | Without `-x`: `git clean -fd`. For a preview: `git clean -ndx` |
-| **GIT-C6** | `git reset --hard` or `git stash` (also `clear` and `drop` without saying which) with uncommitted changes or something in the stack: they may belong to another session | A work-in-progress commit (`git add <tus archivos> && git commit -m wip`, your files), or `git stash push -m <etiqueta> -- <tus archivos>` (a label) |
+| **GIT-C6** | `git reset --hard` or `git stash` (also `clear` and `drop` without saying which) with uncommitted changes or something in the stack: they may belong to another session | A work-in-progress commit (`git add <tus archivos> && git commit -m "work in progress: <what>"`, your files), or `git stash push -m <etiqueta> -- <tus archivos>` (a label) |
 | **GIT-C7** | Queuing or merging a GitHub pull request whose author is not on the team (`pull_requests.team_authors` of the profile): merging the pull request with its command, with or without `--auto`; `enqueuePullRequest`, `enablePullRequestAutoMerge` or `mergePullRequest` through the API; a merge on `pulls/<n>/merge`. Without knowing whose pull request it is, it blocks | The owner's signature (`escape:external-pr`) in the window, with a click or an «aprobado» (approved); never by delegation |
+| **GIT-C8** | Changing where `origin` points with `git remote set-url origin <url>`, written alone and with the address in plain sight. Any other way of changing it is stopped by the console write guard | The owner's signature (`escape:origin-change`) in the window, with a click or an «aprobado» (approved), for the address the box shows; never by delegation |
+| **GIT-C9** | Changing git's global configuration: a `git config --global` (or `git config set --global`) that writes, also `--unset`, `--add` or `--edit`. Written any other way (with a variable, a substitution or another command next to it), it stops without the window. Reading (`--get`, `--list`, `get`, `list`) and the repo's own configuration pass | The owner's signature (`escape:global-git-config`) in the window, with a click or an «aprobado» (approved), for the change the box shows; never by delegation. For one repo only, without `--global` |
 
 ### CRITICAL — Supply chain
 

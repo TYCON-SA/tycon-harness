@@ -216,6 +216,18 @@ function motivoDeLente(l, { detalle, resultado, repo, desde }) {
 }
 
 /**
+ * El conteo de pruebas que dejó `hunter-lab.js test` en la carpeta de la lente (`caza-<lente>/conteo-de-las-pruebas.json`):
+ * `{ n, codigo, cortado, comando }` o null si no hay (el cazador no corrió pruebas con la herramienta, o el nombre de la
+ * lente no es un nombre).
+ */
+function conteoDeLaLente(lens, resultado) {
+  if (typeof lens !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(lens) || lens.includes('..')) return null;
+  let c;
+  try { c = require('../hunter-lab.js').conteoGuardado(path.join(path.dirname(resultado), 'step-05b-probes', `caza-${lens}`)); } catch (_) { return null; }
+  return c ? { n: c.pruebas, codigo: c.codigo, cortado: c.cortado, comando: c.comando } : null;
+}
+
+/**
  * Las lentes del resultado, comprobadas en disco al ESCRIBIRLO, no recién al cerrar: una lente `medida`, con hallazgos
  * o sin ellos, vale sólo con su carpeta `caza-<lente>` y su `COMO-SE-CORRIO.txt` (la misma regla de `motivoDeLente`, que
  * usa el cierre). La que no los tiene pasa a `sin-medir`, con el motivo «dijo que corrió y no dejó constancia», y el
@@ -229,7 +241,13 @@ function comprobarLentes(obj, { resultado, repo, desde } = {}) {
   // la revisión del plan (`modo: 'plan'`) lee y no corre nada: sus lentes no dejan carpeta, y no se tocan
   if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !Array.isArray(obj.lentes) || obj.modo === 'plan') return { obj, cambiadas: [] };
   const cambiadas = [];
-  const lentes = obj.lentes.map((l) => {
+  let conConteo = false;
+  const lentes = obj.lentes.map((l0) => {
+    // cuántas pruebas corrió el cazador lo dice la evidencia que dejó la herramienta del laboratorio (hunter-lab.js test)
+    // en la carpeta de su lente, no lo que él vio en la consola: un `| tail` suyo recorta la línea del conteo
+    const evidencia = l0 && typeof l0 === 'object' && resultado ? conteoDeLaLente(l0.lens, resultado) : null;
+    if (evidencia) conConteo = true;
+    const l = evidencia ? { ...l0, pruebas: evidencia } : l0;
     if (!l || typeof l !== 'object' || l.estado !== 'medida') return l;
     const m = motivoDeLente(l, { detalle: Array.isArray(obj.detalle) ? obj.detalle : [], resultado, repo, desde });
     if (!m) return l;
@@ -245,7 +263,7 @@ function comprobarLentes(obj, { resultado, repo, desde } = {}) {
     cambiadas.push({ lens: k, motivo });
     lentes.push({ lens: k, estado: 'sin-medir', count: 0, motivo });
   }
-  if (!cambiadas.length) return { obj, cambiadas };
+  if (!cambiadas.length) return { obj: conConteo ? { ...obj, lentes } : obj, cambiadas };
   const sinMedir = [...new Set([...(Array.isArray(obj.lentes_sin_medir) ? obj.lentes_sin_medir : []), ...cambiadas.map((c) => c.lens)])];
   const aviso = `pase NO MEDIDO: ${cambiadas.length} lente(s) sin constancia en disco — ${cambiadas.map((c) => `${c.lens}: ${c.motivo}`).join('; ')}`;
   return {
@@ -258,6 +276,8 @@ function comprobarLentes(obj, { resultado, repo, desde } = {}) {
 /** Los comandos para relanzar el pase y anotar su resultado: los dan los rechazos del cierre. */
 function comandosDeRelanzar(marker) {
   return [
+    'si el pase midió algunas lentes y lo congelado no cambió, NO lo relances entero: corré el mismo pase, sin relanzarlo, con `solo_lentes: [<las sin medir>]` en sus args y `--out <RUN_DIR>/repeticion-del-pase.json`, y juntalo: node <arnés>/skills/tycon-pipeline/scripts/lib/adversarial-verdict.js juntar <RUN_DIR>/step-05b-adversarial.json <RUN_DIR>/repeticion-del-pase.json --out <RUN_DIR>/step-05b-adversarial.json',
+    'si no, relanzalo entero:',
     `${marker} freeze-adversarial > <RUN_DIR>/congelado.json   (sella y copia lo que va a mirar el pase)`,
     `${marker} mark-adversarial-launched <runId nuevo> 5b --relaunch`,
     'el pase, con los `sellos` de congelado.json en sus args (step-08-adversarial-pass.md §Acción), escribe <RUN_DIR>/step-05b-adversarial.json',
@@ -380,8 +400,58 @@ function medicionDelResultado(obj, opts = {}) {
   return { medido: partes.length === 0, confirmados, lentes_sin_medir: sinMedir, hallazgos_sin_veredicto: sinVeredicto, motivo: partes.join('; ') || null };
 }
 
+const mismo = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+const sumar = (a, b, k) => (Number(a[k]) || 0) + (Number(b[k]) || 0);
+
+/**
+ * Junta un pase con la vuelta que repitió sólo sus lentes sin medir (`solo_lentes`): `{ obj }` o `{ error }`. Las lentes
+ * que la vuelta no repitió se quedan con lo que midió el pase; las repetidas, con lo de la vuelta. Exige lo mismo
+ * congelado (los mismos `sellos` y la misma base): una lente medida sobre otro árbol no vale para éste. Una lente que el
+ * pase ya había medido no se repite: sería pagarla dos veces, y no se sabría cuál vale. Después se comprueba en disco
+ * como cualquier resultado (comprobarLentes), con la ruta del resultado juntado.
+ */
+function juntarRepeticion(previo, parte, { resultado, repo, desde } = {}) {
+  const esObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
+  if (!esObj(previo) || !Array.isArray(previo.lentes)) return { error: 'el pase anterior no trae `lentes`' };
+  if (!esObj(parte) || !Array.isArray(parte.lentes)) return { error: 'la repetición no trae `lentes`' };
+  const solo = Array.isArray(parte.solo_lentes) ? parte.solo_lentes.filter((k) => LENTES_DEL_PASE.includes(k)) : [];
+  if (!solo.length) return { error: 'la repetición no dice qué lentes repitió (`solo_lentes`): es un pase entero, se anota solo' };
+  if (!previo.sellos || !mismo(previo.sellos, parte.sellos)) return { error: 'la repetición no es sobre lo mismo congelado (otros `sellos`): relanzá el pase entero' };
+  if (!mismo(previo.base_del_pase, parte.base_del_pase)) return { error: 'la repetición no es contra la misma base: relanzá el pase entero' };
+  const yaMedidas = solo.filter((k) => previo.lentes.some((l) => l && l.lens === k && l.estado === 'medida'));
+  if (yaMedidas.length) return { error: `el pase ya había medido ${yaMedidas.join(', ')}: se repite sólo lo que quedó sin medir` };
+  const deLaParte = (k) => parte.lentes.find((l) => l && l.lens === k) || { lens: k, estado: 'sin-medir', count: 0, motivo: 'la repetición no la trae' };
+  const lentes = [
+    ...previo.lentes.filter((l) => l && !solo.includes(l.lens)),
+    ...solo.map(deLaParte),
+  ];
+  const repetida = (x) => x && solo.includes(x.lens);
+  const lista = (o, k) => (Array.isArray(o[k]) ? o[k] : []);
+  const sinVeredicto = sumar(previo, parte, 'hallazgos_sin_veredicto');
+  const sinMedir = lentes.filter((l) => l.estado !== 'medida').map((l) => l.lens);
+  const faltan = LENTES_DEL_PASE.filter((k) => !lentes.some((l) => l.lens === k));
+  const medido = !sinMedir.length && !faltan.length && sinVeredicto === 0;
+  const obj = {
+    ...previo,
+    confirmed: [...lista(previo, 'confirmed'), ...lista(parte, 'confirmed')],
+    all_lenses: [...lista(previo, 'all_lenses').filter((x) => !repetida(x)), ...lista(parte, 'all_lenses').filter(repetida)],
+    hallazgos: sumar(previo, parte, 'hallazgos'),
+    clases: sumar(previo, parte, 'clases'),
+    sin_veredicto: sumar(previo, parte, 'sin_veredicto'),
+    hallazgos_sin_veredicto: sinVeredicto,
+    detalle: [...lista(previo, 'detalle').filter((d) => !repetida(d)), ...lista(parte, 'detalle').filter(repetida)],
+    lentes,
+    lentes_sin_medir: sinMedir,
+    medido,
+    aviso: medido ? null : `pase NO MEDIDO después de repetir ${solo.join(', ')}: ${sinMedir.length ? `sin medir ${sinMedir.join(', ')}` : ''}${sinVeredicto ? ` · ${sinVeredicto} hallazgo(s) sin veredicto` : ''}`.trim(),
+    repeticion: { lentes: solo },
+  };
+  delete obj.solo_lentes;
+  return { obj: comprobarLentes(obj, { resultado, repo, desde }).obj };
+}
+
 module.exports = {
-  SALIDA_APROBADA, LENTES_DEL_PASE, medicionDelResultado, comprobarLentes, comandosDeRelanzar,
+  SALIDA_APROBADA, LENTES_DEL_PASE, medicionDelResultado, comprobarLentes, comandosDeRelanzar, juntarRepeticion,
   veredictoPaseAdversarial, paseAtendido, reglaPaseAjeno, minutosDesdeElHilo, horaCorta,
   ESPERA_MAX_MIN, HILO_VIVO_MIN, REGLA_PASE_AJENO,
 };
@@ -390,6 +460,27 @@ module.exports = {
 // del pase con las lentes limpias comprobadas en disco (comprobarLentes), y dice cuáles pasaron a sin-medir. Es la forma
 // de escribir el archivo cuando el control de antes de editar frenó un resultado que declaraba limpias sin constancia.
 // Sale 0 si quedó medido, 3 si quedó no medido (el archivo se escribe igual) y 2 si no lo pudo leer o escribir.
+// `node adversarial-verdict.js juntar <resultado del pase> <resultado de la repetición> --out <RUN_DIR>/step-05b-adversarial.json`:
+// junta el pase con la vuelta que repitió sólo sus lentes sin medir (juntarRepeticion). Mismas salidas que `comprobar`.
+if (require.main === module && process.argv[2] === 'juntar') {
+  const argv = process.argv.slice(2);
+  const io = argv.indexOf('--out');
+  if (!argv[1] || !argv[2] || io < 0 || !argv[io + 1]) {
+    process.stderr.write('uso: adversarial-verdict.js juntar <resultado del pase> <resultado de la repetición> --out <RUN_DIR>/step-05b-adversarial.json\n');
+    process.exit(2);
+  }
+  const leer = (f) => { try { return JSON.parse(fs.readFileSync(path.resolve(f), 'utf8')); } catch (e) { process.stderr.write(`adversarial-verdict: no pude leer ${f} como JSON (${String(e.message).split('\n')[0]})\n`); return process.exit(2); } };
+  const out = path.resolve(argv[io + 1]);
+  const r = juntarRepeticion(leer(argv[1]), leer(argv[2]), { resultado: out, repo: process.cwd() });
+  if (r.error) { process.stderr.write(`adversarial-verdict: ${r.error} — no escribí nada\n`); process.exit(2); }
+  try { fs.writeFileSync(out, `${JSON.stringify(r.obj, null, 1)}\n`); } catch (e) {
+    process.stderr.write(`adversarial-verdict: no pude escribir ${out} (${e.code || e.message})\n`);
+    process.exit(2);
+  }
+  process.stdout.write(`adversarial-verdict: pase juntado → ${out}${r.obj.medido === false ? ' (NO MEDIDO)' : ''}\n`);
+  process.exit(r.obj.medido === false ? 3 : 0);
+}
+
 if (require.main === module) {
   const argv = process.argv.slice(2);
   const io = argv.indexOf('--out');

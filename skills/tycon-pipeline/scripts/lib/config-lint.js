@@ -91,7 +91,8 @@ const ESQUEMA = {
     libres: [],
   },
   merge: {                // tycon-merge-to-main step-00 / step-09b → merge.mode (push | pr)
-    hijas: ['mode', 'check'],  // `check`: el control que espera un pedido de GitHub (lo lee scripts/tools/merge-pr.js del arnés).
+    hijas: ['mode', 'check', 'owner_approval'],  // `check`: el control que espera un pedido de GitHub (lo lee scripts/tools/merge-pr.js del arnés).
+                          // `owner_approval: true`: el repo entra sólo con el sí del dueño (lo lee scripts/hooks/pr-auto-complete-guard.js).
                           // `mode` se registra porque los repos lo declaran: si no, el lint lo
     libres: [],           // acusaría de desconocido y el test de los configs
   },                      // reales del equipo quedaría en rojo (mismo patrón que repo_group).

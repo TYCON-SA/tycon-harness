@@ -26,7 +26,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Quién la usa:** Los pipelines de los productos.
 
-**Dónde se prueba:** `scripts/tests/release-notes.test.sh`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `release-notes-template.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscirelease-notessh)
 
@@ -38,7 +38,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Quién la usa:** Los pipelines de formularios de los productos.
 
-**Dónde se prueba:** `scripts/tests/recompute-zip-notes.test.sh`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `recompute-zip-notes-template.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscirecompute-zip-notessh)
 
@@ -50,7 +50,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Quién la usa:** La suite diaria, que lanza `install-tycon-hooks.sh`.
 
-**Dónde se prueba:** `scripts/tests/release-notes-parity.test.sh`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `release-notes-parity-template.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptstoolsrelease-notes-parityjs)
 
@@ -62,7 +62,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Quién la usa:** Los pipelines de los cinco productos, vía `forms-to-version.sh`.
 
-**Dónde se prueba:** `scripts/tests/publish-bump.test.sh`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `publish-bump-template.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscipublish-bumpsh)
 
@@ -98,7 +98,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Quién la usa:** Los pipelines de formularios y `forms-to-version.sh`.
 
-**Dónde se prueba:** `scripts/tests/affected-forms.test.sh`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `affected-forms-template.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptsciaffected-formsjs)
 
@@ -110,7 +110,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Quién la usa:** La etapa de pruebas de los pipelines de formularios, en modo aviso con fecha de revisión.
 
-**Dónde se prueba:** `scripts/tests/typecheck-forms.test.js`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `typecheck-forms-template.test.js`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscitypecheck-formsjs)
 
@@ -134,7 +134,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Quién la usa:** El pipeline de backend de cada producto y el canónico del paquete de la organización que lo trae.
 
-**Dónde se prueba:** `scripts/tests/backend-to-version.test.sh`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `backend-to-version-template.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscibackend-to-versionsh)
 
@@ -148,7 +148,7 @@ _scripts/ci/label-prs.sh + scripts/ci/run-base.sh_
 
 **Quién la usa:** El job de construcción de `main` de cada producto.
 
-**Dónde se prueba:** `scripts/tests/label-prs.test.sh`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `label-prs-template.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscilabel-prssh)
 
@@ -210,11 +210,11 @@ _(scripts/ci/run-base-controls.sh + scripts/ci/controls-from-base.json + scripts
 
 **Qué es:** El guion que revisa un pedido con los controles de la base, según `scripts/ci/controls-from-base.json`, y el banco con los casos de la base.
 
-**Por qué existe:** Un pedido podía aflojar el control que lo frenaba y saltearlo. Aflojarlo exige la constancia del dueño; si no se puede correr, es rojo.
+**Por qué existe:** Un pedido podía aflojar el control que lo frenaba y saltearlo. Aflojarlo exige la constancia del dueño; si no se puede correr, es rojo. Lo sensible (`sensitive-paths.json`) la pide siempre.
 
 **Quién la usa:** La CI de GitHub (`ci.yml` vía `public-ci.sh --base`) y la validación de pedidos del repo de mantenimiento.
 
-**Dónde se prueba:** `scripts/tests/base-controls.test.sh`, `scripts/tests/public-ci.test.sh`
+**Dónde se prueba:** `scripts/tests/base-controls.test.sh`, `scripts/tests/public-ci.test.sh`, `scripts/tests/sensitive-parity.test.js`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscirun-base-controlssh)
 
@@ -254,7 +254,7 @@ _(scripts/tests/clean-machine.test.sh + scripts/tests/clean-machine/ + scripts/t
 
 **Quién la usa:** Los cuatro pipelines de producción.
 
-**Dónde se prueba:** `scripts/tests/rollback-guard.test.sh`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `rollback-guard-template.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscirollback-guardsh)
 
@@ -268,7 +268,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Quién la usa:** Los pipelines de despliegue de cada producto, que publican `scripts/ci` desde `main`.
 
-**Dónde se prueba:** `scripts/tests/smoke.test.sh`, `scripts/tests/smoke-forms-reason.test.sh`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `smoke-template.test.sh`, `smoke-forms-reason-template.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscismoke-pluginsh)
 
@@ -280,7 +280,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Quién la usa:** Los pipelines de despliegue de cada producto, que publican `scripts/ci` desde `main`.
 
-**Dónde se prueba:** `scripts/tests/deploy-plugin.test.sh`, `scripts/tests/deploy-plugin-config.test.sh`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `deploy-plugin-template.test.sh`, `deploy-plugin-config-template.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscideploy-pluginsh)
 
@@ -292,7 +292,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Quién la usa:** Los humos y `deploy-plugin.sh`, que lo cargan dentro de una corrida de Azure.
 
-**Dónde se prueba:** `scripts/tests/deploy-record.test.sh`
+**Dónde se prueba:** en el repo privado de la organización, contra la plantilla del perfil del equipo: `deploy-record-template.test.sh`
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscideploy-recordsh)
 

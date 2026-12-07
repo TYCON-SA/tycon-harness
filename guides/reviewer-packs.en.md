@@ -48,6 +48,23 @@ declares in `pack.json`. One that is only in `agents/` at the root of the profil
 so, in Spanish: «las instrucciones de X tienen que estar en packs/<pack>/agents/X.md (hoy están en agents/X.md)». To
 move it, put the file in its pack's folder; having it in both places at once is also a problem.
 
+**The data brake's signals.** A technology pack declares in `shortPathSignals` how, in its stack, a change touches who
+sees which data or where it comes from. Each strong signal carries the `pattern` it looks for in every added or removed
+line, the files it reads (`files`), the ones it skips (`exclude`, the tests) and what it says (`says`). Together they
+must cover your stack's file endings: a file in a language that reads or filters data that no strong signal covers stops
+as «no medido» (not measured), and a signal with no `files` covers them all. Add `migracion-destructiva` too, the same
+as in `packs/go/pack.json`: it stops a migration that deletes data and covers no file ending. Patterns are compiled
+case-sensitive: an SQL word goes with both letters per position (`[Ww][Hh][Ee][Rr][Ee]`). A broken signal warns and does
+not count. Test each signal with a line that fires it and a similar one that does not; the
+`examples/packs/svelte-fastapi` example carries the ones for a Svelte front end and a FastAPI back end.
+
+```json
+"shortPathSignals": [
+  { "id": "usuario-actual", "strength": "strong", "files": ["**/*.py"], "exclude": ["**/tests/**", "**/test_*.py"],
+    "pattern": "\\bDepends\\(\\s*get_current_\\w+", "says": "la dependencia del usuario actual en un endpoint" }
+]
+```
+
 ## When a reviewer runs
 
 `when` in `pack.json` decides. The vocabulary is closed (`detection`, `files`, `added`, `all`, `any`, `no`): an unknown

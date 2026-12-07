@@ -66,10 +66,11 @@ const INSTALACION = { es: 'Qué hace falta antes', en: 'What you need first' };
 // que Oficinas no quede vacía tras desplegar (SITE_OFFICE_RECONNECT_MINUTES); y su párrafo «Al día» (la plataforma
 // cloudrun del actualizador); y el nombre del ajuste «Los cambios de quien mantiene el sitio», como en la pantalla (A171);
 // y, en inglés, la traducción entre paréntesis de los mensajes del control sin sesión y del registro que se citan en
-// castellano (A200).
+// castellano (A200); y /live/board, la puerta del tablero compartido, en la orden de rutas libres de Azure (historia 8.340);
+// y «Cómo se actualiza el sitio» en la pestaña «El sitio y la instalación», con las pestañas por tema (T-569).
 const HUELLA_INSTALACION = {
-  es: '7b451e641095c6bce929ba6681639db41d773604ddd3d5d58c3e0944327b8e12',
-  en: '4894fcdd79def6d20067931fa67ec5d06ecbfed7968d4ff6ede1eca34b30daa6',
+  es: '7107bdf8e088c20371327ba7b7dad97b006feaf6e71a3ceb2fbd7a364004f31f',
+  en: 'a569d895500968e12aeb3e8f88442bfc31fb257224a4ba16806bc6531ed0cd4b',
 };
 
 // 🔴 Falla con: la guía que dice «Son 26» y lista otras tantas, o «seis preguntas» con Arnés agrupando cuatro: el conteo

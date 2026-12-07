@@ -454,6 +454,54 @@ function usaNoVerify(command) {
   });
 }
 
+// La lista cerrada de los mensajes genéricos (guides/git-commit-conventions.md §Mensaje descriptivo): un commit cuyo
+// mensaje entero es una de éstas no dice qué cambió, y en los repos que publican sus notas de versión lo lee el
+// cliente.
+const MENSAJES_GENERICOS = Object.freeze(['fix', 'update', 'sync', 'trigger rebuild', 'wip', 'changes', 'merge']);
+// Las opciones que traen el mensaje de otro lado (un archivo, otro commit) o lo arman: con ellas no se juzga
+const MENSAJE_DE_OTRO_LADO = ['--file', '--reuse-message', '--reedit-message', '--fixup', '--squash', '--template'];
+/**
+ * La palabra genérica que es el mensaje entero de algún `git commit` del comando, o null. Sólo juzga lo que se lee: los
+ * `-m`/`--message` escritos, sin nada que arme el shell (`$`, comillas invertidas); sin `-m` (el editor), con `-F`, `-C`,
+ * `-c`, `-t`, `--fixup` o `--squash`, no juzga. Los renglones de cierre (`Co-Authored-By: …`) no cuentan como mensaje.
+ */
+function mensajeGenerico(command) {
+  let palabras;
+  try { palabras = commitsDelShell(command); } catch (_) { return null; }
+  for (const ps of palabras) {
+    const valores = [];
+    let otroLado = false;
+    for (let i = 0; i < ps.length; i += 1) {
+      const p = String(ps[i]);
+      if (p === '--') break;
+      const larga = /^(--[a-z-]+)(?:=(.*))?$/s.exec(p);
+      if (larga) {
+        const [, nombre, pegado] = larga;
+        const es = (o) => nombre.length > 3 && o.startsWith(nombre);
+        if (es('--message')) { valores.push(pegado !== undefined ? pegado : ps[i += 1]); continue; }
+        if (MENSAJE_DE_OTRO_LADO.some(es)) { otroLado = true; break; }
+        if (pegado === undefined && llevaValor(nombre)) i += 1;
+        continue;
+      }
+      const corta = /^-([a-zA-Z]+)(.*)$/s.exec(p);
+      if (!corta) continue;
+      // un grupo de cortas (`-am`): la que lleva valor lo toma de lo que queda pegado o de la palabra siguiente
+      const letras = corta[1] + corta[2];
+      const k = letras.search(/[mFCct]/);
+      if (k < 0) continue;
+      const pegado = letras.slice(k + 1);
+      const valor = pegado !== '' ? pegado : ps[i += 1];
+      if (letras[k] === 'm') valores.push(valor);
+      else { otroLado = true; break; }
+    }
+    if (otroLado || !valores.length || valores.some((v) => v === undefined || /[$`]/.test(v))) continue;
+    const cuerpo = valores.join('\n\n').split('\n').filter((l) => !/^[A-Za-z][\w-]*:\s+\S/.test(l.trim())).join(' ');
+    const dicho = cuerpo.replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').toLowerCase();
+    if (MENSAJES_GENERICOS.includes(dicho)) return dicho;
+  }
+  return null;
+}
+
 // CF-4 — gap residual conocido: `git commit <pathspec>` commitea paths del working-tree que
 // pueden NO estar en `git diff --cached` (que es lo que lee este gate). Cerrarlo del todo
 // implicaría chequear también working-tree vs HEAD por cada pathspec, con riesgo de falsos
@@ -1157,6 +1205,7 @@ function frenoSecretosEnEvidencia(event) {
     '',
     '   Reemplazá cada valor por *** (o por la variable que lo trae, como "$DB_PASS") y volvé a stagear.',
     '   Las próximas corridas de smoke-run.sh lo tapan solas (lib/smoke-secrets.js).',
+    '   Cómo seguir: tapá cada valor, volvé a stagear y commiteá de nuevo.',
     '',
   ];
   process.stderr.write(lineas.join('\n') + '\n');
@@ -1227,7 +1276,8 @@ function main() {
 
   // La persona aprueba el pedido, no el commit (lib/save-brake.js): en una corrida, el commit y el empuje de la rama de
   // trabajo no preguntan; el pedido y el empuje a una rama compartida frenan si no se preparó («Preparar el pedido») o si el código
-  // cambió desde su foto, y si no, preguntan en la ventana de permiso con la evidencia. Va antes de mirar si es un
+  // cambió desde su foto, y si no, preguntan en la ventana de permiso con la evidencia. Fuera de una corrida y de un camino
+  // rápido, sólo el `git push` pregunta: lo que sale de la máquina sale con el sí de la persona. Va antes de mirar si es un
   // commit, porque juzga también push y pedidos. La pregunta sale por la salida estándar y el gancho sigue: si otro
   // control frena después, frena. Un aviso sale por la salida de error. En una pestaña que no pide permisos la ventana
   // se aprobaría sola: guarda sin preguntar y lo dice, y los frenos frenan igual. Si el freno no carga o falla, un
@@ -1275,6 +1325,19 @@ function main() {
     process.exit(0);
   }
 
+  // Un mensaje que es entero una palabra genérica (`wip`, `fix`, `update`…) no dice qué cambió: no se commitea, dentro
+  // o fuera de una ejecución. Sólo mira los mensajes escritos con `-m`; ni `--no-verify` lo saltea.
+  {
+    let generico = null;
+    try { generico = mensajeGenerico(command); } catch (_) { generico = null; }
+    if (generico) {
+      process.stderr.write(`🔒 mensaje genérico: «${generico}» no dice nada del commit. Escribí qué cambió y por qué, `
+        + 'por ejemplo «fix(forms): corregir la validación del CUIT (aceptaba 10 dígitos)» '
+        + '(guides/git-commit-conventions.md §Mensaje descriptivo).\n');
+      process.exit(2);
+    }
+  }
+
   // Una ejecución abierta a la que le falta una pieza no commitea (lib/open-runs.js): ni `--no-verify` la saltea, la
   // salida es del dueño. No poder preguntar no es estar sana.
   {
@@ -1296,6 +1359,33 @@ function main() {
     } catch (e) { cierre = { texto: `🔒 cierre: no pude medir el diff entero (${e.message}); con el plan aprobado por la coordinadora, no guarda.` }; }
     if (cierre) {
       process.stderr.write(cierre.texto + '\n');
+      process.exit(2);
+    }
+  }
+
+  // El rastro de la ejecución (T-518, lib/commit-trailers.js): un commit de una ejecución del pipeline lleva al final las
+  // líneas que dicen su historia, su carpeta y el nivel del modelo, sacadas del marcador. Sin ellas frena y dice el comando
+  // que las agrega al archivo del mensaje; en el camino rápido sólo avisa; sin ejecución en ese repo no dice nada. Una
+  // línea escrita a mano con otro valor cuenta como faltante. Si no se puede mirar, avisa y el commit sigue: el rastro
+  // describe el commit, no lo autoriza.
+  {
+    let frenoRastro = null;
+    try {
+      const CT = require('./lib/commit-trailers.js');
+      const sid = resolveSessionId(event.session_id);
+      const cwdRastro = event.cwd || process.cwd();
+      for (const g of require('./lib/save-brake.js').gitsDelShell(command, cwdRastro)) {
+        if (g.sub !== 'commit') continue;
+        const dir = (Array.isArray(g.dirs) && g.dirs.length ? g.dirs[g.dirs.length - 1] : null) || cwdRastro;
+        const v = CT.verdictForCommit({ words: g.resto, dir, sessionId: sid });
+        if (v.block) { frenoRastro = v.block; break; }
+        if (v.warn) process.stderr.write(`⚠️  ${v.warn}\n`);
+      }
+    } catch (e) {
+      process.stderr.write(`⚠️  rastro: no pude mirar las líneas de la ejecución en el mensaje (${e.message}); el commit sigue sin esa revisión.\n`);
+    }
+    if (frenoRastro) {
+      process.stderr.write(frenoRastro + '\n');
       process.exit(2);
     }
   }
@@ -1719,7 +1809,9 @@ function main() {
     const ex = require('./lib/exemptions.js');
     const exencionesSinConstancia = !ex.nombraExencion(staged) ? [] : ex.faltan({
       viejo: head || (origenDelRenombre(specRel) ? getHeadFileContent(cwd, origenDelRenombre(specRel)) : head),
-      nuevo: staged, archivo: specRel.split(path.sep).join('/'), leer: () => getStagedFileContent(cwd, ex.RUTA) });
+      nuevo: staged, archivo: specRel.split(path.sep).join('/'),
+      // el archivo viejo y la carpeta de las firmas nuevas, como se commitean (T-515)
+      leer: () => require('./lib/signed-record-folder.js').leerEnGit((a) => execFileSync('git', a, { windowsHide: true, cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }), '', ex.RUTA) });
     if (exencionesSinConstancia.length) {
       violations.push({ specRel, storyId, reason: 'exencion-sin-constancia', campos: exencionesSinConstancia, siempreFrena: true });
       continue;
@@ -2250,7 +2342,7 @@ function main() {
 // require() desde tests NO ejecuta main() (gate require.main).
 module.exports = {
   prepararIndiceConLosAdd, contenidosDelIndice,
-  isGitCommit, usaNoVerify, parseAcsFromSpec, parseAcsFromEvidence, findDodEvidence, evidenciaDeclaraFail, findAdvisorsEvidence,
+  isGitCommit, usaNoVerify, mensajeGenerico, MENSAJES_GENERICOS, parseAcsFromSpec, parseAcsFromEvidence, findDodEvidence, evidenciaDeclaraFail, findAdvisorsEvidence,
   parseFrontmatter, looksLikeStorySpec, selectStorySpecs, storiesOutsidePattern, revisarRosterLocal, checkSelfAudit, REGLA_DE_MOTIVO, storyIsUiStory, getStagedDiff, limpiarStaged,
 };
 

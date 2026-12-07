@@ -52,6 +52,7 @@ const DEFINICIONES = [
   { id: 'escapes_regla_dominante', pregunta: 4, pestana: 'arnes', de: ['local', 'escapes_dom'], expr: 'escapesDom', formato: 'pct', clave: 'escapes_regla_dominante' },
   { id: 'reglas_candidatas', pregunta: 4, pestana: 'arnes', de: ['poda', 'candidatas'], formato: 'entero', clave: '' },
   { id: 'reglas_probadas', pregunta: 4, pestana: 'arnes', de: ['poda', 'probadas'], formato: 'pct', clave: '' },
+  { id: 'revisores_costo_beneficio', pregunta: 4, pestana: 'arnes', de: ['poda', 'revisores'], formato: 'entero', clave: '' },
   { id: 'corridas', pregunta: 4, pestana: 'corridas', de: ['local', 'corridas'], formato: 'num1', clave: '' },
   { id: 'pasos', pregunta: 4, pestana: 'corridas', de: ['local', 'pasos'], formato: 'redondo', clave: '' },
   { id: 'carriles', pregunta: 4, pestana: 'arnes', de: ['local', 'carriles'], formato: 'entero', clave: '' },
@@ -151,7 +152,26 @@ function proyectar(def, m, cfg) {
     // el desglose de las fichas que preguntan una comparación (frenaron contra saltearon, por carril, vuelve menos o
     // no): sólo números y las claves de la lista de cada ficha, en el orden de la lista
     ...(PARTES[def.id] && Array.isArray(m.partes) ? { partes: partesDelSitio(def.id, m.partes) } : {}),
+    // las filas de «revisores para revisar»: sólo el nombre del revisor y sus cuentas, por lista blanca
+    ...(def.id === 'revisores_costo_beneficio' && Array.isArray(m.filas) ? { filas: filasDeRevisores(m.filas) } : {}),
   };
+}
+
+/** Un número o `null` (una cuenta que no se midió); cualquier otra cosa no tiene la forma. */
+const numONulo = (v) => v === null || num(v) !== null;
+/**
+ * Las filas de la ficha de revisores por lista blanca: a lo sumo 40, cada una con el nombre del revisor (`^[a-z0-9-]+$`),
+ * sus corridas (un número), sus cuentas (número o null) y las dos marcas (booleanos). Lo que no cumple, no viaja; un
+ * campo de más (una sesión, una ruta) tampoco.
+ */
+function filasDeRevisores(filas) {
+  return filas
+    .filter((f) => f && typeof f.revisor === 'string' && /^[a-z0-9-]+$/.test(f.revisor) && num(f.corridas) !== null
+      && ['pct_aplicados', 'tokens_mediana', 'minutos_mediana', 'revisadas', 'con_defecto'].every((k) => numONulo(f[k]))
+      && typeof f.base === 'boolean' && typeof f.propuesta === 'boolean')
+    .slice(0, 40)
+    .map((f) => ({ revisor: f.revisor, corridas: f.corridas, pct_aplicados: f.pct_aplicados, tokens_mediana: f.tokens_mediana,
+      minutos_mediana: f.minutos_mediana, revisadas: f.revisadas, con_defecto: f.con_defecto, base: f.base, propuesta: f.propuesta }));
 }
 
 // las partes que cada ficha puede traer, en el orden en que se muestran

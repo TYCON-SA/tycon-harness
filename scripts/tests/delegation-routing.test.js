@@ -76,7 +76,7 @@ function repoDePrueba(t) {
  * ses-b trabajando otra en `otro`. La lista de firmas encendida. `coord`: 'viva' | 'ocupada' | 'muerta' | null.
  * `designada: false` deja la máquina sin designación.
  */
-function laboratorio(t, { confirmada = true, coord = 'viva', designada = true, lista = 'on' } = {}) {
+function laboratorio(t, { confirmada = true, coord = 'viva', designada = true, lista = 'on', historias = true } = {}) {
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'desvio-casa-'));
   t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
   const estado = path.join(casa, '.claude', '.tycon-pipeline');
@@ -92,6 +92,13 @@ function laboratorio(t, { confirmada = true, coord = 'viva', designada = true, l
   const otro = repoDePrueba(t);
   fs.writeFileSync(path.join(estado, 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: `${ajeno}/specs/story-9.99.md`, repoPath: ajeno }));
   fs.writeFileSync(path.join(estado, 'active', 'ses-b.json'), JSON.stringify({ sessionId: 'ses-b', storyId: '9.98', storyPath: `${otro}/specs/story-9.98.md`, repoPath: otro }));
+  // las historias de los marcadores, de rutina: eximir de la comparación con main por delegación las lee (T-542)
+  if (historias) {
+    for (const [dir, id] of [[ajeno, '9.99'], [otro, '9.98']]) {
+      fs.mkdirSync(path.join(dir, 'specs'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'specs', `story-${id}.md`), `---\nstory: ${id}\nfiles_to_modify:\n  - docs/notas.md\n---\n# Historia ${id}\n`);
+    }
+  }
   const sesion = (sid, cwd, { pid = process.pid, status = 'idle' } = {}) => fs.writeFileSync(path.join(casa, '.claude', 'sessions', `${sid}.json`), JSON.stringify({ pid, sessionId: sid, name: sid, status, cwd }));
   sesion('ses-a', ajeno);
   sesion('ses-b', otro);
@@ -189,12 +196,13 @@ test('Desvio_Fondo_PendienteParaSi_SinCuadroYConComando (T1) — @story-8.295 @a
   const ve = ow.decidir(pedido(L, 'ses-a', EXTRA(), { cwd: L.ajeno, id: 'toolu_05', delegacion: delegacionReal({ perfil: conVuelta }) }));
   assert.notStrictEqual(ve.via, 'desviada', ve.texto);
   assert.ok(!desviados(L.casa).some((g) => g.firma === 'extra-round'), 'la vuelta extra no queda desviada');
-  // la refirma tras traer main sin --root: el desviado lo lleva absoluto, y el freno lo sigue leyendo como su firma
+  // la refirma tras traer main no se desvía: su constancia la revisa la CI con el cuadro del dueño (la regla en freno), y
+  // la delegación la escribiría sin él (T-583). Queda en la lista del dueño, con su cuadro
   const rr = ow.decidir(pedido(L, 'ses-a', REFIRMA(), { cwd: L.ajeno, id: 'toolu_03', clasificar: esRefirma }));
-  assert.deepStrictEqual([rr.decision, rr.via], ['deny', 'desviada'], rr.texto);
-  const g = desviados(L.casa).find((y) => y.firma === 'refresh-after-main');
-  assert.match(g.delegable.comando, new RegExp(` --root ${L.ajeno} --for-session ses-a$`));
-  assert.strictEqual(ow.canonicaDe(g.delegable.comando).id, 'control-change', 'la forma de su guion; el clasificador la vuelve refirma');
+  assert.strictEqual(rr.decision, 'deny', rr.texto);
+  assert.notStrictEqual(rr.via, 'desviada', rr.texto);
+  assert.ok(!desviados(L.casa).some((y) => y.firma === 'refresh-after-main'), 'la refirma no queda desviada');
+  assert.ok(renglones(L.casa).some((y) => y.firma === 'refresh-after-main' && !y.delegable), 'queda en la lista del dueño');
 });
 
 test('Desvio_Pestana_VueltaExtraYPendiente_SinVentana (T2) — @story-8.295 @ac-1', (t) => {
@@ -764,7 +772,7 @@ test('PlanDeRutina_SigueDelegable — fila 127 (b)', (t) => {
 
 // 🔴 Falla con: sin poder saber si la historia es delicada (no está, sin marcador, marcador roto), el plan se desvía igual.
 test('PlanSinSaber_NoDelega — fila 127 (c)', (t) => {
-  const L = laboratorio(t);
+  const L = laboratorio(t, { historias: false });
   // la historia del marcador no está en disco
   let d = delegableDelPlan(L);
   assert.strictEqual(d.ok, false, JSON.stringify(d));
@@ -813,4 +821,139 @@ test('OwnerNext_PlanDelicado_NoEsPorDelegacion — fila 127 (d)', (t) => {
   assert.ok(n.pregunta, 'el cuadro de la persona');
   assert.match(n.nota, /No se la di a la coordinadora para firmar por delegación: el plan de una historia delicada lo aprueba una persona/);
   assert.doesNotMatch(C.ownerNextText(n, 'ses-coord'), NO_DELEGADA);
+});
+
+// 🔴 Falla con: el perfil le delega compare-waiver a la coordinadora y la historia es delicada: el freno la desvía (o la deja
+// pasar) y marker.js la niega por delegación (nivel 2), sin renglón para el dueño. owner-next dice «No hay nada que espere a
+// la persona» y el dueño tiene que entrar a la pestaña de la sesión de fondo (T-542, la 8.341 del 5/12).
+test('CompareWaiver_HistoriaDelicada_VaALaListaDelDueno (T30) — @T-542', (t) => {
+  const L = laboratorio(t);
+  historiaDeA(L, { delicada: true });
+  const cmd = `node ${MARKER} compare-waiver --story ${L.ajeno}/specs/story-9.99.md --command scripts/x.js --reason r`;
+  const r = ow.decidir(pedido(L, 'ses-a', cmd, { cwd: L.ajeno }));
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.notStrictEqual(r.via, 'desviada', r.texto);
+  assert.match(r.texto, /quedó anotado en su lista/);
+  const f = renglones(L.casa).find((g) => g.firma === 'compare-waiver');
+  assert.ok(f, 'el renglón del dueño');
+  assert.ok(!f.delegable, 'no va a la coordinadora por delegación');
+  assert.strictEqual(f.comando, cmd, 'el comando que repite la sesión');
+  const n = siguiente(L, 'ses-coord');
+  assert.strictEqual(n.tipo, 'firma', JSON.stringify(n));
+  assert.strictEqual(n.firma, 'compare-waiver');
+  assert.ok(n.pregunta, 'el cuadro de la persona');
+});
+
+// 🔴 Falla con: no hay firma para cambiar a dónde apunta origin: el dueño elige en un cuadro y nada lo habilita, ni queda
+// renglón en owner-next (T-546). Ahora la forma a la vista pide `escape:origin-change` (GIT-C8): de fondo queda en la
+// lista del dueño, y el cuadro muestra la dirección, que es la que habilita el click.
+test('CambioDeOrigin_DeFondo_RenglonConLaDireccionEnElCuadro (T32) — @T-546', (t) => {
+  const L = laboratorio(t);
+  const URL = 'https://github.com/acme/operaciones.git';
+  const cmd = `git remote set-url origin ${URL}`;
+  const r = ow.decidir({ ...pedido(L, 'ses-a', cmd, { cwd: L.ajeno }), escapes: ['escape:origin-change'] });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.notStrictEqual(r.via, 'desviada', 'nunca por delegación');
+  assert.match(r.texto, /quedó anotado en su lista/, r.texto);
+  const f = renglones(L.casa).find((g) => g.firma === 'escape:origin-change');
+  assert.ok(f, `el renglón del dueño: ${JSON.stringify(renglones(L.casa))}`);
+  assert.strictEqual(f.comando, cmd, 'el comando que repite la sesión');
+  const n = siguiente(L, 'ses-coord');
+  assert.strictEqual(n.tipo, 'firma', JSON.stringify(n));
+  assert.strictEqual(n.firma, 'escape:origin-change');
+  assert.strictEqual(n.pregunta, r.cuadro.pregunta, 'la pregunta de owner-next es la del freno: el click vale para la sesión');
+  assert.ok(n.pregunta && n.pregunta.includes(URL), `el cuadro muestra la dirección: ${n.pregunta}`);
+  // la dirección escondida no tiene cuadro: el escape se niega sin ventana
+  const e = ow.decidir({ ...pedido(L, 'ses-a', 'U=https://otra.example/r.git; git remote set-url origin "$U"', { cwd: L.ajeno, id: 'toolu_09' }), escapes: ['escape:origin-change'] });
+  assert.strictEqual(e.decision, 'deny', e.texto);
+  assert.match(e.texto, /escondido/, e.texto);
+});
+
+// 🔴 Falla con (T-581): la coordinadora apagaba su despertador (owner-wait) antes de firmar, porque el freno lo contaba
+// como una consola de fondo cuando lo lanzaba con `~/`, y la negativa no decía cuál frenaba. Ahora owner-wait vivo, en
+// cualquiera de sus formas, no frena; el cuidador de pedidos (pr-keeper) sí, y la negativa lo nombra y dice que
+// owner-wait no hace falta pararlo.
+test('Firma_ConOwnerWaitDeFondo_NoFrena_ConElCuidadorSi (T34) — @T-581', (t) => {
+  const COORD = fs.realpathSync(path.join(RAIZ, 'scripts', 'tools', 'coordination.js'));
+  const KEEPER = path.join(RAIZ, 'scripts', 'tools', 'pr-keeper.js');
+  const fondo = (casa, cmd, pid) => ({ pid, ppid: 100, inicio: INICIO, comando: `/bin/zsh -c source ${casa}/.claude/shell-snapshots/snapshot-zsh-1793030721191-z5n7vi.sh 2>/dev/null || true`
+    + ` && setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL 2>/dev/null || true && eval '${cmd}' && pwd -P >| /tmp/claude-b725-cwd` });
+  const cmd = `node ${MARKER} compare-waiver --story specs/s.md --command c --reason r --for-session ses-a`;
+  const firma = (L, consolas) => ow.decidir(pedido(L, 'ses-coord', cmd, { cwd: L.propio, arbol: [...DE_PESTANA, ...consolas], modo: 'default' }));
+  for (const forma of ['abs', 'casa']) {
+    const L = laboratorio(t);
+    let ruta = COORD;
+    if (forma === 'casa') {
+      fs.mkdirSync(path.join(L.casa, 'arnes'), { recursive: true });
+      fs.symlinkSync(COORD, path.join(L.casa, 'arnes', 'coordination.js'));
+      ruta = '~/arnes/coordination.js';
+    }
+    const r = firma(L, [fondo(L.casa, `node ${ruta} owner-wait`, 500)]);
+    assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], `${forma}: ${r.texto}`);
+  }
+  const L = laboratorio(t);
+  const r = firma(L, [fondo(L.casa, `node "${COORD}" owner-wait`, 500), fondo(L.casa, `node "${KEEPER}" run`, 501)]);
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.match(r.texto, /la consola de fondo es el proceso 501/, r.texto);
+  assert.match(r.texto, /El proceso 501 es el cuidador de pedidos \(pr-keeper\)/, r.texto);
+  assert.match(r.texto, /owner-wait\) no frena: no lo pares/, r.texto);
+  assert.doesNotMatch(r.texto, /pr-keeper\.js|coordination\.js/, 'sin la línea de comando');
+});
+
+// 🔴 Falla con (T-577): la sesión que cierra su ejecución con un control en rojo (la 8.346, que ya había entrado a main)
+// pedía la firma de cierre con un cuadro en SU pestaña: el escape no dejaba renglón en la lista del dueño, owner-next no
+// lo veía y el dueño tuvo que ir a esa pestaña. Ahora queda anotado con el comando que repite la sesión, y owner-next le
+// da a la coordinadora el mismo cuadro que armó el freno: el click en su pestaña vale para la sesión.
+test('CerrarLaEjecucion_DeFondo_RenglonEnLaListaDelDueno (T33) — @T-577', (t) => {
+  for (const cmd of [`node ${MARKER} clear`, `node ${MARKER} update-story-status specs/story-9.99.md done`, `node ${MARKER} clear-session ses-a`]) {
+    const L = laboratorio(t);
+    const r = ow.decidir({ ...pedido(L, 'ses-a', cmd, { cwd: L.ajeno }), escapes: ['escape:cerrar-la-ejecucion'] });
+    assert.strictEqual(r.decision, 'deny', r.texto);
+    assert.notStrictEqual(r.via, 'desviada', 'nunca por delegación sin el perfil');
+    assert.match(r.texto, /quedó anotado en su lista/, `${cmd}: ${r.texto}`);
+    const f = renglones(L.casa).find((g) => g.firma === 'escape:cerrar-la-ejecucion');
+    assert.ok(f, `el renglón del dueño: ${JSON.stringify(renglones(L.casa))}`);
+    assert.strictEqual(f.comando, cmd, 'el comando que repite la sesión');
+    const n = siguiente(L, 'ses-coord');
+    assert.strictEqual(n.tipo, 'firma', `${cmd}: ${JSON.stringify(n)}`);
+    assert.strictEqual(n.firma, 'escape:cerrar-la-ejecucion');
+    assert.strictEqual(n.pregunta, r.cuadro.pregunta, 'la pregunta de owner-next es la del freno: el click vale para la sesión');
+  }
+  // el click del dueño en la pestaña de la coordinadora: la sesión repite el comando y pasa una vez; queda en el registro
+  // común, que cierra el renglón, y repetirlo otra vez pide la firma de nuevo
+  const C = laboratorio(t);
+  const cmd = `node ${MARKER} clear`;
+  const COORD_VIVA = { pid: process.pid, ppid: 1, inicio: 'COORD', comando: herramienta.comando };
+  const conCoord = [...DE_FONDO, COORD_VIVA];
+  const validar = (a, ctx) => OA.clickEnLaTranscripcion(OA.transcripcionDe(C.casa, a.sesion), a, { pregunta: ctx.cuadro.pregunta, opciones: ctx.cuadro.opciones });
+  const aprobaciones = { ...OA, buscar: (o) => OA.buscar({ ...o, validar }) };
+  const pide = (ahora) => ow.decidir({ ...pedido(C, 'ses-a', cmd, { cwd: C.ajeno, arbol: conCoord, ahora, aprobaciones }), escapes: ['escape:cerrar-la-ejecucion'] });
+  assert.strictEqual(pide(AHORA).decision, 'deny');
+  const n = siguiente(C, 'ses-coord', AHORA + MIN, { arbol: conCoord, validar });
+  assert.strictEqual(n.tipo, 'firma', JSON.stringify(n));
+  const cuando = new Date(AHORA + MIN).toISOString();
+  const id = 'toolu_click577';
+  const dir = path.join(C.casa, '.claude', 'projects', '-r-coord');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'ses-coord.jsonl'), `${[
+    { type: 'assistant', timestamp: cuando, message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: [{ question: n.pregunta }] } }] } },
+    { type: 'user', timestamp: cuando, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }, permissionDecision: { decision: 'accept', source: 'user_temporary' },
+      toolUseResult: { questions: [{ question: n.pregunta, options: [{ label: 'Sí, aprobar' }, { label: 'No' }] }], answers: { [n.pregunta]: 'Sí, aprobar' } } },
+  ].map((x) => JSON.stringify(x)).join('\n')}\n`);
+  fs.rmSync(path.join(C.casa, '.claude', 'sessions', 'ses-coord.json'), { force: true });
+  fs.writeFileSync(path.join(C.casa, '.claude', 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 'ses-coord', name: 'Coordinadora', status: 'idle', cwd: C.propio }));
+  OA.anotar(C.casa, { tipo: 'click', sesion: 'ses-coord', ts: cuando, tool_use_id: id, pregunta: n.pregunta, respuesta: 'Sí, aprobar', herramienta: { pid: process.pid, inicio: 'COORD' } });
+  const fin = pide(AHORA + 2 * MIN);
+  assert.strictEqual(fin.decision, 'allow', fin.texto);
+  assert.strictEqual(fin.via, 'click');
+  assert.ok(firmasComunes(C).some((r) => r.signature === 'escape:cerrar-la-ejecucion' && r.target === 'ses-a'), JSON.stringify(firmasComunes(C)));
+  const despues = siguiente(C, 'ses-coord', AHORA + 3 * MIN, { arbol: conCoord, validar });
+  assert.strictEqual(despues.tipo, 'nada', `el renglón se cerró con la firma: ${JSON.stringify(despues)}`);
+  assert.strictEqual(pide(AHORA + 4 * MIN).decision, 'deny', 'el click se gastó');
+
+  // escrito escondido (el subcomando en una variable) no tiene cuadro ni renglón: el escape se niega sin ventana
+  const L = laboratorio(t);
+  const e = ow.decidir({ ...pedido(L, 'ses-a', `S=clear; node ${MARKER} "$S"`, { cwd: L.ajeno, id: 'toolu_09' }), escapes: ['escape:cerrar-la-ejecucion'] });
+  assert.strictEqual(e.decision, 'deny', e.texto);
+  assert.strictEqual(renglones(L.casa).length, 0, JSON.stringify(renglones(L.casa)));
 });

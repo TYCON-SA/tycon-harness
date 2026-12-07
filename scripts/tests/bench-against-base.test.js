@@ -59,7 +59,7 @@ let input = '';
 process.stdin.on('data', (d) => { input += d; });
 process.stdin.on('end', () => {
   const cmd = String(((JSON.parse(input || '{}').tool_input) || {}).command || '');
-  if (PATTERN.test(cmd)) { process.stderr.write('juguete: frenado\\n'); process.exit(2); }
+  if (PATTERN.test(cmd)) { process.stderr.write('juguete: frenado\\nCómo seguir: no lo corras.\\n'); process.exit(2); }
   process.exit(0);
 });
 `;
@@ -127,7 +127,7 @@ function sign(lab, paths, fields = { by: 'dueño' }) {
   return pr(lab, { [`.github/control-changes/${line.hash}.json`]: JSON.stringify(line) + '\n' }, 'firma');
 }
 
-const LOOSE_HOOK = HOOK_TEXT.replace("process.stderr.write('juguete: frenado\\n'); process.exit(2);", 'process.exit(0);');
+const LOOSE_HOOK = HOOK_TEXT.replace("process.stderr.write('juguete: frenado\\nCómo seguir: no lo corras.\\n'); process.exit(2);", 'process.exit(0);');
 const LOOSE_LIB = "'use strict';\nmodule.exports = { PATTERN: /NUNCA-ESTO/ };\n";
 
 // ── las pruebas ──────────────────────────────────────────────────────────────────────────────────────────────────────

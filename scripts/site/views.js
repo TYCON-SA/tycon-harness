@@ -389,10 +389,35 @@ function cartelVersionNueva(ctx) {
   const u = ctx.ultima;
   const que = esc(T('cartel.versionNueva', { nueva: u.version, tuya: ctx.version }));
   // es un aviso, no un error: la caja de `.banda` es la de lo que está roto
-  if (ctx.modoActualizacion === 'auto') return `<div class="aviso">${que}${esc(T('cartel.seInstalaSola'))}</div>`;
+  if (ctx.modoActualizacion === 'auto') return `<div class="aviso">${que}${esc(T('cartel.seInstalaSola'))}${botonActualizarAhora(ctx)}</div>`;
   const guia = idioma === 'en' ? 'organization-site.en.md#how-it-keeps-itself-up-to-date' : 'organization-site.md#c%C3%B3mo-se-mantiene-al-d%C3%ADa';
   const receta = u.fuente ? `<a href="${esc(`${u.fuente}/blob/main/guides/${guia}`)}">${esc(T('cartel.laReceta'))}</a>` : esc(T('cartel.laRecetaSinEnlace'));
   return `<div class="aviso">${que}${esc(T('cartel.comoSeActualiza'))}${receta}</div>`;
+}
+
+/**
+ * «Actualizar ahora», al lado del aviso del automático: sólo en el Inicio, sólo para quien mantiene (el servidor no le
+ * pasa `actualizarAhora` a nadie más) y sin una corrida en curso. Un formulario: anda sin JavaScript.
+ */
+function botonActualizarAhora(ctx) {
+  const a = ctx && ctx.actualizarAhora;
+  if (!a || ctx.activa !== 'inicio' || (a.estado && a.estado.estado === 'en_curso')) return '';
+  const tok = ctx.sesion && typeof ctx.sesion.tok === 'string' ? ctx.sesion.tok : '';
+  return ` <form class="actualizar-ahora" method="post" action="/actualizar-ahora"><input type="hidden" name="tok" value="${esc(tok)}"><button type="submit">${esc(t(idiomaDe(ctx), 'cartel.actualizarAhora'))}</button></form>`;
+}
+
+/** Cómo va lo último que se lanzó con «Actualizar ahora» (de las últimas 24 horas), en el Inicio de quien mantiene. */
+function resultadoActualizarAhora(ctx) {
+  const a = ctx && ctx.actualizarAhora;
+  const e = a && a.estado;
+  if (!e || ctx.activa !== 'inicio') return '';
+  const idioma = idiomaDe(ctx);
+  const T = (k, v) => t(idioma, k, v);
+  const v = { quien: e.quien || '', hora: hora(e.desde, idioma) };
+  const clave = { en_curso: 'actualizar.enCurso', bien: 'actualizar.bien', mal: 'actualizar.mal', cancelada: 'actualizar.cancelada' }[e.estado];
+  const texto = clave ? T(clave, v) : T('actualizar.noSeLanzo', { ...v, motivo: T(`actualizar.motivo.${['sin_permiso', 'no_existe', 'sin_identidad'].includes(e.motivo) ? e.motivo : 'sin_respuesta'}`) });
+  const enlace = e.enlace && /^https:\/\//.test(e.enlace) ? ` <a href="${esc(e.enlace)}">${esc(T('actualizar.verEjecucion'))}</a>` : '';
+  return `<div class="${e.estado === 'mal' || e.estado === 'no_se_lanzo' ? 'banda' : 'aviso'}" role="status">${esc(texto)}${enlace}</div>`;
 }
 
 /** El selector de tema: lo atiende site.js (sin él, la página queda con el tema del sistema). */
@@ -441,6 +466,7 @@ function layout(ctx, titulo, cuerpo, lede = null) {
     ctx && ctx.avisoEtiqueta ? banda(T('banda.etiqueta')) : '',
     ctx && ctx.avisoSesiones ? banda(T('banda.sesiones')) : '',
     cartelVersionNueva(ctx),
+    resultadoActualizarAhora(ctx),
   ].join('');
   // la barra de arriba: la marca de la organización (su logo, o su nombre), el producto y quién entró
   const m = (ctx && ctx.marca) || {};
@@ -570,6 +596,23 @@ function listasDeDecision(m, { enlaceOperaciones = null, remotoOperaciones = nul
   return out.join('');
 }
 
+/**
+ * Las líneas de debajo de «Lo que tenés asignado» cuando hay listas en vivo: de dónde sale cada parte («al día hace N
+ * min, desde tu máquina» o «de la noche del dd/mm»), la lectura de la máquina que falló, con su hora y su motivo, y la
+ * cuenta de la plataforma que no es de la persona.
+ */
+function lineasDeAsignado(j, ahora = Date.now(), idioma = POR_DEFECTO) {
+  const T = (k, v) => t(idioma, k, v);
+  const out = [];
+  for (const o of j.origenes || []) {
+    if (o.tipo === 'maquina') out.push(T('inicio.asignadoDeTuMaquina', { min: Math.max(0, Math.round((ahora - Date.parse(o.medido_en)) / 60000)) }));
+    else if (o.tipo === 'noche') out.push(T('inicio.asignadoDeLaNoche', { fecha: W.fechaDeLaFuente(o.fecha, o.momento, idioma) }));
+  }
+  for (const f of j.fallas || []) out.push(T('inicio.asignadoFallo', { hora: hora(f.medido_en, idioma), motivo: f.motivo }));
+  for (const c of j.cuentas || []) out.push(T('inicio.asignadoOtraCuenta', { cuenta: c }));
+  return out;
+}
+
 function paginaInicio(ctx) {
   const idioma = idiomaDe(ctx);
   const T = (k, v) => t(idioma, k, v);
@@ -590,10 +633,20 @@ function paginaInicio(ctx) {
   const prs = d.prs.estado === 'medido' ? lista(d.prs.lista, (p) => renglonDePr(p, idioma, nombradorDeProductos(m.productos))) : filaNo(T('inicio.tusPrs'), d.prs.motivo);
   const ped = d.pedidos.estado === 'medido' ? lista(d.pedidos.lista, (p) => renglonDePedido(p, idioma)) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo);
   const proy = d.proyectos.estado === 'medido' ? lista(d.proyectos.lista, (p) => [null, esc(p)]) : filaNo(T('inicio.tusProyectos'), d.proyectos.motivo);
+  const sinMedirAsignado = Array.isArray(d.pedidos.sin_medir) && d.pedidos.sin_medir.length ? `<p class="q-note">${esc(T('inicio.asignadoSinMedir', { proyectos: d.pedidos.sin_medir.join(', ') }))}</p>` : '';
+  // con listas en vivo de sus máquinas, lo de la noche se junta con ellas y la línea fija del atraso
+  // deja lugar a la de cada origen; sin ellas, lo de siempre
+  const vivas = Array.isArray(ctx.asignadosEnVivo) ? ctx.asignadosEnVivo : [];
+  let asignado = `${ped}${sinMedirAsignado}<p class="q-note">${esc(T('inicio.asignadoAtraso'))}</p>`;
+  if (vivas.length) {
+    const j = require('./access.js').juntarAsignados({ noche: m.pedidos, vivas, identidades: ctx.identidades });
+    const cuerpo = j.estado === 'medido' ? lista(j.lista, (p) => renglonDePedido(p, idioma)) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo || T('vista.noMedido'));
+    asignado = `${cuerpo}${sinMedirAsignado}${lineasDeAsignado(j, ctx.ahora, idioma).map((l) => `<p class="q-note">${esc(l)}</p>`).join('')}`;
+  }
   return layout(ctx, T('pestana.inicio'), [
     seccion(T('inicio.tusCorridas'), `<div class="grid">${corr}</div>`),
     seccion(T('inicio.tusPrs'), `${prs}${d.prs.sin_medir.length ? `<p class="q-note">${esc(T('inicio.prsSinMedir', { proyectos: d.prs.sin_medir.join(', ') }))}</p>` : ''}`),
-    seccion(T('inicio.loAsignado'), `${ped}${Array.isArray(d.pedidos.sin_medir) && d.pedidos.sin_medir.length ? `<p class="q-note">${esc(T('inicio.asignadoSinMedir', { proyectos: d.pedidos.sin_medir.join(', ') }))}</p>` : ''}<p class="q-note">${esc(T('inicio.asignadoAtraso'))}</p>`),
+    seccion(T('inicio.loAsignado'), asignado),
     seccion(T('inicio.tusProyectos'), proy),
   ].join(''), T('inicio.ledePersona'));
 }
@@ -768,7 +821,14 @@ function inicioJson(ctx) { return W.sinMarcas(inicioJsonCrudo(ctx)); }
 function inicioJsonCrudo(ctx) {
   const idioma = idiomaDe(ctx);
   if (ctx.quien.rol === 'maintainer') return { rol: 'maintainer', filas: filasInicioMantenedor(ctx.modelo || {}, { ahora: ctx.ahora, enlaceOperaciones: ctx.enlaceOperaciones, idioma, esperan: ctx.esperan }) };
-  return { rol: 'person', ...inicioDev(ctx.modelo || {}, { ahora: ctx.ahora, idioma }) };
+  const d = inicioDev(ctx.modelo || {}, { ahora: ctx.ahora, idioma });
+  const vivas = Array.isArray(ctx.asignadosEnVivo) ? ctx.asignadosEnVivo : [];
+  if (vivas.length) {
+    // con listas en vivo de sus máquinas, lo mismo que dibuja la página: lo juntado y las líneas de origen
+    const j = require('./access.js').juntarAsignados({ noche: (ctx.modelo || {}).pedidos, vivas, identidades: ctx.identidades });
+    d.pedidos = { estado: j.estado, ...(j.estado === 'medido' ? {} : { motivo: d.pedidos.motivo }), lista: j.estado === 'medido' ? j.lista : [], sin_medir: d.pedidos.sin_medir, lineas: lineasDeAsignado(j, ctx.ahora, idioma) };
+  }
+  return { rol: 'person', ...d };
 }
 
 function paginaSimple(titulo, texto, ctx = {}) { return layout(ctx, titulo, `<p class="lede">${esc(texto)}</p>`); }

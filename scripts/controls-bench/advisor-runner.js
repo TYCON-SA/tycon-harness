@@ -122,15 +122,27 @@ function mcpServerAvailable(server) {
  * en corridas donde el modelo SÍ llamó. Por eso recibe (stdout, stderr) por separado, y el selftest tiene el caso
  * "línea en stderr": probar solo el PARSEO con strings fabricados no prueba la PLOMERÍA de qué canal trae las líneas. */
 function mcpCallDetected(tool, expect, stdout, stderr) {
-  if (tool === 'codex') return ((stdout || '') + '\n' + (stderr || '')).includes(`mcp: ${expect.server}/${expect.tool} started`);
-  // claude stream-json: un tool_use con el nombre exacto
-  const wanted = `mcp__${expect.server}__${expect.tool}`;
+  const servers = mcpServerNames(expect.server);
+  if (tool === 'codex') {
+    const out = (stdout || '') + '\n' + (stderr || '');
+    return servers.some((s) => out.includes(`mcp: ${s}/${expect.tool} started`));
+  }
+  // claude stream-json: un tool_use con el nombre exacto, con cualquiera de los nombres del servidor
+  const wanted = new Set(servers.map((s) => `mcp__${s}__${expect.tool}`));
   for (const line of stdout.split('\n')) {
     let d; try { d = JSON.parse(line); } catch (_) { continue; }
     if (d.type !== 'assistant' || !d.message || !Array.isArray(d.message.content)) continue;
-    for (const b of d.message.content) if (b.type === 'tool_use' && b.name === wanted) return true;
+    for (const b of d.message.content) if (b.type === 'tool_use' && wanted.has(b.name)) return true;
   }
   return false;
+}
+
+// Los nombres de un mismo servidor. La memoria se llama `plugin_engram_engram` con el plugin viejo de engram, que trae
+// el servidor adentro, y `engram` con el nuevo, que se instala aparte: un caso que pide uno acepta el otro, como hace
+// la lista de herramientas prohibidas del banco con las dos formas de cada una.
+const MCP_SERVER_ALIASES = [['plugin_engram_engram', 'engram']];
+function mcpServerNames(server) {
+  return MCP_SERVER_ALIASES.find((names) => names.includes(server)) || [server];
 }
 
 /** claude stream-json → texto final (donde vive el veredicto de rule IDs). */
@@ -475,7 +487,7 @@ const { rubrosNoMedidos } = require('./unmeasured-categories.js');
 // fallarían TODAS con ENOENT, una por una. Ver tools-path.js.
 const { rutaDeHerramienta } = require('./tools-path.js');
 // Cada sesión arranca sin la configuración del usuario, con sólo la carpeta de la caja (ver isolation.js).
-const { claudeIsolation, codexHome, engramPropio } = require('./isolation.js');
+const { claudeIsolation, codexHome, engramPropio, forgetTempProjectsOnExit } = require('./isolation.js');
 // la memoria de engram del examen (ver engramPropio): se arma al empezar una corrida de verdad
 let memoriaDelExamen = null;
 // un aviso del aislamiento (un settings.json ilegible, la llave de Codex que falta) se dice una vez por corrida del examen
@@ -1140,12 +1152,20 @@ function selftestMcp() {
   const claudeHit = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__codebase_memory__search_graph' }] } }) + '\n';
   const claudeMiss = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash' }, { type: 'text', text: '- [XPAT-C1] hallazgo' }] } }) + '\n';
   const textStream = claudeMiss + JSON.stringify({ type: 'result', subtype: 'success', result: 'ignorado' }) + '\n';
+  const M = { server: 'plugin_engram_engram', tool: 'mem_search' };
+  const toolUse = (name) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name }] } }) + '\n';
   const checks = [
     ['codex detecta la llamada real (stdout)', mcpCallDetected('codex', E, codexHit, '') === true],
     ['codex detecta la llamada real EN STDERR (la plomería real — bug 2026-08-22)', mcpCallDetected('codex', E, '', 'mcp: codebase_memory/search_graph started\nmcp: codebase_memory/search_graph (failed)') === true],
     ['codex NO se deja engañar por la sustitución por consola', mcpCallDetected('codex', E, codexMiss, '') === false],
     ['claude detecta el tool_use exacto', mcpCallDetected('claude', E, claudeHit, '') === true],
     ['claude NO cuenta un Bash como la tool MCP', mcpCallDetected('claude', E, claudeMiss, '') === false],
+    ['claude: un caso que pide la memoria del plugin viejo ve la del servidor nuevo',
+      mcpCallDetected('claude', M, toolUse('mcp__engram__mem_search'), '') === true],
+    ['claude: y la del plugin viejo, tal cual', mcpCallDetected('claude', M, toolUse('mcp__plugin_engram_engram__mem_search'), '') === true],
+    ['claude: otra herramienta de la memoria no cuenta como la pedida', mcpCallDetected('claude', M, toolUse('mcp__engram__mem_save'), '') === false],
+    ['claude: otro servidor con el mismo nombre de herramienta no cuenta', mcpCallDetected('claude', M, toolUse('mcp__otro__mem_search'), '') === false],
+    ['codex: un caso que pide la memoria del plugin viejo ve la del servidor nuevo', mcpCallDetected('codex', M, '', 'mcp: engram/mem_search started') === true],
     ['el veredicto se extrae de los bloques text del stream', /\[XPAT-C1\]/.test(claudeStreamText(textStream))],
     ['mcpServerAvailable: server declarado con command en PATH', mcpServerAvailable('codebase_memory') === true],
     ['mcpServerAvailable: server inexistente → false', mcpServerAvailable('no-existe-este-server') === false],
@@ -1821,6 +1841,8 @@ function casosDelRepoDelExamen(propios) {
 }
 
 async function main() {
+  // cada sesión de Claude del examen deja su carpeta temporal anotada en ~/.claude.json: se sacan al terminar la tanda
+  forgetTempProjectsOnExit('examen de revisores');
   // las opciones se leen separadas («--model sonnet»): «--model=sonnet» no se lee, y la corrida seguiría con el valor
   // de siempre sin decirlo
   const conIgual = argv.find((a) => /^--[a-z][a-z-]*=/.test(a));

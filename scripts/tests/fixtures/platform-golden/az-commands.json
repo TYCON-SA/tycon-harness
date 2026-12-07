@@ -216,6 +216,10 @@
     "// `az rest` sin método es un GET",
     "// un método que no es GET, con espacio, con «=» o pegado a la opción corta: `az devops invoke --http-method POST`,"
   ],
+  "integrations/azure-devops/scripts/status-comments.js": [
+    "*   listar:  az devops invoke --area git --resource pullRequestThreads --route-parameters project=<p> repositoryId=<repo>",
+    "*   listar:  az devops invoke --area wit --resource comments --route-parameters project=<p> workItemId=<id>"
+  ],
   "integrations/azure-devops/scripts/work-items.js": [
     "//            az boards work-item relation add --organization <org> --id <id> --relation-type parent --target-id <Epic> --output json",
     "//            az boards work-item show --organization <org> --id <id> --output json   (por cada resultado: la etiqueta exacta)",

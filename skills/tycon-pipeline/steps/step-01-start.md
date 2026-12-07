@@ -78,6 +78,18 @@ Rama feature/dev/bugfix: sigue sin pausar. **La historia de primera vez** (marca
 que deja el guion de `tycon-create-story`) no pausa: `start` hace `git init` si no hay git, crea `story/<número>` y lo
 dice en `actions_done`; si esa rama ya existe, pausa nombrándola. La marca sola (escrita a mano) no alcanza.
 
+### PIPE-C1 — la rama está muy atrás de main (`PIPE-C1-base-vieja`, bloquea)
+
+La base de la ejecución es el commit donde arranca: lo que cambia desde ahí es lo tocado, y el portón corre sus pruebas.
+Sobre un main viejo, todo lo que entre a main hasta traerlo contaría como tocado (T-545: una base 5041 commits atrás
+hizo correr 1064 suites). Con la rama más de 50 pedidos atrás de la principal, `start` la trae sola si no tiene trabajo
+propio (avance rápido, lo dice en `actions_done`); si tiene trabajo propio, pausa con el comando para traer main. Se trae,
+se resuelve si choca y se vuelve a correr start.
+
+Una ejecución **ya empezada** con la base vieja no se arregla con `marker.js set` (no la cambia, a propósito):
+`marker.js reanchor-base` la pasa a la bifurcación real con main, sólo hacia adelante, y lo anota en el marcador
+(`baseReanchored`). Lo propio de la ejecución sigue contando como tocado.
+
 ### PIPE-C5 — la story ya está `in-progress` sin marcador activo (CRITICAL, bloquea)
 
 Es un pipeline abandonado (sesión cerrada sin «Preparar el pull request»). Mostrar la fecha del último cambio del
@@ -119,9 +131,11 @@ frontmatter (`git log`) y ofrecer: **retomar** (resumen de engram, `git status`,
 «Armar el plan» e «Implementar» corren INLINE en el modelo de la sesión, que sólo la persona cambia con `/model`. La
 salida de `start` trae `model_hint` (también suelto: `pipeline.js model-hint --story <spec>`):
 
-- **LOW** → `sonnet` (`also_ok: [opus]`) · **NORMAL común** → `opus` · **NORMAL con ≥2 señales pesadas** (superficie
-  >12 archivos, ≥10 ACs, código nuevo amplio, varias tandas, migración más código, alcance firmado) → `opus` con effort
-  `xhigh`; `fable` sólo si la organización lo declara (`models.session.heavy`).
+- **LOW** → equilibrado (`sonnet`, `also_ok: [opus]`) · **NORMAL común** → potente (`opus`) · **NORMAL con ≥2 señales
+  pesadas** (superficie >12 archivos, ≥10 ACs, código nuevo amplio, varias tandas, migración más código, alcance
+  firmado) → potente con effort `xhigh`; el máximo sólo si la organización lo declara (`models.session.heavy`). Entre
+  paréntesis, el valor que devuelve `model_hint` (el apodo de Claude Code; `guides/harness-cost-tiering.md` dice cómo
+  se traduce cada nivel).
 
 Comparar `recommended_session_model` (más `also_ok`) con el modelo REAL de la sesión (lo dice el prompt de sistema).
 Si está en el set, seguir en silencio. Si no, UN anuncio de una línea, en ambas direcciones (más y menos potente):
@@ -194,6 +208,16 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js conditions "
 
 Así una sesión nueva retoma la ejecución sin releer esta conversación. `next` lo vuelve a pedir en «Aprobar el plan» y
 en «Hallazgos» si falta (`checkpoint_disk`), junto con el informe de cada revisor lanzado.
+
+**Las órdenes del dueño, en disco.** Si a mitad de la ejecución el dueño da una orden que vale para lo que queda («no
+toques el instalador», «pruebas sólo de lo tocado»), anotala en el mismo turno en que llega:
+
+```bash
+node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js order "<la orden>"
+```
+
+Si la sesión se corta en un punto de control (`pipeline.cut_session`), la sesión nueva recibe las órdenes en su aviso de
+arranque; lo que no se anotó se pierde con la conversación.
 
 **En una historia paraguas** (varias tandas en `pipelines`), la ejecución que entrega UNA tanda arranca con ella:
 

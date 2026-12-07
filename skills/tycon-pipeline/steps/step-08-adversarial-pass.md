@@ -78,10 +78,10 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js deep-revie
 ```
 
 - **`run: true`** → ejecutar el pase (secciones abajo). Pasá `--ultracode` si ultracode está ON en la sesión
-  (fuerza `run` + sube el modelo a Opus).
+  (fuerza `run` + sube el modelo al nivel potente).
 - **Modelo de los hunters (escalación por complejidad — 2026-07-06)**: el gate lo resuelve solo y lo devuelve
-  en `model` + `model_reason`: `sonnet` default · story pesada (model-hint ≥2 señales) o ultracode → `opus`
-  automático (anunciarlo en 1 línea). **Fable no se ofrece ni se pregunta**: corre
+  en `model` + `model_reason`: equilibrado (`sonnet`) default · story pesada (model-hint ≥2 señales) o ultracode →
+  potente (`opus`) automático (anunciarlo en 1 línea). **El máximo (`fable`) no se ofrece ni se pregunta**: corre
   sólo con `--deep-review-fable` en el comando, el pedido explícito de quien corre el pipeline.
   **Con la configuración de la organización** (`team-repos.json → models`): el `model` sale del gate igual
   —`models.adversarial.model`/`heavy`, el pedido de la corrida (`marker.js set-models adversarial=<x>`), el techo— y
@@ -238,10 +238,51 @@ Workflow({
     agrupar:   <false SÓLO si TYCON_5B_GROUP vale 0 — leela con la biblioteca del arnés, que acepta también su nombre viejo:
                `. "${TYCON_GUIDES_DIR:-$HOME/.claude/tycon-harness}/scripts/lib/legacy-names.sh"; legacy_env TYCON_5B_GROUP; echo "${TYCON_5B_GROUP:-}"`; si no, omitirlo>,
     sellos:    <los `sellos` que devolvió `marker.js freeze-adversarial`, tal cual: { "<repo>": "<sello>" }>,
-    copias:    <las `copias` que devolvió `marker.js freeze-adversarial`, tal cual: { "<repo>": "<carpeta de la copia>" }>
+    copias:    <las `copias` que devolvió `marker.js freeze-adversarial`, tal cual: { "<repo>": "<carpeta de la copia>" }>,
+    laboratorio: "<el `laboratorio` que devolvió `marker.js freeze-adversarial`, tal cual>"
   }
 })
 ```
+
+### Antes de lanzar: los controles del commit
+
+`marker.js freeze-adversarial` (y `mark-adversarial-launched` si no se congeló antes) corre primero, en seco, los
+controles del commit sobre el cambio entero (`lib/commit-checks-first.js`: el gancho pre-commit con un índice aparte y en
+sólo lectura, el mismo chequeo que antes de la firma de guardar). Si frenan —un nombre real, una referencia de historia
+interna, cualquier control del gancho—, el pase no se lanza y el motivo dice qué dijeron. Corregirlo después de revisar
+cambiaba la huella y vencía las constancias de revisores y pase, que había que volver a correr enteros. Un árbol que ya
+pasó en la sesión no los vuelve a correr. Lo mismo hacen `pipeline.js advisors` y `smart-reloop` antes de la vuelta de
+revisores. Apagado: `TYCON_COMMIT_CHECKS_FIRST=0` (lo dice en cada vuelta).
+
+### Mientras corre: la sesión no corre pruebas
+
+Mientras el pase corre, la sesión no corre pruebas, ni acotadas ni `node --test`: los cazadores corren las suyas en ese
+rato, y las de la sesión les quitan la máquina hasta que la herramienta los corta. Se espera la notificación del pase y
+se corren después. El freno de pruebas (`test-scope-guard`, regla `pase-abierto`) lo mide **en sombra**: anota cada
+corrida de la sesión con el pase lanzado y sin resultado (ni escrito ni anotado, hasta 120 min), sin frenar. Medida
+contra el mes, habría frenado también corridas de después de que el pase terminó, porque el gancho no ve su
+notificación; pasa a frenar cuando lo decida una persona con lo anotado. A los cazadores (subagentes) no los cuenta.
+Apagado: `TYCON_PASS_OPEN_TESTS=0`.
+
+### El laboratorio de los cazadores
+
+`laboratorio` es la ruta de `hunter-lab.js`, la herramienta con la que cada cazador arma su repo de prueba, guarda sus
+cambios y corre sus pruebas. Sin ella, el cazador arma el repo a mano (`git init` y commits sobre una variable de
+`mktemp`), y los frenos de la sesión no saben adónde va ese commit: lo toman como uno sobre el repo de la sesión y lo
+frenan (el del commit, el del camino corto, el de las otras sesiones). La lente queda sin medir y el pase se repite
+entero. Con ella:
+
+- `hunter-lab.js new --from <copia> [--deps <repo>]` o `new --repo <repo> --rev <commit>` arma
+  `<temporal>/tycon-lab.XXXXXX/` con `repo/` (su propio git, con un commit «base», sin remotos) y `casa/` (la casa de
+  prueba). Con `--deps`, las dependencias del repo se enlazan, no se copian.
+- `hunter-lab.js commit <laboratorio> -m <mensaje>` guarda en el laboratorio sin ganchos y con una identidad propia.
+- `hunter-lab.js test <laboratorio> --out <carpeta de la lente> -- <comando>` corre las pruebas con la casa de prueba y
+  guarda la salida entera y el conteo (`conteo-de-las-pruebas.json`). El conteo sale de la salida entera, no de lo que
+  el cazador ve: un `| tail` suyo ya no deja una lente sin medir. Corta a los 100 s con la salida guardada, antes que la
+  herramienta de consola. Al escribir el resultado, cada lente lleva `pruebas` con lo que dice su carpeta.
+
+No es un hueco: sólo opera sobre un laboratorio que armó ella (hijo de la carpeta temporal, con su marca, su propio git
+y sin remotos). Un repo de verdad o cualquier otra carpeta sale 2.
 
 `copias` le dice al pase dónde está la copia de sólo lectura de cada repo: con ella y su sello, los cazadores y los
 verificadores leen el código de la copia y comparan la base con el sello (`git -C <repo> diff <base> <sello>`), no con la
@@ -331,8 +372,17 @@ su tope, un pase que no revisó nada salió «6 lentes limpias». Ahora:
 - Con alguno de los dos, el pase sale **`medido: false`** y su `aviso` lo dice. **No medido no es verde**:
   `mark-adversarial-result` lo anota `no-medido` y no cierra el pase, `complete-step prepare-commit` frena (`pase-no-medido`, y
   `DOD_BYPASS` no lo abre), `deep-review-gate` dice que corre (el salteo se niega) y `next` pide relanzarlo.
-- Para destrabar: borrar las carpetas `<RUN_DIR>/step-05b-probes/caza-*` (las pruebas del pase anterior no cuentan),
-  relanzar (`mark-adversarial-launched <runId nuevo> 5b --relaunch`) y anotar el resultado nuevo con `--result`. Abandonarlo lo firma el dueño (`marker.js sign-adversarial-skip`; queda en `bypass.log`).
+- **Si el pase midió algunas lentes y lo congelado no cambió, se repiten sólo las que faltan**, no el pase entero:
+  el mismo pase, sin relanzarlo (sin `mark-adversarial-launched`), con `solo_lentes: [<las sin medir>]` en sus args
+  (los mismos `sellos`, `copias` y `laboratorio`) y su resultado en `<RUN_DIR>/repeticion-del-pase.json`. Después
+  `node <arnés>/skills/tycon-pipeline/scripts/lib/adversarial-verdict.js juntar <RUN_DIR>/step-05b-adversarial.json
+  <RUN_DIR>/repeticion-del-pase.json --out <RUN_DIR>/step-05b-adversarial.json` suma las lentes repetidas a las que ya
+  estaban medidas, y se anota como siempre con `--result`. `juntar` exige los mismos sellos y la misma base (una lente
+  medida sobre otro árbol no vale para éste) y no repite una lente ya medida. `mark-adversarial-result` imprime el
+  comando con la lista exacta cuando anota un pase no medido que tiene lentes medidas.
+- Si cambió lo congelado, o no midió ninguna: borrar las carpetas `<RUN_DIR>/step-05b-probes/caza-*` (las pruebas
+  del pase anterior no cuentan), relanzar (`mark-adversarial-launched <runId nuevo> 5b --relaunch`) y anotar el
+  resultado nuevo con `--result`. Abandonarlo lo firma el dueño (`marker.js sign-adversarial-skip`; queda en `bypass.log`).
 - Bajo Codex, `corredor.muertos` dice la causa de cada agente y la hora. Con el tope de uso no se reintenta y los
   agentes que faltan no se lanzan.
 
@@ -361,7 +411,7 @@ sólo en una story delicada o con `plan_review.routine_approval: person`).
   `rechazado` con algún confirmado de gravedad en el corte (`review.blocking_severity`, de fábrica `bug`);
   `aprobado-con-notas` si los confirmados quedan por debajo del corte; si no, `sin-veredicto`. `workflow-lite.js` sale
   3 con `sin-veredicto`.
-- **El modelo**: Opus. Sin la herramienta Workflow, `workflow-lite.js` corre el mismo guion con el revisor de la
+- **El modelo**: el nivel potente. Sin la herramienta Workflow, `workflow-lite.js` corre el mismo guion con el revisor de la
   organización; sin ninguno, la revisión se anota `--no-tool "<motivo>"` y queda sin veredicto: el plan espera a una
   persona.
 
@@ -391,7 +441,7 @@ node $W/workflow-lite.js $W/adversarial-verify.workflow.js --args-file <RUN_DIR>
    escribir en `answer_file` SÓLO el JSON que pide `schema_file`.
 2. Con todas las respuestas escritas, volver a correr el mismo comando. La segunda vuelta deja los pedidos de los
    verificadores (uno por clase de hallazgo, que reproduce o refuta corriendo el código); se lanzan igual.
-3. Repetir hasta que el comando salga 0 y `PEDIDOS.json` quede vacío. El juicio lo hace la sesión (Opus): leer
+3. Repetir hasta que el comando salga 0 y `PEDIDOS.json` quede vacío. El juicio lo hace la sesión (nivel potente): leer
    `detalle` y decidir qué se arregla.
 4. Anotar como siempre: `mark-adversarial-result <N> --type 5b --result <RUN_DIR>/step-05b-adversarial.json …`. El
    resultado trae `corredor.nombre: agentes-claude`.
@@ -596,13 +646,14 @@ workflow + el `confirmed` count en `.advisors/pipeline-runs/<clave>-<sello>/step
 
 ## Costo (honesto)
 
-En NORMAL con `sonnet` (default), son ~6 hunters + M verifiers (M = nº de findings). Menos que una corrida Opus, pero
+En NORMAL con el nivel equilibrado (default), son ~6 hunters + M verifiers (M = nº de findings). Menos que una ejecución
+en el potente, pero
 es una capa real de tokens. Escala con la cantidad de findings (más hallazgos → más skeptics). Saltear el pase en una
 corrida lo firma la persona (`marker.js sign-adversarial-skip`; `--no-deep-review` sólo lo pide): el costo no es motivo
 para que el agente lo ofrezca. `.tycon/advisors.yaml deep_review: off` lo apaga para un repo entero.
 
-Escalación de modelo (2026-07-06): story pesada → Opus (~1.7x sonnet) automático — es el run donde el pase adversarial
-más paga. Fable (~2x opus) no se ofrece: corre sólo con `--deep-review-fable` — ese nivel nunca se gasta en silencio.
+Escalación de modelo (2026-07-06): story pesada → potente (~1.7x el equilibrado) automático — es el run donde el pase
+adversarial más paga. El máximo (~2x el potente) no se ofrece: corre sólo con `--deep-review-fable` — ese nivel nunca se gasta en silencio.
 
 ## Output de este step
 

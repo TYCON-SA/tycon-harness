@@ -98,7 +98,7 @@ test('Lista_FilaVieja_YStatus (T4) — @story-8.153 @ac-4', (t) => {
 
   // `signature` y `signature-done` conservan los renglones ajenos, con la carpeta de firmas de la máquina
   fs.writeFileSync(path.join(toy.casa, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'on' }, coordination: { owner_folder: carpeta } }));
-  const nueva = C.signature({ home: toy.casa, arnes: toy.arnes, env: {}, now: AHORA, kind: 'tema', title: 'otra', cwd: '/r', command: ['echo', 'hola'] });
+  const nueva = C.signature({ home: toy.casa, arnes: toy.arnes, env: {}, now: AHORA, kind: 'tema', title: 'otra', cwd: '/r', command: ['sudo', 'echo', 'hola'] });
   assert.ok(nueva.wrote, nueva.message);
   assert.strictEqual(crudas(toy).length, 4);
   assert.ok(C.signatureDone(nueva.id, { home: toy.casa, arnes: toy.arnes, env: {} }).ok);
@@ -719,7 +719,7 @@ test('Pase_PermisosDelRegistro — @story-8.153 @ac-5', { skip: process.platform
   assert.strictEqual(modo(), 0o600);
   fs.writeFileSync(path.join(toy.casa, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'on' }, coordination: { owner_folder: path.join(toy.raiz, 'firmas') } }));
   const perfil = { home: toy.casa, arnes: toy.arnes, env: {} };
-  const r = C.signature({ ...perfil, kind: 'tema', title: 'por la terminal', cwd: toy.raiz, command: ['true'] });
+  const r = C.signature({ ...perfil, kind: 'tema', title: 'por la terminal', cwd: toy.raiz, command: ['sudo', 'true'] });
   assert.ok(r.id, r.message);
   assert.strictEqual(modo(), 0o600, 'una firma de la terminal no lo abre');
   assert.ok(C.signatureDone(r.id, perfil).ok);

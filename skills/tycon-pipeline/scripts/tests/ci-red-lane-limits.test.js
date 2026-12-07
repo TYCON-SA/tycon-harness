@@ -1,0 +1,324 @@
+'use strict';
+/**
+ * ci-red-lane-limits.test.js — los huecos del arreglo de la CI en rojo (historia 9.2, T-555): el carril sin revisores no
+ * abre sobre la lista completa de riesgo alto, lo pida quien lo pida; un pedido no tiene más de 2 arreglos por este carril
+ * ni más de 3 archivos entre todos; y el cierre de un camino corto común lanza de fondo la espera de la CI de su rama.
+ * Cada caso arma su casa, su repo y su origen en carpetas temporales: nada lee la casa real ni sale a la red.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+process.env.TYCON_PACKS_DEFAULT = 'all';
+const SCRIPTS = path.join(__dirname, '..');
+const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
+const lane = require(path.join(SCRIPTS, 'lib', 'ci-red-lane.js'));
+const espera = require(path.join(SCRIPTS, 'lib', 'pr-build-wait.js'));
+const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
+const firmas = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
+const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
+const MARKER = path.join(SCRIPTS, 'marker.js');
+
+const FECHA = '2026-12-06T10:00:00Z';
+const git = (d, ...a) => spawnSync('git', ['-C', d, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', '-c', 'maintenance.auto=false', ...a],
+  { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA } });
+function tmp(t, p) {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+  t.after(() => { try { fs.chmodSync(d, 0o755); } catch (_) { /* ya no está */ } fs.rmSync(d, { recursive: true, force: true }); });
+  return d;
+}
+function escribir(dir, rel, txt = 'x\n') {
+  fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+  fs.writeFileSync(path.join(dir, rel), txt);
+}
+
+/**
+ * Un repo con su origen y la rama del pedido ya empujada, con `archivos` en la base; una casa con la espera de la
+ * compilación de `s1` en rojo sobre el pedido `numero`. `nombre`: la carpeta del repo (dos mundos pueden llamarse igual).
+ */
+function mundo(t, { numero = 17, nombre = 'backend', archivos = {} } = {}) {
+  const raiz = tmp(t, 'ci-topes-');
+  const origen = path.join(raiz, `${nombre}-origen.git`);
+  const repo = path.join(raiz, nombre);
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', origen]);
+  spawnSync('git', ['init', '-q', '-b', 'main', repo]);
+  git(repo, 'remote', 'add', 'origin', origen);
+  escribir(repo, 'plugin.json', JSON.stringify({ name: 'X', version: '1.0.0' }));
+  for (const n of ['a', 'b', 'c', 'd']) escribir(repo, `src/${n}.js`);
+  for (const [rel, txt] of Object.entries(archivos)) escribir(repo, rel, txt);
+  escribir(repo, '.tycon/ci-local-checks.json', JSON.stringify({ checks: [{ name: 'Manifest check', run: ['node', '$TYCON_HARNESS_DIR/scripts/ci/check-plugin-manifests.js', '--repo', '.'] }] }));
+  git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'base'); git(repo, 'push', '-q', 'origin', 'main');
+  git(repo, 'checkout', '-q', '-b', 'story/9.2');
+  escribir(repo, 'src/e.js');
+  git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'la historia'); git(repo, 'push', '-q', 'origin', 'story/9.2');
+  const commit = git(repo, 'rev-parse', 'HEAD').stdout.trim();
+  const home = tmp(t, 'ci-topes-casa-');
+  const state = path.join(home, '.claude', '.tycon-pipeline');
+  fs.mkdirSync(path.join(state, 'pr-build-wait'), { recursive: true });
+  fs.writeFileSync(path.join(state, 'pr-build-wait', 's1-resultado.json'), JSON.stringify({ storyId: '9.2', estado: 'rojo',
+    pedidos: [{ repo, nombre, numero, rama: 'story/9.2', commit, veredicto: 'rojo', etapa: 'Backend CI · Package' }] }));
+  return { repo, home, state, commit, numero };
+}
+const abs = (m, ...rels) => rels.map((r) => path.join(m.repo, r));
+const abrir = (m, rels, o = {}) => lane.validarApertura({ stateDir: m.state, sesion: 's1', pedido: m.numero, control: 'Manifest check', allowedFiles: abs(m, ...rels), tope: firmas.TOPE_CI_ROJO, ...o });
+const entorno = (m, sid = 's1') => { const env = { ...process.env, HOME: m.home, USERPROFILE: m.home, CLAUDE_CODE_SESSION_ID: sid }; delete env.NODE_OPTIONS; return env; };
+/** `marker.js adhoc set --ci-red` con la ventana de una persona (o la delegación de `delegadaPor`). */
+function pedirPorTerminal(m, rels, { delegadaPor } = {}) {
+  const args = [MARKER, 'adhoc', 'set', '--ci-red', String(m.numero), '--check', 'Manifest check', '--reason', 'arregla el manifiesto del pedido', '--data', 'sin-cambio'];
+  for (const r of rels) args.push('--file', r);
+  return spawnSync(process.execPath, args, { cwd: m.repo, encoding: 'utf8', env: conVentana(entorno(m), delegadaPor ? { delegadaPor } : {}) });
+}
+const carril = (m, sid = 's1') => { try { return JSON.parse(fs.readFileSync(path.join(m.state, 'adhoc', `${sid}.json`), 'utf8')); } catch (_) { return null; } };
+const renglones = (m, archivo) => { try { return fs.readFileSync(path.join(m.state, archivo), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
+const registro = (m) => lane.leerRegistro(m.state, m.repo, m.numero);
+const POR_OTRO_LADO = /esto no va por el arreglo de la CI: abrilo como camino corto común, que pide revisores y pase/;
+
+// ── riesgo alto ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// 🔴 Falla con: abrir el arreglo sin revisores con una migración porque lo pidió una persona.
+test('CiRedLane_Migracion_ConPersona_NoAbre (T1) @story-9.2 @ac-1', (t) => {
+  const m = mundo(t, { archivos: { 'db/migrations/0042_x.sql': 'ALTER TABLE t ADD c int;\n' } });
+  const r = pedirPorTerminal(m, ['db/migrations/0042_x.sql']);
+  assert.notStrictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /db\/migrations\/0042_x\.sql/);
+  assert.match(r.stderr, /regla: porton-instalador-migracion/);
+  assert.match(r.stderr, POR_OTRO_LADO);
+});
+
+// 🔴 Falla con: una regla de la lista completa de riesgo alto que el carril deja pasar (sólo base de datos, permisos y
+//    pagos), o una lectura que falla tomada como «sin riesgo».
+test('CiRedLane_ListaCompletaDeRiesgoAlto_NoAbre (T2) @story-9.2 @ac-1', (t) => {
+  const PROD = 'stages:\n  - stage: prod\n    jobs: []\n';
+  const m = mundo(t, { archivos: {
+    'src/payment/Cobro.cs': '// x\n', 'config/credentials.json': '{}\n', 'scripts/production/deploy.js': '// x\n',
+    'pipelines/deploy.yml': PROD, 'build/pipelines/deploy.yml': PROD, '.githooks/pre-commit': '#!/bin/sh\n',
+    'src/core/loader.js': '// x\n', 'tools/controles/check-x.js': '// x\n', 'scripts/ci/check-y.js': '// x\n', 'scripts/lib/signatures.js': '// x\n',
+    '.tycon/advisors.yaml': 'deep_review_always_paths: [src/core/**]\n',
+    'scripts/ci/controls-from-base.json': JSON.stringify({ controls: [{ script: 'tools/controles/check-x.js' }] }),
+  } });
+  // pagos, por delegación de la coordinadora: no abre, con la regla y el archivo
+  const pago = pedirPorTerminal(m, ['src/payment/Cobro.cs'], { delegadaPor: 'coordinadora' });
+  assert.notStrictEqual(pago.status, 0, pago.stderr);
+  assert.match(pago.stderr, /regla: rutas-sensibles, src\/payment\/Cobro\.cs/);
+  // una regla por archivo: cada uno llega hasta `riesgoDeArchivos` y dice la suya
+  for (const [rel, regla, nombra] of [['config/credentials.json', 'rutas-sensibles', 'config/credentials.json'], ['build/pipelines/deploy.yml', 'produccion', 'build/pipelines/deploy.yml'],
+    ['.githooks/pre-commit', 'porton-instalador-migracion', '.githooks/pre-commit'], ['src/core/loader.js', 'superficie-compartida', 'src/core/loader.js'],
+    ['tools/controles/check-x.js', 'controles', 'tools/controles/check-x.js']]) {
+    const r = abrir(m, [rel]);
+    assert.ok(!r.ciRojo, `${rel} abrió el carril sin revisores`);
+    assert.strictEqual(r.regla, regla, `${rel}: ${r.problema}`);
+    assert.ok(r.problema.includes(nombra), r.problema);
+    assert.match(r.problema, POR_OTRO_LADO);
+  }
+  // lo de producción en su carpeta, un pipeline en la raíz y lo sensible del arnés ya los frena antes su control propio
+  // (lo sensible va con su firma de control; la compilación del repo no se toca por acá): tampoco abren
+  assert.match(abrir(m, ['scripts/production/deploy.js']).problema, /la lista toca lo sensible \(scripts\/production\/deploy\.js\)/);
+  // desde la T-574 todo scripts/ci es sensible
+  assert.match(abrir(m, ['scripts/ci/check-y.js']).problema, /la lista toca lo sensible \(scripts\/ci\/check-y\.js\)/);
+  assert.match(abrir(m, ['scripts/lib/signatures.js']).problema, /la lista toca lo sensible \(scripts\/lib\/signatures\.js\)/);
+  assert.match(abrir(m, ['pipelines/deploy.yml']).problema, /la lista toca la compilación o los controles del repo \(pipelines\/deploy\.yml\)/);
+  // una lectura que falla es riesgo alto: sin medir no abre
+  if (typeof process.getuid === 'function' && process.getuid() === 0) { t.diagnostic('NO MEDIDO: como root el archivo sin permiso se lee igual'); return; }
+  fs.chmodSync(path.join(m.repo, '.tycon', 'advisors.yaml'), 0o000);
+  t.after(() => { try { fs.chmodSync(path.join(m.repo, '.tycon', 'advisors.yaml'), 0o644); } catch (_) { /* ya se borró */ } });
+  const sinLeer = abrir(m, ['src/a.js']);
+  assert.strictEqual(sinLeer.regla, 'no-pude-saber', sinLeer.problema);
+  assert.match(sinLeer.problema, /no pude saber si la lista toca riesgo alto/);
+});
+
+// 🔴 Falla con: un pedido negado que deja el carril abierto, una apertura anotada o la negativa sin su regla.
+test('CiRedLane_RiesgoAlto_NoDejaMarcadorNiApertura (T3) @story-9.2 @ac-2', (t) => {
+  const m = mundo(t, { archivos: { 'db/migrations/0042_x.sql': '-- x\n' } });
+  const r = pedirPorTerminal(m, ['db/migrations/0042_x.sql']);
+  assert.notStrictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(carril(m), null, 'quedó el carril abierto');
+  assert.ok(!renglones(m, 'adhoc.log').some((x) => /ADHOC_SET|ADHOC_UPDATE/.test(x.kind)), 'se anotó una apertura en adhoc.log');
+  assert.deepStrictEqual(registro(m).registro.aperturas, [], 'se anotó una apertura en el pedido');
+  const negadas = renglones(m, 'gates.log').filter((x) => x.name === 'ci-red-lane' && x.status === 'denied');
+  assert.strictEqual(negadas.length, 1, JSON.stringify(renglones(m, 'gates.log')));
+  assert.deepStrictEqual([negadas[0].reason, negadas[0].rule], ['riesgo-alto', 'porton-instalador-migracion']);
+});
+
+// ── los topes por pedido ─────────────────────────────────────────────────────────────────────────────────────────────
+
+// 🔴 Falla con: un tercer arreglo sobre el mismo pedido, o una reapertura sobre el carril abierto que no cuenta.
+test('CiRedLane_TercerArreglo_NoAbre (T4) @story-9.2 @ac-3', (t) => {
+  const m = mundo(t);
+  const uno = pedirPorTerminal(m, ['plugin.json']);
+  assert.strictEqual(uno.status, 0, uno.stderr);
+  // la reapertura sobre el carril ya abierto también es un arreglo
+  const dos = pedirPorTerminal(m, ['plugin.json']);
+  assert.strictEqual(dos.status, 0, dos.stderr);
+  assert.strictEqual(registro(m).registro.aperturas.length, 2);
+  const tres = abrir(m, ['plugin.json']);
+  assert.ok(!tres.ciRojo);
+  assert.match(tres.problema, /llegó al tope de 2 arreglos de la CI en este pedido \(#17\); lo mira una persona/);
+});
+
+// 🔴 Falla con: contar el tope de 3 archivos por arreglo y no por pedido (dos de 2 son 4 sin revisores).
+test('CiRedLane_AcumuladoPasaDeTres_NoAbre (T5) @story-9.2 @ac-4', (t) => {
+  const m = mundo(t);
+  const uno = abrir(m, ['src/a.js', 'src/b.js']);
+  assert.ok(uno.ciRojo, uno.problema);
+  assert.strictEqual(lane.anotarApertura({ stateDir: m.state, ciRojo: uno.ciRojo, archivos: uno.archivos }).ok, true);
+  const dos = abrir(m, ['src/c.js', 'src/d.js']);
+  assert.ok(!dos.ciRojo, 'abrió con 4 archivos en el pedido');
+  assert.match(dos.problema, /pasaría de 3 archivos en el pedido #17/);
+  assert.match(dos.problema, /src\/a\.js, src\/b\.js/);
+});
+
+// 🔴 Falla con: comparar las rutas como se escribieron (absoluta y relativa cuentan como dos) y negar un arreglo que no pasa de 3.
+test('CiRedLane_AcumuladoRepiteArchivos_Abre (T6) @story-9.2 @ac-4 @ac-9', (t) => {
+  const m = mundo(t);
+  const uno = abrir(m, ['src/a.js', 'src/b.js']);
+  lane.anotarApertura({ stateDir: m.state, ciRojo: uno.ciRojo, archivos: uno.archivos });
+  const dos = abrir(m, ['src/b.js', 'src/c.js']);
+  assert.ok(dos.ciRojo, dos.problema);
+  assert.deepStrictEqual(dos.archivos, ['src/b.js', 'src/c.js']);
+  assert.deepStrictEqual(registro(m).registro.aperturas[0].archivos, ['src/a.js', 'src/b.js']);
+});
+
+// 🔴 Falla con: un tope que se borra al cerrar el carril, o el registro de un repo que pisa el de otro con el mismo nombre.
+test('CiRedLane_Registro_SobreviveAlCierreYNoMezclaRepos (T7) @story-9.2 @ac-5', (t) => {
+  const m = mundo(t);
+  assert.strictEqual(pedirPorTerminal(m, ['plugin.json']).status, 0);
+  const clear = spawnSync(process.execPath, [MARKER, 'adhoc', 'clear'], { cwd: m.repo, encoding: 'utf8', env: entorno(m) });
+  assert.strictEqual(clear.status, 0, clear.stderr);
+  assert.strictEqual(carril(m), null);
+  const r = registro(m).registro;
+  assert.deepStrictEqual([r.v, r.pedido, r.repo, r.aperturas.length, r.aperturas[0].commit, r.aperturas[0].archivos], [1, 17, m.repo, 1, m.commit, ['plugin.json']]);
+  assert.match(lane.archivoDelRegistro(m.state, m.repo, 17), /[\\/]ci-red-lane[\\/][0-9a-f]{12}-17\.json$/);
+  // otro repo con el mismo nombre y el mismo número de pedido, en otra carpeta: su registro es otro
+  const otro = mundo(t);
+  assert.notStrictEqual(lane.archivoDelRegistro(m.state, otro.repo, 17), lane.archivoDelRegistro(m.state, m.repo, 17));
+  assert.deepStrictEqual(lane.leerRegistro(m.state, otro.repo, 17).registro.aperturas, []);
+});
+
+// 🔴 Falla con: tomar un registro roto como «sin arreglos anteriores», o abrir el carril sin poder anotar el arreglo.
+test('CiRedLane_RegistroIlegibleOSinEscribir_NoAbre (T8) @story-9.2 @ac-5 @ac-6', (t) => {
+  const m = mundo(t);
+  const archivo = lane.archivoDelRegistro(m.state, m.repo, 17);
+  fs.mkdirSync(path.dirname(archivo), { recursive: true });
+  fs.writeFileSync(archivo, '{ roto');
+  const roto = abrir(m, ['plugin.json']);
+  assert.ok(!roto.ciRojo);
+  assert.match(roto.problema, /no pude leer los arreglos anteriores de este pedido/);
+  fs.rmSync(archivo);
+  if (typeof process.getuid === 'function' && process.getuid() === 0) { t.diagnostic('NO MEDIDO: como root la carpeta sin permiso se escribe igual'); return; }
+  fs.chmodSync(path.dirname(archivo), 0o500);
+  let r;
+  try {
+    const ok = abrir(m, ['plugin.json']);
+    assert.match(lane.anotarApertura({ stateDir: m.state, ciRojo: ok.ciRojo, archivos: ok.archivos }).problema || '', /no pude anotar este arreglo en el pedido/);
+    r = pedirPorTerminal(m, ['plugin.json']);
+  } finally { fs.chmodSync(path.dirname(archivo), 0o755); }
+  assert.notStrictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /no pude anotar este arreglo en el pedido/);
+  assert.strictEqual(carril(m), null, 'abrió el carril sin anotar el arreglo');
+});
+
+// ── la espera de la CI en el camino corto común ──────────────────────────────────────────────────────────────────────
+
+/** El carril de un camino corto común de `sid`, escrito como lo deja `adhoc set`, con un archivo tocado en `m.repo`. */
+function caminoComun(m, sid, extra = {}) {
+  fs.mkdirSync(path.join(m.state, 'adhoc'), { recursive: true });
+  // stable-data: el carril tiene que ser de ahora o el freno lo da por vencido
+  const ts = new Date().toISOString();
+  fs.writeFileSync(path.join(m.state, 'adhoc', `${sid}.json`), JSON.stringify({ reason: 'arregla el texto del botón', maxFiles: 3,
+    files: [path.join(m.repo, 'src/a.js')], allowedFiles: [path.join(m.repo, 'src/a.js')], declaredAt: ts, lastTouch: ts, via: 'ventana', ...extra }));
+}
+
+// 🔴 Falla con: un camino corto que empuja a un pedido y cierra sin que nadie espere su CI, o un aviso que dice
+//    «Historia undefined» y no trae el comando del arreglo.
+test('AdhocClear_ConPedido_LanzaEsperaYAvisaElRojo (T9) @story-9.2 @ac-7', async (t) => {
+  const m = mundo(t);
+  caminoComun(m, 's2');
+  const clear = spawnSync(process.execPath, [MARKER, 'adhoc', 'clear'], { cwd: m.repo, encoding: 'utf8', env: entorno(m, 's2') });
+  assert.strictEqual(clear.status, 0, clear.stderr);
+  assert.match(clear.stderr, /lancé de fondo la espera de la CI de esta rama/);
+  const lanzada = renglones(m, 'gates.log').find((x) => x.name === 'pr-build-wait' && x.status === 'launched');
+  assert.ok(lanzada, JSON.stringify(renglones(m, 'gates.log')));
+  assert.deepStrictEqual([lanzada.origen, lanzada.ramas], ['adhoc', [{ repo: m.repo, nombre: 'backend', rama: 'story/9.2' }]]);
+  // lo que hace de fondo, con la plataforma y la CI simuladas: busca el pedido abierto de la rama y lo espera
+  const listar = async () => ({ ok: true, value: [{ number: 16, sourceBranch: 'otra' }, { number: 17, sourceBranch: 'story/9.2' }] });
+  const leer = async () => ({ ok: true, value: { state: 'failed', stages: [{ pipeline: 'Backend CI', name: 'Package', result: 'failed' }] } });
+  const r = await espera.esperarRamas({ lista: { session: 's2', ramas: lanzada.ramas }, stateDir: m.state, listar, leer, puntaDe: () => ({ sha: m.commit }), topeMs: 1000, esperaMs: 2000, cadaMs: 1, notificar: false });
+  assert.strictEqual(r.estado, 'rojo');
+  const resultado = JSON.parse(fs.readFileSync(path.join(m.state, 'pr-build-wait', 's2-resultado.json'), 'utf8'));
+  assert.strictEqual(resultado.origen, 'adhoc');
+  assert.deepStrictEqual(resultado.pedidos.map((p) => [p.numero, p.commit, p.veredicto]), [[17, m.commit, 'rojo']]);
+  assert.match(resultado.texto, /^Camino corto \(rama story\/9\.2\)/);
+  assert.doesNotMatch(resultado.texto, /Historia undefined/);
+  assert.match(resultado.texto, /--ci-red 17/);
+  const registrado = renglones(m, 'gates.log').find((x) => x.name === 'pr-build' && x.session === 's2');
+  assert.strictEqual(registrado.origen, 'adhoc');
+});
+
+// 🔴 Falla con: esperar algo sin pedido, sin empujar o sin respuesta (o colgarse esperándola), o lanzar una espera
+//    para el arreglo de un rojo, que ya espera con `adhoc ci-wait`.
+test('AdhocClear_NiPedidoNiRedNiArregloDelRojo_NoEspera (T10) @story-9.2 @ac-8', async (t) => {
+  const m = mundo(t);
+  const ramas = [{ repo: m.repo, nombre: 'backend', rama: 'story/9.2' }];
+  const leer = async () => assert.fail('esperó una CI sin pedido');
+  const casos = [
+    ['sin-empujar', { puntaDe: () => ({ falta: true }), listar: async () => assert.fail('buscó el pedido de una rama sin empujar') }],
+    ['sin-pedido', { puntaDe: () => ({ sha: m.commit }), listar: async () => ({ ok: true, value: [{ number: 16, sourceBranch: 'otra' }] }) }],
+    ['no-medido', { puntaDe: () => ({ sha: m.commit }), listar: () => new Promise(() => {}) }],
+    ['no-medido', { puntaDe: () => ({ problema: 'git no contestó' }), listar: async () => assert.fail('buscó el pedido sin saber la punta') }],
+  ];
+  for (const [reason, o] of casos) {
+    fs.rmSync(path.join(m.state, 'gates.log'), { force: true });
+    const inicio = Date.now();
+    const r = await espera.esperarRamas({ lista: { session: 's3', ramas }, stateDir: m.state, leer, topeMs: 50, esperaMs: 2000, cadaMs: 1, notificar: false, ...o });
+    assert.ok(Date.now() - inicio < 5000, 'se colgó esperando a la plataforma');
+    assert.strictEqual(r.estado, 'sin-pedidos', reason);
+    const saltada = renglones(m, 'gates.log').filter((x) => x.name === 'pr-build-wait' && x.status === 'skipped');
+    assert.deepStrictEqual(saltada.map((x) => [x.reason, x.rama]), [[reason, 'story/9.2']], reason);
+  }
+  assert.ok(!fs.existsSync(path.join(m.state, 'pr-build-wait', 's3-resultado.json')), 'dejó un resultado sin pedido que esperar');
+  // el arreglo de un rojo ya espera con ci-wait: su cierre no lanza otra espera
+  fs.rmSync(path.join(m.state, 'gates.log'), { force: true });
+  caminoComun(m, 's4', { ciRojo: { pedido: 17, control: 'Manifest check', repo: m.repo, nombre: 'backend', rama: 'story/9.2', puntas: { [m.repo]: m.commit } } });
+  const clear = spawnSync(process.execPath, [MARKER, 'adhoc', 'clear'], { cwd: m.repo, encoding: 'utf8', env: entorno(m, 's4') });
+  assert.strictEqual(clear.status, 0, clear.stderr);
+  assert.doesNotMatch(clear.stderr, /lancé de fondo/);
+  assert.ok(!renglones(m, 'gates.log').some((x) => x.name === 'pr-build-wait'), 'lanzó una espera para el arreglo de un rojo');
+});
+
+// ── no-regresión ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// 🔴 Falla con: un arreglo sin riesgo alto, primero del pedido, que deja de abrir, o que abre sin anotar el arreglo.
+test('CiRedLane_ArregloComun_AbreComoHoy (T11) @story-9.2 @ac-9', (t) => {
+  const m = mundo(t);
+  const r = pedirPorTerminal(m, ['plugin.json', 'src/a.js']);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const c = carril(m);
+  assert.deepStrictEqual([c.ciRojo.pedido, c.ciRojo.control, c.maxFiles], [17, 'Manifest check', firmas.TOPE_CI_ROJO]);
+  assert.deepStrictEqual(registro(m).registro.aperturas.map((a) => a.archivos), [['plugin.json', 'src/a.js']]);
+  assert.ok(renglones(m, 'gates.log').some((x) => x.name === 'ci-red-lane' && x.status === 'open' && x.pedido === 17));
+});
+
+// 🔴 Falla con: un camino corto común con riesgo alto que deja de abrir o que guarda sin revisores, o el arreglo de un
+//    rojo que no se cierra con el verde.
+test('CaminoComunConRiesgoYCierreConVerde_SinCambios (T12) @story-9.2 @ac-10 @ac-11', (t) => {
+  const m = mundo(t, { archivos: { 'db/0042_x.sql': '-- x\n' } });
+  // el camino corto común mide desde main: parado en main, lo único cambiado es la migración
+  git(m.repo, 'checkout', '-q', 'main');
+  const pedido = JSON.stringify({ reason: 'corrige la columna de la migración', datos: 'sin-cambio', allowedFiles: ['db/0042_x.sql'] });
+  const abierto = spawnSync(process.execPath, [MARKER, 'adhoc', 'set', pedido], { cwd: m.repo, encoding: 'utf8', env: conVentana(entorno(m, 's5')) });
+  assert.strictEqual(abierto.status, 0, abierto.stderr);
+  escribir(m.repo, 'db/0042_x.sql', '-- cambiado\n');
+  git(m.repo, 'add', '-A');
+  const d = saveBrake.decidir({ command: 'git commit -m arreglo', cwd: m.repo, sid: 's5', home: m.home });
+  assert.ok(d && d.texto, 'guardó una migración sin revisores');
+  assert.match(d.texto, /faltan los revisores y el pase/);
+  // el arreglo de un rojo, con la CI en verde: la espera lo cierra en nombre de la sesión
+  caminoComun(m, 's6', { ciRojo: { pedido: 17, control: 'Manifest check', repo: m.repo, nombre: 'backend', rama: 'story/9.2', puntas: { [m.repo]: m.commit } } });
+  const antes = process.env.HOME;
+  process.env.HOME = m.home;
+  try { assert.strictEqual(espera.cerrarArreglo('s6', { pedido: 17, stateDir: m.state }), true); } finally { process.env.HOME = antes; }
+  assert.strictEqual(carril(m, 's6'), null, 'el arreglo quedó abierto con el verde');
+});

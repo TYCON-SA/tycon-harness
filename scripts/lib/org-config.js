@@ -77,9 +77,15 @@ const SECCIONES = Object.freeze([
   Object.freeze({ id: 'caminoCorto', titulo: 'Los topes del camino corto', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['short_path'], rutas: Object.freeze(['short_path.coordinator_max_files', 'short_path.max_files']), idCorto: 'profile', necesita: ['short_path'], noSeAplicaSola: true }),
   // cuándo la oficina de /office dice que una sesión que trabaja está callada
   Object.freeze({ id: 'oficina', titulo: 'La oficina de /office', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['office'], rutas: Object.freeze(['office.quiet_minutes']), idCorto: 'profile', necesita: ['office'] }),
+  // lo asignado en vivo desde la máquina de cada dev (assigned): si está prendido y cada cuántos minutos se lee
+  Object.freeze({ id: 'asignados', titulo: 'Lo asignado en vivo', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['assigned'], rutas: Object.freeze(['assigned.live', 'assigned.every_minutes']), idCorto: 'profile', necesita: ['assigned'] }),
   // lo que la máquina limpia sola y cuándo avisa que el disco se llena (maintenance). Con el orden de siempre: la
   // variable o la configuración de una máquina pisan al perfil, porque cuánto aguanta depende de la máquina
   Object.freeze({ id: 'mantenimiento', titulo: 'Lo que la máquina limpia sola', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['maintenance'], rutas: Object.freeze(['maintenance.worktree_idle_hours', 'maintenance.temp_days', 'maintenance.disk_warn_percent']), idCorto: 'profile', necesita: ['maintenance'] }),
+  // el pipeline: si una ejecución ofrece cortar la sesión en sus puntos de control (pipeline.cut_session) y si escribe su
+  // comentario vivo en el pedido y la tarjeta (pipeline.status_comment). Con el orden
+  // de siempre: la variable o la máquina ganan al perfil
+  Object.freeze({ id: 'pipeline', titulo: 'El pipeline', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['pipeline'], rutas: Object.freeze(['pipeline.cut_session', 'pipeline.status_comment']), idCorto: 'profile', necesita: ['pipeline'] }),
   // cómo se pone al día el freno de producción de cada máquina (guard.update): con la contraseña de su persona
   // o solo, con la versión publicada; vale sólo desde el perfil, y cada máquina instala el permiso con su contraseña
   Object.freeze({ id: 'frenoProduccion', titulo: 'Cómo se actualiza el freno de producción', archivo: 'team-profile.json', archivoViejo: 'perfil-equipo.json', repo: 'perfil', lector: 'harness-config', claves: ['guard'], rutas: Object.freeze(['guard.update']), idCorto: 'profile', necesita: ['guard'] }),
@@ -246,8 +252,11 @@ const REVIEW_RUNNER_SINCE = '2026.11.07.1';
 const PLAN_REVIEW_SINCE = '2026.11.07.1';
 const DEEP_REVIEW_MATRIX_SINCE = '2026.11.07.1';
 const REVIEW_SEVERITY_SINCE = '2026.11.07.1';
+// `work_modes` (los modos de trabajo): un lector anterior la ve como clave desconocida y descarta el archivo
+// entero. Provisoria hasta la etiqueta del merge que la trae al lector: está puesta para frenar de más, no de menos
+const WORK_MODES_SINCE = '2026.12.06.99';
 const CLAVES_DE_LA_MATRIZ = Object.freeze(['delicate', 'small_max_files', 'small_routine_day', 'small_routine_owner_away', 'large_routine']);
-const CLAVES_CON_VERSION = Object.freeze([['review_runner', REVIEW_RUNNER_SINCE], ['plan_review', PLAN_REVIEW_SINCE], ['merge_suites', MERGE_SUITES_SINCE], ['models', MODELS_SINCE], ['wait_notice', WAIT_NOTICE_SINCE], ['coverage', COVERAGE_SINCE], ['review', REVIEW_SINCE], ['stack', STACK_SINCE], ['estimates', ESTIMATES_SINCE], ['context_notice', CONTEXT_NOTICE_SINCE], ['deep_review', DEEP_REVIEW_SINCE], ['weekly_review', WEEKLY_REVIEW_SINCE], ['story_index', STORY_INDEX_SINCE]]);
+const CLAVES_CON_VERSION = Object.freeze([['review_runner', REVIEW_RUNNER_SINCE], ['plan_review', PLAN_REVIEW_SINCE], ['merge_suites', MERGE_SUITES_SINCE], ['models', MODELS_SINCE], ['wait_notice', WAIT_NOTICE_SINCE], ['coverage', COVERAGE_SINCE], ['review', REVIEW_SINCE], ['stack', STACK_SINCE], ['estimates', ESTIMATES_SINCE], ['context_notice', CONTEXT_NOTICE_SINCE], ['deep_review', DEEP_REVIEW_SINCE], ['weekly_review', WEEKLY_REVIEW_SINCE], ['story_index', STORY_INDEX_SINCE], ['work_modes', WORK_MODES_SINCE]]);
 /** La versión que tiene que pedir el perfil para este `team-repos.json` (sin archivo, la de siempre), y las claves por las que la pide. */
 function versionQuePide(doc) {
   let version = TEAM_REPOS_SINCE; const claves = [];
@@ -439,6 +448,12 @@ const OFFICE_SINCE = '2026.11.02.10';
  */
 const SHORT_PATH_SINCE = '2026.11.08.99';
 /**
+ * 🔴 La primera versión del arnés cuyo lector conoce `assigned` en el perfil del equipo (lo asignado en vivo desde la
+ * máquina de cada dev). Provisoria hasta la etiqueta del merge que la trae, como SHORT_PATH_SINCE: una versión que
+ * todavía no existe, para que el sitio frene de más en vez de dejar que una máquina anterior rechace el perfil entero.
+ */
+const ASSIGNED_SINCE = '2026.12.05.99';
+/**
  * 🔴 La primera versión del arnés cuyo lector conoce `pull_requests` en el perfil del equipo (las cuentas del equipo del
  * freno de pull requests de afuera). Provisoria hasta la etiqueta del merge que la trae, como SHORT_PATH_SINCE.
  */
@@ -448,6 +463,13 @@ const PULL_REQUESTS_SINCE = '2026.11.20.99';
  * barrido de carpetas de trabajo). Provisoria hasta la etiqueta del merge que la trae, como PULL_REQUESTS_SINCE.
  */
 const MAINTENANCE_SINCE = '2026.11.24.99';
+/**
+ * 🔴 La primera versión del arnés cuyo lector conoce `pipeline` en el perfil del equipo con sus dos claves
+ * (`pipeline.cut_session`, el corte de la sesión en los puntos de control, y `pipeline.status_comment`, el comentario
+ * vivo de la ejecución, T-539): una anterior rechazaría el perfil entero por la clave que no conoce. Provisoria hasta la
+ * etiqueta del merge que trae la segunda, como MAINTENANCE_SINCE.
+ */
+const PIPELINE_SINCE = '2026.12.05.99';
 /**
  * 🔴 La primera versión del arnés cuyo lector conoce `engram` y `context_budget` en el perfil del equipo (el proyecto
  * global de engram y las preferencias del medidor de contexto, T-410). Provisoria hasta la etiqueta del merge que la
@@ -545,7 +567,7 @@ function capaConMinima(layerText, minima) {
 function pedidasDelPerfil({ doc, actual }) {
   const cambia = (k) => !isObject(actual) || canonico(actual[k]) !== canonico(isObject(doc) ? doc[k] : undefined);
   // las claves del perfil que una versión anterior no sabe leer, con la versión que las lee y su mensaje
-  const pedidas = [['response', RESPONSE_SINCE, 'org.capaSinResponse'], ['approvals', APPROVALS_SINCE, 'org.capaSinApprovals'], ['qa', QA_SINCE, 'org.capaSinQa'], ['guard', GUARD_SINCE, 'org.capaSinGuard'], ['coordination', COORDINATION_SINCE, 'org.capaSinCoordination'], ['switches', SWITCHES_SINCE, 'org.capaSinSwitches'], ['site', SITE_SINCE, 'org.capaSinSite'], ['office', OFFICE_SINCE, 'org.capaSinOffice'], ['short_path', SHORT_PATH_SINCE, 'org.capaSinShortPath'], ['pull_requests', PULL_REQUESTS_SINCE, 'org.capaSinPullRequests'], ['maintenance', MAINTENANCE_SINCE, 'org.capaSinMaintenance'], ['engram', ENGRAM_SINCE, 'org.capaSinEngram'], ['context_budget', CONTEXT_BUDGET_SINCE, 'org.capaSinContextBudget']]
+  const pedidas = [['response', RESPONSE_SINCE, 'org.capaSinResponse'], ['approvals', APPROVALS_SINCE, 'org.capaSinApprovals'], ['qa', QA_SINCE, 'org.capaSinQa'], ['guard', GUARD_SINCE, 'org.capaSinGuard'], ['coordination', COORDINATION_SINCE, 'org.capaSinCoordination'], ['switches', SWITCHES_SINCE, 'org.capaSinSwitches'], ['site', SITE_SINCE, 'org.capaSinSite'], ['office', OFFICE_SINCE, 'org.capaSinOffice'], ['short_path', SHORT_PATH_SINCE, 'org.capaSinShortPath'], ['pull_requests', PULL_REQUESTS_SINCE, 'org.capaSinPullRequests'], ['maintenance', MAINTENANCE_SINCE, 'org.capaSinMaintenance'], ['engram', ENGRAM_SINCE, 'org.capaSinEngram'], ['context_budget', CONTEXT_BUDGET_SINCE, 'org.capaSinContextBudget'], ['pipeline', PIPELINE_SINCE, 'org.capaSinPipeline'], ['assigned', ASSIGNED_SINCE, 'org.capaSinAssigned']]
     .filter(([k]) => isObject(doc) && doc[k] !== undefined && cambia(k));
   // una clave nueva dentro de una sección que ya se leía: la pide sólo si el pedido la trae
   const firma = isObject(doc) && isObject(doc.approvals) ? doc.approvals.delegated_signing : undefined;
@@ -1811,7 +1833,9 @@ ${trabajandoJs}
     interruptores: { t: T('pantalla.interruptoresTitulo'), d: T('pantalla.interruptoresDescripcion'), corto: T('pantalla.interruptoresTitulo') },
     coordinacion: { t: T('pantalla.coordinacionTitulo'), d: T('pantalla.coordinacionDescripcion'), corto: T('pantalla.coordinacionTitulo') },
     oficina: { t: T('pantalla.oficinaTitulo'), d: T('pantalla.oficinaDescripcion'), corto: T('pantalla.oficinaTitulo') },
+    asignados: { t: T('pantalla.asignadosTitulo'), d: T('pantalla.asignadosDescripcion'), corto: T('pantalla.asignadosTitulo') },
     mantenimiento: { t: T('pantalla.mantenimientoTitulo'), d: T('pantalla.mantenimientoDescripcion'), corto: T('pantalla.mantenimientoTitulo') },
+    pipeline: { t: T('pantalla.pipelineTitulo'), d: T('pantalla.pipelineDescripcion'), corto: T('pantalla.pipelineTitulo') },
     caminoCorto: { t: T('pantalla.caminoCortoTitulo'), d: T('pantalla.caminoCortoDescripcion'), corto: T('pantalla.caminoCortoTitulo') },
     frenoProduccion: { t: T('pantalla.frenoProduccionTitulo'), d: T('pantalla.frenoProduccionDescripcion'), corto: T('pantalla.frenoProduccionTitulo') },
     integraciones: { t: T('pantalla.integraciones'), d: T('pantalla.queServiciosUsaCadaMaquina'), corto: T('pantalla.integraciones') },
@@ -1825,12 +1849,15 @@ ${trabajandoJs}
     aplicar: { t: T('pantalla.losCambiosDeUnMantenedor'), d: T('pantalla.siUnCambioQuePropone'), corto: T('pantalla.losCambiosDeUnMantenedor') },
     aldia: { t: T('pantalla.comoSeActualizaElSitio'), d: T('pantalla.siElSitioSePone'), corto: T('pantalla.actualizacionDelSitio') },
   };
-  // las pestañas: [id, nombre, secciones, tablas para mirar]. Se ve una por vez; el resumen de arriba, en todas
-  var PESTANAS = [['personas', T('pantalla.personas'), ['organizacion', 'sitio', 'aplicar', 'aldia', 'direccionSitio', 'personas', 'responsables'], []], ['repos', T('pantalla.reposYProductos'), ['repos', 'despliegues', 'paridad', 'ado'], ['productos']], ['avisos', T('pantalla.avisosYLaNoche'), ['canal', 'espera', 'umbrales', 'fichas', 'pedidos', 'contexto'], []], ['claude', T('pantalla.comoTrabajaClaude'), ['respuesta', 'modelos', 'suites', 'cobertura', 'revisionSemanal', 'revision', 'tecnologia', 'aprobaciones', 'pruebaAMano', 'interruptores', 'coordinacion', 'caminoCorto', 'oficina', 'mantenimiento', 'integraciones', 'hilos', 'estimaciones', 'paseAdversarial', 'revisionDelPlan', 'conQueRevisa'], []], ['instalacion', T('pantalla.instalacionYActualizacion'), ['actualizacion', 'instalacion', 'paquetes', 'frenoProduccion'], ['contenido', 'versiones']]];
+  // las pestañas, por tema: [id, nombre, secciones, tablas para mirar]. Se ve una por vez; el resumen de arriba, en todas
+  var PESTANAS = [['quien', T('pantalla.quienPuedeQue'), ['sitio', 'personas', 'responsables', 'aprobaciones', 'aplicar'], []], ['repos', T('pantalla.repos'), ['repos', 'despliegues', 'paridad', 'tecnologia', 'pedidos'], ['productos']], ['modelos', T('pantalla.modelosYTopes'), ['respuesta', 'modelos', 'estimaciones', 'caminoCorto', 'coordinacion', 'oficina', 'asignados', 'mantenimiento', 'umbrales'], []], ['merge', T('pantalla.reglasDeMerge'), ['pipeline', 'suites', 'cobertura', 'revision', 'revisionSemanal', 'pruebaAMano', 'interruptores', 'paseAdversarial', 'revisionDelPlan', 'conQueRevisa'], []], ['credenciales', T('pantalla.credenciales'), ['integraciones', 'ado', 'frenoProduccion'], []], ['avisos', T('pantalla.avisosYLaNoche'), ['canal', 'espera', 'contexto', 'fichas', 'hilos'], []], ['instalacion', T('pantalla.elSitioYLaInstalacion'), ['organizacion', 'direccionSitio', 'aldia', 'actualizacion', 'instalacion', 'paquetes'], ['contenido', 'versiones']]];
+  // las pestañas de antes, para que un enlace guardado siga abriendo la que hoy tiene lo suyo
+  var PESTANA_VIEJA = { personas: 'quien', claude: 'modelos' };
   /** La pestaña de un ancla (#pestana-x, #seccion-x o una tabla para mirar); null si no es de ninguna. */
   function pestanaDe(ancla) {
     var id = String(ancla || '').replace(/^#/, '');
     var hit = null;
+    if (id.indexOf('pestana-') === 0 && PESTANA_VIEJA[id.slice(8)]) id = 'pestana-' + PESTANA_VIEJA[id.slice(8)];
     PESTANAS.forEach(function (p) { if (hit) return; if (id === 'pestana-' + p[0] || p[2].some(function (x) { return id === 'seccion-' + x; }) || p[3].indexOf(id) >= 0) hit = p[0]; });
     // una sección que esta pantalla no conoce va a la última pestaña, donde se muestra
     if (!hit && id.indexOf('seccion-') === 0 && S.secciones.some(function (s) { return 'seccion-' + s.id === id; })) hit = PESTANAS[PESTANAS.length - 1][0];
@@ -3170,6 +3197,15 @@ ${trabajandoJs}
     box.appendChild(el('p', { class: 'muted', text: T('pantalla.oficinaAyuda') }));
     return box;
   }
+  // lo asignado en vivo: si está prendido (sin declarar vale on) y cada cuántos minutos lo lee cada máquina
+  function editorAsignados(s, d, pr) {
+    var a = d.assigned || {};
+    var box = el('div', { class: 'pila' },
+      selector(T('pantalla.asignadosEnVivo'), a.live, [['', T('pantalla.asignadosSinDeclarar')], ['on', T('pantalla.asignadosOn')], ['off', T('pantalla.asignadosOff')]], function (v) { hoja(d, 'assigned', 'live', v); }, 'assigned.live', pr),
+      campo(T('pantalla.asignadosCada'), a.every_minutes, function (v) { hoja(d, 'assigned', 'every_minutes', v === '' ? '' : numOTexto(v)); }, 'assigned.every_minutes', pr, { inputmode: 'numeric' }));
+    box.appendChild(el('p', { class: 'muted', text: T('pantalla.asignadosAyuda') }));
+    return box;
+  }
   // las tres claves de lo que la máquina limpia sola: un campo por clave; vacío saca la clave y vale el de fábrica. Los
   // rangos los valida el mismo lector de la máquina al revisar
   function editorMantenimiento(s, d, pr) {
@@ -3179,6 +3215,16 @@ ${trabajandoJs}
       campo(T('pantalla.mantenimientoDias'), m.temp_days, function (v) { hoja(d, 'maintenance', 'temp_days', v === '' ? '' : numOTexto(v)); }, 'maintenance.temp_days', pr, { inputmode: 'numeric' }),
       campo(T('pantalla.mantenimientoDisco'), m.disk_warn_percent, function (v) { hoja(d, 'maintenance', 'disk_warn_percent', v === '' ? '' : numOTexto(v)); }, 'maintenance.disk_warn_percent', pr, { inputmode: 'numeric' }));
     box.appendChild(el('p', { class: 'muted', text: T('pantalla.mantenimientoAyuda') }));
+    return box;
+  }
+  // el corte de la sesión en los puntos de control: «sin declarar» saca la clave y vale off, el de fábrica; el comentario
+  // vivo de la ejecución: «sin declarar» vale on, el de fábrica
+  function editorPipeline(s, d, pr) {
+    var p = d.pipeline || {};
+    var box = el('div', { class: 'pila' },
+      selector(T('pantalla.pipelineCorte'), p.cut_session, [['', T('pantalla.pipelineCorteSinDeclarar')], ['off', T('pantalla.pipelineCorteOff')], ['on', T('pantalla.pipelineCorteOn')]], function (v) { hoja(d, 'pipeline', 'cut_session', v); }, 'pipeline.cut_session', pr),
+      selector(T('pantalla.pipelineComentario'), p.status_comment, [['', T('pantalla.pipelineComentarioSinDeclarar')], ['on', T('pantalla.pipelineComentarioOn')], ['off', T('pantalla.pipelineComentarioOff')]], function (v) { hoja(d, 'pipeline', 'status_comment', v); }, 'pipeline.status_comment', pr));
+    box.appendChild(el('p', { class: 'muted', text: T('pantalla.pipelineAyuda') }));
     return box;
   }
   function editorAdo(s, d, pr) {
@@ -4417,7 +4463,7 @@ ${trabajandoJs}
       el('p', { class: 'sub-d', text: T('pantalla.tecIdiomaVacio') })));
     return box;
   }
-  var EDITORES = { pedidos: editorPedidos, tecnologia: editorTecnologia, fichas: editorFichas, organizacion: editorOrganizacion, espera: editorEspera, contexto: editorContexto, revisionSemanal: editorRevisionSemanal, paseAdversarial: editorPaseAdversarial, revisionDelPlan: editorRevisionDelPlan, conQueRevisa: editorConQueRevisa, cobertura: editorCobertura, revision: editorRevision, estimaciones: editorEstimaciones, respuesta: editorRespuesta, integraciones: editorIntegraciones, aprobaciones: editorAprobaciones, direccionSitio: editorDireccionSitio, pruebaAMano: editorPruebaAMano, interruptores: editorInterruptores, coordinacion: editorCoordinacion, caminoCorto: editorCaminoCorto, oficina: editorOficina, mantenimiento: editorMantenimiento, frenoProduccion: editorFrenoProduccion, ado: editorAdo, actualizacion: editorActualizacion, instalacion: editorInstalacion, hilos: editorHilos, aplicar: editorAplicar, aldia: editorActualizacionSitio, suites: editorSuites, modelos: editorModelos, paquetes: editorPaquetes, repos: editorRepos, responsables: editorResponsables, despliegues: editorDespliegues, canal: editorCanal, personas: editorPersonas, sitio: editorSitio, umbrales: editorUmbrales, paridad: editorParidad };
+  var EDITORES = { pedidos: editorPedidos, tecnologia: editorTecnologia, fichas: editorFichas, organizacion: editorOrganizacion, espera: editorEspera, contexto: editorContexto, revisionSemanal: editorRevisionSemanal, paseAdversarial: editorPaseAdversarial, revisionDelPlan: editorRevisionDelPlan, conQueRevisa: editorConQueRevisa, cobertura: editorCobertura, revision: editorRevision, estimaciones: editorEstimaciones, respuesta: editorRespuesta, integraciones: editorIntegraciones, aprobaciones: editorAprobaciones, direccionSitio: editorDireccionSitio, pruebaAMano: editorPruebaAMano, interruptores: editorInterruptores, coordinacion: editorCoordinacion, caminoCorto: editorCaminoCorto, oficina: editorOficina, asignados: editorAsignados, mantenimiento: editorMantenimiento, pipeline: editorPipeline, frenoProduccion: editorFrenoProduccion, ado: editorAdo, actualizacion: editorActualizacion, instalacion: editorInstalacion, hilos: editorHilos, aplicar: editorAplicar, aldia: editorActualizacionSitio, suites: editorSuites, modelos: editorModelos, paquetes: editorPaquetes, repos: editorRepos, responsables: editorResponsables, despliegues: editorDespliegues, canal: editorCanal, personas: editorPersonas, sitio: editorSitio, umbrales: editorUmbrales, paridad: editorParidad };
 
   // los editores de suites y modelos arman objetos vacíos para tener dónde escribir: no se mandan. Una clave vacía en el
   // archivo pediría al perfil una versión más nueva sin cambiar nada
@@ -4977,7 +5023,7 @@ ${trabajandoJs}
       secs.forEach(function (s) { pila.appendChild(seccion(s)); });
       panel.appendChild(pila);
       if (p[0] === 'repos' && ex.reposDeProducto) panel.appendChild(bloqueRepos(ex.reposDeProducto));
-      if (p[0] === 'personas') panel.appendChild(bloqueBuzon());
+      if (p[0] === 'credenciales') panel.appendChild(bloqueBuzon());
       var mirar = p[3].filter(function (t) { return tablas[t]; });
       if (mirar.length) {
         panel.appendChild(el('h3', { class: 'block' }, el('span', { text: T('pantalla.paraMirar2') }), el('span', { class: 'aside', text: T('pantalla.noSeCambiaDesdeAca') })));
@@ -5047,7 +5093,7 @@ ${trabajandoJs}
 
 module.exports = {
   extrasDeAprobaciones, nombreDeMaquina,
-  SECCIONES, seccionPorId, loadReader, PLATFORM_SINCE, lectorSabe, formatJson, remoteOf, TEAM_REPOS_SINCE, MERGE_SUITES_SINCE, MODELS_SINCE, MODEL_LEVELS_SINCE, CODEX_REVIEWERS_SINCE, MODEL_PROVIDERS_SINCE, NIGHTLY_ACCESS_SINCE, ESTIMATES_SINCE, CONTEXT_NOTICE_SINCE, DEEP_REVIEW_SINCE, REVIEW_RUNNER_SINCE, PLAN_REVIEW_SINCE, DEEP_REVIEW_MATRIX_SINCE, REVIEW_SEVERITY_SINCE, WEEKLY_REVIEW_SINCE, STORY_INDEX_SINCE, WAIT_NOTICE_SINCE, COVERAGE_SINCE, REVIEW_SINCE, STACK_SINCE, RESPONSE_SINCE, APPROVALS_SINCE, QA_SINCE, GUARD_SINCE, COORDINATION_SINCE, SWITCHES_SINCE, SITE_SINCE, SESSION_NAMES_SINCE, OFFICE_SINCE, SHORT_PATH_SINCE, SIGNATURE_LIST_SINCE, LOCAL_COMMIT_SINCE, WAIT_NOTICE_ENABLED_SINCE, WAIT_NOTICE_OWNER_SINCE, WAIT_NOTICE_PEER_SINCE, DELEGATED_LIST_SINCE, OWNER_ONLY_SINCE, LEVELS_SINCE, TIME_TRACKING_SINCE, NOTIFY_SINCE, timeTrackingLayer, PACK_BLOCKS_SINCE, packBlocksLayer, capaQueSube, clavesQuePidenVersion, pedidasDelPerfil, direccionDelSitio, leerPerfil, estadoDelPerfil, origenDe, nombresDeLaLista, diferenciaDeJson, cambiaHoras, cambiaAvisos, cambiaLaCapa, rutasDeHoras, versionQuePide, versionAtLeast, profileGateProblem, packsListGateProblem, teamProfileGateProblem,
+  SECCIONES, seccionPorId, loadReader, PLATFORM_SINCE, lectorSabe, formatJson, remoteOf, TEAM_REPOS_SINCE, MERGE_SUITES_SINCE, MODELS_SINCE, MODEL_LEVELS_SINCE, CODEX_REVIEWERS_SINCE, MODEL_PROVIDERS_SINCE, NIGHTLY_ACCESS_SINCE, PIPELINE_SINCE, ESTIMATES_SINCE, CONTEXT_NOTICE_SINCE, DEEP_REVIEW_SINCE, REVIEW_RUNNER_SINCE, PLAN_REVIEW_SINCE, DEEP_REVIEW_MATRIX_SINCE, REVIEW_SEVERITY_SINCE, WEEKLY_REVIEW_SINCE, STORY_INDEX_SINCE, WORK_MODES_SINCE, WAIT_NOTICE_SINCE, COVERAGE_SINCE, REVIEW_SINCE, STACK_SINCE, RESPONSE_SINCE, APPROVALS_SINCE, QA_SINCE, GUARD_SINCE, COORDINATION_SINCE, SWITCHES_SINCE, SITE_SINCE, SESSION_NAMES_SINCE, OFFICE_SINCE, SHORT_PATH_SINCE, ASSIGNED_SINCE, SIGNATURE_LIST_SINCE, LOCAL_COMMIT_SINCE, WAIT_NOTICE_ENABLED_SINCE, WAIT_NOTICE_OWNER_SINCE, WAIT_NOTICE_PEER_SINCE, DELEGATED_LIST_SINCE, OWNER_ONLY_SINCE, LEVELS_SINCE, TIME_TRACKING_SINCE, NOTIFY_SINCE, timeTrackingLayer, PACK_BLOCKS_SINCE, packBlocksLayer, capaQueSube, clavesQuePidenVersion, pedidasDelPerfil, direccionDelSitio, leerPerfil, estadoDelPerfil, origenDe, nombresDeLaLista, diferenciaDeJson, cambiaHoras, cambiaAvisos, cambiaLaCapa, rutasDeHoras, versionQuePide, versionAtLeast, profileGateProblem, packsListGateProblem, teamProfileGateProblem,
   problemasDeSeccion, problemasDelTope, sinPipelinePorRegla, queHacePorRegla, hojasAjenas, modelosDeHoy, motivoDeHoy, estimacionesDeHoy, modelosEnNiveles, equivalenciasDe, proveedoresDe,
   thresholdsParse, aplicarSeccion, revisar, versionesDeMaquinas, momentoEnElTexto, paridadPorProducto, ramaDePropuesta, tituloDePropuesta, cuerpoDePropuesta, pantalla, diferencia, reaplicar, versionDeTexto,
   SIN_NOTICIAS_DIAS, CLAVES_DEL_REPO, lectorDeClave, reemplazarBloque, revisarClaveDelRepo, idDeRepo, urlDeRepo,

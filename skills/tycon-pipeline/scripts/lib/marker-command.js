@@ -227,8 +227,22 @@ function tramos(cmd, shell) {
 const PIPELINE_LEE = new Set(['risk-class', 'followups-status']);
 const PIPELINE_LISTA = new Set(['advisors', 'check-count', 'smart-reloop', 'deep-review-gate', 'mech-check', 'risk-class', 'model-hint']);
 const BIBLIOTECA_DE_FIRMA = ['harness', 'sign'].join('-');
-const LEEN_LO_QUE_NOMBRAN = new Set(['grep', 'echo', 'cat', 'head', 'tail', 'wc', 'ls']);
-const GIT_QUE_SOLO_LEE = new Set(['log', 'show', 'diff', 'status']);
+// Los programas que, con la biblioteca entre sus argumentos, sólo la leen o la muestran: ninguno corre otro programa ni
+// escribe un archivo con lo que lee (por eso no están `cp`, `tee`, `uniq`, `xxd`, `sort`, `awk`, `printf` ni `less`)
+const NO_LA_CORREN = new Set(['grep', 'egrep', 'fgrep', 'rg', 'cat', 'head', 'tail', 'wc', 'ls', 'echo', 'cd', 'pwd', 'true',
+  'diff', 'cmp', 'stat', 'file', 'nl', 'cut', 'tr', 'od', 'shasum', 'sha256sum', 'md5', 'md5sum', 'test', '[']);
+// `git` con estos subcomandos lee, o guarda en el repo lo que ya está escrito (`add`, `commit`, `restore`, `rm`). Sin `mv`
+// (una copia con otro nombre) y sin `-c` delante (una opción de configuración puede correr un programa)
+const GIT_NO_LA_CORRE = new Set(['log', 'show', 'diff', 'status', 'grep', 'blame', 'ls-files', 'add', 'commit', 'restore', 'rm']);
+// Las opciones que nombran la biblioteca como un filtro de archivos, no como un programa ni como un archivo de salida
+const FILTRO_DE_ARCHIVOS = /^--(include|exclude|glob|iglob)=/;
+// El nombre de la biblioteca como lo toma quien la corre: la ruta o el `require` de `harness-sign`, con `.js` o sin, en
+// cualquier caja (un disco que no distingue mayúsculas). `harness-sign.test.js` y `harness-signatures` son otra cosa.
+const NOMBRA_LA_FIRMA = new RegExp(`${BIBLIOTECA_DE_FIRMA}(\\.js)?(?![\\w.-])`, 'i');
+const nombraLaFirma = (s) => NOMBRA_LA_FIRMA.test(String(s));
+const ASIGNACION = /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/;
+// Las redirecciones que tiran la salida o juntan las dos: no escriben un archivo ni leen uno
+const REDIRECCION_INOCUA = /(^|\s)(?:[12]?>\/dev\/null|[12]?>&[12])(?=$|[\s|;&)])/g;
 
 function esElGuionInstalado(ruta, guion) {
   const fs = require('fs');
@@ -243,12 +257,35 @@ const esElPipelineInstalado = (ruta) => esElGuionInstalado(ruta, 'pipeline.js');
 // `sed -n '<desde>,<hasta>p'`: muestra renglones. Cualquier otro guion de sed puede escribir (`w`) o correr (`e`)
 const SED_QUE_MUESTRA = /^\d+(,\d+)?p$/;
 
-function tramoQueLeeLaFirma(w) {
-  if (!w.length) return false;
-  if (w.some((p) => p.startsWith('-') && (p.includes(BIBLIOTECA_DE_FIRMA) || p === '--output' || p.startsWith('--output=')))) return false;
-  if (LEEN_LO_QUE_NOMBRAN.has(w[0])) return true;
-  if (w[0] === 'sed') return w[1] === '-n' && SED_QUE_MUESTRA.test(w[2] || '') && w.slice(3).every((p) => !p.startsWith('-'));
-  if (w[0] === 'git') return GIT_QUE_SOLO_LEE.has(w[1]);
+/**
+ * ¿Un tramo de un comando que nombra la biblioteca la deja sin correr? Sólo con un
+ * programa de la lista, escrito como nombre suelto (`./cat` es un guion propio), sin asignaciones delante (una variable
+ * del entorno puede hacer que `git` corra un programa), sin otra redirección que las inocuas y sin una opción que
+ * nombre la biblioteca, salvo como filtro de archivos.
+ */
+function tramoQueNoLaCorre(tr) {
+  const p = tr.palabras;
+  if (!p.length) return true;
+  if (!p[0].literal || ASIGNACION.test(p[0].texto)) return false;
+  const w = p.map((x) => x.texto);
+  if (w.some((x) => /[<>]/.test(x))) return false;
+  if (w.some((x) => x.startsWith('-') && !FILTRO_DE_ARCHIVOS.test(x) && (x.includes(BIBLIOTECA_DE_FIRMA) || x === '--output' || x.startsWith('--output=')))) return false;
+  if (NO_LA_CORREN.has(w[0])) return !(w[0] === 'rg' && w.some((x) => /^--pre(-glob)?(=|$)/.test(x)));
+  if (w[0] === 'sed') return w[1] === '-n' && SED_QUE_MUESTRA.test(w[2] || '') && w.slice(3).every((x) => !x.startsWith('-'));
+  if (w[0] === 'git') {
+    let k = 1;
+    while (w[k] === '--no-pager' || (w[k] === '-C' && k + 1 < w.length)) k += w[k] === '-C' ? 2 : 1;
+    if (!GIT_NO_LA_CORRE.has(w[k])) return false;
+    // `git grep -O` (también junta con otras cortas, y `--op…`, porque git acepta la opción abreviada) abre un programa
+    return !(w[k] === 'grep' && w.some((x) => /^-[^-]*O|^--op/.test(x)));
+  }
+  // `node --check` mira la sintaxis sin correr nada; con cualquier otra opción, no
+  if (w[0] === 'node' && w[1] === '--check') return w.slice(2).every((x) => !x.startsWith('-'));
+  return tramoDeUnGuionQueLaNombra(w);
+}
+
+/** Los guiones instalados del arnés que reciben la biblioteca como dato: la anotan o la listan, no la corren. */
+function tramoDeUnGuionQueLaNombra(w) {
   // la exención de la comparación con main nombra la biblioteca como candidato: la anota en su constancia, no la corre
   if (w[0] === 'node' && w[1] && w[2] === 'compare-waiver' && esElGuionInstalado(w[1], 'marker.js')) {
     return w.every((p, k) => !p.includes(BIBLIOTECA_DE_FIRMA) || w[k - 1] === '--command');
@@ -257,39 +294,47 @@ function tramoQueLeeLaFirma(w) {
   return w.every((p, k) => !p.includes(BIBLIOTECA_DE_FIRMA) || w[k - 1] === '--files');
 }
 
+// Un heredoc cuyo delimitador el lector no parte como el shell (`<<\EOF`, `<<$'EOF'`), o un `<<` dentro de `${…}`, que
+// el shell no abre: el lector se tragaría los renglones que siguen como si fueran el cuerpo
+const HEREDOC_QUE_NO_SE_LEE = /<<-?[ \t]*[^\s'"<>;&|()]*[\\$]|\$\{[^}]*<</;
+
 /**
- * Qué hace con la biblioteca de firma un comando que la nombra: `'lee'`, `'corre'` (cualquier forma que no sea leer) o
- * `'ilegible'`. Va carácter por carácter y sin expresiones: lo que no está en la lista de lo que sólo lee no se analiza.
- * Cada tramo, separado por `|`, `;` o `&&`, tiene que leer; un `2>/dev/null` suelto no cuenta (tira los errores, no
- * escribe ni corre nada). Un `&` solo (mandar al fondo) o cualquier otra redirección sigue fuera de la forma.
+ * Lo que dice un comando de la biblioteca: `{ ilegible }`, o `{ nombra, todoLee }`. `nombra`: alguna palabra, heredoc o
+ * sustitución la nombra. `todoLee`: cada tramo, también los de adentro de cada `$(…)`, `<(…)` y comillas invertidas, es
+ * de los que no la corren.
+ */
+function lectura(texto, profundidad) {
+  if (profundidad > 4 || texto.includes('\r') || /\|\s*$/.test(texto) || HEREDOC_QUE_NO_SE_LEE.test(texto)) return { ilegible: true };
+  let t;
+  try { t = tramos(texto, 'bash'); } catch { return { ilegible: true }; }
+  if (t.abierta) return { ilegible: true };
+  let nombra = t.tramos.some((tr) => tr.palabras.some((p) => nombraLaFirma(p.texto)) || tr.heredocs.some(nombraLaFirma));
+  let todoLee = t.tramos.every(tramoQueNoLaCorre);
+  for (const sub of t.subs) {
+    const adentro = lectura(sub, profundidad + 1);
+    if (adentro.ilegible) return adentro;
+    nombra = nombra || adentro.nombra || nombraLaFirma(sub);
+    todoLee = todoLee && adentro.todoLee;
+  }
+  return { nombra, todoLee };
+}
+
+/**
+ * Qué hace con la biblioteca de firma un comando que la nombra: `'lee'`, `'corre'` o `'ilegible'`. ESC-C3 frena sólo
+ * cuando el comando puede correr la firma: leerla, buscarla, mostrarla, mirarla o guardarla en git, correr sus pruebas y
+ * encadenar esas lecturas (con `cd`, `;`, `&&`, `|` o `&`) pasa.
+ *
+ * Se lee como lo lee el shell (`tramos`, con comillas, heredocs y sustituciones). Si el comando nombra la biblioteca,
+ * TODOS sus tramos tienen que ser de los que no la corren (`tramoQueNoLaCorre`), no sólo el que la nombra: otro tramo
+ * del mismo comando la alcanza por `$_`, una variable, una función o un alias con el nombre de un lector, `exec`, el
+ * entorno, un grupo `( … ) |`, una configuración de git o un gancho escritos ahí mismo. Lo dudoso es `'ilegible'`, y el
+ * freno lo frena. Lo que sigue sin ver: el nombre armado por partes, un comodín, una copia o una configuración de git
+ * hechas en otro comando; para eso la firma mira además quién la lanzó y no firma si viene de la herramienta.
  */
 function leerFirma(cmd) {
-  const lista = [[]];
-  let palabra = null;
-  let comilla = null;
-  let fueraDeLaForma = false;
-  const cerrar = () => { if (palabra !== null) lista[lista.length - 1].push(palabra); palabra = null; };
-  const texto = String(cmd).replace(/(^|\s)2>\/dev\/null(?=$|[\s|;&])/g, '$1');
-  for (let i = 0; i < texto.length; i++) {
-    const c = texto[i];
-    if (c === '\r') return 'ilegible';
-    const permitido = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || '_./:,@%+-'.includes(c);
-    if (comilla) {
-      if (c === comilla) comilla = null;
-      else if (permitido || c === ' ' || c === '|' || c === "'" || c === '"') palabra += c;
-      else fueraDeLaForma = true;
-    } else if (c === "'" || c === '"') {
-      comilla = c;
-      if (palabra === null) palabra = '';
-    } else if (c === ' ' || c === '\t') cerrar();
-    else if (c === '|' || c === ';') { cerrar(); lista.push([]); }
-    else if (c === '&' && texto[i + 1] === '&') { cerrar(); lista.push([]); i++; }
-    else if (permitido) palabra = (palabra || '') + c;
-    else fueraDeLaForma = true;
-  }
-  if (comilla) return 'ilegible';
-  cerrar();
-  return !fueraDeLaForma && lista.every(tramoQueLeeLaFirma) ? 'lee' : 'corre';
+  const l = lectura(String(cmd).replace(REDIRECCION_INOCUA, '$1'), 0);
+  if (l.ilegible) return 'ilegible';
+  return !l.nombra || l.todoLee ? 'lee' : 'corre';
 }
 
 const base = (t) => t.replace(/\{[^}]*\}/g, '').split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');

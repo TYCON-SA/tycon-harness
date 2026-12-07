@@ -367,3 +367,35 @@ test('Findings_OutsideFix_DeletionCountsBothNeighbours @story-8.322 @ac-19', (t)
   assert.strictEqual(fixScope.estaFuera(h(2), cambioYBorrado), false, 'abajo de un cambio que borró: donde estaba la guarda');
   assert.strictEqual(fixScope.estaFuera(h(3), cambioYBorrado), true);
 });
+
+// 🔴 Falla con: abrir sin revisores un arreglo que toca la lista de riesgo alto (una migración, una ruta de pagos), lo
+// pida una persona o la coordinadora: la misma lista que frena la delegación cierra el carril para todos.
+test('CiRedLane_HighRiskList_NeverOpens (T1) @story-9.2 @ac-1', (t) => {
+  const m = mundo(t);
+  escribir(m.repo, 'db/migrations/0042_x.sql', 'ALTER TABLE t ADD c int;\n');
+  escribir(m.repo, 'src/payment/Cobro.cs', '// x\n');
+  escribir(m.repo, 'drizzle/0001_x.sql', '-- x\n');
+  const casos = [['db/migrations/0042_x.sql', 'porton-instalador-migracion'], ['src/payment/Cobro.cs', 'rutas-sensibles'], ['drizzle/0001_x.sql', 'porton-instalador-migracion']];
+  for (const [rel, regla] of casos) {
+    const r = abrir(m, { allowedFiles: [path.join(m.repo, 'plugin.json'), path.join(m.repo, rel)] });
+    assert.ok(r.problema && !r.ciRojo, `${rel} abrió el carril sin revisores`);
+    assert.strictEqual(r.regla, regla, rel);
+    assert.ok(r.problema.includes(rel), r.problema);
+    assert.match(r.problema, /esto no va por el arreglo de la CI: abrilo como camino corto común, que pide revisores y pase/);
+  }
+  // una medida que falla no es un verde: sin saber si toca riesgo alto, tampoco abre
+  const enDuda = abrir(m, { riesgo: () => ({ value: true, rule: 'no-pude-saber', file: null, reason: 'no pude saber: x' }) });
+  assert.strictEqual(enDuda.regla, 'no-pude-saber');
+  assert.match(enDuda.problema, /no pude saber si la lista toca riesgo alto/);
+  const roto = abrir(m, { riesgo: () => { throw new Error('se rompió'); } });
+  assert.strictEqual(roto.regla, 'no-pude-saber');
+  // sin riesgo alto abre como hoy
+  assert.ok(abrir(m).ciRojo);
+  // por la terminal, con el pedido de una persona: no llega al cuadro ni deja el carril abierto
+  const cli = spawnSync(process.execPath, [MARKER, 'adhoc', 'set', '--ci-red', '6910', '--check', 'Manifest check', '--reason', 'arregla la migración del pedido', '--data', 'sin-cambio', '--file', 'db/migrations/0042_x.sql'],
+    { cwd: m.repo, encoding: 'utf8', env: { ...process.env, HOME: m.home, USERPROFILE: m.home, CLAUDE_CODE_SESSION_ID: 's1' } });
+  assert.notStrictEqual(cli.status, 0, cli.stderr);
+  assert.match(cli.stderr, /regla: porton-instalador-migracion/, cli.stderr);
+  assert.doesNotMatch(cli.stderr, /la persona no lo aprobó/, 'llegó al cuadro: una persona lo habría abierto sin revisores');
+  assert.ok(!fs.existsSync(path.join(m.state, 'adhoc', 's1.json')), 'quedó el carril abierto');
+});

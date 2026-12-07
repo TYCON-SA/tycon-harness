@@ -80,6 +80,8 @@ Each rule has a stable rule ID (quoted in the block message).
 | **GIT-C5** | Merging while skipping the queue and main's CI, or loosening the branch policies: `gh pr merge … --admin`; a `gh api` call that writes a merge (`pulls/<n>/merge`, `merges`, `mergePullRequest`, `mergeBranch`), moves a branch (`git/refs/heads/<rama>` with PATCH, `updateRef`), a rule (`rulesets`) or a branch's protection; `az repos pr update\|create --bypass-policy` set to true; `az repos policy … create\|update\|delete` (creating a policy with its type —approvers, build, merge strategy, file size, letter case, reviewers, comments, linked work items— or a new GitHub ruleset hardens the branch and does not ask for a signature; changing or deleting a ruleset asks for one, with a box that says it replaces it entirely or deletes it, and what the command sends); `az devops security permission update` with bits 128, 32768, 2048 or 8192; `az rest` or `az devops invoke` writing to pull requests, policies or permissions. `scripts/lib/ci-bypass.js` reads it | The agent's account may be an administrator: without this brake, the CI and the checks' record stop being the second key. It asks for the `merge-bypass` signature (`escape:merge-bypass`, level 3) in the window or, without a window, with a click or an «aprobado» ("approved"): it is valid for that command, once, and never by delegation (in Codex, through the terminal). What the reader does not fully understand stops without a window: hidden (`bash -c`, `eval`, `$(…)`, a variable, `xargs`, `find -exec`, a body that cannot be read), launched by a program that is not a known wrapper (`arch`, `flock`, `sudo -E`), or with a word the shell builds where the form may go; if the reader does not load, it stops. Reading and the normal path (`gh pr merge <n> --merge`) pass. A direct push to main of the public harness is stopped by the publishing brake, with no way out for the agent |
 | **GIT-C6** | `git reset --hard`, `git stash` (also `push`, `save`, `-u`), `git stash clear` and `git stash drop` without saying which one, when the working copy has uncommitted changes or the stack has something. A clean working copy, an empty stack and `git stash push -- <archivos>`, which hides only what it names, pass | Deletes or hides uncommitted work that may belong to another session or to the person; the `stash` stack is shared by all the repo's working copies |
 | **GIT-C7** | Queuing or merging a GitHub pull request from someone outside the team (its author is not in the profile's `pull_requests.team_authors`): the pull request merge through its command, `enqueuePullRequest`, `enablePullRequestAutoMerge`, `mergePullRequest`, `pulls/<n>/merge`. It asks for the owner's signature; if it does not know whose pull request it is (no network, a built-up number, a broken profile), it stops | Code from someone outside would get into main without the owner seeing it |
+| **GIT-C8** | Changing where `origin` points. The form written alone and in plain sight, `git remote set-url origin <url>` with an address the shell does not interpret, asks for the owner's signature: the box shows the address and it is valid for that command. Any other form (through `git config`, with a variable, with another command next to it) is still stopped by the console write guard, which says how to write it | The checks that compare against main trust `origin`: pointed elsewhere, they stop testing what is on the main branch |
+| **GIT-C9** | Changing git's global configuration. The form written alone and in plain sight, `git config --global <key> <value>` (also `--unset`, `--add` or `git config set --global`), asks for the owner's signature: the box shows the change and it is valid for that command, never by delegation. Written any other way (with a variable, a substitution or another command next to it) it stops and says how to write it. Reading (`--get`, `--list`) and a repo's own configuration (without `--global`) pass. Read by `skills/tycon-pipeline/scripts/lib/save-brake.js` (`configGlobal`) | The person's email, name, keys and aliases apply to all their repos: a commit with another email that reaches a public repo cannot be erased |
 | **SUP-C1** | `curl ... \| bash` / `wget ... \| sh` | Runs remote code without an audit — supply chain attack |
 | **SUP-C2** | `eval $(curl ...)` | Worse variant: runs in the current shell |
 | **BMAD-C1** | The BMAD 6 cleanup (`migrate_v6.py --clean`, also abbreviated: `--cl`, `--clea`…) in a repo with our stories (`.tycon/` or a story with its header), or in one that cannot be known (the root in a variable, a `cd` that cannot be read, the call inside `bash -c`). The report without `--clean` and the cleanup in another repo pass. Read by `scripts/lib/bmad-guard.js` | It deletes `_bmad/bmm/config.yaml`: `tycon-create-story` stops seeing the stories and numbers again from the start. The harness sets up each repo with no cleanup and no migration |
@@ -520,6 +522,27 @@ run.
 
 Limit: if the three pieces are deleted, the session does not see it. The CI gate sees it, since it asks for the story's
 authorship record before merging.
+
+## Why did it block me? Would it block me?
+
+Every brake says how to go on: its message carries a `Cómo seguir: …` line with the command, the file or whom to ask.
+The controls bench requires it: a case that blocks without saying how to go on is red. The older brakes that still do
+not say it are listed in `scripts/controls-bench/cases/way-forward-debt.json`, a list that can only shrink.
+
+To understand a brake afterwards, or before running something, without changing anything:
+
+```bash
+node ~/.tycon/harness/scripts/tools/why-blocked.js recent              # this session's last brakes, in plain words
+node ~/.tycon/harness/scripts/tools/why-blocked.js check -- git push --force origin main   # would it block me?
+```
+
+`recent` reads the session's thread and shows, per brake, the time, the command, the rule with its reason (from the
+table above), what it said and how to go on. `check` hands the command to the brakes that only decide, in an empty
+home, and says which one would block and how to go on. It does not run the command, does not sign or spend a
+signature, and does not see the session's signatures or running pipeline: when run for real the answer may change.
+Hooks that do more than decide (memory on commit, the closing controls) and the production brake are not previewed:
+they say their part when they run. Trying other shapes of the command until one passes is dodging the brake: the way
+forward is the one its message gives.
 
 ## Block log
 

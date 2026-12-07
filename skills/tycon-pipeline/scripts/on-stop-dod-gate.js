@@ -592,7 +592,8 @@ function main() {
     : '';
   blockStop(
     `⛔ DoD todavía rojo (iter ${marker.iter}/${CAP}). NO cierres — arreglá y re-corré:\n` +
-    gate.failures.map((f) => `  - ${f}`).join('\n') + pista,
+    gate.failures.map((f) => `  - ${f}`).join('\n') + pista
+    + '\nCómo seguir: arreglá lo que sigue en rojo y volvé a correr el control antes de cerrar.',
   );
 }
 

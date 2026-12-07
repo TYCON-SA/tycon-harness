@@ -1238,6 +1238,7 @@ function cmdCompleteStep(nRaw, flags) {
   // marcador del esquema viejo el paso se cierra con su número (el 8): también toma la foto.
   if (STEPS_LIB.closesStep(marker, ids, 'prepare-commit')) {
     delete marker.prepareCommitHuellas;
+    delete marker.riskScore;
     const so = require('./save-ok.js');
     let foto;
     try {
@@ -1258,6 +1259,23 @@ function cmdCompleteStep(nRaw, flags) {
       process.exit(2);
     }
     marker.prepareCommitHuellas = foto.huellas;
+    // El puntaje de riesgo del cambio (lib/risk-score.js, T-566), del mismo código que la foto: lo muestran la ventana del
+    // pedido y Ejecuciones. Es un aviso: si no se puede calcular queda «no medido» con su motivo y el paso cierra igual.
+    marker.riskScore = (() => {
+      try {
+        const repos = so.reposDeLaCorrida({ marker, hermanos: hermanosDeLaCorrida(marker) });
+        let findings = null;
+        try {
+          const story = marker.storyPath ? path.resolve(marker.storyPath) : undefined;
+          const rd = require('./run-dir.js').resolveRunDir(path.resolve(marker.repoPath || process.cwd()), String(marker.storyId), false, story);
+          if (rd) findings = JSON.parse(fs.readFileSync(path.join(rd, 'findings.json'), 'utf8'));
+        } catch (_e) { findings = null; }
+        return require('./risk-score.js').puntaje({ repos, findings });
+      } catch (e) {
+        return { estado: 'no_medido', motivo: `no pude calcularlo (${String((e && e.message) || e).slice(0, 200)})` };
+      }
+    })();
+    if (marker.riskScore && marker.riskScore.linea) console.error(`Riesgo del cambio: ${marker.riskScore.linea}`);
   }
 
   // El marcador viejo guarda sus pasos principales como números; el nuevo, por nombre.
@@ -1314,6 +1332,8 @@ function decirRenglonDelPaso(marker, paso) {
     const l = require('./run-lines.js').stepLine({ marker, stateDir: STATE_DIR }, paso);
     if (l) process.stderr.write(`[paso] ${l}\n`);
   } catch (e) { process.stderr.write(`[paso] no pude armar el renglón del paso (${e.message})\n`); }
+  // el comentario vivo del pedido y la tarjeta (T-521): de fondo, nunca frena el paso
+  try { require('./status-comment-writer.js').launch({ marker }); } catch (_) { /* no frena */ }
 }
 
 module.exports = {

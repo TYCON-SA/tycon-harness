@@ -299,6 +299,14 @@ async function read(args, ctx) {
   return { ok: true, value: { id, estado: g.body.status.status, cerrado: cerradoPorTipo(g.body), warnings: [...d.warnings] } };
 }
 
-module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read };
+/** El comentario vivo de la ejecución en la tarea de la historia (T-539): status-comments.js. */
+async function statusComment(args, ctx) {
+  const p = preparar(args, ctx);
+  if (p.problem) return p.problem;
+  if (!idValido(args.id)) return no('rechazado', `el id de la tarea no es un id de ClickUp: ${JSON.stringify(args.id)}`);
+  return require('./status-comments.js').upsert(ctx, p.api, String(args.id).trim(), args);
+}
+
+module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read, 'work-item.status-comment': statusComment };
 // los ayudantes que reusa lo asignado (connector.js), fuera del mapa de operaciones
 for (const [k, v] of Object.entries({ preparar, tipoDeLista, cerradoPorTipo, idValido })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });

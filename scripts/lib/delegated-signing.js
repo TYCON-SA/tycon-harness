@@ -27,6 +27,8 @@ const NUNCA_DELEGABLES = new Map([
   ['designation-withdraw', 'nombrar o retirar a la coordinadora lo firma el dueño con su click en la pestaña de esa sesión: no se delega'],
   ['escape:merge-bypass', 'mergear salteando la cola y la CI de main es sólo del dueño: no se delega'],
   ['escape:external-pr', 'encolar o mergear un pedido de alguien de afuera del equipo es sólo del dueño: no se delega'],
+  ['escape:origin-change', 'cambiar a dónde apunta origin es sólo del dueño: no se delega'],
+  ['escape:global-git-config', 'cambiar la configuración global de git (el correo, el nombre o las llaves de la persona) es sólo del dueño: no se delega'],
   ['adhoc-lane:datos', 'dejar pasar un cambio de datos o de permisos sin historia es sólo del dueño: no se delega'],
   ['autonomy-resume', 'volver al modo autónomo lo decide el dueño con su click: no se delega'],
   ['review-skip', 'contestar «skip» a la pregunta del pase del código es sólo del dueño, en su pestaña o la de la coordinadora: no se delega'],

@@ -992,7 +992,7 @@ test('T33 Replicas_UnaEnCadaReceta — @story-8.171 @ac-15b', () => {
 });
 
 test('T35 RutasSinSesion_ListaFijada_RecetaConTrustProxy — @story-8.171 @ac-15c', () => {
-  assert.deepStrictEqual([...RUTAS_SIN_SESION].sort(), ['/healthz', '/health', '/livez', '/saliste', '/idioma', '/static/site.css', '/static/site.js', '/static/fonts/lato-400.woff2', '/static/fonts/lato-700.woff2', '/live/machine', '/live/enroll'].sort());
+  assert.deepStrictEqual([...RUTAS_SIN_SESION].sort(), ['/healthz', '/health', '/livez', '/saliste', '/idioma', '/static/site.css', '/static/site.js', '/static/fonts/lato-400.woff2', '/static/fonts/lato-700.woff2', '/live/machine', '/live/enroll', '/live/board'].sort());
   assert.ok(VARIABLES.includes('SITE_TRUST_PROXY'));
   const azure = fs.readFileSync(path.join(H.SITE, 'deploy', 'azure-container-apps.js'), 'utf8');
   assert.match(azure, /'--excluded-paths', RUTAS_SIN_SESION\.join\(','\)/, 'la receta excluye la lista entera');
@@ -1639,7 +1639,8 @@ test('T49 Sitio_GuardaYEntregaLaCharla_ConLaRegla — @story-8.171 @ac-27', asyn
   try {
     const { ma, mb } = await dosMaquinasConectadas(h);
     // el sitio anuncia en el ack que entiende la charla
-    assert.deepStrictEqual(ma.msgs.find((m) => m.type === 'ack').puede, ['charla']);
+    // (anuncia también `asignados`: lo asignado en vivo de cada máquina)
+    assert.ok(ma.msgs.find((m) => m.type === 'ack').puede.includes('charla'));
     const charla = { conCoordinadora: [{ de: 'Coordinadora', texto: 'mirá <script>alert(1)</script> esto', at: 1000, propio: false }, { de: null, texto: 'listo', at: 2000, propio: true }] };
     ma.ws.send(JSON.stringify({ type: 'charla', sesion: 'Sesion de A', datos: charla }));
     mb.ws.send(JSON.stringify({ type: 'charla', sesion: 'Sesion de B', datos: { conCoordinadora: [{ de: 'Coordinadora', texto: 'lo de B', at: 1, propio: false }] } }));

@@ -23,6 +23,10 @@ productos, y en cualquier máquina, sin lista de máquinas.
 - **La constancia la escribe el arnés, no el agente.** Queda en el registro común de firmas con vía `automatic`,
   firmante «arnés (firma de trámite)», quién la pidió, para qué sesión y qué se firmó. En la consola de la sesión queda un
   aviso de una línea. La carpeta del estado y el registro siguen protegidos: el agente no los escribe.
+- **Lo que la CI revisa con tu cuadro no sale solo.** Con la regla del cuadro en freno, una firma cuya constancia la CI
+  pide con tu cuadro (refirmar los controles tras traer main, un cambio de control, una exención) no la da el arnés ni la
+  coordinadora por delegación, aunque el perfil la liste: saldría sin cuadro y el pedido no entraría. Te llega su cuadro,
+  y con tu click la constancia del pedido que había salido sin él se reescribe en el mismo archivo.
 - **Las listas se cambian sólo en el perfil del equipo**, con un pedido a ese repo. Una organización que quiere devolverle
   una firma a la persona la saca de `approvals.delegated_signing` o la pone en `approvals.owner_only`.
 - **A una persona le quedan**: el cambio de controles (`control-change`), lo irreversible y producción (todo el nivel 3,
@@ -118,6 +122,8 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `emergency` | 3 · irreversible | dev y mantenimiento | la salida de emergencia: dejar pasar un comando que un freno para, con motivo y para ese comando solo | todavía no se pide |
 | `escape:merge-bypass` | 3 · irreversible | dev y mantenimiento | mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: un comando, nunca por delegación | `escape:merge-bypass` |
 | `escape:external-pr` | 3 · irreversible | dev y mantenimiento | encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación | `escape:external-pr` |
+| `escape:origin-change` | 3 · irreversible | dev y mantenimiento | cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación | `escape:origin-change` |
+| `escape:global-git-config` | 3 · irreversible | dev y mantenimiento | cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación | `escape:global-git-config` |
 <!-- fin: niveles -->
 
 `emergency` todavía no tiene una firma de hoy que la pida: se da con `harness.js sign emergency --reason "<por qué>"
@@ -148,7 +154,7 @@ delega nada.
 | `escape:TYCON_STATUS_GATE`, `escape:set-autonomous`, `escape:cerrar-la-ejecucion`, `escape:cerrar-como-deuda`, `escape:rojo-esperado-de-la-matriz` | el perfil las acepta, pero su comando corre sólo en la sesión que trabaja y la coordinadora no tiene cómo firmarlas desde su pestaña: hasta que tengan esa vía, las sigue aprobando una persona. Una ejecución perdida la cierra la coordinadora con `lost-run` |
 
 Quedan sólo del dueño, aunque un perfil las liste: `control-change` y todo el nivel 3 (`escape:TYCON_NEW_NAMES`,
-`emergency`, `escape:merge-bypass`, `escape:external-pr`, y las retiradas `escape:TYCON_SAFETY_OFF` y
+`emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change`, `escape:global-git-config`, y las retiradas `escape:TYCON_SAFETY_OFF` y
 `escape:TYCON_PROD_LINT`, que ya no apagan nada); `designation-set`,
 `designation-confirm` y `designation-withdraw`; `adhoc-lane:datos` y `adhoc-lane:sobre-cupo`; `escape:DOD_BYPASS`; `adversarial-skip` (con
 `escape:TYCON_NO_DEEP_REVIEW` y `escape:no-deep-review`); `atdd-skip`; `escape:TYCON_TEST_GATE`; `escape:story-skill-bypass`;
@@ -279,10 +285,11 @@ la conversación.
 **A distancia, igual.** Si la sesión tiene el control remoto encendido, el cuadro lo podés contestar desde claude.ai o
 desde el teléfono, en la sesión que firma o en la coordinadora: tu click firma el plan, también el de una historia
 delicada. Es el mismo cuadro con la misma prueba: la pregunta la arma el freno, el agente no puede contestarla, el click
-sirve una vez para ese plan y vence a los 30 minutos. Lo probado es el click desde el teléfono; desde claude.ai en un
-navegador no se midió. Tu «aprobado» escrito sobre esa pregunta también sigue valiendo.
+sirve una vez para ese plan y vence a los 30 minutos. Está probado el click desde el teléfono y, desde el 6/12/2026,
+también desde claude.ai en un navegador: el dueño firmó así el cuadro de un cambio de control y la constancia quedó
+escrita. Tu «aprobado» escrito sobre esa pregunta también sigue valiendo.
 Lo que hoy sólo se firma en la terminal (la emergencia) sigue ahí, con o sin control remoto. Las demás firmas de nivel 3
-(`control-change`, `escape:TYCON_NEW_NAMES`, `escape:merge-bypass` y `escape:external-pr`) se aprueban como en la
+(`control-change`, `escape:TYCON_NEW_NAMES`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change` y `escape:global-git-config`) se aprueban como en la
 máquina, así que también a distancia.
 
 El riesgo que se acepta: quien tenga tu cuenta de claude.ai o tu teléfono con la sesión abierta puede contestar el
@@ -321,7 +328,10 @@ Lo que tiene que cumplir esa aprobación:
   siendo la segunda llave: un pedido que cambia un control pide la constancia de `control-change`, y sin ella sale en
   rojo. Antes del cuadro, la sesión te muestra la salida de `run-base-controls.sh pending` y el diff de esas rutas; nada
   lo frena, es lo que se espera de ella. El cuadro dice qué cambia, por qué y el riesgo, con lo que escribió la sesión en
-  sus commits; cuántos archivos toca y de qué zonas va en el detalle.
+  sus commits; cuántos archivos toca y de qué zonas va en el detalle. En una máquina con el arnés instalado, la firma va
+  con el guion del instalado: si la sesión la pide con el de una copia, la ventana la niega antes de pedirte el click y
+  le da el mismo comando con la ruta del instalado. Así tu click no se gasta en un comando que otro freno no deja correr
+  (T-582).
 - **El cambio de controles se explica primero.** El cuadro de `control-change` dice, después de lo que se aprueba, qué
   cambia en el comportamiento del control (qué deja de frenar, qué empieza a frenar), por qué y el riesgo concreto de ese
   cambio. Lo escribe la sesión que hizo el cambio, en sus commits, con tres renglones: `Cambia-control: …`,
@@ -329,7 +339,11 @@ Lo que tiene que cumplir esa aprobación:
   si la explicación cambia, tu click ya no vale. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
   qué hace, por qué ni su riesgo») en vez de rellenar; si falta uno de los tres, dice «el cambio no lo dice». La sesión,
   cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Las demás firmas
-  mantienen el cuadro de arriba.
+  mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia (T-575). Con la regla
+  `declared_control_change` del inventario de controles en `block`, la CI deja en rojo el pedido que lo trae hasta que
+  llega tu firma, aunque el cambio no afloje nada que la revisión vea, y un pedido encolado antes no entra sin ella. Hoy
+  está en `shadow` hasta el 5/1/2027: la CI anota «habría frenado» y deja pasar. En el último mes, 197 de los 615
+  pedidos con ese renglón entraron sin constancia. Pasarla a frenar, o sacarla, lo decidís vos al vencer.
 - **Un click dado sobre el formato viejo no vale después de actualizar.** Si la pregunta cambió con el mismo código (el
   formato nuevo del arnés, o un texto alterado), la firma no se da, el renglón queda en la lista y la aprobación no se
   gasta: el motivo lo dice y hace falta un click nuevo.
@@ -366,8 +380,9 @@ La terminal también es la salida cuando el freno no puede decidir:
 - con el comando escondido detrás de otro (`cd … && <firma>`);
 - con la herramienta lanzada por otra herramienta o por su consola;
 - en una sesión sin pantalla (`-p`);
-- con una consola de fondo viva: se cierra, o se firma en la terminal. No frenan, salvo en Windows: el `owner-wait` de
-  la coordinadora, con la ruta completa de este mismo arnés y nada más en la línea, y el vigilante de sólo lectura de
+- con una consola de fondo viva: se cierra, o se firma en la terminal. No frenan, salvo en una PowerShell de Windows: el
+  `owner-wait` de la coordinadora, con el coordination.js de este mismo arnés (la ruta completa, con `~/`, o en Windows
+  con letra de unidad o `/c/…` desde la consola Bash de Git) y nada más en la línea, y el vigilante de sólo lectura de
   «Aprobar en nombre del dueño».
 
 ### En Codex
@@ -429,7 +444,9 @@ Esto no firma en Windows:
   `sign-file`) sí se firma con tu click o tu «aprobado»: corrido solo y en su forma exacta, es una firma de guion.
 
 Una consola de fondo viva frena, y también una PowerShell viva, porque no se puede leer qué corre. Se cierra, o se firma en
-la terminal.
+la terminal. El `owner-wait` y el vigilante de sólo lectura, corridos desde la consola Bash de Git, no frenan. El cuidador
+de pedidos (`pr-keeper.js run`) sí frena, porque encola y trae main a los pedidos: la negativa lo nombra por su número de
+proceso, y dice que el `owner-wait` no hace falta pararlo.
 
 **El freno ofrece sólo lo que anda en tu consola.** En Windows la firma por cuadro o por «aprobado» anda sólo desde la
 consola Bash de Git. Si el agente pidió la firma desde la consola PowerShell, el freno no le ofrece la ventana, el cuadro
@@ -437,7 +454,8 @@ ni el «aprobado»: le dice que la corra por la consola Bash de Git (si está) o
 ningún guion comprueba o un guion `.sh` van sólo por la terminal, también desde Bash de Git. La lista de firmas guarda con qué consola se pidió cada
 una, y `owner-next` le da a la coordinadora la terminal en lugar del cuadro cuando el cuadro no firmaría; lo mismo con una
 firma que no se da desde la pestaña de otra sesión. Los salteos con constancia (el del pase adversarial y el de «pruebas
-primero») son la excepción: la coordinadora muestra su cuadro, y con tu click la sesión que lo pidió repite el comando.
+primero») y cerrar una ejecución con un control en rojo son la excepción: la coordinadora muestra su cuadro, y con tu
+click la sesión que lo pidió repite el comando.
 
 **Un solo comando para las tres consolas.** La forma de la terminal es `node "<carpeta personal>/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js" …`,
 con comillas dobles, sin `~`, sin `cd` ni `&&`, y con `--terminal --for-session <sesión>` al final: se pega igual en
@@ -538,6 +556,8 @@ vuelve a pedir la firma del dueño.
 | `escape:cambiar-el-estado` | cambiar a mano el estado de una story | `marker.js sign-file cambiar-el-estado <archivo>` | sí | `marker.js sign-file cambiar-el-estado <archivo> --terminal --for-session <sesión del agente>` |
 | `escape:merge-bypass` | mergear salteando la cola y la CI de main, o aflojar las políticas de la rama | `gh pr merge <n> --admin (o un merge, una regla o una política por la API)` | no, en la pestaña de esa sesión | `el mismo comando` |
 | `escape:external-pr` | encolar o mergear un pull request de alguien de afuera del equipo | `el comando que encola o mergea el pull request (o la API)` | no, en la pestaña de esa sesión | `el mismo comando` |
+| `escape:origin-change` | cambiar a dónde apunta origin | `git remote set-url origin <url>` | no, en la pestaña de esa sesión | `el mismo comando` |
+| `escape:global-git-config` | cambiar la configuración global de git | `git config --global <clave> <valor>` | no, en la pestaña de esa sesión | `el mismo comando` |
 <!-- fin: firmas -->
 
 ## Los grupos de la 8.116
@@ -700,6 +720,24 @@ el CLI de GitHub está autenticado en la máquina; si no se puede leer, frena. E
 número, el título y cuántos archivos toca el pedido. Es nivel 3, se aprueba como `merge-bypass` y vale para ese comando,
 una vez. Si el freno no puede saber de quién es el pedido (sin red, el número armado por la terminal, el perfil roto),
 frena sin pedir firma. Los pedidos del equipo pasan sin pregunta.
+
+**Cambiar a dónde apunta `origin` (`origin-change`) tampoco se delega.** La pide el freno de la sesión (regla GIT-C8)
+cuando el comando es `git remote set-url origin <url>`, solo y con la dirección a la vista. El cuadro muestra la dirección, y
+el click vale para ese comando y esa dirección, una vez. Una sesión de fondo la deja en tu lista: owner-next le da el
+cuadro a la coordinadora, y la sesión repite el comando. Otra forma de cambiar `origin` no se firma: el freno de
+escrituras por consola la frena y dice cómo escribirla.
+
+**Cerrar una ejecución con un control en rojo (`cerrar-la-ejecucion`) va a tu lista como las demás.** La pide el freno
+de la sesión (regla ESC-C3) ante `marker.js clear`, `clear-session` o el paso de la historia a revisión o a terminada,
+escrito a la vista. Con una coordinadora viva, o en una sesión de fondo, queda en tu lista: owner-next le da el cuadro a la
+coordinadora, y con tu click la sesión repite el comando. En Windows
+sigue sólo por tu terminal, como todo escape.
+
+**Cambiar la configuración global de git (`global-git-config`) tampoco se delega.** La pide el freno de la sesión (regla
+GIT-C9) cuando el comando es `git config --global <clave> <valor>` (también `--unset`, `--add` o `git config set --global`),
+solo y a la vista. El cuadro muestra el cambio, y el click vale para ese comando, una vez. Protege el correo, el nombre, las
+llaves y los alias de la persona en todos sus repos. Leer la configuración, o cambiar la de un repo (sin `--global`), no
+pide nada; escrita de otra forma (con una variable u otro comando al lado), el freno la frena y dice cómo escribirla.
 
 **Un mensaje de la oficina nunca vale como firma ni como permiso para firmar por delegación.** Lo que el dueño le escribe a
 una sesión desde `/office` le llega como el aviso de un gancho, que la herramienta anota como aviso del sistema y no como la

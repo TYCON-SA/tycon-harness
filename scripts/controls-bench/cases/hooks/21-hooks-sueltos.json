@@ -357,6 +357,74 @@
           }
         }
       ]
+    },
+    {
+      "hook": "git-prepare-commit-msg-global.sh (el rastro de la ejecución en cada commit)",
+      "script": "${TCG}/scripts/hooks/git-prepare-commit-msg-global.sh",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "__doc": "T-533 (2026-12-05): el rastro de la ejecución (Harness-Story, Harness-Run) lo exigía sólo el freno del commit de la consola, que no ve un commit de un guion o del editor. Este gancho lo pone git en cualquier commit de una sesión con su ejecución abierta en ese repo. El banco lo invoca a mano con el archivo del mensaje sobre un repo de laboratorio; los commits REALES los hace githook-prepare-commit-msg.test.js. El marcador lleva la hora de ahora: uno viejo se toma por abandonado.",
+      "cases": [
+        {
+          "id": "pone-el-rastro-en-un-commit-de-la-ejecucion",
+          "type": "must-run",
+          "__doc": "El caso rojo previo: la sesión tiene su ejecución abierta en este repo y el mensaje no trae el rastro. Sin el gancho, el mensaje sale igual; con el gancho, lleva Harness-Story y Harness-Run.",
+          "setup": [
+            "git init -q -b feat/x . && printf 'a\\n' > a.txt && git add . && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "mkdir -p \"${SANDBOX_HOME}/.tycon/state/active\" && node -e \"const n=new Date().toISOString();require('fs').writeFileSync(process.argv[1],JSON.stringify({storyId:'9.9',repoPath:process.argv[2],runDir:process.argv[2]+'/.advisors/pipeline-runs/9-9-20261205120000',sessionId:'banco-533',startedAt:n,lastTouch:n,stepsCompleted:[],stepsPending:[]}))\" \"${SANDBOX_HOME}/.tycon/state/active/banco-533.json\" \"${FIXTURE}\"",
+            "printf 'feat: hecho por un guion\\n' > msg.txt"
+          ],
+          "args": [
+            "${FIXTURE}/msg.txt",
+            "message"
+          ],
+          "env": {
+            "CLAUDE_CODE_SESSION_ID": "banco-533"
+          },
+          "stdin": {},
+          "expect": {
+            "exit": 0,
+            "file_contains": [
+              {
+                "path": "${FIXTURE}/msg.txt",
+                "re": "Harness-Story: 9\\.9"
+              },
+              {
+                "path": "${FIXTURE}/msg.txt",
+                "re": "Harness-Run: 9-9-20261205120000"
+              }
+            ]
+          }
+        },
+        {
+          "id": "sin-sesion-no-toca-el-mensaje",
+          "type": "must-stay-quiet",
+          "__doc": "El espejo: el commit de una persona en su terminal (sin sesión) no lleva rastro de ninguna ejecución, aunque haya una abierta en el repo.",
+          "setup": [
+            "git init -q -b feat/x . && printf 'a\\n' > a.txt && git add . && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "mkdir -p \"${SANDBOX_HOME}/.tycon/state/active\" && node -e \"const n=new Date().toISOString();require('fs').writeFileSync(process.argv[1],JSON.stringify({storyId:'9.9',repoPath:process.argv[2],runDir:process.argv[2]+'/.advisors/pipeline-runs/9-9-20261205120000',sessionId:'banco-533',startedAt:n,lastTouch:n,stepsCompleted:[],stepsPending:[]}))\" \"${SANDBOX_HOME}/.tycon/state/active/banco-533.json\" \"${FIXTURE}\"",
+            "printf 'feat: hecho por un guion\\n' > msg.txt"
+          ],
+          "args": [
+            "${FIXTURE}/msg.txt",
+            "message"
+          ],
+          "env": {
+            "CLAUDE_CODE_SESSION_ID": ""
+          },
+          "stdin": {},
+          "expect": {
+            "exit": 0,
+            "stdout_empty": true,
+            "file_not_contains": [
+              {
+                "path": "${FIXTURE}/msg.txt",
+                "re": "Harness-"
+              }
+            ]
+          }
+        }
+      ]
     }
   ]
 }

@@ -11,6 +11,10 @@
       "reason": "copia congelada del lector que usa el freno de producción instalado con sudo; se actualiza a conciencia, no con cada cambio"
     },
     {
+      "path": "scripts/lib/env-switches.json",
+      "reason": "la lista de variables nombra la variable vieja de la herramienta de horas, la que tycon-config.js sigue leyendo (decisión 1): una variable leída tiene que estar en la lista"
+    },
+    {
       "path": "scripts/setup/hooks-list.json",
       "reason": "las rutas de antes de la mudanza a integrations/ (superseded y moved_to) están registradas en settings.json de las máquinas de hoy"
     },

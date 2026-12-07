@@ -148,8 +148,9 @@ const cupoDelCarril = (adhoc, defecto = DEFAULT_ADHOC_MAX_FILES) => (Number.isFi
 // PowerShell; una firma se imprime con la ruta absoluta (signatureCommand), porque la forma de la firma exige un literal
 const MARKER_REL = pipelineRel('scripts/marker.js');
 const MARKER_JS = homePath(MARKER_REL);
-// el tablero de la oficina, en la carpeta de estado: lo escribe sólo su comando
-const BOARD_FILE = /(^|[\\/])coordination[\\/]tablero\.json$/;
+// el tablero de la oficina, en la carpeta de estado: lo escribe sólo su comando. Con el tablero en el sitio (historia
+// 8.341), también la copia del sitio, la cola sin red y los nombres de los pendientes
+const BOARD_FILE = /(^|[\\/])coordination[\\/]tablero(-sitio\.json|-cola\.jsonl|-cola-nombres\.json|\.json)$/;
 const BOARD_JS = homePath('.tycon/harness/scripts/tools/office/board.js');
 
 function norm(p) {
@@ -273,12 +274,14 @@ function isPlanReviewRecord(p) { return PLAN_REVIEW_DIR.test(norm(String(p || ''
 const TERMINAL_ACKS_DIR = /(^|\/)(?:\.tycon\/state|\.tycon-pipeline)\/terminal-acknowledgments(\/|$)/i;
 function isTerminalAcknowledgmentsRecord(p) { return TERMINAL_ACKS_DIR.test(norm(String(p || ''))); }
 // Las constancias de las exenciones de las historias (lib/exemptions.js): las anota sólo el gancho del encabezado, con la
-// firma del dueño, y los portones del commit y de CI las piden. Escribir una es eximirse solo. En cualquier repo
-const EXEMPTIONS_FILE = /(^|\/)\.tycon\/exemptions\.jsonl$/i;
+// firma del dueño, y los portones del commit y de CI las piden. Escribir una es eximirse solo. En cualquier repo, en el
+// archivo viejo o en un archivo de su carpeta (un archivo por firma, T-515)
+const EXEMPTIONS_FILE = /(^|\/)\.tycon\/exemptions(?:\.jsonl|\/[^/]+)$/i;
 function isExemptionsRecord(p) { return EXEMPTIONS_FILE.test(norm(String(p || ''))); }
 // Las exenciones en vivo de un criterio (lib/runtime-waiver.js): las anota sólo `marker.js runtime-waiver`, con la firma
-// del dueño, y el cierre las acepta en lugar de la evidencia. Escribir una es eximirse solo. En cualquier repo
-const RUNTIME_WAIVERS_FILE = /(^|\/)\.tycon\/runtime-waivers\.jsonl$/i;
+// del dueño, y el cierre las acepta en lugar de la evidencia. Escribir una es eximirse solo. En cualquier repo, en el
+// archivo viejo o en un archivo de su carpeta (T-515)
+const RUNTIME_WAIVERS_FILE = /(^|\/)\.tycon\/runtime-waivers(?:\.jsonl|\/[^/]+)$/i;
 function isRuntimeWaiversRecord(p) { return RUNTIME_WAIVERS_FILE.test(norm(String(p || ''))); }
 // Las aprobaciones de una ejecución (lib/approvals.js): las anotan sólo los comandos de `marker.js`, y las manuales llevan
 // la firma de una persona. En la carpeta de corridas del repo o de una subcarpeta (`carpetasDeCorrida` de approvals.js)
@@ -286,7 +289,7 @@ const RUN_APPROVALS_FILE = /(^|\/)\.advisors\/pipeline-runs\/[^/]+\/approvals\.j
 function isRunApprovalsRecord(p) { return RUN_APPROVALS_FILE.test(norm(String(p || ''))); }
 // Las carpetas de constancias del repo: donde todo archivo es una constancia, o donde vive el archivo de una. Un comodín o
 // una copia con un origen que no se lee frena si cae en una de éstas, y en ninguna otra
-const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.github\/control-changes|tasks\/pending-approvals|\.advisors\/pipeline-runs\/[^/]+)\/?$/i;
+const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.tycon\/exemptions|\.tycon\/runtime-waivers|\.github\/control-changes|tasks\/pending-approvals|\.advisors\/pipeline-runs\/[^/]+)\/?$/i;
 function isRecordsDir(p) { return RECORDS_DIR.test(norm(String(p || ''))); }
 // Los nombres de los archivos de constancias, en la carpeta que sea (el comodín o la ruta armada que los nombra)
 const RECORD_FILE_NAMES = ['exemptions.jsonl', 'control-changes.jsonl', 'adversarial-skips.jsonl', 'pending-approvals.jsonl', 'runtime-waivers.jsonl', 'approvals.jsonl'];
@@ -607,6 +610,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Un camino rápido de riesgo alto no se delega: la coordinadora no lo abre por delegación. Lo abre una persona con',
       '  su sí en la ventana de permiso, y antes de guardar corren los revisores y el pase adversarial sobre su diff.',
       '  Salidas: pedíselo a una persona (que abra ella el camino rápido), o escribí la historia que lo lleva.',
+      '  Cómo seguir: pedile a una persona que abra el camino rápido, o escribí la historia que lo lleva.',
     ] : [
       '⛔ camino rápido — RUTA DE RIESGO ALTO',
       viaLine.replace(/\n$/, ''),
@@ -614,6 +618,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Este cambio lo aprueba el dev con su sí en la ventana de permiso (o en el cuadro). Preguntale si lo quiere por',
       '  camino rápido; si dice que sí, corré `marker.js adhoc set` solo y en su forma exacta. Antes de guardar corren',
       '  los revisores y el pase adversarial sobre su diff.',
+      '  Cómo seguir: preguntale al dev si lo quiere por camino rápido.',
     ]).filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'adhoc-sensitive') {
@@ -711,6 +716,18 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
         '  del repo del perfil de tu equipo, que sobrevive a las actualizaciones. Si no tenés uno, armalo con',
         '  harness.js team-init --local, aunque seas una sola persona (guides/reviewer-packs.md, «Si trabajás solo»).',
       ] : []),
+      '  Cómo seguir: hacé el cambio en una copia de trabajo del repo del arnés y proponelo con un pedido.',
+    ].filter((l) => l !== '').join('\n');
+  }
+  // cambiar a dónde apunta origin no se habilita con la firma de los controles: tiene la suya, para la forma a la vista
+  if (r.kind === 'control-approvals' && /cambiar a dónde apunta origin/.test(f)) {
+    return [
+      '⛔ cambiar a dónde apunta origin, así escrito, no se puede firmar',
+      viaLine.replace(/\n$/, ''),
+      `  ${f}`,
+      '  Los controles que comparan con main le creen a origin: el cambio lo aprueba la persona, para la dirección que ve.',
+      '  Cómo seguir: corré `git remote set-url origin <url>` solo, con la dirección escrita (sin variables, comillas ni',
+      '  otro comando al lado): la persona lo aprueba en la ventana o con un click en su cuadro, que muestra la dirección.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'control-approvals') {
@@ -742,6 +759,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       `  ${f}`,
       '  La escribe `marker.js sign-adversarial-skip --story <S> --reason "<motivo>"`, con la firma de una persona en la',
       '  ventana de permiso o en su terminal (`--terminal`). Sin ella, el pase corre.',
+      '  Cómo seguir: dejá que el pase corra, o pedile a una persona que firme el salteo.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'owner-approvals') {
@@ -752,6 +770,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Lo escribe sólo el gancho que anota su click en el cuadro de opciones o su «aprobado», y lo gastado queda en',
       '  `usadas/`: escribirlo es fingir una aprobación, y borrar ahí devuelve una que ya se usó. Si falta una firma, pedile',
       '  la aprobación a la persona.',
+      '  Cómo seguir: pedile la aprobación a la persona.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'terminal-acknowledgments') {
@@ -780,6 +799,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Lo escriben sólo la oficina (/office), el vigilante de cada sesión y `office-message.js verify`: escribirlo es fingir',
       '  un mensaje de la persona, y borrar lo usado devuelve uno ya gastado. Para hablarle a una sesión, la persona le',
       '  escribe desde la oficina o en su pestaña.',
+      '  Cómo seguir: lo que tengas para la persona, decíselo en tu respuesta.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'exemptions') {
@@ -788,7 +808,8 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       viaLine.replace(/\n$/, ''),
       `  ${f}`,
       '  La anota sólo el arnés cuando la persona firma la exención sobre la historia, y los portones del commit y de CI',
-      '  la piden: escribirla es eximirse solo. Si la historia necesita una exención, pedile la firma a la persona.',
+      '  la piden: escribirla es eximirse solo.',
+      '  Cómo seguir: si la historia necesita una exención, pedile la firma a la persona.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'runtime-waivers') {
@@ -798,6 +819,10 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       `  ${f}`,
       '  La anota sólo `marker.js runtime-waiver`, con la firma de la persona, y el cierre la acepta en lugar de la',
       '  evidencia: escribirla es eximirse solo. Si un criterio no se puede probar en vivo, pedile la firma a la persona.',
+      // con un merge en curso, por qué la escritura no es la unión de las dos puntas (lib/waiver-merge-union.js)
+      r.union ? `  Con un merge en curso pasa sólo la unión de los renglones firmados de las dos puntas, y ésta ${r.union}.` : '',
+      '  Cómo seguir: si chocó un merge en este archivo, escribí la unión de las dos puntas con la herramienta de edición',
+      '  (Write o Edit, que la verifica) o corré `node scripts/tools/catch-up-main.js --repo <repo>`; si no, pedile la firma.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'run-approvals') {
@@ -857,6 +882,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Un pendiente nuevo lo aprueba la coordinadora desde su pestaña, para la sesión que lo abrió:',
       '  `marker.js approve-pending --id <CÓDIGO> --repo <carpeta absoluta> --for-session <sesión que lo abrió>` (o la persona',
       '  en la ventana de permiso, o en su terminal con `--terminal`). Esa firma escribe la línea.',
+      '  Cómo seguir: pedile a la coordinadora que apruebe el pendiente.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'story-out-of-group') {

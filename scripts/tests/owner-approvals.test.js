@@ -1582,3 +1582,31 @@ test('CuadroConVariasFirmas_CadaRespuestaValeSoloParaLaSuya', (t) => {
   // una sola pregunta sigue como hoy
   assert.deepStrictEqual(oa.respuestaDelCuadro({ answers: { [A.pregunta]: SI } }), { ok: true, pregunta: A.pregunta, respuesta: SI });
 });
+
+// 🔴 Falla con: el dueño contado como ausente justo después de contestar un cuadro de la coordinadora (T-473). Sólo el
+// mensaje tipeado y la firma contaban como presencia: un click que elige una opción que no aprueba no dejaba nada, y
+// owner-next lo daba por ausente a los 29 minutos sin tipear.
+test('Presencia_ClickEnUnCuadro_CuentaComoPresente — cualquier respuesta real del cuadro, no la que se resolvió sola', () => {
+  const { presenciaDelCuadro } = require('../hooks/owner-approval-record.js');
+  const OA = require('../lib/owner-away.js');
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 't473-casa-'));
+  try {
+    const AHORA = Date.parse('2026-12-04T22:00:00Z');
+    const estado = require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').stateDir(casa);
+    // el último mensaje tipeado, hace 40 minutos: ausente
+    OA.noteTyped({ estado, ahora: AHORA - 40 * 60000, sesion: 'ses-c' });
+    assert.strictEqual(OA.status({ estado, ahora: AHORA, minutes: 20 }).away, true, 'sin el click, ausente');
+    const evento = (respuesta) => ({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: 'ses-c', tool_response: respuesta });
+    const OK = { ok: true, herramienta: { pid: 1 } };
+    // lo que no es una respuesta de la persona no anota
+    assert.strictEqual(presenciaDelCuadro(evento({ answers: { '¿Seguimos?': 'Sí' }, afkTimeoutMs: 60000 }), { casa, h: OK, ahora: AHORA }), false, 'resuelto solo');
+    assert.strictEqual(presenciaDelCuadro(evento({ answers: {} }), { casa, h: OK, ahora: AHORA }), false, 'sin contestar');
+    assert.strictEqual(presenciaDelCuadro(evento({ answers: { '¿Cuál?': 'La B' } }), { casa, h: { ok: false }, ahora: AHORA }), false, 'no lo lanzó la herramienta');
+    assert.strictEqual(presenciaDelCuadro({ ...evento({ answers: { '¿Cuál?': 'La B' } }), tool_name: 'Bash' }, { casa, h: OK, ahora: AHORA }), false, 'otra herramienta');
+    assert.strictEqual(OA.status({ estado, ahora: AHORA, minutes: 20 }).away, true, 'nada de eso cuenta');
+    // una respuesta que no aprueba nada igual dice que la persona está
+    assert.strictEqual(presenciaDelCuadro(evento({ answers: { '¿Cuál tarjeta sigue?': 'T-481' } }), { casa, h: OK, ahora: AHORA }), true);
+    const st = OA.status({ estado, ahora: AHORA + 60000, minutes: 20 });
+    assert.strictEqual(st.away, false, JSON.stringify(st));
+  } finally { fs.rmSync(casa, { recursive: true, force: true }); }
+});

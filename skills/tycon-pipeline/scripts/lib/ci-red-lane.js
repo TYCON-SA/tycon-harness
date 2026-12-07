@@ -9,13 +9,24 @@
  *   · `validarApertura(...)`  `{ ciRojo }` o `{ problema }`. Abre sólo sobre un pedido que la espera de la compilación
  *                             de ESTA sesión vio en rojo (`pr-build-wait/<sesión>-resultado.json`), con la lista dentro del
  *                             repo de ese pedido, sin archivos sensibles (van con su firma de control), sin la compilación
- *                             ni la configuración del arnés del repo, con el control declarado para correr en local y con
- *                             la punta del repo en el commit que dio rojo. Anota la punta: el carril mide desde ahí, no desde `main`.
+ *                             ni la configuración del arnés del repo, sin ninguna ruta de la lista de riesgo alto
+ *                             (risk-paths.js, la misma que frena la delegación: ni con el click de una persona), con el
+ *                             control declarado para correr en local y con la punta del repo en el commit que dio rojo.
+ *                             Anota la punta: el carril mide desde ahí, no desde `main`. Un pedido tiene hasta 2 arreglos
+ *                             por este carril y hasta 3 archivos entre todos (los topes fijos del arnés): los cuenta el
+ *                             registro del pedido. Devuelve también `archivos`, la lista relativa al repo con `/`.
+ *   · `leerRegistro` / `anotarApertura` el registro de los arreglos de un pedido, `<estado>/ci-red-lane/<huella>-<pedido>.json`
+ *                             (`<huella>`: 12 caracteres del sha1 de la raíz real del repo), con
+ *                             `{ v: 1, pedido, repo, aperturas: [{ at, commit, archivos }] }`. Sobrevive al cierre del carril:
+ *                             el tope es del pedido. Lo que no se lee o no se escribe no abre.
  *   · `frenoAlGuardar(carril)` `{ texto }` o null. Corre todos los controles de CI que el repo declara para correr en local
  *                             (lib/ci-local-checks.js), no sólo el que nombró la sesión: el nombre no se puede cotejar con
  *                             la etapa que falló en la compilación. Sin el control nombrado no abre, y si deja de estar, no guarda.
  *   · `esperaTrasEmpujar(...)` la lista para relanzar la espera de la compilación del pedido con la punta nueva; con
  *                             verde, la espera cierra el carril.
+ *   · `lanzarDeFondo(...)`    escribe la lista y lanza de fondo lib/pr-build-wait.js por su ruta (el cierre de la corrida,
+ *                             `adhoc ci-wait` y el cierre del camino corto común); `ramasDelCarril(adhoc)`, las ramas de un
+ *                             camino corto que espera ese cierre.
  */
 const fs = require('fs');
 const path = require('path');
@@ -28,6 +39,62 @@ const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path
 // apagaría el control en rojo en vez de arreglarlo
 const DE_LA_COMPILACION = [/^\.tycon\//i, /^\.github\/(?:workflows|actions)\//i, /(?:^|\/)azure-pipelines[^/]*\.ya?ml$/i, /^pipelines\/.*\.ya?ml$/i, /(?:^|\/)\.gitlab-ci\.ya?ml$/i];
 
+// los arreglos por este carril que admite un pedido (D19: fijo, no se configura)
+const TOPE_ARREGLOS = 2;
+
+/** El archivo del registro de los arreglos de un pedido de `repo`. */
+function archivoDelRegistro(stateDir, repo, pedido) {
+  const huella = require('crypto').createHash('sha1').update(real(repo)).digest('hex').slice(0, 12);
+  return path.join(stateDir, 'ci-red-lane', `${huella}-${Number(pedido)}.json`);
+}
+
+/** El registro de los arreglos de un pedido: `{ registro }` (vacío si no hubo ninguno) o `{ problema }`. */
+function leerRegistro(stateDir, repo, pedido) {
+  const vacio = { v: 1, pedido: Number(pedido), repo: real(repo), aperturas: [] };
+  let texto;
+  try { texto = fs.readFileSync(archivoDelRegistro(stateDir, repo, pedido), 'utf8'); } catch (e) {
+    return e.code === 'ENOENT' ? { registro: vacio } : { problema: `no pude leer los arreglos anteriores de este pedido (${e.code || e.message})` };
+  }
+  try {
+    const r = JSON.parse(texto);
+    if (!r || !Array.isArray(r.aperturas) || r.aperturas.some((a) => !a || !Array.isArray(a.archivos))) throw new Error('no tiene la forma del registro');
+    return { registro: r };
+  } catch (e) { return { problema: `no pude leer los arreglos anteriores de este pedido (${e.message})` }; }
+}
+
+/**
+ * Anota un arreglo que abre (o vuelve a abrir) en el registro de su pedido, en un archivo aparte que se renombra. Va
+ * antes del marcador del carril: `{ ok: true }` o `{ problema }`, y sin anotarlo el carril no abre.
+ */
+function anotarApertura({ stateDir, ciRojo, archivos }) {
+  const l = leerRegistro(stateDir, ciRojo.repo, ciRojo.pedido);
+  if (l.problema) return { problema: `no pude anotar este arreglo en el pedido: ${l.problema}` };
+  const archivo = archivoDelRegistro(stateDir, ciRojo.repo, ciRojo.pedido);
+  const registro = { ...l.registro, aperturas: [...l.registro.aperturas, { at: new Date().toISOString(), commit: (ciRojo.puntas || {})[ciRojo.repo] || null, archivos }] };
+  const tmp = `${archivo}.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(archivo), { recursive: true });
+    fs.writeFileSync(tmp, `${JSON.stringify(registro, null, 2)}\n`);
+    fs.renameSync(tmp, archivo);
+    return { ok: true };
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch (_) { /* no quedó */ }
+    return { problema: `no pude anotar este arreglo en el pedido (${e.code || e.message})` };
+  }
+}
+
+/** Los topes del pedido con la lista nueva: `{ problema }` o null. */
+function topesDelPedido(stateDir, repo, pedido, rels, tope) {
+  const l = leerRegistro(stateDir, repo, pedido);
+  if (l.problema) return { problema: `${l.problema}: sin medir no abre` };
+  const { aperturas } = l.registro;
+  if (aperturas.length >= TOPE_ARREGLOS) return { problema: `llegó al tope de ${TOPE_ARREGLOS} arreglos de la CI en este pedido (#${pedido}); lo mira una persona` };
+  const usados = [...new Set(aperturas.flatMap((a) => a.archivos))];
+  const union = new Set([...usados, ...rels]);
+  if (union.size > tope) return { problema: `con esta lista pasaría de ${tope} archivos en el pedido #${pedido} entre sus arreglos de la CI (ya usados: ${usados.join(', ')}): esto va por el camino corto común o por una historia` };
+  return null;
+}
+
 /** El resultado de la espera de la compilación de la sesión, o `{ problema }`. */
 function resultadoDeLaSesion(stateDir, sesion) {
   const archivo = path.join(stateDir, 'pr-build-wait', `${sesion}-resultado.json`);
@@ -36,12 +103,27 @@ function resultadoDeLaSesion(stateDir, sesion) {
   }
 }
 
+const POR_OTRO_LADO = 'esto no va por el arreglo de la CI: abrilo como camino corto común, que pide revisores y pase';
+
+/**
+ * `{ problema, regla }` si la lista toca una ruta de riesgo alto (`riesgoDeArchivos` de risk-paths.js), o null. Lo que no
+ * se pudo medir cuenta como riesgo alto: en duda, no abre.
+ */
+function riesgoAlto(riesgo, rels, repo) {
+  let r;
+  try { r = riesgo(rels, repo); } catch (e) { r = { value: true, rule: 'no-pude-saber', file: null, reason: e.message }; }
+  if (!r || !r.value) return null;
+  if (!r.file) return { regla: r.rule || 'no-pude-saber', problema: `no pude saber si la lista toca riesgo alto (${r.reason || 'sin respuesta'}): sin medir no abre; ${POR_OTRO_LADO}` };
+  return { regla: r.rule, problema: `la lista toca riesgo alto (regla: ${r.rule}, ${r.file}): ${POR_OTRO_LADO}` };
+}
+
 /**
  * ¿Se puede abrir el arreglo? `pedido` (número), `control` (el nombre del control que falló), `allowedFiles` (absolutas),
  * `tope` (de archivos, pruebas incluidas).
  */
 function validarApertura({ stateDir, sesion, pedido, control, allowedFiles = [], tope, controlesDe = (repo) => require('./ci-local-checks.js').controlesDe(repo),
-  tieneArchivo = (repo, nombre) => require('./ci-local-checks.js').tieneArchivo(repo, nombre) }) {
+  tieneArchivo = (repo, nombre) => require('./ci-local-checks.js').tieneArchivo(repo, nombre),
+  riesgo = (rels, repo) => require('./risk-paths.js').riesgoDeArchivos(rels, { repo }) }) {
   const r = resultadoDeLaSesion(stateDir, sesion);
   if (r.problema) return { problema: r.problema };
   const p = (r.pedidos || []).find((x) => Number(x.numero) === Number(pedido));
@@ -59,6 +141,11 @@ function validarApertura({ stateDir, sesion, pedido, control, allowedFiles = [],
   if (sensibles.length) return { problema: `la lista toca lo sensible (${sensibles.join(', ')}): eso va con su firma de control, no por el arreglo de un rojo de CI` };
   const deLaCompilacion = rels.filter((rel) => DE_LA_COMPILACION.some((re) => re.test(rel)));
   if (deLaCompilacion.length) return { problema: `la lista toca la compilación o los controles del repo (${deLaCompilacion.join(', ')}): cambiarlos no arregla el rojo, lo apaga; va por el camino corto de siempre, con revisores` };
+  // la lista entera de riesgo alto (la que frena la delegación), lo pida quien lo pida: este carril no tiene revisores
+  const alto = riesgoAlto(riesgo, rels, repo);
+  if (alto) return alto;
+  const topes = topesDelPedido(stateDir, repo, pedido, rels, tope);
+  if (topes) return topes;
   // el control que falló tiene que poder correr en local: es lo único que frena el arreglo antes de empujar
   const { controles, errores } = controlesDe(repo);
   if (errores.length) return { problema: `no pude leer los controles de CI que corren en local en ${p.nombre}: ${errores.join('; ')}` };
@@ -75,7 +162,7 @@ function validarApertura({ stateDir, sesion, pedido, control, allowedFiles = [],
   if (punta.status !== 0) return { problema: `no pude leer la punta de ${p.nombre} (${String(punta.stderr || '').trim() || 'git no contestó'})` };
   const sha = punta.stdout.trim();
   if (p.commit && sha !== p.commit) return { problema: `la punta de ${p.nombre} (${sha.slice(0, 12)}) no es la que dio rojo (${String(p.commit).slice(0, 12)}): el arreglo se abre sobre el commit de la compilación en rojo` };
-  return { ciRojo: { pedido: Number(pedido), control: String(control).trim(), repo, nombre: p.nombre, rama: p.rama || null, etapa: p.etapa || null, puntas: { [repo]: sha }, storyId: r.storyId || null } };
+  return { ciRojo: { pedido: Number(pedido), control: String(control).trim(), repo, nombre: p.nombre, rama: p.rama || null, etapa: p.etapa || null, puntas: { [repo]: sha }, storyId: r.storyId || null }, archivos: rels };
 }
 
 /** El freno de guardar del arreglo: los controles de CI del repo, otra vez, en local. `{ texto }` o null. */
@@ -94,11 +181,21 @@ function frenoAlGuardar(carril, { correr = (repo, o) => require('./ci-local-chec
   return null;
 }
 
+/**
+ * La punta de `rama` en el servidor (`origin`), con `timeoutMs` de tope: `{ sha }`, `{ falta: true }` si la rama no está
+ * en el servidor, o `{ problema }` si no se pudo leer.
+ */
+function leerPunta(repo, rama, timeoutMs = 60000) {
+  if (!rama) return { problema: 'sin rama' };
+  const r = spawnSync('git', ['-C', repo, 'ls-remote', 'origin', `refs/heads/${rama}`], { encoding: 'utf8', windowsHide: true, timeout: Math.max(1, timeoutMs) });
+  if (r.status !== 0) return { problema: String(r.stderr || (r.error && r.error.message) || 'git no contestó').trim().split('\n')[0] };
+  const sha = (String(r.stdout).match(/^([0-9a-f]{40})\s/m) || [])[1];
+  return sha ? { sha } : { falta: true };
+}
+
 /** La punta de `rama` en el servidor (`origin`), o null si no se puede leer. */
-function puntaEmpujada(repo, rama) {
-  if (!rama) return null;
-  const r = spawnSync('git', ['-C', repo, 'ls-remote', 'origin', `refs/heads/${rama}`], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
-  return r.status === 0 ? (String(r.stdout).match(/^([0-9a-f]{40})\s/m) || [])[1] || null : null;
+function puntaEmpujada(repo, rama, timeoutMs = 60000) {
+  return leerPunta(repo, rama, timeoutMs).sha || null;
 }
 
 /**
@@ -117,4 +214,28 @@ function esperaTrasEmpujar(carril) {
   return [{ repo: c.repo, nombre: c.nombre, numero: c.pedido, rama: c.rama, commit: local }];
 }
 
-module.exports = { validarApertura, frenoAlGuardar, esperaTrasEmpujar, puntaEmpujada, resultadoDeLaSesion };
+/**
+ * Escribe la lista en `<estado>/pr-build-wait/` y lanza este guion de fondo con `modo` (`--file` o `--branches`). Devuelve
+ * la ruta de la lista; si no puede, tira (quien llama dice que no la lanzó).
+ */
+function lanzarDeFondo({ stateDir, session, lista, modo = '--file' }) {
+  const dir = path.join(stateDir, 'pr-build-wait');
+  fs.mkdirSync(dir, { recursive: true });
+  const archivo = path.join(dir, `${session}-${Date.now()}.json`);
+  fs.writeFileSync(archivo, JSON.stringify(lista), 'utf8');
+  require('child_process').spawn(process.execPath, [path.join(__dirname, 'pr-build-wait.js'), modo, archivo], { detached: true, stdio: 'ignore', windowsHide: true, env: process.env }).unref();
+  return archivo;
+}
+
+/** Las ramas de un camino corto: cada repo del carril con la rama en la que está parado (sin rama, no va). */
+function ramasDelCarril(adhoc) {
+  const out = [];
+  for (const repo of require('./adhoc-base.js').reposDelCarril(adhoc)) {
+    const r = spawnSync('git', ['-C', repo, 'symbolic-ref', '-q', '--short', 'HEAD'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    const rama = r.status === 0 ? String(r.stdout).trim() : '';
+    if (rama) out.push({ repo, nombre: path.basename(repo), rama });
+  }
+  return out;
+}
+
+module.exports = { lanzarDeFondo, ramasDelCarril, validarApertura, frenoAlGuardar, esperaTrasEmpujar, puntaEmpujada, leerPunta, resultadoDeLaSesion, archivoDelRegistro, leerRegistro, anotarApertura, TOPE_ARREGLOS };

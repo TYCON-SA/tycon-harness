@@ -106,7 +106,8 @@ function avisos(cmd, ayuda) {
     out.push(
       `⚠️  \`--project ${proy.slice(0, 60)}\` no existe en la organización (${guardados.proyectos.length} proyectos, lista cacheada${guardados.fecha ? ` el ${guardados.fecha.slice(0, 10)}` : ''})` +
       (suger.length ? ` — ¿será ${suger.map((s) => `«${s}»`).join(' o ')}?` : ' — si es un proyecto nuevo, refrescá la lista: `node <tcg>/scripts/hooks/failed-query-notice.js --refresh`') + '.\n' +
-      '   Con ese nombre az FALLA siempre: un listado vacío ahí no es «no hay», es «no pude preguntar».\n',
+      '   Con ese nombre az FALLA siempre: un listado vacío ahí no es «no hay», es «no pude preguntar».\n' +
+      '   Cómo seguir: repetí la consulta con el nombre exacto del proyecto.\n',
     );
   }
   return out;

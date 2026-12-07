@@ -261,6 +261,7 @@ const { aprobacionesTocadas, buzonTocado, carpetasDelComando, comandosAnidados, 
 const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, igualAlMainDeSuCopia, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
+const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 
 // ── hook ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -388,6 +389,18 @@ function handleUnaLectura(event, opts = {}) {
     paso('mirando si escribe una lista congelada');
     try { congelada = listasCongeladasPorConsola(event, opts); } catch (e) { logHookError(e); congelada = null; }
     if (congelada) return congelada;
+  }
+  {
+    // las firmas de las exenciones del repo no se borran ni se mueven a mano (T-572). Si el freno falla y el comando
+    // nombra su carpeta, frena: no pude mirar no es limpio
+    let firmas = null;
+    paso('mirando si borra o mueve la firma de una exención');
+    try { firmas = firmasPorConsola(event); } catch (e) {
+      logHookError(e);
+      const cmd = String(event?.tool_input?.command || '');
+      firmas = NOMBRA_FIRMAS.test(cmd) && BORRA_O_MUEVE.test(cmd) ? { block: `🔒 FIRMA SIN MIRAR — no pude revisar si el comando borra o mueve la firma de una exención (${e.message}): frena hasta poder mirarlo.\n` } : null;
+    }
+    if (firmas) return firmas;
   }
   // el stash que se llevaría archivos de otra sesión viva, y el drop/pop/clear de lo que guardó otra
   // (lib/stash-guard.js). Una falla del freno queda en hook-errors.log y deja pasar: el caso de «no pude calcular» lo decide él
@@ -683,7 +696,7 @@ function handleCarrilEHistoria(event, opts = {}) {
           return NOMBRA_RUTA_DE_HISTORIA.test(codigo);
         };
         if (!g.texto || ((guionEscribe(g.texto) || algunOpenEscribe(g.texto)) && nombra())) {
-          return { block: `⛔ tycon-pipeline — GUION QUE NO SE PUEDE LEER ENTERO\n\n  ${g.archivo}\n  (detectado en ${via})\n  Es demasiado grande para ver qué escribe, y nombra una historia o una constancia. Una historia se edita con\n  la herramienta de edición (Edit/Write); una constancia la firma una persona.\n${alDia(g.archivo)}` };
+          return { block: `⛔ tycon-pipeline — GUION QUE NO SE PUEDE LEER ENTERO\n\n  ${g.archivo}\n  (detectado en ${via})\n  Es demasiado grande para ver qué escribe, y nombra una historia o una constancia. Una historia se edita con\n  la herramienta de edición (Edit/Write); una constancia la firma una persona.\n  Cómo seguir: escribí la historia con Edit o Write, o pedile la firma a una persona.\n${alDia(g.archivo)}` };
         }
         continue;
       }

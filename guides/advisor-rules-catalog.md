@@ -249,7 +249,7 @@ Forma canónica: `pipeline.js start --story <spec> --repo <dir>` corre C0/C1/C2/
 
 | ID | Nombre | Acción |
 |---|---|---|
-| **PIPE-C8** | Modelo y/o reasoning effort de sesión no matchea la complejidad de la story (`pipeline.js model-hint`: LOW→sonnet/`medium` · NORMAL→opus/`high` · pesada→opus/`xhigh`, `fable` sólo si la organización lo declara · `max` nunca automático) | Sugerir `/model` en 1 línea (a lo sumo UN anuncio, solo-effort si el modelo ya matchea en banda LOW/heavy; en NORMAL común el effort default se calla). El user decide, override no se re-discute. (Modelo 2026-07-06; effort 2026-07-11.) |
+| **PIPE-C8** | Modelo y/o reasoning effort de sesión no matchea la complejidad de la story (`pipeline.js model-hint`: LOW→equilibrado/`medium` · NORMAL→potente/`high` · pesada→potente/`xhigh`, el nivel máximo sólo si la organización lo declara · effort `max` nunca automático) | Sugerir `/model` en 1 línea (a lo sumo UN anuncio, solo-effort si el modelo ya matchea en banda LOW/heavy; en NORMAL común el effort default se calla). El user decide, override no se re-discute. (Modelo 2026-07-06; effort 2026-07-11.) |
 
 ---
 
@@ -601,8 +601,10 @@ Hook `PreToolUse` matcher `Bash|PowerShell` (la herramienta PowerShell de Claude
 | **GIT-C1** | `git push --force` / `-f` / `--force-with-lease` a `main`/`master`/`dev`/`release/*` | Para feature branch propia: `--force-with-lease` a esa branch específica. Para main: hablarlo en el equipo |
 | **GIT-C2** | `--no-verify` en `git commit`/`push`/`merge`/`rebase` (también con opciones de git antes del subcomando), `git commit -n`, y `core.hooksPath` apuntado a otra carpeta para ese comando | Arreglar lo que el hook reporta. Si el hook está roto, fixearlo, no bypassearlo. Ver `git-commit-conventions.md` |
 | **GIT-C3** | `git clean -fdx` (incluye gitignored) | Sin `-x`: `git clean -fd`. Para preview: `git clean -ndx` |
-| **GIT-C6** | `git reset --hard` o `git stash` (también `clear` y `drop` sin decir cuál) con cambios sin commitear o la pila con algo: pueden ser de otra sesión | Un commit de trabajo en curso (`git add <tus archivos> && git commit -m wip`), o `git stash push -m <etiqueta> -- <tus archivos>` |
+| **GIT-C6** | `git reset --hard` o `git stash` (también `clear` y `drop` sin decir cuál) con cambios sin commitear o la pila con algo: pueden ser de otra sesión | Un commit de trabajo en curso (`git add <tus archivos> && git commit -m "trabajo en curso: <qué>"`), o `git stash push -m <etiqueta> -- <tus archivos>` |
 | **GIT-C7** | Encolar o mergear un pedido de GitHub cuyo autor no es del equipo (`pull_requests.team_authors` del perfil): el merge del pedido por su comando, con o sin `--auto`; `enqueuePullRequest`, `enablePullRequestAutoMerge` o `mergePullRequest` por la API; un merge sobre `pulls/<n>/merge`. Sin saber de quién es el pedido, frena | La firma del dueño (`escape:external-pr`) en la ventana, con un click o un «aprobado»; nunca por delegación |
+| **GIT-C8** | Cambiar a dónde apunta `origin` con `git remote set-url origin <url>`, escrito solo y con la dirección a la vista. Otra forma de cambiarlo la frena el freno de escrituras por consola | La firma del dueño (`escape:origin-change`) en la ventana, con un click o un «aprobado», para la dirección que muestra el cuadro; nunca por delegación |
+| **GIT-C9** | Cambiar la configuración global de git: un `git config --global` (o `git config set --global`) que escribe, también `--unset`, `--add` o `--edit`. Escrito de otra forma (con una variable, una sustitución u otro comando al lado), frena sin ventana. Leer (`--get`, `--list`, `get`, `list`) y la configuración del repo pasan | La firma del dueño (`escape:global-git-config`) en la ventana, con un click o un «aprobado», para el cambio que muestra el cuadro; nunca por delegación. Para un repo solo, sin `--global` |
 
 ### CRITICAL — Supply chain
 

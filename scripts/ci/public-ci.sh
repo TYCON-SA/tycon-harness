@@ -39,6 +39,10 @@
 #   7d bench-copied-deps   sólo con --range: node scripts/ci/bench-copied-deps.js --range <rango>: un archivo que los casos
 #                          del banco copian a mano y que el pedido le suma una dependencia que esos casos no copian (el
 #                          banco de la base corre en la cola, no en el pedido). AVISA Y NUNCA FRENA, como control-size
+#   7e fix-reproduces     sólo con --range y si algún commit del rango es un arreglo (su asunto empieza con «fix»): node
+#                          scripts/tools/fails-on-base.js --base <base> --head <punta>: las pruebas que el arreglo toca
+#                          tienen que fallar en la base y pasar con el cambio (T-513). AVISA Y NUNCA FRENA, como
+#                          control-size: lo que no reproduce sube como `::warning::` del pedido
 #   8 spanish-names       sólo con --range: node scripts/publishing/spanish-names.js --range <rango>
 #   9 repo-lint            sólo con --range: los controles del pre-commit (.githooks/pre-commit-checks, con la punta
 #                          como arnés y sin el chequeo de vida de un revisor tocado, que pide una sesión) sobre lo que trae el
@@ -265,6 +269,7 @@ run_step() {
     # los avisos del tamaño suben como avisos del pedido: el prefijo lo pone este guion, sobre el texto ya neutralizado
     [ "${name}" != control-size ] || grep -E '^⚠️ control-size: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != bench-copied-deps ] || grep -E '^⚠️ bench-copied-deps: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
+    [ "${name}" != fix-reproduces ] || grep -E '^⚠️ fix-reproduces: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
   elif [ "${kind}" = "own" ] && [ "${rc}" -eq "${BLOCKED_EXIT}" ]; then
     blocked "${name}" "$(tail -n 1 "${log}" | sed 's/^no pude correr: //')"
   else
@@ -633,6 +638,28 @@ bench_copied_deps() {
   return 0
 }
 
+# ── el arreglo reproduce su defecto (sólo con --range) ──────────────────────────────────────────────────────────────
+# Un arreglo prueba lo suyo si su prueba falla en la base y pasa con el cambio (T-513). Sólo mira los rangos con algún
+# commit cuyo asunto empieza con «fix»; corre únicamente las pruebas que el cambio toca, de a una, en copias temporales.
+# Casos: scripts/tests/fails-on-base.test.js y scripts/tests/public-ci.test.sh (T25). Avisa y nunca frena, como
+# control-size: se mide unas semanas antes de decidir si frena.
+fix_reproduces() {
+  local rc subjects out="${WORK}/fix-reproduces.txt"
+  # primero si aplica: un pedido que no es un arreglo no avisa nada
+  if ! range_ends > "${out}" 2>&1; then echo "⚠️ fix-reproduces: no pude medir: $(tail -n 1 "${out}" | sed 's/^no pude correr: //')"; return 0; fi
+  if ! subjects="$(git -C "${ROOT}" log --no-merges --format=%s "${RANGE_BASE}..${RANGE_TIP}" 2>&1)"; then echo "⚠️ fix-reproduces: no pude medir: git log no listó el rango"; return 0; fi
+  if ! printf '%s\n' "${subjects}" | grep -Ei '^fix([(:!]|$)' >/dev/null; then echo "fix-reproduces: el rango no trae arreglos (ningún asunto empieza con «fix»): no aplica"; return 0; fi
+  if [ ! -f "${ROOT}/scripts/tools/fails-on-base.js" ]; then echo "⚠️ fix-reproduces: no pude medir: falta scripts/tools/fails-on-base.js"; return 0; fi
+  if ! command -v node >/dev/null 2>&1; then echo "⚠️ fix-reproduces: no pude medir: no encuentro node en el PATH"; return 0; fi
+  node "${ROOT}/scripts/tools/fails-on-base.js" --repo "${ROOT}" --base "${RANGE_BASE}" --head "${RANGE_TIP}" --timeout-ms 300000 > "${out}" 2>&1 < /dev/null; rc=$?
+  case "${rc}" in
+    0) sed 's/^/fix-reproduces: /' "${out}" ;;
+    1) grep -v '^reproduce: ' "${out}" | sed 's/^/⚠️ fix-reproduces: /'; grep '^reproduce: ' "${out}" | sed 's/^/fix-reproduces: /' ;;
+    *) echo "⚠️ fix-reproduces: no pude medir: $(tail -n 1 "${out}")" ;;
+  esac
+  return 0
+}
+
 # ── paso 10 · la versión ──────────────────────────────────────────────────────────────────────────
 # Con la marca `numbering: "merge-tag"` en el version.json de la base, el número lo pone la etiqueta del merge y el pedido
 # no lo toca; sin la marca (antes de la transición), el número de la punta tiene que ser mayor. La regla vive en
@@ -706,6 +733,7 @@ wants controls-bench && run_step controls-bench file scripts/controls-bench/runn
 [ -z "${BASE_ARG}" ] || ! wants controls-bench-base || run_step controls-bench-base own "" "git node" bench_against_base
 wants control-size && run_step control-size own "" "" control_size
 [ "${WITH_RANGE}" -eq 0 ] || ! wants bench-copied-deps || run_step bench-copied-deps own "" "" bench_copied_deps
+[ "${WITH_RANGE}" -eq 0 ] || ! wants fix-reproduces || run_step fix-reproduces own "" "" fix_reproduces
 [ "${WITH_RANGE}" -eq 0 ] || ! wants spanish-names || run_step spanish-names own scripts/publishing/spanish-names.js "git node" spanish_names
 if [ -n "${BASE_ARG}" ]; then
   # con --base el pre-commit del árbol puede faltar (el pedido lo borró): lo que tiene que existir es la base

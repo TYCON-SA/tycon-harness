@@ -77,6 +77,7 @@ an operation without asking it anything: `node scripts/lib/platform/platform.js 
   | `estimate` | `field` · `comment` · `project-or-comment` | where the story's current estimate is kept |
   | `workItemType` | `native` · `label` | the work item's type (story, bug) is native or goes as a label |
   | `autoComplete` | `native` · `auto` · `auto-or-wait` | the change request goes in by itself, or the connector waits for the checks and merges it |
+  | `draftChangeRequest` | `native` | the connector opens the change request as a draft, without going in by itself, when the layer asks for it (`draft: true`). The layer asks for it in a repo that goes in only with the owner's yes (the maintainers repo, or one with `merge.owner_approval: true`); without this key, the layer does not open the change request there |
 
 - `rawCommands` are the platform's raw commands that are not run by hand because there is an operation that replaces
   them (create a pull request, close one). The guards read them from here (`platform.js raw-command '<comando>'`): a new
@@ -215,6 +216,7 @@ item).
 | `work-item.close` | `id`, `hours` (or `seconds`), `comment`, `fields` | `id`, `hours`, `hoursAs` (`field` or `comment`), `unsupported` |
 | `work-item.find` | `tag`: the exact label | `tag`, `ids` (open and closed, from all pages) |
 | `work-item.read` | `id` | `id`, `estado`, `cerrado` (true or false) |
+| `work-item.status-comment` | `id`, `key`, `text` | the comment's `id`, `created`; `unchanged: true` if it already said the same |
 
 `estimate` has its own shape (`{ value, unit, hours?, level?, version? }`, with `unit` in `hours`, `days` or `points`);
 the layer validates it before calling the connector and one without shape is `rechazado`. Where it is kept is decided
@@ -230,6 +232,19 @@ by the connector, which declares it in `capabilities.estimate`.
 | `change-request.read` | `number` | `number`, `state` (`open`, `merged` or `closed`), `draft`, `autoComplete`, `inQueue`, `mergedAt`, `mergeCommit`, `title`; one that does not exist is `no_encontrado` |
 | `change-request.files` | `number` | the paths of the files the pull request changes; the pull request keeper reads it to know whether it carries a control change record |
 | `change-request.update` | `number`, `expectedHead` | `updated`: brought the target branch into the pull request branch on the platform, only if the head is still `expectedHead`; with another head or a conflict, `rechazado`. The pull request keeper asks for it |
+| `change-request.status-comment` | `number`, `key`, `text` | the comment's `id`, `created`; `unchanged: true` if it already said the same |
+
+**The live comment of a run** (`*.status-comment`, T-521): one comment per target, which the connector creates the
+first time and then edits in place. It finds it by the run's hidden marker, which the core puts in `text`
+(`statusMarker(key)` in the contract); it only edits one with that marker written by the same account, and leaves it
+alone when the text is the same. A comment list that was not read in full is `no_medido`: with it, it would create
+another. The run's writer calls it in the background (`skills/tycon-pipeline/scripts/lib/status-comment-writer.js`); a
+`no` never stops the run. Today: GitHub and GitLab on the pull request and the issue; Azure DevOps on the pull request
+(a thread born closed, so it does not block completion) and on the work item; ClickUp on the task. The Azure DevOps work
+item stores sanitized HTML and ClickUp stores plain text: there the marker is visible (the contract's `statusToken`, a
+small line at the bottom) and is found with `hasStatusMark`, because an HTML comment is either removed or shown as
+text. `pipeline.status_comment: off` in the organization's configuration turns it off, or `TYCON_STATUS_COMMENT=0` in
+one session.
 
 `change-request.open` has its own shape (the contract's `openProblem`): branches without disguised options or `..`, a
 text that does not start with `-` or `@`. The layer validates it before calling the connector. If the platform has no
@@ -240,7 +255,7 @@ merges it; checks that do not finish in time are `no_medido`, never «it went in
 
 | Operation | Receives | Returns in `value` |
 |---|---|---|
-| `assigned.list` | nothing | one row per assigned person: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace` |
+| `assigned.list` | nothing; or `mine: true` | one row per assigned person: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace`. With `mine: true`, what is assigned to the token's person across the whole platform, without a repo (see below) |
 | `ci.read` | `branch` or `commit` | `state` (`succeeded`, `failed`, `running` or `none`) and `stages`: each check with its conclusion |
 | `ci.why` | `commit` | `kind` and `text`: why the CI of that head is red, from its jobs' logs (`constancia`, `controles`, `suites`, `paso`, `cancelado`, or `azar` if none says why), `jobs` and `runs` (the runs it classified: per workflow, the newest counts); with no red run, `no_encontrado` |
 | `ci.rerun` | `commit`, `runs` | `rerun`: of the runs asked for (the ones `ci.why` classified), those still the newest of their workflow and red; a cancelled one never. With none like that, `no_encontrado`. The pull request keeper asks for it on a flaky red |
@@ -248,6 +263,20 @@ merges it; checks that do not finish in time are `no_medido`, never «it went in
 | `deployments.read` | `entrada` (the pipeline or repo, its stages, the environment) and `entorno` | the deployments of that environment |
 | `branch-rules.read` | optional `branch` (if not, the repo's main branch) | `branch` and `approval`: that branch's minimum approval rule (`enabled`, `blocking`, `minimum`, `creatorVoteCounts`, `resetOnSourcePush`), or `null` if it has none; with several, the one that is missing the least |
 | `security-alerts.list` | nothing | the open security analysis alerts on the repo's main branch: `number`, `rule`, `severity`, `path`, `line`, `createdAt`; a repo without analysis is `no_soportado`. The stuck pull requests notice reads it: the check before queuing looks at the pull request's refs, and an alert that only shows up in main is not seen there |
+
+**What is assigned to the token's person (`mine: true`).** Each dev's machine asks for it with its own token
+(`scripts/tools/office/my-assigned.js`), so the organization site shows assigned work live without holding a credential
+for the whole organization. Each connector answers for the token's person, across the whole platform:
+
+- **ClickUp**: the same as without `mine`, since its read already is the token's person's. It reads the workspace from
+  the `.tycon/work-items.yaml` of the repo it gets in `repoDir`: the machine passes its recent work folder that has one.
+- **GitHub**: the open issues and pull requests assigned to the token's user in every repo the token sees
+  (`issues?filter=assigned`); `proyecto` is `owner/repo` and `asignado`, the token's user.
+- **Azure DevOps**: an organization query with `[System.AssignedTo] = @Me`, without a project; open is the state
+  category of each type, as in the nightly read. If a project cannot be measured, the whole answer is `no_medido`.
+  Without `mine` it answers `no_soportado`: everyone's is read at night with its own code.
+- **GitLab**: still `no_soportado`. A connector that cannot read the person's items answers `no_soportado`: it never
+  uses the per-repo read as if it were the person's.
 
 What an approval rule is missing is decided by the contract (`approvalFaults`): a valid one is on, blocks, asks for at
 least one approval, counts the vote of whoever opened the pull request and resets the approvals with each new push. It

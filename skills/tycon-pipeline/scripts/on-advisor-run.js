@@ -301,6 +301,9 @@ function recordLaunch(o) {
         ...(retro && retro.repo ? { retro_repo: retro.repo } : {}),
         ...(retro && retro.sha ? { retro_sha: retro.sha } : {}),
         ...(sinCorrida ? { sin_corrida: sinCorrida } : {}),
+        // la llamada que lo lanzó: el freno del tope corre a la vez que este gancho y no cuenta como «ya lanzado» el
+        // renglón de su misma llamada (T-457)
+        ...(typeof o.toolUseId === 'string' && o.toolUseId ? { tool_use_id: o.toolUseId } : {}),
       }) + '\n',
       'utf8',
     );
@@ -507,7 +510,7 @@ function avisoFueraDeRonda({ logPath, repo, story, advisor, sessionId }) {
  * que firmó el dueño la deja pasar el mismo cartel del tope. Un fallo propio deja pasar: el gancho no rompe un
  * lanzamiento por un error suyo.
  */
-function frenoDelTope({ sessionId, advisor, anotar = true }) {
+function frenoDelTope({ sessionId, advisor, anotar = true, toolUseId = null }) {
   try {
     const { esRevisor } = require('./lib/late-snapshot.js');
     if (!esRevisor(advisor)) return null;
@@ -537,8 +540,11 @@ function frenoDelTope({ sessionId, advisor, anotar = true }) {
         .split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
     } catch { parsed = []; }
     const idx = require('./lib/advisor-round.js').inicioDeLaRonda(parsed);
+    // Claude Code corre este freno y el anotador de lanzamientos a la vez: si el anotador escribió primero, el renglón de
+    // esta misma llamada no es un lanzamiento anterior (T-457). Sin id de llamada se cuenta como siempre
+    const mismaLlamada = (d) => typeof toolUseId === 'string' && toolUseId && d.tool_use_id === toolUseId;
     if (idx >= 0 && Array.isArray(parsed[idx].expected) && parsed[idx].expected.includes(advisor)
-      && !parsed.slice(idx + 1).some((d) => d && d.advisor === advisor)) return null;
+      && !parsed.slice(idx + 1).some((d) => d && d.advisor === advisor && !mismaLlamada(d))) return null;
     const r = ctx.topeDeVueltas({ args: {}, iter: n + 1, rr, runDir, repoAbs: repo, storyId, storyPath: storyAbs, sesion: key });
     // al tope sin nada abierto tampoco hay otra vuelta: lanzarlo a mano sería una
     const cartel = r && typeof r === 'object' ? r.sinAbiertos : r;
@@ -600,7 +606,7 @@ function main() {
   // Al tope, un revisor del set que no es de la vuelta abierta (o que ya se lanzó en ella) lo niega on-advisor-cap.js:
   // si no, lanzarlo con la herramienta de agentes sacaba una vuelta más sin pasar por el guion y sin foto. Acá no se
   // anota: con el freno, no corre; sin él (perfil mínimo), corre pero no cuenta como revisado.
-  if (frenoDelTope({ sessionId: event.session_id, advisor, anotar: false })) return { negado: true };
+  if (frenoDelTope({ sessionId: event.session_id, advisor, anotar: false, toolUseId: typeof event.tool_use_id === 'string' ? event.tool_use_id : null })) return { negado: true };
 
   // el registro de antes de este lanzamiento: dice si el pedido trae su lectura curada (y entonces no explora)
   const fileKey = sessionIdFileKey(event.session_id);
@@ -663,8 +669,12 @@ function main() {
   if (notaTecho) notes.push(notaTecho);
 
   // ── Aviso (a) — hay índice de código local ────────────────────────────────
+  // Una vez por sesión (T-553): repetido en cada lanzamiento era ruido. Lo dice el primero que crea la marca al lado
+  // del registro de la sesión (crear con `wx` es atómico, también con agentes lanzados a la vez); las marcas de más de
+  // una semana se barren, como las de «fuera de ronda».
   let hasCodegraph = false;
   try { hasCodegraph = fs.existsSync(path.join(cwd, '.codegraph')); } catch {}
+  if (hasCodegraph) hasCodegraph = primeraVezEnLaSesion(logPath, 'codegraph-notice');
 
   // ── Aviso (b) — cuántos ad-hoc van en esta fase ───────────────────────────
   // La fase la dice phaseStart: el paso abierto de la corrida o la ronda de revisores, lo más nuevo; sin ninguno,
@@ -728,6 +738,25 @@ function main() {
   }
 
   emitir(notes.length ? `[tycon-pipeline] spawn ad-hoc \`${advisor}\`: ${notes.join(' · ')}` : null);
+}
+
+/**
+ * Si este aviso todavía no salió en la sesión del registro `logPath`: true la primera vez (y deja la marca), false
+ * después. Si la marca no se puede escribir por otra cosa, avisa igual: de más, nunca de menos.
+ */
+function primeraVezEnLaSesion(logPath, nombre) {
+  const marca = `${logPath}.${nombre}`;
+  try { fs.mkdirSync(path.dirname(logPath), { recursive: true }); } catch { /* lo dice el writeFileSync */ }
+  try { fs.writeFileSync(marca, `${new Date().toISOString()}\n`, { flag: 'wx' }); } catch (e) { return !(e && e.code === 'EEXIST'); }
+  const semana = Date.now() - 7 * 24 * 3600 * 1000;
+  try {
+    for (const f of fs.readdirSync(path.dirname(logPath))) {
+      if (!f.endsWith(`.${nombre}`)) continue;
+      const abs = path.join(path.dirname(logPath), f);
+      try { if (abs !== marca && fs.statSync(abs).mtimeMs < semana) fs.unlinkSync(abs); } catch { /* otra la borró */ }
+    }
+  } catch { /* sin barrer, sigue */ }
+  return true;
 }
 
 // Las herramientas que lanzan un subagente, y el nombre del agente que lanza: en Claude Code `subagent_type`; en Codex

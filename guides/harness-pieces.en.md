@@ -133,6 +133,7 @@ In [pieces/pipeline.en.md](pieces/pipeline.en.md):
 - [skills/tycon-pipeline/scripts/lib/suite-times.js — times and concurrent suites](pieces/pipeline.en.md#skillstycon-pipelinescriptslibsuite-timesjs--times-and-concurrent-suites)
 - [skills/tycon-pipeline/scripts/lib/story-review-record.js — the story review before coding](pieces/pipeline.en.md#skillstycon-pipelinescriptslibstory-review-recordjs--the-story-review-before-coding)
 - [skills/tycon-pipeline/scripts/lib/runtime-waiver.js — the matrix signature record](pieces/pipeline.en.md#skillstycon-pipelinescriptslibruntime-waiverjs--the-matrix-signature-record)
+- [scripts/lib/work-modes.js — the work modes](pieces/pipeline.en.md#scriptslibwork-modesjs--the-work-modes)
 
 ## Nightly processes and the site
 
@@ -210,6 +211,7 @@ In [pieces/machine.en.md](pieces/machine.en.md):
 - [scripts/install-tycon-hooks.sh](pieces/machine.en.md#scriptsinstall-tycon-hookssh) _(scripts/install-tycon-hooks.sh and scripts/install-tycon-hooks.ps1)_
 - [.githooks/pre-commit](pieces/machine.en.md#githookspre-commit) _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-commit-global.sh)_
 - [scripts/hooks/git-post-commit-global.sh](pieces/machine.en.md#scriptshooksgit-post-commit-globalsh)
+- [scripts/hooks/git-prepare-commit-msg-global.sh](pieces/machine.en.md#scriptshooksgit-prepare-commit-msg-globalsh)
 - [scripts/hooks/session-collision-guard.js](pieces/machine.en.md#scriptshookssession-collision-guardjs)
 - [scripts/lib/canonical-path.js](pieces/machine.en.md#scriptslibcanonical-pathjs)
 - [scripts/lib/harness-repo.js](pieces/machine.en.md#scriptslibharness-repojs)

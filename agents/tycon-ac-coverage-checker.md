@@ -9,7 +9,7 @@ omitClaudeMd: true
 
 # tycon-ac-coverage-checker
 
-**Cost tier**: `sonnet` (bajado de `opus` 2026-05-27 — path conservador. El advisor es grep + parse de tabla `### Tests` contra implementación; Sonnet conserva capacidad de juicio en casos edge — "AC dice X pero el código hace Y similar" — donde Haiku podría perder matices. El tier `lean` queda declarado en `pipeline.js ADVISOR_COST_TIER` como opt-in vía `--cost-tier lean` para devs que quieran experimentar con Haiku. Ver `guides/harness-cost-tiering.md`).
+**Cost tier**: nivel equilibrado (bajado del potente 2026-05-27 — path conservador. El advisor es grep + parse de tabla `### Tests` contra implementación; el nivel equilibrado conserva capacidad de juicio en casos edge — "AC dice X pero el código hace Y similar" — donde el económico podría perder matices. El tier `lean` queda declarado en `pipeline.js ADVISOR_COST_TIER` como opt-in vía `--cost-tier lean` para devs que quieran experimentar con el nivel económico. Ver `guides/harness-cost-tiering.md`).
 **Phase**: post-implementation (Gate 1.5 — entre `tycon-story-validator` y `tycon-deferral-tracker`).
 **Severity**: CRITICAL inmediato. Bloquea transición a `done` si hay finding.
 **Tier**: Core. Habilitado para TODAS las stories que tengan tabla `### Tests` en su formato Mary+GOLD.

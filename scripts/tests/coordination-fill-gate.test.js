@@ -813,3 +813,99 @@ test('A85 Coordinacion_CarpetaConOtraMayuscula_EsLaMisma', (t) => {
   const s = { name: 'Norte', cwd: otra, startedAt: 1000 };
   assert.strictEqual(C.launchedMatches(row, s), true, 'la misma carpeta escrita con otra mayúscula es la misma sesión');
 });
+
+// ── T-501: las corridas de las otras máquinas, del espejo del buzón ────────────────────────────────────────────────
+// El espejo (`corridas-buzon/` de la carpeta del estado) trae, por máquina, los cierres (`<historia>-<AAAA-MM-DD>T<hhmm>.json`),
+// los sin cerrar y las corridas en curso (`en-curso/`). La bajada deja `.ultima-bajada.json` con cómo le fue.
+const mirror = (t) => path.join(t.state, 'corridas-buzon');
+function lastDownload(t, { ageMin = 10, codigo = 0, estado = 'bajado', completo = true } = {}) {
+  fs.mkdirSync(mirror(t), { recursive: true });
+  fs.writeFileSync(path.join(mirror(t), '.ultima-bajada.json'), JSON.stringify({ at: iso(t.nowMs - ageMin * 60000), codigo, estado, completo }));
+}
+const stamp = (ms) => iso(ms).replace(/\D/g, '').slice(0, 14);
+function openElsewhere(t, maq, id, startMs) {
+  const d = path.join(mirror(t), maq, 'en-curso');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, `${id}-${stamp(startMs)}.json`), JSON.stringify({ archivedAt: null, enCurso: true,
+    marker: { storyId: id, storyPath: `/otra/specs/story-${id}.md`, repoPath: '/otra/repo', sessionId: `s-${maq}-${id}`, startedAt: iso(startMs) } }));
+}
+function closedElsewhere(t, maq, id, startMs, endMs) {
+  const d = path.join(mirror(t), maq);
+  fs.mkdirSync(d, { recursive: true });
+  const name = `${id}-${iso(endMs).slice(0, 10)}T${iso(endMs).slice(11, 13)}${iso(endMs).slice(14, 16)}.json`;
+  fs.writeFileSync(path.join(d, name), JSON.stringify({ archivedAt: iso(endMs), marker: { storyId: id, storyPath: `/otra/specs/story-${id}.md`, sessionId: `s-${maq}-${id}`, startedAt: iso(startMs) } }));
+}
+function abandonedElsewhere(t, maq, id, startMs) {
+  const d = path.join(mirror(t), maq);
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, `${id}-${stamp(startMs)}-sin-cerrar.json`), JSON.stringify({ archivedAt: null, sinCerrar: true, marker: { storyId: id, sessionId: `s-${maq}-${id}`, startedAt: iso(startMs) } }));
+}
+const HOUR = 3600e3;
+const DAY = 24 * HOUR;
+
+// 🔴 Falla con: el aviso que ofrece una historia que otra máquina está corriendo, o una que otra máquina ya cerró y
+// sigue lista en main (está en review, esperando el visto bueno del dueño): el caso de la 8.339 del 5/12.
+test('T-501 FillGate_StoryRunElsewhere_NotOffered @T-501: no ofrece la historia en curso ni la cerrada en otra máquina', () => {
+  const t = toy();
+  busy(t, 's-a', 'Uno');
+  snapshot(t, [proyecto([story('8.339'), story('8.342'), story('8.343')])]);
+  lastDownload(t);
+  openElsewhere(t, 'maq-norte-0a1b2c3d', '8.342', t.nowMs - 3 * HOUR);
+  closedElsewhere(t, 'maq-norte-0a1b2c3d', '8.339', t.nowMs - 2 * DAY, t.nowMs - DAY);
+  const r = C.fillCheck(opts(t));
+  assert.deepStrictEqual(keysOf(r), ['story:8.343'], JSON.stringify(r));
+  assert.ok(!r.problems.some((p) => /buzón/.test(p)), `con la bajada al día no dice nada del buzón: ${JSON.stringify(r.problems)}`);
+});
+
+// 🔴 Falla con: una corrida en curso que ya cerró o se abandonó y sigue tapando la historia, o un cierre viejo (la
+// historia volvió a estar lista) que la tapa para siempre.
+test('T-501 FillGate_FinishedOrOldElsewhere_Offered @T-501: lo cerrado hace mucho y lo abandonado no tapan', () => {
+  const t = toy();
+  busy(t, 's-a', 'Uno');
+  snapshot(t, [proyecto([story('7.57'), story('8.340'), story('8.341')])]);
+  lastDownload(t);
+  // en curso y después abandonada: la deja libre
+  openElsewhere(t, 'maq-norte-0a1b2c3d', '7.57', t.nowMs - 3 * DAY);
+  abandonedElsewhere(t, 'maq-norte-0a1b2c3d', '7.57', t.nowMs - 3 * DAY);
+  // cerrada hace un mes: la historia volvió a estar lista
+  closedElsewhere(t, 'maq-norte-0a1b2c3d', '8.340', t.nowMs - 31 * DAY, t.nowMs - 30 * DAY);
+  // en curso y después cerrada hace una hora: sigue tapada por el cierre (está en review)
+  openElsewhere(t, 'maq-norte-0a1b2c3d', '8.341', t.nowMs - 5 * HOUR);
+  closedElsewhere(t, 'maq-norte-0a1b2c3d', '8.341', t.nowMs - 5 * HOUR, t.nowMs - HOUR);
+  const r = C.fillCheck(opts(t));
+  assert.deepStrictEqual(keysOf(r), ['story:7.57', 'story:8.340'], JSON.stringify(r));
+});
+
+// 🔴 Falla con: un buzón que no se pudo bajar (nunca, a medias o hace horas) callado: la coordinadora ofrecería como
+// libre lo que otra máquina corre sin saber que no lo vio.
+test('T-501 FillGate_MailboxNotRead_SaysSo @T-501: sin la bajada al día lo dice y pide la fila a mano', () => {
+  for (const [nombre, armar, motivo] of [
+    ['nunca', () => {}, /nunca se bajó/],
+    ['a medias', (t) => lastDownload(t, { codigo: 1, estado: 'sin_permiso', completo: false }), /sin_permiso/],
+    ['vieja', (t) => lastDownload(t, { ageMin: 7 * 60 }), /hace 7 h/],
+  ]) {
+    const t = toy();
+    busy(t, 's-a', 'Uno');
+    snapshot(t, [proyecto([story('8.343')])]);
+    armar(t);
+    const r = C.fillCheck(opts(t));
+    assert.strictEqual(r.block, true, `${nombre}: sigue ofreciendo lo que sabe: ${JSON.stringify(r)}`);
+    const dicho = r.problems.find((p) => /buzón/.test(p)) || '';
+    assert.match(dicho, motivo, `${nombre}: ${JSON.stringify(r.problems)}`);
+    assert.match(dicho, /tablero/, `${nombre}: recuerda la fila a mano`);
+    assert.match(r.reason, /No pude leer: .*buzón/, `${nombre}: el aviso lo dice`);
+  }
+});
+
+// 🔴 Falla con (T-577): el aviso de «historia lista» ofrecía abrir la 8.346 aunque su trabajo ya había entrado a main
+// (#2363), porque sólo miraba el estado de la ficha. La lectura de proyectos la marca `enMain`, y el freno no la ofrece.
+test('FillGate_TrabajoYaEnMain_NoSeOfrece — @T-577', () => {
+  const t = toy();
+  busy(t, 's-a', 'Uno');
+  snapshot(t, [proyecto([story('A', { enMain: { commit: 'abc123def456', repo: 'repo' } }), story('B')])]);
+  const r = C.fillCheck(opts(t));
+  assert.strictEqual(r.block, true, JSON.stringify(r));
+  assert.deepStrictEqual(keysOf(r), ['story:B'], 'la que ya entró no se ofrece');
+  snapshot(t, [proyecto([story('A', { enMain: { commit: 'abc123def456', repo: 'repo' } })])]);
+  assert.strictEqual(C.fillCheck(opts(t)).why, 'sin-trabajo', 'sin otra lista, no hay trabajo');
+});

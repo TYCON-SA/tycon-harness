@@ -112,7 +112,8 @@ function textoDe(input) {
 // firma: el aviso no tiene que parecerse al cuadro que pide
 const SIN_CODIGO = 'Este cuadro trae la opción «Sí, aprobar», pero su pregunta no trae el código que imprimió el comando del arnés '
   + '(«… · código …»). Un click ahí no aprueba nada y la persona lo pierde. Mostrá la pregunta exactamente como la imprimió el '
-  + 'comando, sin cambiarle una letra; si no es una aprobación del arnés, usá otra etiqueta para esa opción.';
+  + 'comando, sin cambiarle una letra; si no es una aprobación del arnés, usá otra etiqueta para esa opción.'
+  + '\nCómo seguir: copiá la pregunta tal cual la imprimió el comando y volvé a mostrar el cuadro.';
 
 // lo que se le dice a la sesión que muestra el cuadro del guion con la opción de aprobar cambiada (la marca de la opción
 // recomendada, un símbolo): la firma compara las opciones letra por letra y ese click no aprueba nada

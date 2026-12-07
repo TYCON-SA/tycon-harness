@@ -767,7 +767,7 @@ function upToDateUpkeep({ refreshTeam: refresh, variant }) {
     return { team, notes: ['BMAD: la capa del equipo no se pudo refrescar; el piloto no se decide con una capa a medias y las carpetas de BMAD quedan como están'], changed: false };
   }
   const v = variant();
-  return { team, notes: v.notes, changed: v.changed, asideNotes: v.asideNotes || [] };
+  return { team, notes: v.notes, changed: v.changed, asideNotes: v.asideNotes || [], bmadNotes: v.notes || [] };
 }
 
 /**
@@ -778,6 +778,17 @@ function withAsideNotice(notice, asideNotes) {
   const extra = (asideNotes || []).join(' · ');
   if (!extra) return notice;
   return notice ? `${notice} · ${extra}` : extra;
+}
+
+/**
+ * Lo que el arranque le dice a la persona del interruptor de BMAD: todas sus notas (falta uv con su comando, no se pudo
+ * preparar la 7, la 7 quedó puesta, lo apartado de la casa), que ya salen una vez cada una; sin ellas, las del apartado.
+ * Las líneas de una actualización al día no se muestran: sin esto, «instalalo con …» se perdía y la máquina quedaba en la
+ * 6 sin saberlo.
+ */
+function startupBmadNotes(u) {
+  const notes = u && Array.isArray(u.bmadNotes) && u.bmadNotes.length ? u.bmadNotes : (u && u.asideNotes) || [];
+  return notes.filter((n) => typeof n === 'string' && n);
 }
 
 /** ¿El `update` a mano corre el aplicador? Si la capa del equipo cambió, o si el interruptor de BMAD puso o sacó carpetas. */
@@ -2053,6 +2064,7 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
     if (up.notes.length) c0.lines = [...(c0.lines || []), ...up.notes];
     if (up.changed) c0.bmadChanged = true;
     if (up.asideNotes && up.asideNotes.length) c0.asideNotes = up.asideNotes;
+    if (up.bmadNotes && up.bmadNotes.length) c0.bmadNotes = up.bmadNotes;
   }
   if (c0.status !== 'new') return failedNotUpToDate(withTeam(c0), state, src);
   const t = c0.target;
@@ -2153,7 +2165,8 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
     for (const l of teamLines) if (log) log(`update: ${l}`);
   }
   // el interruptor del piloto de BMAD 7 sobre la versión que va a quedar, con su capa del equipo ya apilada
-  tp.notes.push(...bmadVariant(ctx, c, d.dir, { log }).notes);
+  const bv = bmadVariant(ctx, c, d.dir, { log });
+  tp.notes.push(...bv.notes);
   const before = src.version;
   const snap = snapshot && snapshot.created ? snapshot : H.takeSnapshot(ctx, own.harness, { reason: 'update', from: before, to: `harness@${sha7(t.commit)}`, log, force: true, state });
   const sw = swap(ctx, { incomingDir: d.dir, version: t.version, log });
@@ -2228,7 +2241,7 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
   if (packLine && log) log(`update: ${packLine}`);
   const dataNotice = [...(sw.kept || []), ...moved.lines, ...packLines].join(' · ') || null;
   // las reglas de lectura que esta actualización sumó o sacó (si no cambió ninguna, nada)
-  return { status: 'applied', code: 0, lines: [`arnés ${before} → ${t.version}`, ...holdLines, ...(a.readNotes || []), ...tp.notes, ...teamLines, ...(sw.kept || []), ...moved.lines, ...packLines], from: before, to: t.version, backup: snap && snap.dir ? snap.dir : null, dataNotice, applier: a };
+  return { status: 'applied', code: 0, lines: [`arnés ${before} → ${t.version}`, ...holdLines, ...(a.readNotes || []), ...tp.notes, ...teamLines, ...(sw.kept || []), ...moved.lines, ...packLines], from: before, to: t.version, backup: snap && snap.dir ? snap.dir : null, dataNotice, applier: a, bmadNotes: bv.notes || [] };
 }
 
 /** `rollback` en release: el cambio al revés, los enchufes, la salud; sin previous/, dice `install --version`. */
@@ -2421,7 +2434,8 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
       const u = update(ctx, state, H, { mode: policy.apply === 'auto' ? 'apply' : 'check', log, snapshot: snap, policy, teamRefresh: true, respectLimit: true });
       if (u.bmadChanged) bmadChanged = true;
       // lo que el arnés apartó (o no) de la casa al pasar a BMAD 7: al registro y al aviso, también con todo al día
-      if (u.asideNotes && u.asideNotes.length) { for (const n of u.asideNotes) log(`startup: ${n}`); notice = withAsideNotice(notice, u.asideNotes); }
+      const shown = startupBmadNotes(u);
+      if (shown.length) { for (const n of shown) log(`startup: ${n}`); notice = withAsideNotice(notice, shown); }
       // la capa del equipo refrescada en el lugar: su línea si no hay otra, su aviso se SUMA, y con el perfil
       // cambiado la política se relee antes de grabar el estado (si no, el arranque siguiente diría «el canal cambió»)
       if (u.team && u.team.status !== 'none' && u.team.status !== 'same') {
@@ -2825,7 +2839,7 @@ function versionJson(state, { channel = null } = {}) {
 }
 
 module.exports = {
-  upToDateUpkeep, withAsideNotice, needsApplier, applierUnchanged,
+  upToDateUpkeep, withAsideNotice, startupBmadNotes, needsApplier, applierUnchanged,
   startup, cmdUpdate, checkWhileBusy, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
   MANIFEST_NAME, MAIN_REF, SYNC_REF, API_DEFAULT,
   githubRepoOf, repoOf, apiBase, client, downloadBudgetS, explainFailure, tokenExpired, EXPIRED_TOKEN_TEXT, refCommit, versionAt, resolveChannel, check, locateVersion,

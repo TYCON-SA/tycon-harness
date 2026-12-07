@@ -179,6 +179,8 @@ function apply({ tree, restore, thirdPartyCache, stateDir, live = false, env = p
       for (const n of r.notes || []) notes.push(n);
       // cambió si quedó puesta alguna: una reposición que falla no es un cambio (si no, el aplicador correría en cada vuelta)
       changed = toPut.some((e) => quickSame(dirOf(e.target), e, thirdPartyCache, GH) || isEntry(diskFiles(dirOf(e.target), GH), e));
+      // la vez que la 7 queda puesta, la persona lo sabe, y sabe que cada repo pide su puesta a punto (una vez, en un pedido)
+      if (changed && d.version !== '6') notes.push(`BMAD ${d.version}: activada en esta máquina (planificación con Mary, John, Winston y Sally). Cada repo que planifica con BMAD necesita su puesta a punto una vez (scripts/tools/bmad-repo-setup.js): el arranque lo avisa en ese repo.`);
     } catch (e) { notes.push(`BMAD ${d.version}: no pude poner ${toPut.map((x) => x.target).join(', ')} (${e.message}); se reintenta en el próximo arranque`); }
     if (log) log(`bmad: ${d.version} — ${toPut.length} carpeta(s) puestas (${d.motivo})`);
   }

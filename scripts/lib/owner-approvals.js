@@ -1011,16 +1011,13 @@ function coordinadoraConfirmada(casa, { env, arnes } = {}) {
     const ds = require('./delegated-signing.js');
     if (!ds.firmaPorElDueno({ env, home: casa, arnes }).ok) return null;
     const p = ds.accountPaths(casa);
-    const d = require(path.join(LIB, 'critical-waivers.js')).designacionVigente({ dir: p.state });
+    const W = require(path.join(LIB, 'critical-waivers.js'));
+    const d = W.designacionVigente({ dir: p.state });
     if (!d || d.error || !SESION.test(String(d.sesion || ''))) return null;
-    const raw = fs.readFileSync(path.join(p.state, 'gates.log'), 'utf8');
-    for (const l of raw.split('\n')) {
-      if (!l.includes('relay-designation-confirmed')) continue;
-      let g;
-      try { g = JSON.parse(l); } catch (_) { continue; }
-      if (ds.confirmaLaDesignacion(g, d)) return d.sesion;
-    }
-    return null;
+    // la confirmada de la regla es la que tiene su renglón de confirmación (confirmaLaDesignacion): se lee del mismo
+    // estado, sin recorrer el registro entero otra vez (owner-wait pregunta cada 2 s)
+    const c = W.designacionConfirmada({ dir: p.state });
+    return c && !c.error && c.sesion === d.sesion && c.ts === d.ts ? d.sesion : null;
   } catch (_) { return null; }
 }
 
@@ -1234,6 +1231,6 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   return clickEnLaTranscripcion(ruta, a, { pregunta: cuadro.pregunta, opciones: cuadro.opciones, descripciones: cuadro.descripciones, sello: cuadro.sello, casa });
 }
 
-module.exports = { VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, aprobadasDelCuadro, cuadroDe, recortar, sinRutas, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
+module.exports = { VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, cuadroDe, recortar, sinRutas, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
   anotar, leerSesion, consumir, devolver, transcripcionDe, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

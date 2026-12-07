@@ -697,6 +697,83 @@ function cierreDeCorrida(d) {
 const REVISION_HECHA = new Set(['limpio', 'corregido', 'preguntado', 'revalidada']);
 const NOTA_SIN_REVISION = 'sin revisión previa';
 
+// «Corrió con» (scripts/lib/ran-with.js): la marca «cambió desde» la calcula su `differences`. Sin la pieza, la línea
+// sale igual y sin la marca.
+let corrioConLib = null;
+try { corrioConLib = require('../../lib/ran-with.js'); } catch (_e) { corrioConLib = null; }
+// lista blanca, objeto por objeto: sólo estos campos llegan a la página
+const CORRIO_CON_CAMPOS = Object.freeze({
+  harness: ['version', 'commit', 'forma', 'modo', 'canal', 'origen'],
+  team: ['nombre', 'commit'],
+  config: ['huella'],
+  modes: ['activos', 'predeterminado', 'huella', 'problemas'],
+});
+const ESTADOS_CORRIO_CON = new Set(['medido', 'sin_perfil', 'sin_archivo', 'no_medido']);
+// un motivo no trae rutas de la máquina a la página (T-578): se tapa cada ruta ABSOLUTA (`/…`, `C:\…`, `~/…`) hasta el cierre
+// de su paréntesis, su `;` o el fin del renglón, con espacios adentro (una carpeta «Nombre Apellido» no deja el apellido).
+// Las rutas del repo (`scripts/x.js`) y las fechas (`12/3/2026`) no son de la máquina y quedan como están
+const sinRutas = (x) => String(x == null ? '' : x)
+  .replace(/(?<![\w.\\/])(?:[A-Za-z]:[\\/]|~[\\/]|\/(?=[^\s/]))[^)»;\n]*/g, '…').slice(0, 200);
+const corto = (x) => (typeof x === 'string' && x.length <= 60 && !/[\\/]/.test(x) ? x : null);
+
+/**
+ * Con qué versión del arnés y qué configuración arrancó la ejecución (`marker.ranWith`). Una ejecución anterior a la
+ * anotación sale `no_anotado`, nunca como «sin cambios»; un objeto que no se pudo leer, `no_medido` con su motivo.
+ * `cambio_desde` lo llena `marcarCambiosDesde` con el registro entero a la vista.
+ */
+function corrioConDe(m) {
+  const r = m && m.ranWith;
+  if (!r || typeof r !== 'object') return { estado: 'no_anotado' };
+  if (r.estado === 'no_medido') return { estado: 'no_medido', motivo: sinRutas(r.motivo) };
+  const out = { estado: 'anotado', at: typeof r.at === 'string' ? r.at.slice(0, 30) : null };
+  for (const [k, campos] of Object.entries(CORRIO_CON_CAMPOS)) {
+    const o = r[k];
+    if (!o || typeof o !== 'object' || !ESTADOS_CORRIO_CON.has(o.estado)) { out[k] = { estado: 'no_medido', motivo: 'no anotado' }; continue; }
+    const x = { estado: o.estado };
+    if (o.estado === 'no_medido') x.motivo = sinRutas(o.motivo);
+    if (o.estado === 'medido') {
+      for (const c of campos) {
+        const v = o[c];
+        x[c] = Array.isArray(v) ? v.map(corto).filter((y) => y !== null).slice(0, 20)
+          : typeof v === 'number' && Number.isFinite(v) ? v : corto(v);
+      }
+    }
+    out[k] = x;
+  }
+  out.cambio_desde = [];
+  return out;
+}
+
+/** Cómo se nombra la revisión de un objeto en la marca «cambió desde» (la de la última ejecución de la máquina). */
+function revisionDe(k, o) {
+  if (!o || o.estado !== 'medido') return null;
+  if (k === 'harness') return o.version || o.commit || null;
+  if (k === 'team') return o.commit || null;
+  return o.huella || null;
+}
+
+/**
+ * La marca «cambió desde»: cada ejecución anotada contra la última anotada de SU máquina (la más nueva por inicio). Lo
+ * que difiere se anota con la revisión de ahora. Sin máquina declarada se comparan entre sí las que tampoco la tienen.
+ */
+function marcarCambiosDesde(corridas) {
+  if (!corrioConLib) return;
+  const ultima = new Map();
+  for (const c of corridas) {
+    if (!c.corrio_con || c.corrio_con.estado !== 'anotado') continue;
+    const k = c.maquina || '';
+    const prev = ultima.get(k);
+    if (!prev || String(c.inicio || '') > String(prev.inicio || '')) ultima.set(k, c);
+  }
+  for (const c of corridas) {
+    if (!c.corrio_con || c.corrio_con.estado !== 'anotado') continue;
+    const u = ultima.get(c.maquina || '');
+    if (!u || u === c) continue;
+    c.corrio_con.cambio_desde = corrioConLib.differences(c.corrio_con, u.corrio_con)
+      .map((k) => ({ objeto: k, ahora: revisionDe(k, u.corrio_con[k]) }));
+  }
+}
+
 /**
  * La revisión de la historia antes de programar, de la constancia que el cierre copia al volcado. Sólo un estado de
  * vocabulario cerrado y números: ni el modelo, ni las reglas, ni el texto de los hallazgos. Un volcado sin el campo es
@@ -780,6 +857,65 @@ function firmasDe(d) {
   }
   lineas.sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando));
   return { estado: 'leido', lineas, ilegibles, recortadas: cuenta(f.recortadas) };
+}
+
+/**
+ * T-520 — LA HISTORIA DE PUNTA A PUNTA: el requisito, el plan, los commits, las pruebas y los revisores, cada parte con
+ * su estado. El requisito, los títulos del plan y los revisores los deja la máquina en `d.historia`
+ * (skills/tycon-pipeline/scripts/lib/story-trail.js); el resto ya viajaba en el volcado. Lista blanca y saneado de
+ * nuevo: el archivo pudo escribirlo la máquina de otro. Lo que falta dice «no medido» con su motivo, nunca vacío.
+ */
+function historiaDe(d) {
+  const m = (d && d.marker) || {};
+  const h = d && d.historia && typeof d.historia === 'object' ? d.historia : {};
+  const VIEJA = 'la ejecución es de antes de que la historia viajara al sitio';
+  const txt = (s, n) => Array.from(String(limpio(String(s || ''), '') || '')).slice(0, n).join('');
+  const nm = (x) => ({ estado: 'no_medido', motivo: x && x.motivo ? txt(x.motivo, 300) : VIEJA });
+  const ent = (x) => (Number.isFinite(x) ? x : 0);
+  const r = h.requisito;
+  const requisito = r && (r.estado === 'leido' || r.estado === 'parcial')
+    ? { estado: r.estado, titulo: r.titulo ? txt(r.titulo, 200) : null,
+      criterios: (Array.isArray(r.criterios) ? r.criterios : []).slice(0, 40).filter((c) => c && Number.isFinite(c.n)).map((c) => ({ n: c.n, texto: txt(c.texto, 200) })),
+      recortados: ent(r.recortados) }
+    : nm(r);
+  const pa = m.planApproval && typeof m.planApproval === 'object' ? m.planApproval : null;
+  const aprobado = pa ? { via: pa.via ? txt(pa.via, 40) : null, cuando: pa.at && Number.isFinite(Date.parse(pa.at)) ? new Date(Date.parse(pa.at)).toISOString() : null, modo: pa.mode ? txt(pa.mode, 40) : null } : null;
+  const p = h.plan;
+  const plan = p && p.estado === 'leido'
+    ? { estado: 'leido', titulos: (Array.isArray(p.titulos) ? p.titulos : []).slice(0, 20).map((t) => txt(t, 120)), lineas: Number.isFinite(p.lineas) ? p.lineas : null, aprobado }
+    : { ...nm(p), aprobado };
+  const prs = m.prs && typeof m.prs === 'object' ? Object.entries(m.prs) : (m.pr && m.pr.repo ? [[m.pr.repo, m.pr.number]] : []);
+  const cz = d && d.cambio && typeof d.cambio === 'object' ? d.cambio : null;
+  const commits = {
+    estado: cz && cz.estado ? txt(cz.estado, 40) : 'no_medido',
+    repos: cz && Number.isFinite(cz.repos) ? cz.repos : null,
+    archivos: cz && Number.isFinite(cz.archivos) ? cz.archivos : null,
+    pedidos: prs.filter(([, n]) => Number.isInteger(n) && n > 0).map(([repo, n]) => ({ repo: txt(repo, 80), numero: n })),
+  };
+  const ch = m.checks && typeof m.checks === 'object' ? m.checks : {};
+  const controles = Object.fromEntries(Object.entries(ch).filter(([k, v]) => /^tests/.test(k) && typeof v === 'string').map(([k, v]) => [txt(k, 40), txt(v, 20)]));
+  const pruebas = Object.keys(controles).length
+    ? { estado: 'medido', controles, fallaron: Array.isArray(m.testsFailed) ? m.testsFailed.length : 0 }
+    : { estado: 'no_medido', motivo: 'la ejecución no anotó el resultado de sus pruebas' };
+  const rv = h.revisores;
+  let revisores;
+  if (rv && rv.estado === 'leido') {
+    const hz = rv.hallazgos && typeof rv.hallazgos === 'object' ? rv.hallazgos : null;
+    const por = {};
+    if (hz && hz.estado === 'leido' && hz.por_revisor && typeof hz.por_revisor === 'object') {
+      for (const [a, x] of Object.entries(hz.por_revisor).slice(0, 40)) {
+        if (!x || typeof x !== 'object') continue;
+        por[txt(a, 80)] = { total: ent(x.total), criticos: ent(x.criticos), arreglados: ent(x.arreglados), diferidos: ent(x.diferidos), otros: ent(x.otros), reglas: (Array.isArray(x.reglas) ? x.reglas : []).slice(0, 12).map((s) => txt(s, 40)) };
+      }
+    }
+    revisores = {
+      estado: 'leido',
+      implementa: rv.implementa && typeof rv.implementa === 'object' ? { tipo: txt(rv.implementa.tipo, 40), modelo: rv.implementa.modelo ? txt(rv.implementa.modelo, 40) : null } : null,
+      revisaron: (Array.isArray(rv.revisaron) ? rv.revisaron : []).slice(0, 40).filter((x) => x && x.agente).map((x) => ({ agente: txt(x.agente, 80), modelo: x.modelo ? txt(x.modelo, 40) : null, vueltas: ent(x.vueltas) })),
+      hallazgos: hz && hz.estado === 'leido' ? { estado: 'leido', total: ent(hz.total), por_revisor: por } : nm(hz),
+    };
+  } else revisores = nm(rv);
+  return { requisito, plan, commits, pruebas, revisores };
 }
 
 function modeloDeCorrida(d, nombresPasos) {
@@ -1010,7 +1146,10 @@ function modeloDeCorrida(d, nombresPasos) {
     revisores,
     validador,
     revision_previa: revisionPreviaDe(d),
+    corrio_con: corrioConDe(m),
     firmas: firmasDe(d),
+    riesgo_del_pedido: riesgoDelPedidoDe(m),
+    historia: historiaDe(d),
   };
 }
 
@@ -1427,6 +1566,7 @@ function leerRegistro(dir, nombresPasos, opts = {}) {
     out.corridas.push(c);
   }
   out.corridas.sort((a, b) => String(b.inicio || '').localeCompare(String(a.inicio || '')));
+  marcarCambiosDesde(out.corridas);
   return out;
 }
 
@@ -1551,6 +1691,27 @@ function idEstable(maquina, sid) {
 function pasosDeLaImagen(skillsDir) {
   const p = nombresDePasos(path.join(skillsDir, 'tycon-pipeline', 'scripts', 'lib', 'steps.js'));
   return p.fuente === 'tabla' ? { ...p, fuente: 'skill' } : p;
+}
+
+// un motivo del puntaje no trae rutas de la máquina a la página: se tapa cada ruta ABSOLUTA (`/…`, `C:\…`, `~/…`) hasta el
+// cierre de su paréntesis, su `;` o el fin del renglón, con espacios adentro (una carpeta «Nombre Apellido» no deja el
+// apellido). Las rutas del repo (`scripts/x.js`) y las fechas (`12/3/2026`) no son de la máquina y quedan como están
+const sinRutasDelRiesgo = (x) => String(x == null ? '' : x)
+  .replace(/(?<![\w.\\/])(?:[A-Za-z]:[\\/]|~[\\/]|\/(?=[^\s/]))[^)»;\n]*/g, '…').slice(0, 200);
+
+/**
+ * El puntaje de riesgo del cambio que anotó «Preparar el pull request» (`marker.riskScore`, lib/risk-score.js, T-566):
+ * lista blanca, sin rutas en los motivos. Una ejecución que no lo anotó sale `no_anotado`; uno que no se pudo calcular,
+ * `no_medido` con su motivo.
+ */
+function riesgoDelPedidoDe(m) {
+  const r = m && m.riskScore;
+  if (!r || typeof r !== 'object') return { estado: 'no_anotado' };
+  if (r.estado !== 'medido' || typeof r.valor !== 'number' || !Number.isFinite(r.valor)) return { estado: 'no_medido', motivo: sinRutasDelRiesgo(r.motivo) };
+  const reglas = (Array.isArray(r.reglas) ? r.reglas : []).slice(0, 8)
+    .filter((x) => x && typeof x.id === 'string' && typeof x.valor === 'number' && Number.isFinite(x.valor))
+    .map((x) => ({ id: x.id.slice(0, 60), valor: x.valor, detalle: sinRutasDelRiesgo(x.detalle) }));
+  return { estado: 'medido', valor: r.valor, reglas, sin_hallazgos: r.sin_hallazgos === true };
 }
 
 const copiar = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
@@ -1951,6 +2112,7 @@ tr.abierta td{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--accent)
 .fuera{font-size:11.5px;line-height:1.45;color:var(--ink-3);margin:7px 0 0;text-wrap:pretty}.fuera b{color:var(--ink-2)}
 .minis{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-top:13px}
 .mini.ancha{grid-column:span 2}@media (max-width:900px){.mini.ancha{grid-column:auto}}
+.hist .hist-parte{margin:8px 0 0;padding-top:6px;border-top:1px solid var(--line)}.hist h5{margin:0 0 4px;font-size:12px}.hist ol,.hist ul{margin:4px 0 0 18px;padding:0}.hist li{margin:2px 0}
 .mini{background:var(--surface);border:1px solid var(--line);padding:12px 14px}
 .mini.blind{border-style:dashed;background-image:repeating-linear-gradient(135deg,transparent 0 7px,color-mix(in srgb,var(--hatch) 20%,transparent) 7px 8px)}
 .mini h4{margin:0 0 8px;font-size:12.5px;font-weight:600}.mini p{margin:0;font-size:12px;color:var(--ink-3)}.mini .kv{margin-bottom:7px;font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--ink-2)}
@@ -2470,6 +2632,51 @@ const CLIENTE_FUENTE = String.raw`(function () {
       }).join('') + '</ul>' + pie + '</div>';
   }
 
+  // T-520: la historia de punta a punta — el requisito, el plan, los commits, las pruebas y los revisores, en una
+  // tarjeta. Cada parte dice «no medido» con su motivo cuando la ejecución no lo trajo.
+  function tarjetaHistoria(c) {
+    var h = c.historia;
+    if (!h) return '<div class="mini blind ancha"><h4>' + T('histTitulo') + '</h4><p>' + T('histAnterior') + '</p></div>';
+    var nm = function (x) { return '<span class="rev-nd">' + T('histNoMedido') + (x && x.motivo ? ': ' + esc(x.motivo) : '') + '</span>'; };
+    var parte = function (titulo, cuerpo) { return '<div class="hist-parte"><h5>' + titulo + '</h5>' + cuerpo + '</div>'; };
+    var r = h.requisito, req;
+    if (r.estado === 'no_medido') req = nm(r);
+    else {
+      req = (r.titulo ? '<p><b>' + esc(r.titulo) + '</b></p>' : '')
+        + '<details><summary>' + T('histCriterios', { n: r.criterios.length }) + (r.recortados ? ' ' + T('histRecortados', { n: r.recortados }) : '') + '</summary><ol class="hist-criterios">'
+        + r.criterios.map(function (a) { return '<li value="' + a.n + '">' + esc(a.texto) + '</li>'; }).join('') + '</ol></details>'
+        + (r.motivo ? nm(r) : '');
+    }
+    var p = h.plan;
+    var apr = p.aprobado && p.aprobado.cuando
+      ? '<p>' + T('histAprobado', { f: esc(enLaHoraDeQuienMira(p.aprobado.cuando, 'fecha', String(p.aprobado.cuando).slice(0, 10))), v: esc(p.aprobado.via || p.aprobado.modo || '?') }) + '</p>'
+      : '<p class="rev-nd">' + T('histSinAprobar') + '</p>';
+    var plan = apr + (p.estado === 'leido' ? '<ul class="hist-plan">' + p.titulos.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : nm(p));
+    var k = h.commits;
+    var com = (k.estado === 'medido' && k.archivos !== null ? '<p>' + T('histCambio', { a: k.archivos, r: k.repos === null ? '?' : k.repos }) + '</p>' : '<p>' + nm(null) + '</p>')
+      + (k.pedidos.length ? '<p>' + k.pedidos.map(function (x) { return T('histPedido') + ' ' + esc(x.repo) + ' #' + x.numero; }).join(' · ') + '</p>' : '<p class="rev-nd">' + T('histPedidoFalta') + '</p>');
+    var u = h.pruebas, pru;
+    if (u.estado !== 'medido') pru = nm(u);
+    else pru = '<p>' + Object.keys(u.controles).map(function (x) { return esc(x) + ': <b>' + esc(u.controles[x]) + '</b>'; }).join(' · ') + '</p>'
+      + '<p>' + (u.fallaron ? T('histFallaron', { n: u.fallaron }) : T('histNingunaRoja')) + '</p>';
+    var v = h.revisores, rev;
+    if (v.estado !== 'leido') rev = nm(v);
+    else {
+      var hz = v.hallazgos, por = hz.estado === 'leido' ? hz.por_revisor : {};
+      rev = (v.implementa ? '<p>' + T('histImplementa', { t: esc(v.implementa.tipo + (v.implementa.modelo ? ' · ' + v.implementa.modelo : '')) }) + '</p>' : '')
+        + '<ul class="hist-revisores">' + v.revisaron.map(function (x) {
+          var f = por[x.agente];
+          return '<li><b>' + esc(x.agente.replace(/^tycon-/, '')) + '</b>' + (x.modelo ? ' <i>' + esc(x.modelo) + '</i>' : '') + ' — ' + T('histVueltas', { n: x.vueltas })
+            + ' · ' + (f ? T('histHallazgos', { n: f.total }) + ' (' + T('histDetalleHallazgos', { c: f.criticos, a: f.arreglados, d: f.diferidos }) + ')' + (f.reglas.length ? ' <span class="rev-nd">' + esc(f.reglas.join(', ')) + '</span>' : '') : T('histSinHallazgos'))
+            + '</li>';
+        }).join('') + '</ul>'
+        + (hz.estado === 'leido' ? '<p>' + T('histHallazgos', { n: hz.total }) + '</p>' : '<p>' + nm(hz) + '</p>');
+    }
+    return '<div class="mini ancha hist"><h4>' + T('histTitulo') + '</h4>'
+      + parte(T('histRequisito'), req) + parte(T('histPlan'), plan) + parte(T('histCommits'), com) + parte(T('histPruebas'), pru) + parte(T('histRevisores'), rev)
+      + '</div>';
+  }
+
   function tarjetaLoQueEncontraron(c) {
     if (!c.controles) return '';
     var g = c.eventos_agrupados;
@@ -2706,6 +2913,28 @@ const CLIENTE_FUENTE = String.raw`(function () {
     }).catch(function (err) { alFallarElCambio(det, caja, err, pintarCambio); });
   }
 
+  // «Corrió con»: la versión del arnés y la configuración con que arrancó la ejecución, y lo que cambió desde entonces en
+  // su máquina (la última ejecución anotada de la misma máquina). Una anterior a la anotación lo dice; nunca «sin cambios».
+  function corrioConLinea(c) {
+    var r = c.corrio_con;
+    if (!r || r.estado === 'no_anotado') return '<div class="mono sub nd">' + T('ccNoAnotado') + '</div>';
+    if (r.estado !== 'anotado') return '<div class="mono sub nd">' + T('ccNoMedido', { m: esc(r.motivo || '') }) + '</div>';
+    var nombre = { harness: T('ccObjArnes'), team: T('ccObjPerfil'), config: T('ccObjConfig'), modes: T('ccObjModos') };
+    var pieza = function (k, o) {
+      if (!o || o.estado === 'no_medido') return esc(nombre[k]) + ' ' + T('ccSinMedir');
+      if (o.estado === 'sin_perfil') return T('ccSinPerfil');
+      if (o.estado === 'sin_archivo') return T('ccSinConfig');
+      if (k === 'harness') return esc(nombre[k]) + ' ' + esc(o.version || o.commit || '?') + (o.version && o.commit ? ' (' + esc(o.commit) + ')' : '') + (o.canal ? ' · ' + T('ccCanal', { v: esc(o.canal) }) : '');
+      if (k === 'team') return esc(nombre[k]) + ' ' + esc((o.nombre ? o.nombre + ' ' : '') + (o.commit || '?'));
+      if (k === 'config') return esc(nombre[k]) + ' ' + esc(o.huella || '?');
+      return esc(nombre[k]) + ' ' + esc((o.activos || []).join(', ') || '?') + (o.predeterminado ? ' · ' + T('ccPredeterminado', { v: esc(o.predeterminado) }) : '');
+    };
+    var partes = ['harness', 'team', 'config', 'modes'].map(function (k) { return pieza(k, r[k]); });
+    var cambios = (r.cambio_desde || []).map(function (x) { return T('ccAhora', { o: esc(nombre[x.objeto] || x.objeto), v: esc(x.ahora || '?') }); });
+    return '<div class="mono sub" title="' + T('ccTitulo') + '">' + T('ccCorrioCon') + ' ' + partes.join(' · ')
+      + (cambios.length ? ' <span class="chip warn"><span class="g">◆</span>' + T('ccCambioDesde', { v: cambios.join(', ') }) + '</span>' : '') + '</div>';
+  }
+
   // story 2.27: 'idx' es la fila de la corrida en C. En el sitio, 'c' es el detalle que trajo la red (otro objeto que
   // C[idx]): buscarlo con indexOf daba -1 y ningún cambio ni parche se podía abrir (pase adversarial)
   function detalle(c, idx) {
@@ -2720,8 +2949,9 @@ const CLIENTE_FUENTE = String.raw`(function () {
       + '<div class="det-head"><div><b>Story ' + esc(c.story || '—') + '</b> <span class="mono">' + esc(c.producto ? rotulo(c.producto) : T('productoSinRegistrar')) + '</span>'
       + (M.multi ? ' <span class="mono">· ' + (c.maquina ? esc(c.maquina) + (c.maquina_nota ? ' (' + esc(c.maquina_nota) + ')' : '') : T('maquinaSinDeclarar') + ' ' + esc(c.maquina_motivo || '')) + '</span>' : '')
       + (c.descripcion ? '<div class="det-desc">' + esc(c.descripcion.texto) + ' <span class="nd">' + T('descSegun', { f: esc(c.descripcion.fuente) }) + '</span></div>' : '<div class="det-desc nd">' + T('sinDescripcion') + '</div>')
-      + '<div class="mono sub">' + esc(enLaHoraDeQuienMira(c.inicio, 'fechaHora', (c.inicio || '').slice(0, 16).replace('T', ' ') + ' UTC')) + ' · ' + (c.dur_ms ? dt(c.dur_ms / 60000) : T('sinDuracion')) + '</div></div>'
+      + '<div class="mono sub">' + esc(enLaHoraDeQuienMira(c.inicio, 'fechaHora', (c.inicio || '').slice(0, 16).replace('T', ' ') + ' UTC')) + ' · ' + (c.dur_ms ? dt(c.dur_ms / 60000) : T('sinDuracion')) + '</div>' + corrioConLinea(c) + '</div>'
       + '<div class="det-chips">' + chips + '<button class="cerrar">' + T('cerrar') + ' ✕</button></div></div>'
+      + riesgoLinea(c)
       + '<div class="tl">' + tl + '</div><div class="qtok" hidden></div>'
       + ((c._notas && c._notas.length) ? '<p class="fuera">' + c._notas.join(' ') + '</p>' : '')
       + '<div class="tlleg">'
@@ -2737,10 +2967,23 @@ const CLIENTE_FUENTE = String.raw`(function () {
       + '<p class="tlnota">' + T('ejeNota1') + ' <b>' + T('ejeNota2') + '</b> ' + T('ejeNota3')
       + notaTiempos(c)
       + (c.motivo_tramos ? ' <b>' + esc(c.motivo_tramos) + '.</b>' : '') + '</p>'
-      + '<div class="minis">' + tarjetaLoQueEncontraron(c) + tarjetaControles(c) + tarjetaAgentes(c) + tarjetaConsumo(c) + tarjetaFirmas(c) + '</div>'
+      + '<div class="minis">' + tarjetaHistoria(c) + tarjetaLoQueEncontraron(c) + tarjetaControles(c) + tarjetaAgentes(c) + tarjetaConsumo(c) + tarjetaFirmas(c) + '</div>'
       + tarjetaCambios(c, idx) + '</div>';
   }
   if (typeof window !== 'undefined') { window.__detalle = detalle; }
+
+  // El puntaje de riesgo del cambio (T-566): el número y cada regla que se cumplió, como en la ventana del pedido. Una
+  // ejecución que no lo anotó no dibuja nada: es de antes del puntaje o no llegó a «Preparar el pull request».
+  function riesgoLinea(c) {
+    var r = c.riesgo_del_pedido;
+    if (!r || r.estado === 'no_anotado') return '';
+    if (r.estado !== 'medido') return '<div class="mono sub nd">' + T('rgNoMedido', { m: esc(r.motivo || '') }) + '</div>';
+    var v = String(r.valor).replace('.', ',');
+    var cls = r.valor >= 0.9 ? 'bad' : r.valor >= 0.45 ? 'warn' : 'ok';
+    var motivos = (r.reglas || []).filter(function (x) { return x.id !== 'chico'; }).map(function (x) { return esc(x.detalle || x.id); });
+    return '<div class="mono sub" title="' + T('rgTitulo') + '"><span class="chip ' + cls + '">' + T('rgRiesgo', { v: v }) + '</span> '
+      + (motivos.length ? motivos.join('; ') : T('rgChico')) + (r.sin_hallazgos ? ' · ' + T('rgSinHallazgos') : '') + '</div>';
+  }
 
   // ─── la capa ejecutiva: se dibuja acá para que el filtro la RECALCULE ───
   var med = function (texto, den, extra) { var o = { estado: 'medido', texto: texto, den: den }; for (var k in (extra || {})) o[k] = extra[k]; return o; };

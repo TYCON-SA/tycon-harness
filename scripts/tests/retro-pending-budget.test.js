@@ -20,7 +20,7 @@ const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir
 function env(home, extra = {}) {
   const e = {};
   for (const [k, v] of Object.entries(process.env)) if (!/^(GIT_|TYCON_|BUILD_|SYSTEM_|TF_BUILD|CLAUDE_|CODEX_|GH_|AZURE_)/.test(k)) e[k] = v;
-  return { ...e, HOME: home, USERPROFILE: home, TYCON_RETRO_LAB_DIRS: '', TYCON_RETRO_GATE_FOREIGN_MAX_AGE_DAYS: '100000', TYCON_RETRO_ASK_REMOTE: '0',
+  return { ...e, HOME: home, USERPROFILE: home, TYCON_RETRO_LAB_DIRS: '', TYCON_RETRO_GATE_FOREIGN_MAX_AGE_DAYS: '100000', TYCON_RETRO_ASK_REMOTE: '0', TYCON_RETRO_NOTICE_BACKGROUND: '0',
     TYCON_PROFILE: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(home, 'sin-global'),
     GIT_AUTHOR_NAME: 'Lab', GIT_AUTHOR_EMAIL: 'lab@example.com', GIT_COMMITTER_NAME: 'Lab', GIT_COMMITTER_EMAIL: 'lab@example.com',
     GIT_AUTHOR_DATE: '2026-10-01T10:00:00', GIT_COMMITTER_DATE: '2026-10-01T10:00:00', ...extra };
@@ -85,6 +85,7 @@ function laboratorio(bin) {
   };
   return {
     estado,
+    correr,
     cierre: (cwd, extra) => correr({ session_id: 's1', hook_event_name: 'Stop', stop_hook_active: false, cwd }, extra),
     arranque: (cwd, extra) => correr({ session_id: 's2', hook_event_name: 'SessionStart', source: 'startup', cwd }, { TYCON_RETRO_PENDING_MIN_AGE_MIN: '0', ...extra }),
     sembrar: (entrada) => fs.appendFileSync(ledger, `${JSON.stringify({ ts: '2026-10-05T10:00:00.000Z', sessionId: 'otra', branch: 'main', cmd: 'git push origin main', ...entrada })}\n`),
@@ -159,4 +160,72 @@ test('T5 Arranque_NoPagablesEnUnaLinea: más de tres entradas que ningún latido
   assert.ok(linea[0].includes(archivo), `la línea nombra el archivo: ${linea[0]}`);
   const lista = fs.readFileSync(archivo, 'utf8');
   for (const sha of shas) assert.match(lista, new RegExp(`${dir} @ ${sha}[^\\n]*--correct --repo "${dir}" --sha ${sha}`), lista);
+});
+
+// La foto del aviso de arranque (F19): la sesión nueva dice lo que vio la mirada anterior en su carpeta, con su edad, y
+// la de ahora corre de fondo. Con la variable en 1 (las demás pruebas la fijan en 0, en línea).
+const conFoto = { TYCON_RETRO_NOTICE_BACKGROUND: '1' };
+const fotoDe = (lab) => path.join(lab.estado, 'retro-pending-notice.json');
+/** Corre la foto de la carpeta `dir` `ms` milisegundos hacia atrás. */
+function envejecer(lab, dir, ms) {
+  const f = JSON.parse(fs.readFileSync(fotoDe(lab), 'utf8'));
+  for (const [k, v] of Object.entries(f.fotos)) if (k.startsWith(`${fs.realpathSync(dir)}|`)) v.ts -= ms;
+  fs.writeFileSync(fotoDe(lab), JSON.stringify(f));
+}
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('T6 Arranque_FotoYVueltaDeFondo: la sesión nueva dice la foto anterior con su edad, sin git; la vuelta de fondo la renueva para el próximo arranque', async () => {
+  const bin = binDeMentira();
+  const aca = repo('acme-backend');
+  const lab = laboratorio(bin);
+  lab.sembrar({ repoPath: aca.dir, sha: aca.base.slice(0, 12) });
+  // sin foto mira en línea, como antes, y la deja
+  const primero = lab.arranque(aca.dir, conFoto);
+  assert.strictEqual(primero.status, 0, primero.stderr);
+  assert.match(primero.stdout, new RegExp(aca.base.slice(0, 12)), primero.stdout);
+  assert.doesNotMatch(primero.stdout, /lo que se vio en esta carpeta/, 'la primera mirada es de ahora');
+  assert.ok(fs.existsSync(fotoDe(lab)), 'dejó la foto');
+  // un merge nuevo: la foto reciente se dice tal cual, sin git en el repo y sin lanzar otra vuelta (es de hace segundos)
+  const segundo = commit(aca.dir, 'segundo.txt').slice(0, 12);
+  lab.sembrar({ repoPath: aca.dir, sha: segundo });
+  const antes = llamadas(bin).length;
+  const conFotoReciente = lab.arranque(aca.dir, conFoto);
+  assert.match(conFotoReciente.stdout, /lo de abajo es lo que se vio en esta carpeta hace 1 min; lo de ahora se mira de fondo/, conFotoReciente.stdout);
+  assert.match(conFotoReciente.stdout, new RegExp(aca.base.slice(0, 12)), 'dice lo que avisaba la foto');
+  assert.doesNotMatch(conFotoReciente.stdout, new RegExp(segundo), 'lo nuevo sale en un arranque posterior');
+  assert.deepStrictEqual(llamadas(bin).slice(antes).filter((l) => l.includes(aca.dir)), [], 'con la foto no corre git en el repo');
+  assert.ok(!JSON.parse(fs.readFileSync(fotoDe(lab), 'utf8')).intentos[`${fs.realpathSync(aca.dir)}|cwd`], 'una foto de hace segundos no lanza otra vuelta');
+  // la foto de hace 5 minutos lanza la vuelta de fondo, que deja la de ahora para el próximo arranque
+  envejecer(lab, aca.dir, 5 * 60 * 1000);
+  const conFotoVieja = lab.arranque(aca.dir, conFoto);
+  assert.match(conFotoVieja.stdout, /se vio en esta carpeta hace 5 min/, conFotoVieja.stdout);
+  let renovada = '';
+  for (let i = 0; i < 100 && !renovada.includes(segundo); i++) {
+    await dormir(200);
+    try { renovada = Object.values(JSON.parse(fs.readFileSync(fotoDe(lab), 'utf8')).fotos).map((f) => f.salida).join('\n'); } catch { /* a medio escribir no queda: se cambia de nombre */ }
+  }
+  assert.match(renovada, new RegExp(segundo), `la vuelta de fondo dejó la foto con el merge nuevo: ${renovada}`);
+  assert.ok(!fs.existsSync(path.join(lab.estado, 'retro-pending-notice.lock')), 'la vuelta soltó su candado');
+  assert.match(lab.arranque(aca.dir, conFoto).stdout, new RegExp(segundo), 'el próximo arranque lo dice');
+});
+
+test('T7 Arranque_FotoSoloParaSesionNuevaYVigente: al reanudar, con una foto de más de 3 h, de otra carpeta o con la variable en 0, mira en línea', () => {
+  const bin = binDeMentira();
+  const aca = repo('acme-backend');
+  const otro = repo('acme-frontend');
+  const lab = laboratorio(bin);
+  lab.sembrar({ repoPath: aca.dir, sha: aca.base.slice(0, 12) });
+  lab.arranque(aca.dir, conFoto);
+  const segundo = commit(aca.dir, 'segundo.txt').slice(0, 12);
+  lab.sembrar({ repoPath: aca.dir, sha: segundo });
+  const enLinea = (r, por) => {
+    assert.match(r.stdout, new RegExp(segundo), `${por}: mira en línea\n${r.stdout}`);
+    assert.doesNotMatch(r.stdout, /lo que se vio en esta carpeta/, `${por}: no dice la foto`);
+  };
+  enLinea(lab.arranque(aca.dir, { TYCON_RETRO_NOTICE_BACKGROUND: '0' }), 'con la variable en 0');
+  enLinea(lab.correr({ session_id: 's2', hook_event_name: 'SessionStart', source: 'resume', cwd: aca.dir }, { TYCON_RETRO_PENDING_MIN_AGE_MIN: '0', ...conFoto }), 'al reanudar');
+  // la carpeta de otro repo no usa la foto de ésta
+  assert.doesNotMatch(lab.arranque(otro.dir, conFoto).stdout, /lo que se vio en esta carpeta/, 'otra carpeta, otra foto');
+  envejecer(lab, aca.dir, 3 * 3600 * 1000 + 60 * 1000);
+  enLinea(lab.arranque(aca.dir, conFoto), 'con la foto de más de 3 h');
 });

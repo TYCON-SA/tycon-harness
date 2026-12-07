@@ -12,5 +12,39 @@
       "depth": "standard",
       "prefixes": ["GO"]
     }
+  ],
+  "shortPathSignals": [
+    {
+      "id": "usuario-del-contexto",
+      "strength": "strong",
+      "files": ["**/*.go"],
+      "exclude": ["**/*.test.*", "**/*.spec.*", "**/tests/**", "**/__tests__/**", "**/*Tests/**", "**/*_test.go"],
+      "pattern": "\\.Value\\(\\s*\\w*(?:[Uu]ser|[Uu]suario|[Cc]laims|[Ss]ession|[Tt]enant)\\w*\\s*\\)|\\b\\w*(?:User|Usuario|Claims|Session|Tenant)\\w*FromContext\\(",
+      "says": "el usuario sacado del contexto"
+    },
+    {
+      "id": "autorizacion",
+      "strength": "strong",
+      "files": ["**/*.go"],
+      "exclude": ["**/*.test.*", "**/*.spec.*", "**/tests/**", "**/__tests__/**", "**/*Tests/**", "**/*_test.go"],
+      "pattern": "\\b(?:RequireAuth|RequireRole|RequirePermission|Authorize|HasRole|HasPermission|IsAdmin|CheckPermission)\\w*\\(|\\bjwt\\.Parse\\w*\\(",
+      "says": "un middleware o un chequeo de autorización"
+    },
+    {
+      "id": "filtro-por-usuario",
+      "strength": "strong",
+      "files": ["**/*.go", "**/*.sql"],
+      "exclude": ["**/*.test.*", "**/*.spec.*", "**/tests/**", "**/__tests__/**", "**/*Tests/**", "**/*_test.go"],
+      "pattern": "\\b[Ww][Hh][Ee][Rr][Ee]\\b[^\\n]*\\b(?:(?:[Uu]ser|[Oo]wner|[Tt]enant|[Cc]liente?|[Cc]ustomer|[Oo]rg|[Uu]suario)_?[Ii][Dd]|(?:[Uu]ser|[Uu]suario)_?[Nn]ame|[Ii][Dd]_?(?:[Uu]suario|[Cc]liente))\\b|\\b[Aa][Nn][Dd]\\s+[\\w.\"\\[\\]]*\\b(?:(?:[Uu]ser|[Oo]wner|[Tt]enant|[Cc]liente?|[Cc]ustomer|[Oo]rg|[Uu]suario)_?[Ii][Dd]|(?:[Uu]ser|[Uu]suario)_?[Nn]ame|[Ii][Dd]_?(?:[Uu]suario|[Cc]liente))\\b\\s*(?:=|[Ii][Nn]\\b)",
+      "says": "un filtro por usuario en una consulta"
+    },
+    {
+      "id": "migracion-destructiva",
+      "strength": "strong",
+      "files": ["**/*.sql"],
+      "exclude": ["**/*.test.*", "**/*.spec.*", "**/tests/**", "**/__tests__/**", "**/*Tests/**"],
+      "pattern": "\\b(?:[Dd][Rr][Oo][Pp]|[Tt][Rr][Uu][Nn][Cc][Aa][Tt][Ee])\\b|\\b[Dd][Ee][Ll][Ee][Tt][Ee]\\s+[Ff][Rr][Oo][Mm]\\b(?!.*\\b[Ww][Hh][Ee][Rr][Ee]\\b)|\\b[Uu][Pp][Dd][Aa][Tt][Ee]\\b(?=.*\\b[Ss][Ee][Tt]\\b)(?!.*\\b[Ww][Hh][Ee][Rr][Ee]\\b)",
+      "says": "una migración que borra o cambia datos"
+    }
   ]
 }

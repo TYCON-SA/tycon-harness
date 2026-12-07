@@ -280,4 +280,12 @@ function read(args, ctx) {
   return { ok: true, value: { id, estado: cerrado ? 'cerrado' : (etiqueta || 'abierto'), cerrado, warnings: [...d.warnings] } };
 }
 
-module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read };
+/** El comentario vivo de la ejecución en el issue de la historia (T-521): status-comments.js. */
+function statusComment(args, ctx) {
+  if (!idValido(args.id)) return no('rechazado', `el número del issue no es un número: ${JSON.stringify(args.id)}`);
+  const d = destino(args, ctx);
+  if (d.problem) return d.problem;
+  return require('./status-comments.js').upsert(ctx, d.repo, Number(String(args.id).trim()), args);
+}
+
+module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read, 'work-item.status-comment': statusComment };

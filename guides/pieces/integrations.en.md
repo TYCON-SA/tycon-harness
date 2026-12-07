@@ -154,7 +154,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **What it is:** The guide to lowering the cost of the pipeline: a cheap executor for the mechanical work, an expensive model only for judgment.
 
-**Why it exists:** It assigns the model per job: it lowers a reviewer by one level, `pipeline.js advisors --cost-tier lean` offers Haiku as an option, and the orchestrator suggests a session effort according to the story's complexity. Each move is reverted separately.
+**Why it exists:** It assigns the model per job: it lowers a reviewer by one level, `pipeline.js advisors --cost-tier lean` offers the economy level as an option, and the orchestrator suggests a session effort according to the story's complexity. Each move is reverted separately.
 
 **Who uses it:** The pipeline orchestrator and whoever chooses the session model.
 
