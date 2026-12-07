@@ -24,6 +24,7 @@ const path = require('path');
 const RAIZ = path.join(__dirname, '..', '..');
 const SUITES = [
   'skills/tycon-pipeline/scripts/tests/unit.test.js',
+  'skills/tycon-pipeline/scripts/tests/unit-steps-and-closure.test.js',
   // las seis suites rápidas que el instalador corre en cada arranque (UNIT_TESTS de install-tycon-hooks.sh): antes de
   // prenderlas en Windows (A80) tienen que aislarse también ahí
   'skills/tycon-pipeline/scripts/tests/story-gate.test.js',

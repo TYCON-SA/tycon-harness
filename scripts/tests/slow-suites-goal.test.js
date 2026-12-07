@@ -18,11 +18,14 @@
  *   T22 Lentas_NadaSeEscondio            — ni a la noche, ni salteado, ni tope menor, ni fuera de suites.json
  *   T30 Lentas_MedicionConCarga          — el antes y el después también en un día normal, con su carga
  *   T31 Lentas_UnArchivoPorSuite         — cada suite bajada en su archivo, y dos pedidos con suites distintas no chocan
+ *   T32 Lentas_PartidaEnOtroArchivo      — una suite partida declara sus partes; cuentan como de la suite, y sin motivo frena
  *
  * 🔴 Falla con: un registro sin medir, un después sobre la meta sin lo que falta o sin la excepción del dueño, una meta
  *    de suite mal calculada, una suite con un caso de menos o renombrado (salvo el que el registro declara en
  *    `casos_renombrados`, con su historia y su motivo), un `skip`
- *    nuevo, un peso o un tope menor, o una suite que pasó a correr sólo cuando se la toca.
+ *    nuevo, un peso o un tope menor, o una suite que pasó a correr sólo cuando se la toca. Una suite partida en otro
+ *    archivo lo declara en `partida_en`, con su historia y su motivo: los casos, los saltos y los topes de sus partes
+ *    cuentan como suyos, y cada parte tiene que estar en suites.json, correr siempre y no ser pesada.
  * Una bajada medida después de la medición de antes trae su propio `commit_antes`, el del público donde se midió su antes:
  * sus casos, sus saltos y sus topes se comparan con ese commit, que tiene que ser un ancestro de HEAD.
  * stable-data: no crea commits ni lee el reloj; de git sólo lee el propio clon (`show`, `cat-file -e`, `rev-parse` y
@@ -103,6 +106,19 @@ const entradaDe = (suites, archivo) => [...(suites.diarias || []), ...(suites.se
   const base = e.raiz === 'agent-skills' ? 'skills' : 'scripts';
   return `${base}/${e.ruta}` === archivo;
 });
+/**
+ * Los archivos de una suite bajada: el suyo y los que declara en `partida_en`, si se partió para alejarla de un tope.
+ * Cada parte trae su archivo, su historia y su motivo; sus casos, sus saltos y sus topes cuentan como de la suite.
+ */
+function archivosDeLaSuite(b) {
+  const partes = (b.partida_en || []).map((p) => {
+    assert.ok(p && p.archivo && p.historia && String(p.motivo || '').trim(), `${b.archivo}: una parte sin su archivo, su historia o su motivo`);
+    assert.notEqual(p.archivo, b.archivo, `${b.archivo}: una parte que es la misma suite`);
+    return p.archivo;
+  });
+  return [b.archivo, ...partes];
+}
+const textoDeLaSuite = (b, leer) => archivosDeLaSuite(b).map(leer).join('\n');
 
 test('T18 Lentas_TablaCompletaEnElRegistro — las dos mediciones, las bajadas con su meta y las partes de GitHub', () => {
   const r = registro();
@@ -147,7 +163,6 @@ test('T19 Lentas_MismosCasos — cada suite bajada tiene todos los casos del com
     if (bases[i] !== r.antes.commit) assert.ok(esAncestro(bases[i]), `${b.archivo}: su commit_antes no es un ancestro de HEAD`);
     const antes = enCommit(bases[i], b.archivo);
     assert.ok(antes !== null, `${b.archivo} no existía en el commit de antes`);
-    const ahora = fs.readFileSync(path.join(ROOT, b.archivo), 'utf8');
     assert.ok(casos(b.archivo, antes).length > 0, `${b.archivo}: no encontré sus casos`);
     // un caso que una historia posterior renombró a propósito cuenta con su nombre nuevo: sólo si el registro lo declara,
     // con su historia y su motivo
@@ -155,8 +170,9 @@ test('T19 Lentas_MismosCasos — cada suite bajada tiene todos los casos del com
       assert.ok(r.antes && r.ahora && r.historia && String(r.motivo || '').trim(), `${b.archivo}: un renombrado sin su historia o su motivo`);
       return [r.antes, r.ahora];
     }));
-    // un caso de menos o renombrado sin declararlo frena; uno nuevo no: la suite puede crecer después de bajada
-    const hoy = new Set(casos(b.archivo, ahora));
+    // un caso de menos o renombrado sin declararlo frena; uno nuevo no: la suite puede crecer después de bajada. Los de
+    // sus partes declaradas cuentan como suyos
+    const hoy = new Set(archivosDeLaSuite(b).flatMap((a) => casos(a, fs.readFileSync(path.join(ROOT, a), 'utf8'))));
     assert.deepEqual(casos(b.archivo, antes).map((c) => renombrados.get(c) || c).filter((c) => !hoy.has(c)), [], `${b.archivo}: le faltan casos que tenía, o cambiaron de nombre`);
   }
 });
@@ -273,11 +289,41 @@ test('T22 Lentas_NadaSeEscondio — ni a la noche, ni salteado, ni tope menor, n
     const pa = numerosDe(pesosAntes, nombre);
     const pn = numerosDe(pesosAhora, nombre);
     for (const [k, v] of pa) assert.ok(pn.has(k) && pn.get(k) >= v, `${b.archivo}: suites-weights.json ${k} bajó de ${v} a ${pn.get(k)}`);
+    // cada parte declarada corre como la suite: en suites.json, siempre, y fuera de las pesadas
+    for (const parte of archivosDeLaSuite(b).slice(1)) {
+      const e = entradaDe(suitesAhora, parte);
+      assert.ok(e, `${parte} (parte de ${b.archivo}) no está en suites.json`);
+      assert.ok(!e.gate_only_when_touching, `${parte} (parte de ${b.archivo}): corre sólo cuando se la toca`);
+      const n = path.basename(parte);
+      assert.ok(pesadasAhora.split(n).length <= pesadasAntes.split(n).length, `${parte} (parte de ${b.archivo}): entró a heavy-suites.json`);
+    }
+    // los saltos y los topes de las partes cuentan como de la suite
     const codigoAntes = enCommit(base, b.archivo);
-    const codigoAhora = leer(b.archivo);
+    const codigoAhora = textoDeLaSuite(b, leer);
     assert.ok(saltos(codigoAhora) <= saltos(codigoAntes), `${b.archivo}: un caso salteado o pendiente nuevo`);
     const ta = topes(codigoAntes);
     const tn = topes(codigoAhora);
     assert.ok(tn.length >= ta.length && ta.every((v, i) => tn[i] >= v), `${b.archivo}: un tope menor (${ta} → ${tn})`);
   }
+});
+
+// T32 Lentas_PartidaEnOtroArchivo
+// 🔴 Falla con: contar como faltantes los casos que una suite movió a otro archivo al partirse (T-608: unit.test.js se
+//    partió para alejarla del tope del freno de guiones), o aceptar una parte sin su historia y su motivo, que sería
+//    la forma de sacar casos de una suite bajada sin decirlo.
+test('T32 Lentas_PartidaEnOtroArchivo — una suite partida declara sus partes; cuentan como de la suite, y sin motivo frena', () => {
+  const b = { archivo: 'a/suite.test.js', partida_en: [{ archivo: 'a/suite-2.test.js', historia: 'T-608', motivo: 'lejos del tope' }] };
+  assert.deepEqual(archivosDeLaSuite(b), ['a/suite.test.js', 'a/suite-2.test.js']);
+  const textos = { 'a/suite.test.js': "test('uno', () => {});", 'a/suite-2.test.js': "test('dos', () => {}, { timeout: 5 });" };
+  const texto = textoDeLaSuite(b, (a) => textos[a]);
+  assert.deepEqual(casos('a/suite.test.js', texto), ['dos', 'uno'], 'los casos de la parte cuentan como de la suite');
+  assert.deepEqual(topes(texto), [5], 'y sus topes también');
+  assert.deepEqual(archivosDeLaSuite({ archivo: 'a/s.test.js' }), ['a/s.test.js'], 'sin partes, la suite es su archivo');
+  for (const mala of [{ archivo: 'a/x.test.js', historia: 'T-608' }, { archivo: 'a/x.test.js', motivo: 'x' }, { historia: 'T-608', motivo: 'x' }]) {
+    assert.throws(() => archivosDeLaSuite({ archivo: 'a/s.test.js', partida_en: [mala] }), /sin su archivo, su historia o su motivo/, JSON.stringify(mala));
+  }
+  assert.throws(() => archivosDeLaSuite({ archivo: 'a/s.test.js', partida_en: [{ archivo: 'a/s.test.js', historia: 'T', motivo: 'm' }] }), /la misma suite/);
+  // la suite partida de verdad: todos los casos de antes siguen entre sus dos archivos
+  const unit = registro().bajadas.find((x) => x.archivo.endsWith('/unit.test.js'));
+  assert.ok(unit && archivosDeLaSuite(unit).length === 2, 'unit.test.js declara su parte');
 });

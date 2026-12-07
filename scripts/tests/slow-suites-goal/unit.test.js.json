@@ -16,6 +16,13 @@
         "historia": "8.283",
         "motivo": "saltear pruebas primero pide la firma del dueño: el flag solo ya no satisface el gate; con la firma lo prueba atdd-skip.test.js (T4)"
       }
+    ],
+    "partida_en": [
+      {
+        "archivo": "skills/tycon-pipeline/scripts/tests/unit-steps-and-closure.test.js",
+        "historia": "T-608",
+        "motivo": "unit.test.js pesaba 506 KB, a 18 KB del tope del freno de guiones que corren (512 KB): pasado el tope, frena en falso cuando alguien la cambia. La segunda mitad, los pasos de una ejecución y su cierre, se movió entera, sin cambiar ningún caso"
+      }
     ]
   }
 ]

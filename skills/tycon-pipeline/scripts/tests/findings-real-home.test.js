@@ -32,6 +32,8 @@ const PIPELINE = path.join(SCRIPTS, 'pipeline.js');
 const { stateDir } = require(path.join(SCRIPTS, 'lib', 'state-dir.js'));
 
 const UNIT = path.join(__dirname, 'unit.test.js');
+// la mitad de unit.test.js con los pasos de una ejecución y su cierre (partida en T-608)
+const UNIT_PASOS = path.join(__dirname, 'unit-steps-and-closure.test.js');
 const SIGNER = path.join(__dirname, 'write-findings-signer.test.js');
 const T1_NOMBRE = 'writeFindings + findings-status: escribe validado, status pasa de missing(exit3) a present';
 const T2_NOMBRE = 'ProyeccionDelRunDirAlRepoDeLaStory_SoloRosterYFindings';
@@ -77,7 +79,7 @@ test('FindingsSuites_PoisonedRealHome_StayGreen @story-8.269 @ac-4', () => {
   try {
     // las tres se corren siempre y se dice cuáles cayeron: una que cae no tapa a las otras
     const caidas = [];
-    for (const [archivo, nombre] of [[UNIT, T1_NOMBRE], [UNIT, T2_NOMBRE], [SIGNER, null]]) {
+    for (const [archivo, nombre] of [[UNIT, T1_NOMBRE], [UNIT_PASOS, T2_NOMBRE], [SIGNER, null]]) {
       const r = correrSuite(casa, archivo, nombre);
       const quien = `${path.basename(archivo)}${nombre ? ` «${nombre}»` : ''}`;
       const stdout = r.stdout || '';

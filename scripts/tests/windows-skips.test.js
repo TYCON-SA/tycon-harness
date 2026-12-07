@@ -32,6 +32,7 @@ const SUITES = [
   'skills/tycon-pipeline/scripts/tests/ledger-visible.test.js',
   'skills/tycon-pipeline/scripts/tests/run-close.test.js',
   'skills/tycon-pipeline/scripts/tests/unit.test.js',
+  'skills/tycon-pipeline/scripts/tests/unit-steps-and-closure.test.js',
 ];
 
 const BASE_WINDOWS = String.raw`(?:process\.platform|os\.platform\(\))\s*===\s*['"]win32['"]|\bEN_WINDOWS\b|\benWindows\b`;

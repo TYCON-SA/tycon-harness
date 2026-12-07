@@ -156,7 +156,6 @@
     "skills/tycon-pipeline/scripts/tests/test-gate-report.test.js",
     "skills/tycon-pipeline/scripts/tests/test-mutation-check.js",
     "skills/tycon-pipeline/scripts/tests/touched-files.test.js",
-    "skills/tycon-pipeline/scripts/tests/unit.test.js",
     "skills/tycon-pipeline/scripts/tests/validator-reloop.test.js"
   ],
   "reloj": [
