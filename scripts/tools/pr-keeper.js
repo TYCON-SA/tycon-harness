@@ -471,7 +471,7 @@ function latir(home, intervalo, extra = {}) {
  * UNO POR ORGANIZACIÓN (T-600): con `coordination.pr_keeper_machine` en el perfil, el cuidador corre sólo en esa máquina.
  * Las dos máquinas miraban los mismos pedidos de la misma cuenta, cada una por su lado. `{ designada, esta, otra }`:
  * `otra` es true sólo si las dos se saben y no son la misma (con o sin el código del final). Sin la clave, o sin saber el nombre de esta máquina, corre
- * como antes: no saberlo no deja a la organización sin cuidador.
+ * como antes: no saberlo no deja a la organización sin cuidador. Sin la clave, `esta` es null: no se pregunta.
  */
 function maquinaDelCuidador({ home = os.homedir(), env = process.env, arnes, nombre } = {}) {
   let designada = null;
@@ -480,6 +480,9 @@ function maquinaDelCuidador({ home = os.homedir(), env = process.env, arnes, nom
     const v = T.coordinacion(T.cargar({ home, env, ...(arnes ? { arnes } : {}) })).pr_keeper_machine.value;
     designada = typeof v === 'string' && v.trim() ? v.trim() : null;
   } catch { designada = null; }
+  // sin máquina designada, el nombre de ésta no cambia la respuesta y no se pregunta: en macOS sale de `scutil`, un
+  // proceso por pregunta, y el aviso de la coordinadora lo pide en cada turno
+  if (!designada) return { designada: null, esta: null, otra: false };
   let esta = null;
   try { esta = (nombre || require(path.join(ROOT, 'scripts', 'metrics', 'upload-runs.js')).nombreDeMaquina)() || null; } catch { esta = null; }
   // el nombre lleva al final el código de la máquina (`-b274e100`), que cambia si se regenera: con el mismo nombre sin el
