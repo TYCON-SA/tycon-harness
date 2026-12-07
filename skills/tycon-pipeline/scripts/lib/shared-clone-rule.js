@@ -34,9 +34,11 @@ const path = require('path');
 // las opciones de `git commit`, `git push` y `git checkout`/`switch` con el valor en la palabra siguiente
 const CON_VALOR = new Set(['-m', '--message', '-F', '--file', '-C', '--reuse-message', '-c', '--reedit-message',
   '--author', '--date', '-t', '--template', '--cleanup', '--fixup', '--squash', '--trailer', '--pathspec-from-file',
-  '--repo', '--receive-pack', '--exec', '-o', '--push-option', '--signed', '--recurse-submodules', '--conflict',
-  '-b', '-B', '--orphan']);
-const CREA = new Set(['-b', '-B', '-c', '-C', '--orphan']);
+  '--repo', '--receive-pack', '--exec', '-o', '--push-option', '--conflict',
+  '-b', '-B', '--orphan', '--create', '--force-create']);
+const CREA = new Set(['-b', '-B', '-c', '-C', '--orphan', '--create', '--force-create']);
+// la rama actual escrita como un comando (`$(git branch --show-current)`): es HEAD
+const RAMA_ACTUAL = /^\$\(\s*git\s+(branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+--short\s+(-q\s+)?HEAD)\s*\)$/;
 const DE_CHECKOUT = new Set(['checkout', 'switch']);
 
 function git(dir, args) {
@@ -99,7 +101,7 @@ function copiaDe(dir, consultar) {
  * A qué rama deja la copia un `checkout`/`switch`: el nombre, `null` si la deja suelta o no se sabe, o `undefined` si
  * no la mueve (trae archivos).
  */
-function ramaDespuesDe(g, dir, consultar) {
+function ramaDespuesDe(g, dir, consultar, movida) {
   const sigue = (g.resto || []).some((x) => x === '-t' || x === '--track');
   const resto = (g.resto || []).filter((x) => x !== '-t' && x !== '--track');
   if (tiene(resto, '-p', '--patch')) return undefined;
@@ -111,7 +113,13 @@ function ramaDespuesDe(g, dir, consultar) {
   const ns = nombres(resto);
   if (!ns.length) return undefined;
   const n = ns[0];
-  if (n === '-' || /[$`]/.test(n)) return null;
+  if (n === 'HEAD' || n === '@') return tiene(resto, '--detach', '-d') ? null : undefined;   // no cambia de rama
+  if (n === '-' || n === '@{-1}') {
+    if (movida) return null;   // la anterior es la que dejó el mismo comando: no se sigue
+    const prev = consultar(dir, ['rev-parse', '--symbolic-full-name', '@{-1}']);
+    return prev.ok && prev.out.startsWith('refs/heads/') ? prev.out.slice('refs/heads/'.length) : null;
+  }
+  if (/[$`]/.test(n)) return null;
   if (g.sub === 'checkout' && ns.length > 1) return undefined;   // `git checkout <rama> <archivo>`
   if (consultar(dir, ['show-ref', '--verify', '--quiet', `refs/heads/${n}`]).ok) return n;
   const remotos = consultar(dir, ['remote']);
@@ -133,8 +141,14 @@ function ramaDelEmpuje(g, dir, actual, movida, consultar) {
   const ns = nombres(resto);
   const refspecs = ns.slice(1);
   if (!refspecs.length && tiene(resto, '--tags')) return null;
-  if (refspecs.length > 1 || refspecs.some((r) => /[$`*]/.test(r) || r.startsWith(':') || r.startsWith('refs/tags/'))) return null;
-  let rama = refspecs.length ? refspecs[0].replace(/^\+/, '') : null;
+  if (refspecs.length > 1) {
+    // varias: la primera de trabajo que sube
+    for (const r of refspecs) { const x = ramaDelEmpuje({ resto: [ns[0], r] }, dir, actual, movida, consultar); if (x) return x; }
+    return null;
+  }
+  const escrito = refspecs.length && RAMA_ACTUAL.test(refspecs[0]) ? 'HEAD' : refspecs[0];
+  if (escrito && (/[$`*]/.test(escrito) || escrito.startsWith(':') || escrito.startsWith('refs/tags/'))) return null;
+  let rama = escrito ? escrito.replace(/^\+/, '') : null;
   // una etiqueta (`git push origin v1`) no es una rama
   const origen = rama && rama.includes(':') ? rama.slice(0, rama.indexOf(':')) : rama;
   if (origen && !/^(HEAD|@)$/.test(origen) && !consultar(dir, ['show-ref', '--verify', '--quiet', `refs/heads/${origen.replace(/^refs\/heads\//, '')}`]).ok
@@ -172,7 +186,7 @@ function copiaCompartida(command, { cwd = process.cwd(), home, consultar = git }
     if (!c) continue;
     const actual = ramas.has(c.raiz) ? ramas.get(c.raiz) : c.rama;
     if (DE_CHECKOUT.has(g.sub)) {
-      const r = ramaDespuesDe(g, una, consultar);
+      const r = ramaDespuesDe(g, una, consultar, ramas.has(c.raiz));
       if (r !== undefined) ramas.set(c.raiz, r);
       continue;
     }
@@ -193,7 +207,8 @@ function mensaje(c) {
     + 'ahí le cambia el piso a las demás.\n'
     + `Cómo seguir: volvé la copia a su rama principal y seguí la rama ${c.rama} desde un worktree propio: `
     + `\`git -C ${c.raiz} worktree add ../<repo>--wt-<nombre> ${c.rama}\` (o \`-b <rama> origin/<rama principal>\` para una nueva). `
-    + 'Lo que tengas sin commitear viaja con `git stash push -u -m <nombre>` acá y `git stash apply` allá. Después commiteá '
+    + 'Lo que tengas sin commitear viaja con `git stash push -u -m <nombre>` acá y `git stash apply "stash^{/<nombre>}"` allá '
+    + '(la pila de stash es de todas las copias: por nombre, no la última). Después commiteá '
     + 'y empujá desde el worktree (guides/git-worktrees.md).\n';
 }
 

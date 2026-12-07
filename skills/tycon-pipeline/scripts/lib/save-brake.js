@@ -2221,6 +2221,8 @@ function textoCreaUnaRama({ rama = 'main', repo = '' } = {}) {
     `🔒 GUARDAR: creá una rama. Este camino corto pasó el tope de archivos, y su código no se guarda en la rama principal (${rama})${repo ? ` de ${repo}` : ''}.`,
     '  Creá vos una rama y guardá ahí, con las pruebas en verde:',
     '   git switch -c <nombre>',
+    '  Si esta carpeta es la copia compartida del repo (de ella cuelgan worktrees de trabajo), la rama va en un worktree',
+    '  propio, no ahí: git worktree add ../<repo>--wt-<nombre> -b <nombre>.',
     '  Cómo seguir: creá la rama y volvé a guardar ahí.',
   ].join('\n');
 }

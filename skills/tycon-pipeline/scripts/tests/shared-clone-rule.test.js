@@ -120,6 +120,7 @@ test('T1 CopiaCompartida_RamaDeTrabajoConCommitYEmpujeFrena @T-606', (t) => {
   assert.ok(REGLA().copiaCompartida(`git -C ${L.repo} push origin HEAD`, { cwd: L.wt }), 'la carpeta sale del -C');
   assert.match(r.stderr, /worktree add/);
   assert.ok(!/\bmain\b/.test(REGLA().mensaje(c)), 'el mensaje no fija el nombre de la rama principal');
+  assert.match(REGLA().mensaje(c), /stash\^\{\/<nombre>\}/, 'el stash se aplica por nombre');
   // el valor de -m no es una opción
   assert.ok(REGLA().copiaCompartida('git commit --allow-empty -m "--dry-run"', { cwd: L.repo }), '-m "--dry-run"');
 });
@@ -134,6 +135,35 @@ test('T1b CopiaCompartida_RamaCreadaEnElMismoComandoFrena @T-606', (t) => {
     const c = REGLA().copiaCompartida(cmd, { cwd: L.repo });
     assert.ok(c && c.rama === 'wt/nueva', `${cmd} → ${JSON.stringify(c)}`);
   }
+  // las formas largas, la rama actual escrita como comando y varios destinos
+  for (const cmd of ['git switch --create wt/nueva && git commit --allow-empty -m x',
+    'git switch -c wt/nueva && git push -u origin $(git branch --show-current)',
+    'git switch -c wt/nueva && git push origin dev wt/nueva']) {
+    const c = REGLA().copiaCompartida(cmd, { cwd: L.repo });
+    assert.ok(c && c.rama === 'wt/nueva', `${cmd} → ${JSON.stringify(c)}`);
+  }
+  // `switch -` vuelve a la rama anterior: la de trabajo
+  git(L.repo, 'switch', '-q', '-c', 'wt/previa');
+  git(L.repo, 'switch', '-q', 'main');
+  const prev = REGLA().copiaCompartida('git switch - && git commit --allow-empty -m x', { cwd: L.repo });
+  assert.ok(prev && prev.rama === 'wt/previa', JSON.stringify(prev));
+  // lo que no mueve la rama: un archivo, `checkout HEAD`; y `--recurse-submodules` no se come el nombre
+  assert.strictEqual(REGLA().copiaCompartida('git checkout app.js && git commit --allow-empty -m x', { cwd: L.repo }), null);
+  assert.strictEqual(REGLA().copiaCompartida('git checkout HEAD && git commit --allow-empty -m x', { cwd: L.repo }), null);
+  assert.strictEqual(REGLA().copiaCompartida('git checkout --recurse-submodules main && git commit --allow-empty -m x', { cwd: L.repo }), null);
+  // `checkout -t origin/x` crea `x`
+  git(L.wt, 'push', '-q', 'origin', 'wt/otra-sesion:wt/remota');
+  git(L.repo, 'fetch', '-q', 'origin');
+  const tr = REGLA().copiaCompartida('git checkout -t origin/wt/remota && git commit --allow-empty -m x', { cwd: L.repo });
+  assert.ok(tr && tr.rama === 'wt/remota', JSON.stringify(tr));
+  // el empuje a main desde una rama de trabajo (HEAD:main) y --all no son de esta regla
+  git(L.repo, 'switch', '-q', 'wt/previa');
+  assert.strictEqual(REGLA().copiaCompartida('git push origin HEAD:main', { cwd: L.repo }), null);
+  assert.strictEqual(REGLA().copiaCompartida('git push --all origin', { cwd: L.repo }), null);
+  // sin upstream ni destino escrito: sube la rama actual, de trabajo
+  const sin = REGLA().copiaCompartida('git push', { cwd: L.repo });
+  assert.ok(sin && sin.rama === 'wt/previa', JSON.stringify(sin));
+  git(L.repo, 'switch', '-q', 'main');
   // y la vuelta a main en el mismo comando deja pasar el commit de la puesta al día
   git(L.repo, 'switch', '-q', '-c', 'wt/olvidada');
   assert.strictEqual(REGLA().copiaCompartida('git checkout main && git commit --allow-empty -m x', { cwd: L.repo }), null);
