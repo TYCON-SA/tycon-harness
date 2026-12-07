@@ -427,5 +427,74 @@ test('takeLock_ElDeUnProcesoMuertoSeRetoma_yCadaUnoSueltaSoloElPropio', () => {
     fs.writeFileSync(path.join(st, A.LOCK), '1');   // otro lo tomó en el medio
     soltar();
     assert.ok(fs.existsSync(path.join(st, A.LOCK)), 'no borra el candado de otro');
+    // un candado de más de una hora es viejo aunque su número lo tenga hoy otro proceso vivo
+    const escrito = fs.statSync(path.join(st, A.LOCK)).mtimeMs;
+    assert.strictEqual(A.lockAlive(st, escrito), true);
+    assert.strictEqual(A.lockAlive(st, escrito + 61 * 60e3), false);
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+// ── la segunda pasada: el tope de fallos, otra mirada antes de parar, otra ejecución a mano, los textos del guion ───
+
+test('fallos_ConTopeLaCuentaSigueAunCortadaYUnRelojRotoNoFrena', () => {
+  const v = { desde: '1.20.0', hasta: '3.7.2' };
+  const falla = (fallos, intento) => ({ ...v, estado: 'terminado', salida: 1, fallos, intento: new Date(intento).toISOString() });
+  assert.strictEqual(A.sameFailureWaiting(falla(A.MAX_FAILURES, NOW - 90 * 24 * 3600e3), { ...v, now: NOW }), true, 'con el tope no se reintenta solo, pase el tiempo que pase');
+  assert.strictEqual(A.sameFailureWaiting(falla(A.MAX_FAILURES, NOW), { desde: '1.20.0', hasta: '3.8.0', now: NOW }), false, 'otra versión pedida, enseguida');
+  assert.strictEqual(A.priorFailures({ ...v, estado: 'corriendo', fallos: 2 }, v.desde, v.hasta), 3, 'el que quedó a medias cuenta como uno más');
+  assert.strictEqual(A.priorFailures({ ...v, estado: 'corriendo' }, v.desde, v.hasta), 1);
+  assert.strictEqual(A.sameFailureWaiting(falla(1, NOW + 200 * 24 * 3600e3), { ...v, now: NOW }), false, 'una fecha meses adelante no frena');
+  assert.strictEqual(A.sameFailureWaiting(falla(1, NOW - 3600e3), { ...v, now: NOW }), true);
+});
+
+test('decide_ApagadoRetomadoYLaEsperaDeUnFalloConLoBarato', () => {
+  const st = tmp();
+  try {
+    assert.strictEqual(A.decide(base(st, { env: { TYCON_ENGRAM: '0' } })).launch, false, 'engram apagado en el arnés');
+    assert.strictEqual(A.decide(base(st, { event: { reason: 'resume' } })).launch, false, 'retomar otra sesión la deja viva');
+    fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify({ desde: '1.20.0', hasta: '3.7.2', estado: 'terminado', salida: 1, fallos: 3, intento: new Date(NOW - 2 * 24 * 3600e3).toISOString() }));
+    assert.strictEqual(A.decide(base(st, { pin: () => '3.7.2' })).launch, false, 'tres fallos: espera 4 días, sin lanzar un proceso por cierre');
+    assert.strictEqual(A.decide(base(st, { pin: () => '3.8.0' })).launch, true, 'con otra versión pedida, lanza');
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('background_UnaSesionQueSeAbreDuranteLaMiradaPrevia_NoParaNada', async () => {
+  const st = tmp();
+  try {
+    // tres miradas quietas, la previa, y en la mirada de después aparece una sesión
+    const d = deps({ server: 6374, procs: [[], [], [], [77]] });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d }), 'ocupado');
+    assert.deepStrictEqual(d.orden, ['mirar'], 'ni para el servidor ni actualiza');
+    const s = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
+    assert.strictEqual(s.intento, undefined);
+    assert.strictEqual(s.espera.procesos, 1);
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('background_ConOtraEjecucionAMano_NoVuelveALanzarElServidor', async () => {
+  const st = tmp();
+  try {
+    const d = deps({ server: 6374, upgrade: { status: 1, out: '⛔ este guion ya se está ejecutando en otra terminal (proceso 4321). No toqué nada.\n' } });
+    await A.background({ stateDir: st, deps: d });
+    assert.deepStrictEqual(d.orden, ['mirar', 'parar 6374', 'actualizar'], 'relanzarlo en medio de la otra le dejaría la alarma');
+    assert.match(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).servidor, /otra ejecución/);
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('textos_LasFrasesQueSeLeenSonLasDeEngramUpgrade', () => {
+  // si alguien cambia la redacción de engram-upgrade.js, el automático dejaría de reconocerlas en silencio
+  const src = fs.readFileSync(path.join(__dirname, '..', 'setup', 'engram-upgrade.js'), 'utf8');
+  assert.match(src, A.BUSY_RE, 'los procesos de engram andando');
+  assert.match(src, A.OTHER_RUN_RE, 'otra ejecución con el candado');
+  assert.match(src, A.OFF_RE, 'la integración apagada');
+});
+
+test('background_ConUnServidorAjeno_LaEsperaLoAnota', async () => {
+  const st = tmp();
+  try {
+    const d = deps({ procs: [[4242]] });
+    d.engramState = () => ({ sessions: [4242], server: null, port: null });
+    assert.strictEqual(await A.background({ stateDir: st, deps: d, quietWaitMs: 0 }), 'ocupado');
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).espera.externo, true);
   } finally { fs.rmSync(st, { recursive: true, force: true }); }
 });

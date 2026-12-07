@@ -220,12 +220,38 @@ elif [[ "${TYCON_HARNESS_CLAUDE:-}" == "off" ]]; then
   echo "   Sin Claude Code en esta máquina no se actualiza sola (la lanza el cierre de una sesión de Claude Code)."
 elif [[ -f "$UPGRADER" ]]; then
   echo "   Se actualiza sola, de fondo, al cerrarse una sesión de Claude Code sin otra de Claude Code ni de Codex abierta (un intento por día)."
-  # lo último que pasó, si no pudo: el intento que falló (cuándo, qué dijo, qué pasó con el servidor compartido y dónde
-  # está todo) o la espera que encontró procesos de engram, lo más nuevo de los dos. Las fechas se comparan y se escriben
-  # leídas como fechas: el .ps1 puede haber dejado otro formato
+  # lo último que pasó: si está corriendo ahora (el candado de al lado, vivo y de menos de una hora), o si no pudo, el
+  # intento que falló (cuándo, qué dijo, qué pasó con el servidor compartido, cuándo lo vuelve a intentar y dónde está
+  # todo) o la espera que encontró procesos de engram, lo más nuevo de los dos. Las fechas se comparan y se escriben
+  # leídas como fechas: el .ps1 puede haber dejado otro formato. La espera entre fallos es la del gancho
+  # (scripts/hooks/engram-auto-upgrade.js: 1, 2 y 4 días, y con 4 fallos iguales ya no lo intenta solo).
   if [[ -n "$AUTO_FILE" && -f "$AUTO_FILE" ]]; then
-    "$HNODE" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const f=(t)=>{ const d=new Date(t); return isNaN(d) ? String(t||"") : d.toISOString().slice(0,16).replace("T"," "); }; const e=a.espera; if (e && !(a.intento && Date.parse(a.intento)>Date.parse(e.fecha))) { console.log("   El cierre de sesión del "+f(e.fecha)+" (UTC) no pudo: seguían "+e.procesos+" proceso(s) de engram (de sesiones de Claude Code o de Codex abiertas, u otro uso de engram). Lo intenta de nuevo al cerrarse la última."); process.exit(0); } if (a.estado!=="terminado"||a.salida===0) process.exit(0); const l=String(a.resumen||"").split("\n").map((x)=>x.trim()).filter(Boolean); console.log("   El intento automático del "+f(a.intento)+" (UTC) no pudo: "+(l[0]||("salió "+a.salida))); for (const x of l.slice(1)) console.log("     "+x); if (a.servidor) console.log("   El servidor compartido de engram: "+a.servidor+"."); console.log("   Todo lo que dijo: "+a.registro);' \
-      "$AUTO_FILE" 2>/dev/null || true
+    "$HNODE" -e '
+const fs = require("fs"); const path = require("path");
+const a = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const f = (t) => { const d = new Date(t); return isNaN(d) ? String(t || "") : d.toISOString().slice(0, 16).replace("T", " "); };
+if (a.estado === "corriendo") {
+  const lock = path.join(path.dirname(process.argv[1]), "engram-auto-upgrade.lock");
+  let vivo = false;
+  try { const pid = Number(fs.readFileSync(lock, "utf8").trim()); if (Date.now() - fs.statSync(lock).mtimeMs < 3600e3 && pid > 0) { try { process.kill(pid, 0); vivo = true; } catch (e) { vivo = e.code === "EPERM"; } } } catch (_) {}
+  if (vivo) { console.log("   Se está actualizando ahora, de fondo (desde el " + f(a.intento) + " UTC): si abriste esta sesión recién, la memoria puede cortarse unos minutos."); process.exit(0); }
+}
+const e = a.espera;
+if (e && !(a.intento && Date.parse(a.intento) > Date.parse(e.fecha))) {
+  console.log("   El cierre de sesión del " + f(e.fecha) + " (UTC) no pudo: seguían " + e.procesos + " proceso(s) de engram (de sesiones de Claude Code o de Codex abiertas, u otro uso de engram). Lo intenta de nuevo al cerrarse la última.");
+  if (e.externo) console.log("     Con ENGRAM_URL o ENGRAM_SOCKET puestos, el servidor de engram no es el del plugin: mientras ande, no se actualiza sola. Usá el comando de abajo.");
+  process.exit(0);
+}
+if (a.estado !== "terminado" || a.salida === 0) process.exit(0);
+const l = String(a.resumen || "").split("\n").map((x) => x.trim()).filter(Boolean);
+console.log("   El intento automático del " + f(a.intento) + " (UTC) no pudo: " + (l[0] || ("salió " + a.salida)));
+for (const x of l.slice(1)) console.log("     " + x);
+if (a.servidor) console.log("   El servidor compartido de engram: " + a.servidor + ".");
+const n = a.fallos || 1;
+if (n >= 4) console.log("   Falló " + n + " veces seguidas igual: ya no lo intenta solo hasta que cambie la versión. Hacelo con el comando de abajo.");
+else console.log("   Lo vuelve a intentar desde el " + f(Date.parse(a.intento) + Math.min(2 ** (n - 1), 7) * 864e5) + " (UTC).");
+console.log("   Todo lo que dijo: " + a.registro);
+' "$AUTO_FILE" 2>/dev/null || true
   fi
 fi
 # el paquete viejo de Homebrew (cask, abandonado en su primera versión): no sube nunca por Homebrew

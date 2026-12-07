@@ -273,6 +273,35 @@ if printf '%s\n' "$SH" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) n
 else
   no "T16 esperaba la espera ocupada (o el intento más nuevo) — sh: $SH — sh nuevo: $SHC — ps1: $PS"
 fi
+# T17: cuándo lo vuelve a intentar, que ya no lo hace solo después de 4 fallos, que se está actualizando ahora (el
+# candado vivo) y que con un servidor ajeno no se actualiza sola; los dos chequeos dicen lo mismo
+dos_chequeos() { # <nombre> <json> → deja SH y PS con lo que dijeron los dos
+  estado_auto "$T/h17$1" "$2"; correr "$T/h17$1"; SH="$SAL"
+  mkdir -p "$T/h17$1b"; estado_auto "$T/h17$1b" "$2"; pwsh_de "$T/h17$1b"
+}
+dos_chequeos a '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":1,"fallos":2,"resumen":"⛔ x"}'
+SHA="$SH"; PSA="$PS"
+dos_chequeos b '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":1,"fallos":4,"resumen":"⛔ x"}'
+SHB="$SH"; PSB="$PS"
+VIVO="$$"
+mkdir -p "$T/h17c/.claude/.tycon-pipeline" "$T/h17cb/.claude/.tycon-pipeline"
+printf '%s' "$VIVO" > "$T/h17c/.claude/.tycon-pipeline/engram-auto-upgrade.lock"; printf '%s' "$VIVO" > "$T/h17cb/.claude/.tycon-pipeline/engram-auto-upgrade.lock"
+dos_chequeos c '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"corriendo"}'
+SHC="$SH"; PSC="$PS"
+dos_chequeos d '{"espera":{"fecha":"2026-12-07T21:05:00.000Z","procesos":1,"hasta":"9.9.9","externo":true}}'
+SHD="$SH"; PSD="$PS"
+if printf '%s\n' "$SHA" | grep "Lo vuelve a intentar desde el 2026-12-09 19:30 (UTC)" >/dev/null \
+   && printf '%s\n' "$SHB" | grep "Falló 4 veces seguidas igual: ya no lo intenta solo" >/dev/null && ! printf '%s\n' "$SHB" | grep "Lo vuelve a intentar" >/dev/null \
+   && printf '%s\n' "$SHC" | grep "Se está actualizando ahora, de fondo (desde el 2026-12-07 19:30 UTC)" >/dev/null \
+   && printf '%s\n' "$SHD" | grep "Con ENGRAM_URL o ENGRAM_SOCKET puestos" >/dev/null \
+   && { [ "$PSA" = "(sin pwsh)" ] || { printf '%s\n' "$PSA" | grep "Lo vuelve a intentar desde el 2026-12-09 19:30 (UTC)" >/dev/null \
+        && printf '%s\n' "$PSB" | grep "Falló 4 veces seguidas igual" >/dev/null \
+        && printf '%s\n' "$PSC" | grep "Se está actualizando ahora, de fondo (desde el 2026-12-07 19:30 UTC)" >/dev/null \
+        && printf '%s\n' "$PSD" | grep "Con ENGRAM_URL o ENGRAM_SOCKET puestos" >/dev/null; }; }; then
+  ok "T17 dice cuándo lo reintenta, el tope de fallos, que se está actualizando ahora y el servidor ajeno"
+else
+  no "T17 — sh: $SHA / $SHB / $SHC / $SHD — ps1: $PSA / $PSB / $PSC / $PSD"
+fi
 
 echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"
 [ "$FALLOS" = 0 ]

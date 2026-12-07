@@ -174,22 +174,45 @@ try {
                 Write-Host "   Sin Claude Code en esta máquina no se actualiza sola (la lanza el cierre de una sesión de Claude Code)."
             } elseif ($hasUpgrader) {
                 Write-Host "   Se actualiza sola, de fondo, al cerrarse una sesión de Claude Code sin otra de Claude Code ni de Codex abierta (un intento por día)."
-                # lo último que pasó, si no pudo: el intento que falló (cuándo, qué dijo, qué pasó con el servidor compartido y
-                # dónde está todo) o la espera que encontró sesiones abiertas, lo más nuevo de los dos.
+                # lo último que pasó: si está corriendo ahora (el candado de al lado, vivo y de menos de una hora), o si no
+                # pudo, el intento que falló (cuándo, qué dijo, qué pasó con el servidor compartido, cuándo lo vuelve a intentar
+                # y dónde está todo) o la espera que encontró procesos de engram, lo más nuevo de los dos. La espera entre
+                # fallos es la del gancho (1, 2 y 4 días; con 4 fallos iguales ya no lo intenta solo).
                 # ConvertFrom-Json lee las fechas ISO como fechas del sistema: se vuelven a escribir en UTC, como el .sh
                 $a = $script:Auto
+                $inv = [System.Globalization.CultureInfo]::InvariantCulture
+                $aFecha = { param($t) if ($t -is [datetime]) { $t.ToUniversalTime() } else { try { [datetime]::Parse("$t", $inv, [System.Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() } catch { $null } } }
                 # con la cultura fija: en una con otro calendario o separador de hora, el año y el «:» saldrían distintos del .sh
-                $utc = { param($t) if ($t -is [datetime]) { $t.ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture) } else { $x = "$t"; if ($x.Length -ge 16) { $x.Substring(0, 16).Replace('T', ' ') } else { $x } } }
+                $utc = { param($t) $d = & $aFecha $t; if ($d) { $d.ToString('yyyy-MM-dd HH:mm', $inv) } else { "$t" } }
+                $corriendo = $false
+                if ($a -and $a.estado -eq 'corriendo') {
+                    $lock = Join-Path (Split-Path -Parent $autoFile) 'engram-auto-upgrade.lock'
+                    try {
+                        $li = Get-Item -LiteralPath $lock -ErrorAction Stop
+                        $lpid = [int]((Get-Content -LiteralPath $lock -Raw).Trim())
+                        $corriendo = ((Get-Date) - $li.LastWriteTime).TotalHours -lt 1 -and [bool](Get-Process -Id $lpid -ErrorAction SilentlyContinue)
+                    } catch { }
+                }
                 $e = if ($a) { $a.espera } else { $null }
                 $esperaNueva = $e -and -not ($a.intento -and ((& $utc $a.intento) -gt (& $utc $e.fecha)))
-                if ($esperaNueva) {
+                if ($corriendo) {
+                    Write-Host "   Se está actualizando ahora, de fondo (desde el $(& $utc $a.intento) UTC): si abriste esta sesión recién, la memoria puede cortarse unos minutos."
+                } elseif ($esperaNueva) {
                     Write-Host "   El cierre de sesión del $(& $utc $e.fecha) (UTC) no pudo: seguían $($e.procesos) proceso(s) de engram (de sesiones de Claude Code o de Codex abiertas, u otro uso de engram). Lo intenta de nuevo al cerrarse la última."
+                    if ($e.externo) { Write-Host "     Con ENGRAM_URL o ENGRAM_SOCKET puestos, el servidor de engram no es el del plugin: mientras ande, no se actualiza sola. Usá el comando de abajo." }
                 } elseif ($a -and $a.estado -eq 'terminado' -and $a.salida -ne 0) {
                     $ls = @(("$($a.resumen)" -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
                     $primera = if ($ls.Count) { $ls[0] } else { "salió $($a.salida)" }
                     Write-Host "   El intento automático del $(& $utc $a.intento) (UTC) no pudo: $primera"
                     foreach ($x in ($ls | Select-Object -Skip 1)) { Write-Host "     $x" }
                     if ($a.servidor) { Write-Host "   El servidor compartido de engram: $($a.servidor)." }
+                    $n = if ($a.fallos) { [int]$a.fallos } else { 1 }
+                    if ($n -ge 4) {
+                        Write-Host "   Falló $n veces seguidas igual: ya no lo intenta solo hasta que cambie la versión. Hacelo con el comando de abajo."
+                    } else {
+                        $desde = & $aFecha $a.intento
+                        if ($desde) { Write-Host "   Lo vuelve a intentar desde el $(& $utc $desde.AddDays([math]::Min([math]::Pow(2, $n - 1), 7))) (UTC)." }
+                    }
                     Write-Host "   Todo lo que dijo: $($a.registro)"
                 }
             }

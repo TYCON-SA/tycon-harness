@@ -4,7 +4,8 @@
  * engram-auto-upgrade.js — pone engram en la versión que fija el arnés (el archivo `engram-version`) sin que nadie
  * tenga que correr nada a mano. Una máquina que ignora el aviso del arranque no queda atrás para siempre.
  *
- * CUÁNDO. Al cerrarse una sesión de Claude Code (SessionEnd; no con `/clear`, que deja la sesión viva). Desde la 3.x
+ * CUÁNDO. Al cerrarse una sesión de Claude Code (SessionEnd; no con `/clear` ni al retomar otra, que dejan la sesión
+ * viva). Desde la 3.x
  * engram migra la base al abrirla, y cada sesión abierta de Claude Code o de Codex tiene su proceso de engram: actualizar
  * con una abierta migraría la memoria con alguien escribiéndola. El cierre de una sesión es el momento en que puede no
  * quedar ninguna. Codex no avisa cuando se cierra: con Codex solo, sigue el aviso del arranque con el comando.
@@ -36,9 +37,11 @@
  *
  * CUÁNTAS VECES. Un intento por día como mucho: el día cuenta desde que corrió engram-upgrade.js, no desde que se lanzó.
  * Una espera que no encontró engram quieto no gasta el intento. Un intento que falla igual que el anterior (la misma
- * versión instalada y la misma pedida) espera cada vez más: 1, 2, 4 y después 7 días. Cada intento deja un respaldo
- * entero de la base, y un fallo que no se arregla solo (Homebrew delante en el PATH, sin red) no tiene que dejar uno por
- * día. Si cambia la versión instalada o la pedida, se intenta enseguida.
+ * versión instalada y la misma pedida) espera cada vez más: 1, 2 y 4 días, y después de 4 fallos iguales no se reintenta
+ * solo. Cada intento deja un respaldo entero de la base, y un fallo que no se arregla solo (Homebrew delante en el PATH,
+ * sin red) no tiene que dejar uno por día. Un intento que quedó a medias (la máquina se apagó) cuenta como un fallo. Si
+ * cambia la versión instalada o la pedida, se intenta enseguida. El arranque dice cuándo lo vuelve a intentar, o que ya
+ * no lo hace solo, con el comando para hacerlo a mano.
  *
  * NUNCA: con la casa de un laboratorio (una HOME que no es la de la cuenta), con ENGRAM_DATA_DIR apuntando a otra base
  * que la de siempre, con la alarma de una actualización anterior puesta (salvo la de una ejecución que se cortó antes de
@@ -73,8 +76,11 @@ const POLL_MS = 5000;
 const QUIET_LOOKS = 3;
 // engram-upgrade.js con Homebrew corre `brew update` y `brew upgrade` (minutos cada uno)
 const UPGRADE_TIMEOUT_MS = 45 * 60 * 1000;
-// lo que dice engram-upgrade.js cuando encuentra procesos de engram y no toca nada
+// lo que dice engram-upgrade.js cuando encuentra procesos de engram y no toca nada, cuando otra ejecución tiene su
+// candado y cuando la integración está apagada. Sus pruebas comparan las tres con los textos del guion.
 const BUSY_RE = /proceso\(s\) de engram andando/;
+const OTHER_RUN_RE = /ya se está ejecutando en otra terminal/;
+const OFF_RE = /lo tiene apagado/;
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } };
 const IS_WIN = process.platform === 'win32';
@@ -99,14 +105,30 @@ function triedToday(status, now) {
 
 /** Los días que espera un intento que vuelve a fallar igual: 1, 2, 4 y después 7. */
 function backoffDays(fallos) { return Math.min(2 ** Math.max(0, (fallos || 1) - 1), 7); }
+// después de tantos fallos iguales no se reintenta solo: cada uno dejó un respaldo entero de la base, y el arranque ya
+// dice qué pasó y el comando para hacerlo a mano
+const MAX_FAILURES = 4;
 /**
- * ¿El último intento falló con la misma versión instalada y la misma pedida, y todavía no pasó su espera? Entonces no se
- * vuelve a intentar: se repetiría el mismo fallo con otro respaldo entero.
+ * Cuántas veces seguidas falló la actualización de `desde` a `hasta`. Un intento que quedó «corriendo» (la máquina se
+ * apagó, o venció el tope) cuenta como uno más.
+ */
+function priorFailures(status, desde, hasta) {
+  if (!status || status.desde !== desde || status.hasta !== hasta) return 0;
+  if (status.estado === 'terminado' && status.salida !== 0) return status.fallos || 1;
+  if (status.estado === 'corriendo') return (status.fallos || 0) + 1;
+  return 0;
+}
+/**
+ * ¿El último intento falló con la misma versión instalada y la misma pedida, y todavía no pasó su espera (o ya falló
+ * MAX_FAILURES veces)? Entonces no se vuelve a intentar: se repetiría el mismo fallo con otro respaldo entero. Una fecha
+ * de más de un día adelante (un reloj roto) no frena.
  */
 function sameFailureWaiting(status, { desde, hasta, now }) {
-  if (!status || status.estado !== 'terminado' || status.salida === 0 || status.desde !== desde || status.hasta !== hasta) return false;
-  const t = Date.parse(status.intento);
-  return Number.isFinite(t) && now - t < backoffDays(status.fallos) * DAY_MS;
+  const n = priorFailures(status, desde, hasta);
+  if (!n) return false;
+  if (n >= MAX_FAILURES) return true;
+  const d = now - Date.parse(status.intento);
+  return Number.isFinite(d) && d > -DAY_MS && d < backoffDays(n) * DAY_MS;
 }
 
 function pidAlive(pid) {
@@ -116,7 +138,13 @@ function pidAlive(pid) {
 function lockPid(stateDir) {
   try { return Number(fs.readFileSync(path.join(stateDir, LOCK), 'utf8').trim()); } catch (_) { return null; }
 }
-const lockAlive = (stateDir) => pidAlive(lockPid(stateDir));
+// un candado de más de una hora (la espera más el tope de la actualización) es viejo aunque su número lo tenga hoy otro
+// proceso: la máquina se apagó con el candado puesto, y en Windows los números se reusan enseguida
+const LOCK_MAX_MS = 60 * 60 * 1000;
+function lockAlive(stateDir, now = Date.now()) {
+  try { if (now - fs.statSync(path.join(stateDir, LOCK)).mtimeMs > LOCK_MAX_MS) return false; } catch (_) { return false; }
+  return pidAlive(lockPid(stateDir));
+}
 
 /**
  * El candado del proceso de fondo, tomado antes de esperar: dos cierres seguidos no dejan dos procesos mirando lo mismo.
@@ -148,17 +176,34 @@ function alarmIsCut(stateDir) {
  * Lo que mira el gancho antes de lanzar: sólo archivos y variables, nada que tarde. `event` es la entrada del gancho
  * (SessionEnd), o null en el proceso de fondo. `{ launch, why }`.
  */
-function decide({ env, home, stateDir, now, event = null, isSandbox = sandboxHome }) {
+function decide({ env, home, stateDir, now, event = null, isSandbox = sandboxHome, pin = pinText }) {
   if (env.TYCON_ENGRAM_AUTO_UPGRADE === '0') return { launch: false, why: 'apagado (TYCON_ENGRAM_AUTO_UPGRADE=0)' };
-  if (event && event.reason === 'clear') return { launch: false, why: '/clear: la sesión sigue viva' };
+  if (env.TYCON_ENGRAM === '0') return { launch: false, why: 'engram apagado en el arnés (TYCON_ENGRAM=0)' };
+  if (event && /^(clear|resume)$/.test(String(event.reason || ''))) return { launch: false, why: `${event.reason}: la sesión sigue viva` };
   if (isSandbox(home)) return { launch: false, why: 'casa de laboratorio' };
   const data = String(env.ENGRAM_DATA_DIR || '').trim();
   if (data && !samePath(data, path.join(home, '.engram'))) return { launch: false, why: 'ENGRAM_DATA_DIR apunta a otra base' };
   if (!stateDir) return { launch: false, why: 'sin carpeta del estado' };
   if (fs.existsSync(path.join(stateDir, ALARM)) && !alarmIsCut(stateDir)) return { launch: false, why: 'alarma de una actualización anterior' };
-  if (triedToday(readJson(path.join(stateDir, STATUS)), now)) return { launch: false, why: 'ya intentó hoy' };
-  if (lockAlive(stateDir)) return { launch: false, why: 'otro intento corriendo' };
+  const status = readJson(path.join(stateDir, STATUS));
+  if (triedToday(status, now)) return { launch: false, why: 'ya intentó hoy' };
+  // la espera de un fallo repetido, con lo barato: la versión pedida es la misma (la instalada se mira de fondo)
+  if (status && status.hasta && status.hasta === pin() && sameFailureWaiting(status, { desde: status.desde, hasta: status.hasta, now })) {
+    return { launch: false, why: 'espera de un fallo repetido' };
+  }
+  if (lockAlive(stateDir, now)) return { launch: false, why: 'otro intento corriendo' };
   return { launch: true, why: '' };
+}
+
+/** El número de `engram-version`, como texto, o null. */
+function pinText() {
+  try {
+    for (const l of fs.readFileSync(path.join(ROOT, 'engram-version'), 'utf8').split('\n')) {
+      const m = /^\s*(\d+\.\d+\.\d+)\s*(#.*)?$/.exec(l);
+      if (m) return m[1];
+    }
+  } catch (_) { /* sin archivo */ }
+  return null;
 }
 
 /** Lanza el proceso de fondo y no lo espera. Devuelve si lo lanzó. Nunca tira. `spawnFn` se pasa en las pruebas. */
@@ -310,10 +355,13 @@ async function startServer({ home, env, port, which }) {
 }
 
 function writeStatus(file, obj) { fs.writeFileSync(file, JSON.stringify(obj, null, 2) + '\n'); }
-/** Anota que la espera encontró procesos de engram, sin gastar el intento: el arranque lo muestra mientras siga atrasado. */
-function noteWait(stateDir, n, pin, now, fmt) {
+/**
+ * Anota que la espera encontró procesos de engram, sin gastar el intento: el arranque lo muestra mientras siga atrasado.
+ * `externo`: con ENGRAM_URL o ENGRAM_SOCKET el servidor no es el del plugin, y mientras ande no se va a actualizar sola.
+ */
+function noteWait(stateDir, n, pin, now, fmt, externo = false) {
   const f = path.join(stateDir, STATUS);
-  try { writeStatus(f, { ...(readJson(f) || {}), espera: { fecha: stamp(now), procesos: n, hasta: fmt(pin) } }); } catch (_) { /* queda el registro */ }
+  try { writeStatus(f, { ...(readJson(f) || {}), espera: { fecha: stamp(now), procesos: n, hasta: fmt(pin), ...(externo ? { externo: true } : {}) } }); } catch (_) { /* queda el registro */ }
 }
 
 /**
@@ -337,7 +385,10 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
   const desde = deps.fmt(local); const hasta = deps.fmt(pin);
   const prev = readJson(statusFile);
   if (sameFailureWaiting(prev, { desde, hasta, now: deps.now() })) {
-    log(`el último intento (${desde} → ${hasta}) falló ${prev.fallos || 1} vez/veces seguidas: espero ${backoffDays(prev.fallos)} día(s) antes de repetirlo`);
+    const n = priorFailures(prev, desde, hasta);
+    log(n >= MAX_FAILURES
+      ? `el intento ${desde} → ${hasta} falló ${n} veces seguidas: no lo repito solo hasta que cambie la versión instalada o la pedida`
+      : `el último intento (${desde} → ${hasta}) falló ${n} vez/veces seguidas: espero ${backoffDays(n)} día(s) antes de repetirlo`);
     return 'espera-fallo';
   }
   const soltar = takeLock(stateDir);
@@ -353,13 +404,13 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
       if (quietas >= QUIET_LOOKS) break;
       if (st.sessions.length && deps.now() >= limite) {
         log(`siguen ${st.sessions.length} proceso(s) de engram que no son el servidor compartido (${st.sessions.join(', ')}): hay una sesión de Claude Code o de Codex abierta, u otro uso de engram. Lo intento al cerrarse la próxima`);
-        noteWait(stateDir, st.sessions.length, pin, deps.now(), deps.fmt);
+        noteWait(stateDir, st.sessions.length, pin, deps.now(), deps.fmt, st.port === null);
         return 'ocupado';
       }
       await deps.sleep(pollMs);
     }
     if (triedToday(readJson(statusFile), deps.now())) { log('otro intento ya corrió hoy'); return 'ya-hoy'; }
-    const fallosAntes = prev && prev.estado === 'terminado' && prev.salida !== 0 && prev.desde === desde && prev.hasta === hasta ? (prev.fallos || 1) : 0;
+    const fallosAntes = priorFailures(prev, desde, hasta);
     const base = { intento: stamp(deps.now()), desde, hasta, registro: path.join(stateDir, LOG) };
     const terminar = (res) => {
       const fin = { ...base, estado: 'terminado', ...res, terminado: stamp(deps.now()) };
@@ -369,14 +420,24 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
     };
     // antes de parar nada ni respaldar: ¿puede correr? (sqlite3, la integración, la alarma de una ejecución cortada)
     const pre = deps.preflight();
-    if (/lo tiene apagado/.test(pre.out || '')) { log('engram está apagado en el arnés: no actualizo'); return 'apagado'; }
+    if (OFF_RE.test(pre.out || '')) { log('engram está apagado en el arnés: no actualizo'); return 'apagado'; }
     if (pre.status !== 0) {
       appendLog(stateDir, String(pre.out || '').trimEnd());
       const fin = terminar({ salida: pre.status, resumen: summary(pre.out) || `⛔ la mirada previa salió ${pre.status}` });
-      log(`la mirada previa (engram-upgrade.js --status) salió ${pre.status}: no paré nada ni respaldé. Lo repito en ${backoffDays(fin.fallos)} día(s)`);
+      log(`la mirada previa (engram-upgrade.js --status) salió ${pre.status}: no paré nada ni respaldé (${fin.fallos} fallo(s) seguidos)`);
       return 'fallo';
     }
-    writeStatus(statusFile, { ...base, estado: 'corriendo' });
+    // la mirada previa tarda segundos: otra mirada antes de parar nada (una sesión pudo abrirse en el medio), y el candado
+    // tiene que seguir siendo el propio
+    if (lockPid(stateDir) !== process.pid) { log('el candado ya no es mío: me voy sin tocar nada'); return 'candado'; }
+    st = deps.engramState();
+    if (st === null) { log('no pude ver qué procesos andan (ps / tasklist): no actualizo'); return 'sin-procesos'; }
+    if (st.sessions.length) {
+      log(`se abrió una sesión mientras miraba (${st.sessions.join(', ')}): no toco nada. Lo intento al cerrarse la próxima`);
+      noteWait(stateDir, st.sessions.length, pin, deps.now(), deps.fmt, st.port === null);
+      return 'ocupado';
+    }
+    writeStatus(statusFile, { ...base, estado: 'corriendo', ...(fallosAntes ? { fallos: fallosAntes } : {}) });
     if (st.server) {
       log(`el servidor compartido de engram (proceso ${st.server}) anda sin sesiones: lo paro para actualizar y después lo vuelvo a lanzar`);
       if (!(await deps.stopServer(st.server))) {
@@ -393,6 +454,8 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
     let servidor;
     if (parado) {
       if (deps.alarm()) servidor = 'no lo volví a lanzar: quedó la alarma de la actualización (lo lanza el plugin en la próxima sesión)';
+      // una persona lo está corriendo a mano en una terminal: relanzarlo en el medio le dejaría la alarma
+      else if (r.status === 1 && OTHER_RUN_RE.test(r.out || '')) servidor = 'no lo volví a lanzar: lo está actualizando otra ejecución';
       else {
         const s = await deps.startServer();
         servidor = s.ok ? 'vuelto a lanzar' : `no lo pude volver a lanzar (${s.detail}): lo lanza el plugin en la próxima sesión`;
@@ -472,6 +535,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-  decide, launch, background, summary, triedToday, backoffDays, sameFailureWaiting, takeLock, serverPort, parseLsof, parseSs,
-  parseNetstat, engramState, listenerPids, stopServer, startServer, STATUS, LOG, LOCK,
+  decide, launch, background, summary, triedToday, backoffDays, priorFailures, sameFailureWaiting, takeLock, lockAlive, serverPort,
+  parseLsof, parseSs, parseNetstat, engramState, listenerPids, stopServer, startServer, BUSY_RE, OTHER_RUN_RE, OFF_RE, MAX_FAILURES,
+  STATUS, LOG, LOCK,
 };
