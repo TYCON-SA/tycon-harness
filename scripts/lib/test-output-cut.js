@@ -10,9 +10,9 @@
  * test-scope.js, más `node --test`, `go test`, `cargo test`, el portón y un `*.test.sh`), y después, en la MISMA
  * tubería, un `tail`/`head`.
  *
- * Medida contra el último mes de conversaciones de una máquina (6/11 al 6/12/2026, sólo la sesión principal): 692 de
- * 1677 corridas de pruebas, en 94 sesiones. Después de cortar, la sesión dio la corrida por verde en 155, y en 14 de ésas
- * lo que vio mostraba fallas. No dio 0: entra EN SOMBRA, con su entrada en el perfil del equipo (fecha de salida y quién
+ * Medida contra el último mes de conversaciones de una máquina (6/11 al 6/12/2026, sólo la sesión principal): 715 de
+ * 1701 corridas de pruebas, en 95 sesiones. Después de cortar, la sesión dio las pruebas por verdes en 158, y en 12 de
+ * ésas lo que vio mostraba fallas. No dio 0: entra EN SOMBRA, con su entrada en el perfil del equipo (fecha de salida y quién
  * decide). Pregunta al modo sombra (scripts/lib/shadow-mode.js) antes de frenar; sin la entrada en el perfil, frena.
  *
  * Para decidir la sombra: `node scripts/lib/test-output-cut.js green-report [--since AAAA-MM-DD] [--json]` cruza cada salida
@@ -49,29 +49,95 @@ function corta(texto) {
   return null;
 }
 
+// programas que nombran una prueba sin correrla (`grep -rn "&& node --test" x`, `git commit -m "… node --test …"`)
+const NO_CORREN = new Set(['echo', 'printf', 'grep', 'egrep', 'rg', 'git', 'gh', 'cat', 'sed', 'awk', 'jq', 'find', 'ls', 'wc', 'sort']);
+// lo que queda de una redirección después de cerrar un grupo (`(…) 2>&1 | tail`): no es un comando
+const soloRedireccion = (t) => /^(?:\d*(?:>>?|<)&?\s*\S+\s*|&>>?\s*\S+\s*)*$/.test(String(t).trim());
+const ABRE_BUCLE = /^(?:for|while|until|select|if)\b/;
+const CIERRA_BUCLE = /^(?:done|fi)\b/;
+
+/**
+ * Dónde termina el bloque que contiene al tramo `i` (un grupo `( … )`/`{ …; }` o un `for/while/if … done/fi`): el
+ * índice del tramo cuyo separador es el del bloque entero, o null si `i` no está adentro de ninguno. Se camina hacia
+ * adelante: el primer cierre que no abrió nadie después de `i` es el del bloque que lo contiene (el partidor no guarda
+ * la apertura de un grupo que empieza el comando).
+ */
+function finDelBloque(segs, i) {
+  let p = 0; let b = 0;
+  for (let k = i; k < segs.length; k++) {
+    const t = segs[k].texto.trim();
+    if (k > i && ABRE_BUCLE.test(t)) b++;
+    if (k > i && CIERRA_BUCLE.test(t)) {
+      if (b === 0) return k;
+      b--;
+    }
+    if (segs[k].sep === '(' || segs[k].sep === '$(') p++;
+    if (segs[k].sep === ')') {
+      if (p === 0) {
+        let e = k;
+        while (e + 1 < segs.length && soloRedireccion(segs[e + 1].texto) && segs[e].sep === ')') e++;
+        return e;
+      }
+      p--;
+    }
+  }
+  return null;
+}
+
+/** El texto que corre un shell envuelto (`bash -c "…"`, `ssh host '…'`), o null. */
+function textoEnvuelto(texto) {
+  const p = programa(texto);
+  let w;
+  try { w = parser().tokens(String(texto).trim().replace(PREFIJOS, '')); } catch (_) { return null; }
+  if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(p)) {
+    const c = w.findIndex((x, n) => n > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(x));
+    return c > 0 && w[c + 1] ? w[c + 1] : null;
+  }
+  if (p === 'ssh' && w.length > 2) return w[w.length - 1];
+  return null;
+}
+
 /**
  * ¿Una corrida de pruebas con la salida cortada? `{ que, corte }` o null. Mira cada tubería del comando: un tramo que
- * corre pruebas y, más adelante en la MISMA tubería, un `tail`/`head`. `correPruebas` se inyecta en las pruebas.
+ * corre pruebas y, más adelante en la MISMA tubería (la suya o la del grupo o bucle que lo contiene), un `tail`/`head`.
+ * Con `set -o pipefail` o `PIPESTATUS` el código de salida no se pierde, y pasa. `correPruebas` se inyecta en las
+ * pruebas.
  */
-function outputCut(cmd, { cwd = process.cwd(), tool = 'Bash', correPruebas = null } = {}) {
+function outputCut(cmd, { cwd = process.cwd(), tool = 'Bash', correPruebas = null, profundidad = 0 } = {}) {
   const texto = String(cmd || '');
-  if (!/\b(?:tail|head|select(?:-object)?)\b/i.test(texto)) return null;
-  const corre = correPruebas || require('./pass-open-tests.js').correPruebas;
+  if (!/(?:\b|g)(?:tail|head)\b|\bselect(?:-object)?\b/i.test(texto)) return null;
+  if (/\bpipefail\b|\bPIPESTATUS\b/.test(texto)) return null;
+  const corre0 = correPruebas || require('./pass-open-tests.js').correPruebas;
+  // sin `timeout N` adelante (el lector de pruebas no lo saca), y nunca un programa que sólo nombra la prueba
+  const corre = (t) => {
+    if (NO_CORREN.has(programa(t))) return false;
+    return corre0(String(t).trim().replace(/^(?:(?:timeout|gtimeout)\s+(?:-\S+\s+)*\S+\s+)/, ''), { cwd, tool });
+  };
   let segs;
   try { segs = parser().segmentos(texto); } catch (_) { return null; }
-  // lo que queda de una redirección después de cerrar un grupo (`(…) 2>&1 | tail`): no es un comando
-  const soloRedireccion = (t) => /^(?:\d*(?:>>?|<)&?\s*\S+\s*|&>>?\s*\S+\s*)*$/.test(String(t).trim());
-  for (let i = 0; i < segs.length; i++) {
-    if (!corre(segs[i].texto, { cwd, tool })) continue;
-    // la prueba adentro de un grupo `( … )` o `{ …; }`: la tubería es la del grupo, después de su cierre
-    let k = i;
-    while (segs[k].sep === ')' && k + 1 < segs.length && (segs[k + 1].sep === ')' || segs[k + 1].sep === '|') && soloRedireccion(segs[k + 1].texto)) k++;
-    if (segs[k].sep !== '|') continue;
+  const siguientesCortan = (k) => {
+    if (k === null || segs[k].sep !== '|') return null;
     for (let j = k + 1; j < segs.length; j++) {
       const c = corta(segs[j].texto);
-      if (c) return { que: segs[i].texto.slice(0, 200), corte: c };
+      if (c) return c;
       if (segs[j].sep !== '|') break;
     }
+    return null;
+  };
+  for (let i = 0; i < segs.length; i++) {
+    if (profundidad < 4) {
+      const adentro = textoEnvuelto(segs[i].texto);
+      if (adentro) { const r = outputCut(adentro, { cwd, tool, correPruebas, profundidad: profundidad + 1 }); if (r) return r; }
+    }
+    if (!corre(segs[i].texto)) continue;
+    let c = siguientesCortan(i);
+    // y la tubería de cada bloque que lo contiene, hasta tres niveles
+    for (let e = i, n = 0; !c && n < 3; n++) {
+      e = finDelBloque(segs, e === i ? i : e + 1);
+      if (e === null) break;
+      c = siguientesCortan(e);
+    }
+    if (c) return { que: segs[i].texto.slice(0, 200), corte: c };
   }
   return null;
 }
@@ -90,6 +156,10 @@ function decidir(evento, { blocks = null, env = process.env, home = os.homedir()
   const sesion = e.session_id || null;
 
   const cut = outputCut(cmd, { cwd, tool });
+  // una suite sin filtro ya la frena la regla del alcance, más abajo en el gancho: no se cuenta dos veces
+  if (cut) {
+    try { const v = require('./test-scope.js').analizar(cmd, { cwd, powershell: tool === 'PowerShell' }); if (v && v.veredicto === 'frena') return { frena: false }; } catch (_) { /* sin el lector, se sigue */ }
+  }
   if (cut && preguntar({ guard: GUARD, rule: RULE_CUT, cmd, session: sesion, home })) {
     return {
       frena: true, regla: RULE_CUT,
@@ -105,7 +175,10 @@ function decidir(evento, { blocks = null, env = process.env, home = os.homedir()
 // dio la corrida por buena después de cortarla, y cuántas de ésas tenían un rojo en lo poco que vio.
 const VERDE = /\b(?:verdes?|pasan|pasaron|pasa todo|todo pasa|green|all (?:tests )?pass(?:ed|ing)?|passing)\b|✅/i;
 // sin la i: `FAIL` en mayúsculas es una prueba que falló, y `fail 0` no es un rojo
-const ROJO = /\b[Ff]ail(?:ed|ures?)?\b\W{0,3}[1-9]|[1-9]\d*\s+(?:[Ff]ailed|[Ff]ailing|[Ff]allidas?|con errores)|✖|\bFAIL\b|error CS\d|Con errores:\s*[1-9]|Failed!\s/;
+const ROJO = /\b[Ff]ail(?:ed|ures?)?\b\W{0,3}[1-9]|[1-9]\d*\s+(?:[Ff]ailed|[Ff]ailing|[Ff]allidas?|con errores)|✖|❌|\bFAIL\b(?!-)|^not ok\b|\bFALL[OÓ]\b|^\s*MAL\b|error CS\d|Con errores:\s*[1-9]|Failed!\s/m;
+// una oración con el verde negado o todavía por venir («no pasan», «a ver si pasan», «falta para dejarlo en verde»)
+const NO_ES_VERDE = /\b(?:no|todav[ií]a|a ver si|para|falta|faltan|fall\w*|not|yet|until|hasta que)\b/i;
+const diceVerde = (texto) => String(texto).split(/(?<=[.!?\n])\s+/).some((o) => VERDE.test(o) && !NO_ES_VERDE.test(o));
 
 const textoDe = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && typeof b.text === 'string' ? b.text : typeof b.content === 'string' ? b.content : Array.isArray(b && b.content) ? textoDe(b.content) : '')).join('\n') : '');
 
@@ -118,7 +191,7 @@ function afterCut(lineas, toolUseId) {
   let i = lineas.findIndex((o) => Array.isArray(o && o.message && o.message.content)
     && o.message.content.some((b) => b && b.type === 'tool_result' && b.tool_use_id === toolUseId));
   if (i < 0) return null;
-  const res = lineas[i].message.content.find((b) => b.type === 'tool_result' && b.tool_use_id === toolUseId);
+  const res = lineas[i].message.content.find((b) => b && b.type === 'tool_result' && b.tool_use_id === toolUseId);
   const rojo = ROJO.test(textoDe(res.content));
   let verde = false;
   for (i += 1; i < lineas.length; i++) {
@@ -127,7 +200,7 @@ function afterCut(lineas, toolUseId) {
     const c = o.message && o.message.content;
     if (o.type === 'user' && (typeof c === 'string' || (Array.isArray(c) && c.some((b) => b && b.type === 'text')))) break;
     if (o.type !== 'assistant' || !Array.isArray(c)) continue;
-    if (c.some((b) => b && b.type === 'text' && VERDE.test(b.text))) { verde = true; break; }
+    if (c.some((b) => b && b.type === 'text' && diceVerde(b.text))) { verde = true; break; }
     // otra herramienta: lo que diga después ya puede venir de otra corrida
     if (c.some((b) => b && b.type === 'tool_use')) break;
   }
@@ -156,15 +229,26 @@ function greenReport({ home = os.homedir(), desde = null } = {}) {
   for (const [ses, ls] of porSesion) {
     const f = carpetas.map((c) => path.join(proyectos, c, `${ses}.jsonl`)).find((x) => fs.existsSync(x));
     if (!f) continue;
-    const conv = fs.readFileSync(f, 'utf8').split('\n').map((x) => { try { return JSON.parse(x); } catch (_) { return null; } }).filter(Boolean);
+    let conv;
+    try { conv = fs.readFileSync(f, 'utf8').split('\n').map((x) => { try { return JSON.parse(x); } catch (_) { return null; } }).filter(Boolean); } catch (_) { continue; }
+    // por huella, los usos en orden: el mismo comando repetido se cruza vez por vez (la k-ésima línea con el k-ésimo uso)
     const usos = new Map();
+    const vistos = new Set();
     for (const o of conv) {
       const c = o.message && o.message.content;
       if (!Array.isArray(c)) continue;
-      for (const b of c) if (b && b.type === 'tool_use' && b.input && typeof b.input.command === 'string') usos.set(crypto.createHash('sha256').update(b.input.command).digest('hex'), b.id);
+      for (const b of c) {
+        if (!b || b.type !== 'tool_use' || !b.input || typeof b.input.command !== 'string' || vistos.has(b.id)) continue;
+        vistos.add(b.id);
+        const h = crypto.createHash('sha256').update(b.input.command).digest('hex');
+        (usos.get(h) || usos.set(h, []).get(h)).push(b.id);
+      }
     }
-    for (const l of ls) {
-      const id = usos.get(l.sha256);
+    const usados = new Map();
+    for (const l of ls.sort((x, y) => String(x.ts).localeCompare(String(y.ts)))) {
+      const n = usados.get(l.sha256) || 0;
+      usados.set(l.sha256, n + 1);
+      const id = (usos.get(l.sha256) || [])[n];
       const r = id ? afterCut(conv, id) : null;
       if (!r) continue;
       out.encontradas++;
@@ -175,7 +259,7 @@ function greenReport({ home = os.homedir(), desde = null } = {}) {
   return out;
 }
 
-module.exports = { decidir, afterCut, greenReport, VERDE, ROJO, textoDe, outputCut, programa, GUARD, RULE_CUT };
+module.exports = { decidir, afterCut, greenReport, diceVerde, VERDE, ROJO, textoDe, outputCut, programa, GUARD, RULE_CUT };
 
 if (require.main === module && process.argv[2] === 'green-report') {
   const i = process.argv.indexOf('--since');

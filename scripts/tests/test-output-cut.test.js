@@ -8,6 +8,7 @@
  * la corrida por verde.
  *
  * Nunca toca la casa real: el gancho corre con un HOME falso.
+ * stable-data: no crea commits ni corre git; «git commit» es un texto que la regla lee, y las horas del registro son fijas.
  *
  * Correr: node --test scripts/tests/test-output-cut.test.js
  */
@@ -38,6 +39,12 @@ test('T1 SalidaCortada_SeReconoce — tail, head, grep en el medio, |&, subshell
     'node --test a.test.js |& tail -3',
     '(cd x && node --test a.test.js) 2>&1 | tail -1',
     'bash skills/tycon-pipeline/scripts/test-gate.sh . s.md 2>&1 | tail -3',
+    '(npm test -- foo; echo "rc=$?") 2>&1 | tail -5',
+    'for f in a.test.js b.test.js; do node --test "$f"; done 2>&1 | tail -30',
+    'if true; then node --test a.test.js; fi | head',
+    'bash -c "npm test -- x | tail -5"',
+    'node --test a.test.js | gtail -5',
+    'timeout 300 node --test a.test.js | tail -20',
   ]) assert.ok(r.outputCut(c, { cwd: os.tmpdir() }), c);
   assert.ok(r.outputCut('npx vitest run src/a.test.ts | Select-Object -Last 20', { cwd: os.tmpdir(), tool: 'PowerShell' }));
 });
@@ -53,6 +60,10 @@ test('T2 SalidaCortada_NoSeConfunde — a un archivo, tail del log, otro program
     'echo "node --test a | tail"',
     'node --test a.test.js; git log | tail -2',
     'dotnet build x.csproj 2>&1 | tail -3',
+    'git commit -m "fix: x\n\nnode --test scripts/tests/a.test.js: 5 de 5" 2>&1 | tail -3',
+    'grep -rn "&& node --test" package.json | head',
+    'set -o pipefail; node --test a.test.js | tail -5',
+    'node --test a.test.js | tail -5; echo "salida=${PIPESTATUS[0]}"',
   ]) assert.equal(r.outputCut(c, { cwd: os.tmpdir() }), null, c);
 });
 
@@ -81,20 +92,58 @@ test('T4 DioPorVerde — verde con rojo a la vista, verde limpio, verde de otra 
   assert.deepEqual(r.afterCut([uso('a'), res('a', 'ℹ pass 3\nℹ fail 0'), dice('Las 3 pasan.')], 'a'), { verde: true, rojo: false });
   assert.deepEqual(r.afterCut([uso('a'), res('a', 'ℹ fail 2'), uso('b'), res('b', 'ok'), dice('verde')], 'a'), { verde: false, rojo: true });
   assert.equal(r.afterCut([dice('x')], 'zz'), null);
+  // la negación o lo que falta no es un verde; `fail 0` no es un rojo
+  for (const t of ['2 pruebas no pasan.', 'Corro de nuevo a ver si pasan', 'Falta arreglar T3 para dejarlo en verde']) assert.equal(r.diceVerde(t), false, t);
+  assert.equal(r.ROJO.test('ℹ pass 4\nℹ fail 0'), false);
+  assert.equal(r.ROJO.test('not ok 3 - algo'), true);
+});
+
+// T4b GreenReport_CruzaVezPorVez
+// 🔴 Falla con: el mismo comando repetido en la sesión cruzado siempre contra su último uso (cuatro rojos y un verde
+// final contarían como cinco verdes).
+test('T4b GreenReport_CruzaVezPorVez — el mismo comando dos veces, cada línea con su uso', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'toc-gr-'));
+  const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
+  fs.mkdirSync(stateDir, { recursive: true });
+  const cmd = 'node --test a.test.js | tail -3';
+  const h = require('crypto').createHash('sha256').update(cmd).digest('hex');
+  fs.writeFileSync(path.join(stateDir, 'frenos.jsonl'), [1, 2].map((n) => JSON.stringify({ ts: `2026-12-07T00:0${n}:00Z`, freno: 'test-scope-guard', regla: 'salida-cortada', veredicto: 'sombra', sha256: h, sesion: 'ses' })).join('\n') + '\n');
+  const uso = (id) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: cmd } }] } });
+  const res = (id, t) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: t }] } });
+  const dice = (t) => ({ type: 'assistant', message: { content: [{ type: 'text', text: t }] } });
+  const conv = [uso('a'), res('a', 'ℹ fail 1\n✖ T2'), dice('Todo verde.'), uso('b'), res('b', 'ℹ fail 0'), dice('Verde.')];
+  fs.mkdirSync(path.join(home, '.claude', 'projects', 'p'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'projects', 'p', 'ses.jsonl'), conv.map((o) => JSON.stringify(o)).join('\n'));
+  assert.deepEqual(r.greenReport({ home }), { veces: 2, encontradas: 2, verde: 2, verdeConRojo: 1 });
 });
 
 // T5 Gancho_FrenaYAnota
 // 🔴 Falla con: el gancho entero que no llama a la regla (la salida 2 tragada por la trampa de ERR) o que no la anota.
-test('T5 Gancho_FrenaYAnota — test-scope-guard-pre.sh frena la salida cortada sin perfil y lo anota', () => {
+test('T5 Gancho_FrenaYAnota — test-scope-guard-pre.sh frena la salida cortada sin la sombra, en sombra pasa callado, y anota las dos', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'toc-home-'));
-  const run = (cmd, envx = {}) => spawnSync('bash', [HOOK], { input: JSON.stringify(ev(cmd)), encoding: 'utf8',
-    env: { ...process.env, HOME: home, TYCON_HOME: path.join(home, '.tycon'), TYCON_PASS_OPEN_TESTS: '0', ...envx }, timeout: 60000 });
+  // el perfil del árbol que corre puede traer la entrada de la sombra: se fija con un precargado, sin ella o con ella
+  const sombra = (enSombra) => {
+    const pre = path.join(home, `sombra-${enSombra}.js`);
+    const sm = path.join(ROOT, 'scripts', 'lib', 'shadow-mode.js');
+    fs.writeFileSync(pre, `const p = require.resolve(${JSON.stringify(sm)});
+require.cache[p] = { id: p, filename: p, loaded: true, exports: { blocks: (o) => { if (${enSombra}) require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'guard-record.js'))}).anotar({ freno: o.guard, regla: o.rule, veredicto: 'sombra', cmd: o.cmd, home: o.home, sesion: o.session }); return !${enSombra}; } } };
+`);
+    return pre;
+  };
+  const base = { ...process.env };
+  for (const k of ['TYCON_TEST_OUTPUT_CUT', 'TYCON_TEST_SCOPE_GUARD', 'TYCON_FULL_SUITE']) delete base[k];
+  const run = (cmd, envx = {}, enSombra = false) => spawnSync('bash', [HOOK], { input: JSON.stringify(ev(cmd)), encoding: 'utf8',
+    env: { ...base, HOME: home, TYCON_HOME: path.join(home, '.tycon'), TYCON_PASS_OPEN_TESTS: '0', NODE_OPTIONS: `--require ${sombra(enSombra)}`, ...envx }, timeout: 60000 });
   const a = run('node --test a.test.js 2>&1 | tail -3');
   assert.equal(a.status, 2, a.stderr);
   assert.match(a.stderr, /salida-cortada/);
   assert.equal(run('node --test a.test.js > /tmp/x.log 2>&1').status, 0);
   assert.equal(run('node --test a.test.js | tail -3', { TYCON_TEST_OUTPUT_CUT: '0' }).status, 0);
+  const enSombra = run('node --test b.test.js | tail -3', {}, true);
+  assert.equal(enSombra.status, 0, enSombra.stderr);
+  assert.doesNotMatch(enSombra.stderr, /salida-cortada/, 'en sombra no le dice nada al agente');
   const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
   const lineas = fs.readFileSync(path.join(stateDir, 'frenos.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   assert.ok(lineas.some((l) => l.freno === 'test-scope-guard' && l.regla === 'salida-cortada' && l.veredicto === 'bloqueo'), JSON.stringify(lineas));
+  assert.ok(lineas.some((l) => l.freno === 'test-scope-guard' && l.regla === 'salida-cortada' && l.veredicto === 'sombra'), JSON.stringify(lineas));
 });

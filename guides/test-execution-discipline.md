@@ -4,8 +4,8 @@ En inglés: [test-execution-discipline.en.md](test-execution-discipline.en.md).
 
 > **Regla de oro:** durante el desarrollo, el agente corre **solo los tests del/los archivo(s) que tocó**.
 > La suite completa corre **en el portón de `/tycon-merge-to-main`, cuando el dev la pide, o una vez
-> al cierre del Step 4 del pipeline de stories** (`test-gate.sh`), **nunca dos veces seguidas** y
-> **nunca en paralelo con un fan-out de subagentes**.
+> al cierre del Step 4 del pipeline de stories** (`test-gate.sh`), **nunca dos veces seguidas** y,
+> como recomendación, no en paralelo con un fan-out de subagentes (regla 3).
 >
 > **En un repo que acota el portón (`test_gate` en `.test-gate.yaml`, como el arnés), la suite completa no corre nunca
 > en la máquina del dev**: `test-gate.sh` corre sólo las suites cercanas a lo que cambió, con un tope, y la completa la
@@ -93,8 +93,10 @@ Se agrava cuando, **al mismo tiempo**, el agente tiene **8–11 subagentes (advi
 5. **Gatear sobre el exit code real, NO sobre output pipeado.** `npm test | tail` devuelve el exit del
    `tail` (0), enmascarando el rojo. Capturar `$?` del comando directo o leer el resumen real. Las pruebas con la
    salida por `| tail` o `| head` las mira el freno de pruebas (regla `salida-cortada`,
-   `scripts/lib/test-output-cut.js`; prueba: `test-output-cut.test.js`). Hoy está **en sombra**: es muy común, así que
-   anota lo que habría frenado sin frenar, con su fecha de salida y quién decide en el perfil del equipo. Para decidir,
+   `scripts/lib/test-output-cut.js`; prueba: `test-output-cut.test.js`). Está **en sombra si el perfil del equipo la
+   declara** (`shadow.rules`): anota lo que habría frenado sin frenar, con su fecha de salida y quién decide. Sin esa
+   entrada, frena. Con `set -o pipefail` o `PIPESTATUS` el código de salida no se pierde, y pasa. Se apaga con
+   `TYCON_TEST_OUTPUT_CUT=0`. Para decidir,
    `node scripts/lib/test-output-cut.js green-report` cuenta cuántas veces la sesión dio las pruebas por verdes después
    de cortar su salida, y en cuántas lo que vio mostraba fallas.
 
