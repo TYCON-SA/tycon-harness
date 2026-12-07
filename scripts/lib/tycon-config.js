@@ -1541,7 +1541,7 @@ function timeTracking(config) {
 }
 // las áreas de la plataforma del equipo: la copia de AREAS de scripts/lib/platform/contract.js (este lector no carga la
 // capa; una prueba compara las dos)
-const AREAS_PLATAFORMA = Object.freeze(['default', 'workItems', 'queue']);
+const AREAS_PLATAFORMA = Object.freeze(['default', 'workItems', 'queue', 'pending']);
 /**
  * La plataforma elegida, según una configuración YA cargada: `{ value, origin, problem? }`; `value` null si no eligió
  * ninguna. `TYCON_PLATFORM` (de la máquina) cambia sólo el valor por defecto: las áreas que eligió el perfil se quedan.

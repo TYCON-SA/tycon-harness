@@ -3,18 +3,20 @@
 // no, y qué decide la plataforma de cada operación. Lo comparten el lector de integraciones (que valida los manifiestos
 // de los conectores) y la capa (scripts/lib/platform/platform.js), sin requerirse entre ellos.
 
-// Las veintitrés operaciones: seis del pedido de trabajo (crear, cambiar, cerrar, buscar por etiqueta, leer su estado y
+// Las veintiséis operaciones: seis del pedido de trabajo (crear, cambiar, cerrar, buscar por etiqueta, leer su estado y
 // el comentario vivo de la ejecución), siete del pedido de cambio (abrir, votar, listar los abiertos, leer uno por su
 // número, sus archivos, traerle la rama destino y el comentario vivo de la ejecución), lo asignado, la CI (leerla, por qué salió en rojo y relanzar lo que falló), la cola,
 // los despliegues, la regla de aprobación de una rama, las alertas abiertas del análisis de seguridad en la rama
-// principal, y los repos de una fuente (listarlos y clonar uno). Un conector declara cuáles implementa; las demás
-// contestan no_soportado.
+// principal, los repos de una fuente (listarlos y clonar uno), y los tres de los pendientes del equipo (crear, listar
+// los abiertos y cerrar uno: scripts/lib/pending/pending.js, que es la única que los llama). Un conector declara cuáles
+// implementa; las demás contestan no_soportado.
 const OPERATIONS = Object.freeze([
   'work-item.create', 'work-item.update', 'work-item.close', 'work-item.find', 'work-item.read', 'work-item.status-comment',
   'change-request.open', 'change-request.vote', 'change-request.list', 'change-request.read',
   'change-request.files', 'change-request.update', 'change-request.status-comment',
   'assigned.list', 'ci.read', 'ci.why', 'ci.rerun', 'queue.read', 'deployments.read', 'branch-rules.read', 'security-alerts.list',
   'repos.list', 'repos.clone',
+  'pending.create', 'pending.list', 'pending.close',
 ]);
 
 // Los motivos de un «no». Una lectura que falló es no_medido: nunca una lista vacía ni un cero.
@@ -28,11 +30,14 @@ const REPO_OPERATIONS = Object.freeze(['change-request.open', 'change-request.vo
 const SOURCE_OPERATIONS = Object.freeze(['repos.list', 'repos.clone']);
 
 // Las demás las elige el perfil del equipo (`integrations.platform`): por su área, o por el valor por defecto.
-const AREAS = Object.freeze(['default', 'workItems', 'queue']);
+// `pending`: los pendientes del equipo. Sin elegirla, viven en el tablero del sitio (pending.js): el valor por defecto
+// del perfil no la alcanza.
+const AREAS = Object.freeze(['default', 'workItems', 'queue', 'pending']);
 const AREA_OF = Object.freeze({
   'work-item.create': 'workItems', 'work-item.update': 'workItems', 'work-item.close': 'workItems',
   'work-item.find': 'workItems', 'work-item.read': 'workItems', 'work-item.status-comment': 'workItems',
   'assigned.list': 'workItems', 'queue.read': 'queue', 'deployments.read': 'default',
+  'pending.create': 'pending', 'pending.list': 'pending', 'pending.close': 'pending',
 });
 
 /** El área del perfil que elige la plataforma de una operación que no es de un repo (null si es de un repo). */
