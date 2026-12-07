@@ -16,7 +16,9 @@
  * Una lectura `ninguna` (la compilación todavía no arrancó) o `corriendo` sigue esperando. Un «no» de la plataforma que no
  * se arregla esperando (sin plataforma, sin credencial, la operación no la atiende) termina enseguida en «no medido».
  *
- * El resultado queda además en `<estado>/pr-build-wait/<sesión>-resultado.json` y en `gates.log` (`pr-build`).
+ * El resultado queda además en `<estado>/pr-build-wait/<sesión>-resultado.json` y en `gates.log` (`pr-build`). La espera
+ * del camino corto común (`origen: 'adhoc'`) lo deja en `<sesión>-adhoc-resultado.json`: no pisa el rojo de la corrida, que
+ * el arreglo de la CI en rojo sigue pudiendo abrir.
  *
  *   node pr-build-wait.js --file <lista>   la lista que escribe el cierre: { session, storyId, pedidos: [{ repo, nombre, numero, rama }] }
  *   node pr-build-wait.js --branches <lista>  la que escribe el cierre de un camino corto común (`marker.js adhoc clear`):
@@ -127,7 +129,7 @@ function avisar({ stateDir, session, storyId, resultado, origen = null, encabeza
   try {
     const dir = path.join(stateDir, 'pr-build-wait');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${session}-resultado.json`), JSON.stringify({ ts: new Date().toISOString(), storyId, ...deDonde, ...resultado, texto: t }, null, 2));
+    fs.writeFileSync(path.join(dir, `${session}${origen ? `-${origen}` : ''}-resultado.json`), JSON.stringify({ ts: new Date().toISOString(), storyId, ...deDonde, ...resultado, texto: t }, null, 2));
   } catch (_) { /* el aviso sale igual */ }
   try {
     fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), session, name: 'pr-build', story: storyId, ...deDonde, estado: resultado.estado,

@@ -247,7 +247,7 @@ test('AdhocClear_ConPedido_LanzaEsperaYAvisaElRojo (T9) @story-9.2 @ac-7', async
   const leer = async () => ({ ok: true, value: { state: 'failed', stages: [{ pipeline: 'Backend CI', name: 'Package', result: 'failed' }] } });
   const r = await espera.esperarRamas({ lista: { session: 's2', ramas: lanzada.ramas }, stateDir: m.state, listar, leer, puntaDe: () => ({ sha: m.commit }), topeMs: 1000, esperaMs: 2000, cadaMs: 1, notificar: false });
   assert.strictEqual(r.estado, 'rojo');
-  const resultado = JSON.parse(fs.readFileSync(path.join(m.state, 'pr-build-wait', 's2-resultado.json'), 'utf8'));
+  const resultado = JSON.parse(fs.readFileSync(path.join(m.state, 'pr-build-wait', 's2-adhoc-resultado.json'), 'utf8'));
   assert.strictEqual(resultado.origen, 'adhoc');
   assert.deepStrictEqual(resultado.pedidos.map((p) => [p.numero, p.commit, p.veredicto]), [[17, m.commit, 'rojo']]);
   assert.match(resultado.texto, /^Camino corto \(rama story\/9\.2\)/);
@@ -278,7 +278,7 @@ test('AdhocClear_NiPedidoNiRedNiArregloDelRojo_NoEspera (T10) @story-9.2 @ac-8',
     const saltada = renglones(m, 'gates.log').filter((x) => x.name === 'pr-build-wait' && x.status === 'skipped');
     assert.deepStrictEqual(saltada.map((x) => [x.reason, x.rama]), [[reason, 'story/9.2']], reason);
   }
-  assert.ok(!fs.existsSync(path.join(m.state, 'pr-build-wait', 's3-resultado.json')), 'dejó un resultado sin pedido que esperar');
+  assert.ok(!fs.existsSync(path.join(m.state, 'pr-build-wait', 's3-adhoc-resultado.json')), 'dejó un resultado sin pedido que esperar');
   // el arreglo de un rojo ya espera con ci-wait: su cierre no lanza otra espera
   fs.rmSync(path.join(m.state, 'gates.log'), { force: true });
   caminoComun(m, 's4', { ciRojo: { pedido: 17, control: 'Manifest check', repo: m.repo, nombre: 'backend', rama: 'story/9.2', puntas: { [m.repo]: m.commit } } });
@@ -321,4 +321,60 @@ test('CaminoComunConRiesgoYCierreConVerde_SinCambios (T12) @story-9.2 @ac-10 @ac
   process.env.HOME = m.home;
   try { assert.strictEqual(espera.cerrarArreglo('s6', { pedido: 17, stateDir: m.state }), true); } finally { process.env.HOME = antes; }
   assert.strictEqual(carril(m, 's6'), null, 'el arreglo quedó abierto con el verde');
+});
+
+// 🔴 Falla con: que la espera del camino corto común escriba el mismo archivo que la espera de la corrida: un camino corto
+//    de la misma sesión con su pedido en verde pisaba el rojo, y el arreglo de ese rojo ya no abría. El rojo del camino
+//    corto también se arregla por esta vía.
+test('CiRedLane_EsperaDelCaminoCorto_NoPisaElRojo (T13) @story-9.2 @ac-7', async (t) => {
+  const m = mundo(t);
+  const listar = async () => ({ ok: true, value: [{ number: 7, sourceBranch: 'story/9.2' }] });
+  const verde = async () => ({ ok: true, value: { state: 'succeeded', stages: [] } });
+  const r = await espera.esperarRamas({ lista: { session: 's1', ramas: [{ repo: m.repo, nombre: 'backend', rama: 'story/9.2' }] }, stateDir: m.state, listar, leer: verde, puntaDe: () => ({ sha: m.commit }), topeMs: 1000, esperaMs: 2000, cadaMs: 1, notificar: false });
+  assert.strictEqual(r.estado, 'listos');
+  const abierto = abrir(m, ['src/a.js']);
+  assert.ok(abierto.ciRojo, `el rojo de la corrida sigue abriendo: ${abierto.problema}`);
+  // el rojo que vio la espera del camino corto, en una sesión sin espera de la corrida, también abre
+  const rojo = async () => ({ ok: true, value: { state: 'failed', stages: [{ pipeline: 'Backend CI', name: 'Package', result: 'failed' }] } });
+  const listar17 = async () => ({ ok: true, value: [{ number: 17, sourceBranch: 'story/9.2' }] });
+  await espera.esperarRamas({ lista: { session: 's9', ramas: [{ repo: m.repo, nombre: 'backend', rama: 'story/9.2' }] }, stateDir: m.state, listar: listar17, leer: rojo, puntaDe: () => ({ sha: m.commit }), topeMs: 1000, esperaMs: 2000, cadaMs: 1, notificar: false });
+  const delCamino = abrir(m, ['src/a.js'], { sesion: 's9' });
+  assert.ok(delCamino.ciRojo, `el rojo del camino corto abre: ${delCamino.problema}`);
+});
+
+// 🔴 Falla con: una lista de la compilación que sólo mira los archivos principales de cada plataforma: las plantillas de
+//    Azure DevOps (`.azure-pipelines/`, `azure-pipelines/`, `.pipelines/`, `templates/*.yml`) y lo que incluye GitLab
+//    (`.gitlab/`) se podían editar por el arreglo de un rojo, que apagaría el control en vez de arreglarlo.
+test('CiRedLane_PlantillasDeLaCompilacion_NoAbre (T14) @story-9.2 @ac-1', (t) => {
+  const m = mundo(t);
+  for (const rel of ['.azure-pipelines/ci.yml', 'azure-pipelines/steps.yml', '.pipelines/ci.yml', 'templates/build.yml', 'ci/templates/steps.yaml', '.gitlab/ci/test.yml']) {
+    assert.match(String(abrir(m, [rel]).problema), /la compilación o los controles del repo/, rel);
+  }
+});
+
+// 🔴 Falla con: buscar el pedido sólo por número: con dos repos de la historia que tienen un pedido con el mismo número,
+//    se tomaba el primero aunque los archivos fueran del otro.
+test('CiRedLane_MismoNumeroEnDosRepos_ElDeLosArchivos (T15) @story-9.2 @ac-1', (t) => {
+  const m = mundo(t);
+  const otro = mundo(t, { nombre: 'frontend' });
+  const pedido = (w, nombre) => ({ repo: w.repo, nombre, numero: 17, rama: 'story/9.2', commit: w.commit, veredicto: 'rojo', etapa: 'CI · Build' });
+  fs.writeFileSync(path.join(m.state, 'pr-build-wait', 's1-resultado.json'), JSON.stringify({ storyId: '9.2', estado: 'rojo', pedidos: [pedido(otro, 'frontend'), pedido(m, 'backend')] }));
+  const r = abrir(m, ['src/a.js']);
+  assert.ok(r.ciRojo, r.problema);
+  assert.strictEqual(r.ciRojo.nombre, 'backend', 'el pedido del repo de los archivos');
+  const mezcla = lane.validarApertura({ stateDir: m.state, sesion: 's1', pedido: 17, control: 'Manifest check', allowedFiles: [path.join(m.repo, 'src/a.js'), path.join(otro.repo, 'src/a.js')], tope: firmas.TOPE_CI_ROJO });
+  assert.match(String(mezcla.problema), /hay 2 pedidos #17 .*nombrá archivos de un solo repo/);
+});
+
+// 🔴 Falla con: resolver los enlaces sólo de una carpeta que existe (un archivo nuevo en una carpeta nueva, nombrado por una
+//    ruta con un enlace como /tmp en la Mac, quedaba fuera del repo), o tomar por fuera una carpeta que se llama «..algo».
+test('CiRedLane_FueraDelRepo_EnlacesYPuntos (T16) @story-9.2 @ac-1', (t) => {
+  const m = mundo(t);
+  const enlace = path.join(tmp(t, 'ci-topes-enlace-'), 'repo');
+  fs.symlinkSync(m.repo, enlace);
+  assert.strictEqual(lane.fueraDelRepo(m.repo, path.join(enlace, 'src', 'nueva', 'x.js')), false, 'archivo nuevo en carpeta nueva, por el enlace');
+  assert.strictEqual(lane.fueraDelRepo(m.repo, path.join(m.repo, '..cache', 'x.js')), false, 'una carpeta «..cache» es del repo');
+  assert.strictEqual(lane.fueraDelRepo(m.repo, path.join(m.repo, '..', 'fuera.js')), true, 'lo de afuera sigue afuera');
+  assert.strictEqual(lane.fueraDelRepo(m.repo, path.join(path.dirname(m.repo), 'otro', 'x.js')), true);
+  assert.doesNotMatch(String(abrir(m, [], { allowedFiles: [path.join(enlace, 'src', 'nueva', 'x.js')] }).problema), /no son del repo/);
 });
