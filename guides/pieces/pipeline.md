@@ -118,10 +118,20 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-modes.js — los modos de trabajo
 
-**Qué es:** Los modos de trabajo como dato: qué pasos de la ejecución se hacen y qué controles corren adentro de cada paso. Sin la sección `work_modes` de `team-repos.json` valen los cuatro de fábrica (Funcionalidad nueva, Mejora, Cambio chico y Urgencia); un modo de la organización con el mismo id reemplaza al de fábrica. Un modo roto cae solo. `work-modes.js check` dice los modos y los problemas.
+**Qué es:** Los modos de trabajo como dato: qué pasos de la ejecución se hacen y qué controles corren en cada uno. Sin la sección `work_modes` en `team-repos.json` valen los cuatro de fábrica; uno de la organización con el mismo id reemplaza al de fábrica, y uno roto cae solo. `work-modes.js check` los lista con sus fallas.
 
 **Por qué existe:** Para que todo el arnés lea de un solo lugar qué pasos y qué controles tiene cada modo, y que la organización nunca quede sin modos ni sin predeterminado.
 
-**Quién la usa:** Todavía no la lee nada: la va a leer la ejecución cuando corra según un modo.
+**Quién la usa:** El registro del modo que elige el dev (`work-mode-choice.js`, abajo), apagado, y «Corrió con», que anota los modos activos. La ejecución todavía no corre según un modo.
 
 **Dónde se prueba:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
+
+## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
+
+**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/` del repo, con el modo, su huella y el click. Sin persona presente va el predeterminado. Desde Codex se elige con `harness.js sign work-mode`. **Apagado:** `LIVE` es `false`.
+
+**Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
+
+**Quién la usa:** `pipeline.js start`, `marker.js adhoc set`, `coordination.js open` y `harness.js sign work-mode`, detrás de `LIVE`.
+
+**Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`

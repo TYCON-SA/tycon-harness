@@ -1314,7 +1314,7 @@ function main() {
       let codex = false;
       try { codex = require('../../../scripts/lib/hook-ask.js').esCodex(event); } catch (_) { codex = false; }
       if (!codex && modo !== null && ['default', 'acceptEdits', 'plan'].includes(modo)) {
-        let frena = true;
+        let frena;
         try { frena = require('../../../scripts/lib/shadow-mode.js').blocks({ guard: 'on-pre-commit', rule: freno.sombra.regla, cmd: command, session: event.session_id }); } catch (_) { frena = true; }
         if (frena && !freno.pregunta) freno.pregunta = '¿COMMITEO? «git commit» fuera de una ejecución: el commit se hace cuando la persona lo pide. Con el sí, commitea.';
       }

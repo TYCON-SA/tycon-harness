@@ -2308,3 +2308,50 @@ test('BashWrite_RestoreStory_GitDoesNotAnswer_Blocks', () => {
     fs.rmSync(raiz, { recursive: true, force: true });
   }
 });
+
+test('T12 StoryGate_RegistroDelModo_Frena @story-9.5 @ac-11', (t) => {
+  const { spawnSync } = require('child_process');
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'wmc-gate-'));
+  t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
+  const repo = path.join(casa, 'repo');
+  fs.mkdirSync(path.join(repo, '.tycon', 'work-mode-choices'), { recursive: true });
+  spawnSync('git', ['init', '-q'], { cwd: repo });
+  const enRepo = path.join(repo, '.tycon', 'work-mode-choices', 'x.json');
+  fs.writeFileSync(enRepo, '{}\n');
+  const estado = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
+  const enEstado = path.join(estado, 'work-mode-choices', 'pending', 'y.json');
+  fs.mkdirSync(path.dirname(enEstado), { recursive: true });
+  fs.writeFileSync(enEstado, '{}\n');
+  for (const p of [enRepo, enEstado, path.join(repo, '.tycon', 'work-mode-choices')]) assert.equal(gate.signedRecordKind(p), 'work-mode-choices', p);
+  assert.equal(gate.signedRecordKind(path.join(repo, '.tycon', 'work-modes.json')), null, 'otro archivo de .tycon no es el registro');
+  const d = gate.computeStoryGate({ filePath: enRepo, stateDir: null, homeDir: casa, repoRoot: repo });
+  assert.equal(d.action, 'block');
+  assert.equal(d.kind, 'work-mode-choices');
+  assert.match(gate.blockMessage(d, { filePath: enRepo, via: 'Write' }), /el registro del modo de trabajo no se toca a mano/);
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa };
+  delete env.TYCON_HOME;
+  const out = (r) => `${r.stdout || ''}${r.stderr || ''}`;
+  const frenado = (r) => r.status === 2 || /"permissionDecision"\s*:\s*"deny"|"decision"\s*:\s*"block"/.test(out(r));
+  for (const herramienta of ['Edit', 'Write']) {
+    const ev = { session_id: 's-t12', tool_name: herramienta, cwd: repo, tool_input: { file_path: enRepo, content: '{}', old_string: '{}', new_string: '{"a":1}' } };
+    const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'on-story-gate.js')], { input: JSON.stringify(ev), env, encoding: 'utf8', cwd: repo });
+    assert.ok(frenado(r), `${herramienta} no frenó\n${out(r)}`);
+  }
+  for (const [cwd, archivo] of [[repo, enRepo], [casa, enEstado]]) {
+    for (const cmd of [`echo '{}' > ${enBash(archivo)}`, `cp ${enBash(path.join(casa, 'z'))} ${enBash(archivo)}`, `mv ${enBash(archivo)} ${enBash(path.join(casa, 'x'))}`, `rm ${enBash(archivo)}`, `rm -rf ${enBash(path.dirname(archivo))}`]) {
+      const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'on-bash-write-gate.js')], { input: JSON.stringify({ session_id: 's-t12', tool_name: 'Bash', cwd, tool_input: { command: cmd } }), env, encoding: 'utf8', cwd });
+      assert.ok(frenado(r), `no frenó: ${cmd}\n${out(r)}`);
+    }
+  }
+  // en el repo, también lo que lo saca del commit o lo mueve con git, y el borrado por find
+  const relRepo = '.tycon/work-mode-choices/x.json';
+  // con las skills instaladas sin el arnés al lado el freno de la consola no carga entero y frena todo con su propio
+  // cartel: el del registro se exige sólo con el arnés presente
+  const conArnes = fs.existsSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'coordination-writes.js'));
+  for (const cmd of [`git rm --cached ${relRepo}`, `git rm -r .tycon/work-mode-choices`, `git mv ${relRepo} otro.json`, 'find .tycon/work-mode-choices -name "*.json" -delete', `trash ${relRepo}`]) {
+    const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'on-bash-write-gate.js')], { input: JSON.stringify({ session_id: 's-t12', tool_name: 'Bash', cwd: repo, tool_input: { command: cmd } }), env, encoding: 'utf8', cwd: repo });
+    assert.ok(frenado(r), `no frenó: ${cmd}\n${out(r)}`);
+    if (conArnes) assert.match(out(r), /el registro del modo de trabajo no se/, `${cmd}: el cartel es el del registro del modo`);
+  }
+  assert.ok(fs.existsSync(enRepo) && fs.existsSync(enEstado), 'nada se borró');
+});
