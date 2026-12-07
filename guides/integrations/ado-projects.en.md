@@ -154,6 +154,20 @@ pipeline.
 - ❌ Blocking story creation or the pipeline because of an ADO error. Always log + go on.
 - ❌ Assuming every project uses the Agile process. Auto-detect or set `ado_wi_type`.
 
+## The team's pending items
+
+If the team profile picks Azure DevOps for pending items, each one is a Task in the project the profile names (all four
+process templates have it), with the tag `pendiente/<kind>` and the key at the start of the title ("DEF-12 · …"):
+
+```json
+"integrations": { "platform": { "pending": "azure-devops", "pending_place": { "project": "Producto", "org": "acme" } } }
+```
+
+Without `org`, the machine's organization (`ado.org`); `type` changes the work item type. They are created, listed and
+closed only through the pending door (`scripts/lib/pending/pending.js`). Open or closed comes from the state's category
+in the process, not its name. Closing as done moves it to the type's first "Completed" state, and as discarded to the
+first "Removed" one (Basic has none: it goes to "Done"); the reason goes in the discussion.
+
 ## Why it exists
 
 So that the story creation pipe, for every dev in every project, creates the work item in ADO each time a story is

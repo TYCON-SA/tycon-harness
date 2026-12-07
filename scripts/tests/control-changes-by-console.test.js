@@ -1099,6 +1099,69 @@ test('Constancias_FirmaConElGuionDeUnaCopia_DiceLaCausaYElInstalado', () => {
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: la entrada de node del guion de las firmas (la forma con que la firma se pide en Windows) corrida desde
+// una copia, que pasaba sin que el freno la mirara: corre el programa de esa copia. Frena con la misma causa que el guion
+// de bash de una copia, y la del arnés instalado pasa
+test('Constancias_FirmaConLaEntradaDeNodeDeUnaCopia_DiceLaCausaYElInstalado', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'firma-copia-node-'));
+  try {
+    const repo = path.join(base, 'copia');
+    fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(repo, 'scripts', 'ci'), { recursive: true });
+    fs.mkdirSync(path.join(repo, '.github', 'control-changes'), { recursive: true });
+    const archivos = ['run-base-controls.sh', 'run-base-controls-window.js'];
+    for (const f of archivos) fs.copyFileSync(path.join(SCRIPTS, 'ci', f), path.join(repo, 'scripts', 'ci', f));
+    const entrada = path.join(repo, 'scripts', 'ci', 'run-base-controls-window.js');
+    const resto = `approve --root '${repo}' --base 'origin/main' --range 'origin/main...HEAD' --out '.github/control-changes/' --expect ${'a'.repeat(64)}`;
+    // el freno con las raíces instaladas de la casa (las que lee solo), no con una lista vacía
+    const freno = (casa, command) => {
+      const prog = `const g=require(${JSON.stringify(GATE)});const r=g.handle({tool_name:'Bash',tool_input:{command:process.argv[1]},cwd:process.argv[2],session_id:'prueba'},{stateDir:require('path').join(process.argv[3],'estado')});process.stdout.write(JSON.stringify(r||{}))`;
+      return JSON.parse(execFileSync(process.execPath, ['-e', prog, command, repo, casa], { env: { ...sinGitDelPadre(process.env), HOME: casa, TYCON_HOME: '' }, encoding: 'utf8' }) || '{}');
+    };
+    // sin el arnés instalado
+    const sin = path.join(base, 'casa-sin');
+    fs.mkdirSync(sin);
+    const r1 = freno(sin, `node '${entrada}' ${resto}`);
+    assert.ok(r1.block, 'la entrada de node de una copia frena');
+    assert.match(r1.block, /es el guion de una copia y esta máquina no tiene el arnés instalado/);
+    // con el arnés instalado: dice la entrada del instalado, con node
+    const con = path.join(base, 'casa-con');
+    const inst = path.join(base, 'instalado');
+    fs.mkdirSync(path.join(con, '.tycon', 'state'), { recursive: true });
+    fs.mkdirSync(path.join(con, '.claude'), { recursive: true });
+    fs.mkdirSync(path.join(inst, 'scripts', 'ci'), { recursive: true });
+    fs.writeFileSync(path.join(inst, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/sh\n');
+    for (const f of archivos) fs.copyFileSync(path.join(SCRIPTS, 'ci', f), path.join(inst, 'scripts', 'ci', f));
+    fs.symlinkSync(inst, path.join(con, '.claude', 'tycon-harness'));
+    fs.writeFileSync(path.join(con, '.tycon', 'state', 'harness-state.json'), '{"sources":[{"kind":"release"}]}');
+    const instalada = path.join(fs.realpathSync(inst), 'scripts', 'ci', 'run-base-controls-window.js');
+    for (const cmd of [`node '${entrada}' ${resto}`, `node scripts/ci/run-base-controls-window.js ${resto}`]) {
+      const r2 = freno(con, cmd);
+      assert.ok(r2.block, `con el arnés instalado, la de la copia frena: ${cmd}`);
+      assert.match(r2.block, /es el guion de una copia, no el del arnés instalado: la firma va con node '/);
+      assert.ok(r2.block.includes(instalada), r2.block);
+    }
+    // escrita con otras mayúsculas o sin `.js` (node y un disco sin mayúsculas la encuentran igual): también frena
+    const variantes = [path.join(repo, 'scripts', 'ci', 'RUN-BASE-CONTROLS-WINDOW.js'), path.join(repo, 'scripts', 'ci', 'run-base-controls-window')];
+    const distingue = fs.existsSync(variantes[0]) === false;
+    for (const v of distingue ? variantes.slice(1) : variantes) {
+      const r5 = freno(con, `node '${v}' ${resto}`);
+      assert.ok(r5.block, `la de la copia escrita como ${path.basename(v)} frena`);
+      assert.ok(r5.block.includes(instalada), r5.block);
+    }
+    // la del instalado, por su ruta real o por el enlace de la casa: pasa
+    for (const cmd of [`node '${instalada}' ${resto}`, `node ~/.claude/tycon-harness/scripts/ci/run-base-controls-window.js ${resto}`]) {
+      const r3 = freno(con, cmd);
+      assert.ok(!r3.block, `la entrada del instalado pasa: ${r3.block || ''}`);
+    }
+    // sin nombrar una constancia (pending), o nombrada sin correrla, la de la copia pasa como siempre
+    for (const cmd of [`node '${entrada}' pending --root '${repo}' --base origin/main --range origin/main...HEAD`, `grep -c approve '${entrada}' .github/control-changes/x.json`]) {
+      const r4 = freno(con, cmd);
+      assert.ok(!r4.block, `${cmd}: ${r4.block || ''}`);
+    }
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
 // 🔴 Falla con: el freno parando una ref que no es una rama (T-485). `git update-ref refs/base/<sha> <sha>` guarda un
 // commit en un nombre propio, fuera de `refs/heads/`: no mueve ninguna rama, y lo que una rama traiga después lo mira el
 // merge, el reset o el avance que la mueva. El guion de pruebas `legacy-names-product-pipeline.test.sh` lo hace con

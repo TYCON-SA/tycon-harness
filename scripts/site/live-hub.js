@@ -41,18 +41,29 @@ const BOARD = require('../tools/office/board-core.js');
  * El tablero compartido para dibujar una vez en Oficinas (historia 8.342), de lo que leyó `shared-board.js` (`vista()`)
  * y las fotos de las oficinas: una fila cuyo número ya trae una tarjeta de alguna oficina (una sesión que la hace, o la
  * foto de una máquina sin la historia, que todavía manda las filas) no se repite. Las horas, en la zona del último
- * cambio; sin zona guardada, en UTC y dicho.
+ * cambio; sin zona guardada, en UTC y dicho. Las filas se agrupan por los temas que mandan las oficinas (`temasTablero`).
  */
 function vistaDelTablero(leido, fotos, { nowMs = Date.now() } = {}) {
   if (!leido || leido.estado !== 'cargado') return TABLES.boardView({ estado: leido && leido.estado === 'tablero_perdido' ? 'tablero_perdido' : 'sin_tablero', nowMs });
   const reclamadas = new Set();
   for (const foto of fotos) for (const c of ((foto && foto.kanban && foto.kanban.columnas) || [])) for (const t of (c && c.tarjetas) || []) if (t && typeof t.numero === 'string') reclamadas.add(t.numero);
   const tz = leido.zona || null;
+  // los temas de las filas del tablero los elige el modelo de cada oficina y viajan con su foto: el sitio no tiene modelo.
+  // Si dos oficinas dicen otro tema para la misma fila, vale el de la primera
+  const temas = Object.create(null);
+  for (const foto of fotos) {
+    const suyos = foto && foto.temasTablero;
+    if (!suyos || typeof suyos !== 'object' || Array.isArray(suyos)) continue;
+    for (const [clave, tema] of Object.entries(suyos)) if (typeof tema === 'string' && tema && !Object.hasOwn(temas, clave)) temas[clave] = tema;
+  }
   const board = TABLES.buildBoard(leido.raw, { now: nowMs, writtenAt: leido.hora, tz: tz || 'UTC' });
+  const libres = board.filas.filter((f) => !(f.numero && reclamadas.has(f.numero)));
   return TABLES.boardView({
-    filas: board.filas.filter((f) => !(f.numero && reclamadas.has(f.numero))),
-    teToca: board.teToca, tocaAviso: [board.tocaAviso], hora: leido.hora, nowMs, tz, zonaUtc: !tz,
+    filas: libres,
+    // la fila en firma que reclama una oficina la dice esa oficina en su «Te toca»: no se cuenta dos veces
+    teToca: TABLES.tocaDelTablero(board, new Set(libres)), tocaAviso: [board.tocaAviso], hora: leido.hora, nowMs, tz, zonaUtc: !tz,
     pronostico: pronosticoDelSitio(leido, board, nowMs),
+    temas,
   });
 }
 
