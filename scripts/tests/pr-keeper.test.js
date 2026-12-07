@@ -615,7 +615,10 @@ test('T600b PrKeeper_MachineFromTheProfile @T-600 — la máquina sale del perfi
   assert.strictEqual(K.maquinaDelCuidador({ home: w.home, env, arnes, nombre: () => null }).otra, false, 'sin saber su nombre, corre');
   const sinClave = tmp('prk-arnes-');
   fs.writeFileSync(path.join(sinClave, 'team-profile.json'), JSON.stringify({}));
-  assert.deepStrictEqual(K.maquinaDelCuidador({ home: w.home, env, arnes: sinClave, nombre: () => 'macbook-2' }), { designada: null, esta: 'macbook-2', otra: false });
+  // sin la clave no pregunta el nombre de ésta: en macOS sale de `scutil`, y el aviso de la coordinadora corre en cada turno
+  let preguntas = 0;
+  assert.deepStrictEqual(K.maquinaDelCuidador({ home: w.home, env, arnes: sinClave, nombre: () => { preguntas += 1; return 'macbook-2'; } }), { designada: null, esta: null, otra: false });
+  assert.strictEqual(preguntas, 0, 'sin máquina designada preguntó el nombre de ésta');
 });
 
 test('T600c Coordinadora_NoPideLanzarElCuidadorEnOtraMaquina @T-600 — el turno no pide lanzar el cuidador si está designado en otra máquina', () => {
