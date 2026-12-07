@@ -125,3 +125,15 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 **Quién la usa:** Todavía no la lee nada: la va a leer la ejecución cuando corra según un modo.
 
 **Dónde se prueba:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
+
+## skills/tycon-pipeline/scripts/lib/topics.js — los temas que el arnés reconoce
+
+**Qué es:** La lista cerrada de temas que una regla puede elegir, con un detector por tecnología; los paquetes suman los suyos. `catalog` dice qué temas puede elegir un repo y qué no mira; `detect`, qué temas toca un cambio (`node topics.js list` y `detect`).
+
+**Por qué existe:** Para que una regla diga «toca pagos» sin texto libre que interprete un modelo, y nunca prometa mirar lo que el arnés no sabe mirar.
+
+**Quién la usa:** Todavía nadie en la corrida; la van a leer las reglas que suman controles.
+
+**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, y las claves del manifiesto en `packs.test.js`
+
+**Guía:** [reviewer-packs](../reviewer-packs.md#qué-lleva-un-paquete)

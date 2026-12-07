@@ -1246,3 +1246,38 @@ test('T18 Pack_Bizuit_SenalesValidas @story-8.196 @ac-6 @ac-15 @story-9.3 @ac-3'
   assert.ok(v.validas.some((s) => s.id === 'migracion-destructiva'), 'la señal de las migraciones que borran datos');
   assert.ok(v.validas.every((s) => s.strength === 'strong'));
 });
+
+// ── los temas: dos claves nuevas del manifiesto (@story-9.4) ──────────────────────────────────────────────────────────
+const TEMA = { id: 'facturacion-electronica', name: 'Facturación electrónica', says: 'la factura electrónica' };
+const DETECTOR_DE_TEMA = { id: 'cae', topic: 'facturacion-electronica', files: ['**/*.cs'], pattern: '\\bSolicitarCae\\(', says: 'un pedido de CAE' };
+
+// 🔴 Falla con: las claves nuevas fuera del vocabulario (el paquete roto), una que no es lista aceptada, el lector que
+// no las devuelve, o un paquete sin ellas que cambia.
+test('T12 Packs_ClavesNuevas_Vocabulario @story-9.4 @ac-8 @ac-23', () => {
+  const packs = require('../lib/packs.js');
+  assert.ok(packs.VOCABULARIO.manifiesto.includes('topics') && packs.VOCABULARIO.manifiesto.includes('topicSignals'));
+  packs.resetCache();
+  const con = packs.cargarPaquetes({ packsDir: paquetes({ prueba: { ...PRUEBA, topics: [TEMA], topicSignals: [DETECTOR_DE_TEMA] } }), agentsDir: agentes(), banderas: packs.BANDERAS });
+  assert.deepEqual(con[0].temas, [TEMA]);
+  assert.deepEqual(con[0].detectoresDeTema, [DETECTOR_DE_TEMA]);
+  for (const [clave, valor] of [['topics', 'facturacion'], ['topicSignals', { id: 'x' }]]) {
+    packs.resetCache();
+    assert.throws(() => packs.cargarPaquetes({ packsDir: paquetes({ prueba: { ...PRUEBA, [clave]: valor } }), agentsDir: agentes(), banderas: packs.BANDERAS }),
+      (e) => e instanceof packs.PackError && e.errores.some((x) => x.motivo.includes(`«${clave}»`)), clave);
+  }
+  packs.resetCache();
+  const sin = packs.cargarPaquetes({ packsDir: paquetes({ prueba: PRUEBA }), agentsDir: agentes(), banderas: packs.BANDERAS });
+  assert.deepEqual([sin[0].temas, sin[0].detectoresDeTema], [[], []]);
+  assert.deepEqual(sin[0].revisores.map((r) => r.agente), PRUEBA.reviewers.map((r) => r.agent));
+});
+
+// 🔴 Falla con: un cargador que acepta una clave que no conoce (la capa del equipo se apilaría sobre una versión que no
+// la entiende), o uno que todavía no conoce las claves de los temas.
+test('T21 Packs_ClaveDesconocida_LaCapaNoSeApila @story-9.4 @ac-19', () => {
+  const { validateTree } = require('../lib/packs.js');
+  const conFutura = paquetes({ prueba: { ...PRUEBA, futureKey: [] } });
+  const errores = validateTree({ packsDir: conFutura, agentsDir: agentes() });
+  assert.ok(errores.some((e) => e.archivo.endsWith(path.join('prueba', 'pack.json')) && /futureKey/.test(e.motivo)), JSON.stringify(errores));
+  const conTemas = paquetes({ prueba: { ...PRUEBA, topics: [TEMA], topicSignals: [DETECTOR_DE_TEMA] } });
+  assert.deepEqual(validateTree({ packsDir: conTemas, agentsDir: agentes() }), []);
+});

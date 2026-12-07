@@ -965,6 +965,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 9.4: los temas que el arnés reconoce, por tecnología — la lista cerrada de siete temas, los detectores del núcleo y los de los paquetes, la lista de un repo (qué temas puede elegir y qué no mira), los hallazgos de un cambio y la línea de comandos; nadie la usa todavía en la corrida.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/topics.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.46: una persona marca cada criterio de la guía como probado a mano — la opción de la organización, la muestra, la marca con el ok de la persona y el freno del cierre.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/manual-checks.test.js",
