@@ -93,6 +93,15 @@ lab3 TYCON_ENGRAM_AUTO_UPGRADE=0 pwsh -NoProfile -NonInteractive -File "$ROOT/sc
 [ -f "$H3/.tycon/state/.tycon-engram-upstream-notice" ] && ok "T3 el sello del aviso de engram quedó en ~/.tycon/state" || no "T3 el sello de engram: $(find "$H3" -name '.tycon-engram-*' 2>/dev/null | tr '\n' ' ') · $(tail -2 "$T/t3b.out" | tr '\n' ' ')"
 [ -z "$(claude_listing "$H3")" ] && ok "T3 los dos guiones no escribieron en la carpeta de Claude Code" || no "T3 apareció en ~/.claude: $(claude_listing "$H3" | head -5 | tr '\n' ' ')"
 
+# ── T3c · con Claude Code, en una máquina mudada y con la carpeta vieja ya retirada: el sello de sqlite3 va al estado en uso
+# y la carpeta vieja no vuelve como carpeta real (el retiro no la tocaría nunca más) ──────────────────────────────────────
+H3C="$T/home3c"; mkdir -p "$H3C/.tycon/state" "$H3C/.claude"
+( cd "$H3C" && env -i HOME="$H3C" USERPROFILE="$H3C" PATH="$T/bin3:$PATH" TMPDIR="$T/tmp" XDG_CACHE_HOME="$T/xdg/cache" XDG_DATA_HOME="$T/xdg/data" \
+  XDG_CONFIG_HOME="$T/xdg/config" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off TYCON_SQLITE_AUTO_INSTALL=0 \
+  pwsh -NoProfile -NonInteractive -File "$ROOT/scripts/setup/ensure-sqlite3.ps1" ) > "$T/t3c.out" 2>&1
+[ -f "$H3C/.tycon/state/sqlite3-install-last-try" ] && ok "T3c con Claude Code, el sello de sqlite3 quedó en el estado en uso" || no "T3c el sello: $(find "$H3C" "$T/tmp" -name 'sqlite3-install-last-try' 2>/dev/null | tr '\n' ' ') · $(tail -2 "$T/t3c.out" | tr '\n' ' ')"
+[ ! -e "$H3C/.claude/.tycon-pipeline" ] && ok "T3c la carpeta vieja retirada no volvió a aparecer" || no "T3c apareció ~/.claude/.tycon-pipeline: $(ls -la "$H3C/.claude/.tycon-pipeline" 2>&1 | head -3 | tr '\n' ' ')"
+
 # ── T4 · harness.js corre el aplicador de Windows sin Claude Code si el .ps1 conoce el modo (lo reconoce por su variable) ─
 grep -q 'TYCON_HARNESS_CLAUDE' "$ROOT/scripts/install-tycon-hooks.ps1" && ok "T4 el .ps1 nombra TYCON_HARNESS_CLAUDE (harness.js lo lanza en una máquina sólo con Codex)" || no "T4 el .ps1 no nombra TYCON_HARNESS_CLAUDE: harness.js no lo lanzaría"
 ! grep -n 'isWin(ctx) && applierKnowsClaudeOff\|if (isWin(ctx)) return { ok: true, known: true, pieces: \[\] }' "$ROOT/scripts/setup/harness.js" >/dev/null \
