@@ -146,7 +146,7 @@ function validateMode(mode, { key } = {}) {
     if (typeof mode.id !== 'string' || !ID_RE.test(mode.id) || mode.id.length > ID_MAX) add('id', `tiene que ser minúsculas, números y guiones, hasta ${ID_MAX} letras (es ${show(mode.id)})`);
     else if (key !== undefined && mode.id !== key) add('id', `tiene que ser igual a su clave en la sección, «${key}» (es ${show(mode.id)})`);
   }
-  if (mode.name !== undefined && (typeof mode.name !== 'string' || !mode.name.trim() || mode.name.length > NAME_MAX)) add('name', `tiene que ser un texto no vacío de hasta ${NAME_MAX} letras (es ${show(mode.name)})`);
+  if (mode.name !== undefined && (typeof mode.name !== 'string' || !mode.name.trim() || [...mode.name].length > NAME_MAX)) add('name', `tiene que ser un texto no vacío de hasta ${NAME_MAX} letras (es ${show(mode.name)})`);
   for (const k of ['default', 'archived', 'delegate', 'priority']) {
     if (mode[k] !== undefined && typeof mode[k] !== 'boolean') add(k, `tiene que ser true o false (es ${show(mode[k])})`);
   }
@@ -259,17 +259,25 @@ function readModes({ tree = ROOT } = {}) {
     byId.set(key, withSource(mode, 'organization'));
   }
 
-  // un nombre repetido entre los activos confundiría a quien elige: el segundo queda afuera
+  // un nombre repetido entre los activos confundiría a quien elige: el segundo queda afuera. Se comparan sin mayúsculas,
+  // con los espacios juntados y cada letra en la misma forma (una «é» de un carácter y una «e» con la tilde aparte son
+  // la misma). Si el que queda afuera reemplazaba a uno de fábrica, vuelve el de fábrica, como con un modo inválido.
+  const nameKey = (name) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const factoryById = new Map(FACTORY_MODES.map((m) => [m.id, m]));
   const all = [];
   const names = new Map();
   for (const m of byId.values()) {
-    const n = m.name.trim().toLowerCase();
-    if (!m.archived && names.has(n)) {
-      problems.push(`modo «${m.id}» no se usa: se llama igual que «${names.get(n)}» («${m.name}»); los nombres de los modos activos no se repiten`);
-      continue;
+    let mode = m;
+    const n = nameKey(mode.name);
+    if (!mode.archived && names.has(n)) {
+      const factory = mode.source === 'organization' ? factoryById.get(mode.id) : null;
+      const back = Boolean(factory) && !names.has(nameKey(factory.name));
+      problems.push(`modo «${mode.id}» no se usa${back ? ' (queda el de fábrica)' : ''}: se llama igual que «${names.get(n)}» («${mode.name}»); los nombres de los modos activos no se repiten`);
+      if (!back) continue;
+      mode = withSource(factory, 'factory');
     }
-    if (!m.archived) names.set(n, m.id);
-    all.push(m);
+    if (!mode.archived) names.set(nameKey(mode.name), mode.id);
+    all.push(mode);
   }
 
   let active = all.filter((m) => !m.archived);
@@ -346,7 +354,8 @@ function main(argv) {
   const r = readModes({ tree: path.resolve(tree) });
   if (cmd === 'list') {
     process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
-    return r.problems.length ? 1 : 0;
+    // imprime lo que devuelve readModes, y sale como check: también con la versión que pide la capa
+    return r.problems.length || versionProblems(tree).length ? 1 : 0;
   }
   const problems = [...r.problems, ...versionProblems(tree)];
   const lines = [`modos de trabajo de ${path.resolve(tree)}:`];
