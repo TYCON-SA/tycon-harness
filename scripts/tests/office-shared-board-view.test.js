@@ -535,6 +535,12 @@ test('TT1 TeToca_LasFilasEnFirma_SeSuman', () => {
   const board = T.buildBoard({ pendientes: FIRMAS, meta: { teToca: ['Firmar el plan de X', 'T-31: firmar ya'] } }, { now: NOW, writtenAt: NOW - HOUR, tz: Z });
   assert.deepStrictEqual(board.teToca, ['Firmar el plan de X', 'T-31: firmar ya', 'Firmar: T-2 · Firma B', 'Firmar: T-3 · Firma C']);
   const sola = ['Firmar: T-2 · Firma B', 'Firmar: T-3 · Firma C', 'Firmar: T-31 · Firma nombrada'];
+  // una línea la nombra por su número entre signos, barras o al final; un número que lo contiene no la nombra, y los
+  // signos de una línea no arman nada
+  const conLinea = (l) => T.buildBoard({ pendientes: FIRMAS, meta: { teToca: [l] } }, { now: NOW, writtenAt: NOW - HOUR, tz: Z }).teToca;
+  assert.deepStrictEqual(conLinea('Firmá (T-3) ya'), ['Firmá (T-3) ya', 'Firmar: T-2 · Firma B', 'Firmar: T-31 · Firma nombrada']);
+  assert.deepStrictEqual(conLinea('ver\\T-3\\'), ['ver\\T-3\\', 'Firmar: T-2 · Firma B', 'Firmar: T-31 · Firma nombrada']);
+  assert.deepStrictEqual(conLinea('T-311 y T-3x [.*+?]'), ['T-311 y T-3x [.*+?]', ...sola]);
   assert.deepStrictEqual(T.buildBoard({ pendientes: FIRMAS }, { now: NOW, writtenAt: NOW - HOUR, tz: Z }).teToca, sola, 'sin meta.teToca');
   // el sitio: «Te toca» y su cuenta en la línea del tablero salen de la misma lista
   const v = LV().vistaDelTablero({ estado: 'cargado', raw: { pendientes: FIRMAS }, hora: NOW - HOUR, zona: Z }, [], { nowMs: NOW });

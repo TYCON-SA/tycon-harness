@@ -286,9 +286,11 @@ function buildBoard(raw, { now = Date.now(), writtenAt = null, tz = null } = {})
   const tocaAviso = vencidas === 1 ? 'el tablero: 1 línea de «Te toca» venció (más de 24 h sin confirmar) y no se muestra: la coordinadora la confirma o la saca con board.js due'
     : vencidas ? `el tablero: ${vencidas} líneas de «Te toca» vencieron (más de 24 h sin confirmar) y no se muestran: la coordinadora las confirma o las saca con board.js due` : null;
   // una fila en «firma» espera al dueño: va a «Te toca» con su número y su título sin que nadie la copie en meta.teToca,
-  // salvo que una línea vigente ya la nombre por su número (T-3 no es T-31)
+  // salvo que una línea vigente ya la nombre por su número. Se compara palabra por palabra (letras, números, `_` y `-`):
+  // T-3 no es T-31, y el número nunca arma una expresión regular
   const vigentes = toca.vigentes.map(text).filter(Boolean);
-  const nombrada = (id) => { const re = new RegExp(`(^|[^\\w-])${id.replace(/-/g, '\\-')}(?![\\w-])`); return vigentes.some((l) => re.test(l)); };
+  const palabras = vigentes.map((l) => new Set(l.split(/[^\w-]+/).filter(Boolean)));
+  const nombrada = (id) => palabras.some((ws) => ws.has(id));
   const firmas = filas.filter((f) => f.estado === 'firma' && !(f.numero && nombrada(f.numero))).map((f) => ({ fila: f, linea: `Firmar: ${f.numero ? `${f.numero} · ` : ''}${f.titulo}` }));
   // `meta.resumen` no se muestra: la línea de arriba del kanban se arma sola de las tarjetas
   return Object.defineProperties({
