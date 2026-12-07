@@ -3377,6 +3377,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/coordination-launch-env.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/signed-record-folders.test.js",
       "requiere": []
     },
