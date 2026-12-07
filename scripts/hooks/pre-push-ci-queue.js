@@ -10,10 +10,11 @@
  * no, y el aviso dice cuántos y cuáles. El primero que vuelve a empujar cuando baja, entra.
  *
  * QUÉ CUENTA. Los pedidos abiertos del repo, distintos, que tienen alguna ejecución de la CI en cola o en curso (también
- * las que nombran el pedido y no la rama). No cuenta el pedido de la rama que se empuja: si su CI ya está en marcha, la
- * ejecución nueva reemplaza la vieja y el empuje no suma ninguna. Tampoco cuentan la cola de merge, que tiene su propio
- * tope, ni las ejecuciones de `main` que no nombran un pedido (las de cada merge). Un empuje de varias ramas suma cada
- * una, y uno con más ramas nuevas que el tope no sale nunca: se empuja de a menos.
+ * las que nombran el pedido y no la rama). El pedido de la rama que se empuja no suma una ejecución si su CI ya está en
+ * marcha (la nueva reemplaza la vieja), pero sigue ocupando su lugar: en un empuje de varias ramas cuenta para las
+ * demás. No cuentan la cola de merge, que tiene su propio tope, ni las ejecuciones de `main` que no nombran un pedido
+ * (las de cada merge). Un empuje de varias ramas suma cada una, y uno con más ramas que el tope no sale nunca: se empuja
+ * de a menos.
  *
  * QUÉ NO FRENA. Una rama cuyo pedido abierto está en borrador (su CI no corre). Una rama sin pedido sí: el empuje es el
  * turno del pedido que viene.
@@ -24,16 +25,17 @@
  * CI desde la plataforma la arrancan sin pasar por un empuje, y eso este freno no lo ve. El borrador y el pedido de una
  * rama se buscan por el nombre de la rama: un pedido abierto desde una copia ajena del repo (un fork) con el mismo nombre
  * se confunde con el propio. Un remoto escrito con un alias de ssh, o por otro puerto, no se reconoce como el repo del
- * arnés. Un clon del repo público usado como arnés no trae el perfil del equipo: desde ahí el freno no mira.
+ * arnés. Un clon del repo público usado como arnés no trae el perfil del equipo: desde ahí el freno no mira. Un empuje
+ * lanzado con una señal ignorada (`nohup`, o de fondo desde un guion) deja de ignorarla mientras dura la pregunta: si
+ * llega, la pregunta se corta y el empuje sale con el aviso de que el freno no pudo correr.
  *
  * CÓMO PREGUNTA. Por la capa de plataforma (scripts/lib/platform/platform.js), con el conector del repo: la cola de la CI
  * (`queue.read`, con la rama, el pedido y si es de la cola de merge de cada ejecución) y los pedidos abiertos
  * (`change-request.list`, sin leer los controles de cada uno). El núcleo no nombra la plataforma. La pregunta corre en un
- * proceso aparte con tope de 15 segundos: al vencer, o si se corta el empuje, se corta ese proceso y los que lanzó. La
- * respuesta se guarda 60
- * segundos en la carpeta del estado y sirve sólo para decir que no: las sesiones que reintentan con la cola llena la
- * comparten, y si con la cuenta guardada el empuje saldría, se pregunta de nuevo (el empuje anterior ya puede estar en
- * la cola).
+ * proceso aparte con tope de 15 segundos: al vencer, o si se corta el empuje (Ctrl-C, el cierre de la terminal; no un
+ * corte duro, que no se puede atajar), se corta ese proceso y los que lanzó. La respuesta se guarda 60 segundos en la
+ * carpeta del estado y sirve sólo para decir que no: las sesiones que reintentan con la cola llena la comparten, y si
+ * con la cuenta guardada el empuje saldría, se pregunta de nuevo (el empuje anterior ya puede estar en la cola).
  *
  * CUÁNDO MIRA. Sólo en un empuje de una rama al repo PÚBLICO que el arnés que corre declara suyo (el mismo criterio que
  * el freno de publicación: un arnés instalado no es un clon, y se reconoce por lo que declara), desde una máquina con el
@@ -187,9 +189,16 @@ function killTree(pid) {
 function runWithLimit(file, args, { timeout = ASK_TIMEOUT_MS } = {}) {
   return new Promise((resolve) => {
     let out = ''; let done = false; let timer = null; let child = null;
-    const alive = () => Boolean(child) && child.exitCode === null && child.signalCode === null;
+    // en Mac y Linux se corta el grupo, que puede seguir vivo con el primero ya terminado, y mientras existe su número
+    // no se reusa; en Windows el corte va por número de proceso, que sí se reusa: sólo si el proceso sigue
+    const cut = () => { if (process.platform !== 'win32' || (child.exitCode === null && child.signalCode === null)) killTree(child.pid); };
     const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-    const onSignal = (sig) => { if (alive()) killTree(child.pid); for (const s of SIGNALS) process.removeListener(s, onSignal); process.kill(process.pid, sig); };
+    const onSignal = (sig) => {
+      cut();
+      for (const s of SIGNALS) process.removeListener(s, onSignal);
+      // Windows no deja reenviarse todas las señales: ahí se sale con un código
+      try { process.kill(process.pid, sig); } catch (_) { process.exit(1); }
+    };
     const end = (r) => { if (done) return; done = true; clearTimeout(timer); for (const s of SIGNALS) process.removeListener(s, onSignal); resolve(r); };
     try { child = spawn(file, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, detached: process.platform !== 'win32' }); } catch (e) { end({ error: e }); return; }
     child.stdout.setEncoding('utf8');
@@ -198,7 +207,7 @@ function runWithLimit(file, args, { timeout = ASK_TIMEOUT_MS } = {}) {
     child.on('close', (status, signal) => end({ status, signal, stdout: out }));
     for (const s of SIGNALS) process.on(s, onSignal);
     timer = setTimeout(() => {
-      if (alive()) killTree(child.pid);
+      cut();
       try { child.stdout.destroy(); child.unref(); } catch (_) { /* ya cerró */ }
       end({ error: Object.assign(new Error('tope de tiempo'), { code: 'ETIMEDOUT' }) });
     }, timeout);
@@ -247,16 +256,20 @@ async function askWithLimit(repo, { stateDir, now, fresh = false, run = runWithL
  * Qué dice una respuesta de la plataforma para las ramas que se empujan: `{ wait, tooMany, total, nuevas, running, mine,
  * unknown }`. `nuevas` son las ramas que arrancan una ejecución más: no las de un pedido en borrador (su CI no corre) ni
  * las de un pedido que ya tiene la CI en marcha (la reemplaza). `total` cuenta los pedidos con la CI en marcha, también
- * los de las ramas que se empujan (`mine`): esos siguen ocupando su lugar.
+ * los de las ramas que se empujan (`mine`, con su número): esos siguen ocupando su lugar. `tooMany`: el empuje solo ya
+ * pasa el tope, y esperar no lo arregla.
  */
 function verdict(g, pushed) {
   const draftOf = new Map(g.open.map((p) => [String(p.sourceBranch), p.draft === true]));
-  const { running, mine, unknown } = countRunning({ runs: g.runs, open: g.open, pushed });
-  const nuevas = pushed.filter((b) => draftOf.get(b) !== true && !mine.includes(b));
-  const total = running.length + mine.length;
+  const numberOf = new Map(g.open.map((p) => [String(p.sourceBranch), Number(p.number)]));
+  const counted = countRunning({ runs: g.runs, open: g.open, pushed });
+  const mine = counted.mine.map((branch) => ({ number: numberOf.get(branch), branch }));
+  const nuevas = pushed.filter((b) => draftOf.get(b) !== true && !counted.mine.includes(b));
+  const total = counted.running.length + mine.length;
   // sin ninguna rama que arranque una ejecución, sale; con alguna, sale si entra en el tope
   const wait = nuevas.length > 0 && total + nuevas.length > MAX_RUNNING;
-  return { wait, tooMany: nuevas.length > MAX_RUNNING, total, nuevas, running, mine, unknown: nuevas.length ? unknown : 0 };
+  const tooMany = nuevas.length > 0 && mine.length + nuevas.length > MAX_RUNNING;
+  return { wait, tooMany, total, nuevas, running: counted.running, mine, unknown: nuevas.length ? counted.unknown : 0 };
 }
 
 /**
@@ -269,7 +282,7 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
   const repo = repoOf(remoteUrl);
   if (!repo || !isOwner(top)) return { code: 0, lines: [] };
   const warn = (why) => { logLine(stateDir, now, `no pude contar (${why}); salió ${pushed.join(', ')}`); return { code: 0, lines: [`⚠ no pude contar los pedidos con la CI en marcha (${why}): el empuje sale igual.`] }; };
-  if (repo.undeclared) return warn(repo.why ? `la capa de plataforma no cargó: ${repo.why}` : `el repo ${repo.undeclared} no está declarado en team-repos.json`);
+  if (repo.undeclared) return warn(repo.why ? `la capa de plataforma falló: ${repo.why}` : `el repo ${repo.undeclared} no está declarado en team-repos.json`);
   const asker = ask || ((r, o) => askWithLimit(r, { stateDir, now, ...o }));
   const get = async (fresh) => {
     let g;
@@ -293,14 +306,14 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
     return {
       code: 1,
       lines: [
-        `⛔ EMPUJE EN ESPERA — este empuje lleva ${v.nuevas.length} ramas que arrancan su CI, y el tope de pedidos con la CI en marcha es ${MAX_RUNNING}: así no sale nunca.`,
+        `⛔ EMPUJE EN ESPERA — este empuje lleva ${v.mine.length + v.nuevas.length} ramas que arrancan su CI o ya la tienen en marcha, y el tope de pedidos con la CI en marcha es ${MAX_RUNNING}: así no sale nunca.`,
         `   Empujá de a menos ramas (ahora hay ${v.total} en marcha).`,
         '   Nada salió.',
       ],
     };
   }
   const hace = (since) => { const m = Math.round((now - Date.parse(since)) / 60000); return m >= 0 ? `, hace ${m} min` : ''; };
-  const lista = [...v.running.map((p) => `#${p.number} (${p.branch}${p.since ? hace(p.since) : ''})`), ...v.mine.map((b) => `el de ${b}, que este empuje reemplaza`)].join(', ');
+  const lista = [...v.running.map((p) => `#${p.number} (${p.branch}${p.since ? hace(p.since) : ''})`), ...v.mine.map((p) => `#${p.number} (${p.branch}, que este empuje reemplazaría)`)].join(', ');
   return {
     code: 1,
     lines: [
