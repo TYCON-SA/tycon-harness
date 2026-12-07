@@ -556,7 +556,7 @@
       "requiere": []
     },
     {
-      "__nota": "T-551 tanda A (censo de reglas sin control, reglas 8, 7 y 1): el freno del commit frena un git commit --amend sobre un commit ya empujado y un git merge de una rama de trabajo sobre main sin --no-ff; el git commit fuera de una ejecución va en sombra (anota, no pregunta). Repo de git temporal con origin local, HOME temporal.",
+      "__nota": "T-551 tanda A (censo de reglas sin control, reglas 8, 7 y 1): el freno del commit frena un git commit --amend sobre un commit ya empujado y un git merge de una rama de trabajo sobre main sin --no-ff; el git commit fuera de una ejecución pregunta en Claude Code con la ventana a la vista, salvo que el perfil del equipo lo ponga en sombra; se siguen los git anteriores del mismo comando. Repo de git temporal con origin local, HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/git-history-rules.test.js",
       "requiere": []

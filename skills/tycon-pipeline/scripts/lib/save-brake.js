@@ -724,7 +724,7 @@ function commitsDelShell(command) {
 function gitsDelShell(command, cwd, home) {
   const out = [];
   porComando(command, (ps, cmd, ctx) => {
-    if (cmd !== 'git') { out.push({ otro: cmd || String(ps[0] || '') }); return; }
+    if (cmd !== 'git') { out.push({ otro: cmd || String(ps[0] || ''), ps, dirs: ctx.dirs, cdOpaco: Boolean(ctx.cdOpaco) }); return; }
     const g = leerGit(ps, { ...ctx, dirs: ctx.dirs });
     out.push({ ps, i: g.i, sub: g.sub, resto: ps.slice(g.i + 1), dirs: g.dirs, cdOpaco: Boolean(ctx.cdOpaco) });
   }, 0, nuevoCtx([cwd || process.cwd()], [], home));

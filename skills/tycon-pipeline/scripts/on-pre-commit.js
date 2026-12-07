@@ -1346,15 +1346,15 @@ function main() {
     if (amend && frena('amend-empujado')) {
       anotar('amend-empujado');
       process.stderr.write(`🔒 amend sobre un commit empujado (en ${amend.dir}): ${amend.sha.slice(0, 9)} ya está en ${amend.remotas.slice(0, 3).join(', ')}. `
-        + 'Enmendarlo reescribe una historia que otros ya bajaron y pide un empuje forzado. '
+        + 'Enmendarlo reescribe una historia que otros ya bajaron y pide un empuje forzado.\n'
         + 'Cómo seguir: hacé un commit nuevo con el arreglo (guides/git-commit-conventions.md §Amend de commits pusheados).\n');
       process.exit(2);
     }
     try { merge = hist && hist.mergeSinNoFf(command, { cwd: event.cwd || process.cwd() }); } catch (e) { merge = null; process.stderr.write(`⚠️  la regla del merge sin --no-ff no pudo mirar (${e.message}): no frenó.\n`); }
     if (merge && frena('merge-sin-no-ff')) {
       anotar('merge-sin-no-ff');
-      process.stderr.write(`🔒 merge sin --no-ff sobre ${merge.rama} (en ${merge.dir}): «${merge.que}» entraría sin su commit de merge, y la historia de ${merge.rama} no diría qué entró junto. `
-        + `Cómo seguir: git merge --no-ff ${merge.que} (guides/git-commit-conventions.md §Merges a main).\n`);
+      process.stderr.write(`🔒 merge sin --no-ff sobre ${merge.rama} (en ${merge.dir}): «${merge.que}» entraría sin su commit de merge, y la historia de ${merge.rama} no diría qué entró junto.\n`
+        + `Cómo seguir: git merge --no-ff ${merge.comando || merge.que} (guides/git-commit-conventions.md §Merges a main).\n`);
       process.exit(2);
     }
   }
