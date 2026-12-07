@@ -3160,6 +3160,12 @@
       "requiere": []
     },
     {
+      "__nota": "los pendientes en GitHub y en Azure DevOps por la puerta: crear sin duplicar, listar los abiertos, cerrar, lectura cortada no_medido y el caso Windows. Con el gh y el az de mentira, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/pending-connectors.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "con el tablero en el sitio, la foto de cada máquina sale sin sus filas y el tablero se dibuja una vez (historia 8.342): la oficina local junta los dos, Oficinas lo recibe aparte.",
       "raiz": "arnes",
       "ruta": "tests/office-shared-board-view.test.js",
