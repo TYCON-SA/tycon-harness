@@ -1076,8 +1076,11 @@ caso jsonl; node -e 'const l=JSON.parse(process.argv[1]);l.rules[0].blob="1".rep
 # T22 · approve escribe un archivo por firma, una sola vez; la terminal es de mentira (script), la frase la da la prueba
 R="${T}/t22"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"
 # aprobar <destino>: corre approve bajo una terminal de mentira contestando «apruebo»; deja el exit en RC y la salida en OUT
-aprobar() {
-  printf '#!/usr/bin/env bash\nbash %q approve --root %q --entries %q --out %q; echo $? > %q\n' "${SCRIPT}" "${R}" "${ENTRIES}" "$1" "${T}/t22.rc" > "${T}/t22.sh"
+aprobar() { # aprobar <destino> [más argumentos de approve]
+  local destino="$1"; shift
+  printf '#!/usr/bin/env bash\nbash %q approve --root %q --entries %q --out %q' "${SCRIPT}" "${R}" "${ENTRIES}" "${destino}" > "${T}/t22.sh"
+  [ "$#" -gt 0 ] && printf ' %q' "$@" >> "${T}/t22.sh"
+  printf '; echo $? > %q\n' "${T}/t22.rc" >> "${T}/t22.sh"
   rm -f "${T}/t22.rc"
   # la entrada queda abierta hasta que approve termina: si se cierra antes, script le manda un fin de archivo a la
   # terminal y la lectura de la frase da vacío
@@ -1147,6 +1150,18 @@ if command -v script > /dev/null 2>&1 && [ "$(uname -s | cut -c1-5)" != MINGW ] 
   aprobar ".tycon/enlazada/"
   is "T22 la carpeta de destino es un enlace: exit 2" "2" "${RC}"
   [ -z "$(ls -A "${T}/t22-otra")" ] && ok "T22 …sin escribir del otro lado del enlace" || no "T22 escribió del otro lado del enlace"
+  # la firma por la terminal queda en el registro común de firmas, con la sesión que la pidió: así la lista del dueño
+  # cierra el renglón que dejó el freno. Sin --for-session queda sin destino, y se dice
+  LOGC="$(node -e 'process.stdout.write(require(process.argv[1]).logPath(process.argv[2]))' "${ROOT}/scripts/lib/signature-log.js" "${HOME}")"
+  rm -f "${LOGC}" "${R}/${CARPETA}${H}.json"
+  aprobar "${CARPETA}" --terminal --for-session ses-t22c
+  is "T22c approve --terminal --for-session firma (exit 0)" "0" "${RC}"
+  if grep -q '"signature":"control-change".*"via":"terminal".*"target":"ses-t22c"' "${LOGC}" 2>/dev/null; then ok "T22c …y la firma queda en el registro común, para la sesión que la pidió"; else no "T22c la firma por la terminal no quedó en el registro común: ${OUT}"; fi
+  rm -f "${LOGC}" "${R}/${CARPETA}${H}.json"
+  aprobar "${CARPETA}" --terminal
+  is "T22c sin --for-session también firma (exit 0)" "0" "${RC}"
+  grep -q '"via":"terminal".*"target":null' "${LOGC}" 2>/dev/null && ok "T22c …queda en el registro sin destino" || no "T22c sin --for-session no quedó en el registro común"
+  case "${OUT}" in *"sin --for-session la firma no nombra la sesión"*) ok "T22c …y dice que el pedido sigue en la lista";; *) no "T22c sin --for-session no lo dijo: ${OUT}";; esac
 else
   echo "⚠️ T22 NO MEDIDO: este sistema no tiene \`script\` (la terminal de mentira); la escritura de approve no se midió acá"
 fi

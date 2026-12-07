@@ -1520,7 +1520,7 @@ function waiverLib() {
 }
 
 // En Windows la terminal no se lee: el comando corre otra vez en una ventana nueva, y ahí se firma con tres palabras al azar
-function approveInNewWindow(rw, root, out, entries) {
+function approveInNewWindow(rw, root, out, entries, clasificar) {
   if (process.env[rw.MARCA_VENTANA] !== '1') {
     console.error('🪟 Abro una ventana nueva para la firma: seguí ahí.');
     process.env.BASE_CONTROLS_WINDOW_ARGS = JSON.stringify([cmd, ...rest]);
@@ -1543,6 +1543,30 @@ function approveInNewWindow(rw, root, out, entries) {
   console.error(`La firma va a: ${safe(out)}${isApprovalDir(out) ? `${hashOf(entries)}.json` : ''}`);
   if (!rw.confirmarFrase({})) { console.error('run-base-controls approve: no se firmó nada.'); process.exit(1); }
   writeApproval(root, out, entries, withApprovalRecord(approvalLine(entries), { codigo: 0, via: 'terminal' }, 'control-change'));
+  anotarFirmaPorTerminal(root, entries, clasificar);
+}
+
+// la firma por la terminal queda en el registro común de firmas, como la de la ventana o el cuadro: así la lista del
+// dueño cierra el renglón que dejó el freno para esa sesión (`--for-session`). Va por destino y sin clave, como las firmas
+// por la terminal de los otros guiones, en la casa de quien firma (la terminal es la de la persona, en su casa; una
+// prueba, en la suya). La constancia ya está escrita: si el registro no se puede escribir, se dice y
+// sigue. `clasificar` da la clase de la firma (el cambio de control o la refirma tras traer main); si falla, cambio de
+// control, como ante cualquier duda
+function anotarFirmaPorTerminal(root, entries, clasificar) {
+  const pedida = opt('--for-session');
+  const destino = pedida && /^[\w-]+$/.test(pedida) ? pedida : null;
+  let c = null;
+  try { c = clasificar ? clasificar() : null; } catch (_) { c = null; }
+  const firma = c && c.clase === REFRESH ? REFRESH : 'control-change';
+  let quien = null;
+  try { quien = os.userInfo().username; } catch (_) { quien = null; }
+  let r;
+  try {
+    const log = require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', 'lib', 'signature-log.js'));
+    r = log.appendSignature({ signature: firma, via: 'terminal', signer: quien, target: destino, reason: entries.map((e) => e.path).join(', '), source: 'run-base-controls.sh', remoteControl: false, home: os.homedir() });
+  } catch (e) { r = { ok: false, error: String((e && e.message) || e).split('\n')[0] }; }
+  if (!r || !r.ok) console.error(`⚠️ run-base-controls approve: la constancia está escrita, pero la firma no quedó en el registro común de firmas (${(r && r.error) || 'sin respuesta'}): el pedido sigue en la lista del dueño hasta que venza.`);
+  else if (!destino) console.error('ℹ️ run-base-controls approve: sin --for-session la firma no nombra la sesión que la pidió: su pedido sigue en la lista del dueño hasta que venza.');
 }
 
 function readFromTty(prompt) {
@@ -1636,7 +1660,7 @@ function cmdApprove() {
   }
   if (!enTerminal) { approveByWindow(root, out, entries, classifyApprove(root, entries, read.inv)); return; }
   const rw = waiverLib();
-  if (rw && rw.esWindows()) { approveInNewWindow(rw, root, out, entries); return; }
+  if (rw && rw.esWindows()) { approveInNewWindow(rw, root, out, entries, () => classifyApprove(root, entries, read.inv)); return; }
   if (process.env.BASE_CONTROLS_STDIN_INTERACTIVE !== '1') {
     console.error('🔒 run-base-controls approve --terminal: pide una terminal interactiva de verdad (la constancia es del dueño, no de un agente). Desde una sesión va sin --terminal: el dueño la aprueba con su click en el cuadro.');
     process.exit(2);
@@ -1648,6 +1672,7 @@ function cmdApprove() {
   if (answer === null) { console.error('🔒 run-base-controls approve: no pude abrir /dev/tty: pide una terminal interactiva de verdad.'); process.exit(2); }
   if (answer !== 'apruebo') { console.error('run-base-controls approve: no se firmó nada.'); process.exit(1); }
   writeApproval(root, out, entries, withApprovalRecord(approvalLine(entries), { codigo: 0, via: 'terminal' }, 'control-change'));
+  anotarFirmaPorTerminal(root, entries, () => classifyApprove(root, entries, read.inv));
 }
 
 // ¿la firma de `approve` es la refirma tras traer main (`refresh-after-main`) o un cambio de control? Sin `--base`, o ante
