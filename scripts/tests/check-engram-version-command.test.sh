@@ -203,5 +203,70 @@ else
   no "T12 esperaba «Volvé a correr el guion» sin --restore — sh: $SH — ps1: $PS"
 fi
 
+# ── T13–T15: la actualización automática del cierre de sesión (scripts/hooks/engram-auto-upgrade.js) ──
+# el estado de su último intento, en la carpeta del estado de la casa (al lado de la alarma)
+estado_auto() { # <casa> <json>
+  mkdir -p "$1/.claude/.tycon-pipeline"; printf '%s\n' "$2" > "$1/.claude/.tycon-pipeline/engram-auto-upgrade.json"
+}
+pwsh_de() { # <casa> [VAR=valor…] → corre el chequeo de Windows; deja PS (o «(sin pwsh)»)
+  local casa="$1"; shift; PS="(sin pwsh)"
+  command -v pwsh >/dev/null 2>&1 || return 0
+  PS="$(env -i HOME="$casa" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" "$@" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+}
+# T13: atrasado: dice que se actualiza sola; con el interruptor en 0, que está apagada (y el comando sigue en los dos)
+correr "$T/h13"; ON="$SAL"; correr "$T/h13b" TYCON_ENGRAM_AUTO_UPGRADE=0; OFF="$SAL"
+pwsh_de "$T/h13c"; PSON="$PS"; pwsh_de "$T/h13d" TYCON_ENGRAM_AUTO_UPGRADE=0; PSOFF="$PS"
+if printf '%s\n' "$ON" | grep "Se actualiza sola" >/dev/null && ! printf '%s\n' "$ON" | grep "apagada" >/dev/null \
+   && printf '%s\n' "$OFF" | grep "actualización automática está apagada" >/dev/null && ! printf '%s\n' "$OFF" | grep "Se actualiza sola" >/dev/null \
+   && printf '%s\n%s\n' "$ON" "$OFF" | grep -c 'engram-upgrade.js" --to 9.9.9' | grep -x 2 >/dev/null \
+   && printf '%s\n' "$ON" | grep "el arnés fija la 9.9.9" >/dev/null \
+   && { [ "$PSON" = "(sin pwsh)" ] || { printf '%s\n' "$PSON" | grep "Se actualiza sola" >/dev/null && printf '%s\n' "$PSOFF" | grep "está apagada" >/dev/null; }; }; then
+  ok "T13 atrasado: dice que se actualiza sola (o que está apagada), y da el comando para hacerlo ya"
+else
+  no "T13 esperaba «Se actualiza sola» / «está apagada» y el comando — on: $ON — off: $OFF — ps1: $PSON / $PSOFF"
+fi
+# T14: el último intento no pudo: cuándo, qué dijo y dónde está todo
+F14='{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/estado/engram-auto-upgrade.log","estado":"terminado","salida":1,"resumen":"⛔ Homebrew trae la 3.8.0, no la 9.9.9\n   No se instaló nada."}'
+estado_auto "$T/h14" "$F14"; correr "$T/h14"; SH="$SAL"
+mkdir -p "$T/h14b"; estado_auto "$T/h14b" "$F14"; pwsh_de "$T/h14b"
+if printf '%s\n' "$SH" | grep "El intento automático del 2026-12-07 19:30 (UTC) no pudo: ⛔ Homebrew trae la 3.8.0" >/dev/null \
+   && printf '%s\n' "$SH" | grep "No se instaló nada" >/dev/null && printf '%s\n' "$SH" | grep "Todo lo que dijo: /estado/engram-auto-upgrade.log" >/dev/null \
+   && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep "El intento automático del 2026-12-07 19:30 (UTC) no pudo: ⛔ Homebrew" >/dev/null && printf '%s\n' "$PS" | grep "Todo lo que dijo:" >/dev/null; }; }; then
+  ok "T14 el intento automático que no pudo sale con su fecha, su motivo y el registro"
+else
+  no "T14 esperaba el intento fallido con fecha, motivo y registro — sh: $SH — ps1: $PS"
+fi
+# T15: el intento que pudo se dice una vez (con --check, sin anotarlo), con lo que falta hacer a mano
+printf '#!/bin/sh\necho "engram 9.9.9"\n' > "$T/bin/engram"
+F15='{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":0,"resumen":"✓ engram 9.9.9 instalado, con la memoria contada completa. Respaldo: /resp\n   Falta, en una terminal (hace preguntas): engram setup claude-code — y reiniciar las sesiones."}'
+estado_auto "$T/h15" "$F15"
+SALC="$(env -i HOME="$T/h15" PATH="$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" --check 2>&1)"
+correr "$T/h15"; UNA="$SAL"; correr "$T/h15"; DOS="$SAL"
+mkdir -p "$T/h15b"; estado_auto "$T/h15b" "$F15"; pwsh_de "$T/h15b"; PS1A="$PS"; pwsh_de "$T/h15b"; PS1B="$PS"
+if printf '%s\n' "$SALC" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null \
+   && printf '%s\n' "$UNA" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null && printf '%s\n' "$UNA" | grep "engram setup claude-code" >/dev/null \
+   && ! printf '%s\n' "$DOS" | grep "se actualizó solo" >/dev/null \
+   && { [ "$PS1A" = "(sin pwsh)" ] || { printf '%s\n' "$PS1A" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null && ! printf '%s\n' "$PS1B" | grep "se actualizó solo" >/dev/null; }; }; then
+  ok "T15 el intento que pudo se dice una vez, con lo que falta (y --check no lo da por dicho)"
+else
+  no "T15 esperaba el ✓ una sola vez — check: $SALC — 1: $UNA — 2: $DOS — ps1: $PS1A / $PS1B"
+fi
+printf '#!/bin/sh\necho "engram 1.20.0"\n' > "$T/bin/engram"
+# T16: la última espera encontró engram ocupado (más nueva que el intento que falló): lo dice, con cómo destrabar un
+# engram suelto; un intento más nuevo que la espera vuelve a mostrar el intento
+F16='{"intento":"2026-12-06T10:00:00.000Z","estado":"terminado","salida":1,"resumen":"⛔ viejo","registro":"/r.log","espera":{"fecha":"2026-12-07T21:05:00.000Z","procesos":2,"hasta":"9.9.9"}}'
+estado_auto "$T/h16" "$F16"; correr "$T/h16"; SH="$SAL"
+mkdir -p "$T/h16b"; estado_auto "$T/h16b" "$F16"; pwsh_de "$T/h16b"
+F16C='{"intento":"2026-12-07T22:00:00.000Z","estado":"terminado","salida":1,"resumen":"⛔ nuevo","registro":"/r.log","espera":{"fecha":"2026-12-07T21:05:00.000Z","procesos":2,"hasta":"9.9.9"}}'
+estado_auto "$T/h16c" "$F16C"; correr "$T/h16c"; SHC="$SAL"
+if printf '%s\n' "$SH" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo: después de esperar 3 minutos seguían 2 proceso(s) de engram" >/dev/null \
+   && printf '%s\n' "$SH" | grep -- "--stop-server lo cierra" >/dev/null && ! printf '%s\n' "$SH" | grep "⛔ viejo" >/dev/null \
+   && printf '%s\n' "$SHC" | grep "no pudo: ⛔ nuevo" >/dev/null && ! printf '%s\n' "$SHC" | grep "seguían" >/dev/null \
+   && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo" >/dev/null && ! printf '%s\n' "$PS" | grep "⛔ viejo" >/dev/null; }; }; then
+  ok "T16 la espera que encontró engram ocupado sale con cómo destrabarlo, y un intento más nuevo la reemplaza"
+else
+  no "T16 esperaba la espera ocupada (o el intento más nuevo) — sh: $SH — sh nuevo: $SHC — ps1: $PS"
+fi
+
 echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"
 [ "$FALLOS" = 0 ]

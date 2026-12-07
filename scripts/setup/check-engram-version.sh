@@ -10,20 +10,23 @@
 #
 # Tres comportamientos:
 #
-#   A · ATRASADO (tu versión < la del equipo) — **da el comando** de engram-upgrade.js para correrlo con
-#       las sesiones cerradas (respalda, cuenta y vuelve atrás); sin ese guion, el comando a mano. Nunca
-#       actualiza por su cuenta: al arrancar, la sesión ya está abriendo la base, y la 3.x la migra al abrirla.
-#       Ojo con la diferencia: NO pide "la última", pide la que
-#       el equipo eligió. Saltar a la última cuando a cada uno se le ocurre es lo que
+#   A · ATRASADO (tu versión < la que fija el arnés) — avisa que se actualiza sola y da el comando de
+#       engram-upgrade.js para hacerlo ya, con las sesiones cerradas (respalda, cuenta y vuelve atrás); sin ese
+#       guion, el comando a mano. Este chequeo no actualiza: al arrancar, la sesión ya está abriendo la base, y la 3.x
+#       la migra al abrirla. La actualiza el gancho del cierre de sesión (scripts/hooks/engram-auto-upgrade.js), de
+#       fondo, cuando no queda ningún proceso de engram. Si su último intento no pudo, este chequeo dice cuándo y qué
+#       dijo; si pudo, lo dice una vez.
+#       Ojo con la diferencia: NO pide "la última", pide la que fija el arnés. Saltar a la última
+#       cuando a cada uno se le ocurre es lo que
 #       genera versiones distintas conviviendo; converger a un número que decidió una
 #       persona es lo contrario. El juicio ("¿la versión nueva sirve?") queda en el commit del
 #       número; la convergencia es mecánica.
 #
-#   B · ADELANTADO (tu versión > la del equipo) — avisa, **nunca hace downgrade**. Bajar
+#   B · ADELANTADO (tu versión > la que fija el arnés) — avisa, **nunca hace downgrade**. Bajar
 #       de versión puede romper memoria ya escrita, y el que está adelantado suele ser
 #       justamente quien está validando la versión nueva a propósito.
 #
-#   C · HAY UNA MÁS NUEVA que la del equipo — avisa como mucho 1 vez cada 7 días. Es
+#   C · HAY UNA MÁS NUEVA que la que fija el arnés — avisa como mucho 1 vez cada 7 días. Es
 #       informativo: alguien tiene que probarla y decidir. Sin ese límite sale en cada
 #       arranque de sesión y se vuelve ruido que se ignora, que es como mueren los avisos.
 #
@@ -34,7 +37,7 @@
 #
 # Fail-open total: cualquier problema → exit 0 en silencio. Nunca rompe una sesión.
 # Opt-outs: `TYCON_NO_ENGRAM_VERSION_CHECK=1` (apaga todo) ·
-#           `TYCON_ENGRAM_AUTO_UPGRADE=0` (se acepta y no cambia nada: ya no hay actualización automática).
+#           `TYCON_ENGRAM_AUTO_UPGRADE=0` (apaga la actualización automática del cierre de sesión; el aviso lo dice).
 #
 # Uso:
 #   ./check-engram-version.sh          # chequeo normal (respeta el throttle)
@@ -71,6 +74,16 @@ if [[ -n "$ALARM_FILE" && -f "$ALARM_FILE" ]]; then
   echo "🛑 tycon: la última actualización de engram en esta máquina PERDIÓ memoria, no pudo abrir la base o no terminó:"
   "$HNODE" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const g=JSON.stringify(process.argv[2]); const n=process.argv[3]; console.log("   " + a.motivo); if (a.fase === "instalando") console.log("   Volvé a correr el guion: " + n + " " + g + " (si la corrida se cortó antes de cambiar nada, sigue sola; si no, dice cómo volver)"); else console.log("   Para volver: " + (a.respaldo ? n + " " + g + " --restore " + JSON.stringify(a.respaldo) : a.volver)); console.log("   Si una persona ya la revisó y no se perdió nada: " + n + " " + g + " --acknowledge"); console.log("   Los dos los corre la persona, en una terminal, con las sesiones de Claude Code y de Codex cerradas.")' \
     "$ALARM_FILE" "$SCRIPT_DIR/engram-upgrade.js" "$NODE_CMD" 2>/dev/null || echo "   (ver $ALARM_FILE)"
+fi
+
+# El último intento de la actualización automática: lo deja scripts/hooks/engram-auto-upgrade.js en la carpeta del
+# estado, al lado de la alarma. Si pudo, se dice una vez, con lo que dijo engram-upgrade.js (lo que falta hacer a mano);
+# con --check se dice sin anotarlo. Si no pudo, lo dice el aviso de «atrasado», más abajo.
+AUTO_FILE=""
+[[ -n "$ALARM_FILE" ]] && AUTO_FILE="$(dirname "$ALARM_FILE")/engram-auto-upgrade.json"
+if [[ -n "$AUTO_FILE" && -f "$AUTO_FILE" ]]; then
+  "$HNODE" -e 'const fs=require("fs"); const f=process.argv[1]; const a=JSON.parse(fs.readFileSync(f,"utf8")); if (a.estado!=="terminado"||a.salida!==0||a.avisado) process.exit(0); console.log("✓ tycon: engram se actualizó solo, de la "+a.desde+" a la "+a.hasta+". Lo que dijo:"); for (const l of String(a.resumen||"").split("\n")) if (l.trim()) console.log("   "+l.trim()); if (process.argv[2]!=="1") { a.avisado=new Date().toISOString(); fs.writeFileSync(f, JSON.stringify(a,null,2)+"\n"); }' \
+    "$AUTO_FILE" "$FORCE" 2>/dev/null || true
 fi
 
 [[ -f "$PIN_FILE" ]] || exit 0
@@ -141,14 +154,14 @@ try:
                     fh.write(fmt(pin))
             except OSError:
                 pass
-            print("⚠ tycon: engram %s — el equipo usa la %s (con una versión distinta "
+            print("⚠ tycon: engram %s — el arnés fija la %s (con una versión distinta "
                   "podés no ver memorias que escribió el resto)." % (fmt(local), fmt(pin)))
         else:
-            print("⚠ tycon: tenés engram %s, más nueva que la del equipo (%s). Las "
-                  "memorias que guardes pueden no verse en las máquinas del resto."
+            print("⚠ tycon: tenés engram %s, más nueva que la que fija el arnés (%s). Las "
+                  "memorias que guardes pueden no verse en las máquinas del resto. No se baja sola."
                   % (fmt(local), fmt(pin)))
             print("   Si la %s anda bien, poné ese número en el archivo `engram-version` "
-                  "del arnés y commiteá: el resto recibe el aviso con el comando."
+                  "del arnés y commiteá: el resto se actualiza solo."
                   % fmt(local))
 
     # --- B · UPSTREAM: hay release más nuevo que el pin (throttled) ---
@@ -166,10 +179,10 @@ try:
         except OSError:
             pass
 
-    print("ℹ tycon: salió engram %s. El equipo sigue en la %s, nadie la probó todavía."
+    print("ℹ tycon: salió engram %s. El arnés sigue fijando la %s: nadie la probó todavía."
           % (fmt(upstream), fmt(pin)))
     print("   Si la probás unos días y la memoria sigue andando, poné ese número en el "
-          "archivo `engram-version` del arnés: el resto recibe el aviso con el comando.")
+          "archivo `engram-version` del arnés: el resto se actualiza solo.")
 
     if not force:
         try:
@@ -185,25 +198,41 @@ except Exception:
 PYEOF
 
 # ============================================================
-# Atrasado: el comando para actualizar, nunca la actualización.
+# Atrasado: el aviso y el comando, nunca la actualización desde acá.
 #
 # Desde la 3.x engram migra la base al abrirla, y al arrancar una sesión su servidor de engram ya la está abriendo:
-# actualizar acá migraría la memoria sin respaldo y sin contar. Este chequeo da el comando de engram-upgrade.js
-# (respalda la base y el ejecutable, instala el número exacto, cuenta antes y después y vuelve atrás) para correrlo con
-# las sesiones cerradas. Sin el guion al lado, el comando a mano. Nunca hace downgrade: el adelantado sólo recibe el aviso.
-# TYCON_ENGRAM_AUTO_UPGRADE=0 se sigue aceptando y no cambia nada: el chequeo ya no actualiza nunca.
+# actualizar acá migraría la memoria sin respaldo y sin contar. La actualiza sola el gancho del cierre de sesión
+# (scripts/hooks/engram-auto-upgrade.js), cuando no queda ningún proceso de engram; este chequeo lo dice, dice qué pasó
+# con su último intento si no pudo, y da el comando de engram-upgrade.js (respalda la base y el ejecutable, instala el
+# número exacto, cuenta antes y después y vuelve atrás) para hacerlo ya, con las sesiones cerradas. Sin el guion al
+# lado, el comando a mano. Nunca hace downgrade: el adelantado sólo recibe el aviso.
+# Con TYCON_ENGRAM_AUTO_UPGRADE=0 la actualización automática está apagada, y el aviso lo dice.
 # ============================================================
 [[ -f "$SENTINEL" ]] || exit 0
 
 TARGET="$(cat "$SENTINEL" 2>/dev/null || true)"
 UPGRADER="$SCRIPT_DIR/engram-upgrade.js"
+if [[ "${TYCON_ENGRAM_AUTO_UPGRADE:-1}" == "0" ]]; then
+  echo "   La actualización automática está apagada en esta máquina (TYCON_ENGRAM_AUTO_UPGRADE=0)."
+elif [[ "${TYCON_HARNESS_CLAUDE:-}" == "off" ]]; then
+  # la actualización automática la lanza el cierre de una sesión de Claude Code: sin Claude Code no hay quien la lance
+  echo "   Sin Claude Code en esta máquina no se actualiza sola (la lanza el cierre de una sesión de Claude Code)."
+elif [[ -f "$UPGRADER" ]]; then
+  echo "   Se actualiza sola, de fondo, al cerrarse una sesión de Claude Code sin otra de Claude Code ni de Codex abierta (un intento por día)."
+  # lo último que pasó, si no pudo: el intento que falló (cuándo, qué dijo y dónde está todo) o la espera que encontró
+  # engram ocupado (un engram suelto, sin sesión, la trabaría siempre), lo más nuevo de los dos
+  if [[ -n "$AUTO_FILE" && -f "$AUTO_FILE" ]]; then
+    "$HNODE" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const f=(t)=>String(t||"").slice(0,16).replace("T"," "); const e=a.espera; if (e && !(a.intento && String(a.intento)>String(e.fecha))) { console.log("   El cierre de sesión del "+f(e.fecha)+" (UTC) no pudo: después de esperar 3 minutos seguían "+e.procesos+" proceso(s) de engram."); console.log("     Si no tenés ninguna sesión de Claude Code ni de Codex abierta, es un engram suelto: el comando de abajo con --stop-server lo cierra."); process.exit(0); } if (a.estado!=="terminado"||a.salida===0) process.exit(0); const l=String(a.resumen||"").split("\n").map((x)=>x.trim()).filter(Boolean); console.log("   El intento automático del "+f(a.intento)+" (UTC) no pudo: "+(l[0]||("salió "+a.salida))); for (const x of l.slice(1)) console.log("     "+x); console.log("   Todo lo que dijo: "+a.registro);' \
+      "$AUTO_FILE" 2>/dev/null || true
+  fi
+fi
 # el paquete viejo de Homebrew (cask, abandonado en su primera versión): no sube nunca por Homebrew
 CASK=0
 if command -v brew >/dev/null 2>&1 && ! brew list --formula engram >/dev/null 2>&1 && brew list --cask engram >/dev/null 2>&1; then CASK=1; fi
 [[ "$CASK" == "1" ]] && echo "   Tu engram viene del paquete viejo de Homebrew (cask), abandonado: no se actualiza nunca por Homebrew."
 
 if [[ -f "$UPGRADER" ]]; then
-  echo "   Para actualizar sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
+  echo "   Para hacerlo ya sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
   echo "       $NODE_CMD \"$UPGRADER\" --to $TARGET"
   echo "   (respalda la base y la cuenta antes y después; si algo baja, avisa y da el comando para volver)"
   echo "   Lo corre la persona, en una terminal: un agente no lo corre desde una sesión, ni con --stop-server."

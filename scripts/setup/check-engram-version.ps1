@@ -4,15 +4,17 @@
 # Ver el header de la versión .sh para el porqué (las memorias se comparten por git; si
 # una máquina escribe otro formato, el resto no las lee y NO da error).
 #
-# Atrasado: NO actualiza nada. Da el comando de engram-upgrade.js (al lado de este guion), para correrlo con las sesiones
-# cerradas: respalda la base y el ejecutable, cuenta la memoria antes y después e instala el número exacto con su huella.
-# Al arrancar, la sesión ya está abriendo la base, y desde la 3.x engram la migra al abrirla. Sin ese guion, el comando a
-# mano: `go install ...@vX.Y.Z` o el archivo publicado del número del equipo.
+# Atrasado: este guion NO actualiza nada (al arrancar, la sesión ya está abriendo la base, y desde la 3.x engram la migra
+# al abrirla). La actualiza sola el gancho del cierre de sesión (scripts/hooks/engram-auto-upgrade.js) cuando no queda
+# ningún proceso de engram; este guion lo dice, dice qué pasó con su último intento si no pudo (y una vez, si pudo), y da
+# el comando de engram-upgrade.js para hacerlo ya con las sesiones cerradas: respalda la base y el ejecutable, cuenta la
+# memoria antes y después e instala el número exacto con su huella. Sin ese guion, el comando a mano: `go install
+# ...@vX.Y.Z` o el archivo publicado del número que fija el arnés.
 #
 # NUNCA hace downgrade: si tu versión es más nueva que la del equipo, sólo avisa.
 #
 # Fail-open total. Opt-outs: TYCON_NO_ENGRAM_VERSION_CHECK=1 (todo) ·
-#                            TYCON_ENGRAM_AUTO_UPGRADE=0 (se acepta y no cambia nada: ya no actualiza nunca).
+#                            TYCON_ENGRAM_AUTO_UPGRADE=0 (apaga la actualización automática del cierre de sesión).
 #
 # Uso:
 #   .\check-engram-version.ps1         # respeta el throttle
@@ -115,6 +117,20 @@ try {
                 Write-Host "   Si una persona ya la revisó y no se perdió nada: $($script:NodeCmd) `"$up`" --acknowledge"
                 Write-Host "   Los dos los corre la persona, en una terminal, con las sesiones de Claude Code y de Codex cerradas."
             }
+            # el último intento de la actualización automática (scripts/hooks/engram-auto-upgrade.js), al lado de la
+            # alarma: si pudo, se dice una vez con lo que dijo engram-upgrade.js; con -Check, sin anotarlo
+            $autoFile = if ($alarmDir) { Join-Path $alarmDir 'engram-auto-upgrade.json' } else { $null }
+            if ($autoFile -and (Test-Path $autoFile)) {
+                $script:Auto = Get-Content $autoFile -Raw | ConvertFrom-Json
+                if ($script:Auto.estado -eq 'terminado' -and $script:Auto.salida -eq 0 -and -not $script:Auto.avisado) {
+                    Write-Host "✓ tycon: engram se actualizó solo, de la $($script:Auto.desde) a la $($script:Auto.hasta). Lo que dijo:"
+                    foreach ($l in ("$($script:Auto.resumen)" -split "`n")) { if ($l.Trim()) { Write-Host "   $($l.Trim())" } }
+                    if (-not $Check) {
+                        $script:Auto | Add-Member -NotePropertyName avisado -NotePropertyValue ((Get-Date).ToUniversalTime().ToString('o')) -Force
+                        Set-Content -Path $autoFile -Value ($script:Auto | ConvertTo-Json -Depth 4)
+                    }
+                }
+            }
         } catch { }
     }
 
@@ -144,10 +160,35 @@ try {
     # --- A · DRIFT ---
     if ($local -ne $pin) {
         if ($local -lt $pin) {
-            Write-Host "⚠ tycon: engram $local — el equipo usa la $pin (con una versión distinta podés no ver memorias que escribió el resto)."
-            # --- A2 · el comando, nunca la actualización: al arrancar, la sesión ya está abriendo la base ---
+            Write-Host "⚠ tycon: engram $local — el arnés fija la $pin (con una versión distinta podés no ver memorias que escribió el resto)."
+            # --- A2 · el aviso y el comando, nunca la actualización desde acá: al arrancar, la sesión ya está abriendo la base ---
+            if ($env:TYCON_ENGRAM_AUTO_UPGRADE -eq '0') {
+                Write-Host "   La actualización automática está apagada en esta máquina (TYCON_ENGRAM_AUTO_UPGRADE=0)."
+            } elseif ($env:TYCON_HARNESS_CLAUDE -eq 'off') {
+                # la lanza el cierre de una sesión de Claude Code: sin Claude Code no hay quien la lance
+                Write-Host "   Sin Claude Code en esta máquina no se actualiza sola (la lanza el cierre de una sesión de Claude Code)."
+            } elseif ($hasUpgrader) {
+                Write-Host "   Se actualiza sola, de fondo, al cerrarse una sesión de Claude Code sin otra de Claude Code ni de Codex abierta (un intento por día)."
+                # lo último que pasó, si no pudo: el intento que falló (cuándo, qué dijo y dónde está todo) o la espera que
+                # encontró engram ocupado (un engram suelto, sin sesión, la trabaría siempre), lo más nuevo de los dos.
+                # ConvertFrom-Json lee las fechas ISO como fechas del sistema: se vuelven a escribir en UTC, como el .sh
+                $a = $script:Auto
+                $utc = { param($t) if ($t -is [datetime]) { $t.ToUniversalTime().ToString('yyyy-MM-dd HH:mm') } else { $x = "$t"; if ($x.Length -ge 16) { $x.Substring(0, 16).Replace('T', ' ') } else { $x } } }
+                $e = if ($a) { $a.espera } else { $null }
+                $esperaNueva = $e -and -not ($a.intento -and ((& $utc $a.intento) -gt (& $utc $e.fecha)))
+                if ($esperaNueva) {
+                    Write-Host "   El cierre de sesión del $(& $utc $e.fecha) (UTC) no pudo: después de esperar 3 minutos seguían $($e.procesos) proceso(s) de engram."
+                    Write-Host "     Si no tenés ninguna sesión de Claude Code ni de Codex abierta, es un engram suelto: el comando de abajo con --stop-server lo cierra."
+                } elseif ($a -and $a.estado -eq 'terminado' -and $a.salida -ne 0) {
+                    $ls = @(("$($a.resumen)" -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                    $primera = if ($ls.Count) { $ls[0] } else { "salió $($a.salida)" }
+                    Write-Host "   El intento automático del $(& $utc $a.intento) (UTC) no pudo: $primera"
+                    foreach ($x in ($ls | Select-Object -Skip 1)) { Write-Host "     $x" }
+                    Write-Host "   Todo lo que dijo: $($a.registro)"
+                }
+            }
             if ($hasUpgrader) {
-                Write-Host "   Para actualizar sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
+                Write-Host "   Para hacerlo ya sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
                 Write-Host "       $($script:NodeCmd) `"$upgrader`" --to $pin"
                 Write-Host "   (respalda la base y la cuenta antes y después; si algo baja, avisa y da el comando para volver)"
                 Write-Host "   Lo corre la persona, en una terminal: un agente no lo corre desde una sesión, ni con --stop-server."
@@ -155,8 +196,8 @@ try {
                 Write-Host "   Con las sesiones cerradas y la base respaldada, actualizá a mano: $cmd"
             }
         } else {
-            Write-Host "⚠ tycon: tenés engram $local, más nueva que la del equipo ($pin). Las memorias que guardes pueden no verse en las máquinas del resto."
-            Write-Host "   Si la $local anda bien, poné ese número en el archivo ``engram-version`` del arnés y commiteá: el resto recibe el aviso con el comando."
+            Write-Host "⚠ tycon: tenés engram $local, más nueva que la que fija el arnés ($pin). Las memorias que guardes pueden no verse en las máquinas del resto. No se baja sola."
+            Write-Host "   Si la $local anda bien, poné ese número en el archivo ``engram-version`` del arnés y commiteá: el resto se actualiza solo."
         }
     }
 
@@ -173,8 +214,8 @@ try {
         }
     }
 
-    Write-Host "ℹ tycon: salió engram $upstream. El equipo sigue en la $pin, nadie la probó todavía."
-    Write-Host "   Si la probás unos días y la memoria sigue andando, poné ese número en el archivo ``engram-version`` del arnés: el resto recibe el aviso con el comando."
+    Write-Host "ℹ tycon: salió engram $upstream. El arnés sigue fijando la $($pin): nadie la probó todavía."
+    Write-Host "   Si la probás unos días y la memoria sigue andando, poné ese número en el archivo ``engram-version`` del arnés: el resto se actualiza solo."
 
     if (-not $Check) {
         try {

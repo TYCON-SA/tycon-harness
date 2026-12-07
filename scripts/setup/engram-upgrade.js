@@ -19,9 +19,10 @@
  *
  * Por qué. La memoria que no está en ningún repo vive sólo en la base de cada máquina: si una actualización la rompe,
  * no hay de dónde sacarla. La regla del equipo es que no se pierde nada en ninguna máquina, y que nadie dependa de
- * acordarse del respaldo: lo hace este guion. El chequeo del arranque (check-engram-version.sh y .ps1) no actualiza por
- * su cuenta: da este comando, porque al arrancar una sesión su servidor de engram está levantando y no se migra la base
- * con alguien escribiéndola.
+ * acordarse del respaldo: lo hace este guion. El chequeo del arranque (check-engram-version.sh y .ps1) no lo corre: al
+ * arrancar una sesión su servidor de engram está levantando y no se migra la base con alguien escribiéndola. Lo corre
+ * solo el cierre de una sesión (scripts/hooks/engram-auto-upgrade.js), de fondo, cuando no queda ningún proceso de engram;
+ * el arranque da este comando para hacerlo antes.
  *
  * Uso (corre igual en Mac, Linux y Windows):
  *   node scripts/setup/engram-upgrade.js --to 3.7.0            actualiza (sin --to: el número de `engram-version`)
@@ -970,4 +971,5 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c));
-module.exports = { parseArgs, assetName, counts, dropped, safety, main, GO_REPO, RELEASES };
+// lo que usa además la actualización automática (scripts/hooks/engram-auto-upgrade.js): el mismo criterio, una sola vez
+module.exports = { parseArgs, assetName, counts, dropped, safety, main, GO_REPO, RELEASES, which, engramVersion, pinVersion, engramProcesses, cmpVer, fmt };
