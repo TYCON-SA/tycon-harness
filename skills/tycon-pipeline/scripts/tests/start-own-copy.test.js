@@ -11,6 +11,8 @@
  *     tocar nada (ni copia, ni stash, ni archivos movidos).
  *   - Si traer main o crear la copia falla, pausa, saca lo que dejó y no escribe marcador.
  *   - En el arnés, en sus copias y en agent-skills no crea copia y lo dice; con coordinadora viva o sin nadie más, como hoy.
+ *   - En la copia compartida (la carpeta principal de la que cuelgan worktrees de trabajo) no arranca: pausa con el paso
+ *     exacto para abrir el worktree propio; desde un worktree, también del arnés, arranca (T-606).
  *
  * Todo corre con un HOME de laboratorio (el arnés de la máquina no se toca), repos de juguete con un origin local y git
  * sin hooks.
@@ -309,6 +311,40 @@ test('SC9 Start_OneSourceUnreadable_SaysSo @story-8.292 @ac-6', { skip: process.
     assert.ok(!r.work_copy, JSON.stringify(r));
     assert.ok((r.warnings || []).some((w) => /no pude ver si hay otra sesión/.test(w)), JSON.stringify(r.warnings));
   } finally { fs.chmodSync(projects, 0o755); }
+});
+
+test('SC10 Start_InSharedCopy_PausesAndSaysHow_FromWorktreePasses @T-606', () => {
+  // 🔴 mutación: arrancar una historia en la copia compartida (la carpeta principal de la que cuelgan worktrees de
+  // trabajo): la rama de la historia queda ahí, bajo el trabajo de las demás sesiones
+  for (const nombre of ['producto', 'tycon-harness']) {
+    const L = laboratorio();
+    const d = producto(L, nombre);
+    git(L.home, d, 'checkout', '-q', 'main');
+    const copia = `${d}--wt-otra`;
+    git(L.home, d, 'worktree', 'add', '-q', '-b', 'wt/otra', copia);
+    git(L.home, d, 'checkout', '-q', 'trabajo');
+    const story = path.join(d, 'specs', 'story-1-1.md');
+    const antes = foto(L, d);
+    const { json } = start(L, story, d);
+    assert.strictEqual(json.ready, false, `${nombre}: ${JSON.stringify(json)}`);
+    const p = (json.pauses || []).find((x) => x.id === 'PIPE-C11-shared-copy');
+    assert.ok(p, `${nombre}: ${JSON.stringify(json.pauses)}`);
+    assert.match(p.detail, /copia compartida/);
+    assert.match(p.detail, /git -C .+ worktree add .+--wt-/, 'el paso exacto con git');
+    assert.match(p.detail, /coordination\.js open --name \S+ --repo /, 'o la sesión que abre la coordinadora');
+    assert.strictEqual(miMarcador(L.home), null, `${nombre}: sin marcador`);
+    assert.deepStrictEqual(foto(L, d), antes, `${nombre}: la copia compartida no cambia`);
+    // desde el worktree propio (también uno del arnés) arranca
+    const desde = start(L, path.join(copia, 'specs', 'story-1-1.md'), copia).json;
+    assert.strictEqual(desde.ready, true, `${nombre}: ${JSON.stringify(desde)}`);
+    assert.strictEqual(fs.realpathSync(miMarcador(L.home).repoPath), fs.realpathSync(copia));
+  }
+  // los worktrees que el arnés cuelga solo (uno suelto) no vuelven compartida la copia de un dev: arranca como hoy
+  const L = laboratorio();
+  const d = producto(L);
+  git(L.home, d, 'worktree', 'add', '-q', '--detach', `${d}--main-check`);
+  const r = start(L, path.join(d, 'specs', 'story-1-1.md'), d).json;
+  assert.strictEqual(r.ready, true, JSON.stringify(r));
 });
 
 test('SC7 Step01_TellsAgentToMove @story-8.292 @ac-7', () => {

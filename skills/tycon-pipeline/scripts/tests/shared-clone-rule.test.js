@@ -121,7 +121,7 @@ test('T1 CopiaCompartida_RamaDeTrabajoConCommitYEmpujeFrena @T-606', (t) => {
   assert.match(r.stderr, /stash push -u -m[\s\S]*switch[\s\S]*worktree add[\s\S]*stash apply/, "los pasos, en orden");
   assert.match(r.stderr, /ejecución del pipeline abierta[\s\S]*coordinadora/);
   assert.ok(!/\bmain\b/.test(REGLA().mensaje(c)), 'el mensaje no fija el nombre de la rama principal');
-  assert.match(REGLA().mensaje(c), /git stash list[\s\S]*git stash apply stash@\{N\}/, 'el stash se aplica por su número');
+  assert.match(REGLA().mensaje(c), /git stash list --format='%H %gs'[\s\S]*git stash apply <ese %H>/, 'el stash se aplica por su identificador');
   // el valor de -m no es una opción
   assert.ok(REGLA().copiaCompartida('git commit --allow-empty -m "--dry-run"', { cwd: L.repo }), '-m "--dry-run"');
 });
@@ -145,7 +145,8 @@ test('T1b CopiaCompartida_RamaCreadaEnElMismoComandoFrena @T-606', (t) => {
   }
   // las formas pegadas y la rama actual entre acentos graves
   for (const cmd of ['git checkout -bwt/nueva && git commit --allow-empty -m x', 'git switch -cwt/nueva && git commit --allow-empty -m x',
-    'git switch --create=wt/nueva && git commit --allow-empty -m x', 'git switch -c wt/nueva && git push origin `git branch --show-current`']) {
+    'git switch --create=wt/nueva && git commit --allow-empty -m x', 'git checkout -qb wt/nueva && git commit --allow-empty -m x',
+    'git switch -qc wt/nueva && git commit --allow-empty -m x', 'git switch --cr wt/nueva && git commit --allow-empty -m x', 'git switch -c wt/nueva && git push origin `git branch --show-current`']) {
     const c = REGLA().copiaCompartida(cmd, { cwd: L.repo });
     assert.ok(c && c.rama === 'wt/nueva', `${cmd} → ${JSON.stringify(c)}`);
   }
@@ -156,6 +157,12 @@ test('T1b CopiaCompartida_RamaCreadaEnElMismoComandoFrena @T-606', (t) => {
   assert.match(texto, /worktree add -b wt\/nueva /);
   assert.match(texto, /stash push -u -m <nombre> -- <tus archivos>/, 'el stash nombra los archivos (GIT-C6)');
   assert.ok(texto.indexOf('ejecución del pipeline abierta') < texto.indexOf('  1. '), 'la ejecución abierta se avisa antes del primer paso');
+  // una rama que ya existe (empujada) con la copia en main: el worktree la usa, sin -b
+  git(L.repo, 'branch', 'wt/ya-existe');
+  const ya = REGLA().copiaCompartida('git push origin wt/ya-existe', { cwd: L.repo });
+  assert.ok(ya && ya.existe === true, JSON.stringify(ya));
+  assert.match(REGLA().mensaje(ya), /worktree add \S+ wt\/ya-existe/);
+  assert.doesNotMatch(REGLA().mensaje(ya), /worktree add -b/);
   // `switch -` vuelve a la rama anterior: la de trabajo
   git(L.repo, 'switch', '-q', '-c', 'wt/previa');
   git(L.repo, 'switch', '-q', 'main');

@@ -433,6 +433,41 @@ function computeStart(args) {
     }
   }
 
+  // PIPE-C11: la historia no arranca en la copia compartida del repo, la carpeta principal de la que cuelgan worktrees de
+  // trabajo (lib/shared-clone-rule.js, la misma definición que el freno del commit): su rama quedaría ahí, bajo el trabajo
+  // de las demás sesiones. Si PIPE-C10 abrió la copia propia, ya se volvió arriba. Pausa sin tocar nada, con el paso exacto.
+  if (!pauses.length && !args.inOwnCopy) {
+    let compartida = null;
+    try { compartida = require('./shared-clone-rule.js').copiaDe(repo); } catch (_) { compartida = null; }
+    if (compartida) {
+      const raiz = compartida.raiz;
+      const principal = compartida.principal || 'main';
+      const k = String(runDirKey(storyId, storyPath).key || storyId).replace(/[^\w.-]/g, '-');
+      const copia = `${raiz}--wt-${k}`;
+      const rel = path.relative(raiz, path.resolve(storyPath));
+      const enLaCopia = rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? path.join(copia, rel) : storyPath;
+      const deTrabajo = compartida.rama && !require('./save-brake.js').RAMAS_COMPARTIDAS.includes(compartida.rama) && !/^release\//.test(compartida.rama);
+      const abrir = deTrabajo
+        ? `git -C ${raiz} switch ${principal} && git -C ${raiz} worktree add ${copia} ${compartida.rama}`
+        : `git -C ${raiz} worktree add -b wt/${k} ${copia} origin/${principal}`;
+      const coord = path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'tools', 'coordination.js');
+      return {
+        ready: false, story_id: storyId, actions_done: actions, ...(warnings.length ? { warnings } : {}),
+        pauses: [{
+          id: 'PIPE-C11-shared-copy',
+          detail: `${raiz} es la copia compartida del repo: es la carpeta principal y de ella cuelgan ${compartida.worktrees} `
+            + 'worktree(s) de trabajo. Una historia no arranca ahí: su rama quedaría bajo el trabajo de las demás sesiones. '
+            + `Abrí tu worktree y arrancá desde él: ${abrir} && node ${path.join(estadoPipeline.SCRIPTS_DIR, 'pipeline.js')} `
+            + `start --story ${enLaCopia} --repo ${copia}`
+            + (deTrabajo ? ` (la copia estaba en ${compartida.rama}: si tiene algo sin commitear, guardalo antes; los pasos en guides/git-worktrees.md §«La copia compartida»).` : '.')
+            + ` Con coordinadora, ella abre la sesión ya en su worktree: node ${coord} open --name <nombre> --repo ${raiz} -- <encargo>.`,
+          options: 'abrir el worktree y arrancar ahí / pedirle a la coordinadora la sesión (coordination.js open --repo) / cancelar',
+        }],
+        note: 'NADA mutado: no escribí el marcador ni toqué la copia compartida. Arrancá desde tu worktree.',
+      };
+    }
+  }
+
   // PIPE-C1: branch guard.
   let branch = null;
   try {

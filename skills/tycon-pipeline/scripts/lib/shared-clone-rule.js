@@ -101,23 +101,29 @@ function copiaDe(dir, consultar = git) {
   return { raiz, rama: rama.ok && rama.out ? rama.out : null, worktrees: deTrabajo, principal };
 }
 
-/**
- * A qué rama deja la copia un `checkout`/`switch`: el nombre, `null` si la deja suelta o no se sabe, o `undefined` si
- * no la mueve (trae archivos).
- */
-// `-bwt/x` y `--create=wt/x` son `-b wt/x` y `--create wt/x`
+// Las formas que git acepta para crear una rama, escritas como `-b <rama>`: `-bwt/x` y `--create=wt/x` (pegadas), `-qb`
+// (un grupo de cortas: la que crea va última) y `--cr` (una larga abreviada sin ambigüedad).
+const LARGAS_QUE_CREAN = ['--create', '--force-create', '--orphan'];
 function separar(resto) {
   const out = [];
   for (const x of resto) {
-    const larga = /^(--create|--force-create|--orphan)=(.+)$/.exec(x);
+    const conIgual = /^(--[a-z-]+)=(.+)$/.exec(x);
+    const larga = (w) => (w.length >= 4 ? LARGAS_QUE_CREAN.filter((o) => o.startsWith(w)) : []);
+    if (conIgual && larga(conIgual[1]).length === 1) { out.push(larga(conIgual[1])[0], conIgual[2]); continue; }
+    if (/^--[a-z-]+$/.test(x) && !LARGAS_QUE_CREAN.includes(x) && larga(x).length === 1) { out.push(larga(x)[0]); continue; }
+    const grupo = /^-([a-zA-Z]*)([bBcC])$/.exec(x);
+    if (grupo && grupo[1]) { for (const l of grupo[1]) out.push(`-${l}`); out.push(`-${grupo[2]}`); continue; }
     const corta = /^-([bBcC])(.+)$/.exec(x);
-    if (larga) out.push(larga[1], larga[2]);
-    else if (corta) out.push(`-${corta[1]}`, corta[2]);
-    else out.push(x);
+    if (corta) { out.push(`-${corta[1]}`, corta[2]); continue; }
+    out.push(x);
   }
   return out;
 }
 
+/**
+ * A qué rama deja la copia un `checkout`/`switch`: el nombre, `null` si la deja suelta o no se sabe, o `undefined` si
+ * no la mueve (trae archivos).
+ */
 function ramaDespuesDe(g, dir, consultar, movida) {
   const sigue = (g.resto || []).some((x) => x === '-t' || x === '--track');
   const resto = separar((g.resto || []).filter((x) => x !== '-t' && x !== '--track'));
@@ -211,7 +217,12 @@ function copiaCompartida(command, { cwd = process.cwd(), home, consultar = git }
     let rama = null;
     if (g.sub === 'commit') rama = !tiene(resto, '--dry-run') && actual && !esCompartida(actual) ? actual : null;
     else rama = ramaDelEmpuje(g, una, actual, ramas.has(c.raiz), consultar);
-    if (rama) return { dir: una, raiz: c.raiz, sub: g.sub, rama, worktrees: c.worktrees, ramaDeAntes: c.rama, principal: c.principal };
+    if (rama) {
+      // ¿la rama ya existe (local o en el remoto)? El paso del worktree la usa, o la crea con -b
+      const existe = consultar(una, ['show-ref', '--verify', '--quiet', `refs/heads/${rama}`]).ok
+        || consultar(una, ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${rama}`]).ok;
+      return { dir: una, raiz: c.raiz, sub: g.sub, rama, worktrees: c.worktrees, ramaDeAntes: c.rama, principal: c.principal, existe };
+    }
   }
   return null;
 }
@@ -228,7 +239,7 @@ function mensaje(c) {
   const volver = c.principal || '<rama principal>';
   const wt = `${path.dirname(c.raiz)}${path.sep}${path.basename(c.raiz)}--wt-<nombre>`;
   // el comando frenado no corrió: la copia sigue en `ramaDeAntes`, y una rama que el comando creaba todavía no existe
-  const existe = c.ramaDeAntes === c.rama;
+  const existe = c.existe !== undefined ? c.existe : c.ramaDeAntes === c.rama;
   const yaEnLaPrincipal = c.ramaDeAntes && esCompartida(c.ramaDeAntes);
   return [
     `🔒 ${que} de la rama ${c.rama} desde la copia compartida de ${c.raiz}: es la carpeta principal del repo y de ella `
@@ -238,14 +249,15 @@ function mensaje(c) {
       + 'de la ejecución guarda las rutas de esta copia y no se muda con estos pasos.',
     'Si no, cómo pasar este trabajo a un worktree propio, sin perder la rama ni lo que está sin commitear:',
     `  1. git -C ${c.raiz} stash push -u -m <nombre> -- <tus archivos>      (sólo si hay algo tuyo sin commitear; nombrá `
-      + 'tus archivos: en la copia compartida puede haber cambios de otra sesión)',
+      + 'tus archivos uno por uno, archivos que existen: en la copia compartida puede haber cambios de otra sesión)',
     yaEnLaPrincipal
       ? `  2. la copia ya está en ${c.ramaDeAntes}: salteá este paso.`
       : `  2. git -C ${c.raiz} switch ${volver}      (la copia vuelve a la rama principal)`,
     existe
       ? `  3. git -C ${c.raiz} worktree add ${wt} ${c.rama}`
       : `  3. git -C ${c.raiz} worktree add -b ${c.rama} ${wt} origin/${volver}      (la rama todavía no existe)`,
-    `  4. cd ${wt}, git stash list (el tuyo es la línea con <nombre>: stash@{N}) y git stash apply stash@{N}`,
+    `  4. cd ${wt}, git stash list --format='%H %gs' (el tuyo es la línea con <nombre>) y git stash apply <ese %H>      `
+      + '(por su identificador: el número cambia si otra sesión guarda algo en el medio)',
     '  5. commiteá y empujá desde el worktree (guides/git-worktrees.md §«La copia compartida»).',
     '',
   ].join('\n');

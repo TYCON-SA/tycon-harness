@@ -67,6 +67,8 @@ regla: los cuida el freno de guardar, y así se pone `dev` al día. Los worktree
 (sueltos, de subagentes, de merge) no vuelven compartida a la copia de un dev; un repo sin worktrees de trabajo se
 commitea en su única copia como siempre. Vale también para el dev que trabajaba solo en su copia cuando el pipeline le
 abre un worktree a otra historia (PIPE-C10): desde ese momento su copia es compartida, y su trabajo pasa a un worktree.
+Tampoco se arranca una historia ahí: el pipeline pausa con `PIPE-C11-shared-copy` y da el paso exacto para abrir el
+worktree propio y arrancar desde él.
 
 Si en la copia hay una ejecución del pipeline abierta, no se sigue: se avisa a la coordinadora o a la persona. El
 marcador de la ejecución guarda las rutas de la copia (el repo, la historia, la carpeta de la ejecución) y no se muda
@@ -74,13 +76,14 @@ con estos pasos. Si no, así se pasa el trabajo a un worktree propio, sin perder
 mensaje del freno los trae con las rutas y los nombres ya puestos):
 
 1. `git -C <copia> stash push -u -m <nombre> -- <tus archivos>`, sólo si hay algo tuyo sin commitear. Se nombran los
-   archivos: en la copia compartida puede haber cambios de otra sesión, y el freno de los cambios escondidos (GIT-C6)
+   archivos uno por uno, archivos que existen (una carpeta o uno borrado lo frena GIT-C6): en la copia compartida puede haber cambios de otra sesión, y el freno de los cambios escondidos (GIT-C6)
    frena el stash de toda la copia.
 2. `git -C <copia> switch <rama principal>`: la copia vuelve a la rama principal (si ya está ahí, se saltea).
 3. `git -C <copia> worktree add ../<repo>--wt-<nombre> <rama>`; si la rama todavía no existe,
    `git -C <copia> worktree add -b <rama> ../<repo>--wt-<nombre> origin/<rama principal>`.
-4. En el worktree, `git stash list` dice el número del tuyo (la línea con `<nombre>`: `stash@{N}`), y
-   `git stash apply stash@{N}` lo aplica. Por número, porque la pila de stash es de todas las copias.
+4. En el worktree, `git stash list --format='%H %gs'` dice el identificador del tuyo (la línea con `<nombre>`), y
+   `git stash apply <identificador>` lo aplica. Por identificador: la pila de stash es de todas las copias, y el número
+   cambia si otra sesión guarda algo en el medio.
 5. Commitear y empujar desde el worktree.
 
 ---

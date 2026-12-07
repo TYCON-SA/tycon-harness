@@ -64,6 +64,18 @@ tampoco, porque no hay main que traer. Los recursos suman por máquina: una
 suite completa a la vez y el segundo pipeline con `TYCON_5B_EARLY=0` (`step-06-run-tests.md` §Riesgo multi-sesión).
 Detalle: `~/.claude/tycon-harness/guides/git-worktrees.md`.
 
+### PIPE-C11 — la copia compartida (bloquea)
+
+Una historia no arranca en la copia compartida de un repo: su carpeta principal (la que no es un worktree) cuando de
+ella cuelgan worktrees de trabajo. Es de todas las sesiones de la máquina, y la rama de la historia quedaría ahí, bajo
+el trabajo de las demás. `start` pausa con `PIPE-C11-shared-copy` sin tocar nada, y el detalle trae el paso exacto:
+el `git worktree add` con la rama y el `start` desde el worktree, o la sesión que abre la coordinadora ya en su
+worktree (`coordination.js open --repo`). Si PIPE-C10 abrió la copia propia, la historia ya arrancó allá y esta pausa
+no sale. Desde un worktree, también uno del arnés, se arranca como siempre. Los worktrees que el arnés cuelga solo
+(sueltos, de subagentes, de merge) no vuelven compartida la copia de un dev. La misma definición usa el freno del
+commit (regla `copia-compartida`, `scripts/lib/shared-clone-rule.js`); los pasos para llevar el trabajo a un worktree:
+`guides/git-worktrees.md` §«La copia compartida».
+
 ### PIPE-C1 — rama protegida (CRITICAL, bloquea)
 
 Si la rama es `main`, `master`, `production`, `prod` o `release`, `start` pausa. Mostrar la alerta (commits directos
