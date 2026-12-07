@@ -392,6 +392,8 @@ test('SC10 Start_InSharedCopy_OpensOwnCopyOrPausesWithTheStep @T-606', () => {
   assert.ok(p6 && /«cp "[^"]+" "[^"]+story-1-1\.md"»/.test(p6.detail), JSON.stringify(p6));
   // 🔴 mutación: sacar el mkdir o el rm -f del paso a mano
   assert.match(p6.detail, /«mkdir -p "[^"]+specs"».*«rm -f "[^"]+story-1-1\.md"».*«cp /);
+  // 🔴 mutación: sacar el fetch del paso cuando la base es la rama del remoto
+  if (/worktree add [^»]* origin\//.test(p6.detail)) assert.match(p6.detail, /«git -C "[^"]+" fetch origin \S+»/);
   // (d) los worktrees que el arnés cuelga solo (uno suelto) no vuelven compartida la copia de un dev: como hoy
   const L4 = laboratorio();
   const d4 = producto(L4);

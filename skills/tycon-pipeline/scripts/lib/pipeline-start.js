@@ -241,7 +241,8 @@ function copiaPropiaDelArranque({ storyId, storyPath, repo }) {
     const plan = baseDeLaCopia({ raiz, storyPath, sib, principal: compartida.principal });
     const coordJs = path.join(SCRIPTS_DIR, 'tools', 'coordination.js');
     const pasos = [];
-    if (plan.base.startsWith('origin/')) pasos.push(`«git -C "${raiz}" fetch origin ${plan.base.slice('origin/'.length)}»`);
+    if (plan.base.startsWith('origin/')) pasos.push(`«git -C "${raiz}" fetch origin ${plan.base.slice('origin/'.length)}»`
+      + ` (la base se eligió con lo último que trajiste de origin: si después de traer la historia cambió ahí, revisá que la del worktree sea la tuya)`);
     pasos.push(`«git -C "${raiz}" worktree add --no-track -b "wt/${nombre}" "${wt}" ${plan.base}»`);
     if (plan.copiar) pasos.push(`«mkdir -p "${path.dirname(path.join(wt, plan.rel))}"»`);
     if (plan.copiar) pasos.push(`«rm -f "${path.join(wt, plan.rel)}"»`);
@@ -318,7 +319,8 @@ function copiaPropiaDelArranque({ storyId, storyPath, repo }) {
       let enlace = null;
       try { if (fs.lstatSync(destino).isSymbolicLink()) fs.unlinkSync(destino); } catch (e) { if (e.code !== 'ENOENT') enlace = e; }
       if (enlace) {
-        copiada = `la historia ${rel} no estaba commiteada en ${baseLabel} y no pude reemplazar el enlace ${destino} (${enlace.code || enlace.message}): copiala a mano a la copia propia antes de seguir`;
+        const sacada = sib.removeCopy(copy);
+        return pausa(`${motivoMayus}. La historia ${rel} no estaba commiteada en ${baseLabel} y no pude reemplazar el enlace ${destino} de la copia propia (${enlace.code || enlace.message}). ${sacada ? 'Saqué la copia.' : `No pude sacar la copia ${copy.path}: queda para el barrido.`} No escribí el marcador.`);
       } else {
         fs.copyFileSync(abs, destino);
         copiada = `la historia ${rel} no estaba commiteada en ${baseLabel}: la copié a la copia propia (commiteala ahí); la de la copia compartida quedó, sacala si era tuya`;
@@ -529,7 +531,7 @@ function computeStart(args) {
       if (!inner.ready && cp.copy.created && !marcadorEnLaCopia(cp.copy.path)) {
         // la copia no sirve sin la corrida: se saca lo que se creó, y se dice si quedó algo
         const sacada = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'sibling-copy.js')).removeCopy({ path: cp.copy.path, main: cp.copy.main, branch: cp.copy.branch, created: cp.copy.created });
-        const quedan = sacada ? juntos.filter((w) => !/la copié a la copia propia/.test(w)) : juntos;
+        const quedan = sacada ? juntos.filter((w) => w !== cp.copied) : juntos;
         return { ...inner, ...(quedan.length ? { warnings: quedan } : {}), note: `${inner.note || 'No arrancó.'} ${sacada ? `Saqué la copia que había creado; la historia sigue en ${storyPath}.` : `No pude sacar la copia ${cp.copy.path}: queda para el barrido.`}` };
       }
       return { ...inner, work_copy: workCopy, actions_done: [linea, ...(inner.actions_done || [])], ...(juntos.length ? { warnings: juntos } : {}) };
