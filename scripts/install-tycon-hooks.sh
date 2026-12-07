@@ -1343,6 +1343,8 @@ fi
 # ============================================================
 # Requisitos de BMAD 7: `uv` y un Python 3.11 o más. Si faltan, los instala sin pedir administrador cuando puede
 # (Homebrew, pipx, `uv python install`); si no, avisa con el paso exacto y la instalación sigue. Silencioso si ya están.
+# Sólo hace algo corrido a mano en una terminal: en cada arranque y en las pruebas sale callado (lo de la instalación lo
+# hace `harness.js install`, que muestra el aviso).
 # Sin `2>/dev/null`, como el de sqlite3: el aviso va por stderr. Opt-outs: TYCON_NO_UV_CHECK=1 · TYCON_UV_AUTO_INSTALL=0.
 # ============================================================
 UV_ENSURE="$SCRIPT_DIR/setup/ensure-uv-python.js"

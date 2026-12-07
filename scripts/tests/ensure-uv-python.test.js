@@ -22,7 +22,7 @@ function maquina({ uv = false, python = false, gestores = [], instalaBien = true
   const run = (cmd, args, opts = {}) => {
     estado.llamadas.push([cmd, ...args].join(' '));
     if (cmd === 'uv') {
-      const veUv = estado.uv && (veUvSinPath || /WinGet/.test(String((opts.env || {}).PATH || '')));
+      const veUv = estado.uv && (veUvSinPath || /WinGet\\Packages\\astral-sh\.uv_/.test(String((opts.env || {}).PATH || '')));
       if (!veUv) return { status: null, error: Object.assign(new Error('no está'), { code: 'ENOENT' }) };
       if (args[0] === '--version') return { status: 0, stdout: 'uv 0.9.1 (abc)' };
       if (args[0] === 'python' && args[1] === 'find') return { status: estado.python ? 0 : 2, stdout: '', stderr: 'no python' };
@@ -60,9 +60,13 @@ test('UvPython_MacConHomebrew_InstalaUvYPython', (t) => {
 });
 
 test('UvPython_Windows_WingetSinAdministrador_YLoVeConElPathNuevo', (t) => {
+  // sin permiso para enlazar, winget deja uv en la carpeta del paquete (WinGet\Packages\astral-sh.uv_…), no en Links
   const m = maquina({ gestores: ['winget'], veUvSinPath: false });
-  const { r } = correr(t, m, { platform: 'win32', env: { PATH: 'C:\\Windows', USERPROFILE: 'C:\\Users\\x', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' } });
-  assert.strictEqual(r.estado, 'instalado');
+  const listar = () => ['astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe', 'otro.paquete'];
+  const { r, salida } = correr(t, m, { platform: 'win32', listar, env: { PATH: 'C:\\Windows', USERPROFILE: 'C:\\Users\\x', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' } });
+  // instalado, y esta consola no lo ve: no se dice «instalado» a secas, se avisa que abra otra terminal
+  assert.strictEqual(r.estado, 'fuera-del-path');
+  assert.match(salida.warn.join('\n'), /abrí una terminal nueva/);
   const w = m.estado.llamadas.find((c) => c.startsWith('winget'));
   assert.match(w, /--id=astral-sh\.uv/);
   assert.doesNotMatch(w, /--scope machine/);
@@ -111,5 +115,144 @@ test('UvPython_LosDosInstaladores_LoLlamanSinTaparElAviso', () => {
   const sh = fs.readFileSync(path.join(raiz, 'install-tycon-hooks.sh'), 'utf8');
   const ps1 = fs.readFileSync(path.join(raiz, 'install-tycon-hooks.ps1'), 'utf8');
   assert.match(sh, /node "\$UV_ENSURE" \|\| true\n/);
-  assert.match(ps1, /& node \$uvEnsure \}/);
+  assert.match(ps1, /\$ErrorActionPreference = 'Continue'\n  try \{ & node \$uvEnsure \} catch \{ \} finally \{ \$ErrorActionPreference = \$eapU \}/, 'el aviso por stderr no se pierde con Stop');
+  // la instalación de verdad la hace harness.js install, y sus renglones van al cierre que ve la persona
+  const hj = fs.readFileSync(path.join(raiz, 'setup', 'harness.js'), 'utf8');
+  assert.match(hj, /const uvLines = applied \? uvPythonInstall\(ctx, tree\) : \[\];/);
+  assert.match(hj, /\.\.\.\(cgLine \? \[cgLine\] : \[\]\), \.\.\.uvLines\] \};/);
+});
+
+test('UvPython_UvInstaladoNoVisible_LaSegundaInstalacionSigueConPython @fable-H1', (t) => {
+  // winget instaló uv y la consola no lo ve: la persona abre otra terminal y reinstala; ahí falta Python y se instala
+  const m = maquina({ gestores: ['winget'], veUvSinPath: false });
+  const primero = correr(t, m, { platform: 'win32', listar: () => [], env: { PATH: 'C:\\Windows' } });
+  assert.strictEqual(primero.r.estado, 'aviso');
+  assert.match(primero.salida.warn.join('\n'), /abrí una terminal nueva/);
+  const m2 = maquina({ uv: true });
+  const segundo = ENSURE().ensure({ env: { PATH: 'C:\\Windows' }, platform: 'win32', run: m2.run, has: m2.has, stateDir: primero.stateDir, log: () => {}, warn: () => {} });
+  assert.strictEqual(segundo.estado, 'instalado');
+  assert.ok(m2.estado.llamadas.includes('uv python install 3.12'));
+});
+
+test('UvPython_SinGestor_NoSellaYUvAMano_SigueConPython @fable-H1', (t) => {
+  const m = maquina({ gestores: [] });
+  const primero = correr(t, m, { platform: 'linux' });
+  assert.strictEqual(primero.r.estado, 'aviso');
+  assert.deepStrictEqual(require('fs').readdirSync(primero.stateDir), [], 'sin intento no hay sello');
+  const m2 = maquina({ uv: true });
+  const segundo = ENSURE().ensure({ env: { PATH: '/usr/bin' }, platform: 'linux', run: m2.run, has: m2.has, stateDir: primero.stateDir, log: () => {}, warn: () => {} });
+  assert.strictEqual(segundo.estado, 'instalado');
+});
+
+test('UvPython_LaboratorioDePrueba_NoInstalaNada @fable-H3', () => {
+  const E = ENSURE();
+  assert.strictEqual(E.esLaCasaReal(os.userInfo().homedir), true);
+  assert.strictEqual(E.esLaCasaReal(path.join(os.tmpdir(), 'casa-de-prueba')), false);
+  assert.deepStrictEqual(E.paraInstalar({ home: path.join(os.tmpdir(), 'casa-de-prueba'), env: { PATH: '' } }), []);
+});
+
+test('UvPython_ElAplicadorSinTerminal_NoHaceNada @fable-H4', () => {
+  // el aplicador corre en cada arranque y en las pruebas con la salida a un caño: ahí el guion sale 0 sin correr nada
+  const { spawnSync } = require('child_process');
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'setup', 'ensure-uv-python.js')], { encoding: 'utf8', env: { PATH: '', HOME: os.userInfo().homedir } });
+  assert.strictEqual(r.status, 0);
+  assert.strictEqual(`${r.stdout}${r.stderr}`, '');
+});
+
+test('UvPython_LinuxConPipx_SinSudo_YMacNuncaPipx', (t) => {
+  const lin = maquina({ gestores: ['pipx', 'dnf'] });
+  assert.strictEqual(correr(t, lin, { platform: 'linux' }).r.estado, 'instalado');
+  assert.ok(lin.estado.llamadas.includes('pipx install uv'));
+  const mac = maquina({ gestores: ['pipx'] });
+  const { r } = correr(t, mac, { platform: 'darwin' });
+  assert.strictEqual(r.estado, 'aviso', 'en Mac sin Homebrew no se usa pipx');
+  assert.ok(!mac.estado.llamadas.some((c) => c.startsWith('pipx')));
+});
+
+test('UvPython_GestorSePasaDelTope_LoDice', (t) => {
+  const m = maquina({ gestores: ['brew'] });
+  const run = (cmd, args, opts) => (cmd === 'brew' ? { status: null, error: Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }) } : m.run(cmd, args, opts));
+  const { r, salida } = correr(t, { run, has: m.has });
+  assert.strictEqual(r.estado, 'aviso');
+  assert.match(salida.warn.join('\n'), /se pasó de 5 minutos/);
+});
+
+test('UvPython_PythonUnIntentoPorDia', (t) => {
+  const m = maquina({ uv: true, instalaBien: false });
+  const primero = correr(t, m);
+  assert.strictEqual(primero.r.estado, 'aviso');
+  const antes = m.estado.llamadas.filter((c) => c === 'uv python install 3.12').length;
+  const salida = [];
+  const segundo = ENSURE().ensure({ env: { PATH: '/usr/bin' }, platform: 'darwin', run: m.run, has: m.has, stateDir: primero.stateDir, log: () => {}, warn: (x) => salida.push(x) });
+  assert.strictEqual(segundo.estado, 'aviso');
+  assert.match(salida.join('\n'), /Ya intenté instalarlo hoy/);
+  assert.strictEqual(m.estado.llamadas.filter((c) => c === 'uv python install 3.12').length, antes);
+});
+
+test('UvPython_InstalaPythonYUvNoLoEncuentra_NoDiceInstalado', (t) => {
+  const m = maquina({ uv: true });
+  const run = (cmd, args, opts) => (cmd === 'uv' && args[0] === 'python' && args[1] === 'install' ? { status: 0 } : m.run(cmd, args, opts));
+  const { r, salida } = correr(t, { run, has: m.has });
+  assert.strictEqual(r.estado, 'aviso');
+  assert.match(salida.warn.join('\n'), /uv todavía no lo encuentra/);
+});
+
+test('UvPython_HomebrewEnLinux_SeMiraSuCarpeta', () => {
+  const e = ENSURE().conCarpetasNuevas({ PATH: '/usr/bin', HOME: '/h', HOMEBREW_PREFIX: '/hb' }, 'linux');
+  assert.ok(e.PATH.split(':').includes('/hb/bin'));
+  assert.strictEqual(e.PATH.split(':')[0], '/usr/bin', 'las carpetas nuevas van al final: no tapan a otro binario');
+});
+
+test('UvPython_ParaInstalar_ConLaCasaReal_JuntaLoQueDiceYNuncaTira', () => {
+  const E = ENSURE();
+  const m = maquina({ gestores: [] });
+  const lineas = E.paraInstalar({ home: os.userInfo().homedir, env: { PATH: '/usr/bin' }, platform: 'linux', run: m.run, has: m.has });
+  assert.match(lineas.join('\n'), /Instalalo a mano/);
+  const rota = E.paraInstalar({ home: os.userInfo().homedir, env: { PATH: '/usr/bin' }, platform: 'linux', run: () => { throw new Error('se rompió'); }, has: () => false });
+  assert.match(rota.join('\n'), /no pude revisar uv y Python \(se rompió\)/);
+});
+
+test('UvPython_InstalacionApagada_LoDiceAsi', (t) => {
+  const m = maquina({ gestores: ['brew'] });
+  const { salida } = correr(t, m, { env: { PATH: '/usr/bin', TYCON_UV_AUTO_INSTALL: '0' } });
+  assert.match(salida.warn.join('\n'), /la instalación sola está apagada/);
+  assert.doesNotMatch(salida.warn.join('\n'), /no lo pude instalar solo/);
+});
+
+test('UvPython_CasaReal_WindowsSinMayusculasYConEnlace @silent-Wn', (t) => {
+  const E = ENSURE();
+  assert.strictEqual(E.esLaCasaReal('c:\\users\\ana', { platform: 'win32', real: () => 'C:\\Users\\Ana' }), true);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'casa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const enlace = `${dir}-enlace`;
+  fs.symlinkSync(dir, enlace);
+  t.after(() => fs.rmSync(enlace, { force: true }));
+  assert.strictEqual(E.esLaCasaReal(enlace, { platform: 'darwin', real: () => dir }), true);
+  assert.strictEqual(E.esLaCasaReal(path.join(dir, 'otra'), { platform: 'darwin', real: () => dir }), false);
+});
+
+test('UvPython_SelloVencidoOIlegible_SeReintenta', (t) => {
+  for (const contenido of [String(Date.now() - 25 * 60 * 60 * 1000), 'basura']) {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ensure-uv-'));
+    t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(stateDir, ENSURE().SELLO.uv), contenido);
+    const m = maquina({ gestores: ['brew'] });
+    const r = ENSURE().ensure({ env: { PATH: '/usr/bin' }, platform: 'darwin', run: m.run, has: m.has, stateDir, log: () => {}, warn: () => {} });
+    assert.strictEqual(r.estado, 'instalado', `con el sello «${contenido}» se reintenta`);
+    assert.ok(m.estado.llamadas.includes('brew install uv'));
+  }
+});
+
+test('UvPython_UvYaInstaladoFueraDelPath_NoReinstalaNiDiceQueFallo @adversarial-fnc-1', (t) => {
+  const m = maquina({ gestores: ['winget'], uv: false });
+  const enLinks = (e) => String(e.PATH || '').split(';').some((d) => /WinGet\\Links$/.test(d));
+  const run = (cmd, args, opts) => {
+    if (m.has(cmd) && cmd !== 'uv') return { status: -1978335189 };
+    if (cmd === 'uv') return enLinks(opts.env) ? { status: 0, stdout: args[0] === 'python' ? '/x/python3.12\n' : 'uv 0.9.0\n' } : { status: null, error: Object.assign(new Error('nope'), { code: 'ENOENT' }) };
+    return m.run(cmd, args, opts);
+  };
+  const { r, salida } = correr(t, { run, has: m.has }, { platform: 'win32', listar: () => [], env: { PATH: 'C:\\Windows', USERPROFILE: 'C:\\Users\\x', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' } });
+  assert.notStrictEqual(r.estado, 'aviso', salida.warn.join('\n'));
+  assert.ok(!m.estado.llamadas.some((c) => c.startsWith('winget')), 'no se corre el gestor');
+  assert.doesNotMatch(salida.warn.join('\n'), /no terminó bien/);
 });

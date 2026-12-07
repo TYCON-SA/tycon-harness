@@ -1303,11 +1303,14 @@ if ((Integ-Prendida 'engram') -and (Test-Path $sqliteEnsure) -and -not $Check) {
 # ============================================================
 # Requisitos de BMAD 7: `uv` y un Python 3.11 o más. Si faltan, los instala sin pedir administrador cuando puede
 # (winget para uv, `uv python install` para Python); si no, avisa con el paso exacto y la instalación sigue. Silencioso
-# si ya están. Opt-outs: TYCON_NO_UV_CHECK=1 - TYCON_UV_AUTO_INSTALL=0.
+# si ya están. Sólo hace algo corrido a mano en una consola: en cada arranque y en las pruebas sale callado (lo de la
+# instalación lo hace `harness.js install`). Opt-outs: TYCON_NO_UV_CHECK=1 - TYCON_UV_AUTO_INSTALL=0.
 # ============================================================
 $uvEnsure = Join-Path (Join-Path $PSScriptRoot 'setup') 'ensure-uv-python.js'
 if ((Test-Path $uvEnsure) -and -not $Check -and (Get-Command node -ErrorAction SilentlyContinue)) {   # instala: con -Check no
-  try { & node $uvEnsure } catch { }
+  # con 'Stop', Windows PowerShell 5.1 vuelve error lo que el hijo escribe por stderr, y ahí va el aviso: 'Continue'
+  $eapU = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { & node $uvEnsure } catch { } finally { $ErrorActionPreference = $eapU }
 }
 
 # ============================================================
