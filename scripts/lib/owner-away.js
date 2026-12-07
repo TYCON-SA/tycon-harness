@@ -76,6 +76,8 @@ function set(o = {}) {
   fs.writeFileSync(tmp, `${JSON.stringify(mark, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(tmp, archivo(estado));
   anotar(estado, { accion: 'set', quien: mark.quien, frase: mark.frase }, ahora);
+  // las otras máquinas del dueño se enteran de que se fue: el «me voy» que la puso ya viajó como presencia
+  try { require('./owner-presence.js').avisar({ estado, ahora, forzar: true }); } catch (_) { /* la otra máquina mide sola */ }
   return { codigo: 0, mark };
 }
 
@@ -139,13 +141,20 @@ function get(o = {}) {
   return r.problem ? { mark: null, problem: `la marca ya no vale (${motivo}) y no la pude borrar: ${r.problem}` } : { mark: null };
 }
 
-/** Anota la hora de un mensaje tipeado por la persona en la sesión `sesion`. Lo llama el gancho de cada mensaje. */
+/**
+ * Anota la hora de un mensaje tipeado por la persona en la sesión `sesion`, o de un cuadro que contestó. Lo llaman el
+ * gancho de cada mensaje (con `prompt` y `transcript`) y el del cuadro (sin `prompt`). Del mensaje se guarda la huella de
+ * su texto (nunca el texto) y su conversación: la hora viaja a las otras máquinas sólo si la conversación confirma que lo
+ * tipeó la persona (owner-presence.js).
+ */
 function noteTyped(o = {}) {
   const estado = estadoDe(o);
   const ahora = o.ahora == null ? Date.now() : o.ahora;
   fs.mkdirSync(estado, { recursive: true });
   const tmp = `${path.join(estado, TYPED_FILE)}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ at: new Date(ahora).toISOString(), sesion: String(o.sesion || '').slice(0, 80) })}\n`, { mode: 0o600 });
+  const mensaje = o.prompt === undefined ? { origen: 'cuadro' }
+    : { origen: 'mensaje', huella: require('crypto').createHash('sha256').update(String(o.prompt).trim()).digest('hex'), ...(o.transcript ? { transcript: String(o.transcript) } : {}) };
+  fs.writeFileSync(tmp, `${JSON.stringify({ at: new Date(ahora).toISOString(), sesion: String(o.sesion || '').slice(0, 80), ...mensaje })}\n`, { mode: 0o600 });
   fs.renameSync(tmp, path.join(estado, TYPED_FILE));
   // la hora viaja al sitio, de fondo, para las otras máquinas del dueño; sin clave aprobada no sale nada
   try { require('./owner-presence.js').avisar({ estado, ahora }); } catch (_) { /* sin aviso: la otra máquina mide sola */ }
@@ -234,7 +243,7 @@ function minutosDeLaPolitica() {
   } catch (_) { return undefined; }
 }
 
-module.exports = { ARCHIVO, TYPED_FILE, VENCE_MS, VIAS_DEL_DUENO, set, clear, get, noteTyped, status, minutosDeLaPolitica };
+module.exports = { ARCHIVO, TYPED_FILE, VENCE_MS, VIAS_DEL_DUENO, set, clear, get, noteTyped, status, minutosDeLaPolitica, ultimaFirmaDelDueno };
 
 if (require.main === module) {
   const [accion, ...resto] = process.argv.slice(2);

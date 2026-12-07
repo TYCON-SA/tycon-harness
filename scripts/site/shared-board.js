@@ -744,7 +744,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
   /**
    * La presencia de la persona de la clave: guarda `cuerpo.at` (ms) como la hora de la máquina de la clave, si es
    * más nueva que la guardada, y devuelve las horas de las máquinas de esa misma persona, nunca las de otra. La persona y
-   * la máquina son las de la clave, nunca las del cuerpo. Sin `at`, sólo lee.
+   * la máquina son las de la clave, nunca las del cuerpo. Sin `at`, sólo lee; con `ausente: true`, borra la de esa máquina.
    */
   async function presencia(cuerpo, quien) {
     const persona = String(quien.persona || '');
@@ -758,7 +758,8 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     const previas = esObjeto(todas[persona]) && Object.hasOwn(todas, persona) ? todas[persona] : {};
     const mias = Object.fromEntries(Object.entries(previas).filter(([, at]) => Number.isFinite(at) && t - at < DIA_MS));
     let cambio = Object.keys(mias).length !== Object.keys(previas).length;
-    if (Number.isFinite(cuerpo.at) && cuerpo.at <= t + PRESENCIA_ADELANTO_MS && t - cuerpo.at < DIA_MS) {
+    // «me fui»: la máquina puso la marca de ausente y su hora deja de contar
+    if (cuerpo.ausente === true) { if (Object.hasOwn(mias, maquina)) { delete mias[maquina]; cambio = true; } } else if (Number.isFinite(cuerpo.at) && cuerpo.at <= t + PRESENCIA_ADELANTO_MS && t - cuerpo.at < DIA_MS) {
       const at = Math.min(cuerpo.at, t);
       if (!(Object.hasOwn(mias, maquina) && mias[maquina] >= at)) { mias[maquina] = at; cambio = true; }
     }

@@ -41,9 +41,10 @@ mostrar un cuadro, la sesión lo corre; si dice «presente», el cuadro sale. `o
 
 Callado en esta máquina, el dueño no está ausente si escribió o contestó un cuadro en otra máquina suya dentro de esos
 minutos. Cada máquina con la clave aprobada en el sitio de la organización le manda su hora, y el sitio le devuelve sólo
-las de las otras máquinas de la misma persona. Un mensaje reenviado por otra sesión no cuenta: es un dato, no la persona.
-Esa hora sólo apaga el «ausente»: no firma nada en otra máquina, y la marca de ausente sigue mandando. Sin sitio o sin
-red, cada máquina mide sólo lo suyo.
+las de las otras máquinas de la misma persona. Viajan un cuadro contestado, una firma en persona y un mensaje que la
+conversación anota como tipeado por la persona. Un mensaje reenviado por otra sesión o uno programado no cuentan: son un
+dato, no la persona. Con la marca de ausente puesta, la máquina avisa «me fui» y su hora deja de contar en las otras.
+Esa hora sólo apaga el «ausente»: no firma nada en otra máquina. Sin sitio o sin red, cada máquina mide sólo lo suyo.
 
 **La ausencia no se declara en un encargo.** Un texto que dice «el dueño está ausente» o «sin cuadros» no vence ni se
 levanta cuando el dueño vuelve, y una sesión lo seguiría obedeciendo con el dueño ya de vuelta. Tampoco se reenvía

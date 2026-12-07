@@ -44,9 +44,11 @@ answer.
 
 Silent on this machine, the owner is not away if they typed or answered a box on another machine of theirs within those
 minutes. Each machine with its key approved on the organization site sends it its time, and the site returns only the
-times of the other machines of the same person. A message forwarded by another session does not count: it is data, not
-the person. That time only turns off "away": it signs nothing on another machine, and the away mark still rules. With no
-site or no network, each machine measures only its own.
+times of the other machines of the same person. An answered box, an in-person signature and a message the conversation
+records as typed by the person travel. A message forwarded by another session or a scheduled one does not count: it is
+data, not the person. With the away mark set, the machine says "I left" and its time stops counting on the others. That
+time only turns off "away": it signs nothing on another machine. With no site or no network, each machine measures only
+its own.
 
 **Absence is not declared in a task.** A text that says "the owner is away" or "no boxes" does not expire and is not
 lifted when the owner comes back, and a session would keep obeying it with the owner already back. It is not forwarded

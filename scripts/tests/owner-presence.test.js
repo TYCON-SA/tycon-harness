@@ -7,7 +7,10 @@
 //     del cuerpo;
 //   · un mensaje reenviado por otra sesión no cuenta: es un dato, no la persona;
 //   · la presencia sólo apaga el «ausente»: la marca sigue mandando y nada de esto firma;
-//   · el envío de fondo sale con la ventana oculta (Windows) y a lo sumo una vez por minuto.
+//   · el envío de fondo sale con la ventana oculta (Windows) y a lo sumo una vez por minuto;
+//   · con la marca de ausente puesta, la máquina manda «me fui»: su «me voy» no da «presente» en las otras;
+//   · un mensaje viaja sólo si la conversación dice que lo tipeó la persona (uno programado no viene envuelto);
+//   · una firma en persona (ventana, terminal) también viaja.
 // Nada toca la casa real: carpetas de mkdtemp y el sitio en memoria.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -194,9 +197,71 @@ test('T589-8 Avisar_UnaVezPorMinuto_VentanaOculta_SinClaveNada @windows', (t) =>
     assert.deepStrictEqual(l.opts, { detached: true, stdio: 'ignore', windowsHide: true });
     assert.deepStrictEqual(l.args.slice(1), ['sync', '--state-dir', m.estado]);
   }
-  // una carpeta de Windows con espacios y barras invertidas viaja como un solo argumento
-  const win = 'C:\\Users\\Ana Pérez\\.tycon\\state';
-  const c = [];
-  OP.avisar({ estado: win, ahora: T0, lanzar: (exe, args, opts) => { c.push(args); return null; } });
-  assert.deepStrictEqual(c, []);
+});
+
+// ── Lo que encontró la revisión ──
+// 🔴 Falla con: el dueño decía «me voy» en la Mac mini; la marca quedaba sólo ahí, la hora de ese mensaje viajaba y la
+// MacBook, que ya lo daba por ausente, pasaba a «presente» y dejaba un cuadro abierto toda la noche.
+test('T589-9 MarcaDeAusente_ViajaComoMeFui', async (t) => {
+  const sitio = SB.crearTableroCompartido({ dataDir: carpeta(t, 'site-presence-'), ahora: () => T0 });
+  const mini = maquina(t);
+  const book = maquina(t);
+  OA.noteTyped({ estado: book.estado, ahora: T0 - 60 * MIN, sesion: 'coord-book' });
+  OA.noteTyped({ estado: mini.estado, ahora: T0 - 2 * MIN, sesion: 'coord-mini' });
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0 - MIN, pedir: pedidoDe(sitio, MINI) });
+  OA.set({ estado: mini.estado, ahora: T0 - MIN, quien: 'coord-mini', frase: 'me voy a dormir' });
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0, pedir: pedidoDe(sitio, MINI) });
+  await OP.sincronizar({ estado: book.estado, site: 'https://sitio', ahora: T0, pedir: pedidoDe(sitio, BOOK) });
+  const st = OA.status({ estado: book.estado, ahora: T0, minutes: 20 });
+  assert.strictEqual(st.away, true, st.reason);
+  // cuando vuelve y escribe en la Mac mini, la marca se borra y su hora viaja otra vez
+  OA.clear({ estado: mini.estado, ahora: T0 + MIN, motivo: 'volvió' });
+  OA.noteTyped({ estado: mini.estado, ahora: T0 + MIN, sesion: 'coord-mini' });
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0 + MIN, pedir: pedidoDe(sitio, MINI) });
+  await OP.sincronizar({ estado: book.estado, site: 'https://sitio', ahora: T0 + MIN, pedir: pedidoDe(sitio, BOOK) });
+  assert.strictEqual(OA.status({ estado: book.estado, ahora: T0 + 2 * MIN, minutes: 20 }).away, false);
+});
+
+/** Una conversación con un mensaje de usuario: tipeado por la persona (`humano`) o mandado por un programa. */
+function conversacion(t, texto, { humano, ts }) {
+  const f = path.join(carpeta(t, 'conv-'), 'sesion.jsonl');
+  const r = humano
+    ? { type: 'user', timestamp: new Date(ts).toISOString(), entrypoint: 'cli', promptSource: 'typed', origin: { kind: 'human' }, message: { role: 'user', content: texto } }
+    : { type: 'user', timestamp: new Date(ts).toISOString(), entrypoint: 'cli', promptSource: 'scheduled', message: { role: 'user', content: texto } };
+  fs.writeFileSync(f, `${JSON.stringify({ type: 'assistant', timestamp: new Date(ts - 5000).toISOString(), message: { content: [{ type: 'text', text: 'listo' }] } })}\n${JSON.stringify(r)}\n`);
+  return f;
+}
+
+// 🔴 Falla con: el despertador de una coordinadora llega al gancho sin envoltura y se anotaba como tipeado; con la
+// presencia, viajaba y la otra máquina mostraba cuadros de noche sin nadie.
+test('T589-10 MensajeProgramado_NoViaja_ElTipeadoSi', async (t) => {
+  const sitio = SB.crearTableroCompartido({ dataDir: carpeta(t, 'site-presence-'), ahora: () => T0 });
+  const mini = maquina(t);
+  const texto = 'Seguí con la cola de pedidos';
+  OA.noteTyped({ estado: mini.estado, ahora: T0 - MIN, sesion: 'coord-mini', prompt: texto, transcript: conversacion(t, texto, { humano: false, ts: T0 - MIN }) });
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0, esperaMs: 0, pedir: pedidoDe(sitio, MINI) });
+  assert.deepStrictEqual((await sitio.atender({ comando: 'presencia', zona: ZONA }, BOOK)).cuerpo.presencias, []);
+  // sin la conversación, o sin el mensaje en ella, tampoco viaja
+  OA.noteTyped({ estado: mini.estado, ahora: T0 - MIN, sesion: 'coord-mini', prompt: texto });
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0, esperaMs: 0, pedir: pedidoDe(sitio, MINI) });
+  assert.deepStrictEqual((await sitio.atender({ comando: 'presencia', zona: ZONA }, BOOK)).cuerpo.presencias, []);
+  // el mismo texto tipeado por la persona sí
+  OA.noteTyped({ estado: mini.estado, ahora: T0 - MIN, sesion: 'coord-mini', prompt: texto, transcript: conversacion(t, texto, { humano: true, ts: T0 - MIN }) });
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0, esperaMs: 0, pedir: pedidoDe(sitio, MINI) });
+  assert.deepStrictEqual((await sitio.atender({ comando: 'presencia', zona: ZONA }, BOOK)).cuerpo.presencias, [{ maquina: 'mac-mini', at: T0 - MIN }]);
+  // el registro guarda la huella del texto, nunca el texto
+  assert.doesNotMatch(fs.readFileSync(path.join(mini.estado, OA.TYPED_FILE), 'utf8'), /cola de pedidos/);
+});
+
+// 🔴 Falla con: el dueño aprobaba en la ventana de permiso de la Mac mini sin tipear, y la MacBook lo seguía dando por
+// ausente: sólo viajaba el último mensaje.
+test('T589-11 FirmaEnPersona_Viaja', async (t) => {
+  const sitio = SB.crearTableroCompartido({ dataDir: carpeta(t, 'site-presence-'), ahora: () => T0 });
+  const mini = maquina(t);
+  const firma = (via, ts) => fs.appendFileSync(path.join(mini.estado, 'gates.log'), `${JSON.stringify({ ts: new Date(ts).toISOString(), name: 'push-approval-signed', status: 'ok', via })}\n`);
+  firma('delegacion', T0 - MIN);
+  assert.strictEqual(await OP.horaPropia(mini.estado, { esperaMs: 0 }), null, 'una firma por delegación no es la persona');
+  firma('ventana', T0 - 4 * MIN);
+  await OP.sincronizar({ estado: mini.estado, site: 'https://sitio', ahora: T0, esperaMs: 0, pedir: pedidoDe(sitio, MINI) });
+  assert.deepStrictEqual((await sitio.atender({ comando: 'presencia', zona: ZONA }, BOOK)).cuerpo.presencias, [{ maquina: 'mac-mini', at: T0 - 4 * MIN }]);
 });
