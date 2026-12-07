@@ -445,7 +445,9 @@ test('T20 BmadVariant_InPilotWithoutUv_LaunchesTheInstallInTheBackground', () =>
   const b = arbol({ pilot: PILOTO });
   const marca = path.join(b.estado, 'lanzado.json');
   fs.mkdirSync(path.join(b.tree, 'scripts', 'setup'), { recursive: true });
-  fs.writeFileSync(path.join(b.tree, 'scripts', 'setup', 'ensure-uv-python.js'), `module.exports = { lanzarDeFondo: (o) => { require('fs').writeFileSync(${JSON.stringify(marca)}, JSON.stringify(o.falta)); return true; } };\n`);
+  // el guion de juguete es código fijo; la ruta de la marca va como dato, en un JSON al lado que el guion lee
+  fs.writeFileSync(path.join(b.tree, 'scripts', 'setup', 'marca-t20.json'), JSON.stringify(marca));
+  fs.writeFileSync(path.join(b.tree, 'scripts', 'setup', 'ensure-uv-python.js'), "module.exports = { lanzarDeFondo: (o) => { require('fs').writeFileSync(require('./marca-t20.json'), JSON.stringify(o.falta)); return true; } };\n");
   const sinLanzador = { uv: sinUv, launch: undefined, home: '/casa/de/ana' };
   aplicar(b, { ...sinLanzador, live: false });
   assert.ok(!fs.existsSync(marca), 'una versión recién bajada (o install --version) no lanza');
