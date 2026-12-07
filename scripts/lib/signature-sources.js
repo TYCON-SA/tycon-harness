@@ -444,7 +444,8 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
     const solo = soloExplica(cabecera);
     let tapado = false;
     for (const k of declara) {
-      if (solo && cerrados.has(k)) { tapado = true; continue; }
+      // una versión igual a una que ya se muestra no se esconde: no cuenta como reemplazo (ni cambia la huella)
+      if (solo && cerrados.has(k)) { if (delCommit[k].some((v) => !valores[k].includes(v))) tapado = true; continue; }
       for (const v of delCommit[k]) if (!valores[k].includes(v)) valores[k].push(v);
     }
     if (tapado) reemplazadas++;

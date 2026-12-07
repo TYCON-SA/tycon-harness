@@ -2177,6 +2177,16 @@ test('SignatureQuestion_ControlChange_CorrectedExplanation_OnlyTheNewest', (t) =
   assert.match(q.pregunta, /reemplaza 1 explicación\(es\)/, 'el dueño sabe que hay una explicación de antes que no ve');
 });
 
+// 🔴 Falla con: «reemplaza 1 explicación(es)» cuando la sesión repite la misma explicación al volver a pedir la firma:
+//    no se esconde nada, y el conteo cambiaría la huella del click ya dado.
+test('SignatureQuestion_ControlChange_RepeatedExplanation_NotCountedAsReplaced', (t) => {
+  const igual = explica('chore: qué firma el dueño en este pedido', 'el cuadro muestra la ruta del diff.', 'el dueño no lo encontraba.', 'bajo.');
+  const q = conCommits(t, [{ archivo: true, mensaje: 'fix: la ruta del diff' }, { mensaje: igual }, { mensaje: igual }]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /muestra la ruta del diff/);
+  assert.ok(!/reemplaza \d+ explicación/.test(q.pregunta), q.pregunta);
+});
+
 // 🔴 Falla con: lo que explica un commit con código (su propio control, con «Riesgo: ALTO») borrado del cuadro porque
 //    un commit que sólo explica, más nuevo, declara los mismos renglones para otro control.
 test('SignatureQuestion_ControlChange_ExplanationOnlyCommit_KeepsCodeCommitRisk', (t) => {
