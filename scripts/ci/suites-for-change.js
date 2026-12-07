@@ -638,6 +638,9 @@ function main(argv) {
   const direct = argv.includes('--direct');
   // quién corre lo salteado, para el motivo de cada SKIP: la noche, o la cola de merge con `--net-queue`
   const quienCorre = argv.includes('--net-queue') ? 'la corre la cola de merge antes de main' : 'la corre el banco nocturno';
+  // las de un grupo (las del instalador) que el cambio no toca tampoco corren en la cola (public-ci.sh las saltea ahí con
+  // --groups-alone): ésas las sigue corriendo el banco nocturno
+  const quienDelGrupo = (name) => (heavy.grouped.has(name) ? 'la corre el banco nocturno' : quienCorre);
   const criterion = listed.known ? listed.files.map((f) => f.replace(/\\/g, '/')).filter((f) => GROUP_CRITERION.includes(f)) : [];
   const wantsGroups = argv.includes('--groups-alone') || direct;
   const groupsAlone = wantsGroups && listed.known && !criterion.length;
@@ -800,12 +803,12 @@ function main(argv) {
         // con --direct la red es por suite: la que la noche no midió corre, también la que se elige sólo por sus patrones
         else if (depsSel && depsSel.direct && !depsSel.measured.has(name)) { /* sin red: corre */ }
         else if (mode === false) {
-          lines.push(`SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}): ${quienCorre}`);
+          lines.push(`SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}): ${quienDelGrupo(name)}`);
           continue;
         } else if (depsSkip(s, files.filter((f) => !heavy.ignore.some((re) => re.test(f))), !depsSel.direct && mode === 'graph' && graphStillReviewed(s, name))) {
           lines.push(depsSel.direct
-            ? `SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}) y su código no nombra nada de lo que tocó: ${quienCorre}`
-            : `SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}) ni nada de lo que usa su código (scripts/ci/suite-deps.js): ${quienCorre}`);
+            ? `SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}) y su código no nombra nada de lo que tocó: ${quienDelGrupo(name)}`
+            : `SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}) ni nada de lo que usa su código (scripts/ci/suite-deps.js): ${quienDelGrupo(name)}`);
           continue;
         }
       }

@@ -148,6 +148,7 @@ if (salteadas.length) {
   portables = portables.filter((e) => !SKIP.includes(e.ruta));
   const quien = process.env.TYCON_PORTABLE_EMPTY_OK === '1' ? 'la cola de merge' : 'el banco nocturno';
   console.log(`suites-portables: salteo ${salteadas.length} que el cambio no toca (las corre ${quien}): ${salteadas.join(', ')}`);
+  if (!portables.length) { console.log('❌ suites-portables: salteadas todas, no queda ninguna portable: cero no es verde'); process.exit(1); }
 }
 // una parte de las portables (TYCON_PORTABLE_SHARD=<i>/<n>, ver la cabecera): el reparto de scripts/ci/suites-shard.js
 const SHARD = process.env.TYCON_PORTABLE_SHARD || '';
@@ -199,7 +200,11 @@ let V8 = null;
 const coberturaAcumulada = new Map();
 const coberturaFuentes = new Map();
 const coberturaCuenta = { procesos: 0, ilegibles: 0, ms: 0, sinMedir: 0 };
-if (COBERTURA) {
+// en un pedido que corre sólo las suites de lo que toca (TYCON_PORTABLE_EMPTY_OK=1 con algo salteado) no se mide: una
+// cobertura de una parte de las suites se compararía con la de main, entera, y se leería como una caída que no es
+if (COBERTURA && process.env.TYCON_PORTABLE_EMPTY_OK === '1' && salteadas.length) {
+  console.log('suites-portables: no mido la cobertura: en este pedido corren sólo las suites de lo que toca, y una medición parcial se leería como una caída');
+} else if (COBERTURA) {
   try { V8 = require(path.join(RAIZ, 'scripts', 'ci', 'v8-coverage.js')); } catch (e) { console.log(`⚠️  suites-portables: no pude cargar el lector de la cobertura (${e.message}): no la mido`); }
 }
 function medirCobertura(dir) {

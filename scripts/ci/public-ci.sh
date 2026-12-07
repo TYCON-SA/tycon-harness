@@ -553,10 +553,11 @@ installer_skips() {
 # selector dice que corre todo. Deja en PORTABLE_SKIP las rutas a saltear y PORTABLE_EMPTY_OK=1 (una parte a la que no
 # le queda ninguna es verde: no le toca nada de este pedido). Si algo no se puede calcular, no saltea ninguna, y lo dice.
 pr_skips() {
-  local why="" changed="${WORK}/pr-changed.txt" code="${WORK}/pr-changed-code.txt" plan="${WORK}/pr-plan.txt" n_skip
+  local why="" changed="${WORK}/pr-changed.txt" code="${WORK}/pr-changed-code.txt" plan="${WORK}/pr-plan.txt" n_skip runner=""
   PORTABLE_SKIP=""; PORTABLE_EMPTY_OK=""
   if ! range_ends > "${WORK}/pr-range.txt" 2>&1; then why="$(cat "${WORK}/pr-range.txt")"
-  elif ! git -C "${ROOT}" diff --name-only "${RANGE_BASE}...${RANGE_TIP}" > "${changed}" 2> "${WORK}/pr-diff.err"; then why="git diff no pudo listar el cambio: $(head -n 1 "${WORK}/pr-diff.err")"
+  # los dos nombres de un renombrado (una suite que cargaba el viejo tiene que correr) y las rutas tal cual, sin comillas
+  elif ! git -c core.quotePath=false -C "${ROOT}" diff --name-only --no-renames "${RANGE_BASE}...${RANGE_TIP}" > "${changed}" 2> "${WORK}/pr-diff.err"; then why="git diff no pudo listar el cambio: $(head -n 1 "${WORK}/pr-diff.err")"
   elif [ ! -s "${changed}" ]; then why="el rango no trae ningún archivo"
   elif [ ! -f "${ROOT}/scripts/ci/suites-for-change.js" ] || [ ! -f "${ROOT}/scripts/ci/heavy-suites.json" ]; then why="falta scripts/ci/suites-for-change.js o scripts/ci/heavy-suites.json"
   elif [ -z "${SKILLS_REPO}" ]; then why="no encuentro las skills"
@@ -570,35 +571,49 @@ pr_skips() {
   elif ! PORTABLE_SKIP="$(node -e '
       const fs = require("fs");
       const path = require("path");
-      const [plan, suites] = process.argv.slice(1);
+      const [plan, suites, scriptsDir, skillsDir] = process.argv.slice(1);
       const s = JSON.parse(fs.readFileSync(suites, "utf8"));
       const portables = [...(s.diarias || []), ...(s.semanales || [])].filter((e) => e && typeof e.ruta === "string" && Array.isArray(e.requiere) && e.requiere.length === 0);
-      const names = fs.readFileSync(plan, "utf8").split("\n").filter((l) => l.startsWith("SKIP\t")).map((l) => l.split("\t")[1]);
-      // un nombre que es de más de una portable no se saltea: no se sabe de cuál habla
+      const lines = fs.readFileSync(plan, "utf8").split("\n");
+      const names = lines.filter((l) => l.startsWith("SKIP\t")).map((l) => l.split("\t")[1]);
+      // lo que el selector corre no se saltea nunca, aunque otra suite con el mismo nombre se saltee
+      const runs = new Set(lines.filter((l) => l.startsWith("RUN\t")).map((l) => path.resolve(l.slice(4))));
+      const abs = (e) => path.resolve(e.raiz === "agent-skills" ? skillsDir : scriptsDir, e.ruta);
       const out = [];
       for (const n of new Set(names)) {
         const of = portables.filter((e) => path.posix.basename(e.ruta) === n);
-        if (of.length === 1) out.push(of[0].ruta);
+        // un nombre que es de más de una portable no se saltea: no se sabe de cuál habla
+        if (of.length === 1 && !runs.has(abs(of[0]))) out.push(of[0].ruta);
       }
-      console.log(out.join(","));' "${plan}" "${ROOT}/scripts/tests/suites.json" 2> "${WORK}/pr-skip.err")"; then
+      // saltear todas sería un verde sin haber corrido nada: no saltea ninguna
+      if (out.length && out.length >= portables.length) { console.error("el selector saltearía todas las portables"); process.exit(3); }
+      console.log(out.join(","));' "${plan}" "${ROOT}/scripts/tests/suites.json" "${ROOT}/scripts" "${SKILLS_REPO}/skills" 2> "${WORK}/pr-skip.err")"; then
     why="no pude leer el plan: $(head -n 1 "${WORK}/pr-skip.err")"; PORTABLE_SKIP=""
+  fi
+  # lo que corre las portables en la CI pública (el corredor, el reparto, la cobertura, este guion): tocarlo corre todas
+  if [ -z "${why}" ]; then
+    runner="$(grep -xE 'scripts/tests/portable-suites\.test\.sh|scripts/ci/(public-ci\.sh|suites-shard\.js|suites-weights\.json|v8-coverage\.js)|skills/tycon-pipeline/scripts/lib/suite-times\.js' "${changed}" | head -n 3 | tr '\n' ' ')"
+    [ -z "${runner}" ] || PORTABLE_SKIP=""
   fi
   if [ -n "${why}" ]; then
     PORTABLE_SKIP=""
-    echo "public-ci: no sé qué portables toca el pedido (${why}): corren todas"
-    pr_summary "No sé qué suites toca el pedido (${why}): corren todas."
+    echo "public-ci: no sé qué portables toca el pedido ($(printf '%s' "${why}" | ci_neutral)): corren todas"
+    pr_summary "No sé qué suites toca el pedido: corren todas."
     return 0
   fi
   PORTABLE_EMPTY_OK=1
   # por qué eligió así: lo que dice el selector (corre todo porque…, la red es la cola…)
   grep -E '^ℹ️ ' "${WORK}/pr-plan.err" 2>/dev/null | ci_neutral | sed 's/^/     /'
   n_skip="$(printf '%s' "${PORTABLE_SKIP}" | tr ',' '\n' | grep -c .)"
-  if [ "${n_skip}" -eq 0 ]; then
+  if [ -n "${runner}" ]; then
+    echo "public-ci: el pedido toca cómo corren las portables (${runner% }): corren todas"
+    pr_summary "El pedido toca cómo corren las suites: corren todas."
+  elif [ "${n_skip}" -eq 0 ]; then
     echo "public-ci: el pedido toca lo que usan todas las portables (o cómo se eligen): corren todas"
     pr_summary "El pedido toca lo que usan todas las suites, o cómo se eligen: corren todas."
   else
-    echo "public-ci: en un pedido corren sólo las portables de lo que toca: ${n_skip} quedan para la cola de merge, que corre todas antes de main"
-    pr_summary "Corren sólo las suites de lo que toca el pedido. ${n_skip} no corren acá porque el cambio no toca lo que usa su código; la cola de merge corre todas antes de main." "${PORTABLE_SKIP}"
+    echo "public-ci: en un pedido corren sólo las portables de lo que toca: ${n_skip} quedan para la cola de merge, que las corre antes de main (las del instalador que el cambio no toca, el banco nocturno, como siempre)"
+    pr_summary "Corren sólo las suites de lo que toca el pedido. ${n_skip} no corren acá porque el cambio no toca lo que usa su código: las corre la cola de merge antes de main (las del instalador que el cambio no toca, el banco nocturno, como siempre)." "${PORTABLE_SKIP}"
   fi
 }
 
@@ -612,7 +627,7 @@ pr_summary() {
     if [ -n "${2:-}" ]; then
       echo "<details><summary>Las que no corrieron</summary>"
       echo
-      printf '%s' "$2" | tr ',' '\n' | sed 's/^/- /'
+      printf '%s\n' "$2" | tr ',' '\n' | sed 's/^/- /'
       echo "</details>"
     fi
   } >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null || true

@@ -627,6 +627,7 @@
   {"nombre":"TYCON_PORTABLE_ONLY","por":"la pone el arnés para un proceso hijo (la prueba de las suites portables de la CI); no es una configuración de la persona"},
   {"nombre":"TYCON_PORTABLE_SHARD","por":"la pone el arnés para un proceso hijo (la prueba de las suites portables de la CI); no es una configuración de la persona"},
   {"nombre":"TYCON_PORTABLE_SKIP","por":"la pone el arnés para un proceso hijo (la prueba de las suites portables de la CI); no es una configuración de la persona"},
+  {"nombre":"TYCON_PORTABLE_EMPTY_OK","por":"la pone el arnés para un proceso hijo (la CI pública en un pedido, junto con TYCON_PORTABLE_SKIP); no es una configuración de la persona"},
   {"nombre":"TYCON_PROD_GUARD","por":"se nombra para decir que el freno de producción no tiene escape: no existe"},
   {"nombre":"TYCON_REAL_HOME_GUARD_ALLOW","por":"la pone el arnés para un proceso hijo (el proceso vigilado: la lee el vigilante de la casa real de las pruebas); no es una configuración de la persona"},
   {"nombre":"TYCON_REAL_HOME_GUARD_LOG","por":"la pone el arnés para un proceso hijo (el proceso vigilado: la lee el vigilante de la casa real de las pruebas); no es una configuración de la persona"},

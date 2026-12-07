@@ -702,7 +702,7 @@ is "T-625 (a) en un pedido que no toca lo que usan las portables, se saltean (la
   "tests/inst.test.sh tests/portable.test.js" "$(skip_of | tr ',' '\n' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 is "T-625 (a) …le dice a las portables que una parte vacía es verde" "1" "$(cat "${R}/.portable-empty-ok" 2>/dev/null)"
 is "T-625 (a) …y la parte sale 0" 0 "${RC}"
-has "T-625 (a) …y lo dice" "${R}.out" "public-ci: en un pedido corren sólo las portables de lo que toca: 2 quedan para la cola de merge, que corre todas antes de main"
+has "T-625 (a) …y lo dice" "${R}.out" "public-ci: en un pedido corren sólo las portables de lo que toca: 2 quedan para la cola de merge, que las corre antes de main (las del instalador que el cambio no toca, el banco nocturno, como siempre)"
 has "T-625 (a) …también en el resumen de la ejecución" "${R}.summary" "### suites-1-of-1: qué corrió en este pedido"
 has "T-625 (a) …con las que no corrieron" "${R}.summary" "- tests/portable.test.js"
 pr_variant pr-self scripts/tests/portable.test.js; pr_run pull_request suites-1-of-1 --range 'HEAD~1...HEAD'
@@ -718,6 +718,14 @@ is "T-625 (a) en un pedido sin --range no se saltea ninguna" "" "$(skip_of)"
 pr_variant pr-selector scripts/ci/suites-for-change.js; pr_run pull_request suites-1-of-1 --range 'HEAD~1...HEAD'
 is "T-625 (a) un pedido que toca cómo se eligen las suites corre todas" "" "$(skip_of)"
 has "T-625 (a) …y lo dice" "${R}.out" "public-ci: el pedido toca lo que usan todas las portables (o cómo se eligen): corren todas"
+pr_variant pr-runner scripts/ci/suites-shard.js; pr_run pull_request suites-1-of-1 --range 'HEAD~1...HEAD'
+is "T-625 (a) un pedido que toca cómo corren las portables corre todas" "" "$(skip_of)"
+has "T-625 (a) …y lo dice" "${R}.out" "public-ci: el pedido toca cómo corren las portables (scripts/ci/suites-shard.js): corren todas"
+# un renombrado lista los dos nombres: la suite que cargaba el viejo corre
+pr_variant pr-rename guides/x.md; ( cd "${R}" && lab_git mv scripts/lib/thing.js scripts/lib/thing2.js ) > /dev/null 2>&1; commit_all "el renombrado"
+pr_run pull_request suites-1-of-1 --range 'HEAD~1...HEAD'
+is "T-625 (a) un pedido que renombra un archivo corre la suite que nombraba el nombre viejo" \
+  "tests/inst.test.sh tests/portable.test.js" "$(skip_of | tr ',' '\n' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 pr_variant pr-badrange scripts/lib/thing.js; pr_run pull_request suites-1-of-1 --range 'no-existe...HEAD'
 is "T-625 (a) con un rango que no resuelve no se saltea ninguna" "" "$(skip_of)"
 has "T-625 (a) …y lo dice" "${R}.out" "public-ci: no sé qué portables toca el pedido"
@@ -787,7 +795,7 @@ done
 run_ps() {
   rm -f "${PS}/.ran"
   ( cd "${PS}" && env PATH="${PS_BIN}:${T}/fakebin" TYCON_PORTABLE_SHARD="$1" TYCON_PORTABLE_SKIP="${PS_SKIP:-}" TYCON_PORTABLE_EMPTY_OK="${PS_EMPTY_OK:-}" \
-      TYCON_PORTABLE_PARALLEL=1 bash scripts/tests/portable-suites.test.sh < /dev/null ) > "${PS}.out" 2>&1; RC=$?
+      TYCON_COVERAGE_OUT="${PS_COV:-}" TYCON_PORTABLE_PARALLEL=1 bash scripts/tests/portable-suites.test.sh < /dev/null ) > "${PS}.out" 2>&1; RC=$?
   cp "${PS}/.ran" "${PS}.ran" 2>/dev/null || : > "${PS}.ran"
 }
 ALL_RAN=""; EMPTY_PART=""; PART_RC=""
@@ -842,6 +850,12 @@ else no "T-625 (b) sin TYCON_PORTABLE_EMPTY_OK esperaba exit 1 «no le tocó nin
 PS_EMPTY_OK=1 run_ps "8/8"
 if [ "${RC}" -eq 1 ] && grep -qF "no le tocó ninguna portable" "${PS}.out"; then ok "T-625 (b) con la variable pero sin ninguna salteada, una parte vacía sigue siendo rojo"
 else no "T-625 (b) con TYCON_PORTABLE_EMPTY_OK=1 y sin salteo esperaba exit 1 «no le tocó ninguna», y dio exit ${RC}: $(tail -n 2 "${PS}.out" | tr '\n' ' ')"; fi
+PS_SKIP="${PS_SKIP625},tests/mid.test.sh" PS_EMPTY_OK=1 run_ps ""
+if [ "${RC}" -eq 1 ] && grep -qF "salteadas todas, no queda ninguna portable: cero no es verde" "${PS}.out" && [ ! -s "${PS}.ran" ]; then ok "T-625 (b) saltear todas es rojo, también en un pedido"
+else no "T-625 (b) con todas salteadas esperaba exit 1 «salteadas todas», y dio exit ${RC}: $(tail -n 2 "${PS}.out" | tr '\n' ' ')"; fi
+PS_SKIP="${PS_SKIP625}" PS_EMPTY_OK=1 PS_COV="${T}/cov-pedido.lcov" run_ps "1/2"
+has "T-625 (b) en un pedido con salteo no mide la cobertura (una parcial se leería como una caída)" "${PS}.out" "suites-portables: no mido la cobertura: en este pedido corren sólo las suites de lo que toca"
+is "T-625 (b) …y no deja archivo de cobertura" "no" "$([ -e "${T}/cov-pedido.lcov" ] && echo si || echo no)"
 
 # el entorno de git de quien llama: toda la suite corre con GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE y GIT_COMMON_DIR
 # apuntando al repo de afuera (ver la cabecera). El guion mira siempre el repo de --root, y el de afuera queda como estaba.
