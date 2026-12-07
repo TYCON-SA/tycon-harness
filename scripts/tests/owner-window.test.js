@@ -3321,6 +3321,11 @@ test('Aprobacion_SesionDeFondoDesdeElBinarioDeVersion @fix-T-607', (t) => {
     'binario con la línea claude': sesion(VERSION, 'claude --session-id 0b6c --bg'),
     // la de Halcon: la sesión de reserva de siempre
     'claude bg-spare': sesion('claude bg-spare', 'claude bg-spare --bg-spare /tmp/x.claim.sock'),
+    // el daemon y la terminal virtual también corriendo desde el binario de la versión
+    'todo desde el binario': [...BASE,
+      { pid: 50, ppid: 1, inicio: INICIO, ejecutable: VERSION, comando: `${VERSION} daemon run --origin transient` },
+      { pid: 60, ppid: 50, inicio: INICIO, ejecutable: VERSION, comando: `${VERSION} --bg-pty-host /tmp/x.pty.sock 200 50 -- /u/claude` },
+      { pid: 100, ppid: 60, inicio: INICIO, ejecutable: VERSION, comando: `${VERSION} --session-id 0b6c --bg` }, ...debajo],
   };
   for (const [nombre, arbol] of Object.entries(formas)) {
     const casa = casaNueva(t);

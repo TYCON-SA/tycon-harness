@@ -209,7 +209,8 @@ function esHerramienta(p) {
 function primeraDeClaude(p) {
   const linea = String((p && p.comando) || '').trim();
   // el ejecutable sólo ayuda si es el de claude: uno renombrado (`claude bg-pty-host`) se lee por palabras
-  const exe = p && p.ejecutable && /^claude(\.exe)?$/i.test(String(p.ejecutable).split(/[\\/]/).pop()) ? String(p.ejecutable) : '';
+  const esClaude = (x) => /^claude(\.exe)?$/i.test(String(x).split(/[\\/]/).pop()) || BINARIO_DE_VERSION.test(String(x));
+  const exe = p && p.ejecutable && esClaude(p.ejecutable) ? String(p.ejecutable) : '';
   let programa;
   let resto;
   if (exe && linea.startsWith(`"${exe}"`)) { programa = exe; resto = linea.slice(exe.length + 2); } else if (exe && linea.startsWith(exe)) { programa = exe; resto = linea.slice(exe.length); } else {
@@ -218,7 +219,9 @@ function primeraDeClaude(p) {
     programa = m[1] !== undefined ? m[1] : m[2];
     resto = m[3];
   }
-  if (!/^claude(\.exe)?$/i.test(String(programa).split(/[\\/]/).pop())) return null;
+  // el binario de una versión (`…/claude/versions/2.1.337`) también es claude: el daemon o la terminal virtual pueden
+  // correr desde él
+  if (!esClaude(programa)) return null;
   return String(resto).trim().split(/\s+/)[0] || null;
 }
 
