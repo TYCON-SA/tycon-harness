@@ -470,8 +470,12 @@ function owMemoriaHijo(raiz, casaBase, vueltasPedidas) {
 test('OwnerWait_MilesDeVueltas_LaMemoriaNoCrece', () => {
   const { spawnSync } = require('child_process');
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'ow-memoria-'));
+  // la casa del arnés sale de la de prueba aunque la máquina la mude con TYCON_HOME; sin medir cobertura, que haría las
+  // vueltas mucho más lentas sin cambiar lo que se mide
+  const env = { ...process.env, HOME: path.join(casa, 'home'), USERPROFILE: path.join(casa, 'home'), TMPDIR: casa, TYCON_HOME: '' };
+  delete env.NODE_V8_COVERAGE;
   const r = spawnSync(process.execPath, ['-e', `(${owMemoriaHijo.toString()})(process.argv[1], process.argv[2], 2000)`, ROOT, casa], {
-    encoding: 'utf8', timeout: 120000, env: { ...process.env, HOME: path.join(casa, 'home'), USERPROFILE: path.join(casa, 'home'), TMPDIR: casa },
+    encoding: 'utf8', timeout: 120000, env,
   });
   assert.strictEqual(r.status, 0, r.stderr);
   const { heap, fin } = JSON.parse(r.stdout);
