@@ -6,8 +6,8 @@
  *     mismo comando sube). Reescribe una historia que otros ya bajaron: para subirlo hace falta un empuje forzado, y en
  *     una rama compartida rompe las copias de los demás. Se arregla con un commit nuevo. Sobre un commit que no salió de
  *     la máquina, pasa.
- *   · merge-sin-no-ff: `git merge`, `git pull <remoto> <rama>` o `git rebase` de otra rama sobre `main` o `master` sin
- *     `--no-ff` (o sin `merge.ff = false` en el repo). Sin el commit de merge la historia de main no dice qué entró
+ *   · merge-sin-no-ff: `git merge` o `git pull <remoto> <rama>` de otra rama sobre `main` o `master` sin `--no-ff` (o sin
+ *     `merge.ff = false` en el repo), y `git rebase` de otra rama sobre ellas (con o sin `--no-ff`). Sin el commit de merge la historia de main no dice qué entró
  *     junto. `git merge FETCH_HEAD` se juzga por lo que trajo el fetch (el del mismo comando, o lo anotado en
  *     FETCH_HEAD), y `git merge -` por la rama anterior. Traer la remota de la MISMA rama (`git merge origin/main`,
  *     `git pull` o `git rebase origin/main` sobre main, con cualquier remoto del repo), lo que main ya contiene,

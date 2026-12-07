@@ -154,11 +154,12 @@ Agente:  git merge dev -m "merge dev to main"    ← igual de inútil
 - La skill corre `git log origin/main..dev --oneline` primero y agrupa los cambios por story/scope.
 - Un pipeline que publica notas de versión extrae el **mensaje del merge commit**. Un `--no-edit` o un mensaje genérico deja a los clientes sin visibilidad de qué cambió.
 - Siempre `--no-ff` (merge commit explícito) — no fast-forward: así lo hace el paso del merge de la skill. Un `git merge`
-  de una rama de trabajo sobre `main` o `master` sin `--no-ff` lo frena el freno del commit
+  o un `git pull <remoto> <rama>` de otra rama sobre `main` o `master` sin `--no-ff`, y un `git rebase` de otra rama sobre
+  ellas (con o sin `--no-ff`: un rebase nunca deja un commit de merge), los frena el freno del commit
   (`skills/tycon-pipeline/scripts/lib/git-history-rules.js`, que llama `on-pre-commit.js`; prueba:
-  `git-history-rules.test.js`). También frena con `--ff-only`, con la remota de otra rama (`git merge origin/<rama>`) y
-  trayendo otra rama a main por `git pull <remoto> <rama>`. Traer la remota de la misma rama (`git merge origin/main`,
-  `git pull` sobre main) y un merge sobre otra rama pasan.
+  `git-history-rules.test.js`). También frena con `--ff-only` y con la remota de otra rama (`git merge origin/<rama>`).
+  Traer la remota de la misma rama (`git merge origin/main`, `git pull` sobre main), lo que main ya contiene y un merge
+  sobre otra rama pasan.
 
 ### La rama se borra al entrar
 
@@ -269,7 +270,7 @@ se trae ya pasó por su propio pedido. Lo que se resolvió a mano sí se juzga.
 
 ### Amend de commits pusheados
 
-- `git commit --amend` sobre un commit ya pusheado → **nunca**. Reescribe historial remoto y rompe checkouts de otros. Lo frena el freno del commit en cualquier rama, si el commit ya está en una rama del remoto (`skills/tycon-pipeline/scripts/lib/git-history-rules.js`, que llama `on-pre-commit.js`; prueba: `git-history-rules.test.js`). En `main`, `master`, `dev` y `release/*`, el empuje forzado que haría falta después lo frena además GIT-C1 (`scripts/hooks/safety-guard-pre.sh`).
+- `git commit --amend` sobre un commit ya pusheado → **nunca**. Reescribe historial remoto y rompe checkouts de otros. Lo frena el freno del commit en cualquier rama, si el commit ya está en una rama del remoto (`skills/tycon-pipeline/scripts/lib/git-history-rules.js`, que llama `on-pre-commit.js`; prueba: `git-history-rules.test.js`); lo que no puede saber con certeza (después de un pull, un rebase o un commit nuevo en el mismo comando) no lo juzga. En `main`, `master`, `dev` y `release/*`, el empuje forzado que haría falta después lo frena además GIT-C1 (`scripts/hooks/safety-guard-pre.sh`).
 - Si un pre-commit hook falla, el commit **NO ocurrió** — hacer un commit nuevo con el fix, no `--amend` sobre el anterior.
 - La regla simple: **siempre commit nuevo**, salvo que el usuario pida amend explícitamente Y el commit no esté pusheado. El amend sobre un commit empujado lo frena el freno del commit (`git-history-rules.js`), y reescribir una rama compartida ya empujada, GIT-C1 (`scripts/hooks/safety-guard-pre.sh`).
 
