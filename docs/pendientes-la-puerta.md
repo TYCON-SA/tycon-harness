@@ -39,18 +39,59 @@ Lectores, sin copiar: `PD.readStories(repoDir)` (el frontmatter, por `story-inde
 - **Por defecto, el tablero** (`site-connector.js` sobre `board.js`, que decide sitio o máquina y encola sin red). El
   pendiente es una fila con `tema: pendiente/<kind>` y el título `<clave> · <título>`. Son campos que el sitio ya
   acepta: no hace falta actualizar el sitio.
-- **Otra plataforma, sólo si el perfil la elige para el área `pending`**: `integrations.platform.pending: "github"`. El
-  `default` del perfil no la alcanza. Entonces la puerta llama a la capa con `pending.create`, `pending.list` y
-  `pending.close`, que ya están en el contrato (`scripts/lib/platform/contract.js`, área `pending`).
-- Un perfil que no se puede leer no cae al tablero: la puerta contesta `sin_plataforma` y no escribe en ninguno.
+- **Otra plataforma, sólo si el perfil la elige para el área `pending` y dice dónde.** Las dos claves van juntas en el
+  perfil del equipo:
+
+  ```json
+  "integrations": { "platform": { "default": "github", "pending": "gitlab", "pending_place": { "project": "acme/pendientes" } } }
+  ```
+
+  El `default` del perfil no la alcanza. La puerta llama a la capa con `pending.create`, `pending.list` y
+  `pending.close`, que ya están en el contrato (`scripts/lib/platform/contract.js`, área `pending`), y le pasa el lugar
+  en `args.place`.
+- **Con la plataforma y sin `pending_place`**, la puerta no llama al conector: va al tablero y devuelve un `aviso`.
+- Un perfil que no se puede leer, o un `pending_place` sin forma, no cae al tablero: la puerta contesta
+  `sin_plataforma` y no escribe en ninguno.
+
+### El lugar (`args.place`)
+
+Lo lee **sólo la puerta**, del perfil del equipo. Ningún conector lee el perfil por su cuenta ni el
+`.tycon/work-items.yaml` de la carpeta actual: un proceso de la noche puede correr en cualquier carpeta. Quien llama
+a la puerta tampoco lo pasa: un `place` en los argumentos se rechaza. Cada conector valida su forma y contesta
+`rechazado` si no es la suya:
+
+| Plataforma | `pending_place` |
+|---|---|
+| Azure DevOps | `{ "project": "<proyecto>" }` |
+| GitHub | `{ "repo": "<dueño>/<repo>" }` |
+| GitLab | `{ "project": "<grupo>/<proyecto>" }` |
+| ClickUp | `{ "list": "<id de la lista>" }` |
+
+La configuración (`scripts/lib/tycon-config.js`) sólo mira la forma general: un objeto con valores de texto.
+
+## Cómo se entera el tablero (con los pendientes en otra plataforma)
+
+El pendiente se escribe **sólo** en la plataforma. El tablero lo lee con `pending.list` cada vez que se arma, sin
+copiarlo. Una fila cerrada en la plataforma desaparece sola.
+
+Quién lee:
+
+1. **El sitio**, con un permiso de sólo lectura de la plataforma en su configuración del servidor. Nunca en el
+   navegador ni en un repo.
+2. **Si la organización no le da ese permiso**, cada máquina lee con el permiso de su dev y le pasa la lista al sitio,
+   igual que hoy pasa la foto de la oficina.
+
+Si la plataforma no responde (`no_medido`, `red`), el tablero lo dice y muestra lo último que leyó, con su hora. Nunca
+la muestra vacía como si no hubiera pendientes.
 
 ## Para las sesiones de conectores (Azure DevOps y GitHub; GitLab y ClickUp)
 
 1. Se extiende el conector que ya está en `integrations/<plataforma>/`: se suman las tres operaciones a `operations` de
    su `integration.json` y a su `connector.js`. No se crea otro conector.
-2. Un pendiente es un pedido de trabajo (un issue, una tarea) con una marca que lo distingue: la etiqueta
-   `pendiente/<kind>` y la clave al principio del título, como en el tablero. `list` busca por esa etiqueta y devuelve
-   sólo los abiertos; `create` busca la clave antes de crear.
+2. Un pendiente es un pedido de trabajo (un issue, una tarea) **en el lugar de `args.place`**, con una marca que lo
+   distingue: la etiqueta `pendiente/<kind>` y la clave al principio del título, como en el tablero. `list` busca por
+   esa etiqueta y devuelve sólo los abiertos; `create` busca la clave antes de crear. Lo primero que hace cada
+   operación es validar `args.place` con la forma de su plataforma (la tabla de arriba).
 3. Se reusa lo que ya tiene el conector para `work-item.create`, `work-item.find` y `work-item.close`.
 4. La prueba: roja→verde contra el conector de mentira o la CLI de mentira que ya usan sus pruebas, con el caso del
    duplicado, el de la lectura cortada (`no_medido`) y el caso Windows. Más la conformidad de

@@ -712,7 +712,11 @@ function normalizarValor(tipo, valor, home, clave) {
   if (clave === 'ado.org') return normalizarOrg(valor);
   if (tipo === 'llave-o-detectar' && esDetect(valor)) return DETECT;   // el valor viejo se lee como el nuevo
   if (tipo === 'paquetes' && typeof valor === 'string') return valor.trim();
-  if (tipo === 'plataforma') return Object.fromEntries(Object.keys(valor).filter((k) => !esComentario(k)).map((k) => [k, String(valor[k]).trim().toLowerCase()]));
+  if (tipo === 'plataforma') {
+    return Object.fromEntries(Object.keys(valor).filter((k) => !esComentario(k)).map((k) => (k === LUGAR_PENDIENTES
+      ? [k, Object.fromEntries(Object.keys(valor[k]).filter((x) => !esComentario(x)).map((x) => [x, String(valor[k][x]).trim()]))]
+      : [k, String(valor[k]).trim().toLowerCase()])));
+  }
   if (tipo === 'cuentas') return valor.map((v) => v.trim());
   if (tipo === 'nombres') return valor.map((v) => v.trim());
   if (tipo === 'maquinas') return valor.map((m) => ({ id: m.id.trim(), label: m.label.trim() }));
@@ -1161,7 +1165,16 @@ function validarTipo(tipo, valor) {
       // un objeto con las áreas del contrato, cada una con el nombre de un conector; nada más (una credencial acá es
       // una clave desconocida: las credenciales son de cada máquina)
       if (valor === null || typeof valor !== 'object' || Array.isArray(valor)) return `tiene que ser un objeto con las áreas (${AREAS_PLATAFORMA.join(', ')}), por ejemplo {"default": "github"}, no ${JSON.stringify(valor)}`;
-      const claves = Object.keys(valor).filter((k) => !esComentario(k));
+      // `pending_place` no es un área: dice dónde viven los pendientes en la plataforma de `pending` (T-596). Acá sólo
+      // la forma general; la de cada plataforma la valida su conector, que la recibe de scripts/lib/pending/pending.js
+      const lugar = valor[LUGAR_PENDIENTES];
+      if (lugar !== undefined) {
+        if (lugar === null || typeof lugar !== 'object' || Array.isArray(lugar)) return `${LUGAR_PENDIENTES}: tiene que ser un objeto, por ejemplo {"repo": "acme/pendientes"}, no ${JSON.stringify(lugar)}`;
+        const ks = Object.keys(lugar).filter((k) => !esComentario(k));
+        const malo = ks.find((k) => !(/^[a-z][a-zA-Z]{0,30}$/.test(k) && typeof lugar[k] === 'string' && lugar[k].trim() && lugar[k].length <= 200));
+        if (!ks.length || malo !== undefined) return `${LUGAR_PENDIENTES}: cada clave es un nombre y cada valor un texto de hasta 200 caracteres${malo !== undefined ? ` (falla «${malo}»)` : ''}`;
+      }
+      const claves = Object.keys(valor).filter((k) => !esComentario(k) && k !== LUGAR_PENDIENTES);
       if (!claves.length) return `no elige ninguna plataforma: al menos {"default": "<conector>"}`;
       const otra = claves.find((k) => !AREAS_PLATAFORMA.includes(k));
       if (otra !== undefined) return `«${otra}» no es un área de la plataforma (${AREAS_PLATAFORMA.join(', ')})`;
@@ -1542,6 +1555,9 @@ function timeTracking(config) {
 // las áreas de la plataforma del equipo: la copia de AREAS de scripts/lib/platform/contract.js (este lector no carga la
 // capa; una prueba compara las dos)
 const AREAS_PLATAFORMA = Object.freeze(['default', 'workItems', 'queue', 'pending']);
+// dónde viven los pendientes en la plataforma elegida para `pending`: la única clave de `integrations.platform` que no
+// es un área (la lee scripts/lib/pending/pending.js y se la pasa al conector)
+const LUGAR_PENDIENTES = 'pending_place';
 /**
  * La plataforma elegida, según una configuración YA cargada: `{ value, origin, problem? }`; `value` null si no eligió
  * ninguna. `TYCON_PLATFORM` (de la máquina) cambia sólo el valor por defecto: las áreas que eligió el perfil se quedan.

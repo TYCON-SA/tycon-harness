@@ -5,7 +5,7 @@
  *
  * T1 Pendientes_Argumentos_FueraDelContrato_Rechazados   T2 Pendientes_Tablero_CrearListarCerrar
  * T3 Pendientes_DondeViven_SoloElAreaPendingLosMueve     T4 Pendientes_ConectorFueraDelContrato_NoMedido
- * T5 Pendientes_Contrato_TresOperacionesYSuArea
+ * T5 Pendientes_Contrato_TresOperacionesYSuArea           T6 Pendientes_ElLugarLoPoneLaPuerta
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -105,12 +105,48 @@ test('T3 Pendientes_DondeViven_SoloElAreaPendingLosMueve @T-596', () => {
     const { env, home } = conPerfil(perfil);
     assert.deepStrictEqual(PD.where({ env, home }), { connector: 'site' }, JSON.stringify(perfil));
   }
-  const { env, home } = conPerfil({ integrations: { platform: { default: 'github', pending: 'gitlab' } } });
-  assert.deepStrictEqual(PD.where({ env, home }), { connector: 'gitlab' });
-  // un perfil roto no es «sin elegir»: no se escribe en ninguno
-  const roto = conPerfil('{ esto no es json');
-  const w = PD.where({ env: roto.env, home: roto.home });
-  assert.ok(w.problem, JSON.stringify(w));
+  // la plataforma con su lugar: el conector, con el lugar del perfil
+  const con = conPerfil({ integrations: { platform: { default: 'github', pending: 'gitlab', pending_place: { project: 'acme/pendientes' } } } });
+  assert.deepStrictEqual(PD.where({ env: con.env, home: con.home }), { connector: 'gitlab', place: { project: 'acme/pendientes' } });
+  // la plataforma sin el lugar: el tablero, con el aviso (nunca el .tycon/work-items.yaml de la carpeta)
+  const sin = conPerfil({ integrations: { platform: { default: 'github', pending: 'gitlab' } } });
+  const w0 = PD.where({ env: sin.env, home: sin.home });
+  assert.strictEqual(w0.connector, 'site');
+  assert.match(w0.aviso, /no dice dónde \(integrations\.platform\.pending_place\): van al tablero/);
+  // un perfil roto, o con el lugar sin forma, no es «sin elegir»: no se escribe en ninguno
+  for (const malo of ['{ esto no es json', { integrations: { platform: { pending: 'gitlab', pending_place: 'acme/pendientes' } } }, { integrations: { platform: { pending: 'gitlab', pending_place: { project: 7 } } } }]) {
+    const r = conPerfil(malo);
+    const w = PD.where({ env: r.env, home: r.home });
+    assert.ok(w.problem, `${JSON.stringify(malo)}: ${JSON.stringify(w)}`);
+  }
+});
+
+test('T6 Pendientes_ElLugarLoPoneLaPuerta @T-596', async () => {
+  // un conector de mentira que devuelve lo que recibió
+  const ints = tmp('ints-');
+  const dir = path.join(ints, 'forja');
+  fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'integration.json'), JSON.stringify({ name: 'forja', label: 'Forja', kind: 'platform', connector: 'scripts/connector.js', operations: ['pending.create', 'pending.list', 'pending.close'] }));
+  fs.writeFileSync(path.join(dir, 'scripts', 'connector.js'), `'use strict';
+module.exports = { run(op, args) {
+  if (op === 'pending.create') return { ok: true, value: { id: 'F-1', created: true, lugar: args.place } };
+  if (op === 'pending.list') return { ok: false, reason: 'no_medido', detail: 'la lectura se cortó' };
+  return { ok: true, value: { id: args.id, outcome: args.outcome } };
+} };
+`);
+  const m = conPerfil({ integrations: { platform: { default: 'github', pending: 'forja', pending_place: { repo: 'acme/pendientes' } } } });
+  const opts = { env: { ...m.env, TYCON_INTEGRATIONS_DIR: ints }, home: m.home };
+  const c = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 'x' }, opts);
+  assert.strictEqual(c.ok, true, c.detail);
+  assert.strictEqual(c.connector, 'forja');
+  assert.deepStrictEqual(c.value.lugar, { repo: 'acme/pendientes' });
+  // una lectura cortada sigue siendo no_medido, nunca una lista vacía
+  const l = await PD.run('pending.list', {}, opts);
+  assert.deepStrictEqual([l.ok, l.reason], [false, 'no_medido']);
+  // quien llama no elige el lugar
+  const r = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 'x', place: { repo: 'otro/repo' } }, opts);
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'rechazado']);
+  assert.match(r.detail, /place no se pasa/);
 });
 
 test('T4 Pendientes_ConectorFueraDelContrato_NoMedido @T-596', () => {

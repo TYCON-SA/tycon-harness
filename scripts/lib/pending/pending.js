@@ -5,14 +5,18 @@
  * pendiente en un archivo propio: pasa por acá, y acá se elige dónde vive.
  *
  * Dónde vive: en el tablero del sitio (board.js, que decide sitio o máquina), salvo que el perfil del equipo elija otra
- * plataforma para el área `pending` (`integrations.platform.pending`). Entonces va por la capa de plataforma
- * (scripts/lib/platform/platform.js) a su conector, con las mismas tres operaciones. El valor por defecto del perfil no
- * cuenta: un equipo con GitHub para el código sigue con los pendientes en el tablero hasta que elija otra cosa.
+ * plataforma para el área `pending` (`integrations.platform.pending`) Y diga dónde dentro de ella
+ * (`integrations.platform.pending_place`: el repo, el proyecto, la lista). Entonces va por la capa de plataforma
+ * (scripts/lib/platform/platform.js) a su conector, con las mismas tres operaciones y el lugar en `args.place`: ningún
+ * conector lee el perfil por su cuenta, ni el .tycon/work-items.yaml de la carpeta actual (un proceso de la noche puede
+ * correr en cualquier carpeta). Con la plataforma y sin el lugar, el tablero, con un aviso. El valor por defecto del
+ * perfil no cuenta: un equipo con GitHub para el código sigue con los pendientes en el tablero hasta que elija otra cosa.
  *
  * Además lee, sin copiar, lo que tiene otro dueño: el estado de las historias (su frontmatter), los pedidos abiertos de un
  * repo (su plataforma) y la lista de firmas (la escriben los frenos en la máquina).
  *
- * El contrato de las tres operaciones (lo cumple cada conector; los argumentos los valida esta puerta antes de llamarlo):
+ * El contrato de las tres operaciones (lo cumple cada conector; los argumentos los valida esta puerta antes de llamarlo;
+ * un conector de plataforma recibe además `place`, el lugar del perfil, y valida su forma):
  *   pending.create { kind, key, title, detail?, story? }  → { id, created }   (con la misma clave abierta: la misma, created:false)
  *   pending.list   { kind? }                              → [{ id, kind, key, title, state: 'abierto' }]   (sólo los abiertos)
  *   pending.close  { id, outcome: 'hecho'|'descartado', reason } → { id, outcome }
@@ -37,6 +41,8 @@ const texto = (v, max = TEXT_MAX) => typeof v === 'string' && v.trim() !== '' &&
 function argsProblem(op, a) {
   if (!OPS.includes(op)) return `operación desconocida: ${op} (van ${OPS.join(', ')})`;
   if (a === null || typeof a !== 'object' || Array.isArray(a)) return 'los argumentos no son un objeto';
+  // el lugar lo pone la puerta desde el perfil: uno que llega de quien llama escribiría donde el equipo no eligió
+  if (Object.prototype.hasOwnProperty.call(a, 'place')) return 'place no se pasa: lo pone la puerta desde integrations.platform.pending_place del perfil';
   if (op === 'pending.create') {
     if (!KINDS.includes(a.kind)) return `kind tiene que ser uno de ${KINDS.join(', ')} (es ${JSON.stringify(a.kind)})`;
     if (!(typeof a.key === 'string' && KEY.test(a.key))) return `key es la clave del pendiente en su origen, sin espacios (es ${JSON.stringify(a.key)})`;
@@ -61,16 +67,21 @@ function valueProblem(op, v) {
 }
 
 /**
- * Dónde viven los pendientes: `{ connector: 'site' }`, `{ connector: <nombre> }` (lo eligió el perfil para el área
- * `pending`) o `{ problem }` si el perfil no se pudo leer: un perfil roto pudo haber elegido otra plataforma, y entonces
- * no se escribe en ninguna.
+ * Dónde viven los pendientes: `{ connector: 'site' }`; `{ connector: <nombre>, place }` (el perfil eligió la plataforma
+ * del área `pending` y su lugar); `{ connector: 'site', aviso }` (eligió la plataforma sin decir el lugar); o
+ * `{ problem }` si el perfil no se pudo leer: un perfil roto pudo haber elegido otra plataforma, y entonces no se escribe
+ * en ninguna.
  */
 function where(opts = {}) {
-  if (opts.connector) return { connector: opts.connector };
+  if (opts.connector) return { connector: opts.connector, ...(opts.place ? { place: opts.place } : {}) };
   const p = require('../platform/platform.js').profileChoice(opts);
   if (p.problem) return { problem: p.problem };
-  const elegida = p.value && typeof p.value === 'object' ? p.value.pending : null;
-  return { connector: elegida || 'site' };
+  const v = p.value && typeof p.value === 'object' ? p.value : {};
+  const elegida = typeof v.pending === 'string' && v.pending && v.pending !== 'site' ? v.pending : null;
+  if (!elegida) return { connector: 'site' };
+  const place = v.pending_place && typeof v.pending_place === 'object' && Object.keys(v.pending_place).length ? v.pending_place : null;
+  if (!place) return { connector: 'site', aviso: `el perfil elige ${elegida} para los pendientes pero no dice dónde (integrations.platform.pending_place): van al tablero` };
+  return { connector: elegida, place };
 }
 
 /**
@@ -86,7 +97,7 @@ async function run(op, args = {}, opts = {}) {
   try {
     r = w.connector === 'site'
       ? await require('./site-connector.js').run(op, args, opts)
-      : await require('../platform/platform.js').run(op, args, opts);
+      : await require('../platform/platform.js').run(op, { ...args, place: w.place }, opts);
   } catch (e) {
     return no('no_medido', `el conector ${w.connector} falló (${String((e && e.message) || e).split('\n')[0]})`);
   }
@@ -95,7 +106,7 @@ async function run(op, args = {}, opts = {}) {
     const vp = valueProblem(op, r.value);
     if (vp) return no('no_medido', `el conector ${w.connector} contestó fuera del contrato: ${vp}`);
   }
-  return { ...r, connector: w.connector };
+  return { ...r, connector: w.connector, ...(w.aviso ? { aviso: w.aviso } : {}) };
 }
 
 // ── Lo que el tablero lee y no copia ────────────────────────────────────────────────────────────────────────────────
