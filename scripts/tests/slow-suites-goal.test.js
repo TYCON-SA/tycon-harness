@@ -25,7 +25,8 @@
  *    `casos_renombrados`, con su historia y su motivo), un `skip`
  *    nuevo, un peso o un tope menor, o una suite que pasó a correr sólo cuando se la toca. Una suite partida en otro
  *    archivo lo declara en `partida_en`, con su historia y su motivo: los casos, los saltos y los topes de sus partes
- *    cuentan como suyos, y cada parte tiene que estar en suites.json, correr siempre y no ser pesada.
+ *    cuentan como suyos. Cada parte es un archivo nuevo (no existía en el commit de antes), no se repite, está en
+ *    suites.json en la misma sección y con lo mismo que requiere la suite, corre siempre y no es pesada.
  * Una bajada medida después de la medición de antes trae su propio `commit_antes`, el del público donde se midió su antes:
  * sus casos, sus saltos y sus topes se comparan con ese commit, que tiene que ser un ancestro de HEAD.
  * stable-data: no crea commits ni lee el reloj; de git sólo lee el propio clon (`show`, `cat-file -e`, `rev-parse` y
@@ -116,8 +117,16 @@ function archivosDeLaSuite(b) {
     assert.notEqual(p.archivo, b.archivo, `${b.archivo}: una parte que es la misma suite`);
     return p.archivo;
   });
+  assert.equal(new Set(partes).size, partes.length, `${b.archivo}: una parte declarada dos veces`);
   return [b.archivo, ...partes];
 }
+/** La sección de suites.json donde está la entrada de `archivo` (`diarias` o `semanales`), o null. */
+const seccionDe = (suites, archivo) => ['diarias', 'semanales'].find((s) => (suites[s] || []).some((e) => e === entradaDe({ [s]: suites[s] }, archivo)));
+/** Cómo corre una entrada: su sección, lo que requiere y si se mide en otro lado. Una parte corre igual que su suite. */
+const comoCorre = (suites, archivo) => {
+  const e = entradaDe(suites, archivo) || {};
+  return JSON.stringify({ seccion: seccionDe(suites, archivo), requiere: e.requiere || [], measured_elsewhere: e.measured_elsewhere || null });
+};
 const textoDeLaSuite = (b, leer) => archivosDeLaSuite(b).map(leer).join('\n');
 
 test('T18 Lentas_TablaCompletaEnElRegistro — las dos mediciones, las bajadas con su meta y las partes de GitHub', () => {
@@ -289,10 +298,14 @@ test('T22 Lentas_NadaSeEscondio — ni a la noche, ni salteado, ni tope menor, n
     const pa = numerosDe(pesosAntes, nombre);
     const pn = numerosDe(pesosAhora, nombre);
     for (const [k, v] of pa) assert.ok(pn.has(k) && pn.get(k) >= v, `${b.archivo}: suites-weights.json ${k} bajó de ${v} a ${pn.get(k)}`);
-    // cada parte declarada corre como la suite: en suites.json, siempre, y fuera de las pesadas
+    // cada parte declarada es nueva (no una suite que ya existía en el commit de antes, que aportaría sus casos y sus
+    // topes) y corre como la suite: en suites.json, en la misma sección, con lo mismo que requiere, siempre, y fuera
+    // de las pesadas
     for (const parte of archivosDeLaSuite(b).slice(1)) {
+      assert.equal(enCommit(base, parte), null, `${parte} (parte de ${b.archivo}) ya existía en el commit de antes: una parte es un archivo nuevo`);
       const e = entradaDe(suitesAhora, parte);
       assert.ok(e, `${parte} (parte de ${b.archivo}) no está en suites.json`);
+      assert.equal(comoCorre(suitesAhora, parte), comoCorre(suitesAhora, b.archivo), `${parte} (parte de ${b.archivo}): no corre como la suite (sección, requiere o dónde se mide)`);
       assert.ok(!e.gate_only_when_touching, `${parte} (parte de ${b.archivo}): corre sólo cuando se la toca`);
       const n = path.basename(parte);
       assert.ok(pesadasAhora.split(n).length <= pesadasAntes.split(n).length, `${parte} (parte de ${b.archivo}): entró a heavy-suites.json`);
@@ -323,7 +336,17 @@ test('T32 Lentas_PartidaEnOtroArchivo — una suite partida declara sus partes; 
     assert.throws(() => archivosDeLaSuite({ archivo: 'a/s.test.js', partida_en: [mala] }), /sin su archivo, su historia o su motivo/, JSON.stringify(mala));
   }
   assert.throws(() => archivosDeLaSuite({ archivo: 'a/s.test.js', partida_en: [{ archivo: 'a/s.test.js', historia: 'T', motivo: 'm' }] }), /la misma suite/);
-  // la suite partida de verdad: todos los casos de antes siguen entre sus dos archivos
+  const parte = { archivo: 'a/p.test.js', historia: 'T', motivo: 'm' };
+  assert.throws(() => archivosDeLaSuite({ archivo: 'a/s.test.js', partida_en: [parte, parte] }), /declarada dos veces/);
+  // una parte corre como su suite: otra sección, otro `requiere` o medida en otro lado no es la misma suite
+  const suites = (p) => ({ diarias: [{ raiz: 'arnes', ruta: 'tests/s.test.js', requiere: ['agent-skills'] }, ...(p.diarias || [])], semanales: p.semanales || [] });
+  const igual = { raiz: 'arnes', ruta: 'tests/p.test.js', requiere: ['agent-skills'] };
+  assert.equal(comoCorre(suites({ diarias: [igual] }), 'scripts/tests/p.test.js'), comoCorre(suites({}), 'scripts/tests/s.test.js'));
+  for (const [que, p] of [['otra sección', { semanales: [igual] }], ['otro requiere', { diarias: [{ ...igual, requiere: ['agent-skills', 'ado'] }] }],
+    ['medida en otro lado', { diarias: [{ ...igual, measured_elsewhere: 'x' }] }]]) {
+    assert.notEqual(comoCorre(suites(p), 'scripts/tests/p.test.js'), comoCorre(suites(p), 'scripts/tests/s.test.js'), que);
+  }
+  // la suite partida de verdad declara su parte (que sus casos siguen entre los dos archivos lo mide T19)
   const unit = registro().bajadas.find((x) => x.archivo.endsWith('/unit.test.js'));
   assert.ok(unit && archivosDeLaSuite(unit).length === 2, 'unit.test.js declara su parte');
 });
