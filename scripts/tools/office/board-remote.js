@@ -660,14 +660,24 @@ async function decidir(sdir, site, { zona, now, pausa }) {
     l = await leerDelSitio(sdir, site, { zona });
   }
   const marcarLocal = () => { if (copia) mezclarCopia(sdir, { compartido: false }); };
+  // `cae`: la máquina tiene sitio y clave aprobada, le preguntó al sitio y el tablero quedó en el local
   switch (l.clase) {
     case 'ok': return { modo: 'compartido', enLinea: true, puede: true, lines };
-    case 'viejo': case 'sin-centro': case 'sin-tablero': case 'sin-disco': marcarLocal(); return { modo: 'local', motivo: l.motivo };
+    case 'viejo': case 'sin-centro': case 'sin-tablero': case 'sin-disco': marcarLocal(); return { modo: 'local', cae: true, motivo: l.motivo };
     case 'lost': return { modo: 'lost', motivo: l.motivo };
     case 'invalida': return { modo: 'error', motivo: l.motivo };
-    case 'no-puede': return compartida ? { modo: 'compartido', enLinea: false, puede: false, motivo: l.motivo } : { modo: 'local', motivo: `${l.motivo}: sigo con el tablero local` };
-    default: return compartida ? { modo: 'compartido', enLinea: false, puede: true, motivo: l.motivo } : { modo: 'local', motivo: `${l.motivo}: sigo con el tablero local` };
+    case 'no-puede': return compartida ? { modo: 'compartido', enLinea: false, puede: false, motivo: l.motivo } : { modo: 'local', cae: true, motivo: `${l.motivo}: sigo con el tablero local` };
+    default: return compartida ? { modo: 'compartido', enLinea: false, puede: true, motivo: l.motivo } : { modo: 'local', cae: true, motivo: `${l.motivo}: sigo con el tablero local` };
   }
+}
+
+/**
+ * El aviso de una caída al tablero local, en un renglón y con el motivo. Un 401 o 403 sin el encabezado del sitio suele
+ * ser el candado de la plataforma delante del sitio: entonces nombra la ruta que le falta dejar pasar.
+ */
+function lineaDeCaida(motivo) {
+  const candado = /\((401|403), sin el encabezado /.test(String(motivo));
+  return `⚠️ el tablero no va al sitio, uso el local: ${motivo}${candado ? ' · si es el candado de la plataforma, le falta dejar pasar /live/board (check-deploy.js --url <sitio> lo confirma)' : ''}`;
 }
 
 /**
@@ -692,11 +702,15 @@ async function run(argv, opts = {}) {
   take('--force', false);
   const [cmd, ...rest] = args;
   const imprimir = (res) => { for (const l of res.lines) (res.code === 0 ? out : err)(l); return res.code; };
-  const corrLocal = (motivo) => {
+  const corrLocal = (motivo, { cae = false } = {}) => {
     if (cmd === 'check' && motivo) out(`el tablero es el local: ${motivo}`);
     if (cmd === 'queue') return imprimir({ code: 0, lines: lineasDeCola(sdir) });
     if (cmd === 'migrate-to-site') return imprimir({ code: 2, lines: ['⛔ la migración necesita el sitio (site.url) y la clave de la máquina aprobada'] });
-    return core.main(local, { home, out, err });
+    const code = core.main(local, { home, out, err });
+    // fuera de `check`, la caída al local se dice: en silencio, un sitio que no deja pasar /live/board pasó días sin que
+    // nadie lo viera. Va después de la salida del comando, para que un error siga siendo su primer renglón
+    if (cae && cmd !== 'check') err(lineaDeCaida(motivo));
+    return code;
   };
   // sin clave aprobada y sin haber trabajado en compartido no hace falta leer la configuración: es el local
   const estado = SL.readLinkState(sdir);
@@ -713,7 +727,7 @@ async function run(argv, opts = {}) {
   }
   const decision = await decidir(sdir, site, { zona, now, pausa });
   for (const l of decision.lines || []) out(l);
-  if (decision.modo === 'local') return corrLocal(decision.motivo);
+  if (decision.modo === 'local') return corrLocal(decision.motivo, { cae: decision.cae === true });
   if (decision.modo === 'error') return imprimir({ code: 2, lines: [`⛔ ${decision.motivo}`] });
   if (decision.modo === 'lost') {
     if (cmd === 'queue') return imprimir({ code: 0, lines: lineasDeCola(sdir) });
@@ -760,6 +774,6 @@ function metaDeLaCopia(c) {
 }
 
 module.exports = {
-  run, decidir, drain, vaciarCola, sync, migrar, sharedMode, usaElSitio, porElHijo, rawDeLaCopia, metaDeLaCopia,
+  run, decidir, lineaDeCaida, drain, vaciarCola, sync, migrar, sharedMode, usaElSitio, porElHijo, rawDeLaCopia, metaDeLaCopia,
   leerCopia, escribirCopia, leerCola, pendientesDeCola, leerNombres, clasificar, cortar, files, PARTE_TOPE, VIEJO_MS,
 };

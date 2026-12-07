@@ -1057,6 +1057,12 @@ prueba paso - "${HOY}T04:12:30.000Z"; avisar "$AVISO48"; reset_srv ok:1
 RC=$(OPS_FILE="$D/ops-url.json" entregar "$D" dependencias "$HOY" --site-check "$D/check.json")
 [ "$RC" = 0 ] && [ "$(ultima_linea)" = "sitio: https://sitio.acme.example (probado 04:12 UTC) · aviso: $AVISO48" ] \
   && ok "2.48-T22 pasó con el aviso de la salida: la línea lo suma al final" || no "2.48-T22 aviso: rc=$RC · «$(ultima_linea)»"
+# T-586: con el de la salida y el del tablero, van los dos (antes, el primero de la lista tapaba al del tablero)
+AVISOTAB=$(node -e 'process.stdout.write(require(process.argv[1]).FALTA_TABLERO)' "$RAIZ/scripts/site/check-deploy.js")
+node -e 'const f=process.argv[1]; const j=JSON.parse(require("fs").readFileSync(f,"utf8")); j.avisos=[process.argv[2], process.argv[3]]; require("fs").writeFileSync(f, JSON.stringify(j)+"\n")' "$D/check.json" "$AVISOTAB" "$AVISO48"; reset_srv ok:1
+RC=$(OPS_FILE="$D/ops-url.json" entregar "$D" dependencias "$HOY" --site-check "$D/check.json")
+[ "$RC" = 0 ] && [ -n "$AVISOTAB" ] && [ "$(ultima_linea)" = "sitio: https://sitio.acme.example (probado 04:12 UTC) · aviso: $AVISO48 · aviso: $AVISOTAB" ] \
+  && ok "T-586 los dos avisos del vocabulario van en la línea, el del tablero incluido" || no "T-586 dos avisos: rc=$RC · «$(ultima_linea)»"
 prueba paso - "${HOY}T04:12:30.000Z"; avisar "https://sitio.acme.example/x dice algo"; reset_srv ok:1
 RC=$(OPS_FILE="$D/ops-url.json" entregar "$D" dependencias "$HOY" --site-check "$D/check.json")
 [ "$RC" = 0 ] && [ "$(ultima_linea)" = "sitio: https://sitio.acme.example (probado 04:12 UTC)" ] \

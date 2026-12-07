@@ -807,7 +807,7 @@ const limpiar = (t) => NOTIFY.limpiar(t);
  * sesión de ESTA mañana. `{ linea, resultado, motivo, hora }`. Sin `site.url`, «sin configurar»; con un operations.json
  * que no se pudo leer, o sin un resultado de hoy que se pueda leer, «no se pudo probar desde el nocturno» (no se sabe si
  * hay sitio: no es «sin configurar»). El motivo de una falla sale del vocabulario cerrado de check-deploy.js: cualquier
- * otro texto se toma como que no se pudo probar (puede traer la dirección). Un aviso del vocabulario de `AVISOS` en una
+ * otro texto se toma como que no se pudo probar (puede traer la dirección). Cada aviso del vocabulario de `AVISOS` en una
  * prueba que pasó se suma al final de la línea; uno que no es de la lista se ignora.
  */
 function lineaDe({ operations, perfil = null, prueba, hoy }) {
@@ -840,9 +840,10 @@ function lineaCon({ url, opsOk, prueba, hoy }) {
   const cuando = `(probado ${hora.slice(11, 16)} UTC)`;
   const { MOTIVOS, AVISOS } = require('../../site/check-deploy.js');
   if (r.resultado === 'paso') {
-    // sólo un aviso del vocabulario cerrado entra a la línea: otro texto puede traer la dirección
-    const aviso = Array.isArray(r.avisos) ? AVISOS.find((a) => r.avisos.includes(a)) : null;
-    return { linea: `sitio: ${url} ${cuando}${aviso ? ` · aviso: ${aviso}` : ''}`, resultado: 'paso', motivo: null, hora };
+    // sólo los avisos del vocabulario cerrado entran a la línea: otro texto puede traer la dirección. Van todos: con uno
+    // solo, el de la salida tapaba el del tablero
+    const avisos = Array.isArray(r.avisos) ? AVISOS.filter((a) => r.avisos.includes(a)) : [];
+    return { linea: `sitio: ${url} ${cuando}${avisos.map((a) => ` · aviso: ${a}`).join('')}`, resultado: 'paso', motivo: null, hora };
   }
   if (r.resultado === 'fallo' && MOTIVOS.includes(r.motivo)) return { linea: `sitio: no pasó la prueba sin sesión (${r.motivo}) ${cuando}`, resultado: 'fallo', motivo: r.motivo, hora };
   return { ...noPudo, hora };
