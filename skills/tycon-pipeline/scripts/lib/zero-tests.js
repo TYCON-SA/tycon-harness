@@ -30,10 +30,11 @@ const frase = (re, texto) => texto.split('\n').some((l) => re.test(l) && !DE_UNA
 /**
  * Los archivos que `node --test` cuenta como una prueba porque no corrió ninguna de las suyas (un archivo vacío, o con
  * todas filtradas por `--test-name-pattern`): en tap, `ok N - <archivo>` justo después de su `# Subtest: <archivo>`, sin
- * pruebas adentro; en spec, `✔ <archivo> (…)` en la primera columna. Es un archivo todo lo que termina en `.js`, `.ts` y
- * parecidos, con la ruta que sea (relativa, absoluta en node 18 y 20, de un comodín o de `npm test`). Límite conocido:
- * una prueba de primer nivel cuyo título termina así (`test('carga a.test.js')`) se toma por archivo; frena de más,
- * nunca deja pasar un cero.
+ * pruebas adentro; en spec, `✔ <archivo> (…)` en la primera columna. Lo que el archivo escribió sin salto de línea puede
+ * quedar pegado delante (`cargando…✔ a.test.js (46ms)`). Es un archivo todo lo que termina en `.js`, `.ts` y parecidos,
+ * con la ruta que sea (relativa, absoluta en node 18 y 20, de un comodín o de `npm test`). Límites conocidos: una prueba
+ * de primer nivel cuyo título termina así (`test('carga a.test.js')`) se toma por archivo, y frena de más; un archivo
+ * sin esas terminaciones (`.snapshot`, sin extensión) no se descuenta.
  */
 function archivosSinPruebasDeNode(texto) {
   const esArchivo = (n) => /\.(?:c|m)?[jt]sx?$/i.test(n);
@@ -41,8 +42,10 @@ function archivosSinPruebasDeNode(texto) {
   let n = 0;
   for (let i = 0; i < lineas.length; i++) {
     const m = /^(?:not )?ok \d+ - (.+?)\s*$/.exec(lineas[i]);
-    if (m && i > 0 && esArchivo(m[1]) && lineas[i - 1].trim() === `# Subtest: ${m[1]}`) { n++; continue; }
-    const s = /^[✔✖] (.+) \([\d.]+m?s\)\s*$/.exec(lineas[i]);
+    if (m && i > 0 && esArchivo(m[1]) && lineas[i - 1].trimEnd().endsWith(`# Subtest: ${m[1]}`)) { n++; continue; }
+    // en la primera columna, o detrás de lo que el archivo escribió sin salto de línea (nunca detrás de una sangría: ésas
+    // son las pruebas de adentro)
+    const s = /^(?!\s)(?:.*?)[✔✖] (.+) \([\d.]+m?s\)\s*$/.exec(lineas[i]);
     if (s && esArchivo(s[1])) n++;
   }
   return n;
