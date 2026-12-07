@@ -217,6 +217,15 @@ test('T3d Merge_FetchHead_SeJuzgaPorLaRamaTraida @T-551', (t) => {
   assert.strictEqual(c && c.comando, 'FETCH_HEAD', JSON.stringify(c));
   // traer HEAD (la rama por defecto del remoto) pasa, como con pull
   assert.strictEqual(HIST().mergeSinNoFf('git fetch origin HEAD && git merge FETCH_HEAD', { cwd: L.repo }), null, 'fetch de HEAD');
+  // las líneas `not-for-merge` no cuentan; la rama por defecto del remoto (la línea sin nombre) es la misma
+  const url = git(L.repo, 'remote', 'get-url', 'origin');
+  const sha = git(L.repo, 'rev-parse', RAMA);
+  fs.writeFileSync(path.join(L.repo, '.git', 'FETCH_HEAD'), `${sha}\tnot-for-merge\tbranch '${RAMA}' of ${url}\n${sha}\t\tbranch 'main' of ${url}\n`);
+  assert.strictEqual(HIST().mergeSinNoFf('git merge FETCH_HEAD', { cwd: L.repo }), null, 'not-for-merge no cuenta');
+  fs.writeFileSync(path.join(L.repo, '.git', 'FETCH_HEAD'), `${sha}\t\t${url}\n`);
+  assert.strictEqual(HIST().mergeSinNoFf('git merge FETCH_HEAD', { cwd: L.repo }), null, 'la rama por defecto del remoto');
+  fs.rmSync(path.join(L.repo, '.git', 'FETCH_HEAD'));
+  assert.strictEqual(HIST().mergeSinNoFf('git merge FETCH_HEAD', { cwd: L.repo }), null, 'sin FETCH_HEAD no se sabe qué entra');
   // una línea que no es una rama (la referencia de un pedido) también se juzga
   const fh = path.join(L.repo, '.git', 'FETCH_HEAD');
   fs.writeFileSync(fh, `${git(L.repo, 'rev-parse', RAMA)}\t\t'refs/pull/12/head' of ${git(L.repo, 'remote', 'get-url', 'origin')}\n`);
@@ -273,11 +282,61 @@ test('T3f Amend_LoQueTraeArchivosNoMueve_LoQueAvanzaSi @T-551', (t) => {
   si(`git checkout ${RAMA} app.js && git commit --amend --no-edit`, 'traer un archivo de la rama local no cambia de rama');
   si('git checkout app.js && git commit --amend --no-edit', 'descartar un archivo no mueve el HEAD');
   si('git checkout . && git commit --amend --no-edit', 'ídem con .');
-  si('git pull && git commit --amend --no-edit', 'el pull que avanza deja el HEAD en la punta empujada');
-  si('git merge --ff-only origin/main && git commit --amend --no-edit', 'el merge que avanza');
+  no('git pull && git commit --amend --no-edit', 'un pull baja lo que todavía no se ve: no se sabe dónde queda el HEAD');
+  si('git merge --ff-only origin/main && git commit --amend --no-edit', 'el merge de lo que ya está no cambia nada');
   si(`git merge --squash ${RAMA} && git commit --amend --no-edit`, '--squash no mueve el HEAD');
   si(`git cherry-pick -n ${RAMA} && git commit --amend --no-edit`, 'cherry-pick -n no crea un commit');
-  no(`git merge ${RAMA} && git commit --amend --no-edit`, 'un merge que no avanza crea un commit nuevo');
+});
+
+// T3g Amend_LoQueCreaUnCommitOLoDesconocidoNoSeJuzga @T-551
+// 🔴 Falla con: frenar un amend que cae sobre un commit nuevo (un merge --no-ff, un merge que no avanza, un commit y
+// después algo relativo al HEAD) o sobre un HEAD que no se movió (un --ff-only o un rebase de lo que ya está), o leer
+// `-` contra la rama de antes del comando cuando el comando ya cambió de rama.
+test('T3g Amend_LoQueCreaUnCommitOLoDesconocidoNoSeJuzga @T-551', (t) => {
+  const L = lab(t);
+  commitear(L.repo, 'local.js', 'x\n', 'un commit que no salió de la máquina');
+  const no = (cmd, por) => assert.strictEqual(HIST().amendEmpujado(cmd, { cwd: L.repo }), null, `«${cmd}» pasa: ${por}`);
+  const si = (cmd, por) => assert.ok(HIST().amendEmpujado(cmd, { cwd: L.repo }), `«${cmd}» frena: ${por}`);
+  // parado en la rama con el commit local, que contiene a main
+  no('git merge --ff-only origin/main && git commit --amend --no-edit', 'lo que entra ya está: el HEAD sigue en el commit local');
+  no('git rebase origin/main && git commit --amend --no-edit', 'ídem con rebase');
+  no('git merge origin/main && git commit --amend --no-edit', 'ídem sin --ff-only');
+  no('git pull --ff-only && git commit --amend --no-edit', 'un pull no se sigue');
+  no('git checkout main && git pull && git checkout - && git commit --amend --no-edit', '`-` vuelve a la rama del comienzo');
+  no('git commit -m wip && git checkout -b nueva && git commit --amend --no-edit', '-b sin punto de partida: el commit nuevo');
+  no('git commit -m wip && git switch -c nueva && git commit --amend --no-edit', 'ídem con switch -c');
+  no('git commit -m wip && git reset --soft HEAD~1 && git commit --amend --no-edit', 'relativo a un HEAD que no se sabe');
+  no('git commit -m wip && git reset --hard && git commit --amend --no-edit', 'reset --hard sin nombre: el mismo commit nuevo');
+  no('git checkout "$RAMA" && git commit --amend --no-edit', 'una rama con una variable no se sabe');
+  si('git checkout main && git checkout HEAD && git commit --amend --no-edit', 'HEAD se arma desde main');
+  si('git checkout main && git reset --hard @{u} && git commit --amend --no-edit', '@{u} se arma desde main');
+  si('git checkout main -- && git commit --amend --no-edit', '`--` sin archivos cambia de rama');
+  no('git checkout -p main && git commit --amend --no-edit', '-p trae partes de archivos: no cambia de rama');
+  // main con un commit propio empujado: un merge de la rama de trabajo no avanza, crea un commit
+  git(L.repo, 'switch', '-q', 'main');
+  commitear(L.repo, 'main.js', 'm\n', 'un commit de main');
+  git(L.repo, 'push', '-q', 'origin', 'main');
+  no(`git merge --no-ff ${RAMA} && git commit --amend --no-edit`, '--no-ff crea un commit de merge');
+  no(`git merge ${RAMA} && git commit --amend --no-edit`, 'un merge que no avanza crea un commit');
+  si('git status && git commit --amend --no-edit', 'el HEAD de main está empujado');
+});
+
+// T3h Merge_LaRamaDeDestinoSeSigueBien @T-551
+// 🔴 Falla con: un checkout de un archivo tomado como cambio de rama (el merge sobre main pasa), una rama con archivos
+// que cambia el destino, `-` leído contra la rama de antes del comando, o `--track origin/main` que no deja `main`.
+test('T3h Merge_LaRamaDeDestinoSeSigueBien @T-551', (t) => {
+  const L = lab(t);
+  git(L.repo, 'switch', '-q', 'main');
+  for (const cmd of [`git checkout . && git merge ${RAMA}`, `git checkout app.js && git merge ${RAMA}`, `git checkout --theirs app.js && git merge ${RAMA}`,
+    `git checkout ${RAMA} app.js && git merge ${RAMA}`]) {
+    assert.ok(HIST().mergeSinNoFf(cmd, { cwd: L.repo }), `«${cmd}» frena: sigue en main`);
+  }
+  git(L.repo, 'switch', '-q', RAMA);
+  assert.ok(HIST().mergeSinNoFf(`git checkout main -- && git merge ${RAMA}`, { cwd: L.repo }), '`--` sin archivos cambia a main');
+  assert.strictEqual(HIST().mergeSinNoFf(`git checkout main && git checkout - && git merge ${RAMA}`, { cwd: L.repo }), null, '`-` vuelve a la rama de trabajo');
+  assert.strictEqual(HIST().mergeSinNoFf(`git checkout "$OTRA" && git merge ${RAMA}`, { cwd: L.repo }), null, 'una rama con una variable no se sabe');
+  git(L.repo, 'branch', '-q', '-D', 'main');
+  assert.ok(HIST().mergeSinNoFf(`git checkout --track origin/main && git merge ${RAMA}`, { cwd: L.repo }), '--track origin/main deja main');
 });
 
 // T5 Reglas_PasanPorLaSombraDelPerfil @T-551
