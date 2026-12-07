@@ -19,7 +19,8 @@ preparado o si el código cambió desde entonces.
 - En una ejecución, el agente commitea y empuja su rama de trabajo solo. Fuera de una ejecución, la recomendación es no
   commitear por cuenta propia al terminar de implementar. En una pestaña de Claude Code que pide permisos, el freno del
   commit le pregunta a la persona por cada `git commit` fuera de una ejecución (regla `commit-fuera`; en Codex no, porque
-  ahí la pregunta sale como negativa y frenaría cada commit), salvo que el perfil del
+  ahí la pregunta sale como negativa y frenaría cada commit; tampoco cuando el gancho no sabe el modo de la pestaña),
+  salvo que el perfil del
   equipo ponga la regla en sombra (`scripts/lib/shadow-mode.js`): ahí la anota sin preguntar, con su fecha de salida y
   quién decide. El dueño la puso en sombra porque, medido contra el mes, en una parte de los commits la persona ya lo
   había pedido.

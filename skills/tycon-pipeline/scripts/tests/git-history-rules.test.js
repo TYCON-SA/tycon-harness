@@ -2,10 +2,12 @@
 /**
  * git-history-rules.test.js — las reglas de la historia de git que hace cumplir el freno del commit:
  *
- *   · `git commit --amend` sobre un commit que ya está en el remoto frena; sobre uno que no salió de la máquina, pasa.
- *   · `git merge` de una rama de trabajo sobre main sin `--no-ff` frena; traer la remota, `--ff-only`, `--no-ff`, otra
- *     rama de destino y el valor de `-m` pasan.
- *   · `git commit` fuera de una ejecución va en sombra: no pregunta y anota `sombra` sólo en una pestaña que pide permisos.
+ *   · `git commit --amend` sobre un commit que ya está en el remoto frena; sobre uno que no salió de la máquina, pasa. Se
+ *     siguen los git anteriores del mismo comando; lo que no se sabe con certeza no se juzga.
+ *   · `git merge` (o pull o rebase) de otra rama sobre main sin `--no-ff` frena; traer la remota de la misma rama, lo que
+ *     main ya contiene, `--no-ff`, otra rama de destino y el valor de `-m` pasan.
+ *   · `git commit` fuera de una ejecución pregunta en Claude Code con la ventana a la vista, salvo que el perfil del equipo
+ *     lo ponga en sombra; sin el modo de la pestaña o en Codex, ni pregunta ni le pregunta a la sombra.
  *
  * Laboratorio por caso: una HOME vacía, un repo con su `origin` (un repo desnudo local), main y una rama de trabajo
  * empujadas. El gancho corre como lo corre Claude Code, con el evento por la entrada.
@@ -440,10 +442,15 @@ test('T4 CommitFuera_EnSombra @T-551', (t) => {
   const sinEntrada = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default', conSombra(t, []).pre);
   assert.match(sinEntrada.stdout, VENTANA, 'sin la sombra del perfil, pregunta');
   assert.match(sinEntrada.stdout, /COMMITEO/);
-  // sin el dato del modo, o en Codex (donde la pregunta saldría como negativa y frenaría cada commit), no pregunta
-  assert.doesNotMatch(gancho(L, 'git commit -m "agregar el combo de provincias"', null, conSombra(t, []).pre).stdout, VENTANA, 'sin el modo');
-  const codex = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default', conSombra(t, []).pre, { turn_id: 'turn-1' });
-  assert.doesNotMatch(codex.stdout, /permissionDecision/, `en Codex: ${codex.stdout}`);
+  // sin el dato del modo, o en Codex (donde la pregunta saldría como negativa y frenaría cada commit): ni pregunta, ni
+  // niega, ni le pregunta a la sombra, y el gancho sale 0
+  for (const [modo, extra, que] of [[null, {}, 'sin el modo'], ['default', { turn_id: 'turn-1' }, 'en Codex']]) {
+    const s2 = conSombra(t, []);
+    const r = gancho(L, 'git commit -m "agregar el combo de provincias"', modo, s2.pre, extra);
+    assert.strictEqual(r.status, 0, `${que}: ${r.stderr}`);
+    assert.doesNotMatch(r.stdout, /permissionDecision/, `${que}: ${r.stdout}`);
+    assert.deepStrictEqual(s2.preguntas(), [], `${que}: no le pregunta a la sombra`);
+  }
   // la regla puede estar en sombra: no es de seguridad ni ya frenaba antes
   const SM = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'shadow-mode.js'));
   const e = { guard: 'on-pre-commit', rule: 'commit-fuera', from: '2026-12-06', until: '2027-01-05', decides: 'el dueño del arnés', why: 'medida contra el mes' };
