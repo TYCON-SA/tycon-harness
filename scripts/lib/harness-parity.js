@@ -372,10 +372,11 @@ function sTrust(ctx) {
   // qué gancho hay en cada posición, para nombrar el que falta aprobar: el evento y el archivo que corre, sin su ruta
   const nombres = new Map();
   const norm = (e) => String(e).toLowerCase().replace(/[^a-z0-9]/g, '');
+  // el ÚLTIMO archivo de guion del comando: el desplegador antepone lanzadores (node-floor.js, run-sh-hook.js) y la ruta
+  // puede traer espacios o comillas. Sin guion, sólo «comando»: la línea puede traer una variable con su valor
   const archivoDe = (h) => {
-    const palabras = String((h && h.command) || '').trim().split(/\s+/).filter(Boolean);
-    const guion = palabras.find((w) => /\.(c?m?js|sh|ps1|py)$/i.test(w)) || palabras[0] || '?';
-    return guion.replace(/^["']|["']$/g, '').split(/[\\/]/).pop();
+    const nombres = [...String((h && h.command) || '').matchAll(/(?:^|[\\/\s"'=])([\w.@+-]+\.(?:c?m?js|sh|ps1|py))(?=$|[\s"';)&|])/gi)].map((m) => m[1]);
+    return nombres.length ? nombres[nombres.length - 1] : 'comando';
   };
   for (const [ev, gs] of Object.entries(ctx.hooksDeployed)) {
     gs.forEach((g, gi) => (g.hooks || []).forEach((h, hi) => {
@@ -412,7 +413,8 @@ function sTrust(ctx) {
   }
   const ok = cubiertas.size >= total;
   if (ok) return { name: 'trust', ok, detail: `${cubiertas.size}/${total} aprobados` };
-  const faltan = [...posiciones].filter((p) => !cubiertas.has(p)).map((p) => nombres.get(p));
+  // el mismo evento y archivo puede estar en varias posiciones: se nombra una vez
+  const faltan = [...new Set([...posiciones].filter((p) => !cubiertas.has(p)).map((p) => nombres.get(p)))];
   const cuales = faltan.slice(0, 5).join(', ') + (faltan.length > 5 ? ` (y ${faltan.length - 5} más)` : '');
   return { name: 'trust', ok, detail: `${cubiertas.size}/${total} hooks aprobados para el hooks.json actual — los no aprobados NO corren en sesiones interactivas y no dan error. Falta aprobar: ${cuales}. Se aprueban una vez: abrí Codex, escribí /hooks y aprobalos` };
 }

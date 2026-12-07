@@ -81,6 +81,29 @@ case "$LINEA" in *"aviso-uno.js"*) bad "gancho sin aprobar → no nombra el apro
 case "$LINEA" in *"/x/"*) bad "gancho sin aprobar → sin la ruta" "$LINEA";; *) ok "gancho sin aprobar → sin la ruta";; esac
 case "$LINEA" in *"/hooks"*) ok "gancho sin aprobar → dice cómo (/hooks en Codex)";; *) bad "gancho sin aprobar → dice cómo" "${LINEA:-no apareció}";; esac
 rm -rf "$LAB"
+# Las formas que escribe el desplegador: con lanzador delante (node-floor.js, run-sh-hook.js), con la ruta entre
+# comillas y con un espacio, y un comando sin guion con una variable delante. Se nombra el guion del gancho (el último),
+# nunca el lanzador ni un trozo de la ruta; sin guion, «comando», sin el valor de la variable. El repetido, una vez.
+LAB=$(mktemp -d); mkdir -p "$LAB/codex"
+cat > "$LAB/codex/hooks.json" <<'JSON'
+{"hooks":{"SessionStart":[{"hooks":[
+ {"type":"command","command":"node /x/lib/node-floor.js /x/hooks/aviso-lanzado.js"},
+ {"type":"command","command":"node \"C:\\Users\\Juan Perez\\x\\run-sh-hook.js\" \"C:\\Users\\Juan Perez\\x\\freno-raro.sh\""},
+ {"type":"command","command":"bash -c '\"/Users/Juan Perez/x/con-espacio.js\" --quiet'"},
+ {"type":"command","command":"CLAVE=valor-secreto mi-programa --flag"},
+ {"type":"command","command":"node /otra/hooks/aviso-lanzado.js"}]}]}}
+JSON
+: > "$LAB/codex/config.toml"
+OUT=$(HOME="$LAB" CODEX_HOME="$LAB/codex" node "$PARITY" 2>&1)
+LINEA=$(echo "$OUT" | grep '🔴 trust' | head -1)
+for nombre in aviso-lanzado.js freno-raro.sh con-espacio.js "SessionStart comando"; do
+  case "$LINEA" in *"$nombre"*) ok "gancho con lanzador o comillas → nombra $nombre";; *) bad "gancho con lanzador o comillas → nombra $nombre" "${LINEA:-no apareció}";; esac
+done
+for nunca in node-floor.js run-sh-hook.js Perez valor-secreto; do
+  case "$LINEA" in *"$nunca"*) bad "gancho con lanzador o comillas → no dice $nunca" "$LINEA";; *) ok "gancho con lanzador o comillas → no dice $nunca";; esac
+done
+[ "$(echo "$LINEA" | grep -o 'aviso-lanzado.js' | wc -l | tr -d ' ')" = 1 ] && ok "el repetido se nombra una vez" || bad "el repetido se nombra una vez" "$LINEA"
+rm -rf "$LAB"
 
 # ── 3c. T69: la tabla de Codex se compara con las filas de la herramienta de horas ELEGIDA ─────────────────────────────
 # Las filas de cada herramienta viven en su integración; con otra elegida (o ninguna), su servidor no se registra y la
