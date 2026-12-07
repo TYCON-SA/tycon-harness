@@ -19,16 +19,16 @@
  *   · de punta a punta sobre un árbol con la forma del arnés instalado (sin .git), sin inyectar nada: reconoce el repo
  *     y la máquina, cuenta, frena con el código de espera y deja el registro;
  *   · el pre-push global lo llama antes de las reglas del repo; su «espera» frena el empuje y un error suyo no.
- * Nada sale a la red: la capa de plataforma, el programa de la plataforma y el arnés del cableado son de mentira, en
- * carpetas de mkdtemp.
- * Correr: node --test scripts/tests/pre-push-ci-queue.test.js   (~5 s)
+ * Nada sale a la red: el programa de la plataforma es de mentira (y en las pruebas de una sola función, también la capa
+ * de plataforma), igual que el arnés del cableado; todo en carpetas de mkdtemp.
+ * Correr: node --test scripts/tests/pre-push-ci-queue.test.js   (~12 s)
  */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const Q = require('../hooks/pre-push-ci-queue.js');
 const RAIZ = path.join(__dirname, '..', '..');
@@ -111,6 +111,13 @@ test('decide_LaRamaCuyoPedidoYaCorreNoSumaYCuatroRamasNoSalenNunca', async () =>
   assert.deepStrictEqual(await Q.decide(base({ ask: elMioCorre })), { code: 0, lines: [] });
   // la misma cola, con otra rama más en el empuje: ésa sí suma
   assert.strictEqual((await Q.decide(base({ ask: elMioCorre, input: push('wt/yo') + push('wt/otra') }))).code, 1);
+  // con 2 ajenos y el mío en marcha ya hay 3: otra rama en el mismo empuje espera, igual que si se empujara sola
+  const dosYElMio = enMarcha(2, [{ branch: 'wt/yo' }], [abierto(200, 'wt/yo')]);
+  const mezclado = await Q.decide(base({ ask: dosYElMio, input: push('wt/yo') + push('wt/otra') }));
+  assert.strictEqual(mezclado.code, 1);
+  assert.match(mezclado.lines[0], /hay 3 pedidos del arnés .* y el tope es 3: #100 \(wt\/p0\), #101 \(wt\/p1\), el de wt\/yo, que este empuje reemplaza\./);
+  assert.strictEqual((await Q.decide(base({ ask: dosYElMio, input: push('wt/otra') }))).code, 1, 'la misma rama, empujada sola');
+  assert.strictEqual((await Q.decide(base({ ask: dosYElMio }))).code, 0, 'la mía sola no suma');
   // más ramas nuevas que el tope: con la cola vacía tampoco sale, y el aviso no manda a esperar
   const cuatro = await Q.decide(base({ ask: enMarcha(0), input: ['a', 'b', 'c', 'd'].map((b) => push(`wt/${b}`)).join('') }));
   assert.strictEqual(cuatro.code, 1);
@@ -138,10 +145,14 @@ test('decide_SinPoderPreguntar_SaleConAvisoYQuedaEnElRegistro', async () => {
       /^⚠ no pude contar los pedidos con la CI en marcha \(la cola de la CI: red\): el empuje sale igual\.$/);
     assert.match(aviso(await Q.decide(base({ ask: async () => { throw new Error('se cayó'); } }))), /se cayó/);
     assert.match(aviso(await Q.decide(base({ repoOf: () => ({ undeclared: 'acme/arnes' }) }))), /no está declarado en team-repos\.json/);
+    assert.match(aviso(await Q.decide(base({ repoOf: () => ({ undeclared: 'acme/arnes', why: 'no carga' }) }))), /\(la capa de plataforma no cargó: no carga\)/);
     assert.match(aviso(await Q.decide(base({ ask: async () => ({ ok: true, runs: 'x' }) }))), /no tiene la forma esperada/);
     await Q.decide(base({ stateDir: st, ask: enMarcha(3) }));
+    // un error que nadie atajó: la línea de aviso, y su renglón
+    assert.strictEqual(Q.crashed(new Error('reventó\nmás'), { stateDir: st, now: 0 }), '⚠ el freno de empujes no pudo correr (reventó): el empuje sale igual.');
     const registro = fs.readFileSync(path.join(st, Q.LOG), 'utf8').trim().split('\n');
-    assert.strictEqual(registro.length, 2, registro.join(' | '));
+    assert.strictEqual(registro.length, 3, registro.join(' | '));
+    assert.match(registro[2], /^1970-01-01T00:00:00\.000Z no pudo correr \(reventó\)$/);
     assert.match(registro[0], /^\d{4}-\d\d-\d\dT[\d:.]+Z no pude contar \(la cola de la CI: red\); salió wt\/yo$/);
     assert.match(registro[1], /Z frenado: wt\/yo con 3 en marcha$/);
   } finally { borrar(st); }
@@ -176,6 +187,8 @@ test('harnessRepo_ElRepoPublicoQueElArnesDeclara_AunqueNoSeaUnClon', () => {
   const declarado = { platform: 'x', org: 'acme', repo: 'arnes' };
   assert.deepStrictEqual(Q.harnessRepo('https://h/acme/arnes.git', { H, P: { identityByName: () => declarado } }), declarado);
   assert.deepStrictEqual(Q.harnessRepo('https://h/acme/arnes.git', { H, P: { identityByName: () => null } }), { undeclared: 'acme/arnes' });
+  assert.deepStrictEqual(Q.harnessRepo('https://h/acme/arnes.git', { H, P: { identityByName: () => { throw new Error('no carga'); } } }), { undeclared: 'acme/arnes', why: 'no carga' },
+    'si la capa de plataforma falla, lo dice: no le echa la culpa a team-repos.json');
   // otro repo: sale antes de tocar la capa de plataforma
   const noSeToca = { identityByName: () => { throw new Error('la capa de plataforma no se toca para otro repo'); } };
   assert.strictEqual(Q.harnessRepo('https://h/otro/repo', { H, P: noSeToca }), null);
@@ -208,6 +221,14 @@ test('askWithLimit_GuardaLaRespuestaEntera60SegundosYElTopeViajaALaPregunta', as
     await Q.askWithLimit({ ...REPO, repo: 'otro' }, { stateDir: st, now: 1000 + 59000 + 60000, run: bien });
     assert.strictEqual(bien.veces, 5, 'la cuenta de otro repo no vale');
     assert.deepStrictEqual(fs.readdirSync(st), [Q.CACHE], 'no queda el archivo de paso');
+    // el archivo de paso de un proceso que murió antes de renombrarlo: el viejo se borra al guardar, el reciente no
+    const viejo = path.join(st, `${Q.CACHE}.111.tmp`);
+    const reciente = path.join(st, `${Q.CACHE}.222.tmp`);
+    fs.writeFileSync(viejo, 'x'); fs.writeFileSync(reciente, 'x');
+    fs.utimesSync(viejo, 1000, 1000);
+    await Q.askWithLimit(REPO, { stateDir: st, now: 9e6, fresh: true, run: bien });
+    assert.deepStrictEqual(fs.readdirSync(st).sort(), [Q.CACHE, `${Q.CACHE}.222.tmp`]);
+    fs.rmSync(reciente);
     // un archivo a medias o con otra forma no se deja leer: se pregunta
     for (const roto of ['{"key":', JSON.stringify({ key: JSON.stringify(REPO), at: 1000, value: { ok: true, runs: 'x', open: [] } })]) {
       fs.writeFileSync(path.join(st, Q.CACHE), roto);
@@ -225,6 +246,7 @@ test('askWithLimit_UnNoPudeContarNoSeGuarda', async () => {
       [() => ({ error: Object.assign(new Error('tope de tiempo'), { code: 'ETIMEDOUT' }) }), /no contestó en 15 segundos/],
       [() => ({ error: new Error('no arrancó') }), /no arrancó/],
       [() => ({ status: 1, stdout: 'x' }), /salió 1 sin respuesta legible/],
+      [() => ({ status: null, signal: 'SIGKILL', stdout: '' }), /se cortó \(SIGKILL\) sin respuesta legible/],
       [() => sale({ ok: false, why: 'la cola de la CI: red' }), /la cola de la CI: red/],
       [() => sale({ ok: true, runs: [] }), /no entiendo/],
       [() => sale(null), /no devolvió nada/],
@@ -272,28 +294,59 @@ test('decide_LaCuentaGuardadaSoloDiceQueNo', async () => {
   } finally { borrar(st); }
 });
 
+// un proceso que lanza otro y se queda esperándolo, como el conector con el programa de la plataforma. El último late:
+// escribe en un archivo cada 50 ms, y «ya no corre» es que el archivo deje de cambiar (no depende de quién recoja al
+// proceso muerto)
+function procesosQueEsperan(T, nombre) {
+  const latido = path.join(T, `${nombre}.latido`);
+  const nieto = path.join(T, `${nombre}-nieto.js`);
+  const hijo = path.join(T, `${nombre}-hijo.js`);
+  fs.writeFileSync(nieto, `let n = 0;\nsetInterval(() => require('fs').writeFileSync(${JSON.stringify(latido)}, String(++n)), 50);\n`);
+  fs.writeFileSync(hijo, `require('child_process').spawnSync(process.execPath, [${JSON.stringify(nieto)}], { windowsHide: true });\n`);
+  return { latido, hijo };
+}
+const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const leer = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return null; } };
+async function aparece(f, ms) { for (let t = 0; t < ms; t += 100) { if (leer(f)) return true; await espera(100); } return Boolean(leer(f)); }
+async function dejaDeLatir(f) {
+  for (let i = 0; i < 20; i++) { const a = leer(f); await espera(400); if (leer(f) === a) return true; }
+  return false;
+}
+
 test('runWithLimit_AlVencerCortaElProcesoYLosQueLanzo', async () => {
   const T = tmp('tope');
   try {
-    // un proceso que lanza otro y se queda esperándolo, como el conector con el programa de la plataforma
-    const nieto = path.join(T, 'nieto.js');
-    const hijo = path.join(T, 'hijo.js');
-    fs.writeFileSync(nieto, `require('fs').writeFileSync(${JSON.stringify(path.join(T, 'nieto.pid'))}, String(process.pid));\nsetTimeout(() => {}, 60000);\n`);
-    fs.writeFileSync(hijo, `require('child_process').spawnSync(process.execPath, [${JSON.stringify(nieto)}], { windowsHide: true });\n`);
+    const p = procesosQueEsperan(T, 'tope');
     const t0 = performance.now();   // cuánto tarda, no qué hora es
-    const r = await Q.runWithLimit(process.execPath, [hijo], { timeout: 1500 });
+    // un tope largo para la prueba: los dos procesos tienen que haber arrancado antes de que venza, con la máquina cargada
+    const r = await Q.runWithLimit(process.execPath, [p.hijo], { timeout: 5000 });
     assert.strictEqual(r.error && r.error.code, 'ETIMEDOUT');
-    assert.ok(performance.now() - t0 < 10000,'vuelve al vencer el tope, no cuando el proceso termina');
-    const pid = Number(fs.readFileSync(path.join(T, 'nieto.pid'), 'utf8'));
-    let vivo = true;
-    for (let i = 0; i < 50 && vivo; i++) {
-      try { process.kill(pid, 0); await new Promise((ok) => setTimeout(ok, 100)); } catch (_) { vivo = false; }
-    }
-    assert.strictEqual(vivo, false, 'el proceso que lanzó no queda vivo');
+    assert.ok(performance.now() - t0 < 20000, 'vuelve al vencer el tope, no cuando el proceso termina');
+    assert.ok(leer(p.latido), 'el proceso que la pregunta lanza no llegó a arrancar antes del tope: la máquina está muy cargada, y así no se puede medir el corte');
+    assert.ok(await dejaDeLatir(p.latido), 'el proceso que lanzó no queda vivo');
     // sin vencer: la salida entera y el código
     const largo = await Q.runWithLimit(process.execPath, ['-e', 'process.stdout.write("x".repeat(300000), () => process.exit(3))'], { timeout: 20000 });
-    assert.deepStrictEqual([largo.status, largo.stdout.length], [3, 300000]);
+    assert.deepStrictEqual([largo.status, largo.signal, largo.stdout.length], [3, null, 300000]);
     assert.strictEqual((await Q.runWithLimit(path.join(T, 'no-existe'), [], { timeout: 5000 })).error.code, 'ENOENT');
+    assert.strictEqual(process.listenerCount('SIGTERM'), 0, 'al terminar no deja nada escuchando las señales');
+  } finally { borrar(T); }
+});
+
+test('runWithLimit_SiCortanElEmpujeCortaTambienLaPregunta', { skip: process.platform === 'win32' ? 'las señales se prueban en Mac y Linux' : false }, async () => {
+  const T = tmp('corte');
+  try {
+    // la pregunta corre en su propio grupo: el corte de la terminal no le llega sola
+    const p = procesosQueEsperan(T, 'corte');
+    const padre = path.join(T, 'padre.js');
+    fs.writeFileSync(padre, `require(${JSON.stringify(path.join(RAIZ, 'scripts', 'hooks', 'pre-push-ci-queue.js'))}).runWithLimit(process.execPath, [${JSON.stringify(p.hijo)}], { timeout: 60000 });\n`);
+    const proceso = spawn(process.execPath, [padre], { stdio: 'ignore', windowsHide: true });
+    const fin = new Promise((ok) => proceso.on('close', (status, signal) => ok({ status, signal })));
+    try {
+      assert.ok(await aparece(p.latido, 15000), 'la pregunta de mentira no arrancó');
+      proceso.kill('SIGTERM');
+      assert.deepStrictEqual(await fin, { status: null, signal: 'SIGTERM' }, 'termina como lo cortaron');
+      assert.ok(await dejaDeLatir(p.latido), 'lo que la pregunta lanzó no queda vivo');
+    } finally { proceso.kill('SIGKILL'); }
   } finally { borrar(T); }
 });
 
@@ -339,14 +392,18 @@ function arbolInstalado() {
   const casa = path.join(T, 'casa');
   const trabajo = path.join(T, 'trabajo');
   fs.mkdirSync(casa); fs.mkdirSync(trabajo);
+  // el entorno se arma de cero: nada de lo que tenga puesto quien corre la prueba (su casa, su arnés, su sesión de la
+  // plataforma, las opciones de su node) llega al guion
+  const basico = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR'].filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
+  const env = { ...basico, HOME: casa, USERPROFILE: casa, TYCON_HOME: path.join(casa, '.tycon'), TYCON_GH_CMD: gh, GIT_CEILING_DIRECTORIES: T, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' };
+  // se empuja desde un repo de verdad, como en la máquina: el guion le pregunta a git dónde está parado
+  spawnSync('git', ['init', '-q'], { cwd: trabajo, env, windowsHide: true });
   const llamadas = path.join(T, 'llamadas.txt');
-  // sin lo que la máquina de quien corre la prueba tenga puesto: ni su casa, ni su arnés, ni su sesión de la plataforma
-  const limpio = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TYCON_|GIT_|GH_|GITHUB_)/i.test(k)));
   const empujar = (extra = {}, remoto = 'https://github.com/acme/arnes.git') => {
     fs.rmSync(llamadas, { force: true });
     const r = spawnSync(process.execPath, [path.join(arnes, 'scripts', 'hooks', 'pre-push-ci-queue.js'), 'origin', remoto], {
       cwd: trabajo, input: push('wt/yo'), encoding: 'utf8', windowsHide: true,
-      env: { ...limpio, HOME: casa, USERPROFILE: casa, TYCON_HOME: path.join(casa, '.tycon'), TYCON_GH_CMD: gh, FAKE_CALLS: llamadas, GIT_CEILING_DIRECTORIES: T, ...extra },
+      env: { ...env, FAKE_CALLS: llamadas, ...extra },
     });
     let hechas = []; try { hechas = fs.readFileSync(llamadas, 'utf8').trim().split('\n'); } catch (_) { /* ninguna */ }
     return { status: r.status, stderr: r.stderr, stdout: r.stdout, llamadas: hechas };
@@ -372,7 +429,7 @@ test('instalado_SinGitNiInyectarNada_ReconoceElRepoCuentaYFrena', () => {
     assert.ok(!fs.existsSync(path.join(a.arnes, '.git')), 'el árbol no es un clon');
     const tres = a.empujar({ FAKE_REQUESTS: '3' });
     assert.strictEqual(tres.status, Q.WAIT_EXIT, `con 3 espera: ${tres.stderr}`);
-    assert.strictEqual(Q.WAIT_EXIT, 10);
+    assert.strictEqual(Q.WAIT_EXIT, 75);
     assert.match(tres.stderr, /^⛔ EMPUJE EN ESPERA — hay 3 pedidos del arnés con su CI corriendo o esperando máquina, y el tope es 3: #100 \(wt\/p0, hace \d+ min\), #101 /);
     assert.deepStrictEqual(tres.llamadas.map((l) => l.replace(/[?&]per_page=\d+|[?&]page=\d+/g, '')),
       ['repos/acme/arnes/actions/runs?status=queued', 'repos/acme/arnes/actions/runs?status=in_progress', 'repos/acme/arnes/pulls?state=open'],
@@ -443,7 +500,7 @@ test('cableado_ElPrePushGlobalLoLlamaAntesDeLasReglas', { skip: process.platform
     };
     const sinAviso = (r) => { assert.doesNotMatch(r.stderr, /freno de empujes/); return { status: r.status, llamadas: r.llamadas }; };
     assert.deepStrictEqual(sinAviso(correr({})), { status: 0, llamadas: ['freno', 'turno', 'reglas'] }, 'el turno va antes de las reglas: es lo barato');
-    assert.deepStrictEqual(sinAviso(correr({ RC_TURNO: '10' })), { status: 1, llamadas: ['freno', 'turno'] }, 'su «espera» frena el empuje y las reglas no corren');
+    assert.deepStrictEqual(sinAviso(correr({ RC_TURNO: '75' })), { status: 1, llamadas: ['freno', 'turno'] }, 'su «espera» frena el empuje y las reglas no corren');
     assert.deepStrictEqual(sinAviso(correr({ RC_REGLAS: '1' })), { status: 1, llamadas: ['freno', 'turno', 'reglas'] });
     assert.deepStrictEqual(sinAviso(correr({ RC_FRENO: '1' })), { status: 1, llamadas: ['freno'] }, 'con el freno de publicación en rojo no pregunta');
     // un error del propio guion (a medio escribir, un node que muere) no es una «espera»: se dice y el empuje sigue

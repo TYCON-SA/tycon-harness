@@ -170,13 +170,13 @@ if [ -z "$WHY" ]; then
   # en marcha, una rama más no sale. Va antes de las reglas del repo: es lo barato, y con la cola llena cada reintento
   # no paga las suites para enterarse de que tiene que esperar. Decide él si el empuje es del arnés y de una máquina del
   # equipo que lo mantiene; sin poder preguntarle a la plataforma, deja salir. Sin la entrada de git no cuenta nada. Si
-  # falta (un arnés a medio actualizar), no frena: es un turno, no un freno de publicación. Su «espera» es el código 10;
+  # falta (un arnés a medio actualizar), no frena: es un turno, no un freno de publicación. Su «espera» es el código 75;
   # cualquier otro distinto de 0 es un error del propio guion (a medio escribir, un node que muere): se dice y sale.
   QUEUE="$(dirname "$GUARD")/pre-push-ci-queue.js"
   if [ "$INPUT_OK" -eq 1 ] && [ -f "$QUEUE" ]; then
     feed | "$HNODE" "$QUEUE" "$REMOTE_NAME" "$REMOTE_URL"
     _q=$?
-    [ "$_q" -ne 10 ] || exit 1
+    [ "$_q" -ne 75 ] || exit 1
     [ "$_q" -eq 0 ] || echo "⚠ el freno de empujes no pudo correr (salió $_q): el empuje sale igual." >&2
   fi
   # ── 2b. Las reglas que vigilan todo el repo del arnés, sobre el commit que viaja ─────────────────────────────────

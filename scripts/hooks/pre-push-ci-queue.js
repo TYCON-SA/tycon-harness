@@ -29,7 +29,8 @@
  * CÓMO PREGUNTA. Por la capa de plataforma (scripts/lib/platform/platform.js), con el conector del repo: la cola de la CI
  * (`queue.read`, con la rama, el pedido y si es de la cola de merge de cada ejecución) y los pedidos abiertos
  * (`change-request.list`, sin leer los controles de cada uno). El núcleo no nombra la plataforma. La pregunta corre en un
- * proceso aparte con tope de 15 segundos: al vencer se corta ese proceso y los que lanzó. La respuesta se guarda 60
+ * proceso aparte con tope de 15 segundos: al vencer, o si se corta el empuje, se corta ese proceso y los que lanzó. La
+ * respuesta se guarda 60
  * segundos en la carpeta del estado y sirve sólo para decir que no: las sesiones que reintentan con la cola llena la
  * comparten, y si con la cuenta guardada el empuje saldría, se pregunta de nuevo (el empuje anterior ya puede estar en
  * la cola).
@@ -45,7 +46,7 @@
  *
  * La llama el pre-push global (scripts/hooks/git-pre-push-global.sh) después del freno de publicación y antes de las
  * reglas del repo (es lo barato), con el nombre y la dirección del remoto como argumentos y la entrada de git. Sale 0
- * (sale el empuje) o 10 (espera: no sale). Cualquier otro código es un error del propio freno: el pre-push global lo dice
+ * (sale el empuje) o 75 (espera: no sale). Cualquier otro código es un error del propio freno: el pre-push global lo dice
  * y deja salir.
  * Casos: scripts/tests/pre-push-ci-queue.test.js
  */
@@ -56,8 +57,11 @@ const { spawn, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..', '..');
 // el tope de pedidos con la CI en marcha; con éste o más, el empuje espera
 const MAX_RUNNING = 3;
-// el código de «espera»: propio, para que un error del guion (que sale 1) no se lea como un «no»
-const WAIT_EXIT = 10;
+// el código de «espera»: propio, para que un error del guion (que sale 1) no se lea como un «no», y uno que node no usa
+// para sus propias fallas
+const WAIT_EXIT = 75;
+// un archivo de paso de la cuenta que quedó de un proceso cortado se borra pasado este tiempo
+const STALE_TMP_MS = 5 * 60 * 1000;
 const ASK_TIMEOUT_MS = 15000;
 const CACHE_MS = 60 * 1000;
 const CACHE = 'ci-queue-cache.json';
@@ -131,7 +135,8 @@ function logLine(stateDir, now, text) {
 
 /**
  * El repo del arnés, si el remoto es el repo PÚBLICO que el arnés que corre declara suyo: su identidad en la capa de
- * plataforma (o `{ undeclared }` si team-repos.json no lo declara); si no, null.
+ * plataforma (o `{ undeclared }` si team-repos.json no lo declara, con `why` si la capa de plataforma no cargó); si no,
+ * null.
  */
 function harnessRepo(remoteUrl, { H = require(path.join(ROOT, 'scripts', 'lib', 'harness-repo.js')), P, root = ROOT } = {}) {
   const id = H.identidadRemoto(remoteUrl);
@@ -140,7 +145,7 @@ function harnessRepo(remoteUrl, { H = require(path.join(ROOT, 'scripts', 'lib', 
   try { publicas = H.declaradas().publicas || []; } catch (_) { return null; }
   if (!publicas.some((p) => H.mismaIdentidad(p, id))) return null;
   // la capa de plataforma se carga recién acá: el empuje de cualquier otro repo no la paga, ni ve un aviso si no carga
-  try { return (P || require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'))).identityByName(id.ruta, { tree: root }) || { undeclared: id.ruta }; } catch (_) { return { undeclared: id.ruta }; }
+  try { return (P || require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'))).identityByName(id.ruta, { tree: root }) || { undeclared: id.ruta }; } catch (e) { return { undeclared: id.ruta, why: String((e && e.message) || e).split("\n")[0] }; }
 }
 
 /** ¿La máquina tiene el perfil del equipo que mantiene el arnés? Lo mismo que el freno de publicación. */
@@ -175,20 +180,25 @@ function killTree(pid) {
 }
 
 /**
- * Corre un proceso con tope de tiempo y junta su salida: `{ status, stdout }` o `{ error }` (`ETIMEDOUT` al vencer). En
- * Mac y Linux lo lanza en su propio grupo, para cortar también a sus hijos.
+ * Corre un proceso con tope de tiempo y junta su salida: `{ status, signal, stdout }` o `{ error }` (`ETIMEDOUT` al
+ * vencer). En Mac y Linux lo lanza en su propio grupo, para cortar también a sus hijos; por eso el corte de la terminal
+ * no le llega solo: si a este proceso lo cortan mientras espera, corta al otro y después termina como lo cortaron.
  */
-function runWithLimit(file, args, { timeout } = {}) {
+function runWithLimit(file, args, { timeout = ASK_TIMEOUT_MS } = {}) {
   return new Promise((resolve) => {
     let out = ''; let done = false; let timer = null; let child = null;
-    const end = (r) => { if (done) return; done = true; clearTimeout(timer); resolve(r); };
+    const alive = () => Boolean(child) && child.exitCode === null && child.signalCode === null;
+    const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+    const onSignal = (sig) => { if (alive()) killTree(child.pid); for (const s of SIGNALS) process.removeListener(s, onSignal); process.kill(process.pid, sig); };
+    const end = (r) => { if (done) return; done = true; clearTimeout(timer); for (const s of SIGNALS) process.removeListener(s, onSignal); resolve(r); };
     try { child = spawn(file, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, detached: process.platform !== 'win32' }); } catch (e) { end({ error: e }); return; }
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d) => { out += d; });
     child.on('error', (e) => end({ error: e }));
-    child.on('close', (status) => end({ status, stdout: out }));
+    child.on('close', (status, signal) => end({ status, signal, stdout: out }));
+    for (const s of SIGNALS) process.on(s, onSignal);
     timer = setTimeout(() => {
-      killTree(child.pid);
+      if (alive()) killTree(child.pid);
       try { child.stdout.destroy(); child.unref(); } catch (_) { /* ya cerró */ }
       end({ error: Object.assign(new Error('tope de tiempo'), { code: 'ETIMEDOUT' }) });
     }, timeout);
@@ -214,30 +224,39 @@ async function askWithLimit(repo, { stateDir, now, fresh = false, run = runWithL
   try { r = await run(process.execPath, [__filename, '--ask', key], { timeout: ASK_TIMEOUT_MS }); } catch (e) { r = { error: e }; }
   if (!r || r.error) return { ok: false, why: r && r.error && r.error.code === 'ETIMEDOUT' ? `la plataforma no contestó en ${ASK_TIMEOUT_MS / 1000} segundos` : (r && r.error && r.error.message) || 'la pregunta no corrió' };
   let value;
-  try { value = JSON.parse(r.stdout); } catch (_) { return { ok: false, why: `la pregunta salió ${r.status} sin respuesta legible` }; }
+  try { value = JSON.parse(r.stdout); } catch (_) { return { ok: false, why: r.status === null ? `la pregunta se cortó (${r.signal || 'sin código'}) sin respuesta legible` : `la pregunta salió ${r.status} sin respuesta legible` }; }
   if (!value || typeof value !== 'object') return { ok: false, why: 'la pregunta no devolvió nada' };
   if (value.ok && !answerShape(value)) return { ok: false, why: 'la pregunta devolvió algo que no entiendo' };
   if (value.ok && cacheFile) {
     // se escribe aparte y se renombra: otra sesión no lee un archivo a medias
     const tmp = `${cacheFile}.${process.pid}.tmp`;
     try { fs.mkdirSync(stateDir, { recursive: true }); fs.writeFileSync(tmp, JSON.stringify({ key, at: now, value }) + '\n'); fs.renameSync(tmp, cacheFile); } catch (_) { try { fs.rmSync(tmp, { force: true }); } catch (__) { /* sin guardar */ } }
+    // el de un proceso que murió entre escribir y renombrar no lo borra nadie más
+    try {
+      for (const n of fs.readdirSync(stateDir)) {
+        if (!n.startsWith(`${CACHE}.`) || !n.endsWith('.tmp')) continue;
+        const old = path.join(stateDir, n);
+        if (Date.now() - fs.statSync(old).mtimeMs > STALE_TMP_MS) fs.rmSync(old, { force: true });
+      }
+    } catch (_) { /* sin limpiar */ }
   }
   return value;
 }
 
 /**
- * Qué dice una respuesta de la plataforma para las ramas que se empujan: `{ wait, tooMany, total, nuevas, running,
+ * Qué dice una respuesta de la plataforma para las ramas que se empujan: `{ wait, tooMany, total, nuevas, running, mine,
  * unknown }`. `nuevas` son las ramas que arrancan una ejecución más: no las de un pedido en borrador (su CI no corre) ni
- * las de un pedido que ya tiene la CI en marcha (la reemplaza).
+ * las de un pedido que ya tiene la CI en marcha (la reemplaza). `total` cuenta los pedidos con la CI en marcha, también
+ * los de las ramas que se empujan (`mine`): esos siguen ocupando su lugar.
  */
 function verdict(g, pushed) {
   const draftOf = new Map(g.open.map((p) => [String(p.sourceBranch), p.draft === true]));
   const { running, mine, unknown } = countRunning({ runs: g.runs, open: g.open, pushed });
   const nuevas = pushed.filter((b) => draftOf.get(b) !== true && !mine.includes(b));
-  const total = running.length;
+  const total = running.length + mine.length;
   // sin ninguna rama que arranque una ejecución, sale; con alguna, sale si entra en el tope
   const wait = nuevas.length > 0 && total + nuevas.length > MAX_RUNNING;
-  return { wait, tooMany: nuevas.length > MAX_RUNNING, total, nuevas, running, unknown: nuevas.length ? unknown : 0 };
+  return { wait, tooMany: nuevas.length > MAX_RUNNING, total, nuevas, running, mine, unknown: nuevas.length ? unknown : 0 };
 }
 
 /**
@@ -250,7 +269,7 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
   const repo = repoOf(remoteUrl);
   if (!repo || !isOwner(top)) return { code: 0, lines: [] };
   const warn = (why) => { logLine(stateDir, now, `no pude contar (${why}); salió ${pushed.join(', ')}`); return { code: 0, lines: [`⚠ no pude contar los pedidos con la CI en marcha (${why}): el empuje sale igual.`] }; };
-  if (repo.undeclared) return warn(`el repo ${repo.undeclared} no está declarado en team-repos.json`);
+  if (repo.undeclared) return warn(repo.why ? `la capa de plataforma no cargó: ${repo.why}` : `el repo ${repo.undeclared} no está declarado en team-repos.json`);
   const asker = ask || ((r, o) => askWithLimit(r, { stateDir, now, ...o }));
   const get = async (fresh) => {
     let g;
@@ -281,7 +300,7 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
     };
   }
   const hace = (since) => { const m = Math.round((now - Date.parse(since)) / 60000); return m >= 0 ? `, hace ${m} min` : ''; };
-  const lista = v.running.map((p) => `#${p.number} (${p.branch}${p.since ? hace(p.since) : ''})`).join(', ');
+  const lista = [...v.running.map((p) => `#${p.number} (${p.branch}${p.since ? hace(p.since) : ''})`), ...v.mine.map((b) => `el de ${b}, que este empuje reemplaza`)].join(', ');
   return {
     code: 1,
     lines: [
@@ -312,16 +331,21 @@ async function main(argv) {
   return d.code ? WAIT_EXIT : 0;
 }
 
+/** Un error que nadie atajó: queda en el registro y devuelve la línea de aviso. El empuje sale igual. */
+function crashed(e, { stateDir, now }) {
+  const why = String((e && e.message) || e).split('\n')[0];
+  logLine(stateDir, now, `no pudo correr (${why})`);
+  return `⚠ el freno de empujes no pudo correr (${why}): el empuje sale igual.`;
+}
+
 if (require.main === module) {
   main(process.argv.slice(2)).then((c) => process.exit(c), (e) => {
-    const why = (e && e.message) || String(e);
-    logLine(stateDirOf(), Date.now(), `no pudo correr (${why})`);
-    process.stderr.write(`⚠ el freno de empujes no pudo correr (${why}): el empuje sale igual.\n`);
+    process.stderr.write(`${crashed(e, { stateDir: stateDirOf(), now: Date.now() })}\n`);
     process.exit(0);
   });
 }
 
 module.exports = {
-  pushedBranches, countRunning, harnessRepo, ownerMachine, askPlatform, askWithLimit, runWithLimit, verdict, decide,
+  pushedBranches, countRunning, harnessRepo, ownerMachine, askPlatform, askWithLimit, runWithLimit, verdict, decide, crashed,
   MAX_RUNNING, WAIT_EXIT, ASK_TIMEOUT_MS, CACHE_MS, CACHE, LOG,
 };
