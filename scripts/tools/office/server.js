@@ -15,7 +15,7 @@
  * segundos): los cambios de 250 ms se juntan, se recalcula la foto y se manda sólo si cambió. Los pedidos de git, Azure
  * DevOps y GitHub se preguntan a lo sumo una vez por minuto. La lectura de los pedidos abiertos, que deja
  * stuck-pr-notice.js, se renueva cada 3 minutos si nadie lo hizo antes, y sólo con una página conectada: son cinco listados
- * en unos 3 s. El canal de vuelta está cerrado: un mensaje de la página
+ * en unos 3 s. Con el cuidador de pedidos vivo en la máquina no la renueva: la deja él. El canal de vuelta está cerrado: un mensaje de la página
  * cierra esa conexión sin leerlo. Se apaga solo a los 2 min sin páginas (el reloj arranca con el proceso) y a las 8 h.
  *
  * `/conversacion?s=<nombre>` contesta los últimos mensajes de una persona de la oficina, y se lee sólo cuando alguien la
@@ -454,8 +454,11 @@ async function serve() {
   let prTimer = null;
   let prRunning = false;
   const prPhotoAge = () => { try { return Date.now() - fs.statSync(path.join(sdir, 'stuck-prs-photo.json')).mtimeMs; } catch { return Infinity; } };
+  // con el cuidador de pedidos vivo en la máquina (scripts/tools/pr-keeper.js), la lectura es suya: deja la misma foto en
+  // cada vuelta, y la oficina la lee sin salir a la red (T-600: una lectura son unas 15 consultas a la plataforma)
+  const keeperAlive = () => { try { return Boolean(require(path.join(__dirname, '..', 'pr-keeper.js')).alive({ home })); } catch { return false; } };
   const refreshPrPhoto = () => {
-    if (prRunning || !prRefresher || process.env.TYCON_STUCK_PR_NOTICE === '0') return;
+    if (prRunning || !prRefresher || process.env.TYCON_STUCK_PR_NOTICE === '0' || keeperAlive()) return;
     prRunning = true;
     counters.prRefreshes += 1;
     const child = spawn(process.execPath, [prRefresher, '--refresh', path.resolve(process.env.TYCON_TREE || ROOT)], { stdio: 'ignore', windowsHide: true, timeout: 2 * 60 * 1000 });

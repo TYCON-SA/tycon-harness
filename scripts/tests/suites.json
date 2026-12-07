@@ -3291,6 +3291,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-600: pr-wait --ci, la CI de un pedido con una sola lectura por máquina (aparte: coordination.test.js no corre con el freno de los guiones)",
+      "raiz": "arnes",
+      "ruta": "tests/pr-wait-ci.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/background-question-guard.test.js",
       "requiere": []

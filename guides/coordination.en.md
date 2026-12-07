@@ -572,7 +572,7 @@ The owner signs from the phone, with a click in the coordinator's box. For that 
   exactly as its notice asks (with the full path or with `~/`, also on Windows from the Git Bash console). There is no
   need to stop it to sign: if the brake denies because of a background console, it says which one, and it names the pull
   request keeper, which does stop it. Neither does the read-only watcher of a pull request
-  (`coordination.js pr-wait --repo <org/repo> --number <n>`), nor the wait for a story to open its pull request
+  (`coordination.js pr-wait --repo <org/repo> --number <n>`, also with `--ci`), nor the wait for a story to open its pull request
   (`pr-wait --repo <org/repo> --story <story>`). Both also keep delegated signing possible
   (`guides/owner-signatures.md`, «Aprobar en nombre del dueño»). Any other live background console does stop it: close
   it before asking for the box.
@@ -649,6 +649,17 @@ and what it sees on each request.
   state per request in `~/.tycon/state/pr-keeper/`. With the keeper alive, the startup notice and the coordinator's
   turn use that reading and do not go to the network. `pr-wait --number` waits until the keeper sees the request
   closed. Without a live keeper, all three read as before.
+- **One CI wait per request, for the whole machine.** To wait for a request's CI, use
+  `node <harness>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, not a loop of your own
+  with the platform's command line and a `sleep`: it ends with «ci verde» (0) or «ci rojo: <checks>» (1). The reading is one for the
+  whole machine: another session waiting for the same request reads the saved one and does not go to the network. The
+  interval is 60 s or more.
+- **The office does not read while the keeper runs.** With the keeper alive, the office uses its reading instead of
+  renewing it every 3 minutes.
+- **One keeper for the organization.** With `coordination.pr_keeper_machine` in the team profile (the machine's name in
+  the site's Offices tab), the keeper runs only on that machine: the others do not launch it and their turn does not ask
+  for it. Without the key, one per machine, as before. Both machines watched the same requests of the same account, and
+  the GitHub query quota is one per account (T-600).
 - **What it reports.** A request that conflicts with its target, that is behind its target, whose checks are red, or
   whose security analysis is red. Each notice says what to do and is reported once per request, cause
   and head. It reaches the coordinator's turn, 20 at a time; the rest come in the next turn. Queue drops and ready
