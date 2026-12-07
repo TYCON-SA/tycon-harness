@@ -1161,3 +1161,132 @@ test('T34 · WriteAfter_FinishedPhotosGoWithTheirRecord_OrphansAfterTwoDays @sto
   assert.ok(!fs.existsSync(tres), 'la foto sin registro de hace tres días quedó');
   assert.ok(fs.existsSync(ayer), 'la de ayer se borró: puede ser de un comando que espera su permiso');
 });
+
+// 🔴 Falla con: el guion del arnés con la ruta en una variable del mismo comando (`P=<copia>; node $P/pipeline.js`) no
+// se reconoce, y lo que escribe en la historia se anota como «habría deshecho» (T-420, casos 16 y 17).
+test('T35 · WriteAfter_HarnessScriptPathInVariable_Recognized @story-8.320 @ac-5', () => {
+  const l = lab();
+  const scripts = path.dirname(MARKER);
+  const historiaDe = () => fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8');
+  const escribe = (s) => () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', s));
+  alrededor(l, `P=${scripts}; node $P/pipeline.js status --story specs/story-1.1-hecha.md 2>&1 | tail -3`, escribe('review'));
+  assert.match(historiaDe(), /status: review/, 'el guion del arnés con la ruta en una variable no se reconoció');
+  alrededor(l, `R=${path.resolve(scripts, '..', '..', '..')}; D="$R/skills/tycon-pipeline/scripts" && node "\${D}/marker.js" status`, escribe('done'));
+  assert.match(historiaDe(), /status: done/, 'una variable armada con otra no se reconoció');
+  // un marker.js de mentira en un repo, por variable, sigue sin contar
+  const falso = path.join(l.base, 'falso');
+  fs.mkdirSync(falso);
+  fs.writeFileSync(path.join(falso, 'marker.js'), '');
+  alrededor(l, `P=${falso}; node $P/marker.js status`, escribe('in-progress'));
+  assert.match(historiaDe(), /status: done/, 'un marker.js de mentira por variable se reconoció');
+  // una variable que puede valer otra cosa no se sigue: otra asignación, un for, un subshell, una asignación que puede no
+  // correr o que corre en otra consola, una citada (no asigna), una del shell que cambia sola (PWD con cd)
+  for (const c of [`P=${falso}; P=${scripts}; node $P/marker.js status`, `P=${scripts}; for P in ${falso}; do node $P/marker.js status; done`,
+    `P=${scripts}; (P=${falso}); node $P/marker.js status`, `false || P=${scripts}; node $P/marker.js status`,
+    `false && P=${scripts}; node $P/marker.js status`, `P=${scripts} & node $P/marker.js status`, `P=${scripts} | node $P/marker.js status`,
+    `"P=${scripts}"; node $P/marker.js status`, `PWD=${scripts}; cd ${falso}; node $PWD/marker.js status`,
+    `P=${scripts}; declare P=${falso}; node $P/marker.js status`, `P=${scripts}; : \${P:=x}; node $P/marker.js status`,
+    `P=${scripts}; : "$((P = 1))"; node $P/marker.js status`, `P=${scripts}; : \${P::=${falso}}; node $P/marker.js status`,
+    `P="~/${path.relative(l.home, scripts)}"; node $P/marker.js status`, `P=${scripts}; node '$P/marker.js' status`,
+    `HOME=${falso}; node $HOME/marker.js status`, `PATH=${falso}; node ${MARKER} status`,
+    `node ${MARKER} status # don't\necho x > ${l.f('specs/story-1.1-hecha.md')} # '`]) {
+    alrededor(l, c, escribe('in-progress'));
+    assert.match(historiaDe(), /status: done/, `se siguió una variable que puede valer otra cosa: ${c}`);
+  }
+  // después de un cd, una ruta relativa es de otra carpeta
+  const { programas } = require(HOOK);
+  const raiz = path.resolve(scripts, '..', '..', '..');
+  assert.strictEqual(programas('node skills/tycon-pipeline/scripts/marker.js status', raiz).todosReconocidos, true, 'precondición');
+  assert.strictEqual(programas(`cd ${falso} && node skills/tycon-pipeline/scripts/marker.js status`, raiz).todosReconocidos, false,
+    'una ruta relativa después de un cd se comparó con la carpeta de la sesión');
+});
+
+let edicion = 0;
+/**
+ * Una edición con la herramienta de edición de otra sesión, como la ve el gancho: su llamada en la conversación de esa
+ * sesión (bajo la carpeta de Claude Code), el evento de antes, la escritura y el de después.
+ */
+function editaOtraSesion(l, sesion, archivo, contenido, { enSuConversacion = true, hora = new Date(), despues = 'PostToolUse' } = {}) {
+  const tr = path.join(l.home, '.claude', 'projects', 'p', `${sesion}.jsonl`);
+  fs.mkdirSync(path.dirname(tr), { recursive: true });
+  const id = `toolu_edit_${++edicion}`;
+  fs.appendFileSync(tr, enSuConversacion ? `${JSON.stringify({ type: 'assistant', timestamp: hora.toISOString(), message: { content: [{ type: 'tool_use', id, name: 'Edit', input: { file_path: archivo } }] } })}\n` : '');
+  const ev = (e) => JSON.stringify({ session_id: sesion, tool_use_id: id, transcript_path: tr, cwd: l.repo, hook_event_name: e, tool_name: 'Edit', tool_input: { file_path: archivo } });
+  assert.strictEqual(spawnSync(process.execPath, [HOOK], { input: ev('PreToolUse'), env: l.env, encoding: 'utf8' }).status, 0);
+  fs.writeFileSync(archivo, contenido);
+  assert.strictEqual(spawnSync(process.execPath, [HOOK], { input: ev(despues), env: l.env, encoding: 'utf8' }).status, 0);
+}
+
+// 🔴 Falla con: lo que escribe otra sesión con Edit mientras corre un comando largo de ésta se le atribuye al comando y
+// se anota (o se deshace) como suyo (T-420, causa b: coordination.js open, board.js set, az … set-vote).
+test('T36 · WriteAfter_OtherSessionEditDuringCommand_NotTheCommands @story-8.320 @ac-2', () => {
+  const l = lab();
+  const f = l.f('specs/story-1.1-hecha.md');
+  const r = alrededor(l, 'N=node; $N espera.js', () => editaOtraSesion(l, 's2', f, historia('1.1', 'review')), { sesion: 's1' });
+  assert.match(fs.readFileSync(f, 'utf8'), /status: review/, 'se deshizo lo que escribió otra sesión');
+  assert.match(r.ctx, /otra sesión editó/, 'con el deshacer prendido, se avisa');
+  const filas = renglones(r.gates);
+  assert.ok(filas.some((x) => x.name === 'escritura-de-otra-sesion' && x.status === 'kept'), r.gates);
+  assert.ok(!filas.some((x) => x.name === 'escritura-vista-despues'), r.gates);
+  // dos ediciones seguidas de otra sesión, y en el modo que anota: tampoco queda como «habría deshecho»
+  const a = enModoAnota(lab());
+  const fa = a.f('specs/story-1.1-hecha.md');
+  const ra = alrededor(a, 'N=node; $N espera.js', () => { editaOtraSesion(a, 's2', fa, historia('1.1', 'review')); editaOtraSesion(a, 's3', fa, historia('1.1', 'done')); }, { sesion: 's1' });
+  assert.ok(!renglones(ra.gates).some((x) => x.status === 'would-undo'), ra.gates);
+  assert.strictEqual(ra.ctx, '', 'en el modo que anota no se le dice nada al agente');
+});
+
+test('T37 · WriteAfter_OtherSessionEdit_CommandAlsoWrote_StillCounts @story-8.320 @ac-2', () => {
+  const casos = {
+    'el comando escribió encima de la edición de otra sesión': (l, f) => { editaOtraSesion(l, 's2', f, historia('1.1', 'review')); fs.writeFileSync(f, historia('1.1', 'done')); },
+    'el comando escribió antes de la edición de otra sesión': (l, f) => { fs.writeFileSync(f, historia('1.1', 'done')); editaOtraSesion(l, 's2', f, `${historia('1.1', 'done')}\nmás\n`); },
+    'la otra escritura fue por consola (sin registro)': (l, f) => fs.writeFileSync(f, historia('1.1', 'review')),
+    'la edición de otra sesión no está en su conversación': (l, f) => editaOtraSesion(l, 's2', f, historia('1.1', 'review'), { enSuConversacion: false }),
+    'la edición de otra sesión falló': (l, f) => editaOtraSesion(l, 's2', f, historia('1.1', 'review'), { despues: 'PostToolUseFailure' }),
+    'su llamada en la conversación es de antes del comando': (l, f) => editaOtraSesion(l, 's2', f, historia('1.1', 'review'), { hora: new Date(Date.now() - 60 * 60 * 1000) }), // stable-data: una hora antes
+
+  };
+  for (const [que, hacer] of Object.entries(casos)) {
+    const l = lab();
+    const f = l.f('specs/story-1.1-hecha.md');
+    const antes = fs.readFileSync(f, 'utf8');
+    alrededor(l, 'N=node; $N espera.js', () => hacer(l, f), { sesion: 's1' });
+    assert.strictEqual(fs.readFileSync(f, 'utf8'), antes, `se descontó: ${que}`);
+  }
+  // la edición de la misma sesión no la descuenta esta regla (la ve la de lo que corre a la vez)
+  const c = enModoAnota(lab());
+  const fc = c.f('specs/story-1.1-hecha.md');
+  const rc = alrededor(c, 'N=node; $N espera.js', () => editaOtraSesion(c, 's1', fc, historia('1.1', 'review')), { sesion: 's1' });
+  assert.ok(!renglones(rc.gates).some((x) => x.name === 'escritura-de-otra-sesion'), rc.gates);
+});
+
+// 🔴 Falla con: un guion del arnés con su salida redirigida a un registro en una carpeta temporal (`> /tmp/x.log`) no se
+// reconoce, y lo que escribe en la historia queda como «habría deshecho» (T-420, casos 5 y 9).
+test('T38 · WriteAfter_HarnessScriptOutputToATempFile_Recognized @story-8.320 @ac-5', () => {
+  const l = lab();
+  // la carpeta temporal de la sesión, como en una consola de verdad: la del laboratorio
+  l.env.TMPDIR = os.tmpdir();
+  const historiaDe = () => fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8');
+  const escribe = (s) => () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', s));
+  const fuera = path.join(l.base, 'fuera');
+  fs.mkdirSync(fuera);
+  const registro = path.join(fuera, 'done.log');
+  alrededor(l, `cd ${l.repo} && node ${MARKER} update-story-status ${l.f('specs/story-1.1-hecha.md')} done > ${registro} 2>&1; echo "exit $?"; grep -v "^\\[hermanos\\]" ${registro} | tail -15 | cut -c1-240`, escribe('done'));
+  assert.match(historiaDe(), /status: done/, 'marker.js con la salida a un registro temporal no se reconoció');
+  alrededor(l, `node ${MARKER} complete-step reviewers > ${fuera}/rev.log 2>&1; echo rev=$?; node "${MARKER}" complete-step prepare-commit >> "${fuera}/prep.log" 2>&1; echo prep=$?`, escribe('review'));
+  assert.match(historiaDe(), /status: review/, 'dos llamadas con su salida a registros temporales no se reconocieron');
+  // lo que no es un archivo temporal de afuera, no: adentro del repo (también en mayúsculas, con comodín o con `..`), en
+  // la carpeta del estado, relativa, con variable, con barra invertida, un enlace o un enlace duro que entran
+  const historiaAbs = l.f('specs/story-1.1-hecha.md');
+  fs.symlinkSync(historiaAbs, path.join(fuera, 'enlace.md'));
+  const destinos = [l.f('specs/notas.txt'), 'salida.txt', path.join(l.estado, 'x.log'), path.join(fuera, 'enlace.md'), path.join(fuera, 'duro.md'),
+    `$R/x.log`, `${fuera}/../repo/specs/story-1.1-hecha.md`, `${l.repo.slice(0, -4)}rep?/specs/story-1.1-hecha.md`, `${fuera}\\ x/a.log`];
+  if (process.platform === 'darwin') destinos.push(historiaAbs.toUpperCase());
+  for (const destino of destinos) {
+    // el enlace duro, recién hecho: deshacer la vuelta anterior pudo dejar la historia en otro archivo
+    fs.rmSync(path.join(fuera, 'duro.md'), { force: true });
+    fs.linkSync(historiaAbs, path.join(fuera, 'duro.md'));
+    alrededor(l, `R=${fuera}; node ${MARKER} status > ${destino}`, escribe('in-progress'));
+    assert.match(historiaDe(), /status: review/, `una redirección a ${destino} se reconoció`);
+  }
+});

@@ -2591,6 +2591,8 @@ function heavyTurns(sdir, nowMs, problems) {
 async function collect(opts = {}) {
   const home = opts.home || os.homedir();
   const sdir = opts.stateDir || stateDir(home);
+  // los pedidos, con la lectura guardada de la máquina (work-in-progress.js `readPrs`, T-600) de esta casa
+  if (!opts.queryPrs) opts = { ...opts, queryPrs: (qs) => readPrs(qs, { cacheFile: path.join(sdir, 'office', 'pr-reads.json') }) };
   const nowMs = opts.now ? Date.parse(opts.now) : Date.now();
   // la carga de la máquina se mide mientras se arma el resto; `machine: false` no la mide (quien sólo lee las firmas)
   const load = opts.machine === false ? null : machineLoad(opts.machine).catch(() => ({}));

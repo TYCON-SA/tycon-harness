@@ -26,7 +26,8 @@
  * · `/live/machine` y `/live/enroll`, las rutas de la máquina: si las contesta el candado de la plataforma, también es un
  *   AVISO («falta el paso de una vez»): las máquinas no tienen cómo pasarlo y sus oficinas quedan afuera, pero nada se ve sin
  *   sesión, y una organización que no usa oficinas no tiene por qué dar la prueba en rojo. Las reconoce el encabezado propio
- *   del sitio; un sitio de antes, sin esas rutas, no avisa nada.
+ *   del sitio; un sitio de antes, sin esas rutas, no avisa nada. Si esas dos llegan y el candado contesta `/live/board`, el
+ *   aviso es otro, «el tablero no llega al sitio»: cada máquina sigue con su tablero local y nadie lo nota.
  * El primer pedido espera hasta `--wake-timeout` (90 s por defecto): un sitio dormido tarda ~1 minuto en despertar.
  *
  * ── USO ─────────────────────────────────────────────────────────────────────────────────────────
@@ -45,8 +46,9 @@ const MOTIVOS = Object.freeze(['/healthz cuenta de más', 'el sitio está frenad
   'sin Referer: el candado de la plataforma frenaría las escrituras de Configuración']);
 // lo que la prueba avisa sin fallar: la configuración del candado, no la imagen. Cerrado: el resumen de la mañana sólo repite lo de esta lista
 const AVISOS = Object.freeze(['la página de salida queda detrás del candado: con el candado vencido, «Saliste» pasa antes por el inicio de sesión de la plataforma; la receta de tu entorno trae la orden de una vez',
-  'falta el paso de una vez: el candado de la plataforma contesta las rutas de la máquina, y las oficinas no le llegan al sitio; la receta de tu entorno trae la orden']);
-const [AVISO_SALIDA, FALTA_PASO] = AVISOS;
+  'falta el paso de una vez: el candado de la plataforma contesta las rutas de la máquina, y las oficinas no le llegan al sitio; la receta de tu entorno trae la orden',
+  'el tablero no llega al sitio: el candado de la plataforma no deja pasar /live/board, y cada máquina sigue con su tablero local; la receta de tu entorno trae la orden de una vez, con /live/board en la lista']);
+const [AVISO_SALIDA, FALTA_PASO, FALTA_TABLERO] = AVISOS;
 const [HEALTHZ_DE_MAS, FRENADO, SIN_SESION, API_CON_DATOS, SIN_NO_STORE, ACEPTA_HTTP, SIN_REFERER] = MOTIVOS;
 const WAKE_DEFAULT_S = 90;
 const PLAZO_MS = 15000;
@@ -155,7 +157,8 @@ async function salidaDetrasDelCandado(base) {
  * Las rutas de la máquina, sin sesión: ¿llegan al sitio? `{ capa, aviso, medido }`. Las contesta el candado: el aviso. Sin
  * el encabezado del sitio (un sitio de antes de las oficinas): no se pudo medir, y no avisa nada. `/live/board` (el tablero
  * compartido, historia 8.340) va última: un sitio de antes del tablero ya quedó medido con las otras dos, y sin ella sólo se
- * dice «sin la puerta del tablero».
+ * dice «sin la puerta del tablero». Si las otras dos llegan y a ella la contesta el candado, el aviso es el del tablero:
+ * a la lista del candado le falta sólo esa ruta.
  */
 async function rutasDeLaMaquina(base) {
   const pasos = [];
@@ -167,7 +170,8 @@ async function rutasDeLaMaquina(base) {
     if (r.status >= 300 && r.status < 400 && loc) {
       try { const d = new URL(loc, base); alCandado = d.origin === base.origin && d.pathname.startsWith('/.auth/'); } catch { alCandado = false; }
     }
-    if (alCandado) return { capa: pasos.join(' · '), aviso: FALTA_PASO, medido: true };
+    // las otras dos ya llegaron: sólo le falta /live/board a la lista del candado, y el aviso lo nombra (T-585)
+    if (alCandado) return { capa: pasos.join(' · '), aviso: ruta === '/live/board' ? FALTA_TABLERO : FALTA_PASO, medido: true };
     if (ruta === '/live/board' && !r.headers.get(ENCABEZADO_DEL_SITIO)) return { capa: `${pasos.join(' · ')} (sin la puerta del tablero)`, aviso: null, medido: true };
     if (!r.headers.get(ENCABEZADO_DEL_SITIO)) return { capa: `${pasos.join(' · ')} (sin las rutas de la máquina)`, aviso: null, medido: false };
   }
@@ -287,7 +291,7 @@ async function main(argv) {
   }
 }
 
-module.exports = { MOTIVOS, AVISOS, FALTA_PASO, ENCABEZADO_DEL_SITIO, rutasDeLaMaquina };
+module.exports = { MOTIVOS, AVISOS, FALTA_PASO, FALTA_TABLERO, ENCABEZADO_DEL_SITIO, rutasDeLaMaquina };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((c) => process.exit(c), (e) => {

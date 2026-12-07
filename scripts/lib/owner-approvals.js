@@ -266,6 +266,8 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
       dichos.push([rotulo, valor]);
       partes.push(`${rotulo}: ${valor ? sinPunto(vista(valor)) : 'el cambio no lo dice'}.`);
     }
+    // una corrección tapa la explicación de otro commit que sólo explica: el dueño sabe que hay una versión vieja que no ve
+    if (explica.reemplazadas > 0) partes.push(`La explicación corregida reemplaza ${explica.reemplazadas} explicación(es) de antes.`);
   } else partes.push('El cambio no explica qué hace, por qué ni su riesgo: pedile a la sesión que lo escriba en sus commits (Cambia-control:, Por-que:, Riesgo:) antes de firmar.');
   if (clickDelDueno && !soloClick && Array.isArray(descripciones)) partes.push(`«${APRUEBA}»: ${sinPunto(vista(descripciones[0]))}. «${NIEGA}»: ${sinPunto(vista(descripciones[1]))}. Sólo vale tu click.`);
   const pregunta = `${partes.join(' ')} (${sello})`;

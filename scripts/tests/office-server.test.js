@@ -477,6 +477,40 @@ require('fs').writeFileSync(${JSON.stringify(own)}, JSON.stringify({ at: new Dat
   q.close();
 });
 
+test('T8c PrPhoto_NotRenewedWithKeeperAlive @T-600: con el cuidador de pedidos vivo en la máquina, la oficina no relee los pedidos', async () => {
+  // 🔴 mutación: sacar `keeperAlive()` de refreshPrPhoto (la oficina relee cada 3 minutos aunque el cuidador ya lo haga)
+  const m = toy();
+  const script = path.join(m.sdir, 'fake-refresh.js');
+  fs.writeFileSync(script, `require('fs').appendFileSync(${JSON.stringify(`${script}.log`)}, 'x\\n');`);
+  const runs = () => { try { return fs.readFileSync(`${script}.log`, 'utf8').trim().split('\n').length; } catch { return 0; } };
+  // el latido de un cuidador vivo: este mismo proceso, latiendo ahora
+  fs.mkdirSync(path.join(m.sdir, 'pr-keeper'), { recursive: true });
+  fs.writeFileSync(path.join(m.sdir, 'pr-keeper', 'keeper.json'), JSON.stringify({ pid: process.pid, interval: 540, beatAt: new Date().toISOString() }));
+  // la foto que dejó su última vuelta, de ahora
+  const photo = path.join(m.sdir, 'stuck-prs-photo.json');
+  fs.writeFileSync(photo, JSON.stringify({ at: new Date().toISOString(), lecturas: {} }));
+  openSync(m, { TYCON_OFFICE_PR_REFRESH: script, TYCON_OFFICE_PR_PHOTO_MS: '200' });
+  const p = page(readLock(m));
+  await p.next();
+  await sleep(1000);
+  assert.strictEqual(runs(), 0, 'la foto la deja el cuidador');
+  // un cuidador que cuenta como vivo pero no dejó foto en 13 minutos: la oficina la renueva igual
+  const vieja = (Date.now() - 13 * 60000) / 1000;
+  fs.utimesSync(photo, vieja, vieja);
+  await sleep(1000);
+  assert.ok(runs() >= 1, `con la foto vieja lee ella (${runs()})`);
+  const conVieja = runs();
+  fs.writeFileSync(photo, JSON.stringify({ at: new Date().toISOString(), lecturas: {} }));
+  await sleep(600);
+  assert.ok(runs() <= conVieja + 1, 'con la foto nueva del cuidador vuelve a no leer');
+  // sin cuidador, la oficina vuelve a leer sola
+  fs.rmSync(path.join(m.sdir, 'pr-keeper', 'keeper.json'));
+  const antes = runs();
+  await sleep(1000);
+  assert.ok(runs() > antes, `sin cuidador lee ella (${runs()})`);
+  p.close();
+});
+
 // Un clasificador de juguete que anota cada vez que corre. Es lento a propósito: la foto no lo espera.
 const fakeClassifier = (m) => {
   const script = path.join(m.home, 'topics-falso.js');
