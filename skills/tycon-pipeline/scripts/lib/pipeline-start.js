@@ -131,6 +131,19 @@ function computeSpecStaleness(fm, hoyMs) {
   };
 }
 
+/**
+ * El modo de trabajo al arrancar (scripts/lib/work-mode-choice.js `atEntry`), detrás de su `LIVE`: apagado no hace nada
+ * y devuelve null. Prendido, la línea para las acciones: el modo registrado, o el cuadro que hay que mostrar.
+ */
+function eleccionDelModo(o) {
+  let WMC;
+  try { WMC = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { return null; }
+  const r = WMC.atEntry({ live: WMC.LIVE, ...o });
+  if (!r) return null;
+  if (r.ok) return `MODO: registrado «${r.registro.nombre}» (${path.basename(r.archivo)})`;
+  return `MODO: ${r.motivo}${r.cuadro && r.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: r.cuadro.questions })}` : ''}`;
+}
+
 // El marker.js que corre el arranque: el instalado, no el del repo.
 const markerInstalado = () => path.join(require('./state-dir.js').installedSkillsDir(), 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
 
@@ -712,6 +725,10 @@ function computeStart(args) {
   } else {
     actions.push('PIPE-C6: modo autónomo OFF (--no-autonomous o TYCON_PIPELINE_NO_AUTONOMOUS=1) → HITL puro');
   }
+
+  // El modo de trabajo de esta corrida (y de su tanda): apagado hasta la salida de los modos
+  const modo = eleccionDelModo({ repo, sesion: resolveSessionId(), tanda: tanda ? tanda.nombre : null, historia: storyId });
+  if (modo) actions.push(modo);
 
   // PIPE-C7 (discoverability): si el repo tiene specs Playwright pero NO declaró su
   // gate E2E en .tycon/advisors.yaml → avisar FUERTE acá (si no, el pipeline saltearía los E2E

@@ -4279,6 +4279,12 @@
       "requiere": []
     },
     {
+      "__nota": "en Windows la firma de un cambio de controles sale con un click desde la pestaña: entra por la entrada de node del guion, que la consola lanza directo (la cadena de tres niveles medida). `pending` da ese comando, el freno da su cuadro y el guion lo comprueba; siguen negados el guion de bash por la pestaña, la entrada de una copia, otros argumentos, la consola PowerShell y, en Mac y Linux, la entrada de node. Árboles de procesos inventados con la forma medida, casa y repo de juguete con mkdtemp; unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-control-signature.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "una firma sin persona («hecho y avisado» o la delegación) sale sólo con el control previo de su guion: sin él se niega sin gastar el pedido, también en el chequeo previo del freno; y la prueba de cruce: cada llamada de firma del árbol que puede salir sin persona pasa su control previo. En proceso; un segundo.",
       "raiz": "arnes",
       "ruta": "tests/signatures-without-person.test.js",
@@ -4486,6 +4492,18 @@
       "__nota": "«Corrió con» (scripts/lib/ran-with.js, T-565): la versión del arnés, el perfil, la huella de la configuración local y los modos con que arranca cada ejecución; marker.js set la anota al nacer; la vista de Ejecuciones la muestra por lista blanca con la marca «cambió desde». HOME temporal. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/ran-with.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.5: el modo de trabajo que elige el dev al encargar (scripts/lib/work-mode-choice.js). El cuadro con el predeterminado primero, el click que lo registra, sin persona el predeterminado, subir siempre y bajar sólo antes de programar, la copia del modo con su huella, la línea del pedido, la propuesta de la coordinadora y la constancia de Codex. Apagado (LIVE) hasta la salida de los modos: las entradas no cambian nada. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-mode-choice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.5: la elección pendiente que deja `coordination.js open --mode-choice | --proposal` se borra si el lanzamiento falla, para que no la tome otra sesión que entre en esa carpeta. Con un lanzador de juguete. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/coordination-mode-choice.test.js",
       "requiere": []
     },
     {

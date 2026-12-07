@@ -1178,10 +1178,13 @@ function keeperLines(opts, problems) {
     const K = require('./pr-keeper.js');
     const avisos = K.peekNotices({ home });
     const lines = avisos.lines.map((l) => `Coordinación: ${l}`);
-    // con el cuidador designado en otra máquina (coordination.pr_keeper_machine, T-600), ésta no lanza el suyo
-    let enOtra = false;
-    try { enOtra = (opts.keeperMachine || (() => K.maquinaDelCuidador({ home, env: opts.env || process.env })))().otra === true; } catch { enOtra = false; }
-    if (!enOtra && !K.alive({ home, ...(opts.now == null ? {} : { now: Number(opts.now) }) }) && fs.existsSync(path.join(tree, 'team-repos.json'))) {
+    // con el cuidador designado en otra máquina (coordination.pr_keeper_machine, T-600), ésta no lanza el suyo. Se
+    // pregunta sólo cuando la línea saldría: saber qué máquina es ésta puede lanzar `scutil` en macOS, y el aviso corre
+    // en cada turno. El perfil es el del árbol del aviso
+    const enOtra = () => {
+      try { return (opts.keeperMachine || (() => K.maquinaDelCuidador({ home, env: opts.env || process.env, arnes: tree })))().otra === true; } catch { return false; }
+    };
+    if (!K.alive({ home, ...(opts.now == null ? {} : { now: Number(opts.now) }) }) && fs.existsSync(path.join(tree, 'team-repos.json')) && !enOtra()) {
       lines.push(`Coordinación: el cuidador de pedidos no corre: lanzalo de fondo con node "${path.join(__dirname, 'pr-keeper.js')}" run`);
     }
     // se borran recién con los renglones ya armados para el turno
@@ -3553,6 +3556,24 @@ function untrustedFolder({ name, repo, branch, slot, copy, where, said }) {
   return `Claude Code no abrió la sesión: la carpeta ${where} (${kind}) no está aprobada en esta versión de Claude Code, que pide aprobar cada copia y cada puesto aparte, aunque la principal lo esté.${said} La aprueba una persona una vez: cd ${q(where)} y claude, aceptá si pregunta y salí con /exit. Después volvé a abrir la sesión en esa misma carpeta: ${retry}. ${leftBehind({ slot, copy })} No reintenté.`;
 }
 
+// El modo de trabajo al encargar (scripts/lib/work-mode-choice.js), detrás de su LIVE: apagado hasta la salida de los
+// modos. Sin el módulo (unas skills sin el arnés al lado) no hay modos
+function wmc() {
+  try { return require(path.join(__dirname, '..', 'lib', 'work-mode-choice.js')); } catch (_) { return null; }
+}
+const MODOS_APAGADOS = 'los modos de trabajo todavía están apagados';
+
+/**
+ * `propose-modes`: los cuadros de la coordinadora con el modo que propone para cada tarea (`tasks`: `{ task, mode, why }`),
+ * de a cuatro preguntas. El click del dev queda en el registro de aprobaciones de esta sesión, y `open --mode-choice
+ * <tarea>` lo pasa a la sesión nueva.
+ */
+function proposeModes(opts = {}) {
+  const WMC = wmc();
+  if (!WMC) return { ok: false, motivo: 'no encontré scripts/lib/work-mode-choice.js' };
+  return WMC.proposeModes({ live: WMC.LIVE, casa: opts.home, sesion: sessionOf(opts), tasks: opts.tasks, tree: opts.tree });
+}
+
 /**
  * Abre una sesión de fondo con nombre y encargo. Nunca reintenta; sólo una apertura que salió bien queda anotada. Sin
  * nombre (o con «auto»), toma el primero libre de `coordination.session_names`.
@@ -3570,6 +3591,14 @@ function openNow(opts) {
   let { name } = opts;
   const auto = name === undefined || name === null || name === '' || name === 'auto';
   const no = (message) => ({ ok: false, message: oneLine(message) });
+  // `--mode-choice <tarea>`: el modo que eligió el dev en el cuadro de la coordinadora. Apagado, no abre nada
+  // `--proposal <modo> --why "<porqué>"`: con la persona ausente, la propuesta de la coordinadora queda como nota del
+  // predeterminado. Una de las dos, nunca las dos
+  if (opts.modeChoice != null && opts.proposal != null) return no('--mode-choice y --proposal no van juntas: no la abrí.');
+  // `opts.wmc`: el módulo de los modos que pasa una prueba (prendido); si no, el de verdad
+  const WMC = opts.modeChoice != null || opts.proposal != null ? (opts.wmc || wmc()) : null;
+  if (opts.modeChoice != null && (!WMC || !WMC.LIVE)) return no(`--mode-choice: ${MODOS_APAGADOS}: no la abrí.`);
+  if (opts.proposal != null && (!WMC || !WMC.LIVE)) return no(`--proposal: ${MODOS_APAGADOS}: no la abrí.`);
   if (isCodex(env) && !opts.launcher) return no('Codex no tiene cómo abrir una sesión de fondo: esa sesión la abre el dueño.');
   if (!auto && !NAME_RE.test(String(name))) return no('El nombre de la sesión va con letras, números, guion o guion bajo, sin espacios: no la abrí.');
   const s = capCheck({ ...opts, home, env, now });
@@ -3657,7 +3686,16 @@ function openNow(opts) {
   if (!fs.existsSync(where)) return no(`La carpeta ${where} no existe: no la abrí.`);
   // Si no abrió, el puesto vuelve a quedar libre, la copia se borra, y la rama que se creó para el trabajo no queda. Lo
   // que se reusó ya estaba: queda como estaba.
+  // la elección pendiente que dejó esta apertura vale sólo para la sesión que se abre: si no abrió, se borra, o la
+  // tomaría la próxima sesión que entre en esta carpeta
+  let pendienteAbierta = null;
+  const soltarPendiente = () => {
+    if (!pendienteAbierta) return;
+    try { fs.rmSync(pendienteAbierta, { force: true }); } catch (_) { /* queda en el disco: la frena su frescura de 30 minutos */ }
+    pendienteAbierta = null;
+  };
   const fail = (message) => {
+    soltarPendiente();
     if (opts.reuse) return no(`${message} La ${slot ? 'carpeta del puesto' : 'copia'} ${where} queda como estaba.`);
     if (slot) {
       workSlots.release({ home, env, slot: slot.path, owner: { name } });
@@ -3677,6 +3715,17 @@ function openNow(opts) {
     : copy
       ? `${task}${heavyRule} — Trabajás en la copia ${copy.path}, en la rama ${copy.branch}. Al terminar, dejá todo commiteado, empujado y con su pedido abierto.`
       : `${task}${heavyRule}`;
+  // la elección pendiente de la sesión nueva, antes de lanzarla: su primera entrada la consume
+  if (WMC && opts.modeChoice != null) {
+    const mc = WMC.openChoice({ live: WMC.LIVE, casa: home, tarea: opts.modeChoice, coordinadora: sessionOf({ ...opts, env }), name, cwd: where, ahora: now });
+    if (!mc.ok) return fail(`--mode-choice: ${mc.motivo}: no la abrí.`);
+    pendienteAbierta = mc.pendiente || null;
+  }
+  if (WMC && opts.proposal != null) {
+    const mp = WMC.openProposal({ live: WMC.LIVE, casa: home, mode: opts.proposal, why: opts.why, coordinadora: sessionOf({ ...opts, env }), name, cwd: where, ahora: now });
+    if (!mp.ok) return fail(`--proposal: ${mp.motivo}: no la abrí.`);
+    pendienteAbierta = mp.pendiente || null;
+  }
   const launcher = resolveLauncher(opts);
   if (launcher.error) return fail(launcher.error);
   const timeoutMs = opts.timeoutMs || LAUNCH_TIMEOUT_MS;
@@ -3701,6 +3750,7 @@ function openNow(opts) {
       const line = untrustedSaid(out);
       const said = line ? ` Claude Code dijo: «${line}».` : '';
       if (!slot && !copy) return fail(`La carpeta ${where} todavía no está aprobada para Claude Code: la abre el dueño una vez. Mientras tanto, la sesión la abre el dueño y yo le doy el encargo.${said}`);
+      soltarPendiente();
       return no(untrustedFolder({ name, repo: opts.repo, branch: opts.branch, slot, copy, where, said }));
     }
     return fail(`El lanzador falló: ${first || (r.signal ? `lo cortó la señal ${r.signal}` : `salió con código ${r.status}`)}. No reintenté.`);
@@ -4664,9 +4714,21 @@ function main(argv) {
       process.stderr.write('coordination.js: open no elige el modo de permisos: copia el de la sesión que lo llama.\n');
       return 2;
     }
-    const r = open({ ...base, name: f.name, cwd: f.cwd, repo: f.repo, branch: f.branch, slot: f.slot === true, reuse: f.reuse === true, task: f.rest.join(' '), timeoutMs: f['timeout-ms'] ? Number(f['timeout-ms']) : undefined });
+    const r = open({ ...base, name: f.name, cwd: f.cwd, repo: f.repo, branch: f.branch, slot: f.slot === true, reuse: f.reuse === true, task: f.rest.join(' '), timeoutMs: f['timeout-ms'] ? Number(f['timeout-ms']) : undefined, ...(f['mode-choice'] !== undefined ? { modeChoice: f['mode-choice'] } : {}), ...(f.proposal !== undefined ? { proposal: f.proposal, why: f.why } : {}) });
     process.stdout.write(`${r.message}\n`);
     return r.ok ? 0 : 1;
+  }
+  if (cmd === 'propose-modes') {
+    // una tarea por renglón: --task "<encargo>" --mode <id> --why "<porqué>", repetidos
+    const tasks = [];
+    for (let i = 0; i < more.length; i += 1) {
+      const [k, v] = [more[i], more[i + 1]];
+      if (k === '--task') { tasks.push({ task: v }); i += 1; } else if ((k === '--mode' || k === '--why') && tasks.length) { tasks[tasks.length - 1][k.slice(2)] = v; i += 1; }
+    }
+    const r = proposeModes({ ...base, home: require('os').homedir(), tasks });
+    if (!r.ok) { process.stderr.write(`coordination.js: ${r.motivo}\n`); return 1; }
+    process.stdout.write(`${JSON.stringify({ cuadros: r.cuadros, tareas: r.tareas }, null, 2)}\n`);
+    return 0;
   }
   if (cmd === 'close') {
     const r = close({ ...base, name: f.name });
@@ -4714,7 +4776,7 @@ function main(argv) {
     (r.code === 0 ? process.stdout : process.stderr).write(`${r.code === 0 ? '' : 'coordination.js: '}${r.message}\n`);
     return r.code;
   }
-  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) -- <encargo> | close --name <n> | stop --name <n> | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" | watch-tasks [<ruta> | --off]\n');
+  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] -- <encargo> | propose-modes (--task "<encargo>" --mode <id> --why "<porqué>")… | close --name <n> | stop --name <n> | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" | watch-tasks [<ruta> | --off]\n');
   return 2;
 }
 
@@ -4724,6 +4786,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };

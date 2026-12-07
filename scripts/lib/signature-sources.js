@@ -269,6 +269,10 @@ const rutaALaVista = (r) => {
 const OPCIONES_DEL_GUION = ['--root', '--base', '--entries', '--file', '--rev', '--out', '--range', '--expect'];
 // el guion de los controles de este mismo árbol: arma la lista de una firma por rango como la arma al firmar
 const GUION_DE_CONTROLES = path.join(__dirname, '..', 'ci', 'run-base-controls.sh');
+// su entrada de node, que corre el mismo programa: el pedido que la nombra (la forma de Windows) arma la lista con el
+// node de este proceso, sin bash en el medio
+const ENTRADA_DE_CONTROLES = path.join(__dirname, '..', 'ci', 'run-base-controls-window.js');
+const porLaEntrada = (palabra) => String(palabra || '').replace(/['"]/g, '').split(/[\\/]/).pop().toLowerCase() === path.basename(ENTRADA_DE_CONTROLES);
 
 /**
  * Las rutas de una firma por rango (`approve --base <rev> --range <base>...<punta> --expect <huella>`), que no nombra los
@@ -310,7 +314,8 @@ function listaDelRango(palabras, raiz) {
   if (!/^[0-9a-f]{64}$/.test(String(huella || ''))) return { error: 'la firma por rango no trae --expect con la huella de su lista: no sé qué archivos de control firma' };
   const clave = JSON.stringify([path.resolve(raiz), base, rango, huella]);
   if (LISTAS.has(clave)) return LISTAS.get(clave);
-  const r = spawnSync('bash', [GUION_DE_CONTROLES, 'entries', '--root', raiz, '--base', base, '--range', rango, '--expect', huella],
+  const porNode = porLaEntrada(p[0]);
+  const r = spawnSync(porNode ? process.execPath : 'bash', [porNode ? ENTRADA_DE_CONTROLES : GUION_DE_CONTROLES, 'entries', '--root', raiz, '--base', base, '--range', rango, '--expect', huella],
     { cwd: raiz, windowsHide: true, encoding: 'utf8', timeout: 15000, maxBuffer: 8 * 1024 * 1024 });
   let leido = null;
   try { leido = r.status === 0 ? JSON.parse(String(r.stdout).trim()) : null; } catch (_) { leido = null; }

@@ -71,6 +71,8 @@
 #   bash scripts/ci/run-base-controls.sh approve --root <dir> [--base <rev>] --entries '<json>' [--out <ruta>] [--terminal]
 #   bash scripts/ci/run-base-controls.sh approve --root <dir> --file <ruta> --rev <commit> [--out <ruta>] [--terminal]
 #   bash scripts/ci/run-base-controls.sh approve --root <dir> --base <rev> --range <base>...<punta> --expect <huella> [--out <ruta>] [--terminal]
+#   En Windows, desde una pestaña, `approve` entra por node: run-base-controls-window.js, al lado de este guion, con los
+#   mismos argumentos (`pending` da ese comando). Con --terminal va con bash, también en Windows.
 #        (la lista la arma el guion desde el pedido, como `pending`, y la huella es la que `pending` imprime: el comando no
 #        nombra ningún archivo, y así lo firma también el click cuando la lista nombra la puerta de producción)
 #   bash scripts/ci/run-base-controls.sh entries --root <dir> --base <rev> --range <base>...<punta> --expect <huella>   (esa lista, en JSON)
@@ -902,13 +904,24 @@ function guionParaFirmar() {
   const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return p; } };
   return real(instalado) === real(propio) ? propio : instalado.replace(/\\/g, '/');
 }
+// En Windows la firma desde una pestaña entra por node, con la entrada que está al lado de este guion: la ventana de
+// permiso comprueba la cadena de procesos de la consola a node, y con el bash de este guion en el medio se corta. En Mac
+// y Linux, por bash, como siempre. La forma de la terminal (`conBash`) va por bash en todos lados: en Windows abre la
+// ventana nueva
+const ENTRADA_DE_NODE = 'run-base-controls-window.js';
+const EN_WINDOWS = process.platform === 'win32' || process.env.TYCON_WAIVER_PLATFORM === 'win32';
+const conLaEntrada = (ruta) => ruta.replace(/run-base-controls\.sh$/, ENTRADA_DE_NODE);
+function lanzadorDeLaFirma(guion, { conBash = false } = {}) {
+  if (EN_WINDOWS && !conBash) return `node ${guion ? shq(conLaEntrada(guion)) : conLaEntrada(SELF)}`;
+  return `bash ${guion ? shq(guion) : SELF}`;
+}
 // con `guion` el comando nombra ese guion entre comillas; sin él, la ruta del repo (el rojo de la CI, que lee otra máquina)
-function signCommand(root, entries, out, base, { guion = null } = {}) {
-  return `bash ${guion ? shq(guion) : SELF} approve --root ${root === '<repo>' ? root : shq(root)}${base ? ` --base ${shq(base)}` : ''} --out ${shq(out)} --entries ${shq(JSON.stringify(entries))}`;
+function signCommand(root, entries, out, base, { guion = null, conBash = false } = {}) {
+  return `${lanzadorDeLaFirma(guion, { conBash })} approve --root ${root === '<repo>' ? root : shq(root)}${base ? ` --base ${shq(base)}` : ''} --out ${shq(out)} --entries ${shq(JSON.stringify(entries))}`;
 }
 // la misma firma sin nombrar los archivos: la lista la arma el guion desde el pedido, y la huella ata el click a la lista
 function signCommandByRange(root, out, base, range, hash, { guion = null } = {}) {
-  return `bash ${guion ? shq(guion) : SELF} approve --root ${shq(root)} --base ${shq(base)} --range ${shq(range)} --out ${shq(out)} --expect ${hash}`;
+  return `${lanzadorDeLaFirma(guion)} approve --root ${shq(root)} --base ${shq(base)} --range ${shq(range)} --out ${shq(out)} --expect ${hash}`;
 }
 
 // ── el commit armado ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1181,7 +1194,7 @@ function alarm(a) {
     const before = blobOf(a.root, from, w.path); const after = blobOf(a.root, to, w.path);
     if (before === after || approvedEntry(approvals, w.path, after || 'borrado')) continue;
     const last = trimNl(git(a.root, ['log', '-1', '--format=%H', `${from}..${to}`, '--', w.path], { allowFail: true }).stdout || '') || to;
-    console.log(`⚠️ base-controls: aviso — main trajo ${w.path} en ${short(last)} sin constancia del dueño. Revisá qué cambió (git diff ${short(from)} ${short(to)} -- ${w.path}); si está bien, lo firma el dueño: desde una sesión se corre este comando solo y él lo aprueba con su click en el cuadro de opciones o su «aprobado»: bash ${SELF} approve --root <repo> --file ${w.path} --rev ${short(to)}`);
+    console.log(`⚠️ base-controls: aviso — main trajo ${w.path} en ${short(last)} sin constancia del dueño. Revisá qué cambió (git diff ${short(from)} ${short(to)} -- ${w.path}); si está bien, lo firma el dueño: desde una sesión se corre este comando solo y él lo aprueba con su click en el cuadro de opciones o su «aprobado»: ${lanzadorDeLaFirma(null)} approve --root <repo> --file ${w.path} --rev ${short(to)}`);
   }
   for (const p of [...a.rules].sort()) {
     if (!p.endsWith('.json') || blobOf(a.root, from, p) === blobOf(a.root, to, p)) continue;
@@ -1503,6 +1516,7 @@ function cmdPending() {
     : 'base-controls: la revisión exige la constancia sólo si los controles de la base dan rojo con el pedido (lo mide `run`); con las dos pasadas en verde no la pide, salvo otro rojo (el inventario, una delegación sin probar)');
   const guion = guionParaFirmar();
   if (guion && guion !== selfPath()) console.log(`base-controls: la firma va con el guion del arnés instalado (${guion}): con el de esta copia el freno de las constancias la frena`);
+  if (EN_WINDOWS) console.log(`base-controls: en Windows la firma desde una pestaña entra por node (${ENTRADA_DE_NODE}, al lado del guion): con bash el click en el cuadro no se puede comprobar`);
   const firma = signCommand(a.root, a.entries, a.approvalsOut, a.baseArg, { guion });
   console.log(`la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): ${firma}`);
   // sin nombrar los archivos: la que sirve cuando el comando de arriba lo frena otro freno (el de producción frena todo
@@ -1841,13 +1855,15 @@ function cmdClassify() {
 // en su registro): el guion la vuelve a clasificar y escribe la línea de la refirma sólo si da lo mismo que el registro
 function approveByWindow(root, out, entries, c) {
   // el comando entero de la terminal: lo dice la negativa sólo si el guion corre fuera de la herramienta (owner-window.js)
-  const terminal = `${signCommand(root, entries, out, opt('--base'), { guion: selfPath() })} --terminal`;
+  const terminal = `${signCommand(root, entries, out, opt('--base'), { guion: selfPath(), conBash: true })} --terminal`;
   let ow = null;
   let porQue = '';
   try { ow = require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', 'lib', 'owner-window.js')); } catch (e) { ow = null; porQue = ` (${String((e && e.message) || e).split('\n')[0]})`; }
   if (!ow) { console.error(`run-base-controls approve: no encuentro la ventana de permiso al lado de este guion${porQue}: no se firmó nada. Corré el guion del arnés instalado, que la trae.`); process.exit(1); }
-  // el guion, tal como lo lanzó la consola: este proceso es el del .sh (node lo reemplazó con exec)
-  const argv = [path.join(process.env.BASE_CONTROLS_SELF_DIR, 'run-base-controls.sh'), cmd, ...rest];
+  // el guion, tal como lo lanzó la consola: este proceso es el del .sh (node lo reemplazó con exec) o, si la consola
+  // lanzó la entrada de node, el de esa entrada, que node deja en sus argumentos con su ruta entera
+  const porLaEntrada = path.basename(String(process.argv[1] || '')) === ENTRADA_DE_NODE;
+  const argv = [porLaEntrada ? process.argv[1] : path.join(process.env.BASE_CONTROLS_SELF_DIR, 'run-base-controls.sh'), cmd, ...rest];
   const sesion = process.env.CLAUDE_CODE_SESSION_ID || process.env.TYCON_SESSION_ID || process.env.CODEX_SESSION_ID || undefined;
   const firma = c && c.clase === REFRESH ? REFRESH : 'control-change';
   // la constancia que ya está en la carpeta se mira antes de la firma: después, el «Sí» del dueño no escribiría nada
