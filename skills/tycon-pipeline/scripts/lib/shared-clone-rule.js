@@ -9,7 +9,8 @@
  * sobre ella sin saberlo. El trabajo de cada sesión va en un worktree propio.
  *
  * No son worktrees de trabajo, y no hacen compartida a la copia de un dev: los que el arnés cuelga por su cuenta (los
- * sueltos, sin rama, como la copia que compara con main; los de los subagentes, bajo `.claude/worktrees/`), los que
+ * sueltos, sin rama, como la copia que compara con main; los de los subagentes, en la carpeta de copias que Claude Code
+ * tiene dentro de cada repo, `<repo>/<carpeta de Claude Code>/worktrees/`), los que
  * tienen una rama compartida (`main`, `master`, `dev`, `release/*`, como el worktree de merge) y los que git marca como
  * borrables (su carpeta ya no está). Un repo sin worktrees de trabajo no tiene copia compartida: su única copia es la
  * del dev, y ahí se commitea como siempre.
@@ -73,7 +74,7 @@ function tiene(resto, ...opciones) {
 function esDeTrabajo(bloque) {
   if (/^(prunable|bare|detached)\b/m.test(bloque)) return false;
   const dir = (bloque.match(/^worktree (.+)$/m) || [])[1] || '';
-  if (dir.split(/[\\/]/).join('/').includes('/.claude/worktrees/')) return false;
+  if (dir.split(/[\\/]/).join('/').includes(`/${require('./state-dir.js').claudeDirName()}/worktrees/`)) return false;
   const rama = (bloque.match(/^branch refs\/heads\/(.+)$/m) || [])[1];
   return Boolean(rama) && !esCompartida(rama);
 }
