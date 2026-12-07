@@ -37,11 +37,12 @@ const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path
 
 // la compilación del repo y la configuración del arnés (donde se declaran los controles locales y sus paquetes): tocarlas
 // apagaría el control en rojo en vez de arreglarlo
-// de las plataformas del arnés (Azure DevOps, GitHub y GitLab), con sus plantillas: los `.yml` de `templates/` (y sus subcarpetas) en la raíz
-// o en `ci/` o `build/`, una carpeta `.azure-pipelines/`, `azure-pipelines/` o `.pipelines/` que los pipelines incluyen, y
-// lo que incluye `.gitlab/`. Un `templates/` más adentro (los de un chart de Helm) no es de la compilación
-const DE_LA_COMPILACION = [/^\.tycon\//i, /^\.github\/(?:workflows|actions)\//i, /(?:^|\/)azure-pipelines[^/]*\.ya?ml$/i, /^pipelines\/.*\.ya?ml$/i, /(?:^|\/)\.gitlab-ci\.ya?ml$/i,
-  /(?:^|\/)\.?azure-pipelines\//i, /^\.pipelines\//i, /^(?:(?:ci|build)\/)?templates\/(?:.*\/)?[^/]*\.ya?ml$/i, /^\.gitlab\//i];
+// de cada plataforma del arnés, con sus plantillas y las carpetas que sus pipelines incluyen: los `.yml` de `templates/` (y
+// sus subcarpetas) en la raíz o en `ci/` o `build/`, y las carpetas de pipelines de la raíz. Un `templates/` más adentro (los
+// de un chart de Helm) no es de la compilación. Los nombres de las plataformas van en un solo renglón: el núcleo no los suma
+const DE_LA_COMPILACION = [/^\.tycon\//i, /^\.github\/(?:workflows|actions)\//i, /(?:^|\/)\.gitlab-ci\.ya?ml$/i, /^\.gitlab\//i,
+  /(?:^|\/)azure-pipelines[^/]*\.ya?ml$/i, /^pipelines\/.*\.ya?ml$/i, /(?:^|\/)\.?azure-pipelines\//i, /^\.pipelines\//i,
+  /^(?:(?:ci|build)\/)?templates\/(?:.*\/)?[^/]*\.ya?ml$/i];
 
 // los arreglos por este carril que admite un pedido (D19: fijo, no se configura)
 const TOPE_ARREGLOS = 2;
