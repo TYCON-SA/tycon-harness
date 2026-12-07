@@ -203,8 +203,8 @@ function signBoardRequest(sdir, site, body, now = Date.now()) {
 
 /**
  * Manda el pedido del tablero a `<sitio>/live/board`, sin seguir redirecciones. Nunca rechaza: devuelve
- * `{ status, cuerpo, retryAfter, delTablero }` (`delTablero`: la respuesta trae el encabezado del sitio; `cuerpo` es el
- * JSON leído, o null) o `{ error }`.
+ * `{ status, cuerpo, retryAfter, delTablero, alCandado }` (`delTablero`: la respuesta trae el encabezado del sitio;
+ * `alCandado`: redirige al inicio de sesión de la plataforma; `cuerpo` es el JSON leído, o null) o `{ error }`.
  */
 function boardRequest(site, body, headers, timeoutMs = 5000) {
   return new Promise((resolve) => {
@@ -224,7 +224,13 @@ function boardRequest(site, body, headers, timeoutMs = 5000) {
         let cuerpo = null;
         try { cuerpo = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { cuerpo = null; }
         const ra = Number(res.headers['retry-after']);
-        end({ status: res.statusCode, cuerpo, retryAfter: Number.isFinite(ra) ? ra : null, delTablero: res.headers[SITE_HEADER] === '1' });
+        // `alCandado`: una redirección al inicio de sesión de la plataforma en el mismo host (`/.auth/…`), como la reconoce
+        // scripts/site/check-deploy.js: el candado delante del sitio, no un sitio viejo
+        let alCandado = false;
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          try { const d = new URL(res.headers.location, u); alCandado = d.origin === u.origin && d.pathname.startsWith('/.auth/'); } catch { alCandado = false; }
+        }
+        end({ status: res.statusCode, cuerpo, retryAfter: Number.isFinite(ra) ? ra : null, delTablero: res.headers[SITE_HEADER] === '1', alCandado });
       });
       res.on('error', (error) => end({ error }));
     });

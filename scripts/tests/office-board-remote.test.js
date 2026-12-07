@@ -87,6 +87,7 @@ async function sitioDePrueba({ dataDir = tmp('sitio-'), conDisco = true, fsp } =
       if (m === '404centro') return con(404, null);
       if (m === '503') return con(503, { ok: false, codigo: 'cargando', motivo: 'el sitio está cargando' }, { 'retry-after': '1' });
       if (m === '401candado') return sinEncabezado(401, '', { 'www-authenticate': 'Bearer realm="candado"' });
+      if (m === '302candado') return sinEncabezado(302, '', { location: '/.auth/login/aad?post_login_redirect_uri=/live/board' });
       if (m === '401hora') return con(401, { ok: false, codigo: 'hora', motivo: 'la hora del pedido difiere en más de 5 minutos de la del sitio' });
       const huella = req.headers[F.BOARD_HEADERS.key];
       const k = claves.get(huella);
@@ -249,6 +250,18 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
     assert.notStrictEqual(mal.code, 0, mal.texto);
     assert.doesNotMatch(mal.lines[0], AVISO, mal.texto);
     assert.match(mal.lines[mal.lines.length - 1], AVISO);
+    // el candado que contesta con una redirección a su inicio de sesión: tampoco es un sitio viejo, y nombra /live/board
+    sitio.modo = '302candado';
+    const m302 = maquina(sitio);
+    const r302 = await correr(m302, sitio.base, ['add', 'titulo=Redirigida', 'estado=sin-empezar']);
+    assert.strictEqual(r302.code, 0, r302.texto);
+    assert.match(r302.lines[r302.lines.length - 1], /302 al inicio de sesión de la plataforma, sin el encabezado .* · si es el candado de la plataforma, le falta dejar pasar \/live\/board/);
+    assert.doesNotMatch(r302.texto, /versión vieja/);
+    // un 302 a otra página (un sitio viejo) sigue siendo el sitio viejo
+    sitio.modo = '302';
+    const viejo = await correr(maquina(sitio), sitio.base, ['add', 'titulo=Vieja', 'estado=sin-empezar']);
+    assert.match(viejo.lines[viejo.lines.length - 1], /es una versión vieja\)$/);
+    sitio.modo = '401candado';
     // check ya lo decía: no se repite
     const chk = await correr(m, sitio.base, ['check']);
     assert.match(chk.texto, /el tablero es el local: el sitio no contestó como tablero \(401/);

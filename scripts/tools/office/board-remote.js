@@ -163,6 +163,8 @@ function motivoDe(c) {
 function clasificar(r, { hayCopia }) {
   if (r.error) return { clase: 'sin-red', motivo: `sin conexión con el sitio (${r.error.code || r.error.message})` };
   if (!r.delTablero) {
+    // la redirección del candado de la plataforma no es un sitio viejo: el sitio está, y el candado no deja pasar el tablero
+    if (r.alCandado) return { clase: 'sin-red', motivo: `el sitio no contestó como tablero (${r.status} al inicio de sesión de la plataforma, sin el encabezado ${F.SITE_HEADER})` };
     if (!hayCopia && (r.status === 200 || (r.status >= 300 && r.status < 400))) return { clase: 'viejo', motivo: 'el sitio no tiene tablero (es una versión vieja)' };
     return { clase: 'sin-red', motivo: `el sitio no contestó como tablero (${r.status}, sin el encabezado ${F.SITE_HEADER})` };
   }
@@ -672,11 +674,12 @@ async function decidir(sdir, site, { zona, now, pausa }) {
 }
 
 /**
- * El aviso de una caída al tablero local, en un renglón y con el motivo. Un 401 o 403 sin el encabezado del sitio suele
- * ser el candado de la plataforma delante del sitio: entonces nombra la ruta que le falta dejar pasar.
+ * El aviso de una caída al tablero local, en un renglón y con el motivo. Un 401 o 403 sin el encabezado del sitio, o una
+ * redirección al inicio de sesión de la plataforma, suele ser el candado delante del sitio: entonces nombra la ruta que le
+ * falta dejar pasar.
  */
 function lineaDeCaida(motivo) {
-  const candado = /\((401|403), sin el encabezado /.test(String(motivo));
+  const candado = /\((401|403), sin el encabezado |\(3\d\d al inicio de sesión de la plataforma/.test(String(motivo));
   return `⚠️ el tablero no va al sitio, uso el local: ${motivo}${candado ? ' · si es el candado de la plataforma, le falta dejar pasar /live/board (check-deploy.js --url <sitio> lo confirma)' : ''}`;
 }
 

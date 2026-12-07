@@ -119,6 +119,12 @@ const DECIDIR = {
 // entregó») + 15 = 40 líneas; 2.000 + 1.400 + el aviso < 3.500 caracteres (Telegram corta en 4.096).
 const TOPE = { dependencias: { lineas: 23, caracteres: 2000 }, vigilante: { lineas: 15, caracteres: 1400 } };
 const TOPE_MENSAJE = { lineas: 40, caracteres: 3500 };
+// la cola (las líneas que van después del cuerpo: retros, pruebas, versión, avisos, el sitio) también tiene tope, y el
+// mensaje entero no pasa de TOPE_TOTAL: el cuerpo se achica en lo que la cola ocupa de más. La última línea (el sitio)
+// conserva sus avisos, que son el motivo del mensaje cuando el tablero no llega al sitio
+const TOPE_TOTAL = 4000;
+const TOPE_RENGLON_COLA = 240;
+const TOPE_RENGLON_SITIO = 600;
 const DIA_MS = 86400000;
 
 class NoSePuede extends Error {}
@@ -663,6 +669,18 @@ function acotar(textoCompleto, tope) {
   return t;
 }
 
+/**
+ * El cuerpo acotado y la cola detrás, sin pasar de TOPE_TOTAL. Cada renglón de la cola se recorta a TOPE_RENGLON_COLA,
+ * salvo el último (el del sitio, con sus avisos), a TOPE_RENGLON_SITIO; el cuerpo se achica en lo que la cola ocupa.
+ */
+function caber(cuerpo, cola, tope) {
+  const L = cola.split('\n');
+  // sólo el renglón que pasa su tope se toca: los demás quedan como están, con su sangría
+  const colaCorta = L.map((l, i) => { const n = i === L.length - 1 ? TOPE_RENGLON_SITIO : TOPE_RENGLON_COLA; return l.length > n ? recortar(l, n) : l; }).join('\n');
+  const libre = TOPE_TOTAL - colaCorta.length;
+  return `${acotar(cuerpo, { lineas: tope.lineas, caracteres: Math.max(0, Math.min(tope.caracteres, libre)) })}${colaCorta}`;
+}
+
 /** La sección acotada a su tope; `reserva` (renglones y caracteres) deja lugar a lo que se le agrega después. */
 function texto(entrada, reserva = { lineas: 0, caracteres: 0 }) {
   const tope = TOPE[entrada.fuente];
@@ -843,7 +861,7 @@ function lineaCon({ url, opsOk, prueba, hoy }) {
     // sólo los avisos del vocabulario cerrado entran a la línea: otro texto puede traer la dirección. Van todos: con uno
     // solo, el de la salida tapaba el del tablero
     const avisos = Array.isArray(r.avisos) ? AVISOS.filter((a) => r.avisos.includes(a)) : [];
-    return { linea: `sitio: ${url} ${cuando}${avisos.map((a) => ` · aviso: ${a}`).join('')}`, resultado: 'paso', motivo: null, hora };
+    return { linea: `sitio: ${url} ${cuando}${avisos.map((a) => ` · aviso: ${a}`).join('')}`, resultado: 'paso', motivo: null, hora, avisos };
   }
   if (r.resultado === 'fallo' && MOTIVOS.includes(r.motivo)) return { linea: `sitio: no pasó la prueba sin sesión (${r.motivo}) ${cuando}`, resultado: 'fallo', motivo: r.motivo, hora };
   return { ...noPudo, hora };
@@ -1541,8 +1559,8 @@ function entregar(a) {
   const tope = bloqueEj === null ? TOPE_MENSAJE
     : { lineas: TOPE_MENSAJE.lineas - bloqueEj.length, caracteres: TOPE_MENSAJE.caracteres - bloqueEj.join('\n').length - 1 };
   const colaCon = cola.replace(MARCA_EJ, bloqueEj === null ? '' : `\n${bloqueEj.join('\n')}`);
-  final = `${acotar(final, tope)}${colaCon}`;
-  if (finalOtros !== null) finalOtros = editarId !== null ? `${acotar(finalOtros, TOPE_MENSAJE)}${cola.replace(MARCA_EJ, '')}` : `${acotar(finalOtros, tope)}${colaCon}`;
+  final = caber(final, colaCon, tope);
+  if (finalOtros !== null) finalOtros = editarId !== null ? caber(finalOtros, cola.replace(MARCA_EJ, ''), TOPE_MENSAJE) : caber(finalOtros, colaCon, tope);
   const textoDe = (c) => (c !== 'telegram' && finalOtros !== null ? finalOtros : final);
 
   if (a.dryRun) {
@@ -1579,7 +1597,9 @@ function entregar(a) {
     fallos: res.fallos,
     dudas_revisores: res.dudas_revisores,
     ...(res.revision_semanal !== undefined ? { revision_semanal: res.revision_semanal } : {}),
-    sitio: { linea: sitio.linea, resultado: sitio.resultado, motivo: sitio.motivo, hora: sitio.hora },
+    // los avisos van en la constancia (ya filtrados por el vocabulario): el vigilante rearma la línea con ella a las 08:00
+    // y, sin ellos, la edición los borraba del mensaje
+    sitio: { linea: sitio.linea, resultado: sitio.resultado, motivo: sitio.motivo, hora: sitio.hora, ...(Array.isArray(sitio.avisos) && sitio.avisos.length ? { avisos: sitio.avisos } : {}) },
     ...(ejecuciones !== null ? { ejecuciones } : {}),
     ...(fichasClon !== null ? { fichas: fichasClon } : {}),
     ...(aprendizajes ? { aprendizajes } : {}),
@@ -1799,6 +1819,6 @@ if (require.main === module) {
   try { codigo = main(process.argv.slice(2)); } catch (e) { console.error(`🔴 resumen-diario: error inesperado del guion: ${recortar((e && e.message) || String(e), 200)}`); codigo = 1; }
   process.exit(codigo);
 }
-module.exports = { armar, texto, identidad, entregado, comparar, rubrosDependencias, rubrosVigilante, parseArgs, seccionExtra, TOPE, TOPE_MENSAJE, NOMBRES_CAUSA,
+module.exports = { armar, texto, identidad, entregado, comparar, rubrosDependencias, rubrosVigilante, parseArgs, seccionExtra, TOPE, TOPE_MENSAJE, TOPE_TOTAL, caber, NOMBRES_CAUSA,
   lineaDe, lineaEjecuciones, lineaFichas, lineasFichasDelClon, lineasCerrados, fichasDeLaConstancia, renglonEjValido, renglonVolvioValido,
   renglonCerradoValido, veredicto, dudasDeRevisores };
