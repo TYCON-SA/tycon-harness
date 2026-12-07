@@ -229,7 +229,8 @@ variable, ni un archivo en la casa de la persona meten una máquina en el piloto
 se metería solo. **Sin el archivo, el interruptor está apagado** y todas las máquinas quedan con la 6. Un archivo roto
 también deja la 6: la capa no se apila y el instalador lo dice.
 
-**Qué pide la máquina.** `uv` y un Python 3.11 o más que `uv` encuentre. Si falta algo, la máquina sigue con la 6 y lo
+**Qué pide la máquina.** `uv` y un Python 3.11 o más que `uv` encuentre. El instalador los instala si faltan, sin pedir
+administrador (`scripts/setup/ensure-uv-python.js`). Si igual falta algo, la máquina sigue con la 6 y lo
 avisa una vez por día, con el comando de su gestor (Homebrew, winget, dnf, pacman o pipx). **Antes de poner la 7**, el
 arnés la baja a su caché y corre una vez cada guion con `--help` para llenar la caché de `uv`, con un tope de tiempo. Si
 no puede (sin red, o un guion que no arranca), la máquina sigue con la 6, lo dice y lo reintenta al día siguiente: nunca

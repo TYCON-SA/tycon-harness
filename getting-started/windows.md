@@ -31,10 +31,11 @@ Bajar el arnés va siempre sin credencial y casi no pasa por la API: gasta una s
    Esperado: PowerShell 7.algo, node v24 (con v22 también anda), npx (viene con node) y tar (viene con Windows 10 y posteriores). Lo
    que falte, decime que lo instale yo, de a uno:  winget install Microsoft.PowerShell · winget install OpenJS.NodeJS.LTS
    Mirá también si está Git para Windows, con git --version. Si falta, decime que lo instale yo: winget install Git.Git
-   Para BMAD 7 (las skills de planificación, cuando el equipo suma esta máquina a la versión 7) hacen falta también uv
-   y un Python 3.11 o más. Mirá con:  uv --version; uv python find ">=3.11"
-   Si falta alguno, decime que lo instale yo, de a uno:  winget install --id=astral-sh.uv -e · winget install --id=Python.Python.3.12 -e
-   Sin ellos el arnés anda igual y la máquina sigue con BMAD 6: no frenes la instalación por esto.
+   Para BMAD 7 (las skills de planificación) hacen falta también uv y un Python 3.11 o más. No los instales antes: el
+   instalador del arnés los revisa y, si faltan, los instala solo sin pedir administrador (uv con winget, Python con
+   uv python install 3.12). Si no puede, lo dice con el paso exacto y sigue con lo demás: hacé ese paso al final. Si
+   dice que uv se instaló pero la consola todavía no lo ve, cerrá y volvé a abrir la terminal y volvé a instalar.
+   No frenes la instalación por esto. Para mirar después:  uv --version; uv python find ">=3.11"
    Después de instalar algo, tengo que cerrar y volver a abrir la terminal y Claude Code: avisame y esperá.
    (El arnés se baja como archivos, no se clona. Git para Windows hace falta para que corran los controles que son guiones
    de bash, entre ellos el freno de seguridad, y para firmar con un click. Sin él no se pierde seguridad, se traba la

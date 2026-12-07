@@ -2124,6 +2124,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/ensure-uv-python.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/prod-guard-test-homes.test.js",
       "requiere": []
     },
@@ -3401,6 +3406,12 @@
       "__nota": "la regla pase-abierto del freno de pruebas (scripts/lib/pass-open-tests.js): la sesión no corre pruebas con su pase adversarial corriendo; los cazadores, un texto que sólo nombra una prueba y un pase ya anotado o muerto pasan. El gancho entero con casa de juguete.",
       "raiz": "arnes",
       "ruta": "tests/pass-open-tests.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-551: la regla salida-cortada del freno de pruebas (scripts/lib/test-output-cut.js): una corrida de pruebas por tail/head se reconoce (también con grep en el medio, |&, un grupo o Select-Object) y un tail de otra cosa o la prueba mandada a un archivo no; en sombra deja pasar; el dato «dio por verde» de la sombra; el gancho entero con casa de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/test-output-cut.test.js",
       "requiere": []
     },
     {
