@@ -332,6 +332,14 @@
     "ganchos": [],
     "dentro_de": "scripts/hooks/git-pre-commit-global.sh"
   },
+  "pre-push-ci-queue": {
+    "tipo": "preferencia",
+    "motivo": "Reparte la CI: con 3 pedidos del arnés con la CI en marcha, una rama más no se empuja y espera turno. Sin variable; sin respuesta de GitHub deja salir.",
+    "review_before": "2027-06-07",
+    "estado": "propuesta",
+    "ganchos": [],
+    "dentro_de": "scripts/hooks/git-pre-push-global.sh"
+  },
   "pre-push-repo-rules": {
     "tipo": "preferencia",
     "motivo": "Evita un rojo de la CI: un empuje del arnés con una de sus reglas de repo en rojo no sale. Sin variable.",

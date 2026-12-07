@@ -32,6 +32,11 @@
       "reason": "Las cuatro reglas de todo el repo que corre el gancho global de git antes de empujar el arnés. Sus casos necesitan un repo de git con la marca del arnés, un remoto de carpeta y una copia temporal del commit que viaja, que el banco no arma; corren en scripts/tests/pre-push-repo-rules.test.js (verde, rojo con su comando, el commit y no el árbol, empuje ajeno, sin node, tope, entrada ilegible). Sale de acá cuando el banco sepa montar ese repo."
     },
     {
+      "script": "pre-push-ci-queue.js",
+      "date": "2026-12-07",
+      "reason": "El freno de empujes del gancho global de git: con 3 pedidos del arnés con la CI en marcha, una rama más no sale. Sus casos necesitan un empuje de git de verdad y las respuestas de GitHub (las corridas y los pedidos abiertos), que el banco no arma ni puede pedir sin red; corren en scripts/tests/pre-push-ci-queue.test.js (qué cuenta, el tope, otro repo y otra organización, sin respuesta de GitHub, y el cableado en el pre-push global). Sale de acá cuando el banco sepa montar ese empuje con un GitHub de mentira."
+    },
+    {
       "script": "pre-push-signature-notice.js",
       "date": "2026-11-30",
       "reason": "El aviso del gancho global de git antes de empujar: el comando de la firma de un cambio de control y main al día. Avisa y nunca frena. Sus casos necesitan un empuje de git de verdad, un remoto de carpeta con su main y el guion de la firma del repo, que el banco no arma; corren en scripts/tests/pre-push-signature-notice.test.js (firma pedida, nada que firmar, rama atrasada, ya firmada, el guion que falla, una marca o una rama que no es el HEAD). Sale de acá cuando el banco sepa montar ese repo."

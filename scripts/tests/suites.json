@@ -6431,6 +6431,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-623: el freno de empujes. Con 3 pedidos del arnés con la CI en marcha una rama más no sale; qué cuenta (también CodeQL; no la rama que se empuja, ni main, ni la cola de merge, ni un fork), otro repo u otra organización no lo tocan, sin respuesta de GitHub sale con aviso, y el pre-push global lo llama sólo con las reglas del repo en verde. gh y arnés de mentira, sin red. ~1 s.",
+      "raiz": "arnes",
+      "ruta": "tests/pre-push-ci-queue.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "los ganchos propios del repo en .git/hooks/ (pre-commit, post-commit y pre-push), disparados por commits y empujes DE VERDAD con la carpeta global de ganchos puesta como la pone el instalador: su rechazo frena (salvo post-commit), corren en orden después del .local y antes de .githooks/ y del freno de publicación, no corren dos veces (enlace, copia del gancho del arnés, la carpeta global misma), no hacen lazo, avisan una sola vez por repo y gancho, y andan desde un worktree enlazado. Repos de laboratorio, sin red; unos 20 segundos.",
       "raiz": "arnes",
       "ruta": "tests/githook-git-dir-chain.test.sh",
