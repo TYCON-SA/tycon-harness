@@ -167,3 +167,62 @@ test('LS5 NoOwnCopy_HarnessCopiesAndAgentSkills @story-8.292 @ac-5', () => {
   assert.strictEqual(LS.noOwnCopy(repo(t, 'producto')), false);
   assert.strictEqual(LS.noOwnCopy(repo(t, 'harness-maintainers')), false);
 });
+
+// ── el puesto que se soltó (T-595) ──────────────────────────────────────────────────────────────────────────────────
+
+const slotLog = (t, entradas) => {
+  fs.mkdirSync(path.join(t.state, 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(t.state, 'coordination', 'slot-log.jsonl'), entradas.map((e) => JSON.stringify(e)).join('\n') + '\n');
+};
+
+test('LS7 Slot_ReleasedBySessionStillAlive_NotInside @fix-T-595', () => {
+  // 🔴 mutación: contar por la carpeta de arranque aunque la sesión soltó el puesto (frena los commits de quien lo
+  // recibió); dejar de contar a la que lo volvió a tomar; no contarla en todo el repo
+  const t = toy();
+  const puesto = repo(t, 'producto--slot-1');
+  // arrancó en el puesto 1, lo soltó y trabaja en otro; sigue viva
+  transcript(t, puesto, 'soltó-y-sigue', { ageMs: 1 * MIN });
+  // otra que arrancó acá y nunca lo soltó
+  transcript(t, puesto, 'sigue-aca', { ageMs: 1 * MIN });
+  slotLog(t, [
+    { at: 1, action: 'take', slot: puesto, branch: 'wt/a', session: 'soltó-y-sigue', name: null },
+    { at: 2, action: 'release', slot: puesto, branch: 'wt/a', session: 'soltó-y-sigue', name: null },
+    { at: 3, action: 'take', slot: puesto, branch: 'wt/b', session: null, name: 'Nueva-2' },
+  ]);
+  let r = others(t, puesto);
+  assert.deepStrictEqual(r.sessions.map((s) => s.id), ['sigue-aca'], JSON.stringify(r));
+  assert.deepStrictEqual(r.problems, []);
+  // en todo el repo sigue viva: trabaja en otro puesto
+  r = others(t, puesto, { scope: 'repo' });
+  assert.deepStrictEqual(r.sessions.map((s) => s.id).sort(), ['sigue-aca', 'soltó-y-sigue']);
+  // si lo vuelve a tomar, está otra vez
+  slotLog(t, [
+    { at: 2, action: 'release', slot: puesto, session: 'soltó-y-sigue' },
+    { at: 4, action: 'take', slot: puesto, session: 'soltó-y-sigue' },
+  ]);
+  assert.deepStrictEqual(others(t, puesto).sessions.map((s) => s.id).sort(), ['sigue-aca', 'soltó-y-sigue']);
+  // soltar OTRO puesto no la saca de éste
+  slotLog(t, [{ at: 2, action: 'release', slot: path.join(t.root, 'producto--slot-2'), session: 'soltó-y-sigue' }]);
+  assert.deepStrictEqual(others(t, puesto).sessions.map((s) => s.id).sort(), ['sigue-aca', 'soltó-y-sigue']);
+  // sin registro, o con renglones rotos, cuentan todas como siempre
+  fs.writeFileSync(path.join(t.state, 'coordination', 'slot-log.jsonl'), 'no es json\n{"action":"release"}\n');
+  assert.deepStrictEqual(others(t, puesto).sessions.map((s) => s.id).sort(), ['sigue-aca', 'soltó-y-sigue']);
+  fs.rmSync(path.join(t.state, 'coordination', 'slot-log.jsonl'));
+  r = others(t, puesto);
+  assert.deepStrictEqual(r.sessions.map((s) => s.id).sort(), ['sigue-aca', 'soltó-y-sigue']);
+  assert.deepStrictEqual(r.problems, []);
+});
+
+test('LS8 Slot_Windows_SameFolderOtherSpelling @fix-T-595', () => {
+  // git anota el puesto como C:/x y realpath lo devuelve como C:\x, con otras mayúsculas: es el mismo puesto
+  assert.ok(LS.mismaCarpeta('C:/Src/repo--slot-1', 'c:\\src\\REPO--slot-1\\', 'win32'));
+  assert.ok(!LS.mismaCarpeta('C:/Src/repo--slot-1', 'C:\\Src\\repo--slot-2', 'win32'));
+  // fuera de Windows las mayúsculas cuentan
+  assert.ok(!LS.mismaCarpeta('/src/Repo', '/src/repo', 'darwin'));
+  const t = toy();
+  slotLog(t, [{ at: 2, action: 'release', slot: 'C:/Src/repo--slot-1', session: 'soltó' }]);
+  const problemas = [];
+  assert.deepStrictEqual([...LS.soltaronElPuesto('c:\\src\\repo--slot-1', t.home, problemas, 'win32')], ['soltó']);
+  assert.deepStrictEqual([...LS.soltaronElPuesto('c:\\src\\repo--slot-1', t.home, problemas, 'darwin')], []);
+  assert.deepStrictEqual(problemas, []);
+});

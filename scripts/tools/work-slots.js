@@ -13,8 +13,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * la organización (`coordination.max_working`, el mismo que usa la coordinadora; 3 sin valor). Está bloqueado con
  * `git worktree lock`, así el barrido de worktrees no lo borra. Está LIBRE si está sin rama (sobre main) y sin cambios
  * sin commitear; un puesto con rama, o con cambios, lo está usando un trabajo. `take` además saltea un puesto libre con
- * otra sesión viva adentro (la que lo soltó y sigue ahí, o una que trabaja sobre main): la señal es la del freno de git
- * de esa copia (`others` de lib/live-sessions.js, con su ventana), que si no frenaría el commit de quien lo tomó.
+ * otra sesión viva adentro (una que trabaja sobre main): la señal es la del freno de git de esa copia (`others` de
+ * lib/live-sessions.js, con su ventana), que si no frenaría el commit de quien lo tomó. La que lo soltó con `release` y
+ * sigue viva en otro puesto no cuenta: el registro de puestos dice que se fue, aunque arrancó ahí.
  *
  *   ensure [--repo <r>]                         crea los puestos que falten hasta el tope; nunca borra uno
  *   list [--repo <r>] [--json]                  los puestos, libres u ocupados, cada uno con su cd
