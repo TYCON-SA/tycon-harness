@@ -32,7 +32,8 @@ function args(argv) {
 
 /** `git show <rev>:<archivo>`: el texto, '' si no existe ahí, o null si git falló por otra cosa. */
 function mostrar(repo, rev, f) {
-  const r = spawnSync('git', ['-C', repo, 'show', `${rev}:${f}`], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+  // el error se lee por su texto: git en inglés, en cualquier máquina
+  const r = spawnSync('git', ['-C', repo, 'show', `${rev}:${f}`], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024, env: require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).idiomaFijo() });
   if (r.error) return null;
   if (r.status === 0) return r.stdout;
   return /does not exist|exists on disk, but not in|bad revision|invalid object name|unknown revision/i.test(r.stderr || '') ? '' : null;

@@ -95,7 +95,9 @@ test('T20 CloseAsDebt_DondeViveLaDeuda @story-8.93 @ac-10 — la deuda está en 
   assert.strictEqual(r.status, 2, r.stderr);
   assert.match(r.stderr, /DEF-9\.9-angular/);
   assert.match(r.stderr, /Dev Agent Record/);
-  assert.match(r.stderr, /tasks\/todo\.md/);
+  // desde la mudanza (T-596) la deuda nueva se anota por la puerta de los pendientes, no en tasks/todo.md
+  assert.match(r.stderr, /pending\.js create --kind deuda --key DEF-9\.9-angular/);
+  assert.doesNotMatch(r.stderr, /tasks\/todo\.md/, 'ya no manda a anotarla en el archivo congelado');
   assert.strictEqual(E.leer('s-t20c').cierre, undefined, 'no escribió nada');
   // sin motivo o sin deuda: sale 2
   assert.strictEqual(E.correr('marker.js', ['close-as-debt', '--debt', 'DEF-9.9-angular'], 's-t20c').status, 2);
