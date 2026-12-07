@@ -48,7 +48,10 @@ function conEnv(vars, fn) {
 
 const ENV = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_NO_RUN_CHANGE: '1', LAB: undefined };
 const ev = (command, cwd) => ({ tool_name: 'Bash', session_id: SID, cwd, tool_input: { command } });
-const uno = (cmd, cwd = '/repo') => { const r = bash.destinosResueltos(cmd, cwd); assert.equal(r.length, 1, cmd); return r[0]; };
+// el destino principal; los de la otra rama (la variable vacía) vienen después, marcados como `alternativa`
+const uno = (cmd, cwd = '/repo') => { const r = bash.destinosResueltos(cmd, cwd); assert.ok(r.length >= 1, cmd); return r[0]; };
+const todos = (cmd, cwd = '/repo') => bash.destinosResueltos(cmd, cwd);
+const enElRepo = (p) => p === '/repo' || p.startsWith('/repo/');
 
 // 🔴 Falla con: tomar una asignación después de `&&` por «puede no haber corrido» aunque la escritura esté en la misma
 // cadena, o aunque venga después en el mismo shell: el laboratorio en /tmp frena como edición del repo.
@@ -63,14 +66,14 @@ test('T1 AsignacionTrasY_ValeEnLaCadenaYDespues', () => {
       const d = uno(cmd);
       assert.deepEqual(d.sinResolver, [], `${cmd} → ${JSON.stringify(d)}`);
       assert.ok(d.abs.startsWith('/tmp/'), `${cmd} → ${d.abs}`);
+      // ninguna rama cae en el repo
+      for (const x of todos(cmd)) assert.ok(!enElRepo(x.abs), `${cmd} → ${x.abs}`);
     }
   });
 });
 
 test('T2 AsignacionCondicional_LoInseguroSigueFrenando', () => {
   conEnv({ ...ENV, SP: '/tmp/out' }, () => {
-    // sin la asignación, la ruta queda relativa (cae en la carpeta del comando): no se sabe
-    assert.deepEqual(uno('cd /repo && LAB=/tmp/lab; cat > "${LAB}x.cs"').sinResolver, ['LAB']);
     // con un valor de antes (del ambiente, o de otra asignación), después de la cadena no se sabe cuál quedó
     assert.deepEqual(uno('cd /repo && SP=/tmp/lab; cat > $SP/x.cs').sinResolver, ['SP']);
     assert.deepEqual(uno('LAB=/repo/src; true && LAB=/tmp/lab; cat > $LAB/x.cs').sinResolver, ['LAB']);
@@ -82,6 +85,15 @@ test('T2 AsignacionCondicional_LoInseguroSigueFrenando', () => {
     }
     // una asignación que cae en el repo sigue cayendo en el repo
     assert.equal(uno('cd /repo && LAB=/repo/src && cat > $LAB/x.cs').abs, '/repo/src/x.cs');
+    // la otra rama: sin la asignación, la variable vacía deja una ruta dentro del repo (relativa, o absoluta al repo)
+    for (const cmd of ['false && LAB=/tmp; cat > $LAB/repo/src/x.cs', 'cd /repo && LAB=/tmp/lab; cat > "${LAB}x.cs"']) {
+      assert.ok(todos(cmd).some((x) => enElRepo(x.abs)), `${cmd} → ${JSON.stringify(todos(cmd))}`);
+    }
+    // un salto de línea después de `&&`, `||` o `|` sigue la lista: la asignación de abajo es condicional
+    assert.deepEqual(uno('LAB=/repo/src; false &&\nLAB=/tmp/lab; cat > $LAB/x.cs').sinResolver, ['LAB']);
+    assert.deepEqual(uno('false ||\nLAB=/tmp/lab; cat > $LAB/x.cs').sinResolver, ['LAB']);
+    // una variable que el shell define solo no queda vacía si la asignación no corrió
+    assert.deepEqual(uno('false && SECONDS=/tmp; cat > $SECONDS/x.cs').sinResolver, ['SECONDS']);
   });
 });
 
@@ -96,10 +108,13 @@ test('T3 LaboratorioPasa_ElRepoFrena_YElRenglonGuardaElDestino', (t) => {
     assert.ok(r && r.block, 'una edición del repo sigue frenando');
     const porVariable = bash.handle(ev(`cd ${repo} && D=${repo}/src && cat > $D/y.cs <<'${FIN}'\nint y;\n${FIN}`, repo), { stateDir: estado });
     assert.ok(porVariable && porVariable.block, 'y por una variable que cae en el repo, también');
+    // la otra rama: si la asignación no corre, la variable queda vacía y el destino cae en el repo
+    const otraRama = bash.handle(ev(`false && D=/tmp; cat > $D${repo}/src/z.cs <<'${FIN}'\nint z;\n${FIN}`, repo), { stateDir: estado });
+    assert.ok(otraRama && otraRama.block, 'la rama de la variable vacía también se juzga');
   });
   const lineas = fs.readFileSync(path.join(estado, 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const negadas = lineas.filter((l) => l.name === 'ledger-visible' && l.status === 'blocked');
-  assert.equal(negadas.length, 2, JSON.stringify(lineas));
+  assert.equal(negadas.length, 3, JSON.stringify(lineas));
   assert.deepEqual(negadas[0].paths, [path.join(repo, 'src', 'x.cs')]);
   assert.deepEqual(negadas[0].sinResolver, []);
   assert.deepEqual(negadas[1].paths, [path.join(repo, 'src', 'y.cs')]);
@@ -109,6 +124,7 @@ test('T3 LaboratorioPasa_ElRepoFrena_YElRenglonGuardaElDestino', (t) => {
 test('T4 AsignacionTrasY_Windows @windows', () => {
   conEnv({ ...ENV, TMPDIR: '/c/tmp/win' }, () => {
     const d = uno('cd /c/repo && LAB=$(mktemp -d) && cat > $LAB/probe.js', '/c/repo');
+    assert.equal(todos('cd /c/repo && LAB=$(mktemp -d) && cat > $LAB/probe.js', '/c/repo').length, 1, 'en la cadena no hay otra rama');
     assert.deepEqual(d.sinResolver, []);
     assert.ok(d.abs.startsWith('/c/tmp/win/tmp.'), d.abs);
   });
