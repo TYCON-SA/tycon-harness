@@ -643,6 +643,163 @@ test('T44c Uninstall_ReposRoot_FromConfigInUse_WithoutOldConfig @story-8.24 @ac-
 });
 
 // ── T7 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// ── T46 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Lo que nombra la carpeta del estado de siempre en la configuración de Claude Code (ganchos, permisos, lo demás) y de
+// Codex ya no deja el enlace para siempre: el retiro lo pasa primero al estado en uso, con respaldo al lado de cada
+// archivo, lo anota y recién ahí saca el enlace. Una ruta con la cola de Windows (barras invertidas) también. Lo que no
+// es esa configuración (una línea @ de CLAUDE.md) lo deja, sin reescribir nada a medias. Una máquina sin mudar (la carpeta
+// real) no se toca: lo escrito sigue valiendo. En Windows la carpeta es una unión, como en la máquina de verdad.
+test('T46 OldStateDir_RewritesClaudeAndCodexLines_ThenRetires_RealFolderUntouched @story-8.24 @ac-5', () => {
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const SL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'startup-line.js'));
+  const sys = dir('sistema', `s-${++seq}`);
+  const prev = { root: process.env.TYCON_PROD_ROOT, codex: process.env.CODEX_HOME, settings: process.env.TYCON_SETTINGS_PATH, md: process.env.CLAUDE_MD_PATH };
+  process.env.TYCON_PROD_ROOT = sys;
+  delete process.env.CODEX_HOME; delete process.env.TYCON_SETTINGS_PATH; delete process.env.CLAUDE_MD_PATH;
+  try {
+    const settingsOf = (h) => path.join(h, '.claude', 'settings.json');
+    const codexOf = (h) => path.join(h, '.codex', 'config.toml');
+    // los renglones que la nombran: un gancho por la casa con la cola de Windows, uno por `~`, un permiso y Codex
+    const lines = (h, base) => {
+      const s = {
+        hooks: {
+          SessionStart: [{ hooks: [{ type: 'command', command: SL.lineFor(path.join(h, '.tycon', 'state'), h, process.platform).command }] }],
+          PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `node "${base}\\hooks\\lab-win.js"` }, { type: 'command', command: 'node ~/.claude/.tycon-pipeline/hooks/lab.js' }] }],
+        },
+        permissions: { allow: ['Bash(node ~/.claude/.tycon-pipeline/scripts/x.js)'] },
+      };
+      fs.writeFileSync(settingsOf(h), JSON.stringify(s, null, 2) + '\n');
+      fs.mkdirSync(path.dirname(codexOf(h)), { recursive: true });
+      fs.writeFileSync(codexOf(h), `model = "x"\nnotify = ["node", "${base.replace(/\\/g, '/')}/hooks/lab-codex.js"]\n`);
+    };
+    const moved = (name) => {
+      const h = home(name);
+      const st = path.join(h, '.tycon', 'state'); fs.mkdirSync(st, { recursive: true });
+      fs.writeFileSync(path.join(h, '.tycon', 'config.json'), '{ "install": { "profile": "full" } }\n');
+      link(st, TH.legacyStateDir(h));
+      lines(h, TH.legacyStateDir(h));
+      return h;
+    };
+    // (a) la regla vieja lo dejaba por «lo usa»; ahora reescribe y retira
+    const h = moved('estado-renglones');
+    const plan = CP.oldPlacesPlan({ home: h, systemRoot: sys }).find((x) => x.id === '.tycon-pipeline');
+    assert.ok(plan.retire && plan.rewrite === 3 && plan.permissions === 1, `(a) el plan: ${JSON.stringify(plan)}`);
+    const before = homeHash(h);
+    const chk = CP.retireOldPlaces({ home: h, check: true, systemRoot: sys });
+    assert.strictEqual(homeHash(h), before, '(a) --check escribió');
+    assert.match(chk.lines.join(' · '), /3 renglón\(es\)/, `(a) --check: ${chk.lines.join(' · ')}`);
+    const r = CP.retireOldPlaces({ home: h, systemRoot: sys });
+    assert.ok(!exists(TH.legacyStateDir(h)), `(a) la carpeta vieja no se retiró: ${r.lines.join(' · ')}`);
+    const after = fs.readFileSync(settingsOf(h), 'utf8') + fs.readFileSync(codexOf(h), 'utf8');
+    assert.ok(!/\.tycon-pipeline/.test(after), `(a) algo la sigue nombrando:\n${after}`);
+    const S = JSON.parse(fs.readFileSync(settingsOf(h), 'utf8'));
+    const pre = S.hooks.PreToolUse[0].hooks.map((x) => x.command);
+    assert.deepStrictEqual(pre, [`node "${path.join(h, '.tycon', 'state')}\\hooks\\lab-win.js"`, 'node ~/.tycon/state/hooks/lab.js'], '(a) los ganchos');
+    assert.deepStrictEqual(S.permissions.allow, ['Bash(node ~/.tycon/state/scripts/x.js)'], '(a) el permiso');
+    assert.match(fs.readFileSync(codexOf(h), 'utf8'), new RegExp(`${path.join(h, '.tycon', 'state').replace(/\\/g, '/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/hooks/lab-codex\\.js`), '(a) Codex');
+    assert.ok(fs.readdirSync(path.join(h, '.claude')).some((n) => n.startsWith('settings.json.bak-reroot-')), '(a) sin respaldo de settings.json');
+    assert.ok(fs.readdirSync(path.join(h, '.codex')).some((n) => n.startsWith('config.toml.bak-reroot-')), '(a) sin respaldo de config.toml');
+    assert.strictEqual(CP.readOldPlacesNote(h)['.tycon-pipeline'].rewritten, 3, '(a) la nota no dice lo reescrito');
+    assert.match(r.lines.join(' · '), /retiré[^·]*3 renglón\(es\)/, `(a) la línea: ${r.lines.join(' · ')}`);
+    assert.deepStrictEqual(CP.retireOldPlaces({ home: h, systemRoot: sys }).lines, [], '(a) la segunda corrida dijo algo');
+    // (b) una línea @ de CLAUDE.md la nombra: queda, y ni settings.json ni Codex se reescriben a medias
+    const h2 = moved('estado-claude-md');
+    fs.writeFileSync(path.join(h2, '.claude', 'CLAUDE.md'), '@~/.claude/.tycon-pipeline/notas.md\n');
+    const before2 = homeHash(h2);
+    CP.retireOldPlaces({ home: h2, systemRoot: sys });
+    assert.ok(isLink(TH.legacyStateDir(h2)), '(b) con la línea @ se retiró');
+    assert.strictEqual(homeHash(h2), before2, '(b) se reescribió algo con un uso que no se reescribe');
+    assert.strictEqual(CP.oldPlacesPlan({ home: h2, systemRoot: sys }).find((x) => x.id === '.tycon-pipeline').keep, 'use', '(b) el motivo');
+    // (c) una máquina sin mudar, con la carpeta real y los mismos renglones: nada se toca, ni con la reescritura sola
+    const h3 = home('estado-sin-mudar');
+    fs.mkdirSync(TH.legacyStateDir(h3), { recursive: true });
+    lines(h3, TH.legacyStateDir(h3));
+    const before3 = homeHash(h3);
+    CP.retireOldPlaces({ home: h3, systemRoot: sys });
+    const w3 = CP.rewriteOldStateMentions({ home: h3 });
+    assert.strictEqual(w3.rewritten, 0, `(c) reescribió en una máquina sin mudar: ${JSON.stringify(w3)}`);
+    assert.strictEqual(homeHash(h3), before3, '(c) una máquina sin mudar se tocó');
+    assert.ok(isRealDir(TH.legacyStateDir(h3)), '(c) la carpeta real se tocó');
+  } finally {
+    for (const [k, v] of [['TYCON_PROD_ROOT', prev.root], ['CODEX_HOME', prev.codex], ['TYCON_SETTINGS_PATH', prev.settings], ['CLAUDE_MD_PATH', prev.md]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});
+
+// ── T46b ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Lo que la reescritura NO hace: (a) un renglón que nombra la carpeta entera (un `rm -rf` propio) no se reescribe —
+// `rm -rf` del enlace y del estado no son lo mismo— y deja el enlace, con su motivo y sin avisar en cada arranque;
+// (b) una casa propia con la carpeta vieja REAL no se toca; (c) settings.local.json y los ganchos de Codex
+// (`codex/hooks.json`) se reescriben como settings.json, y la línea dice que Codex pide aprobarlos otra vez; (d) si un
+// archivo no se puede escribir, el enlace queda, lo dice, y no deja un respaldo de más.
+test('T46b OldStateDir_BareMentionKept_RealFolderUntouched_LocalAndCodexHooks_WriteFailureKeeps @story-8.24 @ac-5', () => {
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const SL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'startup-line.js'));
+  const sys = dir('sistema', `s-${++seq}`);
+  const prev = { root: process.env.TYCON_PROD_ROOT, codex: process.env.CODEX_HOME, settings: process.env.TYCON_SETTINGS_PATH, md: process.env.CLAUDE_MD_PATH };
+  process.env.TYCON_PROD_ROOT = sys;
+  delete process.env.CODEX_HOME; delete process.env.TYCON_SETTINGS_PATH; delete process.env.CLAUDE_MD_PATH;
+  try {
+    const settingsOf = (h) => path.join(h, '.claude', 'settings.json');
+    const own = (name, { real = false } = {}) => {
+      const h = home(name);
+      const st = path.join(h, '.tycon', 'state'); fs.mkdirSync(st, { recursive: true });
+      fs.writeFileSync(path.join(h, '.tycon', 'config.json'), '{ "install": { "profile": "full" } }\n');
+      if (real) fs.mkdirSync(TH.legacyStateDir(h), { recursive: true }); else link(st, TH.legacyStateDir(h));
+      return h;
+    };
+    const start = (h) => ({ SessionStart: [{ hooks: [{ type: 'command', command: SL.lineFor(path.join(h, '.tycon', 'state'), h, process.platform).command }] }] });
+    const write = (f, o) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o, null, 2) + '\n'); };
+    // (a) la carpeta entera
+    const h = own('estado-pelado');
+    write(settingsOf(h), { hooks: { ...start(h), Stop: [{ hooks: [{ type: 'command', command: 'rm -rf "$HOME/.claude/.tycon-pipeline"' }, { type: 'command', command: 'node ~/.claude/.tycon-pipeline/hooks/x.js' }] }] } });
+    const before = homeHash(h);
+    const p = CP.oldPlacesPlan({ home: h, systemRoot: sys }).find((x) => x.id === '.tycon-pipeline');
+    assert.strictEqual(p.keep, 'use', `(a) el plan: ${JSON.stringify(p)}`);
+    assert.match(p.reason, /no reescribe/, '(a) el motivo');
+    const r = CP.retireOldPlaces({ home: h, systemRoot: sys });
+    assert.deepStrictEqual(r.lines, [], `(a) el arranque dijo algo: ${r.lines.join(' · ')}`);
+    assert.strictEqual(homeHash(h), before, '(a) se reescribió algo con la carpeta entera nombrada');
+    assert.ok(isLink(TH.legacyStateDir(h)), '(a) el enlace se retiró');
+    // (b) casa propia con la carpeta vieja real: ni el retiro ni la reescritura sola la tocan
+    const h2 = own('estado-real-casa-propia', { real: true });
+    write(settingsOf(h2), { hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'node ~/.claude/.tycon-pipeline/hooks/x.js' }] }] } });
+    const before2 = homeHash(h2);
+    CP.retireOldPlaces({ home: h2, systemRoot: sys });
+    const w2 = CP.rewriteOldStateMentions({ home: h2 });
+    assert.strictEqual(w2.skipped, 'folder', `(b) ${JSON.stringify(w2)}`);
+    assert.strictEqual(homeHash(h2), before2, '(b) la casa con la carpeta real se tocó');
+    assert.ok(isRealDir(TH.legacyStateDir(h2)), '(b) la carpeta real se tocó');
+    // (c) settings.local.json y los ganchos de Codex
+    const h3 = own('estado-local-codex');
+    write(settingsOf(h3), { hooks: start(h3) });
+    write(path.join(h3, '.claude', 'settings.local.json'), { hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'node ~/.claude/.tycon-pipeline/hooks/local.js' }] }] } });
+    write(path.join(h3, '.codex', 'hooks.json'), { hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: `node ${TH.legacyStateDir(h3)}/hooks/codex.js` }] }] } });
+    const r3 = CP.retireOldPlaces({ home: h3, systemRoot: sys });
+    assert.ok(!exists(TH.legacyStateDir(h3)), `(c) no se retiró: ${r3.lines.join(' · ')}`);
+    const after3 = fs.readFileSync(path.join(h3, '.claude', 'settings.local.json'), 'utf8') + fs.readFileSync(path.join(h3, '.codex', 'hooks.json'), 'utf8');
+    assert.ok(!/\.tycon-pipeline/.test(after3) && /\.tycon[\\/]state[\\/]hooks[\\/]local\.js/.test(after3) && /codex\.js/.test(after3), `(c) los archivos:\n${after3}`);
+    assert.match(r3.lines.join(' · '), /Codex va a pedir aprobar otra vez/, `(c) la línea: ${r3.lines.join(' · ')}`);
+    // (d) un archivo que no se puede escribir (su carpeta sin permiso de escritura): el enlace queda, lo dice, sin respaldo de más
+    if (!IS_WIN && !(typeof process.getuid === 'function' && process.getuid() === 0)) {
+      const h4 = own('estado-sin-escribir');
+      write(settingsOf(h4), { hooks: { ...start(h4), PreToolUse: [{ hooks: [{ type: 'command', command: 'node ~/.claude/.tycon-pipeline/hooks/x.js' }] }] } });
+      const cd = path.join(h4, '.claude');
+      fs.chmodSync(cd, 0o555);
+      let r4;
+      try { r4 = CP.retireOldPlaces({ home: h4, systemRoot: sys }); } finally { fs.chmodSync(cd, 0o755); }
+      assert.ok(isLink(TH.legacyStateDir(h4)), `(d) se retiró sin poder reescribir: ${r4.lines.join(' · ')}`);
+      assert.match(r4.lines.join(' · '), /queda: no pude reescribir/, `(d) la línea: ${r4.lines.join(' · ')}`);
+      assert.deepStrictEqual(fs.readdirSync(cd).filter((n) => /bak-reroot/.test(n)), [], '(d) quedó un respaldo de más');
+    } else console.log('⏭ T46b (d): NO MEDIDO — Windows o root: no hay permiso que negar así');
+  } finally {
+    for (const [k, v] of [['TYCON_PROD_ROOT', prev.root], ['CODEX_HOME', prev.codex], ['TYCON_SETTINGS_PATH', prev.settings], ['CLAUDE_MD_PATH', prev.md]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});
+
 test('T7 Birth_Conflict_PlaceForeign_CannotCreate_CheckReadOnly_TwoProcessesLock', async () => {
   const A = clone('A'); const B = clone('B'); const running = clone('corre');
   // conflicto: los dos nombres resuelven a clones distintos → no se mueve ninguno; la línea nombra las dos y --link; sale 0

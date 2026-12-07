@@ -623,11 +623,12 @@ function insideHome(home, p) {
 /**
  * Lo que esta máquina tiene registrado con el nombre viejo (un permiso no es un uso; lo demás sí): lo que cuenta `doctor`
  * (`countRegistered` de legacy-names.js) más las líneas `@…` de CLAUDE.md que lo nombran. `ok` sólo si todo son permisos
- * de settings.json; un archivo que no se pudo leer, o una variable de ruta que apunta fuera de esta casa, no dejan
- * retirar: lo que no se mira no cuenta como limpio. Sólo lee.
- * @returns {{ok:boolean, permissions?:number, reason?:string}}
+ * de settings.json o renglones de los archivos de `rewritable` (los que el retiro reescribe al lugar nuevo, en `rewrite`);
+ * un archivo que no se pudo leer, o una variable de ruta que apunta fuera de esta casa, no dejan retirar: lo que no se
+ * mira no cuenta como limpio. Sólo lee.
+ * @returns {{ok:boolean, permissions?:number, rewrite?:number, reason?:string}}
  */
-function legacyUses({ home, from, tree }) {
+function legacyUses({ home, from, tree, rewritable = [] }) {
   const h = home || os.homedir();
   const env = process.env;
   for (const k of RETIRE_PATH_VARS) {
@@ -643,10 +644,12 @@ function legacyUses({ home, from, tree }) {
   catch (e) { if (!['ENOENT', 'ENOTDIR'].includes(e && e.code)) return { ok: false, reason: `CLAUDE.md no se pudo leer (${e && e.code})` }; }
   const name = path.basename(from).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const imports = md.split('\n').filter((l) => new RegExp(`(?:^|\\s)@\\S*[\\\\/]${name}(?:[\\\\/]|\\s|$)`).test(l)).length;
-  const others = (c.files || []).filter((f) => f.count !== f.permissions).map((f) => `${f.file} ${f.count - f.permissions}`);
+  const used = (c.files || []).filter((f) => f.count !== f.permissions);
+  const others = used.filter((f) => !rewritable.includes(f.file)).map((f) => `${f.file} ${f.count - f.permissions}`);
+  const rewrite = used.filter((f) => rewritable.includes(f.file)).reduce((n, f) => n + f.count - f.permissions, 0);
   if (imports) others.push(`CLAUDE.md ${imports}`);
   if (others.length) return { ok: false, reason: `lo usa ${others.join(' · ')}` };
-  return { ok: true, permissions: c.total || 0 };
+  return { ok: true, permissions: (c.total || 0) - rewrite, rewrite };
 }
 
 /** Anota en la carpeta del estado que el viejo se retiró (lo dice `doctor`, en una línea). Anotar nunca frena. */
@@ -770,11 +773,79 @@ function oldPlacesPlan({ home, env = process.env, platform = process.platform, s
       const g = guardReadsNewConfig({ home: h, env, systemRoot });
       if (!g.ok) { it.keep = 'guard'; it.reason = g.reason; out.push(it); continue; }
     }
-    const u = legacyUses({ home: h, from: ruta, tree });
+    const u = legacyUses({ home: h, from: ruta, tree, rewritable: id === '.tycon-pipeline' ? REWRITABLE : [] });
     if (!u.ok) { it.keep = 'use'; it.reason = u.reason; out.push(it); continue; }
+    // lo que la reescritura no puede pasar al estado nuevo (la carpeta entera, o una forma sin equivalente allá: el estado
+    // fuera de la casa con un renglón por `~/`) deja el enlace, con su motivo: se mide sin escribir
+    if (u.rewrite) {
+      const w = rewriteOldStateMentions({ home: h, check: true, env, platform });
+      if (w.notes.length || w.rewritten < u.rewrite) {
+        it.keep = 'use';
+        it.reason = w.notes.length ? `no pude medir lo que lo nombra (${w.notes.join('; ')})` : `lo nombran ${u.rewrite - w.rewritten} renglón(es) de la configuración de Claude Code o de Codex que el retiro no reescribe (la carpeta entera, o una forma sin equivalente en ${now})`;
+        out.push(it); continue;
+      }
+    }
     it.retire = true;
     it.permissions = u.permissions || 0;
+    it.rewrite = u.rewrite || 0;
     out.push(it);
+  }
+  return out;
+}
+
+/**
+ * Los archivos donde el retiro reescribe lo que nombra la carpeta del estado de siempre (los ganchos, los permisos y lo
+ * demás): los de Claude Code y los de Codex. Lo que la nombra en otro archivo (un gancho de git, un comando propio,
+ * CLAUDE.md) no se toca y deja el enlace.
+ */
+const REWRITABLE = ['settings.json', 'settings.local.json', 'codex/hooks.json', 'codex/config.toml'];
+
+/**
+ * En una máquina que vive en la casa propia y cuya carpeta del estado de siempre ya es un ENLACE al estado en uso, lo que
+ * la nombra en los archivos de `REWRITABLE` pasa a nombrar el estado en uso, con la reescritura de `--reroot`
+ * (`rerootMachine` de legacy-names.js: cada forma en la suya, respaldo `<archivo>.bak-reroot-<sello>` al lado, y los
+ * permisos nuevos al lado de los viejos, que saca el retiro). Una carpeta real (una máquina sin mudar), un enlace a otro
+ * lado o sin la casa propia: no se toca nada, y lo escrito sigue valiendo. Con `check`, sólo cuenta. Nunca tira.
+ * @returns {{rewritten:number, files:string[], notes:string[], skipped?:string}}
+ */
+function rewriteOldStateMentions({ home, check = false, env = process.env, platform = process.platform } = {}) {
+  const h = home || os.homedir();
+  const res = { rewritten: 0, permissions: 0, files: [], dropped: [], codex: false, notes: [] };
+  try {
+    const TH = tyconHome();
+    if (!TH.livesInOwnHome(h)) { res.skipped = 'own'; return res; }
+    const from = TH.legacyStateDir(h); const to = TH.ownStateDir(h);
+    let st = null;
+    try { st = fs.lstatSync(from); } catch (_) { st = null; }
+    if (!st || !st.isSymbolicLink()) { res.skipped = st ? 'folder' : 'missing'; return res; }
+    if (!samePath(real(from) || '', real(to) || to)) { res.skipped = 'elsewhere'; return res; }
+    // lo que nombra la carpeta entera (un `rm -rf` propio, un `find`) no se reescribe: deja el enlace (`keepBare`)
+    const r = require('./legacy-names.js').rerootMachine({ home: h, env, platform, from, to, only: REWRITABLE, check, keepBare: true });
+    // los permisos se cuentan aparte: la reescritura deja la forma nueva al lado de la vieja, y la vieja la saca el retiro
+    res.rewritten = (r.files || []).reduce((n, f) => n + (f.rerooted || 0) - (f.permissions_added || 0), 0);
+    res.permissions = (r.files || []).reduce((n, f) => n + (f.permissions_added || 0), 0);
+    res.files = (r.files || []).map((f) => f.label);
+    res.dropped = r.dropped || [];
+    res.codex = res.files.includes('codex/hooks.json');
+    res.notes = r.notes || [];
+  } catch (e) { res.notes.push(`no pude reescribir lo que nombra la carpeta del estado de siempre (${(e && e.message) || e})`); }
+  return res;
+}
+
+/**
+ * Los archivos de `REWRITABLE` que nombran todavía `~/.claude/.tycon-pipeline` en cualquier forma (`.claude` y el
+ * nombre con cualquier separador, sin importar mayúsculas en Windows): la red de texto de antes de sacar el enlace, como
+ * la del aplicador de ganchos. Un archivo que no se lee cuenta como que lo nombra. Sólo lee.
+ */
+function rawOldStateMentions({ home, env = process.env } = {}) {
+  const out = [];
+  let entries = [];
+  try { entries = require('./legacy-names.js').rerootFiles({ home: home || os.homedir(), env }).filter((x) => REWRITABLE.includes(x.label)); } catch (_) { return ['la lista de archivos (no la pude armar)']; }
+  const re = new RegExp(`\\.claude[\\\\/]+${path.basename(tyconHome().legacyStateDir(home || os.homedir())).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`, process.platform === 'win32' ? 'i' : '');
+  for (const e of entries) {
+    let text;
+    try { text = fs.readFileSync(e.file, 'utf8'); } catch (err) { if (!['ENOENT', 'ENOTDIR'].includes(err && err.code)) out.push(`${e.label} (no se lee)`); continue; }
+    if (re.test(text)) out.push(e.label);
   }
   return out;
 }
@@ -792,14 +863,34 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
   if (keepLegacy || moveInProgress(h)) return res;
   let plan;
   try { plan = oldPlacesPlan({ home: h, env, platform, systemRoot }); } catch (e) { res.lines.push(`⚠️ tycon: no pude mirar los lugares viejos (${e && e.message}); quedan como estaban`); return res; }
-  for (const it of plan.filter((x) => x.retire)) {
+  for (let it of plan.filter((x) => x.retire)) {
     res.planned.push({ where: it.ruta, id: it.id, action: 'remove' });
-    if (check) { res.lines.push(`(--check) tycon: retiraría ${it.ruta}: es un enlace a ${it.now}${it.permissions ? ` (y ${it.permissions} permiso(s) de settings.json que lo nombran pasarían a ${it.now})` : ''}`); continue; }
+    if (check) { res.lines.push(`(--check) tycon: retiraría ${it.ruta}: es un enlace a ${it.now}${it.rewrite ? ` (antes, ${it.rewrite} renglón(es) de la configuración de Claude Code o de Codex que lo nombran pasarían a ${it.now})` : ''}${it.permissions ? ` (y ${it.permissions} permiso(s) de settings.json que lo nombran pasarían a ${it.now})` : ''}`); continue; }
+    // lo que lo nombra en la configuración de Claude Code y de Codex (ganchos y lo demás) pasa primero al lugar nuevo, con
+    // respaldo; si algo no se pudo, el enlace queda y lo escrito sigue valiendo por él
+    let rewritten = 0;
+    let extra = [];
+    if (it.rewrite) {
+      const w = rewriteOldStateMentions({ home: h, env, platform });
+      if (w.notes.length) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: no pude reescribir todo lo que lo nombra (${w.notes.join('; ')})${w.rewritten ? `; ${w.rewritten} renglón(es) ya pasaron a ${it.now} (con respaldo)` : ''}`); continue; }
+      rewritten = w.rewritten;
+      extra = [
+        ...(w.dropped.length ? [`${w.dropped.length} gancho(s) salieron por repetidos (ya estaban por ${it.now}): ${w.dropped.map((d) => `${d.label} ${d.event}`).join(', ')}`] : []),
+        ...(w.codex ? ['Codex va a pedir aprobar otra vez los ganchos cambiados'] : []),
+      ];
+      let again = null;
+      try { again = oldPlacesPlan({ home: h, env, platform, systemRoot }).find((x) => x.id === it.id); } catch (_) { again = null; }
+      if (!again || !again.retire || again.rewrite) {
+        res.lines.push(`⚠️ tycon: ${it.ruta} queda: ${!again ? 'no lo pude volver a mirar' : (again.retire ? `${again.rewrite} renglón(es) lo siguen nombrando` : (again.reason || `cambió (${again.keep})`))}${rewritten ? `; ${rewritten} renglón(es) ya pasaron a ${it.now} (con respaldo)` : ''}`);
+        continue;
+      }
+      it = again;
+    }
     let moved = 0;
     if (it.permissions) {
       let r;
       try { r = retirePermissions({ from: it.ruta, to: it.now, home: h }); } catch (e) { r = { notes: [e && e.message ? e.message : String(e)] }; }
-      if (r.notes.length) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: no pude sacar los permisos que lo nombran (${r.notes.join('; ')})`); continue; }
+      if (r.notes.length) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: no pude sacar los permisos que lo nombran (${r.notes.join('; ')})${rewritten ? `; ${rewritten} renglón(es) ya pasaron a ${it.now} (con respaldo)` : ''}`); continue; }
       moved = r.removed + r.replaced;
       // un permiso que no se pudo reescribir (el lugar nuevo fuera de la casa: `~/` no llega) seguiría nombrando un lugar
       // que ya no existe: se vuelve a contar y, si queda alguno, el enlace queda
@@ -809,9 +900,15 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
     // no se pudo reescribir (el lugar nuevo fuera de la casa: `~/` no llega) seguiría nombrando un lugar que ya no existe
     let fresh = null;
     try { fresh = oldPlacesPlan({ home: h, env, platform, systemRoot }).find((x) => x.id === it.id); } catch (_) { fresh = null; }
-    if (!fresh || !fresh.retire || fresh.permissions) {
-      res.lines.push(`⚠️ tycon: ${it.ruta} queda: ${!fresh ? 'no lo pude volver a mirar' : (fresh.retire ? `${fresh.permissions} permiso(s) de settings.json lo siguen nombrando y no los puedo pasar a ${it.now}` : (fresh.reason || `cambió (${fresh.keep})`))}`);
+    if (!fresh || !fresh.retire || fresh.permissions || fresh.rewrite) {
+      res.lines.push(`⚠️ tycon: ${it.ruta} queda: ${!fresh ? 'no lo pude volver a mirar' : (fresh.retire ? `${fresh.permissions} permiso(s) y ${fresh.rewrite || 0} renglón(es) lo siguen nombrando y no los puedo pasar a ${it.now}` : (fresh.reason || `cambió (${fresh.keep})`))}`);
       continue;
+    }
+    // la última red, antes de sacarlo: lo que nombre la carpeta vieja en esos archivos con una forma que la cuenta no ve
+    // (`"$HOME"/…`, separadores mezclados) quedaría nombrando una carpeta que ya no existe
+    if (it.id === '.tycon-pipeline') {
+      const raw = rawOldStateMentions({ home: h, env });
+      if (raw.length) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: lo sigue nombrando ${raw.join(', ')} con una forma que no sé reescribir; corregilo a mano`); continue; }
     }
     try {
       if (!fs.lstatSync(it.ruta).isSymbolicLink()) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: dejó de ser un enlace mientras lo retiraba${moved ? `; los ${moved} permiso(s) ya pasaron a ${it.now} (con respaldo de settings.json)` : ''}`); continue; }
@@ -821,9 +918,9 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
       res.lines.push(`⚠️ tycon: no pude retirar ${it.ruta} (${e && (e.code || e.message)}): queda como estaba`);
       continue;
     }
-    const noted = noteOldPlaceRetired(h, it.id, moved);
+    const noted = noteOldPlaceRetired(h, it.id, moved, rewritten);
     res.retired.push(it.id);
-    res.lines.push(`✓ tycon: retiré ${it.ruta}: era un enlace a ${it.now}${moved ? `; ${moved} permiso(s) de settings.json que lo nombraban quedaron con ${it.now}` : ''}${noted ? '' : ` — ⚠️ no pude anotarlo en ${OLD_PLACES_NOTE}: doctor no lo va a decir, y una vuelta atrás lo repone si lo restaurado lo usa`}`);
+    res.lines.push(`✓ tycon: retiré ${it.ruta}: era un enlace a ${it.now}${rewritten ? `; ${rewritten} renglón(es) de la configuración de Claude Code o de Codex que lo nombraban quedaron con ${it.now} (con respaldo al lado)` : ''}${extra.length ? `; ${extra.join('; ')}` : ''}${moved ? `; ${moved} permiso(s) de settings.json que lo nombraban quedaron con ${it.now}` : ''}${noted ? '' : ` — ⚠️ no pude anotarlo en ${OLD_PLACES_NOTE}: doctor no lo va a decir, y una vuelta atrás lo repone si lo restaurado lo usa`}`);
   }
   return res;
 }
@@ -875,14 +972,14 @@ function oldPlacesNoteState(home) {
 /** Lo anotado de los lugares viejos retirados (`{ <id>: { at, permissions } }`), o `{}`. */
 function readOldPlacesNote(home) { return oldPlacesNoteState(home).places; }
 /** Anota en la carpeta del estado que un lugar viejo se retiró (lo dice `doctor`); `null` borra su renglón. Nunca frena. */
-function noteOldPlaceRetired(home, id, permissions) {
+function noteOldPlaceRetired(home, id, permissions, rewritten = 0) {
   try {
     const dir = stateDirOf(home || os.homedir());
     const now = oldPlacesNoteState(home);
     // una nota que no se lee queda al lado, con un sello: así no se pierde el renglón del otro lugar sin que se vea
     if (!now.ok && now.file) fs.renameSync(now.file, `${now.file}.ilegible-${Date.now()}`);
     const places = now.places;
-    if (permissions === null) delete places[id]; else places[id] = { at: new Date().toISOString(), permissions };
+    if (permissions === null) delete places[id]; else places[id] = { at: new Date().toISOString(), permissions, ...(rewritten ? { rewritten } : {}) };
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, OLD_PLACES_NOTE), JSON.stringify({ places }, null, 2) + '\n');
     return true;
@@ -2119,6 +2216,6 @@ if (require.main === module) {
   aliasArgv('scripts/lib/canonical-path.js', { exitCode: 2 });   // los nombres viejos siguen andando
   cli(process.argv.slice(2));
 }
-module.exports = { aviso, asegurarEnlace, estadoEnlace, rutaEnlace, esClonDelArnes, ensurePlace, placePieces, placePlan, nameState, pointName, removeName, takePlaceLock, LEGACY_FOR_NEW_MACHINES, ensureRepoLinks, isSingleRepo, REPO_LINKS, separateSkillsClone, ignoreSyncedSkills, ownHardLink, forgetHardLink, hardLinksFile, packEntries, oldPlacesPlan, retireOldPlaces, restoreOldPlaces, guardReadsNewConfig, readOldPlacesNote, noteOldPlaceRetired, OLD_PLACES_NOTE, cli };
+module.exports = { aviso, asegurarEnlace, estadoEnlace, rutaEnlace, esClonDelArnes, ensurePlace, placePieces, placePlan, nameState, pointName, removeName, takePlaceLock, LEGACY_FOR_NEW_MACHINES, ensureRepoLinks, isSingleRepo, REPO_LINKS, separateSkillsClone, ignoreSyncedSkills, ownHardLink, forgetHardLink, hardLinksFile, packEntries, oldPlacesPlan, retireOldPlaces, restoreOldPlaces, rewriteOldStateMentions, REWRITABLE, guardReadsNewConfig, readOldPlacesNote, noteOldPlaceRetired, OLD_PLACES_NOTE, cli };
 // el nombre del lugar, que sale de place.js, cargada al pedirlo
 Object.defineProperty(module.exports, 'NOMBRE_ENLACE', { enumerable: true, get: () => PLACE().PLACE_NAME });

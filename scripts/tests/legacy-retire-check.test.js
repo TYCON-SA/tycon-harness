@@ -378,9 +378,11 @@ test('T1 HomeCheck_ListsMachines_ModeAndQuiet — la versión bajada, un clon y 
   assert.deepStrictEqual(r.json.machines_not_moved, ['b2']);
   assert.deepStrictEqual(r.json.machines_unreported, ['c3']);
   assert.ok(!/example\.invalid/.test(r.stdout), 'el --json no lleva el correo de nadie');
-  // la callada no cambia el estado de ningún lugar (como en el mapa de renombres); el clon y la callada no dejan salir 0
+  // la callada no cambia el estado de ningún lugar (como en el mapa de renombres); el clon y la callada son un aviso, no
+  // un portón: sale 0 y lo dice en `reasons`
   assert.deepStrictEqual(lugares(r.json), { [VIEJO]: 'limpia', '.tycon-pipeline': 'limpia', 'tycon.json': 'limpia' });
-  assert.strictEqual(r.code, 2);
+  assert.ok(r.json.reasons.some((x) => /sin reportar[^\n]*c3/.test(x)), r.json.reasons.join('\n'));
+  assert.strictEqual(r.code, 0);
 });
 
 // T8 HomeCheck_OldStartupLine_Counted @story-8.24 @ac-8
@@ -395,7 +397,7 @@ test('T8 HomeCheck_OldStartupLine_Counted — la línea vieja se cuenta; sin el 
   assert.deepStrictEqual(r.json.machines_startup_line_unmeasured, ['s3']);
   assert.deepStrictEqual(Object.fromEntries(r.json.machines.map((m) => [m.code, m.startup_line])), { n1: 'nueva', v2: 'vieja', s3: 'sin-medir' });
   assert.ok(r.json.reasons.some((x) => /línea de arranque vieja[^\n]*v2/.test(x)), r.json.reasons.join('\n'));
-  assert.notStrictEqual(r.code, 0);
+  assert.strictEqual(r.code, 0, 'un aviso: la línea vieja la reescribe el arranque de esa máquina');
 });
 
 test('T2 HomeCheck_PermissionIsNotUse_RelocateIs — un permiso no es un uso; un hook registrado sí; un place.json viejo deja sin medir', () => {
@@ -409,14 +411,14 @@ test('T2 HomeCheck_PermissionIsNotUse_RelocateIs — un permiso no es un uso; un
   const estado = r.json.places.find((p) => p.name === '.tycon-pipeline');
   assert.deepStrictEqual(estado.uses, [{ machine: 'p2', files: ['settings.json'] }]);
   assert.deepStrictEqual(r.json.places.find((p) => p.name === 'tycon.json').unmeasured, ['p3']);
-  assert.strictEqual(r.code, 1);
+  assert.strictEqual(r.code, 0, 'con uso es un aviso');
   // con todo limpio y la fecha cumplida, sale 0
   const ok = runCasa(labCasa({ machines: { 'maq-p1': lugarDe('p1', { guias: { total: 1, files: { 'settings.json': { count: 1, permissions: 1 } }, unreadable: 0 } }) } }));
   assert.strictEqual(ok.code, 0, ok.stderr + ok.stdout);
   assert.deepStrictEqual(lugares(ok.json), { [VIEJO]: 'limpia', '.tycon-pipeline': 'limpia', 'tycon.json': 'limpia' });
 });
 
-test('T2b HomeCheck_UnreadableMailbox_Exit2 — sin buzón sale 2 y ningún lugar limpio; antes de la fecha, 1', () => {
+test('T2b HomeCheck_UnreadableMailbox_Exit2 — sin buzón sale 2 y ningún lugar limpio; antes de la fecha, un aviso', () => {
   const dir = labCasa({ machines: {} });
   fs.rmSync(path.join(dir, 'mirror'), { recursive: true, force: true });
   const r = runCasa(dir);
@@ -425,7 +427,21 @@ test('T2b HomeCheck_UnreadableMailbox_Exit2 — sin buzón sale 2 y ningún luga
   assert.ok(r.json.failed_queries.length >= 1);
   // la fecha que vale es la más tardía de la lista: con una sola ruta por llegar, todavía no se retira
   const antes = runCasa(labCasa({ machines: { 'maq-a1': lugarDe('a1') }, retireAfter: '2026-12-07' }));
-  assert.strictEqual(antes.code, 1, antes.stderr + antes.stdout);
+  assert.strictEqual(antes.code, 0, antes.stderr + antes.stdout);
   assert.strictEqual(antes.json.retire_after, '2026-12-07');
   assert.ok(antes.json.reasons.some((m) => /2026-12-07/.test(m)), JSON.stringify(antes.json.reasons));
+});
+
+// T45 HomeCheck_NoticeNotGate @story-8.24 @ac-5
+// 🔴 Falla con: el control de la casa como portón: un uso en una máquina que nunca actualiza (otro equipo, una versión
+//    que no conocemos) frena el retiro de todas, cuando cada una retira sola en su arranque lo que en ella ya nada usa.
+test('T45 HomeCheck_NoticeNotGate — con usos, máquinas calladas y la fecha por llegar sale 0 y lo dice como aviso', () => {
+  const r = runCasa(labCasa({ machines: {
+    'maq-u1': lugarDe('u1', { estado: { ...LIMPIO, registered: { total: 3, files: { 'settings.json': { count: 2, permissions: 0 }, 'codex/config.toml': { count: 1, permissions: 0 } }, unreadable: 0 } } }),
+    'maq-c2': lugarDe('c2', { day: '2026-10-28' }),
+  }, retireAfter: '2099-01-01' }));
+  assert.ok(r.json, r.stderr + r.stdout);
+  assert.strictEqual(r.code, 0, r.stderr + r.stdout);
+  assert.deepStrictEqual(r.json.places.find((p) => p.name === '.tycon-pipeline').uses, [{ machine: 'u1', files: ['codex/config.toml', 'settings.json'] }]);
+  assert.ok(r.json.reasons.length >= 3, r.json.reasons.join('\n'));
 });
