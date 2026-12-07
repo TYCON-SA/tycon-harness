@@ -198,6 +198,20 @@ function sinRutas(texto) {
   });
 }
 
+// un nombre de archivo («run-base-controls.sh», «scripts/lib/a.js»: con su extensión) y un código de regla («GIT-C7»,
+// «PIPE-C8»): el dueño lee castellano llano; lo técnico va al detalle
+const NOMBRE_DE_ARCHIVO = /(?<![\p{L}\p{N}_@/.-])(?:[\p{L}\p{N}_.-]+\/)*[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?![\p{L}\p{N}_])/gu;
+const CODIGO_DE_REGLA = /(?<![\p{L}\p{N}_-])[A-Z]{2,8}(?:-[A-Z]{1,8})?-C\d{1,3}[a-z]?(?![\p{L}\p{N}_])/gu;
+/** El texto sin nombres de archivo ni códigos de regla: un archivo pasa a «un archivo», y un código sale (entre paréntesis, entero). */
+function sinNombresTecnicos(texto) {
+  return enUnRenglon(String(texto == null ? '' : texto)
+    .replace(/`/g, '')
+    .replace(new RegExp(`\\s*\\(\\s*${CODIGO_DE_REGLA.source}\\s*\\)`, 'gu'), '')
+    .replace(CODIGO_DE_REGLA, '')
+    .replace(NOMBRE_DE_ARCHIVO, 'un archivo'))
+    .replace(/\s+([,;.:])/g, '$1');
+}
+
 /** Los números de los criterios: todos, o en tramos («AC 3 a 9 y 12») si hace falta achicar. */
 function criteriosEnPalabras(nums, enTramos) {
   if (!enTramos) return nums.length > 1 ? `${nums.slice(0, -1).join(', ')} y ${nums[nums.length - 1]}` : String(nums[0]);
@@ -251,7 +265,8 @@ function cuadroDe(datos) {
 
 /**
  * El cuadro de un cambio que su sesión explica (hoy, el cambio de control): «¿Lo que se aprueba?», «Qué cambia», «Por
- * qué» y «Riesgo», en castellano llano y tal como los escribió la sesión; sin explicación, lo dice en vez de rellenar. Al
+ * qué» y «Riesgo», en castellano llano: el estado final que escribió la sesión, un renglón corto cada uno, sin nombres de
+ * archivo ni códigos de regla (lo entero va al detalle, y las vueltas de antes, a su historial); sin explicación, lo dice en vez de rellenar. Al
  * final el sello, igual que en todos los cuadros: ata el click a la firma, la sesión y lo que se mostró (`huella`, que
  * lleva también el texto de la explicación). El resto (la sesión, lo que la fuente cuenta, dónde está lo completo, el
  * «si sale mal» genérico) va al detalle.
@@ -262,19 +277,28 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
   const partes = [`¿${recortar(vista(que), LARGO_DE_FRASE).replace(/^./, (c) => c.toUpperCase())}?`];
   const dichos = [];
   if (explica) {
+    // el estado final, en tres renglones cortos de castellano llano: sin nombres de archivo ni códigos de regla. Lo entero
+    // va al detalle, y las vueltas de antes, a su archivo (el historial)
     for (const [rotulo, valor] of [['Qué cambia', explica.cambia], ['Por qué', explica.porque], ['Riesgo', explica.riesgo]]) {
       dichos.push([rotulo, valor]);
-      partes.push(`${rotulo}: ${valor ? sinPunto(vista(valor)) : 'el cambio no lo dice'}.`);
+      const corto = valor ? sinPunto(recortar(sinNombresTecnicos(vista(valor)), LARGO_DE_LINEA)) : 'el cambio no lo dice';
+      // un riesgo ALTO de una vuelta de antes no se esconde
+      const alto = rotulo === 'Riesgo' && explica.altoAntes ? '; una vuelta anterior lo declaró ALTO' : '';
+      partes.push(`${rotulo}: ${corto}${alto}.`);
     }
-    // una corrección tapa la explicación de otro commit que sólo explica: el dueño sabe que hay una versión vieja que no ve
-    if (explica.reemplazadas > 0) partes.push(`La explicación corregida reemplaza ${explica.reemplazadas} explicación(es) de antes.`);
   } else partes.push('El cambio no explica qué hace, por qué ni su riesgo: pedile a la sesión que lo escriba en sus commits (Cambia-control:, Por-que:, Riesgo:) antes de firmar.');
   if (clickDelDueno && !soloClick && Array.isArray(descripciones)) partes.push(`«${APRUEBA}»: ${sinPunto(vista(descripciones[0]))}. «${NIEGA}»: ${sinPunto(vista(descripciones[1]))}. Sólo vale tu click.`);
   const pregunta = `${partes.join(' ')} (${sello})`;
   const texto = pregunta.slice(0, pregunta.length - sello.length - 3);
   const detalle = [];
-  // lo declarado se ve entero: si una ruta se cambió por su nombre, va también tal cual
-  for (const [rotulo, valor] of dichos) if (valor && vista(valor) !== enUnRenglon(valor)) detalle.push(`${rotulo}: ${enUnRenglon(valor)}`);
+  // lo declarado se ve entero: si el cuadro lo acortó o le sacó un nombre, va también tal cual
+  for (const [rotulo, valor] of dichos) if (valor && sinPunto(recortar(sinNombresTecnicos(vista(valor)), LARGO_DE_LINEA)) !== sinPunto(enUnRenglon(valor))) detalle.push(`${rotulo}: ${enUnRenglon(valor)}`);
+  // las explicaciones de las vueltas de antes: su archivo, o cuántas son si no se pudo escribir
+  if (explica && explica.reemplazadas > 0) {
+    detalle.push(explica.historial
+      ? `Historial: ${explica.reemplazadas} explicación(es) de vueltas anteriores, en ${explica.historial}`
+      : `Historial: ${explica.reemplazadas} explicación(es) de vueltas anteriores no se muestran (no pude escribir su archivo)`);
+  }
   if (destino) detalle.push(`Sesión: ${destino}`);
   (queHace || []).map((l) => enUnRenglon(l)).filter(Boolean).forEach((l) => detalle.push(`Qué hace: ${l}`));
   const zonas = require('./file-zones.js').zonasDe(archivos);
