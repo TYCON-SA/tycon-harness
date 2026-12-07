@@ -21,7 +21,9 @@
  * pase corriendo de verdad (14 sesiones), y 400 después de que el pase terminó y antes de que su resultado se escribiera
  * (53 sesiones), que esta regla habría frenado de más: el gancho no ve la notificación de fin del pase. Con falsos
  * positivos medidos, la regla nueva entra en sombra; pasa a frenar cuando haya una señal de fin que el gancho pueda leer,
- * y lo decide una persona con lo anotado (`MODO = 'frena'`, que además pregunta al modo sombra del perfil).
+ * y lo decide una persona con lo anotado (`MODO = 'frena'`, que además pregunta al modo sombra del perfil). En sombra
+ * está declarada en el modo sombra del arnés (shadow-mode.js, `IN_CODE`) con su fecha de salida y quién decide: sale en
+ * su informe y en el aviso de vencimiento, y guarda su muestra. Cambiar `MODO` saca esa entrada en el mismo commit.
  *
  * Salida (CLI, evento por stdin): 0 deja pasar · 2 frena (el motivo por stderr). Un error propio deja pasar y lo dice:
  * este freno cuida la máquina, no la seguridad. Apagado: TYCON_PASS_OPEN_TESTS=0.
@@ -42,11 +44,24 @@ const RESULTADOS = ['step-05b-adversarial.json', 'repeticion-del-pase.json'];
 const INICIO = String.raw`(?:^|[;&|({\n]|&&|\|\|)\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\S*|do|then|else|time|nice|exec|!)\s+)*`;
 const DE_PRUEBAS = new RegExp(`${INICIO}(?:node(?:\\.exe)?\\s+(?:\\S+\\s+)*?--test\\b|go\\s+test\\b|cargo\\s+test\\b|(?:bash|sh)\\s+\\S*(?:test-gate\\.sh|\\.test\\.sh)\\b)`);
 
-/** ¿El comando corre pruebas? Lo que reconoce el lector del freno, o las formas de arriba, fuera de un heredoc. */
+// las pruebas que la sesión corre por la herramienta del laboratorio: lo que va después del `--` es el comando
+// (al empezar un tramo, con la ruta entre comillas o sin ellas; un `grep` que la nombra no cuenta)
+const DEL_LABORATORIO = new RegExp(`${INICIO}node(?:\\.exe)?\\s+(?:"[^"\\n]*hunter-lab\\.js"|'[^'\\n]*hunter-lab\\.js'|\\S*hunter-lab\\.js)\\s+test\\b[^\\n]*?\\s--\\s+([^\\n]+)`);
+
+/**
+ * ¿El comando corre pruebas? Lo que reconoce el lector del freno, o las formas de arriba, fuera de un heredoc. Lo que
+ * corre la herramienta del laboratorio (`hunter-lab.js test … -- <comando>`) se mira como si se corriera solo.
+ */
 function correPruebas(cmd, { cwd = process.cwd(), tool = 'Bash' } = {}) {
   let texto = String(cmd || '');
   try { texto = require('./shell-parse.js').sinHeredocs(texto, { salvoShell: true }); } catch (_) { /* sin el partidor, el texto entero */ }
   if (DE_PRUEBAS.test(texto)) return true;
+  // un `\` al final del renglón sigue el comando en el siguiente
+  // cada invocación del laboratorio, no sólo la primera
+  const todas = new RegExp(DEL_LABORATORIO.source, 'g');
+  for (const lab of texto.replace(/\\\r?\n/g, ' ').matchAll(todas)) {
+    if (lab[1].trim() && correPruebas(lab[1].trim(), { cwd, tool })) return true;
+  }
   try {
     const v = require('./test-scope.js').analizar(String(cmd || ''), { cwd, powershell: tool === 'PowerShell' });
     return !!v && v.veredicto !== 'nada' && v.veredicto !== 'sobra-nada';
@@ -54,16 +69,20 @@ function correPruebas(cmd, { cwd = process.cwd(), tool = 'Bash' } = {}) {
 }
 
 /**
- * ¿El pase ya escribió su resultado? Un archivo de resultado en alguna carpeta de ejecución del repo de la corrida,
- * escrito después del lanzamiento. Sin poder mirar, no.
+ * ¿El pase ya escribió su resultado? Un archivo de resultado escrito después del lanzamiento, en la carpeta de esta
+ * ejecución (`runDir` del marcador); sin ella, en alguna carpeta de ejecución del repo de la corrida (el resultado de
+ * otra ejecución del mismo repo puede cerrar ésta: en sombra, cuenta de menos y no de más). Sin poder mirar, no.
  */
 function resultadoEscrito(marker, desde) {
   const repo = marker && typeof marker.repoPath === 'string' ? marker.repoPath : null;
+  const escrito = (dir) => RESULTADOS.some((r) => { try { return fs.statSync(path.join(dir, r)).mtimeMs >= desde; } catch (_) { return false; } });
+  const propia = marker && typeof marker.runDir === 'string' && marker.runDir.trim() ? marker.runDir.trim() : null;
+  if (propia && (path.isAbsolute(propia) || repo)) return escrito(path.isAbsolute(propia) ? propia : path.resolve(repo, propia));
   if (!repo) return false;
   const runs = path.join(repo, '.advisors', 'pipeline-runs');
   let dirs;
   try { dirs = fs.readdirSync(runs); } catch (_) { return false; }
-  return dirs.some((d) => RESULTADOS.some((r) => { try { return fs.statSync(path.join(runs, d, r)).mtimeMs >= desde; } catch (_) { return false; } }));
+  return dirs.some((d) => escrito(path.join(runs, d)));
 }
 
 /** El pase de la ejecución, si está corriendo: `{ desde, runId }` o null. */
@@ -100,8 +119,9 @@ function decidir(evento, { home = os.homedir(), ahora = Date.now(), marker, bloc
   const pase = paseAbierto(marker === undefined ? leerMarcador(sid, home) : marker, ahora);
   if (!pase) return { frena: false };
   if (modo !== 'frena') {
-    // en sombra: la línea en el registro de frenos (sin el texto del comando) y pasa, sin decirle nada al agente
-    try { require('./guard-record.js').anotar({ freno: GUARD, regla: RULE, veredicto: 'sombra', cmd, home, sesion: sid }); } catch (_) { /* anotar nunca tira */ }
+    // en sombra: la línea en el registro de frenos (sin el texto del comando) y el texto en la muestra local del modo
+    // sombra, que la declara con su fecha de salida y quién decide (`IN_CODE`); pasa sin decirle nada al agente
+    try { require('./shadow-mode.js').recordShadow({ guard: GUARD, rule: RULE, cmd, session: sid, home }); } catch (_) { /* anotar nunca tira */ }
     return { frena: false, sombra: true };
   }
   const preguntar = blocks || ((o) => require('./shadow-mode.js').blocks(o));
