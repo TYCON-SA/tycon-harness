@@ -1268,6 +1268,12 @@ lives on the site: `board.js` sends each change to the site, signed with the mac
 same one. The commands are the same. Without a site, with the key not yet approved, or with a site on an old version,
 `board.js` keeps using the machine's board, as always.
 
+**When it falls back to the machine's board, it says so.** With the key approved, if the board stays on the machine
+instead of the site, `board.js` says so in one line on the error output, after the command's own answer, and the office
+shows it among what could not be read. What is broken (no connection, a lock in front of the site, a machine that cannot
+write, a `site.url` that could not be read) is said on every command. The states this guide treats as normal (an old
+site, a board not yet migrated, no disk, an approved key with no `site.url`) are said once a day.
+
 **Moving the board to the site, once.** The machine that holds today's board runs `board.js migrate-to-site`. It uploads
 the board, the numbers, the photos and the facts, in parts; the site assembles them aside, the machine compares the rows
 and the counter, and only then does the site take it. If something doesn't match or the upload breaks, the site stays

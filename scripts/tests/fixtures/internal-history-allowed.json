@@ -104,18 +104,6 @@
       "reason": "la versión de un programa que trae el sistema, no el número de una story: el único falso de la forma en la muestra de la tanda G1 (tasks/measurement-8.26-tanda-g/false-positives.md)."
     },
     {
-      "file": "getting-started/mac.md",
-      "form": "story-bare",
-      "value": "la 1.20.0",
-      "reason": "la versión de engram que el paso manda a bajar, no el número de una story (el falso típico de la forma)."
-    },
-    {
-      "file": "getting-started/linux.md",
-      "form": "story-bare",
-      "value": "la 1.20.0",
-      "reason": "la versión de engram que el paso manda a bajar, no el número de una story (el falso típico de la forma)."
-    },
-    {
       "file": "guides/maintaining/mirror-publishing.md",
       "form": "team-path",
       "value": "artifacts",

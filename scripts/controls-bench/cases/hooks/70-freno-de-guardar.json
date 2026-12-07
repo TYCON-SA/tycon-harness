@@ -603,6 +603,52 @@
             "exit": 0,
             "stdout_not_re": [
               "permissionDecision"
+            ],
+            "stderr_not_re": [
+              "no pide permisos"
+            ]
+          }
+        },
+        {
+          "id": "amend-sobre-un-commit-empujado-frena",
+          "type": "must-block",
+          "_por_que": "T-551: enmendar un commit que ya está en el remoto reescribe una historia que otros bajaron. Se arregla con un commit nuevo.",
+          "setup": [
+            "git init -q --bare ../origen.git && git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git remote add origin ../origen.git && git push -q -u origin main"
+          ],
+          "stdin": {
+            "session_id": "bench-freno",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit --amend --no-edit"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "amend sobre un commit empujado"
+            ]
+          }
+        },
+        {
+          "id": "merge-a-main-sin-no-ff-frena",
+          "type": "must-block",
+          "_por_que": "T-551: una rama de trabajo que entra a main sin su commit de merge deja una historia que no dice qué entró junto.",
+          "setup": [
+            "git init -q --bare ../origen.git && git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git remote add origin ../origen.git && git push -q -u origin main && git switch -q -c wt/x && echo x > x.txt && git add x.txt && git -c user.email=bench@example.com -c user.name=bench commit -qm x && git push -q -u origin wt/x && git switch -q main"
+          ],
+          "stdin": {
+            "session_id": "bench-freno",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git merge wt/x"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "merge sin --no-ff sobre main",
+              "git merge --no-ff wt/x"
             ]
           }
         },

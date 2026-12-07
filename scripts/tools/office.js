@@ -2448,9 +2448,12 @@ function syncBoardFromPhoto(sdir, facts, complete, problems, { now, home, sync =
   try {
     const r = sync(sdir, facts, { complete, now, home });
     if (r && r.aviso) problems.push(r.aviso);
+    // con la clave aprobada y el tablero que no llega al sitio, el hijo lo dice en sus líneas: la oficina también
+    const caida = r && Array.isArray(r.lines) ? require(path.join(__dirname, 'office', 'board-remote.js')).caidaDe(r.lines) : null;
+    if (caida) problems.push(caida);
     // la foto del día de cuántas quedan, también en un día sin cambios en el tablero
     const p = photo ? photo(sdir, { now }) : null;
-    if (p && p.aviso) problems.push(p.aviso);
+    if (p && p.aviso && !problems.includes(p.aviso)) problems.push(p.aviso);
     return r;
   } catch (e) {
     problems.push(`el tablero no se movió solo: ${e.message}`);

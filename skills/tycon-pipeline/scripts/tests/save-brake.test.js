@@ -517,10 +517,9 @@ test('Freno_SinCorrida_O_Adhoc_IgualQueHoy (T6) @story-8.151 @ac-6', async (t) =
       assert.ok(!d || (!d.texto && !d.pregunta && !d.aviso), `«${cmd}» pasa sin corrida: ${JSON.stringify(d)}`);
       const hoy = rs[2 * i];
       const ahora = rs[2 * i + 1];
-      // lo único nuevo: un commit fuera de una ejecución pregunta por su propia regla (commit-fuera) mientras el perfil del
-      // equipo no la ponga en sombra; un pedido nunca
-      const sinCommitFuera = (r) => (d && d.sombra && /¿COMMITEO\?/.test(r.stdout) ? { ...r, stdout: '' } : r);
-      assert.deepStrictEqual(sinCommitFuera(ahora), hoy, `«${cmd}»${conAdhoc ? ' con adhoc' : ''}: la salida es la de hoy`);
+      // el gancho corre sin el modo de la pestaña: el commit fuera de una ejecución tampoco pregunta (commit-fuera pregunta
+      // sólo con la ventana a la vista)
+      assert.deepStrictEqual(ahora, hoy, `«${cmd}»${conAdhoc ? ' con adhoc' : ''}: la salida es la de hoy`);
     }
     // el empuje que se lee pregunta; el que no se lee pasa como antes
     let preguntan = 0;

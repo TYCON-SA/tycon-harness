@@ -1251,6 +1251,12 @@ vive en el sitio: `board.js` manda cada cambio al sitio, firmado con la clave de
 mismo. Los comandos son los mismos. Sin sitio, con la clave sin aprobar o con un sitio de una versión vieja, `board.js`
 sigue con el tablero de la máquina, como siempre.
 
+**Cuando cae al tablero de la máquina, lo dice.** Con la clave aprobada, si el tablero queda en la máquina en vez del
+sitio, `board.js` lo dice en un renglón de la salida de error, después de lo que contesta el comando, y la oficina lo
+muestra entre lo que no se pudo leer. Lo que no anda (sin conexión, un candado delante del sitio, una máquina que no
+puede escribir, un `site.url` que no se pudo leer) se dice en cada comando. Los estados que esta guía da por normales (un
+sitio viejo, sin tablero migrado, sin disco, la clave aprobada sin `site.url`) se dicen una vez por día.
+
 **Pasar el tablero al sitio, una vez.** La máquina que tiene el tablero de hoy corre `board.js migrate-to-site`. Sube el
 tablero, los números, las fotos y los hechos, en partes; el sitio los arma aparte, la máquina compara las filas y el
 contador, y recién ahí el sitio lo toma. Si algo no coincide o se corta, el sitio sigue sin tablero y se repite desde el

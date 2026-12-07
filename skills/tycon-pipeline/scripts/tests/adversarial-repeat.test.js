@@ -101,6 +101,9 @@ test('T5 Cli_Juntar — escribe el resultado y sale 0; con otro sello sale 2 sin
   const rep = path.join(run, 'repeticion-del-pase.json');
   fs.writeFileSync(previo, JSON.stringify(pase(run, [k])));
   fs.writeFileSync(rep, JSON.stringify({ lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE }));
+  // la repetición escribió su prueba después del resultado del pase
+  const despues = new Date(fs.statSync(previo).mtimeMs + 1000);
+  fs.utimesSync(path.join(run, 'step-05b-probes', `caza-${k}`, 'COMO-SE-CORRIO.txt'), despues, despues);
   const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(fs.readFileSync(previo, 'utf8')).medido, true);
@@ -120,4 +123,36 @@ test('T6 Guion_CorreSoloLasLentesPedidas — un solo pedido de cazador, y el res
   const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'workflow-lite.js'), path.join(SCRIPTS, 'adversarial-verify.workflow.js'), '--args-file', args, '--agents-dir', path.join(dir, 'ag'), '--out', path.join(dir, 'out.json')], { encoding: 'utf8' });
   const pedidos = fs.readdirSync(path.join(dir, 'ag')).filter((f) => f.endsWith('.prompt.txt'));
   assert.deepEqual(pedidos.map((f) => f.replace(/-[0-9a-f]+\.prompt\.txt$/, '')), ['hunt_determinism-ordering'], r.stderr);
+});
+
+// T7 Juntar_LaRepetidaNoValeConLaPruebaDelPrimerIntento
+// 🔴 Falla con: una lente repetida que el cazador da por medida sin escribir nada, aceptada con el `COMO-SE-CORRIO.txt`
+// que dejó el cazador cortado del primer intento (es posterior al lanzamiento, que la repetición no mueve).
+test('T7 Juntar_LaRepetidaNoValeConLaPruebaDelPrimerIntento — la prueba vieja no cuenta; una nueva sí', () => {
+  const k = 'false-positive-edge';
+  const run = corrida(LENTES_DEL_PASE);
+  const caza = path.join(run, 'step-05b-probes', `caza-${k}`, 'COMO-SE-CORRIO.txt');
+  // stable-data: la hora sólo sirve de punto de partida para fijar a mano las fechas de los archivos; ninguna prueba compara la hora
+  const escrito = Date.now();
+  // la prueba del cazador cortado, de antes del resultado del primer intento
+  fs.utimesSync(caza, new Date(escrito - 60000), new Date(escrito - 60000));
+  const parte = { lentes: [medida(run, k)], solo_lentes: [k], sellos: SELLOS, base_del_pase: BASE };
+  const opts = { resultado: path.join(run, 'step-05b-adversarial.json'), repo: run, desde: 0, previoEscrito: escrito };
+  const vieja = juntarRepeticion(pase(run, [k]), parte, opts);
+  assert.equal(vieja.obj.medido, false);
+  assert.deepEqual(vieja.obj.lentes_sin_medir, [k]);
+  assert.match(vieja.obj.lentes.find((l) => l.lens === k).motivo, /primer intento/);
+  // la repetición escribe su prueba: ahora vale
+  fs.utimesSync(caza, new Date(escrito + 1000), new Date(escrito + 1000));
+  assert.equal(juntarRepeticion(pase(run, [k]), parte, opts).obj.medido, true);
+  // por la línea de comandos, la hora sale del archivo del pase
+  const previo = path.join(run, 'step-05b-adversarial.json');
+  const rep = path.join(run, 'repeticion-del-pase.json');
+  fs.writeFileSync(previo, JSON.stringify(pase(run, [k])));
+  fs.writeFileSync(rep, JSON.stringify(parte));
+  const st = fs.statSync(previo);
+  fs.utimesSync(caza, new Date(st.mtimeMs - 60000), new Date(st.mtimeMs - 60000));
+  const r = spawnSync(process.execPath, [VERDICT, 'juntar', previo, rep, '--out', previo], { encoding: 'utf8', cwd: run });
+  assert.equal(r.status, 3, r.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(previo, 'utf8')).lentes_sin_medir, [k]);
 });

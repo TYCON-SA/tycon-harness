@@ -544,7 +544,9 @@ test('T21 Deploy_LiveBoard_SinCandado @story-8.340 @ac-20', async () => {
   const { rutasDeLaMaquina, FALTA_TABLERO } = require(path.join(H.SITE, 'check-deploy.js'));
   // un candado que deja pasar /live/machine y /live/enroll pero tapa /live/board: el aviso nombra el tablero (T-585)
   const real = await montar();
+  let modo401 = false;
   const candado = http.createServer((req, res) => {
+    if (req.url.startsWith('/live/board') && modo401) { res.writeHead(401, { 'www-authenticate': 'Bearer', 'x-ms-middleware-request-id': 'candado' }); res.end(); return; }
     if (req.url.startsWith('/live/board')) { res.writeHead(302, { location: '/.auth/login/aad' }); res.end(); return; }
     // sólo las dos rutas de la máquina, de una lista fija: el pedido nunca arma la dirección de destino
     const ruta = ['/live/machine', '/live/enroll'].find((r) => r === req.url);
@@ -559,6 +561,10 @@ test('T21 Deploy_LiveBoard_SinCandado @story-8.340 @ac-20', async () => {
     assert.strictEqual(bien.medido, true);
     const mal = await rutasDeLaMaquina(new URL(`http://127.0.0.1:${candado.address().port}`));
     assert.strictEqual(mal.aviso, FALTA_TABLERO, mal.capa);
+    // el candado de Azure contesta /live/board con un 401 a un pedido que no parece de navegador (el caso de T-585)
+    modo401 = true;
+    const mal401 = await rutasDeLaMaquina(new URL(`http://127.0.0.1:${candado.address().port}`));
+    assert.strictEqual(mal401.aviso, FALTA_TABLERO, mal401.capa);
     assert.match(FALTA_TABLERO, /^el tablero no llega al sitio: .*\/live\/board/);
   } finally { await new Promise((r) => candado.close(r)); await real.cerrar(); }
   // sin centro de máquinas: 404 propio, sin pasar a las rutas con sesión
