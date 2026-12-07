@@ -1304,12 +1304,15 @@ function main() {
       process.exit(2);
     }
     if (freno && freno.aviso) process.stderr.write(`⚠️  ${freno.aviso}\n`);
-    // una regla en sombra (el commit fuera de una ejecución): se anota lo que habría preguntado, sólo donde la ventana le
-    // llega a una persona, y no se le dice nada al agente
+    // el commit fuera de una ejecución (`commit-fuera`): sólo donde la ventana le llega a una persona, pregunta, salvo que
+    // el perfil del equipo lo ponga en sombra (scripts/lib/shadow-mode.js: anota lo que habría preguntado, con su fecha de
+    // salida y quién decide, y no le dice nada al agente). Sin poder preguntarle a la sombra, pregunta
     if (freno && freno.sombra) {
       const modo = event.permission_mode == null ? null : String(event.permission_mode);
       if (modo === null || ['default', 'acceptEdits', 'plan'].includes(modo)) {
-        try { require('../../../scripts/lib/guard-record.js').anotar({ freno: 'on-pre-commit', regla: freno.sombra.regla, veredicto: 'sombra', cmd: command, sesion: event.session_id }); } catch (_) { /* anotar nunca cambia el veredicto */ }
+        let frena = true;
+        try { frena = require('../../../scripts/lib/shadow-mode.js').blocks({ guard: 'on-pre-commit', rule: freno.sombra.regla, cmd: command, session: event.session_id }); } catch (_) { frena = true; }
+        if (frena && !freno.pregunta) freno.pregunta = '¿COMMITEO? «git commit» fuera de una ejecución: el commit se hace cuando la persona lo pide. Con el sí, commitea.';
       }
     }
     if (freno && freno.pregunta) {
@@ -1325,16 +1328,18 @@ function main() {
   }
 
   // La historia que otros ya bajaron no se reescribe, y lo que entra a main entra con su commit de merge
-  // (lib/git-history-rules.js): un `--amend` sobre un commit que ya está en el remoto y un `git merge` de una rama de
-  // trabajo sobre main sin `--no-ff` frenan, dentro o fuera de una ejecución. Si el lector se cae, no frena: no saber no
-  // es una violación, y lo dice.
+  // (lib/git-history-rules.js): un `--amend` sobre un commit que ya está en el remoto y un `git merge` de otra rama sobre
+  // main sin `--no-ff` frenan, dentro o fuera de una ejecución, salvo que el perfil del equipo ponga la regla en sombra
+  // (scripts/lib/shadow-mode.js: anota y deja pasar). Si el lector se cae, no frena: no saber no es una violación, y lo dice.
   {
     let hist = null;
     try { hist = require('./lib/git-history-rules.js'); } catch (e) { process.stderr.write(`⚠️  no pude cargar las reglas de la historia de git (${e.message}): no las miré.\n`); }
     const anotar = (regla) => { try { require('../../../scripts/lib/guard-record.js').anotar({ freno: 'on-pre-commit', regla, veredicto: 'bloqueo', cmd: command, sesion: event.session_id }); } catch (_) { /* anotar nunca cambia el veredicto */ } };
+    // ¿frena, o la regla está en sombra? Sin poder preguntarle a la sombra, frena
+    const frena = (regla) => { try { return require('../../../scripts/lib/shadow-mode.js').blocks({ guard: 'on-pre-commit', rule: regla, cmd: command, session: event.session_id }); } catch (_) { return true; } };
     let amend = null; let merge = null;
     try { amend = hist && hist.amendEmpujado(command, { cwd: event.cwd || process.cwd() }); } catch (_) { amend = null; }
-    if (amend) {
+    if (amend && frena('amend-empujado')) {
       anotar('amend-empujado');
       process.stderr.write(`🔒 amend sobre un commit empujado: ${amend.sha.slice(0, 9)} ya está en ${amend.remotas.slice(0, 3).join(', ')}. `
         + 'Enmendarlo reescribe una historia que otros ya bajaron y pide un empuje forzado. '
@@ -1342,7 +1347,7 @@ function main() {
       process.exit(2);
     }
     try { merge = hist && hist.mergeSinNoFf(command, { cwd: event.cwd || process.cwd() }); } catch (_) { merge = null; }
-    if (merge) {
+    if (merge && frena('merge-sin-no-ff')) {
       anotar('merge-sin-no-ff');
       process.stderr.write(`🔒 merge sin --no-ff sobre ${merge.rama}: «${merge.que}» entraría sin su commit de merge, y la historia de ${merge.rama} no diría qué entró junto. `
         + `Cómo seguir: git merge --no-ff ${merge.que} (guides/git-commit-conventions.md §Merges a main).\n`);

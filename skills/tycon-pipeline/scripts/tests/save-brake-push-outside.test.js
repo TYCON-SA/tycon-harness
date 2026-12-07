@@ -111,7 +111,8 @@ test('T2 Fuera_LoDemasPasa @censo-rec-1', (t) => {
   const commit = decide(L, 'git commit -m "agregar el combo de provincias"');
   assert.ok(!commit || (!commit.pregunta && !commit.texto), JSON.stringify(commit));
   const r = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default');
-  assert.doesNotMatch(r.stdout, VENTANA, 'el commit local no abre la ventana');
+  // sin la sombra del perfil del equipo, el commit pregunta por su propia regla (commit-fuera), nunca como un empuje
+  assert.doesNotMatch(r.stdout, PREGUNTA, 'el commit local no pregunta como un empuje');
 });
 
 // T3 Dentro_LaRamaDeTrabajoNoPregunta @censo-rec-1

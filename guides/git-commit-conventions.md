@@ -17,10 +17,11 @@ preparado o si el código cambió desde entonces.
 **Fuera de una ejecución, cada `git push` pregunta en la ventana de permiso, y el commit se hace cuando la persona lo pide.**
 
 - En una ejecución, el agente commitea y empuja su rama de trabajo solo. Fuera de una ejecución, la recomendación es no
-  commitear por cuenta propia al terminar de implementar: el commit local queda en la máquina y no pregunta. El freno de
-  guardar lo tiene en sombra: en una pestaña que pide permisos, anota cada `git commit` fuera de una ejecución en el
-  registro de frenos (regla `commit-fuera`), sin preguntar, para medir si puede pasar a preguntar. Medido contra el mes,
-  en una parte de los commits la persona ya lo había pedido, y por eso no pregunta todavía.
+  commitear por cuenta propia al terminar de implementar. En una pestaña que pide permisos, el freno del commit le
+  pregunta a la persona por cada `git commit` fuera de una ejecución (regla `commit-fuera`), salvo que el perfil del
+  equipo ponga la regla en sombra (`scripts/lib/shadow-mode.js`): ahí la anota sin preguntar, con su fecha de salida y
+  quién decide. El dueño la puso en sombra porque, medido contra el mes, en una parte de los commits la persona ya lo
+  había pedido.
 - En una ejecución, el empuje a una rama compartida igual pasa por la ventana de permiso. Fuera de una ejecución y de un
   camino rápido, todo `git push` pregunta en la ventana de permiso: lo que sale de la máquina sale con el sí de la persona.
   Lo hace el freno de guardar (`skills/tycon-pipeline/scripts/lib/save-brake.js`, que llama `on-pre-commit.js`); un
@@ -153,8 +154,9 @@ Agente:  git merge dev -m "merge dev to main"    ← igual de inútil
 - Siempre `--no-ff` (merge commit explícito) — no fast-forward: así lo hace el paso del merge de la skill. Un `git merge`
   de una rama de trabajo sobre `main` o `master` sin `--no-ff` lo frena el freno del commit
   (`skills/tycon-pipeline/scripts/lib/git-history-rules.js`, que llama `on-pre-commit.js`; prueba:
-  `git-history-rules.test.js`). Traer la remota (`git merge origin/main`, `git pull`), `--ff-only` y un merge sobre otra
-  rama pasan.
+  `git-history-rules.test.js`). También frena con `--ff-only`, con la remota de otra rama (`git merge origin/<rama>`) y
+  trayendo otra rama a main por `git pull <remoto> <rama>`. Traer la remota de la misma rama (`git merge origin/main`,
+  `git pull` sobre main) y un merge sobre otra rama pasan.
 
 ### La rama se borra al entrar
 

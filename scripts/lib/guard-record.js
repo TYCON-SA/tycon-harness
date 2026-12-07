@@ -89,8 +89,8 @@ const FRENOS = {
     veredictos: ['bloqueo', 'paso', 'escape'],
   },
   // `aviso` es la transición interna `review → done`: hoy avisa en vez de frenar (TYCON_REVIEW_A_DONE).
-  // `amend-empujado` y `merge-sin-no-ff` (lib/git-history-rules.js) frenan; `commit-fuera` (un `git commit` fuera de una
-  // ejecución, en una pestaña que pide permisos) va en sombra: anota `sombra` lo que habría preguntado, sin preguntar.
+  // `amend-empujado` y `merge-sin-no-ff` (lib/git-history-rules.js) frenan, y `commit-fuera` (un `git commit` fuera de
+  // una ejecución, en una pestaña que pide permisos) pregunta; las tres pasan por el modo sombra (lib/shadow-mode.js).
   'on-pre-commit': {
     reglas: [
       'advisors-gate', 'roster', 'evidencia-ausente', 'evidencia-fallida', 'evidencia-incompleta',

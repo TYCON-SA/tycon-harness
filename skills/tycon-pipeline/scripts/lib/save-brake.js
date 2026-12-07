@@ -1887,8 +1887,8 @@ function decidirCarril({ command, cwd, sid, home }) {
 function decidirFuera({ command, cwd, home }) {
   if (!/push|commit/i.test(String(command || ''))) return null;
   const { cs } = leerComando(command, cwd || process.cwd(), 0, [], home);
-  // `git commit` fuera de una ejecución: la regla de preguntar va en sombra (medida contra el mes, la persona ya lo había
-  // pedido en una parte de los casos): se anota, no se pregunta. Lo anota el freno del commit (on-pre-commit.js)
+  // `git commit` fuera de una ejecución: la regla `commit-fuera`. Si pregunta o queda en sombra lo decide el freno del
+  // commit (on-pre-commit.js) con el modo sombra del perfil del equipo (scripts/lib/shadow-mode.js)
   const commit = cs.find((c) => c.tipo === 'commit');
   const sombra = commit ? { sombra: { regla: 'commit-fuera', forma: commit.forma } } : {};
   const empujes = cs.filter((c) => c.tipo === 'push' && !c.simulado);

@@ -61,13 +61,25 @@ function lab(t) {
   git(repo, 'push', '-q', '-u', 'origin', RAMA);
   return { home, repo };
 }
-function gancho(L, command, modo) {
+function gancho(L, command, modo, pre = null) {
   const ev = { session_id: SID, tool_name: 'Bash', tool_input: { command }, cwd: L.repo, ...(modo ? { permission_mode: modo } : {}) };
-  const r = spawnSync(process.execPath, [HOOK], {
+  const r = spawnSync(process.execPath, [...(pre ? ['-r', pre] : []), HOOK], {
     cwd: L.repo, input: JSON.stringify(ev), encoding: 'utf8', timeout: 60000,
     env: { ...SIN_SESION, ...GIT_ENV, HOME: L.home, USERPROFILE: L.home, TYCON_CLOSURE_RECORD: 'off', TYCON_ADVISORS_GATE: 'off' },
   });
   return { status: r.status, stdout: String(r.stdout || ''), stderr: String(r.stderr || '') };
+}
+// un precargado que pone la sombra del perfil del equipo para `reglas` (y anota en `log` qué reglas preguntaron)
+function conSombra(t, reglas) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-sombra-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const log = path.join(dir, 'preguntas.log');
+  const pre = path.join(dir, 'sombra.js');
+  const sm = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'shadow-mode.js');
+  fs.writeFileSync(pre, `const fs = require('fs'); const p = require.resolve(${JSON.stringify(sm)});
+require.cache[p] = { id: p, filename: p, loaded: true, exports: { blocks: (o) => { fs.appendFileSync(${JSON.stringify(log)}, o.rule + '\\n'); return !${JSON.stringify(reglas)}.includes(o.rule); } } };
+`);
+  return { pre, preguntas: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : []) };
 }
 // las líneas del registro de frenos de la HOME del laboratorio, esté donde esté la carpeta del estado
 function frenos(home) {
@@ -123,16 +135,23 @@ test('T2 Merge_SobreMainSinNoFfFrena @T-551', (t) => {
 });
 
 // T3 Merge_LoQueNoMezclaTrabajoPasa @T-551
-// 🔴 Falla con: un freno que frena traer la remota (`git pull`, `git merge origin/main`), el `--ff-only`, un merge sobre
-// otra rama o que lee el mensaje de `-m` como una rama.
+// 🔴 Falla con: un freno que frena traer la remota de la misma rama (`git pull`, `git merge origin/main`, con otro nombre
+// de remoto), un merge sobre otra rama, `git merge main` sobre main o que lee el mensaje de `-m` como una rama.
 test('T3 Merge_LoQueNoMezclaTrabajoPasa @T-551', (t) => {
   const L = lab(t);
   git(L.repo, 'switch', '-q', 'main');
+  git(L.repo, 'remote', 'add', 'publico', git(L.repo, 'remote', 'get-url', 'origin'));
+  const TRAE = ['pu', 'll'].join('');
   for (const cmd of [`git merge --no-ff ${RAMA}`, `git merge --no-ff -m "entra ${RAMA}" ${RAMA}`, 'git merge origin/main', 'git merge --ff-only origin/main',
-    `git merge --ff-only ${RAMA}`, 'git merge --abort', 'git merge -m wt/no-es-una-rama origin/main', 'git merge -s ours origin/main',
-    'git merge FETCH_HEAD', 'git status', 'echo git merge wt/x', `git log --merges ${RAMA}`]) {
+    'git merge publico/main', 'git merge main', 'git merge --abort', 'git merge -m wt/no-es-una-rama origin/main', 'git merge -s ours origin/main',
+    'git merge FETCH_HEAD', `git ${TRAE}`, `git ${TRAE} origin main`, `git ${TRAE} --rebase origin wt/x`, `git ${TRAE} --no-ff origin ${RAMA}`,
+    'git status', 'echo git merge wt/x', `git log --merges ${RAMA}`]) {
     assert.strictEqual(HIST().mergeSinNoFf(cmd, { cwd: L.repo }), null, `«${cmd}» pasa`);
   }
+  // traer un archivo de main no cambia de rama
+  git(L.repo, 'switch', '-q', RAMA);
+  assert.strictEqual(HIST().mergeSinNoFf('git checkout main -- app.js; git merge otra-rama', { cwd: L.repo }), null, 'checkout de un archivo');
+  git(L.repo, 'switch', '-q', 'main');
   // sobre la rama de trabajo, traer main sin --no-ff pasa
   git(L.repo, 'switch', '-q', RAMA);
   assert.strictEqual(HIST().mergeSinNoFf('git merge main', { cwd: L.repo }), null);
@@ -143,9 +162,51 @@ test('T3 Merge_LoQueNoMezclaTrabajoPasa @T-551', (t) => {
   assert.strictEqual(HIST().amendEmpujado('git commit --amend', { cwd: L.repo, consultar: mudo }), null);
 });
 
+// T3b Merge_LosDesviosFrenan @T-551
+// 🔴 Falla con: un freno que se saltea con `--ff-only`, con la remota de la rama de trabajo (`origin/<rama>`) o trayendo
+// otra rama con el subcomando que baja y mezcla, o que no sigue un `git switch -` del mismo comando.
+test('T3b Merge_LosDesviosFrenan @T-551', (t) => {
+  const L = lab(t);
+  git(L.repo, 'switch', '-q', 'main');
+  const TRAE = ['pu', 'll'].join('');
+  for (const cmd of [`git merge --ff-only ${RAMA}`, `git merge origin/${RAMA}`, `git merge --ff origin/${RAMA}`, `git ${TRAE} origin ${RAMA}`,
+    `git ${TRAE} . ${RAMA}`, `git merge --squash ${RAMA}`]) {
+    assert.ok(HIST().mergeSinNoFf(cmd, { cwd: L.repo }), `«${cmd}» frena`);
+  }
+  git(L.repo, 'switch', '-q', RAMA);
+  assert.ok(HIST().mergeSinNoFf(`git switch - && git merge ${RAMA}`, { cwd: L.repo }), 'switch - vuelve a main');
+  // un repo sin remoto (un laboratorio) no se juzga
+  git(L.repo, 'switch', '-q', 'main');
+  git(L.repo, 'remote', 'remove', 'origin');
+  assert.strictEqual(HIST().mergeSinNoFf(`git merge ${RAMA}`, { cwd: L.repo }), null, 'sin remoto');
+});
+
+// T3c Amend_TrasOtroCommitDelMismoComando_Pasa @T-551
+// 🔴 Falla con: frenar un amend que cae sobre el commit que el mismo comando acaba de crear (el HEAD que ve el freno es el
+// de antes de correr nada).
+test('T3c Amend_TrasOtroCommitDelMismoComando_Pasa @T-551', (t) => {
+  const L = lab(t);
+  assert.strictEqual(HIST().amendEmpujado('git commit -m "feat: algo" && git commit --amend --no-edit', { cwd: L.repo }), null);
+  assert.strictEqual(HIST().amendEmpujado('git reset --soft HEAD~1 && git commit --amend --no-edit', { cwd: L.repo }), null);
+  assert.ok(HIST().amendEmpujado('git status && git commit --amend --no-edit', { cwd: L.repo }), 'un git que no mueve el HEAD no cambia nada');
+});
+
+// T5 Reglas_PasanPorLaSombraDelPerfil @T-551
+// 🔴 Falla con: reglas nuevas que no le preguntan a la sombra (scripts/lib/shadow-mode.js): el perfil del equipo no las
+// puede poner en sombra si frenan de más.
+test('T5 Reglas_PasanPorLaSombraDelPerfil @T-551', (t) => {
+  const L = lab(t);
+  const s = conSombra(t, ['amend-empujado', 'merge-sin-no-ff']);
+  assert.strictEqual(gancho(L, 'git commit --amend --no-edit', 'bypassPermissions', s.pre).status, 0, 'el amend en sombra pasa');
+  git(L.repo, 'switch', '-q', 'main');
+  assert.strictEqual(gancho(L, `git merge ${RAMA}`, 'bypassPermissions', s.pre).status, 0, 'el merge en sombra pasa');
+  assert.deepStrictEqual(s.preguntas(), ['amend-empujado', 'merge-sin-no-ff']);
+  assert.strictEqual(frenos(L.home).filter((l) => l.veredicto === 'bloqueo').length, 0, 'en sombra no anota un bloqueo');
+});
+
 // T4 CommitFuera_EnSombra @T-551
-// 🔴 Falla con: el commit fuera de una ejecución que pregunta (la regla está en sombra: en el mes, la persona ya lo había
-// pedido en una parte de los casos) o que no deja la línea que mide cuántas veces habría preguntado.
+// 🔴 Falla con: el commit fuera de una ejecución que no le pregunta a la sombra del perfil del equipo: en sombra (la
+// decisión del dueño) no pregunta y deja la línea que mide; sin la entrada del perfil, pregunta en la ventana.
 test('T4 CommitFuera_EnSombra @T-551', (t) => {
   const L = lab(t);
   const d = BRAKE().decidir({ command: 'git commit -m "agregar el combo de provincias"', cwd: L.repo, sid: SID, home: L.home });
@@ -154,14 +215,21 @@ test('T4 CommitFuera_EnSombra @T-551', (t) => {
   // con un empuje en el mismo comando: la pregunta del empuje de siempre, y la sombra del commit
   const conEmpuje = BRAKE().decidir({ command: 'git commit -m "agregar el combo" && git push', cwd: L.repo, sid: SID, home: L.home });
   assert.ok(conEmpuje.pregunta && conEmpuje.sombra, JSON.stringify(conEmpuje));
-  // en una pestaña que no pide permisos la pregunta ya sería sólo un aviso: no se anota
-  const sinPermisos = gancho(L, 'git commit -m "agregar el combo de provincias"', 'bypassPermissions');
+  // en una pestaña que no pide permisos la pregunta ya sería sólo un aviso: ni pregunta ni le pregunta a la sombra
+  const s = conSombra(t, ['commit-fuera']);
+  const sinPermisos = gancho(L, 'git commit -m "agregar el combo de provincias"', 'bypassPermissions', s.pre);
   assert.doesNotMatch(sinPermisos.stdout, VENTANA);
-  assert.strictEqual(frenos(L.home).filter((l) => l.regla === 'commit-fuera').length, 0, 'sin permisos no anota');
-  const conPermisos = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default');
+  assert.deepStrictEqual(s.preguntas(), [], 'sin permisos no le pregunta a la sombra');
+  // en sombra (el perfil la declara): no abre la ventana
+  const conPermisos = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default', s.pre);
   assert.doesNotMatch(conPermisos.stdout, VENTANA, 'en sombra no abre la ventana');
-  const linea = frenos(L.home).filter((l) => l.regla === 'commit-fuera');
-  assert.strictEqual(linea.length, 1, JSON.stringify(frenos(L.home)));
-  assert.strictEqual(linea[0].veredicto, 'sombra');
-  assert.ok(!('cmd' in linea[0]), 'del comando va la huella, nunca el texto');
+  assert.deepStrictEqual(s.preguntas(), ['commit-fuera']);
+  // sin la entrada del perfil (el de verdad, sin precargado): pregunta
+  const sinEntrada = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default');
+  assert.match(sinEntrada.stdout, VENTANA, 'sin la sombra del perfil, pregunta');
+  assert.match(sinEntrada.stdout, /COMMITEO/);
+  // la regla puede estar en sombra: no es de seguridad ni ya frenaba antes
+  const SM = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'shadow-mode.js'));
+  const e = { guard: 'on-pre-commit', rule: 'commit-fuera', from: '2026-12-06', until: '2027-01-05', decides: 'el dueño del arnés', why: 'medida contra el mes' };
+  assert.strictEqual(SM.decide({ guard: 'on-pre-commit', rule: 'commit-fuera', entries: [e], now: Date.parse('2026-12-10') }).shadow, true);
 });
