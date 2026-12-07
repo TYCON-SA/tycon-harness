@@ -36,7 +36,7 @@ El script además:
 - **Triggers de contenido sobre líneas AGREGADAS del diff** (`git diff -U0`), no sobre el
   archivo entero — el set típico baja de 10-13 a 6-8 advisors sin perder cobertura real.
 - **`context_file`**: digest de story + file list + diff con hunks, generado en
-  `~/.claude/.tycon-pipeline/advisor-context/<sid>-iter<N>.md`. Es el **INPUT PRIMARIO**
+  `advisor-context/<sid>-iter<N>.md` de la carpeta del estado (`~/.tycon/state`; sin mudar, `~/.claude/.tycon-pipeline`). Es el **INPUT PRIMARIO**
   de cada advisor — pasalo en el prompt en vez de hacer que cada subagente re-lea todo.
 - **`frozen`**: lo que se revisa, congelado (historia 8.161). Al lanzar la vuelta, `advisors` y `smart-reloop` sellan el
   repo de la historia, el del código y cada repo hermano declarado en el que la historia declara archivos (uno declarado
@@ -54,7 +54,7 @@ El script además:
   (lo que VAL-C5 necesita). Medido: **-44% de tokens**, y en el A/B encontró un hallazgo MÁS
   que con el contexto completo. Es el ÚNICO recorte por advisor cableado — el recorte general
   se midió y **no paga en .NET** (0% de ahorro: todo el diff es código y le corresponde a
-  todos). Evidencia y baseline: `~/.claude/.tycon-pipeline/baseline/`.
+  todos). Evidencia y baseline: `baseline/` de la carpeta del estado (`~/.tycon/state`; sin mudar, `~/.claude/.tycon-pipeline`).
 - **Notas de los paquetes**: si un paquete activo en el repo trae `reviewer-notes/<revisor>.md`, el `context_file` y
   cada override ya la traen, después de las reglas del repo, con el título «Para `<revisor>` — paquete `<paquete>`».
   Cada revisor del núcleo aplica la suya; no hay que hacer nada más (lib/reviewer-notes.js).

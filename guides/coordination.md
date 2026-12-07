@@ -560,7 +560,7 @@ El dueño firma desde el celular, con un click en el cuadro de la coordinadora. 
 - **El `owner-wait` de fondo no le quita el click al dueño**: el freno lo deja pasar, si corre exactamente como lo pide su
   aviso (con la ruta completa o con `~/`, también en Windows desde la consola Bash de Git). No hace falta pararlo para
   firmar: si el freno niega por una consola de fondo, dice cuál es, y nombra al cuidador de pedidos, que sí frena. Tampoco el vigilante de sólo lectura de un pedido
-  (`coordination.js pr-wait --repo <org/repo> --number <n>`), ni la espera de que una historia abra su pedido
+  (`coordination.js pr-wait --repo <org/repo> --number <n>`, también con `--ci`), ni la espera de que una historia abra su pedido
   (`pr-wait --repo <org/repo> --story <historia>`). Los dos además dejan firmar por delegación (`guides/owner-signatures.md`, «Aprobar en
   nombre del dueño»). Cualquier otra consola de fondo viva sí lo frena: se cierra antes de pedir el cuadro.
 - **Un pedido sin código lo aprueba la coordinadora**: si trae sólo historias, registros, evidencia, memoria o
@@ -580,7 +580,11 @@ probarla.
 - **Qué lo cierra.** La firma dada para ese pedido (misma firma, destino y comando), 24 horas o que su sesión ya no viva.
   Usar una firma no cierra las otras pendientes de la misma sesión: cada renglón espera su firma. Una firma de antes, o
   una por la terminal sin `--for-session`, cierra como siempre: la misma firma para ese destino, o el código del
-  pendiente en su motivo. Sin poder leer las sesiones, sigue.
+  pendiente en su motivo. Sin poder leer las sesiones, sigue. El mismo pedido, hecho otra vez con otra forma,
+  reemplaza al viejo: el cambio de controles de la misma carpeta con otra base o huella (main se movió), o el plan de la misma
+  sesión con otra cita. Cuenta sólo el último, y su firma cierra los dos. La firma de un archivo que trajo main
+  (`--file`) no reemplaza a nada: cada una espera la suya. Un «No» al último cierra también los que reemplazó. El plan también sale cuando la ejecución de su
+  sesión ya anotó su aprobación.
 - **Cómo se pasan, con coordinadora.** Si está confirmada y viva, pasa todas ella. La sesión de fondo no muestra el cuadro ni
   manda mensajes: el freno le dice que espere el aviso. Cuando la persona escribe, a la coordinadora le llega un aviso: que
   conteste lo que escribió y corra `coordination.js owner-next`.
@@ -635,6 +639,17 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   estado por pedido en `~/.tycon/state/pr-keeper/`. Con el cuidador vivo, el aviso de arranque y el turno de la
   coordinadora usan esa lectura y no salen a la red. `pr-wait --number` espera a que el cuidador vea el pedido cerrado.
   Sin cuidador vivo, los tres leen como antes.
+- **Una espera de la CI por pedido, para toda la máquina.** Para esperar la CI de un pedido va
+  `node <arnés>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, no un bucle propio con
+  la consola de la plataforma y un `sleep`: termina con «ci verde» (0) o «ci rojo: <controles>» (1). La lectura es una para toda la
+  máquina: otra sesión que espera el mismo pedido lee la guardada y no sale a la red. El intervalo va de 60 s para arriba.
+- **La oficina no lee si el cuidador corre.** Con el cuidador vivo, la oficina usa su lectura en vez de renovarla cada 3
+  minutos. El pedido de cada fila del tablero y los de «Tu firma» se leen una vez por máquina cada 5 minutos
+  (`<estado>/office/pr-reads.json`); uno que entró, una sola vez.
+- **Un cuidador para la organización.** Con `coordination.pr_keeper_machine` en el perfil del equipo (el nombre de la
+  máquina en la pestaña Oficinas del sitio), el cuidador corre sólo en esa máquina: las demás no lo lanzan y su turno no
+  lo pide. Sin la clave, uno por máquina, como antes. Las dos máquinas miraban los mismos pedidos de la misma cuenta, y
+  el cupo de consultas a la plataforma es uno por cuenta (T-600).
 - **Qué avisa.** Un pedido que choca con su destino, al que le falta lo último de su destino, con sus comprobaciones en
   rojo o con su análisis de seguridad en rojo. Cada aviso dice qué hacer y sale una vez por pedido, causa
   y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Las caídas de la
@@ -1235,6 +1250,12 @@ Con el sitio de la organización (`site.url`), la clave de la máquina aprobada 
 vive en el sitio: `board.js` manda cada cambio al sitio, firmado con la clave de la máquina, y todas las máquinas ven el
 mismo. Los comandos son los mismos. Sin sitio, con la clave sin aprobar o con un sitio de una versión vieja, `board.js`
 sigue con el tablero de la máquina, como siempre.
+
+**Cuando cae al tablero de la máquina, lo dice.** Con la clave aprobada, si el tablero queda en la máquina en vez del
+sitio, `board.js` lo dice en un renglón de la salida de error, después de lo que contesta el comando, y la oficina lo
+muestra entre lo que no se pudo leer. Lo que no anda (sin conexión, un candado delante del sitio, una máquina que no
+puede escribir, un `site.url` que no se pudo leer) se dice en cada comando. Los estados que esta guía da por normales (un
+sitio viejo, sin tablero migrado, sin disco, la clave aprobada sin `site.url`) se dicen una vez por día.
 
 **Pasar el tablero al sitio, una vez.** La máquina que tiene el tablero de hoy corre `board.js migrate-to-site`. Sube el
 tablero, los números, las fotos y los hechos, en partes; el sitio los arma aparte, la máquina compara las filas y el

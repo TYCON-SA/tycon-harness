@@ -60,3 +60,10 @@ test('Bmad7_InformeDelBuzon_PorMaquina — lista para la 7, qué le falta, o no 
   assert.strictEqual(fila(undefined).lista, 'no medido');
   assert.strictEqual(fila({ variant: 'rm -rf', uv: 3 }).lista, 'no medido');
 });
+
+test('Bmad7_TiposDelBuzon_TodosConCuenta @T-598 — cada tipo de archivo del buzón tiene su cuenta en los informes (el de «en-curso/» los hacía caer)', () => {
+  const { tipoDelBlob, TIPOS_DE_BLOB } = DOWN();
+  const archivos = ['registros/place.json', 'instincts/2026-12-06.json', 'jornadas/2026-12-06.json', 'office-keys/k.json', 'en-curso/run.json', 'r.hilo.jsonl.gz', 'r.cambio.json.gz', 'r.json.gz'];
+  for (const archivo of archivos) assert.ok(TIPOS_DE_BLOB.includes(tipoDelBlob({ archivo })), `${archivo} → ${tipoDelBlob({ archivo })} no tiene cuenta`);
+  assert.ok(TIPOS_DE_BLOB.includes(tipoDelBlob(null)));
+});

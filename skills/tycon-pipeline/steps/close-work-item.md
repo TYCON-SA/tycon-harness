@@ -405,7 +405,7 @@ El nivel de trazabilidad que se deja al cerrar es commit SHA(s) + CI run + PR li
 ## Timing dump del run (automático desde 2026-06-11)
 
 `marker.js clear` (el cierre del pipeline) archiva automáticamente el marker completo +
-los gates de la sesión en `~/.claude/.tycon-pipeline/timing-history/<storyId>-<ts>.json`
+los gates de la sesión en `timing-history/<storyId>-<ts>.json` de la carpeta del estado (`~/.tycon/state`; sin mudar, `~/.claude/.tycon-pipeline`)
 y una copia en `<repo>/.advisors/pipeline-runs/<run>/timing-dump-<ts>.json` — la curva de
 costo por run (steps, iteraciones, gates con duración) sin auditoría forense. Citarlo en
 el comment de cierre de ADO / la retro si el run fue anómalo. `pipeline.js timing-report`

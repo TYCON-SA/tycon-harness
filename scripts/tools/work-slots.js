@@ -13,8 +13,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * la organización (`coordination.max_working`, el mismo que usa la coordinadora; 3 sin valor). Está bloqueado con
  * `git worktree lock`, así el barrido de worktrees no lo borra. Está LIBRE si está sin rama (sobre main) y sin cambios
  * sin commitear; un puesto con rama, o con cambios, lo está usando un trabajo. `take` además saltea un puesto libre con
- * otra sesión viva adentro (la que lo soltó y sigue ahí, o una que trabaja sobre main): la señal es la del freno de git
- * de esa copia (`others` de lib/live-sessions.js, con su ventana), que si no frenaría el commit de quien lo tomó.
+ * otra sesión viva adentro (una que trabaja sobre main): la señal es la del freno de git de esa copia (`others` de
+ * lib/live-sessions.js, con su ventana), que si no frenaría el commit de quien lo tomó. La que lo soltó con `release` y
+ * sigue viva en otro puesto no cuenta: el registro de puestos dice que se fue, aunque arrancó ahí.
  *
  *   ensure [--repo <r>]                         crea los puestos que falten hasta el tope; nunca borra uno
  *   list [--repo <r>] [--json]                  los puestos, libres u ocupados, cada uno con su cd
@@ -199,7 +200,8 @@ const SLOT_LOG_KEEP = 2000;
 function noteSlot(opts, action, slot, branch) {
   const owner = opts.owner && typeof opts.owner === 'object' ? opts.owner : {};
   const env = opts.env || process.env;
-  const session = owner.name ? null : (owner.session || env.CLAUDE_CODE_SESSION_ID || null);
+  // la sesión con la misma lectura que usa `take` para reconocerse (Claude Code, el arnés o Codex)
+  const session = owner.name ? null : (owner.session || require(path.join(__dirname, '..', 'lib', 'live-sessions.js')).selfFromEnv(env) || null);
   const entry = { at: opts.now == null ? Date.now() : Number(opts.now), action, slot, branch: branch || null, session, name: owner.name || null };
   const file = slotLogFile(opts.home);
   try {

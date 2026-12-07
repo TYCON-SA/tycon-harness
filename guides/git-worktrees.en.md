@@ -212,7 +212,9 @@ node scripts/tools/work-slots.js list                    # free and busy, each w
 node scripts/tools/work-slots.js pending-trust           # the ones with no approval in sight, with their cd
 ```
 
-`take` creates the branch from origin/main if it does not exist; `release` refuses if uncommitted changes remain. The
+`take` creates the branch from origin/main if it does not exist; `release` refuses if uncommitted changes remain. Both
+record who took or released the slot. The session that released the slot it started in and is still alive in another
+one no longer counts as «inside» for the git brake: it does not block the commits of whoever got the slot. The
 coordinator opens a background session in a slot with `coordination.js open --repo <repo> --slot`
 (`guides/coordination.md`).
 

@@ -372,14 +372,17 @@ function rutasDelComando(palabras) {
 // los renglones con que la sesión que hizo el cambio explica, en sus commits, qué cambia el control, por qué y su riesgo
 const EXPLICA = [['cambia', /^cambia-control$/i], ['porque', /^por-qu[eé]$/i], ['riesgo', /^riesgo$/i]];
 /**
- * Lo que los commits de `rango` (o el commit `uno`) declaran sobre el cambio: `{ cambia, porque, riesgo, texto }`, con
- * cada valor sin repetir; null si ninguno declara nada; undefined si git no pudo leer los commits (no se sabe: el cuadro
- * queda como siempre). `texto` entra en la huella: otro texto pide otro click.
+ * Lo que los commits de `rango` (o el commit `uno`) declaran sobre el cambio: `{ cambia, porque, riesgo, reemplazadas,
+ * texto }`, con cada valor sin repetir; null si ninguno declara nada; undefined si git no pudo leer los commits (no se
+ * sabe: el cuadro queda como siempre). `texto` entra en la huella: otro texto pide otro click.
  *
- * Una explicación que se corrige no se suma a la vieja: un commit que sólo explica (sin archivos) reemplaza lo que los
- * commits anteriores dijeron en cada renglón que él declara. Las explicaciones de los commits con código se suman: cada
- * uno explica su propio control. Medido en un mes de pedidos con firma: 29 corregían la explicación (el cuadro mostraba
- * la vieja pegada a la nueva), 73 sumaban la de varios controles (se conservan) y 9 mezclaban las dos.
+ * Una explicación que se corrige no se suma a la vieja: un commit que sólo explica (sin archivos) reemplaza lo que otros
+ * commits anteriores que sólo explican dijeron en cada renglón que él declara. Lo que explica un commit con código nunca
+ * se reemplaza, aunque haya un commit que sólo explica más nuevo: explica su propio control, y borrarlo podría esconder
+ * un «Riesgo: ALTO» de otro control. `reemplazadas` cuenta los commits cuya explicación se dejó de mostrar, aunque sea en
+ * un renglón, y el cuadro lo dice. Medido en un mes de pedidos con firma (303 con explicación, sin contar el commit de la
+ * constancia, que el cuadro no ve): 30 corregían la explicación (el cuadro mostraba la vieja pegada a la nueva), 69
+ * sumaban la de varios controles (se conservan) y 7 mezclaban las dos.
  */
 function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) {
   // `primerPadre`: sólo los commits de la rama, sin los que trajo al mezclar main (la firma por huella con una base vieja
@@ -389,8 +392,10 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
   const r = rango ? git(raiz, ['log', ...(primerPadre ? ['--first-parent'] : []), formato, `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', formato, uno]);
   if (r.status !== 0) return undefined;
   const valores = { cambia: [], porque: [], riesgo: [] };
-  // los renglones que ya fijó un commit que sólo explica: lo que dijeron los commits anteriores en ese renglón no se suma
+  // los renglones que ya fijó un commit que sólo explica: lo que dijeron en ese renglón los commits anteriores que también
+  // sólo explican no se suma (lo de los commits con código, sí)
   const cerrados = new Set();
+  let reemplazadas = 0;
   let delCommit = null; // los valores del commit que se está leyendo
   // un renglón partido en el commit sigue en los de abajo: el valor va hasta el renglón en blanco, la próxima de las tres
   // claves, una nota al pie con guion («Co-Authored-By:», «Signed-off-by:») o el fin del commit. Si no, el cuadro cortaría
@@ -436,16 +441,23 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
     cerrar();
     const declara = Object.keys(delCommit).filter((k) => delCommit[k].length);
     if (!declara.length) continue;
+    const solo = soloExplica(cabecera);
+    let tapado = false;
     for (const k of declara) {
-      if (cerrados.has(k)) continue;
+      // una versión igual a una que ya se muestra no se esconde: no cuenta como reemplazo (ni cambia la huella)
+      if (solo && cerrados.has(k)) { if (delCommit[k].some((v) => !valores[k].includes(v))) tapado = true; continue; }
       for (const v of delCommit[k]) if (!valores[k].includes(v)) valores[k].push(v);
     }
-    // el más nuevo va primero: un commit que sólo explica cierra sus renglones para los que vienen (los más viejos)
-    if (soloExplica(cabecera)) for (const k of declara) cerrados.add(k);
+    if (tapado) reemplazadas++;
+    // el más nuevo va primero: un commit que sólo explica cierra sus renglones para los que vienen (los más viejos) que
+    // también sólo explican
+    if (solo) for (const k of declara) cerrados.add(k);
   }
   if (!valores.cambia.length && !valores.porque.length && !valores.riesgo.length) return null;
   const out = Object.fromEntries(Object.entries(valores).map(([k, v]) => [k, v.length ? v.join(' · ') : null]));
-  return { ...out, texto: JSON.stringify(out) };
+  // lo que el cuadro dice entra en la huella; sin reemplazos el texto es el de siempre, y las huellas de antes valen
+  if (reemplazadas) out.reemplazadas = reemplazadas;
+  return { reemplazadas: 0, ...out, texto: JSON.stringify(out) };
 }
 
 /** El cambio de los controles: cuántas líneas, qué rutas y el diff completo en un archivo de la carpeta de estado. */

@@ -300,6 +300,29 @@ What a check concludes from `ci.read` and from `queue.read` is decided by the co
 a run that finished well. A «no» for any reason, `no_soportado` included, is `no_medido`. A green check is not a
 deployment: that is what `deployments.read` says.
 
+### The team's pending items
+
+| Operation | Receives | Returns |
+|---|---|---|
+| `pending.create` | `{ kind, key, title, detail?, story?, place }` | `{ id, created }` (with the same key open: the same one, `created: false`) |
+| `pending.list` | `{ kind?, place }` | `[{ id, kind, key, title, state: 'abierto' }]`, only the open ones |
+| `pending.close` | `{ id, outcome: 'hecho' \| 'descartado', reason, place }` | `{ id, outcome }` |
+
+Only the pending-items door (`scripts/lib/pending/pending.js`) calls them; it checks the arguments before and what the
+connector answers after. `kind` is `deuda` or `propuesta-guia`. `place` is the place the team profile chose
+(`integrations.platform.pending_place`): the connector checks its shape and does not read the profile on its own.
+Without choosing the `pending` area, pending items live on the board and the door calls no connector. The full design
+is in `docs/pendientes-la-puerta.md`.
+
+The shape of `pending_place` on each platform:
+
+| Platform | `pending_place` |
+|---|---|
+| Azure DevOps | `{ "project": "<project>" }` |
+| GitHub | `{ "repo": "<owner>/<repo>" }` |
+| GitLab | `{ "project": "<group>/<project>" }` |
+| ClickUp | `{ "list": "<list id>" }` |
+
 ---
 
 ## The conformance test

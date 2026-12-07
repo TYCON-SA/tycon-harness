@@ -542,6 +542,9 @@ function autoresDeLosChunks(dir) {
  * ilegible no se inventa: queda en `noAgregadas` con su motivo. Un índice local ilegible se rehace entero desde los
  * chunks y se dice en `avisos`: a diferencia del versionado, romperlo no pierde nada que no esté en la carpeta.
  */
+// La versión del índice local que acepta engram 3.7 con sesiones con dueño
+const VERSION_LOCAL = 2;
+
 function rehacer(dir) {
   const base = { repo: dir, estado: 'no-medido', motivo: null, archivos: null, declarados: null, agregadas: [], noAgregadas: [], sinFecha: [], fantasmas: [], avisos: [] };
   const dis = leerChunksDeDisco(dir);
@@ -552,22 +555,27 @@ function rehacer(dir) {
   const fIndice = path.join(dir, REL_INDICE);
   let manifest;
   if (!fs.existsSync(fIndice)) {
-    manifest = { version: 1, chunks: [] };
+    manifest = { version: VERSION_LOCAL, chunks: [] };
   } else {
     const leido = leerIndiceDeDisco(dir);
     if (leido.error) {
       base.avisos.push(`el índice local no se podía leer (${leido.error.motivo}): se rehace entero desde los chunks`);
-      manifest = { version: 1, chunks: [] };
+      manifest = { version: VERSION_LOCAL, chunks: [] };
     } else {
       manifest = leido.manifest;
     }
   }
+  // engram 3.7 se niega a importar con un índice en versión 1 si ya hay sesiones con dueño: el local nace en 2 y el
+  // que está en 1 sube a 2 (se escribe aunque no haya chunks nuevos). El índice versionado en git no se toca acá
+  const versionSubida = !(Number(manifest.version) >= VERSION_LOCAL);
+  if (versionSubida) manifest.version = VERSION_LOCAL;
+  const nuevo = !fs.existsSync(fIndice);
   const declarados = new Set(manifest.chunks.map((c) => c.id));
   const enDisco = new Set(dis.ids);
   const faltantes = dis.ids.filter((id) => !declarados.has(id)).sort();
   const fantasmas = [...declarados].filter((id) => !enDisco.has(id)).sort();
-  const res = { ...base, archivos: dis.ids.length, declarados: declarados.size, fantasmas };
-  if (!faltantes.length && !base.avisos.length) return { ...res, estado: 'sano' };
+  const res = { ...base, archivos: dis.ids.length, declarados: declarados.size, fantasmas, versionSubida: versionSubida && !nuevo };
+  if (!faltantes.length && !base.avisos.length && !versionSubida) return { ...res, estado: 'sano' };
 
   const { mapa, motivo } = faltantes.length ? autoresDeLosChunks(dir) : { mapa: new Map(), motivo: null };
   if (motivo) res.avisos.push(`no pude leer de git el autor de los chunks (${motivo}): va el del clon`);
@@ -602,7 +610,7 @@ function rehacer(dir) {
   for (const e of sinFecha) manifest.chunks.push(e);
   res.sinFecha = sinFecha.map((e) => e.id);
   if (sinFecha.length) res.avisos.push(`${sinFecha.length} chunk(s) sin una fecha legible adentro van al final del índice: ${res.sinFecha.join(', ')}`);
-  if (res.agregadas.length || base.avisos.length) {
+  if (res.agregadas.length || base.avisos.length || versionSubida) {
     try { fs.writeFileSync(fIndice, serializar(manifest)); }
     catch (e) { return { ...res, estado: 'no-medido', motivo: `no pude escribir ${REL_INDICE}: ${e.message}` }; }
   }

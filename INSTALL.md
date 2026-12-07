@@ -114,7 +114,7 @@ como a un dev del equipo:
 plantillas de un stack (por ejemplo, el de .NET + React/Next.js) viven en el repo del perfil de cada
 equipo y llegan con su capa (`guides/maintaining/installation-mechanism.md`, «La capa del equipo sobre la versión bajada»). Los
 activa la organización con `packs.default` en ese perfil (o en la pestaña Configuración del sitio, sección Paquetes);
-sin perfil, tu máquina puede fijarlo en `~/.claude/tycon.json` (`"packs": { "default": "all" }`) o con
+sin perfil, tu máquina puede fijarlo en `~/.tycon/config.json` (`"packs": { "default": "all" }`) o con
 `TYCON_PACKS_DEFAULT=all` (si el perfil los declara, el perfil del equipo gana sobre ese archivo). Un repo sólo puede
 achicar la lista con `packs:` en su `.tycon/advisors.yaml`. Sin un paquete
 activo el pipeline no lanza sus revisores, y lo dice en la primera corrida.
@@ -138,7 +138,7 @@ Si devuelve otra carpeta (husky, hooks tuyos), no la pises: decidí vos. Sin la 
 pero sin los controles que corren al commitear. `harness.js doctor` te dice si quedó.
 
 **3. engram y la herramienta de horas son opcionales.** engram (memoria entre sesiones) se prende con `TYCON_ENGRAM=1` o
-`"integrations": { "engram": true }` en `~/.claude/tycon.json`; la herramienta de horas, con `TYCON_TIME_TRACKING=<nombre>` y
+`"integrations": { "engram": true }` en `~/.tycon/config.json`; la herramienta de horas, con `TYCON_TIME_TRACKING=<nombre>` y
 `guides/integrations/clockify-mcp.md`. Apagados, las guías que los nombran siguen de largo y el pipeline saltea solo su paso de
 horas. Sin Azure DevOps, el pipeline también saltea su parte (el pedido en ADO del Arranque y el cierre en Azure DevOps) y una story
 nueva no te pide crear un work item.
@@ -150,7 +150,7 @@ Nada de la máquina ni de la organización está escrito en el código. Cada val
 
 1. **variable de entorno** (`TYCON_REPOS_ROOT`, `TYCON_ADO_ORG`, `TYCON_TELEGRAM_CHAT_ID`, `TYCON_TIME_TRACKING`, `TYCON_ENGRAM`,
    `TYCON_CODEGRAPH`, `TYCON_MAILBOX`, `TYCON_CODEX`, `TYCON_NIGHTLY` — `0`/`1`, y `detect` para Codex);
-2. **el archivo de tu máquina**, `~/.claude/tycon.json` (nunca versionado; lo ven todas las sesiones, también las de la
+2. **el archivo de tu máquina**, `~/.tycon/config.json` (en una máquina sin mudar, `~/.claude/tycon.json`; nunca versionado; lo ven todas las sesiones, también las de la
    extensión de VS Code, que no cargan el rc del shell);
 3. **el perfil del equipo**, team-profile.json en la raíz del arnés, si existe: llega con la capa del equipo y su
    original vive en el repo del perfil de tu organización, donde se edita (versionado: sólo valores del equipo —
@@ -163,7 +163,7 @@ perfil). Qué puede pisar cada máquina sobre lo del equipo, en
 [Con sitio o sin sitio](getting-started/reference.es.md#con-sitio-o-sin-sitio).
 
 ```json
-// ~/.claude/tycon.json — lo tuyo, nunca versionado
+// ~/.tycon/config.json — lo tuyo, nunca versionado
 {
   "paths": { "repos": "~/Proyectos" },
   "telegram": { "chat_id": "…" },
@@ -194,7 +194,7 @@ evento y script de sus dos listas, `HOOKS_CANONICAL` y `OPTIN_HOOKS`. Los de una
 llave prendida (4b). «Bloquea» quiere decir que puede denegar una herramienta o no dejar cerrar el turno; el resto avisa o
 mide. «Ninguno propio»: se saca a mano de `settings.json`, y con `TYCON_NO_AUTOINSTALL=1` el instalador deja de tocar ese
 archivo. «Perfil» dice si el hook está en los dos perfiles de instalación o sólo en `full` (`install.profile` en
-`~/.claude/tycon.json`, o `TYCON_INSTALL_PROFILE`; sin elegir es `full`, y el perfil del equipo fija `full`): en `minimal`
+`~/.tycon/config.json`, o `TYCON_INSTALL_PROFILE`; sin elegir es `full`, y el perfil del equipo fija `full`): en `minimal`
 sólo quedan los que dicen «minimal y full» —entre ellos el freno de comandos destructivos, `safety-guard-pre.sh`, que se
 apaga sólo con su variable en `0`, y el portón de edición, `hook-pre-edit.js`—, y de los dos que nacen prendidos y son de `full` (`test-scope-guard-pre.sh`,
 `telegram-zombie-sweep.sh`) sólo los que tengan su variable en `1`. Sale de
@@ -355,7 +355,7 @@ depende de la política, `update.apply`:
   instalado, pregunta «¿Actualizo?» y actualiza).
 - **`auto`**: la instala sola al arrancar la sesión.
 
-La política se fija con `update.apply` en `~/.claude/tycon.json` o con la variable `TYCON_UPDATE_APPLY`; `TYCON_UPDATE=0`
+La política se fija con `update.apply` en `~/.tycon/config.json` o con la variable `TYCON_UPDATE_APPLY`; `TYCON_UPDATE=0`
 apaga la consulta. Si el perfil del equipo fija `update.apply: auto`, manda el perfil: ni la máquina, ni la variable, ni
 `TYCON_UPDATE=0` lo cambian, y `doctor` dice qué valor no se usó. `harness.js update --check` dice si hay una versión
 nueva sin aplicarla.

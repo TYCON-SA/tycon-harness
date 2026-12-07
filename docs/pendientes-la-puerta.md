@@ -1,7 +1,7 @@
 # Los pendientes: la puerta (T-596, paso 1)
 
-Para las tres sesiones que siguen: los conectores de Azure DevOps y GitHub, los de GitLab y ClickUp, y la mudanza de
-las deudas y las propuestas de guías. Lo que hay hecho y lo que cada una tiene que respetar.
+Para las tres sesiones que siguen: los conectores de plataforma (dos sesiones) y la mudanza de las deudas y las
+propuestas de guías. Lo que hay hecho y lo que cada una tiene que respetar.
 
 ## La regla
 
@@ -50,7 +50,7 @@ leer, `no_medido`), `PD.readOpenRequests(repo)` (`change-request.list` de la pla
   perfil del equipo:
 
   ```json
-  "integrations": { "platform": { "default": "github", "pending": "gitlab", "pending_place": { "project": "acme/pendientes" } } }
+  "integrations": { "platform": { "default": "<conector del código>", "pending": "<conector de los pendientes>", "pending_place": { "project": "acme/pendientes" } } }
   ```
 
   El `default` del perfil no la alcanza. La puerta llama a la capa con `pending.create`, `pending.list` y
@@ -65,14 +65,8 @@ leer, `no_medido`), `PD.readOpenRequests(repo)` (`change-request.list` de la pla
 Lo lee **sólo la puerta**, del perfil del equipo. Ningún conector lee el perfil por su cuenta ni el
 `.tycon/work-items.yaml` de la carpeta actual: un proceso de la noche puede correr en cualquier carpeta. Quien llama
 a la puerta tampoco lo pasa: un `place` en los argumentos se rechaza. Cada conector valida su forma y contesta
-`rechazado` si no es la suya:
-
-| Plataforma | `pending_place` |
-|---|---|
-| Azure DevOps | `{ "project": "<proyecto>" }` |
-| GitHub | `{ "repo": "<dueño>/<repo>" }` |
-| GitLab | `{ "project": "<grupo>/<proyecto>" }` |
-| ClickUp | `{ "list": "<id de la lista>" }` |
+`rechazado` si no es la suya. La forma de cada plataforma está en `guides/integrations/platform-connectors.md`,
+§«Los pendientes del equipo»: el núcleo no nombra plataformas.
 
 La configuración (`scripts/lib/tycon-config.js`) sólo mira la forma general: un objeto con valores de texto.
 
@@ -91,14 +85,15 @@ Quién lee:
 Si la plataforma no responde (`no_medido`, `red`), el tablero lo dice y muestra lo último que leyó, con su hora. Nunca
 la muestra vacía como si no hubiera pendientes.
 
-## Para las sesiones de conectores (Azure DevOps y GitHub; GitLab y ClickUp)
+## Para las sesiones de conectores
 
 1. Se extiende el conector que ya está en `integrations/<plataforma>/`: se suman las tres operaciones a `operations` de
    su `integration.json` y a su `connector.js`. No se crea otro conector.
 2. Un pendiente es un pedido de trabajo (un issue, una tarea) **en el lugar de `args.place`**, con una marca que lo
    distingue: la etiqueta `pendiente/<kind>` y la clave al principio del título, como en el tablero. `list` busca por
    esa etiqueta y devuelve sólo los abiertos; `create` busca la clave antes de crear. Lo primero que hace cada
-   operación es validar `args.place` con la forma de su plataforma (la tabla de arriba).
+   operación es validar `args.place` con la forma de su plataforma (la tabla de `guides/integrations/platform-connectors.md`,
+   §«Los pendientes del equipo»).
 3. Se reusa lo que ya tiene el conector para `work-item.create`, `work-item.find` y `work-item.close`.
 4. La prueba: roja→verde contra el conector de mentira o la CLI de mentira que ya usan sus pruebas, con el caso del
    duplicado, el de la lectura cortada (`no_medido`) y el caso Windows. Más la conformidad de

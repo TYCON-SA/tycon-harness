@@ -102,12 +102,13 @@ enviar() { # <mensaje>
   if [ -n "$NOTIFY" ]; then "$NOTIFY" "$1"; else node "$NOTIFY_JS" --side session -- "$1"; fi
 }
 HOY="${TYCON_NOTICE_TODAY:-$(date -u +%Y-%m-%d)}"
-# los pendientes, en el estado de siempre (.tycon-pipeline de la carpeta de Claude Code, que dice state-dir.sh del
-# árbol en el que vive este guion); sin la biblioteca no hay dónde guardarlos: se dice y se sale sin mandar nada
+# los pendientes, en la carpeta del estado en uso (la de la casa propia en una máquina mudada, la de siempre en una
+# sin mudar: tycon_state_dir de state-dir.sh del árbol en el que vive este guion; la de siempre se retira, y escribir
+# ahí la volvería a crear como carpeta real); sin la biblioteca no hay dónde guardarlos: se dice y se sale sin mandar nada
 if [ -z "${TYCON_NOTICE_STATE_DIR:-}" ]; then
   # shellcheck disable=SC1091
-  if [ -f "$SELF_ROOT/scripts/lib/state-dir.sh" ] && . "$SELF_ROOT/scripts/lib/state-dir.sh" 2>/dev/null && type tycon_claude_dir >/dev/null 2>&1; then
-    TYCON_NOTICE_STATE_DIR="$(tycon_claude_dir)/.tycon-pipeline/aviso-dod"
+  if [ -f "$SELF_ROOT/scripts/lib/state-dir.sh" ] && . "$SELF_ROOT/scripts/lib/state-dir.sh" 2>/dev/null && type tycon_state_dir >/dev/null 2>&1; then
+    TYCON_NOTICE_STATE_DIR="$(tycon_state_dir)/aviso-dod"
   else
     echo "nightly-dod-notice: falta $SELF_ROOT/scripts/lib/state-dir.sh: no sé dónde guardar los pendientes; no mando nada" >&2
     exit 1

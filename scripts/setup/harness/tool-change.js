@@ -132,15 +132,12 @@ function add(ctx, state, H) {
     const fail = (why) => { H.finishSnapshot(ctx, snap, log, { outcome: 'failed' }); return { code: 1, lines: [`${head}: ${why} — detalle en ${S.paths(ctx.home).log}`, ...notes] }; };
     let report = []; let shared = []; let out = '';
     if (adding.includes('claude')) {
-      // en una máquina que vive en la casa propia, la carpeta de siempre del estado queda como enlace al estado propio,
-      // el mismo que deja la mudanza: los guiones que todavía nombran esa ruta a propósito escriben en el mismo estado.
-      // Una carpeta real ahí no se toca: se dice.
+      // en una máquina que vive en la casa propia, la carpeta de siempre del estado ya no se crea: la línea de arranque
+      // nombra la carpeta del estado en uso, y la regla del lugar retira ese enlace viejo. Algo que ya está ahí y no es
+      // un enlace al estado propio no se toca: se dice.
       if (ownHome) {
         const legacy = TH.legacyStateDir(ctx.home);
-        if (!exists(legacy)) {
-          try { TH.makeLink(TH.ownStateDir(ctx.home), legacy, { platform: ctx.platform }); log(`${legacy} queda como enlace a ${TH.ownStateDir(ctx.home)}`); }
-          catch (e) { return fail(`no pude dejar ${legacy} como enlace a ${TH.ownStateDir(ctx.home)} (${e.code || e.message})`); }
-        } else if (TH.linkTarget(legacy) !== path.resolve(TH.ownStateDir(ctx.home))) {
+        if (exists(legacy) && TH.linkTarget(legacy) !== path.resolve(TH.ownStateDir(ctx.home))) {
           // una carpeta real, o un enlace colgado o que lleva a otra casa: no se toca, se dice
           notes.push(`ojo: ${legacy} ya existe y no es un enlace a ${TH.ownStateDir(ctx.home)}: lo dejo como está, y lo que todavía escribe en esa ruta queda ahí`);
         }

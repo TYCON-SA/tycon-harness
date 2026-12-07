@@ -13,9 +13,9 @@ una sonda que ordenó llamar la tool y devolver su nombre exacto: un `mcp__<serv
 servidor de una integración que tenga guiones en sus nombres trae acá su versión saneada. Por eso la columna de abajo
 NO es una copia de la tabla de Claude: con guiones, la llamada falla.
 
-🔴 **Si una tool de esta tabla NO está en la sesión** (el deploy falló, el server no quedó
-registrado en esta máquina): **decilo explícitamente** ("no tengo la tool de X en esta sesión")
-y seguí sin ella — **NUNCA inventar un nombre ni simular el efecto**. La ausencia declarada es
+**Si una tool de esta tabla NO está en la sesión** (el deploy falló, el server no quedó
+registrado en esta máquina), la recomendación es decirlo ("no tengo la tool de X en esta sesión")
+y seguir sin ella, sin inventar un nombre ni simular el efecto. La ausencia declarada es
 información; la simulada es el modo de falla que este archivo existe para impedir.
 
 ⚠️ **Los servidores MCP se difieren detrás del tool search de Codex**: no aparecen en el listado

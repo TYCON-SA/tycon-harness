@@ -556,6 +556,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-551 tanda A (censo de reglas sin control, reglas 8, 7 y 1): el freno del commit frena un git commit --amend sobre un commit ya empujado y un git merge de una rama de trabajo sobre main sin --no-ff; el git commit fuera de una ejecución pregunta en Claude Code con la ventana a la vista, salvo que el perfil del equipo lo ponga en sombra; se siguen los git anteriores del mismo comando. Repo de git temporal con origin local, HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/git-history-rules.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el freno del commit avisa, sin frenar, cuando una historia cuyo id no entra en el patrón pasa a review o done; corre el hook de verdad sobre un repo de git temporal, con una HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/pre-commit-story-outside.test.js",
@@ -1381,6 +1387,12 @@
       "no_coverage": "su T13 mide que una lectura tarde menos de 1,5 s, y con la medición de la cobertura tardó 1,8 s en la CI (#2395)"
     },
     {
+      "__nota": "Una variable asignada después de un `&&` en el freno de la consola: vale en su cadena y después, como condicional; sin ella la ruta tiene que seguir siendo absoluta. El laboratorio en /tmp pasa, la edición del repo frena, y la negativa guarda su destino.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-and-chain.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Un guion en archivo con una historia entre sus argumentos que escribe sin nombrar su destino (modo en una variable, en el lugar, un programa que lanza) cuenta como escritura de la historia; el que sólo la lee pasa.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-interpreter-args.test.js",
@@ -2106,6 +2118,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/ensure-uv-python.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/prod-guard-test-homes.test.js",
       "requiere": []
     },
@@ -2285,6 +2302,12 @@
       "__nota": "la ausencia del dueño entre máquinas: owner-next avisa con una línea sin comando ni pregunta, y un encargo no declara la ausencia (T-445 C, T-453 paso 3).",
       "raiz": "arnes",
       "ruta": "tests/owner-away-between-machines.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la presencia del dueño entre sus máquinas: el sitio devuelve sólo las de la misma persona, un mensaje reenviado no cuenta y nada de esto firma. HOME de laboratorio, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-presence.test.js",
       "requiere": []
     },
     {
@@ -3309,6 +3332,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-600: pr-wait --ci, la CI de un pedido con una sola lectura por máquina (aparte: coordination.test.js no corre con el freno de los guiones)",
+      "raiz": "arnes",
+      "ruta": "tests/pr-wait-ci.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/background-question-guard.test.js",
       "requiere": []
@@ -3389,6 +3418,12 @@
       "__nota": "la regla pase-abierto del freno de pruebas (scripts/lib/pass-open-tests.js): la sesión no corre pruebas con su pase adversarial corriendo; los cazadores, un texto que sólo nombra una prueba y un pase ya anotado o muerto pasan. El gancho entero con casa de juguete.",
       "raiz": "arnes",
       "ruta": "tests/pass-open-tests.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-551: la regla salida-cortada del freno de pruebas (scripts/lib/test-output-cut.js): una corrida de pruebas por tail/head se reconoce (también con grep en el medio, |&, un grupo o Select-Object) y un tail de otra cosa o la prueba mandada a un archivo no; en sombra deja pasar; el dato «dio por verde» de la sombra; el gancho entero con casa de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/test-output-cut.test.js",
       "requiere": []
     },
     {

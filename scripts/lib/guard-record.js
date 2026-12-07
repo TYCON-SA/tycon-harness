@@ -59,8 +59,9 @@ const FRENOS = {
   // así que la lista es la FORMA del id: enumerarlas obligaría a tocar este archivo cada vez que
   // alguien agrega una regla al freno, y una lista que se desactualiza sola publica todo como `otra`.
   'safety-guard': { forma: /^[A-Z]{2,8}-[CW][0-9]{1,2}$/, veredictos: ['bloqueo', 'escape'] },
-  // 'pase-abierto' (scripts/lib/pass-open-tests.js): regla nueva, pregunta al modo sombra antes de frenar
-  'test-scope-guard': { reglas: ['suite-completa', 'pase-abierto'], veredictos: ['bloqueo', 'paso', 'escape'], sombra: true },
+  // 'pase-abierto' (scripts/lib/pass-open-tests.js) y 'salida-cortada' (scripts/lib/test-output-cut.js): reglas nuevas,
+  // preguntan al modo sombra antes de frenar
+  'test-scope-guard': { reglas: ['suite-completa', 'pase-abierto', 'salida-cortada'], veredictos: ['bloqueo', 'paso', 'escape'], sombra: true },
   'pr-uno-por-repo': { reglas: ['pr-duplicado'], veredictos: ['bloqueo', 'paso', 'escape', 'paso-por-perfil'] },
   'pr-sin-auto-complete': { reglas: ['sin-auto-complete'], veredictos: ['bloqueo', 'paso', 'escape'] },
   // Nunca bloquea: todas sus salidas son 0. Que la ficha lo diga es parte de la medición — «avisó N
@@ -89,13 +90,16 @@ const FRENOS = {
     veredictos: ['bloqueo', 'paso', 'escape'],
   },
   // `aviso` es la transición interna `review → done`: hoy avisa en vez de frenar (TYCON_REVIEW_A_DONE).
+  // `amend-empujado` y `merge-sin-no-ff` (lib/git-history-rules.js) frenan, y `commit-fuera` (un `git commit` fuera de
+  // una ejecución, en una pestaña que pide permisos) pregunta; las tres pasan por el modo sombra (lib/shadow-mode.js).
   'on-pre-commit': {
     reglas: [
       'advisors-gate', 'roster', 'evidencia-ausente', 'evidencia-fallida', 'evidencia-incompleta',
       'sin-playwright', 'matriz-roja', 'matriz-estructural', 'self-audit', 'convergencia',
-      'evidencia-ok', 'sin-superficie-runtime', 'exenta',
+      'evidencia-ok', 'sin-superficie-runtime', 'exenta', 'amend-empujado', 'merge-sin-no-ff', 'commit-fuera',
     ],
     veredictos: ['bloqueo', 'paso', 'aviso'],
+    sombra: true,
   },
   // El cruce del índice de memoria contra sus archivos, en el commit. Anota `paso` en
   // CADA commit de un repo con memoria (a diferencia de `safety-guard`): el denominador es «commits

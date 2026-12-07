@@ -50,7 +50,8 @@
  * UNO POR MÁQUINA: `run` toma el puesto de la máquina de una vez (`keeper.lock`, creado con un enlace que falla si ya
  * existe) y, con el puesto de otro proceso vivo, sale sin hacer nada; el de un proceso muerto lo toma. Su latido va en
  * `keeper.json`. Lo lanza la coordinadora confirmada, de fondo (su turno le dice el comando cuando no corre), y termina
- * solo cuando la máquina lleva tres vueltas seguidas sin coordinadora confirmada y viva.
+ * solo cuando la máquina lleva tres vueltas seguidas sin coordinadora confirmada y viva. Con
+ * `coordination.pr_keeper_machine` en el perfil del equipo, corre sólo en esa máquina (`maquinaDelCuidador`, T-600).
  *
  *   run [--interval <s>]   una vuelta cada <s> segundos (540) hasta que no haya coordinadora
  *   once                   una vuelta y termina
@@ -466,8 +467,32 @@ function latir(home, intervalo, extra = {}) {
   escribirJson(latidoDe(home), { ...previo, pid: process.pid, interval: intervalo, beatAt: new Date().toISOString(), ...extra });
 }
 
-/** El bucle de la máquina. `{ code, text }`. `coordinadora`, `vuelta`, `sleep` y `vueltas` se pasan en las pruebas. */
-async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora, vuelta = (h) => pass({ home: h }), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), vueltas = Infinity } = {}) {
+/**
+ * UNO POR ORGANIZACIÓN (T-600): con `coordination.pr_keeper_machine` en el perfil, el cuidador corre sólo en esa máquina.
+ * Las dos máquinas miraban los mismos pedidos de la misma cuenta, cada una por su lado. `{ designada, esta, otra }`:
+ * `otra` es true sólo si las dos se saben y no son la misma (con o sin el código del final). Sin la clave, o sin saber el nombre de esta máquina, corre
+ * como antes: no saberlo no deja a la organización sin cuidador.
+ */
+function maquinaDelCuidador({ home = os.homedir(), env = process.env, arnes, nombre } = {}) {
+  let designada = null;
+  try {
+    const T = require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'));
+    const v = T.coordinacion(T.cargar({ home, env, ...(arnes ? { arnes } : {}) })).pr_keeper_machine.value;
+    designada = typeof v === 'string' && v.trim() ? v.trim() : null;
+  } catch { designada = null; }
+  let esta = null;
+  try { esta = (nombre || require(path.join(ROOT, 'scripts', 'metrics', 'upload-runs.js')).nombreDeMaquina)() || null; } catch { esta = null; }
+  // el nombre lleva al final el código de la máquina (`-b274e100`), que cambia si se regenera: con el mismo nombre sin el
+  // código también es ésta: un código regenerado no deja a la organización sin cuidador
+  const base = (x) => String(x).toLowerCase().replace(/-[0-9a-f]{8}$/, '');
+  return { designada, esta, otra: Boolean(designada && esta && base(designada) !== base(esta)) };
+}
+
+/** El bucle de la máquina. `{ code, text }`. `coordinadora`, `maquina`, `vuelta`, `sleep` y `vueltas` se pasan en las pruebas. */
+async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora, maquina = () => maquinaDelCuidador({ home }), vuelta = (h) => pass({ home: h }), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), vueltas = Infinity } = {}) {
+  let m = null;
+  try { m = maquina(); } catch { m = null; }
+  if (m && m.otra) return { code: 0, text: `el cuidador de pedidos de la organización corre en la máquina ${m.designada} (coordination.pr_keeper_machine): en ésta no lanzo otro` };
   if (!reserve({ home })) return { code: 0, text: `ya hay un cuidador en esta máquina (proceso ${duenoDelPuesto(home) || 'sin leer'}): no lanzo otro` };
   const hayCoordinadora = coordinadora || (() => Boolean(require(path.join(__dirname, 'coordination.js')).confirmedCoordinator(home)));
   latir(home, intervalo, { startedAt: new Date().toISOString() });
@@ -528,5 +553,5 @@ function main(argv) {
   return Promise.resolve(2);
 }
 
-module.exports = { reserve, alive, causesOf, lineaDe, pass, peekNotices, takeNotices, prState, run, status, statusText, dirDe, archivoDe, INTERVALO_S };
+module.exports = { reserve, alive, maquinaDelCuidador, causesOf, lineaDe, pass, peekNotices, takeNotices, prState, run, status, statusText, dirDe, archivoDe, INTERVALO_S };
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { process.stderr.write(`pr-keeper: ${(e && e.message) || e}\n`); process.exit(1); });

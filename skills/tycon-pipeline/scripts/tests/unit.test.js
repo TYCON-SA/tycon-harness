@@ -6852,7 +6852,7 @@ test('10b: el comando que rescata el sha del ledger CORRE — devuelve la entrad
   ].map((e) => JSON.stringify(e)).join('\n') + '\n');
 
   const { spawnSync } = require('child_process');
-  const correr = (dir) => spawnSync('bash', ['-c', `${cmd} "${dir}"`], { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home) } });
+  const correr = (dir) => spawnSync('bash', ['-c', `${cmd} "${dir}"`], { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), TYCON_HOME: '' } });
 
   const ok = correr(repo);
   assert.equal(ok.status, 0, `esperaba exit 0: ${ok.stderr}`);
