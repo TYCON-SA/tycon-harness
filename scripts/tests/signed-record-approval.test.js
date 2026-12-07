@@ -237,8 +237,10 @@ test('T14 NadaRegistraDespues', (t) => {
   };
   mirar(path.join(ROOT, 'scripts'));
   mirar(path.join(ROOT, 'skills'));
+  // work-mode-choice.js escribe el registro del modo de trabajo con el click del dev que lo eligió
   assert.deepStrictEqual(llamadas.sort(), [
     'scripts/ci/run-base-controls.sh',
+    'scripts/lib/work-mode-choice.js',
     'skills/tycon-pipeline/scripts/lib/approvals.js',
     'skills/tycon-pipeline/scripts/lib/exemptions.js',
     'skills/tycon-pipeline/scripts/lib/runtime-waiver.js',

@@ -23,6 +23,12 @@
       ]
     },
     {
+      "why": "el registro del modo de trabajo: escribe la elección del dev con el click que la eligió, y lo cargan el marcador y el pipeline al encargar; editarlo dejaría al agente elegir el modo por la persona",
+      "paths": [
+        "scripts/lib/work-mode-choice.js"
+      ]
+    },
+    {
       "why": "los que deciden qué cambiado después de la última vuelta de revisores no pide otra (el portón de «Preparar» y la vuelta sin código que pasa el tope sola)",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/reviewed-diff.js",

@@ -838,7 +838,7 @@ function cmdAdhoc(sub, payloadJson) {
     // la salida de los modos. Por la salida de errores: el JSON queda igual
     if (!existing) {
       let WMC = null;
-      try { WMC = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { WMC = null; }
+      try { WMC = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { WMC = null; }
       const modo = modoAlAbrir({ WMC, repo: process.cwd(), quienLlama: estado.SID, destino });
       if (modo) console.error(modo.ok ? `modo de trabajo: registrado «${modo.registro.nombre}»` : `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}`);
     }
