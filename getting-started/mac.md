@@ -29,10 +29,10 @@ Bajar el arnés va siempre sin credencial y casi no pasa por la API: gasta una s
    node --version; npx --version; python3 --version; tar --version
    Esperado: node v24 (con v22 también anda), npx (viene con node), python3 3.algo, y tar. Lo que falte, decime que lo instale yo con Homebrew
    (https://brew.sh si no lo tengo), de a uno:  brew install node · brew install python
-   Para BMAD 7 (las skills de planificación, cuando el equipo suma esta máquina a la versión 7) hacen falta también uv
-   y un Python 3.11 o más. Mirá con:  uv --version; uv python find ">=3.11"
-   Si falta alguno, decime que lo instale yo con Homebrew, de a uno:  brew install uv · brew install python
-   Sin ellos el arnés anda igual y la máquina sigue con BMAD 6: no frenes la instalación por esto.
+   Para BMAD 7 (las skills de planificación) hacen falta también uv y un Python 3.11 o más. No los instales antes: el
+   instalador del arnés los revisa y, si faltan, los instala solo sin pedir administrador (uv con Homebrew, Python con
+   uv). Si no puede, lo dice con el paso exacto y sigue con lo demás: hacé ese paso al final. No frenes la instalación
+   por esto. Para mirar después:  uv --version; uv python find ">=3.11"
    (git NO hace falta: el arnés se baja como archivos, no se clona.)
 
 2. Ver el plan de instalación (no instala nada): dame esta línea para mi terminal:
@@ -104,13 +104,13 @@ TAL CUAL, en la terminal; si una salida no es la esperada, PARÁ y mostrámela t
   Esperado: el primero dice «integrations.<x>: (sin valor) → true en …tycon.json»; el segundo termina sin rojo.
   Para apagar una que quedó a medias: los mismos dos comandos con false en vez de true.
 
-A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa la versión 1.20.0 (archivo engram-version
+A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa la versión 3.7.2 (archivo engram-version
    del arnés).
-   A1. Se baja la 1.20.0 de las versiones publicadas de engram (NO con Homebrew: brew instala la última, que no es la
+   A1. Se baja la versión 3.7.2 de las versiones publicadas de engram (NO con Homebrew: brew instala la última, que no es la
        del equipo). Primero: uname -m  →  arm64 (Apple Silicon) es arm64; x86_64 es amd64. Con ese valor en lugar de <arq>:
-           cd /tmp && curl -fsSLO https://github.com/Gentleman-Programming/engram/releases/download/v1.20.0/engram_1.20.0_darwin_<arq>.tar.gz && tar xzf engram_1.20.0_darwin_<arq>.tar.gz && mkdir -p ~/.local/bin && mv engram ~/.local/bin/ && hash -r
+           cd /tmp && curl -fsSLO https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/engram_3.7.2_darwin_<arq>.tar.gz && tar xzf engram_3.7.2_darwin_<arq>.tar.gz && mkdir -p ~/.local/bin && mv engram ~/.local/bin/ && hash -r
            which engram && engram version
-       Esperado: ~/.local/bin/engram y «engram 1.20.0» (si además avisa que hay una versión nueva, ignoralo). Si which no
+       Esperado: ~/.local/bin/engram y «engram 3.7.2» (si además avisa que hay una versión nueva, ignoralo). Si which no
        lo encuentra, ~/.local/bin no está en mi PATH: decime que agregue  export PATH="$HOME/.local/bin:$PATH"  al final
        de ~/.zshrc y que abra otra terminal. Si ya tenía engram de Homebrew, primero: brew uninstall engram. Si dice otro
        número, PARÁ.

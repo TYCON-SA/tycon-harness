@@ -512,9 +512,13 @@ test('Freno_SinCorrida_O_Adhoc_IgualQueHoy (T6) @story-8.151 @ac-6', async (t) =
     // cada comando, con el freno que nunca pregunta (hoy) y con el de verdad (ahora)
     const rs = await ganchos(h, casos.flatMap((cmd) => [[cmd, { cwd: a, preload }], [cmd, { cwd: a }]]));
     for (const [i, cmd] of casos.entries()) {
-      assert.strictEqual(brake().decidir({ command: cmd, cwd: a, sid: SID, home: h }), null, `«${cmd}» pasa sin corrida`);
+      // pasa: ni frena ni pregunta (el commit trae la marca de su regla en sombra)
+      const d = brake().decidir({ command: cmd, cwd: a, sid: SID, home: h });
+      assert.ok(!d || (!d.texto && !d.pregunta && !d.aviso), `«${cmd}» pasa sin corrida: ${JSON.stringify(d)}`);
       const hoy = rs[2 * i];
       const ahora = rs[2 * i + 1];
+      // el gancho corre sin el modo de la pestaña: el commit fuera de una ejecución tampoco pregunta (commit-fuera pregunta
+      // sólo con la ventana a la vista)
       assert.deepStrictEqual(ahora, hoy, `«${cmd}»${conAdhoc ? ' con adhoc' : ''}: la salida es la de hoy`);
     }
     // el empuje que se lee pregunta; el que no se lee pasa como antes
@@ -530,7 +534,8 @@ test('Freno_SinCorrida_O_Adhoc_IgualQueHoy (T6) @story-8.151 @ac-6', async (t) =
   // el registro viejo «cerrada sin ok» ya no frena ni pregunta
   fs.mkdirSync(path.dirname(registroPath(h)), { recursive: true });
   fs.writeFileSync(registroPath(h), JSON.stringify([{ story: '9.97', repos: [a], ts: ANTES }]));
-  assert.strictEqual(brake().decidir({ command: 'git commit -m x', cwd: a, sid: SID, home: h }), null, 'el registro viejo no cuenta');
+  const viejo = brake().decidir({ command: 'git commit -m x', cwd: a, sid: SID, home: h });
+  assert.ok(!viejo || (!viejo.texto && !viejo.pregunta), `el registro viejo no cuenta: ${JSON.stringify(viejo)}`);
 });
 
 // T7 OkDelChat_NoSaltaLaVentana
@@ -637,7 +642,8 @@ test('Cierre_SinOk_Cierra (T9) @story-8.151 @ac-9', (t) => {
   assert.ok(!fs.existsSync(marcadorPath(h)), 'la poda borró el marcador');
   assert.ok(!fs.existsSync(path.join(estado(h), 'save-closed')), 'ningún cierre deja el registro «cerrada sin ok»');
   // y después del cierre, fuera de una corrida, guardar pasa como siempre
-  assert.strictEqual(brake().decidir({ command: 'git commit -m x', cwd: a, sid: SID, home: h }), null);
+  // (sin frenar ni preguntar: sólo la marca de la regla en sombra del commit)
+  assert.deepStrictEqual(brake().decidir({ command: 'git commit -m x', cwd: a, sid: SID, home: h }), { sombra: { regla: 'commit-fuera', forma: 'git commit' } });
   // un marcador que no se lee sigue sin borrarse: lo saca una persona
   fs.writeFileSync(marcadorPath(h), '{ esto no es json');
   r = marker(h, ['clear'], { cwd: a });
@@ -1836,6 +1842,29 @@ test('8.242-TraerMain_VenceLaFotoYSeVuelveAPreparar (T28) @story-8.242 @ac-19', 
   assert.match((decide(h, 'gh pr create --fill', a) || {}).texto || '', /lo empujado a la rama no es lo preparado/);
   sh(a, 'push', '-q');
   assert.match((decide(h, 'gh pr create --fill', a) || {}).pregunta || '', ABRO);
+});
+
+// 🔴 Falla con: un archivo sin seguir que nadie va a commitear (el tablero de otra herramienta) entra en la foto de
+// «Preparar el pull request», el remoto nunca lo tiene, y el freno dice «empujá la rama» con la rama ya empujada (T-604).
+test('T604-SinSeguirEnLaFoto_NombraElArchivoYNoPideEmpujar', (t) => {
+  const h = home(t);
+  const a = repoConOrigin(t);
+  escribir(a, 'app.js', 'module.exports = 1;\n');
+  sh(a, 'add', 'app.js');
+  sh(a, 'commit', '-q', '-m', 'lo de la corrida');
+  sh(a, 'push', '-q');
+  escribir(a, 'board.json', '{}\n');
+  // la evidencia sin seguir no entra en la foto: no se nombra
+  escribir(a, '.advisors/pipeline-runs/x/notas.json', '{}\n');
+  abrir(h, preparada(a));
+  for (const cmd of ['gh pr create --draft --fill', 'gh pr ready']) {
+    const d = decide(h, cmd, a) || {};
+    assert.ok(d.texto, `«${cmd}» frena: ${JSON.stringify(d)}`);
+    assert.doesNotMatch(d.texto, /empujá la rama de trabajo/, `«${cmd}»: la rama ya está empujada`);
+    assert.match(d.texto, /board\.json/, `«${cmd}» nombra el archivo sin seguir`);
+    assert.match(d.texto, /sin seguir/, cmd);
+    assert.doesNotMatch(d.texto, /\.advisors/, `«${cmd}» no nombra lo que la foto no toma`);
+  }
 });
 
 // ── lo que confirmó el pase adversarial ─────────────────────────────────────────────────────────────────────────────

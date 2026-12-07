@@ -17,7 +17,13 @@ preparado o si el código cambió desde entonces.
 **Fuera de una ejecución, cada `git push` pregunta en la ventana de permiso, y el commit se hace cuando la persona lo pide.**
 
 - En una ejecución, el agente commitea y empuja su rama de trabajo solo. Fuera de una ejecución, la recomendación es no
-  commitear por cuenta propia al terminar de implementar: el commit local queda en la máquina y nada lo frena.
+  commitear por cuenta propia al terminar de implementar. En una pestaña de Claude Code que pide permisos, el freno del
+  commit le pregunta a la persona por cada `git commit` fuera de una ejecución (regla `commit-fuera`; en Codex no, porque
+  ahí la pregunta sale como negativa y frenaría cada commit; tampoco cuando el gancho no sabe el modo de la pestaña),
+  salvo que el perfil del
+  equipo ponga la regla en sombra (`scripts/lib/shadow-mode.js`): ahí la anota sin preguntar, con su fecha de salida y
+  quién decide. El dueño la puso en sombra porque, medido contra el mes, en una parte de los commits la persona ya lo
+  había pedido.
 - En una ejecución, el empuje a una rama compartida igual pasa por la ventana de permiso. Fuera de una ejecución y de un
   camino rápido, todo `git push` pregunta en la ventana de permiso: lo que sale de la máquina sale con el sí de la persona.
   Lo hace el freno de guardar (`skills/tycon-pipeline/scripts/lib/save-brake.js`, que llama `on-pre-commit.js`); un
@@ -96,8 +102,9 @@ BIEN: chore(ci): re-trigger pipeline tras rotación del permiso de la CI en Key 
 
 ## Rebuild antes de commit — no commitear código que no compila
 
-Dentro de una ejecución, el portón de pruebas compila lo que prueba antes del commit. Fuera de una ejecución es una
-recomendación, sin control: modificar → compilar → probar → commitear, en ese orden.
+Es una recomendación: la CI del producto compila cada empuje; no se pide entrar con rojo. Dentro de una ejecución,
+además, el portón de pruebas compila lo que prueba antes del commit. Fuera de una ejecución, el orden recomendado es
+modificar → compilar → probar → commitear. No lleva freno propio.
 
 ### Backends .NET
 
@@ -147,7 +154,13 @@ Agente:  git merge dev -m "merge dev to main"    ← igual de inútil
 
 - La skill corre `git log origin/main..dev --oneline` primero y agrupa los cambios por story/scope.
 - Un pipeline que publica notas de versión extrae el **mensaje del merge commit**. Un `--no-edit` o un mensaje genérico deja a los clientes sin visibilidad de qué cambió.
-- Siempre `--no-ff` (merge commit explícito) — no fast-forward: así lo hace el paso del merge de la skill. <!-- censo: no es pauta -->
+- Siempre `--no-ff` (merge commit explícito) — no fast-forward: así lo hace el paso del merge de la skill. Un `git merge`
+  o un `git pull <remoto> <rama>` de otra rama sobre `main` o `master` sin `--no-ff`, y un `git rebase` de otra rama sobre
+  ellas (con o sin `--no-ff`: un rebase nunca deja un commit de merge), los frena el freno del commit
+  (`skills/tycon-pipeline/scripts/lib/git-history-rules.js`, que llama `on-pre-commit.js`; prueba:
+  `git-history-rules.test.js`). También frena con `--ff-only` y con la remota de otra rama (`git merge origin/<rama>`).
+  Traer la remota de la misma rama (`git merge origin/main`, `git pull` sobre main), lo que main ya contiene y un merge
+  sobre otra rama pasan.
 
 ### La rama se borra al entrar
 
@@ -258,9 +271,9 @@ se trae ya pasó por su propio pedido. Lo que se resolvió a mano sí se juzga.
 
 ### Amend de commits pusheados
 
-- `git commit --amend` sobre un commit ya pusheado → **nunca**. Reescribe historial remoto y rompe checkouts de otros. En `main`, `master`, `dev` y `release/*`, el empuje forzado que haría falta después lo frena GIT-C1 (`scripts/hooks/safety-guard-pre.sh`); en una rama propia no lo frena nada.
+- `git commit --amend` sobre un commit ya pusheado → **nunca**. Reescribe historial remoto y rompe checkouts de otros. Lo frena el freno del commit en cualquier rama, si el commit ya está en una rama del remoto (`skills/tycon-pipeline/scripts/lib/git-history-rules.js`, que llama `on-pre-commit.js`; prueba: `git-history-rules.test.js`); lo que no puede saber con certeza (después de un pull, un rebase o un commit nuevo en el mismo comando) no lo juzga. En `main`, `master`, `dev` y `release/*`, el empuje forzado que haría falta después lo frena además GIT-C1 (`scripts/hooks/safety-guard-pre.sh`).
 - Si un pre-commit hook falla, el commit **NO ocurrió** — hacer un commit nuevo con el fix, no `--amend` sobre el anterior.
-- La regla simple: **siempre commit nuevo**, salvo que el usuario pida amend explícitamente Y el commit no esté pusheado. Reescribir una rama compartida ya empujada lo frena GIT-C1 (`scripts/hooks/safety-guard-pre.sh`).
+- La regla simple: **siempre commit nuevo**, salvo que el usuario pida amend explícitamente Y el commit no esté pusheado. El amend sobre un commit empujado lo frena el freno del commit (`git-history-rules.js`), y reescribir una rama compartida ya empujada, GIT-C1 (`scripts/hooks/safety-guard-pre.sh`).
 
 ### Config de git
 

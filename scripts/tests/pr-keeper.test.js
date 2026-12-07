@@ -157,7 +157,7 @@ test('PrKeeper_Run_OnePerMachine', async () => {
   const w = mundo();
   // el puesto lo tiene otro proceso vivo: aunque todavía no haya latido, no se lanza otro
   assert.strictEqual(K.reserve({ home: w.home, pid: process.ppid }), true);
-  const r = await K.run({ home: w.home, vuelta: async () => { throw new Error('no debía dar vueltas'); }, coordinadora: () => true, vueltas: 1 });
+  const r = await K.run({ home: w.home, maquina: () => ({ otra: false }), vuelta: async () => { throw new Error('no debía dar vueltas'); }, coordinadora: () => true, vueltas: 1 });
   assert.match(r.text, new RegExp(`ya hay un cuidador en esta máquina \\(proceso ${process.ppid}\\)`));
 });
 
@@ -258,7 +258,7 @@ test('PrKeeper_Notices_DeletedOnlyAfterDelivery', async () => {
 test('PrKeeper_Run_EndsAfterThreePassesWithoutCoordinator', async () => {
   const w = mundo();
   let n = 0;
-  const r = await K.run({ home: w.home, intervalo: 1, sleep: async () => {}, coordinadora: () => false,
+  const r = await K.run({ home: w.home, maquina: () => ({ otra: false }), intervalo: 1, sleep: async () => {}, coordinadora: () => false,
     vuelta: async () => { n += 1; return { ok: true, problems: [], open: 0, notices: 0 }; } });
   assert.strictEqual(n, 3);
   assert.match(r.text, /sin coordinadora confirmada en 3 vueltas seguidas/);
@@ -286,7 +286,7 @@ test('PrKeeper_CoordinatorTurn_NoticesOnceAndLaunchCommand', async () => {
   const w = mundo();
   await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(16, { mergeState: 'conflict' })]), readOne: sinLeer });
   const problemas = [];
-  const l1 = C.keeperLines({ home: w.home, arnes: w.tree }, problemas);
+  const l1 = C.keeperLines({ home: w.home, arnes: w.tree, keeperMachine: () => ({ otra: false }) }, problemas);
   assert.deepStrictEqual(problemas, []);
   assert.match(l1[0], /^Coordinación: pedido 16 \(harness\) choca con su destino/);
   assert.match(l1[1], /^Coordinación: el cuidador de pedidos no corre: lanzalo de fondo con node ".*pr-keeper\.js" run$/);
@@ -582,4 +582,45 @@ test('PrFixes_OnlyTheNewestRunOfEachWorkflowCounts', async () => {
   const r = await P.run('ci.rerun', { commit: head, runs: [15] }, o);
   assert.deepStrictEqual([r.ok, r.reason], [false, 'no_encontrado'], 'la vieja no se relanza');
   assert.strictEqual(JSON.parse(fs.readFileSync(st, 'utf8')).reruns, undefined);
+});
+
+// ── T-600: un solo cuidador para la organización ──────────────────────────────────────────────────────────────────────
+test('T600 PrKeeper_Run_OtherMachineDesignated_DoesNotStart @T-600 — con el cuidador designado en otra máquina, no toma el puesto ni da vueltas', async () => {
+  // 🔴 mutación: sacar el chequeo de `maquina().otra` de run (las dos máquinas miran los mismos pedidos)
+  const w = mundo();
+  const r = await K.run({ home: w.home, maquina: () => ({ designada: 'mac-mini-1', esta: 'macbook-2', otra: true }),
+    vuelta: async () => { throw new Error('no debía dar vueltas'); }, coordinadora: () => true, vueltas: 1 });
+  assert.match(r.text, /corre en la máquina mac-mini-1 \(coordination\.pr_keeper_machine\): en ésta no lanzo otro/);
+  assert.strictEqual(fs.existsSync(path.join(stateDir(w.home), 'pr-keeper', 'keeper.lock')), false, 'no tomó el puesto');
+  // en la máquina designada sí corre
+  let n = 0;
+  await K.run({ home: w.home, maquina: () => ({ designada: 'mac-mini-1', esta: 'mac-mini-1', otra: false }), intervalo: 1, sleep: async () => {},
+    coordinadora: () => true, vueltas: 1, vuelta: async () => { n += 1; return { ok: true, problems: [], open: 0, notices: 0 }; } });
+  assert.strictEqual(n, 1);
+});
+
+test('T600b PrKeeper_MachineFromTheProfile @T-600 — la máquina sale del perfil del equipo; sin clave o sin nombre propio, corre como antes', () => {
+  const w = mundo();
+  const arnes = tmp('prk-arnes-');
+  fs.writeFileSync(path.join(arnes, 'team-profile.json'), JSON.stringify({ coordination: { pr_keeper_machine: 'Mac-Mini-1' } }));
+  // sin las variables del entorno: TYCON_PROFILE (la CI lo pone) leería otro perfil
+  const env = {};
+  assert.deepStrictEqual(K.maquinaDelCuidador({ home: w.home, env, arnes, nombre: () => 'macbook-2' }), { designada: 'Mac-Mini-1', esta: 'macbook-2', otra: true });
+  assert.strictEqual(K.maquinaDelCuidador({ home: w.home, env, arnes, nombre: () => 'mac-mini-1' }).otra, false, 'la misma, sin importar mayúsculas');
+  // 🔴 mutación: comparar el nombre con su código final (un código regenerado deja a la organización sin cuidador)
+  const conCodigo = tmp('prk-arnes-');
+  fs.writeFileSync(path.join(conCodigo, 'team-profile.json'), JSON.stringify({ coordination: { pr_keeper_machine: 'mac-mini-b274e100' } }));
+  assert.strictEqual(K.maquinaDelCuidador({ home: w.home, env, arnes: conCodigo, nombre: () => 'mac-mini-0c0ffee1' }).otra, false, 'el mismo nombre con otro código');
+  assert.strictEqual(K.maquinaDelCuidador({ home: w.home, env, arnes: conCodigo, nombre: () => 'macbook-0c0ffee1' }).otra, true);
+  assert.strictEqual(K.maquinaDelCuidador({ home: w.home, env, arnes, nombre: () => null }).otra, false, 'sin saber su nombre, corre');
+  const sinClave = tmp('prk-arnes-');
+  fs.writeFileSync(path.join(sinClave, 'team-profile.json'), JSON.stringify({}));
+  assert.deepStrictEqual(K.maquinaDelCuidador({ home: w.home, env, arnes: sinClave, nombre: () => 'macbook-2' }), { designada: null, esta: 'macbook-2', otra: false });
+});
+
+test('T600c Coordinadora_NoPideLanzarElCuidadorEnOtraMaquina @T-600 — el turno no pide lanzar el cuidador si está designado en otra máquina', () => {
+  const w = mundo();
+  const pide = (keeperMachine) => C.keeperLines({ home: w.home, arnes: w.tree, keeperMachine }, []).some((l) => /el cuidador de pedidos no corre/.test(l));
+  assert.strictEqual(pide(() => ({ otra: false })), true, 'sin designar otra, lo pide como antes');
+  assert.strictEqual(pide(() => ({ otra: true })), false);
 });

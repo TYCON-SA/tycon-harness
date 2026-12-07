@@ -335,6 +335,9 @@ function compararVersiones(a, b) {
 }
 
 /** El tipo de un blob para el informe: por su forma, nunca por su máquina. */
+// cada tipo que puede devolver tipoDelBlob tiene su cuenta en los informes: uno sin cuenta los hacía caer (T-598)
+const TIPOS_DE_BLOB = ['registros', 'volcado', 'hilo', 'cambio', 'huella', 'instintos', 'jornadas', 'en-curso', 'ignorado'];
+
 function tipoDelBlob(forma) {
   if (!forma) return 'ignorado';
   if (forma.archivo.startsWith('registros/')) return 'registros';
@@ -386,7 +389,7 @@ async function informeDeReescrituras(opts = {}) {
     else if (b.modificado - b.creado > 1000) c.reescritos += 1;
   };
   const total = cuenta();
-  const porTipo = { registros: cuenta(), volcado: cuenta(), hilo: cuenta(), cambio: cuenta(), huella: cuenta(), instintos: cuenta(), jornadas: cuenta(), ignorado: cuenta() };
+  const porTipo = Object.fromEntries(TIPOS_DE_BLOB.map((t) => [t, cuenta()]));
   const porMaquina = new Map();
   for (const b of ls.blobs) {
     const forma = formaDelNombre(b.nombre);
@@ -1425,7 +1428,7 @@ async function bajar(opts = {}) {
   return fin(0, res.bajados ? 'bajado' : (res.sin_tiempo ? 'sin_tiempo' : 'al_dia'));
 }
 
-module.exports = { filaBmad7, informeBmad7, bajar, bajarUnaCorrida, informeDeReescrituras, informeNodePropio, leerListado, formaDelNombre, nombreMostrable, compararVersiones, VERSION_SOLO_CREAR, negativaDeLectura, carpetasDeMaquina, leerResumenDe, pedir, topeDeBajada, TOPE_EN_VUELO };
+module.exports = { filaBmad7, informeBmad7, bajar, bajarUnaCorrida, informeDeReescrituras, informeNodePropio, leerListado, formaDelNombre, tipoDelBlob, TIPOS_DE_BLOB, nombreMostrable, compararVersiones, VERSION_SOLO_CREAR, negativaDeLectura, carpetasDeMaquina, leerResumenDe, pedir, topeDeBajada, TOPE_EN_VUELO };
 
 if (require.main === module) {
   require('../lib/legacy-names.js').aliasArgv('scripts/metrics/download-runs.js');

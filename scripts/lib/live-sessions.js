@@ -15,6 +15,8 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  *    (la raíz o debajo), no el nombre de la carpeta: la de una copia `…/repo--wt-X` empieza igual que la de `…/repo`.
  * 2. El marcador del pipeline (`<estado>/active/<sesión>.json`) con `repoPath` en este checkout, aunque su transcripción
  *    esté quieta: una sesión que espera a la persona tampoco escribe.
+ * En un checkout que es un puesto de trabajo (work-slots.js), la transcripción de la sesión que lo soltó y tiene otro
+ * puesto tomado no cuenta: su cwd sigue siendo la carpeta donde arrancó, pero trabaja en el otro (`soltaronElPuesto`).
  *
  * ── VIVO POR MARCADOR ─────────────────────────────────────────────────────────────────────────────────────────────
  * El corte de `pruneStale` de marker.js (que corre `list-all` antes de listar), sin podar: `lastTouch` de menos de
@@ -278,7 +280,52 @@ function copiasDelRepo(raiz) {
  * `seen.transcripts` / `seen.markers` dicen si se pudo mirar cada fuente. `scope: 'repo'` une todas las copias del repo.
  * `sources: { subagents, markers }` (default los dos en true); el freno de git usa sólo la transcripción principal.
  */
-function others({ root, selfSessionId = '', selfTranscript = '', now = Date.now(), home = os.homedir(), extras = [], scope = 'checkout', sources = {}, env = process.env } = {}) {
+// la misma carpeta, escrita como la anota git en Windows (C:/x) o como la devuelve realpath (C:\x), con otras mayúsculas
+const mismaCarpeta = (a, b, plataforma = process.platform) => {
+  if (plataforma !== 'win32') return a === b;
+  const n = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return n(a) === n(b);
+};
+
+/**
+ * Las sesiones que soltaron el puesto `raiz` (work-slots.js release, en `<estado>/coordination/slot-log.jsonl`), no lo
+ * volvieron a tomar y TIENEN AHORA otro puesto tomado. Su transcripción sigue anotando la carpeta donde arrancaron, pero
+ * trabajan en el otro puesto: no están en éste, y contarlas frenaría los commits de quien lo recibió. La que soltó y no
+ * tiene otro (no tomó ninguno, o ya lo soltó) puede seguir en su carpeta: ésa sigue contando. El dueño de un puesto es
+ * la sesión de su último `take`; un `release` de ese puesto o un `take` de otra (también por nombre) lo deja sin ella.
+ * Si una que se fue vuelve a tocar git acá, la frena la sesión nueva, que sí está. Sin registro, ninguna; ilegible,
+ * ninguna y se dice.
+ */
+function soltaronElPuesto(raiz, home, problems, plataforma = process.platform) {
+  let texto;
+  try { texto = fs.readFileSync(path.join(H.stateDir(home), 'coordination', 'slot-log.jsonl'), 'utf8'); } catch (e) {
+    if (!ABSENT.includes(e.code)) problems.push(`no pude leer el registro de puestos: ${e.code || e.message}`);
+    return new Set();
+  }
+  const aca = real(raiz);
+  const reales = new Map();
+  const esAca = (slot) => {
+    if (!reales.has(slot)) reales.set(slot, mismaCarpeta(real(slot), aca, plataforma) || mismaCarpeta(slot, aca, plataforma));
+    return reales.get(slot);
+  };
+  // en el orden del registro: lo último que hizo cada sesión con este puesto, y quién tiene cada uno de los otros
+  const clave = (slot) => (plataforma === 'win32' ? String(slot).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : String(slot));
+  const ultima = new Map();
+  const duenoDe = new Map();
+  for (const l of texto.split('\n')) {
+    let r;
+    try { r = l.trim() ? JSON.parse(l) : null; } catch { r = null; }
+    if (!r || typeof r.slot !== 'string' || !['take', 'release'].includes(r.action)) continue;
+    const sesion = typeof r.session === 'string' && r.session ? r.session : null;
+    if (esAca(r.slot)) { if (sesion) ultima.set(sesion, r.action); continue; }
+    // otro puesto: lo tiene la sesión de su último take; uno por nombre, o soltado, no es de ninguna sesión conocida
+    duenoDe.set(clave(r.slot), r.action === 'take' ? sesion : null);
+  }
+  const conOtro = new Set([...duenoDe.values()].filter(Boolean));
+  return new Set([...ultima].filter(([s, a]) => a === 'release' && conOtro.has(s)).map(([s]) => s));
+}
+
+function others({ root, selfSessionId = '', selfTranscript = '', now = Date.now(), home = os.homedir(), extras = [], scope = 'checkout', sources = {}, env = process.env, plataforma = process.platform } = {}) {
   const problems = [];
   const seen = { transcripts: true, markers: true };
   // la propia: por su id o por el nombre de su transcripción (que es su id)
@@ -292,7 +339,9 @@ function others({ root, selfSessionId = '', selfTranscript = '', now = Date.now(
     const antes = problems.length;
     const vivas = porTranscripcion({ raiz: r, extras: r === raiz ? extras : [], home, now, windowMs: ventanaMs(env), selfSessionId, selfTranscript, subagents, problems });
     if (problems.slice(antes).some((p) => /no pude leer las transcripciones/.test(p))) seen.transcripts = false;
-    for (const v of vivas) if (!byId.has(v.id)) byId.set(v.id, { id: v.id, why: v.why, story: null, lastPrompt: v.lastPrompt, min: v.min });
+    // en un checkout, la que soltó este puesto ya no está acá aunque su transcripción lo diga; en todo el repo sigue viva
+    const soltaron = scope === 'repo' || !vivas.length ? new Set() : soltaronElPuesto(r, home, problems, plataforma);
+    for (const v of vivas) if (!byId.has(v.id) && !soltaron.has(v.id)) byId.set(v.id, { id: v.id, why: v.why, story: null, lastPrompt: v.lastPrompt, min: v.min });
   }
   if (conMarcadores) {
     const ms = marcadores(home, problems);
@@ -361,7 +410,7 @@ function noOwnCopy(root) {
 /** La sesión propia desde el entorno, en el orden de resolveSessionId (skills/tycon-pipeline/scripts/lib/session-id.js). */
 const selfFromEnv = (env = process.env) => env.CLAUDE_CODE_SESSION_ID || env.TYCON_SESSION_ID || env.CODEX_SESSION_ID || '';
 
-module.exports = { others, claims, noOwnCopy, storyPausedUntil, selfFromEnv, ventanaMs, rutasDe, raizDelRepo, copiasDelRepo, NOMBRES_SIN_COPIA };
+module.exports = { others, soltaronElPuesto, mismaCarpeta, claims, noOwnCopy, storyPausedUntil, selfFromEnv, ventanaMs, rutasDe, raizDelRepo, copiasDelRepo, NOMBRES_SIN_COPIA };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

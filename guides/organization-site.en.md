@@ -640,7 +640,9 @@ platform lock of an already installed site does not learn it by itself. In Azure
 `--excluded-paths` command, which already names them; in the local recipe with a tunnel, leave them free in the tunnel's
 lock. The sessionless check confirms it: `node scripts/site/check-deploy.js --url https://<site address>`, which warns
 «the one-time step is missing» if the lock covers them. The shared board adds `/live/board`: a site installed earlier
-runs that command again.
+runs that command again. If both machine routes get through and only `/live/board` is covered, the check warns «the
+board does not reach the site», and every `board.js` on an approved machine also says so when it falls back to its local
+board.
 
 **When the site restarts or updates.** When the platform signals that it is shutting the old instance down, the site
 closes each machine connection asking it to reconnect (code 1012), and the machine comes back right away. If a machine

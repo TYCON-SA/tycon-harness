@@ -92,12 +92,24 @@ function baselineProblemLine(problems) {
   return `no pude leer todas las copias del arnés (${problems.join('; ')}): sin la de la instalación no sé cómo estaba cada archivo antes: lo que dependa de eso queda o va a revisar, y ningún archivo vuelve a su forma de antes`;
 }
 
-/** La raíz de repos: `TYCON_REPOS_ROOT` o `rutas.repos` de ~/.tycon/config.json (como la lee el aplicador). */
+/**
+ * La raíz de repos: `TYCON_REPOS_ROOT`, o `paths.repos` (`rutas.repos`, su nombre viejo) de la configuración de la
+ * máquina (`configFile`, la que lee el aplicador; en una máquina mudada, ~/.tycon/config.json, sin pasar por la vieja,
+ * que se retira), y si no está, de la configuración vieja.
+ */
 function reposRoot(home, env) {
   if (env.TYCON_REPOS_ROOT) return { root: expandHome(env.TYCON_REPOS_ROOT, home), from: 'TYCON_REPOS_ROOT' };
-  const cfg = readJson(require('./tycon-home.js').legacyConfigFile(home));
-  const r = cfg && isObject(cfg.rutas) ? expandHome(cfg.rutas.repos, home) : null;
-  return r ? { root: r, from: `${require('./tycon-home.js').legacyConfigFile(home)} (rutas.repos)` } : { root: null, from: null };
+  const TH = require('./tycon-home.js');
+  const unreadable = [];
+  for (const file of [...new Set([TH.configFile(home), TH.legacyConfigFile(home)])]) {
+    const cfg = readJson(file);
+    if (!cfg && fs.existsSync(file)) unreadable.push(file);
+    for (const key of ['paths', 'rutas']) {
+      const r = cfg && isObject(cfg[key]) ? expandHome(cfg[key].repos, home) : null;
+      if (r) return { root: r, from: `${file} (${key}.repos)` };
+    }
+  }
+  return { root: null, from: null, unreadable };
 }
 
 /** Los `AGENTS.md` puntero (el texto con que los deposita el aplicador) en la raíz de repos, a dos niveles. */
@@ -219,7 +231,7 @@ function plan(ctx, state) {
   const rr = reposRoot(home, env);
   let pointers = [];
   if (rr.root) pointers = findPointers(rr.root);
-  else keep.push(`sin raíz de repos conocida (TYCON_REPOS_ROOT, o rutas.repos en ${require('./tycon-home.js').legacyConfigFile(home)}): no busqué AGENTS.md puntero en los repos de producto`);
+  else keep.push(`sin raíz de repos conocida (TYCON_REPOS_ROOT, o paths.repos en ${require('./tycon-home.js').configFile(home)}${rr.unreadable && rr.unreadable.length ? `; no se pudo leer ${rr.unreadable.join(' ni ')}` : ''}): no busqué AGENTS.md puntero en los repos de producto`);
 
   return { remove, retry, failing: failing.map((k) => k.why), keep, goesWithState, storeLinks: storeLinks.map((l) => l.at), review, pointers, tree, treeMissing, nothing: false, baseline: base.map, afterSha: base.after, stateFile, home };
 }

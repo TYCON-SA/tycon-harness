@@ -572,7 +572,7 @@ The owner signs from the phone, with a click in the coordinator's box. For that 
   exactly as its notice asks (with the full path or with `~/`, also on Windows from the Git Bash console). There is no
   need to stop it to sign: if the brake denies because of a background console, it says which one, and it names the pull
   request keeper, which does stop it. Neither does the read-only watcher of a pull request
-  (`coordination.js pr-wait --repo <org/repo> --number <n>`), nor the wait for a story to open its pull request
+  (`coordination.js pr-wait --repo <org/repo> --number <n>`, also with `--ci`), nor the wait for a story to open its pull request
   (`pr-wait --repo <org/repo> --story <story>`). Both also keep delegated signing possible
   (`guides/owner-signatures.md`, «Aprobar en nombre del dueño»). Any other live background console does stop it: close
   it before asking for the box.
@@ -593,7 +593,11 @@ turned on in the profile, or on the machine to try it out.
 - **What closes it.** The signature given for that request (same signature, target and command), 24 hours, or its session
   no longer being alive. Using one signature does not close the session's other pending ones: each row waits for its own
   signature. An older signature, or one given in the terminal without `--for-session`, closes as always: the same
-  signature for that target, or the pending item's code in its reason. If the sessions cannot be read, it stays.
+  signature for that target, or the pending item's code in its reason. If the sessions cannot be read, it stays. The same
+  request asked again in another form replaces it: the control change of the same folder with another base or print
+  (main moved), or the plan of the same session with another quote. Only the last one counts, and its signature closes
+  both. The signature of a file that main brought (`--file`) replaces nothing: each one waits for its own. A «No» to the
+  last one also closes the ones it replaced. The plan also leaves when its session's run has already recorded its approval.
 - **How they go through, with a coordinator.** If the coordinator is confirmed and alive, it passes them all. The background
   session does not show the box or send messages: the brake tells it to wait for the notice. When the person writes, the
   coordinator gets a notice: answer what the person wrote and run `coordination.js owner-next`.
@@ -649,6 +653,18 @@ and what it sees on each request.
   state per request in `~/.tycon/state/pr-keeper/`. With the keeper alive, the startup notice and the coordinator's
   turn use that reading and do not go to the network. `pr-wait --number` waits until the keeper sees the request
   closed. Without a live keeper, all three read as before.
+- **One CI wait per request, for the whole machine.** To wait for a request's CI, use
+  `node <harness>/scripts/tools/coordination.js pr-wait --repo <org/repo> --number <n> --ci`, not a loop of your own
+  with the platform's command line and a `sleep`: it ends with «ci verde» (0) or «ci rojo: <checks>» (1). The reading is one for the
+  whole machine: another session waiting for the same request reads the saved one and does not go to the network. The
+  interval is 60 s or more.
+- **The office does not read while the keeper runs.** With the keeper alive, the office uses its reading instead of
+  renewing it every 3 minutes. The request of each board row and those of «Tu firma» are read once per machine every
+  5 minutes (`<state>/office/pr-reads.json`); one that was merged, only once.
+- **One keeper for the organization.** With `coordination.pr_keeper_machine` in the team profile (the machine's name in
+  the site's Offices tab), the keeper runs only on that machine: the others do not launch it and their turn does not ask
+  for it. Without the key, one per machine, as before. Both machines watched the same requests of the same account, and
+  the platform's query quota is one per account (T-600).
 - **What it reports.** A request that conflicts with its target, that is behind its target, whose checks are red, or
   whose security analysis is red. Each notice says what to do and is reported once per request, cause
   and head. It reaches the coordinator's turn, 20 at a time; the rest come in the next turn. Queue drops and ready
@@ -1251,6 +1267,12 @@ With the organization's site (`site.url`), the machine's key approved and a site
 lives on the site: `board.js` sends each change to the site, signed with the machine's key, and every machine sees the
 same one. The commands are the same. Without a site, with the key not yet approved, or with a site on an old version,
 `board.js` keeps using the machine's board, as always.
+
+**When it falls back to the machine's board, it says so.** With the key approved, if the board stays on the machine
+instead of the site, `board.js` says so in one line on the error output, after the command's own answer, and the office
+shows it among what could not be read. What is broken (no connection, a lock in front of the site, a machine that cannot
+write, a `site.url` that could not be read) is said on every command. The states this guide treats as normal (an old
+site, a board not yet migrated, no disk, an approved key with no `site.url`) are said once a day.
 
 **Moving the board to the site, once.** The machine that holds today's board runs `board.js migrate-to-site`. It uploads
 the board, the numbers, the photos and the facts, in parts; the site assembles them aside, the machine compares the rows

@@ -84,15 +84,34 @@ dueño aprobó las seis recomendaciones el 6/12, y quedaron hechas así:
 
 | # | Dónde | La pauta | Recomendación | Decisión | Cómo quedó |
 |---|---|---|---|---|---|
-| 1 | `INDEX.md:132`, `guides/git-commit-conventions.md:19` y `:20` | Fuera de una ejecución, no commitear ni empujar sin que la persona lo pida | **Un freno que pregunte** en la ventana de permiso antes de `git push` fuera de una ejecución; el commit local queda en prosa | Aprobada | **Freno**: fuera de una ejecución y de un camino rápido, todo `git push` pregunta (el freno de guardar, `save-brake.js`); dentro, el agente empuja su rama de trabajo solo. El empuje de prueba no pregunta. El commit local quedó como recomendación. Prueba: `save-brake-push-outside.test.js`, dentro y fuera |
+| 1 | `INDEX.md:132`, `guides/git-commit-conventions.md:19` y `:20` | Fuera de una ejecución, no commitear ni empujar sin que la persona lo pida | **Un freno que pregunte** en la ventana de permiso antes de `git push` fuera de una ejecución; el commit local queda en prosa | Aprobada | **Freno**: fuera de una ejecución y de un camino rápido, todo `git push` pregunta (el freno de guardar, `save-brake.js`); dentro, el agente empuja su rama de trabajo solo. El empuje de prueba no pregunta. El commit local quedó como recomendación, y desde T-551 el freno de guardar lo anota en sombra (abajo). Prueba: `save-brake-push-outside.test.js`, dentro y fuera |
 | 2 | `guides/git-commit-conventions.md:69` | Ningún mensaje genérico (`fix`, `update`, `wip`, `merge`…) | **Un freno en el commit** que rechace sólo esa lista cerrada, el mensaje entero igual a una de esas palabras | Aprobada | **Freno** en el commit (`on-pre-commit.js`), sólo para el mensaje escrito con `-m`. El freno de stash (GIT-C6) ya no sugiere `-m wip`. Prueba: `pre-commit-generic-message.test.js` |
 | 3 | `guides/git-commit-conventions.md:70` | El mensaje arranca con qué cambió y por qué | **Bajarla a recomendación** | Aprobada | **Recomendación** |
-| 4 | `guides/git-commit-conventions.md:89` | No commitear código que no compila | **Bajarla a recomendación fuera de una ejecución**; dentro, el portón de pruebas ya compila lo que prueba | Aprobada | **Recomendación** fuera de una ejecución; la guía dice que dentro compila el portón |
+| 4 | `guides/git-commit-conventions.md:89` | No commitear código que no compila | **Bajarla a recomendación fuera de una ejecución**; dentro, el portón de pruebas ya compila lo que prueba | Aprobada | **Recomendación**: la CI del producto compila cada empuje (confirmada en T-551, abajo) |
 | 5 | `guides/git-commit-conventions.md:258` | No `git config --global` sin pedido | **Un freno que pregunte**, una regla más del freno de mano | Aprobada | **Freno**: regla GIT-C9 del freno de mano, con la firma `escape:global-git-config` (nivel 3, nunca por delegación). Leer y la configuración del repo pasan; escrita de otra forma, frena. Prueba: `global-git-config.test.js` |
-| 6 | `guides/test-execution-discipline.md:218` (dos oraciones) | No validar una ejecución larga con la salida cortada por `tail`/`head`; mandarla a un archivo y leerlo | **Bajarla a recomendación** | Aprobada | **Recomendación** |
+| 6 | `guides/test-execution-discipline.md`, regla 5 y «Gotcha de observabilidad» (dos oraciones) | No validar una ejecución larga con la salida cortada por `tail`/`head`; mandarla a un archivo y leerlo | **Bajarla a recomendación** | Aprobada | **En sombra** desde T-551: el dueño pidió el freno medido (abajo) |
 
-Las cuatro que la primera parte había juzgado «no son pautas» ya estaban marcadas; la quinta es el `--no-ff` de las
-convenciones de git, que describe lo que hace el paso del merge de la skill.
+Las cuatro que la primera parte había juzgado «no son pautas» ya estaban marcadas; la quinta era el `--no-ff` de las
+convenciones de git, que describía lo que hace el paso del merge de la skill. Desde T-551 la frena un freno (abajo) y
+ya no lleva la marca.
+
+### Las reglas de git que quedaban: lo que decidió el dueño (6/12, T-551)
+
+Con la lista de las 14 reglas sin control, el dueño pidió un freno para cada una que se pudiera frenar, medido contra el
+último mes de la máquina: si en el mes habría frenado algo que estaba bien, va en sombra (anota lo que habría hecho, sin
+frenar). Las reglas que no se pueden medir con un guion bajaron a recomendación. En el choque entre «nunca commitear
+solo» y «en una ejecución el agente commitea solo» vale la segunda.
+
+| Regla | Dónde | Medido contra el mes | Cómo quedó |
+|---|---|---|---|
+| `git commit --amend` sobre un commit ya empujado | `guides/git-commit-conventions.md` §Amend de commits pusheados | 22 commits enmendados; ninguno estaba ya en el remoto | **Freno** en el commit (`git-history-rules.js`, que llama `on-pre-commit.js`), en cualquier rama. El amend de un commit que no salió de la máquina pasa. Prueba: `git-history-rules.test.js` |
+| Siempre `--no-ff` al mergear a main | `guides/git-commit-conventions.md` §Merges a main | 2284 movimientos de main por merge, todos traer la remota; ningún merge de una rama de trabajo sin `--no-ff` | **Freno** en el commit (`git-history-rules.js`): un `git merge` de una rama de trabajo sobre `main` o `master` sin `--no-ff`. También con `--ff-only` o la remota de otra rama. Traer la remota de la misma rama y un merge sobre otra rama pasan. Prueba: `git-history-rules.test.js` |
+| Fuera de una ejecución, no commitear sin que la persona lo pida | `guides/git-commit-conventions.md` §Regla #0 | 360 commits fuera de una ejecución; en 27 la persona ya lo había pedido en su último mensaje | **En sombra**, con el modo sombra oficial: en una pestaña que pide permisos, el freno del commit le pregunta a la sombra (`shadow-mode.js`); con la entrada del perfil del equipo (vence a los 30 días, decide el dueño) anota y no pregunta, y sin ella pregunta. Prueba: `git-history-rules.test.js` |
+| El mensaje arranca con qué cambió y por qué | `guides/git-commit-conventions.md` §Mensaje descriptivo | no se mide con un guion | **Recomendación** (ya lo era desde la primera decisión) |
+| Si una herramienta no está en la sesión, no inventar su nombre ni simular el efecto | `claude-md-blocks/names/tool-names.codex.md` | no se frena con un guion | **Recomendación** |
+| Una corrida de pruebas con la salida cortada por `tail`/`head` | `guides/test-execution-discipline.md`, regla 5 y «Gotcha de observabilidad» | 715 de 1701 corridas de pruebas, en 95 sesiones; después de cortar, la sesión la dio por verde en 158, y en 12 de ésas lo que vio mostraba fallas | **En sombra**, regla `salida-cortada` del freno de pruebas (`test-output-cut.js`, que llama `test-scope-guard-pre.sh`): con la entrada del perfil del equipo (vence a los 30 días, decide el dueño) anota sin frenar; sin ella, frena. `green-report` junta el dato para decidir. Prueba: `test-output-cut.test.js` |
+| Nunca suite completa con subagentes corriendo | `guides/test-execution-discipline.md`, regla 3 | 0: en el mes no hubo ninguna suite completa autorizada (no es una medición limpia: no hubo casos) | **Recomendación**, por decisión del dueño (6/12): entre sesiones ya ordena la máquina el turno pesado |
+| No commitear código que no compila | `guides/git-commit-conventions.md` §Rebuild antes de commit | no se midió | **Recomendación**, por decisión del dueño (6/12): la CI del producto compila cada empuje |
 
 ## Por archivo
 

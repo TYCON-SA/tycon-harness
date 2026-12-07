@@ -2448,9 +2448,12 @@ function syncBoardFromPhoto(sdir, facts, complete, problems, { now, home, sync =
   try {
     const r = sync(sdir, facts, { complete, now, home });
     if (r && r.aviso) problems.push(r.aviso);
+    // con la clave aprobada y el tablero que no llega al sitio, el hijo lo dice en sus líneas: la oficina también
+    const caida = r && Array.isArray(r.lines) ? require(path.join(__dirname, 'office', 'board-remote.js')).caidaDe(r.lines) : null;
+    if (caida) problems.push(caida);
     // la foto del día de cuántas quedan, también en un día sin cambios en el tablero
     const p = photo ? photo(sdir, { now }) : null;
-    if (p && p.aviso) problems.push(p.aviso);
+    if (p && p.aviso && !problems.includes(p.aviso)) problems.push(p.aviso);
     return r;
   } catch (e) {
     problems.push(`el tablero no se movió solo: ${e.message}`);
@@ -2591,6 +2594,8 @@ function heavyTurns(sdir, nowMs, problems) {
 async function collect(opts = {}) {
   const home = opts.home || os.homedir();
   const sdir = opts.stateDir || stateDir(home);
+  // los pedidos, con la lectura guardada de la máquina (work-in-progress.js `readPrs`, T-600) de esta casa
+  if (!opts.queryPrs) opts = { ...opts, queryPrs: (qs) => readPrs(qs, { cacheFile: path.join(sdir, 'office', 'pr-reads.json') }) };
   const nowMs = opts.now ? Date.parse(opts.now) : Date.now();
   // la carga de la máquina se mide mientras se arma el resto; `machine: false` no la mide (quien sólo lee las firmas)
   const load = opts.machine === false ? null : machineLoad(opts.machine).catch(() => ({}));

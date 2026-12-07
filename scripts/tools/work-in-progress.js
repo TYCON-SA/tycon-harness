@@ -925,7 +925,44 @@ function queryAll(queries, { perMs = PER_QUERY_MS, totalMs = ALL_QUERIES_MS, env
   });
   return Promise.all(queries.map((q) => Promise.race([run(q, perMs, env, children), late]))).finally(() => clearTimeout(timer));
 }
-const readPrs = (queries, opts = {}) => queryAll(queries, { ...opts, run: runRead });
+// UNA LECTURA POR PEDIDO PARA TODA LA MÁQUINA (T-600). La oficina lee el pedido de cada fila del tablero, y
+// `office.js --owner-waits` (el vigilante de la coordinadora, cada 2 minutos) hasta 20 más: cada uno es un proceso
+// aparte, y sin esto cada uno sale a la red, más rápido de lo que da el cupo de consultas de la cuenta. La respuesta
+// de cada pedido queda en `<estado>/office/pr-reads.json`, por su plataforma, organización, proyecto y repo: la de un
+// pedido abierto o cerrado sirve PR_READ_TTL_MS (uno cerrado se puede reabrir), y la de uno que entró, una semana (ya no
+// cambia). Un error no se guarda: el próximo pregunta de nuevo. Lo de más de una semana se borra al escribir.
+// `cacheFile: null` lee sin guardar (las pruebas que no lo piden).
+const PR_READ_TTL_MS = 5 * 60 * 1000;
+const PR_READ_KEEP_MS = 7 * 24 * 3600 * 1000;
+const prReadsFile = (home = os.homedir()) => path.join(stateDir(home), 'office', 'pr-reads.json');
+async function readPrs(queries, opts = {}) {
+  const file = opts.cacheFile === undefined ? prReadsFile() : opts.cacheFile;
+  const read = (qs) => queryAll(qs, { ...opts, run: opts.run || runRead });
+  if (!file) return read(queries);
+  const now = (opts.clock || Date.now)();
+  let cache = {};
+  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); if (c && typeof c === 'object' && !Array.isArray(c)) cache = c; } catch { /* sin guardar todavía */ }
+  // con la identidad entera: dos repos `portal` de plataformas distintas con el mismo número son pedidos distintos
+  const keyOf = (q) => { const i = q.identity && typeof q.identity === 'object' ? q.identity : {}; return `${[i.platform, i.org, i.project, i.repo || q.repo].filter(Boolean).join('/')}#${q.numero}`; };
+  const entro = (e) => e.answer.pr.state === 'merged';
+  const edad = (e) => now - e.at;
+  const sirve = (e) => Boolean(e && e.answer && e.answer.pr && Number.isFinite(e.at) && edad(e) >= 0 && edad(e) <= PR_READ_KEEP_MS && (entro(e) || edad(e) < PR_READ_TTL_MS));
+  const missing = queries.filter((q) => !sirve(cache[keyOf(q)]));
+  const answers = missing.length ? await read(missing) : [];
+  const fresh = new Map();
+  missing.forEach((q, i) => { fresh.set(q, answers[i]); if (answers[i] && answers[i].pr) cache[keyOf(q)] = { at: now, answer: answers[i] }; });
+  if (missing.length) {
+    // lo que esta llamada devuelve de lo guardado ya está en `sirve`: dentro de la semana, la poda no lo toca
+    for (const [k, e] of Object.entries(cache)) if (!e || !Number.isFinite(e.at) || now - e.at > PR_READ_KEEP_MS) delete cache[k];
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(cache));
+      fs.renameSync(tmp, file);
+    } catch { /* sin guardar, la próxima lectura pregunta */ }
+  }
+  return queries.map((q) => (fresh.has(q) ? fresh.get(q) : cache[keyOf(q)].answer));
+}
 
 // La rama de una carpeta, o '' (sin repo, sin rama, o que no existe). Un repo roto o un HEAD que no se lee van a
 // `unreadable` (una vez cada uno), no se callan.
@@ -1933,4 +1970,4 @@ if (require.main === module) {
 // el nombre de una sesión como lo deja `sessionsBySid`: quien lo compara con uno guardado lo recorta igual
 const listedName = (s) => cut(s, NAME_MAX);
 
-module.exports = { renderWaits, waitsOf, touchedField, SAVE_WAIT, SAVE_ASK, SAVE_WAITS, SAVE_OK, listedName, buildWip, wipNow, renderRetired, retiredNow, renderFreeSlots, freeSlotsNow, createMemory, reviseHalfway, git, stepMedians, enteredMain, OVERDUE_HOUR, stagesOf, jsonOf, sessionsBySid, storyEntering, median, queryAll, readPrs, parseRemote, offQueueOf, identityOf, remoteOfFolder, endOf, hourForStep, hourVerdict, realState, replacedByNewer, storyPausedUntil, unsavedChanges, codexNames, sessionTitle, NAME_MAX, PER_QUERY_MS, ALL_QUERIES_MS, SAFE_SID, LOOSE_STALE_MS };
+module.exports = { PR_READ_TTL_MS, renderWaits, waitsOf, touchedField, SAVE_WAIT, SAVE_ASK, SAVE_WAITS, SAVE_OK, listedName, buildWip, wipNow, renderRetired, retiredNow, renderFreeSlots, freeSlotsNow, createMemory, reviseHalfway, git, stepMedians, enteredMain, OVERDUE_HOUR, stagesOf, jsonOf, sessionsBySid, storyEntering, median, queryAll, readPrs, parseRemote, offQueueOf, identityOf, remoteOfFolder, endOf, hourForStep, hourVerdict, realState, replacedByNewer, storyPausedUntil, unsavedChanges, codexNames, sessionTitle, NAME_MAX, PER_QUERY_MS, ALL_QUERIES_MS, SAFE_SID, LOOSE_STALE_MS };

@@ -13,11 +13,13 @@
  *
  * La marca vive en la carpeta de estado del arnés (`owner-away.json`): es de la máquina, no de una sesión.
  *
- * La ausencia no viaja entre máquinas ni se declara en el texto de un encargo: cada máquina la mide sola (`status`). Ausente
+ * La ausencia no se declara en el texto de un encargo: cada máquina la mide (`status`). Ausente
  * es la marca puesta, o ningún mensaje tipeado por la persona en esta máquina en los últimos minutos de la política
  * (`plan_review.owner_away_minutes`). La hora del último mensaje la anota el gancho de cada mensaje
  * (coordination.js `recordOwnerReply`, `noteTyped`) en `owner-typed.json`. Sin ese registro no hay silencio que medir y
- * el dueño cuenta como presente, igual que con una marca ilegible. Desde la consola de un agente:
+ * el dueño cuenta como presente, igual que con una marca ilegible. Callado en esta máquina, cuenta como presente si
+ * escribió o contestó un cuadro en otra máquina suya dentro de esos minutos: esa hora la trae el sitio (owner-presence.js)
+ * y sólo apaga el «ausente», nunca firma. Desde la consola de un agente:
  * `node owner-away.js status [--json]` — una línea «ausente: …» o «presente: …».
  */
 const fs = require('fs');
@@ -74,6 +76,8 @@ function set(o = {}) {
   fs.writeFileSync(tmp, `${JSON.stringify(mark, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(tmp, archivo(estado));
   anotar(estado, { accion: 'set', quien: mark.quien, frase: mark.frase }, ahora);
+  // las otras máquinas del dueño se enteran de que se fue: el «me voy» que la puso ya viajó como presencia
+  try { require('./owner-presence.js').avisar({ estado, ahora, forzar: true }); } catch (_) { /* la otra máquina mide sola */ }
   return { codigo: 0, mark };
 }
 
@@ -137,14 +141,23 @@ function get(o = {}) {
   return r.problem ? { mark: null, problem: `la marca ya no vale (${motivo}) y no la pude borrar: ${r.problem}` } : { mark: null };
 }
 
-/** Anota la hora de un mensaje tipeado por la persona en la sesión `sesion`. Lo llama el gancho de cada mensaje. */
+/**
+ * Anota la hora de un mensaje tipeado por la persona en la sesión `sesion`, o de un cuadro que contestó. Lo llaman el
+ * gancho de cada mensaje (con `prompt` y `transcript`) y el del cuadro (sin `prompt`). Del mensaje se guarda la huella de
+ * su texto (nunca el texto) y su conversación: la hora viaja a las otras máquinas sólo si la conversación confirma que lo
+ * tipeó la persona (owner-presence.js).
+ */
 function noteTyped(o = {}) {
   const estado = estadoDe(o);
   const ahora = o.ahora == null ? Date.now() : o.ahora;
   fs.mkdirSync(estado, { recursive: true });
   const tmp = `${path.join(estado, TYPED_FILE)}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ at: new Date(ahora).toISOString(), sesion: String(o.sesion || '').slice(0, 80) })}\n`, { mode: 0o600 });
+  const mensaje = o.prompt === undefined ? { origen: 'cuadro' }
+    : { origen: 'mensaje', huella: require('crypto').createHash('sha256').update(String(o.prompt).trim()).digest('hex'), ...(o.transcript ? { transcript: String(o.transcript) } : {}) };
+  fs.writeFileSync(tmp, `${JSON.stringify({ at: new Date(ahora).toISOString(), sesion: String(o.sesion || '').slice(0, 80), ...mensaje })}\n`, { mode: 0o600 });
   fs.renameSync(tmp, path.join(estado, TYPED_FILE));
+  // la hora viaja al sitio, de fondo, para las otras máquinas del dueño; sin clave aprobada no sale nada
+  try { require('./owner-presence.js').avisar({ estado, ahora }); } catch (_) { /* sin aviso: la otra máquina mide sola */ }
 }
 
 // `{ at }` (ms, null sin registro) o `{ at: null, problem }`: un registro ilegible no es silencio
@@ -183,6 +196,9 @@ function ultimaFirmaDelDueno(estado) {
 function status(o = {}) {
   const estado = estadoDe(o);
   const ahora = o.ahora == null ? Date.now() : o.ahora;
+  // quien mide con `refrescar` (owner-next y la consola) manda también lo propio, de fondo: una firma por la ventana o la
+  // terminal no pasa por el gancho de los mensajes, y sin esto no viajaría
+  if (o.refrescar) { try { (o.avisar || require('./owner-presence.js').avisar)({ estado, ahora }); } catch (_) { /* la otra máquina mide sola */ } }
   const P = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'review-policy.js'));
   const minutes = Number.isFinite(o.minutes) ? o.minutes : P.DEFAULTS.plan_review.owner_away_minutes;
   const problemas = [];
@@ -199,7 +215,27 @@ function status(o = {}) {
   // una firma suya más nueva que el último mensaje también es presencia: contestó un cuadro sin tipear
   const f = ultimaFirmaDelDueno(estado);
   const firmo = f !== null && f > t.at;
-  return out(P.ownerAway({ mark: null, lastTypedAt: firmo ? f : t.at, seenAs: firmo ? 'firmó' : 'escribió', now: ahora, minutes }));
+  const ultima = firmo ? f : t.at;
+  const local = P.ownerAway({ mark: null, lastTypedAt: ultima, seenAs: firmo ? 'firmó' : 'escribió', now: ahora, minutes });
+  if (!local.away || o.otras === false) return out(local);
+  return out(enOtraMaquina({ estado, ahora, minutes, desde: ultima, refrescar: o.refrescar }) || local);
+}
+
+/**
+ * El dueño callado en esta máquina que escribió o contestó un cuadro en otra suya: `{ away: false, reason,
+ * otraMaquina }`, o null. La hora de la otra la trae el sitio (owner-presence.js); con `refrescar`, se le pregunta antes de
+ * contestar (una función, o true para owner-presence.js `refrescar`). Sólo apaga el «ausente» por silencio: la marca
+ * sigue mandando, y nada de esto firma.
+ */
+function enOtraMaquina({ estado, ahora, minutes, desde, refrescar }) {
+  let OP;
+  try { OP = require('./owner-presence.js'); } catch (_) { return null; }
+  if (refrescar) { try { (typeof refrescar === 'function' ? refrescar : () => OP.refrescar({ estado }))(); } catch (_) { /* con lo último leído */ } }
+  const otra = OP.otraMaquina({ estado, desde });
+  if (!otra) return null;
+  const hace = Math.max(0, Math.floor((ahora - otra.at) / 60000));
+  if (hace >= minutes) return null;
+  return { away: false, reason: `escribió o contestó un cuadro hace ${hace} minutos en otra máquina suya (${otra.maquina})`, otraMaquina: otra.maquina };
 }
 
 // los minutos de la política de la organización; sin poder leerla, los de fábrica
@@ -210,7 +246,7 @@ function minutosDeLaPolitica() {
   } catch (_) { return undefined; }
 }
 
-module.exports = { ARCHIVO, TYPED_FILE, VENCE_MS, VIAS_DEL_DUENO, set, clear, get, noteTyped, status, minutosDeLaPolitica };
+module.exports = { ARCHIVO, TYPED_FILE, VENCE_MS, VIAS_DEL_DUENO, set, clear, get, noteTyped, status, minutosDeLaPolitica, ultimaFirmaDelDueno };
 
 if (require.main === module) {
   const [accion, ...resto] = process.argv.slice(2);
@@ -219,7 +255,7 @@ if (require.main === module) {
     process.exit(2);
   }
   const home = process.env.HOME || process.env.USERPROFILE || require('os').homedir();
-  const r = status({ home, minutes: minutosDeLaPolitica() });
+  const r = status({ home, minutes: minutosDeLaPolitica(), refrescar: true });
   if (resto.includes('--json')) process.stdout.write(`${JSON.stringify(r)}\n`);
   else process.stdout.write(`${r.away ? 'ausente' : 'presente'}: ${r.reason}${r.problem ? ` (${r.problem})` : ''}\n`);
   process.exit(0);

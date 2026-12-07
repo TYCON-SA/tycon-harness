@@ -103,12 +103,16 @@ test('T1 Fuera_ElEmpujePregunta @censo-rec-1', (t) => {
 // recibe cuadros que no son de un empuje.
 test('T2 Fuera_LoDemasPasa @censo-rec-1', (t) => {
   const L = lab(t);
-  for (const cmd of ['git commit -m "agregar el combo de provincias"', 'git push --dry-run origin main', `git push -n origin ${RAMA}`,
+  for (const cmd of ['git push --dry-run origin main', `git push -n origin ${RAMA}`,
     'gh pr create --fill', 'git status', 'echo git push', 'grep -rn push src', 'git stash push -m etiqueta -- app.js']) {
     assert.strictEqual(decide(L, cmd), null, `«${cmd}» pasa afuera`);
   }
+  // el commit local no pregunta: su regla va en sombra (la mide git-history-rules.test.js)
+  const commit = decide(L, 'git commit -m "agregar el combo de provincias"');
+  assert.ok(!commit || (!commit.pregunta && !commit.texto), JSON.stringify(commit));
   const r = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default');
-  assert.doesNotMatch(r.stdout, VENTANA, 'el commit local no abre la ventana');
+  // sin la sombra del perfil del equipo, el commit pregunta por su propia regla (commit-fuera), nunca como un empuje
+  assert.doesNotMatch(r.stdout, PREGUNTA, 'el commit local no pregunta como un empuje');
 });
 
 // T3 Dentro_LaRamaDeTrabajoNoPregunta @censo-rec-1

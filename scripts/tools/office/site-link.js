@@ -203,7 +203,8 @@ function signBoardRequest(sdir, site, body, now = Date.now()) {
 
 /**
  * Manda el pedido del tablero a `<sitio>/live/board`, sin seguir redirecciones. Nunca rechaza: devuelve
- * `{ status, cuerpo, retryAfter, delTablero }` (`delTablero`: la respuesta trae el encabezado del sitio; `cuerpo` es el
+ * `{ status, cuerpo, retryAfter, delTablero, alCandado, otroOrigen }` (`delTablero`: la respuesta trae el encabezado del
+ * sitio; `alCandado`: redirige al inicio de sesión de la plataforma; `otroOrigen`: redirige a otro dominio; `cuerpo` es el
  * JSON leído, o null) o `{ error }`.
  */
 function boardRequest(site, body, headers, timeoutMs = 5000) {
@@ -224,7 +225,19 @@ function boardRequest(site, body, headers, timeoutMs = 5000) {
         let cuerpo = null;
         try { cuerpo = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { cuerpo = null; }
         const ra = Number(res.headers['retry-after']);
-        end({ status: res.statusCode, cuerpo, retryAfter: Number.isFinite(ra) ? ra : null, delTablero: res.headers[SITE_HEADER] === '1' });
+        // `alCandado`: una redirección al inicio de sesión de la plataforma en el mismo host (`/.auth/…`), como la reconoce
+        // la prueba sin sesión del sitio: el candado delante del sitio, no un sitio viejo
+        // `otroOrigen`: una redirección a otro dominio, que puede ser un sitio viejo o el candado de otro (un túnel)
+        let alCandado = false;
+        let otroOrigen = false;
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          try {
+            const d = new URL(res.headers.location, u);
+            alCandado = d.origin === u.origin && d.pathname.startsWith('/.auth/');
+            otroOrigen = d.origin !== u.origin;
+          } catch { alCandado = false; }
+        }
+        end({ status: res.statusCode, cuerpo, retryAfter: Number.isFinite(ra) ? ra : null, delTablero: res.headers[SITE_HEADER] === '1', alCandado, otroOrigen });
       });
       res.on('error', (error) => end({ error }));
     });

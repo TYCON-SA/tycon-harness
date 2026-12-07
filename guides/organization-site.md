@@ -642,7 +642,9 @@ candado de la plataforma de un sitio ya instalado no se entera solo. En Azure, s
 `--excluded-paths` de la receta, que ya las nombra; en la receta local con túnel, se las deja libres en el candado del
 túnel. Lo comprueba la prueba sin sesión: `node scripts/site/check-deploy.js --url https://<dirección del sitio>`, que
 avisa «falta el paso de una vez» si el candado las tapa. Con el tablero compartido se suma `/live/board`: un sitio
-instalado antes corre esa orden otra vez.
+instalado antes corre esa orden otra vez. Si las dos rutas de la máquina llegan y sólo `/live/board` queda tapada, la
+prueba avisa «el tablero no llega al sitio», y cada `board.js` de una máquina aprobada lo dice también al caer a su
+tablero local.
 
 **Al reiniciar o actualizar el sitio.** Cuando la plataforma avisa que apaga la instancia vieja, el sitio cierra cada
 conexión de máquina pidiéndole que reconecte (el código 1012), y la máquina vuelve enseguida. Si una máquina reconecta
