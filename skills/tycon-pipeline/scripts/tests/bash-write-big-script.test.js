@@ -427,3 +427,21 @@ test('T-608 BigScript_BetweenOldAndNewCap_ReadWhole', () => {
   const r2 = correr(toca.dir, toca.estado);
   assert.ok(r2 && r2.block, 'escribir la historia sigue frenando');
 });
+
+// T-608 BigScript_BenchCasesStayOverTheCap
+// 🔴 Falla con: subir el tope sin agrandar los guiones de los casos del banco que prueban la regla gruesa. El banco arma
+//    sus guiones con un tamaño fijo y lo comprueba con `test … -gt N`; si N queda por debajo del tope, el freno lee el
+//    guion entero y el caso deja de probar lo que dice, aunque siga verde.
+test('T-608 BigScript_BenchCasesStayOverTheCap', () => {
+  const W = require(path.join(__dirname, '..', 'lib', 'bash-gate-words.js'));
+  const casos = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'controls-bench', 'cases', 'hooks');
+  let vistos = 0;
+  for (const nombre of ['70-guion-grande.json', '71-guion-grande-gemelo.json', '77-freno-corchete-y-escaneo.json']) {
+    const texto = fs.readFileSync(path.join(casos, nombre), 'utf8');
+    for (const m of texto.matchAll(/-gt (\d+)/g)) {
+      vistos++;
+      assert.ok(Number(m[1]) >= W.GUION_TOPE, `${nombre}: un guion del banco de ${m[1]} bytes no pasa el tope de ${W.GUION_TOPE}; agrandalo`);
+    }
+  }
+  assert.ok(vistos >= 9, `los casos del banco comprueban el tamaño de sus guiones (vi ${vistos})`);
+});
