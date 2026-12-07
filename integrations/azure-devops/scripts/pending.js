@@ -22,6 +22,7 @@ const path = require('path');
 
 const ETIQUETA = 'pendiente/';
 const SEP = ' · ';
+const TITULO_MAX = 255;
 const TIPO = 'Task';
 const LOTE = 200;
 const CERRADAS = ['Completed', 'Removed'];
@@ -113,11 +114,16 @@ function abiertos(ctx, l, tipos) {
 /** Los argumentos de az para crear el pendiente, y los archivos que hay que borrar después. */
 function pedidoDeCrear(l, args) {
   const pares = [['System.Tags', `${ETIQUETA}${args.kind}`]];
-  const descripcion = [args.detail, args.story ? `Historia: ${args.story}` : null].filter(Boolean).join('\n\n');
+  // Azure DevOps no acepta un título de más de 255 caracteres: se recorta el texto (nunca la clave) y va entero en la
+  // descripción
+  const entero = `${args.key}${SEP}${args.title}`;
+  const recortado = [...entero].length > TITULO_MAX;
+  const titulo = recortado ? `${[...entero].slice(0, TITULO_MAX - 1).join('')}…` : entero;
+  const descripcion = [recortado ? args.title : null, args.detail, args.story ? `Historia: ${args.story}` : null].filter((x) => x && String(x).trim()).join('\n\n');
   if (descripcion) pares.push(['System.Description', descripcion]);
   const campos = W().camposConArchivos(pares, ['System.Description']);
   const v = W().valor;
-  return { args: ['boards', 'work-item', 'create', '--organization', l.org, '--project', v(l.project), '--type', v(l.type), '--title', v(`${args.key}${SEP}${args.title}`),
+  return { args: ['boards', 'work-item', 'create', '--organization', l.org, '--project', v(l.project), '--type', v(l.type), '--title', v(titulo),
     '--fields', ...campos.salida, '--output', 'json'], limpiar: campos.limpiar };
 }
 

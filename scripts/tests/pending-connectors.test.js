@@ -19,6 +19,7 @@
  * T9 Ado_LecturaCortada_NoMedido_NoCrea       T10 Ado_NoEsPendiente_NoSeCierra
  * T11 Ado_SinLugar_YOrganizacion              T12 Ado_Windows_TituloPorArchivo
  * T13 Ado_ProyectoConOtrasMayusculas_YEtiquetaEntera
+ * T14 TituloLargo_SeRecortaSinTocarLaClave
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -288,4 +289,35 @@ test('T13 Ado_ProyectoConOtrasMayusculas_YEtiquetaEntera', async () => {
     assert.match(t, /CONTAINS 'pendiente\/deuda'/);
     assert.doesNotMatch(t, /CONTAINS 'pendiente\/'/);
   }
+});
+
+// T14 TituloLargo_SeRecortaSinTocarLaClave
+// La puerta acepta títulos más largos que los que admiten GitHub (256 caracteres) y Azure DevOps (255): el título se
+// recorta con «…», nunca la clave, y va entero en la descripción, como en GitLab.
+// 🔴 Falla con: mandar el título entero (la plataforma lo rechaza y el pendiente no se crea nunca).
+test('T14 TituloLargo_SeRecortaSinTocarLaClave', async () => {
+  // lo más largo que acepta la puerta (300) pasa del tope de las dos plataformas con la clave adelante
+  const largo = `Un título larguísimo ${'con tildes áé y más palabras '.repeat(14)}`.slice(0, 290).trim();
+  assert.ok(largo.length > 260 && largo.length <= 300);
+  const gh = mundo({ pending: 'github', place: { repo: REPO } });
+  const c = await gh.run('pending.create', { ...DEUDA, title: largo });
+  assert.strictEqual(c.ok, true, JSON.stringify(c));
+  const issue = gh.leerGh().issues[REPO][0];
+  assert.ok([...issue.title].length <= 256, `${[...issue.title].length}`);
+  assert.ok(issue.title.startsWith('DEF-12 · ') && issue.title.endsWith('…'), issue.title);
+  assert.ok(issue.body.includes(largo), 'el título entero en la descripción');
+  assert.deepStrictEqual((await gh.run('pending.list', {})).value.map((p) => p.key), ['DEF-12'], 'la clave sigue leyéndose');
+  assert.deepStrictEqual((await gh.run('pending.create', { ...DEUDA, title: largo })).value, { id: c.value.id, created: false });
+  const ado = mundo({ pending: 'azure-devops', place: ADO, azEstados: ESTADOS_AGILE });
+  const a = await ado.run('pending.create', { ...DEUDA, title: largo });
+  assert.strictEqual(a.ok, true, JSON.stringify(a));
+  const w = creado(ado, a.value.id);
+  assert.ok([...w.titulo].length <= 255, `${[...w.titulo].length}`);
+  assert.ok(w.titulo.startsWith('DEF-12 · ') && w.titulo.endsWith('…'), w.titulo);
+  const crear = llamadasAz(ado).find(([x]) => x === 'crear')[1];
+  assert.ok(Object.values(crear.archivos).join('\n').includes(largo), 'el título entero en la descripción');
+  // uno que entra no cambia
+  const corto = mundo({ pending: 'github', place: { repo: REPO } });
+  await corto.run('pending.create', DEUDA);
+  assert.strictEqual(corto.leerGh().issues[REPO][0].title, 'DEF-12 · El lector de fotos no avisa si el archivo está roto');
 });

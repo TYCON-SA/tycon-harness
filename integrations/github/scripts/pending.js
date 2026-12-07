@@ -12,6 +12,7 @@ const { gh, no, esRepoGithub } = require('./gh-api.js');
 
 const ETIQUETA = 'pendiente/';
 const SEP = ' · ';
+const TITULO_MAX = 256;
 // GitHub no pagina más allá de esto en la API de issues; más páginas no se leen y la lista no es entera
 const PAGINAS_MAX = 100;
 
@@ -63,9 +64,13 @@ function create(args, ctx) {
   if (hay.problem) return hay.problem;
   const igual = hay.value.find((p) => p.key === args.key);
   if (igual) return { ok: true, value: { id: igual.id, created: false } };
-  const body = [args.detail, args.story ? `Historia: ${args.story}` : null].filter(Boolean).join('\n\n');
+  // GitHub no acepta un título de más de 256 caracteres: se recorta el texto (nunca la clave) y va entero en la descripción
+  const entero = `${args.key}${SEP}${args.title}`;
+  const recortado = [...entero].length > TITULO_MAX;
+  const title = recortado ? `${[...entero].slice(0, TITULO_MAX - 1).join('')}…` : entero;
+  const body = [recortado ? args.title : null, args.detail, args.story ? `Historia: ${args.story}` : null].filter((x) => x && String(x).trim()).join('\n\n');
   const etiqueta = `${ETIQUETA}${args.kind}`;
-  const r = gh(ctx, 'POST', `repos/${d.repo}/issues`, { title: `${args.key}${SEP}${args.title}`, body, labels: [etiqueta] });
+  const r = gh(ctx, 'POST', `repos/${d.repo}/issues`, { title, body, labels: [etiqueta] });
   if (r.problem) return r.problem;
   const n = r.value && r.value.number;
   if (!Number.isInteger(n)) return no('no_medido', 'gh creó algo, pero la respuesta no trae el número');
