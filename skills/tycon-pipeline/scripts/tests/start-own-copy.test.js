@@ -342,7 +342,7 @@ test('SC10 Start_InSharedCopy_OpensOwnCopyOrPausesWithTheStep @T-606', () => {
   assert.match(p.detail, /coordination\.js open --name \S+ --repo /, 'la sesión que abre la coordinadora');
   assert.strictEqual(miMarcador(L2.home), null, 'sin marcador');
   assert.deepStrictEqual(foto(L2, h), antesH, 'la copia compartida no cambia');
-  const paso = /«(git -C "[^"]+" worktree add -b \S+ "([^"]+)" \S+)»/.exec(p.detail);
+  const paso = /«(git -C "[^"]+" worktree add --no-track -b \S+ "([^"]+)" \S+)»/.exec(p.detail);
   assert.ok(paso, p.detail);
   const args = paso[1].match(/"[^"]*"|\S+/g).map((x) => x.replace(/^"|"$/g, ''));
   execFileSync(args[0], args.slice(1), { env: entorno(L2.home), stdio: 'ignore' });
