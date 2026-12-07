@@ -55,6 +55,41 @@ function frenarSinTurno(marker, n) {
   process.exit(1);
 }
 
+/**
+ * Los archivos sin seguir (ni ignorados) que entran en la foto de «Preparar el pull request» y ya estaban antes de
+ * arrancar la ejecución (su última escritura es anterior a `startedAt`, la misma regla que undeclared-changes.js), como
+ * el motivo del freno, o null si no hay ninguno. Lo que la ejecución escribió sin seguir (su evidencia, lo nuevo que se
+ * va a commitear) lo mira el control de lo no declarado; esto es lo que nadie de la ejecución puso ahí, como el tablero
+ * de otra herramienta, que nunca llega al remoto. Lo que no se puede mirar también frena. Sin arranque legible no mide.
+ */
+function sinSeguirEnLaFoto(huellas, startedAt) {
+  const desde = Date.parse(startedAt || '');
+  if (!Number.isFinite(desde)) return null;
+  const git = (repo, args) => require('child_process').spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const partes = [];
+  for (const h of huellas || []) {
+    // un repo sin commits (el que inicia la ejecución) tiene todo sin seguir: no hay remoto que lo deje afuera
+    if (!h || !h.repo || !h.arbol || !h.cabeza) continue;
+    const sin = git(h.repo, ['ls-files', '-z', '--others', '--exclude-standard']);
+    const lt = sin.status === 0 ? git(h.repo, ['ls-tree', '-r', '-z', '--name-only', h.arbol]) : sin;
+    if (sin.status !== 0 || lt.status !== 0) return `no pude mirar los archivos sin seguir de ${h.repo} (${String(lt.stderr || '').trim() || 'git falló'})`;
+    const enLaFoto = new Set(lt.stdout.split('\0').filter(Boolean));
+    const previo = (f) => { try { return fs.statSync(path.join(h.repo, f)).mtimeMs < desde; } catch (_) { return false; } };
+    // el .gitignore que escribe el propio arranque (sus líneas de .advisors): la misma regla que undeclared-changes.js
+    const delArranque = (f) => path.posix.basename(f) === '.gitignore'
+      && require('./undeclared-changes.js').gitignoreDelArranque(path.join(h.repo, path.posix.dirname(f)), 'HEAD');
+    const rutas = sin.stdout.split('\0').filter((f) => f && enLaFoto.has(f) && previo(f) && !delArranque(f));
+    if (!rutas.length) continue;
+    // la ruta del exclude de esta copia: en un worktree, `.git` es un archivo y el exclude vive en el repo principal
+    const ex = git(h.repo, ['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude']);
+    const exclude = ex.status === 0 && ex.stdout.trim() ? ex.stdout.trim() : '.git/info/exclude';
+    partes.push(`${h.repo}: ${rutas.slice(0, 5).join(', ')}${rutas.length > 5 ? ` y ${rutas.length - 5} más` : ''} (para ignorarlos: ${exclude})`);
+  }
+  if (!partes.length) return null;
+  return `hay archivos sin seguir de antes de arrancar que entrarían en la foto del pull request (${partes.join(' · ')}).`
+    + ` Decidí cada uno: si va en el pedido, \`git add <archivo>\`; si no va, agregalo al exclude de la copia (la ruta va arriba) o al .gitignore, o sacalo de la copia. Después volvé a cerrar «Preparar el pull request».`;
+}
+
 function cmdCompleteStep(nRaw, flags) {
   const marker = readMarker();
   if (!marker) {
@@ -1247,6 +1282,12 @@ function cmdCompleteStep(nRaw, flags) {
       foto = repos.length ? so.fotoDelPedido({ repos, story: resolveStoryPath(marker.storyPath, marker) || null }) : { codigo: 2, motivo: 'no pude ubicar los repos de la corrida para la foto del pull request (ninguno)' };
     } catch (e) {
       foto = { codigo: 2, motivo: `no pude ubicar los repos de la corrida para la foto del pull request (${e.message})` };
+    }
+    // un archivo sin seguir que entraría en la foto: el remoto no lo va a tener nunca si nadie lo commitea, y el freno de
+    // guardar lo descubre recién al abrir el pedido. La sesión lo decide ahora (T-605)
+    if (!foto.codigo) {
+      const sueltos = sinSeguirEnLaFoto(foto.huellas, marker.startedAt);
+      if (sueltos) foto = { codigo: 2, motivo: sueltos };
     }
     if (foto.codigo) {
       // lo único que queda escrito es que ya no hay foto: el resto del cierre no pasó. Sin foto el pull request no sale,

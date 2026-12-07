@@ -25,6 +25,12 @@ El comando frena en código lo siguiente (no hace falta repetir la verificación
   «y N más»>. Corré los revisores sobre lo cambiado (`pipeline.js next` dice cómo) y volvé a cerrar». Si los revisores
   vuelven a cerrar después de este paso, `next` lo pide otra vez («lo preparado ya no es lo revisado»), y cerrarlo de
   nuevo retoma la foto del código. Recién entonces `next` dice que se cierre la ejecución.
+- **Archivos sin seguir de antes de arrancar** (T-605): un archivo sin seguir y no ignorado que ya estaba antes de
+  arrancar la ejecución (un tablero de otra herramienta, una nota suelta) entraría en la foto, y el remoto no lo tendría
+  nunca: el pedido se trabaría al final. Sale 2 y los nombra. Decidí cada uno: si va en el pedido, `git add <archivo>`;
+  si no va, el exclude de la copia (el mensaje da su ruta: en un worktree no es `.git/info/exclude`) o el
+  `.gitignore`, o sacarlo de la copia. Un repo sin commits no se mira. Lo sin seguir que escribió la ejecución lo
+  mira el control de lo no declarado, y el `.gitignore` del propio arranque no cuenta.
 - **Lo que se guarda no es lo revisado** (`reviewed-tree-mismatch`, después del anterior; no se abre con
   `--out-of-order`): sella cada repo de la última vuelta de revisores (nunca el del pase) y lo compara con el sello de
   esa vuelta. Cualquier archivo distinto frena, también una prueba o un texto, salvo el papeleo: el que no cuenta para
