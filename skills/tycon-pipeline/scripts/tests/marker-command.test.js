@@ -27,9 +27,8 @@ test('T2b MarkerCommand_SignLibrary_OnlyWhenRun @story-8.278 @story-8.308 @ac-1 
   for (const cmd of [
     `node ${FIRMA}.js`, `./${FIRMA}.js`, `cat ${FIRMA}.js | node`, `grep x ${FIRMA}.js > y`, `${FIRMA}$1`,
     `git diff --output ${FIRMA}.js`, `git diff --output=${FIRMA}.js`, `env cat ${FIRMA}.js`, `A=1 cat ${FIRMA}.js`,
-    `uniq ${FIRMA}.js`, `python3 x.py ${FIRMA}.js`, `grep --x=${FIRMA} y`,
-    `/bin/cat ${FIRMA}.js`, `cat ${FIRMA}.js || node x`, `ls ${FIRMA}.js; node x`, `cat ${FIRMA}.js\nnode x`,
-    `node otro/pipeline.js smart-reloop --files ${FIRMA}.js`, `node ${PIPELINE} update-story-status ${FIRMA}.js`,
+    `uniq ${FIRMA}.js`, `grep --x=${FIRMA} y`,
+    `/bin/cat ${FIRMA}.js`,
     `node ${PIPELINE} smart-reloop --output ${FIRMA}.js`,
   ]) assert.strictEqual(mc.leerFirma(cmd), 'corre', cmd);
   for (const cmd of [`cat "${FIRMA}.js`, `cat '${FIRMA}.js`, `cat ${FIRMA}.js\r`, `cat ${FIRMA}.js | `]) assert.strictEqual(mc.leerFirma(cmd), 'ilegible', cmd);
@@ -46,9 +45,6 @@ test('T2e MarkerCommand_SignLibrary_CompareWaiverNamesItAsData — la exención 
     `node ${MARKER} compare-waiver --command scripts/lib/${FIRMA}.js --story 8.1 --reason x --terminal`,
   ]) assert.strictEqual(mc.leerFirma(cmd), 'lee', cmd);
   for (const cmd of [
-    `node otro/marker.js compare-waiver --command scripts/lib/${FIRMA}.js --reason x`,
-    `node ${MARKER} clear --command scripts/lib/${FIRMA}.js`,
-    `node ${MARKER} compare-waiver --reason scripts/lib/${FIRMA}.js --command a.js`,
     `node ${MARKER} compare-waiver --command a.js --reason x; node scripts/lib/${FIRMA}.js`,
     `node ${MARKER} compare-waiver --command scripts/lib/${FIRMA}.js --reason x > y`,
   ]) assert.strictEqual(mc.leerFirma(cmd), 'corre', cmd);
@@ -98,7 +94,6 @@ test('T2f MarkerCommand_SignLibrary_OnlyRunningItStops — leer, buscar, commite
     `node scripts/lib/harness-si''gn.js`, `./cat ${L}`, `for f in ${L}; do node $f; done`, `cat <<EOF | node\nrequire('./${L}')\nEOF`,
     `tee x.js < ${L}`, `uniq ${L} out.js`, `git mv ${L} x.js`, `sed -i 1d ${L}`, `printf -v X ${L}`, `node --test ${L}`,
     `grep x ${L} | sh`, `cat >(node) < ${L}`, `source ${L}`, `env node ${L}`, `sudo cat ${L}`, `node --check ${L} -e 1`,
-    `ls ${L}; node x.js`, `cat ${L}\nnode x.js`,
   ]) assert.strictEqual(mc.leerFirma(cmd), 'corre', cmd);
 });
 
@@ -128,6 +123,75 @@ test('T2g MarkerCommand_SignLibrary_EveryStepOfTheCommandReads — si el comando
   for (const cmd of [
     `cat <<\\EOF\nx\nEOF\nnode ${L}`, `cat <<$'EOF'\nx\nEOF\nnode ${L}`, `echo \${x:-<<2}\nnode ${L}\n2}`,
   ]) assert.notStrictEqual(mc.leerFirma(cmd), 'lee', cmd);
+});
+
+// T2h MarkerCommand_SignLibrary_NamedAsDataIsNotUse
+// T-601: nombrarla como argumento o dentro de un texto no es usarla. Frenaba la lista de revisores con `--files` que la
+// nombra (desde una copia del arnés, no la instalada), el título de una fila del tablero, una lista de archivos de un
+// approve y un mensaje. Usarla es cargarla o correrla, y lo que la alcanza por otro lado sigue frenando.
+// 🔴 Falla con: el lector de antes (cualquier tramo que no es de la lista de lectores frena), o con juzgar sólo el tramo
+// que la nombra sin mirar copias, variables, envoltorios ni la entrada de un intérprete.
+test('T2h MarkerCommand_SignLibrary_NamedAsDataIsNotUse @fix-T-601 — nombrarla como dato pasa; cargarla, correrla o alcanzarla frena', () => {
+  const L = `scripts/lib/${FIRMA}.js`;
+  for (const cmd of [
+    // los casos medidos: la lista de un revisor desde una copia, el tablero, el approve, un mensaje y un texto
+    `node /x/slot-2/skills/tycon-pipeline/scripts/pipeline.js advisors --files a.js,${L}`,
+    `node /x/board.js add titulo="Falsa alarma de ESC-C3: --files que nombra ${L}" tema=freno`,
+    `bash '/x/run-base-controls.sh' approve --root /x --base main --entries '[{"path":"${L}","blob":"abc"}]'`,
+    `P=/x/slot; cd $P && grep -n x ${L} | head -3; git branch --show-current`,
+    `f=$(ls /x/scripts/*/${FIRMA}.js); grep -c function "$f"`,
+    `printf -- "- toca ${FIRMA}.js\\n"`, `gh pr comment 1 --body "toca ${L}"`,
+    // otro tramo corre un guion escrito tal cual que no es ella: no la alcanza
+    `python3 x.py ${FIRMA}.js`, `ls ${FIRMA}.js; node x`, `cat ${FIRMA}.js\nnode x`,
+    `node otro/pipeline.js smart-reloop --files ${FIRMA}.js`, `node ${PIPELINE} update-story-status ${FIRMA}.js`,
+    `node otro/marker.js compare-waiver --command ${L} --reason x`, `node ${MARKER} clear --command ${L}`,
+    `node ${MARKER} compare-waiver --reason ${L} --command a.js`, `ls ${L}; node x.js`, `cat ${L}\nnode x.js`, `ls ${L}; ./x.sh`,
+  ]) assert.strictEqual(mc.leerFirma(cmd), 'lee', cmd);
+  for (const cmd of [
+    // cargarla o correrla, desde un texto o desde las opciones
+    `node x.js "require('./${L}')"`, `node otro.js --output ${L}`, `node otro.js --out=${L}`, `node -e 1 x.js ${L}`,
+    `node - <<'EOF'\nrequire('./${L}')\nEOF`, `python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['node', '${L}'])\nEOF`,
+    `python3 -c "print(1)" ${L}`, `bash -c true ${L}`, `node x.js <<'EOF'\nrequire('${L}')\nEOF`,
+    // una variable, la entrada o un envoltorio la alcanzan
+    `X=${L}; node x.js $X`, `cat ${L} | python3 -`, `cat ${L} | bash`, `ls ${L} | awk '{system("node "$0)}'`,
+    `NODE_OPTIONS=--require=./${L}; node x.js`, `PATH=/tmp/bin:$PATH; cat ${L}`, `GIT_DIR=/tmp/g; git add ${L}`,
+    `ls ${L}; deno run x.js`, `ls ${L}; npx x`, `ls ${L}; ./${FIRMA}.js`,
+    // un bucle o un grupo: el caño y las variables los cruzan, y el camino nuevo no los sigue
+    `for f in a.js ${L}; do grep -n x "$f"; done`, `{ cat ${L}; } | /usr/bin/env node`, `cat ${L} | (cd /tmp && node)`,
+    `X=${L}; cat <<EOF | /bin/bash\nnode $X\nEOF`, `X=${L}; node - <<EOF\nrequire("$X")\nEOF`, `bun run node ${L}`,
+    `perl -E 'system("node", $ARGV[0])' ${L}`, `ruby -E utf-8 -e 'exec "node", ARGV[0]' ${L}`,
+    // una copia en un tramo y algo que corre en otro
+    `ls ${L} | tee x.js; node x.js`, `cp ${L} x.js; node x.js`, `ls ${L}; cp a b; node b`,
+    `python3 - <<'EOF'\nimport shutil\nshutil.copy('${L}', 'x.js')\nEOF\nnode x.js`,
+    // git con su configuración, o un subcomando que abre otro programa
+    `git config core.pager node; git log ${L}`, `ls ${L}; git -c core.pager=node log`, `ls ${L}; git difftool`,
+    `ls ${L}; git rebase --exec node main`,
+    // el guion corrido de lugar: el valor de una opción, `bun run`, un subcomando de node
+    `bun run ${L}`, `node --env-file .env ${L}`, `node --title x ${L}`, `node --title x -e "require(process.argv[1])" ${L}`,
+    `node inspect ${L}`, `bash -o pipefail -c 'node "$0"' ${L}`, `python3 -W ignore -c "import os" ${L}`,
+    // la biblioteca llega por una variable o por un caño a un programa con ruta, desconocido o a un shell
+    `X=${L}; /usr/bin/env node $X`, `X=${L}; caffeinate node $X`, `echo "node ${L}" | /bin/sh`,
+    `cat ${L} | /usr/bin/env node`, `echo ${L} | /usr/bin/xargs node`, `cat ${L} | node /dev/stdin`,
+    `cat <<EOF | /bin/bash\nnode ${L}\nEOF`, `ls ${L} | cat | /bin/sh`,
+    // el programa por la entrada con la biblioteca en los argumentos, y el heredoc de un shell, que se lee como comandos
+    `node - ${L} <<'EOF'\nrequire(process.argv[2])\nEOF`, `bash <<'EOF'\nF=${L}\nnode "$F"\nEOF`,
+    // zsh, gh, copias que corre git, rg
+    `commands[cat]=/opt/homebrew/bin/node; cat ${L}`, `node =(cat ${L})`, `gh alias set k --shell x; gh k ${L}`,
+    `python3 - <<'EOF'\nimport shutil\nshutil.copy('${L}', '.git/hooks/pre-commit')\nEOF\ngit commit -m x`,
+    `rg --hostname-bin ${L} x .`, `XDG_CONFIG_HOME=/tmp/c; git log ${L}`,
+    // un programa en un heredoc que la nombra frena siempre: puede llegar a ella de mil formas
+    `python3 - <<'EOF'\np='lista.md'\ns=open(p).read()\ns+='| A1 | toca ${L} |'\nopen(p,'w').write(s)\nEOF`,
+    // el caño que entra a un grupo o a una sustitución, el heredoc que el shell expande, awk con su programa en una opción
+    `cat ${L} | if true; then /usr/bin/env node; fi`, `cat ${L} | echo $(/usr/bin/env node)`,
+    `X=${L}; /bin/bash <<EOF\nnode $X\nEOF`, `node <<EOF\n\`cat ${L}\`\nEOF`, `gawk --source='BEGIN{system("node " ARGV[1])}' ${L}`,
+    // funciones escritas de otra forma, variables que ya están en el entorno, un guion escrito en el mismo comando
+    `'tail' () { /usr/bin/env node; }; cat ${L} | tail`, `TERM=./${L}; /usr/bin/env node -e 'require(process.env.TERM)'`,
+    `MANPAGER="node ${L}"; man ls`, `node - <<'EOF'\nconst r = require;\nr('./${L}')\nEOF`,
+    `python3 - <<'EOF'\nopen('x.js','w').write("require(process.argv[2])")\nEOF\nnode x.js ./${L}`,
+    `ls ${L}(e:'node $REPLY':)`,
+    // `||` lo lee el lector como un caño: lo que sigue sólo puede ser un lector
+    `cat ${FIRMA}.js || node x`,
+  ]) assert.strictEqual(mc.leerFirma(cmd), 'corre', cmd);
 });
 
 // T2c MarkerCommand_SignGateCli
