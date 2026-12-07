@@ -441,17 +441,13 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
   // lo que el cuadro dice entra en la huella; con una sola vuelta el texto es el de siempre, y las huellas de antes valen
   if (reemplazadas) out.reemplazadas = reemplazadas;
   if (altoAntes) out.altoAntes = true;
-  if (valores.riesgo.some(esAlto)) out.alto = true;
-  return { reemplazadas: 0, ...out, texto: JSON.stringify(out), vueltas };
+  // si el riesgo final es ALTO (el cuadro lo dice aunque el corte lo deje afuera): fuera de `texto`, que es la huella, para
+  // que un pedido de una sola vuelta firme igual que antes
+  return { reemplazadas: 0, ...out, ...(valores.riesgo.some(esAlto) ? { alto: true } : {}), texto: JSON.stringify(out), vueltas };
 }
 
-/**
- * ¿El riesgo declarado es ALTO? Así lo escriben las sesiones: «ALTO», «ALTA» o «CRÍTICO» en mayúsculas en cualquier
- * lugar, o al principio «alto», «alta», «muy alto» o «crítico».
- */
-function esAlto(riesgo) {
-  return /^\s*(?:muy\s+)?(?:alt[oa]|cr[ií]tic[oa])(?![\p{L}\p{N}])/iu.test(riesgo) || /(?<![\p{L}\p{N}])(?:ALT[OA]|CR[IÍ]TIC[OA])(?![\p{L}\p{N}])/u.test(riesgo);
-}
+/** ¿El riesgo declarado es ALTO? La regla vive en owner-approvals.js (la misma para el cuadro y para la explicación). */
+function esAlto(riesgo) { return require('./owner-approvals.js').esAlto(riesgo); }
 
 /**
  * El historial de las explicaciones de un cambio de control: cada vuelta (el commit y lo que declaró), de la más nueva a

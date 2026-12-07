@@ -2306,7 +2306,8 @@ test('SignatureQuestion_ControlChange_NewestCommit_LinesNotBorrowed', (t) => {
 
 // 🔴 Falla con: un «ALTO» de la explicación más nueva que el corte del renglón deja afuera.
 test('SignatureQuestion_ControlChange_HighRiskPastTheCut_StillSaid', (t) => {
-  const riesgo = `${'bajo para casi todo, salvo un caso que sigue explicando con muchas palabras '.repeat(3)}y en ese caso es ALTO.`;
+  // lo que se ve dice «falta» (que no es ALTO): el ALTO del final, cortado, se dice igual
+  const riesgo = `${'bajo para casi todo, aunque falta un caso que sigue explicando con muchas palabras '.repeat(3)}y en ese caso es ALTO.`;
   const q = conCommits(t, [{ archivo: true, mensaje: explica('fix: un freno', 'el freno frena un caso más.', 'una sesión lo esquivó.', riesgo) }]);
   assert.ok(!q.error, q.error);
   const [, , visto] = renglones(q.pregunta);
