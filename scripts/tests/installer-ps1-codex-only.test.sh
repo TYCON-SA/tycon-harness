@@ -79,7 +79,7 @@ lab TYCON_HARNESS_CLAUDE=off TYCON_HARNESS_LOCK_HELD=1 TYCON_HARNESS_CODEX=done 
   -- pwsh -NoProfile -NonInteractive -File "$CLONE/scripts/install-tycon-hooks.ps1" -Check > "$T/t2.out" 2>&1; RC=$?
 [ "$RC" = 0 ] && ok "T2 con -Check sale 0" || no "T2 con -Check salió $RC: $(tail -3 "$T/t2.out" | tr '\n' ' ' | cut -c1-300)"
 [ "$(cd "$H" && find . -path ./corrio.txt -prune -o -print | LC_ALL=C sort | tr '\n' ' ')" = "$H2SNAP" ] && ok "T2 con -Check no escribió nada en la HOME" || no "T2 -Check escribió en la HOME"
-grep -qx 'check-engram-version con: -Check auto=0' "$H/corrio.txt" 2>/dev/null && ok "T2 con -Check, el chequeo de engram también mira sin escribir ni actualizar" || no "T2 el chequeo de engram con -Check: $(grep 'con:' "$H/corrio.txt" 2>/dev/null | tr '\n' ' ')"
+grep -qx 'check-engram-version con: -Check auto=' "$H/corrio.txt" 2>/dev/null && ok "T2 con -Check, el chequeo de engram también mira sin escribir ni actualizar" || no "T2 el chequeo de engram con -Check: $(grep 'con:' "$H/corrio.txt" 2>/dev/null | tr '\n' ' ')"
 
 # ── T3 · los sellos de engram y de sqlite3 de Windows, con los guiones reales: en la carpeta del estado ─────────────────
 H3="$T/home3"; mkdir -p "$H3/.tycon/state" "$T/bin3"

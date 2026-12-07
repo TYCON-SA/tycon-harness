@@ -1276,9 +1276,15 @@
       "requiere": []
     },
     {
-      "__nota": "A9: el chequeo del arranque (check-engram-version .sh y .ps1) no actualiza engram por su cuenta: da el comando de engram-upgrade.js con el número del equipo, nunca sugiere brew trust, repite en cada arranque la alarma de una actualización que perdió memoria, sin el guion go install lleva la versión mayor (/v3), con Homebrew o Go y el guion al lado no llama a ninguno, y sin node en el PATH usa el Node del arnés. Árbol, casa y engram de laboratorio. ~8 s.",
+      "__nota": "A9: el chequeo del arranque (check-engram-version .sh y .ps1) no actualiza engram por su cuenta: da el comando de engram-upgrade.js con el número que fija el arnés, nunca sugiere brew trust, repite en cada arranque la alarma de una actualización que perdió memoria, sin el guion go install lleva la versión mayor (/v3), con Homebrew o Go y el guion al lado no llama a ninguno, y sin node en el PATH usa el Node del arnés. T-620a: dice que se actualiza sola (o que está apagada), el último intento automático (fallido, cortado, con su próxima fecha o el tope), la espera con procesos de engram, que se está actualizando ahora (sin 🛑) y el éxito en tres arranques; el .sh y el .ps1 dicen lo mismo. Árbol, casa y engram de laboratorio. ~17 s.",
       "raiz": "arnes",
       "ruta": "tests/check-engram-version-command.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-620a: la actualización automática de engram al cerrarse una sesión (scripts/hooks/engram-auto-upgrade.js). Cuándo lanza y cuándo no (laboratorio, apagado, alarma, /clear, otra base, candado), la espera de tres miradas quietas, el servidor compartido del plugin (lo reconoce por el puerto, lo para y lo vuelve a lanzar; con ENGRAM_URL o ENGRAM_SOCKET no lo toca), la mirada previa, los fallos repetidos con su espera y su tope, la sesión que se abre en el medio y el candado. Uno de punta a punta con un servidor de mentira en un puerto libre (Mac y Linux). Ninguno lanza engram de verdad. ~1 s.",
+      "raiz": "arnes",
+      "ruta": "tests/engram-auto-upgrade.test.js",
       "requiere": []
     },
     {
