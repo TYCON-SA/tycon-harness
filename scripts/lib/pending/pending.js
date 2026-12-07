@@ -1,8 +1,10 @@
 'use strict';
 /*
  * pending.js — la puerta de los pendientes (T-596): el único camino para escribir, listar y cerrar un pendiente del
- * equipo (una deuda, una propuesta de guía o de instinto, un hallazgo del vigilante o de dependencias). Nadie escribe un
- * pendiente en un archivo propio: pasa por acá, y acá se elige dónde vive.
+ * equipo: una deuda o una propuesta de guía. Nadie escribe un pendiente en un archivo propio: pasa por acá, y acá se
+ * elige dónde vive. Las propuestas de instintos y las fichas del vigilante y de dependencias no son de esta puerta:
+ * tienen su ciclo propio (la pestaña Aprendizajes, sus pedidos): el tablero las lee sin copiarlas, para que no haya
+ * dos lugares donde decidirlas.
  *
  * Dónde vive: en el tablero del sitio (board.js, que decide sitio o máquina), salvo que el perfil del equipo elija otra
  * plataforma para el área `pending` (`integrations.platform.pending`) Y diga dónde dentro de ella
@@ -27,7 +29,8 @@
  */
 const path = require('path');
 
-const KINDS = Object.freeze(['deuda', 'propuesta-guia', 'propuesta-instinto', 'hallazgo-vigilante', 'hallazgo-dependencias']);
+// sólo lo que se escribe por el tablero; lo que el tablero lee de otro dueño no es un tipo de pendiente
+const KINDS = Object.freeze(['deuda', 'propuesta-guia']);
 const OUTCOMES = Object.freeze(['hecho', 'descartado']);
 const OPS = Object.freeze(['pending.create', 'pending.list', 'pending.close']);
 // la clave identifica el pendiente en su origen (DEF-12, el id de un hallazgo): sin espacios ni separadores del título

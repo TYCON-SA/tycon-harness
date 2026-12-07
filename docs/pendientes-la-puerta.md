@@ -1,15 +1,16 @@
 # Los pendientes: la puerta (T-596, paso 1)
 
 Para las tres sesiones que siguen: los conectores de Azure DevOps y GitHub, los de GitLab y ClickUp, y la mudanza de
-deudas, propuestas y hallazgos. Lo que hay hecho y lo que cada una tiene que respetar.
+las deudas y las propuestas de guías. Lo que hay hecho y lo que cada una tiene que respetar.
 
 ## La regla
 
 Un pendiente del equipo se escribe, se lista y se cierra **sólo** por `scripts/lib/pending/pending.js`. Son pendientes
-las deudas (hoy `tasks/todo.md`, DEF-…), las propuestas de guías y de instintos, y los hallazgos del vigilante y de
-dependencias. Nadie los escribe en un archivo propio.
+las deudas (hoy `tasks/todo.md`, DEF-…) y las propuestas de guías. Nadie los escribe en un archivo propio.
 
-Lo que tiene otro dueño se lee y no se copia: el estado de las historias, los pedidos abiertos y la lista de firmas.
+Lo que tiene otro dueño se lee y no se copia: el estado de las historias, los pedidos abiertos, la lista de firmas, las
+propuestas de instintos (se deciden en la pestaña «Aprendizajes» del sitio) y las fichas del vigilante y de
+dependencias (con su ciclo propio). Decisión del dueño del 6/12: no son tipos de pendiente, y la puerta los rechaza.
 
 ## La puerta
 
@@ -20,7 +21,7 @@ await PD.run('pending.list',   { kind? }, opts);                             // 
 await PD.run('pending.close',  { id, outcome: 'hecho' | 'descartado', reason }, opts); // → { id, outcome }
 ```
 
-- `kind`: `deuda`, `propuesta-guia`, `propuesta-instinto`, `hallazgo-vigilante` o `hallazgo-dependencias`.
+- `kind`: `deuda` o `propuesta-guia`. Cualquier otro, también los de instintos, vigilante y dependencias, es `rechazado`.
 - `key`: la clave del pendiente en su origen (`DEF-12`, el id del hallazgo), sin espacios. **Crear con una clave que ya
   está abierta devuelve ese mismo pendiente** (`created: false`): un proceso de la noche puede crear cada vez sin
   duplicar.
@@ -103,10 +104,15 @@ la muestra vacía como si no hubiera pendientes.
    duplicado, el de la lectura cortada (`no_medido`) y el caso Windows. Más la conformidad de
    `scripts/tests/platform-contract.test.js`.
 
+5. Las etiquetas `pendiente/<kind>` son sólo dos: `pendiente/deuda` y `pendiente/propuesta-guia`. Si para mostrar en
+   el tablero algo de instintos, del vigilante o de dependencias un conector necesita leer por etiqueta, eso queda como
+   lectura: no se crea ni se cierra por `pending.*`.
+
 ## Para la sesión de la mudanza
 
-1. Cada escritor de hoy (las deudas de `tasks/todo.md`, las propuestas de guías y de instintos, los hallazgos del
-   vigilante y de dependencias) pasa a `PD.run('pending.create', …)` con su `kind` y su clave de siempre.
+1. Cada escritor de hoy de las deudas (`tasks/todo.md`) y de las propuestas de guías pasa a
+   `PD.run('pending.create', …)` con su `kind` y su clave de siempre. Los de instintos, vigilante y dependencias no
+   cambian: el tablero los lee de donde ya están.
 2. Cada lector pasa a `PD.run('pending.list', { kind })`. Lo que hoy cierra un renglón a mano pasa a `pending.close`.
 3. Lo que ya está escrito se muda una vez, con un guion que crea cada uno por la puerta. Como crear no duplica, se
    puede correr dos veces.
