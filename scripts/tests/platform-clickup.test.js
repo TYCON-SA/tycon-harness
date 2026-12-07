@@ -649,6 +649,9 @@ test('T39 ClickUp_Pending_CreateOnceListClose @fix-T-596', async (t) => {
   const b = await m.pendiente('pending.create', { kind: 'deuda', key: 'DEF-12', title: 'otra redacción' });
   assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
   assert.strictEqual(m.de('POST', /^\/list\/[^/]+\/task$/).length, 1);
+  // la lectura pide también las subtareas y las tareas agregadas desde otra lista: un pendiente movido ahí no se duplica
+  const lecturas = m.de('GET', new RegExp(`^/list/${PENDIENTES}/task$`));
+  assert.ok(lecturas.length && lecturas.every((x) => (x.query.subtasks || [])[0] === 'true' && (x.query.include_timl || [])[0] === 'true'), JSON.stringify(lecturas.map((x) => x.query)));
   await m.pendiente('pending.create', { kind: 'propuesta-instinto', key: 'I-4', title: 'un instinto' });
   let l = await m.pendiente('pending.list', {});
   assert.strictEqual(l.ok, true, JSON.stringify(l));
@@ -713,4 +716,19 @@ test('T41 ClickUp_Pending_WindowsHomeToken @fix-T-596', async (t) => {
   assert.ok(m.api.llamadas.every((x) => x.auth === TOKEN), 'el token sin el fin de línea de Windows');
   const l = await m.pendiente('pending.list', { kind: 'hallazgo-dependencias' });
   assert.deepStrictEqual(l.value.map((x) => [x.key, x.title]), [['npm:lodash', 'lodash · vulnerable']]);
+});
+
+test('T42 ClickUp_Pending_ThroughTheDoor @fix-T-596', async (t) => {
+  // por la puerta: el perfil elige ClickUp y su lista, y la puerta la pasa al conector
+  const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
+  const m = await mundoDePendientes(t);
+  fs.writeFileSync(path.join(m.env.TYCON_TREE, 'team-profile.json'), JSON.stringify({ integrations: { platform: { workItems: 'clickup', pending: 'clickup', pending_place: { list: PENDIENTES } } } }));
+  const a = await PD.run('pending.create', { kind: 'propuesta-guia', key: 'G-42', title: 'por la puerta' }, { env: m.env });
+  assert.deepStrictEqual([a.ok, a.connector, a.value && a.value.created], [true, 'clickup', true], JSON.stringify(a));
+  assert.strictEqual(m.st.tareas[a.value.id].list.id, PENDIENTES);
+  const b = await PD.run('pending.create', { kind: 'propuesta-guia', key: 'G-42', title: 'otra vez' }, { env: m.env });
+  assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
+  assert.deepStrictEqual((await PD.run('pending.list', {}, { env: m.env })).value.map((x) => x.key), ['G-42']);
+  const c = await PD.run('pending.close', { id: a.value.id, outcome: 'descartado', reason: 'no va' }, { env: m.env });
+  assert.deepStrictEqual(c.value, { id: a.value.id, outcome: 'descartado' }, JSON.stringify(c));
 });

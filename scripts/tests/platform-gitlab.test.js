@@ -783,6 +783,11 @@ test('T27 Gitlab_Pending_CreateOnceListClose @fix-T-596', async () => {
   assert.deepStrictEqual([ajeno.ok, ajeno.reason], [false, 'rechazado']);
   assert.strictEqual(m.guardado().issues[PROYECTO].find((i) => i.iid === 1).state, 'opened');
   assert.strictEqual((await pendiente(m, 'pending.close', { id: 'abc', outcome: 'hecho', reason: 'x' })).reason, 'rechazado');
+  // un número que no existe es no_encontrado, sin comentar ni cerrar nada
+  const antes = m.llamadas().length;
+  const nada = await pendiente(m, 'pending.close', { id: '999', outcome: 'hecho', reason: 'x' });
+  assert.deepStrictEqual([nada.ok, nada.reason], [false, 'no_encontrado'], JSON.stringify(nada));
+  assert.deepStrictEqual(m.llamadas().slice(antes).map((x) => x.method), ['GET']);
 });
 
 test('T28 Gitlab_Pending_PlaceAndCutRead @fix-T-596', async () => {
@@ -827,4 +832,23 @@ test('T29 Gitlab_Pending_WindowsGlab @fix-T-596', async () => {
   assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
   const l = await pendiente(m, 'pending.list', { kind: 'propuesta-guia' });
   assert.deepStrictEqual(l.value.map((x) => [x.key, x.title]), [['G-7', 'guía · con punto medio']]);
+});
+
+test('T30 Gitlab_Pending_ThroughTheDoor @fix-T-596', async () => {
+  // por la puerta: el perfil elige GitLab y su proyecto, y la puerta lo pasa al conector; nadie más lo pasa
+  const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
+  const m = mundo({ platform: { default: 'github', pending: 'gitlab', pending_place: { project: PROYECTO } } });
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-30', title: 'por la puerta' }, { env: m.env });
+  assert.deepStrictEqual([a.ok, a.connector, a.value && a.value.created], [true, 'gitlab', true], JSON.stringify(a));
+  assert.deepStrictEqual(m.guardado().issues[PROYECTO].map((i) => [i.title, i.labels]), [['DEF-30 · por la puerta', ['pendiente/deuda']]]);
+  const b = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-30', title: 'otra vez' }, { env: m.env });
+  assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
+  const l = await PD.run('pending.list', { kind: 'deuda' }, { env: m.env });
+  assert.deepStrictEqual(l.value.map((x) => x.key), ['DEF-30']);
+  const c = await PD.run('pending.close', { id: a.value.id, outcome: 'hecho', reason: 'listo' }, { env: m.env });
+  assert.deepStrictEqual(c.value, { id: a.value.id, outcome: 'hecho' }, JSON.stringify(c));
+  // un lugar que trae quien llama no llega al conector
+  const ajeno = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-31', title: 't', place: { project: 'otro/proyecto' } }, { env: m.env });
+  assert.deepStrictEqual([ajeno.ok, ajeno.reason], [false, 'rechazado']);
+  assert.ok(!m.llamadas().some((x) => /otro%2Fproyecto/.test(x.ruta)));
 });

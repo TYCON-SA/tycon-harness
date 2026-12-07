@@ -47,7 +47,9 @@ function partir(nombre) {
 
 /** Las tareas abiertas de una clase en la lista, de todas las páginas: `{ ok, value }` o el «no» (nunca a medias). */
 async function abiertas(p, kind) {
-  const l = await p.api.todas(`/list/${p.lista}/task?tags[]=${encodeURIComponent(ETIQUETA + kind)}`, `los pendientes ${kind}`);
+  // con las subtareas y las tareas de otra lista agregadas a ésta: un pendiente que alguien movió ahí sigue abierto, y
+  // no verlo duplicaría su clave al crear
+  const l = await p.api.todas(`/list/${p.lista}/task?tags[]=${encodeURIComponent(ETIQUETA + kind)}&subtasks=true&include_timl=true`, `los pendientes ${kind}`);
   if (!l.ok) return l;
   return { ok: true, value: l.value.filter((t) => t && ID.test(String(t.id)) && !W.cerradoPorTipo(t) && nombres(t).includes(ETIQUETA + kind)) };
 }
