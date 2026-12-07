@@ -667,6 +667,72 @@ is "T25 (a) con un rango que no resuelve no se saltea ninguna" "" "$(skip_of)"
 has "T25 (a) …y lo dice" "${R}.out" "public-ci: no sé qué portables del instalador saltear"
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# T-625 (a) · en un pedido (evento pull_request) corren sólo las portables de lo que toca, con la cola de merge de red;
+# en la cola corren como siempre. El banco del pedido corre sólo si el cambio toca lo que lee. Y lo dicen, también en el
+# resumen de la ejecución de GitHub (GITHUB_STEP_SUMMARY)
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+pr_variant() { # <nombre> <archivo que cambia> — el laboratorio de T25 con el lector de dependencias y la regla del banco
+  variant "$1"
+  cp "${ROOT}/scripts/ci/suites-for-change.js" "${ROOT}/scripts/ci/suite-deps.js" "${ROOT}/scripts/ci/bench-for-change.js" "${R}/scripts/ci/"
+  mkdir -p "${R}/scripts/lib" "${R}/skills/tycon-pipeline/scripts/lib" "${R}/scripts/setup/harness"
+  cp "${ROOT}/scripts/lib/skills-dir.js" "${ROOT}/scripts/lib/canonical-path.js" "${ROOT}/scripts/lib/legacy-names.js" "${R}/scripts/lib/"
+  cp "${ROOT}/scripts/setup/harness/tycon-home.js" "${R}/scripts/setup/harness/"
+  printf '%s\n' 'module.exports = { isValidPattern: () => true, touches: () => false };' > "${R}/skills/tycon-pipeline/scripts/lib/touched-files.js"
+  fake_sh "${R}/scripts/tests/inst.test.sh" suite-inst
+  printf '%s\n' '{ "groups": { "installer": { "patterns": ["scripts/setup/**"] } }, "suites": { "inst.test.sh": { "group": "installer", "patterns": ["scripts/tests/inst.test.sh"] } } }' > "${R}/scripts/ci/heavy-suites.json"
+  # una portable que nombra la biblioteca del cambio (un plan sin ninguna suite el selector lo toma como «corre todo»)
+  printf '%s\n' "require('../lib/thing.js'); require('fs').appendFileSync('.calls', 'suite-uses-thing\\n');" > "${R}/scripts/tests/uses-thing.test.js"
+  node -e 'const fs = require("fs"); const f = process.argv[1]; const s = JSON.parse(fs.readFileSync(f, "utf8"));
+    s.diarias.push({ raiz: "arnes", ruta: "tests/inst.test.sh", requiere: [] }, { raiz: "arnes", ruta: "tests/uses-thing.test.js", requiere: [] });
+    fs.writeFileSync(f, JSON.stringify(s, null, 2));' "${R}/scripts/tests/suites.json"
+  # la portable de mentira anota también si le dijeron que una parte vacía es verde
+  printf '%s\n' 'printf "%s\n" "${TYCON_PORTABLE_EMPTY_OK:-}" > .portable-empty-ok' >> "${R}/scripts/tests/portable-suites.test.sh"
+  printf '.portable-empty-ok\n' >> "${R}/.gitignore"
+  mkdir -p "${R}/scripts/lib"; printf '%s\n' 'module.exports = 1;' > "${R}/scripts/lib/thing.js"
+  commit_all "el selector"
+  mkdir -p "$(dirname "${R}/$2")"; echo "// cambio" >> "${R}/$2"; commit_all "el cambio"
+}
+pr_run() { # <evento> <parte> <args…> — con el resumen de GitHub en ${R}.summary
+  local ev="$1" part="$2"; shift 2
+  : > "${R}.summary"
+  export TYCON_PUBLIC_CI_PART="${part}" GITHUB_STEP_SUMMARY="${R}.summary"; CI_EVENT="${ev}" run_ci "$@"; unset TYCON_PUBLIC_CI_PART GITHUB_STEP_SUMMARY
+}
+pr_variant pr-lib scripts/lib/thing.js; pr_run pull_request suites-1-of-1 --range 'HEAD~1...HEAD'
+is "T-625 (a) en un pedido que no toca lo que usan las portables, se saltean (la del instalador también)" \
+  "tests/inst.test.sh tests/portable.test.js" "$(skip_of | tr ',' '\n' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+is "T-625 (a) …le dice a las portables que una parte vacía es verde" "1" "$(cat "${R}/.portable-empty-ok" 2>/dev/null)"
+is "T-625 (a) …y la parte sale 0" 0 "${RC}"
+has "T-625 (a) …y lo dice" "${R}.out" "public-ci: en un pedido corren sólo las portables de lo que toca: 2 quedan para la cola de merge, que corre todas antes de main"
+has "T-625 (a) …también en el resumen de la ejecución" "${R}.summary" "### suites-1-of-1: qué corrió en este pedido"
+has "T-625 (a) …con las que no corrieron" "${R}.summary" "- tests/portable.test.js"
+pr_variant pr-self scripts/tests/portable.test.js; pr_run pull_request suites-1-of-1 --range 'HEAD~1...HEAD'
+is "T-625 (a) un pedido que toca la suite la corre; las que no toca, no" \
+  "tests/inst.test.sh tests/uses-thing.test.js" "$(skip_of | tr ',' '\n' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+pr_variant pr-queue scripts/lib/thing.js; pr_run merge_group suites-1-of-1 --range 'HEAD~1...HEAD'
+is "T-625 (a) en la cola de merge no se elige por el pedido: como siempre (sólo el instalador que no toca)" "tests/inst.test.sh" "$(skip_of)"
+is "T-625 (a) …y una parte vacía no es verde" "" "$(cat "${R}/.portable-empty-ok" 2>/dev/null)"
+lacks "T-625 (a) …y no dice que lo corre la cola" "${R}.out" "quedan para la cola de merge"
+is "T-625 (a) …ni escribe en el resumen" "" "$(cat "${R}.summary")"
+pr_variant pr-norange scripts/lib/thing.js; pr_run pull_request suites-1-of-1
+is "T-625 (a) en un pedido sin --range no se saltea ninguna" "" "$(skip_of)"
+pr_variant pr-selector scripts/ci/suites-for-change.js; pr_run pull_request suites-1-of-1 --range 'HEAD~1...HEAD'
+is "T-625 (a) un pedido que toca cómo se eligen las suites corre todas" "" "$(skip_of)"
+has "T-625 (a) …y lo dice" "${R}.out" "public-ci: el pedido toca lo que usan todas las portables (o cómo se eligen): corren todas"
+pr_variant pr-badrange scripts/lib/thing.js; pr_run pull_request suites-1-of-1 --range 'no-existe...HEAD'
+is "T-625 (a) con un rango que no resuelve no se saltea ninguna" "" "$(skip_of)"
+has "T-625 (a) …y lo dice" "${R}.out" "public-ci: no sé qué portables toca el pedido"
+# el banco: en un pedido que sólo toca suites no corre; con código, sí; en la cola, siempre
+pr_variant pr-bench-tests scripts/tests/portable.test.js; pr_run pull_request controls-bench --range 'HEAD~1...HEAD'
+lacks "T-625 (a) un pedido que sólo toca suites no corre el banco" "${R}/.calls" "controls-bench "
+is "T-625 (a) …y la parte sale 0" 0 "${RC}"
+has "T-625 (a) …y lo dice" "${R}.out" "controls-bench: el pedido no toca lo que lee el banco: en el pedido no corre, lo mide la cola"
+has "T-625 (a) …también en el resumen" "${R}.summary" "El banco de controles no corre acá"
+pr_variant pr-bench-lib scripts/lib/thing.js; pr_run pull_request controls-bench --range 'HEAD~1...HEAD'
+has "T-625 (a) un pedido que toca código corre el banco" "${R}/.calls" "controls-bench --tool both --baseline check --json"
+pr_variant pr-bench-queue scripts/tests/portable.test.js; pr_run merge_group controls-bench --range 'HEAD~1...HEAD'
+has "T-625 (a) en la cola el banco corre siempre" "${R}/.calls" "controls-bench --tool both --baseline check --json"
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # T26 · la parte installer-floor con --range: un cambio que no toca la instalación la saltea en verde; uno que la toca
 # la corre; sin poder saber qué tocó, corre
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -720,7 +786,8 @@ done
 # ${PS}.out, lo que corrió en ${PS}.ran (en el orden en que arrancó) y el exit en RC
 run_ps() {
   rm -f "${PS}/.ran"
-  ( cd "${PS}" && env PATH="${PS_BIN}:${T}/fakebin" TYCON_PORTABLE_SHARD="$1" TYCON_PORTABLE_SKIP="${PS_SKIP:-}" TYCON_PORTABLE_PARALLEL=1 bash scripts/tests/portable-suites.test.sh < /dev/null ) > "${PS}.out" 2>&1; RC=$?
+  ( cd "${PS}" && env PATH="${PS_BIN}:${T}/fakebin" TYCON_PORTABLE_SHARD="$1" TYCON_PORTABLE_SKIP="${PS_SKIP:-}" TYCON_PORTABLE_EMPTY_OK="${PS_EMPTY_OK:-}" \
+      TYCON_PORTABLE_PARALLEL=1 bash scripts/tests/portable-suites.test.sh < /dev/null ) > "${PS}.out" 2>&1; RC=$?
   cp "${PS}/.ran" "${PS}.ran" 2>/dev/null || : > "${PS}.ran"
 }
 ALL_RAN=""; EMPTY_PART=""; PART_RC=""
@@ -760,6 +827,21 @@ PS_SKIP="tests/heavy.test.sh" run_ps "1/2"; FIRST="$(cat "${PS}.ran")"; PS_SKIP=
 is "T25 (b) con partes, las dos juntas son las seis que quedan" "a b c d e mid" "$(printf '%s\n%s\n' "${FIRST}" "$(cat "${PS}.ran")" | grep -v '^$' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 PS_SKIP="tests/no-existe.test.sh,tests/other.test.sh" run_ps ""
 is "T25 (b) un nombre que no es una portable no saltea nada" "a b c d e heavy mid" "$(LC_ALL=C sort "${PS}.ran" | tr '\n' ' ' | sed 's/ $//')"
+# T-625 (b) · en un pedido (TYCON_PORTABLE_EMPTY_OK=1, lo pasa public-ci) una parte a la que no le queda ninguna de lo
+# que toca el pedido sale verde y lo dice; sin la variable, o sin ninguna salteada, una parte vacía sigue siendo rojo
+PS_SKIP625="tests/a.test.sh,tests/b.test.sh,tests/c.test.sh,tests/d.test.sh,tests/e.test.sh,tests/heavy.test.sh"
+PS_SKIP="${PS_SKIP625}" PS_EMPTY_OK=1 run_ps "1/2"; FIRST="$(cat "${PS}.ran")"; FIRST_RC="${RC}"
+has "T-625 (b) en un pedido, lo salteado lo corre la cola de merge" "${PS}.out" "suites-portables: salteo 6 que el cambio no toca (las corre la cola de merge): "
+PS_SKIP="${PS_SKIP625}" PS_EMPTY_OK=1 run_ps "2/2"
+is "T-625 (b) en un pedido, las dos partes salen 0 aunque a una no le quede ninguna" "00" "${FIRST_RC}${RC}"
+is "T-625 (b) …y entre las dos corre sólo la que queda" "mid" "$(printf '%s\n%s\n' "${FIRST}" "$(cat "${PS}.ran")" | grep -v '^$' | tr '\n' ' ' | sed 's/ $//')"
+has "T-625 (b) …y la vacía lo dice" "${PS}.out" "no le queda ninguna portable de este pedido: no corre nada (la cola de merge corre todas)"
+PS_SKIP="${PS_SKIP625}" run_ps "2/2"
+if [ "${RC}" -eq 1 ] && grep -qF "no le tocó ninguna portable" "${PS}.out"; then ok "T-625 (b) sin TYCON_PORTABLE_EMPTY_OK una parte vacía sigue siendo rojo"
+else no "T-625 (b) sin TYCON_PORTABLE_EMPTY_OK esperaba exit 1 «no le tocó ninguna», y dio exit ${RC}: $(tail -n 2 "${PS}.out" | tr '\n' ' ')"; fi
+PS_EMPTY_OK=1 run_ps "8/8"
+if [ "${RC}" -eq 1 ] && grep -qF "no le tocó ninguna portable" "${PS}.out"; then ok "T-625 (b) con la variable pero sin ninguna salteada, una parte vacía sigue siendo rojo"
+else no "T-625 (b) con TYCON_PORTABLE_EMPTY_OK=1 y sin salteo esperaba exit 1 «no le tocó ninguna», y dio exit ${RC}: $(tail -n 2 "${PS}.out" | tr '\n' ' ')"; fi
 
 # el entorno de git de quien llama: toda la suite corre con GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE y GIT_COMMON_DIR
 # apuntando al repo de afuera (ver la cabecera). El guion mira siempre el repo de --root, y el de afuera queda como estaba.

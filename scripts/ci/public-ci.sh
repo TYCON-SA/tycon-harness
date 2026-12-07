@@ -23,11 +23,14 @@
 #   4 suites-coverage      node scripts/tests/suites-coverage.test.js
 #   5 portable-suites      bash scripts/tests/portable-suites.test.sh. Con --range (fuera de installer-floor), sin las
 #                          del instalador que el cambio no toca: el criterio de la validación de Azure
-#                          (installer_skips, abajo); las corre el banco nocturno
+#                          (installer_skips, abajo); las corre el banco nocturno. En un pedido
+#                          (TYCON_PUBLIC_CI_EVENT=pull_request), sólo las de lo que toca (pr_skips, abajo, T-625): las
+#                          demás las corre la cola de merge antes de main
 #   6 agent-skills-suites  cada suite de scripts/tests/suites.json (diarias y semanales) que pide EXACTAMENTE
 #                          ["agent-skills"]: de a varias a la vez, cada una en su proceso, con su propia HOME vacía y su
 #                          TMPDIR, y sin las herramientas del vocabulario en el PATH, como las portables
-#   7 controls-bench       node scripts/controls-bench/runner.js --tool both --baseline check --json <salida>/bench.json
+#   7 controls-bench       node scripts/controls-bench/runner.js --tool both --baseline check --json <salida>/bench.json.
+#                          En un pedido, sólo si el cambio toca lo que lee el banco (controls_bench, abajo, T-625)
 #   7b controls-bench-base sólo con --base: node scripts/ci/bench-against-base.js DE LA BASE (sale de la base con `git show`)
 #                          --root <root> --base <base> --tip <punta>: los casos, la línea de base y el corredor de la base
 #                          sobre los ganchos de la punta; un freno que se afloja pide la firma del dueño. Si la base todavía
@@ -266,6 +269,8 @@ run_step() {
     [ "${name}" != repo-lint ] || grep -E '^(⚠️ base-controls|✅ base-controls: cambio de control aprobado|base-controls: reglas que cambia|   [^ ]|      [-+~] )' "${log}" | ci_neutral | sed 's/^/     /'
     # el banco de la base en verde dice si no aplicó, o qué aflojamiento quedó firmado
     [ "${name}" != controls-bench-base ] || grep -E '^(controls-bench-base:|✅ con la constancia del dueño)' "${log}" | ci_neutral | sed 's/^/     /'
+    # el banco del pedido en verde dice si no corrió porque el pedido no toca lo que lee
+    [ "${name}" != controls-bench ] || grep -E '^controls-bench: ' "${log}" | ci_neutral | sed 's/^/     /'
     # los avisos del tamaño suben como avisos del pedido: el prefijo lo pone este guion, sobre el texto ya neutralizado
     [ "${name}" != control-size ] || grep -E '^⚠️ control-size: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != bench-copied-deps ] || grep -E '^⚠️ bench-copied-deps: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
@@ -540,6 +545,79 @@ installer_skips() {
   else echo "public-ci: el cambio toca el instalador: corren todas las portables"; fi
 }
 
+# ── en un pedido, sólo las portables de lo que toca (paso 5, con --range y TYCON_PUBLIC_CI_EVENT=pull_request) ────────
+# T-625: cada empuje a un pedido corría las cinco partes enteras (~63 min de máquina). En un pedido corren sólo las
+# portables cuyo código nombra lo que tocó el cambio (suites-for-change.js --direct, el criterio de la validación de
+# Azure), más las que recorren el repo entero; la red de lo salteado es la cola de merge (`--net-queue`), que no pasa
+# este evento y corre las cinco partes enteras antes de main. Si el cambio toca cómo se eligen o corren las pruebas, el
+# selector dice que corre todo. Deja en PORTABLE_SKIP las rutas a saltear y PORTABLE_EMPTY_OK=1 (una parte a la que no
+# le queda ninguna es verde: no le toca nada de este pedido). Si algo no se puede calcular, no saltea ninguna, y lo dice.
+pr_skips() {
+  local why="" changed="${WORK}/pr-changed.txt" code="${WORK}/pr-changed-code.txt" plan="${WORK}/pr-plan.txt" n_skip
+  PORTABLE_SKIP=""; PORTABLE_EMPTY_OK=""
+  if ! range_ends > "${WORK}/pr-range.txt" 2>&1; then why="$(cat "${WORK}/pr-range.txt")"
+  elif ! git -C "${ROOT}" diff --name-only "${RANGE_BASE}...${RANGE_TIP}" > "${changed}" 2> "${WORK}/pr-diff.err"; then why="git diff no pudo listar el cambio: $(head -n 1 "${WORK}/pr-diff.err")"
+  elif [ ! -s "${changed}" ]; then why="el rango no trae ningún archivo"
+  elif [ ! -f "${ROOT}/scripts/ci/suites-for-change.js" ] || [ ! -f "${ROOT}/scripts/ci/heavy-suites.json" ]; then why="falta scripts/ci/suites-for-change.js o scripts/ci/heavy-suites.json"
+  elif [ -z "${SKILLS_REPO}" ]; then why="no encuentro las skills"
+  # la lista de código, sin los .md (los eligen sólo las pesadas que los leen, con la lista entera): puede quedar vacía
+  elif ! { grep -v '\.md$' "${changed}" > "${code}"; [ -f "${code}" ]; }; then why="no pude armar la lista de código del cambio"
+  elif ! node "${ROOT}/scripts/ci/suites-for-change.js" \
+      --suites "${ROOT}/scripts/tests/suites.json" --scripts "${ROOT}/scripts" --skills "${SKILLS_REPO}/skills" \
+      --heavy "${ROOT}/scripts/ci/heavy-suites.json" --changed "${code}" --changed-with-docs "${changed}" --direct --net-queue \
+      > "${plan}" 2> "${WORK}/pr-plan.err"; then why="el selector falló: $(tail -n 1 "${WORK}/pr-plan.err")"
+  elif ! grep -q '^RUN' "${plan}"; then why="el selector no eligió ninguna suite"
+  elif ! PORTABLE_SKIP="$(node -e '
+      const fs = require("fs");
+      const path = require("path");
+      const [plan, suites] = process.argv.slice(1);
+      const s = JSON.parse(fs.readFileSync(suites, "utf8"));
+      const portables = [...(s.diarias || []), ...(s.semanales || [])].filter((e) => e && typeof e.ruta === "string" && Array.isArray(e.requiere) && e.requiere.length === 0);
+      const names = fs.readFileSync(plan, "utf8").split("\n").filter((l) => l.startsWith("SKIP\t")).map((l) => l.split("\t")[1]);
+      // un nombre que es de más de una portable no se saltea: no se sabe de cuál habla
+      const out = [];
+      for (const n of new Set(names)) {
+        const of = portables.filter((e) => path.posix.basename(e.ruta) === n);
+        if (of.length === 1) out.push(of[0].ruta);
+      }
+      console.log(out.join(","));' "${plan}" "${ROOT}/scripts/tests/suites.json" 2> "${WORK}/pr-skip.err")"; then
+    why="no pude leer el plan: $(head -n 1 "${WORK}/pr-skip.err")"; PORTABLE_SKIP=""
+  fi
+  if [ -n "${why}" ]; then
+    PORTABLE_SKIP=""
+    echo "public-ci: no sé qué portables toca el pedido (${why}): corren todas"
+    pr_summary "No sé qué suites toca el pedido (${why}): corren todas."
+    return 0
+  fi
+  PORTABLE_EMPTY_OK=1
+  # por qué eligió así: lo que dice el selector (corre todo porque…, la red es la cola…)
+  grep -E '^ℹ️ ' "${WORK}/pr-plan.err" 2>/dev/null | ci_neutral | sed 's/^/     /'
+  n_skip="$(printf '%s' "${PORTABLE_SKIP}" | tr ',' '\n' | grep -c .)"
+  if [ "${n_skip}" -eq 0 ]; then
+    echo "public-ci: el pedido toca lo que usan todas las portables (o cómo se eligen): corren todas"
+    pr_summary "El pedido toca lo que usan todas las suites, o cómo se eligen: corren todas."
+  else
+    echo "public-ci: en un pedido corren sólo las portables de lo que toca: ${n_skip} quedan para la cola de merge, que corre todas antes de main"
+    pr_summary "Corren sólo las suites de lo que toca el pedido. ${n_skip} no corren acá porque el cambio no toca lo que usa su código; la cola de merge corre todas antes de main." "${PORTABLE_SKIP}"
+  fi
+}
+
+# Lo que eligió el pedido, en el resumen de la ejecución de GitHub (sin GITHUB_STEP_SUMMARY, sólo la salida): una línea
+# y, si se da, la lista de lo que no corrió. Nunca cambia un veredicto.
+pr_summary() {
+  [ -n "${GITHUB_STEP_SUMMARY:-}" ] || return 0
+  {
+    echo "### ${PART:-public-ci}: qué corrió en este pedido"
+    echo "$1"
+    if [ -n "${2:-}" ]; then
+      echo "<details><summary>Las que no corrieron</summary>"
+      echo
+      printf '%s' "$2" | tr ',' '\n' | sed 's/^/- /'
+      echo "</details>"
+    fi
+  } >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null || true
+}
+
 # ── paso 9 · el pre-commit del repo sobre lo que trae el rango ─────────────────────────────────────
 # En una copia de trabajo APARTE: el checkout de la CI no se mueve (los pasos de antes y de después miden la punta tal
 # cual). La base es el ancestro común, como el `...` del rango: lo que trae el pedido, no lo que la base avanzó.
@@ -576,6 +654,29 @@ repo_lint_from_base() {
     || { echo "no pude correr: la base ${BASE_ARG} no trae scripts/ci/run-base-controls.sh: no sé correr sus controles"; return "${BLOCKED_EXIT}"; }
   echo "repo-lint: los controles y su regla salen de la base ${BASE_ARG} (scripts/ci/run-base-controls.sh de la base); los del pedido corren además"
   bash "${rbc}" run --root "${ROOT}" --base "${BASE_ARG}" --range "${RANGE}" --out "${OUT}/base-controls" < /dev/null
+}
+
+# ── paso 7 · el banco de controles ───────────────────────────────────────────────────────────────────────────────────
+# T-625: en un pedido (TYCON_PUBLIC_CI_EVENT=pull_request, con --range) corre sólo si el cambio toca lo que lee el banco,
+# con la misma regla que la validación de Azure (scripts/ci/bench-for-change.js: se saltea sólo si TODO el cambio son
+# suites o datos de prueba que el banco no lee). La cola de merge no pasa este evento y lo corre siempre. Ante la duda
+# (sin rango, sin lista, sin la regla, una respuesta que no es exactamente `no`) corre.
+controls_bench() {
+  local changed="${WORK}/bench-changed.txt" verdict rc
+  if [ "${TYCON_PUBLIC_CI_EVENT:-}" = pull_request ] && [ "${WITH_RANGE}" -eq 1 ] && [ -f "${ROOT}/scripts/ci/bench-for-change.js" ] \
+      && range_ends > "${WORK}/bench-range.txt" 2>&1 \
+      && git -C "${ROOT}" diff --name-only "${RANGE_BASE}...${RANGE_TIP}" > "${changed}" 2>/dev/null && [ -s "${changed}" ]; then
+    verdict="$(node "${ROOT}/scripts/ci/bench-for-change.js" --changed "${changed}" 2> "${WORK}/bench-why.txt" < /dev/null)"
+    if [ "${verdict}" = no ]; then
+      echo "controls-bench: el pedido no toca lo que lee el banco: en el pedido no corre, lo mide la cola ($(head -n 1 "${WORK}/bench-why.txt"))"
+      pr_summary "El banco de controles no corre acá: el pedido no toca lo que lee; la cola de merge lo corre antes de main."
+      return 0
+    fi
+  fi
+  node "${ROOT}/scripts/controls-bench/runner.js" --tool both --baseline check --json "${OUT}/bench.json" < /dev/null; rc=$?
+  # el banco nunca dice «no pude correr» con el código reservado de los pasos propios: su salida distinta de 0 es rojo
+  [ "${rc}" -ne "${BLOCKED_EXIT}" ] || rc=1
+  return "${rc}"
 }
 
 # ── paso 7b · el banco con los casos de la base ──────────────────────────────────────────────────────────────────────
@@ -724,12 +825,16 @@ wants build-generate && run_step build-generate file build/generate.js "node" no
 wants suites-coverage && run_step suites-coverage file scripts/tests/suites-coverage.test.js "node" node scripts/tests/suites-coverage.test.js
 # TYCON_PORTABLE_SHARD siempre se pasa: vacía (la corrida entera, o la parte checks) corre todas las portables, aunque
 # quien llama la tenga puesta. TYCON_PORTABLE_SKIP también: sólo con --range y fuera de installer-floor lleva algo.
-PORTABLE_SKIP=""
-if wants portable-suites && [ "${WITH_RANGE}" -eq 1 ] && [ "${PART}" != installer-floor ]; then installer_skips; fi
+PORTABLE_SKIP=""; PORTABLE_EMPTY_OK=""
+if wants portable-suites && [ "${WITH_RANGE}" -eq 1 ] && [ "${PART}" != installer-floor ]; then
+  # en un pedido, sólo lo que toca (T-625); en la cola, en main y a mano, como siempre
+  if [ "${TYCON_PUBLIC_CI_EVENT:-}" = pull_request ]; then pr_skips; else installer_skips; fi
+fi
 wants portable-suites && run_step portable-suites file scripts/tests/portable-suites.test.sh "bash node" \
-  env TYCON_PORTABLE_SHARD="${PORTABLE_SHARD}" TYCON_PORTABLE_ONLY="${PORTABLE_ONLY}" TYCON_PORTABLE_SKIP="${PORTABLE_SKIP}" bash scripts/tests/portable-suites.test.sh
+  env TYCON_PORTABLE_SHARD="${PORTABLE_SHARD}" TYCON_PORTABLE_ONLY="${PORTABLE_ONLY}" TYCON_PORTABLE_SKIP="${PORTABLE_SKIP}" \
+  TYCON_PORTABLE_EMPTY_OK="${PORTABLE_EMPTY_OK}" bash scripts/tests/portable-suites.test.sh
 wants agent-skills-suites && run_step agent-skills-suites own scripts/tests/suites.json "bash node" agent_skills_suites
-wants controls-bench && run_step controls-bench file scripts/controls-bench/runner.js "node" node scripts/controls-bench/runner.js --tool both --baseline check --json "${OUT}/bench.json"
+wants controls-bench && run_step controls-bench own scripts/controls-bench/runner.js "node" controls_bench
 [ -z "${BASE_ARG}" ] || ! wants controls-bench-base || run_step controls-bench-base own "" "git node" bench_against_base
 wants control-size && run_step control-size own "" "" control_size
 [ "${WITH_RANGE}" -eq 0 ] || ! wants bench-copied-deps || run_step bench-copied-deps own "" "" bench_copied_deps

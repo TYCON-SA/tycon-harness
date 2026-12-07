@@ -46,6 +46,9 @@
 # MENOS ALGUNAS (TYCON_PORTABLE_SKIP=<ruta>,<ruta>…): no corre esas portables, y las nombra. Lo usa la CI pública en un
 # pedido para las del instalador que el cambio no toca (scripts/ci/public-ci.sh); las corre el banco nocturno. Se
 # sacan antes del reparto en partes. Una ruta que no es una portable no saltea nada: escrita mal, corre de más.
+# En un pedido public-ci la usa también para las portables que el cambio no toca (T-625), y pasa además
+# TYCON_PORTABLE_EMPTY_OK=1: una parte a la que, salteadas ésas, no le queda ninguna sale verde y lo dice (la cola de
+# merge corre todas). Sin esa variable, o sin ninguna salteada, una parte vacía sigue siendo rojo.
 
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -143,7 +146,8 @@ const SKIP = (process.env.TYCON_PORTABLE_SKIP || '').split(',').map((s) => s.tri
 const salteadas = portables.filter((e) => SKIP.includes(e.ruta)).map((e) => e.ruta);
 if (salteadas.length) {
   portables = portables.filter((e) => !SKIP.includes(e.ruta));
-  console.log(`suites-portables: salteo ${salteadas.length} que el cambio no toca (las corre el banco nocturno): ${salteadas.join(', ')}`);
+  const quien = process.env.TYCON_PORTABLE_EMPTY_OK === '1' ? 'la cola de merge' : 'el banco nocturno';
+  console.log(`suites-portables: salteo ${salteadas.length} que el cambio no toca (las corre ${quien}): ${salteadas.join(', ')}`);
 }
 // una parte de las portables (TYCON_PORTABLE_SHARD=<i>/<n>, ver la cabecera): el reparto de scripts/ci/suites-shard.js
 const SHARD = process.env.TYCON_PORTABLE_SHARD || '';
@@ -163,7 +167,15 @@ if (SHARD) {
   const parts = shard.assign(portables.map((e) => ({ name: path.posix.basename(e.ruta), entry: e })), weights, n);
   const mine = parts[i - 1].suites.map((s) => s.entry);
   console.log(`suites-portables: parte ${i} de ${n} (repartidas por peso con scripts/ci/suites-shard.js, juego github): ${mine.length} de ${portables.length} portables · ~${Math.round(parts[i - 1].load)} s de peso`);
-  if (!mine.length) { console.log(`❌ suites-portables: a la parte ${i} de ${n} no le tocó ninguna portable: cero no es verde (¿más partes que portables?)`); process.exit(1); }
+  if (!mine.length) {
+    // en un pedido, public-ci eligió por lo que toca (TYCON_PORTABLE_EMPTY_OK=1, ver la cabecera): a esta parte no le
+    // queda ninguna de este pedido, y la cola de merge corre todas. Fuera de eso, cero no es verde
+    if (process.env.TYCON_PORTABLE_EMPTY_OK === '1' && salteadas.length) {
+      console.log(`suites-portables: a la parte ${i} de ${n} no le queda ninguna portable de este pedido: no corre nada (la cola de merge corre todas)`);
+      process.exit(0);
+    }
+    console.log(`❌ suites-portables: a la parte ${i} de ${n} no le tocó ninguna portable: cero no es verde (¿más partes que portables?)`); process.exit(1);
+  }
   // primero las más pesadas (a igual peso, en el orden de suites.json)
   portables = mine.map((e, at) => ({ e, at, w: weightOf(e) })).sort((a, b) => (b.w - a.w) || (a.at - b.at)).map((x) => x.e);
 }

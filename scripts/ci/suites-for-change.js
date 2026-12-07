@@ -51,9 +51,15 @@
  * la toque; la que lleva una excepción firmada corre como siempre. Sin saber qué cambió corren todas, y una lista que no
  * se deja leer no saltea ninguna.
  *
+ * LA COLA COMO RED (`--net-queue`, con `--direct`): en un pedido del repo público la red de lo salteado no es la noche
+ * sino la cola de merge, que corre todas las suites antes de que el pedido entre a main. Con esta opción `--direct`
+ * saltea sin foto nocturna, como si la red hubiera medido todas. La pasa sólo la CI pública en un `pull_request`
+ * (scripts/ci/public-ci.sh); en la cola y en main no se pasa, y ahí corren todas. Lo demás de `--direct` sigue igual:
+ * si el cambio toca cómo se eligen o corren las pruebas, corre todo.
+ *
  * Uso:  node suites-for-change.js --suites <suites.json> --scripts <raíz scripts del arnés>
  *            [--skills <carpeta de skills>] [--changed <archivo con un cambio por línea>] [--heavy <heavy-suites.json>]
- *            [--changed-with-docs <la lista entera, con los .md>] [--deps|--direct [--nightly <ultimo-suites.json>] [--added-removed <archivo>]]
+ *            [--changed-with-docs <la lista entera, con los .md>] [--deps|--direct [--nightly <ultimo-suites.json>|--net-queue] [--added-removed <archivo>]]
  *            [--over-limit <suites-over-limit.json>]
  * Salida (stdout): `ROOT\tagent-skills\t<carpeta>\t<de dónde salió>\t<ok|missing>` (una línea; de dónde salió:
  *        variable | own-clone | installed | --skills), `RUN\t<ruta absoluta>` por suite a correr, en el orden de
@@ -501,7 +507,7 @@ function main(argv) {
   const suitesFile = arg(argv, '--suites');
   const scriptsRoot = arg(argv, '--scripts');
   if (!suitesFile || !scriptsRoot) {
-    process.stderr.write('uso: suites-for-change.js --suites <suites.json> --scripts <dir> [--skills <dir>] [--changed <archivo>] [--changed-with-docs <archivo>] [--heavy <heavy-suites.json>] [--deps|--direct [--nightly <ultimo-suites.json>] [--added-removed <archivo>]] [--groups-alone] [--over-limit <suites-over-limit.json>]\n');
+    process.stderr.write('uso: suites-for-change.js --suites <suites.json> --scripts <dir> [--skills <dir>] [--changed <archivo>] [--changed-with-docs <archivo>] [--heavy <heavy-suites.json>] [--deps|--direct [--nightly <ultimo-suites.json>|--net-queue] [--added-removed <archivo>]] [--groups-alone] [--over-limit <suites-over-limit.json>]\n');
     return 2;
   }
   let root;
@@ -630,6 +636,8 @@ function main(argv) {
   // instalador eran ~115 de los 325 minutos de ese «corre todo»). Si el cambio toca el criterio del grupo
   // (`GROUP_CRITERION`), o no se sabe qué cambió, corren.
   const direct = argv.includes('--direct');
+  // quién corre lo salteado, para el motivo de cada SKIP: la noche, o la cola de merge con `--net-queue`
+  const quienCorre = argv.includes('--net-queue') ? 'la corre la cola de merge antes de main' : 'la corre el banco nocturno';
   const criterion = listed.known ? listed.files.map((f) => f.replace(/\\/g, '/')).filter((f) => GROUP_CRITERION.includes(f)) : [];
   const wantsGroups = argv.includes('--groups-alone') || direct;
   const groupsAlone = wantsGroups && listed.known && !criterion.length;
@@ -638,7 +646,9 @@ function main(argv) {
   if (direct && listed.known && changed.known) {
     const files = listed.files.map((f) => f.replace(/\\/g, '/'));
     const all = [...new Set([...itself, ...files.filter(runsAllDirect)])];
-    const net = nightlyMeasured(arg(argv, '--nightly'));
+    // la cola de merge corre todas antes de main: con ella de red, toda suite cuenta como medida
+    const net = argv.includes('--net-queue') ? { measured: { has: () => true } } : nightlyMeasured(arg(argv, '--nightly'));
+    if (argv.includes('--net-queue')) process.stderr.write('ℹ️  la red de lo salteado es la cola de merge: corre todas las suites antes de main\n');
     if (all.length) process.stderr.write(`ℹ️  el cambio toca cómo se eligen o corren las pruebas (${all.join(', ')}): corre todo\n`);
     else if (net.problem) process.stderr.write(`ℹ️  --direct no saltea nada: no hay red para lo salteado (${net.problem})\n`);
     else {
@@ -790,12 +800,12 @@ function main(argv) {
         // con --direct la red es por suite: la que la noche no midió corre, también la que se elige sólo por sus patrones
         else if (depsSel && depsSel.direct && !depsSel.measured.has(name)) { /* sin red: corre */ }
         else if (mode === false) {
-          lines.push(`SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}): la corre el banco nocturno`);
+          lines.push(`SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}): ${quienCorre}`);
           continue;
         } else if (depsSkip(s, files.filter((f) => !heavy.ignore.some((re) => re.test(f))), !depsSel.direct && mode === 'graph' && graphStillReviewed(s, name))) {
           lines.push(depsSel.direct
-            ? `SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}) y su código no nombra nada de lo que tocó: la corre el banco nocturno`
-            : `SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}) ni nada de lo que usa su código (scripts/ci/suite-deps.js): la corre el banco nocturno`);
+            ? `SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}) y su código no nombra nada de lo que tocó: ${quienCorre}`
+            : `SKIP\t${name}\tel cambio no toca lo que mide (${heavyFile}) ni nada de lo que usa su código (scripts/ci/suite-deps.js): ${quienCorre}`);
           continue;
         }
       }
@@ -808,15 +818,15 @@ function main(argv) {
         process.stderr.write(`⚠️  ${s.ruta}: «gate_only_when_touching» no es una lista de «<carpeta>/**» (${JSON.stringify(gate)}) — corre\n`);
       } else {
         if (!touches(changed.files, gate) && !ownPaths(s).some((own) => changed.files.includes(own))) {
-          lines.push(`SKIP\t${path.basename(s.ruta)}\tel cambio no toca ${gate.join(', ')}: la corre el banco nocturno`);
+          lines.push(`SKIP\t${path.basename(s.ruta)}\tel cambio no toca ${gate.join(', ')}: ${quienCorre}`);
           continue;
         }
       }
     }
     if (gate === undefined && depsSkip(s)) {
       lines.push(depsSel.direct
-        ? `SKIP\t${name}\tsu código no nombra nada de lo que tocó el cambio: la corre el banco nocturno`
-        : `SKIP\t${name}\tel cambio no toca nada de lo que usa su código (scripts/ci/suite-deps.js): la corre el banco nocturno`);
+        ? `SKIP\t${name}\tsu código no nombra nada de lo que tocó el cambio: ${quienCorre}`
+        : `SKIP\t${name}\tel cambio no toca nada de lo que usa su código (scripts/ci/suite-deps.js): ${quienCorre}`);
       continue;
     }
     lines.push(`RUN\t${abs}`);
