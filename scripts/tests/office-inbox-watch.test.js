@@ -181,3 +181,11 @@ test('Vigilante_SinPlazoPropio_SeVaSolo (8.183 T7, plazo) @story-8.183 @ac-7 @ac
   assert.strictEqual(om.watcherState(m.sdir, 's1').alive, false);
   assert.ok(!fs.existsSync(om.paths(m.sdir).watcher('s1')));
 });
+
+test('isToolName_VersionBinary @fix-T-607 — el binario de una versión de Claude Code es la herramienta; un número fuera de su carpeta, no', () => {
+  // 🔴 Falla con: reconocer sólo `claude`: la sesión de fondo de 2.1.337 no se despierta con los mensajes de la oficina
+  const W = require('../hooks/office-inbox-watch.js');
+  for (const c of ['/Users/u/.local/share/claude/versions/2.1.337', 'claude', '/usr/local/bin/claude', 'claude bg-spare', 'C:\\Users\\u\\.local\\share\\claude\\versions\\2.1.337.exe']) assert.strictEqual(W.isToolName(c), true, c);
+  for (const c of ['/Users/u/otro/versions/2.1.337', '2.1.337', 'node', '/Applications/Claude.app/Contents/MacOS/Claude']) assert.strictEqual(W.isToolName(c), false, c);
+});
+
