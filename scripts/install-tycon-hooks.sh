@@ -1348,7 +1348,9 @@ fi
 # Sin `2>/dev/null`, como el de sqlite3: el aviso va por stderr. Opt-outs: TYCON_NO_UV_CHECK=1 · TYCON_UV_AUTO_INSTALL=0.
 # ============================================================
 UV_ENSURE="$SCRIPT_DIR/setup/ensure-uv-python.js"
-if [[ -f "$UV_ENSURE" && "$CHECK_ONLY" != "1" ]] && command -v node >/dev/null 2>&1; then
+# sólo con la salida en una terminal (una persona que lo corre a mano): en el arranque de cada sesión no hace nada, y
+# lanzarlo igual suma un proceso de Node a cada arranque
+if [[ -f "$UV_ENSURE" && "$CHECK_ONLY" != "1" && -t 1 ]] && command -v node >/dev/null 2>&1; then
   node "$UV_ENSURE" || true
 fi
 

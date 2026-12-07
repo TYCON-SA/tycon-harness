@@ -115,6 +115,9 @@ test('UvPython_LosDosInstaladores_LoLlamanSinTaparElAviso', () => {
   const sh = fs.readFileSync(path.join(raiz, 'install-tycon-hooks.sh'), 'utf8');
   const ps1 = fs.readFileSync(path.join(raiz, 'install-tycon-hooks.ps1'), 'utf8');
   assert.match(sh, /node "\$UV_ENSURE" \|\| true\n/);
+  // sin una terminal no se lanza: en el arranque de cada sesión sumaba un proceso de Node sobre el tope
+  assert.match(sh, /"\$CHECK_ONLY" != "1" && -t 1 \]\]/, 'el .sh lo lanza sólo con la salida en una terminal');
+  assert.match(ps1, /-not \$Check -and -not \[Console\]::IsOutputRedirected -and/, 'el .ps1 lo lanza sólo con la salida en una consola');
   assert.match(ps1, /\$ErrorActionPreference = 'Continue'\n  try \{ & node \$uvEnsure \} catch \{ \} finally \{ \$ErrorActionPreference = \$eapU \}/, 'el aviso por stderr no se pierde con Stop');
   // la instalación de verdad la hace harness.js install, y sus renglones van al cierre que ve la persona
   const hj = fs.readFileSync(path.join(raiz, 'setup', 'harness.js'), 'utf8');
