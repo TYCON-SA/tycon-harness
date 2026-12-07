@@ -23,7 +23,9 @@
  *
  * Casos: scripts/tests/claude-versions.test.js.
  */
+const fs = require('fs');
 const os = require('os');
+const path = require('path');
 const { spawnSync } = require('child_process');
 
 // Medido en las transcripciones: hasta 2.1.292 el dato nunca está, desde 2.1.296 sí. De 2.1.293 a 2.1.295 no hay datos.
@@ -108,6 +110,46 @@ function startupNotice({ env = process.env, platform = process.platform, run = s
   return piecesOf(pieces).filter((p) => p.status === 'old').map((p) => `🔔 TYCON — decile a la persona en una línea: ${lateText(p.key, p.version)}. No frena el trabajo.`);
 }
 
+// La última versión medida por cada forma de entrar, en la carpeta del estado de la máquina.
+const BOX_CHECK_FILE = 'claude-box-check.json';
+
+/**
+ * Si el cuadro de las firmas va a salir con esta versión de Claude Code. La actualización automática queda prendida, y
+ * una versión nueva puede cambiar los procesos que el freno de firmas reconoce (pasó con 2.1.337): la primera sesión de
+ * cada versión, por forma de entrar, corre la lectura del árbol del freno (`saleElCuadro` del freno de firmas) y avisa
+ * una vez si el cuadro no va a salir, o si no lo pudo medir. Lo anota en hook-errors.log. La misma versión no se vuelve
+ * a medir. Sin persona (`claude -p`), sin versión leída o con el aviso apagado, ni mide ni anota.
+ */
+function boxNotice({ env = process.env, home = os.homedir(), platform = process.platform, diagnose, now = Date.now() } = {}) {
+  if (env.TYCON_CLAUDE_VERSION_NOTICE === '0') return [];
+  const entrypoint = entrypointOf(env);
+  if (!STARTUP_ENTRYPOINTS.includes(entrypoint)) return [];
+  const version = runningVersion(env);
+  if (!version) return [];
+  const dir = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(home);
+  const file = path.join(dir, BOX_CHECK_FILE);
+  let checked = {};
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (j && typeof j === 'object' && !Array.isArray(j)) checked = j; } catch (_) { /* sin registro: se mide */ }
+  if (checked[entrypoint] && checked[entrypoint].version === version) return [];
+  let r;
+  try {
+    r = (diagnose || (() => require('./owner-window.js').saleElCuadro({ casa: home, plataforma: platform })))();
+  } catch (e) { r = { ok: null, motivo: `el diagnóstico falló (${e.message})` }; }
+  if (!r || (r.ok !== true && r.ok !== false)) r = { ok: null, motivo: (r && r.motivo) || 'el diagnóstico no dio respuesta' };
+  const at = new Date(now).toISOString();
+  // se anota antes de avisar: si no se puede escribir, el aviso sale de nuevo en el próximo arranque, nunca se calla
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ ...checked, [entrypoint]: { version, ok: r.ok, at } }, null, 2)}\n`);
+  } catch (_) { /* sin registro: se mide de nuevo la próxima */ }
+  if (r.ok === true) return [];
+  const text = r.ok === false
+    ? `con Claude Code ${version} la firma con cuadro no va a salir: ${r.motivo}`
+    : `con Claude Code ${version} no medido si la firma con cuadro sale: ${r.motivo}`;
+  try { fs.appendFileSync(path.join(dir, 'hook-errors.log'), `[${at}] claude-versions: ${text}\n`); } catch (_) { /* el aviso sale igual */ }
+  return [`🔔 TYCON — decile a la persona en una línea: ${text}. Las firmas siguen por la terminal; avisá a quien mantiene el arnés. (Sale una vez por versión.)`];
+}
+
 /** Las líneas de `harness.js doctor`: `{ level: ok | warn, text }`. Todas empiezan igual para que `/tycon-harness` las liste. */
 function doctorItems({ env = process.env, platform = process.platform, run = spawnSync } = {}) {
   const { entrypoint, pieces } = versionsInUse({ env, platform, run });
@@ -138,4 +180,4 @@ function clickHint(record) {
   return `. Tu Claude Code está en ${version}, y por debajo de ${MIN_VERSION} tu click en el cuadro no firma: actualizalo`;
 }
 
-module.exports = { MIN_VERSION, isOlder, runningVersion, consoleVersion, versionsInUse, startupNotice, doctorItems, clickHint, entrypointOf };
+module.exports = { MIN_VERSION, isOlder, runningVersion, consoleVersion, versionsInUse, startupNotice, boxNotice, doctorItems, clickHint, entrypointOf };

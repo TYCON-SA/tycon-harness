@@ -182,3 +182,148 @@ test('Gancho_ConSuVariableApagada_NoDiceNadaDeLaVersion', (t) => {
   const out = correrGancho(t, { CLAUDE_CODE_ENTRYPOINT: 'cli', AI_AGENT: agente(VIEJA), TYCON_CLAUDE_VERSION_NOTICE: '0' });
   assert.doesNotMatch(out, /consola de Claude/);
 });
+
+// --- T-611: una versión nueva de Claude Code que rompe la firma con cuadro --------------------------------------------
+// Claude Code se actualiza solo, y una versión nueva puede cambiar los procesos que el freno reconoce: con 2.1.337 la
+// sesión de fondo pasó a correr desde el binario de su versión, y el cuadro de las firmas dejó de salir sin que nadie lo
+// supiera hasta que una firma falló. Al arrancar con una versión que esta máquina no midió, el arnés corre la misma
+// lectura del árbol que el freno y avisa una vez si el cuadro no va a salir.
+// 🔴 Falla con: no medir al cambiar la versión, medir en cada arranque, dar por bueno lo que no se pudo leer, o un motivo
+// que trae los argumentos de los procesos.
+
+const ow = require('../lib/owner-window.js');
+
+const INICIO = 'Mon Dec  7 10:00:00 2026';
+const VERSIONES = '/Users/u/.local/share/claude/versions';
+const GANCHO = 201;
+const raiz = [{ pid: 1, ppid: 0, inicio: INICIO, comando: '/sbin/launchd', ejecutable: '/sbin/launchd' }];
+const anfitriones = [
+  { pid: 50, ppid: 1, inicio: INICIO, ejecutable: '/u/node_modules/@anthropic-ai/claude-code/bin/claude.exe', comando: '/u/node_modules/@anthropic-ai/claude-code/bin/claude.exe daemon run --origin transient' },
+  { pid: 60, ppid: 50, inicio: INICIO, ejecutable: '/Applications/ClaudeCode.app/Contents/MacOS/claude', comando: 'claude --bg-pty-host /tmp/x.pty.sock 200 50 -- /u/claude' }];
+const gancho = [
+  { pid: 200, ppid: 100, inicio: INICIO, comando: '/bin/zsh -c node /h/scripts/hooks/branch-guard-notice.js' },
+  { pid: GANCHO, ppid: 200, inicio: INICIO, comando: 'node /h/scripts/hooks/branch-guard-notice.js' }];
+const deFondo = (ejecutable, comando) => [...raiz, ...anfitriones, { pid: 100, ppid: 60, inicio: INICIO, ejecutable, comando }, ...gancho];
+const ARBOLES = {
+  // la de Tero-2 con 2.1.337: el binario de la versión, debajo de la terminal virtual y del daemon
+  'Tero-2': deFondo(`${VERSIONES}/2.1.337`, `${VERSIONES}/2.1.337 --session-id 0b6c --bg`),
+  // la de Halcon: la sesión de reserva de siempre, claude → claude → daemon
+  Halcon: deFondo('claude bg-spare', 'claude bg-spare --bg-spare /tmp/x.claim.sock'),
+  // una sesión en la terminal, la de todos los días
+  terminal: [...raiz, { pid: 10, ppid: 1, inicio: INICIO, ejecutable: '/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal', comando: '/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal' },
+    { pid: 20, ppid: 10, inicio: INICIO, ejecutable: '/bin/zsh', comando: '-zsh' },
+    { pid: 100, ppid: 20, inicio: INICIO, ejecutable: '/Users/u/.local/bin/claude', comando: 'claude' }, ...gancho],
+};
+// la próxima versión que mude el binario a donde el freno no lo busca: lo que pasó con 2.1.337 antes del arreglo
+const SIN_ARREGLO = deFondo('/Users/u/.local/share/claude/2.1.400', '/Users/u/.local/share/claude/2.1.400 --session-id 0b6c --bg');
+
+function casaDePrueba(t) {
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-box-'));
+  t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
+  return casa;
+}
+// la carpeta del estado como la resuelve el arnés: en una casa vacía, la de siempre
+const estado = (casa) => require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').stateDir(casa);
+const registro = (casa) => { try { return fs.readFileSync(path.join(estado(casa), 'hook-errors.log'), 'utf8'); } catch (_) { return ''; } };
+
+/** El diagnóstico real del freno sobre un árbol fijo, contando cuántas veces se lo corrió. */
+function diagnostico(casa, arbol, plataforma = 'darwin') {
+  const d = () => { d.veces += 1; return ow.saleElCuadro({ arbol, pid: GANCHO, casa, plataforma }); };
+  d.veces = 0;
+  return d;
+}
+const enTerminal = (v) => ({ CLAUDE_CODE_ENTRYPOINT: 'cli', AI_AGENT: agente(v) });
+
+test('SaleElCuadro_LeeElArbolComoElFreno @fix-T-611', () => {
+  for (const [nombre, arbol] of Object.entries(ARBOLES)) {
+    assert.deepStrictEqual(ow.saleElCuadro({ arbol, pid: GANCHO, casa: '/Users/u', plataforma: 'darwin' }), { ok: true, motivo: null }, nombre);
+  }
+  const roto = ow.saleElCuadro({ arbol: SIN_ARREGLO, pid: GANCHO, casa: '/Users/u', plataforma: 'darwin' });
+  assert.strictEqual(roto.ok, false);
+  assert.match(roto.motivo, /otra herramienta/);
+  assert.match(roto.motivo, /2\.1\.400/, 'el motivo nombra el proceso');
+  assert.doesNotMatch(roto.motivo, /--session-id|0b6c|--bg-pty-host|daemon run/, 'el motivo no trae argumentos');
+  const sinPantalla = [...raiz, { pid: 100, ppid: 1, inicio: INICIO, ejecutable: '/Users/u/.local/bin/claude', comando: 'claude -p hola' }, ...gancho];
+  assert.match(ow.saleElCuadro({ arbol: sinPantalla, pid: GANCHO, casa: '/Users/u', plataforma: 'darwin' }).motivo, /no tiene pantalla/);
+  assert.match(ow.saleElCuadro({ arbol: [...raiz, ...gancho], pid: GANCHO, casa: '/Users/u', plataforma: 'darwin' }).motivo, /no encontré el proceso de la herramienta/);
+  assert.deepStrictEqual(ow.saleElCuadro({ arbol: null, pid: GANCHO, casa: '/Users/u', plataforma: 'darwin' }).ok, null, 'sin árbol no es «sale»');
+});
+
+test('CuadroAlArrancar_VersionNuevaSinElArreglo_AvisaUnaVezYLoAnota @fix-T-611', (t) => {
+  const casa = casaDePrueba(t);
+  const d = diagnostico(casa, SIN_ARREGLO);
+  const lineas = cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: d });
+  assert.strictEqual(d.veces, 1);
+  assert.strictEqual(lineas.length, 1, JSON.stringify(lineas));
+  assert.match(lineas[0], /con Claude Code 2\.1\.400 la firma con cuadro no va a salir: la herramienta la lanzó otra herramienta/);
+  assert.doesNotMatch(lineas[0], /--session-id|0b6c/);
+  assert.match(registro(casa), /\] claude-versions: con Claude Code 2\.1\.400 la firma con cuadro no va a salir/);
+  // la misma versión no se vuelve a probar ni a avisar
+  assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.400'), home: casa, diagnose: d }), []);
+  assert.strictEqual(d.veces, 1, 'la misma versión no se vuelve a medir');
+  assert.strictEqual(registro(casa).split('\n').filter(Boolean).length, 1, 'se anota una vez');
+  // otra versión, sí
+  cv.boxNotice({ env: enTerminal('2.1.401'), home: casa, diagnose: d });
+  assert.strictEqual(d.veces, 2, 'una versión nueva se mide');
+});
+
+test('CuadroAlArrancar_ConElArreglo_NoAvisaYNoVuelveAMedir @fix-T-611', (t) => {
+  for (const [nombre, arbol] of Object.entries(ARBOLES)) {
+    const casa = casaDePrueba(t);
+    const d = diagnostico(casa, arbol);
+    assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: d }), [], nombre);
+    assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: d }), [], nombre);
+    assert.strictEqual(d.veces, 1, `${nombre}: la misma versión no se vuelve a medir`);
+    assert.strictEqual(registro(casa), '', `${nombre}: sin nada que anotar`);
+  }
+});
+
+test('CuadroAlArrancar_Windows_SinArbolEsNoMedidoUnaVez @fix-T-611', (t) => {
+  const casa = casaDePrueba(t);
+  const d = diagnostico(casa, null, 'win32');
+  const lineas = cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, platform: 'win32', diagnose: d });
+  assert.strictEqual(lineas.length, 1);
+  assert.match(lineas[0], /con Claude Code 2\.1\.337 no medido si la firma con cuadro sale: no pude leer los procesos/);
+  assert.doesNotMatch(lineas[0], /no va a salir/, 'lo que no se leyó no es una rotura');
+  assert.match(registro(casa), /no medido/);
+  assert.deepStrictEqual(cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, platform: 'win32', diagnose: d }), []);
+  assert.strictEqual(d.veces, 1);
+});
+
+test('CuadroAlArrancar_CadaFormaDeEntrarTieneSuVersion @fix-T-611', (t) => {
+  // la consola y la extensión de VS Code se actualizan por separado: pasar de una a otra no vuelve a medir
+  const casa = casaDePrueba(t);
+  const d = diagnostico(casa, ARBOLES.terminal);
+  cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: d });
+  cv.boxNotice({ env: { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', AI_AGENT: agente('2.1.330') }, home: casa, diagnose: d });
+  cv.boxNotice({ env: enTerminal('2.1.337'), home: casa, diagnose: d });
+  cv.boxNotice({ env: { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', AI_AGENT: agente('2.1.330') }, home: casa, diagnose: d });
+  assert.strictEqual(d.veces, 2);
+});
+
+test('CuadroAlArrancar_SinPersonaSinVersionOApagado_NoMideNiAnota @fix-T-611', (t) => {
+  const casos = {
+    'claude -p': { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', AI_AGENT: agente('2.1.400') },
+    'sin versión': { CLAUDE_CODE_ENTRYPOINT: 'cli' },
+    'fuera de una sesión': {},
+    apagado: { ...enTerminal('2.1.400'), TYCON_CLAUDE_VERSION_NOTICE: '0' },
+  };
+  for (const [nombre, env] of Object.entries(casos)) {
+    const casa = casaDePrueba(t);
+    const d = diagnostico(casa, SIN_ARREGLO);
+    assert.deepStrictEqual(cv.boxNotice({ env, home: casa, diagnose: d }), [], nombre);
+    assert.strictEqual(d.veces, 0, nombre);
+    assert.ok(!fs.existsSync(estado(casa)), `${nombre}: no escribe nada`);
+  }
+});
+
+test('Gancho_AnotaLaVersionMedida @fix-T-611', (t) => {
+  // el gancho de verdad, en una casa de prueba: anota la versión que midió para esta forma de entrar
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-box-gancho-'));
+  t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_MAINTAINERS_SYNC: '0', ...enTerminal('2.1.399') };
+  const r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', env, input: '{}', timeout: 30000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const anotado = JSON.parse(fs.readFileSync(path.join(estado(casa), 'claude-box-check.json'), 'utf8'));
+  assert.strictEqual(anotado.cli.version, '2.1.399');
+});

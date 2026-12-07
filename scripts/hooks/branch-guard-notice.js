@@ -37,7 +37,8 @@
 // throttle a propósito: mientras la condición exista, cada sesión nueva la ve — un aviso que
 // se calla es exactamente el silencio que este hook combate.
 //
-// También dice si la versión de Claude de esta sesión no alcanza para que el click firme (scripts/lib/claude-versions.js).
+// También dice si la versión de Claude de esta sesión no alcanza para que el click firme (scripts/lib/claude-versions.js),
+// y, una vez por versión nueva, si con ella el cuadro de las firmas no va a salir.
 //
 // Off: TYCON_BRANCH_GUARD=0 (todo) · TYCON_CLAUDE_VERSION_NOTICE=0 (sólo la versión de Claude)
 // Fail-open total: cualquier error → exit 0 sin output (nunca rompe el arranque).
@@ -464,6 +465,11 @@ try {
   try {
     const lib = path.join(__dirname, '..', 'lib', 'claude-versions.js');
     if (fs.existsSync(lib)) harnessLines.push(...require(lib).startupNotice());
+  } catch (_) { /* fail-open */ }
+  // Con una versión de Claude que esta máquina no midió: si el cuadro de las firmas va a salir. Una vez por versión.
+  try {
+    const lib = path.join(__dirname, '..', 'lib', 'claude-versions.js');
+    if (fs.existsSync(lib)) harnessLines.push(...require(lib).boxNotice());
   } catch (_) { /* fail-open */ }
 
   const hs = harnessState();
