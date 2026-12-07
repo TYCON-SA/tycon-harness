@@ -27,6 +27,7 @@ test('L1 LaunchEnv_SacaLasMarcasYLaIdentidad_DejaLoDemas', () => {
     CLAUDE_CODE_BRIDGE_SESSION_ID: 'puente', CLAUDE_CODE_MESSAGING_SOCKET: '/tmp/madre.sock', CLAUDE_CODE_MESSAGING_TOKEN: 'token',
     CLAUDE_CODE_CHILD_NOTES_DIR: '/tmp/notas', CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_JOB_DIR: '/tmp/trabajo', CLAUDE_PID: '4242',
     AI_AGENT: 'claude-code_2-1-337_agent', Claude_Code_Messaging_Token: 'otro', claudecode: '1',
+    CLAUDE_AGENT_SDK_VERSION: '0.9', CLAUDE_EFFORT: 'high', TYCON_SESSION_ID: 'sid-madre', CODEX_SESSION_ID: 'codex', CODEX_THREAD_ID: 'hilo',
   };
   const resto = { PATH: '/usr/bin', HOME: '/casa', CLAUDE_CONFIG_DIR: '/casa/.claude', TYCON_REPOS_ROOT: '/r', MI_VARIABLE: 'queda' };
   assert.deepStrictEqual(launchEnv({ ...madre, ...resto }), resto);
@@ -39,7 +40,8 @@ test('L1 LaunchEnv_SacaLasMarcasYLaIdentidad_DejaLoDemas', () => {
 // 🔴 Falla con: una llamada al lanzador (open, relaunch, close, stop) que no pasa el ambiente limpio y hereda el entero.
 test('L2 Lanzador_TodasLasLlamadasVanSinLaMadre', () => {
   const src = fs.readFileSync(COORD, 'utf8');
-  const llamadas = [...src.matchAll(/spawnSync\(launcher\.bin,[^\n]*(?:\n[^\n]*){0,2}/g)].map((m) => m[0]);
+  // cada llamada, desde «spawnSync(launcher.bin» hasta el cierre de sus opciones («})»): ni más ni menos
+  const llamadas = [...src.matchAll(/spawnSync\(launcher\.bin,/g)].map((m) => src.slice(m.index, src.indexOf('})', m.index) + 2));
   assert.ok(llamadas.length >= 2, `encontré ${llamadas.length} llamadas al lanzador`);
   for (const l of llamadas) assert.match(l, /env: launchEnv\(\)/, l.split('\n')[0]);
   assert.doesNotMatch(src, /spawn\(launcher\.bin/, 'un lanzamiento sin esperar también tendría que ir sin la madre');

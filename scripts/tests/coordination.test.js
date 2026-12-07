@@ -409,6 +409,7 @@ const MADRE = {
   CLAUDE_CODE_BRIDGE_SESSION_ID: 'puente-madre', CLAUDE_CODE_MESSAGING_SOCKET: '/tmp/madre.sock', CLAUDE_CODE_MESSAGING_TOKEN: 'token-madre',
   CLAUDE_CODE_CHILD_NOTES_DIR: '/tmp/notas-madre', CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_JOB_DIR: '/tmp/trabajo-madre', CLAUDE_PID: '4242',
   AI_AGENT: 'claude-code_2-1-337_agent', Claude_Code_Messaging_Token: 'otro-token',
+  TYCON_SESSION_ID: 'sid-madre', CODEX_SESSION_ID: 'codex-madre', CODEX_THREAD_ID: 'hilo-madre', CLAUDE_AGENT_SDK_VERSION: '0.9', CLAUDE_EFFORT: 'high',
 };
 /** Corre `fn` con las variables de la sesión madre en el ambiente de este proceso, y lo deja como estaba. */
 function conLaMadre(fn) {
@@ -437,7 +438,8 @@ test('T24e Open_SinLasMarcasNiLaIdentidadDeLaSesionMadre', () => {
   assert.ok(env.PATH || env.Path, 'con su PATH');
   // relaunch y los verbos de close y stop van por el mismo lanzador
   const c = closeLab();
-  const rr = conLaMadre(() => C.relaunch({ ...c.closeOpts, id: ID, launcher: envLauncher(c, 'relanzada') }));
+  // el lanzador de juguete no deja la sesión viva: sin `waitMs`, relaunch la esperaría 30 s
+  const rr = conLaMadre(() => C.relaunch({ ...c.closeOpts, id: ID, waitMs: 300, launcher: envLauncher(c, 'relanzada') }));
   assert.ok(fs.existsSync(path.join(c.root, 'relanzada.json')), rr.message);
   assert.deepStrictEqual(sinLaMadre(JSON.parse(fs.readFileSync(path.join(c.root, 'relanzada.json'), 'utf8'))), []);
 });

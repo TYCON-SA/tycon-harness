@@ -1798,12 +1798,14 @@ const resolveLauncher = (opts, what) => opts.launcher || claudeLauncher(opts.win
 const launchArgv = (launcher, args) => [...(launcher.prefix || []), ...args];
 
 // Lo que identifica a la sesión que llama, y que una sesión que ella abre o relanza no debe heredar: las marcas de Claude
-// Code (con CLAUDE_CODE_CHILD_SESSION heredada deja de guardar la conversación de la nueva, y se rompen /wip, la oficina y
-// la designación) y su identidad (con el id, el socket y el token de mensajes de la madre, la nueva podría hablar en su
-// nombre).
+// Code y del programa que la corre (con CLAUDE_CODE_CHILD_SESSION heredada deja de guardar la conversación de la nueva, y
+// se rompen /wip, la oficina y la designación; el esfuerzo de la madre no es el de la nueva) y su identidad, también la de
+// respaldo que lee el arnés (con el id, el socket y el token de mensajes de la madre, la nueva podría hablar en su
+// nombre). La configuración de la persona (CLAUDE_CONFIG_DIR y las demás) pasa tal cual.
 const DE_LA_SESION_MADRE = new Set(['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID',
   'CLAUDE_CODE_BRIDGE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_NOTES_DIR',
-  'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_JOB_DIR', 'CLAUDE_PID', 'AI_AGENT']);
+  'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_JOB_DIR', 'CLAUDE_PID', 'AI_AGENT', 'CLAUDE_AGENT_SDK_VERSION', 'CLAUDE_EFFORT',
+  'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID']);
 
 /** El ambiente del lanzador: el de este proceso sin lo de la sesión madre. En Windows los nombres no distinguen mayúsculas. */
 function launchEnv(env = process.env) {
