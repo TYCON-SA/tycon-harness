@@ -336,10 +336,23 @@ test('UvPython_DeFondo_ElProcesoInstalaYDejaLoQueDijoEnSuRegistro', (t) => {
   // de fondo no se dice lo de la instalación a mano
   assert.match(dicho, /La actualización lo reintenta mañana/);
   assert.doesNotMatch(dicho, /se instaló igual|volvé a instalar el arnés/);
-  // el registro tiene tope: pasado, queda la mitad más nueva
-  fs.writeFileSync(path.join(stateDir, ENSURE().REGISTRO), 'x'.repeat(ENSURE().REGISTRO_TOPE + 10));
+  // el registro tiene tope: pasado, quedan las líneas enteras más nuevas, por bytes aunque haya tildes
+  const renglones = Array.from({ length: 2000 }, (_, i) => `línea ${String(i).padStart(4, '0')} con tildes áéíóú y signos ¿¡`);
+  fs.writeFileSync(path.join(stateDir, ENSURE().REGISTRO), `${renglones.join('\n')}\n`);
   ENSURE().deFondo({ env: { PATH: '/usr/bin' }, platform: 'darwin', run: mal.run, has: mal.has, stateDir, now: () => Date.now() + 4 * 24 * 3600000 });
-  assert.ok(fs.statSync(path.join(stateDir, ENSURE().REGISTRO)).size < ENSURE().REGISTRO_TOPE);
+  const recortado = fs.readFileSync(path.join(stateDir, ENSURE().REGISTRO), 'utf8');
+  assert.ok(Buffer.byteLength(recortado) < ENSURE().REGISTRO_TOPE, `${Buffer.byteLength(recortado)} bytes`);
+  assert.match(recortado.split('\n')[0], /^línea \d{4} con tildes áéíóú y signos ¿¡$/, 'empieza en una línea entera');
+  assert.ok(recortado.includes('línea 1999'), 'quedan las más nuevas');
+  assert.ok(!recortado.includes('línea 0000'), 'se van las más viejas');
+});
+
+test('UvPython_DeFondo_UnLanzamientoQueFalla_QuedaEnElRegistro', (t) => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ensure-uv-fondo-'));
+  t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
+  const r = ENSURE().lanzarDeFondo({ falta: 'uv', home: os.userInfo().homedir, stateDir, env: { PATH: '' }, spawn: () => { throw new Error('sin node'); } });
+  assert.strictEqual(r, false);
+  assert.match(fs.readFileSync(path.join(stateDir, ENSURE().REGISTRO), 'utf8'), /no pude lanzar la instalación de fondo \(sin node\); lo reintento mañana/);
 });
 
 test('UvPython_DeFondo_ElGuionEnUnLaboratorio_SaleSinHacerNada', () => {

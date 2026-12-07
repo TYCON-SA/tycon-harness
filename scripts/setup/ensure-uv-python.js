@@ -227,20 +227,37 @@ function lanzarDeFondo({ falta, home, stateDir, env = process.env, spawn = requi
     // separado de la consola que lo lanzó y sin nada atado: termina solo, y el freno de firmas no lo cuenta como una consola
     // de fondo viva. Corre desde la casa: en Windows `cmd` busca primero en la carpeta actual
     const hijo = spawn(process.execPath, [__filename, '--background', '--state-dir', stateDir], { detached: true, stdio: 'ignore', windowsHide: true, cwd: home, env });
-    if (hijo && typeof hijo.on === 'function') hijo.on('error', () => { /* sin node: el aviso de cada día sigue */ });
+    // un lanzamiento que falla espera hasta mañana (al revés, un fallo fijo se relanzaría en cada mirada): queda dicho
+    if (hijo && typeof hijo.on === 'function') hijo.on('error', (e) => anotarEnElRegistro(stateDir, `⚠️  tycon: no pude lanzar la instalación de fondo (${e && e.code ? e.code : 'error'}); lo reintento mañana`, now));
     if (hijo && typeof hijo.unref === 'function') hijo.unref();
     return true;
-  } catch (_) { return false; }
+  } catch (e) {
+    if (stateDir) anotarEnElRegistro(stateDir, `⚠️  tycon: no pude lanzar la instalación de fondo (${String(e && e.message).split('\n')[0]}); lo reintento mañana`, now);
+    return false;
+  }
+}
+
+/** Una línea en el registro de la instalación de fondo, con su hora. Pasado el tope, antes quedan las líneas enteras más nuevas. */
+function anotarEnElRegistro(stateDir, linea, now = Date.now) {
+  const archivo = path.join(stateDir, REGISTRO);
+  try {
+    fs.mkdirSync(stateDir, { recursive: true });
+    try {
+      if (fs.statSync(archivo).size > REGISTRO_TOPE) {
+        // por bytes, y desde el primer renglón entero: un recorte por caracteres podía pasar del tope o partir una línea
+        const cola = fs.readFileSync(archivo).subarray(-REGISTRO_TOPE / 2);
+        const corte = cola.indexOf(10);
+        fs.writeFileSync(archivo, corte >= 0 ? cola.subarray(corte + 1) : Buffer.alloc(0));
+      }
+    } catch (_) { /* sin registro todavía */ }
+    fs.appendFileSync(archivo, `[${new Date(now()).toISOString()}] ${linea}\n`);
+  } catch (_) { /* sin registro: el aviso de cada día sigue */ }
 }
 
 /** El proceso de fondo: corre el paso y deja lo que dijo en su registro. Devuelve lo que devolvió `ensure`. */
 function deFondo({ env = process.env, platform = process.platform, run = undefined, has = undefined, stateDir, now = Date.now } = {}) {
-  const archivo = path.join(stateDir, REGISTRO);
-  const anotarLinea = (m) => { try { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(archivo, `${m}\n`); } catch (_) { /* sin registro: el aviso de cada día sigue */ } };
-  try {
-    if (fs.statSync(archivo).size > REGISTRO_TOPE) fs.writeFileSync(archivo, fs.readFileSync(archivo, 'utf8').slice(-REGISTRO_TOPE / 2));
-  } catch (_) { /* sin registro todavía */ }
-  anotarLinea(`[${new Date(now()).toISOString()}] de fondo, en la actualización`);
+  const anotarLinea = (m) => anotarEnElRegistro(stateDir, m, now);
+  anotarLinea('de fondo, en la actualización');
   try { return ensure({ env, platform, run, has, stateDir, now, log: anotarLinea, warn: anotarLinea, deFondo: true }); } catch (e) {
     anotarLinea(`⚠️  tycon: no pude revisar uv y Python (${String(e && e.message).split('\n')[0]})`);
     return { estado: 'aviso', falta: null, comando: null };
