@@ -20,6 +20,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+// un guion más grande que lo que el freno lee entero: sale del tope, así sigue siéndolo si el tope cambia
+const MAS_QUE_EL_TOPE = require(path.join(__dirname, '..', 'lib', 'bash-gate-words.js')).GUION_TOPE + 44 * 1024;
 
 const bash = require(path.join(__dirname, '..', 'on-bash-write-gate.js'));
 
@@ -157,11 +159,11 @@ test('T7 Tar_DestinoQueNoEsDeMktemp_Frena', () => {
   for (const c of casos) assert.ok(juzgar(e, c, e.arnes).includes(CONSTANCIA), `no se sabe qué trae, dentro de un repo: ${c.slice(0, 80)}`);
 });
 
-/** Un guion de más de 256 KB, en otra copia del arnés, que escribe un archivo; `cabeza` va arriba de todo. */
+/** Un guion más grande que el tope del freno, en otra copia del arnés, que escribe un archivo; `cabeza` va arriba de todo. */
 function guionGrande(dir, nombre, cabeza) {
   const relleno = '// ' + 'x'.repeat(200) + '\n';
   const archivo = path.join(dir, nombre);
-  fs.writeFileSync(archivo, `const fs = require('fs');\n${cabeza}\nfs.writeFileSync('salida.txt', 'x');\n` + relleno.repeat(Math.ceil((300 * 1024) / relleno.length)));
+  fs.writeFileSync(archivo, `const fs = require('fs');\n${cabeza}\nfs.writeFileSync('salida.txt', 'x');\n` + relleno.repeat(Math.ceil((MAS_QUE_EL_TOPE) / relleno.length)));
   return archivo;
 }
 

@@ -20,6 +20,8 @@ const RAIZ = path.join(SCRIPTS, '..', '..', '..');
 const GATE = path.join(SCRIPTS, 'on-bash-write-gate.js');
 const sg = require(path.join(SCRIPTS, 'lib', 'story-gate.js'));
 const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
+// lo que el freno lee entero de un guion; uno más grande se juzga por lo que nombra
+const { GUION_TOPE } = require(path.join(SCRIPTS, 'lib', 'bash-gate-words.js'));
 const { editEventsFrom } = require(path.join(RAIZ, 'scripts', 'lib', 'hook-io.js'));
 const SID = 's-fila-177';
 const FILA = '{"story":"9.9","campo":"advisors_exempt"}';
@@ -141,8 +143,26 @@ test('T2 Camino1_GuionDeShell_Frena', (t) => {
   frena(l, `sh ${adentro}`, 'un guion que corre otro');
   // uno que no se lee entero y nombra la constancia
   const grande = path.join(l.fuera, 'grande.sh');
-  fs.writeFileSync(grande, `#!/bin/sh\n${'# relleno\n'.repeat(30000)}echo x >> .tycon/exemptions.jsonl\n`);
+  fs.writeFileSync(grande, `#!/bin/sh\n${'# relleno\n'.repeat(Math.ceil((GUION_TOPE + 44 * 1024) / 10))}echo x >> .tycon/exemptions.jsonl\n`);
+  assert.ok(fs.statSync(grande).size > GUION_TOPE, 'el guion pasa el tope');
   frena(l, `sh ${grande}`, 'guion grande que nombra la constancia');
+});
+
+// T-608 GuionDeShell_EntreElTopeViejoYElNuevo_SeLeeEntero
+// 🔴 Falla con: un tope de 256 KB para los guiones de shell. Uno de ~300 KB (como la suite de bash de los controles de
+//    base, que nombra constancias como dato) frenaba en falso por nombrar una; hasta el tope se lee entero y se mira
+//    renglón por renglón: el que de verdad escribe la constancia sigue frenando.
+test('T-608 GuionDeShell_EntreElTopeViejoYElNuevo_SeLeeEntero', (t) => {
+  const l = lab(t);
+  assert.ok(GUION_TOPE >= 512 * 1024, 'el tope deja entrar un guion de ~300 KB');
+  const relleno = '# relleno\n'.repeat(Math.ceil((300 * 1024) / 10));
+  const nombra = path.join(l.fuera, 'nombra.sh');
+  fs.writeFileSync(nombra, `#!/bin/sh\n# la constancia vive en .tycon/exemptions.jsonl\n${relleno}echo hola\n`);
+  assert.ok(fs.statSync(nombra).size > 256 * 1024, 'el guion pasa el tope viejo');
+  pasa(l, `sh ${nombra}`, 'sólo nombra la constancia');
+  const escribe = path.join(l.fuera, 'escribe.sh');
+  fs.writeFileSync(escribe, `#!/bin/sh\n${relleno}echo '${FILA}' >> .tycon/exemptions.jsonl\n`);
+  frena(l, `sh ${escribe}`, 'escribe la constancia');
 });
 
 test('T3 Camino2_ComodinEnElNombre_Frena', (t) => {
