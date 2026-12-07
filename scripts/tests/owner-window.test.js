@@ -2810,7 +2810,9 @@ test('Cuadro_ElMismoComandoDaElMismoCuadro_DesdeLaSesionODesdeLaCoordinadora', (
   assert.notStrictEqual(otro.sello, propia.sello, 'otro comando es otra aprobación');
   // el cambio de control muestra los archivos en cantidad y zonas (8.275), no el JSON ni las rutas
   const c = ow.cuadroPara({ firma: 'control-change', palabras: [`${MARKER}/../run-base-controls.sh`, 'approve', '--root', '/r', '--entries', '[{"path":"scripts/a.js","blob":"b1"},{"path":"scripts/b.js","blob":"b2"}]'], destino: 'ses-a', casa, sesion: 'ses-a' });
-  assert.match(c.pregunta, /Archivos: 2 archivos: 2 de código \(a y b\)\./);
+  // T-615: las zonas sin los nombres en la pregunta; los nombres, en el detalle
+  assert.match(c.pregunta, /Archivos: 2 archivos: 2 de código\./);
+  assert.ok(c.detalle.includes('Archivos: 2 archivos: 2 de código (a y b)'), JSON.stringify(c.detalle));
   // toda firma del catálogo dice qué pasa si sale mal
   const { SIGNATURES } = require('../lib/signatures.js');
   for (const s of SIGNATURES) assert.ok(s.ifWrong && s.ifWrong.length > 10, s.id);
@@ -4464,7 +4466,10 @@ test('T27 OwnerWindow_ClickDelDueno_NoDelegaNiVentana @story-8.196 @ac-13', (t) 
   assert.strictEqual(delegada.decision, 'deny', delegada.texto);
   assert.ok(delegada.cuadro && delegada.cuadro.clickDelDueno, 'el cuadro del click del dueño');
   assert.match(delegada.texto, /sólo el click del dueño/);
-  assert.match(delegada.cuadro.pregunta, /una llamada a un proceso, src\/a\.tsx:3/);
+  // T-615: el cuadro con opciones cabe en el tope; lo que hace (con el archivo y su renglón) va entero al detalle
+  assert.ok(delegada.cuadro.pregunta.length <= 600, delegada.cuadro.pregunta);
+  assert.ok(!/src\/a\.tsx/.test(delegada.cuadro.pregunta), delegada.cuadro.pregunta);
+  assert.ok(delegada.cuadro.detalle.some((l) => l.includes('una llamada a un proceso, src/a.tsx:3')), JSON.stringify(delegada.cuadro.detalle));
   // en una pestaña que pregunta: no abre la ventana
   const casa = conFrenoDeDatos(casaNueva(t));
   const ventana = pedir(casa, pideDatos());

@@ -245,23 +245,23 @@ test('SignatureQuestion_WaiversAndExtraRound_FromTheirSource (T37)', (t) => {
   // el crítico: sin informe, sin coincidencia, con una y con varias
   const crit = (cmd) => conFirma('critical-waiver')(c, `node ${MARKER} waive-critical ${cmd} --reason "lo cubre otra capa"`).pregunta;
   // T-615: sin el código de la regla ni el nombre del archivo en la pregunta (van al detalle)
-  assert.match(crit('--rule SEC-C1 --file a.js'), /Qué hace: Eximir en un archivo: no hay informe de hallazgos en esta ejecución\./);
+  assert.match(crit('--rule SEC-C1 --file a.js'), /Qué hace: Eximir una regla en un archivo: no hay informe de hallazgos en esta ejecución\./);
   const informe = path.join(c.runDir, 'findings.json');
   const hallazgo = (n, file) => ({ rule_id: 'SEC-C1', severity: 'CRITICAL', file, summary: `secreto en el código ${n}`, disposition: 'open' });
   fs.writeFileSync(informe, JSON.stringify([hallazgo(1, 'a.js'), ...[2, 3, 4, 5].map((n) => hallazgo(n, 'b.js')), hallazgo(6, undefined)]));
-  assert.match(crit('--rule SEC-C9 --file a.js'), /Eximir SEC-C9 en a\.js: no está en el informe de hallazgos\./);
+  assert.match(crit('--rule SEC-C9 --file a.js'), /Eximir una regla en un archivo: no está en el informe de hallazgos\./);
   const una = crit('--rule SEC-C1 --file a.js');
-  assert.match(una, /Qué hace: SEC-C1 en a\.js: secreto en el código 1\./);
+  assert.match(una, /Qué hace: una regla en un archivo: secreto en el código 1\./);
   assert.ok(una.includes('Completo en: el informe de hallazgos de la ejecución.'), una);
-  assert.match(crit('--rule SEC-C1 --file b.js'), /secreto en el código 2 · SEC-C1 en b\.js: secreto en el código 3 · y 2 más en el detalle\./);
+  assert.match(crit('--rule SEC-C1 --file b.js'), /secreto en el código 2 · una regla en un archivo: secreto en el código 3 · y 2 más en el detalle\./);
   // sin --file la exención se anota sin archivo (regla|): sólo exime, y sólo muestra, los hallazgos sin archivo
   const sinArchivo = crit('--rule SEC-C1');
-  assert.match(sinArchivo, /Qué hace: SEC-C1: secreto en el código 6\./);
+  assert.match(sinArchivo, /Qué hace: una regla: secreto en el código 6\./);
   assert.doesNotMatch(sinArchivo, /a\.js|b\.js/);
   // la vuelta extra: la vuelta, lo abierto del informe y su nota, con ella y sin ella
   const extra = () => conFirma('extra-round')(c, `node ${PIPELINE} smart-reloop --iter 3 --extra-round`).pregunta;
   // 8.275: dos renglones, la vuelta con lo abierto y la nota
-  assert.match(extra(), /Qué hace: Vuelta 3 de revisores: Sigue abierto: SEC-C1 en a\.js, bloquea; .* · Sin nota de repensar de la vuelta 3\./);
+  assert.match(extra(), /Qué hace: Vuelta 3 de revisores: Sigue abierto: «secreto en el código 1», bloquea; .* · Sin nota de repensar de la vuelta 3\./);
   assert.ok(extra().includes('Completo en: la carpeta de la ejecución.'), extra());
   const nota = path.join(c.runDir, 'rethink', 'iter-3.json');
   fs.mkdirSync(path.dirname(nota), { recursive: true });
@@ -463,7 +463,7 @@ test('SignatureQuestion_BrokenSource_SaysItCouldNotRead', (t) => {
   const c = corrida(t);
   fs.writeFileSync(path.join(c.runDir, 'findings.json'), '{ roto');
   const crit = conFirma('critical-waiver')(c, `node ${MARKER} waive-critical --rule SEC-C1 --file a.js --reason "x"`).pregunta;
-  assert.match(crit, /Eximir en un archivo: no pude leer el informe de hallazgos \(no se entiende.*Completo en: el informe de hallazgos de la ejecución\./);
+  assert.match(crit, /Eximir una regla en un archivo: no pude leer el informe de hallazgos \(no se entiende.*Completo en: el informe de hallazgos de la ejecución\./);
   assert.doesNotMatch(crit, /no hay informe/);
   fs.mkdirSync(path.join(c.runDir, 'rethink'), { recursive: true });
   fs.writeFileSync(path.join(c.runDir, 'rethink', 'iter-2.json'), '{ roto');
@@ -1238,10 +1238,14 @@ test('SignatureQuestion_WhatItDoes_TwoLinesCutAtSentence (T4) @story-8.275 @ac-1
   for (const l of lineas) assert.ok(q.detalle.some((d) => d.includes(l)), `el detalle no trae entero: ${l}`);
 });
 
-test('SignatureQuestion_GuardadoAjeno_NotCut (T4) @story-8.275 @ac-1', () => {
+// T-615, todo cuadro entra en el tope: el guardado ajeno se resume como los demás cuadros; lo entero va al detalle (y la fuente lo
+// escribe a un archivo)
+test('SignatureQuestion_GuardadoAjeno_Summary_AllInDetail (T4) @story-8.275 @ac-1 @T-615', () => {
   const lineas = largas(4).map((l) => `${l} /r/repo/archivo.js`);
   const q = oa.cuadroDe({ firma: 'adhoc-lane:guardado-ajeno', destino: 'ses-a', que: 'dejar pasar un guardado ajeno', queHace: lineas, todoQueHace: true, siSaleMal: 'se revierte', huella: 'ab12cd34' });
-  assert.ok(q.pregunta.includes(`Qué hace: ${lineas.join(' · ')}.`), q.pregunta);
+  assert.match(q.pregunta, /y 2 más en el detalle/);
+  assert.ok(!q.pregunta.includes('archivo.js') && !q.pregunta.includes('/r/repo'), q.pregunta);
+  for (const l of lineas) assert.ok(q.detalle.includes(`Qué hace: ${l}`), `el detalle no trae entero: ${l}`);
 });
 
 // 🔴 Falla con: «el comando: node /Users/<persona>/…/marker.js …» en una firma sin fuente, cortado con «…».
@@ -1251,7 +1255,9 @@ test('SignatureQuestion_NoSourceFirma_CatalogLineAndShortCommand (T5) @story-8.2
   const perdida = conFirma('lost-run')(c, `node ${MARKER} clear-session ses-b --lost --repo ${lejos}repo`);
   const qh = queHaceDe(perdida);
   assert.ok(qh.startsWith(sig.SIGNATURES.find((s) => s.id === 'lost-run').approves), qh);
-  assert.match(qh, /el comando: marker\.js clear-session ses-b --lost --repo repo/);
+  // T-615: el comando no va en la pregunta; el renglón entero, en el detalle
+  assert.ok(!sinSello(perdida).includes('el comando'), perdida.pregunta);
+  assert.match(enElDetalle(perdida, 'Qué hace:'), /el comando: marker\.js clear-session ses-b --lost --repo/);
   assert.doesNotMatch(sinSello(perdida), RUTA_ABSOLUTA);
   assert.ok(!perdida.pregunta.includes('…'), perdida.pregunta);
   assert.ok(enElDetalle(perdida, 'El comando:').includes(`${lejos}repo`), JSON.stringify(perdida.detalle));
@@ -1262,7 +1268,7 @@ test('SignatureQuestion_NoSourceFirma_CatalogLineAndShortCommand (T5) @story-8.2
   // sign-file: su texto propio, con el archivo por su nombre; la ruta entera en el detalle
   const archivo = `${lejos}evidencia.md`;
   const firmaArchivo = conFirma('escape:dod_runtime_exempt')(c, `node ${MARKER} sign-file dod_runtime_exempt ${archivo}`);
-  assert.match(queHaceDe(firmaArchivo), /sobre el archivo evidencia\.md/);
+  assert.match(queHaceDe(firmaArchivo), /sobre el archivo/);
   assert.doesNotMatch(sinSello(firmaArchivo), RUTA_ABSOLUTA);
   assert.ok(!firmaArchivo.pregunta.includes('…'), firmaArchivo.pregunta);
   assert.ok(firmaArchivo.detalle.some((l) => l.includes(archivo)), JSON.stringify(firmaArchivo.detalle));
@@ -1297,7 +1303,8 @@ test('SignatureQuestion_PlanAndControls_FilesAsZones (T7) @story-8.275 @ac-4 @ac
     'scripts/tests/c.test.js', 'guides/x.md', 'guides/y.md', 'specs/story-9.99-prueba.md', '.tycon/advisors.yaml'];
   escribirPlan(c, ['# Plan', '', '## Qué hace', '', 'Hace algo.', '', '## Archivos', '', ...archivos.map((a) => `- ${a}`), ''].join('\n'));
   const p = cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' });
-  assert.match(p.pregunta, /Archivos: 11 archivos: 4 de código \(lib y tools\), 3 pruebas, 1 historia, 2 guías, 1 de configuración\./);
+  // T-615: las zonas sin los nombres del código en la pregunta (van al detalle)
+  assert.match(p.pregunta, /Archivos: 11 archivos: 4 de código, 3 pruebas, 1 historia, 2 guías, 1 de configuración\./);
   for (const a of archivos) assert.ok(!p.pregunta.includes(a) && !p.detalle.some((l) => l.includes(a)), `se ve ${a}`);
   const rutas = ['scripts/ci/a.sh', 'scripts/ci/b.sh', 'scripts/lib/c.js'];
   const r = repoConArchivos(t, rutas);
@@ -1353,10 +1360,12 @@ test('SignatureQuestion_EveryFirma_NoAbsolutePathNorEllipsis (T8) @story-8.275 @
   }
 });
 
-test('SignatureQuestion_GuardadoAjeno_ShownAsToday (T8) @story-8.275 @ac-7', () => {
+test('SignatureQuestion_GuardadoAjeno_PlainWithPathsInDetail (T8) @story-8.275 @ac-7 @T-615', () => {
   const lineas = ['Guarda en /r/repo con git commit', 'Los hooks: /r/repo/.githooks/pre-commit'];
   const q = oa.cuadroDe({ firma: 'adhoc-lane:guardado-ajeno', destino: 'ses-a', que: 'dejar pasar un guardado ajeno', queHace: lineas, todoQueHace: true, siSaleMal: 'se revierte', huella: 'ab12cd34' });
-  assert.ok(q.pregunta.includes(`Qué hace: ${lineas.join(' · ')}.`), q.pregunta);
+  // las rutas, por su nombre en la pregunta (el de la carpeta, sin extensión, se ve); enteras, en el detalle
+  assert.ok(q.pregunta.includes('Qué hace: Guarda en repo con git commit · Los hooks: pre-commit.'), q.pregunta);
+  for (const l of lineas) assert.ok(q.detalle.includes(`Qué hace: ${l}`), `el detalle no trae entero: ${l}`);
 });
 
 // 🔴 Falla con: un título largo que ocupa la pantalla, o el id entero de la sesión en el texto.
@@ -1471,14 +1480,18 @@ test('SignatureQuestion_OverCap_GivenWithLine (T11) @story-8.275 @ac-12', (t) =>
     guardadoAjeno: { huella: 'h2', comando: 'git commit -am "guardar"', repo: c.repo, rama: 'main', guarda: [{ tipo: 'commit', archivos }], hooks: [], hooksCarpeta: null, configuracion: [] },
     frenoDatos: { huella: 'h1', hallazgos: [{ id: 'proceso', strength: 'strong', says: 'una llamada', file: 'src/a.tsx', line: 3, borrada: false, texto: `executeQuery(${'x'.repeat(200)})` }] } }));
   const largo = 'cambia de dónde salen los datos del tablero, que ahora pide al proceso en lugar de leer la tabla '.repeat(3);
+  // el guardado ajeno ya no pasa el tope: se resume como los demás (T-615); lo mide EveryBox de owner-approvals.test.js
   const casos = {
-    'adhoc-lane:guardado-ajeno': `node ${MARKER} adhoc allow-foreign-save`,
     'adhoc-lane:datos': `node ${MARKER} adhoc allow-data-change --changed "${largo}" --recommends pasar --why "${largo}"`,
     'runtime-waiver': `node ${MARKER} runtime-waiver ${c.ruta}`,
   };
   for (const [firma, cmd] of Object.entries(casos)) {
-    const q = conFirma(firma)(c, cmd);
-    assert.ok(q.pregunta, `${firma}: ${q.error}`);
+    const real = conFirma(firma)(c, cmd);
+    assert.ok(real.pregunta, `${firma}: ${real.error}`);
+    // T-615: todo cuadro real se achica hasta entrar; el renglón del tope queda para lo que igual no entra (acá, el sello
+    // de una sesión con un id larguísimo)
+    assert.strictEqual(real.pasaElTope, false, `${firma}: ${real.pregunta.length}`);
+    const q = oa.cuadroDe({ firma, destino: `ses-${'x'.repeat(700)}`, que: 'aprobar esto', queHace: ['uno'], siSaleMal: 'se revierte', huella: 'ab12cd34' });
     assert.strictEqual(q.pasaElTope, true, `${firma}: ${q.pregunta.length}`);
     const linea = oa.renglonDelTope(q);
     assert.strictEqual(linea, `Este cuadro pasa el tope del teléfono (${q.pregunta.length} de ${oa.LARGO_EN_TELEFONO} letras): leelo en la máquina si no se ve entero.`);

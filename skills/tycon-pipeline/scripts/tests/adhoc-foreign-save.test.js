@@ -600,15 +600,12 @@ test('T12c Cuadro_LoQueNoSeVeONoEntra_NoSeOfrece @story-8.236 @ac-2', () => {
   for (let k = 0; k < 30; k++) escribir(e.ajeno, `docs/un-nombre-largo-de-constancia-numero-${k}.md`);
   git(e.ajeno, 'add', '.');
   frenaComoHoy(e, 'git commit -m constancia', { motivo: /no entra entero en el cuadro/ });
-  // y el cuadro, con todo lo que hace, no corta ningún renglón
+  // T-615, todo cuadro entra en el tope: el cuadro resume como los demás; el renglón entero va al detalle (lo exacto, tal cual
+  // se guarda, lo escribe la fuente a un archivo: lo mide T12b)
   const largo = `Commit de 1 archivo(s): docs/${'x'.repeat(300)}.md`;
-  const pregunta = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js')).cuadroDe({ firma: 'adhoc-lane:guardado-ajeno', destino: e.sid, que: 'x', queHace: [largo], todoQueHace: true, siSaleMal: 'x', huella: 'h' }).pregunta;
-  assert.ok(pregunta.includes(largo), 'el renglón entra entero');
-  // tal cual: dos espacios seguidos siguen siendo dos, y un nombre que termina en punto conserva su punto
-  for (const tal of ['Comando: git commit -m "a  b"', 'Commit de 1 archivo(s): docs/notas.']) {
-    const p2 = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js')).cuadroDe({ firma: 'adhoc-lane:guardado-ajeno', destino: e.sid, que: 'x', queHace: [tal], todoQueHace: true, siSaleMal: 'x', huella: 'h' }).pregunta;
-    assert.ok(p2.includes(`${tal} ·`) || p2.includes(`${tal}.`), `tal cual: ${tal}`);
-  }
+  const q = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js')).cuadroDe({ firma: 'adhoc-lane:guardado-ajeno', destino: e.sid, que: 'x', queHace: [largo], siSaleMal: 'x', huella: 'h' });
+  assert.ok(q.detalle.includes(`Qué hace: ${largo}`), 'el renglón entero, en el detalle');
+  assert.ok(q.pregunta.length <= 600, q.pregunta);
   // un espacio que no se distingue del común (el duro) tampoco se ofrece
   git(e.ajeno, 'reset', '-q');
   for (let k = 0; k < 30; k++) fs.rmSync(path.join(e.ajeno, `docs/un-nombre-largo-de-constancia-numero-${k}.md`));
@@ -627,11 +624,14 @@ test('T12b Cuadro_MuestraTodoLoQueHace @story-8.236 @ac-2', () => {
     fs.writeFileSync(GLOBAL, `[core]\n\thooksPath = ${hooks}\n\tpager = less\n`);
     assert.match(e.decidir('git commit -m constancia').texto, /adhoc allow-foreign-save/);
     const p = cuadro(e);
-    assert.strictEqual(p.todoQueHace, true);
+    // T-615: lo que hace, entero y tal cual, en un archivo de la ejecución; el cuadro lo resume y lo nombra en el detalle
+    assert.ok(p.completo && fs.readFileSync(p.completo, 'utf8') === `${p.queHace.join('\n')}\n`, `el archivo con todo lo que hace: ${p.completo}`);
     const pregunta = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js')).cuadroDe({ firma: 'adhoc-lane:guardado-ajeno', destino: e.sid, que: 'x', queHace: p.queHace, todoQueHace: p.todoQueHace, siSaleMal: 'x', huella: 'h' }).pregunta;
     assert.ok(p.queHace.length > 3, JSON.stringify(p.queHace));
-    assert.match(pregunta, /Hooks que corren al guardar/);
-    assert.match(pregunta, /core\.pager=less/);
+    const completo = fs.readFileSync(p.completo, 'utf8');
+    assert.match(completo, /Hooks que corren al guardar/);
+    assert.match(completo, /core\.pager=less/);
+    assert.ok(pregunta.length <= 600, pregunta);
   } finally { fs.writeFileSync(GLOBAL, ''); }
 });
 

@@ -314,16 +314,17 @@ Lo que tiene que cumplir esa aprobación:
   «aprobado» vale si lo último que te dijo el agente trae ese sello y no nombra otra sesión.
 - **La pregunta dice qué aprobás, y se lee en un teléfono.** En este orden: lo que se aprueba («¿Eximir un hallazgo
   crítico de los revisores?»), la historia (con su título si tiene hasta 80 letras) y la sesión por sus 8 primeras
-  letras, qué hace en 2 renglones de hasta 140 letras, cuántos archivos toca y de qué zonas («11 archivos: 6 de código
-  (lib y tools), 4 pruebas, 1 historia»: las rutas no se muestran en ningún lado), dónde está lo completo dicho en
-  palabras («el plan, en la carpeta de la ejecución», «el informe de hallazgos de la ejecución», «la historia 8.275»), qué
-  pasa si sale mal con esa firma y, al final, la cita de la sesión. Ninguna ruta absoluta y ninguna frase cortada con
-  «…»: lo que se corta dice «(sigue en el detalle)». La pregunta entera, con su sello, entra en 600 letras; para entrar
-  se achica en orden (el título, la cita, «Qué hace» a un renglón, la revisión sin sus notas, los criterios en tramos)
-  y nunca saca lo que se aprueba, la sesión, los criterios, los archivos, «si sale mal» ni el sello. Lo que no entra va
-  al **detalle**, que owner-next imprime debajo de la pregunta y nunca va dentro del cuadro: mostralo si lo pedís. Un
-  cuadro que igual no entra (el guardado ajeno, que se muestra entero) llega con el aviso «Este cuadro pasa el tope del
-  teléfono»: leelo en la máquina.
+  letras, qué hace en 2 renglones de hasta 140 letras, cuántos archivos toca y de qué zonas («11 archivos: 6 de código,
+  4 pruebas, 1 historia»: los nombres de los archivos van al detalle), dónde está lo completo dicho en palabras («el
+  plan, en la carpeta de la ejecución», «el informe de hallazgos de la ejecución», «la historia 8.275»), qué pasa si sale
+  mal con esa firma y, al final, la cita de la sesión. En castellano llano: ningún nombre de archivo, ninguna ruta,
+  ningún código de regla ni comando, y ninguna frase cortada con «…»: lo que se corta dice «(sigue en el detalle)». La
+  pregunta entera, con su sello, entra en 600 letras, sin excepciones: para entrar se achica en orden (el título, la
+  cita, «Qué hace» a un renglón, la revisión sin sus notas, los criterios en tramos); si igual no entra, salen al
+  detalle los criterios, los archivos y la revisión, y en un cuadro con opciones también «Qué hace», antes de acortar
+  las opciones. Nunca saca lo que se aprueba, la sesión, «si sale mal» ni el sello. Lo que no entra va al **detalle**,
+  que owner-next imprime debajo de la pregunta y nunca va dentro del cuadro: mostralo si lo pedís. El guardado ajeno
+  también se resume: lo que guarda, entero y tal cual, va a un archivo de la ejecución que el detalle nombra.
 - **El cambio de controles se aprueba con un click**, como las demás firmas de la máquina, o en tu terminal. La CI sigue
   siendo la segunda llave: un pedido que cambia un control pide la constancia de `control-change`, y sin ella sale en
   rojo. Antes del cuadro, la sesión te muestra la salida de `run-base-controls.sh pending` y el diff de esas rutas; nada

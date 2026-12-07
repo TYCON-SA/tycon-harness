@@ -200,7 +200,7 @@ function sinRutas(texto) {
 
 // un nombre de archivo («run-base-controls.sh», «scripts/lib/a.js»: con su extensión) y un código de regla («GIT-C7»,
 // «PIPE-C8», «TEST-W2»): el dueño lee castellano llano; lo técnico va al detalle
-const NOMBRE_DE_ARCHIVO = /(?<![\p{L}\p{N}_@/.-])(?!(?:Node|Next|Nuxt|Vue|Deno|Express)\.js(?![\p{L}\p{N}_]))(?:[\p{L}\p{N}_.-]+\/)*[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?![\p{L}\p{N}_])/gu;
+const NOMBRE_DE_ARCHIVO = /(?<![\p{L}\p{N}_@/.-])(?!(?:Node|Next|Nuxt|Vue|Deno|Express)\.js(?![\p{L}\p{N}_]))(?:[\p{L}\p{N}_.-]+\/)*[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?::\d+(?::\d+)?)?(?![\p{L}\p{N}_])/gu;
 const CODIGO_DE_REGLA = /(?<![\p{L}\p{N}_-])[A-Z]{2,8}(?:-[A-Z]{1,8})?-[A-Z]\d{1,3}[a-z]?(?![\p{L}\p{N}_])/gu;
 /**
  * El texto sin nombres de archivo ni códigos de regla: un archivo pasa a «un archivo»; un código sale entero si va entre
@@ -212,6 +212,8 @@ function sinNombresTecnicos(texto) {
     .replace(new RegExp(`\\s*\\(\\s*${CODIGO_DE_REGLA.source}\\s*\\)`, 'gu'), '')
     .replace(new RegExp(`((?:freno|regla|control|revisor|hallazgo)s?)\\s+${CODIGO_DE_REGLA.source}`, 'giu'), '$1')
     .replace(CODIGO_DE_REGLA, 'una regla')
+    // «el archivo evidencia.md» queda «el archivo»: la palabra ya está
+    .replace(new RegExp(`((?:el|del|al|un|los|cada)\\s+archivos?)\\s+${NOMBRE_DE_ARCHIVO.source}`, 'giu'), '$1')
     .replace(NOMBRE_DE_ARCHIVO, 'un archivo'))
     .replace(/\s+([,;.:])(?=\s|$)/g, '$1');
 }
@@ -247,11 +249,12 @@ const primeraOracion = (s) => { const t = enUnRenglon(s); const m = /^(.+?[.!?])
  * antes que la cita: su ruta ya está siempre en el detalle, y la cita es lo único que dice la sesión con sus palabras;
  * pero si la cita no entra igual, «Completo en» vuelve, para que la pregunta no pierda las dos piezas cuando hay lugar
  * para una. El sello lleva el id entero de la sesión (el que da Claude Code, de 36 letras; otros guiones lo comparan con
- * el de la sesión), así que con un id real la pregunta llega más larga que con uno corto. Lo que se aprueba, la sesión, los números de los criterios, los archivos,
- * «si sale mal», lo que hace cada opción y el sello no se sacan; si igual no entra, `pasaElTope` lo dice y la pregunta se
- * da entera (`renglonDelTope`). Los cuadros del click del dueño no se achican: llevan lo que hace cada opción. Con
- * `todoQueHace` (el guardado ajeno) nada se corta, se resume ni se cambia: la fuente promete que todo lo que se aprueba
- * está a la vista.
+ * el de la sesión), así que con un id real la pregunta llega más larga que con uno corto. Si con todo eso no entra, salen
+ * al detalle los criterios y los archivos (nivel 9), la revisión (nivel 10), y en un cuadro con opciones «Qué hace» antes
+ * que acortar las opciones (niveles 11 y 12). Lo que se aprueba, la sesión, «si sale mal» y el sello no se sacan; si
+ * igual no entra, `pasaElTope` lo dice y la pregunta se da entera (`renglonDelTope`). No hay excepciones: el guardado
+ * ajeno (`todoQueHace`, que ya no cambia nada) y los cuadros del click del dueño se achican igual; lo que guarda el
+ * guardado ajeno, entero y tal cual, lo escribe su fuente a un archivo.
  *
  * `sello`: lo que ata la aprobación a esa firma, esa sesión y lo que se mostró (`huella`); `texto`: la pregunta sin el
  * sello, la que muestra la ventana de permiso; `detalle`: los renglones enteros de lo que no entró, que no son parte de
@@ -332,6 +335,8 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
   const detalle = [];
   const alDetalle = (rotulo, entero, visto) => { if (entero && entero !== visto) detalle.push(`${rotulo}: ${entero}`); };
   const lineas = (queHace || []).map((l) => enUnRenglon(l)).filter(Boolean);
+  // un renglón, como lo ve el dueño: sin el comando que corre (va al detalle, con el renglón entero)
+  const sinComando = (l) => enUnRenglon(vista(l).replace(/(?:^|[;,]\s*)el comando: .*$/iu, '')) || vista(l);
   const nums = [...new Set((criterios || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
   const notas = revision && revision.linea ? (revision.detalle || []).map((l) => enUnRenglon(String(l).replace(/^-\s*/, ''))).filter(Boolean) : [];
   const ses = String(destino == null ? '' : destino).slice(0, 8);
@@ -353,9 +358,10 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
     } else if (destino) partes.push(`Sesión ${ses}.`);
     // lo secundario (criterios, archivos, la revisión automática) deja el cuadro en los dos últimos niveles: va al detalle
     if (nums.length && nivel < 9) partes.push(`Criterios: AC ${criteriosEnPalabras(nums, nivel >= 5)}.`);
-    if (lineas.length) {
+    // en un cuadro con opciones, «Qué hace» deja el cuadro antes que las opciones (nivel 11): ellas dicen qué pasa
+    if (lineas.length && !(clickDelDueno && !soloClick && nivel >= 11)) {
       const cuantas = nivel >= 3 ? 1 : LINEAS_QUE_HACE;
-      const vistas = lineas.slice(0, cuantas).map((l) => sinPunto(recortar(vista(l), largoQueHace)));
+      const vistas = lineas.slice(0, cuantas).map((l) => sinPunto(recortar(sinComando(l), largoQueHace)));
       const resto = lineas.length - vistas.length;
       const mas = resto ? ` · y ${resto} más en el detalle` : '';
       partes.push(`Qué hace: ${vistas.join(' · ')}${mas}${nota && nivel < 5 ? ` ${sinPunto(recortar(vista(nota), LARGO_DE_LINEA))}` : ''}.`);
@@ -371,19 +377,24 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
       const masNotas = notas.length > debajo.length && debajo.length ? ` · y ${notas.length - debajo.length} más en el detalle` : '';
       partes.push(`Revisión automática: ${sinPunto(recortar(vista(revision.linea), corta(nivel)))}${debajo.length ? `: ${debajo.join(' · ')}${masNotas}` : ''}.`);
     }
-    partes.push(`Si sale mal: ${sinPunto(recortar(vista(siSaleMal), corta(nivel)))}.`);
+    // «si sale mal» es de lo que el dueño tiene que leer: entero hasta el último nivel
+    partes.push(`Si sale mal: ${sinPunto(recortar(vista(siSaleMal), nivel < 10 ? LARGO_DE_FRASE : LARGO_DE_LINEA))}.`);
     if (cita && nivel < 7) partes.push(`Cita de la sesión: «${recortar(nivel >= 2 ? primeraOracion(vista(cita)) : vista(cita), LARGO_DE_FRASE)}».`);
     // el click del dueño: lo que hace cada opción va en la pregunta, que la coordinadora muestra tal cual desde su lista
-    if (clickDelDueno && !soloClick && Array.isArray(descripciones)) { const n = nivel >= 10 ? MINIMO_QUE_HACE : LARGO_DE_LINEA; partes.push(`«${APRUEBA}»: ${sinPunto(recortar(vista(descripciones[0]), n))}. «${NIEGA}»: ${sinPunto(recortar(vista(descripciones[1]), n))}. Sólo vale tu click.`); }
+    if (clickDelDueno && !soloClick && Array.isArray(descripciones)) { const n = nivel >= 12 ? MINIMO_QUE_HACE : LARGO_DE_LINEA; partes.push(`«${APRUEBA}»: ${sinPunto(recortar(vista(descripciones[0]), n))}. «${NIEGA}»: ${sinPunto(recortar(vista(descripciones[1]), n))}. Sólo vale tu click.`); }
     return `${partes.join(' ')} (${sello})`;
   };
 
   // todos los cuadros se achican hasta el tope del teléfono; si igual no entra, `pasaElTope` lo dice
   let nivel = 0;
-  while (nivel < 10 && armar(nivel).length > LARGO_EN_TELEFONO) nivel += 1;
+  while (nivel < 8 && armar(nivel).length > LARGO_EN_TELEFONO) nivel += 1;
   // con todo lo demás achicado, «Qué hace» toma el lugar que queda, sin bajar de 60 letras
   let largoQueHace = LARGO_DE_LINEA;
-  if (nivel === 10) while (largoQueHace > MINIMO_QUE_HACE && armar(nivel, largoQueHace).length > LARGO_EN_TELEFONO) largoQueHace -= 5;
+  if (nivel === 8) while (largoQueHace > MINIMO_QUE_HACE && armar(nivel, largoQueHace).length > LARGO_EN_TELEFONO) largoQueHace -= 5;
+  // si igual no entra, lo secundario deja el cuadro (niveles 9 y 10: va al detalle), y recién al final se acortan las
+  // opciones del click del dueño, que dicen qué pasa con cada una: antes sale «Qué hace» (nivel 11), y después se acortan
+  // ellas (nivel 12)
+  while (nivel >= 8 && nivel < 12 && armar(nivel, largoQueHace).length > LARGO_EN_TELEFONO) nivel += 1;
   const pregunta = armar(nivel, largoQueHace);
   const texto = pregunta.slice(0, pregunta.length - sello.length - 3);
 
