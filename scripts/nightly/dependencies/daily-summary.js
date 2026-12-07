@@ -123,8 +123,11 @@ const TOPE_MENSAJE = { lineas: 40, caracteres: 3500 };
 // mensaje entero no pasa de TOPE_TOTAL: el cuerpo se achica en lo que la cola ocupa de más. La última línea (el sitio)
 // conserva sus avisos, que son el motivo del mensaje cuando el tablero no llega al sitio
 const TOPE_TOTAL = 4000;
-const TOPE_RENGLON_COLA = 240;
+// 320: entra entera la línea de aprendizajes (hasta 314, con su enlace al final) y la de fichas
+const TOPE_RENGLON_COLA = 320;
 const TOPE_RENGLON_SITIO = 600;
+// lo que la cola deja siempre para el cuerpo: si la cola pasa de TOPE_TOTAL - CUERPO_MINIMO, salen renglones de la cola
+const CUERPO_MINIMO = 1000;
 const DIA_MS = 86400000;
 
 class NoSePuede extends Error {}
@@ -671,14 +674,22 @@ function acotar(textoCompleto, tope) {
 
 /**
  * El cuerpo acotado y la cola detrás, sin pasar de TOPE_TOTAL. Cada renglón de la cola se recorta a TOPE_RENGLON_COLA,
- * salvo el último (el del sitio, con sus avisos), a TOPE_RENGLON_SITIO; el cuerpo se achica en lo que la cola ocupa.
+ * salvo el último (el del sitio, con sus avisos), a TOPE_RENGLON_SITIO. La cola deja al cuerpo al menos CUERPO_MINIMO
+ * caracteres (si no, pierde renglones desde arriba) y el cuerpo se achica en lo que la cola ocupa.
  */
 function caber(cuerpo, cola, tope) {
   const L = cola.split('\n');
   // sólo el renglón que pasa su tope se toca: los demás quedan como están, con su sangría
-  const colaCorta = L.map((l, i) => { const n = i === L.length - 1 ? TOPE_RENGLON_SITIO : TOPE_RENGLON_COLA; return l.length > n ? recortar(l, n) : l; }).join('\n');
+  const largo = L.map((l, i) => { const n = i === L.length - 1 ? TOPE_RENGLON_SITIO : TOPE_RENGLON_COLA; return l.length > n ? recortar(l, n) : l; });
+  // una cola que no deja lugar al cuerpo pierde renglones desde arriba, y lo dice; la última (el sitio) nunca sale
+  const maximo = TOPE_TOTAL - CUERPO_MINIMO;
+  let quitados = 0;
+  const conMarca = () => (quitados ? [largo[0], `(+${quitados} renglón(es) de la cola recortados)`, ...largo.slice(1)] : largo).join('\n');
+  while (conMarca().length > maximo && largo.length > 2) { largo.splice(1, 1); quitados += 1; }
+  const colaCorta = conMarca();
   const libre = TOPE_TOTAL - colaCorta.length;
-  return `${acotar(cuerpo, { lineas: tope.lineas, caracteres: Math.max(0, Math.min(tope.caracteres, libre)) })}${colaCorta}`;
+  // acotar necesita lugar para su «…»: un tope que el bloque de ejecuciones dejó en casi nada queda en 10
+  return `${acotar(cuerpo, { lineas: tope.lineas, caracteres: Math.max(10, Math.min(tope.caracteres, libre)) })}${colaCorta}`;
 }
 
 /** La sección acotada a su tope; `reserva` (renglones y caracteres) deja lugar a lo que se le agrega después. */

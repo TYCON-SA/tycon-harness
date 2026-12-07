@@ -1139,9 +1139,16 @@ const cuerpo = Array.from({ length: 40 }, (_, i) => "renglón " + i + " " + "x".
 const sitio = "sitio: https://sitio.acme.example (probado 04:12 UTC) · aviso: " + "a".repeat(200) + " · aviso: " + "b".repeat(200);
 const cola = NL + Array.from({ length: 8 }, (_, i) => "línea " + i + " " + "c".repeat(600)).join(NL) + NL + sitio;
 const t = S.caber(cuerpo, cola, S.TOPE_MENSAJE);
-console.log([t.length <= S.TOPE_TOTAL, t.split(NL).pop() === sitio, S.caber("a" + NL + "b", NL + "  · sangría", S.TOPE_MENSAJE) === "a" + NL + "b" + NL + "  · sangría"].join(","));
+// una cola enorme (una noche con casi todo fallando) pierde renglones y lo dice; el cuerpo y el sitio siguen
+const enorme = NL + Array.from({ length: 20 }, (_, i) => "falla " + i + " " + "d".repeat(400)).join(NL) + NL + sitio;
+const e = S.caber(cuerpo, enorme, S.TOPE_MENSAJE);
+// la línea de aprendizajes (hasta 314, con el enlace al final) entra entera
+const apr = "Aprendizajes: " + "e".repeat(260) + " https://sitio.acme.example/aprendizajes";
+const a = S.caber("a", NL + apr + NL + sitio, S.TOPE_MENSAJE);
+console.log([t.length <= S.TOPE_TOTAL, t.split(NL).pop() === sitio, S.caber("a" + NL + "b", NL + "  · sangría", S.TOPE_MENSAJE) === "a" + NL + "b" + NL + "  · sangría",
+  e.length <= S.TOPE_TOTAL, e.split(NL).pop() === sitio, /renglón\(es\) de la cola recortados/.test(e), e.startsWith("renglón 0"), a.split(NL)[1] === apr].join(","));
 ' "$RAIZ/scripts/nightly/dependencies/daily-summary.js")
-[ "$CABER" = "true,true,true" ] && ok "T-586 con una cola larga el mensaje no pasa del tope y la línea del sitio queda entera" || no "T-586 tope del mensaje: $CABER"
+[ "$CABER" = "true,true,true,true,true,true,true,true" ] && ok "T-586 con una cola larga el mensaje no pasa del tope y la línea del sitio queda entera" || no "T-586 tope del mensaje: $CABER"
 # el vigilante no copia la línea guardada: la rearma de lo que dejó dependencias (resultado, motivo,
 # hora) y de site.url. Una línea cambiada en el snapshot no llega al aviso.
 constancia "$D/out/dependencias-$HOY.json" "$(q "$D/out/dependencias-$HOY.json" '({ ...j.resumen, sitio: { ...j.resumen.sitio, linea: "sitio: https://otro.example\n#2912 RepoMarcador" } })')"
