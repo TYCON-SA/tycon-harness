@@ -273,6 +273,12 @@ function isPlanReviewRecord(p) { return PLAN_REVIEW_DIR.test(norm(String(p || ''
 // en el estado de la cuenta, en una de sus dos carpetas (la carpeta misma también)
 const TERMINAL_ACKS_DIR = /(^|\/)(?:\.tycon\/state|\.tycon-pipeline)\/terminal-acknowledgments(\/|$)/i;
 function isTerminalAcknowledgmentsRecord(p) { return TERMINAL_ACKS_DIR.test(norm(String(p || ''))); }
+// El registro del modo de trabajo que eligió el dev al encargar (scripts/lib/work-mode-choice.js): un archivo por elección
+// en `.tycon/work-mode-choices/` de cualquier repo, y en el estado de la cuenta las propuestas de la coordinadora y las
+// elecciones pendientes de cada sesión. Lo escribe sólo `work-mode-choice.js`: escribirlo a mano es elegir el modo por el
+// dev, y borrar una pendiente o una propuesta cambia lo que eligió (la carpeta misma también)
+const WORK_MODE_CHOICES_DIR = /(^|\/)(?:\.tycon|\.tycon\/state|\.tycon-pipeline)\/work-mode-choices(\/|$)/i;
+function isWorkModeChoicesRecord(p) { return WORK_MODE_CHOICES_DIR.test(norm(String(p || ''))); }
 // Las constancias de las exenciones de las historias (lib/exemptions.js): las anota sólo el gancho del encabezado, con la
 // firma del dueño, y los portones del commit y de CI las piden. Escribir una es eximirse solo. En cualquier repo, en el
 // archivo viejo o en un archivo de su carpeta (un archivo por firma, T-515)
@@ -289,15 +295,16 @@ const RUN_APPROVALS_FILE = /(^|\/)\.advisors\/pipeline-runs\/[^/]+\/approvals\.j
 function isRunApprovalsRecord(p) { return RUN_APPROVALS_FILE.test(norm(String(p || ''))); }
 // Las carpetas de constancias del repo: donde todo archivo es una constancia, o donde vive el archivo de una. Un comodín o
 // una copia con un origen que no se lee frena si cae en una de éstas, y en ninguna otra
-const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.tycon\/exemptions|\.tycon\/runtime-waivers|\.github\/control-changes|tasks\/pending-approvals|\.advisors\/pipeline-runs\/[^/]+)\/?$/i;
+const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.tycon\/work-mode-choices|\.tycon\/exemptions|\.tycon\/runtime-waivers|\.github\/control-changes|tasks\/pending-approvals|\.advisors\/pipeline-runs\/[^/]+)\/?$/i;
 function isRecordsDir(p) { return RECORDS_DIR.test(norm(String(p || ''))); }
 // Los nombres de los archivos de constancias, en la carpeta que sea (el comodín o la ruta armada que los nombra)
 const RECORD_FILE_NAMES = ['exemptions.jsonl', 'control-changes.jsonl', 'adversarial-skips.jsonl', 'pending-approvals.jsonl', 'runtime-waivers.jsonl', 'approvals.jsonl'];
 /** ¿El nombre (sin carpeta) es el de un archivo de constancias? */
 function isRecordFileName(nombre) { return RECORD_FILE_NAMES.includes(String(nombre || '').toLowerCase()); }
-/** ¿Es una constancia firmada que no se escribe a mano? `control-approvals`, `adversarial-skip-record`, `pending-approvals`, `owner-approvals`, `terminal-acknowledgments`, `launched-sessions`, `office-mailbox`, `reported-criticals`, `plan-review`, `exemptions`, `runtime-waivers`, `run-approvals` o null. */
+/** ¿Es una constancia firmada que no se escribe a mano? `control-approvals`, `adversarial-skip-record`, `pending-approvals`, `owner-approvals`, `terminal-acknowledgments`, `launched-sessions`, `office-mailbox`, `reported-criticals`, `plan-review`, `work-mode-choices`, `exemptions`, `runtime-waivers`, `run-approvals` o null. */
 function signedRecordKind(p) {
   if (isPlanReviewRecord(p)) return 'plan-review';
+  if (isWorkModeChoicesRecord(p)) return 'work-mode-choices';
   if (isExemptionsRecord(p)) return 'exemptions';
   if (isRuntimeWaiversRecord(p)) return 'runtime-waivers';
   if (isRunApprovalsRecord(p)) return 'run-approvals';
@@ -378,6 +385,9 @@ function computeStoryGate({
   }
   if (isPlanReviewRecord(filePath) || isPlanReviewRecord(real)) {
     return { action: 'block', kind: 'plan-review', reason: 'escritura a mano de la constancia de la revisión del plan' };
+  }
+  if (isWorkModeChoicesRecord(filePath) || isWorkModeChoicesRecord(real)) {
+    return { action: 'block', kind: 'work-mode-choices', reason: 'escritura a mano del registro del modo de trabajo' };
   }
   if (isExemptionsRecord(filePath) || isExemptionsRecord(real)) {
     return { action: 'block', kind: 'exemptions', reason: 'escritura a mano de la constancia de una exención' };
@@ -773,6 +783,16 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Cómo seguir: pedile la aprobación a la persona.',
     ].filter((l) => l !== '').join('\n');
   }
+  if (r.kind === 'work-mode-choices') {
+    return [
+      '⛔ el registro del modo de trabajo no se toca a mano',
+      viaLine.replace(/\n$/, ''),
+      `  ${f}`,
+      '  Lo escribe sólo `scripts/lib/work-mode-choice.js`, con el click del dev en el cuadro del modo (o sin persona presente,',
+      '  el predeterminado): escribirlo es elegir el modo por el dev, y borrar una elección pendiente cambia lo que eligió.',
+      '  Cómo seguir: que el dev elija el modo en su cuadro.',
+    ].filter((l) => l !== '').join('\n');
+  }
   if (r.kind === 'terminal-acknowledgments') {
     return [
       '⛔ la marca de una constancia dada en la terminal no se toca a mano',
@@ -1056,7 +1076,7 @@ function storyByConsoleMessage(rutas, via) {
 module.exports = {
   MODO_FUERA_DEL_GRUPO,
   markerDeleteMessage, storyByConsoleMessage,
-  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isPendingApprovalsRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isWritePhotosRecord, isPlanReviewRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
+  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isPendingApprovalsRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isWritePhotosRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
   STORY_INTENT_PATTERNS,
   DEFAULT_ADHOC_MAX_FILES, DELEGATED_ADHOC_MAX_FILES, cupoDelegado, cupoAlDeclarar, EXTRA_CODE_EXTS, NEVER_CODE_SEGMENTS, HARNESS_REPO_SEGMENTS, MARKER_JS, MARKER_REL,
 };
