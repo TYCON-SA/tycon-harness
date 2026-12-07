@@ -120,7 +120,7 @@ test('T5 FueraDeLaPuerta_Aviso_UnaVezYDesdeLaMudanza @T-596: el aviso nombra cad
   const l = N.lines({ cwd: r.dir, now: ahora, stateDir: estado });
   assert.strictEqual(l.length, 2, l.join('\n'));
   assert.match(l[0], /pendiente fuera de la puerta en .*: una deuda «DEF-2\.2-a-mano» se escribió en tasks\/todo\.md \(commit [0-9a-f]{8}, 2026-12-08\)/);
-  assert.match(l[1], /scripts[\\/]tools[\\/]pending\.js create --kind/);
+  assert.match(l[1], /scripts[\\/]tools[\\/]pending\.js" create --kind/);
   assert.ok(!l.join('\n').includes('DEF-0.9-antes'), 'lo de antes de la mudanza se escribió donde correspondía');
   assert.deepStrictEqual(N.lines({ cwd: r.dir, now: ahora, stateDir: estado }), [], 'lo ya avisado no se repite');
   assert.deepStrictEqual(N.lines({ cwd: r.dir, now: Date.parse('2026-12-20T12:00:00Z'), stateDir: tmp('estado-') }), [], 'de hace más de 7 días, calla');
@@ -155,7 +155,7 @@ test('T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado @T-596: check-frozen-
   const abre = mirar();
   assert.strictEqual(abre.status, 1, abre.stderr);
   assert.match(abre.stderr, /tasks\/todo\.md está congelado \(T-596\): este commit abre la deuda «DEF-4\.4-a-mano»/);
-  assert.match(abre.stderr, /pending\.js create --kind deuda/);
+  assert.match(abre.stderr, /pending\.js" create --kind deuda/);
   escribir(base.replace('- [ ] [DEF-1.1-vieja]', '- [x] [DEF-1.1-vieja]'));
   assert.strictEqual(mirar().status, 0, 'cerrar sigue pudiendo hacerse');
   escribir(base.replace(/\n/g, '\r\n'));

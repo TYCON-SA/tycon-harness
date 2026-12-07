@@ -71,7 +71,7 @@ function lines({ cwd = process.cwd(), now = Date.now(), stateDir = null } = {}) 
     memoria[repo] = [...vistos, ...nuevos.map((h) => `${h.sha}:${h.key}`)].slice(-500);
     try { fs.mkdirSync(stateDir, { recursive: true }); fs.writeFileSync(path.join(stateDir, MEMORIA), `${JSON.stringify(memoria)}\n`); } catch { /* sin memoria, se repite: mejor que callar */ }
   }
-  const cmd = `node ${path.join(ROOT, 'scripts', 'tools', 'pending.js')} create --kind <deuda|propuesta-guia> --key <clave> --title …`;
+  const cmd = `node "${path.join(ROOT, 'scripts', 'tools', 'pending.js')}" create --kind <deuda|propuesta-guia> --key <clave> --title …`;
   const out = nuevos.map((h) => `⚠️ pendiente fuera de la puerta en ${path.basename(repo)}: ${NOMBRE[h.kind] || h.kind} «${h.key.slice(0, 80)}» se escribió en ${h.file} (commit ${h.sha.slice(0, 8)}, ${h.date.slice(0, 10)}). Ese archivo quedó congelado: el tablero no lo lee.`);
   const lista = out.length <= MAX_LINEAS ? out : [...out.slice(0, MAX_LINEAS), `(+${out.length - MAX_LINEAS} más)`];
   return [...lista, `   Anotalo por la puerta (${cmd}) y sacalo del archivo.`];

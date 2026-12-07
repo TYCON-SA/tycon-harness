@@ -54,7 +54,7 @@ function main(argv = process.argv.slice(2)) {
   }
   if (!abiertos.length) return 0;
   for (const h of abiertos) console.error(`⛔ ${h.f} está congelado (T-596): este commit abre ${h.kind === 'deuda' ? 'la deuda' : 'la propuesta'} «${h.key.slice(0, 100)}».`);
-  console.error(`   Anotala por la puerta y sacala del archivo: node ${path.join(__dirname, '..', 'tools', 'pending.js')} create --kind ${abiertos[0].kind} --key <clave> --title "…" [--detail …] [--story <id>]`);
+  console.error(`   Anotala por la puerta y sacala del archivo: node "${path.join(__dirname, '..', 'tools', 'pending.js')}" create --kind ${abiertos[0].kind} --key <clave> --title "…" [--detail …] [--story <id>]`);
   return 1;
 }
 

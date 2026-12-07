@@ -58,7 +58,7 @@ test('T1 Deudas_DEFTR_C1_LaPuertaTraza_SinElLaEsFantasma_IlegibleEsAmbiguo @T-59
   await conCasa(async (casa) => {
     const sin = c1(SC.runStoryChecks({ repo, storyPath: story, files: [] }));
     assert.strictEqual(sin.f.length, 1, 'sin deuda en ningún lado: fantasma');
-    assert.match(sin.f[0].detail, /pending\.js create --kind deuda --key DEF-9\.7-/);
+    assert.match(sin.f[0].detail, /pending\.js" create --kind deuda --key DEF-9\.7-/);
     const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-9.7-el-resto', title: 'La tanda B espera la API', story: '9.7' }, { home: casa, connector: 'site' });
     assert.strictEqual(a.ok, true, a.detail);
     const con = c1(SC.runStoryChecks({ repo, storyPath: story, files: [] }));

@@ -53,6 +53,8 @@ function entorno({ todo = null, enHistoria = false } = {}) {
   const env = (sid) => ({
     ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
     TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '',
+    // sin el perfil del equipo: la puerta escribe en el tablero de esta casa, nunca en la plataforma que elija el perfil
+    TYCON_PROFILE: '0',
   });
   // las sesiones con la firma dada en la ventana, con su vía (`ventana`, `click` o `mensaje`)
   const firmadas = new Map();
@@ -97,8 +99,8 @@ test('T20 CloseAsDebt_DondeViveLaDeuda @story-8.93 @ac-10 — la deuda está en 
   assert.match(r.stderr, /DEF-9\.9-angular/);
   assert.match(r.stderr, /Dev Agent Record/);
   // desde la mudanza (T-596) la deuda nueva se anota por la puerta de los pendientes, no en tasks/todo.md, y el comando
-  // nombra la puerta con su ruta entera: la sesión corre en el repo del producto
-  const manda = /node (.+pending\.js) create --kind deuda --key DEF-9\.9-angular/.exec(r.stderr);
+  // nombra la puerta con su ruta entera (la sesión corre en el repo del producto) y entre comillas (espacios, Windows)
+  const manda = /node "(.+pending\.js)" create --kind deuda --key DEF-9\.9-angular/.exec(r.stderr);
   assert.ok(manda, r.stderr);
   assert.ok(path.isAbsolute(manda[1]) && fs.existsSync(manda[1]), `la puerta que nombra no existe: ${manda[1]}`);
   assert.doesNotMatch(r.stderr, /tasks\/todo\.md/, 'ya no manda a anotarla en el archivo congelado');
@@ -108,6 +110,7 @@ test('T20 CloseAsDebt_DondeViveLaDeuda @story-8.93 @ac-10 — la deuda está en 
   r = E.correr('marker.js', CERRAR, 's-t20c', { env: { TYCON_PLATFORM: '{roto' } });
   assert.strictEqual(r.status, 2, r.stderr);
   assert.match(r.stderr, /No pude leer los pendientes \(/);
+  assert.strictEqual(E.leer('s-t20c').cierre, undefined, 'con la puerta ilegible no escribió nada');
   // anotada por la puerta, con el comando que dio el mensaje: cierra
   const anotar = E.correr(path.relative(SCRIPTS, manda[1]), ['create', '--kind', 'deuda', '--key', 'DEF-9.9-angular', '--title', 'subir angular', '--story', '9.9'], 's-t20c');
   assert.strictEqual(anotar.status, 0, anotar.stderr + anotar.stdout);
