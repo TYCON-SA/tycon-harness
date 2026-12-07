@@ -19,8 +19,9 @@
  * pasan por el modo sombra (scripts/lib/shadow-mode.js), así el perfil del equipo las puede poner en sombra si frenan de más.
  *
  * Leen el comando con el lector del freno de guardar (`gitsDelShell` de save-brake.js): la carpeta de cada git sale de
- * su `-C` o del `cd` que lo precede. Un git cuya carpeta no se puede leer no se juzga acá (lo cuidan los frenos de
- * guardar y de las otras sesiones). Si git no contesta, la regla no frena: no saber no es una violación.
+ * su `-C` o del `cd` que lo precede. Un git cuya carpeta no se sabe con certeza (un `cd` que no se puede leer, como
+ * `cd "$LAB"`, o uno a una carpeta que todavía no existe, que deja dos posibles) no se juzga acá: juzgarlo contra la
+ * carpeta de la sesión frenaría un laboratorio. Si git no contesta, la regla no frena: no saber no es una violación.
  */
 const { spawnSync } = require('child_process');
 
@@ -30,7 +31,9 @@ const MERGE_QUE_PASA = new Set(['--no-ff', '--abort', '--continue', '--quit']);
 const CON_VALOR = new Set(['-m', '-F', '--file', '-s', '--strategy', '-X', '--strategy-option', '--into-name', '--cleanup', '-b', '-B', '-c', '-C', '--orphan',
   '--depth', '--deepen', '--shallow-since', '--shallow-exclude', '-j', '--jobs', '--recurse-submodules-default', '-o', '--server-option']);
 // los git que mueven el HEAD: después de uno, en el mismo comando, el freno no sabe sobre qué commit cae un `--amend`
-const MUEVEN_HEAD = new Set(['commit', 'merge', 'pull', 'reset', 'checkout', 'switch', 'rebase', 'cherry-pick', 'revert', 'am', 'stash']);
+const MUEVEN_HEAD = new Set(['commit', 'merge', 'pull', 'reset', 'checkout', 'switch', 'rebase', 'cherry-pick', 'revert', 'am']);
+// la carpeta de un git, si se sabe con certeza; null si no
+const carpeta = (g) => (!g.cdOpaco && Array.isArray(g.dirs) && g.dirs.length === 1 ? g.dirs[0] : null);
 
 function git(dir, args) {
   const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
@@ -56,8 +59,9 @@ function amendEmpujado(command, { cwd = process.cwd(), home, consultar = git } =
   const movido = new Set(); // carpetas donde un git anterior del mismo comando movió el HEAD
   for (const g of gits(command, cwd, home)) {
     const dirs = g.dirs || [];
-    if (g.sub === 'commit' && (g.resto || []).includes('--amend')) {
-      for (const dir of dirs) {
+    const una = carpeta(g);
+    if (g.sub === 'commit' && (g.resto || []).includes('--amend') && una) {
+      for (const dir of [una]) {
         if (movido.has(dir)) continue;
         const head = consultar(dir, ['rev-parse', '--verify', '--quiet', 'HEAD']);
         if (!head.ok || !head.out) continue;
@@ -85,7 +89,8 @@ function mergeSinNoFf(command, { cwd = process.cwd(), home, consultar = git } = 
   };
   for (const g of gits(command, cwd, home)) {
     const resto = g.resto || [];
-    const dirs = g.dirs || [];
+    const una = carpeta(g);
+    const dirs = una ? [una] : [];
     if (g.sub === 'checkout' || g.sub === 'switch') {
       if (resto.includes('--')) continue;   // trae archivos: la rama no cambia
       // con -b/-c (crear) la rama que queda es la nueva; `-` es la anterior; si no, la primera nombrada
@@ -98,7 +103,6 @@ function mergeSinNoFf(command, { cwd = process.cwd(), home, consultar = git } = 
       continue;
     }
     if ((g.sub !== 'merge' && g.sub !== 'pull') || resto.some((x) => MERGE_QUE_PASA.has(x))) continue;
-    if (g.sub === 'pull' && (resto.includes('--rebase') || resto.includes('-r'))) continue;
     const args = nombres(resto).filter((x) => x !== 'FETCH_HEAD');
     for (const dir of dirs) {
       const rs = remotos(dir);
@@ -118,8 +122,12 @@ function mergeSinNoFf(command, { cwd = process.cwd(), home, consultar = git } = 
         entra = refs.map((x) => (remoto === '.' ? x : `${remoto}/${x.replace(/^refs\/heads\//, '').split(':')[0]}`));
       } else entra = args;
       if (!entra.length) continue;
-      // la remota de la misma rama, con cualquier remoto del repo, o la misma rama: no mezcla trabajo
-      const misma = (x) => x === rama || rs.some((rm) => x === `${rm}/${rama}` || x === `refs/remotes/${rm}/${rama}`);
+      // la remota de la misma rama (con cualquier remoto del repo, o una dirección en un pull), la misma rama, `HEAD` o la
+      // de seguimiento (`@{u}`): no mezcla trabajo
+      const sola = (x) => x.replace(/^.*\//, '');
+      const misma = (x) => x === rama || /^(HEAD|@\{(u|upstream)\}|[\w./-]*@\{(u|upstream)\})$/.test(x)
+        || rs.some((rm) => x === `${rm}/${rama}` || x === `refs/remotes/${rm}/${rama}`)
+        || (g.sub === 'pull' && (sola(x) === rama || sola(x) === 'HEAD'));
       const otras = entra.filter((x) => !misma(x));
       if (otras.length) return { dir, rama, que: otras.join(' ') };
     }

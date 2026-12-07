@@ -719,14 +719,14 @@ function commitsDelShell(command) {
 }
 
 // Cada programa del comando, leído como lo lee el freno. Un `git`: sus palabras, el índice y el nombre del subcomando, lo
-// que lo sigue y sus carpetas; otro programa: `{ otro }` con su nombre (el guardado ajeno los mira para negar, nunca para
+// que lo sigue, sus carpetas y `cdOpaco` (un `cd` anterior que no se pudo leer: sus carpetas no son seguras); otro programa: `{ otro }` con su nombre (el guardado ajeno los mira para negar, nunca para
 // dejar pasar)
 function gitsDelShell(command, cwd, home) {
   const out = [];
   porComando(command, (ps, cmd, ctx) => {
     if (cmd !== 'git') { out.push({ otro: cmd || String(ps[0] || '') }); return; }
     const g = leerGit(ps, { ...ctx, dirs: ctx.dirs });
-    out.push({ ps, i: g.i, sub: g.sub, resto: ps.slice(g.i + 1), dirs: g.dirs });
+    out.push({ ps, i: g.i, sub: g.sub, resto: ps.slice(g.i + 1), dirs: g.dirs, cdOpaco: Boolean(ctx.cdOpaco) });
   }, 0, nuevoCtx([cwd || process.cwd()], [], home));
   return out;
 }

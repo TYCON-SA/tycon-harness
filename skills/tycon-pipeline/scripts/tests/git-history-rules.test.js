@@ -144,7 +144,7 @@ test('T3 Merge_LoQueNoMezclaTrabajoPasa @T-551', (t) => {
   const TRAE = ['pu', 'll'].join('');
   for (const cmd of [`git merge --no-ff ${RAMA}`, `git merge --no-ff -m "entra ${RAMA}" ${RAMA}`, 'git merge origin/main', 'git merge --ff-only origin/main',
     'git merge publico/main', 'git merge main', 'git merge --abort', 'git merge -m wt/no-es-una-rama origin/main', 'git merge -s ours origin/main',
-    'git merge FETCH_HEAD', `git ${TRAE}`, `git ${TRAE} origin main`, `git ${TRAE} --rebase origin wt/x`, `git ${TRAE} --no-ff origin ${RAMA}`,
+    'git merge FETCH_HEAD', `git ${TRAE}`, `git ${TRAE} origin main`, `git ${TRAE} --rebase`, `git ${TRAE} --rebase origin main`, `git ${TRAE} origin HEAD`, 'git merge @{u}', `git ${TRAE} --no-ff origin ${RAMA}`,
     'git status', 'echo git merge wt/x', `git log --merges ${RAMA}`]) {
     assert.strictEqual(HIST().mergeSinNoFf(cmd, { cwd: L.repo }), null, `«${cmd}» pasa`);
   }
@@ -170,11 +170,15 @@ test('T3b Merge_LosDesviosFrenan @T-551', (t) => {
   git(L.repo, 'switch', '-q', 'main');
   const TRAE = ['pu', 'll'].join('');
   for (const cmd of [`git merge --ff-only ${RAMA}`, `git merge origin/${RAMA}`, `git merge --ff origin/${RAMA}`, `git ${TRAE} origin ${RAMA}`,
-    `git ${TRAE} . ${RAMA}`, `git merge --squash ${RAMA}`]) {
+    `git ${TRAE} . ${RAMA}`, `git merge --squash ${RAMA}`, `git ${TRAE} --rebase origin ${RAMA}`]) {
     assert.ok(HIST().mergeSinNoFf(cmd, { cwd: L.repo }), `«${cmd}» frena`);
   }
   git(L.repo, 'switch', '-q', RAMA);
   assert.ok(HIST().mergeSinNoFf(`git switch - && git merge ${RAMA}`, { cwd: L.repo }), 'switch - vuelve a main');
+  // un `cd` que el freno no puede leer (un laboratorio en una carpeta temporal) no se juzga contra la carpeta de la sesión
+  assert.strictEqual(HIST().mergeSinNoFf(`cd "$LAB" && git checkout -q main && git merge ${RAMA}`, { cwd: L.repo }), null, 'cd opaco');
+  assert.strictEqual(HIST().mergeSinNoFf(`cd ${path.join(L.repo, 'no-existe-todavia')} && git merge ${RAMA}`, { cwd: L.repo }), null, 'cd a una carpeta que no existe');
+  assert.strictEqual(HIST().amendEmpujado('cd "$LAB" && git commit --amend --no-edit', { cwd: L.repo }), null, 'amend tras un cd opaco');
   // un repo sin remoto (un laboratorio) no se juzga
   git(L.repo, 'switch', '-q', 'main');
   git(L.repo, 'remote', 'remove', 'origin');
@@ -224,8 +228,8 @@ test('T4 CommitFuera_EnSombra @T-551', (t) => {
   const conPermisos = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default', s.pre);
   assert.doesNotMatch(conPermisos.stdout, VENTANA, 'en sombra no abre la ventana');
   assert.deepStrictEqual(s.preguntas(), ['commit-fuera']);
-  // sin la entrada del perfil (el de verdad, sin precargado): pregunta
-  const sinEntrada = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default');
+  // sin la entrada del perfil: pregunta (con un precargado: el perfil del árbol que corre puede traer la entrada)
+  const sinEntrada = gancho(L, 'git commit -m "agregar el combo de provincias"', 'default', conSombra(t, []).pre);
   assert.match(sinEntrada.stdout, VENTANA, 'sin la sombra del perfil, pregunta');
   assert.match(sinEntrada.stdout, /COMMITEO/);
   // la regla puede estar en sombra: no es de seguridad ni ya frenaba antes

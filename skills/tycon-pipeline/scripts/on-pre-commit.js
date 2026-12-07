@@ -1338,18 +1338,18 @@ function main() {
     // ¿frena, o la regla está en sombra? Sin poder preguntarle a la sombra, frena
     const frena = (regla) => { try { return require('../../../scripts/lib/shadow-mode.js').blocks({ guard: 'on-pre-commit', rule: regla, cmd: command, session: event.session_id }); } catch (_) { return true; } };
     let amend = null; let merge = null;
-    try { amend = hist && hist.amendEmpujado(command, { cwd: event.cwd || process.cwd() }); } catch (_) { amend = null; }
+    try { amend = hist && hist.amendEmpujado(command, { cwd: event.cwd || process.cwd() }); } catch (e) { amend = null; process.stderr.write(`⚠️  la regla del amend sobre lo empujado no pudo mirar (${e.message}): no frenó.\n`); }
     if (amend && frena('amend-empujado')) {
       anotar('amend-empujado');
-      process.stderr.write(`🔒 amend sobre un commit empujado: ${amend.sha.slice(0, 9)} ya está en ${amend.remotas.slice(0, 3).join(', ')}. `
+      process.stderr.write(`🔒 amend sobre un commit empujado (en ${amend.dir}): ${amend.sha.slice(0, 9)} ya está en ${amend.remotas.slice(0, 3).join(', ')}. `
         + 'Enmendarlo reescribe una historia que otros ya bajaron y pide un empuje forzado. '
         + 'Cómo seguir: hacé un commit nuevo con el arreglo (guides/git-commit-conventions.md §Amend de commits pusheados).\n');
       process.exit(2);
     }
-    try { merge = hist && hist.mergeSinNoFf(command, { cwd: event.cwd || process.cwd() }); } catch (_) { merge = null; }
+    try { merge = hist && hist.mergeSinNoFf(command, { cwd: event.cwd || process.cwd() }); } catch (e) { merge = null; process.stderr.write(`⚠️  la regla del merge sin --no-ff no pudo mirar (${e.message}): no frenó.\n`); }
     if (merge && frena('merge-sin-no-ff')) {
       anotar('merge-sin-no-ff');
-      process.stderr.write(`🔒 merge sin --no-ff sobre ${merge.rama}: «${merge.que}» entraría sin su commit de merge, y la historia de ${merge.rama} no diría qué entró junto. `
+      process.stderr.write(`🔒 merge sin --no-ff sobre ${merge.rama} (en ${merge.dir}): «${merge.que}» entraría sin su commit de merge, y la historia de ${merge.rama} no diría qué entró junto. `
         + `Cómo seguir: git merge --no-ff ${merge.que} (guides/git-commit-conventions.md §Merges a main).\n`);
       process.exit(2);
     }
