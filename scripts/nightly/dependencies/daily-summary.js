@@ -686,10 +686,11 @@ function caber(cuerpo, cola, tope) {
   // una cola que no deja lugar al cuerpo pierde renglones desde arriba, y lo dice; la última (el sitio) nunca sale. Un
   // renglón sale con los suyos (los que siguen con «· » o «🆕 », como las causas de las ejecuciones), y los renglones en
   // blanco que separan secciones quedan
-  const maximo = TOPE_TOTAL - CUERPO_MINIMO;
+  // si el cuerpo es corto, la cola puede usar lo que sobra: sólo se recorta lo que no entra
+  const maximo = TOPE_TOTAL - Math.min(cuerpo.length, CUERPO_MINIMO);
   let quitados = 0;
   const conMarca = () => (quitados ? [largo[0], `(+${quitados} renglón(es) de la cola recortados)`, ...largo.slice(1)] : largo).join('\n');
-  const esDetalle = (l) => /^(· |🆕 |\s)/u.test(l);
+  const esDetalle = (l) => /^(· |🆕 |\s|escapes autorizados: )/u.test(l);
   while (conMarca().length > maximo) {
     const i = largo.findIndex((l, k) => k > 0 && k < largo.length - 1 && l.trim() !== '' && !esDetalle(l));
     if (i < 0) break;
@@ -702,7 +703,7 @@ function caber(cuerpo, cola, tope) {
   const libre = TOPE_TOTAL - colaCorta.length;
   // acotar necesita lugar para su «…»: un tope que el bloque de ejecuciones dejó en casi nada queda en 10
   const caracteres = Math.max(10, Math.min(tope.caracteres, libre));
-  return `${acotar(primeroLaDeArriba(cuerpo, caracteres), { lineas: tope.lineas, caracteres })}${colaCorta}`;
+  return `${acotar(primeroLaDeArriba(cuerpo, caracteres, tope.lineas), { lineas: tope.lineas, caracteres })}${colaCorta}`;
 }
 
 /**
@@ -710,15 +711,16 @@ function caber(cuerpo, cola, tope) {
  * PRIMERA sección, que es la de las 04:00 y ya se leyó: la última, la nueva, queda entera. El título de cada sección
  * queda, y una marca dice cuántos salieron. Si con eso no alcanza, `acotar` hace el resto.
  */
-function primeroLaDeArriba(cuerpo, caracteres) {
-  if (cuerpo.length <= caracteres) return cuerpo;
+function primeroLaDeArriba(cuerpo, caracteres, lineas = Infinity) {
+  const entra = (t) => t.length <= caracteres && t.split('\n').length <= lineas;
+  if (entra(cuerpo)) return cuerpo;
   const secciones = cuerpo.split('\n\n');
   if (secciones.length < 2) return cuerpo;
   const primera = secciones[0].split('\n');
   const resto = secciones.slice(1).join('\n\n');
   let quitados = 0;
   const armar = () => [...primera, ...(quitados ? [`(+${quitados} línea(s) recortadas)`] : [])].join('\n');
-  while (`${armar()}\n\n${resto}`.length > caracteres && primera.length > 1) { primera.pop(); quitados += 1; }
+  while (!entra(`${armar()}\n\n${resto}`) && primera.length > 1) { primera.pop(); quitados += 1; }
   return `${armar()}\n\n${resto}`;
 }
 

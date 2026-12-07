@@ -166,7 +166,7 @@ function clasificar(r, { hayCopia }) {
     // la redirección del candado de la plataforma no es un sitio viejo: el sitio está, y el candado no deja pasar el tablero
     if (r.alCandado) return { clase: 'sin-red', motivo: `el sitio no contestó como tablero (${r.status} al inicio de sesión de la plataforma, sin el encabezado ${F.SITE_HEADER})` };
     // a otro dominio no se sabe: un sitio viejo que pide iniciar sesión, o un candado de otro delante (un túnel)
-    if (!hayCopia && r.otroOrigen) return { clase: 'viejo', motivo: `el sitio no contestó como tablero: redirige a otro dominio (${r.status}; un sitio viejo, o un candado delante, como el de un túnel)` };
+    if (!hayCopia && r.otroOrigen) return { clase: 'viejo', candadoPosible: true, motivo: `el sitio no contestó como tablero: redirige a otro dominio (${r.status}; un sitio viejo, o un candado delante, como el de un túnel)` };
     if (!hayCopia && (r.status === 200 || (r.status >= 300 && r.status < 400))) return { clase: 'viejo', motivo: 'el sitio no tiene tablero (es una versión vieja)' };
     return { clase: 'sin-red', motivo: `el sitio no contestó como tablero (${r.status}, sin el encabezado ${F.SITE_HEADER})` };
   }
@@ -676,7 +676,8 @@ async function decidir(sdir, site, { zona, now, pausa }) {
   // normales (un sitio viejo, sin centro, sin migrar, sin disco): se dice una vez por día y por motivo
   switch (l.clase) {
     case 'ok': return { modo: 'compartido', enLinea: true, puede: true, lines };
-    case 'viejo': case 'sin-centro': case 'sin-tablero': case 'sin-disco': marcarLocal(); return { modo: 'local', cae: 'al-dia', motivo: l.motivo };
+    // a otro dominio puede ser un candado (el de un túnel): eso no es un estado normal, se dice siempre
+    case 'viejo': case 'sin-centro': case 'sin-tablero': case 'sin-disco': marcarLocal(); return { modo: 'local', cae: l.candadoPosible ? 'siempre' : 'al-dia', motivo: l.motivo };
     case 'lost': return { modo: 'lost', motivo: l.motivo };
     case 'invalida': return { modo: 'error', motivo: l.motivo };
     case 'no-puede': return compartida ? { modo: 'compartido', enLinea: false, puede: false, motivo: l.motivo } : { modo: 'local', cae: 'siempre', motivo: `${l.motivo}: sigo con el tablero local` };
@@ -690,8 +691,13 @@ async function decidir(sdir, site, { zona, now, pausa }) {
  * falta dejar pasar.
  */
 function lineaDeCaida(motivo) {
-  const candado = /\((401|403), sin el encabezado |\(3\d\d al inicio de sesión de la plataforma|un candado delante/.test(String(motivo));
-  return `⚠️ el tablero no va al sitio, uso el local: ${motivo}${candado ? ' · si es un candado delante del sitio, le falta dejar pasar /live/board: la receta de tu entorno trae la orden, y la prueba sin sesión del sitio (check-deploy.js --url <sitio>) lo revisa' : ''}`;
+  const m = String(motivo);
+  // la prueba sin sesión del sitio reconoce el candado de la plataforma en el mismo host; el de otro dominio, no
+  const delHost = /\((401|403), sin el encabezado |\(3\d\d al inicio de sesión de la plataforma/.test(m);
+  const deOtro = /un candado delante/.test(m);
+  const pista = delHost ? ' · si es un candado delante del sitio, le falta dejar pasar /live/board: la receta de tu entorno trae la orden, y la prueba sin sesión del sitio (check-deploy.js --url <sitio>) lo revisa'
+    : deOtro ? ' · si es un candado delante del sitio, le falta dejar pasar /live/board: la receta de tu entorno trae la orden' : '';
+  return `⚠️ el tablero no va al sitio, uso el local: ${m}${pista}`;
 }
 
 /** El renglón de la caída entre las líneas de un proceso hijo, sin el signo de adelante; null si no cayó. */
@@ -731,12 +737,18 @@ async function run(argv, opts = {}) {
   const local = [...argv];
   const iSite = local.indexOf('--site');
   const siteFlag = iSite >= 0 ? local.splice(iSite, 2)[1] : null;
+  // `--no-mark` es de esta capa (abajo): board-core no la conoce
+  const iSinAnotar = local.indexOf('--no-mark');
+  if (iSinAnotar >= 0) local.splice(iSinAnotar, 1);
   const args = [...local];
   const take = (flag, withValue = true) => { const i = args.indexOf(flag); if (i < 0) return null; const v = withValue ? args[i + 1] : true; args.splice(i, withValue ? 2 : 1); return v; };
   const sdir = take('--state-dir') || stateDir(home);
   const flags = { from: take('--from'), real: take('--real'), reason: take('--reason'), to: take('--to'), facts: take('--facts'), allowShrink: take('--allow-shrink', false) === true, fromCopy: take('--from-copy', false) === true };
   take('--complete', false);
   take('--force', false);
+  // `--no-mark`: lo pone el proceso hijo de las funciones exportadas (la oficina, main-check): dice la caída sin gastar
+  // el aviso del día, que es de quien corre board.js a mano
+  const sinAnotar = iSinAnotar >= 0;
   const [cmd, ...rest] = args;
   const imprimir = (res) => { for (const l of res.lines) (res.code === 0 ? out : err)(l); return res.code; };
   const corrLocal = (motivo, { cae = null } = {}) => {
@@ -746,7 +758,7 @@ async function run(argv, opts = {}) {
     const code = core.main(local, { home, out, err });
     // fuera de `check`, la caída al local se dice: en silencio, un sitio que no deja pasar /live/board pasó días sin que
     // nadie lo viera. Va después de la salida del comando, para que un error siga siendo su primer renglón
-    if (cae && cmd !== 'check' && (cae === 'siempre' || tocaAvisarHoy(sdir, motivo, now))) err(lineaDeCaida(motivo));
+    if (cae && cmd !== 'check' && (cae === 'siempre' || sinAnotar || tocaAvisarHoy(sdir, motivo, now))) err(lineaDeCaida(motivo));
     return code;
   };
   // sin clave aprobada y sin haber trabajado en compartido no hace falta leer la configuración: es el local
@@ -791,7 +803,7 @@ function usaElSitio(sdir) {
 /** Corre board.js como proceso hijo (sin shell, 15 s), que decide con red. `{ code, lines }`. */
 function porElHijo(sdir, argv) {
   const c = leerCopia(sdir);
-  const r = spawnSync(process.execPath, [path.join(__dirname, 'board.js'), ...argv, '--state-dir', sdir, ...(c && c.site ? ['--site', c.site] : [])], { encoding: 'utf8', timeout: 15000, windowsHide: true });
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'board.js'), ...argv, '--state-dir', sdir, '--no-mark', ...(c && c.site ? ['--site', c.site] : [])], { encoding: 'utf8', timeout: 15000, windowsHide: true });
   const lines = `${r.stdout || ''}${r.stderr || ''}`.split('\n').filter((l) => l.trim());
   return { code: r.status == null ? 2 : r.status, lines: lines.length ? lines : [r.error ? `⛔ board.js no corrió (${r.error.message})` : '⛔ board.js no dijo nada'] };
 }

@@ -264,8 +264,12 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
     assert.match(r302.lines[r302.lines.length - 1], /302 al inicio de sesión de la plataforma, sin el encabezado .* · si es un candado delante del sitio, le falta dejar pasar \/live\/board/);
     // a otro dominio (el candado de un túnel, o un sitio viejo): lo dice así, con la pista
     sitio.modo = '302otro';
-    const rOtro = await correr(maquina(sitio), sitio.base, ['add', 'titulo=Túnel', 'estado=sin-empezar']);
-    assert.match(rOtro.lines[rOtro.lines.length - 1], /redirige a otro dominio \(302; un sitio viejo, o un candado delante, como el de un túnel\) · si es un candado delante del sitio, le falta dejar pasar \/live\/board/);
+    const mOtro = maquina(sitio);
+    const rOtro = await correr(mOtro, sitio.base, ['add', 'titulo=Túnel', 'estado=sin-empezar']);
+    assert.match(rOtro.lines[rOtro.lines.length - 1], /redirige a otro dominio \(302; un sitio viejo, o un candado delante, como el de un túnel\) · si es un candado delante del sitio, le falta dejar pasar \/live\/board: la receta de tu entorno trae la orden$/);
+    // puede ser un candado: se dice en cada comando, y sin prometer que la prueba sin sesión lo vea
+    assert.strictEqual(avisos(await correr(mOtro, sitio.base, ['backups'])).length, 1);
+    assert.doesNotMatch(rOtro.texto, /check-deploy/);
     assert.doesNotMatch(r302.texto, /versión vieja/);
     // un 302 a otra página (un sitio viejo) sigue siendo el sitio viejo
     sitio.modo = '302';
@@ -279,6 +283,9 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
     // sin migrar: también cae al local, con su motivo y sin la pista del candado
     sitio.modo = null;
     const sinMigrar = maquina(sitio);
+    // el proceso hijo de la oficina lo dice sin gastar el aviso del día, que es de quien corre board.js a mano
+    const delHijo = await correr(sinMigrar, sitio.base, ['backups', '--no-mark']);
+    assert.strictEqual(avisos(delHijo).length, 1, delHijo.texto);
     const r = await correr(sinMigrar, sitio.base, ['backups']);
     assert.strictEqual(avisos(r).length, 1, r.texto);
     assert.match(avisos(r)[0], /se migra con board\.js migrate-to-site$/);

@@ -1154,11 +1154,22 @@ const arriba = Array.from({ length: 30 }, (_, i) => "dep " + i + " " + "f".repea
 const abajo = "🌙 vigilante" + NL + Array.from({ length: 15 }, (_, i) => "vig " + i + " " + "g".repeat(70)).join(NL);
 const cola2 = NL + Array.from({ length: 6 }, (_, i) => "cola " + i + " " + "h".repeat(300)).join(NL) + NL + sitio;
 const dos = S.caber(arriba + NL + NL + abajo, cola2, S.TOPE_MENSAJE);
+// un mensaje que entra no pierde nada de la cola, aunque la cola sea larga
+const colaLarga = NL + Array.from({ length: 9 }, (_, i) => "larga " + i + " " + "i".repeat(200)).join(NL) + NL + sitio;
+const entra = S.caber("corto", colaLarga, S.TOPE_MENSAJE);
+// con el tope de renglones, también se achica la de arriba y no la del vigilante
+const arriba24 = Array.from({ length: 24 }, (_, i) => "dep " + i).join(NL);
+const porLineas = S.caber(arriba24 + NL + NL + abajo, NL + sitio, { lineas: 30, caracteres: 3500 });
+// el bloque de ejecuciones sale con sus causas y su renglón de escapes: nada queda suelto
+// (alcanza con sacar ese bloque: si el renglón de escapes no saliera con él, quedaría suelto)
+const ej = NL + "ejecuciones: " + "k".repeat(280) + NL + "· una causa: 2" + NL + "escapes autorizados: 0" + NL + Array.from({ length: 4 }, (_, i) => "otra " + i + " " + "j".repeat(254)).join(NL) + NL + sitio;
+const sinSueltos = S.caber("x".repeat(3000), ej, S.TOPE_MENSAJE);
 console.log([t.length <= S.TOPE_TOTAL, t.split(NL).pop() === sitio, S.caber("a" + NL + "b", NL + "  · sangría", S.TOPE_MENSAJE) === "a" + NL + "b" + NL + "  · sangría",
   e.length <= S.TOPE_TOTAL, e.split(NL).pop() === sitio, /renglón\(es\) de la cola recortados/.test(e), e.startsWith("renglón 0"), a.split(NL)[1] === apr,
-  conTres.split(NL).pop() === tres, dos.length <= S.TOPE_TOTAL, dos.includes(abajo), /línea\(s\) recortadas/.test(dos), dos.startsWith("dep 0")].join(","));
+  conTres.split(NL).pop() === tres, dos.length <= S.TOPE_TOTAL, dos.includes(abajo), /línea\(s\) recortadas/.test(dos), dos.startsWith("dep 0"),
+  entra === "corto" + colaLarga, porLineas.includes(abajo) && porLineas.split(NL).length <= 31, !/escapes autorizados|una causa/.test(sinSueltos) && sinSueltos.length <= S.TOPE_TOTAL].join(","));
 ' "$RAIZ/scripts/nightly/dependencies/daily-summary.js")
-[ "$CABER" = "true,true,true,true,true,true,true,true,true,true,true,true,true" ] && ok "T-586 con una cola larga el mensaje no pasa del tope y la línea del sitio queda entera" || no "T-586 tope del mensaje: $CABER"
+[ "$CABER" = "true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true" ] && ok "T-586 con una cola larga el mensaje no pasa del tope y la línea del sitio queda entera" || no "T-586 tope del mensaje: $CABER"
 # el vigilante no copia la línea guardada: la rearma de lo que dejó dependencias (resultado, motivo,
 # hora) y de site.url. Una línea cambiada en el snapshot no llega al aviso.
 constancia "$D/out/dependencias-$HOY.json" "$(q "$D/out/dependencias-$HOY.json" '({ ...j.resumen, sitio: { ...j.resumen.sitio, linea: "sitio: https://otro.example\n#2912 RepoMarcador" } })')"
