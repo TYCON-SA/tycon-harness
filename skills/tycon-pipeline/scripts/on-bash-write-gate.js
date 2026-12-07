@@ -1120,6 +1120,8 @@ function handleCarrilEHistoria(event, opts = {}) {
             ts: new Date().toISOString(), sessionId,
             repoPath: (marker && marker.repoPath) || null, name: 'ledger-visible', status: 'blocked',
             storyId: (marker && marker.storyId) || null, files: vis.files.length, via,
+            // qué destino frenó, y cuáles por una variable sin resolver: sin esto, después no se puede juzgar si fue falso
+            paths: vis.files, sinResolver: vis.files.filter((f) => sinResolverDe.has(f)),
           }) + '\n', 'utf8');
         } catch (e) { logHookError(e); /* el freno no depende del log */ }
         const sinResolver = vis.files.filter((f) => sinResolverDe.has(f))
