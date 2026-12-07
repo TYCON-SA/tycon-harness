@@ -1,8 +1,10 @@
 'use strict';
 /*
  * pending.js — la puerta de los pendientes (T-596): el único camino para escribir, listar y cerrar un pendiente del
- * equipo (una deuda, una propuesta de guía o de instinto, un hallazgo del vigilante o de dependencias). Nadie escribe un
- * pendiente en un archivo propio: pasa por acá, y acá se elige dónde vive.
+ * equipo: una deuda o una propuesta de guía. Nadie escribe un pendiente en un archivo propio: pasa por acá, y acá se
+ * elige dónde vive. Las propuestas de instintos y las fichas del vigilante y de dependencias no son de esta puerta:
+ * tienen su ciclo propio (la pestaña Aprendizajes, sus pedidos): el tablero las lee sin copiarlas, para que no haya
+ * dos lugares donde decidirlas.
  *
  * Dónde vive: en el tablero del sitio (board.js, que decide sitio o máquina), salvo que el perfil del equipo elija otra
  * plataforma para el área `pending` (`integrations.platform.pending`) Y diga dónde dentro de ella
@@ -27,7 +29,8 @@
  */
 const path = require('path');
 
-const KINDS = Object.freeze(['deuda', 'propuesta-guia', 'propuesta-instinto', 'hallazgo-vigilante', 'hallazgo-dependencias']);
+// sólo lo que se escribe por el tablero; lo que el tablero lee de otro dueño no es un tipo de pendiente
+const KINDS = Object.freeze(['deuda', 'propuesta-guia']);
 const OUTCOMES = Object.freeze(['hecho', 'descartado']);
 const OPS = Object.freeze(['pending.create', 'pending.list', 'pending.close']);
 // la clave identifica el pendiente en su origen (DEF-12, el id de un hallazgo): sin espacios ni separadores del título
@@ -111,14 +114,15 @@ async function run(op, args = {}, opts = {}) {
 
 // ── Lo que el tablero lee y no copia ────────────────────────────────────────────────────────────────────────────────
 
-/** Las historias de un repo, desde su frontmatter: `[{ id, title, status, rel }]`, o no_medido si el escaneo no fue entero. */
+/** Las historias de un repo, desde su frontmatter: `[{ id, title, status, rel }]`, o no_medido si alguna no se pudo leer. */
 function readStories(repoDir) {
   let r;
   try { r = require(path.join(__dirname, '..', '..', 'tools', 'story-index.js')).collect(repoDir); } catch (e) {
     return no('no_medido', `no pude leer las historias de ${repoDir} (${String((e && e.message) || e).split('\n')[0]})`);
   }
-  const incompleto = (r.problems || []).find((x) => /incompleto|no se puede leer la carpeta/.test(x));
-  if (incompleto) return no('no_medido', incompleto);
+  // una historia que no se pudo leer entera no está en la lista: la lista ya no es entera
+  const problemas = r.problems || [];
+  if (problemas.length) return no('no_medido', `${problemas[0]}${problemas.length > 1 ? ` (y ${problemas.length - 1} más)` : ''}`);
   return { ok: true, value: (r.stories || []).map((s) => ({ id: String(s.id), title: s.title, status: s.status, rel: s.rel })) };
 }
 
