@@ -886,7 +886,7 @@ test('T14 Conformance_ClickUp_DeclaredOps @story-1.9 @ac-13 — sin token, cada 
   const { arrancarClickupFalso } = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-clickup.js'));
   const api = await arrancarClickupFalso({ token: 'no-se-usa' });
   t.after(() => api.cerrar());
-  const m = mundo({ platform: { workItems: 'clickup' } });
+  const m = mundo({ platform: { workItems: 'clickup', pending: 'clickup' } });
   copiar(path.join(ROOT, 'integrations', 'clickup'), path.join(m.env.TYCON_INTEGRATIONS_DIR, 'clickup'));
   delete m.env.TYCON_CLICKUP_TOKEN;
   m.env.TYCON_CLICKUP_API_URL = api.base;
@@ -898,7 +898,9 @@ test('T14 Conformance_ClickUp_DeclaredOps @story-1.9 @ac-13 — sin token, cada 
   for (const op of man.operations) {
     // el comentario vivo (T-539) lleva su clave y su marca: sin ellas la capa lo rechaza antes del conector
     const vivo = op === 'work-item.status-comment' ? { key: 'k1', text: require(path.join(ROOT, 'scripts', 'lib', 'platform', 'contract.js')).statusMarker('k1') } : {};
-    const x = await P().run(op, { id: 'abc123', tag: 'story-1.9', title: 'x', ...vivo }, { env: m.env });
+    // los pendientes (T-596) llevan su lugar, su clase y su clave: sin ellos el conector no llega a pedir el token
+    const pendiente = op.startsWith('pending.') ? { place: { list: '900100000077' }, kind: 'deuda', key: 'DEF-1', outcome: 'hecho', reason: 'r' } : {};
+    const x = await P().run(op, { id: 'abc123', tag: 'story-1.9', title: 'x', ...vivo, ...pendiente }, { env: m.env });
     assert.strictEqual(x.reason, 'sin_credencial', `${op}: ${JSON.stringify(x)}`);
   }
   assert.deepStrictEqual(api.llamadas, [], 'ninguna llamada a la API');

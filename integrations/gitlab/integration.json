@@ -4,7 +4,7 @@
   "label": "GitLab",
   "kind": "platform",
   "connector": "scripts/connector.js",
-  "operations": ["work-item.create", "work-item.update", "work-item.close", "work-item.find", "work-item.read", "change-request.open", "change-request.vote", "change-request.list", "change-request.read", "assigned.list", "ci.read", "repos.list", "repos.clone", "change-request.status-comment", "work-item.status-comment"],
+  "operations": ["work-item.create", "work-item.update", "work-item.close", "work-item.find", "work-item.read", "change-request.open", "change-request.vote", "change-request.list", "change-request.read", "assigned.list", "ci.read", "repos.list", "repos.clone", "change-request.status-comment", "work-item.status-comment", "pending.create", "pending.list", "pending.close"],
   "capabilities": { "completedHours": "field", "estimate": "field", "workItemType": "label", "autoComplete": "auto-or-wait" },
   "rawCommands": ["glab mr create", "glab mr new", "glab mr merge", "glab mr accept", "glab issue create", "glab issue new", "glab issue update", "glab issue close"],
   "changeRequestCommands": ["glab mr create", "glab mr new", "glab mr merge", "glab mr accept"],
