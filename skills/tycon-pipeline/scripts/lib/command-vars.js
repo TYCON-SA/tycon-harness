@@ -254,6 +254,11 @@ function asignaciones(cmd) {
   let subshell = 0;          // ( … ) que no es $( … )
   let bloque = 0;            // if/for/while/until/case … fi/done/esac
   let trasIncierto = false;  // la sentencia arranca después de ||, &&, | o & (puede no correr, o corre en un subshell)
+  let trasY = false;         // la sentencia arranca justo después de un `&&`
+  // las asignaciones hechas después de un `&&`, que esperan el fin de su cadena: lo que sigue con `&&` (o en un caño de
+  // esa cadena) corre sólo si la asignación corrió. La cadena se corta en `;`, un salto de línea, `||` o `&`
+  let enCadena = [];
+  const cortarCadena = (fin) => { for (const a of enCadena) a.cadenaY = fin; enCadena = []; };
   let inicio = true;         // estamos al principio de una sentencia
   const abiertos = [];       // dónde empieza cada bucle todavía sin su `done`
   const bucles = [];         // los bucles, [palabra, done]: una vuelta corre otra vez lo que está antes en el texto
@@ -315,7 +320,10 @@ function asignaciones(cmd) {
         // ¿termina en `&` (segundo plano) o en `|` (caño)? las dos corren en un subshell
         const enSubshell = (s[j] === '&' && s[j + 1] !== '&') || (s[j] === '|' && s[j + 1] !== '|');
         const cierta = !todasInciertas && !prefijo && !enSubshell && subshell === 0 && bloque === 0 && !trasIncierto;
-        for (const a of grupo) out.push({ ...a, cierta });
+        // `x && D=… && cat > $D/f`: la escritura corre sólo si la asignación corrió, así que en su cadena vale. Más allá
+        // de la cadena vale también (es el mismo shell), pero como condicional: si no corrió, la variable queda vacía
+        const deCadena = !cierta && trasY && !todasInciertas && !prefijo && !enSubshell && subshell === 0 && bloque === 0;
+        for (const a of grupo) { const x = { ...a, cierta, ...(deCadena ? { condicional: true } : {}) }; out.push(x); if (deCadena) enCadena.push(x); }
         i = j;
         continue;
       }
@@ -334,13 +342,18 @@ function asignaciones(cmd) {
       i = k;
       continue;
     }
-    if (c === ')') { subshell = Math.max(0, subshell - 1); i++; continue; }
-    if ((c === '|' && s[i + 1] === '|') || (c === '&' && s[i + 1] === '&')) { trasIncierto = true; inicio = true; i += 2; continue; }
-    if (c === '|' || c === '&') { trasIncierto = true; inicio = true; i++; continue; }   // caño o segundo plano
-    if (esSeparador(c)) { trasIncierto = false; inicio = true; i++; continue; }          // `;` o salto de línea
+    // cerrar un subshell corta la cadena: lo de adentro no vale afuera
+    if (c === ')') { cortarCadena(i); subshell = Math.max(0, subshell - 1); i++; continue; }
+    if (c === '&' && s[i + 1] === '&') { trasIncierto = true; trasY = true; inicio = true; i += 2; continue; }
+    if (c === '|' && s[i + 1] === '|') { cortarCadena(i); trasIncierto = true; trasY = false; inicio = true; i += 2; continue; }
+    // un caño sigue la cadena (`a && D=x && b | tee $D/f`: el caño corre sólo si la cadena llegó); el segundo plano no
+    if (c === '|') { trasIncierto = true; trasY = false; inicio = true; i++; continue; }
+    if (c === '&') { cortarCadena(i); trasIncierto = true; trasY = false; inicio = true; i++; continue; }
+    if (esSeparador(c)) { cortarCadena(i); trasIncierto = false; trasY = false; inicio = true; i++; continue; }   // `;` o salto de línea
     if (c === '(') { subshell++; i++; continue; }
     i++;
   }
+  cortarCadena(n);
   // la variable de cada `for NOMBRE`, esté o no al principio de una sentencia (`time for D in …` también asigna): desde
   // ahí vale lo que dejó la última vuelta, que este lector no sabe. Contar de más sólo deja más cosas en «no sé»
   for (const m of fueraDeComillas(s).matchAll(/(^|[\s;&|(])for[ \t]+([A-Za-z_][A-Za-z0-9_]*)/g)) {
@@ -444,6 +457,8 @@ function expandirEn(t, pos, asigs, env, home, prof = 0) {
   const sinResolver = [];
   // si alguna variable de la ruta vale una carpeta de `mktemp` (directa o a través de otra asignación)
   let temporal = false;
+  // las variables de una asignación condicional que puede no haber corrido: sin ella quedan vacías
+  const vacias = new Set();
   const valorDe = (nombre) => {
     let a = null;
     // adentro de un bucle, una asignación que viene DESPUÉS en el mismo cuerpo vale desde la segunda vuelta
@@ -452,9 +467,18 @@ function expandirEn(t, pos, asigs, env, home, prof = 0) {
     if (enBucle.some(([ini, fin]) => asigs.some((x) => x.nombre === nombre && x.pos > pos && x.pos < fin && x.pos > ini))) return NO_SE;
     for (const x of asigs) { if (x.nombre === nombre && x.pos < pos) a = x; }
     if (a) {
+      // una asignación que puede no haber corrido: «no sé». Salvo la de una cadena `&&` en el nivel de arriba: en su
+      // cadena vale, y después también, como condicional (si no corrió, la variable queda vacía). Si antes tenía otro
+      // valor (otra asignación o el ambiente), después de la cadena no se sabe cuál de los dos quedó
+      const enSuCadena = Number.isFinite(a.cadenaY) && pos > a.pos && pos < a.cadenaY;
+      if (!a.cierta && !enSuCadena) {
+        if (!a.condicional) return NO_SE;
+        const previa = asigs.some((x) => x.nombre === nombre && x.pos < a.pos) || Object.prototype.hasOwnProperty.call(env, nombre);
+        if (previa) return NO_SE;
+        vacias.add(nombre);
+      }
       if (a.resuelto === undefined) {
-        if (!a.cierta) a.resuelto = NO_SE;
-        else {
+        {
           const crudo = String(a.valor);
           // `D=$(mktemp -d …)`: una carpeta temporal, que se sabe dónde queda aunque no su nombre
           const temporal = carpetaDeMktemp(crudo, a.pos, asigs, env);
@@ -484,6 +508,12 @@ function expandirEn(t, pos, asigs, env, home, prof = 0) {
     return v;
   });
   sinResolver.unshift(...especiales);
+  // con una variable que pudo quedar vacía, la ruta sin ella también tiene que ser absoluta: una relativa caería en la
+  // carpeta del comando, que puede ser el repo («no sé», y frena)
+  if (!sinResolver.length && vacias.size) {
+    const sinEllas = String(t).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, llave, suelta) => (vacias.has(llave || suelta) ? '' : m));
+    if (!/^(\/|~|\$HOME\b|\$\{HOME\})/.test(sinEllas)) sinResolver.push(...vacias);
+  }
   return { valor: sinResolver.length ? null : valor, sinResolver, ...(temporal && !sinResolver.length ? { temporal } : {}) };
 }
 
