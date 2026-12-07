@@ -47,6 +47,8 @@ function main(argv = process.argv.slice(2)) {
     const antes = mostrar(a.repo, 'HEAD', f);
     const despues = mostrar(a.repo, '', f);
     if (antes === null || despues === null) { console.error(`⛔ no pude leer ${f} del último commit o del índice: no medido.`); return 3; }
+    // sólo los archivos congelados por la mudanza (la marca, antes o después): un todo.md sin ella no es de la puerta
+    if (!OD.congelado(antes, despues)) continue;
     for (const h of OD.abiertos(f, antes, despues)) abiertos.push({ f, ...h });
   }
   if (!abiertos.length) return 0;

@@ -16,6 +16,8 @@ const path = require('path');
 
 const TEMA = 'pendiente/';
 const SEP = ' · ';
+// el tope de la nota de una fila en el sitio
+const NOTA_MAX = 2000;
 // la historia al final de la nota, como la escribe `crear`
 const HISTORIA = /(?:^|\s·\s)historia (\S+)$/;
 
@@ -69,7 +71,11 @@ function crear(a, opts) {
   const pares = [`titulo=${titulo}`, 'estado=sin-empezar', 'grupo=Más adelante', `tema=${TEMA}${a.kind}`];
   // la historia va en la nota y no en `historia`: el tablero admite una sola fila abierta por historia, y la de su
   // trabajo la mueven sync y el merge
-  const nota = [a.detail, a.story ? `historia ${a.story}` : null].filter(Boolean).join(' · ');
+  // la nota entera entra en el tope del sitio: lo que no entra se corta del detalle, nunca de la historia
+  const cola = a.story ? `historia ${a.story}` : null;
+  const lugar = NOTA_MAX - (cola ? cola.length + SEP.length : 0);
+  const detalle = a.detail && a.detail.length > lugar ? `${a.detail.slice(0, lugar - 1)}…` : a.detail;
+  const nota = [detalle, cola].filter(Boolean).join(SEP);
   if (nota) pares.push(`nota=${nota}`);
   const r = board().add(sdir, pares, { home: opts.home });
   if (r.code !== 0) return no('rechazado', `el tablero no lo sumó: ${primera(r)}`);

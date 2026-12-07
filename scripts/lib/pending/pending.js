@@ -148,13 +148,14 @@ function listSync(args = {}, opts = {}) {
 
 /**
  * Los pendientes de una lista que son de la historia `storyId`: por su campo `story` (el tablero lo da), o porque la
- * clave o el título la nombran entera: un número de historia más largo, o con un nivel más, es de otra historia.
+ * clave la nombra entera (un número de historia más largo, o con un nivel más, es de otra historia). El título no
+ * cuenta: una deuda de una historia puede nombrar a otra al contar de qué depende.
  */
 function deLaHistoria(lista, storyId) {
   const id = String(storyId || '').trim();
   if (!id || !Array.isArray(lista)) return [];
   const re = new RegExp(`(^|[^\\w.])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w]|\\.\\d)`);
-  return lista.filter((x) => x && (String(x.story || '') === id || re.test(String(x.key || '')) || re.test(String(x.title || ''))));
+  return lista.filter((x) => x && (String(x.story || '') === id || re.test(String(x.key || ''))));
 }
 
 // ── Lo que el tablero lee y no copia ────────────────────────────────────────────────────────────────────────────────

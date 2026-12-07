@@ -11,7 +11,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                          [--story <id>] [--json]
  *   node pending.js close  --id <id> --outcome hecho|descartado --reason <texto> [--json]
  *
- * `kind`: deuda, propuesta-guia, propuesta-instinto, hallazgo-vigilante o hallazgo-dependencias. `--story` en `list`
+ * `kind`: deuda o propuesta-guia (las propuestas de instintos y las fichas tienen su ciclo propio). `--story` en `list`
  * deja sólo los de esa historia (por su campo, su clave o su título). Crear con una clave que ya está abierta devuelve el
  * mismo pendiente: se puede correr dos veces.
  * Con `--json` imprime la respuesta de la puerta tal cual (`{ ok, value }` o `{ ok: false, reason, detail }`).

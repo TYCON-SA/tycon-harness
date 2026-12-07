@@ -9,7 +9,7 @@
  * T3 Pendientes_DondeViven_SoloElAreaPendingLosMueve     T4 Pendientes_ConectorFueraDelContrato_NoMedido
  * T5 Pendientes_Contrato_TresOperacionesYSuArea           T6 Pendientes_ElLugarLoPoneLaPuerta
  * T7 Pendientes_EnElSitio_SinDuplicarNiTomarOtroNumero    T8 Pendientes_Historias_UnaIlegible_NoMedido
- * T9 Pendientes_ListaSinEspera_LaMismaQueLaPuerta        T10 Pendientes_DeLaHistoria_PorCampoClaveOTitulo
+ * T9 Pendientes_ListaSinEspera_LaMismaQueLaPuerta        T10 Pendientes_DeLaHistoria_PorCampoOClave
  * T11 Pendientes_Comando_CrearListarCerrar
  */
 const test = require('node:test');
@@ -323,16 +323,16 @@ test('T9 Pendientes_ListaSinEspera_LaMismaQueLaPuerta @T-596: listSync contesta 
   assert.deepStrictEqual([roto.ok, roto.reason], [false, 'sin_plataforma']);
 });
 
-test('T10 Pendientes_DeLaHistoria_PorCampoClaveOTitulo @T-596: las deudas de la 8.3 son las de su campo, su clave o su título; no las de la 8.31 ni las de la 8.3.1', () => {
+test('T10 Pendientes_DeLaHistoria_PorCampoOClave @T-596: las deudas de la 8.3 son las de su campo o su clave; no las de la 8.31 ni las de la 8.3.1, ni una de otra historia que la nombra en el título', () => {
   const lista = [
     { id: 'T-1', key: 'DEF-8.3-a', title: 'x' },
     { id: 'T-2', key: 'DEF-8.31-b', title: 'x' },
     { id: 'T-3', key: 'DEF-8.3.1-c', title: 'x' },
     { id: 'T-4', key: 'otra', title: 'nada que ver', story: '8.3' },
-    { id: 'T-5', key: 'z', title: 'falta lo de la 8.3 en Windows' },
+    { id: 'T-5', key: 'DEF-4.7-x', title: 'espera a que la 8.3 entre', story: '4.7' },
     { id: 'T-6', key: 'DEF-18.3-d', title: 'x' },
   ];
-  assert.deepStrictEqual(PD.deLaHistoria(lista, '8.3').map((p) => p.id), ['T-1', 'T-4', 'T-5']);
+  assert.deepStrictEqual(PD.deLaHistoria(lista, '8.3').map((p) => p.id), ['T-1', 'T-4']);
   assert.deepStrictEqual(PD.deLaHistoria(lista, ''), []);
   assert.deepStrictEqual(PD.deLaHistoria(null, '8.3'), []);
 });
@@ -359,4 +359,15 @@ test('T11 Pendientes_Comando_CrearListarCerrar @T-596: el comando anota, no dupl
   assert.strictEqual(correr('create', '--kind', 'nada', '--key', 'x', '--title', 'y').status, 2);
   assert.strictEqual(correr('borrar').status, 2);
   assert.strictEqual(correr('create', '--detail', 'a', '--detail-file', detalle, '--kind', 'deuda', '--key', 'k', '--title', 't').status, 2);
+});
+
+test('T12 Pendientes_Tablero_NotaDentroDelTope @T-596: un detalle en el tope de la puerta con su historia no pasa del tope de la nota del sitio; se corta el detalle, la historia queda', async () => {
+  const m = maquina();
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-9.4-largo', title: 'Largo', detail: 'x'.repeat(2000), story: '9.4' }, m);
+  assert.strictEqual(a.ok, true, a.detail);
+  const fila = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js')).readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === a.value.id);
+  assert.ok(fila.nota.length <= 2000, `la nota mide ${fila.nota.length}`);
+  assert.match(fila.nota, /…\s·\shistoria 9\.4$/);
+  const l = PD.listSync({ kind: 'deuda' }, m);
+  assert.strictEqual(l.value[0].story, '9.4');
 });

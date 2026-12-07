@@ -9,7 +9,7 @@
  * T1 FueraDeLaPuerta_DeudaNueva_SeVe                 T2 FueraDeLaPuerta_ReescribirCerrarMover_NoCuenta
  * T3 FueraDeLaPuerta_PropuestaNueva_SeVe_ElEstadoNo  T4 FueraDeLaPuerta_FinesDeRenglonDeWindows
  * T5 FueraDeLaPuerta_Aviso_UnaVezYDesdeLaMudanza     T6 FueraDeLaPuerta_SinGit_NoMedido
- * T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado
+ * T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado     T8 FueraDeLaPuerta_SoloLosCongelados_YElDiaEntero
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -53,7 +53,7 @@ function repo(pasos) {
 }
 const TODO = 'tasks/todo.md';
 const PROP = 'guides/guide-update-proposals.md';
-const base = '# TODO\n\n## Pendientes\n\n- [ ] [DEF-1.1-vieja] una deuda de antes\n  - [ ] un paso de la vieja\n- [x] [DEF-1.0-cerrada] cerrada\n';
+const base = '# TODO\n<!-- congelado: T-596 -->\n\n## Pendientes\n\n- [ ] [DEF-1.1-vieja] una deuda de antes\n  - [ ] un paso de la vieja\n- [x] [DEF-1.0-cerrada] cerrada\n';
 
 test('T1 FueraDeLaPuerta_DeudaNueva_SeVe @T-596: un renglón abierto con una clave nueva, o uno sin clave, es una deuda escrita fuera de la puerta', () => {
   const r = repo([
@@ -71,7 +71,7 @@ test('T1 FueraDeLaPuerta_DeudaNueva_SeVe @T-596: un renglón abierto con una cla
 });
 
 test('T2 FueraDeLaPuerta_ReescribirCerrarMover_NoCuenta @T-596: cambiar el texto, cerrar, mover o anotar un paso de un pendiente que ya estaba no es abrir uno', () => {
-  const movida = '# TODO\n\n## Otra sección\n\n- [ ] [DEF-1.1-vieja] una deuda de antes, con el texto reescrito\n  - [ ] un paso nuevo de la vieja\n\n## Pendientes\n\n- [x] [DEF-1.0-cerrada] cerrada\n';
+  const movida = '# TODO\n<!-- congelado: T-596 -->\n\n## Otra sección\n\n- [ ] [DEF-1.1-vieja] una deuda de antes, con el texto reescrito\n  - [ ] un paso nuevo de la vieja\n\n## Pendientes\n\n- [x] [DEF-1.0-cerrada] cerrada\n';
   const r = repo([
     { date: '2026-12-01T10:00:00Z', files: { [TODO]: base } },
     { date: '2026-12-08T10:00:00Z', files: { [TODO]: movida } },
@@ -84,7 +84,7 @@ test('T2 FueraDeLaPuerta_ReescribirCerrarMover_NoCuenta @T-596: cambiar el texto
 });
 
 test('T3 FueraDeLaPuerta_PropuestaNueva_SeVe_ElEstadoNo @T-596: una sección pendiente nueva en la lista de propuestas se ve; cambiarle el estado a una que estaba no', () => {
-  const lista = '# Propuestas\n\n## REGLA-1 — una regla vieja — ⏳ PENDIENTE\n\ntexto\n';
+  const lista = '# Propuestas\n<!-- congelado: T-596 -->\n\n## REGLA-1 — una regla vieja — ⏳ PENDIENTE\n\ntexto\n';
   const r = repo([
     { date: '2026-12-01T10:00:00Z', files: { [PROP]: lista } },
     { date: '2026-12-08T10:00:00Z', files: { [PROP]: lista.replace('⏳ PENDIENTE', '✅ IMPLEMENTADO') } },
@@ -161,4 +161,26 @@ test('T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado @T-596: check-frozen-
   escribir(base.replace(/\n/g, '\r\n'));
   assert.strictEqual(mirar().status, 0, 'el mismo archivo con fines de renglón de Windows no abre nada');
   assert.strictEqual(spawnSync(process.execPath, [CHECK, '--unknown'], { encoding: 'utf8' }).status, 2);
+});
+
+test('T8 FueraDeLaPuerta_SoloLosCongelados_YElDiaEntero @T-596: un todo.md sin la marca (el plan de una sesión en un producto) no se mira; una fecha sola cuenta desde el principio del día; un padre ilegible es no medido', () => {
+  const plan = '# Plan\n\n- [ ] paso uno\n';
+  const r = repo([
+    { date: '2026-12-01T10:00:00Z', files: { [TODO]: plan } },
+    { date: '2026-12-08T00:30:00', files: { [TODO]: `${plan}- [ ] [DEF-5.5-x] parece una deuda\n` } },
+  ]);
+  const d = OD.detect(r.dir, { since: '2026-12-07' });
+  assert.deepStrictEqual([d.ok, d.hits], [true, []], 'sin la marca no es un archivo congelado');
+  const c = repo([
+    { date: '2026-12-01T10:00:00Z', files: { [TODO]: base } },
+    { date: '2026-12-08T00:30:00', files: { [TODO]: `${base}- [ ] [DEF-5.6-temprano] a la madrugada\n` } },
+  ]);
+  assert.deepStrictEqual(OD.detect(c.dir, { since: '2026-12-08' }).hits.map((h) => h.key), ['DEF-5.6-temprano'], 'la fecha cuenta desde las 00:00, no desde la hora de ahora');
+  // un clon superficial: el padre no se puede leer, y eso no es «todo nuevo»
+  const s = tmp('superficial-');
+  const rr = spawnSync('git', ['clone', '-q', '--depth', '1', `file://${c.dir}`, s], { env: env(), encoding: 'utf8' });
+  assert.strictEqual(rr.status, 0, rr.stderr);
+  const ds = OD.detect(s, { since: '2026-12-01' });
+  assert.strictEqual(ds.ok, false, JSON.stringify(ds));
+  assert.match(ds.motivo, /clon superficial/);
 });

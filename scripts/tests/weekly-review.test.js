@@ -277,6 +277,10 @@ test('T6 Destino_LosPendientes @story-1.27 @ac-5 @T-596: una propuesta válida e
   assert.strictEqual(r2.code, 0, r2.out);
   assert.match(r2.out, /ya estaban en los pendientes/);
   assert.strictEqual(propuestasEn(casa).length, 1);
+  // otro día, la misma propuesta (una vuelta que no se selló): con otra fecha en la clave, igual no se duplica
+  const r3 = review(['--out', out, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-ops=${s.ops}`, '--no-push'], { TYCON_WEEKLY_REVIEW_AGENT: ag.script, HOME: casa, USERPROFILE: casa, TYCON_TODAY: '2026-10-20' });
+  assert.strictEqual(r3.code, 0, r3.out);
+  assert.strictEqual(propuestasEn(casa).length, 1, 'el mismo título abierto no se anota de nuevo');
 });
 
 test('T6b Destino_PuertaQueNoSeLee_NiAgenteNiSello @T-596: si la puerta no se puede leer, no llama al agente, sale 5, lo dice y no se sella (la próxima la reintenta)', () => {

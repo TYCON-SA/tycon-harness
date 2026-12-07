@@ -407,8 +407,18 @@ function comoPendiente(p, hoy, desde, hasta, n) {
 async function anotar(propuestas, hoy, desde, hasta, opts = {}) {
   const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
   const out = { anotadas: [], yaEstaban: [], fallas: [] };
+  // una propuesta que ya está abierta con el mismo título (de una vuelta anterior que no terminó, con otra fecha en la
+  // clave) no se anota otra vez
+  let abiertas = [];
+  try {
+    const l = await PD.run('pending.list', { kind: 'propuesta-guia' }, { home: os.homedir(), ...opts });
+    if (!l.ok) { out.fallas.push(`la lista: ${l.reason}: ${SWEEP.clean(String(l.detail || ''))}`); return out; }
+    abiertas = l.value;
+  } catch (e) { out.fallas.push(`la lista: ${SWEEP.clean(String((e && e.message) || e))}`); return out; }
   for (const [i, p] of propuestas.entries()) {
     const pd = comoPendiente(p, hoy, desde, hasta, i + 1);
+    const igual = abiertas.find((x) => x.title === pd.title);
+    if (igual) { out.yaEstaban.push({ key: igual.key, id: igual.id }); continue; }
     let r;
     try { r = await PD.run('pending.create', pd, { home: os.homedir(), ...opts }); } catch (e) { r = { ok: false, reason: 'no_medido', detail: String((e && e.message) || e) }; }
     if (!r.ok) out.fallas.push(`${pd.key}: ${r.reason}: ${SWEEP.clean(String(r.detail || ''))}`);

@@ -14,6 +14,10 @@
  * (con dos espacios o más adelante), ni cambiarle el estado a una propuesta. Por eso se compara por clave y no por
  * renglones agregados del diff. Un renglón abierto sin clave cuenta por su texto.
  *
+ * Sólo cuentan los archivos congelados: los que llevan la marca `<!-- congelado: T-596 -->` (la escribe la mudanza,
+ * scripts/tools/move-pending.js del privado) antes o después del commit. Un `tasks/todo.md` de un producto que guarda el
+ * plan de una sesión no está congelado y no se mira.
+ *
  * Los fines de renglón de Windows (`\r\n`) se leen igual que los de Unix.
  *
  * Uso desde otro módulo: `detect(repo, { since })` → `{ ok: true, hits: [{ sha, date, file, kind, key }], commits }` o
@@ -28,6 +32,9 @@ const PROPOSALS = 'guides/guide-update-proposals.md';
 const ABIERTA = /^ ?[-*+] \[ \] (.*)$/;
 const CLAVE = /^\[([A-Za-z0-9._:-]+)\]/;
 const SECCION = /^## (.+)$/;
+// la marca que deja la mudanza en un archivo congelado
+const MARCA = '<!-- congelado: T-596 -->';
+const congelado = (...textos) => textos.some((t) => String(t || '').includes(MARCA));
 
 const lineas = (t) => String(t || '').split(/\r?\n/);
 const normal = (t) => t.replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -80,10 +87,11 @@ function git(repo, args) {
   return r.status === 0 ? { ok: true, out: r.stdout } : { ok: false, motivo: (r.stderr || '').split('\n')[0] || `salió ${r.status}` };
 }
 
-/** El contenido de `file` en `rev`, o '' si el archivo no existía ahí. */
+/** El contenido de `file` en `rev`: '' si el archivo no existía ahí, null si git no pudo leerlo (no es «vacío»). */
 function contenido(repo, rev, file) {
   const r = git(repo, ['show', `${rev}:${file}`]);
-  return r.ok ? r.out : '';
+  if (r.ok) return r.out;
+  return /does not exist|exists on disk, but not in|bad revision|invalid object name|unknown revision/i.test(r.motivo) ? '' : null;
 }
 
 /**
@@ -91,10 +99,17 @@ function contenido(repo, rev, file) {
  * en un `tasks/todo.md` o en la lista de propuestas. `until` opcional.
  */
 function detect(repo, { since, until = null } = {}) {
+  // una fecha sola, git la toma a la hora de ahora de ese día: desde el principio del día
+  const dia = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? `${d}T00:00:00` : d);
+  since = dia(since);
+  until = until ? dia(until) : until;
   const args = ['log', '--no-merges', '--format=%H%x09%cI', '--name-only', `--since=${since}`, ...(until ? [`--until=${until}`] : []), 'HEAD', '--',
     ':(glob)**/tasks/todo.md', `:(glob)**/${PROPOSALS}`];
   const r = git(repo, args);
   if (!r.ok) return { ok: false, motivo: `no pude leer la historia de ${repo}: ${r.motivo}` };
+  // en un clon superficial el primer commit traído parece no tener padre, y todo lo abierto parecería nuevo
+  const sup = git(repo, ['rev-parse', '--is-shallow-repository']);
+  if (!sup.ok || sup.out.trim() !== 'false') return { ok: false, motivo: `${repo} es un clon superficial (o no pude saberlo): no puedo comparar con el commit anterior` };
   const commits = [];
   let actual = null;
   for (const l of lineas(r.out)) {
@@ -106,10 +121,15 @@ function detect(repo, { since, until = null } = {}) {
   for (const c of commits) {
     for (const f of c.files) {
       if (!(f.endsWith(TODO) || f.endsWith(PROPOSALS))) continue;
-      for (const h of abiertos(f, contenido(repo, `${c.sha}^`, f), contenido(repo, c.sha, f))) hits.push({ sha: c.sha, date: c.date, file: f, ...h });
+      const antes = contenido(repo, `${c.sha}^`, f);
+      const despues = contenido(repo, c.sha, f);
+      // un padre que no se pudo leer (un clon superficial) haría parecer nuevo todo lo abierto: no medido
+      if (antes === null || despues === null) return { ok: false, motivo: `no pude leer ${f} en ${c.sha.slice(0, 8)} o en su padre (¿un clon superficial?)` };
+      if (!congelado(antes, despues)) continue;
+      for (const h of abiertos(f, antes, despues)) hits.push({ sha: c.sha, date: c.date, file: f, ...h });
     }
   }
   return { ok: true, hits, commits: commits.length };
 }
 
-module.exports = { detect, abiertos, abiertasDeTodo, seccionesDePropuestas, TODO, PROPOSALS };
+module.exports = { detect, abiertos, abiertasDeTodo, seccionesDePropuestas, congelado, TODO, PROPOSALS, MARCA };
