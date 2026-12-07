@@ -1938,6 +1938,13 @@ function redetectSources(state, detected, tree, notes, blind = []) {
  * Las piezas de este archivo que la instalación `release` (scripts/setup/harness/release.js) reusa:
  * todo lo que no sabe de git. Lo que sí sabe de git (sources.js, report.derive, currentSources sobre un clon) no entra.
  */
+// Lo que la persona lee en el arranque cuando la memoria del equipo no entró: cortada por el tope de 60 s (la primera
+// importación en una máquina nueva tarda más) o rechazada por engram
+function importNotice(e) {
+  if (e && e.status === null) return 'engram: la primera importación de la memoria del equipo tarda más que el arranque; corré una vez  engram sync --import  en este repo';
+  return 'engram: no entró la memoria del equipo en este repo (engram sync --import falló); corrélo a mano para ver el motivo';
+}
+
 function releaseHelpers(ctx) {
   const S = mod('state');
   return {
@@ -1950,7 +1957,11 @@ function releaseHelpers(ctx) {
       const rehecho = rebuildLocalEngramIndex(process.cwd());
       if (rehecho) mod('report').log(c.home, `startup: ${rehecho}`);
       const e = spawnSync('engram', ['sync', '--import'], { windowsHide: true, encoding: 'utf8', env: c.env, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
-      if (e.status !== 0) mod('report').log(c.home, `startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`);
+      if (e.status === 0) return null;
+      // lo que la persona tiene que leer va de vuelta: release.js lo suma a la línea del arranque
+      const n = importNotice(e);
+      mod('report').log(c.home, `startup: engram sync --import salió ${e.status === null ? 'matado' : e.status} · ${n}`);
+      return n;
     },
     isRelease: (state) => S.isRelease(state),
   };
@@ -3286,12 +3297,14 @@ function cmdStartup(ctx) {
       log(`startup: salud pendiente: ${u.lines.join(' · ')}`);
     }
 
-    // 1. engram, sólo con la integración prendida
+    // 1. engram, sólo con la integración prendida. Si la memoria del equipo no entró, la persona lo lee en la línea del
+    // arranque: se suma al final, así no lo pisa lo que diga la actualización
+    let engramLine = null;
     if (engramOn(ctx, tree) && findInPath('engram', ctx.env)) {
       const rehecho = rebuildLocalEngramIndex(process.cwd());
       if (rehecho) { log(`startup: ${rehecho}`); line = line ? `${line} · ${rehecho}` : rehecho; }
       const e = spawnSync('engram', ['sync', '--import'], { windowsHide: true, encoding: 'utf8', env: ctx.env, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
-      if (e.status !== 0) log(`startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`);
+      if (e.status !== 0) { log(`startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`); engramLine = importNotice(e); }
     }
 
     // 1b. la llave de la transición a un solo repo: re-apuntar el clon viejo de skills, o deshacerlo, ANTES
@@ -3443,6 +3456,7 @@ function cmdStartup(ctx) {
     // este arranque tuvo el candado y llegó al final: lo anotado por «candado ocupado» ya no vale (lo de la red
     // lo borra sólo una mirada sana, más arriba)
     R.clearUpdateFailure(ctx.home, { kind: 'busy' });
+    if (engramLine) line = line ? `${line} · ${engramLine}` : engramLine;
     return say(line);
   }, { env: ctx.env, onBusy: (lock) => {
     log(`startup: ${lock.reason} — me voy`);
