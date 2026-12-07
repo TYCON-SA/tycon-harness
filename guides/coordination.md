@@ -645,7 +645,7 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
 - **Un cuidador para la organización.** Con `coordination.pr_keeper_machine` en el perfil del equipo (el nombre de la
   máquina en la pestaña Oficinas del sitio), el cuidador corre sólo en esa máquina: las demás no lo lanzan y su turno no
   lo pide. Sin la clave, uno por máquina, como antes. Las dos máquinas miraban los mismos pedidos de la misma cuenta, y
-  el cupo de consultas a GitHub es uno por cuenta (T-600).
+  el cupo de consultas a la plataforma es uno por cuenta (T-600).
 - **Qué avisa.** Un pedido que choca con su destino, al que le falta lo último de su destino, con sus comprobaciones en
   rojo o con su análisis de seguridad en rojo. Cada aviso dice qué hacer y sale una vez por pedido, causa
   y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Las caídas de la

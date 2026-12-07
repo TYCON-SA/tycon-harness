@@ -942,7 +942,7 @@ async function readPrs(queries, opts = {}) {
   const now = (opts.clock || Date.now)();
   let cache = {};
   try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); if (c && typeof c === 'object' && !Array.isArray(c)) cache = c; } catch { /* sin guardar todavía */ }
-  // con la identidad entera: un `portal` de GitHub y otro de Azure DevOps con el mismo número son pedidos distintos
+  // con la identidad entera: dos repos `portal` de plataformas distintas con el mismo número son pedidos distintos
   const keyOf = (q) => { const i = q.identity && typeof q.identity === 'object' ? q.identity : {}; return `${[i.platform, i.org, i.project, i.repo || q.repo].filter(Boolean).join('/')}#${q.numero}`; };
   const entro = (e) => e.answer.pr.state === 'merged';
   const edad = (e) => now - e.at;
