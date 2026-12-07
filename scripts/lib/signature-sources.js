@@ -597,7 +597,7 @@ function delCritico(palabras, m) {
 
 /**
  * La vuelta extra, en tres renglones: la vuelta que se pide, lo que sigue abierto en el informe de hallazgos de la
- * corrida (regla, archivo y si bloquea) y la nota de repensar de ESA vuelta (la de otra vuelta habla de lo anterior, y no
+ * corrida (cada hallazgo por su resumen, y si bloquea) y la nota de repensar de ESA vuelta (la de otra vuelta habla de lo anterior, y no
  * se muestra). Lo abierto y la nota van en la fuente: si cambian después del cuadro, el click no vale.
  */
 function deLaVuelta(palabras, m) {
@@ -634,7 +634,8 @@ function abiertoDeLaCorrida(dir) {
   if (!h.existe) return uno('No hay informe de hallazgos en esta ejecución', null);
   const lista = rr.abiertos(h.lista);
   if (!lista.length) return uno('Nada abierto en el informe de hallazgos', lista);
-  return uno(`Sigue abierto: ${lista.map((a) => `${a.regla}${a.file ? ` en ${a.file}` : ''}, ${a.bloquea ? 'bloquea' : 'no bloquea'}`).join('; ')}`, lista);
+  // cada hallazgo por su resumen, en castellano (la regla y el archivo están en el informe, que el cuadro nombra)
+  return uno(`Sigue abierto: ${lista.map((a) => `${a.resumen ? `«${a.resumen}»` : `${a.regla}${a.file ? ` en ${a.file}` : ''}`}, ${a.bloquea ? 'bloquea' : 'no bloquea'}`).join('; ')}`, lista);
 }
 
 // Los topes cuando el que arma el cuadro no los pasa: la lectura de story-gate-io.js, o los de fábrica si no carga
@@ -733,8 +734,17 @@ function delGuardadoAjeno(estado, destino) {
   if (!p || !p.huella) return { error: 'no hay un guardado ajeno frenado en ese carril: lo anota el freno de guardar cuando frena' };
   const fa = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-foreign-save.js'));
   const lineas = fa.lineasDe(p, { todo: true });
-  // el destino, los hooks y la configuración que corre van en el cuadro que se clickea: no se recortan
-  return { queHace: lineas, todoQueHace: true, fuente: `${p.huella}\n${lineas.join('\n')}` };
+  // el cuadro lo resume como cualquier otro; el texto entero (el destino, los hooks y la configuración que corre) va a un
+  // archivo, con su ruta en el detalle, y entra en la huella igual que antes
+  const fuente = `${p.huella}\n${lineas.join('\n')}`;
+  let completo = null;
+  try {
+    const dir = path.join(estado, 'firmas');
+    completo = path.join(dir, `guardado-ajeno-${sha(fuente).slice(0, 16)}.txt`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(completo, `${lineas.join('\n')}\n`);
+  } catch (_) { completo = null; }
+  return { queHace: lineas, completo, completoEnPalabras: completo ? 'el guardado entero, en un archivo de la ejecución' : null, fuente };
 }
 
 /**

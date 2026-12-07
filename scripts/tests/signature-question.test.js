@@ -116,13 +116,15 @@ test('SignatureQuestion_PlanApproval_FromThePlan (T34)', (t) => {
   const f = escribirPlan(c);
   const r = cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' });
   const q = r.pregunta;
-  // 8.275: los archivos en cantidad y zonas, «Completo en» en palabras (la ruta, en el detalle); el título, si entra
+  // 8.275: los archivos en cantidad y zonas (sus nombres, en el detalle: T-615), «Completo en» en palabras (la ruta, en el
+  // detalle); el título, si entra
   const orden = ['¿Aprobar el plan de una story?', 'Historia 9.99', 'sesión ses-a.',
     'Qué hace: Nombra a la coordinadora con un click · Las preguntas de firma dicen qué se aprueba.',
-    'Archivos: 2 archivos: 2 de código (owner-window y signatures).', 'Completo en: el plan, en la carpeta de la ejecución.', 'Si sale mal: ', 'Cita de la sesión: «pido el click', '(firma plan-approval'];
+    'Archivos: 2 archivos: 2 de código.', 'Completo en: el plan, en la carpeta de la ejecución.', 'Si sale mal: ', 'Cita de la sesión: «pido el click', '(firma plan-approval'];
   const pos = orden.map((p) => posicion(q, p));
   assert.deepStrictEqual(pos, [...pos].sort((a, b) => a - b), `fuera de orden: ${q}`);
   assert.ok(r.detalle.includes(`Completo en: ${f}`), JSON.stringify(r.detalle));
+  assert.ok(r.detalle.includes('Archivos: 2 archivos: 2 de código (owner-window y signatures)'), JSON.stringify(r.detalle));
 });
 
 // 🔴 Falla con: un plan sin sus dos secciones que llega a la ventana y gasta el click.
@@ -242,7 +244,8 @@ test('SignatureQuestion_WaiversAndExtraRound_FromTheirSource (T37)', (t) => {
   assert.ok(mt.includes('Completo en: la historia 9.99.'), mt);
   // el crítico: sin informe, sin coincidencia, con una y con varias
   const crit = (cmd) => conFirma('critical-waiver')(c, `node ${MARKER} waive-critical ${cmd} --reason "lo cubre otra capa"`).pregunta;
-  assert.match(crit('--rule SEC-C1 --file a.js'), /Qué hace: Eximir SEC-C1 en a\.js: no hay informe de hallazgos en esta ejecución\./);
+  // T-615: sin el código de la regla ni el nombre del archivo en la pregunta (van al detalle)
+  assert.match(crit('--rule SEC-C1 --file a.js'), /Qué hace: Eximir en un archivo: no hay informe de hallazgos en esta ejecución\./);
   const informe = path.join(c.runDir, 'findings.json');
   const hallazgo = (n, file) => ({ rule_id: 'SEC-C1', severity: 'CRITICAL', file, summary: `secreto en el código ${n}`, disposition: 'open' });
   fs.writeFileSync(informe, JSON.stringify([hallazgo(1, 'a.js'), ...[2, 3, 4, 5].map((n) => hallazgo(n, 'b.js')), hallazgo(6, undefined)]));
@@ -460,7 +463,7 @@ test('SignatureQuestion_BrokenSource_SaysItCouldNotRead', (t) => {
   const c = corrida(t);
   fs.writeFileSync(path.join(c.runDir, 'findings.json'), '{ roto');
   const crit = conFirma('critical-waiver')(c, `node ${MARKER} waive-critical --rule SEC-C1 --file a.js --reason "x"`).pregunta;
-  assert.match(crit, /Eximir SEC-C1 en a\.js: no pude leer el informe de hallazgos \(no se entiende.*Completo en: el informe de hallazgos de la ejecución\./);
+  assert.match(crit, /Eximir en un archivo: no pude leer el informe de hallazgos \(no se entiende.*Completo en: el informe de hallazgos de la ejecución\./);
   assert.doesNotMatch(crit, /no hay informe/);
   fs.mkdirSync(path.join(c.runDir, 'rethink'), { recursive: true });
   fs.writeFileSync(path.join(c.runDir, 'rethink', 'iter-2.json'), '{ roto');
@@ -468,8 +471,8 @@ test('SignatureQuestion_BrokenSource_SaysItCouldNotRead', (t) => {
   assert.match(vuelta, /Vuelta 2 de revisores: No pude leer el informe de hallazgos.* · Nota de la vuelta 2: no se entiende \(.*Completo en: la nota de la vuelta, en la carpeta de la ejecución\./);
   // un plan que es una carpeta: está, pero no se puede leer
   fs.mkdirSync(path.join(c.runDir, 'step-02-bmad-plan.md'));
-  // 8.275: la carpeta por su nombre (la ruta entera, en el detalle)
-  assert.match(cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' }).pregunta, /no encuentro el plan escrito en step-02-bmad-plan\.md \(no pude leerlo: EISDIR\)/);
+  // 8.275 y T-615: sin la ruta ni el nombre del archivo en la pregunta (la ruta entera, en el detalle)
+  assert.match(cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' }).pregunta, /no encuentro el plan escrito en un archivo \(no pude leerlo: EISDIR\)/);
 });
 
 // 🔴 Falla con: una ruta larga que empuja la nota «(no pude leerlo…)» del plan fuera del recorte de «Qué hace».
@@ -482,7 +485,7 @@ test('SignatureQuestion_PlanIlegibleRutaLarga_NotaVisible', (t) => {
   fs.mkdirSync(path.join(c.runDir, 'step-02-bmad-plan.md'));
   const q = cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' }).pregunta;
   assert.ok(`no encuentro el plan escrito en ${path.join(c.runDir, 'step-02-bmad-plan.md')}`.length > 200, 'la ruta tiene que pasar el recorte');
-  assert.ok(q.includes('step-02-bmad-plan.md (no pude leerlo: EISDIR).') || q.includes('… (no pude leerlo: EISDIR).'), q);
+  assert.ok(q.includes('en un archivo (no pude leerlo: EISDIR).'), q);
 });
 
 // 🔴 Falla con: un «si sale mal» igual para dos firmas que arriesgan cosas distintas.
@@ -642,11 +645,14 @@ test('SignatureQuestion_SourceChangedAfterBox_ClickDoesNotCount (T43)', (t) => {
 test('SignatureQuestion_LongFields_CutWithMark (T44)', () => {
   const larga = 'x'.repeat(300);
   const archivos = Array.from({ length: 14 }, (_, i) => `a${i}.js`);
-  const q = oa.cuadroDe({ firma: 'pending-approval', destino: 'ses-a', que: 'abrir un pendiente nuevo', queHace: [larga], archivos, siSaleMal: 'se revierte', huella: 'ab12cd34' }).pregunta;
+  const r = oa.cuadroDe({ firma: 'pending-approval', destino: 'ses-a', que: 'abrir un pendiente nuevo', queHace: [larga], archivos, siSaleMal: 'se revierte', huella: 'ab12cd34' });
+  const q = r.pregunta;
   // 8.275: el corte dice «(sigue en el detalle)»; los archivos, en cantidad y zonas
   assert.match(q, /Qué hace: x+ \(sigue en el detalle\)\./);
   assert.ok(!q.includes('…'), q);
-  assert.ok(q.includes('Archivos: 14 archivos: 14 de código (raíz).'), q);
+  // T-615: la zona sin los nombres en la pregunta; los nombres, en el detalle
+  assert.ok(q.includes('Archivos: 14 archivos: 14 de código.'), q);
+  assert.ok(r.detalle.includes('Archivos: 14 archivos: 14 de código (raíz)'), JSON.stringify(r.detalle));
 });
 
 /** La pregunta y su detalle juntos: el cuadro de un cambio de control manda al detalle lo que antes contaba en la pregunta. */
@@ -838,13 +844,14 @@ test('8.176-Cuadro_MuchasRutas_NingunaCortada (T2) @story-8.176 @ac-2', (t) => {
   assert.ok(!sinBase.pregunta.includes('…'), sinBase.pregunta);
   assert.ok(sinBase.detalle.includes(`Completo en: ${c.repo}`), JSON.stringify(sinBase.detalle));
   // el plan usa el mismo cuadro: cuenta todos, también los de rutas largas
-  const plan = oa.cuadroDe({ firma: 'plan-approval', destino: 'ses-a', que: 'aprobar el plan', queHace: ['uno'], archivos: ['scripts/a.js', largas[0], 'scripts/b.js'], siSaleMal: 'se revierte', huella: 'ab12cd34' }).pregunta;
-  // un nombre de más de 40 letras no se nombra: se cuenta
-  assert.ok(plan.includes('Archivos: 3 archivos: 3 de código (scripts y 1 carpeta más).'), plan);
-  // «Completo en» sin palabras: el nombre del archivo, recortado sin «…»
-  const completoLargo = oa.cuadroDe({ firma: 'plan-approval', destino: 'ses-a', que: 'aprobar el plan', queHace: ['uno'], completo: `/r/${'c'.repeat(400)}`, siSaleMal: 'se revierte', huella: 'ab12cd34' }).pregunta;
-  assert.ok(!completoLargo.includes('…'), completoLargo);
-  assert.match(completoLargo, /Completo en: c+ \(sigue en el detalle\)\./);
+  const plan = oa.cuadroDe({ firma: 'plan-approval', destino: 'ses-a', que: 'aprobar el plan', queHace: ['uno'], archivos: ['scripts/a.js', largas[0], 'scripts/b.js'], siSaleMal: 'se revierte', huella: 'ab12cd34' });
+  // T-615: la pregunta cuenta las zonas sin nombres; en el detalle, un nombre de más de 40 letras no se nombra: se cuenta
+  assert.ok(plan.pregunta.includes('Archivos: 3 archivos: 3 de código.'), plan.pregunta);
+  assert.ok(plan.detalle.includes('Archivos: 3 archivos: 3 de código (scripts y 1 carpeta más)'), JSON.stringify(plan.detalle));
+  // «Completo en» sin palabras no va en la pregunta (sería un nombre de archivo): la ruta entera, en el detalle
+  const completoLargo = oa.cuadroDe({ firma: 'plan-approval', destino: 'ses-a', que: 'aprobar el plan', queHace: ['uno'], completo: `/r/${'c'.repeat(400)}`, siSaleMal: 'se revierte', huella: 'ab12cd34' });
+  assert.ok(!completoLargo.pregunta.includes('…') && !completoLargo.pregunta.includes('Completo en'), completoLargo.pregunta);
+  assert.ok(completoLargo.detalle.includes(`Completo en: /r/${'c'.repeat(400)}`), JSON.stringify(completoLargo.detalle));
 });
 
 // 🔴 Falla con: un cuadro que cambia según quién lo pide, desde dónde o cuándo: el click de la coordinadora no valdría
@@ -1060,12 +1067,13 @@ test('8.176-SinCuadro_VariasFirmasConUnaDeControl_NoMandaAPending (T10b) @story-
 // 🔴 Mutaciones: el borde del largo de un nombre en el cuadro (`<= 40` cambiado por `< 40`): un nombre de exactamente 40
 //    letras entra entero; uno de 41, no.
 test('8.176-Cuadro_NombreDelLargoJusto_EntraEntero (T2b) @story-8.176 @ac-2', () => {
-  const pregunta = (archivos) => oa.cuadroDe({ firma: 'plan-approval', destino: 'ses-a', que: 'aprobar el plan', queHace: ['uno'], archivos, siSaleMal: 'se revierte', huella: 'ab12cd34' }).pregunta;
+  // T-615: los nombres de las zonas van al detalle (la pregunta dice sólo las zonas)
+  const pregunta = (archivos) => oa.cuadroDe({ firma: 'plan-approval', destino: 'ses-a', que: 'aprobar el plan', queHace: ['uno'], archivos, siSaleMal: 'se revierte', huella: 'ab12cd34' }).detalle.find((l) => l.startsWith('Archivos: ')) || '';
   const justo = 'n'.repeat(40);
   const q = pregunta([`scripts/${justo}.js`, 'scripts/b.js']);
-  assert.ok(q.includes(`Archivos: 2 archivos: 2 de código (${justo} y b).`), q);
+  assert.ok(q.includes(`Archivos: 2 archivos: 2 de código (${justo} y b)`), q);
   const pasado = pregunta([`scripts/${justo}x.js`, 'scripts/b.js']);
-  assert.ok(pasado.includes('Archivos: 2 archivos: 2 de código (scripts).'), pasado);
+  assert.ok(pasado.includes('Archivos: 2 archivos: 2 de código (scripts)'), pasado);
   // y la carpeta: de 40 letras se nombra; de 41, se cuenta
   const muchos = (carpeta) => pregunta(['a', 'b', 'c', 'd'].map((n) => `${carpeta}/${n}.js`));
   assert.ok(muchos(justo).includes(`4 de código (${justo})`), muchos(justo));
@@ -1091,9 +1099,10 @@ test('SignatureQuestion_ExtraRound_NamesRoundOpenAndItsNote (T8) @story-8.267 @a
   // 8.275: dos renglones, la vuelta con lo abierto, y la nota
   const [vuelta, deLaNota] = queHace.split(' · ');
   // un tramo por hallazgo abierto, en un renglón: la nota tiene que entrar
-  assert.strictEqual(vuelta, 'Vuelta 4 de revisores: Sigue abierto: SEC-C1 en a.js, bloquea; TEST-W2 en b.js, no bloquea', q.pregunta);
+  // T-615: cada hallazgo por su resumen, sin el código de la regla ni el archivo (están en el informe)
+  assert.strictEqual(vuelta, 'Vuelta 4 de revisores: Sigue abierto: «secreto», bloquea; «falta una prueba», no bloquea', q.pregunta);
   assert.strictEqual(deLaNota, 'Nota de la vuelta 4: Se repitió: vuelve el mismo hallazgo; Cambia: se parte el archivo; Cambia la historia: ninguno', q.pregunta);
-  assert.doesNotMatch(queHace, /c\.js/, 'lo arreglado no sigue abierto');
+  assert.doesNotMatch(queHace, /arreglado/, 'lo arreglado no sigue abierto');
   // lo abierto va en la fuente: si cambia después del cuadro, el sello cambia y el click no vale
   fs.writeFileSync(informe, JSON.stringify([{ rule_id: 'SEC-C1', severity: 'CRITICAL', file: 'a.js', summary: 'secreto', disposition: 'fixed' }]));
   const despues = conFirma('extra-round')(c, VUELTA_4);

@@ -1610,3 +1610,52 @@ test('Presencia_ClickEnUnCuadro_CuentaComoPresente — cualquier respuesta real 
     assert.strictEqual(st.away, false, JSON.stringify(st));
   } finally { fs.rmSync(casa, { recursive: true, force: true }); }
 });
+
+// ── Todos los cuadros de firma, en castellano llano y en el tope del teléfono (T-615) ───────────────────────────────
+// Cada firma del catálogo, con su propio «qué aprueba», su «si sale mal» y sus opciones, y lo peor que puede traer una
+// fuente: renglones largos, nombres de archivo, códigos de regla, comandos, la explicación de un cambio de control con
+// varias vueltas. La pregunta (sin su sello) entra en 600 letras y no nombra archivos ni códigos de regla; lo entero va
+// al detalle. Sin excepciones: el guardado ajeno y los cuadros del click del dueño también.
+const NOMBRE_DE_ARCHIVO_A_LA_VISTA = /(?<![\p{L}\p{N}_@/.-])(?:[\p{L}\p{N}_.-]+\/)*[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?![\p{L}\p{N}_])/u;
+const CODIGO_A_LA_VISTA = /(?<![\p{L}\p{N}_-])[A-Z]{2,8}(?:-[A-Z]{1,8})?-[A-Z]\d{1,3}[a-z]?(?![\p{L}\p{N}_])/u;
+const largoDe = (n, tema) => Array.from({ length: n }, (_, i) => `${tema} ${i + 1} sigue explicando con más palabras`).join(', ');
+const PEOR = {
+  queHace: [
+    `corre node scripts/ci/run-base-controls.sh approve --root /Users/x/repo --base abc y ${largoDe(6, 'el paso')}`,
+    `el freno GIT-C7 y la regla PIPE-C8 cambian en skills/tycon-pipeline/scripts/on-pre-commit.js; ${largoDe(5, 'el detalle')}`,
+    'una tercera línea que también nombra harness.js',
+  ],
+  nota: `nota con scripts/lib/owner-window.js y ${largoDe(3, 'la nota')}`,
+  archivos: ['scripts/ci/run-base-controls.sh', 'scripts/lib/owner-approvals.js', 'guides/owner-signatures.md'],
+  completo: '/Users/x/.tycon/state/firmas/diff-0123456789abcdef.patch',
+  cita: `la sesión dijo que tocó scripts/lib/signature-sources.js por ESC-C3; ${largoDe(4, 'la cita')}`,
+  revision: { linea: `la revisión automática leyó plan.md: ${largoDe(3, 'la revisión')}`, detalle: [`- nota sobre story-8.3.md ${largoDe(3, 'la nota')}`] },
+  historia: { id: '8.315', titulo: 'una historia con un título bastante largo que nombra steps/step-07-reviewers.md' },
+  criterios: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+};
+const EXPLICA_PEOR = { cambia: `scripts/ci/run-base-controls.sh lee la declaración de otra forma; el freno GIT-C7 no cambia; ${largoDe(5, 'el cambio')}`,
+  porque: `la revisión encontró que el juez y el cuadro leían distinto en controls-from-base.json; ${largoDe(5, 'el motivo')}`,
+  riesgo: `bajo; ${largoDe(5, 'el riesgo')}`, reemplazadas: 10, historial: '/Users/x/.tycon/state/firmas/explicaciones-0123456789abcdef.md', altoAntes: true };
+
+test('OwnerApprovals_EveryBox_PlainAndShort @T-615 — cada firma del catálogo, en su peor caso: 600 letras sin el sello, sin archivos ni códigos de regla', () => {
+  const firmas = require('../lib/signatures.js').SIGNATURES.filter((s) => !s.retired);
+  assert.ok(firmas.length > 40, `el catálogo trae ${firmas.length} firmas`);
+  const malas = [];
+  for (const s of firmas) {
+    const formas = [{ ...PEOR }];
+    if (s.id === 'control-change' || s.id === 'refresh-after-main') formas.push({ ...PEOR, explica: EXPLICA_PEOR }, { ...PEOR, explica: null });
+    if (s.id === 'adhoc-lane:guardado-ajeno') formas.push({ ...PEOR, todoQueHace: true });
+    for (const datos of formas) {
+      const q = oa.cuadroDe({ firma: s.id, destino: 'ses-de-prueba-con-un-id-de-36-letras', que: s.approves, siSaleMal: s.ifWrong, huella: 'ab12cd34',
+        soloClick: !!s.soloClick, clickDelDueno: !!s.clickDelDueno, descripciones: s.descripciones || null, comando: 'node x.js approve --id 1', ...datos });
+      const forma = datos.explica !== undefined ? 'explica' : datos.todoQueHace ? 'todo' : 'siempre';
+      if (q.texto.length > 600) malas.push(`${s.id} (${forma}): ${q.texto.length} letras`);
+      const archivo = NOMBRE_DE_ARCHIVO_A_LA_VISTA.exec(q.texto);
+      if (archivo) malas.push(`${s.id} (${forma}): nombra «${archivo[0]}»`);
+      const codigo = CODIGO_A_LA_VISTA.exec(q.texto);
+      if (codigo) malas.push(`${s.id} (${forma}): nombra la regla «${codigo[0]}»`);
+      if (!q.detalle.some((l) => l.includes('run-base-controls.sh'))) malas.push(`${s.id} (${forma}): lo entero no quedó en el detalle`);
+    }
+  }
+  assert.deepStrictEqual(malas, []);
+});
