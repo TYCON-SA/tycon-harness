@@ -418,3 +418,25 @@ test('T19 BmadVariant_SevenPut_SaysItOnce', () => {
   assert.match(activada[0], /bmad-repo-setup\.js/);
   assert.ok(!aplicar(a).notes.some((n) => /activada/.test(n)), 'con la 7 ya puesta, no se repite');
 });
+
+// T20 BmadVariant_InPilotWithoutUv_LaunchesTheInstallInTheBackground
+// Una máquina que ya tenía el arnés no vuelve a correr la instalación: si sólo se avisara, podría quedar en la 6 para
+// siempre. En el piloto y sin uv o sin Python, la actualización lanza la instalación de fondo, sin esperarla; con lo
+// necesario instalado, la próxima actualización pone la 7.
+// 🔴 Falla con: sólo avisar, lanzarla fuera del piloto o con uv listo, o esperarla (trabaría el arranque).
+test('T20 BmadVariant_InPilotWithoutUv_LaunchesTheInstallInTheBackground', () => {
+  const sinUv = { check: () => ({ ok: false, falta: 'uv', comando: 'brew install uv' }), warm: () => assert.fail('no calienta sin uv') };
+  const lanzadas = [];
+  const launch = (o) => { lanzadas.push(o); return true; };
+  const a = arbol({ pilot: PILOTO });
+  const r = aplicar(a, { uv: sinUv, launch, home: '/casa/de/ana' });
+  assert.strictEqual(r.version, '6', 'sigue en la 6 hasta que esté instalado');
+  assert.deepStrictEqual(lanzadas.map((o) => [o.falta, o.home, o.stateDir]), [['uv', '/casa/de/ana', a.estado]]);
+  assert.match(r.notes.join('\n'), /brew install uv/, 'el aviso de cada día sigue');
+  // con uv listo, o fuera del piloto, no se lanza nada
+  aplicar(arbol({ pilot: PILOTO }), { launch });
+  aplicar(arbol({}), { uv: sinUv, launch });
+  assert.strictEqual(lanzadas.length, 1);
+  // un lanzador que tira no frena la actualización
+  assert.strictEqual(aplicar(arbol({ pilot: PILOTO }), { uv: sinUv, launch: () => { throw new Error('sin node'); } }).version, '6');
+});

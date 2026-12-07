@@ -16,11 +16,16 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * Si no puede, avisa con el paso exacto y sale 0: el instalador sigue con lo demás. Nunca baja un instalador para
  * pasarlo a un shell (el freno de mano lo niega).
  *
- * CUÁNDO. Sólo en una instalación que pidió una persona: `harness.js install` lo llama y muestra lo que dice, y el
- * aplicador lo llama cuando alguien lo corre a mano en una terminal. El aplicador corre también en cada arranque de
- * sesión y en las pruebas: ahí no hace nada (un brew o un winget de minutos no puede trabar el arranque, y el aviso de
- * cada día ya lo da uv-check.js). Tampoco instala con una carpeta de usuario que no es la de la persona: es un
- * laboratorio de prueba (`esLaCasaReal`).
+ * CUÁNDO. En una instalación que pidió una persona: `harness.js install` lo llama y muestra lo que dice, y el aplicador
+ * lo llama cuando alguien lo corre a mano en una terminal. Y en la actualización automática: una máquina que ya tenía el
+ * arnés no vuelve a correr la instalación, y sólo con el aviso de cada día podía quedar en la 6 para siempre. Ahí, si la
+ * máquina está en el piloto de BMAD 7 y le falta algo, el paso de BMAD (bmad-variant.js) lo lanza de fondo
+ * (`lanzarDeFondo`): un proceso aparte, separado de la consola que lo lanzó y sin entrada ni salida, que no traba el
+ * arranque y termina solo (cada intento tiene su tope de 5 minutos). Así el freno de firmas no lo ve como una consola de
+ * fondo viva. Lo que dice queda en su registro de la carpeta del estado (`REGISTRO`). Con lo necesario instalado, la
+ * próxima actualización pone la 7. El aplicador corre también en cada arranque de sesión y en las pruebas: ahí no hace
+ * nada. Nunca instala con una carpeta de usuario que no es la de la persona: es un laboratorio de prueba
+ * (`esLaCasaReal`).
  *
  * Cada cosa se intenta instalar una vez por día como mucho (un sello por cosa en la carpeta del estado, que se anota
  * sólo cuando se corrió el intento); el aviso sale en cada instalación mientras falte algo.
@@ -28,6 +33,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * Apagar: TYCON_NO_UV_CHECK=1 (ni revisa ni avisa) · TYCON_UV_AUTO_INSTALL=0 (avisa, no instala).
  *
  * A mano: node scripts/setup/ensure-uv-python.js  (en una terminal instala; sale 0 siempre)
+ * De fondo: node scripts/setup/ensure-uv-python.js --background --state-dir <carpeta>  (lo lanza la actualización)
  * Casos: scripts/tests/ensure-uv-python.test.js
  */
 const fs = require('fs');
@@ -42,6 +48,8 @@ const CADA_MS = 24 * 60 * 60 * 1000;
 // brew, winget y la descarga de Python pueden tardar; el instalador no puede quedar colgado
 const TOPE_MS = 5 * 60 * 1000;
 const SELLO = { uv: 'uv-install-last-try', python: 'python311-install-last-try' };
+// lo que dijo la instalación de fondo, en la carpeta del estado: nadie la mira mientras corre
+const REGISTRO = 'uv-python-install.log';
 
 /** ¿Esta carpeta de usuario es la de la persona? Un laboratorio de prueba pone otra en HOME; el sistema no la cambia. */
 function esLaCasaReal(home, { platform = process.platform, real = () => os.userInfo().homedir } = {}) {
@@ -200,7 +208,45 @@ function paraInstalar({ home, env = process.env, stateDir = null, run = undefine
   return lineas;
 }
 
-module.exports = { ensure, paraInstalar, esLaCasaReal, instaladorUv, conCarpetasNuevas, SELLO };
+/**
+ * Para la actualización automática: lanza este guion de fondo (`--background`) y no lo espera. Sólo con la casa real, con
+ * los interruptores prendidos, con una carpeta del estado (sin sello los intentos no se espacian) y si `falta` (uv o
+ * python) no se intentó hoy. Devuelve si lo lanzó. Nunca tira. `spawn` se pasa en las pruebas.
+ */
+function lanzarDeFondo({ falta, home, stateDir, env = process.env, spawn = require('child_process').spawn, now = Date.now } = {}) {
+  try {
+    if (env.TYCON_NO_UV_CHECK === '1' || env.TYCON_UV_AUTO_INSTALL === '0') return false;
+    if (!stateDir || !SELLO[falta] || !esLaCasaReal(home)) return false;
+    if (reciente(path.join(stateDir, SELLO[falta]), now())) return false;
+    // separado de la consola que lo lanzó y sin nada atado: termina solo, y el freno de firmas no lo cuenta como una consola
+    // de fondo viva. Corre desde la casa: en Windows `cmd` busca primero en la carpeta actual
+    const hijo = spawn(process.execPath, [__filename, '--background', '--state-dir', stateDir], { detached: true, stdio: 'ignore', windowsHide: true, cwd: home, env });
+    if (hijo && typeof hijo.on === 'function') hijo.on('error', () => { /* sin node: el aviso de cada día sigue */ });
+    if (hijo && typeof hijo.unref === 'function') hijo.unref();
+    return true;
+  } catch (_) { return false; }
+}
+
+/** El proceso de fondo: corre el paso y deja lo que dijo en su registro. Devuelve lo que devolvió `ensure`. */
+function deFondo({ env = process.env, platform = process.platform, run = undefined, has = undefined, stateDir, now = Date.now } = {}) {
+  const archivo = path.join(stateDir, REGISTRO);
+  const anotarLinea = (m) => { try { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(archivo, `${m}\n`); } catch (_) { /* sin registro: el aviso de cada día sigue */ } };
+  anotarLinea(`[${new Date(now()).toISOString()}] de fondo, en la actualización`);
+  try { return ensure({ env, platform, run, has, stateDir, now, log: anotarLinea, warn: anotarLinea }); } catch (e) {
+    anotarLinea(`⚠️  tycon: no pude revisar uv y Python (${String(e && e.message).split('\n')[0]})`);
+    return { estado: 'aviso', falta: null, comando: null };
+  }
+}
+
+module.exports = { ensure, paraInstalar, lanzarDeFondo, deFondo, esLaCasaReal, instaladorUv, conCarpetasNuevas, SELLO, REGISTRO };
+
+if (require.main === module && process.argv.includes('--background')) {
+  // lanzado por la actualización: sin terminal, y sólo con la casa de la persona y la carpeta del estado que le dijeron
+  const i = process.argv.indexOf('--state-dir');
+  const stateDir = i > 0 ? process.argv[i + 1] : null;
+  if (stateDir && esLaCasaReal(process.env.HOME || process.env.USERPROFILE)) deFondo({ stateDir });
+  process.exit(0);
+}
 
 if (require.main === module) {
   // el aplicador corre en cada arranque y en las pruebas, con la salida a un caño: sólo a mano, en una terminal, y con
