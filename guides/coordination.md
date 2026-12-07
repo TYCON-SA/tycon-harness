@@ -580,7 +580,10 @@ probarla.
 - **Qué lo cierra.** La firma dada para ese pedido (misma firma, destino y comando), 24 horas o que su sesión ya no viva.
   Usar una firma no cierra las otras pendientes de la misma sesión: cada renglón espera su firma. Una firma de antes, o
   una por la terminal sin `--for-session`, cierra como siempre: la misma firma para ese destino, o el código del
-  pendiente en su motivo. Sin poder leer las sesiones, sigue.
+  pendiente en su motivo. Sin poder leer las sesiones, sigue. El mismo pedido, hecho otra vez con otra forma,
+  reemplaza al viejo: el cambio de controles de la misma carpeta con otra base o huella (main se movió), o el plan de la misma
+  sesión con otra cita. Cuenta sólo el último, y su firma cierra los dos. El plan también sale cuando la ejecución de su
+  sesión ya anotó su aprobación.
 - **Cómo se pasan, con coordinadora.** Si está confirmada y viva, pasa todas ella. La sesión de fondo no muestra el cuadro ni
   manda mensajes: el freno le dice que espere el aviso. Cuando la persona escribe, a la coordinadora le llega un aviso: que
   conteste lo que escribió y corra `coordination.js owner-next`.

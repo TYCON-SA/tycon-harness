@@ -1050,3 +1050,133 @@ test('Lista_AprobadasSinRepetir_NoAprobadaONoLeida (G2) — @story-8.234 @ac-15'
   assert.strictEqual(a.ids.size, 0);
   assert.deepStrictEqual(a.problemas, ['no pude leer los procesos de la máquina: no sé qué firmas ya están aprobadas']);
 });
+
+// ── el mismo pedido, pedido otra vez con otra forma (T-593) ─────────────────────────────────────────────────────────────
+
+// 🔴 Mutaciones: cerrar sólo por la clave exacta (la fila vieja queda 24 h y la persona firma dos veces); reemplazar entre
+// carpetas, sesiones o entre el plan y la maqueta; no leer la aprobación del plan del marcador de la sesión.
+const GUION_CONTROLES = '/h/scripts/ci/run-base-controls.sh';
+const APROBAR_CONTROLES = (raiz, huella, base = 'b1') => `bash '${GUION_CONTROLES}' approve --root '${raiz}' --base '${base}' --range '${base}...HEAD' --out '.github/control-changes/' --expect ${huella.repeat(64)}`;
+const controles = (toy, raiz, huella, min, { ses = 'ses-coord', base, cwd = '/r', firmaId = 'control-change' } = {}) => firma(toy, {
+  firmaId, ses, comando: APROBAR_CONTROLES(raiz, huella, base), titulo: 'aprobar un cambio de los controles del repo', ahora: antes(min), cwd });
+const APROBAR_PLAN = (cita) => [`node ${MARKER}`, 'complete-step', 'approve-plan', '--approved', `'${cita}'`].join(' ');
+const MAQUETA = (cita) => [`node ${MARKER}`, 'approve-mockup', '--approved', `'${cita}'`].join(' ');
+const plan = (toy, cita, min, { ses = 'ses-a', comando = APROBAR_PLAN(cita) } = {}) => firma(toy, { firmaId: 'plan-approval', ses, comando, titulo: 'aprobar el plan de una story', ahora: antes(min) });
+const filaDe = (toy, id) => crudas(toy).find((f) => f.id === id);
+
+test('Lista_PedidoOtraVezConOtraForma_LaFirmaCierraLaVieja — @fix-T-593', (t) => {
+  const nueva = () => { const toy = casaNueva(t); sesion(toy.casa, 'ses-coord'); sesion(toy.casa, 'ses-a'); return toy; };
+  const ids = (toy) => abiertos(toy).filas.map((f) => f.id).sort();
+  const carpeta = (toy, nombre) => { const d = path.join(toy.raiz, nombre); fs.mkdirSync(d, { recursive: true }); return d; };
+
+  // el caso de la Mac mini: la persona aprobó la fila, main se movió, la sesión la pidió de nuevo con otra base y otra
+  // huella, y se firmó la nueva. La vieja no espera a nadie
+  let toy = nueva();
+  let slot = carpeta(toy, 'slot-2');
+  const vieja = controles(toy, slot, 'a', 30);
+  const otra = controles(toy, slot, 'b', 20, { base: 'b2' });
+  appendSignature({ signature: 'control-change', via: 'click', target: 'ses-coord', key: filaDe(toy, otra.id).key, home: toy.casa, now: antes(10), huella: () => ({ huella: 'h' }) });
+  assert.ok(vieja.nuevo && otra.nuevo && vieja.id !== otra.id, 'eran dos filas');
+  assert.deepStrictEqual(ids(toy), [], 'la vieja sigue pendiente después de firmar la nueva');
+  // y owner-next la borra del archivo junto con la firmada
+  sl.limpiar(toy.casa, { ahora: AHORA });
+  assert.deepStrictEqual(crudas(toy), []);
+
+  // sin firmar todavía, cuenta un solo pedido: el último (el viejo ya no firma: cambió su huella)
+  toy = nueva();
+  slot = carpeta(toy, 'slot-2');
+  controles(toy, slot, 'a', 30);
+  const ultima = controles(toy, slot, 'b', 20);
+  assert.deepStrictEqual(ids(toy), [ultima.id]);
+
+  // la misma carpeta escrita relativa a la carpeta del pedido es la misma
+  toy = nueva();
+  slot = carpeta(toy, 'slot-2');
+  controles(toy, slot, 'a', 30);
+  const relativa = controles(toy, 'slot-2', 'b', 20, { cwd: toy.raiz });
+  assert.deepStrictEqual(ids(toy), [relativa.id]);
+
+  // la refirma tras traer main de la misma carpeta es el mismo pedido
+  toy = nueva();
+  slot = carpeta(toy, 'slot-2');
+  controles(toy, slot, 'a', 30);
+  const refirma = controles(toy, slot, 'b', 20, { firmaId: 'refresh-after-main' });
+  assert.deepStrictEqual(ids(toy), [refirma.id]);
+
+  // otra carpeta u otra sesión no reemplaza: siguen las dos
+  toy = nueva();
+  const una1 = controles(toy, carpeta(toy, 'slot-1'), 'a', 30);
+  const una2 = controles(toy, carpeta(toy, 'slot-2'), 'b', 20);
+  assert.deepStrictEqual(ids(toy), [una1.id, una2.id].sort());
+  toy = nueva();
+  slot = carpeta(toy, 'slot-2');
+  const deCoord = controles(toy, slot, 'a', 30);
+  const deA = controles(toy, slot, 'b', 20, { ses: 'ses-a' });
+  assert.deepStrictEqual(ids(toy), [deCoord.id, deA.id].sort());
+
+  // a la misma hora no hay uno posterior: cuentan los dos (de más, nunca de menos)
+  toy = nueva();
+  slot = carpeta(toy, 'slot-2');
+  const h1 = controles(toy, slot, 'a', 30);
+  const h2 = controles(toy, slot, 'b', 30);
+  assert.deepStrictEqual(ids(toy), [h1.id, h2.id].sort());
+
+  // la firma de otro pedido de la misma sesión no cierra nada: la clave sigue mandando
+  toy = nueva();
+  slot = carpeta(toy, 'slot-2');
+  const sola = controles(toy, slot, 'a', 30);
+  appendSignature({ signature: 'control-change', via: 'click', target: 'ses-coord', key: 'firma:otra', home: toy.casa, now: antes(10), huella: () => ({ huella: 'h' }) });
+  assert.deepStrictEqual(ids(toy), [sola.id]);
+});
+
+test('Lista_PlanAprobado_SaleDeLaLista — @fix-T-593', (t) => {
+  const nueva = () => { const toy = casaNueva(t); sesion(toy.casa, 'ses-a'); sesion(toy.casa, 'ses-b'); return toy; };
+  const ids = (toy) => abiertos(toy).filas.map((f) => f.id).sort();
+  const marcador = (toy, sid, at) => fs.writeFileSync(path.join(estado(toy.casa), 'active', `${sid}.json`),
+    JSON.stringify({ sessionId: sid, storyId: '9.5', planApproval: { mode: 'user', text: 'Sí, aprobar', at: new Date(at).toISOString() } }));
+
+  // el caso de la MacBook: la sesión anotó la aprobación del plan y sigue programando. El pedido no espera a nadie, aunque
+  // la firma haya llegado con otra forma del comando
+  let toy = nueva();
+  plan(toy, 'plan de la 9.5, a la espera del click', 30);
+  assert.strictEqual(ids(toy).length, 1);
+  marcador(toy, 'ses-a', antes(10));
+  assert.deepStrictEqual(ids(toy), [], 'el plan aprobado sigue pendiente');
+
+  // una aprobación anterior al pedido (un plan nuevo después de rehacerlo) no lo cierra; la de otra sesión, tampoco
+  toy = nueva();
+  const nuevoPlan = plan(toy, 'el plan rehecho', 20);
+  marcador(toy, 'ses-a', antes(30));
+  marcador(toy, 'ses-b', antes(10));
+  assert.deepStrictEqual(ids(toy), [nuevoPlan.id]);
+
+  // pedido con otra cita y firmado el nuevo: se cierran los dos, también con `complete-step 3`
+  toy = nueva();
+  plan(toy, 'a la espera', 30, { comando: [`node ${MARKER}`, 'complete-step', '3', '--approved', "'a la espera'"].join(' ') });
+  const conCita = plan(toy, 'Sí, aprobar', 20);
+  appendSignature({ signature: 'plan-approval', via: 'click', target: 'ses-a', key: filaDe(toy, conCita.id).key, home: toy.casa, now: antes(10), huella: () => ({ huella: 'h' }) });
+  assert.deepStrictEqual(ids(toy), []);
+
+  // la maqueta es otro pedido: un plan posterior no la reemplaza, ni la aprobación del plan la cierra
+  toy = nueva();
+  const maqueta = firma(toy, { firmaId: 'plan-approval', comando: MAQUETA('la maqueta'), titulo: 'aprobar la maqueta', ahora: antes(30) });
+  const elPlan = plan(toy, 'el plan', 20);
+  assert.deepStrictEqual(ids(toy), [maqueta.id, elPlan.id].sort());
+  marcador(toy, 'ses-a', antes(10));
+  assert.deepStrictEqual(ids(toy), [maqueta.id]);
+});
+
+test('Lista_PedidoDeLaFila_Windows — @fix-T-593', () => {
+  const f = (raiz, cwd = 'C:\\r') => sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd, comando: APROBAR_CONTROLES(raiz, 'a') }, { plataforma: 'win32' });
+  const misma = f('C:\\Src\\Slot-2\\');
+  assert.ok(misma, 'sin pedido en Windows');
+  // la misma carpeta con otras mayúsculas, con barras, como la escribe Git Bash o relativa a la carpeta del pedido
+  for (const r of ['c:/src/slot-2', '/c/Src/Slot-2', 'C:\\SRC\\slot-2']) assert.strictEqual(f(r), misma, r);
+  assert.strictEqual(f('Slot-2', 'C:\\Src'), misma, 'relativa');
+  // otra carpeta u otro disco es otro pedido
+  assert.notStrictEqual(f('C:\\Src\\slot-3'), misma);
+  assert.notStrictEqual(f('D:\\Src\\slot-2'), misma);
+  // lo que no es de estas firmas no tiene pedido: la cierra sólo su clave
+  assert.strictEqual(sl.pedidoDeLaFila({ firma: 'manual-test', destino: 'ses', cwd: '/r', comando: MANUAL }), null);
+  assert.strictEqual(sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd: '/r', comando: 'algo que no se lee' }), null);
+});
