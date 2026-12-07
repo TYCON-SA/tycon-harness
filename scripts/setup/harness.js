@@ -4923,6 +4923,11 @@ function cmdRollback(ctx) {
   const need = needState(ctx);
   if (need.fail) return { code: need.fail.code, lines: [need.fail.line] };
   const log = (l) => R.log(ctx.home, `rollback: ${l}`);
+  // la regla de los lugares viejos se carga ANTES de mover los árboles: después, el árbol puede ser uno de antes del
+  // retiro, sin `restoreOldPlaces`, y la reposición del enlace no correría nunca
+  let oldPlacesBefore = null;
+  try { oldPlacesBefore = oldPlacesLib(need.state && need.state.tree, 'restoreOldPlaces'); } catch (_) { oldPlacesBefore = null; }
+  const oldPlacesNow = (tree) => oldPlacesBefore || oldPlacesLib(tree, 'restoreOldPlaces');
   if (ctx.opts.release) {
     if (ctx.opts.to) return { code: 2, lines: ['harness.js rollback: --release y --to no van juntos'] };
     return L.withLock(ctx.home, () => {
@@ -4948,7 +4953,7 @@ function cmdRollback(ctx) {
       if (!res.ok) return { code: 2, lines: res.lines };
       // los lugares viejos que la versión de antes vuelva a usar, repuestos (la máquina mudada sale por acá)
       try {
-        const CP = oldPlacesLib(state.tree, 'restoreOldPlaces');
+        const CP = oldPlacesNow(state.tree);
         for (const l of CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform, siempre: treeBeforeRetire(state.tree) }) : restoreStateLinkMinimal(ctx)) { log(l); res.lines.push(l); }
       } catch (e) { res.lines.push(`no pude reponer los lugares viejos (${e.message}): harness.js doctor dice qué falta`); }
       if (state.hold && res.undone && state.hold.commit === state.version.number) {
@@ -4995,7 +5000,7 @@ function cmdRollback(ctx) {
     // …y lo mismo con los otros dos lugares viejos (la línea de arranque de antes nombra la carpeta del estado de siempre)
     let oldBack = [];
     try {
-      const CP = oldPlacesLib(state.tree, 'restoreOldPlaces');
+      const CP = oldPlacesNow(state.tree);
       oldBack = CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform, siempre: treeBeforeRetire(state.tree) }) : restoreStateLinkMinimal(ctx);
     } catch (e) { oldBack = [`no pude reponer los lugares viejos (${e.message}): harness.js doctor dice qué falta`]; }
     for (const l of oldBack) log(l);

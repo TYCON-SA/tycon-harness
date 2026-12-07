@@ -844,7 +844,10 @@ test('T46c Rollback_OldPlacesNotRestoredAsFiles_TreeBeforeRetireRelinks @story-8
   let r2;
   try { r2 = CP.retireOldPlaces({ home: h }); } finally { if (prev !== undefined) process.env.TYCON_GIT_HOOKS_DIR = prev; }
   assert.ok(isLink(TH.legacyStateDir(h)), `se retiró con un gancho de git que la nombra: ${r2.lines.join(' · ')}`);
-  assert.match(r2.lines.join(' · '), /git-hooks\/pre-push\.local/, r2.lines.join(' · '));
+  // lo dice el plan (doctor y --check), y el arranque no avisa cada vez
+  const pl = CP.oldPlacesPlan({ home: h }).find((x) => x.id === '.tycon-pipeline');
+  assert.ok(pl.keep === 'use' && /git-hooks\/pre-push\.local/.test(pl.reason), JSON.stringify(pl));
+  assert.deepStrictEqual(r2.lines, [], r2.lines.join(' · '));
 });
 
 test('T7 Birth_Conflict_PlaceForeign_CannotCreate_CheckReadOnly_TwoProcessesLock', async () => {

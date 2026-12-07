@@ -785,6 +785,12 @@ function oldPlacesPlan({ home, env = process.env, platform = process.platform, s
         out.push(it); continue;
       }
     }
+    // lo que la nombra fuera de lo que el retiro reescribe (un gancho de git, un comando o un CLAUDE.md propios) con una
+    // forma que la cuenta no ve: queda, con su motivo (así doctor y --check lo dicen, y el arranque no avisa cada vez)
+    if (id === '.tycon-pipeline') {
+      const raw = rawOldStateMentions({ home: h, env }).filter((x) => !REWRITABLE.includes(x));
+      if (raw.length) { it.keep = 'use'; it.reason = `lo nombra ${raw.join(', ')} con una forma que no sé reescribir; corregilo a mano`; out.push(it); continue; }
+    }
     it.retire = true;
     it.permissions = u.permissions || 0;
     it.rewrite = u.rewrite || 0;
