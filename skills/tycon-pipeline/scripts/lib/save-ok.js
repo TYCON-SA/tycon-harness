@@ -352,7 +352,11 @@ function arbolDelCommit(repo, ref) {
 function sinSeguirQueSeparan(repo, arbol, otro) {
   const sin = git(repo, ['ls-files', '-z', '--others', '--exclude-standard']);
   if (!sin.ok) return { error: `no pude listar los archivos sin seguimiento (${sin.err})` };
-  const rutas = sin.crudo.split('\0').filter(Boolean);
+  // sólo los que están en la foto y no en lo que sale: el papeleo y los repos anidados, que la foto no toma, no se nombran
+  const dif = git(repo, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', otro, arbol]);
+  if (!dif.ok) return { error: `git diff-tree: ${dif.err}` };
+  const difieren = new Set(dif.crudo.split('\0').filter(Boolean));
+  const rutas = sin.crudo.split('\0').filter((f) => f && difieren.has(f));
   if (!rutas.length) return { rutas: [] };
   const gitDir = git(repo, ['rev-parse', '--absolute-git-dir']);
   if (!gitDir.ok) return { error: gitDir.err || 'no es un repo de git' };
