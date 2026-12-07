@@ -147,17 +147,6 @@ function esSondaDeSubagente(event, filePath, sessionId, stateDir = STATE_DIR) {
   }
 }
 
-// el tope de lo que se lee para la huella: una historia pesa unos KB; un archivo enorme queda sin huella
-const TOPE_DE_LA_HUELLA = 4 * 1024 * 1024;
-
-/** La huella (sha256) de lo que quedó en el archivo después de la edición, o null si no se puede leer o es enorme. */
-function huellaDelContenido(filePath) {
-  try {
-    if (fs.statSync(filePath).size > TOPE_DE_LA_HUELLA) return null;
-    return require('crypto').createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
-  } catch (_) { return null; }
-}
-
 /**
  * Handler dispatchable. Recibe el evento RAW y devuelve:
  *   null               → nada (exit 0)
@@ -180,7 +169,7 @@ function handle(event) {
   // La edición se registra SIEMPRE, haya o no corrida de pipeline. Es la evidencia que necesita el
   // gate de ATDD del commit para cubrir el trabajo hecho a mano: sin marker, el gate de
   // `complete-step implement` no tiene nada que leer y el orden test↔código queda sin control.
-  atddGate.recordFileEvent(STATE_DIR, sessionId, filePath, Date.now(), { sha: huellaDelContenido(filePath) });
+  atddGate.recordFileEvent(STATE_DIR, sessionId, filePath, Date.now());
 
   const marker = readMarker(sessionId);
 
