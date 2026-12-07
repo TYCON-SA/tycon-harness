@@ -102,7 +102,7 @@ function topesDelPedido(stateDir, repo, pedido, rels, tope) {
 /**
  * Los resultados de las esperas de la compilación de la sesión: la de la corrida (`<sesión>-resultado.json`), la del
  * camino corto común (`<sesión>-adhoc-resultado.json`) y las de después de empujar el arreglo de un rojo, una por pedido
- * (`<sesión>-ci-red-<pedido>-resultado.json`), cada una en su archivo para que una no pise el rojo de otra.
+ * (`<sesión>-ci-red-<huella del repo>-<pedido>-resultado.json`), cada una en su archivo para que una no pise el rojo de otra.
  * `{ resultados }` con al menos uno, o `{ problema }`.
  */
 function resultadosDeLaSesion(stateDir, sesion) {

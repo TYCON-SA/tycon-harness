@@ -342,18 +342,29 @@ test('CiRedLane_EsperaDelCaminoCorto_NoPisaElRojo (T13) @story-9.2 @ac-7', async
   assert.ok(delCamino.ciRojo, `el rojo del camino corto abre: ${delCamino.problema}`);
   // la espera de después de empujar el arreglo (`closeAdhoc`) deja un archivo por pedido: no pisa el rojo de la corrida
   // ni el de otro arreglo
-  assert.strictEqual(espera.sufijoDeLaLista({ closeAdhoc: true, pedidos: [{ numero: 20 }] }), 'ci-red-20');
+  const otro = mundo(t, { nombre: 'frontend' });
+  const sufijo = (w, numero) => espera.sufijoDeLaLista({ closeAdhoc: true, pedidos: [{ repo: w.repo, numero }] });
+  assert.match(sufijo(m, 20), /^ci-red-[0-9a-f]{12}-20$/);
+  assert.notStrictEqual(sufijo(m, 17), sufijo(otro, 17), 'el mismo número en dos repos, dos archivos');
   assert.strictEqual(espera.sufijoDeLaLista({ pedidos: [{ numero: 17 }] }), null, 'la de la corrida, el archivo de siempre');
   const antes = fs.readFileSync(path.join(m.state, 'pr-build-wait', 's1-resultado.json'), 'utf8');
-  const enRojo = (numero) => ({ estado: 'rojo', pedidos: [{ repo: m.repo, nombre: 'backend', numero, rama: 'story/9.2', commit: m.commit, veredicto: 'rojo', etapa: 'CI · Build' }] });
-  espera.avisar({ stateDir: m.state, session: 's1', storyId: '9.2', resultado: enRojo(20), sufijo: espera.sufijoDeLaLista({ closeAdhoc: true, pedidos: [{ numero: 20 }] }), notificar: false });
-  espera.avisar({ stateDir: m.state, session: 's1', storyId: '9.2', resultado: enRojo(21), sufijo: espera.sufijoDeLaLista({ closeAdhoc: true, pedidos: [{ numero: 21 }] }), notificar: false });
+  const enRojo = (w, nombre, numero) => ({ estado: 'rojo', pedidos: [{ repo: w.repo, nombre, numero, rama: 'story/9.2', commit: w.commit, veredicto: 'rojo', etapa: 'CI · Build' }] });
+  for (const [w, nombre, numero] of [[m, 'backend', 20], [m, 'backend', 21], [otro, 'frontend', 20]]) {
+    espera.avisar({ stateDir: m.state, session: 's1', storyId: '9.2', resultado: enRojo(w, nombre, numero), sufijo: sufijo(w, numero), notificar: false });
+  }
+  // un archivo de otra sesión cuyo nombre empieza igual no se lee
+  espera.avisar({ stateDir: m.state, session: 's10', storyId: '9.2', resultado: enRojo(m, 'backend', 22), sufijo: sufijo(m, 22), notificar: false });
   assert.strictEqual(fs.readFileSync(path.join(m.state, 'pr-build-wait', 's1-resultado.json'), 'utf8'), antes);
-  // el arreglo lee los rojos de las esperas de después de empujar: el segundo intento de cada pedido abre
+  // el arreglo lee los rojos de las esperas de después de empujar: el segundo intento de cada pedido abre, también el #20
+  // de cada repo
   for (const numero of [20, 21]) {
     const r = abrir(m, ['src/a.js'], { pedido: numero });
     assert.ok(r.ciRojo, `#${numero}: ${r.problema}`);
+    assert.strictEqual(r.ciRojo.nombre, 'backend');
   }
+  const delOtro = lane.validarApertura({ stateDir: m.state, sesion: 's1', pedido: 20, control: 'Manifest check', allowedFiles: [path.join(otro.repo, 'src/a.js')], tope: firmas.TOPE_CI_ROJO });
+  assert.strictEqual(delOtro.ciRojo && delOtro.ciRojo.nombre, 'frontend', delOtro.problema);
+  assert.match(String(abrir(m, ['src/a.js'], { pedido: 22 }).problema), /no es de la espera de compilación de esta sesión/, 'el de la otra sesión');
   assert.ok(abrir(m, ['src/a.js']).ciRojo, 'y el rojo de la corrida sigue');
 });
 

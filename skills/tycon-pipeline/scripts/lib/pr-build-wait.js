@@ -18,7 +18,7 @@
  *
  * El resultado queda además en `<estado>/pr-build-wait/<sesión>-resultado.json` y en `gates.log` (`pr-build`). La espera
  * del camino corto común (`origen: 'adhoc'`) lo deja en `<sesión>-adhoc-resultado.json`, y la del arreglo de un rojo
- * después de empujar (`closeAdhoc`), en `<sesión>-ci-red-<pedido>-resultado.json`: ninguna pisa el rojo de otra, que el arreglo de
+ * después de empujar (`closeAdhoc`), en `<sesión>-ci-red-<huella del repo>-<pedido>-resultado.json`: ninguna pisa el rojo de otra, que el arreglo de
  * la CI en rojo sigue pudiendo abrir.
  *
  *   node pr-build-wait.js --file <lista>   la lista que escribe el cierre: { session, storyId, pedidos: [{ repo, nombre, numero, rama }] }
@@ -125,10 +125,16 @@ function lectorReal({ env = process.env } = {}) {
 
 /**
  * Cómo se distingue el archivo del resultado de una lista de `--file`: la espera de después de empujar el arreglo de un
- * rojo (`closeAdhoc`) deja uno por pedido (`ci-red-<número>`); la de la corrida, el de siempre (null).
+ * rojo (`closeAdhoc`) deja uno por pedido, con la huella de su repo (`ci-red-<huella>-<número>`: el mismo número puede
+ * ser de dos repos de la historia); la de la corrida, el de siempre (null).
  */
 function sufijoDeLaLista(lista) {
-  return lista && lista.closeAdhoc ? `ci-red-${Number(((lista.pedidos || [])[0] || {}).numero) || 0}` : null;
+  if (!lista || !lista.closeAdhoc) return null;
+  const p = (lista.pedidos || [])[0] || {};
+  let repo = String(p.repo || '');
+  try { repo = fs.realpathSync(repo); } catch (_) { /* queda la escrita */ }
+  const huella = require('crypto').createHash('sha1').update(repo).digest('hex').slice(0, 12);
+  return `ci-red-${huella}-${Number(p.numero) || 0}`;
 }
 
 /** Deja el resultado en el estado, en `gates.log` y en los canales de la sesión. Nunca tira. */
