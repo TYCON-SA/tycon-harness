@@ -140,7 +140,28 @@ function respuestaDelCuadro(salida, { pregunta } = {}) {
 /** Las preguntas del cuadro cuya respuesta aprueba, cada una como `{ pregunta, respuesta }`; ninguna si el cuadro no vale entero. */
 function aprobadasDelCuadro(salida) {
   const todas = respuestasDelCuadro(salida);
-  return todas.ok ? todas.respuestas.map(unaRespuesta).filter((r) => r.ok).map(({ pregunta, respuesta }) => ({ pregunta, respuesta })) : [];
+  return todas.ok ? todas.respuestas.map(unaRespuesta).filter((r) => r.ok && !selloDeModo(r.pregunta)).map(({ pregunta, respuesta }) => ({ pregunta, respuesta })) : [];
+}
+
+// El sello con que termina la pregunta de un cuadro de modo de trabajo (scripts/lib/work-mode-choice.js): «(modo de trabajo
+// · sesión <id> · código <huella>)», o con la tarea de la coordinadora adelante de la sesión
+const SELLO_MODO = /\((modo de trabajo · (?:tarea ([0-9a-f]{12}) · )?sesión ([\w-]+) · código ([0-9a-f]{12}))\)\s*$/;
+/** `{ sello, tarea, sesion, codigo }` si la pregunta termina en el sello de un cuadro de modo, o null. */
+function selloDeModo(pregunta) {
+  const m = SELLO_MODO.exec(String(pregunta || ''));
+  return m ? { sello: m[1], tarea: m[2] || null, sesion: m[3], codigo: m[4] } : null;
+}
+
+/**
+ * Las respuestas a las preguntas de un cuadro de modo de trabajo de `sesion` (su sello nombra esa sesión), cada una como
+ * `{ pregunta, respuesta }`, con la opción que sea: elegir el modo no aprueba ninguna firma. Ninguna si el cuadro no vale
+ * entero (por ausencia, sin contestar).
+ */
+function modosDelCuadro(salida, { sesion } = {}) {
+  const todas = respuestasDelCuadro(salida);
+  if (!todas.ok) return [];
+  return todas.respuestas.filter(([p, r]) => typeof r === 'string' && r.trim() && (selloDeModo(p) || {}).sesion === String(sesion))
+    .map(([pregunta, respuesta]) => ({ pregunta: String(pregunta), respuesta }));
 }
 
 // lo que puede seguir a «sesión» en una frase sin nombrar ninguna; cualquier otra palabra cuenta como un id, y ante la duda
@@ -1273,6 +1294,6 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   return clickEnLaTranscripcion(ruta, a, { pregunta: cuadro.pregunta, opciones: cuadro.opciones, descripciones: cuadro.descripciones, sello: cuadro.sello, casa });
 }
 
-module.exports = { VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, cuadroDe, recortar, sinRutas, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
+module.exports = { VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
   anotar, leerSesion, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

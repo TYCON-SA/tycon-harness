@@ -313,24 +313,6 @@ function guionDelManifiesto(raiz, rel, real) {
   } catch (_) { return false; }
 }
 
-/**
- * Lo que queda fuera de comillas, con lo de adentro en blanco: para buscar operadores del shell sin confundirlos con el
- * texto de un argumento (`grep -oE '"(a|b)"'`).
- */
-function fueraDeComillas(comando) {
-  let q = null;
-  let out = '';
-  const s = String(comando || '');
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (q) { if (c === q) q = null; else if (c === '\\' && q === '"') i++; out += ' '; continue; }
-    if (c === '\\') { i++; out += '  '; continue; }
-    if (c === "'" || c === '"') { q = c; out += ' '; continue; }
-    out += c;
-  }
-  return out;
-}
-
 const ASIGNACION = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
 
 // las variables que, asignadas para lo que sigue, cambian qué programa corre o desde dónde
