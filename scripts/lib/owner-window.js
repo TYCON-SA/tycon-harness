@@ -344,11 +344,12 @@ function esCuidador(comando) {
  * la coordinadora sigue firmando por delegación. Una sola forma, para cualquier plataforma (lee el pedido por la capa de
  * plataforma), con el mismo lector y las mismas reglas que `esOwnerWait` (un solo tramo, todas las palabras literales,
  * sin redirecciones ni nada armado):
- *   node <coordination.js de este arnés> pr-wait --repo <org/repo> --number <n> [--interval <s>]
+ *   node <coordination.js de este arnés> pr-wait --repo <org/repo> --number <n> [--ci] [--interval <s>]
  *   node <coordination.js de este arnés> pr-wait --repo <org/repo> --story <historia> [--interval <s>]
  * `<n>` y `<s>` son enteros positivos escritos tal cual, `<historia>` un número de historia (`8.326`, `25`) y
  * `<org/repo>` una palabra `organización/repo` u `organización/proyecto/repo` (un repo de Azure DevOps escrito entero, el
- * proyecto con espacios si los tiene). La segunda espera a que la historia abra su pedido: también sólo lee. Un bucle de
+ * proyecto con espacios si los tiene). Con `--ci` espera la CI de la punta del pedido (T-600). La segunda espera a que la
+ * historia abra su pedido. Las dos también sólo leen. Un bucle de
  * consola escrito a mano, o el vigilante propio de una plataforma, no es esta forma: desde su línea no se sabe si además
  * escribe.
  */
@@ -360,9 +361,12 @@ function esVigilanteDeLectura(comando, donde = {}) {
   const w = palabrasALaVista(comando);
   if (!w) return false;
   const intervalo = (resto) => resto.length === 0 || (resto.length === 2 && resto[0] === '--interval' && ENTERO.test(resto[1]));
-  const cual = (w[5] === '--number' && ENTERO.test(w[6] || '')) || (w[5] === '--story' && HISTORIA.test(w[6] || ''));
+  const porNumero = w[5] === '--number' && ENTERO.test(w[6] || '');
+  const cual = porNumero || (w[5] === '--story' && HISTORIA.test(w[6] || ''));
+  // la espera de la CI del pedido (T-600) también sólo lee: `--ci` va justo después del número, y sólo con él
+  const resto = porNumero && w[7] === '--ci' ? w.slice(8) : w.slice(7);
   return esNode(w[0] || '') && w[2] === 'pr-wait' && w[3] === '--repo' && (ORG_REPO.test(w[4] || '') || ORG_PROYECTO_REPO.test(w[4] || ''))
-    && cual && intervalo(w.slice(7)) && esCoordinacionPropia(w[1], donde);
+    && cual && intervalo(resto) && esCoordinacionPropia(w[1], donde);
 }
 
 /**

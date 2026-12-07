@@ -47,6 +47,11 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            coordinadora confirmada, o desde otra sesión, sale enseguida. Sin owner-wait vivo, el
  *                            gancho de permisos no lleva nada
  *   pr-wait --repo <org/repo> --number <n> [--interval <s>]
+ *   pr-wait --repo <org/repo> --number <n> --ci [--interval <s>]
+ *                            con --ci espera la CI de la punta del pedido en vez de su cierre: 0 con «ci verde», 1 con
+ *                            «ci rojo: <controles>», 0 con el estado si el pedido se cerró antes. La lectura es una para
+ *                            toda la máquina (<estado>/ci-wait/): otra espera del mismo pedido lee la guardada, sin salir
+ *                            a la red. El intervalo va de 60 s para arriba (T-600)
  *   pr-wait --repo <org/repo> --story <historia> [--interval <s>]
  *   (--repo también va como <org>/<proyecto>/<repo>, un repo de Azure DevOps que team-repos.json no declara)
  *                            el vigilante de sólo lectura de un pedido: repite sólo su lectura por la capa de plataforma
@@ -1173,7 +1178,10 @@ function keeperLines(opts, problems) {
     const K = require('./pr-keeper.js');
     const avisos = K.peekNotices({ home });
     const lines = avisos.lines.map((l) => `Coordinación: ${l}`);
-    if (!K.alive({ home, ...(opts.now == null ? {} : { now: Number(opts.now) }) }) && fs.existsSync(path.join(tree, 'team-repos.json'))) {
+    // con el cuidador designado en otra máquina (coordination.pr_keeper_machine, T-600), ésta no lanza el suyo
+    let enOtra = false;
+    try { enOtra = (opts.keeperMachine || (() => K.maquinaDelCuidador({ home, env: opts.env || process.env })))().otra === true; } catch { enOtra = false; }
+    if (!enOtra && !K.alive({ home, ...(opts.now == null ? {} : { now: Number(opts.now) }) }) && fs.existsSync(path.join(tree, 'team-repos.json'))) {
       lines.push(`Coordinación: el cuidador de pedidos no corre: lanzalo de fondo con node "${path.join(__dirname, 'pr-keeper.js')}" run`);
     }
     // se borran recién con los renglones ya armados para el turno
@@ -1940,7 +1948,7 @@ function noteTypedIfPerson(home, now, sid, text, transcript) {
     const kind = (signatureList.sesiones(home).mapa.get(sid) || {}).kind;
     if (kind === null || kind === undefined) return;
     if ((kind === 'bg' || kind === 'background') && !signatureList.esDeLaPersona({ prompt: text, kind, transcript })) return;
-    require(path.join(__dirname, '..', 'lib', 'owner-away.js')).noteTyped({ estado: stateDir(home), ahora: now, sesion: sid });
+    require(path.join(__dirname, '..', 'lib', 'owner-away.js')).noteTyped({ estado: stateDir(home), ahora: now, sesion: sid, prompt: text, transcript });
   } catch (e) {
     // sin la hora, el silencio se mide desde el mensaje anterior: se dice y el turno sigue
     process.stderr.write(`coordination: no pude anotar la hora del mensaje de la persona (${e.code || e.message})\n`);
@@ -4270,7 +4278,7 @@ function relaunch(opts = {}) {
 // ── La línea de comandos ──
 
 // las opciones que no llevan valor: las demás `--x` toman el argumento siguiente
-const SWITCHES = new Set(['json', 'slot', 'reuse', 'off']);
+const SWITCHES = new Set(['json', 'slot', 'reuse', 'off', 'ci']);
 // ── pr-wait: el vigilante de sólo lectura de un pedido ──
 // Repite sólo la lectura del pedido por la capa de plataforma (`change-request.read`: el conector de cada plataforma sabe
 // cómo se lee; el núcleo no nombra ninguna herramienta), y termina cuando el pedido deja de estar abierto. Es la forma
@@ -4378,6 +4386,101 @@ async function prWaitStory(f, { listar, opciones, repo, sinIdentidad, intervalo,
   }
 }
 
+// ── pr-wait --ci: la CI de un pedido, UNA lectura por máquina (T-600) ──
+// Cada sesión que esperaba la CI de un pedido armaba su propio bucle de consola con un `sleep`, y varias
+// esperaban el mismo: cada una salía a la red. La lectura queda en `<estado>/ci-wait/<clave>.json`: con una de hace menos
+// que el intervalo de quien pregunta, no se sale a la red; si no, la hace una sola, con un candado (`.lock`, que se crea
+// sólo si no existe), y las demás siguen con la anterior. Un candado de más de CI_WAIT_LOCK_STALE_MS es de una lectura
+// que se cortó: se toma. Un verde o un rojo guardado de antes de que arranque una espera no le sirve: pudo ser de la
+// punta anterior (un empuje, o la CI relanzada), y esa espera lee de nuevo.
+const CI_WAIT_LOCK_STALE_MS = 5 * 60 * 1000;
+// las lecturas seguidas sin ninguna CI en la punta que cortan la espera: un pedido de sólo documentación con filtro de
+// rutas, o un repo sin CI, no la tiene nunca
+const CI_WAIT_NONE_MAX = 15;
+// el intervalo más corto con --ci: una espera de 30 s era una de las que más gastaba (T-600)
+const CI_WAIT_MIN_S = 60;
+const ciWaitDir = (home) => path.join(stateDir(home), 'ci-wait');
+
+/**
+ * La lectura de la CI de `clave` para toda la máquina: `{ verdict, rojos, detalle }` (de `leer`, o la guardada si es de
+ * hace menos de `intervaloMs`), o null si otra la está haciendo y todavía no hay ninguna guardada que sirva. Un verde o
+ * un rojo guardado antes de `finalDesde` (cuando arrancó la espera) no sirve.
+ */
+async function ciCompartida({ home, clave, intervaloMs, now = Date.now, finalDesde = 0, leer }) {
+  const dir = ciWaitDir(home);
+  const base = require('crypto').createHash('sha256').update(clave).digest('hex').slice(0, 24);
+  const foto = path.join(dir, `${base}.json`);
+  const candado = path.join(dir, `${base}.lock`);
+  let previa = null;
+  try { previa = readJson(foto, null); } catch { previa = null; }
+  const vieja = (x) => (x.lectura.verdict === 'verde' || x.lectura.verdict === 'rojo') && !(Date.parse(x.at) >= finalDesde);
+  const deEsta = previa && previa.clave === clave && previa.lectura && typeof previa.lectura === 'object' && !vieja(previa) ? previa : null;
+  if (deEsta && now() - Date.parse(deEsta.at) < intervaloMs) return deEsta.lectura;
+  fs.mkdirSync(dir, { recursive: true });
+  const tomar = () => { try { fs.writeFileSync(candado, String(process.pid), { flag: 'wx' }); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } };
+  let mio = tomar();
+  if (!mio) {
+    let viejo = false;
+    try { viejo = now() - fs.statSync(candado).mtimeMs > CI_WAIT_LOCK_STALE_MS; } catch { viejo = true; }
+    if (viejo) { fs.rmSync(candado, { force: true }); mio = tomar(); }
+  }
+  if (!mio) return deEsta ? deEsta.lectura : null;
+  try {
+    const lectura = await leer();
+    writeJson(foto, { clave, at: new Date(now()).toISOString(), lectura });
+    return lectura;
+  } finally { fs.rmSync(candado, { force: true }); }
+}
+
+/**
+ * La espera de la CI de la punta de un pedido abierto: lee el pedido una vez (su rama, por `change-request.read`) y
+ * después la CI de esa rama (`ci.read`) por `ciCompartida`. 0 con `ci verde`, 1 con `ci rojo: <controles en rojo>`, 0 con
+ * el estado si el pedido ya no está abierto, 2 tras tres lecturas fallidas seguidas o CI_WAIT_NONE_MAX sin ninguna CI. Una
+ * lectura de la CI que falla vuelve a leer el pedido: pudo entrar y su rama ya no estar.
+ */
+async function prWaitCi({ n, repo, claveRepo, lectura, leerCi, home, ahora = Date.now, intervalo, sleep, cambio, sinIdentidad, repoTexto }) {
+  const { verdictOf } = require('../lib/platform/contract.js');
+  const desde = ahora();
+  let rama = null;
+  let fallas = 0;
+  let ninguna = 0;
+  const fallo = (que, motivo) => {
+    fallas += 1;
+    return fallas >= PR_WAIT_MAX_FAILS ? { code: 2, error: `pr-wait --ci: ${que} del pedido ${n} de ${repoTexto} falló ${fallas} veces seguidas: ${motivo}${sinIdentidad}` } : null;
+  };
+  for (;;) {
+    if (cambio()) return PR_WAIT_UPDATED;
+    let corte = null;
+    if (!rama) {
+      let r;
+      try { r = await lectura(n, repo); } catch (e) { r = { ok: false, detail: (e && e.message) || String(e) }; }
+      const estado = r && r.ok && r.value && typeof r.value.state === 'string' ? r.value.state : null;
+      if (estado === 'merged' || estado === 'closed') return { code: 0, text: estado };
+      // las fallas vuelven a cero sólo con una lectura buena de la CI: el pedido se relee después de cada una que falla
+      if (estado === 'open' && typeof r.value.sourceBranch === 'string' && r.value.sourceBranch) rama = r.value.sourceBranch;
+      else corte = fallo('la lectura', estado === 'open' ? 'la plataforma no dijo su rama' : ((r && (r.detail || r.reason)) || 'la plataforma contestó sin estado'));
+    }
+    if (rama) {
+      const l = await ciCompartida({ home, now: ahora, finalDesde: desde, clave: `${claveRepo}#${n}@${rama}`, intervaloMs: Number(intervalo) * 1000, leer: async () => {
+        let c;
+        // con el número del pedido: en Azure DevOps la CI del pedido corre sobre su rama de merge, no sobre la de origen
+        try { c = await leerCi({ pullRequest: n, branch: rama }, repo); } catch (e) { c = { ok: false, detail: (e && e.message) || String(e) }; }
+        const verdict = verdictOf(c);
+        const etapas = c && c.ok && c.value && Array.isArray(c.value.stages) ? c.value.stages : [];
+        return { verdict, rojos: verdict === 'rojo' ? etapas.filter((s) => s && s.result && !['success', 'succeeded', 'skipped', 'neutral'].includes(String(s.result).toLowerCase())).map((s) => String(s.name || '')).filter(Boolean) : [], detalle: verdict === 'no_medido' ? String((c && (c.detail || c.reason)) || '') : null };
+      } });
+      if (l && l.verdict === 'verde') return { code: 0, text: 'ci verde' };
+      if (l && l.verdict === 'rojo') return { code: 1, text: `ci rojo${l.rojos.length ? `: ${l.rojos.slice(0, 5).map((x) => label(x, 60)).join(', ')}${l.rojos.length > 5 ? ` y ${l.rojos.length - 5} más` : ''}` : ''}` };
+      if (l && l.verdict === 'no_medido') { corte = fallo('la lectura de la CI', l.detalle || 'la plataforma no la dio'); rama = null; }
+      else if (l) fallas = 0;
+      ninguna = l && l.verdict === 'ninguna' ? ninguna + 1 : (l ? 0 : ninguna);
+      if (ninguna >= CI_WAIT_NONE_MAX) return { code: 2, error: `pr-wait --ci: la punta del pedido ${n} de ${repoTexto} no tiene ninguna CI después de ${ninguna} lecturas: si su CI no corre para este cambio (un filtro de rutas), no hay nada que esperar` };
+    }
+    if (corte) return corte;
+    await sleep(Number(intervalo) * 1000);
+  }
+}
+
 /**
  * `{ code, text?, error? }`. Con `--number`: 0 con el estado nuevo (`merged` o `closed`). Con `--story`: 0 con
  * `open <número…>` y el título de cada uno cuando la historia abre su pedido (`prWaitStory`). 2 con el motivo
@@ -4387,9 +4490,11 @@ async function prWaitStory(f, { listar, opciones, repo, sinIdentidad, intervalo,
  * corre, no lo mira o lo vio hace demasiado, lo lee por su cuenta. `leer`, `listar`, `codeChanged`, `cuidador` y `sleep`
  * se pasan en las pruebas.
  */
-async function prWait(f, { leer, listar, tree, codeChanged, cuidador, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)) } = {}) {
+async function prWait(f, { leer, listar, leerCi, tree, home = require('os').homedir(), ahora = Date.now, codeChanged, cuidador, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)) } = {}) {
   const intervalo = f.interval === undefined ? String(PR_WAIT_INTERVAL_S) : f.interval;
-  const sobra = Object.keys(f).filter((k) => !['rest', 'repo', 'number', 'story', 'interval'].includes(k));
+  const sobra = Object.keys(f).filter((k) => !['rest', 'repo', 'number', 'story', 'interval', 'ci'].includes(k));
+  if (f.ci && f.story !== undefined) return { code: 2, error: 'pr-wait: --ci va con --number, no con --story' };
+  if (f.ci && ENTERO.test(String(intervalo)) && Number(intervalo) < CI_WAIT_MIN_S) return { code: 2, error: `pr-wait --ci: --interval va de ${CI_WAIT_MIN_S} segundos para arriba (la lectura es una para toda la máquina)` };
   if (typeof f.repo !== 'string' || !(ORG_REPO.test(f.repo) || ORG_PROYECTO_REPO.test(f.repo))) return { code: 2, error: `pr-wait pide --repo ${FORMAS_DEL_REPO}` };
   if (f.number !== undefined && f.story !== undefined) return { code: 2, error: 'pr-wait lleva --number o --story, no los dos' };
   if (f.story !== undefined && (typeof f.story !== 'string' || !HISTORIA.test(f.story))) return { code: 2, error: 'pr-wait: --story va con el número de la historia (8.326, 2.3 o 25)' };
@@ -4416,6 +4521,10 @@ async function prWait(f, { leer, listar, tree, codeChanged, cuidador, sleep = (m
   const lectura = leer || ((number, r) => platform.run('change-request.read', { number }, { ...opciones, repo: r }));
   const n = Number(f.number);
   const claveRepo = repo && typeof repo === 'object' ? [repo.org, repo.project, repo.repo].filter(Boolean).join('/') : String(repo);
+  if (f.ci) {
+    const ci = leerCi || ((args, r) => platform.run('ci.read', args, { ...opciones, repo: r }));
+    return prWaitCi({ n, repo, claveRepo, lectura, leerCi: ci, home, ahora, intervalo, sleep, cambio, sinIdentidad, repoTexto: f.repo });
+  }
   const delCuidador = cuidador || ((clave, numero) => require('./pr-keeper.js').prState({ repo: clave, number: numero }));
   let fallas = 0;
   for (;;) {
@@ -4535,7 +4644,7 @@ function main(argv) {
       let marca = null;
       try {
         const OA = require(path.join(__dirname, '..', 'lib', 'owner-away.js'));
-        const st = OA.status({ estado: stateDir(home), minutes: OA.minutosDeLaPolitica() });
+        const st = OA.status({ estado: stateDir(home), minutes: OA.minutosDeLaPolitica(), refrescar: true });
         if (st.problem) r.problemas = [...(r.problemas || []), `la ausencia del dueño (${st.problem}): cuento al dueño como presente`];
         if (st.away) marca = { ...st, ...(st.mark ? { setAt: st.mark.setAt } : {}), maquina: machineName(), remoto: remoteControlOf(home, sesion) };
       } catch (e) { r.problemas = [...(r.problemas || []), `la ausencia del dueño (${e.code || e.message}): cuento al dueño como presente`]; }
@@ -4615,6 +4724,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };

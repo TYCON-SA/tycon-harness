@@ -2163,3 +2163,55 @@ test('T537 Wip_OldWaitExpires @T-537: la espera que la sesión no repitió en 12
   assert.match(String(of('vieja').end), /venció la espera «la llave del modelo del dueño»/, JSON.stringify(of('vieja')));
   assert.match(String(of('nueva').end), /^espera la llave del modelo del dueño/, 'la que la repite sigue esperando');
 });
+
+const W = require(WIP);
+// ── T-600: una lectura por pedido para toda la máquina ───────────────────────────────────────────────────────────────
+test('T600 ReadPrs_SharedAcrossProcesses @T-600 — dentro de los 5 minutos lee lo guardado; un pedido cerrado, siempre; un error no se guarda', async () => {
+  // 🔴 mutación: leer sin el archivo guardado (cada turno de la coordinadora y cada minuto del servidor salen a la red)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wip-prreads-'));
+  const cacheFile = path.join(dir, 'office', 'pr-reads.json');
+  const pedidos = [];
+  const run = async (q) => { pedidos.push(q.numero); return q.numero === 3 ? { error: 'sin red' } : { pr: { number: q.numero, state: q.numero === 2 ? 'merged' : 'open' } }; };
+  const qs = [1, 2, 3].map((n) => ({ root: `pedido:acme/x#${n}`, repo: 'acme/x', numero: n, identity: { platform: 'github', org: 'acme', repo: 'x' } }));
+  let t = Date.parse('2026-12-07T03:30:00Z');
+  const clock = () => t;
+  const a = await W.readPrs(qs, { cacheFile, run, clock });
+  assert.deepStrictEqual(a.map((x) => (x.pr ? x.pr.state : x.error)), ['open', 'merged', 'sin red']);
+  assert.deepStrictEqual(pedidos, [1, 2, 3]);
+  // otro proceso, 4 minutos después: sólo el que dio error
+  t += 4 * 60000;
+  const b = await W.readPrs(qs, { cacheFile, run, clock });
+  assert.deepStrictEqual(pedidos, [1, 2, 3, 3]);
+  assert.strictEqual(b[0].pr.state, 'open');
+  // pasados los 5 minutos, el abierto se vuelve a leer; el que entró, no
+  t += 2 * 60000;
+  await W.readPrs(qs, { cacheFile, run, clock });
+  assert.deepStrictEqual(pedidos, [1, 2, 3, 3, 1, 3]);
+  // sin archivo, como antes
+  await W.readPrs(qs.slice(0, 1), { cacheFile: null, run, clock });
+  assert.deepStrictEqual(pedidos.slice(-1), [1]);
+});
+
+test('T600b ReadPrs_ClosedExpires_KeyByIdentity_OldMergedReread @T-600 — uno cerrado vence (se puede reabrir); la clave lleva la plataforma; uno de más de una semana se relee sin romper', async () => {
+  // 🔴 mutación: guardar «closed» para siempre, o la clave sin la identidad, o servir lo que la poda borró (TypeError)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wip-prreads-'));
+  const cacheFile = path.join(dir, 'office', 'pr-reads.json');
+  const pedidos = [];
+  const estado = { 'github#7': 'closed', 'azure#7': 'open', 'github#8': 'merged', 'github#9': 'open' };
+  const run = async (q) => { pedidos.push(`${q.identity.platform}#${q.numero}`); return { pr: { number: q.numero, state: estado[`${q.identity.platform}#${q.numero}`] } }; };
+  const q = (platform, n) => ({ root: `pedido:portal#${n}`, repo: 'portal', numero: n, identity: { platform, org: 'acme', repo: 'portal' } });
+  let t = Date.parse('2026-12-07T03:30:00Z');
+  const clock = () => t;
+  const a = await W.readPrs([q('github', 7), q('azure', 7), q('github', 8)], { cacheFile, run, clock });
+  assert.deepStrictEqual(a.map((x) => x.pr.state), ['closed', 'open', 'merged'], 'el mismo número en otra plataforma es otro pedido');
+  t += 6 * 60000;
+  estado['github#7'] = 'open';
+  const b = await W.readPrs([q('github', 7), q('github', 8)], { cacheFile, run, clock });
+  assert.strictEqual(b[0].pr.state, 'open', 'el cerrado venció y se releyó: se reabrió');
+  assert.strictEqual(pedidos.filter((x) => x === 'github#8').length, 1, 'el que entró no se relee');
+  // a la semana y un día, el que entró se relee y la llamada no se rompe aunque la poda lo borre
+  t += 8 * 24 * 3600000;
+  const c = await W.readPrs([q('github', 8), q('github', 9)], { cacheFile, run, clock });
+  assert.deepStrictEqual(c.map((x) => x.pr.state), ['merged', 'open']);
+  assert.strictEqual(pedidos.filter((x) => x === 'github#8').length, 2);
+});

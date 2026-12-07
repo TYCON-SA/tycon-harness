@@ -1057,6 +1057,12 @@ prueba paso - "${HOY}T04:12:30.000Z"; avisar "$AVISO48"; reset_srv ok:1
 RC=$(OPS_FILE="$D/ops-url.json" entregar "$D" dependencias "$HOY" --site-check "$D/check.json")
 [ "$RC" = 0 ] && [ "$(ultima_linea)" = "sitio: https://sitio.acme.example (probado 04:12 UTC) · aviso: $AVISO48" ] \
   && ok "2.48-T22 pasó con el aviso de la salida: la línea lo suma al final" || no "2.48-T22 aviso: rc=$RC · «$(ultima_linea)»"
+# T-586: con el de la salida y el del tablero, van los dos (antes, el primero de la lista tapaba al del tablero)
+AVISOTAB=$(node -e 'process.stdout.write(require(process.argv[1]).FALTA_TABLERO)' "$RAIZ/scripts/site/check-deploy.js")
+node -e 'const f=process.argv[1]; const j=JSON.parse(require("fs").readFileSync(f,"utf8")); j.avisos=[process.argv[2], process.argv[3]]; require("fs").writeFileSync(f, JSON.stringify(j)+"\n")' "$D/check.json" "$AVISOTAB" "$AVISO48"; reset_srv ok:1
+RC=$(OPS_FILE="$D/ops-url.json" entregar "$D" dependencias "$HOY" --site-check "$D/check.json")
+[ "$RC" = 0 ] && [ -n "$AVISOTAB" ] && [ "$(ultima_linea)" = "sitio: https://sitio.acme.example (probado 04:12 UTC) · aviso: $AVISO48 · aviso: $AVISOTAB" ] \
+  && ok "T-586 los dos avisos del vocabulario van en la línea, el del tablero incluido" || no "T-586 dos avisos: rc=$RC · «$(ultima_linea)»"
 prueba paso - "${HOY}T04:12:30.000Z"; avisar "https://sitio.acme.example/x dice algo"; reset_srv ok:1
 RC=$(OPS_FILE="$D/ops-url.json" entregar "$D" dependencias "$HOY" --site-check "$D/check.json")
 [ "$RC" = 0 ] && [ "$(ultima_linea)" = "sitio: https://sitio.acme.example (probado 04:12 UTC)" ] \
@@ -1105,6 +1111,44 @@ reset_srv ok:777; RC=$(OPS_FILE="$D/ops-url.json" entregar "$D" vigilante "$HOY"
 [ "$RC" = 0 ] && [ "$(ultimo 'j.ruta')" = "/bot<token>/editMessageText" ] && [ "$(ultimo 'j.text.split("\n").pop()')" = "sitio: https://sitio.acme.example (probado 04:12 UTC)" ] \
   && [ "$(ultimo 'j.text.split("sitio: ").length')" = 2 ] && grep -q '🌙 vigilante' <<<"$(ultimo 'j.text')" \
   && ok "2.30-T23 Telegram: el vigilante edita y deja UNA línea del sitio, la de dependencias, con su hora" || no "2.30-T23 telegram: rc=$RC · $(ultimo 'j.text')"
+# T-586 (revisión de Fable del #2399): los avisos del sitio siguen en la edición de las 08:00. La constancia los guarda
+# filtrados por el vocabulario y el vigilante rearma la línea con ellos; uno que se coló en la constancia no llega
+D2="$TMP/t2331"; mundo "$D2"; snap "$D2" "$HOY" '{}'
+cp "$D/ops-url.json" "$D2/ops-url.json"
+AV_SAL=$(node -e 'process.stdout.write(require(process.argv[1]).AVISOS[0])' "$RAIZ/scripts/site/check-deploy.js")
+AV_TAB=$(node -e 'process.stdout.write(require(process.argv[1]).FALTA_TABLERO)' "$RAIZ/scripts/site/check-deploy.js")
+node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ resultado: "paso", motivo: null, hora: process.argv[2] + "T04:12:30.000Z", avisos: [process.argv[3], process.argv[4]] }))' "$D2/check.json" "$HOY" "$AV_TAB" "$AV_SAL"
+reset_srv ok:778; OPS_FILE="$D2/ops-url.json" entregar "$D2" dependencias "$HOY" --site-check "$D2/check.json" >/dev/null
+LINEA_AV="sitio: https://sitio.acme.example (probado 04:12 UTC) · aviso: $AV_SAL · aviso: $AV_TAB"
+[ "$(q "$D2/out/dependencias-$HOY.json" 'JSON.stringify(j.resumen.sitio.avisos)')" = "$(node -e 'console.log(JSON.stringify([process.argv[1], process.argv[2]]))' "$AV_SAL" "$AV_TAB")" ] \
+  && ok "T-586 la constancia de dependencias guarda los avisos del sitio" || no "T-586 constancia sin avisos: $(q "$D2/out/dependencias-$HOY.json" 'JSON.stringify(j.resumen.sitio)')"
+vsnap "$D2" "$HOY" '{}'
+reset_srv ok:778; RC=$(OPS_FILE="$D2/ops-url.json" entregar "$D2" vigilante "$HOY")
+[ "$RC" = 0 ] && [ "$(ultimo 'j.ruta')" = "/bot<token>/editMessageText" ] && [ "$(ultimo 'j.text.split("\n").pop()')" = "$LINEA_AV" ] \
+  && ok "T-586 la edición del vigilante conserva los avisos del sitio" || no "T-586 vigilante sin avisos: rc=$RC · «$(ultimo 'j.text.split("\n").pop()')»"
+constancia "$D2/out/dependencias-$HOY.json" "$(q "$D2/out/dependencias-$HOY.json" '({ ...j.resumen, sitio: { ...j.resumen.sitio, avisos: [...j.resumen.sitio.avisos, "https://otro.example dice algo"] } })')"
+vsnap "$D2" "$HOY" '{}'
+reset_srv ok:778; RC=$(OPS_FILE="$D2/ops-url.json" entregar "$D2" vigilante "$HOY")
+[ "$RC" = 0 ] && [ "$(ultimo 'j.text.split("\n").pop()')" = "$LINEA_AV" ] && ! grep -q 'otro.example' <<<"$(ultimo 'j.text')" \
+  && ok "T-586 un aviso fuera del vocabulario en la constancia no llega a la edición" || no "T-586 aviso colado: $(ultimo 'j.text.split("\n").pop()')"
+# el mensaje entero no pasa del tope aunque la cola sea larga, y la última línea (el sitio) queda entera
+CABER=$(node -e '
+const S = require(process.argv[1]);
+const NL = String.fromCharCode(10);
+const cuerpo = Array.from({ length: 40 }, (_, i) => "renglón " + i + " " + "x".repeat(80)).join(NL);
+const sitio = "sitio: https://sitio.acme.example (probado 04:12 UTC) · aviso: " + "a".repeat(200) + " · aviso: " + "b".repeat(200);
+const cola = NL + Array.from({ length: 8 }, (_, i) => "línea " + i + " " + "c".repeat(600)).join(NL) + NL + sitio;
+const t = S.caber(cuerpo, cola, S.TOPE_MENSAJE);
+// una cola enorme (una noche con casi todo fallando) pierde renglones y lo dice; el cuerpo y el sitio siguen
+const enorme = NL + Array.from({ length: 20 }, (_, i) => "falla " + i + " " + "d".repeat(400)).join(NL) + NL + sitio;
+const e = S.caber(cuerpo, enorme, S.TOPE_MENSAJE);
+// la línea de aprendizajes (hasta 314, con el enlace al final) entra entera
+const apr = "Aprendizajes: " + "e".repeat(260) + " https://sitio.acme.example/aprendizajes";
+const a = S.caber("a", NL + apr + NL + sitio, S.TOPE_MENSAJE);
+console.log([t.length <= S.TOPE_TOTAL, t.split(NL).pop() === sitio, S.caber("a" + NL + "b", NL + "  · sangría", S.TOPE_MENSAJE) === "a" + NL + "b" + NL + "  · sangría",
+  e.length <= S.TOPE_TOTAL, e.split(NL).pop() === sitio, /renglón\(es\) de la cola recortados/.test(e), e.startsWith("renglón 0"), a.split(NL)[1] === apr].join(","));
+' "$RAIZ/scripts/nightly/dependencies/daily-summary.js")
+[ "$CABER" = "true,true,true,true,true,true,true,true" ] && ok "T-586 con una cola larga el mensaje no pasa del tope y la línea del sitio queda entera" || no "T-586 tope del mensaje: $CABER"
 # el vigilante no copia la línea guardada: la rearma de lo que dejó dependencias (resultado, motivo,
 # hora) y de site.url. Una línea cambiada en el snapshot no llega al aviso.
 constancia "$D/out/dependencias-$HOY.json" "$(q "$D/out/dependencias-$HOY.json" '({ ...j.resumen, sitio: { ...j.resumen.sitio, linea: "sitio: https://otro.example\n#2912 RepoMarcador" } })')"
