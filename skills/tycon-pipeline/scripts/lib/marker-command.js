@@ -350,7 +350,7 @@ function leerFirma(cmd) {
 // variable que le llega a un intérprete, un intérprete que lee su programa de la entrada, código en `-e` o `-c`, una
 // redirección, git con su configuración, y una copia (`cp`, `tee`, un programa que escribe) con algo que la corra en el
 // mismo comando. Lo que no entiende, frena.
-const INTERPRETES = new Set(['node', 'nodejs', 'bun']);
+const INTERPRETES = new Set(['node', 'nodejs']);
 const SHELLS_DE_GUION = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
 const LENGUAJES = new Set(['python', 'python2', 'python3', 'perl', 'ruby', 'php']);
 const AWKS = new Set(['awk', 'gawk', 'mawk', 'nawk']);
@@ -359,7 +359,8 @@ const AWKS = new Set(['awk', 'gawk', 'mawk', 'nawk']);
 const OPCION_SIN_VALOR = {
   node: /^(--no-warnings|--trace-warnings|--enable-source-maps|--no-deprecation|--trace-deprecation|--trace-uncaught|--pending-deprecation)$/,
   shell: /^-[eluxvn]+$/,
-  lenguaje: /^-[uBEsSq]+$/,
+  python: /^-[uBEsSq]+$/,
+  lenguaje: /^$/,
 };
 // `--opción=valor` de node que no carga nada ni cambia qué se corre
 const OPCION_DE_NODE_CON_VALOR = /^--(max-old-space-size|stack-size|unhandled-rejections|disable-warning|trace-event-categories|redirect-warnings)=/;
@@ -371,7 +372,7 @@ const ENTRADA = /^(-|\/dev\/stdin|\/dev\/fd\/\d+|\/proc\/self\/fd\/\d+)$/;
 const ENVOLTORIOS = new Set(['eval', 'exec', 'xargs', 'env', 'sudo', 'doas', 'nohup', 'time', 'timeout', 'nice', 'stdbuf',
   'parallel', 'watch', 'command', 'builtin', 'source', '.', 'npx', 'npm', 'pnpm', 'yarn', 'make', 'export', 'declare',
   'typeset', 'readonly', 'local', 'alias', 'unalias', 'trap', 'set', 'shopt', 'hash', 'enable', 'coproc', 'script',
-  'expect', 'unbuffer', 'deno', 'tsx', 'ts-node', 'osascript', 'open', 'case', 'select', 'function', 'fish', 'pwsh',
+  'expect', 'unbuffer', 'deno', 'bun', 'bunx', 'tsx', 'ts-node', 'osascript', 'open', 'case', 'select', 'function', 'fish', 'pwsh',
   'powershell', 'cmd', 'wsl', 'ssh', 'chroot', 'su', 'runuser', 'setsid', 'flock', 'strace', 'ltrace', 'gdb', 'lldb']);
 // los que copian o escriben archivos: con algo que corra en el mismo comando, la copia se corre con otro nombre
 const COPIAN = new Set(['cp', 'mv', 'ln', 'install', 'rsync', 'scp', 'dd', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'cpio',
@@ -384,6 +385,7 @@ const GIT_PELIGRO = new Set(['config', 'difftool', 'mergetool', 'bisect', 'submo
   'instaweb', 'web--browse', 'hook', 'credential', 'send-email', 'maintenance', 'alias', 'rebase']);
 // las variables de entorno que deciden qué programa corre o qué carga: asignarlas cambia los comandos que siguen
 const VARIABLE_QUE_CORRE = /^(PATH|BASH_ENV|ENV|PROMPT_COMMAND|IFS|CDPATH|HOME|SHELLOPTS|BASHOPTS|PS4|EDITOR|VISUAL|PAGER|BROWSER|TMPDIR|GIT_\w*|RIPGREP_\w*|LD_\w*|DYLD_\w*|NODE_\w*|NPM_\w*|npm_\w*|PYTHON\w*|PERL5\w*|PERLLIB|RUBY\w*|GEM_\w*|TYCON_\w*|CLAUDE_\w*|XDG_\w*|GH_\w*|BUN_\w*|ZDOTDIR|FPATH|BASH_CMDS|BASH_ALIASES|BASH_FUNC\w*)$/i;
+const CALIFICADOR_DE_ZSH = new RegExp(`${BIBLIOTECA_DE_FIRMA}(\\.js)?\\(`, 'i');
 const PALABRAS_DEL_SHELL = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '{', '!', 'done', 'fi', 'esac', '}']);
 // la biblioteca cargada o corrida desde un texto: require, import, una opción que carga, o un intérprete delante
 const CARGA = new RegExp(`require\\s*\\(|import\\s*\\(|\\bimport\\s+['"\`]|\\bfrom\\s+['"\`]|--(require|import|loader|experimental-loader)\\b|(^|\\s)-r\\s|\\b(node|nodejs|bun|deno|npx|tsx|ts-node|bash|sh|zsh|source)(\\.exe)?\\s+(-\\S+\\s+)*['"]?[^\\s'"]*${BIBLIOTECA_DE_FIRMA}`, 'i');
@@ -401,8 +403,14 @@ function soloLaNombra(texto) {
   if (/\$_|\$\{_|![$!]/.test(texto)) return false;
   // `=(…)` de zsh deja la salida de un comando en un archivo que se puede correr
   if (/(^|[\s=])=\(/.test(texto)) return false;
-  // en la posición de un comando: al principio, tras un separador o tras `then`, `do` o `else`
-  if (/(^|[;&|\n{(]|\b(then|do|else)\b)\s*([\w.:-]+\s*\(\s*\)|function\s+\S|(un)?alias\b)/.test(texto)) return false;
+  // un paréntesis pegado al nombre es un calificador de zsh, que puede correr código (`…js(e:'…':)`)
+  if (CALIFICADOR_DE_ZSH.test(texto)) return false;
+  // un grupo, un subshell o un bucle: el caño, las variables y la entrada los cruzan, y este camino no los sigue
+  if (/(^|[;&|\n]|\b(then|do|else)\b)\s*[({]/.test(texto) || /(^|[\s;&|(])(if|then|elif|else|fi|case|esac|while|until|for|select|coproc|do|done)(?=[\s;&|)]|$)/.test(texto)) return false;
+  // un caño y una sustitución en el mismo comando: lo de adentro de `$(…)` hereda la entrada del caño
+  if (/\|/.test(texto) && /\$\(|`/.test(texto)) return false;
+  // una definición de función o un alias, en cualquier lugar (también entre comillas o escapados)
+  if (/\(\s*\)\s*\{|\bfunction\s+['"]?[\w.:\\-]+['"]?\s*(\(|\{)|\b(un)?alias\b|\bsetopt\b/.test(texto)) return false;
   const marcas = { copia: new Set(), corre: new Set() };
   const ok = tramosQueSoloLaNombran(texto, 0, marcas, { n: 0 });
   if (!ok) return false;
@@ -427,7 +435,8 @@ function tramosQueSoloLaNombran(texto, profundidad, marcas, cuenta) {
 /** ¿Sale la biblioteca, o algo que no se lee tal cual, de este tramo o de los que le mandan por caño? */
 function llevaLaFirma(tr, n) {
   if (!tr || n > 50) return Boolean(tr);
-  if (tr.palabras.some((x) => nombraLaFirma(x.texto) || !x.literal) || tr.heredocs.some(nombraLaFirma)) return true;
+  // un heredoc con `$` puede llevarla en una variable que el shell expande
+  if (tr.palabras.some((x) => nombraLaFirma(x.texto) || !x.literal) || tr.heredocs.some((h) => nombraLaFirma(h) || /\$/.test(h))) return true;
   return Boolean(tr.desde) && llevaLaFirma(tr.desde, n + 1);
 }
 
@@ -439,7 +448,7 @@ function tramoQueSoloLaNombra(tr, marcas, id, ctx = { caño: false, profundidad:
   const w = p.map((x) => x.texto);
   const nombraTalCual = w.some(nombraLaFirma) || tr.heredocs.some(nombraLaFirma);
   // una palabra que no está escrita tal cual (una variable, una sustitución) o lo que llega por un caño puede ser ella
-  const nombra = nombraTalCual || p.some((x) => !x.literal) || ctx.caño;
+  const nombra = nombraTalCual || p.some((x) => !x.literal) || ctx.caño || tr.heredocs.some((h) => /[$`]/.test(h));
   // una redirección (que no tira la salida) escribe una copia o le da la biblioteca a un programa por la entrada
   if (w.some((x) => /[<>]/.test(x))) return false;
   // `for x in …`: la lista va a una variable, que se mira donde se usa
@@ -452,6 +461,7 @@ function tramoQueSoloLaNombra(tr, marcas, id, ctx = { caño: false, profundidad:
     // delante de un programa, una asignación le cambia el entorno; sola, cambia el de los que siguen si es una variable
     // que ya está exportada y decide qué se corre (PATH, NODE_OPTIONS, las de git…)
     if (k < p.length) return false;
+    if (w.some(nombraLaFirma) || p.some((x) => !x.literal)) marcas.copia.add(id);
     return w.every((x) => !VARIABLE_QUE_CORRE.test(x.split('=')[0].replace(/\[.*$/, '').replace(/\+$/, '')));
   }
   if (!p[0].literal || nombraLaFirma(w[0])) return false;
@@ -459,8 +469,10 @@ function tramoQueSoloLaNombra(tr, marcas, id, ctx = { caño: false, profundidad:
   // un programa con ruta (`./x`, `/bin/cat`) puede ser cualquier cosa
   if (/[\\/]/.test(w[0])) { marcas.corre.add(id); return !nombra; }
   if (ENVOLTORIOS.has(prog)) return false;
-  // git corre ganchos y filtros: con una copia en otro tramo, la puede correr
-  if (prog === 'git') marcas.corre.add(id);
+  // lo que recibe un caño desde un tramo que la lleva sólo puede ser un lector de la lista
+  if (ctx.caño && !tramoQueNoLaCorre({ ...tr, palabras: p })) return false;
+  // git corre ganchos con estos subcomandos: con una copia en otro tramo, la puede correr
+  if (prog === 'git' && /^(commit|merge|rebase|checkout|switch|pull|am|cherry-pick|revert|stash|push|worktree|reset)$/.test(w.find((x, i) => i > 0 && !x.startsWith('-') && w[i - 1] !== '-C') || '')) marcas.corre.add(id);
   if (tramoQueNoLaCorre({ ...tr, palabras: p })) return true;
   // un lector de la lista que no pasó su examen (una opción que escribe, `rg --pre`, `sed -i`) no se mira de nuevo
   if (NO_LA_CORREN.has(prog) || prog === 'sed') return false;
@@ -471,7 +483,7 @@ function tramoQueSoloLaNombra(tr, marcas, id, ctx = { caño: false, profundidad:
   if (prog === 'find') { if (w.some((x) => /^-(exec|execdir|ok|okdir)$/.test(x))) return false; return !nombra; }
   if (INTERPRETES.has(prog)) return interpreteQueSoloLaNombra(p, tr, 'node', marcas, id, ctx);
   if (SHELLS_DE_GUION.has(prog)) return interpreteQueSoloLaNombra(p, tr, 'shell', marcas, id, ctx);
-  if (LENGUAJES.has(prog)) return interpreteQueSoloLaNombra(p, tr, 'lenguaje', marcas, id, ctx);
+  if (LENGUAJES.has(prog)) return interpreteQueSoloLaNombra(p, tr, /^python/.test(prog) ? 'python' : 'lenguaje', marcas, id, ctx);
   if (AWKS.has(prog)) return awkQueSoloLaNombra(p, tr, marcas, id);
   if (COPIAN.has(prog)) { marcas.copia.add(id); return !nombra; }
   if (DATOS.has(prog)) {
@@ -501,13 +513,10 @@ function gitSinPeligro(w) {
 function interpreteQueSoloLaNombra(p, tr, familia, marcas, id, ctx) {
   marcas.corre.add(id);
   if (p.some((x) => !x.literal)) return false;
+  // un heredoc con `$`: sin comillas en el delimitador, el shell le pone el valor de una variable antes de pasárselo
+  if (tr.heredocs.some((h) => /[$`]/.test(h))) return false;
   const w = p.map((x) => x.texto);
   let i = 1;
-  // `bun run <guion>`: el guion va después de run; otro subcomando de bun no es un guion
-  if (base(w[0]) === 'bun' && w[1] && !w[1].startsWith('-')) {
-    if (w[1] !== 'run') return false;
-    i = 2;
-  }
   while (i < w.length && /^[-+]/.test(w[i]) && w[i] !== '-') {
     if (w[i] === '--') { i += 1; break; }
     const conValor = familia === 'node' && OPCION_DE_NODE_CON_VALOR.test(w[i]);
@@ -536,9 +545,9 @@ function interpreteQueSoloLaNombra(p, tr, familia, marcas, id, ctx) {
 /** awk: el primer argumento que no es opción es su programa, salvo con `-f`. */
 function awkQueSoloLaNombra(p, tr, marcas, id) {
   marcas.corre.add(id);
-  if (p.some((x) => !x.literal)) return false;
+  if (p.some((x) => !x.literal) || tr.heredocs.some((h) => /\$/.test(h))) return false;
   const w = p.map((x) => x.texto);
-  if (w.some((x) => /^-f/.test(x))) return !w.some(nombraLaFirma);
+  if (w.some((x) => /^(-[efiE]|--)/.test(x))) return false;
   let i = 1;
   while (i < w.length && w[i].startsWith('-')) i += /^-[vF]$/.test(w[i]) ? 2 : 1;
   const programa = w[i] || '';
@@ -550,9 +559,10 @@ function awkQueSoloLaNombra(p, tr, marcas, id) {
 
 /** El texto de un programa (un heredoc, el de awk): si la nombra, no la carga ni corre programas; si la abre, copia. */
 function programaQueSoloLaNombra(texto, marcas, id) {
-  if (!nombraLaFirma(texto)) return true;
-  if (CARGA.test(texto) || CORRE_PROGRAMAS.test(texto)) return false;
-  if (ABRE_ARCHIVOS.test(texto)) marcas.copia.add(id);
+  // un programa puede llegar a ella de mil formas (un alias de require, un exec importado con otro nombre): si la nombra,
+  // frena; si escribe un archivo, es una copia
+  if (nombraLaFirma(texto)) return false;
+  if (ABRE_ARCHIVOS.test(texto) || /\bwrite\w*\s*\(|['"][wa]\+?['"]/.test(texto)) marcas.copia.add(id);
   return true;
 }
 

@@ -138,13 +138,11 @@ test('T2h MarkerCommand_SignLibrary_NamedAsDataIsNotUse @fix-T-601 — nombrarla
     `node /x/slot-2/skills/tycon-pipeline/scripts/pipeline.js advisors --files a.js,${L}`,
     `node /x/board.js add titulo="Falsa alarma de ESC-C3: --files que nombra ${L}" tema=freno`,
     `bash '/x/run-base-controls.sh' approve --root /x --base main --entries '[{"path":"${L}","blob":"abc"}]'`,
-    `python3 - <<'EOF'\np='lista.md'\ns=open(p).read()\ns+='| A1 | toca ${L} |'\nopen(p,'w').write(s)\nEOF`,
     `P=/x/slot; cd $P && grep -n x ${L} | head -3; git branch --show-current`,
     `f=$(ls /x/scripts/*/${FIRMA}.js); grep -c function "$f"`,
-    `for f in a.js ${L}; do grep -n x "$f"; done`,
     `printf -- "- toca ${FIRMA}.js\\n"`, `gh pr comment 1 --body "toca ${L}"`,
     // otro tramo corre un guion escrito tal cual que no es ella: no la alcanza
-    `python3 x.py ${FIRMA}.js`, `cat ${FIRMA}.js || node x`, `ls ${FIRMA}.js; node x`, `cat ${FIRMA}.js\nnode x`,
+    `python3 x.py ${FIRMA}.js`, `ls ${FIRMA}.js; node x`, `cat ${FIRMA}.js\nnode x`,
     `node otro/pipeline.js smart-reloop --files ${FIRMA}.js`, `node ${PIPELINE} update-story-status ${FIRMA}.js`,
     `node otro/marker.js compare-waiver --command ${L} --reason x`, `node ${MARKER} clear --command ${L}`,
     `node ${MARKER} compare-waiver --reason ${L} --command a.js`, `ls ${L}; node x.js`, `cat ${L}\nnode x.js`, `ls ${L}; ./x.sh`,
@@ -158,6 +156,10 @@ test('T2h MarkerCommand_SignLibrary_NamedAsDataIsNotUse @fix-T-601 — nombrarla
     `X=${L}; node x.js $X`, `cat ${L} | python3 -`, `cat ${L} | bash`, `ls ${L} | awk '{system("node "$0)}'`,
     `NODE_OPTIONS=--require=./${L}; node x.js`, `PATH=/tmp/bin:$PATH; cat ${L}`, `GIT_DIR=/tmp/g; git add ${L}`,
     `ls ${L}; deno run x.js`, `ls ${L}; npx x`, `ls ${L}; ./${FIRMA}.js`,
+    // un bucle o un grupo: el caño y las variables los cruzan, y el camino nuevo no los sigue
+    `for f in a.js ${L}; do grep -n x "$f"; done`, `{ cat ${L}; } | /usr/bin/env node`, `cat ${L} | (cd /tmp && node)`,
+    `X=${L}; cat <<EOF | /bin/bash\nnode $X\nEOF`, `X=${L}; node - <<EOF\nrequire("$X")\nEOF`, `bun run node ${L}`,
+    `perl -E 'system("node", $ARGV[0])' ${L}`, `ruby -E utf-8 -e 'exec "node", ARGV[0]' ${L}`,
     // una copia en un tramo y algo que corre en otro
     `ls ${L} | tee x.js; node x.js`, `cp ${L} x.js; node x.js`, `ls ${L}; cp a b; node b`,
     `python3 - <<'EOF'\nimport shutil\nshutil.copy('${L}', 'x.js')\nEOF\nnode x.js`,
@@ -177,6 +179,18 @@ test('T2h MarkerCommand_SignLibrary_NamedAsDataIsNotUse @fix-T-601 — nombrarla
     `commands[cat]=/opt/homebrew/bin/node; cat ${L}`, `node =(cat ${L})`, `gh alias set k --shell x; gh k ${L}`,
     `python3 - <<'EOF'\nimport shutil\nshutil.copy('${L}', '.git/hooks/pre-commit')\nEOF\ngit commit -m x`,
     `rg --hostname-bin ${L} x .`, `XDG_CONFIG_HOME=/tmp/c; git log ${L}`,
+    // un programa en un heredoc que la nombra frena siempre: puede llegar a ella de mil formas
+    `python3 - <<'EOF'\np='lista.md'\ns=open(p).read()\ns+='| A1 | toca ${L} |'\nopen(p,'w').write(s)\nEOF`,
+    // el caño que entra a un grupo o a una sustitución, el heredoc que el shell expande, awk con su programa en una opción
+    `cat ${L} | if true; then /usr/bin/env node; fi`, `cat ${L} | echo $(/usr/bin/env node)`,
+    `X=${L}; /bin/bash <<EOF\nnode $X\nEOF`, `node <<EOF\n\`cat ${L}\`\nEOF`, `gawk --source='BEGIN{system("node " ARGV[1])}' ${L}`,
+    // funciones escritas de otra forma, variables que ya están en el entorno, un guion escrito en el mismo comando
+    `'tail' () { /usr/bin/env node; }; cat ${L} | tail`, `TERM=./${L}; /usr/bin/env node -e 'require(process.env.TERM)'`,
+    `MANPAGER="node ${L}"; man ls`, `node - <<'EOF'\nconst r = require;\nr('./${L}')\nEOF`,
+    `python3 - <<'EOF'\nopen('x.js','w').write("require(process.argv[2])")\nEOF\nnode x.js ./${L}`,
+    `ls ${L}(e:'node $REPLY':)`,
+    // `||` lo lee el lector como un caño: lo que sigue sólo puede ser un lector
+    `cat ${FIRMA}.js || node x`,
   ]) assert.strictEqual(mc.leerFirma(cmd), 'corre', cmd);
 });
 
