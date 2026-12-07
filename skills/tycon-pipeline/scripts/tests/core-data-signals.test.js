@@ -603,14 +603,16 @@ test('T23 ZeroTests_DotnetYNodeQueNoCorrieronNinguna @story-9.3 @ac-8', () => {
   // un archivo con una prueba y otro vacío: una
   const mezcla = '# Subtest: uno\nok 1 - uno\n  ---\n  duration_ms: 0.4\n  ...\n# Subtest: vacio.test.js\nok 2 - vacio.test.js\n  ---\n  duration_ms: 40.1\n  ...\n1..2\n# tests 2\n';
   assert.strictEqual(cuantasPruebas(mezcla, 'node --test'), 1);
-  // una prueba que se llama como un archivo pero no lo es cuenta: un nombre que node no busca solo ni nombra el comando,
-  // o un archivo sin su `# Subtest:` justo antes
-  assert.strictEqual(cuantasPruebas('# Subtest: lee config.js\nok 1 - lee config.js\n# tests 1\n# pass 1\n', 'node --test'), 1);
-  assert.strictEqual(cuantasPruebas('# Subtest: lib/a.js\nok 1 - lib/a.js\n# tests 1\n# pass 1\n', 'node --test'), 1, 'una prueba que se llama lib/a.js');
+  // un archivo sin pruebas, con la ruta que sea: con un espacio, absoluta (node 18 y 20), de un comodín o de `npm test`
+  for (const ruta of ['mi carpeta/vacio.test.js', '/r/app/chequeo.js', 'tests/b.js', 'lib/a.mjs']) {
+    assert.strictEqual(cuantasPruebas(`# Subtest: ${ruta}\nok 1 - ${ruta}\n# tests 1\n# pass 1\n`, 'npm test'), 0, ruta);
+  }
+  // una prueba que no termina como un archivo cuenta, y un archivo sin su `# Subtest:` justo antes también
+  assert.strictEqual(cuantasPruebas('# Subtest: lee la configuración\nok 1 - lee la configuración\n# tests 1\n# pass 1\n', 'node --test'), 1);
   assert.strictEqual(cuantasPruebas('# Subtest: otra\nok 1 - vacio.test.js\n# tests 1\n# pass 1\n', 'node --test'), 1, 'sin su # Subtest:');
-  // un archivo vacío con un espacio en la ruta, o nombrado por el comando aunque node no lo buscara solo
-  assert.strictEqual(cuantasPruebas('# Subtest: mi carpeta/vacio.test.js\nok 1 - mi carpeta/vacio.test.js\n# tests 1\n# pass 1\n', 'node --test'), 0, 'con espacio');
-  assert.strictEqual(cuantasPruebas('# Subtest: chequeo.js\nok 1 - chequeo.js\n# tests 1\n# pass 1\n', 'node --test chequeo.js'), 0, 'nombrado');
+  // límite conocido: una prueba de primer nivel cuyo título termina como un archivo se toma por archivo; frena de más,
+  // nunca deja pasar un cero
+  assert.strictEqual(cuantasPruebas('# Subtest: carga a.test.js\nok 1 - carga a.test.js\n# tests 1\n# pass 1\n', 'node --test'), 0);
   // node 18 y 20: las filtradas salen salteadas; no corrió ninguna
   assert.strictEqual(cuantasPruebas('# Subtest: uno\nok 1 - uno # SKIP test name does not match pattern\n# Subtest: dos\nok 2 - dos # SKIP test name does not match pattern\n1..2\n# tests 2\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 2\n# todo 0\n', 'node --test --test-name-pattern=x'), 0);
 });

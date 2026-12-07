@@ -27,18 +27,16 @@ const DE_UNA_PRUEBA = /^\s*(?:[✓✔✗✖×√]|\d+\)|(?:not )?ok\b)/;
 /** ¿Alguna línea de la salida, que no sea el título de una prueba, dice la frase? */
 const frase = (re, texto) => texto.split('\n').some((l) => re.test(l) && !DE_UNA_PRUEBA.test(l));
 
-// los archivos que `node --test` busca solo: `*.test.*`, `*-test.*`, `*_test.*`, `test-*`, `test.*` y lo de `test/`
-const ARCHIVO_DE_PRUEBA_DE_NODE = /(?:^|\/)(?:test\/.+|[^/]*[.\-_]test\.[^/]+|test-[^/]+|test\.[^/]+)$/i;
-
 /**
  * Los archivos que `node --test` cuenta como una prueba porque no corrió ninguna de las suyas (un archivo vacío, o con
  * todas filtradas por `--test-name-pattern`): en tap, `ok N - <archivo>` justo después de su `# Subtest: <archivo>`, sin
- * pruebas adentro; en spec, `✔ <archivo> (…)` en la primera columna. Es un archivo si se llama como los que node busca
- * solo o si el comando lo nombra: una prueba que se llama `lib/a.js` no lo es.
+ * pruebas adentro; en spec, `✔ <archivo> (…)` en la primera columna. Es un archivo todo lo que termina en `.js`, `.ts` y
+ * parecidos, con la ruta que sea (relativa, absoluta en node 18 y 20, de un comodín o de `npm test`). Límite conocido:
+ * una prueba de primer nivel cuyo título termina así (`test('carga a.test.js')`) se toma por archivo; frena de más,
+ * nunca deja pasar un cero.
  */
-function archivosSinPruebasDeNode(texto, comando) {
-  const nombrados = new Set(String(comando || '').split(/\s+/).filter(Boolean).map((w) => w.replace(/^\.\//, '')));
-  const esArchivo = (n) => /\.(?:c|m)?[jt]sx?$/i.test(n) && (ARCHIVO_DE_PRUEBA_DE_NODE.test(n) || nombrados.has(n.replace(/^\.\//, '')));
+function archivosSinPruebasDeNode(texto) {
+  const esArchivo = (n) => /\.(?:c|m)?[jt]sx?$/i.test(n);
   const lineas = texto.split('\n');
   let n = 0;
   for (let i = 0; i < lineas.length; i++) {
@@ -59,7 +57,7 @@ function resumenes(texto, { esGo = false, comando = '' } = {}) {
   if (node.length) {
     const corrieron = todos(/^(?:#|ℹ) (?:pass|fail|cancelled) (\d+)\s*$/gm, texto);
     const total = corrieron.length ? suma(corrieron) : suma(node);
-    out.push({ corredor: 'node', n: Math.max(0, total - archivosSinPruebasDeNode(texto, comando)), porPartes: node.length > 1 });
+    out.push({ corredor: 'node', n: Math.max(0, total - archivosSinPruebasDeNode(texto)), porPartes: node.length > 1 });
   }
   // vitest
   const vitest = todos(/^\s*Tests\s+[^\n]*\((\d+)\)\s*$/gm, texto);
