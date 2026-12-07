@@ -10,6 +10,8 @@
  * T5 TableroVista_ArmaFilasTeTocaYTablas              T6 Tables_Movida_MismoResultado
  * T10 TableroVista_PronosticoUnaVez                   T11 Office_SinCompartido_ComoHoy
  * T14 Office_Compartido_EscritoLineaYAvisoAparte
+ * TT1 TeToca_LasFilasEnFirma_SeSuman                TT2 Temas_ElSitioUsaLosQueMandanLasOficinas
+ * TT3 Temas_LaOficinaLocal_ClasificaYMandaLosDelTablero
  *
  * stable-data: las horas salen de NOW y de una zona fija; T5 corre además con el proceso en otra zona.
  */
@@ -82,7 +84,7 @@ test('T5 TableroVista_ArmaFilasTeTocaYTablas — @story-8.342 @ac-5', () => {
   assert.deepStrictEqual(v.anteriores.map((c) => c.titulo), ['Hecho antes']);
   const sinRed = col(v, 'sinEmpezar').find((c) => c.titulo === 'Sin red');
   assert.strictEqual(sinRed && sinRed.numero, 'pendiente-1', 'lo cargado sin red, con su número provisorio');
-  assert.deepStrictEqual(v.teToca, ['Firmar el plan de X']);
+  assert.deepStrictEqual(v.teToca, ['Firmar el plan de X', 'Firmar: T-2 · Firma B'], 'la fila en firma también');
   // las tablas: la hora es la del tablero; una fila sin tema es su propia fila; con tema, por tema
   assert.strictEqual(v.tablas.hoy.escrito, 'Tablero escrito a las 10:00');
   assert.strictEqual(v.tablas.pendientes.escrito, 'Tablero escrito a las 10:00');
@@ -511,4 +513,75 @@ test('T587b Oficinas_TablasEnUnaLinea_NoSeSalenDeLaPantalla — @T-587', () => {
   assert.match(html, /\.tablas tr\[data-abierta="1"\] td,\.tablas \.temaTrabajos td\{white-space:normal;overflow:visible\}/);
   assert.doesNotMatch(html, /\.tablas table\{min-width:520px/, 'sin el ancho mínimo que la sacaba de la pantalla');
   assert.doesNotMatch(html, /\.tablas td:first-child\{white-space:nowrap\}/, 'sin el tema que no se cortaba');
+});
+
+// ── «Te toca» sale de las filas en firma, y el tablero agrupa por los temas guardados ─────────────────────────────────
+// Una fila del tablero en «firma» espera al dueño: aparece en «Te toca» con su número y su título, en el sitio y en la
+// oficina local, sin que la coordinadora la copie a mano en meta.teToca. Una línea de meta.teToca que ya la nombra por su
+// número no se repite. Las filas del tablero se agrupan por el tema que eligió el modelo, que la oficina guarda y manda
+// con su foto (sólo por número, historia o pedido): el sitio, sin modelo, lo usa. El `tema` de la fila gana.
+// 🔴 Falla con: «Te toca» sólo de meta.teToca, una firma repetida o tapada por otro número que la contiene, las filas
+// del tablero sin clasificar o sin los temas guardados, o un título del tablero que viaja como clave.
+
+const FIRMAS = [
+  { id: 'T-2', titulo: 'Firma B', estado: 'firma', alta: '2026-10-17' },
+  { id: 'T-3', titulo: 'Firma C', estado: 'firma', alta: '2026-10-17' },
+  { id: 'T-31', titulo: 'Firma nombrada', estado: 'firma', alta: '2026-10-17' },
+  { id: 'T-4', titulo: 'En curso', estado: 'curso', alta: '2026-10-17' },
+];
+
+test('TT1 TeToca_LasFilasEnFirma_SeSuman', () => {
+  const T = TB();
+  const board = T.buildBoard({ pendientes: FIRMAS, meta: { teToca: ['Firmar el plan de X', 'T-31: firmar ya'] } }, { now: NOW, writtenAt: NOW - HOUR, tz: Z });
+  assert.deepStrictEqual(board.teToca, ['Firmar el plan de X', 'T-31: firmar ya', 'Firmar: T-2 · Firma B', 'Firmar: T-3 · Firma C']);
+  const sola = ['Firmar: T-2 · Firma B', 'Firmar: T-3 · Firma C', 'Firmar: T-31 · Firma nombrada'];
+  assert.deepStrictEqual(T.buildBoard({ pendientes: FIRMAS }, { now: NOW, writtenAt: NOW - HOUR, tz: Z }).teToca, sola, 'sin meta.teToca');
+  // el sitio: «Te toca» y su cuenta en la línea del tablero salen de la misma lista
+  const v = LV().vistaDelTablero({ estado: 'cargado', raw: { pendientes: FIRMAS }, hora: NOW - HOUR, zona: Z }, [], { nowMs: NOW });
+  assert.deepStrictEqual(v.teToca, sola);
+  // una fila en firma que reclama una oficina sigue siendo del dueño
+  assert.deepStrictEqual(LV().vistaDelTablero({ estado: 'cargado', raw: { pendientes: FIRMAS }, hora: NOW - HOUR, zona: Z }, [fotoCon('T-2', 'Firma B')], { nowMs: NOW }).teToca, sola);
+  // la oficina local, con el tablero en el sitio y sin él
+  const rows = [...BOARD_ROWS, { id: 'T-9', titulo: 'Espera la firma', estado: 'firma', alta: '2026-10-17' }];
+  assert.ok(sharedOffice({ rows }).tableroVista.teToca.includes('Firmar: T-9 · Espera la firma'));
+  assert.ok(sharedOffice({ rows, compartido: null }).meta.teToca.includes('Firmar: T-9 · Espera la firma'));
+});
+
+test('TT2 Temas_ElSitioUsaLosQueMandanLasOficinas', () => {
+  const raw = { pendientes: [
+    { id: 'T-1', titulo: 'Uno', estado: 'sin-empezar', alta: '2026-10-17' },
+    { id: 'T-2', titulo: 'Dos', estado: 'sin-empezar', historia: '8.342', alta: '2026-10-17' },
+    { id: 'T-3', titulo: 'Tres', estado: 'sin-empezar', tema: 'Manual', alta: '2026-10-17' },
+    { id: 'T-4', titulo: 'Cuatro', estado: 'sin-empezar', alta: '2026-10-17' },
+  ] };
+  const foto = { ...fotoCon('T-99'), temasTablero: { 'tarea:t-1': 'Frenos', 'historia:8.342': 'Frenos', 'tarea:t-3': 'Otro' } };
+  const limpia = LV().limpiarFoto(foto);
+  assert.ok(limpia.ok);
+  assert.deepStrictEqual(limpia.foto.temasTablero, foto.temasTablero, 'los temas viajan con la foto');
+  const v = LV().vistaDelTablero({ estado: 'cargado', raw, hora: NOW - HOUR, zona: Z }, [limpia.foto], { nowMs: NOW });
+  const filas = v.tablas.pendientes.filas;
+  assert.strictEqual((filas.find((f) => f.grupo === 'Frenos') || { trabajos: [] }).trabajos.length, 2, filas.map((f) => f.grupo).join(' | '));
+  assert.ok(filas.some((f) => f.grupo === 'Manual'), 'el tema de la fila gana sobre el de la foto');
+  assert.deepStrictEqual(filas.filter((f) => f.grupo === 'Sin tema').map((f) => f.que), ['Cuatro'], 'sin tema, sólo la que nadie clasificó');
+});
+
+test('TT3 Temas_LaOficinaLocal_ClasificaYMandaLosDelTablero', async () => {
+  const m = toyMachine();
+  const writtenAt = NOW - 600000;
+  const TOPICS = require(path.join(path.dirname(X.OFFICE), 'office', 'topics.js'));
+  TOPICS.saveTopics(m.state, { 'tarea:t-2': 'Frenos', 'tarea:t-3': 'Frenos' }, NOW);
+  const board = OFFICE.buildBoard({ pendientes: [
+    { id: 'T-2', titulo: 'Suelta', estado: 'sin-empezar', alta: '2026-10-17' },
+    { id: 'T-3', titulo: 'Otra suelta', estado: 'espera', alta: '2026-10-17' },
+    { id: 'T-4', titulo: 'Nueva sin tema', estado: 'sin-empezar', alta: '2026-10-17' },
+  ] }, { now: NOW, writtenAt });
+  const data = await collect({ envelopes: X.createEnvelopes(), stateDir: m.state, sessionsDir: m.sessions, home: m.root, now: atIso(NOW), siteUrl: async () => ({ code: 3, out: '' }), quietMinutes: async () => ({ code: 3, out: '' }), boardRead: () => ({ board, writtenAt, compartido: true, copiaHora: null }) });
+  const filas = data.tableroVista.tablas.pendientes.filas;
+  assert.strictEqual((filas.find((f) => f.grupo === 'Frenos') || { trabajos: [] }).trabajos.length, 2, filas.map((f) => f.grupo).join(' | '));
+  // la fila nueva del tablero queda para clasificar
+  assert.ok(TOPICS.readPending(m.state).some((w) => w.clave === 'tarea:t-4'), JSON.stringify(TOPICS.readPending(m.state)));
+  // viajan los temas de las filas del tablero, por número, y nunca un título
+  const sent = F.pick(data, m.root);
+  assert.deepStrictEqual(sent.temasTablero, { 'tarea:t-2': 'Frenos', 'tarea:t-3': 'Frenos' });
+  assert.ok(!JSON.stringify(sent).includes('Suelta'), 'ninguna fila del tablero en lo que viaja');
 });

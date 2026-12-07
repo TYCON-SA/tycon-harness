@@ -285,10 +285,15 @@ function buildBoard(raw, { now = Date.now(), writtenAt = null, tz = null } = {})
   // no va a `avisos`: ésos dicen que la oficina no pudo leer algo, y con eso la coordinadora no da por mirado lo del dueño
   const tocaAviso = vencidas === 1 ? 'el tablero: 1 línea de «Te toca» venció (más de 24 h sin confirmar) y no se muestra: la coordinadora la confirma o la saca con board.js due'
     : vencidas ? `el tablero: ${vencidas} líneas de «Te toca» vencieron (más de 24 h sin confirmar) y no se muestran: la coordinadora las confirma o las saca con board.js due` : null;
+  // una fila en «firma» espera al dueño: va a «Te toca» con su número y su título sin que nadie la copie en meta.teToca,
+  // salvo que una línea vigente ya la nombre por su número (T-3 no es T-31)
+  const vigentes = toca.vigentes.map(text).filter(Boolean);
+  const nombrada = (id) => { const re = new RegExp(`(^|[^\\w-])${id.replace(/-/g, '\\-')}(?![\\w-])`); return vigentes.some((l) => re.test(l)); };
+  const firmas = filas.filter((f) => f.estado === 'firma' && !(f.numero && nombrada(f.numero))).map((f) => `Firmar: ${f.numero ? `${f.numero} · ` : ''}${f.titulo}`);
   // `meta.resumen` no se muestra: la línea de arriba del kanban se arma sola de las tarjetas
   return Object.defineProperties({
     actualizado: boardHour(meta.actualizado) || text(meta.actualizado),
-    teToca: toca.vigentes.map(text).filter(Boolean),
+    teToca: [...vigentes, ...firmas],
     tocaAviso,
     filas,
     avisos,
@@ -336,9 +341,9 @@ const NO_BOARD = {
  * oficina local) usa las que ya armó su kanban; `id` puede ser `anteriores`. `cola`: lo cargado sin red,
  * `[{ pendiente, fila }]`, con su número provisorio. `hora`: la del tablero; `copia`: la hora de la copia que se dibuja sin
  * red. `estado`: `sin_tablero` o `tablero_perdido` dibujan la vista vacía con su línea. `zonaUtc`: un tablero sin zona
- * guardada, en UTC y dicho.
+ * guardada, en UTC y dicho. `temas`, `sinModelo` y `prs`: los de `buildTables`, para agrupar las filas por tema.
  */
-function boardView({ tarjetas = null, filas = null, estado = null, quietas = 0, teToca = [], tocaAviso = [], hora = null, copia = null, cola = [], pronostico = null, nowMs = Date.now(), tz = null, zonaUtc = false } = {}) {
+function boardView({ tarjetas = null, filas = null, estado = null, quietas = 0, teToca = [], tocaAviso = [], hora = null, copia = null, cola = [], pronostico = null, nowMs = Date.now(), tz = null, zonaUtc = false, temas = {}, sinModelo = false, prs = [] } = {}) {
   const zone = zonaUtc ? 'UTC' : tz;
   const c = clockOf(zone);
   const columnas = KANBAN_COLUMNS.map(([id, nombre]) => ({ id, nombre, tarjetas: [] }));
@@ -369,7 +374,8 @@ function boardView({ tarjetas = null, filas = null, estado = null, quietas = 0, 
     }
   }
   const escrito = Number.isFinite(hora) && !sinTablero ? `Tablero escrito a las ${c.hhmm(hora)}${zonaUtc ? ' (hora UTC)' : ''}` : '';
-  const tablas = buildTables({ kanban: { columnas, anteriores, medioCamino: [] }, nowMs, porFila: true, tz: zone });
+  // los temas guardados (los que eligió el modelo, por la clave de cada trabajo): sin ellos, cada fila sin `tema` va sola
+  const tablas = buildTables({ kanban: { columnas, anteriores, medioCamino: [] }, nowMs, porFila: true, tz: zone, temas, sinModelo, prs });
   // la de Hechos conserva su texto: dice qué junta, no cuándo se armó
   tablas.hoy.escrito = escrito;
   tablas.pendientes.escrito = escrito;
