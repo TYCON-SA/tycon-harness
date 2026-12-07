@@ -206,6 +206,12 @@
       ]
     },
     {
+      "why": "la regla salida-cortada del freno de pruebas (T-551): lo carga test-scope-guard-pre.sh y decide si una corrida de pruebas por tail o head frena o queda en sombra",
+      "paths": [
+        "scripts/lib/test-output-cut.js"
+      ]
+    },
+    {
       "why": "lo que el cierre de «Armar el plan» comprueba de las suposiciones del plan: lo carga marker.js",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/plan-assumptions.js"

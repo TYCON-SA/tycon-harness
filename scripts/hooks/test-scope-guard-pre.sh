@@ -11,6 +11,9 @@
 #   - `vitest run` / `npx vitest run` / `vitest` SIN archivo/patrón
 #   - `dotnet test` SIN --filter NI un .csproj/.dll/dir de proyecto específico
 #
+#   - Regla `salida-cortada` (scripts/lib/test-output-cut.js): una corrida de pruebas con la salida por `| tail`/`| head`,
+#     salvo que el perfil del equipo la ponga en sombra (anota y deja pasar). Apagado: TYCON_TEST_OUTPUT_CUT=0.
+#
 # Deja pasar:
 #   - `npm test -- ListadoToolbar` (patrón posicional = scoped)
 #   - `vitest run src/foo.test.ts`
@@ -235,7 +238,7 @@ Regla (test-execution-discipline.md):
       dotnet test --filter "FullyQualifiedName~<Clase>"
       dotnet test tests/<Proyecto>/<Proyecto>.csproj
   - Suite completa → en el portón de /tycon-merge-to-main o cuando el dev la pide (el paso «Correr las pruebas» del
-    pipeline la corre por test-gate.sh). Nunca en paralelo con subagentes. Fuera de eso, correrla igual
+    pipeline la corre por test-gate.sh). Mejor no en paralelo con subagentes. Fuera de eso, correrla igual
     lo decide la persona, no el agente: no le dictes cómo. Si pregunta cómo seguir, señalale la guía
     (guides/test-execution-discipline.md).
 
@@ -256,6 +259,25 @@ if [[ "$HAS_NODE" == "1" && "$CMD" =~ (test|jest) && "${TYCON_PASS_OPEN_TESTS:-}
     _PASE_RC=0
     printf '%s' "$INPUT" | "$HNODE" "$_PASE" || _PASE_RC=$?
     if [[ "$_PASE_RC" == "2" ]]; then exit 2; fi
+  fi
+fi
+
+# Regla «salida-cortada» (scripts/lib/test-output-cut.js): una corrida de pruebas con su salida por `tail`/`head`. Sólo
+# se arranca Node si el texto nombra pruebas (`test`, `jest`, `npm t`) y además pasa algo por un tubo a `tail`, `head` o
+# `Select-Object`, sin mirar mayúsculas; la regla pregunta al modo sombra del perfil antes de frenar.
+_NOMBRA_CORTE='(test|jest|(p?npm|yarn)[[:space:]]+t(st)?([[:space:]]|$))'
+_TUBO_CORTE='\|[^|]*(tail|head|select)'
+shopt -s nocasematch
+_MIRA_CORTE=0
+if [[ "$HAS_NODE" == "1" && "${TYCON_TEST_OUTPUT_CUT:-}" != "0" && "$CMD" =~ $_NOMBRA_CORTE && "$CMD" =~ $_TUBO_CORTE ]]; then _MIRA_CORTE=1; fi
+shopt -u nocasematch
+if [[ "$_MIRA_CORTE" == "1" ]]; then
+  _CORTE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/test-output-cut.js"
+  if [[ -f "$_CORTE" ]]; then
+    # con `||`: la trampa de ERR de arriba convertiría la salida 2 en un «deja pasar»
+    _CORTE_RC=0
+    printf '%s' "$INPUT" | "$HNODE" "$_CORTE" || _CORTE_RC=$?
+    if [[ "$_CORTE_RC" == "2" ]]; then exit 2; fi
   fi
 fi
 

@@ -81,14 +81,21 @@ It gets worse when, **at the same time**, the agent has **8–11 subagents (advi
    *A large run waits its turn*: on a machine with a coordinator, from 100 suites to run upward, narrowed or not, they go one
    at a time. If another run has the turn, the gate exits 75 without running anything and says who has it.
 
-3. **Never full-suite + subagent fan-out at the same time.** If advisors/subagents are running,
-   **wait** for them to finish before launching the full suite (and vice versa). Sequence, do not overlap.
+3. **Full suite and subagent fan-out, better one after the other** (recommendation). If reviewers or subagents are
+   running, it is better to wait for them to finish before launching the full suite (and vice versa). It has no brake
+   of its own: a full suite outside the gate is rare, and between sessions the heavy turn already orders the machine.
 
 4. **Cap on parallel subagents.** Do not spawn 8–11 agents at once. Batch in groups of **≤4–5**
    or sequence. (The runtime already caps concurrency, but a large fan-out still adds I/O load.)
 
 5. **Gate on the real exit code, NOT on piped output.** `npm test | tail` returns the exit of
-   `tail` (0), masking the red. Capture `$?` from the command itself or read the real summary.
+   `tail` (0), masking the red. Capture `$?` from the command itself or read the real summary. Tests with their output
+   piped to `| tail` or `| head` are watched by the test brake (rule `salida-cortada`, `scripts/lib/test-output-cut.js`;
+   test: `test-output-cut.test.js`). It is **in shadow mode if the team profile declares it** (`shadow.rules`): it
+   records what it would have blocked without blocking, with its end date and who decides. Without that entry, it
+   blocks. With `set -o pipefail` or `PIPESTATUS` the exit code is kept, and it passes. Turn it off with
+   `TYCON_TEST_OUTPUT_CUT=0`. To decide, `node scripts/lib/test-output-cut.js green-report` counts how many times the
+   session called the tests green after cutting their output, and in how many of those what it saw showed failures.
 
 6. **Flakes that pass in isolation = do not re-confirm** by running the suite again. Run the file
    alone; if it passes in isolation, it is a load flake, it is documented, the whole set is not re-run.
@@ -213,9 +220,8 @@ test: {
 - Next lever if more is needed: `environmentMatchGlobs` to run stores/services/utils
   in `node` (without jsdom), and fake timers in the slow files that wait for real timers.
 
-**Observability gotcha** (recommendation): a long run piped to `tail`/`head` leaves you blind until the end. Better
-to send it to a file (`> /tmp/run.log 2>&1`) and read the log. A red hidden by the pipe is already covered by the
-exit-code rule.
+**Observability gotcha**: a long run piped to `tail`/`head` leaves you blind until the end. Better to send it to a
+file (`> /tmp/run.log 2>&1`) and read the log. The `salida-cortada` rule of the test brake watches it (rule 5).
 
 ### .NET (`dotnet test`)
 
