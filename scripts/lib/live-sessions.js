@@ -288,10 +288,11 @@ const mismaCarpeta = (a, b, plataforma = process.platform) => {
 };
 
 /**
- * Las sesiones que soltaron el puesto `raiz` (work-slots.js release, en `<estado>/coordination/slot-log.jsonl`) y no lo
- * volvieron a tomar. Su transcripción sigue anotando la carpeta donde arrancaron, pero ya trabajan en otro puesto: no
- * están en éste, y contarlas frenaría los commits de quien lo recibió. Si una vuelve a tocar git acá, la frena la
- * sesión nueva, que sí está. Sin registro, ninguna; ilegible, ninguna y se dice.
+ * Las sesiones que soltaron el puesto `raiz` (work-slots.js release, en `<estado>/coordination/slot-log.jsonl`), no lo
+ * volvieron a tomar y DESPUÉS tomaron otro puesto. Su transcripción sigue anotando la carpeta donde arrancaron, pero
+ * trabajan en el otro puesto: no están en éste, y contarlas frenaría los commits de quien lo recibió. La que soltó y no
+ * tomó otro puede seguir en su carpeta (sobre main, o con una rama creada a mano): ésa sigue contando. Si una que se fue
+ * vuelve a tocar git acá, la frena la sesión nueva, que sí está. Sin registro, ninguna; ilegible, ninguna y se dice.
  */
 function soltaronElPuesto(raiz, home, problems, plataforma = process.platform) {
   let texto;
@@ -305,15 +306,16 @@ function soltaronElPuesto(raiz, home, problems, plataforma = process.platform) {
     if (!reales.has(slot)) reales.set(slot, mismaCarpeta(real(slot), aca, plataforma) || mismaCarpeta(slot, aca, plataforma));
     return reales.get(slot);
   };
-  // lo último que hizo cada sesión con este puesto, en el orden del registro
+  // lo último que hizo cada sesión con este puesto, en el orden del registro, y si después de soltarlo tomó otro
   const ultima = new Map();
   for (const l of texto.split('\n')) {
     let r;
     try { r = l.trim() ? JSON.parse(l) : null; } catch { r = null; }
     if (!r || typeof r.session !== 'string' || !r.session || typeof r.slot !== 'string' || !['take', 'release'].includes(r.action)) continue;
-    if (esAca(r.slot)) ultima.set(r.session, r.action);
+    if (esAca(r.slot)) ultima.set(r.session, { action: r.action, otro: false });
+    else if (r.action === 'take' && ultima.has(r.session) && ultima.get(r.session).action === 'release') ultima.get(r.session).otro = true;
   }
-  return new Set([...ultima].filter(([, a]) => a === 'release').map(([s]) => s));
+  return new Set([...ultima].filter(([, u]) => u.action === 'release' && u.otro).map(([s]) => s));
 }
 
 function others({ root, selfSessionId = '', selfTranscript = '', now = Date.now(), home = os.homedir(), extras = [], scope = 'checkout', sources = {}, env = process.env, plataforma = process.platform } = {}) {

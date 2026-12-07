@@ -200,7 +200,8 @@ const SLOT_LOG_KEEP = 2000;
 function noteSlot(opts, action, slot, branch) {
   const owner = opts.owner && typeof opts.owner === 'object' ? opts.owner : {};
   const env = opts.env || process.env;
-  const session = owner.name ? null : (owner.session || env.CLAUDE_CODE_SESSION_ID || null);
+  // la sesión con la misma lectura que usa `take` para reconocerse (Claude Code, el arnés o Codex)
+  const session = owner.name ? null : (owner.session || require(path.join(__dirname, '..', 'lib', 'live-sessions.js')).selfFromEnv(env) || null);
   const entry = { at: opts.now == null ? Date.now() : Number(opts.now), action, slot, branch: branch || null, session, name: owner.name || null };
   const file = slotLogFile(opts.home);
   try {
