@@ -30,7 +30,7 @@ const path = require('path');
 const SCRIPTS = path.join(__dirname, '..');
 const { computeRiskClass, computeDeepReviewGate, computeModelHint, computeGitignoreNeeds } = require(path.join(SCRIPTS, 'pipeline.js'));
 const checks = require(path.join(SCRIPTS, 'lib', 'story-checks.js'));
-const { fakeHomeEnv, ponerCarpetaPersonal, conCarpetaPersonal } = require(path.join(__dirname, 'lib', 'fake-home.js'));
+const { fakeHomeEnv, ponerCarpetaPersonal } = require(path.join(__dirname, 'lib', 'fake-home.js'));
 
 // ── los ayudantes que comparte con unit.test.js (copiados de ahí: allá no se exportan) ──────────────────────
 const { execFileSync } = require('child_process');
@@ -83,7 +83,6 @@ function resultadoMedido(dir, n) {
 
 const atdd = require(path.join(SCRIPTS, 'lib', 'atdd-order.js'));
 const preedit = require(path.join(SCRIPTS, 'lib', 'atdd-preedit.js'));
-const ronda = require(path.join(SCRIPTS, 'lib', 'advisor-round.js'));
 const L = (o) => JSON.stringify(o);
 
 // ─────────────────────────────────────────────────────────────────────────────
