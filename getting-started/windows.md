@@ -117,7 +117,7 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
    del arnés). Sin administrador va el binario oficial de esa versión, bajado de GitHub.
    A1. $env:PROCESSOR_ARCHITECTURE
        Esperado: AMD64. Si dice ARM64, en A2 cambiá amd64 por arm64, y el número esperado es
-       eb93c6d7d5a4020ddcf1ff956909f3e90694f6447519433316b10f964f8f37b5.
+       01e4f5dab2f941cf810d1373e7c6998c014499bee9c2d5783e34da94c70ac7f2.
    A2. $z = "$env:TEMP\engram_3.7.2.zip"; Invoke-WebRequest https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/engram_3.7.2_windows_amd64.zip -OutFile $z; (Get-FileHash $z -Algorithm SHA256).Hash.ToLower()
        Esperado: 515a716ce966202058d4b9f310626fde72583cfc64ccefbf0dcc81456260089c (el de checksums.txt de esa versión).
    A3. New-Item -ItemType Directory -Force "$env:USERPROFILE\bin" | Out-Null; Expand-Archive "$env:TEMP\engram_3.7.2.zip" -DestinationPath "$env:USERPROFILE\bin" -Force; & "$env:USERPROFILE\bin\engram.exe" version
