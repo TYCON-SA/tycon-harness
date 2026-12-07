@@ -249,7 +249,7 @@ files_to_modify:
 **Tracking cruzado por `tycon-deferral-tracker`**:
 
 Cualquier AC/task/test en `acs_pending` / `tasks_pending` / `tests_pending` debe estar documentado en **al menos uno** de:
-1. `tasks/todo.md` del repo (línea con `[DEF-{N.M}-{nombre}]`).
+1. Los pendientes del equipo: una deuda abierta con clave `DEF-{N.M}-{nombre}` (`node ~/.tycon/harness/scripts/tools/pending.js create --kind deuda --key DEF-<N.M>-<nombre> --title "…" --story <N.M>`). `tasks/todo.md` quedó congelado: vale sólo por lo anotado antes.
 2. Engram observation `type=decision` con keyword `Story {N.M}` y type del bloqueo.
 
 Si NO está en ninguno → **DEFTR-C1 CRITICAL** del advisor `tycon-deferral-tracker` (Sprint 1+: bloquea commit prep).

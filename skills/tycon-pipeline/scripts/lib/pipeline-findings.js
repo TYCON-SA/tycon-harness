@@ -237,8 +237,9 @@ function computeDodCheckerNeeded(args, deps = {}) {
 
 /**
  * ¿Quedan deudas abiertas de la story? En «Cerrar la historia» evita relanzar dos revisores con modelo para
- * contestar lo que es un grep: tags `[story-<id>-…]` vivos en `tasks/todo.md` (no tachados ni marcados
- * `[x]`) o tandas del bloque `pipelines:` con `status != done`. `open` en true = hay deuda.
+ * contestar lo que es un grep: deudas abiertas de la historia en la puerta de los pendientes (T-596), tags
+ * `[story-<id>-…]` vivos en el `tasks/todo.md` congelado (no tachados ni marcados `[x]`) o tandas del bloque
+ * `pipelines:` con `status != done`. `open` en true = hay deuda.
  */
 // Lee la story SIN tragar el error: `readText` devuelve '' ante cualquier falla, y una story ilegible (una carpeta, un
 // permiso) leída como vacía es «sin tandas» → «sin deuda».
@@ -272,8 +273,18 @@ function computeDeferralsOpen(args) {
       .filter((l) => { const sinTachado = l.replace(/~~[\s\S]*?~~/g, ''); return formas.some((re) => re.test(sinTachado)); })
       .map((l) => l.trim().slice(0, 200));
   }
-  const open = tags.length > 0 || tandas.length > 0;
-  return { story_id: storyId, open, tags, tandas, todo: exists(todoPath) ? todoPath : null };
+  // las deudas se anotan por la puerta de los pendientes (T-596): una abierta de la historia es deuda. Una lectura que
+  // no se pudo hacer no es «sin deuda»
+  let deudas = [];
+  let PD;
+  try { PD = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'pending', 'pending.js')); } catch (e) {
+    return { error: `no pude cargar la puerta de los pendientes (${e.code || e.message}): no se puede afirmar que no haya deuda` };
+  }
+  const r = PD.listSync({ kind: 'deuda' }, args.pendingOpts || {});
+  if (!r.ok) return { error: `no pude leer las deudas por la puerta de los pendientes (${r.reason}: ${r.detail}): no se puede afirmar que no haya deuda` };
+  deudas = PD.deLaHistoria(r.value, storyId).map((d) => ({ id: d.id, key: d.key, title: d.title }));
+  const open = tags.length > 0 || tandas.length > 0 || deudas.length > 0;
+  return { story_id: storyId, open, tags, tandas, deudas, todo: exists(todoPath) ? todoPath : null };
 }
 
 function writeFollowups(args) {

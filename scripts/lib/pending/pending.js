@@ -84,6 +84,17 @@ function where(opts = {}) {
   return { connector: elegida, place };
 }
 
+/** Lo que contestó un conector, contra el contrato: la respuesta tal cual, `no_medido` si se salió de la forma. */
+function revisada(op, r, w) {
+  if (!r || (r.ok !== true && r.ok !== false)) return no('no_medido', `el conector ${w.connector} contestó sin la forma del contrato`);
+  if (r.ok) {
+    const vp = valueProblem(op, r.value);
+    if (vp) return no('no_medido', `el conector ${w.connector} contestó fuera del contrato: ${vp}`);
+  }
+  return { ...r, connector: w.connector, ...(w.aviso ? { aviso: w.aviso } : {}) };
+}
+const falla = (w, e) => no('no_medido', `el conector ${w.connector} falló (${String((e && e.message) || e).split('\n')[0]})`);
+
 /**
  * La puerta: valida, elige el conector y le pasa el pedido. `opts`: los de la capa de plataforma (`env`, `home`, …) y,
  * para el sitio, `stateDir`; `connector` fuerza uno (las pruebas).
@@ -99,14 +110,48 @@ async function run(op, args = {}, opts = {}) {
       ? await require('./site-connector.js').run(op, args, opts)
       : await require('../platform/platform.js').run(op, { ...args, place: w.place }, opts);
   } catch (e) {
-    return no('no_medido', `el conector ${w.connector} falló (${String((e && e.message) || e).split('\n')[0]})`);
+    return falla(w, e);
   }
-  if (!r || (r.ok !== true && r.ok !== false)) return no('no_medido', `el conector ${w.connector} contestó sin la forma del contrato`);
-  if (r.ok) {
-    const vp = valueProblem(op, r.value);
-    if (vp) return no('no_medido', `el conector ${w.connector} contestó fuera del contrato: ${vp}`);
+  return revisada(op, r, w);
+}
+
+/**
+ * `pending.list` sin esperar, para los lectores que no son asíncronos (los controles del pipeline). El tablero se lee
+ * acá mismo; otra plataforma, por el comando `scripts/tools/pending.js list --json` en un proceso aparte, que espera a
+ * su conector. Misma respuesta y mismos motivos que `run`.
+ */
+function listSync(args = {}, opts = {}) {
+  const p = argsProblem('pending.list', args);
+  if (p) return no('rechazado', p);
+  const w = where(opts);
+  if (w.problem) return no('sin_plataforma', `no sé dónde viven los pendientes: ${w.problem}. No leí nada`);
+  let r;
+  try {
+    if (w.connector === 'site') r = require('./site-connector.js').run('pending.list', args, opts);
+    else {
+      const cli = path.join(__dirname, '..', '..', 'tools', 'pending.js');
+      const sal = require('child_process').spawnSync(process.execPath, [cli, 'list', '--json', ...(args.kind ? ['--kind', args.kind] : [])],
+        { env: opts.env || process.env, encoding: 'utf8', windowsHide: true, timeout: 120000 });
+      if (sal.error) throw sal.error;
+      try { r = JSON.parse(sal.stdout); } catch (_) { return no('no_medido', `el comando de los pendientes no contestó JSON (salió ${sal.status})`); }
+      // el comando ya pasó por la puerta: su conector es el de su respuesta
+      return r && typeof r === 'object' ? r : no('no_medido', 'el comando de los pendientes no contestó un objeto');
+    }
+  } catch (e) {
+    return falla(w, e);
   }
-  return { ...r, connector: w.connector, ...(w.aviso ? { aviso: w.aviso } : {}) };
+  return revisada('pending.list', r, w);
+}
+
+/**
+ * Los pendientes de una lista que son de la historia `storyId`: por su campo `story` (el tablero lo da), o porque la
+ * clave o el título la nombran entera: un número de historia más largo, o con un nivel más, es de otra historia.
+ */
+function deLaHistoria(lista, storyId) {
+  const id = String(storyId || '').trim();
+  if (!id || !Array.isArray(lista)) return [];
+  const re = new RegExp(`(^|[^\\w.])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w]|\\.\\d)`);
+  return lista.filter((x) => x && (String(x.story || '') === id || re.test(String(x.key || '')) || re.test(String(x.title || ''))));
 }
 
 // ── Lo que el tablero lee y no copia ────────────────────────────────────────────────────────────────────────────────
@@ -135,4 +180,4 @@ function readSignatures(home, opts = {}) {
   }
 }
 
-module.exports = { KINDS, OUTCOMES, OPS, KEY, argsProblem, valueProblem, where, run, readStories, readOpenRequests, readSignatures };
+module.exports = { KINDS, OUTCOMES, OPS, KEY, argsProblem, valueProblem, where, run, listSync, deLaHistoria, readStories, readOpenRequests, readSignatures };

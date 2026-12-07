@@ -525,7 +525,7 @@ Si una story Mary+GOLD declara que algún AC, comportamiento o pieza de scope se
 
 1. El comentario / sección que lo declara identifica la story futura por número: `Story <N.M>`. NO acepta texto vago tipo "V2", "futuro sprint", "cuando exista X".
 2. El archivo `specs/stories/{N-M-titulo}.md` referenciado EXISTE en el filesystem como parte del mismo PR (status mínimo `ready-for-dev`).
-3. El `tasks/todo.md` tiene una entry trazada con tag `[DEF-{N.M}-{slug}]` que linkea ambos lados.
+3. Los pendientes del equipo tienen una deuda abierta con clave `DEF-{N.M}-{slug}` que linkea ambos lados (`scripts/tools/pending.js create --kind deuda`).
 
 Si alguno falta → el PR NO se mergea hasta que se cierre el loop.
 

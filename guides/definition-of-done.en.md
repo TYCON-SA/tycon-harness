@@ -69,7 +69,7 @@ pipelines:
 
 - Each `blocked` pipeline requires a concrete, non-empty `blocked_by` (`tycon-story-validator` rule **VAL-C6** fails CRITICAL if it is missing).
 - Every AC in `## Acceptance Criteria` must be assigned to some pipeline (covered or pending) — an orphan AC = `tycon-story-validator` rule **VAL-W7** WARNING.
-- Each `acs_pending` / `tasks_pending` / `tests_pending` must be traceable in `tasks/todo.md` (a `[DEF-{N.M}-...]` line) **OR** in an engram observation `type=decision` with keyword `Story {N.M}`. If it is in neither → `tycon-deferral-tracker` rule **DEFTR-C1** CRITICAL blocks commit prep.
+- Each `acs_pending` / `tasks_pending` / `tests_pending` must be traceable in the team's pending items (an open `DEF-{N.M}-...` debt, through `scripts/tools/pending.js`; `tasks/todo.md` is frozen) **OR** in an engram observation `type=decision` with keyword `Story {N.M}`. If it is in neither → `tycon-deferral-tracker` rule **DEFTR-C1** CRITICAL blocks commit prep.
 - Skipped tests (`it.skip`, `[Fact(Skip=...)]`, etc.) in the diff's code require an adjacent comment `TODO(Story-{N}-deferral: AC#X | Task y.z | blocker: ...)` — without the comment → `tycon-deferral-tracker` rule **DEFTR-C2** CRITICAL.
 
 ### Why the `pipelines:` block

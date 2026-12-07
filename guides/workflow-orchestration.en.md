@@ -528,7 +528,7 @@ If a Mary+GOLD story declares that some AC, behavior or piece of scope is deferr
 
 1. The comment / section that declares it identifies the future story by number: `Story <N.M>`. Vague text such as "V2", "future sprint", "when X exists" is NOT accepted.
 2. The referenced `specs/stories/{N-M-title}.md` file EXISTS in the filesystem as part of the same PR (minimum status `ready-for-dev`).
-3. `tasks/todo.md` has an entry traced with the tag `[DEF-{N.M}-{slug}]` that links both sides.
+3. The team's pending items have an open debt with key `DEF-{N.M}-{slug}` that links both sides (`scripts/tools/pending.js create --kind deuda`).
 
 If any is missing → the PR is NOT merged until the loop is closed.
 

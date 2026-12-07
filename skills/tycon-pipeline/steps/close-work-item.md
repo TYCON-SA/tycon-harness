@@ -40,11 +40,12 @@ Antes de postear nada en ADO, validar que se cumple TODO esto:
    ```bash
    node <skill>/scripts/pipeline.js deferrals-open --story <abs spec.md> --repo <repo>
    ```
-   - exit 0 → seguir. **exit 3 → STOP** con la lista que imprime: tags `[story-{N}-*]` vivos en
-     `tasks/todo.md` (ni dentro de `~~…~~` ni `[x]`; con el id tal cual o con guiones: `[story-<N.M>-…]` o
-     `[story-<N>-<M>-…]`) o tandas `pipelines.X` con `status != done`. El dev cierra
+   - exit 0 → seguir. **exit 3 → STOP** con la lista que imprime: deudas abiertas de la historia en
+     los pendientes del equipo (por la puerta: su campo de historia, o la clave o el título que la nombran), tags
+     `[story-{N}-*]` vivos en el `tasks/todo.md` congelado (ni dentro de `~~…~~` ni `[x]`; con el id tal cual o con
+     guiones: `[story-<N.M>-…]` o `[story-<N>-<M>-…]`) o tandas `pipelines.X` con `status != done`. El dev cierra
      esos deferrals O los ratifica con un CR aprobado antes de continuar. **exit 1** (no pudo leer la
-     story o el `todo.md`) → STOP: «no pude mirar» no es «no hay deuda».
+     story, los pendientes o el `todo.md`) → STOP: «no pude mirar» no es «no hay deuda».
 3. *(Retirada el 2026-09-16.)* Hasta esa fecha este paso relanzaba dos revisores
    con modelo —el checker de DoD y el de cobertura de ACs en modo transición a done— sobre una story
    ya cerrada. No se relanzan: lo que contestaban es el grep del punto 2, la matriz por AC ya corrió

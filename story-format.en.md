@@ -248,7 +248,7 @@ files_to_modify:
 **Cross-tracking by `tycon-deferral-tracker`**:
 
 Any AC/task/test in `acs_pending` / `tasks_pending` / `tests_pending` must be documented in **at least one** of:
-1. The repo's `tasks/todo.md` (line with `[DEF-{N.M}-{nombre}]`).
+1. The team's pending items: an open debt with key `DEF-{N.M}-{nombre}` (`node ~/.tycon/harness/scripts/tools/pending.js create --kind deuda --key DEF-<N.M>-<nombre> --title "…" --story <N.M>`). `tasks/todo.md` is frozen: it only counts for what was written before.
 2. An Engram observation `type=decision` with keyword `Story {N.M}` and the type of the block.
 
 If it is in NEITHER → **DEFTR-C1 CRITICAL** from the `tycon-deferral-tracker` advisor (Sprint 1+: blocks commit prep).

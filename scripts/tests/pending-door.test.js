@@ -9,6 +9,8 @@
  * T3 Pendientes_DondeViven_SoloElAreaPendingLosMueve     T4 Pendientes_ConectorFueraDelContrato_NoMedido
  * T5 Pendientes_Contrato_TresOperacionesYSuArea           T6 Pendientes_ElLugarLoPoneLaPuerta
  * T7 Pendientes_EnElSitio_SinDuplicarNiTomarOtroNumero    T8 Pendientes_Historias_UnaIlegible_NoMedido
+ * T9 Pendientes_ListaSinEspera_LaMismaQueLaPuerta        T10 Pendientes_DeLaHistoria_PorCampoClaveOTitulo
+ * T11 Pendientes_Comando_CrearListarCerrar
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -299,4 +301,58 @@ test('T8 Pendientes_Historias_UnaIlegible_NoMedido @T-596', () => {
   const mal = PD.readStories(repo);
   assert.deepStrictEqual([mal.ok, mal.reason], [false, 'no_medido']);
   assert.match(mal.detail, /story-1-2\.md/);
+});
+
+// ── La mudanza (T-596, paso 2, tercera parte): los lectores que no esperan, las deudas de una historia y el comando ──
+
+test('T9 Pendientes_ListaSinEspera_LaMismaQueLaPuerta @T-596: listSync contesta lo mismo que pending.list, con la historia y el detalle del tablero; un perfil roto es sin_plataforma', async () => {
+  const m = maquina();
+  await PD.run('pending.create', { kind: 'deuda', key: 'DEF-8.3-a', title: 'Una', detail: 'con · un punto medio', story: '8.3' }, m);
+  await PD.run('pending.create', { kind: 'propuesta-guia', key: 'revision-semanal:2026-12-08:1', title: 'Otra' }, m);
+  const conEspera = await PD.run('pending.list', { kind: 'deuda' }, m);
+  const sin = PD.listSync({ kind: 'deuda' }, m);
+  assert.deepStrictEqual(sin, conEspera);
+  assert.deepStrictEqual(sin.value.map((p) => [p.key, p.story, p.detail]), [['DEF-8.3-a', '8.3', 'con · un punto medio']]);
+  assert.deepStrictEqual(PD.listSync({ kind: 'nada' }, m).reason, 'rechazado');
+  const p = conPerfil('{ roto');
+  const roto = PD.listSync({}, { env: p.env, home: p.home });
+  assert.deepStrictEqual([roto.ok, roto.reason], [false, 'sin_plataforma']);
+});
+
+test('T10 Pendientes_DeLaHistoria_PorCampoClaveOTitulo @T-596: las deudas de la 8.3 son las de su campo, su clave o su título; no las de la 8.31 ni las de la 8.3.1', () => {
+  const lista = [
+    { id: 'T-1', key: 'DEF-8.3-a', title: 'x' },
+    { id: 'T-2', key: 'DEF-8.31-b', title: 'x' },
+    { id: 'T-3', key: 'DEF-8.3.1-c', title: 'x' },
+    { id: 'T-4', key: 'otra', title: 'nada que ver', story: '8.3' },
+    { id: 'T-5', key: 'z', title: 'falta lo de la 8.3 en Windows' },
+    { id: 'T-6', key: 'DEF-18.3-d', title: 'x' },
+  ];
+  assert.deepStrictEqual(PD.deLaHistoria(lista, '8.3').map((p) => p.id), ['T-1', 'T-4', 'T-5']);
+  assert.deepStrictEqual(PD.deLaHistoria(lista, ''), []);
+  assert.deepStrictEqual(PD.deLaHistoria(null, '8.3'), []);
+});
+
+test('T11 Pendientes_Comando_CrearListarCerrar @T-596: el comando anota, no duplica, lista por historia, cierra y sale 2 con un uso malo; un detalle escrito en Windows (\\r\\n) entra sin \\r al final', () => {
+  const casa = tmp('casa-');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEST_RUN: '1' };
+  for (const k of Object.keys(env)) if (/^TYCON_(HOME|TREE|PLATFORM|ADO_ORG|PROFILE)$/.test(k)) delete env[k];
+  const CLI = path.join(ROOT, 'scripts', 'tools', 'pending.js');
+  const correr = (...a) => require('child_process').spawnSync(process.execPath, [CLI, ...a], { env, encoding: 'utf8' });
+  const detalle = path.join(tmp('detalle-'), 'detalle.txt');
+  fs.writeFileSync(detalle, 'renglón uno\r\nrenglón dos\r\n');
+  const a = correr('create', '--kind', 'deuda', '--key', 'DEF-9.1-a', '--title', 'Falta el caso', '--detail-file', detalle, '--story', '9.1', '--json');
+  assert.strictEqual(a.status, 0, a.stderr);
+  const creado = JSON.parse(a.stdout);
+  assert.strictEqual(creado.value.created, true);
+  assert.strictEqual(JSON.parse(correr('create', '--kind', 'deuda', '--key', 'DEF-9.1-a', '--title', 'otra vez', '--json').stdout).value.created, false);
+  const l = JSON.parse(correr('list', '--kind', 'deuda', '--story', '9.1', '--json').stdout);
+  assert.deepStrictEqual(l.value.map((p) => [p.key, p.story, p.detail]), [['DEF-9.1-a', '9.1', 'renglón uno\r\nrenglón dos']]);
+  assert.match(correr('list', '--story', '9.10').stdout, /ningún pendiente abierto de la historia 9\.10/);
+  const c = correr('close', '--id', creado.value.id, '--outcome', 'hecho', '--reason', 'se pagó');
+  assert.strictEqual(c.status, 0, c.stderr);
+  assert.match(correr('list').stdout, /ningún pendiente abierto/);
+  assert.strictEqual(correr('create', '--kind', 'nada', '--key', 'x', '--title', 'y').status, 2);
+  assert.strictEqual(correr('borrar').status, 2);
+  assert.strictEqual(correr('create', '--detail', 'a', '--detail-file', detalle, '--kind', 'deuda', '--key', 'k', '--title', 't').status, 2);
 });

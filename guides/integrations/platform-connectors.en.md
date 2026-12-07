@@ -251,6 +251,18 @@ text that does not start with `-` or `@`. The layer validates it before calling 
 automatic merge, the connector waits for the checks on the tip (only `check`, if it comes) up to `waitMinutes` and
 merges it; checks that do not finish in time are `no_medido`, never «it went in».
 
+### The team's pending items (T-596)
+
+Only when the profile chooses the platform for the `pending` area and its place (`integrations.platform.pending_place`);
+otherwise the pending items live on the board. The door (`scripts/lib/pending/pending.js`) validates the arguments, puts
+the place in `place` and checks what the connector answers. The design is in `docs/pendientes-la-puerta.md`.
+
+| Operation | Receives | Returns in `value` |
+|---|---|---|
+| `pending.create` | `kind`, `key`, `title`, optional `detail` and `story`; `place` | `id`, `created` (`false` when the same key was already open: no duplicate) |
+| `pending.list` | optional `kind`; `place` | the open ones: `id`, `kind`, `key`, `title`, `state: 'abierto'` (and, when known, `story` and `detail`); a cut list is `no_medido` |
+| `pending.close` | `id`, `outcome` (`hecho` or `descartado`), `reason`; `place` | `id`, `outcome` |
+
 ### The assigned items, the CI, the queue and the deployments
 
 | Operation | Receives | Returns in `value` |

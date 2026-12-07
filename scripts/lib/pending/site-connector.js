@@ -7,6 +7,7 @@
  *   titulo  «<clave> · <título>»       la clave adelante: así se encuentra el mismo pendiente y no se duplica
  *   tema    «pendiente/<kind>»          lo marca como pendiente; la oficina agrupa por tema, así quedan juntos por tipo
  *   estado  sin-empezar, grupo «Más adelante», nota = detail y «historia <id>» (no el campo `historia`: es de su trabajo)
+ * Al listar, la nota vuelve como `detail` y `story`: los campos de más que el contrato permite.
  * Cerrar con `hecho` es `close` (pasa por «hecho»); con `descartado` es `drop`, con el motivo en el registro de hechos.
  *
  * Contrato y motivos: scripts/lib/pending/pending.js. Casos: scripts/tests/pending-door.test.js
@@ -15,6 +16,8 @@ const path = require('path');
 
 const TEMA = 'pendiente/';
 const SEP = ' · ';
+// la historia al final de la nota, como la escribe `crear`
+const HISTORIA = /(?:^|\s·\s)historia (\S+)$/;
 
 const no = (reason, detail) => ({ ok: false, reason, detail });
 const board = () => require(path.join(__dirname, '..', '..', 'tools', 'office', 'board.js'));
@@ -28,7 +31,12 @@ function comoPendiente(r) {
   const t = typeof r.titulo === 'string' ? r.titulo : '';
   const i = t.indexOf(SEP);
   if (i <= 0 || typeof r.id !== 'string') return null;
-  return { id: r.id, kind, key: t.slice(0, i), title: t.slice(i + SEP.length), state: r.estado === 'hecho' ? 'hecho' : 'abierto' };
+  const p = { id: r.id, kind, key: t.slice(0, i), title: t.slice(i + SEP.length), state: r.estado === 'hecho' ? 'hecho' : 'abierto' };
+  // la nota es «<detalle> · historia <id>» (crear): los lectores que buscan las deudas de una historia la necesitan
+  const nota = typeof r.nota === 'string' ? r.nota : '';
+  const h = nota.match(HISTORIA);
+  const detail = (h ? nota.slice(0, h.index) : nota).trim();
+  return { ...p, ...(h ? { story: h[1] } : {}), ...(detail ? { detail } : {}) };
 }
 
 /**
