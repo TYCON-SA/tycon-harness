@@ -939,7 +939,8 @@ function cmdCloseAsDebt(args) {
   const puerta = (story && tiene(story)) || (todo && tiene(todo)) ? 'si' : enLaPuerta();
   if (puerta !== 'si') {
     console.error(`marker.js close-as-debt: la deuda ${deuda} no está anotada. Anotala antes por la puerta de los pendientes`);
-    console.error(`  (node scripts/tools/pending.js create --kind deuda --key ${deuda} --title "<qué quedó pendiente>"${marker.storyId ? ` --story ${marker.storyId}` : ''})`);
+    // con la ruta entera: la sesión corre en el repo del producto, que no tiene scripts/tools
+    console.error(`  (node ${path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'tools', 'pending.js')} create --kind deuda --key ${deuda} --title "<qué quedó pendiente>"${marker.storyId ? ` --story ${marker.storyId}` : ''})`);
     console.error(`  o en el Dev Agent Record de la historia (${story || marker.storyPath || 'la historia'}), y volvé a correr esto.`);
     if (puerta !== 'no') console.error(`  No pude leer los pendientes (${puerta}): si ya la anotaste ahí, volvé a correr esto cuando se pueda leer.`);
     process.exit(2);

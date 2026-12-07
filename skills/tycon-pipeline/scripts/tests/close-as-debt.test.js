@@ -2,9 +2,10 @@
 'use strict';
 // close-as-debt.test.js — una historia que terminó por su salida prevista («si no se puede, queda como deuda») se cierra
 // con `marker.js close-as-debt --reason <texto> --debt <DEF-id>`: el marcador recibe `cierre = deuda` y la ejecución
-// sigue hasta el commit. La deuda tiene que estar anotada en la historia o en `tasks/todo.md`. `expect-red` registra un
-// control en rojo como esperado, sólo en una ejecución en deuda. Cerrar como deuda lo firma una persona en la ventana de
-// permiso (o la coordinadora por delegación): acá la ventana se da por pasada (tests/lib/window-passed.js).
+// sigue hasta el commit. La deuda tiene que estar anotada por la puerta de los pendientes, en la historia o, las de
+// antes, en `tasks/todo.md`. `expect-red` registra un control en rojo como esperado, sólo en una ejecución en deuda.
+// Cerrar como deuda lo firma una persona en la ventana de permiso (o la coordinadora por delegación): acá la ventana se
+// da por pasada (tests/lib/window-passed.js).
 //
 // Corre los comandos reales con un HOME temporal y el id de sesión fijado en el proceso hijo.
 //
@@ -77,7 +78,7 @@ function entorno({ todo = null, enHistoria = false } = {}) {
 
 const CERRAR = ['close-as-debt', '--reason', 'la librería no tiene versión compatible', '--debt', 'DEF-9.9-angular'];
 
-test('T20 CloseAsDebt_DondeViveLaDeuda @story-8.93 @ac-10 — la deuda está en la historia o en tasks/todo.md; si no, dice dónde', () => {
+test('T20 CloseAsDebt_DondeViveLaDeuda @story-8.93 @ac-10 — la deuda está en la puerta de los pendientes, en la historia o en tasks/todo.md; si no, dice dónde', () => {
   // en la historia, sin tasks/todo.md
   let E = entorno({ enHistoria: true });
   E.arrancar('s-t20a');
@@ -95,10 +96,24 @@ test('T20 CloseAsDebt_DondeViveLaDeuda @story-8.93 @ac-10 — la deuda está en 
   assert.strictEqual(r.status, 2, r.stderr);
   assert.match(r.stderr, /DEF-9\.9-angular/);
   assert.match(r.stderr, /Dev Agent Record/);
-  // desde la mudanza (T-596) la deuda nueva se anota por la puerta de los pendientes, no en tasks/todo.md
-  assert.match(r.stderr, /pending\.js create --kind deuda --key DEF-9\.9-angular/);
+  // desde la mudanza (T-596) la deuda nueva se anota por la puerta de los pendientes, no en tasks/todo.md, y el comando
+  // nombra la puerta con su ruta entera: la sesión corre en el repo del producto
+  const manda = /node (.+pending\.js) create --kind deuda --key DEF-9\.9-angular/.exec(r.stderr);
+  assert.ok(manda, r.stderr);
+  assert.ok(path.isAbsolute(manda[1]) && fs.existsSync(manda[1]), `la puerta que nombra no existe: ${manda[1]}`);
   assert.doesNotMatch(r.stderr, /tasks\/todo\.md/, 'ya no manda a anotarla en el archivo congelado');
+  assert.doesNotMatch(r.stderr, /No pude leer los pendientes/, 'la puerta se leyó');
   assert.strictEqual(E.leer('s-t20c').cierre, undefined, 'no escribió nada');
+  // con la puerta ilegible, lo dice: no es «no está anotada»
+  r = E.correr('marker.js', CERRAR, 's-t20c', { env: { TYCON_PLATFORM: '{roto' } });
+  assert.strictEqual(r.status, 2, r.stderr);
+  assert.match(r.stderr, /No pude leer los pendientes \(/);
+  // anotada por la puerta, con el comando que dio el mensaje: cierra
+  const anotar = E.correr(path.relative(SCRIPTS, manda[1]), ['create', '--kind', 'deuda', '--key', 'DEF-9.9-angular', '--title', 'subir angular', '--story', '9.9'], 's-t20c');
+  assert.strictEqual(anotar.status, 0, anotar.stderr + anotar.stdout);
+  r = E.correr('marker.js', CERRAR, 's-t20c');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(E.leer('s-t20c').cierre.deuda, 'DEF-9.9-angular');
   // sin motivo o sin deuda: sale 2
   assert.strictEqual(E.correr('marker.js', ['close-as-debt', '--debt', 'DEF-9.9-angular'], 's-t20c').status, 2);
   assert.strictEqual(E.correr('marker.js', ['close-as-debt', '--reason', 'x'], 's-t20c').status, 2);

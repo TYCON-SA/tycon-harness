@@ -30,6 +30,8 @@
 
 const fs = require('fs');
 const path = require('path');
+// la puerta de los pendientes, con la ruta entera: los mensajes se leen desde el repo del producto, sin scripts/tools
+const PENDING_JS = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tools', 'pending.js');
 
 function readText(p) {
   try { return fs.readFileSync(p, 'utf8'); } catch { return ''; }
@@ -1100,11 +1102,11 @@ function runStoryChecks({ repo, storyPath, files = [] }) {
       ok.push({ rule: 'DEFTR-C1', detail: `pipelines pending con trazabilidad (${donde.join(' + ')}).` });
     } else if (puerta && puerta.error) {
       // «no pude leer la puerta» no es «no hay deuda»: lo decide el revisor con modelo, no se da por fantasma ni por trazada
-      ambiguous.push({ rule: 'DEFTR-C1', detail: `pipelines pending (${pendingPipelines.map((p) => p.name).join(', ')}): no hay TODO(${deferralTag || 'Story-N-deferral'}) en código y no pude leer los pendientes (${puerta.error}). Mirá con node scripts/tools/pending.js list --kind deuda --story ${fmStoryId}.` });
+      ambiguous.push({ rule: 'DEFTR-C1', detail: `pipelines pending (${pendingPipelines.map((p) => p.name).join(', ')}): no hay TODO(${deferralTag || 'Story-N-deferral'}) en código y no pude leer los pendientes (${puerta.error}). Mirá con node ${PENDING_JS} list --kind deuda --story ${fmStoryId}.` });
     } else {
       findings.push({
         rule: 'DEFTR-C1', severity: 'CRITICAL', status: 'fail',
-        detail: `pipelines pending (${pendingPipelines.map((p) => p.name).join(', ')}) sin trazabilidad: no hay TODO(${deferralTag || 'Story-N-deferral'}) en código ni una deuda abierta de la story en los pendientes (node scripts/tools/pending.js create --kind deuda --key DEF-${fmStoryId || 'N.M'}-<slug> --title … --story ${fmStoryId || 'N.M'}). Deuda fantasma.`,
+        detail: `pipelines pending (${pendingPipelines.map((p) => p.name).join(', ')}) sin trazabilidad: no hay TODO(${deferralTag || 'Story-N-deferral'}) en código ni una deuda abierta de la story en los pendientes (node ${PENDING_JS} create --kind deuda --key DEF-${fmStoryId || 'N.M'}-<slug> --title … --story ${fmStoryId || 'N.M'}). Deuda fantasma.`,
       });
     }
   }
