@@ -4,11 +4,14 @@
  * su carpeta principal (la que no es un worktree) cuando de ella cuelgan worktrees. Ahí trabajan todas las sesiones de
  * la máquina a la vez; el trabajo de una sesión va en un worktree propio.
  *
- *   · el caso que la originó: una rama de trabajo creada en la copia compartida, con su commit y su empuje, frena;
+ *   · el caso que la originó: una rama de trabajo creada en la copia compartida, con su commit y su empuje, frena
+ *     (también si la crea el mismo comando, y aunque `-m` diga `--dry-run`);
  *   · ponerla al día sobre main (`git merge origin/main`, `git pull`), terminar ese merge con conflictos y volverla a
- *     main pasan;
- *   · un commit desde un worktree (también con `git -C` desde la copia compartida) pasa, y en un repo sin worktrees,
- *     su única copia no es compartida: pasa;
+ *     main pasan; el empuje de una rama compartida (`git push origin dev`), de etiquetas y el borrado de una rama remota
+ *     no se juzgan acá;
+ *   · un commit desde un worktree (también con `git -C` desde la copia compartida) pasa, y en un repo sin worktrees de
+ *     trabajo (sólo los que cuelga el arnés: sueltos, de subagentes, de merge o borrables), su única copia no es
+ *     compartida: pasa;
  *   · lo que no se sabe con certeza (una carpeta con variables) no se juzga, y el perfil del equipo la puede poner en
  *     sombra.
  *
@@ -115,6 +118,25 @@ test('T1 CopiaCompartida_RamaDeTrabajoConCommitYEmpujeFrena @T-606', (t) => {
   assert.strictEqual(gancho(L, 'git push -u origin wt/historia-implementada').status, 2);
   assert.ok(REGLA().copiaCompartida(`cd ${L.repo} && git push`, { cwd: os.tmpdir() }), 'la carpeta sale del cd');
   assert.ok(REGLA().copiaCompartida(`git -C ${L.repo} push origin HEAD`, { cwd: L.wt }), 'la carpeta sale del -C');
+  assert.match(r.stderr, /worktree add/);
+  assert.ok(!/\bmain\b/.test(REGLA().mensaje(c)), 'el mensaje no fija el nombre de la rama principal');
+  // el valor de -m no es una opción
+  assert.ok(REGLA().copiaCompartida('git commit --allow-empty -m "--dry-run"', { cwd: L.repo }), '-m "--dry-run"');
+});
+
+// T1b CopiaCompartida_RamaCreadaEnElMismoComandoFrena @T-606
+// 🔴 Falla con: un freno que lee la rama de antes del comando: `git pull && git switch -c x && git commit` se escapa.
+test('T1b CopiaCompartida_RamaCreadaEnElMismoComandoFrena @T-606', (t) => {
+  const L = lab(t);
+  for (const cmd of ['git pull && git switch -c wt/nueva && git commit --allow-empty -m x',
+    'git checkout -b wt/nueva && git push -u origin HEAD', 'git switch -c wt/nueva; git push',
+    'git merge origin/main || git checkout -b wt/nueva && git commit --allow-empty -m x']) {
+    const c = REGLA().copiaCompartida(cmd, { cwd: L.repo });
+    assert.ok(c && c.rama === 'wt/nueva', `${cmd} → ${JSON.stringify(c)}`);
+  }
+  // y la vuelta a main en el mismo comando deja pasar el commit de la puesta al día
+  git(L.repo, 'switch', '-q', '-c', 'wt/olvidada');
+  assert.strictEqual(REGLA().copiaCompartida('git checkout main && git commit --allow-empty -m x', { cwd: L.repo }), null);
 });
 
 // T2 CopiaCompartida_PuestaAlDiaYVueltaAMainPasan @T-606
@@ -141,6 +163,13 @@ test('T2 CopiaCompartida_PuestaAlDiaYVueltaAMainPasan @T-606', (t) => {
   assert.strictEqual(REGLA().copiaCompartida('git commit --no-edit', { cwd: L.repo }), null, 'terminar la puesta al día');
   // y la puesta al día que se termina en el mismo comando
   assert.strictEqual(REGLA().copiaCompartida('git merge origin/main || git commit --no-edit', { cwd: L.repo }), null);
+  // el empuje de una rama compartida (lo cuida el freno de guardar), de etiquetas y el borrado de una rama remota
+  git(L.repo, 'branch', 'dev');
+  git(L.repo, 'tag', 'v1');
+  for (const cmd of ['git push origin dev', 'git push origin main', 'git push --tags', 'git push origin v1:refs/tags/v1', 'git push origin v1',
+    'git push origin --delete wt/otra-sesion', 'git push origin :wt/otra-sesion']) {
+    assert.strictEqual(REGLA().copiaCompartida(cmd, { cwd: L.repo }), null, cmd);
+  }
 });
 
 // T3 CopiaPropia_WorktreeYRepoSinWorktreesPasan @T-606
@@ -158,7 +187,30 @@ test('T3 CopiaPropia_WorktreeYRepoSinWorktreesPasan @T-606', (t) => {
   assert.strictEqual(REGLA().copiaCompartida('git commit --allow-empty -m "solo"', { cwd: S.repo }), null);
   assert.strictEqual(gancho(S, 'git commit --allow-empty -m "solo"').status, 0);
   // un `--dry-run` no commitea ni empuja
-  assert.strictEqual(REGLA().copiaCompartida('git push --dry-run', { cwd: L.repo }), null);
+  git(L.repo, 'switch', '-q', '-c', 'wt/en-la-copia');
+  assert.strictEqual(REGLA().copiaCompartida('git push --dry-run origin wt/en-la-copia', { cwd: L.repo }), null);
+  assert.strictEqual(REGLA().copiaCompartida('git commit --dry-run -m x', { cwd: L.repo }), null);
+});
+
+// T3b CopiaDelDev_WorktreesDelArnesNoLaHacenCompartida @T-606
+// 🔴 Falla con: un freno que cuenta cualquier worktree: la copia única de un dev queda frenada en cuanto el arnés le
+// cuelga la copia que compara con main (suelta), la de merge (en main) o la de un subagente.
+test('T3b CopiaDelDev_WorktreesDelArnesNoLaHacenCompartida @T-606', (t) => {
+  const S = lab(t, { worktree: false });
+  const base = path.dirname(S.repo);
+  git(S.repo, 'worktree', 'add', '-q', '--detach', path.join(base, 'repo--main-check'));
+  git(S.repo, 'branch', 'dev');
+  git(S.repo, 'worktree', 'add', '-q', path.join(base, 'repo--merge'), 'dev');
+  git(S.repo, 'worktree', 'add', '-q', '-b', 'worktree-agente', path.join(S.repo, '.claude', 'worktrees', 'agente'));
+  git(S.repo, 'worktree', 'add', '-q', '-b', 'wt/borrada', path.join(base, 'repo--wt-borrada'));
+  fs.rmSync(path.join(base, 'repo--wt-borrada'), { recursive: true, force: true });
+  git(S.repo, 'switch', '-q', '-c', 'feature/del-dev');
+  assert.strictEqual(REGLA().copiaCompartida('git commit --allow-empty -m "trabajo del dev"', { cwd: S.repo }), null);
+  assert.strictEqual(REGLA().copiaCompartida('git push -u origin feature/del-dev', { cwd: S.repo }), null);
+  assert.strictEqual(gancho(S, 'git commit --allow-empty -m "trabajo del dev"').status, 0);
+  // un worktree de trabajo la vuelve compartida
+  git(S.repo, 'worktree', 'add', '-q', '-b', 'wt/sesion', path.join(base, 'repo--wt-sesion'));
+  assert.ok(REGLA().copiaCompartida('git commit --allow-empty -m "trabajo del dev"', { cwd: S.repo }));
 });
 
 // T4 CopiaCompartida_SinCertezaNoJuzgaYSombraDejaPasar @T-606

@@ -1,44 +1,84 @@
 'use strict';
 /**
- * shared-clone-rule.js — la regla `copia-compartida` del freno del commit (on-pre-commit.js): `git commit` y `git push`
- * no se hacen desde la copia compartida de un repo.
+ * shared-clone-rule.js — la regla `copia-compartida` del freno del commit (on-pre-commit.js): el trabajo de una sesión
+ * no se commitea ni se empuja desde la copia compartida de un repo.
  *
- * La copia compartida es la carpeta principal de un repo (la que no es un worktree) cuando de ella cuelgan worktrees.
- * Quien trabaja con worktrees deja esa carpeta para todas las sesiones de la máquina a la vez: las que la ponen al día
- * y las que leen de ahí. Una sesión que crea su rama ahí, commitea y empuja, deja la copia en esa rama, y las demás
- * siguen trabajando sobre ella sin saberlo. El trabajo de cada sesión va en un worktree propio. Un repo sin worktrees
- * no tiene copia compartida: su única copia es la del dev, y ahí se commitea como siempre.
+ * La copia compartida es la carpeta principal de un repo (la que no es un worktree) cuando de ella cuelgan worktrees de
+ * trabajo: worktrees en una rama propia. Quien trabaja así deja esa carpeta para todas las sesiones de la máquina a la
+ * vez. Una sesión que crea su rama ahí, commitea y empuja, deja la copia en esa rama, y las demás siguen trabajando
+ * sobre ella sin saberlo. El trabajo de cada sesión va en un worktree propio.
  *
- * Pasa todo lo que no es commit ni empuje: ponerla al día (`git fetch`, `git merge origin/main`, `git pull`), volverla
- * a main (`git checkout main`) y leer. También pasa el commit que termina una puesta al día con conflictos (un merge a
- * medias, MERGE_HEAD, sobre main o master) y el commit que sigue a un merge o un pull en el mismo comando, sobre esas
- * mismas ramas. `--dry-run` no commitea ni empuja: pasa.
+ * No son worktrees de trabajo, y no hacen compartida a la copia de un dev: los que el arnés cuelga por su cuenta (los
+ * sueltos, sin rama, como la copia que compara con main; los de los subagentes, bajo `.claude/worktrees/`), los que
+ * tienen una rama compartida (`main`, `master`, `dev`, `release/*`, como el worktree de merge) y los que git marca como
+ * borrables (su carpeta ya no está). Un repo sin worktrees de trabajo no tiene copia compartida: su única copia es la
+ * del dev, y ahí se commitea como siempre.
+ *
+ * Qué se juzga en la copia compartida: `git commit` sobre una rama de trabajo (la rama del momento: un `switch -c` o un
+ * `checkout -b` anterior del mismo comando cuenta), y `git push` de una rama de trabajo. Pasa lo demás: ponerla al día
+ * (`git fetch`, `git merge origin/main`, `git pull`), volverla a main, el commit sobre una rama compartida y su empuje
+ * (los cuida el freno de guardar, que pregunta en la ventana de permiso: así se pone `dev` al día), el empuje de
+ * etiquetas, el borrado de una rama remota y `--dry-run`. Una rama o un destino que no se sabe con certeza no se juzga.
  *
  * Medida contra el último mes de esta máquina, con el registro de movimientos (reflog) de la carpeta principal de cada
- * repo con worktrees: 4 commits, todos de trabajo de una sesión en una copia compartida. Los otros movimientos del mes
- * fueron puestas al día sobre main, que pasan.
+ * repo con worktrees: 4 commits, todos de trabajo de una sesión en una rama de trabajo de una copia compartida. Los
+ * otros movimientos del mes fueron puestas al día sobre main, que pasan.
  *
  * Lee el comando con el lector del freno de guardar (`gitsDelShell` de save-brake.js): la carpeta de cada git sale de su
  * `-C` o del `cd` que lo precede. Un git cuya carpeta no se sabe con certeza no se juzga, y si git no contesta, la regla
  * no frena: no saber no es una violación.
  */
 const { spawnSync } = require('child_process');
-const fs = require('fs');
 const path = require('path');
 
-const RAMAS_PRINCIPALES = new Set(['main', 'master']);
-const JUZGA = new Set(['commit', 'push']);
-const PONE_AL_DIA = new Set(['merge', 'pull']);
+// las opciones de `git commit`, `git push` y `git checkout`/`switch` con el valor en la palabra siguiente
+const CON_VALOR = new Set(['-m', '--message', '-F', '--file', '-C', '--reuse-message', '-c', '--reedit-message',
+  '--author', '--date', '-t', '--template', '--cleanup', '--fixup', '--squash', '--trailer', '--pathspec-from-file',
+  '--repo', '--receive-pack', '--exec', '-o', '--push-option', '--signed', '--recurse-submodules', '--conflict',
+  '-b', '-B', '--orphan']);
+const CREA = new Set(['-b', '-B', '-c', '-C', '--orphan']);
+const DE_CHECKOUT = new Set(['checkout', 'switch']);
 
 function git(dir, args) {
   const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
   return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim() };
 }
+const brake = () => require('./save-brake.js');
+const esCompartida = (rama) => brake().RAMAS_COMPARTIDAS.includes(rama) || /^release\//.test(rama);
 const carpeta = (g) => (!g.cdOpaco && Array.isArray(g.dirs) && g.dirs.length === 1 ? g.dirs[0] : null);
 
+// las palabras que no son opciones ni el valor de una opción que lo lleva aparte; hasta `--`
+function nombres(resto) {
+  const out = [];
+  for (let k = 0; k < resto.length; k++) {
+    if (resto[k] === '--') break;
+    if (CON_VALOR.has(resto[k])) { k += 1; continue; }
+    if (!resto[k].startsWith('-') || resto[k] === '-') out.push(resto[k]);
+  }
+  return out;
+}
+// ¿la opción está escrita como opción, y no como el valor de otra (`-m "--dry-run"`)?
+function tiene(resto, ...opciones) {
+  for (let k = 0; k < resto.length; k++) {
+    if (resto[k] === '--') return false;
+    if (CON_VALOR.has(resto[k])) { k += 1; continue; }
+    if (opciones.includes(resto[k])) return true;
+  }
+  return false;
+}
+
+/** ¿Es un worktree de trabajo? Un bloque de `git worktree list --porcelain` que no es el de la carpeta principal. */
+function esDeTrabajo(bloque) {
+  if (/^(prunable|bare|detached)\b/m.test(bloque)) return false;
+  const dir = (bloque.match(/^worktree (.+)$/m) || [])[1] || '';
+  if (dir.split(/[\\/]/).join('/').includes('/.claude/worktrees/')) return false;
+  const rama = (bloque.match(/^branch refs\/heads\/(.+)$/m) || [])[1];
+  return Boolean(rama) && !esCompartida(rama);
+}
+
 /**
- * ¿La carpeta está en la copia compartida? `{ raiz, rama, worktrees, mergeAMedias }` si sí; null si no o si no se sabe.
- * `worktrees`: cuántos cuelgan de ella (sin contar los que git marca como borrables, porque su carpeta ya no está).
+ * ¿La carpeta está en la copia compartida? `{ raiz, rama, worktrees }` si sí; null si no o si no se sabe. `worktrees`:
+ * cuántos worktrees de trabajo cuelgan de ella; `rama`: la rama de antes del comando (null si está suelta).
  */
 function copiaDe(dir, consultar) {
   const r = consultar(dir, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-dir', '--git-common-dir', '--is-bare-repository']);
@@ -49,41 +89,98 @@ function copiaDe(dir, consultar) {
   const l = consultar(dir, ['worktree', 'list', '--porcelain']);
   if (!l.ok) return null;
   const bloques = l.out.split(/\n\s*\n/).filter((b) => /^worktree /m.test(b));
-  const otros = bloques.slice(1).filter((b) => !/^prunable/m.test(b) && !/^bare$/m.test(b));
-  if (!otros.length) return null;
+  const deTrabajo = bloques.slice(1).filter(esDeTrabajo).length;
+  if (!deTrabajo) return null;
   const rama = consultar(dir, ['symbolic-ref', '--short', '-q', 'HEAD']);
-  return {
-    raiz, rama: rama.ok && rama.out ? rama.out : null, worktrees: otros.length,
-    mergeAMedias: fs.existsSync(path.join(gitDir, 'MERGE_HEAD')),
-  };
+  return { raiz, rama: rama.ok && rama.out ? rama.out : null, worktrees: deTrabajo };
 }
 
-const gits = (command, cwd, home) => require('./save-brake.js').gitsDelShell(command, cwd, home);
+/**
+ * A qué rama deja la copia un `checkout`/`switch`: el nombre, `null` si la deja suelta o no se sabe, o `undefined` si
+ * no la mueve (trae archivos).
+ */
+function ramaDespuesDe(g, dir, consultar) {
+  const sigue = (g.resto || []).some((x) => x === '-t' || x === '--track');
+  const resto = (g.resto || []).filter((x) => x !== '-t' && x !== '--track');
+  if (tiene(resto, '-p', '--patch')) return undefined;
+  const corte = resto.indexOf('--');
+  if (corte >= 0 && corte < resto.length - 1) return undefined;   // archivos después de `--`
+  const k = resto.findIndex((x) => CREA.has(x));
+  if (k >= 0) { const n = resto[k + 1] || ''; return n && !/[$`]/.test(n) ? n : null; }
+  if (tiene(resto, '--detach', '-d')) return null;
+  const ns = nombres(resto);
+  if (!ns.length) return undefined;
+  const n = ns[0];
+  if (n === '-' || /[$`]/.test(n)) return null;
+  if (g.sub === 'checkout' && ns.length > 1) return undefined;   // `git checkout <rama> <archivo>`
+  if (consultar(dir, ['show-ref', '--verify', '--quiet', `refs/heads/${n}`]).ok) return n;
+  const remotos = consultar(dir, ['remote']);
+  const rs = remotos.ok ? remotos.out.split('\n').map((x) => x.trim()).filter(Boolean) : [];
+  if (rs.some((rm) => consultar(dir, ['show-ref', '--verify', '--quiet', `refs/remotes/${rm}/${n}`]).ok)) return n;   // git la crea
+  const rm = sigue && rs.find((x) => n.startsWith(`${x}/`));
+  if (rm) return n.slice(rm.length + 1);   // `--track origin/x` crea `x`
+  if (g.sub === 'switch') return null;
+  return consultar(dir, ['rev-parse', '--verify', '--quiet', `${n}^{commit}`]).ok ? null : undefined;   // un commit: suelta
+}
 
 /**
- * `{ dir, raiz, sub, rama, worktrees }` del primer `git commit` o `git push` del comando que corre en una copia
- * compartida, o null.
+ * La rama que sube un `git push`, o null si no sube una rama de trabajo que se sepa: un borrado, etiquetas, todas las
+ * ramas, una rama compartida o un destino que no se lee.
+ */
+function ramaDelEmpuje(g, dir, actual, movida, consultar) {
+  const resto = g.resto || [];
+  if (tiene(resto, '--dry-run', '-n', '--delete', '-d', '--all', '--mirror', '--branches')) return null;
+  const ns = nombres(resto);
+  const refspecs = ns.slice(1);
+  if (!refspecs.length && tiene(resto, '--tags')) return null;
+  if (refspecs.length > 1 || refspecs.some((r) => /[$`*]/.test(r) || r.startsWith(':') || r.startsWith('refs/tags/'))) return null;
+  let rama = refspecs.length ? refspecs[0].replace(/^\+/, '') : null;
+  // una etiqueta (`git push origin v1`) no es una rama
+  const origen = rama && rama.includes(':') ? rama.slice(0, rama.indexOf(':')) : rama;
+  if (origen && !/^(HEAD|@)$/.test(origen) && !consultar(dir, ['show-ref', '--verify', '--quiet', `refs/heads/${origen.replace(/^refs\/heads\//, '')}`]).ok
+    && consultar(dir, ['show-ref', '--verify', '--quiet', `refs/tags/${origen.replace(/^refs\/tags\//, '')}`]).ok) return null;
+  if (rama && rama.includes(':')) rama = rama.slice(rama.indexOf(':') + 1);
+  if (rama && rama.startsWith('refs/') && !rama.startsWith('refs/heads/')) return null;
+  if (rama) rama = rama.replace(/^refs\/heads\//, '');
+  if (rama === '@' || rama === 'HEAD') rama = actual;
+  else if (rama === null) {
+    // sin destino escrito: la rama de empuje de la actual, como la lee el freno de guardar
+    if (!actual) return null;
+    if (movida) return esCompartida(actual) ? null : actual;   // el comando cambió de rama: su configuración no se leyó
+    const d = brake().destinoDelEmpuje({ dir, rama: null });
+    if (!d || !d.rama) return esCompartida(actual) ? null : actual;
+    rama = d.rama;
+  }
+  return rama && !esCompartida(rama) ? rama : null;
+}
+
+/**
+ * `{ dir, raiz, sub, rama, worktrees, ramaDeAntes }` del primer `git commit` o `git push` de trabajo que el comando
+ * hace en una copia compartida, o null.
  */
 function copiaCompartida(command, { cwd = process.cwd(), home, consultar = git } = {}) {
   if (!/\b(commit|push)\b/.test(String(command || ''))) return null;
   const copias = new Map();
   const de = (dir) => { if (!copias.has(dir)) copias.set(dir, copiaDe(dir, consultar)); return copias.get(dir); };
-  const puestas = new Set();   // las raíces donde el comando ya puso al día la rama principal
-  for (const g of gits(command, cwd, home)) {
+  const ramas = new Map();   // raíz → la rama en la que la deja el comando hasta acá (null: no se sabe)
+  for (const g of brake().gitsDelShell(command, cwd, home)) {
     if (g.otro !== undefined) continue;
     const una = carpeta(g);
     if (!una) continue;
-    const resto = g.resto || [];
-    if (PONE_AL_DIA.has(g.sub)) {
-      const c = de(una);
-      if (c && RAMAS_PRINCIPALES.has(c.rama)) puestas.add(c.raiz);
-      continue;
-    }
-    if (!JUZGA.has(g.sub) || resto.includes('--dry-run') || resto.includes('-n') && g.sub === 'push') continue;
+    if (!DE_CHECKOUT.has(g.sub) && g.sub !== 'commit' && g.sub !== 'push') continue;
     const c = de(una);
     if (!c) continue;
-    if (g.sub === 'commit' && RAMAS_PRINCIPALES.has(c.rama) && (c.mergeAMedias || puestas.has(c.raiz))) continue;
-    return { dir: una, raiz: c.raiz, sub: g.sub, rama: c.rama, worktrees: c.worktrees };
+    const actual = ramas.has(c.raiz) ? ramas.get(c.raiz) : c.rama;
+    if (DE_CHECKOUT.has(g.sub)) {
+      const r = ramaDespuesDe(g, una, consultar);
+      if (r !== undefined) ramas.set(c.raiz, r);
+      continue;
+    }
+    const resto = g.resto || [];
+    let rama = null;
+    if (g.sub === 'commit') rama = !tiene(resto, '--dry-run') && actual && !esCompartida(actual) ? actual : null;
+    else rama = ramaDelEmpuje(g, una, actual, ramas.has(c.raiz), consultar);
+    if (rama) return { dir: una, raiz: c.raiz, sub: g.sub, rama, worktrees: c.worktrees, ramaDeAntes: c.rama };
   }
   return null;
 }
@@ -91,16 +188,13 @@ function copiaCompartida(command, { cwd = process.cwd(), home, consultar = git }
 /** El texto del freno: qué pasó y desde dónde trabajar en su lugar. */
 function mensaje(c) {
   const que = c.sub === 'commit' ? 'commit' : 'empuje';
-  const enRama = c.rama && !RAMAS_PRINCIPALES.has(c.rama);
-  return `🔒 ${que} desde la copia compartida de ${c.raiz}: es la carpeta principal del repo y de ella cuelgan ${c.worktrees} `
-    + 'worktree(s). Ahí trabajan todas las sesiones de la máquina; una rama o un commit de una sesión en esa carpeta le '
-    + 'cambian el piso a las demás.\n'
-    + 'Cómo seguir: trabajá en un worktree propio, `git -C <copia> worktree add ../<repo>--wt-<nombre> -b <rama> origin/main`, '
-    + 'y commiteá y empujá desde ahí (guides/git-worktrees.md).\n'
-    + (enRama
-      ? `La copia quedó en la rama ${c.rama}: volvela a main (\`git -C ${c.raiz} checkout main\`) y seguí esa rama desde un `
-        + `worktree (\`git -C ${c.raiz} worktree add ../<repo>--wt-<nombre> ${c.rama}\`).\n`
-      : '');
+  return `🔒 ${que} de la rama ${c.rama} desde la copia compartida de ${c.raiz}: es la carpeta principal del repo y de ella `
+    + `cuelgan ${c.worktrees} worktree(s) de trabajo. Esa carpeta es de todas las sesiones de la máquina: una rama de trabajo `
+    + 'ahí le cambia el piso a las demás.\n'
+    + `Cómo seguir: volvé la copia a su rama principal y seguí la rama ${c.rama} desde un worktree propio: `
+    + `\`git -C ${c.raiz} worktree add ../<repo>--wt-<nombre> ${c.rama}\` (o \`-b <rama> origin/<rama principal>\` para una nueva). `
+    + 'Lo que tengas sin commitear viaja con `git stash push -u -m <nombre>` acá y `git stash apply` allá. Después commiteá '
+    + 'y empujá desde el worktree (guides/git-worktrees.md).\n';
 }
 
-module.exports = { copiaCompartida, copiaDe, mensaje, RULE: 'copia-compartida' };
+module.exports = { copiaCompartida, copiaDe, esDeTrabajo, mensaje, RULE: 'copia-compartida' };
