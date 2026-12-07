@@ -613,8 +613,12 @@ test('T23 ZeroTests_DotnetYNodeQueNoCorrieronNinguna @story-9.3 @ac-8', () => {
   // lo que el archivo escribió sin salto de línea queda pegado delante: igual es un archivo sin pruebas
   assert.strictEqual(cuantasPruebas('cargando datos...✔ a.test.js (46.1ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\n', 'node --test'), 0, 'spec con texto delante');
   assert.strictEqual(cuantasPruebas('cargando datos...# Subtest: a.test.js\nok 1 - a.test.js\n# tests 1\n# pass 1\n', 'node --test'), 0, 'tap con texto delante');
-  // una prueba de adentro (con sangría) no es un archivo
+  for (const delante of ['  cargando', '\tcargando']) {
+    assert.strictEqual(cuantasPruebas(`${delante}✔ a.test.js (46.1ms)\nℹ tests 1\nℹ pass 1\n`, 'node --test'), 0, JSON.stringify(delante));
+  }
+  // una prueba de adentro (con sangría) no es un archivo, ni el cierre de un `describe` que se llama como uno
   assert.strictEqual(cuantasPruebas('▶ a.test.js\n  ✔ lee x.js (1ms)\n▶ a.test.js (3ms)\nℹ tests 1\nℹ pass 1\n', 'node --test'), 1);
+  assert.strictEqual(cuantasPruebas('▶ parser.js\n  ✔ separa (0.5ms)\n✔ parser.js (2ms)\nℹ tests 1\nℹ suites 1\nℹ pass 1\n', 'node --test'), 1, 'describe');
   // límite conocido: una prueba de primer nivel cuyo título termina como un archivo se toma por archivo; frena de más,
   // nunca deja pasar un cero
   assert.strictEqual(cuantasPruebas('# Subtest: carga a.test.js\nok 1 - carga a.test.js\n# tests 1\n# pass 1\n', 'node --test'), 0);

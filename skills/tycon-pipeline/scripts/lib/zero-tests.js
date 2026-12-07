@@ -43,10 +43,12 @@ function archivosSinPruebasDeNode(texto) {
   for (let i = 0; i < lineas.length; i++) {
     const m = /^(?:not )?ok \d+ - (.+?)\s*$/.exec(lineas[i]);
     if (m && i > 0 && esArchivo(m[1]) && lineas[i - 1].trimEnd().endsWith(`# Subtest: ${m[1]}`)) { n++; continue; }
-    // en la primera columna, o detrás de lo que el archivo escribió sin salto de línea (nunca detrás de una sangría: ésas
-    // son las pruebas de adentro)
-    const s = /^(?!\s)(?:.*?)[✔✖] (.+) \([\d.]+m?s\)\s*$/.exec(lineas[i]);
-    if (s && esArchivo(s[1])) n++;
+    // en la primera columna, o pegado a lo que el archivo escribió sin salto de línea (aunque empiece con espacios): un
+    // carácter visible justo antes de la marca. Detrás de una sangría sola, es una prueba de adentro. Y el cierre de un
+    // `describe` viene después de sus pruebas, con sangría: no es un archivo sin pruebas
+    const s = /^(?:.*\S)?[✔✖] (.+) \([\d.]+m?s\)\s*$/.exec(lineas[i]);
+    const anterior = i > 0 ? lineas[i - 1] : '';
+    if (s && esArchivo(s[1]) && !/^\s+\S/.test(anterior)) n++;
   }
   return n;
 }
