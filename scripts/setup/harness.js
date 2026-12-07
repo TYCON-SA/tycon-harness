@@ -1084,6 +1084,23 @@ function installPlan(ctx, { pinned = null } = {}) {
  * Nunca frena la instalación del arnés: si falla, devuelve `{ ok: false, note }` con qué pasó y cómo reintentar.
  * @returns {{ ok: boolean, note: string|null }}
  */
+/**
+ * uv y un Python 3.11 o más, requisitos de BMAD 7 (T-599): los instala si faltan, sin administrador, o devuelve el aviso
+ * con el paso exacto. Lo hace ensure-uv-python.js del árbol instalado; un árbol que no lo trae, o una casa de laboratorio,
+ * no da renglones. Nunca hace fallar la instalación.
+ */
+function uvPythonInstall(ctx, tree) {
+  const script = path.join(tree, 'scripts', 'setup', 'ensure-uv-python.js');
+  if (!fs.existsSync(script)) return [];
+  try {
+    let stateDir = null;
+    try { stateDir = require(path.join(tree, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(ctx.home); } catch (_) { /* sin sello */ }
+    return require(script).paraInstalar({ home: ctx.home, env: ctx.env, stateDir });
+  } catch (e) {
+    return [`uv y Python: no pude revisarlos (${String(e && e.message).split('\n')[0]}); el arnés quedó instalado`];
+  }
+}
+
 function codegraphInstall({ tree, env = process.env, platform = process.platform }) {
   const win = platform === 'win32';
   const script = path.join(tree, 'scripts', 'setup', win ? 'install-codegraph.ps1' : 'install-codegraph.sh');
@@ -2419,6 +2436,8 @@ function cmdInstall(ctx) {
     // los pasos que hizo el programa o «sin cambios»
     // CodeGraph, si la organización lo prende y faltaba: lo cubrió el «¿Instalo?»; si falla, el arnés sigue y lo dice
     const cgLine = asked.codegraphInstall ? codegraphInstall({ tree, env: ctx.env }).note : null;
+    // uv y Python para BMAD 7: sólo con el aplicador corrido acá (en --from-existing lo hace la instalación de su padre)
+    const uvLines = applied ? uvPythonInstall(ctx, tree) : [];
     if (!applied) {
       const steps = pieces.length ? `piezas escritas: ${pieces.join(', ')}` : 'sin cambios: ya estaba instalado así';
       const lines = [head, `versión: ${state.version.number}`, `canal: ${state.channel} · aplicación: ${policy.apply}`, steps, ...notes, ...(cgLine ? [cgLine] : [])];
@@ -2438,8 +2457,8 @@ function cmdInstall(ctx) {
       thirdParty: ctx.env.TYCON_NO_AUTOINSTALL === '1' ? null : (ctx.env.TYCON_THIRD_PARTY === '0' ? 'off' : thirdPartyDeclared(tree)),
       warnings: applied.warnings, backup: snap && snap.dir, log: S.paths(ctx.home).log,
     });
-    if (blindLine) return { code: 1, lines: [head, ...summary, ...(cgLine ? [cgLine] : []), blindLine] };
-    return { code: 0, lines: [head, ...summary, ...(cgLine ? [cgLine] : [])] };
+    if (blindLine) return { code: 1, lines: [head, ...summary, ...(cgLine ? [cgLine] : []), ...uvLines, blindLine] };
+    return { code: 0, lines: [head, ...summary, ...(cgLine ? [cgLine] : []), ...uvLines] };
   }, { env: ctx.env, onBusy: busy });
 }
 

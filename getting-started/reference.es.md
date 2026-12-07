@@ -48,9 +48,11 @@ Diez palabras, cada una con un solo sentido en estas páginas:
   firmar con un click. Sin él no se midió qué pasa con esos controles: por eso se pide. El arnés se baja igual, como
   archivos. Python no hace falta para el arnés (sí para las skills de planificación de la versión 7, abajo). Por WSL, lo mismo que en Mac y Linux, dentro de WSL.
 - **En Mac y Linux**: Bash, Python 3, `tar`, `curl` y Node 24 (alcanza con Node 22 o posterior; probado en 22 y 24). Git no hace falta.
-- **Para las skills de planificación de la versión 7** (`bmad` 7, en una máquina que el equipo sumó a esa versión):
-  `uv` y un Python 3.11 o más que `uv` encuentre (`uv python find ">=3.11"`). Sin ellos el arnés anda igual y la máquina
-  sigue con la versión 6, con un aviso que dice qué instalar.
+- **Para las skills de planificación de la versión 7** (`bmad` 7): `uv` y un Python 3.11 o más que `uv` encuentre
+  (`uv python find ">=3.11"`). El instalador los revisa y, si faltan, los instala sin pedir administrador: `uv` con
+  Homebrew, winget o pipx, y Python con `uv python install 3.12`. Si no puede (en Linux sin pipx ni Homebrew, `uv` pide
+  `sudo`), dice el paso exacto e instala lo demás. Sin ellos la máquina sigue con la versión 6, con un aviso que dice qué
+  instalar.
 - **Node 20**: 20 se tolera sólo para actualizar una instalación existente; no se prueba.
 - **Los revisores para tu tecnología** que trae tu equipo pueden pedir más (los de .NET, el SDK de .NET de tu plugin):
   lo dice cada paquete.
@@ -100,10 +102,10 @@ brew install node python
 
 **En Linux**, lo mismo con el gestor de paquetes de tu distribución. Comprobá que `node --version` diga Node 24 (o 22).
 
-**Para las skills de planificación de la versión 7**, además, `uv` y un Python 3.11 o más. Con winget,
-`winget install --id=astral-sh.uv -e` y `winget install --id=Python.Python.3.12 -e`; con Homebrew, `brew install uv python`;
-en Linux, `uv` con `pipx install uv` (o `dnf`, `pacman`) y, si el Python de la distribución es anterior a 3.11,
-`uv python install 3.12`. Comprobalo con `uv python find ">=3.11"`. Sin ellos la máquina sigue con la versión 6.
+**Para las skills de planificación de la versión 7**, además, `uv` y un Python 3.11 o más. El instalador los instala si
+faltan (winget o Homebrew para `uv`, `uv python install 3.12` para Python); en Linux sin pipx ni Homebrew, instalá `uv`
+vos con `sudo apt install -y pipx && pipx install uv` (o `dnf`, `pacman`). Comprobalo con `uv python find ">=3.11"`.
+`TYCON_UV_AUTO_INSTALL=0` deja sólo el aviso. Sin ellos la máquina sigue con la versión 6.
 
 ### 2. Bajar e instalar
 

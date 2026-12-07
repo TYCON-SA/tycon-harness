@@ -29,10 +29,10 @@ Bajar el arnés va siempre sin credencial y casi no pasa por la API: gasta una s
    node --version; npx --version; python3 --version; tar --version
    Esperado: node v24 (con v22 también anda), npx (viene con node), python3 3.algo, y tar. Lo que falte, decime que lo instale yo con Homebrew
    (https://brew.sh si no lo tengo), de a uno:  brew install node · brew install python
-   Para BMAD 7 (las skills de planificación, cuando el equipo suma esta máquina a la versión 7) hacen falta también uv
-   y un Python 3.11 o más. Mirá con:  uv --version; uv python find ">=3.11"
-   Si falta alguno, decime que lo instale yo con Homebrew, de a uno:  brew install uv · brew install python
-   Sin ellos el arnés anda igual y la máquina sigue con BMAD 6: no frenes la instalación por esto.
+   Para BMAD 7 (las skills de planificación) hacen falta también uv y un Python 3.11 o más. No los instales antes: el
+   instalador del arnés los revisa y, si faltan, los instala solo sin pedir administrador (uv con Homebrew, Python con
+   uv). Si no puede, lo dice con el paso exacto y sigue con lo demás: hacé ese paso al final. No frenes la instalación
+   por esto. Para mirar después:  uv --version; uv python find ">=3.11"
    (git NO hace falta: el arnés se baja como archivos, no se clona.)
 
 2. Ver el plan de instalación (no instala nada): dame esta línea para mi terminal:

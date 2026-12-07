@@ -2118,6 +2118,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/ensure-uv-python.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/prod-guard-test-homes.test.js",
       "requiere": []
     },
