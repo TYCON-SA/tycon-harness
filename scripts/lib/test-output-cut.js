@@ -52,7 +52,16 @@ function corta(texto) {
 // programas que nombran una prueba sin correrla (`grep -rn "&& node --test" x`, `git commit -m "… node --test …"`)
 const NO_CORREN = new Set(['echo', 'printf', 'grep', 'egrep', 'rg', 'git', 'gh', 'cat', 'sed', 'awk', 'jq', 'find', 'ls', 'wc', 'sort']);
 // lo que queda de una redirección después de cerrar un grupo (`(…) 2>&1 | tail`): no es un comando
-const soloRedireccion = (t) => /^(?:\d*(?:>>?|<)&?\s*\S+\s*|&>>?\s*\S+\s*)*$/.test(String(t).trim());
+// (palabra por palabra, sin una expresión con cuantificadores anidados: con ellos, un texto armado tarda una eternidad)
+function soloRedireccion(t) {
+  const w = String(t).trim().split(/\s+/).filter(Boolean);
+  for (let i = 0; i < w.length; i++) {
+    const m = /^(?:\d*(?:>>?|<)&?|&>>?)(.*)$/.exec(w[i]);
+    if (!m) return false;
+    if (!m[1]) { if (i + 1 >= w.length) return false; i++; }   // `> archivo`: el destino es la palabra siguiente
+  }
+  return true;
+}
 const ABRE_BUCLE = /^(?:for|while|until|select|if)\b/;
 const CIERRA_BUCLE = /^(?:done|fi)\b/;
 
