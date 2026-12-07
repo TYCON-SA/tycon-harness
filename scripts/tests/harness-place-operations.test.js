@@ -711,6 +711,12 @@ test('T46 OldStateDir_RewritesClaudeAndCodexLines_ThenRetires_RealFolderUntouche
     assert.ok(isLink(TH.legacyStateDir(h2)), '(b) con la línea @ se retiró');
     assert.strictEqual(homeHash(h2), before2, '(b) se reescribió algo con un uso que no se reescribe');
     assert.strictEqual(CP.oldPlacesPlan({ home: h2, systemRoot: sys }).find((x) => x.id === '.tycon-pipeline').keep, 'use', '(b) el motivo');
+    // (b2) una nota en CLAUDE.md que la nombra sin `@` (Claude no la carga, nada la usa): se retira igual
+    const h2b = moved('estado-claude-md-nota');
+    fs.writeFileSync(path.join(h2b, '.claude', 'CLAUDE.md'), 'El estado del arnés vivía en ~/.claude/.tycon-pipeline\n');
+    assert.ok(CP.oldPlacesPlan({ home: h2b, systemRoot: sys }).find((x) => x.id === '.tycon-pipeline').retire, '(b2) el plan no la retira con una nota sin @');
+    const r2b = CP.retireOldPlaces({ home: h2b, systemRoot: sys });
+    assert.ok(!exists(TH.legacyStateDir(h2b)), `(b2) una nota sin @ en CLAUDE.md dejó el enlace: ${r2b.lines.join(' · ')}`);
     // (c) una máquina sin mudar, con la carpeta real y los mismos renglones: nada se toca, ni con la reescritura sola
     const h3 = home('estado-sin-mudar');
     fs.mkdirSync(TH.legacyStateDir(h3), { recursive: true });
