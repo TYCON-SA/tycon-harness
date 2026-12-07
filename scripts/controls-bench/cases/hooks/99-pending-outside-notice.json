@@ -24,7 +24,7 @@
           "expect": {
             "stdout_re": [
               "pendiente fuera de la puerta en .*: una deuda «DEF-9\\.9-a-mano» se escribió en tasks/todo\\.md",
-              "pending\\.js create --kind"
+              "pending\\.js\" create --kind"
             ]
           }
         },
