@@ -8,14 +8,20 @@
  * QUÉ FIJA:
  *   · qué cuenta: pedidos abiertos distintos con alguna ejecución en cola o en curso, también las que nombran el pedido y
  *     no la rama; no el pedido de la rama que se empuja, ni main, ni la cola de merge, ni un pedido cerrado;
- *   · con 3 no sale y el aviso dice cuántos y cuáles; con 2, sale callado;
+ *   · con 3 no sale y el aviso dice cuántos y cuáles; con 2, sale callado; una rama cuyo pedido ya tiene la CI en marcha
+ *     no suma, y un empuje con más ramas nuevas que el tope dice que se empuje de a menos;
  *   · otro repo, otra organización, borrar una rama o empujar sólo una marca no lo tocan, y no se le pregunta a nadie;
  *   · sin poder preguntar (el repo no declarado, la plataforma que no contesta, ejecuciones que no dicen de qué son),
- *     sale con una línea de aviso;
+ *     sale con una línea de aviso, que queda en ci-queue.log;
  *   · pregunta por la capa de plataforma: la cola con el conector del repo y los pedidos sin leer sus controles;
- *   · el pre-push global lo llama sólo si las reglas del repo dejaron salir, y su «no» frena el empuje.
- * Nada sale a la red: la capa de plataforma y el arnés del cableado son de mentira, en carpetas de mkdtemp.
- * Correr: node --test scripts/tests/pre-push-ci-queue.test.js   (~1 s)
+ *   · la cuenta guardada 60 segundos sólo dice que no: si con ella el empuje saldría, se pregunta de nuevo; un «no pude
+ *     contar» no se guarda; el tope de 15 segundos corta también a los procesos que la pregunta lanzó;
+ *   · de punta a punta sobre un árbol con la forma del arnés instalado (sin .git), sin inyectar nada: reconoce el repo
+ *     y la máquina, cuenta, frena con el código de espera y deja el registro;
+ *   · el pre-push global lo llama antes de las reglas del repo; su «espera» frena el empuje y un error suyo no.
+ * Nada sale a la red: la capa de plataforma, el programa de la plataforma y el arnés del cableado son de mentira, en
+ * carpetas de mkdtemp.
+ * Correr: node --test scripts/tests/pre-push-ci-queue.test.js   (~5 s)
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -25,12 +31,15 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const Q = require('../hooks/pre-push-ci-queue.js');
-const DISPATCHER = path.join(__dirname, '..', 'hooks', 'git-pre-push-global.sh');
+const RAIZ = path.join(__dirname, '..', '..');
+const DISPATCHER = path.join(RAIZ, 'scripts', 'hooks', 'git-pre-push-global.sh');
 
 const SHA = 'a'.repeat(40);
 const ZERO = '0'.repeat(40);
 const push = (branch, sha = SHA) => `refs/heads/${branch} ${sha} refs/heads/${branch} ${ZERO}\n`;
 const abierto = (number, sourceBranch) => ({ number, sourceBranch });
+const tmp = (nombre) => fs.mkdtempSync(path.join(os.tmpdir(), `ci-queue-${nombre}-`));
+const borrar = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
 test('pushedBranches_SoloLasRamasQueSeEmpujan', () => {
   const input = push('wt/a') + `refs/heads/vieja ${ZERO} refs/heads/vieja ${SHA}\n` + `refs/tags/v1 ${SHA} refs/tags/v1 ${ZERO}\n\n`;
@@ -49,15 +58,26 @@ test('countRunning_CuentaPedidosDistintosConEjecucionEnMarcha', () => {
     { branch: 'wt/cerrado' }, { changeRequest: 99 },               // sin pedido abierto, no
     { state: 'queued' },                                           // no dice de qué es: se cuenta aparte
   ];
-  assert.deepStrictEqual(Q.countRunning({ runs, open, pushed: ['wt/yo'] }), {
-    running: [{ number: 10, branch: 'wt/a' }, { number: 11, branch: 'wt/b' }], unknown: 1,
-  });
+  assert.deepStrictEqual(Q.countRunning({ runs, open, pushed: ['wt/yo', 'wt/nueva'] }), {
+    running: [{ number: 10, branch: 'wt/a' }, { number: 11, branch: 'wt/b' }], mine: ['wt/yo'], unknown: 1,
+  }, 'de las ramas que se empujan, dice cuáles ya tienen la CI en marcha');
+});
+
+test('countRunning_EjecucionDeMainQueNoNombraUnPedido_NoCuenta_YQuedaLaPrimeraHora', () => {
+  // un pedido abierto desde el `main` de una copia ajena del repo: la ejecución de cada merge a main no es suya
+  const open = [abierto(20, 'main'), abierto(21, 'wt/a')];
+  assert.deepStrictEqual(Q.countRunning({ runs: [{ branch: 'main' }], open, pushed: ['wt/yo'] }), { running: [], mine: [], unknown: 0 });
+  assert.deepStrictEqual(Q.countRunning({ runs: [{ branch: 'main', changeRequest: 20 }], open, pushed: ['wt/yo'] }).running, [{ number: 20, branch: 'main' }],
+    'si la ejecución nombra el pedido, sí cuenta');
+  const conHora = [{ branch: 'wt/a', since: '2026-12-07T10:30:00Z' }, { changeRequest: 21, since: '2026-12-07T10:00:00Z' }, { branch: 'wt/a', since: 'no es una hora' }];
+  assert.deepStrictEqual(Q.countRunning({ runs: conHora, open, pushed: [] }).running, [{ number: 21, branch: 'wt/a', since: '2026-12-07T10:00:00Z' }]);
 });
 
 const base = (extra = {}) => ({ remoteUrl: 'https://plataforma.invalid/acme/arnes.git', input: push('wt/yo'), top: '/r',
   repoOf: () => ({ platform: 'x', org: 'acme', repo: 'arnes' }), isOwner: () => true, ...extra });
-const enMarcha = (n, extra = []) => async () => ({ ok: true, open: Array.from({ length: n }, (_, i) => abierto(100 + i, `wt/p${i}`)),
+const respuesta = (n, extra = [], abiertos = []) => ({ ok: true, open: [...Array.from({ length: n }, (_, i) => abierto(100 + i, `wt/p${i}`)), ...abiertos],
   runs: [...Array.from({ length: n }, (_, i) => ({ branch: `wt/p${i}` })), ...extra] });
+const enMarcha = (n, extra = [], abiertos = []) => async () => respuesta(n, extra, abiertos);
 
 test('decide_ConTresNoSaleYDiceCualesConDosSaleCallado', async () => {
   const tres = await Q.decide(base({ ask: enMarcha(3) }));
@@ -71,20 +91,37 @@ test('decide_ConTresNoSaleYDiceCualesConDosSaleCallado', async () => {
   const dudosa = await Q.decide(base({ ask: enMarcha(2, [{ state: 'queued' }]) }));
   assert.strictEqual(dudosa.code, 0);
   assert.match(dudosa.lines[0], /1 ejecución\(es\) no dicen de qué pedido son/);
+  // el aviso dice desde cuándo corre cada uno, si la plataforma lo dio
+  const now = Date.parse('2026-12-07T12:00:00Z');
+  const conHora = await Q.decide(base({ now, ask: async () => ({ ...respuesta(3), runs: [0, 1, 2].map((i) => ({ branch: `wt/p${i}`, since: '2026-12-07T10:25:00Z' })) }) }));
+  assert.match(conHora.lines[0], /#100 \(wt\/p0, hace 95 min\), #101 \(wt\/p1, hace 95 min\)/);
 });
 
-test('decide_UnBorradoSaleYVariasRamasSumanCadaUna', async () => {
-  const conBorrador = async () => ({ ok: true, runs: [0, 1, 2].map((i) => ({ branch: `wt/p${i}` })),
-    open: [...[0, 1, 2].map((i) => abierto(100 + i, `wt/p${i}`)), { number: 200, sourceBranch: 'wt/yo', draft: true }] });
-  assert.strictEqual((await Q.decide(base({ ask: conBorrador }))).code, 0, 'el pedido de la rama está en borrador: su CI no corre');
+test('decide_UnBorradorSaleYVariasRamasSumanCadaUna', async () => {
+  const yoEnBorrador = [{ number: 200, sourceBranch: 'wt/yo', draft: true }];
+  assert.deepStrictEqual(await Q.decide(base({ ask: enMarcha(3, [], yoEnBorrador) })), { code: 0, lines: [] }, 'el pedido de la rama está en borrador: su CI no corre');
   const dos = await Q.decide(base({ ask: enMarcha(2), input: push('wt/yo') + push('wt/otra') }));
   assert.strictEqual(dos.code, 1, 'con 2 en marcha, dos ramas nuevas pasan el tope');
   assert.match(dos.lines[0], /este empuje suma 2/);
 });
 
+test('decide_LaRamaCuyoPedidoYaCorreNoSumaYCuatroRamasNoSalenNunca', async () => {
+  // con 3 ajenos en marcha y el mío también: mi empuje reemplaza su ejecución, no suma una
+  const elMioCorre = enMarcha(3, [{ branch: 'wt/yo' }], [abierto(200, 'wt/yo')]);
+  assert.deepStrictEqual(await Q.decide(base({ ask: elMioCorre })), { code: 0, lines: [] });
+  // la misma cola, con otra rama más en el empuje: ésa sí suma
+  assert.strictEqual((await Q.decide(base({ ask: elMioCorre, input: push('wt/yo') + push('wt/otra') }))).code, 1);
+  // más ramas nuevas que el tope: con la cola vacía tampoco sale, y el aviso no manda a esperar
+  const cuatro = await Q.decide(base({ ask: enMarcha(0), input: ['a', 'b', 'c', 'd'].map((b) => push(`wt/${b}`)).join('') }));
+  assert.strictEqual(cuatro.code, 1);
+  assert.match(cuatro.lines[0], /^⛔ EMPUJE EN ESPERA — este empuje lleva 4 ramas que arrancan su CI, y el tope de pedidos con la CI en marcha es 3: así no sale nunca\./);
+  assert.match(cuatro.lines[1], /Empujá de a menos ramas \(ahora hay 0 en marcha\)/);
+  assert.ok(!cuatro.lines.some((l) => /cuando baje/.test(l)));
+});
+
 test('decide_OtroRepoOtraOrganizacionUnBorradoOUnaMarca_NoLoTocan', async () => {
   let preguntas = 0;
-  const ask = async () => { preguntas++; return enMarcha(5)(); };
+  const ask = async () => { preguntas++; return respuesta(5); };
   assert.strictEqual((await Q.decide(base({ ask, repoOf: () => null }))).code, 0, 'otro repo');
   assert.strictEqual((await Q.decide(base({ ask, isOwner: () => false }))).code, 0, 'otra organización');
   assert.strictEqual((await Q.decide(base({ ask, input: `refs/heads/x ${ZERO} refs/heads/x ${SHA}\n` }))).code, 0, 'borrar una rama');
@@ -93,26 +130,37 @@ test('decide_OtroRepoOtraOrganizacionUnBorradoOUnaMarca_NoLoTocan', async () => 
   assert.strictEqual(preguntas, 0, 'en ninguno le pregunta a la plataforma');
 });
 
-test('decide_SinPoderPreguntar_SaleConAviso', async () => {
-  const aviso = (d) => { assert.strictEqual(d.code, 0); assert.strictEqual(d.lines.length, 1); return d.lines[0]; };
-  assert.match(aviso(await Q.decide(base({ ask: async () => ({ ok: false, why: 'la cola de la CI: red' }) }))),
-    /^⚠ no pude contar los pedidos con la CI en marcha \(la cola de la CI: red\): el empuje sale igual\.$/);
-  assert.match(aviso(await Q.decide(base({ ask: async () => { throw new Error('se cayó'); } }))), /se cayó/);
-  assert.match(aviso(await Q.decide(base({ repoOf: () => ({ undeclared: 'acme/arnes' }) }))), /no está declarado en team-repos\.json/);
+test('decide_SinPoderPreguntar_SaleConAvisoYQuedaEnElRegistro', async () => {
+  const st = tmp('registro');
+  try {
+    const aviso = (d) => { assert.strictEqual(d.code, 0); assert.strictEqual(d.lines.length, 1); return d.lines[0]; };
+    assert.match(aviso(await Q.decide(base({ stateDir: st, ask: async () => ({ ok: false, why: 'la cola de la CI: red' }) }))),
+      /^⚠ no pude contar los pedidos con la CI en marcha \(la cola de la CI: red\): el empuje sale igual\.$/);
+    assert.match(aviso(await Q.decide(base({ ask: async () => { throw new Error('se cayó'); } }))), /se cayó/);
+    assert.match(aviso(await Q.decide(base({ repoOf: () => ({ undeclared: 'acme/arnes' }) }))), /no está declarado en team-repos\.json/);
+    assert.match(aviso(await Q.decide(base({ ask: async () => ({ ok: true, runs: 'x' }) }))), /no tiene la forma esperada/);
+    await Q.decide(base({ stateDir: st, ask: enMarcha(3) }));
+    const registro = fs.readFileSync(path.join(st, Q.LOG), 'utf8').trim().split('\n');
+    assert.strictEqual(registro.length, 2, registro.join(' | '));
+    assert.match(registro[0], /^\d{4}-\d\d-\d\dT[\d:.]+Z no pude contar \(la cola de la CI: red\); salió wt\/yo$/);
+    assert.match(registro[1], /Z frenado: wt\/yo con 3 en marcha$/);
+  } finally { borrar(st); }
 });
 
 test('askPlatform_PreguntaLaColaConElConectorDelRepoYLosPedidosSinControles', async () => {
   const llamadas = [];
   const repo = { platform: 'x', org: 'acme', repo: 'arnes' };
+  const corrida = { id: 7, requestedBy: 'alguien', repo: 'acme/arnes', state: 'queued', since: '2026-12-07T10:00:00Z', branch: 'wt/a' };
   const P = {
     connector: (name) => (name === 'conector-x' ? { manifest: { label: 'X' } } : { problem: `sin ${name}` }),
     nameOf: (r) => `${r.org}/${r.repo}`,
-    call: async (m, op, args, opts) => { llamadas.push([op, args, opts.repo]); return { ok: true, value: [{ branch: 'wt/a' }] }; },
-    run: async (op, args, opts) => { llamadas.push([op, args, opts.repo]); return { ok: true, value: [abierto(1, 'wt/a')] }; },
+    call: async (m, op, args, opts) => { llamadas.push([op, args, opts.repo]); return { ok: true, value: [corrida, { changeRequest: 4, mergeQueue: true }, { state: 'queued' }] }; },
+    run: async (op, args, opts) => { llamadas.push([op, args, opts.repo]); return { ok: true, value: [{ ...abierto(1, 'wt/a'), title: 'un título', author: 'alguien' }] }; },
   };
   const TR = { connectorOf: (p) => (p === 'x' ? 'conector-x' : null) };
   const g = await Q.askPlatform(repo, { env: {}, P, TR });
-  assert.deepStrictEqual(g, { ok: true, runs: [{ branch: 'wt/a' }], open: [{ ...abierto(1, 'wt/a'), draft: false }] }, 'de cada pedido, sólo el número, la rama y si es borrador');
+  assert.deepStrictEqual(g, { ok: true, runs: [{ branch: 'wt/a', since: '2026-12-07T10:00:00Z' }, { changeRequest: 4, mergeQueue: true }, {}],
+    open: [{ ...abierto(1, 'wt/a'), draft: false }] }, 'de cada ejecución y de cada pedido, sólo lo que se cuenta');
   assert.deepStrictEqual(llamadas, [['queue.read', { repos: ['acme/arnes'] }, repo], ['change-request.list', { checks: false }, repo]]);
   // cada forma de no poder
   assert.match((await Q.askPlatform({ ...repo, platform: 'y' }, { env: {}, P, TR })).why, /sin/);
@@ -128,24 +176,252 @@ test('harnessRepo_ElRepoPublicoQueElArnesDeclara_AunqueNoSeaUnClon', () => {
   const declarado = { platform: 'x', org: 'acme', repo: 'arnes' };
   assert.deepStrictEqual(Q.harnessRepo('https://h/acme/arnes.git', { H, P: { identityByName: () => declarado } }), declarado);
   assert.deepStrictEqual(Q.harnessRepo('https://h/acme/arnes.git', { H, P: { identityByName: () => null } }), { undeclared: 'acme/arnes' });
-  assert.strictEqual(Q.harnessRepo('https://h/otro/repo', { H, P: { identityByName: () => declarado } }), null);
-  assert.strictEqual(Q.harnessRepo('no es una dirección', { H, P: { identityByName: () => declarado } }), null);
-  assert.strictEqual(Q.harnessRepo('https://h/acme/arnes.git', { H: { ...H, declaradas: () => ({ publicas: [] }) }, P: { identityByName: () => declarado } }), null, 'sin declararlo público, no');
+  // otro repo: sale antes de tocar la capa de plataforma
+  const noSeToca = { identityByName: () => { throw new Error('la capa de plataforma no se toca para otro repo'); } };
+  assert.strictEqual(Q.harnessRepo('https://h/otro/repo', { H, P: noSeToca }), null);
+  assert.strictEqual(Q.harnessRepo('no es una dirección', { H, P: noSeToca }), null);
+  assert.strictEqual(Q.harnessRepo('https://h/acme/arnes.git', { H: { ...H, declaradas: () => ({ publicas: [] }) }, P: noSeToca }), null, 'sin declararlo público, no');
 });
 
-// De punta a punta sobre un árbol con la forma del instalado (sin .git): el remoto público declarado, el perfil del
-// equipo dueño y la pregunta de mentira. Es el caso que una prueba que inyecta todo no ve.
-test('decide_EnUnArbolComoElInstalado_Cuenta', async () => {
-  const d = await Q.decide({ remoteUrl: 'https://github.com/TYCON-SA/tycon-harness.git', input: push('wt/yo'), top: null,
-    isOwner: () => true, ask: enMarcha(3) });
-  // el árbol de esta copia declara el repo público (scripts/setup/public-remotes.json); si su team-repos.json no está,
-  // avisa que no está declarado: en los dos casos no sale callado
-  assert.ok(d.code === 1 || /no está declarado/.test(d.lines[0] || ''), JSON.stringify(d));
+// ── la cuenta guardada y el tope de tiempo ─────────────────────────────────────────────────────────────────────────
+const REPO = { platform: 'x', org: 'acme', repo: 'arnes' };
+// la pregunta de mentira: anota cada vez que corre y con qué opciones
+const pregunta = (contesta) => { const f = async (file, args, opts) => { f.veces++; f.opciones = opts; f.args = args; return contesta(); }; f.veces = 0; return f; };
+const sale = (g) => ({ status: 0, stdout: JSON.stringify(g) });
+
+test('askWithLimit_GuardaLaRespuestaEntera60SegundosYElTopeViajaALaPregunta', async () => {
+  const st = tmp('cuenta');
+  try {
+    const bien = pregunta(() => sale(respuesta(1)));
+    assert.deepStrictEqual(await Q.askWithLimit(REPO, { stateDir: st, now: 1000, run: bien }), respuesta(1), 'la que se acaba de preguntar no dice cached');
+    assert.strictEqual(bien.opciones.timeout, 15000, 'el tope de 15 segundos viaja a la pregunta');
+    assert.strictEqual(Q.ASK_TIMEOUT_MS, 15000);
+    assert.deepStrictEqual(bien.args.slice(1), ['--ask', JSON.stringify(REPO)]);
+    assert.deepStrictEqual(await Q.askWithLimit(REPO, { stateDir: st, now: 1000 + 59000, run: bien }), { ...respuesta(1), cached: true });
+    assert.strictEqual(bien.veces, 1, 'dentro de los 60 segundos sale de lo guardado, y lo dice');
+    await Q.askWithLimit(REPO, { stateDir: st, now: 1000 + 59000, fresh: true, run: bien });
+    assert.strictEqual(bien.veces, 2, 'con fresh no se lee lo guardado');
+    await Q.askWithLimit(REPO, { stateDir: st, now: 1000 + 59000 + 60000, run: bien });
+    assert.strictEqual(bien.veces, 3, 'pasados los 60 segundos, vuelve a preguntar');
+    await Q.askWithLimit(REPO, { stateDir: st, now: 500, run: bien });
+    assert.strictEqual(bien.veces, 4, 'una cuenta con hora del futuro no vale');
+    await Q.askWithLimit({ ...REPO, repo: 'otro' }, { stateDir: st, now: 1000 + 59000 + 60000, run: bien });
+    assert.strictEqual(bien.veces, 5, 'la cuenta de otro repo no vale');
+    assert.deepStrictEqual(fs.readdirSync(st), [Q.CACHE], 'no queda el archivo de paso');
+    // un archivo a medias o con otra forma no se deja leer: se pregunta
+    for (const roto of ['{"key":', JSON.stringify({ key: JSON.stringify(REPO), at: 1000, value: { ok: true, runs: 'x', open: [] } })]) {
+      fs.writeFileSync(path.join(st, Q.CACHE), roto);
+      const otra = pregunta(() => sale(respuesta(0)));
+      await Q.askWithLimit(REPO, { stateDir: st, now: 1000, run: otra });
+      assert.strictEqual(otra.veces, 1, `con el archivo «${roto.slice(0, 12)}…» pregunta`);
+    }
+  } finally { borrar(st); }
 });
 
-// ── el cableado: el pre-push global lo llama después de las reglas del repo, y su «no» frena el empuje ──────────────
+test('askWithLimit_UnNoPudeContarNoSeGuarda', async () => {
+  const st = tmp('no');
+  try {
+    const formas = [
+      [() => ({ error: Object.assign(new Error('tope de tiempo'), { code: 'ETIMEDOUT' }) }), /no contestó en 15 segundos/],
+      [() => ({ error: new Error('no arrancó') }), /no arrancó/],
+      [() => ({ status: 1, stdout: 'x' }), /salió 1 sin respuesta legible/],
+      [() => sale({ ok: false, why: 'la cola de la CI: red' }), /la cola de la CI: red/],
+      [() => sale({ ok: true, runs: [] }), /no entiendo/],
+      [() => sale(null), /no devolvió nada/],
+      [() => { throw new Error('reventó'); }, /reventó/],
+    ];
+    for (const [contesta, why] of formas) {
+      const mal = pregunta(contesta);
+      const g = await Q.askWithLimit(REPO, { stateDir: st, now: 1000, run: mal });
+      assert.strictEqual(g.ok, false);
+      assert.match(g.why, why);
+      const g2 = await Q.askWithLimit(REPO, { stateDir: st, now: 2000, run: mal });
+      assert.strictEqual(g2.cached, undefined);
+      assert.strictEqual(mal.veces, 2, `${why}: la segunda vuelve a preguntar`);
+      assert.ok(!fs.existsSync(path.join(st, Q.CACHE)), `${why}: no se guarda`);
+    }
+  } finally { borrar(st); }
+});
+
+test('decide_LaCuentaGuardadaSoloDiceQueNo', async () => {
+  const st = tmp('guardada');
+  try {
+    // con 2 en marcha: cada empuje del mismo minuto pregunta de nuevo (el anterior ya puede estar en la cola)
+    let cola = 2;
+    const run = pregunta(() => sale(respuesta(cola)));
+    const empuje = (now) => Q.decide(base({ stateDir: st, now, ask: (r, o) => Q.askWithLimit(r, { stateDir: st, run, now, ...o }) }));
+    assert.strictEqual((await empuje(1000)).code, 0);
+    assert.strictEqual(run.veces, 1);
+    cola = 3;   // el empuje anterior ya arrancó su CI
+    const segundo = await empuje(2000);
+    assert.strictEqual(run.veces, 2, 'con la cuenta guardada saldría: pregunta de nuevo');
+    assert.strictEqual(segundo.code, 1, 'y la respuesta nueva lo frena');
+    // con la cola llena, los reintentos del mismo minuto comparten la cuenta
+    assert.strictEqual((await empuje(3000)).code, 1);
+    assert.strictEqual((await empuje(30000)).code, 1);
+    assert.strictEqual(run.veces, 2, 'un «no» sale de lo guardado, sin preguntar');
+    cola = 0;
+    assert.strictEqual((await empuje(2000 + 61000)).code, 0);
+    assert.strictEqual(run.veces, 3, 'pasado el minuto, pregunta');
+    // si la pregunta nueva no contesta, sale con aviso: lo guardado no se usa para dejar salir callado
+    const caida = pregunta(() => ({ error: Object.assign(new Error('x'), { code: 'ETIMEDOUT' }) }));
+    const d = await Q.decide(base({ stateDir: st, now: 2000 + 62000, ask: (r, o) => Q.askWithLimit(r, { stateDir: st, run: caida, now: 2000 + 62000, ...o }) }));
+    assert.strictEqual(caida.veces, 1);
+    assert.strictEqual(d.code, 0);
+    assert.match(d.lines[0], /no contestó en 15 segundos/);
+  } finally { borrar(st); }
+});
+
+test('runWithLimit_AlVencerCortaElProcesoYLosQueLanzo', async () => {
+  const T = tmp('tope');
+  try {
+    // un proceso que lanza otro y se queda esperándolo, como el conector con el programa de la plataforma
+    const nieto = path.join(T, 'nieto.js');
+    const hijo = path.join(T, 'hijo.js');
+    fs.writeFileSync(nieto, `require('fs').writeFileSync(${JSON.stringify(path.join(T, 'nieto.pid'))}, String(process.pid));\nsetTimeout(() => {}, 60000);\n`);
+    fs.writeFileSync(hijo, `require('child_process').spawnSync(process.execPath, [${JSON.stringify(nieto)}], { windowsHide: true });\n`);
+    const t0 = performance.now();   // cuánto tarda, no qué hora es
+    const r = await Q.runWithLimit(process.execPath, [hijo], { timeout: 1500 });
+    assert.strictEqual(r.error && r.error.code, 'ETIMEDOUT');
+    assert.ok(performance.now() - t0 < 10000,'vuelve al vencer el tope, no cuando el proceso termina');
+    const pid = Number(fs.readFileSync(path.join(T, 'nieto.pid'), 'utf8'));
+    let vivo = true;
+    for (let i = 0; i < 50 && vivo; i++) {
+      try { process.kill(pid, 0); await new Promise((ok) => setTimeout(ok, 100)); } catch (_) { vivo = false; }
+    }
+    assert.strictEqual(vivo, false, 'el proceso que lanzó no queda vivo');
+    // sin vencer: la salida entera y el código
+    const largo = await Q.runWithLimit(process.execPath, ['-e', 'process.stdout.write("x".repeat(300000), () => process.exit(3))'], { timeout: 20000 });
+    assert.deepStrictEqual([largo.status, largo.stdout.length], [3, 300000]);
+    assert.strictEqual((await Q.runWithLimit(path.join(T, 'no-existe'), [], { timeout: 5000 })).error.code, 'ENOENT');
+  } finally { borrar(T); }
+});
+
+// ── de punta a punta, sobre un árbol con la forma del arnés instalado ──────────────────────────────────────────────
+// Un arnés instalado no es un clon: no tiene .git ni origin, y trae el perfil del equipo, sus repos y el remoto público
+// que declara. Nada se inyecta: corre el guion de verdad, con su capa de plataforma y su conector, contra un programa
+// de la plataforma de mentira. Es el caso que una prueba con las costuras inyectadas no ve.
+const GH_FALSO = `'use strict';
+const fs = require('fs');
+const ruta = process.argv[process.argv.length - 1];
+fs.appendFileSync(process.env.FAKE_CALLS, ruta + '\\n');
+if (process.env.FAKE_DOWN) { process.stderr.write('HTTP 500: se cayó'); process.exit(1); }
+const pedidos = Number(process.env.FAKE_REQUESTS || 0);
+const cadaUno = Number(process.env.FAKE_RUNS || 1);
+const relleno = 'r'.repeat(Number(process.env.FAKE_PADDING || 0));
+const pagina = Number((/[?&]page=(\\d+)/.exec(ruta) || [])[1] || 1);
+const rama = (i) => 'wt/p' + i + relleno;
+let out;
+if (/\\/actions\\/runs\\?status=queued/.test(ruta)) {
+  const todas = [];
+  for (let i = 0; i < pedidos; i++) for (let j = 0; j < cadaUno; j++) todas.push({ id: i * 100000 + j + 1, status: 'queued', event: 'pull_request', head_branch: rama(i), created_at: '2026-12-07T10:00:00Z', actor: { login: 'alguien' } });
+  out = { workflow_runs: todas.slice((pagina - 1) * 100, pagina * 100) };
+} else if (/\\/actions\\/runs\\?status=in_progress/.test(ruta)) out = { workflow_runs: [] };
+else if (/\\/pulls\\?state=open/.test(ruta)) out = pagina === 1 ? Array.from({ length: pedidos }, (_, i) => ({ number: 100 + i, state: 'open', draft: false, head: { ref: rama(i), sha: 'b'.repeat(40) } })) : [];
+else { process.stderr.write('HTTP 404: ' + ruta); process.exit(1); }
+process.stdout.write(JSON.stringify(out));
+`;
+
+function arbolInstalado() {
+  const T = tmp('instalado');
+  const arnes = path.join(T, 'arnes');
+  for (const d of [['scripts', 'lib'], ['scripts', 'hooks'], ['scripts', 'setup'], ['integrations', 'github']]) {
+    fs.cpSync(path.join(RAIZ, ...d), path.join(arnes, ...d), { recursive: true });
+  }
+  fs.writeFileSync(path.join(arnes, 'scripts', 'setup', 'public-remotes.json'), JSON.stringify({ remotes: ['https://github.com/acme/arnes'] }));
+  fs.writeFileSync(path.join(arnes, 'team-profile.json'), '{}\n');
+  // todos en la plataforma del único conector que se copia: el árbol no trae otro para decir la forma de sus repos
+  const repo = (nombre) => ({ platform: 'github', org: 'acme', repo: nombre });
+  fs.writeFileSync(path.join(arnes, 'team-repos.json'), JSON.stringify({ version: 1, public: repo('arnes'),
+    profile: repo('perfil'), operations: repo('operaciones'), maintainers: repo('mantenimiento') }));
+  const gh = path.join(T, 'gh-falso.js');
+  fs.writeFileSync(gh, GH_FALSO);
+  const casa = path.join(T, 'casa');
+  const trabajo = path.join(T, 'trabajo');
+  fs.mkdirSync(casa); fs.mkdirSync(trabajo);
+  const llamadas = path.join(T, 'llamadas.txt');
+  // sin lo que la máquina de quien corre la prueba tenga puesto: ni su casa, ni su arnés, ni su sesión de la plataforma
+  const limpio = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TYCON_|GIT_|GH_|GITHUB_)/i.test(k)));
+  const empujar = (extra = {}, remoto = 'https://github.com/acme/arnes.git') => {
+    fs.rmSync(llamadas, { force: true });
+    const r = spawnSync(process.execPath, [path.join(arnes, 'scripts', 'hooks', 'pre-push-ci-queue.js'), 'origin', remoto], {
+      cwd: trabajo, input: push('wt/yo'), encoding: 'utf8', windowsHide: true,
+      env: { ...limpio, HOME: casa, USERPROFILE: casa, TYCON_HOME: path.join(casa, '.tycon'), TYCON_GH_CMD: gh, FAKE_CALLS: llamadas, GIT_CEILING_DIRECTORIES: T, ...extra },
+    });
+    let hechas = []; try { hechas = fs.readFileSync(llamadas, 'utf8').trim().split('\n'); } catch (_) { /* ninguna */ }
+    return { status: r.status, stderr: r.stderr, stdout: r.stdout, llamadas: hechas };
+  };
+  // un archivo del estado, esté donde lo ponga el arnés en una casa nueva
+  const delEstado = (nombre) => {
+    const pila = [casa];
+    while (pila.length) {
+      const d = pila.pop();
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) pila.push(path.join(d, e.name));
+        else if (e.name === nombre) return path.join(d, e.name);
+      }
+    }
+    return null;
+  };
+  return { T, arnes, empujar, delEstado };
+}
+
+test('instalado_SinGitNiInyectarNada_ReconoceElRepoCuentaYFrena', () => {
+  const a = arbolInstalado();
+  try {
+    assert.ok(!fs.existsSync(path.join(a.arnes, '.git')), 'el árbol no es un clon');
+    const tres = a.empujar({ FAKE_REQUESTS: '3' });
+    assert.strictEqual(tres.status, Q.WAIT_EXIT, `con 3 espera: ${tres.stderr}`);
+    assert.strictEqual(Q.WAIT_EXIT, 10);
+    assert.match(tres.stderr, /^⛔ EMPUJE EN ESPERA — hay 3 pedidos del arnés con su CI corriendo o esperando máquina, y el tope es 3: #100 \(wt\/p0, hace \d+ min\), #101 /);
+    assert.deepStrictEqual(tres.llamadas.map((l) => l.replace(/[?&]per_page=\d+|[?&]page=\d+/g, '')),
+      ['repos/acme/arnes/actions/runs?status=queued', 'repos/acme/arnes/actions/runs?status=in_progress', 'repos/acme/arnes/pulls?state=open'],
+      'le pregunta a la plataforma por la cola y por los pedidos abiertos del repo declarado');
+    const guardada = JSON.parse(fs.readFileSync(a.delEstado(Q.CACHE), 'utf8'));
+    assert.strictEqual(guardada.value.runs.length, 3, 'la cuenta queda en la carpeta del estado');
+    assert.match(fs.readFileSync(a.delEstado(Q.LOG), 'utf8'), /frenado: wt\/yo con 3 en marcha/);
+    // el reintento del mismo minuto no vuelve a preguntar: el «no» sale de lo guardado
+    const otra = a.empujar({ FAKE_REQUESTS: '0' });
+    assert.deepStrictEqual([otra.status, otra.llamadas], [Q.WAIT_EXIT, []]);
+    // con 2 sale callado (y pregunta, aunque haya una cuenta guardada: lo guardado no deja salir)
+    fs.rmSync(a.delEstado(Q.CACHE));
+    const dos = a.empujar({ FAKE_REQUESTS: '2' });
+    assert.deepStrictEqual([dos.status, dos.stderr], [0, '']);
+    assert.strictEqual(a.empujar({ FAKE_REQUESTS: '2' }).llamadas.length, 3);
+    // otro remoto: ni mira ni pregunta
+    const ajeno = a.empujar({ FAKE_REQUESTS: '5' }, 'https://github.com/otra/cosa.git');
+    assert.deepStrictEqual([ajeno.status, ajeno.stderr, ajeno.llamadas], [0, '', []]);
+    // la plataforma caída: sale con aviso, y queda en el registro
+    const caida = a.empujar({ FAKE_DOWN: '1' });
+    assert.strictEqual(caida.status, 0);
+    assert.match(caida.stderr, /^⚠ no pude contar los pedidos con la CI en marcha \(la cola de la CI: .*\): el empuje sale igual\.\n$/);
+    assert.match(fs.readFileSync(a.delEstado(Q.LOG), 'utf8'), /no pude contar \(la cola de la CI: .*\); salió wt\/yo/);
+  } finally { borrar(a.T); }
+});
+
+test('instalado_SinElPerfilDelEquipoNoMira', () => {
+  const a = arbolInstalado();
+  try {
+    fs.rmSync(path.join(a.arnes, 'team-profile.json'));
+    const d = a.empujar({ FAKE_REQUESTS: '5' });
+    assert.deepStrictEqual([d.status, d.stderr, d.llamadas], [0, '', []], 'una máquina sin el perfil del equipo que mantiene el arnés no pregunta');
+  } finally { borrar(a.T); }
+});
+
+test('instalado_UnaRespuestaLargaLlegaEntera', () => {
+  const a = arbolInstalado();
+  try {
+    // 3 pedidos con 300 ejecuciones cada uno y ramas de nombre largo: la respuesta de la pregunta pasa lo que entra en
+    // una tubería, y si el proceso saliera antes de terminar de escribirla llegaría cortada («sin respuesta legible»)
+    const d = a.empujar({ FAKE_REQUESTS: '3', FAKE_RUNS: '300', FAKE_PADDING: '230' });
+    assert.strictEqual(d.status, Q.WAIT_EXIT, d.stderr);
+    assert.ok(fs.statSync(a.delEstado(Q.CACHE)).size > 200000, 'la respuesta guardada es larga');
+  } finally { borrar(a.T); }
+});
+
+// ── el cableado: el pre-push global lo llama antes de las reglas del repo, y su «espera» frena el empuje ────────────
 test('cableado_ElPrePushGlobalLoLlamaAntesDeLasReglas', { skip: process.platform === 'win32' ? 'el despachador se prueba con bash' : false }, () => {
-  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-queue-'));
+  const T = tmp('cableado');
   try {
     const hooks = path.join(T, 'arnes', 'scripts', 'hooks');
     fs.mkdirSync(hooks, { recursive: true });
@@ -163,27 +439,20 @@ test('cableado_ElPrePushGlobalLoLlamaAntesDeLasReglas', { skip: process.platform
         env: { PATH: process.env.PATH, HOME: path.join(T, 'casa'), TYCON_GUIDES_DIR: path.join(T, 'arnes'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', ...rcs },
       });
       let llamadas = []; try { llamadas = fs.readFileSync(path.join(T, 'llamadas.txt'), 'utf8').trim().split('\n'); } catch (_) { /* nadie */ }
-      return { status: r.status, llamadas };
+      return { status: r.status, llamadas, stderr: r.stderr };
     };
-    assert.deepStrictEqual(correr({}), { status: 0, llamadas: ['freno', 'turno', 'reglas'] }, 'el turno va antes de las reglas: es lo barato');
-    assert.deepStrictEqual(correr({ RC_TURNO: '1' }), { status: 1, llamadas: ['freno', 'turno'] }, 'su «no» frena el empuje y las reglas no corren');
-    assert.deepStrictEqual(correr({ RC_REGLAS: '1' }), { status: 1, llamadas: ['freno', 'turno', 'reglas'] });
-    assert.deepStrictEqual(correr({ RC_FRENO: '1' }), { status: 1, llamadas: ['freno'] }, 'con el freno de publicación en rojo no pregunta');
-  } finally { fs.rmSync(T, { recursive: true, force: true }); }
-});
-
-test('askWithLimit_TopeDeTiempoYCuentaCompartida60Segundos', () => {
-  const st = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-queue-st-'));
-  try {
-    let corridas = 0;
-    const bien = () => { corridas++; return { status: 0, stdout: JSON.stringify({ ok: true, runs: [], open: [] }) }; };
-    const repo = { platform: 'x', org: 'acme', repo: 'arnes' };
-    assert.deepStrictEqual(Q.askWithLimit(repo, { stateDir: st, now: 1000, run: bien }), { ok: true, runs: [], open: [] });
-    Q.askWithLimit(repo, { stateDir: st, now: 1000 + 59000, run: bien });
-    assert.strictEqual(corridas, 1, 'dentro de los 60 segundos usa la cuenta guardada');
-    Q.askWithLimit(repo, { stateDir: st, now: 1000 + 61000, run: bien });
-    assert.strictEqual(corridas, 2, 'pasados, vuelve a preguntar');
-    assert.match(Q.askWithLimit({ ...repo, repo: 'otro' }, { stateDir: st, now: 1000, run: () => ({ error: { code: 'ETIMEDOUT' } }) }).why, /no contestó en 15 segundos/);
-    assert.match(Q.askWithLimit({ ...repo, repo: 'otro' }, { stateDir: st, now: 1000, run: () => ({ status: 1, stdout: 'x' }) }).why, /sin respuesta legible/);
-  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+    const sinAviso = (r) => { assert.doesNotMatch(r.stderr, /freno de empujes/); return { status: r.status, llamadas: r.llamadas }; };
+    assert.deepStrictEqual(sinAviso(correr({})), { status: 0, llamadas: ['freno', 'turno', 'reglas'] }, 'el turno va antes de las reglas: es lo barato');
+    assert.deepStrictEqual(sinAviso(correr({ RC_TURNO: '10' })), { status: 1, llamadas: ['freno', 'turno'] }, 'su «espera» frena el empuje y las reglas no corren');
+    assert.deepStrictEqual(sinAviso(correr({ RC_REGLAS: '1' })), { status: 1, llamadas: ['freno', 'turno', 'reglas'] });
+    assert.deepStrictEqual(sinAviso(correr({ RC_FRENO: '1' })), { status: 1, llamadas: ['freno'] }, 'con el freno de publicación en rojo no pregunta');
+    // un error del propio guion (a medio escribir, un node que muere) no es una «espera»: se dice y el empuje sigue
+    const roto = correr({ RC_TURNO: '1' });
+    assert.deepStrictEqual([roto.status, roto.llamadas], [0, ['freno', 'turno', 'reglas']]);
+    assert.match(roto.stderr, /⚠ el freno de empujes no pudo correr \(salió 1\): el empuje sale igual\./);
+    fs.writeFileSync(path.join(hooks, 'pre-push-ci-queue.js'), 'esto no es un guion {\n');
+    const aMedias = correr({});
+    assert.deepStrictEqual([aMedias.status, aMedias.llamadas], [0, ['freno', 'reglas']]);
+    assert.match(aMedias.stderr, /el freno de empujes no pudo correr/);
+  } finally { borrar(T); }
 });

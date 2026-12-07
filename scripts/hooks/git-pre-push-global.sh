@@ -22,7 +22,8 @@
 #   2b. Si el freno deja salir, corre las reglas que vigilan todo el repo del arnés (scripts/hooks/pre-push-repo-rules.js,
 #      del mismo arnés) sobre el commit que viaja; el guion decide si el empuje es del arnés. Si frena, no sale.
 #   2d. Antes de esas reglas (es lo barato), el freno de empujes (scripts/hooks/pre-push-ci-queue.js, del mismo arnés):
-#      con 3 pedidos del arnés con la CI en marcha, una rama más espera. Si frena, no sale y las reglas no corren.
+#      con 3 pedidos del arnés con la CI en marcha, una rama más espera. Si frena, no sale y las reglas no corren. Un
+#      error del propio guion no frena: se dice y el empuje sigue.
 #   2c. Si sale, avisa lo que la revisión del pedido va a pedir (scripts/hooks/pre-push-signature-notice.js, del mismo
 #      arnés): el comando de la firma de un cambio de control que no la trae, y main al día. Avisa, nunca frena.
 #   3. Si el freno no se puede correr (no está el guion, no hay `node`): el empuje sale si nada dice que sea del arnés
@@ -165,18 +166,22 @@ if [ -z "$WHY" ]; then
   fi
   _rc=$?
   [ "$_rc" -eq 0 ] || exit "$_rc"
-  # ── 2b. Las reglas que vigilan todo el repo del arnés, sobre el commit que viaja ─────────────────────────────────
-  # Del mismo arnés que el freno. El guion decide si el empuje es del arnés, a cualquier remoto. Si falta (un arnés a
-  # medio actualizar), lo decide el bloque de abajo («el freno no se pudo correr»): un empuje ajeno al arnés sale igual.
   # ── 2d. El freno de empujes (scripts/hooks/pre-push-ci-queue.js, del mismo arnés): con 3 pedidos del arnés con la CI
   # en marcha, una rama más no sale. Va antes de las reglas del repo: es lo barato, y con la cola llena cada reintento
   # no paga las suites para enterarse de que tiene que esperar. Decide él si el empuje es del arnés y de una máquina del
   # equipo que lo mantiene; sin poder preguntarle a la plataforma, deja salir. Sin la entrada de git no cuenta nada. Si
-  # falta (un arnés a medio actualizar), no frena: es un turno, no un freno de publicación.
+  # falta (un arnés a medio actualizar), no frena: es un turno, no un freno de publicación. Su «espera» es el código 10;
+  # cualquier otro distinto de 0 es un error del propio guion (a medio escribir, un node que muere): se dice y sale.
   QUEUE="$(dirname "$GUARD")/pre-push-ci-queue.js"
   if [ "$INPUT_OK" -eq 1 ] && [ -f "$QUEUE" ]; then
-    feed | "$HNODE" "$QUEUE" "$REMOTE_NAME" "$REMOTE_URL" || exit "$?"
+    feed | "$HNODE" "$QUEUE" "$REMOTE_NAME" "$REMOTE_URL"
+    _q=$?
+    [ "$_q" -ne 10 ] || exit 1
+    [ "$_q" -eq 0 ] || echo "⚠ el freno de empujes no pudo correr (salió $_q): el empuje sale igual." >&2
   fi
+  # ── 2b. Las reglas que vigilan todo el repo del arnés, sobre el commit que viaja ─────────────────────────────────
+  # Del mismo arnés que el freno. El guion decide si el empuje es del arnés, a cualquier remoto. Si falta (un arnés a
+  # medio actualizar), lo decide el bloque de abajo («el freno no se pudo correr»): un empuje ajeno al arnés sale igual.
   RULES="$(dirname "$GUARD")/pre-push-repo-rules.js"
   if [ -f "$RULES" ]; then
     if [ "$INPUT_OK" -eq 1 ]; then
