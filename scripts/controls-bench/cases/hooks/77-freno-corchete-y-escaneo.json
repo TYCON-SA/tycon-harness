@@ -57,8 +57,8 @@
           "setup": [
             "git init -q -b main . && mkdir -p scripts",
             "mkdir -p docs && for i in $(seq 1 600); do printf 'x\\n' > docs/n$i.md; done",
-            "{ printf \"# arma la historia de cada alumno\\nopen('salida.csv', 'w').write('x')\\n\"; yes '# xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' | head -n 6000; } > scripts/barrido.py",
-            "test \"$(wc -c < scripts/barrido.py)\" -gt 262144"
+            "{ printf \"# arma la historia de cada alumno\\nopen('salida.csv', 'w').write('x')\\n\"; yes '# xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' | head -n 12000; } > scripts/barrido.py",
+            "test \"$(wc -c < scripts/barrido.py)\" -gt 524288"
           ],
           "stdin": {
             "session_id": "bench-guion-grande",
@@ -82,8 +82,8 @@
             "git init -q -b main . && mkdir -p scripts spec/stories",
             "mkdir -p docs && for i in $(seq 1 600); do printf 'x\\n' > docs/n$i.md; done",
             "printf -- '---\\nstory: \"1.1\"\\nepic: \"1\"\\ntitle: \"x\"\\nstatus: in-progress\\n---\\n\\n# x\\n' > spec/stories/story-1.1.md",
-            "{ printf \"# cambia el estado de la historia\\nopen('salida.csv', 'w').write('x')\\n\"; yes '# xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' | head -n 6000; } > scripts/barrido.py",
-            "test \"$(wc -c < scripts/barrido.py)\" -gt 262144"
+            "{ printf \"# cambia el estado de la historia\\nopen('salida.csv', 'w').write('x')\\n\"; yes '# xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' | head -n 12000; } > scripts/barrido.py",
+            "test \"$(wc -c < scripts/barrido.py)\" -gt 524288"
           ],
           "stdin": {
             "session_id": "bench-guion-grande",

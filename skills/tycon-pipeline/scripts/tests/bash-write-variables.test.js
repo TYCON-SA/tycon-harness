@@ -19,6 +19,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+// un guion más grande que lo que el freno lee entero: sale del tope, así sigue siéndolo si el tope cambia
+const MAS_QUE_EL_TOPE = require(path.join(__dirname, '..', 'lib', 'bash-gate-words.js')).GUION_TOPE + 44 * 1024;
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
@@ -613,7 +615,7 @@ test('T36 GuionEnArchivoDetrasDeEnvoltoriosOpcionesYEnlaces_Frena', () => {
     guion('p.py', PY); guion('evil.py', PY); guion('p.js', JS); guion('pkg/__main__.py', PY);
     fs.chmodSync(guion('x.py', '#!/usr/bin/env python3\n' + PY), 0o755);
     guion('pl.pl', "open(F, '>specs/story-x.md'); print F 'x';\n");
-    guion('big.py', PY + '#' + 'a'.repeat(300 * 1024) + '\n');
+    guion('big.py', PY + '#' + 'a'.repeat(MAS_QUE_EL_TOPE) + '\n');
     guion('nul.js', JS.trim() + ' // \u0000\n');
     guion('imp.py', 'import evil\n');
     guion('ap.py', "import argparse\na = argparse.ArgumentParser(); a.add_argument('f'); f = a.parse_args().f\nopen(f, 'w').write('x')\n");
