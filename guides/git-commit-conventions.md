@@ -102,8 +102,9 @@ BIEN: chore(ci): re-trigger pipeline tras rotación del permiso de la CI en Key 
 
 ## Rebuild antes de commit — no commitear código que no compila
 
-Dentro de una ejecución, el portón de pruebas compila lo que prueba antes del commit. Fuera de una ejecución es una
-recomendación, sin control: modificar → compilar → probar → commitear, en ese orden.
+Es una recomendación: la CI del producto compila cada empuje; no se pide entrar con rojo. Dentro de una ejecución,
+además, el portón de pruebas compila lo que prueba antes del commit. Fuera de una ejecución, el orden recomendado es
+modificar → compilar → probar → commitear. No lleva freno propio.
 
 ### Backends .NET
 
