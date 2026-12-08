@@ -360,8 +360,12 @@ function cadenaDeWindows(medio) {
   procesos.push({ pid: 11476, ppid: medio.length ? 1807 + medio.length : 13712, inicio: ini('52:59.0000000'), ejecutable: W_NODE, comando: `${W_NODE} ${W_GUION}` });
   return procesos;
 }
-const bashCon = (programa, comando = W_COMANDO) => [programa, `"${programa}" -c "${comando.replace(/"/g, '\\"')}"`];
+// el texto entre comillas con las reglas de Windows: cada comilla con su barra, y las barras que van antes de una comilla, dobles
+const citarComillas = (s) => s.replace(/(\\*)"/g, '$1$1\\"');
+const bashCon = (programa, comando = W_COMANDO) => [programa, `"${programa}" -c "${citarComillas(comando)}"`];
 const enWindows = (arbol) => cv.diagnoseBox({ arbol, pid: 11476, casa: 'C:\\Users\\dev', plataforma: 'win32' });
+// una versión futura que lanza los ganchos con otro programa en el medio
+const CADENA_FUTURA = cadenaDeWindows([['C:\\x\\hook-runner.exe', `C:\\x\\hook-runner.exe --run "${citarComillas(W_COMANDO)}"`]]);
 
 // 🔴 Falla con: el control de cada versión nueva miraba sólo si salía el cuadro, no si el gancho que anota el click
 //    reconocía a quién lo lanza. Con una versión nueva de la extensión salía el cuadro y el click se perdía, y no avisó.
@@ -372,14 +376,40 @@ test('CuadroAlArrancar_Windows_MideTambienQueElClickSeAnote', () => {
   assert.strictEqual(anterior.ok, true, anterior.motivo);
   // una versión futura que lanza los ganchos de otra forma: el cuadro sale, el click no se anotaría, y se dice con los
   // procesos que se vieron, sin rutas ni argumentos
-  const futura = enWindows(cadenaDeWindows([['C:\\x\\hook-runner.exe', `C:\\x\\hook-runner.exe --run "${W_COMANDO.replace(/"/g, '\\"')}"`]]));
+  const futura = enWindows(CADENA_FUTURA);
   assert.strictEqual(futura.ok, false);
-  assert.match(futura.motivo, /el cuadro sale, pero el click no se va a anotar: .*procesos: node\.exe → hook-runner\.exe → claude\.exe/);
-  assert.doesNotMatch(futura.motivo, /--run|C:\\\\x/);
+  assert.strictEqual(futura.click, true, 'lo que falla es el click, no el cuadro');
+  assert.match(futura.motivo, /el gancho que lo anota no reconoce quién lo lanza .*procesos: node\.exe → hook-runner\.exe → claude\.exe/);
+  assert.doesNotMatch(futura.motivo, /--run|C:\\x/);
   // y si el cuadro no sale, eso es lo que se dice
   const sinHerramienta = enWindows(cadenaDeWindows([]).filter((p) => p.pid !== 13712));
   assert.strictEqual(sinHerramienta.ok, false);
-  assert.doesNotMatch(sinHerramienta.motivo, /el click no se va a anotar/);
+  assert.doesNotMatch(sinHerramienta.motivo, /el click no se va a anotar|reconoce quién lo lanza/);
+});
+
+// 🔴 Falla con: el arranque seguía midiendo sólo el cuadro aunque la medición nueva existiera; el aviso decía «no va a
+//    salir» de un cuadro que sí sale; y correr el gancho a mano desde la consola de un agente dejaba anotado un «no anda».
+test('CuadroAlArrancar_Windows_ElArranqueAvisaQueElClickNoSeAnota', (t) => {
+  const casa = casaDePrueba(t);
+  const env = { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', AI_AGENT: agente('2.1.400') };
+  const lineas = boxNotice({ env, home: casa, platform: 'win32', arbol: CADENA_FUTURA, pid: 11476 });
+  assert.strictEqual(lineas.length, 1, JSON.stringify(lineas));
+  assert.match(lineas[0], /con Claude Code 2\.1\.400 el cuadro de firma sale, pero tu click no se va a anotar: el gancho que lo anota no reconoce/);
+  assert.doesNotMatch(lineas[0], /no va a salir/);
+  // la cadena de hoy, medida de punta a punta por el arranque: anda y no dice nada
+  const USR = 'C:\\Program Files\\Git\\usr\\bin\\bash.exe';
+  const otra = casaDePrueba(t);
+  assert.deepStrictEqual(boxNotice({ env, home: otra, platform: 'win32', arbol: cadenaDeWindows([bashCon(USR)]), pid: 11476 }), []);
+  // a mano desde la consola de un agente: ni avisa ni anota
+  const aMano = casaDePrueba(t);
+  const consola = [USR, `"${USR}" -c "source /c/Users/dev/.claude/shell-snapshots/snapshot-bash-1-a.sh 2>/dev/null || true && eval 'x' && pwd -P >| /c/x-cwd"`];
+  assert.deepStrictEqual(boxNotice({ env, home: aMano, platform: 'win32', arbol: cadenaDeWindows([consola]), pid: 11476 }), []);
+  assert.strictEqual(fs.existsSync(path.join(estado(aMano), 'claude-box-check.json')), false, 'no anota nada');
+  // un registro de antes del cambio (midió sólo el cuadro) no cuenta como medido: la versión se mide de nuevo
+  const vieja = casaDePrueba(t);
+  fs.mkdirSync(estado(vieja), { recursive: true });
+  fs.writeFileSync(path.join(estado(vieja), 'claude-box-check.json'), JSON.stringify({ 'claude-vscode': { '2.1.400': { windows: { ok: true, at: '2026-12-07T00:00:00.000Z' } } } }));
+  assert.strictEqual(boxNotice({ env, home: vieja, platform: 'win32', arbol: CADENA_FUTURA, pid: 11476 }).length, 1, 'se mide de nuevo');
 });
 
 /** Mide las dos formas de sesión de una versión, con el arreglo. */
@@ -450,8 +480,12 @@ test('Gancho_AnotaLaVersionMedidaYAvisaSiNoSale @fix-T-611', (t) => {
   delete env.TYCON_BRANCH_GUARD;
   const r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', env, input: '{}', timeout: 30000 });
   assert.strictEqual(r.status, 0, r.stderr);
-  const medido = Object.values(JSON.parse(fs.readFileSync(path.join(estado(casa), 'claude-box-check.json'), 'utf8')).cli['2.1.399']);
+  // corrida desde la consola de un agente (esta prueba, dentro de una sesión de Claude Code), la medición no dice nada
+  // ni se anota: lo que ve es la consola del agente, no cómo Claude Code lanza sus ganchos
+  const archivo = path.join(estado(casa), 'claude-box-check.json');
+  if (!fs.existsSync(archivo)) { assert.doesNotMatch(r.stdout, /firma con cuadro|tu click/); return; }
+  const medido = Object.values(JSON.parse(fs.readFileSync(archivo, 'utf8')).cli['2.1.399']);
   assert.strictEqual(medido.length, 1);
   if (medido[0].ok === true) assert.doesNotMatch(r.stdout, /firma con cuadro/);
-  else assert.match(r.stdout, /con Claude Code 2\.1\.399 (la firma con cuadro no va a salir|no medido si la firma con cuadro sale)/);
+  else assert.match(r.stdout, /con Claude Code 2\.1\.399 (la firma con cuadro no va a salir|el cuadro de firma sale, pero tu click no se va a anotar|no medido si la firma con cuadro sale)/);
 });
