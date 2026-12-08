@@ -163,7 +163,9 @@ function diagnoseBox({ arbol, pid = process.pid, casa, plataforma = process.plat
  * arranque lee los procesos (unos 80 ms) para saber cuál es, también en una máquina que nunca abre sesiones de fondo: es
  * el costo de no perder la forma que se rompe. En Windows esa lectura tarda segundos, así que se mide una vez por
  * versión, y una lectura que falla se prueba en los arranques siguientes, hasta WINDOWS_TRIES (dos arranques a la vez
- * pueden contar el mismo intento). Un `claude` abierto dentro de otro no puede dar el cuadro y cuenta como de fondo: avisa
+ * pueden contar el mismo intento). Un arranque que parece de la consola de un agente se cuenta en la entrada `omitida`,
+ * sólo mientras la versión no tiene una medición real, y al OMIT_LIMIT avisa una vez «no medido» y deja de medirla; una
+ * medición real borra la cuenta. Un `claude` abierto dentro de otro no puede dar el cuadro y cuenta como de fondo: avisa
  * una vez por versión, con los procesos en el motivo. Sin persona (`claude -p`), sin versión leída o con el aviso
  * apagado, ni mide ni anota.
  */
@@ -188,7 +190,9 @@ function boxNotice({ env = process.env, home = os.homedir(), platform = process.
   const w = seen.windows;
   const windowsDone = Boolean(w) && (w.ok === true || w.ok === false || (Number(w.tries) || 1) >= WINDOWS_TRIES);
   if (windows ? windowsDone : entrypoint === VSCODE_ENTRYPOINT ? seen.frente : (seen.frente && seen.fondo)) return [];
-  if (seen.omitida && (Number(seen.omitida.veces) || 0) >= OMIT_LIMIT) return [];
+  // una medición real (una forma que no es la de los omitidos y que dio sí o no) manda: los omitidos sólo cuentan sin ella
+  const realMeasure = Object.entries(seen).some(([k, f]) => k !== 'omitida' && (f.ok === true || f.ok === false));
+  if (!realMeasure && seen.omitida && (Number(seen.omitida.veces) || 0) >= OMIT_LIMIT) return [];
   let r;
   try {
     // la casa del diagnóstico es la de la cuenta, la misma que usa el freno, aunque HOME apunte a otro lado
@@ -198,6 +202,8 @@ function boxNotice({ env = process.env, home = os.homedir(), platform = process.
   // lanza sus ganchos con esa forma: se avisa una vez «no medido» y se deja de leer los procesos en cada arranque
   let omitidas = 0;
   if (r && r.omit) {
+    // con una medición real de esta versión, una corrida a mano no cuenta: no hay nada que sospechar de la versión
+    if (realMeasure) return [];
     omitidas = (Number(seen.omitida && seen.omitida.veces) || 0) + 1;
     r = { ok: null, motivo: `en ${omitidas} arranques los ganchos parecieron salir de la consola de un agente, y así no se puede saber si tu click se anota`, forma: null };
   }
@@ -207,10 +213,12 @@ function boxNotice({ env = process.env, home = os.homedir(), platform = process.
   // fallida sólo suma el intento, sin repetir el aviso
   const retry = windows && Boolean(w) && w.ok === null;
   if (seen[key] && !retry && !omitidas) return [];
-  const tries = retry && r.ok === null ? (Number(w.tries) || 1) + 1 : 1;
+  const tries = retry && r.ok === null && !omitidas ? (Number(w.tries) || 1) + 1 : 1;
   const at = new Date(now).toISOString();
   // las versiones más recientes primero; las que pasan del tope se olvidan
-  const kept = Object.entries({ ...versions, [version]: { ...seen, [key]: { ok: r.ok, at, measures: MEASURES, ...(windows && r.ok === null && !omitidas ? { tries } : {}), ...(omitidas ? { veces: omitidas } : {}) } } })
+  // una medición real borra la cuenta de omitidos: «seguidos» quiere decir sin una real en el medio
+  const { omitida: _omitidas, ...realOnly } = seen;
+  const kept = Object.entries({ ...versions, [version]: { ...(omitidas || r.ok === null ? seen : realOnly), [key]: { ok: r.ok, at, measures: MEASURES, ...(windows && r.ok === null && !omitidas ? { tries } : {}), ...(omitidas ? { veces: omitidas } : {}) } } })
     .map(([v, forms]) => [v, forms, Math.max(0, ...Object.values(isObject(forms) ? forms : {}).map((f) => Date.parse((f && f.at) || '') || 0))])
     .sort((x, y) => y[2] - x[2]).slice(0, BOX_CHECK_KEEP);
   // se anota antes de avisar y de una vez (archivo aparte y renombre): si no se puede escribir, el aviso sale de nuevo

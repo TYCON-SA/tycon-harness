@@ -414,6 +414,22 @@ test('CuadroAlArrancar_Windows_ElArranqueAvisaQueElClickNoSeAnota', (t) => {
   assert.match(tercera[0], /con Claude Code 2\.1\.400 no medido si tu click se anota: en 3 arranques los ganchos parecieron salir de la consola de un agente/);
   assert.deepStrictEqual(boxNotice({ env, home: aMano, platform: 'win32', diagnose: desdeLaConsola }), [], 'después ya no mide');
   assert.strictEqual(lecturas, 3, 'tres lecturas y no más');
+  // con una medición real de la versión, las corridas a mano no cuentan ni avisan (en la Mac: la terminal medida y la
+  // de fondo todavía no); y la de fondo se mide igual después
+  const conReal = casaDePrueba(t);
+  const enMac = enTerminal('2.1.400');
+  boxNotice({ env: enMac, home: conReal, diagnose: diagnostico(conReal, ARBOLES.terminal) });
+  for (let k = 0; k < 4; k += 1) assert.deepStrictEqual(boxNotice({ env: enMac, home: conReal, diagnose: () => ({ ok: null, omit: true, forma: null }) }), [], `corrida a mano ${k + 1}`);
+  const fondo = diagnostico(conReal, ARBOLES['Tero-2']);
+  boxNotice({ env: enMac, home: conReal, diagnose: fondo });
+  assert.strictEqual(fondo.veces, 1, 'la sesión de fondo se mide igual');
+  // en Windows, tras una lectura fallida, el tercer omitido avisa igual
+  const trasFalla = casaDePrueba(t);
+  boxNotice({ env, home: trasFalla, platform: 'win32', diagnose: () => ({ ok: null, motivo: 'no pude leer los procesos de la máquina', forma: null }) });
+  const omit = () => ({ ok: null, omit: true, forma: null });
+  boxNotice({ env, home: trasFalla, platform: 'win32', diagnose: omit });
+  boxNotice({ env, home: trasFalla, platform: 'win32', diagnose: omit });
+  assert.strictEqual(boxNotice({ env, home: trasFalla, platform: 'win32', diagnose: omit }).length, 1, 'el tercer omitido avisa aunque antes fallara una lectura');
   // un registro de antes del cambio (midió sólo el cuadro) no cuenta como medido: la versión se mide de nuevo
   const vieja = casaDePrueba(t);
   fs.mkdirSync(estado(vieja), { recursive: true });
