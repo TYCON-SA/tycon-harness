@@ -3788,7 +3788,11 @@ function placeFacts(ctx, tree, { count = true } = {}) {
         registered = RL.lib.countRegistered({ from: lp, home: ctx.home, env: ctx.env, platform: ctx.platform, tree: where.dir || tree });
         // de CLAUDE.md cuenta SÓLO la línea de arranque, que es lo que relocate muda
         let md = '';
-        try { md = fs.readFileSync(claudeMdPath(ctx), 'utf8'); } catch (_) { md = ''; }
+        try { md = fs.readFileSync(claudeMdPath(ctx), 'utf8'); } catch (e) {
+          // sólo uno que no existe es «sin línea»: uno que no se pudo leer queda sin contar, y se anota
+          md = '';
+          if (!['ENOENT', 'ENOTDIR'].includes(e && e.code)) (registered.notes = registered.notes || []).push(`CLAUDE.md: no se pudo leer (${(e && e.code) || 'error'})`);
+        }
         const lines = md.split('\n').filter((l) => IMPORT.LEGACY_PLACE_FORMS.includes(l.trim())).length;
         if (lines) { registered.files.push({ file: 'CLAUDE.md', count: lines, permissions: 0 }); registered.total += lines; }
       } catch (e) { registered = { problem: e && e.message ? e.message : String(e) }; }
@@ -5085,7 +5089,8 @@ function cmdRollback(ctx) {
  * archivo, un enlace que ya está, sólo permisos) no se toca. La regla del lugar no lo vuelve a retirar mientras eso lo
  * use; `relocate` lo muda y entonces sí. El enlace repuesto queda anotado en `state.managed`, como lo anota el aplicador:
  * un `uninstall` enseguida lo saca. Cuando no lo repone y lo restaurado puede necesitarlo (no se pudo contar lo
- * registrado, o el nombre viejo es un enlace colgado que lo restaurado usa), lo dice. Devuelve la línea para la persona,
+ * registrado, la cuenta dejó algo sin mirar y no encontró un uso —un archivo que no parsea o no se lee, una carpeta que no
+ * se lista—, o el nombre viejo es un enlace colgado que lo restaurado usa), lo dice. Devuelve la línea para la persona,
  * o null.
  */
 function restoreLegacyIfUsed(ctx, tree, state = null) {
@@ -5102,8 +5107,10 @@ function restoreLegacyIfUsed(ctx, tree, state = null) {
   const sinTocar = (motivo, siguiente = 'harness.js relocate lo muda al lugar') => `lo restaurado puede nombrar el nombre viejo ${tildePath(ctx, lp)} y no lo repuse (${motivo}): ${siguiente}`;
   // sin poder contar, relocate tampoco puede: lo que sigue es mirar el árbol
   if (!R || R.problem) return sinTocar(`no pude contar lo registrado${R && R.problem ? `: ${R.problem}` : ''}`, 'harness.js doctor dice qué le falta al árbol');
-  if (!R.total || R.files.every((x) => x.count === x.permissions)) return null;
-  const list = R.files.filter((x) => x.count > x.permissions).map((x) => x.file).join(', ');
+  const used = R.files.filter((x) => x.count > x.permissions);
+  // lo que la cuenta no pudo mirar (sus notas) no es «nadie lo usa»: sin un uso a la vista no se repone a ciegas, y se dice
+  if (!used.length) return (R.notes || []).length ? sinTocar(`no pude mirar todo lo registrado: ${R.notes.join('; ')}`, 'con eso arreglado, harness.js doctor cuenta lo que lo nombra y harness.js relocate lo muda al lugar') : null;
+  const list = used.map((x) => x.file).join(', ');
   if (colgado) return sinTocar(`es un enlace colgado y lo usa ${list}`);
   fs.symlinkSync(place, lp, isWin(ctx) ? 'junction' : 'dir');
   try { fs.unlinkSync(note); } catch (_) { /* no estaba */ }
@@ -5581,4 +5588,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces };
+module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces, restoreLegacyIfUsed };
