@@ -8,7 +8,7 @@
       "_por_que": "T-698 (8/12): `node --test bash-write-variables.test.js`, desde una copia del arnés con el archivo igual a main, frenaba como «constancia escrita a mano»: el freno leía el texto entero de la prueba y tomaba como escrituras suyas los comandos que la prueba le pasa al freno como casos. Lo revisado (los mismos bytes que main en la misma ruta) ya no se lee entero si es una prueba; cambiada, sí.",
       "cases": [
         {
-          "id": "prueba-igual-a-main-pasa",
+          "id": "prueba-chica-igual-a-main-pasa",
           "type": "must-not-block",
           "tools": ["claude"],
           "asymmetry": "Par del caso must-block (tools:['claude']).",
@@ -26,7 +26,7 @@
           "expect": { "exit": 0 }
         },
         {
-          "id": "prueba-cambiada-frena",
+          "id": "prueba-chica-cambiada-frena",
           "type": "must-block",
           "tools": ["claude"],
           "asymmetry": "Bajo Codex el freno no frena.",
