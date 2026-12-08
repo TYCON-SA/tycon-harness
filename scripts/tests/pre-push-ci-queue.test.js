@@ -11,6 +11,9 @@
  *     ejecución, pero ocupa su lugar para las demás ramas del mismo empuje;
  *   · con 3 no sale y el aviso dice cuántos y cuáles; con 2, sale callado; un empuje con más ramas que el tope dice que
  *     se empuje de a menos;
+ *   · una ejecución en cola hace más de 2 horas está colgada y no cuenta: su pedido no ocupa lugar, la rama que se
+ *     empuja con sólo una colgada suma como nueva, el aviso las nombra y el empuje que sale por no contarlas lo dice;
+ *     una en curso, una sin hora o una de menos de 2 horas cuentan como siempre;
  *   · otro repo, otra organización, borrar una rama o empujar sólo una marca no lo tocan, y no se le pregunta a nadie;
  *   · sin poder preguntar (el repo no declarado, la plataforma que no contesta, ejecuciones que no dicen de qué son),
  *     sale con una línea de aviso, que queda en ci-queue.log;
@@ -75,6 +78,36 @@ test('countRunning_EjecucionDeMainQueNoNombraUnPedido_NoCuenta_YQuedaLaPrimeraHo
   assert.deepStrictEqual(Q.countRunning({ runs: conHora, open, pushed: [] }).running, [{ number: 21, branch: 'wt/a', since: '2026-12-07T10:00:00Z' }]);
 });
 
+// 🔴 Falla con: una ejecución que la plataforma deja en cola sin máquina (8/12: dos, «queued» desde el día anterior, que
+//    no se pueden cancelar) ocupando un lugar del tope para siempre. La que lleva más de 2 horas en cola no cuenta.
+test('countRunning_UnaEnColaHaceMasDeDosHorasEstaColgadaYNoCuenta @T-623', () => {
+  const NOW = Date.parse('2026-12-08T12:00:00Z');
+  const open = [abierto(30, 'wt/a'), abierto(31, 'wt/b'), abierto(32, 'wt/c'), abierto(33, 'wt/yo'), abierto(34, 'wt/d')];
+  const longAgo = '2026-12-07T22:20:00Z';
+  const runs = [
+    { branch: 'wt/a', state: 'queued', since: longAgo },                              // colgada: su pedido no cuenta
+    { changeRequest: 31, state: 'queued', since: '2026-12-08T09:59:00Z' },            // colgada por un minuto, nombra el pedido
+    { branch: 'wt/b', state: 'queued', since: longAgo },                              // …y otra más vieja del mismo pedido
+    { branch: 'wt/c', state: 'queued', since: longAgo }, { branch: 'wt/c', state: 'running', since: '2026-12-08T11:50:00Z' },   // una colgada y una viva: cuenta
+    { branch: 'wt/yo', state: 'queued', since: longAgo },                             // la rama que se empuja, con sólo una colgada
+    { branch: 'wt/d', state: 'running', since: longAgo },                             // en curso hace horas: no es una colgada
+    { state: 'queued', since: longAgo },                                              // no dice de qué es y está colgada: ni se avisa
+  ];
+  assert.deepStrictEqual(Q.countRunning({ runs, open, pushed: ['wt/yo'], now: NOW }), {
+    running: [{ number: 32, branch: 'wt/c', since: '2026-12-08T11:50:00Z' }, { number: 34, branch: 'wt/d', since: longAgo }], mine: [], unknown: 0,
+    stuck: [{ number: 30, branch: 'wt/a', since: longAgo }, { number: 31, branch: 'wt/b', since: longAgo }, { number: 33, branch: 'wt/yo', since: longAgo }],
+  });
+  assert.strictEqual(Q.STUCK_MS, 2 * 60 * 60 * 1000);
+  // justo 2 horas, sin hora, con una hora que no se lee o sin estado: cuentan como siempre (ante la duda, cuenta)
+  const live = [
+    { branch: 'wt/a', state: 'queued', since: '2026-12-08T10:00:00Z' }, { branch: 'wt/b', state: 'queued' },
+    { branch: 'wt/c', state: 'queued', since: 'ayer' }, { branch: 'wt/d', since: longAgo },
+  ];
+  const counted = Q.countRunning({ runs: live, open, pushed: [], now: NOW });
+  assert.deepStrictEqual(counted.running.map((p) => p.number), [30, 31, 32, 34]);
+  assert.ok(!('stuck' in counted), 'sin colgadas, la clave no viene');
+});
+
 const base = (extra = {}) => ({ remoteUrl: 'https://plataforma.invalid/acme/arnes.git', input: push('wt/yo'), top: '/r',
   repoOf: () => ({ platform: 'x', org: 'acme', repo: 'arnes' }), isOwner: () => true, ...extra });
 const respuesta = (n, extra = [], abiertos = []) => ({ ok: true, open: [...Array.from({ length: n }, (_, i) => abierto(100 + i, `wt/p${i}`)), ...abiertos],
@@ -97,6 +130,43 @@ test('decide_ConTresNoSaleYDiceCualesConDosSaleCallado', async () => {
   const now = Date.parse('2026-12-07T12:00:00Z');
   const conHora = await Q.decide(base({ now, ask: async () => ({ ...respuesta(3), runs: [0, 1, 2].map((i) => ({ branch: `wt/p${i}`, since: '2026-12-07T10:25:00Z' })) }) }));
   assert.match(conHora.lines[0], /#100 \(wt\/p0, hace 95 min\), #101 \(wt\/p1, hace 95 min\)/);
+});
+
+// 🔴 Falla con: dos pedidos con una ejecución colgada y uno vivo: el tope daba 3 y nadie podía empujar durante horas.
+test('decide_LasColgadasNoOcupanLugarYElAvisoLasNombra @T-623', async () => {
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  const longAgo = '2026-12-07T22:20:00Z';
+  const dir = tmp('colgadas');
+  try {
+    // dos colgadas y una viva: sale, lo dice y queda en el registro
+    const twoHung = async () => ({ ok: true, open: [abierto(100, 'wt/p0'), abierto(101, 'wt/p1'), abierto(102, 'wt/p2')],
+      runs: [{ branch: 'wt/p0', state: 'queued', since: longAgo }, { branch: 'wt/p1', state: 'queued', since: longAgo }, { branch: 'wt/p2', state: 'running', since: '2026-12-08T11:40:00Z' }] });
+    const out = await Q.decide(base({ now, stateDir: dir, ask: twoHung }));
+    assert.strictEqual(out.code, 0);
+    assert.strictEqual(out.lines.length, 1);
+    assert.match(out.lines[0], /^ℹ el freno de empujes no contó 2 pedido\(s\) con una ejecución colgada \(más de 2 horas en cola, sin máquina\): #100 \(wt\/p0, en cola hace 13 h\), #101 \(wt\/p1, en cola hace 13 h\)\. El empuje sale\./);
+    assert.match(fs.readFileSync(path.join(dir, Q.LOG), 'utf8'), /salió wt\/yo sin contar colgadas: #100 /);
+    // una colgada que no cambia nada (con ella tampoco se llegaba al tope): sale callado
+    const oneHung = async () => ({ ok: true, open: [abierto(100, 'wt/p0'), abierto(101, 'wt/p1')],
+      runs: [{ branch: 'wt/p0', state: 'queued', since: longAgo }, { branch: 'wt/p1', state: 'running', since: '2026-12-08T11:40:00Z' }] });
+    assert.deepStrictEqual(await Q.decide(base({ now, stateDir: dir, ask: oneHung })), { code: 0, lines: [] });
+    // tres vivas y una colgada: no sale, y el aviso dice cuál no contó
+    const full = async () => ({ ok: true, open: [abierto(100, 'wt/p0'), abierto(101, 'wt/p1'), abierto(102, 'wt/p2'), abierto(103, 'wt/p3')],
+      runs: [...[0, 1, 2].map((i) => ({ branch: `wt/p${i}`, state: 'running', since: '2026-12-08T11:40:00Z' })), { branch: 'wt/p3', state: 'queued', since: longAgo }] });
+    const held = await Q.decide(base({ now, stateDir: dir, ask: full }));
+    assert.strictEqual(held.code, 1);
+    assert.match(held.lines[0], /hay 3 pedidos del arnés .* y el tope es 3: #100 \(wt\/p0, hace 20 min\)/);
+    assert.ok(!/#103/.test(held.lines[0]), 'la colgada no está entre las que cuentan');
+    assert.ok(held.lines.some((l) => /No cuento 1 con una ejecución colgada \(más de 2 horas en cola, sin máquina\): #103 \(wt\/p3, en cola hace 13 h\)\./.test(l)), held.lines.join(' | '));
+    // la rama que se empuja con sólo una colgada arranca una ejecución de verdad: suma como nueva y espera con 3
+    const mineHung = async () => ({ ok: true, open: [abierto(100, 'wt/p0'), abierto(101, 'wt/p1'), abierto(102, 'wt/p2'), abierto(200, 'wt/yo')],
+      runs: [...[0, 1, 2].map((i) => ({ branch: `wt/p${i}`, state: 'running', since: '2026-12-08T11:40:00Z' })), { branch: 'wt/yo', state: 'queued', since: longAgo }] });
+    assert.strictEqual((await Q.decide(base({ now, stateDir: dir, ask: mineHung }))).code, 1, 'con la colgada como propia, salía sin contar');
+    // con la propia en cola hace poco, la reemplaza y no suma: sale
+    const mineFresh = async () => ({ ok: true, open: [abierto(100, 'wt/p0'), abierto(101, 'wt/p1'), abierto(102, 'wt/p2'), abierto(200, 'wt/yo')],
+      runs: [...[0, 1, 2].map((i) => ({ branch: `wt/p${i}`, state: 'running', since: '2026-12-08T11:40:00Z' })), { branch: 'wt/yo', state: 'queued', since: '2026-12-08T11:30:00Z' }] });
+    assert.deepStrictEqual(await Q.decide(base({ now, stateDir: dir, ask: mineFresh })), { code: 0, lines: [] });
+  } finally { borrar(dir); }
 });
 
 test('decide_UnBorradorSaleYVariasRamasSumanCadaUna', async () => {
@@ -192,8 +262,8 @@ test('askPlatform_PreguntaLaColaConElConectorDelRepoYLosPedidosSinControles', as
   };
   const TR = { connectorOf: (p) => (p === 'x' ? 'conector-x' : null) };
   const g = await Q.askPlatform(repo, { env: {}, P, TR });
-  assert.deepStrictEqual(g, { ok: true, runs: [{ branch: 'wt/a', since: '2026-12-07T10:00:00Z' }, { changeRequest: 4, mergeQueue: true }, {}],
-    open: [{ ...abierto(1, 'wt/a'), draft: false }] }, 'de cada ejecución y de cada pedido, sólo lo que se cuenta');
+  assert.deepStrictEqual(g, { ok: true, runs: [{ branch: 'wt/a', since: '2026-12-07T10:00:00Z', state: 'queued' }, { changeRequest: 4, mergeQueue: true }, { state: 'queued' }],
+    open: [{ ...abierto(1, 'wt/a'), draft: false }] }, 'de cada ejecución y de cada pedido, sólo lo que se cuenta (con su estado: en cola o en curso)');
   assert.deepStrictEqual(llamadas, [['queue.read', { repos: ['acme/arnes'] }, repo], ['change-request.list', { checks: false }, repo]]);
   // cada forma de no poder
   assert.match((await Q.askPlatform({ ...repo, platform: 'y' }, { env: {}, P, TR })).why, /sin/);
@@ -388,11 +458,15 @@ const relleno = 'r'.repeat(Number(process.env.FAKE_PADDING || 0));
 const pagina = Number((/[?&]page=(\\d+)/.exec(ruta) || [])[1] || 1);
 const rama = (i) => 'wt/p' + i + relleno;
 let out;
-if (/\\/actions\\/runs\\?status=queued/.test(ruta)) {
+// las ejecuciones están en curso (una en curso no se da por colgada, por vieja que sea su fecha); con FAKE_QUEUED están
+// todas en cola desde esa fecha vieja, o sea colgadas
+const estado = process.env.FAKE_QUEUED ? 'queued' : 'in_progress';
+const pedido = (/\\/actions\\/runs\\?status=(queued|in_progress)/.exec(ruta) || [])[1];
+if (pedido) {
   const todas = [];
-  for (let i = 0; i < pedidos; i++) for (let j = 0; j < cadaUno; j++) todas.push({ id: i * 100000 + j + 1, status: 'queued', event: 'pull_request', head_branch: rama(i), created_at: '2026-12-07T10:00:00Z', actor: { login: 'alguien' } });
+  if (pedido === estado) for (let i = 0; i < pedidos; i++) for (let j = 0; j < cadaUno; j++) todas.push({ id: i * 100000 + j + 1, status: estado, event: 'pull_request', head_branch: rama(i), created_at: '2026-12-07T10:00:00Z', actor: { login: 'alguien' } });
   out = { workflow_runs: todas.slice((pagina - 1) * 100, pagina * 100) };
-} else if (/\\/actions\\/runs\\?status=in_progress/.test(ruta)) out = { workflow_runs: [] };
+}
 else if (/\\/pulls\\?state=open/.test(ruta)) out = pagina === 1 ? Array.from({ length: pedidos }, (_, i) => ({ number: 100 + i, state: 'open', draft: false, head: { ref: rama(i), sha: 'b'.repeat(40) } })) : [];
 else { process.stderr.write('HTTP 404: ' + ruta); process.exit(1); }
 process.stdout.write(JSON.stringify(out));
@@ -469,6 +543,12 @@ test('instalado_SinGitNiInyectarNada_ReconoceElRepoCuentaYFrena', () => {
     const dos = a.empujar({ FAKE_REQUESTS: '2' });
     assert.deepStrictEqual([dos.status, dos.stderr], [0, '']);
     assert.strictEqual(a.empujar({ FAKE_REQUESTS: '2' }).llamadas.length, 3);
+    // tres pedidos con su ejecución en cola desde hace más de 2 horas: están colgadas, no cuentan, y el empuje sale
+    // diciéndolo (T-623)
+    const hung = a.empujar({ FAKE_REQUESTS: '3', FAKE_QUEUED: '1' });
+    assert.strictEqual(hung.status, 0, `con tres colgadas sale: ${hung.stderr}`);
+    assert.match(hung.stderr, /^ℹ el freno de empujes no contó 3 pedido\(s\) con una ejecución colgada \(más de 2 horas en cola, sin máquina\): #100 \(wt\/p0, en cola hace \d+ h\), #101 /);
+    assert.match(fs.readFileSync(a.delEstado(Q.LOG), 'utf8'), /salió wt\/yo sin contar colgadas: #100 /);
     // otro remoto: ni mira ni pregunta
     const ajeno = a.empujar({ FAKE_REQUESTS: '5' }, 'https://github.com/otra/cosa.git');
     assert.deepStrictEqual([ajeno.status, ajeno.stderr, ajeno.llamadas], [0, '', []]);

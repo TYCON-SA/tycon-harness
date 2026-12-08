@@ -16,6 +16,12 @@
  * (las de cada merge). Un empuje de varias ramas suma cada una, y uno con más ramas que el tope no sale nunca: se empuja
  * de a menos.
  *
+ * LAS COLGADAS. Una ejecución que lleva más de 2 horas en cola no cuenta: la plataforma la dejó sin máquina, no la corre
+ * y no deja cancelarla (8/12: dos de ésas, de dos pedidos, dejaron un solo lugar durante horas). Es como si no
+ * estuviera: su pedido no ocupa lugar por ella, y si es el de la rama que se empuja, ese empuje arranca una ejecución
+ * nueva y suma. El aviso las nombra «colgadas», y cuando el empuje sale gracias a no contarlas, lo dice y queda en el
+ * registro. Una ejecución en curso no se da por colgada nunca, ni una que no dice desde cuándo espera.
+ *
  * QUÉ NO FRENA. Una rama cuyo pedido abierto está en borrador (su CI no corre). Una rama sin pedido sí: el empuje es el
  * turno del pedido que viene.
  *
@@ -25,7 +31,9 @@
  * CI desde la plataforma la arrancan sin pasar por un empuje, y eso este freno no lo ve. El borrador y el pedido de una
  * rama se buscan por el nombre de la rama: un pedido abierto desde una copia ajena del repo (un fork) con el mismo nombre
  * se confunde con el propio. Un remoto escrito con un alias de ssh, o por otro puerto, no se reconoce como el repo del
- * arnés. Un clon del repo público usado como arnés no trae el perfil del equipo: desde ahí el freno no mira. Un empuje
+ * arnés. Un clon del repo público usado como arnés no trae el perfil del equipo: desde ahí el freno no mira. Si la
+ * plataforma se traba de verdad y TODA su cola pasa las 2 horas de espera, esas ejecuciones se toman por colgadas y dejan
+ * de contar: en una traba así de larga el freno no sostiene el tope, y el turno lo da la coordinadora. Un empuje
  * lanzado con una señal ignorada (`nohup`, o de fondo desde un guion) deja de ignorarla mientras dura la pregunta: si
  * llega, la pregunta se corta y el empuje sale con el aviso de que el freno no pudo correr.
  *
@@ -66,6 +74,8 @@ const WAIT_EXIT = 75;
 const STALE_TMP_MS = 5 * 60 * 1000;
 const ASK_TIMEOUT_MS = 15000;
 const CACHE_MS = 60 * 1000;
+// una ejecución en cola hace más de esto está colgada: no cuenta
+const STUCK_MS = 2 * 60 * 60 * 1000;
 const CACHE = 'ci-queue-cache.json';
 const LOG = 'ci-queue.log';
 const LOG_MAX = 32 * 1024;
@@ -99,30 +109,42 @@ function pushedBranches(input) {
  * `queue.read` (`branch`, `changeRequest`, `mergeQueue`), `open` lo de `change-request.list` (`number`, `sourceBranch`),
  * `pushed` las ramas que se empujan. Devuelve `{ running: [{ number, branch, since? }], mine, unknown }`: `since` es la
  * hora de su ejecución más vieja, si la plataforma la dio; `mine`, las ramas que se empujan cuyo pedido ya tiene la CI en
- * marcha; `unknown` cuenta las ejecuciones que no dicen de qué rama ni de qué pedido son.
+ * marcha; `unknown` cuenta las ejecuciones que no dicen de qué rama ni de qué pedido son. Una ejecución colgada (en cola,
+ * `state: 'queued'`, hace más de 2 horas a la hora `now`) no cuenta para nada de eso; si hay pedidos que sólo tienen
+ * colgadas, van en `stuck: [{ number, branch, since }]` (la clave no viene si no hay ninguno).
  */
-function countRunning({ runs, open, pushed }) {
+function countRunning({ runs, open, pushed, now = Date.now() }) {
   const byBranch = new Map(open.map((p) => [String(p.sourceBranch), Number(p.number)]));
   const branchOf = new Map(open.map((p) => [Number(p.number), String(p.sourceBranch)]));
   const found = new Map();
   const mine = new Set();
+  const hung = new Map();
   let unknown = 0;
+  const isStuck = (r) => r.state === 'queued' && typeof r.since === 'string' && Number.isFinite(Date.parse(r.since)) && now - Date.parse(r.since) > STUCK_MS;
   for (const r of runs) {
     if (!r || r.mergeQueue === true) continue;
-    if (r.changeRequest === undefined && r.branch === undefined) { unknown++; continue; }
+    if (r.changeRequest === undefined && r.branch === undefined) { if (!isStuck(r)) unknown++; continue; }
     // una ejecución de `main` que no nombra un pedido es la de un merge: no se le carga a un pedido abierto desde el
     // `main` de una copia ajena del repo
     if (r.changeRequest === undefined && r.branch === 'main') continue;
     const n = r.changeRequest !== undefined ? Number(r.changeRequest) : byBranch.get(r.branch);
     if (n === undefined || !branchOf.has(n)) continue;
     const branch = branchOf.get(n);
+    // la colgada no cuenta, tampoco para la rama que se empuja: ese empuje arranca una ejecución de verdad
+    if (isStuck(r)) {
+      const prev = hung.get(n);
+      if (!prev || Date.parse(r.since) < Date.parse(prev.since)) hung.set(n, { number: n, branch, since: r.since });
+      continue;
+    }
     if (pushed.includes(branch)) { mine.add(branch); continue; }
     const since = typeof r.since === 'string' && Number.isFinite(Date.parse(r.since)) ? r.since : null;
     const prev = found.get(n);
     if (!prev) found.set(n, { number: n, branch, ...(since ? { since } : {}) });
     else if (since && (!prev.since || Date.parse(since) < Date.parse(prev.since))) prev.since = since;
   }
-  return { running: [...found.values()].sort((a, b) => a.number - b.number), mine: pushed.filter((b) => mine.has(b)), unknown };
+  // un pedido con otra ejecución viva cuenta por ésa: su colgada no hace falta nombrarla
+  const stuck = [...hung.values()].filter((p) => !found.has(p.number) && !mine.has(p.branch)).sort((a, b) => a.number - b.number);
+  return { running: [...found.values()].sort((a, b) => a.number - b.number), mine: pushed.filter((b) => mine.has(b)), unknown, ...(stuck.length ? { stuck } : {}) };
 }
 
 function logLine(stateDir, now, text) {
@@ -169,6 +191,8 @@ async function askPlatform(repo, { env = process.env, P = require(path.join(ROOT
   const slim = (r) => (r && typeof r === 'object' ? {
     ...(r.branch !== undefined ? { branch: r.branch } : {}), ...(r.changeRequest !== undefined ? { changeRequest: r.changeRequest } : {}),
     ...(r.mergeQueue === true ? { mergeQueue: true } : {}), ...(r.since ? { since: r.since } : {}),
+    // en cola o en curso: sólo una en cola puede estar colgada
+    ...(r.state === 'queued' || r.state === 'running' ? { state: r.state } : {}),
   } : null);
   return { ok: true, runs: q.value.map(slim), open: l.value.map((p) => ({ number: p.number, sourceBranch: p.sourceBranch, draft: p.draft === true })) };
 }
@@ -254,18 +278,18 @@ async function askWithLimit(repo, { stateDir, now, fresh = false, run = runWithL
 
 /**
  * Qué dice una respuesta de la plataforma para las ramas que se empujan: `{ wait, tooMany, own, total, nuevas, running,
- * mine, unknown }`. `nuevas` son las ramas que arrancan una ejecución más: no las de un pedido en borrador (su CI no
+ * mine, unknown, stuck }`. `nuevas` son las ramas que arrancan una ejecución más: no las de un pedido en borrador (su CI no
  * corre) ni las de un pedido que ya tiene la CI en marcha (la reemplaza). `total` cuenta los pedidos con la CI en marcha,
  * también los de las ramas que se empujan (`mine`, con su número): esos siguen ocupando su lugar. `own` son las ramas
  * del empuje que van a quedar con la CI en marcha; `tooMany`: son más que el tope, y esperar no lo arregla.
  */
-function verdict(g, pushed) {
+function verdict(g, pushed, now = Date.now()) {
   const draftOf = new Map(g.open.map((p) => [String(p.sourceBranch), p.draft === true]));
   // el pedido de una rama: si hay más de uno abierto con ese nombre (uno desde una copia ajena del repo), el que alguna
   // ejecución nombra; si ninguna lo dice, el último de la lista
   const named = new Set(g.runs.filter((r) => r && r.mergeQueue !== true && r.changeRequest !== undefined).map((r) => Number(r.changeRequest)));
   const numberOf = (branch) => { const all = g.open.filter((p) => String(p.sourceBranch) === branch).map((p) => Number(p.number)); return all.find((n) => named.has(n)) ?? all[all.length - 1]; };
-  const counted = countRunning({ runs: g.runs, open: g.open, pushed });
+  const counted = countRunning({ runs: g.runs, open: g.open, pushed, now });
   const mine = counted.mine.map((branch) => ({ number: numberOf(branch), branch, ...(draftOf.get(branch) === true ? { draft: true } : {}) }));
   const nuevas = pushed.filter((b) => draftOf.get(b) !== true && !counted.mine.includes(b));
   const total = counted.running.length + mine.length;
@@ -275,7 +299,8 @@ function verdict(g, pushed) {
   // corren, salvo las de un pedido en borrador (su ejecución termina y no vuelve a arrancar)
   const own = nuevas.length + mine.filter((m) => draftOf.get(m.branch) !== true).length;
   const tooMany = nuevas.length > 0 && own > MAX_RUNNING;
-  return { wait, tooMany, own, total, nuevas, running: counted.running, mine, unknown: nuevas.length ? counted.unknown : 0 };
+  // `stuck`: los pedidos que no ocupan lugar porque su única ejecución está colgada (ver «LAS COLGADAS», arriba)
+  return { wait, tooMany, own, total, nuevas, running: counted.running, mine, unknown: nuevas.length ? counted.unknown : 0, stuck: counted.stuck || [] };
 }
 
 /**
@@ -298,15 +323,25 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
   };
   let g = await get(false);
   if (!g || !g.ok) return warn((g && g.why) || 'sin respuesta');
-  let v = verdict(g, pushed);
+  let v = verdict(g, pushed, now);
   // lo guardado sólo sirve para decir que no: si con eso el empuje saldría, se pregunta de nuevo, porque el empuje
   // anterior (de ésta o de otra sesión) ya puede estar en la cola
   if (g.cached && !v.wait) {
     g = await get(true);
     if (!g || !g.ok) return warn((g && g.why) || 'sin respuesta');
-    v = verdict(g, pushed);
+    v = verdict(g, pushed, now);
   }
-  if (!v.wait) return v.unknown ? warn(`${v.unknown} ejecución(es) no dicen de qué pedido son, y con ${v.total} no llega al tope`) : { code: 0, lines: [] };
+  const horas = (since) => Math.floor((now - Date.parse(since)) / 3600000);
+  const colgadas = v.stuck.map((p) => `#${p.number} (${p.branch}, en cola hace ${horas(p.since)} h)`).join(', ');
+  if (!v.wait) {
+    if (v.unknown) return warn(`${v.unknown} ejecución(es) no dicen de qué pedido son, y con ${v.total} no llega al tope`);
+    // sale porque las colgadas no cuentan: se dice y queda anotado, para que nadie crea que el tope se pasó
+    if (v.nuevas.length && v.stuck.length && v.total + v.stuck.length + v.nuevas.length > MAX_RUNNING) {
+      logLine(stateDir, now, `salió ${pushed.join(', ')} sin contar colgadas: ${colgadas}`);
+      return { code: 0, lines: [`ℹ el freno de empujes no contó ${v.stuck.length} pedido(s) con una ejecución colgada (más de 2 horas en cola, sin máquina): ${colgadas}. El empuje sale.`] };
+    }
+    return { code: 0, lines: [] };
+  }
   logLine(stateDir, now, `frenado: ${pushed.join(', ')} con ${v.total} en marcha`);
   if (v.tooMany) {
     return {
@@ -325,6 +360,7 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
     lines: [
       `⛔ EMPUJE EN ESPERA — hay ${v.total} pedidos del arnés con su CI corriendo o esperando máquina, y el tope es ${MAX_RUNNING}${v.nuevas.length > 1 ? ` (este empuje suma ${v.nuevas.length})` : ''}: ${lista}.`,
       '   Con más, las ejecuciones se apilan y ninguna termina. Esperá el turno de la coordinadora y volvé a empujar en unos minutos, cuando baje: el primero que reintenta, entra.',
+      ...(v.stuck.length ? [`   No cuento ${v.stuck.length} con una ejecución colgada (más de 2 horas en cola, sin máquina): ${colgadas}.`] : []),
       '   Nada salió.',
     ],
   };
@@ -366,5 +402,5 @@ if (require.main === module) {
 
 module.exports = {
   pushedBranches, countRunning, harnessRepo, ownerMachine, askPlatform, askWithLimit, runWithLimit, verdict, decide, crashed,
-  MAX_RUNNING, WAIT_EXIT, ASK_TIMEOUT_MS, CACHE_MS, CACHE, LOG,
+  MAX_RUNNING, WAIT_EXIT, ASK_TIMEOUT_MS, CACHE_MS, STUCK_MS, CACHE, LOG,
 };
