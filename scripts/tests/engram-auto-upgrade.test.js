@@ -550,6 +550,10 @@ test('background_SinSqlite3QueSigueFaltando_DespuesDeTresVecesEsperaUnDia', asyn
     fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify({ ...s, faltas: A.SHORT_RETRIES + 3, intento: new Date(t).toISOString() }));
     assert.strictEqual(A.decide(base(st, { now: t + 3 * 24 * 3600e3, pin: () => '3.7.2' })).launch, false, 'la sexta, a los 3 días, todavía no');
     assert.strictEqual(A.decide(base(st, { now: t + 4 * 24 * 3600e3 + 60e3, pin: () => '3.7.2' })).launch, true, 'a los 4 días, sí');
+    // si cambia la versión que fija el arnés, la espera larga no sigue: vuelve a la hora, y la cuenta arranca de nuevo
+    assert.strictEqual(A.decide(base(st, { now: t + 2 * 3600e3, pin: () => '3.8.0' })).launch, true, 'otra versión pedida: una hora');
+    assert.strictEqual(await A.background({ stateDir: st, deps: deps({ pre: FALTA_SQLITE, pin: [3, 8, 0], start: t + 2 * 3600e3 }) }), 'fallo');
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).faltas, 1, 'hacia otra versión, la cuenta empieza en 1');
   } finally { fs.rmSync(st, { recursive: true, force: true }); }
 });
 

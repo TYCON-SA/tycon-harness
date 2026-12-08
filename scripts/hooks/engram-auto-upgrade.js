@@ -120,12 +120,15 @@ function samePath(a, b) {
   return n(a) === n(b);
 }
 
-/** ¿Corrió engram-upgrade.js hace menos de un día (una hora, si faltaba sqlite3)? Una fecha apenas adelantada (el reloj
- * que se corrigió) también cuenta; una de más de un día adelante no, para que un reloj roto no lo frene para siempre. */
-function triedToday(status, now) {
+/** ¿Corrió engram-upgrade.js hace menos de un día (si faltaba sqlite3, su espera)? Una fecha apenas adelantada (el reloj
+ * que se corrigió) también cuenta; una de más de un día adelante no, para que un reloj roto no lo frene para siempre.
+ * `hasta`: la versión pedida hoy; si cambió, la espera larga de sqlite3 no sigue (vuelve a la hora). */
+function triedToday(status, now, hasta = null) {
   const t = status && Date.parse(status.intento);
   if (!Number.isFinite(t)) return false;
-  return missingSqlite(status) ? now - t < sqliteRetryMs(status) && t - now < DAY_MS : Math.abs(now - t) < DAY_MS;
+  if (!missingSqlite(status)) return Math.abs(now - t) < DAY_MS;
+  const espera = hasta && status.hasta && status.hasta !== hasta ? SHORT_RETRY_MS : sqliteRetryMs(status);
+  return now - t < espera && t - now < DAY_MS;
 }
 
 /** Los días que espera un intento que vuelve a fallar igual: 1, 2, 4 y después 7. */
@@ -216,7 +219,7 @@ function decide({ env, home, stateDir, now, event = null, isSandbox = sandboxHom
   if (!stateDir) return { launch: false, why: 'sin carpeta del estado' };
   if (fs.existsSync(path.join(stateDir, ALARM)) && !alarmIsCut(stateDir)) return { launch: false, why: 'alarma de una actualización anterior' };
   const status = readJson(path.join(stateDir, STATUS));
-  if (triedToday(status, now)) return { launch: false, why: 'ya intentó hoy' };
+  if (triedToday(status, now, pin())) return { launch: false, why: 'ya intentó hoy' };
   // la espera de un fallo repetido, con lo barato: la versión pedida es la misma (la instalada se mira de fondo)
   if (status && status.hasta && status.hasta === pin() && sameFailureWaiting(status, { desde: status.desde, hasta: status.hasta, now })) {
     return { launch: false, why: 'espera de un fallo repetido' };
@@ -439,7 +442,7 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
       }
       await deps.sleep(pollMs);
     }
-    if (triedToday(readJson(statusFile), deps.now())) { log('otro intento ya corrió hoy'); return 'ya-hoy'; }
+    if (triedToday(readJson(statusFile), deps.now(), hasta)) { log('otro intento ya corrió hoy'); return 'ya-hoy'; }
     const fallosAntes = priorFailures(prev, desde, hasta);
     const base = { formato: STATUS_FORMAT, intento: stamp(deps.now()), desde, hasta, registro: path.join(stateDir, LOG) };
     // `sinTope`: un fallo que no dejó respaldo (la mirada previa) espera, pero no llega al tope. `noSuma`: la falta de
@@ -458,7 +461,8 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
     if (pre.status !== 0) {
       appendLog(stateDir, String(pre.out || '').trimEnd());
       const sinSqlite = SQLITE_MISSING_RE.test(pre.out || '');
-      const faltas = sinSqlite ? sqliteMisses(prev) + 1 : 0;
+      // la cuenta sigue sólo hacia la misma versión pedida
+      const faltas = sinSqlite ? (prev && prev.hasta === hasta ? sqliteMisses(prev) : 0) + 1 : 0;
       const fin = terminar({ salida: pre.status, resumen: summary(pre.out) || `⛔ la mirada previa salió ${pre.status}`, ...(sinSqlite ? { causa: SIN_SQLITE, faltas } : {}) },
         sinSqlite ? { noSuma: true } : { sinTope: true });
       log(sinSqlite

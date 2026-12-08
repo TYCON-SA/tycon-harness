@@ -1357,3 +1357,28 @@ test('el PATH del registro: se leen las dos líneas que escribe PowerShell en UT
   assert.deepStrictEqual(parsePathLines('\r\n'), [], 'un PATH de usuario vacío');
   assert.deepStrictEqual(parsePathLines(''), []);
 });
+
+test('el PATH del registro: si PowerShell no puede, reg query; si ninguno puede, «no sé» (null), no «vacío»', () => {
+  const { registryPathDirs } = require(GUION);
+  const llamadas = [];
+  const fake = (respuestas) => (cmd, args) => { llamadas.push(path.basename(cmd)); return respuestas[path.basename(cmd)] || { status: 1, stdout: '' }; };
+  const ok = registryPathDirs({ systemRoot: '/win', runFn: fake({ 'powershell.exe': { status: 0, stdout: 'C:\\u;C:\\v\r\nC:\\m\r\n' } }) });
+  assert.deepStrictEqual(ok, ['C:\\u', 'C:\\v', 'C:\\m']);
+  llamadas.length = 0;
+  const porReg = registryPathDirs({ systemRoot: '/win', runFn: fake({ 'reg.exe': { status: 0, stdout: '    Path    REG_EXPAND_SZ    C:\\scoop\\shims;C:\\x\r\n' } }) });
+  assert.deepStrictEqual(llamadas, ['powershell.exe', 'reg.exe', 'reg.exe'], 'PowerShell restringido: sigue con reg query, las dos claves');
+  assert.deepStrictEqual(porReg, ['C:\\scoop\\shims', 'C:\\x', 'C:\\scoop\\shims', 'C:\\x']);
+  assert.strictEqual(registryPathDirs({ systemRoot: '/win', runFn: fake({}) }), null, 'sin poder leerlo: null, no una lista vacía');
+});
+
+test('sqlite3 fuera del PATH: sin poder leer el PATH del registro, el aviso no afirma que no está en ninguno', SH_ONLY, () => {
+  const { findSqlite } = require(GUION);
+  const L = sqliteLab();
+  try {
+    const bin = L.put(path.join(PKG, 'sqlite3.exe'));
+    assert.deepStrictEqual(findSqlite({ isWin: true, env: L.env, whichFn: () => null, regDirs: () => null }), { bin, outside: true, registry: null });
+    assert.deepStrictEqual(findSqlite({ isWin: true, env: L.env, whichFn: () => null, regDirs: () => { throw new Error('x'); } }), { bin, outside: true, registry: null });
+    const src = fs.readFileSync(GUION, 'utf8');
+    assert.match(src, /no pude leer el PATH del usuario/, 'el aviso de «no sé»');
+  } finally { L.done(); }
+});

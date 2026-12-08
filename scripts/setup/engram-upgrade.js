@@ -154,16 +154,32 @@ function which(name) {
 function parsePathLines(out) {
   return String(out || '').split(/\r?\n/).flatMap((l) => l.split(';')).map((d) => d.trim()).filter(Boolean);
 }
+/** Las carpetas de la línea `Path` de la salida de `reg query <clave> /v Path`, tal cual (sin expandir). */
+function parseRegPath(out) {
+  const m = /^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.*?)\s*$/im.exec(String(out || ''));
+  return m ? m[1].split(';').map((d) => d.trim()).filter(Boolean) : [];
+}
 /**
- * El PATH del usuario y el de la máquina, como los guarda el registro: lo que verá un proceso abierto ahora. Los lee el
- * PowerShell de Windows (está siempre, por su ruta completa: lanzado por nombre, Windows mira antes la carpeta actual) y
- * los escribe en UTF-8: `reg query` sale en la página de códigos de la consola, y una carpeta con tilde no se leería.
+ * El PATH del usuario y el de la máquina, como los guarda el registro: lo que verá un proceso abierto ahora, o null si
+ * no se pudo leer (el de la máquina nunca está vacío). Los lee el PowerShell de Windows y los escribe en UTF-8: `reg
+ * query` sale en la página de códigos de la consola, y una carpeta con tilde no se leería. Si PowerShell no puede (una
+ * máquina que lo restringe, un tope vencido), `reg query`: las carpetas sin tildes se leen igual. Los dos por su ruta
+ * completa: lanzado por nombre, Windows mira antes la carpeta actual. `runFn` se pasa en las pruebas.
  */
-function registryPathDirs() {
-  const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+function registryPathDirs({ runFn = run, systemRoot = process.env.SystemRoot || 'C:\\Windows' } = {}) {
+  const ps = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const leer = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetEnvironmentVariable('Path', 'User'); [Environment]::GetEnvironmentVariable('Path', 'Machine')";
-  const r = run(ps, ['-NoProfile', '-NonInteractive', '-Command', leer], { timeout: 30000 });
-  return r.status === 0 ? parsePathLines(r.stdout) : [];
+  const r = runFn(ps, ['-NoProfile', '-NonInteractive', '-Command', leer], { timeout: 30000 });
+  const dirs = r.status === 0 ? parsePathLines(r.stdout) : [];
+  if (dirs.length) return dirs;
+  const reg = path.join(systemRoot, 'System32', 'reg.exe');
+  const claves = ['HKCU\\Environment', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'];
+  const porReg = [];
+  for (const k of claves) {
+    const q = runFn(reg, ['query', k, '/v', 'Path'], { timeout: 10000 });
+    if (q.status === 0) porReg.push(...parseRegPath(q.stdout));
+  }
+  return porReg.length ? porReg : null;
 }
 /** `%VARIABLE%` con su valor (sin mirar mayúsculas, como Windows); la que no existe queda escrita. */
 function expandVars(s, env) {
@@ -205,7 +221,7 @@ function sqliteCandidates(env, regDirs) {
 }
 /**
  * El sqlite3 que usa este guion: `{ bin, outside, registry }` (outside: lo encontró fuera del PATH de este proceso;
- * registry: su carpeta está en el PATH del registro), o null. Fuera de Windows, sólo el del PATH. Las opciones reemplazan
+ * registry: su carpeta está en el PATH del registro, o null si no se lo pudo leer), o null. Fuera de Windows, sólo el del PATH. Las opciones reemplazan
  * en las pruebas lo que toca la máquina.
  */
 function findSqlite({ isWin = IS_WIN, env = process.env, whichFn = which, regDirs = registryPathDirs, works = sqliteWorks } = {}) {
@@ -214,9 +230,9 @@ function findSqlite({ isWin = IS_WIN, env = process.env, whichFn = which, regDir
   const enPath = whichFn(isWin ? 'sqlite3.exe' : 'sqlite3');
   if (enPath && works(enPath)) return { bin: enPath, outside: false, registry: true };
   if (!isWin) return null;
-  let reg = [];
+  let reg = null;
   try { reg = regDirs(); } catch (_) { /* sin registro: quedan las carpetas de winget */ }
-  for (const c of sqliteCandidates(env, reg)) if (works(c.bin)) return { bin: c.bin, outside: true, registry: c.registry };
+  for (const c of sqliteCandidates(env, reg || [])) if (works(c.bin)) return { bin: c.bin, outside: true, registry: reg ? c.registry : null };
   return null;
 }
 let sqliteFound;
@@ -225,9 +241,12 @@ function sqliteBin() {
   if (sqliteFound === undefined) {
     sqliteFound = findSqlite();
     if (sqliteFound && sqliteFound.outside) {
-      say(sqliteFound.registry
+      const r = sqliteFound.registry;
+      say(r === true
         ? `   ℹ uso sqlite3 de ${sqliteFound.bin}, que no está en el PATH de este proceso (está en el PATH del usuario o de la máquina: las ventanas abiertas antes, como VS Code, lo ven al reiniciarse).`
-        : `   ⚠ uso sqlite3 de ${sqliteFound.bin}, que no está en ningún PATH (ni el de este proceso ni el del usuario): reiniciar no alcanza, y los chequeos de la memoria no lo ven. scripts/setup/ensure-sqlite3.ps1 dice cómo sumar la carpeta.`);
+        : r === false
+          ? `   ⚠ uso sqlite3 de ${sqliteFound.bin}, que no está en ningún PATH (ni el de este proceso ni el del usuario): reiniciar no alcanza, y los chequeos de la memoria no lo ven. scripts/setup/ensure-sqlite3.ps1 dice cómo sumar la carpeta.`
+          : `   ℹ uso sqlite3 de ${sqliteFound.bin}, que no está en el PATH de este proceso (no pude leer el PATH del usuario: si después de reiniciar VS Code sigue sin verlo, scripts/setup/ensure-sqlite3.ps1 dice cómo sumar la carpeta).`);
     }
   }
   return sqliteFound ? sqliteFound.bin : null;
@@ -1072,4 +1091,4 @@ async function main(argv) {
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c));
 // lo que usa además la actualización automática (scripts/hooks/engram-auto-upgrade.js): el mismo criterio, una sola vez
 module.exports = { parseArgs, assetName, counts, dropped, safety, main, GO_REPO, RELEASES, which, engramVersion, pinVersion, engramProcesses, cmpVer, fmt,
-  findSqlite, parsePathLines, SQLITE_MISSING };
+  findSqlite, parsePathLines, parseRegPath, registryPathDirs, SQLITE_MISSING };
