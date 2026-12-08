@@ -1457,7 +1457,8 @@ function semanalDetalle(archivo) {
   return { estado: typeof r.estado === 'string' ? r.estado : null, desde: r.desde || null, hasta: r.hasta,
     propuestas: (Array.isArray(r.propuestas) ? r.propuestas : []).map((p) => ({ patron: recorte(p && p.patron), forma: p && typeof p.forma === 'string' ? p.forma : null })),
     merges_no_leidos: Array.isArray(r.merges_no_leidos) ? r.merges_no_leidos.length : null, repos_sin_mirar: Number.isInteger(r.repos_sin_mirar) ? r.repos_sin_mirar : null,
-    avisos_pendientes: avisosSemanal(r) };
+    // un informe sin `pendientes` (de antes, o la puerta no se llegó a consultar) no midió los avisos: no son cero
+    avisos_pendientes: r.pendientes && Array.isArray(r.pendientes.avisos) ? r.pendientes.avisos.length : null };
 }
 
 /**

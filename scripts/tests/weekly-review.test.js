@@ -470,6 +470,11 @@ test('T8 ResumenDeLaManana_LasPropuestas @story-1.27 @ac-7: el resumen cuenta la
   const js = JSON.parse(b.stdout);
   assert.deepStrictEqual(js.revision_semanal.propuestas, [{ patron: 'p1', forma: 'prueba' }, { patron: 'p2', forma: 'regla' }], b.stdout.slice(0, 400));
   assert.strictEqual(js.revision_semanal.avisos_pendientes, 2, 'la cantidad de avisos de la puerta, no sus textos');
+  // un informe sin `pendientes` no midió los avisos: no es cero
+  fs.writeFileSync(weekly, JSON.stringify({ schema: 1, estado: 'hecho', hasta: '2026-10-19', propuestas: [], merges_no_leidos: [] }));
+  const unmeasured = spawnSync(process.execPath, [SUMMARY, 'build', '--source', 'dependencies', '--today', '2026-10-20', '--json', '--out', d,
+    '--pending', path.join(d, 'p'), '--weekly', weekly], { env: env(), encoding: 'utf8' });
+  assert.strictEqual(JSON.parse(unmeasured.stdout).revision_semanal.avisos_pendientes, null, unmeasured.stdout.slice(0, 400));
 });
 
 test('T9 Guia_LaRevisionSemanal @story-1.27 @ac-8: «Mantener el arnés» dice cuándo corre, qué lee, la regla de patrón y cómo se decide', () => {
