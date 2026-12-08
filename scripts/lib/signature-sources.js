@@ -471,11 +471,14 @@ function esAlto(riesgo) {
 
 /**
  * ¿El riesgo declarado cuenta como un riesgo? Todo lo que no empieza diciendo que es bajo o que no hay: «bajo»,
- * «ninguno», «nada», «sin riesgo», «no hay», «mínimo». Un «medio», un «el riesgo es alto porque…» o una frase que
- * describe lo que puede pasar, cuentan.
+ * «ninguno», «nulo», «mínimo», «sin riesgo», y «nada» o «no hay» cuando no siguen con otra cosa («no hay riesgo»,
+ * «nada.»). Un «medio», un «el riesgo es alto porque…» o una frase que describe lo que puede pasar, cuentan; también
+ * «no hay vuelta atrás» y «nada lo frena después», que empiezan igual y dicen lo contrario.
  */
 function riesgoQueCuenta(riesgo) {
-  return !/^\s*(?:muy\s+)?(?:baj[oa]|ningun[oa]?|nada|nul[oa]|m[ií]nim[oa]|sin\s+riesgo|no\s+hay)(?![\p{L}\p{N}])/iu.test(String(riesgo || ''));
+  const texto = String(riesgo || '');
+  if (/^\s*(?:muy\s+)?(?:baj[oa]|ningun[oa]?|nul[oa]|m[ií]nim[oa]|sin\s+riesgos?)(?![\p{L}\p{N}])/iu.test(texto)) return false;
+  return !/^\s*(?:nada|no\s+hay)(?:\s+(?:ning[uú]n\s+)?riesgos?(?![\p{L}\p{N}])|\s*(?:[.,;:(]|$))/iu.test(texto);
 }
 
 /** ¿El commit cambia algún archivo? Ante la duda (git no contesta), sí: así el cuadro avisa de más y no de menos. */

@@ -318,10 +318,10 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
       dichos.push([rotulo, valor]);
       const corto = valor ? sinPunto(recortar(sinNombresTecnicos(vista(valor)), LARGO_DE_LINEA)) : 'el cambio no lo dice';
       // un riesgo ALTO de una vuelta de antes no se esconde
-      // y un riesgo de antes que no es bajo tampoco, aunque no diga «ALTO»: se dice cuál, corto
+      // y un riesgo de antes que no es bajo tampoco, aunque no diga «ALTO»: se dice cuál, corto. Va después del ALTO del
+      // riesgo final que el corte dejó afuera, que se dice igual: uno no tapa al otro
       const alto = rotulo !== 'Riesgo' ? '' : explica.altoAntes ? '; una vuelta anterior lo declaró ALTO'
-        : explica.otroRiesgoAntes ? `; una vuelta anterior declaró otro riesgo: «${sinPunto(recortar(sinNombresTecnicos(vista(explica.otroRiesgoAntes)), LARGO_DE_RIESGO_ANTES))}»`
-        : explica.alto && !esAlto(corto) ? '; lo declara ALTO' : '';
+        : `${explica.alto && !esAlto(corto) ? '; lo declara ALTO' : ''}${explica.otroRiesgoAntes ? `; una vuelta anterior declaró otro riesgo: «${sinPunto(recortar(sinNombresTecnicos(vista(explica.otroRiesgoAntes)), LARGO_DE_RIESGO_ANTES))}»` : ''}`;
       partes.push(`${rotulo}: ${corto}${alto}.`);
     }
     // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle), y

@@ -2320,6 +2320,36 @@ test('SignatureQuestion_ControlChange_OldWordingOnly_NoExtraNotice @T-631', (t) 
   assert.match(q.pregunta, /Hay 1 explicación\(es\) anterior\(es\) en el detalle\./, q.pregunta);
 });
 
+// 🔴 Falla con: «no hay vuelta atrás» y «nada lo frena» empiezan como «no hay» y «nada», y se tomaban por «sin riesgo».
+test('SignatureQuestion_ControlChange_NoWayBackIsARisk_NoRiskIsNot @T-631', (t) => {
+  const q = conCommits(t, [
+    { archivo: true, mensaje: explica('fix: un freno', 'el freno deja pasar un caso.', 'frenaba de más.', 'no hay vuelta atrás si se borra la carpeta.') },
+    { archivo: true, mensaje: explica('fix: la vuelta', 'el freno deja pasar sólo ese caso.', 'la revisión lo pidió.', 'bajo.') },
+  ]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /Riesgo: bajo; una vuelta anterior declaró otro riesgo: «no hay vuelta atrás si se borra la carpeta»\./, q.pregunta);
+  for (const sinRiesgo of ['no hay riesgo hacia afuera.', 'nada.', 'No hay.', 'no hay ningún riesgo nuevo.']) {
+    const n = conCommits(t, [
+      { archivo: true, mensaje: explica('fix: un freno', 'el freno deja pasar un caso.', 'frenaba de más.', sinRiesgo) },
+      { archivo: true, mensaje: explica('fix: la vuelta', 'el freno deja pasar sólo ese caso.', 'la revisión lo pidió.', 'bajo.') },
+    ]);
+    assert.ok(!n.error, n.error);
+    assert.ok(!/otro riesgo/.test(n.pregunta), `${sinRiesgo} → ${n.pregunta}`);
+  }
+});
+
+// 🔴 Falla con: un «ALTO» final que el corte deja afuera y un riesgo «medio» de antes: el aviso del de antes tapaba el
+//    «lo declara ALTO» del final. Se dicen los dos.
+test('SignatureQuestion_ControlChange_HighPastTheCutAndOldRisk_BothSaid @T-631', (t) => {
+  const riesgo = `${'bajo para casi todo, aunque falta un caso que sigue explicando con muchas palabras '.repeat(3)}y en ese caso es ALTO.`;
+  const q = conCommits(t, [
+    { archivo: true, mensaje: explica('fix: un freno', 'el freno deja pasar un caso.', 'frenaba de más.', 'medio, afloja el freno.') },
+    { archivo: true, mensaje: explica('fix: la vuelta', 'el freno frena un caso más.', 'una sesión lo esquivó.', riesgo) },
+  ]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /; lo declara ALTO; una vuelta anterior declaró otro riesgo: «medio, afloja el freno»\./, q.pregunta);
+});
+
 // 🔴 Falla con: un «ALTO» de la explicación más nueva que el corte del renglón deja afuera.
 test('SignatureQuestion_ControlChange_HighRiskPastTheCut_StillSaid', (t) => {
   // lo que se ve dice «falta» (que no es ALTO): el ALTO del final, cortado, se dice igual
