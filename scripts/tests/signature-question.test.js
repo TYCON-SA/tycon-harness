@@ -2279,6 +2279,44 @@ test('SignatureQuestion_ControlChange_NewestCommit_LinesNotBorrowed', (t) => {
   assert.match(q.pregunta, /Por qué: el cambio no lo dice\./, q.pregunta);
   assert.match(q.pregunta, /Riesgo: el cambio no lo dice; una vuelta anterior lo declaró ALTO\./, q.pregunta);
   assert.ok(!q.pregunta.includes('creyendo que eran temporales'), q.pregunta);
+  // la vuelta de antes es de un commit con código: el cuadro lo dice (T-631)
+  assert.match(q.pregunta, /Hay 1 explicación\(es\) anterior\(es\) en el detalle \(1 de commits con código\)\./, q.pregunta);
+});
+
+// 🔴 Falla con (T-631, revisión a posteriori del #2437): un pedido que toca dos controles, explicados en dos commits con
+//    código; el cuadro mostraba sólo el más nuevo («Riesgo: bajo») y el riesgo medio del otro no se avisaba.
+test('SignatureQuestion_ControlChange_TwoControlsTwoCodeCommits_OldRiskSaid @T-631', (t) => {
+  const q = conCommits(t, [
+    { archivo: true, mensaje: explica('fix: el freno de borrar', 'el freno de borrar deja pasar la carpeta de trabajo.',
+      'una sesión no podía limpiar lo suyo.', 'medio, afloja el freno de borrar en esa carpeta.') },
+    { archivo: true, mensaje: explica('fix: la vuelta de revisión', 'corrige el texto de un aviso.', 'se leía mal.', 'bajo.') },
+  ]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /Qué cambia: corrige el texto de un aviso\./, q.pregunta);
+  assert.match(q.pregunta, /Riesgo: bajo; una vuelta anterior declaró otro riesgo: «medio, afloja el freno de borrar en esa carpeta»\./, q.pregunta);
+  assert.match(q.pregunta, /Hay 1 explicación\(es\) anterior\(es\) en el detalle \(1 de commits con código\)\./, q.pregunta);
+});
+
+// 🔴 Falla con: un riesgo alto escrito en minúscula en medio de la frase no se avisaba (el aviso dependía de «ALTO»).
+test('SignatureQuestion_ControlChange_LowercaseHighMidSentence_StillSaid @T-631', (t) => {
+  const q = conCommits(t, [
+    { archivo: true, mensaje: explica('fix: un freno', 'el freno deja pasar un caso.', 'frenaba de más.', 'el riesgo es alto porque deja pasar comandos de hoy.') },
+    { archivo: true, mensaje: explica('fix: la vuelta', 'el freno deja pasar sólo ese caso.', 'la revisión lo pidió.', 'ninguno hacia afuera.') },
+  ]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /Riesgo: ninguno hacia afuera; una vuelta anterior declaró otro riesgo: «el riesgo es alto porque deja pasar comandos de hoy»\./, q.pregunta);
+});
+
+// Una vuelta vieja que sólo reescribía la redacción (commit vacío, riesgo bajo) no suma avisos de más.
+test('SignatureQuestion_ControlChange_OldWordingOnly_NoExtraNotice @T-631', (t) => {
+  const q = conCommits(t, [
+    { archivo: true, mensaje: 'fix: un freno' },
+    { mensaje: explica('docs: la explicación', 'el freno deja pasar un caso.', 'frenaba de más.', 'bajo, primera redacción.') },
+    { mensaje: explica('docs: la explicación corregida', 'el freno deja pasar un caso, y sólo ése.', 'frenaba de más.', 'bajo.') },
+  ]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /Riesgo: bajo\./, q.pregunta);
+  assert.ok(!/otro riesgo|commits con código/.test(q.pregunta), q.pregunta);
   assert.match(q.pregunta, /Hay 1 explicación\(es\) anterior\(es\) en el detalle\./, q.pregunta);
 });
 

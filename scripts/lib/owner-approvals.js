@@ -180,6 +180,8 @@ const LINEAS_QUE_HACE = 2;
 const LARGO_DE_LINEA = 140;
 const LARGO_DE_FRASE = 200;
 const LARGO_DEL_TITULO = 80;
+// el riesgo de una vuelta anterior que el renglón de «Riesgo» dice al lado del final: corto, lo entero en el historial
+const LARGO_DE_RIESGO_ANTES = 90;
 const MINIMO_QUE_HACE = 60;
 // La pregunta entera, con su sello, que se ve sin desplazar en un teléfono encima de las dos opciones. Provisorio: la
 // historia 8.275 lo fija en 600 hasta medirlo en la captura del teléfono del dueño (letras por renglón × renglones)
@@ -316,12 +318,19 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
       dichos.push([rotulo, valor]);
       const corto = valor ? sinPunto(recortar(sinNombresTecnicos(vista(valor)), LARGO_DE_LINEA)) : 'el cambio no lo dice';
       // un riesgo ALTO de una vuelta de antes no se esconde
+      // y un riesgo de antes que no es bajo tampoco, aunque no diga «ALTO»: se dice cuál, corto
       const alto = rotulo !== 'Riesgo' ? '' : explica.altoAntes ? '; una vuelta anterior lo declaró ALTO'
+        : explica.otroRiesgoAntes ? `; una vuelta anterior declaró otro riesgo: «${sinPunto(recortar(sinNombresTecnicos(vista(explica.otroRiesgoAntes)), LARGO_DE_RIESGO_ANTES))}»`
         : explica.alto && !esAlto(corto) ? '; lo declara ALTO' : '';
       partes.push(`${rotulo}: ${corto}${alto}.`);
     }
-    // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle)
-    if (explica.reemplazadas > 0) partes.push(`Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle.`);
+    // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle), y
+    // cuántas son de commits con código, que explican otro cambio y no una redacción vieja
+    if (explica.reemplazadas > 0) {
+      partes.push(explica.conCodigo > 0
+        ? `Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle (${explica.conCodigo} de commits con código).`
+        : `Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle.`);
+    }
   } else partes.push('El cambio no explica qué hace, por qué ni su riesgo: pedile a la sesión que lo escriba en sus commits (Cambia-control:, Por-que:, Riesgo:) antes de firmar.');
   if (clickDelDueno && !soloClick && Array.isArray(descripciones)) partes.push(`«${APRUEBA}»: ${sinPunto(vista(descripciones[0]))}. «${NIEGA}»: ${sinPunto(vista(descripciones[1]))}. Sólo vale tu click.`);
   const pregunta = `${partes.join(' ')} (${sello})`;

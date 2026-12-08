@@ -442,10 +442,20 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
   // una vuelta con algo que el cuadro no muestra (repetir la misma explicación no cuenta, ni cambia la huella)
   const reemplazadas = vueltas.filter((v) => Object.keys(valores).some((k) => v[k].some((x) => !valores[k].includes(x)))).length;
   const altoAntes = !valores.riesgo.some(esAlto) && vueltas.some((v) => v.riesgo.some(esAlto));
+  // un riesgo de una vuelta anterior que no es «bajo» ni «ninguno» y que el renglón final no repite: el cuadro lo dice
+  // aunque no esté escrito «ALTO» (un «medio», o un «alto» en minúscula en medio de la frase). El más nuevo de ésos
+  const otroRiesgo = altoAntes ? null
+    : (vueltas.slice(1).flatMap((v) => v.riesgo).find((x) => riesgoQueCuenta(x) && !valores.riesgo.includes(x)) || null);
+  // de las vueltas que el cuadro no muestra, las de un commit con código: explican otro cambio, no una redacción vieja
+  const conCodigo = vueltas.slice(1)
+    .filter((v) => Object.keys(valores).some((k) => v[k].some((x) => !valores[k].includes(x))))
+    .filter((v) => v.commit && tocaArchivos(raiz, v.commit)).length;
   const out = Object.fromEntries(Object.entries(valores).map(([k, v]) => [k, v.length ? v.join(' · ') : null]));
   // lo que el cuadro dice entra en la huella; con una sola vuelta el texto es el de siempre, y las huellas de antes valen
   if (reemplazadas) out.reemplazadas = reemplazadas;
   if (altoAntes) out.altoAntes = true;
+  if (otroRiesgo) out.otroRiesgoAntes = otroRiesgo;
+  if (conCodigo) out.conCodigo = conCodigo;
   // si el riesgo final es ALTO (el cuadro lo dice aunque el corte lo deje afuera): fuera de `texto`, que es la huella, para
   // que un pedido de una sola vuelta firme igual que antes
   return { reemplazadas: 0, ...out, ...(valores.riesgo.some(esAlto) ? { alto: true } : {}), texto: JSON.stringify(out), vueltas };
@@ -457,6 +467,21 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
  */
 function esAlto(riesgo) {
   return /^\s*(?:muy\s+)?(?:alt[oa]|cr[ií]tic[oa])(?![\p{L}\p{N}])/iu.test(riesgo) || /(?<![\p{L}\p{N}])(?:ALT[OA]|CR[IÍ]TIC[OA])(?![\p{L}\p{N}])/u.test(riesgo);
+}
+
+/**
+ * ¿El riesgo declarado cuenta como un riesgo? Todo lo que no empieza diciendo que es bajo o que no hay: «bajo»,
+ * «ninguno», «nada», «sin riesgo», «no hay», «mínimo». Un «medio», un «el riesgo es alto porque…» o una frase que
+ * describe lo que puede pasar, cuentan.
+ */
+function riesgoQueCuenta(riesgo) {
+  return !/^\s*(?:muy\s+)?(?:baj[oa]|ningun[oa]?|nada|nul[oa]|m[ií]nim[oa]|sin\s+riesgo|no\s+hay)(?![\p{L}\p{N}])/iu.test(String(riesgo || ''));
+}
+
+/** ¿El commit cambia algún archivo? Ante la duda (git no contesta), sí: así el cuadro avisa de más y no de menos. */
+function tocaArchivos(raiz, commit) {
+  const r = git(raiz, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', commit]);
+  return r.status !== 0 || /\S/.test(String(r.stdout));
 }
 
 /**
@@ -1007,4 +1032,4 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango };
+module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, explicacionDe };

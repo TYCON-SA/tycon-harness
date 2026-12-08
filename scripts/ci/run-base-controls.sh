@@ -1514,6 +1514,12 @@ function cmdPending() {
     : siempre.length
     ? `base-controls: la revisión va a exigir la constancia: cambia ${siempre.join(', ')}, que firma siempre`
     : 'base-controls: la revisión exige la constancia sólo si los controles de la base dan rojo con el pedido (lo mide `run`); con las dos pasadas en verde no la pide, salvo otro rojo (el inventario, una delegación sin probar)');
+  // el cuadro de la firma muestra sólo la explicación del commit más nuevo: si hay de antes que el dueño no va a ver, la
+  // sesión se entera ACÁ, antes de pedir la firma, y reescribe la explicación entera (sin esto se enteraba sólo el dueño)
+  const tapadas = explicacionesTapadas(a.root, a.base, a.prHead || a.tip);
+  if (tapadas) {
+    console.log(`⚠️ base-controls: el cuadro de la firma va a mostrar sólo la explicación del commit más nuevo, y hay ${tapadas.n} de antes que el dueño no ve${tapadas.conCodigo ? ` (${tapadas.conCodigo} de commits con código, que explican otra cosa)` : ''}. Antes de pedir la firma, escribí en un commit vacío nuevo la explicación entera del pedido (Cambia-control, Por-que y Riesgo), con todos sus riesgos`);
+  }
   const guion = guionParaFirmar();
   if (guion && guion !== selfPath()) console.log(`base-controls: la firma va con el guion del arnés instalado (${guion}): con el de esta copia el freno de las constancias la frena`);
   if (EN_WINDOWS) console.log(`base-controls: en Windows la firma desde una pestaña entra por node (${ENTRADA_DE_NODE}, al lado del guion): con bash el click en el cuadro no se puede comprobar`);
@@ -1522,6 +1528,19 @@ function cmdPending() {
   // sin nombrar los archivos: la que sirve cuando el comando de arriba lo frena otro freno (el de producción frena todo
   // comando que nombre la puerta, también dentro de --entries)
   console.log(`o, sin nombrar los archivos (la lista la arma el guion desde el pedido): ${signCommandByRange(a.root, a.approvalsOut, a.baseArg, opt('--range'), a.hash, { guion })}`);
+}
+
+// Cuántas explicaciones de vueltas anteriores tapa el cuadro de la firma, con el mismo lector que el cuadro
+// (explicacionDe, del mismo árbol que este guion) y el mismo rango que la firma por huella: `{ n, conCodigo }`, o null
+// si no tapa ninguna o no se pudo leer (no saber no frena: es un aviso)
+function explicacionesTapadas(root, base, tip) {
+  let S = null;
+  try { S = require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', 'lib', 'signature-sources.js')); } catch (_) { return null; }
+  if (!S || typeof S.explicacionDe !== 'function' || !base || !tip) return null;
+  try {
+    const e = S.explicacionDe(root, { rango: [base, tip], primerPadre: true });
+    return e && e.reemplazadas > 0 ? { n: e.reemplazadas, conCodigo: e.conCodigo || 0 } : null;
+  } catch (_) { return null; }
 }
 
 // la ventana nueva de Windows (skills/tycon-pipeline/scripts/lib/runtime-waiver.js, del mismo árbol que este guion)
