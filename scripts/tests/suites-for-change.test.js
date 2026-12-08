@@ -633,11 +633,27 @@ const NO_HISTORY = (!RENAMES && 'NO MEDIDO — copia pública sin scripts/lib/re
   || (HISTORY_REDS.some(([c]) => gitOut(['cat-file', '-e', `${c}^{commit}`]).status !== 0)
   && 'NO MEDIDO — este clon no trae los merges de la historia (clon superficial o de otro repo)');
 
+// Una suite partida (`x.p1.test.sh`, `x.p2.test.sh`) era, en un árbol viejo, el archivo entero `x.test.sh`. Ese archivo
+// lleva la entrada de pesada de sus partes, con el patrón de cada parte pasado al archivo entero (así nunca queda sin
+// patrón propio): el selector lo juzga como la pesada que era, y no como una común que corre por cualquier cambio.
+function heavyWithWholeFiles(heavy) {
+  const h = JSON.parse(JSON.stringify(heavy));
+  for (const [name, entry] of Object.entries(heavy.suites)) {
+    const m = name.match(/^(.*)\.p\d+\.test\.(sh|js)$/);
+    const whole = m && `${m[1]}.test.${m[2]}`;
+    if (whole && !h.suites[whole]) h.suites[whole] = { ...entry, patterns: [...new Set((entry.patterns || []).map((p) => p.replace(/\.p\d+\.test\./, '.test.')))] };
+  }
+  return h;
+}
+const HEAVY_FILE = path.resolve(__dirname, '..', 'ci', 'heavy-suites.json');
+
 // Los rojos de `reds` que el selector actual, con --deps y el heavy-suites.json del repo, habría salteado en la rama.
 function historyMissed(reds) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'suites-for-change-history-')));
   clones.push(base);
   fs.writeFileSync(path.join(base, 'nightly.json'), JSON.stringify({ ts: new Date().toISOString(), complete: true, failures: [] }));
+  const heavyFile = path.join(base, 'heavy-suites.json');
+  fs.writeFileSync(heavyFile, JSON.stringify(heavyWithWholeFiles(JSON.parse(fs.readFileSync(HEAVY_FILE, 'utf8')))));
   const missed = [];
   for (const merge of [...new Set(reds.map(([c]) => c))]) {
     const tree = path.join(base, merge.slice(0, 8));
@@ -654,7 +670,7 @@ function historyMissed(reds) {
     fs.writeFileSync(path.join(tree, '..', `${merge}-code.txt`), `${code.join('\n')}\n`);
     const r = spawnSync(process.execPath, [SCRIPT, '--suites', path.join(tree, 'scripts', 'tests', 'suites.json'), '--scripts', path.join(tree, 'scripts'),
       '--skills', SKILLS, '--changed', path.join(base, `${merge}-code.txt`), '--changed-with-docs', path.join(base, `${merge}-all.txt`),
-      '--heavy', path.resolve(__dirname, '..', 'ci', 'heavy-suites.json'), '--deps', '--nightly', path.join(base, 'nightly.json')], { encoding: 'utf8' });
+      '--heavy', heavyFile, '--deps', '--nightly', path.join(base, 'nightly.json')], { encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.doesNotMatch(r.stderr, /toca cómo se eligen las suites/, `${merge}: el caso no mide nada si el cambio toca el selector (corre todo)`);
     const run = r.stdout.split('\n').filter((l) => l.startsWith('RUN\t')).map((l) => path.basename(l.slice(4)));
@@ -740,11 +756,13 @@ test('T25 SuiteDeps_HeavySharedNet_StillRuns — la red corre todas; sin --deps 
 });
 
 test('T27 SuiteDeps_HistoryHeavyReds_WouldHaveRun — los rojos de pesadas de la historia, con la red achicada', { skip: NO_RULE || NO_HISTORY }, () => {
-  const real = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'ci', 'heavy-suites.json'), 'utf8'));
+  const real = JSON.parse(fs.readFileSync(HEAVY_FILE, 'utf8'));
   for (const p of ['scripts/lib/**', 'scripts/publishing/**', 'pipelines/**', 'skills/**', 'agents/**']) {
     assert.ok(!real.shared.patterns.includes(p), `la contraprueba mide la red achicada: ${p} ya no está en shared`);
   }
-  const heavyReds = HISTORY_REDS.filter(([, suite]) => namesOf(suite).some((n) => real.suites[n]));
+  // una pesada partida cuenta por sus partes, como la juzga historyMissed en el árbol viejo
+  const heavy = heavyWithWholeFiles(real);
+  const heavyReds = HISTORY_REDS.filter(([, suite]) => namesOf(suite).some((n) => heavy.suites[n]));
   // tres: el instalador, la máquina limpia y el freno de producción
   assert.ok(heavyReds.length >= 3, `los rojos de pesadas de la historia (${heavyReds.length})`);
   const missed = historyAll().filter((m) => heavyReds.some(([, suite]) => m.startsWith(`${suite} (`)));

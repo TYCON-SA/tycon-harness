@@ -308,5 +308,5 @@ async function statusComment(args, ctx) {
 }
 
 module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read, 'work-item.status-comment': statusComment };
-// los ayudantes que reusa lo asignado (connector.js), fuera del mapa de operaciones
-for (const [k, v] of Object.entries({ preparar, tipoDeLista, cerradoPorTipo, idValido })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });
+// los ayudantes que reusan lo asignado (connector.js) y los pendientes (pending.js), fuera del mapa de operaciones
+for (const [k, v] of Object.entries({ preparar, credencial, tipoDeLista, cerradoPorTipo, idValido })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });

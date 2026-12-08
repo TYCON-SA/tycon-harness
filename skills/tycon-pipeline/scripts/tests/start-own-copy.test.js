@@ -11,6 +11,9 @@
  *     tocar nada (ni copia, ni stash, ni archivos movidos).
  *   - Si traer main o crear la copia falla, pausa, saca lo que dejó y no escribe marcador.
  *   - En el arnés, en sus copias y en agent-skills no crea copia y lo dice; con coordinadora viva o sin nadie más, como hoy.
+ *   - En la copia compartida (la carpeta principal de la que cuelgan worktrees de trabajo) no arranca: abre la copia propia
+ *     como con otra sesión viva, o, donde no la crea sola (el arnés), pausa con el paso exacto; desde un worktree, también
+ *     del arnés, arranca (T-606).
  *
  * Todo corre con un HOME de laboratorio (el arnés de la máquina no se toca), repos de juguete con un origin local y git
  * sin hooks.
@@ -294,6 +297,19 @@ test('SC8 Start_RepeatedFromCheckout_ReusesItsCopy @story-8.292 @ac-2', () => {
   fs.writeFileSync(path.join(stateDir(L.home), 'active', `${SID}.json`), '{roto');
   const tres = start(L, story, d).json;
   assert.ok((tres.warnings || []).some((w) => /no pude leer el marcador de esta sesión/.test(w)), JSON.stringify(tres.warnings));
+  // la copia ya abierta es de la misma historia por número pero de otra ruta: no se sigue en ella, y lo dice
+  // 🔴 mutación: comparar sólo el número de la historia
+  const L2 = laboratorio();
+  const d2 = producto(L2);
+  const story2 = path.join(d2, 'specs', 'story-1-1.md');
+  otraViva(L2.home, d2);
+  const a2 = start(L2, story2, d2).json;
+  const mk = path.join(stateDir(L2.home), 'active', `${SID}.json`);
+  const m2 = JSON.parse(fs.readFileSync(mk, 'utf8'));
+  m2.storyPath = path.join(a2.work_copy.path, 'specs', 'viejas', 'story-1-1.md');
+  fs.writeFileSync(mk, JSON.stringify(m2));
+  const b2 = start(L2, story2, d2).json;
+  assert.ok((b2.warnings || []).some((w) => /su ejecución es de la historia en .*queda abandonada/.test(w)), JSON.stringify(b2.warnings));
 });
 
 test('SC9 Start_OneSourceUnreadable_SaysSo @story-8.292 @ac-6', { skip: process.getuid && process.getuid() === 0 ? 'como root se lee todo' : false }, () => {
@@ -309,6 +325,83 @@ test('SC9 Start_OneSourceUnreadable_SaysSo @story-8.292 @ac-6', { skip: process.
     assert.ok(!r.work_copy, JSON.stringify(r));
     assert.ok((r.warnings || []).some((w) => /no pude ver si hay otra sesión/.test(w)), JSON.stringify(r.warnings));
   } finally { fs.chmodSync(projects, 0o755); }
+});
+
+test('SC10 Start_InSharedCopy_OpensOwnCopyOrPausesWithTheStep @T-606', () => {
+  // 🔴 mutación: arrancar una historia en la copia compartida (la carpeta principal de la que cuelgan worktrees de
+  // trabajo), sin otra sesión viva: la rama de la historia queda ahí, bajo el trabajo de las demás sesiones
+  // (a) un producto: arranca solo en su copia propia, como PIPE-C10, y la copia compartida no cambia
+  const L = laboratorio();
+  const d = producto(L);
+  git(L.home, d, 'worktree', 'add', '-q', '-b', 'wt/otra', `${d}--wt-otra`);
+  const story = path.join(d, 'specs', 'story-1-1.md');
+  const antes = foto(L, d);
+  const a = start(L, story, d).json;
+  assert.strictEqual(a.ready, true, JSON.stringify(a));
+  assert.ok(a.work_copy && a.work_copy.created, JSON.stringify(a));
+  assert.match(a.work_copy.because, /copia compartida/);
+  assert.ok(a.actions_done.some((x) => /^PIPE-C11:/.test(x)), a.actions_done.join('\n'));
+  assert.strictEqual(fs.realpathSync(miMarcador(L.home).repoPath), fs.realpathSync(a.work_copy.path));
+  assert.deepStrictEqual(foto(L, d), antes, 'la copia compartida no cambia');
+  // (b) el arnés: no crea la copia solo; pausa con el paso exacto, y ese paso, corrido tal cual, deja arrancar
+  const L2 = laboratorio();
+  const h = producto(L2, 'tycon-harness');
+  git(L2.home, h, 'worktree', 'add', '-q', '-b', 'wt/otra', `${h}--wt-otra`);
+  const antesH = foto(L2, h);
+  const b = start(L2, path.join(h, 'specs', 'story-1-1.md'), h).json;
+  assert.strictEqual(b.ready, false, JSON.stringify(b));
+  const p = (b.pauses || []).find((x) => x.id === 'PIPE-C11-shared-copy');
+  assert.ok(p, JSON.stringify(b.pauses));
+  assert.match(p.detail, /coordination\.js open --name \S+ --repo /, 'la sesión que abre la coordinadora');
+  assert.strictEqual(miMarcador(L2.home), null, 'sin marcador');
+  assert.deepStrictEqual(foto(L2, h), antesH, 'la copia compartida no cambia');
+  const paso = /«(git -C "[^"]+" worktree add --no-track -b \S+ "([^"]+)" \S+)»/.exec(p.detail);
+  assert.ok(paso, p.detail);
+  const args = paso[1].match(/"[^"]*"|\S+/g).map((x) => x.replace(/^"|"$/g, ''));
+  execFileSync(args[0], args.slice(1), { env: entorno(L2.home), stdio: 'ignore' });
+  const desde = start(L2, path.join(paso[2], 'specs', 'story-1-1.md'), paso[2]).json;
+  assert.strictEqual(desde.ready, true, JSON.stringify(desde));
+  assert.strictEqual(fs.realpathSync(miMarcador(L2.home).repoPath), fs.realpathSync(paso[2]));
+  // (c) una ejecución de esta historia que ya estaba abierta en la copia compartida sigue, con el aviso
+  const L3 = laboratorio();
+  const d3 = producto(L3);
+  const dir = path.join(stateDir(L3.home), 'active');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${SID}.json`), JSON.stringify({ sessionId: SID, storyId: '1.1', repoPath: d3, storyPath: path.join(d3, 'specs', 'story-1-1.md'), stepsPending: ['plan'], lastTouch: new Date().toISOString() }));
+  git(L3.home, d3, 'worktree', 'add', '-q', '-b', 'wt/otra', `${d3}--wt-otra`);
+  const c = start(L3, path.join(d3, 'specs', 'story-1-1.md'), d3).json;
+  assert.ok(!c.work_copy, JSON.stringify(c));
+  assert.ok((c.warnings || []).some((w) => /ya estaba abierta en la copia compartida/.test(w)), JSON.stringify(c.warnings));
+  // (e) la historia sin commitear en la copia compartida: viaja copiada a la copia propia (commitearla en la copia
+  // compartida lo frena el freno del commit); en el arnés, la pausa trae el cp
+  const L5 = laboratorio();
+  const d5 = producto(L5);
+  git(L5.home, d5, 'worktree', 'add', '-q', '-b', 'wt/otra', `${d5}--wt-otra`);
+  const st5 = path.join(d5, 'specs', 'story-1-1.md');
+  fs.appendFileSync(st5, '\nun cambio sin commitear\n');
+  const e5 = start(L5, st5, d5).json;
+  assert.strictEqual(e5.ready, true, JSON.stringify(e5));
+  assert.ok(e5.work_copy && e5.work_copy.created, JSON.stringify(e5));
+  assert.match(fs.readFileSync(path.join(e5.work_copy.path, 'specs', 'story-1-1.md'), 'utf8'), /un cambio sin commitear/);
+  assert.ok((e5.warnings || []).some((w) => /la copié a la copia propia/.test(w)), JSON.stringify(e5.warnings));
+  const L6 = laboratorio();
+  const h6 = producto(L6, 'tycon-harness');
+  git(L6.home, h6, 'worktree', 'add', '-q', '-b', 'wt/otra', `${h6}--wt-otra`);
+  git(L6.home, h6, 'remote', 'set-head', 'origin', 'main'); // el clon de un origin vacío no deja origin/HEAD
+  fs.appendFileSync(path.join(h6, 'specs', 'story-1-1.md'), '\nun cambio sin commitear\n');
+  const p6 = (start(L6, path.join(h6, 'specs', 'story-1-1.md'), h6).json.pauses || []).find((x) => x.id === 'PIPE-C11-shared-copy');
+  assert.ok(p6 && /«cp "[^"]+" "[^"]+story-1-1\.md"»/.test(p6.detail), JSON.stringify(p6));
+  // 🔴 mutación: sacar el mkdir o el rm -f del paso a mano
+  assert.match(p6.detail, /«mkdir -p "[^"]+specs"».*«rm -f "[^"]+story-1-1\.md"».*«cp /);
+  // 🔴 mutación: sacar el fetch del paso cuando la base es la rama del remoto
+  assert.match(p6.detail, /«git -C "[^"]+" fetch origin main».*worktree add --no-track -b \S+ "[^"]+" origin\/main»/);
+  // (d) los worktrees que el arnés cuelga solo (uno suelto) no vuelven compartida la copia de un dev: como hoy
+  const L4 = laboratorio();
+  const d4 = producto(L4);
+  git(L4.home, d4, 'worktree', 'add', '-q', '--detach', `${d4}--main-check`);
+  const e = start(L4, path.join(d4, 'specs', 'story-1-1.md'), d4).json;
+  assert.strictEqual(e.ready, true, JSON.stringify(e));
+  assert.ok(!e.work_copy, JSON.stringify(e));
 });
 
 test('SC7 Step01_TellsAgentToMove @story-8.292 @ac-7', () => {

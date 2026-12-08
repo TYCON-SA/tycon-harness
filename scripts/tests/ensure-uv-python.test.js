@@ -259,3 +259,110 @@ test('UvPython_UvYaInstaladoFueraDelPath_NoReinstalaNiDiceQueFallo @adversarial-
   assert.ok(!m.estado.llamadas.some((c) => c.startsWith('winget')), 'no se corre el gestor');
   assert.doesNotMatch(salida.warn.join('\n'), /no terminó bien/);
 });
+
+// ── La actualización automática también los instala, de fondo ────────────────────────────────────────────────────────
+// Una máquina que ya tenía el arnés no vuelve a correr la instalación: la actualización lanza este paso en un proceso
+// aparte, que no traba el arranque y termina solo (separado de la consola que lo lanzó, sin entrada ni salida: el freno de
+// firmas no lo ve como una consola de fondo viva). Sólo con la casa real, con los interruptores y con el sello de una vez
+// por día. Lo que dice queda en un registro de la carpeta del estado.
+// 🔴 Falla con: no lanzarlo, esperarlo, lanzarlo en un laboratorio o con la instalación apagada, relanzarlo el mismo día, o
+// un proceso atado a la consola que lo lanzó.
+
+/** Un lanzador de mentira: anota lo que se lanzó y devuelve un hijo que se puede soltar. */
+function lanzador() {
+  const hechas = [];
+  const spawn = (cmd, args, opts) => { const hijo = { soltado: false, unref() { this.soltado = true; }, on() { return this; } }; hechas.push({ cmd, args, opts, hijo }); return hijo; };
+  return { hechas, spawn };
+}
+
+test('UvPython_DeFondo_LaActualizacionLoLanzaSoltado', (t) => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ensure-uv-fondo-'));
+  t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
+  const L = lanzador();
+  const casa = os.userInfo().homedir;
+  const env = { PATH: '/usr/bin' };
+  assert.strictEqual(ENSURE().lanzarDeFondo({ falta: 'uv', home: casa, stateDir, env, spawn: L.spawn }), true);
+  assert.strictEqual(L.hechas.length, 1);
+  const { cmd, args, opts, hijo } = L.hechas[0];
+  assert.strictEqual(cmd, process.execPath);
+  assert.ok(args[0].endsWith(path.join('setup', 'ensure-uv-python.js')) && args.includes('--background'), args.join(' '));
+  assert.ok(args.includes(stateDir), 'le dice dónde está el sello');
+  assert.strictEqual(opts.detached, true, 'separado de la consola que lo lanzó');
+  assert.strictEqual(opts.stdio, 'ignore', 'sin entrada ni salida atadas');
+  assert.strictEqual(opts.windowsHide, true);
+  assert.strictEqual(opts.cwd, casa, 'corre desde la casa, no desde un repo');
+  assert.strictEqual(opts.env, env);
+  assert.strictEqual(hijo.soltado, true, 'no se lo espera');
+});
+
+test('UvPython_DeFondo_NoSeLanzaEnUnLaboratorioNiApagadoNiDosVecesPorDia', (t) => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ensure-uv-fondo-'));
+  t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
+  const E = ENSURE();
+  const L = lanzador();
+  const casa = os.userInfo().homedir;
+  const lanzar = (o) => E.lanzarDeFondo({ falta: 'uv', home: casa, stateDir, env: { PATH: '/usr/bin' }, spawn: L.spawn, ...o });
+  assert.strictEqual(lanzar({ home: path.join(os.tmpdir(), 'casa-de-prueba') }), false, 'un laboratorio');
+  assert.strictEqual(lanzar({ env: { TYCON_NO_UV_CHECK: '1' } }), false, 'sin revisar');
+  assert.strictEqual(lanzar({ env: { TYCON_UV_AUTO_INSTALL: '0' } }), false, 'sin instalar solo');
+  assert.strictEqual(lanzar({ stateDir: null }), false, 'sin sello no se espacia: no se lanza');
+  // ya se intentó hoy: el sello de esa cosa
+  fs.writeFileSync(path.join(stateDir, E.SELLO.uv), `${Date.now()}\n`);
+  assert.strictEqual(lanzar({}), false, 'uv ya se intentó hoy');
+  assert.strictEqual(lanzar({ falta: 'python' }), true, 'Python no');
+  // un lanzamiento por día, aunque el intento no deje sello (sin gestor, o con uv fuera del PATH)
+  assert.strictEqual(lanzar({ falta: 'python' }), false, 'ya se lanzó hoy');
+  assert.strictEqual(L.hechas.length, 1);
+  // un lanzador que tira no sale de acá
+  const otra = fs.mkdtempSync(path.join(os.tmpdir(), 'ensure-uv-fondo-'));
+  t.after(() => fs.rmSync(otra, { recursive: true, force: true }));
+  assert.strictEqual(lanzar({ falta: 'python', stateDir: otra, spawn: () => { throw new Error('sin node'); } }), false);
+});
+
+test('UvPython_DeFondo_ElProcesoInstalaYDejaLoQueDijoEnSuRegistro', (t) => {
+  const m = maquina({ gestores: ['brew'] });
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ensure-uv-fondo-'));
+  t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
+  const r = ENSURE().deFondo({ env: { PATH: '/usr/bin' }, platform: 'darwin', run: m.run, has: m.has, stateDir });
+  assert.strictEqual(r.estado, 'instalado');
+  const registro = fs.readFileSync(path.join(stateDir, ENSURE().REGISTRO), 'utf8');
+  assert.match(registro, /de fondo, en la actualización/);
+  assert.match(registro, /uv instalado|Python 3\.12 instalado/);
+  // un fallo también queda dicho, y sale igual
+  const mal = maquina({ gestores: ['brew'], instalaBien: false });
+  assert.strictEqual(ENSURE().deFondo({ env: { PATH: '/usr/bin' }, platform: 'darwin', run: mal.run, has: mal.has, stateDir, now: () => Date.now() + 2 * 24 * 3600000 }).estado, 'aviso');
+  const dicho = fs.readFileSync(path.join(stateDir, ENSURE().REGISTRO), 'utf8');
+  assert.match(dicho, /no lo pude instalar solo/);
+  // de fondo no se dice lo de la instalación a mano
+  assert.match(dicho, /La actualización lo reintenta mañana/);
+  assert.doesNotMatch(dicho, /se instaló igual|volvé a instalar el arnés/);
+  // el registro tiene tope: pasado, quedan las líneas enteras más nuevas, por bytes aunque haya tildes
+  const renglones = Array.from({ length: 2000 }, (_, i) => `línea ${String(i).padStart(4, '0')} con tildes áéíóú y signos ¿¡`);
+  fs.writeFileSync(path.join(stateDir, ENSURE().REGISTRO), `${renglones.join('\n')}\n`);
+  ENSURE().deFondo({ env: { PATH: '/usr/bin' }, platform: 'darwin', run: mal.run, has: mal.has, stateDir, now: () => Date.now() + 4 * 24 * 3600000 });
+  const recortado = fs.readFileSync(path.join(stateDir, ENSURE().REGISTRO), 'utf8');
+  assert.ok(Buffer.byteLength(recortado) < ENSURE().REGISTRO_TOPE, `${Buffer.byteLength(recortado)} bytes`);
+  assert.match(recortado.split('\n')[0], /^línea \d{4} con tildes áéíóú y signos ¿¡$/, 'empieza en una línea entera');
+  assert.ok(recortado.includes('línea 1999'), 'quedan las más nuevas');
+  assert.ok(!recortado.includes('línea 0000'), 'se van las más viejas');
+});
+
+test('UvPython_DeFondo_UnLanzamientoQueFalla_QuedaEnElRegistro', (t) => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ensure-uv-fondo-'));
+  t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
+  const r = ENSURE().lanzarDeFondo({ falta: 'uv', home: os.userInfo().homedir, stateDir, env: { PATH: '' }, spawn: () => { throw new Error('sin node'); } });
+  assert.strictEqual(r, false);
+  assert.match(fs.readFileSync(path.join(stateDir, ENSURE().REGISTRO), 'utf8'), /no pude lanzar la instalación de fondo \(sin node\); lo reintento mañana/);
+});
+
+test('UvPython_DeFondo_ElGuionEnUnLaboratorio_SaleSinHacerNada', () => {
+  // el proceso de verdad, con una casa de prueba: sale 0, sin correr nada ni escribir en la carpeta del estado
+  const { spawnSync } = require('child_process');
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'ensure-uv-lab-'));
+  try {
+    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'setup', 'ensure-uv-python.js'), '--background', '--state-dir', casa], { encoding: 'utf8', env: { PATH: '', HOME: casa, USERPROFILE: casa }, timeout: 30000 });
+    assert.strictEqual(r.status, 0);
+    assert.strictEqual(`${r.stdout}${r.stderr}`, '');
+    assert.deepStrictEqual(fs.readdirSync(casa), []);
+  } finally { fs.rmSync(casa, { recursive: true, force: true }); }
+});

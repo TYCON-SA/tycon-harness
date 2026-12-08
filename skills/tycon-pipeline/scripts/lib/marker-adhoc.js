@@ -347,8 +347,11 @@ function cmdAdhoc(sub, payloadJson) {
     if (r.stderr) process.stderr.write(r.stderr);
     const codigo = r.error ? 127 : (r.status === null ? 1 : r.status);
     const { cuantasPruebas, TOPE } = require('./zero-tests.js');
-    const salida = `${r.stdout || ''}${r.stderr || ''}${r.error ? `\n${r.error.message}` : ''}`.slice(-TOPE);
-    const pruebas = { comando: comando.join(' '), codigo, at: nowIso(), huella, salida };
+    const entera = `${r.stdout || ''}${r.stderr || ''}${r.error ? `\n${r.error.message}` : ''}`;
+    const salida = entera.slice(-TOPE);
+    // cuántas corrieron se cuenta sobre la salida entera, antes de recortarla: con lo guardado, un recorte puede perder
+    // el resumen de una parte y dar cero, o dejar sólo archivos sin pruebas de node y dar más de cero
+    const pruebas = { comando: comando.join(' '), codigo, at: nowIso(), huella, salida, cuantas: codigo === 0 ? cuantasPruebas(entera, comando.join(' '), { entera: true }) : null };
     const ahora = io.readAdhoc(STATE_DIR, estado.SID) || a;
     // con `--repo`, la corrida de ese repo, con su huella; en un carril de un solo repo también vale como la general
     const conRepo = repo ? { pruebasPorRepo: { ...(ahora.pruebasPorRepo || {}), [repo]: { ...pruebas, huella: huellaDelRepo } } } : {};
@@ -357,7 +360,7 @@ function cmdAdhoc(sub, payloadJson) {
     io.writeAdhoc(STATE_DIR, estado.SID, { ...ahora, ...(unSoloRepo ? { pruebas } : {}), ...conRepo });
     appendLog('adhoc.log', { kind: 'ADHOC_TEST', comando: pruebas.comando, codigo, huella, ...(repo ? { repo } : {}) });
     // un comando que sale 0 sin correr ninguna prueba no es verde (@story-9.3): sale 1, y el freno de guardar no guarda
-    const cuantas = codigo === 0 ? cuantasPruebas(salida, pruebas.comando) : null;
+    const cuantas = pruebas.cuantas;
     if (codigo === 0 && cuantas === 0) {
       console.error('marker.js adhoc test: sin pruebas: el comando no corrió ninguna; anotado: así no guarda.');
       process.exit(1);

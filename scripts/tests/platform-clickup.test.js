@@ -622,3 +622,114 @@ test('T38 ClickUp_Pruebas_EtiquetaDeHistoriaPropia @story-1.11 @ac-6 — las pru
   assert.doesNotMatch(fuente, new RegExp(['@story-1', '\\.10\\b'].join('')));
   for (const n of [27, 28, 29, 30, 31]) assert.match(fuente, new RegExp(`test\\('T${n} \\S+ @story-1\\.11 @ac-6 `));
 });
+
+// ── los pendientes del equipo (T-596) ───────────────────────────────────────────────────────────────────────────────
+
+// 🔴 Mutaciones: crear sin buscar la clave abierta (duplica en cada noche); devolver la lista cortada; cerrar una tarea
+// que no es un pendiente o que es de otra lista; tomar el lugar de la carpeta actual en vez del que elige el perfil.
+const PENDIENTES = '900100000077';
+const tareaPendiente = (id, kind, nombre, { estado = 'Open', lista = PENDIENTES } = {}) => ({ ...tarea(id, { lista, estado, tags: [`pendiente/${kind}`] }), name: nombre });
+async function mundoDePendientes(t, { st = {}, token = true } = {}) {
+  st.listas = { [PENDIENTES]: { statuses: ESTADOS }, [L.story]: { statuses: ESTADOS } };
+  st.tareas = st.tareas || {};
+  const m = await mundo(t, { st, token });
+  fs.writeFileSync(path.join(m.env.TYCON_TREE, 'team-profile.json'), JSON.stringify({ integrations: { platform: { workItems: 'clickup', pending: 'clickup' } } }));
+  const pendiente = (op, args = {}) => P().run(op, { place: { list: PENDIENTES }, ...args }, { env: m.env });
+  return { ...m, pendiente };
+}
+
+test('T39 ClickUp_Pending_CreateOnceListClose @fix-T-596', async (t) => {
+  const m = await mundoDePendientes(t, { st: { tareas: { otra1: tarea('otra1') } } });
+  const a = await m.pendiente('pending.create', { kind: 'deuda', key: 'DEF-12', title: 'falta la prueba', detail: 'el detalle', story: '9.5' });
+  assert.deepStrictEqual([a.ok, a.value && a.value.created], [true, true], JSON.stringify(a));
+  const creada = m.st.tareas[a.value.id];
+  assert.deepStrictEqual([creada.name, creada.list.id, creada.tags.map((x) => x.name)], ['DEF-12 · falta la prueba', PENDIENTES, ['pendiente/deuda']]);
+  assert.match(creada.markdown_description, /el detalle[\s\S]*Historia: 9\.5/);
+  // la misma clave abierta: el mismo pendiente, sin crear otro
+  const b = await m.pendiente('pending.create', { kind: 'deuda', key: 'DEF-12', title: 'otra redacción' });
+  assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
+  assert.strictEqual(m.de('POST', /^\/list\/[^/]+\/task$/).length, 1);
+  // la lectura pide también las subtareas y las tareas agregadas desde otra lista: un pendiente movido ahí no se duplica
+  const lecturas = m.de('GET', new RegExp(`^/list/${PENDIENTES}/task$`));
+  assert.ok(lecturas.length && lecturas.every((x) => (x.query.subtasks || [])[0] === 'true' && (x.query.include_timl || [])[0] === 'true'), JSON.stringify(lecturas.map((x) => x.query)));
+  await m.pendiente('pending.create', { kind: 'propuesta-guia', key: 'G-4', title: 'una guía' });
+  let l = await m.pendiente('pending.list', {});
+  assert.strictEqual(l.ok, true, JSON.stringify(l));
+  assert.deepStrictEqual(l.value.map((x) => `${x.kind} ${x.key} ${x.title} ${x.state}`).sort(), ['deuda DEF-12 falta la prueba abierto', 'propuesta-guia G-4 una guía abierto']);
+  l = await m.pendiente('pending.list', { kind: 'propuesta-guia' });
+  assert.deepStrictEqual(l.value.map((x) => x.key), ['G-4']);
+  // cerrar: comenta el motivo y la pasa al estado cerrado de su lista; ya no se lista, y otra vez no falla
+  const c = await m.pendiente('pending.close', { id: a.value.id, outcome: 'descartado', reason: 'ya no aplica' });
+  assert.deepStrictEqual(c.value, { id: a.value.id, outcome: 'descartado' }, JSON.stringify(c));
+  assert.strictEqual(m.st.tareas[a.value.id].status.status, 'Closed');
+  assert.deepStrictEqual(m.de('POST', /^\/task\/[^/]+\/comment$/).map((x) => x.cuerpo.comment_text), ['Cerrado como descartado: ya no aplica']);
+  assert.deepStrictEqual((await m.pendiente('pending.list', { kind: 'deuda' })).value, []);
+  assert.strictEqual((await m.pendiente('pending.close', { id: a.value.id, outcome: 'hecho', reason: 'otra vez' })).ok, true);
+  // una tarea de la lista sin la etiqueta, una con otra lista o una sin etiqueta: no se cierran por esta puerta
+  m.st.tareas.ajena9 = tareaPendiente('ajena9', 'deuda', 'DEF-9 · de otra lista', { lista: L.story });
+  m.st.tareas.suelta8 = { ...tarea('suelta8', { lista: PENDIENTES }), name: 'DEF-8 · sin etiqueta' };
+  for (const id of ['otra1', 'ajena9', 'suelta8']) {
+    const r = await m.pendiente('pending.close', { id, outcome: 'hecho', reason: 'no' });
+    assert.deepStrictEqual([r.ok, r.reason], [false, 'rechazado'], id);
+  }
+  assert.strictEqual(m.st.tareas.otra1.status.status, 'Open');
+  assert.strictEqual(m.st.tareas.suelta8.status.status, 'Open');
+});
+
+test('T40 ClickUp_Pending_PlaceTokenAndCutRead @fix-T-596', async (t) => {
+  // sin lugar no se escribe en ninguna lista, ni en las del .tycon/work-items.yaml de la carpeta
+  let m = await mundoDePendientes(t);
+  for (const place of [undefined, {}, { list: '' }]) {
+    const r = await P().run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 't', place }, { env: m.env });
+    assert.deepStrictEqual([r.ok, r.reason], [false, 'sin_plataforma'], JSON.stringify(r));
+  }
+  assert.strictEqual((await m.pendiente('pending.list', { place: { list: '../x' } })).reason, 'rechazado');
+  assert.deepStrictEqual(m.api.llamadas, []);
+  // sin token, no se llama a la API
+  m = await mundoDePendientes(t, { token: false });
+  const s = await m.pendiente('pending.list', {});
+  assert.deepStrictEqual([s.ok, s.reason], [false, 'sin_credencial']);
+  assert.deepStrictEqual(m.api.llamadas, []);
+  // una lista cortada en la segunda página es no_medido; crear tampoco sigue sin haberla leído entera
+  const tareas = {};
+  for (let i = 1; i <= 5; i++) tareas[`p${i}`] = tareaPendiente(`p${i}`, 'deuda', `DEF-${i} · t`);
+  m = await mundoDePendientes(t, { st: { tareas, porPagina: 2, fallar: [{ method: 'GET', ruta: `/list/${PENDIENTES}/task`, page: 1, status: 500 }] } });
+  for (const r of [await m.pendiente('pending.list', { kind: 'deuda' }), await m.pendiente('pending.create', { kind: 'deuda', key: 'DEF-500', title: 't' })]) {
+    assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido'], JSON.stringify(r));
+    assert.strictEqual(r.value, undefined);
+  }
+  assert.deepStrictEqual(m.de('POST', /^\/list\/[^/]+\/task$/), [], 'no creó nada');
+  // entera, en varias páginas, trae todos
+  m = await mundoDePendientes(t, { st: { tareas, porPagina: 2 } });
+  assert.deepStrictEqual((await m.pendiente('pending.list', { kind: 'deuda' })).value.map((x) => x.key).sort(), ['DEF-1', 'DEF-2', 'DEF-3', 'DEF-4', 'DEF-5']);
+});
+
+test('T41 ClickUp_Pending_WindowsHomeToken @fix-T-596', async (t) => {
+  // en Windows el token guardado en el archivo de secretos de la casa del arnés lleva el \r\n de un editor de Windows.
+  // HOME, USERPROFILE y TYCON_HOME quedan en la casa de juguete: sin HOME la capa caería a la casa real de la máquina
+  const m = await mundoDePendientes(t, { token: false });
+  m.env.USERPROFILE = m.env.HOME;
+  for (const k of ['HOME', 'USERPROFILE', 'TYCON_HOME']) assert.ok(m.env[k] && m.env[k].startsWith(os.tmpdir()), `${k} es la casa de juguete`);
+  fs.mkdirSync(path.join(m.env.TYCON_HOME, 'secrets'), { recursive: true });
+  fs.writeFileSync(path.join(m.env.TYCON_HOME, 'secrets', 'clickup.json'), JSON.stringify({ token: `${TOKEN}\r\n` }));
+  const a = await m.pendiente('pending.create', { kind: 'deuda', key: 'DEF-41', title: 'lodash · vulnerable' });
+  assert.strictEqual(a.ok, true, JSON.stringify(a));
+  assert.ok(m.api.llamadas.every((x) => x.auth === TOKEN), 'el token sin el fin de línea de Windows');
+  const l = await m.pendiente('pending.list', { kind: 'deuda' });
+  assert.deepStrictEqual(l.value.map((x) => [x.key, x.title]), [['DEF-41', 'lodash · vulnerable']]);
+});
+
+test('T42 ClickUp_Pending_ThroughTheDoor @fix-T-596', async (t) => {
+  // por la puerta: el perfil elige ClickUp y su lista, y la puerta la pasa al conector
+  const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
+  const m = await mundoDePendientes(t);
+  fs.writeFileSync(path.join(m.env.TYCON_TREE, 'team-profile.json'), JSON.stringify({ integrations: { platform: { workItems: 'clickup', pending: 'clickup', pending_place: { list: PENDIENTES } } } }));
+  const a = await PD.run('pending.create', { kind: 'propuesta-guia', key: 'G-42', title: 'por la puerta' }, { env: m.env });
+  assert.deepStrictEqual([a.ok, a.connector, a.value && a.value.created], [true, 'clickup', true], JSON.stringify(a));
+  assert.strictEqual(m.st.tareas[a.value.id].list.id, PENDIENTES);
+  const b = await PD.run('pending.create', { kind: 'propuesta-guia', key: 'G-42', title: 'otra vez' }, { env: m.env });
+  assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
+  assert.deepStrictEqual((await PD.run('pending.list', {}, { env: m.env })).value.map((x) => x.key), ['G-42']);
+  const c = await PD.run('pending.close', { id: a.value.id, outcome: 'descartado', reason: 'no va' }, { env: m.env });
+  assert.deepStrictEqual(c.value, { id: a.value.id, outcome: 'descartado' }, JSON.stringify(c));
+});

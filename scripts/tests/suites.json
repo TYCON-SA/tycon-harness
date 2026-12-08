@@ -562,6 +562,12 @@
       "requiere": []
     },
     {
+      "__nota": "el freno del commit frena git commit y git push desde la copia compartida de un repo (su carpeta principal, de la que cuelgan worktrees); ponerla al día, terminar ese merge y volverla a main pasan, y un worktree o un repo sin worktrees no se juzgan. Repo de git temporal con origin local y un worktree, HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/shared-clone-rule.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el freno del commit avisa, sin frenar, cuando una historia cuyo id no entra en el patrón pasa a review o done; corre el hook de verdad sobre un repo de git temporal, con una HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/pre-commit-story-outside.test.js",
@@ -1276,9 +1282,15 @@
       "requiere": []
     },
     {
-      "__nota": "A9: el chequeo del arranque (check-engram-version .sh y .ps1) no actualiza engram por su cuenta: da el comando de engram-upgrade.js con el número del equipo, nunca sugiere brew trust, repite en cada arranque la alarma de una actualización que perdió memoria, sin el guion go install lleva la versión mayor (/v3), con Homebrew o Go y el guion al lado no llama a ninguno, y sin node en el PATH usa el Node del arnés. Árbol, casa y engram de laboratorio. ~8 s.",
+      "__nota": "A9: el chequeo del arranque (check-engram-version .sh y .ps1) no actualiza engram por su cuenta: da el comando de engram-upgrade.js con el número que fija el arnés, nunca sugiere brew trust, repite en cada arranque la alarma de una actualización que perdió memoria, sin el guion go install lleva la versión mayor (/v3), con Homebrew o Go y el guion al lado no llama a ninguno, y sin node en el PATH usa el Node del arnés. T-620a: dice que se actualiza sola (o que está apagada), el último intento automático (fallido, cortado, con su próxima fecha o el tope), la espera con procesos de engram, que se está actualizando ahora (sin 🛑) y el éxito en tres arranques; el .sh y el .ps1 dicen lo mismo. Árbol, casa y engram de laboratorio. ~17 s.",
       "raiz": "arnes",
       "ruta": "tests/check-engram-version-command.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-620a: la actualización automática de engram al cerrarse una sesión (scripts/hooks/engram-auto-upgrade.js). Cuándo lanza y cuándo no (laboratorio, apagado, alarma, /clear, otra base, candado), la espera de tres miradas quietas, el servidor compartido del plugin (lo reconoce por el puerto, lo para y lo vuelve a lanzar; con ENGRAM_URL o ENGRAM_SOCKET no lo toca), la mirada previa, los fallos repetidos con su espera y su tope, la sesión que se abre en el medio y el candado. Uno de punta a punta con un servidor de mentira en un puerto libre (Mac y Linux). Ninguno lanza engram de verdad. ~1 s.",
+      "raiz": "arnes",
+      "ruta": "tests/engram-auto-upgrade.test.js",
       "requiere": []
     },
     {
@@ -4975,8 +4987,15 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
       "raiz": "arnes",
-      "ruta": "tests/harness-install.test.sh",
+      "ruta": "tests/harness-install.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p2.test.sh",
       "requiere": []
     },
     {
@@ -6451,6 +6470,12 @@
       "__nota": "Antes de empujar, el aviso de lo que la revisión del pedido va a pedir: el comando de la firma de un cambio de control y main al día. Avisa y nunca frena. Empujes de verdad a un remoto local con un run-base-controls.sh falso, sin red.",
       "raiz": "arnes",
       "ruta": "tests/pre-push-signature-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-623: el freno de empujes. Con 3 pedidos del arnés con la CI en marcha una rama más no sale; qué cuenta (también CodeQL; no la rama que se empuja, ni main, ni la cola de merge), otro repo u otra organización no lo tocan, sin respuesta de GitHub sale con aviso, la cuenta guardada sólo dice que no, el tope de tiempo y el corte del empuje por una señal cortan también lo que la pregunta lanzó, y el pre-push global lo llama antes de las reglas del repo. Incluye el camino entero sobre un árbol con la forma del arnés instalado. gh y arnés de mentira, sin red. ~12 s.",
+      "raiz": "arnes",
+      "ruta": "tests/pre-push-ci-queue.test.js",
       "requiere": []
     },
     {
