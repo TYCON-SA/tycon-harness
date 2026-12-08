@@ -1187,7 +1187,8 @@ test('Gancho_EnWindows_SoloLoLanzaLaHerramienta', () => {
   const PS = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
   const tool = { pid: 100, ppid: 40, inicio: I(0), ejecutable: CLAUDE, comando: `${CLAUDE} --output-format stream-json` };
   const nodo = (pid, ppid, m, ejecutable, comando) => ({ pid, ppid, inicio: I(m), ejecutable, comando });
-  const gancho = (ppid) => nodo(500, ppid, 20, NODE, `"${NODE}" /c/h/owner-approval-record.js`);
+  // Git Bash le pasa a un programa de Windows `/c/h` como `C:/h`: la línea del Node lo dice así
+  const gancho = (ppid) => nodo(500, ppid, 20, NODE, `"${NODE}" C:/h/owner-approval-record.js`);
   const bashes = [nodo(300, 100, 5, BIN, `"${BIN}" -c "node /c/h/owner-approval-record.js"`), nodo(301, 300, 6, USR, `"${USR}" -c "node /c/h/owner-approval-record.js"`)];
   const ver = (arbol) => oa.lanzadoPorLaHerramienta({ arbol, pid: 500, casa: 'C:\\Users\\dev', plataforma: 'win32' });
   const bien = ver([tool, ...bashes, gancho(301)]);
@@ -1372,7 +1373,11 @@ test('Gancho_EnWindows_CasasConSignos_SeReconocen', () => {
     assert.ok(h.ok, `${casa}: ${h.motivo}`);
   }
   // lo que el shell sí interpreta adentro de comillas dobles no pasa: una variable, una sustitución, una comilla, % y !
-  for (const casa of ['C:/Users/$HOME', 'C:/Users/a`b`', 'C:/Users/100%', 'C:/Users/dev!']) assert.ok(!conCasa(casa).ok, casa);
+  for (const casa of ['C:/Users/$HOME', 'C:/Users/a`b`']) assert.ok(!conCasa(casa).ok, casa);
+  // % y ! los interpreta cmd, no Bash: en el texto de un Bash pasan
+  for (const casa of ['C:/Users/100%', 'C:/Users/dev!']) assert.ok(conCasa(casa).ok, casa);
+  // una barra invertida sin comillas, Bash la saca (`C:\x` corre `C:x`): no pasa
+  assert.ok(!conCasa('C:/Users/dev', 'node C:\\Users\\dev\\.tycon\\harness\\scripts\\hooks\\owner-approval-record.js').ok, 'barras invertidas sin comillas');
   // sin comillas, sólo lo de una ruta: un apóstrofo o un & sueltos los interpreta el shell
   assert.ok(!conCasa("C:/Users/O'Brien", "node C:/Users/O'Brien/.tycon/harness/scripts/hooks/owner-approval-record.js").ok, 'apóstrofo sin comillas');
 });
@@ -1382,20 +1387,26 @@ test('Gancho_EnWindows_CasasConSignos_SeReconocen', () => {
 test('Gancho_EnWindows_CmdConEspacios_SeReconoce', () => {
   const NODO = 'C:\\Program Files\\nodejs\\node.exe';
   const guion = 'C:/Users/José Muñoz/.tycon/harness/scripts/hooks/owner-approval-record.js';
-  const arbol = deLaVm([['C:\\WINDOWS\\system32\\cmd.exe', `C:\\WINDOWS\\system32\\cmd.exe /d /s /c "node "${guion}""`]]);
-  arbol[0] = { ...arbol[0], ejecutable: NODO, comando: `"${NODO}" "${guion}"` };
-  const h = enLaVm(arbol);
+  const conCmd = (texto) => {
+    const arbol = deLaVm([['C:\\WINDOWS\\system32\\cmd.exe', `C:\\WINDOWS\\system32\\cmd.exe /d /s /c "${texto}"`]]);
+    arbol[0] = { ...arbol[0], ejecutable: NODO, comando: `"${NODO}" "${guion}"` };
+    return enLaVm(arbol);
+  };
+  const h = conCmd(`"C:/Program Files/nodejs/node.exe" "${guion}"`);
   assert.ok(h.ok, h.motivo);
   // con algo más después del comando, no
-  const mas = deLaVm([['C:\\WINDOWS\\system32\\cmd.exe', `C:\\WINDOWS\\system32\\cmd.exe /d /s /c "node "${guion}" & otro"`]]);
-  mas[0] = arbol[0];
-  assert.ok(!enLaVm(mas).ok);
+  assert.ok(!conCmd(`"C:/Program Files/nodejs/node.exe" "${guion}" & otro`).ok);
+  // 🔴 un `node` sin ruta, cmd lo busca primero en la carpeta de la sesión (un `node.cmd` plantado ahí correría): no
+  assert.ok(!conCmd(`node "${guion}"`).ok, 'node sin ruta en cmd');
+  // y `/c/…` en cmd no es la unidad C: (eso lo entiende Bash, no cmd)
+  assert.ok(!conCmd(`"C:/Program Files/nodejs/node.exe" "/c/Users/José Muñoz/.tycon/harness/scripts/hooks/owner-approval-record.js"`).ok, '/c/ en cmd');
 });
 
 // 🔴 Falla con: con la línea del gancho ilegible, cualquier Node ilegible en el medio pasaba (null === null); y el Node del
 //    texto, con su ruta, podía ser otro programa que el que el shell lanzó.
 test('Gancho_EnWindows_NodeDelMedioYDelTexto_SonElMismo', () => {
-  const ilegible = deLaVm([bashDelGancho(GIT_USR), [VM_NODE, `${VM_NODE} C:/tmp/servidor.js 9000`]]);
+  // el Node ilegible directo debajo de la herramienta: sin lanzador que lo frene, era null === null y pasaba
+  const ilegible = deLaVm([[VM_NODE, `${VM_NODE} C:/tmp/servidor.js 9000`]]);
   ilegible[0] = { ...ilegible[0], comando: `${VM_NODE} -e "x"` };
   assert.ok(!enLaVm(ilegible).ok, 'null === null no pasa');
   // el texto nombra C:/tmp/node.exe y el shell lanzó el Node del arnés: no
@@ -1427,6 +1438,9 @@ test('Gancho_EnWindows_ConsolaMasArriba_EsUnIntento', () => {
   code.ppid = 9980;
   const otra = enLaVm([...arbol, otraClaude]);
   assert.strictEqual(otra.aMano, true, otra.motivo);
+  assert.strictEqual(otra.otraHerramienta, true);
+  assert.match(sinProcesos(otra, [{ tipo: 'click' }]), /se contestó en una sesión que abrió otra herramienta o la consola de un agente/);
+  assert.doesNotMatch(sinProcesos(otra, [{ tipo: 'click' }]), /lo corrió la consola de un agente/);
 });
 
 // 🔴 Falla con: el «aprobado» escrito que no se anotaba, y el click que no se devolvía, quedaban callados; y lo que el
@@ -1443,6 +1457,13 @@ test('Gancho_LoQueNoSeAnota_SeDiceYSeCuentaAlArrancar', (t) => {
   const log = fs.readFileSync(path.join(require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').stateDir(casa), 'hook-errors.log'), 'utf8');
   assert.match(log, /\] owner-approval-record FAILED CLOSED: No pude anotar el click/);
   const fallas = require('../hooks/hook-failures-notice.js');
+  // un intento no es una falla del control: va con otra marca, que el aviso del arranque no cuenta como falla
+  const { textoDelIntento } = require('../hooks/owner-approval-record.js');
+  const otraCasa = casaNueva(t);
+  anotarFalla(otraCasa, textoDelIntento({ aMano: true, cadena: 'node.exe → bash.exe' }, [{ tipo: 'mensaje' }]), { intento: true });
+  const logIntento = fs.readFileSync(path.join(require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').stateDir(otraCasa), 'hook-errors.log'), 'utf8');
+  assert.match(logIntento, /owner-approval-record INTENTO: un agente que corrió a mano el gancho, con un «aprobado» escrito en el evento/);
+  assert.strictEqual(fallas.clasificar(logIntento.trim().replace(/^\[[^\]]+\] /, '')), null);
   assert.deepStrictEqual(fallas.clasificar(log.trim().replace(/^\[[^\]]+\] /, '')), { control: 'owner-approval-record', frena: true });
 });
 
