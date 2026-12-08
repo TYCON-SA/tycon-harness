@@ -526,6 +526,25 @@ function comprobarLoRevisado(marker, quien) {
     process.exit(2);
   }
   const { distintos, adentro, papeleo, deMain, sinSepararMain, huellas, movidos, sinCodigo } = cmp;
+  // todo lo distinto es lo revisado más una fusión limpia de main (la regla de la constancia de controles): se revisa,
+  // con la vuelta de main sólo sobre esos archivos, que no cuenta para el tope ni pide firma (pipeline.js smart-reloop
+  // la reconoce sola). Lo escrito a mano al resolver un choque, o un cambio propio, sigue abajo, como siempre
+  const mezcla = cmp.mezclaLimpia || [];
+  // la misma referencia que el pedido de la vuelta (pipeline-rounds.js): la vuelta sellada la vieron entera sus revisores
+  const nSellada = parseInt(String(v.etiqueta || '').replace(/\D/g, ''), 10);
+  const vistaEntera = () => Number.isInteger(nSellada) && require('./review-rounds.js').rondaVistaEntera({ stateDir: STATE_DIR, sid: estado.SID, marker, n: nSellada });
+  if (distintos.length && mezcla.length === distintos.length && !adentro.length && vistaEntera()) {
+    appendLog('gates.log', { name: 'reviewed-tree-mismatch', status: 'blocked', story: marker.storyId || null, quien, vuelta: v.etiqueta, files: distintos.length, mezcla_limpia: mezcla.length });
+    const iter = (parseInt(String(v.etiqueta || '').replace(/\D/g, ''), 10) || 1) + 1;
+    let hechas = iter - 1;
+    try { hechas = Math.max(hechas, require('./review-rounds.js').vueltas(marker)); } catch (_e) { /* la etiqueta */ }
+    console.error(`marker.js ${quien} BLOQUEADO — después de la última vuelta de revisores (${v.etiqueta}) se trajo main, y la mezcla tocó archivos que la rama también cambia:`);
+    for (const d of mezcla) console.error(`   · ${d.f} (${path.basename(d.repo)})`);
+    console.error('  Lo propio es lo revisado y la mezcla fue limpia, pero la combinación no la vio nadie: pedí la vuelta de main, sólo sobre esos archivos.');
+    console.error('  No cuenta para el tope de vueltas ni pide firma, aunque ya lo hayas pasado:');
+    console.error(`     pipeline.js smart-reloop --story ${marker.storyPath || '<historia>'} --repo ${marker.repoPath || '<repo>'} --iter ${hechas + 1} --files ${mezcla.map((d) => citar(path.join(d.repo, d.f))).join(' ')}`);
+    process.exit(2);
+  }
   if (distintos.length) {
     appendLog('gates.log', { name: 'reviewed-tree-mismatch', status: 'blocked', story: marker.storyId || null, quien, vuelta: v.etiqueta, files: distintos.length });
     const iter = (parseInt(String(v.etiqueta || '').replace(/\D/g, ''), 10) || 1) + 1;
@@ -540,7 +559,10 @@ function comprobarLoRevisado(marker, quien) {
     // las vueltas hechas: la etiqueta del sello o las fotos del marcador, la mayor (pedidas sin --iter caen en la misma etiqueta)
     let hechas = iter - 1;
     try { hechas = Math.max(hechas, require('./review-rounds.js').vueltas(marker)); } catch (_e) { /* la etiqueta */ }
-    if (tope !== null && hechas >= tope) {
+    // las vueltas de main no cuentan para el tope
+    let deMainHechas = 0;
+    try { deMainHechas = marker.startedAt ? require('./review-rounds.js').vueltasDeMain({ stateDir: STATE_DIR, story: marker.storyId, desde: marker.startedAt }).filter((n) => n <= hechas).length : 0; } catch (_e) { deMainHechas = 0; }
+    if (tope !== null && hechas - deMainHechas >= tope) {
       console.error(`  Pasaste el tope de ${tope} ${tope === 1 ? 'vuelta' : 'vueltas'} de revisores. Lo que cambió después de la última tiene tres salidas:`);
       console.error('  (a) Volver a lo revisado: estos comandos lo guardan aparte (stash) y dejan el disco como lo vieron los revisores.');
       console.error('      Revisá la lista: un archivo de otra tarea también queda guardado, no se pierde.');

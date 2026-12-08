@@ -7,7 +7,7 @@
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
 const { STEPS_TABLE, at, companionLib, deriveStoryId, estadoPipeline, fs, logGate, os, path, readSessionMarker, resolveRunDir, sessionIdFileKey, stateDirOf } = require('./pipeline-shared.js');
-const { PRECHEQUEO, aplicarModelosDeRevisores, buildAdvisorContext, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
+const { PRECHEQUEO, aplicarModelosDeRevisores, buildAdvisorContext, cambiosDesdeLoRevisado, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
 const { MECH_NUNCA_SACA, advisorAffectedByDelta, aplicarDecisionValidador, computeAdvisorSet, computeMechDiscount, readSessionMarkerStrict, revisoresPorConfirmar, salidaGrande, sumarPorConfirmar } = require('./pipeline-advisor-set.js');
 const { conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
 const honesty = require('./ledger-honesty.js');
@@ -695,6 +695,26 @@ function cmdSmartReloop(cmd, args) {
   if (emptyWork) { process.stderr.write(emptyWork); process.exit(2); }
   // el set se calcula antes del freno de vueltas: una vuelta chica (sólo textos) pasa el tope sin firma, y una sin código
   // se cierra sola
+  // La vuelta de main: todo lo cambiado desde la última vuelta que los revisores vieron (la mayor con su foto de
+  // lanzamiento en el marcador y el mismo sello, no una pedida y no lanzada) es lo revisado más una mezcla limpia de main,
+  // en archivos que la rama también cambia (lo que pide «Preparar», marker-shared.js comprobarLoRevisado). El set y el
+  // contexto salen de esos archivos, aunque `--files` diga otros; vuelven sólo los revisores de esos archivos (sin
+  // ninguno, los de la vuelta chica), y no cuenta para el tope ni pide firma (topeDeVueltas)
+  let mezclaDeMain = null;
+  if (!args.extraRound && !estadoPipeline.paraOtra) {
+    const repoAbs = path.resolve(args.repo || '.');
+    const marcador = readSessionMarker() || {};
+    const storyId = args.story ? deriveStoryId(path.resolve(repoAbs, args.story)) : (marcador.storyId || null);
+    const vistas = Object.keys(marcador.iterations || {}).map(Number).filter((n) => Number.isInteger(n) && n >= 1);
+    const ultimaVista = vistas.length ? Math.max(...vistas) : null;
+    const vistaEntera = !!ultimaVista && require('./review-rounds.js').rondaVistaEntera({ stateDir: stateDirOf(os.homedir()), sid: sessionIdFileKey(), marker: marcador, n: ultimaVista });
+    const cm = storyId && vistaEntera && String(marcador.storyId) === String(storyId)
+      ? cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta: `rev-iter${ultimaVista}`, sellosVistos: (marcador.iterations[String(ultimaVista)] || {}).sellos || {} }) : null;
+    if (cm && cm.soloMezcla) {
+      mezclaDeMain = { rel: cm.archivos.map((a) => path.relative(repoAbs, path.join(a.repo, a.f)).split(path.sep).join('/')) };
+      args.files = cm.archivos.map((a) => path.join(a.repo, a.f));
+    }
+  }
   const conModelos = conModelosDeLaCorrida(args);
   const result = computeSmartReloop(conModelos);
   const avisosModelos = result._avisos || [];
@@ -743,6 +763,26 @@ function cmdSmartReloop(cmd, args) {
       logGate({ repoPath: args.repo, name: 'smart-reloop', check: 'smart-reloop-sin-codigo', status: 'reopened', iter: args.iter, mech: result.mech_still_open });
     }
   }
+  let vueltaDeMain = false;
+  if (mezclaDeMain) {
+    const rel = mezclaDeMain.rel;
+    const todos = result.all || [];
+    const deEsos = todos.filter((adv) => advisorAffectedByDelta(adv, rel).affected);
+    const vuelven = deEsos.length ? deEsos : todos.filter((a) => require('./review-change-policy.js').REVISORES_DE_LA_VUELTA_CHICA.includes(a));
+    if (vuelven.length) {
+      logGate({ repoPath: args.repo, name: 'smart-reloop', check: 'main-merge-round', status: 'main', iter: args.iter, files: rel.length });
+      result.mode = 'main-merge-round';
+      result.rerun = vuelven;
+      result.rerun_count = vuelven.length;
+      result.rerun_reasons = vuelven.map((name) => ({ name, reason: 'la mezcla limpia de main tocó archivos de la rama: se revisa la combinación' }));
+      result.skipped = todos.filter((a) => !vuelven.includes(a)).map((name) => ({ name, reason: 'la vuelta de main sólo mira los archivos que tocó la mezcla' }));
+      result.skipped_count = result.skipped.length;
+      result.no_code_delta = false;
+      result.main_merge_files = rel;
+      result.note = `vuelta de main: la mezcla limpia de main tocó ${rel.join(', ')}; re-corre ${vuelven.join(', ')} sólo sobre esos archivos.`;
+      vueltaDeMain = true;
+    }
+  }
   // el revisor de un crítico arreglado vuelve aunque el descuento o el cálculo por diferencias lo dejen afuera; lleva el
   // modelo que le da la corrida. `no_code_delta` y el aviso del registro ciego se conservan: vuelve sólo a confirmar
   {
@@ -760,7 +800,7 @@ function cmdSmartReloop(cmd, args) {
   // El tope de vueltas, con el set ya decidido: una vuelta chica (sólo textos) lo pasa sin firma, y una vuelta sin código
   // (sin revisores que lanzar, ni uno que vuelva a confirmar un crítico) se cierra sola, sin tope, sin firma ni nota
   const sinCodigo = !!result.no_code_delta && !(result.rerun || []).length && result.ronda_base_vista === true;
-  salidaDelFreno(rethinkGate(args, { vueltaChica: result.mode === 'small-round', sinCodigo, baseIter: result.base_iter }));
+  salidaDelFreno(rethinkGate(args, { vueltaChica: result.mode === 'small-round', sinCodigo, baseIter: result.base_iter, vueltaDeMain }));
   // el chequeo antes de la ventana termina en la firma (owner-window.js): si llegó acá sin pasar por ella, no dice que sí
   if (process.env[PRECHEQUEO] === '1') process.exit(0);
   // una vuelta extra que firmó el dueño no sale sin revisores: si el set quedó vacío (lo cambiado no es código por su
