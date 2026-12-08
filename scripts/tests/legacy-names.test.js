@@ -516,6 +516,53 @@ test('T26 LegacyNames_MigrateMachine_NoBackupNoRewrite', (t) => {
   assert.strictEqual(res.renamed, 1, 'RENAMED cuenta sólo lo reescrito de verdad');
 });
 
+// ── lo que no se puede listar o leer no es «no está»: se dice, una vez, y el resto sigue; lo que no existe calla
+test('T26 LegacyNames_MigrateMachine_UnlistableFolderAndUnreadableFile_AreNamedNotSkipped', (t) => {
+  const base = tmp('migrate-cerrada');
+  const G = path.join(base, 'src', 'guides');
+  const oldName = 'corri' + 'das';
+  write(G, { 'scripts/metrics/runs.js': '//\n' });
+  const map = mapOf([{ kind: 'file', old: `scripts/metrics/${oldName}.js`, new: 'scripts/metrics/runs.js', batch: 'lab', callers: ['machine'] }]);
+  const cmd = `node "${G}/scripts/metrics/${oldName}.js"`;
+  const settings = { hooks: { Stop: [{ hooks: [{ type: 'command', command: cmd }] }] } };
+  const run = (H, extra = {}) => lib().migrateMachine({ map, home: H, guides: G, skills: path.join(base, 'no-skills'), env: {}, ...extra });
+  // sin carpeta de LaunchAgents ni de Codex: no hay nada que decir
+  const H0 = path.join(base, 'casa-sin-carpetas');
+  write(H0, { '.claude/settings.json': settings });
+  const r0 = run(H0);
+  assert.deepStrictEqual(r0.notes, [], `una carpeta que no existe dejó un aviso: ${r0.notes.join(' · ')}`);
+  assert.strictEqual(r0.renamed, 1);
+  if (process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)) { t.skip('NO MEDIDO: en Windows o como root no hay permiso que negar así'); return; }
+  const H = path.join(base, 'casa');
+  write(H, { '.claude/settings.json': settings, '.codex/hooks.json': settings });
+  const agents = path.join(H, 'Library', 'LaunchAgents');
+  fs.mkdirSync(agents, { recursive: true });
+  const plist = path.join(agents, 'lab.plist');
+  const plistText = `<plist><string>${G}/scripts/metrics/${oldName}.js</string></plist>\n`;
+  fs.writeFileSync(plist, plistText);
+  const codex = path.join(H, '.codex', 'hooks.json');
+  fs.chmodSync(agents, 0o000); fs.chmodSync(codex, 0o000);
+  // un mapa sin rutas de la máquina: no hay nada que reescribir, y la carpeta que no se lista se dice igual
+  const emptyMap = mapOf([]);
+  let res; let checked; let nothingToRewrite; let nothingToRewriteChecked;
+  try {
+    checked = run(H, { check: true });
+    nothingToRewriteChecked = run(H, { map: emptyMap, check: true });
+    nothingToRewrite = run(H, { map: emptyMap });
+    res = run(H);
+  } finally { fs.chmodSync(agents, 0o755); fs.chmodSync(codex, 0o644); }
+  const aboutIn = (r) => (file, re) => r.notes.filter((n) => n.startsWith(`${file}: `) && re.test(n));
+  const about = aboutIn(res);
+  assert.strictEqual(about(agents, /no pude listar la carpeta \(E[A-Z]+\)/).length, 1, `la carpeta que no se pudo listar no se dijo una vez: ${res.notes.join(' · ')}`);
+  assert.strictEqual(about(codex, /no pude leerlo \(E[A-Z]+\)/).length, 1, `el archivo que no se pudo leer no se dijo: ${res.notes.join(' · ')}`);
+  assert.deepStrictEqual(checked.notes, res.notes, 'con check avisa distinto que sin él');
+  assert.strictEqual(aboutIn(nothingToRewrite)(agents, /no pude listar la carpeta/).length, 1, `sin nada que reescribir, la carpeta que no se lista no se dijo: ${nothingToRewrite.notes.join(' · ')}`);
+  assert.deepStrictEqual(nothingToRewriteChecked.notes, nothingToRewrite.notes, 'sin nada que reescribir, con check avisa distinto que sin él');
+  assert.strictEqual(fs.readFileSync(plist, 'utf8'), plistText, 'tocó un plist de la carpeta que no pudo listar');
+  assert.ok(fs.readFileSync(path.join(H, '.claude', 'settings.json'), 'utf8').includes('metrics/runs.js'), 'el resto no siguió');
+  assert.strictEqual(res.renamed, 1, 'RENAMED cuenta sólo lo reescrito de verdad');
+});
+
 // ── la última pasada sobre la máquina: estados, respaldos y registro de usos (T23) ─────────────────────────────
 // Un estado con nombre viejo pasa al nuevo (sin el nuevo, se mueve; con los dos, el viejo va a retired-names/); los del
 // freno de producción no se tocan (los migra el freno); se van los respaldos que ya estaban y quedan los nuevos; el

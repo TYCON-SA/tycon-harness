@@ -24,7 +24,13 @@ política, deja estado, y arranca desde una copia fija que no vive en el árbol 
 
 ## Dónde vive cada cosa
 
-- **El estado**: `~/.claude/.tycon-pipeline/harness-state.json` (`schema: 1`): `mode` (`managed` | `developer`), `tree`,
+Lo de esta sección vive en **la carpeta del estado en uso**: `~/.tycon/state`. En una máquina sin mudar es
+`~/.claude/.tycon-pipeline`, con los mismos archivos adentro. La regla la lee el disco (`tycon-home.js`): si existe
+`~/.tycon/state`, es ésa; si no, la de siempre. En una máquina mudada el nombre de siempre queda como enlace al estado
+en uso mientras algo lo nombre; cuando ya nada lo nombra, el arranque lo retira (`doctor` dice si se retiró o por qué
+sigue).
+
+- **El estado**: `~/.tycon/state/harness-state.json` (`schema: 1`): `mode` (`managed` | `developer`), `tree`,
   `sources` (en los repos internos son dos: `harness` y `agent_skills`, cada una con `url`, `ref`, `rewrites`, `commit`,
   `previous`), `channel`, `version`, `managed` (las piezas registradas), `hold` (la retención que deja un
   `rollback`), `notice` (el aviso pendiente que imprime el hook síncrono), `last_fetch`, `last_apply`,
@@ -33,16 +39,17 @@ política, deja estado, y arranca desde una copia fija que no vive en el árbol 
   falso si la carpeta ya tenía rastros del pipeline; lo lee `first-story.js` para saber si una historia es la primera de
   la máquina). Un estado ilegible **no** es «no instalado»: los comandos
   salen 2 nombrando el problema; `startup` avisa y no toca nada.
-- **El candado**: `~/.claude/.tycon-pipeline/harness/harness.lock` (`mkdir`, pid adentro, huérfano a los 10 minutos). Todo
+- **El candado**: `~/.tycon/state/harness/harness.lock` (`mkdir`, pid adentro, huérfano a los 10 minutos). Todo
   comando que escribe lo toma y relee el estado adentro. La segunda sesión que llega mientras la primera trabaja se va en
   silencio con 0 (`startup`) o sale 3 «otra sesión está actualizando». El aplicador lanzado por `harness.js` recibe
   `TYCON_HARNESS_LOCK_HELD=1` y no toma el suyo.
-- **El registro**: `~/.claude/.tycon-pipeline/harness/startup.log` (rotado a 1 MB). `startup` manda todo error ahí y a
+- **El registro**: `~/.tycon/state/harness/startup.log` (rotado a 1 MB). `startup` manda todo error ahí y a
   **una** línea por stdout.
-- **La copia fija de arranque**: `~/.claude/.tycon-pipeline/harness/{bootstrap.js, bootstrap-fallback.sh, bootstrap-fallback.ps1}`.
+- **La copia fija de arranque**: `~/.tycon/state/harness/{bootstrap.js, bootstrap-fallback.sh, bootstrap-fallback.ps1}`.
   La línea de arranque llama a **esa copia**, no al árbol:
-  - Mac/Linux: `node "$HOME/.claude/.tycon-pipeline/harness/bootstrap.js" || bash "$HOME/.claude/.tycon-pipeline/harness/bootstrap-fallback.sh"`
-  - Windows: `pwsh -NoProfile -ExecutionPolicy Bypass -Command "node '<HOME>/.claude/.tycon-pipeline/harness/bootstrap.js' || & '<HOME>/.claude/.tycon-pipeline/harness/bootstrap-fallback.ps1'"` — sin ningún `$`: en Windows, Claude Code lanza los hooks por Git Bash, que se come lo que empieza con `$`; la forma anterior (`if ($LASTEXITCODE -ne 0)`) salía 1 en cada sesión, y `startup` la pasa sola a ésta
+  - Mac/Linux: `node "$HOME/.tycon/state/harness/bootstrap.js" || bash "$HOME/.tycon/state/harness/bootstrap-fallback.sh"`
+  - Windows: `pwsh -NoProfile -ExecutionPolicy Bypass -Command "node '<HOME>/.tycon/state/harness/bootstrap.js' || & '<HOME>/.tycon/state/harness/bootstrap-fallback.ps1'"` — sin ningún `$`: en Windows, Claude Code lanza los hooks por Git Bash, que se come lo que empieza con `$`; la forma anterior (`if ($LASTEXITCODE -ne 0)`) salía 1 en cada sesión, y `startup` la pasa sola a ésta
+  - En una máquina sin mudar, las dos formas nombran `.claude/.tycon-pipeline` donde acá dice `.tycon/state`.
 
   `bootstrap.js` comprueba el piso de Node, que el enlace resuelve y que el árbol tiene `harness.js`, y lanza `harness.js
   startup`; si algo de eso falla, el respaldo en shell hace el `git pull --ff-only --autostash` de siempre sobre los dos
@@ -87,7 +94,7 @@ Con `ask`:
 
 **`latest` + `auto` en una copia pública** es recibir lo que el equipo del arnés empuja, en minutos y sin revisión propia. Por
 eso el programa no deja llegar a esa combinación sin que la persona lo diga: escribir `auto` de puño y letra (la variable, o
-`update.apply` en el `tycon.json` propio) ya es confirmarlo; y `channel latest` o `install --channel latest`, cuando la
+`update.apply` en la configuración propia de la máquina) ya es confirmarlo; y `channel latest` o `install --channel latest`, cuando la
 aplicación ya es `auto` por archivo, preguntan en la terminal (sin terminal, 2). `doctor` lo recuerda en cada corrida.
 
 ## Cómo actualiza
@@ -107,7 +114,7 @@ red». Se niega si el `origin` de una fuente no es el que `install` fijó (`sour
 - **Qué ref sigue cada canal** en un clon del repo público: `latest` es `refs/heads/mirror/sync` y `stable` es
   `refs/heads/main`. Las dos se consumen igual —rama local `tycon/installed` y `reset --hard` a lo traído—, porque el commit de
   `mirror/sync` que alguien instaló deja de ser ancestro de todo cuando la rama se reescribe. La ref sale de la política vigente
-  en cada `update`, `startup` y `doctor --fetch`: cambiar el canal por la variable, por `tycon.json` o por el perfil vale igual
+  en cada `update`, `startup` y `doctor --fetch`: cambiar el canal por la variable, por la configuración de la máquina o por el perfil vale igual
   que `channel`. Si `mirror/sync` no está, o su número es menor que el de `main`, `latest` lee `main`.
 - **Cómo se reconoce un clon del público**: por su remoto, comparado contra la lista que el exportador deja en la copia
   (`scripts/setup/public-remotes.json`; en los repos internos ese archivo no existe). Con cualquier otro remoto, los dos canales
@@ -175,7 +182,7 @@ como estaba, y `doctor` lo dice una vez, como dato: «dos clones: en transición
 `~/.tycon/config.json` › perfil del equipo › por defecto). Vale `separate` (por defecto: cada clon sigue a su repo) o
 `unified`. Otro valor es un error de la política: `update` no mueve nada y lo dice. La variable vale sólo para ese
 comando —una ida hecha con ella se deshace en la sesión siguiente—: para dejar una máquina re-apuntada, la llave va en
-`tycon.json` o en el perfil. Y la línea de la máquina le gana al perfil: una máquina con `separate` en su `tycon.json` no
+la configuración de la máquina o en el perfil. Y la línea de la máquina le gana al perfil: una máquina con `separate` en la suya no
 re-apunta aunque el perfil diga `unified`.
 
 **La ida** (`scripts/setup/harness/repoint.js`) corre sola con la llave en `unified`, la máquina en `managed` y la

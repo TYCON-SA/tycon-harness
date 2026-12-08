@@ -605,6 +605,23 @@ test('T44b OldPlaces_KeptDuringMove_RealGuardWinsOverTestRoot_UnrewritablePermis
     fs.writeFileSync(settingsOf(h6), JSON.stringify(s6, null, 2) + '\n');
     CP.restoreOldPlaces({ home: h6 });
     assert.ok(isLink(TH.legacyStateDir(h6)), '(6) con la nota ilegible, la vuelta atrás no repuso lo que la línea vieja usa');
+    // (7) una carpeta que no se puede listar (la de los LaunchAgents) no es una carpeta vacía: lo que tiene adentro no
+    // se miró, así que el enlace queda y el plan dice por qué
+    if (!IS_WIN && typeof process.getuid === 'function' && process.getuid() !== 0) {
+      const h7 = moved('viejos-carpeta-cerrada');
+      const agents7 = path.join(h7, 'Library', 'LaunchAgents'); fs.mkdirSync(agents7, { recursive: true });
+      fs.writeFileSync(path.join(agents7, 'propio.plist'), `<plist><string>${TH.legacyStateDir(h7)}/propio.sh</string></plist>\n`);
+      const sys7 = dir('sistema-vacio', `v-${++seq}`);
+      fs.chmodSync(agents7, 0o000);
+      let p7;
+      try {
+        p7 = CP.oldPlacesPlan({ home: h7, systemRoot: sys7 }).find((x) => x.id === '.tycon-pipeline');
+        CP.retireOldPlaces({ home: h7, systemRoot: sys7 });
+      } finally { fs.chmodSync(agents7, 0o755); }
+      assert.deepStrictEqual([p7.retire, p7.keep], [false, 'use'], `(7) con la carpeta de los LaunchAgents sin permiso, el plan dijo ${JSON.stringify([p7.retire, p7.keep, p7.reason])}`);
+      assert.match(String(p7.reason), /LaunchAgents: no se pudo listar la carpeta \(E[A-Z]+\)/, '(7) el motivo no nombra la carpeta que no se pudo listar');
+      assert.ok(isLink(TH.legacyStateDir(h7)), '(7) se retiró sin haber mirado los LaunchAgents');
+    } else console.log('⏭ T44b (7): NO MEDIDO — Windows o root: no hay permiso que negar así — se mide en Mac y Linux (CI del pedido, la validación de Ubuntu y macOS)');
     // (4) dos retiros en el mismo proceso: dos respaldos, el primero con el settings.json original
     const h4 = moved('viejos-dos-respaldos');
     try { fs.symlinkSync(path.join(h4, '.tycon', 'config.json'), TH.legacyConfigFile(h4), 'file'); } catch (e) {
@@ -1191,4 +1208,30 @@ test('T44e OldPlaces_NoticesFile_KeptForNextBoot_ClearedWhenNone @T-631', () => 
   assert.ok(b.antes.has('⚠️ tycon: /x queda: lo sigue nombrando un guion'), 'el arranque siguiente lo conoce');
   b.guardar();
   assert.strictEqual(CP.avisosDelRetiro(h).antes.size, 0, 'un arranque sin avisos borra los de antes');
+});
+
+// 🔴 Falla con: un plan de `install` que dice que el perfil elegido y las respuestas van a la configuración de la carpeta
+//    de Claude Code en una máquina que vive en la casa propia (ahí se escriben en la configuración en uso).
+test('T44f InstallPlan_ProfileAndAnswers_NameTheConfigInUse @story-8.24 @ac-4', () => {
+  const HARNESS_FILE = path.join(ROOT, 'scripts', 'setup', 'harness.js');
+  const snippet = `
+    const path = require('path');
+    const H = require(process.argv[1]);
+    const home = process.argv[3];
+    const r = H.installPlan({ tree: process.argv[2], home, env: process.env, opts: { profile: 'minimal' }, args: [], platform: process.platform, configWrites: [{ key: 'integrations.engram', had: false }] });
+    const found = r.ok ? r.plan.pieces.filter((x) => x.kind === 'profile' || x.kind === 'config') : [];
+    process.stdout.write(JSON.stringify({ ok: r.ok, lines: r.lines || null, where: found.map((x) => [x.kind, path.relative(home, x.where).split(path.sep).join('/')]) }));`;
+  const plan = (h) => {
+    const env = Object.assign({}, process.env, { HOME: h, USERPROFILE: h, TYCON_NO_AUTOINSTALL: '1' });
+    delete env.TYCON_HOME;
+    const r = spawnSync(process.execPath, ['-e', snippet, HARNESS_FILE, ROOT, h], { encoding: 'utf8', env, windowsHide: true });
+    assert.strictEqual(r.status, 0, `el plan no se pudo armar: ${r.stderr}`);
+    const out = JSON.parse(r.stdout);
+    assert.strictEqual(out.ok, true, `el plan no se pudo armar: ${JSON.stringify(out.lines)}`);
+    return out.where;
+  };
+  const h = home('plan-configuracion');
+  assert.deepStrictEqual(plan(h), [['profile', '.claude/tycon.json'], ['config', '.claude/tycon.json']], 'sin mudar, la configuración de siempre');
+  fs.mkdirSync(path.join(h, '.tycon', 'state'), { recursive: true });
+  assert.deepStrictEqual(plan(h), [['profile', '.tycon/config.json'], ['config', '.tycon/config.json']], 'en la casa propia, la configuración en uso');
 });
