@@ -472,11 +472,12 @@ ow_gate() {
 }
 
 # ow_vencer — un comando que no es una firma vence los pedidos de la ventana que su sesión dejó sin consumir (el «No»
-# del dueño deja el pedido vivo, y un guion lanzado desde una consola disfrazada lo tomaría por el «Sí»). Sólo consulta
-# a lib/owner-window.js si en las carpetas del estado hay un pedido de esta sesión; si no pudo vencerlo, frena. Las
-# carpetas se buscan en la casa de la cuenta, como las escribe la ventana (un HOME cambiado no las esconde), y en HOME;
-# si esa casa no se puede resolver, se consulta igual. Un comando común no abre ningún proceso: la sesión se lee sólo
-# si hay algún pedido vigente.
+# del dueño deja el pedido vivo, y un guion lanzado desde una consola disfrazada lo tomaría por el «Sí»). Qué vence cada
+# comando lo decide lib/owner-window.js con la entrada entera: el pedido de un «sí» de la persona, recién escrito, no lo
+# vence el comando de un agente. Sólo consulta a lib/owner-window.js si en las carpetas del estado hay un pedido de esta
+# sesión; si no pudo vencerlo, frena. Las carpetas se buscan en la casa de la cuenta, como las escribe la ventana (un
+# HOME cambiado no las esconde), y en HOME; si esa casa no se puede resolver, se consulta igual. Sin ningún pedido
+# vigente, un comando común no abre ningún proceso: la sesión se lee sólo si hay alguno.
 ow_vencer() {
   local sid lib d u="${USER:-${LOGNAME:-}}" casa="" hay=0 dirs=()
   [[ -n "$u" ]] || u="$(id -un 2>/dev/null)" || u=""
@@ -1272,7 +1273,7 @@ _ow_mira=0
 shopt -s nocasematch
 if [[ ${#OW_ESCAPES[@]} -gt 0 || -n "$_c3_perdida" || "$_esc_cmd" == *marker* || "$_esc_cmd" == *pipeline* || "$_esc_cmd" == *e2e-setup* || "$_esc_cmd" == *run-base-controls* || "$_esc_cmd" == *delegated-signing* ]]; then _ow_mira=1; fi
 shopt -u nocasematch
-# lo que no consulta la ventana (no es una firma) vence igual los pedidos de su sesión
+# lo que no consulta la ventana (no es una firma) pasa igual por el vencimiento de los pedidos de su sesión
 if [[ "$_ow_mira" != "1" ]]; then ow_vencer; fi
 if [[ "$_ow_mira" == "1" ]]; then
   [[ -n "$_c3_sid" ]] || { _c3_sid="$(read_field session_id 2>/dev/null)" || _c3_sid=""; }
