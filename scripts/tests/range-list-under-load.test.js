@@ -257,11 +257,22 @@ test('T7 RangeList_Exhausted_TheBrakeDenies — con la lista agotada el freno en
   assert.deepStrictEqual(launched, [], 'sin cuadro, el chequeo del guion no corre');
   // no quedó ningún pedido de firma en la casa
   assert.deepStrictEqual(filesNaming(home, FINGERPRINT), []);
+  // en Windows (ahí la firma entra por node) la negativa es la misma: repetir el comando, sin la frase del click, que acá
+  // no viene al caso
+  const onWindowsCommand = `node ${path.join(ROOT, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root ${repo} --base main --range main...HEAD --out .tycon/control-changes/ --expect ${'d'.repeat(64)}`;
+  const onWindows = OW.decidir({
+    evento: { ...event, tool_use_id: 'toolu_01w', tool_input: { command: onWindowsCommand } }, escapes: [], arbol: BRAKE_TREE, pid: 201, casa: home, plataforma: 'win32',
+    delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: () => ({ ok: false, motivo: null }),
+    comprobar: () => null,
+  });
+  assert.strictEqual(onWindows.decision, 'deny', onWindows.texto);
+  assert.match(onWindows.texto, /el guion no terminó en 15 s/);
+  assert.doesNotMatch(onWindows.texto, /click|terminal|pending/);
 });
 
 test('T9 ControlClass_OutOfTime_TheBrakeDeniesWithoutAsking — si no llega a saber la clase, el freno niega sin pedirle nada al dueño', { skip: NO_BASH }, (t) => {
-  // 🔴 rojo si: sin clase a tiempo el freno sigue como cambio de control → el dueño aprueba, el guion (que clasifica otra
-  // vez al firmar) ve una refirma, no encuentra su pedido y no firma: el Sí se pierde.
+  // 🔴 rojo si: sin clase a tiempo el freno sigue con el cuadro y la firma, para los que ya no le queda reloj → lo corta
+  // su reloj con un aviso que no dice qué pasó, o le pide al dueño un Sí que no llega a usar.
   const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
   const repo = requestOverFolders(t, 1);
   const home = tmp(t, 'range-load-home-');
