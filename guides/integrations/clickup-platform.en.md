@@ -77,6 +77,16 @@ operation answers "no credential" with that command, without calling ClickUp.
 - **Searching by tag and assigned work**: they read every page of the workspace (the search also includes closed tasks
   and subtasks). A page that fails is "not measured", never a half list.
 
+## The team's pending items
+
+Debts and guide proposals go to the site board, unless the team profile picks ClickUp for them:
+`integrations.platform.pending: "clickup"` and the list in `integrations.platform.pending_place: { "list": "<list id>"
+}`. Each pending item is a task in that list with the tag `pendiente/<kind>` and its key at the start of the name
+(`DEF-12 · …`). Creating with a key that is already open returns that task, without another one. Closing comments the
+reason and moves it to the list's closed status, and it only closes tasks of that list with that tag. It uses the same
+token as the cards. A list that was not read whole is «not measured». Only the pending-items door writes and reads them
+(`docs/pendientes-la-puerta.md`).
+
 ## What it does not do
 
 - It does not read, create or move sprints: cards are born in the fixed lists and the team moves them to the sprint.

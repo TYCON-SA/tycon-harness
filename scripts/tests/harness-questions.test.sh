@@ -177,7 +177,7 @@ if corre T44; then
   BLOCK="$(sed -n '/¿Qué integraciones prendo?/,/Nombres separados por coma/p' "$T/t44-none.out")"
   case "$BLOCK" in *mailbox*|*nightly*|*"  - ado"*|*"  - telegram"*) mal "T44 la lista ofrece algo que no se puede usar afuera o que pide un dato: $BLOCK" ;; *) ok "T44 mailbox, nightly, ado y telegram no se ofrecen" ;; esac
   ENG="$(printf '%s\n' "$BLOCK" | grep '^  - engram:')"
-  case "$ENG" in *"no la actualiza solo"*TYCON_SQLITE_AUTO_INSTALL=0*) ok "T44 el renglón de engram dice que el arranque no lo actualiza solo y el interruptor de sqlite3" ;; *) mal "T44 el renglón de engram: ${ENG}" ;; esac
+  case "$ENG" in *"se actualiza solo con respaldo al cerrar las sesiones"*TYCON_ENGRAM_AUTO_UPGRADE=0*TYCON_SQLITE_AUTO_INSTALL=0*) ok "T44 el renglón de engram dice que se actualiza solo con respaldo al cerrar las sesiones, con su interruptor, y el de sqlite3" ;; *) mal "T44 el renglón de engram: ${ENG}" ;; esac
   grep -q 'packs: \[bizuit\]' "$T/t44-none.out" && ok "T44 la pregunta del paquete dice la alternativa por repo (packs: [bizuit])" || mal "T44 la pregunta del paquete no dice la alternativa por repo"
   grep -q 'tycon-config.js" set ado.org' "$T/t44-none.out" && grep -q 'telegram' "$T/t44-none.out" && ok "T44 el cierre dice cómo se prenden ado y telegram" || mal "T44 el cierre no nombra ado y telegram: $(tail -n 12 "$T/t44-none.out" | tr '\n' ' ')"
 

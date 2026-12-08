@@ -399,13 +399,29 @@ function numberRows(rows, numbers, { recuperar = true } = {}) {
 let liveSessions = () => [];
 function useLiveSessions(fn) { liveSessions = typeof fn === 'function' ? fn : () => []; }
 
+/**
+ * ¿`texto` dice el número `id` como palabra entera, sin mayúsculas? Antes no va una letra, un número, `_` ni `-`; después,
+ * ni letra, ni número ni `_` («T-5-bis» lo dice). Se busca tal cual: el número nunca arma una expresión regular.
+ */
+function diceElNumero(texto, id) {
+  const t = String(texto || '').toLowerCase();
+  const n = String(id || '').toLowerCase();
+  if (!n) return false;
+  for (let i = t.indexOf(n); i >= 0; i = t.indexOf(n, i + 1)) {
+    const antes = i > 0 ? t[i - 1] : '';
+    const despues = t[i + n.length] || '';
+    if (!/[\w-]/.test(antes) && !/\w/.test(despues)) return true;
+  }
+  return false;
+}
+
 // Una fila en curso, firma o entrando cuyo `quien` es una sesión viva que no dice su número en lo que hace.
 function quienWarnings(rows, live) {
   const out = [];
   for (const r of rows) {
     if (!['curso', 'firma', 'entrando'].includes(r.estado) || !str(r.quien) || !r.id) continue;
     const s = live.find((x) => x.nombre.toLowerCase() === str(r.quien).toLowerCase());
-    if (s && !new RegExp(`(^|[^\\w-])${r.id}(?![\\w])`, 'i').test(s.texto)) out.push(`⚠️  ${s.nombre} no dice ${r.id} en lo que hace: encargáselo con el número, o la fila se ve en Sin sesión`);
+    if (s && !diceElNumero(s.texto, r.id)) out.push(`⚠️  ${s.nombre} no dice ${r.id} en lo que hace: encargáselo con el número, o la fila se ve en Sin sesión`);
   }
   return out;
 }

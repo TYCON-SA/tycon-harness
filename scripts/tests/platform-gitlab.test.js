@@ -738,3 +738,125 @@ test('T26 PrOnePerRepo_NestedRepo_UsesLayerReader @ac-17', () => {
     assert.ok(m.llamadas().some((l) => l.host === 'gitlab.example.com' && l.ruta.startsWith(`${RUTA}/`)), `${repo}: ${JSON.stringify(m.llamadas())}`);
   }
 });
+
+// ── los pendientes del equipo (T-596) ───────────────────────────────────────────────────────────────────────────────
+
+// 🔴 Mutaciones: crear sin buscar la clave abierta (duplica en cada noche); devolver la lista cortada o una lista vacía
+// cuando falla una página; cerrar un issue que no es un pendiente; mandar los pendientes a la carpeta actual en vez del
+// lugar que elige el perfil.
+const LUGAR = { project: PROYECTO };
+const pendiente = (m, op, args = {}) => P().run(op, { place: LUGAR, ...args }, { env: m.env });
+const mundoDePendientes = (estado = {}) => mundo({ platform: { default: 'github', pending: 'gitlab' }, estado });
+
+test('T27 Gitlab_Pending_CreateOnceListClose @fix-T-596', async () => {
+  const m = mundoDePendientes({ issues: { [PROYECTO]: [{ iid: 1, state: 'opened', title: 'un issue cualquiera', labels: ['story-9'] }] } });
+  // crear: el issue lleva su etiqueta y la clave al principio del título, en el proyecto del perfil
+  const a = await pendiente(m, 'pending.create', { kind: 'deuda', key: 'DEF-12', title: 'falta la prueba de Windows', detail: 'el detalle', story: '9.5' });
+  assert.deepStrictEqual([a.ok, a.value && a.value.created], [true, true], JSON.stringify(a));
+  const creado = m.guardado().issues[PROYECTO].find((i) => String(i.iid) === a.value.id);
+  assert.strictEqual(creado.title, 'DEF-12 · falta la prueba de Windows');
+  assert.deepStrictEqual(creado.labels, ['pendiente/deuda']);
+  assert.match(creado.description, /el detalle[\s\S]*Historia: 9\.5/);
+  assert.ok(m.llamadas().every((c) => c.host === 'gitlab.example.com'), 'el servidor del proyecto en team-repos.json');
+  // la misma clave abierta devuelve el mismo pendiente, sin crear otro
+  const b = await pendiente(m, 'pending.create', { kind: 'deuda', key: 'DEF-12', title: 'otra redacción' });
+  assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
+  assert.strictEqual(m.guardado().issues[PROYECTO].length, 2);
+  await pendiente(m, 'pending.create', { kind: 'propuesta-guia', key: 'G-3', title: 'una guía' });
+  // un título largo se recorta a lo que acepta GitLab, con la clave entera, y va entero en la descripción
+  const largo = 'x'.repeat(300);
+  const t3 = await pendiente(m, 'pending.create', { kind: 'deuda', key: 'DEF-300', title: largo });
+  const issue = m.guardado().issues[PROYECTO].find((i) => String(i.iid) === t3.value.id);
+  assert.ok([...issue.title].length <= 255 && issue.title.startsWith('DEF-300 · x'), issue.title.length);
+  assert.ok(issue.description.includes(largo));
+  assert.deepStrictEqual((await pendiente(m, 'pending.create', { kind: 'deuda', key: 'DEF-300', title: largo })).value, { id: t3.value.id, created: false });
+  await pendiente(m, 'pending.close', { id: t3.value.id, outcome: 'descartado', reason: 'era de prueba' });
+  // listar: sólo los pendientes abiertos, de todas las clases o de una
+  let l = await pendiente(m, 'pending.list', {});
+  assert.strictEqual(l.ok, true, JSON.stringify(l));
+  assert.deepStrictEqual(l.value.map((x) => `${x.kind} ${x.key} ${x.title} ${x.state}`).sort(), ['deuda DEF-12 falta la prueba de Windows abierto', 'propuesta-guia G-3 una guía abierto']);
+  l = await pendiente(m, 'pending.list', { kind: 'propuesta-guia' });
+  assert.deepStrictEqual(l.value.map((x) => x.key), ['G-3']);
+  // cerrar: comenta el motivo y lo cierra; ya no se lista, y cerrarlo otra vez no falla
+  const c = await pendiente(m, 'pending.close', { id: a.value.id, outcome: 'hecho', reason: 'se sumó la prueba' });
+  assert.deepStrictEqual(c.value, { id: a.value.id, outcome: 'hecho' });
+  assert.deepStrictEqual(m.guardado().notes[`${PROYECTO}#${a.value.id}`], ['Cerrado como hecho: se sumó la prueba']);
+  assert.deepStrictEqual((await pendiente(m, 'pending.list', { kind: 'deuda' })).value, []);
+  assert.strictEqual((await pendiente(m, 'pending.close', { id: a.value.id, outcome: 'hecho', reason: 'otra vez' })).ok, true);
+  // la clave cerrada se puede volver a abrir como un pendiente nuevo
+  const d = await pendiente(m, 'pending.create', { kind: 'deuda', key: 'DEF-12', title: 'volvió' });
+  assert.deepStrictEqual([d.value.created, d.value.id !== a.value.id], [true, true]);
+  // un issue que no es un pendiente no se cierra por esta puerta; un número que no es número, tampoco
+  const ajeno = await pendiente(m, 'pending.close', { id: '1', outcome: 'descartado', reason: 'no' });
+  assert.deepStrictEqual([ajeno.ok, ajeno.reason], [false, 'rechazado']);
+  assert.strictEqual(m.guardado().issues[PROYECTO].find((i) => i.iid === 1).state, 'opened');
+  assert.strictEqual((await pendiente(m, 'pending.close', { id: 'abc', outcome: 'hecho', reason: 'x' })).reason, 'rechazado');
+  // un número que no existe es no_encontrado, sin comentar ni cerrar nada
+  const antes = m.llamadas().length;
+  const nada = await pendiente(m, 'pending.close', { id: '999', outcome: 'hecho', reason: 'x' });
+  assert.deepStrictEqual([nada.ok, nada.reason], [false, 'no_encontrado'], JSON.stringify(nada));
+  assert.deepStrictEqual(m.llamadas().slice(antes).map((x) => x.method), ['GET']);
+});
+
+test('T28 Gitlab_Pending_PlaceAndCutRead @fix-T-596', async () => {
+  // sin lugar en el perfil no se escribe en ningún proyecto, ni en el de la carpeta actual
+  const m = mundoDePendientes();
+  for (const place of [undefined, {}, { project: '' }]) {
+    const r = await P().run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 't', place }, { env: m.env });
+    assert.deepStrictEqual([r.ok, r.reason], [false, 'sin_plataforma'], JSON.stringify(r));
+  }
+  assert.deepStrictEqual(m.llamadas(), []);
+  // un proyecto con otra forma se rechaza
+  assert.strictEqual((await pendiente(m, 'pending.list', { place: { project: 'a b/../c' } })).reason, 'rechazado');
+  // una lista cortada en la segunda página es no_medido, nunca la mitad ni una lista vacía; crear tampoco sigue a ciegas
+  const llenos = muchos(120, (iid) => ({ iid, state: 'opened', title: `DEF-${iid} · t`, labels: ['pendiente/deuda'] }));
+  const cortado = mundoDePendientes({ issues: { [PROYECTO]: llenos }, fail: { [`GET ${RUTA}/issues`]: { status: 500, message: '500', page: 2 } } });
+  for (const r of [await pendiente(cortado, 'pending.list', {}), await pendiente(cortado, 'pending.create', { kind: 'deuda', key: 'DEF-500', title: 't' })]) {
+    assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido'], JSON.stringify(r).slice(0, 300));
+    assert.strictEqual(r.value, undefined);
+  }
+  assert.strictEqual(cortado.guardado().issues[PROYECTO].length, 120, 'no creó nada sin haber leído la lista entera');
+});
+
+test('T29 Gitlab_Pending_WindowsGlab @fix-T-596', async () => {
+  // en Windows glab vive en una carpeta con espacios y contesta con \r\n: el pendiente se crea y se encuentra igual, con
+  // el «·» del título intacto
+  const m = mundoDePendientes();
+  const dir = path.join(tmp('glab-win-'), 'Program Files', 'glab');
+  fs.mkdirSync(dir, { recursive: true });
+  const envoltura = path.join(dir, 'glab.js');
+  fs.writeFileSync(envoltura, [
+    "'use strict';",
+    "const { spawnSync } = require('child_process');",
+    `const r = spawnSync(process.execPath, [${JSON.stringify(FAKE_GLAB)}, ...process.argv.slice(2)], { encoding: 'utf8', env: process.env });`,
+    "process.stdout.write(String(r.stdout || '').replace(/\\n/g, '\\r\\n'));",
+    "process.stderr.write(String(r.stderr || '').replace(/\\n/g, '\\r\\n'));",
+    'process.exit(r.status == null ? 1 : r.status);',
+  ].join('\n'));
+  m.env.TYCON_GLAB_CMD = envoltura;
+  const a = await pendiente(m, 'pending.create', { kind: 'propuesta-guia', key: 'G-7', title: 'guía · con punto medio' });
+  assert.strictEqual(a.ok, true, JSON.stringify(a));
+  const b = await pendiente(m, 'pending.create', { kind: 'propuesta-guia', key: 'G-7', title: 'guía · con punto medio' });
+  assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
+  const l = await pendiente(m, 'pending.list', { kind: 'propuesta-guia' });
+  assert.deepStrictEqual(l.value.map((x) => [x.key, x.title]), [['G-7', 'guía · con punto medio']]);
+});
+
+test('T30 Gitlab_Pending_ThroughTheDoor @fix-T-596', async () => {
+  // por la puerta: el perfil elige GitLab y su proyecto, y la puerta lo pasa al conector; nadie más lo pasa
+  const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
+  const m = mundo({ platform: { default: 'github', pending: 'gitlab', pending_place: { project: PROYECTO } } });
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-30', title: 'por la puerta' }, { env: m.env });
+  assert.deepStrictEqual([a.ok, a.connector, a.value && a.value.created], [true, 'gitlab', true], JSON.stringify(a));
+  assert.deepStrictEqual(m.guardado().issues[PROYECTO].map((i) => [i.title, i.labels]), [['DEF-30 · por la puerta', ['pendiente/deuda']]]);
+  const b = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-30', title: 'otra vez' }, { env: m.env });
+  assert.deepStrictEqual(b.value, { id: a.value.id, created: false });
+  const l = await PD.run('pending.list', { kind: 'deuda' }, { env: m.env });
+  assert.deepStrictEqual(l.value.map((x) => x.key), ['DEF-30']);
+  const c = await PD.run('pending.close', { id: a.value.id, outcome: 'hecho', reason: 'listo' }, { env: m.env });
+  assert.deepStrictEqual(c.value, { id: a.value.id, outcome: 'hecho' }, JSON.stringify(c));
+  // un lugar que trae quien llama no llega al conector
+  const ajeno = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-31', title: 't', place: { project: 'otro/proyecto' } }, { env: m.env });
+  assert.deepStrictEqual([ajeno.ok, ajeno.reason], [false, 'rechazado']);
+  assert.ok(!m.llamadas().some((x) => /otro%2Fproyecto/.test(x.ruta)));
+});
