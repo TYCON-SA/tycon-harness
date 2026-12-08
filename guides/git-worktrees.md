@@ -56,6 +56,36 @@ cuando se corre una story a la vez, que es el caso del 95% del tiempo.
 | Default de todo pipeline run | ❌ | Costo fijo por worktree sin beneficio si no hay paralelismo real. |
 | Worktrees de `~/.claude/agent-skills` o el arnés | ❌ | El safety-guard (GIT-C4, `git add -A` bloqueado en agent-skills) matchea por **substring literal del path** — un worktree en otra ruta lo esquiva. Y ambos repos se auto-pullean vía `SessionStart` en su ruta fija: un worktree no recibe ese sync. |
 
+### La copia compartida
+
+**No se usa para trabajar.** En un repo con worktrees de trabajo (en una rama propia), su carpeta principal (la que no
+es un worktree) es de todas las sesiones de la máquina: ahí sólo se pone al día (`git fetch`, `git merge origin/main`,
+`git pull`) y se vuelve a main. El freno del commit frena el `git commit` y el `git push` de una rama de trabajo desde
+esa carpeta (regla `copia-compartida`, `skills/tycon-pipeline/scripts/lib/shared-clone-rule.js`): una rama de una sesión
+ahí le cambia el piso a las demás. El commit y el empuje de una rama compartida (`main`, `dev`…) no los juzga esta
+regla: los cuida el freno de guardar, y así se pone `dev` al día. Los worktrees que el arnés cuelga por su cuenta
+(sueltos, de subagentes, de merge) no vuelven compartida a la copia de un dev; un repo sin worktrees de trabajo se
+commitea en su única copia como siempre. Vale también para el dev que trabajaba solo en su copia cuando el pipeline le
+abre un worktree a otra historia (PIPE-C10): desde ese momento su copia es compartida, y su trabajo pasa a un worktree.
+Tampoco se arranca una historia ahí: el pipeline la arranca en su copia propia (PIPE-C11), o, donde no la crea solo (el
+arnés, una coordinadora viva), pausa con `PIPE-C11-shared-copy` y da el paso exacto para abrir el worktree y arrancar.
+
+Si en la copia hay una ejecución del pipeline abierta, no se sigue: se avisa a la coordinadora o a la persona. El
+marcador de la ejecución guarda las rutas de la copia (el repo, la historia, la carpeta de la ejecución) y no se muda
+con estos pasos. Si no, así se pasa el trabajo a un worktree propio, sin perder la rama ni lo que está sin commitear (el
+mensaje del freno los trae con las rutas y los nombres ya puestos):
+
+1. `git -C <copia> stash push -u -m <nombre> -- <tus archivos>`, sólo si hay algo tuyo sin commitear. Se nombran los
+   archivos uno por uno, archivos que existen (una carpeta o uno borrado lo frena GIT-C6): en la copia compartida puede haber cambios de otra sesión, y el freno de los cambios escondidos (GIT-C6)
+   frena el stash de toda la copia.
+2. `git -C <copia> switch <rama principal>`: la copia vuelve a la rama principal (si ya está ahí, se saltea).
+3. `git -C <copia> worktree add ../<repo>--wt-<nombre> <rama>`; si la rama todavía no existe,
+   `git -C <copia> worktree add -b <rama> ../<repo>--wt-<nombre> origin/<rama principal>`.
+4. En el worktree, `git stash list --format='%H %gs'` dice el identificador del tuyo (la línea con `<nombre>`), y
+   `git stash apply <identificador>` lo aplica. Por identificador: la pila de stash es de todas las copias, y el número
+   cambia si otra sesión guarda algo en el medio.
+5. Commitear y empujar desde el worktree.
+
 ---
 
 ## 2. Convención de naming y ubicación

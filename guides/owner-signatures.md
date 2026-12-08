@@ -337,8 +337,12 @@ Lo que tiene que cumplir esa aprobación:
   cambio. Lo escribe la sesión que hizo el cambio, en sus commits, con tres renglones: `Cambia-control: …`,
   `Por-que: …` y `Riesgo: …`. El freno los lee de los mismos commits que firma, y su texto entra en el código del sello:
   si la explicación cambia, tu click ya no vale. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
-  qué hace, por qué ni su riesgo») en vez de rellenar; si falta uno de los tres, dice «el cambio no lo dice». La sesión,
-  cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Las demás firmas
+  qué hace, por qué ni su riesgo») en vez de rellenar; si falta uno de los tres, dice «el cambio no lo dice». El cuadro
+  muestra el estado final: de cada renglón, lo que dice el commit más nuevo que lo declara, en un renglón corto, sin
+  nombres de archivo ni códigos de regla. Por eso la sesión reescribe la explicación ENTERA en cada vuelta (lo que el
+  pedido cambia en total, no sólo lo que suma esa vuelta). Las explicaciones de las vueltas de antes van a un archivo,
+  con su ruta en el detalle. Si una vuelta de antes declaró un riesgo ALTO y la última no, el cuadro lo dice igual. La
+  sesión, cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Las demás firmas
   mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia (T-575). Con la regla
   `declared_control_change` del inventario de controles en `block`, la CI deja en rojo el pedido que lo trae hasta que
   llega tu firma, aunque el cambio no afloje nada que la revisión vea, y un pedido encolado antes no entra sin ella. Hoy
@@ -489,6 +493,12 @@ Los límites de esto:
   tu aprobación se pierde: hay que pedirla de nuevo.
 - El gancho que anota tu aprobación se midió en una sesión sin pantalla (`claude -p`), no en una con pantalla.
 - Un motivo con acentos todavía no se probó de punta a punta.
+- El freno comprueba tu click sólo en la casa de la cuenta, a propósito: una carpeta que pone el ambiente no confirma
+  nada. Una sesión con una casa de prueba (`USERPROFILE` o `HOME` cambiados) guarda su conversación en esa casa, y ahí
+  el click no vale: para probar una firma con un click en un laboratorio, abrí la sesión con la casa de la cuenta. Lo
+  mismo con `CLAUDE_CONFIG_DIR`, también si la usás todos los días: con esa variable ninguna firma sale con un click, y
+  hay que abrir la sesión sin ella. En los dos casos la negativa dice la causa y dónde está la conversación. Pasa igual
+  en Mac y en Linux.
 
 ### En Linux
 

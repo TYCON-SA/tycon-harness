@@ -6,7 +6,8 @@
 // El valor no dice «desplegado»: un control verde no es un despliegue.
 //
 // La cola: las corridas `queued` e `in_progress` de cada repo (`args.repos`, o los repos de GitHub de team-repos.json),
-// con quién las disparó y desde cuándo. Un repo que no se lee hace no_medido la cola entera: una cola a medias se lee
+// con quién las disparó y desde cuándo, y cuando GitHub lo dice, de qué rama (`branch`), de qué pedido (`changeRequest`)
+// y si es de la cola de merge (`mergeQueue`). Un repo que no se lee hace no_medido la cola entera: una cola a medias se lee
 // como «hay lugar».
 
 const path = require('path');
@@ -77,7 +78,17 @@ function leerCola(args, ctx) {
       for (const w of l.value) {
         if (!w || w.status !== estado) continue;
         const quien = (w.triggering_actor && w.triggering_actor.login) || (w.actor && w.actor.login);
-        value.set(`${repo.toLowerCase()}#${w.id}`, { id: w.id, requestedBy: quien ? String(quien).toLowerCase() : null, repo, since: w.created_at || null, state });
+        // de qué es la corrida, cuando GitHub lo dice: la rama, el pedido (las de CodeQL nombran `refs/pull/<n>/head` o
+        // `/merge` en vez de la rama) y si es de la cola de merge. Sólo se suman cuando están: quien sólo cuenta, no cambia
+        const ref = String(w.head_branch || '');
+        const pr = /^refs\/pull\/(\d+)\/(head|merge)$/.exec(ref);
+        const delPedido = pr ? Number(pr[1]) : (Array.isArray(w.pull_requests) && w.pull_requests[0] && Number(w.pull_requests[0].number)) || null;
+        value.set(`${repo.toLowerCase()}#${w.id}`, {
+          id: w.id, requestedBy: quien ? String(quien).toLowerCase() : null, repo, since: w.created_at || null, state,
+          ...(ref && !pr ? { branch: ref } : {}),
+          ...(delPedido ? { changeRequest: delPedido } : {}),
+          ...(w.event === 'merge_group' ? { mergeQueue: true } : {}),
+        });
       }
     }
   }

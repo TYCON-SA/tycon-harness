@@ -76,7 +76,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Quién la usa:** `pipeline.js` (el arranque, el riesgo, la sugerencia de modelo, el portón del pase y los revisores), `marker.js set-size` y `test-gate.sh` (las suites de una liviana).
 
-**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/run-size.test.js` y los casos `7.32` de `unit.test.js`
+**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/run-size.test.js` y los casos `7.32` de `unit-steps-and-closure.test.js`
 
 **Guía:** [harness-cost-tiering](../harness-cost-tiering.md#el-tamaño-de-la-corrida-liviana-o-completa)
 
@@ -125,6 +125,18 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 **Quién la usa:** El registro del modo que elige el dev (`work-mode-choice.js`, abajo), apagado, y «Corrió con», que anota los modos activos. La ejecución todavía no corre según un modo.
 
 **Dónde se prueba:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
+
+## skills/tycon-pipeline/scripts/lib/topics.js — los temas que el arnés reconoce
+
+**Qué es:** La lista cerrada de temas que una regla puede elegir, con un detector por tecnología; los paquetes suman los suyos. `catalog` dice qué temas puede elegir un repo y qué no mira; `detect`, qué temas toca un cambio (`node topics.js list` y `detect`).
+
+**Por qué existe:** Para que una regla diga «toca pagos» sin texto libre que interprete un modelo, y nunca prometa mirar lo que el arnés no sabe mirar.
+
+**Quién la usa:** Todavía nadie en la corrida; la van a leer las reglas que suman controles.
+
+**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, y las claves del manifiesto en `packs.test.js`
+
+**Guía:** [reviewer-packs](../reviewer-packs.md#qué-lleva-un-paquete)
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 

@@ -219,6 +219,32 @@ function sinRutas(texto) {
   });
 }
 
+// un nombre de archivo («run-base-controls.sh», «scripts/lib/a.js»: con su extensión) y un código de regla («GIT-C7»,
+// «PIPE-C8», «TEST-W2»): el dueño lee castellano llano; lo técnico va al detalle
+const NOMBRE_DE_ARCHIVO = /(?<![\p{L}\p{N}_@/.-])(?!(?:Node|Next|Nuxt|Vue|Deno|Express)\.js(?![\p{L}\p{N}_]))(?:[\p{L}\p{N}_.-]+\/)*[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?![\p{L}\p{N}_])/gu;
+const CODIGO_DE_REGLA = /(?<![\p{L}\p{N}_-])[A-Z]{2,8}(?:-[A-Z]{1,8})?-[A-Z]\d{1,3}[a-z]?(?![\p{L}\p{N}_])/gu;
+/**
+ * El texto sin nombres de archivo ni códigos de regla: un archivo pasa a «un archivo»; un código sale entero si va entre
+ * paréntesis o después de lo que nombra («el freno GIT-C7» → «el freno»), y si no pasa a «una regla».
+ */
+function sinNombresTecnicos(texto) {
+  return enUnRenglon(String(texto == null ? '' : texto)
+    .replace(/`/g, '')
+    .replace(new RegExp(`\\s*\\(\\s*${CODIGO_DE_REGLA.source}\\s*\\)`, 'gu'), '')
+    .replace(new RegExp(`((?:freno|regla|control|revisor|hallazgo)s?)\\s+${CODIGO_DE_REGLA.source}`, 'giu'), '$1')
+    .replace(CODIGO_DE_REGLA, 'una regla')
+    .replace(NOMBRE_DE_ARCHIVO, 'un archivo'))
+    .replace(/\s+([,;.:])(?=\s|$)/g, '$1');
+}
+
+/**
+ * ¿El riesgo dice ALTO? Con palabra entera: «ALTO», «ALTA» o «CRÍTICO» en mayúsculas en cualquier lugar, o al principio
+ * «alto», «alta», «muy alto» o «crítico» («falta» o «salto» no cuentan). La misma regla que lee la explicación.
+ */
+function esAlto(riesgo) {
+  return /^\s*(?:muy\s+)?(?:alt[oa]|cr[ií]tic[oa])(?![\p{L}\p{N}])/iu.test(riesgo) || /(?<![\p{L}\p{N}])(?:ALT[OA]|CR[IÍ]TIC[OA])(?![\p{L}\p{N}])/u.test(riesgo);
+}
+
 /** Los números de los criterios: todos, o en tramos («AC 3 a 9 y 12») si hace falta achicar. */
 function criteriosEnPalabras(nums, enTramos) {
   if (!enTramos) return nums.length > 1 ? `${nums.slice(0, -1).join(', ')} y ${nums[nums.length - 1]}` : String(nums[0]);
@@ -272,7 +298,8 @@ function cuadroDe(datos) {
 
 /**
  * El cuadro de un cambio que su sesión explica (hoy, el cambio de control): «¿Lo que se aprueba?», «Qué cambia», «Por
- * qué» y «Riesgo», en castellano llano y tal como los escribió la sesión; sin explicación, lo dice en vez de rellenar. Al
+ * qué» y «Riesgo», en castellano llano: el estado final que escribió la sesión, un renglón corto cada uno, sin nombres de
+ * archivo ni códigos de regla (lo entero va al detalle, y las vueltas de antes, a su historial); sin explicación, lo dice en vez de rellenar. Al
  * final el sello, igual que en todos los cuadros: ata el click a la firma, la sesión y lo que se mostró (`huella`, que
  * lleva también el texto de la explicación). El resto (la sesión, lo que la fuente cuenta, dónde está lo completo, el
  * «si sale mal» genérico) va al detalle.
@@ -283,19 +310,31 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
   const partes = [`¿${recortar(vista(que), LARGO_DE_FRASE).replace(/^./, (c) => c.toUpperCase())}?`];
   const dichos = [];
   if (explica) {
+    // el estado final, en tres renglones cortos de castellano llano: sin nombres de archivo ni códigos de regla. Lo entero
+    // va al detalle, y las vueltas de antes, a su archivo (el historial)
     for (const [rotulo, valor] of [['Qué cambia', explica.cambia], ['Por qué', explica.porque], ['Riesgo', explica.riesgo]]) {
       dichos.push([rotulo, valor]);
-      partes.push(`${rotulo}: ${valor ? sinPunto(vista(valor)) : 'el cambio no lo dice'}.`);
+      const corto = valor ? sinPunto(recortar(sinNombresTecnicos(vista(valor)), LARGO_DE_LINEA)) : 'el cambio no lo dice';
+      // un riesgo ALTO de una vuelta de antes no se esconde
+      const alto = rotulo !== 'Riesgo' ? '' : explica.altoAntes ? '; una vuelta anterior lo declaró ALTO'
+        : explica.alto && !esAlto(corto) ? '; lo declara ALTO' : '';
+      partes.push(`${rotulo}: ${corto}${alto}.`);
     }
-    // una corrección tapa la explicación de otro commit que sólo explica: el dueño sabe que hay una versión vieja que no ve
-    if (explica.reemplazadas > 0) partes.push(`La explicación corregida reemplaza ${explica.reemplazadas} explicación(es) de antes.`);
+    // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle)
+    if (explica.reemplazadas > 0) partes.push(`Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle.`);
   } else partes.push('El cambio no explica qué hace, por qué ni su riesgo: pedile a la sesión que lo escriba en sus commits (Cambia-control:, Por-que:, Riesgo:) antes de firmar.');
   if (clickDelDueno && !soloClick && Array.isArray(descripciones)) partes.push(`«${APRUEBA}»: ${sinPunto(vista(descripciones[0]))}. «${NIEGA}»: ${sinPunto(vista(descripciones[1]))}. Sólo vale tu click.`);
   const pregunta = `${partes.join(' ')} (${sello})`;
   const texto = pregunta.slice(0, pregunta.length - sello.length - 3);
   const detalle = [];
-  // lo declarado se ve entero: si una ruta se cambió por su nombre, va también tal cual
-  for (const [rotulo, valor] of dichos) if (valor && vista(valor) !== enUnRenglon(valor)) detalle.push(`${rotulo}: ${enUnRenglon(valor)}`);
+  // lo declarado se ve entero: si el cuadro lo acortó o le sacó un nombre, va también tal cual
+  for (const [rotulo, valor] of dichos) if (valor && sinPunto(recortar(sinNombresTecnicos(vista(valor)), LARGO_DE_LINEA)) !== sinPunto(enUnRenglon(valor))) detalle.push(`${rotulo}: ${enUnRenglon(valor)}`);
+  // las explicaciones de las vueltas de antes: su archivo, o cuántas son si no se pudo escribir
+  if (explica && explica.reemplazadas > 0) {
+    detalle.push(explica.historial
+      ? `Historial: ${explica.reemplazadas} explicación(es) de vueltas anteriores, en ${explica.historial}`
+      : `Historial: ${explica.reemplazadas} explicación(es) de vueltas anteriores no se muestran (no pude escribir su archivo)`);
+  }
   if (destino) detalle.push(`Sesión: ${destino}`);
   (queHace || []).map((l) => enUnRenglon(l)).filter(Boolean).forEach((l) => detalle.push(`Qué hace: ${l}`));
   const zonas = require('./file-zones.js').zonasDe(archivos);
@@ -513,6 +552,43 @@ function transcripcionDe(casa, sesion) {
     if (fs.existsSync(r)) return r;
   }
   return null;
+}
+
+/**
+ * Por qué no está la transcripción de `sesion` en la casa de la cuenta, cuando está en otra: la casa que ve este proceso
+ * (HOME, o USERPROFILE en Windows; una casa de prueba) o la carpeta de `CLAUDE_CONFIG_DIR`. El click se comprueba sólo
+ * en la casa de la cuenta, a propósito: una carpeta que pone el ambiente no confirma nada. Sólo explica la negativa: mira
+ * si el archivo existe y nunca lo lee. La causa va primero, porque la nota que llega al sitio se corta a 200 caracteres.
+ * null si no está en ninguna de las otras.
+ */
+function transcripcionEnOtraCasa(casa, sesion, { env = process.env, casaDelAmbiente = os.homedir() } = {}) {
+  // la misma carpeta que lee `transcripcionDe`
+  const propias = path.resolve(path.join(casa, '.claude', 'projects'));
+  const donde = (dir) => `La conversación de la sesión ${sesion} está en ${dir}, no en ${casa}`;
+  const otras = [];
+  if (casaDelAmbiente) {
+    otras.push({ raiz: path.join(carpetaClaude(casaDelAmbiente), 'projects'),
+      motivo: `la sesión corre con otra casa (HOME o USERPROFILE cambiados) y el click sólo se comprueba en la de la cuenta: abrí la sesión con la casa de la cuenta. ${donde(casaDelAmbiente)}` });
+  }
+  const config = env.CLAUDE_CONFIG_DIR === undefined ? '' : String(env.CLAUDE_CONFIG_DIR);
+  // una relativa no se resuelve contra ninguna carpeta: no se adivina
+  if (config && path.isAbsolute(config)) {
+    otras.push({ raiz: path.join(config, 'projects'),
+      motivo: `la sesión guarda su conversación en CLAUDE_CONFIG_DIR y el click sólo se comprueba en la casa de la cuenta: para firmar con un click, abrí la sesión sin esa variable. ${donde(config)}` });
+  }
+  for (const o of otras) {
+    if (path.resolve(o.raiz) === propias) continue;
+    if (enRaiz(o.raiz, sesion)) return o.motivo;
+  }
+  return null;
+}
+
+/** ¿Está `<raiz>/<carpeta>/<sesión>.jsonl`? */
+function enRaiz(raiz, sesion) {
+  if (!SESION.test(String(sesion || ''))) return false;
+  let dirs;
+  try { dirs = fs.readdirSync(raiz, { withFileTypes: true }); } catch (_) { return false; }
+  return dirs.some((d) => d.isDirectory() && fs.existsSync(path.join(raiz, d.name, `${sesion}.jsonl`)));
 }
 
 /**
@@ -1238,9 +1314,12 @@ function anotarEtapa(texto, env = process.env) {
  * `linea`: la del proceso de la herramienta que lo mostró. El «aprobado» sólo tiene que traer el sello: el texto lo
  * escribió el agente, y lo que lo ata a esta firma es el sello.
  */
-function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, cwdAprobacion } = {}) {
+function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, cwdAprobacion, env, casaDelAmbiente } = {}) {
   const ruta = transcripcionDe(casa, a.sesion);
-  if (!ruta) return { ok: false, motivo: `no encontré la transcripción de la sesión ${a.sesion}`, noLeida: true };
+  if (!ruta) {
+    const otra = transcripcionEnOtraCasa(casa, a.sesion, { ...(env ? { env } : {}), ...(casaDelAmbiente !== undefined ? { casaDelAmbiente } : {}) });
+    return { ok: false, motivo: otra || `no encontré la transcripción de la sesión ${a.sesion}`, noLeida: true };
+  }
   let mb = null;
   try { mb = fs.statSync(ruta).size / (1024 * 1024); } catch (_) { mb = null; }
   const tamano = mb === null ? '' : mb < 1 ? ', de menos de 1 MB' : `, de ${Math.round(mb)} MB`;
@@ -1255,5 +1334,5 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
 }
 
 module.exports = { VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
-  anotar, leerSesion, consumir, devolver, transcripcionDe, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
+  anotar, leerSesion, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

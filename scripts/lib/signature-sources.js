@@ -378,16 +378,15 @@ function rutasDelComando(palabras) {
 const EXPLICA = [['cambia', /^cambia-control$/i], ['porque', /^por-qu[eé]$/i], ['riesgo', /^riesgo$/i]];
 /**
  * Lo que los commits de `rango` (o el commit `uno`) declaran sobre el cambio: `{ cambia, porque, riesgo, reemplazadas,
- * texto }`, con cada valor sin repetir; null si ninguno declara nada; undefined si git no pudo leer los commits (no se
- * sabe: el cuadro queda como siempre). `texto` entra en la huella: otro texto pide otro click.
+ * altoAntes, texto, vueltas }`; null si ninguno declara nada; undefined si git no pudo leer los commits (no se sabe: el
+ * cuadro queda como siempre). `texto` (lo que el cuadro muestra) entra en la huella: otro texto pide otro click.
  *
- * Una explicación que se corrige no se suma a la vieja: un commit que sólo explica (sin archivos) reemplaza lo que otros
- * commits anteriores que sólo explican dijeron en cada renglón que él declara. Lo que explica un commit con código nunca
- * se reemplaza, aunque haya un commit que sólo explica más nuevo: explica su propio control, y borrarlo podría esconder
- * un «Riesgo: ALTO» de otro control. `reemplazadas` cuenta los commits cuya explicación se dejó de mostrar, aunque sea en
- * un renglón, y el cuadro lo dice. Medido en un mes de pedidos con firma (303 con explicación, sin contar el commit de la
- * constancia, que el cuadro no ve): 30 corregían la explicación (el cuadro mostraba la vieja pegada a la nueva), 69
- * sumaban la de varios controles (se conservan) y 7 mezclaban las dos.
+ * El cuadro muestra el ESTADO FINAL: los tres renglones del commit más nuevo que explica algo, tenga código o no. La sesión
+ * reescribe la explicación entera en cada vuelta. Sin esto, un pedido con varias vueltas de revisión muestra cada
+ * renglón una vez por vuelta, pegado con «·», y el dueño no sabe cuál firma. Las vueltas de antes van en
+ * `vueltas` (del commit más nuevo al más viejo, cada uno con lo que declaró), que el historial escribe a un archivo
+ * (ver `historialDeExplicaciones`). `reemplazadas` cuenta las vueltas con algo que el cuadro no muestra. Un riesgo ALTO no
+ * se esconde: si una vuelta de antes lo declaró y el renglón final no, `altoAntes` lo dice.
  */
 function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) {
   // `primerPadre`: sólo los commits de la rama, sin los que trajo al mezclar main (la firma por huella con una base vieja
@@ -396,11 +395,8 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
   const formato = '--format=%H %P%x01%B%x00';
   const r = rango ? git(raiz, ['log', ...(primerPadre ? ['--first-parent'] : []), formato, `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', formato, uno]);
   if (r.status !== 0) return undefined;
-  const valores = { cambia: [], porque: [], riesgo: [] };
-  // los renglones que ya fijó un commit que sólo explica: lo que dijeron en ese renglón los commits anteriores que también
-  // sólo explican no se suma (lo de los commits con código, sí)
-  const cerrados = new Set();
-  let reemplazadas = 0;
+  // cada commit que declara algo, del más nuevo al más viejo
+  const vueltas = [];
   let delCommit = null; // los valores del commit que se está leyendo
   // un renglón partido en el commit sigue en los de abajo: el valor va hasta el renglón en blanco, la próxima de las tres
   // claves, una nota al pie con guion («Co-Authored-By:», «Signed-off-by:») o el fin del commit. Si no, el cuadro cortaría
@@ -415,14 +411,6 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
     // mostraría otra cosa que lo escrito: no se muestra, y lo dice
     const valor = !/[\p{L}\p{N}]/u.test(texto) ? null : NO_SE_VE.test(texto) ? '(lo escrito trae letras que no se ven: no se muestra)' : texto;
     if (valor && !delCommit[clave].includes(valor)) delCommit[clave].push(valor);
-  };
-  // ¿El commit sólo explica? Sin archivos, y no es una mezcla (la mezcla de main trae archivos aunque el diff contra su
-  // primer padre se vea vacío). Si git no lo puede decir, no: sus renglones se suman, como antes
-  const soloExplica = (cabecera) => {
-    const [hash, ...padres] = cabecera.trim().split(/\s+/);
-    if (!/^[0-9a-f]{7,64}$/i.test(hash || '') || padres.length > 1) return false;
-    const d = git(raiz, ['diff-tree', '--no-commit-id', '--name-only', '-r', ...(padres.length ? [] : ['--root']), hash]);
-    return d.status === 0 && !String(d.stdout).trim();
   };
   // los commits van separados por NUL: un mensaje sin salto final (de la web o de la API) lo deja pegado a su último
   // renglón, así que se parte por commit antes que por renglón
@@ -444,25 +432,57 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
       if (abierto) abierto.partes.push(linea.trim());
     }
     cerrar();
-    const declara = Object.keys(delCommit).filter((k) => delCommit[k].length);
-    if (!declara.length) continue;
-    const solo = soloExplica(cabecera);
-    let tapado = false;
-    for (const k of declara) {
-      // una versión igual a una que ya se muestra no se esconde: no cuenta como reemplazo (ni cambia la huella)
-      if (solo && cerrados.has(k)) { if (delCommit[k].some((v) => !valores[k].includes(v))) tapado = true; continue; }
-      for (const v of delCommit[k]) if (!valores[k].includes(v)) valores[k].push(v);
-    }
-    if (tapado) reemplazadas++;
-    // el más nuevo va primero: un commit que sólo explica cierra sus renglones para los que vienen (los más viejos) que
-    // también sólo explican
-    if (solo) for (const k of declara) cerrados.add(k);
+    if (!Object.keys(delCommit).some((k) => delCommit[k].length)) continue;
+    vueltas.push({ commit: cabecera.trim().split(/\s+/)[0] || '', ...delCommit });
   }
-  if (!valores.cambia.length && !valores.porque.length && !valores.riesgo.length) return null;
+  if (!vueltas.length) return null;
+  // el estado final: los tres renglones del commit más nuevo que explica algo (un renglón que ese commit no dice queda
+  // sin decir: no se completa con el de otra vuelta, que hablaba de otro estado)
+  const valores = { cambia: vueltas[0].cambia, porque: vueltas[0].porque, riesgo: vueltas[0].riesgo };
+  // una vuelta con algo que el cuadro no muestra (repetir la misma explicación no cuenta, ni cambia la huella)
+  const reemplazadas = vueltas.filter((v) => Object.keys(valores).some((k) => v[k].some((x) => !valores[k].includes(x)))).length;
+  const altoAntes = !valores.riesgo.some(esAlto) && vueltas.some((v) => v.riesgo.some(esAlto));
   const out = Object.fromEntries(Object.entries(valores).map(([k, v]) => [k, v.length ? v.join(' · ') : null]));
-  // lo que el cuadro dice entra en la huella; sin reemplazos el texto es el de siempre, y las huellas de antes valen
+  // lo que el cuadro dice entra en la huella; con una sola vuelta el texto es el de siempre, y las huellas de antes valen
   if (reemplazadas) out.reemplazadas = reemplazadas;
-  return { reemplazadas: 0, ...out, texto: JSON.stringify(out) };
+  if (altoAntes) out.altoAntes = true;
+  // si el riesgo final es ALTO (el cuadro lo dice aunque el corte lo deje afuera): fuera de `texto`, que es la huella, para
+  // que un pedido de una sola vuelta firme igual que antes
+  return { reemplazadas: 0, ...out, ...(valores.riesgo.some(esAlto) ? { alto: true } : {}), texto: JSON.stringify(out), vueltas };
+}
+
+/**
+ * ¿El riesgo declarado es ALTO? Así lo escriben las sesiones: «ALTO», «ALTA» o «CRÍTICO» en mayúsculas en cualquier
+ * lugar, o al principio «alto», «alta», «muy alto» o «crítico».
+ */
+function esAlto(riesgo) {
+  return /^\s*(?:muy\s+)?(?:alt[oa]|cr[ií]tic[oa])(?![\p{L}\p{N}])/iu.test(riesgo) || /(?<![\p{L}\p{N}])(?:ALT[OA]|CR[IÍ]TIC[OA])(?![\p{L}\p{N}])/u.test(riesgo);
+}
+
+/**
+ * El historial de las explicaciones de un cambio de control: cada vuelta (el commit y lo que declaró), de la más nueva a
+ * la más vieja, en un archivo de la carpeta de estado. El cuadro muestra sólo la más nueva y nombra este archivo en su
+ * detalle. Con una sola vuelta no hay historial. null si no se pudo escribir.
+ */
+function historialDeExplicaciones(explica, estado) {
+  if (!explica || !estado || !Array.isArray(explica.vueltas) || explica.vueltas.length < 2) return null;
+  const rotulos = [['cambia', 'Qué cambia'], ['porque', 'Por qué'], ['riesgo', 'Riesgo']];
+  const total = explica.vueltas.length;
+  const texto = [
+    '# Las explicaciones del cambio de control, de la más nueva a la más vieja',
+    '',
+    'El cuadro de la firma muestra, de cada renglón, la explicación más nueva.',
+    '',
+    ...explica.vueltas.flatMap((v, i) => [
+      `## Vuelta ${total - i}${v.commit ? ` (commit ${v.commit.slice(0, 12)})` : ''}`,
+      '',
+      ...rotulos.filter(([k]) => v[k].length).map(([k, r]) => `- ${r}: ${v[k].join(' · ')}`),
+      '',
+    ]),
+  ].join('\n');
+  const dir = path.join(estado, 'firmas');
+  const ruta = path.join(dir, `explicaciones-${sha(texto).slice(0, 16)}.md`);
+  try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(ruta, texto); return ruta; } catch (_) { return null; }
 }
 
 /** El cambio de los controles: cuántas líneas, qué rutas y el diff completo en un archivo de la carpeta de estado. */
@@ -539,6 +559,9 @@ function deControles(palabras, cwd, estado) {
   // la firma por huella (T-469): el mismo cuadro con otra base, aunque la rama haya traído main
   const porHuella = !conArchivo && valor(palabras, '--range') != null && /^[0-9a-f]{64}$/.test(String(valor(palabras, '--expect') || ''));
   const explica = explicacionDe(raiz, { rango, primerPadre: porHuella });
+  // las vueltas de antes, a un archivo: el cuadro muestra la última y nombra el archivo en el detalle
+  const historial = historialDeExplicaciones(explica, estado);
+  if (historial) explica.historial = historial;
   return { queHace: [`Cambia ${cuantas}: +${mas} −${menos} líneas`], archivos: rutas, completo, completoEnPalabras: completo ? 'el cambio, en un archivo de la ejecución' : null, explica,
     fuente: explica ? `${diff.stdout}\0${explica.texto}` : diff.stdout };
 }

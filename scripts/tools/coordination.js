@@ -344,30 +344,33 @@ function hasFreshDoing(home, sid, now, { waitMs } = {}) {
   return (Number.isFinite(desde) ? now - desde : edad) < waitMs;
 }
 
-// Desde cuándo la sesión espera el turno de la suite completa o del portón, según lo que anotó con `marker.js doing
-// --waiting-for`; null si no anotó una espera así. Sin nota no se supone nada: una sesión quieta no está «esperando turno».
+// Desde cuándo la sesión espera el turno de la suite completa o del portón, según lo que declaró con `marker.js doing
+// --waiting-for "<qué>" --kind turno`; null si no declaró una espera así (las palabras de una nota libre no cuentan). Sin nota no se supone nada: una sesión quieta no está «esperando turno».
 // La espera de un pase no cuenta: a quien debe su pase lo despierta el aviso de `passWaiting`, no la fila de la suite.
 // Quien ya corre su prueba pesada según el registro de turnos (`running`, de heavy-turn.js `runningSids`) no espera,
 // aunque su nota lo diga: gana el registro.
 function suiteWaitSince(home, sid, running) {
   if (running && running.has(String(sid))) return null;
   const note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null);
-  if (!note || !require('./heavy-turn.js').isTurnWait(note.waitingFor)) return null;
+  if (!note || !require('./heavy-turn.js').isTurnWait(note)) return null;
   const since = Date.parse(note.waitingSince || note.at);
   return Number.isFinite(since) ? since : null;
 }
 
 // Lo que la sesión anotó que espera de afuera (la CI, la cola, un pedido, que algo entre, una firma, el dueño, la
 // validación) y desde cuándo; null sin una nota fresca así. Las palabras van enteras («firma» no calza en «confirma»), y la
-// espera de turno o de pase gana: ya tiene su aviso. La ventana es la fecha del archivo, como en hasFreshDoing.
-// las palabras de la espera de turno (heavy-turn.js `isTurnWait`) y las del pase, que gana sobre las de afuera
-const TURN_OR_PASS_WAIT = /suite|port[oó]n|turno|pase|adversarial/i;
+// espera de turno declarada (heavy-turn.js `isTurnWait`) o la de un pase gana: ya tiene su aviso. Una nota libre que dice
+// «suite» o «turno» sin declararla no está en la fila, así que no se calla acá. La ventana es la fecha del archivo, como en
+// hasFreshDoing.
+const PASS_WAIT = /pase|adversarial/i;
 const OUTSIDE_WAIT = /(?<![\p{L}\p{N}])(ci|colas?|pedidos?|merges?|entr(?:e|en|a|ar|ó|o)|firmas?|dueñ[oa]s?|validaci[oó]n(?:es)?)(?![\p{L}\p{N}])/iu;
 function outsideWaitOf(home, sid, now) {
   if (!hasFreshDoing(home, sid, now)) return null;
   const note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null);
   const what = note && typeof note.waitingFor === 'string' ? note.waitingFor : '';
-  if (!OUTSIDE_WAIT.test(what) || TURN_OR_PASS_WAIT.test(what)) return null;
+  const HT = require('./heavy-turn.js');
+  // la que espera el turno (declarada, o frenada por un `take` con 77) ya sale en la fila: no va dos veces
+  if (!OUTSIDE_WAIT.test(what) || PASS_WAIT.test(what) || HT.isTurnWait(note) || HT.readWait(home, sid, now, { keep: true })) return null;
   const since = Date.parse(note.waitingSince || note.at);
   return { waitingFor: label(what, 160), since: Number.isFinite(since) ? since : null };
 }
@@ -1799,6 +1802,21 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
 // El lanzador de open y close: el inyectado (las pruebas), o el de esta máquina.
 const resolveLauncher = (opts, what) => opts.launcher || claudeLauncher(opts.windows || {}, what);
 const launchArgv = (launcher, args) => [...(launcher.prefix || []), ...args];
+
+// Lo que identifica a la sesión que llama, y que una sesión que ella abre o relanza no debe heredar: las marcas de Claude
+// Code y del programa que la corre (con CLAUDE_CODE_CHILD_SESSION heredada deja de guardar la conversación de la nueva, y
+// se rompen /wip, la oficina y la designación; el esfuerzo de la madre no es el de la nueva) y su identidad, también la de
+// respaldo que lee el arnés (con el id, el socket y el token de mensajes de la madre, la nueva podría hablar en su
+// nombre). La configuración de la persona (CLAUDE_CONFIG_DIR y las demás) pasa tal cual.
+const DE_LA_SESION_MADRE = new Set(['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID',
+  'CLAUDE_CODE_BRIDGE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_NOTES_DIR',
+  'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_JOB_DIR', 'CLAUDE_PID', 'AI_AGENT', 'CLAUDE_AGENT_SDK_VERSION', 'CLAUDE_EFFORT',
+  'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID']);
+
+/** El ambiente del lanzador: el de este proceso sin lo de la sesión madre. En Windows los nombres no distinguen mayúsculas. */
+function launchEnv(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !DE_LA_SESION_MADRE.has(k.toUpperCase())));
+}
 
 /**
  * Los portones grandes que arrancaron con menos de 3 a la vez y siguen vivos (los avisos de lib/suite-times.js): uno por
@@ -3732,7 +3750,7 @@ function openNow(opts) {
   // con control remoto a su nombre, el dueño la ve y la maneja desde claude.ai/code o el celular
   const modeArgs = pm.mode === 'default' ? [] : ['--permission-mode', pm.mode];
   const r = spawnSync(launcher.bin, launchArgv(launcher, ['--bg', '-n', name, ...modeArgs, '--remote-control', name, '--', job]), {
-    cwd: where, encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    cwd: where, encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv(),
   });
   if (r.error && r.error.code === 'ENOENT') return fail(`Claude Code no está instalado en esta máquina (no encontré ${launcher.bin}): no abrí la sesión.`);
   // sin respuesta no se sabe si abrió: el puesto queda tomado, mejor que dos sesiones en la misma carpeta
@@ -4153,7 +4171,7 @@ function jobVerbs(opts, id, what) {
   const why = (r) => (r.error ? (r.error.code || r.error.message) : (`${r.stderr || ''}\n${r.stdout || ''}`.split('\n').map((l) => l.trim()).find(Boolean) || `salió con código ${r.status}`));
   return {
     run: (verb) => {
-      const r = spawnSync(launcher.bin, launchArgv(launcher, [verb, id]), { encoding: 'utf8', timeout: opts.timeoutMs || LAUNCH_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const r = spawnSync(launcher.bin, launchArgv(launcher, [verb, id]), { encoding: 'utf8', timeout: opts.timeoutMs || LAUNCH_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv() });
       return r.error || r.status !== 0 ? why(r) : null;
     },
   };
@@ -4786,6 +4804,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };

@@ -1304,7 +1304,7 @@ fi
 # ▲ CLAUDE_OFF
 
 # ============================================================
-# Versión de engram vs el pin del equipo. AVISA, nunca actualiza —
+# Versión de engram vs la que fija el arnés. AVISA, nunca actualiza desde acá (lo hace el cierre de sesión) —
 # los chunks de `.engram/` se comparten por git y la deriva de versiones puede
 # partir la memoria en dos formatos con falla silenciosa. Ver el header de
 # check-engram-version.sh. Silencioso si coincide. Opt-out:
@@ -1314,9 +1314,9 @@ ENGRAM_VER_CHECK="$SCRIPT_DIR/setup/check-engram-version.sh"
 # Los tres chequeos de engram (versión, sqlite3, nombre de proyecto) sólo con la integración prendida.
 if [[ "$TYCON_INTEG_ENGRAM" == "1" && -f "$ENGRAM_VER_CHECK" ]]; then
   if [[ "$CHECK_ONLY" == "1" ]]; then
-    # --check no escribe: el `--check` de ese script fuerza los avisos. El chequeo ya no actualiza engram nunca;
-    # la variable se sigue pasando y no cambia nada.
-    TYCON_ENGRAM_AUTO_UPGRADE=0 bash "$ENGRAM_VER_CHECK" --check 2>/dev/null || true
+    # --check no escribe: el `--check` de ese script fuerza los avisos. El chequeo no actualiza engram nunca (lo
+    # actualiza el gancho del cierre de sesión, scripts/hooks/engram-auto-upgrade.js).
+    bash "$ENGRAM_VER_CHECK" --check 2>/dev/null || true
   else
     bash "$ENGRAM_VER_CHECK" 2>/dev/null || true
   fi

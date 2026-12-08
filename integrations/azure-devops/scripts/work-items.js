@@ -110,13 +110,21 @@ function destino(args, ctx) {
     org = ctx.configValue('ado.org');
   }
   if (!org) return { problem: no('sin_credencial', 'falta la organización de Azure DevOps: org en .tycon/work-items.yaml del repo, o harness.js config set ado.org <organización>') };
-  // la sesión de az va sólo a Azure DevOps: un nombre, o una dirección de dev.azure.com o de <org>.visualstudio.com
-  org = String(org).trim().replace(/\/+$/, '');
   // las claves de la configuración que el conector no conoce se dicen: una mal escrita se ignoraría callada
   const warnings = (leido.unknown || []).length ? [`${path.basename(leido.file)} trae claves que no conozco: ${leido.unknown.join(', ')}`] : [];
-  if (/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(org)) return { c, org: `https://dev.azure.com/${org}`, warnings };
-  if (/^https:\/\/(dev\.azure\.com\/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9-]*\.visualstudio\.com)$/i.test(org)) return { c, org, warnings };
-  return { problem: no('rechazado', 'la organización del pedido de trabajo no es de Azure DevOps (un nombre, https://dev.azure.com/<org> o https://<org>.visualstudio.com)') };
+  const o = orgDe(org);
+  return o.problem ? { problem: o.problem } : { c, org: o.org, warnings };
+}
+
+/**
+ * La organización como dirección: `{ org }` o `{ problem }`. La sesión de az va sólo a Azure DevOps: un nombre, o una
+ * dirección de dev.azure.com o de <org>.visualstudio.com.
+ */
+function orgDe(valorDado) {
+  const org = String(valorDado).trim().replace(/\/+$/, '');
+  if (/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(org)) return { org: `https://dev.azure.com/${org}` };
+  if (/^https:\/\/(dev\.azure\.com\/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9-]*\.visualstudio\.com)$/i.test(org)) return { org };
+  return { problem: no('rechazado', 'la organización no es de Azure DevOps (un nombre, https://dev.azure.com/<org> o https://<org>.visualstudio.com)') };
 }
 
 // un valor que empieza con «-» az lo leería como una opción: va con un espacio adelante, que lo deja como texto
@@ -453,3 +461,5 @@ function statusComment(args, ctx) {
 
 module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read, 'work-item.status-comment': statusComment };
 Object.defineProperty(module.exports, 'azConsoleCall', { value: azConsoleCall, enumerable: false });
+// lo que reusan los pendientes (pending.js): fuera de las operaciones, para que el conector no las tome por una
+Object.defineProperty(module.exports, 'internos', { value: { azJson, valor, camposConArchivos, orgDe, tipoConForma, proyectoConForma }, enumerable: false });

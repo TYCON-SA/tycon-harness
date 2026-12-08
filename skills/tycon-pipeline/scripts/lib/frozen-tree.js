@@ -838,7 +838,9 @@ const sinRenglonDeLaHistoria = (txt, clave) => String(txt).split('\n')
  * archivo que ahora es igual al de `mainAhora` va a `deMain`: el pedido no lo cambia respecto de main, aunque la foto
  * revisada trajera otra versión (una rama apilada sobre otra historia que ya entró a main). En el estado del sprint,
  * sin el renglón de la historia. Un archivo que la corrida cambió, y que no quedó igual al de main, cuenta aunque main
- * también lo haya cambiado; también lo escrito a mano al resolver un choque.
+ * también lo haya cambiado; también lo escrito a mano al resolver un choque. De esos, los que son lo revisado más una
+ * fusión limpia de main (`fusionLimpia`, la regla de la constancia de controles) se nombran además en `mezclaLimpia` (sólo si hay):
+ * siguen contando, y quien compara decide (la vuelta de main de «Preparar», que no cuenta para el tope ni pide firma).
  * Con `comentarios` (historia 8.217), un archivo con el mismo modo en los dos árboles cuyo cambio no pide otra vuelta
  * (sólo comentarios o espacios, lib/change-kind.js; también textos si el dueño eligió que no la pidan,
  * lib/review-change-policy.js) va a `comentarios` y no a `files`; cualquier error al mirarlo lo deja en `files`. Sin la
@@ -855,6 +857,44 @@ function encabezadoDeLaIntencion(txt) {
   const fin = lineas.indexOf('---', 1);
   if (fin < 0) return String(txt);
   return lineas.slice(1, fin).filter((l) => !/^status\s*:/.test(l)).join('\n');
+}
+
+/**
+ * ¿Lo de ahora es lo revisado más una fusión limpia de main? La misma regla que la constancia de controles
+ * (scripts/lib/refresh-after-main.js): `git merge-file` con lo de main de ahora como actual, lo de main del sello como
+ * ancestro y lo revisado como otro, sin choques, da exactamente lo de ahora. Cada entrada es la de `ls-tree` («<modo>
+ * <tipo> <objeto>»); las cuatro tienen que ser archivos comunes, lo revisado, lo de main y lo de ahora con el mismo
+ * modo, y main tiene que haber cambiado el archivo. Lo escrito a mano al resolver un choque, o un cambio propio después
+ * de la vuelta, no da lo mismo y cuenta. Cualquier duda (un archivo nuevo o borrado, binario, un error de git) es no.
+ */
+function fusionLimpia(repo, rel, { revisado, antes, main, ahora }) {
+  const partes = (e) => { const m = /^(100644|100755) blob ([0-9a-f]{40,64})$/.exec(String(e || '').trim()); return m ? { modo: m[1], obj: m[2] } : null; };
+  const [r, o1, o2, b] = [revisado, antes, main, ahora].map(partes);
+  if (!r || !o1 || !o2 || !b) return false;
+  if (r.modo !== b.modo || o2.modo !== b.modo) return false;
+  if (o1.obj === o2.obj) return false;
+  const e = entornoDeGit();
+  const env = e.idiomaFijo(e.sinGitDelPadre(process.env), {});
+  let tmp = null;
+  try {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fusion-limpia-'));
+    const archivo = (nombre, obj) => {
+      const c = spawnSync('git', ['-C', repo, 'cat-file', 'blob', obj], { windowsHide: true, env, maxBuffer: 256 * 1024 * 1024 });
+      if (c.error || c.status !== 0) throw new Error(`no pude leer ${obj.slice(0, 12)}`);
+      const f = path.join(tmp, nombre);
+      fs.writeFileSync(f, c.stdout);
+      return f;
+    };
+    const m = spawnSync('git', ['merge-file', '-p', '-q', archivo('actual', o2.obj), archivo('ancestro', o1.obj), archivo('otro', r.obj)],
+      { windowsHide: true, env, maxBuffer: 256 * 1024 * 1024 });
+    if (m.error || m.status !== 0) return false;
+    const h = spawnSync('git', ['-C', repo, 'hash-object', '--stdin'], { windowsHide: true, env, input: m.stdout, encoding: 'buffer' });
+    return !h.error && h.status === 0 && String(h.stdout).trim() === b.obj;
+  } catch (_) {
+    return false;
+  } finally {
+    if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* es temporal */ } }
+  }
 }
 
 function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = null, comentarios = false } = {}) {
@@ -911,6 +951,9 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
     // ahora igual al de main: el pedido no cambia ese archivo, venga de donde venga la versión de la foto
     return igual(treeB, mainAhora);
   };
+  const mezclado = (rel) => !!mainAntes && !!mainAhora && mainAntes !== mainAhora
+    && fusionLimpia(repo, rel, { revisado: entrada(treeA, rel), antes: entrada(mainAntes, rel), main: entrada(mainAhora, rel), ahora: entrada(treeB, rel) });
+  const mezclaLimpia = [];
   for (let i = 0; i + 1 < partes.length; i += 2) {
     const meta = partes[i].replace(/^:/, '').split(' ');
     const rel = partes[i + 1];
@@ -943,9 +986,12 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
     if (esPapeleo) papeleo.push(rel);
     else if (trajoMain(rel, rel === estadoDelSprint && storyRel ? (t) => sinRenglonDeLaHistoria(t, claveDeLaHistoria(leer(treeB, storyRel)) || '\0') : undefined)) deMain.push(rel);
     else if (soloComentarios(rel, meta[0], meta[1])) movidos.push(rel);
-    else files.push(rel);
+    else {
+      files.push(rel);
+      if (mezclado(rel)) mezclaLimpia.push(rel);
+    }
   }
-  return { files, papeleo, deMain, ...(comentarios ? { comentarios: movidos } : {}) };
+  return { files, papeleo, deMain, ...(mezclaLimpia.length ? { mezclaLimpia } : {}), ...(comentarios ? { comentarios: movidos } : {}) };
 }
 
 /**

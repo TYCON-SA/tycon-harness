@@ -21,3 +21,4 @@
 *.woff binary
 *.woff2 binary
 .tycon/estimates.jsonl merge=union
+.tycon/epic-maps.jsonl merge=union
