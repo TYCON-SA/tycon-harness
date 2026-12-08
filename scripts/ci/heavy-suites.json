@@ -152,10 +152,19 @@
         "scripts/tests/harness-repoint.test.sh"
       ]
     },
-    "harness-install.test.sh": {
-      "why": "Suite del laboratorio del instalador: corre en la rama sólo cuando el cambio toca el instalador (grupo `installer`, arriba, con su costo aceptado; decisión del dueño, 2026-10-08, story 8.22 tramo G). Sus patrones son los del grupo más su propio archivo. Hasta ese día corría también por `shared` y por lo que usa su código.",
+    "harness-install.p1.test.sh": {
+      "why": "Una de las dos partes de harness-install.test.sh (partida el 2026-12-07); el criterio es el de la suite entera. Suite del laboratorio del instalador: corre en la rama sólo cuando el cambio toca el instalador (grupo `installer`, arriba, con su costo aceptado; decisión del dueño, 2026-10-08, story 8.22 tramo G). Sus patrones son los del grupo más su propio archivo. Hasta ese día corría también por `shared` y por lo que usa su código.",
       "group": "installer",
       "patterns": [
+        "scripts/tests/harness-install.p1.test.sh",
+        "scripts/tests/harness-install.test.sh"
+      ]
+    },
+    "harness-install.p2.test.sh": {
+      "why": "Una de las dos partes de harness-install.test.sh (partida el 2026-12-07); el criterio es el de la suite entera. Suite del laboratorio del instalador: corre en la rama sólo cuando el cambio toca el instalador (grupo `installer`, arriba, con su costo aceptado; decisión del dueño, 2026-10-08, story 8.22 tramo G). Sus patrones son los del grupo más su propio archivo. Hasta ese día corría también por `shared` y por lo que usa su código.",
+      "group": "installer",
+      "patterns": [
+        "scripts/tests/harness-install.p2.test.sh",
         "scripts/tests/harness-install.test.sh"
       ]
     },

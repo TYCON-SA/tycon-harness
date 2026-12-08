@@ -90,7 +90,8 @@
       "paths": [
         "skills/tycon-pipeline/scripts/lib/marker-*.js",
         "skills/tycon-pipeline/scripts/lib/pipeline-*.js",
-        "skills/tycon-pipeline/scripts/lib/bash-gate-*.js"
+        "skills/tycon-pipeline/scripts/lib/bash-gate-*.js",
+        "skills/tycon-pipeline/scripts/lib/shared-clone-rule.js"
       ]
     },
     {
