@@ -11,9 +11,10 @@
  *     ejecución, pero ocupa su lugar para las demás ramas del mismo empuje;
  *   · con 3 no sale y el aviso dice cuántos y cuáles; con 2, sale callado; un empuje con más ramas que el tope dice que
  *     se empuje de a menos;
- *   · una ejecución en cola hace más de 2 horas está colgada y no cuenta: su pedido no ocupa lugar, la rama que se
- *     empuja con sólo una colgada suma como nueva, el aviso las nombra y el empuje que sale por no contarlas lo dice;
- *     una en curso, una sin hora o una de menos de 2 horas cuentan como siempre;
+ *   · una ejecución en cola hace más de 2 horas, con otra más nueva ya en curso, está colgada y no cuenta: su pedido no
+ *     ocupa lugar, la rama que se empuja con sólo una colgada suma como nueva, el aviso las nombra y el empuje que sale
+ *     por no contar las de otros lo dice; una en curso, una sin hora, una de menos de 2 horas, cualquiera si no hay otra
+ *     más nueva en curso o si el reloj no es de fiar, cuentan como siempre;
  *   · otro repo, otra organización, borrar una rama o empujar sólo una marca no lo tocan, y no se le pregunta a nadie;
  *   · sin poder preguntar (el repo no declarado, la plataforma que no contesta, ejecuciones que no dicen de qué son),
  *     sale con una línea de aviso, que queda en ci-queue.log;
@@ -79,8 +80,9 @@ test('countRunning_EjecucionDeMainQueNoNombraUnPedido_NoCuenta_YQuedaLaPrimeraHo
 });
 
 // 🔴 Falla con: una ejecución que la plataforma deja en cola sin máquina (8/12: dos, «queued» desde el día anterior, que
-//    no se pueden cancelar) ocupando un lugar del tope para siempre. La que lleva más de 2 horas en cola no cuenta.
-test('countRunning_UnaEnColaHaceMasDeDosHorasEstaColgadaYNoCuenta @T-623', () => {
+//    no se pueden cancelar) ocupando un lugar del tope para siempre. La que lleva más de 2 horas en cola, con otra más
+//    nueva ya en curso, no cuenta.
+test('countRunning_UnaEnColaHaceMasDeDosHorasConOtraMasNuevaEnCursoNoCuenta @T-623', () => {
   const NOW = Date.parse('2026-12-08T12:00:00Z');
   const open = [abierto(30, 'wt/a'), abierto(31, 'wt/b'), abierto(32, 'wt/c'), abierto(33, 'wt/yo'), abierto(34, 'wt/d')];
   const longAgo = '2026-12-07T22:20:00Z';
@@ -91,21 +93,38 @@ test('countRunning_UnaEnColaHaceMasDeDosHorasEstaColgadaYNoCuenta @T-623', () =>
     { branch: 'wt/c', state: 'queued', since: longAgo }, { branch: 'wt/c', state: 'running', since: '2026-12-08T11:50:00Z' },   // una colgada y una viva: cuenta
     { branch: 'wt/yo', state: 'queued', since: longAgo },                             // la rama que se empuja, con sólo una colgada
     { branch: 'wt/d', state: 'running', since: longAgo },                             // en curso hace horas: no es una colgada
-    { state: 'queued', since: longAgo },                                              // no dice de qué es y está colgada: ni se avisa
+    { state: 'queued', since: longAgo },                                              // no dice de qué es: se cuenta aparte, como siempre
   ];
   assert.deepStrictEqual(Q.countRunning({ runs, open, pushed: ['wt/yo'], now: NOW }), {
-    running: [{ number: 32, branch: 'wt/c', since: '2026-12-08T11:50:00Z' }, { number: 34, branch: 'wt/d', since: longAgo }], mine: [], unknown: 0,
+    running: [{ number: 32, branch: 'wt/c', since: '2026-12-08T11:50:00Z' }, { number: 34, branch: 'wt/d', since: longAgo }], mine: [], unknown: 1,
     stuck: [{ number: 30, branch: 'wt/a', since: longAgo }, { number: 31, branch: 'wt/b', since: longAgo }, { number: 33, branch: 'wt/yo', since: longAgo }],
   });
   assert.strictEqual(Q.STUCK_MS, 2 * 60 * 60 * 1000);
   // justo 2 horas, sin hora, con una hora que no se lee o sin estado: cuentan como siempre (ante la duda, cuenta)
+  const moving = { branch: 'main', state: 'running', since: '2026-12-08T11:55:00Z' };
   const live = [
     { branch: 'wt/a', state: 'queued', since: '2026-12-08T10:00:00Z' }, { branch: 'wt/b', state: 'queued' },
-    { branch: 'wt/c', state: 'queued', since: 'ayer' }, { branch: 'wt/d', since: longAgo },
+    { branch: 'wt/c', state: 'queued', since: 'ayer' }, { branch: 'wt/d', since: longAgo }, moving,
   ];
   const counted = Q.countRunning({ runs: live, open, pushed: [], now: NOW });
   assert.deepStrictEqual(counted.running.map((p) => p.number), [30, 31, 32, 34]);
   assert.ok(!('stuck' in counted), 'sin colgadas, la clave no viene');
+  // 🔴 la plataforma trabada entera: toda la cola espera hace horas y nada nuevo entró en curso. Ninguna está colgada:
+  //    es justo cuando el tope hace falta
+  const jammed = [0, 1, 2].map((i) => ({ branch: ['wt/a', 'wt/b', 'wt/c'][i], state: 'queued', since: longAgo }));
+  assert.deepStrictEqual(Q.countRunning({ runs: jammed, open, pushed: [], now: NOW }).running.map((p) => p.number), [30, 31, 32], 'sin nada en curso, cuentan');
+  const olderRunning = [...jammed, { branch: 'wt/d', state: 'running', since: '2026-12-07T20:00:00Z' }];
+  assert.deepStrictEqual(Q.countRunning({ runs: olderRunning, open, pushed: [], now: NOW }).running.map((p) => p.number), [30, 31, 32, 34], 'con una en curso más vieja, también');
+  // la prueba de que la plataforma reparte vale de cualquier clase: una de main o de la cola de merge más nueva y en curso
+  for (const proof of [moving, { branch: 'cola', mergeQueue: true, state: 'running', since: '2026-12-08T11:55:00Z' }]) {
+    assert.deepStrictEqual(Q.countRunning({ runs: [...jammed, proof], open, pushed: [], now: NOW }).stuck.map((p) => p.number), [30, 31, 32]);
+  }
+  // una hora posterior a la de esta máquina: el reloj no es de fiar y nada se da por colgado
+  const ahead = [...jammed, { branch: 'main', state: 'running', since: '2026-12-08T12:30:00Z' }];
+  assert.deepStrictEqual(Q.countRunning({ runs: ahead, open, pushed: [], now: NOW }).running.map((p) => p.number), [30, 31, 32]);
+  // la rama que se empuja con una colgada y otra viva: es suya y la reemplaza; su colgada no se nombra
+  const mineBoth = [{ branch: 'wt/yo', state: 'queued', since: longAgo }, { branch: 'wt/yo', state: 'running', since: '2026-12-08T11:50:00Z' }];
+  assert.deepStrictEqual(Q.countRunning({ runs: mineBoth, open, pushed: ['wt/yo'], now: NOW }), { running: [], mine: ['wt/yo'], unknown: 0 });
 });
 
 const base = (extra = {}) => ({ remoteUrl: 'https://plataforma.invalid/acme/arnes.git', input: push('wt/yo'), top: '/r',
@@ -144,7 +163,7 @@ test('decide_LasColgadasNoOcupanLugarYElAvisoLasNombra @T-623', async () => {
     const out = await Q.decide(base({ now, stateDir: dir, ask: twoHung }));
     assert.strictEqual(out.code, 0);
     assert.strictEqual(out.lines.length, 1);
-    assert.match(out.lines[0], /^ℹ el freno de empujes no contó 2 pedido\(s\) con una ejecución colgada \(más de 2 horas en cola, sin máquina\): #100 \(wt\/p0, en cola hace 13 h\), #101 \(wt\/p1, en cola hace 13 h\)\. El empuje sale\./);
+    assert.match(out.lines[0], /^ℹ el freno de empujes no contó 2 pedido\(s\) con una ejecución que doy por colgada \(más de 2 horas en cola, con otras más nuevas ya en curso\): #100 \(wt\/p0, en cola hace 13 h\), #101 \(wt\/p1, en cola hace 13 h\)\. El empuje sale\./);
     assert.match(fs.readFileSync(path.join(dir, Q.LOG), 'utf8'), /salió wt\/yo sin contar colgadas: #100 /);
     // una colgada que no cambia nada (con ella tampoco se llegaba al tope): sale callado
     const oneHung = async () => ({ ok: true, open: [abierto(100, 'wt/p0'), abierto(101, 'wt/p1')],
@@ -157,11 +176,26 @@ test('decide_LasColgadasNoOcupanLugarYElAvisoLasNombra @T-623', async () => {
     assert.strictEqual(held.code, 1);
     assert.match(held.lines[0], /hay 3 pedidos del arnés .* y el tope es 3: #100 \(wt\/p0, hace 20 min\)/);
     assert.ok(!/#103/.test(held.lines[0]), 'la colgada no está entre las que cuentan');
-    assert.ok(held.lines.some((l) => /No cuento 1 con una ejecución colgada \(más de 2 horas en cola, sin máquina\): #103 \(wt\/p3, en cola hace 13 h\)\./.test(l)), held.lines.join(' | '));
+    assert.ok(held.lines.some((l) => /No cuento 1 con una ejecución que doy por colgada \(más de 2 horas en cola, con otras más nuevas ya en curso\): #103 \(wt\/p3, en cola hace 13 h\)\./.test(l)), held.lines.join(' | '));
     // la rama que se empuja con sólo una colgada arranca una ejecución de verdad: suma como nueva y espera con 3
     const mineHung = async () => ({ ok: true, open: [abierto(100, 'wt/p0'), abierto(101, 'wt/p1'), abierto(102, 'wt/p2'), abierto(200, 'wt/yo')],
       runs: [...[0, 1, 2].map((i) => ({ branch: `wt/p${i}`, state: 'running', since: '2026-12-08T11:40:00Z' })), { branch: 'wt/yo', state: 'queued', since: longAgo }] });
-    assert.strictEqual((await Q.decide(base({ now, stateDir: dir, ask: mineHung }))).code, 1, 'con la colgada como propia, salía sin contar');
+    const mineHeld = await Q.decide(base({ now, stateDir: dir, ask: mineHung }));
+    assert.strictEqual(mineHeld.code, 1, 'con la colgada como propia, salía sin contar');
+    assert.ok(mineHeld.lines.some((l) => /#200 \(wt\/yo, en cola hace 13 h; es la de este empuje, que por eso pide un lugar\)/.test(l)), mineHeld.lines.join(' | '));
+    // la misma rama con 2 ajenos vivos: entra en el tope como cualquier rama nueva, y sale callada. Su colgada no le
+    // liberó un lugar a nadie: ni el aviso ni el registro dicen que salió «sin contar colgadas»
+    const mineHungTwo = async () => ({ ok: true, open: [abierto(100, 'wt/p0'), abierto(101, 'wt/p1'), abierto(200, 'wt/yo')],
+      runs: [...[0, 1].map((i) => ({ branch: `wt/p${i}`, state: 'running', since: '2026-12-08T11:40:00Z' })), { branch: 'wt/yo', state: 'queued', since: longAgo }] });
+    const logBefore = fs.readFileSync(path.join(dir, Q.LOG), 'utf8');
+    assert.deepStrictEqual(await Q.decide(base({ now, stateDir: dir, ask: mineHungTwo })), { code: 0, lines: [] });
+    assert.strictEqual(fs.readFileSync(path.join(dir, Q.LOG), 'utf8'), logBefore, 'no anota una salida que no pasó el tope');
+    // la plataforma trabada entera (tres en cola hace horas, nada en curso): el tope se sostiene
+    const jammed = async () => ({ ok: true, open: [abierto(100, 'wt/p0'), abierto(101, 'wt/p1'), abierto(102, 'wt/p2')],
+      runs: [0, 1, 2].map((i) => ({ branch: `wt/p${i}`, state: 'queued', since: longAgo })) });
+    const stillHeld = await Q.decide(base({ now, stateDir: dir, ask: jammed }));
+    assert.strictEqual(stillHeld.code, 1, 'con toda la cola esperando y nada en curso, no sale');
+    assert.ok(!stillHeld.lines.some((l) => /colgada/.test(l)), stillHeld.lines.join(' | '));
     // con la propia en cola hace poco, la reemplaza y no suma: sale
     const mineFresh = async () => ({ ok: true, open: [abierto(100, 'wt/p0'), abierto(101, 'wt/p1'), abierto(102, 'wt/p2'), abierto(200, 'wt/yo')],
       runs: [...[0, 1, 2].map((i) => ({ branch: `wt/p${i}`, state: 'running', since: '2026-12-08T11:40:00Z' })), { branch: 'wt/yo', state: 'queued', since: '2026-12-08T11:30:00Z' }] });
@@ -458,13 +492,18 @@ const relleno = 'r'.repeat(Number(process.env.FAKE_PADDING || 0));
 const pagina = Number((/[?&]page=(\\d+)/.exec(ruta) || [])[1] || 1);
 const rama = (i) => 'wt/p' + i + relleno;
 let out;
-// las ejecuciones están en curso (una en curso no se da por colgada, por vieja que sea su fecha); con FAKE_QUEUED están
-// todas en cola desde esa fecha vieja, o sea colgadas
-const estado = process.env.FAKE_QUEUED ? 'queued' : 'in_progress';
+// las ejecuciones están en curso (una en curso no se da por colgada, por vieja que sea su fecha). Con FAKE_QUEUED
+// están en cola: «viejas», desde esa fecha y con una de main más nueva ya en curso (colgadas); «recientes», desde ahora
+const enCola = process.env.FAKE_QUEUED || '';
+const estado = enCola ? 'queued' : 'in_progress';
+// stable-data: de punta a punta el freno corre con el reloj real y no deja inyectar la fecha; «recién encolada» sólo se
+// puede decir contra ese reloj, y la prueba mira nada más que cuenta (el código de espera)
+const desde = enCola === 'recientes' ? new Date().toISOString() : '2026-12-07T10:00:00Z';
 const pedido = (/\\/actions\\/runs\\?status=(queued|in_progress)/.exec(ruta) || [])[1];
 if (pedido) {
   const todas = [];
-  if (pedido === estado) for (let i = 0; i < pedidos; i++) for (let j = 0; j < cadaUno; j++) todas.push({ id: i * 100000 + j + 1, status: estado, event: 'pull_request', head_branch: rama(i), created_at: '2026-12-07T10:00:00Z', actor: { login: 'alguien' } });
+  if (pedido === estado) for (let i = 0; i < pedidos; i++) for (let j = 0; j < cadaUno; j++) todas.push({ id: i * 100000 + j + 1, status: estado, event: 'pull_request', head_branch: rama(i), created_at: desde, actor: { login: 'alguien' } });
+  if (pedido === 'in_progress' && enCola === 'viejas') todas.push({ id: 9000001, status: 'in_progress', event: 'push', head_branch: 'main', created_at: '2026-12-07T11:00:00Z', actor: { login: 'alguien' } });
   out = { workflow_runs: todas.slice((pagina - 1) * 100, pagina * 100) };
 }
 else if (/\\/pulls\\?state=open/.test(ruta)) out = pagina === 1 ? Array.from({ length: pedidos }, (_, i) => ({ number: 100 + i, state: 'open', draft: false, head: { ref: rama(i), sha: 'b'.repeat(40) } })) : [];
@@ -543,12 +582,17 @@ test('instalado_SinGitNiInyectarNada_ReconoceElRepoCuentaYFrena', () => {
     const dos = a.empujar({ FAKE_REQUESTS: '2' });
     assert.deepStrictEqual([dos.status, dos.stderr], [0, '']);
     assert.strictEqual(a.empujar({ FAKE_REQUESTS: '2' }).llamadas.length, 3);
-    // tres pedidos con su ejecución en cola desde hace más de 2 horas: están colgadas, no cuentan, y el empuje sale
-    // diciéndolo (T-623)
-    const hung = a.empujar({ FAKE_REQUESTS: '3', FAKE_QUEUED: '1' });
+    // tres pedidos con su ejecución en cola desde hace más de 2 horas, y una de main más nueva ya en curso: están
+    // colgadas, no cuentan, y el empuje sale diciéndolo (T-623)
+    const hung = a.empujar({ FAKE_REQUESTS: '3', FAKE_QUEUED: 'viejas' });
     assert.strictEqual(hung.status, 0, `con tres colgadas sale: ${hung.stderr}`);
-    assert.match(hung.stderr, /^ℹ el freno de empujes no contó 3 pedido\(s\) con una ejecución colgada \(más de 2 horas en cola, sin máquina\): #100 \(wt\/p0, en cola hace \d+ h\), #101 /);
+    assert.match(hung.stderr, /^ℹ el freno de empujes no contó 3 pedido\(s\) con una ejecución que doy por colgada \(más de 2 horas en cola, con otras más nuevas ya en curso\): #100 \(wt\/p0, en cola hace \d+ h\), #101 /);
     assert.match(fs.readFileSync(a.delEstado(Q.LOG), 'utf8'), /salió wt\/yo sin contar colgadas: #100 /);
+    // tres recién encoladas (lo que deja cada empuje apenas sale): cuentan, y el empuje siguiente espera
+    fs.rmSync(a.delEstado(Q.CACHE));
+    const fresh = a.empujar({ FAKE_REQUESTS: '3', FAKE_QUEUED: 'recientes' });
+    assert.strictEqual(fresh.status, Q.WAIT_EXIT, `con tres recién encoladas espera: ${fresh.stderr}`);
+    fs.rmSync(a.delEstado(Q.CACHE));
     // otro remoto: ni mira ni pregunta
     const ajeno = a.empujar({ FAKE_REQUESTS: '5' }, 'https://github.com/otra/cosa.git');
     assert.deepStrictEqual([ajeno.status, ajeno.stderr, ajeno.llamadas], [0, '', []]);

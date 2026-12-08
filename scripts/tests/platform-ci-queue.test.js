@@ -423,6 +423,13 @@ test('Queue_Read_Github_QueuedRuns @story-8.85 @ac-18', async () => {
   ] } });
   const unaVez = await cola(m, { repos: ['acme/arnes'] });
   assert.deepStrictEqual(unaVez.value, [{ id: 7, requestedBy: 'ana', repo: 'acme/arnes', since: '2026-10-30T09:00:00Z', state: 'running' }], JSON.stringify(unaVez));
+  // una corrida relanzada conserva su hora de creación y reinicia la de arranque: «desde cuándo» es la del intento que
+  // espera ahora (T-623: el freno de empujes mide esa espera)
+  conGh(m, { runs: { 'acme/arnes': [
+    { id: 8, status: 'queued', run_attempt: 2, created_at: '2026-10-30T06:00:00Z', run_started_at: '2026-10-30T09:30:00Z', actor: { login: 'Ana' } },
+  ] } });
+  const rerun = await cola(m, { repos: ['acme/arnes'] });
+  assert.deepStrictEqual(rerun.value, [{ id: 8, requestedBy: 'ana', repo: 'acme/arnes', since: '2026-10-30T09:30:00Z', state: 'queued' }], JSON.stringify(rerun));
   // los repos que pide quien llama, con su forma
   for (const malos of ['acme/arnes', ['acme/..'], ['sin-barra'], [7]]) {
     const r2 = await cola(m, { repos: malos });
