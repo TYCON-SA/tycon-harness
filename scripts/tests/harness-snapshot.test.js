@@ -1112,7 +1112,9 @@ test('T20 · F11 · un comando de la raíz que es un enlace a sí mismo no deja 
   const m = manifestOf(r.dir);
   assert.ok(m.files.some((f) => f.path === path.join(commands, 'mine.md') && f.existed), 'el comando sano tiene que copiarse');
   for (const n of ['loop.md', 'tycon-instincts.md']) {
-    assert.ok(!m.files.some((f) => f.path === path.join(commands, n)), `el enlace sin fin ${n} no tiene contenido que copiar`);
+    // queda en la lista como «no existía»: la vuelta atrás saca lo que se escriba después en su lugar
+    const f = m.files.find((x) => x.path === path.join(commands, n));
+    assert.ok(f && f.existed === false && !f.copy, `el enlace sin fin ${n} tiene que quedar como «no existía»: ${JSON.stringify(f)}`);
     assert.ok((m.notes || []).some((x) => x.includes(n) && /vuelve sobre sí mismo/.test(x)), `la copia no anotó ${n}: ${JSON.stringify(m.notes)}`);
   }
 });

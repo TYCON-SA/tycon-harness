@@ -116,16 +116,16 @@ function nestedMdPaths(dir) {
   return out;
 }
 
-// un comando que es un enlace a sí mismo (o a una vuelta de enlaces) no tiene contenido que copiar: leerlo tira ELOOP y
-// dejaba a la máquina sin copia entera. Se saca de la lista y se anota
+// un comando que es un enlace a sí mismo (o a una vuelta de enlaces) no tiene contenido que copiar: leerlo tiraba ELOOP y
+// dejaba a la máquina sin copia entera. Queda en la lista como «no existía» (`readOrNull`), así la vuelta atrás saca lo
+// que se escriba después en su lugar, y se anota
 function sinVueltaDeEnlaces(dir, nombres, notas) {
-  return nombres.filter((n) => {
-    try { fs.statSync(path.join(dir, n)); return true; } catch (e) {
-      if (!e || e.code !== 'ELOOP') return true;
-      if (Array.isArray(notas)) notas.push(`${path.join(dir, n)} es un enlace que vuelve sobre sí mismo: sin contenido, no tiene copia`);
-      return false;
+  for (const n of nombres) {
+    try { fs.statSync(path.join(dir, n)); } catch (e) {
+      if (e && e.code === 'ELOOP' && Array.isArray(notas)) notas.push(`${path.join(dir, n)} es un enlace que vuelve sobre sí mismo: sin contenido, la copia lo anota como que no existía`);
     }
-  });
+  }
+  return nombres;
 }
 
 /**
@@ -184,7 +184,8 @@ function readOrNull(file) {
   try {
     return fs.readFileSync(file);
   } catch (e) {
-    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return null;
+    // ELOOP: un enlace que vuelve sobre sí mismo no tiene contenido (ver `sinVueltaDeEnlaces`)
+    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'ELOOP')) return null;
     throw new Error(`snapshot: no se pudo leer ${file} (${(e && e.code) || e.message})`);
   }
 }
