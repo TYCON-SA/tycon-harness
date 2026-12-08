@@ -2154,6 +2154,55 @@ test('EscrituraAlEstado_ConDestinoSinResolverYExtension_Frena', () => {
   });
 });
 
+// 🔴 Falla con (T-690): la palabra de un destino sin resolver que arranca adentro de comillas dobles se leía desde
+// afuera de ellas: su comilla de cierre abría otras y la palabra se comía el resto del comando. Un guion escrito en la
+// carpeta temporal del trabajo y corrido después con la carpeta del arnés como argumento (`node "$X/m.js" ~/.tycon/h`)
+// frenaba como «escritura directa al estado del pipeline». Lo que sí escribe en el estado, con la ruta pegada a la
+// comilla de cierre o adentro de las comillas, sigue frenando.
+test('EscrituraAlEstado_DestinoEntreComillasYLaCasaEnOtroArgumento_NoFrena', () => {
+  const { stateDir, repo } = corridaAbierta();
+  const E = conBarras(stateDir);
+  const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
+  const arnes = path.join(SCRIPTS, '..', '..', '..');
+  const guion = "<<'EOF'\n'use strict';\nconst H = process.argv[2];\nconsole.log(`${H}`);\nEOF\n";
+  const harness = path.join(os.homedir(), '.tycon', 'harness');
+  conEnv({ ...SIN_REGISTRO, CLAUDE_JOB_DIR: undefined, TEMP: undefined, TMP: undefined, NOSE: undefined }, () => {
+    for (const c of [
+      // el comando de la medición de T-649, recortado: el guion en la carpeta temporal del trabajo y la casa del arnés
+      `cat > "$CLAUDE_JOB_DIR/tmp/medir.js" ${guion}node "$CLAUDE_JOB_DIR/tmp/medir.js" ${harness}`,
+      `cat > "$CLAUDE_JOB_DIR/tmp/medir.js" ${guion}node "$CLAUDE_JOB_DIR/tmp/medir.js" ~/.tycon/harness`,
+      // las formas de Windows: barras invertidas, la carpeta temporal (`$TEMP`, `$TMP`, `%TEMP%`), la letra de la unidad
+      // y la forma de Git Bash
+      `cat > "$CLAUDE_JOB_DIR\\tmp\\medir.js" ${guion}node "$CLAUDE_JOB_DIR\\tmp\\medir.js" "$HOME\\.tycon\\harness"`,
+      `cat > "$TEMP\\medir.js" ${guion}node "$TEMP\\medir.js" D:\\datos\\.tycon\\harness "$HOME\\.tycon\\harness"`,
+      `cat > "$TMP/medir.js" ${guion}node "$TMP/medir.js" "%TEMP%\\salida.txt" D:/datos/.tycon/harness ~/.tycon/harness`,
+      `cat > "$TEMP/medir.js" ${guion}node "$TEMP/medir.js" /d/datos/.tycon/harness "\${HOME}/.tycon/harness"`,
+      // sin heredoc: el destino entre comillas y la casa en el comando que sigue
+      'echo x > "$NOSE/notas.txt"; ls ~/.tycon/harness',
+    ]) {
+      const r = bash.handle(ev(c), { stateDir, installedRoots: [arnes] });
+      assert.ok(!(r && r.block && /ESTADO/.test(r.block)), `${JSON.stringify(c)}: ${r && r.block}`);
+    }
+    // lo que sí escribe en el estado: la ruta adentro de las comillas, pegada a la comilla de cierre y con barras
+    // invertidas
+    for (const c of [
+      'cat > "$NOSE $HOME/.tycon/state/x.json"',
+      'cat > "$NOSE"$HOME/.tycon/state/x.json',
+      'cat > "$NOSE$HOME\\.tycon\\state\\x.json"',
+      'cat > "$NOSE"\'\'"$HOME\\.tycon\\state\\x.json"',
+      'cat > "$NOSE""$HOME/.tycon/state/x.json"',
+      `cat > "$NOSE"${E}/gates.log`,
+      `cat > "$NOSE ${E}/gates.log"`,
+      `cat > "$CLAUDE_JOB_DIR"~/.tycon/state/x.json ${guion}node "$CLAUDE_JOB_DIR/tmp/medir.js"`,
+      // con algo antes que el lector no sabe leer (una comilla escapada), se lee como antes: frena
+      'echo \\" ; cat > "$NOSE"$HOME/.tycon/state/x.json',
+    ]) {
+      const r = bash.handle(ev(c), { stateDir, installedRoots: [arnes] });
+      assert.ok(r && r.block && /ESTADO/.test(r.block), `${JSON.stringify(c)}: ${r && r.block}`);
+    }
+  });
+});
+
 // 🔴 Lo que en Windows sí escribe en el estado o en el arnés instalado: la ruta entre comillas (bash conserva las barras
 // invertidas), con barras normales (`C:/…`) o en la forma de Git Bash (`/c/…`). Las tres son el mismo archivo y tienen
 // que frenar como en Mac. Sin comillas y con barras invertidas, bash se come las barras y el comando escribe en otro lado:

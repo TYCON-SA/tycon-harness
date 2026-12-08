@@ -862,10 +862,23 @@ function handleCarrilEHistoria(event, opts = {}) {
     let asigs = [];
     // (sólo si hay algo que resolver: leer las asignaciones recorre los heredocs, y cuesta)
     if (/[$`]/.test(String(cmd))) { try { asigs = require('./lib/command-vars.js').asignaciones(cmd); } catch (e) { logHookError(e); } }
+    // ¿el destino arranca adentro de unas comillas dobles? Sí cuando la comilla de antes es de un renglón del comando
+    // (no del cuerpo de un heredoc) y lo anterior a ella se lee entero con sus comillas cerradas. Leída desde afuera, su
+    // comilla de cierre abriría otras y la palabra se comería el resto del comando: `node "$X/m.js" ~/.tycon/h` nombraba
+    // la casa del arnés. Si lo anterior no se lee (una comilla escapada, un comentario), se lee desde afuera, como antes
+    let sinCuerpos = null;
+    const arrancaEntreComillas = (texto, desde) => {
+      if (desde < 1) return false;
+      try {
+        const cv = require('./lib/command-vars.js');
+        if (sinCuerpos === null) sinCuerpos = cv.sinCuerposDeHeredoc(texto);
+        return sinCuerpos[desde - 1] === '"' && !cv.ilegible(sinCuerpos.slice(0, desde - 1));
+      } catch (e) { logHookError(e); return false; }
+    };
     // la palabra entera del shell desde donde empieza el destino: el lector corta en una comilla o en un blanco adentro
     // de un `$(…)` (`"$HOME"/x/$(echo a)/y` llega como `$HOME`)
     const palabraEntera = (texto, desde) => {
-      let modo = '';
+      let modo = arrancaEntreComillas(texto, desde) ? '"' : '';
       let hondo = 0;
       let k = desde;
       for (; k < texto.length && k < desde + 20000; k++) {
@@ -907,7 +920,10 @@ function handleCarrilEHistoria(event, opts = {}) {
       if (!sinResolver) continue;
       // la palabra entera, sin comillas ni escapes y con las barras colapsadas, como las lee el shell (`"$HOME"/x`, `\.x`,
       // `a//b`, `a/./b`, `a/b/../b`)
-      let suyo = textoDe([t, ...palabras].join('\n')).replace(/\\(.)/g, '$1').replace(/["']/g, '').replace(/\/\.(?=\/)/g, '').replace(/\/{2,}/g, '/');
+      // y además con cada barra invertida como barra normal: entre comillas el shell la conserva y en Windows separa
+      // carpetas (`"$NOSE$HOME\.tycon\state\x.json"` escribe en el estado)
+      const crudo = textoDe([t, ...palabras].join('\n'));
+      let suyo = [crudo.replace(/\\(.)/g, '$1'), crudo.replace(/\\/g, '/')].join('\n').replace(/["']/g, '').replace(/\/\.(?=\/)/g, '').replace(/\/{2,}/g, '/');
       const SUBE = /\/(?!\.\.(?:\/|$))[^/\s$`]+\/\.\.(?=\/)/g;
       for (let v = 0; v < 20 && SUBE.test(suyo); v++) { SUBE.lastIndex = 0; suyo = suyo.replace(SUBE, ''); }
       // la casa armada con el nombre de la persona: `/Users/$(whoami)`, `/home/$USER`

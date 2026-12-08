@@ -578,4 +578,4 @@ function expandirRutaSinRed(cmd, raw, opts) {
   return { valor: resultados[0].valor, sinResolver: [], ...(resultados.some((r) => r.temporal) ? { temporal: true } : {}), ...(alternativas.length ? { alternativas } : {}) };
 }
 
-module.exports = { asignaciones, expandirRuta, carpetaDeMktemp };
+module.exports = { asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, ilegible };
