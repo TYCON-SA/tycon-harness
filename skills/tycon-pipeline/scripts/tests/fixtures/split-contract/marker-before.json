@@ -560,7 +560,7 @@
       "status": 3,
       "signal": null,
       "stdout": "",
-      "stderr": "marker.js doing: no se anotó nada — esta sesión tiene abierta la historia 9.1, y su paso ya dice qué hace y a qué hora termina; si deja la historia por otro trabajo, eso es otra sesión (si espera un turno: marker.js doing --waiting-for \"<qué espera>\")\n",
+      "stderr": "marker.js doing: no se anotó nada — esta sesión tiene abierta la historia 9.1, y su paso ya dice qué hace y a qué hora termina; si deja la historia por otro trabajo, eso es otra sesión (si espera algo: marker.js doing --waiting-for \"<qué espera>\", y si es el turno pesado de la coordinadora, con --kind turno)\n",
       "archivos": {}
     },
     "doing-esperando": {
