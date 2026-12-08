@@ -524,7 +524,7 @@ function cmdDoing(sub, arg) {
   frenarSiIlegible(markerFilePath(estado.SID), estado.SID, 'doing');
   const run = readMarker();
   if (run && !waitOnly) {
-    console.error(`marker.js doing: no se anotó nada — esta sesión tiene abierta la historia ${run.storyId}, y su paso ya dice qué hace y a qué hora termina; si deja la historia por otro trabajo, eso es otra sesión (si espera un turno: marker.js doing --waiting-for "<qué espera>")`);
+    console.error(`marker.js doing: no se anotó nada — esta sesión tiene abierta la historia ${run.storyId}, y su paso ya dice qué hace y a qué hora termina; si deja la historia por otro trabajo, eso es otra sesión (si espera algo: marker.js doing --waiting-for "<qué espera>", y si es el turno pesado de la coordinadora, con --kind turno)`);
     process.exit(3);
   }
   let prev = null;

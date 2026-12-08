@@ -1738,10 +1738,10 @@ test('T8 Coordinacion_ApagadoOSinDesignar_Calla @story-8.180 @ac-8: con el aviso
 // ── La sesión que espera algo de afuera y la fila del portón larga (@story-8.289) ─────────────────────────────────────
 
 // Una sesión de fondo, quieta, con su nota de `marker.js doing --waiting-for` (fresca: la fecha del archivo es la de hoy).
-function outsideNote(t, sid, name, waitingFor, minutesAgo = 30, extra = {}) {
+function outsideNote(t, sid, name, waitingFor, minutesAgo = 30, extra = {}, waitingKind) {
   bg(t, sid, name, minutesAgo, extra);
   fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
-  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'vigilar el pedido', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString() }));
+  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'vigilar el pedido', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString(), ...(waitingKind ? { waitingKind } : {}) }));
 }
 const BOARD = (t) => path.join(t.state, 'coordination', 'tablero.json');
 function board(t, rows) {
@@ -1755,15 +1755,17 @@ const outsideLines = (n) => (n || '').split('\n').filter((l) => / espera .* desd
 
 test('8.289 T1 Status_EsperaDeAfuera_SaleEnSuLista @story-8.289 @ac-1 @ac-2: sólo las de fondo cuya nota fresca nombra la CI, la cola o una firma, sin espera de turno', () => {
   // 🔴 mutación: buscar las palabras sin límite de palabra («confirma» entra), dejar que gane la palabra de afuera sobre la
-  // de turno («la CI y el turno del portón» entra), o no mirar si es de fondo (la interactiva entra)
+  // espera de turno declarada («la CI y el turno del portón» con --kind turno entra), callar una nota libre por decir
+  // «turno» (la misma sin declarar no sale en ninguna lista: no está en la fila), o no mirar si es de fondo (la interactiva entra)
   const t = toy();
   outsideNote(t, 's-1', 'Pedido', 'que entre el pedido 12', 40);
   outsideNote(t, 's-2', 'Ci', 'la CI del pedido', 30);
   outsideNote(t, 's-3', 'Firma', 'la firma del dueño', 20);
-  outsideNote(t, 's-4', 'Suite', 'turno de la suite');
+  outsideNote(t, 's-4', 'Suite', 'turno de la suite', 30, {}, 'turno');
   outsideNote(t, 's-5', 'Pase', 'el pase');
   outsideNote(t, 's-6', 'Adversarial', 'la revisión adversarial');
-  outsideNote(t, 's-7', 'Ambas', 'la CI y el turno del portón');
+  outsideNote(t, 's-7', 'Ambas', 'la CI y el turno del portón', 30, {}, 'turno');
+  outsideNote(t, 's-14', 'AmbasLibre', 'la CI y el turno del portón', 25);
   outsideNote(t, 's-8', 'Decidir', 'decidir el ciclo');
   outsideNote(t, 's-9', 'Confirma', 'confirma');
   outsideNote(t, 's-10', 'Vieja', 'que entre el pedido 14');
@@ -1774,7 +1776,7 @@ test('8.289 T1 Status_EsperaDeAfuera_SaleEnSuLista @story-8.289 @ac-1 @ac-2: só
   fs.writeFileSync(path.join(t.state, 'doing', 's-12.json'), JSON.stringify({ text: 'x', waitingFor: 'que entre el pedido 13', waitingSince: new Date(mins(10)).toISOString() }));
   outsideNote(t, 's-13', 'Ocupada', 'que entre el pedido 15', 30, { status: 'busy' });
   const s = C.status({ ...t.opts, noTranscripts: true });
-  assert.deepStrictEqual(s.outsideWaiting.map((w) => w.session).sort(), ['Ci', 'Firma', 'Pedido'], JSON.stringify(s.outsideWaiting));
+  assert.deepStrictEqual(s.outsideWaiting.map((w) => w.session).sort(), ['AmbasLibre', 'Ci', 'Firma', 'Pedido'], JSON.stringify(s.outsideWaiting));
   const pedido = s.outsideWaiting.find((w) => w.session === 'Pedido');
   assert.strictEqual(pedido.waitingFor, 'que entre el pedido 12');
   assert.strictEqual(pedido.since, mins(40));
