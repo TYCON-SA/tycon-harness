@@ -373,6 +373,14 @@ test('T25n RestoreLegacy_UnreadCountIsNotUnused_SaysSo_SubfolderCommandIsAUse', 
   fs.writeFileSync(oldNested, `Corré \`node ~/.claude/${PLACE.LEGACY_PLACE_NAME}/scripts/lab/x.js\`.\n`);
   assert.strictEqual(old.run(), null, '(5) la prueba no reproduce el caso: la biblioteca de antes vio el comando de la subcarpeta');
   assert.match(String(old.run({ lib: LN })), /^repuse el nombre viejo .*commands\/team\/mine\.md/, '(5) con la biblioteca cargada antes no repuso');
+  // …y al revés (al deshacer una vuelta atrás, la cargada antes es la de antes): si con ella no se ve nada, se cuenta
+  // también con la del árbol restaurado
+  const undo = retired('repone-deshace-vuelta');
+  const undoNested = path.join(undo.h, '.claude', 'commands', 'team', 'mine.md');
+  fs.mkdirSync(path.dirname(undoNested), { recursive: true });
+  fs.writeFileSync(undoNested, fs.readFileSync(oldNested));
+  const oldLib = require(path.join(old.C, 'scripts', 'lib', 'legacy-names.js'));
+  assert.match(String(undo.run({ lib: oldLib })), /^repuse el nombre viejo .*commands\/team\/mine\.md/, '(5) con una biblioteca de antes cargada primero, no contó con la del árbol restaurado');
   const harnessSource = fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'harness.js'), 'utf8');
   const rollbackSource = harnessSource.slice(harnessSource.indexOf('function cmdRollback('), harnessSource.indexOf('function restoreLegacyIfUsed('));
   const loaded = rollbackSource.indexOf('legacyCountBefore = mod(');

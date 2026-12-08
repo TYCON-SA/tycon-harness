@@ -1475,9 +1475,10 @@ function rerootFiles({ home, env = process.env, tree = null }) {
       let folder = it.isDirectory();
       if (!folder && it.isSymbolicLink()) {
         try { folder = fs.statSync(file).isDirectory(); } catch (e) {
-          // un enlace que no se pudo seguir y no es un comando: lo que haya detrás quedó sin mirar (uno colgado, o que
-          // se apunta a sí mismo, no tiene nada detrás)
-          if (!NO_EXISTE.has(e && e.code) && (e && e.code) !== 'ELOOP' && !it.name.endsWith('.md')) { unreadable(file, [...rel, it.name].join('/'), e); continue; }
+          // un enlace que se apunta a sí mismo no tiene nada detrás, se llame como se llame
+          if ((e && e.code) === 'ELOOP') continue;
+          // uno que no se pudo seguir y no es un comando: lo que haya detrás quedó sin mirar (uno colgado no tiene nada)
+          if (!NO_EXISTE.has(e && e.code) && !it.name.endsWith('.md')) { unreadable(file, [...rel, it.name].join('/'), e); continue; }
         }
       }
       if (folder) { if (!NOT_COMMANDS.has(it.name)) folders.push(it.name); continue; }

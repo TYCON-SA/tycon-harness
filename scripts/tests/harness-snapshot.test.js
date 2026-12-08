@@ -307,6 +307,43 @@ test('T20 · F8 · copia también los ~/.claude/commands/*.md del dev que ya exi
   assert.strictEqual(fs.readFileSync(path.join(r.dir, f.copy), 'utf8'), 'DEV PROPIO\n');
 });
 
+test('T20 · F10 · copia también los comandos del dev que están en subcarpetas de la carpeta de comandos', () => {
+  // 🔴 `relocate` reescribe los comandos propios de las subcarpetas: sin su copia, una vuelta atrás devolvía los de la
+  //    raíz y dejaba los de adentro como los dejó la mudanza.
+  const S = snapshot();
+  const home = makeHome('f10'); const tree = makeTree('f10', ['tycon-instincts.md']);
+  const commands = path.join(home, '.claude', 'commands');
+  write(path.join(commands, 'mine.md'), 'RAÍZ\n');
+  write(path.join(commands, 'team', 'mine.md'), 'SUBCARPETA\n');
+  write(path.join(commands, 'team', 'deep', 'other.md'), 'MÁS ADENTRO\n');
+  write(path.join(commands, 'team', 'notes.txt'), 'no es un comando\n');
+  write(path.join(commands, 'team', '.git', 'description.md'), 'la carpeta de git no trae comandos\n');
+  // un enlace a una carpeta de afuera con un comando se sigue; uno que vuelve a la carpeta se recorre una vez
+  const outside = path.join(BASE, `shared-f10-${path.basename(home)}`);
+  write(path.join(outside, 'shared.md'), 'ENLAZADA\n');
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  fs.symlinkSync(outside, path.join(commands, 'linked'), linkType);
+  fs.symlinkSync(commands, path.join(commands, 'team', 'loop'), linkType);
+  // un enlace que se apunta a sí mismo no entra en la lista: leerlo tiraría y la copia entera no se tomaría
+  if (process.platform !== 'win32') fs.symlinkSync('self.md', path.join(commands, 'team', 'self.md'));
+  const list = S.files({ home, env: {}, tree }).filter((p) => p.startsWith(commands + path.sep));
+  assert.deepStrictEqual(list, [
+    path.join(commands, 'mine.md'), path.join(commands, 'tycon-instincts.md'),
+    path.join(commands, 'linked', 'shared.md'), path.join(commands, 'team', 'mine.md'), path.join(commands, 'team', 'deep', 'other.md'),
+  ], 'los de la raíz como siempre, y después los de las subcarpetas, cada uno una vez');
+  const r = S.take({ home, env: {}, tree, reason: 'relocate', now: new Date('2026-10-02T10:00:00Z') });
+  const copied = (rel) => { const f = manifestOf(r.dir).files.find((x) => x.path === path.join(commands, ...rel)); return f && f.existed ? fs.readFileSync(path.join(r.dir, f.copy), 'utf8') : null; };
+  // dos archivos con el mismo nombre en carpetas distintas no se pisan en la copia
+  assert.strictEqual(copied(['mine.md']), 'RAÍZ\n');
+  assert.strictEqual(copied(['team', 'mine.md']), 'SUBCARPETA\n');
+  assert.strictEqual(copied(['team', 'deep', 'other.md']), 'MÁS ADENTRO\n');
+  assert.strictEqual(copied(['linked', 'shared.md']), 'ENLAZADA\n');
+  // …y la copia sabe devolverlos: están en la lista de lo que se puede restaurar
+  const safe = S.safeFiles({ dir: r.dir, manifest: manifestOf(r.dir) }, { home, env: {}, tree });
+  assert.ok(safe.files.some((f) => f.path === path.join(commands, 'team', 'mine.md')), `el comando de la subcarpeta no se puede restaurar: ${JSON.stringify(safe.skipped)}`);
+  assert.deepStrictEqual(safe.skipped, [], 'la copia dejó afuera un archivo de su propia lista');
+});
+
 test('T20 · F9 · con el reloj corregido hacia atrás, la copia recién tomada es la más nueva: no se borra y take no devuelve una carpeta que no existe', () => {
   // 🔴 El orden no sale del nombre de la carpeta (el
   //    reloj): con seis copias «del futuro», prune borraría en el acto la recién tomada y take devolvería su ruta borrada.

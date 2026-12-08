@@ -352,7 +352,7 @@ test('T24 Reroot_OwnCommandsInSubfolders_CountedAndRewritten_LinkFollowedOnce_Gi
   // la carpeta de git de una subcarpeta no trae comandos: no se entra
   const gitNote = put('team/.git/description.md');
   // un enlace que se apunta a sí mismo no tiene nada detrás: no es una carpeta sin mirar
-  if (!IS_WIN) fs.symlinkSync('self', path.join(commands, 'team', 'self'));
+  if (!IS_WIN) { fs.symlinkSync('self', path.join(commands, 'team', 'self')); fs.symlinkSync('self.md', path.join(commands, 'team', 'self.md')); }
   const env = machineEnv(h);
   const listed = LN.rerootFiles({ home: h, env, tree: C }).filter((x) => x.label.startsWith('commands'));
   const labels = listed.map((x) => x.label);
