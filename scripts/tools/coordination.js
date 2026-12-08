@@ -1633,9 +1633,9 @@ function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
 /**
  * El comando: sale enseguida sin coordinadora confirmada o desde otra sesión, y si ya hay uno vivo; si no, mira cada
  * tanto y termina con las novedades, o con el motivo si esta sesión deja de ser la coordinadora mientras espera.
- * `{ code, text }`.
+ * La promesa de `{ code, text }`.
  */
-function ownerWait(opts = {}) {
+async function ownerWait(opts = {}) {
   const home = opts.home || require('os').homedir();
   const env = opts.env || process.env;
   const me = sessionOf(opts);
@@ -1654,7 +1654,9 @@ function ownerWait(opts = {}) {
         try { writeJson(ownerWaitWoke(home), { at: Number.isFinite(opts.now) ? opts.now : Date.now(), coordinadora: me, pid: process.pid }); } catch (e) { process.stderr.write(`owner-wait: no pude anotar que desperté a la coordinadora (${e.code || e.message}): un permiso que llegue antes de relanzarme se niega\n`); }
         return { code: 0, text: r.lines.join('\n') };
       }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, poll);
+      // la espera cede al bucle de eventos: la recolección de basura de Node corre ahí, y cada vuelta relee colas de
+      // varios cientos de KB. Un proceso que no vuelve nunca al bucle junta esa basura y su memoria sube vuelta a vuelta
+      await new Promise((resolve) => setTimeout(resolve, poll));
     }
   } finally {
     try { if (Number(fs.readFileSync(ownerWaitPid(home), 'utf8').trim()) === process.pid) fs.unlinkSync(ownerWaitPid(home)); } catch { /* ya no está */ }
@@ -4891,9 +4893,10 @@ function main(argv) {
     return r.ok ? 0 : 1;
   }
   if (cmd === 'owner-wait') {
-    const r = ownerWait(base);
-    if (r.text) process.stdout.write(`${r.text}\n`);
-    return r.code;
+    return ownerWait(base).then((r) => {
+      if (r.text) process.stdout.write(`${r.text}\n`);
+      return r.code;
+    });
   }
   if (cmd === 'pr-wait') {
     // la lectura por la capa de plataforma es asíncrona: devuelve la promesa del código de salida

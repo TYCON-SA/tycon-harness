@@ -640,7 +640,7 @@ test('Permiso_OtrosModos_NoDisparan, en proceso (T25, la parte sin vivo) @story-
 
 // ── AC 19: owner-wait ──────────────────────────────────────────────────────────────────────────────────────────────
 
-test('OwnerWait_DespiertaYUnSoloProceso (T19) @story-8.180 @ac-19', (t) => {
+test('OwnerWait_DespiertaYUnSoloProceso (T19) @story-8.180 @ac-19', async (t) => {
   const L = lab(t);
   const opts = (seg) => ({ home: L.casa, arnes: L.arnes, env: L.env, sessionId: COORD, now: AHORA + seg * 1000, noTranscripts: true, codexHome: path.join(L.raiz, 'sin-codex'), ownerWaits: () => ({ esperas: [], problemas: [] }) });
   const permiso = (s) => C.ownerWaitOnce(opts(s)).lines.filter((l) => /un permiso para la persona/.test(l));
@@ -663,9 +663,9 @@ test('OwnerWait_DespiertaYUnSoloProceso (T19) @story-8.180 @ac-19', (t) => {
   fs.mkdirSync(path.join(estado(L.casa), 'coordination'), { recursive: true });
   fs.writeFileSync(path.join(estado(L.casa), 'coordination', 'owner-wait.pid'), String(process.ppid));
   assert.strictEqual(C.ownerWaitAlive(L.casa), process.ppid, 'el gancho de permisos mira éste');
-  assert.match(C.ownerWait({ ...opts(8) }).text, /ya hay uno esperando/);
+  assert.match((await C.ownerWait({ ...opts(8) })).text, /ya hay uno esperando/);
   // desde una sesión que no es la coordinadora, sale sin esperar nada
-  assert.match(C.ownerWait({ ...opts(8), sessionId: BG }).text, /no hay coordinadora confirmada/);
+  assert.match((await C.ownerWait({ ...opts(8), sessionId: BG })).text, /no hay coordinadora confirmada/);
 });
 
 // ── AC 20: el dev de producto ──────────────────────────────────────────────────────────────────────────────────────
@@ -794,13 +794,13 @@ test('Permiso_OwnerWaitRecienDesperto_LlegaAlCuadro (DEF-8.180-B-owner-wait-huec
   assert.deepStrictEqual(delGancho(O), []);
 });
 
-test('OwnerWait_AlDespertar_AnotaCuandoYAQuien (DEF-8.180-B-owner-wait-hueco)', (t) => {
+test('OwnerWait_AlDespertar_AnotaCuandoYAQuien (DEF-8.180-B-owner-wait-hueco)', async (t) => {
   const L = lab(t);
   const opts = { home: L.casa, arnes: L.arnes, env: { ...L.env, TYCON_OWNER_WAIT_POLL_MS: '1' }, sessionId: COORD, now: AHORA, noTranscripts: true, codexHome: path.join(L.raiz, 'sin-codex'), ownerWaits: () => ({ esperas: [], problemas: [] }) };
   assert.strictEqual(typeof C.ownerWaitWokeAt, 'function', 'coordination.js dice cuándo despertó owner-wait por última vez');
   assert.strictEqual(C.ownerWaitWokeAt(L.casa), null, 'sin despertar nunca: nada');
   sl.anotarPermiso({ casa: L.casa, herramienta: 'Bash', pedido: 'touch v1-si.txt', carpeta: '/r/pro', sesion: BG, pid: process.pid, ahora: AHORA, relay: true });
-  const fin = C.ownerWait(opts);
+  const fin = await C.ownerWait(opts);
   assert.match(fin.text, /un permiso para la persona/, 'despertó por el permiso');
   const w = C.ownerWaitWokeAt(L.casa);
   assert.ok(w, 'quedó anotado que despertó');
