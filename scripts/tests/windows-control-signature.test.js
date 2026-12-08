@@ -287,7 +287,7 @@ test('T4 Windows_ElGuionDeBash_SiguePorLaTerminal_YDaElComandoDeNode', { skip: S
   const medido = arbolDelGuionDeBash(casa, cmd, `"${W_BASH_DEL_GUION}" C:/h/scripts/ci/run-base-controls.sh ${resto.join(' ')}`, `"${W_NODE}" - ${resto.join(' ')}`);
   const v = verificarWin(casa, ['C:\\h\\scripts\\ci\\run-base-controls.sh', ...resto], medido);
   assert.ok(!v.ok, 'el guion de bash no se comprueba');
-  assert.match(v.motivo, /la cadena tiene 1 niveles de consola y la medida tiene 3/);
+  assert.match(v.motivo, /el proceso que lo lanzó \(bash\.exe\) no tiene la forma de la línea de la consola/);
   assert.strictEqual(registros(casa).length, 1, 'el pedido no se gastó');
 });
 
@@ -339,7 +339,9 @@ test('T6 Windows_LaEntradaDeNode_OtrosArgumentosUOtraCadena_NoFirma', (t) => {
     'un argumento de más': [[...argv, '--terminal'], bueno],
     'otro subcomando': [otros((a) => { a[1] = 'pending'; }), bueno],
     'la consola dice otro comando': [argv, arbolDeLaEntrada(casa, `${cmd} --for-session ses-b`, linea)],
-    'un nivel de menos': [argv, bueno.filter((p) => p.pid !== 300).map((p) => (p.pid === 301 ? { ...p, ppid: W_TOOL.pid } : p))],
+    // un nivel de menos ya no es una imitación: la cuenta de niveles cambia con la versión de la herramienta, y lo que
+    // la protege es el mismo texto en todos con la herramienta justo arriba (Windows_Verificar_ConsolaDeOtraVersion)
+    'un nivel con otro texto': [argv, bueno.map((p) => (p.pid === 301 ? arbolDeLaEntrada(casa, `${cmd} --terminal`, linea).find((q) => q.pid === 301) : p))],
     'la consola arrancó después que el guion': [argv, bueno.map((p) => (p.pid === 302 ? { ...p, inicio: W_INICIO(30) } : p))],
     'otra herramienta': [argv, bueno.map((p) => (p.pid === 100 ? { ...p, pid: 101 } : p.pid === 300 ? { ...p, ppid: 101 } : p))],
   };

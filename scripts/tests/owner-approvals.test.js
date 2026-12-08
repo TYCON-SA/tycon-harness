@@ -1231,7 +1231,9 @@ function deLaVm(shells) {
 const GIT_USR = 'C:\\Program Files\\Git\\usr\\bin\\bash.exe';
 const GIT_BIN = 'C:\\Program Files\\Git\\bin\\bash.exe';
 const GIT_BIN_USR = 'C:\\Program Files\\Git\\bin\\..\\usr\\bin\\bash.exe';
-const bashDelGancho = (programa, comando = VM_COMANDO) => [programa, `"${programa}" -c "${comando.replace(/"/g, '\\"')}"`];
+// el texto entre comillas con las reglas de Windows: cada comilla con su barra, y las barras que van antes de una comilla, dobles
+const citarComillas = (s) => s.replace(/(\\*)"/g, '$1$1\\"');
+const bashDelGancho = (programa, comando = VM_COMANDO) => [programa, `"${programa}" -c "${citarComillas(comando)}"`];
 const enLaVm = (arbol) => oa.lanzadoPorLaHerramienta({ arbol, pid: 11476, casa: 'C:\\Users\\dev', plataforma: 'win32' });
 
 // 🔴 Falla con: la extensión 2.1.337 lanza el gancho con `Git\usr\bin\bash.exe` directo, una ruta que la forma medida
@@ -1276,7 +1278,7 @@ test('Gancho_EnWindows_SoloPasaElQueLanzaElGuionDelGancho', () => {
   rechazo([[GIT_USR, `"${GIT_USR}" -c "nueva-envoltura && eval 'x'"`], bashDelGancho(GIT_USR)]);
   // otro programa que no dice qué corre, aunque su línea tenga la forma: una PowerShell con el comando en la línea
   const PWSH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
-  rechazo([[PWSH, `"${PWSH}" -NoProfile -NonInteractive -Command "${VM_COMANDO.replace(/"/g, '\\"')}"`]]);
+  rechazo([[PWSH, `"${PWSH}" -NoProfile -NonInteractive -Command "${citarComillas(VM_COMANDO)}"`]]);
   // un cmd con una variable (se expande antes de leer el resto) o con otras banderas
   rechazo([['C:\\WINDOWS\\system32\\cmd.exe', `C:\\WINDOWS\\system32\\cmd.exe /d /s /c "%NODO% ${VM_GANCHO}"`]]);
   rechazo([['C:\\WINDOWS\\system32\\cmd.exe', `C:\\WINDOWS\\system32\\cmd.exe /k "${VM_COMANDO}"`]]);
