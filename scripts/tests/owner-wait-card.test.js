@@ -163,6 +163,9 @@ test('OW5 WaitingKind_ThreeGroups @story-8.293 @ac-13', (t) => {
   assert.strictEqual(note().waitingKind, 'main');
   assert.strictEqual(doing('una nota de prueba', '--waiting-for', 'a otra sesión', '--kind', 'session').status, 0);
   assert.strictEqual(note().waitingKind, 'session');
+  // la espera del turno pesado de la coordinadora se declara así; sin --kind turno no entra a su fila
+  assert.strictEqual(doing('una nota de prueba', '--waiting-for', 'turno de la suite completa', '--kind', 'turno').status, 0);
+  assert.strictEqual(note().waitingKind, 'turno');
   assert.strictEqual(doing('una nota de prueba', '--waiting-for', 'a otra sesión').status, 0);
   assert.strictEqual('waitingKind' in note(), false, 'sin --kind el archivo queda como hoy');
   // errores de uso, también como primer argumento

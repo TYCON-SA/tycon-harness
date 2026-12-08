@@ -311,17 +311,19 @@ test('T8b Status_AdversarialInFlightAndUnnamed @story-8.122 @ac-4: el pase en vu
   assert.deepStrictEqual(s.cap, { value: 3, origin: 'sin-valor' });
 });
 
-test('T8d Status_SuiteQueue_FromWaitingNotes: la fila de la suite sale de las esperas anotadas de suite, portón o turno, de las vivas, en orden', () => {
-  // 🔴 mutación: leer la espera sin mirar qué espera (entra Otra), o sin mirar si la sesión está viva (entra Cerrada)
+test('T8d Status_SuiteQueue_FromWaitingNotes: la fila de la suite sale de las esperas declaradas de turno (--kind turno), de las vivas, en orden', () => {
+  // 🔴 mutación: leer la espera sin mirar si es de turno (entra Otra), o por sus palabras (entra Empuje), o sin mirar
+  // si la sesión está viva (entra Cerrada)
   const t = toy();
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  const note = (sid, waitingFor, minutesAgo) => fs.writeFileSync(path.join(doing, `${sid}.json`),
-    JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString() }));
-  session(t, 's-1', 'Uno'); note('s-1', 'Turno de la suite completa', 10);
-  session(t, 's-2', 'Dos', { status: 'busy' }); note('s-2', 'que me den el portón', 40);
+  const note = (sid, waitingFor, minutesAgo, waitingKind) => fs.writeFileSync(path.join(doing, `${sid}.json`),
+    JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString(), ...(waitingKind ? { waitingKind } : {}) }));
+  session(t, 's-1', 'Uno'); note('s-1', 'Turno de la suite completa', 10, 'turno');
+  session(t, 's-2', 'Dos', { status: 'busy' }); note('s-2', 'que me den el portón', 40, 'turno');
   session(t, 's-3', 'Otra'); note('s-3', 'que el dueño conteste', 60);
-  session(t, 's-4', 'Cerrada', { pid: 999999 }); note('s-4', 'turno de suite', 90);
+  session(t, 's-4', 'Cerrada', { pid: 999999 }); note('s-4', 'turno de suite', 90, 'turno');
+  session(t, 's-6', 'Empuje'); note('s-6', 'espera turno de empuje de COORD', 120);
   session(t, 's-5', 'SinNota');
   const s = C.status(t.opts);
   assert.deepStrictEqual(s.suiteWaiting.map((w) => [w.session, w.since]).sort((a, b) => a[1] - b[1]), [['Dos', mins(40)], ['Uno', mins(10)]]);
@@ -338,7 +340,7 @@ test('A335 Status_SuiteLivianaCorriendo_NoEsperaTurno: con su suite liviana anot
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
   session(t, 's-1', 'Uno', { status: 'busy' });
-  fs.writeFileSync(path.join(doing, 's-1.json'), JSON.stringify({ text: 'probar lo tocado', at: new Date(mins(3)).toISOString(), waitingFor: 'que termine mi suite', waitingSince: new Date(mins(3)).toISOString() }));
+  fs.writeFileSync(path.join(doing, 's-1.json'), JSON.stringify({ text: 'probar lo tocado', at: new Date(mins(3)).toISOString(), waitingFor: 'que termine mi suite', waitingSince: new Date(mins(3)).toISOString(), waitingKind: 'turno' }));
   assert.deepStrictEqual(C.status(t.opts).suiteWaiting.map((w) => w.session), ['Uno'], 'sin el registro, la nota cuenta');
   const light = path.join(t.state, 'coordination', 'light');
   fs.mkdirSync(light, { recursive: true });
@@ -3759,7 +3761,7 @@ test('T46 CapNotice_QueueWithOneRunning @story-8.291 @ac-12: con gente en la fil
   session(t, 's-ana', 'Ana', { status: 'idle', statusUpdatedAt: mins(30) });
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  fs.writeFileSync(path.join(doing, 's-ana.json'), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(10)).toISOString(), waitingFor: 'turno de suite', waitingSince: new Date(mins(10)).toISOString() }));
+  fs.writeFileSync(path.join(doing, 's-ana.json'), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(10)).toISOString(), waitingFor: 'turno de suite', waitingSince: new Date(mins(10)).toISOString(), waitingKind: 'turno' }));
   // (d) ninguna corriendo: el texto de hoy
   assert.match(C.capNotice(opts(62)), /^Coordinación: no corre ninguna suite completa y hay 1 esperando turno: dale el «arrancá» a Ana: heavy-turn\.js grant --to [\w-]+\.$/m);
   slot(t, 0, { sid: 's-uma', session: 'Uma', what: '204 suites de repo' });
@@ -3863,7 +3865,7 @@ test('T49 Status_EsperaVieja_GanaElRegistroDeTurnos: con su portón o su lugar d
   const opts = (pct) => ({ ...t.opts, sessionId: 'coord-1', readMemory: reader(pct) });
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  const waits = (sid, what) => fs.writeFileSync(path.join(doing, `${sid}.json`), JSON.stringify({ at: new Date(mins(2)).toISOString(), waitingFor: what, waitingSince: new Date(mins(2)).toISOString() }));
+  const waits = (sid, what) => fs.writeFileSync(path.join(doing, `${sid}.json`), JSON.stringify({ at: new Date(mins(2)).toISOString(), waitingFor: what, waitingSince: new Date(mins(2)).toISOString(), waitingKind: 'turno' }));
   session(t, 's-ana', 'Ana', { status: 'idle', statusUpdatedAt: mins(3) });
   session(t, 's-bea', 'Bea', { status: 'idle', statusUpdatedAt: mins(3) });
   waits('s-ana', 'portón final de pruebas de la 9.9');
