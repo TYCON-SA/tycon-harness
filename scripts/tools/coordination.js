@@ -1756,11 +1756,31 @@ function ownerWaitLines(opts, sid, s) {
 
 // ── El lanzador de Claude Code ──
 
+// cuánto se espera a que un claude conteste su versión antes de darlo por roto
+const LAUNCHER_PROBE_TIMEOUT_MS = 15000;
+
+/**
+ * ¿Este programa arranca? Lo corre pidiéndole la versión: `{ ok: true }` o `{ ok: false, why }`. Una instalación puede
+ * dejar el archivo y no el programa (el de la carpeta de programas de Windows sin su binario): el archivo está, y recién
+ * al lanzarlo se ve que no anda.
+ */
+function launcherStarts(launcher) {
+  const r = spawnSync(launcher.bin, launchArgv(launcher, ['--version']), { encoding: 'utf8', timeout: LAUNCHER_PROBE_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv() });
+  if (r.error) return { ok: false, why: r.error.code === 'ETIMEDOUT' ? `no contestó en ${LAUNCHER_PROBE_TIMEOUT_MS / 1000} segundos` : `no se pudo lanzar (${r.error.code || r.error.message})` };
+  if (r.status === 0) return { ok: true };
+  const said = `${r.stderr || ''}\n${r.stdout || ''}`.split('\n').map((l) => l.trim()).find(Boolean);
+  return { ok: false, why: said ? oneLine(said).slice(0, 160) : (r.status === null ? `se cortó (${r.signal || 'sin código'})` : `salió con código ${r.status}`) };
+}
+
 /**
  * Qué programa lanza `claude`: `{ bin, prefix }` o `{ error }`. Fuera de Windows, `claude` tal cual. En Windows se
  * busca sólo en el camino de búsqueda (nunca en la carpeta actual): un `.exe` se lanza directo; el `.cmd` que deja npm
- * se lee y se lanza el programa al que apunta, sin pasar por la consola, que exigiría escapar el encargo. `ctx` es
- * inyectable para probar sin Windows: `platform`, `env`, `exists`, `read`, `nodePath`.
+ * se lee y se lanza el programa al que apunta, sin pasar por la consola, que exigiría escapar el encargo. Puede haber
+ * más de uno (el de la carpeta de programas, el de npm, el del instalador nativo): se toma el primero que arranca
+ * (`launcherStarts`), en el orden del PATH y después donde los dejan npm y el instalador; los que no, van en `skipped`
+ * (`[{ where, why }]`). Si ninguno arranca, el error dice cuáles encontró y qué pasó con cada uno. `ctx` es inyectable
+ * para probar sin Windows: `platform`, `env`, `exists`, `read`, `nodePath` y `probe` (con un `exists` de mentira y sin
+ * `probe` no se prueba el arranque: esos archivos no están en el disco).
  */
 function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
   const platform = ctx.platform || process.platform;
@@ -1768,32 +1788,54 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
   const win = path.win32;
   const exists = ctx.exists || ((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
   const env = ctx.env || process.env;
+  const probe = ctx.probe !== undefined ? ctx.probe : (ctx.exists ? null : launcherStarts);
   const { windowsLookup } = require(path.join(SKILL_LIB, 'portable-tools.js'));
   // en Windows el nombre de una variable no distingue mayúsculas
   const envGet = (name) => { const k = Object.keys(env).find((x) => x.toLowerCase() === name.toLowerCase() && env[x]); return k === undefined ? undefined : env[k]; };
-  let w = windowsLookup('claude', { env, exists });
   // la extensión de VS Code lanza la sesión sin la carpeta de npm en el PATH: después del PATH, donde dejan claude npm
   // y el instalador nativo. Sólo carpetas absolutas y sin «;»: la búsqueda parte por «;», y lo de después sería una ruta
   // relativa, la carpeta de la sesión
   const extra = [[envGet('APPDATA'), 'npm'], [envGet('USERPROFILE'), '.local', 'bin']]
     .filter(([base]) => base && /^[A-Za-z]:\\[^;]*$/.test(String(base))).map((p) => win.join(...p));
-  for (const dir of extra) {
-    if (w && (w.exe || w.script)) break;
-    w = windowsLookup('claude', { env: { PATH: dir, PATHEXT: envGet('PATHEXT') || '' }, exists });
+  const inPath = String(envGet('PATH') || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter(Boolean);
+  // de un archivo encontrado, el programa que se lanza; null si es un `.cmd` que no se deja leer
+  const programOf = (w) => {
+    if (w.exe) return { bin: w.exe, prefix: [] };
+    let text;
+    try { text = String((ctx.read || ((f) => fs.readFileSync(f, 'utf8')))(w.script)); } catch { return null; }
+    const dir = win.dirname(w.script);
+    const js = /"%dp0%\\([^"%]+\.[cm]?js)"\s+%\*/i.exec(text);
+    if (js) {
+      const local = win.join(dir, 'node.exe');
+      return { bin: exists(local) ? local : (ctx.nodePath || process.execPath), prefix: [win.join(dir, js[1])] };
+    }
+    const exe = /"%dp0%\\([^"%]+\.exe)"\s+%\*/i.exec(text);
+    return exe ? { bin: win.join(dir, exe[1]), prefix: [] } : null;
+  };
+  const skipped = [];
+  const seen = new Set();
+  for (const dir of [...inPath, ...extra]) {
+    const w = windowsLookup('claude', { env: { PATH: dir, PATHEXT: envGet('PATHEXT') || '' }, exists });
+    const where = w && (w.exe || w.script);
+    if (!where || seen.has(where.toLowerCase())) continue;
+    seen.add(where.toLowerCase());
+    const program = programOf(w);
+    if (!program) { skipped.push({ where, why: 'no pude leer a qué programa apunta', unreadable: true }); continue; }
+    let started;
+    try { started = probe ? probe(program) : { ok: true }; } catch (e) { started = { ok: false, why: `no se pudo probar (${(e && (e.code || e.message)) || e})` }; }
+    if (started && started.ok) return skipped.length ? { ...program, skipped } : program;
+    skipped.push({ where, why: `no arranca: ${(started && started.why) || 'sin motivo'}` });
   }
-  if (w && w.exe) return { bin: w.exe, prefix: [] };
-  if (!w || !w.script) return { error: `Claude Code no está instalado en esta máquina (no encontré claude en el PATH${extra.length ? `, en ${extra.join(' ni en ')}` : ''}): ${what}.` };
-  const unreadable = { error: `encontré ${w.script} pero no pude leer a qué programa apunta: ${what}.` };
-  let text;
-  try { text = String((ctx.read || ((f) => fs.readFileSync(f, 'utf8')))(w.script)); } catch { return unreadable; }
-  const dir = win.dirname(w.script);
-  const js = /"%dp0%\\([^"%]+\.[cm]?js)"\s+%\*/i.exec(text);
-  if (js) {
-    const local = win.join(dir, 'node.exe');
-    return { bin: exists(local) ? local : (ctx.nodePath || process.execPath), prefix: [win.join(dir, js[1])] };
-  }
-  const exe = /"%dp0%\\([^"%]+\.exe)"\s+%\*/i.exec(text);
-  return exe ? { bin: win.join(dir, exe[1]), prefix: [] } : unreadable;
+  if (!skipped.length) return { error: `Claude Code no está instalado en esta máquina (no encontré claude en el PATH${extra.length ? `, en ${extra.join(' ni en ')}` : ''}): ${what}.` };
+  if (skipped.length === 1 && skipped[0].unreadable) return { error: `encontré ${skipped[0].where} pero no pude leer a qué programa apunta: ${what}.` };
+  if (skipped.length === 1) return { error: `encontré ${skipped[0].where} pero ${skipped[0].why}: ${what}. Reinstalá Claude Code, o sacá del PATH esa carpeta si hay otro que anda.` };
+  return { error: `encontré ${skipped.length} Claude Code en esta máquina y ninguno anda — ${skipped.map((s) => `${s.where}: ${s.why}`).join('; ')}: ${what}. Reinstalá Claude Code.` };
+}
+
+/** El aviso de los programas que el lanzador salteó porque no andan (va detrás de una frase, sin su punto final), o ''. */
+function skippedNote(launcher) {
+  const s = (launcher && launcher.skipped) || [];
+  return s.length ? `. Salteé ${s.map((x) => `${x.where} (${x.why})`).join(' y ')}: usé ${launcher.bin}` : '';
 }
 
 // El lanzador de open y close: el inyectado (las pruebas), o el de esta máquina.
@@ -3773,7 +3815,7 @@ function openNow(opts) {
   // abrió: Claude Code aceptó el puesto, y la próxima apertura sin --slot lo puede preferir
   if (slot) { try { workSlots.noteAccepted({ home, folder: slot.path }); } catch { /* el registro sólo ordena la preferencia */ } }
   const enPuesto = preferred ? ` (el puesto ${slot.n}, que Claude Code ya aceptó, en vez de una copia nueva)` : '';
-  const opened = `Abrí «${name}» en ${where}${enPuesto}. Para entrar: claude attach ${name}, o desde claude.ai/code (control remoto «${name}»)`;
+  const opened = `Abrí «${name}» en ${where}${enPuesto}. Para entrar: claude attach ${name}, o desde claude.ai/code (control remoto «${name}»)${skippedNote(launcher)}`;
   let unlaunched = '';
   try { noteLaunched({ home, now, name, cwd: where, por: sessionOf({ ...opts, env }) }); } catch (e) {
     unlaunched = ` No la pude anotar entre las que abrió la coordinadora (${e.code || e.message}): puede preguntarle a la persona.`;
@@ -4801,6 +4843,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };

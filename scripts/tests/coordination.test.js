@@ -398,6 +398,18 @@ test('T24 Open_LaunchesRealSession @story-8.122 @ac-24: llama al lanzador con no
   assert.strictEqual(C.status(t.opts).working.some((w) => w.session === 'n1'), true, 'la recién abierta cuenta');
 });
 
+test('Open_LauncherSkippedABrokenClaude_SaysWhichAndWhichItUsed @T-628: abre con el que anda y dice cuál salteó', () => {
+  const t = toy();
+  const l = { ...launcher(t), skipped: [{ where: 'C:\\Program Files\\ClaudeCode\\claude.exe', why: 'no arranca: no se pudo lanzar (ENOENT)' }] };
+  const r = open(t, { name: 'n1', task: 'algo', launcher: l });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.ok(launched(t), 'la sesión se abrió con el que anda');
+  assert.ok(r.message.includes(`Salteé C:\\Program Files\\ClaudeCode\\claude.exe (no arranca: no se pudo lanzar (ENOENT)): usé ${l.bin}`), r.message);
+  // sin nada salteado, el mensaje de siempre
+  const u = toy();
+  assert.doesNotMatch(open(u, { name: 'n1', task: 'algo', launcher: launcher(u) }).message, /Salteé/);
+});
+
 // T24e Open_SinLasMarcasNiLaIdentidadDeLaSesionMadre
 // La sesión que abre `open` (y la que relanza `relaunch`) es otra sesión: no hereda las marcas de la madre (con
 // CLAUDE_CODE_CHILD_SESSION heredada, Claude Code deja de guardar su conversación y se rompen /wip, la oficina y la
