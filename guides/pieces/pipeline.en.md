@@ -76,7 +76,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Who uses it:** `pipeline.js` (the start, the risk, the model suggestion, the pass gate and the reviewers), `marker.js set-size` and `test-gate.sh` (the suites of a light run).
 
-**Where it is tested:** `skills/tycon-pipeline/scripts/tests/run-size.test.js` and the `7.32` cases of `unit.test.js`
+**Where it is tested:** `skills/tycon-pipeline/scripts/tests/run-size.test.js` and the `7.32` cases of `unit-steps-and-closure.test.js`
 
 **Guide:** [harness-cost-tiering](../harness-cost-tiering.en.md#the-size-of-the-run-light-or-full)
 

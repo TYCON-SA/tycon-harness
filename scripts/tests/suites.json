@@ -515,6 +515,14 @@
       ]
     },
     {
+      "__nota": "la segunda mitad de unit.test.js (los pasos de una ejecución y su cierre), partida en T-608 para que ninguna de las dos se acerque al tope del freno de guiones que corren (512 KB).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/unit-steps-and-closure.test.js",
+      "requiere": [
+        "agent-skills"
+      ]
+    },
+    {
       "__nota": "el modo de falla de cada control del despachador de ediciones: el que no carga, no exporta handle o tira deja su línea en hook-errors.log y los críticos frenan; corre cada cadena en un proceso aparte con una HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/dispatch-fail-mode.test.js",
