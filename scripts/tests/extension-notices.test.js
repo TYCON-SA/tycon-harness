@@ -397,7 +397,7 @@ function gitDeJuguete(t, modo) {
   const bin = path.join(base, 'bin');
   fs.mkdirSync(bin);
   const marca = path.join(base, 'ya-contesto');
-  const dormir = modo === 'slow-always' ? '/bin/sleep 2' : `if [ ! -e "${marca}" ]; then : > "${marca}"; /bin/sleep 2; fi`;
+  const dormir = modo === 'slow-always' ? '/bin/sleep 2' : modo === 'slow-1s-always' ? '/bin/sleep 1' : `if [ ! -e "${marca}" ]; then : > "${marca}"; /bin/sleep 2; fi`;
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n${dormir}\necho "${repo}"\n`, { mode: 0o755 });
   const antes = { PATH: process.env.PATH, GIT_DIR: process.env.GIT_DIR, plazos: { ...N().PLAZOS_GIT } };
   process.env.PATH = `${bin}${path.delimiter}${path.dirname(process.execPath)}`;
@@ -443,14 +443,16 @@ test('RepoRoot_SinPuntoGitEnElCamino_NoLePreguntaAGit — @fix-T-711', (t) => {
 const msDesde = (desde) => Number((process.hrtime.bigint() - desde) / 1000000n);
 
 test('GitCon_LasDosPreguntasCompartenElTope — @fix-T-711', (t) => {
-  // 🔴 mutación: un tope por pregunta (con un git colgado, la raíz y la lista de archivos esperaban el doble)
+  // 🔴 mutación: un tope por pregunta. Un git que tarda 1 s siempre: la raíz contesta en el segundo intento y se come
+  // casi todo el tope; con el tope compartido la lista de archivos ya no tiene tiempo, y sin él contestaría
   if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh'); return; }
-  const { repo } = gitDeJuguete(t, 'slow-always');
-  Object.assign(N().PLAZOS_GIT, { corto: 300, largo: 5000, total: 900 });
+  const { repo } = gitDeJuguete(t, 'slow-1s-always');
+  Object.assign(N().PLAZOS_GIT, { corto: 600, largo: 5000, total: 2500 });
+  const presupuesto = { restanteMs: N().PLAZOS_GIT.total };
   const desde = process.hrtime.bigint();
-  const r = N().applicable({ cwd: repo, when: 'session-start' });
-  assert.ok(msDesde(desde) < 1800, `esperó más que el tope (${msDesde(desde)} ms)`);
-  assert.ok(Array.isArray(r.errors));
+  assert.deepStrictEqual(N().repoRoot(repo, presupuesto), { root: repo }, 'la raíz contesta en el segundo intento');
+  assert.strictEqual(N().trackedFiles(repo, presupuesto), null, 'la lista de archivos tuvo un tope propio');
+  assert.ok(msDesde(desde) < 2900, `las dos preguntas esperaron más que el tope (${msDesde(desde)} ms)`);
 });
 
 test('RepoRoot_SesionPorUnEnlaceAUnaSubcarpeta_LePreguntaAGit — @fix-T-711', (t) => {

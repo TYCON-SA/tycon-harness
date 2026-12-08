@@ -154,7 +154,7 @@ function repoRoot(cwd, presupuesto = presupuestoNuevo()) {
     let existe;
     try { existe = fs.statSync(cwd).isDirectory(); } catch (_) { existe = false; }
     if (!existe) return { root: null, error: `la carpeta de la sesión (${cwd}) no existe` };
-    if (e && e.status === 128 && !gitMarkerAbove(cwd)) return { root: null };
+    if (e && e.status === 128 && !gitMarkerAbove(cwd) && !gitMarkerAbove(real)) return { root: null };
     const porque = e && e.plazoMs ? `git no contestó en ${segundos(PLAZOS_GIT.corto)} s ni en un segundo intento de ${segundos(e.plazoMs)} s: suele ser la máquina cargada al arrancar o el antivirus revisando git` : (e && (e.status === 128 ? 'git no lo abre' : (e.code || e.signal))) || 'git no contestó';
     return { root: null, error: `no se pudo saber si ${cwd} es un repo (${porque})` };
   }
