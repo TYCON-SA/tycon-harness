@@ -698,10 +698,12 @@ function guionDeLaLinea(palabras) {
 /** El guion que corre un proceso de Node (`guionDeLaLinea` sobre su línea); null si no se lee. */
 const guionDe = (p) => (p ? guionDeLaLinea(ow().palabrasDeWindows(p.comando)) : null);
 
-// las palabras del comando de un gancho dentro del texto de un shell: cada una entre comillas o sin espacios ni comillas
-const PALABRA_DEL_COMANDO = /"[^"]*"|[^\s"]+/g;
-// ningún carácter que un shell interprete: letras (también con tilde, ñ), números, espacios y los de una ruta
-const SIN_ESPECIALES = /^[\p{L}\p{N}_\s"./:\\@+~()-]+$/u;
+// las palabras del comando de un gancho dentro del texto de un shell, como las parte bash: cada una entre comillas o sin
+// espacios ni comillas, separadas por espacios o tabuladores (ni saltos de línea ni otros espacios, ni comillas pegadas)
+const PALABRA_DEL_COMANDO = /"[^"]*"|[^ \t"]+/g;
+const FORMA_DEL_COMANDO = /^[ \t]*(?:"[^"]*"|[^ \t"]+)(?:[ \t]+(?:"[^"]*"|[^ \t"]+))*[ \t]*$/;
+// ningún carácter que un shell interprete: letras (también con tilde, ñ), números, espacio, tabulador y los de una ruta
+const SIN_ESPECIALES = /^[\p{L}\p{N}_ \t"./:\\@+~()-]+$/u;
 
 /**
  * ¿`p` corre exactamente el comando del gancho? Es un Bash (`bash.exe`, de la carpeta que sea) con `-c`, o un `cmd` con
@@ -717,7 +719,7 @@ function lanzaElGuion(p, guion) {
   const programa = programaDe(p);
   if (!((programa === 'bash.exe' && banderas === '-c') || (programa === 'cmd.exe' && banderas === '/d /s /c'))) return false;
   const texto = palabras[palabras.length - 1];
-  if (!SIN_ESPECIALES.test(texto) || texto.replace(PALABRA_DEL_COMANDO, '').trim() !== '') return false;
+  if (!SIN_ESPECIALES.test(texto) || !FORMA_DEL_COMANDO.test(texto)) return false;
   const delTexto = (texto.match(PALABRA_DEL_COMANDO) || []).map((w) => w.replace(/^"([^"]*)"$/, '$1'));
   return guionDeLaLinea(delTexto) === guion;
 }

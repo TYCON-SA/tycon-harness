@@ -1320,6 +1320,12 @@ test('Gancho_EnWindows_ConElPisoDeNodeYRutasConTildes_SeReconoce', () => {
   assert.ok(!cadenaCon(`node "C:/tmp/scripts/lib/node-floor.js" "${GUION}"`, `"${NODO}" "C:/tmp/scripts/lib/node-floor.js" "${GUION}"`).ok, 'piso de otro árbol');
   assert.ok(!cadenaCon(`node "${PISO}" "${GUION}" x`, `"${NODO}" "${PISO}" "${GUION}" x`).ok, 'otro argumento');
   assert.ok(!cadenaCon(`node -r C:/tmp/pre.js "${GUION}"`, `"${NODO}" -r C:/tmp/pre.js "${GUION}"`).ok, 'una bandera de Node');
+  // el texto se parte como lo parte bash: comillas pegadas, un salto de línea u otro espacio entre palabras no pasan
+  const gancho = `"${NODO}" "${GUION}"`;
+  assert.ok(!cadenaCon(`node"${GUION}"`, gancho).ok, 'comillas pegadas');
+  assert.ok(!cadenaCon(`node\n"${GUION}"`, gancho).ok, 'salto de línea');
+  assert.ok(!cadenaCon(`node\u00a0"${GUION}"`, gancho).ok, 'espacio que no es espacio');
+  assert.ok(cadenaCon(`node\t"${GUION}"`, gancho).ok, 'tabulador');
 });
 
 // 🔴 Falla con: un click que el gancho no anota porque no reconoce quién lo lanzó se perdía callado: la persona creía
