@@ -194,13 +194,16 @@ const enUnRenglon = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim(
  * `texto` en un renglón de hasta `n` letras: si no entra, hasta la última oración que entra («. », «; » o «: ») o, sin
  * ninguna, hasta la última palabra entera, y « (sigue en el detalle)». Nunca deja menos de 20 letras: corta en la palabra.
  */
-function recortar(texto, n) {
+function recortar(texto, n, { alMaximo = false } = {}) {
   const t = enUnRenglon(texto);
   if (t.length <= n) return t;
   const cabeza = t.slice(0, Math.max(1, n - SIGUE.length - 1));
   const enOracion = Math.max(...['. ', '; ', ': '].map((s) => cabeza.lastIndexOf(s)));
   const enPalabra = cabeza.lastIndexOf(' ');
-  const corte = enOracion >= 20 ? enOracion : enPalabra > 0 ? enPalabra : cabeza.length;
+  // `alMaximo`: el renglón es lo que se aprueba y se muestra todo lo que entra: corta en la oración sólo si casi no pierde
+  // lugar (una oración que termina temprano dejaría afuera el destino con el cuadro medio vacío)
+  const piso = alMaximo ? Math.max(20, Math.floor(cabeza.length * 0.75)) : 20;
+  const corte = enOracion >= piso ? enOracion : enPalabra > 0 ? enPalabra : cabeza.length;
   return `${sinPunto(cabeza.slice(0, corte)).replace(/[,;:]$/, '')} ${SIGUE}`;
 }
 
@@ -305,7 +308,8 @@ const primeraOracion = (s) => { const t = enUnRenglon(s); const m = /^(.+?[.!?])
  * En castellano llano: lo que se ve no trae nombres de archivo, rutas ni códigos de regla (`sinNombresTecnicos`), ni el
  * comando de un renglón («el comando, en el detalle»). Dos cosas no pasan por ese filtro, porque son lo que se firma: lo
  * que se aprueba (`que`) y, con `todoQueHace`, «Qué hace»: la fuente lo da ya en palabras (a dónde empuja un guardado,
- * sobre qué actúa un comando), se ve tal cual y es lo último que se acorta. La única excepción al tope es la sentencia
+ * sobre qué actúa un comando), se ve tal cual y es lo último que se acorta (antes cede «si sale mal», que pasa entero al
+ * detalle y lo dice). La única excepción al tope es la sentencia
  * contra producción (`FIRMAS_QUE_SE_VEN_ENTERAS`, con `todoQueHace`): se ve entera.
  *
  * `sello`: lo que ata la aprobación a esa firma, esa sesión y lo que se mostró (`huella`); `texto`: la pregunta sin el
@@ -453,6 +457,7 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
   // la zona del código nombra sus archivos entre paréntesis: en el cuadro, sólo la zona
   const zonasSinNombres = zonas ? zonas.replace(/\s*\([^)]*\)/g, '') : null;
 
+  let siSaleMalAlDetalle = false;
   // una frase del cuadro, más corta en los niveles altos: entera hasta el 3, un renglón hasta el 9, lo mínimo en el último
   const corta = (nivel) => (nivel < 4 ? LARGO_DE_FRASE : nivel < 10 ? LARGO_DE_LINEA : MINIMO_QUE_HACE);
   const armar = (nivel, largoQueHace = LARGO_DE_LINEA) => {
@@ -474,7 +479,7 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
     if (lineas.length && sinQueHace) afuera.push('qué hace');
     if (lineas.length && !sinQueHace) {
       const cuantas = todoEntero ? lineas.length : nivel >= 3 ? 1 : LINEAS_QUE_HACE;
-      const vistas = todoEntero ? lineas : lineas.slice(0, cuantas).map((l) => sinPunto(recortar(renglon(l), largoQueHace)));
+      const vistas = todoEntero ? lineas : lineas.slice(0, cuantas).map((l) => sinPunto(recortar(renglon(l), largoQueHace, { alMaximo: talCual })));
       const resto = lineas.length - vistas.length;
       const mas = resto ? ` · y ${resto} más en el detalle` : '';
       partes.push(`Qué hace: ${vistas.join(' · ')}${mas}${nota && nivel < 5 ? ` ${sinPunto(recortar(vista(nota), LARGO_DE_LINEA))}` : ''}.`);
@@ -492,8 +497,10 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
       partes.push(`Revisión automática: ${sinPunto(recortar(vista(revision.linea), corta(nivel)))}${debajo.length ? `: ${debajo.join(' · ')}${masNotas}` : ''}.`);
     } else if (revision && revision.linea) afuera.push('la revisión automática');
     if (afuera.length) partes.push(`En el detalle: ${afuera.join(', ')}.`);
-    // «si sale mal» es de lo que el dueño tiene que leer: entero hasta el último nivel
-    partes.push(`Si sale mal: ${sinPunto(recortar(vista(siSaleMal), nivel < 10 ? LARGO_DE_FRASE : nivel < 11 ? LARGO_DE_LINEA : MINIMO_QUE_HACE))}.`);
+    // «si sale mal» es de lo que el dueño tiene que leer: entero hasta el último nivel. Sólo cede entero (al detalle, y lo
+    // dice) ante lo que se aprueba, cuando la fuente lo da tal cual y no entra: el destino de un guardado va antes que la
+    // consecuencia de siempre de esa firma
+    partes.push(siSaleMalAlDetalle ? 'Si sale mal: en el detalle.' : `Si sale mal: ${sinPunto(recortar(vista(siSaleMal), nivel < 10 ? LARGO_DE_FRASE : nivel < 11 ? LARGO_DE_LINEA : MINIMO_QUE_HACE))}.`);
     if (cita && nivel < 7) partes.push(`Cita de la sesión: «${recortar(nivel >= 2 ? primeraOracion(vista(cita)) : vista(cita), LARGO_DE_FRASE)}».`);
     // el click del dueño: lo que hace cada opción va en la pregunta, que la coordinadora muestra tal cual desde su lista
     if (clickDelDueno && !soloClick && Array.isArray(descripciones)) { const n = nivel >= 12 ? MINIMO_QUE_HACE : LARGO_DE_LINEA; partes.push(`«${APRUEBA}»: ${sinPunto(recortar(vista(descripciones[0]), n))}. «${NIEGA}»: ${sinPunto(recortar(vista(descripciones[1]), n))}. Sólo vale tu click.`); }
@@ -502,9 +509,9 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
 
   // todos los cuadros se achican hasta el tope del teléfono; si igual no entra, `pasaElTope` lo dice
   let nivel = 0;
-  // un renglón de «Qué hace»: hasta 140 letras; si la fuente lo da tal cual (es lo que se aprueba), hasta 200, como la
-  // frase de lo que se aprueba
-  const largoDeSiempre = talCual ? LARGO_DE_FRASE : LARGO_DE_LINEA;
+  // un renglón de «Qué hace»: hasta 140 letras; si la fuente lo da tal cual (es lo que se aprueba), todo lo que el tope
+  // del cuadro deje
+  const largoDeSiempre = talCual ? LARGO_EN_TELEFONO : LARGO_DE_LINEA;
   let largoQueHace = largoDeSiempre;
   const pasa = () => armar(nivel, largoQueHace).length > LARGO_EN_TELEFONO;
   // «Qué hace» toma el lugar que queda, sin bajar de 60 letras
@@ -517,6 +524,8 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
     // mal» se acorta a lo mínimo (11), y en un cuadro con opciones se acortan las opciones (12) y recién al final sale
     // «Qué hace» (13)
     while (nivel >= 8 && nivel < 11 && pasa()) nivel += 1;
+    // lo que la fuente da tal cual es lo que se aprueba: antes de acortarlo, «si sale mal» va entero al detalle
+    if (talCual && nivel === 11 && pasa()) siSaleMalAlDetalle = true;
     if (talCual) acortarQueHace();
     while (nivel >= 11 && nivel < 13 && pasa()) nivel += 1;
     // con el nivel elegido, «Qué hace» recupera el lugar que sobró (hasta su largo de siempre)
@@ -524,9 +533,10 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
     recuperar();
     // en un cuadro con opciones, si el primer renglón de «Qué hace» quedó cortado y acortando las opciones se ve entero,
     // se acortan: lo que se aprueba (el cupo de un arreglo, qué frenó) va antes que la explicación de cada opción, que
-    // queda entera en el detalle
-    const cortado = () => lineas.length > 0 && recortar(renglon(lineas[0]), largoQueHace) !== renglon(lineas[0]);
-    if (nivel === 11 && clickDelDueno && !soloClick && cortado()) {
+    // queda entera en el detalle. No con un renglón tal cual: ése ya tomó el lugar de «si sale mal», y lo que le falta es
+    // su cola (el commit de un guardado), que pesa menos que las opciones
+    const cortado = () => lineas.length > 0 && recortar(renglon(lineas[0]), largoQueHace, { alMaximo: talCual }) !== renglon(lineas[0]);
+    if (nivel === 11 && !talCual && clickDelDueno && !soloClick && cortado()) {
       const antes = largoQueHace;
       nivel = 12;
       recuperar();

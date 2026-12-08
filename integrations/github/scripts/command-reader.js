@@ -1076,26 +1076,38 @@ function pareceGh(cmd) {
 }
 
 /**
- * Lo que hace un pedido a `gh`, en palabras, para el cuadro de una firma: sobre qué pedido y qué repo actúa, y si saltea
- * la cola. `palabras`: el comando ya partido (`['gh', 'pr', 'merge', '12', …]`). El dueño no lee el comando en el
- * cuadro: lee esto, y el comando entero queda en el detalle.
+ * Lo que hace un pedido a `gh`, en palabras, para el cuadro de una firma. El dueño no lee el comando en el cuadro: lee
+ * esto. Por eso dice sólo lo que lee con seguridad, y hoy eso es el merge de un pedido (`gh pr merge`): qué pedido, de
+ * qué repo, si saltea la cola y si borra la rama. Devuelve null ante cualquier duda, y entonces el cuadro muestra el
+ * comando tal cual: una opción que no conoce (una con valor que no supiera podría hacer pasar su valor por el pedido),
+ * una opción pegada a su valor, más de un pedido, otro subcomando (también la API), o una variable `GH_*` delante del
+ * comando, que cambia el repo o el servidor sin que el comando lo diga.
+ * `palabras`: el comando ya partido (`['gh', 'pr', 'merge', '12', …]`). `variables`: los nombres de las que lleva delante.
  */
-function enPalabras(palabras) {
+const MERGE_SIN_VALOR = new Set(['--admin', '--auto', '--disable-auto', '-d', '--delete-branch', '-m', '--merge', '-r', '--rebase', '-s', '--squash']);
+const MERGE_CON_VALOR = new Set(['-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit', '-R', '--repo']);
+function enPalabras(palabras, { variables = [] } = {}) {
   const ps = (palabras || []).map(String);
-  const valorDe = (n) => { const i = ps.indexOf(n); const igual = ps.find((w) => w.startsWith(`${n}=`)); return igual ? igual.slice(n.length + 1) : i >= 0 && i + 1 < ps.length ? ps[i + 1] : null; };
-  const repo = valorDe('--repo') || valorDe('-R');
-  const enRepo = repo ? ` del repo «${repo}»` : '';
-  if (ps[1] === 'pr' && ps[2] === 'merge') {
-    const n = ps.slice(3).find((w) => !w.startsWith('-') && w !== repo);
-    return `mergea el pedido ${n || 'de la rama de la copia'}${enRepo}${ps.includes('--admin') ? ', sin la cola ni la CI' : ''}`;
+  if ((variables || []).some((v) => /^GH_/.test(String(v)))) return null;
+  if (ps[1] !== 'pr' || ps[2] !== 'merge') return null;
+  const tiene = new Set(); const pedidos = []; let repo = null;
+  for (let k = 3; k < ps.length; k++) {
+    const w = ps[k];
+    if (!w.startsWith('-')) { pedidos.push(w); continue; }
+    const igual = /^(--[A-Za-z][\w-]*)=([\s\S]*)$/.exec(w);
+    const opcion = igual ? igual[1] : w;
+    if (MERGE_CON_VALOR.has(opcion)) {
+      const valor = igual ? igual[2] : k + 1 < ps.length ? ps[++k] : null;
+      if (valor == null || valor === '') return null;
+      if (opcion === '-R' || opcion === '--repo') repo = valor;
+      continue;
+    }
+    if (!MERGE_SIN_VALOR.has(opcion) || igual) return null;
+    tiene.add(opcion);
   }
-  if (ps[1] === 'pr' && ps[2]) return `corre «gh pr ${ps[2]}»${ps[3] && !ps[3].startsWith('-') ? ` sobre el pedido ${ps[3]}` : ''}${enRepo}`;
-  if (ps[1] === 'api') {
-    const metodo = valorDe('-X') || valorDe('--method');
-    const ruta = ps.slice(2).find((w) => !w.startsWith('-') && w !== metodo);
-    return `llama a la API de la plataforma${metodo ? ` (${metodo})` : ''}: «${ruta || '(sin dirección)'}»`;
-  }
-  return `corre «${ps.slice(0, 3).join(' ')}»${enRepo}`;
+  if (pedidos.length > 1) return null;
+  return `mergea el pedido ${pedidos[0] || 'de la rama de la copia'}${repo ? ` del repo «${repo}»` : ''}${tiene.has('--admin') ? ', sin la cola ni la CI' : ''}`
+    + `${tiene.has('--auto') ? ', cuando pasen sus controles' : ''}${tiene.has('-d') || tiene.has('--delete-branch') ? ', y borra su rama' : ''}`;
 }
 
 // `programas`: los que este lector lee; por ellos lo encuentra el núcleo

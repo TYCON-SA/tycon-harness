@@ -327,15 +327,21 @@ Lo que tiene que cumplir esa aprobación:
   título, la cita, «Qué hace» a un renglón, la revisión sin sus notas, los criterios en tramos); si igual no entra, salen
   al detalle los archivos y la revisión, se acorta «si sale mal», y en un cuadro con opciones se acortan las opciones y
   recién al final sale «Qué hace». Lo que sale entero, la pregunta lo nombra («En el detalle: los archivos, la revisión
-  automática»). Nunca saca lo que se aprueba, la sesión, los criterios, «si sale mal» ni el sello. Lo que no entra va al
+  automática»). Nunca saca lo que se aprueba, la sesión, los criterios ni el sello; «si sale mal» se acorta, y sólo cede
+  entero cuando no entra lo que se aprueba dicho en palabras (a dónde empuja un guardado, sobre qué actúa un pedido). Lo que no entra va al
   **detalle**, que owner-next imprime debajo de la pregunta y nunca va dentro del cuadro: mostralo si lo pedís.
 - **Ninguna firma se da a ciegas.** Una firma sin fuente propia dice en palabras sobre qué actúa, sacado del comando:
   «Mergea el pedido 2461 del repo «…», sin la cola ni la CI», «Borra la rama «vieja» en origin», «Sobre la historia 8.3,
-  el comando «npm run lint»; motivo: «…»». El comando entero queda en el detalle. Si el pedido no nombra nada, el cuadro
-  lo dice («el pedido no nombra otra cosa»), y si no se pudo leer, pide mirarlo en el detalle antes de firmar. El
-  guardado ajeno dice en un renglón a qué servidor, repo y rama empuja (todos los destinos, si son varios), cuántos
-  hooks y ajustes de la máquina corren al guardar, y el commit; si hay que acortarlo, el destino es lo último que se
-  pierde. Lo que guarda, entero y tal cual, va al detalle y a un archivo de la máquina que el detalle nombra.
+  el comando «npm run lint»; motivo: «…»». El comando entero queda en el detalle. Se dice en palabras sólo lo que se lee
+  con seguridad: un subcomando conocido, con cada opción conocida y su valor. Ante cualquier duda (una opción que no se
+  conoce, dos pedidos donde va uno, una variable que cambia el repo, una parte que no es de git ni de la plataforma) el
+  cuadro no adivina: muestra el comando tal cual y lo dice («No lo pude decir en palabras; el comando: …»). Una frase
+  que puede ser falsa es peor que el comando. Si el pedido no nombra nada, el cuadro también lo dice («el pedido no
+  nombra otra cosa»). El guardado ajeno dice en un renglón a qué servidor, repo y rama empuja (todos los destinos, si
+  son varios), cuántos hooks y ajustes de la máquina corren al guardar, y el commit. Es lo último que se acorta: antes
+  cede «si sale mal», que pasa entero al detalle («Si sale mal: en el detalle»). Si igual no entra (dos destinos y una
+  rama de nombre muy largo), el renglón dice que sigue en el detalle. Lo que guarda, entero y tal cual, va al detalle y
+  a un archivo de la máquina que el detalle nombra.
 - **El cambio de controles se aprueba con un click**, como las demás firmas de la máquina, o en tu terminal. La CI sigue
   siendo la segunda llave: un pedido que cambia un control pide la constancia de `control-change`, y sin ella sale en
   rojo. Antes del cuadro, la sesión te muestra la salida de `run-base-controls.sh pending` y el diff de esas rutas; nada

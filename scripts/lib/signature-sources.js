@@ -854,9 +854,9 @@ function resumenDelGuardado(p) {
       commits.push(`un commit en ${carpeta}, rama ${p.rama}, con ${(g.archivos || []).length} archivo(s)${g.todos ? ' (todos los que tienen cambios)' : ''}`);
       continue;
     }
-    // un remoto puede empujar a varias direcciones: se dicen todas
+    // un remoto puede empujar a varias direcciones: se dicen todas, sin «:» (ahí cortaría el cuadro, antes del primer destino)
     const destinos = String(g.url || '').split(/,\s+/).map(destinoDelPush).filter(Boolean);
-    const a = !destinos.length ? `${g.remoto || 'otro repo'} (sin dirección a la vista)` : destinos.length > 1 ? `${destinos.length} destinos: ${destinos.join(' y ')}` : destinos[0];
+    const a = !destinos.length ? `${g.remoto || 'otro repo'} (sin dirección a la vista)` : destinos.join(' y a ');
     empujes.push(`empuja ${(g.commits || []).length} commit(s) a ${a}, rama ${g.rama}`);
   }
   const hooks = (p.hooks || []).length;
@@ -871,14 +871,18 @@ function resumenDelGuardado(p) {
 // ── Sobre qué actúa un pedido sin fuente propia, en palabras ────────────────────────────────────────────────────────
 // Decisión del dueño (T-615, 8/12): el cuadro de una firma sin fuente propia dice en palabras sobre qué actúa, sacado
 // del comando («mergea el pedido 2461», «borra la rama X», «el archivo Y»), y el comando entero queda en el detalle.
-// Nunca se firma a ciegas: si el pedido no nombra nada, o no se pudo leer, el cuadro lo dice.
+// Nunca se firma a ciegas, y nunca con una frase que pueda ser falsa: se dice en palabras sólo lo que se lee con
+// seguridad (un subcomando conocido, con cada opción conocida y su valor). Ante cualquier duda (una opción que no se
+// conoce, dos palabras donde va una, una variable que cambia el destino, una parte que no se lee) el cuadro muestra el
+// comando tal cual, y lo dice.
 
 // una pieza que es un nombre (una historia, un pedido, un archivo) va tal cual; una que es texto de la sesión (el
 // motivo), en castellano llano
 const tal = (rotulo) => (v) => `${rotulo} «${String(v).replace(/\s+/g, ' ').trim()}»`;
+// (el motivo, hasta 120 letras: es lo que escribió la sesión, y no le saca el lugar a lo que nombra el pedido)
 const dicho = (rotulo) => (v) => {
   const oa = require('./owner-approvals.js');
-  return `${rotulo}: «${oa.sinNombresTecnicos(oa.sinRutas(String(v).replace(/\s+/g, ' ').trim()))}»`;
+  return `${rotulo}: «${oa.recortar(oa.sinNombresTecnicos(oa.sinRutas(String(v).replace(/\s+/g, ' ').trim())), 120)}»`;
 };
 const nombreDe = (v) => path.basename(String(v).replace(/[\\/]+$/, '')) || String(v);
 const OPCIONES_EN_PALABRAS = Object.freeze({
@@ -897,8 +901,17 @@ const OPCIONES_EN_PALABRAS = Object.freeze({
   '--max-files': (v) => `hasta ${v} archivos`,
   '--data': tal('los datos'),
   '--file': (v) => `el archivo «${nombreDe(v)}»`,
+  '--url': tal('la dirección'),
+  '--approved-by': tal('lo aprobó'),
 });
-const MOTIVOS_EN_PALABRAS = Object.freeze({ '--reason': dicho('motivo'), '--why': dicho('motivo'), '--changed': dicho('qué cambió') });
+const MOTIVOS_EN_PALABRAS = Object.freeze({ '--reason': dicho('motivo'), '--why': dicho('motivo'), '--changed': dicho('qué cambió'), '--no': dicho('la respuesta de la persona') });
+// las opciones sin valor que el arnés conoce: dicen cómo se hace, no sobre qué (lo que cambia la firma ya está en lo que
+// se aprueba). Una opción que no está acá ni en las tablas de arriba no se sabe leer: el cuadro muestra el comando
+const OPCIONES_SIN_VALOR = new Set(['--lost', '--partition', '--approved', '--extra-round', '--force-manual', '--trust-ran', '--no-mutation', '--terminal']);
+// los subcomandos que hacen cosas distintas bajo una misma firma: el renglón empieza por lo que hace cada uno
+const LO_QUE_HACE_EL_SUBCOMANDO = Object.freeze({ prepare: 'Prepara la prueba con navegador', defer: 'Deja sin preparar la prueba con navegador' });
+// los guiones del arnés que se leen como un pedido cuando el comando los corre a mano
+const GUIONES_DEL_ARNES = new Set(['marker.js', 'pipeline.js', 'e2e-setup.js', 'delegated-signing.js']);
 // lo que nombra cada palabra suelta de un subcomando, en orden
 const SUELTAS_EN_PALABRAS = Object.freeze({
   'set-check': ['el control', 'pasa a'],
@@ -909,69 +922,153 @@ const SUELTAS_EN_PALABRAS = Object.freeze({
   'expect-red': ['el control'],
 });
 
-/** Las piezas de un pedido a un guion del arnés (`[guion, subcomando, …]`): los nombres primero, los motivos después. */
-function piezasDelGuion(palabras) {
+/**
+ * El renglón de un pedido a un guion del arnés (`[guion, subcomando, …]`): lo que nombra el subcomando, sus opciones y,
+ * al final, los motivos. Null si algo no se lee con seguridad: una opción que no se conoce, una que pide valor y no lo
+ * trae, o una palabra suelta que el subcomando no espera.
+ */
+function renglonDelGuion(palabras) {
   let k = 2;
   let sub = String(palabras[1] || '');
   // `adhoc set …`: el subcomando es el segundo
   if (sub === 'adhoc' && palabras[2] && !String(palabras[2]).startsWith('-')) { sub = String(palabras[2]); k = 3; }
+  if (sub.startsWith('-')) return null;
   const nombres = []; const motivos = []; const sueltas = [];
   for (; k < palabras.length; k++) {
     const w = String(palabras[k]);
+    if (!w.startsWith('-')) { sueltas.push(w); continue; }
     const igual = /^(--[A-Za-z][\w-]*)=([\s\S]*)$/.exec(w);
     const opcion = igual ? igual[1] : w;
-    const valor = () => (igual ? igual[2] : k + 1 < palabras.length ? String(palabras[++k]) : null);
+    if (OPCIONES_SIN_VALOR.has(opcion) && !igual) continue;
+    const tabla = OPCIONES_EN_PALABRAS[opcion] ? OPCIONES_EN_PALABRAS : MOTIVOS_EN_PALABRAS[opcion] ? MOTIVOS_EN_PALABRAS : null;
+    if (!tabla && opcion !== '--for-session') return null;
+    const v = igual ? igual[2] : k + 1 < palabras.length ? String(palabras[++k]) : null;
+    // sin valor, o con otra opción donde iba el valor: no se adivina
+    if (v == null || v === '' || v.startsWith('--')) return null;
     // la sesión ya está en el cuadro
-    if (opcion === '--for-session') { valor(); continue; }
-    if (OPCIONES_EN_PALABRAS[opcion]) { const v = valor(); if (v != null) nombres.push([opcion, OPCIONES_EN_PALABRAS[opcion](v)]); continue; }
-    if (MOTIVOS_EN_PALABRAS[opcion]) { const v = valor(); if (v != null) motivos.push([opcion, MOTIVOS_EN_PALABRAS[opcion](v)]); continue; }
-    // una opción que no nombra nada dice cómo, no sobre qué; lo que venga después sin guion se dice como palabra suelta
-    if (w.startsWith('-')) continue;
-    sueltas.push(w);
+    if (!tabla) continue;
+    (tabla === OPCIONES_EN_PALABRAS ? nombres : motivos).push([opcion, tabla[opcion](v)]);
   }
-  // las palabras sueltas van primero: son sobre lo que actúa el subcomando
+  // las palabras sueltas van primero: son sobre lo que actúa el subcomando. Una de más no se sabe qué es
   const de = SUELTAS_EN_PALABRAS[sub] || [];
-  const primero = sueltas.map((v, i) => (de[i] ? `${de[i]} «${de[i] === 'el archivo' ? nombreDe(v) : v}»` : `«${v}»`));
+  if (sueltas.length > de.length) return null;
+  const primero = sueltas.map((v, i) => `${de[i]} «${de[i] === 'el archivo' ? nombreDe(v) : v}»`);
   // las opciones, en el orden de su tabla y no en el que se escribieron: el mismo pedido escrito en otro orden da la
   // misma pregunta (el click vale para los dos)
   const enOrden = (pares, tabla) => { const orden = Object.keys(tabla); return [...pares].sort((a, b) => orden.indexOf(a[0]) - orden.indexOf(b[0])).map((x) => x[1]); };
-  return { nombres: [...primero, ...enOrden(nombres, OPCIONES_EN_PALABRAS)], motivos: enOrden(motivos, MOTIVOS_EN_PALABRAS) };
+  const todos = [...primero, ...enOrden(nombres, OPCIONES_EN_PALABRAS)];
+  const hace = LO_QUE_HACE_EL_SUBCOMANDO[sub];
+  const cabeza = hace ? `${hace}${todos.length ? `, sobre ${todos.join(', ')}` : ''}` : todos.length ? `Sobre ${todos.join(', ')}` : 'Sobre la ejecución de la sesión';
+  const dichos = enOrden(motivos, MOTIVOS_EN_PALABRAS);
+  if (!hace && !todos.length && !dichos.length) return 'Sobre la ejecución de la sesión: el pedido no nombra otra cosa';
+  return [cabeza, ...dichos].join('; ');
 }
 
-/** Lo que hace un `git` del comando, en palabras. */
-function delGitEnPalabras(sub, resto) {
-  const sueltas = []; let mensaje = null; let borra = false; let fuerza = false;
+/**
+ * Las opciones y las palabras sueltas de un comando, leídas contra lo que se conoce de él: `sinValor` y `conValor` son
+ * sus opciones (las de una letra pegadas, `-am`, valen si todas se conocen y sólo la última pide valor). Null si aparece
+ * una opción que no está en ninguna de las dos, o una que pide valor y no lo trae.
+ */
+function leerOpciones(resto, { sinValor, conValor }) {
+  const opciones = new Map(); const sueltas = [];
+  const anotar = (n, v) => opciones.set(n, [...(opciones.get(n) || []), v]);
   for (let k = 0; k < resto.length; k++) {
     const w = String(resto[k]);
-    if (w === '-m' || w === '--message') { mensaje = String(resto[++k] || ''); continue; }
-    if (w === '--delete' || w === '-d' || w === '-D') { borra = true; continue; }
-    if (/^(-f|--force|--force-with-lease(=.*)?)$/.test(w)) { fuerza = true; continue; }
-    if (w === '--') break;
-    if (!w.startsWith('-')) sueltas.push(w);
+    if (w === '--') { sueltas.push(...resto.slice(k + 1).map(String)); break; }
+    if (!w.startsWith('-') || w === '-') { sueltas.push(w); continue; }
+    const igual = /^(--[A-Za-z][\w-]*)=([\s\S]*)$/.exec(w);
+    const pegadas = !igual && /^-[A-Za-z]{2,}$/.test(w) && !sinValor.has(w) && !conValor.has(w) ? w.slice(1).split('').map((c) => `-${c}`) : null;
+    const lista = pegadas || [igual ? igual[1] : w];
+    for (let j = 0; j < lista.length; j++) {
+      const n = lista[j];
+      if (conValor.has(n)) {
+        if (j < lista.length - 1) return null;
+        const v = igual ? igual[2] : k + 1 < resto.length ? String(resto[++k]) : null;
+        if (v == null) return null;
+        anotar(n, v);
+      } else if (sinValor.has(n) && !igual) anotar(n, true);
+      else return null;
+    }
+  }
+  return { opciones, sueltas, tiene: (...ns) => ns.some((n) => opciones.has(n)) };
+}
+
+const GIT_COMMIT = { sinValor: new Set(['-a', '--all', '--amend', '--no-edit', '--allow-empty', '--allow-empty-message', '-n', '--no-verify', '-q', '--quiet', '-v', '--verbose']), conValor: new Set(['-m', '--message', '-F', '--file']) };
+const GIT_PUSH = { sinValor: new Set(['-f', '--force', '--force-with-lease', '-u', '--set-upstream', '-d', '--delete', '--tags', '--all', '--mirror', '--no-verify', '-n', '--dry-run', '-q', '--quiet', '-v', '--verbose', '--atomic', '--follow-tags', '--prune']), conValor: new Set() };
+const GIT_BRANCH = { sinValor: new Set(['-d', '-D', '--delete', '-f', '--force']), conValor: new Set() };
+const GIT_MERGE = { sinValor: new Set(['--no-ff', '--ff', '--ff-only', '--no-edit', '--squash', '--no-verify', '--no-commit']), conValor: new Set(['-m']) };
+
+/**
+ * Lo que hace un `git` del comando, en palabras: un commit, un push, el borrado de una rama o un merge, con todo lo que
+ * cambia lo que hacen (reescribir el commit anterior, forzar, saltear los controles, la carpeta de `-C`). `globales`: lo
+ * que va entre `git` y el subcomando. Null si es otro subcomando o trae algo que no se conoce.
+ */
+function delGitEnPalabras(globales, sub, resto) {
+  // de las opciones de git, sólo `-C <carpeta>`: las demás cambian el repo o la configuración sin decirlo
+  let carpeta = '';
+  if (globales.length) {
+    if (globales.length !== 2 || globales[0] !== '-C') return null;
+    carpeta = `, en la carpeta «${globales[1]}»`;
   }
   const corto = (t) => { const x = String(t).replace(/\s+/g, ' ').trim(); return x.length > 60 ? `${x.slice(0, 60)} (sigue en el detalle)` : x; };
-  if (sub === 'commit') return mensaje ? `un commit, con el mensaje «${corto(mensaje)}»` : 'un commit';
-  if (sub === 'push') {
-    const [remoto, ...ramas] = sueltas;
-    const cuales = ramas.map((r) => r.replace(/^:/, '')).join(', ');
-    if (borra || ramas.some((r) => r.startsWith(':'))) return `borra la rama «${cuales || '(sin nombrar)'}» en ${remoto || 'el remoto de la rama'}`;
-    return `${fuerza ? 'empuja forzando' : 'empuja'} a ${remoto || 'el remoto de la rama'}${cuales ? `, rama «${cuales}»` : ''}`;
+  // `--force-with-lease=<…>` es la misma opción con un dato: fuerza igual
+  const limpio = resto.map((w) => (/^--force-with-lease=/.test(String(w)) ? '--force-with-lease' : String(w)));
+  if (sub === 'commit') {
+    const o = leerOpciones(limpio, GIT_COMMIT);
+    if (!o) return null;
+    const mensajes = [...(o.opciones.get('-m') || []), ...(o.opciones.get('--message') || [])];
+    return `un commit${o.tiene('--amend') ? ' que reescribe el commit anterior' : ''}${carpeta}${o.tiene('-a', '--all') ? ', con todos los archivos que tienen cambios' : ''}`
+      + `${o.sueltas.length ? `, de ${o.sueltas.length} archivo(s) nombrados` : ''}${o.tiene('-n', '--no-verify') ? ', sin correr los controles del commit' : ''}`
+      + `${mensajes.length ? `, con el mensaje «${corto(mensajes.join(' / '))}»` : o.tiene('-F', '--file') ? ', con el mensaje de un archivo' : ''}`;
   }
-  if (sub === 'branch' && borra) return `borra la rama «${sueltas.join(', ') || '(sin nombrar)'}» de esta máquina`;
-  if (sub === 'merge') return `mergea «${sueltas.join(', ') || '(sin nombrar)'}» en la rama de la copia`;
-  return `corre «git ${sub}»${sueltas.length ? ` sobre «${sueltas.join(' ')}»` : ''}`;
+  if (sub === 'push') {
+    const o = leerOpciones(limpio, GIT_PUSH);
+    if (!o) return null;
+    const [remoto, ...ramas] = o.sueltas;
+    // una dirección escrita en el comando se dice como en el guardado ajeno (sin el usuario ni una clave)
+    const a = !remoto ? 'el remoto de la rama' : /[:/\\]/.test(remoto) ? destinoDelPush(remoto) : remoto;
+    const fuerza = o.tiene('-f', '--force', '--force-with-lease') || ramas.some((r) => r.startsWith('+'));
+    const borra = o.tiene('-d', '--delete') || ramas.some((r) => r.startsWith(':'));
+    const cuales = ramas.map((r) => { const [de, hacia] = r.replace(/^[+:]/, '').split(':'); return hacia ? `«${de}» a la rama «${hacia}»` : `«${de}»`; }).join(', ');
+    const cola = `${carpeta}${o.tiene('--tags', '--follow-tags') ? ', con las etiquetas' : ''}${o.tiene('--no-verify') ? ', sin correr los controles del empuje' : ''}${o.tiene('-n', '--dry-run') ? ' (en seco: no empuja nada)' : ''}`;
+    if (borra) return `borra la rama ${cuales || '(sin nombrar)'} en ${a}${cola}`;
+    if (o.tiene('--mirror')) return `${fuerza ? 'empuja forzando' : 'empuja'} todas las ramas y las etiquetas (espejo) a ${a}${cola}`;
+    if (o.tiene('--all')) return `${fuerza ? 'empuja forzando' : 'empuja'} todas las ramas a ${a}${cola}`;
+    return `${fuerza ? 'empuja forzando' : 'empuja'} a ${a}${cuales ? `, rama ${cuales}` : ''}${cola}`;
+  }
+  if (sub === 'branch') {
+    const o = leerOpciones(limpio, GIT_BRANCH);
+    if (!o || !o.tiene('-d', '-D', '--delete') || !o.sueltas.length) return null;
+    return `borra de esta máquina la rama ${o.sueltas.map((r) => `«${r}»`).join(', ')}${carpeta}`;
+  }
+  if (sub === 'merge') {
+    const o = leerOpciones(limpio, GIT_MERGE);
+    if (!o || !o.sueltas.length) return null;
+    return `mergea ${o.sueltas.map((r) => `«${r}»`).join(', ')} en la rama de la copia${carpeta}`;
+  }
+  return null;
 }
 
 /**
  * Lo que hace un pedido al programa de una plataforma, en palabras: lo dice el lector de comandos de su conector
- * (`enPalabras`), que es quien conoce ese programa. Null si ningún conector lo lee o no tiene nada que decir.
+ * (`enPalabras`), que es quien conoce ese programa. `variables`: los nombres de las que el comando pone delante (el
+ * lector sabe cuáles le cambian el destino). Null si ningún conector lo lee o el lector no lo lee con seguridad.
  */
-function delProgramaDeLaPlataforma(ps) {
+function delProgramaDeLaPlataforma(ps, variables) {
   try {
     const lector = require('./command-readers.js').buscarLector(nombreDe(ps[0]));
-    const dicho = lector && typeof lector.enPalabras === 'function' ? lector.enPalabras(ps) : null;
+    const dicho = lector && typeof lector.enPalabras === 'function' ? lector.enPalabras(ps, { variables }) : null;
     return dicho ? String(dicho) : null;
   } catch (_) { return null; }
+}
+
+/** El renglón de un guion del arnés que el comando corre a mano, con o sin intérprete (`node marker.js …`). Null si no lo es. */
+function delGuionCorridoAMano(ps) {
+  // un intérprete con opciones propias (`node --env-file=…`) puede cambiar lo que hace el guion: no se lee
+  const conInterprete = /^(?:node|bash|sh)$/.test(nombreDe(ps[0]));
+  const pedido = conInterprete ? ps.slice(1) : ps;
+  if (!pedido.length || pedido[0].startsWith('-') || !GUIONES_DEL_ARNES.has(nombreDe(pedido[0]))) return null;
+  return renglonDelGuion(pedido);
 }
 
 /**
@@ -980,32 +1077,49 @@ function delProgramaDeLaPlataforma(ps) {
  * de guardar; el programa de una plataforma lo dice el lector de su conector. Nunca vacío.
  */
 function sobreQueActua(palabras, comando) {
-  if (palabras && palabras.length > 1) {
-    const { nombres, motivos } = piezasDelGuion(palabras);
-    if (!nombres.length && !motivos.length) return 'Sobre la ejecución de la sesión: el pedido no nombra otra cosa';
-    return [...(nombres.length ? [`Sobre ${nombres.join(', ')}`] : ['Sobre la ejecución de la sesión']), ...motivos].join('; ');
-  }
+  const dicho = palabras && palabras.length > 1 ? renglonDelGuion(palabras.map(String)) : palabras ? null : delComandoEnPalabras(comando);
+  if (dicho) return dicho;
+  // lo que no se lee con seguridad se muestra tal cual: el comando en un renglón, sin el usuario ni la clave de una dirección
+  const crudo = String(comando == null ? '' : comando).replace(/\s+/g, ' ').trim().replace(/(:\/\/)[^@/\s]+@/g, '$1');
+  if (!crudo) return 'No pude leer sobre qué actúa este pedido: miralo entero en el detalle antes de firmar';
+  return `No lo pude decir en palabras; el comando: ${crudo}`;
+}
+
+/**
+ * Un comando que no es un pedido a un guion de firma (un escape, un merge), en palabras: cada parte se lee con el lector
+ * del freno de guardar. Null si alguna parte no se lee con seguridad: el comando entero se muestra tal cual, porque
+ * decir una parte y callar otra sería firmar a medias.
+ */
+function delComandoEnPalabras(comando) {
+  const texto = String(comando == null ? '' : comando);
   let partes = [];
-  try { partes = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-brake.js')).gitsDelShell(String(comando == null ? '' : comando)); } catch (_) { partes = []; }
+  try { partes = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-brake.js')).gitsDelShell(texto); } catch (_) { return null; }
+  if (!Array.isArray(partes) || !partes.length) return null;
+  // las variables que el comando pone delante de un programa pueden cambiar sobre qué actúa (otro repo, otro servidor)
+  const variables = [...texto.matchAll(/(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=/g)].map((m) => m[1]);
   const frases = [];
-  for (const g of partes || []) {
+  for (const g of partes) {
+    if (!g || g.cdOpaco || !Array.isArray(g.ps)) return null;
+    const ps = g.ps.map(String);
     let f = null;
-    if (g && g.sub) f = delGitEnPalabras(String(g.sub), g.resto || []);
-    else if (g && g.otro && Array.isArray(g.ps)) f = delProgramaDeLaPlataforma(g.ps.map(String));
-    if (!f && g && g.otro && Array.isArray(g.ps)) {
-      // con un intérprete delante, el programa es el guion que corre: se lee como un pedido a ese guion
-      const ps = g.ps.map(String);
-      const guion = /^(?:node|bash|sh|zsh|python3?|pwsh)$/.test(nombreDe(ps[0])) ? ps.findIndex((w, i) => i > 0 && !w.startsWith('-')) : 0;
-      const pedido = guion > 0 ? ps.slice(guion) : ps;
-      const sub = pedido[1] && !pedido[1].startsWith('-') ? ` ${pedido[1]}` : '';
-      const { nombres, motivos } = piezasDelGuion(sub ? pedido : [pedido[0], '', ...pedido.slice(1)]);
-      f = [`corre «${nombreDe(pedido[0])}${sub}»${nombres.length ? `, sobre ${nombres.join(', ')}` : ''}`, ...motivos].join('; ');
+    let peso = 3;
+    if (g.sub) {
+      // una variable de git (la carpeta del repo, la de trabajo) cambia el repo sin que el comando lo diga
+      f = variables.some((v) => /^GIT_/.test(v)) ? null : delGitEnPalabras(ps.slice(1, Number(g.i) || 1), String(g.sub), (g.resto || []).map(String));
+      peso = f && /^(?:borra|empuja forzando)/.test(f) ? 1 : g.sub === 'commit' ? 3 : 2;
+    } else if (g.otro) {
+      f = delProgramaDeLaPlataforma(ps, variables);
+      if (f) peso = 0; else f = delGuionCorridoAMano(ps);
     }
-    if (f && !frases.includes(f)) frases.push(f);
+    if (!f) return null;
+    frases.push({ f: f.charAt(0).toLowerCase() + f.slice(1), peso });
   }
-  if (!frases.length) return 'No pude leer en palabras sobre qué actúa este pedido: miralo entero en el detalle antes de firmar';
-  const todo = frases.join('; ');
-  return `${todo.charAt(0).toUpperCase()}${todo.slice(1)}`;
+  // lo que más pesa va primero (lo que hace la plataforma, lo que borra o fuerza, lo que empuja, el resto): si el cuadro
+  // tiene que acortar el renglón, el commit es lo que queda afuera. Con varias partes, dice cuántas son
+  const enOrden = frases.map((x, i) => ({ ...x, i })).sort((a, b) => a.peso - b.peso || a.i - b.i).map((x) => x.f);
+  const todo = enOrden.join('; ');
+  const primera = `${todo.charAt(0).toUpperCase()}${todo.slice(1)}`;
+  return enOrden.length > 1 ? `${enOrden.length} comandos: ${primera.charAt(0).toLowerCase()}${primera.slice(1)}` : primera;
 }
 
 /**
