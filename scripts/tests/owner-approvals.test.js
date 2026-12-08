@@ -1286,11 +1286,40 @@ test('Gancho_EnWindows_SoloPasaElQueLanzaElGuionDelGancho', () => {
   rechazo([bashDelGancho(GIT_USR, `C:/tmp/x.exe -q ${VM_GANCHO}`)]);
   // un Node en el medio que corre otro guion (el del agente, que lanza el gancho real con un evento inventado)
   rechazo([bashDelGancho(GIT_USR, 'node C:/tmp/lanzador.js'), [VM_NODE, `${VM_NODE} C:/tmp/lanzador.js`]]);
-  // el Node que relanza el mismo guion sí pasa (el piso de Node), y el comando sin comillas también
-  assert.ok(enLaVm(deLaVm([bashDelGancho(GIT_USR), [VM_NODE, `${VM_NODE} ${VM_GANCHO}`]])).ok, 'el piso de Node');
+  // el Node que relanza el mismo guion sí pasa, y el comando sin comillas también
+  assert.ok(enLaVm(deLaVm([bashDelGancho(GIT_USR), [VM_NODE, `${VM_NODE} ${VM_GANCHO}`]])).ok, 'el Node que relanza');
   assert.ok(enLaVm(deLaVm([bashDelGancho(GIT_USR, `node ${VM_GANCHO}`)])).ok, 'sin comillas');
   // cada motivo trae los procesos que vio, sin rutas ni argumentos
   assert.strictEqual(rechazo([bashDelGancho(GIT_USR, 'node C:/x/otro.js')]).cadena, 'node.exe → bash.exe → claude.exe → Code.exe');
+});
+
+// 🔴 Falla con: sin el Node del arnés (una casa con espacios o tildes), el instalador escribe el gancho con el piso de
+//    Node delante, `node "<árbol>/scripts/lib/node-floor.js" [--gate] "<guion>"`, y exigir `<node> "<guion>"` lo
+//    rechazaba siempre. Y una ruta con tildes o ñ no es un carácter de shell.
+test('Gancho_EnWindows_ConElPisoDeNodeYRutasConTildes_SeReconoce', () => {
+  const ARBOL = 'C:/Users/José Muñoz/.tycon/harness';
+  const GUION = `${ARBOL}/scripts/hooks/owner-approval-record.js`;
+  const PISO = `${ARBOL}/scripts/lib/node-floor.js`;
+  const NODO = 'C:\\Program Files\\nodejs\\node.exe';
+  const cadenaCon = (comando, ganchoLinea, extra = []) => {
+    const arbol = deLaVm([bashDelGancho(GIT_USR, comando), ...extra]);
+    arbol[0] = { ...arbol[0], ejecutable: NODO, comando: ganchoLinea };
+    return enLaVm(arbol);
+  };
+  // como lo escribe apply-hooks.js, con y sin --gate; el Node nuevo corre el gancho en el mismo proceso
+  const conPiso = `node "${PISO}" "${GUION}"`;
+  const hecho = cadenaCon(conPiso, `"${NODO}" "${PISO}" "${GUION}"`);
+  assert.ok(hecho.ok, hecho.motivo);
+  assert.ok(cadenaCon(`node "${PISO}" --gate "${GUION}"`, `"${NODO}" "${PISO}" --gate "${GUION}"`).ok, '--gate');
+  // un Node viejo: el piso relanza el gancho con el Node del arnés, y el viejo queda en el medio
+  const viejo = [NODO, `"${NODO}" "${PISO}" "${GUION}"`];
+  assert.ok(cadenaCon(conPiso, `"${VM_NODE}" "${PISO}" "${GUION}"`, [viejo]).ok, 'el piso relanza');
+  // sin el piso: una ruta con tildes y espacios, entre comillas
+  assert.ok(cadenaCon(`node "${GUION}"`, `"${NODO}" "${GUION}"`).ok, 'tildes y espacios');
+  // un piso de otro árbol (uno propio del agente), otro argumento o una bandera de Node no pasan
+  assert.ok(!cadenaCon(`node "C:/tmp/scripts/lib/node-floor.js" "${GUION}"`, `"${NODO}" "C:/tmp/scripts/lib/node-floor.js" "${GUION}"`).ok, 'piso de otro árbol');
+  assert.ok(!cadenaCon(`node "${PISO}" "${GUION}" x`, `"${NODO}" "${PISO}" "${GUION}" x`).ok, 'otro argumento');
+  assert.ok(!cadenaCon(`node -r C:/tmp/pre.js "${GUION}"`, `"${NODO}" -r C:/tmp/pre.js "${GUION}"`).ok, 'una bandera de Node');
 });
 
 // 🔴 Falla con: un click que el gancho no anota porque no reconoce quién lo lanzó se perdía callado: la persona creía

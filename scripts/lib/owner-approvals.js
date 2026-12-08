@@ -674,23 +674,40 @@ function rutaComparable(r) {
   return /^[a-z]:\//.test(t) ? t : null;
 }
 
-/** La ruta del guion que corre un Node (`node.exe <guion>`, sin banderas antes), comparable; null si no se lee. */
-function guionDe(p) {
-  const palabras = p && ow().palabrasDeWindows(p.comando);
-  const g = palabras && palabras.length === 2 && palabras[1];
-  return g && /\.(m?js|cjs)$/i.test(g) ? rutaComparable(g) : null;
+/**
+ * El guion que corre la línea de un Node, ya partida en palabras (`[node, …]`), como ruta comparable; null si no tiene
+ * una de las dos formas que escribe el instalador: `node "<guion>"`, o, sin el Node del arnés, con el piso de Node
+ * delante, `node "<árbol>/scripts/lib/node-floor.js" [--gate] "<guion>"` (el piso, del mismo árbol que el guion). Nada
+ * más: ni banderas de Node ni argumentos.
+ */
+function guionDeLaLinea(palabras) {
+  if (!palabras || palabras.length < 2 || !/^node(\.exe)?$/i.test(String(palabras[0]).split(/[\\/]/).pop())) return null;
+  let resto = palabras.slice(1);
+  let piso = null;
+  if (resto.length >= 2 && String(resto[0]).split(/[\\/]/).pop().toLowerCase() === 'node-floor.js') {
+    piso = rutaComparable(resto[0]);
+    resto = resto.slice(resto[1] === '--gate' ? 2 : 1);
+  }
+  if (resto.length !== 1 || !/\.(m?js|cjs)$/i.test(resto[0])) return null;
+  const guion = rutaComparable(resto[0]);
+  if (!guion) return null;
+  if (piso !== null && piso !== guion.replace(/\/scripts\/hooks\/[^/]+$/, '/scripts/lib/node-floor.js')) return null;
+  return guion;
 }
 
-// el comando de un gancho, como lo escribe el instalador: el Node y el guion, cada uno con comillas o sin ellas, y nada
-// más (ni variables, ni otro comando, ni caracteres que un shell interprete)
-const COMANDO_DEL_GANCHO = /^\s*(?:"([^"]+)"|([^\s"]+))\s+(?:"([^"]+)"|([^\s"]+))\s*$/;
-const SIN_ESPECIALES = /^[\w\s"./:\\@+~()-]+$/;
+/** El guion que corre un proceso de Node (`guionDeLaLinea` sobre su línea); null si no se lee. */
+const guionDe = (p) => (p ? guionDeLaLinea(ow().palabrasDeWindows(p.comando)) : null);
+
+// las palabras del comando de un gancho dentro del texto de un shell: cada una entre comillas o sin espacios ni comillas
+const PALABRA_DEL_COMANDO = /"[^"]*"|[^\s"]+/g;
+// ningún carácter que un shell interprete: letras (también con tilde, ñ), números, espacios y los de una ruta
+const SIN_ESPECIALES = /^[\p{L}\p{N}_\s"./:\\@+~()-]+$/u;
 
 /**
  * ¿`p` corre exactamente el comando del gancho? Es un Bash (`bash.exe`, de la carpeta que sea) con `-c`, o un `cmd` con
- * `/d /s /c`, y su único texto es `<node> "<guion>"`: el programa un `node`, el guion la misma ruta que corre el gancho
- * (`guion`), y ningún carácter que un shell interprete. Ni otro programa (una PowerShell no dice qué corre), ni otra
- * forma (una variable delante, otro argumento) pasan.
+ * `/d /s /c`, y su único texto es el comando que escribe el instalador (`guionDeLaLinea`) para el mismo guion que corre el
+ * gancho (`guion`), sin ningún carácter que un shell interprete. Ni otro programa (una PowerShell no dice qué corre), ni
+ * otra forma (una variable delante, otro argumento) pasan.
  */
 function lanzaElGuion(p, guion) {
   if (!guion || !p || ow().esConsolaVivaDeWindows(p)) return false;
@@ -700,11 +717,9 @@ function lanzaElGuion(p, guion) {
   const programa = programaDe(p);
   if (!((programa === 'bash.exe' && banderas === '-c') || (programa === 'cmd.exe' && banderas === '/d /s /c'))) return false;
   const texto = palabras[palabras.length - 1];
-  if (!SIN_ESPECIALES.test(texto)) return false;
-  const c = COMANDO_DEL_GANCHO.exec(texto);
-  if (!c) return false;
-  const node = String(c[1] || c[2]).split(/[\\/]/).pop().toLowerCase();
-  return (node === 'node' || node === 'node.exe') && rutaComparable(c[3] || c[4]) === guion;
+  if (!SIN_ESPECIALES.test(texto) || texto.replace(PALABRA_DEL_COMANDO, '').trim() !== '') return false;
+  const delTexto = (texto.match(PALABRA_DEL_COMANDO) || []).map((w) => w.replace(/^"([^"]*)"$/, '$1'));
+  return guionDeLaLinea(delTexto) === guion;
 }
 
 // --- el registro ----------------------------------------------------------------------------------------------------
