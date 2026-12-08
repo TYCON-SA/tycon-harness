@@ -164,10 +164,11 @@ function coordinadoraViva(casa, s = sesiones(casa), donde = {}) {
 
 // la clave de un pedido: la firma, el destino y el comando, sin la ruta del guion ni `--for-session`, en la forma canónica
 // del cuadro (owner-window.js `formaCanonica`): el mismo pedido escrito de otra forma es la misma fila, y firmarlo la
-// cierra. Sin forma canónica, las palabras como se escribieron. `donde` ({ cwd, casa }) resuelve la historia relativa.
+// cierra. Sin forma canónica, las palabras como se escribieron. `donde` ({ cwd, casa, plataforma }) resuelve la historia
+// relativa y la carpeta de un cambio de controles (`conRaizNormalizada`).
 function claveDe(firma, destino, palabras, donde = {}) {
   const i = palabras.indexOf('--for-session');
-  const sin = palabras.filter((_, k) => i < 0 || (k !== i && k !== i + 1));
+  const sin = conRaizNormalizada(palabras.filter((_, k) => i < 0 || (k !== i && k !== i + 1)), donde);
   let canon = null;
   try {
     const ow = require('./owner-window.js');
@@ -227,18 +228,40 @@ function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
   const i = p.indexOf('--root');
   const raiz = i > 0 ? p[i + 1] : null;
   if (!raiz) return null;
+  const r = raizNormalizada(raiz, f.cwd, plataforma);
+  return r === null ? null : `controles|${f.destino}|${r}`;
+}
+
+// La carpeta de un cambio de controles (`--root`) como una sola escritura: absoluta desde la carpeta en que corre el
+// comando, con los enlaces resueltos y, en Windows, sin distinguir barras, mayúsculas ni la forma de Git Bash. Es lo que
+// lee el guion (`path.resolve` de --root en su carpeta). null si es relativa y no se sabe desde dónde: resolverla contra
+// la carpeta de quien lee juntaría pedidos de carpetas distintas
+function raizNormalizada(raiz, cwd, plataforma = process.platform) {
   const win = plataforma === 'win32';
-  const resolver = win ? path.win32.resolve : path.resolve;
   // Git Bash escribe C:\x como /c/x, y la raíz del disco como /c
   const deGitBash = (x) => String(x).replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:').replace(/^([a-zA-Z]:)$/, '$1/');
   const absoluta = win ? path.win32.isAbsolute(deGitBash(raiz)) : path.isAbsolute(raiz);
-  // una carpeta relativa sin la carpeta del pedido no se sabe cuál es: resolverla contra la de quien lee las juntaría
-  if (!absoluta && !f.cwd) return null;
-  let r = resolver(f.cwd || '', win ? deGitBash(raiz) : raiz);
+  if (!absoluta && !cwd) return null;
+  let r = win ? path.win32.resolve(deGitBash(cwd || ''), deGitBash(raiz)) : path.resolve(cwd || '', raiz);
   if (!win) { try { r = fs.realpathSync(r); } catch (_) { /* la carpeta ya no está: su ruta tal cual */ } }
   // en Windows la misma carpeta se escribe con otras mayúsculas o barras
   if (win) r = r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  return `controles|${f.destino}|${r}`;
+  return r;
+}
+
+// Las palabras de un pedido con la carpeta de un cambio de controles (`approve --root`) en su escritura única: la fila la
+// anota el freno con el comando que pidió la sesión (en Windows, el de `pending`: `C:\x`), y la firma por la terminal o la
+// ventana la cierra con el que se firmó (el .cmd: `C:/x`). Con la carpeta como se escribió, la misma carpeta daba dos
+// claves y la firma no sacaba el pedido de la lista del dueño (T-389, prueba T). Sólo cambia la escritura: otra carpeta
+// sigue siendo otro pedido. Una carpeta que no se puede resolver queda como se escribió
+function conRaizNormalizada(w, { cwd, plataforma } = {}) {
+  const guion = String(w[0] || '').replace(/\\/g, '/').split('/').pop();
+  if (![GUION_DE_CONSTANCIAS, ENTRADA_DE_CONSTANCIAS].includes(guion) || w[1] !== 'approve') return w;
+  return w.map((x, k) => {
+    if (k < 1 || w[k - 1] !== '--root' || x === undefined || String(x).startsWith('-')) return x;
+    const r = raizNormalizada(String(x), cwd, plataforma);
+    return r === null ? x : r;
+  });
 }
 
 // ¿la ejecución de la sesión ya anotó la aprobación del plan después del pedido? Con eso la sesión sigue programando, y el
