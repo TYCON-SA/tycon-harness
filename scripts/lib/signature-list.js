@@ -639,7 +639,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
   const plazo = firmas.some((f) => f.delegable) ? DR.plazoMs({ casa, arnes, env }) : 0;
   const viva = plazo ? coordinadoraViva(casa, s) : null;
 
-  let plazoLargoUsado = false;
+  let plazoLargoAgotado = false;
   for (const f of enOrden.slice(desde)) {
     const tipo = tipoDe(f);
     if (tipo === 'permiso') {
@@ -664,12 +664,12 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
         : `Se desvió a la coordinadora, pero la coordinadora no la firmó en ${Math.round(plazo / 60000)} minutos: pasa a la persona.`;
     }
     // a la coordinadora que pasa una firma nadie la corta encima: la lista de una firma por rango espera su plazo largo,
-    // el mismo que tuvo el freno al armar el cuadro (a la oficina, que tiene su tope, no). Una vez por pasada: con varios
-    // renglones por rango que no se arman, el plazo largo en cada uno pasaría el tope de la consola de quien la corre
-    const armar = () => aprobacionDe(f, { casa, coord, ahora, arbol, validar });
-    const conPlazoLargo = !plazoLargoUsado && String(f.comando || '').includes('--range');
-    if (conPlazoLargo) plazoLargoUsado = true;
-    const ap = conPlazoLargo ? require('./signature-sources.js').sinRelojEncima(armar) : armar();
+    // el mismo que tuvo el freno al armar el cuadro (a la oficina, que tiene su tope, no). Hasta que una lista lo agote:
+    // con varios renglones por rango que no se arman, el plazo largo en cada uno pasaría el tope de la consola de quien
+    // la corre. El renglón que se armó, o que no llegó a pedir una lista, no se lo saca al que sigue
+    const fuentes = require('./signature-sources.js');
+    const ap = plazoLargoAgotado ? aprobacionDe(f, { casa, coord, ahora, arbol, validar }) : fuentes.sinRelojEncima(() => aprobacionDe(f, { casa, coord, ahora, arbol, validar }));
+    if (ap.saltado && String(ap.saltado).includes(fuentes.LISTA_SIN_TERMINAR)) plazoLargoAgotado = true;
     if (ap.saltado) { saltados.push({ id: f.id, motivo: ap.saltado, cwd: f.cwd ? una(f.cwd) : null }); continue; }
     const { can, cuadro, dado } = ap;
     if (ap.error) problemas.push(`no pude mirar si ya estaba aprobado (${ap.error})`);

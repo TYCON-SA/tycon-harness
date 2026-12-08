@@ -42,7 +42,8 @@ childProcess.spawnSync = (program, args, options) => {
   // lo que tarda de verdad: adelanta el reloj de la prueba, si el caso lo puso
   if (slowScript.whileItRuns) slowScript.whileItRuns();
   // el guion que se niega enseguida, con su motivo en el último renglón
-  if (slowScript.refuses) return { status: 1, signal: null, stdout: '', stderr: `${slowScript.refuses}\n` };
+  const refuses = typeof slowScript.refuses === 'function' ? slowScript.refuses(slowScript.calls.length) : slowScript.refuses;
+  if (refuses) return { status: 1, signal: null, stdout: '', stderr: `${refuses}\n` };
   if (!(timeout >= slowScript.needsMs)) {
     return { status: null, signal: 'SIGTERM', stdout: slowScript.saidBeforeTheCut || '', stderr: slowScript.warnedBeforeTheCut || '', error: Object.assign(new Error(`spawnSync ${program} ETIMEDOUT`), { code: 'ETIMEDOUT' }) };
   }
@@ -335,10 +336,11 @@ test('T10 ControlClass_AfterASlowList_CountsWhatIsLeftNow — después de una li
   assert.strictEqual(calls.length, 1);
 });
 
-test('T11 OwnerNext_LongWaitOncePerPass_OfficeKeepsTheFloor — la pasada de la coordinadora da el plazo largo una vez; la lectura de la oficina, nunca', { skip: NO_BASH }, (t) => {
+test('T11 OwnerNext_LongWaitUntilOneRunsOut_OfficeKeepsTheFloor — la pasada de la coordinadora da el plazo largo hasta que una lista lo agota; la lectura de la oficina, nunca', { skip: NO_BASH }, (t) => {
   // 🔴 rojo si: al pasar la firma la lista vuelve a 15 s (el renglón del dueño sale «saltado» con la misma carga con
   // que el freno sí armó el cuadro), o el plazo largo va en cada renglón (tres que no se arman pasan el tope de la
-  // consola), o le llega a la lectura de la oficina, que tiene su propio tope de 30 s.
+  // consola), o un renglón que no agotó nada le saca el plazo largo al que sigue, o le llega a la lectura de la oficina,
+  // que tiene su propio tope de 30 s.
   const SL = require(path.join(ROOT, 'scripts', 'lib', 'signature-list.js'));
   const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
   const root = tmp(t, 'range-load-list-');
@@ -355,14 +357,16 @@ test('T11 OwnerNext_LongWaitOncePerPass_OfficeKeepsTheFloor — la pasada de la 
     const command = `bash ${CONTROLS} approve --root ${repo} --base main --range main...HEAD --out .tycon/control-changes/ --expect ${fingerprint.repeat(64)}`;
     return SL.anotarFirma({ casa: home, firma: 'control-change', titulo: 'un cambio de control', sesion: 'ses-a', destino: 'ses-a', comando: command, palabras: OW.canonica(command), cwd: repo, ahora: NOW - minutesAgo * 60000 });
   };
-  const rows = [rowFor('3', 20), rowFor('4', 19)];
-  assert.strictEqual(new Set(rows.map((r) => r.id)).size, 2, JSON.stringify(rows));
-  // la máquina cargada: ninguna de las dos listas termina
-  const passing = loaded(60000);
+  const rows = [rowFor('2', 21), rowFor('3', 20), rowFor('4', 19)];
+  assert.strictEqual(new Set(rows.map((r) => r.id)).size, 3, JSON.stringify(rows));
+  // el guion se niega enseguida con el primero (su pedido cambió); con la máquina cargada, las otras dos listas no terminan
+  const passing = loaded(60000, { refuses: (call) => (call === 1 ? 'run-base-controls entries: la lista del pedido cambió' : null) });
   const r = SL.siguiente({ casa: home, arnes: harness, env: {}, ahora: NOW, arbol: [], sesion: 'ses-a', validar: () => ({ ok: false }) });
-  assert.deepStrictEqual(passing.calls.map((c) => c.timeout), [40000, 15000], 'el plazo largo, una vez por pasada');
+  assert.deepStrictEqual(passing.calls.map((c) => c.timeout), [40000, 40000, 15000], 'el que no agotó nada no gasta el plazo largo; después de uno agotado, el de siempre');
   assert.deepStrictEqual(r.saltados.map((x) => x.id), rows.map((x) => x.id), JSON.stringify(r));
-  assert.match(r.saltados[0].motivo, /el guion no terminó en 40 s/);
+  assert.match(r.saltados[0].motivo, /la lista del pedido cambió/);
+  assert.match(r.saltados[1].motivo, /el guion no terminó en 40 s/);
+  assert.match(r.saltados[2].motivo, /el guion no terminó en 15 s/);
   // la lectura de la oficina, con otro renglón (la respuesta de una lista se recuerda en el proceso)
   const third = rowFor('5', 1);
   const office = loaded(60000);
