@@ -711,7 +711,7 @@ function cmdSmartReloop(cmd, args) {
     const cm = storyId && vistaEntera && String(marcador.storyId) === String(storyId)
       ? cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta: `rev-iter${ultimaVista}`, sellosVistos: (marcador.iterations[String(ultimaVista)] || {}).sellos || {} }) : null;
     if (cm && cm.soloMezcla) {
-      mezclaDeMain = { rel: cm.archivos.map((a) => path.relative(repoAbs, path.join(a.repo, a.f)).split(path.sep).join('/')) };
+      mezclaDeMain = { rel: rutasEnSuRepo(cm.archivos) };
       args.files = cm.archivos.map((a) => path.join(a.repo, a.f));
     }
   }
@@ -932,4 +932,13 @@ function cmdReviewerAgents(cmd, args) {
   process.exit(0);
 }
 
-module.exports = { cmdReviewRounds, cmdSmartReloop, computeSmartReloop, gitArchivosDelWorkingTree, cmdReviewerAgents, agentesDeLaCorrida };
+/**
+ * Las rutas de los archivos de una mezcla, cada una dentro de SU repo (`{ repo, f }` → `f` con barras). Con varios
+ * repos, una ruta relativa al de `--repo` sale «../otro/x.js» y no la reconoce ningún revisor: la vuelta de main caería en
+ * los de la vuelta chica aunque un revisor del archivo tocado tuviera que volver.
+ */
+function rutasEnSuRepo(archivos) {
+  return (archivos || []).map((a) => path.relative(a.repo, path.join(a.repo, a.f)).split(path.sep).join('/'));
+}
+
+module.exports = { cmdReviewRounds, cmdSmartReloop, computeSmartReloop, gitArchivosDelWorkingTree, cmdReviewerAgents, agentesDeLaCorrida, rutasEnSuRepo };

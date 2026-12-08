@@ -717,6 +717,8 @@ test('T46 OldStateDir_RewritesClaudeAndCodexLines_ThenRetires_RealFolderUntouche
     assert.ok(CP.oldPlacesPlan({ home: h2b, systemRoot: sys }).find((x) => x.id === '.tycon-pipeline').retire, '(b2) el plan no la retira con una nota sin @');
     const r2b = CP.retireOldPlaces({ home: h2b, systemRoot: sys });
     assert.ok(!exists(TH.legacyStateDir(h2b)), `(b2) una nota sin @ en CLAUDE.md dejó el enlace: ${r2b.lines.join(' · ')}`);
+    // T-631: no frena, pero se dice (si es un comando, deja de andar sin el enlace)
+    assert.match(r2b.lines.join(' · '), /CLAUDE\.md todavía nombra \S+ en un renglón de texto: si es un comando, ya no anda/, `(b2) sin el aviso: ${r2b.lines.join(' · ')}`);
     // (b3) un @ pegado a la marca de Markdown (**@…**), que Claude también carga: queda
     const h2c = moved('estado-claude-md-negrita');
     fs.writeFileSync(path.join(h2c, '.claude', 'CLAUDE.md'), 'Las notas: **@~/.claude/.tycon-pipeline/notas.md**\n');
@@ -1150,4 +1152,19 @@ test('T27 Uninstall_ImportLineEitherName_RealFolderInPlaceUntouched (tanda B, AC
   const h = home('carpeta-real'); fs.mkdirSync(placeOf(h)); fs.writeFileSync(path.join(placeOf(h), 'testigo.txt'), 'mío\n');
   R.removePieces([{ kind: 'link', where: placeOf(h), id: PLACE.PLACE_NAME }], { home: h, tree: T });
   assert.ok(fs.existsSync(path.join(placeOf(h), 'testigo.txt')), 'tocó la carpeta real del lugar');
+});
+
+// 🔴 Falla con (T-631, revisión a posteriori del #2427): un aviso «queda» que se repite en cada arranque pagaba hasta
+//    200 ms de miradas (la carrera con otra sesión) en cada uno. Un aviso que ya salió en el arranque anterior no es una
+//    carrera: se anota, y el arranque siguiente lo da sin esperar.
+test('T44e OldPlaces_RepeatedNotice_NoWaitNextBoot @T-631', () => {
+  const h = home('avisos-del-retiro');
+  const a = CP.avisosDelRetiro(h);
+  assert.strictEqual(a.antes.size, 0, 'sin arranque anterior, nada');
+  a.ahora.push('⚠️ tycon: /x queda: lo sigue nombrando un guion');
+  a.guardar();
+  const b = CP.avisosDelRetiro(h);
+  assert.ok(b.antes.has('⚠️ tycon: /x queda: lo sigue nombrando un guion'), 'el arranque siguiente lo conoce');
+  b.guardar();
+  assert.strictEqual(CP.avisosDelRetiro(h).antes.size, 0, 'un arranque sin avisos borra los de antes');
 });

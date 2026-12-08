@@ -2635,3 +2635,17 @@ test('ListaDelPase_LoQuitado_SinRetornoDeCarro — un archivo con fin de rengló
   assert.match(x.quitado[0].texto, /^-Validar\(\);$/m);
   assert.doesNotMatch(x.quitado[0].texto, /\r/);
 });
+
+// 🔴 Falla con (T-631, revisión a posteriori del #2435): con varios repos, la ruta de un archivo de la mezcla se
+// calculaba relativa al repo de --repo («../formularios/forms/b.tsx») y ningún revisor la reconocía: la vuelta de main
+// caía en los revisores de la vuelta chica aunque tuviera que volver el del archivo tocado.
+test('T9g MainRound_FileOfAnotherRepo_PathInsideItsOwnRepo @T-631', () => {
+  const { rutasEnSuRepo } = require(path.join(__dirname, '..', 'lib', 'pipeline-rounds.js'));
+  const raiz = path.join(os.tmpdir(), 'ft9g');
+  const r = rutasEnSuRepo([
+    { repo: path.join(raiz, 'producto'), f: path.join('src', 'a.js') },
+    { repo: path.join(raiz, 'formularios'), f: path.join('forms', 'b.tsx') },
+  ]);
+  assert.deepStrictEqual(r, ['src/a.js', 'forms/b.tsx']);
+  assert.ok(r.every((x) => !x.startsWith('..')), 'ninguna sale del repo');
+});
