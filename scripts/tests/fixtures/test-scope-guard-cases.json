@@ -2950,10 +2950,10 @@
    "nota": "node y --test en renglones distintos, con la barra al final"
   },
   {
-   "cmd": "node --inspect --test a.test.js",
+   "cmd": "node --test --inspect a.test.js",
    "espera": "pasa",
    "grupo": "node-test-variable",
-   "nota": "una opción sin valor no se come el archivo"
+   "nota": "una opción sin valor después de --test no se come el archivo que sigue (sin --inspect en la lista, frenaba de más)"
   }
  ]
 }

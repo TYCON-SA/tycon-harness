@@ -334,7 +334,11 @@
    "--experimental-wasm-modules",
    "--experimental-global-webcrypto",
    "--no-addons",
-   "--trace-exit"
+   "--trace-exit",
+   "--allow-child-process",
+   "--allow-worker",
+   "--allow-addons",
+   "--allow-wasi"
   ]
  },
  "gestores": {
