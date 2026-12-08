@@ -872,6 +872,8 @@ function rawOldStateMentions({ home, env = process.env } = {}) {
   entries.push({ file: env.CLAUDE_MD_PATH || path.join(tyconHome().claudeDir(h), 'CLAUDE.md'), label: 'CLAUDE.md', imports: true });
   const re = oldStateDirRe(h);
   for (const e of entries) {
+    // una carpeta que no se pudo listar: lo que tiene adentro no se miró, y cuenta como que la nombra
+    if (e.unreadable) { out.push(`${e.label} (no se lee)`); continue; }
     let text;
     try { text = fs.readFileSync(e.file, 'utf8'); } catch (err) { if (!['ENOENT', 'ENOTDIR'].includes(err && err.code)) out.push(`${e.label} (no se lee)`); continue; }
     if (e.imports) text = text.split('\n').filter((l) => l.includes('@')).join('\n');
