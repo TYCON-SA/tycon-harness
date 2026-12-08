@@ -406,7 +406,7 @@ function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, 
     if (abierto && !delegable && !abierto.delegable && (abierto.comando !== comando || (abierto.cwd || null) !== (cwd || null))) {
       // `yaAprobada` (fila → boolean) se inyecta en las pruebas
       let conClick = true;
-      try { conClick = yaAprobada ? yaAprobada(abierto) : hayClickSinUsar(casa, abierto); } catch (_) { conClick = true; }
+      try { conClick = yaAprobada ? yaAprobada(abierto) : hayClickSinUsar(casa, abierto, ahora); } catch (_) { conClick = true; }
       if (!conClick) escribir(casa, leer(casa).map((f) => (f && f.id === abierto.id ? { ...f, comando, cwd: cwd || null } : f)));
     }
     if (abierto) return { ok: true, id: abierto.id, nuevo: false };
@@ -445,8 +445,10 @@ function anotarPermiso({ casa, herramienta, pedido, carpeta, sesion, pid, ahora 
 // los archivos de aprobaciones: el freno llama a `anotarFirma` dentro del candado de la lista, y armar el cuadro o leer
 // los procesos de la máquina ahí lo demoraría (en Windows, segundos). Puede ser el click de otra firma: entonces la fila
 // se queda con su comando, como antes (de más, nunca de menos)
-function hayClickSinUsar(casa, fila) {
+function hayClickSinUsar(casa, fila, ahora = Date.now()) {
   const OA = oa();
+  // un click vale 30 minutos (owner-approvals.js `VENCE_MIN`): uno vencido ya no se usa y no retiene la fila
+  const desde = Math.max(Number(fila.at) || 0, ahora - OA.VENCE_MIN * 60000);
   let coord = null;
   try { coord = OA.coordinadoraConfirmada(casa); } catch (_) { coord = null; }
   const sesionesQueMiran = [...new Set([fila.destino, coord].filter((x) => x && SESION.test(String(x))))];
@@ -454,7 +456,7 @@ function hayClickSinUsar(casa, fila) {
   return sesionesQueMiran.some((sid) => OA.leerSesion(casa, sid).some((r) => {
     const t = Date.parse(r && r.ts);
     // cualquier click o mensaje sin usar cuenta: decidir si aprueba pide el cuadro, y la duda deja la fila como estaba
-    return Number.isFinite(t) && t > fila.at && (r.tipo === 'click' || r.tipo === 'mensaje') && !fs.existsSync(path.join(usadas, r.id));
+    return Number.isFinite(t) && t > desde && (r.tipo === 'click' || r.tipo === 'mensaje') && !fs.existsSync(path.join(usadas, r.id));
   }));
 }
 
