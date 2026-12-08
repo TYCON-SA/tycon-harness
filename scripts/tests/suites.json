@@ -6481,7 +6481,7 @@
       "requiere": []
     },
     {
-      "__nota": "T-623: el freno de empujes. Con 3 pedidos del arnés con la CI en marcha una rama más no sale; qué cuenta (también CodeQL; no main ni la cola de merge; el pedido de la rama que se empuja no suma una ejecución, pero ocupa su lugar para las demás), otro repo u otra organización no lo tocan, sin respuesta de GitHub sale con aviso, la cuenta guardada sólo dice que no, el tope de tiempo y el corte del empuje por una señal cortan también lo que la pregunta lanzó, y el pre-push global lo llama antes de las reglas del repo. Incluye el camino entero sobre un árbol con la forma del arnés instalado. gh y arnés de mentira, sin red. ~12 s.",
+      "__nota": "T-623: el freno de empujes. Con 3 pedidos del arnés con la CI en marcha una rama más no sale; qué cuenta (también CodeQL; no main ni la cola de merge; el pedido de la rama que se empuja no suma una ejecución si su CI ya está en marcha, pero ocupa su lugar para las demás), otro repo u otra organización no lo tocan, sin respuesta de GitHub sale con aviso, la cuenta guardada sólo dice que no, el tope de tiempo y el corte del empuje por una señal cortan también lo que la pregunta lanzó, y el pre-push global lo llama antes de las reglas del repo. Incluye el camino entero sobre un árbol con la forma del arnés instalado. gh y arnés de mentira, sin red. ~12 s.",
       "raiz": "arnes",
       "ruta": "tests/pre-push-ci-queue.test.js",
       "requiere": []

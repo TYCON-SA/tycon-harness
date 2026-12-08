@@ -263,10 +263,10 @@ function verdict(g, pushed) {
   const draftOf = new Map(g.open.map((p) => [String(p.sourceBranch), p.draft === true]));
   // el pedido de una rama: si hay más de uno abierto con ese nombre (uno desde una copia ajena del repo), el que alguna
   // ejecución nombra; si ninguna lo dice, el último de la lista
-  const named = new Set(g.runs.filter((r) => r && r.changeRequest !== undefined).map((r) => Number(r.changeRequest)));
+  const named = new Set(g.runs.filter((r) => r && r.mergeQueue !== true && r.changeRequest !== undefined).map((r) => Number(r.changeRequest)));
   const numberOf = (branch) => { const all = g.open.filter((p) => String(p.sourceBranch) === branch).map((p) => Number(p.number)); return all.find((n) => named.has(n)) ?? all[all.length - 1]; };
   const counted = countRunning({ runs: g.runs, open: g.open, pushed });
-  const mine = counted.mine.map((branch) => ({ number: numberOf(branch), branch }));
+  const mine = counted.mine.map((branch) => ({ number: numberOf(branch), branch, ...(draftOf.get(branch) === true ? { draft: true } : {}) }));
   const nuevas = pushed.filter((b) => draftOf.get(b) !== true && !counted.mine.includes(b));
   const total = counted.running.length + mine.length;
   // sin ninguna rama que arranque una ejecución, sale; con alguna, sale si entra en el tope
@@ -319,7 +319,7 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
     };
   }
   const hace = (since) => { const m = Math.round((now - Date.parse(since)) / 60000); return m >= 0 ? `, hace ${m} min` : ''; };
-  const lista = [...v.running.map((p) => `#${p.number} (${p.branch}${p.since ? hace(p.since) : ''})`), ...v.mine.map((p) => `#${p.number} (${p.branch}, que este empuje reemplazaría)`)].join(', ');
+  const lista = [...v.running.map((p) => `#${p.number} (${p.branch}${p.since ? hace(p.since) : ''})`), ...v.mine.map((p) => `#${p.number} (${p.branch}, ${p.draft ? 'en borrador: su ejecución termina sola' : 'que este empuje reemplazaría'})`)].join(', ');
   return {
     code: 1,
     lines: [

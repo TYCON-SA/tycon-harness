@@ -135,7 +135,7 @@ test('decide_LaRamaCuyoPedidoYaCorreNoSumaYCuatroRamasNoSalenNunca', async () =>
   // tope. Espera, pero no es «no sale nunca»
   const enBorrador = await Q.decide(base({ ask: enMarcha(0, [{ branch: 'wt/a' }], [{ number: 300, sourceBranch: 'wt/a', draft: true }]), input: ['a', 'b', 'c', 'd'].map((b) => push(`wt/${b}`)).join('') }));
   assert.strictEqual(enBorrador.code, 1);
-  assert.match(enBorrador.lines[0], /hay 1 pedidos del arnés .*\(este empuje suma 3\)/);
+  assert.match(enBorrador.lines[0], /hay 1 pedidos del arnés .*\(este empuje suma 3\): #300 \(wt\/a, en borrador: su ejecución termina sola\)\./);
   assert.ok(!enBorrador.lines.some((l) => /no sale nunca/.test(l)), enBorrador.lines.join(' | '));
   // dos pedidos abiertos de la misma rama (uno desde una copia ajena del repo): el aviso nombra el que tiene la CI en
   // marcha, no el último de la lista
@@ -143,6 +143,9 @@ test('decide_LaRamaCuyoPedidoYaCorreNoSumaYCuatroRamasNoSalenNunca', async () =>
   const cual = await Q.decide(base({ ask: dosDeLaMisma, input: push('wt/yo') + push('wt/otra') }));
   assert.strictEqual(cual.code, 1);
   assert.match(cual.lines[0], /#200 \(wt\/yo, que este empuje reemplazaría\)/);
+  // una ejecución de la cola de merge que nombra al otro pedido no lo elige: no es la de su CI
+  const conCola = enMarcha(2, [{ branch: 'wt/yo' }, { changeRequest: 200, mergeQueue: true }], [abierto(200, 'wt/yo'), abierto(201, 'wt/yo')]);
+  assert.match((await Q.decide(base({ ask: conCola, input: push('wt/yo') + push('wt/otra') }))).lines[0], /#201 \(wt\/yo, que este empuje reemplazaría\)/);
 });
 
 test('decide_OtroRepoOtraOrganizacionUnBorradoOUnaMarca_NoLoTocan', async () => {
