@@ -2541,6 +2541,13 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   }
   // el Node del arnés: mientras no lo pudo bajar, se dice en cada arranque, sin pisar otro aviso
   if (typeof H.harnessNodeNotice === 'function') notice = H.harnessNodeNotice(notice, a);
+  // lo instalado contra lo declarado: una vez por día, con el aplicador sano, y sin pisar otro aviso. En un arranque
+  // que salteó el aplicador no se mira (pagaría lo que el salteo ahorra, y no hubo nada que aplicar); y con una
+  // diferencia o un «no pude» anotados, el arranque siguiente no lo saltea: aplica y vuelve a mirar
+  if (typeof H.registryCheckNotice === 'function') {
+    notice = H.registryCheckNotice(ctx, state, applierTree, notice, { applied: a.ok && !same, log });
+    if (state.registry_check && (state.registry_check.pending || state.registry_check.problem)) delete state.last_apply_key;
+  }
   // el aviso de una copia abierta (un cambio que se cortó) es de ESTE arranque: lo calculó harness.js antes de tomar
   // ninguna copia y se dice una vez aunque este arranque la cierre; el de un arranque anterior, arrastrado con el aviso
   // viejo, no sigue
