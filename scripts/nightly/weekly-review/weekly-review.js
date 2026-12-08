@@ -32,8 +32,9 @@
  * escribe más. El informe va a `.dashboard/weekly-review/latest.json`; con publicación, en la carpeta de estado
  * (`<estado>/result-travel/weekly/`), y viaja como una entrada de la rama de resultados (scripts/lib/result-travel.js),
  * que un nocturno lleva a main. El clon no se toca. Con `--no-push`, escribe en `--out`. Si la puerta no pudo anotar
- * todas, la corrida no se sella: la próxima vuelta las reintenta. El resumen de la mañana siguiente lee el informe
- * (daily-summary.js --weekly).
+ * todas, la corrida no se sella: la próxima vuelta las reintenta. Lo que la puerta avisa (un pendiente quedó sin su
+ * etiqueta, o el perfil no dice dónde van) queda en `pendientes.avisos` del informe y en la salida. El resumen de la
+ * mañana siguiente lee el informe (daily-summary.js --weekly).
  *
  * CUÁNDO. La llama periodic-exam.js, el disparador del examen en la máquina designada (martes y viernes 02:00), con
  * `--if-due`: corre si pasaron 6 días desde la última corrida completa (el sello se escribe al terminar; con 7, el martes
@@ -403,15 +404,25 @@ function comoPendiente(p, hoy, desde, hasta, n) {
   };
 }
 
-/** Anota las propuestas por la puerta. `{ anotadas, yaEstaban, fallas: [texto] }`. */
+/**
+ * Anota las propuestas por la puerta. `{ anotadas, yaEstaban, fallas: [texto], avisos: [texto] }`. Los avisos son lo que
+ * la puerta le dice a una persona (`aviso`): el del lugar (el perfil eligió la plataforma sin decir dónde) y el de cada
+ * alta (el pendiente quedó sin su etiqueta: la semana que viene no se encuentra y se anota otra vez).
+ */
 async function anotar(propuestas, hoy, desde, hasta, opts = {}) {
   const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
-  const out = { anotadas: [], yaEstaban: [], fallas: [] };
+  const out = { anotadas: [], yaEstaban: [], fallas: [], avisos: [] };
+  // el aviso del lugar viene igual en cada respuesta de la puerta: cada texto se guarda una sola vez
+  const avisar = (r) => {
+    const t = r && typeof r.aviso === 'string' ? SWEEP.clean(r.aviso.trim()) : '';
+    if (t && !out.avisos.includes(t)) out.avisos.push(t);
+  };
   // una propuesta que ya está abierta con el mismo título (de una vuelta anterior que no terminó, con otra fecha en la
   // clave) no se anota otra vez
   let abiertas = [];
   try {
     const l = await PD.run('pending.list', { kind: 'propuesta-guia' }, { home: os.homedir(), ...opts });
+    avisar(l);
     if (!l.ok) { out.fallas.push(`la lista: ${l.reason}: ${SWEEP.clean(String(l.detail || ''))}`); return out; }
     abiertas = l.value;
   } catch (e) { out.fallas.push(`la lista: ${SWEEP.clean(String((e && e.message) || e))}`); return out; }
@@ -421,6 +432,7 @@ async function anotar(propuestas, hoy, desde, hasta, opts = {}) {
     if (igual) { out.yaEstaban.push({ key: igual.key, id: igual.id }); continue; }
     let r;
     try { r = await PD.run('pending.create', pd, { home: os.homedir(), ...opts }); } catch (e) { r = { ok: false, reason: 'no_medido', detail: String((e && e.message) || e) }; }
+    avisar(r);
     if (!r.ok) out.fallas.push(`${pd.key}: ${r.reason}: ${SWEEP.clean(String(r.detail || ''))}`);
     else (r.value.created ? out.anotadas : out.yaEstaban).push({ key: pd.key, id: r.value.id });
   }
@@ -550,9 +562,10 @@ async function main() {
   // a los pendientes, por la puerta (la misma noche dos veces no duplica: crear con una clave abierta devuelve la misma)
   if (v.propuestas.length) {
     const a = await anotar(v.propuestas, hoy, desde, hasta);
-    informe.pendientes = { anotadas: a.anotadas, ya_estaban: a.yaEstaban, fallas: a.fallas.length };
+    informe.pendientes = { anotadas: a.anotadas, ya_estaban: a.yaEstaban, fallas: a.fallas.length, avisos: a.avisos };
     if (a.anotadas.length) log(`anoté ${a.anotadas.length} propuesta(s) en los pendientes: ${a.anotadas.map((x) => x.id).join(', ')}`);
     if (a.yaEstaban.length) log(`${a.yaEstaban.length} propuesta(s) del ${hoy} ya estaban en los pendientes`);
+    for (const x of a.avisos) log(`aviso de los pendientes: ${x}`);
     if (a.fallas.length) return terminar('no_pudo', `la puerta de los pendientes no anotó ${a.fallas.length} de ${v.propuestas.length} propuesta(s): ${a.fallas.join(' · ')}`, 5, false, 'pendientes');
   }
   for (const d of v.descartadas) log(`descartada: ${recortar(d.patron || '(sin nombre)', 80)} — ${d.motivo}`);
