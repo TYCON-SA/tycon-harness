@@ -368,7 +368,8 @@ else no "T57 no encontré la línea de curl del bloque install:script"; fi
 # como una máquina remota y el guion sale 1 con «el comprimido no se pudo leer». Se mira en el texto: fuera de Windows no
 # hay cómo armar ese PATH. Ninguna llamada a tar por nombre, y el tar de Windows es el de System32.
 PS1="$RAIZ/scripts/setup/get-harness.ps1"
-BARE_TAR="$(grep -nE '&[[:space:]]*tar[[:space:]]' "$PS1" || true)"
+# una llamada a tar por nombre, con o sin `&` (fuera de los comentarios): «tar» seguido de una opción
+BARE_TAR="$(grep -nvE '^[[:space:]]*#' "$PS1" | grep -E '(^|[^A-Za-z0-9_$.-])tar[[:space:]]+-' || true)"
 if [ -z "$BARE_TAR" ] && grep -E "System32" "$PS1" | grep -E "tar\.exe" >/dev/null && grep -E '&[[:space:]]*\$TarCmd[[:space:]]' "$PS1" >/dev/null; then
   ok "T62 get-harness.ps1 no llama a tar por nombre: en Windows usa el de System32 (desde Git Bash ganaría el de Git)"
 else no "T62 get-harness.ps1 llama a tar por nombre: ${BARE_TAR:-(sin la variable \$TarCmd del tar de System32)}"; fi

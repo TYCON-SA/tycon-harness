@@ -43,7 +43,7 @@ $OnMac = ($IsMacOS -eq $true)
 $TarCmd = if ($OnWindows) { Join-Path $(if ($env:SystemRoot) { $env:SystemRoot } else { 'C:\Windows' }) 'System32\tar.exe' } else { 'tar' }
 
 function Suggest([string]$Tool) {
-  $winget = @{ node = 'winget install OpenJS.NodeJS.LTS'; pwsh = 'winget install Microsoft.PowerShell'; tar = 'tar viene con Windows 10 y posteriores: actualizá Windows, o https://www.gnu.org/software/tar/' }
+  $winget = @{ node = 'winget install OpenJS.NodeJS.LTS'; pwsh = 'winget install Microsoft.PowerShell'; tar = 'tar viene con Windows 10 y posteriores en C:\Windows\System32\tar.exe (el de otro lado no sirve): actualizá Windows' }
   $brew = @{ node = 'brew install node'; bash = 'brew install bash'; python3 = 'brew install python'; tar = 'brew install gnu-tar' }
   $page = @{ node = 'https://nodejs.org/en/download'; bash = 'https://www.gnu.org/software/bash/'; python3 = 'https://www.python.org/downloads/'; tar = 'https://www.gnu.org/software/tar/' }
   if ($OnWindows -and $winget.ContainsKey($Tool)) { return $winget[$Tool] }
