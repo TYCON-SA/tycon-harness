@@ -309,9 +309,9 @@ function take({ home = os.homedir(), env = process.env, tree, reason, from = nul
   const notas = [];
   const entries = files({ home, env, tree }).map((p) => {
     const buf = readOrNull(p);
-    // un enlace que vuelve sobre sí mismo (ELOOP) no tiene contenido y queda como «no existía»; se anota, sea un
-    // comando o cualquier otro archivo de la lista
-    if (buf === null) { try { fs.lstatSync(p); notas.push(`${p} es un enlace que vuelve sobre sí mismo: sin contenido, la copia lo anota como que no existía`); } catch (_) { /* no está */ } }
+    // un enlace que no lleva a un archivo (vuelve sobre sí mismo, ELOOP, o está colgado) no tiene contenido y queda como
+    // «no existía»; se anota, sea un comando o cualquier otro archivo de la lista
+    if (buf === null) { try { fs.lstatSync(p); notas.push(`${p} es un enlace que no lleva a un archivo (vuelve sobre sí mismo o lleva a algo que no está): sin contenido, la copia lo anota como que no existía`); } catch (_) { /* no está */ } }
     return { path: p, buf, existed: buf !== null, sha256: buf === null ? null : sha256(buf) };
   });
   const hash = sha256(JSON.stringify(entries.map((e) => [e.path, e.sha256])));

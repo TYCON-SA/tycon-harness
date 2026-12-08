@@ -1116,7 +1116,7 @@ test('T20 · F11 · un comando de la raíz que es un enlace a sí mismo no deja 
     // queda en la lista como «no existía»: la vuelta atrás saca lo que se escriba después en su lugar
     const f = m.files.find((x) => x.path === path.join(commands, n));
     assert.ok(f && f.existed === false && !f.copy, `el enlace sin fin ${n} tiene que quedar como «no existía»: ${JSON.stringify(f)}`);
-    assert.ok((m.notes || []).some((x) => x.includes(n) && /vuelve sobre sí mismo/.test(x)), `la copia no anotó ${n}: ${JSON.stringify(m.notes)}`);
+    assert.ok((m.notes || []).some((x) => x.includes(n) && /no lleva a un archivo/.test(x)), `la copia no anotó ${n}: ${JSON.stringify(m.notes)}`);
   }
   // la vuelta atrás con el enlace todavía ahí termina sin problemas y lo deja como estaba
   SN.finish(r.dir, { home, env: {} });
