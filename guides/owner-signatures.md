@@ -333,10 +333,12 @@ Lo que tiene que cumplir esa aprobación:
 - **Ninguna firma se da a ciegas.** Una firma sin fuente propia dice en palabras sobre qué actúa, sacado del comando:
   «Mergea el pedido 2461 del repo «…», sin la cola ni la CI», «Borra la rama «vieja» en origin», «Sobre la historia 8.3,
   el comando «npm run lint»; motivo: «…»». El comando entero queda en el detalle. Se dice en palabras sólo lo que se lee
-  con seguridad: un subcomando conocido, con cada opción conocida y su valor. Ante cualquier duda (una opción que no se
-  conoce, dos pedidos donde va uno, una variable que cambia el repo, una parte que no es de git ni de la plataforma) el
-  cuadro no adivina: muestra el comando tal cual y lo dice («No lo pude decir en palabras; el comando: …»). Una frase
-  que puede ser falsa es peor que el comando. Si el pedido no nombra nada, el cuadro también lo dice («el pedido no
+  con seguridad: un pedido a un guion del arnés, o un solo comando simple de git o de la plataforma, escrito a la vista,
+  con un subcomando conocido y cada opción conocida con su valor. Ante cualquier duda (comandos encadenados, un `cd`
+  delante, una envoltura, una variable, una opción que no se conoce, dos pedidos donde va uno) el cuadro no adivina:
+  muestra el comando tal cual, sin acortarle las rutas, y lo dice («No lo pude decir en palabras; el comando: …»); si
+  el comando es largo para el cuadro, manda a leerlo entero en el detalle. Una frase que puede ser falsa es peor que el
+  comando. Si el pedido no nombra nada, el cuadro también lo dice («el pedido no
   nombra otra cosa»). El guardado ajeno dice en un renglón a qué servidor, repo y rama empuja (todos los destinos, si
   son varios), cuántos hooks y ajustes de la máquina corren al guardar, y el commit. Es lo último que se acorta: antes
   cede «si sale mal», que pasa entero al detalle («Si sale mal: en el detalle»). Si igual no entra (dos destinos y una

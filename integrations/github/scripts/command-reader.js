@@ -1084,7 +1084,7 @@ function pareceGh(cmd) {
  * comando, que cambia el repo o el servidor sin que el comando lo diga.
  * `palabras`: el comando ya partido (`['gh', 'pr', 'merge', '12', …]`). `variables`: los nombres de las que lleva delante.
  */
-const MERGE_SIN_VALOR = new Set(['--admin', '--auto', '--disable-auto', '-d', '--delete-branch', '-m', '--merge', '-r', '--rebase', '-s', '--squash']);
+const MERGE_SIN_VALOR = new Set(['--admin', '--auto', '-d', '--delete-branch', '-m', '--merge', '-r', '--rebase', '-s', '--squash']);
 const MERGE_CON_VALOR = new Set(['-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit', '-R', '--repo']);
 function enPalabras(palabras, { variables = [] } = {}) {
   const ps = (palabras || []).map(String);

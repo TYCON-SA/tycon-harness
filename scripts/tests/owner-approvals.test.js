@@ -1794,10 +1794,12 @@ test('OwnerApprovals_CommandInALine_SaidInTheBox @T-615 — el comando sale del 
   assert.ok(q.detalle.includes('Qué hace: lo que manda: nada; el comando: gh api -X PUT repos/a/b/rulesets/1'), JSON.stringify(q.detalle));
   // un renglón que es sólo el comando se ve: taparlo sería firmar a ciegas
   assert.ok(con('el comando: gh api -X DELETE repos/a/b/rulesets/1').pregunta.includes('Qué hace: el comando: gh api -X DELETE repos/a/b/rulesets/1.'));
-  // lo que la fuente da en palabras (`todoQueHace`) se ve tal cual, con sus nombres; una ruta absoluta, por su nombre
-  const tal = con('Borra la rama «fix/readme.md» en origin, de /Users/x/repo', { todoQueHace: true });
-  assert.ok(tal.pregunta.includes('Qué hace: Borra la rama «fix/readme.md» en origin, de repo.'), tal.pregunta);
-  assert.ok(tal.detalle.includes('Qué hace: Borra la rama «fix/readme.md» en origin, de /Users/x/repo'), JSON.stringify(tal.detalle));
+  // lo que la fuente da en palabras (`todoQueHace`) se ve tal cual, con sus nombres y sus rutas: en un comando o en una
+  // carpeta, la ruta es sobre qué actúa
+  const tal = con('Borra la rama «fix/readme.md» en origin, en la carpeta «/Users/x/repo»', { todoQueHace: true });
+  assert.ok(tal.pregunta.includes('Qué hace: Borra la rama «fix/readme.md» en origin, en la carpeta «/Users/x/repo».'), tal.pregunta);
+  const crudo = con('No lo pude decir en palabras; el comando: git --git-dir=/otro/repo/.git push origin rama', { todoQueHace: true });
+  assert.ok(crudo.pregunta.includes('el comando: git --git-dir=/otro/repo/.git push origin rama.'), crudo.pregunta);
 });
 
 // 🔴 Falla con: «Qué hace» sale del cuadro antes de acortar las opciones, y la pregunta no dice que algo quedó afuera.

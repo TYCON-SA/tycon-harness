@@ -424,8 +424,8 @@ const FIRMAS_QUE_SE_VEN_ENTERAS = new Map([
 function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [], queHace = [], todoQueHace = false, nota = null, archivos = [], completo = null, completoEnPalabras = null, revision = null, siSaleMal, cita = null, huella, soloClick = false, clickDelDueno = false, descripciones = null, comando = null }) {
   const sello = `firma ${firma} · sesión ${destino} · código ${huella}`;
   // `todoQueHace`: la fuente da «Qué hace» ya en palabras, y es lo que se aprueba (a dónde empuja un guardado, sobre qué
-  // actúa un comando): se ve tal cual, sin el filtro de nombres (una ruta absoluta, por su nombre, como en todo el
-  // cuadro), y es lo último que se acorta. La sentencia contra
+  // actúa un comando): se ve tal cual, sin el filtro de nombres ni el de rutas (en un comando o en una carpeta, la ruta
+  // es sobre qué actúa: acortarla mostraría otro comando), y es lo último que se acorta. La sentencia contra
   // producción, además, no se acorta nunca (FIRMAS_QUE_SE_VEN_ENTERAS)
   const talCual = Boolean(todoQueHace);
   const todoEntero = talCual && FIRMAS_QUE_SE_VEN_ENTERAS.has(firma);
@@ -439,14 +439,14 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
   // corre después de lo que cuenta, que va al detalle con el renglón entero (y el cuadro lo dice)
   const EL_COMANDO = /(?:^|[;,]\s*)el comando: .*$/iu;
   const renglon = (l) => {
-    if (talCual) return sinRutas(enUnRenglon(l));
+    if (talCual) return enUnRenglon(l);
     const v = llano(l);
     if (!EL_COMANDO.test(v)) return v;
     const sin = enUnRenglon(v.replace(EL_COMANDO, ''));
     // un renglón que es sólo el comando se ve como está: taparlo dejaría la firma a ciegas
     return sin ? `${sin} (el comando, en el detalle)` : v;
   };
-  const seVeEntero = (l) => (talCual ? sinRutas(enUnRenglon(l)) : llano(l)) === enUnRenglon(l);
+  const seVeEntero = (l) => talCual || llano(l) === enUnRenglon(l);
   const nums = [...new Set((criterios || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
   const notas = revision && revision.linea ? (revision.detalle || []).map((l) => enUnRenglon(String(l).replace(/^-\s*/, ''))).filter(Boolean) : [];
   const ses = String(destino == null ? '' : destino).slice(0, 8);

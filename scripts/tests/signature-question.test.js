@@ -1247,11 +1247,11 @@ test('SignatureQuestion_GuardadoAjeno_Summary_AllInDetail (T4) @story-8.275 @ac-
   assert.match(q.pregunta, /y 2 más en el detalle/);
   assert.ok(!q.pregunta.includes('archivo.js') && !q.pregunta.includes('/r/repo'), q.pregunta);
   for (const l of lineas) assert.ok(q.detalle.includes(`Qué hace: ${l}`), `el detalle no trae entero: ${l}`);
-  // con `todoQueHace` la fuente dice que el renglón ya viene en palabras: no se le sacan nombres (una ruta absoluta sí
-  // va por su nombre), y el cuadro entra igual en el tope, con lo entero en el detalle
+  // con `todoQueHace` la fuente dice que el renglón ya viene en palabras: se ve tal cual (con sus nombres y sus rutas), y
+  // el cuadro entra igual en el tope, con lo entero en el detalle
   const tal = con({ todoQueHace: true });
   assert.ok(tal.pregunta.length <= oa.LARGO_EN_TELEFONO && !tal.pasaElTope, `${tal.pregunta.length}`);
-  assert.ok(tal.pregunta.includes('archivo.js') && !tal.pregunta.includes('/r/repo'), tal.pregunta);
+  assert.ok(tal.pregunta.includes('/r/repo/archivo.js'), tal.pregunta);
   for (const l of lineas) assert.ok(tal.detalle.includes(`Qué hace: ${l}`), `el detalle no trae entero: ${l}`);
 });
 
@@ -1370,10 +1370,14 @@ test('SignatureQuestion_EveryFirma_NoAbsolutePathNorEllipsis (T8) @story-8.275 @
 
 test('SignatureQuestion_GuardadoAjeno_PlainWithPathsInDetail (T8) @story-8.275 @ac-7 @T-615', () => {
   const lineas = ['Guarda en /r/repo con git commit', 'Los hooks: /r/repo/.githooks/pre-commit'];
-  const q = oa.cuadroDe({ firma: 'adhoc-lane:guardado-ajeno', destino: 'ses-a', que: 'dejar pasar un guardado ajeno', queHace: lineas, todoQueHace: true, siSaleMal: 'se revierte', huella: 'ab12cd34' });
+  const con = (extra) => oa.cuadroDe({ firma: 'adhoc-lane:guardado-ajeno', destino: 'ses-a', que: 'dejar pasar un guardado ajeno', queHace: lineas, siSaleMal: 'se revierte', huella: 'ab12cd34', ...extra });
+  const q = con({});
   // las rutas, por su nombre en la pregunta (el de la carpeta, sin extensión, se ve); enteras, en el detalle
   assert.ok(q.pregunta.includes('Qué hace: Guarda en repo con git commit · Los hooks: pre-commit.'), q.pregunta);
   for (const l of lineas) assert.ok(q.detalle.includes(`Qué hace: ${l}`), `el detalle no trae entero: ${l}`);
+  // 🔴 lo que la fuente da tal cual (`todoQueHace`) no pasa por el filtro de rutas: en un comando o en una carpeta la
+  // ruta es sobre qué actúa, y acortarla mostraría otra cosa
+  assert.ok(con({ todoQueHace: true }).pregunta.includes('Qué hace: Guarda en /r/repo con git commit · Los hooks: /r/repo/.githooks/pre-commit.'));
 });
 
 // 🔴 Falla con: un título largo que ocupa la pantalla, o el id entero de la sesión en el texto.
@@ -2708,7 +2712,8 @@ test('SignatureSources_NoSourceSignature_SaysInWordsWhatItActsOn @T-615', (t) =>
   for (const dudoso of ['gh pr merge 12 --admin -Racme/otro', 'gh pr merge 12 13 --admin', 'gh pr merge 12 --admin --unknown-option', 'GH_REPO=acme/otro gh pr merge 12 --admin',
     'gh api -f merge_method=squash repos/a/b/pulls/12/merge -X PUT', 'gh pr close 12 --delete-branch']) assert.strictEqual(de(dudoso), `${TAL_CUAL}${dudoso}`);
   // git: lo que cambia lo que hace se dice (reescribir, todos los archivos, saltear los controles, forzar, la carpeta)
-  assert.strictEqual(de('UNA_VARIABLE=1 git commit -m "arreglo del cuadro" -- a.js'), 'Un commit, de 1 archivo(s) nombrados, con el mensaje «arreglo del cuadro»');
+  // (delante del programa sólo vale la variable de un escape del arnés, que es el motivo de la firma)
+  assert.strictEqual(de('TYCON_TEST_GATE=1 git commit -m "arreglo del cuadro" -- a.js'), 'Un commit, de 1 archivo(s) nombrados, con el mensaje «arreglo del cuadro»');
   assert.strictEqual(de('git commit --amend -m x'), 'Un commit que reescribe el commit anterior, con el mensaje «x»');
   assert.strictEqual(de('git commit -am "arreglo del cuadro"'), 'Un commit, con todos los archivos que tienen cambios, con el mensaje «arreglo del cuadro»');
   assert.strictEqual(de('git commit --message=hola -n'), 'Un commit, sin correr los controles del commit, con el mensaje «hola»');
@@ -2722,19 +2727,33 @@ test('SignatureSources_NoSourceSignature_SaysInWordsWhatItActsOn @T-615', (t) =>
   assert.strictEqual(de('git branch -D vieja'), 'Borra de esta máquina la rama «vieja»');
   // una dirección escrita en el comando: el servidor y el repo, sin la clave
   assert.strictEqual(de(`git push https://clave-secreta${EN}otro.example/x.git main`), 'Empuja a otro.example, x, rama «main»');
-  // dos push a dos carpetas son dos cosas: no se juntan
-  assert.strictEqual(de('git -C /a push origin main && git -C /b push origin main'), '2 comandos: empuja a origin, rama «main», en la carpeta «/a»; empuja a origin, rama «main», en la carpeta «/b»');
-  // en un comando encadenado va primero lo que más pesa (lo que hace la plataforma, lo que borra), y el commit al final
-  assert.strictEqual(de('git commit -m "un mensaje" && git push origin rama-uno && gh pr merge 12 --admin --repo acme/r && git branch -D vieja'),
-    '4 comandos: mergea el pedido 12 del repo «acme/r», sin la cola ni la CI; borra de esta máquina la rama «vieja»; empuja a origin, rama «rama-uno»; un commit, con el mensaje «un mensaje»');
-  // lo que git no deja leer con seguridad, tal cual: una opción con valor que no se conoce, la configuración o el repo
-  // cambiados sin decirlo, otro subcomando, o una parte del comando que no es de git ni de la plataforma
-  for (const dudoso of ['git push origin main -o ci.skip', 'git push --repo=otro', 'GIT_DIR=/otro/.git git push origin main', 'git -c user.name=x commit -m a', 'git rebase -i main',
-    'if true; then git push origin main; fi', 'git push origin main && npm test', 'npm test', 'node --env-file=.env pipeline.js start --story 8.3']) assert.strictEqual(de(dudoso), `${TAL_CUAL}${dudoso}`);
+  // la carpeta de `-C` se dice entera: dos clones con el mismo nombre de carpeta no dan el mismo renglón
+  assert.notStrictEqual(de('git -C /Users/a/clon/producto push origin rama'), de('git -C /tmp/otro/producto push origin rama'));
+  assert.strictEqual(de('git -C /tmp/otro/producto push origin rama'), 'Empuja a origin, rama «rama», en la carpeta «/tmp/otro/producto»');
+  // 🔴 sólo se dice en palabras UN comando simple, escrito a la vista. Todo lo demás, tal cual, porque cada forma puede
+  // cambiar sobre qué actúa sin que el renglón lo diga:
+  for (const dudoso of [
+    // comandos encadenados, también dos que se leerían bien por separado
+    'git -C /a push origin main && git -C /b push origin main', 'git push origin main && npm test', 'if true; then git push origin main; fi',
+    // un `cd` delante, que cambia el repo; un guion o una envoltura en el medio; lo que lee de un archivo
+    'cd /otro/repo && gh pr merge 12 --admin', 'pushd /otro; git branch -D vieja', 'bash scripts/prepara.sh && gh pr merge 12 --admin', 'sudo -u otro git push origin rama',
+    'env SOME=1 git push origin rama', 'xargs gh pr merge --admin', 'gh pr merge 12 --admin < numeros.txt',
+    // una variable que no es de un escape del arnés, o una que se expande
+    'SOME_VARIABLE=1 git commit -m a', 'GIT_DIR=/otro/.git git push origin main', 'HOME=/otro git push origin rama', 'PATH=/tmp/x git push origin rama', 'gh pr merge $N --admin',
+    // el programa por una ruta, o una función o un alias con su nombre
+    './git push origin rama', '/tmp/x/gh pr merge 12 --admin', 'alias gh=echo; gh pr merge 12 --admin',
+    // opciones de git que cambian el repo o la configuración, una con valor que no se conoce, otro subcomando
+    'git push origin main -o ci.skip', 'git push --repo=otro', 'git -c user.name=x commit -m a', 'git --git-dir=/otro/.git push origin rama', 'git rebase -i main',
+    'git merge otra --no-commit', 'git commit -m a --fixup HEAD',
+    // un push que borra ramas del remoto sin nombrarlas, que mezcla borrar y empujar, con un lado vacío o con etiquetas
+    'git push --prune origin', 'git push origin :vieja rama', 'git push origin +:rama', 'git push origin :', 'git push origin tag v1', 'git push origin refs/tags/v1',
+    // un merge que sólo apaga el automático, y otros programas
+    'gh pr merge 12 --admin --disable-auto', 'npm test', 'node --env-file=.env pipeline.js start --story 8.3', 'node marker.js clear-session ses-b --lost',
+  ]) assert.strictEqual(de(dudoso), `${TAL_CUAL}${dudoso}`, dudoso);
   // el comando tal cual no muestra la clave de una dirección
   assert.strictEqual(de(`curl https://usuario:clave-secreta${EN}otro.example/x`), `${TAL_CUAL}curl https://otro.example/x`);
-  // un guion del arnés corrido a mano se lee como su pedido
-  assert.strictEqual(de('node marker.js clear-session ses-b --lost'), 'Sobre la sesión «ses-b»');
+  // un comando largo no se muestra cortado (la cola podría ser lo que importa): el cuadro manda a leerlo en el detalle
+  assert.strictEqual(de(`git commit -m "${'palabra '.repeat(40)}" && gh pr merge 13 --admin --other`), 'No lo pude decir en palabras, y el comando es largo para el cuadro: leelo entero en el detalle antes de firmar');
   // sin comando, lo dice y manda al detalle
   assert.strictEqual(de(''), 'No pude leer sobre qué actúa este pedido: miralo entero en el detalle antes de firmar');
   // por la ventana: el cuadro real de un merge que saltea la cola dice el pedido y el repo, y el comando queda en el detalle
@@ -2752,4 +2771,8 @@ test('SignatureSources_NoSourceSignature_SaysInWordsWhatItActsOn @T-615', (t) =>
   // lo que no se lee con seguridad llega al cuadro tal cual: el dueño ve el comando, no una frase que podría ser falsa
   const dudoso = por('gh pr merge 12 --admin -Racme/otro');
   assert.strictEqual(queHaceDe(dudoso), 'No lo pude decir en palabras; el comando: gh pr merge 12 --admin -Racme/otro', dudoso.pregunta);
+  // 🔴 y llega tal cual, con sus rutas: un `cd` a otro repo se ve entero (el cuadro no lo deja en «cd repo»)
+  const conRuta = por('cd /otro/repo && gh pr merge 12 --admin');
+  assert.ok(conRuta.pregunta, conRuta.error);
+  assert.strictEqual(queHaceDe(conRuta), 'No lo pude decir en palabras; el comando: cd /otro/repo && gh pr merge 12 --admin', conRuta.pregunta);
 });
