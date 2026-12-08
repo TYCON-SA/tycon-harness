@@ -676,8 +676,9 @@ function finishCount(dir, meta, before, nuevo, target) {
   if (fs.existsSync(conectar)) {
     try { const EC = require(conectar); if (EC.isRealHome(HOME)) conectado = EC.ensure({ home: HOME, stateDir: STATE, log: (m) => say(`   ${m}`), warn: (m) => say(`   ${m}`) }).state; } catch (e) { say(`   ⚠ no pude conectar engram a Claude Code (${String(e && e.message).split('\n')[0]}): node "${conectar}"`); }
   }
-  if (conectado === 'ready') say('   Reiniciá las sesiones de Claude Code y de Codex para que tomen la versión nueva.');
-  else if (conectado === null || conectado === 'off') say('   Reiniciá las sesiones de Codex para que tomen la versión nueva; para Claude Code, en una terminal: engram setup claude-code (necesita jq).');
+  if (conectado === null || conectado === 'off') say('   Reiniciá las sesiones de Codex para que tomen la versión nueva; para Claude Code, en una terminal: engram setup claude-code (necesita jq).');
+  else if (conectado === 'no-claude-plugged') say('   Reiniciá las sesiones de Codex para que tomen la versión nueva.');
+  else say('   Reiniciá las sesiones de Claude Code y de Codex para que tomen la versión nueva.');
   return 0;
 }
 

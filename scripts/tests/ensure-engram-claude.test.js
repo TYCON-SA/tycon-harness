@@ -57,7 +57,7 @@ function machine(home, { bins = {}, healthy = [], setupWorks = true, jqInstalls 
       if (setupWorks) registerEngram(home);
       return { status: setupWorks ? 0 : 1, stdout: setupOut, stderr: setupWorks ? '' : 'claude plugin marketplace add failed' };
     }
-    if (['winget', 'brew'].includes(cmd)) {
+    if (['winget', 'brew'].includes(path.basename(cmd))) {
       if (jqInstalls) state.bins.jq = '/fake/bin/jq';
       return { status: jqInstalls ? 0 : 1, stdout: '', stderr: '' };
     }
@@ -107,7 +107,7 @@ test('EngramClaude_WindowsSinJq_LoInstalaConWingetYCorreElSetup', (t) => {
   const home = tempHome(t);
   const m = machine(home, { bins: { engram: '/bin/engram', claude: '/bin/claude', winget: '/bin/winget' }, healthy: ['/bin/claude'] });
   const { r, out } = runEnsure(t, home, m);
-  assert.ok(m.state.calls.some((c) => /^winget install --id jqlang\.jq -e .*--silent/.test(c)), m.state.calls.join('\n'));
+  assert.ok(m.state.calls.some((c) => /^\/bin\/winget install --id jqlang\.jq -e .*--silent/.test(c)), m.state.calls.join('\n'));
   assert.ok(m.state.calls.some((c) => c === '/bin/engram setup claude-code --allow-memory-writes'), m.state.calls.join('\n'));
   assert.strictEqual(r.state, 'connected');
   assert.ok(out.log.some((l) => /engram quedó conectado a Claude Code/.test(l)), out.log.join('\n'));
@@ -165,12 +165,13 @@ test('EngramClaude_SetupSaleBienSinRegistrar_NoDiceConectado', (t) => {
   assert.strictEqual(r.state, 'warning');
 });
 
-test('EngramClaude_EngramViejoSinLaOpcion_ReintentaSinElla', (t) => {
+test('EngramClaude_EngramViejoSinLaOpcion_ReintentaSinEllaYAvisaQueVaAPedirPermiso', (t) => {
   const home = tempHome(t);
   const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'], rejectFlag: true });
-  const { r } = runEnsure(t, home, m);
-  assert.strictEqual(r.state, 'connected');
+  const { r, out } = runEnsure(t, home, m);
+  assert.strictEqual(r.state, 'warning');
   assert.ok(m.state.calls.includes('/bin/engram setup claude-code'), m.state.calls.join('\n'));
+  assert.ok(out.warn.some((l) => /pedir permiso/.test(l)), out.warn.join('\n'));
 });
 
 test('EngramClaude_JqNoSeInstala_SigueConElSetupYAvisa', (t) => {
@@ -186,7 +187,7 @@ test('EngramClaude_MacSinJq_UsaHomebrew', (t) => {
   const home = tempHome(t);
   const m = machine(home, { bins: { engram: '/bin/engram', claude: '/bin/claude', brew: '/bin/brew' }, healthy: ['/bin/claude'] });
   const { r } = runEnsure(t, home, m, { platform: 'darwin' });
-  assert.ok(m.state.calls.includes('brew install jq'), m.state.calls.join('\n'));
+  assert.ok(m.state.calls.includes('/bin/brew install jq'), m.state.calls.join('\n'));
   assert.strictEqual(r.state, 'connected');
 });
 
@@ -297,4 +298,48 @@ test('EngramClaude_Arranque_CasaDeLaboratorio_NoLanza', (t) => {
   const r = MODULE().launchIfNeeded({ home, stateDir: path.join(home, 'state'), env: { PATH: '/bin' }, which, spawn: s.spawn });
   assert.strictEqual(r, false);
   assert.strictEqual(s.calls.length, 0);
+});
+
+test('EngramClaude_SoloCodex_NoTocaNadaDeClaude', (t) => {
+  const home = tempHome(t);
+  const m = machine(home, { bins: { engram: '/bin/engram', claude: '/bin/claude', winget: '/bin/winget' }, healthy: ['/bin/claude'] });
+  const { r, out } = runEnsure(t, home, m, { claudeInUse: () => false });
+  assert.strictEqual(r.state, 'no-claude-plugged');
+  assert.deepStrictEqual(m.state.calls, []);
+  assert.deepStrictEqual(out, { log: [], warn: [] });
+});
+
+test('EngramClaude_RegistroConEngramQueYaNoEsta_CorreElSetupDeNuevo', (t) => {
+  const home = tempHome(t);
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { engram: { command: path.join(home, 'brew', 'engram'), args: ['mcp'] } } }));
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const { r } = runEnsure(t, home, m);
+  assert.ok(m.state.calls.some((c) => / setup /.test(` ${c} `)), m.state.calls.join('\n'));
+  assert.strictEqual(r.state, 'connected');
+});
+
+test('EngramClaude_WindowsJqYaInstaladoFueraDelPath_NoCorreElGestor', (t) => {
+  const home = tempHome(t);
+  const bin = path.join(home, 'bin');
+  const engram = touch(path.join(bin, 'engram.exe'));
+  touch(path.join(bin, 'winget.exe'));
+  touch(path.join(home, 'la', 'Microsoft', 'WinGet', 'Links', 'jq.exe'));
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { engram: { command: engram } } }));
+  const calls = [];
+  const out = { log: [], warn: [] };
+  const r = MODULE().ensure({ home, env: { PATH: bin, LOCALAPPDATA: path.join(home, 'la') }, platform: 'win32', run: (c, a) => { calls.push([c, ...a].join(' ')); return { status: 1 }; }, log: (x) => out.log.push(x), warn: (x) => out.warn.push(x) });
+  assert.deepStrictEqual(calls, [], 'ni el gestor ni el setup');
+  assert.strictEqual(r.state, 'ready');
+  assert.deepStrictEqual(out.warn, []);
+});
+
+test('EngramClaude_WindowsAliasDeWindowsApps_CuentaComoEncontrado', (t) => {
+  const home = tempHome(t);
+  const apps = path.join(home, 'WindowsApps');
+  fs.mkdirSync(apps);
+  // un enlace que no resuelve hace lo mismo que el alias de ejecución: statSync falla y lstatSync no
+  fs.symlinkSync(path.join(home, 'no-existe'), path.join(apps, 'winget.exe'));
+  const which = MODULE().whichIn({ PATH: apps }, 'win32');
+  assert.strictEqual(which('winget'), path.join(apps, 'winget.exe'));
+  assert.strictEqual(MODULE().whichIn({ PATH: apps }, 'darwin')('winget.exe'), null, 'fuera de Windows, no');
 });

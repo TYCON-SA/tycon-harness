@@ -79,7 +79,11 @@ function whichIn(env, platform) {
       if (!dir) continue;
       for (const ext of exts) {
         const p = path.join(dir, name + ext);
-        try { if (fs.statSync(p).isFile()) return p; } catch (_) { /* no está acá */ }
+        try { if (fs.statSync(p).isFile()) return p; } catch (_) {
+          // en Windows, `winget` es un alias de ejecución de WindowsApps (un punto de reanálisis): `statSync` falla sobre
+          // él aunque se ejecute. Cuenta lo que existe y no es una carpeta, como en harness/tools.js
+          if (platform === 'win32') { try { if (!fs.lstatSync(p).isDirectory()) return p; } catch (_e) { /* no está acá */ } }
+        }
       }
     }
     return null;
@@ -164,22 +168,46 @@ function claudeJsonPath(home, env) {
   return env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home, '.claude.json');
 }
 
-/** ¿Claude Code tiene registrado el servidor de engram? true · false · null (no se pudo leer un registro que existe). */
-function engramRegistered(home, env) {
+/**
+ * ¿Claude Code tiene registrado el servidor de engram, y su ejecutable está? true · false · null (no se pudo leer un
+ * registro que existe). El registro guarda la ruta del engram de cuando se corrió el setup: si después engram se movió
+ * (otra forma de instalarlo), el registro apunta a nada y cuenta como no conectado. `find` busca un nombre sin ruta.
+ */
+function engramRegistered(home, env, find = null) {
   const file = claudeJsonPath(home, env);
   let raw;
   try { raw = fs.readFileSync(file, 'utf8'); } catch (e) { return e && e.code === 'ENOENT' ? false : null; }
-  try { const j = JSON.parse(raw); return Boolean(j && j.mcpServers && j.mcpServers.engram); } catch (_) { return null; }
+  let entry;
+  try { const j = JSON.parse(raw); entry = j && j.mcpServers && j.mcpServers.engram; } catch (_) { return null; }
+  if (!entry) return false;
+  const cmd = typeof entry.command === 'string' ? entry.command : '';
+  if (!cmd) return true;
+  if (path.isAbsolute(cmd) || /[\\/]/.test(cmd)) { try { return fs.statSync(cmd).isFile(); } catch (_) { return false; } }
+  return find ? Boolean(find(cmd.replace(/\.exe$/i, ''))) : true;
+}
+
+/**
+ * ¿Esta máquina enchufa Claude Code al arnés? Lo dice el estado del arnés (`harness/tools.js`), como en doctor: sin
+ * estado, o con uno de antes de las herramientas, Claude Code. En una máquina sólo de Codex no se toca nada de Claude.
+ */
+function claudePlugged(home, env) {
+  try {
+    const st = require(path.join(__dirname, 'harness', 'state.js')).read(home);
+    return require(path.join(__dirname, 'harness', 'tools.js')).plugged(st && st.state, { home, env }).includes('claude');
+  } catch (_) { return true; }
 }
 
 /** El comando que instala jq sin administrador, o null; y el que se le dice a la persona. */
 function jqInstaller(platform, which) {
   if (platform === 'win32') {
-    if (which('winget')) return { cmd: 'winget', args: ['install', '--id', 'jqlang.jq', '-e', '--source', 'winget', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'], text: 'winget install --id jqlang.jq -e' };
-    if (which('scoop')) return { cmd: 'scoop', args: ['install', 'jq'], text: 'scoop install jq' };
+    const winget = which('winget');
+    const scoop = which('scoop');
+    if (winget) return { cmd: winget, args: ['install', '--id', 'jqlang.jq', '-e', '--source', 'winget', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'], text: 'winget install --id jqlang.jq -e' };
+    if (scoop) return { cmd: scoop, args: ['install', 'jq'], text: 'scoop install jq' };
     return { cmd: null, text: 'winget install --id jqlang.jq -e' };
   }
-  if (which('brew')) return { cmd: 'brew', args: ['install', 'jq'], text: 'brew install jq' };
+  const brew = which('brew');
+  if (brew) return { cmd: brew, args: ['install', 'jq'], text: 'brew install jq' };
   return { cmd: null, text: platform === 'darwin' ? 'brew install jq' : 'sudo apt install jq  (o el gestor de tu distribución)' };
 }
 
@@ -219,15 +247,17 @@ function brokenText(b, platform) {
 }
 
 /**
- * `{ home, env, platform, run, which, stateDir, now, log, warn, background }` → `{ state, claude, jq }`.
- * state: 'off' · 'no-engram' · 'ready' (ya estaba) · 'connected' · 'no-claude' · 'warning' (algo quedó sin hacer y se avisó).
- * `run` y `which` se pasan en las pruebas. `background`: un intento de setup y uno de jq por día como mucho.
+ * `{ home, env, platform, run, which, stateDir, now, log, warn, background, claudeInUse }` → `{ state, claude, jq }`.
+ * state: 'off' · 'no-engram' · 'no-claude-plugged' (máquina sólo de Codex: no toca nada) · 'ready' (ya estaba) ·
+ * 'connected' · 'no-claude' · 'warning' (algo quedó sin hacer y se avisó).
+ * `run`, `which` y `claudeInUse` se pasan en las pruebas. `background`: un intento de setup y uno de jq por día como mucho.
  */
-function ensure({ home = os.homedir(), env = process.env, platform = process.platform, run = runReal, which = null, stateDir = null, now = Date.now, log = (m) => process.stdout.write(`${m}\n`), warn = (m) => process.stderr.write(`${m}\n`), background = false } = {}) {
+function ensure({ home = os.homedir(), env = process.env, platform = process.platform, run = runReal, which = null, stateDir = null, now = Date.now, log = (m) => process.stdout.write(`${m}\n`), warn = (m) => process.stderr.write(`${m}\n`), background = false, claudeInUse = claudePlugged } = {}) {
   if (env.TYCON_ENGRAM_CLAUDE_SETUP === '0') return { state: 'off', claude: null, jq: null };
   const find = which || whichIn(env, platform);
   const engram = find('engram');
   if (!engram) return { state: 'no-engram', claude: null, jq: null };
+  if (!claudeInUse(home, env)) return { state: 'no-claude-plugged', claude: null, jq: null };
   const t = now();
   const stampOf = (k) => (stateDir ? path.join(stateDir, STAMP[k]) : null);
   let problems = 0;
@@ -237,7 +267,11 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
   let jq = Boolean(find('jq'));
   if (!jq) {
     const inst = jqInstaller(platform, find);
-    if (inst.cmd && !(background && recent(stampOf('jq'), t))) {
+    // ya instalado en una carpeta que este proceso no ve (VS Code abierto desde antes de instalarlo): no se corre el
+    // gestor, que sale distinto de 0 con «ya instalado» y daría un aviso falso
+    const seenAfter = which || whichIn(withPath(env, [], newJqDirs(platform, env, home)), platform);
+    if (seenAfter('jq')) { jq = true; jqDirs = newJqDirs(platform, env, home); }
+    if (!jq && inst.cmd && !(background && recent(stampOf('jq'), t))) {
       if (background) stamp(stampOf('jq'), t);
       log(`▸ tycon: falta jq (lo usan los guiones del plugin de engram). Instalando con: ${inst.text}`);
       const r = run(inst.cmd, inst.args, { env: { ...env, HOMEBREW_NO_AUTO_UPDATE: '1', NONINTERACTIVE: '1' }, timeout: INSTALL_TIMEOUT_MS, cwd: home });
@@ -250,7 +284,7 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
   }
 
   // 2. ¿ya conectado?
-  if (engramRegistered(home, env) === true) return { state: problems ? 'warning' : 'ready', claude: null, jq };
+  if (engramRegistered(home, env, find) === true) return { state: problems ? 'warning' : 'ready', claude: null, jq };
 
   // 3. un claude que arranque
   const c = findClaude({ home, env, platform, run, which: find });
@@ -269,12 +303,15 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
   log(`▸ tycon: conectando engram a Claude Code (engram setup claude-code, con el claude ${c.ok.version} de ${SOURCE_NAMES[c.ok.source]})`);
   const setup = (args) => run(engram, ['setup', 'claude-code', ...args], { env: setupEnv, timeout: SETUP_TIMEOUT_MS, input: '', cwd });
   let r;
+  let withoutPermissions = false;
   try {
     r = setup(['--allow-memory-writes']);
-    if (r && r.status !== 0 && /allow-memory-writes/.test(`${r.stderr || ''}${r.stdout || ''}`)) r = setup([]);
+    if (r && r.status !== 0 && /allow-memory-writes/.test(`${r.stderr || ''}${r.stdout || ''}`)) { withoutPermissions = true; r = setup([]); }
   } finally { if (cwd && cwd !== home) { try { fs.rmSync(cwd, { recursive: true, force: true }); } catch (_) { /* queda en el temporal */ } } }
-  if (r && r.status === 0 && engramRegistered(home, env) === true) {
+  if (r && r.status === 0 && engramRegistered(home, env, find) === true) {
     log('  ✓ engram quedó conectado a Claude Code. Reiniciá las sesiones de Claude Code (en VS Code, cerralo entero y abrilo) para que tomen la memoria.');
+    // un engram que no conoce la opción: conectado, pero sin las herramientas de guardar memoria entre las permitidas
+    if (withoutPermissions) { warn(`⚠️  tycon: este engram (${engram}) no permite sumar sus herramientas a las permitidas sin preguntar: Claude Code va a pedir permiso en cada recuerdo que guarde. Se arregla con la versión de engram que fija el arnés.`); return { state: 'warning', claude: c.ok, jq }; }
     return { state: problems ? 'warning' : 'connected', claude: c.ok, jq };
   }
   const why = r && r.error && r.error.code === 'ETIMEDOUT' ? 'se pasó de 5 minutos' : r && r.status === 0 ? 'salió bien pero Claude Code no tiene registrado el servidor de engram' : `salió con ${r && r.status !== null ? r.status : 'error'}: ${lastLines(r)}`;
@@ -322,8 +359,8 @@ function launchIfNeeded({ home, stateDir, env = process.env, platform = process.
     if (recent(checkStamp, now())) return false;
     stamp(checkStamp, now());
     const find = which || whichIn(env, platform);
-    if (!find('engram')) return false;
-    if (find('jq') && engramRegistered(home, env) !== false) return false;
+    if (!find('engram') || !claudePlugged(home, env)) return false;
+    if (find('jq') && engramRegistered(home, env, find) !== false) return false;
     // separado de la consola que lo lanzó y sin nada atado: termina solo, y el freno de firmas no lo cuenta como una
     // consola de fondo viva. Corre desde la casa: en Windows `cmd` busca primero en la carpeta actual
     const child = spawn(process.execPath, [__filename, '--background', '--state-dir', stateDir], { detached: true, stdio: 'ignore', windowsHide: true, cwd: home, env });
@@ -351,14 +388,14 @@ function doctorItems({ home = os.homedir(), env = process.env, platform = proces
     else items.push({ level: 'warn', text: `claude de consola: ${consoleBin} está pero no arranca (${s.reason}${npmBrokenHint(consoleBin, platform)}) — instalá el nativo ${nativeInstall(platform)}; si vino por npm, sacalo antes: npm uninstall -g @anthropic-ai/claude-code` });
   }
   if (!engramOn || !find('engram')) return items;
-  const reg = engramRegistered(home, env);
+  const reg = engramRegistered(home, env, find);
   if (reg === true) items.push({ level: 'ok', text: 'engram: conectado a Claude Code' });
   else items.push({ level: 'warn', text: `engram: ${reg === null ? 'no pude leer el registro de Claude Code' : 'no está conectado a Claude Code (falta engram setup claude-code)'} — corré: node "${__filename}" (busca un claude que arranque, también el de la extensión de VS Code)` });
   if (!find('jq')) items.push({ level: 'warn', text: `engram: falta jq, y sin él los guiones del plugin de engram no corren — ${jqInstaller(platform, find).text}` });
   return items;
 }
 
-module.exports = { ensure, forInstall, launchIfNeeded, doctorItems, findClaude, engramRegistered, isRealHome, STAMP, LOG_FILE };
+module.exports = { ensure, forInstall, launchIfNeeded, doctorItems, findClaude, engramRegistered, claudePlugged, isRealHome, whichIn, STAMP, LOG_FILE };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
