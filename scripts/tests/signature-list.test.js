@@ -1286,7 +1286,7 @@ test('Lista_FirmaPorTerminal_LaCarpetaEscritaDeOtraForma_MismaClave — @fix-T-3
   const delFreno = sl.claveDe('control-change', SESION_VM, palabras(PEDIDO_VM()), EN_WIN('C:\\lab\\coordi'));
   assert.strictEqual(sl.claveDe('control-change', SESION_VM, TERMINAL_VM(), EN_WIN('C:\\lab\\t389')), delFreno, 'la terminal y el freno no dan la misma clave');
   // las otras escrituras de la misma carpeta: Git Bash, mayúsculas, barra al final, relativa a la carpeta en que corre
-  for (const [raiz, cwd] of [['/c/lab/t389/th', 'C:\\lab\\t389'], ['c:\\LAB\\T389\\TH\\', 'C:\\lab\\t389'], ['th', 'C:\\lab\\t389'], ['.', 'C:\\lab\\t389\\th'], ['C:/lab/t389/th', '/c/lab/t389']]) {
+  for (const [raiz, cwd] of [['/c/lab/t389/th', 'C:\\lab\\t389'], ['c:\\LAB\\T389\\TH\\', 'C:\\lab\\t389'], ['th', 'C:\\lab\\t389'], ['.', 'C:\\lab\\t389\\th'], ['C:/lab/t389/th', '/c/lab/t389'], ['th', '/c/lab/t389']]) {
     assert.strictEqual(sl.claveDe('control-change', SESION_VM, TERMINAL_VM(raiz), EN_WIN(cwd)), delFreno, `${raiz} desde ${cwd}`);
   }
   // otra carpeta, otra huella u otra firma son otro pedido: su firma no lo cierra

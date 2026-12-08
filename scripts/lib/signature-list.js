@@ -255,7 +255,8 @@ function raizNormalizada(raiz, cwd, plataforma = process.platform) {
 // claves y la firma no sacaba el pedido de la lista del dueño (T-389, prueba T). Sólo cambia la escritura: otra carpeta
 // sigue siendo otro pedido. Una carpeta que no se puede resolver queda como se escribió
 function conRaizNormalizada(w, { cwd, plataforma } = {}) {
-  const guion = String(w[0] || '').replace(/\\/g, '/').split('/').pop();
+  // el nombre del guion sin distinguir mayúsculas, como la forma canónica (en Windows se puede escribir de las dos formas)
+  const guion = String(w[0] || '').replace(/\\/g, '/').split('/').pop().toLowerCase();
   if (![GUION_DE_CONSTANCIAS, ENTRADA_DE_CONSTANCIAS].includes(guion) || w[1] !== 'approve') return w;
   return w.map((x, k) => {
     if (k < 1 || w[k - 1] !== '--root' || x === undefined || String(x).startsWith('-')) return x;
