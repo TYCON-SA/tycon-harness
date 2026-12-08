@@ -394,6 +394,47 @@ function enComillasSimples(s, pos) {
 }
 
 /**
+ * ¿La comilla doble de la posición `pos` abre unas comillas del shell? Se lee lo anterior con sus comillas, sus escapes,
+ * sus comentarios y sus `$(…)` (también adentro de comillas dobles: `"$(cat > "$X/m.js")"`). El texto llega con los
+ * cuerpos de los heredocs en blanco. Lo que este lector no sigue (`$'…'`, comillas adentro de comillas invertidas, un
+ * `case` cuyo `)` no cierra nada, un comentario sin fin) responde que no: quien pregunta lee como si no supiera.
+ */
+function abreComillasDobles(s, pos) {
+  const texto = String(s || '');
+  if (pos < 0 || pos >= texto.length || texto[pos] !== '"') return false;
+  // el contexto de cada nivel: '' afuera, '(' adentro de un `$(…)` o un paréntesis suyo, y cada comilla
+  const pila = [''];
+  for (let i = 0; i < pos; i++) {
+    const ctx = pila[pila.length - 1];
+    const c = texto[i];
+    if (ctx === "'") { if (c === "'") pila.pop(); continue; }
+    if (c === '\\') { i++; if (i >= pos) return false; continue; }
+    if (ctx === '`') { if (c === '`') pila.pop(); else if (c === '"' || c === "'") return false; continue; }
+    if (ctx === '"') {
+      if (c === '"') pila.pop();
+      else if (c === '$' && texto[i + 1] === '(') { pila.push('('); i++; }
+      else if (c === '`') pila.push('`');
+      continue;
+    }
+    // afuera, o adentro de un `$(…)`; un `case` como orden (su `)` no cierra nada) no se sigue
+    if (c === 'c' && texto.startsWith('case', i) && (i === 0 || /[\s;&|()]/.test(texto[i - 1])) && /\s/.test(texto[i + 4] || '')) return false;
+    if (c === '#' && (i === 0 || /[\s;&|()]/.test(texto[i - 1]))) {
+      const fin = texto.indexOf('\n', i);
+      if (fin < 0 || fin >= pos) return false;
+      i = fin;
+      continue;
+    }
+    if (c === '$' && texto[i + 1] === "'") return false;
+    if (c === '$' && texto[i + 1] === '(') { pila.push('('); i++; continue; }
+    if (ctx === '(' && c === '(') { pila.push('('); continue; }
+    if (ctx === '(' && c === ')') { pila.pop(); continue; }
+    if (c === "'" || c === '"' || c === '`') pila.push(c);
+  }
+  const fin = pila[pila.length - 1];
+  return fin === '' || fin === '(';
+}
+
+/**
  * La carpeta que crea un `$(mktemp …)` asignado a una variable, con sus `X` sin reemplazar (`/tmp/probe.XXXXXX`), o
  * null si no se sabe. Lo que importa es DÓNDE queda: la cantidad de carpetas es la misma que la del molde, así que un
  * `..` después se resuelve igual. Se lee sólo la forma sencilla: `-d`, `-q`, `-u`, `-t <prefijo>`, `-p <carpeta
@@ -578,4 +619,4 @@ function expandirRutaSinRed(cmd, raw, opts) {
   return { valor: resultados[0].valor, sinResolver: [], ...(resultados.some((r) => r.temporal) ? { temporal: true } : {}), ...(alternativas.length ? { alternativas } : {}) };
 }
 
-module.exports = { asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, ilegible };
+module.exports = { asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, abreComillasDobles };

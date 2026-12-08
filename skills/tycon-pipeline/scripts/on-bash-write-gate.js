@@ -833,13 +833,14 @@ function handleCarrilEHistoria(event, opts = {}) {
     const comparable = (x) => { const s = enWindows ? String(x).replace(/\\/g, '/') : String(x); return sinMayusculas ? s.toLowerCase() : s; };
     const deGitBash = (z) => (enWindows && /^[A-Za-z]:[\\/]/.test(String(z)) ? [`/${String(z)[0].toLowerCase()}${String(z).slice(2)}`] : []);
     const nombresDeZona = [...zonas().filter(Boolean), ...(casa ? [path.join(casa, '.tycon')] : [])].flatMap(formasDe).flatMap((z) => [z, ...deGitBash(z)]).map(comparable);
-    const nombraZona = (t) => /(?:~|\$\{?HOME\}?)[\\/]\.tycon\b/i.test(t) || nombresDeZona.some((z) => comparable(t).includes(z));
+    // (`$USERPROFILE` es la casa en Windows)
+    const nombraZona = (t) => /(?:~|\$\{?(?:HOME|USERPROFILE)\}?)[\\/]\.tycon\b/i.test(t) || nombresDeZona.some((z) => comparable(t).includes(z));
     // un `cd` solo en el comando deja la carpeta en la casa
     const cdSolo = /(^|[;&|(]\s*)cd\s*(?=$|[;&|)])/.test(String(cmd));
     const nombraCasa = (t) => {
       const sinSimples = String(t).replace(/'[^']*'/g, "''");
       // `pwd` parado en la casa (o en una carpeta que contiene una zona) también la nombra
-      return /(^|[^\w~])~(?=[\/\s)`;|&"]|$)|\$\{?HOME\b/.test(sinSimples) || /(^|[;&|(]\s*)cd\s*(?=$|[;&|)])/.test(sinSimples)
+      return /(^|[^\w~])~(?=[\/\s)`;|&"]|$)|\$\{?(?:HOME|USERPROFILE)\b/.test(sinSimples) || /(^|[;&|(]\s*)cd\s*(?=$|[;&|)])/.test(sinSimples)
         || (/(^|[;&|(\s])pwd\b/.test(sinSimples) && (cdSolo || zonas().some((z) => z && (isInside(cwd, z) || isInside(z, cwd)))))
         // la casa pedida a otro programa: `printenv HOME`, `os.homedir()`, `Path.home()`, `expanduser`, `getenv("HOME")`
         || /\bprintenv\s+HOME\b|\bhomedir\s*\(|\bPath\.home\s*\(|\bexpanduser\b|\bgetenv\s*\(\s*\\?["']?HOME\b|\bENV\s*\[\s*\\?["']HOME/.test(t);
@@ -863,33 +864,41 @@ function handleCarrilEHistoria(event, opts = {}) {
     // (sólo si hay algo que resolver: leer las asignaciones recorre los heredocs, y cuesta)
     if (/[$`]/.test(String(cmd))) { try { asigs = require('./lib/command-vars.js').asignaciones(cmd); } catch (e) { logHookError(e); } }
     // ¿el destino arranca adentro de unas comillas dobles? Sí cuando la comilla de antes es de un renglón del comando
-    // (no del cuerpo de un heredoc) y lo anterior a ella se lee entero con sus comillas cerradas. Leída desde afuera, su
-    // comilla de cierre abriría otras y la palabra se comería el resto del comando: `node "$X/m.js" ~/.tycon/h` nombraba
-    // la casa del arnés. Si lo anterior no se lee (una comilla escapada, un comentario), se lee desde afuera, como antes
+    // (no del cuerpo de un heredoc) y abre unas comillas. Leída desde afuera, su comilla de cierre abriría otras y la
+    // palabra se comería el resto del comando: `node "$X/m.js" ~/.tycon/h` nombraba la casa del arnés. Si lo anterior
+    // no se sabe leer, se lee desde afuera, como antes
     let sinCuerpos = null;
     const arrancaEntreComillas = (texto, desde) => {
       if (desde < 1) return false;
       try {
         const cv = require('./lib/command-vars.js');
         if (sinCuerpos === null) sinCuerpos = cv.sinCuerposDeHeredoc(texto);
-        return sinCuerpos[desde - 1] === '"' && !cv.ilegible(sinCuerpos.slice(0, desde - 1));
+        return cv.abreComillasDobles(sinCuerpos, desde - 1);
       } catch (e) { logHookError(e); return false; }
     };
     // la palabra entera del shell desde donde empieza el destino: el lector corta en una comilla o en un blanco adentro
     // de un `$(…)` (`"$HOME"/x/$(echo a)/y` llega como `$HOME`)
+    // (adentro de un `${…}` o de comillas invertidas, una comilla doble no cierra la palabra ni un blanco la corta:
+    // `"${NOSE:+"x y"}$HOME/…"` es una sola palabra)
     const palabraEntera = (texto, desde) => {
       let modo = arrancaEntreComillas(texto, desde) ? '"' : '';
       let hondo = 0;
+      let llaves = 0;
+      let invertida = false;
       let k = desde;
       for (; k < texto.length && k < desde + 20000; k++) {
         const ch = texto[k];
         if (modo === "'") { if (ch === "'") modo = ''; continue; }
         if (ch === '\\') { k++; continue; }
+        if (ch === '{' && texto[k - 1] === '$') { llaves++; continue; }
+        if (ch === '}' && llaves) { llaves--; continue; }
+        if (ch === '`') { invertida = !invertida; continue; }
+        if (ch === '"' && (llaves || invertida)) continue;
         if (modo === '"') { if (ch === '"') modo = ''; else if (ch === '(' && texto[k - 1] === '$') hondo++; else if (ch === ')' && hondo) hondo--; continue; }
         if (ch === "'" || ch === '"') { modo = ch; continue; }
         if (ch === '(') { hondo++; continue; }
         if (ch === ')') { if (!hondo) break; hondo--; continue; }
-        if (!hondo && /[\s;&|<>]/.test(ch)) break;
+        if (!hondo && !llaves && !invertida && /[\s;&|<>]/.test(ch)) break;
       }
       return texto.slice(desde, k);
     };

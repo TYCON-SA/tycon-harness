@@ -2158,7 +2158,7 @@ test('EscrituraAlEstado_ConDestinoSinResolverYExtension_Frena', () => {
 // afuera de ellas: su comilla de cierre abría otras y la palabra se comía el resto del comando. Un guion escrito en la
 // carpeta temporal del trabajo y corrido después con la carpeta del arnés como argumento (`node "$X/m.js" ~/.tycon/h`)
 // frenaba como «escritura directa al estado del pipeline». Lo que sí escribe en el estado, con la ruta pegada a la
-// comilla de cierre o adentro de las comillas, sigue frenando.
+// comilla de cierre, adentro de las comillas o después de un `$(…)`, sigue frenando.
 test('EscrituraAlEstado_DestinoEntreComillasYLaCasaEnOtroArgumento_NoFrena', () => {
   const { stateDir, repo } = corridaAbierta();
   const E = conBarras(stateDir);
@@ -2174,33 +2174,62 @@ test('EscrituraAlEstado_DestinoEntreComillasYLaCasaEnOtroArgumento_NoFrena', () 
       // las formas de Windows: barras invertidas, la carpeta temporal (`$TEMP`, `$TMP`, `%TEMP%`), la letra de la unidad
       // y la forma de Git Bash
       `cat > "$CLAUDE_JOB_DIR\\tmp\\medir.js" ${guion}node "$CLAUDE_JOB_DIR\\tmp\\medir.js" "$HOME\\.tycon\\harness"`,
-      `cat > "$TEMP\\medir.js" ${guion}node "$TEMP\\medir.js" D:\\datos\\.tycon\\harness "$HOME\\.tycon\\harness"`,
+      `cat > "$TEMP\\medir.js" ${guion}node "$TEMP\\medir.js" D:\\datos\\.tycon\\harness "$USERPROFILE\\.tycon\\harness"`,
       `cat > "$TMP/medir.js" ${guion}node "$TMP/medir.js" "%TEMP%\\salida.txt" D:/datos/.tycon/harness ~/.tycon/harness`,
       `cat > "$TEMP/medir.js" ${guion}node "$TEMP/medir.js" /d/datos/.tycon/harness "\${HOME}/.tycon/harness"`,
       // sin heredoc: el destino entre comillas y la casa en el comando que sigue
       'echo x > "$NOSE/notas.txt"; ls ~/.tycon/harness',
+      // antes del destino, un comentario, una comilla escapada, o el destino adentro de `"$(…)"`
+      `# medir\ncat > "$CLAUDE_JOB_DIR/tmp/medir.js" ${guion}node "$CLAUDE_JOB_DIR/tmp/medir.js" ~/.tycon/harness`,
+      `echo "{\\"a\\":1}" > /dev/null\ncat > "$TEMP\\medir.js" ${guion}node "$TEMP\\medir.js" "$HOME\\.tycon\\harness"`,
+      'R="$(echo x > "$NOSE/notas.txt"; ls ~/.tycon/harness)"',
+      // la palabra `case` entre comillas o adentro de una opción no es un `case`
+      `git log --grep="edge case" --regexp-ignore-case -1\ncat > "$CLAUDE_JOB_DIR/tmp/medir.js" ${guion}node "$CLAUDE_JOB_DIR/tmp/medir.js" ~/.tycon/harness`,
     ]) {
       const r = bash.handle(ev(c), { stateDir, installedRoots: [arnes] });
+      // (con la ejecución abierta de la prueba, el freno de código por consola puede cortar antes: no es éste)
       assert.ok(!(r && r.block && /ESTADO/.test(r.block)), `${JSON.stringify(c)}: ${r && r.block}`);
     }
-    // lo que sí escribe en el estado: la ruta adentro de las comillas, pegada a la comilla de cierre y con barras
-    // invertidas
+    // lo que sí escribe en el estado: la ruta adentro de las comillas, pegada a la comilla de cierre, después de un
+    // `$(…)` y con barras invertidas (en Windows separan carpetas; en Mac nombran igual la casa del arnés)
     for (const c of [
       'cat > "$NOSE $HOME/.tycon/state/x.json"',
       'cat > "$NOSE"$HOME/.tycon/state/x.json',
+      'cat > "$NOSE"$(true)$HOME/.tycon/state/x.json',
       'cat > "$NOSE$HOME\\.tycon\\state\\x.json"',
+      'cat > "$NOSE$USERPROFILE\\.tycon\\state\\x.json"',
       'cat > "$NOSE"\'\'"$HOME\\.tycon\\state\\x.json"',
       'cat > "$NOSE""$HOME/.tycon/state/x.json"',
       `cat > "$NOSE"${E}/gates.log`,
       `cat > "$NOSE ${E}/gates.log"`,
       `cat > "$CLAUDE_JOB_DIR"~/.tycon/state/x.json ${guion}node "$CLAUDE_JOB_DIR/tmp/medir.js"`,
-      // con algo antes que el lector no sabe leer (una comilla escapada), se lee como antes: frena
       'echo \\" ; cat > "$NOSE"$HOME/.tycon/state/x.json',
+      '# x "\ncat > "$NOSE"$(true)$HOME/.tycon/state/x.json',
+      // adentro de un `${…}` o de comillas invertidas, la comilla doble no cierra la palabra
+      'cat > "${NOSE:+"x y"}$HOME/.tycon/state/$(date +%F).json"',
+      'cat > "$NOSE`true "a b"`$HOME/.tycon/state/x.json"',
+      'echo x > "$(cygpath "$USERPROFILE")/.tycon/state/x.json"',
     ]) {
       const r = bash.handle(ev(c), { stateDir, installedRoots: [arnes] });
       assert.ok(r && r.block && /ESTADO/.test(r.block), `${JSON.stringify(c)}: ${r && r.block}`);
     }
   });
+});
+
+// 🔴 Falla con (T-690): el lector que dice si una comilla doble abre unas comillas. Lo que no sabe leer responde que no,
+// y el freno lee la palabra como antes (más larga: frena de más, nunca de menos)
+test('AbreComillasDobles_LeeComentariosEscapesYSustituciones', () => {
+  const { abreComillasDobles } = require(path.join(SCRIPTS, 'lib', 'command-vars.js'));
+  const en = (s, marca = '"$X') => abreComillasDobles(s, s.lastIndexOf(marca));
+  for (const s of ['cat > "$X/m.js"', '# un "comentario\ncat > "$X/m.js"', 'echo "{\\"a\\":1}"; cat > "$X/m.js"',
+    'R="$(cat > "$X/m.js")"', "echo 'a\"b'; cat > \"$X/m.js\"", 'echo $(( 1 + 2 )) "a"; cat > "$X/m.js"',
+    'git log --grep="edge case" --ignore-case; cat > "$X/m.js"']) {
+    assert.strictEqual(en(s), true, JSON.stringify(s));
+  }
+  for (const s of ['echo "a"$X', 'echo \\"$X', "echo '\"$X'", 'echo "a "$X', "echo $'\\'' \"$X", 'echo `echo "a` "$X',
+    'case a in a) echo "$X', 'R="$(case $x in a) cat > "$X', 'echo # sin fin "$X']) {
+    assert.strictEqual(en(s), false, JSON.stringify(s));
+  }
 });
 
 // 🔴 Lo que en Windows sí escribe en el estado o en el arnés instalado: la ruta entre comillas (bash conserva las barras
