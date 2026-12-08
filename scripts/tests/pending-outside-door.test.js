@@ -10,6 +10,7 @@
  * T3 FueraDeLaPuerta_PropuestaNueva_SeVe_ElEstadoNo  T4 FueraDeLaPuerta_FinesDeRenglonDeWindows
  * T5 FueraDeLaPuerta_Aviso_UnaVezYDesdeLaMudanza     T6 FueraDeLaPuerta_SinGit_NoMedido
  * T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado     T8 FueraDeLaPuerta_SoloLosCongelados_YElDiaEntero
+ * T9 FueraDeLaPuerta_PreCommit_MergeEnCurso
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -183,4 +184,32 @@ test('T8 FueraDeLaPuerta_SoloLosCongelados_YElDiaEntero @T-596: un todo.md sin l
   const ds = OD.detect(s, { since: '2026-12-01' });
   assert.strictEqual(ds.ok, false, JSON.stringify(ds));
   assert.match(ds.motivo, /clon superficial/);
+});
+
+test('T9 FueraDeLaPuerta_PreCommit_MergeEnCurso @T-596: en un merge en curso, lo que ya traía el otro padre no lo abre este commit; una deuda que suma el merge sí', () => {
+  const CHECK = path.join(ROOT, 'scripts', 'ci', 'check-frozen-pending.js');
+  const dated = { GIT_AUTHOR_DATE: '2026-12-01T10:00:00Z', GIT_COMMITTER_DATE: '2026-12-01T10:00:00Z' };
+  const unfrozen = '# TODO\n\n- [ ] [DEF-1.1-vieja] una deuda de antes\n';
+  const r = repo([{ date: dated.GIT_AUTHOR_DATE, files: { [TODO]: unfrozen } }]);
+  const commit = (rel, text, msg) => { fs.writeFileSync(path.join(r.dir, rel), text); git(r.dir, ['add', rel]); git(r.dir, ['commit', '--quiet', '-m', msg], dated); };
+  // la rama sale antes de la nota de congelado y no toca la lista
+  git(r.dir, ['checkout', '--quiet', '-b', 'rama']);
+  commit('otra.txt', 'uno\n', 'la rama');
+  // main abre una deuda y después congela el archivo
+  git(r.dir, ['checkout', '--quiet', 'main']);
+  const fromMain = `${unfrozen}- [ ] [DEF-2.2-de-main] la abrió main antes de congelar\n`;
+  commit(TODO, fromMain, 'main abre una deuda');
+  const frozen = fromMain.replace('# TODO\n', `# TODO\n${OD.MARCA}\n`);
+  commit(TODO, frozen, 'main congela');
+  git(r.dir, ['checkout', '--quiet', 'rama']);
+  git(r.dir, ['merge', '--quiet', '--no-commit', '--no-ff', 'main'], dated);
+  const look = () => spawnSync(process.execPath, [CHECK, '--repo', r.dir], { env: env(), encoding: 'utf8', windowsHide: true });
+  const merged = look();
+  assert.strictEqual(merged.status, 0, `lo que trajo main no es de este commit\n${merged.stderr}`);
+  fs.writeFileSync(path.join(r.dir, TODO), `${frozen}- [ ] [DEF-3.3-en-el-merge] la suma el merge\n`);
+  git(r.dir, ['add', TODO]);
+  const added = look();
+  assert.strictEqual(added.status, 1, added.stderr);
+  assert.match(added.stderr, /este commit abre la deuda «DEF-3\.3-en-el-merge»/);
+  assert.doesNotMatch(added.stderr, /DEF-2\.2-de-main/);
 });

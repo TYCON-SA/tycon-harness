@@ -342,11 +342,14 @@ const FROZEN_CHECK = 'scripts/ci/check-frozen-pending.js';
 test('PublicInventory_FrozenPending_HasItsStep', { skip: SIN_GANCHO_PUBLICO }, () => {
   const inventory = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
   assert.deepStrictEqual(inventory.controls.filter((c) => c.script === FROZEN_CHECK), [{ name: 'frozen-pending', script: FROZEN_CHECK, rules: [] }]);
-  const r = spawnSync('bash', [RBC, 'check-inventory', '--root', RAIZ], { env: ENV, encoding: 'utf8', windowsHide: true });
-  const out = `${r.stdout || ''}${r.stderr || ''}`;
-  assert.ok(r.status === 0 || r.status === 1, `el control del inventario corrió (${r.status})\n${out}`);
-  // cualquier renglón que lo nombre es un problema suyo: «ningún paso corre», «control sin inventariar», un dato sin clasificar
-  assert.doesNotMatch(out, /check-frozen-pending\.js/);
+  // el inventario da «ningún paso corre» por un control que el gancho no llama: lo llama un renglón vivo de su tramo
+  // (ni comentario ni echo), con la forma que reconoce el detector del inventario, y el tramo lleva su filtro
+  const section = fs.readFileSync(HOOK, 'utf8').split(/\n(?=# ── )/).find((s) => s.includes(`/${FROZEN_CHECK}`));
+  assert.ok(section, 'el gancho tiene el tramo del control');
+  const live = section.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && !/^echo\b/.test(l));
+  const called = live.flatMap((l) => [...l.matchAll(/\$\{?(?:REPO_ROOT|TCG)\}?\/([\w.@/-]+?\.(?:js|sh))(?![\w.])/g)].map((x) => x[1]));
+  assert.deepStrictEqual([...new Set(called)], [FROZEN_CHECK]);
+  assert.ok(live.some((l) => l.includes(`_checks_wanted ${FROZEN_CHECK};`)), 'el tramo lleva su filtro');
 });
 
 test('PublicHook_FrozenPending_BlocksNewPendingInFrozenFile', { skip: SIN_GANCHO_PUBLICO }, () => {
