@@ -1304,7 +1304,7 @@ fi
 # ▲ CLAUDE_OFF
 
 # ============================================================
-# Versión de engram vs el pin del equipo. AVISA, nunca actualiza —
+# Versión de engram vs la que fija el arnés. AVISA, nunca actualiza desde acá (lo hace el cierre de sesión) —
 # los chunks de `.engram/` se comparten por git y la deriva de versiones puede
 # partir la memoria en dos formatos con falla silenciosa. Ver el header de
 # check-engram-version.sh. Silencioso si coincide. Opt-out:
@@ -1314,9 +1314,9 @@ ENGRAM_VER_CHECK="$SCRIPT_DIR/setup/check-engram-version.sh"
 # Los tres chequeos de engram (versión, sqlite3, nombre de proyecto) sólo con la integración prendida.
 if [[ "$TYCON_INTEG_ENGRAM" == "1" && -f "$ENGRAM_VER_CHECK" ]]; then
   if [[ "$CHECK_ONLY" == "1" ]]; then
-    # --check no escribe: el `--check` de ese script fuerza los avisos. El chequeo ya no actualiza engram nunca;
-    # la variable se sigue pasando y no cambia nada.
-    TYCON_ENGRAM_AUTO_UPGRADE=0 bash "$ENGRAM_VER_CHECK" --check 2>/dev/null || true
+    # --check no escribe: el `--check` de ese script fuerza los avisos. El chequeo no actualiza engram nunca (lo
+    # actualiza el gancho del cierre de sesión, scripts/hooks/engram-auto-upgrade.js).
+    bash "$ENGRAM_VER_CHECK" --check 2>/dev/null || true
   else
     bash "$ENGRAM_VER_CHECK" 2>/dev/null || true
   fi
@@ -1338,6 +1338,20 @@ if [[ "$TYCON_INTEG_ENGRAM" == "1" && -f "$SQLITE_ENSURE" && "$CHECK_ONLY" != "1
   # existiría y no lo vería nadie. O sea, el arreglo de "no te quedes callado" quedaría anulado por
   # quien lo invoca. El `|| true` se conserva: esto nunca puede romper el arranque.
   bash "$SQLITE_ENSURE" || true
+fi
+
+# ============================================================
+# Requisitos de BMAD 7: `uv` y un Python 3.11 o más. Si faltan, los instala sin pedir administrador cuando puede
+# (Homebrew, pipx, `uv python install`); si no, avisa con el paso exacto y la instalación sigue. Silencioso si ya están.
+# Sólo hace algo corrido a mano en una terminal: en cada arranque y en las pruebas sale callado (lo de la instalación lo
+# hace `harness.js install`, que muestra el aviso).
+# Sin `2>/dev/null`, como el de sqlite3: el aviso va por stderr. Opt-outs: TYCON_NO_UV_CHECK=1 · TYCON_UV_AUTO_INSTALL=0.
+# ============================================================
+UV_ENSURE="$SCRIPT_DIR/setup/ensure-uv-python.js"
+# sólo con la salida en una terminal (una persona que lo corre a mano): en el arranque de cada sesión no hace nada, y
+# lanzarlo igual suma un proceso de Node a cada arranque
+if [[ -f "$UV_ENSURE" && "$CHECK_ONLY" != "1" && -t 1 ]] && command -v node >/dev/null 2>&1; then
+  node "$UV_ENSURE" || true
 fi
 
 # ============================================================

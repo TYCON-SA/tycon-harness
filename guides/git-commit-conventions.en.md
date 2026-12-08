@@ -95,8 +95,9 @@ BIEN: chore(ci): re-trigger pipeline tras rotación del permiso de la CI en Key 
 
 ## Rebuild before commit — do not commit code that does not compile
 
-Inside a run, the test gate builds what it tests before the commit. Outside a run it is a recommendation, with no
-check: modify → build → test → commit, in that order.
+It is a recommendation: the product CI builds every push; entering with red is not asked for. Inside a run, the test
+gate also builds what it tests before the commit. Outside a run, the recommended order is modify → build → test →
+commit. It has no brake of its own.
 
 ### .NET backends
 

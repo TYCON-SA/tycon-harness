@@ -522,18 +522,50 @@ test('T20 LiveBoard_Limitador_PorClaveYDireccion @story-8.340 @ac-19', async () 
     }));
     const estados = (await Promise.all(lentos)).map((x) => x.status);
     assert.ok(estados.includes(429), `uno de los tres sin autenticar se frena: ${estados}`);
-    // Content-Length de 70 KB: 413 sin leer
-    const grande = await h.pedir('/live/board', { method: 'POST', headers: { ...firmado(h.base, ka, { a: 1 }).headers, 'content-length': String(70 * 1024) }, body: 'x'.repeat(70 * 1024) });
+    // Content-Length de más del tope del tablero (512 KB): 413 sin leer
+    const pasa = TOPES.bytesTablero + 1024;
+    const grande = await h.pedir('/live/board', { method: 'POST', headers: { ...firmado(h.base, ka, { a: 1 }).headers, 'content-length': String(pasa) }, body: 'x'.repeat(pasa) });
     assert.strictEqual(grande.status, 413);
-    // un save de 70 KB firmado, sin Content-Length (por partes): 413 y nombra la migración
-    const save = firmado(h.base, ka, { zona: ZONA, pedido: id(), comando: 'save', tablero: { pendientes: [{ titulo: 'x'.repeat(70 * 1024) }] } });
+    // un save de más del tope firmado, sin Content-Length (por partes): 413, y dice qué hacer (add y set), no la migración
+    const save = firmado(h.base, ka, { zona: ZONA, pedido: id(), comando: 'save', tablero: { pendientes: [{ titulo: 'x'.repeat(pasa) }] } });
     const saveR = await new Promise((resolve) => {
       const req = http.request(new URL('/live/board', h.base), { method: 'POST', headers: { ...save.headers, 'transfer-encoding': 'chunked', 'x-forwarded-for': '50.0.0.1' } }, (res) => { let t = ''; res.on('data', (c) => { t += c; }); res.on('end', () => resolve({ status: res.statusCode, texto: t })); });
       req.on('error', () => resolve({ status: 413, texto: 'cortado' }));
       req.end(save.texto);
     });
     assert.strictEqual(saveR.status, 413);
-    if (saveR.texto !== 'cortado') assert.match(saveR.texto, /8\.341|en partes/);
+    if (saveR.texto !== 'cortado') {
+      assert.match(saveR.texto, /board\.js add y set/);
+      assert.doesNotMatch(saveR.texto, /migraci/);
+    }
+  } finally { await h.cerrar(); }
+});
+
+test('T-603 LiveBoard_SaveDeUnTableroGrande_Entra @T-603', async () => {
+  // 255 filas como las del tablero de hoy pasan de 110 KB: el save entra (antes el tope era el de la oficina, 64 KB)
+  assert.ok(TOPES.bytesTablero >= 4 * 110 * 1024, 'el tope del tablero deja unas cuatro veces el de hoy');
+  // la lectura (las filas y los títulos dados) tiene que entrar en lo que la máquina acepta de respuesta
+  const m = /const BOARD_REPLY_MAX = (\d+) \* (\d+);/.exec(fs.readFileSync(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'), 'utf8'));
+  assert.ok(m, 'site-link.js declara BOARD_REPLY_MAX');
+  assert.ok(TOPES.bytesTablero * 2 <= Number(m[1]) * Number(m[2]), 'el save aceptado deja lugar a la lectura');
+  assert.strictEqual(TOPES.bytesAutenticada, 64 * 1024, 'el de los mensajes de la oficina sigue en 64 KB');
+  const h = await montar();
+  try {
+    // el sitio ya tiene el tablero de 255 filas; la máquina lo guarda entero con una nota cambiada
+    const filas = [F1, ...Array.from({ length: 254 }, (_, i) => ({ id: `T-${i + 2}`, titulo: `Una fila de trabajo número ${i + 2} ${'n'.repeat(180)}`, estado: 'sin-empezar', grupo: 'Más adelante', nota: 'r'.repeat(200), alta: '2026-12-01' }))];
+    sembrar(h.dir, filas);
+    const ka = h.maquinaAprobada('maquina-a');
+    const leido = await h.board(ka, { comando: 'read' });
+    assert.strictEqual(leido.status, 200);
+    const base = JSON.parse(leido.texto).base;
+    const cambiadas = filas.map((r) => (r.id === 'T-7' ? { ...r, nota: 'cambiada' } : r));
+    const cuerpo = { comando: 'save', tablero: { pendientes: cambiadas, meta: { base } }, allowShrink: false };
+    assert.ok(Buffer.byteLength(JSON.stringify(cuerpo)) > 110 * 1024, 'el pedido pasa de 110 KB');
+    const r = await h.board(ka, cuerpo);
+    assert.strictEqual(r.status, 200, r.texto);
+    const guardado = JSON.parse(fs.readFileSync(path.join(h.dir, 'board', 'tablero.json'), 'utf8')).pendientes;
+    assert.strictEqual(guardado.length, 255);
+    assert.strictEqual(guardado.find((x) => x.id === 'T-7').nota, 'cambiada');
   } finally { await h.cerrar(); }
 });
 
@@ -544,7 +576,9 @@ test('T21 Deploy_LiveBoard_SinCandado @story-8.340 @ac-20', async () => {
   const { rutasDeLaMaquina, FALTA_TABLERO } = require(path.join(H.SITE, 'check-deploy.js'));
   // un candado que deja pasar /live/machine y /live/enroll pero tapa /live/board: el aviso nombra el tablero (T-585)
   const real = await montar();
+  let modo401 = false;
   const candado = http.createServer((req, res) => {
+    if (req.url.startsWith('/live/board') && modo401) { res.writeHead(401, { 'www-authenticate': 'Bearer', 'x-ms-middleware-request-id': 'candado' }); res.end(); return; }
     if (req.url.startsWith('/live/board')) { res.writeHead(302, { location: '/.auth/login/aad' }); res.end(); return; }
     // sólo las dos rutas de la máquina, de una lista fija: el pedido nunca arma la dirección de destino
     const ruta = ['/live/machine', '/live/enroll'].find((r) => r === req.url);
@@ -559,6 +593,10 @@ test('T21 Deploy_LiveBoard_SinCandado @story-8.340 @ac-20', async () => {
     assert.strictEqual(bien.medido, true);
     const mal = await rutasDeLaMaquina(new URL(`http://127.0.0.1:${candado.address().port}`));
     assert.strictEqual(mal.aviso, FALTA_TABLERO, mal.capa);
+    // el candado de Azure contesta /live/board con un 401 a un pedido que no parece de navegador (el caso de T-585)
+    modo401 = true;
+    const mal401 = await rutasDeLaMaquina(new URL(`http://127.0.0.1:${candado.address().port}`));
+    assert.strictEqual(mal401.aviso, FALTA_TABLERO, mal401.capa);
     assert.match(FALTA_TABLERO, /^el tablero no llega al sitio: .*\/live\/board/);
   } finally { await new Promise((r) => candado.close(r)); await real.cerrar(); }
   // sin centro de máquinas: 404 propio, sin pasar a las rutas con sesión

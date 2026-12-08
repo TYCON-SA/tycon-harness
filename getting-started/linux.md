@@ -39,13 +39,12 @@ Bajar el arnés va siempre sin credencial y casi no pasa por la API: gasta una s
                (https://github.com/nvm-sh/nvm, «Installing and Updating») y después «nvm install 24». Vos no corras
                ese instalador.
    Después volvé a correr los cuatro --version. (git NO hace falta: el arnés se baja como archivos, no se clona.)
-   Para BMAD 7 (las skills de planificación, cuando el equipo suma esta máquina a la versión 7) hacen falta también uv
-   y un Python 3.11 o más. Mirá con:  uv --version; uv python find ">=3.11"
-   Si falta alguno, lo instalo YO, de a uno:
-     uv:       sudo apt install -y pipx && pipx install uv && pipx ensurepath   (en Fedora: sudo dnf install -y uv)
-     Python:   uv python install 3.12   (sin sudo; sólo si el python3 de la distribución es anterior a 3.11)
-   Después cierro y vuelvo a abrir la terminal. Sin ellos el arnés anda igual y la máquina sigue con BMAD 6: no frenes
-   la instalación por esto.
+   Para BMAD 7 (las skills de planificación) hacen falta también uv y un Python 3.11 o más. No los instales antes: el
+   instalador del arnés los revisa y, si faltan, los instala solo sin sudo (uv con pipx o Homebrew, Python con
+   uv python install 3.12). Sin pipx ni Homebrew no puede instalar uv: lo dice con el paso exacto y sigue con lo demás.
+   Ese paso lleva sudo, así que lo corre la persona al final, por ejemplo:
+     sudo apt install -y pipx && pipx install uv && pipx ensurepath   (en Fedora: sudo dnf install -y uv)
+   Después, cerrar y volver a abrir la terminal. No frenes la instalación por esto. Para mirar:  uv --version; uv python find ">=3.11"
 
 2. Ver el plan de instalación (no instala nada): dame esta línea para mi terminal:
        npx @tyconsa/harness@latest --audience me --profile full --integrations none --packs all --dry-run
@@ -118,13 +117,13 @@ TAL CUAL, en la terminal; si una salida no es la esperada, PARÁ y mostrámela t
 - Mi terminal: echo $SHELL. Si dice bash, el archivo de configuración es ~/.bashrc; si dice zsh, ~/.zshrc. Usá ese en
   lugar de <rc> abajo.
 
-A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa la versión 1.20.0 (archivo engram-version
+A. engram — memoria del agente entre sesiones. No pide cuenta. El arnés fija la versión 3.7.2 (archivo engram-version
    del arnés).
-   A1. Se baja la 1.20.0 de las versiones publicadas de engram (NO con Homebrew: brew instala la última, que no es la
-       del equipo). Primero: uname -m  →  x86_64 es amd64; aarch64 es arm64. Con ese valor en lugar de <arq>:
-           cd /tmp && curl -fsSLO https://github.com/Gentleman-Programming/engram/releases/download/v1.20.0/engram_1.20.0_linux_<arq>.tar.gz && tar xzf engram_1.20.0_linux_<arq>.tar.gz && mkdir -p ~/.local/bin && mv engram ~/.local/bin/ && hash -r
+   A1. Se baja la versión 3.7.2 de las versiones publicadas de engram (NO con Homebrew: brew instala la última, que no es la
+       que fija el arnés). Primero: uname -m  →  x86_64 es amd64; aarch64 es arm64. Con ese valor en lugar de <arq>:
+           cd /tmp && curl -fsSLO https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/engram_3.7.2_linux_<arq>.tar.gz && tar xzf engram_3.7.2_linux_<arq>.tar.gz && mkdir -p ~/.local/bin && mv engram ~/.local/bin/ && hash -r
            which engram && engram version
-       Esperado: ~/.local/bin/engram y «engram 1.20.0» (si además avisa que hay una versión nueva, ignoralo). Si which no
+       Esperado: ~/.local/bin/engram y «engram 3.7.2» (si además avisa que hay una versión nueva, ignoralo). Si which no
        lo encuentra, ~/.local/bin no está en mi PATH: decime que lo agregue en <rc> y que abra otra terminal. Si dice otro
        número, PARÁ.
    A2. Esto lo hago YO, porque hace preguntas. PARÁ y decime que en una terminal corra:
@@ -134,7 +133,8 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
        memoria). Después PRENDER engram.
    Nota: la memoria viaja en los commits sólo en los repos que tienen un archivo .engram-project
    (~/.claude/tycon-harness/guides/integrations/engram-workflow.md).
-   CUANDO EL EQUIPO CAMBIE DE VERSIÓN (el arranque lo avisa): no se repite este paso. Lo hace un guion que respalda
+   CUANDO EL ARNÉS FIJE OTRA VERSIÓN: no se repite este paso. Se actualiza sola, de fondo, al cerrarse la última sesión
+   de Claude Code (el arranque lo avisa y, si no pudo, dice por qué). Para hacerlo ya, lo hace un guion que respalda
    la memoria y la cuenta antes y después; si algo baja, avisa y da el comando para volver. PARÁ y decime que cierre TODAS las sesiones de
    Claude Code y de Codex y que en una terminal corra:
        node ~/.claude/tycon-harness/scripts/setup/engram-upgrade.js --status

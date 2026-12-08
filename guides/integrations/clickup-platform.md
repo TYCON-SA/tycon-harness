@@ -77,6 +77,16 @@ Se pega en la terminal, sin eco. También vale la variable `TYCON_CLICKUP_TOKEN`
 - **Buscar por etiqueta y lo asignado**: leen todas las páginas del workspace (la búsqueda, también las tareas
   cerradas y las subtareas). Una página que falla es «no medido», nunca una lista a medias.
 
+## Los pendientes del equipo
+
+Las deudas y las propuestas de guías van al tablero del sitio, salvo que el perfil del equipo elija ClickUp para
+ellos: `integrations.platform.pending: "clickup"` y la lista en `integrations.platform.pending_place: { "list": "<id de
+lista>" }`. Cada pendiente es una tarea de esa lista con la etiqueta `pendiente/<clase>` y la clave al principio del
+nombre (`DEF-12 · …`). Crear con una clave que ya está abierta devuelve esa tarea, sin otra. Cerrar comenta el motivo y
+la pasa al estado cerrado de la lista, y sólo cierra tareas de esa lista con esa etiqueta. Usa el mismo token que las
+tarjetas. Una lista que no se leyó entera es «no medido». Los escribe y los lee sólo la puerta de los pendientes
+(`docs/pendientes-la-puerta.md`).
+
 ## Qué no hace
 
 - No lee, crea ni mueve sprints: las tarjetas nacen en las listas fijas y el equipo las pasa al sprint a mano.

@@ -134,7 +134,7 @@ const COMMANDS = {
   npx:       { opts: {}, passthrough: true, help: 'lo que sigue a la bajada de `npx @tyconsa/harness@latest` (el paquete baja este árbol y lo corre con el commit en TYCON_NPX_COMMIT): revisa los requisitos (Node, tar; bash y python3, o pwsh 7 en Windows) y que haya Claude Code o Codex, y dice lo que falta sin instalar nada; sin preguntas, es para mí (--team <repo> para sumarte a un equipo, --audience team|org para elegir, org da de alta tu organización), con la instalación mínima, ninguna conexión opcional y sin paquete; después corre install --version latest --defaults de este árbol: muestra un plan de cinco renglones y pregunta una sola vez «¿Instalo? [s/N]». Con el arnés ya instalado no lo reinstala: dice si está al día, o pregunta «¿Actualizo? [s/N]» y corre el update de este árbol. Sin nadie delante, --yes acepta el plan. Sale 0 bien o nada que hacer, 1 si falta algo, 2 por un uso mal hecho o una confirmación pendiente' },
   layer:     { opts: { '--check': 'flag', '--list': 'flag', '--json': 'flag', '--public': 'value', '--harness-clone': 'value' }, help: 'la capa privada, sólo leyendo: qué agregó, qué pisó, qué está editado a mano (--check sale 0 si está entera, 1 si falta o sobra algo, 3 si no hay capa; --list nombra cada archivo; --public <copia> y --harness-clone <clon> calculan contra esa copia y ese clon sin tocar el estado)' },
   // `extraPositional`: el id de la firma lo valida el catálogo, no la tabla
-  sign:      { opts: { '--reason': 'value', '--request': 'value', '--commit': 'flag', '--target': 'value', '--ordered-by': 'value', '--session': 'value', '--seal': 'text', '--text': 'text' }, extraPositional: () => true, help: 'firma un id del catálogo (guides/owner-signatures.md) en tu terminal y lo anota en el registro común de firmas; una excepción (nivel 2) o más pide --reason, y el nivel es el mayor entre el catálogo y lo que sube el perfil del equipo (approvals.levels). La emergencia, la única salida de un freno: `sign emergency --reason "<por qué>" --request <número>` deja pasar una vez el comando que frenó el freno con ese número (la terminal lo muestra antes de firmar); `--commit` en vez de --request deja pasar el próximo commit de este repo. Los dos valen 30 minutos y una sola vez. --target dice sobre qué, --ordered-by quién la pidió. La constancia de Codex: `sign acknowledge --session <sesión> --seal <sello> --text <texto>` contesta en tu terminal lo que te mostró esa sesión de Codex y la anota en el registro de aprobaciones (no en el común); vale 30 minutos y una sola vez. Sale 0 firmó, 1 no firmó o el registro no escribió, 2 uso mal hecho o sin terminal' },
+  sign:      { opts: { '--reason': 'value', '--request': 'value', '--commit': 'flag', '--target': 'value', '--ordered-by': 'value', '--session': 'value', '--seal': 'text', '--text': 'text' }, extraPositional: () => true, help: 'firma un id del catálogo (guides/owner-signatures.md) en tu terminal y lo anota en el registro común de firmas; una excepción (nivel 2) o más pide --reason, y el nivel es el mayor entre el catálogo y lo que sube el perfil del equipo (approvals.levels). La emergencia, la única salida de un freno: `sign emergency --reason "<por qué>" --request <número>` deja pasar una vez el comando que frenó el freno con ese número (la terminal lo muestra antes de firmar); `--commit` en vez de --request deja pasar el próximo commit de este repo. Los dos valen 30 minutos y una sola vez. --target dice sobre qué, --ordered-by quién la pidió. La constancia de Codex: `sign acknowledge --session <sesión> --seal <sello> --text <texto>` contesta en tu terminal lo que te mostró esa sesión de Codex y la anota en el registro de aprobaciones (no en el común); vale 30 minutos y una sola vez. El modo de trabajo de lo que encarga una sesión de Codex: `sign work-mode --session <sesión> --seal <sello>` lista los modos y anota el número que elegís (apagado hasta que salgan los modos). Sale 0 firmó, 1 no firmó o el registro no escribió, 2 uso mal hecho o sin terminal' },
 };
 
 function usage() {
@@ -1084,6 +1084,23 @@ function installPlan(ctx, { pinned = null } = {}) {
  * Nunca frena la instalación del arnés: si falla, devuelve `{ ok: false, note }` con qué pasó y cómo reintentar.
  * @returns {{ ok: boolean, note: string|null }}
  */
+/**
+ * uv y un Python 3.11 o más, requisitos de BMAD 7 (T-599): los instala si faltan, sin administrador, o devuelve el aviso
+ * con el paso exacto. Lo hace ensure-uv-python.js del árbol instalado; un árbol que no lo trae, o una casa de laboratorio,
+ * no da renglones. Nunca hace fallar la instalación.
+ */
+function uvPythonInstall(ctx, tree) {
+  const script = path.join(tree, 'scripts', 'setup', 'ensure-uv-python.js');
+  if (!fs.existsSync(script)) return [];
+  try {
+    let stateDir = null;
+    try { stateDir = require(path.join(tree, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(ctx.home); } catch (_) { /* sin sello */ }
+    return require(script).paraInstalar({ home: ctx.home, env: ctx.env, stateDir });
+  } catch (e) {
+    return [`uv y Python: no pude revisarlos (${String(e && e.message).split('\n')[0]}); el arnés quedó instalado`];
+  }
+}
+
 function codegraphInstall({ tree, env = process.env, platform = process.platform }) {
   const win = platform === 'win32';
   const script = path.join(tree, 'scripts', 'setup', win ? 'install-codegraph.ps1' : 'install-codegraph.sh');
@@ -1938,6 +1955,13 @@ function redetectSources(state, detected, tree, notes, blind = []) {
  * Las piezas de este archivo que la instalación `release` (scripts/setup/harness/release.js) reusa:
  * todo lo que no sabe de git. Lo que sí sabe de git (sources.js, report.derive, currentSources sobre un clon) no entra.
  */
+// Lo que la persona lee en el arranque cuando la memoria del equipo no entró: cortada por el tope de 60 s (la primera
+// importación en una máquina nueva tarda más) o rechazada por engram
+function importNotice(e) {
+  if (e && e.status === null) return 'engram: la primera importación de la memoria del equipo tarda más que el arranque; corré una vez  engram sync --import  en este repo';
+  return 'engram: no entró la memoria del equipo en este repo (engram sync --import falló); corrélo a mano para ver el motivo';
+}
+
 function releaseHelpers(ctx) {
   const S = mod('state');
   return {
@@ -1950,7 +1974,11 @@ function releaseHelpers(ctx) {
       const rehecho = rebuildLocalEngramIndex(process.cwd());
       if (rehecho) mod('report').log(c.home, `startup: ${rehecho}`);
       const e = spawnSync('engram', ['sync', '--import'], { windowsHide: true, encoding: 'utf8', env: c.env, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
-      if (e.status !== 0) mod('report').log(c.home, `startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`);
+      if (e.status === 0) return null;
+      // lo que la persona tiene que leer va de vuelta: release.js lo suma a la línea del arranque
+      const n = importNotice(e);
+      mod('report').log(c.home, `startup: engram sync --import salió ${e.status === null ? 'matado' : e.status} · ${n}`);
+      return n;
     },
     isRelease: (state) => S.isRelease(state),
   };
@@ -2408,6 +2436,8 @@ function cmdInstall(ctx) {
     // los pasos que hizo el programa o «sin cambios»
     // CodeGraph, si la organización lo prende y faltaba: lo cubrió el «¿Instalo?»; si falla, el arnés sigue y lo dice
     const cgLine = asked.codegraphInstall ? codegraphInstall({ tree, env: ctx.env }).note : null;
+    // uv y Python para BMAD 7: sólo con el aplicador corrido acá (en --from-existing lo hace la instalación de su padre)
+    const uvLines = applied ? uvPythonInstall(ctx, tree) : [];
     if (!applied) {
       const steps = pieces.length ? `piezas escritas: ${pieces.join(', ')}` : 'sin cambios: ya estaba instalado así';
       const lines = [head, `versión: ${state.version.number}`, `canal: ${state.channel} · aplicación: ${policy.apply}`, steps, ...notes, ...(cgLine ? [cgLine] : [])];
@@ -2427,8 +2457,8 @@ function cmdInstall(ctx) {
       thirdParty: ctx.env.TYCON_NO_AUTOINSTALL === '1' ? null : (ctx.env.TYCON_THIRD_PARTY === '0' ? 'off' : thirdPartyDeclared(tree)),
       warnings: applied.warnings, backup: snap && snap.dir, log: S.paths(ctx.home).log,
     });
-    if (blindLine) return { code: 1, lines: [head, ...summary, ...(cgLine ? [cgLine] : []), blindLine] };
-    return { code: 0, lines: [head, ...summary, ...(cgLine ? [cgLine] : [])] };
+    if (blindLine) return { code: 1, lines: [head, ...summary, ...(cgLine ? [cgLine] : []), ...uvLines, blindLine] };
+    return { code: 0, lines: [head, ...summary, ...(cgLine ? [cgLine] : []), ...uvLines] };
   }, { env: ctx.env, onBusy: busy });
 }
 
@@ -3286,12 +3316,14 @@ function cmdStartup(ctx) {
       log(`startup: salud pendiente: ${u.lines.join(' · ')}`);
     }
 
-    // 1. engram, sólo con la integración prendida
+    // 1. engram, sólo con la integración prendida. Si la memoria del equipo no entró, la persona lo lee en la línea del
+    // arranque: se suma al final, así no lo pisa lo que diga la actualización
+    let engramLine = null;
     if (engramOn(ctx, tree) && findInPath('engram', ctx.env)) {
       const rehecho = rebuildLocalEngramIndex(process.cwd());
       if (rehecho) { log(`startup: ${rehecho}`); line = line ? `${line} · ${rehecho}` : rehecho; }
       const e = spawnSync('engram', ['sync', '--import'], { windowsHide: true, encoding: 'utf8', env: ctx.env, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
-      if (e.status !== 0) log(`startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`);
+      if (e.status !== 0) { log(`startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`); engramLine = importNotice(e); }
     }
 
     // 1b. la llave de la transición a un solo repo: re-apuntar el clon viejo de skills, o deshacerlo, ANTES
@@ -3443,6 +3475,7 @@ function cmdStartup(ctx) {
     // este arranque tuvo el candado y llegó al final: lo anotado por «candado ocupado» ya no vale (lo de la red
     // lo borra sólo una mirada sana, más arriba)
     R.clearUpdateFailure(ctx.home, { kind: 'busy' });
+    if (engramLine) line = line ? `${line} · ${engramLine}` : engramLine;
     return say(line);
   }, { env: ctx.env, onBusy: (lock) => {
     log(`startup: ${lock.reason} — me voy`);
@@ -5469,6 +5502,12 @@ function cmdSign(ctx) {
     const otra = Object.keys(ctx.opts).find((o) => !deLaConstancia.includes(o));
     if (otra) return { code: 2, lines: [`harness.js sign acknowledge: lleva sólo --session, --seal y --text (sobra --${otra})`] };
     return require('../lib/harness-sign.js').acknowledge({ session: ctx.opts.session, seal: ctx.opts.seal, text: ctx.opts.text });
+  }
+  // el modo de trabajo que elige la persona para una sesión de Codex, en su terminal: tampoco es una firma del catálogo
+  if (id === 'work-mode') {
+    const otra = Object.keys(ctx.opts).find((o) => !['session', 'seal'].includes(o));
+    if (otra) return { code: 2, lines: [`harness.js sign work-mode: lleva sólo --session y --seal (sobra --${otra})`] };
+    return require('../lib/harness-sign.js').workMode({ session: ctx.opts.session, seal: ctx.opts.seal });
   }
   const suelta = deLaConstancia.find((o) => ctx.opts[o] !== undefined);
   if (suelta) return { code: 2, lines: [`harness.js sign: --${suelta} es de \`sign acknowledge\` (la constancia de Codex), no de una firma del catálogo`] };

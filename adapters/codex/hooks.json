@@ -492,6 +492,13 @@
       ]
     },
     {
+      "log": "SessionEnd · * — SOLO Claude Code (engram se actualiza solo a la versión que fija el arnés)",
+      "verdict": "ASIMETRÍA DECLARADA (2026-12-07): engram-auto-upgrade.js lanza de fondo engram-upgrade.js al cerrarse una sesión, cuando no queda ningún proceso de engram. Codex no avisa cuando la sesión se cierra: con Codex solo no hay quien lo lance, y el arranque sigue dando el aviso con el comando para hacerlo a mano (check-engram-version lo dice). El cierre de una sesión de Claude Code también espera a que las de Codex se cierren: su engram cuenta como proceso vivo.",
+      "scripts": [
+        "engram-auto-upgrade.js"
+      ]
+    },
+    {
       "log": "PreToolUse · Bash|PowerShell — SOLO Claude Code (el tope de sesiones por cualquier camino)",
       "verdict": "ASIMETRÍA A PROPÓSITO (2026-11-01, story 8.178): session-cap-guard.js frena las sesiones de fondo que abre el agente con la máquina en el tope. Codex no abre sesiones de fondo (coordination.js open ya se lo niega), así que de su lado no hay nada que frenar y el freno no se registra.",
       "scripts": [

@@ -675,6 +675,16 @@ const OLD_PLACES_NOTE = 'old-places-retired.json';
 /** ¿Hay algo en `p`? Un error que no es «no existe» (sin permiso para mirar) cuenta como que sí: lo que no se mira no está libre. */
 function present(p) { try { fs.lstatSync(p); return true; } catch (e) { return !['ENOENT', 'ENOTDIR'].includes(e && e.code); } }
 /**
+ * ¿Otra sesión retiró `ruta` mientras ésta la retiraba? Varias sesiones que arrancan a la vez retiran el mismo lugar, y
+ * la que pierde la carrera ve a medio escribir lo de la otra (un permiso que todavía nombra el lugar viejo, un enlace que
+ * se fue entre dos miradas): avisaría un «queda» que no es cierto. Antes de avisar, unas miradas cortas; si el lugar ya
+ * no está, no hay nada que decir. Sólo corre cuando un aviso está por salir.
+ */
+function retiredMeanwhile(ruta) {
+  for (let i = 0; i < 5; i++) { if (!present(ruta)) return true; sleepMs(40); }
+  return !present(ruta);
+}
+/**
  * La carpeta del freno de producción instalado. `TYCON_PROD_ROOT` (la raíz falsa de las pruebas) vale sólo donde no hay
  * freno en la raíz del sistema, con la misma regla que el propio freno (prod-access-guard.js, node-shim.sh): si no, una
  * sesión con esa variable puesta daría «sin freno» en una máquina que lo tiene. `systemRoot`: la raíz del sistema, para
@@ -851,13 +861,15 @@ function rawOldStateMentions({ home, env = process.env } = {}) {
   let entries = [];
   const h = home || os.homedir();
   try { entries = require('./legacy-names.js').rerootFiles({ home: h, env, tree: real(PLACE().placePath(h)) }); } catch (_) { return ['la lista de archivos (no la pude armar)']; }
-  entries.push({ file: env.CLAUDE_MD_PATH || path.join(tyconHome().claudeDir(h), 'CLAUDE.md'), label: 'CLAUDE.md' });
+  // de CLAUDE.md cuentan sólo las líneas con `@` (lo que Claude puede cargar): una nota que la nombra no la usa
+  entries.push({ file: env.CLAUDE_MD_PATH || path.join(tyconHome().claudeDir(h), 'CLAUDE.md'), label: 'CLAUDE.md', imports: true });
   const TH = tyconHome();
   const esc = (x) => path.basename(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`${esc(TH.claudeDir(home || os.homedir()))}[\\\\/]+${esc(TH.legacyStateDir(home || os.homedir()))}(?![\\w.-])`, process.platform === 'win32' ? 'i' : '');
   for (const e of entries) {
     let text;
     try { text = fs.readFileSync(e.file, 'utf8'); } catch (err) { if (!['ENOENT', 'ENOTDIR'].includes(err && err.code)) out.push(`${e.label} (no se lee)`); continue; }
+    if (e.imports) text = text.split('\n').filter((l) => l.includes('@')).join('\n');
     if (re.test(text)) out.push(e.label);
   }
   return out;
@@ -874,6 +886,13 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
   const h = home || os.homedir();
   const res = { lines: [], retired: [], planned: [] };
   if (keepLegacy || moveInProgress(h)) return res;
+  // un «queda» que sale de mirar otra vez durante el retiro, sólo si el lugar sigue ahí (ver `retiredMeanwhile`)
+  // Si se calla y algo lo sigue nombrando (dos sesiones que escriben settings.json a la vez), eso sí se dice.
+  const warn = (it, text) => {
+    if (!retiredMeanwhile(it.ruta)) { res.lines.push(text); return; }
+    const raw = it.id === '.tycon-pipeline' ? rawOldStateMentions({ home: h, env }) : [];
+    if (raw.length) res.lines.push(`⚠️ tycon: otra sesión retiró ${it.ruta}, pero lo sigue nombrando ${raw.join(', ')}; corregilo a mano`);
+  };
   let plan;
   try { plan = oldPlacesPlan({ home: h, env, platform, systemRoot }); } catch (e) { res.lines.push(`⚠️ tycon: no pude mirar los lugares viejos (${e && e.message}); quedan como estaban`); return res; }
   for (let it of plan.filter((x) => x.retire)) {
@@ -895,7 +914,7 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
       try { again = oldPlacesPlan({ home: h, env, platform, systemRoot }).find((x) => x.id === it.id); } catch (_) { again = null; }
       if (again && !again.kind) continue;   // otra sesión lo retiró recién
       if (!again || !again.retire || again.rewrite) {
-        res.lines.push(`⚠️ tycon: ${it.ruta} queda: ${!again ? 'no lo pude volver a mirar' : (again.retire ? `${again.rewrite} renglón(es) lo siguen nombrando` : (again.reason || `cambió (${again.keep})`))}${rewritten ? `; ${rewritten} renglón(es) ya pasaron a ${it.now} (con respaldo)` : ''}`);
+        warn(it, `⚠️ tycon: ${it.ruta} queda: ${!again ? 'no lo pude volver a mirar' : (again.retire ? `${again.rewrite} renglón(es) lo siguen nombrando` : (again.reason || `cambió (${again.keep})`))}${rewritten ? `; ${rewritten} renglón(es) ya pasaron a ${it.now} (con respaldo)` : ''}`);
         continue;
       }
       it = again;
@@ -916,21 +935,21 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
     try { fresh = oldPlacesPlan({ home: h, env, platform, systemRoot }).find((x) => x.id === it.id); } catch (_) { fresh = null; }
     if (fresh && !fresh.kind) continue;   // otra sesión lo retiró recién
     if (!fresh || !fresh.retire || fresh.permissions || fresh.rewrite) {
-      res.lines.push(`⚠️ tycon: ${it.ruta} queda: ${!fresh ? 'no lo pude volver a mirar' : (fresh.retire ? `${fresh.permissions} permiso(s) y ${fresh.rewrite || 0} renglón(es) lo siguen nombrando y no los puedo pasar a ${it.now}` : (fresh.reason || `cambió (${fresh.keep})`))}`);
+      warn(it, `⚠️ tycon: ${it.ruta} queda: ${!fresh ? 'no lo pude volver a mirar' : (fresh.retire ? `${fresh.permissions} permiso(s) y ${fresh.rewrite || 0} renglón(es) lo siguen nombrando y no los puedo pasar a ${it.now}` : (fresh.reason || `cambió (${fresh.keep})`))}`);
       continue;
     }
     // la última red, antes de sacarlo: lo que nombre la carpeta vieja en esos archivos con una forma que la cuenta no ve
     // (`"$HOME"/…`, separadores mezclados) quedaría nombrando una carpeta que ya no existe
     if (it.id === '.tycon-pipeline') {
       const raw = rawOldStateMentions({ home: h, env });
-      if (raw.length) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: lo sigue nombrando ${raw.join(', ')} con una forma que no sé reescribir; corregilo a mano`); continue; }
+      if (raw.length) { warn(it, `⚠️ tycon: ${it.ruta} queda: lo sigue nombrando ${raw.join(', ')} con una forma que no sé reescribir; corregilo a mano`); continue; }
     }
     try {
-      if (!fs.lstatSync(it.ruta).isSymbolicLink()) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: dejó de ser un enlace mientras lo retiraba${moved ? `; los ${moved} permiso(s) ya pasaron a ${it.now} (con respaldo de settings.json)` : ''}`); continue; }
+      if (!fs.lstatSync(it.ruta).isSymbolicLink()) { warn(it, `⚠️ tycon: ${it.ruta} queda: dejó de ser un enlace mientras lo retiraba${moved ? `; los ${moved} permiso(s) ya pasaron a ${it.now} (con respaldo de settings.json)` : ''}`); continue; }
       removeName(it.ruta);
     } catch (e) {
       if (e && e.code === 'ENOENT') continue;   // otra sesión lo retiró recién
-      res.lines.push(`⚠️ tycon: no pude retirar ${it.ruta} (${e && (e.code || e.message)}): queda como estaba`);
+      warn(it, `⚠️ tycon: no pude retirar ${it.ruta} (${e && (e.code || e.message)}): queda como estaba`);
       continue;
     }
     const noted = noteOldPlaceRetired(h, it.id, moved, rewritten);

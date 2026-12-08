@@ -760,19 +760,195 @@ test('T8 Seal_MainBroughtFileRunDidNotTouch_IsPaperwork @story-8.272 @ac-9 — l
   }
 });
 
-test('T9 Seal_RunFileAlsoChangedByMain_Counts @story-8.272 @ac-10 @ac-26 — un archivo de la corrida que main también cambió cuenta', () => {
+test('T9 Seal_RunFileAlsoChangedByMain_Counts @story-8.272 @ac-10 @ac-26 — un archivo de la corrida que main también cambió cuenta; si fue una fusión limpia, se nombra como tal', () => {
   const R = conMain();
   const antes = ft().seal(R.repo).tree;
   const mainAntes = ft().puntoComunConMain(R.repo).sha;
   R.avanzarMain({ 'a.js': 'uno\ndos\ntres\ncuatro\ncinco de main\n', 'otro.js': 'otro de main\n' });
   R.git('merge', '-q', '--no-edit', 'origin/main');
   const d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  // sigue contando (lo que trajo la mezcla se revisa); por ser lo revisado más una fusión limpia, también va a mezclaLimpia
   assert.deepStrictEqual(d.files, ['a.js']);
   assert.deepStrictEqual(d.deMain, ['otro.js']);
+  assert.deepStrictEqual(d.mezclaLimpia || [], ['a.js']);
   // un cambio de la corrida después de la vuelta sigue frenando
   fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno otra vez\n');
   const d2 = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
   assert.ok(d2.files.includes('a.js'));
+});
+
+// 🔴 Falla con: una fusión limpia de main en un archivo que la rama también cambió no se distingue de un cambio propio, y
+// pasado el tope pide una vuelta con firma. Sigue contando (lo que trae main se revisa), pero se nombra en `mezclaLimpia` con la misma regla que la
+// constancia de controles (refresh-after-main.js): lo de ahora es lo que da `git merge-file` de lo revisado sobre main,
+// sin choques. Lo escrito a mano al resolver un choque, o un cambio propio después de la vuelta, no va a `mezclaLimpia`.
+test('T9d Seal_CleanMergeOfMainOverReviewed_IsNamed — lo revisado más una fusión limpia de main se nombra aparte', () => {
+  // fusión limpia: la corrida cambió la línea 1, main la 5
+  let R = conMain();
+  let antes = ft().seal(R.repo).tree;
+  let mainAntes = ft().puntoComunConMain(R.repo).sha;
+  R.avanzarMain({ 'a.js': 'uno\ndos\ntres\ncuatro\ncinco de main\n' });
+  R.git('merge', '-q', '--no-edit', 'origin/main');
+  let d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.mezclaLimpia, d.deMain], [['a.js'], ['a.js'], []], 'fusión limpia');
+  // lo mismo por rebase
+  R = conMain();
+  antes = ft().seal(R.repo).tree;
+  mainAntes = ft().puntoComunConMain(R.repo).sha;
+  R.avanzarMain({ 'a.js': 'uno\ndos\ntres\ncuatro\ncinco de main\n' });
+  R.git('rebase', '-q', 'origin/main');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.mezclaLimpia || []], [['a.js'], ['a.js']], 'rebase limpio');
+  // un choque resuelto a mano: lo escrito al resolverlo no lo vio nadie, cuenta
+  R = conMain();
+  antes = ft().seal(R.repo).tree;
+  mainAntes = ft().puntoComunConMain(R.repo).sha;
+  R.avanzarMain({ 'a.js': 'uno de main\ndos\ntres\ncuatro\ncinco\n' });
+  try { R.git('merge', '-q', '--no-edit', 'origin/main'); } catch (_) { /* choca: se resuelve a mano */ }
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno resuelto a mano\ndos\ntres\ncuatro\ncinco\n');
+  R.git('add', 'a.js');
+  R.git('commit', '-qm', 'resuelto');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.mezclaLimpia || []], [['a.js'], []], 'choque resuelto a mano');
+  // fusión limpia y además un cambio propio después de la vuelta: cuenta
+  R = conMain();
+  antes = ft().seal(R.repo).tree;
+  mainAntes = ft().puntoComunConMain(R.repo).sha;
+  R.avanzarMain({ 'a.js': 'uno\ndos\ntres\ncuatro\ncinco de main\n' });
+  R.git('merge', '-q', '--no-edit', 'origin/main');
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno de la corrida\ndos cambiado después\ntres\ncuatro\ncinco de main\n');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.mezclaLimpia || []], [['a.js'], []], 'cambio propio después de la vuelta');
+  // sin traer main (el punto en común no cambió), nada es de main
+  R = conMain();
+  antes = ft().seal(R.repo).tree;
+  mainAntes = ft().puntoComunConMain(R.repo).sha;
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno de la corrida\ndos\ntres\ncuatro\ncinco de main\n');
+  d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.mezclaLimpia || []], [['a.js'], []], 'sin traer main');
+});
+
+// Los revisores de una vuelta, lanzados de verdad: el renglón que escribe el gancho de cada lanzamiento en el registro
+// de la sesión (la vuelta de main sólo vale sobre una vuelta vista entera, review-rounds.js rondaVistaEntera)
+function lanzarLaVuelta(C, json) {
+  const nombres = json.rerun || json.all || [];
+  assert.ok(nombres.length, 'la vuelta trae revisores');
+  const reg = path.join(C.estado(), 'advisor-runs', `${C.sid}.jsonl`);
+  fs.mkdirSync(path.dirname(reg), { recursive: true });
+  for (const a of nombres) fs.appendFileSync(reg, `${JSON.stringify({ ts: new Date(Date.now() + 1000).toISOString(), advisor: a })}\n`);
+}
+
+// 🔴 Falla con: «Preparar» trataba lo que trajo una mezcla limpia de main en un archivo de la rama como un cambio propio:
+// pasado el tope pedía la vuelta extra con firma del dueño. Ahora pide la vuelta de main, sólo sobre esos archivos, y
+// esa vuelta pasa el tope sin firma; un cambio propio después de la vuelta sigue frenando como siempre.
+test('T9e PrepareCommit_CleanMainMerge_AsksMainRoundPastCapWithoutSignature — la vuelta de main no cuenta para el tope ni pide firma', () => {
+  const CINCO = 'const uno = 1;\nconst dos = 2;\nconst tres = 3;\nconst cuatro = 4;\nmodule.exports = uno;\n';
+  const C = corrida('s-ft9e', { antesDeArrancar: (codigo) => {
+    fs.writeFileSync(path.join(codigo.repo, 'src', 'a.js'), CINCO);
+    fs.mkdirSync(path.join(codigo.repo, '.tycon'), { recursive: true });
+    fs.writeFileSync(path.join(codigo.repo, '.tycon', 'advisors.yaml'), 'review:\n  max_rounds: 1\n');
+    codigo.git('add', '.');
+    codigo.git('commit', '-qm', 'base');
+    codigo.git('branch', 'main');
+  } });
+  const g = C.codigo.git;
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO.replace('const uno = 1;', 'const uno = 10;'));
+  g('commit', '-qam', 'la corrida');
+  const v1 = C.vuelta(1);
+  assert.strictEqual(v1.r.status, 0, salida(v1.r));
+  lanzarLaVuelta(C, v1.json);
+  assert.strictEqual(C.correr('marker.js', ['snapshot-iter', '1']).status, 0);
+  // main cambia otra línea del mismo archivo y la rama lo trae: mezcla limpia
+  g('checkout', '-q', 'main');
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO.replace('const cuatro = 4;', 'const cuatro = 40;'));
+  g('commit', '-qam', 'otro pedido');
+  g('checkout', '-q', 'feat/x');
+  g('merge', '-q', '--no-edit', 'main');
+  const r = prepararCommit(C);
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.doesNotMatch(salida(r), MISMATCH, salida(r));
+  assert.match(salida(r), /vuelta de main/);
+  assert.match(salida(r), /No cuenta para el tope de vueltas ni pide firma/);
+  assert.match(salida(r), /src\/a\.js/);
+  assert.doesNotMatch(salida(r), /--extra-round/);
+  // la vuelta 2 pasa el tope de 1 sin firma, sólo sobre lo que tocó la mezcla
+  const v2 = C.vuelta(2);
+  assert.strictEqual(v2.r.status, 0, salida(v2.r));
+  assert.strictEqual(v2.json.mode, 'main-merge-round', salida(v2.r));
+  assert.deepStrictEqual(v2.json.main_merge_files, ['src/a.js']);
+  assert.ok((v2.json.rerun || []).length > 0, 'vuelve algún revisor');
+  const log = fs.readFileSync(path.join(C.estado(), 'gates.log'), 'utf8');
+  assert.match(log, /"name":"main-merge-round","status":"ok"/);
+  assert.doesNotMatch(log, /"name":"extra-round"/);
+  // un cambio propio después: sigue frenando como siempre, y pasado el tope pide la firma
+  assert.strictEqual(C.correr('marker.js', ['snapshot-iter', '2']).status, 0);
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO.replace('const dos = 2;', 'const dos = 20;'));
+  const r2 = prepararCommit(C);
+  assert.strictEqual(r2.status, 2, salida(r2));
+  assert.match(salida(r2), MISMATCH, salida(r2));
+  assert.match(salida(r2), /--extra-round/, salida(r2));
+});
+
+// La vuelta de main armada: tope de vueltas `tope`, la corrida cambia la línea 1 de src/a.js, la vuelta 1 se lanza
+// (foto), y `traerMain` hace que main cambie la línea 4 y la rama lo mezcle sin choques
+const CINCO_9F = 'const uno = 1;\nconst dos = 2;\nconst tres = 3;\nconst cuatro = 4;\nmodule.exports = uno;\n';
+function vueltaDeMainArmada(sid, tope) {
+  const C = corrida(sid, { antesDeArrancar: (codigo) => {
+    fs.writeFileSync(path.join(codigo.repo, 'src', 'a.js'), CINCO_9F);
+    fs.mkdirSync(path.join(codigo.repo, '.tycon'), { recursive: true });
+    fs.writeFileSync(path.join(codigo.repo, '.tycon', 'advisors.yaml'), `review:\n  max_rounds: ${tope}\n`);
+    codigo.git('add', '.');
+    codigo.git('commit', '-qm', 'base');
+    codigo.git('branch', 'main');
+  } });
+  const g = C.codigo.git;
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO_9F.replace('const uno = 1;', 'const uno = 10;'));
+  g('commit', '-qam', 'la corrida');
+  const v1 = C.vuelta(1);
+  assert.strictEqual(v1.r.status, 0, salida(v1.r));
+  lanzarLaVuelta(C, v1.json);
+  assert.strictEqual(C.correr('marker.js', ['snapshot-iter', '1']).status, 0);
+  const traerMain = () => {
+    g('checkout', '-q', 'main');
+    fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO_9F.replace('const cuatro = 4;', 'const cuatro = 40;'));
+    g('commit', '-qam', 'otro pedido');
+    g('checkout', '-q', 'feat/x');
+    g('merge', '-q', '--no-edit', 'main');
+  };
+  const reloop = (iter, files) => {
+    const v = C.correr('pipeline.js', ['smart-reloop', '--story', C.story, '--repo', C.codigo.repo, '--files', ...files, '--iter', String(iter)]);
+    return { r: v, json: (() => { try { return JSON.parse(v.stdout); } catch { return {}; } })() };
+  };
+  return { C, traerMain, reloop };
+}
+
+// 🔴 Falla con: pedida con otro --files, la vuelta de main pasaba el tope sin firma con el set y el
+// contexto de esos otros archivos: nadie leía el archivo mezclado y «Preparar» lo daba por revisado
+test('T9f MainRound_OtherFiles_ReviewsTheMergedFiles — la vuelta de main revisa los archivos mezclados, diga lo que diga --files', () => {
+  const { C, traerMain, reloop } = vueltaDeMainArmada('s-ft9f', 1);
+  traerMain();
+  const v2 = reloop(2, [C.story]);
+  assert.strictEqual(v2.r.status, 0, salida(v2.r));
+  assert.strictEqual(v2.json.mode, 'main-merge-round', salida(v2.r));
+  assert.deepStrictEqual(v2.json.main_merge_files, ['src/a.js']);
+  const ctx = fs.readFileSync(v2.json.context_file, 'utf8');
+  assert.match(ctx, /src\/a\.js/, 'el contexto trae el archivo mezclado');
+});
+
+// 🔴 Falla con: la vuelta de main comparaba contra la última vuelta pedida, no contra la última que vieron
+// los revisores. Un cambio propio sellado en una vuelta pedida y nunca lanzada pasaba sin que nadie lo viera
+test('T9g MainRound_OwnChangeInUnlaunchedRound_IsNotMainRound — un cambio propio en una vuelta no lanzada (aun con su foto a mano) no entra como vuelta de main', () => {
+  const { C, traerMain, reloop } = vueltaDeMainArmada('s-ft9g', 2);
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'b.js'), 'module.exports = 22;\n');
+  C.codigo.git('commit', '-qam', 'cambio propio');
+  // la vuelta 2 se pide (y se sella con el cambio propio) pero no se lanza; su foto se toma a mano
+  reloop(2, ['src/a.js', 'src/b.js']);
+  C.correr('marker.js', ['snapshot-iter', '2']);
+  traerMain();
+  const v3 = reloop(3, ['src/a.js']);
+  assert.notStrictEqual(v3.json.mode, 'main-merge-round', salida(v3.r));
+  assert.notStrictEqual(v3.r.status, 0, salida(v3.r));
+  const log = fs.readFileSync(path.join(C.estado(), 'gates.log'), 'utf8');
+  assert.doesNotMatch(log, /"name":"main-merge-round"/);
 });
 
 // 🔴 Falla con: un archivo cuenta como de main sólo si en la foto revisada era igual al de main. En una rama apilada sobre

@@ -23,6 +23,12 @@
       ]
     },
     {
+      "why": "el registro del modo de trabajo: escribe la elección del dev con el click que la eligió, y lo cargan el marcador y el pipeline al encargar; editarlo dejaría al agente elegir el modo por la persona",
+      "paths": [
+        "scripts/lib/work-mode-choice.js"
+      ]
+    },
+    {
       "why": "los que deciden qué cambiado después de la última vuelta de revisores no pide otra (el portón de «Preparar» y la vuelta sin código que pasa el tope sola)",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/reviewed-diff.js",
@@ -203,6 +209,12 @@
         "skills/tycon-pipeline/scripts/lib/commit-checks-first.js",
         "skills/tycon-pipeline/scripts/hunter-lab.js",
         "scripts/lib/pass-open-tests.js"
+      ]
+    },
+    {
+      "why": "la regla salida-cortada del freno de pruebas (T-551): lo carga test-scope-guard-pre.sh y decide si una corrida de pruebas por tail o head frena o queda en sombra",
+      "paths": [
+        "scripts/lib/test-output-cut.js"
       ]
     },
     {

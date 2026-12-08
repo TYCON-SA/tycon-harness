@@ -973,6 +973,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 9.4: los temas que el arnés reconoce, por tecnología — la lista cerrada de siete temas, los detectores del núcleo y los de los paquetes, la lista de un repo (qué temas puede elegir y qué no mira), los hallazgos de un cambio y la línea de comandos; nadie la usa todavía en la corrida.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/topics.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.46: una persona marca cada criterio de la guía como probado a mano — la opción de la organización, la muestra, la marca con el ok de la persona y el freno del cierre.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/manual-checks.test.js",
@@ -1278,9 +1284,15 @@
       "requiere": []
     },
     {
-      "__nota": "A9: el chequeo del arranque (check-engram-version .sh y .ps1) no actualiza engram por su cuenta: da el comando de engram-upgrade.js con el número del equipo, nunca sugiere brew trust, repite en cada arranque la alarma de una actualización que perdió memoria, sin el guion go install lleva la versión mayor (/v3), con Homebrew o Go y el guion al lado no llama a ninguno, y sin node en el PATH usa el Node del arnés. Árbol, casa y engram de laboratorio. ~8 s.",
+      "__nota": "A9: el chequeo del arranque (check-engram-version .sh y .ps1) no actualiza engram por su cuenta: da el comando de engram-upgrade.js con el número que fija el arnés, nunca sugiere brew trust, repite en cada arranque la alarma de una actualización que perdió memoria, sin el guion go install lleva la versión mayor (/v3), con Homebrew o Go y el guion al lado no llama a ninguno, y sin node en el PATH usa el Node del arnés. T-620a: dice que se actualiza sola (o que está apagada), el último intento automático (fallido, cortado, con su próxima fecha o el tope), la espera con procesos de engram, que se está actualizando ahora (sin 🛑) y el éxito en tres arranques; el .sh y el .ps1 dicen lo mismo. Árbol, casa y engram de laboratorio. ~17 s.",
       "raiz": "arnes",
       "ruta": "tests/check-engram-version-command.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-620a: la actualización automática de engram al cerrarse una sesión (scripts/hooks/engram-auto-upgrade.js). Cuándo lanza y cuándo no (laboratorio, apagado, alarma, /clear, otra base, candado), la espera de tres miradas quietas, el servidor compartido del plugin (lo reconoce por el puerto, lo para y lo vuelve a lanzar; con ENGRAM_URL o ENGRAM_SOCKET no lo toca), la mirada previa, los fallos repetidos con su espera y su tope, la sesión que se abre en el medio y el candado. Uno de punta a punta con un servidor de mentira en un puerto libre (Mac y Linux). Ninguno lanza engram de verdad. ~1 s.",
+      "raiz": "arnes",
+      "ruta": "tests/engram-auto-upgrade.test.js",
       "requiere": []
     },
     {
@@ -2122,6 +2134,11 @@
     {
       "raiz": "arnes",
       "ruta": "tests/bmad7-readiness.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/ensure-uv-python.test.js",
       "requiere": []
     },
     {
@@ -3151,6 +3168,18 @@
       "requiere": []
     },
     {
+      "__nota": "la puerta de los pendientes (T-596): crear, listar y cerrar por scripts/lib/pending/pending.js, el tablero como conector por defecto y el área pending del perfil. Carpetas de estado y casas temporales.",
+      "raiz": "arnes",
+      "ruta": "tests/pending-door.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "los pendientes en GitHub y en Azure DevOps por la puerta: crear sin duplicar, listar los abiertos, cerrar, lectura cortada no_medido y el caso Windows. Con el gh y el az de mentira, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/pending-connectors.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "con el tablero en el sitio, la foto de cada máquina sale sin sus filas y el tablero se dibuja una vez (historia 8.342): la oficina local junta los dos, Oficinas lo recibe aparte.",
       "raiz": "arnes",
       "ruta": "tests/office-shared-board-view.test.js",
@@ -3374,6 +3403,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/coordination-launch-env.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/signed-record-folders.test.js",
       "requiere": []
     },
@@ -3403,6 +3437,12 @@
       "__nota": "la regla pase-abierto del freno de pruebas (scripts/lib/pass-open-tests.js): la sesión no corre pruebas con su pase adversarial corriendo; los cazadores, un texto que sólo nombra una prueba y un pase ya anotado o muerto pasan. El gancho entero con casa de juguete.",
       "raiz": "arnes",
       "ruta": "tests/pass-open-tests.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-551: la regla salida-cortada del freno de pruebas (scripts/lib/test-output-cut.js): una corrida de pruebas por tail/head se reconoce (también con grep en el medio, |&, un grupo o Select-Object) y un tail de otra cosa o la prueba mandada a un archivo no; en sombra deja pasar; el dato «dio por verde» de la sombra; el gancho entero con casa de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/test-output-cut.test.js",
       "requiere": []
     },
     {
@@ -4270,6 +4310,12 @@
       "requiere": []
     },
     {
+      "__nota": "en Windows la firma de un cambio de controles sale con un click desde la pestaña: entra por la entrada de node del guion, que la consola lanza directo (la cadena de tres niveles medida). `pending` da ese comando, el freno da su cuadro y el guion lo comprueba; siguen negados el guion de bash por la pestaña, la entrada de una copia, otros argumentos, la consola PowerShell y, en Mac y Linux, la entrada de node. Árboles de procesos inventados con la forma medida, casa y repo de juguete con mkdtemp; unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-control-signature.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "una firma sin persona («hecho y avisado» o la delegación) sale sólo con el control previo de su guion: sin él se niega sin gastar el pedido, también en el chequeo previo del freno; y la prueba de cruce: cada llamada de firma del árbol que puede salir sin persona pasa su control previo. En proceso; un segundo.",
       "raiz": "arnes",
       "ruta": "tests/signatures-without-person.test.js",
@@ -4477,6 +4523,18 @@
       "__nota": "«Corrió con» (scripts/lib/ran-with.js, T-565): la versión del arnés, el perfil, la huella de la configuración local y los modos con que arranca cada ejecución; marker.js set la anota al nacer; la vista de Ejecuciones la muestra por lista blanca con la marca «cambió desde». HOME temporal. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/ran-with.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.5: el modo de trabajo que elige el dev al encargar (scripts/lib/work-mode-choice.js). El cuadro con el predeterminado primero, el click que lo registra, sin persona el predeterminado, subir siempre y bajar sólo antes de programar, la copia del modo con su huella, la línea del pedido, la propuesta de la coordinadora y la constancia de Codex. Apagado (LIVE) hasta la salida de los modos: las entradas no cambian nada. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-mode-choice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.5: la elección pendiente que deja `coordination.js open --mode-choice | --proposal` se borra si el lanzamiento falla, para que no la tome otra sesión que entre en esa carpeta. Con un lanzador de juguete. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/coordination-mode-choice.test.js",
       "requiere": []
     },
     {

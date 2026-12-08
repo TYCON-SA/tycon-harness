@@ -84,6 +84,30 @@ avisa y no cuenta. Cada señal se prueba con un renglón que la dispara y uno pa
 ]
 ```
 
+**Los temas.** Una regla que suma controles elige de una lista cerrada de temas: base de datos, permisos, dependencias,
+pagos, pantalla, tamaño y carpeta (`skills/tycon-pipeline/scripts/lib/topics.js`). Un tema sólo se puede elegir donde un
+detector lo mira, así que tu paquete dice qué mira en tu stack:
+
+- `"topic": "<tema>"` en una señal de `shortPathSignals` la vuelve también detector de ese tema. El freno de datos la
+  usa igual que antes.
+- `topicSignals` trae detectores que no son del freno de datos. Cada uno lleva `id`, `topic`, exactamente uno de
+  `pattern` (busca en cada renglón agregado o borrado) o `path` (busca en la ruta del archivo), `files` y `exclude`
+  (opcionales) y `says`. Las dos expresiones distinguen mayúsculas: escribí las dos formas (`[Pp]agos`).
+- `topics` suma un tema propio (`{ "id", "name", "says" }`), con un id en minúsculas y guiones.
+
+La regla de cobertura: un detector cubre las terminaciones de su `files`; sin `files`, todas las de los lenguajes que
+leen o filtran datos. En un repo, un tema sale cubierto si sus detectores cubren todas las terminaciones del repo que el
+tema mira, parcial si cubren algunas (la lista dice cuáles no mira) y sin detector si no cubren ninguna. Una entrada rota
+avisa y no cuenta, sin romper el paquete. `node skills/tycon-pipeline/scripts/lib/topics.js list --repo <ruta>` muestra
+la lista de un repo.
+
+```json
+"topicSignals": [
+  { "id": "consulta-a-la-base", "topic": "database", "files": ["**/*.py"], "exclude": ["**/test_*.py"],
+    "pattern": "\\bsession\\.(?:execute|query)\\(|\\bselect\\(|\\btext\\(", "says": "una consulta a la base de datos" }
+]
+```
+
 ## Cuándo corre un revisor
 
 Lo decide `when` en `pack.json`. El vocabulario es cerrado (`detection`, `files`, `added`, `all`, `any`, `no`): una clave

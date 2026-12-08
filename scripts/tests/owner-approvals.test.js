@@ -654,6 +654,34 @@ test('Transcripcion_MensajeQueNoEsDeLaPersonaDeOtraHoraOParaOtraFirma_NoVale', (
   assert.match(oa.validarEnClaude({ ...mensaje('Aprobado', hace(1), 'ses-x'), transcript: falsa }, CTX(casa)).motivo, /no encontré la transcripción/);
 });
 
+// La sesión de una casa de prueba (HOME o USERPROFILE cambiados) guarda su conversación en esa casa, y el click se
+// comprueba sólo en la de la cuenta: la negativa lo dice, y la transcripción de la otra casa no se lee nunca
+test('Transcripcion_EnOtraCasa_LaNegativaDiceLaCausaPrimeroYNoVale', (t) => {
+  const cuenta = casaNueva(t);
+  const prueba = casaNueva(t);
+  transcripcion(prueba, 'ses-a', [cuadro('toolu_1'), respuesta('toolu_1')]);
+  const r = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: prueba, env: {} }));
+  assert.strictEqual(r.ok, false, 'el click de una conversación en otra casa no vale');
+  assert.strictEqual(r.noLeida, true, 'sigue siendo una lectura que no se pudo hacer');
+  // la causa y qué hacer, antes del corte de 200 caracteres de la nota que llega al sitio
+  assert.match(r.motivo.slice(0, 200), /corre con otra casa \(HOME o USERPROFILE cambiados\).*abrí la sesión con la casa de la cuenta/);
+  assert.ok(r.motivo.includes(`está en ${prueba}, no en ${cuenta}`), r.motivo);
+  // con la carpeta de Claude Code movida por CLAUDE_CONFIG_DIR, la casa es la misma: lo que hay que sacar es la variable
+  const config = path.join(prueba, '.claude');
+  const r2 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: { CLAUDE_CONFIG_DIR: config } }));
+  assert.strictEqual(r2.ok, false);
+  assert.strictEqual(r2.noLeida, true);
+  assert.match(r2.motivo.slice(0, 200), /guarda su conversación en CLAUDE_CONFIG_DIR.*abrí la sesión sin esa variable/);
+  assert.ok(r2.motivo.includes(`está en ${config}, no en ${cuenta}`), r2.motivo);
+  assert.doesNotMatch(r2.motivo, /USERPROFILE/);
+  // una CLAUDE_CONFIG_DIR relativa no se resuelve contra ninguna carpeta: la negativa de siempre
+  const r3 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: { CLAUDE_CONFIG_DIR: path.relative(process.cwd(), config) } }));
+  assert.strictEqual(r3.motivo, 'no encontré la transcripción de la sesión ses-a');
+  // sin la transcripción en ninguna otra casa, la negativa de siempre
+  const r4 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: {} }));
+  assert.strictEqual(r4.motivo, 'no encontré la transcripción de la sesión ses-a');
+});
+
 test('Transcripcion_ClickDeLaPersona_Vale_DeUnGanchoOtraRespuestaOtraHoraNo', (t) => {
   const casa = casaNueva(t);
   transcripcion(casa, 'ses-a', [cuadro('toolu_1'), respuesta('toolu_1')]);
@@ -1609,4 +1637,31 @@ test('Presencia_ClickEnUnCuadro_CuentaComoPresente — cualquier respuesta real 
     const st = OA.status({ estado, ahora: AHORA + 60000, minutes: 20 });
     assert.strictEqual(st.away, false, JSON.stringify(st));
   } finally { fs.rmSync(casa, { recursive: true, force: true }); }
+});
+
+test('T2 OwnerApprovalRecord_ClickDeModo_SeAnota @story-9.5 @ac-2 @ac-22', () => {
+  const { registrosDe } = require('../hooks/owner-approval-record.js');
+  const conSello = '¿Con qué modo de trabajo va el cambio wt/a? Queda registrado con el cambio. (modo de trabajo · sesión ses-a · código 0123456789ab)';
+  const sinSello = '¿Con qué modo de trabajo va el cambio wt/a?';
+  const deOtra = conSello.replace('sesión ses-a', 'sesión ses-b');
+  const evento = (answers) => ({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: 'ses-a', tool_use_id: 'toolu_m', tool_response: { answers } });
+  // con el sello de un cuadro de modo de esta sesión: un renglón de modo, con la opción que sea
+  const uno = registrosDe(evento({ [conSello]: 'Mejora' }), { ahora: AHORA });
+  assert.strictEqual(uno.length, 1);
+  assert.strictEqual(uno[0].tipo, 'modo');
+  assert.strictEqual(uno[0].respuesta, 'Mejora');
+  assert.strictEqual(uno[0].pregunta, conSello);
+  // sin sello, o con el de otra sesión: nada
+  assert.deepStrictEqual(registrosDe(evento({ [sinSello]: 'Mejora' }), { ahora: AHORA }), []);
+  assert.deepStrictEqual(registrosDe(evento({ [deOtra]: 'Mejora' }), { ahora: AHORA }), []);
+  // ninguna de las dos aprueba una firma; y un «Sí, aprobar» en un cuadro de modo no es un click de firma
+  assert.deepStrictEqual(oa.aprobadasDelCuadro({ answers: { [conSello]: 'Mejora' } }), []);
+  assert.deepStrictEqual(oa.aprobadasDelCuadro({ answers: { [sinSello]: 'Mejora' } }), []);
+  assert.deepStrictEqual(oa.aprobadasDelCuadro({ answers: { [conSello]: 'Sí, aprobar' } }), []);
+  assert.ok(registrosDe(evento({ [conSello]: 'Sí, aprobar' }), { ahora: AHORA }).every((r) => r.tipo === 'modo'));
+  // un click de firma de siempre sigue igual
+  assert.strictEqual(oa.aprobadasDelCuadro({ answers: { [PIDE]: 'Sí, aprobar' } }).length, 1);
+  // un cuadro de modo resuelto por ausencia no anota nada
+  assert.deepStrictEqual(registrosDe({ ...evento({ [conSello]: 'Mejora' }), tool_response: { answers: { [conSello]: 'Mejora' }, afkTimeoutMs: 1 } }, { ahora: AHORA }), []);
+  assert.deepStrictEqual(oa.selloDeModo(conSello), { sello: 'modo de trabajo · sesión ses-a · código 0123456789ab', tarea: null, sesion: 'ses-a', codigo: '0123456789ab' });
 });

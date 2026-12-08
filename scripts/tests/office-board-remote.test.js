@@ -19,7 +19,7 @@
  * T13 BoardRemote_ClaveDeBaja_ColaIntacta       T21 BoardRemote_PlataformasYGuia
  * T22 BoardRemote_Cola_AddRechazado_FrenaLosSuyos  T23 BoardRemote_Cola_DosProcesos_UnCandado
  * T24 BoardRemote_Sync_AlSitio_SinCola          T26 BoardRemote_Pronostico_FotosDeEstaMaquina
- * T34 BoardRemote_CaidaAlLocal_SeAvisa (T-586)
+ * T34 BoardRemote_CaidaAlLocal_SeAvisa (T-586)      T36 Oficina_CaidaAlLocal_SeMuestra (T-586)
  * y los hallazgos de la revisión del plan: los nombres pendiente-n después de vaciar la cola, las funciones de board.js
  * en modo compartido y la lectura de la oficina con la cola adentro.
  */
@@ -88,6 +88,7 @@ async function sitioDePrueba({ dataDir = tmp('sitio-'), conDisco = true, fsp } =
       if (m === '503') return con(503, { ok: false, codigo: 'cargando', motivo: 'el sitio está cargando' }, { 'retry-after': '1' });
       if (m === '401candado') return sinEncabezado(401, '', { 'www-authenticate': 'Bearer realm="candado"' });
       if (m === '302candado') return sinEncabezado(302, '', { location: '/.auth/login/aad?post_login_redirect_uri=/live/board' });
+      if (m === '302otro') return sinEncabezado(302, '', { location: 'https://equipo.acceso.example/entrar' });
       if (m === '401hora') return con(401, { ok: false, codigo: 'hora', motivo: 'la hora del pedido difiere en más de 5 minutos de la del sitio' });
       const huella = req.headers[F.BOARD_HEADERS.key];
       const k = claves.get(huella);
@@ -244,7 +245,12 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
     assert.strictEqual(add.code, 0, add.texto);
     assert.ok(fs.existsSync(coord(m, 'tablero.json')), 'escribe el local, como antes');
     assert.strictEqual(avisos(add).length, 1, add.texto);
-    assert.match(add.lines[add.lines.length - 1], /401, sin el encabezado .*: sigo con el tablero local · si es el candado de la plataforma, le falta dejar pasar \/live\/board/);
+    assert.match(add.lines[add.lines.length - 1], /401, sin el encabezado .*: sigo con el tablero local · si es un candado delante del sitio, le falta dejar pasar \/live\/board: la receta de tu entorno trae la orden/);
+    // el aviso va a la salida de error: quien lee la salida normal no lo ve mezclado
+    const separado = { out: [], err: [] };
+    await BR.run(['add', 'titulo=Separada', 'estado=sin-empezar', '--state-dir', m], { site: sitio.base, zona: ZONA, out: (l) => separado.out.push(l), err: (l) => separado.err.push(l), pausa: async () => {} });
+    assert.ok(separado.err.some((l) => AVISO.test(l)), JSON.stringify(separado));
+    assert.ok(!separado.out.some((l) => AVISO.test(l)), JSON.stringify(separado));
     // un comando que falla: su error sigue primero y el aviso va último
     const mal = await correr(m, sitio.base, ['set', 'T-999', 'nota=x']);
     assert.notStrictEqual(mal.code, 0, mal.texto);
@@ -255,7 +261,15 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
     const m302 = maquina(sitio);
     const r302 = await correr(m302, sitio.base, ['add', 'titulo=Redirigida', 'estado=sin-empezar']);
     assert.strictEqual(r302.code, 0, r302.texto);
-    assert.match(r302.lines[r302.lines.length - 1], /302 al inicio de sesión de la plataforma, sin el encabezado .* · si es el candado de la plataforma, le falta dejar pasar \/live\/board/);
+    assert.match(r302.lines[r302.lines.length - 1], /302 al inicio de sesión de la plataforma, sin el encabezado .* · si es un candado delante del sitio, le falta dejar pasar \/live\/board/);
+    // a otro dominio (el candado de un túnel, o un sitio viejo): lo dice así, con la pista
+    sitio.modo = '302otro';
+    const mOtro = maquina(sitio);
+    const rOtro = await correr(mOtro, sitio.base, ['add', 'titulo=Túnel', 'estado=sin-empezar']);
+    assert.match(rOtro.lines[rOtro.lines.length - 1], /redirige a otro dominio \(302; un sitio viejo, o un candado delante, como el de un túnel\) · si es un candado delante del sitio, le falta dejar pasar \/live\/board: la receta de tu entorno trae la orden$/);
+    // puede ser un candado: se dice en cada comando, y sin prometer que la prueba sin sesión lo vea
+    assert.strictEqual(avisos(await correr(mOtro, sitio.base, ['backups'])).length, 1);
+    assert.doesNotMatch(rOtro.texto, /check-deploy/);
     assert.doesNotMatch(r302.texto, /versión vieja/);
     // un 302 a otra página (un sitio viejo) sigue siendo el sitio viejo
     sitio.modo = '302';
@@ -269,9 +283,19 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
     // sin migrar: también cae al local, con su motivo y sin la pista del candado
     sitio.modo = null;
     const sinMigrar = maquina(sitio);
+    // el proceso hijo de la oficina lo dice sin gastar el aviso del día, que es de quien corre board.js a mano
+    const delHijo = await correr(sinMigrar, sitio.base, ['backups', '--no-mark']);
+    assert.strictEqual(avisos(delHijo).length, 1, delHijo.texto);
     const r = await correr(sinMigrar, sitio.base, ['backups']);
     assert.strictEqual(avisos(r).length, 1, r.texto);
     assert.match(avisos(r)[0], /se migra con board\.js migrate-to-site$/);
+    // es un estado que la guía da por normal: se dice una vez por día, no en cada comando
+    const otraVez = await correr(sinMigrar, sitio.base, ['add', 'titulo=Otra', 'estado=sin-empezar']);
+    assert.strictEqual(avisos(otraVez).length, 0, otraVez.texto);
+    // lo que no anda (el candado) se dice siempre
+    sitio.modo = '401candado';
+    assert.strictEqual(avisos(await correr(m, sitio.base, ['backups'])).length, 1);
+    sitio.modo = null;
 
     // cuando todo anda, ningún aviso: sin sitio, la clave sin aprobar, el tablero en el sitio y, con la copia, sin red
     const sola = maquina(null);
@@ -294,6 +318,41 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
     assert.match(cola1.texto, /quedó en la cola/);
     assert.strictEqual(avisos(cola1).length, 0, cola1.texto);
   } finally { await sitio.cerrar(); }
+
+  // la clave aprobada dice que hubo sitio: sin site.url se dice una vez por día, y un site.url que no se pudo leer, siempre
+  const viejaHome = process.env.HOME;
+  const casa = tmp('casa-');
+  process.env.HOME = casa;
+  try {
+    const aprobada = maquina(null);
+    const sin = { out: [], err: [] };
+    const run = (sd, x) => BR.run(['add', 'titulo=Sin url', 'estado=sin-empezar', '--state-dir', sd], { zona: ZONA, out: (l) => x.out.push(l), err: (l) => x.err.push(l), pausa: async () => {} });
+    assert.strictEqual(await run(aprobada, sin), 0, JSON.stringify(sin));
+    assert.ok(sin.err.some((l) => /^⚠️ el tablero no va al sitio, uso el local: la clave de la máquina está aprobada y no hay site\.url/.test(l)), JSON.stringify(sin));
+    const sin2 = { out: [], err: [] };
+    await run(aprobada, sin2);
+    assert.ok(!sin2.err.some((l) => AVISO.test(l)), JSON.stringify(sin2));
+    fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(casa, '.claude', 'tycon.json'), '{roto');
+    for (let i = 0; i < 2; i += 1) {
+      const rota = { out: [], err: [] };
+      await run(aprobada, rota);
+      assert.ok(rota.err.some((l) => /^⚠️ el tablero no va al sitio, uso el local: no pude leer site\.url \(/.test(l)), JSON.stringify(rota));
+    }
+  } finally { if (viejaHome === undefined) delete process.env.HOME; else process.env.HOME = viejaHome; }
+});
+
+test('T36 Oficina_CaidaAlLocal_SeMuestra @T-586', () => {
+  // la oficina mueve el tablero por el proceso hijo: si el hijo dice que cayó al local, la oficina también lo dice
+  const office = require(path.join(ROOT, 'scripts', 'tools', 'office.js'));
+  const caida = '⚠️ el tablero no va al sitio, uso el local: el sitio no contestó como tablero (401, sin el encabezado x): sigo con el tablero local';
+  const problems = [];
+  office.syncBoardFromPhoto(maquina(null), [], true, problems, { sync: () => ({ code: 0, lines: ['moví 0 fila(s) con los hechos', caida] }), now: Date.now() });
+  assert.deepStrictEqual(problems, [caida.replace(/^⚠️\s*/, '')]);
+  const nada = [];
+  office.syncBoardFromPhoto(maquina(null), [], true, nada, { sync: () => ({ code: 0, lines: ['moví 0 fila(s) con los hechos'] }), now: Date.now() });
+  assert.deepStrictEqual(nada, []);
+  assert.strictEqual(BR.caidaDe(['otra cosa']), null);
 });
 
 test('T1b BoardRemote_SinEncabezado_ConCopia_VaALaCola @story-8.341 @ac-1 @ac-5', async () => {

@@ -7,6 +7,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+// un guion más grande que lo que el freno lee entero: sale del tope, así sigue siéndolo si el tope cambia
+const MAS_QUE_EL_TOPE = require(path.join(__dirname, '..', 'lib', 'bash-gate-words.js')).GUION_TOPE + 44 * 1024;
 const { execFileSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
@@ -26,10 +28,10 @@ function conEnv(vars, fn) {
 const GIT_ENV = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z', GIT_AUTHOR_NAME: 'b', GIT_AUTHOR_EMAIL: 'b@acme.test', GIT_COMMITTER_NAME: 'b', GIT_COMMITTER_EMAIL: 'b@acme.test' };
 for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete GIT_ENV[k];
 
-/** Un guion de más de 256 KB que escribe una historia (y la nombra). */
+/** Un guion más grande que el tope del freno que escribe una historia (y la nombra). */
 function grande(extra = '') {
   const relleno = '// ' + 'x'.repeat(200) + '\n';
-  return `const fs = require('fs');\nfs.writeFileSync('specs/story-1.1.md', 'x');\n${extra}` + relleno.repeat(Math.ceil((300 * 1024) / relleno.length));
+  return `const fs = require('fs');\nfs.writeFileSync('specs/story-1.1.md', 'x');\n${extra}` + relleno.repeat(Math.ceil((MAS_QUE_EL_TOPE) / relleno.length));
 }
 
 /**

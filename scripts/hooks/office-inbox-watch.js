@@ -38,9 +38,11 @@ const MAX_LIFE_MS = 23.5 * 3600 * 1000;
 
 const numEnv = (name, dflt) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : dflt; };
 
-// El nombre del proceso de la herramienta tal como lo da `ps`: `claude`, con su ruta, `claude.exe`, o `claude bg-spare` en
-// una sesión de fondo.
-const isToolName = (comm) => /(^|\/)claude(\.exe)?(\s|$)/.test(String(comm || '').trim());
+// El nombre del proceso de la herramienta tal como lo da `ps`: `claude`, con su ruta, `claude.exe`, `claude bg-spare` en
+// una sesión de fondo, o el binario de una versión (`…/claude/versions/2.1.337`), desde el que corre la sesión de fondo
+// en las versiones que no usan la sesión de reserva.
+const VERSION_BINARY = /(^|[\\/])claude[\\/]versions[\\/]v?\d+(\.\d+){1,3}([-+][\w.-]*)?(\.exe)?$/i;
+const isToolName = (comm) => /(^|\/)claude(\.exe)?(\s|$)/.test(String(comm || '').trim()) || VERSION_BINARY.test(String(comm || '').trim());
 
 // Las entradas de la herramienta donde un gancho de fondo despierta a la sesión. Cada una entra con su medición:
 // - `cli`: una sesión de terminal y una de fondo.

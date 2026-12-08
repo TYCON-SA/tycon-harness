@@ -1,8 +1,10 @@
-# Versión de engram VALIDADA por el equipo.
+# Versión de engram que FIJA EL ARNÉS (la misma para cualquier organización que lo use).
 #
 # No es "la última" — es la que alguien probó y funciona con los chunks que hay
-# commiteados en los repos. El harness compara tu binario contra esto y avisa si
-# no coincide (scripts/setup/check-engram-version.sh). NUNCA actualiza solo.
+# commiteados en los repos. El arnés compara tu binario contra esto y avisa si
+# no coincide (scripts/setup/check-engram-version.sh). Si está atrasado, lo actualiza
+# solo al cerrarse una sesión sin ninguna otra abierta (scripts/hooks/engram-auto-upgrade.js,
+# con el respaldo y la cuenta de engram-upgrade.js). Nunca baja de versión.
 #
 # Por qué un pin y no "siempre la última": los chunks de `.engram/` se comparten
 # por git entre máquinas y devs. Si una máquina corre una versión que escribe un
@@ -15,15 +17,20 @@
 #   2. Verifica que `engram sync` + `engram sync --import` sigan funcionando
 #      contra los chunks ya commiteados (que los escribió la versión vieja).
 #   3. Cambia el número acá abajo, commitea, pushea.
-#   4. Al resto le aparece el aviso en el próximo arranque de sesión, con el
-#      comando exacto. Nadie queda atrás sin enterarse.
+#   4. El resto se actualiza solo al cerrar sus sesiones (un intento por día); el
+#      arranque lo avisa y, si no pudo, dice por qué y da el comando exacto. Nadie
+#      queda atrás para siempre.
 #
 # Historial:
 #   1.12.0 → 1.20.0 (2026-07-25, DevA). Validado antes de propagar: la 1.20 lee los
 #   chunks escritos por la 1.12, el search sigue devolviendo las memorias viejas, y el
 #   manifest se mantiene en `version: 1` (mismo formato). Script de validación en el
 #   commit que hizo el bump.
+#   1.20.0 → 3.7.2 (para el 7/12/2026, decisión del dueño). Validado con validate-engram-upgrade.sh: la 3.7.2 lee los
+#   chunks de la 1.20, escribe el índice en versión 2, y la 1.20 (el ejecutable del respaldo de engram-upgrade.js)
+#   importa lo que escribió la 3.7.2 y encuentra las memorias: las dos conviven mientras el equipo actualiza. El paso de
+#   cada máquina lo hace engram-upgrade.js (respalda, cuenta y vuelve atrás si se pierde algo).
 #
 # Formato: una línea con la versión, sin la `v`. Los `#` son comentarios.
 
-1.20.0
+3.7.2
