@@ -1097,8 +1097,10 @@ aparte para `save --from` va fuera de la carpeta de estado. Si algo lo cambió s
   declara `team-repos.json`. `estado` vale sólo cuando no hay de dónde sacarlo.
 - `meta`: `actualizado` y `teToca` (lo que le toca al dueño, una línea cada cosa). «Te toca» sale de las firmas, de
   las preguntas abiertas, de las filas en `firma` y de esta lista: las notas no se leen, así que lo que le toca al dueño
-  va acá. Una fila en `firma` entra sola, con su número y su título, en la oficina local y en el sitio; no hace falta
-  copiarla en esta lista, y si una línea ya la nombra por su número, no se repite. `meta.resumen` se
+  va acá. Una fila que queda en la columna de la firma (las reglas de `estado` y de `pedido`, arriba) y que no hace
+  ninguna sesión viva entra sola, con su número y su título, en la oficina local y en el sitio; no hace falta copiarla en esta lista, y si una línea ya la nombra por su número, no se repite. La que
+  hace una sesión viva no entra sola: la dice esa sesión cuando está en un cuadro de firma de la máquina. Si espera
+  otra cosa del dueño (un sí por chat, sacar un pedido de borrador), copiala en esta lista. `meta.resumen` se
   ignora, como `tablas`: la línea de arriba del kanban se arma sola de las tarjetas («Sale primero: T-52 … · 19:30 · Tu
   firma: 2 · Trabado: 1 · Tablero escrito a las 16:29», o «Nada con hora en curso»).
 - Una línea de `teToca` vence a las 24 horas: deja de mostrarse y la oficina dice cuántas vencieron en la franja del
