@@ -347,7 +347,13 @@ Lo que tiene que cumplir esa aprobación:
   cuántas son de commits con cambios: ésas explican otro cambio, no una redacción vieja. La sesión se entera antes de
   pedirte la firma: `run-base-controls.sh pending` y el rojo de la revisión le piden la explicación entera en un commit
   vacío, con cada riesgo de antes que siga valiendo repetido tal cual; con eso el aviso se apaga. La
-  sesión, cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Las demás firmas
+  sesión, cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Este cuadro
+  no pasa las 600 letras, con el sello: una pregunta más larga puede cortarse antes de llegarte, y el click tiene que
+  contestarla entera. Si no entra, cada renglón se acorta y dice «(sigue en el detalle)»; si igual no entra, los tres
+  van al detalle. Lo que se aprueba, un riesgo ALTO, que una vuelta anterior declaró otro riesgo, cuántas explicaciones
+  anteriores hay y el sello quedan siempre.
+  (Sólo podría pasarlas una firma con tu click cuyas dos opciones, solas, no entren; hoy ninguna de un cambio de
+  control lo lleva.) Las demás firmas
   mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia (T-575). Con la regla
   `declared_control_change` del inventario de controles en `block`, la CI deja en rojo el pedido que lo trae hasta que
   llega tu firma, aunque el cambio no afloje nada que la revisión vea, y un pedido encolado antes no entra sin ella. Hoy

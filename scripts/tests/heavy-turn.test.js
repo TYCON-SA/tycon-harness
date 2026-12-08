@@ -346,19 +346,21 @@ test('HT9 Take_ClearsTheNotedWait — al tomar el turno de la suite, la espera a
   const doing = path.join(stateDir(m.home), 'doing');
   fs.mkdirSync(doing, { recursive: true });
   const at = new Date(Date.now() - 600000).toISOString();
-  fs.writeFileSync(path.join(doing, 's-uma.json'), JSON.stringify({ at, waitingFor: 'turno de suite (N.º 2)', waitingSince: at }));
-  fs.writeFileSync(path.join(doing, 's-ana.json'), JSON.stringify({ at, waitingFor: 'turno de suite (N.º 3)', waitingSince: at }));
+  fs.writeFileSync(path.join(doing, 's-uma.json'), JSON.stringify({ at, waitingFor: 'turno de suite (N.º 2)', waitingSince: at, waitingKind: 'turno' }));
+  fs.writeFileSync(path.join(doing, 's-ana.json'), JSON.stringify({ at, waitingFor: 'turno de suite (N.º 3)', waitingSince: at, waitingKind: 'turno' }));
   assert.strictEqual(HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' }, pid: process.pid, what: 'suite' }).taken, true);
   assert.ok(!fs.existsSync(path.join(doing, 's-uma.json')), 'la espera de quien toma el turno ya no está');
   assert.ok(fs.existsSync(path.join(doing, 's-ana.json')), 'la de otra sesión no se toca');
   HT.release({ home: m.home, pid: process.pid });
   // con texto propio, la nota queda y sólo se va la espera
-  fs.writeFileSync(path.join(doing, 's-uma.json'), JSON.stringify({ text: 'mido el banco de controles', at, waitingFor: 'turno de suite', waitingSince: at }));
+  fs.writeFileSync(path.join(doing, 's-uma.json'), JSON.stringify({ text: 'mido el banco de controles', at, waitingFor: 'turno de suite', waitingSince: at, waitingKind: 'turno' }));
   HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' }, pid: process.pid, what: 'suite' });
   const note = JSON.parse(fs.readFileSync(path.join(doing, 's-uma.json'), 'utf8'));
   assert.strictEqual(note.text, 'mido el banco de controles');
   assert.strictEqual(note.waitingFor, undefined);
   assert.strictEqual(note.waitingSince, undefined);
+  // y su clase: una clase sin espera no es una espera, pero dejarla engaña a quien lea la nota
+  assert.strictEqual(note.waitingKind, undefined);
   HT.release({ home: m.home, pid: process.pid });
 });
 
@@ -715,7 +717,7 @@ test('HT29 SecondTurn_FreeMemory_Takes @story-8.291 @ac-1 — con la memoria lib
   slotOf(m, 0, first);
   const doing = path.join(stateDir(m.home), 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  fs.writeFileSync(path.join(doing, 's-uma.json'), JSON.stringify({ at: new Date().toISOString(), waitingFor: 'turno de suite', waitingSince: new Date().toISOString() }));
+  fs.writeFileSync(path.join(doing, 's-uma.json'), JSON.stringify({ at: new Date().toISOString(), waitingFor: 'turno de suite', waitingSince: new Date().toISOString(), waitingKind: 'turno' }));
   const mem = memory(62);
   const { r, text } = said(() => secondAs(m, process.pid, mem));
   assert.deepStrictEqual([r.ok, r.taken], [true, true], r.message);
@@ -971,10 +973,16 @@ test('HT43 Cli_SecondTurn_RealMemory @story-8.291 @ac-1 @ac-2 @ac-9 — por la l
 // la fila de la coordinadora y /wip lo leen. Sólo los registros vivos; lo que no se lee se dice.
 // 🔴 mutación: aceptar la espera de un pase, contar un portón de un proceso muerto o un turno vencido, o callar uno roto.
 test('HT44 RunningSids_SoloLosVivos_YLaEsperaDeTurno: los vivos cuentan, los muertos y vencidos no, el ilegible se dice; la espera de un pase no es de turno', () => {
-  assert.strictEqual(HT.isTurnWait('portón final de pruebas de la 9.9'), true);
-  assert.strictEqual(HT.isTurnWait('el turno de la suite'), true);
-  assert.strictEqual(HT.isTurnWait('el turno del pase adversarial'), false, 'la espera de un pase no es de este registro');
-  assert.strictEqual(HT.isTurnWait('la firma del dueño'), false);
+  // la espera de turno es la declarada (`--kind turno`), no la que dice «turno» o «suite»: «espera turno de empuje» no pone
+  // en la fila a quien sólo espera lugar para empujar. 🔴 mutación: volver a mirar las palabras de la nota
+  const turno = (waitingFor) => ({ waitingFor, waitingKind: 'turno' });
+  assert.strictEqual(HT.isTurnWait(turno('portón final de pruebas de la 9.9')), true);
+  assert.strictEqual(HT.isTurnWait(turno('el turno de la suite')), true);
+  assert.strictEqual(HT.isTurnWait(turno('el turno del pase adversarial')), false, 'la espera de un pase no es de este registro');
+  assert.strictEqual(HT.isTurnWait({ waitingFor: 'espera turno de empuje de COORD' }), false, 'una nota libre no pide el turno');
+  assert.strictEqual(HT.isTurnWait({ waitingFor: 'el turno de la suite', waitingKind: 'session' }), false);
+  assert.strictEqual(HT.isTurnWait('el turno de la suite'), false, 'un texto suelto tampoco');
+  assert.strictEqual(HT.isTurnWait(turno('  ')), false);
   assert.strictEqual(HT.isTurnWait(undefined), false);
   const state = stateDir(toy().home);
   const gates = path.join(state, 'coordination', 'gates');
@@ -1069,7 +1077,7 @@ test('Turno_ConCoordinadora_EsperaElArranca (T10) @story-8.274 @ac-12 @ac-14', (
   // ni la nota de espera de su sesión: es la del portón
   const doing = path.join(stateDir(m.home), 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  fs.writeFileSync(path.join(doing, 's-ana.json'), JSON.stringify({ at: new Date().toISOString(), waitingFor: 'turno de portón', waitingSince: new Date().toISOString() }));
+  fs.writeFileSync(path.join(doing, 's-ana.json'), JSON.stringify({ at: new Date().toISOString(), waitingFor: 'turno de portón', waitingSince: new Date().toISOString(), waitingKind: 'turno' }));
   assert.strictEqual(asSid(m, 's-ana', { queue: false }).taken, true);
   assert.ok(fs.existsSync(path.join(doing, 's-ana.json')));
   HT.release({ home: m.home, pid: process.pid });

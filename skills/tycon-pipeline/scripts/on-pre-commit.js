@@ -1357,6 +1357,15 @@ function main() {
         + `Cómo seguir: git merge --no-ff ${merge.comando || merge.que} (guides/git-commit-conventions.md §Merges a main).\n`);
       process.exit(2);
     }
+    // El commit y el empuje de una rama de trabajo no se hacen desde la copia compartida de un repo, la carpeta principal
+    // de la que cuelgan worktrees de trabajo (lib/shared-clone-rule.js): el trabajo de cada sesión va en un worktree propio.
+    let copia = null;
+    try { copia = require('./lib/shared-clone-rule.js').copiaCompartida(command, { cwd: event.cwd || process.cwd() }); } catch (e) { copia = null; process.stderr.write(`⚠️  la regla de la copia compartida no pudo mirar (${e.message}): no frenó.\n`); }
+    if (copia && frena('copia-compartida')) {
+      anotar('copia-compartida');
+      process.stderr.write(require('./lib/shared-clone-rule.js').mensaje(copia));
+      process.exit(2);
+    }
   }
 
   // Detectar `git commit` (no amend a un commit existente, no log, no status).

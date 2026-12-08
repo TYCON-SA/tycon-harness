@@ -2108,7 +2108,8 @@ test('T214 Fila_EsperaDeTurnoConPruebaPesadaCorriendo_GanaElRegistro: la espera 
   for (const [sid, what] of Object.entries(cases)) {
     marker(m, sid, { storyId: '9.9', storyPath: p, stepsCompleted: [0, 1, 2, 3, 4, 5], stepsPending: [6, 7, 8] });
     session(m, process.pid, sid, sid.slice(0, 5), { status: 'idle' });
-    fs.writeFileSync(path.join(m.state, 'doing', `${sid}.json`), JSON.stringify({ at: at(2), waitingFor: what, waitingSince: at(2) }));
+    // las de turno, declaradas (`--kind turno`); la de la firma es otra espera
+    fs.writeFileSync(path.join(m.state, 'doing', `${sid}.json`), JSON.stringify({ at: at(2), waitingFor: what, waitingSince: at(2), ...(sid === 'firma000-3' ? {} : { waitingKind: 'turno' }) }));
   }
   const rec = (pid, sid) => ({ pid, sid, session: sid.slice(0, 5), what: '81 suites de repo', suites: 81, at: Date.parse(NOW) - 3 * 60000 });
   fs.writeFileSync(path.join(coord, 'gates', `${process.pid}.json`), JSON.stringify(rec(process.pid, 'porto000-1')));
