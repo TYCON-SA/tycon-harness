@@ -117,6 +117,9 @@ const BOX_CHECK_KEEP = 5;
 // En Windows, cuántos arranques de una versión prueban de nuevo una lectura de procesos que no se pudo hacer: cada lectura
 // tarda segundos, y una máquina cargada puede fallar una vez
 const WINDOWS_TRIES = 3;
+// Cuántos arranques de una versión pueden dar «corrido desde la consola de un agente» (`omit`) antes de dejar de medirla
+// y avisar una vez: uno suelto es una corrida a mano; varios seguidos son una versión que lanza los ganchos con esa forma
+const OMIT_LIMIT = 3;
 
 // Qué mide un renglón del registro: 2 es el cuadro y el click; uno anotado antes (sin el campo, sólo el cuadro) no cuenta
 // como medida y la versión se mide de nuevo
@@ -185,23 +188,29 @@ function boxNotice({ env = process.env, home = os.homedir(), platform = process.
   const w = seen.windows;
   const windowsDone = Boolean(w) && (w.ok === true || w.ok === false || (Number(w.tries) || 1) >= WINDOWS_TRIES);
   if (windows ? windowsDone : entrypoint === VSCODE_ENTRYPOINT ? seen.frente : (seen.frente && seen.fondo)) return [];
+  if (seen.omitida && (Number(seen.omitida.veces) || 0) >= OMIT_LIMIT) return [];
   let r;
   try {
     // la casa del diagnóstico es la de la cuenta, la misma que usa el freno, aunque HOME apunte a otro lado
     r = (diagnose || (() => diagnoseBox({ arbol, pid, plataforma: platform })))();
   } catch (e) { r = { ok: null, motivo: `el diagnóstico falló (${e.message})`, forma: null }; }
-  // corrido a mano desde la consola de un agente: no dice nada de la versión, ni se anota
-  if (r && r.omit) return [];
+  // corrido desde la consola de un agente: no dice nada de la versión. Se cuenta, sin avisar; al OMIT_LIMIT, la versión
+  // lanza sus ganchos con esa forma: se avisa una vez «no medido» y se deja de leer los procesos en cada arranque
+  let omitidas = 0;
+  if (r && r.omit) {
+    omitidas = (Number(seen.omitida && seen.omitida.veces) || 0) + 1;
+    r = { ok: null, motivo: `en ${omitidas} arranques los ganchos parecieron salir de la consola de un agente, y así no se puede saber si tu click se anota`, forma: null };
+  }
   if (!r || (r.ok !== true && r.ok !== false)) r = { ok: null, motivo: (r && r.motivo) || 'el diagnóstico no dio respuesta', forma: (r && r.forma) || null };
-  const key = windows ? 'windows' : r.forma === 'frente' || r.forma === 'fondo' ? r.forma : r.ok === null ? 'sin-arbol' : 'desconocida';
+  const key = omitidas ? 'omitida' : windows ? 'windows' : r.forma === 'frente' || r.forma === 'fondo' ? r.forma : r.ok === null ? 'sin-arbol' : 'desconocida';
   // en Windows, una lectura fallida anterior no tapa la de ahora: la que dio sí o no se anota y, si no anda, avisa; otra
   // fallida sólo suma el intento, sin repetir el aviso
   const retry = windows && Boolean(w) && w.ok === null;
-  if (seen[key] && !retry) return [];
+  if (seen[key] && !retry && !omitidas) return [];
   const tries = retry && r.ok === null ? (Number(w.tries) || 1) + 1 : 1;
   const at = new Date(now).toISOString();
   // las versiones más recientes primero; las que pasan del tope se olvidan
-  const kept = Object.entries({ ...versions, [version]: { ...seen, [key]: { ok: r.ok, at, measures: MEASURES, ...(windows && r.ok === null ? { tries } : {}) } } })
+  const kept = Object.entries({ ...versions, [version]: { ...seen, [key]: { ok: r.ok, at, measures: MEASURES, ...(windows && r.ok === null && !omitidas ? { tries } : {}), ...(omitidas ? { veces: omitidas } : {}) } } })
     .map(([v, forms]) => [v, forms, Math.max(0, ...Object.values(isObject(forms) ? forms : {}).map((f) => Date.parse((f && f.at) || '') || 0))])
     .sort((x, y) => y[2] - x[2]).slice(0, BOX_CHECK_KEEP);
   // se anota antes de avisar y de una vez (archivo aparte y renombre): si no se puede escribir, el aviso sale de nuevo
@@ -218,12 +227,14 @@ function boxNotice({ env = process.env, home = os.homedir(), platform = process.
     try { fs.rmSync(tmp, { force: true }); } catch (_e) { /* nada que borrar */ }
   }
   // un reintento fallido calla sólo si quedó anotado: sin registro, el aviso sale de nuevo, nunca se calla
-  if (r.ok === true || (tries > 1 && written)) return [];
+  if (r.ok === true || (tries > 1 && written) || (omitidas > 0 && omitidas < OMIT_LIMIT)) return [];
   const which = key === 'fondo' ? ' (sesión de fondo)' : key === 'frente' ? ' (sesión en la terminal o el editor)' : '';
   const text = r.ok === false && r.click
     ? `con Claude Code ${version} el cuadro de firma sale, pero tu click no se va a anotar${which}: ${r.motivo}`
     : r.ok === false
     ? `con Claude Code ${version} la firma con cuadro no va a salir${which}: ${r.motivo}`
+    : omitidas
+    ? `con Claude Code ${version} no medido si tu click se anota: ${r.motivo}`
     : `con Claude Code ${version} no medido si la firma con cuadro sale${which}: ${r.motivo}`;
   try { fs.appendFileSync(path.join(dir, 'hook-errors.log'), `[${at}] claude-versions: ${text}\n`); } catch (_) { /* el aviso sale igual */ }
   return [`🔔 TYCON — decile a la persona en una línea: ${text}. Las firmas siguen por la terminal; avisá a quien mantiene el arnés. (Sale una vez por versión.)`];
