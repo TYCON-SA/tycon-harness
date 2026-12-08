@@ -165,14 +165,17 @@ function leerArbolWindows({ spawnSync = require('child_process').spawnSync, cons
 
 // Lo cercano a un proceso, por consultas chicas en lugar de la lista entera: su cadena de padres, de a uno
 // (`Get-CimInstance … -Filter "ProcessId=<n>"`); con `hijos`, los hijos de cada uno de esos padres; con `herramientas`,
-// los procesos que pueden ser la herramienta (claude.exe y node.exe). Los mismos campos que la lista entera. Falla
-// entera (sale distinto de 0) si una consulta falla o si la cadena no termina en 64 niveles: una lectura a medias
-// diría «el padre murió» donde no se pudo leer. El número entra a la consulta sólo si es un entero
+// los procesos que pueden ser la herramienta (claude.exe y node.exe). Los mismos campos que la lista entera. La cadena
+// termina donde no hay padre, en un número que ya vio (Windows reusa números y arma ciclos) o en un padre que arrancó
+// después que su hijo (no es su padre: la regla de `conPadresValidos`). Falla entera (sale distinto de 0) si una
+// consulta falla o si la cadena no termina en 64 niveles: una lectura a medias diría «el padre murió» donde no se pudo
+// leer. El número entra a la consulta sólo si es un entero
 const consultaCercana = (pid, { hijos = false, herramientas = false } = {}) => "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; "
   + "function F($x){ [pscustomobject]@{pid=[int]$x.ProcessId;ppid=[int]$x.ParentProcessId;inicio=$(if($x.CreationDate){$x.CreationDate.ToUniversalTime().ToString('o')});ejecutable=$x.ExecutablePath;comando=$x.CommandLine} }; "
   + "$vistos=@{}; $cadena=@(); $p=" + pid + "; $fin=$false; "
-  + "for($k=0; $k -lt 64; $k++){ $x=@(Get-CimInstance Win32_Process -Filter \"ProcessId=$p\"); if($x.Count -eq 0){ $fin=$true; break }; "
-  + "$vistos[[int]$x[0].ProcessId]=F $x[0]; $cadena+=[int]$x[0].ProcessId; if($x[0].ParentProcessId -eq 0 -or $x[0].ParentProcessId -eq $p){ $fin=$true; break }; $p=$x[0].ParentProcessId }; "
+  + "$hijo=$null; for($k=0; $k -lt 64; $k++){ if($vistos.ContainsKey([int]$p)){ $fin=$true; break }; $x=@(Get-CimInstance Win32_Process -Filter \"ProcessId=$p\"); if($x.Count -eq 0){ $fin=$true; break }; "
+  + "if($hijo -and $hijo.CreationDate -and $x[0].CreationDate -and $x[0].CreationDate -gt $hijo.CreationDate){ $fin=$true; break }; "
+  + "$vistos[[int]$x[0].ProcessId]=F $x[0]; $cadena+=[int]$x[0].ProcessId; $hijo=$x[0]; if($x[0].ParentProcessId -eq 0 -or $x[0].ParentProcessId -eq $p){ $fin=$true; break }; $p=$x[0].ParentProcessId }; "
   + "if(-not $fin){ exit 3 }; "
   + (hijos ? "foreach($a in $cadena){ foreach($h in @(Get-CimInstance Win32_Process -Filter \"ParentProcessId=$a\")){ $vistos[[int]$h.ProcessId]=F $h } }; " : '')
   + (herramientas ? "foreach($h in @(Get-CimInstance Win32_Process -Filter \"Name='claude.exe' OR Name='node.exe'\")){ $vistos[[int]$h.ProcessId]=F $h }; " : '')
@@ -184,13 +187,13 @@ const consultaCercana = (pid, { hijos = false, herramientas = false } = {}) => "
  * guion de una firma (su consola) y la búsqueda del click (los procesos de la herramienta). Es mucho más liviana que la
  * lista entera: con 4 procesadores, la entera tardó 25 s sola y 47 s con cuatro a la vez; los padres, 4 s y 6 s.
  */
-function leerCercanosWindows({ pid = process.pid, hijos = false, herramientas = false, spawnSync, timeout = 20000 } = {}) {
+function leerCercanosWindows({ pid = process.pid, hijos = false, herramientas = false, spawnSync, timeout = 12000 } = {}) {
   if (!Number.isInteger(pid) || pid <= 0) return null;
   return leerArbolWindows({ spawnSync, consulta: consultaCercana(pid, { hijos, herramientas }), etapa: 'leyendo los procesos cercanos en Windows (con PowerShell)', timeout });
 }
 
 /** Los padres del proceso `pid` en Windows, él incluido (`leerCercanosWindows` sin más). */
-function leerAncestrosWindows({ pid = process.pid, spawnSync, timeout = 20000 } = {}) {
+function leerAncestrosWindows({ pid = process.pid, spawnSync, timeout = 12000 } = {}) {
   return leerCercanosWindows({ pid, spawnSync, timeout });
 }
 
@@ -2228,7 +2231,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // un solo escape: la constancia del freno de seguridad es una por comando, y un segundo quedaría sin la suya
   let automatica = (guion && !escapes.length) || (!guion && escapes.length === 1) ? deTramite(pendientes) : { ok: false, motivo: null };
   // el árbol: la herramienta, sin otra herramienta ni consola por arriba, con pantalla y sin consolas de fondo
-  arbol = arbolDeLaPlataforma(arbol, plataforma, { pid, hijos: true });
+  // los hijos de los padres (sus consolas de fondo) y las herramientas: la búsqueda del click usa esta misma lectura
+  arbol = arbolDeLaPlataforma(arbol, plataforma, { pid, hijos: true, herramientas: true });
   // sin el árbol, o sin la herramienta en él, el click no se puede comprobar: ahí la terminal es la única vía
   if (!arbol) return negarCon('no pude leer los procesos de la máquina', pendientes, paraTerminal, { terminal: true });
   // la misma lectura que el diagnóstico del arranque (saleElCuadro)
@@ -2558,6 +2562,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     try {
       escribirRegistro(casa, { firma: firmaGuion, sesion, destino, tool_use_id: evento.tool_use_id == null ? null : String(evento.tool_use_id),
         sha256: sha256(comando), comando, herramienta: { pid: tool.pid, inicio: tool.inicio }, ts: new Date(ahora).toISOString(), corrida: corridaDe(casa, destino),
+        ...(evento.cwd ? { cwd: String(evento.cwd) } : {}),
         ...(delegada ? { via: 'delegacion', maquina: delegada.maquina, ...(routed ? { routed: true } : {}) } : aprobada ? { via: aprobada.via, aprobacion: aprobada.aprobacion.id, aprobada_en: aprobada.aprobacion.sesion, aprobada_remoto: aprobada.aprobacion.control_remoto }
           : avisado ? { via: 'avisado' } : {}), ...(sinAprobacion ? { sin_aprobacion: una(sinAprobacion, 300) } : {}), ...(refirmaDe ? { refirma_de: refirmaDe } : {}) });
     } catch (e) {
@@ -2644,21 +2649,26 @@ function mismosArgumentos(esperado, argv, casa, enWindows) {
 /**
  * Los pedidos que dejó el freno con un click de la persona (`via: 'click'`) para esta firma y este comando exacto, que
  * el guion usa sin volver a recorrer los procesos: la persona contestó el cuadro en la pestaña de la sesión, y el gancho que anotó el click y el freno que dejó el pedido ya miraron quién corría. Vale el
- * comando que el freno vio (su huella), para la sesión y el destino, de un solo uso y por 2 minutos.
+ * comando que el freno vio, para la sesión y el destino, corrido en la carpeta donde lo vio, de un solo uso y por 2
+ * minutos. Sin la sesión del guion, o sin la carpeta en el pedido, no hay camino del click: sigue la revisión de la
+ * consola. Lo que ata es lo que el freno escribió en el pedido; el archivo no prueba más que eso.
  * `{ dir, vigentes, vencido }`.
  */
-function pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows }) {
+function pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows, cwd = process.cwd() }) {
   const dir = carpeta(casa);
   const prefijo = `${firma.replace(/[^\w-]/g, '_')}--`;
   let archivos = [];
   try { archivos = fs.readdirSync(dir).filter((f) => f.startsWith(prefijo) && f.endsWith('.json')); } catch (_) { archivos = []; }
   const vigentes = [];
   let vencido = null;
+  if (!sesion) return { dir, vigentes, vencido };
+  const real = (c) => { try { const r = fs.realpathSync(String(c)); return enWindows ? r.toLowerCase() : r; } catch (_) { return null; } };
+  const aca = real(cwd);
   for (const f of archivos) {
     let reg;
     try { reg = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (_) { continue; }
-    if (!reg || reg.via !== 'click' || reg.firma !== firma || typeof reg.comando !== 'string' || reg.sha256 !== sha256(reg.comando)) continue;
-    if (sesion && reg.sesion !== sesion) continue;
+    if (!reg || reg.via !== 'click' || !reg.cwd || !aca || real(reg.cwd) !== aca || reg.firma !== firma || typeof reg.comando !== 'string' || reg.sha256 !== sha256(reg.comando)) continue;
+    if (reg.sesion !== sesion) continue;
     if (destino && reg.destino !== destino) continue;
     const can = canonicaDe(reg.comando);
     if (!can || (can.id !== firma && !(firma === REFIRMA && can.id === CONTROL))) continue;
@@ -2698,7 +2708,7 @@ function consumirPedido({ validos, dir, firma, casa, ahora, antes, no }) {
   return { ok: true, registro: ultimo.reg, previo };
 }
 
-function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = Date.now(), userInfo, sesion, destino, antes, plataforma = process.platform, gitBash = buscarGitBash, terminal = null } = {}) {
+function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = Date.now(), userInfo, sesion, destino, antes, plataforma = process.platform, gitBash = buscarGitBash, terminal = null, cwd = process.cwd() } = {}) {
   antes = antes || antesDeTramite(firma);
   const enWindows = plataforma === 'win32';
   const s = firmaDe(firma);
@@ -2710,7 +2720,7 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return no(`no se pudo resolver la casa de la cuenta (${e.message})`); }
   }
   // con un click, el pedido del freno alcanza: el guion no vuelve a recorrer los procesos (vence a los 2 minutos)
-  const porClick = pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows });
+  const porClick = pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows, cwd });
   if (porClick.vigentes.length) return consumirPedido({ validos: porClick.vigentes, dir: porClick.dir, firma, casa, ahora, antes, no });
   const clickVencido = porClick.vencido === null ? null
     : { ok: false, motivo: `esta firma no pasó: el pedido del click vence a los 2 minutos y pasaron ${Math.floor(porClick.vencido / 1000)} segundos. Repetí el mismo comando: el freno da el cuadro de nuevo` };
@@ -2774,16 +2784,16 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
     if (destino && reg.destino !== destino) continue;
     if (!reg.herramienta || reg.herramienta.pid !== tool.pid || reg.herramienta.inicio !== tool.inicio) continue;
     const tope = reg.via === 'click' ? VENCE_CLICK_MS : VENCE_MIN * 60000;
-    if (edad > tope && (vencido === null || edad < vencido)) vencido = edad;
+    if (edad > tope && reg.via !== 'click' && (vencido === null || edad < vencido)) vencido = edad;
     if (!(edad >= 0 && edad <= tope)) continue;
     validos.push({ f, reg });
   }
   if (validos.length) return consumirPedido({ validos, dir, firma, casa, ahora, antes, no });
+  if (clickVencido) return clickVencido;
   // el «Sí» llegó tarde: el pedido existe y venció. Se repite el comando, que abre otra ventana
   if (vencido !== null) {
     return { ok: false, motivo: `esta firma no pasó por la ventana: la ventana se aprobó ${Math.floor(vencido / 60000)} minutos después de pedirla, y el pedido vence a los ${VENCE_MIN}. Repetí el mismo comando: abre otra ventana` };
   }
-  if (clickVencido) return clickVencido;
   return no(`no hay un pedido vigente de la ventana para este comando${ilegibles ? ` (${ilegibles} registro(s) de la ventana no se pudieron leer)` : ''}`);
 }
 

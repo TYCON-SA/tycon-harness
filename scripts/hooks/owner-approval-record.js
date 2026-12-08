@@ -69,7 +69,7 @@ function clickTardio(casa, registros) {
  */
 function sinProcesos(h, registros) {
   if (!h || h.ok || !h.noLeida || !(registros || []).some((r) => r && r.tipo === 'click')) return null;
-  return 'No pude anotar el click de la persona: la lista de procesos de esta máquina no se leyó a tiempo, y sin ella no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó; si la firma todavía hace falta, repetí el mismo comando y el freno da el cuadro de nuevo.';
+  return 'No pude anotar el click de la persona: la lista de procesos de esta máquina no se leyó a tiempo, y sin ella no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó; si todavía hace falta, la sesión lo vuelve a pedir y sale el cuadro de nuevo.';
 }
 /** Deja el aviso en el registro de fallas de los controles, para quien mantiene el arnés. Sin dónde, no pasa nada. */
 function anotarFalla(casa, aviso) {

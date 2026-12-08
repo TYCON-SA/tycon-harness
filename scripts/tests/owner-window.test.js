@@ -3519,12 +3519,13 @@ const lineaMedida = (casa, cmd) => String.raw`source <msys>/.claude/shell-snapsh
 
 // 🔴 Falla con: la forma que acepta un solo bloque, que en esa máquina deja la firma sin reconocer a su consola.
 test('Windows_LineaMedidaCon2Bloques_Firma', (t) => {
+  // con un «aprobado» escrito, que sigue con la revisión de la consola (con un click, el guion no la mira)
   const casa = casaNueva(t);
-  const r = pedirWin(casa, W_ADHOC, { aprobaciones: conClick() });
+  const r = pedirWin(casa, W_ADHOC, { aprobaciones: conMensaje() });
   assert.strictEqual(r.decision, 'allow', r.texto);
   const v = verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, arbolGuionWin(casa, W_ADHOC, { texto: lineaMedida(casa, W_ADHOC) }));
   assert.ok(v.ok, v.motivo);
-  assert.strictEqual(v.registro.via, 'click');
+  assert.strictEqual(v.registro.via, 'mensaje');
   const dev = 'C:\\Users\\dev';
   assert.strictEqual(ow.desenvolverWindows(lineaWin(W_USR, lineaMedida(dev, W_ADHOC)), dev), W_ADHOC);
 });
@@ -3554,6 +3555,7 @@ test('Windows_LineaMedida_OtroTextoEntreLosBloques_NoSeReconoce', () => {
 
 // 🔴 Falla con: pasar el tope del camino corto saliendo en Windows por otro camino que el de una firma común.
 test('Windows_SobreCupo_ConElClick_Firma_SinElClick_NiegaConSuCuadro @story-8.181 @ac-4', (t) => {
+  // con un «aprobado» escrito, que sigue con la revisión de la consola (con un click, el guion no la mira)
   const pedido = '{"reason":"subir el tope ñandú","maxFiles":9}';
   const cmd = `node ${MARKER} adhoc set '${pedido}' --for-session ses-a`;
   const sin = pedirWin(casaNueva(t), cmd, { evento: DE_LA_PROPIA });
@@ -3562,11 +3564,11 @@ test('Windows_SobreCupo_ConElClick_Firma_SinElClick_NiegaConSuCuadro @story-8.18
   assert.ok(sin.cuadro && sin.cuadro.clickDelDueno && sin.texto.includes(sin.cuadro.pregunta), 'trae el cuadro entero');
   assert.match(sin.texto, /--terminal/, 'ofrece la terminal');
   const casa = casaNueva(t);
-  const r = pedirWin(casa, cmd, { evento: DE_LA_PROPIA, aprobaciones: conClick() });
-  assert.deepStrictEqual([r.decision, r.via], ['allow', 'click'], r.texto);
+  const r = pedirWin(casa, cmd, { evento: DE_LA_PROPIA, aprobaciones: conMensaje() });
+  assert.deepStrictEqual([r.decision, r.via], ['allow', 'mensaje'], r.texto);
   const v = verificarWin(casa, SOBRE_CUPO, [MARKER, 'adhoc', 'set', pedido, '--for-session', 'ses-a'], arbolGuionWin(casa, cmd, { texto: lineaMedida(casa, cmd) }));
   assert.ok(v.ok, v.motivo);
-  assert.strictEqual(v.registro.via, 'click');
+  assert.strictEqual(v.registro.via, 'mensaje');
 });
 
 test('Windows_SinAprobacion_NiegaConElCuadroYLaTerminal_NuncaLaVentana', (t) => {
@@ -3665,18 +3667,19 @@ test('Windows_UnEscapeYUnGuionDeConsola_VanALaTerminal', (t) => {
 });
 
 test('Windows_ForceManualEnSuFormaExacta_FirmaConElClick_YElGuionLoConsume', (t) => {
+  // con un «aprobado» escrito, que sigue con la revisión de la consola (con un click, el guion no la mira)
   // En su forma exacta, `set-check --force-manual` es una firma de guion: el freno no la pasa como escape, y en Windows se
   // firma con el click o el «aprobado», como las otras. 🔴 Falla con: tratarla como un escape, que va sólo por la terminal.
   const casa = casaNueva(t);
   const usos = [];
   const cmd = `node ${MARKER} set-check tests green --force-manual`;
-  const r = pedirWin(casa, cmd, { aprobaciones: conClick(usos) });
+  const r = pedirWin(casa, cmd, { aprobaciones: conMensaje(usos) });
   assert.strictEqual(r.decision, 'allow', r.texto);
-  assert.strictEqual(r.via, 'click');
+  assert.strictEqual(r.via, 'mensaje');
   assert.deepStrictEqual(usos, ['a1'], 'la aprobación se gasta una vez');
   const v = verificarWin(casa, 'escape:force-manual', [MARKER, 'set-check', 'tests', 'green', '--force-manual'], arbolGuionWin(casa, cmd));
   assert.ok(v.ok, v.motivo);
-  assert.strictEqual(v.registro.via, 'click');
+  assert.strictEqual(v.registro.via, 'mensaje');
   assert.strictEqual(vigentes(casa).length, 0, 'consumido');
 });
 
@@ -3718,11 +3721,16 @@ test('Windows_UnEscapeSinGuionQueLoCompruebe_SigueEnLaTerminal', (t) => {
 // destino, una sola vez y por 2 minutos. Un «aprobado» escrito y la ventana siguen con la revisión de la consola
 test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionUnaVezYPor2Minutos', (t) => {
   const casa = casaNueva(t);
-  assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conClick() }).decision, 'allow');
-  // sin árbol y en Windows: leer los procesos acá fallaría (no hay PowerShell), y con el click no hace falta
-  const sinLeer = (o = {}) => ow.verificar({ plataforma: 'win32', firma: 'adhoc-lane', argv: W_ADHOC_ARGV, pid: 400, casa, ahora: AHORA + 1000, gitBash: CON_GIT, ...o });
+  const aca = fs.realpathSync(casa);
+  assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conClick(), evento: { cwd: aca } }).decision, 'allow');
+  // sin árbol (`arbol: null`, en cualquier máquina): los procesos no se pueden leer, y con el click no hace falta
+  const sinLeer = (o = {}) => ow.verificar({ plataforma: 'win32', firma: 'adhoc-lane', argv: W_ADHOC_ARGV, pid: 400, arbol: null, casa, ahora: AHORA + 1000, gitBash: CON_GIT, sesion: 'ses-a', cwd: aca, ...o });
   // otra sesión no usa el pedido del click
   assert.ok(!sinLeer({ sesion: 'ses-b' }).ok, 'atado a la sesión');
+  // otra carpeta que la que vio el freno: otro repo con el mismo comando no usa el click
+  assert.ok(!sinLeer({ cwd: os.tmpdir() }).ok, 'la carpeta');
+  // sin la sesión del guion no hay camino del click: sigue la revisión de la consola, que acá no se puede leer
+  assert.match(sinLeer({ sesion: undefined }).motivo, /no pude leer los procesos de la máquina/);
   // otros argumentos que los del comando
   assert.ok(!sinLeer({ argv: [MARKER, 'adhoc', 'set', '{"reason":"otro"}', '--for-session', 'ses-a'] }).ok, 'el comando exacto');
   // pasados los 2 minutos vence, y lo dice
@@ -3735,13 +3743,14 @@ test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionUnaVezYP
   assert.strictEqual(v.registro.via, 'click');
   assert.ok(!sinLeer().ok, 'una sola vez');
   // con un «aprobado» escrito, sin poder leer los procesos, no firma: el guion sigue mirando su consola
-  assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conMensaje() }).decision, 'allow');
+  assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conMensaje(), evento: { cwd: aca } }).decision, 'allow');
   assert.match(sinLeer().motivo, /no pude leer los procesos de la máquina/);
 });
 
 // Con un agente corriendo de fondo en la pestaña, el guion corre debajo de la herramienta del agente y no de la que dejó
 // el pedido. Si el guion comparara los procesos, no encontraría el pedido y no firmaría; con un click no los compara, así
-// que el pedido del click vale igual con un agente vivo en la sesión
+// que el pedido del click vale igual con un agente vivo en la sesión. Prueba el guion; que el freno deje el pedido con
+// un agente vivo lo prueban las del freno
 test('Mac_ConUnAgenteDeFondoVivo_ElClickFirmaIgual', (t) => {
   const casa = casaNueva(t);
   const cmd = W_ADHOC;
@@ -3749,21 +3758,22 @@ test('Mac_ConUnAgenteDeFondoVivo_ElClickFirmaIgual', (t) => {
   fs.mkdirSync(ow.carpeta(casa), { recursive: true });
   const sha = require('crypto').createHash('sha256').update(cmd).digest('hex');
   // el pedido que dejó el freno con el click, atado a la herramienta de la pestaña (pid 100)
+  const aca = fs.realpathSync(casa);
   fs.writeFileSync(path.join(ow.carpeta(casa), 'adhoc-lane--ses-a--ses-a.json'), JSON.stringify({ firma: 'adhoc-lane', sesion: 'ses-a', destino: 'ses-a', sha256: sha, comando: cmd,
-    herramienta: { pid: 100, inicio: I }, ts: new Date(AHORA).toISOString(), via: 'click' }));
+    herramienta: { pid: 100, inicio: I }, ts: new Date(AHORA).toISOString(), via: 'click', cwd: aca }));
   // los procesos con el agente de fondo: el guion corre debajo de otra herramienta (la del agente, pid 200)
   const arbol = [{ pid: 1, ppid: 0, inicio: I, comando: '/sbin/launchd' },
     { pid: 100, ppid: 1, inicio: I, comando: '/Applications/x/claude --output-format stream-json' },
     { pid: 200, ppid: 100, inicio: I, comando: '/Applications/x/claude --output-format stream-json --agent' },
     { pid: 300, ppid: 200, inicio: I, comando: envolver(casa, cmd) },
     { pid: 400, ppid: 300, inicio: I, comando: `node ${W_ADHOC_ARGV.join(' ')}` }];
-  const v = ow.verificar({ plataforma: 'darwin', firma: 'adhoc-lane', argv: W_ADHOC_ARGV, pid: 400, arbol, casa, sesion: 'ses-a', ahora: AHORA + 1000 });
+  const v = ow.verificar({ plataforma: 'darwin', firma: 'adhoc-lane', argv: W_ADHOC_ARGV, pid: 400, arbol, casa, sesion: 'ses-a', cwd: aca, ahora: AHORA + 1000 });
   assert.ok(v.ok, v.motivo);
   assert.strictEqual(v.registro.via, 'click');
 });
 
-// Un programa que contesta los cuadros abriendo otra sesión (una herramienta debajo de la consola de un agente) sigue
-// frenado: el gancho que anota el click no lo anota, y el freno no deja el pedido
+// Un programa que contesta los cuadros abriendo otra sesión (una herramienta debajo de otra herramienta) sigue frenado:
+// el gancho que anota el click no lo anota
 test('Windows_UnProgramaQueContestaPorOtraSesion_SigueFrenado', (t) => {
   const casa = casaNueva(t);
   const PS_CONSOLA = W_USR;
@@ -3846,11 +3856,11 @@ test('Windows_LasRutasQueCambiaGitBash_CuentanComoLaMisma', (t) => {
   const casa = casaNueva(t);
   const cmd = `node /c/h/scripts/marker.js adhoc set '{"reason":"motivo largo del arreglo"}' --for-session ses-a`;
   const argv = ['C:\\h\\scripts\\marker.js', 'adhoc', 'set', '{"reason":"motivo largo del arreglo"}', '--for-session', 'ses-a'];
-  assert.strictEqual(pedirWin(casa, cmd, { aprobaciones: conClick() }).decision, 'allow');
+  assert.strictEqual(pedirWin(casa, cmd, { aprobaciones: conMensaje() }).decision, 'allow');
   assert.ok(!verificarWin(casa, 'adhoc-lane', ['C:\\otra\\marker.js', ...argv.slice(1)], arbolGuionWin(casa, cmd)).ok, 'otro guion');
   assert.ok(verificarWin(casa, 'adhoc-lane', argv, arbolGuionWin(casa, cmd)).ok);
   // el piso de Node relanza el guion: su padre es el mismo guion, y la consola está arriba de él
-  assert.strictEqual(pedirWin(casa, cmd, { aprobaciones: conClick() }).decision, 'allow');
+  assert.strictEqual(pedirWin(casa, cmd, { aprobaciones: conMensaje() }).decision, 'allow');
   const nodo = 'C:\\Program Files\\nodejs\\node.exe';
   const hijo = { pid: 401, ppid: 400, inicio: W_INICIO(11), ejecutable: nodo, comando: `"${nodo}" C:\\h\\scripts\\marker.js adhoc set "{\\"reason\\":\\"motivo largo del arreglo\\"}" --for-session ses-a` };
   const padre = { comando: `"${nodo}" /c/h/scripts/marker.js adhoc set "{\\"reason\\":\\"motivo largo del arreglo\\"}" --for-session ses-a` };

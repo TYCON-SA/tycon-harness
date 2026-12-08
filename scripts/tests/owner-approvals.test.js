@@ -205,7 +205,10 @@ test('Gancho_EnWindows_LeeSoloLosPadres_YSiNoPuedeLoDice', () => {
   const ow = require('../lib/owner-window.js');
   let consulta = null;
   ow.leerAncestrosWindows({ pid: 500, spawnSync: (prog, args) => { consulta = args[3]; return { status: 0, stdout: JSON.stringify(padres) }; } });
-  assert.match(consulta, /\$p=500; \$fin=\$false; for/);
+  assert.match(consulta, /\$p=500; \$fin=\$false; \$hijo=\$null; for/);
+  // un número ya visto (Windows reusa números y arma ciclos) o un padre que arrancó después que su hijo terminan la cadena
+  assert.match(consulta, /if\(\$vistos\.ContainsKey\(\[int\]\$p\)\)\{ \$fin=\$true; break \}/);
+  assert.match(consulta, /\$x\[0\]\.CreationDate -gt \$hijo\.CreationDate\)\{ \$fin=\$true; break \}/);
   assert.match(consulta, /-Filter "ProcessId=\$p"/);
   // una consulta que falla a mitad de la cadena, o una cadena que no termina, falla la lectura entera: nada a medias
   assert.match(consulta, /\$ErrorActionPreference='Stop'/);
