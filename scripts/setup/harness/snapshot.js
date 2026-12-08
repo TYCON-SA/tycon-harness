@@ -85,7 +85,8 @@ const NOT_COMMANDS = new Set(['.git', 'node_modules']);
  * Los `*.md` de las SUBCARPETAS de `dir` (los de su raíz los da `mdNames`), como rutas relativas: primero los de una
  * carpeta, después los de sus subcarpetas, en orden. Un enlace a una carpeta se sigue y cada carpeta real se recorre una
  * vez (un enlace que vuelve no da vueltas). Es el mismo recorrido con que la mudanza del lugar busca los comandos
- * propios: lo que ella puede reescribir tiene que estar en la copia. Una carpeta que no se puede leer no aporta ninguno.
+ * propios: lo que ella puede reescribir tiene que estar en la copia. Una carpeta que no se puede leer no aporta ninguno,
+ * y un archivo que no se puede leer no entra: son archivos de la persona, y uno ilegible no deja a la máquina sin copia.
  */
 function nestedMdPaths(dir) {
   const out = [];
@@ -100,14 +101,14 @@ function nestedMdPaths(dir) {
     const folders = [];
     for (const it of items) {
       let isFolder = it.isDirectory();
-      if (!isFolder && it.isSymbolicLink()) {
-        try { isFolder = fs.statSync(path.join(folder, it.name)).isDirectory(); } catch (e) {
-          // un enlace que se apunta a sí mismo no tiene nada detrás: en la lista, leerlo tiraría y no habría copia de nada
-          if (e && e.code === 'ELOOP') continue;
-        }
-      }
+      const file = path.join(folder, it.name);
+      if (!isFolder && it.isSymbolicLink()) { try { isFolder = fs.statSync(file).isDirectory(); } catch (_) { isFolder = false; } }
       if (isFolder) { if (!NOT_COMMANDS.has(it.name)) folders.push(it.name); continue; }
-      if (rel.length && it.name.endsWith('.md')) out.push(path.join(...rel, it.name));
+      if (!rel.length || !it.name.endsWith('.md')) continue;
+      // sólo lo que se puede leer: uno sin permiso (o un enlace que no lleva a nada) haría tirar a la copia entera, y la
+      // mudanza tampoco lo puede reescribir
+      try { fs.accessSync(file, fs.constants.R_OK); } catch (_) { continue; }
+      out.push(path.join(...rel, it.name));
     }
     for (const n of folders) walk(path.join(folder, n), [...rel, n]);
   };

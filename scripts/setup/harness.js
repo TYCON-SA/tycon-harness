@@ -5095,7 +5095,8 @@ function cmdRollback(ctx) {
  * un `uninstall` enseguida lo saca. Cuando no lo repone y lo restaurado puede necesitarlo (no se pudo contar lo
  * registrado, la cuenta dejó algo sin mirar y no encontró un uso —un archivo que no parsea o no se lee, una carpeta que no
  * se lista—, o el nombre viejo es un enlace colgado que lo restaurado usa), lo dice. `lib`: la biblioteca de la cuenta
- * que la vuelta atrás cargó antes de mover los árboles (sin ella, o si con ella no se ve nada, la del árbol restaurado).
+ * que la vuelta atrás cargó antes de mover los árboles: la del programa que corre, que es por lo menos tan nueva como
+ * esta regla (sin ella, la del árbol restaurado, que puede ser una de antes).
  * Devuelve la línea para la persona, o null.
  */
 function restoreLegacyIfUsed(ctx, tree, state = null, { lib = null } = {}) {
@@ -5108,11 +5109,7 @@ function restoreLegacyIfUsed(ctx, tree, state = null, { lib = null } = {}) {
   const place = linkPath(ctx.home);
   const target = real(place);
   if (!target || !isHarnessClone(target)) return null;
-  let R = placeFacts(ctx, tree, { lib }).registered;
-  // la biblioteca cargada antes puede ser la más vieja de las dos (al deshacer una vuelta atrás): si con ella no se ve
-  // ni un uso ni una nota, se cuenta también con la del árbol restaurado, y vale la que vea algo
-  const sees = (r) => Boolean(r && !r.problem && (r.files.some((x) => x.count > x.permissions) || (r.notes || []).length));
-  if (lib && !sees(R)) { const again = placeFacts(ctx, tree).registered; if (sees(again) || !R || R.problem) R = again; }
+  const R = placeFacts(ctx, tree, { lib }).registered;
   const sinTocar = (motivo, siguiente = 'harness.js relocate lo muda al lugar') => `lo restaurado puede nombrar el nombre viejo ${tildePath(ctx, lp)} y no lo repuse (${motivo}): ${siguiente}`;
   // sin poder contar, relocate tampoco puede: lo que sigue es mirar el árbol
   if (!R || R.problem) return sinTocar(`no pude contar lo registrado${R && R.problem ? `: ${R.problem}` : ''}`, 'harness.js doctor dice qué le falta al árbol');
