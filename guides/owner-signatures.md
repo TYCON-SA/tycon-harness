@@ -334,10 +334,10 @@ Lo que tiene que cumplir esa aprobación:
   qué actúa el pedido. Un pedido a un guion de firma del arnés se dice en palabras: «Sobre la historia 8.3, el comando
   «npm run lint»; motivo: «…»», «Prepara la prueba con navegador, sobre la historia …». Sólo si se lee con seguridad (un
   subcomando, cada opción conocida con su valor, ninguna palabra de más); si no, el comando. Cualquier otro comando (un
-  escape, un merge por la plataforma) se muestra tal cual, como se escribió y sin acortarle las rutas («El comando, tal
-  cual: …»): leer un comando de consola para armar una frase se probó y se sacó, porque la frase podía decir otra cosa
-  que lo que corre. Si el comando es largo para el cuadro, o tiene más de un renglón (en uno solo se leería distinto),
-  el cuadro no lo muestra a medias: manda a leerlo entero en el detalle, que lo trae con cada salto a la vista. El
+  escape, un merge por la plataforma) se muestra tal cual, entre comillas, como se escribió y sin acortarle las rutas («El
+  comando, tal cual: «…»»): leer un comando de consola para armar una frase se probó y se sacó, porque la frase podía
+  decir otra cosa que lo que corre. Si el comando es largo para el cuadro, o tiene más de un renglón o un carácter que
+  no se ve (en un renglón se leería distinto), el cuadro no lo muestra a medias: manda a leerlo entero en el detalle, que lo trae con cada salto a la vista. El
   comando entero queda siempre en el detalle. Si el pedido no nombra nada, el cuadro también lo dice («el pedido no
   nombra otra cosa»). El guardado ajeno dice en un renglón a qué servidor, repo y rama empuja (todos los destinos, si
   son varios), cuántos hooks y ajustes de la máquina corren al guardar, y el commit. Es lo último que se acorta: antes

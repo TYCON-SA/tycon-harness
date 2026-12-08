@@ -981,12 +981,15 @@ function sobreQueActua(palabras, comando) {
   if (dicho) return dicho;
   const texto = String(comando == null ? '' : comando).trim();
   if (!texto) return 'No pude leer sobre qué actúa este pedido: miralo entero en el detalle antes de firmar';
-  // un salto de línea, o un blanco que no es un espacio ni un tabulador, separa palabras o comandos de otra forma que la
-  // que se vería en un renglón
-  if (/[^\S \t]/.test(texto)) return 'El comando tiene más de un renglón y en uno solo se leería distinto: leelo entero en el detalle antes de firmar';
-  const crudo = texto.replace(/[ \t]+/g, ' ').replace(/(:\/\/)[^@/\s]+@/g, '$1');
+  // un salto de línea, un blanco que no es un espacio, o un carácter que no se ve (de control, de formato) separa
+  // palabras o comandos de otra forma que la que se vería en un renglón
+  if (/[^\S ]/.test(texto) || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(texto)) return 'El comando tiene más de un renglón o caracteres que no se ven, y en un renglón se leería distinto: leelo entero en el detalle antes de firmar';
+  // de una dirección sale sólo el usuario y la clave: lo que va entre «://» y la primera «@» del servidor (una «@»
+  // después de «/», «?» o «#» es parte de la dirección, no una clave)
+  const crudo = texto.replace(/(:\/\/)[^@/?#\s]+@/g, '$1');
   if (crudo.length > LARGO_DEL_COMANDO_TAL_CUAL) return 'El comando es largo para el cuadro: leelo entero en el detalle antes de firmar';
-  return `El comando, tal cual: ${crudo}`;
+  // entre comillas: se ve dónde empieza y dónde termina (un punto final es del comando, no de la frase)
+  return `El comando, tal cual: «${crudo}»`;
 }
 
 /**

@@ -2678,7 +2678,7 @@ test('SignatureQuestion_ForeignSave_ThroughTheWindow_SummaryInTheBox_WholeInTheD
 test('SignatureSources_NoSourceSignature_NeverBlind_NeverAFalseSentence @T-615', (t) => {
   const M = 'marker.js';
   const dice = (palabras) => fuentes.sobreQueActua(palabras, palabras.join(' '));
-  const TAL_CUAL = 'El comando, tal cual: ';
+  const talCual = (comando) => `El comando, tal cual: «${comando}»`;
   // un pedido a un guion de firma del arnés, en palabras: primero lo que nombra el subcomando, después sus opciones, y
   // el motivo al final, llano
   assert.strictEqual(dice([M, 'compare-waiver', '--story', '8.3', '--command', 'npm run lint', '--reason', 'la historia cambia el linter y scripts/ci/x.sh no compara (GIT-C7)']),
@@ -2700,29 +2700,36 @@ test('SignatureSources_NoSourceSignature_NeverBlind_NeverAFalseSentence @T-615',
   assert.strictEqual(dice([M, 'clear']), 'Sobre la ejecución de la sesión: el pedido no nombra otra cosa');
   // lo que no se lee con seguridad no se adivina: el comando, tal cual. Una opción que el arnés no conoce (no se sabe si
   // lleva valor), una que pide valor y no lo trae, o una palabra suelta de más
-  assert.strictEqual(dice([M, 'something-new', '--new-option', 'un-valor']), `${TAL_CUAL}marker.js something-new --new-option un-valor`);
-  assert.strictEqual(dice([M, 'set-check', '--note', 'ojo', 'tests', 'passed', '--force-manual']), `${TAL_CUAL}marker.js set-check --note ojo tests passed --force-manual`);
-  assert.strictEqual(dice([M, 'compare-waiver', '--story', 'S', '--command', '--reason', 'R']), `${TAL_CUAL}marker.js compare-waiver --story S --command --reason R`);
-  assert.strictEqual(dice([M, 'set-check', 'ci', 'verde', 'otra']), `${TAL_CUAL}marker.js set-check ci verde otra`);
-  assert.strictEqual(dice([M, 'complete-step', 'approve-plan', '--approved', 'plan.md']), `${TAL_CUAL}marker.js complete-step approve-plan --approved plan.md`);
+  assert.strictEqual(dice([M, 'something-new', '--new-option', 'un-valor']), talCual(`marker.js something-new --new-option un-valor`));
+  assert.strictEqual(dice([M, 'set-check', '--note', 'ojo', 'tests', 'passed', '--force-manual']), talCual(`marker.js set-check --note ojo tests passed --force-manual`));
+  assert.strictEqual(dice([M, 'compare-waiver', '--story', 'S', '--command', '--reason', 'R']), talCual(`marker.js compare-waiver --story S --command --reason R`));
+  assert.strictEqual(dice([M, 'set-check', 'ci', 'verde', 'otra']), talCual(`marker.js set-check ci verde otra`));
+  assert.strictEqual(dice([M, 'complete-step', 'approve-plan', '--approved', 'plan.md']), talCual(`marker.js complete-step approve-plan --approved plan.md`));
   // 🔴 cualquier otro comando (un escape, un merge) se muestra tal cual, sin decirlo en palabras y sin tocarle nada:
   // leerlo para armar una frase se probó y se sacó, porque la frase podía decir otra cosa que lo que corre
   const de = (comando) => fuentes.sobreQueActua(null, comando);
   for (const comando of ['gh pr merge 2461 --admin --repo acme/otro-repo', 'gh pr merge --admin -b 2461 2462', 'cd /otro/repo && gh pr merge 12 --admin', 'GIT_DIR=/otro/repo/.git git push origin rama',
     'git --git-dir=/otro/repo/.git push origin rama', 'git push --mirror origin', 'git branch -D vieja', 'gh api -X DELETE /repos/acme/r/git/refs/heads/principal',
-    'bash scripts/prepara.sh && gh pr merge 12 --admin', 'xargs gh pr merge --admin < numeros.txt', 'npm test']) assert.strictEqual(de(comando), `${TAL_CUAL}${comando}`, comando);
+    'bash scripts/prepara.sh && gh pr merge 12 --admin', 'xargs gh pr merge --admin < numeros.txt', 'npm test']) assert.strictEqual(de(comando), talCual(`${comando}`), comando);
   // dos pedidos distintos, dos renglones distintos
   assert.notStrictEqual(de('gh pr merge 12 --admin'), de('gh pr merge 2461 --admin'));
   // lo único que se le saca es el usuario y la clave de una dirección
-  assert.strictEqual(de(`curl https://usuario:clave-secreta${EN}otro.example/x`), `${TAL_CUAL}curl https://otro.example/x`);
+  assert.strictEqual(de(`curl https://usuario:clave-secreta${EN}otro.example/x`), talCual(`curl https://otro.example/x`));
+  // 🔴 y sólo eso: una arroba después de «?», «#» o «/» es parte de la dirección, y el servidor no se pierde
+  for (const direccion of [`curl https://api.example.com?correo=juan${EN}acme.example`, `curl https://api.example.com#juan${EN}acme.example`, `curl https://api.example.com/de/juan${EN}acme.example`])
+    assert.strictEqual(de(direccion), talCual(direccion), direccion);
+  // 🔴 el comando va entre comillas, con su punto final si lo tiene: «git add .» no es «git add»
+  assert.strictEqual(de('git add .'), 'El comando, tal cual: «git add .»');
+  assert.notStrictEqual(de('git add .'), de('git add'));
+  assert.notStrictEqual(de('rm -rf ..'), de('rm -rf .'));
   // un comando largo no se muestra cortado (la cola podría ser lo que importa): el cuadro manda a leerlo en el detalle
   assert.strictEqual(de(`git commit -m "${'palabra '.repeat(40)}" && gh pr merge 13 --admin`), 'El comando es largo para el cuadro: leelo entero en el detalle antes de firmar');
   // 🔴 un comando de varios renglones no se muestra en uno: lo que sigue a un «#» se leería como comentario y el
-  // segundo comando desaparecería a la vista
-  const VARIOS = 'El comando tiene más de un renglón y en uno solo se leería distinto: leelo entero en el detalle antes de firmar';
+  // segundo comando desaparecería a la vista. Tampoco uno con un blanco raro o un carácter que no se ve
+  const VARIOS = 'El comando tiene más de un renglón o caracteres que no se ven, y en un renglón se leería distinto: leelo entero en el detalle antes de firmar';
   assert.strictEqual(de('gh pr merge 12 --admin # nota\ngit push -f origin rama'), VARIOS);
   assert.strictEqual(de('echo listo\r\ngh pr merge 13 --admin'), VARIOS);
-  assert.strictEqual(de(`git push ori${String.fromCharCode(0x2028)}gin rama`), VARIOS);
+  for (const codigo of [0x2028, 0x00a0, 0x200b, 0x0009, 0x202e]) assert.strictEqual(de(`git push ori${String.fromCharCode(codigo)}gin rama`), VARIOS, `U+${codigo.toString(16)}`);
   // sin comando, lo dice y manda al detalle
   assert.strictEqual(de(''), 'No pude leer sobre qué actúa este pedido: miralo entero en el detalle antes de firmar');
   // por la ventana: el cuadro real muestra el comando como se escribió (con sus rutas: un `cd` a otro repo no queda en
@@ -2731,7 +2738,7 @@ test('SignatureSources_NoSourceSignature_NeverBlind_NeverAFalseSentence @T-615',
   const por = (comando) => ow.cuadroPara({ firma: 'escape:merge-bypass', comando, palabras: null, destino: 'ses-a', sesion: 'ses-a', cwd: c.repo, casa: c.casa });
   const merge = por('cd /otro/repo && gh pr merge 2461 --admin --repo acme/otro-repo');
   assert.ok(merge.pregunta, merge.error);
-  assert.strictEqual(queHaceDe(merge), 'El comando, tal cual: cd /otro/repo && gh pr merge 2461 --admin --repo acme/otro-repo', merge.pregunta);
+  assert.strictEqual(queHaceDe(merge), 'El comando, tal cual: «cd /otro/repo && gh pr merge 2461 --admin --repo acme/otro-repo»', merge.pregunta);
   assert.strictEqual(enElDetalle(merge, 'El comando:'), 'El comando: cd /otro/repo && gh pr merge 2461 --admin --repo acme/otro-repo');
   // otro pedido, otra pregunta y otro código: el click dado a uno no sirve para el otro
   const otro = por('cd /otro/repo && gh pr merge 12 --admin --repo acme/otro-repo');
@@ -2742,4 +2749,7 @@ test('SignatureSources_NoSourceSignature_NeverBlind_NeverAFalseSentence @T-615',
   assert.ok(varios.pregunta, varios.error);
   assert.strictEqual(queHaceDe(varios), VARIOS, varios.pregunta);
   assert.strictEqual(enElDetalle(varios, 'El comando:'), 'El comando: gh pr merge 12 --admin # nota [renglón nuevo] git push -f origin rama');
+  // 🔴 por la ventana, el punto final del comando llega al cuadro: el punto de la frase va después de las comillas
+  const conPunto = por('gh pr merge 12 --admin && git add .');
+  assert.ok(conPunto.pregunta && conPunto.pregunta.includes('El comando, tal cual: «gh pr merge 12 --admin && git add .». Si sale mal: '), conPunto.pregunta || conPunto.error);
 });
