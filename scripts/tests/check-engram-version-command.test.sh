@@ -203,5 +203,124 @@ else
   no "T12 esperaba «Volvé a correr el guion» sin --restore — sh: $SH — ps1: $PS"
 fi
 
+# ── T13–T15: la actualización automática del cierre de sesión (scripts/hooks/engram-auto-upgrade.js) ──
+# el estado de su último intento, en la carpeta del estado de la casa (al lado de la alarma)
+estado_auto() { # <casa> <json>
+  mkdir -p "$1/.claude/.tycon-pipeline"; printf '%s\n' "$2" > "$1/.claude/.tycon-pipeline/engram-auto-upgrade.json"
+}
+pwsh_de() { # <casa> [VAR=valor…] → corre el chequeo de Windows; deja PS (o «(sin pwsh)»)
+  local casa="$1"; shift; PS="(sin pwsh)"
+  command -v pwsh >/dev/null 2>&1 || return 0
+  PS="$(env -i HOME="$casa" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" "$@" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+}
+# T13: atrasado: dice que se actualiza sola; con el interruptor en 0, que está apagada (y el comando sigue en los dos)
+correr "$T/h13"; ON="$SAL"; correr "$T/h13b" TYCON_ENGRAM_AUTO_UPGRADE=0; OFF="$SAL"
+pwsh_de "$T/h13c"; PSON="$PS"; pwsh_de "$T/h13d" TYCON_ENGRAM_AUTO_UPGRADE=0; PSOFF="$PS"
+if printf '%s\n' "$ON" | grep "Se actualiza sola" >/dev/null && ! printf '%s\n' "$ON" | grep "apagada" >/dev/null \
+   && printf '%s\n' "$OFF" | grep "actualización automática está apagada" >/dev/null && ! printf '%s\n' "$OFF" | grep "Se actualiza sola" >/dev/null \
+   && printf '%s\n%s\n' "$ON" "$OFF" | grep -c 'engram-upgrade.js" --to 9.9.9' | grep -x 2 >/dev/null \
+   && printf '%s\n' "$ON" | grep "el arnés fija la 9.9.9" >/dev/null \
+   && { [ "$PSON" = "(sin pwsh)" ] || { printf '%s\n' "$PSON" | grep "Se actualiza sola" >/dev/null && printf '%s\n' "$PSOFF" | grep "está apagada" >/dev/null; }; }; then
+  ok "T13 atrasado: dice que se actualiza sola (o que está apagada), y da el comando para hacerlo ya"
+else
+  no "T13 esperaba «Se actualiza sola» / «está apagada» y el comando — on: $ON — off: $OFF — ps1: $PSON / $PSOFF"
+fi
+# T14: el último intento no pudo: cuándo, qué dijo y dónde está todo
+F14='{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/estado/engram-auto-upgrade.log","estado":"terminado","salida":1,"resumen":"⛔ Homebrew trae la 3.8.0, no la 9.9.9\n   No se instaló nada."}'
+estado_auto "$T/h14" "$F14"; correr "$T/h14"; SH="$SAL"
+mkdir -p "$T/h14b"; estado_auto "$T/h14b" "$F14"; pwsh_de "$T/h14b"
+if printf '%s\n' "$SH" | grep "El intento automático del 2026-12-07 19:30 (UTC) no pudo: ⛔ Homebrew trae la 3.8.0" >/dev/null \
+   && printf '%s\n' "$SH" | grep "No se instaló nada" >/dev/null && printf '%s\n' "$SH" | grep "Todo lo que dijo: /estado/engram-auto-upgrade.log" >/dev/null \
+   && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep "El intento automático del 2026-12-07 19:30 (UTC) no pudo: ⛔ Homebrew" >/dev/null && printf '%s\n' "$PS" | grep "Todo lo que dijo:" >/dev/null; }; }; then
+  ok "T14 el intento automático que no pudo sale con su fecha, su motivo y el registro"
+else
+  no "T14 esperaba el intento fallido con fecha, motivo y registro — sh: $SH — ps1: $PS"
+fi
+# T15: el intento que pudo se dice en los tres arranques siguientes (con --check, sin contarlo), con lo que falta hacer a
+# mano; los dos chequeos cuentan sobre el mismo archivo, y el del .ps1 lo deja legible para el .sh
+printf '#!/bin/sh\necho "engram 9.9.9"\n' > "$T/bin/engram"
+F15='{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":0,"resumen":"✓ engram 9.9.9 instalado, con la memoria contada completa. Respaldo: /resp\n   Falta, en una terminal (hace preguntas): engram setup claude-code — y reiniciar las sesiones."}'
+estado_auto "$T/h15" "$F15"
+SALC="$(env -i HOME="$T/h15" PATH="$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" --check 2>&1)"
+correr "$T/h15"; UNA="$SAL"; correr "$T/h15"; DOS="$SAL"; correr "$T/h15"; TRES="$SAL"; correr "$T/h15"; CUATRO="$SAL"
+mkdir -p "$T/h15b"; estado_auto "$T/h15b" "$F15"; pwsh_de "$T/h15b"; PS1A="$PS"; correr "$T/h15b"; MEZCLA="$SAL"; pwsh_de "$T/h15b"; PS1B="$PS"; pwsh_de "$T/h15b"; PS1C="$PS"
+if printf '%s\n' "$SALC" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null \
+   && printf '%s\n' "$UNA" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null && printf '%s\n' "$UNA" | grep "engram setup claude-code" >/dev/null \
+   && printf '%s\n%s\n' "$DOS" "$TRES" | grep -c "se actualizó solo" | grep -x 2 >/dev/null \
+   && ! printf '%s\n' "$CUATRO" | grep "se actualizó solo" >/dev/null \
+   && { [ "$PS1A" = "(sin pwsh)" ] || { printf '%s\n%s\n%s\n' "$PS1A" "$MEZCLA" "$PS1B" | grep -c "se actualizó solo, de la 1.20.0 a la 9.9.9" | grep -x 3 >/dev/null \
+        && ! printf '%s\n' "$PS1C" | grep "se actualizó solo" >/dev/null; }; }; then
+  ok "T15 el intento que pudo se dice en tres arranques, con lo que falta (y --check no lo cuenta)"
+else
+  no "T15 esperaba el ✓ en tres arranques — check: $SALC — 1: $UNA — 2: $DOS — 3: $TRES — 4: $CUATRO — ps1: $PS1A / $MEZCLA / $PS1B / $PS1C"
+fi
+printf '#!/bin/sh\necho "engram 1.20.0"\n' > "$T/bin/engram"
+# T16: la última espera encontró sesiones abiertas (más nueva que el intento que falló): lo dice, sin mandar a nadie a
+# cerrar engram a la fuerza; un intento más nuevo que la espera vuelve a mostrar el intento, con qué pasó con el servidor
+F16='{"intento":"2026-12-06T10:00:00.000Z","estado":"terminado","salida":1,"resumen":"⛔ viejo","registro":"/r.log","espera":{"fecha":"2026-12-07T21:05:00.000Z","procesos":2,"hasta":"9.9.9"}}'
+estado_auto "$T/h16" "$F16"; correr "$T/h16"; SH="$SAL"
+mkdir -p "$T/h16b"; estado_auto "$T/h16b" "$F16"; pwsh_de "$T/h16b"
+F16C='{"intento":"2026-12-07T22:00:00.000Z","estado":"terminado","salida":1,"resumen":"⛔ nuevo","registro":"/r.log","servidor":"vuelto a lanzar","espera":{"fecha":"2026-12-07T21:05:00.000Z","procesos":2,"hasta":"9.9.9"}}'
+estado_auto "$T/h16c" "$F16C"; correr "$T/h16c"; SHC="$SAL"
+mkdir -p "$T/h16d"; estado_auto "$T/h16d" "$F16C"; PSB="$PS"; pwsh_de "$T/h16d"; PSC="$PS"; PS="$PSB"
+if printf '%s\n' "$SH" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo: seguían 2 proceso(s) de engram (de sesiones de Claude Code o de Codex abiertas, u otro uso de engram)" >/dev/null \
+   && ! printf '%s\n%s\n' "$SH" "$SHC" | grep -- "--stop-server lo" >/dev/null && ! printf '%s\n' "$SH" | grep "⛔ viejo" >/dev/null \
+   && printf '%s\n' "$SHC" | grep "no pudo: ⛔ nuevo" >/dev/null && ! printf '%s\n' "$SHC" | grep "seguían" >/dev/null \
+   && printf '%s\n' "$SHC" | grep "El servidor compartido de engram: vuelto a lanzar." >/dev/null \
+   && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep "El cierre de sesión del 2026-12-07 21:05 (UTC) no pudo: seguían 2 proceso" >/dev/null && ! printf '%s\n' "$PS" | grep "⛔ viejo" >/dev/null \
+        && printf '%s\n' "$PSC" | grep "El servidor compartido de engram: vuelto a lanzar." >/dev/null; }; }; then
+  ok "T16 la espera con sesiones abiertas sale sin mandar a cerrar engram, y un intento más nuevo la reemplaza con el servidor"
+else
+  no "T16 esperaba la espera ocupada (o el intento más nuevo) — sh: $SH — sh nuevo: $SHC — ps1: $PS"
+fi
+# T17: cuándo lo vuelve a intentar, que ya no lo hace solo después de 4 fallos, que se está actualizando ahora (el
+# candado vivo) y que con un servidor ajeno no se actualiza sola; los dos chequeos dicen lo mismo
+dos_chequeos() { # <nombre> <json> → deja SH y PS con lo que dijeron los dos
+  estado_auto "$T/h17$1" "$2"; correr "$T/h17$1"; SH="$SAL"
+  mkdir -p "$T/h17$1b"; estado_auto "$T/h17$1b" "$2"; pwsh_de "$T/h17$1b"
+}
+dos_chequeos a '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":1,"fallos":2,"resumen":"⛔ x"}'
+SHA="$SH"; PSA="$PS"
+dos_chequeos b '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":1,"fallos":4,"resumen":"⛔ x"}'
+SHB="$SH"; PSB="$PS"
+VIVO="$$"
+mkdir -p "$T/h17c/.claude/.tycon-pipeline" "$T/h17cb/.claude/.tycon-pipeline"
+printf '%s' "$VIVO" > "$T/h17c/.claude/.tycon-pipeline/engram-auto-upgrade.lock"; printf '%s' "$VIVO" > "$T/h17cb/.claude/.tycon-pipeline/engram-auto-upgrade.lock"
+dos_chequeos c '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"corriendo"}'
+SHC="$SH"; PSC="$PS"
+dos_chequeos d '{"espera":{"fecha":"2026-12-07T21:05:00.000Z","procesos":1,"hasta":"9.9.9","externo":true}}'
+SHD="$SH"; PSD="$PS"
+# un intento que quedó «corriendo» sin candado (la máquina se apagó): se dice que se cortó, y cuenta como un fallo más
+dos_chequeos e '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"corriendo","fallos":1}'
+SHE="$SH"; PSE="$PS"
+# cuatro fallos hacia otra versión que la que se pide hoy: no se dice el tope (el gancho intenta enseguida)
+dos_chequeos f '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"8.0.0","registro":"/r.log","estado":"terminado","salida":1,"fallos":4,"resumen":"⛔ x"}'
+SHF="$SH"; PSF="$PS"
+# la alarma de «instalando» con la actualización automática corriendo: no es un 🛑, se está actualizando
+mkdir -p "$T/h17g/.claude/.tycon-pipeline" "$T/h17gb/.claude/.tycon-pipeline"
+for c in h17g h17gb; do
+  printf '%s' "$VIVO" > "$T/$c/.claude/.tycon-pipeline/engram-auto-upgrade.lock"
+  printf '{"motivo":"la actualización a la 9.9.9 no terminó","respaldo":"/r","fase":"instalando","volver":"x"}\n' > "$T/$c/.claude/.tycon-pipeline/engram-upgrade-alarm.json"
+done
+correr "$T/h17g"; SHG="$SAL"; pwsh_de "$T/h17gb"; PSG="$PS"
+if printf '%s\n' "$SHA" | grep "Lo vuelve a intentar desde el 2026-12-09 19:30 (UTC)" >/dev/null \
+   && printf '%s\n' "$SHB" | grep "Falló 4 veces seguidas: ya no lo intenta solo hasta que cambie la versión que fija el arnés" >/dev/null && ! printf '%s\n' "$SHB" | grep "Lo vuelve a intentar" >/dev/null \
+   && printf '%s\n' "$SHC" | grep "Se está actualizando ahora, de fondo (desde el 2026-12-07 19:30 UTC)" >/dev/null \
+   && printf '%s\n' "$SHD" | grep "Con ENGRAM_URL o ENGRAM_SOCKET puestos" >/dev/null \
+   && printf '%s\n' "$SHE" | grep "se cortó a mitad" >/dev/null && printf '%s\n' "$SHE" | grep "Lo vuelve a intentar desde el 2026-12-09 19:30 (UTC)" >/dev/null \
+   && ! printf '%s\n' "$SHF" | grep -E "Falló 4|Lo vuelve a intentar" >/dev/null && printf '%s\n' "$SHF" | grep "no pudo: ⛔ x" >/dev/null \
+   && printf '%s\n' "$SHG" | grep "engram se está actualizando ahora, de fondo" >/dev/null && ! printf '%s\n' "$SHG" | grep -E "🛑|--acknowledge" >/dev/null \
+   && { [ "$PSA" = "(sin pwsh)" ] || { printf '%s\n' "$PSA" | grep "Lo vuelve a intentar desde el 2026-12-09 19:30 (UTC)" >/dev/null \
+        && printf '%s\n' "$PSB" | grep "Falló 4 veces seguidas: ya no lo intenta solo hasta que cambie la versión que fija el arnés" >/dev/null \
+        && printf '%s\n' "$PSC" | grep "Se está actualizando ahora, de fondo (desde el 2026-12-07 19:30 UTC)" >/dev/null \
+        && printf '%s\n' "$PSD" | grep "Con ENGRAM_URL o ENGRAM_SOCKET puestos" >/dev/null \
+        && printf '%s\n' "$PSE" | grep "se cortó a mitad" >/dev/null && printf '%s\n' "$PSE" | grep "Lo vuelve a intentar desde el 2026-12-09 19:30 (UTC)" >/dev/null \
+        && ! printf '%s\n' "$PSF" | grep -E "Falló 4|Lo vuelve a intentar" >/dev/null \
+        && printf '%s\n' "$PSG" | grep "engram se está actualizando ahora, de fondo" >/dev/null && ! printf '%s\n' "$PSG" | grep -E "🛑|--acknowledge" >/dev/null; }; }; then
+  ok "T17 dice cuándo lo reintenta, el tope, el intento cortado, que se está actualizando ahora (sin 🛑) y el servidor ajeno"
+else
+  no "T17 — sh: $SHA / $SHB / $SHC / $SHD / $SHE / $SHF / $SHG — ps1: $PSA / $PSB / $PSC / $PSD / $PSE / $PSF / $PSG"
+fi
+
 echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"
 [ "$FALLOS" = 0 ]

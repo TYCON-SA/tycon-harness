@@ -65,6 +65,30 @@ not count. Test each signal with a line that fires it and a similar one that doe
 ]
 ```
 
+**Topics.** A rule that adds controls picks from a closed list of topics: database, permissions, dependencies, payments,
+screen, size and folder (`skills/tycon-pipeline/scripts/lib/topics.js`). A topic can be picked only where a detector
+watches it, so your pack says what it watches in your stack:
+
+- `"topic": "<topic>"` on a `shortPathSignals` signal also makes it a detector of that topic. The data brake uses it as
+  before.
+- `topicSignals` carries detectors that are not part of the data brake. Each one has `id`, `topic`, exactly one of
+  `pattern` (looks in every added or removed line) or `path` (looks in the file's path), `files` and `exclude`
+  (optional) and `says`. Both expressions are case-sensitive: write both forms (`[Pp]agos`).
+- `topics` adds a topic of your own (`{ "id", "name", "says" }`), with an id in lowercase and hyphens.
+
+The coverage rule: a detector covers the file endings of its `files`; with no `files`, all those of the languages that
+read or filter data. In a repo, a topic is covered if its detectors cover every ending in the repo that the topic looks
+at, partial if they cover some (the list says which ones it does not look at), and without a detector if they cover none.
+A broken entry warns and does not count, without breaking the pack.
+`node skills/tycon-pipeline/scripts/lib/topics.js list --repo <path>` prints a repo's list.
+
+```json
+"topicSignals": [
+  { "id": "consulta-a-la-base", "topic": "database", "files": ["**/*.py"], "exclude": ["**/test_*.py"],
+    "pattern": "\\bsession\\.(?:execute|query)\\(|\\bselect\\(|\\btext\\(", "says": "una consulta a la base de datos" }
+]
+```
+
 ## When a reviewer runs
 
 `when` in `pack.json` decides. The vocabulary is closed (`detection`, `files`, `added`, `all`, `any`, `no`): an unknown

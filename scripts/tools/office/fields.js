@@ -123,6 +123,9 @@ const FIELDS = {
   tablero: record({}),
   tokens: byName(record({ contexto: text, consumidos: text, agentes: number, noMedido: flag })),
   sobres: list(record({ id: text, de: text, a: text, at: number })),
+  // el tema de cada fila del tablero del sitio, por su número, historia o pedido (nunca por su título): el sitio no tiene
+  // modelo para elegirlo y agrupa las filas con éstos
+  temasTablero: byName(text),
 };
 
 /** Lo que la foto trae y no viaja, con por qué. La prueba que compara las listas (T47) exige que cada campo esté acá o arriba. */

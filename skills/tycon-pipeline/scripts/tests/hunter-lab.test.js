@@ -129,6 +129,9 @@ test('T5 Cli_LaUltimaLineaDiceElConteo — y «sin pruebas» se cuenta como 0', 
   // un corredor que no corrió ninguna: «sin pruebas», no un verde
   const cero = lab.probar(r.lab, { out, comando: [process.execPath, '-e', "console.log('ℹ tests 0')"] }, ctx);
   assert.equal(cero.pruebas, 0);
+  // …aunque escriba mucho: la salida es entera, no un recorte en el que no se puede decidir
+  const largo = lab.probar(r.lab, { out, comando: [process.execPath, '-e', "console.log('x'.repeat(5000)); console.log('ℹ tests 0')"] }, ctx);
+  assert.equal(largo.pruebas, 0);
   // la línea de comandos sobre la raíz real de la máquina: uso y laboratorio ajeno salen 2
   const uso = spawnSync(process.execPath, [LAB_JS, 'commit'], { encoding: 'utf8' });
   assert.equal(uso.status, 2);

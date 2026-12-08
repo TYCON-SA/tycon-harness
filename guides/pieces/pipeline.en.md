@@ -76,7 +76,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Who uses it:** `pipeline.js` (the start, the risk, the model suggestion, the pass gate and the reviewers), `marker.js set-size` and `test-gate.sh` (the suites of a light run).
 
-**Where it is tested:** `skills/tycon-pipeline/scripts/tests/run-size.test.js` and the `7.32` cases of `unit.test.js`
+**Where it is tested:** `skills/tycon-pipeline/scripts/tests/run-size.test.js` and the `7.32` cases of `unit-steps-and-closure.test.js`
 
 **Guide:** [harness-cost-tiering](../harness-cost-tiering.en.md#the-size-of-the-run-light-or-full)
 
@@ -125,3 +125,15 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 **Who uses it:** Nothing reads it yet: the run will read it once it runs by a mode.
 
 **Where it is tested:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
+
+## skills/tycon-pipeline/scripts/lib/topics.js — the topics the harness recognizes
+
+**What it is:** The closed list of topics a rule can pick, with one detector per technology; packs add their own. `catalog` says which topics a repo can pick and what it does not watch; `detect`, which topics a change touches (`node topics.js list` and `detect`).
+
+**Why it exists:** So that a rule says «touches payments» with no free text read by a model, and never promises to watch what the harness cannot watch.
+
+**Who uses it:** Nothing in the run yet; the rules that add controls will read it.
+
+**Where it is tested:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, and the manifest keys in `packs.test.js`
+
+**Guide:** [reviewer-packs](../reviewer-packs.en.md#what-a-pack-contains)

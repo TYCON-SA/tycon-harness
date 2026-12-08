@@ -160,6 +160,26 @@ test('T36 Board_QuienSesionVivaSinNumero_GuardaYAvisa — @story-8.198 @ac-37', 
   assert.doesNotMatch(ok.lines.join('\n'), /no dice/);
 });
 
+// T36b Board_QuienSesionViva_ElNumeroNoArmaUnaExpresion
+// El aviso busca el número de la fila en lo que dice la sesión. El número no arma una expresión regular (CodeQL: un
+// número raro la rompía o la hacía coincidir con otra cosa): se busca tal cual, sin mayúsculas, como palabra entera.
+// 🔴 Falla con: armar la expresión con el número (con «T-5(» tira; con «T.5» coincide con «TX5»).
+test('T36b Board_QuienSesionViva_ElNumeroNoArmaUnaExpresion', () => {
+  const avisa = (id, texto) => board.quienWarnings([{ id, estado: 'curso', quien: 'Sand' }], [{ nombre: 'Sand', texto }]).length > 0;
+  assert.strictEqual(avisa('T-5', 'T-5 · arreglo'), false);
+  assert.strictEqual(avisa('T-5', 'sigo con t-5'), false, 'sin mayúsculas');
+  assert.strictEqual(avisa('T-5', '(T-5) arreglo'), false, 'entre signos');
+  assert.strictEqual(avisa('T-5', 'T-5-bis'), false, 'seguido de un guion, como hasta ahora');
+  assert.strictEqual(avisa('T-5', 'T-51 arreglo'), true, 'otro número que lo contiene');
+  assert.strictEqual(avisa('T-5', 'XT-5 arreglo'), true, 'pegado a otra palabra');
+  assert.strictEqual(avisa('T-5', 'arreglo Y'), true);
+  // un número que no tiene la forma de siempre no rompe el guardado ni coincide con otra cosa
+  assert.doesNotThrow(() => avisa('T-5(', 'T-5( arreglo'));
+  assert.strictEqual(avisa('T-5(', 'T-5( arreglo'), false);
+  assert.strictEqual(avisa('T.5', 'TX5 arreglo'), true);
+  assert.strictEqual(avisa('T.5', 'T.5 arreglo'), false);
+});
+
 test('T37 Board_Check_ValidaSinEscribir — @story-8.198 @ac-41', () => {
   const sdir = stateDir();
   board.save(sdir, { pendientes: [row('Sana')] }, { now: NOW });

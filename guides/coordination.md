@@ -334,10 +334,10 @@ El mismo aviso trae dos cosas más:
   va a la red. Los pedidos de un bot no salen. En Azure no sale: sin leer sus controles, «limpio» sólo dice que no choca.
 - **La sesión que espera lugar para su pase.** Tiene que lanzarlo y otra tiene el lugar: sale con quién lo tiene, y cuando
   se libera, con «puede lanzar». Nada la despierta sola: le avisa la coordinadora.
-- **La fila de la suite completa, parada.** Si no corre ninguna suite completa y alguna sesión anotó que espera turno
-  (`marker.js doing --waiting-for` con «suite», «portón» o «turno»), sale «no corre ninguna suite completa y hay N
-  esperando turno: dale el «arrancá» a X», con X la que espera hace más. Sin esa nota no sale: una sesión quieta no está
-  esperando turno. La espera de un pase no cuenta: a quien debe su pase lo despierta el aviso de arriba. `status` muestra la
+- **La fila de la suite completa, parada.** Si no corre ninguna suite completa y alguna sesión pidió el turno (un `take`
+  que recibió 77, o la espera declarada `marker.js doing --waiting-for "<qué>" --kind turno`), sale «no corre ninguna suite completa y hay N
+  esperando turno: dale el «arrancá» a X», con X la que espera hace más. Sin ese pedido no sale: una sesión quieta no está
+  esperando turno, y las palabras de una nota libre («espera turno de empuje») no la ponen en la fila. La espera de un pase no cuenta: a quien debe su pase lo despierta el aviso de arriba. `status` muestra la
   fila entera.
 
 **Con lugar, memoria y trabajo listo, el turno no cierra.** Un freno del cierre del turno (`coordination-fill-gate.js`),
@@ -997,7 +997,8 @@ Límite conocido: con un permiso abierto, terminar otra herramienta no lo cierra
 herramienta lo pueden cerrar antes de tiempo.
 
 Antes de quedarse esperando un turno, la sesión commitea y empuja su trabajo a su rama: si se cierra esperando, no pierde nada.
-Una sesión que espera un turno lo anota con `marker.js doing "<qué hago>" --waiting-for "<qué espera>"`: esa espera le
+Una sesión que espera algo lo anota con `marker.js doing "<qué hago>" --waiting-for "<qué espera>"`; si lo que espera
+es el turno pesado de la coordinadora (una suite completa, un portón), le suma `--kind turno`, y sólo así entra a su fila. Esa espera le
 llega a la coordinadora y al dueño recién a las 2 horas, no a los 30 minutos, aunque el freno del cierre haya escalado.
 Esa espera anotada también protege a su ejecución de la poda por vieja durante 24 h desde que empezó a esperar. Con una
 ejecución del pipeline abierta va sin texto, `marker.js doing --waiting-for "<qué espera>"`, y la tarjeta de la historia
@@ -1095,7 +1096,9 @@ aparte para `save --from` va fuera de la carpeta de estado. Si algo lo cambió s
   `estado` y el motivo va a «No se pudo leer». `repo` es el nombre de un repo de una ejecución de esta máquina o de los que
   declara `team-repos.json`. `estado` vale sólo cuando no hay de dónde sacarlo.
 - `meta`: `actualizado` y `teToca` (lo que le toca al dueño, una línea cada cosa). «Te toca» sale de las firmas, de
-  las preguntas abiertas y de esta lista: las notas no se leen, así que lo que le toca al dueño va acá. `meta.resumen` se
+  las preguntas abiertas, de las filas en `firma` y de esta lista: las notas no se leen, así que lo que le toca al dueño
+  va acá. Una fila en `firma` entra sola, con su número y su título, en la oficina local y en el sitio; no hace falta
+  copiarla en esta lista, y si una línea ya la nombra por su número, no se repite. `meta.resumen` se
   ignora, como `tablas`: la línea de arriba del kanban se arma sola de las tarjetas («Sale primero: T-52 … · 19:30 · Tu
   firma: 2 · Trabado: 1 · Tablero escrito a las 16:29», o «Nada con hora en curso»).
 - Una línea de `teToca` vence a las 24 horas: deja de mostrarse y la oficina dice cuántas vencieron en la franja del
@@ -1226,7 +1229,9 @@ manda: va a «Otro proyecto». Tampoco el que nombra a una persona de la lista p
 modelo, el tema sale de los títulos de los pedidos recientes, y la tabla lo dice. El gasto tiene un tope por día; `node
 scripts/tools/office/topics.js --report` dice cuánto va.
 
-Si un tema quedó mal, se corrige con `tema` en la fila del tablero: gana sobre el modelo. Una fila no puede escribir la línea
+Las filas del tablero del sitio también se clasifican: la oficina las manda al modelo y su tema viaja con la foto, por
+el número, la historia o el pedido de la fila (nunca por su título), y el sitio, que no tiene modelo, agrupa con eso. Si un
+tema quedó mal, se corrige con `tema` en la fila del tablero: gana sobre el modelo. Una fila no puede escribir la línea
 de estado. Una fila abierta que nombra en `quien` a una sesión viva, y es la única que la nombra, recuerda el pedido de su
 rama: cuando entra, pasa a «Terminados» con su hora, aunque la sesión ya esté cerrada.
 

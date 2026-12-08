@@ -217,7 +217,9 @@ const BIZUIT_8196 = [
 test('T5 Senal_Bizuit_LasDeAntesYLaDeSql @story-9.3 @ac-1', (t) => {
   if (!fs.existsSync(PAQUETES.bizuit.archivo)) { t.skip(NO_MEDIDO('bizuit')); return; }
   const crudas = JSON.parse(fs.readFileSync(PAQUETES.bizuit.archivo, 'utf8')).shortPathSignals;
-  for (const esperada of BIZUIT_8196) assert.deepStrictEqual(crudas.find((x) => x.id === esperada.id), esperada, esperada.id);
+  // el `topic` (el tema del que también es detector, @story-9.4) no cambia la señal del freno: se compara sin él
+  const sinTema = (s) => { if (!s) return s; const { topic, ...resto } = s; void topic; return resto; };
+  for (const esperada of BIZUIT_8196) assert.deepStrictEqual(sinTema(crudas.find((x) => x.id === esperada.id)), esperada, esperada.id);
   const sql = crudas.find((x) => x.id === 'filtro-sql');
   assert.ok(sql && sql.strength === 'strong' && sql.files.includes('**/*.sql'), JSON.stringify(sql));
   const r = disparos(t, senalesDe(t, 'bizuit'), 'db/consultas.sql', ['SELECT * FROM Deudas WHERE IdCliente = @IdCliente', 'GRANT SELECT ON Deudas TO lector', 'SELECT 1']);
@@ -382,13 +384,16 @@ test('T12 FrenoDePruebas_NoSeSabe_ComoHoyConAviso @story-9.3 @ac-9', (t) => {
   assert.match(r.stderr, /en verde; anotado en el camino corto \(no pude saber cuántas pruebas corrió\)/);
   const g = guardar(dir, 's-nose', h);
   assert.ok(!(g && g.texto), JSON.stringify(g));
-  // `go test` con más paquetes de los que entran en lo guardado: no se puede decidir
+  // `go test` con más paquetes de los que entran en lo guardado: `adhoc test` cuenta sobre la salida entera, y ve el
+  // paquete con pruebas que el recorte pierde (sobre lo guardado, en cambio, no se puede decidir)
   const largo = Array.from({ length: 120 }, (_, i) => `?   \texample.com/app/paquete${i}\t[no test files]`).join('\n');
   const h2 = home(t);
   const [d2] = reposConCodigo(t, h2, 's-go', ['producto']);
-  const r2 = marker(h2, 's-go', ['adhoc', 'test', '--', process.execPath, '-e', `process.stdout.write(${JSON.stringify(`ok  \texample.com/app/primero\t0.1s\n${largo}\n`)})`, 'go test ./...'], d2);
+  const salidaGo = `ok  \texample.com/app/primero\t0.1s\n${largo}\n`;
+  assert.strictEqual(cuantasPruebas(salidaGo.slice(-4000), 'go test ./...'), null, 'sobre lo guardado no se sabe');
+  const r2 = marker(h2, 's-go', ['adhoc', 'test', '--', process.execPath, '-e', `process.stdout.write(${JSON.stringify(salidaGo)})`, 'go test ./...'], d2);
   assert.strictEqual(r2.status, 0, r2.stderr);
-  assert.match(r2.stderr, /no pude saber cuántas pruebas corrió/);
+  assert.match(r2.stderr, /en verde; anotado en el camino corto\./);
   assert.ok(!(guardar(d2, 's-go', h2) || {}).texto);
 });
 
@@ -560,4 +565,124 @@ test('T20 DelArnes_Windows_BarraInvertidaLetraDeDiscoYCrlf @T-576', (t) => {
     [['llamada-a-la-regla', 'scripts/site/views.js', 3], ['rol-de-quien-entra', 'scripts/site/views.js', 2]]);
   // y el texto que queda en la huella no lleva el retorno de carro
   assert.ok(r.hallazgos.every((h) => !/\r/.test(h.texto)), JSON.stringify(r.hallazgos));
+});
+
+// ── lo que confirmó la revisión a fondo de la historia («Ajustes después de la firma») ────────────────────────────
+
+// 🔴 Falla con: dejar Rust, Swift y `.cts` fuera de los lenguajes con datos: el arnés los cuenta como código, y un cambio
+//    en uno de ellos pasaba como limpio en vez de «no medido».
+test('T21 FrenoDeDatos_RustSwiftCts_NoMedido @story-9.3 @ac-4', (t) => {
+  deFabrica(t);
+  for (const f of ['src/clientes.rs', 'Sources/Clientes.swift', 'src/clientes.cts']) {
+    const d = repo(t, {}, path.basename(f).replace(/\W/g, '-'));
+    escribir(d, f, 'leer clientes\n');
+    assert.deepStrictEqual(sinDetector(buscar(carril([d]), (x) => SS().cargar({ repo: x }).senales)).map((h) => h.file), [f], f);
+  }
+});
+
+// 🔴 Falla con: no reconocer como pruebas los archivos de las carpetas de pruebas (los ayudantes, los dobles, los de e2e):
+//    cambiar sólo uno de ellos pedía la firma de «no medido». Una carpeta `spec/` o `test/` más adentro sigue siendo código.
+test('T22 FrenoDeDatos_AyudantesDePrueba_NoFrenan @story-9.3 @ac-5', (t) => {
+  deFabrica(t);
+  const d = repo(t);
+  for (const f of ['test/helpers.js', 'e2e/flujo.ts', 'web/e2e/flujo.ts', 'spec/cliente_helper.rb', 'conftest.py', 'api/conftest.py', 'src/__mocks__/db.js', 'src/test/java/Ayuda.java', 'playwright/fixtures.ts'])
+    escribir(d, f, 'algo\n');
+  assert.deepStrictEqual(sinDetector(buscar(carril([d]), (x) => SS().cargar({ repo: x }).senales)), []);
+  const e = repo(t, {}, 'adentro');
+  for (const f of ['src/spec/cliente.rb', 'lib/test/x.js']) escribir(e, f, 'algo\n');
+  assert.deepStrictEqual(sinDetector(buscar(carril([e]), (x) => SS().cargar({ repo: x }).senales)).map((h) => h.file).sort(), ['lib/test/x.js', 'src/spec/cliente.rb']);
+});
+
+// 🔴 Falla con: no reconocer el cero de `dotnet test` con un filtro que no coincide o con el SDK en castellano («no sé»,
+//    que cuenta como verde), ni el de `node --test`, que cuenta como una prueba cada archivo que no corrió ninguna.
+test('T23 ZeroTests_DotnetYNodeQueNoCorrieronNinguna @story-9.3 @ac-8', () => {
+  assert.strictEqual(cuantasPruebas('No test matches the given testcase filter `FullyQualifiedName~X` in /r/bin/Debug/net8.0/App.Tests.dll\n', 'dotnet test --filter X'), 0);
+  assert.strictEqual(cuantasPruebas('No hay ninguna prueba disponible en /r/bin/Debug/net8.0/App.Tests.dll.\n', 'dotnet test'), 0);
+  // node --test: un archivo vacío, o con todas sus pruebas filtradas, da «# tests 1»
+  const vacio = '# Subtest: vacio.test.js\nok 1 - vacio.test.js\n  ---\n  duration_ms: 40.1\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n';
+  assert.strictEqual(cuantasPruebas(vacio, 'node --test'), 0, 'tap');
+  assert.strictEqual(cuantasPruebas('✔ vacio.test.js (28.54ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\n', 'node --test'), 0, 'spec');
+  // un archivo con una prueba y otro vacío: una
+  const mezcla = '# Subtest: uno\nok 1 - uno\n  ---\n  duration_ms: 0.4\n  ...\n# Subtest: vacio.test.js\nok 2 - vacio.test.js\n  ---\n  duration_ms: 40.1\n  ...\n1..2\n# tests 2\n';
+  assert.strictEqual(cuantasPruebas(mezcla, 'node --test'), 1);
+  // un archivo sin pruebas, con la ruta que sea: con un espacio, absoluta (node 18 y 20), de un comodín o de `npm test`
+  for (const ruta of ['mi carpeta/vacio.test.js', '/r/app/chequeo.js', 'tests/b.js', 'lib/a.mjs']) {
+    assert.strictEqual(cuantasPruebas(`# Subtest: ${ruta}\nok 1 - ${ruta}\n# tests 1\n# pass 1\n`, 'npm test'), 0, ruta);
+  }
+  // una prueba que no termina como un archivo cuenta, y un archivo sin su `# Subtest:` justo antes también
+  assert.strictEqual(cuantasPruebas('# Subtest: lee la configuración\nok 1 - lee la configuración\n# tests 1\n# pass 1\n', 'node --test'), 1);
+  assert.strictEqual(cuantasPruebas('# Subtest: otra\nok 1 - vacio.test.js\n# tests 1\n# pass 1\n', 'node --test'), 1, 'sin su # Subtest:');
+  // lo que el archivo escribió sin salto de línea queda pegado delante: igual es un archivo sin pruebas
+  assert.strictEqual(cuantasPruebas('cargando datos...✔ a.test.js (46.1ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\n', 'node --test'), 0, 'spec con texto delante');
+  assert.strictEqual(cuantasPruebas('▶ cargando ✔ a.test.js (92.9ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\n', 'node --test'), 0, 'con otra marca delante');
+  assert.strictEqual(cuantasPruebas('cargando datos...# Subtest: a.test.js\nok 1 - a.test.js\n# tests 1\n# pass 1\n', 'node --test'), 0, 'tap con texto delante');
+  // …aunque sean sólo espacios (sin un carácter visible)
+  for (const delante of ['  cargando', '\tcargando', ' ', '  ', '\t']) {
+    assert.strictEqual(cuantasPruebas(`${delante}✔ a.test.js (46.1ms)\nℹ tests 1\nℹ pass 1\n`, 'node --test'), 0, JSON.stringify(delante));
+  }
+  // lo último que escribió el archivo va con sangría (una pila de error, un registro sangrado): su renglón sigue siendo
+  // el de un archivo sin pruebas
+  const pila = 'SyntaxError: Expected property name\n    at JSON.parse (<anonymous>)\n    at Object.<anonymous> (/r/a.test.js:1:12)\n';
+  for (const antes of [pila, 'config:\n  puerto: 3000\n', '  listo\n']) {
+    assert.strictEqual(cuantasPruebas(`${antes}✔ a.test.js (93.5ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\n`, 'node --test'), 0, JSON.stringify(antes));
+  }
+  assert.strictEqual(cuantasPruebas('  listo\n✔ a.test.js (104ms)\n✔ b.test.js (83ms)\nℹ tests 2\nℹ pass 2\n', 'node --test'), 0, 'dos archivos');
+  // una prueba de adentro (con sangría) no es un archivo, ni el cierre de un `describe` que se llama como uno, aunque lo
+  // que escribió el archivo quede pegado delante de su encabezado
+  assert.strictEqual(cuantasPruebas('▶ a.test.js\n  ✔ lee x.js (1ms)\n▶ a.test.js (3ms)\nℹ tests 1\nℹ pass 1\n', 'node --test'), 1);
+  assert.strictEqual(cuantasPruebas('▶ parser.js\n  ✔ separa (0.5ms)\n✔ parser.js (2ms)\nℹ tests 1\nℹ suites 1\nℹ pass 1\n', 'node --test'), 1, 'describe');
+  assert.strictEqual(cuantasPruebas('  listo▶ parser.js\n  ✔ parsea (0.6ms)\n✔ parser.js (1.1ms)\nℹ tests 1\nℹ suites 1\nℹ pass 1\n', 'node --test'), 1, 'describe con texto delante');
+  assert.strictEqual(cuantasPruebas('▶ parser.js\n  ▶ g\n    ✔ x.js (0.3ms)\n  ✔ g (0.6ms)\n✔ parser.js (0.8ms)\nℹ tests 1\nℹ suites 2\nℹ pass 1\n', 'node --test'), 1, 'anidado');
+  // un renglón de la salida del archivo que parece un encabezado, sin su cierre, no esconde a un archivo sin pruebas;
+  // tampoco uno con el nombre del archivo (un corredor que pone un cartel por archivo), ni el de otro archivo
+  assert.strictEqual(cuantasPruebas('▶ arrancando\n✔ a.test.js (40ms)\nℹ tests 1\nℹ pass 1\n', 'node --test'), 0, 'encabezado suelto');
+  assert.strictEqual(cuantasPruebas('▶ test/a.test.js\n✔ test/a.test.js (138ms)\nℹ tests 1\nℹ pass 1\n▶ test/b.test.js\n✔ test/b.test.js (128ms)\nℹ tests 1\nℹ pass 1\n', 'node --test'), 0, 'cartel');
+  assert.strictEqual(cuantasPruebas('▶ b.test.js\n✔ a.test.js (31ms)\n✔ b.test.js (29ms)\nℹ tests 2\nℹ pass 2\n', 'node --test'), 0, 'cartel de otro');
+  // el cierre de un grupo marcado (`# TODO`, `# SKIP`) también cierra: ni frena de más ni deja un grupo abierto
+  assert.strictEqual(cuantasPruebas('▶ modulo\n  ✔ carga a.js (1.1ms)\n✔ modulo (2.2ms) # TODO\nℹ tests 1\nℹ suites 1\nℹ pass 1\n', 'node --test'), 1, 'grupo # TODO');
+  assert.strictEqual(cuantasPruebas('▶ grupo\n  ﹣ x (1.1ms) # SKIP\n✔ grupo (2.2ms) # TODO\n▶ grupo\n  ﹣ y (1.1ms) # SKIP\n✔ grupo (2.7ms)\n✔ c.test.js (85ms)\nℹ tests 3\nℹ suites 2\nℹ pass 1\nℹ skipped 2\n', 'node --test'), 0, 'dos grupos del mismo nombre');
+  // una prueba que se llama como su grupo no lo cierra: va con la sangría de adentro
+  assert.strictEqual(cuantasPruebas('▶ a.js\n  ✔ a.js (1.3ms)\n  ✔ b.js (0.2ms)\n✔ a.js (3.1ms)\nℹ tests 2\nℹ suites 1\nℹ pass 2\n', 'node --test'), 2, 'prueba con el nombre del grupo');
+  // y no tarda: muchos encabezados sueltos se leen en una pasada
+  const muchos = Array.from({ length: 20000 }, (_, i) => `▶ paso ${i}\n✔ prueba ${i} (1ms)`).join('\n') + '\nℹ tests 20000\nℹ pass 20000\n';
+  const desde = Date.now();
+  assert.strictEqual(cuantasPruebas(muchos, 'node --test', { entera: true }), 20000);
+  assert.ok(Date.now() - desde < 2000, `tardó ${Date.now() - desde} ms`);
+  // límite conocido: una prueba de primer nivel cuyo título termina como un archivo se toma por archivo; frena de más,
+  // nunca deja pasar un cero
+  assert.strictEqual(cuantasPruebas('# Subtest: carga a.test.js\nok 1 - carga a.test.js\n# tests 1\n# pass 1\n', 'node --test'), 0);
+  // node 18 y 20: las filtradas salen salteadas; no corrió ninguna
+  assert.strictEqual(cuantasPruebas('# Subtest: uno\nok 1 - uno # SKIP test name does not match pattern\n# Subtest: dos\nok 2 - dos # SKIP test name does not match pattern\n1..2\n# tests 2\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 2\n# todo 0\n', 'node --test --test-name-pattern=x'), 0);
+});
+
+// 🔴 Falla con: contar las pruebas sobre lo guardado (los últimos 4000 caracteres): con muchos archivos sin pruebas de
+//    node el recorte pierde los primeros y deja más de cero, y una corrida de varias partes pierde el resumen de una.
+//    `adhoc test` cuenta sobre la salida entera y guarda la cuenta, que es la que usa el freno de guardar.
+test('T25 ZeroTests_SeCuentaAntesDeRecortar @story-9.3 @ac-8', (t) => {
+  paqueteDelJs(t);
+  const h = home(t);
+  const [dir] = reposConCodigo(t, h, 's-largo', ['producto']);
+  const archivos = Array.from({ length: 150 }, (_, i) => `# Subtest: test/vacio${i}.test.js\nok ${i + 1} - test/vacio${i}.test.js\n  ---\n  duration_ms: 1.5\n  ...`).join('\n');
+  const salida = `${archivos}\n1..150\n# tests 150\n# suites 0\n# pass 150\n# fail 0\n`;
+  assert.ok(salida.length > 4000, 'la salida pasa lo que se guarda');
+  assert.ok(cuantasPruebas(salida.slice(-4000), 'node --test') > 0, 'sobre lo recortado se ve más de cero');
+  const r = marker(h, 's-largo', ['adhoc', 'test', ...imprime(salida)], dir);
+  assert.strictEqual(r.status, 1, r.stderr);
+  assert.match(r.stderr, /sin pruebas: el comando no corrió ninguna/);
+  assert.ok((guardar(dir, 's-largo', h) || {}).texto, 'y el freno de guardar no guarda');
+});
+
+// 🔴 Falla con: buscar la frase de «sin pruebas» en toda la salida (una prueba de mocha que se titula «No tests found»
+//    daba cero y frenaba el guardado), o medir lo recortado después de sacar los colores (un `go test` recortado con
+//    colores se daba por completo y su cero frenaba).
+test('T24 ZeroTests_FraseEnUnTituloYRecorteConColores @story-9.3 @ac-8 @ac-9', () => {
+  assert.strictEqual(cuantasPruebas('  la lista\n    ✓ No tests found\n    ✔ no tests ran\n\n  5 passing (3ms)\n', 'npm test'), null, 'mocha: no es el resumen');
+  assert.strictEqual(cuantasPruebas('  1) No tests found\n', 'npm test'), null);
+  // la frase del corredor, en su propio renglón, sigue contando
+  assert.strictEqual(cuantasPruebas('No tests found, exiting with code 1\n', 'npx jest'), 0);
+  // 4000 caracteres guardados, con colores y \r: sin ellos quedan menos, pero es lo que se recortó
+  const linea = '\x1b[33m?\x1b[0m   \texample.com/app/paquete\t[no test files]\r\n';
+  const recortada = linea.repeat(Math.ceil(4000 / linea.length)).slice(-4000);
+  assert.strictEqual(recortada.length, 4000);
+  assert.strictEqual(cuantasPruebas(recortada, 'go test ./...'), null);
 });

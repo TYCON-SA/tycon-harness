@@ -29,6 +29,8 @@
  * es una firma del catálogo: no va al registro común. Deja una marca en `terminal-acknowledgments/` de la carpeta de
  * estado, atada al renglón exacto que anota en el registro de aprobaciones (owner-approvals.js `anotar`), y
  * `buscar` exige las dos. No firma si entre los procesos que la lanzaron está la herramienta del agente o Codex.
+ * `work-mode` (`harness.js sign work-mode --session <sesión> --seal <sello>`) es la misma constancia para el modo de
+ * trabajo que elige la persona al encargar desde Codex: en vez de «¿Firmás?», elige un modo de la lista por su número.
  *
  * La terminal, el registro, los niveles del perfil, la casa y la hora se pasan como parámetros en las pruebas.
  *
@@ -396,6 +398,15 @@ function acknowledge({ session, seal, text, tty, origen, arbol, pid = process.pi
   } catch (err) { return no(2, `harness sign acknowledge: no pude leer tu terminal (${err.message})`); }
   if (!ok) return no(1, 'harness sign acknowledge: no se firmó');
 
+  const anotada = anotarConstancia({ casa, sesion, sello, texto, ahora, signer, comando: 'acknowledge' });
+  return anotada.ok ? { code: 0, lines: [`✅ constancia anotada para la sesión ${sesion}: vale ${require('./owner-approvals.js').VENCE_MIN} minutos y una sola vez.`] } : no(1, anotada.motivo);
+}
+
+/**
+ * La marca de la terminal y el renglón del registro de aprobaciones de una constancia de Codex, los dos en la misma casa.
+ * `{ ok: true }`, o `{ ok: false, motivo }` sin nada que valga (sin renglón, la marca se saca).
+ */
+function anotarConstancia({ casa, sesion, sello, texto, ahora, signer, comando }) {
   // la misma casa para la marca y el renglón: si cayeran en cuentas distintas, la constancia no se encontraría
   const home = casa === undefined ? casaDeLaCuenta() : casa;
   const ts = new Date(ahora).toISOString();
@@ -407,14 +418,59 @@ function acknowledge({ session, seal, text, tty, origen, arbol, pid = process.pi
   try {
     escribir(marca, { sesion, sello, texto, ts, renglon: sha256(JSON.stringify(registro)) });
   } catch (err) {
-    return no(1, `harness sign acknowledge: no pude dejar la marca de la terminal (${err.code || err.message}): la constancia no vale`);
+    return { ok: false, motivo: `harness sign ${comando}: no pude dejar la marca de la terminal (${err.code || err.message}): la constancia no vale` };
   }
   try { require('./owner-approvals.js').anotar(home, registro); } catch (err) {
     // sin renglón la marca no sirve: se saca, y si no se puede, la barre `barrer` al día siguiente
     try { fs.rmSync(marca, { force: true }); } catch (_) { /* queda para el barrido */ }
-    return no(1, `harness sign acknowledge: no pude anotar en el registro de aprobaciones (${err.code || err.message}): la constancia no vale`);
+    return { ok: false, motivo: `harness sign ${comando}: no pude anotar en el registro de aprobaciones (${err.code || err.message}): la constancia no vale` };
   }
-  return { code: 0, lines: [`✅ constancia anotada para la sesión ${sesion}: vale ${require('./owner-approvals.js').VENCE_MIN} minutos y una sola vez.`] };
+  return { ok: true };
+}
+
+/**
+ * `sign work-mode`: el modo de trabajo que elige la persona para lo que encarga una sesión de Codex, dado en su terminal
+ * (work-mode-choice.js). Lista los modos activos numerados, con el predeterminado marcado; la persona escribe el número.
+ * Deja la marca de la terminal y el renglón, con el nombre del modo como texto y el sello del cuadro de la sesión: con
+ * eso `record` escribe el registro con `como: 'terminal'`. Elegir el modo no es una firma: no va al registro común.
+ * Apagado como el resto del registro del modo (`LIVE`). Devuelve `{ code, lines }`: 0 anotado, 1 no eligió o no se pudo
+ * anotar, 2 uso mal hecho, apagado, sin terminal o lanzado por la herramienta del agente o por Codex (nada escrito).
+ * `tree`, `live`, `tty`, `origen` (o `arbol` y `pid`), `casa`, `ahora` y `signer` se pasan en las pruebas.
+ */
+function workMode({ session, seal, tree, live, tty, origen, arbol, pid = process.pid, casa, ahora = Date.now(), signer, argv = process.argv.slice(1) } = {}) {
+  const no = (code, ...lines) => ({ code, lines });
+  const WMC = require('./work-mode-choice.js');
+  const prendido = { live: WMC.LIVE };
+  if (typeof live === 'boolean') prendido.live = live;
+  if (!prendido.live) return no(2, 'harness sign work-mode: los modos de trabajo todavía están apagados: no hay modo que elegir');
+  const sesion = String(session == null ? '' : session);
+  const sello = String(seal == null ? '' : seal);
+  if (!SESION.test(sesion)) return no(2, 'harness sign work-mode: --session lleva el id de la sesión de Codex que pide el modo (letras, números, «-» y «_»)');
+  const delSello = require('./owner-approvals.js').selloDeModo(`(${sello})`);
+  if (!delSello || delSello.sesion !== sesion) return no(2, `harness sign work-mode: --seal lleva el sello que muestra la sesión ${sesion} («modo de trabajo · sesión ${sesion} · código …»)`);
+  const activos = WMC.modosActivos(tree);
+  if (activos.length < 2) return no(2, 'harness sign work-mode: hay menos de dos modos activos: no hay nada que elegir');
+  const t = tty || ttyDeVerdad();
+  if (t.windows && t.enVentana && !t.enVentana()) {
+    const v = t.abrir({ programa: process.execPath, script: argv[0], args: argv.slice(1), titulo: 'Modo de trabajo en la terminal' });
+    if (v.estado !== 'cerrada') return no(1, `harness sign work-mode: ${require(path.join(LIB, 'runtime-waiver.js')).porQueNoFirmoLaVentana(v)}`);
+    return { code: v.codigo === 0 ? 0 : (v.codigo || 1), lines: [v.codigo === 0 ? '✅ modo anotado en la ventana nueva' : 'harness sign work-mode: no se eligió en la ventana nueva'] };
+  }
+  if (t.windows && t.dentro) t.dentro();
+  if (!t.hay()) return no(2, 'harness sign work-mode: el modo se elige en tu terminal, y aquí no hay una: corré el comando vos, en tu terminal');
+  if (!t.windows) {
+    const o = (origen || (() => origenDeVerdad({ arbol, pid, sinCodex: true })))();
+    if (!o.ok) return no(2, `harness sign work-mode: ${o.motivo}`);
+  }
+  const visto = aLaVista(sello);
+  const lista = activos.map((m, i) => `  ${i + 1}. ${m.name}${i === 0 ? ' (predeterminado)' : ''}`).join('\n');
+  const que = `Modo de trabajo para lo que encarga la sesión de Codex ${sesion}.\nSello: ${visto.visto}${visto.raro ? '\n⚠️ El sello trae caracteres que no se ven: elegí sólo si sabés por qué están.' : ''}\n${lista}`;
+  let respuesta;
+  try { respuesta = String(t.preguntar(`\n${que}\n¿Qué número? (vacío: no elijo) `) || '').trim(); } catch (err) { return no(2, `harness sign work-mode: no pude leer tu terminal (${err.message})`); }
+  const n = /^\d+$/.test(respuesta) ? Number(respuesta) : NaN;
+  if (!(n >= 1 && n <= activos.length)) return no(1, respuesta ? `harness sign work-mode: «${una(respuesta, 20)}» no es un número de la lista: no se eligió` : 'harness sign work-mode: no se eligió');
+  const anotada = anotarConstancia({ casa, sesion, sello, texto: activos[n - 1].name, ahora, signer, comando: 'work-mode' });
+  return anotada.ok ? { code: 0, lines: [`✅ modo «${activos[n - 1].name}» anotado para la sesión ${sesion}: vale ${require('./owner-approvals.js').VENCE_MIN} minutos y una sola vez.`] } : no(1, anotada.motivo);
 }
 
 function gastar(archivo, permiso, ahora) {
@@ -469,7 +525,7 @@ function permisos(casa) {
 }
 
 module.exports = { EMERGENCIA, VENCE_MIN, carpeta, carpetaPedidos, entrada, nivelEfectivo, sign, pedir, consumir, consumirCommit, hayPermisoDeCommit, permisos, esCommit, origenDeVerdad, aLaVista,
-  acknowledge, carpetaConstancias, marcaDeConstancia, esCodex };
+  acknowledge, workMode, carpetaConstancias, marcaDeConstancia, esCodex };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

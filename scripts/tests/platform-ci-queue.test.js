@@ -361,6 +361,19 @@ test('Queue_Read_Github_QueuedRuns @story-8.85 @ac-18', async () => {
   ], JSON.stringify(r));
   // los repos que pide quien llama
   assert.deepStrictEqual((await cola(m, { repos: ['acme/operaciones'] })).value.map((x) => x.id), [4]);
+  // de qué es cada corrida, cuando GitHub lo dice (T-623, el freno de empujes): la rama, el pedido (las que nombran
+  // `refs/pull/<n>/head` o `/merge` no traen rama) y si es de la cola de merge; sin el dato, el campo no está
+  conGh(m, { runs: { 'acme/arnes': [
+    { id: 5, status: 'queued', created_at: '2026-10-30T09:00:00Z', actor: { login: 'Ana' }, head_branch: 'wt/a', event: 'pull_request', pull_requests: [{ number: 10 }] },
+    { id: 6, status: 'in_progress', created_at: '2026-10-30T09:01:00Z', actor: { login: 'Ana' }, head_branch: 'refs/pull/11/merge', event: 'dynamic' },
+    { id: 7, status: 'queued', created_at: '2026-10-30T09:02:00Z', actor: { login: 'Ana' }, head_branch: 'gh-readonly-queue/main/pr-12-x', event: 'merge_group' },
+  ] } });
+  const deQue = (await cola(m, { repos: ['acme/arnes'] })).value.sort((a, b) => a.id - b.id).map(({ id, branch, changeRequest, mergeQueue }) => ({ id, branch, changeRequest, mergeQueue }));
+  assert.deepStrictEqual(deQue, [
+    { id: 5, branch: 'wt/a', changeRequest: 10, mergeQueue: undefined },
+    { id: 6, branch: undefined, changeRequest: 11, mergeQueue: undefined },
+    { id: 7, branch: 'gh-readonly-queue/main/pr-12-x', changeRequest: undefined, mergeQueue: true },
+  ]);
   // un repo que no se lee hace no_medido la cola entera
   conGh(m, { runs: {}, fail: { 'GET repos/acme/perfil/actions/runs': { status: 500, message: 'Server Error' } } });
   const rota = await cola(m);

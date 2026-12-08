@@ -9,7 +9,8 @@
  *     «Preparar» pasaría, es decir, sin nada en `distintos`.
  *
  *   · `comparar({ marker, v, storyAbs, stateDir, cierre })`: `{ error }` o `{ distintos, adentro, papeleo, deMain,
- *     sinSepararMain, huellas, movidos, sinCodigo }`. `v` es la vuelta congelada (`frozen-tree.js ultimaVuelta`), `cierre`
+ *     sinSepararMain, huellas, movidos, sinCodigo, mezclaLimpia }`. `mezclaLimpia`: los distintos que son lo revisado más
+ *     una fusión limpia de main (frozen-tree.js `fusionLimpia`). `v` es la vuelta congelada (`frozen-tree.js ultimaVuelta`), `cierre`
  *     la hora del cierre de los revisores (lib/steps.js `reviewersClose`), para los comentarios movidos.
  *   · `sinCodigoParaLaVuelta(marker, storyAbs)`: `(repo, tree, rel, storyRel) => bool`, lo que no se ejecuta.
  *   · `rutaDeLaHistoriaEn(repo, storyAbs)`: la ruta de la historia en ese repo, también desde otra copia del mismo repo.
@@ -100,7 +101,7 @@ function sinCodigoParaLaVuelta(marker, storyAbs) {
 function comparar({ marker, v, storyAbs, stateDir, cierre }) {
   const ft = require('./frozen-tree.js');
   const { isControlApproval } = require('./story-gate.js');
-  const out = { distintos: [], adentro: [], papeleo: [], deMain: [], sinSepararMain: [], huellas: [], movidos: [], sinCodigo: [] };
+  const out = { distintos: [], adentro: [], papeleo: [], deMain: [], sinSepararMain: [], huellas: [], movidos: [], sinCodigo: [], mezclaLimpia: [] };
   const noPideVuelta = sinCodigoParaLaVuelta(marker, storyAbs);
   // sólo comentarios movidos: contra una vuelta ya cerrada y de esta historia; nunca una lanzada sin cerrar
   let conComentarios = false;
@@ -130,7 +131,10 @@ function comparar({ marker, v, storyAbs, stateDir, cierre }) {
       // una constancia de cambio de control la firma el dueño: no es código que los revisores tengan que ver
       if (isControlApproval(f)) out.papeleo.push(f);
       else if (noPideVuelta(r.repo, ahora.tree, f, rel)) out.sinCodigo.push(f);
-      else out.distintos.push({ repo: r.repo, f });
+      else {
+        out.distintos.push({ repo: r.repo, f });
+        if ((c.mezclaLimpia || []).includes(f)) out.mezclaLimpia.push({ repo: r.repo, f });
+      }
     }
     out.papeleo.push(...c.papeleo);
     out.deMain.push(...(c.deMain || []));
