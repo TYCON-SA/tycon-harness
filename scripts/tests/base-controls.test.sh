@@ -289,6 +289,40 @@ has "T8 approve --terminal sin terminal dice por qué" "${T}/t8-approve.out" "pi
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t8-pending.out" 2>&1
 has "T8 pending da el comando de la firma, con las entradas" "${T}/t8-pending.out" "approve --root"
 lacks "T8 pending no imprime la constancia lista para pegar" "${T}/t8-pending.out" '"by":"dueño"'
+lacks "T-631 sin explicaciones en los commits pending no pide reescribirla" "${T}/t8-pending.out" "Antes de pedir la firma, escribí en un commit vacío"
+# T-631 · dos controles explicados en dos commits con cambios: el cuadro muestra sólo el más nuevo, y `pending` se lo dice
+# a la sesión ANTES de pedir la firma (hasta ahora se enteraba sólo el dueño, en el cuadro)
+R2="${T}/t631"; make_base "${R2}"; pr "${R2}"
+printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${R2}/scripts/ci/toy-rules.json"
+printf 'PROHIBIDO\n' > "${R2}/docs/malo.txt"
+printf '%s\n' 'fix: afloja la regla' '' 'Cambia-control: la regla deja pasar docs/malo.txt.' 'Por-que: hacía falta.' 'Riesgo: medio, afloja la regla.' > "${T}/t631-m1.txt"
+lab_git -C "${R2}" add -A > /dev/null 2>&1; lab_git -C "${R2}" commit -q -F "${T}/t631-m1.txt" > /dev/null 2>&1
+bash "${SCRIPT}" pending --root "${R2}" --base main --range main...pedido > "${T}/t631-una.out" 2>&1
+has "T-631 con una sola explicación pending da el comando de la firma" "${T}/t631-una.out" "approve --root"
+lacks "T-631 …y no pide reescribirla" "${T}/t631-una.out" "Antes de pedir la firma, escribí en un commit vacío"
+printf 'otro texto\n' > "${R2}/docs/permitido.txt"
+printf '%s\n' 'fix: la vuelta' '' 'Cambia-control: corrige un texto.' 'Por-que: se leía mal.' 'Riesgo: bajo.' > "${T}/t631-m2.txt"
+lab_git -C "${R2}" add -A > /dev/null 2>&1; lab_git -C "${R2}" commit -q -F "${T}/t631-m2.txt" > /dev/null 2>&1
+bash "${SCRIPT}" pending --root "${R2}" --base main --range main...pedido > "${T}/t631-pending.out" 2>&1
+has "T-631 pending avisa que el cuadro tapa explicaciones de antes y pide reescribirla entera" "${T}/t631-pending.out" \
+  "⚠️ base-controls: Antes de pedir la firma, escribí en un commit vacío nuevo la explicación entera del pedido"
+has "T-631 …con la cuenta de las que tapa" "${T}/t631-pending.out" "hay 1 de antes que el dueño no ve (1 de commits con cambios, que explican otra cosa)"
+has "T-631 …y sigue dando el comando de la firma" "${T}/t631-pending.out" "approve --root"
+# el rojo de la revisión trae el mismo aviso antes del comando de la firma: la sesión que lo copia de ahí se entera igual
+run "${R2}" "${T}/t631-run.out"
+has "T-631 el rojo de la revisión pide la constancia" "${T}/t631-run.out" "afloja un control sin la constancia del dueño"
+has "T-631 …y avisa antes del comando de la firma" "${T}/t631-run.out" "Ojo: antes de pedir la firma, escribí en un commit vacío nuevo la explicación entera del pedido"
+# la sesión hace lo que se le pide (la explicación entera en un commit vacío, con el riesgo de antes tal cual): el aviso
+# se apaga, no vuelve a pedir otro commit
+printf '%s\n' 'docs: la explicación entera' '' 'Cambia-control: la regla deja pasar docs/malo.txt, y corrige un texto.' 'Por-que: hacía falta, y se leía mal.' 'Riesgo: medio, afloja la regla. El texto, bajo.' > "${T}/t631-m3.txt"
+lab_git -C "${R2}" commit -q --allow-empty -F "${T}/t631-m3.txt" > /dev/null 2>&1
+bash "${SCRIPT}" pending --root "${R2}" --base main --range main...pedido > "${T}/t631-entera.out" 2>&1
+has "T-631 con la explicación entera pending da el comando de la firma" "${T}/t631-entera.out" "approve --root"
+lacks "T-631 …y ya no pide otro commit" "${T}/t631-entera.out" "Antes de pedir la firma"
+lacks "T-631 …ni dice que queda un riesgo de antes sin repetir" "${T}/t631-entera.out" "una vuelta anterior declaró"
+run "${R2}" "${T}/t631-run-entera.out"
+has "T-631 con la explicación entera el rojo sigue pidiendo la constancia" "${T}/t631-run-entera.out" "afloja un control sin la constancia del dueño"
+lacks "T-631 …sin el aviso" "${T}/t631-run-entera.out" "Ojo:"
 ENTRIES="$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/t8-pending.out" | head -n 1)"
 bash "${SCRIPT}" approve --root "${R}" --entries "${ENTRIES}" < /dev/null > "${T}/t8-approve2.out" 2>&1; RC=$?
 is "T8 approve --entries sin el «Sí» de la ventana no firma (exit 1)" "1" "${RC}"

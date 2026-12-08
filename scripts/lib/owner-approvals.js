@@ -180,6 +180,8 @@ const LINEAS_QUE_HACE = 2;
 const LARGO_DE_LINEA = 140;
 const LARGO_DE_FRASE = 200;
 const LARGO_DEL_TITULO = 80;
+// el riesgo de una vuelta anterior que el renglón de «Riesgo» dice al lado del final: corto, y entero en el detalle
+const LARGO_DE_RIESGO_ANTES = 90;
 const MINIMO_QUE_HACE = 60;
 // La pregunta entera, con su sello, que se ve sin desplazar en un teléfono encima de las dos opciones. Provisorio: la
 // historia 8.275 lo fija en 600 hasta medirlo en la captura del teléfono del dueño (letras por renglón × renglones)
@@ -200,6 +202,18 @@ function recortar(texto, n) {
   const enPalabra = cabeza.lastIndexOf(' ');
   const corte = enOracion >= 20 ? enOracion : enPalabra > 0 ? enPalabra : cabeza.length;
   return `${sinPunto(cabeza.slice(0, corte)).replace(/[,;:]$/, '')} ${SIGUE}`;
+}
+
+/**
+ * `texto` en un renglón de hasta `n` letras, cortado en la última palabra entera que entra, con «…». No corta en la
+ * oración como `recortar`: de un riesgo, la primera oración puede ser la suave y la que sigue, la grave.
+ */
+function hastaLaPalabra(texto, n) {
+  const t = enUnRenglon(texto);
+  if (t.length <= n) return t;
+  const cabeza = t.slice(0, Math.max(1, n - 1));
+  const enPalabra = cabeza.lastIndexOf(' ');
+  return `${sinPunto(cabeza.slice(0, enPalabra >= 20 ? enPalabra : cabeza.length)).replace(/[,;:]$/, '')}…`;
 }
 
 // una ruta absoluta (`/…`, `~/…`, `C:\…`, `\\red\…`) donde no la precede una letra, un número, un punto, un guion ni «:»
@@ -317,15 +331,27 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
       // el estado final, en tres renglones cortos. Lo entero va al detalle, y las vueltas de antes, a su archivo (el
       // historial). Un riesgo ALTO no se esconde nunca, tampoco el de una vuelta de antes
       const alto = explica.altoAntes ? '; una vuelta anterior lo declaró ALTO' : '';
+      // un riesgo de antes que no es bajo tampoco se esconde, aunque no diga «ALTO»: se dice cuál, corto (entero, en el
+      // detalle) y cuántos más hay (ésos, en el historial). Va después del ALTO del riesgo final que el corte dejó afuera: uno no tapa al otro. Con
+      // los tres renglones en el detalle queda el aviso, sin la cita
+      const otros = explica.otrosRiesgosAntes > 1 ? explica.otrosRiesgosAntes : 1;
+      const otro = (largo) => (!explica.otroRiesgoAntes ? '' : largo > 0
+        ? `; una vuelta anterior declaró otro riesgo: «${sinPunto(hastaLaPalabra(sinNombresTecnicos(vista(explica.otroRiesgoAntes)), Math.min(LARGO_DE_RIESGO_ANTES, largo)))}»${otros > 1 ? `, y ${otros - 1} más en el historial` : ''}`
+        : (otros > 1 ? `; ${otros} riesgos de vueltas anteriores, en el historial` : '; una vuelta anterior declaró otro riesgo, en el detalle'));
       if (n > 0) {
         for (const [rotulo, valor] of dichos) {
           const c = corto(valor, n);
-          const altoAca = rotulo !== 'Riesgo' ? '' : alto || (explica.alto && !esAlto(c) ? '; lo declara ALTO' : '');
+          const altoAca = rotulo !== 'Riesgo' ? '' : alto || `${explica.alto && !esAlto(c) ? '; lo declara ALTO' : ''}${otro(n)}`;
           partes.push(`${rotulo}: ${c}${altoAca}.`);
         }
-      } else partes.push(`Qué cambia, por qué y su riesgo: en el detalle${alto || (explica.alto ? '; el riesgo es ALTO' : '')}.`);
-      // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle)
-      if (explica.reemplazadas > 0) partes.push(`Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle.`);
+      } else partes.push(`Qué cambia, por qué y su riesgo: en el detalle${alto || `${explica.alto ? '; el riesgo es ALTO' : ''}${otro(0)}`}.`);
+      // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle), y
+      // cuántas son de commits con cambios, que explican otro cambio y no una redacción vieja
+      if (explica.reemplazadas > 0) {
+        partes.push(explica.conCambios > 0
+          ? `Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle (${explica.conCambios} de commits con cambios).`
+          : `Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle.`);
+      }
     } else partes.push('El cambio no explica qué hace, por qué ni su riesgo: pedile a la sesión que lo escriba en sus commits (Cambia-control:, Por-que:, Riesgo:) antes de firmar.');
     if (clickDelDueno && !soloClick && Array.isArray(descripciones)) partes.push(`«${APRUEBA}»: ${sinPunto(vista(descripciones[0]))}. «${NIEGA}»: ${sinPunto(vista(descripciones[1]))}. Sólo vale tu click.`);
     return `${partes.join(' ')} (${sello})`;
@@ -333,7 +359,8 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
   // El tope es duro: una pregunta más larga puede cortarse antes de llegar a quien firma, y el click tiene que contestarla
   // letra por letra. Se achica en orden: cada renglón, de a 10 letras, hasta 60 (con menos no dice nada); lo que se
   // aprueba, hasta 80; y, si igual no entra, los tres renglones van al detalle y lo que se aprueba recupera el lugar que
-  // queda. Lo que no se saca nunca: lo que se aprueba, un riesgo ALTO, cuántas vueltas anteriores hay, lo que hace cada
+  // queda. Lo que no se saca nunca: lo que se aprueba, un riesgo ALTO, que una vuelta anterior declaró otro riesgo,
+  // cuántas vueltas anteriores hay, lo que hace cada
   // opción y el sello. Cada renglón acortado dice «(sigue en el detalle)», y el detalle lo trae entero. Sólo una firma
   // con el click del dueño cuyas opciones, solas, no entren podría pasar el tope (`pasaElTope`); hoy ninguna lo lleva
   let n = LARGO_DE_LINEA;
@@ -349,6 +376,7 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
   const detalle = [];
   // lo declarado se ve entero: si el cuadro lo acortó, le sacó un nombre o lo mandó al detalle, va también tal cual
   for (const [rotulo, valor] of dichos) if (valor && (n === 0 || corto(valor, n) !== sinPunto(enUnRenglon(valor)))) detalle.push(`${rotulo}: ${enUnRenglon(valor)}`);
+  if (explica && explica.otroRiesgoAntes) detalle.push(`Riesgo de una vuelta anterior: ${enUnRenglon(explica.otroRiesgoAntes)}`);
   if (vista(que).length > q) detalle.push(`Lo que se aprueba: ${enUnRenglon(que)}`);
   // las explicaciones de las vueltas de antes: su archivo, o cuántas son si no se pudo escribir
   if (explica && explica.reemplazadas > 0) {

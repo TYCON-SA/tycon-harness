@@ -1408,9 +1408,9 @@ function cmdRun() {
         if (!signed && !viaMain && a.noFolder.length) {
           reasons.push(NO_FOLDER(a.noFolder, a.hayCarpeta));
         } else if (!signed && !viaMain && declarado && !baseRed && !a.changed.some((p) => a.signOnChange.has(p))) {
-          reasons.push(`el pedido declara un cambio de control (Cambia-control: en ${a.declara.join(', ')}) sin la constancia del dueño: ${a.changed.join(', ')}. Hasta que llegue no entra, tampoco por la cola. La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (con el guion del arnés instalado si el repo no trae este): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
+          reasons.push(`el pedido declara un cambio de control (Cambia-control: en ${a.declara.join(', ')}) sin la constancia del dueño: ${a.changed.join(', ')}. Hasta que llegue no entra, tampoco por la cola.${antesDeLaFirma(a)} La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (con el guion del arnés instalado si el repo no trae este): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
         } else if (!signed && !viaMain) {
-          reasons.push(`el pedido afloja un control sin la constancia del dueño: ${a.changed.join(', ')}. La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (con el guion del arnés instalado si el repo no trae este): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
+          reasons.push(`el pedido afloja un control sin la constancia del dueño: ${a.changed.join(', ')}.${antesDeLaFirma(a)} La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (con el guion del arnés instalado si el repo no trae este): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
         } else {
           // con la constancia: la regla de la base menos lo aprobado, que va en su versión del pedido; tiene que dar verde
           const rest = [...a.rules].filter((p) => !a.changed.includes(p));
@@ -1514,6 +1514,10 @@ function cmdPending() {
     : siempre.length
     ? `base-controls: la revisión va a exigir la constancia: cambia ${siempre.join(', ')}, que firma siempre`
     : 'base-controls: la revisión exige la constancia sólo si los controles de la base dan rojo con el pedido (lo mide `run`); con las dos pasadas en verde no la pide, salvo otro rojo (el inventario, una delegación sin probar)');
+  // el cuadro de la firma muestra sólo la explicación del commit más nuevo: si hay de antes que el dueño no va a ver, la
+  // sesión se entera ACÁ, antes de pedir la firma, y reescribe la explicación entera (sin esto se enteraba sólo el dueño)
+  const aviso = avisoDeTapadas(a);
+  if (aviso) console.log(`${aviso.startsWith('Antes') ? '⚠️' : 'ℹ️'} base-controls: ${aviso}`);
   const guion = guionParaFirmar();
   if (guion && guion !== selfPath()) console.log(`base-controls: la firma va con el guion del arnés instalado (${guion}): con el de esta copia el freno de las constancias la frena`);
   if (EN_WINDOWS) console.log(`base-controls: en Windows la firma desde una pestaña entra por node (${ENTRADA_DE_NODE}, al lado del guion): con bash el click en el cuadro no se puede comprobar`);
@@ -1522,6 +1526,46 @@ function cmdPending() {
   // sin nombrar los archivos: la que sirve cuando el comando de arriba lo frena otro freno (el de producción frena todo
   // comando que nombre la puerta, también dentro de --entries)
   console.log(`o, sin nombrar los archivos (la lista la arma el guion desde el pedido): ${signCommandByRange(a.root, a.approvalsOut, a.baseArg, opt('--range'), a.hash, { guion })}`);
+}
+
+// Lo que el cuadro de la firma tapa de las vueltas anteriores, con el mismo lector que el cuadro (explicacionDe, del
+// mismo árbol que este guion) y el rango de la firma por huella: lo que devuelve `explicacionDe`, `null` si el pedido
+// no explica nada, o `{ noMedido: '<por qué>' }` si no se pudo leer (no saber no frena, pero se dice)
+function explicacionesTapadas(root, base, tip) {
+  let S = null;
+  try { S = require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', 'lib', 'signature-sources.js')); } catch (_) { return { noMedido: 'no pude cargar el lector de las explicaciones' }; }
+  if (!S || typeof S.explicacionDe !== 'function') return { noMedido: 'el lector de las explicaciones de este árbol es de una versión anterior' };
+  if (!base || !tip) return { noMedido: 'falta la base o la punta del pedido' };
+  try {
+    const e = S.explicacionDe(root, { rango: [base, tip], primerPadre: true });
+    return e === undefined ? { noMedido: 'git no pudo leer los commits del pedido' } : e;
+  } catch (_) { return { noMedido: 'el lector de las explicaciones falló' }; }
+}
+
+// El aviso para la sesión que va a pedir la firma, o null si no hay nada que decirle. Empieza con «Antes» cuando le pide
+// algo (la explicación más nueva es de un commit con cambios y tapa otras: falta la explicación entera). Si la entera ya
+// está en un commit sin cambios, a lo sumo cuenta lo que el dueño va a leer: no pide otro commit, así no se repite sin fin
+function avisoDeTapadas(a) {
+  const e = explicacionesTapadas(a.root, a.base, a.prHead || a.tip);
+  if (!e) return null;
+  if (e.noMedido) return `no pude medir si el cuadro de la firma tapa explicaciones de commits anteriores (${e.noMedido}): miralo en el historial del pedido antes de pedir la firma`;
+  if (!e.entera && e.reemplazadas > 0) {
+    return `Antes de pedir la firma, escribí en un commit vacío nuevo la explicación entera del pedido (Cambia-control, Por-que y Riesgo), y en Riesgo repetí tal cual cada riesgo de antes que siga valiendo: el cuadro de la firma va a mostrar sólo la explicación del commit más nuevo, y hay ${e.reemplazadas} de antes que el dueño no ve${e.conCambios ? ` (${e.conCambios} de commits con cambios, que explican otra cosa)` : ''}`;
+  }
+  if (e.altoAntes) return 'el cuadro le va a decir al dueño que una vuelta anterior declaró un riesgo ALTO que la explicación más nueva no trae. Si sigue valiendo, repetilo tal cual en su Riesgo; si ya no vale, no hace falta nada: el dueño lo lee y decide';
+  if (e.otroRiesgoAntes) return `el cuadro le va a decir al dueño que una vuelta anterior declaró otro riesgo («${safe(e.otroRiesgoAntes)}»${e.otrosRiesgosAntes > 1 ? `, y ${e.otrosRiesgosAntes - 1} más` : ''}) que la explicación más nueva no repite. Si sigue valiendo, repetilo tal cual en su Riesgo; si ya no vale, no hace falta nada: el dueño lo lee y decide`;
+  return null;
+}
+
+// El mismo aviso dentro del rojo de la revisión, antes del comando de la firma: la sesión que lo copia de ahí sin pasar
+// por `pending` se entera igual
+// En la CI este guion corre desde una copia suelta, sin el lector al lado: ahí no se puede medir, y el rojo manda a
+// `pending`, que corre en la máquina de la sesión con el lector y lo dice
+function antesDeLaFirma(a) {
+  const e = explicacionesTapadas(a.root, a.base, a.prHead || a.tip);
+  if (e && e.noMedido) return ' Ojo: antes de pedir la firma corré `pending` en la copia del pedido: dice si el cuadro de la firma tapa explicaciones de commits anteriores.';
+  const aviso = avisoDeTapadas(a);
+  return aviso ? ` Ojo: ${aviso.replace(/^Antes/, 'antes')}.` : '';
 }
 
 // la ventana nueva de Windows (skills/tycon-pipeline/scripts/lib/runtime-waiver.js, del mismo árbol que este guion)

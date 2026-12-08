@@ -442,13 +442,49 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
   // una vuelta con algo que el cuadro no muestra (repetir la misma explicación no cuenta, ni cambia la huella)
   const reemplazadas = vueltas.filter((v) => Object.keys(valores).some((k) => v[k].some((x) => !valores[k].includes(x)))).length;
   const altoAntes = !valores.riesgo.some(esAlto) && vueltas.some((v) => v.riesgo.some(esAlto));
+  // un riesgo de una vuelta anterior que no es «bajo» ni «ninguno» y que el renglón final no repite: el cuadro lo dice
+  // aunque no esté escrito «ALTO» (un «medio», o un «alto» en minúscula en medio de la frase). El más nuevo de ésos
+  // «No lo repite»: el riesgo final no lo trae adentro (sin mirar mayúsculas, espacios ni el punto final). Así la sesión
+  // que junta los riesgos de antes en el renglón nuevo, tal cual, apaga el aviso; con otra redacción el aviso queda
+  const dichoAlFinal = (x) => !llano(x) || valores.riesgo.some((f) => traeEntero(llano(f), llano(x)));
+  const otros = [];
+  if (!altoAntes) {
+    for (const x of vueltas.slice(1).flatMap((v) => v.riesgo)) {
+      if (riesgoQueCuenta(x) && !dichoAlFinal(x) && !otros.some((o) => llano(o) === llano(x))) otros.push(x);
+    }
+  }
+  // la explicación más nueva está en un commit sin cambios: es la explicación entera del pedido, reescrita. Las de antes
+  // son su redacción vieja, no «otro cambio»
+  const entera = Boolean(vueltas[0].commit) && !tocaArchivos(raiz, vueltas[0].commit);
+  // de las vueltas que el cuadro no muestra, las de un commit con cambios: explican otro cambio, no una redacción vieja
+  const conCambios = entera ? 0 : vueltas.slice(1)
+    .filter((v) => Object.keys(valores).some((k) => v[k].some((x) => !valores[k].includes(x))))
+    .filter((v) => v.commit && tocaArchivos(raiz, v.commit)).length;
   const out = Object.fromEntries(Object.entries(valores).map(([k, v]) => [k, v.length ? v.join(' · ') : null]));
   // lo que el cuadro dice entra en la huella; con una sola vuelta el texto es el de siempre, y las huellas de antes valen
   if (reemplazadas) out.reemplazadas = reemplazadas;
   if (altoAntes) out.altoAntes = true;
+  if (otros.length) out.otroRiesgoAntes = otros[0];
+  if (otros.length > 1) out.otrosRiesgosAntes = otros.length;
+  if (conCambios) out.conCambios = conCambios;
   // si el riesgo final es ALTO (el cuadro lo dice aunque el corte lo deje afuera): fuera de `texto`, que es la huella, para
-  // que un pedido de una sola vuelta firme igual que antes
-  return { reemplazadas: 0, ...out, ...(valores.riesgo.some(esAlto) ? { alto: true } : {}), texto: JSON.stringify(out), vueltas };
+  // que un pedido de una sola vuelta firme igual que antes. `entera` tampoco entra: no cambia lo que el cuadro dice
+  return { reemplazadas: 0, ...out, ...(valores.riesgo.some(esAlto) ? { alto: true } : {}), ...(entera ? { entera: true } : {}), texto: JSON.stringify(out), vueltas };
+}
+
+/** ¿`texto` trae `parte` con borde de palabra a los dos lados? «intermedio» no trae «medio». */
+function traeEntero(texto, parte) {
+  for (let i = texto.indexOf(parte); i >= 0; i = texto.indexOf(parte, i + 1)) {
+    const antes = texto[i - 1] || ' ';
+    const despues = texto[i + parte.length] || ' ';
+    if (!/[\p{L}\p{N}]/u.test(antes) && !/[\p{L}\p{N}]/u.test(despues)) return true;
+  }
+  return false;
+}
+
+/** Un texto para comparar: en minúsculas, con un espacio entre palabras y sin la puntuación del final. */
+function llano(texto) {
+  return String(texto == null ? '' : texto).toLowerCase().replace(/\s+/g, ' ').replace(/[\s.,;:]+$/, '').trim();
 }
 
 /**
@@ -457,6 +493,34 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
  */
 function esAlto(riesgo) {
   return /^\s*(?:muy\s+)?(?:alt[oa]|cr[ií]tic[oa])(?![\p{L}\p{N}])/iu.test(riesgo) || /(?<![\p{L}\p{N}])(?:ALT[OA]|CR[IÍ]TIC[OA])(?![\p{L}\p{N}])/u.test(riesgo);
+}
+
+/**
+ * ¿El riesgo declarado cuenta como un riesgo? Todo lo que no empieza diciendo que es bajo o que no hay («bajo»,
+ * «ninguno», «nulo», «mínimo», «leve», «sin riesgo», «no aplica», y «nada» o «no hay» cuando no siguen con otra cosa:
+ * «no hay riesgo», «nada.»). Un «medio», un «el riesgo es alto porque…» o una frase que describe lo que puede pasar,
+ * cuentan; también «no hay vuelta atrás», que empieza igual y dice lo contrario. Y el que empieza bajo y después nombra
+ * otro nivel o da un giro («bajo a medio», «sin riesgo para los datos, pero deja pasar…», «mínimo salvo en Windows»).
+ * Un «bajo» que sigue contando por qué es bajo («bajo. No afloja ningún freno», «bajo: si falla, avisa») no cuenta:
+ * es lo que escriben casi todos los pedidos, y un aviso que sale siempre no se lee.
+ */
+const EMPIEZA_BAJO = /^\s*(?:(?:muy|casi)\s+)?(?:baj[oa]|ning[uú]n[oa]?|nul[oa]|m[ií]nim[oa]|leve|sin\s+riesgos?|no\s+aplica|n\/a)(?![\p{L}\p{N}])/iu;
+const EMPIEZA_SIN = /^\s*(?:nada|no\s+hay)(?:\s+(?:ning[uú]n\s+)?riesgos?(?![\p{L}\p{N}])|(?=\s*(?:[.,;:(]|$)))/iu;
+// después de «bajo»: otro nivel o un giro
+const DESPUES_SUBE = /(?<![\p{L}\p{N}])(?:medi[oa]|moderad[oa]|alt[oa]|cr[ií]tic[oa]|grave|pero|salvo|aunque|excepto|sin\s+embargo)(?![\p{L}\p{N}])/iu;
+function riesgoQueCuenta(riesgo) {
+  const texto = String(riesgo || '');
+  const m = EMPIEZA_BAJO.exec(texto) || EMPIEZA_SIN.exec(texto);
+  return !m || DESPUES_SUBE.test(texto.slice(m[0].length));
+}
+
+/**
+ * ¿El commit cambia algún archivo? Ante la duda (git no contesta), sí: así el cuadro avisa de más y no de menos. De una
+ * mezcla cuenta lo que no viene igual de ninguno de sus padres (un choque resuelto a mano), no lo que trajo.
+ */
+function tocaArchivos(raiz, commit) {
+  const r = git(raiz, ['diff-tree', '--cc', '--no-commit-id', '--name-only', '-r', '--root', commit]);
+  return r.status !== 0 || /\S/.test(String(r.stdout));
 }
 
 /**
@@ -1007,4 +1071,4 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango };
+module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, explicacionDe, riesgoQueCuenta };
