@@ -13,7 +13,7 @@ policy, leaves state, and starts from a fixed copy that does not live in the tre
 | Command | What it does | Touches the machine |
 |---|---|---|
 | `install [--channel <c>] [--local <clon>] [--from-existing] [--source <url>]` | first installation from a clone: link, state, fixed startup copy, startup line, `@import`, applier. `--from-existing`: only the state and the line over a clone and a link that are already there (the applier calls it) | yes |
-| `startup [--force]` | what each session's startup line runs: engram if it is on, `update` according to the policy, **the applier always**, health check; it always exits 0 | yes (according to policy) |
+| `startup [--force]` | what each session's startup line runs: engram if it is on, `update` according to the policy, **the applier always**, health check and, once a day, the comparison of what is installed with what is declared (if a difference remains in the registry of hooks and settings after applying, the startup notice says so); it always exits 0 | yes (according to policy) |
 | `update [--check] [--dry-run] [--yes]` | brings the channel's tip of **each source**; with a new version: moves the trees, applier, health. `--check`: 0 up to date · 3 there is a new one · 2 I could not look | yes / no |
 | `apply` | runs the applier | yes |
 | `version [--json]` | installed version, channel, mode, sources, shas | no |

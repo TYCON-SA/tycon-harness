@@ -15,9 +15,9 @@
  *     correr los hooks hasta re-aprobar con /hooks.
  *   - FINGERPRINT contra un stamp: HEAD de los dos repos (en una versión bajada, su version.json y el commit de la capa
  *     del equipo) + estado sucio de adapters/build +
- *     mtime/size de ~/.claude.json. Sin cambios y con las salidas presentes → sale en ~5ms
- *     sin spawnear nada. Sin la huella, cada arranque correría 4 procesos node, el parse
- *     completo de ~/.claude.json y la caminata de 170 skills, para concluir "sin cambios".
+ *     los servidores MCP de ~/.claude.json. Sin cambios y con las salidas presentes → sale
+ *     sin spawnear nada. Sin la huella, cada arranque correría 4 procesos node y la caminata
+ *     de 170 skills, para concluir "sin cambios".
  *   - SILENCIO en el estado estable: las líneas "sin cambios" de los deployers no llegan al
  *     contexto del SessionStart. Lo único que se imprime es lo accionable: el aviso de TRUST,
  *     el nudge de adapters regenerados sin commitear, y los fallos.
@@ -86,7 +86,7 @@ function git(repo, ...args) {
  *   - El estado SUCIO de adapters/ y build/ en tcg — quien está iterando la migración quiere
  *     que cada arranque despliegue lo suyo, aún sin commitear. Se usa el hash del diff, no un
  *     booleano, para que un cambio nuevo re-dispare aunque ya estuviera sucio.
- *   - mtime+size de ~/.claude.json — el registro de MCPs del que traduce deploy-codex-mcp.
+ *   - los servidores MCP de ~/.claude.json — lo que deploy-codex-mcp traduce de ese archivo, y nada más de él.
  *   - las integraciones y qué hooks no van por ellas: apagar o
  *     prender una integración cambia lo que se despliega sin tocar ningún repo, y sin este insumo `apply` o el arranque dan
  *     el despliegue por al día — Claude Code saca los hooks y Codex los deja.
@@ -95,13 +95,21 @@ function git(repo, ...args) {
  * el pre-commit de tcg (build/check.js) cubre ese tramo.
  */
 function fingerprint(env = process.env) {
-  const claudeJson = path.join(os.homedir(), '.claude.json');
-  let cj = 'ausente';
-  try { const st = fs.statSync(claudeJson); cj = `${st.mtimeMs}:${st.size}`; } catch { /* ausente */ }
   // El diff se reduce a un hash: su salida cruda contiene '|' (el formato de --stat) y
   // cualquier separador elegible — lo cazó el propio selftest. Un hash corto no colisiona
   // con nada y mantiene la propiedad que importa: cambia si el diff cambia.
   const sha = (text) => require('crypto').createHash('sha256').update(text).digest('hex').slice(0, 12);
+  // Del registro de Claude Code de la máquina, sólo lo que el despliegue lee de él: sus servidores MCP
+  // (deploy-codex-mcp.js), con las claves ordenadas. Claude Code reescribe ese archivo todo el tiempo por otros motivos:
+  // con su fecha y su tamaño la huella cambiaría entre un arranque y el siguiente, y el despliegue nunca estaría «al día».
+  // Ausente e ilegible se distinguen, como los distingue el despliegue.
+  const claudeJson = path.join(os.homedir(), '.claude.json');
+  const sorted = (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x);
+  let cj = 'ausente';
+  try {
+    const raw = fs.readFileSync(claudeJson, 'utf8');
+    try { const cfg = JSON.parse(raw); cj = `mcp:${sha(JSON.stringify((cfg && cfg.mcpServers) || {}, sorted))}`; } catch { cj = 'ilegible'; }
+  } catch (e) { if (!(e && e.code === 'ENOENT')) cj = 'ilegible'; }
   // un árbol que no es un repo (la versión bajada): su identidad es el `version.json` con que se publicó; nunca git. Con la
   // capa del equipo apilada también el commit de la capa, DENTRO de esta misma parte —la huella
   // sigue teniendo cinco—: un cambio sólo de la capa (el refresco en el lugar) redespliega sus revisores en ese arranque.

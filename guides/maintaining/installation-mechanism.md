@@ -13,7 +13,7 @@ política, deja estado, y arranca desde una copia fija que no vive en el árbol 
 | Comando | Qué hace | Toca la máquina |
 |---|---|---|
 | `install [--channel <c>] [--local <clon>] [--from-existing] [--source <url>]` | primera instalación desde un clon: enlace, estado, copia fija de arranque, línea de arranque, `@import`, aplicador. `--from-existing`: sólo el estado y la línea sobre un clon y un enlace que ya están (lo llama el aplicador) | sí |
-| `startup [--force]` | lo que corre la línea de arranque de cada sesión: engram si está prendido, `update` según la política, **el aplicador siempre**, comprobación de salud; sale 0 siempre | sí (según política) |
+| `startup [--force]` | lo que corre la línea de arranque de cada sesión: engram si está prendido, `update` según la política, **el aplicador siempre**, comprobación de salud y, una vez por día, la comparación de lo instalado con lo declarado (si después de aplicar queda una diferencia en el registro de ganchos y ajustes, la dice el aviso de arranque); sale 0 siempre | sí (según política) |
 | `update [--check] [--dry-run] [--yes]` | trae la punta del canal de **cada fuente**; con versión nueva: mueve los árboles, aplicador, salud. `--check`: 0 al día · 3 hay nueva · 2 no pude mirar | sí / no |
 | `apply` | corre el aplicador | sí |
 | `version [--json]` | versión instalada, canal, modo, fuentes, shas | no |

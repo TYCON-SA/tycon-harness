@@ -1,0 +1,271 @@
+'use strict';
+/**
+ * registry-check.test.js — lo instalado contra lo declarado, en el arranque del arnés.
+ *
+ * Una vez por día, después de que el aplicador corrió bien, el arranque le pide su plan sin escribir y mira lo que
+ * registra en la configuración de la herramienta (ganchos, la línea de pull, ajustes). Lo que no sale «igual» se dice
+ * en el aviso de arranque.
+ *
+ * Qué fija:
+ *   T1 con todo igual no hay aviso y se mira una vez por día; las piezas que no son del registro no cuentan;
+ *   T2 una diferencia se nombra en el aviso (cuántas y cuáles) y se vuelve a mirar en cada arranque hasta que salga igual;
+ *   T3 no poder mirar no es «todo igual»: se dice y se reintenta; un aplicador apagado, o que no sabe dar su plan, no es
+ *      una falla y no avisa;
+ *   T4 el aviso de un arranque anterior no se arrastra: se saca sin tocar los avisos de al lado;
+ *   T5 el arranque lo pide de verdad: con un aplicador de juguete que deja un gancho por cambiar, el aviso sale sumado
+ *      al que ya había; con todo igual no suma nada; con el aplicador en error no mira;
+ *   T6 el registro de ganchos de Codex entra preguntándole a su despliegue en seco: «cambiaría» es una diferencia, no
+ *      poder preguntarle no es «igual», y sólo se pregunta en una máquina que lleva Codex;
+ *   T7 la huella del despliegue de Codex toma del registro de Claude Code sólo sus servidores MCP: lo que ese archivo
+ *      cambia por su cuenta no la mueve (si la moviera, el plan diría en cada arranque que Codex va a cambiar).
+ *
+ * 🔴 No toca la casa real: T5, T6 y T7 usan una carpeta temporal como casa, y T5 y T6 un árbol de juguete.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const HEALTH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'health.js'));
+const HARNESS_FILE = path.join(ROOT, 'scripts', 'setup', 'harness.js');
+const DAY_MS = HEALTH.REGISTRY_EVERY_MS;
+const NOW = Date.parse('2026-12-08T12:00:00.000Z');
+const MINUTE_MS = 60 * 1000;
+
+const piece = (kind, id, action) => ({ kind, where: '/lab/settings.json', id, action });
+const equalPlan = () => ({ ok: true, known: true, pieces: [
+  piece('hook', 'PreToolUse:@tcg:brake.js', 'keep'),
+  piece('setting', 'cleanupPeriodDays', 'keep'),
+  piece('pull-line', 'git pull --ff-only', 'keep'),
+  // lo que el aplicador hace fuera del registro (el despliegue de Codex, un archivo) no es de esta comprobación
+  piece('codex', 'hooks.json', 'update'),
+  piece('file', 'commands/lab.md', 'add'),
+] });
+const neverAsked = () => { throw new Error('pidió el plan cuando no tocaba'); };
+
+test('T1 RegistryCheck_AllEqual_NoNotice_LooksOncePerDay_OtherKindsDoNotCount', () => {
+  const first = HEALTH.registryCheck({ record: undefined, now: NOW, plan: equalPlan });
+  assert.deepStrictEqual([first.checked, first.notice], [true, null]);
+  assert.deepStrictEqual(first.record, { at: '2026-12-08T12:00:00.000Z' });
+  assert.ok(first.log.some((l) => /todo igual/.test(l)), first.log.join(' | '));
+  // el mismo día no vuelve a pedir el plan
+  const later = HEALTH.registryCheck({ record: first.record, now: NOW + 60 * MINUTE_MS, plan: neverAsked });
+  assert.deepStrictEqual([later.checked, later.notice, later.record, later.log], [false, null, first.record, []]);
+  // pasado un día, sí
+  assert.strictEqual(HEALTH.registryCheck({ record: first.record, now: NOW + DAY_MS, plan: equalPlan }).checked, true);
+  // una anotación ilegible o con fecha del futuro no deja la comprobación apagada
+  for (const record of [null, 'ayer', {}, { at: 'no es una fecha' }, { at: '2030-01-01T00:00:00.000Z' }]) {
+    assert.strictEqual(HEALTH.registryCheckDue(record, NOW), true, JSON.stringify(record));
+  }
+});
+
+test('T2 RegistryCheck_Drift_NoticeNamesThePieces_LooksAgainEveryStartupUntilEqual', () => {
+  const drifted = () => ({ ok: true, known: true, pieces: [
+    piece('hook', 'PreToolUse:@tcg:brake.js', 'update'),
+    piece('hook', 'Stop:@tcg:meter.js', 'add'),
+    piece('hook', 'Stop:@tcg:old.js', 'remove'),
+    piece('pull-line', 'git pull', 'update'),
+    piece('setting', 'cleanupPeriodDays', 'add'),
+    piece('hook', 'SessionStart:@tcg:equal.js', 'keep'),
+    piece('codex', 'hooks.json', 'update'),
+  ] });
+  const out = HEALTH.registryCheck({ record: undefined, now: NOW, plan: drifted });
+  assert.match(out.notice, /^lo instalado no es igual a lo declarado: 5 pieza\(s\) del registro siguen distintas después de aplicar \(PreToolUse:@tcg:brake\.js, Stop:@tcg:meter\.js, Stop:@tcg:old\.js y 2 más\)/);
+  assert.ok(!out.notice.includes('·'), `el aviso trae el separador de avisos: ${out.notice}`);
+  assert.deepStrictEqual(out.record, { at: '2026-12-08T12:00:00.000Z', pending: 5 });
+  assert.ok(out.log.some((l) => l.includes('setting cleanupPeriodDays (add)') && !l.includes('codex')), out.log.join(' | '));
+  // con una diferencia anotada se mira otra vez en el arranque siguiente, sin esperar un día
+  let asked = 0;
+  const fixed = HEALTH.registryCheck({ record: out.record, now: NOW + MINUTE_MS, plan: () => { asked += 1; return equalPlan(); } });
+  assert.deepStrictEqual([asked, fixed.notice, fixed.record], [1, null, { at: '2026-12-08T12:01:00.000Z' }]);
+});
+
+test('T3 RegistryCheck_CannotLook_IsNotEqual_ApplierOffIsNotAFailure', () => {
+  const blind = [
+    () => ({ ok: false, reason: 'el aplicador salió 1 al armar su plan · con un separador adentro' }),
+    () => { throw new Error('sin carpeta temporal'); },
+    () => ({ ok: true, known: true, pieces: 'no es una lista' }),
+    () => null,
+  ];
+  for (const plan of blind) {
+    const out = HEALTH.registryCheck({ record: undefined, now: NOW, plan });
+    assert.match(String(out.notice), /^no pude comparar lo instalado con lo declarado \(/, String(out.notice));
+    assert.ok(!out.notice.includes('·'), out.notice);
+    assert.ok(out.record.problem, JSON.stringify(out.record));
+    assert.strictEqual(HEALTH.registryCheckDue(out.record, NOW + MINUTE_MS), true, 'un «no pude» no se reintenta en el arranque siguiente');
+  }
+  for (const plan of [() => ({ ok: true, known: true, pieces: [], off: true }), () => ({ ok: true, known: false, pieces: [] })]) {
+    const out = HEALTH.registryCheck({ record: undefined, now: NOW, plan });
+    assert.strictEqual(out.notice, null, 'un aplicador apagado o sin plan dio un aviso');
+    assert.ok(out.record.skipped && !out.record.problem && !out.record.pending, JSON.stringify(out.record));
+    assert.strictEqual(HEALTH.registryCheckDue(out.record, NOW + MINUTE_MS), false, 'sin con qué comparar, se pregunta en cada arranque');
+  }
+});
+
+test('T4 RegistryCheck_OldNoticeIsStripped_NeighboursStay', () => {
+  const drift = HEALTH.registryNoticeOf({ pending: [{ kind: 'hook', id: 'Stop:@tcg:meter.js', action: 'update' }] });
+  const blind = HEALTH.registryNoticeOf({ problem: 'el aplicador salió 1' });
+  for (const own of [drift, blind]) {
+    assert.strictEqual(HEALTH.stripRegistryNotice(own), null);
+    assert.strictEqual(HEALTH.stripRegistryNotice(`hay una versión nueva · ${own}`), 'hay una versión nueva');
+    assert.strictEqual(HEALTH.stripRegistryNotice(`${own} · herramienta sin enchufar: codex`), 'herramienta sin enchufar: codex');
+    assert.strictEqual(HEALTH.stripRegistryNotice(`hay una versión nueva · ${own} · herramienta sin enchufar: codex`), 'hay una versión nueva · herramienta sin enchufar: codex');
+  }
+  assert.strictEqual(HEALTH.stripRegistryNotice('hay una versión nueva'), 'hay una versión nueva');
+  assert.strictEqual(HEALTH.stripRegistryNotice(null), null);
+  assert.strictEqual(HEALTH.registryNoticeOf({ pending: [] }), null);
+});
+
+/**
+ * Una casa y un árbol de juguete para pedirle al programa la comprobación como la pide el arranque. El aplicador de
+ * juguete deja, con --plan-json <archivo>, el plan que la prueba preparó; el despliegue de ganchos de Codex de juguete
+ * contesta en seco lo que diga LAB_CODEX. Cada uno anota que lo llamaron.
+ */
+function startupLab(t) {
+  const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'registry-check-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const home = path.join(base, 'home');
+  const tree = path.join(base, 'tree');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.mkdirSync(path.join(tree, 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(tree, 'build'), { recursive: true });
+  const planSource = path.join(base, 'plan.json');
+  const applierCalls = path.join(base, 'applier-calls.log');
+  const codexCalls = path.join(base, 'codex-calls.log');
+  fs.writeFileSync(path.join(tree, 'scripts', 'install-tycon-hooks.sh'), [
+    '#!/usr/bin/env bash',
+    'out=""',
+    'while [ "$#" -gt 0 ]; do if [ "$1" = "--plan-json" ]; then out="$2"; fi; shift; done',
+    'echo llamado >> "$LAB_APPLIER_CALLS"',
+    '[ -n "$out" ] && cat "$LAB_PLAN" > "$out"',
+    'exit 0',
+    '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(tree, 'build', 'deploy-codex-hooks.js'), [
+    "'use strict';",
+    "const fs = require('fs');",
+    "fs.appendFileSync(process.env.LAB_CODEX_CALLS, `${process.argv.slice(2).join(' ')}\\n`);",
+    "const says = { same: 'deploy-codex-hooks: sin cambios', would: 'deploy-codex-hooks: CAMBIARÍA (dry-run)', temporary: '⚠ deploy-codex-hooks: NO desplegado — el arnés corre desde una copia temporal (/tmp/x).' };",
+    "if (process.env.LAB_CODEX === 'broken') { console.log('✗ deploy-codex-hooks: NO desplegado — la lista de hooks no es JSON'); process.exit(1); }",
+    "console.log(says[process.env.LAB_CODEX] || 'otra cosa');",
+    '',
+  ].join('\n'));
+  const snippet = `
+    const H = require(process.argv[1]);
+    const input = JSON.parse(process.argv[2]);
+    const state = input.state;
+    const lines = [];
+    const ctx = { home: process.env.HOME, env: process.env, platform: process.platform, opts: {} };
+    const notice = H.registryCheckNotice(ctx, state, input.tree, input.notice, { applied: input.applied, log: (l) => lines.push(l) });
+    process.stdout.write(JSON.stringify({ notice, state, lines }));`;
+  const startup = (pieces, input = {}, codex = 'same') => {
+    fs.writeFileSync(planSource, JSON.stringify(pieces));
+    const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home, LAB_PLAN: planSource, LAB_APPLIER_CALLS: applierCalls, LAB_CODEX_CALLS: codexCalls, LAB_CODEX: codex });
+    for (const k of ['TYCON_NO_AUTOINSTALL', 'TYCON_HOME', 'TYCON_HARNESS_LOCK_HELD', 'CODEX_HOME']) delete env[k];
+    const r = spawnSync(process.execPath, ['-e', snippet, HARNESS_FILE, JSON.stringify(Object.assign({ tree, state: {}, notice: null, applied: true }, input))], { encoding: 'utf8', env, windowsHide: true });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const count = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0);
+  return { home, startup, applierCalls: () => count(applierCalls), codexCalls: () => count(codexCalls), codexArgs: () => (fs.existsSync(codexCalls) ? fs.readFileSync(codexCalls, 'utf8').trim() : '') };
+}
+const NOT_ON_WINDOWS = 'NO MEDIDO: el aplicador de juguete es un guion de bash; en Windows lo mide la ejecución de una máquina de verdad';
+
+test('T5 Startup_AsksTheApplierForItsPlan_AddsTheNotice_SkipsWhenTheApplierFailed', (t) => {
+  if (process.platform === 'win32') { t.skip(NOT_ON_WINDOWS); return; }
+  const L = startupLab(t);
+  const where = path.join(L.home, '.claude', 'settings.json');
+  const drifted = [{ kind: 'hook', where, id: 'PreToolUse:@tcg:brake.js', action: 'update' }, { kind: 'hook', where, id: 'Stop:@tcg:meter.js', action: 'keep' }];
+  // una diferencia después de aplicar: el aviso se suma al que ya había, y queda anotada
+  const a = L.startup(drifted, { notice: 'hay una versión nueva' });
+  assert.match(String(a.notice), /^hay una versión nueva · lo instalado no es igual a lo declarado: 1 pieza\(s\) .*PreToolUse:@tcg:brake\.js/, String(a.notice));
+  assert.strictEqual(a.state.registry_check.pending, 1);
+  assert.ok(a.lines.some((l) => l.startsWith('startup: lo instalado no es igual a lo declarado')), a.lines.join(' | '));
+  assert.strictEqual(L.applierCalls(), 1, 'no le pidió el plan al aplicador');
+  // otro arranque, con todo igual: sale sólo el aviso de al lado, y la anotación queda sin pendientes
+  const b = L.startup(drifted.map((p) => Object.assign({}, p, { action: 'keep' })), { notice: a.notice, state: a.state });
+  assert.strictEqual(b.notice, 'hay una versión nueva');
+  assert.ok(!b.state.registry_check.pending, JSON.stringify(b.state));
+  assert.strictEqual(L.applierCalls(), 2);
+  // ya mirado hoy y sin diferencia: no vuelve a correr el aplicador
+  const c = L.startup(drifted, { notice: null, state: b.state });
+  assert.deepStrictEqual([c.notice, L.applierCalls()], [null, 2]);
+  // con el aplicador en error no se mira (su aviso ya lo dice), y el aviso de un arranque anterior no se arrastra
+  const d = L.startup(drifted, { notice: a.notice, state: {}, applied: false });
+  assert.deepStrictEqual([d.notice, d.state, L.applierCalls()], ['hay una versión nueva', {}, 2]);
+  // una máquina sin Codex: al despliegue de Codex no se le pregunta nada
+  assert.strictEqual(L.codexCalls(), 0, 'le preguntó al despliegue de Codex en una máquina que no lo lleva');
+});
+
+test('T6 Startup_CodexRegistry_AskedDryRun_WouldChangeIsDrift_CannotAskIsNotEqual_OnlyWhereCodexIsCarried', (t) => {
+  if (process.platform === 'win32') { t.skip(NOT_ON_WINDOWS); return; }
+  const L = startupLab(t);
+  const codexFile = path.join(L.home, '.codex', 'hooks.json');
+  // el plan de una máquina que lleva Codex: sus piezas `codex` salen «cambia» aunque nada difiera (el despliegue va a
+  // volver a correr), y por sí solas no son una diferencia
+  const plan = [
+    { kind: 'hook', where: path.join(L.home, '.claude', 'settings.json'), id: 'Stop:@tcg:meter.js', action: 'keep' },
+    { kind: 'codex', where: codexFile, id: 'hooks.json', action: 'update' },
+    { kind: 'codex', where: path.join(L.home, '.codex', 'config.toml'), id: 'config.toml', action: 'update' },
+  ];
+  const same = L.startup(plan, {}, 'same');
+  assert.strictEqual(same.notice, null, `lo escrito no difiere y hubo aviso: ${same.notice}`);
+  assert.deepStrictEqual([L.codexCalls(), L.codexArgs()], [1, '--dry-run'], 'no le preguntó al despliegue de Codex en seco');
+  // el despliegue dice que cambiaría: es una diferencia, con su nombre
+  const would = L.startup(plan, {}, 'would');
+  assert.match(String(would.notice), /^lo instalado no es igual a lo declarado: 1 pieza\(s\) .*\(codex\/hooks\.json\)/, String(would.notice));
+  assert.strictEqual(would.state.registry_check.pending, 1);
+  // no poder preguntarle no es «igual»: se dice, junto con lo que sí se vio distinto
+  const broken = L.startup([{ ...plan[0], action: 'update' }, plan[1]], {}, 'broken');
+  assert.match(String(broken.notice), /^lo instalado no es igual a lo declarado: 1 pieza\(s\) .*Stop:@tcg:meter\.js.* · no pude comparar lo instalado con lo declarado \(el despliegue de ganchos de Codex, en seco, no contestó \(salió 1/, String(broken.notice));
+  assert.ok(broken.state.registry_check.problem && broken.state.registry_check.pending === 1, JSON.stringify(broken.state));
+  // y el aviso doble de un arranque anterior se saca entero
+  assert.strictEqual(HEALTH.stripRegistryNotice(`hay una versión nueva · ${broken.notice}`), 'hay una versión nueva');
+  // una respuesta que no se entiende tampoco es «igual»
+  assert.match(String(L.startup(plan, {}, 'other').notice), /^no pude comparar lo instalado con lo declarado/);
+  // desde una copia temporal del árbol no hay con qué comparar: ni diferencia ni falla
+  assert.strictEqual(L.startup(plan, {}, 'temporary').notice, null);
+  // una máquina que anotó que no lleva Codex: no se le pregunta, aunque el plan traiga sus piezas
+  const before = L.codexCalls();
+  const off = L.startup(plan, { state: { tools: ['claude'] } }, 'would');
+  assert.deepStrictEqual([off.notice, L.codexCalls()], [null, before]);
+  // y la que anotó que sí lo lleva, se le pregunta aunque el plan no las traiga
+  const on = L.startup([plan[0]], { state: { tools: ['claude', 'codex'] } }, 'would');
+  assert.match(String(on.notice), /codex\/hooks\.json/);
+});
+
+// 🔴 Falla con: una huella del despliegue de Codex que toma la fecha y el tamaño del registro de Claude Code. Ese
+//    archivo cambia todo el tiempo, y el plan diría en cada arranque que las piezas de Codex van a cambiar.
+test('T7 CodexDeployFingerprint_TakesOnlyTheMcpServersOfTheClaudeRegistry', (t) => {
+  const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'registry-check-fp-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const file = path.join(base, '.claude.json');
+  const deploy = path.join(ROOT, 'build', 'deploy-codex-all.js');
+  const fingerprint = () => {
+    const env = Object.assign({}, process.env, { HOME: base, USERPROFILE: base });
+    for (const k of ['TYCON_HOME', 'CODEX_HOME']) delete env[k];
+    const r = spawnSync(process.execPath, ['-e', 'process.stdout.write(require(process.argv[1]).fingerprint())', deploy], { encoding: 'utf8', env, windowsHide: true });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout.split('|').length, 5, `la huella no tiene cinco partes: ${r.stdout}`);
+    return r.stdout;
+  };
+  const absent = fingerprint();
+  fs.writeFileSync(file, JSON.stringify({ numStartups: 1, mcpServers: { lab: { command: 'node', args: ['a.js'], env: { A: '1', B: '2' } }, other: { type: 'http', url: 'http://localhost:1' } } }));
+  const first = fingerprint();
+  assert.notStrictEqual(first, absent, 'con el registro o sin él, la misma huella');
+  // lo que Claude Code reescribe por su cuenta (otro tamaño, otra fecha, las claves en otro orden) no mueve la huella
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { other: { url: 'http://localhost:1', type: 'http' }, lab: { env: { B: '2', A: '1' }, args: ['a.js'], command: 'node' } }, numStartups: 2, history: ['una sesión más', 'y otra'] }, null, 2));
+  fs.utimesSync(file, new Date('2026-12-01T00:00:00Z'), new Date('2026-12-01T00:00:00Z'));
+  assert.strictEqual(fingerprint(), first, 'la huella cambió sin que cambiaran los servidores MCP');
+  // lo que el despliegue sí lee, sí la mueve
+  fs.writeFileSync(file, JSON.stringify({ numStartups: 2, mcpServers: { lab: { command: 'node', args: ['b.js'], env: { A: '1', B: '2' } }, other: { type: 'http', url: 'http://localhost:1' } } }));
+  const changed = fingerprint();
+  assert.notStrictEqual(changed, first, 'cambió un servidor MCP y la huella quedó igual');
+  // un registro que no se puede leer como JSON no es ni «ausente» ni el de antes
+  fs.writeFileSync(file, '{ a medio escribir');
+  const unreadable = fingerprint();
+  assert.ok(unreadable !== absent && unreadable !== first && unreadable !== changed, 'un registro ilegible dio una huella conocida');
+});

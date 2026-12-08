@@ -109,13 +109,20 @@ const ASYNC_ALLOWED = true;
 const MAX_TIMEOUT_S = 86400;
 
 /**
- * El modo de fondo que despierta a la sesión (`asyncRewake`) y el plazo (`timeout`) de la lista, sobre el gancho escrito.
+ * Lo que la lista manda sobre un gancho propio, puesto sobre el gancho escrito: el modo de fondo (`async`), el que
+ * despierta a la sesión (`asyncRewake`) y el plazo (`timeout`). Lo que la lista trae se escribe y lo que no trae se
+ * borra: un plazo que quedó de una versión anterior hace que un freno que se agota deje pasar, y un freno que quedó de
+ * fondo no frena. Sólo toca un gancho del arnés (el que la lista reconoce como suyo); lo ajeno no pasa por acá.
  * true si cambió algo.
  */
+const LIST_RULED = Object.freeze(['async', 'asyncRewake', 'timeout']);
 function withRewake(hookObj, h) {
   let changed = false;
-  if (h.asyncRewake && hookObj.asyncRewake !== true) { hookObj.asyncRewake = true; changed = true; }
-  if (h.timeout !== undefined && hookObj.timeout !== h.timeout) { hookObj.timeout = h.timeout; changed = true; }
+  const want = { async: h.async === true ? true : undefined, asyncRewake: h.asyncRewake === true ? true : undefined, timeout: h.timeout };
+  for (const k of LIST_RULED) {
+    if (want[k] === undefined) { if (k in hookObj) { delete hookObj[k]; changed = true; } continue; }
+    if (hookObj[k] !== want[k]) { hookObj[k] = want[k]; changed = true; }
+  }
   return changed;
 }
 
@@ -924,7 +931,7 @@ function applyToSettings(settings, o) {
       const next = reform(cmdOf(hookObj), runner, h, absCmd);
       if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(hookObj)), to: runner === 'node' ? headFor(h) : runner }); hookObj.command = next; }
     }
-    else { hookObj = { type: 'command', command }; if (h.async) hookObj.async = true; }
+    else hookObj = { type: 'command', command };
     withRewake(hookObj, h);
     let appended = false;
     for (const entry of bucket) {
@@ -1100,7 +1107,8 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
   ]);
   if (a.check) {
     const fresh = new Set(r.added.filter((x) => !x.rewritten).map((x) => `${x.event}:${x.relpath}`));
-    const rewritten = new Set([...r.added.filter((x) => x.rewritten), ...r.reformed].map((x) => `${x.event}:${x.relpath}`));
+    // un gancho al que sólo se le corrige lo que manda la lista (el plazo, el modo de fondo) también cambia: el plan lo dice
+    const rewritten = new Set([...r.added.filter((x) => x.rewritten), ...r.reformed, ...r.retimed].map((x) => `${x.event}:${x.relpath}`));
     // un plan al que le falta algo no se muestra: si no se pudo anotar, sale distinto de 0 y el instalador no arma el plan
     const planOk = appendLines(env.TYCON_PLAN_PIECES, [
       ...r.present.map((id) => `hook\t${where}\t${id}\t${fresh.has(id) ? 'add' : rewritten.has(id) ? 'update' : 'keep'}`),

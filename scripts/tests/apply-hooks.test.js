@@ -1138,6 +1138,47 @@ test('T36 ApplyHooks_AsyncRewake_SeEscribeYNoSeRepite @story-8.183 @ac-7: asyncR
   assert.ok(bad.some((m) => /timeout es un entero/.test(m)), bad.join('\n'));
 });
 
+// 🔴 Falla con: un aplicador que sólo escribe lo que la lista trae y nunca borra lo que dejó de traer (el plazo de una
+//    versión anterior queda para siempre, y un freno que se agota deja pasar), o un plan que da ese gancho por «igual».
+test('T37 ApplyHooks_ListRuledFields_RemovedWhenTheListDropsThem_PlanSaysUpdate_ForeignHookUntouched', (t) => {
+  const list = LIST_OF([
+    H('PreToolUse', 'Bash', '@tcg:freno.js', { effect: 'blocks' }),
+    H('Stop', '', '@tcg:vigila.js', { asyncRewake: true, timeout: 86400 }),
+  ]);
+  const L = lab(t, { list, files: ['@tcg:freno.js', '@tcg:vigila.js'], settings: { hooks: {} } });
+  const env = { TYCON_HARNESS_SHARED_DONE: '1' };
+  assert.strictEqual(run(L, [], env).status, 0);
+  const declared = settingsOf(L);
+  const brakeIn = (s) => s.hooks.PreToolUse.flatMap((e) => e.hooks || []).find((h) => h.command.includes('freno.js'));
+  assert.deepStrictEqual(Object.keys(brakeIn(declared)).sort(), ['command', 'type'], 'el freno nace sin plazo ni modo de fondo');
+  // el registro de una versión anterior: el freno con un plazo y de fondo, que la lista ya no trae; y al lado un gancho
+  // de la persona con los suyos
+  const foreign = { type: 'command', command: 'node "/ajeno/mio.js"', timeout: 5, async: true };
+  const old = settingsOf(L);
+  Object.assign(brakeIn(old), { timeout: 10, async: true, asyncRewake: true });
+  old.hooks.PreToolUse[0].hooks.push({ ...foreign });
+  fs.writeFileSync(L.settingsPath, JSON.stringify(old, null, 2) + '\n');
+  const planOf = (name) => {
+    const file = path.join(L.base, name);
+    const r = run(L, ['--check'], { ...env, TYCON_PLAN_PIECES: file });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => l.split('\t')).filter((p) => p[0] === 'hook');
+    return Object.fromEntries(rows.map((p) => [p[2], p[3]]));
+  };
+  // con --check no escribe, y el plan dice que ese gancho cambia (el otro, igual)
+  const before = planOf('plan-before.tsv');
+  assert.deepStrictEqual(settingsOf(L), old, '--check escribió');
+  assert.deepStrictEqual(before, { 'PreToolUse:@tcg:freno.js': 'update', 'Stop:@tcg:vigila.js': 'keep' }, 'el plan no dice que el freno cambia');
+  // al aplicar, el freno queda como lo declara la lista y el gancho de la persona, como estaba
+  assert.strictEqual(run(L, [], env).status, 0);
+  const applied = settingsOf(L);
+  assert.deepStrictEqual(brakeIn(applied), brakeIn(declared), 'el freno conserva algo que la lista no trae');
+  assert.deepStrictEqual(applied.hooks.PreToolUse[0].hooks.find((h) => h.command.includes('/ajeno/mio.js')), foreign, 'tocó el gancho de la persona');
+  assert.deepStrictEqual(applied.hooks.Stop, declared.hooks.Stop, 'tocó el gancho que ya estaba igual');
+  // y ya no queda nada por cambiar
+  assert.deepStrictEqual(Object.values(planOf('plan-after.tsv')), ['keep', 'keep'], 'después de aplicar, el plan no dice «todo igual»');
+});
+
 test('T8292 ApplyHooks_SameScriptOneEventOnOneOff_RemovesOnlyTheOffEvent @story-8.292 @ac-9 — un guion prendido en un evento y apagado en otro sale sólo del apagado', (t) => {
   // 🔴 mutación: volver a sacar sólo por guion (el PreToolUse apagado queda porque el SessionStart del mismo guion
   // está prendido), o sacar por guion entero (se va también el SessionStart prendido)
