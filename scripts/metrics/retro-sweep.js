@@ -178,10 +178,13 @@ function sinceFor(a, today, nombre, ilegibles = []) {
   return new Date(Date.parse(`${today}T12:00:00Z`) - 7 * DAY).toISOString().slice(0, 10);
 }
 
-/** Un motivo que se guarda y viaja: sin credenciales ni rutas de la máquina, en una línea corta. */
-function clean(t) {
+/**
+ * Un motivo que se guarda y viaja: sin credenciales ni rutas de la máquina, en una línea corta. `max` es su tope de
+ * caracteres: lo pasa quien guarda un texto que no es un motivo de error y no se puede cortar ahí.
+ */
+function clean(t, max = 200) {
   return String(t || '').replace(/(bearer|basic)\s+\S+/gi, '$1 ***').replace(/\/\/[^\s/@]*@/g, '//***@')
-    .replace(/(^|[\s'"(=:])(?:[A-Za-z]:|~|\.{1,2})?[\\/][^\s'"),:]+/g, '$1<ruta>').slice(0, 200);
+    .replace(/(^|[\s'"(=:])(?:[A-Za-z]:|~|\.{1,2})?[\\/][^\s'"),:]+/g, '$1<ruta>').slice(0, max);
 }
 
 /**

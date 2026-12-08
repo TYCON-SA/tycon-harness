@@ -6,7 +6,7 @@
     { "copy": "lib/tycon-config.js", "source": "scripts/lib/tycon-config.js", "reviewed": "4adb5ca8faba0b608a16bd26099591f531ac7e29" },
     { "copy": "lib/skills-dir.js", "source": "scripts/lib/skills-dir.js", "reviewed": "83c4b0acabe8fabb8acbe462b916fbea629b404f" },
     { "copy": "lib/guard-record.js", "source": "scripts/lib/guard-record.js", "reviewed": "21bf65f784b678dedbb41d4d17a3b479b752fe76" },
-    { "copy": "lib/legacy-names.js", "source": "scripts/lib/legacy-names.js", "reviewed": "32d858e1d4b7b810c7958b3bdc52b75167777bc4" },
+    { "copy": "lib/legacy-names.js", "source": "scripts/lib/legacy-names.js", "reviewed": "2f3c4ada9bedbebe0374be3ca2e9e5fa71133a3e" },
     { "copy": "setup/harness/tycon-home.js", "source": "scripts/setup/harness/tycon-home.js", "reviewed": "ff2f1218d8e4f7b04e8884c4ec7a2f613ea8cd6c" }
   ]
 }

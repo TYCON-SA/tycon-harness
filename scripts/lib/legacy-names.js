@@ -1018,11 +1018,23 @@ function machinePlaces(opts = {}) {
     agents: env.TYCON_LAUNCHAGENTS_DIR || path.join(home, 'Library', 'LaunchAgents'),
   };
 }
-/** Los respaldos que dejaron las reescrituras de la máquina, al lado de cada archivo. */
+/**
+ * Anota en `notes`, una vez por carpeta, que `dir` no se pudo listar. Una carpeta que no existe no se anota: sólo ésa
+ * cuenta como «no hay».
+ */
+function noteUnlistable(notes, dir, e) {
+  if (NO_EXISTE.has(e && e.code) || !Array.isArray(notes)) return;
+  const note = `${dir}: no pude listar la carpeta (${(e && e.code) || 'error'}) — quedó sin mirar, y lo que tiene adentro queda como está`;
+  if (!notes.includes(note)) notes.push(note);
+}
+/**
+ * Los respaldos que dejaron las reescrituras de la máquina, al lado de cada archivo. Una carpeta que no se puede listar
+ * no es una carpeta sin respaldos: se anota en `opts.notes` (si viene) y sus respaldos quedan donde están.
+ */
 function machineBackups(opts = {}) {
   const { files, agents } = machinePlaces(opts);
   const out = [];
-  const list = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
+  const list = (dir) => { try { return fs.readdirSync(dir); } catch (e) { noteUnlistable(opts.notes, dir, e); return []; } };
   for (const dir of [...new Set(files.map((f) => path.dirname(f)))]) {
     const names = new Set(files.filter((f) => path.dirname(f) === dir).map((f) => `${path.basename(f)}${BACKUP_MARK}`));
     for (const n of list(dir)) if ([...names].some((pre) => n.startsWith(pre))) out.push(path.join(dir, n));
@@ -1201,8 +1213,9 @@ function migrateMachine(opts = {}) {
   const map = loadMap(opts);
   const res = { renamed: 0, files: [], notes: [], states: [], cleared: [] };
   if (!map) return res;
-  // los respaldos que ya estaban: los de esta corrida quedan hasta la siguiente, por si la reescritura de hoy falló
-  const priorBackups = opts.check ? [] : machineBackups({ home, env });
+  // los respaldos que ya estaban: los de esta corrida quedan hasta la siguiente, por si la reescritura de hoy falló.
+  // Con `check` se listan igual (y no se borran): así avisa de una carpeta que no pudo listar lo mismo que sin él.
+  const priorBackups = machineBackups({ home, env, notes: res.notes });
   const guides = opts.guides || HARNESS_ROOT;
   const skills = opts.skills || skillsRepoRoot(opts);
   const rewrites = machineRewrites(map, { guides, skills, home });
@@ -1210,6 +1223,8 @@ function migrateMachine(opts = {}) {
   const relRewrites = relativePermissionRewrites(map, { guides });
   const norm = rootNormalizer([[guides, 'arnes'], [skills, 'agent-skills']], home);
   const why = (e) => (e && e.code) || (e && e.message) || e;
+  // un archivo que no se puede leer no es uno que no está: se dice, y queda sin mirar. Sólo «no existe» calla.
+  const unread = (file, e) => { if (!NO_EXISTE.has(e && e.code)) res.notes.push(`${file}: no pude leerlo (${why(e)}) — no lo toqué; si nombra una ruta vieja, sigue andando por su reemplazo`); };
   const touch = (file, n, text) => {
     if (!n) return false;
     if (!opts.check) {
@@ -1234,7 +1249,7 @@ function migrateMachine(opts = {}) {
   const claudeSettings = [path.join(home, '.claude', 'settings.json'), path.join(home, '.claude', 'settings.local.json')];
   for (const f of [...claudeSettings, path.join(codexHome, 'hooks.json')]) {
     let raw;
-    try { raw = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    try { raw = fs.readFileSync(f, 'utf8'); } catch (e) { unread(f, e); continue; }
     let data;
     try { data = JSON.parse(raw); } catch (e) { res.notes.push(`${f} no parsea (${e.message}): no lo toqué`); continue; }
     const count = { n: 0 };
@@ -1250,7 +1265,7 @@ function migrateMachine(opts = {}) {
   for (const name of ['pre-commit', 'post-commit', 'pre-push']) {
     for (const f of [path.join(gitDir, name), path.join(gitDir, `${name}.local`)]) {
       let raw;
-      try { raw = fs.readFileSync(f, 'utf8'); } catch { continue; }
+      try { raw = fs.readFileSync(f, 'utf8'); } catch (e) { unread(f, e); continue; }
       if (raw.includes('\0')) continue;
       const r = rewriteText(raw, rewrites);
       touch(f, r.n, r.text);
@@ -1259,7 +1274,7 @@ function migrateMachine(opts = {}) {
   // 3 · los LaunchAgents que nombran una ruta vieja
   const agents = env.TYCON_LAUNCHAGENTS_DIR || path.join(home, 'Library', 'LaunchAgents');
   let plists = [];
-  try { plists = fs.readdirSync(agents).filter((f) => f.endsWith('.plist')); } catch { /* no hay */ }
+  try { plists = fs.readdirSync(agents).filter((f) => f.endsWith('.plist')); } catch (e) { noteUnlistable(res.notes, agents, e); }
   const launchctl = env.LAUNCHCTL_BIN || null;
   const isRealHome = realHome() && path.resolve(realHome()) === path.resolve(home);
   const { spawnSync } = require('child_process');
@@ -1267,7 +1282,7 @@ function migrateMachine(opts = {}) {
   for (const name of plists) {
     const f = path.join(agents, name);
     let buf;
-    try { buf = fs.readFileSync(f); } catch { continue; }
+    try { buf = fs.readFileSync(f); } catch (e) { unread(f, e); continue; }
     const raw = buf.toString('utf8');
     if (buf.subarray(0, 6).toString('latin1') === 'bplist' || buf.includes(0)) {
       if (rewriteText(buf.toString('latin1'), rewrites).n) res.notes.push(`${name}: plist binario con una ruta vieja — no lo toqué (reescribirlo como texto lo corrompe); convertilo con plutil -convert xml1 y volvé a correr el instalador`);
@@ -1399,7 +1414,12 @@ function restOfPath(after) {
 }
 const expandTilde = (p, home) => (typeof p === 'string' && /^~(?=$|[\\/])/.test(p) ? path.join(home, p.slice(1)) : p);
 
-/** Los archivos de la máquina que mira `--reroot` (y `doctor`), con un nombre que no lleva la carpeta de la persona. */
+/**
+ * Los archivos de la máquina que mira `--reroot` (y `doctor`), con un nombre que no lleva la carpeta de la persona.
+ * Una carpeta que no se puede listar (sin permiso, un disco que falla) no es una carpeta vacía: va en la lista como
+ * `{ file, label, type: 'folder', unreadable: <código> }`, y quien recorre la lista lo dice en sus notas en lugar de
+ * dar por mirado lo que tiene adentro. Sólo una carpeta que no existe cuenta como «no hay».
+ */
 function rerootFiles({ home, env = process.env, tree = null }) {
   const settings = env.TYCON_SETTINGS_PATH || path.join(home, '.claude', 'settings.json');
   const out = [
@@ -1422,14 +1442,17 @@ function rerootFiles({ home, env = process.env, tree = null }) {
       out.push({ file: path.join(git, f), label: `git-hooks/${f}`, type: 'text' });
     }
   }
+  const list = (dir, label, ext) => {
+    try { return fs.readdirSync(dir).filter((f) => f.endsWith(ext)).sort(); } catch (e) {
+      if (!NO_EXISTE.has(e && e.code)) out.push({ file: dir, label, type: 'folder', unreadable: (e && e.code) || 'error' });
+      return [];
+    }
+  };
   const agents = env.TYCON_LAUNCHAGENTS_DIR || path.join(home, 'Library', 'LaunchAgents');
-  let plists = [];
-  try { plists = fs.readdirSync(agents).filter((f) => f.endsWith('.plist')).sort(); } catch { /* no hay */ }
-  for (const n of plists) out.push({ file: path.join(agents, n), label: `LaunchAgents/${n}`, type: 'plist' });
+  for (const n of list(agents, 'LaunchAgents', '.plist')) out.push({ file: path.join(agents, n), label: `LaunchAgents/${n}`, type: 'plist' });
   // los comandos de barra PROPIOS de la persona (los que trae el árbol son copias gestionadas: arriba)
-  let names = [];
-  try { names = fs.readdirSync(path.join(home, '.claude', 'commands')).filter((n) => n.endsWith('.md')).sort(); } catch { /* sin comandos */ }
-  for (const n of names) if (!source(path.join('commands', n))) out.push({ file: path.join(home, '.claude', 'commands', n), label: `commands/${n}`, type: 'text' });
+  const commands = path.join(home, '.claude', 'commands');
+  for (const n of list(commands, 'commands', '.md')) if (!source(path.join('commands', n))) out.push({ file: path.join(commands, n), label: `commands/${n}`, type: 'text' });
   return out;
 }
 const isBinaryPlist = (buf) => buf.subarray(0, 6).toString('latin1') === 'bplist' || buf.includes(0);
@@ -1589,6 +1612,7 @@ function rerootMachine(opts = {}) {
   const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
   const only = Array.isArray(opts.only) ? new Set(opts.only) : null;
   for (const entry of rerootFiles({ home, env, tree: realTo }).filter((x) => !only || only.has(x.label))) {
+    if (entry.unreadable) { res.notes.push(`${entry.label} (${entry.file}): no pude listar la carpeta (${entry.unreadable}) — no miré ni toqué lo que tiene adentro`); continue; }
     let buf;
     try { buf = fs.readFileSync(entry.file); } catch (e) {
       if (!NO_EXISTE.has(e && e.code)) res.notes.push(`${entry.label} (${entry.file}): no pude leerlo (${why(e)}) — no lo toqué`);
@@ -1668,6 +1692,7 @@ function countRegistered(opts = {}) {
   const out = { total: 0, files: [], notes: [] };
   const entries = [...rerootFiles({ home, env, tree: opts.tree || null }), ...(opts.extra || []).map((x) => ({ ...x, type: 'text' }))];
   for (const entry of entries) {
+    if (entry.unreadable) { out.notes.push(`${entry.label}: no se pudo listar la carpeta (${entry.unreadable})`); continue; }
     let buf;
     try { buf = fs.readFileSync(entry.file); } catch (e) {
       if (!NO_EXISTE.has(e && e.code)) out.notes.push(`${entry.label}: no se pudo leer (${(e && e.code) || 'error'})`);
