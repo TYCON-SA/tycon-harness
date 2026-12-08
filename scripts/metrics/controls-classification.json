@@ -334,7 +334,7 @@
   },
   "pre-push-ci-queue": {
     "tipo": "preferencia",
-    "motivo": "Reparte la CI: con 3 pedidos del arnés con la CI en marcha, una rama más no se empuja y espera turno. Sin variable; sin respuesta de GitHub deja salir.",
+    "motivo": "Reparte la CI: con 3 pedidos del arnés con la CI en marcha, una rama más no se empuja y espera turno. Sin variable; sin respuesta de la plataforma deja salir.",
     "review_before": "2027-06-07",
     "estado": "propuesta",
     "ganchos": [],
