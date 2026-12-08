@@ -114,6 +114,27 @@ function startupNotice({ env = process.env, platform = process.platform, run = s
 const BOX_CHECK_FILE = 'claude-box-check.json';
 // Cuántas versiones se recuerdan por forma de entrar: dos pueden convivir un tiempo (el daemon sigue con la anterior).
 const BOX_CHECK_KEEP = 5;
+// En Windows, cuántos arranques de una versión prueban de nuevo una lectura de procesos que no se pudo hacer: cada lectura
+// tarda segundos, y una máquina cargada puede fallar una vez
+const WINDOWS_TRIES = 3;
+
+/**
+ * Si la firma con cuadro va a andar con lo que corre este gancho, que Claude Code lanzó como lanza todos: `{ ok, motivo,
+ * forma }`. Mira dos cosas, porque una versión nueva puede romper cualquiera: que el cuadro salga (`saleElCuadro`, la
+ * lectura del freno) y que el gancho que anota el click reconozca a quién lo lanza (`lanzadoPorLaHerramienta`): este
+ * gancho cuelga de Claude Code por la misma cadena que el del click. Pasó en Windows con una versión de la extensión de
+ * VS Code: salía el cuadro, pero el click no se anotaba. Lo que no se pudo leer es `ok: null`, nunca «anda».
+ */
+function diagnoseBox({ arbol, pid, casa, plataforma = process.platform } = {}) {
+  const lib = path.join(__dirname);
+  const cuadro = require(path.join(lib, 'owner-window.js')).saleElCuadro({ arbol, pid, casa, plataforma });
+  if (!cuadro || cuadro.ok !== true) return cuadro;
+  const cuenta = casa || require(path.join(lib, 'real-home.js')).casaDeLaCuenta();
+  const h = require(path.join(lib, 'owner-approvals.js')).lanzadoPorLaHerramienta({ arbol, pid, casa: cuenta, plataforma });
+  if (h.ok) return cuadro;
+  if (h.noLeida) return { ok: null, motivo: 'no pude leer los procesos para saber si el click en el cuadro se anota', forma: cuadro.forma };
+  return { ok: false, motivo: `el cuadro sale, pero el click no se va a anotar: el gancho que lo anota no reconoce quién lo lanza (${h.motivo}; procesos: ${h.cadena || '?'})`, forma: cuadro.forma };
+}
 
 /**
  * Si el cuadro de las firmas va a salir con esta versión de Claude Code. La actualización automática queda prendida, y
@@ -123,7 +144,7 @@ const BOX_CHECK_KEEP = 5;
  * a salir, o si no lo pudo medir. Lo anota en hook-errors.log. Con las dos formas medidas, la versión no se vuelve a
  * leer; hasta entonces cada arranque lee los procesos (unos 80 ms) para saber cuál es, también en una máquina que nunca
  * abre sesiones de fondo: es el costo de no perder la forma que se rompe. En Windows esa lectura tarda segundos, así que
- * se mide una vez por versión. Un `claude` abierto dentro de otro no puede dar el cuadro y cuenta como de fondo: avisa
+ * se mide una vez por versión, y una lectura que falla se prueba en los arranques siguientes, hasta WINDOWS_TRIES. Un `claude` abierto dentro de otro no puede dar el cuadro y cuenta como de fondo: avisa
  * una vez por versión, con los procesos en el motivo. Sin persona (`claude -p`), sin versión leída o con el aviso
  * apagado, ni mide ni anota.
  */
@@ -141,20 +162,27 @@ function boxNotice({ env = process.env, home = os.homedir(), platform = process.
   const versions = isObject(checked[entrypoint]) ? checked[entrypoint] : {};
   const seen = isObject(versions[version]) ? versions[version] : {};
   const windows = platform === 'win32';
-  // ya medida: en Windows, una vez; en VS Code, la sesión del editor (las de fondo entran por la consola); si no, la
-  // terminal y la de fondo. Una lectura fallida no cuenta como medida: se avisa una vez y se sigue probando
-  if (windows ? Object.keys(seen).length > 0 : entrypoint === VSCODE_ENTRYPOINT ? seen.frente : (seen.frente && seen.fondo)) return [];
+  // ya medida: en Windows, con una lectura que dio sí o no, o tras WINDOWS_TRIES lecturas fallidas; en VS Code, la sesión
+  // del editor (las de fondo entran por la consola); si no, la terminal y la de fondo. Una lectura fallida no cuenta
+  // como medida: se avisa una vez y se sigue probando
+  const w = seen.windows;
+  const windowsDone = Boolean(w) && (w.ok === true || w.ok === false || (Number(w.tries) || 1) >= WINDOWS_TRIES);
+  if (windows ? windowsDone : entrypoint === VSCODE_ENTRYPOINT ? seen.frente : (seen.frente && seen.fondo)) return [];
   let r;
   try {
     // la casa del diagnóstico es la de la cuenta, la misma que usa el freno, aunque HOME apunte a otro lado
-    r = (diagnose || (() => require('./owner-window.js').saleElCuadro({ plataforma: platform })))();
+    r = (diagnose || (() => diagnoseBox({ plataforma: platform })))();
   } catch (e) { r = { ok: null, motivo: `el diagnóstico falló (${e.message})`, forma: null }; }
   if (!r || (r.ok !== true && r.ok !== false)) r = { ok: null, motivo: (r && r.motivo) || 'el diagnóstico no dio respuesta', forma: (r && r.forma) || null };
   const key = windows ? 'windows' : r.forma === 'frente' || r.forma === 'fondo' ? r.forma : r.ok === null ? 'sin-arbol' : 'desconocida';
-  if (seen[key]) return [];
+  // en Windows, una lectura fallida anterior no tapa la de ahora: la que dio sí o no se anota y, si no anda, avisa; otra
+  // fallida sólo suma el intento, sin repetir el aviso
+  const retry = windows && Boolean(w) && w.ok === null;
+  if (seen[key] && !retry) return [];
+  const tries = retry && r.ok === null ? (Number(w.tries) || 1) + 1 : 1;
   const at = new Date(now).toISOString();
   // las versiones más recientes primero; las que pasan del tope se olvidan
-  const kept = Object.entries({ ...versions, [version]: { ...seen, [key]: { ok: r.ok, at } } })
+  const kept = Object.entries({ ...versions, [version]: { ...seen, [key]: { ok: r.ok, at, ...(windows && r.ok === null ? { tries } : {}) } } })
     .map(([v, forms]) => [v, forms, Math.max(0, ...Object.values(isObject(forms) ? forms : {}).map((f) => Date.parse((f && f.at) || '') || 0))])
     .sort((x, y) => y[2] - x[2]).slice(0, BOX_CHECK_KEEP);
   // se anota antes de avisar y de una vez (archivo aparte y renombre): si no se puede escribir, el aviso sale de nuevo
@@ -168,7 +196,7 @@ function boxNotice({ env = process.env, home = os.homedir(), platform = process.
     // sin registro: se mide de nuevo la próxima
     try { fs.rmSync(tmp, { force: true }); } catch (_e) { /* nada que borrar */ }
   }
-  if (r.ok === true) return [];
+  if (r.ok === true || tries > 1) return [];
   const which = key === 'fondo' ? ' (sesión de fondo)' : key === 'frente' ? ' (sesión en la terminal o el editor)' : '';
   const text = r.ok === false
     ? `con Claude Code ${version} la firma con cuadro no va a salir${which}: ${r.motivo}`
@@ -207,4 +235,4 @@ function clickHint(record) {
   return `. Tu Claude Code está en ${version}, y por debajo de ${MIN_VERSION} tu click en el cuadro no firma: actualizalo`;
 }
 
-module.exports = { MIN_VERSION, isOlder, runningVersion, consoleVersion, versionsInUse, startupNotice, boxNotice, doctorItems, clickHint, entrypointOf };
+module.exports = { MIN_VERSION, isOlder, runningVersion, consoleVersion, versionsInUse, startupNotice, boxNotice, diagnoseBox, doctorItems, clickHint, entrypointOf };
