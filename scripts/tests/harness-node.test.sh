@@ -119,6 +119,15 @@ make_dist() {
   fi
   if [ "$rc" = "0" ]; then
     printf '#!/bin/sh\n# node de juguete (harness-node.test.sh)\nif [ "${1:-}" = "--version" ]; then echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$v" "$REAL_NODE" > "$root/bin/node"
+  elif [ "$rc" = "lento" ] || [ "$rc" = "lento-siempre" ]; then
+    # node de juguete sano que tarda en su primer arranque, como un .exe recién bajado que el antivirus revisa; con
+    # lento-siempre tarda en cada arranque. La marca va afuera del árbol, una por versión
+    local marca="$BASE/arranco-$v"; rm -f "$marca"
+    if [ "$rc" = "lento" ]; then
+      printf '#!/bin/sh\nif [ "${1:-}" = "--version" ]; then if [ ! -e "%s" ]; then : > "%s"; sleep 2; fi; echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$marca" "$marca" "$v" "$REAL_NODE" > "$root/bin/node"
+    else
+      printf '#!/bin/sh\nif [ "${1:-}" = "--version" ]; then sleep 6; echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$v" "$REAL_NODE" > "$root/bin/node"
+    fi
   else
     printf '#!/bin/sh\n# node de juguete que NO arranca en esta máquina\necho "biblioteca del sistema vieja" >&2\nexit %s\n' "$rc" > "$root/bin/node"
   fi
@@ -263,6 +272,36 @@ before="$(reqs)"; r="$(hn startup)"
 [ "$(reqs)" = "$before" ] && ok "T12 el arranque no la vuelve a bajar" || bad "T12 el arranque pidió de nuevo: $r"
 r="$(hn manual)"; [ "$(reqs)" != "$before" ] && ok "T12 a mano sí" || bad "T12 a mano no pidió"
 [ ! -d "$NDIR/versions/$V5" ] && ok "T12 nada en versions/$V5" || bad "T12 quedó versions/$V5"
+
+# ─── T12b · un primer arranque que no contesta a tiempo no es «incompatible» ─────────────────────────────────────────
+# @fix-T-389-node  Ensure_PrimerArranqueLento_NoEsIncompatible. En Windows el antivirus revisa el .exe recién bajado
+# antes de dejarlo correr: en la VM venció el plazo de 5 s y la versión quedó descartada para siempre, aunque el mismo
+# binario ya revisado arranca en 0,2 s. Con los plazos achicados (probeMs, firstRunMs) para no esperar de verdad.
+# 🔴 mutación: marcar incompatible un plazo vencido, o no reintentar una marca que dejó un plazo vencido
+hn_plazos() { node -e '
+const H = require(process.argv[1]);
+process.stdout.write(JSON.stringify(H.ensure({ tree: process.argv[2], mode: process.argv[3], log: () => {}, probeMs: 500, firstRunMs: Number(process.argv[4]) })));' "$HN" "$TREE" "$@"; }
+if [ -z "$WIN" ]; then
+  V6="v24.26.0"; V7="v24.27.0"
+  node -e 'const H=require(process.argv[1]);H.writeRecord({},{})' "$HN"
+  make_dist "$V6" lento-siempre; write_list "$V6"
+  r="$(hn_plazos manual 1000)"
+  if [ "$(field "$r" status)" = "failed" ] && printf '%s' "$(field "$r" reason)" | grep -q "no contestó a tiempo" && [ -z "$(field "$(record)" incompatible)" ]; then ok "T12b un plazo vencido es una falla pasajera, no incompatible"; else bad "T12b plazo vencido: $r · $(record)"; fi
+  [ ! -d "$NDIR/versions/$V6" ] && ok "T12b …sin dejar la versión" || bad "T12b quedó versions/$V6"
+  # una marca de incompatible que dejó un plazo vencido (versiones de antes) no frena el arranque, pasadas las 6 horas
+  make_dist "$V7" lento; write_list "$V7"
+  node -e 'const H=require(process.argv[1]);H.writeRecord({},{incompatible:process.argv[2],last_failure:{at:new Date(Date.now()-7*3600e3).toISOString(),reason:"el Node bajado no arranca en esta máquina (no arranca (ETIMEDOUT))"}})' "$HN" "$V7"
+  r="$(hn_plazos startup 4000)"
+  if [ "$(field "$r" status)" = "installed" ] && [ "$(target)" = "$V7" ] && [ -z "$(field "$(record)" incompatible)" ]; then ok "T12b la marca por plazo vencido se reintenta: el primer arranque lento instala y borra la marca"; else bad "T12b marca por plazo: $r · $(record)"; fi
+  # una marca de incompatible de verdad (el binario salió con error) sigue valiendo en el arranque
+  node -e 'const H=require(process.argv[1]);H.writeRecord({},{incompatible:process.argv[2],last_failure:{at:new Date(Date.now()-7*3600e3).toISOString(),reason:"el Node bajado no arranca en esta máquina (no arranca (salió 1: biblioteca del sistema vieja))"}})' "$HN" "$V6"
+  make_dist "$V6" 1; write_list "$V6"
+  r="$(hn_plazos startup 1000)"
+  [ "$(field "$r" status)" = "skipped" ] && ok "T12b una incompatible de verdad sigue sin reintentarse en el arranque" || bad "T12b incompatible de verdad: $r"
+  node -e 'const H=require(process.argv[1]);H.writeRecord({},{})' "$HN"
+else
+  echo "⚠️ T12b NO MEDIDO en Windows: el node de juguete lento es un guion de sh; se mide en la VM"
+fi
 
 # ─── T13 · plataforma sin entrada, Linux sin glibc, lista ilegible ─────────────────────────────────────────────────
 # @story-8.39 @ac-14  Ensure_PlataformaSinEntradaOListaIlegible

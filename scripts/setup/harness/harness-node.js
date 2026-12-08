@@ -48,6 +48,11 @@ const FETCH_BUDGET_S = 180;                     // el tope del freno (`curl --ma
 const MAX_BYTES = 160 * 1024 * 1024;            // el node.exe de win-x64 pesa ~94 MB
 const RETRY_AFTER_MS = 6 * 60 * 60 * 1000;      // en el arranque, tras una falla de red
 const PROBE_MS = 5000;
+// El primer arranque de un Node recién escrito en el disco: en Windows el antivirus lo revisa antes de dejarlo correr
+// (Defender en tiempo real, con consulta a la nube), y eso puede pasar los 5 s de la prueba de siempre aunque el binario
+// sea sano (T-389: en la VM, 13 s después de bajarlo venció; el mismo binario ya revisado arranca en 0,2 s). Un plazo
+// vencido no dice que no arranque: es una falla pasajera, nunca «incompatible»
+const FIRST_RUN_MS = 60000;
 const MANIFEST = '.tycon-node.json';
 const RECORD = 'harness-node.json';
 // la forma sin comillas
@@ -111,15 +116,19 @@ function noEntryReason(pk, list) {
 
 // ── el binario ───────────────────────────────────────────────────────────────────────────────────────────────────────
 const probeCache = new Map();
-/** `<bin> --version` en menos de 5 s: `{ ok, version }` o `{ ok: false, reason }`. */
-function probe(bin, { cache = true } = {}) {
+/**
+ * `<bin> --version` dentro del plazo (5 s; `timeoutMs` lo cambia): `{ ok, version }` o `{ ok: false, reason, timeout }`.
+ * `timeout` dice que venció el plazo: no se sabe si arranca, no que no arranque.
+ */
+function probe(bin, { cache = true, timeoutMs = PROBE_MS } = {}) {
   if (cache && probeCache.has(bin)) return probeCache.get(bin);
   let out;
   if (!fs.existsSync(bin)) out = { ok: false, reason: `no está ${bin}` };
   else {
-    const r = spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: PROBE_MS, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const r = spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: timeoutMs, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const said = String(r.stdout || '').trim();
-    if (r.error) out = { ok: false, reason: `no arranca (${r.error.code || r.error.message})` };
+    if (r.error && r.error.code === 'ETIMEDOUT') out = { ok: false, timeout: true, reason: `no contestó en ${Math.round(timeoutMs / 1000)} s (ETIMEDOUT)` };
+    else if (r.error) out = { ok: false, reason: `no arranca (${r.error.code || r.error.message})` };
     else if (r.status !== 0 || !/^v\d+\.\d+\.\d+$/.test(said)) out = { ok: false, reason: `no arranca (salió ${r.status === null ? 'matado' : r.status}${String(r.stderr || said).trim() ? `: ${String(r.stderr || said).trim().split('\n')[0].slice(0, 200)}` : ''})` };
     else out = { ok: true, version: said };
   }
@@ -261,13 +270,19 @@ function fetchToFile(url, file, { tree, env, budgetS }) {
   return j;
 }
 
+// Una marca de «incompatible» que dejó un plazo vencido (las versiones de antes de T-389 descartaban así un Node sano
+// que el antivirus demoraba) no cuenta: la máquina vuelve a intentar con la espera de siempre
+function porPlazo(rec) {
+  return Boolean(rec && rec.last_failure && /ETIMEDOUT/.test(String(rec.last_failure.reason || '')));
+}
+
 /**
  * Deja `current` en la versión de la lista si se puede. `mode`: `manual` (install, update, apply: intenta siempre),
  * `startup` (el arranque aparte del hook: respeta las ventanas) o `none` (el arranque en el lugar: no baja nada).
  * → `{ status, reason, version, notice }`; status ∈ off · unreadable · unsupported · ok · installed · deferred · skipped · failed.
  * Nunca tira.
  */
-function ensure({ tree = DEFAULT_TREE, env = process.env, platform = process.platform, arch = process.arch, mode = 'manual', log = () => {} } = {}) {
+function ensure({ tree = DEFAULT_TREE, env = process.env, platform = process.platform, arch = process.arch, mode = 'manual', log = () => {}, probeMs = PROBE_MS, firstRunMs = FIRST_RUN_MS } = {}) {
   try {
     if (isOff(env)) return { status: 'off', reason: 'apagado (TYCON_HARNESS_NODE=0)', version: null, notice: null };
     const L = readList(tree);
@@ -279,7 +294,10 @@ function ensure({ tree = DEFAULT_TREE, env = process.env, platform = process.pla
     const p = TH.harnessNode({ env, platform });
     const rec = readRecord();
     cleanup(p, rec, log);
-    const cur = probe(p.bin, { cache: false });
+    let cur = probe(p.bin, { cache: false, timeoutMs: probeMs });
+    // un `current` que no contestó a tiempo (el antivirus revisándolo) se mira otra vez con el plazo del primer arranque
+    // antes de sacarle el enlace
+    if (cur.timeout) cur = probe(p.bin, { cache: false, timeoutMs: firstRunMs });
     if (cur.ok && cur.version === list.version) {
       if (rec.last_failure || rec.incompatible) { delete rec.last_failure; delete rec.incompatible; writeRecord(null, rec); }
       return { status: 'ok', reason: null, version: cur.version, notice: null };
@@ -294,7 +312,7 @@ function ensure({ tree = DEFAULT_TREE, env = process.env, platform = process.pla
       const kb = p.binIn(kept);
       let same = false;
       try { same = sha256File(kb) === entry.binarySha; } catch (_) { same = false; }
-      const kp = same ? probe(kb, { cache: false }) : { ok: false };
+      const kp = same ? probe(kb, { cache: false, timeoutMs: firstRunMs }) : { ok: false };
       if (same && kp.ok && kp.version === list.version) {
         const before = TH.linkTarget(p.current);
         try {
@@ -309,15 +327,16 @@ function ensure({ tree = DEFAULT_TREE, env = process.env, platform = process.pla
     }
     if (mode === 'none') return { status: 'deferred', reason: 'el arranque corre en el lugar: la bajada queda para el siguiente', version: null, notice: null };
     if (mode === 'startup') {
-      if (rec.incompatible === list.version) return { status: 'skipped', reason: `el Node ${list.version} no arranca en esta máquina (se reintenta a mano o cuando cambie la lista)`, version: null, notice: noticeFor(`el Node ${list.version} no arranca en esta máquina`) };
+      if (rec.incompatible === list.version && !porPlazo(rec)) return { status: 'skipped', reason: `el Node ${list.version} no arranca en esta máquina (se reintenta a mano o cuando cambie la lista)`, version: null, notice: noticeFor(`el Node ${list.version} no arranca en esta máquina`) };
       const at = Date.parse((rec.last_failure && rec.last_failure.at) || '');
       if (at && Date.now() - at < RETRY_AFTER_MS) return { status: 'skipped', reason: 'la última falla fue hace menos de 6 horas', version: null, notice: noticeFor(rec.last_failure.reason) };
     }
     rec.last_try = nowIso();
-    const r = install({ tree, env, platform, list, entry, pk, p, log, rec });
+    const r = install({ tree, env, platform, list, entry, pk, p, log, rec, firstRunMs });
     if (!r.ok) {
       rec.last_failure = { at: nowIso(), reason: r.reason };
       if (r.incompatible) rec.incompatible = list.version;
+      else delete rec.incompatible;
       try { writeRecord(null, rec); } catch (e) { log(`node del arnés: no pude anotar la falla (${e.message})`); }
       log(`node del arnés: ${r.reason}`);
       return { status: 'failed', reason: r.reason, version: null, notice: noticeFor(r.reason) };
@@ -356,7 +375,7 @@ function renameWaiting(from, to, { rename = fs.renameSync, sleep = (ms) => Atomi
   }
 }
 
-function install({ tree, env, platform, list, entry, pk, p, log, rec }) {
+function install({ tree, env, platform, list, entry, pk, p, log, rec, firstRunMs = FIRST_RUN_MS }) {
   const inc = path.join(p.dir, `.incoming-${process.pid}`);
   const drop = () => { try { fs.rmSync(inc, { recursive: true, force: true }); } catch (_) { /* queda; lo barre la próxima */ } };
   const fail = (reason, extra = {}) => { drop(); return Object.assign({ ok: false, reason }, extra); };
@@ -387,7 +406,9 @@ function install({ tree, env, platform, list, entry, pk, p, log, rec }) {
   if (process.platform !== 'win32') fs.chmodSync(bin, 0o755);
   const binSha = sha256File(bin);
   if (binSha !== entry.binarySha) return fail(`la huella no coincide (esperaba ${entry.binarySha}, vino ${binSha})`);
-  const pr = probe(bin, { cache: false });
+  const pr = probe(bin, { cache: false, timeoutMs: firstRunMs });
+  // un plazo vencido es pasajero: se reintenta como una falla de red, no se descarta la versión
+  if (pr.timeout) return fail(`el Node bajado no contestó a tiempo en su primer arranque (${pr.reason}; suele ser el antivirus revisándolo): se reintenta`);
   if (!pr.ok) return fail(`el Node bajado no arranca en esta máquina (${pr.reason})`, { incompatible: true });
   if (pr.version !== list.version) return fail(`el Node bajado no arranca en esta máquina (dice ${pr.version}, la lista ${list.version})`, { incompatible: true });
   fs.writeFileSync(path.join(inc, MANIFEST), `${JSON.stringify({ version: list.version, platform: pk.key, file: entry.file, sha256: entry.sha256, binary_sha256: binSha, installed_at: nowIso() }, null, 2)}\n`);
@@ -561,6 +582,6 @@ if (require.main === module) {
 
 module.exports = {
   readList, platformKey, entryFor, probe, formFor, interpreter, ensure, doctorFacts, countHooks, doctorLevel, listedHookPaths,
-  readRecord, writeRecord, noticeFor, WINDOWS_FORM, BARE_POSIX, BARE_WIN, FETCH_BUDGET_S, MAX_BYTES, RETRY_AFTER_MS,
+  readRecord, writeRecord, noticeFor, WINDOWS_FORM, BARE_POSIX, BARE_WIN, FETCH_BUDGET_S, MAX_BYTES, RETRY_AFTER_MS, FIRST_RUN_MS, porPlazo,
   renameWaiting,
 };
