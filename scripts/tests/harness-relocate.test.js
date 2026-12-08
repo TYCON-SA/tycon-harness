@@ -17,7 +17,10 @@
  *       prueba) y, antes de volver a correrlo, un permiso nuevo guardado por otra sesión: la segunda corrida termina y el
  *       permiso sigue; y `rollback` a la copia de antes: los archivos vuelven a nombrar el viejo, el viejo resuelve y
  *       doctor lo vuelve a contar;
- *   T25r la vuelta atrás a una copia de antes del retiro del nombre viejo lo repone hacia el lugar si lo restaurado lo usa.
+ *   T25r la vuelta atrás a una copia de antes del retiro del nombre viejo lo repone hacia el lugar si lo restaurado lo usa;
+ *   T25n esa decisión sola, en proceso: lo que la cuenta no pudo mirar (un archivo que no parsea o no se lee) no es «nadie
+ *       lo usa» y se dice; un uso a la vista alcanza para reponer; un comando propio de una subcarpeta es un uso; y la
+ *       cuenta se hace con la biblioteca cargada antes de mover los árboles, no con la del árbol restaurado.
  */
 // las suites que lanzan harness.js no bajan el Node del arnés de nodejs.org
 process.env.TYCON_HARNESS_NODE = '0';
@@ -302,4 +305,88 @@ test('T25r Rollback_ToCopyBeforeRetirement_RestoresLegacyLinkOnlyIfUsed', () => 
   assert.ok(fs.readFileSync(w.m.files.claudeMd, 'utf8').includes(OLD_IMPORT), `(4) CLAUDE.md no volvió (la prueba no reproduce el caso): ${rbw.all}`);
   assert.match(rbw.all, /no lo repuse \(es un enlace colgado/, `(4) la vuelta atrás calló el viejo colgado: ${rbw.all}`);
   assert.strictEqual(fs.readlinkSync(legacyOf(w.h)), path.join(w.h, 'no-existe'), '(4) tocó el enlace colgado');
+});
+
+// ── T25n ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// La decisión de reponer el nombre viejo, sola y en proceso (sin copias ni vuelta atrás): con el nombre retirado por el
+// arnés, lo que la cuenta no pudo mirar no cuenta como «nadie lo usa», y un comando propio de una subcarpeta es un uso.
+test('T25n RestoreLegacy_UnreadCountIsNotUnused_SaysSo_SubfolderCommandIsAUse', () => {
+  const H = require(path.join(ROOT, 'scripts', 'setup', 'harness.js'));
+  assert.strictEqual(typeof H.restoreLegacyIfUsed, 'function', 'harness.js no exporta restoreLegacyIfUsed');
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const exists = (p) => { try { fs.lstatSync(p); return true; } catch (_) { return false; } };
+  const USES = ['settings', 'codexHooks', 'codexToml', 'gitLocal', 'ownCommand'];
+  /** Una máquina con el nombre viejo retirado por el arnés (su nota) y sólo los usos de `keep` de los que trae la de juguete. */
+  const retired = (name, keep = [], { oldLibrary = false } = {}) => {
+    const h = home(name); const C = clone(`arbol-${name}`, { full: true });
+    // un árbol de antes: su biblioteca no mira las subcarpetas de los comandos ni anota lo que no pudo mirar
+    if (oldLibrary) fs.writeFileSync(path.join(C, 'scripts', 'lib', 'legacy-names.js'), "'use strict';\nmodule.exports = { rerootMachine() { return null; }, countRegistered() { return { total: 0, files: [] }; } };\n");
+    const m = machine(LAB, h, C, { plists: false });
+    for (const f of USES.filter((u) => !keep.includes(u))) fs.unlinkSync(m.files[f]);
+    fs.writeFileSync(m.files.claudeMd, '# sin la línea del índice\n');
+    fs.unlinkSync(legacyOf(h));
+    const note = path.join(TH.stateDir(h), 'legacy-place-retired.json');
+    fs.mkdirSync(path.dirname(note), { recursive: true });
+    fs.writeFileSync(note, `${JSON.stringify({ path: legacyOf(h), at: '2026-12-01T00:00:00.000Z', permissions: 0 })}\n`);
+    const state = { managed: [], version: { number: '0.0.1-lab' } };
+    const run = (more) => H.restoreLegacyIfUsed({ home: h, env: machineEnv(h), platform: process.platform, tree: C, opts: {} }, C, state, more);
+    return { h, C, m, note, state, run };
+  };
+  // (0) nada lo usa y todo se pudo mirar: calla y no repone (lo de siempre)
+  const quiet = retired('repone-nada');
+  assert.strictEqual(quiet.run(), null, 'sin usos ni notas dijo algo');
+  assert.ok(!exists(legacyOf(quiet.h)), '(0) repuso el nombre viejo sin que nada lo use');
+  // (1) settings.json no parsea y nada más lo nombra: lo que tiene adentro no se miró. No repone a ciegas, pero lo dice
+  const broken = retired('repone-no-parsea');
+  fs.writeFileSync(path.join(broken.h, '.claude', 'settings.json'), '{ "hooks": ');
+  const said = broken.run();
+  assert.match(String(said), /no lo repuse \(no pude mirar todo lo registrado: settings\.json: no parsea\)/, `(1) calló que no pudo mirar settings.json: ${said}`);
+  assert.match(String(said), /harness\.js doctor/, `(1) no dice cómo seguir: ${said}`);
+  assert.ok(!exists(legacyOf(broken.h)), '(1) repuso el nombre viejo sin saber si algo lo usa');
+  assert.ok(fs.existsSync(broken.note), '(1) borró la nota del retiro sin reponer el nombre');
+  // (2) sólo permisos (que no son un uso) y un archivo sin mirar: tampoco calla
+  const perms = retired('repone-permisos');
+  fs.writeFileSync(path.join(perms.h, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: [`Bash(node ~/.claude/${PLACE.LEGACY_PLACE_NAME}/scripts/x.js:*)`] } }));
+  fs.writeFileSync(path.join(perms.h, '.codex', 'hooks.json'), '{ roto');
+  assert.match(String(perms.run()), /no lo repuse \(no pude mirar todo lo registrado: codex\/hooks\.json: no parsea\)/, '(2) con sólo permisos y un archivo sin mirar, calló');
+  assert.ok(!exists(legacyOf(perms.h)), '(2) repuso el nombre viejo por un permiso');
+  // (3) un uso a la vista alcanza para reponer, aunque otro archivo no se haya podido mirar
+  const used = retired('repone-uso-y-nota', ['ownCommand']);
+  fs.writeFileSync(path.join(used.h, '.claude', 'settings.json'), '{ roto');
+  assert.match(String(used.run()), /^repuse el nombre viejo .*commands\/mine\.md/, '(3) con un uso a la vista no repuso');
+  assert.ok(fs.lstatSync(legacyOf(used.h)).isSymbolicLink() && fs.realpathSync(legacyOf(used.h)) === fs.realpathSync(used.C), '(3) el nombre viejo repuesto no lleva al árbol');
+  assert.ok(used.state.managed.some((p) => p.kind === 'link' && p.id === PLACE.LEGACY_PLACE_NAME), '(3) el enlace repuesto no quedó anotado');
+  // (4) el único uso es un comando propio adentro de una subcarpeta de los comandos: es un uso, y repone
+  const sub = retired('repone-subcarpeta');
+  const nested = path.join(sub.h, '.claude', 'commands', 'team', 'mine.md');
+  fs.mkdirSync(path.dirname(nested), { recursive: true });
+  fs.writeFileSync(nested, `Corré \`node ~/.claude/${PLACE.LEGACY_PLACE_NAME}/scripts/lab/x.js\`.\n`);
+  const back = sub.run();
+  assert.match(String(back), /^repuse el nombre viejo .*commands\/team\/mine\.md/, `(4) no vio el comando de la subcarpeta: ${back}`);
+  assert.ok(exists(legacyOf(sub.h)), '(4) el comando de la subcarpeta quedó nombrando un nombre que no resuelve');
+  assert.ok(!fs.existsSync(sub.note), '(4) repuso el nombre y dejó la nota del retiro');
+  // (5) el árbol restaurado es uno de antes: con su biblioteca el comando de la subcarpeta no se ve; con la que la
+  // vuelta atrás cargó antes de mover los árboles, sí. Y la vuelta atrás la carga antes y se la pasa
+  const old = retired('repone-arbol-de-antes', [], { oldLibrary: true });
+  const oldNested = path.join(old.h, '.claude', 'commands', 'team', 'mine.md');
+  fs.mkdirSync(path.dirname(oldNested), { recursive: true });
+  fs.writeFileSync(oldNested, `Corré \`node ~/.claude/${PLACE.LEGACY_PLACE_NAME}/scripts/lab/x.js\`.\n`);
+  assert.strictEqual(old.run(), null, '(5) la prueba no reproduce el caso: la biblioteca de antes vio el comando de la subcarpeta');
+  assert.match(String(old.run({ lib: LN })), /^repuse el nombre viejo .*commands\/team\/mine\.md/, '(5) con la biblioteca cargada antes no repuso');
+  const harnessSource = fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'harness.js'), 'utf8');
+  const rollbackSource = harnessSource.slice(harnessSource.indexOf('function cmdRollback('), harnessSource.indexOf('function restoreLegacyIfUsed('));
+  const loaded = rollbackSource.indexOf('legacyCountBefore = mod(');
+  const moved = rollbackSource.indexOf('RB.restore(');
+  assert.ok(loaded > 0 && moved > loaded, '(5) la vuelta atrás no carga la biblioteca de la cuenta antes de mover los árboles');
+  assert.ok(rollbackSource.includes('restoreLegacyIfUsed(ctx, state.tree, state, { lib: legacyCountBefore })'), '(5) la vuelta atrás no le pasa a la reposición la biblioteca que cargó antes');
+  // (6) CLAUDE.md no se puede leer: su línea de arranque no se contó, y tampoco se calla
+  if (LABLIB.IS_WIN || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+    process.stdout.write('# ⏭ T25n: NO MEDIDO — un CLAUDE.md que no se puede leer (Windows o root: no hay permiso que negar así)\n');
+    return;
+  }
+  const locked = retired('repone-claude-md-cerrado');
+  fs.chmodSync(locked.m.files.claudeMd, 0o000);
+  let lockedSaid;
+  try { lockedSaid = locked.run(); } finally { fs.chmodSync(locked.m.files.claudeMd, 0o644); }
+  assert.match(String(lockedSaid), /no lo repuse \(no pude mirar todo lo registrado: CLAUDE\.md: no se pudo leer \(E[A-Z]+\)\)/, `(6) calló que no pudo leer CLAUDE.md: ${lockedSaid}`);
 });

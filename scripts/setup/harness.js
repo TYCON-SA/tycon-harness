@@ -3826,9 +3826,9 @@ function kindOf(p) {
 /**
  * Los hechos del lugar, sólo leyendo: en qué nombre vive el arnés, cómo está el nombre viejo y cuánto queda registrado
  * por él (con la misma expresión que `--reroot`: `countRegistered` de legacy-names.js del árbol). `count: false` no
- * cuenta (version).
+ * cuenta (version). `lib`: la biblioteca con la que se cuenta, para quien la cargó antes de que el árbol cambiara.
  */
-function placeFacts(ctx, tree, { count = true } = {}) {
+function placeFacts(ctx, tree, { count = true, lib = null } = {}) {
   const where = PLACE.resolvePlace({ home: ctx.home });
   const place = {
     name: where.via === 'place' ? PLACE.PLACE_NAME : (where.via === 'legacy' ? PLACE.LEGACY_PLACE_NAME : null),
@@ -3849,14 +3849,18 @@ function placeFacts(ctx, tree, { count = true } = {}) {
   }
   let registered = null;
   if (count) {
-    const RL = mod('relocate').rerootLib(tree || ctx.tree);
+    const RL = lib ? { lib } : mod('relocate').rerootLib(tree || ctx.tree);
     if (RL.problem) registered = { problem: RL.problem };
     else {
       try {
         registered = RL.lib.countRegistered({ from: lp, home: ctx.home, env: ctx.env, platform: ctx.platform, tree: where.dir || tree });
         // de CLAUDE.md cuenta SÓLO la línea de arranque, que es lo que relocate muda
         let md = '';
-        try { md = fs.readFileSync(claudeMdPath(ctx), 'utf8'); } catch (_) { md = ''; }
+        try { md = fs.readFileSync(claudeMdPath(ctx), 'utf8'); } catch (e) {
+          // sólo uno que no existe es «sin línea»: uno que no se pudo leer queda sin contar, y se anota
+          md = '';
+          if (!['ENOENT', 'ENOTDIR'].includes(e && e.code)) (registered.notes = registered.notes || []).push(`CLAUDE.md: no se pudo leer (${(e && e.code) || 'error'})`);
+        }
         const lines = md.split('\n').filter((l) => IMPORT.LEGACY_PLACE_FORMS.includes(l.trim())).length;
         if (lines) { registered.files.push({ file: 'CLAUDE.md', count: lines, permissions: 0 }); registered.total += lines; }
       } catch (e) { registered = { problem: e && e.message ? e.message : String(e) }; }
@@ -5029,6 +5033,10 @@ function cmdRollback(ctx) {
   let oldPlacesBefore = null;
   try { oldPlacesBefore = oldPlacesLib(need.state && need.state.tree, 'restoreOldPlaces'); } catch (_) { oldPlacesBefore = null; }
   const oldPlacesNow = (tree) => oldPlacesBefore || oldPlacesLib(tree, 'restoreOldPlaces');
+  // …y lo mismo la biblioteca que cuenta lo registrado por el nombre viejo: la de un árbol de antes no mira las
+  // subcarpetas de los comandos ni anota lo que no pudo mirar, y la reposición del nombre viejo contaría de menos
+  let legacyCountBefore = null;
+  try { legacyCountBefore = mod('relocate').rerootLib(need.state && need.state.tree).lib || null; } catch (_) { legacyCountBefore = null; }
   if (ctx.opts.release) {
     if (ctx.opts.to) return { code: 2, lines: ['harness.js rollback: --release y --to no van juntos'] };
     return L.withLock(ctx.home, () => {
@@ -5096,7 +5104,7 @@ function cmdRollback(ctx) {
     reconcileToolsAfterRestore(ctx, state, lines => lines.forEach((l) => log(`rollback: ${l}`)));
     // una copia de antes del retiro del nombre viejo devuelve lo que lo nombra: sin el enlace, eso quedaría roto
     let legacyBack = null;
-    try { legacyBack = restoreLegacyIfUsed(ctx, state.tree, state); } catch (e) { legacyBack = `no pude reponer el nombre viejo del lugar (${e.message}): harness.js relocate muda lo restaurado al lugar`; }
+    try { legacyBack = restoreLegacyIfUsed(ctx, state.tree, state, { lib: legacyCountBefore }); } catch (e) { legacyBack = `no pude reponer el nombre viejo del lugar (${e.message}): harness.js relocate muda lo restaurado al lugar`; }
     if (legacyBack) log(legacyBack);
     // …y lo mismo con los otros dos lugares viejos (la línea de arranque de antes nombra la carpeta del estado de siempre)
     let oldBack = [];
@@ -5153,10 +5161,14 @@ function cmdRollback(ctx) {
  * archivo, un enlace que ya está, sólo permisos) no se toca. La regla del lugar no lo vuelve a retirar mientras eso lo
  * use; `relocate` lo muda y entonces sí. El enlace repuesto queda anotado en `state.managed`, como lo anota el aplicador:
  * un `uninstall` enseguida lo saca. Cuando no lo repone y lo restaurado puede necesitarlo (no se pudo contar lo
- * registrado, o el nombre viejo es un enlace colgado que lo restaurado usa), lo dice. Devuelve la línea para la persona,
- * o null.
+ * registrado, la cuenta dejó algo sin mirar y no encontró un uso —un archivo que no parsea o no se lee, una carpeta que no
+ * se lista—, o el nombre viejo es un enlace colgado que lo restaurado usa), lo dice. `lib`: la biblioteca de la cuenta
+ * que la vuelta atrás cargó antes de mover los árboles: la del árbol de antes de la vuelta (sin ella, la del árbol
+ * restaurado). Las dos pueden ser de antes de esta regla: corriendo desde la copia fija, al deshacer una vuelta atrás el
+ * árbol de antes es el viejo, y entonces la cuenta no mira las subcarpetas de los comandos ni anota lo que no miró.
+ * Devuelve la línea para la persona, o null.
  */
-function restoreLegacyIfUsed(ctx, tree, state = null) {
+function restoreLegacyIfUsed(ctx, tree, state = null, { lib = null } = {}) {
   const lp = PLACE.legacyPlacePath(ctx.home);
   const k = kindOf(lp);
   const colgado = k === 'link' && !real(lp);
@@ -5166,12 +5178,14 @@ function restoreLegacyIfUsed(ctx, tree, state = null) {
   const place = linkPath(ctx.home);
   const target = real(place);
   if (!target || !isHarnessClone(target)) return null;
-  const R = placeFacts(ctx, tree).registered;
+  const R = placeFacts(ctx, tree, { lib }).registered;
   const sinTocar = (motivo, siguiente = 'harness.js relocate lo muda al lugar') => `lo restaurado puede nombrar el nombre viejo ${tildePath(ctx, lp)} y no lo repuse (${motivo}): ${siguiente}`;
   // sin poder contar, relocate tampoco puede: lo que sigue es mirar el árbol
   if (!R || R.problem) return sinTocar(`no pude contar lo registrado${R && R.problem ? `: ${R.problem}` : ''}`, 'harness.js doctor dice qué le falta al árbol');
-  if (!R.total || R.files.every((x) => x.count === x.permissions)) return null;
-  const list = R.files.filter((x) => x.count > x.permissions).map((x) => x.file).join(', ');
+  const used = R.files.filter((x) => x.count > x.permissions);
+  // lo que la cuenta no pudo mirar (sus notas) no es «nadie lo usa»: sin un uso a la vista no se repone a ciegas, y se dice
+  if (!used.length) return (R.notes || []).length ? sinTocar(`no pude mirar todo lo registrado: ${R.notes.join('; ')}`, 'con eso arreglado, harness.js doctor cuenta lo que lo nombra y harness.js relocate lo muda al lugar') : null;
+  const list = used.map((x) => x.file).join(', ');
   if (colgado) return sinTocar(`es un enlace colgado y lo usa ${list}`);
   fs.symlinkSync(place, lp, isWin(ctx) ? 'junction' : 'dir');
   try { fs.unlinkSync(note); } catch (_) { /* no estaba */ }
@@ -5649,4 +5663,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, registryCheckNotice, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces };
+module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, registryCheckNotice, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces, restoreLegacyIfUsed };

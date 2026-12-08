@@ -16,7 +16,8 @@
 // `~/.claude/commands/*.md` DEL ARNÉS (los que trae `<árbol>/commands/`) y los dos LaunchAgents. Una lista que se arma
 // en cada corrida no se puede comparar con nada; ésta la verifica una prueba (T20). Lo regenerable
 // (sellos, logs, candados, los perfiles de Codex por agente) no entra. Va un poco MÁS allá de esos archivos en dos
-// puntos, a propósito (ver `files`): el `AGENTS.md` que escribe el espejo y los comandos propios del dev.
+// puntos, a propósito (ver `files`): el `AGENTS.md` que escribe el espejo y los comandos propios del dev (también los
+// de las subcarpetas de la carpeta de comandos).
 //
 // Retención: si el conjunto tiene el mismo `hash` que la copia más reciente, no se crea otra (el aplicador corre en cada
 // arranque y casi nunca cambia nada). Quedan las 5 más nuevas MÁS la `reason: install` más vieja, que no rota nunca: es
@@ -78,6 +79,43 @@ function mdNames(dir) {
   }
 }
 
+// La carpeta de git y la de dependencias de una subcarpeta enlazada a un repo no traen comandos: no se entra
+const NOT_COMMANDS = new Set(['.git', 'node_modules']);
+/**
+ * Los `*.md` de las SUBCARPETAS de `dir` (los de su raíz los da `mdNames`), como rutas relativas: primero los de una
+ * carpeta, después los de sus subcarpetas, en orden. Un enlace a una carpeta se sigue y cada carpeta real se recorre una
+ * vez (un enlace que vuelve no da vueltas). Es el mismo recorrido con que la mudanza del lugar busca los comandos
+ * propios: lo que ella puede reescribir tiene que estar en la copia. Una carpeta que no se puede leer no aporta ninguno,
+ * y un archivo que no se puede leer no entra: son archivos de la persona, y uno ilegible no deja a la máquina sin copia.
+ */
+function nestedMdPaths(dir) {
+  const out = [];
+  const seen = new Set();
+  const walk = (folder, rel) => {
+    let key = folder;
+    try { key = fs.realpathSync(folder); } catch (_) { /* no existe o no se llega: abajo no lista nada */ }
+    if (seen.has(key)) return;
+    seen.add(key);
+    let items;
+    try { items = fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0))); } catch (_) { return; }
+    const folders = [];
+    for (const it of items) {
+      let isFolder = it.isDirectory();
+      const file = path.join(folder, it.name);
+      if (!isFolder && it.isSymbolicLink()) { try { isFolder = fs.statSync(file).isDirectory(); } catch (_) { isFolder = false; } }
+      if (isFolder) { if (!NOT_COMMANDS.has(it.name)) folders.push(it.name); continue; }
+      if (!rel.length || !it.name.endsWith('.md')) continue;
+      // sólo lo que se puede leer: uno sin permiso (o un enlace que no lleva a nada) haría tirar a la copia entera, y la
+      // mudanza tampoco lo puede reescribir
+      try { fs.accessSync(file, fs.constants.R_OK); } catch (_) { continue; }
+      out.push(path.join(...rel, it.name));
+    }
+    for (const n of folders) walk(path.join(folder, n), [...rel, n]);
+  };
+  walk(dir, []);
+  return out;
+}
+
 /**
  * La lista fija de archivos que se copian, en rutas absolutas, sin duplicados y en un orden estable.
  * Respeta `TYCON_SETTINGS_PATH`, `CLAUDE_MD_PATH`, `CODEX_HOME`, `CODEX_AGENTS_MD_PATH` y `TYCON_GIT_HOOKS_DIR`
@@ -88,7 +126,9 @@ function mdNames(dir) {
  *     `~/.codex/AGENTS.md` — no mira `CODEX_HOME`. Se copia ése; el de `$CODEX_HOME/AGENTS.md`, si es otro, también.
  *   · Los comandos son la unión de `<tree>/commands/*.md` (los del arnés; `tree` por defecto es el enlace
  *     el lugar del arnés, `place.js`) y de los `~/.claude/commands/*.md` que ya existen: la lista se arma con el árbol
- *     de ANTES del pull, y un comando nuevo de la actualización puede llamarse igual que uno propio del dev.
+ *     de ANTES del pull, y un comando nuevo de la actualización puede llamarse igual que uno propio del dev. Y los
+ *     de las subcarpetas de la carpeta de comandos, que son todos del dev: la mudanza del lugar los reescribe, y sin su
+ *     copia una vuelta atrás no los devuelve.
  */
 function files({ home = os.homedir(), env = process.env, tree } = {}) {
   const claude = require('./tycon-home.js').claudeDir(home);
@@ -118,6 +158,7 @@ function files({ home = os.homedir(), env = process.env, tree } = {}) {
     path.join(gitHooks, 'pre-push.local'),
     path.join(gitHooks, 'prepare-commit-msg.local'),
     ...commands.map((n) => path.join(commandsDir, n)),
+    ...nestedMdPaths(commandsDir).map((rel) => path.join(commandsDir, rel)),
     ...LAUNCH_AGENTS.map((n) => path.join(home, 'Library', 'LaunchAgents', n)),
   ];
   return [...new Set(list)];
