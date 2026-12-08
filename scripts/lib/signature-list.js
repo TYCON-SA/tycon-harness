@@ -384,7 +384,7 @@ function abiertos(casa, { arnes, env, ahora = Date.now(), s } = {}) {
  * `delegable`: lo que el freno desvió a la coordinadora (`{ comando, coordinadora, cwd, tool_use_id, plazo_min }`); la
  * clave sale de su comando, el que corre ella, así su firma cierra este renglón. `comando` sigue siendo el que se tipeó.
  */
-function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, cwd, ahora = Date.now(), s, delegable, consola, windows }) {
+function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, cwd, ahora = Date.now(), s, delegable, consola, windows, yaAprobada = null }) {
   const deLaClave = delegable ? ow().canonica(delegable.comando) : palabras;
   if (!deLaClave) throw new Error('el comando desviado no se puede leer');
   // el desviado lo corre la coordinadora desde su carpeta: la clave se arma desde ahí, como la arma el freno al firmar
@@ -401,8 +401,13 @@ function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, 
     // el mismo pedido escrito de otra forma (la carpeta con otras barras, un enlace): la fila toma el comando de ahora, el
     // que la sesión va a repetir, así el cuadro de owner-next es el suyo y el click le sirve. El desviado a la
     // coordinadora conserva el suyo: lo corre ella
+    // Si la fila vieja ya tiene el click de la persona sin repetir, se queda con su comando: pisarla le pediría un segundo
+    // click y el primero vencería sin usarse. Sin poder saberlo, también se queda (de más, nunca de menos)
     if (abierto && !delegable && !abierto.delegable && (abierto.comando !== comando || (abierto.cwd || null) !== (cwd || null))) {
-      escribir(casa, leer(casa).map((f) => (f && f.id === abierto.id ? { ...f, comando, cwd: cwd || null } : f)));
+      // `yaAprobada` (fila → boolean) se inyecta en las pruebas
+      let conClick = true;
+      try { conClick = yaAprobada ? yaAprobada(abierto) : aprobadasSinRepetir({ casa, filas: [abierto], ahora }).ids.has(abierto.id); } catch (_) { conClick = true; }
+      if (!conClick) escribir(casa, leer(casa).map((f) => (f && f.id === abierto.id ? { ...f, comando, cwd: cwd || null } : f)));
     }
     if (abierto) return { ok: true, id: abierto.id, nuevo: false };
     const id = `firma-${crypto.randomBytes(4).toString('hex')}`;
