@@ -3836,6 +3836,37 @@ test('Mac_ConClick_LosComandosDeUnAgenteDeFondoNoVencenElPedido', (t) => {
   assert.ok(fs.existsSync(used));
 });
 
+// La excepción del agente dura lo que tarda el guion en usar el pedido. Si el comando aprobado no llegó a correr, el pedido
+// del click no queda en pie para que un agente firme con él más tarde: pasado un minuto, su comando lo vence como cualquier
+// otro, y el click vuelve para quien pase de nuevo por el freno
+test('Mac_ConClick_PasadoUnMinutoElComandoDeUnAgenteVenceElPedido', (t) => {
+  // 🔴 rojo si: minutos después del click, un guion lanzado por un agente todavía encuentra el pedido y firma sin que el
+  // freno haya vuelto a decidir
+  const casa = casaNueva(t);
+  const cmd = W_ADHOC;
+  const I = 'Mon Dec  7 22:00:00 2026';
+  const approval = 'd'.repeat(64);
+  const used = path.join(require('../lib/owner-approvals.js').carpeta(casa), 'usadas', approval);
+  fs.mkdirSync(path.dirname(used), { recursive: true });
+  fs.writeFileSync(used, '{}\n');
+  fs.mkdirSync(ow.carpeta(casa), { recursive: true });
+  const aca = fs.realpathSync(casa);
+  fs.writeFileSync(path.join(ow.carpeta(casa), 'adhoc-lane--ses-a--ses-a.json'), JSON.stringify({ firma: 'adhoc-lane', sesion: 'ses-a', destino: 'ses-a',
+    tool_use_id: 'toolu_01LabSignatureCommand001', sha256: require('crypto').createHash('sha256').update(cmd).digest('hex'), comando: cmd,
+    herramienta: { pid: 100, inicio: I }, ts: new Date(AHORA).toISOString(), via: 'click', aprobacion: approval, cwd: aca }));
+  const late = AHORA + 61000;
+  assert.strictEqual(ow.vencerPorComando(hookEvent({ fromSubagent: true }), { casa, ahora: late }), 1);
+  const arbol = [{ pid: 1, ppid: 0, inicio: I, comando: '/sbin/launchd' },
+    { pid: 100, ppid: 1, inicio: I, comando: '/Applications/x/claude --output-format stream-json' },
+    { pid: 200, ppid: 100, inicio: I, comando: '/Applications/x/claude --output-format stream-json --agent' },
+    { pid: 300, ppid: 200, inicio: I, comando: envolver(casa, cmd) },
+    { pid: 400, ppid: 300, inicio: I, comando: `node ${W_ADHOC_ARGV.join(' ')}` }];
+  const v = ow.verificar({ plataforma: 'darwin', firma: 'adhoc-lane', argv: W_ADHOC_ARGV, pid: 400, arbol, casa, sesion: 'ses-a', cwd: aca, ahora: late + 1000 });
+  assert.strictEqual(v.ok, false, 'el guion ya no encuentra el pedido');
+  assert.match(v.motivo, /no hay un pedido vigente/);
+  assert.ok(!fs.existsSync(used), 'el click vuelve');
+});
+
 // Después de un «no», el pedido de la ventana queda sin la aprobación de la persona. Ese pedido lo vence cualquier comando,
 // también el de un agente de fondo: un agente no consigue la firma repitiendo el comando
 test('OwnerWindow_DespuesDeUnNo_ElComandoDeUnAgenteDeFondoTambienVenceElPedido', (t) => {
@@ -4390,6 +4421,47 @@ test('OwnerWindow_ElClickQueNoFirmo_VuelveUnaVezParaElMismoPedido', (t) => {
   assert.ok(fs.existsSync(used), 'una sola vez por click');
   const third = pedirConLista(casa, MANUAL_T, { arbol: CON_COORD, aprobaciones: approvals, ahora: AHORA + 4000 });
   assert.strictEqual(third.decision, 'deny', 'hace falta un click nuevo');
+});
+
+// Lo mismo con un «aprobado» escrito: el freno gasta esa aprobación al dejar el pedido, y si el pedido vence sin usarse
+// vuelve a valer una vez, sólo para la pregunta que el agente mostró antes del «aprobado». Con el registro de verdad
+test('OwnerWindow_ElAprobadoEscritoQueNoFirmo_VuelveUnaVezParaElMismoPedido', (t) => {
+  // 🔴 rojo si: el «aprobado» queda gastado sin haber firmado, el devuelto sirve para otro pedido, o vuelve más de una vez
+  const casa = casaDeLista(t, { coord: null });
+  const neg = pedirConLista(casa, MANUAL_T);
+  assert.strictEqual(neg.decision, 'deny');
+  const dir = path.join(casa, '.claude', 'projects', '-r');
+  fs.mkdirSync(dir, { recursive: true });
+  const when = new Date(AHORA - 60000).toISOString();
+  fs.writeFileSync(path.join(dir, 'ses-a.jsonl'), `${[
+    { type: 'assistant', timestamp: when, message: { role: 'assistant', content: [{ type: 'text', text: neg.cuadro.pregunta }] } },
+    { type: 'user', timestamp: when, message: { role: 'user', content: 'aprobado' }, origin: { kind: 'human' }, promptSource: 'typed', entrypoint: 'cli' }].map((x) => JSON.stringify(x)).join('\n')}\n`);
+  oaReal.anotar(casa, { tipo: 'mensaje', sesion: 'ses-a', ts: when, texto: 'aprobado', herramienta: { pid: 100, inicio: INICIO } });
+  const validate = (a, ctx) => oaReal.mensajeEnLaTranscripcion(oaReal.transcripcionDe(casa, a.sesion), a, { sello: ctx.cuadro.sello, destino: ctx.destino, pregunta: ctx.cuadro.pregunta });
+  const approvals = { ...oaReal, buscar: (o) => oaReal.buscar({ ...o, validar: validate }) };
+  const first = pedirConLista(casa, MANUAL_T, { aprobaciones: approvals });
+  assert.strictEqual(first.decision, 'allow', first.texto);
+  assert.strictEqual(first.via, 'mensaje');
+  const approval = registroVigente(casa).aprobacion;
+  assert.match(approval, /^[0-9a-f]{64}$/);
+  const used = path.join(oaReal.carpeta(casa), 'usadas', approval);
+  assert.ok(fs.existsSync(used));
+  // el guion no usa el pedido, y el comando siguiente de la conversación lo vence: la aprobación vuelve
+  assert.strictEqual(ow.vencerPorComando(hookEvent({ fromSubagent: false }), { casa, ahora: AHORA + 1000 }), 1);
+  assert.ok(!fs.existsSync(used), 'el «aprobado» vuelve a valer');
+  // es de aquel pedido: otra firma de la misma sesión no pasa con él
+  const other = pedirConLista(casa, `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1`, { evento: { cwd: path.dirname(HISTORIA.story) }, aprobaciones: approvals, ahora: AHORA + 1500 });
+  assert.strictEqual(other.decision, 'deny', other.texto);
+  assert.match(other.texto, /la aprobación no vale/);
+  assert.ok(!fs.existsSync(used), 'y el pedido de otra firma no lo gasta');
+  // el mismo comando, repetido, pasa sin otro «aprobado»
+  const again = pedirConLista(casa, MANUAL_T, { aprobaciones: approvals, ahora: AHORA + 2000 });
+  assert.strictEqual(again.decision, 'allow', again.texto);
+  assert.strictEqual(again.via, 'mensaje');
+  // tampoco se usa esta vez: vence y ya no vuelve
+  assert.ok(ow.vencerPorComando(hookEvent({ fromSubagent: false }), { casa, ahora: AHORA + 3000 }) >= 1);
+  assert.ok(fs.existsSync(used), 'una sola vez');
+  assert.strictEqual(pedirConLista(casa, MANUAL_T, { aprobaciones: approvals, ahora: AHORA + 4000 }).decision, 'deny', 'hace falta otro «aprobado»');
 });
 
 test('OwnerNext_OtraSesionNo_SinCuadroSalvoDelegada (T20) — @story-8.319 @ac-4 @ac-15', (t) => {
