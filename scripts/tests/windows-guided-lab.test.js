@@ -27,7 +27,7 @@
 
 // Esta suite lanza harness.js install: no baja el Node del arnés de nodejs.org (lo heredan)
 process.env.TYCON_HARNESS_NODE = '0';
-const test = require('node:test');
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
