@@ -870,8 +870,9 @@ verde y lo dice: «no pude saber cuántas pruebas corrió». Una suite de otra c
 **Un guardado ajeno, con el carril esperando sus revisores, pide el click.** Mientras un camino corto de riesgo alto espera
 sus revisores y el pase, la sesión no guarda nada, tampoco en otro repo u otro worktree. Si lo que guarda no es del carril
 y se puede ver entero, el freno anota el pedido y le da a la sesión `marker.js adhoc allow-foreign-save`. Ese comando
-muestra el comando, el repo, la rama, lo que guarda (los archivos del commit, o los commits del push), los hooks que
-corren y la configuración de la máquina que corre programas, y pide la firma `adhoc-lane:guardado-ajeno`. La aprueba
+pide la firma `adhoc-lane:guardado-ajeno`. El cuadro dice a qué servidor, repo y rama empuja, cuántos hooks y ajustes de
+la máquina corren al guardar, y el commit. Lo entero (el comando, los archivos del commit o los commits del push, cada
+hook y cada ajuste) va al detalle y a un archivo de la máquina. La aprueba
 sólo el click del dueño, en la pestaña de la sesión o en la tuya, o su terminal: no vale la delegación, «hecho y avisado»
 ni un «aprobado» escrito. Pasa una vez ese mismo comando, en esa carpeta y con el repo como estaba, por 30 minutos desde
 el click; cualquier cambio vuelve a frenar. No se ofrece el click, y frena como siempre, para lo que no se ve entero o

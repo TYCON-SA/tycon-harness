@@ -1113,12 +1113,10 @@ function corridaDe(casa, destino) {
   try { return corridaDelMarcador(marcadorEn(path.join(stateDir(casa), 'active', `${destino}.json`))); } catch (_) { return { ilegible: true }; }
 }
 
-// la forma corta de un comando para el cuadro: el programa sin su carpeta y cada ruta por el nombre de su archivo
-const formaCorta = (comando) => require('./owner-approvals.js').sinRutas(String(comando == null ? '' : comando).replace(/\s+/g, ' ').trim());
-
 /**
- * «Qué hace» de las firmas sin fuente propia (signature-sources.js): la frase del catálogo y el comando en su forma corta
- * (`{ linea, detalle }`; lo entero va al detalle del cuadro). La designación y `sign-file` tienen su texto propio.
+ * «Qué hace» de las firmas sin fuente propia (signature-sources.js): sobre qué actúa el pedido, en palabras y sacado del
+ * comando (`sobreQueActua`), para que no se firme a ciegas (`{ linea, detalle }`; el comando entero va al detalle del
+ * cuadro). La designación y `sign-file` tienen su texto propio.
  */
 function detalleDe(id, comando, palabras, cwd, casa) {
   const { recortar } = require('./owner-approvals.js');
@@ -1139,8 +1137,7 @@ function detalleDe(id, comando, palabras, cwd, casa) {
     const real = rutaReal(tilde, cwd);
     return { linea: `sobre el archivo ${path.basename(real || palabras[3])}`, detalle: [`El archivo: ${real}`] };
   }
-  const s = firmaDe(id);
-  return { linea: `${s ? `${s.approves}; ` : ''}el comando: ${formaCorta(comando)}`, detalle: [] };
+  return { linea: require('./signature-sources.js').sobreQueActua(palabras, comando), detalle: [] };
 }
 
 /**
@@ -1447,7 +1444,8 @@ function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, memo
   let delComando = [];
   if (!partes) {
     const d = detalleDe(firma, texto, palabras, cwd, casa);
-    partes = { queHace: [d.linea], fuente: '' };
+    // el renglón ya viene en palabras y nombra sobre qué actúa el pedido: se ve tal cual
+    partes = { queHace: [d.linea], todoQueHace: true, fuente: '' };
     delComando = d.detalle;
   }
   // la huella ata el click a lo que se mostró: el pedido y la fuente de la pregunta. Una firma sobre un archivo suma la
