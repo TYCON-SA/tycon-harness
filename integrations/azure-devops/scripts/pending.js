@@ -83,7 +83,11 @@ function abiertos(ctx, l, tipos) {
     // una etiqueta entera por tipo: CONTAINS sobre las etiquetas compara la etiqueta completa, no un prefijo. Los tipos son
     // los de la puerta (letras y guiones), así que entran a la consulta sin escapar
     const etiquetas = tipos.map((k) => `[System.Tags] CONTAINS '${ETIQUETA}${k}'`).join(' OR ');
-    fs.writeFileSync(consulta, JSON.stringify({ query: `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = '${l.type}' AND (${etiquetas})` }));
+    // sin los cerrados: si no, cada alta lee toda la historia, crece sin tope y pasado el límite de resultados de Azure la
+    // lista queda «no medida». Los estados cerrados son los de categoría cerrada que ya se leyeron (con la comilla doblada)
+    const cerrados = [...cats.value].filter(([, c]) => CERRADAS.includes(c)).map(([n]) => `'${String(n).replace(/'/g, "''")}'`);
+    const sinCerrados = cerrados.length ? ` AND [System.State] NOT IN (${cerrados.join(', ')})` : '';
+    fs.writeFileSync(consulta, JSON.stringify({ query: `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = '${l.type}' AND (${etiquetas})${sinCerrados}` }));
     const q = W().azJson(ctx, ['devops', 'invoke', '--organization', l.org, '--area', 'wit', '--resource', 'wiql', '--route-parameters', `project=${l.project}`,
       '--http-method', 'POST', '--in-file', consulta, '--api-version', '7.1', '--output', 'json']);
     if (q.problem) return { problem: no('no_medido', `no pude buscar los pendientes de ${l.project}: ${q.problem.detail}`) };

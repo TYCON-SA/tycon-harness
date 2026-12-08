@@ -83,7 +83,9 @@ Debts and guide proposals go to the site board, unless the team profile picks Cl
 `integrations.platform.pending: "clickup"` and the list in `integrations.platform.pending_place: { "list": "<list id>"
 }`. Each pending item is a task in that list with the tag `pendiente/<kind>` and its key at the start of the name
 (`DEF-12 · …`). Creating with a key that is already open returns that task, without another one. Closing comments the
-reason and moves it to the list's closed status, and it only closes tasks of that list with that tag. It uses the same
+reason and moves it to its list's closed status, and it only closes tasks with that tag that are in that list: its own
+and those of another list added to it, which move to the closed status of their home list. If the task ends up without
+the tag when created (an account that cannot set it), the creation says so: without it, it is not found as pending. It uses the same
 token as the cards. A list that was not read whole is «not measured». Only the pending-items door writes and reads them
 (`docs/pendientes-la-puerta.md`).
 

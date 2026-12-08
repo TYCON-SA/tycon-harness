@@ -342,7 +342,12 @@ Lo que tiene que cumplir esa aprobación:
   nombres de archivo ni códigos de regla. Por eso la sesión reescribe la explicación ENTERA en cada vuelta (lo que el
   pedido cambia en total, no sólo lo que suma esa vuelta). Las explicaciones de las vueltas de antes van a un archivo,
   con su ruta en el detalle. Si una vuelta de antes declaró un riesgo ALTO y la última no, el cuadro lo dice igual. La
-  sesión, cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Las demás firmas
+  sesión, cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Este cuadro
+  no pasa las 600 letras, con el sello: una pregunta más larga puede cortarse antes de llegarte, y el click tiene que
+  contestarla entera. Si no entra, cada renglón se acorta y dice «(sigue en el detalle)»; si igual no entra, los tres
+  van al detalle. Lo que se aprueba, un riesgo ALTO, cuántas explicaciones anteriores hay y el sello quedan siempre.
+  (Sólo podría pasarlas una firma con tu click cuyas dos opciones, solas, no entren; hoy ninguna de un cambio de
+  control lo lleva.) Las demás firmas
   mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia (T-575). Con la regla
   `declared_control_change` del inventario de controles en `block`, la CI deja en rojo el pedido que lo trae hasta que
   llega tu firma, aunque el cambio no afloje nada que la revisión vea, y un pedido encolado antes no entra sin ella. Hoy

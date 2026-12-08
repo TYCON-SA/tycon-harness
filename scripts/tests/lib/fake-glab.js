@@ -18,6 +18,7 @@
 //                 contesta GET repository/commits/<rama>; un commit que no es rama se contesta a sí mismo),
 //     "gone":     ["<rama o commit>"]   (GET repository/commits/<eso> da 404),
 //     "pipelines": { "<rama>": "<estado>" }   (el pipeline de la punta de un merge request que se crea),
+//     "sinEtiquetas": true   (crear un issue descarta sus etiquetas, como con una cuenta de permiso bajo),
 //     "notes":    { "<ruta del proyecto>#<iid>": [ textos ] },
 //     "fail": { "<MÉTODO> <prefijo de ruta>": { "status": 500, "message": "…", "page": 2 } | { "red": true } | { "raw": "…" } } }
 // Una ruta con fallo declarado responde como glab: el cuerpo del error por la salida, «glab: … (HTTP n)» por stderr,
@@ -109,7 +110,8 @@ if (resto === 'issues' && method === 'GET') {
     && pedidas.every((l) => (i.labels || []).some((n) => n.toLowerCase() === l))).map(issueApi)));
 }
 if (resto === 'issues' && method === 'POST') {
-  const i = { iid: siguiente(), state: 'opened', title: cuerpo.title, description: cuerpo.description || '', labels: etiquetas(cuerpo.labels), assignees: deUsuarios(cuerpo.assignee_ids) };
+  // `sinEtiquetas`: una cuenta con permiso bajo crea el issue y GitLab descarta las etiquetas, callado
+  const i = { iid: siguiente(), state: 'opened', title: cuerpo.title, description: cuerpo.description || '', labels: st.sinEtiquetas ? [] : etiquetas(cuerpo.labels), assignees: deUsuarios(cuerpo.assignee_ids) };
   issues().push(i);
   save();
   out(issueApi(i));

@@ -225,7 +225,7 @@ function clearWait(home, sid) {
     const note = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (!note || !note.waitingFor) return;
     if (!note.text) { fs.unlinkSync(file); return; }
-    const { waitingFor: _w, waitingSince: _s, ...rest } = note;
+    const { waitingFor: _w, waitingSince: _s, waitingKind: _k, ...rest } = note;
     fs.writeFileSync(file, JSON.stringify(rest));
   } catch { /* sin nota, o ilegible: no hay espera que borrar */ }
 }
@@ -599,11 +599,13 @@ function gatesRunning({ home = require('os').homedir(), now = Date.now(), proble
   return out.sort((a, b) => a.at - b.at);
 }
 
-// La espera anotada (`marker.js doing --waiting-for`) que es de un turno de prueba pesada: la de la suite, la del portón o
-// la del turno. La de un pase no: su lugar lo dice el marcador del pase, no este registro.
-const TURN_WAIT = /suite|port[oó]n|turno/i;
+// La espera anotada (`marker.js doing --waiting-for`) que es de un turno de prueba pesada: la que la sesión declaró así,
+// con `--kind turno`. No se adivina por las palabras de la nota: «espera turno de empuje» o «que termine la suite de
+// otro» no piden el turno, y adivinarlo por las palabras le da el «arrancá» a quien no lo pide. La de un pase
+// tampoco: su lugar lo dice el marcador del pase, no este registro. Recibe la nota (`{ waitingFor, waitingKind }`).
 const PASS_WAIT = /pase|adversarial/i;
-const isTurnWait = (text) => typeof text === 'string' && TURN_WAIT.test(text) && !PASS_WAIT.test(text);
+const isTurnWait = (note) => Boolean(note) && typeof note === 'object' && note.waitingKind === 'turno'
+  && typeof note.waitingFor === 'string' && Boolean(note.waitingFor.trim()) && !PASS_WAIT.test(note.waitingFor);
 
 /**
  * Las sesiones que corren ahora una prueba pesada según el registro de turnos: la de cada lugar del turno y la de cada

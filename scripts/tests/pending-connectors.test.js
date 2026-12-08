@@ -292,6 +292,28 @@ test('T13 Ado_ProyectoConOtrasMayusculas_YEtiquetaEntera', async () => {
   }
 });
 
+// 🔴 Falla con (T-631, revisión a posteriori del #2416): la consulta traía también los pendientes cerrados y los leía de a
+//    200 antes de filtrarlos: crece sin tope con los años, y pasado el límite de resultados de Azure no se crea nada más.
+test('T15 Ado_Consulta_SinLosCerrados @T-631', async () => {
+  const m = mundo({ pending: 'azure-devops', place: ADO, azEstados: ESTADOS_AGILE });
+  const c = await m.run('pending.create', DEUDA);
+  assert.strictEqual(c.ok, true, JSON.stringify(c));
+  const q = llamadasAz(m).filter(([p]) => p === 'wiql').map(([, x]) => Object.values(x.archivos).join(''));
+  assert.ok(q.length > 0);
+  for (const t of q) assert.match(t, /AND \[System\.State\] NOT IN \('Closed', 'Removed'\)/, t);
+  const consultas = (x) => llamadasAz(x).filter(([p]) => p === 'wiql').map(([, y]) => JSON.parse(Object.values(y.archivos).join('')).query);
+  // un estado cerrado con comilla entra con la comilla doblada, como pide la consulta
+  const conComilla = mundo({ pending: 'azure-devops', place: ADO, azEstados: { 'estados-Producto-Task.json': [{ name: 'New', category: 'Proposed' }, { name: "Won't fix", category: 'Completed' }] } });
+  await conComilla.run('pending.create', DEUDA);
+  assert.ok(consultas(conComilla).length > 0);
+  for (const t of consultas(conComilla)) assert.ok(t.endsWith("AND [System.State] NOT IN ('Won''t fix')"), t);
+  // sin ningún estado de categoría cerrada, la consulta va sin el filtro (un `NOT IN ()` vacío no es una consulta)
+  const sinCerrados = mundo({ pending: 'azure-devops', place: ADO, azEstados: { 'estados-Producto-Task.json': [{ name: 'New', category: 'Proposed' }, { name: 'Active', category: 'InProgress' }] } });
+  await sinCerrados.run('pending.create', DEUDA);
+  assert.ok(consultas(sinCerrados).length > 0);
+  for (const t of consultas(sinCerrados)) assert.ok(!/System\.State/.test(t), t);
+});
+
 // T14 TituloLargo_SeRecortaSinTocarLaClave
 // La puerta acepta títulos más largos que los que admiten GitHub (256 caracteres) y Azure DevOps (255): el título se
 // recorta con «…», nunca la clave, y va entero en la descripción, como en GitLab.

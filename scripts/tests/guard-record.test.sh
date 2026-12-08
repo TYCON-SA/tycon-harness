@@ -420,7 +420,7 @@ else
     [ -f "$(REG)" ] && registro="$registro $interruptor"
   done
   sin_marca=""
-  for t in story-discovery.test.js unit.test.js dod-hook-smoke-test.sh step-7c-macro.test.js story-skill-gate.test.js; do
+  for t in story-discovery.test.js unit.test.js unit-steps-and-closure.test.js dod-hook-smoke-test.sh step-7c-macro.test.js story-skill-gate.test.js; do
     f="$SKILLS72/tycon-pipeline/scripts/tests/$t"
     # agent-skills puede estar un pull atrás o adelante: vale el nombre nuevo o el viejo del interruptor
     [ -f "$f" ] && grep -qE "TYCON_CLOSURE_RECORD${VIEJO_CIERRE:+|$VIEJO_CIERRE}" "$f" || sin_marca="$sin_marca $t"
@@ -433,12 +433,12 @@ else
   if [ "$PUBLIC_COPY" = 1 ] && [ -z "$VIEJO_CIERRE" ]; then
     echo "⏭ constancia: 7.2-T2b NO MEDIDO para el nombre viejo del interruptor — copia pública sin el mapa de renombres. No es un verde."
     if [ "$eoff" = " TYCON_CLOSURE_RECORD:2" ] && [ -z "$registro" ] && [ -z "$sin_marca" ]; then
-      ok "7.2-T2b con el interruptor apagado (sólo el nombre nuevo: la copia pública no tiene el viejo) el hook decide igual y no anota; las 5 suites de agent-skills lo ponen"
+      ok "7.2-T2b con el interruptor apagado (sólo el nombre nuevo: la copia pública no tiene el viejo) el hook decide igual y no anota; las 6 suites de agent-skills lo ponen"
     else
       no "7.2-T2b (copia pública, sólo el nombre nuevo) exits=[$eoff] anotaron=[$registro] suites-sin-interruptor:[$sin_marca]"
     fi
   elif [ -n "$VIEJO_CIERRE" ] && [ "$eoff" = " TYCON_CLOSURE_RECORD:2 $VIEJO_CIERRE:2" ] && [ -z "$registro" ] && [ -z "$sin_marca" ]; then
-    ok "7.2-T2b con el interruptor apagado (nombre nuevo y viejo del mapa) el hook decide igual y no anota; las 5 suites de agent-skills lo ponen"
+    ok "7.2-T2b con el interruptor apagado (nombre nuevo y viejo del mapa) el hook decide igual y no anota; las 6 suites de agent-skills lo ponen"
   else
     no "7.2-T2b viejo-del-mapa=[${VIEJO_CIERRE}] exits=[$eoff] anotaron=[$registro] suites-sin-interruptor:[$sin_marca]"
   fi
