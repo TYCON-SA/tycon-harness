@@ -364,10 +364,29 @@
         "scripts/tests/harness-release-links.test.sh"
       ]
     },
-    "windows-guided-lab.test.js": {
-      "why": "Suite del laboratorio del instalador: el alta y la actualización en Windows siguiendo la página pública de instalación, con el programa de verdad y en modo de laboratorio (story 8.28): baja el guion de entrada del GitHub de juguete, instala, suma la capa del equipo contra el Azure DevOps de juguete, y una máquina con una versión anterior se actualiza sola al abrir una sesión. Unos minutos en la Mac. Corre en la rama sólo cuando el cambio toca el instalador (grupo `installer`, arriba, con su costo aceptado y la decisión del dueño para la clase entera, 2026-10-08) o lo que ella misma sigue: la página, el guion de entrada y los guiones del ensayo guiado, nombrados uno por uno. El banco nocturno la corre siempre.",
+    "windows-guided-lab.p1.test.js": {
+      "why": "Una de las dos partes de windows-guided-lab.test.js (partida el 2026-12-07, T-633, porque entera pasaba su tope): suite del laboratorio del instalador, del grupo installer. El criterio y la decisión del dueño son los de la suite entera: corre en la rama sólo cuando el cambio toca el instalador o lo que la suite sigue.",
       "group": "installer",
       "patterns": [
+        "scripts/tests/windows-guided-lab.p1.test.js",
+        "scripts/tests/windows-guided-lab.test.js",
+        "scripts/tests/windows/guided-install.js",
+        "scripts/tests/windows/guided-update.js",
+        "scripts/tests/windows/guided-page.js",
+        "scripts/tests/windows/guided-steps.json",
+        "scripts/tests/windows/toy-lab.js",
+        "scripts/tests/windows/release-photo.js",
+        "scripts/tests/windows/onboarding-probe.js",
+        "scripts/tests/windows/update-probe.js",
+        "getting-started/windows.md",
+        "scripts/setup/get-harness.ps1"
+      ]
+    },
+    "windows-guided-lab.p2.test.js": {
+      "why": "Una de las dos partes de windows-guided-lab.test.js (partida el 2026-12-07, T-633, porque entera pasaba su tope): suite del laboratorio del instalador, del grupo installer. El criterio y la decisión del dueño son los de la suite entera: corre en la rama sólo cuando el cambio toca el instalador o lo que la suite sigue.",
+      "group": "installer",
+      "patterns": [
+        "scripts/tests/windows-guided-lab.p2.test.js",
         "scripts/tests/windows-guided-lab.test.js",
         "scripts/tests/windows/guided-install.js",
         "scripts/tests/windows/guided-update.js",

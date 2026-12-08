@@ -241,11 +241,18 @@
         "why": "Suite del laboratorio del instalador (story 8.25, tanda A1a: la capa del equipo sobre la versión bajada, con el GitHub de juguete atendiendo dos repos). Entra por la decisión del dueño para la clase entera («Regla para todas», 2026-10-08): toda suite del laboratorio que pase de 45 s corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado) y lleva esta excepción. Cuando corre pasa de 45 s: ~420 s medidos en la Mac (cinco casos que instalan, actualizan y mudan sobre el laboratorio con dos repos; cada caso levanta una HOME y el servidor), ESTIMADO hasta la medición en el agente."
       }
     },
-    "windows-guided-lab.test.js": {
+    "windows-guided-lab.p1.test.js": {
       "exception": {
         "signed_by": "el dueño del arnés",
         "date": "2026-10-08",
-        "why": "Suite del laboratorio del instalador (story 8.28: el alta y la actualización en Windows siguiendo la página pública de instalación, con el programa de verdad, en modo de laboratorio). Entra por la decisión del dueño para la clase entera («Regla para todas», 2026-10-08): toda suite del laboratorio que pase de 45 s corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado) y lleva esta excepción. Cuando corre pasa de 45 s: arma un árbol publicado de juguete, instala dos veces con el guion de entrada desde el GitHub de juguete, suma la capa del equipo desde el Azure DevOps de juguete y abre once sesiones; medido en la Mac, ESTIMADO hasta la medición en el agente."
+        "why": "Parte 1 de 2 de windows-guided-lab.test.js. La suite se partió el 2026-12-07 (T-633): sola, de noche, pasó de 854 s (22/11) a 950-1.000 s desde el 26/11, y en la CI de un pedido se cortó a los 911 s. Cada mitad sigue pasando de 45 s. Es la excepción que el dueño firmó para la suite entera (suite del laboratorio del instalador, decisión para la clase entera del 2026-10-08), pasada a sus dos partes sin cambiar la decisión."
+      }
+    },
+    "windows-guided-lab.p2.test.js": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Parte 2 de 2 de windows-guided-lab.test.js. La suite se partió el 2026-12-07 (T-633): sola, de noche, pasó de 854 s (22/11) a 950-1.000 s desde el 26/11, y en la CI de un pedido se cortó a los 911 s. Cada mitad sigue pasando de 45 s. Es la excepción que el dueño firmó para la suite entera (suite del laboratorio del instalador, decisión para la clase entera del 2026-10-08), pasada a sus dos partes sin cambiar la decisión."
       }
     },
     "windows-rehearsal.test.js": {
