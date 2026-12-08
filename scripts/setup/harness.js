@@ -5095,8 +5095,9 @@ function cmdRollback(ctx) {
  * un `uninstall` enseguida lo saca. Cuando no lo repone y lo restaurado puede necesitarlo (no se pudo contar lo
  * registrado, la cuenta dejó algo sin mirar y no encontró un uso —un archivo que no parsea o no se lee, una carpeta que no
  * se lista—, o el nombre viejo es un enlace colgado que lo restaurado usa), lo dice. `lib`: la biblioteca de la cuenta
- * que la vuelta atrás cargó antes de mover los árboles: la del programa que corre, que es por lo menos tan nueva como
- * esta regla (sin ella, la del árbol restaurado, que puede ser una de antes).
+ * que la vuelta atrás cargó antes de mover los árboles: la del árbol de antes de la vuelta (sin ella, la del árbol
+ * restaurado). Las dos pueden ser de antes de esta regla: corriendo desde la copia fija, al deshacer una vuelta atrás el
+ * árbol de antes es el viejo, y entonces la cuenta no mira las subcarpetas de los comandos ni anota lo que no miró.
  * Devuelve la línea para la persona, o null.
  */
 function restoreLegacyIfUsed(ctx, tree, state = null, { lib = null } = {}) {
