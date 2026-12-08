@@ -562,6 +562,12 @@
       "requiere": []
     },
     {
+      "__nota": "el freno del commit frena git commit y git push desde la copia compartida de un repo (su carpeta principal, de la que cuelgan worktrees); ponerla al día, terminar ese merge y volverla a main pasan, y un worktree o un repo sin worktrees no se juzgan. Repo de git temporal con origin local y un worktree, HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/shared-clone-rule.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el freno del commit avisa, sin frenar, cuando una historia cuyo id no entra en el patrón pasa a review o done; corre el hook de verdad sobre un repo de git temporal, con una HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/pre-commit-story-outside.test.js",
@@ -6476,6 +6482,12 @@
       "__nota": "Antes de empujar, el aviso de lo que la revisión del pedido va a pedir: el comando de la firma de un cambio de control y main al día. Avisa y nunca frena. Empujes de verdad a un remoto local con un run-base-controls.sh falso, sin red.",
       "raiz": "arnes",
       "ruta": "tests/pre-push-signature-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-623: el freno de empujes. Con 3 pedidos del arnés con la CI en marcha una rama más no sale; qué cuenta (también CodeQL; no la rama que se empuja, ni main, ni la cola de merge), otro repo u otra organización no lo tocan, sin respuesta de GitHub sale con aviso, la cuenta guardada sólo dice que no, el tope de tiempo y el corte del empuje por una señal cortan también lo que la pregunta lanzó, y el pre-push global lo llama antes de las reglas del repo. Incluye el camino entero sobre un árbol con la forma del arnés instalado. gh y arnés de mentira, sin red. ~12 s.",
+      "raiz": "arnes",
+      "ruta": "tests/pre-push-ci-queue.test.js",
       "requiere": []
     },
     {
