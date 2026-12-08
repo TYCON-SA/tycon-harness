@@ -22,9 +22,10 @@
  *      scripts/lib/codex-typed-verdict.js. Los archivos sueltos de `fixtures/` (sin subcarpeta) disparan: los leen
  *      piezas que el banco corre (scripts/setup/harness/layer.js y managed.js, scripts/lib/stable-test-data.js).
  *
- * Quién lee algo de `scripts/tests/` desde el código que el banco corre está anotado en `READERS`, con qué lee. La
- * prueba scripts/tests/bench-for-change.test.js recorre ese código y se pone roja si aparece un lector nuevo: ahí se
- * decide si lo que lee tiene que salir de la lista de arriba.
+ * Quién lee algo de `scripts/tests/` desde el código que el banco corre está anotado en la prueba de este guion (su
+ * tabla de lectores), con qué lee. Esa prueba recorre el código y se pone roja si aparece un lector nuevo: ahí se
+ * decide si lo que lee tiene que salir de la lista de arriba. La tabla vive en la prueba y no acá: este guion decide si
+ * corre el banco, y una tabla que sólo documenta no tiene que contar como código de un control.
  *
  * ANTE LA DUDA, CORRE. Sale `si` (y dice por qué) cuando:
  *   · no hay lista (`--changed` no vino, no se deja leer o está vacía) o quien llama dice que no pudo acotar (`--all`);
@@ -53,38 +54,6 @@ const READ_TEST_FOLDERS = ['scripts/tests/windows/', 'scripts/tests/lib/'];
 
 /** Subcarpetas de `scripts/tests/fixtures/` que el código del banco lee. */
 const READ_FIXTURE_FOLDERS = ['scripts/tests/fixtures/codex-typed/'];
-
-/**
- * El código que el banco corre y lee algo de `scripts/tests/`, con qué lee. Lo mantiene al día la prueba: un lector que
- * no está acá la pone roja. Nombrar una suite o suites.json no cambia la regla (suites.json no es una suite y dispara).
- */
-const READERS = {
-  'scripts/controls-bench/runner.js': 'scripts/tests/windows/known-gaps.json',
-  'scripts/hooks/pre-push-repo-rules.js': 'las suites de PRE_PUSH_SUITES (y una de skills/)',
-  'scripts/lib/codex-typed-verdict.js': 'scripts/tests/fixtures/codex-typed/',
-  'scripts/lib/harness-audit.js': 'una prueba de skills/ (no de scripts/tests/)',
-  'scripts/lib/stable-test-data.js': 'scripts/tests/fixtures/stable-test-data-baseline*.json (sueltos: disparan)',
-  'scripts/setup/harness/layer.js': 'archivos sueltos de scripts/tests/fixtures/ (disparan)',
-  'scripts/setup/harness/managed.js': 'scripts/tests/fixtures/harness-managed-pieces.json (suelto: dispara)',
-  'scripts/tools/monthly-prune.js': 'los nombres de prueba de scripts/tests/, para el informe del mes; no decide qué corre',
-  'scripts/tools/legacy-retire-check.js': 'scripts/tests/fixtures/legacy-home-names.json, con --home (suelto: dispara)',
-  'scripts/tools/site-guide-captures.js': 'scripts/tests/lib/ (dispara)',
-  'scripts/tools/unenforced-rules.js': 'los nombres de los archivos de scripts/tests/ y los identificadores de regla que citan, para el censo de reglas escritas; no decide qué corre',
-  'scripts/tools/grace-deadlines.js': 'scripts/tests/suites.json y las suites que alcanzan a un plazo de gracia, para correrlas con el reloj adelantado; no decide qué corre',
-  'skills/tycon-pipeline/scripts/lib/adhoc-list.js': 'scripts/tests/suites.json (dispara)',
-  'skills/tycon-pipeline/scripts/lib/failed-first.js': 'scripts/tests/suites.json (dispara)',
-  'skills/tycon-pipeline/scripts/lib/inherited-reds.js': 'scripts/tests/suites.json (dispara)',
-  'skills/tycon-pipeline/scripts/lib/isolated-run.js': 'scripts/tests/lib/real-home-guard.js, la red que precarga en la ejecución aislada (scripts/tests/lib/: dispara)',
-  'skills/tycon-pipeline/scripts/lib/main-check.js': 'scripts/tests/suites.json (dispara)',
-  'skills/tycon-pipeline/scripts/lib/nightly-coverage.js': 'scripts/tests/suites.json (dispara)',
-  'skills/tycon-pipeline/scripts/lib/run-suites-json.js': 'scripts/tests/suites.json (dispara)',
-  'skills/tycon-pipeline/scripts/lib/test-runners.js': 'scripts/tests/suites.json (dispara)',
-  'skills/tycon-pipeline/scripts/package-equivalence.js': 'una fixture de skills/ (no de scripts/tests/)',
-  'skills/tycon-pipeline/scripts/test-gate.sh': 'scripts/tests/suites.json (dispara)',
-};
-
-/** Las carpetas del código que el banco corre, donde la prueba busca lectores de `scripts/tests/`. */
-const READER_ROOTS = ['scripts/hooks', 'scripts/lib', 'scripts/controls-bench', 'scripts/setup', 'scripts/tools', 'integrations', 'adapters', 'build', 'skills'];
 
 /** Una ruta limpia, relativa, con `/`: sin comillas, `\`, tramos vacíos, `.` ni `..`. Si no, no se juzga: dispara. */
 function cleanPath(rel) {
@@ -148,4 +117,4 @@ function main(argv, write = (t) => process.stdout.write(t), complain = (t) => pr
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { main, decide, notRead, PRE_PUSH_SUITES, READ_TEST_FOLDERS, READ_FIXTURE_FOLDERS, READERS, READER_ROOTS };
+module.exports = { main, decide, notRead, PRE_PUSH_SUITES, READ_TEST_FOLDERS, READ_FIXTURE_FOLDERS };

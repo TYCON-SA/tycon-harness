@@ -1125,12 +1125,13 @@ function nightlyRan(dir, { ran, unmeasured = [], ageHours = 10, complete = false
     complete, failures: unmeasured.map((n) => `${n}(no-medida)`), unmeasured: unmeasured.map((n) => `${n}(no-medida)`), ran }));
 }
 // `addedRemoved`: lo que el cambio agrega o borra; null = la validación no pudo calcularlo (no pasa la lista).
-function directPlan(dir, changed, { photo = true, addedRemoved = [] } = {}) {
+function directPlan(dir, changed, { photo = true, addedRemoved = [], queue = false } = {}) {
   fs.writeFileSync(path.join(dir, 'changed.txt'), `${changed.join('\n')}\n`);
   const args = [path.join(dir, 'scripts', 'ci', 'suites-for-change.js'), '--suites', path.join(dir, 'scripts', 'tests', 'suites.json'),
     '--scripts', path.join(dir, 'scripts'), '--skills', SKILLS, '--heavy', path.join(dir, 'scripts', 'ci', 'heavy-suites.json'),
     '--changed', path.join(dir, 'changed.txt'), '--direct'];
   if (photo) args.push('--nightly', path.join(dir, 'nightly.json'));
+  if (queue) args.push('--net-queue');
   if (addedRemoved) {
     fs.writeFileSync(path.join(dir, 'added-removed.txt'), addedRemoved.length ? `${addedRemoved.join('\n')}\n` : '');
     args.push('--added-removed', path.join(dir, 'added-removed.txt'));
@@ -1292,6 +1293,19 @@ test('Direct_WhenInDoubt_RunsEverything — sin foto, foto vieja, foto sin la li
     assert.deepStrictEqual(p.run.sort(), ALL4, `tocar ${f} corre todo\n${p.err}`);
     assert.match(p.err, /corre todo/, f);
   }
+});
+
+// En un pedido del repo público la red de lo salteado es la cola de merge, que corre todas antes de main (T-625)
+test('Direct_NetQueue_SkipsWithoutPhoto_AndSaysTheQueueRunsThem @T-625 — con la cola de red no hace falta la foto nocturna', { skip: NO_RULE }, () => {
+  const dir = depsRepo();
+  const p = directPlan(dir, ['scripts/lib/util.js'], { photo: false, queue: true });
+  assert.deepStrictEqual(p.run.sort(), ['a.test.js', 'c.test.js'], `sin foto, con la cola: corre sólo lo que nombra el cambio\n${p.err}`);
+  assert.ok(p.skip.length, 'saltea algo');
+  for (const s of p.skip) assert.match(s, /^SKIP\t[^\t]+\tsu código no nombra nada de lo que tocó el cambio: la corre la cola de merge antes de main$/);
+  assert.match(p.err, /la red de lo salteado es la cola de merge/);
+  assert.deepStrictEqual(directPlan(dir, ['scripts/lib/util.js'], { photo: false }).run.sort(), ALL4, 'sin la cola y sin foto, como siempre: corre todo');
+  const elige = directPlan(dir, ['scripts/ci/suites-for-change.js'], { photo: false, queue: true });
+  assert.deepStrictEqual(elige.run.sort(), ALL4, `tocar cómo se elige corre todo también con la cola\n${elige.err}`);
 });
 
 test('Direct_NightlyPipeline_RunsItsOwnSuites — un YAML nocturno o a mano no cambia qué corre un pedido; el del pedido, el pre-commit y las plantillas sí', { skip: NO_RULE }, () => {
