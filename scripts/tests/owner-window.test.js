@@ -3747,6 +3747,23 @@ test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionUnaVezYP
   assert.match(sinLeer().motivo, /no pude leer los procesos de la máquina/);
 });
 
+// En Windows la carpeta puede llegar en la forma de Git Bash (`/c/…`) de un lado y en la de Windows (`C:\\…`) del otro:
+// es la misma, sin distinguir mayúsculas. Y quien firma por otra sesión (aprobar un pendiente) dice su sesión sólo para
+// encontrar el pedido del click
+test('Windows_ConClick_LaCarpetaDeGitBashEsLaMisma_YAprobarUnPendienteUsaSuSesion', (t) => {
+  const casa = casaNueva(t);
+  assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conClick(), evento: { cwd: '/c/Users/dev/repo' } }).decision, 'allow');
+  const base = { plataforma: 'win32', firma: 'adhoc-lane', argv: W_ADHOC_ARGV, pid: 400, arbol: null, casa, ahora: AHORA + 1000, gitBash: CON_GIT };
+  // otra carpeta no
+  assert.ok(!ow.verificar({ ...base, sesion: 'ses-a', cwd: 'C:\\Users\\dev\\otro' }).ok, 'otra carpeta');
+  // sin sesión ni la del click, sigue la consola (que acá no se lee)
+  assert.match(ow.verificar({ ...base, cwd: 'C:\\Users\\Dev\\Repo\\' }).motivo, /no pude leer los procesos/);
+  // la misma carpeta escrita de otra forma, con la sesión del click
+  const v = ow.verificar({ ...base, sesionDelClick: 'ses-a', cwd: 'C:\\Users\\Dev\\Repo\\' });
+  assert.ok(v.ok, v.motivo);
+  assert.strictEqual(v.registro.via, 'click');
+});
+
 // Con un agente corriendo de fondo en la pestaña, el guion corre debajo de la herramienta del agente y no de la que dejó
 // el pedido. Si el guion comparara los procesos, no encontraría el pedido y no firmaría; con un click no los compara, así
 // que el pedido del click vale igual con un agente vivo en la sesión. Prueba el guion; que el freno deje el pedido con

@@ -188,13 +188,13 @@ const consultaCercana = (pid, { hijos = false, herramientas = false } = {}) => "
  * guion de una firma (su consola) y la búsqueda del click (los procesos de la herramienta). Es mucho más liviana que la
  * lista entera: con 4 procesadores, la entera tardó 25 s sola y 47 s con cuatro a la vez; los padres, 4 s y 6 s.
  */
-function leerCercanosWindows({ pid = process.pid, hijos = false, herramientas = false, spawnSync, timeout = 12000 } = {}) {
+function leerCercanosWindows({ pid = process.pid, hijos = false, herramientas = false, spawnSync, timeout = 15000 } = {}) {
   if (!Number.isInteger(pid) || pid <= 0) return null;
   return leerArbolWindows({ spawnSync, consulta: consultaCercana(pid, { hijos, herramientas }), etapa: 'leyendo los procesos cercanos en Windows (con PowerShell)', timeout });
 }
 
 /** Los padres del proceso `pid` en Windows, él incluido (`leerCercanosWindows` sin más). */
-function leerAncestrosWindows({ pid = process.pid, spawnSync, timeout = 12000 } = {}) {
+function leerAncestrosWindows({ pid = process.pid, spawnSync, timeout = 15000 } = {}) {
   return leerCercanosWindows({ pid, spawnSync, timeout });
 }
 
@@ -2663,7 +2663,15 @@ function pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows,
   const vigentes = [];
   let vencido = null;
   if (!sesion) return { dir, vigentes, vencido };
-  const real = (c) => { try { const r = fs.realpathSync(String(c)); return enWindows ? r.toLowerCase() : r; } catch (_) { return null; } };
+  // en Windows, la forma de Git Bash (`/c/x`) es la misma carpeta que `C:\x`, sin distinguir mayúsculas
+  const real = (c) => {
+    let w = String(c);
+    const bash = enWindows ? /^\/([A-Za-z])(\/.*)?$/.exec(w) : null;
+    if (bash) w = `${bash[1]}:${bash[2] || '/'}`;
+    let r;
+    try { r = fs.realpathSync(w); } catch (_) { if (!enWindows) return null; r = path.win32.normalize(w); }
+    return enWindows ? path.win32.normalize(r).replace(/[\\/]+$/, '').toLowerCase() : r;
+  };
   const aca = real(cwd);
   for (const f of archivos) {
     let reg;
@@ -2709,7 +2717,7 @@ function consumirPedido({ validos, dir, firma, casa, ahora, antes, no }) {
   return { ok: true, registro: ultimo.reg, previo };
 }
 
-function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = Date.now(), userInfo, sesion, destino, antes, plataforma = process.platform, gitBash = buscarGitBash, terminal = null, cwd = process.cwd() } = {}) {
+function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = Date.now(), userInfo, sesion, destino, antes, plataforma = process.platform, gitBash = buscarGitBash, terminal = null, cwd = process.cwd(), sesionDelClick } = {}) {
   antes = antes || antesDeTramite(firma);
   const enWindows = plataforma === 'win32';
   const s = firmaDe(firma);
@@ -2721,7 +2729,8 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return no(`no se pudo resolver la casa de la cuenta (${e.message})`); }
   }
   // con un click, el pedido del freno alcanza: el guion no vuelve a recorrer los procesos (vence a los 10 minutos)
-  const porClick = pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows, cwd });
+  // `sesionDelClick`: la sesión que corre el guion cuando firma por otra (aprobar un pendiente), sólo para este pedido
+  const porClick = pedidosPorClick({ firma, argv, casa, ahora, sesion: sesion || sesionDelClick, destino, enWindows, cwd });
   if (porClick.vigentes.length) return consumirPedido({ validos: porClick.vigentes, dir: porClick.dir, firma, casa, ahora, antes, no });
   const clickVencido = porClick.vencido === null ? null
     : { ok: false, motivo: `esta firma no pasó: el pedido del click vence a los ${VENCE_CLICK_MS / 60000} minutos y pasaron ${Math.floor(porClick.vencido / 60000)}. Repetí el mismo comando: el freno da el cuadro de nuevo` };
@@ -3159,7 +3168,7 @@ function claveDelPedido({ firma, destino, comando, argv, cwd = process.cwd(), ca
   } catch (_) { return null; }
 }
 
-function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null } = {}) {
+function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null, sesionDelClick } = {}) {
   antes = antes || antesDeTramite(firma);
   // sin variable de sesión (la terminal del dueño) el guion no tiene sesión propia: la dice --for-session
   if (propia === '_nosession') propia = null;
@@ -3208,7 +3217,7 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     const r = porTerminal({ firma, sesion: propia || null, destino, resumen, casa, ahora, tty: t, anotar, extra, aprobador });
     return { ...r, destino, sesion: propia || null };
   }
-  const v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal });
+  const v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal, sesionDelClick });
   if (!v.ok) return { codigo: v.codigo || 1, motivo: v.motivo };
   // el registro que dejó el freno sin ventana (la delegación del perfil) firma con via: delegacion; si lo que comprobó el
   // guion antes (`antes`) la respalda con la revisión automática, con via: revision y el resumen de la revisión. El de una
