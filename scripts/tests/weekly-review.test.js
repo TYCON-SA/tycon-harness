@@ -296,7 +296,91 @@ test('T6b Destino_PuertaQueNoSeLee_NiAgenteNiSello @T-596: si la puerta no se pu
   assert.strictEqual(ag.calls().length, 0, 'no gasta en el agente si lo que proponga no tiene dónde quedar');
   assert.match(r.out, /no puedo leer los pendientes/);
   assert.strictEqual(informe(out).estado, 'no_pudo');
+  assert.strictEqual(informe(out).pendientes.fallas, null, 'sin leer la puerta no se intentó anotar: las fallas no se midieron, no son cero');
   assert.ok(!fs.existsSync(sello), 'no se sella');
+});
+
+/**
+ * Dónde viven los pendientes en una ejecución: un árbol con el perfil del equipo (`platform` es su
+ * `integrations.platform`) y una carpeta de integraciones con un conector de mentira, «forja», que da de alta cada
+ * pendiente sin su etiqueta y sin responsable, y avisa las dos cosas (la puerta une los dos avisos de un alta en un solo
+ * texto). Devuelve las variables de la ejecución.
+ */
+function pendingWorld(platform) {
+  const tree = tmp();
+  write(tree, 'team-profile.json', JSON.stringify({ integrations: { platform } }));
+  const ints = tmp();
+  write(ints, 'forja/integration.json', JSON.stringify({ name: 'forja', label: 'Forja', kind: 'platform', connector: 'scripts/connector.js',
+    operations: ['pending.create', 'pending.list', 'pending.close'] }));
+  write(ints, 'forja/scripts/connector.js', [
+    "'use strict';",
+    'let n = 0;',
+    'module.exports = { run(op, args) {',
+    "  if (op === 'pending.list') return { ok: true, value: [] };",
+    "  if (op !== 'pending.create') return { ok: false, reason: 'no_encontrado', detail: 'no hay ninguno' };",
+    '  n += 1;',
+    "  return { ok: true, value: { id: 'F-' + n, created: true, warnings: [",
+    "    'el issue #' + n + ' quedó sin la etiqueta pendiente/' + args.kind + ': no se va a encontrar como pendiente; agregala a mano',",
+    "    'el issue #' + n + ' quedó sin responsable: la cuenta del conector no puede asignar; asignalo a mano',",
+    '  ] } };',
+    '} };',
+    ''].join('\n'));
+  return { TYCON_TREE: tree, TYCON_INTEGRATIONS_DIR: ints };
+}
+/**
+ * La revisión con `count` propuestas válidas (dos, una o ninguna) y los pendientes donde diga `platform`. Devuelve
+ * `{ run, out, casa }`: `run()` la corre otra vez sobre la misma casa y el mismo clon.
+ */
+function reviewWithPending(platform, count = 2) {
+  const s = semana();
+  const out = maintainers();
+  const casa = tmp();
+  const merges = s.enSemana.slice(0, 3).map((sha) => ({ repo: 'acme-a', sha }));
+  const patterns = [patron(merges), patron(merges, { patron: 'el portón da verde con los agentes muertos', titulo_llano: 'el portón da verde con los agentes muertos' })];
+  const vars = { TYCON_WEEKLY_REVIEW_AGENT: agent({ patrones: patterns.slice(0, count) }).script, HOME: casa, USERPROFILE: casa, ...pendingWorld(platform) };
+  return { run: () => review(['--out', out, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-ops=${s.ops}`, '--no-push'], vars), out, casa };
+}
+const PLACE_NOTICE = 'el perfil elige forja para los pendientes pero no dice dónde (integrations.platform.pending_place): van al tablero';
+const times = (text, piece) => text.split(piece).length - 1;
+
+test('T6c Destino_AvisoDelAlta_AlInformeYALaSalida @T-635: lo que el conector avisa de un alta (el pendiente quedó sin su etiqueta) queda en el informe, dentro de «pendientes», y en la salida de la ejecución', () => {
+  const w = reviewWithPending({ pending: 'forja', pending_place: { repo: 'acme/pendientes' } });
+  const r = w.run();
+  assert.strictEqual(r.code, 0, r.out);
+  const p = informe(w.out).pendientes;
+  assert.deepStrictEqual(p.anotadas.map((x) => x.id), ['F-1', 'F-2'], 'las dos se anotaron por el conector del perfil');
+  const warning = (n) => `el issue #${n} quedó sin la etiqueta pendiente/propuesta-guia: no se va a encontrar como pendiente; agregala a mano`
+    + ` · el issue #${n} quedó sin responsable: la cuenta del conector no puede asignar; asignalo a mano`;
+  assert.deepStrictEqual(p.avisos, [warning(1), warning(2)], 'cada alta con su aviso: sin él, nadie se entera de que la semana que viene se anota otra vez');
+  assert.ok(warning(1).length > 200, 'los dos avisos de un alta pasan el tope de un motivo de error: llegan enteros, no cortados a mitad');
+  for (const n of [1, 2]) assert.strictEqual(times(r.out, `revisión semanal: aviso de los pendientes: ${warning(n)}`), 1, r.out);
+});
+
+test('T6d Destino_AvisoDelLugar_UnaSolaVez @T-635: con la plataforma elegida y sin su lugar, las propuestas van al tablero y el aviso del lugar queda una sola vez en el informe y en la salida, aunque la puerta lo repita en cada respuesta; también cuando llega sólo por la lectura', () => {
+  const w = reviewWithPending({ pending: 'forja' });
+  const r = w.run();
+  assert.strictEqual(r.code, 0, r.out);
+  assert.strictEqual(propuestasEn(w.casa).length, 2, 'sin el lugar, al tablero');
+  const p = informe(w.out).pendientes;
+  assert.strictEqual(p.anotadas.length, 2);
+  assert.deepStrictEqual(p.avisos, [PLACE_NOTICE]);
+  assert.strictEqual(times(r.out, `aviso de los pendientes: ${PLACE_NOTICE}`), 1, r.out);
+  // otra vez el mismo día: las dos ya están y no hay ningún alta; el aviso llega sólo por la lectura, y sale igual
+  const r2 = w.run();
+  assert.strictEqual(r2.code, 0, r2.out);
+  const p2 = informe(w.out).pendientes;
+  assert.deepStrictEqual([p2.anotadas.length, p2.ya_estaban.length], [0, 2]);
+  assert.deepStrictEqual(p2.avisos, [PLACE_NOTICE]);
+  assert.strictEqual(times(r2.out, `aviso de los pendientes: ${PLACE_NOTICE}`), 1, r2.out);
+});
+
+test('T6e Destino_AvisoDelLugar_SinPropuestas @T-635: una semana sin ninguna propuesta no anota nada, y el aviso del lugar queda igual en el informe y en la salida', () => {
+  const w = reviewWithPending({ pending: 'forja' }, 0);
+  const r = w.run();
+  assert.strictEqual(r.code, 0, r.out);
+  assert.strictEqual(propuestasEn(w.casa).length, 0);
+  assert.deepStrictEqual(informe(w.out).pendientes, { anotadas: [], ya_estaban: [], fallas: 0, avisos: [PLACE_NOTICE] });
+  assert.strictEqual(times(r.out, `aviso de los pendientes: ${PLACE_NOTICE}`), 1, r.out);
 });
 
 test('T7 SinRetros_LoDice @story-1.27 @ac-6: sin archivos de retro de la semana lo dice, no llama al agente y no propone', () => {
@@ -354,7 +438,7 @@ test('T8 ResumenDeLaManana_LasPropuestas @story-1.27 @ac-7: el resumen cuenta la
   assert.ok(linea, texto);
   assert.match(linea, /2 propuestas/);
   assert.match(linea, /1 regla de revisor · 1 prueba · 0 línea de guía/);
-  assert.match(linea, /lista de propuestas/);
+  assert.match(linea, /se deciden en los pendientes del equipo/);
   assert.match(linea, /lo más repetido: el pase adversarial da todo limpio sin haber revisado/);
   assert.ok(!run('2026-10-24').includes('revisión semanal:'), 'sólo la mañana siguiente: a los cinco días ya no sale');
   // la de hace más de 8 días se dice todos los días: la revisión dejó de correr
@@ -368,13 +452,26 @@ test('T8 ResumenDeLaManana_LasPropuestas @story-1.27 @ac-7: el resumen cuenta la
   assert.match(lineaCon({ estado: 'no_pudo', motivo_corto: 'retros_ilegibles' }), /retros que no se pudieron leer/);
   assert.match(lineaCon({ estado: 'no_pudo', motivo_corto: 'sin_lista' }), /no está la lista de propuestas/);
   assert.match(lineaCon({ estado: 'no_pudo', motivo_corto: 'tope_vacio' }), /ningún merge entró en el tope/);
+  assert.match(lineaCon({ estado: 'no_pudo', motivo_corto: 'pendientes' }), /no pudo correr \(los pendientes no se pudieron leer, o no se anotaron todas las propuestas\)/);
   assert.match(lineaCon({ estado: 'hecho', propuestas: [{ patron: 'p', forma: 'regla' }], retros_ilegibles: ['a: 1 archivo(s) de retro no son JSON'] }), /1 lugar con retros ilegibles/);
   const h = lineaCon({ estado: 'hecho', propuestas: [{ patron: 'p', forma: 'guia' }], merges_no_leidos: [{}, {}], repos_sin_mirar: 1 });
   assert.match(h, /1 propuesta \(0 regla de revisor · 0 prueba · 1 línea de guía\)/);
   assert.match(h, /2 merges no entraron en el tope/);
   assert.match(h, /1 repo sin mirar/);
+  assert.ok(!h.includes('de los pendientes'), 'sin avisos de la puerta no dice nada de ellos');
+  // lo que la puerta de los pendientes avisó se cuenta en una frase fija, sin copiar el texto, con o sin propuestas
+  const notices = ['el issue #1 quedó sin la etiqueta', 'el issue #2 quedó sin la etiqueta'];
+  const withNotices = lineaCon({ estado: 'hecho', propuestas: [{ patron: 'p', forma: 'regla' }], pendientes: { anotadas: [], ya_estaban: [], fallas: 0, avisos: notices } });
+  // la frase dice dónde están los textos: el archivo que escribe la revisión, clave `pendientes.avisos`
+  const reportPath = require(REVIEW).INFORME.split(path.sep).join('/');
+  assert.ok(withNotices.includes(` · 2 avisos de los pendientes (los textos: pendientes.avisos de ${reportPath}, en el repo de mantenimiento)`), withNotices);
+  assert.match(withNotices, /^revisión semanal: 1 propuesta /);
+  assert.ok(!withNotices.includes('issue #1'), withNotices);
+  assert.match(lineaCon({ estado: 'hecho', pendientes: { avisos: notices.slice(0, 1) } }), /ningún patrón se repitió en la semana · 1 aviso de los pendientes \(/);
+  assert.match(lineaCon({ estado: 'no_pudo', motivo_corto: 'tope_vacio', pendientes: { avisos: notices.slice(0, 1) } }), /no pudo correr \(ningún merge entró en el tope\) · 1 aviso de los pendientes \(/);
   // el --json del resumen trae el patrón y la forma de cada propuesta
-  fs.writeFileSync(weekly, JSON.stringify({ schema: 1, estado: 'hecho', hasta: '2026-10-19', propuestas: [{ patron: 'p1', forma: 'prueba' }, { patron: 'p2', forma: 'regla' }], merges_no_leidos: [] }));
+  fs.writeFileSync(weekly, JSON.stringify({ schema: 1, estado: 'hecho', hasta: '2026-10-19', propuestas: [{ patron: 'p1', forma: 'prueba' }, { patron: 'p2', forma: 'regla' }], merges_no_leidos: [],
+    pendientes: { anotadas: [], ya_estaban: [], fallas: 0, avisos: notices } }));
   const b = spawnSync(process.execPath, [SUMMARY, 'build', '--source', 'dependencies', '--today', '2026-10-20', '--json', '--out', d,
     '--pending', path.join(d, 'p'), '--weekly', weekly], { env: env(), encoding: 'utf8' });
   // la plantilla del nocturno le pasa el informe al resumen (la de operaciones tiene su copia en su repo)
@@ -383,6 +480,12 @@ test('T8 ResumenDeLaManana_LasPropuestas @story-1.27 @ac-7: el resumen cuenta la
   assert.match(plantilla, /daily-summary\.js deliver [^\n]*\$\{SEM\[@\]\+"\$\{SEM\[@\]\}"\}/);
   const js = JSON.parse(b.stdout);
   assert.deepStrictEqual(js.revision_semanal.propuestas, [{ patron: 'p1', forma: 'prueba' }, { patron: 'p2', forma: 'regla' }], b.stdout.slice(0, 400));
+  assert.strictEqual(js.revision_semanal.avisos_pendientes, 2, 'la cantidad de avisos de la puerta, no sus textos');
+  // un informe sin `pendientes` no midió los avisos: no es cero
+  fs.writeFileSync(weekly, JSON.stringify({ schema: 1, estado: 'hecho', hasta: '2026-10-19', propuestas: [], merges_no_leidos: [] }));
+  const unmeasured = spawnSync(process.execPath, [SUMMARY, 'build', '--source', 'dependencies', '--today', '2026-10-20', '--json', '--out', d,
+    '--pending', path.join(d, 'p'), '--weekly', weekly], { env: env(), encoding: 'utf8' });
+  assert.strictEqual(JSON.parse(unmeasured.stdout).revision_semanal.avisos_pendientes, null, unmeasured.stdout.slice(0, 400));
 });
 
 test('T9 Guia_LaRevisionSemanal @story-1.27 @ac-8: «Mantener el arnés» dice cuándo corre, qué lee, la regla de patrón y cómo se decide', () => {

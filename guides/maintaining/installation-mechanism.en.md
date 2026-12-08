@@ -26,7 +26,13 @@ policy, leaves state, and starts from a fixed copy that does not live in the tre
 
 ## Where each thing lives
 
-- **The state**: `~/.claude/.tycon-pipeline/harness-state.json` (`schema: 1`): `mode` (`managed` | `developer`), `tree`,
+Everything in this section lives in **the state folder in use**: `~/.tycon/state`. On a machine not yet moved it is
+`~/.claude/.tycon-pipeline`, with the same files inside. The rule is read from the disk (`tycon-home.js`): if
+`~/.tycon/state` exists, that is the one; if not, the usual one. On a moved machine the usual name stays as a link to
+the state in use while something names it; once nothing names it, startup retires it (`doctor` says whether it was
+retired or why it stays).
+
+- **The state**: `~/.tycon/state/harness-state.json` (`schema: 1`): `mode` (`managed` | `developer`), `tree`,
   `sources` (in the internal repos there are two: `harness` and `agent_skills`, each one with `url`, `ref`, `rewrites`, `commit`,
   `previous`), `channel`, `version`, `managed` (the registered pieces), `hold` (the hold a
   `rollback` leaves), `notice` (the pending notice the synchronous hook prints), `last_fetch`, `last_apply`,
@@ -34,16 +40,17 @@ policy, leaves state, and starts from a fixed copy that does not live in the tre
   key»), `first_install` (`{ at, version, fresh }`: it is written only when creating the state from scratch, with `fresh`
   false if the folder already had traces of the pipeline; `first-story.js` reads it to know whether a story is the machine's first). An unreadable state is **not** «not installed»: the commands
   exit 2 naming the problem; `startup` warns and touches nothing.
-- **The lock**: `~/.claude/.tycon-pipeline/harness/harness.lock` (`mkdir`, pid inside, orphaned after 10 minutes). Every
+- **The lock**: `~/.tycon/state/harness/harness.lock` (`mkdir`, pid inside, orphaned after 10 minutes). Every
   command that writes takes it and rereads the state inside. The second session that arrives while the first one works leaves
   silently with 0 (`startup`) or exits 3 «otra sesión está actualizando» (another session is updating). The applier launched by `harness.js` receives
   `TYCON_HARNESS_LOCK_HELD=1` and does not take its own.
-- **The log**: `~/.claude/.tycon-pipeline/harness/startup.log` (rotated at 1 MB). `startup` sends every error there and
+- **The log**: `~/.tycon/state/harness/startup.log` (rotated at 1 MB). `startup` sends every error there and
   **one** line to stdout.
-- **The fixed startup copy**: `~/.claude/.tycon-pipeline/harness/{bootstrap.js, bootstrap-fallback.sh, bootstrap-fallback.ps1}`.
+- **The fixed startup copy**: `~/.tycon/state/harness/{bootstrap.js, bootstrap-fallback.sh, bootstrap-fallback.ps1}`.
   The startup line calls **that copy**, not the tree:
-  - Mac/Linux: `node "$HOME/.claude/.tycon-pipeline/harness/bootstrap.js" || bash "$HOME/.claude/.tycon-pipeline/harness/bootstrap-fallback.sh"`
-  - Windows: `pwsh -NoProfile -ExecutionPolicy Bypass -Command "node '<HOME>/.claude/.tycon-pipeline/harness/bootstrap.js' || & '<HOME>/.claude/.tycon-pipeline/harness/bootstrap-fallback.ps1'"` — without any `$`: on Windows, Claude Code launches the hooks through Git Bash, which eats what starts with `$`; the previous form (`if ($LASTEXITCODE -ne 0)`) exited 1 in every session, and `startup` moves it to this one by itself
+  - Mac/Linux: `node "$HOME/.tycon/state/harness/bootstrap.js" || bash "$HOME/.tycon/state/harness/bootstrap-fallback.sh"`
+  - Windows: `pwsh -NoProfile -ExecutionPolicy Bypass -Command "node '<HOME>/.tycon/state/harness/bootstrap.js' || & '<HOME>/.tycon/state/harness/bootstrap-fallback.ps1'"` — without any `$`: on Windows, Claude Code launches the hooks through Git Bash, which eats what starts with `$`; the previous form (`if ($LASTEXITCODE -ne 0)`) exited 1 in every session, and `startup` moves it to this one by itself
+  - On a machine not yet moved, both forms name `.claude/.tycon-pipeline` where this says `.tycon/state`.
 
   `bootstrap.js` checks the Node floor, that the link resolves and that the tree has `harness.js`, and launches `harness.js
   startup`; if any of that fails, the shell fallback does the usual `git pull --ff-only --autostash` on both
@@ -88,7 +95,7 @@ With `ask`:
 
 **`latest` + `auto` on a public copy** is receiving what the harness team pushes, within minutes and without your own review. That is
 why the program does not let you reach that combination without the person saying so: writing `auto` in their own hand (the variable, or
-`update.apply` in their own `tycon.json`) is already confirming it; and `channel latest` or `install --channel latest`, when the
+`update.apply` in the machine's own configuration) is already confirming it; and `channel latest` or `install --channel latest`, when the
 application is already `auto` by file, ask in the terminal (without a terminal, 2). `doctor` reminds it on every run.
 
 ## How it updates
@@ -108,7 +115,7 @@ red» (no network). It refuses if a source's `origin` is not the one `install` f
 - **Which ref each channel follows** in a clone of the public repo: `latest` is `refs/heads/mirror/sync` and `stable` is
   `refs/heads/main`. Both are consumed the same way —local branch `tycon/installed` and `reset --hard` to what was fetched—, because the commit of
   `mirror/sync` someone installed stops being an ancestor of everything when the branch is rewritten. The ref comes from the policy in force
-  in each `update`, `startup` and `doctor --fetch`: changing the channel through the variable, through `tycon.json` or through the profile counts the same
+  in each `update`, `startup` and `doctor --fetch`: changing the channel through the variable, through the machine's configuration or through the profile counts the same
   as `channel`. If `mirror/sync` is not there, or its number is lower than `main`'s, `latest` reads `main`.
 - **How a clone of the public repo is recognized**: by its remote, compared against the list the exporter leaves in the copy
   (`scripts/setup/public-remotes.json`; in the internal repos that file does not exist). With any other remote, both channels
@@ -176,7 +183,7 @@ as it was, and `doctor` says it once, as data: «dos clones: en transición» (t
 `~/.tycon/config.json` › team profile › by default). It is `separate` (by default: each clone follows its repo) or
 `unified`. Another value is a policy error: `update` moves nothing and says so. The variable only counts for that
 command —a move made with it is undone in the next session—: to leave a machine re-pointed, the key goes in
-`tycon.json` or in the profile. And the machine's line beats the profile: a machine with `separate` in its `tycon.json` does not
+the machine's configuration or in the profile. And the machine's line beats the profile: a machine with `separate` in its own does not
 re-point even if the profile says `unified`.
 
 **The move** (`scripts/setup/harness/repoint.js`) runs by itself with the key on `unified`, the machine on `managed` and the

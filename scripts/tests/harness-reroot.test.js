@@ -20,7 +20,10 @@
  *   T21 sin renames.json da lo mismo; `--only-existing` no toca una ruta que no existe bajo `<a>`;
  *   T22 los errores, de a uno: `<a>` que no existe (1, sin escribir), un archivo que no parsea, un plist binario sin
  *       plutil, un archivo que no se puede respaldar (nombrados, los demás siguen), `--check` (cuenta y no escribe) y
- *       `--reroot` con una sola ruta (2, con el uso).
+ *       `--reroot` con una sola ruta (2, con el uso);
+ *   T23 una carpeta que no se puede listar (los LaunchAgents, los comandos) no es una carpeta vacía: va en la lista como
+ *       ilegible, la cuenta y la reescritura la nombran en sus notas y no tocan lo de adentro; una que no existe no
+ *       deja nota.
  */
 const LABLIB = require('./lib/relocate-lab.js');
 
@@ -278,4 +281,45 @@ test('T22 Reroot_Errors_TargetMissing_Unparseable_BinaryNoPlutil_Unwritable_Chec
   assert.strictEqual(r6.rc, 2, `${r6.out}${r6.err}`);
   assert.match(r6.err, /--reroot <de> <a>/);
   assert.strictEqual(homeHash(h5), hash5);
+});
+
+// ── T23 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('T23 Reroot_UnlistableFolder_IsNotEmpty_NamedInNotes_MissingFolderStaysSilent', () => {
+  const C = clone('carpetas');
+  // una carpeta que no existe es «no hay»: ni entrada ilegible ni nota
+  const h0 = home('sin-carpetas'); const m0 = machine(LAB, h0, C, { plists: false });
+  fs.rmSync(path.join(h0, '.claude', 'commands'), { recursive: true, force: true });
+  const env0 = machineEnv(h0);
+  assert.deepStrictEqual(LN.rerootFiles({ home: h0, env: env0 }).filter((x) => x.unreadable), [], 'una carpeta que no existe salió como ilegible');
+  assert.deepStrictEqual(LN.countRegistered({ from: m0.legacy, home: h0, env: env0 }).notes, [], 'una carpeta que no existe dejó una nota');
+  if (IS_WIN || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+    process.stdout.write('# ⏭ T23: NO MEDIDO — una carpeta que no se puede listar (Windows o root: no hay permiso que negar así)\n');
+    return;
+  }
+  // sin permiso para listarlas: las dos van en la lista como ilegibles, y la cuenta y la reescritura lo dicen
+  const h = home('carpetas-cerradas'); const m = machine(LAB, h, C);
+  const fakeCtl = fakeLaunchctl(LAB, path.join(LAB, 'l23.log'));
+  const env = machineEnv(h, { LAUNCHCTL_BIN: fakeCtl });
+  const agents = path.join(h, 'Library', 'LaunchAgents');
+  const commands = path.join(h, '.claude', 'commands');
+  const plistBefore = fs.readFileSync(m.files.plistLoaded, 'utf8');
+  const commandBefore = fs.readFileSync(m.files.ownCommand, 'utf8');
+  fs.chmodSync(agents, 0o000); fs.chmodSync(commands, 0o000);
+  let files; let counted; let r;
+  try {
+    files = LN.rerootFiles({ home: h, env });
+    counted = LN.countRegistered({ from: m.legacy, home: h, env });
+    r = reroot(h, ['--reroot', m.legacy, m.place], { LAUNCHCTL_BIN: fakeCtl });
+  } finally { fs.chmodSync(agents, 0o755); fs.chmodSync(commands, 0o755); }
+  assert.deepStrictEqual(files.filter((x) => x.unreadable).map((x) => [x.label, x.type, x.file]), [['LaunchAgents', 'folder', agents], ['commands', 'folder', commands]],
+    `las carpetas sin permiso no salieron como ilegibles: ${JSON.stringify(files.map((x) => x.label))}`);
+  assert.ok(files.every((x) => !x.label.startsWith('LaunchAgents/') && !x.label.startsWith('commands/')), 'listó archivos de una carpeta que no pudo leer');
+  for (const name of ['LaunchAgents', 'commands']) {
+    assert.ok(counted.notes.some((n) => new RegExp(`^${name}: no se pudo listar la carpeta \\(E[A-Z]+\\)$`).test(n)), `la cuenta no dijo que no listó ${name}: ${JSON.stringify(counted.notes)}`);
+    assert.match(r.out, new RegExp(`${name} \\(.*\\): no pude listar la carpeta \\(E[A-Z]+\\)`), r.out);
+  }
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.strictEqual(fs.readFileSync(m.files.plistLoaded, 'utf8'), plistBefore, 'tocó un plist de la carpeta que no pudo listar');
+  assert.strictEqual(fs.readFileSync(m.files.ownCommand, 'utf8'), commandBefore, 'tocó un comando de la carpeta que no pudo listar');
+  assert.strictEqual(legacyMentions(JSON.stringify(hookCommands(readJson(m.files.settings)))), 0, 'los demás no siguieron');
 });

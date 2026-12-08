@@ -948,7 +948,7 @@ function ownPlan(ctx, tree, existing, { pinned = null, notes = [] } = {}) {
   }
   const policy = ctx.opts.channel ? policyOf(ctx, tree) : null;
   if (policy && policy.channel !== ctx.opts.channel) {
-    own.push({ kind: 'channel', where: mod('tycon-home').legacyConfigFile(ctx.home), id: 'channel', action: 'update' });
+    own.push({ kind: 'channel', where: mod('tycon-home').configFile(ctx.home), id: 'channel', action: 'update' });
     if (existing) stateAction = 'update';
   }
   // el canal del estado distinto del de la política: install lo reescribe (lo mismo que hace adentro del candado)
@@ -956,10 +956,10 @@ function ownPlan(ctx, tree, existing, { pinned = null, notes = [] } = {}) {
   // `--profile`: se escribe en ~/.tycon/config.json si el archivo no dice ya ese valor
   if (ctx.opts.profile) {
     const had = machineProfile(ctx);
-    if (had !== ctx.opts.profile) own.push({ kind: 'profile', where: mod('tycon-home').legacyConfigFile(ctx.home), id: 'install.profile', action: had ? 'update' : 'add' });
+    if (had !== ctx.opts.profile) own.push({ kind: 'profile', where: mod('tycon-home').configFile(ctx.home), id: 'install.profile', action: had ? 'update' : 'add' });
   }
   // lo contestado en las preguntas (integraciones, paquete del stack): también va a ~/.tycon/config.json
-  for (const w of ctx.configWrites || []) own.push({ kind: 'config', where: mod('tycon-home').legacyConfigFile(ctx.home), id: w.key, action: w.had ? 'update' : 'add' });
+  for (const w of ctx.configWrites || []) own.push({ kind: 'config', where: mod('tycon-home').configFile(ctx.home), id: w.key, action: w.had ? 'update' : 'add' });
   // la copia fija registrada en el estado distinta de la del árbol: install reescribe el estado (copyBootstrap)
   if (existing && JSON.stringify((existing.bootstrap && existing.bootstrap.sha256) || null) !== JSON.stringify(bootstrapSha(tree))) stateAction = 'update';
   own.push({ kind: 'state', where: S.paths(ctx.home).file, id: path.basename(S.paths(ctx.home).file), action: stateAction });
