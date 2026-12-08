@@ -77,6 +77,15 @@ default_tags: "tycon"
 El servidor es el del repo de GitLab con esa ruta que declara `team-repos.json`. Si el archivo está y no se puede leer,
 la operación contesta «no medido»: no manda nada al servidor público por las dudas.
 
+## Los pendientes del equipo
+
+Las deudas y las propuestas de guías van al tablero del sitio, salvo que el perfil del equipo elija GitLab para
+ellos: `integrations.platform.pending: "gitlab"` y el proyecto en `integrations.platform.pending_place: { "project":
+"grupo/proyecto" }`. Cada pendiente es un issue con la etiqueta `pendiente/<clase>` y la clave al principio del título
+(`DEF-12 · …`). Crear con una clave que ya está abierta devuelve ese issue, sin otro. Cerrar comenta el motivo y cierra el
+issue, y sólo cierra issues con esa etiqueta. Una lista que no se leyó entera es «no medido». Los escribe y los lee sólo
+la puerta de los pendientes (`docs/pendientes-la-puerta.md`).
+
 ## El remoto de un clon
 
 GitLab no tiene un servidor único, así que un remoto se reconoce por lo que la organización declaró: el `origin` de un

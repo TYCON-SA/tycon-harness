@@ -79,6 +79,15 @@ default_tags: "tycon"
 The server is the one of the GitLab repo with that path declared in `team-repos.json`. If the file is there and cannot
 be read, the operation answers «no medido» (not measured): it sends nothing to the public server just in case.
 
+## The team's pending items
+
+Debts and guide proposals go to the site board, unless the team profile picks GitLab for them:
+`integrations.platform.pending: "gitlab"` and the project in `integrations.platform.pending_place: { "project":
+"group/project" }`. Each pending item is an issue with the label `pendiente/<kind>` and its key at the start of the title
+(`DEF-12 · …`). Creating with a key that is already open returns that issue, without another one. Closing comments the
+reason and closes the issue, and it only closes issues with that label. A list that was not read whole is «not
+measured». Only the pending-items door writes and reads them (`docs/pendientes-la-puerta.md`).
+
 ## A clone's remote
 
 GitLab has no single server, so a remote is recognized by what the organization declared: a clone's `origin` is GitLab
