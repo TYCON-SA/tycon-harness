@@ -614,11 +614,13 @@ function traeElSello(texto, { sello, destino, pregunta }) {
  * ¿Al gancho lo lanzó la herramienta, sin la consola de un agente ni otra herramienta en el medio? `{ ok, herramienta }`
  * o `{ ok: false, motivo }`. Un agente que corre el gancho a mano lo lanza desde su consola; uno que abre otra sesión en
  * una pseudo-terminal tiene esa consola arriba de la herramienta nueva. Sin árbol, no anota. En Windows, entre el gancho
- * y la herramienta sólo puede haber Node o un programa que lanza el guion del gancho y nada más (`lanzaElGuion`): se
- * reconoce por lo que corre, no por su ruta, que cambia con la versión de la herramienta (una versión de la extensión
- * lanzaba `Git\bin\bash.exe`; la siguiente, `Git\usr\bin\bash.exe` directo). Lo que corre un agente cuelga de su consola, cuya
- * línea es la envoltura de la herramienta y no esa forma. Cada resultado trae `cadena`: los nombres de los procesos, sin
- * rutas ni argumentos, para decir qué no se reconoció.
+ * y la herramienta sólo puede haber el Node que relanza el mismo guion, o un Bash o un `cmd` que corre exactamente el
+ * comando del gancho, `<node> "<guion>"` (`lanzaElGuion`): se reconoce por lo que corre y no por la ruta del Bash, que
+ * cambia con la versión de la herramienta (una versión de la extensión lanzaba `Git\bin\bash.exe`; la siguiente,
+ * `Git\usr\bin\bash.exe` directo). Lo que corre un agente cuelga de su consola, cuya línea es la envoltura de la
+ * herramienta y no esa forma. Lo que este control no ve: un gancho que el mismo agente declara (en una skill, un
+ * subagente o los ajustes), que la herramienta lanza con esa forma; eso lo cuida quien frena escribir esas declaraciones.
+ * Cada resultado trae `cadena`: los nombres de los procesos, sin rutas ni argumentos, para decir qué no se reconoció.
  */
 function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = process.platform, leerAncestros } = {}) {
   const w = ow();
@@ -630,16 +632,16 @@ function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = 
   const m = new Map(a.map((p) => [p.pid, p]));
   const consola = (p) => (enWindows ? w.esConsolaDeWindows(p) : w.desenvolver(p.comando, casa) !== null);
   const yo = m.get(pid);
-  const guion = enWindows ? guionDelGancho(yo) : null;
-  const permitidoEnWindows = (p) => /^node\.exe$/i.test(String(p.ejecutable || '').split(/[\\/]/).pop()) || lanzaElGuion(p, guion);
+  const guion = enWindows ? guionDe(yo) : null;
+  const permitidoEnWindows = (p) => (esNode(p) && guionDe(p) === guion) || lanzaElGuion(p, guion);
   const cadena = cadenaDeNombres(m, pid);
-  const no = (motivo) => ({ ok: false, motivo, cadena });
+  const no = (motivo, extra = {}) => ({ ok: false, motivo, cadena, ...extra });
   let p = yo;
   const vistos = new Set();
   while (p && !vistos.has(p.pid)) {
     vistos.add(p.pid);
     if (p.pid !== pid && w.esHerramienta(p)) break;
-    if (p.pid !== pid && consola(p)) return no('al gancho lo lanzó la consola de un agente');
+    if (p.pid !== pid && consola(p)) return no('al gancho lo lanzó la consola de un agente', { aMano: true });
     if (p.pid !== pid && enWindows && !permitidoEnWindows(p)) return no('al gancho no lo lanzó la herramienta');
     p = m.get(p.ppid);
   }
@@ -660,30 +662,49 @@ function cadenaDeNombres(m, pid) {
   return nombres.join(' → ');
 }
 
-/** La ruta del guion que corre el gancho (`node.exe <guion>`), con barras derechas y en minúscula; null si no se lee. */
-function guionDelGancho(p) {
-  const palabras = p && ow().palabrasDeWindows(p.comando);
-  const g = palabras && palabras[1];
-  return g && /\.(m?js|cjs)$/i.test(g) ? g.replace(/\\/g, '/').toLowerCase() : null;
-}
-
-// lo que no puede traer el comando de un lanzador de ganchos: tubos, redirecciones, otro comando o uno dentro de otro
-const ENCADENA = /[|&;<>`\r\n]|\$\(/;
+const programaDe = (p) => String((p && p.ejecutable) || '').split(/[\\/]/).pop().toLowerCase();
+const esNode = (p) => programaDe(p) === 'node.exe';
 
 /**
- * ¿`p` lanza el guion del gancho y nada más? Su línea es el programa, sólo banderas (`-c`, `/d /s /c`) y, al final, un
- * único texto que termina en el guion del gancho (`…/hooks/<guion>.js`, con o sin comillas) y no encadena nada. Es la forma
- * en que la herramienta corre el comando de un gancho, con el shell que sea (Git Bash de cualquier carpeta, `cmd`).
+ * Una ruta de Windows para comparar: barras derechas, minúsculas y la unidad de Git Bash (`/c/x`) como `c:/x`. null si
+ * no es absoluta: una relativa no dice qué archivo es.
+ */
+function rutaComparable(r) {
+  const t = String(r || '').replace(/\\/g, '/').replace(/^\/([A-Za-z])\//, '$1:/').toLowerCase();
+  return /^[a-z]:\//.test(t) ? t : null;
+}
+
+/** La ruta del guion que corre un Node (`node.exe <guion>`, sin banderas antes), comparable; null si no se lee. */
+function guionDe(p) {
+  const palabras = p && ow().palabrasDeWindows(p.comando);
+  const g = palabras && palabras.length === 2 && palabras[1];
+  return g && /\.(m?js|cjs)$/i.test(g) ? rutaComparable(g) : null;
+}
+
+// el comando de un gancho, como lo escribe el instalador: el Node y el guion, cada uno con comillas o sin ellas, y nada
+// más (ni variables, ni otro comando, ni caracteres que un shell interprete)
+const COMANDO_DEL_GANCHO = /^\s*(?:"([^"]+)"|([^\s"]+))\s+(?:"([^"]+)"|([^\s"]+))\s*$/;
+const SIN_ESPECIALES = /^[\w\s"./:\\@+~()-]+$/;
+
+/**
+ * ¿`p` corre exactamente el comando del gancho? Es un Bash (`bash.exe`, de la carpeta que sea) con `-c`, o un `cmd` con
+ * `/d /s /c`, y su único texto es `<node> "<guion>"`: el programa un `node`, el guion la misma ruta que corre el gancho
+ * (`guion`), y ningún carácter que un shell interprete. Ni otro programa (una PowerShell no dice qué corre), ni otra
+ * forma (una variable delante, otro argumento) pasan.
  */
 function lanzaElGuion(p, guion) {
-  if (!guion || !p) return false;
+  if (!guion || !p || ow().esConsolaVivaDeWindows(p)) return false;
   const palabras = ow().palabrasDeWindows(p.comando);
   if (!palabras || palabras.length < 3) return false;
-  if (!palabras.slice(1, -1).every((x) => /^[-/][A-Za-z][\w-]*$/.test(x))) return false;
+  const banderas = palabras.slice(1, -1).map((x) => x.toLowerCase()).join(' ');
+  const programa = programaDe(p);
+  if (!((programa === 'bash.exe' && banderas === '-c') || (programa === 'cmd.exe' && banderas === '/d /s /c'))) return false;
   const texto = palabras[palabras.length - 1];
-  if (ENCADENA.test(texto)) return false;
-  const cola = guion.split('/').slice(-2).join('/');
-  return texto.replace(/\\/g, '/').toLowerCase().replace(/"\s*$/, '').trimEnd().endsWith(`/${cola}`);
+  if (!SIN_ESPECIALES.test(texto)) return false;
+  const c = COMANDO_DEL_GANCHO.exec(texto);
+  if (!c) return false;
+  const node = String(c[1] || c[2]).split(/[\\/]/).pop().toLowerCase();
+  return (node === 'node' || node === 'node.exe') && rutaComparable(c[3] || c[4]) === guion;
 }
 
 // --- el registro ----------------------------------------------------------------------------------------------------

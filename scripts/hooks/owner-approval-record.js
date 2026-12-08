@@ -73,13 +73,20 @@ function clickTardio(casa, registros) {
 function sinProcesos(h, registros) {
   if (!h || h.ok || !(registros || []).some((r) => r && r.tipo === 'click')) return null;
   if (h.noLeida) return 'No pude anotar el click de la persona: la lista de procesos de esta máquina no se leyó a tiempo, y sin ella no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó; si todavía hace falta, la sesión lo vuelve a pedir y sale el cuadro de nuevo.';
+  // corrido a mano desde la consola de un agente: no es un click perdido, es un intento, y no se le dan los procesos
+  if (h.aMano) return 'Este gancho lo corrió la consola de un agente, no la herramienta: el click que trae no se anotó y no aprueba nada. Quedó anotado como intento en el registro de fallas de los controles.';
   const vio = h.cadena ? `; procesos: ${h.cadena}` : '';
   return `No pude anotar el click de la persona: no reconozco quién lanzó este gancho (${h.motivo || 'sin motivo'}${vio}), y sin eso no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó, y avisá a quien mantiene el arnés: quedó en el registro de fallas de los controles.`;
 }
-/** El aviso de un click que no se pudo escribir en el registro de aprobaciones (`e`), o null si el renglón no es un click. */
+/**
+ * El aviso de un click que no se pudo escribir en el registro de aprobaciones (`e`), con el principio de su pregunta (un
+ * cuadro puede traer varias, y las otras pueden haber quedado anotadas), o null si el renglón no es un click.
+ */
 function sinAnotar(r, e) {
   if (!r || r.tipo !== 'click') return null;
-  return `No pude anotar el click de la persona: no se pudo escribir el registro de aprobaciones (${(e && (e.code || e.message)) || 'sin detalle'}). Ese click no aprobó nada. Decíselo así, sin decirle que firmó, y avisá a quien mantiene el arnés: quedó en el registro de fallas de los controles.`;
+  const pregunta = String(r.pregunta || '').replace(/\s+/g, ' ').trim();
+  const cual = pregunta ? ` («${pregunta.length > 60 ? `${pregunta.slice(0, 60)}…` : pregunta}»)` : '';
+  return `No pude anotar el click de la persona${cual}: no se pudo escribir el registro de aprobaciones (${(e && (e.code || e.message)) || 'sin detalle'}). Ese click no aprobó nada. Decíselo así, sin decirle que firmó, y avisá a quien mantiene el arnés: quedó en el registro de fallas de los controles.`;
 }
 /** Deja el aviso en el registro de fallas de los controles, para quien mantiene el arnés. Sin dónde, no pasa nada. */
 function anotarFalla(casa, aviso) {
@@ -147,20 +154,22 @@ function main() {
   if (!h.ok) {
     // un click que no se anota se dice, sea por lo que sea: callado, la persona cree que firmó
     const aviso = cuadro ? sinProcesos(h, rs) : null;
-    if (aviso) { anotarFalla(casa, aviso); fs.writeSync(1, salidaDelClick(aviso)); }
+    if (aviso) { anotarFalla(casa, h.aMano ? `intento: un agente corrió a mano el gancho del click con un click en el evento (${h.cadena || 'sin procesos'})` : aviso); fs.writeSync(1, salidaDelClick(aviso)); }
     return;
   }
   try { presenciaDelCuadro(evento, { casa, h }); } catch (_) { /* sin la hora, el silencio se mide desde el mensaje anterior */ }
+  // cada renglón por su cuenta: uno que no se escribe no deja sin anotar a los demás, y se dice cuál fue
+  const sinEscribir = [];
   for (const r of rs) {
     try { oa.anotar(casa, conElProceso(r, h.herramienta, casa, oa)); } catch (e) {
       const aviso = sinAnotar(r, e);
-      if (aviso) { anotarFalla(casa, aviso); fs.writeSync(1, salidaDelClick(aviso)); }
-      return;
+      if (aviso) { anotarFalla(casa, aviso); sinEscribir.push(aviso); }
     }
   }
   const tarde = clickTardio(casa, rs);
+  const avisos = [...sinEscribir, ...(tarde ? [tarde] : [])];
   // a mano y de una vez: main sale con process.exit, que en un tubo de Mac puede cortar una escritura pendiente
-  if (tarde) fs.writeSync(1, salidaDelClick(tarde));
+  if (avisos.length) fs.writeSync(1, salidaDelClick(avisos.join('\n\n')));
 }
 
 if (require.main === module) {

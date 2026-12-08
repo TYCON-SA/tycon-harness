@@ -1274,6 +1274,21 @@ test('Gancho_EnWindows_SoloPasaElQueLanzaElGuionDelGancho', () => {
   assert.match(rechazo([consola, bashDelGancho(GIT_USR)]).motivo, /consola de un agente/);
   // y una consola que no se reconoce como tal (otra forma de envoltura): no lanza sólo el gancho, no pasa
   rechazo([[GIT_USR, `"${GIT_USR}" -c "nueva-envoltura && eval 'x'"`], bashDelGancho(GIT_USR)]);
+  // otro programa que no dice qué corre, aunque su línea tenga la forma: una PowerShell con el comando en la línea
+  const PWSH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+  rechazo([[PWSH, `"${PWSH}" -NoProfile -NonInteractive -Command "${VM_COMANDO.replace(/"/g, '\\"')}"`]]);
+  // un cmd con una variable (se expande antes de leer el resto) o con otras banderas
+  rechazo([['C:\\WINDOWS\\system32\\cmd.exe', `C:\\WINDOWS\\system32\\cmd.exe /d /s /c "%NODO% ${VM_GANCHO}"`]]);
+  rechazo([['C:\\WINDOWS\\system32\\cmd.exe', `C:\\WINDOWS\\system32\\cmd.exe /k "${VM_COMANDO}"`]]);
+  // un guion propio en otra carpeta que también se llama hooks, una variable delante, otro programa con bandera y ruta
+  rechazo([bashDelGancho(GIT_USR, 'node C:/tmp/hooks/owner-approval-record.js')]);
+  rechazo([bashDelGancho(GIT_USR, `NODE_OPTIONS=--require=C:/tmp/pre.js node "${VM_GANCHO}"`)]);
+  rechazo([bashDelGancho(GIT_USR, `C:/tmp/x.exe -q ${VM_GANCHO}`)]);
+  // un Node en el medio que corre otro guion (el del agente, que lanza el gancho real con un evento inventado)
+  rechazo([bashDelGancho(GIT_USR, 'node C:/tmp/lanzador.js'), [VM_NODE, `${VM_NODE} C:/tmp/lanzador.js`]]);
+  // el Node que relanza el mismo guion sí pasa (el piso de Node), y el comando sin comillas también
+  assert.ok(enLaVm(deLaVm([bashDelGancho(GIT_USR), [VM_NODE, `${VM_NODE} ${VM_GANCHO}`]])).ok, 'el piso de Node');
+  assert.ok(enLaVm(deLaVm([bashDelGancho(GIT_USR, `node ${VM_GANCHO}`)])).ok, 'sin comillas');
   // cada motivo trae los procesos que vio, sin rutas ni argumentos
   assert.strictEqual(rechazo([bashDelGancho(GIT_USR, 'node C:/x/otro.js')]).cadena, 'node.exe → bash.exe → claude.exe → Code.exe');
 });
@@ -1290,9 +1305,16 @@ test('Gancho_ClickNoReconocido_LoDiceConLosProcesos', () => {
   assert.strictEqual(sinProcesos(h, []), null);
   assert.strictEqual(sinProcesos(h, [{ tipo: 'mensaje' }]), null);
   assert.strictEqual(sinProcesos({ ok: true }, [{ tipo: 'click' }]), null);
-  // y un click reconocido que no se pudo escribir (sin permiso en la carpeta, disco lleno) también se dice
+  // corrido a mano desde la consola de un agente: se dice como intento, sin darle los procesos
+  const aMano = enLaVm(deLaVm([[GIT_USR, `"${GIT_USR}" -c "source /c/Users/dev/.claude/shell-snapshots/snapshot-bash-1-a.sh 2>/dev/null || true && eval 'x' && pwd -P >| /c/x-cwd"`]]));
+  assert.strictEqual(aMano.aMano, true);
+  const intento = sinProcesos(aMano, [{ tipo: 'click' }]);
+  assert.match(intento, /lo corrió la consola de un agente.*no se anotó y no aprueba nada.*como intento/);
+  assert.doesNotMatch(intento, /bash\.exe|claude\.exe/);
+  // y un click reconocido que no se pudo escribir (sin permiso en la carpeta, disco lleno) también se dice, con cuál
   const { sinAnotar } = require('../hooks/owner-approval-record.js');
   assert.match(sinAnotar({ tipo: 'click' }, Object.assign(new Error('x'), { code: 'EPERM' })), /No pude anotar el click de la persona: no se pudo escribir el registro de aprobaciones \(EPERM\).*no aprobó nada/);
+  assert.match(sinAnotar({ tipo: 'click', pregunta: '¿Abrir el pendiente?' }, { code: 'ENOSPC' }), /el click de la persona \(«¿Abrir el pendiente\?»\): .*\(ENOSPC\)/);
   assert.strictEqual(sinAnotar({ tipo: 'modo' }, new Error('x')), null, 'elegir el modo no aprueba nada: no hay click que avisar');
 });
 
