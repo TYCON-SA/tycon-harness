@@ -119,13 +119,14 @@ make_dist() {
   fi
   if [ "$rc" = "0" ]; then
     printf '#!/bin/sh\n# node de juguete (harness-node.test.sh)\nif [ "${1:-}" = "--version" ]; then echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$v" "$REAL_NODE" > "$root/bin/node"
-  elif [ "$rc" = "lento" ] || [ "$rc" = "lento-siempre" ]; then
+  elif [ "$rc" = "lento" ] || [ "$rc" = "lento6" ] || [ "$rc" = "lento-siempre" ]; then
     # node de juguete sano que tarda en su primer arranque, como un .exe recién bajado que el antivirus revisa: sólo un
     # arranque que termina lo deja revisado (uno cortado por el plazo, no). Con lento-siempre tarda en cada arranque.
     # La marca va afuera del árbol, una por versión
     local marca="$BASE/arranco-$v"; rm -f "$marca"
-    if [ "$rc" = "lento" ]; then
-      printf '#!/bin/sh\nif [ "${1:-}" = "--version" ]; then if [ ! -e "%s" ]; then sleep 2; : > "%s"; fi; echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$marca" "$marca" "$v" "$REAL_NODE" > "$root/bin/node"
+    if [ "$rc" = "lento" ] || [ "$rc" = "lento6" ]; then
+      local espera=2; [ "$rc" = "lento6" ] && espera=6
+      printf '#!/bin/sh\nif [ "${1:-}" = "--version" ]; then if [ ! -e "%s" ]; then sleep %s; : > "%s"; fi; echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$marca" "$espera" "$marca" "$v" "$REAL_NODE" > "$root/bin/node"
     else
       printf '#!/bin/sh\nif [ "${1:-}" = "--version" ]; then sleep 6; echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$v" "$REAL_NODE" > "$root/bin/node"
     fi
@@ -311,6 +312,20 @@ if [ -z "$WIN" ]; then
   limpio "{\"last_failure\":{\"at\":\"$(node -p 'new Date(Date.now()-3600e3).toISOString()')\",\"reason\":\"sin red\"}}"
   r="$(hn_plazos startup 4000)"
   [ "$(target)" = "$V8" ] && [ "$(field "$r" status)" = "skipped" ] && ok "T12b dentro de la ventana de 6 h, sin plazo largo y sin sacar el enlace" || bad "T12b ventana: $r · $(target)"
+  # la bajada usa el plazo largo, no el de siempre: un primer arranque de 6 s (más que los 5 de siempre) entra en 8
+  V9="v24.29.0"; limpio; make_dist "$V9" lento6; write_list "$V9"
+  r="$(hn_plazos manual 8000)"
+  [ "$(field "$r" status)" = "installed" ] && [ "$(target)" = "$V9" ] && ok "T12b la bajada espera el plazo largo, no los 5 s de siempre" || bad "T12b bajada con plazo corto: $r"
+  # las fallas pasajeras seguidas tienen tope: a la tercera, la versión queda incompatible con su motivo
+  V10="v24.30.0"; limpio; make_dist "$V10" lento-siempre; write_list "$V10"
+  hn_plazos manual 1000 >/dev/null; hn_plazos manual 1000 >/dev/null
+  [ -z "$(field "$(record)" incompatible)" ] && ok "T12b dos fallas pasajeras seguidas no marcan" || bad "T12b marcó antes del tope: $(record)"
+  hn_plazos manual 1000 >/dev/null
+  if [ "$(field "$(record)" incompatible)" = "$V10" ] && printf '%s' "$(field "$(record)" incompatible_por)" | grep -q "3 intentos seguidos" && node -e 'const H=require(process.argv[1]);process.exit(H.porPlazo(H.readRecord({}))?1:0)' "$HN"; then ok "T12b a la tercera queda incompatible, y esa marca no se reintenta"; else bad "T12b tope: $(record)"; fi
+  # una incompatible de verdad anota su motivo, y una marca vieja por la bajada sin red no se toma por plazo vencido
+  limpio; make_dist "$V6" 1; write_list "$V6"; hn_plazos manual 1000 >/dev/null
+  printf '%s' "$(field "$(record)" incompatible_por)" | grep -q "no arranca" && ok "T12b la marca de verdad anota su motivo" || bad "T12b sin motivo: $(record)"
+  node -e 'const H=require(process.argv[1]);process.exit(H.porPlazo({incompatible:"v1",last_failure:{reason:"sin red (ETIMEDOUT)"}})?1:0)' "$HN" && ok "T12b una marca vieja con «sin red (ETIMEDOUT)» no cuenta como plazo vencido" || bad "T12b porPlazo toma la bajada sin red"
   # una marca de incompatible que dejó un plazo vencido (versiones de antes) no frena el arranque, pasadas las 6 horas
   make_dist "$V7" lento; write_list "$V7"
   limpio "{\"incompatible\":\"$V7\",\"last_failure\":{\"at\":\"$(node -p 'new Date(Date.now()-7*3600e3).toISOString()')\",\"reason\":\"el Node bajado no arranca en esta máquina (no arranca (ETIMEDOUT))\"}}"

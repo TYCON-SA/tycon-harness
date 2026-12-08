@@ -53,6 +53,8 @@ const PROBE_MS = 5000;
 // sea sano (T-389: en la VM, 13 s después de bajarlo venció; el mismo binario ya revisado arranca en 0,2 s). Un plazo
 // vencido no dice que no arranque: es una falla pasajera, nunca «incompatible»
 const FIRST_RUN_MS = 60000;
+// las fallas pasajeras seguidas de una misma versión que valen antes de marcarla incompatible
+const PASAJERAS_TOPE = 3;
 const MANIFEST = '.tycon-node.json';
 const RECORD = 'harness-node.json';
 // la forma sin comillas
@@ -278,8 +280,10 @@ function fetchToFile(url, file, { tree, env, budgetS }) {
 // `incompatible_por`; las marcas de antes no lo tienen y se lee la última falla
 function porPlazo(rec) {
   if (!rec || !rec.incompatible) return false;
-  const motivo = rec.incompatible_por !== undefined ? rec.incompatible_por : rec.last_failure && rec.last_failure.reason;
-  return /ETIMEDOUT/.test(String(motivo || ''));
+  // con el motivo propio, sólo un plazo vencido de la prueba de arranque; en las marcas de antes, el texto exacto que
+  // dejaban (un «sin red (ETIMEDOUT)» de la bajada no es eso)
+  if (rec.incompatible_por !== undefined) return /\(ETIMEDOUT\)/.test(String(rec.incompatible_por)) && !/intentos seguidos/.test(String(rec.incompatible_por));
+  return /no arranca en esta máquina \(no arranca \(ETIMEDOUT\)\)/.test(String((rec.last_failure && rec.last_failure.reason) || ''));
 }
 
 /**
@@ -324,7 +328,9 @@ function ensure({ tree = DEFAULT_TREE, env = process.env, platform = process.pla
       const kb = p.binIn(kept);
       let same = false;
       try { same = sha256File(kb) === entry.binarySha; } catch (_) { same = false; }
-      const kp = same ? probe(kb, { cache: false, timeoutMs: largo }) : { ok: false };
+      // el mismo binario que current, ya mirado con el plazo largo: no se espera dos veces
+      const mismo = probadoLargo && (() => { try { return fs.realpathSync(kb) === fs.realpathSync(p.bin); } catch (_) { return false; } })();
+      const kp = !same ? { ok: false } : mismo ? cur : probe(kb, { cache: false, timeoutMs: largo });
       if (same && kp.ok && kp.version === list.version) {
         const before = TH.linkTarget(p.current);
         try {
@@ -353,13 +359,23 @@ function ensure({ tree = DEFAULT_TREE, env = process.env, platform = process.pla
     const r = install({ tree, env, platform, list, entry, pk, p, log, rec, firstRunMs: Math.max(probeMs, firstRunMs) });
     if (!r.ok) {
       rec.last_failure = { at: nowIso(), reason: r.reason };
+      // las fallas pasajeras seguidas de la misma versión tienen tope: un binario que nunca contesta (o que la carpeta no
+      // deja lanzar) no se baja cada 6 horas para siempre
+      rec.pasajeras = r.pasajera ? (rec.pasajeras_de === list.version ? (Number(rec.pasajeras) || 0) : 0) + 1 : 0;
+      rec.pasajeras_de = list.version;
+      if (!r.pasajera) { delete rec.pasajeras; delete rec.pasajeras_de; }
+      const tope = r.pasajera && rec.pasajeras >= PASAJERAS_TOPE;
       // el motivo de la marca va aparte: `last_failure` lo pisa la falla siguiente
-      if (r.incompatible) { rec.incompatible = list.version; rec.incompatible_por = r.reason; }
+      if (r.incompatible || tope) {
+        rec.incompatible = list.version;
+        rec.incompatible_por = tope ? `${PASAJERAS_TOPE} intentos seguidos sin contestar a tiempo (el último: ${r.reason})` : r.reason;
+        delete rec.pasajeras; delete rec.pasajeras_de;
+      }
       try { writeRecord(null, rec); } catch (e) { log(`node del arnés: no pude anotar la falla (${e.message})`); }
       log(`node del arnés: ${r.reason}`);
       return { status: 'failed', reason: r.reason, version: null, notice: noticeFor(r.reason) };
     }
-    delete rec.last_failure; delete rec.incompatible; delete rec.incompatible_por;
+    delete rec.last_failure; delete rec.incompatible; delete rec.incompatible_por; delete rec.pasajeras; delete rec.pasajeras_de;
     writeRecord(null, rec);
     log(`node del arnés: ${list.version} bajado, verificado y enlazado (${fwd(p.current)})`);
     return { status: 'installed', reason: null, version: list.version, notice: null };
@@ -426,7 +442,7 @@ function install({ tree, env, platform, list, entry, pk, p, log, rec, firstRunMs
   if (binSha !== entry.binarySha) return fail(`la huella no coincide (esperaba ${entry.binarySha}, vino ${binSha})`);
   const pr = probe(bin, { cache: false, timeoutMs: firstRunMs });
   // un plazo vencido es pasajero: se reintenta como una falla de red, no se descarta la versión
-  if (pr.pasajera) return fail(`el Node bajado no contestó a tiempo en su primer arranque (${pr.reason}; suele ser el antivirus revisándolo): se reintenta`);
+  if (pr.pasajera) return fail(`el Node bajado no contestó a tiempo en su primer arranque (${pr.reason}; suele ser el antivirus revisándolo): se reintenta`, { pasajera: true });
   if (!pr.ok) return fail(`el Node bajado no arranca en esta máquina (${pr.reason})`, { incompatible: true });
   if (pr.version !== list.version) return fail(`el Node bajado no arranca en esta máquina (dice ${pr.version}, la lista ${list.version})`, { incompatible: true });
   fs.writeFileSync(path.join(inc, MANIFEST), `${JSON.stringify({ version: list.version, platform: pk.key, file: entry.file, sha256: entry.sha256, binary_sha256: binSha, installed_at: nowIso() }, null, 2)}\n`);
