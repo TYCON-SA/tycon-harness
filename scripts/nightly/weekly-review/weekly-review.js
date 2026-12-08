@@ -404,17 +404,20 @@ function comoPendiente(p, hoy, desde, hasta, n) {
   };
 }
 
+/** Lo que la puerta le avisa a una persona en una respuesta (`aviso`), como se guarda y viaja; '' si no avisa nada. */
+const avisoDe = (r) => (r && typeof r.aviso === 'string' ? SWEEP.clean(r.aviso.trim()) : '');
+
 /**
  * Anota las propuestas por la puerta. `{ anotadas, yaEstaban, fallas: [texto], avisos: [texto] }`. Los avisos son lo que
- * la puerta le dice a una persona (`aviso`): el del lugar (el perfil eligió la plataforma sin decir dónde) y el de cada
- * alta (el pendiente quedó sin su etiqueta: la semana que viene no se encuentra y se anota otra vez).
+ * la puerta le dice a una persona: el del lugar (el perfil eligió la plataforma sin decir dónde) y el de cada alta (el
+ * pendiente quedó sin su etiqueta: la semana que viene no se encuentra y se anota otra vez).
  */
 async function anotar(propuestas, hoy, desde, hasta, opts = {}) {
   const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
   const out = { anotadas: [], yaEstaban: [], fallas: [], avisos: [] };
   // el aviso del lugar viene igual en cada respuesta de la puerta: cada texto se guarda una sola vez
   const avisar = (r) => {
-    const t = r && typeof r.aviso === 'string' ? SWEEP.clean(r.aviso.trim()) : '';
+    const t = avisoDe(r);
     if (t && !out.avisos.includes(t)) out.avisos.push(t);
   };
   // una propuesta que ya está abierta con el mismo título (de una vuelta anterior que no terminó, con otra fecha en la
@@ -545,6 +548,11 @@ async function main() {
   // antes de gastar en el agente, que la puerta de los pendientes se pueda leer: sin eso, lo que proponga no tiene dónde
   // quedar, y reintentar costaría otra corrida del agente
   const previa = await require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js')).run('pending.list', { kind: 'propuesta-guia' }, { home: os.homedir() });
+  // lo que la puerta avisa se muestra una vez, también si después no hay nada que anotar o si no se pudo leer
+  const avisos = [];
+  const avisar = (textos) => { for (const t of textos) if (t && !avisos.includes(t)) { avisos.push(t); log(`aviso de los pendientes: ${t}`); } };
+  informe.pendientes = { anotadas: [], ya_estaban: [], fallas: 0, avisos };
+  avisar([avisoDe(previa)]);
   if (!previa.ok) return terminar('no_pudo', `no puedo leer los pendientes (${previa.reason}: ${SWEEP.clean(String(previa.detail || ''))}): no llamo al agente`, 5, false, 'pendientes');
   const r = llamarAgente(pedido, conf);
   informe.tope.costo_usd = r.costo === undefined ? null : r.costo;
@@ -562,10 +570,10 @@ async function main() {
   // a los pendientes, por la puerta (la misma noche dos veces no duplica: crear con una clave abierta devuelve la misma)
   if (v.propuestas.length) {
     const a = await anotar(v.propuestas, hoy, desde, hasta);
-    informe.pendientes = { anotadas: a.anotadas, ya_estaban: a.yaEstaban, fallas: a.fallas.length, avisos: a.avisos };
+    informe.pendientes = { anotadas: a.anotadas, ya_estaban: a.yaEstaban, fallas: a.fallas.length, avisos };
     if (a.anotadas.length) log(`anoté ${a.anotadas.length} propuesta(s) en los pendientes: ${a.anotadas.map((x) => x.id).join(', ')}`);
     if (a.yaEstaban.length) log(`${a.yaEstaban.length} propuesta(s) del ${hoy} ya estaban en los pendientes`);
-    for (const x of a.avisos) log(`aviso de los pendientes: ${x}`);
+    avisar(a.avisos);
     if (a.fallas.length) return terminar('no_pudo', `la puerta de los pendientes no anotó ${a.fallas.length} de ${v.propuestas.length} propuesta(s): ${a.fallas.join(' · ')}`, 5, false, 'pendientes');
   }
   for (const d of v.descartadas) log(`descartada: ${recortar(d.patron || '(sin nombre)', 80)} — ${d.motivo}`);

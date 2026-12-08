@@ -1393,7 +1393,8 @@ function ejecucionesDeLaConstancia(r) {
  * en el clon de mantenimiento (`--weekly`). Sale las dos mañanas siguientes a la semana que revisó (corre el martes a las
  * 02:00 hora de la máquina; el resumen de las 04:00 UTC de ese día puede llegar antes) y después no. Lleva cantidades por
  * forma, de dónde se deciden y la línea en llano del patrón más repetido, que el informe trae ya filtrada de nombres
- * (`lineaLlana`) y que acá se vuelve a filtrar con el mismo filtro. `null` fuera de la ventana o sin informe.
+ * (`lineaLlana`) y que acá se vuelve a filtrar con el mismo filtro. Si la puerta de los pendientes avisó algo al
+ * anotarlas, dice cuántos avisos (el texto queda en el informe). `null` fuera de la ventana o sin informe.
  */
 // por qué no pudo, en una frase fija por causa (el motivo libre del informe no sale: puede nombrar un repo)
 const SEMANAL_NO_PUDO = Object.freeze({ sin_lista: 'no está la lista de propuestas', lista_sucia: 'la lista de propuestas tiene cambios sin commitear',
@@ -1406,6 +1407,9 @@ function leerSemanal(archivo) {
   if (!r || typeof r !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(r.hasta || '')) return { ilegible: true };
   return { informe: r };
 }
+
+/** Cuántos avisos de la puerta de los pendientes trae el informe (`pendientes.avisos`); 0 si no trae. */
+const avisosSemanal = (r) => (r && r.pendientes && Array.isArray(r.pendientes.avisos) ? r.pendientes.avisos.length : 0);
 
 function lineaSemanal(archivo, hoy) {
   const l = leerSemanal(archivo);
@@ -1422,17 +1426,21 @@ function lineaSemanal(archivo, hoy) {
   const sinMirar = (n0(r.repos_sin_mirar) ? ` · ${n0(r.repos_sin_mirar)} repo${n0(r.repos_sin_mirar) === 1 ? '' : 's'} sin mirar` : '')
     + (ilegibles ? ` · ${ilegibles} lugar${ilegibles === 1 ? '' : 'es'} con retros ilegibles` : '');
   if (r.estado === 'sin_retros') return `revisión semanal: no hay retros de la semana; no propuso nada${sinMirar}`;
+  // lo que la puerta de los pendientes avisó (una propuesta anotada sin su etiqueta no se encuentra después y se anota
+  // otra vez): la cantidad, en una frase fija; el texto queda en el informe
+  const nAvisos = avisosSemanal(r);
+  const avisos = nAvisos ? ` · ${nAvisos} aviso${nAvisos === 1 ? '' : 's'} de los pendientes (en el informe de la revisión)` : '';
   if (r.estado !== 'hecho') {
     const por = r.estado === 'sin_agente' ? 'sin agente' : r.estado === 'respuesta_ilegible' ? 'respuesta ilegible' : SEMANAL_NO_PUDO[r.motivo_corto] || 'no pudo leer la semana';
-    return `revisión semanal: no pudo correr (${por})${sinMirar}`;
+    return `revisión semanal: no pudo correr (${por})${sinMirar}${avisos}`;
   }
   const ps = Array.isArray(r.propuestas) ? r.propuestas : [];
-  if (!ps.length) return `revisión semanal: ningún patrón se repitió en la semana${noLeidos}${sinMirar}`;
+  if (!ps.length) return `revisión semanal: ningún patrón se repitió en la semana${noLeidos}${sinMirar}${avisos}`;
   const n = (f) => ps.filter((p) => p && p.forma === f).length;
   let llana = null;
   try { llana = require(path.join(__dirname, '..', 'weekly-review', 'weekly-review.js')).lineaLlana(r.linea_llana); } catch { llana = null; }
   return `revisión semanal: ${ps.length} propuesta${ps.length === 1 ? '' : 's'} (${n('regla')} regla de revisor · ${n('prueba')} prueba · ${n('guia')} línea de guía), `
-    + `se deciden en la lista de propuestas del repo de mantenimiento${noLeidos}${sinMirar}${llana ? ` · lo más repetido: ${llana}` : ''}`;
+    + `se deciden en la lista de propuestas del repo de mantenimiento${noLeidos}${sinMirar}${avisos}${llana ? ` · lo más repetido: ${llana}` : ''}`;
 }
 
 /**
@@ -1448,7 +1456,8 @@ function semanalDetalle(archivo) {
   const recorte = (t) => (typeof t === 'string' ? t.slice(0, 300) : null);
   return { estado: typeof r.estado === 'string' ? r.estado : null, desde: r.desde || null, hasta: r.hasta,
     propuestas: (Array.isArray(r.propuestas) ? r.propuestas : []).map((p) => ({ patron: recorte(p && p.patron), forma: p && typeof p.forma === 'string' ? p.forma : null })),
-    merges_no_leidos: Array.isArray(r.merges_no_leidos) ? r.merges_no_leidos.length : null, repos_sin_mirar: Number.isInteger(r.repos_sin_mirar) ? r.repos_sin_mirar : null };
+    merges_no_leidos: Array.isArray(r.merges_no_leidos) ? r.merges_no_leidos.length : null, repos_sin_mirar: Number.isInteger(r.repos_sin_mirar) ? r.repos_sin_mirar : null,
+    avisos_pendientes: avisosSemanal(r) };
 }
 
 /**
