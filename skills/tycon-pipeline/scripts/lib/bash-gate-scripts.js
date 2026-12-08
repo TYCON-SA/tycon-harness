@@ -36,6 +36,8 @@ const { valoresDeLaVariable } = require('./bash-gate-loop-values.js');
 const NO_CORRE_PROPIOS = ['rg', 'file', 'du', 'cp', 'mv', 'rm', 'ln', 'mkdir', 'touch', 'chmod', 'cmp', 'less', 'readlink',
   'shasum', 'sha1sum', 'sha256sum', 'md5', 'md5sum', 'xxd', 'tar', 'zip', 'rsync', 'scp', 'eslint', 'prettier', 'tsc',
   'black', 'ruff', 'flake8', 'mypy'];
+// un archivo de pruebas, por su nombre (`x.test.js`, `x.test.sh`): lo que corre son sus casos
+const ES_PRUEBA = /\.test\.(?:[cm]?[jt]s|sh)$/i;
 const noCorreSusArgumentos = (programa) => !CORRE_ARCHIVO.test(programa) && programa !== 'cd'
   && (NO_CORRE_PROPIOS.includes(programa) || LEE_ARCHIVOS.has(programa) || VECINOS.has(programa));
 
@@ -241,6 +243,11 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
   // lo anotado de cada guion: si vuelve a correr con otros argumentos (`node t.js; node t.js <historia>`, o abierto
   // antes sin argumentos como candidato de un bucle), se anota otra vez con ellos para la prueba de los argumentos
   const anotados = new Map();
+  // lo revisado (los bytes de main en otra copia) no se lee entero: el grande, porque no se puede, y la prueba chica,
+  // porque sus casos nombran como datos lo que el freno mira (`node --test bash-write-variables.test.js` frenaba por
+  // una constancia escrita en un caso, T-698). Un guion chico que no es una prueba se lee igual aunque sea de main: la
+  // firma de una copia (`run-base-controls.sh`) escribe una constancia y la escribe sólo el instalado
+  const esRevisado = (real, leido) => (leido.grande || ES_PRUEBA.test(real)) && igualAMainDelArbolPropio(real, memo);
   const agregar = (interprete, real, leido, argv, hondo = 0, exento = false) => {
     if (vistos.has(real)) {
       const antes = anotados.get(real);
@@ -248,7 +255,7 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
       // visto antes sólo por el camino del tope (un módulo hondo de un guion que corrió antes): no quedó anotado, y el
       // guion nombrado en el comando se mira siempre, con sus argumentos. Lo que importa ya se recorrió
       else if (hondo === 0 && !antes && !exento) {
-        const revisado = leido.grande && igualAMainDelArbolPropio(real, memo);
+        const revisado = esRevisado(real, leido);
         const entrada = { interprete, archivo: real, texto: leido.texto, argv, grande: leido.grande && !revisado, revisado, carpeta: carpetaDelGuion };
         out.push(entrada);
         anotados.set(real, entrada);
@@ -258,9 +265,10 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
     const cuenta = exento ? 'exentos' : 'revisados';
     if (hondo > 0 && modulos[cuenta]++ >= RECORRIDO_ARCHIVOS) { afuera(interprete, real, leido, argv); return; }
     vistos.add(real);
-    // uno grande de otra copia del arnés con los mismos bytes que main en la misma ruta es lo revisado: no frena por
-    // tamaño, pero sigue la prueba de las historias entre sus argumentos, y lo que importa se mira igual
-    const revisado = !exento && leido.grande && igualAMainDelArbolPropio(real, memo);
+    // uno grande, o una prueba, de otra copia del arnés con los mismos bytes que main en la misma ruta es lo revisado:
+    // no se lee entero, pero sigue la prueba de las constancias y las historias entre sus argumentos, y lo que importa
+    // se mira igual
+    const revisado = !exento && esRevisado(real, leido);
     if (!exento) {
       const entrada = { interprete, archivo: real, texto: leido.texto, argv, grande: leido.grande && !revisado, revisado, carpeta: carpetaDelGuion };
       out.push(entrada);

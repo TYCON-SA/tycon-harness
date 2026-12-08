@@ -410,3 +410,25 @@ test('T11 NodeCheck_NoCorreElGuion', () => {
   assert.equal(e.freno('node --check usa.js; node usa.js'), FRENO, 'y si después corre, frena');
   for (const c of ['bun --check usa.js', 'bun -c usa.js', 'deno run --check usa.js']) assert.equal(e.freno(c), FRENO, `${c}: en bun y deno, --check también corre`);
 });
+
+// T12 PruebaChicaIgualAMain_ConUnaConstanciaEnSusDatos_Pasa (T-698)
+// 🔴 Falla con: leer el texto entero de una prueba chica con los bytes de main como si lo corriera (el 8/12,
+//    `node --test bash-write-variables.test.js` frenaba porque sus casos nombran una constancia como dato), o eximir de
+//    la lectura a un guion chico que no es una prueba: la firma de una copia (`run-base-controls.sh`, idéntico a main)
+//    sigue frenada, porque una constancia la escribe sólo el instalado.
+test('T12 PruebaChicaIgualAMain_ConUnaConstanciaEnSusDatos_Pasa @T-698', () => {
+  const e = escena();
+  const CONSTANCIA = '⛔ una constancia de cambio de control no se escribe a mano';
+  const destino = ['.github', 'control-changes', 'n.md'].join('/');
+  const datos = `'use strict';\n// los comandos que la prueba le pasa al freno, como datos\nmodule.exports = [\`python3 -c "open('${destino}', 'w').write('x')"\`];\n`;
+  fs.writeFileSync(path.join(e.clon, 'scripts', 'tests', 'constancia-en-datos.test.js'), datos);
+  fs.writeFileSync(path.join(e.clon, 'scripts', 'tools', 'escribe-constancia.js'), `require('fs').writeFileSync('${destino}', 'x');\n`);
+  e.git('add', '-A'); e.git('commit', '-q', '-m', 'chicas'); e.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  for (const rel of ['scripts/tests/constancia-en-datos.test.js', 'scripts/tools/escribe-constancia.js']) fs.copyFileSync(path.join(e.clon, rel), path.join(e.copia, rel));
+  const prueba = path.join(e.copia, 'scripts', 'tests', 'constancia-en-datos.test.js');
+  assert.equal(e.freno(`node --test ${prueba}`), '', 'la prueba chica con los bytes de main es lo revisado: sus datos no son escrituras');
+  assert.equal(e.freno(`node --test ${prueba} ${destino.replace('n.md', 'x.md')}`), CONSTANCIA, 'una constancia entre sus argumentos sigue frenando');
+  assert.equal(e.freno(`node ${path.join(e.copia, 'scripts', 'tools', 'escribe-constancia.js')}`), CONSTANCIA, 'un guion chico que no es una prueba se lee entero, aunque sea igual a main');
+  fs.appendFileSync(prueba, '// cambiada\n');
+  assert.equal(e.freno(`node --test ${prueba}`), CONSTANCIA, 'cambiada, no es lo revisado: se lee entera');
+});
