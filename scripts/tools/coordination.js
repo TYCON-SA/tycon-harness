@@ -1805,8 +1805,10 @@ function launcherStarts(launcher, timeoutMs = LAUNCHER_PROBE_TIMEOUT_MS) {
  * que quedaron atrás) y `doubt` si el elegido no contestó bien.
  *
  * Límite: con dos o más, cada orden paga una consulta de versión por cada uno, y uno roto que se cuelga suma dos veces
- * el tope de la prueba (se le pregunta de nuevo), porque el resultado no se recuerda. `ctx` es inyectable para probar sin Windows: `platform`, `env`,
- * `exists`, `read`, `nodePath` y `probe` (null: no se prueba el arranque).
+ * el tope de la prueba (se le pregunta de nuevo), porque el resultado no se recuerda.
+ *
+ * `ctx` es inyectable para probar sin Windows: `platform`, `env`, `exists`, `read`, `nodePath` y `probe` (null: no se
+ * prueba el arranque).
  */
 function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
   const platform = ctx.platform || process.platform;
@@ -1893,8 +1895,8 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
 
 /**
  * Lo que un mensaje dice cuando el lanzador no usó el primer Claude Code que encontró: con cuál lanzó, cuáles quedaron
- * atrás y, si alguno no sirve (roto o viejo), qué conviene hacer. Va pegado detrás de una frase, sin punto final; '' si
- * no hay nada que decir.
+ * atrás y, si alguno no sirve (roto, viejo o con un `.cmd` que no se deja leer), qué conviene hacer. Va pegado detrás
+ * de una frase, sin punto final; '' si no hay nada que decir.
  */
 function skippedNote(launcher) {
   const l = launcher || {};
@@ -4282,7 +4284,8 @@ function namedSession(opts, w) {
 
 /**
  * Los verbos de `claude` sobre la sesión de fondo `id`, por el lanzador de `close` y `stop`: `{ error }` si no hay
- * lanzador, o `{ run(verb) }`, que devuelve `null` si salió bien y el motivo si falló.
+ * lanzador, o `{ run(verb), note }`: `run` devuelve `null` si salió bien y el motivo si falló; `note` es la oración que
+ * dice con cuál Claude Code se lanzó cuando no fue el primero que se encontró ('' si lo fue), para el final del mensaje.
  */
 function jobVerbs(opts, id, what) {
   const launcher = resolveLauncher(opts, what);
