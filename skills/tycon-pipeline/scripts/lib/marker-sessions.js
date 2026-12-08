@@ -512,8 +512,8 @@ function cmdDoing(sub, arg) {
   const forAt = process.argv.indexOf('--waiting-for');
   const waitsFor = forAt >= 0 && process.argv[forAt + 1] && !process.argv[forAt + 1].startsWith('--');
   const kindArgs = process.argv.filter((a) => a === '--kind' || a.startsWith('--kind='));
-  if (kindArgs.length && (kindArgs.length > 1 || kindAt < 0 || !waitsFor || !['main', 'session'].includes(waitingKind))) {
-    console.error('marker.js doing: --kind va una vez, con --waiting-for y su texto, y vale main o session');
+  if (kindArgs.length && (kindArgs.length > 1 || kindAt < 0 || !waitsFor || !['main', 'session', 'turno'].includes(waitingKind))) {
+    console.error('marker.js doing: --kind va una vez, con --waiting-for y su texto, y vale main, session o turno (turno: la sesión pide el turno pesado de la coordinadora)');
     process.exit(2);
   }
   // la clase puede ir antes que la espera: es la misma espera sin texto

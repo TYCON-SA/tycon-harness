@@ -872,20 +872,26 @@ test('Q7 Notice_SuiteIdleWithQueue_SaysWhoStarts: sin suite completa en curso y 
   const t = toy();
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  const note = (sid, name, waitingFor, minutesAgo) => {
+  const note = (sid, name, waitingFor, minutesAgo, waitingKind) => {
     session(t, sid, name);
-    fs.writeFileSync(path.join(doing, `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString() }));
+    fs.writeFileSync(path.join(doing, `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString(), ...(waitingKind ? { waitingKind } : {}) }));
   };
   // sin nadie esperando turno, la línea no sale aunque no corra ninguna suite
   session(t, 's-sin-nota', 'Quieta');
   note('s-otra', 'Otra', 'que el dueño conteste la pregunta', 90);
   assert.strictEqual(C.capNotice(t.opts), null, 'sin espera anotada de turno no lo inventa');
-  note('s-beto', 'Beto', 'turno de la suite completa', 20);
-  note('s-ana', 'Ana', 'el portón de la coordinadora', 70);
-  note(COORD, 'Coordinadora', 'turno de suite', 120);
+  // una nota libre con «turno» o «suite» en el texto no pide el turno; sólo la declarada con --kind turno: quien espera
+  // lugar para empujar no recibe un «arrancá» que no va a usar
+  // 🔴 mutación: reconocer la espera de turno por sus palabras (Empuje entra a la fila, y como espera hace más, el aviso lo nombra)
+  note('s-empuje', 'Empuje', 'espera turno de empuje de COORD', 100);
+  note('s-suite', 'Suite', 'que termine la suite de otra sesión', 110);
+  assert.strictEqual(C.capNotice(t.opts), null, 'una nota libre con turno o suite en el texto no es un pedido de turno');
+  note('s-beto', 'Beto', 'turno de la suite completa', 20, 'turno');
+  note('s-ana', 'Ana', 'el portón de la coordinadora', 70, 'turno');
+  note(COORD, 'Coordinadora', 'turno de suite', 120, 'turno');
   const n = C.capNotice(t.opts);
   assert.match(n, /^Coordinación: no corre ninguna suite completa y hay 2 esperando turno: dale el «arrancá» a Ana: heavy-turn\.js grant --to [\w-]+\.$/m, n);
-  assert.ok(!/Quieta|Otra/.test(n), `sólo cuentan las esperas anotadas de turno: ${n}`);
+  assert.ok(!/Quieta|Otra|Empuje|Suite/.test(n), `sólo cuentan las esperas declaradas de turno: ${n}`);
   const s = C.status({ ...t.opts, noTranscripts: true });
   assert.match(C.statusText(s), /Esperando turno de suite o portón: Coordinadora desde las \d\d:\d\d · Ana desde las \d\d:\d\d · Beto desde las \d\d:\d\d/);
   // con una suite completa en curso, la fila dice si entra una segunda (8.291): con poca memoria, quién sigue cuando termine
@@ -902,10 +908,11 @@ function gate(t, pid, sid, session, what, minutesAgo) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sid, session, what, at: mins(minutesAgo) }));
 }
+// la espera de turno declarada (`marker.js doing --waiting-for "<qué>" --kind turno`)
 function waitNote(t, sid, name, minutesAgo, waitingFor = 'turno de la suite completa') {
   fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
   session(t, sid, name);
-  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString() }));
+  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString(), waitingKind: 'turno' }));
 }
 test('T3 Fila_PortonAcotadoCorriendo_NoPideArranca @story-8.274 @ac-4: con un portón acotado en curso, la fila lo nombra y no pide el «arrancá»', () => {
   // 🔴 mutación: no leer los portones acotados en status (vuelve «no corre ninguna suite completa … dale el «arrancá»»)
@@ -969,7 +976,7 @@ test('Q7c Notice_SuiteQueue_PassWaitNotCounted: una espera de pase no es de la f
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
   session(t, 's-pase', 'Pía');
-  fs.writeFileSync(path.join(doing, 's-pase.json'), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(50)).toISOString(), waitingFor: 'turno de pase adversarial', waitingSince: new Date(mins(50)).toISOString() }));
+  fs.writeFileSync(path.join(doing, 's-pase.json'), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(50)).toISOString(), waitingKind: 'turno', waitingFor: 'turno de pase adversarial', waitingSince: new Date(mins(50)).toISOString() }));
   assert.strictEqual(C.capNotice(t.opts), null, 'el pase corre en la nube: no ocupa ni espera el turno de la suite');
   assert.deepStrictEqual(C.status({ ...t.opts, noTranscripts: true }).suiteWaiting, []);
 });
@@ -2072,10 +2079,10 @@ test('8.289 T8 Aviso_FilaDelPortonLarga_ParaYReabre @story-8.289 @ac-12: con 2 o
 // ── Las sesiones en espera, la memoria de intercambio y el «arrancá» de la fila ─────────────────────────────────────
 
 // La nota de `marker.js doing` de una sesión, con su espera.
-function esperaAnotada(t, sid, waitingFor, minutesAgo) {
+function esperaAnotada(t, sid, waitingFor, minutesAgo, waitingKind) {
   fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
   const at = new Date(mins(minutesAgo)).toISOString();
-  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at, waitingFor, waitingSince: at }));
+  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at, waitingFor, waitingSince: at, ...(waitingKind ? { waitingKind } : {}) }));
 }
 // El registro de fondo de Claude Code con sesiones que cerró por falta de memoria, y el archivo de cada una.
 function retiredBy(t, list) {
@@ -2133,8 +2140,8 @@ test('Fila_ArrancaConComandoYVencido @story-8.274 @ac-12 @ac-14', () => {
   const t = toy();
   session(t, 's-ana', 'Ana');
   session(t, 's-beto', 'Beto');
-  esperaAnotada(t, 's-ana', 'turno de la suite completa', 60);
-  esperaAnotada(t, 's-beto', 'turno de portón', 30);
+  esperaAnotada(t, 's-ana', 'turno de la suite completa', 60, 'turno');
+  esperaAnotada(t, 's-beto', 'turno de portón', 30, 'turno');
   const grantFile = path.join(t.state, 'coordination', 'suite-grant.json');
   assert.match(C.capNotice(t.opts), /dale el «arrancá» a Ana: heavy-turn\.js grant --to s-ana\./);
   fs.mkdirSync(path.dirname(grantFile), { recursive: true });

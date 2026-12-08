@@ -344,15 +344,15 @@ function hasFreshDoing(home, sid, now, { waitMs } = {}) {
   return (Number.isFinite(desde) ? now - desde : edad) < waitMs;
 }
 
-// Desde cuándo la sesión espera el turno de la suite completa o del portón, según lo que anotó con `marker.js doing
-// --waiting-for`; null si no anotó una espera así. Sin nota no se supone nada: una sesión quieta no está «esperando turno».
+// Desde cuándo la sesión espera el turno de la suite completa o del portón, según lo que declaró con `marker.js doing
+// --waiting-for "<qué>" --kind turno`; null si no declaró una espera así (las palabras de una nota libre no cuentan). Sin nota no se supone nada: una sesión quieta no está «esperando turno».
 // La espera de un pase no cuenta: a quien debe su pase lo despierta el aviso de `passWaiting`, no la fila de la suite.
 // Quien ya corre su prueba pesada según el registro de turnos (`running`, de heavy-turn.js `runningSids`) no espera,
 // aunque su nota lo diga: gana el registro.
 function suiteWaitSince(home, sid, running) {
   if (running && running.has(String(sid))) return null;
   const note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null);
-  if (!note || !require('./heavy-turn.js').isTurnWait(note.waitingFor)) return null;
+  if (!note || !require('./heavy-turn.js').isTurnWait(note)) return null;
   const since = Date.parse(note.waitingSince || note.at);
   return Number.isFinite(since) ? since : null;
 }
