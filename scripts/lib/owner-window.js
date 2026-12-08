@@ -70,8 +70,10 @@ const GUION_DE_CONTROL = 'run-base-controls.sh';
 const ENTRADA_DE_CONTROL = 'run-base-controls-window.js';
 const GUIONES = new Set(['marker.js', 'pipeline.js', 'e2e-setup.js', GUION_DE_CONTROL, ENTRADA_DE_CONTROL, 'delegated-signing.js']);
 const NODES = new Set(['node', 'nodejs']);
-// los procesos de Bash entre el guion y la herramienta en Windows, medidos: el de `Git\\bin` y dos de `Git\\usr\\bin`
-const NIVELES_DE_LA_CONSOLA = 3;
+// los procesos de Bash entre el guion y la herramienta en Windows: los de `Git\\usr\\bin` y, arriba, a lo sumo el de
+// `Git\\bin`. Cuántos depende de la versión de la herramienta (2.1.317: el de `bin` y dos de `usr\\bin`; la extensión
+// 2.1.337 lanza `usr\\bin\\bash.exe` directo), así que no se fija la cuenta, sólo un tope para no subir sin fin
+const TOPE_DE_NIVELES_DE_LA_CONSOLA = 6;
 // lo que anota la aprobación en Windows; un pedido sin esto sería de la ventana de permiso
 const VIAS_DE_WINDOWS = new Set(['click', 'mensaje', 'automatica']);
 // las vías que escribe el freno en el registro (sin vía: la ventana); las tres sin persona pasan siempre por el control
@@ -539,10 +541,14 @@ function palabrasDeWindows(linea) {
   }
 }
 
-/** La carpeta de Git de un `bash.exe` de Git Bash, y si es el de arriba (`bin`) o uno de abajo (`usr\\bin`); null si no es. */
+/**
+ * La carpeta de Git de un `bash.exe` de Git Bash, y si es el de arriba (`bin`) o uno de abajo (`usr\\bin`, con la ruta
+ * que pasa por `bin\\..` o directa); null si no es. Las dos formas de abajo son el mismo programa: la que se ve depende de
+ * cómo lo lanzó la versión de la herramienta.
+ */
 function gitBashDe(programa) {
-  const m = /^([A-Za-z]:\\(?:[^\\"]+\\)*Git)\\bin\\(\.\.\\usr\\bin\\)?bash\.exe$/i.exec(String(programa || ''));
-  return m ? { git: m[1], arriba: !m[2] } : null;
+  const m = /^([A-Za-z]:\\(?:[^\\"]+\\)*Git)\\(bin\\bash\.exe|bin\\\.\.\\usr\\bin\\bash\.exe|usr\\bin\\bash\.exe)$/i.exec(String(programa || ''));
+  return m ? { git: m[1], arriba: /^bin\\bash\.exe$/i.test(m[2]) } : null;
 }
 
 /**
@@ -595,29 +601,37 @@ function esConsolaVivaDeWindows(p) {
 }
 
 /**
- * La consola que lanzó al guion `yo` en Windows, de abajo hacia arriba: `{ comando, tool }`, o `{ motivo }`. Exige los
- * niveles medidos (dos de `usr\\bin` y arriba el de `bin`, de la misma carpeta de Git), cada uno con su ejecutable, el mismo
- * texto en todos, y la herramienta arriba de ellos.
+ * La consola que lanzó al guion `yo` en Windows, de abajo hacia arriba: `{ comando, tool }`, o `{ motivo }`. Sube por los
+ * procesos con la forma de la línea de la consola (`consolaBashDeWindows`) hasta el primero que no la tiene, que tiene que
+ * ser la herramienta. Exige al menos un nivel, el mismo texto en todos, todos Bash de la misma carpeta de Git, a lo sumo
+ * uno de `bin` y sólo arriba de todo, y cada uno con el ejecutable que nombra su línea. Cuántos niveles hay no se fija:
+ * cambia con la versión de la herramienta. Lo que impide una consola armada por un agente es el texto igual en todos (la
+ * consola del agente lleva adentro la que armó, así que no dice lo mismo) y la herramienta justo arriba.
  */
 function consolaDeWindows(m, yo, casa) {
   const niveles = [];
+  const formas = [];
   let p = yo && m.get(yo.ppid);
-  while (p && niveles.length < NIVELES_DE_LA_CONSOLA) { niveles.push(p); p = m.get(p.ppid); }
   // cada requisito dice el suyo: con un motivo común, saber cuál falló pedía leer el código y medir a mano
   const no = (cual) => ({ motivo: `el guion no lo lanzó la consola Bash de la herramienta, en la forma medida en Windows: ${cual}` });
-  if (niveles.length !== NIVELES_DE_LA_CONSOLA) return no(`la cadena tiene ${niveles.length} niveles de consola y la medida tiene ${NIVELES_DE_LA_CONSOLA}`);
-  const formas = niveles.map((n) => consolaBashDeWindows(n.comando, casa));
+  while (p && niveles.length < TOPE_DE_NIVELES_DE_LA_CONSOLA) {
+    const f = consolaBashDeWindows(p.comando, casa);
+    if (!f) break;
+    niveles.push(p);
+    formas.push(f);
+    p = m.get(p.ppid);
+  }
+  if (!niveles.length) return no(p ? `el proceso que lo lanzó (${base(p.ejecutable) || '?'}) no tiene la forma de la línea de la consola` : 'no tiene un proceso arriba');
+  if (p && consolaBashDeWindows(p.comando, casa)) return no(`la cadena tiene más de ${TOPE_DE_NIVELES_DE_LA_CONSOLA} niveles de consola`);
   // los niveles se cuentan de arriba hacia abajo, como se leen en la cadena: el 1 es el que lanzó la herramienta
-  const nivel = (k) => NIVELES_DE_LA_CONSOLA - k;
-  const sinForma = formas.findIndex((f) => !f);
-  if (sinForma >= 0) return no(`el nivel ${nivel(sinForma)} (${base(niveles[sinForma].ejecutable) || '?'}) no tiene la forma de la línea de la consola`);
+  const nivel = (k) => niveles.length - k;
   if (formas.some((f) => f.texto !== formas[0].texto)) return { motivo: 'los niveles de la consola no dicen el mismo comando' };
   const gits = formas.map((f) => gitBashDe(f.programa));
-  const orden = gits.every((g, k) => g.arriba === (k === NIVELES_DE_LA_CONSOLA - 1) && g.git === gits[0].git);
-  if (!orden) return no('los niveles no son dos de usr\\bin y, arriba, el de bin, de la misma carpeta de Git');
+  const orden = gits.every((g, k) => g.git === gits[0].git && (!g.arriba || k === niveles.length - 1));
+  if (!orden) return no('los niveles no son de usr\\bin con, a lo sumo y arriba de todo, el de bin, de la misma carpeta de Git');
   const otro = niveles.findIndex((n, k) => n.ejecutable !== formas[k].programa);
   if (otro >= 0) return no(`el ejecutable del nivel ${nivel(otro)} no es el que nombra su línea`);
-  if (!p || !esHerramienta(p)) return { motivo: 'la consola no es de la herramienta' };
+  if (!p || !esHerramienta(p)) return { motivo: `la consola no es de la herramienta (arriba de la consola: ${p ? nombreDelProceso(p) : 'nada'})` };
   return { comando: formas[0].comando, tool: p };
 }
 
@@ -3410,7 +3424,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
 
 module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
-  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
+  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

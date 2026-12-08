@@ -59,11 +59,12 @@ test('Windows_ConsolaNoReconocida_DiceQueRequisitoFallo', () => {
   const texto = lineaConBuiltin(CASA, CMD);
   const motivo = (niveles, o) => { const { m, yo } = cadena(niveles, o); return ow.consolaDeWindows(m, yo, CASA).motivo || ''; };
   const casos = {
-    // con dos niveles, el tercero que sube es la herramienta: no tiene la forma de la consola
-    'dos niveles': [[[W_USR, texto], [W_USR, texto]], /el nivel 1 \(claude\.exe\) no tiene la forma/],
-    'un nivel con otra forma': [[[W_BIN, texto], [W_USR, `${texto} && otro.exe`], [W_USR, texto]], /nivel 2.*forma/],
+    // un nivel con otra forma corta la subida: lo que queda arriba no es la herramienta
+    'un nivel con otra forma': [[[W_BIN, texto], [W_USR, `${texto} && otro.exe`], [W_USR, texto]], /la consola no es de la herramienta \(arriba de la consola: bash\.exe\)/],
     'otro comando en un nivel': [[[W_BIN, texto], [W_USR, lineaConBuiltin(CASA, 'node otro.js')], [W_USR, texto]], /mismo comando/],
-    'los tres de usr\\bin': [[[W_USR, texto], [W_USR, texto], [W_USR, texto]], /usr\\\\bin.*bin|carpeta de Git/],
+    'el de bin abajo de uno de usr\\bin': [[[W_USR, texto], [W_BIN, texto], [W_USR, texto]], /a lo sumo y arriba de todo, el de bin/],
+    'dos de bin': [[[W_BIN, texto], [W_BIN, texto]], /a lo sumo y arriba de todo, el de bin/],
+    'dos carpetas de Git': [[[W_BIN, texto], [`D:\\Otro\\Git\\usr\\bin\\bash.exe`, texto]], /misma carpeta de Git/],
     'un ejecutable que no es el de su línea': [[[W_BIN, texto], [W_USR, texto, 'C:\\otro\\bash.exe'], [W_USR, texto]], /ejecutable/],
   };
   for (const [que, [niveles, esperado]] of Object.entries(casos)) {
@@ -71,13 +72,45 @@ test('Windows_ConsolaNoReconocida_DiceQueRequisitoFallo', () => {
     assert.match(dice, esperado, `${que}: ${dice}`);
     assert.doesNotMatch(dice, /^el guion no lo lanzó la consola Bash de la herramienta, en la forma medida en Windows$/, `${que}: sólo el motivo genérico`);
   }
-  // una cadena que se corta antes de los tres niveles
+  // una cadena que se corta arriba de la consola, sin la herramienta
   const { m: corta, yo: yoCorta } = cadena([[W_USR, texto], [W_USR, texto]]);
   corta.delete(TOOL.pid);
-  assert.match(ow.consolaDeWindows(corta, yoCorta, CASA).motivo, /la cadena tiene 2 niveles de consola y la medida tiene 3/);
+  assert.match(ow.consolaDeWindows(corta, yoCorta, CASA).motivo, /la consola no es de la herramienta \(arriba de la consola: nada\)/);
   // sin la herramienta arriba
   const otraArriba = { pid: 100, ppid: 40, ejecutable: 'C:\\x\\otro.exe', comando: 'otro.exe' };
   assert.match(motivo([[W_BIN, texto], [W_USR, texto], [W_USR, texto]], { tool: otraArriba }), /no es de la herramienta/);
+  // el guion colgando directo de la herramienta, sin consola
+  const suelto = { pid: 400, ppid: TOOL.pid, ejecutable: 'C:\\Program Files\\nodejs\\node.exe', comando: `node ${CMD}` };
+  assert.match(ow.consolaDeWindows(new Map([[TOOL.pid, TOOL], [400, suelto]]), suelto, CASA).motivo, /el proceso que lo lanzó \(claude\.exe\) no tiene la forma de la línea de la consola/);
+  // más niveles que el tope
+  assert.match(motivo(Array.from({ length: 7 }, () => [W_USR, texto])), /más de 6 niveles de consola/);
+});
+
+// 🔴 Falla con: la consola de la firma por la ventana exigía exactamente tres niveles (el de `Git\bin` y dos de
+//    `Git\bin\..\usr\bin`), la forma de una versión de la herramienta. La extensión 2.1.337 lanza `Git\usr\bin\bash.exe`
+//    directo (medido en sus ganchos, VM de Windows, 8/12): con otra cuenta de niveles o esa ruta, toda firma por la
+//    ventana se rechazaba. La cuenta no se fija; lo que no cambia es el texto igual en todos y la herramienta arriba.
+test('Windows_ConsolaDeOtraVersion_SeReconoce', () => {
+  const texto = lineaConBuiltin(CASA, CMD);
+  const W_USR_DIRECTO = `${GIT}\\usr\\bin\\bash.exe`;
+  const formas = {
+    'la de 2.1.317 (bin y dos de usr\\bin)': [[W_BIN, texto], [W_USR, texto], [W_USR, texto]],
+    'usr\\bin directo, un nivel': [[W_USR_DIRECTO, texto]],
+    'usr\\bin directo, dos niveles': [[W_USR_DIRECTO, texto], [W_USR_DIRECTO, texto]],
+    'dos de usr\\bin, sin el de bin': [[W_USR, texto], [W_USR, texto]],
+    'el de bin y uno de usr\\bin directo': [[W_BIN, texto], [W_USR_DIRECTO, texto]],
+  };
+  for (const [que, niveles] of Object.entries(formas)) {
+    const { m, yo } = cadena(niveles);
+    const r = ow.consolaDeWindows(m, yo, CASA);
+    assert.strictEqual(r.comando, CMD, `${que}: ${r.motivo}`);
+    assert.strictEqual(r.tool, TOOL, que);
+  }
+  // una consola armada adentro de otra (un agente que corre a mano la envoltura con el comando de la firma): la de
+  // afuera lleva adentro la de adentro, así que no dicen el mismo comando
+  const adentro = linea(W_USR_DIRECTO, texto);
+  const { m, yo } = cadena([[W_USR_DIRECTO, lineaConBuiltin(CASA, adentro)], [W_USR_DIRECTO, texto]]);
+  assert.match(ow.consolaDeWindows(m, yo, CASA).motivo, /mismo comando/);
 });
 
 // 🔴 Falla con: «no pude abrir la ventana (la ventana no llegó a arrancar el comando)»: la ventana se abrió y se cerró,
