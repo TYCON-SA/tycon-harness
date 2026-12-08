@@ -299,16 +299,28 @@ const LISTAS = new Map();
 // lenta tarda varias veces más: con un plazo fijo, la firma fallaba aunque al freno le sobrara tiempo. Cuando lo
 // consulta el freno de seguridad, la lista usa lo que le queda a su reloj (owner-window.js `quedaAlFreno`) menos la
 // reserva para lo que viene después: la clase, el chequeo del guion, el cuadro y la respuesta. Nunca menos que el piso,
-// ni más que el techo (el reloj del freno no pasa de 50 s). Sin freno que lo consulte, el piso.
+// ni más que el techo (el reloj del freno no pasa de 50 s). Sin freno que lo consulte (la coordinadora que le pasa la
+// firma al dueño, la oficina) no hay reloj que corte encima: espera el techo, o el cuadro que el freno ya armó no se
+// podría volver a armar un paso después con la misma carga.
 const PISO_DE_LA_LISTA_MS = 15000;
 const TECHO_DE_LA_LISTA_MS = 40000;
 const RESERVA_DESPUES_DE_LA_LISTA_MS = 10000;
+
+// cómo empieza el motivo de una lista que no terminó en su plazo: quien niega el pedido lo reconoce por acá
+const LISTA_SIN_TERMINAR = 'no pude armar la lista de la firma por rango (el guion no terminó en ';
+/** ¿El motivo es el de una lista que no terminó en su plazo? Ahí el comando está bien: se repite, no se rearma. */
+const esListaSinTerminar = (motivo) => String(motivo || '').startsWith(LISTA_SIN_TERMINAR);
+
+/** ¿Lo consulta el freno de seguridad, con su reloj? */
+function conRelojDelFreno(env = process.env, ahora = Date.now()) {
+  try { return require('./owner-window.js').quedaAlFreno(env, ahora) !== null; } catch (_) { return false; }
+}
 
 /** El plazo del armado de la lista de una firma por rango, en ms. */
 function plazoDeLaLista(env = process.env, ahora = Date.now()) {
   let queda = null;
   try { queda = require('./owner-window.js').quedaAlFreno(env, ahora); } catch (_) { queda = null; }
-  if (typeof queda !== 'number' || !Number.isFinite(queda)) return PISO_DE_LA_LISTA_MS;
+  if (typeof queda !== 'number' || !Number.isFinite(queda)) return TECHO_DE_LA_LISTA_MS;
   return Math.min(TECHO_DE_LA_LISTA_MS, Math.max(PISO_DE_LA_LISTA_MS, queda - RESERVA_DESPUES_DE_LA_LISTA_MS));
 }
 // la opción tal como la lee el guion (`opt` de run-base-controls.sh): sólo separada de su valor
@@ -344,7 +356,9 @@ function listaDelRango(palabras, raiz, { env = process.env, ahora = Date.now() }
   let l;
   if (r.error && r.error.code === 'ETIMEDOUT') {
     // lo que alcanzó a decir un guion cortado no es el motivo: el motivo es que no terminó
-    l = { error: `no pude armar la lista de la firma por rango (el guion no terminó en ${Math.round(plazo / 1000)} s: la máquina está cargada o es lenta). No se firmó nada. Volvé a correr el mismo comando cuando baje la carga; si TYCON_SAFETY_TIMEOUT_S está por debajo de 50 en el entorno de la herramienta, subila` };
+    // la variable del reloj sólo cambia algo cuando el plazo salió del reloj del freno
+    const subir = conRelojDelFreno(env, ahora) ? '; si TYCON_SAFETY_TIMEOUT_S está por debajo de 50 en el entorno de la herramienta, subila' : '';
+    l = { error: `${LISTA_SIN_TERMINAR}${Math.round(plazo / 1000)} s: la máquina está cargada o es lenta). No se firmó nada. Volvé a correr el mismo comando cuando baje la carga${subir}` };
   } else if (!leido || !Array.isArray(leido.entries) || !leido.entries.length) {
     const motivo = String(r.stderr || r.stdout || '').trim().split('\n').pop() || (r.error && r.error.message) || 'el guion no contestó';
     l = { error: `no pude armar la lista de la firma por rango (${motivo.slice(0, 200)})` };
@@ -1096,4 +1110,4 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, plazoDeLaLista, explicacionDe, riesgoQueCuenta };
+module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, plazoDeLaLista, esListaSinTerminar, explicacionDe, riesgoQueCuenta };

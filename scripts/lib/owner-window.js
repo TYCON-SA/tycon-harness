@@ -1556,7 +1556,8 @@ function negarSinVentana(motivo, ids, sesion, cuadro = null, deFondo = false, an
 
 function negarConElCuadro(motivo, ids, sesion, cuadro = null, deFondo = false, anotado = false, coordinadora = null, sinLista = null) {
   if (vaATerminal(ids)) return negarCon(motivo, ids, sesion, { terminal: true });
-  if (cuadro && cuadro.error && esDeControl(ids)) return negarSinCuadroDeControl(motivo, ids);
+  // la lista que no terminó en su plazo se dice con su propio motivo: el plazo y cómo seguir
+  if (cuadro && cuadro.error && esDeControl(ids)) return negarSinCuadroDeControl(listaSinTerminar(cuadro.error) ? cuadro.error : motivo, ids);
   // la negativa no le da a la sesión el comando de la terminal: se lo pasaba al dueño como salida (T-453). La terminal
   // sigue existiendo para quien la prefiera (guides/owner-signatures.md); el camino que se dice es el cuadro
   // una sesión que abrió la coordinadora no le muestra el cuadro a la persona (scripts/hooks/background-question-guard.js):
@@ -1603,11 +1604,17 @@ const DE_CONTROL = new Set(['control-change', 'refresh-after-main']);
 const esDeControl = (ids) => ids.length === 1 && DE_CONTROL.has(ids[0]);
 const PENDIENTES_DE_CONTROL = path.join(__dirname, '..', 'ci', 'run-base-controls.sh');
 
+// ¿el motivo es el de una lista por rango que no terminó en su plazo (signature-sources.js)?
+const listaSinTerminar = (motivo) => { try { return require('./signature-sources.js').esListaSinTerminar(motivo); } catch (_) { return false; } };
+
 /**
  * La negativa de un cambio de control sin cuadro (rutas que no se verían tal como se firman, o un --entries que no se
  * lee): no hay pregunta que aprobar, ni en la terminal con ese mismo comando. La salida es pedir las rutas de nuevo.
  */
 function negarSinCuadroDeControl(motivo, ids) {
+  // la lista que no terminó en su plazo no es un comando mal armado: se repite tal cual. Mandar a `pending` sería
+  // correr el mismo armado sin plazo, con la misma carga, para recibir el comando que ya se tiene
+  if (listaSinTerminar(motivo)) return { decision: 'deny', firmas: ids, texto: `${motivo}.` };
   return { decision: 'deny', firmas: ids, texto: `${motivo}. No hay cuadro que aprobar con este comando: corré `
     + `bash ${PENDIENTES_DE_CONTROL} pending --root <repo> --base origin/main --range origin/main...HEAD, que arma las rutas del pedido, y pedí la firma con el comando que da.` };
 }
@@ -1919,17 +1926,27 @@ function lanzadorDeControl(palabras) {
 
 /**
  * La clase de un `run-base-controls.sh approve` con `--base` (`{ clase, refirma_de?, motivo }`), con el clasificador del
- * guion de este mismo árbol, corrido en la carpeta del evento. null si no contesta.
+ * guion de este mismo árbol, corrido en la carpeta del evento. null si no contesta, o si al freno no le queda tiempo
+ * para esperarla. `ahora` se pasa en las pruebas.
  */
-function clasificarConElGuion(palabras, cwd) {
+function clasificarConElGuion(palabras, cwd, env = process.env, ahora = Date.now()) {
   // la firma por rango: con la lista que ya armó el cuadro de esta misma decisión, sin armarla otra vez (fila A10)
   const l = listaDeLaDecision(palabras, cwd);
   // sin lista no hay clase: queda en cambio de control, que firma el dueño (el guion por rango tampoco la armaría)
   if (l && l.error) return null;
   const conLista = l && Array.isArray(l.entradas) ? ['--entries', JSON.stringify(l.entradas)] : [];
   const [programa, guion] = lanzadorDeControl(palabras);
+  // como el chequeo: cuando lo consulta el freno de seguridad, la clase espera sólo lo que le queda a su reloj menos el
+  // margen. Con un plazo mayor que lo que queda nunca vencería sola: cortaría el reloj, sin cuadro. Sin clase a tiempo
+  // la firma queda en cambio de control, que firma el dueño
+  const queda = quedaAlFreno(env, ahora);
+  const plazo = queda === null ? PLAZO_DE_LA_CLASE_MS : Math.min(PLAZO_DE_LA_CLASE_MS, queda - MARGEN_DEL_FRENO_MS);
+  if (plazo < MINIMO_DEL_CHEQUEO_MS) return null;
+  const etapa = require('./owner-approvals.js').anotarEtapa;
+  etapa('clasificando la firma de controles con el guion', env);
   const r = require('child_process').spawnSync(programa, [guion, 'classify', ...palabras.slice(2), ...conLista],
-    { windowsHide: true, cwd: cwd || process.cwd(), encoding: 'utf8', timeout: 20000 });
+    { windowsHide: true, cwd: cwd || process.cwd(), encoding: 'utf8', timeout: plazo });
+  etapa('decidiendo la firma, después de clasificarla', env);
   if (r.status !== 0) return null;
   try { return JSON.parse(String(r.stdout).trim().split('\n').pop()); } catch (_) { return null; }
 }
@@ -1947,6 +1964,8 @@ function listaDeLaDecision(palabras, cwd) {
   return l;
 }
 const TOPE_DE_LA_LISTA = 16000;
+// lo más que espera la clase de una firma de controles
+const PLAZO_DE_LA_CLASE_MS = 20000;
 // la lista que el chequeo previo de `run-base-controls.sh approve` reusa en lugar de armarla (la lee el guion sólo en el
 // chequeo, y la vuelve a comprobar con sus commits y la huella del comando)
 const LISTA_DEL_CHEQUEO = 'BASE_CONTROLS_PRECHECK_LIST';
@@ -2184,7 +2203,7 @@ const envSwitches = () => require('./env-switches.js');
  * `escapes`: las firmas `freno` que el freno de seguridad vio en el comando (los escapes por variable y con nombre).
  * `aprobaciones`: el módulo de la aprobación explícita (owner-approvals.js), para las pruebas.
  * `delegacion(opciones)`: si la firma corre sin ventana (delegated-signing.js, las dos listas del perfil);
- * `clasificar(palabras, cwd)`: la clase de un `approve` con `--base`; `comprobar(opciones)`: el chequeo antes de la
+ * `clasificar(palabras, cwd, env)`: la clase de un `approve` con `--base`; `comprobar(opciones)`: el chequeo antes de la
  * ventana (`comprobarConElGuion`); `arbol` y `casa` se leen si faltan. `plataforma`: la de la máquina; se pasa en las
  * pruebas de la forma de Windows, y no se saca del ambiente. `lista`: `{ arnes, env }` para leer la llave de la lista de
  * firmas; se pasa en las pruebas. `topes`: los del camino corto (`{ delegado, maximo }`), para las pruebas; sin ellos,
@@ -2364,7 +2383,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   let refirmaDe = null;
   if (guion === CONTROL && can.palabras.includes('--base')) {
     let c = null;
-    try { c = clasificar(can.palabras, evento.cwd); } catch (_) { c = null; }
+    try { c = clasificar(can.palabras, evento.cwd, env); } catch (_) { c = null; }
     // pendientes queda sólo con la refirma porque un guion no viaja con escapes (lo niega `guion && escapes.length` arriba)
     if (c && c.clase === REFIRMA && typeof c.refirma_de === 'string') { firmaGuion = REFIRMA; refirmaDe = c.refirma_de; pendientes = [REFIRMA]; }
   }
@@ -2540,7 +2559,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
           : haciaLaCoordinadora ? 'con la coordinadora viva, la firma no se pide en la ventana de esta pestaña: se la pasa ella al dueño'
           : `${laPestana}: la ventana se aprobaría sola, sin el Sí del dueño`;
         // lo que el guion iba a negar no se le manda a la coordinadora: el click del dueño se perdería
-        if (haciaLaCoordinadora && guion && CON_PRECHEQUEO.has(firmaGuion)) {
+        // sin cuadro no hay qué mandarle: se niega abajo, sin gastar en el chequeo lo que le queda al freno
+        if (haciaLaCoordinadora && guion && CON_PRECHEQUEO.has(firmaGuion) && !(cuadro && cuadro.error)) {
           let c = null;
           try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { c = null; }
           if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No se la mandé a la coordinadora: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` };
@@ -2583,7 +2603,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   let avisado = false;
   if (!delegada && !aprobada && sinVentana) avisado = true;
   // los criterios se calculan antes del chequeo del guion, que tiene su propio plazo: así lo que tarda cada uno entra en
-  // los 20 s del freno. Lo que contesten se usa más abajo, en el mismo orden de siempre
+  // el reloj del freno. Lo que contesten se usa más abajo, en el mismo orden de siempre
   if (guion === 'runtime-waiver') criteriosDelPedido(can.palabras, evento.cwd, { casa, destino, sesion, memo: criterios });
   // un cambio de control sin cuadro se niega antes del chequeo del guion, que contestaría con su propio texto («--entries
   // no es JSON») sin decir cómo pedir las rutas de nuevo
@@ -3362,7 +3382,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
+module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

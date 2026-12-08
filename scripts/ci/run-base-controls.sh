@@ -1872,7 +1872,7 @@ function selloDelRango() {
 
 // El chequeo previo del freno (TYCON_SIGN_PRECHECK) de una firma por rango trae la lista que el freno ya armó para su
 // cuadro en la misma decisión (BASE_CONTROLS_PRECHECK_LIST, `{ entries, sello }`), y no se vuelve a armar: eran unos
-// segundos de los 20 del freno (fila A10). Se reusa sólo con el sello de ahora: si un commit se movió, se arma de nuevo.
+// segundos del reloj del freno (fila A10). Se reusa sólo con el sello de ahora: si un commit se movió, se arma de nuevo.
 // Nunca fuera del chequeo, ni en la terminal: lo que firma se arma siempre desde el pedido. Lo que sigue (la huella del
 // comando, la punta de la carpeta) se comprueba igual sobre la lista reusada
 function listaDelChequeo() {

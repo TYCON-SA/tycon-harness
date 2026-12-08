@@ -35,11 +35,12 @@ const CONTROLS = path.join(ROOT, 'scripts', 'ci', 'run-base-controls.sh');
 // por su plazo. Así la prueba no espera ni carga la máquina, y mide lo mismo en main y en el arreglo.
 let slowScript = null;
 childProcess.spawnSync = (program, args, options) => {
-  assert.ok(slowScript && Array.isArray(args) && args[1] === 'entries', `la prueba sólo espera el armado de la lista, y se lanzó: ${program} ${(args || []).join(' ')}`);
+  // lo demás que lanza la pieza (git, para el cuadro) corre de verdad
+  if (!(slowScript && Array.isArray(args) && args[1] === 'entries')) return spawnSync(program, args, { ...options, windowsHide: true });
   const timeout = options && options.timeout;
   slowScript.calls.push({ program, timeout });
   if (!(timeout >= slowScript.needsMs)) {
-    return { status: null, signal: 'SIGTERM', stdout: '', stderr: slowScript.saidBeforeTheCut || '', error: Object.assign(new Error(`spawnSync ${program} ETIMEDOUT`), { code: 'ETIMEDOUT' }) };
+    return { status: null, signal: 'SIGTERM', stdout: slowScript.saidBeforeTheCut || '', stderr: slowScript.warnedBeforeTheCut || '', error: Object.assign(new Error(`spawnSync ${program} ETIMEDOUT`), { code: 'ETIMEDOUT' }) };
   }
   return { status: 0, signal: null, stdout: `${JSON.stringify({ entries: slowScript.entries, hash: 'x', sello: 'sello-de-la-prueba' })}\n`, stderr: '' };
 };
@@ -68,31 +69,46 @@ test('T1 RangeList_LoadedMachine_WaitsWhatTheBrakeHasLeft — con la máquina ca
 test('T2 RangeList_Deadline_FloorAndCeiling — el plazo sale del reloj del freno, entre el piso y el techo', () => {
   // 🔴 rojo si: el plazo baja de los 15 s de siempre cuando al freno le queda poco, o un valor absurdo del ambiente
   // deja al armado esperando minutos.
-  assert.strictEqual(SS.plazoDeLaLista({}, NOW), 15000, 'sin freno que lo consulte, el de siempre');
+  assert.strictEqual(SS.plazoDeLaLista({}, NOW), 40000, 'sin freno que lo consulte no hay reloj encima: el techo');
   assert.strictEqual(SS.plazoDeLaLista(brakeWith(45), NOW), 35000);
   assert.strictEqual(SS.plazoDeLaLista(brakeWith(26), NOW), 16000);
   assert.strictEqual(SS.plazoDeLaLista(brakeWith(17), NOW), 15000, 'con un reloj de 20 s queda el piso');
   assert.strictEqual(SS.plazoDeLaLista(brakeWith(-5), NOW), 15000, 'con el reloj ya vencido corta el freno, no un plazo de cero');
   assert.strictEqual(SS.plazoDeLaLista(brakeWith(3600), NOW), 40000, 'el techo: el reloj del freno no pasa de 50 s');
+  // un valor que el freno no escribiría cuenta como «sin freno»: el techo, nunca más
   for (const bad of ['', 'mañana', '-1', '0', '1e12', '99999999999999999999']) {
-    assert.strictEqual(SS.plazoDeLaLista({ TYCON_SAFETY_DEADLINE_S: bad }, NOW), 15000, bad);
+    assert.strictEqual(SS.plazoDeLaLista({ TYCON_SAFETY_DEADLINE_S: bad }, NOW), 40000, bad);
   }
 });
 
 test('T3 RangeList_StillTooSlow_DeniesAndSaysSo — si el guion igual no termina, no hay lista y el aviso dice el plazo y cómo seguir', () => {
   // 🔴 rojo si: un armado que se agota deja pasar una lista a medias, o el aviso sólo dice «spawnSync bash ETIMEDOUT»,
   // o toma por motivo lo que el guion alcanzó a decir antes del corte.
-  const machine = loaded(60000, { saidBeforeTheCut: 'ℹ️ un aviso cualquiera del guion\n' });
+  // el guion cortado alcanzó a escribir una lista entera y un aviso: ninguno de los dos se toma
+  const machine = loaded(60000, { saidBeforeTheCut: `${JSON.stringify({ entries: ENTRIES, hash: 'x', sello: 'a-medias' })}\n`, warnedBeforeTheCut: 'ℹ️ un aviso cualquiera del guion\n' });
   const words = byRange('b');
   const l = SS.listaDelRango(words, '/repo-de-la-prueba', { env: brakeWith(45), ahora: NOW });
   assert.strictEqual(l.entradas, undefined, 'sin lista');
   assert.match(l.error, /^no pude armar la lista de la firma por rango \(el guion no terminó en 35 s: la máquina está cargada o es lenta\)\. No se firmó nada\. Volvé a correr el mismo comando/);
   assert.doesNotMatch(l.error, /ETIMEDOUT|un aviso cualquiera/);
+  assert.match(l.error, /TYCON_SAFETY_TIMEOUT_S/, 'con el freno encima, dice la variable de su reloj');
+  assert.ok(SS.esListaSinTerminar(l.error));
   // la misma decisión no gasta otro plazo entero del freno
   assert.strictEqual(SS.listaDelRango(words, '/repo-de-la-prueba', { env: brakeWith(45), ahora: NOW }), l);
   assert.strictEqual(machine.calls.length, 1);
-  // y por el camino del cuadro tampoco hay rutas que mostrar: el pedido se niega
-  assert.deepStrictEqual(Object.keys(SS.listaDelRango(words, '/repo-de-la-prueba')), ['error']);
+});
+
+test('T3b RangeList_NoBrakeAbove_WaitsTheCeiling — sin freno encima (la coordinadora que pasa la firma) espera el techo, y agotada no nombra el reloj del freno', () => {
+  // 🔴 rojo si: fuera del freno la lista vuelve a 15 s → el cuadro que el freno armó con más plazo no se puede volver a
+  // armar un paso después, con la misma carga, y el renglón del dueño sale «saltado».
+  const machine = loaded(25000);
+  const l = SS.listaDelRango(byRange('d'), '/repo-de-la-prueba', { env: {}, ahora: NOW });
+  assert.deepStrictEqual(l.entradas, ENTRIES, l.error);
+  assert.deepStrictEqual(machine.calls.map((c) => c.timeout), [40000]);
+  loaded(60000);
+  const cut = SS.listaDelRango(byRange('e'), '/repo-de-la-prueba', { env: {}, ahora: NOW });
+  assert.match(cut.error, /el guion no terminó en 40 s/);
+  assert.doesNotMatch(cut.error, /TYCON_SAFETY_TIMEOUT_S/, 'esa variable no cambia nada fuera del freno');
 });
 
 test('T4 RangeList_ShortClock_KeepsTheFloor — con un reloj corto el plazo es el de siempre, y agotado frena igual', () => {
@@ -158,7 +174,7 @@ function textReads(t, repo) {
   const real = spawnSync('bash', ['-c', 'command -v git'], { windowsHide: true, encoding: 'utf8' }).stdout.trim();
   fs.writeFileSync(path.join(bin, 'git'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
   const r = spawnSync('bash', [CONTROLS, 'pending', '--root', repo, '--base', 'main', '--range', 'main...HEAD'],
-    { windowsHide: true, cwd: repo, encoding: 'utf8', env: { ...GIT_ENV, PATH: `${bin}${path.delimiter}${GIT_ENV.PATH}` } });
+    { windowsHide: true, cwd: repo, encoding: 'utf8', timeout: 120000, env: { ...GIT_ENV, PATH: `${bin}${path.delimiter}${GIT_ENV.PATH}` } });
   assert.match(`${r.stdout}${r.stderr}`, /scripts\/zone0\/toy-rules\.json/, `el guion no armó la lista del pedido: ${r.stdout}${r.stderr}`);
   return fs.readFileSync(log, 'utf8').split('\n').filter((line) => /cat-file --batch$/.test(line)).length;
 }
@@ -172,33 +188,87 @@ test('T5 RangeList_SameFilesInBaseAndRequest_ReadOnce — una carpeta que el ped
   assert.ok(many - few <= 10 + 2, `diez carpetas más sumaron ${many - few} lecturas (${few} → ${many}): se leen una vez por versión`);
 });
 
+// ── El freno entero ante la lista agotada ───────────────────────────────────────────────────────────────────────────
+const START = 'Tue Dec  8 10:00:00 2026';
+const BRAKE_TREE = [{ pid: 1, ppid: 0, inicio: START, comando: '/sbin/launchd' },
+  { pid: 100, ppid: 1, inicio: START, comando: '/Applications/x/native-binary/claude --output-format stream-json --verbose' },
+  { pid: 200, ppid: 100, inicio: START, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' },
+  { pid: 201, ppid: 200, inicio: START, comando: 'node /h/scripts/lib/owner-window.js gate' }];
+
+test('T7 RangeList_Exhausted_TheBrakeDenies — con la lista agotada el freno entero niega, con un solo motivo, y no lanza el chequeo', { skip: NO_BASH }, (t) => {
+  // 🔴 rojo si: la decisión del freno sigue sin lista (abre la ventana, clasifica como refirma, firma), o le dice a la
+  // sesión dos cosas opuestas: «volvé a correr el mismo comando» y «corré pending», que es el mismo armado sin plazo.
+  const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+  const repo = requestOverFolders(t, 1);
+  const home = tmp(t, 'range-load-home-');
+  fs.mkdirSync(path.join(home, '.claude', '.tycon-pipeline', 'active'), { recursive: true });
+  const machine = loaded(60000, { saidBeforeTheCut: `${JSON.stringify({ entries: ENTRIES, hash: 'x', sello: 'a-medias' })}\n` });
+  const command = `bash ${CONTROLS} approve --root ${repo} --base main --range main...HEAD --out .tycon/control-changes/ --expect ${'f'.repeat(64)}`;
+  const event = { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, permission_mode: 'default', cwd: repo };
+  const launched = [];
+  const r = OW.decidir({
+    evento: event, escapes: [], arbol: BRAKE_TREE, pid: 201, casa: home,
+    delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: () => ({ ok: false, motivo: null }),
+    comprobar: (o) => { launched.push(o.firma); return null; },
+  });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.deepStrictEqual(r.firmas, ['control-change'], 'sin lista no hay refirma: queda en cambio de control');
+  assert.match(r.texto, /^no pude armar la lista de la firma por rango \(el guion no terminó en 40 s: la máquina está cargada o es lenta\)\. No se firmó nada\. Volvé a correr el mismo comando cuando baje la carga\.$/);
+  assert.doesNotMatch(r.texto, /pending|No hay cuadro que aprobar/);
+  assert.strictEqual(machine.calls.length, 1, 'una sola espera por decisión: la clase y el cuadro usan la misma respuesta');
+  assert.deepStrictEqual(launched, [], 'sin cuadro, el chequeo del guion no corre');
+  // nada quedó aprobado ni firmado en el repo
+  assert.strictEqual(fs.existsSync(path.join(repo, '.tycon', 'control-changes')), false);
+});
+
+test('T8 ControlClass_WaitsOnlyWhatTheBrakeHasLeft — la clase de la firma espera sólo lo que le queda al freno', (t) => {
+  // 🔴 rojo si: la clase vuelve a 20 s fijos → después de una lista lenta le quedan 10 s al freno, la clase nunca vence
+  // sola y corta el reloj, sin cuadro; vencida a tiempo, la firma queda en cambio de control y el cuadro sale.
+  const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+  const calls = [];
+  childProcess.spawnSync = (program, args, options) => { calls.push({ what: args[1], timeout: options.timeout }); return { status: 0, stdout: '{"clase":"control-change","motivo":"de la prueba"}\n', stderr: '' }; };
+  t.after(() => { childProcess.spawnSync = spawnSync; });
+  // con --entries no hay lista por rango que armar: sólo se lanza la clase
+  const words = ['bash', CONTROLS, 'approve', '--root', '/repo-de-la-prueba', '--base', 'main', '--entries', JSON.stringify(ENTRIES)];
+  assert.deepStrictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(45), NOW), { clase: 'control-change', motivo: 'de la prueba' });
+  assert.deepStrictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(8), NOW), { clase: 'control-change', motivo: 'de la prueba' });
+  assert.deepStrictEqual(OW.clasificarConElGuion(words, os.tmpdir(), {}, NOW), { clase: 'control-change', motivo: 'de la prueba' });
+  assert.deepStrictEqual(calls, [{ what: 'classify', timeout: 20000 }, { what: 'classify', timeout: 5000 }, { what: 'classify', timeout: 20000 }], 'lo que queda menos el margen de 3 s, y nunca más de 20 s');
+  // sin tiempo no se lanza: sin clase, la firma queda en cambio de control, que firma el dueño
+  assert.strictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(3), NOW), null);
+  assert.strictEqual(calls.length, 3);
+});
+
 // ── El tope de la herramienta ────────────────────────────────────────────────────────────────────────────────────────
 // Un freno con reloj propio frena cuando su reloj vence; si la herramienta lo corta antes, el comando corre sin mirar.
 // La herramienta le da a un gancho 600 s cuando la lista de ganchos no dice otra cosa (guides/safety-guard.md): un
-// `timeout` escrito en la lista para uno de estos frenos tiene que dejarle su reloj entero (hasta 50 s) y un margen.
-const BRAKES_WITH_CLOCK = ['@tcg:safety-guard-pre.sh', 'tycon-pipeline/scripts/on-bash-write-gate.js', 'tycon-pipeline/scripts/on-pre-commit.js', '@tcg:pr-auto-complete-guard.js'];
-const LONGEST_CLOCK_S = 50;
+// `timeout` escrito en la lista para uno de estos frenos tiene que dejarle su reloj entero y un margen.
+const LONGEST_FACTORY_CLOCK_S = 50;
+const MARGIN_S = 10;
 
 test('T6 BrakeClock_ToolGivesMoreThanTheClock — la herramienta le da a cada freno con reloj más tiempo que su reloj', () => {
-  // 🔴 rojo si: alguien le pone a uno de estos ganchos un `timeout` de 50 s o menos → la herramienta lo corta antes de
-  // que frene, y el comando corre sin mirar.
-  const list = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json'), 'utf8'));
-  const hooks = (Array.isArray(list) ? list : list.hooks).filter((h) => h && typeof h.spec === 'string');
-  for (const spec of BRAKES_WITH_CLOCK) {
-    const mine = hooks.filter((h) => h.spec === spec);
-    assert.ok(mine.length > 0, `${spec} ya no está en la lista de ganchos: actualizá esta prueba con su nombre nuevo`);
-    for (const h of mine) {
-      assert.ok(h.timeout === undefined || h.timeout >= LONGEST_CLOCK_S + 10, `${spec} (${h.event}): la herramienta lo corta a los ${h.timeout} s, antes o al borde de su reloj de hasta ${LONGEST_CLOCK_S} s`);
-    }
+  // 🔴 rojo si: alguien le pone a un freno con reloj propio un `timeout` igual o menor que su reloj → la herramienta lo
+  // corta antes de que frene, y el comando corre sin mirar. O si la tabla dice un reloj que no es el del código.
+  // La tabla de fallas de los ganchos dice el reloj de cada freno y el `timeout` que le escribe el instalador
+  // (hook-failure-matrix.test.js los compara con la lista de ganchos); sin `timeout`, rige el tope de la herramienta.
+  const policy = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'hook-failure-policy.json'), 'utf8'));
+  const withClock = policy.frenos.filter((b) => typeof b.reloj_propio_ms === 'number');
+  assert.ok(withClock.length >= 3, 'la tabla ya no dice el reloj de los frenos: actualizá esta prueba');
+  for (const b of withClock) {
+    const tool = b.timeout_del_instalador;
+    assert.ok(tool === null || tool * 1000 >= b.reloj_propio_ms + MARGIN_S * 1000, `${b.spec || b.guion}: la herramienta lo corta a los ${tool} s, antes o al borde de su reloj de ${b.reloj_propio_ms / 1000} s`);
   }
-  // y los relojes de fábrica no pasan de ese máximo
+  const clockOf = (spec) => { const b = policy.frenos.find((x) => x.spec === spec); assert.ok(b, `${spec} no está en la tabla`); return b.reloj_propio_ms; };
+  // los dos relojes de fábrica, en el código y en la tabla
   const guard = fs.readFileSync(path.join(ROOT, 'scripts', 'hooks', 'safety-guard-pre.sh'), 'utf8');
   const factory = /^SG_CLOCK_S="\$\{TYCON_SAFETY_TIMEOUT_S:-(\d+)\}"$/m.exec(guard);
   assert.ok(factory, 'no encuentro el reloj de fábrica del freno de seguridad');
-  assert.strictEqual(Number(factory[1]), LONGEST_CLOCK_S);
+  assert.strictEqual(Number(factory[1]), LONGEST_FACTORY_CLOCK_S);
   // un valor fuera de rango cae al mismo de fábrica
   assert.match(guard, /\(\( SG_CLOCK_S > 50 \)\); then SG_CLOCK_S=50; fi$/m);
+  assert.strictEqual(clockOf('@tcg:safety-guard-pre.sh'), LONGEST_FACTORY_CLOCK_S * 1000);
   const clock = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'gate-clock.js'));
-  assert.strictEqual(clock.segundosDelFrenoDeEscrituras({}), LONGEST_CLOCK_S);
-  assert.ok(clock.segundosDelReloj(undefined) <= LONGEST_CLOCK_S);
+  assert.strictEqual(clock.segundosDelFrenoDeEscrituras({}), LONGEST_FACTORY_CLOCK_S);
+  assert.strictEqual(clockOf('tycon-pipeline/scripts/on-bash-write-gate.js'), LONGEST_FACTORY_CLOCK_S * 1000);
+  assert.ok(clock.segundosDelReloj(undefined) <= LONGEST_FACTORY_CLOCK_S);
 });

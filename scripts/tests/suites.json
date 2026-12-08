@@ -6261,7 +6261,7 @@
       "requiere": []
     },
     {
-      "__nota": "la firma de controles por rango con la máquina cargada o lenta: el armado de la lista espera lo que le queda al freno de seguridad (menos la reserva para lo que sigue, entre un piso y un techo) y no un plazo fijo; si igual no termina no hay lista y el aviso dice el plazo y cómo seguir. El guion lento se simula: la prueba no espera ni carga la máquina. Además, con el guion de verdad sobre un repo de juguete: una carpeta que el pedido no cambia se lee una vez y no una por versión (salteada en Windows: el git que cuenta es de bash); y la lista de ganchos le deja a cada freno con reloj propio más tiempo que su reloj.",
+      "__nota": "la firma de controles por rango con la máquina cargada o lenta: el armado de la lista espera lo que le queda al freno de seguridad (menos la reserva para lo que sigue, entre un piso y un techo) y no un plazo fijo; fuera del freno espera el techo; si igual no termina no hay lista, el freno entero niega con un solo motivo (repetir el comando, sin mandar a armar el pedido de nuevo) y no corre el chequeo; la clase de la firma espera sólo lo que le queda al freno. El guion lento se simula: la prueba no espera ni carga la máquina. Además, con el guion de verdad sobre un repo de juguete: una carpeta que el pedido no cambia se lee una vez y no una por versión (salteada en Windows: el git que cuenta es de bash); y la lista de ganchos le deja a cada freno con reloj propio más tiempo que su reloj.",
       "raiz": "arnes",
       "ruta": "tests/range-list-under-load.test.js",
       "requiere": []

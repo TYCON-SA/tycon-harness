@@ -75,17 +75,15 @@ test('SafetyGuardClock_BadValue_UsesDefault — un tope fuera de rango usa el de
   }
 });
 
-test('SafetyGuardClock_LeadingZero_UsesDefault — «02» o «060» no se leen como segundos', { skip: SKIP }, () => {
-  // 🔴 rojo si: un cero adelante pasa el rango → la cuenta falla o lee base 8 y el vigía espera otra cosa que la pedida.
-  // El jq de juguete tarda 5 s y falla (el freno sigue con node): con «02» leído como 2 s, el reloj cortaría antes. El
-  // de fábrica es de 50 s (range-list-under-load.test.js mira el número): esperar a que corte serían 50 s de prueba
-  for (const v of ['02', '060']) {
-    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-clock-bin-'));
-    fs.writeFileSync(path.join(bin, 'jq'), `#!/bin/sh\nif [ ! -e "${bin}/ya" ]; then : > "${bin}/ya"; sleep 5; fi\nexit 1\n`, { mode: 0o755 });
-    const r = correr('ls', { bin, env: { TYCON_SAFETY_TIMEOUT_S: v } });
-    assert.strictEqual(r.status, 0, `${v}: ${r.stderr}`);
-    assert.doesNotMatch(r.stderr, /no terminó de mirar el comando/, v);
-  }
+test('SafetyGuardClock_LeadingZero_NotReadAsSeconds — «02» no se lee como 2 segundos', { skip: SKIP }, () => {
+  // 🔴 rojo si: un cero adelante pasa el rango → el vigía corta a los 2 s. El jq de juguete tarda 5 s y falla (el freno
+  // sigue con node): con «02» leído como 2 s, el reloj cortaría antes. Que un valor fuera de rango cae al de fábrica
+  // (50 s) lo mira range-list-under-load.test.js en el guion: esperar a que corte serían 50 s de prueba
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-clock-bin-'));
+  fs.writeFileSync(path.join(bin, 'jq'), `#!/bin/sh\nif [ ! -e "${bin}/ya" ]; then : > "${bin}/ya"; sleep 5; fi\nexit 1\n`, { mode: 0o755 });
+  const r = correr('ls', { bin, env: { TYCON_SAFETY_TIMEOUT_S: '02' } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /no terminó de mirar el comando/);
 });
 
 test('SafetyGuardClock_AtTheMaximum_DoesNotSayRaiseIt — con el reloj en su máximo, el aviso del corte no manda a subirlo', { skip: SKIP }, () => {
