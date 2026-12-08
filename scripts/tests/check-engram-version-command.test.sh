@@ -236,23 +236,35 @@ if printf '%s\n' "$SH" | grep "El intento automático del 2026-12-07 19:30 (UTC)
 else
   no "T14 esperaba el intento fallido con fecha, motivo y registro — sh: $SH — ps1: $PS"
 fi
-# T15: el intento que pudo se dice en los tres arranques siguientes (con --check, sin contarlo), con lo que falta hacer a
-# mano; los dos chequeos cuentan sobre el mismo archivo, y el del .ps1 lo deja legible para el .sh
+# T15: el intento que pudo se dice con lo que falta hacer a mano mientras no se le haya dicho a la persona, y este
+# chequeo no lo cuenta ni escribe nada: en el arranque corre dentro del instalador, cuya salida no llega a la
+# conversación (T-707: en la VM gastó su aviso sin que nadie lo viera). Quien avisa y anota `avisado` es
+# scripts/hooks/engram-drift-notice.js; con `avisado`, ni el .sh ni el .ps1 lo repiten
 printf '#!/bin/sh\necho "engram 9.9.9"\n' > "$T/bin/engram"
 F15='{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":0,"resumen":"✓ engram 9.9.9 instalado, con la memoria contada completa. Respaldo: /resp\n   Falta, en una terminal (hace preguntas): engram setup claude-code — y reiniciar las sesiones."}'
-estado_auto "$T/h15" "$F15"
+F15A='{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":0,"resumen":"✓ engram 9.9.9 instalado","avisado":"2026-12-07T20:00:00.000Z"}'
+estado_auto "$T/h15" "$F15"; ANTES15="$(cat "$T/h15/.claude/.tycon-pipeline/engram-auto-upgrade.json")"
 SALC="$(env -i HOME="$T/h15" PATH="$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" --check 2>&1)"
 correr "$T/h15"; UNA="$SAL"; correr "$T/h15"; DOS="$SAL"; correr "$T/h15"; TRES="$SAL"; correr "$T/h15"; CUATRO="$SAL"
-mkdir -p "$T/h15b"; estado_auto "$T/h15b" "$F15"; pwsh_de "$T/h15b"; PS1A="$PS"; correr "$T/h15b"; MEZCLA="$SAL"; pwsh_de "$T/h15b"; PS1B="$PS"; pwsh_de "$T/h15b"; PS1C="$PS"
+DESPUES15="$(cat "$T/h15/.claude/.tycon-pipeline/engram-auto-upgrade.json")"
+estado_auto "$T/h15a" "$F15A"; correr "$T/h15a"; AVISADO="$SAL"
+mkdir -p "$T/h15b"; estado_auto "$T/h15b" "$F15"; pwsh_de "$T/h15b"; PS1A="$PS"; pwsh_de "$T/h15b"; PS1B="$PS"
+DESPUES15B="$(cat "$T/h15b/.claude/.tycon-pipeline/engram-auto-upgrade.json")"
+mkdir -p "$T/h15c"; estado_auto "$T/h15c" "$F15A"; pwsh_de "$T/h15c"; PS1C="$PS"
+# con --check / -Check se dice siempre, también con `avisado`: es una persona que lo pide
+AVISADOC="$(env -i HOME="$T/h15a" PATH="$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" --check 2>&1)"
+PS1D="(sin pwsh)"; command -v pwsh >/dev/null 2>&1 && PS1D="$(env -i HOME="$T/h15c" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" -Check 2>&1)"
 if printf '%s\n' "$SALC" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null \
    && printf '%s\n' "$UNA" | grep "se actualizó solo, de la 1.20.0 a la 9.9.9" >/dev/null && printf '%s\n' "$UNA" | grep "engram setup claude-code" >/dev/null \
-   && printf '%s\n%s\n' "$DOS" "$TRES" | grep -c "se actualizó solo" | grep -x 2 >/dev/null \
-   && ! printf '%s\n' "$CUATRO" | grep "se actualizó solo" >/dev/null \
-   && { [ "$PS1A" = "(sin pwsh)" ] || { printf '%s\n%s\n%s\n' "$PS1A" "$MEZCLA" "$PS1B" | grep -c "se actualizó solo, de la 1.20.0 a la 9.9.9" | grep -x 3 >/dev/null \
-        && ! printf '%s\n' "$PS1C" | grep "se actualizó solo" >/dev/null; }; }; then
-  ok "T15 el intento que pudo se dice en tres arranques, con lo que falta (y --check no lo cuenta)"
+   && printf '%s\n%s\n%s\n' "$DOS" "$TRES" "$CUATRO" | grep -c "se actualizó solo" | grep -x 3 >/dev/null \
+   && [ "$ANTES15" = "$DESPUES15" ] \
+   && ! printf '%s\n' "$AVISADO" | grep "se actualizó solo" >/dev/null && printf '%s\n' "$AVISADOC" | grep "se actualizó solo" >/dev/null \
+   && { [ "$PS1D" = "(sin pwsh)" ] || printf '%s\n' "$PS1D" | grep "se actualizó solo" >/dev/null; } \
+   && { [ "$PS1A" = "(sin pwsh)" ] || { printf '%s\n%s\n' "$PS1A" "$PS1B" | grep -c "se actualizó solo, de la 1.20.0 a la 9.9.9" | grep -x 2 >/dev/null \
+        && [ "$ANTES15" = "$DESPUES15B" ] && ! printf '%s\n' "$PS1C" | grep "se actualizó solo" >/dev/null; }; }; then
+  ok "T15 el intento que pudo se dice con lo que falta mientras no se avisó, sin contarlo ni escribir (con avisado, sólo con --check)"
 else
-  no "T15 esperaba el ✓ en tres arranques — check: $SALC — 1: $UNA — 2: $DOS — 3: $TRES — 4: $CUATRO — ps1: $PS1A / $MEZCLA / $PS1B / $PS1C"
+  no "T15 esperaba el ✓ sin contar y nada con avisado — check: $SALC — 1: $UNA — 4: $CUATRO — avisado: $AVISADO — ps1: $PS1A / $PS1C — archivo: $DESPUES15 / $DESPUES15B"
 fi
 printf '#!/bin/sh\necho "engram 1.20.0"\n' > "$T/bin/engram"
 # T16: la última espera encontró sesiones abiertas (más nueva que el intento que falló): lo dice, sin mandar a nadie a

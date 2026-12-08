@@ -485,3 +485,160 @@ test('sin raíz de repos: el aviso dice que no sabe dónde están los repos, y n
   assert.equal((salida.match(/no sé dónde están tus repos/g) || []).length, 1, 'se dice una vez');
   fs.rmSync(raiz, { recursive: true, force: true });
 });
+
+// ── T-707: lo que falta después de que engram se actualizó solo llega a la conversación, una vez ─────────────────────
+// La actualización automática (scripts/hooks/engram-auto-upgrade.js) deja en engram-auto-upgrade.json lo que dijo
+// engram-upgrade.js: «Falta: engram setup claude-code» y «necesita jq». El chequeo de la versión
+// (check-engram-version.sh / .ps1) corre dentro del instalador del arranque, cuya salida va al registro y no a la
+// conversación: en la VM de Windows (8/12) gastó su aviso sin que nadie lo viera y engram quedó actualizado pero
+// desconectado de Claude Code. Este gancho sí llega a la conversación: lo dice en una línea, una sola vez.
+// stable-data: las fechas son relativas a la hora de ahora porque el gancho mide la edad del intento contra su propio
+// reloj; ningún caso depende del día en que corre.
+const AUTO_OK = {
+  intento: new Date(Date.now() - 3600e3).toISOString(), desde: '1.20.0', hasta: '3.7.2', registro: '/r.log',
+  estado: 'terminado', salida: 0,
+  resumen: '✓ engram 3.7.2 instalado, con la memoria contada completa. Respaldo: /resp\n' +
+    '   Falta, en una terminal (hace preguntas): engram setup claude-code — y reiniciar las sesiones.\n' +
+    '   ⚠ el plugin de Claude Code necesita jq en el PATH antes de ese paso',
+  terminado: new Date(Date.now() - 3500e3).toISOString(), avisos: 1,
+};
+function labAviso(estado) {
+  const raiz = tmp();
+  const tcg = path.join(raiz, 'tcg');
+  fs.mkdirSync(path.join(tcg, 'scripts', 'hooks'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, 'hooks', 'engram-drift-notice.js'), path.join(tcg, 'scripts', 'hooks', 'engram-drift-notice.js'));
+  fs.cpSync(path.join(SCRIPTS, 'lib'), path.join(tcg, 'scripts', 'lib'), { recursive: true });
+  fs.mkdirSync(path.join(tcg, 'scripts', 'setup', 'harness'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, 'setup', 'harness', 'tycon-home.js'), path.join(tcg, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const home = path.join(raiz, 'home');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  const st = require(path.join(SCRIPTS, 'setup', 'harness', 'tycon-home.js')).stateDir(home);
+  fs.mkdirSync(st, { recursive: true });
+  // la revisión diaria ya corrió hoy: lo de la actualización no depende de ella
+  fs.writeFileSync(path.join(st, 'engram-drift-last-run'), new Date().toISOString());
+  const file = path.join(st, 'engram-auto-upgrade.json');
+  if (estado) fs.writeFileSync(file, JSON.stringify(estado, null, 2) + '\n');
+  // un PATH con node y sin jq: una carpeta propia con node, y nada más
+  const bin = path.join(raiz, 'bin');
+  fs.mkdirSync(bin);
+  fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+  const correr = (extra = {}) => execFileSync(process.execPath, [path.join(tcg, 'scripts', 'hooks', 'engram-drift-notice.js')], {
+    encoding: 'utf8',
+    env: { PATH: bin, HOME: home, USERPROFILE: home, CLAUDE_CODE_ENTRYPOINT: 'cli', TYCON_ENGRAM: '1', TYCON_NO_NIGHTLY_EXAM: '1', LANG: 'en_US.UTF-8', ...extra },
+  });
+  return { raiz, home, bin, file, correr, fin: () => fs.rmSync(raiz, { recursive: true, force: true }) };
+}
+const lineasDeEngram = (s) => s.split('\n').filter((l) => /engram se actualizó solo/.test(l));
+
+test('T-707 Aviso_ActualizadoSinConectar_UnaLineaConLoQueFalta_UnaSolaVez', () => {
+  const L = labAviso(AUTO_OK);
+  try {
+    const una = L.correr();
+    const ls = lineasDeEngram(una);
+    assert.equal(ls.length, 1, `una sola línea con la actualización: ${una}`);
+    assert.match(ls[0], /a la 3\.7\.2/);
+    assert.match(ls[0], /jq/, 'dice que falta jq');
+    assert.match(ls[0], /engram setup claude-code/, 'dice que falta engram setup claude-code');
+    assert.doesNotMatch(una, /Lo que dijo:/, 'no vuelca el resumen entero');
+    const marcado = JSON.parse(fs.readFileSync(L.file, 'utf8'));
+    assert.ok(marcado.avisado, 'queda anotado que se avisó');
+    assert.equal(marcado.hasta, '3.7.2', 'el resto del estado queda como estaba');
+    assert.equal(lineasDeEngram(L.correr()).length, 0, 'el segundo arranque no lo repite');
+  } finally { L.fin(); }
+});
+
+test('T-707 Aviso_JqYaInstalado_SoloPideElSetup', () => {
+  const L = labAviso(AUTO_OK);
+  try {
+    fs.writeFileSync(path.join(L.bin, 'jq'), '#!/bin/sh\n', { mode: 0o755 });
+    const ls = lineasDeEngram(L.correr());
+    assert.equal(ls.length, 1);
+    assert.doesNotMatch(ls[0], /jq/, 'jq ya está: no se pide');
+    assert.match(ls[0], /engram setup claude-code/);
+  } finally { L.fin(); }
+});
+
+test('T-707 Aviso_SinNadaQueFalte_DiceQueSeActualizo', () => {
+  const L = labAviso({ ...AUTO_OK, resumen: '✓ engram 3.7.2 instalado, con la memoria contada completa. Respaldo: /resp\n   Reiniciá las sesiones de Codex para que tomen la versión nueva.' });
+  try {
+    const ls = lineasDeEngram(L.correr());
+    assert.equal(ls.length, 1);
+    assert.match(ls[0], /de la 1\.20\.0 a la 3\.7\.2/);
+    assert.doesNotMatch(ls[0], /falta/i);
+  } finally { L.fin(); }
+});
+
+test('T-707 Aviso_NoHabla_ConFallo_ConIntentoViejo_SinEstado_NiEnLaboratorio', () => {
+  for (const [nombre, estado, extra] of [
+    ['un intento que falló', { ...AUTO_OK, salida: 1, resumen: '⛔ falta sqlite3' }, {}],
+    ['un intento que sigue corriendo', { ...AUTO_OK, estado: 'corriendo' }, {}],
+    ['un archivo viejo que ya contó avisos, de hace más de una semana', { ...AUTO_OK, terminado: new Date(Date.now() - 8 * 864e5).toISOString() }, {}],
+    ['una sesión que no lee una persona (claude -p)', AUTO_OK, { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }],
+    ['sin entrada de Claude Code (Codex)', AUTO_OK, { CLAUDE_CODE_ENTRYPOINT: '' }],
+    ['una sesión de fondo (la abre la coordinadora)', AUTO_OK, { CLAUDE_JOB_DIR: '/tmp/job' }],
+    ['con la integración de engram apagada', AUTO_OK, { TYCON_ENGRAM: '0' }],
+    ['sin estado', null, {}],
+    ['un estado ilegible', '{ roto', {}],
+    ['en un laboratorio', AUTO_OK, { TYCON_EVAL_SANDBOX: '1' }],
+  ]) {
+    const L = labAviso(typeof estado === 'string' ? null : estado);
+    try {
+      if (typeof estado === 'string') fs.writeFileSync(L.file, estado);
+      const antes = fs.existsSync(L.file) ? fs.readFileSync(L.file, 'utf8') : null;
+      const sal = L.correr(extra);
+      assert.equal(lineasDeEngram(sal).length, 0, `${nombre}: no tiene que hablar — ${sal}`);
+      assert.equal(fs.existsSync(L.file) ? fs.readFileSync(L.file, 'utf8') : null, antes, `${nombre}: no gasta el aviso`);
+    } finally { L.fin(); }
+  }
+});
+
+test('T-707 Aviso_ConLaRevisionDiariaApagada_IgualDiceLoQueFalta', () => {
+  const L = labAviso(AUTO_OK);
+  try {
+    assert.equal(lineasDeEngram(L.correr({ TYCON_ENGRAM_DRIFT: '0' })).length, 1, 'TYCON_ENGRAM_DRIFT=0 apaga la revisión diaria, no esto');
+  } finally { L.fin(); }
+});
+
+test('T-707 Aviso_SinAvisosViejos_SaleAunqueLaMaquinaEstuvoApagadaDosSemanas', () => {
+  const { avisos, ...nuevo } = AUTO_OK;
+  const L = labAviso({ ...nuevo, terminado: new Date(Date.now() - 15 * 864e5).toISOString() });
+  try {
+    assert.equal(lineasDeEngram(L.correr()).length, 1, 'el tope de días es sólo para los archivos que ya contaron avisos');
+  } finally { L.fin(); }
+});
+
+test('T-707 Aviso_EnWindows_UsaPathextYLosComandosDeWinget', () => {
+  const L = labAviso({ ...AUTO_OK, resumen: AUTO_OK.resumen.replace('necesita jq', 'necesita jq y curl') });
+  try {
+    fs.writeFileSync(path.join(L.bin, 'jq.EXE'), '');
+    const ls = lineasDeEngram(L.correr({ TYCON_ENGRAM_NOTICE_PLATFORM: 'win32', PATHEXT: '.COM;.EXE;.BAT' }));
+    assert.equal(ls.length, 1);
+    assert.doesNotMatch(ls[0], /instalá jq/, 'jq.EXE en el PATH cuenta como jq');
+    assert.match(ls[0], /winget install cURL\.cURL/);
+    assert.match(ls[0], /VS Code entero/);
+  } finally { L.fin(); }
+});
+
+// Los dos textos que busca el aviso son los que imprime engram-upgrade.js, y `summary()` del gancho del cierre guarda
+// sólo el veredicto y las dos líneas que le siguen: si el guion cambia esos textos o suma una línea en el medio, el aviso
+// diría «✓ se actualizó» sin los pasos. Esta prueba arma la salida con las líneas del guion y la pasa por `summary()`.
+test('T-707 Aviso_AtadoAlTextoRealDeEngramUpgrade', () => {
+  const src = fs.readFileSync(path.join(SCRIPTS, 'setup', 'engram-upgrade.js'), 'utf8');
+  const ok = src.indexOf('✓ engram ${fmt(target)} instalado, con la memoria contada completa');
+  const falta = /say\('(\s+Falta, en una terminal \(hace preguntas\): engram setup claude-code[^']*)'\)/.exec(src);
+  const plugin = /say\(`(\s+⚠ el plugin de Claude Code necesita \$\{faltan\.join\(' y '\)\} en el PATH[^`]*)`\)/.exec(src);
+  assert.ok(ok >= 0 && falta && plugin, 'engram-upgrade.js cambió los textos que lee el aviso: actualizá SETUP_RE / TOOLS_RE');
+  assert.ok(ok < falta.index && falta.index < plugin.index, 'el orden: veredicto, setup, herramientas');
+  assert.equal((src.slice(ok, plugin.index).match(/\bsay\(/g) || []).length, 1, 'entre el veredicto y la de las herramientas, sólo la del setup: summary() guarda tres líneas');
+  const A = require(path.join(SCRIPTS, 'hooks', 'engram-auto-upgrade.js'));
+  const out = ['   engram doctor:', '     [ok] algo', '✓ engram 3.7.2 instalado, con la memoria contada completa. Respaldo: /resp',
+    falta[1], plugin[1].replace("${faltan.join(' y ')}", 'jq y curl')].join('\n');
+  const L = labAviso({ ...AUTO_OK, resumen: A.summary(out) });
+  try {
+    const ls = lineasDeEngram(L.correr());
+    assert.equal(ls.length, 1);
+    assert.match(ls[0], /instalá jq/);
+    assert.match(ls[0], /instalá curl/);
+    assert.match(ls[0], /engram setup claude-code/);
+  } finally { L.fin(); }
+});

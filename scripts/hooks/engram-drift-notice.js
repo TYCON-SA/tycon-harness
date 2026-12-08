@@ -30,7 +30,10 @@
  *   · Fail-open absoluto: cualquier excepción → exit 0 mudo. Un hook de arranque NUNCA puede
  *     romper el arranque.
  *
- * Opt-out: TYCON_ENGRAM_DRIFT=0
+ * Además, una vez por actualización: lo que falta después de que engram se actualizó solo (ver «Lo que falta después
+ * de que engram se actualizó solo», abajo). No tiene throttle ni lo apaga TYCON_ENGRAM_DRIFT.
+ *
+ * Opt-out (de la revisión diaria): TYCON_ENGRAM_DRIFT=0
  * Forzar (ignora el throttle): --force
  */
 
@@ -52,7 +55,89 @@ const homeCommand = (() => { const lib = path.join(__dirname, '..', '..', 'skill
 const homeLib = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib) : null; })();
 const placeOf = (h) => (homeLib ? homeLib.placePath(h) : path.join(path.dirname(stateDirOf(h)), 'tycon-harness'));
 const harnessCommand = (r) => homeCommand(`${path.relative(os.homedir(), placeOf(os.homedir())).split(path.sep).join('/')}/${r}`);
-if (process.env.TYCON_ENGRAM_DRIFT === '0' || process.env.TYCON_EVAL_SANDBOX === '1') process.exit(0);
+if (process.env.TYCON_EVAL_SANDBOX === '1') process.exit(0);
+
+// ── Lo que falta después de que engram se actualizó solo ────────────────────────────────────────────────────────
+// La actualización automática (scripts/hooks/engram-auto-upgrade.js) deja en engram-auto-upgrade.json, en la carpeta
+// del estado, lo que dijo engram-upgrade.js: si salió bien, también lo que queda para que el plugin de Claude Code tome
+// la versión nueva («engram setup claude-code», y jq o curl si faltan). El chequeo de la versión
+// (scripts/setup/check-engram-version.sh y .ps1) corre dentro del instalador del arranque, y esa salida va al registro
+// del arranque, no a la conversación: sin esto, engram queda actualizado pero desconectado de Claude Code y nadie se
+// entera. Este gancho sí llega a la conversación: lo dice en UNA línea y anota `avisado` en el mismo archivo, así que
+// sale UNA vez por actualización (un intento nuevo reescribe el archivo entero y vuelve a avisar).
+//   · Sólo en una sesión que lee una persona (CLAUDE_CODE_ENTRYPOINT `cli` o `claude-vscode`, como
+//     scripts/lib/claude-versions.js): un `claude -p` o una sesión de Codex no lo dicen ni lo gastan. Tampoco una sesión
+//     de fondo (la que abre la coordinadora, por ejemplo), que también entra como `cli`: Claude Code le pone
+//     CLAUDE_JOB_DIR, el mismo dato que usa scripts/hooks/background-question-guard.js cuando no tiene su archivo.
+//   · Sólo con la integración de engram prendida; no depende de la revisión diaria de abajo ni de su interruptor
+//     (TYCON_ENGRAM_DRIFT=0 apaga la revisión diaria, no esto).
+//   · Las herramientas se miran de nuevo en el PATH de ahora: lo que ya se instaló no se pide.
+//   · Antes de anotar se relee el archivo: si el gancho del cierre escribió otro intento en el medio, no se pisa.
+//   · Un archivo que ya contó avisos (`avisos`, lo escribía el chequeo de la versión antes de este arreglo) y tiene más
+//     de OLD_NOTICE_DAYS días no se dice: esa máquina ya pudo haberlo resuelto.
+//   · Los dos textos que se buscan son los que imprime engram-upgrade.js; scripts/tests/engram-drift.test.js (T-707) los
+//     ata al guion.
+// TYCON_ENGRAM_NOTICE_PLATFORM: sólo para las pruebas (la plataforma de los comandos y del PATH). Nunca frena.
+const OLD_NOTICE_DAYS = 7;
+const NOTICE_ENTRYPOINTS = ['cli', 'claude-vscode'];
+const INSTALL_HINTS = {
+  jq: { win32: 'winget install jqlang.jq', darwin: 'brew install jq', other: 'sudo apt install -y jq' },
+  curl: { win32: 'winget install cURL.cURL', darwin: 'brew install curl', other: 'sudo apt install -y curl' },
+};
+const SETUP_RE = /engram setup claude-code/;
+const TOOLS_RE = /necesita (.+?) en el PATH/;
+function onPath(name, platform) {
+  const exts = platform === 'win32'
+    ? ['', ...String(process.env.PATHEXT || '.EXE;.CMD;.BAT').split(';').filter(Boolean)] : [''];
+  return String(process.env.PATH || '').split(path.delimiter).filter(Boolean)
+    .some((d) => exts.some((e) => { try { return fs.statSync(path.join(d, name + e)).isFile(); } catch (_) { return false; } }));
+}
+function installHint(tool, platform) {
+  const c = INSTALL_HINTS[tool];
+  const cmd = c && (c[platform] || c.other);
+  return cmd ? `instalá ${tool} (\`${cmd}\`)` : `instalá ${tool}`;
+}
+function autoUpgradeNotice() {
+  try {
+    // por dónde entró la sesión lo lee scripts/lib/claude-versions.js; sin esa lib al lado, no se dice
+    if (!NOTICE_ENTRYPOINTS.includes(require(path.join(__dirname, '..', 'lib', 'claude-versions.js')).entrypointOf())) return;
+    if (process.env.CLAUDE_JOB_DIR) return;
+    try {
+      const cfg = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
+      if (typeof cfg.integracionParaHook === 'function') {
+        const e = cfg.integracionParaHook('engram');
+        if (!e.ok || !e.prendida) return;
+      }
+    } catch (e) { if (!(e && e.code === 'MODULE_NOT_FOUND')) return; }
+    const platform = process.env.TYCON_ENGRAM_NOTICE_PLATFORM || process.platform;
+    const file = path.join(stateDirOf(os.homedir()), 'engram-auto-upgrade.json');
+    const read = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return null; } };
+    const a = read();
+    if (!a || typeof a !== 'object' || a.estado !== 'terminado' || a.salida !== 0 || a.avisado) return;
+    const t = Date.parse(a.terminado || a.intento);
+    if (a.avisos !== undefined && (!Number.isFinite(t) || Date.now() - t > OLD_NOTICE_DAYS * 864e5)) return;
+    const resumen = String(a.resumen || '');
+    const tools = ((TOOLS_RE.exec(resumen) || [])[1] || '')
+      .split(/\s+y\s+|,\s*/).map((x) => x.trim()).filter(Boolean).filter((x) => !onPath(x, platform));
+    const steps = tools.map((x) => installHint(x, platform));
+    if (SETUP_RE.test(resumen)) steps.push('en una terminal, `engram setup claude-code` (hace preguntas)');
+    const detail = a.registro ? ` Detalle: ${a.registro}` : '';
+    console.log(steps.length
+      ? `⚠ tycon (decíselo a la persona): engram se actualizó solo a la ${a.hasta}; para que el plugin de Claude Code quede al día falta: ${steps.join('; después, ')}; y reiniciá las sesiones${platform === 'win32' ? ' (VS Code entero, para que vean el PATH nuevo)' : ''}.${detail}`
+      : `✓ tycon: engram se actualizó solo, de la ${a.desde} a la ${a.hasta}.${detail}`);
+    // se relee: si el gancho del cierre escribió otro intento mientras tanto, ése no se pisa (y se avisará solo)
+    const now = read();
+    if (!now || now.intento !== a.intento || now.estado !== 'terminado' || now.salida !== 0) return;
+    const tmpFile = `${file}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(tmpFile, JSON.stringify({ ...now, avisado: new Date().toISOString() }, null, 2) + '\n');
+      fs.renameSync(tmpFile, file);
+    } catch (_) { try { fs.rmSync(tmpFile, { force: true }); } catch (__) { /* queda el temporal */ } }
+  } catch (_) { /* nunca frena el arranque */ }
+}
+autoUpgradeNotice();
+
+if (process.env.TYCON_ENGRAM_DRIFT === '0') process.exit(0);
 
 // engram: con la integración apagada (sin perfil del equipo ni llave) no hay memoria que revisar —
 // se dice en UNA línea y sale 0, nunca «0 repos» en verde. El instalador no registra este hook apagada; esto cubre la
