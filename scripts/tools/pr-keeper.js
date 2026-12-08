@@ -488,7 +488,8 @@ function maquinaDelCuidador({ home = os.homedir(), env = process.env, arnes, nom
   // el nombre lleva al final el código de la máquina (`-b274e100`), que cambia si se regenera: con el mismo nombre sin el
   // código también es ésta: un código regenerado no deja a la organización sin cuidador
   const base = (x) => String(x).toLowerCase().replace(/-[0-9a-f]{8}$/, '');
-  return { designada, esta, otra: Boolean(designada && esta && base(designada) !== base(esta)) };
+  // acá ya hay máquina designada (sin ella se salió arriba): es otra sólo si además se sabe el nombre de ésta
+  return { designada, esta, otra: Boolean(esta && base(designada) !== base(esta)) };
 }
 
 /** El bucle de la máquina. `{ code, text }`. `coordinadora`, `maquina`, `vuelta`, `sleep` y `vueltas` se pasan en las pruebas. */

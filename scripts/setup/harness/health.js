@@ -420,4 +420,94 @@ function check(ctx = {}, opts = {}) {
   return { ok: failures.length === 0, failures, warnings };
 }
 
-module.exports = { HEALTH_EVENTS, HOOK_TIMEOUT_MS, SESSION_ID, HOOK_PREFIXES, hookFile, payloadFor, launchError, compiledInOneGo, check };
+// ── Lo instalado contra lo declarado ─────────────────────────────────────────────────────────────────────────────
+// Una vez por día, después de que el aplicador corrió bien, el arranque le pide su plan sin escribir. Lo que registra en
+// la configuración de la herramienta (los ganchos, la línea de pull, los ajustes) tiene que salir «igual»: una pieza que
+// el aplicador todavía quiere cambiar justo después de aplicar es una diferencia que no se corrige sola (un registro
+// que no se deja escribir, otro programa que lo reescribe), y se dice en el aviso de arranque. Mientras haya diferencia,
+// o no se haya podido mirar, se vuelve a mirar en cada arranque; sin diferencia, una vez por día.
+// El registro de ganchos de Codex entra como una pieza más (`codex-hooks`), que arma quien llama preguntándole a su
+// despliegue en seco. Las piezas `codex` del plan del aplicador no cuentan: dicen si el despliegue va a volver a
+// correr, no si lo escrito difiere.
+// Vive en el arranque del programa y no en un gancho de shell: así vale igual en Mac, Linux y Windows, y en una máquina
+// sin Claude Code.
+const REGISTRY_KINDS = Object.freeze(['hook', 'pull-line', 'setting', 'codex-hooks']);
+const REGISTRY_EVERY_MS = 24 * 60 * 60 * 1000;
+const REGISTRY_DRIFT_TEXT = 'lo instalado no es igual a lo declarado';
+const REGISTRY_BLIND_TEXT = 'no pude comparar lo instalado con lo declarado';
+const REGISTRY_NOTICE_TAIL = new RegExp(`(?:^| · )(?:${REGISTRY_DRIFT_TEXT}|${REGISTRY_BLIND_TEXT})[^·]*(?= · |$)`, 'g');
+const REGISTRY_SHOWN = 3;
+
+/** ¿Toca mirar? Sin anotación (o ilegible, o con fecha del futuro), con una diferencia o un «no pude» anotados, o pasado un día. */
+function registryCheckDue(record, now) {
+  if (!isObject(record)) return true;
+  const at = Date.parse(record.at || '');
+  if (!Number.isFinite(at) || at > now) return true;
+  if (record.pending || record.problem) return true;
+  return now - at >= REGISTRY_EVERY_MS;
+}
+
+/**
+ * Lo que dice el plan del aplicador (`[{ kind, id, action }]`) sobre el registro: `{ skipped }` si el aplicador está
+ * apagado o no sabe dar su plan (no hay con qué comparar, y no es una falla); `{ problem }` si el plan no se pudo armar
+ * (no es «todo igual»); `{ pending }` con las piezas del registro que no salen «igual». Un plan que se armó pero trae
+ * `blind` (algo que no se pudo mirar, como el registro de Codex) da las dos cosas: `{ pending, problem }`.
+ */
+function registryDrift(plan) {
+  if (!isObject(plan) || plan.ok === false) return { problem: firstLines((plan && plan.reason) || 'el aplicador no dio su plan', 1) };
+  if (plan.off) return { skipped: 'el aplicador está apagado' };
+  if (plan.known === false) return { skipped: 'este aplicador no sabe dar su plan' };
+  if (!Array.isArray(plan.pieces)) return { problem: 'el plan del aplicador no trae sus piezas' };
+  const pending = plan.pieces.filter((p) => isObject(p) && REGISTRY_KINDS.includes(p.kind) && p.action !== 'keep')
+    .map((p) => ({ kind: p.kind, id: String(p.id), action: String(p.action) }));
+  const blind = (Array.isArray(plan.blind) ? plan.blind : []).filter(Boolean).map((b) => firstLines(b, 1));
+  return blind.length ? { pending, problem: blind.join('; ') } : { pending };
+}
+
+/**
+ * El aviso de arranque de una diferencia y de un «no pude» (cada uno sin «·» adentro, que es lo que separa un aviso del
+ * siguiente; si hay los dos, van los dos); null si no hay nada que decir.
+ */
+function registryNoticeOf(result) {
+  const plain = (t) => String(t).replace(/·/g, '-').replace(/\s+/g, ' ').trim();
+  const said = [];
+  const n = (result.pending || []).length;
+  if (n) {
+    const shown = result.pending.slice(0, REGISTRY_SHOWN).map((p) => plain(p.id)).join(', ');
+    said.push(`${REGISTRY_DRIFT_TEXT}: ${n} pieza(s) del registro siguen distintas después de aplicar (${shown}${n > REGISTRY_SHOWN ? ` y ${n - REGISTRY_SHOWN} más` : ''}), el registro del arranque (startup.log) las detalla`);
+  }
+  if (result.problem) said.push(`${REGISTRY_BLIND_TEXT} (${plain(result.problem)}), el registro del arranque (startup.log) lo detalla`);
+  return said.length ? said.join(' · ') : null;
+}
+
+/** El aviso de arranque sin la parte de esta comprobación: la de un arranque anterior no se arrastra. */
+function stripRegistryNotice(notice) {
+  if (!notice) return null;
+  return String(notice).replace(REGISTRY_NOTICE_TAIL, '').replace(/^ · /, '') || null;
+}
+
+/**
+ * La comprobación entera, sin tocar el disco: `record` es lo anotado la última vez (`state.registry_check`), `plan` una
+ * función que pide el plan al aplicador (sólo se llama si toca mirar). Devuelve `{ record, notice, log, checked }`: lo que
+ * hay que anotar, el aviso (o null) y las líneas para el registro.
+ */
+function registryCheck({ record, now = Date.now(), plan }) {
+  if (!registryCheckDue(record, now)) return { record, notice: null, log: [], checked: false };
+  let result;
+  try { result = registryDrift(plan()); } catch (e) { result = { problem: firstLines((e && e.message) || e, 1) }; }
+  const next = { at: new Date(now).toISOString() };
+  const log = [];
+  if (result.skipped) { next.skipped = result.skipped; log.push(`lo instalado contra lo declarado: no se miró (${result.skipped})`); }
+  if (result.problem) { next.problem = result.problem; log.push(`${REGISTRY_BLIND_TEXT} (${result.problem})`); }
+  if ((result.pending || []).length) {
+    next.pending = result.pending.length;
+    log.push(`${REGISTRY_DRIFT_TEXT}: ${result.pending.map((p) => `${p.kind} ${p.id} (${p.action})`).join(', ')}`);
+  }
+  if (!log.length) log.push('lo instalado contra lo declarado: todo igual');
+  return { record: next, notice: registryNoticeOf(result), log, checked: true };
+}
+
+module.exports = {
+  HEALTH_EVENTS, HOOK_TIMEOUT_MS, SESSION_ID, HOOK_PREFIXES, hookFile, payloadFor, launchError, compiledInOneGo, check,
+  REGISTRY_KINDS, REGISTRY_EVERY_MS, registryCheckDue, registryDrift, registryNoticeOf, stripRegistryNotice, registryCheck,
+};

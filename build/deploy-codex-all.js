@@ -15,9 +15,9 @@
  *     correr los hooks hasta re-aprobar con /hooks.
  *   - FINGERPRINT contra un stamp: HEAD de los dos repos (en una versión bajada, su version.json y el commit de la capa
  *     del equipo) + estado sucio de adapters/build +
- *     mtime/size de ~/.claude.json. Sin cambios y con las salidas presentes → sale en ~5ms
- *     sin spawnear nada. Sin la huella, cada arranque correría 4 procesos node, el parse
- *     completo de ~/.claude.json y la caminata de 170 skills, para concluir "sin cambios".
+ *     los servidores MCP de ~/.claude.json. Sin cambios y con las salidas presentes → sale
+ *     sin spawnear nada. Sin la huella, cada arranque correría 4 procesos node y la caminata
+ *     de 170 skills, para concluir "sin cambios".
  *   - SILENCIO en el estado estable: las líneas "sin cambios" de los deployers no llegan al
  *     contexto del SessionStart. Lo único que se imprime es lo accionable: el aviso de TRUST,
  *     el nudge de adapters regenerados sin commitear, y los fallos.
@@ -86,7 +86,7 @@ function git(repo, ...args) {
  *   - El estado SUCIO de adapters/ y build/ en tcg — quien está iterando la migración quiere
  *     que cada arranque despliegue lo suyo, aún sin commitear. Se usa el hash del diff, no un
  *     booleano, para que un cambio nuevo re-dispare aunque ya estuviera sucio.
- *   - mtime+size de ~/.claude.json — el registro de MCPs del que traduce deploy-codex-mcp.
+ *   - los servidores MCP de ~/.claude.json — lo que deploy-codex-mcp traduce de ese archivo, y nada más de él.
  *   - las integraciones y qué hooks no van por ellas: apagar o
  *     prender una integración cambia lo que se despliega sin tocar ningún repo, y sin este insumo `apply` o el arranque dan
  *     el despliegue por al día — Claude Code saca los hooks y Codex los deja.
@@ -95,13 +95,21 @@ function git(repo, ...args) {
  * el pre-commit de tcg (build/check.js) cubre ese tramo.
  */
 function fingerprint(env = process.env) {
-  const claudeJson = path.join(os.homedir(), '.claude.json');
-  let cj = 'ausente';
-  try { const st = fs.statSync(claudeJson); cj = `${st.mtimeMs}:${st.size}`; } catch { /* ausente */ }
   // El diff se reduce a un hash: su salida cruda contiene '|' (el formato de --stat) y
   // cualquier separador elegible — lo cazó el propio selftest. Un hash corto no colisiona
   // con nada y mantiene la propiedad que importa: cambia si el diff cambia.
   const sha = (text) => require('crypto').createHash('sha256').update(text).digest('hex').slice(0, 12);
+  // Del registro de Claude Code de la máquina, sólo lo que el despliegue lee de él: sus servidores MCP
+  // (deploy-codex-mcp.js), con las claves ordenadas. Claude Code reescribe ese archivo todo el tiempo por otros motivos:
+  // con su fecha y su tamaño la huella cambiaría entre un arranque y el siguiente, y el despliegue nunca estaría «al día».
+  // Ausente e ilegible se distinguen, como los distingue el despliegue.
+  const claudeJson = path.join(os.homedir(), '.claude.json');
+  const sorted = (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x);
+  let cj = 'ausente';
+  try {
+    const raw = fs.readFileSync(claudeJson, 'utf8');
+    try { const cfg = JSON.parse(raw); cj = `mcp:${sha(JSON.stringify((cfg && cfg.mcpServers) || {}, sorted))}`; } catch { cj = 'ilegible'; }
+  } catch (e) { if (!(e && e.code === 'ENOENT')) cj = 'ilegible'; }
   // un árbol que no es un repo (la versión bajada): su identidad es el `version.json` con que se publicó; nunca git. Con la
   // capa del equipo apilada también el commit de la capa, DENTRO de esta misma parte —la huella
   // sigue teniendo cinco—: un cambio sólo de la capa (el refresco en el lugar) redespliega sus revisores en ese arranque.
@@ -185,18 +193,35 @@ function readStamp() {
   try { return JSON.parse(fs.readFileSync(STAMP, 'utf8')).fingerprint || null; } catch { return null; }
 }
 
+/**
+ * La huella del registro de ganchos de Codex tal como está escrito (`hooks.json`), o 'ausente'. El sello la guarda
+ * después de desplegar: si alguien saca o cambia un gancho del arnés ahí, o suma uno propio, el arranque siguiente
+ * vuelve a desplegar y lo deja como se declara, sin esperar a que cambie un insumo.
+ */
+function hooksHash(codexHome = CODEX_HOME) {
+  try { return require('crypto').createHash('sha256').update(fs.readFileSync(path.join(codexHome, 'hooks.json'))).digest('hex').slice(0, 12); } catch { return 'ausente'; }
+}
+/** El sello entero (`{ fingerprint, hooks, at }`), o null si no está o no se lee. */
+function readStampRecord() {
+  try { const j = JSON.parse(fs.readFileSync(STAMP, 'utf8')); return j && typeof j === 'object' ? j : null; } catch { return null; }
+}
+/** ¿El registro de ganchos cambió desde el último despliegue? Un sello que no lo anotó (uno de antes) no dice nada. */
+function hooksMoved(record, hashNow) {
+  return Boolean(record && typeof record.hooks === 'string' && record.hooks !== hashNow);
+}
 function writeStamp(fp) {
   try {
     fs.mkdirSync(path.dirname(STAMP), { recursive: true });
-    fs.writeFileSync(STAMP, JSON.stringify({ fingerprint: fp, at: new Date().toISOString() }) + '\n');
+    fs.writeFileSync(STAMP, JSON.stringify({ fingerprint: fp, hooks: hooksHash(), at: new Date().toISOString() }) + '\n');
   } catch { /* sin stamp se re-corre el próximo arranque: más caro, nunca incorrecto */ }
 }
 
 /** Decisión pura, para el selftest: ¿hay que correr los deployers? */
-function shouldRun(fpNow, fpStamped, present, force) {
+function shouldRun(fpNow, fpStamped, present, force, registryMoved = false) {
   if (force) return { run: true, motivo: 'forzado' };
   if (!present) return { run: true, motivo: 'salidas ausentes en CODEX_HOME (primer deploy o instalación rota)' };
   if (fpNow !== fpStamped) return { run: true, motivo: 'los insumos cambiaron desde el último deploy' };
+  if (registryMoved) return { run: true, motivo: 'el registro de ganchos de Codex cambió desde el último deploy' };
   return { run: false, motivo: 'al día' };
 }
 
@@ -223,7 +248,7 @@ function main() {
   }
 
   const fp = fingerprint();
-  const decision = shouldRun(fp, readStamp(), outputsPresent(), FORCE);
+  const decision = shouldRun(fp, readStamp(), outputsPresent(), FORCE, hooksMoved(readStampRecord(), hooksHash()));
 
   if (CHECK) {
     console.log(decision.run
@@ -275,6 +300,8 @@ function selftest() {
     ['sin salidas presentes → corre (self-heal)', shouldRun('a', 'a', false, false).run === true],
     ['fingerprint distinto → corre', shouldRun('a', 'b', true, false).run === true],
     ['todo igual → NO corre (silencio)', shouldRun('a', 'a', true, false).run === false],
+    ['el registro de ganchos cambió → corre', shouldRun('a', 'a', true, false, true).run === true],
+    ['un sello sin el registro anotado no hace correr', hooksMoved({ fingerprint: 'a' }, 'x') === false && hooksMoved({ hooks: 'x' }, 'x') === false && hooksMoved({ hooks: 'x' }, 'y') === true],
     ['--force → corre aunque esté al día', shouldRun('a', 'a', true, true).run === true],
     ['el fingerprint es estable en el mismo estado', fingerprint() === fingerprint()],
     ['el fingerprint incluye los 5 insumos', fingerprint().split('|').length === 5],
@@ -288,5 +315,5 @@ function selftest() {
   return bad ? 1 : 0;
 }
 
-module.exports = { fingerprint, shouldRun, outputsPresent };
+module.exports = { fingerprint, shouldRun, outputsPresent, hooksHash, hooksMoved };
 if (require.main === module) process.exit(main());
