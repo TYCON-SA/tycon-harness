@@ -270,7 +270,7 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
     // ya instalado en una carpeta que este proceso no ve (VS Code abierto desde antes de instalarlo): no se corre el
     // gestor, que sale distinto de 0 con «ya instalado» y daría un aviso falso
     const seenAfter = which || whichIn(withPath(env, [], newJqDirs(platform, env, home)), platform);
-    if (seenAfter('jq')) { jq = true; jqDirs = newJqDirs(platform, env, home); }
+    if (seenAfter('jq')) { jq = true; jqDirs = newJqDirs(platform, env, home); log('  jq ya está instalado, pero esta terminal todavía no lo ve: abrí una terminal nueva (en VS Code, cerralo entero y abrilo) para que lo vean las sesiones.'); }
     if (!jq && inst.cmd && !(background && recent(stampOf('jq'), t))) {
       if (background) stamp(stampOf('jq'), t);
       log(`▸ tycon: falta jq (lo usan los guiones del plugin de engram). Instalando con: ${inst.text}`);
@@ -311,7 +311,7 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
   if (r && r.status === 0 && engramRegistered(home, env, find) === true) {
     log('  ✓ engram quedó conectado a Claude Code. Reiniciá las sesiones de Claude Code (en VS Code, cerralo entero y abrilo) para que tomen la memoria.');
     // un engram que no conoce la opción: conectado, pero sin las herramientas de guardar memoria entre las permitidas
-    if (withoutPermissions) { warn(`⚠️  tycon: este engram (${engram}) no permite sumar sus herramientas a las permitidas sin preguntar: Claude Code va a pedir permiso en cada recuerdo que guarde. Se arregla con la versión de engram que fija el arnés.`); return { state: 'warning', claude: c.ok, jq }; }
+    if (withoutPermissions) { warn(`⚠️  tycon: este engram (${engram}) no permite sumar sus herramientas a las permitidas sin preguntar: Claude Code va a pedir permiso en cada recuerdo que guarde. Con la versión de engram que fija el arnés, corré en una terminal: engram setup claude-code --allow-memory-writes`); return { state: 'warning', claude: c.ok, jq }; }
     return { state: problems ? 'warning' : 'connected', claude: c.ok, jq };
   }
   const why = r && r.error && r.error.code === 'ETIMEDOUT' ? 'se pasó de 5 minutos' : r && r.status === 0 ? 'salió bien pero Claude Code no tiene registrado el servidor de engram' : `salió con ${r && r.status !== null ? r.status : 'error'}: ${lastLines(r)}`;
@@ -360,7 +360,9 @@ function launchIfNeeded({ home, stateDir, env = process.env, platform = process.
     stamp(checkStamp, now());
     const find = which || whichIn(env, platform);
     if (!find('engram') || !claudePlugged(home, env)) return false;
-    if (find('jq') && engramRegistered(home, env, find) !== false) return false;
+    // jq recién instalado en una carpeta que este PATH no tiene todavía también cuenta: si no, se lanzaría cada día sin efecto
+    const jqSeen = find('jq') || (!which && whichIn(withPath(env, [], newJqDirs(platform, env, home)), platform)('jq'));
+    if (jqSeen && engramRegistered(home, env, find) !== false) return false;
     // separado de la consola que lo lanzó y sin nada atado: termina solo, y el freno de firmas no lo cuenta como una
     // consola de fondo viva. Corre desde la casa: en Windows `cmd` busca primero en la carpeta actual
     const child = spawn(process.execPath, [__filename, '--background', '--state-dir', stateDir], { detached: true, stdio: 'ignore', windowsHide: true, cwd: home, env });
@@ -411,5 +413,7 @@ if (require.main === module) {
   let stateDir = null;
   try { stateDir = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(os.homedir()); } catch (_) { /* sin sello */ }
   const r = ensure({ stateDir });
-  process.exit(r.state === 'ready' || r.state === 'connected' || r.state === 'off' ? 0 : 1);
+  if (r.state === 'no-claude-plugged') console.log('tycon: esta máquina no enchufa Claude Code al arnés (sólo Codex): no hay nada que conectar.');
+  if (r.state === 'no-engram') console.log('tycon: engram no está en el PATH: instalalo primero (la guía de tu sistema, parte 2).');
+  process.exit(['ready', 'connected', 'off', 'no-claude-plugged'].includes(r.state) ? 0 : 1);
 }
