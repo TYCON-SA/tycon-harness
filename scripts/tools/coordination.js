@@ -1756,31 +1756,54 @@ function ownerWaitLines(opts, sid, s) {
 
 // ── El lanzador de Claude Code ──
 
-// cuánto se espera a que un claude conteste su versión antes de darlo por roto
+// cuánto se espera a que un claude conteste su versión
 const LAUNCHER_PROBE_TIMEOUT_MS = 15000;
+const LAUNCHER_SAID_MAX = 160;
+
+/** Lo que un programa dijo al fallar, en una línea limpia y corta: la que nombra el error si la hay, o la primera. */
+function launcherSaid(out) {
+  const lines = String(out == null ? '' : out).split(/\r\n|\r|\n/).map((l) => oneLine(l.replace(TERMINAL_SEQ, ''))).filter(Boolean);
+  const chars = Array.from(lines.find((l) => /error|cannot|not found/i.test(l)) || lines[0] || '');
+  return chars.length > LAUNCHER_SAID_MAX ? `${chars.slice(0, LAUNCHER_SAID_MAX).join('')}…` : chars.join('');
+}
 
 /**
- * ¿Este programa arranca? Lo corre pidiéndole la versión: `{ ok: true }` o `{ ok: false, why }`. Una instalación puede
- * dejar el archivo y no el programa (el de la carpeta de programas de Windows sin su binario): el archivo está, y recién
- * al lanzarlo se ve que no anda.
+ * ¿Este programa arranca? Lo corre pidiéndole la versión. `{ ok: true, version }` si sale bien y contesta una versión;
+ * `{ ok: false, why }` si no se puede lanzar o sale mal (roto); `{ ok: false, unsure: true, why }` si no contestó a
+ * tiempo o contestó otra cosa: eso no dice que esté roto (una máquina cargada tarda), dice que no se sabe. Una
+ * instalación puede dejar el archivo y no el programa (el de la carpeta de programas de Windows sin su binario): el
+ * archivo está, y recién al lanzarlo se ve que no anda.
  */
-function launcherStarts(launcher) {
-  const r = spawnSync(launcher.bin, launchArgv(launcher, ['--version']), { encoding: 'utf8', timeout: LAUNCHER_PROBE_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv() });
-  if (r.error) return { ok: false, why: r.error.code === 'ETIMEDOUT' ? `no contestó en ${LAUNCHER_PROBE_TIMEOUT_MS / 1000} segundos` : `no se pudo lanzar (${r.error.code || r.error.message})` };
-  if (r.status === 0) return { ok: true };
-  const said = `${r.stderr || ''}\n${r.stdout || ''}`.split('\n').map((l) => l.trim()).find(Boolean);
-  return { ok: false, why: said ? oneLine(said).slice(0, 160) : (r.status === null ? `se cortó (${r.signal || 'sin código'})` : `salió con código ${r.status}`) };
+function launcherStarts(launcher, timeoutMs = LAUNCHER_PROBE_TIMEOUT_MS) {
+  const r = spawnSync(launcher.bin, launchArgv(launcher, ['--version']), { encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv() });
+  if (r.error && r.error.code === 'ETIMEDOUT') return { ok: false, unsure: true, why: `no contestó la versión en ${Math.round(timeoutMs / 1000)} segundos` };
+  if (r.error) return { ok: false, why: `no se pudo lanzar (${r.error.code || r.error.message})` };
+  if (r.status === 0) {
+    const first = String(r.stdout || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
+    const version = (/^v?(\d+\.\d+\.\d+)/.exec(first) || [])[1];
+    return version ? { ok: true, version } : { ok: false, unsure: true, why: 'contestó la versión con algo que no reconozco' };
+  }
+  return { ok: false, why: launcherSaid(`${r.stderr || ''}\n${r.stdout || ''}`) || (r.status === null ? `se cortó (${r.signal || 'sin código'})` : `salió con código ${r.status}`) };
 }
 
 /**
  * Qué programa lanza `claude`: `{ bin, prefix }` o `{ error }`. Fuera de Windows, `claude` tal cual. En Windows se
- * busca sólo en el camino de búsqueda (nunca en la carpeta actual): un `.exe` se lanza directo; el `.cmd` que deja npm
- * se lee y se lanza el programa al que apunta, sin pasar por la consola, que exigiría escapar el encargo. Puede haber
- * más de uno (el de la carpeta de programas, el de npm, el del instalador nativo): se toma el primero que arranca
- * (`launcherStarts`), en el orden del PATH y después donde los dejan npm y el instalador; los que no, van en `skipped`
- * (`[{ where, why }]`). Si ninguno arranca, el error dice cuáles encontró y qué pasó con cada uno. `ctx` es inyectable
- * para probar sin Windows: `platform`, `env`, `exists`, `read`, `nodePath` y `probe` (con un `exists` de mentira y sin
- * `probe` no se prueba el arranque: esos archivos no están en el disco).
+ * busca sólo en las carpetas absolutas del camino de búsqueda (nunca en la carpeta actual, tampoco por una entrada
+ * relativa del PATH): un `.exe` se lanza directo; el `.cmd` que deja npm se lee y se lanza el programa al que apunta,
+ * sin pasar por la consola, que exigiría escapar el encargo.
+ *
+ * Puede haber más de uno (el de la carpeta de programas, el de npm, el del instalador nativo), en el orden del PATH y
+ * después donde los dejan npm y el instalador. Con uno solo se devuelve ése, sin probarlo: no hay qué elegir, y si no
+ * anda lo dice el lanzamiento. Con dos o más se prueban todos (`launcherStarts`) y gana, de los que arrancan, el de
+ * versión más nueva (a igual versión, el primero): una copia vieja que quedó en la carpeta de programas no conoce las
+ * opciones con que hoy se abre una sesión. Si ninguno contesta bien, va el primero del que no se sabe (no contestó a
+ * tiempo), como antes de probar; si todos están rotos, el error dice cuáles y por qué. Cuando el elegido no es el
+ * primero que se encontró, la respuesta lleva además `where` (el archivo elegido), `skipped` (`[{ where, why }]`, los
+ * que quedaron atrás) y `doubt` si el elegido no contestó bien.
+ *
+ * Límite: con dos o más, cada orden paga una consulta de versión por cada uno, y uno roto que se cuelga suma el tope
+ * de la prueba, porque el resultado no se recuerda. `ctx` es inyectable para probar sin Windows: `platform`, `env`,
+ * `exists`, `read`, `nodePath` y `probe` (null: no se prueba el arranque).
  */
 function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
   const platform = ctx.platform || process.platform;
@@ -1788,7 +1811,7 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
   const win = path.win32;
   const exists = ctx.exists || ((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
   const env = ctx.env || process.env;
-  const probe = ctx.probe !== undefined ? ctx.probe : (ctx.exists ? null : launcherStarts);
+  const probe = ctx.probe === undefined ? launcherStarts : ctx.probe;
   const { windowsLookup } = require(path.join(SKILL_LIB, 'portable-tools.js'));
   // en Windows el nombre de una variable no distingue mayúsculas
   const envGet = (name) => { const k = Object.keys(env).find((x) => x.toLowerCase() === name.toLowerCase() && env[x]); return k === undefined ? undefined : env[k]; };
@@ -1797,7 +1820,8 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
   // relativa, la carpeta de la sesión
   const extra = [[envGet('APPDATA'), 'npm'], [envGet('USERPROFILE'), '.local', 'bin']]
     .filter(([base]) => base && /^[A-Za-z]:\\[^;]*$/.test(String(base))).map((p) => win.join(...p));
-  const inPath = String(envGet('PATH') || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter(Boolean);
+  // del PATH, sólo las carpetas absolutas (con unidad, o de red): una relativa es la carpeta de la sesión
+  const inPath = String(envGet('PATH') || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter((d) => /^([A-Za-z]:[\\/]|\\\\)/.test(d));
   // de un archivo encontrado, el programa que se lanza; null si es un `.cmd` que no se deja leer
   const programOf = (w) => {
     if (w.exe) return { bin: w.exe, prefix: [] };
@@ -1812,30 +1836,64 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
     const exe = /"%dp0%\\([^"%]+\.exe)"\s+%\*/i.exec(text);
     return exe ? { bin: win.join(dir, exe[1]), prefix: [] } : null;
   };
-  const skipped = [];
+  // los que hay, en orden y sin repetir: el archivo y, si se deja leer, su programa
+  const found = [];
   const seen = new Set();
   for (const dir of [...inPath, ...extra]) {
     const w = windowsLookup('claude', { env: { PATH: dir, PATHEXT: envGet('PATHEXT') || '' }, exists });
     const where = w && (w.exe || w.script);
     if (!where || seen.has(where.toLowerCase())) continue;
     seen.add(where.toLowerCase());
-    const program = programOf(w);
-    if (!program) { skipped.push({ where, why: 'no pude leer a qué programa apunta', unreadable: true }); continue; }
-    let started;
-    try { started = probe ? probe(program) : { ok: true }; } catch (e) { started = { ok: false, why: `no se pudo probar (${(e && (e.code || e.message)) || e})` }; }
-    if (started && started.ok) return skipped.length ? { ...program, skipped } : program;
-    skipped.push({ where, why: `no arranca: ${(started && started.why) || 'sin motivo'}` });
+    found.push({ where, program: programOf(w) });
   }
-  if (!skipped.length) return { error: `Claude Code no está instalado en esta máquina (no encontré claude en el PATH${extra.length ? `, en ${extra.join(' ni en ')}` : ''}): ${what}.` };
-  if (skipped.length === 1 && skipped[0].unreadable) return { error: `encontré ${skipped[0].where} pero no pude leer a qué programa apunta: ${what}.` };
-  if (skipped.length === 1) return { error: `encontré ${skipped[0].where} pero ${skipped[0].why}: ${what}. Reinstalá Claude Code, o sacá del PATH esa carpeta si hay otro que anda.` };
-  return { error: `encontré ${skipped.length} Claude Code en esta máquina y ninguno anda — ${skipped.map((s) => `${s.where}: ${s.why}`).join('; ')}: ${what}. Reinstalá Claude Code.` };
+  const UNREADABLE = 'no pude leer a qué programa apunta';
+  const usable = found.filter((c) => c.program);
+  if (!found.length) return { error: `Claude Code no está instalado en esta máquina (no encontré claude en el PATH${extra.length ? `, en ${extra.join(' ni en ')}` : ''}): ${what}.` };
+  if (found.length === 1 && !usable.length) return { error: `encontré ${found[0].where} pero ${UNREADABLE}: ${what}.` };
+  for (const c of found) if (!c.program) c.why = UNREADABLE;
+  // lo que se devuelve: el programa elegido y, si no es el primero que se encontró, cuál es y cuáles quedaron atrás
+  const chosen = (pick, doubt) => {
+    const skipped = found.slice(0, found.indexOf(pick)).map((c) => ({ where: c.where, why: c.why }));
+    return skipped.length || doubt ? { ...pick.program, where: pick.where, skipped, ...(doubt ? { doubt } : {}) } : pick.program;
+  };
+  // uno solo que se puede lanzar, o sin prueba de arranque: no hay qué elegir
+  if (usable.length === 1 || (usable.length && !probe)) return chosen(usable[0]);
+  const versionOf = (v) => { const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(v == null ? '' : v)); return m ? m.slice(1).map(Number) : null; };
+  const newer = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
+  for (const c of usable) {
+    let started;
+    try { started = probe(c.program); } catch (e) { started = { ok: false, unsure: true, why: `no lo pude probar (${(e && (e.code || e.message)) || e})` }; }
+    c.ok = Boolean(started && started.ok);
+    c.unsure = !c.ok && Boolean(started && started.unsure);
+    c.version = c.ok ? versionOf(started.version) : null;
+    c.said = c.ok ? String(started.version || '') : '';
+    if (!c.ok) c.why = c.unsure ? ((started && started.why) || 'no contestó') : `no arranca: ${(started && started.why) || 'sin motivo'}`;
+  }
+  // de los que arrancan, el de versión más nueva (a igual versión, o sin saberla, el primero): una copia vieja que
+  // quedó primera en el PATH no conoce las opciones con que se abre una sesión
+  const oks = usable.filter((c) => c.ok);
+  let pick = oks[0] || null;
+  for (const c of oks) if (c.version && (!pick.version || newer(c.version, pick.version))) pick = c;
+  if (pick) {
+    for (const c of oks) if (c !== pick) c.why = pick.version && c.version ? `es más viejo: ${c.said} contra ${pick.said}` : 'no dijo su versión';
+    return chosen(pick);
+  }
+  // sin ninguno que conteste bien, el primero del que no se sabe: darlo por roto dejaría sin abrir a una máquina lenta
+  const fallback = usable.find((c) => c.unsure);
+  if (fallback) return chosen(fallback, fallback.why);
+  return { error: `ninguno de los ${found.length} Claude Code de esta máquina sirve (${found.map((c) => `${c.where}: ${c.why}`).join('; ')}): ${what}. Reinstalá Claude Code.` };
 }
 
-/** El aviso de los programas que el lanzador salteó porque no andan (va detrás de una frase, sin su punto final), o ''. */
+/**
+ * Lo que el mensaje de una sesión abierta dice cuando el lanzador no usó el primer Claude Code que encontró: con cuál
+ * abrió, cuáles salteó y qué hacer. Va pegado detrás de la carpeta, sin punto final; '' si no hay nada que decir.
+ */
 function skippedNote(launcher) {
-  const s = (launcher && launcher.skipped) || [];
-  return s.length ? `. Salteé ${s.map((x) => `${x.where} (${x.why})`).join(' y ')}: usé ${launcher.bin}` : '';
+  const l = launcher || {};
+  const s = l.skipped || [];
+  if (!s.length && !l.doubt) return '';
+  const used = ` con ${l.where || l.bin}${l.doubt ? ` (${l.doubt}: lo usé igual)` : ''}`;
+  return s.length ? `${used}; salteé ${s.map((x) => `${x.where} (${x.why})`).join(' y ')}: conviene actualizarlo, reinstalarlo o sacarlo del PATH` : used;
 }
 
 // El lanzador de open y close: el inyectado (las pruebas), o el de esta máquina.
@@ -3703,6 +3761,10 @@ function openNow(opts) {
   // los mensajes de las demás. Sin saberlo, no se abre a ciegas.
   const pm = callerPermissionMode({ home, env });
   if (pm.problem) return no(`No pude saber en qué modo de permisos estás (${pm.problem}): no la abrí.`);
+  // el lanzador, antes de tomar un puesto o crear una copia: sin un Claude Code que sirva no hay nada que preparar, y
+  // probar cuál arranca puede tardar
+  const launcher = resolveLauncher(opts);
+  if (launcher.error) return no(launcher.error);
   // Con el repo, la sesión va a una copia hermana nueva (`<principal>--wt-<nombre>`); con `--slot`, a un puesto fijo
   // (scripts/tools/work-slots.js). Con 2.1.312 una copia de un repo con la principal aprobada no pedía aprobación; con
   // 2.1.330 la sesión de fondo la pide para cada copia y cada puesto: la carpeta queda y `--reuse` la reintenta ahí. Por
@@ -3783,8 +3845,6 @@ function openNow(opts) {
     if (!mp.ok) return fail(`--proposal: ${mp.motivo}: no la abrí.`);
     pendienteAbierta = mp.pendiente || null;
   }
-  const launcher = resolveLauncher(opts);
-  if (launcher.error) return fail(launcher.error);
   const timeoutMs = opts.timeoutMs || LAUNCH_TIMEOUT_MS;
   // con control remoto a su nombre, el dueño la ve y la maneja desde claude.ai/code o el celular
   const modeArgs = pm.mode === 'default' ? [] : ['--permission-mode', pm.mode];
@@ -3815,7 +3875,7 @@ function openNow(opts) {
   // abrió: Claude Code aceptó el puesto, y la próxima apertura sin --slot lo puede preferir
   if (slot) { try { workSlots.noteAccepted({ home, folder: slot.path }); } catch { /* el registro sólo ordena la preferencia */ } }
   const enPuesto = preferred ? ` (el puesto ${slot.n}, que Claude Code ya aceptó, en vez de una copia nueva)` : '';
-  const opened = `Abrí «${name}» en ${where}${enPuesto}. Para entrar: claude attach ${name}, o desde claude.ai/code (control remoto «${name}»)${skippedNote(launcher)}`;
+  const opened = `Abrí «${name}» en ${where}${enPuesto}${skippedNote(launcher)}. Para entrar: claude attach ${name}, o desde claude.ai/code (control remoto «${name}»)`;
   let unlaunched = '';
   try { noteLaunched({ home, now, name, cwd: where, por: sessionOf({ ...opts, env }) }); } catch (e) {
     unlaunched = ` No la pude anotar entre las que abrió la coordinadora (${e.code || e.message}): puede preguntarle a la persona.`;

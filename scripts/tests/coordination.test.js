@@ -400,14 +400,18 @@ test('T24 Open_LaunchesRealSession @story-8.122 @ac-24: llama al lanzador con no
 
 test('Open_LauncherSkippedABrokenClaude_SaysWhichAndWhichItUsed @T-628: abre con el que anda y dice cuál salteó', () => {
   const t = toy();
-  const l = { ...launcher(t), skipped: [{ where: 'C:\\Program Files\\ClaudeCode\\claude.exe', why: 'no arranca: no se pudo lanzar (ENOENT)' }] };
+  const l = { ...launcher(t), where: 'C:\\Users\\a\\.local\\bin\\claude.exe', skipped: [{ where: 'C:\\Program Files\\ClaudeCode\\claude.exe', why: 'no arranca: no se pudo lanzar (ENOENT)' }] };
   const r = open(t, { name: 'n1', task: 'algo', launcher: l });
   assert.strictEqual(r.ok, true, r.message);
   assert.ok(launched(t), 'la sesión se abrió con el que anda');
-  assert.ok(r.message.includes(`Salteé C:\\Program Files\\ClaudeCode\\claude.exe (no arranca: no se pudo lanzar (ENOENT)): usé ${l.bin}`), r.message);
+  assert.ok(r.message.includes(' con C:\\Users\\a\\.local\\bin\\claude.exe; salteé C:\\Program Files\\ClaudeCode\\claude.exe (no arranca: no se pudo lanzar (ENOENT)): conviene actualizarlo, reinstalarlo o sacarlo del PATH. Para entrar: claude attach n1'), r.message);
   // sin nada salteado, el mensaje de siempre
   const u = toy();
-  assert.doesNotMatch(open(u, { name: 'n1', task: 'algo', launcher: launcher(u) }).message, /Salteé/);
+  assert.doesNotMatch(open(u, { name: 'n1', task: 'algo', launcher: launcher(u) }).message, /salteé| con /);
+  // sin ningún Claude Code que sirva no se toma un puesto ni se crea una copia: el error sale antes
+  const v = toy();
+  const sinClaude = open(v, { name: 'n2', task: 'algo', launcher: { error: 'ninguno de los 2 Claude Code de esta máquina sirve (x): no abrí la sesión. Reinstalá Claude Code.' } });
+  assert.deepStrictEqual([sinClaude.ok, /^ninguno de los 2 Claude Code/.test(sinClaude.message)], [false, true], sinClaude.message);
 });
 
 // T24e Open_SinLasMarcasNiLaIdentidadDeLaSesionMadre
