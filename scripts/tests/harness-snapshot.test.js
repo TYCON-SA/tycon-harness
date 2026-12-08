@@ -1079,3 +1079,53 @@ test('Uninstall_CopiasIlegibles_NoSonSinCopia @def-8.281 — la desinstalación 
   const tc = TC.baselineFor(home, [], U, null);
   assert.deepStrictEqual(tc.problems, base.problems);
 });
+
+// ─── T-646 · los bajos de T-636 ─────────────────────────────────────────────────────────────────────────────────────
+
+test('T20 · F10b · un comando de subcarpeta vuelve de punta a punta con la vuelta atrás — @fix-T-646', () => {
+  // 🔴 mutación: dejar los comandos de subcarpeta fuera de lo que restaura la vuelta atrás
+  const SN = snapshot();
+  const RB = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'rollback.js'));
+  const home = makeHome('f10b'); const tree = makeTree('f10b', ['tycon-instincts.md']);
+  const sub = path.join(home, '.claude', 'commands', 'team', 'mine.md');
+  write(sub, 'ANTES DE LA MUDANZA\n');
+  const env = {};
+  const { dir } = SN.take({ home, env, tree, reason: 'relocate', now: new Date('2026-10-02T12:00:00Z') });
+  write(sub, 'REESCRITO POR LA MUDANZA\n');
+  SN.finish(dir, { home, env });
+  const copy = SN.list(home).find((c) => c.dir === dir);
+  RB.restore({ home, env, tree }, { managed: [], tree }, copy, { filesOnly: true });
+  assert.strictEqual(fs.readFileSync(sub, 'utf8'), 'ANTES DE LA MUDANZA\n', 'la vuelta atrás no devolvió el comando de la subcarpeta');
+});
+
+test('T20 · F11 · un comando de la raíz que es un enlace a sí mismo no deja a la máquina sin copia — @fix-T-646', (t) => {
+  // 🔴 mutación: leer el enlace que vuelve sobre sí mismo (ELOOP): la copia entera tira y no se toma
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: crear un enlace a un archivo pide permisos de administrador'); return; }
+  const SN = snapshot();
+  const home = makeHome('f11'); const tree = makeTree('f11', ['tycon-instincts.md']);
+  const commands = path.join(home, '.claude', 'commands');
+  write(path.join(commands, 'mine.md'), 'PROPIO\n');
+  fs.symlinkSync('loop.md', path.join(commands, 'loop.md'));
+  const r = SN.take({ home, env: {}, tree, reason: 'update', now: new Date('2026-10-02T10:00:00Z') });
+  const m = manifestOf(r.dir);
+  assert.ok(m.files.some((f) => f.path === path.join(commands, 'mine.md') && f.existed), 'el comando sano tiene que copiarse');
+  assert.ok(!m.files.some((f) => f.path === path.join(commands, 'loop.md')), 'el enlace sin fin no tiene contenido que copiar');
+  assert.ok((m.notes || []).some((n) => /loop\.md.*vuelve sobre sí mismo/.test(n)), `la copia no anotó lo que dejó afuera: ${JSON.stringify(m.notes)}`);
+});
+
+test('T20 · F12 · el recorrido de las subcarpetas de comandos tiene tope, y lo que queda afuera se anota — @fix-T-646', () => {
+  // 🔴 mutación: recorrer sin tope (corre en cada copia) o cortar sin decirlo
+  const SN = snapshot();
+  const home = makeHome('f12'); const tree = makeTree('f12', ['tycon-instincts.md']);
+  const commands = path.join(home, '.claude', 'commands');
+  const niveles = Array.from({ length: 12 }, (_, i) => `n${i}`);
+  write(path.join(commands, 'cerca', 'a.md'), 'CERCA\n');
+  write(path.join(commands, ...niveles, 'lejos.md'), 'LEJOS\n');
+  const notas = [];
+  const list = SN.files({ home, env: {}, tree, notas }).filter((p) => p.startsWith(commands + path.sep));
+  assert.ok(list.includes(path.join(commands, 'cerca', 'a.md')), 'lo de adentro del tope se copia');
+  assert.ok(!list.includes(path.join(commands, ...niveles, 'lejos.md')), 'lo de más allá del tope no se recorre');
+  assert.ok(notas.some((n) => /pasan el tope/.test(n)), `el corte no se anotó: ${JSON.stringify(notas)}`);
+  const r = SN.take({ home, env: {}, tree, reason: 'update', now: new Date('2026-10-02T10:00:00Z') });
+  assert.ok((manifestOf(r.dir).notes || []).some((n) => /pasan el tope/.test(n)), 'la copia no lleva la nota del tope');
+});

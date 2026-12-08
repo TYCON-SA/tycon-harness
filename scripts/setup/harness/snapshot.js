@@ -88,10 +88,16 @@ const NOT_COMMANDS = new Set(['.git', 'node_modules']);
  * propios: lo que ella puede reescribir tiene que estar en la copia. Una carpeta que no se puede leer no aporta ninguno,
  * y un archivo que no se puede leer no entra: son archivos de la persona, y uno ilegible no deja a la máquina sin copia.
  */
-function nestedMdPaths(dir) {
+// el recorrido de las subcarpetas corre en cada copia: con un tope de carpetas y de profundidad, una carpeta de
+// comandos enorme (o un árbol de enlaces) no la demora sin fin. Lo que queda afuera del tope se anota en la copia
+const TOPE_CARPETAS = 300;
+const TOPE_PROFUNDIDAD = 8;
+function nestedMdPaths(dir, notas = null) {
   const out = [];
   const seen = new Set();
+  let cortado = false;
   const walk = (folder, rel) => {
+    if (seen.size >= TOPE_CARPETAS || rel.length > TOPE_PROFUNDIDAD) { cortado = true; return; }
     let key = folder;
     try { key = fs.realpathSync(folder); } catch (_) { /* no existe o no se llega: abajo no lista nada */ }
     if (seen.has(key)) return;
@@ -113,7 +119,20 @@ function nestedMdPaths(dir) {
     for (const n of folders) walk(path.join(folder, n), [...rel, n]);
   };
   walk(dir, []);
+  if (cortado && Array.isArray(notas)) notas.push(`las subcarpetas de ${dir} pasan el tope (${TOPE_CARPETAS} carpetas o ${TOPE_PROFUNDIDAD} niveles): lo que está más allá no tiene copia`);
   return out;
+}
+
+// un comando que es un enlace a sí mismo (o a una vuelta de enlaces) no tiene contenido que copiar: leerlo tira ELOOP y
+// dejaba a la máquina sin copia entera. Se saca de la lista y se anota
+function sinVueltaDeEnlaces(dir, nombres, notas) {
+  return nombres.filter((n) => {
+    try { fs.statSync(path.join(dir, n)); return true; } catch (e) {
+      if (!e || e.code !== 'ELOOP') return true;
+      if (Array.isArray(notas)) notas.push(`${path.join(dir, n)} es un enlace que vuelve sobre sí mismo: sin contenido, no tiene copia`);
+      return false;
+    }
+  });
 }
 
 /**
@@ -130,7 +149,7 @@ function nestedMdPaths(dir) {
  *     de las subcarpetas de la carpeta de comandos, que son todos del dev: la mudanza del lugar los reescribe, y sin su
  *     copia una vuelta atrás no los devuelve.
  */
-function files({ home = os.homedir(), env = process.env, tree } = {}) {
+function files({ home = os.homedir(), env = process.env, tree, notas = null } = {}) {
   const claude = require('./tycon-home.js').claudeDir(home);
   const codex = envPath(env, 'CODEX_HOME') || path.join(home, '.codex');
   const mirror = envPath(env, 'CODEX_AGENTS_MD_PATH') || path.join(home, '.codex', 'AGENTS.md');
@@ -138,7 +157,7 @@ function files({ home = os.homedir(), env = process.env, tree } = {}) {
   const commandsDir = path.join(claude, 'commands');
   const P = require('./place.js');
   const defaultTree = P.resolvePlace({ home }).dir || P.placePath(home);
-  const commands = [...new Set([...mdNames(path.join(tree || defaultTree, 'commands')), ...mdNames(commandsDir)])].sort();
+  const commands = [...new Set([...mdNames(path.join(tree || defaultTree, 'commands')), ...sinVueltaDeEnlaces(commandsDir, mdNames(commandsDir), notas)])].sort();
   const list = [
     envPath(env, 'TYCON_SETTINGS_PATH') || path.join(claude, 'settings.json'),
     envPath(env, 'CLAUDE_MD_PATH') || path.join(claude, 'CLAUDE.md'),
@@ -158,7 +177,7 @@ function files({ home = os.homedir(), env = process.env, tree } = {}) {
     path.join(gitHooks, 'pre-push.local'),
     path.join(gitHooks, 'prepare-commit-msg.local'),
     ...commands.map((n) => path.join(commandsDir, n)),
-    ...nestedMdPaths(commandsDir).map((rel) => path.join(commandsDir, rel)),
+    ...nestedMdPaths(commandsDir, notas).map((rel) => path.join(commandsDir, rel)),
     ...LAUNCH_AGENTS.map((n) => path.join(home, 'Library', 'LaunchAgents', n)),
   ];
   return [...new Set(list)];
@@ -303,7 +322,8 @@ function checkSources(sources) {
 function take({ home = os.homedir(), env = process.env, tree, reason, from = null, to = null, force = false, sources = null, protect = [], rollbackTo = null, now = new Date() } = {}) {
   if (typeof reason !== 'string' || !reason) throw new TypeError('snapshot.take: falta `reason` (install, update, apply, startup, before-rollback, uninstall…)');
   const commits = checkSources(sources);
-  const entries = files({ home, env, tree }).map((p) => {
+  const notas = [];
+  const entries = files({ home, env, tree, notas }).map((p) => {
     const buf = readOrNull(p);
     return { path: p, buf, existed: buf !== null, sha256: buf === null ? null : sha256(buf) };
   });
@@ -358,6 +378,8 @@ function take({ home = os.homedir(), env = process.env, tree, reason, from = nul
     const manifest = {
       schema: SCHEMA, seq, from, to, reason, at: new Date(now).toISOString(), hash, sources: commits,
       open: true, opened_at: new Date(now).toISOString(), opened_by: OWNER, ...(rollbackTo ? { rollback_to: String(rollbackTo) } : {}), files: manifestFiles,
+      // lo que la copia no tomó y por qué (una vuelta de enlaces, el tope del recorrido): no se calla
+      ...(notas.length ? { notes: notas } : {}),
     };
     fs.writeFileSync(path.join(tmp, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
     fs.renameSync(tmp, dir);

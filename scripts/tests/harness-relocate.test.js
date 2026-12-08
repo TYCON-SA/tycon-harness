@@ -375,7 +375,7 @@ test('T25n RestoreLegacy_UnreadCountIsNotUnused_SaysSo_SubfolderCommandIsAUse', 
   assert.match(String(old.run({ lib: LN })), /^repuse el nombre viejo .*commands\/team\/mine\.md/, '(5) con la biblioteca cargada antes no repuso');
   const harnessSource = fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'harness.js'), 'utf8');
   const rollbackSource = harnessSource.slice(harnessSource.indexOf('function cmdRollback('), harnessSource.indexOf('function restoreLegacyIfUsed('));
-  const loaded = rollbackSource.indexOf('legacyCountBefore = mod(');
+  const loaded = rollbackSource.indexOf('legacyCountBefore = legacyLibForRollback(');
   const moved = rollbackSource.indexOf('RB.restore(');
   assert.ok(loaded > 0 && moved > loaded, '(5) la vuelta atrás no carga la biblioteca de la cuenta antes de mover los árboles');
   assert.ok(rollbackSource.includes('restoreLegacyIfUsed(ctx, state.tree, state, { lib: legacyCountBefore })'), '(5) la vuelta atrás no le pasa a la reposición la biblioteca que cargó antes');
@@ -389,4 +389,30 @@ test('T25n RestoreLegacy_UnreadCountIsNotUnused_SaysSo_SubfolderCommandIsAUse', 
   let lockedSaid;
   try { lockedSaid = locked.run(); } finally { fs.chmodSync(locked.m.files.claudeMd, 0o644); }
   assert.match(String(lockedSaid), /no lo repuse \(no pude mirar todo lo registrado: CLAUDE\.md: no se pudo leer \(E[A-Z]+\)\)/, `(6) calló que no pudo leer CLAUDE.md: ${lockedSaid}`);
+});
+
+// ── T25p (T-646) ────────────────────────────────────────────────────────────────────────────────────────────────────
+// Al deshacer una vuelta atrás desde la copia fija, el árbol instalado es el viejo: la cuenta de lo registrado por el
+// nombre viejo se hace con la biblioteca del más nuevo de los dos (el instalado o el del programa que corre)
+test('T25p RollbackLegacyCount_UsesTheNewerTreeLibrary — @fix-T-646', (t) => {
+  // 🔴 mutación: usar siempre la del árbol instalado (la de un árbol de antes no mira las subcarpetas de los comandos)
+  const H = require(path.join(ROOT, 'scripts', 'setup', 'harness.js'));
+  const base = fs.mkdtempSync(path.join(require('os').tmpdir(), 'relocate-t25p-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const arbol = (nombre, version) => {
+    const dir = path.join(base, nombre);
+    fs.mkdirSync(path.join(dir, 'scripts', 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'version.json'), JSON.stringify({ version }));
+    fs.writeFileSync(path.join(dir, 'scripts', 'lib', 'legacy-names.js'), `module.exports = { quien: ${JSON.stringify(nombre)}, rerootMachine() {}, countRegistered() {} };\n`);
+    return dir;
+  };
+  const viejo = arbol('instalado-viejo', '2026.11.01.3');
+  const nuevo = arbol('corre-nuevo', '2026.12.08.40');
+  assert.strictEqual(H.legacyLibForRollback(viejo, nuevo).quien, 'corre-nuevo', 'con el instalado más viejo, la del programa que corre');
+  const instaladoNuevo = arbol('instalado-nuevo', '2026.12.09.1');
+  assert.strictEqual(H.legacyLibForRollback(instaladoNuevo, nuevo).quien, 'instalado-nuevo', 'con el instalado más nuevo, la suya');
+  const sinVersion = arbol('sin-version', '2026.12.10.1');
+  fs.rmSync(path.join(sinVersion, 'version.json'));
+  assert.strictEqual(H.legacyLibForRollback(sinVersion, nuevo).quien, 'sin-version', 'sin poder comparar, la del instalado, como siempre');
+  assert.strictEqual(H.legacyLibForRollback(path.join(base, 'no-esta'), nuevo).quien, 'corre-nuevo', 'sin la del instalado, la del programa que corre');
 });
