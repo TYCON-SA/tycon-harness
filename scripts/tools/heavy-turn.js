@@ -28,9 +28,13 @@
  *                                               para la que es)
  *   drop-wait [--session <sesión>]              saca de la fila la espera propia; la de otra sesión, sólo la coordinadora
  *   grant --to <sesión>                         el «arrancá» de la coordinadora para una sesión de la fila (2 = no se puede)
- *   reserve --for "<qué>" [--to <sesión>]       la coordinadora reserva el turno para revisores o un pase, de una sesión (77 = ya corre una)
+ *   reserve --for "<qué>" [--to <sesión>] [--replace]
+ *                                               la coordinadora reserva el turno para revisores o un pase, de una sesión
+ *                                               (77 = ya corre una, o hay una reserva vigente de otra sesión: se pisa
+ *                                               sólo con --replace, y dice a quién avisarle)
  *   holder [--json]                         la ejecución grande más vieja que corre, o nadie
- *   holders [--json]                        las que corren, de la más vieja a la más nueva
+ *   holders [--json]                        las que corren, de la más vieja a la más nueva, y la reserva vigente (de
+ *                                               quién, para qué y hasta cuándo); el --json, sólo las que corren
  *
  * Con una coordinadora designada y viva, el turno libre no se toma solo: quien recibió un 77 queda en la fila
  * (`suite-waits/`) y lo toma sólo con el «arrancá» a su nombre (`suite-grant.json`, vence a los 10 min o con su sesión
@@ -434,6 +438,16 @@ function reserveInForce({ home = require('os').homedir(), now = Date.now() } = {
   return now - r.at < GRANT_MS || sessionAlive(home, r.sid) ? r : null;
 }
 
+// De quién es una reserva: de la sesión para la que se puso (`--to`) o, sin ella, de la sesión que la puso.
+const reserveOwner = (r) => (r && (r.to || r.sid)) || null;
+const reserveWho = (home, r) => (r.to ? oneLine(r.toSession) || sessionName(home, r.to) : oneLine(r.session) || 'la coordinadora');
+/** Una reserva vigente en palabras: para qué, de quién, quién la puso, desde cuándo y hasta cuándo vale. */
+function describeReserve(home, r) {
+  const until = r.at + (sessionAlive(home, r.sid) ? RESERVE_MS : GRANT_MS);
+  const by = r.to ? `la puso ${oneLine(r.session) || 'la coordinadora'}, ` : '';
+  return `turno reservado para «${oneLine(r.what)}» de ${reserveWho(home, r)} (${by}desde las ${hhmm(r.at)}; vale hasta las ${hhmm(until)} o hasta release --reserve)`;
+}
+
 /**
  * La última reserva escrita, vigente o no, para quien mira (el estado de la coordinación, owner-wait): `{ ...r, inForce,
  * venceAt, vencio }` o null. `vencio`: 'tiempo' (pasaron RESERVE_MS) o 'sesion' (su sesión se cerró y pasaron GRANT_MS);
@@ -502,8 +516,13 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
   return { ok: true, code: 0, message: `«arrancá» para ${sessionName(home, r.sid)}: el turno libre es suyo por ${GRANT_MS / 60000} min` };
 }
 
-/** La reserva del turno para «what» (revisores, un pase): `{ ok, code, message }`; 77 si corre una ejecución grande. */
-function reserve({ home = require('os').homedir(), env = process.env, arnes, what, to, now = Date.now() } = {}) {
+/**
+ * La reserva del turno para «what» (revisores, un pase): `{ ok, code, message }`; 77 si corre una ejecución grande o si
+ * hay una reserva vigente de otra sesión. Esa se reemplaza sólo con `replace` (`--replace`), y el mensaje dice a quién
+ * avisarle: el 8/12, sin este freno, la coordinadora pisó callada la reserva de otra sesión. La de la misma sesión se
+ * renueva como siempre.
+ */
+function reserve({ home = require('os').homedir(), env = process.env, arnes, what, to, replace = false, now = Date.now() } = {}) {
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   const c = coordinatorSession({ home, env, arnes, sid });
   if (c.why) return { ok: false, code: 2, message: c.why };
@@ -513,10 +532,16 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   if (para && para.error) return { ok: false, code: 2, message: para.error };
   const running = holders({ home, now });
   if (running.length) return { ok: false, code: BUSY_EXIT, message: `No reservo: ya corre ${running.map(describe).join(' y ')}. La reserva no la pisa: esperá que termine.` };
+  const prev = reserveInForce({ home, now });
+  const foreign = prev && reserveOwner(prev) !== (para ? para.sid : sid) ? prev : null;
+  if (foreign && !replace) {
+    return { ok: false, code: BUSY_EXIT, message: `No reservo: ya hay ${describeReserve(home, foreign)}. Pisarla le saca el turno a ${reserveWho(home, foreign)} sin que se entere: esperá que la suelte, o avisale y repetí con --replace.` };
+  }
   writeWhole(reserveFile(home), { sid, session: sessionName(home, sid), what: oneLine(what), at: now, ...(para ? { to: para.sid, toSession: sessionName(home, para.sid) } : {}) });
   // la sesión para la que se reserva ya no espera: sale de la fila, o la próxima vuelta se la daría de nuevo
   if (para) dropWait(home, para.sid);
-  return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min` };
+  const replaced = foreign ? `; reemplaza la de «${oneLine(foreign.what)}» de ${reserveWho(home, foreign)}: avisale que ya no tiene el turno` : '';
+  return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min${replaced}` };
 }
 
 /** Suelta la reserva; la suelta la coordinadora, la sesión que la puso o la sesión para la que es (@T-580). */
@@ -809,7 +834,7 @@ function main(argv) {
   if (cmd === 'grant' || cmd === 'reserve') {
     // `--to` sin su sesión (al final, o seguido de otra opción) no es «sin --to»: falla en vez de reservar sin sesión
     const toOf = () => (rest.includes('--to') ? (/^--/.test(val('--to') || '--') ? '' : val('--to')) : undefined);
-    const r = cmd === 'grant' ? grant({ to: val('--to') }) : reserve({ what: val('--for'), to: toOf() });
+    const r = cmd === 'grant' ? grant({ to: val('--to') }) : reserve({ what: val('--for'), to: toOf(), replace: rest.includes('--replace') });
     (r.ok ? process.stdout : process.stderr).write(`${r.message}\n`);
     return r.code;
   }
@@ -820,10 +845,15 @@ function main(argv) {
   }
   if (cmd === 'holders') {
     const all = holders();
-    process.stdout.write(rest.includes('--json') ? `${JSON.stringify(all)}\n` : `${all.length ? all.map(describe).join('\n') : 'nadie'}\n`);
+    if (rest.includes('--json')) { process.stdout.write(`${JSON.stringify(all)}\n`); return 0; }
+    // la reserva vigente también ocupa el turno: sin ella, «nadie» invita a reservar encima
+    const home = require('os').homedir();
+    const rv = reserveInForce({ home });
+    const lines = [...all.map(describe), ...(rv ? [describeReserve(home, rv)] : [])];
+    process.stdout.write(`${lines.length ? lines.join('\n') : 'nadie'}\n`);
     return 0;
   }
-  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --reserve | drop-wait [--session <sesión>] | grant --to <sesión> | reserve --for "<qué>" | holder [--json] | holders [--json]\n');
+  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --reserve | drop-wait [--session <sesión>] | grant --to <sesión> | reserve --for "<qué>" [--to <sesión>] [--replace] | holder [--json] | holders [--json]\n');
   return 2;
 }
 
