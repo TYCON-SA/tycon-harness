@@ -84,7 +84,9 @@ function leerCola(args, ctx) {
         const pr = /^refs\/pull\/(\d+)\/(head|merge)$/.exec(ref);
         const delPedido = pr ? Number(pr[1]) : (Array.isArray(w.pull_requests) && w.pull_requests[0] && Number(w.pull_requests[0].number)) || null;
         value.set(`${repo.toLowerCase()}#${w.id}`, {
-          id: w.id, requestedBy: quien ? String(quien).toLowerCase() : null, repo, since: w.created_at || null, state,
+          // desde cuándo espera o corre ESTE intento: al relanzar una corrida GitHub conserva `created_at` y reinicia
+          // `run_started_at`, y quien mide la espera (el freno de empujes) tomaría una recién relanzada por vieja
+          id: w.id, requestedBy: quien ? String(quien).toLowerCase() : null, repo, since: w.run_started_at || w.created_at || null, state,
           ...(ref && !pr ? { branch: ref } : {}),
           ...(delPedido ? { changeRequest: delPedido } : {}),
           ...(w.event === 'merge_group' ? { mergeQueue: true } : {}),
