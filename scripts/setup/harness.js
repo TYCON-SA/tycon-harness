@@ -579,6 +579,8 @@ function harnessNodeNotice(notice, a) {
   return add ? (clean ? `${clean} · ${add}` : add) : clean;
 }
 
+/** El renglón con que el aplicador dice a qué controles les corrigió el plazo o el modo de fondo (apply-hooks.js). */
+const RETIMED_LINE_RX = /un plazo o un modo de fondo distinto del declarado/;
 /** Cuánto se espera al despliegue de ganchos de Codex cuando sólo mira. */
 const CODEX_DRY_RUN_TIMEOUT_MS = 60 * 1000;
 /**
@@ -628,7 +630,10 @@ const REGISTRY_CHECK_OFF = 'TYCON_REGISTRY_CHECK=0';
 function registryCheckNotice(ctx, state, tree, notice, { applied, log }) {
   const HL = mod('health');
   const clean = HL.stripRegistryNotice(notice);
-  if (!applied || String(ctx.env.TYCON_REGISTRY_CHECK || '') === '0') return clean;
+  // apagada: tampoco queda lo anotado antes (una diferencia anotada hace que el arranque de la versión bajada no
+  // saltee el aplicador, y apagada nadie la volvería a mirar); al prenderla de nuevo, mira en ese arranque
+  if (String(ctx.env.TYCON_REGISTRY_CHECK || '') === '0') { delete state.registry_check; return clean; }
+  if (!applied) return clean;
   const out = HL.registryCheck({ record: state.registry_check, now: Date.now(), plan: () => withCodexRegistry(ctx, state, tree, applierPlan(ctx, tree)) });
   state.registry_check = out.record;
   for (const l of out.log) log(`startup: ${l}`);
@@ -735,6 +740,9 @@ function runClaudeApplier(ctx, tree, { log, snapshotDir = null, codex = null, en
   const out = `${r.stdout || ''}${r.stderr || ''}`.trim();
   const ok = r.status === 0 && !r.error;
   if (log) log(`aplicador ${script} → ${ok ? 'ok' : `rc ${r.status}${r.error ? ` (${r.error.message})` : ''}`}${out ? ` · ${out.split('\n').slice(-3).join(' | ').slice(0, 400)}` : ''}`);
+  // un control al que el aplicador le corrigió el plazo o el modo de fondo: queda en el registro con su nombre, aunque
+  // ese renglón no esté entre los últimos de la salida
+  if (log) for (const l of out.split('\n').filter((x) => RETIMED_LINE_RX.test(x))) log(`aplicador: ${l.replace(/^\W*tycon:\s*/, '').trim().slice(0, 600)}`);
   let report = null;
   if (reportDir) {
     const file = path.join(reportDir, 'report.json');

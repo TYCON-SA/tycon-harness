@@ -23,7 +23,8 @@
  *   T9 el arranque de una versión bajada (release.js) lo pide de verdad: el aviso llega al estado; con una diferencia
  *      anotada, el arranque siguiente no saltea el aplicador; y en el que lo saltea no se mira.
  *
- * 🔴 No toca la casa real: T5, T6 y T7 usan una carpeta temporal como casa, y T5 y T6 un árbol de juguete.
+ * 🔴 No toca la casa real: todo el archivo corre con una carpeta temporal como casa (se pone antes de cargar nada del
+ *    arnés), cada caso usa además la suya, y T5 y T6 un árbol de juguete.
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -31,6 +32,13 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+
+// la casa de toda la prueba es una carpeta temporal, desde antes de cargar nada del arnés: T8 y T9 corren dentro de
+// este proceso, y lo que una pieza resuelva por la casa cae acá
+const FAKE_HOME = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'registry-check-home-'));
+process.env.HOME = FAKE_HOME;
+process.env.USERPROFILE = FAKE_HOME;
+test.after(() => fs.rmSync(FAKE_HOME, { recursive: true, force: true }));
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HEALTH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'health.js'));
@@ -213,6 +221,9 @@ test('T5 Startup_AsksTheApplierForItsPlan_AddsTheNotice_SkipsWhenTheApplierFaile
   assert.match(a.notice, /\. Apagar: TYCON_REGISTRY_CHECK=0$/, a.notice);
   const off = L.startup(drifted, { notice: a.notice, state: {} }, 'same', { TYCON_REGISTRY_CHECK: '0' });
   assert.deepStrictEqual([off.notice, off.state, L.applierCalls()], ['hay una versión nueva', {}, 2]);
+  // apagada tampoco queda la diferencia anotada antes (con ella, el arranque de la versión bajada no saltea el aplicador)
+  const offWithDrift = L.startup(drifted, { notice: a.notice, state: { registry_check: a.state.registry_check, tools: ['claude'] } }, 'same', { TYCON_REGISTRY_CHECK: '0' });
+  assert.deepStrictEqual([offWithDrift.notice, offWithDrift.state, L.applierCalls()], ['hay una versión nueva', { tools: ['claude'] }, 2]);
 });
 
 test('T6 Startup_CodexRegistry_AskedDryRun_WouldChangeIsDrift_CannotAskIsNotEqual_OnlyWhereCodexIsCarried', (t) => {
