@@ -2598,7 +2598,11 @@ function capNotice(opts = {}) {
   // la reserva que venció sin soltarse frena el turno hasta que la coordinadora decida (@T-580)
   if (s.turnReserve && !s.turnReserve.inForce) lines.push(`Coordinación: la reserva del turno ${reserveText(s.turnReserve)}; avisale a ${reserveWho(s.turnReserve)} que ya no lo tiene.`);
   const given = grant && grant.inForce ? (s.suiteWaiting.find((x) => x.sid === grant.to) || { session: label(String(grant.to).slice(0, 8)) }) : null;
-  const arranca = (w) => (given
+  // con la reserva escrita de otra sesión, ni el «arrancá» ni otra reserva sirven: `reserve` no la pisa sin --replace (T-693)
+  const rsv = s.turnReserve;
+  const arranca = (w) => (rsv && (rsv.to || rsv.sid) !== w.sid
+    ? `el turno está reservado para «${rsv.what}» de ${reserveWho(rsv)}${rsv.inForce ? ` hasta las ${hhmm(rsv.venceAt)}` : ' (venció sin soltarse)'}: cuando se suelte, sigue ${w.session}`
+    : given
     ? `ya le diste el «arrancá» a ${given.session} a las ${hhmm(grant.at)}: si no lo toma en 10 min, vence y sigue la próxima`
     : w.what && PARA_UN_PASE.test(w.what) ? `reservale el turno a ${w.session} para su pase: heavy-turn.js reserve --for "${w.what}" --to ${w.sid}`
       : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);

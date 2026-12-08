@@ -441,11 +441,19 @@ function reserveInForce({ home = require('os').homedir(), now = Date.now() } = {
 // De quién es una reserva: de la sesión para la que se puso (`--to`) o, sin ella, de la sesión que la puso.
 const reserveOwner = (r) => (r && (r.to || r.sid)) || null;
 const reserveWho = (home, r) => (r.to ? oneLine(r.toSession) || sessionName(home, r.to) : oneLine(r.session) || 'la coordinadora');
-/** Una reserva vigente en palabras: para qué, de quién, quién la puso, desde cuándo y hasta cuándo vale. */
+/**
+ * Una reserva en palabras: para qué, de quién, quién la puso y desde cuándo; la vigente, hasta cuándo vale (el mismo
+ * plazo que `reserveInForce`); la vencida sin soltar (`inForce` false, de `lastReserve`), cuándo venció.
+ */
 function describeReserve(home, r) {
-  const until = r.at + (sessionAlive(home, r.sid) ? RESERVE_MS : GRANT_MS);
   const by = r.to ? `la puso ${oneLine(r.session) || 'la coordinadora'}, ` : '';
-  return `turno reservado para «${oneLine(r.what)}» de ${reserveWho(home, r)} (${by}desde las ${hhmm(r.at)}; vale hasta las ${hhmm(until)} o hasta release --reserve)`;
+  const head = `«${oneLine(r.what)}» de ${reserveWho(home, r)} (${by}desde las ${hhmm(r.at)}`;
+  if (r.inForce === false) {
+    const when = r.vencio === 'tiempo' ? `a las ${hhmm(r.at + RESERVE_MS)}` : 'porque se cerró la sesión que la puso';
+    return `reserva para ${head}) vencida ${when} sin soltarse: ya no frena a los portones, pero lo reservado puede seguir corriendo (release --reserve la saca)`;
+  }
+  const until = r.at + (sessionAlive(home, r.sid) ? RESERVE_MS : GRANT_MS);
+  return `turno reservado para ${head}; vale hasta las ${hhmm(until)} o hasta release --reserve)`;
 }
 
 /**
@@ -532,15 +540,26 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   if (para && para.error) return { ok: false, code: 2, message: para.error };
   const running = holders({ home, now });
   if (running.length) return { ok: false, code: BUSY_EXIT, message: `No reservo: ya corre ${running.map(describe).join(' y ')}. La reserva no la pisa: esperá que termine.` };
-  const prev = reserveInForce({ home, now });
-  const foreign = prev && reserveOwner(prev) !== (para ? para.sid : sid) ? prev : null;
-  if (foreign && !replace) {
-    return { ok: false, code: BUSY_EXIT, message: `No reservo: ya hay ${describeReserve(home, foreign)}. Pisarla le saca el turno a ${reserveWho(home, foreign)} sin que se entere: esperá que la suelte, o avisale y repetí con --replace.` };
+  // la escrita, vigente o vencida sin soltar: lo que reservó puede seguir corriendo (@T-580)
+  const prev = lastReserve({ home, now });
+  const owner = para ? para.sid : sid;
+  // la de esta misma sesión (o la propia de la coordinadora, sin --to) la cambia ella; la de una sesión cerrada ya no
+  // tiene a quién avisarle
+  const own = Boolean(prev && (reserveOwner(prev) === owner || (!prev.to && prev.sid === sid)));
+  const gone = Boolean(prev && !own && !sessionAlive(home, reserveOwner(prev)));
+  const foreign = prev && !own ? prev : null;
+  if (foreign && !gone && !replace) {
+    const who = reserveWho(home, foreign);
+    return { ok: false, code: BUSY_EXIT, message: foreign.inForce
+      ? `No reservo: ya hay ${describeReserve(home, foreign)}. Pisarla le saca el turno a ${who} sin que se entere: esperá que la suelte, o avisale y repetí con --replace.`
+      : `No reservo: hay una ${describeReserve(home, foreign)}. Preguntale a ${who} si terminó: si terminó, soltala (release --reserve) o repetí con --replace.` };
   }
   writeWhole(reserveFile(home), { sid, session: sessionName(home, sid), what: oneLine(what), at: now, ...(para ? { to: para.sid, toSession: sessionName(home, para.sid) } : {}) });
   // la sesión para la que se reserva ya no espera: sale de la fila, o la próxima vuelta se la daría de nuevo
   if (para) dropWait(home, para.sid);
-  const replaced = foreign ? `; reemplaza la de «${oneLine(foreign.what)}» de ${reserveWho(home, foreign)}: avisale que ya no tiene el turno` : '';
+  const replaced = foreign
+    ? `; reemplaza la de «${oneLine(foreign.what)}» de ${reserveWho(home, foreign)}${gone ? ', cuya sesión ya se cerró' : ': avisale que ya no tiene el turno'}`
+    : prev && reserveOwner(prev) !== owner ? `; reemplaza tu reserva para «${oneLine(prev.what)}»` : '';
   return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min${replaced}` };
 }
 
@@ -846,9 +865,9 @@ function main(argv) {
   if (cmd === 'holders') {
     const all = holders();
     if (rest.includes('--json')) { process.stdout.write(`${JSON.stringify(all)}\n`); return 0; }
-    // la reserva vigente también ocupa el turno: sin ella, «nadie» invita a reservar encima
+    // la reserva también ocupa el turno (la vencida sin soltar, para owner-wait): sin ella, «nadie» invita a reservar encima
     const home = require('os').homedir();
-    const rv = reserveInForce({ home });
+    const rv = lastReserve({ home });
     const lines = [...all.map(describe), ...(rv ? [describeReserve(home, rv)] : [])];
     process.stdout.write(`${lines.length ? lines.join('\n') : 'nadie'}\n`);
     return 0;

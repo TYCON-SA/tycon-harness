@@ -411,10 +411,11 @@ The harness controls this, not anyone's memory:
 - **The reservation, for what asks for no turn.** Reviewers and the pass are launched by the coordinator and have no
   process that takes the turn. Before launching them, `heavy-turn.js reserve --for "<what>"` takes the turn in that
   name: a gate that asks for it gets the «wait» with the reservation's name. With a large run going it does not reserve
-  (it exits 77 and says who holds it). Nor with a live reservation of another session: it exits 77 and says whose it is,
-  what for and until when; it is overwritten only with `--replace`, and the message says whom to tell. On 8/12 the
-  coordinator reserved over another session's reservation without noticing; one with the same owner is renewed as
-  always. `heavy-turn.js release --reserve` frees it; it expires after 90 minutes (a round of
+  (it exits 77 and says who holds it). Nor with a reservation of another session, live or expired without release: it
+  exits 77 and says whose it is, what for and until when; it is overwritten only with `--replace`, and the message says
+  whom to tell. On 8/12 the coordinator reserved over another session's reservation without noticing. One with the same
+  owner (and the coordinator's own, without `--to`) changes as always, and one of a closed session is replaced saying
+  so. `heavy-turn.js release --reserve` frees it; it expires after 90 minutes (a round of
   reviewers or a pass; the three hours are a suite's) and, if the coordinator's session closed, after 10. With
   `--to <session>`, the reservation belongs to that session: it launches what was reserved (its pass without the
   pipeline, the next point) and its gate takes the turn with no separate «go», even if it was in the queue. It is for
@@ -442,7 +443,8 @@ The harness controls this, not anyone's memory:
 
 `coordination.js status` shows a single line, «Turno de tarea pesada», with who holds it and what it is; with one large
 run, whether the second turn is free or closed, with the memory and the floor; with two, both. `heavy-turn.js holders`
-lists them, and also the live reservation: whose it is, what for and until when (with `--json`, only the runs). A scoped gate running beside a pass says so in its own line, with how many suites. With no coordinator designated, everything answers as
+lists them, and also the reservation: whose it is, what for and until when it holds, or when it expired without
+release (with `--json`, only the runs). A scoped gate running beside a pass says so in its own line, with how many suites. With no coordinator designated, everything answers as
 always: in CI and in the cloud there is no turn. `TYCON_SUITE_TURN=0` turns off the suite's, and `TYCON_SUITE_TURN=1` asks for
 it even with no coordinator: it can only stop too much.
 
