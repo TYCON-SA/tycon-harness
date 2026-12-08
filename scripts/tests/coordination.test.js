@@ -400,6 +400,28 @@ test('T24 Open_LaunchesRealSession @story-8.122 @ac-24: llama al lanzador con no
   assert.strictEqual(C.status(t.opts).working.some((w) => w.session === 'n1'), true, 'la recién abierta cuenta');
 });
 
+test('Open_LauncherSkippedABrokenClaude_SaysWhichAndWhichItUsed @T-628: abre con el que anda y dice cuál salteó', () => {
+  const t = toy();
+  const l = { ...launcher(t), where: 'C:\\Users\\a\\.local\\bin\\claude.exe', skipped: [{ where: 'C:\\Program Files\\ClaudeCode\\claude.exe', why: 'no arranca: no se pudo lanzar (ENOENT)' }] };
+  const r = open(t, { name: 'n1', task: 'algo', launcher: l });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.ok(launched(t), 'la sesión se abrió con el que anda');
+  assert.ok(r.message.includes(' con C:\\Users\\a\\.local\\bin\\claude.exe; salteé C:\\Program Files\\ClaudeCode\\claude.exe (no arranca: no se pudo lanzar (ENOENT)): conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH. Para entrar: claude attach n1'), r.message);
+  // sin nada salteado, el mensaje de siempre
+  const u = toy();
+  assert.doesNotMatch(open(u, { name: 'n1', task: 'algo', launcher: launcher(u) }).message, /salteé|lo usé igual| con [A-Z]:\\/);
+  // sin ningún Claude Code que sirva, el error del lanzador sale tal cual y no se lanza nada
+  const v = toy();
+  const sinClaude = open(v, { name: 'n2', task: 'algo', launcher: { error: 'ninguno de los 2 Claude Code de esta máquina sirve (x): no abrí la sesión. Reinstalá Claude Code.' } });
+  assert.deepStrictEqual([sinClaude.ok, /^ninguno de los 2 Claude Code/.test(sinClaude.message), launched(v)], [false, true, null], sinClaude.message);
+  // si el lanzamiento falla y el lanzador no usó el primero que encontró, el error dice con cuál lanzó
+  const w = toy();
+  const viejo = { ...launcher(w, 'error'), where: 'C:\\x\\claude.exe', skipped: [{ where: 'C:\\viejo\\claude.exe', why: 'es más viejo: 1.0.128 contra 2.1.330' }] };
+  const fallo = open(w, { name: 'n3', task: 'algo', launcher: viejo });
+  assert.strictEqual(fallo.ok, false);
+  assert.ok(fallo.message.endsWith('No reintenté. Lancé con C:\\x\\claude.exe; salteé C:\\viejo\\claude.exe (es más viejo: 1.0.128 contra 2.1.330): conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH.'), fallo.message);
+});
+
 // T24e Open_SinLasMarcasNiLaIdentidadDeLaSesionMadre
 // La sesión que abre `open` (y la que relanza `relaunch`) es otra sesión: no hereda las marcas de la madre (con
 // CLAUDE_CODE_CHILD_SESSION heredada, Claude Code deja de guardar su conversación y se rompen /wip, la oficina y la
@@ -4394,6 +4416,23 @@ test('T86b Relaunch_LoQueNoRelanza: otra sesión, un id incompleto, una viva, un
   const t3 = closeLab();
   const vencido = C.relaunch({ ...t3.closeOpts, id: ID, timeoutMs: 300, waitMs: 300, launcher: relauncher(t3, { appear: false, slowMs: 3000 }) });
   assert.match(vencido.message, /no sé si la relanzó/);
+  // lo mismo cuando el lanzador no usó el primer Claude Code que encontró (@T-628): la nota de con cuál lanzó va aparte
+  // del motivo, que se sigue leyendo como «no volvió»
+  const SALTEO = { where: 'C:\\x\\claude.exe', skipped: [{ where: 'C:\\viejo\\claude.exe', why: 'es más viejo: 1.0.128 contra 2.1.330' }] };
+  const NOTA = /Lancé con C:\\x\\claude\.exe; salteé C:\\viejo\\claude\.exe \(es más viejo: 1\.0\.128 contra 2\.1\.330\): conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH\.$/;
+  const t5 = closeLab();
+  const vencidoSalteando = C.relaunch({ ...t5.closeOpts, id: ID, timeoutMs: 300, waitMs: 300, launcher: { ...relauncher(t5, { appear: false, slowMs: 3000 }), ...SALTEO } });
+  assert.match(vencidoSalteando.message, /no sé si la relanzó/);
+  // y si el verbo falla, el mensaje dice con cuál se lanzó
+  const t6 = closeLab();
+  const fallaSalteando = C.relaunch({ ...t6.closeOpts, id: ID, launcher: { ...relauncher(t6, { fail: 'no existe ese id' }), ...SALTEO } });
+  assert.match(fallaSalteando.message, /no la pude relanzar \(no existe ese id\), no relancé nada\. Lancé con /);
+  assert.match(fallaSalteando.message, NOTA);
+  const t7 = closeLab();
+  bg(t7, 'trabada', t7.repo);
+  const noPara = closeIt(t7, 'trabada', { launcher: { ...closer(t7, { stop: 'no la encuentro' }), ...SALTEO } });
+  assert.match(noPara.message, /no la pude parar \(no la encuentro\): no la cerré\. Lancé con /);
+  assert.match(noPara.message, NOTA);
   // un archivo de sesión que no se lee: puede ser la viva con ese id, y no se relanza
   const t4 = closeLab();
   fs.writeFileSync(path.join(t4.home, '.claude', 'sessions', 'sid-rota.json'), '{ roto');
