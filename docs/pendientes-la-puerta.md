@@ -16,7 +16,7 @@ dependencias (con su ciclo propio). Decisión del dueño del 6/12: no son tipos 
 
 ```js
 const PD = require('<arnés>/scripts/lib/pending/pending.js');
-await PD.run('pending.create', { kind, key, title, detail?, story? }, opts); // → { id, created }
+await PD.run('pending.create', { kind, key, title, detail?, story? }, opts); // → { id, created, warnings? }; lo que avisa el alta sale en `aviso`
 await PD.run('pending.list',   { kind? }, opts);                             // → [{ id, kind, key, title, state: 'abierto' }]
 await PD.run('pending.close',  { id, outcome: 'hecho' | 'descartado', reason }, opts); // → { id, outcome }
 ```

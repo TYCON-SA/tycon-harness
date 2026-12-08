@@ -68,7 +68,10 @@ async function create(args, ctx) {
   if (!r.ok) return r;
   const id = r.body && typeof r.body.id === 'string' && ID.test(r.body.id) ? r.body.id : null;
   if (!id) return no('no_medido', 'ClickUp creó algo, pero la respuesta no trae el id de la tarea');
-  return { ok: true, value: { id, created: true } };
+  const value = { id, created: true, warnings: [] };
+  // sin la etiqueta el pendiente no se encuentra después, y el proceso de la noche lo crearía otra vez cada noche
+  if (!nombres(r.body).includes(ETIQUETA + args.kind)) value.warnings.push(`la tarea ${id} quedó sin la etiqueta ${ETIQUETA + args.kind}: no se va a encontrar como pendiente; agregala a mano`);
+  return { ok: true, value };
 }
 
 async function list(args, ctx) {
@@ -92,16 +95,21 @@ async function close(args, ctx) {
   if (!ID.test(id)) return no('rechazado', `el pendiente no es un id de tarea de ClickUp: ${JSON.stringify(args.id)}`);
   const g = await p.api.pedir('GET', `/task/${id}`, undefined, `la tarea ${id}`);
   if (!g.ok) return g;
-  // sólo se cierra un pendiente de la lista de los pendientes: el id de otra tarea no lo cierra esta puerta
-  if (!g.body || !claseDe(g.body, clases(ctx)) || !(g.body.list && String(g.body.list.id) === p.lista)) {
+  // sólo se cierra un pendiente de la lista de los pendientes: el id de otra tarea no lo cierra esta puerta. Cuenta la
+  // tarea de otra lista agregada a ésta (sus `locations`): la lista la muestra, así que se tiene que poder cerrar
+  const enLaLista = g.body && ((g.body.list && String(g.body.list.id) === p.lista)
+    || (Array.isArray(g.body.locations) && g.body.locations.some((x) => x && String(x.id) === p.lista)));
+  if (!g.body || !claseDe(g.body, clases(ctx)) || !enLaLista) {
     return no('rechazado', `la tarea ${id} no es un pendiente de la lista ${p.lista}: no la cierro`);
   }
   if (W.cerradoPorTipo(g.body)) return { ok: true, value: { id, outcome: args.outcome } };
-  const l = await p.api.pedir('GET', `/list/${p.lista}`, undefined, `la lista ${p.lista}`);
+  // el estado cerrado sale de la lista propia de la tarea: los estados son de cada lista, y una agregada sigue en la suya
+  const propia = g.body.list && ID.test(String(g.body.list.id)) ? String(g.body.list.id) : p.lista;
+  const l = await p.api.pedir('GET', `/list/${propia}`, undefined, `la lista ${propia}`);
   if (!l.ok) return l;
   const estados = (l.body && Array.isArray(l.body.statuses)) ? l.body.statuses : [];
   const cerrado = estados.find((s) => s && s.type === 'closed') || estados.find((s) => s && s.type === 'done');
-  if (!cerrado || typeof cerrado.status !== 'string') return no('no_medido', `la lista ${p.lista} no tiene un estado cerrado: no sé a qué estado pasar el pendiente`);
+  if (!cerrado || typeof cerrado.status !== 'string') return no('no_medido', `la lista ${propia} no tiene un estado cerrado: no sé a qué estado pasar el pendiente`);
   const k = await p.api.pedir('POST', `/task/${id}/comment`, { comment_text: `Cerrado como ${args.outcome}: ${args.reason}`, notify_all: false }, `la tarea ${id}`);
   if (!k.ok) return k;
   const s = await p.api.pedir('PUT', `/task/${id}`, { status: cerrado.status }, `la tarea ${id}`);

@@ -74,7 +74,13 @@ function create(args, ctx) {
   if (r.problem) return r.problem;
   const iid = r.value && r.value.iid;
   if (!Number.isInteger(iid)) return no('no_medido', 'glab creó algo, pero la respuesta no trae el número');
-  return { ok: true, value: { id: String(iid), created: true } };
+  const value = { id: String(iid), created: true, warnings: [] };
+  // sin la etiqueta (una cuenta con permiso bajo la descarta callada) el pendiente no se encuentra después, y el proceso de
+  // la noche lo crearía otra vez cada noche
+  const etiqueta = ETIQUETA + args.kind;
+  const quedaron = ((r.value && r.value.labels) || []).map((x) => String((x && x.name) || x || '').toLowerCase());
+  if (!quedaron.includes(etiqueta.toLowerCase())) value.warnings.push(`el issue #${iid} quedó sin la etiqueta ${etiqueta}: no se va a encontrar como pendiente; agregala a mano`);
+  return { ok: true, value };
 }
 
 function list(args, ctx) {
