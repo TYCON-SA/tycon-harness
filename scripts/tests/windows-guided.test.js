@@ -1841,6 +1841,16 @@ test('Suites_Registration_RunWhenThePageChanges', { skip: !fs.existsSync(path.jo
   const LAB_PARTS = ['windows-guided-lab.p1.test.js', 'windows-guided-lab.p2.test.js'];
   const labs = LAB_PARTS.map(entry);
   assert.ok(!all.some((s) => s.ruta === 'tests/windows-guided-lab.test.js'), 'el archivo entero de la de laboratorio no se registra: van sus partes');
+  // Dos de sus pruebas van atadas: la de la capa del equipo mira la instalación que deja la del alta. El reparto las pone
+  // en la misma parte por lo que tarda cada una, no porque algo las ate. Si una prueba nueva o una medición nueva las
+  // separa, la del equipo falla en su parte sin decir por qué: acá se dice antes, con el mismo reparto que usan las partes.
+  const labSource = fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'windows-guided-lab.test.js'), 'utf8');
+  const labNames = [...labSource.matchAll(/^test\('([^']+)'/gm)].map((found) => found[1]);
+  const labSpec = read('scripts/tests/suite-parts.json').suites['windows-guided-lab.test.js'];
+  assert.strictEqual(labSpec.parts, LAB_PARTS.length, 'las partes registradas son las que dice el reparto');
+  const labPart = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'suite-parts.js')).assign(labNames, labSpec.seconds, labSpec.parts);
+  const partOf = (name) => { const at = labNames.indexOf(name); assert.ok(at >= 0, `${name} sigue en la suite de laboratorio`); return labPart[at]; };
+  assert.strictEqual(partOf('GuidedTeam_LabRun_ToyAzure_StacksTheLayer'), partOf('GuidedInstall_LabRun_ToyPublishedTree_FollowsThePage'), 'la prueba de la capa del equipo corre en la misma parte que la del alta, que le deja la instalación: si el reparto las separa, ajustá las duraciones del reparto o sumá una parte');
   const today = entry('windows-rehearsal.test.js');
   // lo que las dispara: la página pública, el guion de entrada, el texto del alta, los guiones del ensayo, sus datos de
   // prueba y los dos servidores de juguete. En suites.json un patrón es una carpeta («<carpeta>/**»)
