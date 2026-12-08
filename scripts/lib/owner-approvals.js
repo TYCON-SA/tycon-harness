@@ -307,28 +307,49 @@ function cuadroDe(datos) {
 function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos = [], completo = null, siSaleMal, cita = null, huella, soloClick = false, clickDelDueno = false, descripciones = null, comando = null }) {
   const sello = `firma ${firma} · sesión ${destino} · código ${huella}`;
   const vista = (s) => sinRutas(enUnRenglon(s));
-  const partes = [`¿${recortar(vista(que), LARGO_DE_FRASE).replace(/^./, (c) => c.toUpperCase())}?`];
-  const dichos = [];
-  if (explica) {
-    // el estado final, en tres renglones cortos de castellano llano: sin nombres de archivo ni códigos de regla. Lo entero
-    // va al detalle, y las vueltas de antes, a su archivo (el historial)
-    for (const [rotulo, valor] of [['Qué cambia', explica.cambia], ['Por qué', explica.porque], ['Riesgo', explica.riesgo]]) {
-      dichos.push([rotulo, valor]);
-      const corto = valor ? sinPunto(recortar(sinNombresTecnicos(vista(valor)), LARGO_DE_LINEA)) : 'el cambio no lo dice';
-      // un riesgo ALTO de una vuelta de antes no se esconde
-      const alto = rotulo !== 'Riesgo' ? '' : explica.altoAntes ? '; una vuelta anterior lo declaró ALTO'
-        : explica.alto && !esAlto(corto) ? '; lo declara ALTO' : '';
-      partes.push(`${rotulo}: ${corto}${alto}.`);
-    }
-    // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle)
-    if (explica.reemplazadas > 0) partes.push(`Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle.`);
-  } else partes.push('El cambio no explica qué hace, por qué ni su riesgo: pedile a la sesión que lo escriba en sus commits (Cambia-control:, Por-que:, Riesgo:) antes de firmar.');
-  if (clickDelDueno && !soloClick && Array.isArray(descripciones)) partes.push(`«${APRUEBA}»: ${sinPunto(vista(descripciones[0]))}. «${NIEGA}»: ${sinPunto(vista(descripciones[1]))}. Sólo vale tu click.`);
-  const pregunta = `${partes.join(' ')} (${sello})`;
+  const dichos = explica ? [['Qué cambia', explica.cambia], ['Por qué', explica.porque], ['Riesgo', explica.riesgo]] : [];
+  // un renglón de la explicación en `n` letras, en castellano llano: sin nombres de archivo ni códigos de regla
+  const corto = (valor, n) => (valor ? sinPunto(recortar(sinNombresTecnicos(vista(valor)), n)) : 'el cambio no lo dice');
+  // la pregunta con lo que se aprueba en `q` letras y cada renglón en `n`; con `n` en 0, los tres van al detalle
+  const armar = (q, n) => {
+    const partes = [`¿${recortar(vista(que), q).replace(/^./, (c) => c.toUpperCase())}?`];
+    if (explica) {
+      // el estado final, en tres renglones cortos. Lo entero va al detalle, y las vueltas de antes, a su archivo (el
+      // historial). Un riesgo ALTO no se esconde nunca, tampoco el de una vuelta de antes
+      const alto = explica.altoAntes ? '; una vuelta anterior lo declaró ALTO' : '';
+      if (n > 0) {
+        for (const [rotulo, valor] of dichos) {
+          const c = corto(valor, n);
+          const altoAca = rotulo !== 'Riesgo' ? '' : alto || (explica.alto && !esAlto(c) ? '; lo declara ALTO' : '');
+          partes.push(`${rotulo}: ${c}${altoAca}.`);
+        }
+      } else partes.push(`Qué cambia, por qué y su riesgo: en el detalle${alto || (explica.alto ? '; el riesgo es ALTO' : '')}.`);
+      // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle)
+      if (explica.reemplazadas > 0) partes.push(`Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle.`);
+    } else partes.push('El cambio no explica qué hace, por qué ni su riesgo: pedile a la sesión que lo escriba en sus commits (Cambia-control:, Por-que:, Riesgo:) antes de firmar.');
+    if (clickDelDueno && !soloClick && Array.isArray(descripciones)) partes.push(`«${APRUEBA}»: ${sinPunto(vista(descripciones[0]))}. «${NIEGA}»: ${sinPunto(vista(descripciones[1]))}. Sólo vale tu click.`);
+    return `${partes.join(' ')} (${sello})`;
+  };
+  // El tope es duro: una pregunta más larga puede cortarse antes de llegar a quien firma, y el click tiene que contestarla
+  // letra por letra. Se achica en orden: cada renglón, de a 10 letras, hasta 60 (con menos no dice nada); lo que se
+  // aprueba, hasta 80; y, si igual no entra, los tres renglones van al detalle y lo que se aprueba recupera el lugar que
+  // queda. Lo que no se saca nunca: lo que se aprueba, un riesgo ALTO, cuántas vueltas anteriores hay, lo que hace cada
+  // opción y el sello. Cada renglón acortado dice «(sigue en el detalle)», y el detalle lo trae entero. Sólo una firma
+  // con el click del dueño cuyas opciones, solas, no entren podría pasar el tope (`pasaElTope`); hoy ninguna lo lleva
+  let n = LARGO_DE_LINEA;
+  let q = LARGO_DE_FRASE;
+  while (explica && n > 60 && armar(q, n).length > LARGO_EN_TELEFONO) n -= 10;
+  while (q > 80 && armar(q, n).length > LARGO_EN_TELEFONO) q -= 10;
+  if (explica && armar(q, n).length > LARGO_EN_TELEFONO) {
+    n = 0;
+    while (q < LARGO_DE_FRASE && armar(q + 10, n).length <= LARGO_EN_TELEFONO) q += 10;
+  }
+  const pregunta = armar(q, n);
   const texto = pregunta.slice(0, pregunta.length - sello.length - 3);
   const detalle = [];
-  // lo declarado se ve entero: si el cuadro lo acortó o le sacó un nombre, va también tal cual
-  for (const [rotulo, valor] of dichos) if (valor && sinPunto(recortar(sinNombresTecnicos(vista(valor)), LARGO_DE_LINEA)) !== sinPunto(enUnRenglon(valor))) detalle.push(`${rotulo}: ${enUnRenglon(valor)}`);
+  // lo declarado se ve entero: si el cuadro lo acortó, le sacó un nombre o lo mandó al detalle, va también tal cual
+  for (const [rotulo, valor] of dichos) if (valor && (n === 0 || corto(valor, n) !== sinPunto(enUnRenglon(valor)))) detalle.push(`${rotulo}: ${enUnRenglon(valor)}`);
+  if (vista(que).length > q) detalle.push(`Lo que se aprueba: ${enUnRenglon(que)}`);
   // las explicaciones de las vueltas de antes: su archivo, o cuántas son si no se pudo escribir
   if (explica && explica.reemplazadas > 0) {
     detalle.push(explica.historial
