@@ -1169,14 +1169,18 @@ test('T37 ApplyHooks_ListRuledFields_RemovedWhenTheListDropsThem_PlanSaysUpdate_
   const before = planOf('plan-before.tsv');
   assert.deepStrictEqual(settingsOf(L), old, '--check escribió');
   assert.deepStrictEqual(before, { 'PreToolUse:@tcg:freno.js': 'update', 'Stop:@tcg:vigila.js': 'keep' }, 'el plan no dice que el freno cambia');
-  // al aplicar, el freno queda como lo declara la lista y el gancho de la persona, como estaba
-  assert.strictEqual(run(L, [], env).status, 0);
+  // al aplicar, el freno queda como lo declara la lista y el gancho de la persona, como estaba; y se dice cuál se corrigió
+  const fix = run(L, [], env);
+  assert.strictEqual(fix.status, 0, fix.stderr);
+  assert.match(fix.stdout, /1 control\(es\) del arnés tenían .* un plazo o un modo de fondo distinto del declarado .*: PreToolUse → freno\.js\n/, `no dijo qué corrigió: ${fix.stdout}`);
+  assert.deepStrictEqual(fix.json.retimed, [{ event: 'PreToolUse', relpath: '@tcg:freno.js' }]);
   const applied = settingsOf(L);
   assert.deepStrictEqual(brakeIn(applied), brakeIn(declared), 'el freno conserva algo que la lista no trae');
   assert.deepStrictEqual(applied.hooks.PreToolUse[0].hooks.find((h) => h.command.includes('/ajeno/mio.js')), foreign, 'tocó el gancho de la persona');
   assert.deepStrictEqual(applied.hooks.Stop, declared.hooks.Stop, 'tocó el gancho que ya estaba igual');
-  // y ya no queda nada por cambiar
+  // y ya no queda nada por cambiar, ni nada que decir
   assert.deepStrictEqual(Object.values(planOf('plan-after.tsv')), ['keep', 'keep'], 'después de aplicar, el plan no dice «todo igual»');
+  assert.ok(!/plazo o un modo de fondo/.test(run(L, [], env).stdout), 'con todo igual, dijo que corrigió algo');
 });
 
 test('T8292 ApplyHooks_SameScriptOneEventOnOneOff_RemovesOnlyTheOffEvent @story-8.292 @ac-9 — un guion prendido en un evento y apagado en otro sale sólo del apagado', (t) => {

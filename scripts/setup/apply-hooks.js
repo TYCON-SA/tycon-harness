@@ -1163,12 +1163,17 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
     process.stdout.write(`${said.join('\n')}\n`);
     for (const l of lines.filter((x) => /^(RELOCATED|STUCK|BACKUP):/.test(x))) process.stdout.write(`${l}\n`);
   }
+  // un gancho del arnés al que se le corrigió el plazo o el modo de fondo: se dice cuál (con un plazo de más, un freno
+  // que se agota deja pasar)
+  if (!a.check && r.retimed.length) {
+    process.stdout.write(`⚠️ tycon: ${r.retimed.length} control(es) del arnés tenían en ${settingsPath} un plazo o un modo de fondo distinto del declarado y quedaron como en la lista: ${r.retimed.map((x) => `${x.event} → ${nameOf(x.relpath)}`).join(', ')}\n`);
+  }
   if (a.reportOut) fs.writeFileSync(a.reportOut, lines.length ? `${lines.join('\n')}\n` : '');
   if (a.jsonOut) {
     fs.writeFileSync(a.jsonOut, `${JSON.stringify({
       platform, settings: settingsPath, check: a.check, changed, backup,
       added: r.added, existed: r.existed.length, removed: r.removed, missing: r.missing, notInstalled: r.notInstalled,
-      deferred: r.deferred, normalized: r.normalized.length, reformed: r.reformed, topAdded: r.topAdded, envAdded: r.envAdded,
+      deferred: r.deferred, normalized: r.normalized.length, reformed: r.reformed, retimed: r.retimed, topAdded: r.topAdded, envAdded: r.envAdded,
       relocated: relocated.moved, relocatedStuck: relocated.stuck,
       profileLeave: [...decision.leave], profileOff: [...decision.profileOff],
     }, null, 2)}\n`);

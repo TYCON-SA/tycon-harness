@@ -594,10 +594,19 @@ function withCodexRegistry(ctx, state, tree, plan) {
   const carries = T.recorded(state)
     ? T.plugged(state, { home: ctx.home, env: ctx.env }).includes('codex')
     : plan.pieces.some((p) => p && p.kind === 'codex' && p.id === 'hooks.json');
-  const script = path.join(tree, 'build', 'deploy-codex-hooks.js');
+  // se lanza como el despliegue de verdad (tools.js#plugCodex): por el enlace del arnés y con el ambiente que deja las
+  // rutas en el enlace, y con el mismo Node para los ganchos. Lanzado de otra forma, en la forma con enlaces armaría las
+  // rutas por la carpeta numerada y diría «cambiaría» en una máquina sana.
+  const script = path.join(T.throughLink(tree, ctx.home, ctx.env), 'build', 'deploy-codex-hooks.js');
   if (!carries || !fs.existsSync(script)) return plan;
   const where = path.join(T.codexHome({ home: ctx.home, env: ctx.env }), 'hooks.json');
-  const r = spawnSync(process.execPath, [script, '--dry-run'], { windowsHide: true, encoding: 'utf8', env: ctx.env, timeout: CODEX_DRY_RUN_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
+  const env = Object.assign({}, mod('tycon-home').keepLinkPathsEnv(ctx.env));
+  try {
+    const interp = mod('harness-node').interpreter({ tree, env: ctx.env });
+    if (interp.present) env.TYCON_NODE_BIN = interp.bin; else delete env.TYCON_NODE_BIN;
+  } catch (_) { /* sin saber del Node del arnés, el ambiente queda como está: el ensayo decide igual que el despliegue */ }
+  for (const k of ['TYCON_REPORT_PIECES', 'TYCON_PLAN_PIECES', 'TYCON_HARNESS_SNAPSHOT_DIR']) delete env[k];
+  const r = spawnSync(process.execPath, [script, '--dry-run'], { windowsHide: true, encoding: 'utf8', env, timeout: CODEX_DRY_RUN_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
   const out = String(r.stdout || '');
   const piece = (action) => Object.assign({}, plan, { pieces: [...plan.pieces, { kind: 'codex-hooks', where, id: 'codex/hooks.json', action }] });
   if (r.status === 0 && !r.error && out.includes('deploy-codex-hooks: sin cambios')) return piece('keep');

@@ -474,9 +474,9 @@ function registryNoticeOf(result) {
   const n = (result.pending || []).length;
   if (n) {
     const shown = result.pending.slice(0, REGISTRY_SHOWN).map((p) => plain(p.id)).join(', ');
-    said.push(`${REGISTRY_DRIFT_TEXT}: ${n} pieza(s) del registro siguen distintas después de aplicar (${shown}${n > REGISTRY_SHOWN ? ` y ${n - REGISTRY_SHOWN} más` : ''}), harness.js apply --dry-run las muestra`);
+    said.push(`${REGISTRY_DRIFT_TEXT}: ${n} pieza(s) del registro siguen distintas después de aplicar (${shown}${n > REGISTRY_SHOWN ? ` y ${n - REGISTRY_SHOWN} más` : ''}), el registro del arranque (startup.log) las detalla`);
   }
-  if (result.problem) said.push(`${REGISTRY_BLIND_TEXT} (${plain(result.problem)}): harness.js doctor lo detalla`);
+  if (result.problem) said.push(`${REGISTRY_BLIND_TEXT} (${plain(result.problem)}), el registro del arranque (startup.log) lo detalla`);
   return said.length ? said.join(' · ') : null;
 }
 

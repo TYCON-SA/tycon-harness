@@ -17,7 +17,9 @@
  *   T6 el registro de ganchos de Codex entra preguntándole a su despliegue en seco: «cambiaría» es una diferencia, no
  *      poder preguntarle no es «igual», y sólo se pregunta en una máquina que lleva Codex;
  *   T7 la huella del despliegue de Codex toma del registro de Claude Code sólo sus servidores MCP: lo que ese archivo
- *      cambia por su cuenta no la mueve (si la moviera, el plan diría en cada arranque que Codex va a cambiar).
+ *      cambia por su cuenta no la mueve (si la moviera, el plan diría en cada arranque que Codex va a cambiar);
+ *   T8 el despliegue de Codex vuelve a correr si su registro de ganchos cambió desde el último despliegue: así un
+ *      gancho sacado o cambiado a mano se repone en el arranque siguiente.
  *
  * 🔴 No toca la casa real: T5, T6 y T7 usan una carpeta temporal como casa, y T5 y T6 un árbol de juguete.
  */
@@ -148,6 +150,7 @@ function startupLab(t) {
     "'use strict';",
     "const fs = require('fs');",
     "fs.appendFileSync(process.env.LAB_CODEX_CALLS, `${process.argv.slice(2).join(' ')}\\n`);",
+    "if (process.env.LAB_CODEX_LAUNCH) fs.writeFileSync(process.env.LAB_CODEX_LAUNCH, JSON.stringify({ file: __filename, options: process.env.NODE_OPTIONS || '' }));",
     "const says = { same: 'deploy-codex-hooks: sin cambios', would: 'deploy-codex-hooks: CAMBIARÍA (dry-run)', temporary: '⚠ deploy-codex-hooks: NO desplegado — el arnés corre desde una copia temporal (/tmp/x).' };",
     "if (process.env.LAB_CODEX === 'broken') { console.log('✗ deploy-codex-hooks: NO desplegado — la lista de hooks no es JSON'); process.exit(1); }",
     "console.log(says[process.env.LAB_CODEX] || 'otra cosa');",
@@ -161,16 +164,22 @@ function startupLab(t) {
     const ctx = { home: process.env.HOME, env: process.env, platform: process.platform, opts: {} };
     const notice = H.registryCheckNotice(ctx, state, input.tree, input.notice, { applied: input.applied, log: (l) => lines.push(l) });
     process.stdout.write(JSON.stringify({ notice, state, lines }));`;
-  const startup = (pieces, input = {}, codex = 'same') => {
+  const launch = path.join(base, 'codex-launch.json');
+  const startup = (pieces, input = {}, codex = 'same', extraEnv = {}) => {
     fs.writeFileSync(planSource, JSON.stringify(pieces));
-    const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home, LAB_PLAN: planSource, LAB_APPLIER_CALLS: applierCalls, LAB_CODEX_CALLS: codexCalls, LAB_CODEX: codex });
-    for (const k of ['TYCON_NO_AUTOINSTALL', 'TYCON_HOME', 'TYCON_HARNESS_LOCK_HELD', 'CODEX_HOME']) delete env[k];
+    const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home, LAB_PLAN: planSource, LAB_APPLIER_CALLS: applierCalls, LAB_CODEX_CALLS: codexCalls, LAB_CODEX_LAUNCH: launch, LAB_CODEX: codex });
+    for (const k of ['TYCON_NO_AUTOINSTALL', 'TYCON_HOME', 'TYCON_HARNESS_LOCK_HELD', 'CODEX_HOME', 'TYCON_RELEASE_LINKS', 'NODE_OPTIONS']) delete env[k];
+    Object.assign(env, extraEnv);
     const r = spawnSync(process.execPath, ['-e', snippet, HARNESS_FILE, JSON.stringify(Object.assign({ tree, state: {}, notice: null, applied: true }, input))], { encoding: 'utf8', env, windowsHide: true });
     assert.strictEqual(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   };
   const count = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0);
-  return { home, startup, applierCalls: () => count(applierCalls), codexCalls: () => count(codexCalls), codexArgs: () => (fs.existsSync(codexCalls) ? fs.readFileSync(codexCalls, 'utf8').trim() : '') };
+  return {
+    home, tree, startup, applierCalls: () => count(applierCalls), codexCalls: () => count(codexCalls),
+    codexArgs: () => (fs.existsSync(codexCalls) ? fs.readFileSync(codexCalls, 'utf8').trim().split('\n').pop() : ''),
+    codexLaunch: () => JSON.parse(fs.readFileSync(launch, 'utf8')),
+  };
 }
 const NOT_ON_WINDOWS = 'NO MEDIDO: el aplicador de juguete es un guion de bash; en Windows lo mide la ejecución de una máquina de verdad';
 
@@ -235,6 +244,16 @@ test('T6 Startup_CodexRegistry_AskedDryRun_WouldChangeIsDrift_CannotAskIsNotEqua
   // y la que anotó que sí lo lleva, se le pregunta aunque el plan no las traiga
   const on = L.startup([plan[0]], { state: { tools: ['claude', 'codex'] } }, 'would');
   assert.match(String(on.notice), /codex\/hooks\.json/);
+  // se le pregunta como se lo despliega: en la forma con enlaces, por el enlace del arnés y con las rutas en el enlace
+  // (por la carpeta numerada, sus rutas saldrían distintas de las escritas y diría «cambiaría» en una máquina sana)
+  assert.strictEqual(L.codexLaunch().options, '', 'fuera de la forma con enlaces cambió las opciones de Node');
+  const link = path.join(L.home, '.tycon', 'harness');
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(L.tree, link, 'dir');
+  L.startup(plan, {}, 'same', { TYCON_RELEASE_LINKS: '1' });
+  const launched = L.codexLaunch();
+  assert.strictEqual(launched.file, path.join(link, 'build', 'deploy-codex-hooks.js'), 'el ensayo no corrió por el enlace del arnés');
+  for (const flag of ['--preserve-symlinks', '--preserve-symlinks-main']) assert.ok(launched.options.split(/\s+/).includes(flag), `falta ${flag}: «${launched.options}»`);
 });
 
 // 🔴 Falla con: una huella del despliegue de Codex que toma la fecha y el tamaño del registro de Claude Code. Ese
@@ -268,4 +287,29 @@ test('T7 CodexDeployFingerprint_TakesOnlyTheMcpServersOfTheClaudeRegistry', (t) 
   fs.writeFileSync(file, '{ a medio escribir');
   const unreadable = fingerprint();
   assert.ok(unreadable !== absent && unreadable !== first && unreadable !== changed, 'un registro ilegible dio una huella conocida');
+});
+
+// 🔴 Falla con: un despliegue de Codex que sólo corre cuando cambian sus insumos. Un gancho del arnés sacado a mano de
+//    su registro quedaría así hasta la versión siguiente.
+test('T8 CodexDeploy_RunsAgainWhenItsHookRegistryMoved', (t) => {
+  const DEPLOY = require(path.join(ROOT, 'build', 'deploy-codex-all.js'));
+  const codexHome = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'registry-check-codex-'));
+  t.after(() => fs.rmSync(codexHome, { recursive: true, force: true }));
+  assert.strictEqual(DEPLOY.hooksHash(codexHome), 'ausente');
+  fs.writeFileSync(path.join(codexHome, 'hooks.json'), '{ "hooks": { "Stop": [] } }\n');
+  const deployed = DEPLOY.hooksHash(codexHome);
+  assert.match(deployed, /^[0-9a-f]{12}$/);
+  const record = { fingerprint: 'a', hooks: deployed };
+  // igual que al desplegar: no corre
+  assert.strictEqual(DEPLOY.hooksMoved(record, DEPLOY.hooksHash(codexHome)), false);
+  assert.strictEqual(DEPLOY.shouldRun('a', 'a', true, false, false).run, false);
+  // alguien sacó un gancho: corre, y dice por qué
+  fs.writeFileSync(path.join(codexHome, 'hooks.json'), '{ "hooks": {} }\n');
+  const moved = DEPLOY.hooksMoved(record, DEPLOY.hooksHash(codexHome));
+  assert.strictEqual(moved, true);
+  const decision = DEPLOY.shouldRun('a', 'a', true, false, moved);
+  assert.deepStrictEqual([decision.run, /registro de ganchos de Codex/.test(decision.motivo)], [true, true], decision.motivo);
+  // un sello que no anotó el registro no hace correr por eso
+  assert.strictEqual(DEPLOY.hooksMoved({ fingerprint: 'a' }, DEPLOY.hooksHash(codexHome)), false);
+  assert.strictEqual(DEPLOY.hooksMoved(null, 'x'), false);
 });

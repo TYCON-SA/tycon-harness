@@ -7,6 +7,8 @@
 // aviso pendiente que imprime el hook síncrono), `last_fetch` / `last_apply` / `last_health`, `failed` y `bootstrap` (la
 // copia fija de arranque y sus sha256).
 //
+// También aditivo: `registry_check` (`at`, y `pending`, `problem` o `skipped` si los hubo): cuándo el arranque comparó
+// por última vez lo instalado con lo declarado y qué encontró (health.js#registryCheck).
 // También aditivos: `api_limited_until` (hasta qué hora —ISO— el arranque no le pide nada a la
 // API de GitHub porque contestó su tope) y `api_limited_notice` (la espera de la que ya se avisó: el aviso sale una vez).
 // Y `token_expired_notice` (cuándo se avisó que el permiso de GitHub guardado venció y el repo público se

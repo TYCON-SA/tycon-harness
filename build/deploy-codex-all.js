@@ -193,18 +193,35 @@ function readStamp() {
   try { return JSON.parse(fs.readFileSync(STAMP, 'utf8')).fingerprint || null; } catch { return null; }
 }
 
+/**
+ * La huella del registro de ganchos de Codex tal como está escrito (`hooks.json`), o 'ausente'. El sello la guarda
+ * después de desplegar: si alguien saca o cambia un gancho del arnés ahí, o suma uno propio, el arranque siguiente
+ * vuelve a desplegar y lo deja como se declara, sin esperar a que cambie un insumo.
+ */
+function hooksHash(codexHome = CODEX_HOME) {
+  try { return require('crypto').createHash('sha256').update(fs.readFileSync(path.join(codexHome, 'hooks.json'))).digest('hex').slice(0, 12); } catch { return 'ausente'; }
+}
+/** El sello entero (`{ fingerprint, hooks, at }`), o null si no está o no se lee. */
+function readStampRecord() {
+  try { const j = JSON.parse(fs.readFileSync(STAMP, 'utf8')); return j && typeof j === 'object' ? j : null; } catch { return null; }
+}
+/** ¿El registro de ganchos cambió desde el último despliegue? Un sello que no lo anotó (uno de antes) no dice nada. */
+function hooksMoved(record, hashNow) {
+  return Boolean(record && typeof record.hooks === 'string' && record.hooks !== hashNow);
+}
 function writeStamp(fp) {
   try {
     fs.mkdirSync(path.dirname(STAMP), { recursive: true });
-    fs.writeFileSync(STAMP, JSON.stringify({ fingerprint: fp, at: new Date().toISOString() }) + '\n');
+    fs.writeFileSync(STAMP, JSON.stringify({ fingerprint: fp, hooks: hooksHash(), at: new Date().toISOString() }) + '\n');
   } catch { /* sin stamp se re-corre el próximo arranque: más caro, nunca incorrecto */ }
 }
 
 /** Decisión pura, para el selftest: ¿hay que correr los deployers? */
-function shouldRun(fpNow, fpStamped, present, force) {
+function shouldRun(fpNow, fpStamped, present, force, registryMoved = false) {
   if (force) return { run: true, motivo: 'forzado' };
   if (!present) return { run: true, motivo: 'salidas ausentes en CODEX_HOME (primer deploy o instalación rota)' };
   if (fpNow !== fpStamped) return { run: true, motivo: 'los insumos cambiaron desde el último deploy' };
+  if (registryMoved) return { run: true, motivo: 'el registro de ganchos de Codex cambió desde el último deploy' };
   return { run: false, motivo: 'al día' };
 }
 
@@ -231,7 +248,7 @@ function main() {
   }
 
   const fp = fingerprint();
-  const decision = shouldRun(fp, readStamp(), outputsPresent(), FORCE);
+  const decision = shouldRun(fp, readStamp(), outputsPresent(), FORCE, hooksMoved(readStampRecord(), hooksHash()));
 
   if (CHECK) {
     console.log(decision.run
@@ -283,6 +300,8 @@ function selftest() {
     ['sin salidas presentes → corre (self-heal)', shouldRun('a', 'a', false, false).run === true],
     ['fingerprint distinto → corre', shouldRun('a', 'b', true, false).run === true],
     ['todo igual → NO corre (silencio)', shouldRun('a', 'a', true, false).run === false],
+    ['el registro de ganchos cambió → corre', shouldRun('a', 'a', true, false, true).run === true],
+    ['un sello sin el registro anotado no hace correr', hooksMoved({ fingerprint: 'a' }, 'x') === false && hooksMoved({ hooks: 'x' }, 'x') === false && hooksMoved({ hooks: 'x' }, 'y') === true],
     ['--force → corre aunque esté al día', shouldRun('a', 'a', true, true).run === true],
     ['el fingerprint es estable en el mismo estado', fingerprint() === fingerprint()],
     ['el fingerprint incluye los 5 insumos', fingerprint().split('|').length === 5],
@@ -296,5 +315,5 @@ function selftest() {
   return bad ? 1 : 0;
 }
 
-module.exports = { fingerprint, shouldRun, outputsPresent };
+module.exports = { fingerprint, shouldRun, outputsPresent, hooksHash, hooksMoved };
 if (require.main === module) process.exit(main());
