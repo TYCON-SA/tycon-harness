@@ -51,8 +51,9 @@ Ten words, each with a single meaning on these pages:
 - **For the version 7 planning skills** (`bmad` 7): `uv` and a Python 3.11 or later that `uv` finds
   (`uv python find ">=3.11"`). The installer checks them and, if they are missing, installs them without admin rights:
   `uv` with Homebrew, winget or pipx, and Python with `uv python install 3.12`. If it can not (on Linux without pipx or
-  Homebrew, `uv` needs `sudo`), it says the exact step and installs the rest. Without them the machine stays on version 6,
-  with a notice that says what to install.
+  Homebrew, `uv` needs `sudo`), it says the exact step and installs the rest. On a machine in the version 7 pilot that
+  already had the harness, the automatic update installs them in the background, without holding up startup, and the
+  machine moves to 7 on a later update (on Windows, or with pipx, after opening a new terminal). Without them it stays on version 6, with a notice that says what to install.
 - **Node 20**: 20 is tolerated only to update an existing installation; it is not tested.
 - **The reviewers for your stack** that your team brings may need more (the .NET ones, the .NET SDK your plugin
   targets): each pack says so.

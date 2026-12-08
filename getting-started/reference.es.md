@@ -51,8 +51,10 @@ Diez palabras, cada una con un solo sentido en estas páginas:
 - **Para las skills de planificación de la versión 7** (`bmad` 7): `uv` y un Python 3.11 o más que `uv` encuentre
   (`uv python find ">=3.11"`). El instalador los revisa y, si faltan, los instala sin pedir administrador: `uv` con
   Homebrew, winget o pipx, y Python con `uv python install 3.12`. Si no puede (en Linux sin pipx ni Homebrew, `uv` pide
-  `sudo`), dice el paso exacto e instala lo demás. Sin ellos la máquina sigue con la versión 6, con un aviso que dice qué
-  instalar.
+  `sudo`), dice el paso exacto e instala lo demás. En una máquina del piloto de la 7 que ya tenía el arnés, la actualización
+  automática los instala de fondo, sin trabar el arranque, y la máquina pasa a la 7 en una actualización siguiente (en
+  Windows, o con pipx, después de abrir una terminal nueva). Sin ellos sigue con
+  la versión 6, con un aviso que dice qué instalar.
 - **Node 20**: 20 se tolera sólo para actualizar una instalación existente; no se prueba.
 - **Los revisores para tu tecnología** que trae tu equipo pueden pedir más (los de .NET, el SDK de .NET de tu plugin):
   lo dice cada paquete.
