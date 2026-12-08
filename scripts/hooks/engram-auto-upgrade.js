@@ -41,8 +41,10 @@
  * solo. Cada intento deja un respaldo entero de la base, y un fallo que no se arregla solo (Homebrew delante en el PATH,
  * sin red) no tiene que dejar uno por día. Un intento que quedó a medias (la máquina se apagó) cuenta como un fallo. Si
  * cambia la versión que fija el arnés, se intenta enseguida (y en el proceso de fondo, también si cambió la instalada).
- * Una mirada previa que no puede (sin sqlite3) espera igual, pero no llega al tope: no dejó ningún respaldo. El arranque dice cuándo lo vuelve a intentar, o que ya
- * no lo hace solo, con el comando para hacerlo a mano.
+ * Una mirada previa que no puede espera igual, pero no llega al tope: no dejó ningún respaldo. Si no pudo porque faltaba
+ * sqlite3 (en Windows, el PATH de un proceso abierto antes de instalarlo), no cuenta como fallo: se reintenta pasada una
+ * hora las primeras 3 veces seguidas, y después una vez por día. El arranque dice cuándo lo vuelve a intentar, o que ya no lo hace solo, con el comando para
+ * hacerlo a mano.
  *
  * NUNCA: con la casa de un laboratorio (una HOME que no es la de la cuenta), con ENGRAM_DATA_DIR apuntando a otra base
  * que la de siempre, con la alarma de una actualización anterior puesta (salvo la de una ejecución que se cortó antes de
@@ -82,6 +84,22 @@ const UPGRADE_TIMEOUT_MS = 45 * 60 * 1000;
 const BUSY_RE = /proceso\(s\) de engram andando/;
 const OTHER_RUN_RE = /ya se está ejecutando en otra terminal/;
 const OFF_RE = /lo tiene apagado/;
+// la mirada previa que no encontró sqlite3 (en Windows, un proceso con el PATH de antes de instalarlo): no dejó respaldo
+// ni cambió nada, y se arregla sola al reiniciar las ventanas o al instalarlo. No cuenta como fallo: las primeras
+// SHORT_RETRIES veces seguidas se reintenta pasada una hora; después, una vez por día (sqlite3 que de verdad falta no
+// tiene que lanzar un proceso de fondo cada hora para siempre).
+const SQLITE_MISSING_RE = /falta sqlite3/;
+const SIN_SQLITE = 'sin-sqlite3';
+const SHORT_RETRY_MS = 3600 * 1000;
+const SHORT_RETRIES = 3;
+/** ¿El intento anotado no pudo porque faltaba sqlite3? También el que anotó una versión anterior de este gancho, sin la
+ * causa: sólo con su resumen, para que una máquina que ya chocó no espere un día. */
+const missingSqlite = (status) => Boolean(status && (status.causa === SIN_SQLITE
+  || (!status.causa && status.estado === 'terminado' && status.salida !== 0 && SQLITE_MISSING_RE.test(String(status.resumen || '')))));
+/** Cuántas veces seguidas faltó sqlite3 (el estado viejo, sin la cuenta, es una). */
+const sqliteMisses = (status) => (missingSqlite(status) ? Math.max(1, Number(status.faltas) || 1) : 0);
+/** La espera después de un intento sin sqlite3: una hora las primeras veces, después un día. */
+const sqliteRetryMs = (status) => (sqliteMisses(status) <= SHORT_RETRIES ? SHORT_RETRY_MS : DAY_MS);
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } };
 const IS_WIN = process.platform === 'win32';
@@ -97,11 +115,12 @@ function samePath(a, b) {
   return n(a) === n(b);
 }
 
-/** ¿Corrió engram-upgrade.js hace menos de un día? Una fecha apenas adelantada (el reloj que se corrigió) también
- * cuenta; una de más de un día adelante no, para que un reloj roto no lo frene para siempre. */
+/** ¿Corrió engram-upgrade.js hace menos de un día (una hora, si faltaba sqlite3)? Una fecha apenas adelantada (el reloj
+ * que se corrigió) también cuenta; una de más de un día adelante no, para que un reloj roto no lo frene para siempre. */
 function triedToday(status, now) {
   const t = status && Date.parse(status.intento);
-  return Number.isFinite(t) && Math.abs(now - t) < DAY_MS;
+  if (!Number.isFinite(t)) return false;
+  return missingSqlite(status) ? now - t < sqliteRetryMs(status) && t - now < DAY_MS : Math.abs(now - t) < DAY_MS;
 }
 
 /** Los días que espera un intento que vuelve a fallar igual: 1, 2, 4 y después 7. */
@@ -115,6 +134,10 @@ const MAX_FAILURES = 4;
  */
 function priorFailures(status, desde, hasta) {
   if (!status || status.desde !== desde || status.hasta !== hasta) return 0;
+  // la falta de sqlite3 no suma: guarda la cuenta de los fallos de antes, tal cual
+  // la falta de sqlite3 no suma. El estado de la versión anterior del gancho la sumaba (una por vez, sin poder
+  // separarla): se cuenta como ninguna, porque esa máquina falló por eso
+  if (missingSqlite(status)) return status.causa === SIN_SQLITE ? status.fallos || 0 : 0;
   if (status.estado === 'terminado' && status.salida !== 0) return status.fallos || 1;
   if (status.estado === 'corriendo') return (status.fallos || 0) + 1;
   return 0;
@@ -125,6 +148,7 @@ function priorFailures(status, desde, hasta) {
  * de más de un día adelante (un reloj roto) no frena.
  */
 function sameFailureWaiting(status, { desde, hasta, now }) {
+  if (missingSqlite(status)) return false;
   const n = priorFailures(status, desde, hasta);
   if (!n) return false;
   if (n >= MAX_FAILURES) return true;
@@ -413,10 +437,13 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
     if (triedToday(readJson(statusFile), deps.now())) { log('otro intento ya corrió hoy'); return 'ya-hoy'; }
     const fallosAntes = priorFailures(prev, desde, hasta);
     const base = { intento: stamp(deps.now()), desde, hasta, registro: path.join(stateDir, LOG) };
-    // `sinTope`: un fallo que no dejó respaldo (la mirada previa) espera, pero no llega al tope
-    const terminar = (res, { sinTope = false } = {}) => {
+    // `sinTope`: un fallo que no dejó respaldo (la mirada previa) espera, pero no llega al tope. `noSuma`: la falta de
+    // sqlite3 guarda la cuenta de antes, sin sumar
+    const terminar = (res, { sinTope = false, noSuma = false } = {}) => {
       const fin = { ...base, estado: 'terminado', ...res, terminado: stamp(deps.now()) };
-      if (fin.salida !== 0) fin.fallos = sinTope ? Math.min(fallosAntes + 1, MAX_FAILURES - 1) : fallosAntes + 1;
+      if (fin.salida !== 0) {
+        if (noSuma) { if (fallosAntes) fin.fallos = fallosAntes; } else fin.fallos = sinTope ? Math.min(fallosAntes + 1, MAX_FAILURES - 1) : fallosAntes + 1;
+      }
       writeStatus(statusFile, fin);
       return fin;
     };
@@ -425,8 +452,13 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
     if (OFF_RE.test(pre.out || '')) { log('engram está apagado en el arnés: no actualizo'); return 'apagado'; }
     if (pre.status !== 0) {
       appendLog(stateDir, String(pre.out || '').trimEnd());
-      const fin = terminar({ salida: pre.status, resumen: summary(pre.out) || `⛔ la mirada previa salió ${pre.status}` }, { sinTope: true });
-      log(`la mirada previa (engram-upgrade.js --status) salió ${pre.status}: no paré nada ni respaldé (${fin.fallos} fallo(s) seguidos)`);
+      const sinSqlite = SQLITE_MISSING_RE.test(pre.out || '');
+      const faltas = sinSqlite ? sqliteMisses(prev) + 1 : 0;
+      const fin = terminar({ salida: pre.status, resumen: summary(pre.out) || `⛔ la mirada previa salió ${pre.status}`, ...(sinSqlite ? { causa: SIN_SQLITE, faltas } : {}) },
+        sinSqlite ? { noSuma: true } : { sinTope: true });
+      log(sinSqlite
+        ? `la mirada previa (engram-upgrade.js --status) no encontró sqlite3 (${faltas} vez/veces seguidas): no paré nada ni respaldé. No cuenta como fallo; lo vuelvo a intentar al cerrarse una sesión, pasada ${faltas <= SHORT_RETRIES ? 'una hora' : 'un día'}`
+        : `la mirada previa (engram-upgrade.js --status) salió ${pre.status}: no paré nada ni respaldé (${fin.fallos} fallo(s) seguidos)`);
       return 'fallo';
     }
     // la mirada previa tarda segundos: otra mirada antes de parar nada (una sesión pudo abrirse en el medio), y el candado
@@ -538,6 +570,6 @@ if (require.main === module) {
 
 module.exports = {
   decide, launch, background, summary, triedToday, backoffDays, priorFailures, sameFailureWaiting, takeLock, lockAlive, serverPort,
-  parseLsof, parseSs, parseNetstat, engramState, listenerPids, stopServer, startServer, BUSY_RE, OTHER_RUN_RE, OFF_RE, MAX_FAILURES,
+  parseLsof, parseSs, parseNetstat, engramState, listenerPids, stopServer, startServer, BUSY_RE, OTHER_RUN_RE, OFF_RE, SQLITE_MISSING_RE, SHORT_RETRIES, MAX_FAILURES,
   STATUS, LOG, LOCK,
 };

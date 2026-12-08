@@ -1285,3 +1285,75 @@ test('el nombre del archivo publicado sigue la forma de engram', () => {
   const n = assetName('3.7.0');
   assert.match(n, /^engram_3\.7\.0_(darwin|linux|windows)_(amd64|arm64)\.(tar\.gz|zip)$/);
 });
+
+// ── sqlite3 fuera del PATH del proceso (Windows) ─────────────────────────────────────────────────
+// winget deja sqlite3 en su carpeta de paquetes y suma esa carpeta sólo al PATH del usuario, en el registro: un proceso
+// abierto desde antes (VS Code, y los ganchos que lanza Claude Code desde ahí) no lo ve. La búsqueda mira también el PATH
+// del registro y las carpetas de winget, y usa sólo un binario que arranca. Los dobles son guiones de sh: en Windows, se
+// saltea (lo mide la visita a la VM).
+const SH_ONLY = { skip: process.platform === 'win32' ? 'los dobles son guiones de sh' : false };
+function sqliteLab() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sqlite-outside-'));
+  const put = (rel, ok = true) => {
+    const p = path.join(root, rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, ok ? '#!/bin/sh\necho "3.47.0 2024-10-21 16:30:22"\n' : '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    return p;
+  };
+  return { root, put, env: { LOCALAPPDATA: path.join(root, 'local'), ProgramFiles: path.join(root, 'pf') }, done: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+const PKG = path.join('local', 'Microsoft', 'WinGet', 'Packages', 'SQLite.SQLite_Microsoft.Winget.Source_8wekyb3d8bbwe');
+
+test('sqlite3 fuera del PATH: en Windows lo encuentra en la carpeta de paquetes de winget y dice que está afuera', SH_ONLY, () => {
+  const { findSqlite } = require(GUION);
+  const L = sqliteLab();
+  try {
+    const bin = L.put(path.join(PKG, 'sqlite3.exe'));
+    const r = findSqlite({ isWin: true, env: L.env, whichFn: () => null, regDirs: () => [] });
+    assert.deepStrictEqual(r, { bin, outside: true });
+  } finally { L.done(); }
+});
+
+test('sqlite3 fuera del PATH: también en Links de winget, en una subcarpeta del paquete y en el PATH del registro', SH_ONLY, () => {
+  const { findSqlite } = require(GUION);
+  const L = sqliteLab();
+  try {
+    const sub = L.put(path.join(PKG, 'sqlite-tools-win-x64-3470000', 'sqlite3.exe'));
+    assert.strictEqual(findSqlite({ isWin: true, env: L.env, whichFn: () => null, regDirs: () => [] }).bin, sub, 'una subcarpeta del paquete');
+    const links = L.put(path.join('local', 'Microsoft', 'WinGet', 'Links', 'sqlite3.exe'));
+    assert.strictEqual(findSqlite({ isWin: true, env: L.env, whichFn: () => null, regDirs: () => [] }).bin, links, 'Links gana: es lo que winget pone en el PATH');
+    const maquina = L.put(path.join('pf', 'WinGet', 'Links', 'sqlite3.exe'));
+    fs.rmSync(links); fs.rmSync(sub);
+    assert.strictEqual(findSqlite({ isWin: true, env: L.env, whichFn: () => null, regDirs: () => [] }).bin, maquina, 'Links de la máquina');
+    // el PATH del registro trae variables sin expandir (REG_EXPAND_SZ): %LOCALAPPDATA%, con cualquier mayúscula
+    const reg = L.put(path.join('local', 'Programs', 'sqlite', 'sqlite3.exe'));
+    const r = findSqlite({ isWin: true, env: L.env, whichFn: () => null, regDirs: () => ['%LocalAppData%' + path.sep + path.join('Programs', 'sqlite'), '"%NO_EXISTE%\\x"', ''] });
+    assert.deepStrictEqual(r, { bin: reg, outside: true }, 'el PATH del registro va antes que las carpetas de winget');
+  } finally { L.done(); }
+});
+
+test('sqlite3 fuera del PATH: uno que no arranca no sirve; el del PATH del proceso gana; fuera de Windows no se busca afuera', SH_ONLY, () => {
+  const { findSqlite } = require(GUION);
+  const L = sqliteLab();
+  try {
+    L.put(path.join('local', 'Microsoft', 'WinGet', 'Links', 'sqlite3.exe'), false);
+    assert.strictEqual(findSqlite({ isWin: true, env: L.env, whichFn: () => null, regDirs: () => [] }), null, 'un sqlite3 que no arranca es como ninguno');
+    const bueno = L.put(path.join(PKG, 'sqlite3.exe'));
+    assert.strictEqual(findSqlite({ isWin: true, env: L.env, whichFn: () => null, regDirs: () => [] }).bin, bueno, 'sigue buscando después del que no arranca');
+    const enPath = L.put(path.join('bin', 'sqlite3'));
+    assert.deepStrictEqual(findSqlite({ isWin: true, env: L.env, whichFn: () => enPath, regDirs: () => [] }), { bin: enPath, outside: false });
+    assert.strictEqual(findSqlite({ isWin: false, env: L.env, whichFn: () => null, regDirs: () => { throw new Error('fuera de Windows no lee el registro'); } }), null);
+    // en Windows, del PATH sólo el .exe: un sqlite3.cmd se lanzaría por la consola, que parte el SQL en los espacios
+    const pedidos = [];
+    findSqlite({ isWin: true, env: L.env, whichFn: (n) => { pedidos.push(n); return null; }, regDirs: () => [] });
+    assert.deepStrictEqual(pedidos, ['sqlite3.exe']);
+  } finally { L.done(); }
+});
+
+test('el PATH del registro: se lee la línea de Path de reg query, con o sin variables', () => {
+  const { parseRegPath } = require(GUION);
+  const salida = '\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    %USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Users\\lab\\AppData\\Local\\Microsoft\\WinGet\\Packages\\SQLite.SQLite_x\\;\r\n\r\n';
+  assert.deepStrictEqual(parseRegPath(salida), ['%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps', 'C:\\Users\\lab\\AppData\\Local\\Microsoft\\WinGet\\Packages\\SQLite.SQLite_x\\']);
+  assert.deepStrictEqual(parseRegPath('    PATH    REG_SZ    C:\\a;C:\\b\r\n'), ['C:\\a', 'C:\\b']);
+  assert.deepStrictEqual(parseRegPath('ERROR: The system was unable to find the specified registry key or value.'), []);
+});

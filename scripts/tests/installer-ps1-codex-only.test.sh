@@ -102,6 +102,43 @@ H3C="$T/home3c"; mkdir -p "$H3C/.tycon/state" "$H3C/.claude"
 [ -f "$H3C/.tycon/state/sqlite3-install-last-try" ] && ok "T3c con Claude Code, el sello de sqlite3 quedó en el estado en uso" || no "T3c el sello: $(find "$H3C" "$T/tmp" -name 'sqlite3-install-last-try' 2>/dev/null | tr '\n' ' ') · $(tail -2 "$T/t3c.out" | tr '\n' ' ')"
 [ ! -e "$H3C/.claude/.tycon-pipeline" ] && ok "T3c la carpeta vieja retirada no volvió a aparecer" || no "T3c apareció ~/.claude/.tycon-pipeline: $(ls -la "$H3C/.claude/.tycon-pipeline" 2>&1 | head -3 | tr '\n' ' ')"
 
+# ── T3d–T3f · sqlite3 fuera del PATH de la consola (winget lo dejó en su carpeta de paquetes y sumó esa carpeta sólo al
+# PATH del usuario): ensure-sqlite3.ps1 lo encuentra sin reinstalar, y después de winget dice «instalado» sólo si encontró
+# uno que arranca, con su ruta. Los dobles (sqlite3.exe y winget) son guiones de sh. Fuera de Windows no hay PATH del
+# registro: la carpeta encontrada nunca está en él, así que además dice el comando para sumarla ───────────────────────────────────────────────────────────────────────────────────
+PKG3="Microsoft/WinGet/Packages/SQLite.SQLite_Microsoft.Winget.Source_8wekyb3d8bbwe"
+lab3x() { # <casa> [VAR=valor…] → corre ensure-sqlite3.ps1 con la carpeta de datos locales de la casa
+  local casa="$1"; shift; mkdir -p "$casa/.tycon/state" "$casa/local"
+  ( cd "$casa" && env -i HOME="$casa" USERPROFILE="$casa" LOCALAPPDATA="$casa/local" PATH="$T/bin3:$PATH" TMPDIR="$T/tmp" XDG_CACHE_HOME="$T/xdg/cache" \
+    XDG_DATA_HOME="$T/xdg/data" XDG_CONFIG_HOME="$T/xdg/config" POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off TYCON_HARNESS_CLAUDE=off "$@" \
+    pwsh -NoProfile -NonInteractive -File "$ROOT/scripts/setup/ensure-sqlite3.ps1" ); }
+H3D="$T/home3d"; mkdir -p "$H3D/local/$PKG3"
+printf '#!/bin/sh\necho "3.47.0 2024-10-21"\n' > "$H3D/local/$PKG3/sqlite3.exe"; chmod +x "$H3D/local/$PKG3/sqlite3.exe"
+lab3x "$H3D" TYCON_SQLITE_AUTO_INSTALL=0 > "$T/t3d.out" 2>&1; RC3D=$?
+if [ "$RC3D" = 0 ] && grep -F "$H3D/local/$PKG3/sqlite3.exe" "$T/t3d.out" >/dev/null && grep "fuera del PATH" "$T/t3d.out" >/dev/null \
+   && ! grep -i "instalalo a mano" "$T/t3d.out" >/dev/null && [ ! -f "$H3D/.tycon/state/sqlite3-install-last-try" ] \
+   && grep "no esta en el PATH del usuario" "$T/t3d.out" >/dev/null && grep -F "SetEnvironmentVariable('Path'" "$T/t3d.out" | grep -F "$H3D/local/$PKG3'" >/dev/null; then
+  ok "T3d sqlite3 en la carpeta de paquetes de winget, fuera del PATH: lo encuentra, da la ruta, no reinstala y da el comando para sumar la carpeta"
+else
+  no "T3d salió $RC3D: $(tr '\n' ' ' < "$T/t3d.out" | cut -c1-400)"
+fi
+# winget dice «ya instalado» y no hay ningún sqlite3 que este usuario pueda correr: no dice «OK instalado»
+mkdir -p "$T/winget-ya"; printf '#!/bin/sh\necho "Found an existing package already installed. Trying to upgrade the installed package..."\necho "No available upgrade found."\n' > "$T/winget-ya/winget"; chmod +x "$T/winget-ya/winget"
+H3E="$T/home3e"; lab3x "$H3E" PATH="$T/winget-ya:$T/bin3:$PATH" > "$T/t3e.out" 2>&1
+if ! grep "OK sqlite3" "$T/t3e.out" >/dev/null && grep -i "instalalo a mano" "$T/t3e.out" >/dev/null; then
+  ok "T3e winget dice «ya instalado» sin un sqlite3 que arranque: no lo da por instalado y da el comando"
+else
+  no "T3e $(tr '\n' ' ' < "$T/t3e.out" | cut -c1-400)"
+fi
+# winget lo instala en la carpeta de paquetes (y lo suma sólo al PATH del usuario): «instalado», con la ruta
+mkdir -p "$T/winget-instala"; printf '#!/bin/sh\nd="$LOCALAPPDATA/%s"; mkdir -p "$d"; printf "#!/bin/sh\\necho 3.47.0\\n" > "$d/sqlite3.exe"; chmod +x "$d/sqlite3.exe"; echo "Successfully installed"\n' "$PKG3" > "$T/winget-instala/winget"; chmod +x "$T/winget-instala/winget"
+H3F="$T/home3f"; lab3x "$H3F" PATH="$T/winget-instala:$T/bin3:$PATH" > "$T/t3f.out" 2>&1
+if grep "OK sqlite3" "$T/t3f.out" >/dev/null && grep -F "$H3F/local/$PKG3/sqlite3.exe" "$T/t3f.out" >/dev/null; then
+  ok "T3f winget lo deja en su carpeta de paquetes: lo da por instalado con la ruta donde quedó"
+else
+  no "T3f $(tr '\n' ' ' < "$T/t3f.out" | cut -c1-400)"
+fi
+
 # ── T4 · harness.js corre el aplicador de Windows sin Claude Code si el .ps1 conoce el modo (lo reconoce por su variable) ─
 grep -q 'TYCON_HARNESS_CLAUDE' "$ROOT/scripts/install-tycon-hooks.ps1" && ok "T4 el .ps1 nombra TYCON_HARNESS_CLAUDE (harness.js lo lanza en una máquina sólo con Codex)" || no "T4 el .ps1 no nombra TYCON_HARNESS_CLAUDE: harness.js no lo lanzaría"
 ! grep -n 'isWin(ctx) && applierKnowsClaudeOff\|if (isWin(ctx)) return { ok: true, known: true, pieces: \[\] }' "$ROOT/scripts/setup/harness.js" >/dev/null \

@@ -45,12 +45,80 @@ if ($TyconPsMajor -lt 7) {
 
 $sqliteBin = if ($env:TYCON_SQLITE_BIN) { $env:TYCON_SQLITE_BIN } else { 'sqlite3' }
 
+# Que arranque: `-version` sale 0 y dice un numero. Un archivo con ese nombre que este usuario no puede correr no cuenta.
 function Test-Sqlite {
     param([string]$Bin)
-    try { & $Bin -version 2>$null | Out-Null; return ($LASTEXITCODE -eq 0) } catch { return $false }
+    try { $v = (& $Bin -version 2>$null | Out-String); return ($LASTEXITCODE -eq 0 -and $v -match '^\s*\d+\.\d+') } catch { return $false }
+}
+
+# Fuera del PATH de esta consola. winget deja sqlite3 en su carpeta de paquetes (o un enlace en Links) y suma esa carpeta
+# sólo al PATH del usuario, que vive en el registro: una consola abierta antes no lo ve, y el winget de después dice «ya
+# instalado» sin arreglar nada. Se mira el PATH del usuario y de la máquina (del registro) y las carpetas de winget, en el
+# mismo orden que la actualización de engram (scripts/setup/engram-upgrade.js, findSqlite). Devuelve
+# @{ Ruta; EnPath } de uno que arranca (EnPath: su carpeta está en el PATH del registro, y una ventana nueva lo ve), o $null.
+# La carpeta de datos locales y las de programas salen de sus variables del entorno, leídas por nombre.
+function Find-SqliteOutsidePath {
+    $dirs = @()
+    $registryDirs = @()
+    foreach ($scope in 'User', 'Machine') {
+        $p = [Environment]::GetEnvironmentVariable('Path', $scope)
+        if ($p) { $registryDirs += @($p -split ';') }
+    }
+    $dirs += $registryDirs
+    $roots = @()
+    $localData = [Environment]::GetEnvironmentVariable('LOCALAPPDATA')
+    if ($localData) {
+        $dirs += (Join-Path $localData 'Microsoft' 'WinGet' 'Links')
+        $roots += (Join-Path $localData 'Microsoft')
+    }
+    foreach ($pf in @([Environment]::GetEnvironmentVariable('ProgramFiles'), [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) {
+        if ($pf) { $dirs += (Join-Path $pf 'WinGet' 'Links'); $roots += $pf }
+    }
+    foreach ($r in $roots) {
+        $pk = Join-Path $r 'WinGet' 'Packages'
+        foreach ($d in @(Get-ChildItem -LiteralPath $pk -Directory -Filter 'SQLite.SQLite_*' -ErrorAction SilentlyContinue | Sort-Object Name)) {
+            $dirs += $d.FullName
+            $dirs += @(Get-ChildItem -LiteralPath $d.FullName -Directory -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.FullName })
+        }
+    }
+    $normalize = { param($x) [Environment]::ExpandEnvironmentVariables("$x".Trim().Trim('"')).TrimEnd('\', '/') }
+    $registryNorm = @($registryDirs | ForEach-Object { & $normalize $_ } | Where-Object { $_ })
+    foreach ($d in $dirs) {
+        $d = & $normalize $d
+        if (-not $d -or $d.Contains('%')) { continue }
+        $c = Join-Path $d 'sqlite3.exe'
+        if ((Test-Path -LiteralPath $c -PathType Leaf) -and (Test-Sqlite $c)) {
+            return @{ Path = $c; InPath = [bool]($registryNorm | Where-Object { $_ -ieq $d }) }
+        }
+    }
+    return $null
+}
+
+# Lo que se dice de uno encontrado fuera del PATH de esta consola. Si su carpeta tampoco está en el PATH del registro,
+# reiniciar no alcanza: los chequeos de la memoria lo llaman por el PATH y quedan ciegos. Ahí va el comando que la suma.
+function Write-SqliteOutsideNotice {
+    param($Found, [string]$Prefix)
+    Write-Host "$Prefix$($Found.Path), fuera del PATH de esta consola."
+    if ($Found.InPath) {
+        Write-Host "   Las ventanas abiertas antes (VS Code, Claude Code) lo ven al reiniciarse; la actualizacion de engram lo busca ahi igual."
+    } else {
+        $folder = Split-Path -Parent $Found.Path
+        Write-Host "WARN tycon: esa carpeta no esta en el PATH del usuario: reiniciar no alcanza, y 2 de los 4 chequeos de la memoria no lo ven." -ForegroundColor Yellow
+        Write-Host "     Sumala al PATH del usuario (y reabri las ventanas):"
+        Write-Host "     [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';$folder', 'User')"
+    }
 }
 
 if (Test-Sqlite $sqliteBin) { exit 0 }
+
+# Ya instalado, pero fuera del PATH de esta consola: no se reinstala (winget diría «ya instalado» y nada cambiaría).
+if (-not $env:TYCON_SQLITE_BIN) {
+    $outside = Find-SqliteOutsidePath
+    if ($outside) {
+        Write-SqliteOutsideNotice $outside 'tycon: sqlite3 ya esta instalado en '
+        exit 0
+    }
+}
 
 # El sello y el candado van a la carpeta del estado en uso, la que da la regla (harness/tycon-home.js): en una máquina
 # mudada es ~/.tycon/state, y la carpeta de siempre se retira (escribir ahí la volvería a crear como carpeta real). Si
@@ -144,8 +212,21 @@ try {
 # exactamente el tipo de verde falso que estos chequeos existen para cazar.
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 
-if (Test-Sqlite $sqliteBin) {
+# «Instalado» sólo con uno que arranca, y con su ruta: winget puede decir «ya instalado» de un paquete que este usuario no
+# tiene a mano (otro usuario, otra carpeta), y ahí se avisa con el comando, no con un OK.
+$installed = $null
+$outside = $null
+if (Test-Sqlite $sqliteBin) { $installed = (Get-Command $sqliteBin -ErrorAction SilentlyContinue).Source }
+if (-not $installed -and -not $env:TYCON_SQLITE_BIN) { $outside = Find-SqliteOutsidePath; if ($outside) { $installed = $outside.Path } }
+
+if ($outside -and -not $outside.InPath) {
     Write-Host "   OK sqlite3 instalado." -ForegroundColor Green
+    Write-SqliteOutsideNotice $outside '   Quedo en '
+    Remove-Item $stamp -ErrorAction SilentlyContinue
+    exit 0
+}
+if ($installed) {
+    Write-Host "   OK sqlite3 instalado en $installed." -ForegroundColor Green
     Write-Host "   Reabri esta terminal/sesion para que la vea: un proceso hijo no puede cambiar el PATH del padre," -ForegroundColor Yellow
     Write-Host "   asi que la sesion actual todavia no lo encuentra." -ForegroundColor Yellow
     Remove-Item $stamp -ErrorAction SilentlyContinue

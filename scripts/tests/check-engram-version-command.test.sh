@@ -322,5 +322,37 @@ else
   no "T17 — sh: $SHA / $SHB / $SHC / $SHD / $SHE / $SHF / $SHG — ps1: $PSA / $PSB / $PSC / $PSD / $PSE / $PSF / $PSG"
 fi
 
+# T18: un intento que no pudo porque faltaba sqlite3 (el PATH viejo de un proceso abierto antes de instalarlo) se
+# reintenta en una hora, no en días: el chequeo dice la hora de verdad, no la espera de los fallos repetidos
+dos_chequeos h '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":1,"fallos":2,"causa":"sin-sqlite3","resumen":"⛔ falta sqlite3: sin él no puedo respaldar la base"}'
+SHH="$SH"; PSH="$PS"
+# el mismo intento, anotado por el gancho de antes (sin la causa): lo reconoce por el resumen
+dos_chequeos i '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":1,"fallos":1,"resumen":"⛔ falta sqlite3: sin él no puedo respaldar la base"}'
+SHI="$SH"; PSI="$PS"
+if printf '%s\n' "$SHI" | grep "Lo vuelve a intentar al cerrarse una sesión desde el 2026-12-07 20:30 (UTC)" >/dev/null \
+   && { [ "$PSI" = "(sin pwsh)" ] || printf '%s\n' "$PSI" | grep "Lo vuelve a intentar al cerrarse una sesión desde el 2026-12-07 20:30 (UTC)" >/dev/null; }; then
+  ok "T18b el intento sin sqlite3 que anotó el gancho de antes, sin la causa, también se reintenta en una hora"
+else
+  no "T18b — sh: $SHI — ps1: $PSI"
+fi
+# la cuarta falta seguida espera un día (un sqlite3 que de verdad no está no relanza cada hora)
+dos_chequeos j '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":1,"causa":"sin-sqlite3","faltas":4,"resumen":"⛔ falta sqlite3: sin él no puedo respaldar la base"}'
+SHJ="$SH"; PSJ="$PS"
+if printf '%s\n' "$SHJ" | grep "Lo vuelve a intentar al cerrarse una sesión desde el 2026-12-08 19:30 (UTC)" >/dev/null \
+   && { [ "$PSJ" = "(sin pwsh)" ] || printf '%s\n' "$PSJ" | grep "Lo vuelve a intentar al cerrarse una sesión desde el 2026-12-08 19:30 (UTC)" >/dev/null; }; then
+  ok "T18c la cuarta falta seguida de sqlite3 se reintenta en un día, y el chequeo lo dice"
+else
+  no "T18c — sh: $SHJ — ps1: $PSJ"
+fi
+if printf '%s\n' "$SHH" | grep "no pudo: ⛔ falta sqlite3" >/dev/null \
+   && printf '%s\n' "$SHH" | grep "Lo vuelve a intentar al cerrarse una sesión desde el 2026-12-07 20:30 (UTC)" >/dev/null \
+   && ! printf '%s\n' "$SHH" | grep "2026-12-09" >/dev/null \
+   && { [ "$PSH" = "(sin pwsh)" ] || { printf '%s\n' "$PSH" | grep "Lo vuelve a intentar al cerrarse una sesión desde el 2026-12-07 20:30 (UTC)" >/dev/null \
+        && ! printf '%s\n' "$PSH" | grep "2026-12-09" >/dev/null; }; }; then
+  ok "T18 sin sqlite3, el reintento es en una hora y el chequeo lo dice (no la espera de días)"
+else
+  no "T18 — sh: $SHH — ps1: $PSH"
+fi
+
 echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"
 [ "$FALLOS" = 0 ]
