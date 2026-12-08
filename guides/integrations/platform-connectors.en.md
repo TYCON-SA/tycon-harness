@@ -292,7 +292,7 @@ deployment: that is what `deployments.read` says.
 
 | Operation | Receives | Returns |
 |---|---|---|
-| `pending.create` | `{ kind, key, title, detail?, story?, place }` | `{ id, created }` (with the same key open: the same one, `created: false`) |
+| `pending.create` | `{ kind, key, title, detail?, story?, place }` | `{ id, created, warnings? }` (with the same key open: the same one, `created: false`; `warnings`: texts a person has to know about the creation, such as the item ending up without its tag: the door adds them to its `aviso`) |
 | `pending.list` | `{ kind?, place }` | `[{ id, kind, key, title, state: 'abierto' }]` (and, when known, `story` and `detail`), only the open ones; a cut list is `no_medido` |
 | `pending.close` | `{ id, outcome: 'hecho' \| 'descartado', reason, place }` | `{ id, outcome }` |
 

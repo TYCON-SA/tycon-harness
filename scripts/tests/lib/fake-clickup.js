@@ -21,7 +21,8 @@
  * al más nuevo: los comentarios con su autor, los de antes y los que se escriben) · borradas (ids de tareas que existieron y se borraron) · cortar ([{ method, ruta }]:
  * esa llamada hace lo suyo y corta la respuesta a la mitad, como una conexión que se cae mientras llega) · colgar
  * ([{ method, ruta }]: esa llamada hace lo suyo y cierra la conexión sin contestar nada) · sinJson ([{ method, ruta }]:
- * esa llamada hace lo suyo y contesta 200 con un cuerpo vacío).
+ * esa llamada hace lo suyo y contesta 200 con un cuerpo vacío) · sinEtiquetas (true: crear una tarea descarta sus etiquetas,
+ * como con una cuenta que no puede ponerlas).
  * Como la API real: una tarea que nunca existió contesta 401 «Team not authorized» (OAUTH_027); una borrada, 404.
  * Una tarea: { id, name, status: { status, type }, list: { id }, tags: [{ name }], assignees: [{ id, username }],
  * parent, url, time_estimate }.
@@ -108,7 +109,8 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
       const id = `86c${String(siguiente++).padStart(5, '0')}`;
       const t = {
         id, name: cuerpo.name, status: { ...(l.statuses[0] || { status: 'to do', type: 'open' }) }, list: { id: m[1] },
-        tags: (cuerpo.tags || []).map((n) => ({ name: String(n).toLowerCase() })), assignees: [], parent: null,
+        // `sinEtiquetas`: la cuenta no puede poner etiquetas, y ClickUp crea la tarea sin ellas, callado
+        tags: st.sinEtiquetas ? [] : (cuerpo.tags || []).map((n) => ({ name: String(n).toLowerCase() })), assignees: [], parent: null,
         url: `https://app.clickup.com/t/${id}`, time_estimate: cuerpo.time_estimate === undefined ? null : cuerpo.time_estimate,
         markdown_description: cuerpo.markdown_description,
       };

@@ -310,7 +310,7 @@ despliegue: eso lo dice `deployments.read`.
 
 | Operación | Recibe | Devuelve |
 |---|---|---|
-| `pending.create` | `{ kind, key, title, detail?, story?, place }` | `{ id, created }` (con la misma clave abierta: la misma, `created: false`) |
+| `pending.create` | `{ kind, key, title, detail?, story?, place }` | `{ id, created, warnings? }` (con la misma clave abierta: la misma, `created: false`; `warnings`: textos de lo que una persona tiene que saber del alta, como que quedó sin su etiqueta: la puerta los suma a su `aviso`) |
 | `pending.list` | `{ kind?, place }` | `[{ id, kind, key, title, state: 'abierto' }]` (y, si los sabe, `story` y `detail`), sólo los abiertos; una lista cortada es `no_medido` |
 | `pending.close` | `{ id, outcome: 'hecho' \| 'descartado', reason, place }` | `{ id, outcome }` |
 

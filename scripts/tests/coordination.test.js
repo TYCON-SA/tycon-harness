@@ -311,17 +311,19 @@ test('T8b Status_AdversarialInFlightAndUnnamed @story-8.122 @ac-4: el pase en vu
   assert.deepStrictEqual(s.cap, { value: 3, origin: 'sin-valor' });
 });
 
-test('T8d Status_SuiteQueue_FromWaitingNotes: la fila de la suite sale de las esperas anotadas de suite, portón o turno, de las vivas, en orden', () => {
-  // 🔴 mutación: leer la espera sin mirar qué espera (entra Otra), o sin mirar si la sesión está viva (entra Cerrada)
+test('T8d Status_SuiteQueue_FromWaitingNotes: la fila de la suite sale de las esperas declaradas de turno (--kind turno), de las vivas, en orden', () => {
+  // 🔴 mutación: leer la espera sin mirar si es de turno (entra Otra), o por sus palabras (entra Empuje), o sin mirar
+  // si la sesión está viva (entra Cerrada)
   const t = toy();
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  const note = (sid, waitingFor, minutesAgo) => fs.writeFileSync(path.join(doing, `${sid}.json`),
-    JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString() }));
-  session(t, 's-1', 'Uno'); note('s-1', 'Turno de la suite completa', 10);
-  session(t, 's-2', 'Dos', { status: 'busy' }); note('s-2', 'que me den el portón', 40);
+  const note = (sid, waitingFor, minutesAgo, waitingKind) => fs.writeFileSync(path.join(doing, `${sid}.json`),
+    JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString(), ...(waitingKind ? { waitingKind } : {}) }));
+  session(t, 's-1', 'Uno'); note('s-1', 'Turno de la suite completa', 10, 'turno');
+  session(t, 's-2', 'Dos', { status: 'busy' }); note('s-2', 'que me den el portón', 40, 'turno');
   session(t, 's-3', 'Otra'); note('s-3', 'que el dueño conteste', 60);
-  session(t, 's-4', 'Cerrada', { pid: 999999 }); note('s-4', 'turno de suite', 90);
+  session(t, 's-4', 'Cerrada', { pid: 999999 }); note('s-4', 'turno de suite', 90, 'turno');
+  session(t, 's-6', 'Empuje'); note('s-6', 'espera turno de empuje de COORD', 120);
   session(t, 's-5', 'SinNota');
   const s = C.status(t.opts);
   assert.deepStrictEqual(s.suiteWaiting.map((w) => [w.session, w.since]).sort((a, b) => a[1] - b[1]), [['Dos', mins(40)], ['Uno', mins(10)]]);
@@ -338,7 +340,7 @@ test('A335 Status_SuiteLivianaCorriendo_NoEsperaTurno: con su suite liviana anot
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
   session(t, 's-1', 'Uno', { status: 'busy' });
-  fs.writeFileSync(path.join(doing, 's-1.json'), JSON.stringify({ text: 'probar lo tocado', at: new Date(mins(3)).toISOString(), waitingFor: 'que termine mi suite', waitingSince: new Date(mins(3)).toISOString() }));
+  fs.writeFileSync(path.join(doing, 's-1.json'), JSON.stringify({ text: 'probar lo tocado', at: new Date(mins(3)).toISOString(), waitingFor: 'que termine mi suite', waitingSince: new Date(mins(3)).toISOString(), waitingKind: 'turno' }));
   assert.deepStrictEqual(C.status(t.opts).suiteWaiting.map((w) => w.session), ['Uno'], 'sin el registro, la nota cuenta');
   const light = path.join(t.state, 'coordination', 'light');
   fs.mkdirSync(light, { recursive: true });
@@ -396,6 +398,28 @@ test('T24 Open_LaunchesRealSession @story-8.122 @ac-24: llama al lanzador con no
   assert.strictEqual(fs.realpathSync(l.cwd), fs.realpathSync(t.root));
   assert.match(r.message, /claude attach n1/);
   assert.strictEqual(C.status(t.opts).working.some((w) => w.session === 'n1'), true, 'la recién abierta cuenta');
+});
+
+test('Open_LauncherSkippedABrokenClaude_SaysWhichAndWhichItUsed @T-628: abre con el que anda y dice cuál salteó', () => {
+  const t = toy();
+  const l = { ...launcher(t), where: 'C:\\Users\\a\\.local\\bin\\claude.exe', skipped: [{ where: 'C:\\Program Files\\ClaudeCode\\claude.exe', why: 'no arranca: no se pudo lanzar (ENOENT)' }] };
+  const r = open(t, { name: 'n1', task: 'algo', launcher: l });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.ok(launched(t), 'la sesión se abrió con el que anda');
+  assert.ok(r.message.includes(' con C:\\Users\\a\\.local\\bin\\claude.exe; salteé C:\\Program Files\\ClaudeCode\\claude.exe (no arranca: no se pudo lanzar (ENOENT)): conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH. Para entrar: claude attach n1'), r.message);
+  // sin nada salteado, el mensaje de siempre
+  const u = toy();
+  assert.doesNotMatch(open(u, { name: 'n1', task: 'algo', launcher: launcher(u) }).message, /salteé|lo usé igual| con [A-Z]:\\/);
+  // sin ningún Claude Code que sirva, el error del lanzador sale tal cual y no se lanza nada
+  const v = toy();
+  const sinClaude = open(v, { name: 'n2', task: 'algo', launcher: { error: 'ninguno de los 2 Claude Code de esta máquina sirve (x): no abrí la sesión. Reinstalá Claude Code.' } });
+  assert.deepStrictEqual([sinClaude.ok, /^ninguno de los 2 Claude Code/.test(sinClaude.message), launched(v)], [false, true, null], sinClaude.message);
+  // si el lanzamiento falla y el lanzador no usó el primero que encontró, el error dice con cuál lanzó
+  const w = toy();
+  const viejo = { ...launcher(w, 'error'), where: 'C:\\x\\claude.exe', skipped: [{ where: 'C:\\viejo\\claude.exe', why: 'es más viejo: 1.0.128 contra 2.1.330' }] };
+  const fallo = open(w, { name: 'n3', task: 'algo', launcher: viejo });
+  assert.strictEqual(fallo.ok, false);
+  assert.ok(fallo.message.endsWith('No reintenté. Lancé con C:\\x\\claude.exe; salteé C:\\viejo\\claude.exe (es más viejo: 1.0.128 contra 2.1.330): conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH.'), fallo.message);
 });
 
 // T24e Open_SinLasMarcasNiLaIdentidadDeLaSesionMadre
@@ -3737,7 +3761,7 @@ test('T46 CapNotice_QueueWithOneRunning @story-8.291 @ac-12: con gente en la fil
   session(t, 's-ana', 'Ana', { status: 'idle', statusUpdatedAt: mins(30) });
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  fs.writeFileSync(path.join(doing, 's-ana.json'), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(10)).toISOString(), waitingFor: 'turno de suite', waitingSince: new Date(mins(10)).toISOString() }));
+  fs.writeFileSync(path.join(doing, 's-ana.json'), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(10)).toISOString(), waitingFor: 'turno de suite', waitingSince: new Date(mins(10)).toISOString(), waitingKind: 'turno' }));
   // (d) ninguna corriendo: el texto de hoy
   assert.match(C.capNotice(opts(62)), /^Coordinación: no corre ninguna suite completa y hay 1 esperando turno: dale el «arrancá» a Ana: heavy-turn\.js grant --to [\w-]+\.$/m);
   slot(t, 0, { sid: 's-uma', session: 'Uma', what: '204 suites de repo' });
@@ -3841,7 +3865,7 @@ test('T49 Status_EsperaVieja_GanaElRegistroDeTurnos: con su portón o su lugar d
   const opts = (pct) => ({ ...t.opts, sessionId: 'coord-1', readMemory: reader(pct) });
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  const waits = (sid, what) => fs.writeFileSync(path.join(doing, `${sid}.json`), JSON.stringify({ at: new Date(mins(2)).toISOString(), waitingFor: what, waitingSince: new Date(mins(2)).toISOString() }));
+  const waits = (sid, what) => fs.writeFileSync(path.join(doing, `${sid}.json`), JSON.stringify({ at: new Date(mins(2)).toISOString(), waitingFor: what, waitingSince: new Date(mins(2)).toISOString(), waitingKind: 'turno' }));
   session(t, 's-ana', 'Ana', { status: 'idle', statusUpdatedAt: mins(3) });
   session(t, 's-bea', 'Bea', { status: 'idle', statusUpdatedAt: mins(3) });
   waits('s-ana', 'portón final de pruebas de la 9.9');
@@ -4392,6 +4416,23 @@ test('T86b Relaunch_LoQueNoRelanza: otra sesión, un id incompleto, una viva, un
   const t3 = closeLab();
   const vencido = C.relaunch({ ...t3.closeOpts, id: ID, timeoutMs: 300, waitMs: 300, launcher: relauncher(t3, { appear: false, slowMs: 3000 }) });
   assert.match(vencido.message, /no sé si la relanzó/);
+  // lo mismo cuando el lanzador no usó el primer Claude Code que encontró (@T-628): la nota de con cuál lanzó va aparte
+  // del motivo, que se sigue leyendo como «no volvió»
+  const SALTEO = { where: 'C:\\x\\claude.exe', skipped: [{ where: 'C:\\viejo\\claude.exe', why: 'es más viejo: 1.0.128 contra 2.1.330' }] };
+  const NOTA = /Lancé con C:\\x\\claude\.exe; salteé C:\\viejo\\claude\.exe \(es más viejo: 1\.0\.128 contra 2\.1\.330\): conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH\.$/;
+  const t5 = closeLab();
+  const vencidoSalteando = C.relaunch({ ...t5.closeOpts, id: ID, timeoutMs: 300, waitMs: 300, launcher: { ...relauncher(t5, { appear: false, slowMs: 3000 }), ...SALTEO } });
+  assert.match(vencidoSalteando.message, /no sé si la relanzó/);
+  // y si el verbo falla, el mensaje dice con cuál se lanzó
+  const t6 = closeLab();
+  const fallaSalteando = C.relaunch({ ...t6.closeOpts, id: ID, launcher: { ...relauncher(t6, { fail: 'no existe ese id' }), ...SALTEO } });
+  assert.match(fallaSalteando.message, /no la pude relanzar \(no existe ese id\), no relancé nada\. Lancé con /);
+  assert.match(fallaSalteando.message, NOTA);
+  const t7 = closeLab();
+  bg(t7, 'trabada', t7.repo);
+  const noPara = closeIt(t7, 'trabada', { launcher: { ...closer(t7, { stop: 'no la encuentro' }), ...SALTEO } });
+  assert.match(noPara.message, /no la pude parar \(no la encuentro\): no la cerré\. Lancé con /);
+  assert.match(noPara.message, NOTA);
   // un archivo de sesión que no se lee: puede ser la viva con ese id, y no se relanza
   const t4 = closeLab();
   fs.writeFileSync(path.join(t4.home, '.claude', 'sessions', 'sid-rota.json'), '{ roto');
