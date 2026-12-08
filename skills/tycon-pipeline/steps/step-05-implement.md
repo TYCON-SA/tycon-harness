@@ -222,7 +222,8 @@ y `Change Log`.
 No agrega nada que no esté en una tarea.
 
 **El alcance.** Hace el cambio más chico que cumple la historia, sin fusionar bloques parecidos que cambian por razones
-distintas. Ningún refactor más allá del que el cambio necesita: lo demás va a `tasks/todo.md` con formato DEF. Nada que la
+distintas. Ningún refactor más allá del que el cambio necesita: lo demás va a los pendientes del equipo, como
+deuda `DEF-…` (`scripts/tools/pending.js create --kind deuda`; `tasks/todo.md` quedó congelado). Nada que la
 historia no declare: ni excepciones, campos de respuesta, filtros ni servicios nuevos. Si hace falta uno, frena y lo
 propone para sumarlo a la historia (el portón de arriba). Un filtro de seguridad que falte entra igual, con su línea en
 `Change Log`.
@@ -260,8 +261,8 @@ Algunas historias traen una salida escrita («si no se puede, queda como deuda»
 compatible, un servicio externo que no está. Cuando se activa, la ejecución no se apaga ni se cierra a medias: se
 cierra como deuda y **sigue hasta el commit**.
 
-1. Anotar la deuda en el Dev Agent Record de la historia, con un id `DEF-…` y lo que quedó pendiente (o en
-   `tasks/todo.md` del repo de la historia, si lo tiene).
+1. Anotar la deuda en el Dev Agent Record de la historia, con un id `DEF-…` y lo que quedó pendiente, o en los
+   pendientes del equipo (`node <arnés>/scripts/tools/pending.js create --kind deuda --key DEF-<N.M>-<nombre> --title "…" --story <N.M>`).
 2. Explicarle a la persona qué no se pudo hacer y por qué: el freno de seguridad le pide el permiso en la ventana de
    permiso al correr el paso siguiente (regla ESC-C4).
 3. `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js close-as-debt --reason "<qué quedó pendiente>" --debt <DEF-id>`.

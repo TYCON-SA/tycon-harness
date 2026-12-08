@@ -23,6 +23,12 @@
       ]
     },
     {
+      "why": "el registro del modo de trabajo: escribe la elección del dev con el click que la eligió, y lo cargan el marcador y el pipeline al encargar; editarlo dejaría al agente elegir el modo por la persona",
+      "paths": [
+        "scripts/lib/work-mode-choice.js"
+      ]
+    },
+    {
       "why": "los que deciden qué cambiado después de la última vuelta de revisores no pide otra (el portón de «Preparar» y la vuelta sin código que pasa el tope sola)",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/reviewed-diff.js",
@@ -84,7 +90,8 @@
       "paths": [
         "skills/tycon-pipeline/scripts/lib/marker-*.js",
         "skills/tycon-pipeline/scripts/lib/pipeline-*.js",
-        "skills/tycon-pipeline/scripts/lib/bash-gate-*.js"
+        "skills/tycon-pipeline/scripts/lib/bash-gate-*.js",
+        "skills/tycon-pipeline/scripts/lib/shared-clone-rule.js"
       ]
     },
     {
@@ -127,6 +134,12 @@
       "why": "«Corrió con» (T-565): el marcador la carga al nacer cada ejecución y anota lo que devuelve",
       "paths": [
         "scripts/lib/ran-with.js"
+      ]
+    },
+    {
+      "why": "la puerta de los pendientes (T-596): el pipeline la carga para decidir si una deuda está anotada (DEFTR-C1, el cierre de la historia, el cierre como deuda y lo que reciben los revisores)",
+      "paths": [
+        "scripts/lib/pending/*.js"
       ]
     },
     {

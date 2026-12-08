@@ -25,14 +25,23 @@ El comando frena en código lo siguiente (no hace falta repetir la verificación
   «y N más»>. Corré los revisores sobre lo cambiado (`pipeline.js next` dice cómo) y volvé a cerrar». Si los revisores
   vuelven a cerrar después de este paso, `next` lo pide otra vez («lo preparado ya no es lo revisado»), y cerrarlo de
   nuevo retoma la foto del código. Recién entonces `next` dice que se cierre la ejecución.
+- **Archivos sin seguir de antes de arrancar** (T-605): un archivo sin seguir y no ignorado que ya estaba antes de
+  arrancar la ejecución (un tablero de otra herramienta, una nota suelta) entraría en la foto, y el remoto no lo tendría
+  nunca: el pedido se trabaría al final. Sale 2 y los nombra. Decidí cada uno: si va en el pedido, `git add <archivo>`;
+  si no va, el exclude de la copia (el mensaje da su ruta: en un worktree no es `.git/info/exclude`) o el
+  `.gitignore`, o sacarlo de la copia. Un repo sin commits no se mira. Lo sin seguir que escribió la ejecución lo
+  mira el control de lo no declarado, y el `.gitignore` del propio arranque no cuenta.
 - **Lo que se guarda no es lo revisado** (`reviewed-tree-mismatch`, después del anterior; no se abre con
   `--out-of-order`): sella cada repo de la última vuelta de revisores (nunca el del pase) y lo compara con el sello de
   esa vuelta. Cualquier archivo distinto frena, también una prueba o un texto, salvo el papeleo: el que no cuenta para
   el ok de guardar, `tasks/todo.md`, y de la historia de la corrida su estado, sus tildes, su Change Log, su Dev Agent
   Record y sus «Cambios de comportamiento». Tampoco frena lo que trajo `main`: con la rama al día (también con la mezcla
   sin cerrar, antes de su commit), un archivo que quedó igual al de `main` no lo cambia el pedido, aunque la foto
-  revisada trajera otra versión (una rama apilada sobre otra historia que ya entró). Lo escrito a mano al resolver un
-  choque sí frena. Sale 2, nombra cada archivo y el `smart-reloop` de la vuelta siguiente (con `--files` del diff completo, como
+  revisada trajera otra versión (una rama apilada sobre otra historia que ya entró). Si todo lo distinto es lo revisado
+  más una mezcla limpia de `main` en archivos que la rama también cambia (la misma regla que la constancia de
+  controles: `git merge-file` sin choques da lo de ahora), frena pidiendo la **vuelta de main**: un `smart-reloop` sólo
+  sobre esos archivos, que no cuenta para el tope de vueltas ni pide firma aunque el tope ya se haya pasado. Lo escrito
+  a mano al resolver un choque, o un cambio propio, frena como siempre. Sale 2, nombra cada archivo y el `smart-reloop` de la vuelta siguiente (con `--files` del diff completo, como
   siempre). Lo sin commitear adentro de un submódulo o de un repo anidado, que el sello no ve (anota de cada uno sólo su
   commit), también frena, con su carpeta adelante: otra vuelta no lo arregla, se commitea en su repo o se descarta. Uno
   que no se puede mirar frena igual. Igual sin cambios: «lo que se guarda es lo revisado (<sellos>)». Antes comprueba que la copia de la vuelta

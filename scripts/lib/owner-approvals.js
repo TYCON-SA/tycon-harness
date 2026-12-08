@@ -140,7 +140,28 @@ function respuestaDelCuadro(salida, { pregunta } = {}) {
 /** Las preguntas del cuadro cuya respuesta aprueba, cada una como `{ pregunta, respuesta }`; ninguna si el cuadro no vale entero. */
 function aprobadasDelCuadro(salida) {
   const todas = respuestasDelCuadro(salida);
-  return todas.ok ? todas.respuestas.map(unaRespuesta).filter((r) => r.ok).map(({ pregunta, respuesta }) => ({ pregunta, respuesta })) : [];
+  return todas.ok ? todas.respuestas.map(unaRespuesta).filter((r) => r.ok && !selloDeModo(r.pregunta)).map(({ pregunta, respuesta }) => ({ pregunta, respuesta })) : [];
+}
+
+// El sello con que termina la pregunta de un cuadro de modo de trabajo (scripts/lib/work-mode-choice.js): «(modo de trabajo
+// · sesión <id> · código <huella>)», o con la tarea de la coordinadora adelante de la sesión
+const SELLO_MODO = /\((modo de trabajo · (?:tarea ([0-9a-f]{12}) · )?sesión ([\w-]+) · código ([0-9a-f]{12}))\)\s*$/;
+/** `{ sello, tarea, sesion, codigo }` si la pregunta termina en el sello de un cuadro de modo, o null. */
+function selloDeModo(pregunta) {
+  const m = SELLO_MODO.exec(String(pregunta || ''));
+  return m ? { sello: m[1], tarea: m[2] || null, sesion: m[3], codigo: m[4] } : null;
+}
+
+/**
+ * Las respuestas a las preguntas de un cuadro de modo de trabajo de `sesion` (su sello nombra esa sesión), cada una como
+ * `{ pregunta, respuesta }`, con la opción que sea: elegir el modo no aprueba ninguna firma. Ninguna si el cuadro no vale
+ * entero (por ausencia, sin contestar).
+ */
+function modosDelCuadro(salida, { sesion } = {}) {
+  const todas = respuestasDelCuadro(salida);
+  if (!todas.ok) return [];
+  return todas.respuestas.filter(([p, r]) => typeof r === 'string' && r.trim() && (selloDeModo(p) || {}).sesion === String(sesion))
+    .map(([pregunta, respuesta]) => ({ pregunta: String(pregunta), respuesta }));
 }
 
 // lo que puede seguir a «sesión» en una frase sin nombrar ninguna; cualquier otra palabra cuenta como un id, y ante la duda
@@ -159,6 +180,8 @@ const LINEAS_QUE_HACE = 2;
 const LARGO_DE_LINEA = 140;
 const LARGO_DE_FRASE = 200;
 const LARGO_DEL_TITULO = 80;
+// el riesgo de una vuelta anterior que el renglón de «Riesgo» dice al lado del final: corto, y entero en el detalle
+const LARGO_DE_RIESGO_ANTES = 90;
 const MINIMO_QUE_HACE = 60;
 // La pregunta entera, con su sello, que se ve sin desplazar en un teléfono encima de las dos opciones. Provisorio: la
 // historia 8.275 lo fija en 600 hasta medirlo en la captura del teléfono del dueño (letras por renglón × renglones)
@@ -179,6 +202,18 @@ function recortar(texto, n) {
   const enPalabra = cabeza.lastIndexOf(' ');
   const corte = enOracion >= 20 ? enOracion : enPalabra > 0 ? enPalabra : cabeza.length;
   return `${sinPunto(cabeza.slice(0, corte)).replace(/[,;:]$/, '')} ${SIGUE}`;
+}
+
+/**
+ * `texto` en un renglón de hasta `n` letras, cortado en la última palabra entera que entra, con «…». No corta en la
+ * oración como `recortar`: de un riesgo, la primera oración puede ser la suave y la que sigue, la grave.
+ */
+function hastaLaPalabra(texto, n) {
+  const t = enUnRenglon(texto);
+  if (t.length <= n) return t;
+  const cabeza = t.slice(0, Math.max(1, n - 1));
+  const enPalabra = cabeza.lastIndexOf(' ');
+  return `${sinPunto(cabeza.slice(0, enPalabra >= 20 ? enPalabra : cabeza.length)).replace(/[,;:]$/, '')}…`;
 }
 
 // una ruta absoluta (`/…`, `~/…`, `C:\…`, `\\red\…`) donde no la precede una letra, un número, un punto, un guion ni «:»
@@ -288,36 +323,66 @@ function cuadroDe(datos) {
  */
 function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos = [], completo = null, siSaleMal, cita = null, huella, soloClick = false, clickDelDueno = false, descripciones = null, comando = null }) {
   const sello = `firma ${firma} · sesión ${destino} · código ${huella}`;
+  // lo que se ve, en castellano llano: sin rutas, nombres de archivo ni códigos de regla (también lo que se aprueba y lo
+  // que hace cada opción)
   const vista = (s) => sinNombresTecnicos(sinRutas(enUnRenglon(s)));
-  // cada renglón, cada vez más corto hasta que la pregunta entra en el tope del teléfono
-  const armar = (largo) => {
-    const partes = [`¿${recortar(vista(que), LARGO_DE_FRASE).replace(/^./, (c) => c.toUpperCase())}?`];
-    const dichos = [];
+  const dichos = explica ? [['Qué cambia', explica.cambia], ['Por qué', explica.porque], ['Riesgo', explica.riesgo]] : [];
+  // un renglón de la explicación en `n` letras
+  const corto = (valor, n) => (valor ? sinPunto(recortar(vista(valor), n)) : 'el cambio no lo dice');
+  // la pregunta con lo que se aprueba en `q` letras y cada renglón en `n`; con `n` en 0, los tres van al detalle
+  const armar = (q, n) => {
+    const partes = [`¿${recortar(vista(que), q).replace(/^./, (c) => c.toUpperCase())}?`];
     if (explica) {
-      // el estado final, en tres renglones cortos de castellano llano: sin nombres de archivo ni códigos de regla. Lo entero
-      // va al detalle, y las vueltas de antes, a su archivo (el historial)
-      for (const [rotulo, valor] of [['Qué cambia', explica.cambia], ['Por qué', explica.porque], ['Riesgo', explica.riesgo]]) {
-        dichos.push([rotulo, valor]);
-        const corto = valor ? sinPunto(recortar(vista(valor), largo)) : 'el cambio no lo dice';
-        // un riesgo ALTO no se esconde: el de una vuelta anterior, ni el de la última que el corte deja afuera
-        const alto = rotulo !== 'Riesgo' ? '' : explica.altoAntes ? '; una vuelta anterior lo declaró ALTO'
-          : explica.alto && !esAlto(corto) ? '; lo declara ALTO' : '';
-        partes.push(`${rotulo}: ${corto}${alto}.`);
+      // el estado final, en tres renglones cortos. Lo entero va al detalle, y las vueltas de antes, a su archivo (el
+      // historial). Un riesgo ALTO no se esconde nunca, tampoco el de una vuelta de antes
+      const alto = explica.altoAntes ? '; una vuelta anterior lo declaró ALTO' : '';
+      // un riesgo de antes que no es bajo tampoco se esconde, aunque no diga «ALTO»: se dice cuál, corto (entero, en el
+      // detalle) y cuántos más hay (ésos, en el historial). Va después del ALTO del riesgo final que el corte dejó afuera: uno no tapa al otro. Con
+      // los tres renglones en el detalle queda el aviso, sin la cita
+      const otros = explica.otrosRiesgosAntes > 1 ? explica.otrosRiesgosAntes : 1;
+      const otro = (largo) => (!explica.otroRiesgoAntes ? '' : largo > 0
+        ? `; una vuelta anterior declaró otro riesgo: «${sinPunto(hastaLaPalabra(vista(explica.otroRiesgoAntes), Math.min(LARGO_DE_RIESGO_ANTES, largo)))}»${otros > 1 ? `, y ${otros - 1} más en el historial` : ''}`
+        : (otros > 1 ? `; ${otros} riesgos de vueltas anteriores, en el historial` : '; una vuelta anterior declaró otro riesgo, en el detalle'));
+      if (n > 0) {
+        for (const [rotulo, valor] of dichos) {
+          const c = corto(valor, n);
+          const altoAca = rotulo !== 'Riesgo' ? '' : alto || `${explica.alto && !esAlto(c) ? '; lo declara ALTO' : ''}${otro(n)}`;
+          partes.push(`${rotulo}: ${c}${altoAca}.`);
+        }
+      } else partes.push(`Qué cambia, por qué y su riesgo: en el detalle${alto || `${explica.alto ? '; el riesgo es ALTO' : ''}${otro(0)}`}.`);
+      // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle), y
+      // cuántas son de commits con cambios, que explican otro cambio y no una redacción vieja
+      if (explica.reemplazadas > 0) {
+        partes.push(explica.conCambios > 0
+          ? `Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle (${explica.conCambios} de commits con cambios).`
+          : `Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle.`);
       }
-      // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle)
-      if (explica.reemplazadas > 0) partes.push(`Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle.`);
     } else partes.push('El cambio no explica qué hace, por qué ni su riesgo: pedile a la sesión que lo escriba en sus commits (Cambia-control:, Por-que:, Riesgo:) antes de firmar.');
-    if (clickDelDueno && !soloClick && Array.isArray(descripciones)) partes.push(`«${APRUEBA}»: ${sinPunto(recortar(vista(descripciones[0]), largo))}. «${NIEGA}»: ${sinPunto(recortar(vista(descripciones[1]), largo))}. Sólo vale tu click.`);
-    return { pregunta: `${partes.join(' ')} (${sello})`, dichos };
+    if (clickDelDueno && !soloClick && Array.isArray(descripciones)) partes.push(`«${APRUEBA}»: ${sinPunto(vista(descripciones[0]))}. «${NIEGA}»: ${sinPunto(vista(descripciones[1]))}. Sólo vale tu click.`);
+    return `${partes.join(' ')} (${sello})`;
   };
-  let largo = LARGO_DE_LINEA;
-  let armado = armar(largo);
-  while (armado.pregunta.length > LARGO_EN_TELEFONO && largo > MINIMO_QUE_HACE) { largo -= 20; armado = armar(largo); }
-  const { pregunta, dichos } = armado;
+  // El tope es duro: una pregunta más larga puede cortarse antes de llegar a quien firma, y el click tiene que contestarla
+  // letra por letra. Se achica en orden: cada renglón, de a 10 letras, hasta 60 (con menos no dice nada); lo que se
+  // aprueba, hasta 80; y, si igual no entra, los tres renglones van al detalle y lo que se aprueba recupera el lugar que
+  // queda. Lo que no se saca nunca: lo que se aprueba, un riesgo ALTO, que una vuelta anterior declaró otro riesgo,
+  // cuántas vueltas anteriores hay, lo que hace cada
+  // opción y el sello. Cada renglón acortado dice «(sigue en el detalle)», y el detalle lo trae entero. Sólo una firma
+  // con el click del dueño cuyas opciones, solas, no entren podría pasar el tope (`pasaElTope`); hoy ninguna lo lleva
+  let n = LARGO_DE_LINEA;
+  let q = LARGO_DE_FRASE;
+  while (explica && n > 60 && armar(q, n).length > LARGO_EN_TELEFONO) n -= 10;
+  while (q > 80 && armar(q, n).length > LARGO_EN_TELEFONO) q -= 10;
+  if (explica && armar(q, n).length > LARGO_EN_TELEFONO) {
+    n = 0;
+    while (q < LARGO_DE_FRASE && armar(q + 10, n).length <= LARGO_EN_TELEFONO) q += 10;
+  }
+  const pregunta = armar(q, n);
   const texto = pregunta.slice(0, pregunta.length - sello.length - 3);
   const detalle = [];
-  // lo declarado se ve entero: si el cuadro lo acortó o le sacó un nombre, va también tal cual
-  for (const [rotulo, valor] of dichos) if (valor && sinPunto(recortar(vista(valor), largo)) !== sinPunto(enUnRenglon(valor))) detalle.push(`${rotulo}: ${enUnRenglon(valor)}`);
+  // lo declarado se ve entero: si el cuadro lo acortó, le sacó un nombre o lo mandó al detalle, va también tal cual
+  for (const [rotulo, valor] of dichos) if (valor && (n === 0 || corto(valor, n) !== sinPunto(enUnRenglon(valor)))) detalle.push(`${rotulo}: ${enUnRenglon(valor)}`);
+  if (explica && explica.otroRiesgoAntes) detalle.push(`Riesgo de una vuelta anterior: ${enUnRenglon(explica.otroRiesgoAntes)}`);
+  if (vista(que).length > q || vista(que) !== enUnRenglon(que)) detalle.push(`Lo que se aprueba: ${enUnRenglon(que)}`);
   // las explicaciones de las vueltas de antes: su archivo, o cuántas son si no se pudo escribir
   if (explica && explica.reemplazadas > 0) {
     detalle.push(explica.historial
@@ -483,11 +548,13 @@ function traeElSello(texto, { sello, destino, pregunta }) {
  * una pseudo-terminal tiene esa consola arriba de la herramienta nueva. Sin árbol, no anota. En Windows, entre el gancho
  * y la herramienta sólo puede haber Git Bash o el mismo Node (medido): lo demás podría ser una consola que no se lee.
  */
-function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = process.platform } = {}) {
+function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = process.platform, leerAncestros } = {}) {
   const w = ow();
   const enWindows = plataforma === 'win32';
-  const a = w.arbolDeLaPlataforma(arbol, plataforma);
-  if (!a) return { ok: false, motivo: 'no pude leer los procesos de la máquina' };
+  // en Windows alcanza con los padres del gancho: la lista entera tarda segundos, y varias a la vez vencían su plazo
+  const a = arbol !== undefined || !enWindows ? w.arbolDeLaPlataforma(arbol, plataforma)
+    : w.ancestrosDeLaPlataforma(pid, plataforma, leerAncestros ? { leer: leerAncestros } : {});
+  if (!a) return { ok: false, motivo: 'no pude leer los procesos de la máquina', noLeida: true };
   const m = new Map(a.map((p) => [p.pid, p]));
   const consola = (p) => (enWindows ? w.esConsolaDeWindows(p) : w.desenvolver(p.comando, casa) !== null);
   const permitidoEnWindows = (p) => !!w.gitBashDe(p.ejecutable) || /^node\.exe$/i.test(String(p.ejecutable || '').split(/[\\/]/).pop());
@@ -566,6 +633,43 @@ function transcripcionDe(casa, sesion) {
     if (fs.existsSync(r)) return r;
   }
   return null;
+}
+
+/**
+ * Por qué no está la transcripción de `sesion` en la casa de la cuenta, cuando está en otra: la casa que ve este proceso
+ * (HOME, o USERPROFILE en Windows; una casa de prueba) o la carpeta de `CLAUDE_CONFIG_DIR`. El click se comprueba sólo
+ * en la casa de la cuenta, a propósito: una carpeta que pone el ambiente no confirma nada. Sólo explica la negativa: mira
+ * si el archivo existe y nunca lo lee. La causa va primero, porque la nota que llega al sitio se corta a 200 caracteres.
+ * null si no está en ninguna de las otras.
+ */
+function transcripcionEnOtraCasa(casa, sesion, { env = process.env, casaDelAmbiente = os.homedir() } = {}) {
+  // la misma carpeta que lee `transcripcionDe`
+  const propias = path.resolve(path.join(casa, '.claude', 'projects'));
+  const donde = (dir) => `La conversación de la sesión ${sesion} está en ${dir}, no en ${casa}`;
+  const otras = [];
+  if (casaDelAmbiente) {
+    otras.push({ raiz: path.join(carpetaClaude(casaDelAmbiente), 'projects'),
+      motivo: `la sesión corre con otra casa (HOME o USERPROFILE cambiados) y el click sólo se comprueba en la de la cuenta: abrí la sesión con la casa de la cuenta. ${donde(casaDelAmbiente)}` });
+  }
+  const config = env.CLAUDE_CONFIG_DIR === undefined ? '' : String(env.CLAUDE_CONFIG_DIR);
+  // una relativa no se resuelve contra ninguna carpeta: no se adivina
+  if (config && path.isAbsolute(config)) {
+    otras.push({ raiz: path.join(config, 'projects'),
+      motivo: `la sesión guarda su conversación en CLAUDE_CONFIG_DIR y el click sólo se comprueba en la casa de la cuenta: para firmar con un click, abrí la sesión sin esa variable. ${donde(config)}` });
+  }
+  for (const o of otras) {
+    if (path.resolve(o.raiz) === propias) continue;
+    if (enRaiz(o.raiz, sesion)) return o.motivo;
+  }
+  return null;
+}
+
+/** ¿Está `<raiz>/<carpeta>/<sesión>.jsonl`? */
+function enRaiz(raiz, sesion) {
+  if (!SESION.test(String(sesion || ''))) return false;
+  let dirs;
+  try { dirs = fs.readdirSync(raiz, { withFileTypes: true }); } catch (_) { return false; }
+  return dirs.some((d) => d.isDirectory() && fs.existsSync(path.join(raiz, d.name, `${sesion}.jsonl`)));
 }
 
 /**
@@ -1203,11 +1307,11 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
     }
     let proceso = null;
     if (a.sesion !== sesion) {
-      if (leido === undefined) leido = ow().arbolDeLaPlataforma();
+      if (leido === undefined) leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
       proceso = procesoQueLaAnoto({ a, arbol: leido, casa });
       if (!proceso.ok) { falla(a, proceso.motivo, proceso.noLeida); continue; }
     } else if (herramienta) {
-      if (leido === undefined) leido = ow().arbolDeLaPlataforma();
+      if (leido === undefined) leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
       const p = (leido || []).find((x) => x.pid === herramienta.pid);
       // sin la línea del proceso no se miran los ganchos que suman sus banderas: la aprobación no se puede confirmar
       if (!p) { falla(a, leido ? 'no encontré el proceso de la herramienta entre los procesos de la máquina' : 'no pude leer los procesos de la máquina', !leido); continue; }
@@ -1249,7 +1353,7 @@ function buscarPermiso({ casa, cuadro, coordinadora, carpeta = null, desde = 0, 
   }).sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
   if (!candidatas.length) return { ok: false, motivo: 'no hay un click de la persona en el cuadro de este permiso' };
   const check = validar || ((a, ctx) => validarEnClaude(a, ctx));
-  const leido = arbol === undefined ? ow().arbolDeLaPlataforma() : arbol;
+  const leido = arbol === undefined ? ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true }) : arbol;
   let motivo = null;
   let noLeida = false;
   for (const a of candidatas) {
@@ -1291,9 +1395,12 @@ function anotarEtapa(texto, env = process.env) {
  * `linea`: la del proceso de la herramienta que lo mostró. El «aprobado» sólo tiene que traer el sello: el texto lo
  * escribió el agente, y lo que lo ata a esta firma es el sello.
  */
-function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, cwdAprobacion } = {}) {
+function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, cwdAprobacion, env, casaDelAmbiente } = {}) {
   const ruta = transcripcionDe(casa, a.sesion);
-  if (!ruta) return { ok: false, motivo: `no encontré la transcripción de la sesión ${a.sesion}`, noLeida: true };
+  if (!ruta) {
+    const otra = transcripcionEnOtraCasa(casa, a.sesion, { ...(env ? { env } : {}), ...(casaDelAmbiente !== undefined ? { casaDelAmbiente } : {}) });
+    return { ok: false, motivo: otra || `no encontré la transcripción de la sesión ${a.sesion}`, noLeida: true };
+  }
   let mb = null;
   try { mb = fs.statSync(ruta).size / (1024 * 1024); } catch (_) { mb = null; }
   const tamano = mb === null ? '' : mb < 1 ? ', de menos de 1 MB' : `, de ${Math.round(mb)} MB`;
@@ -1307,6 +1414,6 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   return clickEnLaTranscripcion(ruta, a, { pregunta: cuadro.pregunta, opciones: cuadro.opciones, descripciones: cuadro.descripciones, sello: cuadro.sello, casa });
 }
 
-module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, cuadroDe, recortar, sinRutas, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
-  anotar, leerSesion, consumir, devolver, transcripcionDe, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
+module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
+  anotar, leerSesion, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

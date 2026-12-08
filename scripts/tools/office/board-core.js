@@ -399,13 +399,29 @@ function numberRows(rows, numbers, { recuperar = true } = {}) {
 let liveSessions = () => [];
 function useLiveSessions(fn) { liveSessions = typeof fn === 'function' ? fn : () => []; }
 
+/**
+ * ¿`texto` dice el número `id` como palabra entera, sin mayúsculas? Antes no va una letra, un número, `_` ni `-`; después,
+ * ni letra, ni número ni `_` («T-5-bis» lo dice). Se busca tal cual: el número nunca arma una expresión regular.
+ */
+function diceElNumero(texto, id) {
+  const t = String(texto || '').toLowerCase();
+  const n = String(id || '').toLowerCase();
+  if (!n) return false;
+  for (let i = t.indexOf(n); i >= 0; i = t.indexOf(n, i + 1)) {
+    const antes = i > 0 ? t[i - 1] : '';
+    const despues = t[i + n.length] || '';
+    if (!/[\w-]/.test(antes) && !/\w/.test(despues)) return true;
+  }
+  return false;
+}
+
 // Una fila en curso, firma o entrando cuyo `quien` es una sesión viva que no dice su número en lo que hace.
 function quienWarnings(rows, live) {
   const out = [];
   for (const r of rows) {
     if (!['curso', 'firma', 'entrando'].includes(r.estado) || !str(r.quien) || !r.id) continue;
     const s = live.find((x) => x.nombre.toLowerCase() === str(r.quien).toLowerCase());
-    if (s && !new RegExp(`(^|[^\\w-])${r.id}(?![\\w])`, 'i').test(s.texto)) out.push(`⚠️  ${s.nombre} no dice ${r.id} en lo que hace: encargáselo con el número, o la fila se ve en Sin sesión`);
+    if (s && !diceElNumero(s.texto, r.id)) out.push(`⚠️  ${s.nombre} no dice ${r.id} en lo que hace: encargáselo con el número, o la fila se ve en Sin sesión`);
   }
   return out;
 }
@@ -687,6 +703,29 @@ function findRow(raw, id) {
 const noRow = (id) => ({ code: 2, lines: [`⛔ no hay una fila ${taskId(id) || id} en el tablero`] });
 
 /**
+ * Las deudas que acompañan a una fila de trabajo (las filas `pendiente/deuda` cuya nota empieza por «enlazada a <id>»,
+ * como las deja la puerta de los pendientes) se cierran con ella, en el mismo cambio. Devuelve cuántas cerró.
+ */
+/** ¿La fila `d` es una deuda que nace enlazada a una fila de trabajo que ya está hecha? */
+function enlazadaAHecha(rows, d) {
+  const e = d && d.tema === 'pendiente/deuda' && typeof d.nota === 'string' ? d.nota.match(/^enlazada a (T-\d+)(?![\w-])/) : null;
+  return !!(e && rows.some((x) => x && x.id === e[1] && x.estado === 'hecho'));
+}
+
+function cerrarEnlazadas(rows, id, realIso) {
+  if (!id) return 0;
+  const marca = new RegExp(`^enlazada a ${String(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+  let n = 0;
+  for (const d of rows) {
+    if (!d || d.estado === 'hecho' || d.tema !== 'pendiente/deuda' || typeof d.nota !== 'string' || !marca.test(d.nota)) continue;
+    d.estado = 'hecho';
+    d.realIso = realIso;
+    n++;
+  }
+  return n;
+}
+
+/**
  * Los cambios del tablero sin disco: reciben el tablero crudo y devuelven `{ raw, … }` o `{ code, lines }` para no
  * escribir. Los usan los comandos de la máquina (dentro de `write`) y el tablero del sitio. `campos`: `campo=valor` o un
  * objeto. `tz`: la zona de las horas.
@@ -701,20 +740,27 @@ const changes = {
     // una sola fila abierta por historia: si ya hay, se cambia esa
     const same = r.historia ? raw.pendientes.find((x) => x && x.historia === r.historia && x.estado !== 'hecho') : null;
     if (same) return { code: 2, lines: [`⛔ ya hay una fila abierta de la historia ${r.historia}: ${nameOf(same)}. Cambiala con set ${same.id || ''}`.trim()] };
+    // una deuda enlazada a una fila de trabajo que ya terminó nace cerrada, como si se hubiera cerrado con ella
+    if (r.estado !== 'hecho' && enlazadaAHecha(raw.pendientes, r)) { r.estado = 'hecho'; r.realIso = localIso(now, tz); }
     return { raw: { ...raw, pendientes: [...raw.pendientes, r] }, row: r };
   },
   set(raw, id, campos) {
     const r = findRow(raw, id);
     if (!r) return noRow(id);
+    const antes = r.estado;
     const bad = applyCampos(r, campos);
-    return bad ? { code: 2, lines: [`⛔ ${bad}`] } : { raw, row: r };
+    if (bad) return { code: 2, lines: [`⛔ ${bad}`] };
+    // pasar una fila de trabajo a hecho a mano cierra sus deudas enlazadas, igual que close
+    const n = antes !== 'hecho' && r.estado === 'hecho' ? cerrarEnlazadas(raw.pendientes, r.id, r.realIso || localIso(Date.now())) : 0;
+    return { raw, row: r, ...(n ? { lines: [`cerré también ${n} deuda(s) enlazada(s) a ${r.id}`] } : {}) };
   },
   close(raw, id, { real = null, now = Date.now(), tz = null } = {}) {
     const r = findRow(raw, id);
     if (!r) return noRow(id);
     r.estado = 'hecho';
     r.realIso = real || localIso(now, tz);
-    return { raw, row: r };
+    const n = cerrarEnlazadas(raw.pendientes, r.id, r.realIso);
+    return { raw, row: r, ...(n ? { lines: [`cerré también ${n} deuda(s) enlazada(s) a ${r.id}`] } : {}) };
   },
   drop(raw, id) {
     const r = findRow(raw, id);
@@ -921,7 +967,10 @@ function factsChange(raw, usable, { complete = false, maquina = null, now = Date
     // ya está como ese hecho la deja: no se reescribe
     if ((f.tipo === 'curso' || f.tipo === 'firma') && row.estado === f.tipo && (!f.quien || row.quien === f.quien)) continue;
     if (fromAbsence(f, row) && (maquina ? !(row.ultimoHecho && row.ultimoHecho.maquina === maquina) : !complete)) continue;
-    if (applyFact(row, f, { tz, maquina })) applied.push({ r: row, f });
+    if (applyFact(row, f, { tz, maquina })) {
+      applied.push({ r: row, f });
+      if (row.estado === 'hecho') cerrarEnlazadas(rows, row.id, row.realIso);
+    }
   }
   if (!applied.length) return { code: 0, lines: ['sin hechos nuevos'] };
   return { raw, applied, lines: [`moví ${applied.length} fila(s) con los hechos`] };

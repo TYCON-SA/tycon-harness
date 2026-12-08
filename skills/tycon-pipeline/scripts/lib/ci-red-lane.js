@@ -7,7 +7,7 @@
  * incluidas. Lo que lo protege es su alcance y los controles de CI corridos otra vez en local antes de guardar.
  *
  *   · `validarApertura(...)`  `{ ciRojo }` o `{ problema }`. Abre sólo sobre un pedido que la espera de la compilación
- *                             de ESTA sesión vio en rojo (`pr-build-wait/<sesión>-resultado.json`), con la lista dentro del
+ *                             de ESTA sesión vio en rojo (la de la corrida o la del camino corto común), con la lista dentro del
  *                             repo de ese pedido, sin archivos sensibles (van con su firma de control), sin la compilación
  *                             ni la configuración del arnés del repo, sin ninguna ruta de la lista de riesgo alto
  *                             (risk-paths.js, la misma que frena la delegación: ni con el click de una persona), con el
@@ -37,7 +37,13 @@ const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path
 
 // la compilación del repo y la configuración del arnés (donde se declaran los controles locales y sus paquetes): tocarlas
 // apagaría el control en rojo en vez de arreglarlo
-const DE_LA_COMPILACION = [/^\.tycon\//i, /^\.github\/(?:workflows|actions)\//i, /(?:^|\/)azure-pipelines[^/]*\.ya?ml$/i, /^pipelines\/.*\.ya?ml$/i, /(?:^|\/)\.gitlab-ci\.ya?ml$/i];
+// de cada plataforma del arnés, con sus plantillas y las carpetas que sus pipelines incluyen (`azure-pipelines/` en cualquier
+// nivel; las demás, en la raíz): los `.yml` de `templates/` (y sus subcarpetas) en la raíz o en `ci/` o `build/`. Un
+// `templates/` más adentro (los de un chart de Helm) no es de la compilación. Los nombres de las plataformas van en un
+// solo renglón: el núcleo no los suma
+const DE_LA_COMPILACION = [/^\.tycon\//i, /^\.github\/(?:workflows|actions)\//i, /(?:^|\/)\.gitlab-ci\.ya?ml$/i, /^\.gitlab\//i,
+  /(?:^|\/)azure-pipelines[^/]*\.ya?ml$/i, /^pipelines\/.*\.ya?ml$/i, /(?:^|\/)\.?azure-pipelines\//i, /^\.pipelines\//i,
+  /^(?:(?:ci|build)\/)?templates\/(?:.*\/)?[^/]*\.ya?ml$/i];
 
 // los arreglos por este carril que admite un pedido (D19: fijo, no se configura)
 const TOPE_ARREGLOS = 2;
@@ -95,12 +101,46 @@ function topesDelPedido(stateDir, repo, pedido, rels, tope) {
   return null;
 }
 
-/** El resultado de la espera de la compilación de la sesión, o `{ problema }`. */
-function resultadoDeLaSesion(stateDir, sesion) {
-  const archivo = path.join(stateDir, 'pr-build-wait', `${sesion}-resultado.json`);
-  try { return JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch (e) {
-    return { problema: e.code === 'ENOENT' ? 'esta sesión no tiene una espera de compilación terminada: el arreglo de un rojo de CI se abre sobre un pedido que la espera vio en rojo (marker.js clear la lanza)' : `no pude leer la espera de la compilación de esta sesión (${e.message})` };
+/**
+ * Los resultados de las esperas de la compilación de la sesión: la de la corrida (`<sesión>-resultado.json`), la del
+ * camino corto común (`<sesión>-adhoc-resultado.json`) y las de después de empujar el arreglo de un rojo, una por pedido
+ * (`<sesión>-ci-red-<huella del repo>-<pedido>-resultado.json`), cada una en su archivo para que una no pise el rojo de otra.
+ * `{ resultados }` con al menos uno, o `{ problema }`.
+ */
+function resultadosDeLaSesion(stateDir, sesion) {
+  const resultados = [];
+  let delArreglo = [];
+  try { delArreglo = fs.readdirSync(path.join(stateDir, 'pr-build-wait')).filter((f) => f.startsWith(`${sesion}-ci-red-`) && f.endsWith('-resultado.json')).sort(); } catch (_) { /* sin carpeta: no hay ninguna */ }
+  for (const nombre of [`${sesion}-resultado.json`, `${sesion}-adhoc-resultado.json`, ...delArreglo]) {
+    try { resultados.push(JSON.parse(fs.readFileSync(path.join(stateDir, 'pr-build-wait', nombre), 'utf8'))); } catch (e) {
+      if (e.code !== 'ENOENT') return { problema: `no pude leer la espera de la compilación de esta sesión (${e.message})` };
+    }
   }
+  if (!resultados.length) return { problema: 'esta sesión no tiene una espera de compilación terminada: el arreglo de un rojo de CI se abre sobre un pedido que la espera vio en rojo (marker.js clear la lanza)' };
+  return { resultados };
+}
+
+/**
+ * La ruta real de la carpeta de `f`, aunque todavía no exista: la de su carpeta más cercana que existe (con los enlaces
+ * resueltos, como `/tmp` en la Mac) con lo que falta agregado, más el nombre del archivo.
+ */
+function rutaReal(f) {
+  const resto = [path.basename(f)];
+  let carpeta = path.resolve(path.dirname(f));
+  for (;;) {
+    try { return path.join(fs.realpathSync(carpeta), ...resto); } catch (_) {
+      const arriba = path.dirname(carpeta);
+      if (arriba === carpeta) return path.resolve(f);
+      resto.unshift(path.basename(carpeta));
+      carpeta = arriba;
+    }
+  }
+}
+
+/** ¿`f` queda fuera de `repo`? Una carpeta del repo que se llama «..algo» es del repo. */
+function fueraDelRepo(repo, f) {
+  const rel = path.relative(repo, rutaReal(f));
+  return rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
 }
 
 const POR_OTRO_LADO = 'esto no va por el arreglo de la CI: abrilo como camino corto común, que pide revisores y pase';
@@ -124,19 +164,36 @@ function riesgoAlto(riesgo, rels, repo) {
 function validarApertura({ stateDir, sesion, pedido, control, allowedFiles = [], tope, controlesDe = (repo) => require('./ci-local-checks.js').controlesDe(repo),
   tieneArchivo = (repo, nombre) => require('./ci-local-checks.js').tieneArchivo(repo, nombre),
   riesgo = (rels, repo) => require('./risk-paths.js').riesgoDeArchivos(rels, { repo }) }) {
-  const r = resultadoDeLaSesion(stateDir, sesion);
-  if (r.problema) return { problema: r.problema };
-  const p = (r.pedidos || []).find((x) => Number(x.numero) === Number(pedido));
-  if (!p) return { problema: `el pedido #${pedido} no es de la espera de compilación de esta sesión (${(r.pedidos || []).map((x) => `#${x.numero}`).join(', ') || 'ninguno'}): el arreglo de un rojo de CI va en la sesión que abrió el pedido` };
+  const rs = resultadosDeLaSesion(stateDir, sesion);
+  if (rs.problema) return { problema: rs.problema };
+  const todos = rs.resultados.flatMap((r) => (r.pedidos || []).map((p) => ({ r, p })));
+  // el mismo pedido visto por varias esperas cuenta una vez: la lectura firme (rojo o verde) gana a la que no leyó (una
+  // espera que cortó o no midió no tapa un rojo), y entre las dos firmes o las dos no, la más nueva
+  const firme = (x) => (x.p.veredicto === 'rojo' || x.p.veredicto === 'verde' ? 1 : 0);
+  const gana = (a, b) => firme(a) !== firme(b) ? firme(a) > firme(b) : String(a.r.ts || '') > String(b.r.ts || '');
+  const porRepo = new Map();
+  for (const x of todos.filter(({ p }) => Number(p.numero) === Number(pedido))) {
+    const k = real(x.p.repo);
+    if (!porRepo.has(k) || gana(x, porRepo.get(k))) porRepo.set(k, x);
+  }
+  let candidatos = [...porRepo.values()];
+  if (!candidatos.length) return { problema: `el pedido #${pedido} no es de la espera de compilación de esta sesión (${todos.map(({ p }) => `#${p.numero}`).join(', ') || 'ninguno'}): el arreglo de un rojo de CI va en la sesión que abrió el pedido` };
+  // el mismo número en repos distintos (una historia con pedidos en varios repos): vale el del repo de los archivos
+  if (candidatos.length > 1) {
+    const delRepo = candidatos.filter(({ p }) => allowedFiles.length && allowedFiles.every((f) => !fueraDelRepo(real(p.repo), f)));
+    if (delRepo.length !== 1) return { problema: `hay ${candidatos.length} pedidos #${pedido} en la espera de esta sesión (${candidatos.map(({ p }) => p.nombre).join(', ')}) y la lista de archivos no es de uno solo de sus repos: nombrá archivos de un solo repo` };
+    candidatos = delRepo;
+  }
+  const { r, p } = candidatos[0];
   if (r.estado !== 'rojo' || p.veredicto !== 'rojo') return { problema: `la compilación del pedido #${pedido} no está en rojo (la espera dijo: ${p.veredicto}): no hay rojo que arreglar por esta vía` };
   if (!String(control || '').trim()) return { problema: '--check "<control que falló>" va con el nombre del control' };
   if (!allowedFiles.length) return { problema: 'la lista de archivos va con --file <ruta>, al menos uno' };
   if (allowedFiles.length > tope) return { problema: `la lista nombra ${allowedFiles.length} archivos y el arreglo de un rojo de CI llega hasta ${tope}, pruebas incluidas: esto va por el camino corto de siempre o por una historia` };
   const repo = real(p.repo);
-  const fuera = allowedFiles.filter((f) => { const rel = path.relative(repo, real(path.dirname(f))); return rel.startsWith('..') || path.isAbsolute(rel); });
+  const fuera = allowedFiles.filter((f) => fueraDelRepo(repo, f));
   if (fuera.length) return { problema: `${fuera.length} archivo(s) de la lista no son del repo del pedido (${p.nombre}): ${fuera.slice(0, 3).join(', ')}` };
   const so = require('./save-ok.js');
-  const rels = allowedFiles.map((f) => path.relative(repo, path.join(real(path.dirname(f)), path.basename(f))).split(path.sep).join('/'));
+  const rels = allowedFiles.map((f) => path.relative(repo, rutaReal(f)).split(path.sep).join('/'));
   const sensibles = rels.filter((rel) => so.esSensible(rel));
   if (sensibles.length) return { problema: `la lista toca lo sensible (${sensibles.join(', ')}): eso va con su firma de control, no por el arreglo de un rojo de CI` };
   const deLaCompilacion = rels.filter((rel) => DE_LA_COMPILACION.some((re) => re.test(rel)));
@@ -238,4 +295,4 @@ function ramasDelCarril(adhoc) {
   return out;
 }
 
-module.exports = { lanzarDeFondo, ramasDelCarril, validarApertura, frenoAlGuardar, esperaTrasEmpujar, puntaEmpujada, leerPunta, resultadoDeLaSesion, archivoDelRegistro, leerRegistro, anotarApertura, TOPE_ARREGLOS };
+module.exports = { lanzarDeFondo, ramasDelCarril, validarApertura, frenoAlGuardar, esperaTrasEmpujar, puntaEmpujada, leerPunta, resultadosDeLaSesion, fueraDelRepo, archivoDelRegistro, leerRegistro, anotarApertura, TOPE_ARREGLOS };

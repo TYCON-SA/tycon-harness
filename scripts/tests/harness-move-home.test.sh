@@ -23,6 +23,8 @@
 #         de Codex (también desde la carpeta real, con una ruta de forma Windows); el arranque siguiente reescribe la
 #         línea de arranque y recién después la retira (con sus permisos y sus ganchos, que pasan al estado nuevo); con la
 #         línea vieja que no se puede reescribir, un enlace a otro lado o un uso fuera de esa configuración, queda y doctor lo dice.
+#   T5d · la vuelta atrás a una versión de antes del retiro repone esa carpeta como enlace al estado en uso, por
+#         `harness.js rollback` y por la copia fija: la regla del lugar de hoy se carga antes de mover los árboles.
 #   T7  · la configuración vieja (`tycon.json`) espera al freno de producción: sin freno, o con uno que anota
 #         `config_file` fuera de la carpeta de Claude Code y igual a la que ve la persona (con `TYCON_HOME`), se retira;
 #         sin la clave o con ella bajo la carpeta de Claude Code, queda y doctor pide reinstalar el freno.
@@ -33,7 +35,7 @@
 # skills, más el servidor de versiones de juguete). Nunca ~/.claude ni ~/.tycon de verdad. 🔴 Sin pipes sobre el comando
 # medido.
 #
-# Uso: bash scripts/tests/harness-move-home.test.sh [--only T27|T28|T28r|T29|T32|T13|T14|T5|T5b|T7]
+# Uso: bash scripts/tests/harness-move-home.test.sh [--only T27|T28|T28r|T29|T32|T13|T14|T5|T5b|T5d|T7]
 set -uo pipefail
 # partida en dos (scripts/tests/lib/suite-parts.sh): cada parte es harness-move-home.p<k>.test.sh; a mano corre todo
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
@@ -1086,6 +1088,50 @@ PY2
   [ -L "$OLDC" ] && unlink "$OLDC"
   fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── T5d ─────────────────────────────────────────────
+# La vuelta atrás a una versión de antes del retiro, de punta a punta: la máquina mudada retira la carpeta del estado de
+# siempre con la versión 2, y `rollback` vuelve a la 1, cuya regla del lugar no trae el retiro ni la reposición. La
+# línea de arranque de la 1 puede volver a nombrar esa carpeta, así que la vuelta atrás la repone como enlace. La regla
+# de hoy se carga ANTES de mover los árboles (cmdRollback): cargada después, ya es la de la 1 y no repone nada. Se mide
+# por los dos caminos de la vuelta atrás: el programa del árbol y la copia fija.
+if suite_part 2 && runs T5d; then
+  echo "T5d · la vuelta atrás a una versión de antes del retiro repone la carpeta del estado de siempre"
+  for VIA in tree bootstrap; do
+    harness_lab_create "$BASE/lab5d-$VIA" || { bad "T5d ($VIA) no pude crear el laboratorio"; continue; }
+    OLDS="$LAB_HOME/.claude/.tycon-pipeline"; NEWS="$LAB_HOME/.tycon/state"
+    # la versión 1: la regla del lugar sin el retiro ni la reposición (con otros nombres, una versión de antes no los trae)
+    sed -e 's/retireOldPlaces/retiroDeOtraVersion/g' -e 's/restoreOldPlaces/reposicionDeOtraVersion/g' "$ROOT/scripts/lib/canonical-path.js" > "$LAB_AUTHOR_TREE/scripts/lib/canonical-path.js"
+    harness_lab_git "$LAB_AUTHOR_TREE" add -A >/dev/null
+    harness_lab_git "$LAB_AUTHOR_TREE" commit -q -m "v1: la regla del lugar de antes del retiro" >/dev/null
+    harness_lab_git "$LAB_AUTHOR_TREE" push -q origin main >/dev/null 2>&1
+    harness_lab_git "$LAB_TREE" pull -q --ff-only origin main >/dev/null 2>&1
+    harness_lab_release_server
+    harness_lab_publish_stable 2026.10.08.1
+    harness install --yes >"$LAB/install.out" 2>&1 || { bad "T5d ($VIA) la instalación falló: $(tail -3 "$LAB/install.out" | tr '\n' ' ')"; continue; }
+    OUT="$(harness migrate --to-home 2>&1)"; RC=$?
+    [ "$RC" = 0 ] || { bad "T5d ($VIA) la mudanza: rc $RC: $OUT"; continue; }
+    node "$NEWS/harness/bootstrap.js" startup >/dev/null 2>&1
+    # la versión 2: la regla de hoy, que retira la carpeta vieja
+    cp "$ROOT/scripts/lib/canonical-path.js" "$LAB_AUTHOR_TREE/scripts/lib/canonical-path.js"
+    harness_lab_publish_stable 2026.10.08.2
+    OUT="$(node "$(NEW_TREE)/scripts/setup/harness.js" update --yes 2>&1)"; RC=$?
+    [ "$(state "d['version']['number']")" = 2026.10.08.2 ] || { bad "T5d ($VIA) no quedó en la versión 2: rc $RC: $OUT"; continue; }
+    node "$NEWS/harness/bootstrap.js" startup >/dev/null 2>&1
+    OUT="$(node "$(NEW_TREE)/scripts/lib/canonical-path.js" --ensure-link --clone "$(NEW_TREE)" 2>&1)"
+    { [ ! -e "$OLDS" ] && [ ! -L "$OLDS" ]; } && ok "T5d ($VIA) con la versión 2, la carpeta vieja se retiró" || { bad "T5d ($VIA) la carpeta vieja no se retiró: $(ls -ld "$OLDS" 2>&1) — $OUT"; continue; }
+    # la vuelta atrás a la versión 1
+    if [ "$VIA" = bootstrap ]; then OUT="$(node "$NEWS/harness/bootstrap.js" rollback 2>&1)"; RC=$?
+    else OUT="$(node "$(NEW_TREE)/scripts/setup/harness.js" rollback 2>&1)"; RC=$?; fi
+    [ "$RC" = 0 ] && [ "$(state "d['version']['number']")" = 2026.10.08.1 ] && ok "T5d ($VIA) rollback vuelve a la versión 1" || bad "T5d ($VIA) rollback: rc $RC, versión $(state "d['version']['number']"): $OUT"
+    grep -q retireOldPlaces "$(NEW_TREE)/scripts/lib/canonical-path.js" && bad "T5d ($VIA) el árbol restaurado trae el retiro: no es la versión 1" || ok "T5d ($VIA) el árbol restaurado es el de antes del retiro"
+    if [ -L "$OLDS" ] && [ "$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$OLDS")" = "$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$NEWS")" ]; then
+      ok "T5d ($VIA) …y la carpeta vieja volvió como enlace al estado en uso"
+    else bad "T5d ($VIA) la carpeta vieja no volvió como enlace: $(ls -ld "$OLDS" 2>&1) — $OUT"; fi
+    case "$OUT" in *"repuse"*) ok "T5d ($VIA) …y la vuelta atrás lo dice" ;; *) bad "T5d ($VIA) la vuelta atrás no lo dice: $OUT" ;; esac
+    kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+  done
 fi
 
 suite_parts_end

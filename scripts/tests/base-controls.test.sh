@@ -289,6 +289,40 @@ has "T8 approve --terminal sin terminal dice por qué" "${T}/t8-approve.out" "pi
 bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t8-pending.out" 2>&1
 has "T8 pending da el comando de la firma, con las entradas" "${T}/t8-pending.out" "approve --root"
 lacks "T8 pending no imprime la constancia lista para pegar" "${T}/t8-pending.out" '"by":"dueño"'
+lacks "T-631 sin explicaciones en los commits pending no pide reescribirla" "${T}/t8-pending.out" "Antes de pedir la firma, escribí en un commit vacío"
+# T-631 · dos controles explicados en dos commits con cambios: el cuadro muestra sólo el más nuevo, y `pending` se lo dice
+# a la sesión ANTES de pedir la firma (hasta ahora se enteraba sólo el dueño, en el cuadro)
+R2="${T}/t631"; make_base "${R2}"; pr "${R2}"
+printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${R2}/scripts/ci/toy-rules.json"
+printf 'PROHIBIDO\n' > "${R2}/docs/malo.txt"
+printf '%s\n' 'fix: afloja la regla' '' 'Cambia-control: la regla deja pasar docs/malo.txt.' 'Por-que: hacía falta.' 'Riesgo: medio, afloja la regla.' > "${T}/t631-m1.txt"
+lab_git -C "${R2}" add -A > /dev/null 2>&1; lab_git -C "${R2}" commit -q -F "${T}/t631-m1.txt" > /dev/null 2>&1
+bash "${SCRIPT}" pending --root "${R2}" --base main --range main...pedido > "${T}/t631-una.out" 2>&1
+has "T-631 con una sola explicación pending da el comando de la firma" "${T}/t631-una.out" "approve --root"
+lacks "T-631 …y no pide reescribirla" "${T}/t631-una.out" "Antes de pedir la firma, escribí en un commit vacío"
+printf 'otro texto\n' > "${R2}/docs/permitido.txt"
+printf '%s\n' 'fix: la vuelta' '' 'Cambia-control: corrige un texto.' 'Por-que: se leía mal.' 'Riesgo: bajo.' > "${T}/t631-m2.txt"
+lab_git -C "${R2}" add -A > /dev/null 2>&1; lab_git -C "${R2}" commit -q -F "${T}/t631-m2.txt" > /dev/null 2>&1
+bash "${SCRIPT}" pending --root "${R2}" --base main --range main...pedido > "${T}/t631-pending.out" 2>&1
+has "T-631 pending avisa que el cuadro tapa explicaciones de antes y pide reescribirla entera" "${T}/t631-pending.out" \
+  "⚠️ base-controls: Antes de pedir la firma, escribí en un commit vacío nuevo la explicación entera del pedido"
+has "T-631 …con la cuenta de las que tapa" "${T}/t631-pending.out" "hay 1 de antes que el dueño no ve (1 de commits con cambios, que explican otra cosa)"
+has "T-631 …y sigue dando el comando de la firma" "${T}/t631-pending.out" "approve --root"
+# el rojo de la revisión trae el mismo aviso antes del comando de la firma: la sesión que lo copia de ahí se entera igual
+run "${R2}" "${T}/t631-run.out"
+has "T-631 el rojo de la revisión pide la constancia" "${T}/t631-run.out" "afloja un control sin la constancia del dueño"
+has "T-631 …y avisa antes del comando de la firma" "${T}/t631-run.out" "Ojo: antes de pedir la firma, escribí en un commit vacío nuevo la explicación entera del pedido"
+# la sesión hace lo que se le pide (la explicación entera en un commit vacío, con el riesgo de antes tal cual): el aviso
+# se apaga, no vuelve a pedir otro commit
+printf '%s\n' 'docs: la explicación entera' '' 'Cambia-control: la regla deja pasar docs/malo.txt, y corrige un texto.' 'Por-que: hacía falta, y se leía mal.' 'Riesgo: medio, afloja la regla. El texto, bajo.' > "${T}/t631-m3.txt"
+lab_git -C "${R2}" commit -q --allow-empty -F "${T}/t631-m3.txt" > /dev/null 2>&1
+bash "${SCRIPT}" pending --root "${R2}" --base main --range main...pedido > "${T}/t631-entera.out" 2>&1
+has "T-631 con la explicación entera pending da el comando de la firma" "${T}/t631-entera.out" "approve --root"
+lacks "T-631 …y ya no pide otro commit" "${T}/t631-entera.out" "Antes de pedir la firma"
+lacks "T-631 …ni dice que queda un riesgo de antes sin repetir" "${T}/t631-entera.out" "una vuelta anterior declaró"
+run "${R2}" "${T}/t631-run-entera.out"
+has "T-631 con la explicación entera el rojo sigue pidiendo la constancia" "${T}/t631-run-entera.out" "afloja un control sin la constancia del dueño"
+lacks "T-631 …sin el aviso" "${T}/t631-run-entera.out" "Ojo:"
 ENTRIES="$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/t8-pending.out" | head -n 1)"
 bash "${SCRIPT}" approve --root "${R}" --entries "${ENTRIES}" < /dev/null > "${T}/t8-approve2.out" 2>&1; RC=$?
 is "T8 approve --entries sin el «Sí» de la ventana no firma (exit 1)" "1" "${RC}"
@@ -1076,8 +1110,11 @@ caso jsonl; node -e 'const l=JSON.parse(process.argv[1]);l.rules[0].blob="1".rep
 # T22 · approve escribe un archivo por firma, una sola vez; la terminal es de mentira (script), la frase la da la prueba
 R="${T}/t22"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"
 # aprobar <destino>: corre approve bajo una terminal de mentira contestando «apruebo»; deja el exit en RC y la salida en OUT
-aprobar() {
-  printf '#!/usr/bin/env bash\nbash %q approve --root %q --entries %q --out %q; echo $? > %q\n' "${SCRIPT}" "${R}" "${ENTRIES}" "$1" "${T}/t22.rc" > "${T}/t22.sh"
+aprobar() { # aprobar <destino> [más argumentos de approve]
+  local destino="$1"; shift
+  printf '#!/usr/bin/env bash\nbash %q approve --root %q --entries %q --out %q' "${SCRIPT}" "${R}" "${ENTRIES}" "${destino}" > "${T}/t22.sh"
+  [ "$#" -gt 0 ] && printf ' %q' "$@" >> "${T}/t22.sh"
+  printf '; echo $? > %q\n' "${T}/t22.rc" >> "${T}/t22.sh"
   rm -f "${T}/t22.rc"
   # la entrada queda abierta hasta que approve termina: si se cierra antes, script le manda un fin de archivo a la
   # terminal y la lectura de la frase da vacío
@@ -1147,6 +1184,26 @@ if command -v script > /dev/null 2>&1 && [ "$(uname -s | cut -c1-5)" != MINGW ] 
   aprobar ".tycon/enlazada/"
   is "T22 la carpeta de destino es un enlace: exit 2" "2" "${RC}"
   [ -z "$(ls -A "${T}/t22-otra")" ] && ok "T22 …sin escribir del otro lado del enlace" || no "T22 escribió del otro lado del enlace"
+  # la firma por la terminal queda en el registro común de firmas, con la sesión que la pidió y la clave de su pedido
+  # (la misma que anota el freno): así la lista del dueño cierra ese renglón y no los otros pedidos de la sesión
+  LOGC="$(node -e 'process.stdout.write(require(process.argv[1]).logPath(process.argv[2]))' "${ROOT}/scripts/lib/signature-log.js" "${HOME}")"
+  CLAVE="$(node -e 'const a=process.argv;process.stdout.write(require(a[1]).claveDe("control-change","ses-t22c",["run-base-controls.sh","approve","--root",a[2],"--entries",a[3],"--out",a[4]]))' "${ROOT}/scripts/lib/signature-list.js" "${R}" "${ENTRIES}" "${CARPETA}")"
+  rm -f "${LOGC}" "${R}/${CARPETA}${H}.json"
+  aprobar "${CARPETA}" --terminal --for-session ses-t22c
+  is "T22c approve --terminal --for-session firma (exit 0)" "0" "${RC}"
+  if grep -q "\"signature\":\"control-change\".*\"via\":\"terminal\".*\"target\":\"ses-t22c\".*\"key\":\"${CLAVE}\"" "${LOGC}" 2>/dev/null; then ok "T22c …y la firma queda en el registro común, para esa sesión y con la clave de su pedido"; else no "T22c la firma por la terminal no quedó en el registro común con la clave ${CLAVE}: ${OUT}"; fi
+  # la clave es la del pedido firmado: otro pedido de la misma sesión (otra carpeta de destino) tiene otra
+  OTRA="$(node -e 'const a=process.argv;process.stdout.write(require(a[1]).claveDe("control-change","ses-t22c",["run-base-controls.sh","approve","--root",a[2],"--entries",a[3],"--out",".tycon/otra/"]))' "${ROOT}/scripts/lib/signature-list.js" "${R}" "${ENTRIES}")"
+  [ -n "${OTRA}" ] && [ "${OTRA}" != "${CLAVE}" ] && ok "T22c …y otro pedido de la sesión tiene otra clave (no lo cierra)" || no "T22c la clave no distingue otro pedido de la sesión"
+  rm -f "${LOGC}" "${R}/${CARPETA}${H}.json"
+  aprobar "${CARPETA}" --terminal
+  is "T22c sin --for-session también firma (exit 0)" "0" "${RC}"
+  [ ! -s "${LOGC}" ] && ok "T22c …sin anotar en el registro común (no sabe qué pedido cierra)" || no "T22c sin --for-session anotó en el registro común"
+  case "${OUT}" in *"sin --for-session la firma no nombra la sesión"*) ok "T22c …y dice que el pedido sigue en la lista";; *) no "T22c sin --for-session no lo dijo: ${OUT}";; esac
+  rm -f "${LOGC}" "${R}/${CARPETA}${H}.json"
+  aprobar "${CARPETA}" --terminal --for-session
+  is "T22c --for-session sin sesión: firma igual (exit 0), la constancia ya está escrita" "0" "${RC}"
+  [ ! -s "${LOGC}" ] && ok "T22c …sin anotar en el registro común" || no "T22c con --for-session vacío anotó en el registro común"
 else
   echo "⚠️ T22 NO MEDIDO: este sistema no tiene \`script\` (la terminal de mentira); la escritura de approve no se midió acá"
 fi

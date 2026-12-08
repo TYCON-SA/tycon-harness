@@ -259,7 +259,7 @@ merges it; checks that do not finish in time are `no_medido`, never «it went in
 | `ci.read` | `branch` or `commit` | `state` (`succeeded`, `failed`, `running` or `none`) and `stages`: each check with its conclusion |
 | `ci.why` | `commit` | `kind` and `text`: why the CI of that head is red, from its jobs' logs (`constancia`, `controles`, `suites`, `paso`, `cancelado`, or `azar` if none says why), `jobs` and `runs` (the runs it classified: per workflow, the newest counts); with no red run, `no_encontrado` |
 | `ci.rerun` | `commit`, `runs` | `rerun`: of the runs asked for (the ones `ci.why` classified), those still the newest of their workflow and red; a cancelled one never. With none like that, `no_encontrado`. The pull request keeper asks for it on a flaky red |
-| `queue.read` | optional `repos` (if not, the team's in `team-repos.json`) | the list of runs waiting or in progress, with who triggered each one and since when |
+| `queue.read` | optional `repos` (if not, the team's in `team-repos.json`) | the list of runs waiting or in progress (`state`: `queued` or `running`), with who triggered each one and when its current attempt was created or re-run (`since`: not when it got a machine; the push brake treats as stuck one that has waited for more than 2 hours while a newer one is already in progress); and, when the platform says so, its branch (`branch`), its change request (`changeRequest`) and whether it belongs to the merge queue (`mergeQueue`), used by the push brake (`scripts/hooks/pre-push-ci-queue.js`) |
 | `deployments.read` | `entrada` (the pipeline or repo, its stages, the environment) and `entorno` | the deployments of that environment |
 | `branch-rules.read` | optional `branch` (if not, the repo's main branch) | `branch` and `approval`: that branch's minimum approval rule (`enabled`, `blocking`, `minimum`, `creatorVoteCounts`, `resetOnSourcePush`), or `null` if it has none; with several, the one that is missing the least |
 | `security-alerts.list` | nothing | the open security analysis alerts on the repo's main branch: `number`, `rule`, `severity`, `path`, `line`, `createdAt`; a repo without analysis is `no_soportado`. The stuck pull requests notice reads it: the check before queuing looks at the pull request's refs, and an alert that only shows up in main is not seen there |
@@ -287,6 +287,29 @@ is used by `scripts/tools/branch-approval.js`, which rereads the rule at the end
 What a check concludes from `ci.read` and from `queue.read` is decided by the contract (`verdictOf`): green **only** with
 a run that finished well. A «no» for any reason, `no_soportado` included, is `no_medido`. A green check is not a
 deployment: that is what `deployments.read` says.
+
+### The team's pending items
+
+| Operation | Receives | Returns |
+|---|---|---|
+| `pending.create` | `{ kind, key, title, detail?, story?, place }` | `{ id, created, warnings? }` (with the same key open: the same one, `created: false`; `warnings`: texts a person has to know about the creation, such as the item ending up without its tag: the door adds them to its `aviso`) |
+| `pending.list` | `{ kind?, place }` | `[{ id, kind, key, title, state: 'abierto' }]` (and, when known, `story` and `detail`), only the open ones; a cut list is `no_medido` |
+| `pending.close` | `{ id, outcome: 'hecho' \| 'descartado', reason, place }` | `{ id, outcome }` |
+
+Only the pending-items door (`scripts/lib/pending/pending.js`) calls them; it checks the arguments before and what the
+connector answers after. `kind` is `deuda` or `propuesta-guia`. `place` is the place the team profile chose
+(`integrations.platform.pending_place`): the connector checks its shape and does not read the profile on its own.
+Without choosing the `pending` area, pending items live on the board and the door calls no connector. The full design
+is in `docs/pendientes-la-puerta.md`.
+
+The shape of `pending_place` on each platform:
+
+| Platform | `pending_place` |
+|---|---|
+| Azure DevOps | `{ "project": "<project>" }` |
+| GitHub | `{ "repo": "<owner>/<repo>" }` |
+| GitLab | `{ "project": "<group>/<project>" }` |
+| ClickUp | `{ "list": "<list id>" }` |
 
 ---
 

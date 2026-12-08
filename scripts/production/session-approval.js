@@ -110,7 +110,8 @@ function decidir({ forma = 'consulta', host, sentencia, maxFilas, sesion, casa, 
   ow = ow || require(path.join(LIB, 'owner-window.js'));
   if (!FORMAS[forma]) return { estado: 'error', texto: `la puerta no tiene la forma «${forma}»` };
   const cuadro = cuadroDe({ forma, host, sentencia, maxFilas, sesion }, oa);
-  if (arbol === undefined) arbol = ow.arbolDeLaPlataforma();
+  // en Windows, sólo lo cercano: los padres de la puerta y las herramientas (la lista entera tarda decenas de segundos)
+  if (arbol === undefined) arbol = ow.arbolDeLaPlataforma(undefined, process.platform, { pid, herramientas: true });
   const herramienta = herramientaDe(arbol, pid, ow);
   if (!herramienta) return { estado: 'error', texto: arbol ? 'la puerta no la lanzó la consola de la sesión: desde una sesión se corre por su consola, y desde tu terminal, sin sesión, abre el cuadro del sistema' : 'no pude leer los procesos de la máquina, y sin ellos no sé de qué sesión es el click' };
   const r = oa.buscar({ casa, sesion, cuadro, coordinadora: oa.coordinadoraConfirmada(casa), ahora, cwd, herramienta, arbol });

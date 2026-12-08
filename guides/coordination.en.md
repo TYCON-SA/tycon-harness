@@ -337,10 +337,10 @@ The same notice carries two more things:
   only says it does not conflict.
 - **The session waiting for room for its pass.** It has to launch one and another holds the place: it shows up with who holds
   it, and once freed, with "can launch". Nothing wakes it by itself: the coordinator tells it.
-- **The full-suite queue, stalled.** If no full suite is running and some session noted that it waits for its turn
-  (`marker.js doing --waiting-for` with «suite», «portón» or «turno»), it shows "no corre ninguna suite completa y hay N
-  esperando turno: dale el «arrancá» a X", with X the one waiting longest. Without that note it does not show: an idle
-  session is not waiting for its turn. Waiting for a pass does not count: the notice above wakes the session that owes its pass.
+- **The full-suite queue, stalled.** If no full suite is running and some session asked for the turn (a `take` that got
+  77, or the declared wait `marker.js doing --waiting-for "<what>" --kind turno`), it shows "no corre ninguna suite completa y hay N
+  esperando turno: dale el «arrancá» a X", with X the one waiting longest. Without that request it does not show: an idle
+  session is not waiting for its turn, and the words of a free note («espera turno de empuje») do not put it in the queue. Waiting for a pass does not count: the notice above wakes the session that owes its pass.
   `status` shows the whole queue.
 
 **With a free slot, free memory and ready work, the turn does not close.** A turn-closing brake
@@ -1004,7 +1004,8 @@ Known limit: with a permission open, another tool ending does not close it, but 
 close it early.
 
 Before it sits waiting for a turn, the session commits and pushes its work to its branch: if it closes while waiting, nothing is lost.
-A session waiting for a turn notes it with `marker.js doing "<what I do>" --waiting-for "<what it waits for>"`: that wait
+A session waiting for something notes it with `marker.js doing "<what I do>" --waiting-for "<what it waits for>"`; if what
+it waits for is the coordinator's heavy turn (a full suite, a gate), it adds `--kind turno`, and only then joins her queue. That wait
 reaches the coordinator, and the owner only after 2 hours, not after 30 minutes, even if the closing gate escalated.
 That noted wait also keeps its run from being pruned as old, for 24 h since it started waiting. With a pipeline run open
 it goes without text, `marker.js doing --waiting-for "<what it waits for>"`, and the story's card says what it waits
@@ -1106,7 +1107,10 @@ says so once under «No se pudo leer». A badly written row is not saved: `board
   the row stays where `estado` says and the reason goes to «No se pudo leer». `repo` is the name of a repo of a run on this
   machine or of one declared in `team-repos.json`. `estado` only counts when there is nowhere else to get it from.
 - `meta`: `actualizado` and `teToca` (what the owner has to do, one line each). «Te toca» comes from the signatures, the
-  open questions and this list: notes are not read, so what the owner has to do goes here. `meta.resumen` is ignored, like
+  open questions, the rows in `firma` and this list: notes are not read, so what the owner has to do goes here. A row that
+  stays in the signature column (the `estado` and `pedido` rules above) and that no live session is doing enters on its
+  own, with its number and title; one that a live session is doing does not: that session says it when it is in a
+  signature box on the machine. If it waits for something else from the owner, copy it into this list. `meta.resumen` is ignored, like
   `tablas`: the line above the kanban builds itself from the cards («Sale primero: T-52 … · 19:30 · Tu firma: 2 · Trabado:
   1 · Tablero escrito a las 16:29», or «Nada con hora en curso»).
 - A `teToca` line expires after 24 hours: it stops showing and the office says how many expired in the summary strip.

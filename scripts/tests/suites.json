@@ -515,6 +515,14 @@
       ]
     },
     {
+      "__nota": "la segunda mitad de unit.test.js (los pasos de una ejecución y su cierre), partida en T-608 para que ninguna de las dos se acerque al tope del freno de guiones que corren (512 KB).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/unit-steps-and-closure.test.js",
+      "requiere": [
+        "agent-skills"
+      ]
+    },
+    {
       "__nota": "el modo de falla de cada control del despachador de ediciones: el que no carga, no exporta handle o tira deja su línea en hook-errors.log y los críticos frenan; corre cada cadena en un proceso aparte con una HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/dispatch-fail-mode.test.js",
@@ -559,6 +567,12 @@
       "__nota": "T-551 tanda A (censo de reglas sin control, reglas 8, 7 y 1): el freno del commit frena un git commit --amend sobre un commit ya empujado y un git merge de una rama de trabajo sobre main sin --no-ff; el git commit fuera de una ejecución pregunta en Claude Code con la ventana a la vista, salvo que el perfil del equipo lo ponga en sombra; se siguen los git anteriores del mismo comando. Repo de git temporal con origin local, HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/git-history-rules.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el freno del commit frena git commit y git push desde la copia compartida de un repo (su carpeta principal, de la que cuelgan worktrees); ponerla al día, terminar ese merge y volverla a main pasan, y un worktree o un repo sin worktrees no se juzgan. Repo de git temporal con origin local y un worktree, HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/shared-clone-rule.test.js",
       "requiere": []
     },
     {
@@ -965,6 +979,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 9.4: los temas que el arnés reconoce, por tecnología — la lista cerrada de siete temas, los detectores del núcleo y los de los paquetes, la lista de un repo (qué temas puede elegir y qué no mira), los hallazgos de un cambio y la línea de comandos; nadie la usa todavía en la corrida.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/topics.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.46: una persona marca cada criterio de la guía como probado a mano — la opción de la organización, la muestra, la marca con el ok de la persona y el freno del cierre.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/manual-checks.test.js",
@@ -1270,9 +1290,15 @@
       "requiere": []
     },
     {
-      "__nota": "A9: el chequeo del arranque (check-engram-version .sh y .ps1) no actualiza engram por su cuenta: da el comando de engram-upgrade.js con el número del equipo, nunca sugiere brew trust, repite en cada arranque la alarma de una actualización que perdió memoria, sin el guion go install lleva la versión mayor (/v3), con Homebrew o Go y el guion al lado no llama a ninguno, y sin node en el PATH usa el Node del arnés. Árbol, casa y engram de laboratorio. ~8 s.",
+      "__nota": "A9: el chequeo del arranque (check-engram-version .sh y .ps1) no actualiza engram por su cuenta: da el comando de engram-upgrade.js con el número que fija el arnés, nunca sugiere brew trust, repite en cada arranque la alarma de una actualización que perdió memoria, sin el guion go install lleva la versión mayor (/v3), con Homebrew o Go y el guion al lado no llama a ninguno, y sin node en el PATH usa el Node del arnés. T-620a: dice que se actualiza sola (o que está apagada), el último intento automático (fallido, cortado, con su próxima fecha o el tope), la espera con procesos de engram, que se está actualizando ahora (sin 🛑) y el éxito en tres arranques; el .sh y el .ps1 dicen lo mismo. Árbol, casa y engram de laboratorio. ~17 s.",
       "raiz": "arnes",
       "ruta": "tests/check-engram-version-command.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-620a: la actualización automática de engram al cerrarse una sesión (scripts/hooks/engram-auto-upgrade.js). Cuándo lanza y cuándo no (laboratorio, apagado, alarma, /clear, otra base, candado), la espera de tres miradas quietas, el servidor compartido del plugin (lo reconoce por el puerto, lo para y lo vuelve a lanzar; con ENGRAM_URL o ENGRAM_SOCKET no lo toca), la mirada previa, los fallos repetidos con su espera y su tope, la sesión que se abre en el medio y el candado. Uno de punta a punta con un servidor de mentira en un puerto libre (Mac y Linux). Ninguno lanza engram de verdad. ~1 s.",
+      "raiz": "arnes",
+      "ruta": "tests/engram-auto-upgrade.test.js",
       "requiere": []
     },
     {
@@ -2446,6 +2472,12 @@
       "requiere": []
     },
     {
+      "__nota": "los controles del pipeline que buscan la deuda de una historia la leen por la puerta de los pendientes (T-596): DEFTR-C1, «¿quedan deudas?» al cerrar y el contexto de los revisores. Casas temporales.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/deferrals-door.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/expected-red-matrix.test.js",
       "requiere": []
@@ -3148,6 +3180,24 @@
       "requiere": []
     },
     {
+      "__nota": "la puerta de los pendientes (T-596): crear, listar y cerrar por scripts/lib/pending/pending.js, el tablero como conector por defecto y el área pending del perfil. Carpetas de estado y casas temporales.",
+      "raiz": "arnes",
+      "ruta": "tests/pending-door.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "los pendientes escritos fuera de la puerta (T-596): el detector compara por clave con el commit anterior y el aviso de arranque los dice una vez. Repos y carpetas de estado temporales, con un caso de fines de renglón de Windows.",
+      "raiz": "arnes",
+      "ruta": "tests/pending-outside-door.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "los pendientes en GitHub y en Azure DevOps por la puerta: crear sin duplicar, listar los abiertos, cerrar, lectura cortada no_medido y el caso Windows. Con el gh y el az de mentira, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/pending-connectors.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "con el tablero en el sitio, la foto de cada máquina sale sin sus filas y el tablero se dibuja una vez (historia 8.342): la oficina local junta los dos, Oficinas lo recibe aparte.",
       "raiz": "arnes",
       "ruta": "tests/office-shared-board-view.test.js",
@@ -3367,6 +3417,11 @@
     {
       "raiz": "arnes",
       "ruta": "tests/coordination-close-heir.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/coordination-launch-env.test.js",
       "requiere": []
     },
     {
@@ -4273,6 +4328,12 @@
       "requiere": []
     },
     {
+      "__nota": "en Windows la firma de un cambio de controles sale con un click desde la pestaña: entra por la entrada de node del guion, que la consola lanza directo (la cadena de tres niveles medida). `pending` da ese comando, el freno da su cuadro y el guion lo comprueba; siguen negados el guion de bash por la pestaña, la entrada de una copia, otros argumentos, la consola PowerShell y, en Mac y Linux, la entrada de node. Árboles de procesos inventados con la forma medida, casa y repo de juguete con mkdtemp; unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-control-signature.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "una firma sin persona («hecho y avisado» o la delegación) sale sólo con el control previo de su guion: sin él se niega sin gastar el pedido, también en el chequeo previo del freno; y la prueba de cruce: cada llamada de firma del árbol que puede salir sin persona pasa su control previo. En proceso; un segundo.",
       "raiz": "arnes",
       "ruta": "tests/signatures-without-person.test.js",
@@ -4480,6 +4541,18 @@
       "__nota": "«Corrió con» (scripts/lib/ran-with.js, T-565): la versión del arnés, el perfil, la huella de la configuración local y los modos con que arranca cada ejecución; marker.js set la anota al nacer; la vista de Ejecuciones la muestra por lista blanca con la marca «cambió desde». HOME temporal. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/ran-with.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.5: el modo de trabajo que elige el dev al encargar (scripts/lib/work-mode-choice.js). El cuadro con el predeterminado primero, el click que lo registra, sin persona el predeterminado, subir siempre y bajar sólo antes de programar, la copia del modo con su huella, la línea del pedido, la propuesta de la coordinadora y la constancia de Codex. Apagado (LIVE) hasta la salida de los modos: las entradas no cambian nada. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-mode-choice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.5: la elección pendiente que deja `coordination.js open --mode-choice | --proposal` se borra si el lanzamiento falla, para que no la tome otra sesión que entre en esa carpeta. Con un lanzador de juguete. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/coordination-mode-choice.test.js",
       "requiere": []
     },
     {
@@ -4934,8 +5007,15 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
       "raiz": "arnes",
-      "ruta": "tests/harness-install.test.sh",
+      "ruta": "tests/harness-install.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "raiz": "arnes",
+      "ruta": "tests/harness-install.p2.test.sh",
       "requiere": []
     },
     {
@@ -6413,6 +6493,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-623: el freno de empujes. Con 3 pedidos del arnés con la CI en marcha una rama más no sale; qué cuenta (también CodeQL; no main ni la cola de merge; el pedido de la rama que se empuja no suma una ejecución si su CI ya está en marcha, pero ocupa su lugar para las demás), otro repo u otra organización no lo tocan, sin respuesta de GitHub sale con aviso, la cuenta guardada sólo dice que no, el tope de tiempo y el corte del empuje por una señal cortan también lo que la pregunta lanzó, y el pre-push global lo llama antes de las reglas del repo. Incluye el camino entero sobre un árbol con la forma del arnés instalado. gh y arnés de mentira, sin red. ~12 s.",
+      "raiz": "arnes",
+      "ruta": "tests/pre-push-ci-queue.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "los ganchos propios del repo en .git/hooks/ (pre-commit, post-commit y pre-push), disparados por commits y empujes DE VERDAD con la carpeta global de ganchos puesta como la pone el instalador: su rechazo frena (salvo post-commit), corren en orden después del .local y antes de .githooks/ y del freno de publicación, no corren dos veces (enlace, copia del gancho del arnés, la carpeta global misma), no hacen lazo, avisan una sola vez por repo y gancho, y andan desde un worktree enlazado. Repos de laboratorio, sin red; unos 20 segundos.",
       "raiz": "arnes",
       "ruta": "tests/githook-git-dir-chain.test.sh",
@@ -6847,9 +6933,24 @@
       ]
     },
     {
-      "__nota": "story 8.28 (T7, T11, T16): los mismos ensayos con EL PROGRAMA DE VERDAD, en modo de laboratorio, sobre un árbol publicado de juguete armado desde el árbol de trabajo (con la página y el guion de entrada puestos en su lugar y el nombre de un repo de juguete): el alta siguiendo la página —bajar el guion, el plan, instalar, los hooks de git, verificar—, la primera sesión con su espera, la capa del equipo contra el Azure DevOps de juguete, lab-state.json y count-hooks; y la máquina con una versión anterior que se actualiza sola al abrir una sesión. Imitar al exportador vale SÓLO acá: un verde dice que los guiones andan con el programa de verdad; que la copia publicada instala lo dicen el modo de laboratorio sobre la copia del exportador y el pipeline de Windows. Necesita pwsh: sin él se saltea, con constancia; en Windows no corre (ahí corre el ensayo de verdad). Tarda minutos: es del grupo del instalador. Nunca toca la carpeta de usuario de quien la corre.",
+      "__nota": "Parte 1 de 2 de tests/windows-guided-lab.test.js (2026-12-07, T-633: entera pasaba su tope: sola, de noche, de 854 s (22/11) a 950-1.000 s desde el 26/11, y en la CI del #2423 se cortó a los 911 s; medidas en una Mac el 7/12: 240, 172, 93, 77, 7 y 0,3 s; quedan unas 317 s y 272 s. El archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.28 (T7, T11, T16): los mismos ensayos con EL PROGRAMA DE VERDAD, en modo de laboratorio, sobre un árbol publicado de juguete armado desde el árbol de trabajo (con la página y el guion de entrada puestos en su lugar y el nombre de un repo de juguete): el alta siguiendo la página —bajar el guion, el plan, instalar, los hooks de git, verificar—, la primera sesión con su espera, la capa del equipo contra el Azure DevOps de juguete, lab-state.json y count-hooks; y la máquina con una versión anterior que se actualiza sola al abrir una sesión. Imitar al exportador vale SÓLO acá: un verde dice que los guiones andan con el programa de verdad; que la copia publicada instala lo dicen el modo de laboratorio sobre la copia del exportador y el pipeline de Windows. Necesita pwsh: sin él se saltea, con constancia; en Windows no corre (ahí corre el ensayo de verdad). Tarda minutos: es del grupo del instalador. Nunca toca la carpeta de usuario de quien la corre.",
       "raiz": "arnes",
-      "ruta": "tests/windows-guided-lab.test.js",
+      "ruta": "tests/windows-guided-lab.p1.test.js",
+      "requiere": [],
+      "__exclusive": "corre SOLA (2026-10-11): es un laboratorio que lanza muchos procesos (dos servidores de juguete, instalaciones, sesiones con su espera). En la validación #12776 de su rama corrió a la vez que windows-rehearsal.test.js —otro laboratorio— en un agente de 2 núcleos: las dos se frenaron entre sí, la otra pasó su tope de 186 s y quedó «no medida», y ésta terminó al borde del suyo. Sola no compite con nadie; en la validación la corre el trabajo del banco, después del banco.",
+      "exclusive": true,
+      "gate_only_when_touching": [
+        "scripts/tests/windows/**",
+        "scripts/tests/fixtures/**",
+        "getting-started/**",
+        "scripts/setup/**",
+        "onboarding/**"
+      ]
+    },
+    {
+      "__nota": "Parte 2 de 2 de tests/windows-guided-lab.test.js (2026-12-07, T-633: entera pasaba su tope: sola, de noche, de 854 s (22/11) a 950-1.000 s desde el 26/11, y en la CI del #2423 se cortó a los 911 s; medidas en una Mac el 7/12: 240, 172, 93, 77, 7 y 0,3 s; quedan unas 317 s y 272 s. El archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.28 (T7, T11, T16): los mismos ensayos con EL PROGRAMA DE VERDAD, en modo de laboratorio, sobre un árbol publicado de juguete armado desde el árbol de trabajo (con la página y el guion de entrada puestos en su lugar y el nombre de un repo de juguete): el alta siguiendo la página —bajar el guion, el plan, instalar, los hooks de git, verificar—, la primera sesión con su espera, la capa del equipo contra el Azure DevOps de juguete, lab-state.json y count-hooks; y la máquina con una versión anterior que se actualiza sola al abrir una sesión. Imitar al exportador vale SÓLO acá: un verde dice que los guiones andan con el programa de verdad; que la copia publicada instala lo dicen el modo de laboratorio sobre la copia del exportador y el pipeline de Windows. Necesita pwsh: sin él se saltea, con constancia; en Windows no corre (ahí corre el ensayo de verdad). Tarda minutos: es del grupo del instalador. Nunca toca la carpeta de usuario de quien la corre.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-guided-lab.p2.test.js",
       "requiere": [],
       "__exclusive": "corre SOLA (2026-10-11): es un laboratorio que lanza muchos procesos (dos servidores de juguete, instalaciones, sesiones con su espera). En la validación #12776 de su rama corrió a la vez que windows-rehearsal.test.js —otro laboratorio— en un agente de 2 núcleos: las dos se frenaron entre sí, la otra pasó su tope de 186 s y quedó «no medida», y ésta terminó al borde del suyo. Sola no compite con nadie; en la validación la corre el trabajo del banco, después del banco.",
       "exclusive": true,

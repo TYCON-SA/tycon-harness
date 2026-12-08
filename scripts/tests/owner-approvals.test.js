@@ -173,6 +173,59 @@ test('Gancho_AnotaElMensajeYElClick_NoElDeOtraSesion', () => {
     tool_input: { answers: { q: 'Sí, aprobar' } }, tool_response: { answers: {} } }), null);
 });
 
+// 🔴 Falla con: en Windows, anotar el click leía la lista entera de procesos (varios segundos con PowerShell). Con varios
+// procesadores ocupados, varias lecturas a la vez vencían su plazo y el click se perdía sin aviso. Ahora lee sólo los
+// padres del gancho, y si igual no puede, el gancho lo dice
+test('Gancho_EnWindows_LeeSoloLosPadres_YSiNoPuedeLoDice', () => {
+  const ini = (s) => `2026-12-08T01:00:0${s}.0000000Z`;
+  const claude = 'C:\\Users\\dev\\.vscode\\extensions\\anthropic.claude-code\\resources\\native-binary\\claude.exe';
+  const nodo = 'C:\\Program Files\\nodejs\\node.exe';
+  const padres = [
+    { pid: 500, ppid: 100, inicio: ini(5), ejecutable: nodo, comando: `"${nodo}" C:/h/scripts/hooks/owner-approval-record.js` },
+    { pid: 100, ppid: 40, inicio: ini(1), ejecutable: claude, comando: `${claude} --output-format stream-json --verbose` },
+    { pid: 40, ppid: 30, inicio: ini(0), ejecutable: 'C:\\Code\\Code.exe', comando: '"C:\\Code\\Code.exe" --type=utility' },
+  ];
+  const pedidos = [];
+  const leerAncestros = ({ pid }) => { pedidos.push(pid); return padres; };
+  const h = oa.lanzadoPorLaHerramienta({ pid: 500, casa: 'C:\\Users\\dev', plataforma: 'win32', leerAncestros });
+  assert.ok(h.ok, h.motivo);
+  assert.deepStrictEqual(pedidos, [500], 'una sola lectura, de los padres del gancho');
+  assert.deepStrictEqual(h.herramienta, { pid: 100, inicio: ini(1) });
+  // una lectura lenta que vence: no anota, lo marca como lectura que no se pudo hacer, y el gancho lo dice
+  const vencida = oa.lanzadoPorLaHerramienta({ pid: 500, casa: 'C:\\Users\\dev', plataforma: 'win32', leerAncestros: () => null });
+  assert.strictEqual(vencida.ok, false);
+  assert.strictEqual(vencida.noLeida, true);
+  const { sinProcesos } = require('../hooks/owner-approval-record.js');
+  assert.match(sinProcesos(vencida, [{ tipo: 'click' }]), /No pude anotar el click de la persona.*no aprobó nada/);
+  // sin un click que anotar (nada, o un «aprobado» escrito), o con otro motivo (lo lanzó la consola de un agente), no dice nada
+  assert.strictEqual(sinProcesos(vencida, []), null);
+  assert.strictEqual(sinProcesos(vencida, [{ tipo: 'mensaje' }]), null);
+  assert.strictEqual(sinProcesos({ ok: false, motivo: 'al gancho lo lanzó la consola de un agente' }, [{ tipo: 'click' }]), null);
+  // la consulta lleva sólo el número del proceso, y un número que no es entero no corre nada
+  const ow = require('../lib/owner-window.js');
+  let consulta = null;
+  ow.leerAncestrosWindows({ pid: 500, spawnSync: (prog, args) => { consulta = args[3]; return { status: 0, stdout: JSON.stringify(padres) }; } });
+  assert.match(consulta, /\$p=500; \$fin=\$false; \$hijo=\$null; for/);
+  // un número ya visto (Windows reusa números y arma ciclos) o un padre que arrancó después que su hijo terminan la cadena
+  assert.match(consulta, /if\(\$vistos\.ContainsKey\(\[int\]\$p\)\)\{ \$fin=\$true; break \}/);
+  assert.match(consulta, /\$x\[0\]\.CreationDate -gt \$hijo\.CreationDate\)\{ \$fin=\$true; break \}/);
+  assert.match(consulta, /-Filter "ProcessId=\$p"/);
+  // una consulta que falla a mitad de la cadena, o una cadena que no termina, falla la lectura entera: nada a medias
+  assert.match(consulta, /\$ErrorActionPreference='Stop'/);
+  assert.match(consulta, /if\(-not \$fin\)\{ exit 3 \}/);
+  assert.strictEqual(ow.leerAncestrosWindows({ pid: 500, spawnSync: () => ({ status: 3, stdout: '' }) }), null);
+  assert.strictEqual(ow.leerAncestrosWindows({ pid: 500, spawnSync: () => ({ status: 1, stdout: JSON.stringify(padres.slice(0, 1)) }) }), null);
+  // sólo los padres no pide hijos ni herramientas; el freno pide los hijos de los padres, y la búsqueda del click, las herramientas
+  assert.doesNotMatch(consulta, /ParentProcessId=|Name='claude\.exe'/);
+  let conHijos = null;
+  ow.leerCercanosWindows({ pid: 500, hijos: true, spawnSync: (prog, args) => { conHijos = args[3]; return { status: 0, stdout: '[]' }; } });
+  assert.match(conHijos, /-Filter "ParentProcessId=\$a"/);
+  let conHerramientas = null;
+  ow.leerCercanosWindows({ pid: 500, herramientas: true, spawnSync: (prog, args) => { conHerramientas = args[3]; return { status: 0, stdout: '[]' }; } });
+  assert.match(conHerramientas, /Name='claude\.exe' OR Name='node\.exe'/);
+  assert.strictEqual(ow.leerAncestrosWindows({ pid: '1; Remove-Item x', spawnSync: () => { throw new Error('no tenía que correr'); } }), null);
+});
+
 test('Gancho_SoloLoQueLanzaLaHerramienta', () => {
   const I = 'Sun Nov  1 20:00:00 2026';
   const base = [{ pid: 1, ppid: 0, inicio: I, comando: '/sbin/launchd' }];
@@ -655,6 +708,34 @@ test('Transcripcion_MensajeQueNoEsDeLaPersonaDeOtraHoraOParaOtraFirma_NoVale', (
   const falsa = path.join(casa, 'falsa.jsonl');
   fs.writeFileSync(falsa, [agente(PIDE), tipeado('Aprobado')].map((r) => JSON.stringify(r)).join('\n'));
   assert.match(oa.validarEnClaude({ ...mensaje('Aprobado', hace(1), 'ses-x'), transcript: falsa }, CTX(casa)).motivo, /no encontré la transcripción/);
+});
+
+// La sesión de una casa de prueba (HOME o USERPROFILE cambiados) guarda su conversación en esa casa, y el click se
+// comprueba sólo en la de la cuenta: la negativa lo dice, y la transcripción de la otra casa no se lee nunca
+test('Transcripcion_EnOtraCasa_LaNegativaDiceLaCausaPrimeroYNoVale', (t) => {
+  const cuenta = casaNueva(t);
+  const prueba = casaNueva(t);
+  transcripcion(prueba, 'ses-a', [cuadro('toolu_1'), respuesta('toolu_1')]);
+  const r = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: prueba, env: {} }));
+  assert.strictEqual(r.ok, false, 'el click de una conversación en otra casa no vale');
+  assert.strictEqual(r.noLeida, true, 'sigue siendo una lectura que no se pudo hacer');
+  // la causa y qué hacer, antes del corte de 200 caracteres de la nota que llega al sitio
+  assert.match(r.motivo.slice(0, 200), /corre con otra casa \(HOME o USERPROFILE cambiados\).*abrí la sesión con la casa de la cuenta/);
+  assert.ok(r.motivo.includes(`está en ${prueba}, no en ${cuenta}`), r.motivo);
+  // con la carpeta de Claude Code movida por CLAUDE_CONFIG_DIR, la casa es la misma: lo que hay que sacar es la variable
+  const config = path.join(prueba, '.claude');
+  const r2 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: { CLAUDE_CONFIG_DIR: config } }));
+  assert.strictEqual(r2.ok, false);
+  assert.strictEqual(r2.noLeida, true);
+  assert.match(r2.motivo.slice(0, 200), /guarda su conversación en CLAUDE_CONFIG_DIR.*abrí la sesión sin esa variable/);
+  assert.ok(r2.motivo.includes(`está en ${config}, no en ${cuenta}`), r2.motivo);
+  assert.doesNotMatch(r2.motivo, /USERPROFILE/);
+  // una CLAUDE_CONFIG_DIR relativa no se resuelve contra ninguna carpeta: la negativa de siempre
+  const r3 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: { CLAUDE_CONFIG_DIR: path.relative(process.cwd(), config) } }));
+  assert.strictEqual(r3.motivo, 'no encontré la transcripción de la sesión ses-a');
+  // sin la transcripción en ninguna otra casa, la negativa de siempre
+  const r4 = oa.validarEnClaude(click(), CTX(cuenta, { casaDelAmbiente: cuenta, env: {} }));
+  assert.strictEqual(r4.motivo, 'no encontré la transcripción de la sesión ses-a');
 });
 
 test('Transcripcion_ClickDeLaPersona_Vale_DeUnGanchoOtraRespuestaOtraHoraNo', (t) => {
@@ -1640,6 +1721,9 @@ const PEOR = {
 const EXPLICA_PEOR = { cambia: `scripts/ci/run-base-controls.sh lee la declaración de otra forma; el freno GIT-C7 no cambia; ${largoDe(5, 'el cambio')}`,
   porque: `la revisión encontró que el juez y el cuadro leían distinto en controls-from-base.json; ${largoDe(5, 'el motivo')}`,
   riesgo: `bajo; ${largoDe(5, 'el riesgo')}`, reemplazadas: 10, historial: '/Users/x/.tycon/state/firmas/explicaciones-0123456789abcdef.md', altoAntes: true };
+// la misma explicación con un riesgo de una vuelta anterior que no es ALTO: el aviso lo cita, y también va en castellano llano
+const EXPLICA_PEOR_CON_OTRO_RIESGO = { ...EXPLICA_PEOR, altoAntes: false, alto: true, conCambios: 4, otrosRiesgosAntes: 3,
+  otroRiesgoAntes: `medio: scripts/lib/owner-window.js deja de frenar por TEST-W2; ${largoDe(4, 'el riesgo de antes')}` };
 
 test('OwnerApprovals_EveryBox_PlainAndShort @T-615 — cada firma del catálogo, en su peor caso: 600 letras sin el sello, sin archivos ni códigos de regla', () => {
   // la única excepción, con su motivo: la sentencia contra producción se ve entera y tal cual, aunque pase el tope
@@ -1654,7 +1738,7 @@ test('OwnerApprovals_EveryBox_PlainAndShort @T-615 — cada firma del catálogo,
   const malas = [];
   for (const s of firmas) {
     const formas = [{ ...PEOR }];
-    if (s.id === 'control-change' || s.id === 'refresh-after-main') formas.push({ ...PEOR, explica: EXPLICA_PEOR }, { ...PEOR, explica: null });
+    if (s.id === 'control-change' || s.id === 'refresh-after-main') formas.push({ ...PEOR, explica: EXPLICA_PEOR }, { ...PEOR, explica: EXPLICA_PEOR_CON_OTRO_RIESGO }, { ...PEOR, explica: null });
     if (s.id === 'adhoc-lane:guardado-ajeno') formas.push({ ...PEOR, todoQueHace: true });
     for (const datos of formas) {
       const q = oa.cuadroDe({ firma: s.id, destino: 'ses-de-prueba-con-un-id-de-36-letras', que: s.approves, siSaleMal: s.ifWrong, huella: 'ab12cd34',
@@ -1669,4 +1753,31 @@ test('OwnerApprovals_EveryBox_PlainAndShort @T-615 — cada firma del catálogo,
     }
   }
   assert.deepStrictEqual(malas, []);
+});
+
+test('T2 OwnerApprovalRecord_ClickDeModo_SeAnota @story-9.5 @ac-2 @ac-22', () => {
+  const { registrosDe } = require('../hooks/owner-approval-record.js');
+  const conSello = '¿Con qué modo de trabajo va el cambio wt/a? Queda registrado con el cambio. (modo de trabajo · sesión ses-a · código 0123456789ab)';
+  const sinSello = '¿Con qué modo de trabajo va el cambio wt/a?';
+  const deOtra = conSello.replace('sesión ses-a', 'sesión ses-b');
+  const evento = (answers) => ({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: 'ses-a', tool_use_id: 'toolu_m', tool_response: { answers } });
+  // con el sello de un cuadro de modo de esta sesión: un renglón de modo, con la opción que sea
+  const uno = registrosDe(evento({ [conSello]: 'Mejora' }), { ahora: AHORA });
+  assert.strictEqual(uno.length, 1);
+  assert.strictEqual(uno[0].tipo, 'modo');
+  assert.strictEqual(uno[0].respuesta, 'Mejora');
+  assert.strictEqual(uno[0].pregunta, conSello);
+  // sin sello, o con el de otra sesión: nada
+  assert.deepStrictEqual(registrosDe(evento({ [sinSello]: 'Mejora' }), { ahora: AHORA }), []);
+  assert.deepStrictEqual(registrosDe(evento({ [deOtra]: 'Mejora' }), { ahora: AHORA }), []);
+  // ninguna de las dos aprueba una firma; y un «Sí, aprobar» en un cuadro de modo no es un click de firma
+  assert.deepStrictEqual(oa.aprobadasDelCuadro({ answers: { [conSello]: 'Mejora' } }), []);
+  assert.deepStrictEqual(oa.aprobadasDelCuadro({ answers: { [sinSello]: 'Mejora' } }), []);
+  assert.deepStrictEqual(oa.aprobadasDelCuadro({ answers: { [conSello]: 'Sí, aprobar' } }), []);
+  assert.ok(registrosDe(evento({ [conSello]: 'Sí, aprobar' }), { ahora: AHORA }).every((r) => r.tipo === 'modo'));
+  // un click de firma de siempre sigue igual
+  assert.strictEqual(oa.aprobadasDelCuadro({ answers: { [PIDE]: 'Sí, aprobar' } }).length, 1);
+  // un cuadro de modo resuelto por ausencia no anota nada
+  assert.deepStrictEqual(registrosDe({ ...evento({ [conSello]: 'Mejora' }), tool_response: { answers: { [conSello]: 'Mejora' }, afkTimeoutMs: 1 } }, { ahora: AHORA }), []);
+  assert.deepStrictEqual(oa.selloDeModo(conSello), { sello: 'modo de trabajo · sesión ses-a · código 0123456789ab', tarea: null, sesion: 'ses-a', codigo: '0123456789ab' });
 });

@@ -220,7 +220,7 @@ function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
     if (p[1] === 'approve-mockup') return `maqueta|${f.destino}`;
     return null;
   }
-  if (guion !== 'run-base-controls.sh' || p[1] !== 'approve') return null;
+  if (![GUION_DE_CONSTANCIAS, ENTRADA_DE_CONSTANCIAS].includes(guion) || p[1] !== 'approve') return null;
   // la firma de un archivo que trajo main (`--file <ruta> --rev <commit>`) es una por archivo, independiente de las
   // otras y del cambio del pedido: no reemplaza ni la reemplazan, la cierra sólo su clave
   if (p.includes('--file')) return null;
@@ -438,6 +438,8 @@ const comoDato = (w) => (/^~\/[\p{L}\p{N}_@%+=:,./-]*$/u.test(w) ? w : `'${Strin
 
 // el guion de las constancias de un cambio de control: se repite siempre desde el arnés instalado
 const GUION_DE_CONSTANCIAS = 'run-base-controls.sh';
+// su entrada de node, al lado del guion: la forma con que la firma se pide en Windows
+const ENTRADA_DE_CONSTANCIAS = 'run-base-controls-window.js';
 
 /**
  * La ruta absoluta del guion de las constancias del arnés instalado de `home`, o null si la máquina no lo tiene (un clon
@@ -461,9 +463,11 @@ function guionInstalado({ home = require('os').homedir() } = {}) {
 function comandoParaRepetir(palabras, opts = {}) {
   const i = palabras.indexOf('--for-session');
   const sin = palabras.filter((_, k) => i < 0 || (k !== i && k !== i + 1));
-  if (path.basename(String(sin[0])) === GUION_DE_CONSTANCIAS) {
+  const nombre = path.basename(String(sin[0]));
+  if (nombre === GUION_DE_CONSTANCIAS || nombre === ENTRADA_DE_CONSTANCIAS) {
     const instalado = 'guionInstalado' in opts ? opts.guionInstalado : guionInstalado(opts.casa ? { home: opts.casa } : {});
-    if (instalado) sin[0] = instalado;
+    // pedida por la entrada de node, se repite por la entrada del instalado, que vive al lado de su guion
+    if (instalado) sin[0] = nombre === GUION_DE_CONSTANCIAS ? instalado : `${instalado.slice(0, instalado.length - GUION_DE_CONSTANCIAS.length)}${ENTRADA_DE_CONSTANCIAS}`;
   }
   const lanzador = path.basename(sin[0]).endsWith('.sh') ? 'bash' : 'node';
   return `${lanzador} ${sin.map(comoDato).join(' ')}`;
@@ -498,7 +502,8 @@ function planDe(casa, destino) {
  * la de otro proceso de la misma sesión no le sirve. null sin saberlo: entonces se mira sin ese filtro.
  */
 function procesoDe(casa, sid, arbol) {
-  const lista = arbol === undefined ? ow().arbolDeLaPlataforma() : arbol;
+  // en Windows, sólo lo cercano: los procesos de la herramienta (la lista entera tarda decenas de segundos)
+  const lista = arbol === undefined ? ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true }) : arbol;
   if (!lista) return null;
   const dir = path.join(claudeDir(casa), 'sessions');
   let nombres;
@@ -577,7 +582,8 @@ function aprobadasSinRepetir({ casa, filas, ahora = Date.now(), arbol, validar }
   if (!firmas.length) return { ids, problemas };
   const coord = oa().coordinadoraConfirmada(casa);
   // los procesos de la máquina, una vez por pasada y no una por firma: leerlos tarda unos 60 ms
-  const procesos = arbol !== undefined ? arbol : ow().arbolDeLaPlataforma();
+  // en Windows, sólo lo cercano: los padres y los procesos de la herramienta (la lista entera tarda decenas de segundos)
+  const procesos = arbol !== undefined ? arbol : ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
   // sin los procesos, `buscar` no puede confirmar de qué proceso es la aprobación de la propia sesión: ninguna se da por
   // aprobada y se dice por qué
   if (!procesos) return { ids, problemas: ['no pude leer los procesos de la máquina: no sé qué firmas ya están aprobadas'] };

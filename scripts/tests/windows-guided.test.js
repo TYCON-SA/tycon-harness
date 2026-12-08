@@ -1837,32 +1837,53 @@ test('Suites_Registration_RunWhenThePageChanges', { skip: !fs.existsSync(path.jo
   const all = Object.values(suites).filter(Array.isArray).flat().filter((s) => s && typeof s.ruta === 'string');
   const entry = (name) => { const found = all.filter((s) => s.ruta === `tests/${name}`); assert.strictEqual(found.length, 1, `${name}: una entrada en suites.json`); return found[0]; };
   const fast = entry('windows-guided.test.js');
-  const lab = entry('windows-guided-lab.test.js');
+  // la de laboratorio va partida en dos (scripts/tests/lib/suite-parts.js): el archivo entero no se registra; sus partes, sí
+  const LAB_PARTS = ['windows-guided-lab.p1.test.js', 'windows-guided-lab.p2.test.js'];
+  const labs = LAB_PARTS.map(entry);
+  assert.ok(!all.some((s) => s.ruta === 'tests/windows-guided-lab.test.js'), 'el archivo entero de la de laboratorio no se registra: van sus partes');
+  // Dos de sus pruebas van atadas: la de la capa del equipo mira la instalación que deja la del alta. El reparto las pone
+  // en la misma parte por lo que tarda cada una, no porque algo las ate. Si una prueba nueva o una medición nueva las
+  // separa, la del equipo falla en su parte sin decir por qué: acá se dice antes, con el mismo reparto que usan las partes.
+  const labSource = fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'windows-guided-lab.test.js'), 'utf8');
+  const labNames = [...labSource.matchAll(/^test\('([^']+)'/gm)].map((found) => found[1]);
+  // una prueba declarada de otra forma (otras comillas, con sangría, salteada) entra al reparto de las partes y acá no
+  // se vería: el reparto de abajo saldría de menos nombres y podría dar verde con las dos pruebas separadas
+  const labCalls = (labSource.match(/^\s*test(?:\.(?:skip|todo|only))?\(/gm) || []).length;
+  assert.strictEqual(labNames.length, labCalls, 'cada prueba de la suite de laboratorio se declara al principio del renglón y con comilla simple, para que este reparto vea las mismas que ven las partes');
+  const labSpec = read('scripts/tests/suite-parts.json').suites['windows-guided-lab.test.js'];
+  assert.strictEqual(labSpec.parts, LAB_PARTS.length, 'las partes registradas son las que dice el reparto');
+  const labPart = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'suite-parts.js')).assign(labNames, labSpec.seconds, labSpec.parts);
+  const partOf = (name) => { const at = labNames.indexOf(name); assert.ok(at >= 0, `${name} sigue en la suite de laboratorio`); return labPart[at]; };
+  assert.strictEqual(partOf('GuidedTeam_LabRun_ToyAzure_StacksTheLayer'), partOf('GuidedInstall_LabRun_ToyPublishedTree_FollowsThePage'), 'la prueba de la capa del equipo corre en la misma parte que la del alta, que le deja la instalación: si el reparto las separa, ajustá las duraciones del reparto o sumá una parte');
   const today = entry('windows-rehearsal.test.js');
   // lo que las dispara: la página pública, el guion de entrada, el texto del alta, los guiones del ensayo, sus datos de
   // prueba y los dos servidores de juguete. En suites.json un patrón es una carpeta («<carpeta>/**»)
   const covers = (patterns, file) => (patterns || []).some((p) => (p.endsWith('/**') ? file.startsWith(p.slice(0, -2)) : p === file));
   const TOUCHED = ['getting-started/windows.md', 'scripts/setup/get-harness.ps1', 'onboarding/new-dev-harness-setup.md', 'scripts/tests/windows/guided-install.js', 'scripts/tests/fixtures/windows/guided-page-ok.md', 'scripts/tests/fixtures/toy-release-server.js', 'scripts/tests/fixtures/toy-azure-server.js'];
-  for (const s of [fast, lab]) for (const f of TOUCHED) assert.ok(covers(s.gate_only_when_touching, f), `${s.ruta} corre al tocar ${f}`);
+  for (const s of [fast, ...labs]) for (const f of TOUCHED) assert.ok(covers(s.gate_only_when_touching, f), `${s.ruta} corre al tocar ${f}`);
   assert.ok(covers(today.gate_only_when_touching, 'getting-started/windows.md'), 'la suite del ensayo de hoy suma la página pública a lo que la dispara');
   assert.ok(!covers(fast.gate_only_when_touching, 'guides/integrations/engram-workflow.md'), 'el control: una guía cualquiera no las dispara');
   // la de laboratorio es pesada (grupo installer), con su excepción firmada por pasar de 45 s. En la validación de una
   // rama manda heavy-suites.json: corre con el instalador (el grupo trae los dos servidores de juguete) y con lo suyo
   const heavy = read('scripts/ci/heavy-suites.json');
-  const labEntry = heavy.suites['windows-guided-lab.test.js'] || {};
-  assert.strictEqual(labEntry.group, 'installer');
-  const inBranch = [...heavy.groups.installer.patterns, ...(labEntry.patterns || [])];
-  for (const f of ['scripts/tests/windows-guided-lab.test.js', 'getting-started/windows.md', 'scripts/setup/get-harness.ps1', 'scripts/tests/windows/guided-install.js', 'scripts/tests/windows/guided-update.js', 'scripts/tests/windows/toy-lab.js', 'scripts/tests/fixtures/toy-release-server.js', 'scripts/tests/fixtures/toy-azure-server.js', 'scripts/setup/harness.js']) assert.ok(covers(inBranch, f), `la de laboratorio corre en la rama al tocar ${f}`);
+  for (const part of LAB_PARTS) {
+    const labEntry = heavy.suites[part] || {};
+    assert.strictEqual(labEntry.group, 'installer', `${part}: del grupo installer`);
+    const inBranch = [...heavy.groups.installer.patterns, ...(labEntry.patterns || [])];
+    for (const f of ['scripts/tests/windows-guided-lab.test.js', 'getting-started/windows.md', 'scripts/setup/get-harness.ps1', 'scripts/tests/windows/guided-install.js', 'scripts/tests/windows/guided-update.js', 'scripts/tests/windows/toy-lab.js', 'scripts/tests/fixtures/toy-release-server.js', 'scripts/tests/fixtures/toy-azure-server.js', 'scripts/setup/harness.js']) assert.ok(covers(inBranch, f), `${part} corre en la rama al tocar ${f}`);
+  }
   assert.ok(!('windows-guided.test.js' in heavy.suites), 'la rápida no es pesada');
   const over = read('scripts/ci/suites-over-limit.json');
-  const exception = (Array.isArray(over.suites) ? over.suites : Object.entries(over.suites || {}).map(([suite, v]) => Object.assign({ suite }, v))).find((s) => s.suite === 'windows-guided-lab.test.js');
-  assert.ok(exception && exception.exception && exception.exception.signed_by, 'con su excepción en suites-over-limit.json');
+  for (const part of LAB_PARTS) {
+    const exception = (Array.isArray(over.suites) ? over.suites : Object.entries(over.suites || {}).map(([suite, v]) => Object.assign({ suite }, v))).find((s) => s.suite === part);
+    assert.ok(exception && exception.exception && exception.exception.signed_by, `${part}: con su excepción en suites-over-limit.json`);
+  }
   const weights = JSON.stringify(read('scripts/ci/suites-weights.json'));
-  for (const name of ['windows-guided.test.js', 'windows-guided-lab.test.js']) assert.ok(weights.includes(name), `${name} tiene su peso`);
+  for (const name of ['windows-guided.test.js', ...LAB_PARTS]) assert.ok(weights.includes(name), `${name} tiene su peso`);
   // las dos viven en el repo público con los guiones y sus datos de prueba: ninguna figura entre las suites que no viajan
   const allow = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'publishing', 'allowlist.json'), 'utf8'));
   const outside = (allow.suitesOutside || []).map((x) => x && x.path);
-  for (const name of ['windows-guided.test.js', 'windows-guided-lab.test.js']) assert.ok(!outside.includes(`tests/${name}`), `${name} no está entre las suites que no viajan`);
+  for (const name of ['windows-guided.test.js', 'windows-guided-lab.test.js', ...LAB_PARTS]) assert.ok(!outside.includes(`tests/${name}`), `${name} no está entre las suites que no viajan`);
   // los archivos nuevos de la carpeta pasan el freno de nombres en castellano
   const mine = ['guided-steps.json', 'guided-page.js', 'toy-lab.js', 'release-photo.js', 'guided-install.js', 'guided-update.js'].map((f) => path.join(DIR, f))
     .concat(['guided-page-ok.md', 'guided-page-changed.md', 'release-photo-before.json', 'release-photo-after.json'].map((f) => path.join(FIXTURES, f)));

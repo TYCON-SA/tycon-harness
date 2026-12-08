@@ -292,7 +292,7 @@ test('T11 OwnerWait_SesionSiguio_AvisaUnaVez @story-8.202 @ac-7', () => {
 
 // 🔴 Falla con: owner-wait termina (y despierta a la coordinadora, que lo relanza) con una novedad que no pide nada, como
 // «siguió», o se traga esa línea en vez de darla con la próxima que sí pide algo (fila 83 b)
-test('T11b OwnerWait_SiguioNoDespierta_SaleConLaProxima — lo que no pide acción queda para la próxima novedad', () => {
+test('T11b OwnerWait_SiguioNoDespierta_SaleConLaProxima — lo que no pide acción queda para la próxima novedad', async () => {
   const t = toy();
   claudeFile(t, OTRA, 'hora-mensajes', { status: 'waiting' });
   claudeFile(t, 'tercera-3', 'tercera', { status: 'waiting' });
@@ -318,7 +318,7 @@ test('T11b OwnerWait_SiguioNoDespierta_SaleConLaProxima — lo que no pide acci�
   vuelta(t2);
   stateFile(t2, OTRA, { permission: null, waitingForOwner: false, waitingFor: null });
   claudeFile(t2, 'tercera-3', 'tercera', { status: 'waiting', dead: true });
-  const fin = C.ownerWait({ ...t2.opts, sessionId: COORD, env: { TYCON_OWNER_WAIT_POLL_MS: '1' } });
+  const fin = await C.ownerWait({ ...t2.opts, sessionId: COORD, env: { TYCON_OWNER_WAIT_POLL_MS: '1' } });
   assert.deepStrictEqual(fin.text.split('\n').sort(), ['hora-mensajes siguió: el permiso ya no está abierto', 'tercera se cerró con un permiso abierto']);
 });
 
@@ -506,6 +506,8 @@ function win(files, { path: p = 'C:\\npm;C:\\Windows' } = {}) {
     read: (f) => { if (!set.has(norm(f)) || set.get(norm(f)) === null) throw new Error('EACCES'); return set.get(norm(f)); },
     exec: () => { throw new Error('where no se corre'); },
     nodePath: 'C:\\node\\node.exe',
+    // los archivos de este Windows no están en el disco: no se prueba si arrancan, salvo que el caso traiga su prueba
+    probe: null,
   };
 }
 
@@ -562,6 +564,154 @@ test('Open_Windows_ClaudeFueraDelPath_LoBuscaDondeLoDejaNpmYElInstalador @fix-wi
   // una variable relativa no se usa: sería la carpeta de la sesión
   const relativa = C.claudeLauncher({ ...fuera({ 'npm\\claude.cmd': NPM_CMD_NODE }, { APPDATA: '.', USERPROFILE: '' }), cwd: 'C:\\sesion' });
   assert.match(relativa.error, /Claude Code no está instalado/);
+});
+
+// El caso: en la carpeta de programas quedó un claude.exe que no sirve (sin su programa, o una copia vieja), primero en
+// el PATH, y el que anda está en la carpeta del usuario. El archivo está: recién al lanzarlo se ve.
+const ROTO = 'C:\\Program Files\\ClaudeCode\\claude.exe';
+const SANO = 'C:\\Users\\a\\.local\\bin\\claude.exe';
+const NPM_DIR = 'C:\\Users\\a\\AppData\\Roaming\\npm';
+const DOS_EN_PATH = 'C:\\Program Files\\ClaudeCode;C:\\Users\\a\\.local\\bin';
+const maquina = (files, p, probe) => { const w = win(files, { path: p }); return { ...w, env: { ...w.env, APPDATA: 'C:\\Users\\a\\AppData\\Roaming', USERPROFILE: 'C:\\Users\\a' }, probe }; };
+// la prueba de arranque de mentira: cada programa contesta lo que diga `dice` (por omisión, la versión 2.1.0), y anota
+// a quién le preguntaron
+const arranque = (dice = {}) => { const f = (l) => { f.vistos.push(l.bin); return dice[l.bin] || { ok: true, version: '2.1.0' }; }; f.vistos = []; return f; };
+const roto = (why) => ({ ok: false, why });
+const noSe = (why) => ({ ok: false, unsure: true, why });
+
+test('Open_Windows_ElPrimerClaudeNoArranca_UsaElQueAnda_YSiNingunoSirveLoDice @T-628', () => {
+  // los dos en el PATH, el roto primero
+  let probe = arranque({ [ROTO]: roto('no se pudo lanzar (ENOENT)') });
+  const r = C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, probe));
+  assert.deepStrictEqual(r, { bin: SANO, prefix: [], where: SANO, skipped: [{ where: ROTO, why: 'no arranca: no se pudo lanzar (ENOENT)' }] });
+  assert.deepStrictEqual(probe.vistos, [ROTO, SANO], 'prueba en el orden del PATH');
+  assert.strictEqual(C.skippedNote(r), ` con ${SANO}; salteé ${ROTO} (no arranca: no se pudo lanzar (ENOENT)): conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH`);
+  assert.strictEqual(C.skippedNote({ bin: SANO, prefix: [] }), '', 'sin nada salteado no dice nada');
+  // el que anda no está en el PATH: lo encuentra donde lo deja el instalador
+  assert.deepStrictEqual(C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, 'C:\\Program Files\\ClaudeCode;C:\\Windows', arranque({ [ROTO]: roto('salió con código 1') }))),
+    { bin: SANO, prefix: [], where: SANO, skipped: [{ where: ROTO, why: 'no arranca: salió con código 1' }] });
+  // el primero anda y es el más nuevo: como siempre, sin nada de más
+  assert.deepStrictEqual(C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, arranque({}))), { bin: ROTO, prefix: [] });
+  assert.deepStrictEqual(C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, arranque({ [SANO]: roto('x') }))), { bin: ROTO, prefix: [] }, 'uno roto detrás del elegido no se nombra');
+  // el de npm se prueba con el programa al que apunta su .cmd
+  probe = arranque({ [ROTO]: roto('x') });
+  const cli = `${NPM_DIR}\\node_modules\\@anthropic-ai\\claude-code\\cli.js`;
+  const viaNpm = C.claudeLauncher(maquina({ [ROTO]: '', [`${NPM_DIR}\\claude.cmd`]: NPM_CMD_NODE }, 'C:\\Program Files\\ClaudeCode', probe));
+  assert.deepStrictEqual([viaNpm.bin, viaNpm.prefix, viaNpm.where], ['C:\\node\\node.exe', [cli], `${NPM_DIR}\\claude.cmd`]);
+  assert.match(C.skippedNote(viaNpm), /^ con C:\\Users\\a\\AppData\\Roaming\\npm\\claude\.cmd; salteé /, 'el aviso nombra el claude elegido, no el node que lo corre');
+  // un .cmd que no se deja leer no corta la búsqueda: sigue con el que anda, y lo dice
+  assert.deepStrictEqual(C.claudeLauncher(maquina({ 'C:\\npm\\claude.cmd': '@echo hola\r\n', [SANO]: '' }, 'C:\\npm', arranque({}))),
+    { bin: SANO, prefix: [], where: SANO, skipped: [{ where: 'C:\\npm\\claude.cmd', why: 'no pude leer a qué programa apunta' }] });
+  assert.match(C.skippedNote({ bin: SANO, prefix: [], where: SANO, skipped: [{ where: 'C:\\npm\\claude.cmd', why: 'no pude leer a qué programa apunta' }] }), /: conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH$/);
+  // la misma carpeta dos veces en el PATH se prueba una vez
+  probe = arranque({ [ROTO]: roto('x') });
+  C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, `C:\\Program Files\\ClaudeCode;c:\\program files\\claudecode;${SANO.slice(0, -11)}`, probe));
+  assert.deepStrictEqual(probe.vistos, [ROTO, SANO]);
+  // todos rotos: dice cuáles encontró y qué pasó con cada uno
+  const ninguno = C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, arranque({ [ROTO]: roto('no se pudo lanzar (ENOENT)'), [SANO]: roto('salió con código 1') })), 'no la cerré');
+  assert.strictEqual(ninguno.error, `ninguno de los 2 Claude Code de esta máquina sirve (${ROTO}: no arranca: no se pudo lanzar (ENOENT); ${SANO}: no arranca: salió con código 1): no la cerré. Reinstalá Claude Code.`);
+  // open y close reciben lo mismo por resolveLauncher
+  assert.strictEqual(C.resolveLauncher({ windows: maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, arranque({ [ROTO]: roto('x') })) }).bin, SANO);
+});
+
+test('Open_Windows_UnaCopiaViejaPrimeroEnElPath_GanaLaVersionMasNueva @T-628', () => {
+  // la copia de la carpeta de programas no se actualiza sola: contesta su versión, pero no conoce las opciones de hoy
+  const viejo = { ok: true, version: '1.0.128' };
+  const r = C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, arranque({ [ROTO]: viejo, [SANO]: { ok: true, version: '2.1.330' } })));
+  assert.deepStrictEqual(r, { bin: SANO, prefix: [], where: SANO, skipped: [{ where: ROTO, why: 'es más viejo: 1.0.128 contra 2.1.330' }] });
+  // se compara por número, no por letras: 2.1.9 es más viejo que 2.1.10
+  assert.strictEqual(C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, arranque({ [ROTO]: { ok: true, version: '2.1.9' }, [SANO]: { ok: true, version: '2.1.10' } }))).bin, SANO);
+  // el más nuevo ya está primero, o los dos son iguales: el del PATH, sin avisos
+  assert.deepStrictEqual(C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, arranque({ [ROTO]: { ok: true, version: '2.2.0' }, [SANO]: viejo }))), { bin: ROTO, prefix: [] });
+  assert.deepStrictEqual(C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, arranque({}))), { bin: ROTO, prefix: [] });
+  // una prueba de arranque que no dice la versión: el orden del PATH
+  assert.deepStrictEqual(C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, () => ({ ok: true }))), { bin: ROTO, prefix: [] });
+});
+
+test('Open_Windows_UnClaudeLentoNoSeDaPorRoto_YUnoSoloNoSePrueba @T-628', () => {
+  // uno solo: no hay qué elegir, no se prueba (una máquina cargada puede tardar más que el tope)
+  let probe = arranque({ [SANO]: roto('x') });
+  assert.deepStrictEqual(C.claudeLauncher(maquina({ [SANO]: '' }, 'C:\\Windows', probe)), { bin: SANO, prefix: [] });
+  assert.deepStrictEqual(probe.vistos, [], 'con uno solo no se lanza nada de más');
+  // el primero no contestó a tiempo y el segundo sí: va el segundo, y lo dice
+  const lento = noSe('no contestó la versión en 15 segundos');
+  assert.deepStrictEqual(C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, arranque({ [ROTO]: lento }))),
+    { bin: SANO, prefix: [], where: SANO, skipped: [{ where: ROTO, why: 'no contestó la versión en 15 segundos' }] });
+  assert.strictEqual(C.skippedNote({ bin: SANO, prefix: [], where: SANO, skipped: [{ where: ROTO, why: 'no contestó la versión en 15 segundos' }] }), ` con ${SANO}; salteé ${ROTO} (no contestó la versión en 15 segundos)`,
+    'de uno que sólo no contestó no se dice que hay que reinstalarlo');
+  // al que no contestó se le pregunta una vez más: el nuevo, primero en el PATH, tardó la primera vez (disco frío) y
+  // una copia vieja contestó enseguida. Sin el segundo intento ganaría la vieja, que no abre sesiones
+  const veces = {};
+  const frio = (l) => { veces[l.bin] = (veces[l.bin] || 0) + 1; if (l.bin === SANO) return veces[l.bin] === 1 ? lento : { ok: true, version: '2.1.330' }; return { ok: true, version: '1.0.128' }; };
+  assert.deepStrictEqual(C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, `${SANO.slice(0, -11)};C:\\Program Files\\ClaudeCode`, frio)), { bin: SANO, prefix: [] });
+  assert.deepStrictEqual(veces, { [SANO]: 2, [ROTO]: 1 }, 'sólo se repite la pregunta al que no contestó');
+  // ninguno contestó a tiempo: el primero, como antes de probar, y con la duda dicha
+  const dudoso = C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, arranque({ [ROTO]: lento, [SANO]: lento })));
+  assert.deepStrictEqual(dudoso, { bin: ROTO, prefix: [], where: ROTO, skipped: [], doubt: 'no contestó la versión en 15 segundos' });
+  assert.strictEqual(C.skippedNote(dudoso), ` con ${ROTO} (no contestó la versión en 15 segundos: lo usé igual)`);
+  // uno roto y después uno del que no se sabe: va el segundo, con la duda y con el roto nombrado
+  const trasRoto = C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, arranque({ [ROTO]: roto('salió con código 1'), [SANO]: lento })));
+  assert.deepStrictEqual(trasRoto, { bin: SANO, prefix: [], where: SANO, skipped: [{ where: ROTO, why: 'no arranca: salió con código 1' }], doubt: 'no contestó la versión en 15 segundos' });
+  // una prueba de arranque que revienta es «no sé», no «roto»
+  probe = (l) => { if (l.bin === ROTO) throw new Error('EPERM'); return { ok: true, version: '2.1.0' }; };
+  assert.deepStrictEqual(C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, DOS_EN_PATH, probe)).skipped, [{ where: ROTO, why: 'no lo pude probar (EPERM)' }]);
+});
+
+test('Open_Windows_UnaCarpetaRelativaDelPathNoSeMira @T-628', () => {
+  // «.» o una carpeta relativa en el PATH es la carpeta de la sesión: un claude.exe plantado ahí no se lanza
+  const plantado = { 'claude.exe': '', 'rel\\claude.exe': '', '.\\claude.exe': '' };
+  assert.match(C.claudeLauncher(win(plantado, { path: '.;rel;C:\\Windows' })).error, /Claude Code no está instalado/);
+  const probe = arranque({});
+  assert.deepStrictEqual(C.claudeLauncher({ ...win({ ...plantado, [SANO]: '' }, { path: `.;rel;${SANO.slice(0, -11)}` }), probe }), { bin: SANO, prefix: [] });
+  assert.deepStrictEqual(probe.vistos, [], 'queda uno solo: ni se prueba');
+  // dos barras solas no son una carpeta de red: serían la raíz de la unidad actual
+  assert.match(C.claudeLauncher(win({ '\\claude.exe': '' }, { path: '//;\\\\' })).error, /Claude Code no está instalado/);
+  // una carpeta de red sí, con cualquiera de las dos barras
+  assert.deepStrictEqual(C.claudeLauncher(win({ '\\\\servidor\\bin\\claude.exe': '' }, { path: '\\\\servidor\\bin' })), { bin: '\\\\servidor\\bin\\claude.exe', prefix: [] });
+  assert.strictEqual(C.claudeLauncher(win({ '\\\\servidor\\bin\\claude.exe': '' }, { path: '//servidor/bin' })).bin, '\\\\servidor\\bin\\claude.exe');
+});
+
+// La prueba de arranque de verdad, contra un claude roto simulado: programas de mkdtemp que contestan como uno sano, como
+// uno al que le falta el programa, como uno que no contesta y como otro programa con el mismo nombre.
+test('LauncherStarts_CorreElProgramaYDiceSiArranca @T-628', () => {
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-roto-'));
+  try {
+    const programa = (nombre, cuerpo) => { const f = path.join(T, `${nombre}.js`); fs.writeFileSync(f, cuerpo); return { bin: process.execPath, prefix: [f] }; };
+    const sano = programa('sano', 'if (process.argv[2] !== "--version") process.exit(9);\nprocess.stdout.write("2.1.0 (Claude Code)\\n");\n');
+    const sinPrograma = programa('roto', 'process.stderr.write("\\nnode:internal/modules/cjs/loader:1228\\n\\u001b[31mError: Cannot find the claude binary\\u001b[39m\\nmás\\n");\nprocess.exit(1);\n');
+    const mudo = programa('mudo', 'process.exit(3);\n');
+    const otro = programa('otro', 'process.stdout.write("Hola, soy otro programa\\n");\n');
+    const colgado = programa('colgado', 'setTimeout(() => {}, 60000);\n');
+    const largo = programa('largo', 'process.stderr.write("error: " + "é".repeat(400) + "\\n");\nprocess.exit(1);\n');
+    assert.deepStrictEqual(C.launcherStarts(sano), { ok: true, version: '2.1.0' }, 'le pide la versión, sale 0 y la contesta');
+    assert.deepStrictEqual(C.launcherStarts(sinPrograma), { ok: false, why: 'Error: Cannot find the claude binary' }, 'el motivo es la línea que nombra el error, sin los colores de la terminal');
+    assert.deepStrictEqual(C.launcherStarts(mudo), { ok: false, why: 'salió con código 3' });
+    const deNode = programa('denode', 'process.stderr.write("node:internal/errors:496\\n    ErrorCaptureStackTrace(err);\\n\\nTypeError: falta algo\\n");\nprocess.exit(1);\n');
+    assert.deepStrictEqual(C.launcherStarts(deNode), { ok: false, why: 'TypeError: falta algo' }, 'la línea de Node que dice dónde nació el fallo no es el motivo');
+    const conAviso = programa('conaviso', 'process.stdout.write("aviso: hay una versión nueva\\n2.3.4 (Claude Code)\\n");\n');
+    assert.deepStrictEqual(C.launcherStarts(conAviso), { ok: true, version: '2.3.4' }, 'la versión puede venir detrás de un aviso');
+    const avisaOtra = programa('avisaotra', 'process.stdout.write("2.9.9 disponible: actualizá\\n1.0.128 (Claude Code)\\n");\n');
+    assert.deepStrictEqual(C.launcherStarts(avisaOtra), { ok: true, version: '1.0.128' }, 'vale la línea que dice de quién es la versión, no la de un aviso');
+    assert.deepStrictEqual(C.launcherStarts({ bin: path.join(T, 'no-esta'), prefix: [] }), { ok: false, why: 'no se pudo lanzar (ENOENT)' }, 'el archivo que falta');
+    assert.deepStrictEqual(C.launcherStarts(otro), { ok: false, unsure: true, why: 'contestó la versión con algo que no reconozco' }, 'salir 0 no alcanza: tiene que contestar una versión');
+    assert.deepStrictEqual(C.launcherStarts(colgado, 1000), { ok: false, unsure: true, why: 'no contestó la versión en 1 segundos' }, 'no contestar a tiempo es «no sé», no «roto»');
+    const dijo = C.launcherStarts(largo).why;
+    assert.deepStrictEqual([Array.from(dijo).length, dijo.endsWith('…')], [161, true], 'un motivo larguísimo se corta por caracteres');
+    assert.strictEqual(C.LAUNCHER_PROBE_TIMEOUT_MS, 15000);
+    // de punta a punta: la búsqueda de Windows con esos programas detrás de cada ruta
+    const detras = { [ROTO]: sinPrograma, [SANO]: sano };
+    const w = { ...win({ [ROTO]: '', [SANO]: '' }, { path: DOS_EN_PATH }), probe: (l) => C.launcherStarts(detras[l.bin]) };
+    assert.deepStrictEqual(C.claudeLauncher(w), { bin: SANO, prefix: [], where: SANO, skipped: [{ where: ROTO, why: 'no arranca: Error: Cannot find the claude binary' }] });
+    assert.match(C.claudeLauncher({ ...w, probe: () => C.launcherStarts(sinPrograma) }).error, /^ninguno de los 2 Claude Code de esta máquina sirve \(/);
+  } finally { fs.rmSync(T, { recursive: true, force: true }); }
+});
+
+test('Open_Windows_SinPruebaInyectadaUsaLaDeVerdad @T-628', () => {
+  // el cableado: sin `probe` en el contexto se lanza cada candidato de verdad. Estas rutas no existen en ningún disco,
+  // así que los dos «no se pueden lanzar»; con `probe: null` no se prueba y gana el primero
+  const { probe: _sinPrueba, ...sinProbe } = win({ 'C:\\no-existe-a\\claude.exe': '', 'C:\\no-existe-b\\claude.exe': '' }, { path: 'C:\\no-existe-a;C:\\no-existe-b' });
+  assert.match(C.claudeLauncher(sinProbe).error, /^ninguno de los 2 Claude Code de esta máquina sirve \(C:\\no-existe-a\\claude\.exe: no arranca: no se pudo lanzar \(/);
+  assert.deepStrictEqual(C.claudeLauncher({ ...sinProbe, probe: null }), { bin: 'C:\\no-existe-a\\claude.exe', prefix: [] });
 });
 
 // ── La guía (AC 20) ────────────────────────────────────────────────────────────────────────────────────────────────

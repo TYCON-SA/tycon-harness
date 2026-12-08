@@ -471,34 +471,33 @@ function review(w, args, extra = {}) {
 const pattern = (s) => ({ patron: 'el pase da todo limpio sin revisar', titulo_llano: 'el pase da todo limpio', forma: 'prueba', texto: 'una prueba', por_que: 'los tres',
   merges: s.a.shas.map((sha) => ({ repo: 'acme-a', sha })) });
 
-test('T4 WeeklyReview_ReadsMainList_EntryHasOnlyNewSections @story-8.312 @ac-4', () => {
+/** Las propuestas de guía abiertas en el tablero de una casa: la revisión las anota por la puerta de los pendientes. */
+function propuestasEn(casa) {
+  const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
+  const r = PD.listSync({ kind: 'propuesta-guia' }, { home: casa, connector: 'site' });
+  assert.strictEqual(r.ok, true, r.detail);
+  return r.value;
+}
+
+test('T4 WeeklyReview_ProposalsToTheDoor_EntryHasOnlyTheReport @story-8.312 @ac-4 @T-596', () => {
+  // las propuestas son pendientes por la puerta: la entrada de la rama de resultados lleva sólo el informe, la lista
+  // congelada no se toca, el clon no cambia, y la misma noche dos veces no repite la propuesta
   const s = week();
   const w = world();
-  // main avanza con una propuesta que el clon todavía no bajó
-  const otro = path.join(w.raiz, 'otro');
-  execFileSync('git', ['clone', '-q', w.remote, otro]);
-  git(otro, ['config', 'user.email', 'lab@example.com']); git(otro, ['config', 'user.name', 'Lab']);
-  fs.appendFileSync(path.join(otro, LIST_REL), '\n## Revisión semanal 2026-10-12 — de main — ⏳ PENDIENTE\n<!-- revision-semanal:2026-10-12:1 -->\n\nde main\n\n---\n');
-  git(otro, ['commit', '-qam', 'propuesta en main']); git(otro, ['push', '-q', 'origin', 'main']);
   const antes = snapshot(w.clone);
   const r = review(w, ['--out', w.clone, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-ops=${s.ops}`, '--stamp', path.join(w.raiz, 'sello')],
     { TYCON_WEEKLY_REVIEW_AGENT: fakeAgent({ patrones: [pattern(s)] }) });
   assert.strictEqual(r.code, 0, r.out);
   const b = branch(w);
   const id = b.ids[0];
-  const nuevas = b.show(`runs/${id}/files/${LIST_REL}`);
-  assert.match(nuevas, /revision-semanal:2026-10-19:1/, 'la sección nueva');
-  assert.ok(!/de main/.test(nuevas) && !/# Guide Update Proposals/.test(nuevas), 'sólo la sección nueva, no la lista entera');
-  assert.ok(b.files.includes(`runs/${id}/files/${REPORT_REL}`), 'y el informe');
+  assert.ok(b.files.includes(`runs/${id}/files/${REPORT_REL}`), 'el informe viaja');
+  assert.ok(!b.files.includes(`runs/${id}/files/${LIST_REL}`), 'la lista congelada no viaja');
+  assert.deepStrictEqual(propuestasEn(w.casa).map((p) => p.key), ['revision-semanal:2026-10-19:1'], 'la propuesta está en la puerta');
   assert.deepStrictEqual(snapshot(w.clone).status, antes.status, 'el clon no cambia');
-  // con la marca de hoy ya en main, la fecha se mira sobre main: no hay secciones nuevas
-  fs.appendFileSync(path.join(otro, LIST_REL), '\n## Revisión semanal 2026-10-19 — ya estaba — ⏳ PENDIENTE\n<!-- revision-semanal:2026-10-19:1 -->\n\nx\n\n---\n');
-  git(otro, ['commit', '-qam', 'la de hoy']); git(otro, ['push', '-q', 'origin', 'main']);
   const r2 = review(w, ['--out', w.clone, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-ops=${s.ops}`, '--stamp', path.join(w.raiz, 'sello2')],
     { TYCON_WEEKLY_REVIEW_AGENT: fakeAgent({ patrones: [pattern(s)] }) });
   assert.strictEqual(r2.code, 0, r2.out);
-  const id2 = branch(w).ids.find((x) => x !== id);
-  assert.ok(!branch(w).files.includes(`runs/${id2}/files/${LIST_REL}`), 'sin secciones nuevas, la entrada no lleva la lista');
+  assert.strictEqual(propuestasEn(w.casa).length, 1, 'la segunda vuelta no la repite');
 });
 
 test('T18 WeeklyReview_PushFailed_Exit5AndKept @story-8.312 @ac-9', () => {
@@ -510,7 +509,7 @@ test('T18 WeeklyReview_PushFailed_Exit5AndKept @story-8.312 @ac-9', () => {
     { TYCON_WEEKLY_REVIEW_AGENT: fakeAgent({ patrones: [pattern(s)] }) });
   assert.strictEqual(r.code, 5, r.out);
   assert.ok(fs.existsSync(RT.keptPath('weekly', REPORT_REL, w.casa)), 'el informe queda en la carpeta de estado');
-  assert.match(fs.readFileSync(RT.keptPath('weekly', LIST_REL, w.casa), 'utf8'), /revision-semanal:2026-10-19:1/, 'y las secciones nuevas');
+  assert.deepStrictEqual(propuestasEn(w.casa).map((p) => p.key), ['revision-semanal:2026-10-19:1'], 'la propuesta ya está en la puerta');
   assert.ok(!fs.existsSync(sello), 'la semana no se sella');
   assert.strictEqual(RT.readStatus(w.casa).pieces.weekly.ok, false);
 });
@@ -524,7 +523,8 @@ test('T19 WeeklyReview_NoPush_StillWritesToOut @story-8.312 @ac-13', () => {
     { TYCON_WEEKLY_REVIEW_AGENT: fakeAgent({ patrones: [pattern(s)] }) });
   assert.strictEqual(r.code, 0, r.out);
   assert.ok(fs.existsSync(path.join(out, REPORT_REL)), 'el informe en --out');
-  assert.match(fs.readFileSync(path.join(out, LIST_REL), 'utf8'), /revision-semanal:2026-10-19:1/);
+  assert.strictEqual(fs.readFileSync(path.join(out, LIST_REL), 'utf8'), '# Guide Update Proposals\n', 'la lista congelada no se toca');
+  assert.deepStrictEqual(propuestasEn(w.casa).map((p) => p.key), ['revision-semanal:2026-10-19:1'], 'la propuesta va a la puerta');
   assert.strictEqual(branch(w), null, 'sin entrada ni empuje');
   assert.ok(!fs.existsSync(path.join(RT.rootDir(w.casa), 'weekly')), 'sin carpeta de trabajo en el estado');
 });

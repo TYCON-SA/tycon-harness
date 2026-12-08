@@ -287,14 +287,14 @@ test('T12 Wip_MotivoVigente_SeVeYVencidoNo @story-8.307 @ac-13', () => {
 
 // ── owner-wait que termina porque esta sesión dejó de ser la coordinadora (R4) ──────────────────────────────────────
 
-test('OwnerWait_DejaDeSerCoordinadora_DicePorQueTermina', () => {
+test('OwnerWait_DejaDeSerCoordinadora_DicePorQueTermina', async () => {
   const t = toy();
   // la primera lectura la ve confirmada (arranca a esperar) y la siguiente ya no: la confirmación se retiró mientras esperaba
   let llamadas = 0;
   const antes = OA.coordinadoraConfirmada;
   OA.coordinadoraConfirmada = (casa, o) => (++llamadas === 1 ? antes(casa, o) : null);
   try {
-    const r = C.ownerWait({ ...t.opts, env: { TYCON_OWNER_WAIT_POLL_MS: '1' } });
+    const r = await C.ownerWait({ ...t.opts, env: { TYCON_OWNER_WAIT_POLL_MS: '1' } });
     assert.strictEqual(r.code, 0);
     assert.match(r.text, /ya no es la coordinadora confirmada/, 'no termina mudo');
   } finally { OA.coordinadoraConfirmada = antes; }
@@ -411,4 +411,79 @@ test('T-580c OwnerWait_ReservaReemplazada_AvisaALaDeAntes_RenovarNo @T-580', () 
   const r = C.ownerWaitOnce(turnOpts(t));
   assert.ok(r.lines.some((l) => /La reserva del turno para «pase de Ana, otra vuelta» \(de Ana\) se reemplazó por la de «pase de Bea» \(de Bea\): avisale a Ana que ya no tiene el turno/.test(l)), r.lines.join('\n'));
   assert.deepStrictEqual(C.ownerWaitOnce(turnOpts(t)).lines.filter((l) => /reserva/i.test(l)), []);
+});
+
+// ── owner-wait no junta memoria vuelta a vuelta ─────────────────────────────────────────────────────────────────────
+// Cada vuelta relee el registro de fondo de Claude Code y arma las cerradas; la espera entre vueltas tiene que ceder al
+// bucle de eventos, donde corre la recolección de basura de Node. Un proceso que no cede nunca junta esa basura y su
+// memoria sube sin parar. Corre en otro proceso, con su propia casa de prueba, y mide en cada vuelta.
+
+/** Lo que corre el proceso hijo: owner-wait real en una casa de juguete, con la memoria anotada en cada vuelta. */
+function owMemoriaHijo(raiz, casaBase, vueltasPedidas) {
+  const fs = require('fs');
+  const path = require('path');
+  const DS = require(path.join(raiz, 'scripts', 'lib', 'delegated-signing.js'));
+  const OA = require(path.join(raiz, 'scripts', 'lib', 'owner-approvals.js'));
+  const { stateDir } = require(path.join(raiz, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+  const C = require(path.join(raiz, 'scripts', 'tools', 'coordination.js'));
+  const home = path.join(casaBase, 'home');
+  const arnes = path.join(casaBase, 'arnes');
+  fs.mkdirSync(arnes, { recursive: true });
+  fs.writeFileSync(path.join(arnes, 'team-profile.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' } }));
+  fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
+  const state = stateDir(home);
+  fs.mkdirSync(path.join(state, 'active'), { recursive: true });
+  const ahora = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  const coord = 'coord-sid-1';
+  const d = { name: 'relay-designation', status: 'ok', ts: iso(ahora), sesion: coord, rol: 'coordinadora', quien: 'el dueño', cita: 'Esta sesión es la coordinadora' };
+  fs.writeFileSync(path.join(state, 'gates.log'), `${JSON.stringify(d)}\n${JSON.stringify(DS.confirmationRecord(d, iso(ahora)))}\n`);
+  fs.writeFileSync(path.join(home, '.claude', 'sessions', `${coord}.json`), JSON.stringify({ pid: process.pid, sessionId: coord, name: 'Coordinadora', status: 'busy', statusUpdatedAt: ahora, cwd: casaBase }));
+  // el registro de fondo de un día de trabajo: muchas sesiones levantadas y 90 que Claude Code cerró
+  const renglones = [];
+  for (let i = 0; i < 3600; i += 1) renglones.push(`[${iso(ahora - (3600 - i) * 20000)}] [bg] bg claimed-spare ${(0x10000000 + i).toString(16)} (fleet)`);
+  for (let i = 0; i < 90; i += 1) {
+    const corto = (0xa0000000 + i).toString(16);
+    renglones.push(`[${iso(ahora - (90 - i) * 600000)}] [bg] bg retire ${corto}: idle-prompt, idle 8h`);
+    fs.mkdirSync(path.join(home, '.claude', 'jobs', corto), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'jobs', corto, 'state.json'), JSON.stringify({ state: 'working', name: `trabajo-${i}`, sessionId: `${corto}-sesion`, daemonShort: corto, cwd: casaBase }));
+  }
+  fs.writeFileSync(path.join(home, '.claude', 'daemon.log'), `${renglones.join('\n')}\n`);
+  const opts = { home, arnes, sessionId: coord, env: { TYCON_OWNER_WAIT_POLL_MS: '1' }, ownerWaits: () => ({ esperas: [], problemas: [] }) };
+  const confirmada = OA.coordinadoraConfirmada;
+  let vueltas = -1;
+  const heap = [];
+  // cada vuelta pregunta una vez quién es la coordinadora: ahí se mide, y tras las vueltas pedidas deja de serlo
+  OA.coordinadoraConfirmada = (casa, o = {}) => {
+    if (vueltas >= 0) heap.push(process.memoryUsage().heapUsed);
+    vueltas += 1;
+    return vueltas > vueltasPedidas ? null : confirmada(casa, { arnes, ...o });
+  };
+  // las cerradas ya anunciadas, como en una máquina que lleva rato con owner-wait
+  C.ownerWaitOnce(opts);
+  vueltas = 0;
+  Promise.resolve(C.ownerWait(opts)).then((r) => {
+    process.stdout.write(JSON.stringify({ heap, fin: r.text }));
+  });
+}
+
+test('OwnerWait_MilesDeVueltas_LaMemoriaNoCrece', () => {
+  const { spawnSync } = require('child_process');
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'ow-memoria-'));
+  // la casa del arnés sale de la de prueba aunque la máquina la mude con TYCON_HOME; sin medir cobertura, que haría las
+  // vueltas mucho más lentas sin cambiar lo que se mide
+  const env = { ...process.env, HOME: path.join(casa, 'home'), USERPROFILE: path.join(casa, 'home'), TMPDIR: casa, TYCON_HOME: '' };
+  delete env.NODE_V8_COVERAGE;
+  const r = spawnSync(process.execPath, ['-e', `(${owMemoriaHijo.toString()})(process.argv[1], process.argv[2], 2000)`, ROOT, casa], {
+    encoding: 'utf8', timeout: 120000, env,
+  });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const { heap, fin } = JSON.parse(r.stdout);
+  assert.match(fin, /ya no es la coordinadora confirmada/, 'terminó por las vueltas pedidas, no por una novedad');
+  assert.ok(heap.length >= 2000, `midió ${heap.length} vueltas`);
+  // la segunda quinta parte contra la última: la primera es el arranque
+  const quinto = Math.floor(heap.length / 5);
+  const promedio = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length / 1048576;
+  const crecio = promedio(heap.slice(-quinto)) - promedio(heap.slice(quinto, 2 * quinto));
+  assert.ok(crecio < 8, `la memoria de JavaScript creció ${crecio.toFixed(1)} MB entre la primera y la última parte de las vueltas`);
 });

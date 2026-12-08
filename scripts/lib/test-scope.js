@@ -34,7 +34,7 @@ const sp = require('./shell-parse.js');
 
 // Si el texto no nombra ninguna de estas, no hay nada que mirar. El guion del freno filtra con la misma lista
 // (NOMBRA_PRUEBAS) antes de arrancar Node: si se agrega una herramienta acá, va también allá.
-const NOMBRA = /dotnet|npm|pnpm|pnpx|yarn|bunx?|npx|vitest|jest|pytest|py\.test|(?:pwsh|powershell)[^\n]{0,300}\s-e/i;
+const NOMBRA = /dotnet|npm|pnpm|pnpx|yarn|bunx?|npx|vitest|jest|pytest|py\.test|node\b[\s\S]{0,2000}?\s--test|(?:pwsh|powershell)[^\n]{0,300}\s-e/i;
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'ksh', 'dash', 'fish']);
 // los programas que este lector sabe seguir: sirven para encontrar el comando adentro de un envoltorio
@@ -634,6 +634,7 @@ function programaDe(w, ctx, out, seg) {
   if (prog === 'node' && resto.length && /(?:^|\/)(?:vitest|jest)(?:\/|\.m?js$|$)/.test(resto[0].texto.replace(/\\/g, '/'))) {
     return herramienta(/vitest/.test(resto[0].texto) ? 'vitest' : 'jest', resto.slice(1).filter((x, k) => !(k === 0 && /^bin\//.test(x.texto))), ctx, out, seg);
   }
+  if (prog === 'node') return nodeTest(resto, ctx, out, seg);
 
   // ── las herramientas ─────────────────────────────────────────────────────────────────────────────────
   if (prog === 'dotnet') {
@@ -652,6 +653,7 @@ const ACOTA_JS = OPCIONES.js.acota;
 const VALOR_PYTEST = OPCIONES.pytest.valor;
 const VALOR_DOTNET = OPCIONES.dotnet.valor;
 const FILTRO_DOTNET = OPCIONES.dotnet.filtro;
+const VALOR_NODE = OPCIONES.node.valor;
 
 /** Una palabra que, como argumento suelto, acota: un archivo o carpeta concreta, no `.`, `./` ni algo variable. */
 function acotaPosicional(x, ctx) {
@@ -671,6 +673,32 @@ const pareceRutaPytest = (x) => /[\\/]|\.py\b|::|\s|test/i.test(x.dinamica ? x.f
 const BOOLEANAS_JS = new Set(OPCIONES.js.sinValor);
 const BOOLEANAS_PYTEST = new Set(OPCIONES.pytest.sinValor);
 const BOOLEANAS_DOTNET = new Set(OPCIONES.dotnet.sinValor);
+const BOOLEANAS_NODE = new Set(OPCIONES.node.sinValor);
+
+/**
+ * `node … --test …`: las opciones del node van antes del guion, y con `--test` las palabras sueltas son los archivos de
+ * pruebas. Sin ninguno, node corre todas las pruebas de la carpeta; el filtro de nombres (`--test-name-pattern`) no acota,
+ * porque node arranca igual cada archivo. Un archivo que es sólo una variable (`$c`, `"${X}"`, `$(…)`) tampoco: el freno
+ * no sabe qué llega (en zsh una variable con espacios llega como UN argumento, y node la toma como un patrón sin
+ * archivos). Sin `--test` antes del guion, no son pruebas.
+ */
+function nodeTest(resto, ctx, out, seg) {
+  let prueba = false;
+  const sueltas = [];
+  for (let i = 0; i < resto.length; i++) {
+    const x = resto[i]; const t = x.texto;
+    if (t === '--') { sueltas.push(...resto.slice(i + 1)); break; }
+    if (esOpcion(t)) {
+      if (t === '--test') prueba = true;
+      else if (llevaValor(t, VALOR_NODE, BOOLEANAS_NODE, resto[i + 1])) i++;
+      continue;
+    }
+    if (!prueba) return;   // el guion: lo que sigue son sus argumentos
+    sueltas.push(x);
+  }
+  if (!prueba) return;
+  out.push({ tipo: sueltas.some((x) => acotaPosicional(x, ctx)) ? 'acotada' : 'suite', comando: seg, escape: ctx.escape });
+}
 
 /** ¿La opción `t` se lleva la palabra que sigue? Las de la lista, y toda larga que no es booleana ni lleva `=`. */
 function llevaValor(t, conValor, booleanas, siguiente) {
@@ -688,7 +716,9 @@ function herramienta(cual, args, ctx, out, seg) {
       if (t === '--') break;   // lo que sigue va a la configuración de la corrida, no filtra
       const [o, v] = t.includes('=') && t.startsWith('-') ? [t.slice(0, t.indexOf('=')), t.slice(t.indexOf('=') + 1)] : [t, null];
       if (FILTRO_DOTNET.includes(o)) {
-        const valor = v !== null ? v : (args[i + 1] && !esOpcion(args[i + 1].texto) ? args[++i].texto : '');
+        // un filtro que es sólo una variable (`--filter "$F"`) no acota: vacía, corre todo; vale lo que queda fijo
+        const w = v !== null ? palabra(JSON.stringify(v)) : (args[i + 1] && !esOpcion(args[i + 1].texto) ? args[++i] : null);
+        const valor = !w ? '' : w.dinamica ? w.fijo : w.texto;
         if (valor.trim()) return hallazgo(true);
         continue;
       }

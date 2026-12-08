@@ -898,8 +898,8 @@ function cmdStartWarning(part, mensaje) {
 // Cerrar una historia por su salida prevista: `close-as-debt --reason "<texto>" --debt <DEF-id>`. El permiso de la
 // persona lo pide el freno de seguridad (ESC-C4, en la ventana de permiso) antes de que esto corra. El marcador recibe `cierre = deuda` y la ejecución
 // SIGUE: la deuda tiene que llegar al commit (revisores sobre lo que sí cambió, el pase y la línea `Deuda:`); el
-// `clear` del final conserva el cierre escrito. La deuda tiene que estar anotada antes: en la historia o en el
-// `tasks/todo.md` de su repo.
+// `clear` del final conserva el cierre escrito. La deuda tiene que estar anotada antes: por la puerta de los pendientes
+// (una deuda abierta con esa clave), en la historia, o en el `tasks/todo.md` congelado de su repo (las de antes de T-596).
 function cmdCloseAsDebt(args) {
   // el motivo y la deuda viajan en el volcado que sube al buzón: sin rutas, credenciales ni correos (el saneador de la
   // subida); sin él en este árbol, el texto como vino
@@ -929,10 +929,21 @@ function cmdCloseAsDebt(args) {
   }
   const palabra = new RegExp(`(^|[^\\w.-])${deuda.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w-]|\\.(?![\\w-]))`);
   const tiene = (f) => { try { return palabra.test(fs.readFileSync(f, 'utf8')); } catch (_) { return false; } };
-  if (!((story && tiene(story)) || (todo && tiene(todo)))) {
-    console.error(`marker.js close-as-debt: la deuda ${deuda} no está anotada. Anotala antes en el Dev Agent Record de la historia`);
-    console.error(`  (${story || marker.storyPath || 'la historia'})${todo ? ` o en ${todo}` : ''}, con lo que quedó pendiente, y volvé a correr esto.`);
-    console.error('  El repo puede no tener tasks/todo.md: alcanza con la historia.');
+  // la deuda se anota por la puerta de los pendientes (T-596); el tasks/todo.md congelado vale por las de antes
+  const enLaPuerta = () => {
+    try {
+      const r = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'pending', 'pending.js')).listSync({ kind: 'deuda' });
+      return r.ok ? (r.value.some((d) => d.key === deuda) ? 'si' : 'no') : `${r.reason}: ${r.detail}`;
+    } catch (e) { return String((e && e.message) || e).split('\n')[0]; }
+  };
+  const puerta = (story && tiene(story)) || (todo && tiene(todo)) ? 'si' : enLaPuerta();
+  if (puerta !== 'si') {
+    console.error(`marker.js close-as-debt: la deuda ${deuda} no está anotada. Anotala antes por la puerta de los pendientes`);
+    // con la ruta entera (la sesión corre en el repo del producto, que no tiene scripts/tools) y entre comillas: puede
+    // tener espacios, o barras invertidas que la consola de Windows se come
+    console.error(`  (node "${path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'tools', 'pending.js')}" create --kind deuda --key ${deuda} --title "<qué quedó pendiente>"${marker.storyId ? ` --story ${marker.storyId}` : ''})`);
+    console.error(`  o en el Dev Agent Record de la historia (${story || marker.storyPath || 'la historia'}), y volvé a correr esto.`);
+    if (puerta !== 'no') console.error(`  No pude leer los pendientes (${puerta}): si ya la anotaste ahí, volvé a correr esto cuando se pueda leer.`);
     process.exit(2);
   }
   // lo firma una persona, o la coordinadora por delegación; recién con la firma se escribe, sobre el marcador que quedó

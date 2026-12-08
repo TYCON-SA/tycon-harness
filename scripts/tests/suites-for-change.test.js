@@ -633,11 +633,27 @@ const NO_HISTORY = (!RENAMES && 'NO MEDIDO — copia pública sin scripts/lib/re
   || (HISTORY_REDS.some(([c]) => gitOut(['cat-file', '-e', `${c}^{commit}`]).status !== 0)
   && 'NO MEDIDO — este clon no trae los merges de la historia (clon superficial o de otro repo)');
 
+// Una suite partida (`x.p1.test.sh`, `x.p2.test.sh`) era, en un árbol viejo, el archivo entero `x.test.sh`. Ese archivo
+// lleva la entrada de pesada de sus partes, con el patrón de cada parte pasado al archivo entero (así nunca queda sin
+// patrón propio): el selector lo juzga como la pesada que era, y no como una común que corre por cualquier cambio.
+function heavyWithWholeFiles(heavy) {
+  const h = JSON.parse(JSON.stringify(heavy));
+  for (const [name, entry] of Object.entries(heavy.suites)) {
+    const m = name.match(/^(.*)\.p\d+\.test\.(sh|js)$/);
+    const whole = m && `${m[1]}.test.${m[2]}`;
+    if (whole && !h.suites[whole]) h.suites[whole] = { ...entry, patterns: [...new Set((entry.patterns || []).map((p) => p.replace(/\.p\d+\.test\./, '.test.')))] };
+  }
+  return h;
+}
+const HEAVY_FILE = path.resolve(__dirname, '..', 'ci', 'heavy-suites.json');
+
 // Los rojos de `reds` que el selector actual, con --deps y el heavy-suites.json del repo, habría salteado en la rama.
 function historyMissed(reds) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'suites-for-change-history-')));
   clones.push(base);
   fs.writeFileSync(path.join(base, 'nightly.json'), JSON.stringify({ ts: new Date().toISOString(), complete: true, failures: [] }));
+  const heavyFile = path.join(base, 'heavy-suites.json');
+  fs.writeFileSync(heavyFile, JSON.stringify(heavyWithWholeFiles(JSON.parse(fs.readFileSync(HEAVY_FILE, 'utf8')))));
   const missed = [];
   for (const merge of [...new Set(reds.map(([c]) => c))]) {
     const tree = path.join(base, merge.slice(0, 8));
@@ -654,7 +670,7 @@ function historyMissed(reds) {
     fs.writeFileSync(path.join(tree, '..', `${merge}-code.txt`), `${code.join('\n')}\n`);
     const r = spawnSync(process.execPath, [SCRIPT, '--suites', path.join(tree, 'scripts', 'tests', 'suites.json'), '--scripts', path.join(tree, 'scripts'),
       '--skills', SKILLS, '--changed', path.join(base, `${merge}-code.txt`), '--changed-with-docs', path.join(base, `${merge}-all.txt`),
-      '--heavy', path.resolve(__dirname, '..', 'ci', 'heavy-suites.json'), '--deps', '--nightly', path.join(base, 'nightly.json')], { encoding: 'utf8' });
+      '--heavy', heavyFile, '--deps', '--nightly', path.join(base, 'nightly.json')], { encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.doesNotMatch(r.stderr, /toca cómo se eligen las suites/, `${merge}: el caso no mide nada si el cambio toca el selector (corre todo)`);
     const run = r.stdout.split('\n').filter((l) => l.startsWith('RUN\t')).map((l) => path.basename(l.slice(4)));
@@ -740,11 +756,13 @@ test('T25 SuiteDeps_HeavySharedNet_StillRuns — la red corre todas; sin --deps 
 });
 
 test('T27 SuiteDeps_HistoryHeavyReds_WouldHaveRun — los rojos de pesadas de la historia, con la red achicada', { skip: NO_RULE || NO_HISTORY }, () => {
-  const real = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'ci', 'heavy-suites.json'), 'utf8'));
+  const real = JSON.parse(fs.readFileSync(HEAVY_FILE, 'utf8'));
   for (const p of ['scripts/lib/**', 'scripts/publishing/**', 'pipelines/**', 'skills/**', 'agents/**']) {
     assert.ok(!real.shared.patterns.includes(p), `la contraprueba mide la red achicada: ${p} ya no está en shared`);
   }
-  const heavyReds = HISTORY_REDS.filter(([, suite]) => namesOf(suite).some((n) => real.suites[n]));
+  // una pesada partida cuenta por sus partes, como la juzga historyMissed en el árbol viejo
+  const heavy = heavyWithWholeFiles(real);
+  const heavyReds = HISTORY_REDS.filter(([, suite]) => namesOf(suite).some((n) => heavy.suites[n]));
   // tres: el instalador, la máquina limpia y el freno de producción
   assert.ok(heavyReds.length >= 3, `los rojos de pesadas de la historia (${heavyReds.length})`);
   const missed = historyAll().filter((m) => heavyReds.some(([, suite]) => m.startsWith(`${suite} (`)));
@@ -1107,12 +1125,13 @@ function nightlyRan(dir, { ran, unmeasured = [], ageHours = 10, complete = false
     complete, failures: unmeasured.map((n) => `${n}(no-medida)`), unmeasured: unmeasured.map((n) => `${n}(no-medida)`), ran }));
 }
 // `addedRemoved`: lo que el cambio agrega o borra; null = la validación no pudo calcularlo (no pasa la lista).
-function directPlan(dir, changed, { photo = true, addedRemoved = [] } = {}) {
+function directPlan(dir, changed, { photo = true, addedRemoved = [], queue = false } = {}) {
   fs.writeFileSync(path.join(dir, 'changed.txt'), `${changed.join('\n')}\n`);
   const args = [path.join(dir, 'scripts', 'ci', 'suites-for-change.js'), '--suites', path.join(dir, 'scripts', 'tests', 'suites.json'),
     '--scripts', path.join(dir, 'scripts'), '--skills', SKILLS, '--heavy', path.join(dir, 'scripts', 'ci', 'heavy-suites.json'),
     '--changed', path.join(dir, 'changed.txt'), '--direct'];
   if (photo) args.push('--nightly', path.join(dir, 'nightly.json'));
+  if (queue) args.push('--net-queue');
   if (addedRemoved) {
     fs.writeFileSync(path.join(dir, 'added-removed.txt'), addedRemoved.length ? `${addedRemoved.join('\n')}\n` : '');
     args.push('--added-removed', path.join(dir, 'added-removed.txt'));
@@ -1274,6 +1293,19 @@ test('Direct_WhenInDoubt_RunsEverything — sin foto, foto vieja, foto sin la li
     assert.deepStrictEqual(p.run.sort(), ALL4, `tocar ${f} corre todo\n${p.err}`);
     assert.match(p.err, /corre todo/, f);
   }
+});
+
+// En un pedido del repo público la red de lo salteado es la cola de merge, que corre todas antes de main (T-625)
+test('Direct_NetQueue_SkipsWithoutPhoto_AndSaysTheQueueRunsThem @T-625 — con la cola de red no hace falta la foto nocturna', { skip: NO_RULE }, () => {
+  const dir = depsRepo();
+  const p = directPlan(dir, ['scripts/lib/util.js'], { photo: false, queue: true });
+  assert.deepStrictEqual(p.run.sort(), ['a.test.js', 'c.test.js'], `sin foto, con la cola: corre sólo lo que nombra el cambio\n${p.err}`);
+  assert.ok(p.skip.length, 'saltea algo');
+  for (const s of p.skip) assert.match(s, /^SKIP\t[^\t]+\tsu código no nombra nada de lo que tocó el cambio: la corre la cola de merge antes de main$/);
+  assert.match(p.err, /la red de lo salteado es la cola de merge/);
+  assert.deepStrictEqual(directPlan(dir, ['scripts/lib/util.js'], { photo: false }).run.sort(), ALL4, 'sin la cola y sin foto, como siempre: corre todo');
+  const elige = directPlan(dir, ['scripts/ci/suites-for-change.js'], { photo: false, queue: true });
+  assert.deepStrictEqual(elige.run.sort(), ALL4, `tocar cómo se elige corre todo también con la cola\n${elige.err}`);
 });
 
 test('Direct_NightlyPipeline_RunsItsOwnSuites — un YAML nocturno o a mano no cambia qué corre un pedido; el del pedido, el pre-commit y las plantillas sí', { skip: NO_RULE }, () => {

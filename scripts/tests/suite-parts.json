@@ -618,6 +618,17 @@
         "Migration_AzureOrg_SameGolden_nightly-deployments.test.js @story-8.85 @ac-27": 12.0,
         "Migration_InstalledHooksAndSettings_OldPathsReplaced @story-8.85 @ac-27": 0.4
       }
+    },
+    "windows-guided-lab.test.js": {
+      "parts": 2,
+      "seconds": {
+        "GuidedInstall_LabRun_ToyPublishedTree_FollowsThePage": 92.7,
+        "GuidedTeam_LabRun_ToyAzure_StacksTheLayer": 7.0,
+        "PacksUpdate_LabRun_KeepsEveryPiece_NoPackRemovesOnlyPackPieces": 239.6,
+        "GuidedUpdate_LabRun_TwoSessions_HeldSettings_EndsOnTheNewVersion": 77.0,
+        "GuidedUpdate_LabRun_Auto_ReachesTheNewVersionByItself": 171.7,
+        "T17 ToyGitHub_FileOverOneMegabyte_ServedWholeByRawAndCodeload @story-8.268 @ac-13": 0.3
+      }
     }
   }
 }

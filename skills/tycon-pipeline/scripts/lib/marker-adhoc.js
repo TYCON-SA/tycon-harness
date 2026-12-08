@@ -347,8 +347,11 @@ function cmdAdhoc(sub, payloadJson) {
     if (r.stderr) process.stderr.write(r.stderr);
     const codigo = r.error ? 127 : (r.status === null ? 1 : r.status);
     const { cuantasPruebas, TOPE } = require('./zero-tests.js');
-    const salida = `${r.stdout || ''}${r.stderr || ''}${r.error ? `\n${r.error.message}` : ''}`.slice(-TOPE);
-    const pruebas = { comando: comando.join(' '), codigo, at: nowIso(), huella, salida };
+    const entera = `${r.stdout || ''}${r.stderr || ''}${r.error ? `\n${r.error.message}` : ''}`;
+    const salida = entera.slice(-TOPE);
+    // cuántas corrieron se cuenta sobre la salida entera, antes de recortarla: con lo guardado, un recorte puede perder
+    // el resumen de una parte y dar cero, o dejar sólo archivos sin pruebas de node y dar más de cero
+    const pruebas = { comando: comando.join(' '), codigo, at: nowIso(), huella, salida, cuantas: codigo === 0 ? cuantasPruebas(entera, comando.join(' '), { entera: true }) : null };
     const ahora = io.readAdhoc(STATE_DIR, estado.SID) || a;
     // con `--repo`, la corrida de ese repo, con su huella; en un carril de un solo repo también vale como la general
     const conRepo = repo ? { pruebasPorRepo: { ...(ahora.pruebasPorRepo || {}), [repo]: { ...pruebas, huella: huellaDelRepo } } } : {};
@@ -357,7 +360,7 @@ function cmdAdhoc(sub, payloadJson) {
     io.writeAdhoc(STATE_DIR, estado.SID, { ...ahora, ...(unSoloRepo ? { pruebas } : {}), ...conRepo });
     appendLog('adhoc.log', { kind: 'ADHOC_TEST', comando: pruebas.comando, codigo, huella, ...(repo ? { repo } : {}) });
     // un comando que sale 0 sin correr ninguna prueba no es verde (@story-9.3): sale 1, y el freno de guardar no guarda
-    const cuantas = codigo === 0 ? cuantasPruebas(salida, pruebas.comando) : null;
+    const cuantas = pruebas.cuantas;
     if (codigo === 0 && cuantas === 0) {
       console.error('marker.js adhoc test: sin pruebas: el comando no corrió ninguna; anotado: así no guarda.');
       process.exit(1);
@@ -834,6 +837,14 @@ function cmdAdhoc(sub, payloadJson) {
       const antes = Number(payload.maxFiles) > 0 ? `pediste ${pedido}` : `tenía ${pedido}`;
       console.error(`⚠ marker.js adhoc set: por la delegación el cupo queda en hasta ${maxFiles} archivos (${antes}); uno mayor lo aprueba una persona en su ventana.`);
     }
+    // el modo de trabajo del camino corto que se abre (scripts/lib/work-mode-choice.js), detrás de su LIVE: apagado hasta
+    // la salida de los modos. Por la salida de errores: el JSON queda igual
+    if (!existing) {
+      let WMC = null;
+      try { WMC = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { WMC = null; }
+      const modo = modoAlAbrir({ WMC, repo: process.cwd(), quienLlama: estado.SID, destino });
+      if (modo) console.error(modo.ok ? `modo de trabajo: registrado «${modo.registro.nombre}»` : `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}`);
+    }
     process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
     // el aviso de las pruebas, al abrir y no recién al guardar; por la salida de errores: el JSON queda igual (@story-8.319)
     console.error(`Si este camino corto cambia código, guardar pide una corrida en verde: ${require('./open-runs.js').markerEstable(os.homedir())} adhoc test -- <el comando de las pruebas>. Si cambiás código después, se vence.`);
@@ -844,6 +855,17 @@ function cmdAdhoc(sub, payloadJson) {
   process.exit(2);
 }
 
+/**
+ * El modo de trabajo del camino corto que se abre. El cuadro lo ve y lo contesta la sesión que corre el comando, también
+ * con `--for-session`: el gancho anota el click con esa sesión, así que el registro se busca con ella y no con la destino.
+ * `destino` queda en la firma por claridad: el registro va por la carpeta y la rama, no por la sesión.
+ */
+// eslint-disable-next-line no-unused-vars
+function modoAlAbrir({ WMC, repo, quienLlama, destino }) {
+  if (!WMC) return null;
+  return WMC.atEntry({ live: WMC.LIVE, repo, sesion: quienLlama });
+}
+
 module.exports = {
-  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc,
+  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, modoAlAbrir,
 };

@@ -129,6 +129,9 @@ test('T5 Cli_LaUltimaLineaDiceElConteo — y «sin pruebas» se cuenta como 0', 
   // un corredor que no corrió ninguna: «sin pruebas», no un verde
   const cero = lab.probar(r.lab, { out, comando: [process.execPath, '-e', "console.log('ℹ tests 0')"] }, ctx);
   assert.equal(cero.pruebas, 0);
+  // …aunque escriba mucho: la salida es entera, no un recorte en el que no se puede decidir
+  const largo = lab.probar(r.lab, { out, comando: [process.execPath, '-e', "console.log('x'.repeat(5000)); console.log('ℹ tests 0')"] }, ctx);
+  assert.equal(largo.pruebas, 0);
   // la línea de comandos sobre la raíz real de la máquina: uso y laboratorio ajeno salen 2
   const uso = spawnSync(process.execPath, [LAB_JS, 'commit'], { encoding: 'utf8' });
   assert.equal(uso.status, 2);
@@ -382,12 +385,14 @@ test('T19 Git_NoHeredaElRepoDeAfuera — con GIT_DIR de otro repo, el commit que
 });
 
 // T20 NodeTestSinArchivos_EsLaSuiteEntera
-// 🔴 Falla con: `node --test` sin archivos, que corre todas las pruebas de la carpeta, aceptado como acotado.
-test('T20 NodeTestSinArchivos_EsLaSuiteEntera — sin archivo ni patrón se rechaza', () => {
+// 🔴 Falla con: `node --test` sin archivos, que corre todas las pruebas de la carpeta, aceptado como acotado; también con
+// sólo un filtro de nombres, que no acota (node arranca cada archivo igual).
+test('T20 NodeTestSinArchivos_EsLaSuiteEntera — sin archivo se rechaza, aunque lleve un filtro de nombres', () => {
   const { src, ctx } = corral();
   const r = lab.nuevo({ from: src }, ctx);
   assert.match(String(lab.probar(r.lab, { out: cazaDir(), comando: [process.execPath, '--test'] }, ctx).error), /suite entera/);
-  assert.ok(!lab.probar(r.lab, { out: cazaDir(), comando: [process.execPath, '--test', '--test-name-pattern=a'] }, ctx).error);
+  assert.match(String(lab.probar(r.lab, { out: cazaDir(), comando: [process.execPath, '--test', '--test-name-pattern=a'] }, ctx).error), /suite entera/);
+  assert.ok(!lab.probar(r.lab, { out: cazaDir(), comando: [process.execPath, '--test', '--test-name-pattern=a', 'a.test.js'] }, ctx).error, 'con su archivo, acota');
 });
 
 // T21 Cwd_EnlaceHaciaAfuera

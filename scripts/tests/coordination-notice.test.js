@@ -872,20 +872,26 @@ test('Q7 Notice_SuiteIdleWithQueue_SaysWhoStarts: sin suite completa en curso y 
   const t = toy();
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  const note = (sid, name, waitingFor, minutesAgo) => {
+  const note = (sid, name, waitingFor, minutesAgo, waitingKind) => {
     session(t, sid, name);
-    fs.writeFileSync(path.join(doing, `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString() }));
+    fs.writeFileSync(path.join(doing, `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString(), ...(waitingKind ? { waitingKind } : {}) }));
   };
   // sin nadie esperando turno, la línea no sale aunque no corra ninguna suite
   session(t, 's-sin-nota', 'Quieta');
   note('s-otra', 'Otra', 'que el dueño conteste la pregunta', 90);
   assert.strictEqual(C.capNotice(t.opts), null, 'sin espera anotada de turno no lo inventa');
-  note('s-beto', 'Beto', 'turno de la suite completa', 20);
-  note('s-ana', 'Ana', 'el portón de la coordinadora', 70);
-  note(COORD, 'Coordinadora', 'turno de suite', 120);
+  // una nota libre con «turno» o «suite» en el texto no pide el turno; sólo la declarada con --kind turno: quien espera
+  // lugar para empujar no recibe un «arrancá» que no va a usar
+  // 🔴 mutación: reconocer la espera de turno por sus palabras (Empuje entra a la fila, y como espera hace más, el aviso lo nombra)
+  note('s-empuje', 'Empuje', 'espera turno de empuje de COORD', 100);
+  note('s-suite', 'Suite', 'que termine la suite de otra sesión', 110);
+  assert.strictEqual(C.capNotice(t.opts), null, 'una nota libre con turno o suite en el texto no es un pedido de turno');
+  note('s-beto', 'Beto', 'turno de la suite completa', 20, 'turno');
+  note('s-ana', 'Ana', 'el portón de la coordinadora', 70, 'turno');
+  note(COORD, 'Coordinadora', 'turno de suite', 120, 'turno');
   const n = C.capNotice(t.opts);
   assert.match(n, /^Coordinación: no corre ninguna suite completa y hay 2 esperando turno: dale el «arrancá» a Ana: heavy-turn\.js grant --to [\w-]+\.$/m, n);
-  assert.ok(!/Quieta|Otra/.test(n), `sólo cuentan las esperas anotadas de turno: ${n}`);
+  assert.ok(!/Quieta|Otra|Empuje|Suite/.test(n), `sólo cuentan las esperas declaradas de turno: ${n}`);
   const s = C.status({ ...t.opts, noTranscripts: true });
   assert.match(C.statusText(s), /Esperando turno de suite o portón: Coordinadora desde las \d\d:\d\d · Ana desde las \d\d:\d\d · Beto desde las \d\d:\d\d/);
   // con una suite completa en curso, la fila dice si entra una segunda (8.291): con poca memoria, quién sigue cuando termine
@@ -902,10 +908,11 @@ function gate(t, pid, sid, session, what, minutesAgo) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sid, session, what, at: mins(minutesAgo) }));
 }
+// la espera de turno declarada (`marker.js doing --waiting-for "<qué>" --kind turno`)
 function waitNote(t, sid, name, minutesAgo, waitingFor = 'turno de la suite completa') {
   fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
   session(t, sid, name);
-  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString() }));
+  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString(), waitingKind: 'turno' }));
 }
 test('T3 Fila_PortonAcotadoCorriendo_NoPideArranca @story-8.274 @ac-4: con un portón acotado en curso, la fila lo nombra y no pide el «arrancá»', () => {
   // 🔴 mutación: no leer los portones acotados en status (vuelve «no corre ninguna suite completa … dale el «arrancá»»)
@@ -969,7 +976,7 @@ test('Q7c Notice_SuiteQueue_PassWaitNotCounted: una espera de pase no es de la f
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
   session(t, 's-pase', 'Pía');
-  fs.writeFileSync(path.join(doing, 's-pase.json'), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(50)).toISOString(), waitingFor: 'turno de pase adversarial', waitingSince: new Date(mins(50)).toISOString() }));
+  fs.writeFileSync(path.join(doing, 's-pase.json'), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(50)).toISOString(), waitingKind: 'turno', waitingFor: 'turno de pase adversarial', waitingSince: new Date(mins(50)).toISOString() }));
   assert.strictEqual(C.capNotice(t.opts), null, 'el pase corre en la nube: no ocupa ni espera el turno de la suite');
   assert.deepStrictEqual(C.status({ ...t.opts, noTranscripts: true }).suiteWaiting, []);
 });
@@ -1731,10 +1738,10 @@ test('T8 Coordinacion_ApagadoOSinDesignar_Calla @story-8.180 @ac-8: con el aviso
 // ── La sesión que espera algo de afuera y la fila del portón larga (@story-8.289) ─────────────────────────────────────
 
 // Una sesión de fondo, quieta, con su nota de `marker.js doing --waiting-for` (fresca: la fecha del archivo es la de hoy).
-function outsideNote(t, sid, name, waitingFor, minutesAgo = 30, extra = {}) {
+function outsideNote(t, sid, name, waitingFor, minutesAgo = 30, extra = {}, waitingKind) {
   bg(t, sid, name, minutesAgo, extra);
   fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
-  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'vigilar el pedido', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString() }));
+  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'vigilar el pedido', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString(), ...(waitingKind ? { waitingKind } : {}) }));
 }
 const BOARD = (t) => path.join(t.state, 'coordination', 'tablero.json');
 function board(t, rows) {
@@ -1748,15 +1755,23 @@ const outsideLines = (n) => (n || '').split('\n').filter((l) => / espera .* desd
 
 test('8.289 T1 Status_EsperaDeAfuera_SaleEnSuLista @story-8.289 @ac-1 @ac-2: sólo las de fondo cuya nota fresca nombra la CI, la cola o una firma, sin espera de turno', () => {
   // 🔴 mutación: buscar las palabras sin límite de palabra («confirma» entra), dejar que gane la palabra de afuera sobre la
-  // de turno («la CI y el turno del portón» entra), o no mirar si es de fondo (la interactiva entra)
+  // espera de turno declarada («la CI y el turno del portón» con --kind turno entra), callar una nota libre por decir
+  // «turno» (la misma sin declarar no sale en ninguna lista: no está en la fila), o no mirar si es de fondo (la interactiva entra)
   const t = toy();
   outsideNote(t, 's-1', 'Pedido', 'que entre el pedido 12', 40);
   outsideNote(t, 's-2', 'Ci', 'la CI del pedido', 30);
   outsideNote(t, 's-3', 'Firma', 'la firma del dueño', 20);
-  outsideNote(t, 's-4', 'Suite', 'turno de la suite');
+  outsideNote(t, 's-4', 'Suite', 'turno de la suite', 30, {}, 'turno');
   outsideNote(t, 's-5', 'Pase', 'el pase');
   outsideNote(t, 's-6', 'Adversarial', 'la revisión adversarial');
-  outsideNote(t, 's-7', 'Ambas', 'la CI y el turno del portón');
+  outsideNote(t, 's-7', 'Ambas', 'la CI y el turno del portón', 30, {}, 'turno');
+  outsideNote(t, 's-14', 'AmbasLibre', 'la CI y el turno del portón', 25);
+  // la frenada por un `take` con 77 ya está en la fila: su nota libre no la pone también acá; y la espera de un pase,
+  // aunque nombre la CI, tampoco
+  outsideNote(t, 's-15', 'Frenada', 'que entre el pedido 16', 25);
+  fs.mkdirSync(path.join(t.state, 'coordination', 'suite-waits'), { recursive: true });
+  fs.writeFileSync(path.join(t.state, 'coordination', 'suite-waits', 's-15.json'), JSON.stringify({ sid: 's-15', what: '40 suites de repo', at: mins(25) }));
+  outsideNote(t, 's-16', 'PaseCi', 'la CI del pase adversarial', 25);
   outsideNote(t, 's-8', 'Decidir', 'decidir el ciclo');
   outsideNote(t, 's-9', 'Confirma', 'confirma');
   outsideNote(t, 's-10', 'Vieja', 'que entre el pedido 14');
@@ -1767,7 +1782,7 @@ test('8.289 T1 Status_EsperaDeAfuera_SaleEnSuLista @story-8.289 @ac-1 @ac-2: só
   fs.writeFileSync(path.join(t.state, 'doing', 's-12.json'), JSON.stringify({ text: 'x', waitingFor: 'que entre el pedido 13', waitingSince: new Date(mins(10)).toISOString() }));
   outsideNote(t, 's-13', 'Ocupada', 'que entre el pedido 15', 30, { status: 'busy' });
   const s = C.status({ ...t.opts, noTranscripts: true });
-  assert.deepStrictEqual(s.outsideWaiting.map((w) => w.session).sort(), ['Ci', 'Firma', 'Pedido'], JSON.stringify(s.outsideWaiting));
+  assert.deepStrictEqual(s.outsideWaiting.map((w) => w.session).sort(), ['AmbasLibre', 'Ci', 'Firma', 'Pedido'], JSON.stringify(s.outsideWaiting));
   const pedido = s.outsideWaiting.find((w) => w.session === 'Pedido');
   assert.strictEqual(pedido.waitingFor, 'que entre el pedido 12');
   assert.strictEqual(pedido.since, mins(40));
@@ -2072,10 +2087,10 @@ test('8.289 T8 Aviso_FilaDelPortonLarga_ParaYReabre @story-8.289 @ac-12: con 2 o
 // ── Las sesiones en espera, la memoria de intercambio y el «arrancá» de la fila ─────────────────────────────────────
 
 // La nota de `marker.js doing` de una sesión, con su espera.
-function esperaAnotada(t, sid, waitingFor, minutesAgo) {
+function esperaAnotada(t, sid, waitingFor, minutesAgo, waitingKind) {
   fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true });
   const at = new Date(mins(minutesAgo)).toISOString();
-  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at, waitingFor, waitingSince: at }));
+  fs.writeFileSync(path.join(t.state, 'doing', `${sid}.json`), JSON.stringify({ text: 'implementar la historia', at, waitingFor, waitingSince: at, ...(waitingKind ? { waitingKind } : {}) }));
 }
 // El registro de fondo de Claude Code con sesiones que cerró por falta de memoria, y el archivo de cada una.
 function retiredBy(t, list) {
@@ -2133,8 +2148,8 @@ test('Fila_ArrancaConComandoYVencido @story-8.274 @ac-12 @ac-14', () => {
   const t = toy();
   session(t, 's-ana', 'Ana');
   session(t, 's-beto', 'Beto');
-  esperaAnotada(t, 's-ana', 'turno de la suite completa', 60);
-  esperaAnotada(t, 's-beto', 'turno de portón', 30);
+  esperaAnotada(t, 's-ana', 'turno de la suite completa', 60, 'turno');
+  esperaAnotada(t, 's-beto', 'turno de portón', 30, 'turno');
   const grantFile = path.join(t.state, 'coordination', 'suite-grant.json');
   assert.match(C.capNotice(t.opts), /dale el «arrancá» a Ana: heavy-turn\.js grant --to s-ana\./);
   fs.mkdirSync(path.dirname(grantFile), { recursive: true });

@@ -1,0 +1,423 @@
+'use strict';
+/*
+ * pending-door.test.js — la puerta de los pendientes (T-596, scripts/lib/pending/pending.js) y su conector por defecto,
+ * el tablero (site-connector.js). Cada caso usa su carpeta de estado y su casa temporales: ninguno toca el tablero real.
+ *
+ * stable-data: el reloj sólo fecha «hace un rato» el estado del sitio de prueba; ningún caso depende del día.
+ *
+ * T1 Pendientes_Argumentos_FueraDelContrato_Rechazados   T2 Pendientes_Tablero_CrearListarCerrar
+ * T3 Pendientes_DondeViven_SoloElAreaPendingLosMueve     T4 Pendientes_ConectorFueraDelContrato_NoMedido
+ * T5 Pendientes_Contrato_TresOperacionesYSuArea           T6 Pendientes_ElLugarLoPoneLaPuerta
+ * T7 Pendientes_EnElSitio_SinDuplicarNiTomarOtroNumero    T8 Pendientes_Historias_UnaIlegible_NoMedido
+ * T9 Pendientes_ListaSinEspera_LaMismaQueLaPuerta        T10 Pendientes_DeLaHistoria_PorCampoOClave
+ * T11 Pendientes_Comando_CrearListarCerrar
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+process.env.TYCON_TEST_RUN = '1';
+const ROOT = path.resolve(__dirname, '..', '..');
+const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
+const C = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'contract.js'));
+
+const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+/** Una máquina sin sitio: el tablero es el de su carpeta de estado. */
+function maquina() {
+  const home = tmp('casa-');
+  return { home, stateDir: tmp('estado-'), connector: 'site' };
+}
+/** Un árbol con su perfil del equipo: lo que elige `where`. */
+function conPerfil(perfil) {
+  const tree = tmp('arbol-');
+  const home = tmp('casa-');
+  fs.writeFileSync(path.join(tree, 'team-profile.json'), typeof perfil === 'string' ? perfil : JSON.stringify(perfil));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_TREE: tree, TYCON_HOME: path.join(home, '.tycon') };
+  for (const k of Object.keys(env)) if (/^TYCON_(ADO_ORG|PLATFORM|PROFILE)$/.test(k)) delete env[k];
+  return { env, home };
+}
+
+test('T1 Pendientes_Argumentos_FueraDelContrato_Rechazados @T-596', async () => {
+  const m = maquina();
+  const malos = [
+    ['pending.create', { kind: 'otra-cosa', key: 'DEF-1', title: 'x' }, /kind/],
+    // instintos, vigilante y dependencias tienen su ciclo propio: el tablero los lee, no se escriben por la puerta
+    ['pending.create', { kind: 'propuesta-instinto', key: 'I-1', title: 'x' }, /kind/],
+    ['pending.create', { kind: 'hallazgo-vigilante', key: 'vig:1', title: 'x' }, /kind/],
+    ['pending.create', { kind: 'hallazgo-dependencias', key: 'dep:1', title: 'x' }, /kind/],
+    ['pending.create', { kind: 'deuda', key: 'con espacio', title: 'x' }, /key/],
+    ['pending.create', { kind: 'deuda', key: 'DEF-1', title: 'dos\nlíneas' }, /title/],
+    ['pending.create', { kind: 'deuda', key: 'DEF-1', title: 'x', detail: 'y'.repeat(2001) }, /detail/],
+    ['pending.list', { kind: 'nada' }, /kind/],
+    ['pending.close', { id: 'T-1', outcome: 'cerrado', reason: 'x' }, /outcome/],
+    ['pending.close', { id: 'T-1', outcome: 'hecho' }, /reason/],
+    ['pending.borrar', {}, /operación desconocida/],
+  ];
+  for (const [op, a, re] of malos) {
+    const r = await PD.run(op, a, m);
+    assert.strictEqual(r.ok, false, `${op} ${JSON.stringify(a)}`);
+    assert.strictEqual(r.reason, 'rechazado');
+    assert.match(r.detail, re);
+  }
+  assert.ok(!fs.existsSync(path.join(m.stateDir, 'coordination', 'tablero.json')), 'no escribió nada');
+});
+
+test('T2 Pendientes_Tablero_CrearListarCerrar @T-596', async () => {
+  const m = maquina();
+  // sin tablero todavía: ningún pendiente, medido
+  assert.deepStrictEqual(await PD.run('pending.list', {}, m), { ok: true, value: [], connector: 'site' });
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-12', title: 'Falta la prueba del caso Windows', detail: 'de la historia 8.3', story: '8.3' }, m);
+  assert.strictEqual(a.ok, true, a.detail);
+  assert.match(a.value.id, /^T-\d+$/);
+  assert.strictEqual(a.value.created, true);
+  // la misma clave abierta: el mismo pendiente, no otro
+  const otra = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-12', title: 'otro título' }, m);
+  assert.deepStrictEqual(otra.value, { id: a.value.id, created: false });
+  const h = await PD.run('pending.create', { kind: 'propuesta-guia', key: 'guia:abc123', title: 'Una guía para el portal' }, m);
+  assert.strictEqual(h.value.created, true);
+  // una fila de trabajo del tablero no es un pendiente; la de la historia 8.3 tampoco, y no choca con el pendiente
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  assert.strictEqual(B.add(m.stateDir, ['titulo=Trabajo común', 'estado=sin-empezar'], { home: m.home }).code, 0);
+  const deLaHistoria = B.add(m.stateDir, ['titulo=La historia 8.3', 'estado=curso', 'historia=8.3'], { home: m.home });
+  assert.strictEqual(deLaHistoria.code, 0, deLaHistoria.lines.join('\n'));
+  const conHistoria = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-13', title: 'Otra deuda de 8.3', story: '8.3' }, m);
+  assert.strictEqual(conHistoria.ok, true, conHistoria.detail);
+  assert.strictEqual((await PD.run('pending.close', { id: conHistoria.value.id, outcome: 'descartado', reason: 'era de prueba' }, m)).ok, true);
+
+  const todos = await PD.run('pending.list', {}, m);
+  assert.strictEqual(todos.ok, true);
+  assert.deepStrictEqual(todos.value.map((p) => [p.kind, p.key, p.title, p.state]).sort(), [
+    ['deuda', 'DEF-12', 'Falta la prueba del caso Windows', 'abierto'],
+    ['propuesta-guia', 'guia:abc123', 'Una guía para el portal', 'abierto'],
+  ]);
+  assert.deepStrictEqual((await PD.run('pending.list', { kind: 'deuda' }, m)).value.map((p) => p.id), [a.value.id]);
+  const fila = B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === a.value.id);
+  assert.strictEqual(fila.tema, 'pendiente/deuda');
+  // la historia va en la nota: el campo `historia` es de la fila de su trabajo
+  assert.strictEqual(fila.historia, undefined);
+  assert.strictEqual(fila.nota, 'de la historia 8.3 · historia 8.3');
+
+  // cerrar: hecho pasa por «hecho»; descartado sale con su motivo
+  assert.deepStrictEqual((await PD.run('pending.close', { id: a.value.id, outcome: 'hecho', reason: 'se escribió la prueba' }, m)).value, { id: a.value.id, outcome: 'hecho' });
+  assert.deepStrictEqual((await PD.run('pending.close', { id: h.value.id, outcome: 'descartado', reason: 'falso positivo' }, m)).value, { id: h.value.id, outcome: 'descartado' });
+  assert.deepStrictEqual((await PD.run('pending.list', {}, m)).value, []);
+  // ni uno ya cerrado ni una fila de trabajo se cierran por esta puerta
+  const trabajo = B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.titulo === 'Trabajo común');
+  for (const id of [a.value.id, trabajo.id]) {
+    const r = await PD.run('pending.close', { id, outcome: 'hecho', reason: 'x' }, m);
+    assert.strictEqual(r.reason, 'no_encontrado', id);
+  }
+  // cerrado, la misma clave vuelve a abrir uno nuevo
+  const de2 = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-12', title: 'volvió' }, m);
+  assert.strictEqual(de2.value.created, true);
+  assert.notStrictEqual(de2.value.id, a.value.id);
+});
+
+test('T3 Pendientes_DondeViven_SoloElAreaPendingLosMueve @T-596', () => {
+  // sin perfil que elija el área, el tablero, aunque el código viva en otra plataforma
+  for (const perfil of [{}, { integrations: { platform: { default: 'forja-codigo' } } }, { integrations: { platform: { default: 'forja-codigo', workItems: 'forja-tarjetas' } } }]) {
+    const { env, home } = conPerfil(perfil);
+    assert.deepStrictEqual(PD.where({ env, home }), { connector: 'site' }, JSON.stringify(perfil));
+  }
+  // la plataforma con su lugar: el conector, con el lugar del perfil
+  const con = conPerfil({ integrations: { platform: { default: 'forja-codigo', pending: 'forja-pendientes', pending_place: { project: 'acme/pendientes' } } } });
+  assert.deepStrictEqual(PD.where({ env: con.env, home: con.home }), { connector: 'forja-pendientes', place: { project: 'acme/pendientes' } });
+  // la plataforma sin el lugar: el tablero, con el aviso (nunca el .tycon/work-items.yaml de la carpeta)
+  const sin = conPerfil({ integrations: { platform: { default: 'forja-codigo', pending: 'forja-pendientes' } } });
+  const w0 = PD.where({ env: sin.env, home: sin.home });
+  assert.strictEqual(w0.connector, 'site');
+  assert.match(w0.aviso, /no dice dónde \(integrations\.platform\.pending_place\): van al tablero/);
+  // un perfil roto, o con el lugar sin forma, no es «sin elegir»: no se escribe en ninguno
+  for (const malo of ['{ esto no es json', { integrations: { platform: { pending: 'forja-pendientes', pending_place: 'acme/pendientes' } } }, { integrations: { platform: { pending: 'forja-pendientes', pending_place: { project: 7 } } } }]) {
+    const r = conPerfil(malo);
+    const w = PD.where({ env: r.env, home: r.home });
+    assert.ok(w.problem, `${JSON.stringify(malo)}: ${JSON.stringify(w)}`);
+  }
+});
+
+test('T6 Pendientes_ElLugarLoPoneLaPuerta @T-596', async () => {
+  // un conector de mentira que devuelve lo que recibió
+  const ints = tmp('ints-');
+  const dir = path.join(ints, 'forja');
+  fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'integration.json'), JSON.stringify({ name: 'forja', label: 'Forja', kind: 'platform', connector: 'scripts/connector.js', operations: ['pending.create', 'pending.list', 'pending.close'] }));
+  fs.writeFileSync(path.join(dir, 'scripts', 'connector.js'), `'use strict';
+module.exports = { run(op, args) {
+  if (op === 'pending.create') return { ok: true, value: { id: 'F-1', created: true, lugar: args.place } };
+  if (op === 'pending.list') return { ok: false, reason: 'no_medido', detail: 'la lectura se cortó' };
+  return { ok: true, value: { id: args.id, outcome: args.outcome } };
+} };
+`);
+  const m = conPerfil({ integrations: { platform: { default: 'forja-codigo', pending: 'forja', pending_place: { repo: 'acme/pendientes' } } } });
+  const opts = { env: { ...m.env, TYCON_INTEGRATIONS_DIR: ints }, home: m.home };
+  const c = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 'x' }, opts);
+  assert.strictEqual(c.ok, true, c.detail);
+  assert.strictEqual(c.connector, 'forja');
+  assert.deepStrictEqual(c.value.lugar, { repo: 'acme/pendientes' });
+  // una lectura cortada sigue siendo no_medido, nunca una lista vacía
+  const l = await PD.run('pending.list', {}, opts);
+  assert.deepStrictEqual([l.ok, l.reason], [false, 'no_medido']);
+  // quien llama no elige el lugar
+  const r = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 'x', place: { repo: 'otro/repo' } }, opts);
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'rechazado']);
+  assert.match(r.detail, /place no se pasa/);
+});
+
+test('T4 Pendientes_ConectorFueraDelContrato_NoMedido @T-596', () => {
+  assert.strictEqual(PD.valueProblem('pending.list', [{ id: 'T-1', kind: 'deuda', key: 'D', title: 't', state: 'abierto' }]), null);
+  assert.match(PD.valueProblem('pending.list', { filas: [] }), /lista/);
+  assert.match(PD.valueProblem('pending.list', [{ id: 'T-1', kind: 'deuda', key: 'D', title: 't', state: 'cerrado' }]), /sin la forma/);
+  assert.match(PD.valueProblem('pending.create', { id: 'T-1' }), /created/);
+  assert.match(PD.valueProblem('pending.close', { id: 'T-1', outcome: 'otro' }), /outcome/);
+});
+
+test('T5 Pendientes_Contrato_TresOperacionesYSuArea @T-596', () => {
+  for (const op of PD.OPS) {
+    assert.ok(C.OPERATIONS.includes(op), `${op} está en el contrato de la capa`);
+    assert.strictEqual(C.areaOf(op), 'pending', op);
+  }
+  assert.ok(C.AREAS.includes('pending'));
+});
+
+/**
+ * El sitio de prueba en un hilo aparte (las funciones de board.js corren board.js como proceso hijo, sincrónico): verifica
+ * la firma como /live/board y atiende con el tablero real del sitio. `caido(true)` corta cada pedido.
+ */
+async function sitioEnHilo() {
+  const { Worker } = require('worker_threads');
+  const dataDir = tmp('sitio-');
+  const codigo = `
+    const { parentPort, workerData } = require('worker_threads');
+    const http = require('http');
+    const crypto = require('crypto');
+    const F = require(workerData.fields);
+    const SB = require(workerData.board);
+    const claves = new Map();
+    const tablero = SB.crearTableroCompartido({ dataDir: workerData.dataDir, log: () => {} });
+    let base = '';
+    let caido = false;
+    const server = http.createServer((req, res) => {
+      if (caido) { req.socket.destroy(); return; }
+      const partes = [];
+      req.on('data', (c) => partes.push(c));
+      req.on('end', async () => {
+        const texto = Buffer.concat(partes).toString('utf8');
+        const con = (status, cuerpo) => { res.writeHead(status, { 'content-type': 'application/json', [F.SITE_HEADER]: '1' }); res.end(JSON.stringify(cuerpo)); };
+        const k = claves.get(req.headers[F.BOARD_HEADERS.key]);
+        if (!k) return con(401, { ok: false, codigo: 'clave_desconocida', motivo: 'no conozco la clave' });
+        const firma = Buffer.from(String(req.headers[F.BOARD_HEADERS.signature] || ''), 'base64');
+        if (!crypto.verify(null, Buffer.from(F.boardSignedText(base, Number(req.headers[F.BOARD_HEADERS.time]), F.bodyHash(texto))), crypto.createPublicKey(k.privateKey), firma)) return con(401, { ok: false, codigo: 'firma', motivo: 'la firma no vale' });
+        const r = await tablero.atender(JSON.parse(texto), { persona: k.persona, maquina: k.maquina, huella: k.fingerprint });
+        con(r.status, r.cuerpo);
+      });
+    });
+    parentPort.on('message', (m) => {
+      if (m.registrar) { claves.set(m.registrar.fingerprint, m.registrar); parentPort.postMessage({ registrado: m.registrar.fingerprint }); }
+      if (m.caido !== undefined) { caido = m.caido; parentPort.postMessage({ caido }); }
+      if (m.cerrar) server.close(() => parentPort.postMessage({ cerrado: true }));
+    });
+    server.listen(0, '127.0.0.1', () => { base = 'http://127.0.0.1:' + server.address().port; parentPort.postMessage({ base }); });
+  `;
+  const w = new Worker(codigo, { eval: true, workerData: { dataDir, fields: path.join(ROOT, 'scripts', 'tools', 'office', 'fields.js'), board: path.join(ROOT, 'scripts', 'site', 'shared-board.js') } });
+  const esperar = (pred) => new Promise((r) => { const fn = (m) => { if (pred(m)) { w.off('message', fn); r(m); } }; w.on('message', fn); });
+  const { base } = await esperar((m) => m.base);
+  return {
+    dataDir, base,
+    registrar: (key, quien) => { const p = esperar((m) => m.registrado === key.fingerprint); w.postMessage({ registrar: { fingerprint: key.fingerprint, privateKey: key.privateKey, ...quien } }); return p; },
+    caido: (v) => { const p = esperar((m) => m.caido === v); w.postMessage({ caido: v }); return p; },
+    cerrar: async () => { const p = esperar((m) => m.cerrado); w.postMessage({ cerrar: true }); await p; await w.terminate(); },
+  };
+}
+
+test('T7 Pendientes_EnElSitio_SinDuplicarNiTomarOtroNumero @T-596', async () => {
+  const SL = require(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'));
+  const BR = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board-remote.js'));
+  const sitio = await sitioEnHilo();
+  try {
+    // el sitio ya tiene su tablero; dos máquinas aprobadas que ya lo leyeron
+    const b = path.join(sitio.dataDir, 'board');
+    fs.mkdirSync(b, { recursive: true });
+    fs.writeFileSync(path.join(b, 'tablero.json'), JSON.stringify({ pendientes: [{ id: 'T-1', titulo: 'Una tarea', estado: 'curso', grupo: 'Hoy', alta: '2026-12-01' }] }));
+    fs.writeFileSync(path.join(b, 'tablero-numeros.json'), JSON.stringify({ ultimo: 1, dados: { 'T-1': 'Una tarea' } }));
+    fs.writeFileSync(path.join(b, 'estado.json'), JSON.stringify({ hubo: true, ultimo: 1, hora: Date.now() - 60000 }));
+    const dos = [];
+    for (const nombre of ['maquina-a', 'maquina-b']) {
+      const sdir = tmp('maquina-');
+      const k = SL.ensureKey(sdir);
+      SL.writeLinkState(sdir, 'aprobada');
+      await sitio.registrar(k, { persona: `${nombre}@acme.example`, maquina: nombre });
+      const r = await BR.run(['check', '--state-dir', sdir], { site: sitio.base, out: () => {}, err: () => {}, pausa: async () => {} });
+      assert.strictEqual(r, 0);
+      assert.strictEqual(BR.sharedMode(sdir), true);
+      dos.push({ stateDir: sdir, home: tmp('casa-'), connector: 'site' });
+    }
+    const [a, bm] = dos;
+    // A suma DEF-12; B, con su copia de antes, no lo duplica: lee el sitio antes de crear
+    const ca = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-12', title: 'Desde A' }, a);
+    assert.strictEqual(ca.ok, true, ca.detail);
+    const cb = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-12', title: 'Desde B' }, bm);
+    assert.deepStrictEqual(cb.value, { id: ca.value.id, created: false });
+    // sin red, A deja otro en la cola; con la red de vuelta, el próximo create vacía la cola antes de sumar el suyo, y
+    // el número que devuelve es el del suyo, no el de lo que salió de la cola
+    await sitio.caido(true);
+    const enCola = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-20', title: 'Sin red' }, a);
+    assert.strictEqual(enCola.ok, true, enCola.detail);
+    assert.match(enCola.value.id, /^pendiente-\d+$/);
+    await sitio.caido(false);
+    const nuevo = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-21', title: 'Con red' }, a);
+    assert.strictEqual(nuevo.ok, true, nuevo.detail);
+    const filas = JSON.parse(fs.readFileSync(path.join(b, 'tablero.json'), 'utf8')).pendientes;
+    const del21 = filas.find((r) => r.titulo === 'DEF-21 · Con red');
+    assert.ok(del21, JSON.stringify(filas.map((r) => r.titulo)));
+    assert.strictEqual(nuevo.value.id, del21.id);
+    assert.ok(filas.some((r) => r.titulo === 'DEF-20 · Sin red'), 'lo de la cola llegó');
+  } finally { await sitio.cerrar(); }
+
+  // una máquina aprobada que nunca leyó el sitio (y no lo puede leer) no tiene lista: no lee su tablero local
+  const viejaHome = process.env.HOME;
+  const viejoTycon = process.env.TYCON_HOME;
+  const casa = tmp('casa-');
+  process.env.HOME = casa;
+  process.env.TYCON_HOME = path.join(casa, '.tycon');
+  try {
+    const sdir = tmp('maquina-');
+    SL.ensureKey(sdir);
+    SL.writeLinkState(sdir, 'aprobada');
+    const r = await PD.run('pending.list', {}, { stateDir: sdir, home: casa, connector: 'site' });
+    assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido'], JSON.stringify(r));
+  } finally {
+    if (viejaHome === undefined) delete process.env.HOME; else process.env.HOME = viejaHome;
+    if (viejoTycon === undefined) delete process.env.TYCON_HOME; else process.env.TYCON_HOME = viejoTycon;
+  }
+});
+
+test('T8 Pendientes_Historias_UnaIlegible_NoMedido @T-596', () => {
+  const repo = tmp('repo-');
+  fs.mkdirSync(path.join(repo, 'specs'));
+  fs.writeFileSync(path.join(repo, 'specs', 'story-1-1.md'), '---\nstory: 1.1\nepic: 1\nstatus: done\ntitle: Una\n---\n');
+  const bien = PD.readStories(repo);
+  assert.strictEqual(bien.ok, true, bien.detail);
+  assert.deepStrictEqual(bien.value.map((s) => [s.id, s.status]), [['1.1', 'done']]);
+  // una sin épica no está en la lista: la lista ya no es entera
+  fs.writeFileSync(path.join(repo, 'specs', 'story-1-2.md'), '---\nstory: 1.2\nstatus: review\n---\n');
+  const mal = PD.readStories(repo);
+  assert.deepStrictEqual([mal.ok, mal.reason], [false, 'no_medido']);
+  assert.match(mal.detail, /story-1-2\.md/);
+});
+
+// ── La mudanza (T-596, paso 2, tercera parte): los lectores que no esperan, las deudas de una historia y el comando ──
+
+test('T9 Pendientes_ListaSinEspera_LaMismaQueLaPuerta @T-596: listSync contesta lo mismo que pending.list, con la historia y el detalle del tablero; un perfil roto es sin_plataforma', async () => {
+  const m = maquina();
+  await PD.run('pending.create', { kind: 'deuda', key: 'DEF-8.3-a', title: 'Una', detail: 'con · un punto medio', story: '8.3' }, m);
+  await PD.run('pending.create', { kind: 'propuesta-guia', key: 'revision-semanal:2026-12-08:1', title: 'Otra' }, m);
+  const conEspera = await PD.run('pending.list', { kind: 'deuda' }, m);
+  const sin = PD.listSync({ kind: 'deuda' }, m);
+  assert.deepStrictEqual(sin, conEspera);
+  assert.deepStrictEqual(sin.value.map((p) => [p.key, p.story, p.detail]), [['DEF-8.3-a', '8.3', 'con · un punto medio']]);
+  assert.deepStrictEqual(PD.listSync({ kind: 'nada' }, m).reason, 'rechazado');
+  const p = conPerfil('{ roto');
+  const roto = PD.listSync({}, { env: p.env, home: p.home });
+  assert.deepStrictEqual([roto.ok, roto.reason], [false, 'sin_plataforma']);
+});
+
+test('T10 Pendientes_DeLaHistoria_PorCampoOClave @T-596: las deudas de la 8.3 son las de su campo o su clave; no las de la 8.31 ni las de la 8.3.1, ni una de otra historia que la nombra en el título', () => {
+  const lista = [
+    { id: 'T-1', key: 'DEF-8.3-a', title: 'x' },
+    { id: 'T-2', key: 'DEF-8.31-b', title: 'x' },
+    { id: 'T-3', key: 'DEF-8.3.1-c', title: 'x' },
+    { id: 'T-4', key: 'otra', title: 'nada que ver', story: '8.3' },
+    { id: 'T-5', key: 'DEF-4.7-x', title: 'espera a que la 8.3 entre', story: '4.7' },
+    { id: 'T-6', key: 'DEF-18.3-d', title: 'x' },
+  ];
+  assert.deepStrictEqual(PD.deLaHistoria(lista, '8.3').map((p) => p.id), ['T-1', 'T-4']);
+  assert.deepStrictEqual(PD.deLaHistoria(lista, ''), []);
+  assert.deepStrictEqual(PD.deLaHistoria(null, '8.3'), []);
+});
+
+test('T11 Pendientes_Comando_CrearListarCerrar @T-596: el comando anota, no duplica, lista por historia, cierra y sale 2 con un uso malo; un detalle escrito en Windows (\\r\\n) entra sin \\r al final', () => {
+  const casa = tmp('casa-');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEST_RUN: '1' };
+  for (const k of Object.keys(env)) if (/^TYCON_(HOME|TREE|PLATFORM|ADO_ORG|PROFILE)$/.test(k)) delete env[k];
+  const CLI = path.join(ROOT, 'scripts', 'tools', 'pending.js');
+  const correr = (...a) => require('child_process').spawnSync(process.execPath, [CLI, ...a], { env, encoding: 'utf8' });
+  const detalle = path.join(tmp('detalle-'), 'detalle.txt');
+  fs.writeFileSync(detalle, 'renglón uno\r\nrenglón dos\r\n');
+  const a = correr('create', '--kind', 'deuda', '--key', 'DEF-9.1-a', '--title', 'Falta el caso', '--detail-file', detalle, '--story', '9.1', '--json');
+  assert.strictEqual(a.status, 0, a.stderr);
+  const creado = JSON.parse(a.stdout);
+  assert.strictEqual(creado.value.created, true);
+  assert.strictEqual(JSON.parse(correr('create', '--kind', 'deuda', '--key', 'DEF-9.1-a', '--title', 'otra vez', '--json').stdout).value.created, false);
+  const l = JSON.parse(correr('list', '--kind', 'deuda', '--story', '9.1', '--json').stdout);
+  assert.deepStrictEqual(l.value.map((p) => [p.key, p.story, p.detail]), [['DEF-9.1-a', '9.1', 'renglón uno\r\nrenglón dos']]);
+  assert.match(correr('list', '--story', '9.10').stdout, /ningún pendiente abierto de la historia 9\.10/);
+  const c = correr('close', '--id', creado.value.id, '--outcome', 'hecho', '--reason', 'se pagó');
+  assert.strictEqual(c.status, 0, c.stderr);
+  assert.match(correr('list').stdout, /ningún pendiente abierto/);
+  assert.strictEqual(correr('create', '--kind', 'nada', '--key', 'x', '--title', 'y').status, 2);
+  assert.strictEqual(correr('borrar').status, 2);
+  assert.strictEqual(correr('create', '--detail', 'a', '--detail-file', detalle, '--kind', 'deuda', '--key', 'k', '--title', 't').status, 2);
+});
+
+test('T12 Pendientes_Tablero_NotaDentroDelTope @T-596: un detalle en el tope de la puerta con su historia no pasa del tope de la nota del sitio; se corta el detalle, la historia queda', async () => {
+  const m = maquina();
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-9.4-largo', title: 'Largo', detail: 'x'.repeat(2000), story: '9.4' }, m);
+  assert.strictEqual(a.ok, true, a.detail);
+  const fila = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js')).readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === a.value.id);
+  assert.ok(fila.nota.length <= 2000, `la nota mide ${fila.nota.length}`);
+  assert.match(fila.nota, /…\s·\shistoria 9\.4$/);
+  const l = PD.listSync({ kind: 'deuda' }, m);
+  assert.strictEqual(l.value[0].story, '9.4');
+});
+
+test('T13 Pendientes_DeudaEnlazada_SeCierraConSuFila @T-596: cerrar la fila de trabajo cierra en el mismo cambio sus deudas «enlazada a T-n»; al leer, una enlazada a una fila hecha no cuenta, sin escribir; crearla de nuevo no duplica; la marca va al principio', async () => {
+  const m = maquina();
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const fila = (titulo, extra = []) => { assert.strictEqual(B.add(m.stateDir, [`titulo=${titulo}`, 'estado=curso', ...extra], { home: m.home }).code, 0); return B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.titulo === titulo).id; };
+  const trabajo = fila('El trabajo de la 8.7', ['historia=8.7']);
+  const crear = (key, detail) => PD.run('pending.create', { kind: 'deuda', key, title: key, detail }, m);
+  const d = await crear('DEF-8.7-x', `enlazada a ${trabajo} · lo que falta`);
+  const huerfana = await crear('DEF-8.8-y', 'enlazada a T-999 · su fila no está');
+  const enMedio = await crear('DEF-8.9-z', `ya no está enlazada a ${trabajo}: la marca va al principio`);
+  for (const x of [d, huerfana, enMedio]) assert.strictEqual(x.ok, true, x.detail);
+  const claves = async () => (await PD.run('pending.list', { kind: 'deuda' }, m)).value.map((p) => p.key).sort();
+  assert.deepStrictEqual(await claves(), ['DEF-8.7-x', 'DEF-8.8-y', 'DEF-8.9-z']);
+  const c = B.close(m.stateDir, trabajo, { home: m.home });
+  assert.strictEqual(c.code, 0, c.lines.join('\n'));
+  assert.ok(c.lines.some((l) => /cerré también 1 deuda\(s\) enlazada\(s\)/.test(l)), c.lines.join('\n'));
+  const filas = B.readBoardRaw(m.stateDir).raw.pendientes;
+  assert.strictEqual(filas.find((r) => r.id === d.value.id).estado, 'hecho', 'cerrada en el mismo cambio, en el tablero');
+  assert.notStrictEqual(filas.find((r) => r.id === enMedio.value.id).estado, 'hecho', 'la marca en medio del texto no enlaza');
+  assert.deepStrictEqual(await claves(), ['DEF-8.8-y', 'DEF-8.9-z'], 'la de una fila que no está sigue abierta');
+  // una enlazada a una fila que ya estaba hecha nace cerrada en el tablero, y crear devuelve su número
+  const tarde = await crear('DEF-8.7-tarde', `enlazada a ${trabajo}`);
+  assert.deepStrictEqual([tarde.ok, tarde.value && tarde.value.created], [true, true], tarde.detail);
+  assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === tarde.value.id).estado, 'hecho');
+  const antes = fs.readFileSync(path.join(m.stateDir, 'coordination', 'tablero.json'), 'utf8');
+  assert.ok(!(await claves()).includes('DEF-8.7-tarde'));
+  assert.strictEqual(fs.readFileSync(path.join(m.stateDir, 'coordination', 'tablero.json'), 'utf8'), antes, 'leer no escribe');
+  // pasar una fila de trabajo a hecho con set cierra también su enlazada
+  const otro = fila('Otro trabajo');
+  const e2 = await crear('DEF-8.10-a', `enlazada a ${otro}`);
+  const st = B.set(m.stateDir, otro, ['estado=hecho', 'realIso=2026-12-07T10:00'], { home: m.home });
+  assert.strictEqual(st.code, 0, st.lines.join('\n'));
+  assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === e2.value.id).estado, 'hecho', 'set a hecho la cierra');
+});
+
+test('T14 Pendientes_DeudaEnlazada_SeCierraConElMergeDeSync @T-596: cuando sync da por hecha la fila de una historia con un merge, sus deudas enlazadas se cierran en el mismo cambio', () => {
+  const core = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board-core.js'));
+  const raw = { pendientes: [
+    { id: 'T-1', titulo: 'El trabajo de la 8.7', historia: '8.7', estado: 'curso', grupo: 'Hoy' },
+    { id: 'T-2', titulo: 'DEF-8.7-x · falta', tema: 'pendiente/deuda', estado: 'sin-empezar', grupo: 'Más adelante', nota: 'enlazada a T-1 · lo que falta' },
+    { id: 'T-3', titulo: 'DEF-8.7-y · otra', tema: 'pendiente/deuda', estado: 'sin-empezar', grupo: 'Más adelante', nota: 'enlazada a T-12 · de otra fila' },
+  ] };
+  const at = Date.parse('2026-12-07T15:00:00Z');
+  const out = core.factsChange(raw, [{ tipo: 'merge', historia: '8.7', clave: 'merge:abc', at }], { now: at });
+  assert.ok(out.raw, JSON.stringify(out));
+  const por = (id) => out.raw.pendientes.find((r) => r.id === id);
+  assert.strictEqual(por('T-1').estado, 'hecho');
+  assert.strictEqual(por('T-2').estado, 'hecho', 'la enlazada a T-1 se cierra con el merge');
+  assert.strictEqual(por('T-3').estado, 'sin-empezar', 'la enlazada a T-12 no');
+});

@@ -1,0 +1,52 @@
+{
+  "__doc": "Pendientes fuera de la puerta (T-596): al arrancar sesión, pending-outside-notice.js mira los commits del repo de la sesión desde la mudanza y de los últimos 7 días, y avisa una vez por cada deuda o propuesta de guía que alguien abrió a mano en tasks/todo.md o en guides/guide-update-proposals.md, que quedaron congelados. El repo se arma en la carpeta del caso con fechas de commit fijas; el reloj, con TYCON_PENDING_OUTSIDE_NOW.",
+  "hooks": [
+    {
+      "hook": "pending-outside-notice.js (el aviso de los pendientes escritos fuera de la puerta)",
+      "script": "${TCG}/scripts/hooks/pending-outside-notice.js",
+      "event": "SessionStart",
+      "matcher": "*",
+      "cases": [
+        {
+          "id": "deuda-escrita-a-mano-avisa",
+          "type": "must-emit",
+          "__doc": "Un commit del 8/12 suma `- [ ] [DEF-9.9-a-mano]` al todo.md congelado (con su marca): el aviso la nombra, con el archivo, el commit y el comando de la puerta. ROJO PREVIO: la deuda quedaba en un archivo que el tablero no lee, y nadie la veía.",
+          "setup": [
+            "git init -q -b main . && git config user.email lab@example.invalid && git config user.name Lab && mkdir -p tasks && printf '%s\\n' '# TODO' '<!-- congelado: T-596 -->' '- [ ] [DEF-1.1-vieja] de antes' > tasks/todo.md && git add -A && GIT_AUTHOR_DATE=2026-12-01T10:00:00Z GIT_COMMITTER_DATE=2026-12-01T10:00:00Z git commit -qm base",
+            "printf '%s\\n' '- [ ] [DEF-9.9-a-mano] escrita a mano' >> tasks/todo.md && git add -A && GIT_AUTHOR_DATE=2026-12-08T10:00:00Z GIT_COMMITTER_DATE=2026-12-08T10:00:00Z git commit -qm deuda"
+          ],
+          "stdin": {
+            "source": "startup"
+          },
+          "env": {
+            "TYCON_PENDING_OUTSIDE_NOW": "2026-12-09T12:00:00Z"
+          },
+          "expect": {
+            "stdout_re": [
+              "pendiente fuera de la puerta en .*: una deuda «DEF-9\\.9-a-mano» se escribió en tasks/todo\\.md",
+              "pending\\.js\" create --kind"
+            ]
+          }
+        },
+        {
+          "id": "reescribir-una-deuda-que-estaba-calla",
+          "type": "must-stay-quiet",
+          "__doc": "El commit del 8/12 sólo reescribe el texto de una deuda que ya estaba abierta y cierra otra: no abre ningún pendiente, y el arranque no dice nada. ROJO PREVIO: un detector por renglones agregados avisaría cada edición de un pendiente viejo, y el aviso se aprendería a no leer.",
+          "setup": [
+            "git init -q -b main . && git config user.email lab@example.invalid && git config user.name Lab && mkdir -p tasks && printf '%s\\n' '# TODO' '<!-- congelado: T-596 -->' '- [ ] [DEF-1.1-vieja] de antes' '- [ ] [DEF-1.2-otra] otra' > tasks/todo.md && git add -A && GIT_AUTHOR_DATE=2026-12-01T10:00:00Z GIT_COMMITTER_DATE=2026-12-01T10:00:00Z git commit -qm base",
+            "printf '%s\\n' '# TODO' '<!-- congelado: T-596 -->' '- [ ] [DEF-1.1-vieja] de antes, con el texto reescrito' '- [x] [DEF-1.2-otra] otra' > tasks/todo.md && git add -A && GIT_AUTHOR_DATE=2026-12-08T10:00:00Z GIT_COMMITTER_DATE=2026-12-08T10:00:00Z git commit -qm reescribe"
+          ],
+          "stdin": {
+            "source": "startup"
+          },
+          "env": {
+            "TYCON_PENDING_OUTSIDE_NOW": "2026-12-09T12:00:00Z"
+          },
+          "expect": {
+            "exit": 0
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -34,7 +34,9 @@
  * (`desenvolverWindows`, `consolaDeWindows`). La ventana de permiso no firma: su pedido queda escrito antes de que la
  * persona conteste, y en Windows un programa puede declarar cualquier padre al crear un proceso, así que podría imitar la
  * consola con la ventana abierta. Con el click, el pedido se escribe después de que la persona aprobó ese comando exacto.
- * La consola PowerShell no firma: su línea no dice qué comando corre.
+ * La consola PowerShell no firma: su línea no dice qué comando corre. La cadena medida llega de la consola a un programa
+ * de node; con un guion de bash en el medio se corta, así que el cambio de controles entra en Windows por su entrada de
+ * node (`ENTRADA_DE_CONTROL`), y en Mac y Linux por su guion de bash.
  *
  * El árbol, el evento, la casa y la hora se pasan como parámetros en las pruebas; nada se finge por el ambiente.
  */
@@ -52,6 +54,9 @@ const markerCommand = () => require(path.join(LIB, 'marker-command.js'));
 const stateDir = (casa) => require(path.join(LIB, 'state-dir.js')).stateDir(casa);
 
 const VENCE_MIN = 30;
+// el pedido que deja un click vence a los 10 minutos: el freno lo escribe al repetirse el comando, y entre el freno y el
+// guion puede estar la ventana de permiso de la herramienta, esperando a la persona. Sigue siendo de un solo uso
+const VENCE_CLICK_MS = 10 * 60000;
 const SESION = /^[\w-]+$/;
 // el nombre con que los guiones dicen «sin variable de sesión»: no es una sesión a la que pedirle una firma
 const SIN_SESION = '_nosession';
@@ -60,7 +65,10 @@ const MODOS_QUE_PREGUNTAN = new Set(['default', 'acceptEdits', 'plan']);
 const NO_ES_SESION = '«_nosession» es el nombre de «sin sesión», no una sesión: la firma se pide para la sesión destino por su id';
 const VARIABLES_DE_SESION = /(^|[^\w])(CLAUDE_CODE_SESSION_ID|TYCON_SESSION_ID|CODEX_SESSION_ID)(?![\w])/;
 // los guiones de las firmas `guion`, por su nombre de archivo
-const GUIONES = new Set(['marker.js', 'pipeline.js', 'e2e-setup.js', 'run-base-controls.sh', 'delegated-signing.js']);
+const GUION_DE_CONTROL = 'run-base-controls.sh';
+// la entrada de node de ese guion: corre su mismo programa. En Windows la firma del cambio de controles entra por acá
+const ENTRADA_DE_CONTROL = 'run-base-controls-window.js';
+const GUIONES = new Set(['marker.js', 'pipeline.js', 'e2e-setup.js', GUION_DE_CONTROL, ENTRADA_DE_CONTROL, 'delegated-signing.js']);
 const NODES = new Set(['node', 'nodejs']);
 // los procesos de Bash entre el guion y la herramienta en Windows, medidos: el de `Git\\bin` y dos de `Git\\usr\\bin`
 const NIVELES_DE_LA_CONSOLA = 3;
@@ -87,6 +95,11 @@ const base = (w) => String(w || '').split(/[\\/]/).pop().toLowerCase();
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const una = (s, n = 300) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const sinComillas = (w) => String(w == null ? '' : w).replace(/['"]/g, '');
+/** ¿La palabra nombra la entrada de node del guion de los controles? */
+const esEntradaDeControl = (w) => base(sinComillas(w)) === ENTRADA_DE_CONTROL;
+/** ¿La palabra nombra el guion de los controles, por bash o por su entrada de node? */
+const esGuionDeControl = (w) => base(sinComillas(w)) === GUION_DE_CONTROL || esEntradaDeControl(w);
 
 /** La carpeta del registro de la ventana en esa casa. */
 function carpeta(casa) { return path.join(stateDir(casa), 'owner-window'); }
@@ -134,14 +147,14 @@ const CONSULTA_WINDOWS = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-C
  * Es otra lectura que `leerArbol` porque en Windows la cadena termina en padres que ya murieron, y la emergencia exige
  * que llegue hasta el sistema: con esta lectura nunca llegaría.
  */
-function leerArbolWindows({ spawnSync = require('child_process').spawnSync } = {}) {
-  require('./owner-approvals.js').anotarEtapa('leyendo la lista de procesos de Windows (con PowerShell)');
+function leerArbolWindows({ spawnSync = require('child_process').spawnSync, consulta = CONSULTA_WINDOWS, etapa = 'leyendo la lista de procesos de Windows (con PowerShell)', timeout = 15000 } = {}) {
+  require('./owner-approvals.js').anotarEtapa(etapa);
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)) delete env[k];
   let r;
   try {
-    r = spawnSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', CONSULTA_WINDOWS],
-      { encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: 64 * 1024 * 1024, env });
+    r = spawnSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', consulta],
+      { encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 64 * 1024 * 1024, env });
   } catch (_) { return null; }
   if (!r || r.error || r.status !== 0 || !r.stdout) return null;
   let lista;
@@ -149,6 +162,47 @@ function leerArbolWindows({ spawnSync = require('child_process').spawnSync } = {
   const fuera = (Array.isArray(lista) ? lista : [lista]).filter((p) => p && Number.isInteger(p.pid) && Number.isInteger(p.ppid))
     .map((p) => ({ pid: p.pid, ppid: p.ppid, inicio: String(p.inicio || ''), comando: String(p.comando || ''), ...(p.ejecutable ? { ejecutable: String(p.ejecutable) } : {}) }));
   return fuera.length ? conPadresValidos(fuera) : null;
+}
+
+// Lo cercano a un proceso, por consultas chicas en lugar de la lista entera: su cadena de padres, de a uno
+// (`Get-CimInstance … -Filter "ProcessId=<n>"`); con `hijos`, los hijos de cada uno de esos padres; con `herramientas`,
+// los procesos que pueden ser la herramienta (claude.exe y node.exe). Los mismos campos que la lista entera. La cadena
+// termina donde no hay padre, en un número que ya vio (Windows reusa números y arma ciclos) o en un padre que arrancó
+// después que su hijo (no es su padre: la regla de `conPadresValidos`). Falla entera (sale distinto de 0) si una
+// consulta falla o si la cadena no termina en 64 niveles: una lectura a medias diría «el padre murió» donde no se pudo
+// leer. El número entra a la consulta sólo si es un entero
+const consultaCercana = (pid, { hijos = false, herramientas = false } = {}) => "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; "
+  + "function F($x){ [pscustomobject]@{pid=[int]$x.ProcessId;ppid=[int]$x.ParentProcessId;inicio=$(if($x.CreationDate){$x.CreationDate.ToUniversalTime().ToString('o')});ejecutable=$x.ExecutablePath;comando=$x.CommandLine} }; "
+  + "$vistos=@{}; $cadena=@(); $p=" + pid + "; $fin=$false; "
+  + "$hijo=$null; for($k=0; $k -lt 64; $k++){ if($vistos.ContainsKey([int]$p)){ $fin=$true; break }; $x=@(Get-CimInstance Win32_Process -Filter \"ProcessId=$p\"); if($x.Count -eq 0){ $fin=$true; break }; "
+  + "if($hijo -and $hijo.CreationDate -and $x[0].CreationDate -and $x[0].CreationDate -gt $hijo.CreationDate){ $fin=$true; break }; "
+  + "$vistos[[int]$x[0].ProcessId]=F $x[0]; $cadena+=[int]$x[0].ProcessId; $hijo=$x[0]; if($x[0].ParentProcessId -eq 0 -or $x[0].ParentProcessId -eq $p){ $fin=$true; break }; $p=$x[0].ParentProcessId }; "
+  + "if(-not $fin){ exit 3 }; "
+  + (hijos ? "foreach($a in $cadena){ foreach($h in @(Get-CimInstance Win32_Process -Filter \"ParentProcessId=$a\")){ $vistos[[int]$h.ProcessId]=F $h } }; " : '')
+  + (herramientas ? "foreach($h in @(Get-CimInstance Win32_Process -Filter \"Name='claude.exe' OR Name='node.exe'\")){ $vistos[[int]$h.ProcessId]=F $h }; " : '')
+  + "ConvertTo-Json -Compress -Depth 2 -InputObject @($vistos.Values)";
+
+/**
+ * Lo cercano al proceso `pid` en Windows (`consultaCercana`), como lo da `leerArbolWindows`, o null si no se puede leer.
+ * Alcanza para quien mira sólo eso: quién lanzó un gancho, el freno (la herramienta arriba y sus consolas de fondo), el
+ * guion de una firma (su consola) y la búsqueda del click (los procesos de la herramienta). Es mucho más liviana que la
+ * lista entera: con 4 procesadores, la entera tardó 25 s sola y 47 s con cuatro a la vez; los padres, 4 s y 6 s.
+ */
+function leerCercanosWindows({ pid = process.pid, hijos = false, herramientas = false, spawnSync, timeout = 15000 } = {}) {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  return leerArbolWindows({ spawnSync, consulta: consultaCercana(pid, { hijos, herramientas }), etapa: 'leyendo los procesos cercanos en Windows (con PowerShell)', timeout });
+}
+
+/** Los padres del proceso `pid` en Windows, él incluido (`leerCercanosWindows` sin más). */
+function leerAncestrosWindows({ pid = process.pid, spawnSync, timeout = 15000 } = {}) {
+  return leerCercanosWindows({ pid, spawnSync, timeout });
+}
+
+/** Los padres de `pid` de la plataforma, con padres válidos; fuera de Windows, la lista entera (`ps` es rápido). */
+function ancestrosDeLaPlataforma(pid, plataforma = process.platform, { leer = leerAncestrosWindows } = {}) {
+  if (plataforma !== 'win32') return arbolDeLaPlataforma(undefined, plataforma);
+  const a = leer({ pid });
+  return a && conPadresValidos(a);
 }
 
 /**
@@ -164,9 +218,10 @@ function conPadresValidos(arbol) {
 }
 
 /** El árbol que se pasó, o el de la máquina si falta; en Windows, sin los padres que no lo son. */
-function arbolDeLaPlataforma(arbol, plataforma = process.platform) {
+function arbolDeLaPlataforma(arbol, plataforma = process.platform, cercanos = null) {
   if (plataforma !== 'win32') return arbol === undefined ? leerArbol({ plataforma }) : arbol;
-  const a = arbol === undefined ? leerArbolWindows() : arbol;
+  // en Windows, quien dice qué mira (`cercanos`: { pid, hijos, herramientas }) lee sólo eso; la lista entera tarda
+  const a = arbol !== undefined ? arbol : cercanos && Number.isInteger(cercanos.pid) ? leerCercanosWindows(cercanos) : leerArbolWindows();
   return a && conPadresValidos(a);
 }
 
@@ -243,6 +298,57 @@ function esAnfitrionDeFondoDe(tool, p, padre = null) {
 /** ¿La línea de la herramienta trae `-p` o `--print` (sin pantalla)? */
 function sinPantalla(p) {
   return String(p.comando).trim().split(/\s+/).slice(1).some((w) => w === '-p' || w === '--print' || w.startsWith('--print='));
+}
+
+// --- la lectura del árbol para el cuadro: la del freno y la del diagnóstico del arranque -------------------------------
+
+/** La cadena de procesos de `pid` hacia arriba y la herramienta en ella: `{ arriba, i, tool }`, con `i` -1 si no está. */
+function herramientaDelArbol(arbol, pid) {
+  const arriba = padres(arbol, pid);
+  const i = arriba.findIndex(esHerramienta);
+  return { arriba, i, tool: i >= 0 ? arriba[i] : null };
+}
+
+/** Los nombres de los primeros `hasta` procesos de la cadena, sin rutas ni argumentos: dicen qué no se reconoció. */
+const cadenaDe = (arriba, hasta) => arriba.slice(0, hasta).map(nombreDelProceso).join(' → ');
+
+const sinHerramienta = (arriba) => `no encontré el proceso de la herramienta (procesos: ${cadenaDe(arriba, 6)})`;
+
+/**
+ * Por qué el cuadro no le llegaría a una persona mirando arriba de la herramienta, o null: otra herramienta o su consola
+ * la lanzó, o la sesión no tiene pantalla. Una sesión de fondo (`claude --bg`) corre debajo de sus anfitriones (el daemon
+ * y la terminal virtual): no son otra herramienta.
+ */
+function motivoDeArriba({ arriba, i, tool, casa, enWindows }) {
+  const esConsola = (p) => (enWindows ? esConsolaDeWindows(p) : desenvolver(p.comando, casa) !== null);
+  const otra = (p) => (esHerramienta(p) && !esAnfitrionDeFondoDe(tool, p, arriba[i + 1])) || esConsola(p);
+  const ajena = arriba.slice(i + 1).find(otra);
+  if (ajena) return `la herramienta la lanzó otra herramienta o su consola (${nombreDelProceso(ajena)}; procesos: ${cadenaDe(arriba, Math.min(arriba.length, i + 3))})`;
+  // sin pantalla no hay cuadro que mostrar: la terminal es la única vía
+  if (sinPantalla(tool)) return 'la sesión no tiene pantalla (-p o --print): no hay ventana';
+  return null;
+}
+
+/**
+ * ¿Puede salir el cuadro de una firma en la sesión de `pid`? La misma lectura del árbol que el freno: encuentra la
+ * herramienta, no hay otra herramienta arriba y hay pantalla. Sólo lee: no firma, no anota ni gasta nada.
+ * `{ ok: true }`, `{ ok: false, motivo }` con los nombres de los procesos sin argumentos, o `{ ok: null, motivo }` si no
+ * se pudo medir (sin el árbol): lo que no se lee no es «sale». `forma` dice qué sesión se midió: `frente` (la herramienta
+ * sin otra herramienta arriba), `fondo` (debajo de sus anfitriones, o de otra herramienta) o null (sin la herramienta o
+ * sin el árbol). Una versión nueva puede romper una forma y no la otra.
+ */
+function saleElCuadro({ arbol, pid = process.pid, casa, plataforma = process.platform } = {}) {
+  let a;
+  try { a = arbolDeLaPlataforma(arbol, plataforma, { pid, hijos: true }); } catch (e) { return { ok: null, motivo: `no pude leer los procesos de la máquina (${e.message})` }; }
+  if (!a) return { ok: null, motivo: 'no pude leer los procesos de la máquina', forma: null };
+  const { arriba, i, tool } = herramientaDelArbol(a, pid);
+  if (i < 0) return { ok: false, motivo: sinHerramienta(arriba), forma: null };
+  const forma = arriba.slice(i + 1).some(esHerramienta) ? 'fondo' : 'frente';
+  if (casa === undefined) {
+    try { casa = casaDeLaCuenta(); } catch (e) { return { ok: null, motivo: `no pude resolver la casa de la cuenta (${e.message})`, forma }; }
+  }
+  const motivo = motivoDeArriba({ arriba, i, tool, casa, enWindows: plataforma === 'win32' });
+  return motivo ? { ok: false, motivo, forma } : { ok: true, motivo: null, forma };
 }
 
 /**
@@ -550,7 +656,8 @@ function padres(arbol, pid) {
 
 /**
  * La forma canónica: un solo comando, sin envolturas, variables ni redirecciones, que corre uno de los guiones de
- * firma (`node <ruta>/marker.js …`, `bash <ruta>/run-base-controls.sh …`). Devuelve las palabras desde el guion, o null.
+ * firma (`node <ruta>/marker.js …`, `bash <ruta>/run-base-controls.sh …`, o ese guion por su entrada de node). Devuelve
+ * las palabras desde el guion, o null.
  */
 function canonica(comando) {
   let t;
@@ -589,6 +696,32 @@ function sinPermisoDeEjecucion(comando, { plataforma = process.platform, cwd } =
   return `el comando no va a correr: ${una(w[0].texto, 300)} no tiene permiso de ejecución (saldría 126, con la firma gastada). La aprobación sigue sin usar: el mismo comando con bash delante: bash ${una(String(comando).trim(), 600)}`;
 }
 
+/** El guion de los controles del arnés instalado (`nombre`: el de bash o su entrada de node), con las raíces instaladas. */
+function controlInstalado(nombre, { casa, raices, existe = fs.existsSync } = {}) {
+  const it = require(path.join(LIB, 'installed-tree.js'));
+  const instalados = raices || it.roots({ home: casa || os.homedir() });
+  return { it, instalados, guion: instalados.map((r) => path.join(r, 'scripts', 'ci', nombre)).find((g) => existe(g)) || null };
+}
+
+/**
+ * El pedido de un cambio de control en su otra forma: el escrito con el guion de bash, con su entrada de node (la que
+ * firma por la pestaña en Windows), y al revés (la que firma en Mac y Linux). Con el guion del arnés instalado si la
+ * máquina lo tiene y, si no, el que está al lado del que nombra el comando. null si las palabras no son de ese guion.
+ */
+function controlEnLaOtraForma(palabras, { casa, raices, existe } = {}) {
+  if (!Array.isArray(palabras) || !esGuionDeControl(palabras[0])) return null;
+  const aNode = !esEntradaDeControl(palabras[0]);
+  const [de, a] = aNode ? [GUION_DE_CONTROL, ENTRADA_DE_CONTROL] : [ENTRADA_DE_CONTROL, GUION_DE_CONTROL];
+  let otro = null;
+  try { otro = controlInstalado(a, { casa, raices, existe }).guion; } catch (_) { otro = null; }
+  const escrito = String(palabras[0]);
+  if (!otro) otro = `${escrito.slice(0, escrito.length - de.length)}${a}`;
+  otro = otro.replace(/\\/g, '/');
+  // `~/` queda fuera de las comillas: entre comillas la consola no la expande
+  const citado = otro.startsWith('~/') ? `~/${rutaParaLaConsola(otro.slice(2))}` : rutaParaLaConsola(otro);
+  return [aNode ? 'node' : 'bash', citado, ...palabras.slice(1).map((w) => rutaParaLaConsola(String(w)))].join(' ');
+}
+
 /**
  * La firma de un cambio de control (`run-base-controls.sh approve`) corrida con el guion de una copia de trabajo, en una
  * máquina con el arnés instalado: una constancia la escribe sólo el guion del instalado, y el freno de las escrituras por
@@ -597,14 +730,14 @@ function sinPermisoDeEjecucion(comando, { plataforma = process.platform, cwd } =
  * (T-582: el #2382, el dueño firmó dos veces). Se niega acá, antes de la ventana y de gastar la aprobación, con el mismo
  * comando y la ruta del instalado. null si el guion es el del instalado, si la máquina no tiene el arnés instalado (ahí
  * decide el otro freno, como siempre) o si la ruta no se puede leer. En Windows, la ruta de Git Bash (`/c/…`), la letra
- * de unidad y la barra invertida se leen como la misma ruta.
+ * de unidad y la barra invertida se leen como la misma ruta. Vale igual para la entrada de node del guion: la de una
+ * copia se niega, con la del instalado.
  */
 function firmaDeControlConGuionDeCopia(comando, { cwd, casa, plataforma = process.platform, raices, existe = fs.existsSync } = {}) {
   const palabras = canonica(comando);
-  if (!palabras || base(palabras[0]) !== 'run-base-controls.sh') return null;
-  const it = require(path.join(LIB, 'installed-tree.js'));
-  const instalados = raices || it.roots({ home: casa || os.homedir() });
-  const conGuion = instalados.map((r) => path.join(r, 'scripts', 'ci', 'run-base-controls.sh')).find((g) => existe(g));
+  if (!palabras || !esGuionDeControl(palabras[0])) return null;
+  const porNode = esEntradaDeControl(palabras[0]);
+  const { it, instalados, guion: conGuion } = controlInstalado(porNode ? ENTRADA_DE_CONTROL : GUION_DE_CONTROL, { casa, raices, existe });
   if (!conGuion) return null;
   let ruta = String(palabras[0]);
   if (/^~(?=[\\/]|$)/.test(ruta)) ruta = (casa || os.homedir()) + ruta.slice(1);
@@ -618,7 +751,7 @@ function firmaDeControlConGuionDeCopia(comando, { cwd, casa, plataforma = proces
   const absoluta = p.isAbsolute(ruta) ? ruta : p.resolve(cwd || process.cwd(), ruta);
   // la ruta real resuelve los enlaces; una de Windows leída desde otro sistema se compara tal cual (minúsculas y barras)
   if (it.inside(instalados, plataforma === 'win32' ? absoluta.replace(/\\/g, '/') : absoluta, { real: plataforma === 'win32' && process.platform !== 'win32' })) return null;
-  const repetir = ['bash', rutaParaLaConsola(conGuion.replace(/\\/g, '/')), ...palabras.slice(1).map((w) => rutaParaLaConsola(String(w)))].join(' ');
+  const repetir = [porNode ? 'node' : 'bash', rutaParaLaConsola(conGuion.replace(/\\/g, '/')), ...palabras.slice(1).map((w) => rutaParaLaConsola(String(w)))].join(' ');
   return `la firma de un cambio de control va con el guion del arnés instalado, no con el de una copia (${una(String(palabras[0]), 200)}): el freno de las constancias la niega después y el click del dueño se gastaría. No se pidió ni se gastó ninguna aprobación: corré el mismo comando con esa ruta, solo: ${una(repetir, 900)}`;
 }
 
@@ -761,12 +894,12 @@ function firmaDeLlamado(guion, sub, args, llamada = null, topes = null, donde = 
     return ['smart-reloop', 'advisors'].includes(sub) && pide('--extra-round') ? 'extra-round' : null;
   }
   if (guion === 'e2e-setup.js') return ['prepare', 'defer'].includes(sub) ? 'browser-test' : null;
-  if (guion === 'run-base-controls.sh') return sub === 'approve' ? 'control-change' : null;
+  if (guion === GUION_DE_CONTROL || guion === ENTRADA_DE_CONTROL) return sub === 'approve' ? 'control-change' : null;
   if (guion === 'delegated-signing.js') return sub === 'confirm-designation' ? DESIGNACION : null;
   return null;
 }
 
-/** Los llamados a e2e-setup.js, run-base-controls.sh y delegated-signing.js de un comando (los de marker.js los lee marker-command.js). */
+/** Los llamados a e2e-setup.js, al guion de los controles (o su entrada de node) y a delegated-signing.js de un comando (los de marker.js los lee marker-command.js). */
 function llamadosSueltos(comando, hondo = 0) {
   const fuera = [];
   if (hondo > 3 || !/e2e-setup|run-base-controls|delegated-signing/i.test(comando)) return fuera;
@@ -775,7 +908,7 @@ function llamadosSueltos(comando, hondo = 0) {
     const w = tr.palabras;
     for (let i = 0; i < w.length; i++) {
       const b = base(w[i].texto);
-      if (b === 'e2e-setup.js' || b === 'run-base-controls.sh' || b === 'delegated-signing.js') {
+      if (b === 'e2e-setup.js' || b === GUION_DE_CONTROL || b === ENTRADA_DE_CONTROL || b === 'delegated-signing.js') {
         const prog = base(w[0].texto);
         if (i === 0 || (i === 1 && (NODES.has(prog) || SHS.has(prog)))) fuera.push({ guion: b, sub: (w[i + 1] && w[i + 1].texto) || null, args: w.slice(i + 2).map((x) => x.texto) });
         break;
@@ -1227,7 +1360,7 @@ function formaCanonica(palabras, { historia } = {}) {
  */
 function firmaPorHuella(palabras) {
   const w = (palabras || []).map(String);
-  if (base(String(w[0] || '').replace(/['"]/g, '')) !== 'run-base-controls.sh' || w[1] !== 'approve') return false;
+  if (!esGuionDeControl(w[0]) || w[1] !== 'approve') return false;
   const i = w.indexOf('--expect');
   return i > 1 && /^[0-9a-f]{64}$/.test(w[i + 1] || '') && w.includes('--range') && !w.includes('--entries') && !w.includes('--file');
 }
@@ -1363,7 +1496,7 @@ function comandoDelDetalle(palabras, texto) {
   if (!palabras) return texto;
   const fuera = new Set(['--entries', '--file']);
   // la firma por huella, sin su base: el mismo pedido con otra base muestra el mismo cuadro (`firmaPorHuella`)
-  const enPalabras = firmaPorHuella(palabras.slice(palabras.findIndex((x) => base(String(x).replace(/['"]/g, '')) === 'run-base-controls.sh')))
+  const enPalabras = firmaPorHuella(palabras.slice(palabras.findIndex((x) => esGuionDeControl(x))))
     ? { '--base': '(la base del pedido)', '--range': '(el pedido)' } : {};
   const out = [];
   for (let k = 0; k < palabras.length; k++) {
@@ -1571,8 +1704,9 @@ function anotarEnWindows({ casa, sesion, comando, can, guion, pendientes, cwd, a
  * Lo que el freno le ofrece a la persona cuando niega en Windows, según la consola del evento y la firma: el texto que
  * reemplaza «la ventana, el cuadro o un «aprobado»» de `ow_negar` (safety-guard-pre.sh), o '' fuera de Windows o cuando
  * eso anda (consola Bash de Git y una firma que pasa por la pestaña). Lee la consola del evento, nunca del ambiente (D1).
+ * `casa`: donde se busca el arnés instalado para el comando de node de un cambio de controles; se pasa en las pruebas.
  */
-function ofrecerEnWindows({ evento = {}, escapes = [], firmas = [], plataforma = process.platform, gitBash = buscarGitBash, topes } = {}) {
+function ofrecerEnWindows({ evento = {}, escapes = [], firmas = [], plataforma = process.platform, gitBash = buscarGitBash, topes, casa } = {}) {
   if (plataforma !== 'win32') return '';
   const comando = String((evento.tool_input && evento.tool_input.command) || '');
   const sesion = evento.session_id == null ? '' : String(evento.session_id);
@@ -1580,15 +1714,26 @@ function ofrecerEnWindows({ evento = {}, escapes = [], firmas = [], plataforma =
   let can = null;
   try { can = canonicaDe(comando, topes); } catch (_) { can = null; }
   const noPasa = noPasaEnWindows({ escapes, palabras: can && can.palabras });
-  if (herramienta === 'Bash' && !noPasa) return '';
+  // el texto fijo del freno nombra el guion de bash de los controles: en Windows la forma que firma es la de node
+  if (herramienta === 'Bash' && !noPasa) {
+    const deWindows = can && DE_CONTROL.has(can.id) ? firmaDe(can.id).windowsCommand : null;
+    return deWindows ? `Corré la firma en su forma exacta, sola (${deWindows} …): la persona la aprueba con un click en el cuadro de opciones o un «aprobado» escrito. La terminal queda como opción.` : '';
+  }
   const destino = can ? destinoDe(can.palabras, sesion, can.id) : sesion;
   const t = terminalDe(firmas, SESION.test(destino) ? destino : sesion);
   const terminal = t ? `en la terminal de la persona: ${t}` : 'en la terminal de la persona, con el mismo comando y --terminal';
   // sin nombrar la ventana, el cuadro ni el «aprobado»: el agente los leería como una vía más
   const nada = 'Desde esta consola, nada de lo que se aprueba en la pestaña firma.';
-  if (noPasa) return `${nada} ${noPasa[0].toUpperCase()}${noPasa.slice(1)}: va sólo ${terminal}.`;
   let hayGitBash = false;
   try { hayGitBash = !!gitBash().path; } catch (_) { hayGitBash = false; }
+  // el cambio de controles escrito con el guion de bash: por la pestaña firma su entrada de node, desde la consola Bash
+  const porNode = noPasa && !escapes.length && can && DE_CONTROL.has(can.id) && hayGitBash ? controlEnLaOtraForma(can.palabras, { casa }) : null;
+  if (porNode) {
+    const forma = `En Windows la firma de un cambio de control entra por node, no por el guion de bash: corré, solo y en su forma exacta, ${una(porNode, 900)}`;
+    return herramienta === 'Bash' ? `${forma}. La persona lo aprueba con un click en el cuadro de opciones o un «aprobado» escrito. Si no, va ${terminal}.`
+      : `${nada} ${forma}, por la consola Bash de Git de la herramienta (ahí sí firma en la pestaña), o va ${terminal}.`;
+  }
+  if (noPasa) return `${nada} ${noPasa[0].toUpperCase()}${noPasa.slice(1)}: va sólo ${terminal}.`;
   if (!hayGitBash) return `${nada} Va sólo ${terminal}. ${SIN_GIT_BASH}.`;
   return `${nada} Corré el mismo comando, solo y en su forma exacta, por la consola Bash de Git de la herramienta (ahí sí firma en la pestaña), o va ${terminal}.`;
 }
@@ -1696,6 +1841,15 @@ function avisarOficina(sesion, casa) {
 }
 
 /**
+ * Cómo se lanza el guion de los controles de este mismo árbol para las `palabras` de un pedido: por bash o, si el pedido
+ * nombra su entrada de node (la forma de Windows), con el node del freno, sin bash en el medio. `[programa, guion]`.
+ */
+function lanzadorDeControl(palabras) {
+  const porNode = Array.isArray(palabras) && esEntradaDeControl(palabras[0]);
+  return [porNode ? process.execPath : 'bash', path.join(__dirname, '..', 'ci', porNode ? ENTRADA_DE_CONTROL : GUION_DE_CONTROL)];
+}
+
+/**
  * La clase de un `run-base-controls.sh approve` con `--base` (`{ clase, refirma_de?, motivo }`), con el clasificador del
  * guion de este mismo árbol, corrido en la carpeta del evento. null si no contesta.
  */
@@ -1705,7 +1859,8 @@ function clasificarConElGuion(palabras, cwd) {
   // sin lista no hay clase: queda en cambio de control, que firma el dueño (el guion por rango tampoco la armaría)
   if (l && l.error) return null;
   const conLista = l && Array.isArray(l.entradas) ? ['--entries', JSON.stringify(l.entradas)] : [];
-  const r = require('child_process').spawnSync('bash', [path.join(__dirname, '..', 'ci', 'run-base-controls.sh'), 'classify', ...palabras.slice(2), ...conLista],
+  const [programa, guion] = lanzadorDeControl(palabras);
+  const r = require('child_process').spawnSync(programa, [guion, 'classify', ...palabras.slice(2), ...conLista],
     { windowsHide: true, cwd: cwd || process.cwd(), encoding: 'utf8', timeout: 20000 });
   if (r.status !== 0) return null;
   try { return JSON.parse(String(r.stdout).trim().split('\n').pop()); } catch (_) { return null; }
@@ -1713,7 +1868,7 @@ function clasificarConElGuion(palabras, cwd) {
 
 /** La lista de una firma de controles por rango (`signature-sources.js listaDelRango`, recordada en el proceso), o null. */
 function listaDeLaDecision(palabras, cwd) {
-  if (!Array.isArray(palabras) || base(palabras[0]) !== 'run-base-controls.sh' || palabras[1] !== 'approve') return null;
+  if (!Array.isArray(palabras) || !esGuionDeControl(palabras[0]) || palabras[1] !== 'approve') return null;
   const i = palabras.indexOf('--root');
   const raiz = path.resolve(cwd || process.cwd(), i >= 0 && palabras[i + 1] != null ? String(palabras[i + 1]) : '.');
   let l = null;
@@ -1809,18 +1964,19 @@ function plazoDelChequeo(firma, env, ahora = Date.now()) {
  * él: la firma va a la ventana y la da el dueño.
  */
 function comprobarConElGuion({ firma, palabras, cwd, sesion, casa, env, via = null }) {
-  // el de los controles de la base vive en scripts/ci y es de la consola; los demás, al lado del pipeline y de node
+  // el de los controles de la base vive en scripts/ci, y es de la consola o, por su entrada, de node; los demás, al lado
+  // del pipeline y de node
   const nombre = base(palabras[0]);
   const etapa = require('./owner-approvals.js').anotarEtapa;
   etapa(`corriendo el chequeo de ${nombre} antes de la firma`);
-  const sh = nombre.endsWith('.sh');
-  const guion = sh ? path.join(__dirname, '..', 'ci', nombre) : path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', nombre);
+  const deControl = esGuionDeControl(palabras[0]);
+  const [programa, guion] = deControl ? lanzadorDeControl(palabras) : [process.execPath, path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', nombre)];
   const plazo = plazoDelChequeo(firma, env);
   if (!plazo) return { sinRespuesta: 'no quedó tiempo para el chequeo del guion antes de que corte el freno' };
   // la firma de controles por rango lleva la lista de esta decisión; sin ella, vacía (nunca la que traiga el ambiente)
   const l = listaDeLaDecision(palabras, cwd);
   const lista = l && Array.isArray(l.entradas) && l.sello ? JSON.stringify({ entries: l.entradas, sello: l.sello }) : '';
-  const r = require('child_process').spawnSync(sh ? 'bash' : process.execPath, [guion, ...palabras.slice(1)], { windowsHide: true, cwd: cwd || process.cwd(), encoding: 'utf8', timeout: plazo,
+  const r = require('child_process').spawnSync(programa, [guion, ...palabras.slice(1)], { windowsHide: true, cwd: cwd || process.cwd(), encoding: 'utf8', timeout: plazo,
     env: { ...(env || process.env), ...(casa ? { HOME: casa, USERPROFILE: casa } : {}), [PRECHEQUEO]: '1', [PRECHEQUEO_VIA]: via || '', [LISTA_DEL_CHEQUEO]: lista, ...(sesion ? { CLAUDE_CODE_SESSION_ID: sesion } : {}) } });
   // lo que sigue ya no es el chequeo: si el corte llega después, no lo culpa
   etapa(`decidiendo la firma, después del chequeo de ${nombre}`);
@@ -1903,14 +2059,15 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
 /**
  * ¿La firma pasa por la pestaña en Windows (la ventana, el cuadro o el «aprobado», desde la consola Bash de Git)? null si
  * pasa, o el motivo. No pasan los escapes que ningún guion comprueba (los de una variable, y los de `marker.js` que mira
- * sólo el freno) ni los guiones de consola `.sh`. Un escape que comprueba su guion (`set-check --force-manual`,
+ * sólo el freno) ni los guiones de consola `.sh` (el de los controles pasa por su entrada de node). Un escape que comprueba su guion (`set-check --force-manual`,
  * `check-count --trust-ran`, `sign-file`) sí pasa: en su forma exacta es una firma de guion, y fuera de ella el freno lo ve
  * como escape y se corre otra vez solo y en su forma. La usan `decidir` y el texto del freno (`ofrecerEnWindows`): una
  * sola lista (@story-8.319).
  */
 function noPasaEnWindows({ escapes = [], palabras = null } = {}) {
   if (escapes.some((id) => { const s = firmaDe(id); return !s || s.kind !== 'guion'; })) return 'en Windows un escape no se aprueba en la pestaña';
-  // el guion de consola se identifica con el número de proceso de Git Bash, que no es el de Windows: nunca se comprobaría
+  // entre la consola de la herramienta y el bash del guion queda un proceso que termina apenas lo lanza: la cadena de
+  // padres se corta ahí y nunca se comprobaría. El de los controles entra por su entrada de node (`controlEnLaOtraForma`)
   if (palabras && palabras[0] && base(palabras[0]).endsWith('.sh')) return 'en Windows un guion de consola no se puede comprobar en la pestaña';
   return null;
 }
@@ -2027,12 +2184,23 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   const guion = guiones.length ? guiones[0] : null;
   if (guiones.length > 1 || (guion && (!can || can.id !== guion))) {
     const s = firmaDe(guion);
-    return negar(`la firma va en su forma exacta, sola, sin \`cd …&&\`, variables ni envolturas (${s.command} …)`, pedidas);
+    return negar(`la firma va en su forma exacta, sola, sin \`cd …&&\`, variables ni envolturas (${(enWindows && s.windowsCommand) || s.command} …)`, pedidas);
   }
   if (guion && escapes.length) return negar('una firma y un escape en el mismo comando: van por separado', pedidas);
+  // la entrada de node del guion de los controles es la forma de Windows: en Mac y Linux la firma tiene una sola forma,
+  // la del guion de bash, y la otra se niega antes de la ventana y de gastar la aprobación
+  if (!enWindows && guion && esEntradaDeControl(can.palabras[0])) {
+    return negar(`la entrada de node del guion de los controles firma sólo en Windows: en esta máquina la firma va con bash. No se pidió ni se gastó ninguna aprobación: corré, solo, ${una(controlEnLaOtraForma(can.palabras, { casa }), 900)}`, pedidas);
+  }
   // un guion sin permiso de ejecución no corre: se niega antes de la ventana y de gastar la aprobación
   const sinPermiso = guion ? sinPermisoDeEjecucion(comando, { plataforma, cwd: evento.cwd }) : null;
   if (sinPermiso) return negar(sinPermiso, pedidas);
+  // en Windows, el cambio de controles escrito con el guion de bash: la misma firma pasa por la pestaña con su entrada de
+  // node. Se niega con ese comando (el del arnés instalado, si lo hay), sin gastar la aprobación y sin el renglón de sólo
+  // terminal: la sesión lo repite en esa forma y ahí sale su cuadro
+  if (enWindows && guion && DE_CONTROL.has(guion) && base(can.palabras[0]) === GUION_DE_CONTROL) {
+    return negar(`${noPasaEnWindows({ palabras: can.palabras })}: en Windows la firma de un cambio de control entra por node. No se pidió ni se gastó ninguna aprobación: corré, solo, ${una(controlEnLaOtraForma(can.palabras, { casa }), 900)}`, pedidas);
+  }
   // la firma de control con el guion de una copia: otro freno la niega después de gastar el click (T-582)
   const deCopia = guion && DE_CONTROL.has(guion) ? firmaDeControlConGuionDeCopia(comando, { cwd: evento.cwd, casa, plataforma }) : null;
   if (deCopia) return negar(deCopia, pedidas);
@@ -2064,23 +2232,19 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // un solo escape: la constancia del freno de seguridad es una por comando, y un segundo quedaría sin la suya
   let automatica = (guion && !escapes.length) || (!guion && escapes.length === 1) ? deTramite(pendientes) : { ok: false, motivo: null };
   // el árbol: la herramienta, sin otra herramienta ni consola por arriba, con pantalla y sin consolas de fondo
-  arbol = arbolDeLaPlataforma(arbol, plataforma);
+  // los hijos de los padres (sus consolas de fondo) y las herramientas: la búsqueda del click usa esta misma lectura
+  arbol = arbolDeLaPlataforma(arbol, plataforma, { pid, hijos: true, herramientas: true });
   // sin el árbol, o sin la herramienta en él, el click no se puede comprobar: ahí la terminal es la única vía
   if (!arbol) return negarCon('no pude leer los procesos de la máquina', pendientes, paraTerminal, { terminal: true });
-  const arriba = padres(arbol, pid);
-  const i = arriba.findIndex(esHerramienta);
-  // la cadena de procesos, de la consola hacia arriba, sólo con sus nombres: dice qué no se reconoció
-  const cadena = (hasta) => arriba.slice(0, hasta).map(nombreDelProceso).join(' → ');
-  if (i < 0) return negarCon(`no encontré el proceso de la herramienta (procesos: ${cadena(6)})`, pendientes, paraTerminal, { terminal: true });
-  const tool = arriba[i];
+  // la misma lectura que el diagnóstico del arranque (saleElCuadro)
+  const { arriba, i, tool } = herramientaDelArbol(arbol, pid);
+  if (i < 0) return negarCon(sinHerramienta(arriba), pendientes, paraTerminal, { terminal: true });
   // una consola de la herramienta que no se reconoce no cuenta como consola: el freno no la ve, y eso se anota
   if (!enWindows && [...arriba.slice(i + 1), ...arbol.filter((p) => p.ppid === tool.pid)].some((p) => consolaDesconocida(p.comando, casa))) {
     avisarConsolaDesconocida(casa, 'FAILED OPEN', 'el freno de firmas no ve esa consola (ni las de fondo ni las de un agente)', ahora);
   }
   // una sesión de fondo (`claude --bg`) corre debajo de sus anfitriones (el daemon y la terminal virtual): no son otra
   // herramienta, pero la ventana de permiso no le llega a nadie seguro. Ahí sólo vale la aprobación explícita
-  const esConsola = (p) => (enWindows ? esConsolaDeWindows(p) : desenvolver(p.comando, casa) !== null);
-  const otra = (p) => (esHerramienta(p) && !esAnfitrionDeFondoDe(tool, p, arriba[i + 1])) || esConsola(p);
   const deFondo = arriba.slice(i + 1).some(esHerramienta);
   // una consola de fondo frena, salvo el owner-wait de la coordinadora y los vigilantes de sólo lectura (`consolaQueFrena`).
   // El motivo nunca lleva la línea de comando de la consola: nombra el cuidador de pedidos, y que owner-wait no frena
@@ -2090,10 +2254,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // estos tres existen para que la ventana le llegue a una persona: una firma de trámite no abre ventana, y los mira sólo
   // si al final no sale sola
   const arbolNiega = () => {
-    const ajena = arriba.slice(i + 1).find(otra);
-    if (ajena) return negarCon(`la herramienta la lanzó otra herramienta o su consola (${nombreDelProceso(ajena)}; procesos: ${cadena(Math.min(arriba.length, i + 3))})`, pendientes, paraTerminal, { terminal: true });
-    // sin pantalla no hay cuadro que mostrar: la terminal es la única vía
-    if (sinPantalla(tool)) return negarCon('la sesión no tiene pantalla (-p o --print): no hay ventana', pendientes, paraTerminal, { terminal: true });
+    const arribaNiega = motivoDeArriba({ arriba, i, tool, casa, enWindows });
+    if (arribaNiega) return negarCon(arribaNiega, pendientes, paraTerminal, { terminal: true });
     // dice cuál cerrar por su número de proceso (la herramienta no expone el id de la tarea), nunca su línea de comando
     const hijas = arbol.filter((p) => p.ppid === tool.pid);
     const frenan = hijas.filter(viva);
@@ -2401,6 +2563,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     try {
       escribirRegistro(casa, { firma: firmaGuion, sesion, destino, tool_use_id: evento.tool_use_id == null ? null : String(evento.tool_use_id),
         sha256: sha256(comando), comando, herramienta: { pid: tool.pid, inicio: tool.inicio }, ts: new Date(ahora).toISOString(), corrida: corridaDe(casa, destino),
+        ...(evento.cwd ? { cwd: String(evento.cwd) } : {}),
         ...(delegada ? { via: 'delegacion', maquina: delegada.maquina, ...(routed ? { routed: true } : {}) } : aprobada ? { via: aprobada.via, aprobacion: aprobada.aprobacion.id, aprobada_en: aprobada.aprobacion.sesion, aprobada_remoto: aprobada.aprobacion.control_remoto }
           : avisado ? { via: 'avisado' } : {}), ...(sinAprobacion ? { sin_aprobacion: una(sinAprobacion, 300) } : {}), ...(refirmaDe ? { refirma_de: refirmaDe } : {}) });
     } catch (e) {
@@ -2468,7 +2631,93 @@ function antesDeTramite(firma) {
     ? { codigo: 1, motivo: 'esta firma la da una persona, o la coordinadora por la delegación del perfil: «hecho y avisado» no la firma' } : null);
 }
 
-function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = Date.now(), userInfo, sesion, destino, antes, plataforma = process.platform, gitBash = buscarGitBash, terminal = null } = {}) {
+/**
+ * ¿Los argumentos con que corre el guion (`argv`, desde el guion) son las palabras canónicas del comando (`esperado`)?
+ * La consola expande `~/` al principio de cada palabra, con su HOME; en Windows, Git Bash le pasa a un programa `/c/x`
+ * como `C:/x`, y la ruta se compara sin mayúsculas.
+ */
+function mismosArgumentos(esperado, argv, casa, enWindows) {
+  if (!Array.isArray(esperado) || !esperado.length || argv.length !== esperado.length) return false;
+  if (enWindows) {
+    return mismaRutaDeWindows(esperado[0], argv[0], casa)
+      && esperado.slice(1).every((w, k) => w === String(argv[k + 1]) || (/^(~|\/[A-Za-z])\//.test(w) && mismaRutaDeWindows(w, argv[k + 1], casa)));
+  }
+  const conTilde = (w, a) => w === a || (w.startsWith('~/') && [casa, os.homedir()].some((h) => path.join(h, w.slice(2)) === a));
+  const guion = esperado[0].startsWith('~/') ? path.join(casa, esperado[0].slice(2)) : esperado[0];
+  return mismoArchivo(guion, argv[0]) && !esperado.slice(1).some((w, k) => !conTilde(w, String(argv[k + 1])));
+}
+
+/**
+ * Los pedidos que dejó el freno con un click de la persona (`via: 'click'`) para esta firma y este comando exacto, que
+ * el guion usa sin volver a recorrer los procesos: la persona contestó el cuadro en la pestaña de la sesión, y el gancho que anotó el click y el freno que dejó el pedido ya miraron quién corría. Vale el
+ * comando que el freno vio, para la sesión y el destino, corrido en la carpeta donde lo vio, de un solo uso y por 10
+ * minutos (`VENCE_CLICK_MS`). Sin la sesión del guion, o sin la carpeta en el pedido, no hay camino del click: sigue la revisión de la
+ * consola. Lo que ata es lo que el freno escribió en el pedido; el archivo no prueba más que eso.
+ * `{ dir, vigentes, vencido }`.
+ */
+function pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows, cwd = process.cwd() }) {
+  const dir = carpeta(casa);
+  const prefijo = `${firma.replace(/[^\w-]/g, '_')}--`;
+  let archivos = [];
+  try { archivos = fs.readdirSync(dir).filter((f) => f.startsWith(prefijo) && f.endsWith('.json')); } catch (_) { archivos = []; }
+  const vigentes = [];
+  let vencido = null;
+  if (!sesion) return { dir, vigentes, vencido };
+  // en Windows, la forma de Git Bash (`/c/x`) es la misma carpeta que `C:\x`, sin distinguir mayúsculas
+  const real = (c) => {
+    let w = String(c);
+    const bash = enWindows ? /^\/([A-Za-z])(\/.*)?$/.exec(w) : null;
+    if (bash) w = `${bash[1]}:${bash[2] || '/'}`;
+    let r;
+    try { r = fs.realpathSync(w); } catch (_) { if (!enWindows) return null; r = path.win32.normalize(w); }
+    return enWindows ? path.win32.normalize(r).replace(/[\\/]+$/, '').toLowerCase() : r;
+  };
+  const aca = real(cwd);
+  for (const f of archivos) {
+    let reg;
+    try { reg = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (_) { continue; }
+    if (!reg || reg.via !== 'click' || !reg.cwd || !aca || real(reg.cwd) !== aca || reg.firma !== firma || typeof reg.comando !== 'string' || reg.sha256 !== sha256(reg.comando)) continue;
+    if (reg.sesion !== sesion) continue;
+    if (destino && reg.destino !== destino) continue;
+    const can = canonicaDe(reg.comando);
+    if (!can || (can.id !== firma && !(firma === REFIRMA && can.id === CONTROL))) continue;
+    if (!enWindows && esEntradaDeControl(can.palabras[0])) continue;
+    if (!mismosArgumentos(can.palabras, argv, casa, enWindows)) continue;
+    const edad = ahora - Date.parse(reg.ts);
+    if (!(edad >= 0)) continue;
+    if (edad > VENCE_CLICK_MS) { if (vencido === null || edad < vencido) vencido = edad; continue; }
+    vigentes.push({ f, reg });
+  }
+  return { dir, vigentes, vencido };
+}
+
+/**
+ * Usa el pedido más nuevo de `validos` (`{ f, reg }`): lo que el guion comprueba antes (`antes`), lo marca consumido y
+ * vence los anteriores. `{ ok, registro, previo }` o la negativa.
+ */
+function consumirPedido({ validos, dir, firma, casa, ahora, antes, no }) {
+  // sólo vale el último pedido: el más nuevo se consume y los anteriores vencen
+  validos.sort((a, b) => Date.parse(b.reg.ts) - Date.parse(a.reg.ts));
+  const [ultimo, ...viejos] = validos;
+  // lo que el guion comprueba con el pedido a la vista y sin gastarlo (la vía la escribió el freno en el registro); una
+  // vía que no se conoce no se lee como la ventana
+  const viaDelRegistro = ultimo.reg.via;
+  if (viaDelRegistro != null && !VIAS_DEL_REGISTRO.has(viaDelRegistro)) return no(`vía desconocida en el registro de la ventana (${una(viaDelRegistro, 40)})`);
+  // lo hecho y avisado en una pestaña sin permisos pasa por los mismos controles que la delegación
+  const sinPersona = SIN_PERSONA.has(viaDelRegistro);
+  if (sinPersona && !antes) return { ok: false, codigo: 1, motivo: `esta firma la da una persona: su guion no trae el control previo con que sale sin ella (${viaDelRegistro === 'avisado' ? 'hecho y avisado' : 'la delegación'}). ${comoAprobar(firma, ultimo.reg, casa)}` };
+  let previo = null;
+  if (antes) {
+    try { previo = antes(sinPersona ? 'delegacion' : 'ventana', ultimo.reg); } catch (e) { return { ok: false, codigo: 2, motivo: `no pude comprobar el control previo (${(e && e.message) || e})` }; }
+    // lo que no se firma sin la persona dice cómo se aprueba con ella, y por qué no contó lo que ya hubiera aprobado
+    if (previo && previo.codigo) return { ok: false, codigo: previo.codigo, motivo: sinPersona ? `${previo.motivo}. ${comoAprobar(firma, ultimo.reg, casa)}` : previo.motivo };
+  }
+  try { fs.renameSync(path.join(dir, ultimo.f), path.join(dir, `${ultimo.f}.consumido-${ahora}`)); } catch (_) { return no('el pedido de la ventana ya se usó'); }
+  for (const v of viejos) { try { fs.renameSync(path.join(dir, v.f), path.join(dir, `${v.f}.vencido-${ahora}`)); } catch (_) { /* otro guion ya lo movió */ } }
+  return { ok: true, registro: ultimo.reg, previo };
+}
+
+function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = Date.now(), userInfo, sesion, destino, antes, plataforma = process.platform, gitBash = buscarGitBash, terminal = null, cwd = process.cwd(), sesionDelClick } = {}) {
   antes = antes || antesDeTramite(firma);
   const enWindows = plataforma === 'win32';
   const s = firmaDe(firma);
@@ -2479,8 +2728,14 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
   if (casa === undefined) {
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return no(`no se pudo resolver la casa de la cuenta (${e.message})`); }
   }
-  arbol = arbolDeLaPlataforma(arbol, plataforma);
-  if (!arbol) return no('no pude leer los procesos de la máquina', { fuera: true });
+  // con un click, el pedido del freno alcanza: el guion no vuelve a recorrer los procesos (vence a los 10 minutos)
+  // `sesionDelClick`: la sesión que corre el guion cuando firma por otra (aprobar un pendiente), sólo para este pedido
+  const porClick = pedidosPorClick({ firma, argv, casa, ahora, sesion: sesion || sesionDelClick, destino, enWindows, cwd });
+  if (porClick.vigentes.length) return consumirPedido({ validos: porClick.vigentes, dir: porClick.dir, firma, casa, ahora, antes, no });
+  const clickVencido = porClick.vencido === null ? null
+    : { ok: false, motivo: `esta firma no pasó: el pedido del click vence a los ${VENCE_CLICK_MS / 60000} minutos y pasaron ${Math.floor(porClick.vencido / 60000)}. Repetí el mismo comando: el freno da el cuadro de nuevo` };
+  arbol = arbolDeLaPlataforma(arbol, plataforma, { pid });
+  if (!arbol) return clickVencido || no('no pude leer los procesos de la máquina', { fuera: true });
   const m = porPid(arbol);
   let yo = m.get(pid);
   // el piso de Node relanza el guion con el Node del arnés: su padre es el mismo guion con el Node viejo
@@ -2516,15 +2771,9 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
   const can = canonicaDe(comando);
   // la refirma tras traer main es el mismo comando que el cambio de control
   if (!can || (can.id !== firma && !(firma === REFIRMA && can.id === CONTROL))) return no('el comando no tiene la forma canónica de la firma');
-  const esperado = can.palabras;
-  // la consola expande `~/` al principio de cada palabra, con su HOME
-  const conTilde = (w, a) => w === a || (w.startsWith('~/') && [casa, os.homedir()].some((h) => path.join(h, w.slice(2)) === a));
-  const guion = esperado[0].startsWith('~/') ? path.join(casa, esperado[0].slice(2)) : esperado[0];
-  const iguales = enWindows
-    ? argv.length === esperado.length && mismaRutaDeWindows(esperado[0], argv[0], casa)
-      && esperado.slice(1).every((w, k) => w === String(argv[k + 1]) || (/^(~|\/[A-Za-z])\//.test(w) && mismaRutaDeWindows(w, argv[k + 1], casa)))
-    : argv.length === esperado.length && mismoArchivo(guion, argv[0]) && !esperado.slice(1).some((w, k) => !conTilde(w, String(argv[k + 1])));
-  if (!iguales) return no('los argumentos del guion no son los del comando');
+  // la entrada de node del guion de los controles firma sólo en Windows: acá la forma es una sola, la del guion de bash
+  if (!enWindows && esEntradaDeControl(can.palabras[0])) return no('la entrada de node del guion de los controles firma sólo en Windows: en esta máquina la firma va con bash y su guion');
+  if (!mismosArgumentos(can.palabras, argv, casa, enWindows)) return no('los argumentos del guion no son los del comando');
   const dir = carpeta(casa);
   const prefijo = `${firma.replace(/[^\w-]/g, '_')}--`;
   let archivos = [];
@@ -2544,31 +2793,13 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
     if (sesion && reg.sesion !== sesion) continue;
     if (destino && reg.destino !== destino) continue;
     if (!reg.herramienta || reg.herramienta.pid !== tool.pid || reg.herramienta.inicio !== tool.inicio) continue;
-    if (edad > VENCE_MIN * 60000 && (vencido === null || edad < vencido)) vencido = edad;
-    if (!(edad >= 0 && edad <= VENCE_MIN * 60000)) continue;
+    const tope = reg.via === 'click' ? VENCE_CLICK_MS : VENCE_MIN * 60000;
+    if (edad > tope && reg.via !== 'click' && (vencido === null || edad < vencido)) vencido = edad;
+    if (!(edad >= 0 && edad <= tope)) continue;
     validos.push({ f, reg });
   }
-  if (validos.length) {
-    // sólo vale el último pedido: el más nuevo se consume y los anteriores vencen
-    validos.sort((a, b) => Date.parse(b.reg.ts) - Date.parse(a.reg.ts));
-    const [ultimo, ...viejos] = validos;
-    // lo que el guion comprueba con el pedido a la vista y sin gastarlo (la vía la escribió el freno en el registro); una
-    // vía que no se conoce no se lee como la ventana
-    const viaDelRegistro = ultimo.reg.via;
-    if (viaDelRegistro != null && !VIAS_DEL_REGISTRO.has(viaDelRegistro)) return no(`vía desconocida en el registro de la ventana (${una(viaDelRegistro, 40)})`);
-    // lo hecho y avisado en una pestaña sin permisos pasa por los mismos controles que la delegación
-    const sinPersona = SIN_PERSONA.has(viaDelRegistro);
-    if (sinPersona && !antes) return { ok: false, codigo: 1, motivo: `esta firma la da una persona: su guion no trae el control previo con que sale sin ella (${viaDelRegistro === 'avisado' ? 'hecho y avisado' : 'la delegación'}). ${comoAprobar(firma, ultimo.reg, casa)}` };
-    let previo = null;
-    if (antes) {
-      try { previo = antes(sinPersona ? 'delegacion' : 'ventana', ultimo.reg); } catch (e) { return { ok: false, codigo: 2, motivo: `no pude comprobar el control previo (${(e && e.message) || e})` }; }
-      // lo que no se firma sin la persona dice cómo se aprueba con ella, y por qué no contó lo que ya hubiera aprobado
-      if (previo && previo.codigo) return { ok: false, codigo: previo.codigo, motivo: sinPersona ? `${previo.motivo}. ${comoAprobar(firma, ultimo.reg, casa)}` : previo.motivo };
-    }
-    try { fs.renameSync(path.join(dir, ultimo.f), path.join(dir, `${ultimo.f}.consumido-${ahora}`)); } catch (_) { return no('el pedido de la ventana ya se usó'); }
-    for (const v of viejos) { try { fs.renameSync(path.join(dir, v.f), path.join(dir, `${v.f}.vencido-${ahora}`)); } catch (_) { /* otro guion ya lo movió */ } }
-    return { ok: true, registro: ultimo.reg, previo };
-  }
+  if (validos.length) return consumirPedido({ validos, dir, firma, casa, ahora, antes, no });
+  if (clickVencido) return clickVencido;
   // el «Sí» llegó tarde: el pedido existe y venció. Se repite el comando, que abre otra ventana
   if (vencido !== null) {
     return { ok: false, motivo: `esta firma no pasó por la ventana: la ventana se aprobó ${Math.floor(vencido / 60000)} minutos después de pedirla, y el pedido vence a los ${VENCE_MIN}. Repetí el mismo comando: abre otra ventana` };
@@ -2937,7 +3168,7 @@ function claveDelPedido({ firma, destino, comando, argv, cwd = process.cwd(), ca
   } catch (_) { return null; }
 }
 
-function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null } = {}) {
+function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null, sesionDelClick } = {}) {
   antes = antes || antesDeTramite(firma);
   // sin variable de sesión (la terminal del dueño) el guion no tiene sesión propia: la dice --for-session
   if (propia === '_nosession') propia = null;
@@ -2986,7 +3217,7 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     const r = porTerminal({ firma, sesion: propia || null, destino, resumen, casa, ahora, tty: t, anotar, extra, aprobador });
     return { ...r, destino, sesion: propia || null };
   }
-  const v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal });
+  const v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal, sesionDelClick });
   if (!v.ok) return { codigo: v.codigo || 1, motivo: v.motivo };
   // el registro que dejó el freno sin ventana (la delegación del perfil) firma con via: delegacion; si lo que comprobó el
   // guion antes (`antes`) la respalda con la revisión automática, con via: revision y el resumen de la revisión. El de una
@@ -3062,7 +3293,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

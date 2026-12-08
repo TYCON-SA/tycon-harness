@@ -197,6 +197,52 @@ function extras({ stateDir, story }) {
 }
 
 /**
+ * Las vueltas de main de esta historia (`main-merge-round` en gates.log): las que sólo revisaron lo que trajo una mezcla
+ * limpia de main en archivos de la rama. No cuentan para el tope: `[n, …]`, sin repetidos. Con `desde` (la hora en que
+ * arrancó la corrida), sólo las de esa corrida: una de una corrida anterior de la misma historia no cuenta.
+ */
+function vueltasDeMain({ stateDir, story, desde = null }) {
+  const corte = desde ? Date.parse(desde) : NaN;
+  let txt = '';
+  try { txt = fs.readFileSync(path.join(stateDir, 'gates.log'), 'utf8'); } catch (_) { return []; }
+  const out = new Set();
+  for (const l of txt.split('\n')) {
+    if (!l.trim()) continue;
+    let g; try { g = JSON.parse(l); } catch (_) { continue; }
+    if (!(g && g.name === 'main-merge-round' && g.status === 'ok' && String(g.story) === String(story) && Number.isInteger(g.iter))) continue;
+    if (Number.isFinite(corte) && !(Date.parse(g.ts) >= corte)) continue;
+    out.add(g.iter);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+/**
+ * ¿La vuelta `n` la vieron entera sus revisores? Sí sólo si el marcador tiene su foto de lanzamiento con los mismos
+ * sellos que la última vuelta sellada con su etiqueta (`rev-iter<n>`), y el registro de lanzamientos de la sesión
+ * (`advisor-runs/<sid>.jsonl`) muestra cada revisor esperado de esa vuelta lanzado después de ese sello (lo mismo que
+ * pide la vuelta sin código). Una foto tomada a mano sobre una vuelta pedida y no lanzada, o lanzada a medias, no
+ * cuenta. Cualquier duda es no.
+ */
+function rondaVistaEntera({ stateDir, sid, marker, n }) {
+  try {
+    const foto = marker && marker.iterations && marker.iterations[String(n)];
+    const sellos = foto && foto.sellos;
+    if (!sellos || typeof sellos !== 'object') return false;
+    const ft = require('./frozen-tree.js');
+    const v = ft.vueltas(stateDir, sid).filter((x) => x.tipo === 'revisores' && x.etiqueta === `rev-iter${n}`).pop();
+    if (!v || !(v.repos || []).length || !v.repos.every((r) => sellos[r.repo] === r.tree)) return false;
+    const selloMs = Date.parse(v.ts);
+    if (!Number.isFinite(selloMs)) return false;
+    const ls = require('./late-snapshot.js');
+    const lineas = fs.readFileSync(path.join(stateDir, 'advisor-runs', `${String(sid).replace(/[/\\]/g, '_')}.jsonl`), 'utf8').split('\n');
+    const vista = ls.vistaPorRevisor(lineas, n);
+    if (!vista.medible) return false;
+    const deLaVuelta = [...vista.esperados].filter((a) => ls.esRevisor(a));
+    return deLaVuelta.length > 0 && deLaVuelta.every((a) => { const t = vista.lanzamientos.get(a); return Number.isFinite(t) && t >= selloMs; });
+  } catch (_) { return false; }
+}
+
+/**
  * El último aviso del tope que el arnés le mostró para esa vuelta de esa historia (`review-cap-shown`), o null. El tope
  * sin nada abierto (status `ok`) no mostró nada que decidir: no cuenta como aviso para una vuelta extra.
  */
@@ -246,4 +292,4 @@ function linea({ n, max, abiertos: ab, noMirado }) {
   return `${n} ${n === 1 ? 'vuelta' : 'vueltas'} de revisores (tope ${max}); quedó abierto: ${partes.length ? partes.join('; ') : 'nada'}.`;
 }
 
-module.exports = { FABRICA, MINIMO, MAXIMO, PREFIJOS_FABRICA, delYaml, tope, topeSinMaquina, prefijos, clase, abiertos, hallazgosDe, vueltas, lanzada, extras, avisoDelTope, juezDeLaVuelta, resumen, linea };
+module.exports = { FABRICA, MINIMO, MAXIMO, PREFIJOS_FABRICA, delYaml, tope, topeSinMaquina, prefijos, clase, abiertos, hallazgosDe, vueltas, lanzada, extras, vueltasDeMain, rondaVistaEntera, avisoDelTope, juezDeLaVuelta, resumen, linea };

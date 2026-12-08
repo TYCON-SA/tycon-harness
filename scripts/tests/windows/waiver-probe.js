@@ -23,12 +23,15 @@
  *   8. el arreglo rápido por la forma sin JSON: como el agente, no se abre.
  *   9. qué le llega a un programa desde PowerShell 5.1 y 7, con el JSON y con las banderas.
  *  10. la lectura de procesos del click (`leerArbolWindows`): la cadena de un proceso hasta esta sonda, con Git Bash de por
- *      medio, con los acentos de su línea intactos y cada padre arrancado antes que su hijo.
+ *      medio, con los acentos de su línea intactos y cada padre arrancado antes que su hijo. Y la lectura cercana
+ *      (`leerCercanosWindows`, la que usan el gancho del click, el freno y la búsqueda del click): que lea, que su cadena
+ *      llegue a la sonda, y cuánto tarda contra la entera.
  *  11. sin perfil del equipo, la coordinadora ordena y no firma: `coordination-without-profile.test.js` corre en Windows, y
  *      si sale rojo queda como hallazgo.
  *  12. el comando de la firma de un cambio de control que imprime `run-base-controls.sh pending`, con el guion en una
  *      carpeta con espacio y apóstrofo: lleva la ruta completa con barras `/` (`/c/…` o `C:/…`) y corre en Git Bash desde
- *      otra carpeta (con `classify`, que no firma nada).
+ *      otra carpeta (con `classify`, que no firma nada). En Windows entra por node, con la entrada que está al lado del
+ *      guion: es la forma que el click firma desde una pestaña.
  * Si la ventana ni siquiera arranca el comando en este agente, el paso 2 lo dice como hallazgo (no se probó la espera).
  *
  * Fuera de Windows no mide nada (no medido). Uso: node scripts/tests/windows/waiver-probe.js --lab <laboratorio> --out <carpeta del reporte>
@@ -42,6 +45,7 @@ const SKILLS = path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline'
 const MARKER = path.join(SKILLS, 'marker.js');
 const LIB = path.join(SKILLS, 'lib', 'runtime-waiver.js');
 const CONTROLES = path.join(__dirname, '..', '..', 'ci', 'run-base-controls.sh');
+const ENTRADA_DE_NODE = 'run-base-controls-window.js';
 const say = (s) => process.stdout.write(`${s}\n`);
 
 /** Una story de juguete con un AC declarado imposible de verificar corriendo: lo que el waiver firmaría. */
@@ -195,14 +199,21 @@ function comandoDeControles({ dir, env, rec }) {
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'base'); git('checkout', '-q', '-b', 'pedido');
   fs.writeFileSync(path.join(repo, 'scripts', 'ci', 'toy-rules.json'), '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }\n');
   git('commit', '-qam', 'afloja');
+  // el guion y su entrada de node, que vive a su lado: en Windows el comando de la firma entra por ella
   fs.copyFileSync(CONTROLES, copia);
+  fs.copyFileSync(path.join(path.dirname(CONTROLES), ENTRADA_DE_NODE), path.join(path.dirname(copia), ENTRADA_DE_NODE));
   const p = L.run(bash, [copia, 'pending', '--root', repo, '--base', 'main', '--range', 'main...pedido'], { env, cwd: path.dirname(path.dirname(path.dirname(copia))), timeoutMs: 180000 });
   const salida = `${p.stdout || ''}${p.stderr || ''}`;
   const linea = (salida.split(/\r?\n/).find((l) => l.startsWith('la firma, desde la sesión')) || '').replace(/^[^:]*\): /, '');
-  // la ruta tal cual, sin el escape del apóstrofo de las comillas simples ('\'')
-  const ruta = ((/^bash '((?:[^']|'\\'')*)' approve /.exec(linea) || [])[1] || '').replace(/'\\''/g, "'") || null;
-  const fact = { pending: p.exit, ruta };
+  // la ruta tal cual, sin el escape del apóstrofo de las comillas simples ('\''); delante, `node` en Windows y `bash` fuera
+  const forma = /^(bash|node) '((?:[^']|'\\'')*)' approve /.exec(linea);
+  const ruta = forma ? forma[2].replace(/'\\''/g, "'") || null : null;
+  const fact = { pending: p.exit, ruta, lanzador: forma ? forma[1] : null };
   if (!ruta) { rec.fact('control_change_command', fact); rec.finding('waiver:control-change-command-not-printed', 'waiver', `pending no imprimió el comando con la ruta entre comillas (salida ${p.exit}): ${salida.slice(0, 300)}`); return; }
+  // en Windows la firma desde una pestaña entra por node: con bash el click no se puede comprobar
+  if (process.platform === 'win32' && (forma[1] !== 'node' || path.basename(ruta) !== ENTRADA_DE_NODE)) {
+    rec.finding('waiver:control-change-command-not-node', 'waiver', `en Windows el comando de la firma entra por node y la entrada del guion, y pending dio: ${linea.slice(0, 200)}`);
+  }
   if (ruta.includes('\\')) rec.finding('waiver:control-change-command-backslash', 'waiver', `la ruta del guion trae barras invertidas: ${ruta}`);
   if (!/^(\/[a-z]\/|[A-Za-z]:\/)/.test(ruta)) rec.finding('waiver:control-change-command-unexpected-form', 'waiver', `la ruta del guion no empieza con /c/ ni con C:/: ${ruta}`);
   // el comando va en un archivo: así le llega a bash con sus comillas tal cual, como lo pega una persona
@@ -237,7 +248,15 @@ function lecturaDeProcesos({ dir, env, rec }) {
     'const m = new Map((arbol || []).map((p) => [p.pid, p]));',
     'const cadena = [];',
     'for (let p = m.get(process.pid); p && cadena.length < 12; p = m.get(p.ppid)) cadena.push(p);',
-    `require('fs').writeFileSync(${JSON.stringify(salida)}, JSON.stringify({ ms, procesos: arbol && arbol.length, yo: process.pid, sonda: Number(process.argv[3]), cadena }));`,
+    // la lectura cercana (la que usan el gancho del click, el freno y la búsqueda del click): los padres, sus hijos y
+    // las herramientas, sin la lista entera
+    'const desdeCerca = Date.now();',
+    'const cerca = ow.leerCercanosWindows({ pid: process.pid, hijos: true, herramientas: true });',
+    'const msCerca = Date.now() - desdeCerca;',
+    'const mc = new Map((cerca || []).map((p) => [p.pid, p]));',
+    'const cadenaCerca = [];',
+    'for (let p = mc.get(process.pid); p && cadenaCerca.length < 12; p = mc.get(p.ppid)) cadenaCerca.push(p.pid);',
+    `require('fs').writeFileSync(${JSON.stringify(salida)}, JSON.stringify({ ms, procesos: arbol && arbol.length, yo: process.pid, sonda: Number(process.argv[3]), cadena, cerca: { ms: msCerca, procesos: cerca && cerca.length, cadena: cadenaCerca } }));`,
   ].join('\n'));
   const leer = (prog, args) => {
     try { fs.unlinkSync(salida); } catch { /* lo normal: no existe */ }
@@ -253,6 +272,11 @@ function lecturaDeProcesos({ dir, env, rec }) {
   const desordenado = directa.cadena.find((p, k) => k > 0 && p.inicio > directa.cadena[k - 1].inicio);
   if (desordenado) rec.finding('waiver:process-read-order', 'waiver', `un padre arrancó después que su hijo y la lectura lo dejó en la cadena: ${desordenado.pid}`);
   if (require(OWNER_WINDOW).leerArbol() !== null) rec.finding('waiver:emergency-read-changed', 'waiver', 'la lectura de la emergencia dejó de negarse en Windows');
+  // la lectura cercana: que lea, que su cadena llegue a la sonda que lanzó al guion, y cuánto tarda contra la entera
+  const cerca = directa.cerca || {};
+  rec.fact('near_process_read', { ms: cerca.ms, procesos: cerca.procesos, niveles: (cerca.cadena || []).length, entera_ms: directa.ms });
+  if (!cerca.procesos) rec.finding('waiver:near-read-failed', 'waiver', 'la lectura cercana de procesos (leerCercanosWindows) no leyó nada');
+  else if (!(cerca.cadena || []).includes(directa.sonda)) rec.finding('waiver:near-read-chain', 'waiver', 'la cadena de la lectura cercana no llega a la sonda que lanzó al guion');
   const bash = L.scanPath('bash', { env })[0];
   if (!bash) { rec.finding('waiver:process-read-bash-not-measured', 'waiver', 'no encuentro bash en este agente: la cadena con Git Bash no se midió'); return; }
   const porBash = leer(bash, ['-c', `"${process.execPath.replace(/\\/g, '/')}" "${guion.replace(/\\/g, '/')}" 'motivo ñandú' ${process.pid}`]);
