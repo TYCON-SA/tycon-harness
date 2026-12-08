@@ -71,6 +71,9 @@
 #         `startup`, `apply`, `rollback` y `uninstall` sin terminal hacen lo de siempre. Toda llamada a
 #         `install` sin terminal de esta suite pasa `--yes` escrita acá (el ayudante `harness` no lo agrega solo).
 set -uo pipefail
+# partida en dos (scripts/tests/lib/suite-parts.sh): cada parte es harness-install.p<k>.test.sh; a mano corre todo
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite-parts.sh"
+suite_parts 2
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 # El arranque corre en el lugar: desprendido, con la máquina cargada (la puerta de pruebas corre varias suites a la vez)
@@ -87,8 +90,8 @@ PLACE_NAME="$(node -e 'process.stdout.write(require(process.argv[1]).PLACE_NAME)
 LEGACY_PLACE_NAME="$(node -e 'process.stdout.write(require(process.argv[1]).LEGACY_PLACE_NAME)' "$RAIZ/scripts/setup/harness/place.js")"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 FALLOS=0
-ok()  { echo "  ok   — $1"; }
-mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+ok()  { suite_check; echo "  ok   — $1"; }
+mal() { suite_check; echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
 # bajo $TMPDIR también en Mac (su mktemp -d sin plantilla lo ignora): con TMPDIR=/tmp se reproduce el agente de la CI
 ORIG_TMPDIR="${TMPDIR:-/tmp}"   # el laboratorio cambia TMPDIR: T11 compara contra el de la máquina
 BASE="$(mktemp -d "${TMPDIR:-/tmp}/harness-install.XXXXXX")"
@@ -114,7 +117,7 @@ path_con() { # path_con <carpeta> <cmd…>
 }
 
 # ═══ T5 · Harness_Install_LinkStateBootstrapLineImportApplier_Idempotent ═════════════════════════════════════════════
-if corre T5; then
+if suite_part 1 && corre T5; then
   harness_lab_create "$BASE/t5" >/dev/null
   SALIDA="$(harness install --yes 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "T5 install sale 0" || mal "T5 install salió $RC: $SALIDA"
@@ -175,7 +178,7 @@ fi
 # Los que ESCRIBEN no duplican: `install` da por presente la línea `@…/README.md` escrita con CUALQUIERA de los dos
 # nombres del lugar, y la pieza `link` se anota sólo por un nombre que ES un enlace (una carpeta real en el lugar —quien
 # clonó ahí— no es pieza). La tercera ruta del aplicador (por el lugar: `added: 0`) está en T37.
-if corre T12; then
+if suite_part 1 && corre T12; then
   T12_N=0
   for line_name in "$LEGACY_PLACE_NAME" "$PLACE_NAME"; do
     T12_N=$((T12_N + 1)); harness_lab_create "$BASE/t12-line-$T12_N" >/dev/null || { mal "T12 no pude armar el laboratorio"; continue; }
@@ -215,7 +218,7 @@ if corre T12; then
 fi
 
 # ═══ T9 · Harness_FromExisting_AfterApplierWrite_NoLockNoNestedApplier ════════════════════════════════════════════════
-if corre T9; then
+if suite_part 1 && corre T9; then
   harness_lab_create "$BASE/t9" >/dev/null
   # el clon «existente» de un dev: una copia compartida del repo bajo prueba, en main, sin commits propios, con los archivos
   # de trabajo encima (harness.js y compañía pueden estar sin commitear)
@@ -286,7 +289,7 @@ if corre T9; then
 fi
 
 # ═══ T11 · Harness_Link_RejectsTemp_DeveloperNeverTouchesGit_RecoversIfGone ═══════════════════════════════════════════
-if corre T11; then
+if suite_part 1 && corre T11; then
   harness_lab_create "$BASE/t11" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "T11 install previo falló"
   # un clon descartable (bajo TMPDIR) se rechaza; con --allow-temporary pasa
@@ -339,7 +342,7 @@ fi
 #    que no las hace (el `.ps1`) no quedan en la máquina ni en `managed`; y —con `runApplier` ya enganchado y
 #    rollback.js sin tocar— el rollback QUITA de la máquina las piezas que harness.js acaba de hacer («quitada (esta
 #    versión ya no la trae): setting cleanupPeriodDays»).
-if corre T36; then
+if suite_part 1 && corre T36; then
   VAR_ENV="CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"
   APPLIER_LOG() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/lab-applier.log"; }
   last_run() { tail -1 "$(APPLIER_LOG)" 2>/dev/null; }
@@ -504,7 +507,7 @@ fi
 # variantes: historia UNIDA de verdad (el repo unido contiene los commits del viejo: el clon viejo avanza en línea recta),
 # la forma de la máquina (clon real con cosas sin versionar, ignoradas y un stash; los enlaces a su interior), y el corte
 # y el retorno. Un laboratorio que no fuera así daría verde en T29 y en la llave sin haber probado nada.
-if corre LAB; then
+if suite_part 1 && corre LAB; then
   top_names() { harness_lab_git "$LAB_REMOTE_TREE" ls-tree --name-only "$1" | tr '\n' ' '; }
   for kind in toy real; do
     if ! harness_lab_team_machine "$BASE/lab-$kind" "$kind" >/dev/null; then mal "LAB ($kind) no se pudo armar la máquina del equipo"; continue; fi
@@ -563,7 +566,7 @@ fi
 # 🔴 Sin el arreglo, hay tres líneas más en CADA corrida, también con --check —«en
 #    ~/.claude/agent-skills hay una carpeta real, no un enlace: no la piso» y dos «el enlace … apunta a otro lado que
 #    sirve … no lo muevo»—, y `doctor` sin decir nada de los dos clones.
-if corre T29; then
+if suite_part 1 && corre T29; then
   transition_said() { grep -c -e 'hay una carpeta real' -e 'no lo muevo' -e 'apunta a otro lado' ; }
   doctor_alarms() { grep -e '^  ✗ ' -e '^  ! '; }
   if ! harness_lab_team_machine "$BASE/t29" real >/dev/null; then mal "T29 no pude armar la máquina del equipo de laboratorio"; else
@@ -646,7 +649,7 @@ fi
 # ~/.codex/skills que ya estaban no se tocan. El desplegador de hooks de Codex escribe la ruta que le da
 # `resolveSkillsDirs()` (scripts/lib/skills-dir.js): si en una máquina con DOS clones esa función pasa a contestar «el
 # propio clon», hooks.json cambia y esta prueba tiene que dar rojo.
-if corre T30; then
+if suite_part 1 && corre T30; then
   if ! harness_lab_team_machine "$BASE/t30" real >/dev/null; then mal "T30 no pude armar la máquina del equipo de laboratorio"; else
   fixed_path_hooks() { python3 -c 'import json,sys
 s=json.load(open(sys.argv[1], encoding="utf-8"))
@@ -689,7 +692,7 @@ fi
 # 🔴 Sin el arreglo, con la canario rota SÓLO en el clon de trabajo el aplicador no
 #    dice nada (corre la instalada, verde); la línea del rojo no dice de qué raíz salió; y con la variable
 #    apuntando al clon de trabajo seguía corriendo la instalada.
-if corre CANARY; then
+if suite_part 2 && corre CANARY; then
   CANARY_REL="skills/tycon-pipeline/scripts/tests/ledger-honesty.test.js"   # una de las seis suites rápidas
   break_canary() { printf "'use strict';\nconst { test } = require('node:test');\ntest('canario: rota a propósito (harness-install.test.sh)', () => { throw new Error('canario'); });\n" > "$1/$CANARY_REL"; }
   suite_line() { printf '%s\n' "$1" | grep 'la suite de la capa determinista FALLÓ'; }   # <salida>: la línea del rojo, si está
@@ -799,7 +802,7 @@ fi
 #    «27 hooks faltan» (no falta ninguno) y sin --check registra 27 hooks por segunda vez (32 con el perfil del
 #    equipo); y con TYCON_SAFETY_GUARD=0 por el enlace, el freno que registró el
 #    clon sigue en settings.json: el interruptor no apaga nada.
-if corre T37; then
+if suite_part 1 && corre T37; then
   # «<total> <repetidos>»: repetido = mismo evento, mismo matcher y el MISMO archivo (por su ruta real: el enlace y la
   # carpeta del clon son dos rutas al mismo archivo)
   hooks_census() { python3 - "$TYCON_SETTINGS_PATH" <<'PY'
@@ -894,7 +897,7 @@ PY
     TP_ON=1; TP_ENV=(TYCON_THIRD_PARTY=1 GIT_ALLOW_PROTOCOL=file TYCON_THIRD_PARTY_NETWORK_BUDGET_S=2)
   else
     TP_ON=0; TP_ENV=(TYCON_THIRD_PARTY=0)
-    echo "  ⏭ T37 NO MEDIDO — las skills de terceros desde la historia local: la historia de este clon trae ${TP_IN_HISTORY:-0} de ${TP_TOTAL:-0} árboles del manifiesto (un clon recortado, o una copia sin esa historia)"
+    suite_check; echo "  ⏭ T37 NO MEDIDO — las skills de terceros desde la historia local: la historia de este clon trae ${TP_IN_HISTORY:-0} de ${TP_TOTAL:-0} árboles del manifiesto (un clon recortado, o una copia sin esa historia)"
   fi
 
   # (a) la máquina nueva: un clon y `harness.js install`
@@ -1013,9 +1016,9 @@ fi
 # 🔴 Lo que la prueba rechaza: INSTALL.md §1 «Clonar los dos repos», con `git clone <URL de agent-skills>`
 #    (dos veces), §3 con el `ln -s` de agents a mano y §4 con la línea de arranque vieja; el prompt de onboarding con su
 #    PASO 1 «Clonar los dos repos compartidos» y su PASO 2 de enlaces a mano; y la falta del bloque `install:internal`.
-if corre T39; then
+if suite_part 1 && corre T39; then
   if [ ! -f "$RAIZ/INSTALL.md" ] || [ ! -d "$RAIZ/onboarding" ]; then
-    echo "  ⏭ T39 NO MEDIDO — este árbol no trae INSTALL.md y onboarding/ (la copia pública no lleva el alta del equipo)"
+    suite_check; echo "  ⏭ T39 NO MEDIDO — este árbol no trae INSTALL.md y onboarding/ (la copia pública no lleva el alta del equipo)"
   else
   # (a un archivo y después se lee: bash 3.2 no sabe leer un heredoc con comillas invertidas dentro de `<( … )`)
   python3 - "$RAIZ" > "$BASE/t39.out" 2> "$BASE/t39.err" <<'PY'
@@ -1118,7 +1121,7 @@ PY
 fi
 
 # ═══ Regresiones ════════════════════════════════════════════════════════════
-if corre REG; then
+if suite_part 2 && corre REG; then
   # REG-D4 · install --source sobre una instalación existente cambia el origen fijado (es el remedio que nombran update y doctor)
   harness_lab_create "$BASE/reg-d4" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "REG-D4 install previo falló"
@@ -1163,7 +1166,7 @@ fi
 # y manda al registro sólo las últimas tres del aplicador; la persona no ve ni los hooks que le agregaron ni los avisos.
 #   S16-T8  · Install_Summary_CountsWarningsBackupLogNextSteps_SecondRunSaysNoChanges
 #   S16-T10 · Install_ApplierOrHealthFails_SaysHalfInstalledAndHowToUndo
-if corre S16; then
+if suite_part 2 && corre S16; then
   # la línea (1-based) de la salida donde aparece un texto, o vacío
   linea_de() { printf '%s\n' "$SALIDA" | grep -n -F -- "$1" | head -1 | cut -d: -f1; }
   echo "── S16-T8 · el cierre de install: qué quedó por tipo, los avisos del aplicador, la copia, el registro y qué sigue"
@@ -1325,7 +1328,7 @@ fi
 # `install` pregunta; nada más pregunta nada nuevo: el aplicador suelto (con y sin --check), `startup`,
 # `apply`, `rollback` y `uninstall` sin terminal hacen lo de siempre y su salida no trae ninguna pregunta ni pide --yes
 # (salvo la línea de siempre de `uninstall`).
-if corre S16B; then
+if suite_part 2 && corre S16B; then
   echo "S16B-T27 · ninguna pregunta nueva fuera de install"
   harness_lab_create "$BASE/s16b-t27" >/dev/null
   harness install --yes >/dev/null 2>&1 < /dev/null || mal "S16B-T27 install --yes previo falló"
@@ -1350,7 +1353,7 @@ fi
 # que el aplicador no reconoce y registra otra vez». La máquina registra los hooks
 # por el nombre viejo como la de una persona que corrió el aplicador por el enlace viejo: se arma con `--reroot` de la
 # ruta real al nombre viejo.
-if corre RELOCATE; then
+if suite_part 2 && corre RELOCATE; then
   if ! harness_lab_team_machine "$BASE/trel" real >/dev/null; then mal "RELOCATE no pude armar la máquina del equipo de laboratorio"; else
   harness_lab_isolated harness install --yes >/dev/null 2>&1 || mal "RELOCATE install previo falló"
   harness_lab_real_applier >/dev/null 2>&1
@@ -1399,7 +1402,7 @@ fi
 #   · con los hooks de git apagados (TYCON_NO_GIT_HOOKS=1) no se mira nada, como el aviso de siempre;
 #   · y en NINGÚN caso el instalador cambia la configuración: el archivo queda byte a byte.
 # El gemelo de Windows se mide en installer-ps1.test.sh, sección (gh).
-if corre T79; then
+if suite_part 2 && corre T79; then
   echo "T79 · el aviso de la carpeta global de hooks de git: cuatro respuestas, y nunca la cambia"
   if ! harness_lab_team_machine "$BASE/t79" real >/dev/null; then mal "T79 no pude armar la máquina del equipo de laboratorio"; else
   [ "$HOME" = "$LAB_HOME" ] && [ "$HOME" != "${REAL_HOME:-}" ] || { echo "❌ harness-install: T79 la HOME no es la de juguete (${HOME})"; exit 1; }
@@ -1455,7 +1458,7 @@ if corre T79; then
   OURS_UPPER="$(dirname "$OURS")/$(basename "$OURS" | tr '[:lower:]' '[:upper:]')"
   if [ "$OURS_UPPER" != "$OURS" ] && [ "$OURS_UPPER" -ef "$OURS" ]; then
     gh_set "$OURS_UPPER"; gh_run; gh_quiet "es la del instalador escrita con otras mayúsculas (este disco no las distingue)"
-  else echo "  ⏭ NO MEDIDO — T79 otras mayúsculas: este disco las distingue (${OURS_UPPER} no es ${OURS})"; fi
+  else suite_check; echo "  ⏭ NO MEDIDO — T79 otras mayúsculas: este disco las distingue (${OURS_UPPER} no es ${OURS})"; fi
   # puesta desde un archivo incluido: `git config --global` no sigue los `include` si no se le pide
   git config --file "$GH_DIR/incluido" core.hooksPath "$OURS" && : > "$GH_CFG" && git config --file "$GH_CFG" include.path "$GH_DIR/incluido" && cp "$GH_CFG" "$GH_CFG.before" \
     || mal "T79 no pude armar la configuración con un archivo incluido"
@@ -1512,7 +1515,7 @@ if corre T79; then
   PATH="$GH_DIR/broken-git:$PATH" gh_run --check; gh_unread "git falla al leer la clave, con --check"
 
   # otra que está y no se deja leer: es otra igual (se compara qué carpeta es, sin entrar), y el instalador no se corta
-  if [ "$(id -u)" = 0 ]; then echo "  ⏭ NO MEDIDO — T79 una carpeta que no se deja leer: corriendo como root no hay"; else
+  if [ "$(id -u)" = 0 ]; then suite_check; echo "  ⏭ NO MEDIDO — T79 una carpeta que no se deja leer: corriendo como root no hay"; else
     mkdir -p "$GH_DIR/cerrada" && chmod 000 "$GH_DIR/cerrada"
     gh_set "$GH_DIR/cerrada"; gh_run
     chmod 755 "$GH_DIR/cerrada"
@@ -1534,7 +1537,7 @@ fi
 #   · otra carpeta, `TYCON_NO_GIT_HOOKS=1` y un git que no deja escribir la configuración: no se pisa nada (con el último,
 #     el aviso dice que no pudo, con el comando a mano);
 #   · el perfil mínimo y `uninstall` la sacan si sigue siendo la que puso el arnés; si la persona la cambió, no.
-if corre HP; then
+if suite_part 2 && corre HP; then
   echo "HP · la carpeta global de hooks de git: install y apply la ponen, y nada más"
   if ! harness_lab_team_machine "${BASE}/hp" real >/dev/null; then mal "HP no pude armar la máquina del equipo de laboratorio"; else
   [ "${HOME}" = "${LAB_HOME}" ] && [ "${HOME}" != "${REAL_HOME:-}" ] || { echo "❌ harness-install: HP la HOME no es la de juguete (${HOME})"; exit 1; }
@@ -1624,7 +1627,7 @@ if corre HP; then
   [ "${RC}" = 0 ] && [ -z "$(hp_value)" ] && ok "HP con TYCON_NO_GIT_HOOKS=1, apply no la pone" || mal "HP TYCON_NO_GIT_HOOKS=1 (rc ${RC}): «$(hp_value)»"
 
   # un git que no deja escribir la configuración: no se dice «✓», se avisa con el comando a mano, y apply sale 0
-  if [ "$(id -u)" = 0 ]; then echo "  ⏭ NO MEDIDO — HP la configuración que no se deja escribir: corriendo como root no hay"; else
+  if [ "$(id -u)" = 0 ]; then suite_check; echo "  ⏭ NO MEDIDO — HP la configuración que no se deja escribir: corriendo como root no hay"; else
     mkdir -p "${LAB}/hp-cerrada" && : > "${LAB}/hp-cerrada/gitconfig" && chmod 555 "${LAB}/hp-cerrada"
     SALIDA="$(GIT_CONFIG_GLOBAL="${LAB}/hp-cerrada/gitconfig" harness_lab_isolated harness apply 2>&1 < /dev/null)"; RC=$?
     chmod 755 "${LAB}/hp-cerrada"
@@ -1656,6 +1659,8 @@ if corre HP; then
     && ok "HP uninstall saca la carpeta que puso el arnés" || mal "HP uninstall (rc ${RC}, core.hooksPath=«$(hp_value)»): $(printf '%s' "${SALIDA}" | tail -5)"
   fi
 fi
+
+suite_parts_end
 
 if [ "$FALLOS" = 0 ]; then echo "✅ harness-install: todo verde"; exit 0; fi
 echo "❌ harness-install: $FALLOS fallo(s)"; exit 1
