@@ -2098,7 +2098,8 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
   };
   // una corrida que salió 0 sin correr ninguna prueba no es verde (@story-9.3); si no se sabe cuántas, sigue como antes
   const { cuantasPruebas } = require('./zero-tests.js');
-  const sinPruebas = (p) => !!p && p.codigo === 0 && cuantasPruebas(p.salida, p.comando) === 0;
+  // la cuenta que `adhoc test` hizo sobre la salida entera; una corrida anotada antes de que la guardara, sobre lo guardado
+  const sinPruebas = (p) => !!p && p.codigo === 0 && (Object.prototype.hasOwnProperty.call(p, 'cuantas') ? p.cuantas : cuantasPruebas(p.salida, p.comando)) === 0;
   const verde = (p, huella) => !!p && p.codigo === 0 && !sinPruebas(p) && p.huella === huella && base.huellaCompleta(huella);
   const porqueDe = (p) => (!p ? 'no hay una corrida de pruebas' : p.codigo !== 0 ? `la última corrida salió con ${p.codigo}`
     : sinPruebas(p) ? 'la última ejecución no corrió ninguna prueba (sin pruebas no es verde): no hay pruebas' : 'el código cambió después de la última corrida');
@@ -2227,6 +2228,8 @@ function textoCreaUnaRama({ rama = 'main', repo = '' } = {}) {
     `🔒 GUARDAR: creá una rama. Este camino corto pasó el tope de archivos, y su código no se guarda en la rama principal (${rama})${repo ? ` de ${repo}` : ''}.`,
     '  Creá vos una rama y guardá ahí, con las pruebas en verde:',
     '   git switch -c <nombre>',
+    '  Si esta carpeta es la copia compartida del repo (de ella cuelgan worktrees de trabajo), la rama va en un worktree',
+    '  propio, no ahí: los pasos para llevar lo que está sin commitear, en guides/git-worktrees.md §«La copia compartida».',
     '  Cómo seguir: creá la rama y volvé a guardar ahí.',
   ].join('\n');
 }

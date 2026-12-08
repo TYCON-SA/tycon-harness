@@ -52,6 +52,38 @@ index, disk) is not justified when one story runs at a time, which is the case 9
 | Default of every pipeline run | ❌ | A fixed cost per worktree with no benefit if there is no real parallelism. |
 | Worktrees of `~/.claude/agent-skills` or the harness | ❌ | The safety-guard (GIT-C4, `git add -A` blocked in agent-skills) matches by a **literal substring of the path** — a worktree at another path dodges it. And both repos auto-pull through `SessionStart` at their fixed path: a worktree does not get that sync. |
 
+### The shared copy
+
+**It is not for working.** In a repo with work worktrees (on a branch of their own), its main folder (the one that is
+not a worktree) belongs to every session on the machine: it is only brought up to date (`git fetch`,
+`git merge origin/main`, `git pull`) and returned to main. The commit brake stops the `git commit` and `git push` of a
+work branch from that folder (rule `copia-compartida`, `skills/tycon-pipeline/scripts/lib/shared-clone-rule.js`): one
+session's branch there changes the ground under the others. Commits and pushes of a shared branch (`main`, `dev`…) are
+not judged by this rule: the save brake covers them, and that is how `dev` is brought up to date. The worktrees the
+harness adds on its own (detached, for subagents, for merges) do not make a dev's copy shared; a repo with no work
+worktrees is committed in its only copy as usual. This also applies to a dev who was working alone in their copy when
+the pipeline opens a worktree for another story (PIPE-C10): from then on their copy is shared, and their work moves to a
+worktree. Nor does a story start there: the pipeline starts it in its own copy (PIPE-C11) or, where it does not create one on
+its own (the harness, a live coordinator), pauses with `PIPE-C11-shared-copy` and gives the exact step to open the
+worktree and start.
+
+If a pipeline run is open in the copy, do not go on: tell the coordinator or the person. The run's marker keeps the
+copy's paths (the repo, the story, the run folder) and does not move with these steps. Otherwise, this is how to move
+the work to a worktree of your own without losing the branch or what is uncommitted (the brake's message brings them
+with the paths and names already filled in):
+
+1. `git -C <copy> stash push -u -m <name> -- <your files>`, only if something of yours is uncommitted. Name the files
+   one by one, files that exist (GIT-C6 stops a folder or a deleted one):
+   the shared copy may hold another session's changes, and the hidden-changes brake (GIT-C6) stops a stash of the whole
+   copy.
+2. `git -C <copy> switch <main branch>`: the copy goes back to the main branch (skip it if it is already there).
+3. `git -C <copy> worktree add ../<repo>--wt-<name> <branch>`; if the branch does not exist yet,
+   `git -C <copy> worktree add -b <branch> ../<repo>--wt-<name> origin/<main branch>`.
+4. In the worktree, `git stash list --format='%H %gs'` gives the id of yours (the line with `<name>`), and
+   `git stash apply <id>` applies it. By id: the stash stack is shared by every copy, and the number changes if another
+   session stashes something in between.
+5. Commit and push from the worktree.
+
 ---
 
 ## 2. Naming and location convention

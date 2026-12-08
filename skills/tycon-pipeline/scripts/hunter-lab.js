@@ -399,7 +399,8 @@ function probar(p, { out, cwd = null, timeoutS = TOPE_S, comando = [] } = {}, ct
   const salida = `${r.stdout || ''}${r.stderr || ''}${r.error && !cortado ? `\n${r.error.message}` : ''}`;
   const codigo = cortado ? 124 : (r.error ? 127 : (r.status === null ? 1 : r.status));
   const { cuantasPruebas } = require('./lib/zero-tests.js');
-  const pruebas = cuantasPruebas(salida, comando.join(' '));
+  // la salida es entera (salvo que se pase del buffer): un cero con mucho texto es cero, no «no se sabe»
+  const pruebas = cuantasPruebas(salida, comando.join(' '), { entera: !r.error });
   const conteo = {
     comando: comando.join(' '), carpeta: conBarras(path.relative(lab.dir, donde) || '.'), codigo, pruebas, cortado,
     duracion_ms: Date.now() - desde, at: new Date().toISOString(),
