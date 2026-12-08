@@ -36,7 +36,10 @@
  * se confunde con el propio. Un remoto escrito con un alias de ssh, o por otro puerto, no se reconoce como el repo del
  * arnés. Un clon del repo público usado como arnés no trae el perfil del equipo: desde ahí el freno no mira. La
  * plataforma no reparte las máquinas en orden estricto: con la cola muy cargada puede haber una ejecución en curso más
- * nueva que otra que espera hace más de 2 horas sin estar colgada, y esa otra deja de contar. Un empuje
+ * nueva que otra que espera hace más de 2 horas sin estar colgada, y esa otra deja de contar. Al revés, con la
+ * plataforma ociosa (nada en curso) las colgadas cuentan: con 3 pedidos que sólo tienen colgadas, una rama nueva espera
+ * hasta que algo arranque (empujar a una de esas ramas sale, y su ejecución en curso destraba a las demás). Un reloj de
+ * la máquina adelantado acorta las 2 horas, y eso no se detecta. Un empuje
  * lanzado con una señal ignorada (`nohup`, o de fondo desde un guion) deja de ignorarla mientras dura la pregunta: si
  * llega, la pregunta se corta y el empuje sale con el aviso de que el freno no pudo correr.
  *
