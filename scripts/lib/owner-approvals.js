@@ -443,8 +443,9 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
     const v = llano(l);
     if (!EL_COMANDO.test(v)) return v;
     const sin = enUnRenglon(v.replace(EL_COMANDO, ''));
-    // un renglón que es sólo el comando se ve como está: taparlo dejaría la firma a ciegas
-    return sin ? `${sin} (el comando, en el detalle)` : v;
+    // un renglón que es sólo el comando se ve como está, sin filtros: taparlo dejaría la firma a ciegas, y acortarle
+    // una ruta mostraría otro comando
+    return sin ? `${sin} (el comando, en el detalle)` : enUnRenglon(l);
   };
   const seVeEntero = (l) => talCual || llano(l) === enUnRenglon(l);
   const nums = [...new Set((criterios || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
@@ -566,7 +567,8 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
   }
   alDetalle('Lo que se aprueba', enUnRenglon(que), lo);
   if (todo) detalle.push(`Completo en: ${todo}`);
-  if (comando) detalle.push(`El comando: ${enUnRenglon(comando)}`);
+  // un comando de varios renglones, con cada salto a la vista: en un solo renglón se leería otro comando
+  if (comando) detalle.push(`El comando: ${String(comando).trim().split(/\r?\n/).map(enUnRenglon).filter(Boolean).join(' [renglón nuevo] ')}`);
   return { sello, texto, pregunta, opciones: [APRUEBA, NIEGA], detalle, largo: pregunta.length, tope: LARGO_EN_TELEFONO, pasaElTope: pregunta.length > LARGO_EN_TELEFONO,
     ...(soloClick ? { soloClick: true, descripciones } : {}), ...(clickDelDueno && !soloClick ? { clickDelDueno: true } : {}) };
 }

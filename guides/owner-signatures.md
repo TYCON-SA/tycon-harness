@@ -330,15 +330,15 @@ Lo que tiene que cumplir esa aprobación:
   automática»). Nunca saca lo que se aprueba, la sesión, los criterios ni el sello; «si sale mal» se acorta, y sólo cede
   entero cuando no entra lo que se aprueba dicho en palabras (a dónde empuja un guardado, sobre qué actúa un pedido). Lo que no entra va al
   **detalle**, que owner-next imprime debajo de la pregunta y nunca va dentro del cuadro: mostralo si lo pedís.
-- **Ninguna firma se da a ciegas.** Una firma sin fuente propia dice en palabras sobre qué actúa, sacado del comando:
-  «Mergea el pedido 2461 del repo «…», sin la cola ni la CI», «Borra la rama «vieja» en origin», «Sobre la historia 8.3,
-  el comando «npm run lint»; motivo: «…»». El comando entero queda en el detalle. Se dice en palabras sólo lo que se lee
-  con seguridad: un pedido a un guion del arnés, o un solo comando simple de git o de la plataforma, escrito a la vista,
-  con un subcomando conocido y cada opción conocida con su valor. Ante cualquier duda (comandos encadenados, un `cd`
-  delante, una envoltura, una variable, una opción que no se conoce, dos pedidos donde va uno) el cuadro no adivina:
-  muestra el comando tal cual, sin acortarle las rutas, y lo dice («No lo pude decir en palabras; el comando: …»); si
-  el comando es largo para el cuadro, manda a leerlo entero en el detalle. Una frase que puede ser falsa es peor que el
-  comando. Si el pedido no nombra nada, el cuadro también lo dice («el pedido no
+- **Ninguna firma se da a ciegas, y ninguna con una frase que pueda ser falsa.** Una firma sin fuente propia dice sobre
+  qué actúa el pedido. Un pedido a un guion de firma del arnés se dice en palabras: «Sobre la historia 8.3, el comando
+  «npm run lint»; motivo: «…»», «Prepara la prueba con navegador, sobre la historia …». Sólo si se lee con seguridad (un
+  subcomando, cada opción conocida con su valor, ninguna palabra de más); si no, el comando. Cualquier otro comando (un
+  escape, un merge por la plataforma) se muestra tal cual, como se escribió y sin acortarle las rutas («El comando, tal
+  cual: …»): leer un comando de consola para armar una frase se probó y se sacó, porque la frase podía decir otra cosa
+  que lo que corre. Si el comando es largo para el cuadro, o tiene más de un renglón (en uno solo se leería distinto),
+  el cuadro no lo muestra a medias: manda a leerlo entero en el detalle, que lo trae con cada salto a la vista. El
+  comando entero queda siempre en el detalle. Si el pedido no nombra nada, el cuadro también lo dice («el pedido no
   nombra otra cosa»). El guardado ajeno dice en un renglón a qué servidor, repo y rama empuja (todos los destinos, si
   son varios), cuántos hooks y ajustes de la máquina corren al guardar, y el commit. Es lo último que se acorta: antes
   cede «si sale mal», que pasa entero al detalle («Si sale mal: en el detalle»). Si igual no entra (dos destinos y una
