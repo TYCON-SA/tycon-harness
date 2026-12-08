@@ -139,19 +139,20 @@ only its own (in Codex, its file). `TYCON_NO_DENY_RULES=1` does not add them, an
 
 ## When a brake cannot decide in time
 
-The rule: a brake that could not decide in time does not let the command through. Today two of the twelve shell brakes
-follow it; the other ten have no clock of their own and, if they hang, Claude Code cuts them when the tool's limit runs
-out and the command runs. The production brake is separate, in the managed configuration: it has its own clock, and if
+The rule: a brake that could not decide in time does not let the command through. Today five of the twelve shell brakes
+follow it, the ones that protect what cannot be undone. The other seven have no clock of their own: if they hang, Claude
+Code cuts them when the tool's limit runs out and the command runs. The clock costs a thread per command: about 20 ms
+more on each brake, measured on a Mac. The production brake is separate, in the managed configuration: it has its own clock, and if
 its hook fails the command does not run ([producción con permiso](production-with-permission.md), production with
 permission).
 
 | Brake | Own clock | If it hangs |
 |---|---|---|
-| `on-pre-commit.js` | No | Passes at 600 s |
+| `on-pre-commit.js` | 20 s (`TYCON_PRE_COMMIT_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `pr-one-per-repo-guard.js` | No | Passes at 600 s |
-| `pr-auto-complete-guard.js` | No | Passes at 600 s |
+| `pr-auto-complete-guard.js` | 20 s (`TYCON_PR_AUTO_COMPLETE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `session-cap-guard.js` | No | Passes at 600 s |
-| `public-push-guard.js` | No | Passes at 600 s |
+| `public-push-guard.js` | 60 s | Stops on its own ground (a `gh` that publishes, or a `push`) and lets through outside it |
 | `on-bash-write-gate.js` | 50 s (`TYCON_BASH_GATE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `safety-guard-pre.sh` | 50 s (`TYCON_SAFETY_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `test-scope-guard-pre.sh` | No | Passes at 600 s |

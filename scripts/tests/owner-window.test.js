@@ -3296,7 +3296,11 @@ test('T4 Aprobacion_SinTiempoParaContestar_NoLaGasta', (t) => {
   const corto = pedirSinVentana(casa, PERDIDA, { env: enSegundos(1) });
   assert.strictEqual(corto.decision, 'deny', corto.texto);
   assert.match(corto.texto, /sin usar/, 'dice que la aprobación sigue sin usar');
-  assert.match(corto.texto, /TYCON_SAFETY_TIMEOUT_S/, 'y la salida');
+  // la salida: con el reloj de fábrica (50, el máximo) no manda a subirlo; con uno más corto, sí
+  assert.match(corto.texto, /Si se repite, abrí una sesión nueva/, 'y la salida');
+  assert.doesNotMatch(corto.texto, /TYCON_SAFETY_TIMEOUT_S/, 'el reloj ya está en su máximo');
+  const conRelojCorto = pedirSinVentana(casa, PERDIDA, { env: { ...enSegundos(1), TYCON_SAFETY_TIMEOUT_S: '20' } });
+  assert.match(conRelojCorto.texto, /subí TYCON_SAFETY_TIMEOUT_S \(hasta 50\)/);
   assert.strictEqual(vigentes(casa).length, 0, 'sin pedido escrito');
   // con tiempo, la misma aprobación firma
   const con = pedirSinVentana(casa, PERDIDA, { env: enSegundos(15) });
