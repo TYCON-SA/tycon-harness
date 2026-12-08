@@ -1255,16 +1255,23 @@ test('T29 Porton_LentoLoDiceYAvisa — la coordinadora ve el portón lento vivo,
 
 // ── The review questions without an answer ──────────────────────────────────────────────────────────────────────
 
+// Los minutos de «dueño ausente» y su celda salen de la configuración de la organización (team-repos.json) del arnés que
+// resuelve la variable TYCON_GUIDES_DIR o el enlace de la casa real. Sin esto, T56 y T56b leían la del arnés instalado
+// en la máquina, y donde la organización puso otros minutos salían rojas (T-703). Con la copia del arnés de las pruebas,
+// sin configuración, valen los de fábrica, como en la CI. La variable se repone al terminar la prueba, pase lo que pase
+function sinConfiguracionDeLaMaquina(tc) {
+  const antes = process.env.TYCON_GUIDES_DIR;
+  tc.after(() => { if (antes === undefined) delete process.env.TYCON_GUIDES_DIR; else process.env.TYCON_GUIDES_DIR = antes; });
+  const copia = harnessCopy();
+  process.env.TYCON_GUIDES_DIR = copia;
+  const HP = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'harness-path.js'));
+  assert.strictEqual(HP.rutaArnes(), fs.realpathSync(copia), 'la ruta del arnés no es la copia: la prueba leería la configuración de la máquina');
+  assert.ok(!fs.existsSync(path.join(copia, 'team-repos.json')), 'la copia no trae configuración de la organización');
+}
+
 test('T56 CoordinationNotice_LasPreguntasDeRevisionSinRespuesta @story-8.221 @ac-37 @ac-47: la designada ve cada pregunta, sus minutos y su celda; otra sesión no', (tc) => {
   const t = toy();
-  // los minutos de «dueño ausente» y su celda salen de la configuración del arnés que resuelve la variable o el enlace
-  // de la máquina (team-repos.json). Sin la variable se leía la del arnés instalado en la máquina, y donde la
-  // organización puso otros minutos la prueba salía roja (T-703). Con una copia del arnés sin configuración valen los de
-  // fábrica, como en la CI
-  const antesGuides = process.env.TYCON_GUIDES_DIR;
-  process.env.TYCON_GUIDES_DIR = harnessCopy();
-  assert.ok(!fs.existsSync(path.join(process.env.TYCON_GUIDES_DIR, 'team-repos.json')), 'la copia no trae configuración de la organización');
-  tc.after(() => { if (antesGuides === undefined) delete process.env.TYCON_GUIDES_DIR; else process.env.TYCON_GUIDES_DIR = antesGuides; });
+  sinConfiguracionDeLaMaquina(tc);
   session(t, 's-a', 'Uno');
   const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
   PR.anotarPregunta({ estado: t.state, sesion: 's-a', kind: 'plan', huella: 'h1', ahora: mins(5) });
@@ -1298,8 +1305,9 @@ test('T56 CoordinationNotice_LasPreguntasDeRevisionSinRespuesta @story-8.221 @ac
   assert.match(n, /marca de ausente puesta.*dueño ausente.*routine_owner_away: review/);
 });
 
-test('T56b CoordinationNotice_PreguntasYMarcaIlegibles_LoDice @def-8.281 — un registro o una marca que no se leen no son «ninguna pregunta» ni «sin marca»', () => {
+test('T56b CoordinationNotice_PreguntasYMarcaIlegibles_LoDice @def-8.281 — un registro o una marca que no se leen no son «ninguna pregunta» ni «sin marca»', (tc) => {
   const t = toy();
+  sinConfiguracionDeLaMaquina(tc);
   session(t, 's-a', 'Uno');
   const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
   PR.anotarPregunta({ estado: t.state, sesion: 's-a', kind: 'plan', huella: 'h1', ahora: mins(5) });
