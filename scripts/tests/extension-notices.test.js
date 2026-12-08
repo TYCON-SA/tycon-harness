@@ -399,10 +399,15 @@ function gitDeJuguete(t, modo) {
   const marca = path.join(base, 'ya-contesto');
   const dormir = modo === 'slow-always' ? '/bin/sleep 2' : `if [ ! -e "${marca}" ]; then : > "${marca}"; /bin/sleep 2; fi`;
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n${dormir}\necho "${repo}"\n`, { mode: 0o755 });
-  const antes = { PATH: process.env.PATH, corto: N().PLAZOS_GIT.corto, largo: N().PLAZOS_GIT.largo };
+  const antes = { PATH: process.env.PATH, GIT_DIR: process.env.GIT_DIR, plazos: { ...N().PLAZOS_GIT } };
   process.env.PATH = `${bin}${path.delimiter}${path.dirname(process.execPath)}`;
-  t.after(() => { process.env.PATH = antes.PATH; N().PLAZOS_GIT.corto = antes.corto; N().PLAZOS_GIT.largo = antes.largo; });
-  return { repo };
+  delete process.env.GIT_DIR;
+  t.after(() => {
+    process.env.PATH = antes.PATH;
+    if (antes.GIT_DIR === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = antes.GIT_DIR;
+    Object.assign(N().PLAZOS_GIT, antes.plazos);
+  });
+  return { base, repo };
 }
 
 test('RepoRoot_GitLentoAlArrancar_SegundoIntentoConPlazoLargo — @fix-T-711', (t) => {
@@ -433,4 +438,41 @@ test('RepoRoot_SinPuntoGitEnElCamino_NoLePreguntaAGit — @fix-T-711', (t) => {
   const inicio = process.hrtime.bigint();
   assert.deepStrictEqual(N().repoRoot(suelta), { root: null });
   assert.ok(process.hrtime.bigint() - inicio < 300000000n, 'le preguntó a git (el de juguete tarda 2 s)');
+});
+
+const msDesde = (desde) => Number((process.hrtime.bigint() - desde) / 1000000n);
+
+test('GitCon_LasDosPreguntasCompartenElTope — @fix-T-711', (t) => {
+  // 🔴 mutación: un tope por pregunta (con un git colgado, la raíz y la lista de archivos esperaban el doble)
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh'); return; }
+  const { repo } = gitDeJuguete(t, 'slow-always');
+  Object.assign(N().PLAZOS_GIT, { corto: 300, largo: 5000, total: 900 });
+  const desde = process.hrtime.bigint();
+  const r = N().applicable({ cwd: repo, when: 'session-start' });
+  assert.ok(msDesde(desde) < 1800, `esperó más que el tope (${msDesde(desde)} ms)`);
+  assert.ok(Array.isArray(r.errors));
+});
+
+test('RepoRoot_SesionPorUnEnlaceAUnaSubcarpeta_LePreguntaAGit — @fix-T-711', (t) => {
+  // 🔴 mutación: subir sólo por la ruta escrita (por el enlace no hay .git arriba, y git sí encuentra el repo)
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: crear enlaces pide permisos de administrador'); return; }
+  const { base, repo } = gitDeJuguete(t, 'slow-once');
+  Object.assign(N().PLAZOS_GIT, { corto: 3000, largo: 5000, total: 8000 });
+  fs.mkdirSync(path.join(repo, 'sub'));
+  const enlace = path.join(base, 'enlace-a-sub');
+  fs.symlinkSync(path.join(repo, 'sub'), enlace);
+  assert.deepStrictEqual(N().repoRoot(enlace), { root: repo });
+});
+
+test('TrackedFiles_GitLento_SegundoIntento_Y_GitDir — @fix-T-711', (t) => {
+  // 🔴 mutación: la lista de archivos sin segundo intento, o el atajo sin mirar GIT_DIR
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh'); return; }
+  const { repo } = gitDeJuguete(t, 'slow-once');
+  Object.assign(N().PLAZOS_GIT, { corto: 500, largo: 5000, total: 8000 });
+  assert.ok(Array.isArray(N().trackedFiles(repo)), 'la lista de archivos no tuvo segundo intento');
+  // con GIT_DIR, una carpeta sin .git en el camino igual se le pregunta a git
+  const suelta = fs.realpathSync(tmp('ext-git-dir-'));
+  t.after(() => fs.rmSync(suelta, { recursive: true, force: true }));
+  process.env.GIT_DIR = path.join(repo, '.git');
+  assert.deepStrictEqual(N().repoRoot(suelta), { root: repo });
 });
