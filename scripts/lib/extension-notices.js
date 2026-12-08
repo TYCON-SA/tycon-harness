@@ -32,7 +32,20 @@ const WHEN = Object.freeze(['session-start', 'before-command', 'after-command'])
 const WITH_COMMANDS = Object.freeze(['before-command', 'after-command']);
 const KEYS = Object.freeze(['id', 'text', 'when', 'commands', 'repo_files']);
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
-const GIT_TIMEOUT_MS = 3000;
+// Los plazos de git: el de siempre y el del segundo intento, cuando git no contestó en el primero. Al arrancar una sesión
+// varios ganchos lanzan procesos a la vez y, en Windows, el antivirus revisa cada uno: en la VM, git en un repo contesta
+// en 0,3-0,7 s con la máquina tranquila y pasaba los 3 s al arrancar, en todas las conversaciones de un día (T-711). El
+// gancho no tiene tope propio: el segundo intento cabe. `PLAZOS_GIT` se cambia en las pruebas
+const PLAZOS_GIT = { corto: 3000, largo: 15000 };
+const segundos = (ms) => String(Math.round(ms / 100) / 10).replace('.', ',');
+// git con su plazo; si vence, una vez más con el largo. El error que tira lleva el plazo que venció (`plazoMs`)
+function gitCon(args, opts = {}) {
+  const correr = (ms) => execFileSync('git', args, { windowsHide: true, encoding: 'utf8', timeout: ms, stdio: ['ignore', 'pipe', 'ignore'], ...opts });
+  try { return correr(PLAZOS_GIT.corto); } catch (e) {
+    if (!e || e.code !== 'ETIMEDOUT') throw e;
+    try { return correr(PLAZOS_GIT.largo); } catch (e2) { if (e2 && e2.code === 'ETIMEDOUT') e2.plazoMs = PLAZOS_GIT.largo; throw e2; }
+  }
+}
 
 // afuera = el camino de vuelta empieza con el tramo `..` (un archivo `..notas.md` está adentro)
 const outside = (from, to) => { const back = path.relative(from, to); return !back || back === '..' || back.startsWith(`..${path.sep}`) || path.isAbsolute(back); };
@@ -112,8 +125,13 @@ function readNotices(dir) {
  * (no está, se pasó del tope). «No pude preguntar» no es «no es un repo».
  */
 function repoRoot(cwd) {
+  // sin un .git en el camino (ni GIT_DIR, que lo nombra afuera) no es un repo: no hace falta preguntarle a git, que es lo
+  // que tarda. La carpeta que no existe se dice igual que antes
+  let existeAntes;
+  try { existeAntes = fs.statSync(cwd).isDirectory(); } catch (_) { existeAntes = false; }
+  if (existeAntes && !process.env.GIT_DIR && !gitMarkerAbove(cwd)) return { root: null };
   try {
-    return { root: execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null };
+    return { root: gitCon(['-C', cwd, 'rev-parse', '--show-toplevel']).trim() || null };
   } catch (e) {
     // git sale 128 también con un repo que se niega a abrir (dueño distinto, un worktree cuyo .git apunta a una carpeta
     // que ya no está): con un .git en el camino eso es «no pude preguntar», no «no es un repo»
@@ -121,7 +139,8 @@ function repoRoot(cwd) {
     try { existe = fs.statSync(cwd).isDirectory(); } catch (_) { existe = false; }
     if (!existe) return { root: null, error: `la carpeta de la sesión (${cwd}) no existe` };
     if (e && e.status === 128 && !gitMarkerAbove(cwd)) return { root: null };
-    return { root: null, error: `no se pudo saber si ${cwd} es un repo (${(e && (e.status === 128 ? 'git no lo abre' : (e.code || e.signal))) || 'git no contestó'})` };
+    const porque = e && e.plazoMs ? `git no contestó en ${segundos(PLAZOS_GIT.corto)} s ni en un segundo intento de ${segundos(e.plazoMs)} s: suele ser la máquina cargada al arrancar o el antivirus revisando git` : (e && (e.status === 128 ? 'git no lo abre' : (e.code || e.signal))) || 'git no contestó';
+    return { root: null, error: `no se pudo saber si ${cwd} es un repo (${porque})` };
   }
 }
 
@@ -139,7 +158,7 @@ function gitMarkerAbove(dir) {
 /** Las rutas que git sigue en `root` (null si no se pudo preguntar: eso no es «no hay ninguna»). */
 function trackedFiles(root) {
   try {
-    return execFileSync('git', ['-C', root, 'ls-files', '-z'], { windowsHide: true, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+    return gitCon(['-C', root, 'ls-files', '-z'], { maxBuffer: 64 * 1024 * 1024 })
       .split('\0').filter(Boolean);
   } catch (_) { return null; }
 }
@@ -385,4 +404,4 @@ function afterCommand({ cwd, command, powershell = false, yaDichos = [] }) {
   return { notices: out, errors };
 }
 
-module.exports = { FILE, WHEN, readNotices, applicable, afterCommand, matchesCommand, repoRoot, trackedFiles };
+module.exports = { FILE, WHEN, readNotices, applicable, afterCommand, matchesCommand, repoRoot, trackedFiles, PLAZOS_GIT };

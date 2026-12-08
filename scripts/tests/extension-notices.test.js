@@ -385,3 +385,52 @@ test('Gancho_EventoDeComandoIlegible_NoDiceLosDeArranque @story-8.85', async () 
     env: { PATH: process.env.PATH, HOME: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin') } });
   assert.ok(r2.stdout.includes('REGLA-DE-LA-URL'), r2.stdout);
 });
+
+// ── T-711: git que tarda al arrancar (la VM de Windows, 8/12) ─────────────────────────────────────────────────────────
+// Un git de juguete en el PATH: contesta la raíz de un repo después de dormir. `slow-once` duerme sólo la primera
+// vez (como al arrancar la sesión, con la máquina cargada); `slow-always`, siempre. Con los plazos achicados.
+function gitDeJuguete(t, modo) {
+  const base = fs.realpathSync(tmp('ext-git-lento-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const repo = path.join(base, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  const bin = path.join(base, 'bin');
+  fs.mkdirSync(bin);
+  const marca = path.join(base, 'ya-contesto');
+  const dormir = modo === 'slow-always' ? '/bin/sleep 2' : `if [ ! -e "${marca}" ]; then : > "${marca}"; /bin/sleep 2; fi`;
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n${dormir}\necho "${repo}"\n`, { mode: 0o755 });
+  const antes = { PATH: process.env.PATH, corto: N().PLAZOS_GIT.corto, largo: N().PLAZOS_GIT.largo };
+  process.env.PATH = `${bin}${path.delimiter}${path.dirname(process.execPath)}`;
+  t.after(() => { process.env.PATH = antes.PATH; N().PLAZOS_GIT.corto = antes.corto; N().PLAZOS_GIT.largo = antes.largo; });
+  return { repo };
+}
+
+test('RepoRoot_GitLentoAlArrancar_SegundoIntentoConPlazoLargo — @fix-T-711', (t) => {
+  // 🔴 mutación: un solo intento con el plazo corto (lo de la VM: «no se pudo saber si … es un repo (ETIMEDOUT)»)
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh; se mide en la VM'); return; }
+  const { repo } = gitDeJuguete(t, 'slow-once');
+  N().PLAZOS_GIT.corto = 500; N().PLAZOS_GIT.largo = 5000;
+  assert.deepStrictEqual(N().repoRoot(repo), { root: repo });
+});
+
+test('RepoRoot_GitQueNuncaContesta_LoDiceConLosPlazos — @fix-T-711', (t) => {
+  // 🔴 mutación: callar, o decir sólo «ETIMEDOUT» sin cuánto se esperó ni por qué suele pasar
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh; se mide en la VM'); return; }
+  const { repo } = gitDeJuguete(t, 'slow-always');
+  N().PLAZOS_GIT.corto = 300; N().PLAZOS_GIT.largo = 600;
+  const r = N().repoRoot(repo);
+  assert.strictEqual(r.root, null);
+  assert.match(r.error, /git no contestó en 0,3 s ni en un segundo intento de 0,6 s: suele ser la máquina cargada al arrancar o el antivirus/);
+});
+
+test('RepoRoot_SinPuntoGitEnElCamino_NoLePreguntaAGit — @fix-T-711', (t) => {
+  // 🔴 mutación: preguntarle a git en una carpeta que no es un repo (es lo que tarda, y en la VM se pasaba del plazo)
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh'); return; }
+  gitDeJuguete(t, 'slow-always');
+  N().PLAZOS_GIT.corto = 300; N().PLAZOS_GIT.largo = 600;
+  const suelta = fs.realpathSync(tmp('ext-sin-repo-'));
+  t.after(() => fs.rmSync(suelta, { recursive: true, force: true }));
+  const inicio = process.hrtime.bigint();
+  assert.deepStrictEqual(N().repoRoot(suelta), { root: null });
+  assert.ok(process.hrtime.bigint() - inicio < 300000000n, 'le preguntó a git (el de juguete tarda 2 s)');
+});
