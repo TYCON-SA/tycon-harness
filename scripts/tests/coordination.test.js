@@ -404,14 +404,20 @@ test('Open_LauncherSkippedABrokenClaude_SaysWhichAndWhichItUsed @T-628: abre con
   const r = open(t, { name: 'n1', task: 'algo', launcher: l });
   assert.strictEqual(r.ok, true, r.message);
   assert.ok(launched(t), 'la sesión se abrió con el que anda');
-  assert.ok(r.message.includes(' con C:\\Users\\a\\.local\\bin\\claude.exe; salteé C:\\Program Files\\ClaudeCode\\claude.exe (no arranca: no se pudo lanzar (ENOENT)): conviene actualizarlo, reinstalarlo o sacarlo del PATH. Para entrar: claude attach n1'), r.message);
+  assert.ok(r.message.includes(' con C:\\Users\\a\\.local\\bin\\claude.exe; salteé C:\\Program Files\\ClaudeCode\\claude.exe (no arranca: no se pudo lanzar (ENOENT)): conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH. Para entrar: claude attach n1'), r.message);
   // sin nada salteado, el mensaje de siempre
   const u = toy();
-  assert.doesNotMatch(open(u, { name: 'n1', task: 'algo', launcher: launcher(u) }).message, /salteé| con /);
-  // sin ningún Claude Code que sirva no se toma un puesto ni se crea una copia: el error sale antes
+  assert.doesNotMatch(open(u, { name: 'n1', task: 'algo', launcher: launcher(u) }).message, /salteé|lo usé igual| con [A-Z]:\\/);
+  // sin ningún Claude Code que sirva, el error del lanzador sale tal cual y no se lanza nada
   const v = toy();
   const sinClaude = open(v, { name: 'n2', task: 'algo', launcher: { error: 'ninguno de los 2 Claude Code de esta máquina sirve (x): no abrí la sesión. Reinstalá Claude Code.' } });
-  assert.deepStrictEqual([sinClaude.ok, /^ninguno de los 2 Claude Code/.test(sinClaude.message)], [false, true], sinClaude.message);
+  assert.deepStrictEqual([sinClaude.ok, /^ninguno de los 2 Claude Code/.test(sinClaude.message), launched(v)], [false, true, null], sinClaude.message);
+  // si el lanzamiento falla y el lanzador no usó el primero que encontró, el error dice con cuál lanzó
+  const w = toy();
+  const viejo = { ...launcher(w, 'error'), where: 'C:\\x\\claude.exe', skipped: [{ where: 'C:\\viejo\\claude.exe', why: 'es más viejo: 1.0.128 contra 2.1.330' }] };
+  const fallo = open(w, { name: 'n3', task: 'algo', launcher: viejo });
+  assert.strictEqual(fallo.ok, false);
+  assert.ok(fallo.message.endsWith('No reintenté. Lancé con C:\\x\\claude.exe; salteé C:\\viejo\\claude.exe (es más viejo: 1.0.128 contra 2.1.330): conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH.'), fallo.message);
 });
 
 // T24e Open_SinLasMarcasNiLaIdentidadDeLaSesionMadre

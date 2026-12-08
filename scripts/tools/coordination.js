@@ -1763,7 +1763,9 @@ const LAUNCHER_SAID_MAX = 160;
 /** Lo que un programa dijo al fallar, en una línea limpia y corta: la que nombra el error si la hay, o la primera. */
 function launcherSaid(out) {
   const lines = String(out == null ? '' : out).split(/\r\n|\r|\n/).map((l) => oneLine(l.replace(TERMINAL_SEQ, ''))).filter(Boolean);
-  const chars = Array.from(lines.find((l) => /error|cannot|not found/i.test(l)) || lines[0] || '');
+  // las líneas de Node sobre dónde nació el fallo («node:internal/…») no dicen qué pasó
+  const said = lines.filter((l) => !/^node:/.test(l));
+  const chars = Array.from(said.find((l) => /\w*Error:|cannot|not found/i.test(l)) || said[0] || lines[0] || '');
   return chars.length > LAUNCHER_SAID_MAX ? `${chars.slice(0, LAUNCHER_SAID_MAX).join('')}…` : chars.join('');
 }
 
@@ -1779,8 +1781,8 @@ function launcherStarts(launcher, timeoutMs = LAUNCHER_PROBE_TIMEOUT_MS) {
   if (r.error && r.error.code === 'ETIMEDOUT') return { ok: false, unsure: true, why: `no contestó la versión en ${Math.round(timeoutMs / 1000)} segundos` };
   if (r.error) return { ok: false, why: `no se pudo lanzar (${r.error.code || r.error.message})` };
   if (r.status === 0) {
-    const first = String(r.stdout || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
-    const version = (/^v?(\d+\.\d+\.\d+)/.exec(first) || [])[1];
+    // la primera línea con forma de versión: puede venir detrás de un aviso
+    const version = String(r.stdout || '').split('\n').map((l) => (/^v?(\d+\.\d+\.\d+)/.exec(l.trim()) || [])[1]).find(Boolean);
     return version ? { ok: true, version } : { ok: false, unsure: true, why: 'contestó la versión con algo que no reconozco' };
   }
   return { ok: false, why: launcherSaid(`${r.stderr || ''}\n${r.stdout || ''}`) || (r.status === null ? `se cortó (${r.signal || 'sin código'})` : `salió con código ${r.status}`) };
@@ -1821,7 +1823,7 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
   const extra = [[envGet('APPDATA'), 'npm'], [envGet('USERPROFILE'), '.local', 'bin']]
     .filter(([base]) => base && /^[A-Za-z]:\\[^;]*$/.test(String(base))).map((p) => win.join(...p));
   // del PATH, sólo las carpetas absolutas (con unidad, o de red): una relativa es la carpeta de la sesión
-  const inPath = String(envGet('PATH') || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter((d) => /^([A-Za-z]:[\\/]|\\\\)/.test(d));
+  const inPath = String(envGet('PATH') || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter((d) => /^([A-Za-z]:[\\/]|[\\/]{2})/.test(d));
   // de un archivo encontrado, el programa que se lanza; null si es un `.cmd` que no se deja leer
   const programOf = (w) => {
     if (w.exe) return { bin: w.exe, prefix: [] };
@@ -1860,7 +1862,7 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
   if (usable.length === 1 || (usable.length && !probe)) return chosen(usable[0]);
   const versionOf = (v) => { const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(v == null ? '' : v)); return m ? m.slice(1).map(Number) : null; };
   const newer = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
-  for (const c of usable) {
+  const tryOne = (c) => {
     let started;
     try { started = probe(c.program); } catch (e) { started = { ok: false, unsure: true, why: `no lo pude probar (${(e && (e.code || e.message)) || e})` }; }
     c.ok = Boolean(started && started.ok);
@@ -1868,9 +1870,13 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
     c.version = c.ok ? versionOf(started.version) : null;
     c.said = c.ok ? String(started.version || '') : '';
     if (!c.ok) c.why = c.unsure ? ((started && started.why) || 'no contestó') : `no arranca: ${(started && started.why) || 'sin motivo'}`;
-  }
-  // de los que arrancan, el de versión más nueva (a igual versión, o sin saberla, el primero): una copia vieja que
-  // quedó primera en el PATH no conoce las opciones con que se abre una sesión
+  };
+  for (const c of usable) tryOne(c);
+  // al que no contestó se le pregunta una vez más: la primera vez pudo ser el disco frío o la máquina cargada, y si el
+  // nuevo tarda y una copia vieja contesta, ganaría la vieja
+  for (const c of usable) if (c.unsure) tryOne(c);
+  // de los que arrancan, el de versión más nueva (a igual versión, el primero): una copia vieja que quedó primera en
+  // el PATH no conoce las opciones con que se abre una sesión
   const oks = usable.filter((c) => c.ok);
   let pick = oks[0] || null;
   for (const c of oks) if (c.version && (!pick.version || newer(c.version, pick.version))) pick = c;
@@ -1885,16 +1891,22 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
 }
 
 /**
- * Lo que el mensaje de una sesión abierta dice cuando el lanzador no usó el primer Claude Code que encontró: con cuál
- * abrió, cuáles salteó y qué hacer. Va pegado detrás de la carpeta, sin punto final; '' si no hay nada que decir.
+ * Lo que un mensaje dice cuando el lanzador no usó el primer Claude Code que encontró: con cuál lanzó, cuáles quedaron
+ * atrás y, si alguno no sirve (roto o viejo), qué conviene hacer. Va pegado detrás de una frase, sin punto final; '' si
+ * no hay nada que decir.
  */
 function skippedNote(launcher) {
   const l = launcher || {};
   const s = l.skipped || [];
   if (!s.length && !l.doubt) return '';
   const used = ` con ${l.where || l.bin}${l.doubt ? ` (${l.doubt}: lo usé igual)` : ''}`;
-  return s.length ? `${used}; salteé ${s.map((x) => `${x.where} (${x.why})`).join(' y ')}: conviene actualizarlo, reinstalarlo o sacarlo del PATH` : used;
+  if (!s.length) return used;
+  const useless = s.some((x) => /^(no arranca|es más viejo)/.test(String(x.why)));
+  return `${used}; salteé ${s.map((x) => `${x.where} (${x.why})`).join(' y ')}${useless ? ': conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH' : ''}`;
 }
+
+/** Para un mensaje de falla del lanzamiento: con cuál Claude Code se intentó, si no fue el primero; '' si lo fue. */
+const launchedWith = (launcher) => { const n = skippedNote(launcher); return n ? ` Lancé${n}.` : ''; };
 
 // El lanzador de open y close: el inyectado (las pruebas), o el de esta máquina.
 const resolveLauncher = (opts, what) => opts.launcher || claudeLauncher(opts.windows || {}, what);
@@ -3761,10 +3773,10 @@ function openNow(opts) {
   // los mensajes de las demás. Sin saberlo, no se abre a ciegas.
   const pm = callerPermissionMode({ home, env });
   if (pm.problem) return no(`No pude saber en qué modo de permisos estás (${pm.problem}): no la abrí.`);
-  // el lanzador, antes de tomar un puesto o crear una copia: sin un Claude Code que sirva no hay nada que preparar, y
-  // probar cuál arranca puede tardar
-  const launcher = resolveLauncher(opts);
-  if (launcher.error) return no(launcher.error);
+  // el lanzador se resuelve antes de tomar un puesto o crear una copia (sin un Claude Code que sirva no hay nada que
+  // preparar) y después de las validaciones que no cuestan nada: probar cuál arranca puede tardar
+  let launcher = null;
+  const pickLauncher = () => { launcher = resolveLauncher(opts); return launcher.error ? no(launcher.error) : null; };
   // Con el repo, la sesión va a una copia hermana nueva (`<principal>--wt-<nombre>`); con `--slot`, a un puesto fijo
   // (scripts/tools/work-slots.js). Con 2.1.312 una copia de un repo con la principal aprobada no pedía aprobación; con
   // 2.1.330 la sesión de fondo la pide para cada copia y cada puesto: la carpeta queda y `--reuse` la reintenta ahí. Por
@@ -3774,6 +3786,8 @@ function openNow(opts) {
   let preferred = false;
   if (opts.repo) {
     if (!path.isAbsolute(opts.repo)) return no('El repo va con su ruta absoluta: no la abrí.');
+    const noLauncher = pickLauncher();
+    if (noLauncher) return noLauncher;
     const branch = opts.branch || `wt/${name}`;
     if (opts.reuse) {
       const u = reusable({ home, env, arnes: opts.arnes, repo: opts.repo, name, branch, slot: opts.slot, live });
@@ -3803,6 +3817,11 @@ function openNow(opts) {
   const where = slot ? slot.path : copy ? copy.path : cwd;
   if (!where || !path.isAbsolute(where)) return no('Falta la carpeta de la sesión, absoluta: no la abrí.');
   if (!fs.existsSync(where)) return no(`La carpeta ${where} no existe: no la abrí.`);
+  // con la carpeta dada no hubo nada que tomar: el lanzador se resuelve recién acá
+  if (!launcher) {
+    const noLauncher = pickLauncher();
+    if (noLauncher) return noLauncher;
+  }
   // Si no abrió, el puesto vuelve a quedar libre, la copia se borra, y la rama que se creó para el trabajo no queda. Lo
   // que se reusó ya estaba: queda como estaba.
   // la elección pendiente que dejó esta apertura vale sólo para la sesión que se abre: si no abrió, se borra, o la
@@ -3851,13 +3870,13 @@ function openNow(opts) {
   const r = spawnSync(launcher.bin, launchArgv(launcher, ['--bg', '-n', name, ...modeArgs, '--remote-control', name, '--', job]), {
     cwd: where, encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv(),
   });
-  if (r.error && r.error.code === 'ENOENT') return fail(`Claude Code no está instalado en esta máquina (no encontré ${launcher.bin}): no abrí la sesión.`);
+  if (r.error && r.error.code === 'ENOENT') return fail(`Claude Code no está instalado en esta máquina (no encontré ${launcher.bin}): no abrí la sesión.${launchedWith(launcher)}`);
   // sin respuesta no se sabe si abrió: el puesto queda tomado, mejor que dos sesiones en la misma carpeta
   if (r.error && r.error.code === 'ETIMEDOUT') {
     const left = (slot || copy) && !opts.reuse ? ` Si no abrió: ${leftBehind({ slot, copy })}` : '';
     return no(`El lanzador no volvió en ${Math.round(timeoutMs / 1000)} s: no sé si abrió la sesión y no reintenté. Mirá con /wip.${left}`);
   }
-  if (r.error) return fail(`El lanzador falló (${r.error.code || r.error.message}): no abrí la sesión.`);
+  if (r.error) return fail(`El lanzador falló (${r.error.code || r.error.message}): no abrí la sesión.${launchedWith(launcher)}`);
   if (r.status !== 0) {
     const out = `${r.stderr || ''}\n${r.stdout || ''}`;
     const first = out.split('\n').map((l) => l.trim()).find(Boolean);
@@ -3870,7 +3889,7 @@ function openNow(opts) {
       soltarPendiente();
       return no(untrustedFolder({ name, repo: opts.repo, branch: opts.branch, slot, copy, where, said }));
     }
-    return fail(`El lanzador falló: ${first || (r.signal ? `lo cortó la señal ${r.signal}` : `salió con código ${r.status}`)}. No reintenté.`);
+    return fail(`El lanzador falló: ${first || (r.signal ? `lo cortó la señal ${r.signal}` : `salió con código ${r.status}`)}. No reintenté.${launchedWith(launcher)}`);
   }
   // abrió: Claude Code aceptó el puesto, y la próxima apertura sin --slot lo puede preferir
   if (slot) { try { workSlots.noteAccepted({ home, folder: slot.path }); } catch { /* el registro sólo ordena la preferencia */ } }
@@ -4271,7 +4290,8 @@ function jobVerbs(opts, id, what) {
   return {
     run: (verb) => {
       const r = spawnSync(launcher.bin, launchArgv(launcher, [verb, id]), { encoding: 'utf8', timeout: opts.timeoutMs || LAUNCH_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv() });
-      return r.error || r.status !== 0 ? why(r) : null;
+      // si falló y el lanzador no usó el primer Claude Code que encontró, el motivo dice con cuál lanzó
+      return r.error || r.status !== 0 ? `${why(r)}${skippedNote(launcher) ? ` — lancé${skippedNote(launcher)}` : ''}` : null;
     },
   };
 }
