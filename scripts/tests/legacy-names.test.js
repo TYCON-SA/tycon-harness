@@ -525,7 +525,7 @@ test('T26 LegacyNames_MigrateMachine_UnlistableFolderAndUnreadableFile_AreNamedN
   const map = mapOf([{ kind: 'file', old: `scripts/metrics/${oldName}.js`, new: 'scripts/metrics/runs.js', batch: 'lab', callers: ['machine'] }]);
   const cmd = `node "${G}/scripts/metrics/${oldName}.js"`;
   const settings = { hooks: { Stop: [{ hooks: [{ type: 'command', command: cmd }] }] } };
-  const run = (H) => lib().migrateMachine({ map, home: H, guides: G, skills: path.join(base, 'no-skills'), env: {} });
+  const run = (H, extra = {}) => lib().migrateMachine({ map, home: H, guides: G, skills: path.join(base, 'no-skills'), env: {}, ...extra });
   // sin carpeta de LaunchAgents ni de Codex: no hay nada que decir
   const H0 = path.join(base, 'casa-sin-carpetas');
   write(H0, { '.claude/settings.json': settings });
@@ -542,11 +542,22 @@ test('T26 LegacyNames_MigrateMachine_UnlistableFolderAndUnreadableFile_AreNamedN
   fs.writeFileSync(plist, plistText);
   const codex = path.join(H, '.codex', 'hooks.json');
   fs.chmodSync(agents, 0o000); fs.chmodSync(codex, 0o000);
-  let res;
-  try { res = run(H); } finally { fs.chmodSync(agents, 0o755); fs.chmodSync(codex, 0o644); }
-  const about = (file, re) => res.notes.filter((n) => n.startsWith(`${file}: `) && re.test(n));
+  // un mapa sin rutas de la máquina: no hay nada que reescribir, y la carpeta que no se lista se dice igual
+  const emptyMap = mapOf([]);
+  let res; let checked; let nothingToRewrite; let nothingToRewriteChecked;
+  try {
+    checked = run(H, { check: true });
+    nothingToRewriteChecked = run(H, { map: emptyMap, check: true });
+    nothingToRewrite = run(H, { map: emptyMap });
+    res = run(H);
+  } finally { fs.chmodSync(agents, 0o755); fs.chmodSync(codex, 0o644); }
+  const aboutIn = (r) => (file, re) => r.notes.filter((n) => n.startsWith(`${file}: `) && re.test(n));
+  const about = aboutIn(res);
   assert.strictEqual(about(agents, /no pude listar la carpeta \(E[A-Z]+\)/).length, 1, `la carpeta que no se pudo listar no se dijo una vez: ${res.notes.join(' · ')}`);
   assert.strictEqual(about(codex, /no pude leerlo \(E[A-Z]+\)/).length, 1, `el archivo que no se pudo leer no se dijo: ${res.notes.join(' · ')}`);
+  assert.deepStrictEqual(checked.notes, res.notes, 'con check avisa distinto que sin él');
+  assert.strictEqual(aboutIn(nothingToRewrite)(agents, /no pude listar la carpeta/).length, 1, `sin nada que reescribir, la carpeta que no se lista no se dijo: ${nothingToRewrite.notes.join(' · ')}`);
+  assert.deepStrictEqual(nothingToRewriteChecked.notes, nothingToRewrite.notes, 'sin nada que reescribir, con check avisa distinto que sin él');
   assert.strictEqual(fs.readFileSync(plist, 'utf8'), plistText, 'tocó un plist de la carpeta que no pudo listar');
   assert.ok(fs.readFileSync(path.join(H, '.claude', 'settings.json'), 'utf8').includes('metrics/runs.js'), 'el resto no siguió');
   assert.strictEqual(res.renamed, 1, 'RENAMED cuenta sólo lo reescrito de verdad');

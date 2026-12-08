@@ -1024,7 +1024,7 @@ function machinePlaces(opts = {}) {
  */
 function noteUnlistable(notes, dir, e) {
   if (NO_EXISTE.has(e && e.code) || !Array.isArray(notes)) return;
-  const note = `${dir}: no pude listar la carpeta (${(e && e.code) || 'error'}) — quedó sin mirar: una ruta vieja ahí adentro sigue andando por su reemplazo, y sus respaldos de antes quedan`;
+  const note = `${dir}: no pude listar la carpeta (${(e && e.code) || 'error'}) — quedó sin mirar, y lo que tiene adentro queda como está`;
   if (!notes.includes(note)) notes.push(note);
 }
 /**
@@ -1213,8 +1213,9 @@ function migrateMachine(opts = {}) {
   const map = loadMap(opts);
   const res = { renamed: 0, files: [], notes: [], states: [], cleared: [] };
   if (!map) return res;
-  // los respaldos que ya estaban: los de esta corrida quedan hasta la siguiente, por si la reescritura de hoy falló
-  const priorBackups = opts.check ? [] : machineBackups({ home, env, notes: res.notes });
+  // los respaldos que ya estaban: los de esta corrida quedan hasta la siguiente, por si la reescritura de hoy falló.
+  // Con `check` se listan igual (y no se borran): así avisa de una carpeta que no pudo listar lo mismo que sin él.
+  const priorBackups = machineBackups({ home, env, notes: res.notes });
   const guides = opts.guides || HARNESS_ROOT;
   const skills = opts.skills || skillsRepoRoot(opts);
   const rewrites = machineRewrites(map, { guides, skills, home });
