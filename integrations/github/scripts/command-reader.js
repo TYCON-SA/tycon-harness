@@ -1075,5 +1075,28 @@ function pareceGh(cmd) {
   return PARECE.test(plano) || PARECE_OCULTO.test(plano) || PARECE.test(conRutas);
 }
 
+/**
+ * Lo que hace un pedido a `gh`, en palabras, para el cuadro de una firma: sobre qué pedido y qué repo actúa, y si saltea
+ * la cola. `palabras`: el comando ya partido (`['gh', 'pr', 'merge', '12', …]`). El dueño no lee el comando en el
+ * cuadro: lee esto, y el comando entero queda en el detalle.
+ */
+function enPalabras(palabras) {
+  const ps = (palabras || []).map(String);
+  const valorDe = (n) => { const i = ps.indexOf(n); const igual = ps.find((w) => w.startsWith(`${n}=`)); return igual ? igual.slice(n.length + 1) : i >= 0 && i + 1 < ps.length ? ps[i + 1] : null; };
+  const repo = valorDe('--repo') || valorDe('-R');
+  const enRepo = repo ? ` del repo «${repo}»` : '';
+  if (ps[1] === 'pr' && ps[2] === 'merge') {
+    const n = ps.slice(3).find((w) => !w.startsWith('-') && w !== repo);
+    return `mergea el pedido ${n || 'de la rama de la copia'}${enRepo}${ps.includes('--admin') ? ', sin la cola ni la CI' : ''}`;
+  }
+  if (ps[1] === 'pr' && ps[2]) return `corre «gh pr ${ps[2]}»${ps[3] && !ps[3].startsWith('-') ? ` sobre el pedido ${ps[3]}` : ''}${enRepo}`;
+  if (ps[1] === 'api') {
+    const metodo = valorDe('-X') || valorDe('--method');
+    const ruta = ps.slice(2).find((w) => !w.startsWith('-') && w !== metodo);
+    return `llama a la API de la plataforma${metodo ? ` (${metodo})` : ''}: «${ruta || '(sin dirección)'}»`;
+  }
+  return `corre «${ps.slice(0, 3).join(' ')}»${enRepo}`;
+}
+
 // `programas`: los que este lector lee; por ellos lo encuentra el núcleo
-module.exports = { programas: ['gh'], comandosGh, pareceGh, repoDe, repoDeRuta, GRUPOS_DE_LECTURA, VERBOS_DE_LECTURA, ARMADO };
+module.exports = { programas: ['gh'], comandosGh, pareceGh, repoDe, repoDeRuta, enPalabras, GRUPOS_DE_LECTURA, VERBOS_DE_LECTURA, ARMADO };

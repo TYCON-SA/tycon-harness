@@ -626,7 +626,12 @@ test('T12b Cuadro_MuestraTodoLoQueHace @story-8.236 @ac-2', () => {
     const p = cuadro(e);
     // T-615: lo que hace, entero y tal cual, en un archivo de la ejecución; el cuadro lo resume y lo nombra en el detalle
     assert.ok(p.completo && fs.readFileSync(p.completo, 'utf8') === `${p.queHace.join('\n')}\n`, `el archivo con todo lo que hace: ${p.completo}`);
-    const pregunta = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js')).cuadroDe({ firma: 'adhoc-lane:guardado-ajeno', destino: e.sid, que: 'x', queHace: p.queHace, todoQueHace: p.todoQueHace, siSaleMal: 'x', huella: 'h' }).pregunta;
+    // el cuadro como se muestra: el resumen que da la fuente (no los renglones enteros) con los textos del catálogo
+    const firma = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js')).SIGNATURES.find((s) => s.id === 'adhoc-lane:guardado-ajeno');
+    assert.strictEqual(p.todoQueHace, true, 'el resumen se ve tal cual');
+    const pregunta = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js')).cuadroDe({ firma: firma.id, destino: e.sid, que: firma.approves, queHace: p.queHaceALaVista, todoQueHace: p.todoQueHace,
+      siSaleMal: firma.ifWrong, huella: 'h', clickDelDueno: true, descripciones: firma.descripciones }).pregunta;
+    assert.match(pregunta, /Qué hace: Al guardar corren \d+ hook\(s\)(?: y \d+ ajuste\(s\))?; un commit en [^;]+, con \d+ archivo\(s\)/);
     assert.ok(p.queHace.length > 3, JSON.stringify(p.queHace));
     const completo = fs.readFileSync(p.completo, 'utf8');
     assert.match(completo, /Hooks que corren al guardar/);

@@ -816,39 +816,196 @@ function delGuardadoAjeno(estado, destino) {
     const dir = path.join(estado, 'firmas');
     completo = path.join(dir, `guardado-ajeno-${sha(fuente).slice(0, 16)}.txt`);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(completo, `${lineas.join('\n')}\n`);
+    // trae valores de la configuración de la máquina: sólo lo lee su usuario
+    fs.writeFileSync(completo, `${lineas.join('\n')}\n`, { mode: 0o600 });
   } catch (_) { completo = null; }
-  return { queHace: lineas, queHaceALaVista: resumenDelGuardado(p), completo, completoEnPalabras: completo ? 'el guardado entero, en un archivo de la ejecución' : null, fuente };
+  // el resumen ya viene en palabras y es lo que se aprueba (a dónde empuja, qué corre al guardar): el cuadro lo muestra
+  // tal cual (`todoQueHace`), sin el filtro de nombres, que tomaría por archivo un repo «three.js» o una rama «fix/a.md»
+  return { queHace: lineas, queHaceALaVista: resumenDelGuardado(p), todoQueHace: true, completo, completoEnPalabras: completo ? 'el guardado entero, en un archivo de esta máquina' : null, fuente };
 }
 
 /**
- * Lo que el cuadro dice del guardado ajeno, en dos renglones llanos que siempre entran: qué guarda (el commit y a qué
- * servidor empuja) y qué corre al guardar (cuántos hooks y cuántos ajustes de la máquina que corren programas). Sale de
- * lo que se guarda, no del texto del comando: un mensaje de commit largo no esconde un push. Lo entero va al archivo.
+ * El destino de un push, como se lee: el servidor (con su puerto, si lo trae) y el repo, o «un repo de esta máquina» si
+ * es una ruta. Sin el usuario ni una clave que venga en la dirección, y sin el tramo `_git` de los servidores que lo ponen.
+ */
+function destinoDelPush(url) {
+  const u = String(url || '').trim();
+  if (!u) return null;
+  const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/:]+)(:\d+)?\/(.*)$/i.exec(u);
+  const scp = m ? null : /^(?:[^@/]+@)?([^:/]+):(?!\/\/)(.*)$/.exec(u);
+  const servidor = m ? m[1] : scp ? scp[1] : null;
+  if (/^file:/i.test(u) || !servidor || /^[A-Za-z]$/.test(servidor)) return `un repo de esta máquina (${u.replace(/^file:\/\//i, '')})`;
+  const repo = (m ? m[3] : scp[2]).replace(/\.git\/?$/i, '').replace(/^\/+|\/+$/g, '').replace(/%20/g, ' ').replace(/(^|\/)_git\//, '$1');
+  return `${servidor}${m && m[2] ? m[2] : ''}${repo ? `, ${repo}` : ''}`;
+}
+
+/**
+ * Lo que el cuadro dice del guardado ajeno, en un renglón llano: primero a dónde empuja cada push (el servidor, el repo
+ * y la rama, y todos los destinos si el remoto tiene varios), después qué corre al guardar (cuántos hooks y cuántos
+ * ajustes de la configuración de la máquina que corren programas) y al final el commit. Si el cuadro lo tiene que acortar, corta en un «;»:
+ * el destino es lo último que se pierde. Sale de lo que se guarda, no del texto del comando: un mensaje de commit largo
+ * no esconde un push. Lo entero va al archivo.
  */
 function resumenDelGuardado(p) {
-  // el servidor y el repo de destino («host.example, acme/ajeno»): un push a otro repo del mismo servidor no se lee igual
-  const servidor = (url) => {
-    const u = String(url || '');
-    const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.*)$/i.exec(u) || /^(?:[^@/]+@)?([^:/]+):(.*)$/.exec(u);
-    if (!m) return null;
-    const repo = String(m[2] || '').replace(/\.git\/?$/, '').replace(/^\/+|\/+$/g, '');
-    return repo ? `${m[1]}, ${repo}` : m[1];
-  };
   const carpeta = path.basename(String(p.repo || '')) || 'el repo';
-  // lo que sale de la máquina va primero: el corte del renglón no lo esconde
-  const ordenados = [...(p.guarda || [])].sort((a, b) => (a.tipo === 'commit' ? 1 : 0) - (b.tipo === 'commit' ? 1 : 0));
-  const guarda = ordenados.map((g) => (g.tipo === 'commit'
-    ? `un commit en ${carpeta}, rama ${p.rama}, con ${(g.archivos || []).length} archivo(s)${g.todos ? ' (todos los que tienen cambios)' : ''}`
-    : `empuja ${(g.commits || []).length} commit(s) ${servidor(g.url) ? `al servidor ${servidor(g.url)}` : `a ${g.remoto || 'otro repo'}`}, rama ${g.rama}`));
+  const empujes = []; const commits = [];
+  for (const g of p.guarda || []) {
+    if (g.tipo === 'commit') {
+      commits.push(`un commit en ${carpeta}, rama ${p.rama}, con ${(g.archivos || []).length} archivo(s)${g.todos ? ' (todos los que tienen cambios)' : ''}`);
+      continue;
+    }
+    // un remoto puede empujar a varias direcciones: se dicen todas
+    const destinos = String(g.url || '').split(/,\s+/).map(destinoDelPush).filter(Boolean);
+    const a = !destinos.length ? `${g.remoto || 'otro repo'} (sin dirección a la vista)` : destinos.length > 1 ? `${destinos.length} destinos: ${destinos.join(' y ')}` : destinos[0];
+    empujes.push(`empuja ${(g.commits || []).length} commit(s) a ${a}, rama ${g.rama}`);
+  }
   const hooks = (p.hooks || []).length;
   const ajustes = (p.configuracion || []).length;
-  const corre = `${hooks ? `corren ${hooks} hook(s)` : 'no corre ningún hook'}${ajustes ? ` y ${ajustes} ajuste(s) que corren programas` : ''}`;
-  // un solo renglón (un cuadro achicado muestra uno): lo que empuja, lo que corre al guardar, y el commit al final
-  const empuja = guarda.filter((g) => g.startsWith('empuja'));
-  const commit = guarda.filter((g) => !g.startsWith('empuja'));
-  const todo = [...empuja, `al guardar ${corre}`, ...commit].join('; ');
+  // corto: es lo segundo que lee el dueño, y con un destino largo tiene que entrar. Cada hook y cada ajuste de la
+  // máquina que corre un programa, en el detalle
+  const corre = `${hooks ? `corren ${hooks} hook(s)` : 'no corre ningún hook'}${ajustes ? ` y ${hooks ? '' : 'corren '}${ajustes} ajuste(s)` : ''}`;
+  const todo = [...empujes, `al guardar ${corre}`, ...commits].join('; ');
   return [`${todo.charAt(0).toUpperCase()}${todo.slice(1)}`];
+}
+
+// ── Sobre qué actúa un pedido sin fuente propia, en palabras ────────────────────────────────────────────────────────
+// Decisión del dueño (T-615, 8/12): el cuadro de una firma sin fuente propia dice en palabras sobre qué actúa, sacado
+// del comando («mergea el pedido 2461», «borra la rama X», «el archivo Y»), y el comando entero queda en el detalle.
+// Nunca se firma a ciegas: si el pedido no nombra nada, o no se pudo leer, el cuadro lo dice.
+
+// una pieza que es un nombre (una historia, un pedido, un archivo) va tal cual; una que es texto de la sesión (el
+// motivo), en castellano llano
+const tal = (rotulo) => (v) => `${rotulo} «${String(v).replace(/\s+/g, ' ').trim()}»`;
+const dicho = (rotulo) => (v) => {
+  const oa = require('./owner-approvals.js');
+  return `${rotulo}: «${oa.sinNombresTecnicos(oa.sinRutas(String(v).replace(/\s+/g, ' ').trim()))}»`;
+};
+const nombreDe = (v) => path.basename(String(v).replace(/[\\/]+$/, '')) || String(v);
+const OPCIONES_EN_PALABRAS = Object.freeze({
+  '--story': (v) => `la historia ${v}`,
+  '--command': tal('el comando'),
+  '--id': tal('el pendiente'),
+  '--repo': (v) => `el repo «${nombreDe(v)}»`,
+  '--debt': tal('la deuda'),
+  '--ci-red': (v) => `el pedido ${v}`,
+  '--check': tal('el control'),
+  '--acs': (v) => `los criterios ${v}`,
+  '--tests': tal('las pruebas'),
+  '--until': (v) => `hasta el ${v}`,
+  '--kind': tal('el pase'),
+  '--choice': tal('la respuesta'),
+  '--max-files': (v) => `hasta ${v} archivos`,
+  '--data': tal('los datos'),
+  '--file': (v) => `el archivo «${nombreDe(v)}»`,
+});
+const MOTIVOS_EN_PALABRAS = Object.freeze({ '--reason': dicho('motivo'), '--why': dicho('motivo'), '--changed': dicho('qué cambió') });
+// lo que nombra cada palabra suelta de un subcomando, en orden
+const SUELTAS_EN_PALABRAS = Object.freeze({
+  'set-check': ['el control', 'pasa a'],
+  'set-autonomous': ['el modo autónomo pasa a'],
+  'clear-session': ['la sesión'],
+  'complete-step': ['el paso'],
+  'sign-file': ['la firma', 'el archivo'],
+  'expect-red': ['el control'],
+});
+
+/** Las piezas de un pedido a un guion del arnés (`[guion, subcomando, …]`): los nombres primero, los motivos después. */
+function piezasDelGuion(palabras) {
+  let k = 2;
+  let sub = String(palabras[1] || '');
+  // `adhoc set …`: el subcomando es el segundo
+  if (sub === 'adhoc' && palabras[2] && !String(palabras[2]).startsWith('-')) { sub = String(palabras[2]); k = 3; }
+  const nombres = []; const motivos = []; const sueltas = [];
+  for (; k < palabras.length; k++) {
+    const w = String(palabras[k]);
+    const igual = /^(--[A-Za-z][\w-]*)=([\s\S]*)$/.exec(w);
+    const opcion = igual ? igual[1] : w;
+    const valor = () => (igual ? igual[2] : k + 1 < palabras.length ? String(palabras[++k]) : null);
+    // la sesión ya está en el cuadro
+    if (opcion === '--for-session') { valor(); continue; }
+    if (OPCIONES_EN_PALABRAS[opcion]) { const v = valor(); if (v != null) nombres.push([opcion, OPCIONES_EN_PALABRAS[opcion](v)]); continue; }
+    if (MOTIVOS_EN_PALABRAS[opcion]) { const v = valor(); if (v != null) motivos.push([opcion, MOTIVOS_EN_PALABRAS[opcion](v)]); continue; }
+    // una opción que no nombra nada dice cómo, no sobre qué; lo que venga después sin guion se dice como palabra suelta
+    if (w.startsWith('-')) continue;
+    sueltas.push(w);
+  }
+  // las palabras sueltas van primero: son sobre lo que actúa el subcomando
+  const de = SUELTAS_EN_PALABRAS[sub] || [];
+  const primero = sueltas.map((v, i) => (de[i] ? `${de[i]} «${de[i] === 'el archivo' ? nombreDe(v) : v}»` : `«${v}»`));
+  // las opciones, en el orden de su tabla y no en el que se escribieron: el mismo pedido escrito en otro orden da la
+  // misma pregunta (el click vale para los dos)
+  const enOrden = (pares, tabla) => { const orden = Object.keys(tabla); return [...pares].sort((a, b) => orden.indexOf(a[0]) - orden.indexOf(b[0])).map((x) => x[1]); };
+  return { nombres: [...primero, ...enOrden(nombres, OPCIONES_EN_PALABRAS)], motivos: enOrden(motivos, MOTIVOS_EN_PALABRAS) };
+}
+
+/** Lo que hace un `git` del comando, en palabras. */
+function delGitEnPalabras(sub, resto) {
+  const sueltas = []; let mensaje = null; let borra = false; let fuerza = false;
+  for (let k = 0; k < resto.length; k++) {
+    const w = String(resto[k]);
+    if (w === '-m' || w === '--message') { mensaje = String(resto[++k] || ''); continue; }
+    if (w === '--delete' || w === '-d' || w === '-D') { borra = true; continue; }
+    if (/^(-f|--force|--force-with-lease(=.*)?)$/.test(w)) { fuerza = true; continue; }
+    if (w === '--') break;
+    if (!w.startsWith('-')) sueltas.push(w);
+  }
+  const corto = (t) => { const x = String(t).replace(/\s+/g, ' ').trim(); return x.length > 60 ? `${x.slice(0, 60)} (sigue en el detalle)` : x; };
+  if (sub === 'commit') return mensaje ? `un commit, con el mensaje «${corto(mensaje)}»` : 'un commit';
+  if (sub === 'push') {
+    const [remoto, ...ramas] = sueltas;
+    const cuales = ramas.map((r) => r.replace(/^:/, '')).join(', ');
+    if (borra || ramas.some((r) => r.startsWith(':'))) return `borra la rama «${cuales || '(sin nombrar)'}» en ${remoto || 'el remoto de la rama'}`;
+    return `${fuerza ? 'empuja forzando' : 'empuja'} a ${remoto || 'el remoto de la rama'}${cuales ? `, rama «${cuales}»` : ''}`;
+  }
+  if (sub === 'branch' && borra) return `borra la rama «${sueltas.join(', ') || '(sin nombrar)'}» de esta máquina`;
+  if (sub === 'merge') return `mergea «${sueltas.join(', ') || '(sin nombrar)'}» en la rama de la copia`;
+  return `corre «git ${sub}»${sueltas.length ? ` sobre «${sueltas.join(' ')}»` : ''}`;
+}
+
+/**
+ * Lo que hace un pedido al programa de una plataforma, en palabras: lo dice el lector de comandos de su conector
+ * (`enPalabras`), que es quien conoce ese programa. Null si ningún conector lo lee o no tiene nada que decir.
+ */
+function delProgramaDeLaPlataforma(ps) {
+  try {
+    const lector = require('./command-readers.js').buscarLector(nombreDe(ps[0]));
+    const dicho = lector && typeof lector.enPalabras === 'function' ? lector.enPalabras(ps) : null;
+    return dicho ? String(dicho) : null;
+  } catch (_) { return null; }
+}
+
+/**
+ * «Qué hace» de una firma sin fuente propia: sobre qué actúa el pedido, en palabras. `palabras`: el pedido a un guion del
+ * arnés (`[guion, subcomando, …]`), o null si es otro comando (un escape, un merge), que se lee con el lector del freno
+ * de guardar; el programa de una plataforma lo dice el lector de su conector. Nunca vacío.
+ */
+function sobreQueActua(palabras, comando) {
+  if (palabras && palabras.length > 1) {
+    const { nombres, motivos } = piezasDelGuion(palabras);
+    if (!nombres.length && !motivos.length) return 'Sobre la ejecución de la sesión: el pedido no nombra otra cosa';
+    return [...(nombres.length ? [`Sobre ${nombres.join(', ')}`] : ['Sobre la ejecución de la sesión']), ...motivos].join('; ');
+  }
+  let partes = [];
+  try { partes = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-brake.js')).gitsDelShell(String(comando == null ? '' : comando)); } catch (_) { partes = []; }
+  const frases = [];
+  for (const g of partes || []) {
+    let f = null;
+    if (g && g.sub) f = delGitEnPalabras(String(g.sub), g.resto || []);
+    else if (g && g.otro && Array.isArray(g.ps)) f = delProgramaDeLaPlataforma(g.ps.map(String));
+    if (!f && g && g.otro && Array.isArray(g.ps)) {
+      // con un intérprete delante, el programa es el guion que corre: se lee como un pedido a ese guion
+      const ps = g.ps.map(String);
+      const guion = /^(?:node|bash|sh|zsh|python3?|pwsh)$/.test(nombreDe(ps[0])) ? ps.findIndex((w, i) => i > 0 && !w.startsWith('-')) : 0;
+      const pedido = guion > 0 ? ps.slice(guion) : ps;
+      const sub = pedido[1] && !pedido[1].startsWith('-') ? ` ${pedido[1]}` : '';
+      const { nombres, motivos } = piezasDelGuion(sub ? pedido : [pedido[0], '', ...pedido.slice(1)]);
+      f = [`corre «${nombreDe(pedido[0])}${sub}»${nombres.length ? `, sobre ${nombres.join(', ')}` : ''}`, ...motivos].join('; ');
+    }
+    if (f && !frases.includes(f)) frases.push(f);
+  }
+  if (!frases.length) return 'No pude leer en palabras sobre qué actúa este pedido: miralo entero en el detalle antes de firmar';
+  const todo = frases.join('; ');
+  return `${todo.charAt(0).toUpperCase()}${todo.slice(1)}`;
 }
 
 /**
@@ -1109,4 +1266,4 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, explicacionDe, riesgoQueCuenta };
+module.exports = { RETIRAR_OTRA, partesDe, sobreQueActua, resumenDelGuardado, destinoDelPush, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, explicacionDe, riesgoQueCuenta };

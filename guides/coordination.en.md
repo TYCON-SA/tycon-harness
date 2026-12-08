@@ -879,9 +879,10 @@ passes still counts.
 **A foreign save, while the lane waits for its reviewers, asks for the click.** While a high-risk short path waits for its
 reviewers and the pass, the session saves nothing, not in another repo or another worktree either. If what it saves is
 not part of the lane and can be seen whole, the brake writes down the request and gives the session `marker.js adhoc
-allow-foreign-save`. That command shows the command, the repo, the branch, what it saves (the commit's files, or the
-push's commits), the hooks that run and the machine's configuration that runs programs, and asks for the signature
-`adhoc-lane:guardado-ajeno`. Only the owner's click approves it, in the session's tab or in yours, or their terminal:
+allow-foreign-save`. That command asks for the signature `adhoc-lane:guardado-ajeno`. The box says which server, repo
+and branch it pushes to, how many hooks and machine settings run on saving, and the commit. The whole of it (the
+command, the commit's files or the push's commits, each hook and each setting) goes to the detail and to a file on the
+machine. Only the owner's click approves it, in the session's tab or in yours, or their terminal:
 delegation, «hecho y avisado» and a written «aprobado» do not count. It lets that same command through once, in that
 folder and with the repo as it was, for 30 minutes from the click; any change stops it again. The click is not offered,
 and it stops as always, for what cannot be seen whole or can touch the lane's branch: a save of the lane, a pull request,

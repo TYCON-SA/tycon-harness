@@ -90,7 +90,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `save:sensible` | 2 · excepción | dev y mantenimiento | guardar cuando un commit toca algo de lo sensible | `save` |
 | `write-after-release` | 2 · excepción | dev y mantenimiento | liberar el freno que sigue a una mirada fallida de lo que escribió un comando (nunca la sesión frenada: sólo la persona, o la coordinadora designada si el perfil la suma a approvals.delegated_signing) | `write-after-release` |
 | `adhoc-lane:datos` | 2 · excepción | dev y mantenimiento | dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia (sólo el click del dueño) | `adhoc-lane:datos` |
-| `adhoc-lane:guardado-ajeno` | 2 · excepción | dev y mantenimiento | dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores, con lo que guarda a la vista (el click o la terminal de una persona, o la coordinadora si el perfil se lo delega) | `adhoc-lane:guardado-ajeno` |
+| `adhoc-lane:guardado-ajeno` | 2 · excepción | dev y mantenimiento | dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores (el click o la terminal de una persona, o la coordinadora si el perfil se lo delega) | `adhoc-lane:guardado-ajeno` |
 | `autonomy-resume` | 2 · excepción | dev y mantenimiento | volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero (sólo el click o la terminal del dueño) | `autonomy-resume` |
 | `adhoc-lane:sobre-cupo` | 2 · excepción | dev y mantenimiento | abrir un arreglo rápido que pasa el tope de archivos del camino corto, aunque se recomienda una historia (cuentan sólo los archivos de implementación, sin pruebas ni guías) | `adhoc-lane:sobre-cupo` |
 | `escape:DOD_BYPASS` | 2 · excepción | dev y mantenimiento | saltear todos los controles del commit | `escape:DOD_BYPASS` |
@@ -317,15 +317,25 @@ Lo que tiene que cumplir esa aprobación:
   letras, qué hace en 2 renglones de hasta 140 letras, cuántos archivos toca y de qué zonas («11 archivos: 6 de código,
   4 pruebas, 1 historia»: los nombres de los archivos van al detalle), dónde está lo completo dicho en palabras («el
   plan, en la carpeta de la ejecución», «el informe de hallazgos de la ejecución», «la historia 8.275»), qué pasa si sale
-  mal con esa firma y, al final, la cita de la sesión. En castellano llano: ningún nombre de archivo, ninguna ruta,
-  ningún código de regla ni comando, y ninguna frase cortada con «…»: lo que se corta dice «(sigue en el detalle)». La
-  pregunta entera, con su sello, entra en 600 letras (la única excepción es la sentencia contra producción, que se ve
-  entera y tal cual porque es lo que se aprueba): para entrar se achica en orden (el título, la
-  cita, «Qué hace» a un renglón, la revisión sin sus notas, los criterios en tramos); si igual no entra, salen al
-  detalle los archivos y la revisión, y en un cuadro con opciones también «Qué hace», antes de acortar las opciones.
-  Nunca saca lo que se aprueba, la sesión, los criterios, «si sale mal» ni el sello. Lo que no entra va al **detalle**,
-  que owner-next imprime debajo de la pregunta y nunca va dentro del cuadro: mostralo si lo pedís. El guardado ajeno
-  también se resume: lo que guarda, entero y tal cual, va a un archivo de la ejecución que el detalle nombra.
+  mal con esa firma y, al final, la cita de la sesión. En castellano llano: lo que cuenta la sesión se ve sin rutas, sin
+  los nombres de archivo que el arnés reconoce (guiones, configuración, guías) y sin códigos de regla; el comando que una
+  fuente pone al final de un renglón no se ve, y el cuadro dice «el comando, en el detalle». Ninguna frase se corta con «…»: lo que se corta dice
+  «(sigue en el detalle)». Dos cosas se ven tal cual, porque son lo que firmás: lo que se aprueba (una dirección, un
+  archivo o una clave que esté ahí no se cambia por otra palabra) y, cuando la fuente lo da ya en palabras, «Qué hace».
+  Así va el guardado ajeno y así van las firmas sin fuente propia. La pregunta entera, con su sello, entra en 600 letras
+  (la única excepción es la sentencia contra producción, que se ve entera y tal cual): para entrar se achica en orden (el
+  título, la cita, «Qué hace» a un renglón, la revisión sin sus notas, los criterios en tramos); si igual no entra, salen
+  al detalle los archivos y la revisión, se acorta «si sale mal», y en un cuadro con opciones se acortan las opciones y
+  recién al final sale «Qué hace». Lo que sale entero, la pregunta lo nombra («En el detalle: los archivos, la revisión
+  automática»). Nunca saca lo que se aprueba, la sesión, los criterios, «si sale mal» ni el sello. Lo que no entra va al
+  **detalle**, que owner-next imprime debajo de la pregunta y nunca va dentro del cuadro: mostralo si lo pedís.
+- **Ninguna firma se da a ciegas.** Una firma sin fuente propia dice en palabras sobre qué actúa, sacado del comando:
+  «Mergea el pedido 2461 del repo «…», sin la cola ni la CI», «Borra la rama «vieja» en origin», «Sobre la historia 8.3,
+  el comando «npm run lint»; motivo: «…»». El comando entero queda en el detalle. Si el pedido no nombra nada, el cuadro
+  lo dice («el pedido no nombra otra cosa»), y si no se pudo leer, pide mirarlo en el detalle antes de firmar. El
+  guardado ajeno dice en un renglón a qué servidor, repo y rama empuja (todos los destinos, si son varios), cuántos
+  hooks y ajustes de la máquina corren al guardar, y el commit; si hay que acortarlo, el destino es lo último que se
+  pierde. Lo que guarda, entero y tal cual, va al detalle y a un archivo de la máquina que el detalle nombra.
 - **El cambio de controles se aprueba con un click**, como las demás firmas de la máquina, o en tu terminal. La CI sigue
   siendo la segunda llave: un pedido que cambia un control pide la constancia de `control-change`, y sin ella sale en
   rojo. Antes del cuadro, la sesión te muestra la salida de `run-base-controls.sh pending` y el diff de esas rutas; nada
@@ -565,7 +575,7 @@ vuelve a pedir la firma del dueño.
 | `adhoc-lane:sobre-cupo` | abrir un arreglo rápido que pasa el tope de archivos del camino corto, aunque se recomienda una historia | `marker.js adhoc set '<json con maxFiles mayor que el tope, por defecto 8>'` | sí | `marker.js adhoc set --reason "<motivo>" --max-files <N> --data sin-cambio --file <ruta> --terminal --for-session <id>` |
 | `adhoc-lane:ci-rojo` | abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores | `marker.js adhoc set --ci-red <pedido> --check <control> --reason <motivo> --data sin-cambio --file <ruta>` | sí | `marker.js adhoc set --ci-red <pedido> --check <control> --reason "<motivo>" --data sin-cambio --file <ruta> --terminal --for-session <id>` |
 | `adhoc-lane:datos` | dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia | `marker.js adhoc allow-data-change --changed <qué cambió> --recommends pasar --why <por qué>` | sí | `marker.js adhoc allow-data-change --changed <qué cambió> --recommends pasar --why <por qué> --terminal --for-session <id>` |
-| `adhoc-lane:guardado-ajeno` | dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores, con lo que guarda a la vista | `marker.js adhoc allow-foreign-save` | sí | `marker.js adhoc allow-foreign-save --terminal --for-session <id>` |
+| `adhoc-lane:guardado-ajeno` | dejar pasar una vez un guardado ajeno a un camino corto que espera sus revisores | `marker.js adhoc allow-foreign-save` | sí | `marker.js adhoc allow-foreign-save --terminal --for-session <id>` |
 | `autonomy-resume` | volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero | `marker.js resume-autonomy` | sí | `marker.js resume-autonomy --terminal --for-session <id>` |
 | `save` | abrir el pull request: los pull requests y el push a una rama compartida; el commit de la ejecución, sólo si el perfil pide que lo firme la coordinadora | `marker.js approve-save [--for-session <D>]` | sí | `marker.js approve-save --terminal --for-session <D>` |
 | `designation-confirm` | confirmar qué sesión es la coordinadora de esta máquina | `delegated-signing.js confirm-designation` | no, en la pestaña de esa sesión | `delegated-signing.js confirm-designation --terminal` |

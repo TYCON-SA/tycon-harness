@@ -1253,11 +1253,12 @@ test('SignatureQuestion_NoSourceFirma_CatalogLineAndShortCommand (T5) @story-8.2
   const c = corrida(t);
   const lejos = `/Users/x/${'carpeta/'.repeat(30)}`;
   const perdida = conFirma('lost-run')(c, `node ${MARKER} clear-session ses-b --lost --repo ${lejos}repo`);
-  const qh = queHaceDe(perdida);
-  assert.ok(qh.startsWith(sig.SIGNATURES.find((s) => s.id === 'lost-run').approves), qh);
-  // T-615: el comando no va en la pregunta; el renglón entero, en el detalle
+  // T-615, decisión del dueño: una firma sin fuente dice en palabras sobre qué actúa, sacado del comando, y el comando
+  // entero queda en el detalle: nunca se firma a ciegas
+  assert.strictEqual(queHaceDe(perdida), 'Sobre la sesión «ses-b», el repo «repo»', perdida.pregunta);
   assert.ok(!sinSello(perdida).includes('el comando'), perdida.pregunta);
-  assert.match(enElDetalle(perdida, 'Qué hace:'), /el comando: marker\.js clear-session ses-b --lost --repo/);
+  assert.ok(!sinSello(perdida).includes('marker.js'), perdida.pregunta);
+  assert.match(enElDetalle(perdida, 'El comando:'), /marker\.js'? clear-session ses-b --lost --repo/);
   assert.doesNotMatch(sinSello(perdida), RUTA_ABSOLUTA);
   assert.ok(!perdida.pregunta.includes('…'), perdida.pregunta);
   assert.ok(enElDetalle(perdida, 'El comando:').includes(`${lejos}repo`), JSON.stringify(perdida.detalle));
@@ -2554,4 +2555,146 @@ test('SignatureQuestion_ControlChange_HighRiskPastTheCut_StillSaid', (t) => {
   const [, , visto] = renglones(q.pregunta);
   assert.ok(visto.length < riesgo.length, `el riesgo se cortó: ${visto}`);
   assert.match(visto, /; lo declara ALTO$/, q.pregunta);
+});
+
+// ── T-615 parte 2: el guardado ajeno y las firmas sin fuente propia, con el catálogo real ───────────────────────────
+// El cuadro como llega al teléfono: los textos del catálogo y un id de sesión de 36 letras, que es el largo real.
+const SESION_DE_36 = '0123abcd-4567-89ab-cdef-0123456789ab';
+const delCatalogo = (id, datos) => {
+  const s = sig.SIGNATURES.find((x) => x.id === id);
+  return oa.cuadroDe({ firma: id, destino: SESION_DE_36, que: s.approves, siSaleMal: s.ifWrong, huella: 'ab12cd34', soloClick: !!s.soloClick, clickDelDueno: !!s.clickDelDueno,
+    descripciones: s.descripciones || null, comando: 'x', ...datos });
+};
+const guardadoCon = (url, { hooks = [], configuracion = [], commit = false, push = true } = {}) => ({ repo: '/Users/x/ajeno', rama: 'feat',
+  guarda: [...(push ? [{ tipo: 'push', remoto: 'origin', url, rama: 'main', commits: ['a', 'b', 'c'] }] : []), ...(commit ? [{ tipo: 'commit', archivos: ['a', 'b', 'c', 'd'], todos: true }] : [])], hooks, configuracion });
+const DESTINO_LARGO = 'https://dev.azure.com/acme/Proyecto%20De%20Formularios/_git/RepoDelBackendDeProduccion';
+// una dirección con usuario, armada para que el control de lo que se publica no la tome por un correo
+const EN = '@';
+
+// 🔴 Falla con: el resumen esconde un destino (el segundo de un remoto con dos direcciones, el puerto), muestra la clave
+// de la dirección, o no tiene ninguna prueba que lo mida.
+test('SignatureSources_ForeignSaveSummary_DestinationFirst_EveryDestination @T-615', () => {
+  const de = (url, extra) => fuentes.resumenDelGuardado(guardadoCon(url, extra))[0];
+  assert.strictEqual(de(DESTINO_LARGO), 'Empuja 3 commit(s) a dev.azure.com, acme/Proyecto De Formularios/RepoDelBackendDeProduccion, rama main; al guardar no corre ningún hook');
+  // la forma de consola, con un repo que parece un archivo: se dice tal cual
+  assert.strictEqual(de('git@github.com:acme/three.js.git', { hooks: ['pre-push'], configuracion: [{}, {}] }),
+    'Empuja 3 commit(s) a github.com, acme/three.js, rama main; al guardar corren 1 hook(s) y 2 ajuste(s)');
+  // el puerto se ve; el usuario y la clave de la dirección, no
+  const conClave = de(`https://usuario:clave-secreta${EN}git.example.sh:8443/acme/x.git`);
+  assert.strictEqual(conClave, 'Empuja 3 commit(s) a git.example.sh:8443, acme/x, rama main; al guardar no corre ningún hook');
+  assert.ok(!/usuario|clave-secreta/.test(conClave), conClave);
+  assert.match(de('ssh://git@localhost:2222/acme/x.git'), /^Empuja 3 commit\(s\) a localhost:2222, acme\/x, rama main;/);
+  // un remoto con dos direcciones empuja a las dos: se dicen las dos
+  assert.match(de('git@github.com:a/b.git, https://gitlab.com/c/d.git'), /^Empuja 3 commit\(s\) a 2 destinos: github\.com, a\/b y gitlab\.com, c\/d, rama main;/);
+  // una ruta de esta máquina, o un remoto sin dirección a la vista, se dicen así
+  assert.match(de('/srv/git/x.git'), /^Empuja 3 commit\(s\) a un repo de esta máquina \(\/srv\/git\/x\.git\), rama main;/);
+  assert.match(de('file:///srv/git/x.git'), /a un repo de esta máquina \(\/srv\/git\/x\.git\)/);
+  assert.match(de(null), /^Empuja 3 commit\(s\) a origin \(sin dirección a la vista\), rama main;/);
+  // el orden: a dónde empuja, qué corre al guardar y, al final, el commit
+  assert.strictEqual(de('git@github.com:acme/ajeno.git', { hooks: ['a', 'b'], commit: true }),
+    'Empuja 3 commit(s) a github.com, acme/ajeno, rama main; al guardar corren 2 hook(s); un commit en ajeno, rama feat, con 4 archivo(s) (todos los que tienen cambios)');
+  // sin push: lo que corre y el commit
+  assert.strictEqual(de(null, { push: false, commit: true, configuracion: [{}] }),
+    'Al guardar no corre ningún hook y corren 1 ajuste(s); un commit en ajeno, rama feat, con 4 archivo(s) (todos los que tienen cambios)');
+  // dos push en un comando: los dos destinos, en orden
+  const dos = guardadoCon('git@github.com:acme/uno.git');
+  dos.guarda.push({ tipo: 'push', remoto: 'otro', url: 'git@gitlab.com:acme/dos.git', rama: 'dev', commits: ['z'] });
+  assert.match(fuentes.resumenDelGuardado(dos)[0], /^Empuja 3 commit\(s\) a github\.com, acme\/uno, rama main; empuja 1 commit\(s\) a gitlab\.com, acme\/dos, rama dev; al guardar/);
+});
+
+// 🔴 Falla con: en el cuadro real el resumen se corta antes del repo y de la rama («Empuja 3 commit(s) al servidor
+// dev.azure.com (sigue en el detalle)»), o el filtro de nombres cambia el repo por «un archivo».
+test('SignatureQuestion_ForeignSaveBox_RealCatalog_RepoAndBranchAlwaysSeen @T-615', () => {
+  const destinos = [[DESTINO_LARGO, 'dev.azure.com, acme/Proyecto De Formularios/RepoDelBackendDeProduccion, rama main'],
+    ['git@github.com:acme/three.js.git', 'github.com, acme/three.js, rama main'], [`ssh://git${EN}git.example.sh:2222/acme/datos.json.git`, 'git.example.sh:2222, acme/datos.json, rama main']];
+  for (const historia of [null, { id: '8.298', titulo: 'una historia de la sesión' }]) {
+    for (const [url, visto] of destinos) {
+      // lo peor que da la fuente: hooks, ajustes y, además del push, un commit
+      const q = delCatalogo('adhoc-lane:guardado-ajeno', { queHace: fuentes.resumenDelGuardado(guardadoCon(url, { hooks: ['pre-commit', 'pre-push'], configuracion: [{}], commit: true })), todoQueHace: true, historia });
+      assert.ok(q.pregunta.length <= oa.LARGO_EN_TELEFONO && !q.pasaElTope, `${q.pregunta.length}: ${q.pregunta}`);
+      assert.ok(q.pregunta.includes(`Qué hace: Empuja 3 commit(s) a ${visto}`), q.pregunta);
+      assert.ok(!q.pregunta.includes('un archivo'), q.pregunta);
+      // lo que se cortó lo dice, y las opciones se ven enteras
+      assert.match(q.pregunta, /\(sigue en el detalle\)\. Si sale mal: /);
+      assert.ok(q.pregunta.includes('«Sí, aprobar»: Pasa una vez este guardado, sin esperar los revisores del carril. «No»: No pasa: la sesión espera los revisores y el pase del carril.'), q.pregunta);
+    }
+  }
+  // con un destino de largo común, también se ve lo que corre al guardar
+  const comun = delCatalogo('adhoc-lane:guardado-ajeno', { queHace: fuentes.resumenDelGuardado(guardadoCon('git@github.com:acme/ajeno.git', { hooks: ['pre-push'], configuracion: [{}] })), todoQueHace: true, historia: { id: '8.298', titulo: 'x' } });
+  assert.ok(comun.pregunta.includes('Qué hace: Empuja 3 commit(s) a github.com, acme/ajeno, rama main; al guardar corren 1 hook(s) y 1 ajuste(s). Si sale mal: '), comun.pregunta);
+  // el catálogo ya no promete que el comando se ve
+  assert.ok(!/tal como se ve|a la vista/.test(comun.pregunta), comun.pregunta);
+});
+
+// 🔴 Falla con: el cuadro real del guardado ajeno (el que arma la ventana desde el pedido anotado) no se mide en ningún
+// lado: se medía uno armado a mano con los renglones enteros.
+test('SignatureQuestion_ForeignSave_ThroughTheWindow_SummaryInTheBox_WholeInTheDetail @T-615', (t) => {
+  const c = corrida(t);
+  fs.mkdirSync(path.join(c.estado, 'adhoc'), { recursive: true });
+  fs.writeFileSync(path.join(c.estado, 'adhoc', 'ses-a.json'), JSON.stringify({ reason: 'x', maxFiles: 8, files: [],
+    guardadoAjeno: { huella: 'h2', comando: 'git push origin main', repo: c.repo, rama: 'feat',
+      guarda: [{ tipo: 'push', remoto: 'origin', url: `git${EN}git.example.sh:acme/three.js.git`, rama: 'main', commits: ['a1', 'b2'], contra: 'origin/main' }],
+      hooks: ['pre-push'], hooksCarpeta: '/x/.git/hooks', configuracion: [{ clave: 'core.fsmonitor', valor: '/x/y.sh', alcance: 'global' }] } }));
+  const q = conFirma('adhoc-lane:guardado-ajeno')(c, `node ${MARKER} adhoc allow-foreign-save`);
+  assert.ok(q.pregunta, q.error);
+  assert.strictEqual(queHaceDe(q), 'Empuja 2 commit(s) a git.example.sh, acme/three.js, rama main; al guardar corren 1 hook(s) y 1 ajuste(s)', q.pregunta);
+  assert.ok(q.pregunta.length <= oa.LARGO_EN_TELEFONO && !q.pasaElTope, q.pregunta);
+  // lo entero, renglón por renglón, en el detalle y en el archivo que el detalle nombra
+  assert.ok(q.detalle.some((l) => l.startsWith(`Qué hace: Push a origin (git${EN}git.example.sh:acme/three.js.git), rama main`)), JSON.stringify(q.detalle));
+  assert.ok(q.detalle.some((l) => l.includes('Hooks que corren al guardar: pre-push')), JSON.stringify(q.detalle));
+  assert.ok(q.detalle.some((l) => l.includes('core.fsmonitor=/x/y.sh')), JSON.stringify(q.detalle));
+  const archivo = (enElDetalle(q, 'Completo en:') || '').replace(/^Completo en: /, '');
+  assert.match(fs.readFileSync(archivo, 'utf8'), /Comando: git push origin main\n[^]*core\.fsmonitor=\/x\/y\.sh/);
+  // otro pedido, otro cuadro: el código sale de la huella del pedido
+  const otro = JSON.parse(fs.readFileSync(path.join(c.estado, 'adhoc', 'ses-a.json'), 'utf8'));
+  otro.guardadoAjeno.huella = 'h3';
+  fs.writeFileSync(path.join(c.estado, 'adhoc', 'ses-a.json'), JSON.stringify(otro));
+  assert.notStrictEqual(conFirma('adhoc-lane:guardado-ajeno')(c, `node ${MARKER} adhoc allow-foreign-save`).sello, q.sello);
+});
+
+// 🔴 Falla con: una firma sin fuente propia muestra sólo la frase del catálogo, y dos pedidos distintos (mergear el
+// pedido 12 o el 2461, borrar una rama u otra) dan la misma pregunta: el dueño firma a ciegas.
+test('SignatureSources_NoSourceSignature_SaysInWordsWhatItActsOn @T-615', (t) => {
+  const M = 'marker.js';
+  const dice = (palabras) => fuentes.sobreQueActua(palabras, null);
+  // un pedido a un guion del arnés: primero lo que nombra el subcomando, después sus opciones, y el motivo al final, llano
+  assert.strictEqual(dice([M, 'compare-waiver', '--story', '8.3', '--command', 'npm run lint', '--reason', 'la historia cambia el linter y scripts/ci/x.sh no compara (GIT-C7)']),
+    'Sobre la historia 8.3, el comando «npm run lint»; motivo: «la historia cambia el linter y un archivo no compara»');
+  assert.strictEqual(dice([M, 'approve-pending', '--id', 'DEF-12', '--repo', '/Users/x/SourceCode/un-repo']), 'Sobre el pendiente «DEF-12», el repo «un-repo»');
+  assert.strictEqual(dice([M, 'set-check', 'ci', 'verde', '--force-manual', '--for-session', SESION_DE_36]), 'Sobre el control «ci», pasa a «verde»');
+  assert.strictEqual(dice([M, 'clear-session', 'ses-b', '--lost', '--partition']), 'Sobre la sesión «ses-b»');
+  assert.strictEqual(dice([M, 'adhoc', 'set', '--ci-red', '2461', '--check', 'unit-linux', '--reason', 'rojo por el azar', '--data', 'sin-cambio', '--file', 'scripts/a.js']),
+    'Sobre el pedido 2461, el control «unit-linux», los datos «sin-cambio», el archivo «a.js»; motivo: «rojo por el azar»');
+  assert.strictEqual(dice([M, 'sign-adversarial-skip', '--story=8.3', '--reason=ya corrió']), 'Sobre la historia 8.3; motivo: «ya corrió»');
+  // una opción que el arnés no conoce: su valor se dice igual, entre comillas
+  assert.strictEqual(dice([M, 'something-new', '--new-option', 'un-valor']), 'Sobre «un-valor»');
+  // un pedido que no nombra nada lo dice: no queda en blanco
+  assert.strictEqual(dice([M, 'clear']), 'Sobre la ejecución de la sesión: el pedido no nombra otra cosa');
+  // otro comando (un escape, un merge): se lee con el lector del freno de guardar
+  const de = (comando) => fuentes.sobreQueActua(null, comando);
+  assert.strictEqual(de('gh pr merge 2461 --admin --repo acme/otro-repo'), 'Mergea el pedido 2461 del repo «acme/otro-repo», sin la cola ni la CI');
+  assert.notStrictEqual(de('gh pr merge 12 --admin --repo acme/otro-repo'), de('gh pr merge 2461 --admin --repo acme/otro-repo'));
+  assert.strictEqual(de('UNA_VARIABLE=1 git commit -m "arreglo del cuadro" -- a.js'), 'Un commit, con el mensaje «arreglo del cuadro»');
+  assert.strictEqual(de('git push origin wt/x && gh pr merge 12 --admin'), 'Empuja a origin, rama «wt/x»; mergea el pedido 12, sin la cola ni la CI');
+  assert.strictEqual(de('git push origin --delete vieja'), 'Borra la rama «vieja» en origin');
+  assert.strictEqual(de('git push origin :vieja'), 'Borra la rama «vieja» en origin');
+  assert.strictEqual(de('git push --force origin main'), 'Empuja forzando a origin, rama «main»');
+  assert.strictEqual(de('git branch -D vieja'), 'Borra la rama «vieja» de esta máquina');
+  assert.strictEqual(de('gh api -X PUT repos/a/b/pulls/7/merge'), 'Llama a la API de la plataforma (PUT): «repos/a/b/pulls/7/merge»');
+  assert.strictEqual(de('node --env-file=.env pipeline.js start --story 8.3'), 'Corre «pipeline.js start», sobre la historia 8.3');
+  assert.strictEqual(de('npm test'), 'Corre «npm test»');
+  // lo que no se pudo leer lo dice, y manda al detalle
+  assert.match(de(''), /^No pude leer en palabras sobre qué actúa este pedido: miralo entero en el detalle antes de firmar$/);
+  // por la ventana: el cuadro real de un merge que saltea la cola dice el pedido y el repo, y el comando queda en el detalle
+  const c = corrida(t);
+  const por = (comando) => ow.cuadroPara({ firma: 'escape:merge-bypass', comando, palabras: null, destino: 'ses-a', sesion: 'ses-a', cwd: c.repo, casa: c.casa });
+  const merge = por('gh pr merge 2461 --admin --repo acme/otro-repo');
+  assert.ok(merge.pregunta, merge.error);
+  assert.strictEqual(queHaceDe(merge), 'Mergea el pedido 2461 del repo «acme/otro-repo», sin la cola ni la CI', merge.pregunta);
+  assert.ok(!sinSello(merge).includes('gh pr merge'), merge.pregunta);
+  assert.strictEqual(enElDetalle(merge, 'El comando:'), 'El comando: gh pr merge 2461 --admin --repo acme/otro-repo');
+  // otro pedido, otra pregunta y otro código: el click dado a uno no sirve para el otro
+  const otro = por('gh pr merge 12 --admin --repo acme/otro-repo');
+  assert.notStrictEqual(sinSello(otro), sinSello(merge));
+  assert.notStrictEqual(otro.sello, merge.sello);
 });
