@@ -498,6 +498,11 @@ Los límites de esto:
   tu aprobación se pierde: hay que pedirla de nuevo.
 - El gancho que anota tu aprobación se midió en una sesión sin pantalla (`claude -p`), no en una con pantalla.
 - Un motivo con acentos todavía no se probó de punta a punta.
+- Con tu click, quién corre el comando se mira dos veces: al anotar el click y cuando el freno recibe el comando. El
+  guion de la firma ya no lo vuelve a mirar: usa el pedido que dejó el freno, que vale para ese comando exacto, esa
+  sesión, una sola vez y por 10 minutos. Con un «aprobado» escrito, el guion sigue mirando su consola. En Windows esas
+  miradas leen sólo los procesos cercanos (los padres y sus hijos): la lista entera tardaba 25 segundos en una máquina
+  de 4 procesadores y tu click se perdía. Si igual no se pueden leer a tiempo, el agente te lo dice y repite el comando.
 - El freno comprueba tu click sólo en la casa de la cuenta, a propósito: una carpeta que pone el ambiente no confirma
   nada. Una sesión con una casa de prueba (`USERPROFILE` o `HOME` cambiados) guarda su conversación en esa casa, y ahí
   el click no vale: para probar una firma con un click en un laboratorio, abrí la sesión con la casa de la cuenta. Lo

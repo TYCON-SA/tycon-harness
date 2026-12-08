@@ -502,7 +502,8 @@ function planDe(casa, destino) {
  * la de otro proceso de la misma sesión no le sirve. null sin saberlo: entonces se mira sin ese filtro.
  */
 function procesoDe(casa, sid, arbol) {
-  const lista = arbol === undefined ? ow().arbolDeLaPlataforma() : arbol;
+  // en Windows, sólo lo cercano: los procesos de la herramienta (la lista entera tarda decenas de segundos)
+  const lista = arbol === undefined ? ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true }) : arbol;
   if (!lista) return null;
   const dir = path.join(claudeDir(casa), 'sessions');
   let nombres;
@@ -581,7 +582,8 @@ function aprobadasSinRepetir({ casa, filas, ahora = Date.now(), arbol, validar }
   if (!firmas.length) return { ids, problemas };
   const coord = oa().coordinadoraConfirmada(casa);
   // los procesos de la máquina, una vez por pasada y no una por firma: leerlos tarda unos 60 ms
-  const procesos = arbol !== undefined ? arbol : ow().arbolDeLaPlataforma();
+  // en Windows, sólo lo cercano: los padres y los procesos de la herramienta (la lista entera tarda decenas de segundos)
+  const procesos = arbol !== undefined ? arbol : ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
   // sin los procesos, `buscar` no puede confirmar de qué proceso es la aprobación de la propia sesión: ninguna se da por
   // aprobada y se dice por qué
   if (!procesos) return { ids, problemas: ['no pude leer los procesos de la máquina: no sé qué firmas ya están aprobadas'] };

@@ -173,6 +173,59 @@ test('Gancho_AnotaElMensajeYElClick_NoElDeOtraSesion', () => {
     tool_input: { answers: { q: 'Sí, aprobar' } }, tool_response: { answers: {} } }), null);
 });
 
+// 🔴 Falla con: en Windows, anotar el click leía la lista entera de procesos (varios segundos con PowerShell). Con varios
+// procesadores ocupados, varias lecturas a la vez vencían su plazo y el click se perdía sin aviso. Ahora lee sólo los
+// padres del gancho, y si igual no puede, el gancho lo dice
+test('Gancho_EnWindows_LeeSoloLosPadres_YSiNoPuedeLoDice', () => {
+  const ini = (s) => `2026-12-08T01:00:0${s}.0000000Z`;
+  const claude = 'C:\\Users\\dev\\.vscode\\extensions\\anthropic.claude-code\\resources\\native-binary\\claude.exe';
+  const nodo = 'C:\\Program Files\\nodejs\\node.exe';
+  const padres = [
+    { pid: 500, ppid: 100, inicio: ini(5), ejecutable: nodo, comando: `"${nodo}" C:/h/scripts/hooks/owner-approval-record.js` },
+    { pid: 100, ppid: 40, inicio: ini(1), ejecutable: claude, comando: `${claude} --output-format stream-json --verbose` },
+    { pid: 40, ppid: 30, inicio: ini(0), ejecutable: 'C:\\Code\\Code.exe', comando: '"C:\\Code\\Code.exe" --type=utility' },
+  ];
+  const pedidos = [];
+  const leerAncestros = ({ pid }) => { pedidos.push(pid); return padres; };
+  const h = oa.lanzadoPorLaHerramienta({ pid: 500, casa: 'C:\\Users\\dev', plataforma: 'win32', leerAncestros });
+  assert.ok(h.ok, h.motivo);
+  assert.deepStrictEqual(pedidos, [500], 'una sola lectura, de los padres del gancho');
+  assert.deepStrictEqual(h.herramienta, { pid: 100, inicio: ini(1) });
+  // una lectura lenta que vence: no anota, lo marca como lectura que no se pudo hacer, y el gancho lo dice
+  const vencida = oa.lanzadoPorLaHerramienta({ pid: 500, casa: 'C:\\Users\\dev', plataforma: 'win32', leerAncestros: () => null });
+  assert.strictEqual(vencida.ok, false);
+  assert.strictEqual(vencida.noLeida, true);
+  const { sinProcesos } = require('../hooks/owner-approval-record.js');
+  assert.match(sinProcesos(vencida, [{ tipo: 'click' }]), /No pude anotar el click de la persona.*no aprobó nada/);
+  // sin un click que anotar (nada, o un «aprobado» escrito), o con otro motivo (lo lanzó la consola de un agente), no dice nada
+  assert.strictEqual(sinProcesos(vencida, []), null);
+  assert.strictEqual(sinProcesos(vencida, [{ tipo: 'mensaje' }]), null);
+  assert.strictEqual(sinProcesos({ ok: false, motivo: 'al gancho lo lanzó la consola de un agente' }, [{ tipo: 'click' }]), null);
+  // la consulta lleva sólo el número del proceso, y un número que no es entero no corre nada
+  const ow = require('../lib/owner-window.js');
+  let consulta = null;
+  ow.leerAncestrosWindows({ pid: 500, spawnSync: (prog, args) => { consulta = args[3]; return { status: 0, stdout: JSON.stringify(padres) }; } });
+  assert.match(consulta, /\$p=500; \$fin=\$false; \$hijo=\$null; for/);
+  // un número ya visto (Windows reusa números y arma ciclos) o un padre que arrancó después que su hijo terminan la cadena
+  assert.match(consulta, /if\(\$vistos\.ContainsKey\(\[int\]\$p\)\)\{ \$fin=\$true; break \}/);
+  assert.match(consulta, /\$x\[0\]\.CreationDate -gt \$hijo\.CreationDate\)\{ \$fin=\$true; break \}/);
+  assert.match(consulta, /-Filter "ProcessId=\$p"/);
+  // una consulta que falla a mitad de la cadena, o una cadena que no termina, falla la lectura entera: nada a medias
+  assert.match(consulta, /\$ErrorActionPreference='Stop'/);
+  assert.match(consulta, /if\(-not \$fin\)\{ exit 3 \}/);
+  assert.strictEqual(ow.leerAncestrosWindows({ pid: 500, spawnSync: () => ({ status: 3, stdout: '' }) }), null);
+  assert.strictEqual(ow.leerAncestrosWindows({ pid: 500, spawnSync: () => ({ status: 1, stdout: JSON.stringify(padres.slice(0, 1)) }) }), null);
+  // sólo los padres no pide hijos ni herramientas; el freno pide los hijos de los padres, y la búsqueda del click, las herramientas
+  assert.doesNotMatch(consulta, /ParentProcessId=|Name='claude\.exe'/);
+  let conHijos = null;
+  ow.leerCercanosWindows({ pid: 500, hijos: true, spawnSync: (prog, args) => { conHijos = args[3]; return { status: 0, stdout: '[]' }; } });
+  assert.match(conHijos, /-Filter "ParentProcessId=\$a"/);
+  let conHerramientas = null;
+  ow.leerCercanosWindows({ pid: 500, herramientas: true, spawnSync: (prog, args) => { conHerramientas = args[3]; return { status: 0, stdout: '[]' }; } });
+  assert.match(conHerramientas, /Name='claude\.exe' OR Name='node\.exe'/);
+  assert.strictEqual(ow.leerAncestrosWindows({ pid: '1; Remove-Item x', spawnSync: () => { throw new Error('no tenía que correr'); } }), null);
+});
+
 test('Gancho_SoloLoQueLanzaLaHerramienta', () => {
   const I = 'Sun Nov  1 20:00:00 2026';
   const base = [{ pid: 1, ppid: 0, inicio: I, comando: '/sbin/launchd' }];

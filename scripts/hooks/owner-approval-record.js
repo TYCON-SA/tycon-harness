@@ -63,6 +63,22 @@ function clickTardio(casa, registros) {
   if (!tarde.length) return null;
   return `El pedido ${tarde.join(', ')} ya no esperaba cuando llegó el click (venció o su sesión dejó de esperar): el click no aprobó nada y no corrió nada. Decíselo así a la persona y no le digas que lo aprobó; si todavía hace falta, la sesión lo vuelve a pedir.`;
 }
+/**
+ * El aviso de un click que no se anotó porque la lista de procesos no se pudo leer a tiempo (`h.noLeida`), o null: sólo
+ * si había un click que anotar (`registros`), y quien lo llama lo da sólo en la respuesta de un cuadro. Lo que el gancho no confirma no se anota; lo que no anota, lo dice.
+ */
+function sinProcesos(h, registros) {
+  if (!h || h.ok || !h.noLeida || !(registros || []).some((r) => r && r.tipo === 'click')) return null;
+  return 'No pude anotar el click de la persona: la lista de procesos de esta máquina no se leyó a tiempo, y sin ella no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó; si todavía hace falta, la sesión lo vuelve a pedir y sale el cuadro de nuevo.';
+}
+/** Deja el aviso en el registro de fallas de los controles, para quien mantiene el arnés. Sin dónde, no pasa nada. */
+function anotarFalla(casa, aviso) {
+  try {
+    const dir = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(casa);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, 'hook-errors.log'), `[${new Date().toISOString()}] owner-approval-record: ${aviso}\n\n`);
+  } catch (_) { /* el aviso al agente sale igual */ }
+}
 /** La salida del gancho con ese aviso: contexto para la coordinadora en el mismo evento, sin frenar nada. */
 function salidaDelClick(texto) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: texto } });
@@ -118,7 +134,12 @@ function main() {
   const oa = require(path.join(LIB, 'owner-approvals.js'));
   // sólo lo que lanza la herramienta: un agente que corre este gancho a mano, o que abre otra sesión y le escribe, no anota
   const h = oa.lanzadoPorLaHerramienta({ casa });
-  if (!h.ok) return;
+  if (!h.ok) {
+    // un click que no se pudo anotar porque los procesos no se leyeron a tiempo se dice: callado, la persona cree que firmó
+    const aviso = cuadro ? sinProcesos(h, rs) : null;
+    if (aviso) { anotarFalla(casa, aviso); fs.writeSync(1, salidaDelClick(aviso)); }
+    return;
+  }
   try { presenciaDelCuadro(evento, { casa, h }); } catch (_) { /* sin la hora, el silencio se mide desde el mensaje anterior */ }
   for (const r of rs) oa.anotar(casa, conElProceso(r, h.herramienta, casa, oa));
   const tarde = clickTardio(casa, rs);
@@ -131,4 +152,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick, presenciaDelCuadro };
+module.exports = { registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick, presenciaDelCuadro, sinProcesos };

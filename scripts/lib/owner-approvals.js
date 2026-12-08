@@ -490,11 +490,13 @@ function traeElSello(texto, { sello, destino, pregunta }) {
  * una pseudo-terminal tiene esa consola arriba de la herramienta nueva. Sin árbol, no anota. En Windows, entre el gancho
  * y la herramienta sólo puede haber Git Bash o el mismo Node (medido): lo demás podría ser una consola que no se lee.
  */
-function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = process.platform } = {}) {
+function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = process.platform, leerAncestros } = {}) {
   const w = ow();
   const enWindows = plataforma === 'win32';
-  const a = w.arbolDeLaPlataforma(arbol, plataforma);
-  if (!a) return { ok: false, motivo: 'no pude leer los procesos de la máquina' };
+  // en Windows alcanza con los padres del gancho: la lista entera tarda segundos, y varias a la vez vencían su plazo
+  const a = arbol !== undefined || !enWindows ? w.arbolDeLaPlataforma(arbol, plataforma)
+    : w.ancestrosDeLaPlataforma(pid, plataforma, leerAncestros ? { leer: leerAncestros } : {});
+  if (!a) return { ok: false, motivo: 'no pude leer los procesos de la máquina', noLeida: true };
   const m = new Map(a.map((p) => [p.pid, p]));
   const consola = (p) => (enWindows ? w.esConsolaDeWindows(p) : w.desenvolver(p.comando, casa) !== null);
   const permitidoEnWindows = (p) => !!w.gitBashDe(p.ejecutable) || /^node\.exe$/i.test(String(p.ejecutable || '').split(/[\\/]/).pop());
@@ -1247,11 +1249,11 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
     }
     let proceso = null;
     if (a.sesion !== sesion) {
-      if (leido === undefined) leido = ow().arbolDeLaPlataforma();
+      if (leido === undefined) leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
       proceso = procesoQueLaAnoto({ a, arbol: leido, casa });
       if (!proceso.ok) { falla(a, proceso.motivo, proceso.noLeida); continue; }
     } else if (herramienta) {
-      if (leido === undefined) leido = ow().arbolDeLaPlataforma();
+      if (leido === undefined) leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
       const p = (leido || []).find((x) => x.pid === herramienta.pid);
       // sin la línea del proceso no se miran los ganchos que suman sus banderas: la aprobación no se puede confirmar
       if (!p) { falla(a, leido ? 'no encontré el proceso de la herramienta entre los procesos de la máquina' : 'no pude leer los procesos de la máquina', !leido); continue; }
@@ -1293,7 +1295,7 @@ function buscarPermiso({ casa, cuadro, coordinadora, carpeta = null, desde = 0, 
   }).sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
   if (!candidatas.length) return { ok: false, motivo: 'no hay un click de la persona en el cuadro de este permiso' };
   const check = validar || ((a, ctx) => validarEnClaude(a, ctx));
-  const leido = arbol === undefined ? ow().arbolDeLaPlataforma() : arbol;
+  const leido = arbol === undefined ? ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true }) : arbol;
   let motivo = null;
   let noLeida = false;
   for (const a of candidatas) {
