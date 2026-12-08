@@ -614,7 +614,13 @@ function traeElSello(texto, { sello, destino, pregunta }) {
  * ¿Al gancho lo lanzó la herramienta, sin la consola de un agente ni otra herramienta en el medio? `{ ok, herramienta }`
  * o `{ ok: false, motivo }`. Un agente que corre el gancho a mano lo lanza desde su consola; uno que abre otra sesión en
  * una pseudo-terminal tiene esa consola arriba de la herramienta nueva. Sin árbol, no anota. En Windows, entre el gancho
- * y la herramienta sólo puede haber Git Bash o el mismo Node (medido): lo demás podría ser una consola que no se lee.
+ * y la herramienta sólo puede haber el Node que relanza el mismo guion, o un Bash o un `cmd` que corre exactamente el
+ * comando del gancho, `<node> "<guion>"` (`lanzaElGuion`): se reconoce por lo que corre y no por la ruta del Bash, que
+ * cambia con la versión de la herramienta (una versión de la extensión lanzaba `Git\bin\bash.exe`; la siguiente,
+ * `Git\usr\bin\bash.exe` directo). Lo que corre un agente cuelga de su consola, cuya línea es la envoltura de la
+ * herramienta y no esa forma. Lo que este control no ve: un gancho que el mismo agente declara (en una skill, un
+ * subagente o los ajustes), que la herramienta lanza con esa forma; eso lo cuida quien frena escribir esas declaraciones.
+ * Cada resultado trae `cadena`: los nombres de los procesos, sin rutas ni argumentos, para decir qué no se reconoció.
  */
 function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = process.platform, leerAncestros } = {}) {
   const w = ow();
@@ -625,23 +631,97 @@ function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = 
   if (!a) return { ok: false, motivo: 'no pude leer los procesos de la máquina', noLeida: true };
   const m = new Map(a.map((p) => [p.pid, p]));
   const consola = (p) => (enWindows ? w.esConsolaDeWindows(p) : w.desenvolver(p.comando, casa) !== null);
-  const permitidoEnWindows = (p) => !!w.gitBashDe(p.ejecutable) || /^node\.exe$/i.test(String(p.ejecutable || '').split(/[\\/]/).pop());
-  let p = m.get(pid);
+  const yo = m.get(pid);
+  const guion = enWindows ? guionDe(yo) : null;
+  const permitidoEnWindows = (p) => (esNode(p) && guionDe(p) === guion) || lanzaElGuion(p, guion);
+  const cadena = cadenaDeNombres(m, pid);
+  const no = (motivo, extra = {}) => ({ ok: false, motivo, cadena, ...extra });
+  let p = yo;
   const vistos = new Set();
   while (p && !vistos.has(p.pid)) {
     vistos.add(p.pid);
     if (p.pid !== pid && w.esHerramienta(p)) break;
-    if (p.pid !== pid && consola(p)) return { ok: false, motivo: 'al gancho lo lanzó la consola de un agente' };
-    if (p.pid !== pid && enWindows && !permitidoEnWindows(p)) return { ok: false, motivo: 'al gancho no lo lanzó la herramienta' };
+    if (p.pid !== pid && consola(p)) return no('al gancho lo lanzó la consola de un agente', { aMano: true });
+    if (p.pid !== pid && enWindows && !permitidoEnWindows(p)) return no('al gancho no lo lanzó la herramienta');
     p = m.get(p.ppid);
   }
-  if (!p || !w.esHerramienta(p)) return { ok: false, motivo: 'al gancho no lo lanzó la herramienta' };
+  if (!p || !w.esHerramienta(p)) return no('al gancho no lo lanzó la herramienta');
   const tool = p;
   for (let q = m.get(tool.ppid); q && !vistos.has(q.pid); q = m.get(q.ppid)) {
     vistos.add(q.pid);
-    if (consola(q) || (w.esHerramienta(q) && !w.esAnfitrionDeFondoDe(tool, q, m.get(tool.ppid)))) return { ok: false, motivo: 'la herramienta la lanzó otra herramienta o la consola de un agente' };
+    if (consola(q) || (w.esHerramienta(q) && !w.esAnfitrionDeFondoDe(tool, q, m.get(tool.ppid)))) return no('la herramienta la lanzó otra herramienta o la consola de un agente');
   }
-  return { ok: true, herramienta: { pid: tool.pid, inicio: tool.inicio } };
+  return { ok: true, herramienta: { pid: tool.pid, inicio: tool.inicio }, cadena };
+}
+
+/** Los nombres de los procesos desde `pid` hacia arriba (hasta 6), sin rutas ni argumentos: `node.exe → bash.exe → claude.exe`. */
+function cadenaDeNombres(m, pid) {
+  const nombres = [];
+  const vistos = new Set();
+  for (let p = m.get(pid); p && !vistos.has(p.pid) && nombres.length < 6; p = m.get(p.ppid)) { vistos.add(p.pid); nombres.push(ow().nombreDelProceso(p)); }
+  return nombres.join(' → ');
+}
+
+const programaDe = (p) => String((p && p.ejecutable) || '').split(/[\\/]/).pop().toLowerCase();
+const esNode = (p) => programaDe(p) === 'node.exe';
+
+/**
+ * Una ruta de Windows para comparar: barras derechas, minúsculas y la unidad de Git Bash (`/c/x`) como `c:/x`. null si
+ * no es absoluta: una relativa no dice qué archivo es.
+ */
+function rutaComparable(r) {
+  const t = String(r || '').replace(/\\/g, '/').replace(/^\/([A-Za-z])\//, '$1:/').toLowerCase();
+  return /^[a-z]:\//.test(t) ? t : null;
+}
+
+/**
+ * El guion que corre la línea de un Node, ya partida en palabras (`[node, …]`), como ruta comparable; null si no tiene
+ * una de las dos formas que escribe el instalador: `node "<guion>"`, o, sin el Node del arnés, con el piso de Node
+ * delante, `node "<árbol>/scripts/lib/node-floor.js" [--gate] "<guion>"` (el piso, del mismo árbol que el guion). Nada
+ * más: ni banderas de Node ni argumentos.
+ */
+function guionDeLaLinea(palabras) {
+  if (!palabras || palabras.length < 2 || !/^node(\.exe)?$/i.test(String(palabras[0]).split(/[\\/]/).pop())) return null;
+  let resto = palabras.slice(1);
+  let piso = null;
+  if (resto.length >= 2 && String(resto[0]).split(/[\\/]/).pop().toLowerCase() === 'node-floor.js') {
+    piso = rutaComparable(resto[0]);
+    resto = resto.slice(resto[1] === '--gate' ? 2 : 1);
+  }
+  if (resto.length !== 1 || !/\.(m?js|cjs)$/i.test(resto[0])) return null;
+  const guion = rutaComparable(resto[0]);
+  if (!guion) return null;
+  if (piso !== null && piso !== guion.replace(/\/scripts\/hooks\/[^/]+$/, '/scripts/lib/node-floor.js')) return null;
+  return guion;
+}
+
+/** El guion que corre un proceso de Node (`guionDeLaLinea` sobre su línea); null si no se lee. */
+const guionDe = (p) => (p ? guionDeLaLinea(ow().palabrasDeWindows(p.comando)) : null);
+
+// las palabras del comando de un gancho dentro del texto de un shell, como las parte bash: cada una entre comillas o sin
+// espacios ni comillas, separadas por espacios o tabuladores (ni saltos de línea ni otros espacios, ni comillas pegadas)
+const PALABRA_DEL_COMANDO = /"[^"]*"|[^ \t"]+/g;
+const FORMA_DEL_COMANDO = /^[ \t]*(?:"[^"]*"|[^ \t"]+)(?:[ \t]+(?:"[^"]*"|[^ \t"]+))*[ \t]*$/;
+// ningún carácter que un shell interprete: letras (también con tilde, ñ), números, espacio, tabulador y los de una ruta
+const SIN_ESPECIALES = /^[\p{L}\p{N}_ \t"./:\\@+~()-]+$/u;
+
+/**
+ * ¿`p` corre exactamente el comando del gancho? Es un Bash (`bash.exe`, de la carpeta que sea) con `-c`, o un `cmd` con
+ * `/d /s /c`, y su único texto es el comando que escribe el instalador (`guionDeLaLinea`) para el mismo guion que corre el
+ * gancho (`guion`), sin ningún carácter que un shell interprete. Ni otro programa (una PowerShell no dice qué corre), ni
+ * otra forma (una variable delante, otro argumento) pasan.
+ */
+function lanzaElGuion(p, guion) {
+  if (!guion || !p || ow().esConsolaVivaDeWindows(p)) return false;
+  const palabras = ow().palabrasDeWindows(p.comando);
+  if (!palabras || palabras.length < 3) return false;
+  const banderas = palabras.slice(1, -1).map((x) => x.toLowerCase()).join(' ');
+  const programa = programaDe(p);
+  if (!((programa === 'bash.exe' && banderas === '-c') || (programa === 'cmd.exe' && banderas === '/d /s /c'))) return false;
+  const texto = palabras[palabras.length - 1];
+  if (!SIN_ESPECIALES.test(texto) || !FORMA_DEL_COMANDO.test(texto)) return false;
+  const delTexto = (texto.match(PALABRA_DEL_COMANDO) || []).map((w) => w.replace(/^"([^"]*)"$/, '$1'));
+  return guionDeLaLinea(delTexto) === guion;
 }
 
 // --- el registro ----------------------------------------------------------------------------------------------------

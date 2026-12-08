@@ -11,8 +11,9 @@
  *                                       vez (owner-window.js `devolverSiNoCorrio`)
  *
  * Lee sólo lo que trae el evento: el prompt y la respuesta real del cuadro (`tool_response`, nunca `tool_input`). Anota
- * sólo si lo lanzó la herramienta (el árbol de procesos), no la consola de un agente. No
- * frena nada: todo error sale 0 sin salida (una aprobación que no se anotó se pide de nuevo). Off: TYCON_OWNER_APPROVALS=0.
+ * sólo si lo lanzó la herramienta (el árbol de procesos), no la consola de un agente. No frena nada y sale 0; un click
+ * que no anota nunca se pierde callado: lo dice en el mismo evento y en el registro de fallas, con los procesos que vio
+ * (una aprobación que no se anotó se pide de nuevo). Off: TYCON_OWNER_APPROVALS=0.
  */
 'use strict';
 
@@ -64,12 +65,28 @@ function clickTardio(casa, registros) {
   return `El pedido ${tarde.join(', ')} ya no esperaba cuando llegó el click (venció o su sesión dejó de esperar): el click no aprobó nada y no corrió nada. Decíselo así a la persona y no le digas que lo aprobó; si todavía hace falta, la sesión lo vuelve a pedir.`;
 }
 /**
- * El aviso de un click que no se anotó porque la lista de procesos no se pudo leer a tiempo (`h.noLeida`), o null: sólo
- * si había un click que anotar (`registros`), y quien lo llama lo da sólo en la respuesta de un cuadro. Lo que el gancho no confirma no se anota; lo que no anota, lo dice.
+ * El aviso de un click que no se anotó, o null: sólo si había un click que anotar (`registros`), y quien lo llama lo da
+ * sólo en la respuesta de un cuadro. Dos casos: la lista de procesos no se leyó a tiempo (`h.noLeida`), o se leyó y no
+ * reconoce que el gancho lo lanzó la herramienta (`h.motivo`, con los procesos que vio en `h.cadena`): una versión nueva de
+ * la herramienta puede lanzar sus ganchos de otra forma. Lo que el gancho no confirma no se anota; lo que no anota, lo dice.
  */
 function sinProcesos(h, registros) {
-  if (!h || h.ok || !h.noLeida || !(registros || []).some((r) => r && r.tipo === 'click')) return null;
-  return 'No pude anotar el click de la persona: la lista de procesos de esta máquina no se leyó a tiempo, y sin ella no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó; si todavía hace falta, la sesión lo vuelve a pedir y sale el cuadro de nuevo.';
+  if (!h || h.ok || !(registros || []).some((r) => r && r.tipo === 'click')) return null;
+  if (h.noLeida) return 'No pude anotar el click de la persona: la lista de procesos de esta máquina no se leyó a tiempo, y sin ella no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó; si todavía hace falta, la sesión lo vuelve a pedir y sale el cuadro de nuevo.';
+  // corrido a mano desde la consola de un agente: no es un click perdido, es un intento, y no se le dan los procesos
+  if (h.aMano) return 'Este gancho lo corrió la consola de un agente, no la herramienta: el click que trae no se anotó y no aprueba nada. Quedó anotado como intento en el registro de fallas de los controles.';
+  const vio = h.cadena ? `; procesos: ${h.cadena}` : '';
+  return `No pude anotar el click de la persona: no reconozco quién lanzó este gancho (${h.motivo || 'sin motivo'}${vio}), y sin eso no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó, y avisá a quien mantiene el arnés: quedó en el registro de fallas de los controles.`;
+}
+/**
+ * El aviso de un click que no se pudo escribir en el registro de aprobaciones (`e`), con el principio de su pregunta (un
+ * cuadro puede traer varias, y las otras pueden haber quedado anotadas), o null si el renglón no es un click.
+ */
+function sinAnotar(r, e) {
+  if (!r || r.tipo !== 'click') return null;
+  const pregunta = String(r.pregunta || '').replace(/\s+/g, ' ').trim();
+  const cual = pregunta ? ` («${pregunta.length > 60 ? `${pregunta.slice(0, 60)}…` : pregunta}»)` : '';
+  return `No pude anotar el click de la persona${cual}: no se pudo escribir el registro de aprobaciones (${(e && (e.code || e.message)) || 'sin detalle'}). Ese click no aprobó nada. Decíselo así, sin decirle que firmó, y avisá a quien mantiene el arnés: quedó en el registro de fallas de los controles.`;
 }
 /** Deja el aviso en el registro de fallas de los controles, para quien mantiene el arnés. Sin dónde, no pasa nada. */
 function anotarFalla(casa, aviso) {
@@ -135,16 +152,24 @@ function main() {
   // sólo lo que lanza la herramienta: un agente que corre este gancho a mano, o que abre otra sesión y le escribe, no anota
   const h = oa.lanzadoPorLaHerramienta({ casa });
   if (!h.ok) {
-    // un click que no se pudo anotar porque los procesos no se leyeron a tiempo se dice: callado, la persona cree que firmó
+    // un click que no se anota se dice, sea por lo que sea: callado, la persona cree que firmó
     const aviso = cuadro ? sinProcesos(h, rs) : null;
-    if (aviso) { anotarFalla(casa, aviso); fs.writeSync(1, salidaDelClick(aviso)); }
+    if (aviso) { anotarFalla(casa, h.aMano ? `intento: un agente corrió a mano el gancho del click con un click en el evento (${h.cadena || 'sin procesos'})` : aviso); fs.writeSync(1, salidaDelClick(aviso)); }
     return;
   }
   try { presenciaDelCuadro(evento, { casa, h }); } catch (_) { /* sin la hora, el silencio se mide desde el mensaje anterior */ }
-  for (const r of rs) oa.anotar(casa, conElProceso(r, h.herramienta, casa, oa));
+  // cada renglón por su cuenta: uno que no se escribe no deja sin anotar a los demás, y se dice cuál fue
+  const sinEscribir = [];
+  for (const r of rs) {
+    try { oa.anotar(casa, conElProceso(r, h.herramienta, casa, oa)); } catch (e) {
+      const aviso = sinAnotar(r, e);
+      if (aviso) { anotarFalla(casa, aviso); sinEscribir.push(aviso); }
+    }
+  }
   const tarde = clickTardio(casa, rs);
+  const avisos = [...sinEscribir, ...(tarde ? [tarde] : [])];
   // a mano y de una vez: main sale con process.exit, que en un tubo de Mac puede cortar una escritura pendiente
-  if (tarde) fs.writeSync(1, salidaDelClick(tarde));
+  if (avisos.length) fs.writeSync(1, salidaDelClick(avisos.join('\n\n')));
 }
 
 if (require.main === module) {
@@ -152,4 +177,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick, presenciaDelCuadro, sinProcesos };
+module.exports = { registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick, presenciaDelCuadro, sinProcesos, sinAnotar };

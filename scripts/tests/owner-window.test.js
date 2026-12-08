@@ -3993,8 +3993,7 @@ test('Windows_Verificar_NoAceptaUnaImitacion', (t) => {
   const imitaciones = {
     'otro texto en un nivel': { niveles: [[W_BIN, otroTexto], [W_USR, texto], [W_USR, texto]] },
     'otro texto en el nivel de abajo': { niveles: [[W_BIN, texto], [W_USR, texto], [W_USR, otroTexto]] },
-    'un nivel de menos': { niveles: [[W_USR, texto], [W_USR, texto]] },
-    'un nivel de más': { niveles: [[W_BIN, texto], [W_BIN, texto], [W_USR, texto], [W_USR, texto]] },
+    'dos de bin': { niveles: [[W_BIN, texto], [W_BIN, texto], [W_USR, texto], [W_USR, texto]] },
     'los niveles al revés': { niveles: [[W_USR, texto], [W_USR, texto], [W_BIN, texto]] },
     'otra carpeta de Git': { niveles: [['D:\\Git\\bin\\bash.exe', texto], [W_USR, texto], [W_USR, texto]] },
     'otro programa': { niveles: [['C:\\tmp\\bash.exe', texto], [W_USR, texto], [W_USR, texto]] },
@@ -4016,6 +4015,21 @@ test('Windows_Verificar_NoAceptaUnaImitacion', (t) => {
   assert.ok(!verificarWin(casa, 'adhoc-lane', [MARKER, 'adhoc', 'set', '{"reason":"otro motivo cualquiera"}', '--for-session', 'ses-a'], arbolGuionWin(casa, W_ADHOC)).ok, 'los argumentos');
   // nada de lo anterior gastó el pedido: el de verdad sigue sirviendo
   assert.ok(verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, arbolGuionWin(casa, W_ADHOC)).ok);
+});
+
+// 🔴 Falla con: la cuenta de niveles fija en tres (la forma de una versión). Con un nivel de menos, o con `usr\bin`
+//    directo (la extensión 2.1.337), la firma por la ventana no se reconocía. No es una imitación: un agente no puede poner
+//    niveles con el mismo texto justo debajo de la herramienta sin su consola, que dice otra cosa, en el medio.
+test('Windows_Verificar_ConsolaDeOtraVersion', (t) => {
+  const USR_DIRECTO = 'C:\\Program Files\\Git\\usr\\bin\\bash.exe';
+  const formas = { 'un nivel de menos': (texto) => [[W_USR, texto], [W_USR, texto]], 'usr\\bin directo': (texto) => [[USR_DIRECTO, texto]] };
+  for (const [que, niveles] of Object.entries(formas)) {
+    // cada forma con su pedido: verificar uno lo gasta
+    const casa = casaNueva(t);
+    assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conMensaje() }).decision, 'allow');
+    const v = verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, arbolGuionWin(casa, W_ADHOC, { niveles: niveles(guionWin(casa, W_ADHOC)) }));
+    assert.ok(v.ok, `${que}: ${v.motivo}`);
+  }
 });
 
 test('Windows_UnPadreQueArrancoDespues_NoEsElPadre', (t) => {
