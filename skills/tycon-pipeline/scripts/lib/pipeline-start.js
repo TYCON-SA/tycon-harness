@@ -131,6 +131,19 @@ function computeSpecStaleness(fm, hoyMs) {
   };
 }
 
+/**
+ * El modo de trabajo al arrancar (scripts/lib/work-mode-choice.js `atEntry`), detrás de su `LIVE`: apagado no hace nada
+ * y devuelve null. Prendido, la línea para las acciones: el modo registrado, o el cuadro que hay que mostrar.
+ */
+function eleccionDelModo(o) {
+  let WMC;
+  try { WMC = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { return null; }
+  const r = WMC.atEntry({ live: WMC.LIVE, ...o });
+  if (!r) return null;
+  if (r.ok) return `MODO: registrado «${r.registro.nombre}» (${path.basename(r.archivo)})`;
+  return `MODO: ${r.motivo}${r.cuadro && r.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: r.cuadro.questions })}` : ''}`;
+}
+
 // El marker.js que corre el arranque: el instalado, no el del repo.
 const markerInstalado = () => path.join(require('./state-dir.js').installedSkillsDir(), 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
 
@@ -190,8 +203,15 @@ function tandaDelArranque(content, storyId, storyPath, nombre) {
 // Con otra sesión viva en el checkout donde corre start (scripts/lib/live-sessions.js: su transcripción, sus subagentes
 // o su corrida abierta), sin coordinadora viva y fuera del arnés y agent-skills, la historia arranca en
 // `<principal>--wt-<clave>`. La copia nace de origin/main si la historia está ahí igual; si no, de HEAD si está
-// commiteada igual; sin commitear no se crea nada (no se mueve, ni se copia, ni se guarda en un stash ningún archivo).
-// `{}` (nadie más, como siempre) · `{ warning }` · `{ pause }` · `{ copy, storyInCopy, baseLabel, because }`.
+// commiteada igual; sin commitear no se crea nada (no se mueve, ni se copia, ni se guarda en un stash ningún archivo),
+// salvo en la copia compartida (abajo).
+// PIPE-C11: lo mismo cuando el checkout es la copia compartida del repo (su carpeta principal, de la que cuelgan worktrees
+// de trabajo: lib/shared-clone-rule.js, la misma definición que el freno del commit), haya o no otra sesión viva: una
+// historia no arranca ahí; si la historia no está commiteada, se copia (no se mueve) a la copia propia, que nace de
+// origin/main, porque commitearla en la copia compartida lo frena el freno del commit. Donde la copia propia no se crea sola (el arnés y agent-skills, una coordinadora viva, un repo
+// sin origin), en la copia compartida pausa con el paso exacto en vez de seguir. Una ejecución de esta historia que ya
+// estaba abierta en la copia compartida sigue (el freno del commit le dice cómo pasar a un worktree).
+// `{}` (nadie más, como siempre) · `{ warning }` · `{ pause }` · `{ copy, storyInCopy, baseLabel, because, rule }`.
 function copiaPropiaDelArranque({ storyId, storyPath, repo }) {
   const SCRIPTS_DIR = path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts');
   let live, sib, coord;
@@ -204,39 +224,81 @@ function copiaPropiaDelArranque({ storyId, storyPath, repo }) {
   }
   const raiz = live.raizDelRepo(repo);
   if (!raiz) return {};
+  let compartida = null;
+  try { compartida = require('./shared-clone-rule.js').copiaDe(raiz); } catch (_) { compartida = null; }
+  if (compartida && ejecucionPropiaEn(storyId, storyPath, raiz)) {
+    return { warning: `esta ejecución ya estaba abierta en la copia compartida ${raiz}: sigue, pero su commit lo frena el freno del commit (regla copia-compartida); antes de commitear, avisá a la coordinadora o a la persona (guides/git-worktrees.md §«La copia compartida»)` };
+  }
+  // la copia propia que esta sesión ya abrió para esta historia, antes de mirar coordinadora o arnés: se sigue en ella
+  if (compartida) {
+    const mainYa = sib.mainOf(raiz);
+    const yaAntes = mainYa ? copiaYaAbierta({ storyId, storyPath, raiz, main: mainYa, sib }) : null;
+    if (yaAntes && yaAntes.copy) {
+      return { ...yaAntes, rule: 'PIPE-C11', because: `este checkout es la copia compartida del repo (de él cuelgan ${compartida.worktrees} worktree(s) de trabajo)` };
+    }
+  }
   const r = live.others({ root: raiz, selfSessionId: sessionIdFileKey(), home: os.homedir() });
   // la otra sesión de la MISMA historia ya la juzgó PIPE-C0 (pausa, o tanda en paralelo declarada): no cuenta acá
   r.sessions = r.sessions.filter((s) => s.story !== String(storyId));
-  if (!r.sessions.length) {
+  if (!r.sessions.length && !compartida) {
     // con una sola fuente ilegible tampoco se puede decir que no hay nadie
     return r.problems.length ? { warning: `no pude ver si hay otra sesión viva en este checkout (${r.problems.join('; ')}): sigo como siempre` } : {};
   }
   const quien = r.sessions.map((s) => `la sesión ${s.id.slice(0, 8)}${s.story ? ` (historia ${s.story})` : s.lastPrompt ? ` («${s.lastPrompt}»)` : ''}`).join(' y ');
+  // en la copia compartida, donde la copia propia no se crea sola, pausa con el paso exacto
+  const pausaCompartida = (motivo) => {
+    const k = String(runDirKey(storyId, storyPath).key || storyId).replace(/[^\w.-]/g, '-');
+    const libre = sib.freeName(raiz, k);
+    const nombre = libre.name || k;
+    const wt = `${raiz}--wt-${nombre}`;
+    const plan = baseDeLaCopia({ raiz, storyPath, sib, principal: compartida.principal });
+    const coordJs = path.join(SCRIPTS_DIR, 'tools', 'coordination.js');
+    const pasos = [];
+    if (plan.base.startsWith('origin/')) pasos.push(`«git -C "${raiz}" fetch origin ${plan.base.slice('origin/'.length)}»`
+      + ` (la base se eligió con lo último que trajiste de origin: si después de traer la historia cambió ahí, revisá que la del worktree sea la tuya)`);
+    pasos.push(`«git -C "${raiz}" worktree add --no-track -b "wt/${nombre}" "${wt}" ${plan.base}»`);
+    if (plan.copiar) pasos.push(`«mkdir -p "${path.dirname(path.join(wt, plan.rel))}"»`);
+    if (plan.copiar) pasos.push(`«rm -f "${path.join(wt, plan.rel)}"»`);
+    if (plan.copiar) pasos.push(`«cp "${plan.abs}" "${path.join(wt, plan.rel)}"» (la historia no está commiteada igual en ${plan.base} según lo último que trajiste de origin: se copia, y se commitea en el worktree; si después del fetch ya está igual ahí, salteá el rm y el cp)`);
+    pasos.push(`«${process.execPath} ${path.join(estadoPipeline.SCRIPTS_DIR, 'pipeline.js')} start --story "${plan.dentro ? path.join(wt, plan.rel) : plan.abs}" --repo "${wt}"»`);
+    return { pause: { id: 'PIPE-C11-shared-copy', detail: `${raiz} es la copia compartida del repo: es la carpeta principal y de `
+      + `ella cuelgan ${compartida.worktrees} worktree(s) de trabajo, y una historia no arranca ahí. ${motivo} `
+      + `Pedile a la coordinadora la sesión, que la abre ya en su worktree («${process.execPath} ${coordJs} open --name <nombre> --repo ${raiz} -- <encargo>»), `
+      + `o abrí tu worktree a mano y arrancá desde él: ${pasos.join(', después ')}. No escribí el marcador ni toqué la copia compartida.` } };
+  };
   if (live.noOwnCopy(raiz)) {
+    if (compartida) return pausaCompartida(`En ${path.basename(raiz)} el arranque no crea la copia propia solo.`);
     return { warning: `hay otra sesión viva en este checkout (${quien}); en ${path.basename(raiz)} una sola sesión toca git a la vez (guides/git-worktrees.md §1): coordinala o esperala` };
   }
   let coordinadora = null;
   try { coordinadora = coord.liveCoordinator({ home: os.homedir(), env: process.env }, null); } catch (e) {
+    if (compartida) return pausaCompartida(`No pude saber si hay coordinadora (${String(e.message).split('\n')[0]}).`);
     return { warning: `hay otra sesión viva en este checkout (${quien}) y no pude saber si hay coordinadora (${String(e.message).split('\n')[0]}): no creo una copia; coordinala o esperala` };
   }
   if (coordinadora) {
+    if (compartida) return pausaCompartida(`La coordinadora (${coordinadora.name}) decide dónde trabaja cada sesión.`);
     return { warning: `hay otra sesión viva en este checkout (${quien}); la coordinadora (${coordinadora.name}) decide dónde trabaja cada sesión: no creo una copia` };
   }
-  const pausa = (detail) => ({ pause: { id: 'PIPE-C10-own-copy', detail } });
+  const regla = r.sessions.length ? 'PIPE-C10' : 'PIPE-C11';
+  const pausa = (detail) => ({ pause: { id: r.sessions.length ? 'PIPE-C10-own-copy' : 'PIPE-C11-shared-copy', detail } });
+  const motivoMayus = r.sessions.length ? `Hay otra sesión viva en este checkout (${quien})`
+    : `Este checkout es la copia compartida del repo (de él cuelgan ${compartida.worktrees} worktree(s) de trabajo)`;
+  const because = r.sessions.length ? `hay otra sesión viva en este checkout (${quien})`
+    : `este checkout es la copia compartida del repo (de él cuelgan ${compartida.worktrees} worktree(s) de trabajo)`;
   const main = sib.mainOf(raiz);
-  if (!main) return pausa(`Hay otra sesión viva en este checkout (${quien}) y no pude ver el repo ${raiz}. No creé una copia ni escribí el marcador.`);
-  const because = `hay otra sesión viva en este checkout (${quien})`;
+  if (!main) return pausa(`${motivoMayus} y no pude ver el repo ${raiz}. No creé una copia ni escribí el marcador.`);
   const ya = copiaYaAbierta({ storyId, storyPath, raiz, main, sib });
-  if (ya && ya.copy) return { ...ya, because };
+  if (ya && ya.copy) return { ...ya, because, rule: regla };
   const avisoYa = ya && ya.warning ? { warning: ya.warning } : {};
   // un repo sin `origin` (uno local, de juguete) no tiene una main que traer ni adonde empujar la copia: sigue como
   // siempre, con el aviso. Un `origin` que existe y no responde sí pausa (abajo)
   if (sib.gitIn(raiz, ['remote', 'get-url', 'origin']).code !== 0) {
+    if (compartida) return pausaCompartida('El repo no tiene origin: no hay main de donde nacer la copia propia.');
     return { warning: `hay otra sesión viva en este checkout (${quien}) y el repo no tiene origin: no creo una copia; coordinala o esperala` };
   }
   // de dónde nace: se trae main antes de comparar (sin red no se compara contra una punta vieja)
   const fetched = sib.gitIn(main, ['fetch', '--quiet', '--no-tags', 'origin', 'main']);
-  if (fetched.code !== 0) return pausa(`Hay otra sesión viva en este checkout (${quien}) y no pude traer main de origin para crear la copia de la historia: ${fetched.err || `git salió con código ${fetched.code}`}. No creé una copia ni escribí el marcador.`);
+  if (fetched.code !== 0) return pausa(`${motivoMayus} y no pude traer main de origin para crear la copia de la historia: ${fetched.err || `git salió con código ${fetched.code}`}. No creé una copia ni escribí el marcador.`);
   const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
   const abs = real(path.resolve(storyPath));
   const dentro = abs.startsWith(real(raiz) + path.sep);
@@ -249,21 +311,72 @@ function copiaPropiaDelArranque({ storyId, storyPath, repo }) {
     const igual = (otro) => otro != null && otro === texto.trim();
     if (igual(en('origin/main'))) baseLabel = 'origin/main';
     else if (limpio.code === 0 && !limpio.out && igual(en('HEAD'))) baseLabel = 'HEAD';
-    else return pausa(`Hay otra sesión viva en este checkout (${quien}) y la historia ${rel} no está commiteada (o tiene cambios sin commitear): la copia propia no la tendría. Commiteá la historia primero en su rama y volvé a correr start, o trabajá coordinado con la otra sesión. No creé una copia, no moví ni guardé en un stash ningún archivo, y no escribí el marcador.`);
+    else if (compartida) baseLabel = 'origin/main';
+    else return pausa(`${motivoMayus} y la historia ${rel} no está commiteada (o tiene cambios sin commitear): la copia propia no la tendría. Commiteá la historia primero en su rama y volvé a correr start, o trabajá coordinado con la otra sesión. No creé una copia, no moví ni guardé en un stash ningún archivo, y no escribí el marcador.`);
   }
   const base = sib.gitIn(raiz, ['rev-parse', '--verify', `${baseLabel}^{commit}`]);
-  if (base.code !== 0) return pausa(`Hay otra sesión viva en este checkout (${quien}) y no pude leer ${baseLabel}: ${base.err}. No creé una copia ni escribí el marcador.`);
+  if (base.code !== 0) return pausa(`${motivoMayus} y no pude leer ${baseLabel}: ${base.err}. No creé una copia ni escribí el marcador.`);
   const clave = String(runDirKey(storyId, storyPath).key || storyId).replace(/[^\w.-]/g, '-');
   const libre = sib.freeName(raiz, clave);
-  if (!libre.name) return pausa(`Hay otra sesión viva en este checkout (${quien}) y no encontré un nombre libre para la copia: ${libre.problem}. No creé una copia ni escribí el marcador.`);
+  if (!libre.name) return pausa(`${motivoMayus} y no encontré un nombre libre para la copia: ${libre.problem}. No creé una copia ni escribí el marcador.`);
   const copy = sib.siblingCopy({ repo: raiz, name: libre.name, branch: `wt/${libre.name}`, base: base.out, closing: 'no la creé' });
-  if (!copy.ok) return pausa(`Hay otra sesión viva en este checkout (${quien}). ${copy.message} No escribí el marcador.`);
-  return { copy, baseLabel, because, storyInCopy: dentro ? path.join(copy.path, rel) : abs, ...avisoYa };
+  if (!copy.ok) return pausa(`${motivoMayus}. ${copy.message} No escribí el marcador.`);
+  // la historia sin commitear de la copia compartida viaja copiada (no movida): commitearla ahí lo frena el freno del commit
+  let copiada = null;
+  if (compartida && dentro && copy.created) {
+    const destino = path.join(copy.path, rel);
+    let igualEnCopia = false;
+    try { igualEnCopia = fs.readFileSync(destino, 'utf8').trim() === fs.readFileSync(abs, 'utf8').trim(); } catch (_) { igualEnCopia = false; }
+    if (!igualEnCopia) {
+      fs.mkdirSync(path.dirname(destino), { recursive: true });
+      let enlace = null;
+      try { if (fs.lstatSync(destino).isSymbolicLink()) fs.unlinkSync(destino); } catch (e) { if (e.code !== 'ENOENT') enlace = e; }
+      if (enlace) {
+        const sacada = sib.removeCopy(copy);
+        return pausa(`${motivoMayus}. La historia ${rel} no estaba commiteada en ${baseLabel} y no pude reemplazar el enlace ${destino} de la copia propia (${enlace.code || enlace.message}). ${sacada ? 'Saqué la copia.' : `No pude sacar la copia ${copy.path}: queda para el barrido.`} No escribí el marcador.`);
+      } else {
+        fs.copyFileSync(abs, destino);
+        copiada = `la historia ${rel} no estaba commiteada en ${baseLabel}: la copié a la copia propia (commiteala ahí); la de la copia compartida quedó, sacala si era tuya`;
+      }
+    }
+  }
+  return { copy, baseLabel, because, rule: regla, storyInCopy: dentro ? path.join(copy.path, rel) : abs, ...avisoYa,
+    ...(copiada ? { copied: copiada } : {}) };
+}
+
+// De dónde nace a mano la copia propia en la copia compartida (la pausa de PIPE-C11): la rama principal del remoto si
+// la historia está ahí igual, HEAD si está commiteada igual, y si no la rama principal más la historia copiada.
+function baseDeLaCopia({ raiz, storyPath, sib, principal }) {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const abs = real(path.resolve(storyPath));
+  const dentro = abs.startsWith(real(raiz) + path.sep);
+  const rel = dentro ? path.relative(real(raiz), abs) : null;
+  const remota = principal ? `origin/${principal}` : null;
+  const tieneRemota = remota && sib.gitIn(raiz, ['rev-parse', '--verify', '--quiet', `${remota}^{commit}`]).code === 0;
+  const defecto = tieneRemota ? remota : 'HEAD';
+  if (!dentro) return { base: defecto, abs, dentro, rel, copiar: false };
+  let texto = null;
+  try { texto = fs.readFileSync(abs, 'utf8').trim(); } catch (_) { texto = null; }
+  const relGit = rel.split(path.sep).join('/');
+  const en = (ref) => { const s = sib.gitIn(raiz, ['show', `${ref}:${relGit}`]); return s.code === 0 ? s.out : null; };
+  if (tieneRemota && texto != null && en(remota) === texto) return { base: remota, abs, dentro, rel, copiar: false };
+  const limpio = sib.gitIn(raiz, ['status', '--porcelain', '--', relGit]);
+  if (limpio.code === 0 && !limpio.out && texto != null && en('HEAD') === texto) return { base: 'HEAD', abs, dentro, rel, copiar: false };
+  return { base: defecto, abs, dentro, rel, copiar: true };
 }
 
 // La copia que esta sesión ya abrió para esta historia, si `start` se repite desde el checkout (tras compactar, por
 // ejemplo): se sigue en ella. Otra copia dejaría la primera, con su corrida, sin dueño. `{ copy, … }`, null (no tenía
 // ninguna) o `{ warning }` (no se puede saber o no se puede seguir en ella: se abre otra, y queda dicho).
+// ¿El marcador de esta sesión es una ejecución de esta historia abierta en esta carpeta?
+function ejecucionPropiaEn(storyId, storyPath, raiz) {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(stateDirOf(os.homedir()), 'active', `${sessionIdFileKey()}.json`), 'utf8'));
+    return Boolean(m && String(m.storyId) === String(storyId) && typeof m.repoPath === 'string' && typeof m.storyPath === 'string'
+      && fs.realpathSync(m.repoPath) === fs.realpathSync(raiz) && fs.realpathSync(m.storyPath) === fs.realpathSync(storyPath));
+  } catch (_) { return false; }
+}
+
 function copiaYaAbierta({ storyId, storyPath, raiz, main, sib }) {
   let m;
   try { m = JSON.parse(fs.readFileSync(path.join(stateDirOf(os.homedir()), 'active', `${sessionIdFileKey()}.json`), 'utf8')); } catch (e) {
@@ -275,6 +388,9 @@ function copiaYaAbierta({ storyId, storyPath, raiz, main, sib }) {
   if (dir === real(raiz) || sib.mainOf(dir) !== main) return null;
   const abs = real(path.resolve(storyPath));
   const storyInCopy = abs.startsWith(real(raiz) + path.sep) ? path.join(dir, path.relative(real(raiz), abs)) : abs;
+  if (typeof m.storyPath === 'string' && path.resolve(m.storyPath) !== storyInCopy && real(m.storyPath) !== real(storyInCopy)) {
+    return { warning: `no puedo seguir en la copia ${dir}: su ejecución es de la historia en ${m.storyPath}, no en ${storyInCopy}; abro otra y esa queda abandonada` };
+  }
   const rama = sib.gitIn(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
   if (rama.code !== 0 || !fs.existsSync(storyInCopy)) {
     return { warning: `no puedo seguir en la copia ${dir} (${rama.code !== 0 ? rama.err : 'no tiene la historia'}): abro otra y esa queda abandonada` };
@@ -416,18 +532,20 @@ function computeStart(args) {
   if (!pauses.length && !args.inOwnCopy) {
     const cp = copiaPropiaDelArranque({ storyId, storyPath, repo });
     if (cp.warning) warnings.push(cp.warning);
+    if (cp.copied) warnings.push(cp.copied);
     if (cp.pause) {
       return { ready: false, story_id: storyId, pauses: [cp.pause], actions_done: actions, ...(warnings.length ? { warnings } : {}), note: 'NADA mutado: no creé una copia ni escribí el marcador. Resolvé la pausa y re-corré start.' };
     }
     if (cp.copy) {
       const inner = computeStart({ ...args, repo: cp.copy.path, story: cp.storyInCopy, inOwnCopy: true });
       const workCopy = { path: cp.copy.path, branch: cp.copy.branch, base: cp.baseLabel, created: cp.copy.created, because: cp.because, checklist: checklistDeLaCopia(cp.copy.path) };
-      const linea = `PIPE-C10: ${cp.because}: la historia arranca en su propia copia de trabajo ${cp.copy.path} (rama ${cp.copy.branch}, desde ${cp.baseLabel}). Seguí desde ahí: cada comando con cd a la copia y cada archivo por su ruta en la copia (step-01-start.md).`;
+      const linea = `${cp.rule || 'PIPE-C10'}: ${cp.because}: la historia arranca en su propia copia de trabajo ${cp.copy.path} (rama ${cp.copy.branch}, desde ${cp.baseLabel}). Seguí desde ahí: cada comando con cd a la copia y cada archivo por su ruta en la copia (step-01-start.md).`;
       const juntos = [...warnings, ...(inner.warnings || [])];
       if (!inner.ready && cp.copy.created && !marcadorEnLaCopia(cp.copy.path)) {
         // la copia no sirve sin la corrida: se saca lo que se creó, y se dice si quedó algo
         const sacada = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'sibling-copy.js')).removeCopy({ path: cp.copy.path, main: cp.copy.main, branch: cp.copy.branch, created: cp.copy.created });
-        return { ...inner, ...(juntos.length ? { warnings: juntos } : {}), note: `${inner.note || 'No arrancó.'} ${sacada ? 'Saqué la copia que había creado.' : `No pude sacar la copia ${cp.copy.path}: queda para el barrido.`}` };
+        const quedan = sacada ? juntos.filter((w) => w !== cp.copied) : juntos;
+        return { ...inner, ...(quedan.length ? { warnings: quedan } : {}), note: `${inner.note || 'No arrancó.'} ${sacada ? `Saqué la copia que había creado; la historia sigue en ${storyPath}.` : `No pude sacar la copia ${cp.copy.path}: queda para el barrido.`}` };
       }
       return { ...inner, work_copy: workCopy, actions_done: [linea, ...(inner.actions_done || [])], ...(juntos.length ? { warnings: juntos } : {}) };
     }
@@ -712,6 +830,10 @@ function computeStart(args) {
   } else {
     actions.push('PIPE-C6: modo autónomo OFF (--no-autonomous o TYCON_PIPELINE_NO_AUTONOMOUS=1) → HITL puro');
   }
+
+  // El modo de trabajo de esta corrida (y de su tanda): apagado hasta la salida de los modos
+  const modo = eleccionDelModo({ repo, sesion: resolveSessionId(), tanda: tanda ? tanda.nombre : null, historia: storyId });
+  if (modo) actions.push(modo);
 
   // PIPE-C7 (discoverability): si el repo tiene specs Playwright pero NO declaró su
   // gate E2E en .tycon/advisors.yaml → avisar FUERTE acá (si no, el pipeline saltearía los E2E

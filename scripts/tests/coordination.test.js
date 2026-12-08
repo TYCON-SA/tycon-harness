@@ -311,17 +311,19 @@ test('T8b Status_AdversarialInFlightAndUnnamed @story-8.122 @ac-4: el pase en vu
   assert.deepStrictEqual(s.cap, { value: 3, origin: 'sin-valor' });
 });
 
-test('T8d Status_SuiteQueue_FromWaitingNotes: la fila de la suite sale de las esperas anotadas de suite, portón o turno, de las vivas, en orden', () => {
-  // 🔴 mutación: leer la espera sin mirar qué espera (entra Otra), o sin mirar si la sesión está viva (entra Cerrada)
+test('T8d Status_SuiteQueue_FromWaitingNotes: la fila de la suite sale de las esperas declaradas de turno (--kind turno), de las vivas, en orden', () => {
+  // 🔴 mutación: leer la espera sin mirar si es de turno (entra Otra), o por sus palabras (entra Empuje), o sin mirar
+  // si la sesión está viva (entra Cerrada)
   const t = toy();
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  const note = (sid, waitingFor, minutesAgo) => fs.writeFileSync(path.join(doing, `${sid}.json`),
-    JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString() }));
-  session(t, 's-1', 'Uno'); note('s-1', 'Turno de la suite completa', 10);
-  session(t, 's-2', 'Dos', { status: 'busy' }); note('s-2', 'que me den el portón', 40);
+  const note = (sid, waitingFor, minutesAgo, waitingKind) => fs.writeFileSync(path.join(doing, `${sid}.json`),
+    JSON.stringify({ text: 'implementar la historia', at: new Date(mins(minutesAgo)).toISOString(), waitingFor, waitingSince: new Date(mins(minutesAgo)).toISOString(), ...(waitingKind ? { waitingKind } : {}) }));
+  session(t, 's-1', 'Uno'); note('s-1', 'Turno de la suite completa', 10, 'turno');
+  session(t, 's-2', 'Dos', { status: 'busy' }); note('s-2', 'que me den el portón', 40, 'turno');
   session(t, 's-3', 'Otra'); note('s-3', 'que el dueño conteste', 60);
-  session(t, 's-4', 'Cerrada', { pid: 999999 }); note('s-4', 'turno de suite', 90);
+  session(t, 's-4', 'Cerrada', { pid: 999999 }); note('s-4', 'turno de suite', 90, 'turno');
+  session(t, 's-6', 'Empuje'); note('s-6', 'espera turno de empuje de COORD', 120);
   session(t, 's-5', 'SinNota');
   const s = C.status(t.opts);
   assert.deepStrictEqual(s.suiteWaiting.map((w) => [w.session, w.since]).sort((a, b) => a[1] - b[1]), [['Dos', mins(40)], ['Uno', mins(10)]]);
@@ -338,7 +340,7 @@ test('A335 Status_SuiteLivianaCorriendo_NoEsperaTurno: con su suite liviana anot
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
   session(t, 's-1', 'Uno', { status: 'busy' });
-  fs.writeFileSync(path.join(doing, 's-1.json'), JSON.stringify({ text: 'probar lo tocado', at: new Date(mins(3)).toISOString(), waitingFor: 'que termine mi suite', waitingSince: new Date(mins(3)).toISOString() }));
+  fs.writeFileSync(path.join(doing, 's-1.json'), JSON.stringify({ text: 'probar lo tocado', at: new Date(mins(3)).toISOString(), waitingFor: 'que termine mi suite', waitingSince: new Date(mins(3)).toISOString(), waitingKind: 'turno' }));
   assert.deepStrictEqual(C.status(t.opts).suiteWaiting.map((w) => w.session), ['Uno'], 'sin el registro, la nota cuenta');
   const light = path.join(t.state, 'coordination', 'light');
   fs.mkdirSync(light, { recursive: true });
@@ -396,6 +398,52 @@ test('T24 Open_LaunchesRealSession @story-8.122 @ac-24: llama al lanzador con no
   assert.strictEqual(fs.realpathSync(l.cwd), fs.realpathSync(t.root));
   assert.match(r.message, /claude attach n1/);
   assert.strictEqual(C.status(t.opts).working.some((w) => w.session === 'n1'), true, 'la recién abierta cuenta');
+});
+
+// T24e Open_SinLasMarcasNiLaIdentidadDeLaSesionMadre
+// La sesión que abre `open` (y la que relanza `relaunch`) es otra sesión: no hereda las marcas de la madre (con
+// CLAUDE_CODE_CHILD_SESSION heredada, Claude Code deja de guardar su conversación y se rompen /wip, la oficina y la
+// designación) ni su identidad (con el id, el socket y el token de mensajes de la madre podría hablar en su nombre). Lo
+// demás del ambiente pasa tal cual. En Windows los nombres no distinguen mayúsculas.
+// 🔴 Falla con: lanzar con el ambiente entero de la sesión madre.
+const MADRE = {
+  CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SESSION_ID: 'sid-madre',
+  CLAUDE_CODE_BRIDGE_SESSION_ID: 'puente-madre', CLAUDE_CODE_MESSAGING_SOCKET: '/tmp/madre.sock', CLAUDE_CODE_MESSAGING_TOKEN: 'token-madre',
+  CLAUDE_CODE_CHILD_NOTES_DIR: '/tmp/notas-madre', CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_JOB_DIR: '/tmp/trabajo-madre', CLAUDE_PID: '4242',
+  AI_AGENT: 'claude-code_2-1-337_agent', Claude_Code_Messaging_Token: 'otro-token',
+  TYCON_SESSION_ID: 'sid-madre', CODEX_SESSION_ID: 'codex-madre', CODEX_THREAD_ID: 'hilo-madre', CLAUDE_AGENT_SDK_VERSION: '0.9', CLAUDE_EFFORT: 'high',
+};
+/** Corre `fn` con las variables de la sesión madre en el ambiente de este proceso, y lo deja como estaba. */
+function conLaMadre(fn) {
+  const antes = Object.fromEntries(Object.keys(MADRE).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, MADRE, { MI_VARIABLE: 'queda' });
+  try { return fn(); } finally {
+    for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    delete process.env.MI_VARIABLE;
+  }
+}
+/** Un lanzador de juguete que deja el ambiente que recibió. */
+function envLauncher(t, archivo) {
+  const script = path.join(t.root, `env-${archivo}.js`);
+  fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(path.join(t.root, `${archivo}.json`))}, JSON.stringify(process.env));\n`);
+  return { bin: process.execPath, prefix: [script] };
+}
+const sinLaMadre = (env) => Object.keys(env).filter((k) => Object.keys(MADRE).some((m) => m.toUpperCase() === k.toUpperCase()));
+
+test('T24e Open_SinLasMarcasNiLaIdentidadDeLaSesionMadre', () => {
+  const t = toy();
+  const r = conLaMadre(() => open(t, { name: 'n1', task: 'algo', launcher: envLauncher(t, 'abierta') }));
+  assert.strictEqual(r.ok, true, r.message);
+  const env = JSON.parse(fs.readFileSync(path.join(t.root, 'abierta.json'), 'utf8'));
+  assert.deepStrictEqual(sinLaMadre(env), [], 'ni las marcas ni la identidad de la madre');
+  assert.strictEqual(env.MI_VARIABLE, 'queda', 'lo demás pasa tal cual');
+  assert.ok(env.PATH || env.Path, 'con su PATH');
+  // relaunch y los verbos de close y stop van por el mismo lanzador
+  const c = closeLab();
+  // el lanzador de juguete no deja la sesión viva: sin `waitMs`, relaunch la esperaría 30 s
+  const rr = conLaMadre(() => C.relaunch({ ...c.closeOpts, id: ID, waitMs: 300, launcher: envLauncher(c, 'relanzada') }));
+  assert.ok(fs.existsSync(path.join(c.root, 'relanzada.json')), rr.message);
+  assert.deepStrictEqual(sinLaMadre(JSON.parse(fs.readFileSync(path.join(c.root, 'relanzada.json'), 'utf8'))), []);
 });
 
 test('T25 Open_UntrustedFolder_SaysWhatToDo @story-8.122 @ac-25: carpeta sin aprobar, lanzador ausente, otro error y sin volver: una línea, sin reintentar ni anotar', () => {
@@ -3691,7 +3739,7 @@ test('T46 CapNotice_QueueWithOneRunning @story-8.291 @ac-12: con gente en la fil
   session(t, 's-ana', 'Ana', { status: 'idle', statusUpdatedAt: mins(30) });
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  fs.writeFileSync(path.join(doing, 's-ana.json'), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(10)).toISOString(), waitingFor: 'turno de suite', waitingSince: new Date(mins(10)).toISOString() }));
+  fs.writeFileSync(path.join(doing, 's-ana.json'), JSON.stringify({ text: 'implementar la historia', at: new Date(mins(10)).toISOString(), waitingFor: 'turno de suite', waitingSince: new Date(mins(10)).toISOString(), waitingKind: 'turno' }));
   // (d) ninguna corriendo: el texto de hoy
   assert.match(C.capNotice(opts(62)), /^Coordinación: no corre ninguna suite completa y hay 1 esperando turno: dale el «arrancá» a Ana: heavy-turn\.js grant --to [\w-]+\.$/m);
   slot(t, 0, { sid: 's-uma', session: 'Uma', what: '204 suites de repo' });
@@ -3795,7 +3843,7 @@ test('T49 Status_EsperaVieja_GanaElRegistroDeTurnos: con su portón o su lugar d
   const opts = (pct) => ({ ...t.opts, sessionId: 'coord-1', readMemory: reader(pct) });
   const doing = path.join(t.state, 'doing');
   fs.mkdirSync(doing, { recursive: true });
-  const waits = (sid, what) => fs.writeFileSync(path.join(doing, `${sid}.json`), JSON.stringify({ at: new Date(mins(2)).toISOString(), waitingFor: what, waitingSince: new Date(mins(2)).toISOString() }));
+  const waits = (sid, what) => fs.writeFileSync(path.join(doing, `${sid}.json`), JSON.stringify({ at: new Date(mins(2)).toISOString(), waitingFor: what, waitingSince: new Date(mins(2)).toISOString(), waitingKind: 'turno' }));
   session(t, 's-ana', 'Ana', { status: 'idle', statusUpdatedAt: mins(3) });
   session(t, 's-bea', 'Bea', { status: 'idle', statusUpdatedAt: mins(3) });
   waits('s-ana', 'portón final de pruebas de la 9.9');

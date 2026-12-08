@@ -15,6 +15,8 @@
  *                 POR_GUION también: su guion pide la firma y se puede pedir para otra sesión.
  *   approves      qué aprueba, en llano.
  *   command       el comando que la pide.
+ *   windowsCommand  el comando que la pide en Windows, sólo si es otro: un guion de bash no se puede comprobar en la
+ *                 pestaña, y ahí la firma entra por la entrada de node de ese guion.
  *   otherSession  'yes' si el comando se puede correr desde la pestaña de otra sesión, 'no' si no, 'pending' si la firma
  *                 todavía no tiene comando.
  *   soloClick     la persona la aprueba sólo con su click, en la pestaña que trabaja, o en su terminal; `descripciones`
@@ -379,8 +381,8 @@ const sobreArchivo = (nombre) => `marker.js sign-file ${nombre} <archivo>`;
 const SIGNATURES = Object.freeze([
   { id: 'plan-approval', approves: 'aprobar el plan de una story', command: 'marker.js complete-step approve-plan --approved', otherSession: 'yes', terminal: 'marker.js complete-step approve-plan --terminal' },
   { id: 'extra-round', approves: 'pedir una vuelta más de revisores', command: 'pipeline.js smart-reloop --extra-round', otherSession: 'yes', terminal: 'pipeline.js smart-reloop --extra-round --terminal' },
-  { id: 'refresh-after-main', approves: 'refirmar los controles tras traer main, sin cambio propio', command: 'run-base-controls.sh approve', otherSession: 'yes', terminal: 'run-base-controls.sh approve --terminal' },
-  { id: 'control-change', approves: 'aprobar un cambio de los controles del repo', command: 'run-base-controls.sh approve', otherSession: 'yes', terminal: 'run-base-controls.sh approve --terminal' },
+  { id: 'refresh-after-main', approves: 'refirmar los controles tras traer main, sin cambio propio', command: 'run-base-controls.sh approve', windowsCommand: 'node run-base-controls-window.js approve', otherSession: 'yes', terminal: 'run-base-controls.sh approve --terminal' },
+  { id: 'control-change', approves: 'aprobar un cambio de los controles del repo', command: 'run-base-controls.sh approve', windowsCommand: 'node run-base-controls-window.js approve', otherSession: 'yes', terminal: 'run-base-controls.sh approve --terminal' },
   { id: 'critical-waiver', approves: 'eximir un hallazgo crítico de los revisores', command: 'marker.js waive-critical', otherSession: 'yes', terminal: 'marker.js waive-critical --terminal' },
   { id: 'runtime-waiver', approves: 'aceptar un criterio imposible de probar en vivo', command: 'marker.js runtime-waiver', otherSession: 'yes', terminal: 'marker.js runtime-waiver <historia> --terminal' },
   { id: 'compare-waiver', approves: 'eximir de la comparación con main a un comando que la historia modifica', command: 'marker.js compare-waiver --story <S> --command <candidato> --reason <R>', otherSession: 'yes', terminal: 'marker.js compare-waiver --story <S> --command <candidato> --reason <R> --terminal' },

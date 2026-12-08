@@ -344,30 +344,33 @@ function hasFreshDoing(home, sid, now, { waitMs } = {}) {
   return (Number.isFinite(desde) ? now - desde : edad) < waitMs;
 }
 
-// Desde cuándo la sesión espera el turno de la suite completa o del portón, según lo que anotó con `marker.js doing
-// --waiting-for`; null si no anotó una espera así. Sin nota no se supone nada: una sesión quieta no está «esperando turno».
+// Desde cuándo la sesión espera el turno de la suite completa o del portón, según lo que declaró con `marker.js doing
+// --waiting-for "<qué>" --kind turno`; null si no declaró una espera así (las palabras de una nota libre no cuentan). Sin nota no se supone nada: una sesión quieta no está «esperando turno».
 // La espera de un pase no cuenta: a quien debe su pase lo despierta el aviso de `passWaiting`, no la fila de la suite.
 // Quien ya corre su prueba pesada según el registro de turnos (`running`, de heavy-turn.js `runningSids`) no espera,
 // aunque su nota lo diga: gana el registro.
 function suiteWaitSince(home, sid, running) {
   if (running && running.has(String(sid))) return null;
   const note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null);
-  if (!note || !require('./heavy-turn.js').isTurnWait(note.waitingFor)) return null;
+  if (!note || !require('./heavy-turn.js').isTurnWait(note)) return null;
   const since = Date.parse(note.waitingSince || note.at);
   return Number.isFinite(since) ? since : null;
 }
 
 // Lo que la sesión anotó que espera de afuera (la CI, la cola, un pedido, que algo entre, una firma, el dueño, la
 // validación) y desde cuándo; null sin una nota fresca así. Las palabras van enteras («firma» no calza en «confirma»), y la
-// espera de turno o de pase gana: ya tiene su aviso. La ventana es la fecha del archivo, como en hasFreshDoing.
-// las palabras de la espera de turno (heavy-turn.js `isTurnWait`) y las del pase, que gana sobre las de afuera
-const TURN_OR_PASS_WAIT = /suite|port[oó]n|turno|pase|adversarial/i;
+// espera de turno declarada (heavy-turn.js `isTurnWait`) o la de un pase gana: ya tiene su aviso. Una nota libre que dice
+// «suite» o «turno» sin declararla no está en la fila, así que no se calla acá. La ventana es la fecha del archivo, como en
+// hasFreshDoing.
+const PASS_WAIT = /pase|adversarial/i;
 const OUTSIDE_WAIT = /(?<![\p{L}\p{N}])(ci|colas?|pedidos?|merges?|entr(?:e|en|a|ar|ó|o)|firmas?|dueñ[oa]s?|validaci[oó]n(?:es)?)(?![\p{L}\p{N}])/iu;
 function outsideWaitOf(home, sid, now) {
   if (!hasFreshDoing(home, sid, now)) return null;
   const note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null);
   const what = note && typeof note.waitingFor === 'string' ? note.waitingFor : '';
-  if (!OUTSIDE_WAIT.test(what) || TURN_OR_PASS_WAIT.test(what)) return null;
+  const HT = require('./heavy-turn.js');
+  // la que espera el turno (declarada, o frenada por un `take` con 77) ya sale en la fila: no va dos veces
+  if (!OUTSIDE_WAIT.test(what) || PASS_WAIT.test(what) || HT.isTurnWait(note) || HT.readWait(home, sid, now, { keep: true })) return null;
   const since = Date.parse(note.waitingSince || note.at);
   return { waitingFor: label(what, 160), since: Number.isFinite(since) ? since : null };
 }
@@ -1178,10 +1181,13 @@ function keeperLines(opts, problems) {
     const K = require('./pr-keeper.js');
     const avisos = K.peekNotices({ home });
     const lines = avisos.lines.map((l) => `Coordinación: ${l}`);
-    // con el cuidador designado en otra máquina (coordination.pr_keeper_machine, T-600), ésta no lanza el suyo
-    let enOtra = false;
-    try { enOtra = (opts.keeperMachine || (() => K.maquinaDelCuidador({ home, env: opts.env || process.env })))().otra === true; } catch { enOtra = false; }
-    if (!enOtra && !K.alive({ home, ...(opts.now == null ? {} : { now: Number(opts.now) }) }) && fs.existsSync(path.join(tree, 'team-repos.json'))) {
+    // con el cuidador designado en otra máquina (coordination.pr_keeper_machine, T-600), ésta no lanza el suyo. Se
+    // pregunta sólo cuando la línea saldría: saber qué máquina es ésta puede lanzar `scutil` en macOS, y el aviso corre
+    // en cada turno. El perfil es el del árbol del aviso
+    const enOtra = () => {
+      try { return (opts.keeperMachine || (() => K.maquinaDelCuidador({ home, env: opts.env || process.env, arnes: tree })))().otra === true; } catch { return false; }
+    };
+    if (!K.alive({ home, ...(opts.now == null ? {} : { now: Number(opts.now) }) }) && fs.existsSync(path.join(tree, 'team-repos.json')) && !enOtra()) {
       lines.push(`Coordinación: el cuidador de pedidos no corre: lanzalo de fondo con node "${path.join(__dirname, 'pr-keeper.js')}" run`);
     }
     // se borran recién con los renglones ya armados para el turno
@@ -1796,6 +1802,21 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
 // El lanzador de open y close: el inyectado (las pruebas), o el de esta máquina.
 const resolveLauncher = (opts, what) => opts.launcher || claudeLauncher(opts.windows || {}, what);
 const launchArgv = (launcher, args) => [...(launcher.prefix || []), ...args];
+
+// Lo que identifica a la sesión que llama, y que una sesión que ella abre o relanza no debe heredar: las marcas de Claude
+// Code y del programa que la corre (con CLAUDE_CODE_CHILD_SESSION heredada deja de guardar la conversación de la nueva, y
+// se rompen /wip, la oficina y la designación; el esfuerzo de la madre no es el de la nueva) y su identidad, también la de
+// respaldo que lee el arnés (con el id, el socket y el token de mensajes de la madre, la nueva podría hablar en su
+// nombre). La configuración de la persona (CLAUDE_CONFIG_DIR y las demás) pasa tal cual.
+const DE_LA_SESION_MADRE = new Set(['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID',
+  'CLAUDE_CODE_BRIDGE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_NOTES_DIR',
+  'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_JOB_DIR', 'CLAUDE_PID', 'AI_AGENT', 'CLAUDE_AGENT_SDK_VERSION', 'CLAUDE_EFFORT',
+  'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID']);
+
+/** El ambiente del lanzador: el de este proceso sin lo de la sesión madre. En Windows los nombres no distinguen mayúsculas. */
+function launchEnv(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !DE_LA_SESION_MADRE.has(k.toUpperCase())));
+}
 
 /**
  * Los portones grandes que arrancaron con menos de 3 a la vez y siguen vivos (los avisos de lib/suite-times.js): uno por
@@ -3553,6 +3574,24 @@ function untrustedFolder({ name, repo, branch, slot, copy, where, said }) {
   return `Claude Code no abrió la sesión: la carpeta ${where} (${kind}) no está aprobada en esta versión de Claude Code, que pide aprobar cada copia y cada puesto aparte, aunque la principal lo esté.${said} La aprueba una persona una vez: cd ${q(where)} y claude, aceptá si pregunta y salí con /exit. Después volvé a abrir la sesión en esa misma carpeta: ${retry}. ${leftBehind({ slot, copy })} No reintenté.`;
 }
 
+// El modo de trabajo al encargar (scripts/lib/work-mode-choice.js), detrás de su LIVE: apagado hasta la salida de los
+// modos. Sin el módulo (unas skills sin el arnés al lado) no hay modos
+function wmc() {
+  try { return require(path.join(__dirname, '..', 'lib', 'work-mode-choice.js')); } catch (_) { return null; }
+}
+const MODOS_APAGADOS = 'los modos de trabajo todavía están apagados';
+
+/**
+ * `propose-modes`: los cuadros de la coordinadora con el modo que propone para cada tarea (`tasks`: `{ task, mode, why }`),
+ * de a cuatro preguntas. El click del dev queda en el registro de aprobaciones de esta sesión, y `open --mode-choice
+ * <tarea>` lo pasa a la sesión nueva.
+ */
+function proposeModes(opts = {}) {
+  const WMC = wmc();
+  if (!WMC) return { ok: false, motivo: 'no encontré scripts/lib/work-mode-choice.js' };
+  return WMC.proposeModes({ live: WMC.LIVE, casa: opts.home, sesion: sessionOf(opts), tasks: opts.tasks, tree: opts.tree });
+}
+
 /**
  * Abre una sesión de fondo con nombre y encargo. Nunca reintenta; sólo una apertura que salió bien queda anotada. Sin
  * nombre (o con «auto»), toma el primero libre de `coordination.session_names`.
@@ -3570,6 +3609,14 @@ function openNow(opts) {
   let { name } = opts;
   const auto = name === undefined || name === null || name === '' || name === 'auto';
   const no = (message) => ({ ok: false, message: oneLine(message) });
+  // `--mode-choice <tarea>`: el modo que eligió el dev en el cuadro de la coordinadora. Apagado, no abre nada
+  // `--proposal <modo> --why "<porqué>"`: con la persona ausente, la propuesta de la coordinadora queda como nota del
+  // predeterminado. Una de las dos, nunca las dos
+  if (opts.modeChoice != null && opts.proposal != null) return no('--mode-choice y --proposal no van juntas: no la abrí.');
+  // `opts.wmc`: el módulo de los modos que pasa una prueba (prendido); si no, el de verdad
+  const WMC = opts.modeChoice != null || opts.proposal != null ? (opts.wmc || wmc()) : null;
+  if (opts.modeChoice != null && (!WMC || !WMC.LIVE)) return no(`--mode-choice: ${MODOS_APAGADOS}: no la abrí.`);
+  if (opts.proposal != null && (!WMC || !WMC.LIVE)) return no(`--proposal: ${MODOS_APAGADOS}: no la abrí.`);
   if (isCodex(env) && !opts.launcher) return no('Codex no tiene cómo abrir una sesión de fondo: esa sesión la abre el dueño.');
   if (!auto && !NAME_RE.test(String(name))) return no('El nombre de la sesión va con letras, números, guion o guion bajo, sin espacios: no la abrí.');
   const s = capCheck({ ...opts, home, env, now });
@@ -3657,7 +3704,16 @@ function openNow(opts) {
   if (!fs.existsSync(where)) return no(`La carpeta ${where} no existe: no la abrí.`);
   // Si no abrió, el puesto vuelve a quedar libre, la copia se borra, y la rama que se creó para el trabajo no queda. Lo
   // que se reusó ya estaba: queda como estaba.
+  // la elección pendiente que dejó esta apertura vale sólo para la sesión que se abre: si no abrió, se borra, o la
+  // tomaría la próxima sesión que entre en esta carpeta
+  let pendienteAbierta = null;
+  const soltarPendiente = () => {
+    if (!pendienteAbierta) return;
+    try { fs.rmSync(pendienteAbierta, { force: true }); } catch (_) { /* queda en el disco: la frena su frescura de 30 minutos */ }
+    pendienteAbierta = null;
+  };
   const fail = (message) => {
+    soltarPendiente();
     if (opts.reuse) return no(`${message} La ${slot ? 'carpeta del puesto' : 'copia'} ${where} queda como estaba.`);
     if (slot) {
       workSlots.release({ home, env, slot: slot.path, owner: { name } });
@@ -3677,13 +3733,24 @@ function openNow(opts) {
     : copy
       ? `${task}${heavyRule} — Trabajás en la copia ${copy.path}, en la rama ${copy.branch}. Al terminar, dejá todo commiteado, empujado y con su pedido abierto.`
       : `${task}${heavyRule}`;
+  // la elección pendiente de la sesión nueva, antes de lanzarla: su primera entrada la consume
+  if (WMC && opts.modeChoice != null) {
+    const mc = WMC.openChoice({ live: WMC.LIVE, casa: home, tarea: opts.modeChoice, coordinadora: sessionOf({ ...opts, env }), name, cwd: where, ahora: now });
+    if (!mc.ok) return fail(`--mode-choice: ${mc.motivo}: no la abrí.`);
+    pendienteAbierta = mc.pendiente || null;
+  }
+  if (WMC && opts.proposal != null) {
+    const mp = WMC.openProposal({ live: WMC.LIVE, casa: home, mode: opts.proposal, why: opts.why, coordinadora: sessionOf({ ...opts, env }), name, cwd: where, ahora: now });
+    if (!mp.ok) return fail(`--proposal: ${mp.motivo}: no la abrí.`);
+    pendienteAbierta = mp.pendiente || null;
+  }
   const launcher = resolveLauncher(opts);
   if (launcher.error) return fail(launcher.error);
   const timeoutMs = opts.timeoutMs || LAUNCH_TIMEOUT_MS;
   // con control remoto a su nombre, el dueño la ve y la maneja desde claude.ai/code o el celular
   const modeArgs = pm.mode === 'default' ? [] : ['--permission-mode', pm.mode];
   const r = spawnSync(launcher.bin, launchArgv(launcher, ['--bg', '-n', name, ...modeArgs, '--remote-control', name, '--', job]), {
-    cwd: where, encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    cwd: where, encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv(),
   });
   if (r.error && r.error.code === 'ENOENT') return fail(`Claude Code no está instalado en esta máquina (no encontré ${launcher.bin}): no abrí la sesión.`);
   // sin respuesta no se sabe si abrió: el puesto queda tomado, mejor que dos sesiones en la misma carpeta
@@ -3701,6 +3768,7 @@ function openNow(opts) {
       const line = untrustedSaid(out);
       const said = line ? ` Claude Code dijo: «${line}».` : '';
       if (!slot && !copy) return fail(`La carpeta ${where} todavía no está aprobada para Claude Code: la abre el dueño una vez. Mientras tanto, la sesión la abre el dueño y yo le doy el encargo.${said}`);
+      soltarPendiente();
       return no(untrustedFolder({ name, repo: opts.repo, branch: opts.branch, slot, copy, where, said }));
     }
     return fail(`El lanzador falló: ${first || (r.signal ? `lo cortó la señal ${r.signal}` : `salió con código ${r.status}`)}. No reintenté.`);
@@ -4103,7 +4171,7 @@ function jobVerbs(opts, id, what) {
   const why = (r) => (r.error ? (r.error.code || r.error.message) : (`${r.stderr || ''}\n${r.stdout || ''}`.split('\n').map((l) => l.trim()).find(Boolean) || `salió con código ${r.status}`));
   return {
     run: (verb) => {
-      const r = spawnSync(launcher.bin, launchArgv(launcher, [verb, id]), { encoding: 'utf8', timeout: opts.timeoutMs || LAUNCH_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const r = spawnSync(launcher.bin, launchArgv(launcher, [verb, id]), { encoding: 'utf8', timeout: opts.timeoutMs || LAUNCH_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv() });
       return r.error || r.status !== 0 ? why(r) : null;
     },
   };
@@ -4664,9 +4732,21 @@ function main(argv) {
       process.stderr.write('coordination.js: open no elige el modo de permisos: copia el de la sesión que lo llama.\n');
       return 2;
     }
-    const r = open({ ...base, name: f.name, cwd: f.cwd, repo: f.repo, branch: f.branch, slot: f.slot === true, reuse: f.reuse === true, task: f.rest.join(' '), timeoutMs: f['timeout-ms'] ? Number(f['timeout-ms']) : undefined });
+    const r = open({ ...base, name: f.name, cwd: f.cwd, repo: f.repo, branch: f.branch, slot: f.slot === true, reuse: f.reuse === true, task: f.rest.join(' '), timeoutMs: f['timeout-ms'] ? Number(f['timeout-ms']) : undefined, ...(f['mode-choice'] !== undefined ? { modeChoice: f['mode-choice'] } : {}), ...(f.proposal !== undefined ? { proposal: f.proposal, why: f.why } : {}) });
     process.stdout.write(`${r.message}\n`);
     return r.ok ? 0 : 1;
+  }
+  if (cmd === 'propose-modes') {
+    // una tarea por renglón: --task "<encargo>" --mode <id> --why "<porqué>", repetidos
+    const tasks = [];
+    for (let i = 0; i < more.length; i += 1) {
+      const [k, v] = [more[i], more[i + 1]];
+      if (k === '--task') { tasks.push({ task: v }); i += 1; } else if ((k === '--mode' || k === '--why') && tasks.length) { tasks[tasks.length - 1][k.slice(2)] = v; i += 1; }
+    }
+    const r = proposeModes({ ...base, home: require('os').homedir(), tasks });
+    if (!r.ok) { process.stderr.write(`coordination.js: ${r.motivo}\n`); return 1; }
+    process.stdout.write(`${JSON.stringify({ cuadros: r.cuadros, tareas: r.tareas }, null, 2)}\n`);
+    return 0;
   }
   if (cmd === 'close') {
     const r = close({ ...base, name: f.name });
@@ -4714,7 +4794,7 @@ function main(argv) {
     (r.code === 0 ? process.stdout : process.stderr).write(`${r.code === 0 ? '' : 'coordination.js: '}${r.message}\n`);
     return r.code;
   }
-  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) -- <encargo> | close --name <n> | stop --name <n> | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" | watch-tasks [<ruta> | --off]\n');
+  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] -- <encargo> | propose-modes (--task "<encargo>" --mode <id> --why "<porqué>")… | close --name <n> | stop --name <n> | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" | watch-tasks [<ruta> | --off]\n');
   return 2;
 }
 
@@ -4724,6 +4804,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
