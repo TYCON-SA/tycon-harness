@@ -137,7 +137,7 @@ function logLine(stateDir, now, text) {
 
 /**
  * El repo del arnés, si el remoto es el repo PÚBLICO que el arnés que corre declara suyo: su identidad en la capa de
- * plataforma (o `{ undeclared }` si team-repos.json no lo declara, con `why` si la capa de plataforma no cargó); si no,
+ * plataforma (o `{ undeclared }` si team-repos.json no lo declara, con `why` si la capa de plataforma falló); si no,
  * null.
  */
 function harnessRepo(remoteUrl, { H = require(path.join(ROOT, 'scripts', 'lib', 'harness-repo.js')), P, root = ROOT } = {}) {
@@ -253,23 +253,29 @@ async function askWithLimit(repo, { stateDir, now, fresh = false, run = runWithL
 }
 
 /**
- * Qué dice una respuesta de la plataforma para las ramas que se empujan: `{ wait, tooMany, total, nuevas, running, mine,
- * unknown }`. `nuevas` son las ramas que arrancan una ejecución más: no las de un pedido en borrador (su CI no corre) ni
- * las de un pedido que ya tiene la CI en marcha (la reemplaza). `total` cuenta los pedidos con la CI en marcha, también
- * los de las ramas que se empujan (`mine`, con su número): esos siguen ocupando su lugar. `tooMany`: el empuje solo ya
- * pasa el tope, y esperar no lo arregla.
+ * Qué dice una respuesta de la plataforma para las ramas que se empujan: `{ wait, tooMany, own, total, nuevas, running,
+ * mine, unknown }`. `nuevas` son las ramas que arrancan una ejecución más: no las de un pedido en borrador (su CI no
+ * corre) ni las de un pedido que ya tiene la CI en marcha (la reemplaza). `total` cuenta los pedidos con la CI en marcha,
+ * también los de las ramas que se empujan (`mine`, con su número): esos siguen ocupando su lugar. `own` son las ramas
+ * del empuje que van a quedar con la CI en marcha; `tooMany`: son más que el tope, y esperar no lo arregla.
  */
 function verdict(g, pushed) {
   const draftOf = new Map(g.open.map((p) => [String(p.sourceBranch), p.draft === true]));
-  const numberOf = new Map(g.open.map((p) => [String(p.sourceBranch), Number(p.number)]));
+  // el pedido de una rama: si hay más de uno abierto con ese nombre (uno desde una copia ajena del repo), el que alguna
+  // ejecución nombra; si ninguna lo dice, el último de la lista
+  const named = new Set(g.runs.filter((r) => r && r.changeRequest !== undefined).map((r) => Number(r.changeRequest)));
+  const numberOf = (branch) => { const all = g.open.filter((p) => String(p.sourceBranch) === branch).map((p) => Number(p.number)); return all.find((n) => named.has(n)) ?? all[all.length - 1]; };
   const counted = countRunning({ runs: g.runs, open: g.open, pushed });
-  const mine = counted.mine.map((branch) => ({ number: numberOf.get(branch), branch }));
+  const mine = counted.mine.map((branch) => ({ number: numberOf(branch), branch }));
   const nuevas = pushed.filter((b) => draftOf.get(b) !== true && !counted.mine.includes(b));
   const total = counted.running.length + mine.length;
   // sin ninguna rama que arranque una ejecución, sale; con alguna, sale si entra en el tope
   const wait = nuevas.length > 0 && total + nuevas.length > MAX_RUNNING;
-  const tooMany = nuevas.length > 0 && mine.length + nuevas.length > MAX_RUNNING;
-  return { wait, tooMany, total, nuevas, running: counted.running, mine, unknown: nuevas.length ? counted.unknown : 0 };
+  // las ramas del empuje que van a tener la CI en marcha cuando las demás terminen: las nuevas y las propias que ya
+  // corren, salvo las de un pedido en borrador (su ejecución termina y no vuelve a arrancar)
+  const own = nuevas.length + mine.filter((m) => draftOf.get(m.branch) !== true).length;
+  const tooMany = nuevas.length > 0 && own > MAX_RUNNING;
+  return { wait, tooMany, own, total, nuevas, running: counted.running, mine, unknown: nuevas.length ? counted.unknown : 0 };
 }
 
 /**
@@ -306,7 +312,7 @@ async function decide({ remoteUrl, input, top, now = Date.now(), stateDir = null
     return {
       code: 1,
       lines: [
-        `⛔ EMPUJE EN ESPERA — este empuje lleva ${v.mine.length + v.nuevas.length} ramas que arrancan su CI o ya la tienen en marcha, y el tope de pedidos con la CI en marcha es ${MAX_RUNNING}: así no sale nunca.`,
+        `⛔ EMPUJE EN ESPERA — este empuje lleva ${v.own} ramas que arrancan su CI o ya la tienen en marcha, y el tope de pedidos con la CI en marcha es ${MAX_RUNNING}: así no sale nunca.`,
         `   Empujá de a menos ramas (ahora hay ${v.total} en marcha).`,
         '   Nada salió.',
       ],

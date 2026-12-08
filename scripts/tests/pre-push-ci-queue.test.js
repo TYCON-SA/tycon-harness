@@ -131,6 +131,18 @@ test('decide_LaRamaCuyoPedidoYaCorreNoSumaYCuatroRamasNoSalenNunca', async () =>
   assert.strictEqual(unaCorre.code, 1);
   assert.match(unaCorre.lines[0], /este empuje lleva 4 ramas que arrancan su CI o ya la tienen en marcha/);
   assert.match(unaCorre.lines[1], /Empujá de a menos ramas \(ahora hay 1 en marcha\)/);
+  // si la que ya corre es de un pedido en borrador, su ejecución termina y no vuelve: quedan 3 nuevas, que entran en el
+  // tope. Espera, pero no es «no sale nunca»
+  const enBorrador = await Q.decide(base({ ask: enMarcha(0, [{ branch: 'wt/a' }], [{ number: 300, sourceBranch: 'wt/a', draft: true }]), input: ['a', 'b', 'c', 'd'].map((b) => push(`wt/${b}`)).join('') }));
+  assert.strictEqual(enBorrador.code, 1);
+  assert.match(enBorrador.lines[0], /hay 1 pedidos del arnés .*\(este empuje suma 3\)/);
+  assert.ok(!enBorrador.lines.some((l) => /no sale nunca/.test(l)), enBorrador.lines.join(' | '));
+  // dos pedidos abiertos de la misma rama (uno desde una copia ajena del repo): el aviso nombra el que tiene la CI en
+  // marcha, no el último de la lista
+  const dosDeLaMisma = enMarcha(2, [{ changeRequest: 200 }], [abierto(200, 'wt/yo'), abierto(201, 'wt/yo')]);
+  const cual = await Q.decide(base({ ask: dosDeLaMisma, input: push('wt/yo') + push('wt/otra') }));
+  assert.strictEqual(cual.code, 1);
+  assert.match(cual.lines[0], /#200 \(wt\/yo, que este empuje reemplazaría\)/);
 });
 
 test('decide_OtroRepoOtraOrganizacionUnBorradoOUnaMarca_NoLoTocan', async () => {
