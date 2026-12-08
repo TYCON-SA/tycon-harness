@@ -117,10 +117,10 @@ TAL CUAL, en la terminal; si una salida no es la esperada, PARÁ y mostrámela t
 - Mi terminal: echo $SHELL. Si dice bash, el archivo de configuración es ~/.bashrc; si dice zsh, ~/.zshrc. Usá ese en
   lugar de <rc> abajo.
 
-A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa la versión 3.7.2 (archivo engram-version
+A. engram — memoria del agente entre sesiones. No pide cuenta. El arnés fija la versión 3.7.2 (archivo engram-version
    del arnés).
    A1. Se baja la versión 3.7.2 de las versiones publicadas de engram (NO con Homebrew: brew instala la última, que no es la
-       del equipo). Primero: uname -m  →  x86_64 es amd64; aarch64 es arm64. Con ese valor en lugar de <arq>:
+       que fija el arnés). Primero: uname -m  →  x86_64 es amd64; aarch64 es arm64. Con ese valor en lugar de <arq>:
            cd /tmp && curl -fsSLO https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/engram_3.7.2_linux_<arq>.tar.gz && tar xzf engram_3.7.2_linux_<arq>.tar.gz && mkdir -p ~/.local/bin && mv engram ~/.local/bin/ && hash -r
            which engram && engram version
        Esperado: ~/.local/bin/engram y «engram 3.7.2» (si además avisa que hay una versión nueva, ignoralo). Si which no
@@ -133,7 +133,8 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
        memoria). Después PRENDER engram.
    Nota: la memoria viaja en los commits sólo en los repos que tienen un archivo .engram-project
    (~/.claude/tycon-harness/guides/integrations/engram-workflow.md).
-   CUANDO EL EQUIPO CAMBIE DE VERSIÓN (el arranque lo avisa): no se repite este paso. Lo hace un guion que respalda
+   CUANDO EL ARNÉS FIJE OTRA VERSIÓN: no se repite este paso. Se actualiza sola, de fondo, al cerrarse la última sesión
+   de Claude Code (el arranque lo avisa y, si no pudo, dice por qué). Para hacerlo ya, lo hace un guion que respalda
    la memoria y la cuenta antes y después; si algo baja, avisa y da el comando para volver. PARÁ y decime que cierre TODAS las sesiones de
    Claude Code y de Codex y que en una terminal corra:
        node ~/.claude/tycon-harness/scripts/setup/engram-upgrade.js --status

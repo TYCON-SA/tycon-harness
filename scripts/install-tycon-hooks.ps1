@@ -1275,17 +1275,15 @@ if ((Test-Path $importLineJs) -and (Get-Command node -ErrorAction SilentlyContin
 # ▲ CLAUDE_OFF
 
 # ============================================================
-# Versión de engram vs el pin del equipo. AVISA, nunca actualiza.
+# Versión de engram vs la que fija el arnés. AVISA, nunca actualiza desde acá (lo hace el cierre de sesión).
 # Ver el header de check-engram-version.sh. Opt-out: TYCON_NO_ENGRAM_VERSION_CHECK=1.
 # ============================================================
 $engramVerCheck = Join-Path (Join-Path $PSScriptRoot 'setup') 'check-engram-version.ps1'
 # los chequeos de engram sólo con la integración prendida
 if ((Integ-Prendida 'engram') -and (Test-Path $engramVerCheck)) {
     if ($Check) {
-        # -Check no escribe: el -Check del guion no anota el sello, y con la variable no se actualiza nada (espejo del .sh)
-        $prevAuto = $env:TYCON_ENGRAM_AUTO_UPGRADE; $env:TYCON_ENGRAM_AUTO_UPGRADE = '0'
+        # -Check no escribe: el -Check del guion no anota los sellos. El chequeo no actualiza engram nunca (espejo del .sh)
         try { & $engramVerCheck -Check } catch { }
-        finally { if ($null -eq $prevAuto) { Remove-Item Env:TYCON_ENGRAM_AUTO_UPGRADE -ErrorAction SilentlyContinue } else { $env:TYCON_ENGRAM_AUTO_UPGRADE = $prevAuto } }
     } else { try { & $engramVerCheck } catch { } }
 
 # ============================================================
