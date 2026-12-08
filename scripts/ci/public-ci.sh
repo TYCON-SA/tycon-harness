@@ -617,7 +617,7 @@ pr_skips() {
   fi
 }
 
-# Lo que eligió el pedido, en el resumen de la ejecución de GitHub (sin GITHUB_STEP_SUMMARY, sólo la salida): una línea
+# Lo que eligió el pedido, en el resumen de la ejecución (sin GITHUB_STEP_SUMMARY, sólo la salida): una línea
 # y, si se da, la lista de lo que no corrió. Nunca cambia un veredicto.
 pr_summary() {
   [ -n "${GITHUB_STEP_SUMMARY:-}" ] || return 0
