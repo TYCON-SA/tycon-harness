@@ -971,10 +971,9 @@ const LARGO_DEL_COMANDO_TAL_CUAL = 160;
 /**
  * «Qué hace» de una firma sin fuente propia: sobre qué actúa el pedido. `palabras`: el pedido a un guion de firma del
  * arnés (`[guion, subcomando, …]`), que se dice en palabras si se lee con seguridad; null si es otro comando (un escape,
- * un merge). Lo que no se dice en palabras se muestra tal cual: el comando como se escribió, sin cambiarle nada (sólo
- * el usuario y la clave de una dirección). Si es largo, o tiene más de un renglón (en uno solo se leería otro comando:
- * lo que sigue a un «#» pasaría por comentario), el cuadro no lo muestra a medias: manda a leerlo en el detalle. Nunca
- * vacío.
+ * un merge). Lo que no se dice en palabras se muestra tal cual: el comando como se escribió, sin cambiarle nada. Si es
+ * largo, o tiene más de un renglón o un carácter que no se ve (en un renglón se leería otro comando: lo que sigue a un
+ * «#» pasaría por comentario), el cuadro no lo muestra a medias: manda a leerlo en el detalle. Nunca vacío.
  */
 function sobreQueActua(palabras, comando) {
   const dicho = palabras && palabras.length > 1 ? renglonDelGuion(palabras.map(String)) : null;
@@ -984,12 +983,10 @@ function sobreQueActua(palabras, comando) {
   // un salto de línea, un blanco que no es un espacio, o un carácter que no se ve (de control, de formato) separa
   // palabras o comandos de otra forma que la que se vería en un renglón
   if (/[^\S ]/.test(texto) || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(texto)) return 'El comando tiene más de un renglón o caracteres que no se ven, y en un renglón se leería distinto: leelo entero en el detalle antes de firmar';
-  // de una dirección sale sólo el usuario y la clave: lo que va entre «://» y la primera «@» del servidor (una «@»
-  // después de «/», «?» o «#» es parte de la dirección, no una clave)
-  const crudo = texto.replace(/(:\/\/)[^@/?#\s]+@/g, '$1');
-  if (crudo.length > LARGO_DEL_COMANDO_TAL_CUAL) return 'El comando es largo para el cuadro: leelo entero en el detalle antes de firmar';
-  // entre comillas: se ve dónde empieza y dónde termina (un punto final es del comando, no de la frase)
-  return `El comando, tal cual: «${crudo}»`;
+  if (texto.length > LARGO_DEL_COMANDO_TAL_CUAL) return 'El comando es largo para el cuadro: leelo entero en el detalle antes de firmar';
+  // tal cual es sin ningún cambio: cualquier recorte (el de la clave de una dirección se probó) puede mostrar otro
+  // comando. Entre comillas: se ve dónde empieza y dónde termina (un punto final es del comando, no de la frase)
+  return `El comando, tal cual: «${texto}»`;
 }
 
 /**

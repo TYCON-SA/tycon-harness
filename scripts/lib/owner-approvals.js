@@ -567,8 +567,10 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
   }
   alDetalle('Lo que se aprueba', enUnRenglon(que), lo);
   if (todo) detalle.push(`Completo en: ${todo}`);
-  // un comando de varios renglones, con cada salto a la vista: en un solo renglón se leería otro comando
-  if (comando) detalle.push(`El comando: ${String(comando).trim().split(/\r?\n/).map(enUnRenglon).filter(Boolean).join(' [renglón nuevo] ')}`);
+  // un comando de varios renglones, con cada salto a la vista (en un solo renglón se leería otro comando), y cada
+  // carácter que no se ve (un blanco que no es un espacio, uno de control o de formato), por su código
+  const aLaVista = (l) => l.replace(/[^\S ]|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}]`).replace(/ +/g, ' ').trim();
+  if (comando) detalle.push(`El comando: ${String(comando).trim().split(/\r?\n/).map(aLaVista).filter(Boolean).join(' [renglón nuevo] ')}`);
   return { sello, texto, pregunta, opciones: [APRUEBA, NIEGA], detalle, largo: pregunta.length, tope: LARGO_EN_TELEFONO, pasaElTope: pregunta.length > LARGO_EN_TELEFONO,
     ...(soloClick ? { soloClick: true, descripciones } : {}), ...(clickDelDueno && !soloClick ? { clickDelDueno: true } : {}) };
 }

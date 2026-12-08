@@ -2713,11 +2713,10 @@ test('SignatureSources_NoSourceSignature_NeverBlind_NeverAFalseSentence @T-615',
     'bash scripts/prepara.sh && gh pr merge 12 --admin', 'xargs gh pr merge --admin < numeros.txt', 'npm test']) assert.strictEqual(de(comando), talCual(`${comando}`), comando);
   // dos pedidos distintos, dos renglones distintos
   assert.notStrictEqual(de('gh pr merge 12 --admin'), de('gh pr merge 2461 --admin'));
-  // lo único que se le saca es el usuario y la clave de una dirección
-  assert.strictEqual(de(`curl https://usuario:clave-secreta${EN}otro.example/x`), talCual(`curl https://otro.example/x`));
-  // 🔴 y sólo eso: una arroba después de «?», «#» o «/» es parte de la dirección, y el servidor no se pierde
-  for (const direccion of [`curl https://api.example.com?correo=juan${EN}acme.example`, `curl https://api.example.com#juan${EN}acme.example`, `curl https://api.example.com/de/juan${EN}acme.example`])
-    assert.strictEqual(de(direccion), talCual(direccion), direccion);
+  // 🔴 tal cual es sin ningún cambio: tampoco se le recorta nada a una dirección (un recorte de la clave se probó, y con
+  // una arroba más adelante mostraba otro servidor)
+  for (const direccion of [`curl https://usuario:una-clave${EN}otro.example/x`, `curl https://api.example.com?correo=juan${EN}acme.example`, `curl https://api.example.com#juan${EN}acme.example`,
+    `curl -d '{"url":"https://hooks.example.com","avisar":"ops${EN}acme.example"}' https://api.example.com/hooks`]) assert.strictEqual(de(direccion), talCual(direccion), direccion);
   // 🔴 el comando va entre comillas, con su punto final si lo tiene: «git add .» no es «git add»
   assert.strictEqual(de('git add .'), 'El comando, tal cual: «git add .»');
   assert.notStrictEqual(de('git add .'), de('git add'));
@@ -2729,7 +2728,7 @@ test('SignatureSources_NoSourceSignature_NeverBlind_NeverAFalseSentence @T-615',
   const VARIOS = 'El comando tiene más de un renglón o caracteres que no se ven, y en un renglón se leería distinto: leelo entero en el detalle antes de firmar';
   assert.strictEqual(de('gh pr merge 12 --admin # nota\ngit push -f origin rama'), VARIOS);
   assert.strictEqual(de('echo listo\r\ngh pr merge 13 --admin'), VARIOS);
-  for (const codigo of [0x2028, 0x00a0, 0x200b, 0x0009, 0x202e]) assert.strictEqual(de(`git push ori${String.fromCharCode(codigo)}gin rama`), VARIOS, `U+${codigo.toString(16)}`);
+  for (const codigo of [0x2028, 0x00a0, 0x200b, 0x0009, 0x202e, 0x001b, 0x007f]) assert.strictEqual(de(`git push ori${String.fromCharCode(codigo)}gin rama`), VARIOS, `U+${codigo.toString(16)}`);
   // sin comando, lo dice y manda al detalle
   assert.strictEqual(de(''), 'No pude leer sobre qué actúa este pedido: miralo entero en el detalle antes de firmar');
   // por la ventana: el cuadro real muestra el comando como se escribió (con sus rutas: un `cd` a otro repo no queda en
@@ -2749,6 +2748,10 @@ test('SignatureSources_NoSourceSignature_NeverBlind_NeverAFalseSentence @T-615',
   assert.ok(varios.pregunta, varios.error);
   assert.strictEqual(queHaceDe(varios), VARIOS, varios.pregunta);
   assert.strictEqual(enElDetalle(varios, 'El comando:'), 'El comando: gh pr merge 12 --admin # nota [renglón nuevo] git push -f origin rama');
+  // y un carácter que no se ve queda en el detalle por su código
+  const conTabulador = por(`gh pr merge 12 --admin${String.fromCharCode(9)}--auto${String.fromCharCode(0x200b)}`);
+  assert.strictEqual(queHaceDe(conTabulador), VARIOS, conTabulador.pregunta || conTabulador.error);
+  assert.strictEqual(enElDetalle(conTabulador, 'El comando:'), 'El comando: gh pr merge 12 --admin[U+0009]--auto[U+200B]');
   // 🔴 por la ventana, el punto final del comando llega al cuadro: el punto de la frase va después de las comillas
   const conPunto = por('gh pr merge 12 --admin && git add .');
   assert.ok(conPunto.pregunta && conPunto.pregunta.includes('El comando, tal cual: «gh pr merge 12 --admin && git add .». Si sale mal: '), conPunto.pregunta || conPunto.error);
