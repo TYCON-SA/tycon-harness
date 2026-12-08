@@ -965,6 +965,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 9.4: los temas que el arnés reconoce, por tecnología — la lista cerrada de siete temas, los detectores del núcleo y los de los paquetes, la lista de un repo (qué temas puede elegir y qué no mira), los hallazgos de un cambio y la línea de comandos; nadie la usa todavía en la corrida.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/topics.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.46: una persona marca cada criterio de la guía como probado a mano — la opción de la organización, la muestra, la marca con el ok de la persona y el freno del cierre.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/manual-checks.test.js",
@@ -3154,6 +3160,12 @@
       "requiere": []
     },
     {
+      "__nota": "los pendientes en GitHub y en Azure DevOps por la puerta: crear sin duplicar, listar los abiertos, cerrar, lectura cortada no_medido y el caso Windows. Con el gh y el az de mentira, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/pending-connectors.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "con el tablero en el sitio, la foto de cada máquina sale sin sus filas y el tablero se dibuja una vez (historia 8.342): la oficina local junta los dos, Oficinas lo recibe aparte.",
       "raiz": "arnes",
       "ruta": "tests/office-shared-board-view.test.js",
@@ -3373,6 +3385,11 @@
     {
       "raiz": "arnes",
       "ruta": "tests/coordination-close-heir.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/coordination-launch-env.test.js",
       "requiere": []
     },
     {
@@ -4276,6 +4293,12 @@
       "__nota": "story 8.319: en Windows el freno y la lista de firmas del dueño ofrecen sólo la vía de firma que anda en esa consola; el comando de la terminal se pega tal cual; adhoc set con --repo; el «aprobado» encolado vale.",
       "raiz": "arnes",
       "ruta": "tests/windows-signature-routes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "en Windows la firma de un cambio de controles sale con un click desde la pestaña: entra por la entrada de node del guion, que la consola lanza directo (la cadena de tres niveles medida). `pending` da ese comando, el freno da su cuadro y el guion lo comprueba; siguen negados el guion de bash por la pestaña, la entrada de una copia, otros argumentos, la consola PowerShell y, en Mac y Linux, la entrada de node. Árboles de procesos inventados con la forma medida, casa y repo de juguete con mkdtemp; unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-control-signature.test.js",
       "requiere": []
     },
     {

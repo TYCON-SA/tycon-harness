@@ -68,6 +68,8 @@ test('T2 Autonomia_TextoDelBloqueo_SinTerminal @T-453', () => {
 // 🔴 Falla con: no hay quién reconozca un comando de firma por terminal en lo que la coordinadora le escribe al dueño
 test('T3 Ofertas_ReconoceLasFormasDeFirmarEnLaTerminal @T-453', () => {
   for (const s of [`node ${MARKER} resume-autonomy --terminal --for-session abc`, 'bash ~/.tycon/harness/scripts/ci/run-base-controls.sh approve --root /x --file a --rev b',
+    // la constancia de controles por su entrada de node, la forma con que se pide en Windows
+    "node 'C:/Users/x/.tycon/harness/scripts/ci/run-base-controls-window.js' approve --root /x --file a --rev b",
     'node harness.js sign adversarial-skip --reason x', 'corré `marker.js waive-critical --rule X --reason y --terminal`']) {
     assert.ok(TO.ofertas(s).length > 0, s);
   }

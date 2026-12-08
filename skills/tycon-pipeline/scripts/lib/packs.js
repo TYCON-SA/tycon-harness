@@ -37,6 +37,9 @@
  *   corto busca en las líneas del cambio (lib/source-signals.js); una señal rota es un aviso, no un paquete roto
  *   "ciLocalChecks"?: [ { "name", "run", "whenFile"?, "timeoutSeconds"? } ]   ← los controles de la CI que corren en
  *   local antes de la foto del pull request (lib/ci-local-checks.js); uno mal escrito frena el cierre con «no medido»
+ *   "topics"?: [ { "id", "name", "says" } ] y "topicSignals"?: [ { "id", "topic", "pattern" | "path", "files"?, "exclude"?,
+ *   "says" } ]   ← los temas que suma el paquete y sus detectores (lib/topics.js); una entrada rota es un aviso. Una señal
+ *   de `shortPathSignals` con `"topic"` también es un detector de ese tema
  *   `skills` y `agents`: carpetas DEL PAQUETE (rutas relativas a su carpeta, sin salir de ella) con sus skills
  *   y sus agentes. Un revisor se busca primero en `agents` del paquete y después en la carpeta de agentes de la raíz; el
  *   mismo nombre en los dos lugares es un paquete roto (no se sabe cuál corre).
@@ -66,7 +69,7 @@ const path = require('path');
 const RAIZ_AGENT_SKILLS = path.resolve(__dirname, '..', '..', '..', '..');
 
 const VOCABULARIO = Object.freeze({
-  manifiesto: Object.freeze(['name', 'description', 'guides', 'skills', 'agents', 'reviewers', 'siblings', 'shortPathSignals', 'ciLocalChecks']),
+  manifiesto: Object.freeze(['name', 'description', 'guides', 'skills', 'agents', 'reviewers', 'siblings', 'shortPathSignals', 'ciLocalChecks', 'topics', 'topicSignals']),
   hermano: Object.freeze(['path', 'name']),
   revisor: Object.freeze(['agent', 'group', 'when', 'surface', 'depth', 'prefixes', 'needsStory', 'prompt', 'model', 'note']),
   condicion: Object.freeze(['all', 'any', 'no', 'detection', 'files', 'added']),
@@ -252,6 +255,11 @@ function validarManifiesto(json, { archivo, agentsDir, nucleo = [], banderas = [
       });
     }
   }
+  // los temas que suma el paquete y sus detectores: aquí sólo la forma de lista; lo de adentro lo valida topics.js, y
+  // una entrada rota es un aviso, no un paquete roto
+  for (const clave of ['topics', 'topicSignals']) {
+    if (json[clave] != null && !Array.isArray(json[clave])) err(null, `«${clave}» tiene que ser una lista`);
+  }
   if (!Array.isArray(json.reviewers) || !json.reviewers.length) {
     err(null, '«reviewers» tiene que ser una lista no vacía');
     return errores;
@@ -387,6 +395,9 @@ function cargarPaquetes({ packsDir, agentsDir, nucleo = [], banderas = [] } = {}
       senales: json.shortPathSignals == null ? [] : json.shortPathSignals,
       // los controles de la CI que corren en local: los valida ci-local-checks.js, y uno mal escrito frena el cierre
       controlesDeCi: json.ciLocalChecks == null ? [] : json.ciLocalChecks,
+      // los temas que suma el paquete y sus detectores: los valida topics.js, y una entrada rota es un aviso
+      temas: json.topics == null ? [] : json.topics,
+      detectoresDeTema: json.topicSignals == null ? [] : json.topicSignals,
       // las notas para los revisores del núcleo: [{ revisor, ruta }] (lib/reviewer-notes.js)
       notas: require('./reviewer-notes.js').listarNotas(p.dir),
     });
