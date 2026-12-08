@@ -1122,7 +1122,7 @@ function hourOfNote(d) {
 // una espera que ya empieza diciéndolo («espera a main (main-1)») no lo dice dos veces
 const waitText = (w) => (/^espera\b/i.test(String(w)) ? String(w) : `espera ${w}`);
 // a qué espera, si la nota lo dice: la oficina la pone en su grupo
-const waitingKindOf = (d) => (d.waitingKind === 'main' || d.waitingKind === 'session' ? { waitingKind: d.waitingKind } : {});
+const waitingKindOf = (d) => (['main', 'session', 'turno'].includes(d.waitingKind) ? { waitingKind: d.waitingKind } : {});
 // la espera vencida (T-537): qué esperaba y el día que se anotó por última vez
 const expiredEnd = (e) => `venció la espera «${e.waitExpired}» (anotada el ${new Date(e.waitExpiredAt).getDate()}/${new Date(e.waitExpiredAt).getMonth() + 1}, ${hhmm(e.waitExpiredAt)})`;
 const waitingEnd = (d) => {
@@ -1562,7 +1562,7 @@ function buildWip(opts = {}) {
     const waitSince = Date.parse(d.waitingSince);
     // la espera de turno de quien ya corre su prueba pesada tampoco: la nota y el registro de turnos no coinciden, y gana
     // el registro
-    const turnRuns = runningHeavy.has(sid) && require('./heavy-turn.js').isTurnWait(d.waitingFor);
+    const turnRuns = runningHeavy.has(sid) && require('./heavy-turn.js').isTurnWait(d);
     if (turnRuns || (d.waitingFor && sessions.get(sid) && sessions.get(sid).busy && Number.isFinite(waitSince) && nowMs - waitSince > WAIT_OUTLIVED_MS)) {
       if (!d.text) continue;
       d = { ...d, waitingFor: undefined, waitingSince: undefined };

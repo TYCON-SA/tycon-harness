@@ -337,10 +337,10 @@ The same notice carries two more things:
   only says it does not conflict.
 - **The session waiting for room for its pass.** It has to launch one and another holds the place: it shows up with who holds
   it, and once freed, with "can launch". Nothing wakes it by itself: the coordinator tells it.
-- **The full-suite queue, stalled.** If no full suite is running and some session noted that it waits for its turn
-  (`marker.js doing --waiting-for` with «suite», «portón» or «turno»), it shows "no corre ninguna suite completa y hay N
-  esperando turno: dale el «arrancá» a X", with X the one waiting longest. Without that note it does not show: an idle
-  session is not waiting for its turn. Waiting for a pass does not count: the notice above wakes the session that owes its pass.
+- **The full-suite queue, stalled.** If no full suite is running and some session asked for the turn (a `take` that got
+  77, or the declared wait `marker.js doing --waiting-for "<what>" --kind turno`), it shows "no corre ninguna suite completa y hay N
+  esperando turno: dale el «arrancá» a X", with X the one waiting longest. Without that request it does not show: an idle
+  session is not waiting for its turn, and the words of a free note («espera turno de empuje») do not put it in the queue. Waiting for a pass does not count: the notice above wakes the session that owes its pass.
   `status` shows the whole queue.
 
 **With a free slot, free memory and ready work, the turn does not close.** A turn-closing brake
@@ -1004,7 +1004,8 @@ Known limit: with a permission open, another tool ending does not close it, but 
 close it early.
 
 Before it sits waiting for a turn, the session commits and pushes its work to its branch: if it closes while waiting, nothing is lost.
-A session waiting for a turn notes it with `marker.js doing "<what I do>" --waiting-for "<what it waits for>"`: that wait
+A session waiting for something notes it with `marker.js doing "<what I do>" --waiting-for "<what it waits for>"`; if what
+it waits for is the coordinator's heavy turn (a full suite, a gate), it adds `--kind turno`, and only then joins her queue. That wait
 reaches the coordinator, and the owner only after 2 hours, not after 30 minutes, even if the closing gate escalated.
 That noted wait also keeps its run from being pruned as old, for 24 h since it started waiting. With a pipeline run open
 it goes without text, `marker.js doing --waiting-for "<what it waits for>"`, and the story's card says what it waits

@@ -86,6 +86,8 @@ const TEST_FILES = Object.freeze({
   'safety-escape': 'scripts/tests/safety-escape.test.js',
   'run-close': 'skills/tycon-pipeline/scripts/tests/run-close.test.js',
   'pipeline-unit': 'skills/tycon-pipeline/scripts/tests/unit.test.js',
+  // su segunda mitad, partida para alejarla del tope del freno de guiones: corre donde corría
+  'pipeline-unit-steps': 'skills/tycon-pipeline/scripts/tests/unit-steps-and-closure.test.js',
   // el conector de pedidos de trabajo: en Windows az es az.cmd y va por la consola
   'work-items-az': 'scripts/tests/work-items-az-windows.test.js',
   // la revisión del plan: el pedido pasa el tope de la línea de comando y va por la entrada estándar

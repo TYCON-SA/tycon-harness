@@ -344,30 +344,33 @@ function hasFreshDoing(home, sid, now, { waitMs } = {}) {
   return (Number.isFinite(desde) ? now - desde : edad) < waitMs;
 }
 
-// Desde cuándo la sesión espera el turno de la suite completa o del portón, según lo que anotó con `marker.js doing
-// --waiting-for`; null si no anotó una espera así. Sin nota no se supone nada: una sesión quieta no está «esperando turno».
+// Desde cuándo la sesión espera el turno de la suite completa o del portón, según lo que declaró con `marker.js doing
+// --waiting-for "<qué>" --kind turno`; null si no declaró una espera así (las palabras de una nota libre no cuentan). Sin nota no se supone nada: una sesión quieta no está «esperando turno».
 // La espera de un pase no cuenta: a quien debe su pase lo despierta el aviso de `passWaiting`, no la fila de la suite.
 // Quien ya corre su prueba pesada según el registro de turnos (`running`, de heavy-turn.js `runningSids`) no espera,
 // aunque su nota lo diga: gana el registro.
 function suiteWaitSince(home, sid, running) {
   if (running && running.has(String(sid))) return null;
   const note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null);
-  if (!note || !require('./heavy-turn.js').isTurnWait(note.waitingFor)) return null;
+  if (!note || !require('./heavy-turn.js').isTurnWait(note)) return null;
   const since = Date.parse(note.waitingSince || note.at);
   return Number.isFinite(since) ? since : null;
 }
 
 // Lo que la sesión anotó que espera de afuera (la CI, la cola, un pedido, que algo entre, una firma, el dueño, la
 // validación) y desde cuándo; null sin una nota fresca así. Las palabras van enteras («firma» no calza en «confirma»), y la
-// espera de turno o de pase gana: ya tiene su aviso. La ventana es la fecha del archivo, como en hasFreshDoing.
-// las palabras de la espera de turno (heavy-turn.js `isTurnWait`) y las del pase, que gana sobre las de afuera
-const TURN_OR_PASS_WAIT = /suite|port[oó]n|turno|pase|adversarial/i;
+// espera de turno declarada (heavy-turn.js `isTurnWait`) o la de un pase gana: ya tiene su aviso. Una nota libre que dice
+// «suite» o «turno» sin declararla no está en la fila, así que no se calla acá. La ventana es la fecha del archivo, como en
+// hasFreshDoing.
+const PASS_WAIT = /pase|adversarial/i;
 const OUTSIDE_WAIT = /(?<![\p{L}\p{N}])(ci|colas?|pedidos?|merges?|entr(?:e|en|a|ar|ó|o)|firmas?|dueñ[oa]s?|validaci[oó]n(?:es)?)(?![\p{L}\p{N}])/iu;
 function outsideWaitOf(home, sid, now) {
   if (!hasFreshDoing(home, sid, now)) return null;
   const note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null);
   const what = note && typeof note.waitingFor === 'string' ? note.waitingFor : '';
-  if (!OUTSIDE_WAIT.test(what) || TURN_OR_PASS_WAIT.test(what)) return null;
+  const HT = require('./heavy-turn.js');
+  // la que espera el turno (declarada, o frenada por un `take` con 77) ya sale en la fila: no va dos veces
+  if (!OUTSIDE_WAIT.test(what) || PASS_WAIT.test(what) || HT.isTurnWait(note) || HT.readWait(home, sid, now, { keep: true })) return null;
   const since = Date.parse(note.waitingSince || note.at);
   return { waitingFor: label(what, 160), since: Number.isFinite(since) ? since : null };
 }

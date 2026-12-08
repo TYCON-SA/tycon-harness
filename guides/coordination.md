@@ -334,10 +334,10 @@ El mismo aviso trae dos cosas más:
   va a la red. Los pedidos de un bot no salen. En Azure no sale: sin leer sus controles, «limpio» sólo dice que no choca.
 - **La sesión que espera lugar para su pase.** Tiene que lanzarlo y otra tiene el lugar: sale con quién lo tiene, y cuando
   se libera, con «puede lanzar». Nada la despierta sola: le avisa la coordinadora.
-- **La fila de la suite completa, parada.** Si no corre ninguna suite completa y alguna sesión anotó que espera turno
-  (`marker.js doing --waiting-for` con «suite», «portón» o «turno»), sale «no corre ninguna suite completa y hay N
-  esperando turno: dale el «arrancá» a X», con X la que espera hace más. Sin esa nota no sale: una sesión quieta no está
-  esperando turno. La espera de un pase no cuenta: a quien debe su pase lo despierta el aviso de arriba. `status` muestra la
+- **La fila de la suite completa, parada.** Si no corre ninguna suite completa y alguna sesión pidió el turno (un `take`
+  que recibió 77, o la espera declarada `marker.js doing --waiting-for "<qué>" --kind turno`), sale «no corre ninguna suite completa y hay N
+  esperando turno: dale el «arrancá» a X», con X la que espera hace más. Sin ese pedido no sale: una sesión quieta no está
+  esperando turno, y las palabras de una nota libre («espera turno de empuje») no la ponen en la fila. La espera de un pase no cuenta: a quien debe su pase lo despierta el aviso de arriba. `status` muestra la
   fila entera.
 
 **Con lugar, memoria y trabajo listo, el turno no cierra.** Un freno del cierre del turno (`coordination-fill-gate.js`),
@@ -997,7 +997,8 @@ Límite conocido: con un permiso abierto, terminar otra herramienta no lo cierra
 herramienta lo pueden cerrar antes de tiempo.
 
 Antes de quedarse esperando un turno, la sesión commitea y empuja su trabajo a su rama: si se cierra esperando, no pierde nada.
-Una sesión que espera un turno lo anota con `marker.js doing "<qué hago>" --waiting-for "<qué espera>"`: esa espera le
+Una sesión que espera algo lo anota con `marker.js doing "<qué hago>" --waiting-for "<qué espera>"`; si lo que espera
+es el turno pesado de la coordinadora (una suite completa, un portón), le suma `--kind turno`, y sólo así entra a su fila. Esa espera le
 llega a la coordinadora y al dueño recién a las 2 horas, no a los 30 minutos, aunque el freno del cierre haya escalado.
 Esa espera anotada también protege a su ejecución de la poda por vieja durante 24 h desde que empezó a esperar. Con una
 ejecución del pipeline abierta va sin texto, `marker.js doing --waiting-for "<qué espera>"`, y la tarjeta de la historia
