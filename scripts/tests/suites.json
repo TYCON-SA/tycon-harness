@@ -4952,13 +4952,13 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de GitHub, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "__nota": "Parte 1 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p1.test.sh",
       "requiere": []
     },
     {
-      "__nota": "Parte 2 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de GitHub, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
+      "__nota": "Parte 2 de 2 de tests/harness-install.test.sh (2026-12-07: entera crecía de noche de 562 s (22/11) a 700 s (27/11 en adelante) y en la CI de los pedidos, con cuatro suites a la vez, se cortó en su tope de 900 s (#2433); parte 1: T5, T12, T9, T11, T36, LAB, T29, T30, T37 y T39; parte 2: CANARY, REG, S16, S16B, RELOCATE, T79 y HP, medidas 347 s y 382 s en una Mac. El archivo entero no se registra, scripts/tests/lib/suite-parts.sh).",
       "raiz": "arnes",
       "ruta": "tests/harness-install.p2.test.sh",
       "requiere": []
