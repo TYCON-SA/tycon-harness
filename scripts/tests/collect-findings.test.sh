@@ -769,8 +769,11 @@ print(d['hallazgos'], d['fuera_de_catalogo'], d['fuera_de_catalogo_de_paquetes']
 [ "${RC}" = "0" ] && [ "${B}" = "1 7 4 1 ['alfa', 'beta', 'delta'] ['ALFA', 'ALFAB'] 3 ['BETA'] 1 ['DELTA'] 0" ] \
   && ok "T32 4 de los 7 descartados son de áreas que un paquete declara y el catálogo no trae; el paquete sin hallazgos se nombra y el ilegible se cuenta" \
   || mal "T32 rc=${RC} ${B} — rojo previo: un solo número, sin decir que a un paquete le falta el catálogo"
-grep -q 'secreto\|con-agregado\|OTRA' "${C}/estado/findings-seal.json" && mal "T32 🔴 un identificador escrito a mano, o un área sacada de uno, salió en el sello" \
-  || ok "T32 el sello nombra paquetes y áreas declaradas, nunca el identificador del hallazgo"
+if grep -q '"paquete": "alfa"' "${C}/estado/findings-seal.json" 2>/dev/null && ! grep -q 'secreto\|con-agregado\|OTRA' "${C}/estado/findings-seal.json"; then
+  ok "T32 el sello nombra paquetes y áreas declaradas, nunca el identificador del hallazgo"
+else
+  mal "T32 🔴 el sello no nombra a alfa, o trae un identificador escrito a mano o un área sacada de uno"
+fi
 # una carpeta de paquetes pedida que no está no es «ningún paquete»: se cuenta
 recolectar "${C}" --json --dry-run --packs "${C}/no-esta"; RC=$?
 [ "${RC}" = "0" ] && [ "$(jq_out paquetes_ilegibles)" = "1" ] && ok "T32 la carpeta de paquetes pedida que no está se cuenta" \
@@ -791,6 +794,13 @@ recolectar "${C}" --json; RC=$?
 [ "$(jq_out fuera_de_catalogo)" = "1" ] && [ "$(jq_out fuera_de_catalogo_de_paquetes)" = "0" ] \
   && ok "T32 con un catálogo pedido no se acusa a los paquetes del árbol" \
   || mal "T32b fuera=$(jq_out fuera_de_catalogo) de_paquetes=$(jq_out fuera_de_catalogo_de_paquetes)"
+# lo mismo con el catálogo pedido por la variable, sin el argumento
+OUT="${C}/out-var"; ERR="${C}/err-var"
+TYCON_CATALOG="${C}/catalogo.md" TYCON_REPOS_ROOT="${C}/raiz" TYCON_FINDINGS_OUTPUT="${C}/estado/hallazgos.jsonl" TYCON_TODAY="${HOY}" \
+  node "${RECOLECTOR}" --reviewers "${C}/revisores" --json --dry-run > "${OUT}" 2> "${ERR}"; RC=$?
+[ "${RC}" = "0" ] && [ "$(jq_out fuera_de_catalogo)" = "1" ] && [ "$(jq_out fuera_de_catalogo_de_paquetes)" = "0" ] \
+  && ok "T32 con el catálogo pedido por la variable tampoco" \
+  || mal "T32b por la variable: rc=${RC} fuera=$(jq_out fuera_de_catalogo) de_paquetes=$(jq_out fuera_de_catalogo_de_paquetes)"
 
 # ── T33 · sin catálogo ni carpeta pedidos, los paquetes son los del árbol del recolector ──────────
 # 🔴 es el camino de cada máquina: el recolector lee el catálogo de su árbol, con los de sus paquetes detrás, y mira

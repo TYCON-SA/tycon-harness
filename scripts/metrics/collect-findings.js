@@ -580,7 +580,8 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
     }
     // Los paquetes del árbol cuyas áreas el catálogo no trae. Si el catálogo que se leyó es otro que el del árbol (uno
     // pedido, por el argumento o por la variable que lee el lector del catálogo) y no se pasó una carpeta de paquetes, no
-    // se mira ninguno: ese catálogo no suma los de los paquetes, y acusaría a todos.
+    // se mira ninguno: ese catálogo no suma los de los paquetes, y acusaría a todos. Límite: con la variable apuntando
+    // justo al catálogo del árbol no se distingue de no pedir nada, y se acusa a los paquetes que sí traen el suyo.
     const delArbol = !catalogo && path.resolve(String(cat.catalogo)) === path.join(RAIZ_REPO, 'guides', 'advisor-rules-catalog.md');
     const dirPaquetes = paquetes || (delArbol ? path.join(RAIZ_REPO, 'packs') : null);
     const areasDelCatalogo = new Set(cat.lista.map((r) => areaDe(r.regla)).filter(Boolean));
@@ -838,7 +839,7 @@ function main() {
   for (const p of res.paquetes_sin_catalogo || []) {
     console.error(`recolectar-hallazgos: ⚠️ sin catálogo de reglas — ${p.paquete} (${p.areas.join(', ')}): ${p.hallazgos} hallazgo(s) descartado(s). El paquete declara esas áreas en su pack.json y el catálogo no trae ninguna regla suya: falta packs/${p.paquete}/guides/advisor-rules-catalog.md, o no las define.`);
   }
-  if (res.paquetes_ilegibles) console.error(`recolectar-hallazgos: ⚠️ ${res.paquetes_ilegibles} paquete(s) con el pack.json ilegible: no sé qué áreas declaran.`);
+  if (res.paquetes_ilegibles) console.error(`recolectar-hallazgos: ⚠️ ${res.paquetes_ilegibles} lectura(s) de paquetes que fallaron (un pack.json ilegible, o la carpeta de paquetes que no está o no se puede listar): no sé qué áreas declaran.`);
   if (!process.argv.includes('--json')) {
     console.log(`${res.estado} · ${res.hallazgos} hallazgo(s) de ${res.repos} repo(s), ${res.run_dirs} ejecución(es)`);
     console.log(`  baldes: ${Object.entries(res.baldes).map(([k, v]) => `${k} ${v}`).join(' · ')}`);
