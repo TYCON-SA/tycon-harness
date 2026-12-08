@@ -3719,7 +3719,7 @@ test('Windows_UnEscapeSinGuionQueLoCompruebe_SigueEnLaTerminal', (t) => {
 // Con un click, el guion no vuelve a recorrer los procesos. La cadena la miran el gancho
 // que anota el click y el freno que deja el pedido; el pedido del click vale para el comando exacto, la sesión y el
 // destino, una sola vez y por 10 minutos. Un «aprobado» escrito y la ventana siguen con la revisión de la consola
-test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionUnaVezYPor2Minutos', (t) => {
+test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionUnaVezYPor10Minutos', (t) => {
   const casa = casaNueva(t);
   const aca = fs.realpathSync(casa);
   assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conClick(), evento: { cwd: aca } }).decision, 'allow');
