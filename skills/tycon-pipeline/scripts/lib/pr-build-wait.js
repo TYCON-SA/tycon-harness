@@ -16,7 +16,10 @@
  * Una lectura `ninguna` (la compilación todavía no arrancó) o `corriendo` sigue esperando. Un «no» de la plataforma que no
  * se arregla esperando (sin plataforma, sin credencial, la operación no la atiende) termina enseguida en «no medido».
  *
- * El resultado queda además en `<estado>/pr-build-wait/<sesión>-resultado.json` y en `gates.log` (`pr-build`).
+ * El resultado queda además en `<estado>/pr-build-wait/<sesión>-resultado.json` y en `gates.log` (`pr-build`). La espera
+ * del camino corto común (`origen: 'adhoc'`) lo deja en `<sesión>-adhoc-resultado.json`, y la del arreglo de un rojo
+ * después de empujar (`closeAdhoc`), en `<sesión>-ci-red-<huella del repo>-<pedido>-resultado.json`: ninguna pisa el rojo de otra, que el arreglo de
+ * la CI en rojo sigue pudiendo abrir.
  *
  *   node pr-build-wait.js --file <lista>   la lista que escribe el cierre: { session, storyId, pedidos: [{ repo, nombre, numero, rama }] }
  *   node pr-build-wait.js --branches <lista>  la que escribe el cierre de un camino corto común (`marker.js adhoc clear`):
@@ -120,14 +123,28 @@ function lectorReal({ env = process.env } = {}) {
   };
 }
 
+/**
+ * Cómo se distingue el archivo del resultado de una lista de `--file`: la espera de después de empujar el arreglo de un
+ * rojo (`closeAdhoc`) deja uno por pedido, con la huella de su repo (`ci-red-<huella>-<número>`: el mismo número puede
+ * ser de dos repos de la historia); la de la corrida, el de siempre (null).
+ */
+function sufijoDeLaLista(lista) {
+  if (!lista || !lista.closeAdhoc) return null;
+  const p = (lista.pedidos || [])[0] || {};
+  let repo = String(p.repo || '');
+  try { repo = fs.realpathSync(repo); } catch (_) { /* queda la escrita */ }
+  const huella = require('crypto').createHash('sha1').update(repo).digest('hex').slice(0, 12);
+  return `ci-red-${huella}-${Number(p.numero) || 0}`;
+}
+
 /** Deja el resultado en el estado, en `gates.log` y en los canales de la sesión. Nunca tira. */
-function avisar({ stateDir, session, storyId, resultado, origen = null, encabezado = null, notificar = true }) {
+function avisar({ stateDir, session, storyId, resultado, origen = null, encabezado = null, notificar = true, sufijo = origen }) {
   const t = texto({ storyId, resultado, encabezado });
   const deDonde = origen ? { origen } : {};
   try {
     const dir = path.join(stateDir, 'pr-build-wait');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${session}-resultado.json`), JSON.stringify({ ts: new Date().toISOString(), storyId, ...deDonde, ...resultado, texto: t }, null, 2));
+    fs.writeFileSync(path.join(dir, `${session}${sufijo ? `-${sufijo}` : ''}-resultado.json`), JSON.stringify({ ts: new Date().toISOString(), storyId, ...deDonde, ...resultado, texto: t }, null, 2));
   } catch (_) { /* el aviso sale igual */ }
   try {
     fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), session, name: 'pr-build', story: storyId, ...deDonde, estado: resultado.estado,
@@ -240,7 +257,7 @@ async function main(argv) {
   // el del pedido; no se da por listo
   const movida = lista.closeAdhoc && resultado.estado === 'listos' ? puntaMovida(lista) : null;
   const final = movida ? { estado: 'no-medido', pedidos: resultado.pedidos.map((p) => ({ ...p, veredicto: 'no-medido', motivo: movida })) } : resultado;
-  process.stdout.write(`${avisar({ stateDir: stateDir(), session: lista.session, storyId: lista.storyId, resultado: final })}\n`);
+  process.stdout.write(`${avisar({ stateDir: stateDir(), session: lista.session, storyId: lista.storyId, resultado: final, sufijo: sufijoDeLaLista(lista) })}\n`);
   // el arreglo de un rojo de CI (marker.js adhoc ci-wait): con verde se cierra, como lo cerraría la sesión
   if (lista.closeAdhoc && final.estado === 'listos') cerrarArreglo(lista.session, { pedido: (lista.pedidos[0] || {}).numero, stateDir: stateDir() });
   return final.estado === 'listos' ? 0 : 1;
@@ -256,4 +273,4 @@ function puntaMovida(lista) {
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { process.stderr.write(`pr-build-wait: ${e.message}\n`); process.exit(2); });
 
-module.exports = { esperar, texto, avisar, etapaQueFallo, lectorReal, cerrarArreglo, puntaMovida, main, esperarRamas };
+module.exports = { esperar, texto, avisar, etapaQueFallo, lectorReal, cerrarArreglo, puntaMovida, main, esperarRamas, sufijoDeLaLista };
