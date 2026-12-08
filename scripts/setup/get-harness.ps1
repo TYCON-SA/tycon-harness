@@ -38,6 +38,9 @@ if ($GitBase -notmatch '^https?://' -or $Codeload -notmatch '^https?://') { Say 
 
 $OnWindows = ($PSVersionTable.PSEdition -eq 'Desktop') -or ($IsWindows -eq $true)
 $OnMac = ($IsMacOS -eq $true)
+# En Windows, el tar de System32 (bsdtar: lee rutas como C:\…). Lanzado desde Git Bash, el PATH pone antes el tar de Git,
+# que toma «C:» por una máquina remota y no abre el comprimido.
+$TarCmd = if ($OnWindows) { Join-Path $(if ($env:SystemRoot) { $env:SystemRoot } else { 'C:\Windows' }) 'System32\tar.exe' } else { 'tar' }
 
 function Suggest([string]$Tool) {
   $winget = @{ node = 'winget install OpenJS.NodeJS.LTS'; pwsh = 'winget install Microsoft.PowerShell'; tar = 'tar viene con Windows 10 y posteriores: actualizá Windows, o https://www.gnu.org/software/tar/' }
@@ -94,7 +97,8 @@ if (($asked -contains 'codex') -and -not ($asked -contains 'claude')) { $codexOn
 if (-not $OnWindows -and -not $codexOnly) { $Tools += @('bash', 'python3') }
 $Missing = $false
 foreach ($t in $Tools) {
-  if (-not (Get-Command $t -CommandType Application -ErrorAction SilentlyContinue)) {
+  $here = if ($t -eq 'tar' -and $OnWindows) { Test-Path -LiteralPath $TarCmd -PathType Leaf } else { [bool](Get-Command $t -CommandType Application -ErrorAction SilentlyContinue) }
+  if (-not $here) {
     Say "falta $t — sugerido (no lo corro): $(Suggest $t)"
     $Missing = $true
   }
@@ -248,15 +252,15 @@ try {
   if ($Code -ne 200) { Say "no pude bajar el comprimido (GitHub contestó $Code): no quedó nada"; exit 1 }
   # antes de abrirlo con el tar del sistema se mira el listado: un enlace (l), un enlace duro (h) o una ruta que sale (`..`)
   # lo rechazan entero (la verificación de verdad —el árbol de git contra el commit— la hace install con la bajada suya)
-  $listing = @(& tar -tvzf $Tgz 2>$null | ForEach-Object { "$_" }); $listed = $LASTEXITCODE   # cada listado con SU código: el segundo no tapa al primero
-  $names = @(& tar -tzf $Tgz 2>$null | ForEach-Object { "$_" })
+  $listing = @(& $TarCmd -tvzf $Tgz 2>$null | ForEach-Object { "$_" }); $listed = $LASTEXITCODE   # cada listado con SU código: el segundo no tapa al primero
+  $names = @(& $TarCmd -tzf $Tgz 2>$null | ForEach-Object { "$_" })
   if ($listed -ne 0 -or $LASTEXITCODE -ne 0 -or -not $names.Count -or -not $listing.Count) { Say 'el comprimido no se pudo leer: no quedó nada'; exit 1 }
   if (($listing | Where-Object { $_ -match '^[lh]' }).Count -gt 0 -or ($names | Where-Object { $_ -match '^/|(^|/)\.\.(/|$)' }).Count -gt 0) {
     Say 'el comprimido trae enlaces o rutas que salen de su carpeta: no lo abro, no quedó nada'; exit 1
   }
   $TreeDir = Join-Path $Tmp 'tree'
   New-Item -ItemType Directory -Path $TreeDir -Force | Out-Null
-  & tar -xzf $Tgz -C $TreeDir
+  & $TarCmd -xzf $Tgz -C $TreeDir
   if ($LASTEXITCODE -ne 0) { Say 'el comprimido no se pudo desempaquetar: no quedó nada'; exit 1 }
   $Tree = Get-ChildItem -LiteralPath $TreeDir -Directory | Select-Object -First 1
   if (-not $Tree -or -not (Test-Path -LiteralPath (Join-Path $Tree.FullName 'scripts/setup/harness.js'))) { Say 'el comprimido no trae scripts/setup/harness.js: no instalo'; exit 1 }
