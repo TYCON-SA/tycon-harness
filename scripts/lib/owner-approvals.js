@@ -180,7 +180,7 @@ const LINEAS_QUE_HACE = 2;
 const LARGO_DE_LINEA = 140;
 const LARGO_DE_FRASE = 200;
 const LARGO_DEL_TITULO = 80;
-// el riesgo de una vuelta anterior que el renglón de «Riesgo» dice al lado del final: corto, lo entero en el historial
+// el riesgo de una vuelta anterior que el renglón de «Riesgo» dice al lado del final: corto, y entero en el detalle
 const LARGO_DE_RIESGO_ANTES = 90;
 const MINIMO_QUE_HACE = 60;
 // La pregunta entera, con su sello, que se ve sin desplazar en un teléfono encima de las dos opciones. Provisorio: la
@@ -332,12 +332,12 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
       // historial). Un riesgo ALTO no se esconde nunca, tampoco el de una vuelta de antes
       const alto = explica.altoAntes ? '; una vuelta anterior lo declaró ALTO' : '';
       // un riesgo de antes que no es bajo tampoco se esconde, aunque no diga «ALTO»: se dice cuál, corto (entero, en el
-      // detalle) y cuántos más hay. Va después del ALTO del riesgo final que el corte dejó afuera: uno no tapa al otro. Con
+      // detalle) y cuántos más hay (ésos, en el historial). Va después del ALTO del riesgo final que el corte dejó afuera: uno no tapa al otro. Con
       // los tres renglones en el detalle queda el aviso, sin la cita
       const otros = explica.otrosRiesgosAntes > 1 ? explica.otrosRiesgosAntes : 1;
       const otro = (largo) => (!explica.otroRiesgoAntes ? '' : largo > 0
-        ? `; una vuelta anterior declaró otro riesgo: «${sinPunto(hastaLaPalabra(sinNombresTecnicos(vista(explica.otroRiesgoAntes)), Math.min(LARGO_DE_RIESGO_ANTES, largo)))}»${otros > 1 ? `, y ${otros - 1} más en el detalle` : ''}`
-        : (otros > 1 ? `; ${otros} riesgos de vueltas anteriores, en el detalle` : '; una vuelta anterior declaró otro riesgo, en el detalle'));
+        ? `; una vuelta anterior declaró otro riesgo: «${sinPunto(hastaLaPalabra(sinNombresTecnicos(vista(explica.otroRiesgoAntes)), Math.min(LARGO_DE_RIESGO_ANTES, largo)))}»${otros > 1 ? `, y ${otros - 1} más en el historial` : ''}`
+        : (otros > 1 ? `; ${otros} riesgos de vueltas anteriores, en el historial` : '; una vuelta anterior declaró otro riesgo, en el detalle'));
       if (n > 0) {
         for (const [rotulo, valor] of dichos) {
           const c = corto(valor, n);
