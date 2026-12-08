@@ -1926,8 +1926,10 @@ function lanzadorDeControl(palabras) {
 
 /**
  * La clase de un `run-base-controls.sh approve` con `--base` (`{ clase, refirma_de?, motivo }`), con el clasificador del
- * guion de este mismo árbol, corrido en la carpeta del evento. null si no contesta, o si al freno no le queda tiempo
- * para esperarla. `ahora` se pasa en las pruebas.
+ * guion de este mismo árbol, corrido en la carpeta del evento. null si no contesta. `{ sinTiempo: true }` si al freno no
+ * le queda tiempo para esperarla, o si no terminó en el plazo que el reloj del freno le dejó: ahí no se sabe la clase, y
+ * seguir como cambio de control le pediría al dueño un Sí que el guion, que clasifica otra vez al firmar, no usaría si
+ * era una refirma. `ahora` se pasa en las pruebas.
  */
 function clasificarConElGuion(palabras, cwd, env = process.env, ahora = Date.now()) {
   // la firma por rango: con la lista que ya armó el cuadro de esta misma decisión, sin armarla otra vez (fila A10)
@@ -1937,16 +1939,17 @@ function clasificarConElGuion(palabras, cwd, env = process.env, ahora = Date.now
   const conLista = l && Array.isArray(l.entradas) ? ['--entries', JSON.stringify(l.entradas)] : [];
   const [programa, guion] = lanzadorDeControl(palabras);
   // como el chequeo: cuando lo consulta el freno de seguridad, la clase espera sólo lo que le queda a su reloj menos el
-  // margen. Con un plazo mayor que lo que queda nunca vencería sola: cortaría el reloj, sin cuadro. Sin clase a tiempo
-  // la firma queda en cambio de control, que firma el dueño
+  // margen. Con un plazo mayor que lo que queda nunca vencería sola: cortaría el reloj, con un aviso que no dice qué
+  // pasó. Si el reloj no le deja tiempo, o la corta antes de su plazo entero, no hay clase y el pedido se niega
   const queda = quedaAlFreno(env, ahora);
   const plazo = queda === null ? PLAZO_DE_LA_CLASE_MS : Math.min(PLAZO_DE_LA_CLASE_MS, queda - MARGEN_DEL_FRENO_MS);
-  if (plazo < MINIMO_DEL_CHEQUEO_MS) return null;
+  if (plazo < MINIMO_DEL_CHEQUEO_MS) return { sinTiempo: true };
   const etapa = require('./owner-approvals.js').anotarEtapa;
   etapa('clasificando la firma de controles con el guion', env);
   const r = require('child_process').spawnSync(programa, [guion, 'classify', ...palabras.slice(2), ...conLista],
     { windowsHide: true, cwd: cwd || process.cwd(), encoding: 'utf8', timeout: plazo });
   etapa('decidiendo la firma, después de clasificarla', env);
+  if (r.error && r.error.code === 'ETIMEDOUT' && plazo < PLAZO_DE_LA_CLASE_MS) return { sinTiempo: true };
   if (r.status !== 0) return null;
   try { return JSON.parse(String(r.stdout).trim().split('\n').pop()); } catch (_) { return null; }
 }
@@ -1966,6 +1969,7 @@ function listaDeLaDecision(palabras, cwd) {
 const TOPE_DE_LA_LISTA = 16000;
 // lo más que espera la clase de una firma de controles
 const PLAZO_DE_LA_CLASE_MS = 20000;
+const SIN_CLASE_A_TIEMPO = 'no llegué a saber si esta firma es un cambio de control o una refirma tras traer main antes de que corte el reloj del freno: la máquina está cargada o es lenta. No se firmó nada y no se gastó ninguna aprobación. Volvé a correr el mismo comando cuando baje la carga.';
 // la lista que el chequeo previo de `run-base-controls.sh approve` reusa en lugar de armarla (la lee el guion sólo en el
 // chequeo, y la vuelve a comprobar con sus commits y la huella del comando)
 const LISTA_DEL_CHEQUEO = 'BASE_CONTROLS_PRECHECK_LIST';
@@ -2203,7 +2207,7 @@ const envSwitches = () => require('./env-switches.js');
  * `escapes`: las firmas `freno` que el freno de seguridad vio en el comando (los escapes por variable y con nombre).
  * `aprobaciones`: el módulo de la aprobación explícita (owner-approvals.js), para las pruebas.
  * `delegacion(opciones)`: si la firma corre sin ventana (delegated-signing.js, las dos listas del perfil);
- * `clasificar(palabras, cwd, env)`: la clase de un `approve` con `--base`; `comprobar(opciones)`: el chequeo antes de la
+ * `clasificar(palabras, cwd, env, ahora)`: la clase de un `approve` con `--base`; `comprobar(opciones)`: el chequeo antes de la
  * ventana (`comprobarConElGuion`); `arbol` y `casa` se leen si faltan. `plataforma`: la de la máquina; se pasa en las
  * pruebas de la forma de Windows, y no se saca del ambiente. `lista`: `{ arnes, env }` para leer la llave de la lista de
  * firmas; se pasa en las pruebas. `topes`: los del camino corto (`{ delegado, maximo }`), para las pruebas; sin ellos,
@@ -2383,7 +2387,9 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   let refirmaDe = null;
   if (guion === CONTROL && can.palabras.includes('--base')) {
     let c = null;
-    try { c = clasificar(can.palabras, evento.cwd, env); } catch (_) { c = null; }
+    try { c = clasificar(can.palabras, evento.cwd, env, ahora + (Date.now() - arranque)); } catch (_) { c = null; }
+    // sin saber si es un cambio de control o una refirma no se le pide nada a nadie: nada se gastó, y se repite
+    if (c && c.sinTiempo) return { decision: 'deny', firmas: pendientes, texto: SIN_CLASE_A_TIEMPO };
     // pendientes queda sólo con la refirma porque un guion no viaja con escapes (lo niega `guion && escapes.length` arriba)
     if (c && c.clase === REFIRMA && typeof c.refirma_de === 'string') { firmaGuion = REFIRMA; refirmaDe = c.refirma_de; pendientes = [REFIRMA]; }
   }
@@ -2559,8 +2565,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
           : haciaLaCoordinadora ? 'con la coordinadora viva, la firma no se pide en la ventana de esta pestaña: se la pasa ella al dueño'
           : `${laPestana}: la ventana se aprobaría sola, sin el Sí del dueño`;
         // lo que el guion iba a negar no se le manda a la coordinadora: el click del dueño se perdería
-        // sin cuadro no hay qué mandarle: se niega abajo, sin gastar en el chequeo lo que le queda al freno
-        if (haciaLaCoordinadora && guion && CON_PRECHEQUEO.has(firmaGuion) && !(cuadro && cuadro.error)) {
+        if (haciaLaCoordinadora && guion && CON_PRECHEQUEO.has(firmaGuion)) {
           let c = null;
           try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { c = null; }
           if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No se la mandé a la coordinadora: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` };

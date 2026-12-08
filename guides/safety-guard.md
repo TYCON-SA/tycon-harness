@@ -199,11 +199,12 @@ dueño: el guion vuelve a comprobar todo al firmar, así que no se pierde nada.
 (`approve --range`) arma su lista con el guion de los controles, que lanza decenas de procesos de git. Con la máquina
 cargada o lenta ese armado tarda varias veces más, y con un plazo fijo de 15 s la firma fallaba aunque al freno le
 sobrara tiempo. Ahora espera lo que le queda al reloj del freno menos 10 s, que son para lo que sigue (la clase de la
-firma, el chequeo y el cuadro), con un piso de 15 s. La clase de la firma también espera sólo lo que le queda al freno.
-Fuera del freno (la coordinadora cuando le pasa la firma al dueño, la oficina) no hay reloj encima, y la lista espera
-hasta 40 s. Si igual no termina, la firma no sale: el aviso dice el plazo y pide repetir el mismo comando cuando baje la
-carga, sin mandar a armar el pedido de nuevo. El guion además lee una sola vez los archivos que la base y el pedido
-tienen iguales. Por eso el reloj de `safety-guard-pre.sh` es de 50 s de fábrica: con 20 s, una firma no entraba en una
+firma, el chequeo y el cuadro), con un piso de 15 s. La clase de la firma (cambio de control o refirma tras traer main)
+también espera sólo lo que le queda al freno; si no llega a saberla, el freno niega sin pedirle nada al dueño. A la
+coordinadora, cuando le pasa la firma al dueño, nadie la corta encima: ahí la lista espera hasta 40 s. La oficina sigue
+con 15 s, porque tiene su propio tope. Si la lista igual no termina, la firma no sale: el aviso dice el plazo y pide
+repetir el mismo comando cuando baje la carga, sin mandar a armar el pedido de nuevo. El guion además lee una sola vez
+los archivos que la base y el pedido tienen iguales. Por eso el reloj de `safety-guard-pre.sh` es de 50 s de fábrica: con 20 s, una firma no entraba en una
 máquina lenta.
 
 ## Saltear el freno: lo decide la persona

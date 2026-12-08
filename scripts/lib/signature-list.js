@@ -662,7 +662,9 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
       } else delDesvio = viva !== f.delegable.coordinadora ? 'Se desvió a la coordinadora, pero la coordinadora ya no está: pasa a la persona.'
         : `Se desvió a la coordinadora, pero la coordinadora no la firmó en ${Math.round(plazo / 60000)} minutos: pasa a la persona.`;
     }
-    const ap = aprobacionDe(f, { casa, coord, ahora, arbol, validar });
+    // a la coordinadora que pasa una firma nadie la corta encima: la lista de una firma por rango espera su plazo largo,
+    // el mismo que tuvo el freno al armar el cuadro (a la oficina, que tiene su tope, no)
+    const ap = require('./signature-sources.js').sinRelojEncima(() => aprobacionDe(f, { casa, coord, ahora, arbol, validar }));
     if (ap.saltado) { saltados.push({ id: f.id, motivo: ap.saltado, cwd: f.cwd ? una(f.cwd) : null }); continue; }
     const { can, cuadro, dado } = ap;
     if (ap.error) problemas.push(`no pude mirar si ya estaba aprobado (${ap.error})`);

@@ -39,6 +39,8 @@ childProcess.spawnSync = (program, args, options) => {
   if (!(slowScript && Array.isArray(args) && args[1] === 'entries')) return spawnSync(program, args, { ...options, windowsHide: true });
   const timeout = options && options.timeout;
   slowScript.calls.push({ program, timeout });
+  // el guion que se niega enseguida, con su motivo en el último renglón
+  if (slowScript.refuses) return { status: 1, signal: null, stdout: '', stderr: `${slowScript.refuses}\n` };
   if (!(timeout >= slowScript.needsMs)) {
     return { status: null, signal: 'SIGTERM', stdout: slowScript.saidBeforeTheCut || '', stderr: slowScript.warnedBeforeTheCut || '', error: Object.assign(new Error(`spawnSync ${program} ETIMEDOUT`), { code: 'ETIMEDOUT' }) };
   }
@@ -46,6 +48,8 @@ childProcess.spawnSync = (program, args, options) => {
 };
 const SS = require(path.join(ROOT, 'scripts', 'lib', 'signature-sources.js'));
 childProcess.spawnSync = spawnSync;
+// la prueba dice en cada caso si hay un freno encima: lo que traiga el ambiente de quien la corre no cuenta
+delete process.env.TYCON_SAFETY_DEADLINE_S;
 
 // una hora fija: la prueba no lee el reloj
 const NOW = 1800000000000;
@@ -69,15 +73,20 @@ test('T1 RangeList_LoadedMachine_WaitsWhatTheBrakeHasLeft — con la máquina ca
 test('T2 RangeList_Deadline_FloorAndCeiling — el plazo sale del reloj del freno, entre el piso y el techo', () => {
   // 🔴 rojo si: el plazo baja de los 15 s de siempre cuando al freno le queda poco, o un valor absurdo del ambiente
   // deja al armado esperando minutos.
-  assert.strictEqual(SS.plazoDeLaLista({}, NOW), 40000, 'sin freno que lo consulte no hay reloj encima: el techo');
+  assert.strictEqual(SS.plazoDeLaLista({}, NOW), 15000, 'sin freno que lo consulte, el de siempre: quien la pide puede tener su tope');
+  assert.strictEqual(SS.sinRelojEncima(() => SS.plazoDeLaLista({}, NOW)), 40000, 'quien sabe que nadie lo corta encima pide el techo');
+  assert.strictEqual(SS.plazoDeLaLista({}, NOW), 15000, 'y al salir vuelve el de siempre');
+  assert.throws(() => SS.sinRelojEncima(() => { throw new Error('se cae adentro'); }), /se cae adentro/);
+  assert.strictEqual(SS.plazoDeLaLista({}, NOW), 15000, 'también si lo de adentro se cae');
+  assert.strictEqual(SS.sinRelojEncima(() => SS.plazoDeLaLista(brakeWith(17), NOW)), 15000, 'con el freno encima manda su reloj');
   assert.strictEqual(SS.plazoDeLaLista(brakeWith(45), NOW), 35000);
   assert.strictEqual(SS.plazoDeLaLista(brakeWith(26), NOW), 16000);
   assert.strictEqual(SS.plazoDeLaLista(brakeWith(17), NOW), 15000, 'con un reloj de 20 s queda el piso');
   assert.strictEqual(SS.plazoDeLaLista(brakeWith(-5), NOW), 15000, 'con el reloj ya vencido corta el freno, no un plazo de cero');
   assert.strictEqual(SS.plazoDeLaLista(brakeWith(3600), NOW), 40000, 'el techo: el reloj del freno no pasa de 50 s');
-  // un valor que el freno no escribiría cuenta como «sin freno»: el techo, nunca más
+  // un valor que el freno no escribiría cuenta como «sin freno»
   for (const bad of ['', 'mañana', '-1', '0', '1e12', '99999999999999999999']) {
-    assert.strictEqual(SS.plazoDeLaLista({ TYCON_SAFETY_DEADLINE_S: bad }, NOW), 40000, bad);
+    assert.strictEqual(SS.plazoDeLaLista({ TYCON_SAFETY_DEADLINE_S: bad }, NOW), 15000, bad);
   }
 });
 
@@ -98,17 +107,38 @@ test('T3 RangeList_StillTooSlow_DeniesAndSaysSo — si el guion igual no termina
   assert.strictEqual(machine.calls.length, 1);
 });
 
-test('T3b RangeList_NoBrakeAbove_WaitsTheCeiling — sin freno encima (la coordinadora que pasa la firma) espera el techo, y agotada no nombra el reloj del freno', () => {
-  // 🔴 rojo si: fuera del freno la lista vuelve a 15 s → el cuadro que el freno armó con más plazo no se puede volver a
-  // armar un paso después, con la misma carga, y el renglón del dueño sale «saltado».
+test('T3b RangeList_CoordinatorPassingASignature_WaitsTheCeiling — la coordinadora que pasa la firma espera el plazo largo; la oficina, el de siempre', () => {
+  // 🔴 rojo si: al pasar la firma (`owner-next`) la lista vuelve a 15 s → el cuadro que el freno armó con más plazo no se
+  // puede volver a armar un paso después, con la misma carga, y el renglón del dueño sale «saltado». O si el plazo
+  // largo le llega a quien tiene su propio tope (a la oficina la cortan a los 30 s).
   const machine = loaded(25000);
-  const l = SS.listaDelRango(byRange('d'), '/repo-de-la-prueba', { env: {}, ahora: NOW });
+  const l = SS.sinRelojEncima(() => SS.listaDelRango(byRange('d'), '/repo-de-la-prueba', { env: {}, ahora: NOW }));
   assert.deepStrictEqual(l.entradas, ENTRIES, l.error);
   assert.deepStrictEqual(machine.calls.map((c) => c.timeout), [40000]);
-  loaded(60000);
+  // la pasada de la coordinadora (signature-list.js `siguiente`) arma el cuadro de cada renglón ahí adentro
+  const passing = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'signature-list.js'), 'utf8');
+  assert.match(passing, /sinRelojEncima\(\(\) => aprobacionDe\(f, \{ casa, coord, ahora, arbol, validar \}\)\)/);
+  assert.strictEqual((passing.match(/sinRelojEncima\(/g) || []).length, 1, 'sólo la pasada de la coordinadora: la lectura de la oficina no');
+  // sin eso, el de siempre, y agotada no nombra el reloj del freno, que ahí no cambia nada
+  const office = loaded(25000);
   const cut = SS.listaDelRango(byRange('e'), '/repo-de-la-prueba', { env: {}, ahora: NOW });
-  assert.match(cut.error, /el guion no terminó en 40 s/);
-  assert.doesNotMatch(cut.error, /TYCON_SAFETY_TIMEOUT_S/, 'esa variable no cambia nada fuera del freno');
+  assert.deepStrictEqual(office.calls.map((c) => c.timeout), [15000]);
+  assert.match(cut.error, /el guion no terminó en 15 s/);
+  assert.doesNotMatch(cut.error, /TYCON_SAFETY_TIMEOUT_S/);
+});
+
+test('T3c RangeList_ScriptText_NotReadAsUnfinished — lo que dice el guion al negarse no se lee como una lista sin terminar', () => {
+  // 🔴 rojo si: un renglón del guion que empieza como el motivo del plazo cambia la negativa: se le diría «repetí el
+  // comando» a un pedido que hay que armar de nuevo.
+  loaded(0, { refuses: 'el guion no terminó en 35 s: una imitación' });
+  const l = SS.listaDelRango(byRange('9'), '/repo-de-la-prueba', { env: brakeWith(45), ahora: NOW });
+  assert.strictEqual(l.error, 'no pude armar la lista de la firma por rango (dijo: el guion no terminó en 35 s: una imitación)');
+  assert.strictEqual(SS.esListaSinTerminar(l.error), false);
+  // y el motivo común sale como siempre
+  loaded(0, { refuses: 'run-base-controls entries: la lista del pedido cambió' });
+  const usual = SS.listaDelRango(byRange('8'), '/repo-de-la-prueba', { env: brakeWith(45), ahora: NOW });
+  assert.strictEqual(usual.error, 'no pude armar la lista de la firma por rango (run-base-controls entries: la lista del pedido cambió)');
+  assert.strictEqual(SS.esListaSinTerminar(usual.error), false);
 });
 
 test('T4 RangeList_ShortClock_KeepsTheFloor — con un reloj corto el plazo es el de siempre, y agotado frena igual', () => {
@@ -195,6 +225,15 @@ const BRAKE_TREE = [{ pid: 1, ppid: 0, inicio: START, comando: '/sbin/launchd' }
   { pid: 200, ppid: 100, inicio: START, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' },
   { pid: 201, ppid: 200, inicio: START, comando: 'node /h/scripts/lib/owner-window.js gate' }];
 
+const FINGERPRINT = 'f'.repeat(64);
+/** Los archivos de `dir` que nombran `text` (un pedido de firma lleva el comando entero). */
+function filesNaming(dir, text) {
+  const found = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (fs.readFileSync(p, 'utf8').includes(text)) found.push(p); } };
+  walk(dir);
+  return found;
+}
+
 test('T7 RangeList_Exhausted_TheBrakeDenies — con la lista agotada el freno entero niega, con un solo motivo, y no lanza el chequeo', { skip: NO_BASH }, (t) => {
   // 🔴 rojo si: la decisión del freno sigue sin lista (abre la ventana, clasifica como refirma, firma), o le dice a la
   // sesión dos cosas opuestas: «volvé a correr el mismo comando» y «corré pending», que es el mismo armado sin plazo.
@@ -203,7 +242,7 @@ test('T7 RangeList_Exhausted_TheBrakeDenies — con la lista agotada el freno en
   const home = tmp(t, 'range-load-home-');
   fs.mkdirSync(path.join(home, '.claude', '.tycon-pipeline', 'active'), { recursive: true });
   const machine = loaded(60000, { saidBeforeTheCut: `${JSON.stringify({ entries: ENTRIES, hash: 'x', sello: 'a-medias' })}\n` });
-  const command = `bash ${CONTROLS} approve --root ${repo} --base main --range main...HEAD --out .tycon/control-changes/ --expect ${'f'.repeat(64)}`;
+  const command = `bash ${CONTROLS} approve --root ${repo} --base main --range main...HEAD --out .tycon/control-changes/ --expect ${FINGERPRINT}`;
   const event = { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, permission_mode: 'default', cwd: repo };
   const launched = [];
   const r = OW.decidir({
@@ -213,30 +252,68 @@ test('T7 RangeList_Exhausted_TheBrakeDenies — con la lista agotada el freno en
   });
   assert.strictEqual(r.decision, 'deny', r.texto);
   assert.deepStrictEqual(r.firmas, ['control-change'], 'sin lista no hay refirma: queda en cambio de control');
-  assert.match(r.texto, /^no pude armar la lista de la firma por rango \(el guion no terminó en 40 s: la máquina está cargada o es lenta\)\. No se firmó nada\. Volvé a correr el mismo comando cuando baje la carga\.$/);
+  assert.match(r.texto, /^no pude armar la lista de la firma por rango \(el guion no terminó en 15 s: la máquina está cargada o es lenta\)\. No se firmó nada\. Volvé a correr el mismo comando cuando baje la carga\.$/);
   assert.doesNotMatch(r.texto, /pending|No hay cuadro que aprobar/);
   assert.strictEqual(machine.calls.length, 1, 'una sola espera por decisión: la clase y el cuadro usan la misma respuesta');
   assert.deepStrictEqual(launched, [], 'sin cuadro, el chequeo del guion no corre');
-  // nada quedó aprobado ni firmado en el repo
-  assert.strictEqual(fs.existsSync(path.join(repo, '.tycon', 'control-changes')), false);
+  // no quedó ningún pedido de firma en la casa
+  assert.deepStrictEqual(filesNaming(home, FINGERPRINT), []);
 });
 
-test('T8 ControlClass_WaitsOnlyWhatTheBrakeHasLeft — la clase de la firma espera sólo lo que le queda al freno', (t) => {
+test('T9 ControlClass_OutOfTime_TheBrakeDeniesWithoutAsking — si no llega a saber la clase, el freno niega sin pedirle nada al dueño', { skip: NO_BASH }, (t) => {
+  // 🔴 rojo si: sin clase a tiempo el freno sigue como cambio de control → el dueño aprueba, el guion (que clasifica otra
+  // vez al firmar) ve una refirma, no encuentra su pedido y no firma: el Sí se pierde.
+  const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+  const repo = requestOverFolders(t, 1);
+  const home = tmp(t, 'range-load-home-');
+  fs.mkdirSync(path.join(home, '.claude', '.tycon-pipeline', 'active'), { recursive: true });
+  // la lista sale; al freno le quedan 3 s: menos que el margen para firmar y contestar
+  const machine = loaded(1000);
+  const command = `bash ${CONTROLS} approve --root ${repo} --base main --range main...HEAD --out .tycon/control-changes/ --expect ${FINGERPRINT.replace(/f/g, 'e')}`;
+  const event = { session_id: 'ses-a', tool_use_id: 'toolu_02', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, permission_mode: 'default', cwd: repo };
+  const launched = [];
+  const r = OW.decidir({
+    evento: event, escapes: [], arbol: BRAKE_TREE, pid: 201, casa: home, env: { ...process.env, ...brakeWith(3) }, ahora: NOW,
+    delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: () => ({ ok: false, motivo: null }),
+    comprobar: (o) => { launched.push(o.firma); return null; },
+  });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.match(r.texto, /^no llegué a saber si esta firma es un cambio de control o una refirma tras traer main antes de que corte el reloj del freno/);
+  assert.match(r.texto, /no se gastó ninguna aprobación\. Volvé a correr el mismo comando cuando baje la carga\.$/);
+  assert.strictEqual(machine.calls.length, 1, 'la lista se armó una vez');
+  assert.deepStrictEqual(launched, [], 'sin clase no hay chequeo ni cuadro');
+  assert.deepStrictEqual(filesNaming(home, FINGERPRINT.replace(/f/g, 'e')), []);
+});
+
+test('T8 ControlClass_WaitsOnlyWhatTheBrakeHasLeft — la clase de la firma espera sólo lo que le queda al freno, y sin tiempo lo dice', (t) => {
   // 🔴 rojo si: la clase vuelve a 20 s fijos → después de una lista lenta le quedan 10 s al freno, la clase nunca vence
-  // sola y corta el reloj, sin cuadro; vencida a tiempo, la firma queda en cambio de control y el cuadro sale.
+  // sola y corta el reloj con un aviso que no dice qué pasó. O si «no llegué» se confunde con «el guion no contestó».
   const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
   const calls = [];
-  childProcess.spawnSync = (program, args, options) => { calls.push({ what: args[1], timeout: options.timeout }); return { status: 0, stdout: '{"clase":"control-change","motivo":"de la prueba"}\n', stderr: '' }; };
+  let takesMs = 100;
+  childProcess.spawnSync = (program, args, options) => {
+    calls.push({ what: args[1], timeout: options.timeout });
+    if (options.timeout < takesMs) return { status: null, stdout: '', stderr: '', error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }) };
+    return { status: 0, stdout: '{"clase":"control-change","motivo":"de la prueba"}\n', stderr: '' };
+  };
   t.after(() => { childProcess.spawnSync = spawnSync; });
   // con --entries no hay lista por rango que armar: sólo se lanza la clase
-  const words = ['bash', CONTROLS, 'approve', '--root', '/repo-de-la-prueba', '--base', 'main', '--entries', JSON.stringify(ENTRIES)];
-  assert.deepStrictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(45), NOW), { clase: 'control-change', motivo: 'de la prueba' });
-  assert.deepStrictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(8), NOW), { clase: 'control-change', motivo: 'de la prueba' });
-  assert.deepStrictEqual(OW.clasificarConElGuion(words, os.tmpdir(), {}, NOW), { clase: 'control-change', motivo: 'de la prueba' });
+  const words = [CONTROLS, 'approve', '--root', '/repo-de-la-prueba', '--base', 'main', '--entries', JSON.stringify(ENTRIES)];
+  const answered = { clase: 'control-change', motivo: 'de la prueba' };
+  assert.deepStrictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(45), NOW), answered);
+  assert.deepStrictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(8), NOW), answered);
+  assert.deepStrictEqual(OW.clasificarConElGuion(words, os.tmpdir(), {}, NOW), answered);
   assert.deepStrictEqual(calls, [{ what: 'classify', timeout: 20000 }, { what: 'classify', timeout: 5000 }, { what: 'classify', timeout: 20000 }], 'lo que queda menos el margen de 3 s, y nunca más de 20 s');
-  // sin tiempo no se lanza: sin clase, la firma queda en cambio de control, que firma el dueño
-  assert.strictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(3), NOW), null);
+  // sin tiempo no se lanza, y lo dice
+  assert.deepStrictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(3), NOW), { sinTiempo: true });
   assert.strictEqual(calls.length, 3);
+  // cortada por el plazo que le dejó el reloj: tampoco se sabe la clase
+  takesMs = 9000;
+  assert.deepStrictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(8), NOW), { sinTiempo: true });
+  // con su plazo entero y sin contestar, lo de siempre: sin clase, queda en cambio de control
+  takesMs = 60000;
+  assert.strictEqual(OW.clasificarConElGuion(words, os.tmpdir(), {}, NOW), null);
+  assert.strictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(45), NOW), null);
 });
 
 // ── El tope de la herramienta ────────────────────────────────────────────────────────────────────────────────────────
