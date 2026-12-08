@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 'use strict';
-// owner-window-give-back.test.js — el click del dueño vuelve a valer si el comando que lo gastó no llegó a ejecutarse
-// (F27, decisión del dueño del 27/11: «debe gastarse sólo si el comando corre»). Sólo el caso que se puede ver: el
-// comando salió 126 o 127 (sin permiso, no encontrado) y el pedido de la ventana sigue sin consumir. Si otro freno lo
-// niega después, Claude Code no manda ningún evento, y ese caso sigue gastando el click (queda afuera a propósito).
+// owner-window-give-back.test.js — el click del dueño vuelve a valer, una sola vez, si no firmó nada. Dos caminos:
+//   · el comando salió 126 o 127 (sin permiso, no encontrado) con su pedido de la ventana sin usar: vuelve enseguida;
+//   · el pedido que el freno dejó con el click vence sin que el guion lo use (otro freno negó el comando, y ahí la
+//     herramienta no manda ningún evento de fin; o el guion corrió y no firmó): vuelve cuando lo vence el comando
+//     siguiente de la conversación principal.
+// Un comando de un agente de fondo no vence el pedido de un click: llega con la sesión de la pestaña, y el guion de la
+// firma todavía no lo usó. Los pedidos sin el «sí» de la persona vencen con cualquier comando.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -117,4 +120,90 @@ test('OwnerWindowBox_ExactForm_HomeAndInterpreterPath — `~/` queda fuera de la
   assert.deepStrictEqual(ow.formaExacta(`bash ${r} approve`, [r, 'approve']), ['bash', r, 'approve']);
   assert.deepStrictEqual(ow.formaExacta("bash '~/a b/run.sh' x", ['~/a b/run.sh', 'x']), ['bash', "~/'a b/run.sh'", 'x']);
   assert.deepStrictEqual(ow.formaExacta('/bin/bash /p/run.sh go', ['/p/run.sh', 'go']), ['/bin/bash', '/p/run.sh', 'go']);
+});
+
+// Las entradas que la herramienta le manda a un gancho antes de un comando, una de la conversación principal y una de un
+// agente de fondo: guardan las claves y la forma de las de verdad, con rutas e identificadores de laboratorio
+const HOOK_EVENTS = fs.readFileSync(path.join(__dirname, 'fixtures', 'hook-events-subagent-2.1.332.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+const nextCommand = ({ fromSubagent = false, ...extra } = {}) => ({ ...HOOK_EVENTS.find((e) => Boolean(e.agent_id) === fromSubagent), session_id: SESION, ...extra });
+const returnMarks = (casa) => { try { return fs.readdirSync(path.join(oa.carpeta(casa), 'devueltas')); } catch (_) { return []; } };
+
+test('OwnerWindowGiveBack_ExpiredUnused_ReturnsTheClickOnce — el pedido de un click vence sin usarse: el click vuelve, una vez', () => {
+  // 🔴 rojo si: el comando siguiente vence el pedido y el click queda gastado sin haber firmado nada, o vuelve dos veces
+  const t = armar();
+  assert.strictEqual(ow.vencerPorComando(nextCommand(), { casa: t.casa }), 1);
+  assert.ok(t.pedidos().every((f) => !f.endsWith('.json')), 'el pedido quedó vencido: ningún guion lo usa después');
+  assert.strictEqual(t.usada(), false, 'la aprobación vuelve a valer');
+  assert.deepStrictEqual(returnMarks(t.casa), [APROBACION]);
+  // el mismo click, gastado de nuevo por otro pedido que tampoco se usa: ya no vuelve
+  t.gastar();
+  armar({ casa: t.casa, tool: 'toolu_firma_2' });
+  assert.strictEqual(ow.vencerPorComando(nextCommand(), { casa: t.casa }), 1);
+  assert.strictEqual(t.usada(), true, 'una sola vez');
+});
+
+test('OwnerWindowGiveBack_OneReturnPerClick_AcrossBothWays — un click devuelto por un camino no vuelve por el otro', () => {
+  // 🔴 rojo si: cada camino lleva su cuenta y el mismo click vuelve dos veces
+  const first = armar();
+  assert.ok(ow.devolverSiNoCorrio(falla('Exit code 127\nx'), { casa: first.casa }));
+  first.gastar();
+  armar({ casa: first.casa, tool: 'toolu_firma_2' });
+  assert.strictEqual(ow.vencerPorComando(nextCommand(), { casa: first.casa }), 1);
+  assert.strictEqual(first.usada(), true);
+  const second = armar();
+  assert.strictEqual(ow.vencerPorComando(nextCommand(), { casa: second.casa }), 1);
+  assert.strictEqual(second.usada(), false);
+  second.gastar();
+  armar({ casa: second.casa, tool: 'toolu_firma_2' });
+  assert.strictEqual(ow.devolverSiNoCorrio(falla('Exit code 127\nx', { tool_use_id: 'toolu_firma_2' }), { casa: second.casa }), null);
+  assert.strictEqual(second.usada(), true);
+});
+
+test('OwnerWindowGiveBack_BackgroundAgentCommand — no vence el pedido de un click; el que no trae el «sí» de la persona, sí', () => {
+  // 🔴 rojo si: el comando de un agente de fondo vence el pedido de un click (el guion ya no lo encuentra), o deja vivo un
+  // pedido sin aprobación (el que queda cuando la persona dijo que no)
+  const approved = armar();
+  assert.strictEqual(ow.vencerPorComando(nextCommand({ fromSubagent: true }), { casa: approved.casa }), 0);
+  assert.ok(approved.pedidos().some((f) => f.endsWith('.json')), 'el pedido del click sigue en pie para su guion');
+  assert.strictEqual(approved.usada(), true, 'y su click sigue gastado: no se devuelve un pedido que todavía se puede usar');
+  assert.deepStrictEqual(returnMarks(approved.casa), []);
+  const plain = armar({ sinAprobacion: true });
+  assert.strictEqual(ow.vencerPorComando(nextCommand({ fromSubagent: true }), { casa: plain.casa }), 1);
+  assert.ok(plain.pedidos().every((f) => !f.endsWith('.json')));
+});
+
+test('OwnerWindowGiveBack_NothingToReturn — un pedido usado, uno sin aprobación, un id que no es una huella u otra sesión: no devuelve', () => {
+  // 🔴 rojo si: vuelve el click de una firma que salió, se borra fuera de usadas/ con un `aprobacion` con `../`, o un
+  // comando de otra sesión toca los pedidos de ésta
+  const used = armar({ consumido: true });
+  assert.strictEqual(ow.vencerPorComando(nextCommand(), { casa: used.casa }), 0);
+  assert.strictEqual(used.usada(), true, 'el click de una firma que salió no vuelve');
+  const plain = armar({ sinAprobacion: true });
+  assert.strictEqual(ow.vencerPorComando(nextCommand(), { casa: plain.casa }), 1);
+  assert.strictEqual(plain.usada(), true);
+  assert.deepStrictEqual(returnMarks(plain.casa), []);
+  const odd = armar({ aprobacion: '../victima.jsonl' });
+  const victim = path.join(oa.carpeta(odd.casa), 'victima.jsonl');
+  fs.writeFileSync(victim, '{}\n');
+  assert.strictEqual(ow.vencerPorComando(nextCommand(), { casa: odd.casa }), 1, 'vence como un pedido sin aprobación');
+  assert.ok(fs.existsSync(victim));
+  assert.strictEqual(odd.usada(), true);
+  assert.deepStrictEqual(returnMarks(odd.casa), []);
+  const other = armar();
+  assert.strictEqual(ow.vencerPorComando(nextCommand({ session_id: 'ses-b' }), { casa: other.casa }), 0);
+  assert.strictEqual(ow.vencerPorComando(nextCommand({ session_id: undefined }), { casa: other.casa }), 0);
+  assert.ok(other.pedidos().some((f) => f.endsWith('.json')));
+  assert.strictEqual(other.usada(), true);
+});
+
+test('OwnerWindowGiveBack_OnlyTheClick — el pedido de un «aprobado» escrito vence con cualquier comando y su aprobación no vuelve', () => {
+  // 🔴 rojo si: lo del click se extiende sin querer a otra vía: el guion de un «aprobado» escrito mira su consola, no el pedido
+  for (const fromSubagent of [true, false]) {
+    const typed = armar();
+    const file = path.join(ow.carpeta(typed.casa), typed.pedidos()[0]);
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), via: 'mensaje' }));
+    assert.strictEqual(ow.vencerPorComando(nextCommand({ fromSubagent }), { casa: typed.casa }), 1);
+    assert.strictEqual(typed.usada(), true);
+    assert.deepStrictEqual(returnMarks(typed.casa), []);
+  }
 });

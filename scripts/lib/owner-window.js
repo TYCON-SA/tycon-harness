@@ -1749,12 +1749,45 @@ function ofreceTrasDecidir(r, { escapes = [], ...opciones } = {}) {
 
 // --- el freno -----------------------------------------------------------------------------------------------------
 
+// la huella de la aprobación de un click: va a una ruta, así que tiene que tener su forma
+const HUELLA_DE_APROBACION = /^[0-9a-f]{64}$/;
+
+/** La aprobación del click que gastó el pedido de `archivo`, o null: sólo la de un click, con forma de huella. */
+function clickDelPedido(archivo) {
+  try {
+    const reg = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+    return reg && reg.via === 'click' && typeof reg.aprobacion === 'string' && HUELLA_DE_APROBACION.test(reg.aprobacion) ? reg.aprobacion : null;
+  } catch (_) { return null; }
+}
+
+/**
+ * Un click que no firmó nada vuelve a valer, una sola vez por click: la marca se crea antes de devolverlo y es la misma
+ * de `devolverSiNoCorrio`. Sin poder dejar la marca, queda gastado. No tira.
+ */
+function devolverElClick(casa, aprobacion, datos, aprobaciones) {
+  try {
+    const oa = aprobaciones || require('./owner-approvals.js');
+    const marcas = path.join(oa.carpeta(casa), 'devueltas');
+    fs.mkdirSync(marcas, { recursive: true });
+    fs.writeFileSync(path.join(marcas, aprobacion), `${JSON.stringify(datos)}\n`, { flag: 'wx' });
+    oa.devolver(casa, { id: aprobacion });
+    return true;
+  } catch (_) { return false; }
+}
+
 /**
  * Vence los pedidos sin consumir que pidió `sesion`: cualquier comando suyo que pasa por el freno después de un pedido
  * (el «No» del dueño deja el pedido sin consumir) lo vence antes de correr, así el «Sí» que no se dio no lo firma un
- * guion lanzado desde una consola disfrazada. Devuelve cuántos venció; tira si no puede mover uno.
+ * guion lanzado desde una consola disfrazada.
+ *
+ * El pedido que el freno dejó con un click es distinto: la persona ya dijo que sí, y su guion lo usa unos segundos
+ * después. Con `deUnAgente` (el comando es de un agente de fondo, que llega con la sesión de la pestaña) ese pedido no
+ * vence. Y si vence sin que su guion lo haya usado, el click no firmó nada: vuelve a valer, una sola vez, para el mismo
+ * pedido (`devolverElClick`).
+ *
+ * Devuelve cuántos venció; tira si no puede mover uno.
  */
-function vencerPedidos(casa, sesion, ahora = Date.now()) {
+function vencerPedidos(casa, sesion, ahora = Date.now(), { deUnAgente = false, aprobaciones } = {}) {
   if (!SESION.test(String(sesion || ''))) return 0;
   const dir = carpeta(casa);
   let nombres;
@@ -1762,17 +1795,26 @@ function vencerPedidos(casa, sesion, ahora = Date.now()) {
   let n = 0;
   for (const f of nombres) {
     if (!f.endsWith(`--${sesion}.json`)) continue;
-    try { fs.renameSync(path.join(dir, f), path.join(dir, `${f}.vencido-${ahora}`)); n++; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    if (deUnAgente && clickDelPedido(path.join(dir, f))) continue;
+    const vencido = path.join(dir, `${f}.vencido-${ahora}`);
+    // otro proceso ya lo movió (su guion lo usó, u otro comando lo venció): ni se cuenta ni se devuelve nada
+    try { fs.renameSync(path.join(dir, f), vencido); } catch (e) { if (e.code !== 'ENOENT') throw e; continue; }
+    n++;
+    // se lee lo que venció, ya movido: es el pedido que ningún guion va a usar
+    const click = clickDelPedido(vencido);
+    if (click) devolverElClick(casa, click, { ts: new Date(ahora).toISOString(), sesion, pedido: f }, aprobaciones);
   }
   return n;
 }
 
 /**
  * Lo que hace el freno con los pedidos de la ventana cuando recibe un comando: `evento` es la entrada del gancho de
- * antes del comando. Devuelve cuántos venció; tira si no puede mover uno.
+ * antes del comando. La herramienta pone `agent_id` en la entrada sólo cuando el comando es de un agente; la sesión es
+ * la de la pestaña en los dos casos. Devuelve cuántos venció; tira si no puede mover uno.
  */
-function vencerPorComando(evento, { casa = casaDeLaCuenta(), ahora = Date.now() } = {}) {
-  return vencerPedidos(casa, evento.session_id, ahora);
+function vencerPorComando(evento, { casa = casaDeLaCuenta(), ahora = Date.now(), aprobaciones } = {}) {
+  const deUnAgente = typeof evento.agent_id === 'string' && evento.agent_id !== '';
+  return vencerPedidos(casa, evento.session_id, ahora, { deUnAgente, aprobaciones });
 }
 
 function escribirRegistro(casa, reg) {
@@ -1798,7 +1840,8 @@ function escribirRegistro(casa, reg) {
  * aunque después saliera 127. El pedido se cierra al devolver (nadie lo puede consumir después), y cada aprobación vuelve
  * una sola vez: una marca `devueltas/<id>` lo recuerda aunque el comando repetido vuelva a salir 127. Con `herramienta`
  * (el proceso que lanzó al gancho), sólo el pedido que anotó esa misma herramienta. Si otro freno niega el comando,
- * Claude Code no manda este evento: ese click sigue gastado. Devuelve `{ devuelta, firma }` o null.
+ * Claude Code no manda este evento: ese click vuelve cuando su pedido vence sin usarse (`vencerPedidos`). Devuelve
+ * `{ devuelta, firma }` o null.
  */
 function devolverSiNoCorrio(evento, { casa = os.homedir(), ahora = Date.now(), aprobaciones, herramienta = null } = {}) {
   const e = evento && typeof evento === 'object' ? evento : {};

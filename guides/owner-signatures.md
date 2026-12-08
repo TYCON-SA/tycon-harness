@@ -509,6 +509,13 @@ Los límites de esto:
   sesión, una sola vez y por 10 minutos. Con un «aprobado» escrito, el guion sigue mirando su consola. En Windows esas
   miradas leen sólo los procesos cercanos (los padres y sus hijos): la lista entera tardaba 25 segundos en una máquina
   de 4 procesadores y tu click se perdía. Si igual no se pueden leer a tiempo, el agente te lo dice y repite el comando.
+- Un agente de fondo que corre comandos en tu pestaña no te hace perder el click: sus comandos no vencen el pedido que
+  el freno dejó con tu click. Un pedido que no aprobaste lo vence cualquier comando, también el de un agente.
+- Si tu click no llegó a firmar nada, vuelve a valer una vez. Pasa cuando otro freno niega el comando después de tu
+  click, o cuando el guion de la firma corre y no firma: el pedido que dejó el freno vence con el comando siguiente de
+  la conversación, y con él vuelve tu click, sólo para ese mismo pedido. Cuando el agente repite el comando, pasa sin
+  preguntarte de nuevo. Si esa vez tampoco firma, el click queda gastado y hace falta otro. Vale para el click: con un
+  «aprobado» escrito, el pedido vence con cualquier comando y la aprobación no vuelve.
 - El freno comprueba tu click sólo en la casa de la cuenta, a propósito: una carpeta que pone el ambiente no confirma
   nada. Una sesión con una casa de prueba (`USERPROFILE` o `HOME` cambiados) guarda su conversación en esa casa, y ahí
   el click no vale: para probar una firma con un click en un laboratorio, abrí la sesión con la casa de la cuenta. Lo
