@@ -245,14 +245,14 @@ function suiteEntera(comando, cwd) {
   // `node --test` sin archivos ni patrón corre todos los `*.test.*` de la carpeta: el lector no lo mira
   const esNode = /^node(\.exe)?$/i.test(path.basename(String(comando[0])));
   const resto = comando.slice(1);
-  // acota un archivo o un patrón de archivos (con `/`, `*` o extensión de código), o `--test-name-pattern`; una palabra
-  // suelta puede ser el valor de una opción (`--test-reporter spec`) y no acota
+  // acota un archivo o un patrón de archivos (con `/`, `*` o extensión de código); `--test-name-pattern` no, porque node
+  // arranca igual cada archivo de la carpeta (la misma regla que el freno de la consola); una palabra suelta puede ser el
+  // valor de una opción (`--test-reporter spec`) y no acota
   // (el valor de una opción que lleva uno, `--import ./setup.mjs`, tampoco: es una ruta y no acota)
   const conValor = new Set(['--import', '--require', '-r', '--loader', '--experimental-loader', '--test-reporter',
     '--test-reporter-destination', '--test-concurrency', '--test-timeout', '--test-shard', '--test-skip-pattern',
     '--env-file', '--conditions', '-C', '--input-type', '--test-coverage-include', '--test-coverage-exclude', '--watch-path']);
-  const acota = (a, i) => a.startsWith('--test-name-pattern')
-    || (!a.startsWith('-') && !conValor.has(resto[i - 1]) && /[/\\*]|\.[cm]?[jt]sx?$/.test(a));
+  const acota = (a, i) => !a.startsWith('-') && !conValor.has(resto[i - 1]) && /[/\\*]|\.[cm]?[jt]sx?$/.test(a);
   if (esNode && resto.includes('--test') && !resto.some(acota)) return comando.join(' ');
   let analizar;
   try { ({ analizar } = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'test-scope.js'))); } catch (_) { return null; }

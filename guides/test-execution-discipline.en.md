@@ -126,13 +126,17 @@ and stops the unscoped full suite even when it is not at the start:
   `su -c`, `script -c`, `tmux`, `screen`, `find -exec` and, in PowerShell, `&`, `iex`, `pwsh -Command`, `cmd /c` and
   `Start-Process`;
 - **through another manager or by its path**: `pnpm`, `yarn`, `bun test`, `npx -y`, `npm t`, `npm run test:*`,
-  `uv`/`poetry`/`pipenv run`, `python -m pytest`, `py.test`, `node_modules/.bin/vitest`, `dotnet.exe`.
+  `uv`/`poetry`/`pipenv run`, `python -m pytest`, `py.test`, `node_modules/.bin/vitest`, `dotnet.exe`, and `node --test`.
 
 What counts as scope, per tool: a specific test file or test folder (not `.` or `./`), `--filter` of
-`dotnet test` with a value, `-k` of `pytest` with a value, the pattern after `--` in `npm test`. What does **not** count: the value of
-an option (`-o bin/out`, `--reporter verbose`, `--project web`), an empty filter, something only known at run time
-(`pytest $X`), or a vitest or jest name filter (`-t`, `--grep`): those still load every file, in
-parallel. What it cannot read (unclosed quotes, the text of a shell built from variables) is stopped, and the guard says so.
+`dotnet test` with a value, `-k` of `pytest` with a value, the pattern after `--` in `npm test`, a file after
+`node --test`. What does **not** count: the value of an option (`-o bin/out`, `--reporter verbose`, `--project web`), an
+empty filter, something only known at run time (`pytest $X`, `node --test $c`, `dotnet test --filter "$F"`), or a
+vitest, jest or `node --test` name filter (`-t`, `--grep`, `--test-name-pattern`): those still load every file, in
+parallel. A variable with a fixed part that names the file (`node --test $f.test.js`) does count. One that comes only
+from a variable does not: in zsh a variable with spaces arrives as ONE argument (`for c in "--test-name-pattern=X
+a.test.js"; do node --test $c; done` hands node a pattern with no files, and it runs the whole suite). Write the files
+or the filter literally. What it cannot read (unclosed quotes, the text of a shell built from variables) is stopped, and the guard says so.
 
 The `TYCON_FULL_SUITE=1` escape hatch works when it goes with the test command: as a prefix, with `env`, exported or with
 `$env:` earlier in the same command. Mentioning it in some text (an `echo`, a commit message) does not use it.
