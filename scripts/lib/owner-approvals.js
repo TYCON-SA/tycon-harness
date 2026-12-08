@@ -204,6 +204,18 @@ function recortar(texto, n) {
   return `${sinPunto(cabeza.slice(0, corte)).replace(/[,;:]$/, '')} ${SIGUE}`;
 }
 
+/**
+ * `texto` en un renglón de hasta `n` letras, cortado en la última palabra entera que entra, con «…». No corta en la
+ * oración como `recortar`: de un riesgo, la primera oración puede ser la suave y la que sigue, la grave.
+ */
+function hastaLaPalabra(texto, n) {
+  const t = enUnRenglon(texto);
+  if (t.length <= n) return t;
+  const cabeza = t.slice(0, Math.max(1, n - 1));
+  const enPalabra = cabeza.lastIndexOf(' ');
+  return `${sinPunto(cabeza.slice(0, enPalabra >= 20 ? enPalabra : cabeza.length)).replace(/[,;:]$/, '')}…`;
+}
+
 // una ruta absoluta (`/…`, `~/…`, `C:\…`, `\\red\…`) donde no la precede una letra, un número, un punto, un guion ni «:»
 // (así una URL o «host:/ruta» quedan como están). Un espacio sigue en la ruta sólo dentro de una carpeta, con dos tramos
 // antes y otra barra después («/x/Mis Documentos/…»); después de un archivo («/x/a.js src/b.js») la ruta termina
@@ -321,14 +333,14 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
       // y un riesgo de antes que no es bajo tampoco, aunque no diga «ALTO»: se dice cuál, corto. Va después del ALTO del
       // riesgo final que el corte dejó afuera, que se dice igual: uno no tapa al otro
       const alto = rotulo !== 'Riesgo' ? '' : explica.altoAntes ? '; una vuelta anterior lo declaró ALTO'
-        : `${explica.alto && !esAlto(corto) ? '; lo declara ALTO' : ''}${explica.otroRiesgoAntes ? `; una vuelta anterior declaró otro riesgo: «${sinPunto(recortar(sinNombresTecnicos(vista(explica.otroRiesgoAntes)), LARGO_DE_RIESGO_ANTES))}»` : ''}`;
+        : `${explica.alto && !esAlto(corto) ? '; lo declara ALTO' : ''}${explica.otroRiesgoAntes ? `; una vuelta anterior declaró otro riesgo: «${sinPunto(hastaLaPalabra(sinNombresTecnicos(vista(explica.otroRiesgoAntes)), LARGO_DE_RIESGO_ANTES))}»${explica.otrosRiesgosAntes > 1 ? `, y ${explica.otrosRiesgosAntes - 1} más en el detalle` : ''}` : ''}`;
       partes.push(`${rotulo}: ${corto}${alto}.`);
     }
     // las explicaciones de las vueltas anteriores no se ven: la pregunta dice cuántas son (el archivo, en el detalle), y
-    // cuántas son de commits con código, que explican otro cambio y no una redacción vieja
+    // cuántas son de commits con cambios, que explican otro cambio y no una redacción vieja
     if (explica.reemplazadas > 0) {
-      partes.push(explica.conCodigo > 0
-        ? `Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle (${explica.conCodigo} de commits con código).`
+      partes.push(explica.conCambios > 0
+        ? `Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle (${explica.conCambios} de commits con cambios).`
         : `Hay ${explica.reemplazadas} explicación(es) anterior(es) en el detalle.`);
     }
   } else partes.push('El cambio no explica qué hace, por qué ni su riesgo: pedile a la sesión que lo escriba en sus commits (Cambia-control:, Por-que:, Riesgo:) antes de firmar.');

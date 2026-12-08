@@ -2279,8 +2279,8 @@ test('SignatureQuestion_ControlChange_NewestCommit_LinesNotBorrowed', (t) => {
   assert.match(q.pregunta, /Por qué: el cambio no lo dice\./, q.pregunta);
   assert.match(q.pregunta, /Riesgo: el cambio no lo dice; una vuelta anterior lo declaró ALTO\./, q.pregunta);
   assert.ok(!q.pregunta.includes('creyendo que eran temporales'), q.pregunta);
-  // la vuelta de antes es de un commit con código: el cuadro lo dice (T-631)
-  assert.match(q.pregunta, /Hay 1 explicación\(es\) anterior\(es\) en el detalle \(1 de commits con código\)\./, q.pregunta);
+  // la vuelta de antes es de un commit con cambios: el cuadro lo dice (T-631)
+  assert.match(q.pregunta, /Hay 1 explicación\(es\) anterior\(es\) en el detalle \(1 de commits con cambios\)\./, q.pregunta);
 });
 
 // 🔴 Falla con (T-631, revisión a posteriori del #2437): un pedido que toca dos controles, explicados en dos commits con
@@ -2294,7 +2294,7 @@ test('SignatureQuestion_ControlChange_TwoControlsTwoCodeCommits_OldRiskSaid @T-6
   assert.ok(!q.error, q.error);
   assert.match(q.pregunta, /Qué cambia: corrige el texto de un aviso\./, q.pregunta);
   assert.match(q.pregunta, /Riesgo: bajo; una vuelta anterior declaró otro riesgo: «medio, afloja el freno de borrar en esa carpeta»\./, q.pregunta);
-  assert.match(q.pregunta, /Hay 1 explicación\(es\) anterior\(es\) en el detalle \(1 de commits con código\)\./, q.pregunta);
+  assert.match(q.pregunta, /Hay 1 explicación\(es\) anterior\(es\) en el detalle \(1 de commits con cambios\)\./, q.pregunta);
 });
 
 // 🔴 Falla con: un riesgo alto escrito en minúscula en medio de la frase no se avisaba (el aviso dependía de «ALTO»).
@@ -2316,7 +2316,7 @@ test('SignatureQuestion_ControlChange_OldWordingOnly_NoExtraNotice @T-631', (t) 
   ]);
   assert.ok(!q.error, q.error);
   assert.match(q.pregunta, /Riesgo: bajo\./, q.pregunta);
-  assert.ok(!/otro riesgo|commits con código/.test(q.pregunta), q.pregunta);
+  assert.ok(!/otro riesgo|commits con cambios/.test(q.pregunta), q.pregunta);
   assert.match(q.pregunta, /Hay 1 explicación\(es\) anterior\(es\) en el detalle\./, q.pregunta);
 });
 
@@ -2335,6 +2335,64 @@ test('SignatureQuestion_ControlChange_NoWayBackIsARisk_NoRiskIsNot @T-631', (t) 
     ]);
     assert.ok(!n.error, n.error);
     assert.ok(!/otro riesgo/.test(n.pregunta), `${sinRiesgo} → ${n.pregunta}`);
+  }
+});
+
+// 🔴 Falla con: la sesión hacía lo que `pending` le pide (la explicación entera en un commit vacío, con el riesgo de antes
+//    adentro) y el cuadro seguía diciendo «otro riesgo» y «de commits con cambios»: el aviso no se apagaba nunca.
+test('SignatureQuestion_ControlChange_WholeExplanationInEmptyCommit_NoticesOff @T-631', (t) => {
+  const dos = [
+    { archivo: true, mensaje: explica('fix: el freno de borrar', 'el freno de borrar deja pasar la carpeta de trabajo.', 'una sesión no podía limpiar lo suyo.', 'medio, afloja el freno de borrar en esa carpeta.') },
+    { archivo: true, mensaje: explica('fix: la vuelta de revisión', 'corrige el texto de un aviso.', 'se leía mal.', 'bajo.') },
+  ];
+  const q = conCommits(t, [...dos,
+    { mensaje: explica('docs: la explicación entera', 'el freno de borrar deja pasar la carpeta de trabajo, y corrige un aviso.', 'una sesión no podía limpiar lo suyo.', 'Medio, afloja el freno de borrar en esa carpeta; el aviso, bajo.') }]);
+  assert.ok(!q.error, q.error);
+  assert.ok(!/otro riesgo|commits con cambios/.test(q.pregunta), q.pregunta);
+  assert.match(q.pregunta, /Hay 2 explicación\(es\) anterior\(es\) en el detalle\./, q.pregunta);
+  // la entera que NO repite el riesgo de antes: el dueño lo lee igual
+  const n = conCommits(t, [...dos, { mensaje: explica('docs: la explicación entera', 'el freno de borrar deja pasar la carpeta de trabajo.', 'hacía falta.', 'bajo.') }]);
+  assert.ok(!n.error, n.error);
+  assert.match(n.pregunta, /Riesgo: bajo; una vuelta anterior declaró otro riesgo: «medio, afloja el freno de borrar en esa carpeta»\./, n.pregunta);
+  assert.ok(!/commits con cambios/.test(n.pregunta), n.pregunta);
+});
+
+// 🔴 Falla con: dos riesgos de vueltas anteriores, y el cuadro decía uno solo, en singular, como si fuera el único.
+test('SignatureQuestion_ControlChange_TwoOldRisks_SaysHowManyMore @T-631', (t) => {
+  const q = conCommits(t, [
+    { archivo: true, mensaje: explica('fix: uno', 'el freno deja pasar un caso.', 'frenaba de más.', 'puede dejar pasar un borrado fuera de la carpeta.') },
+    { archivo: true, mensaje: explica('fix: dos', 'el portón deja pasar otro caso.', 'frenaba de más.', 'medio, el portón deja pasar un caso.') },
+    { archivo: true, mensaje: explica('fix: tres', 'corrige un texto.', 'se leía mal.', 'bajo.') },
+  ]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /Riesgo: bajo; una vuelta anterior declaró otro riesgo: «medio, el portón deja pasar un caso», y 1 más en el detalle\./, q.pregunta);
+  assert.ok(historialDe(q).texto.includes('puede dejar pasar un borrado fuera de la carpeta'), 'el otro está en el historial');
+});
+
+// 🔴 Falla con: un riesgo de antes cortado en su primera oración, que puede ser la suave. Se corta en la palabra.
+test('SignatureQuestion_ControlChange_OldRiskCutAtWord_NotAtSentence @T-631', (t) => {
+  const q = conCommits(t, [
+    { archivo: true, mensaje: explica('fix: uno', 'el freno deja pasar un caso.', 'frenaba de más.', 'se pierde tiempo de la sesión. Además borra la carpeta de estado entera sin pedir permiso y sin vuelta atrás.') },
+    { archivo: true, mensaje: explica('fix: dos', 'corrige un texto.', 'se leía mal.', 'bajo.') },
+  ]);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /otro riesgo: «se pierde tiempo de la sesión\. Además borra la carpeta de estado entera sin pedir…»/, q.pregunta);
+});
+
+// 🔴 Falla con: un riesgo que empieza «bajo» y después sube o da un giro se tomaba por «sin riesgo»; y «ningún riesgo
+//    nuevo», «no aplica» o «leve» daban un aviso falso.
+test('SignatureSources_RiskThatCounts_LowThenTurnCounts_PlainLowDoesNot @T-631', () => {
+  const { riesgoQueCuenta } = require('../lib/signature-sources.js');
+  for (const r of ['bajo a medio: afloja el freno de borrar.', 'bajo/medio, afloja el freno.', 'bajo para el arnés, alto para quien borra fuera de su carpeta.',
+    'sin riesgo para los datos, pero deja pasar un rm fuera de la carpeta.', 'nada, salvo que deja de frenar los borrados.',
+    'no hay riesgo de pérdida, pero afloja el freno de borrar.', 'mínimo salvo en Windows, donde deja de frenar.',
+    'ninguno conocido; el freno deja pasar comandos de hoy.', 'bajo ciertas condiciones rompe el arranque.', 'no hay vuelta atrás.',
+    'medio.', 'el riesgo es alto porque deja pasar comandos de hoy.', 'puede frenar de más.']) {
+    assert.strictEqual(riesgoQueCuenta(r), true, `cuenta: ${r}`);
+  }
+  for (const r of ['bajo.', 'Bajo: sólo cambia un texto de aviso.', 'bajo, primera redacción.', 'muy bajo', 'ninguno hacia afuera.', 'ningún riesgo nuevo.',
+    'N/A', 'no aplica.', 'leve.', 'casi nulo.', 'sin riesgo.', 'no hay.', 'nada.', 'no hay ningún riesgo nuevo.', 'mínimo: es un texto.']) {
+    assert.strictEqual(riesgoQueCuenta(r), false, `no cuenta: ${r}`);
   }
 });
 

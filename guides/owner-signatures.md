@@ -341,7 +341,12 @@ Lo que tiene que cumplir esa aprobación:
   muestra el estado final: de cada renglón, lo que dice el commit más nuevo que lo declara, en un renglón corto, sin
   nombres de archivo ni códigos de regla. Por eso la sesión reescribe la explicación ENTERA en cada vuelta (lo que el
   pedido cambia en total, no sólo lo que suma esa vuelta). Las explicaciones de las vueltas de antes van a un archivo,
-  con su ruta en el detalle. Si una vuelta de antes declaró un riesgo ALTO y la última no, el cuadro lo dice igual. La
+  con su ruta en el detalle. Si una vuelta de antes declaró un riesgo ALTO y la última no, el cuadro lo dice igual. Y si
+  declaró otro riesgo que no es bajo y el renglón final no lo repite tal cual, el cuadro lo cita corto («una vuelta
+  anterior declaró otro riesgo: «…»») y dice cuántos más hay. Al lado de «Hay N explicación(es) anterior(es)» dice
+  cuántas son de commits con cambios: ésas explican otro cambio, no una redacción vieja. La sesión se entera antes de
+  pedirte la firma: `run-base-controls.sh pending` y el rojo de la revisión le piden la explicación entera en un commit
+  vacío, con cada riesgo de antes que siga valiendo repetido tal cual; con eso el aviso se apaga. La
   sesión, cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Las demás firmas
   mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia (T-575). Con la regla
   `declared_control_change` del inventario de controles en `block`, la CI deja en rojo el pedido que lo trae hasta que
