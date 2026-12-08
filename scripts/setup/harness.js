@@ -5015,28 +5015,6 @@ function reconcileToolsAfterRestore(ctx, state, log) {
   }
 }
 
-
-// La versión de un árbol del arnés (su version.json) como lista de números, o null si no se lee
-function treeVersion(tree) {
-  try {
-    const v = JSON.parse(fs.readFileSync(path.join(tree, 'version.json'), 'utf8')).version;
-    return /^\d+(\.\d+)*$/.test(String(v)) ? String(v).split('.').map(Number) : null;
-  } catch (_) { return null; }
-}
-const newerVersion = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] || 0) - (b[i] || 0); if (d) return d > 0; } return false; };
-/**
- * La biblioteca que cuenta lo registrado por el nombre viejo, para la vuelta atrás: la del árbol instalado o la del
- * programa que corre, la más nueva (T-646). La de un árbol de antes no mira las subcarpetas de los comandos ni anota lo
- * que no pudo mirar. Sin las dos versiones legibles, la del instalado, como siempre. null si ninguna se carga.
- */
-function legacyLibForRollback(installed, running) {
-  const R = mod('relocate');
-  const de = (tree) => { if (!tree) return null; try { return R.rerootLib(tree).lib || null; } catch (_) { return null; } };
-  const vi = installed ? treeVersion(installed) : null;
-  const vr = running ? treeVersion(running) : null;
-  const preferRunning = Boolean(vi && vr && newerVersion(vr, vi));
-  return (preferRunning ? de(running) : null) || de(installed) || de(running);
-}
 function cmdRollback(ctx) {
   const S = mod('state'), L = mod('lock'), R = mod('report'), SN = mod('snapshot');
   if (ctx.opts.list) {
@@ -5057,10 +5035,8 @@ function cmdRollback(ctx) {
   const oldPlacesNow = (tree) => oldPlacesBefore || oldPlacesLib(tree, 'restoreOldPlaces');
   // …y lo mismo la biblioteca que cuenta lo registrado por el nombre viejo: la de un árbol de antes no mira las
   // subcarpetas de los comandos ni anota lo que no pudo mirar, y la reposición del nombre viejo contaría de menos
-  // Corriendo desde la copia fija, al deshacer una vuelta atrás el árbol instalado es el viejo: se usa la del más nuevo de
-  // los dos, el instalado o el del programa que corre (por su version.json); sin poder compararlos, la del instalado
   let legacyCountBefore = null;
-  try { legacyCountBefore = legacyLibForRollback(need.state && need.state.tree, path.resolve(__dirname, '..', '..')); } catch (_) { legacyCountBefore = null; }
+  try { legacyCountBefore = mod('relocate').rerootLib(need.state && need.state.tree).lib || null; } catch (_) { legacyCountBefore = null; }
   if (ctx.opts.release) {
     if (ctx.opts.to) return { code: 2, lines: ['harness.js rollback: --release y --to no van juntos'] };
     return L.withLock(ctx.home, () => {
@@ -5687,4 +5663,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, registryCheckNotice, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces, restoreLegacyIfUsed, legacyLibForRollback };
+module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, registryCheckNotice, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces, restoreLegacyIfUsed };

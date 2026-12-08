@@ -88,16 +88,10 @@ const NOT_COMMANDS = new Set(['.git', 'node_modules']);
  * propios: lo que ella puede reescribir tiene que estar en la copia. Una carpeta que no se puede leer no aporta ninguno,
  * y un archivo que no se puede leer no entra: son archivos de la persona, y uno ilegible no deja a la máquina sin copia.
  */
-// el recorrido de las subcarpetas corre en cada copia: con un tope de carpetas y de profundidad, una carpeta de
-// comandos enorme (o un árbol de enlaces) no la demora sin fin. Lo que queda afuera del tope se anota en la copia
-const TOPE_CARPETAS = 300;
-const TOPE_PROFUNDIDAD = 8;
-function nestedMdPaths(dir, notas = null) {
+function nestedMdPaths(dir) {
   const out = [];
   const seen = new Set();
-  let cortado = false;
   const walk = (folder, rel) => {
-    if (seen.size >= TOPE_CARPETAS || rel.length > TOPE_PROFUNDIDAD) { cortado = true; return; }
     let key = folder;
     try { key = fs.realpathSync(folder); } catch (_) { /* no existe o no se llega: abajo no lista nada */ }
     if (seen.has(key)) return;
@@ -119,7 +113,6 @@ function nestedMdPaths(dir, notas = null) {
     for (const n of folders) walk(path.join(folder, n), [...rel, n]);
   };
   walk(dir, []);
-  if (cortado && Array.isArray(notas)) notas.push(`las subcarpetas de ${dir} pasan el tope (${TOPE_CARPETAS} carpetas o ${TOPE_PROFUNDIDAD} niveles): lo que está más allá no tiene copia`);
   return out;
 }
 
@@ -157,7 +150,8 @@ function files({ home = os.homedir(), env = process.env, tree, notas = null } = 
   const commandsDir = path.join(claude, 'commands');
   const P = require('./place.js');
   const defaultTree = P.resolvePlace({ home }).dir || P.placePath(home);
-  const commands = [...new Set([...mdNames(path.join(tree || defaultTree, 'commands')), ...sinVueltaDeEnlaces(commandsDir, mdNames(commandsDir), notas)])].sort();
+  // el filtro mira la unión: un enlace a sí mismo con el nombre de un comando del arnés también tiraría
+  const commands = sinVueltaDeEnlaces(commandsDir, [...new Set([...mdNames(path.join(tree || defaultTree, 'commands')), ...mdNames(commandsDir)])].sort(), notas);
   const list = [
     envPath(env, 'TYCON_SETTINGS_PATH') || path.join(claude, 'settings.json'),
     envPath(env, 'CLAUDE_MD_PATH') || path.join(claude, 'CLAUDE.md'),
@@ -177,7 +171,7 @@ function files({ home = os.homedir(), env = process.env, tree, notas = null } = 
     path.join(gitHooks, 'pre-push.local'),
     path.join(gitHooks, 'prepare-commit-msg.local'),
     ...commands.map((n) => path.join(commandsDir, n)),
-    ...nestedMdPaths(commandsDir, notas).map((rel) => path.join(commandsDir, rel)),
+    ...nestedMdPaths(commandsDir).map((rel) => path.join(commandsDir, rel)),
     ...LAUNCH_AGENTS.map((n) => path.join(home, 'Library', 'LaunchAgents', n)),
   ];
   return [...new Set(list)];
@@ -378,7 +372,7 @@ function take({ home = os.homedir(), env = process.env, tree, reason, from = nul
     const manifest = {
       schema: SCHEMA, seq, from, to, reason, at: new Date(now).toISOString(), hash, sources: commits,
       open: true, opened_at: new Date(now).toISOString(), opened_by: OWNER, ...(rollbackTo ? { rollback_to: String(rollbackTo) } : {}), files: manifestFiles,
-      // lo que la copia no tomó y por qué (una vuelta de enlaces, el tope del recorrido): no se calla
+      // lo que la copia no tomó y por qué (un enlace que vuelve sobre sí mismo): no se calla
       ...(notas.length ? { notes: notas } : {}),
     };
     fs.writeFileSync(path.join(tmp, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
