@@ -482,7 +482,7 @@ function registryNoticeOf(result) {
 
 /** El aviso de arranque sin la parte de esta comprobación: la de un arranque anterior no se arrastra. */
 function stripRegistryNotice(notice) {
-  if (!notice) return notice || null;
+  if (!notice) return null;
   return String(notice).replace(REGISTRY_NOTICE_TAIL, '').replace(/^ · /, '') || null;
 }
 

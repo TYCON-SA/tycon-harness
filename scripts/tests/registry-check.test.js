@@ -127,7 +127,7 @@ test('T4 RegistryCheck_OldNoticeIsStripped_NeighboursStay', () => {
     assert.strictEqual(HEALTH.stripRegistryNotice(`hay una versión nueva · ${own} · herramienta sin enchufar: codex`), 'hay una versión nueva · herramienta sin enchufar: codex');
   }
   assert.strictEqual(HEALTH.stripRegistryNotice('hay una versión nueva'), 'hay una versión nueva');
-  assert.strictEqual(HEALTH.stripRegistryNotice(null), null);
+  for (const empty of [null, undefined, '']) assert.strictEqual(HEALTH.stripRegistryNotice(empty), null);
   assert.strictEqual(HEALTH.registryNoticeOf({ pending: [] }), null);
 });
 
