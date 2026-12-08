@@ -72,7 +72,10 @@ set -u
 # el comando corre sin mirar: medido con Claude Code, un freno que dormía más que su tope dejó correr el comando y con
 # tope holgado frenó. Por eso el freno tiene un tope propio, más corto, y al vencer frena: un vigía separado del
 # freno (no es su hijo, y no tiene la salida del freno abierta) le manda TERM y corta todo lo que el freno lanzó; la
-# trampa de TERM sale 2. TYCON_SAFETY_TIMEOUT_S, de 1 a 50 segundos; fuera de eso, 20.
+# trampa de TERM sale 2. TYCON_SAFETY_TIMEOUT_S, de 1 a 50 segundos; fuera de eso, 50.
+# Son 50 y no 20 porque el freno de firmas corre acá adentro: armar la lista de una firma, clasificarla y comprobarla
+# lanza decenas de procesos, y en una máquina cargada o lenta (una VM de 4 procesadores) no entraba en 20 s. El tope de
+# la herramienta para un gancho es de 600 s: con 50 el freno sigue cortando mucho antes.
 # El vigía reconoce al freno por su hora de arranque y su línea de comando, tomadas al empezar: si el número del proceso
 # pasó a otro, no lo toca.
 # Límites conocidos: el corte de lo lanzado usa `pgrep`; donde no está (el Git Bash de Windows), el freno sale 2 recién
@@ -110,9 +113,9 @@ sg_trace_fin() {
 }
 trap 'sg_fin "$?"' EXIT
 
-SG_CLOCK_S="${TYCON_SAFETY_TIMEOUT_S:-20}"
+SG_CLOCK_S="${TYCON_SAFETY_TIMEOUT_S:-50}"
 # sin ceros adelante: «09» o «060» no son un número de segundos para la cuenta de bash
-if ! [[ "$SG_CLOCK_S" =~ ^[1-9][0-9]?$ ]] || (( SG_CLOCK_S > 50 )); then SG_CLOCK_S=20; fi
+if ! [[ "$SG_CLOCK_S" =~ ^[1-9][0-9]?$ ]] || (( SG_CLOCK_S > 50 )); then SG_CLOCK_S=50; fi
 # ── Lo lento y lo cortado, en hook-errors.log ────────────────────────────────────────────────────────────────────────
 # Siempre, sin TYCON_SAFETY_TRACE: el freno cuenta sus pasos con SECONDS (no lanza nada). Si tarda la mitad de su reloj
 # o más, deja «safety-guard LENTO» con el total y el paso más lento; si lo corta el reloj, «FRENÓ POR FALLA» con el paso
@@ -171,7 +174,9 @@ sg_clock_fired() {
   rm -f "$SG_ETAPA" 2>/dev/null
   SG_CORTADO=1
   if declare -F sg_registro >/dev/null; then sg_registro 'FRENÓ POR FALLA' "no terminó en ${SG_CLOCK_S} s; estaba ${etapa:-$SG_PASO}" || true; fi
-  echo "⛔ TYCON safety-guard: el freno no terminó de mirar el comando en ${SG_CLOCK_S} s y lo frena: pasado el tope de la herramienta, el comando correría sin mirar.${etapa:+ Estaba ${etapa}.} Para seguir: volvé a correr el comando; si se repite, subí TYCON_SAFETY_TIMEOUT_S (hasta 50) en el entorno de la herramienta, o abrí una sesión nueva (una conversación larga hace más lenta la confirmación de una firma). Si nada de eso alcanza, decíselo a la persona." >&2
+  local subir=""
+  if (( SG_CLOCK_S < 50 )); then subir="subí TYCON_SAFETY_TIMEOUT_S (hasta 50) en el entorno de la herramienta, o "; fi
+  echo "⛔ TYCON safety-guard: el freno no terminó de mirar el comando en ${SG_CLOCK_S} s y lo frena: pasado el tope de la herramienta, el comando correría sin mirar.${etapa:+ Estaba ${etapa}.} Para seguir: volvé a correr el comando; si se repite, ${subir}abrí una sesión nueva (una conversación larga hace más lenta la confirmación de una firma). Si nada de eso alcanza, decíselo a la persona." >&2
   exit 2
 }
 trap 'sg_clock_fired' TERM

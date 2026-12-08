@@ -295,15 +295,32 @@ function rutasDelRango(palabras, raiz) {
 // la carpeta y las palabras del comando; el `sello` (los commits que el guion resolvió) deja que el chequeo previo la
 // reuse sólo si nada se movió desde entonces.
 const LISTAS = new Map();
+// Cuánto se espera al guion que arma la lista. El armado lanza decenas de procesos de git, y con la máquina cargada o
+// lenta tarda varias veces más: con un plazo fijo, la firma fallaba aunque al freno le sobrara tiempo. Cuando lo
+// consulta el freno de seguridad, la lista usa lo que le queda a su reloj (owner-window.js `quedaAlFreno`) menos la
+// reserva para lo que viene después: la clase, el chequeo del guion, el cuadro y la respuesta. Nunca menos que el piso,
+// ni más que el techo (el reloj del freno no pasa de 50 s). Sin freno que lo consulte, el piso.
+const PISO_DE_LA_LISTA_MS = 15000;
+const TECHO_DE_LA_LISTA_MS = 40000;
+const RESERVA_DESPUES_DE_LA_LISTA_MS = 10000;
+
+/** El plazo del armado de la lista de una firma por rango, en ms. */
+function plazoDeLaLista(env = process.env, ahora = Date.now()) {
+  let queda = null;
+  try { queda = require('./owner-window.js').quedaAlFreno(env, ahora); } catch (_) { queda = null; }
+  if (typeof queda !== 'number' || !Number.isFinite(queda)) return PISO_DE_LA_LISTA_MS;
+  return Math.min(TECHO_DE_LA_LISTA_MS, Math.max(PISO_DE_LA_LISTA_MS, queda - RESERVA_DESPUES_DE_LA_LISTA_MS));
+}
 // la opción tal como la lee el guion (`opt` de run-base-controls.sh): sólo separada de su valor
 const opcionDelGuion = (palabras, o) => { const i = (palabras || []).indexOf(o); return i >= 0 && palabras[i + 1] != null ? String(palabras[i + 1]) : null; };
 
 /**
  * La lista que firma `approve --base <rev> --range <base>...<punta> --expect <huella>`, armada por el guion (`entries`):
  * `{ entradas, sello }`, `{ error }`, o null si el comando no es por rango (o trae una opción pegada con «=», que el
- * guion no lee: ahí no se arma nada).
+ * guion no lee: ahí no se arma nada). Si el guion no termina en su plazo no hay lista: el error dice el plazo y cómo
+ * seguir, y el pedido se niega. `env` y `ahora` son para las pruebas.
  */
-function listaDelRango(palabras, raiz) {
+function listaDelRango(palabras, raiz, { env = process.env, ahora = Date.now() } = {}) {
   const p = (palabras || []).map(String);
   if (p.some((w) => OPCIONES_DEL_GUION.some((o) => w.startsWith(`${o}=`)))) return null;
   if (!p.includes('--range') || p.includes('--entries') || p.includes('--file')) return null;
@@ -315,12 +332,20 @@ function listaDelRango(palabras, raiz) {
   const clave = JSON.stringify([path.resolve(raiz), base, rango, huella]);
   if (LISTAS.has(clave)) return LISTAS.get(clave);
   const porNode = porLaEntrada(p[0]);
+  const plazo = plazoDeLaLista(env, ahora);
+  // si el reloj del freno corta acá, lo dice; lo que sigue ya no es la lista, y un corte posterior no la culpa
+  const etapa = (texto) => { try { require('./owner-approvals.js').anotarEtapa(texto, env); } catch (_) { /* sin dónde anotarlo, sigue */ } };
+  etapa('armando la lista de la firma por rango');
   const r = spawnSync(porNode ? process.execPath : 'bash', [porNode ? ENTRADA_DE_CONTROLES : GUION_DE_CONTROLES, 'entries', '--root', raiz, '--base', base, '--range', rango, '--expect', huella],
-    { cwd: raiz, windowsHide: true, encoding: 'utf8', timeout: 15000, maxBuffer: 8 * 1024 * 1024 });
+    { cwd: raiz, windowsHide: true, encoding: 'utf8', timeout: plazo, maxBuffer: 8 * 1024 * 1024 });
+  etapa('decidiendo la firma, después de armar la lista por rango');
   let leido = null;
   try { leido = r.status === 0 ? JSON.parse(String(r.stdout).trim()) : null; } catch (_) { leido = null; }
   let l;
-  if (!leido || !Array.isArray(leido.entries) || !leido.entries.length) {
+  if (r.error && r.error.code === 'ETIMEDOUT') {
+    // lo que alcanzó a decir un guion cortado no es el motivo: el motivo es que no terminó
+    l = { error: `no pude armar la lista de la firma por rango (el guion no terminó en ${Math.round(plazo / 1000)} s: la máquina está cargada o es lenta). No se firmó nada. Volvé a correr el mismo comando cuando baje la carga; si TYCON_SAFETY_TIMEOUT_S está por debajo de 50 en el entorno de la herramienta, subila` };
+  } else if (!leido || !Array.isArray(leido.entries) || !leido.entries.length) {
     const motivo = String(r.stderr || r.stdout || '').trim().split('\n').pop() || (r.error && r.error.message) || 'el guion no contestó';
     l = { error: `no pude armar la lista de la firma por rango (${motivo.slice(0, 200)})` };
   } else l = { entradas: leido.entries, sello: typeof leido.sello === 'string' ? leido.sello : null };
@@ -1071,4 +1096,4 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, explicacionDe, riesgoQueCuenta };
+module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, plazoDeLaLista, explicacionDe, riesgoQueCuenta };

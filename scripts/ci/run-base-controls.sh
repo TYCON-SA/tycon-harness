@@ -195,6 +195,12 @@ function resolveCommit(root, rev) {
 // banco, memoria, evidencias), y leído entero por cada versión que se mira la validación se quedaba sin memoria cerca de
 // los 2 GB. El código que recorre un control toca pocas carpetas, y cada una sigue siendo un solo `cat-file`.
 const ARBOLES = new Map();
+// Los textos se guardan por repo y por blob, no por versión: el mismo blob tiene el mismo texto en todas. La base y la
+// punta de un pedido comparten casi todos sus archivos, y la carpeta que ya se leyó en una versión no lanza otro git
+// en la otra si no cambió nada. Eran dos lecturas por carpeta en cada lista de una firma, y con la máquina cargada cada
+// proceso de git cuenta: el armado de la lista corre dentro del reloj del freno de firmas.
+const TEXTOS = new Map();
+const textosDe = (root) => { if (!TEXTOS.has(root)) TEXTOS.set(root, new Map()); return TEXTOS.get(root); };
 const rutaSimple = (p) => !/\/\/|(^|\/)\.\.?(\/|$)|\/$|\\/.test(p);
 const carpetaDe = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 function arbol(root, rev) {
@@ -204,7 +210,7 @@ function arbol(root, rev) {
   const r = git(root, ['ls-tree', '-r', '-t', '-z', '--full-tree', rev], { allowFail: true });
   let t = null;
   if (r.status === 0) {
-    t = { entradas: new Map(), textos: new Map(), porCarpeta: new Map(), leidas: new Set() };
+    t = { entradas: new Map(), textos: textosDe(root), porCarpeta: new Map(), leidas: new Set() };
     for (const linea of r.stdout.split('\0')) {
       const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]+)$/.exec(linea);
       if (!m) continue;
