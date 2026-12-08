@@ -197,15 +197,29 @@ test('Gancho_EnWindows_LeeSoloLosPadres_YSiNoPuedeLoDice', () => {
   assert.strictEqual(vencida.noLeida, true);
   const { sinProcesos } = require('../hooks/owner-approval-record.js');
   assert.match(sinProcesos(vencida, [{ tipo: 'click' }]), /No pude anotar el click de la persona.*no aprobó nada/);
-  // sin nada que anotar, o con otro motivo (lo lanzó la consola de un agente), no dice nada
+  // sin un click que anotar (nada, o un «aprobado» escrito), o con otro motivo (lo lanzó la consola de un agente), no dice nada
   assert.strictEqual(sinProcesos(vencida, []), null);
+  assert.strictEqual(sinProcesos(vencida, [{ tipo: 'mensaje' }]), null);
   assert.strictEqual(sinProcesos({ ok: false, motivo: 'al gancho lo lanzó la consola de un agente' }, [{ tipo: 'click' }]), null);
   // la consulta lleva sólo el número del proceso, y un número que no es entero no corre nada
   const ow = require('../lib/owner-window.js');
   let consulta = null;
   ow.leerAncestrosWindows({ pid: 500, spawnSync: (prog, args) => { consulta = args[3]; return { status: 0, stdout: JSON.stringify(padres) }; } });
-  assert.match(consulta, /\$p=500; for/);
+  assert.match(consulta, /\$p=500; \$fin=\$false; for/);
   assert.match(consulta, /-Filter "ProcessId=\$p"/);
+  // una consulta que falla a mitad de la cadena, o una cadena que no termina, falla la lectura entera: nada a medias
+  assert.match(consulta, /\$ErrorActionPreference='Stop'/);
+  assert.match(consulta, /if\(-not \$fin\)\{ exit 3 \}/);
+  assert.strictEqual(ow.leerAncestrosWindows({ pid: 500, spawnSync: () => ({ status: 3, stdout: '' }) }), null);
+  assert.strictEqual(ow.leerAncestrosWindows({ pid: 500, spawnSync: () => ({ status: 1, stdout: JSON.stringify(padres.slice(0, 1)) }) }), null);
+  // sólo los padres no pide hijos ni herramientas; el freno pide los hijos de los padres, y la búsqueda del click, las herramientas
+  assert.doesNotMatch(consulta, /ParentProcessId=|Name='claude\.exe'/);
+  let conHijos = null;
+  ow.leerCercanosWindows({ pid: 500, hijos: true, spawnSync: (prog, args) => { conHijos = args[3]; return { status: 0, stdout: '[]' }; } });
+  assert.match(conHijos, /-Filter "ParentProcessId=\$a"/);
+  let conHerramientas = null;
+  ow.leerCercanosWindows({ pid: 500, herramientas: true, spawnSync: (prog, args) => { conHerramientas = args[3]; return { status: 0, stdout: '[]' }; } });
+  assert.match(conHerramientas, /Name='claude\.exe' OR Name='node\.exe'/);
   assert.strictEqual(ow.leerAncestrosWindows({ pid: '1; Remove-Item x', spawnSync: () => { throw new Error('no tenía que correr'); } }), null);
 });
 

@@ -3469,6 +3469,8 @@ const arbolFrenoWin = ({ tool = W_TOOL, extra = [] } = {}) => [W_VSCODE, tool,
   { pid: 202, ppid: 201, inicio: W_INICIO(7), ejecutable: 'C:\\Program Files\\nodejs\\node.exe', comando: '"C:\\Program Files\\nodejs\\node.exe" /c/h/owner-window.js gate' }, ...extra];
 const W_APROBADA = { id: 'a1', sesion: 'ses-a', tipo: 'click' };
 const conClick = (usos = []) => ({ buscar: () => ({ ok: true, aprobacion: W_APROBADA, via: 'click' }), consumir: (c, a) => { usos.push(a.id); return { ok: true }; }, devolver: () => {}, coordinadoraConfirmada: () => null });
+// un «aprobado» escrito: el guion sigue mirando su consola (con un click, no)
+const conMensaje = (usos = []) => ({ buscar: () => ({ ok: true, aprobacion: { ...W_APROBADA, tipo: 'mensaje' }, via: 'mensaje' }), consumir: (c, a) => { usos.push(a.id); return { ok: true }; }, devolver: () => {}, coordinadoraConfirmada: () => null });
 const sinClick = { buscar: () => ({ ok: false, motivo: 'no hay un click en el cuadro ni un «aprobado» tuyo de los últimos 30 minutos sin usar' }), consumir: () => assert.fail('no se gasta'), devolver: () => {}, coordinadoraConfirmada: () => null };
 const CON_GIT = () => ({ path: W_BIN });
 const SIN_GIT = () => ({ path: null, reason: 'no está' });
@@ -3711,9 +3713,71 @@ test('Windows_UnEscapeSinGuionQueLoCompruebe_SigueEnLaTerminal', (t) => {
   assert.strictEqual(vigentes(casa).length, 0);
 });
 
-test('Windows_Verificar_NoAceptaUnaImitacion', (t) => {
+// Con un click, el guion no vuelve a recorrer los procesos. La cadena la miran el gancho
+// que anota el click y el freno que deja el pedido; el pedido del click vale para el comando exacto, la sesión y el
+// destino, una sola vez y por 2 minutos. Un «aprobado» escrito y la ventana siguen con la revisión de la consola
+test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionUnaVezYPor2Minutos', (t) => {
   const casa = casaNueva(t);
   assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conClick() }).decision, 'allow');
+  // sin árbol y en Windows: leer los procesos acá fallaría (no hay PowerShell), y con el click no hace falta
+  const sinLeer = (o = {}) => ow.verificar({ plataforma: 'win32', firma: 'adhoc-lane', argv: W_ADHOC_ARGV, pid: 400, casa, ahora: AHORA + 1000, gitBash: CON_GIT, ...o });
+  // otra sesión no usa el pedido del click
+  assert.ok(!sinLeer({ sesion: 'ses-b' }).ok, 'atado a la sesión');
+  // otros argumentos que los del comando
+  assert.ok(!sinLeer({ argv: [MARKER, 'adhoc', 'set', '{"reason":"otro"}', '--for-session', 'ses-a'] }).ok, 'el comando exacto');
+  // pasados los 2 minutos vence, y lo dice
+  const tarde = sinLeer({ ahora: AHORA + 3 * 60000 });
+  assert.ok(!tarde.ok);
+  assert.match(tarde.motivo, /el pedido del click vence a los 2 minutos/);
+  // a tiempo firma sin leer los procesos, una sola vez
+  const v = sinLeer();
+  assert.ok(v.ok, v.motivo);
+  assert.strictEqual(v.registro.via, 'click');
+  assert.ok(!sinLeer().ok, 'una sola vez');
+  // con un «aprobado» escrito, sin poder leer los procesos, no firma: el guion sigue mirando su consola
+  assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conMensaje() }).decision, 'allow');
+  assert.match(sinLeer().motivo, /no pude leer los procesos de la máquina/);
+});
+
+// Con un agente corriendo de fondo en la pestaña, el guion corre debajo de la herramienta del agente y no de la que dejó
+// el pedido. Si el guion comparara los procesos, no encontraría el pedido y no firmaría; con un click no los compara, así
+// que el pedido del click vale igual con un agente vivo en la sesión
+test('Mac_ConUnAgenteDeFondoVivo_ElClickFirmaIgual', (t) => {
+  const casa = casaNueva(t);
+  const cmd = W_ADHOC;
+  const I = 'Mon Dec  7 22:00:00 2026';
+  fs.mkdirSync(ow.carpeta(casa), { recursive: true });
+  const sha = require('crypto').createHash('sha256').update(cmd).digest('hex');
+  // el pedido que dejó el freno con el click, atado a la herramienta de la pestaña (pid 100)
+  fs.writeFileSync(path.join(ow.carpeta(casa), 'adhoc-lane--ses-a--ses-a.json'), JSON.stringify({ firma: 'adhoc-lane', sesion: 'ses-a', destino: 'ses-a', sha256: sha, comando: cmd,
+    herramienta: { pid: 100, inicio: I }, ts: new Date(AHORA).toISOString(), via: 'click' }));
+  // los procesos con el agente de fondo: el guion corre debajo de otra herramienta (la del agente, pid 200)
+  const arbol = [{ pid: 1, ppid: 0, inicio: I, comando: '/sbin/launchd' },
+    { pid: 100, ppid: 1, inicio: I, comando: '/Applications/x/claude --output-format stream-json' },
+    { pid: 200, ppid: 100, inicio: I, comando: '/Applications/x/claude --output-format stream-json --agent' },
+    { pid: 300, ppid: 200, inicio: I, comando: envolver(casa, cmd) },
+    { pid: 400, ppid: 300, inicio: I, comando: `node ${W_ADHOC_ARGV.join(' ')}` }];
+  const v = ow.verificar({ plataforma: 'darwin', firma: 'adhoc-lane', argv: W_ADHOC_ARGV, pid: 400, arbol, casa, sesion: 'ses-a', ahora: AHORA + 1000 });
+  assert.ok(v.ok, v.motivo);
+  assert.strictEqual(v.registro.via, 'click');
+});
+
+// Un programa que contesta los cuadros abriendo otra sesión (una herramienta debajo de la consola de un agente) sigue
+// frenado: el gancho que anota el click no lo anota, y el freno no deja el pedido
+test('Windows_UnProgramaQueContestaPorOtraSesion_SigueFrenado', (t) => {
+  const casa = casaNueva(t);
+  const PS_CONSOLA = W_USR;
+  const anidada = { pid: 150, ppid: 140, inicio: W_INICIO(3), ejecutable: W_TOOL.ejecutable, comando: `${W_TOOL.ejecutable} --resume ses-a` };
+  const consolaDelAgente = { pid: 140, ppid: 100, inicio: W_INICIO(2), ejecutable: PS_CONSOLA, comando: `"${PS_CONSOLA}" -c "claude --resume ses-a"` };
+  const gancho = { pid: 500, ppid: 150, inicio: W_INICIO(4), ejecutable: 'C:\\Program Files\\nodejs\\node.exe', comando: 'node owner-approval-record.js' };
+  const h = oaReal.lanzadoPorLaHerramienta({ pid: 500, casa, plataforma: 'win32', leerAncestros: () => [gancho, anidada, consolaDelAgente, W_TOOL, W_VSCODE] });
+  assert.ok(!h.ok, 'el click de la sesión anidada no se anota');
+  assert.ok(!h.noLeida, 'no es una lectura fallida: lo frena');
+});
+
+test('Windows_Verificar_NoAceptaUnaImitacion', (t) => {
+  const casa = casaNueva(t);
+  assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conMensaje() }).decision, 'allow');
   const texto = guionWin(casa, W_ADHOC);
   const otroTexto = guionWin(casa, `${W_ADHOC} --terminal`);
   const PS = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
@@ -3747,7 +3811,7 @@ test('Windows_Verificar_NoAceptaUnaImitacion', (t) => {
 
 test('Windows_UnPadreQueArrancoDespues_NoEsElPadre', (t) => {
   const casa = casaNueva(t);
-  assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conClick() }).decision, 'allow');
+  assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conMensaje() }).decision, 'allow');
   // la consola arrancó después que el guion: tiene el número de su padre muerto, y nada más
   const reusado = arbolGuionWin(casa, W_ADHOC).map((p) => (p.pid === 302 ? { ...p, inicio: W_INICIO(30) } : p));
   assert.ok(!verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, reusado).ok, 'un nivel');
@@ -3757,7 +3821,7 @@ test('Windows_UnPadreQueArrancoDespues_NoEsElPadre', (t) => {
   assert.ok(!verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, sinHora).ok, 'sin la hora no se sabe');
   // el freno tampoco encuentra la herramienta por ese camino
   const frenoReusado = arbolFrenoWin().map((p) => (p.pid === 100 ? { ...p, inicio: W_INICIO(30) } : p));
-  assert.match(pedirWin(casa, W_ADHOC, { arbol: frenoReusado, aprobaciones: conClick() }).texto, /no encontré el proceso de la herramienta/);
+  assert.match(pedirWin(casa, W_ADHOC, { arbol: frenoReusado, aprobaciones: conMensaje() }).texto, /no encontré el proceso de la herramienta/);
   assert.ok(verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, arbolGuionWin(casa, W_ADHOC)).ok, 'con los horarios en orden, sí');
   const igual = ow.conPadresValidos([{ pid: 1, ppid: 0, inicio: W_INICIO(0) }, { pid: 2, ppid: 1, inicio: W_INICIO(0) }]);
   assert.strictEqual(igual[1].ppid, 1, 'a la misma hora puede ser: el reloj de Windows no llega a separarlos');
@@ -3827,7 +3891,7 @@ test('Windows_LeerLosProcesos_RutaFijaSinModulosYSinTocarLaEmergencia', () => {
 
 test('Windows_FueraDeWindows_LaFormaDeWindowsNoFirma', (t) => {
   const casa = casaNueva(t);
-  assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conClick() }).decision, 'allow');
+  assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conMensaje() }).decision, 'allow');
   const v = ow.verificar({ plataforma: 'darwin', firma: 'adhoc-lane', argv: W_ADHOC_ARGV, pid: 400, arbol: arbolGuionWin(casa, W_ADHOC), casa, ahora: AHORA + 1000 });
   assert.ok(!v.ok);
 });

@@ -1228,11 +1228,11 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
     }
     let proceso = null;
     if (a.sesion !== sesion) {
-      if (leido === undefined) leido = ow().arbolDeLaPlataforma();
+      if (leido === undefined) leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
       proceso = procesoQueLaAnoto({ a, arbol: leido, casa });
       if (!proceso.ok) { falla(a, proceso.motivo, proceso.noLeida); continue; }
     } else if (herramienta) {
-      if (leido === undefined) leido = ow().arbolDeLaPlataforma();
+      if (leido === undefined) leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
       const p = (leido || []).find((x) => x.pid === herramienta.pid);
       // sin la línea del proceso no se miran los ganchos que suman sus banderas: la aprobación no se puede confirmar
       if (!p) { falla(a, leido ? 'no encontré el proceso de la herramienta entre los procesos de la máquina' : 'no pude leer los procesos de la máquina', !leido); continue; }
@@ -1274,7 +1274,7 @@ function buscarPermiso({ casa, cuadro, coordinadora, carpeta = null, desde = 0, 
   }).sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
   if (!candidatas.length) return { ok: false, motivo: 'no hay un click de la persona en el cuadro de este permiso' };
   const check = validar || ((a, ctx) => validarEnClaude(a, ctx));
-  const leido = arbol === undefined ? ow().arbolDeLaPlataforma() : arbol;
+  const leido = arbol === undefined ? ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true }) : arbol;
   let motivo = null;
   let noLeida = false;
   for (const a of candidatas) {

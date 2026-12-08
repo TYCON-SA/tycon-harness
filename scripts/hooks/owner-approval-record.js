@@ -65,10 +65,10 @@ function clickTardio(casa, registros) {
 }
 /**
  * El aviso de un click que no se anotó porque la lista de procesos no se pudo leer a tiempo (`h.noLeida`), o null: sólo
- * si el cuadro traía algo que anotar (`registros`). Lo que el gancho no confirma no se anota; lo que no anota, lo dice.
+ * si había un click que anotar (`registros`), y quien lo llama lo da sólo en la respuesta de un cuadro. Lo que el gancho no confirma no se anota; lo que no anota, lo dice.
  */
 function sinProcesos(h, registros) {
-  if (!h || h.ok || !h.noLeida || !(registros || []).length) return null;
+  if (!h || h.ok || !h.noLeida || !(registros || []).some((r) => r && r.tipo === 'click')) return null;
   return 'No pude anotar el click de la persona: la lista de procesos de esta máquina no se leyó a tiempo, y sin ella no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó; si la firma todavía hace falta, repetí el mismo comando y el freno da el cuadro de nuevo.';
 }
 /** Deja el aviso en el registro de fallas de los controles, para quien mantiene el arnés. Sin dónde, no pasa nada. */
@@ -136,7 +136,7 @@ function main() {
   const h = oa.lanzadoPorLaHerramienta({ casa });
   if (!h.ok) {
     // un click que no se pudo anotar porque los procesos no se leyeron a tiempo se dice: callado, la persona cree que firmó
-    const aviso = sinProcesos(h, rs);
+    const aviso = cuadro ? sinProcesos(h, rs) : null;
     if (aviso) { anotarFalla(casa, aviso); fs.writeSync(1, salidaDelClick(aviso)); }
     return;
   }
