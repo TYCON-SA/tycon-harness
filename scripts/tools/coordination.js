@@ -368,7 +368,9 @@ function outsideWaitOf(home, sid, now) {
   if (!hasFreshDoing(home, sid, now)) return null;
   const note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null);
   const what = note && typeof note.waitingFor === 'string' ? note.waitingFor : '';
-  if (!OUTSIDE_WAIT.test(what) || PASS_WAIT.test(what) || require('./heavy-turn.js').isTurnWait(note)) return null;
+  const HT = require('./heavy-turn.js');
+  // la que espera el turno (declarada, o frenada por un `take` con 77) ya sale en la fila: no va dos veces
+  if (!OUTSIDE_WAIT.test(what) || PASS_WAIT.test(what) || HT.isTurnWait(note) || HT.readWait(home, sid, now, { keep: true })) return null;
   const since = Date.parse(note.waitingSince || note.at);
   return { waitingFor: label(what, 160), since: Number.isFinite(since) ? since : null };
 }

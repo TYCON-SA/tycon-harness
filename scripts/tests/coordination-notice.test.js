@@ -1766,6 +1766,12 @@ test('8.289 T1 Status_EsperaDeAfuera_SaleEnSuLista @story-8.289 @ac-1 @ac-2: só
   outsideNote(t, 's-6', 'Adversarial', 'la revisión adversarial');
   outsideNote(t, 's-7', 'Ambas', 'la CI y el turno del portón', 30, {}, 'turno');
   outsideNote(t, 's-14', 'AmbasLibre', 'la CI y el turno del portón', 25);
+  // la frenada por un `take` con 77 ya está en la fila: su nota libre no la pone también acá; y la espera de un pase,
+  // aunque nombre la CI, tampoco
+  outsideNote(t, 's-15', 'Frenada', 'que entre el pedido 16', 25);
+  fs.mkdirSync(path.join(t.state, 'coordination', 'suite-waits'), { recursive: true });
+  fs.writeFileSync(path.join(t.state, 'coordination', 'suite-waits', 's-15.json'), JSON.stringify({ sid: 's-15', what: '40 suites de repo', at: mins(25) }));
+  outsideNote(t, 's-16', 'PaseCi', 'la CI del pase adversarial', 25);
   outsideNote(t, 's-8', 'Decidir', 'decidir el ciclo');
   outsideNote(t, 's-9', 'Confirma', 'confirma');
   outsideNote(t, 's-10', 'Vieja', 'que entre el pedido 14');
