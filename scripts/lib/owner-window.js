@@ -1747,12 +1747,57 @@ function ofreceTrasDecidir(r, { escapes = [], ...opciones } = {}) {
 
 // --- el freno -----------------------------------------------------------------------------------------------------
 
+// la huella de una aprobación de la persona: va a una ruta, así que tiene que tener su forma
+const HUELLA_DE_APROBACION = /^[0-9a-f]{64}$/;
+
+// cuánto dura la excepción del comando de un agente: el guion usa el pedido a los pocos segundos de escrito. Pasado este
+// rato, un pedido que nadie usó vence con cualquier comando, y una firma tardía tiene que pasar de nuevo por el freno
+const PEDIDO_RECIEN_ESCRITO_MS = 60000;
+
+// las vías en que el pedido lo dejó el freno después de un «sí» de la persona en la conversación
+const VIAS_DE_UN_SI = new Set(['click', 'mensaje']);
+
+/**
+ * La aprobación de la persona que gastó el pedido de `archivo`: `{ aprobacion, ts }` (su huella y la hora del pedido, en
+ * milisegundos), o null. Sólo la de un click o un «aprobado» escrito, con forma de huella.
+ */
+function aprobacionDelPedido(archivo) {
+  try {
+    const reg = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+    if (!(reg && VIAS_DE_UN_SI.has(reg.via) && typeof reg.aprobacion === 'string' && HUELLA_DE_APROBACION.test(reg.aprobacion))) return null;
+    return { aprobacion: reg.aprobacion, ts: Date.parse(reg.ts) };
+  } catch (_) { return null; }
+}
+
+/**
+ * Una aprobación de la persona que no firmó nada vuelve a valer, una sola vez cada una: la marca se crea antes de
+ * devolverla y es la misma de `devolverSiNoCorrio`. Sin poder dejar la marca, queda gastada. No tira.
+ */
+function devolverLaAprobacion(casa, aprobacion, datos, aprobaciones) {
+  try {
+    const oa = aprobaciones || require('./owner-approvals.js');
+    const marcas = path.join(oa.carpeta(casa), 'devueltas');
+    fs.mkdirSync(marcas, { recursive: true });
+    fs.writeFileSync(path.join(marcas, aprobacion), `${JSON.stringify(datos)}\n`, { flag: 'wx' });
+    oa.devolver(casa, { id: aprobacion });
+    return true;
+  } catch (_) { return false; }
+}
+
 /**
  * Vence los pedidos sin consumir que pidió `sesion`: cualquier comando suyo que pasa por el freno después de un pedido
  * (el «No» del dueño deja el pedido sin consumir) lo vence antes de correr, así el «Sí» que no se dio no lo firma un
- * guion lanzado desde una consola disfrazada. Devuelve cuántos venció; tira si no puede mover uno.
+ * guion lanzado desde una consola disfrazada.
+ *
+ * El pedido que el freno dejó con un «sí» de la persona (un click, o un «aprobado» escrito) es distinto: su guion lo usa
+ * unos segundos después. Con `deUnAgente` (el comando es de un agente de fondo, que llega con la sesión de la pestaña)
+ * ese pedido no vence mientras está recién escrito (`PEDIDO_RECIEN_ESCRITO_MS`); pasado ese rato vence como cualquiera,
+ * para que un agente no firme más tarde con él sin pasar por el freno. Y si vence sin que su guion lo haya usado, esa
+ * aprobación no firmó nada: vuelve a valer, una sola vez, para el mismo pedido (`devolverLaAprobacion`).
+ *
+ * Devuelve cuántos venció; tira si no puede mover uno.
  */
-function vencerPedidos(casa, sesion, ahora = Date.now()) {
+function vencerPedidos(casa, sesion, ahora = Date.now(), { deUnAgente = false, aprobaciones } = {}) {
   if (!SESION.test(String(sesion || ''))) return 0;
   const dir = carpeta(casa);
   let nombres;
@@ -1760,9 +1805,31 @@ function vencerPedidos(casa, sesion, ahora = Date.now()) {
   let n = 0;
   for (const f of nombres) {
     if (!f.endsWith(`--${sesion}.json`)) continue;
-    try { fs.renameSync(path.join(dir, f), path.join(dir, `${f}.vencido-${ahora}`)); n++; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    if (deUnAgente) {
+      // sin una hora legible, o con una del futuro, el pedido no cuenta como recién escrito
+      const aprobado = aprobacionDelPedido(path.join(dir, f));
+      const edad = aprobado ? ahora - aprobado.ts : NaN;
+      if (edad >= 0 && edad <= PEDIDO_RECIEN_ESCRITO_MS) continue;
+    }
+    const vencido = path.join(dir, `${f}.vencido-${ahora}`);
+    // otro proceso ya lo movió (su guion lo usó, u otro comando lo venció): ni se cuenta ni se devuelve nada
+    try { fs.renameSync(path.join(dir, f), vencido); } catch (e) { if (e.code !== 'ENOENT') throw e; continue; }
+    n++;
+    // se lee lo que venció, ya movido: es el pedido que ningún guion va a usar
+    const aprobado = aprobacionDelPedido(vencido);
+    if (aprobado) devolverLaAprobacion(casa, aprobado.aprobacion, { ts: new Date(ahora).toISOString(), sesion, pedido: f }, aprobaciones);
   }
   return n;
+}
+
+/**
+ * Lo que hace el freno con los pedidos de la ventana cuando recibe un comando: `evento` es la entrada del gancho de
+ * antes del comando. La herramienta pone `agent_id` en la entrada sólo cuando el comando es de un agente; la sesión es
+ * la de la pestaña en los dos casos. Devuelve cuántos venció; tira si no puede mover uno.
+ */
+function vencerPorComando(evento, { casa = casaDeLaCuenta(), ahora = Date.now(), aprobaciones } = {}) {
+  const deUnAgente = typeof evento.agent_id === 'string' && evento.agent_id !== '';
+  return vencerPedidos(casa, evento.session_id, ahora, { deUnAgente, aprobaciones });
 }
 
 function escribirRegistro(casa, reg) {
@@ -1788,7 +1855,8 @@ function escribirRegistro(casa, reg) {
  * aunque después saliera 127. El pedido se cierra al devolver (nadie lo puede consumir después), y cada aprobación vuelve
  * una sola vez: una marca `devueltas/<id>` lo recuerda aunque el comando repetido vuelva a salir 127. Con `herramienta`
  * (el proceso que lanzó al gancho), sólo el pedido que anotó esa misma herramienta. Si otro freno niega el comando,
- * Claude Code no manda este evento: ese click sigue gastado. Devuelve `{ devuelta, firma }` o null.
+ * Claude Code no manda este evento: ese click vuelve cuando su pedido vence sin usarse (`vencerPedidos`). Devuelve
+ * `{ devuelta, firma }` o null.
  */
 function devolverSiNoCorrio(evento, { casa = os.homedir(), ahora = Date.now(), aprobaciones, herramienta = null } = {}) {
   const e = evento && typeof evento === 'object' ? evento : {};
@@ -3291,7 +3359,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
@@ -3307,8 +3375,9 @@ if (require.main === module) {
     let evento = null;
     try {
       evento = JSON.parse(fs.readFileSync(0, 'utf8').replace(/^﻿/, ''));
-      // antes de decidir, los pedidos anteriores de la sesión vencen: un pedido vive sólo hasta el próximo comando
-      vencerPedidos(casaDeLaCuenta(), evento.session_id);
+      // antes de decidir, los pedidos anteriores de la sesión vencen: un pedido vive sólo hasta el próximo comando (lo
+      // que no vence el comando de un agente, en `vencerPedidos`)
+      vencerPorComando(evento);
       r = decidir({ evento, escapes });
       // en Windows, lo que anda en esta consola reemplaza la ventana, el cuadro y el «aprobado» del cartel (@story-8.319)
       if (r.decision === 'deny') { try { r.ofrece = ofreceTrasDecidir(r, { evento, escapes }); } catch (_) { r.ofrece = ''; } }
@@ -3340,10 +3409,11 @@ if (require.main === module) {
     process.exit(0);
   }
   if (sub === 'sweep') {
-    // el freno, ante un comando que no es una firma: vence los pedidos de su sesión. Sale 1 si no pudo
+    // el freno, ante un comando que no es una firma: vence los pedidos de su sesión que ese comando puede vencer. Sale 1
+    // si no pudo
     try {
       const evento = JSON.parse(fs.readFileSync(0, 'utf8').replace(/^﻿/, ''));
-      vencerPedidos(casaDeLaCuenta(), evento.session_id);
+      vencerPorComando(evento);
       process.exit(0);
     } catch (e) { process.stderr.write(`no pude vencer los pedidos de la ventana (${e.message})\n`); process.exit(1); }
   }

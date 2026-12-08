@@ -520,8 +520,9 @@ Los límites de esto:
   Para firmar sin él queda `--terminal`, en la ventana nueva.
 - No está medido un usuario con espacios en la ruta, ni una carpeta temporal fuera de la casa de la cuenta: si la forma no
   coincide, se niega.
-- Git Bash le cambia a un programa los argumentos que parecen rutas. Si uno llega distinto de lo que aprobaste, se niega y
-  tu aprobación se pierde: hay que pedirla de nuevo.
+- Git Bash le cambia a un programa los argumentos que parecen rutas. Si uno llega distinto de lo que aprobaste, se
+  niega. Tu aprobación vuelve una vez, como en cualquier firma que no salió (más abajo); si el comando repetido se niega
+  igual, queda gastada y hay que pedirla de nuevo.
 - El gancho que anota tu aprobación se midió en una sesión sin pantalla (`claude -p`), no en una con pantalla.
 - Un motivo con acentos todavía no se probó de punta a punta.
 - Con tu click, quién corre el comando se mira dos veces: al anotar el click y cuando el freno recibe el comando. El
@@ -529,6 +530,19 @@ Los límites de esto:
   sesión, una sola vez y por 10 minutos. Con un «aprobado» escrito, el guion sigue mirando su consola. En Windows esas
   miradas leen sólo los procesos cercanos (los padres y sus hijos): la lista entera tardaba 25 segundos en una máquina
   de 4 procesadores y tu click se perdía. Si igual no se pueden leer a tiempo, el agente te lo dice y repite el comando.
+- Los comandos de un agente de fondo en tu pestaña no vencen el pedido que el freno dejó con tu click o tu «aprobado»
+  escrito mientras está recién escrito (un minuto; el guion de la firma lo usa en segundos). Pasado ese minuto lo
+  vencen, como cualquier comando: así un agente no firma más tarde con un pedido que quedó sin usar. Un pedido que no
+  aprobaste lo vence cualquier comando, también el de un agente.
+- Si tu click o tu «aprobado» no llegó a firmar nada, vuelve a valer una vez. Pasa cuando otro freno niega el comando
+  después de tu aprobación, o cuando el guion de la firma corre y no firma: el pedido que dejó el freno vence con el
+  comando siguiente, y con él vuelve tu aprobación. Tu click vuelve sólo para la pregunta que contestaste; tu «aprobado»
+  escrito, para lo que el agente te mostró justo antes de escribirlo. Cuando el agente repite el comando, pasa sin
+  preguntarte de nuevo. Si esa vez tampoco firma, queda gastada y hace falta otra. No vale para lo que el freno
+  aprueba sin un guion de firma: ahí no queda pedido, y esa aprobación no vuelve.
+- No está medido si, donde se firma con un click, la herramienta muestra además su propia ventana de permiso. Si la
+  muestra y ahí decís que no, el arnés no se entera: tu aprobación vuelve igual, y cuando el agente repite el comando
+  la ventana de la herramienta te pregunta otra vez.
 - El freno comprueba tu click sólo en la casa de la cuenta, a propósito: una carpeta que pone el ambiente no confirma
   nada. Una sesión con una casa de prueba (`USERPROFILE` o `HOME` cambiados) guarda su conversación en esa casa, y ahí
   el click no vale: para probar una firma con un click en un laboratorio, abrí la sesión con la casa de la cuenta. Lo
