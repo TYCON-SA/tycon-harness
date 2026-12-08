@@ -1167,6 +1167,23 @@ function uvPythonInstall(ctx, tree) {
   }
 }
 
+/**
+ * Con engram prendido: lo deja conectado a Claude Code (jq y `engram setup claude-code` con un claude que arranque, también
+ * el de la extensión de VS Code; T-706, T-708). Lo hace ensure-engram-claude.js del árbol instalado; un árbol que no lo
+ * trae, o una casa de laboratorio, no da renglones. Nunca hace fallar la instalación.
+ */
+function engramClaudeInstall(ctx, tree) {
+  const script = path.join(tree, 'scripts', 'setup', 'ensure-engram-claude.js');
+  if (!fs.existsSync(script) || !engramOn(ctx, tree)) return [];
+  try {
+    let stateDir = null;
+    try { stateDir = require(path.join(tree, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(ctx.home); } catch (_) { /* sin sello */ }
+    return require(script).forInstall({ home: ctx.home, env: ctx.env, stateDir });
+  } catch (e) {
+    return [`engram: no pude conectarlo a Claude Code (${String(e && e.message).split('\n')[0]}); el arnés quedó instalado`];
+  }
+}
+
 function codegraphInstall({ tree, env = process.env, platform = process.platform }) {
   const win = platform === 'win32';
   const script = path.join(tree, 'scripts', 'setup', win ? 'install-codegraph.ps1' : 'install-codegraph.sh');
@@ -2504,6 +2521,8 @@ function cmdInstall(ctx) {
     const cgLine = asked.codegraphInstall ? codegraphInstall({ tree, env: ctx.env }).note : null;
     // uv y Python para BMAD 7: sólo con el aplicador corrido acá (en --from-existing lo hace la instalación de su padre)
     const uvLines = applied ? uvPythonInstall(ctx, tree) : [];
+    // engram conectado a Claude Code, con la integración prendida: lo mismo, sólo con el aplicador corrido acá
+    if (applied) uvLines.push(...engramClaudeInstall(ctx, tree));
     if (!applied) {
       const steps = pieces.length ? `piezas escritas: ${pieces.join(', ')}` : 'sin cambios: ya estaba instalado así';
       const lines = [head, `versión: ${state.version.number}`, `canal: ${state.channel} · aplicación: ${policy.apply}`, steps, ...notes, ...(cgLine ? [cgLine] : [])];
@@ -3390,6 +3409,12 @@ function cmdStartup(ctx) {
       if (rehecho) { log(`startup: ${rehecho}`); line = line ? `${line} · ${rehecho}` : rehecho; }
       const e = spawnSync('engram', ['sync', '--import'], { windowsHide: true, encoding: 'utf8', env: ctx.env, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
       if (e.status !== 0) { log(`startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`); engramLine = importNotice(e); }
+      // engram instalado y sin conectar a Claude Code (o sin jq): una vez por día se lanza de fondo la conexión, así una
+      // máquina que ya tenía el arnés se arregla con la actualización. No traba el arranque
+      try {
+        const ec = path.join(tree, 'scripts', 'setup', 'ensure-engram-claude.js');
+        if (fs.existsSync(ec) && require(ec).launchIfNeeded({ home: ctx.home, stateDir: mod('tycon-home').stateDir(ctx.home), env: ctx.env })) log('startup: engram sin conectar a Claude Code: lancé la conexión de fondo');
+      } catch (_) { /* queda para doctor */ }
     }
 
     // 1b. la llave de la transición a un solo repo: re-apuntar el clon viejo de skills, o deshacerlo, ANTES
@@ -4254,6 +4279,7 @@ function cmdDoctor(ctx) {
     // el Node propio del arnés: dato o aviso, nunca rojo
     doctorHarnessNodeItems(ctx, tree, add, extra);
     doctorClaudeVersionItems(ctx, add);
+    if (withClaude) doctorEngramClaudeItems(ctx, tree, add);
     { const n = pendingNotice(ctx, state.notice); if (n) add('warn', `aviso pendiente: ${n}`); }
     if (state.hold) add('warn', `${holdText(state)}`);
     if (state.failed) {
@@ -4399,6 +4425,7 @@ function cmdDoctor(ctx) {
   // el Node propio del arnés: dato o aviso, nunca rojo
   doctorHarnessNodeItems(ctx, tree, add, extra);
   doctorClaudeVersionItems(ctx, add);
+  if (withClaude) doctorEngramClaudeItems(ctx, tree, add);
   const controlsEnv = Object.assign({}, env);
   for (const [k, v] of Object.entries(orgBrakes)) if (controlsEnv[k] === undefined || controlsEnv[k] === '') controlsEnv[k] = v;
   const controls = M.expectedControls({ platform: ctx.platform, tree, integrations, env: controlsEnv, home: ctx.home, profile: prof.ok ? prof.value : null });
@@ -4746,6 +4773,16 @@ function doctorHarnessNodeItems(ctx, tree, add, extra) {
 }
 
 /** Qué versión de Claude usa esta sesión: dato o aviso, nunca rojo. La comprobación de salud juzga el árbol, no esto. */
+/** El claude de consola (si arranca) y, con engram prendido, si engram está conectado a Claude Code y tiene jq (T-708). */
+function doctorEngramClaudeItems(ctx, tree, add) {
+  if (ctx.env.TYCON_HARNESS_HEALTH === '1') return;
+  const file = path.join(tree, 'scripts', 'setup', 'ensure-engram-claude.js');
+  if (!fs.existsSync(file)) return;
+  try {
+    for (const it of require(file).doctorItems({ home: ctx.home, env: ctx.env, platform: ctx.platform, engramOn: engramOn(ctx, tree) })) add(it.level, it.text);
+  } catch (e) { add('warn', `claude de consola y engram — no se pudo mirar (${e.message})`); }
+}
+
 function doctorClaudeVersionItems(ctx, add) {
   if (ctx.env.TYCON_HARNESS_HEALTH === '1') return;
   try {
