@@ -39,6 +39,8 @@ childProcess.spawnSync = (program, args, options) => {
   if (!(slowScript && Array.isArray(args) && args[1] === 'entries')) return spawnSync(program, args, { ...options, windowsHide: true });
   const timeout = options && options.timeout;
   slowScript.calls.push({ program, timeout });
+  // lo que tarda de verdad: adelanta el reloj de la prueba, si el caso lo puso
+  if (slowScript.whileItRuns) slowScript.whileItRuns();
   // el guion que se niega enseguida, con su motivo en el último renglón
   if (slowScript.refuses) return { status: 1, signal: null, stdout: '', stderr: `${slowScript.refuses}\n` };
   if (!(timeout >= slowScript.needsMs)) {
@@ -115,10 +117,6 @@ test('T3b RangeList_CoordinatorPassingASignature_WaitsTheCeiling — la coordina
   const l = SS.sinRelojEncima(() => SS.listaDelRango(byRange('d'), '/repo-de-la-prueba', { env: {}, ahora: NOW }));
   assert.deepStrictEqual(l.entradas, ENTRIES, l.error);
   assert.deepStrictEqual(machine.calls.map((c) => c.timeout), [40000]);
-  // la pasada de la coordinadora (signature-list.js `siguiente`) arma el cuadro de cada renglón ahí adentro
-  const passing = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'signature-list.js'), 'utf8');
-  assert.match(passing, /sinRelojEncima\(\(\) => aprobacionDe\(f, \{ casa, coord, ahora, arbol, validar \}\)\)/);
-  assert.strictEqual((passing.match(/sinRelojEncima\(/g) || []).length, 1, 'sólo la pasada de la coordinadora: la lectura de la oficina no');
   // sin eso, el de siempre, y agotada no nombra el reloj del freno, que ahí no cambia nada
   const office = loaded(25000);
   const cut = SS.listaDelRango(byRange('e'), '/repo-de-la-prueba', { env: {}, ahora: NOW });
@@ -314,6 +312,63 @@ test('T8 ControlClass_WaitsOnlyWhatTheBrakeHasLeft — la clase de la firma espe
   takesMs = 60000;
   assert.strictEqual(OW.clasificarConElGuion(words, os.tmpdir(), {}, NOW), null);
   assert.strictEqual(OW.clasificarConElGuion(words, os.tmpdir(), brakeWith(45), NOW), null);
+});
+
+test('T10 ControlClass_AfterASlowList_CountsWhatIsLeftNow — después de una lista lenta, la clase cuenta lo que le queda al freno ahora', { skip: NO_BASH }, (t) => {
+  // 🔴 rojo si: el plazo de la clase se calcula con la hora de antes de armar la lista → tras una lista de 30 s cree que
+  // le sobran 30 s, nunca vence sola y corta el reloj del freno con un aviso que no dice qué pasó.
+  const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const calls = [];
+  childProcess.spawnSync = (program, args, options) => { calls.push({ what: args[1], timeout: options.timeout }); return { status: 0, stdout: '{"clase":"control-change","motivo":"de la prueba"}\n', stderr: '' }; };
+  t.after(() => { childProcess.spawnSync = spawnSync; });
+  const repo = requestOverFolders(t, 1);
+  const words = (fingerprint) => [CONTROLS, 'approve', '--root', repo, '--base', 'main', '--range', 'main...HEAD', '--expect', fingerprint.repeat(64)];
+  // la lista tarda 30 s de reloj; al entrar le quedaban 45 s al freno: quedan 15, menos el margen de 3
+  loaded(1000, { whileItRuns: () => t.mock.timers.tick(30000) });
+  assert.deepStrictEqual(OW.clasificarConElGuion(words('1'), repo, brakeWith(45)), { clase: 'control-change', motivo: 'de la prueba' });
+  assert.deepStrictEqual(calls, [{ what: 'classify', timeout: 12000 }]);
+  // al entrar le quedaban 32 s: después de la lista quedan 2, menos que el margen. No se lanza, y lo dice
+  t.mock.timers.setTime(NOW);
+  loaded(1000, { whileItRuns: () => t.mock.timers.tick(30000) });
+  assert.deepStrictEqual(OW.clasificarConElGuion(words('2'), repo, brakeWith(32)), { sinTiempo: true });
+  assert.strictEqual(calls.length, 1);
+});
+
+test('T11 OwnerNext_LongWaitOncePerPass_OfficeKeepsTheFloor — la pasada de la coordinadora da el plazo largo una vez; la lectura de la oficina, nunca', { skip: NO_BASH }, (t) => {
+  // 🔴 rojo si: al pasar la firma la lista vuelve a 15 s (el renglón del dueño sale «saltado» con la misma carga con
+  // que el freno sí armó el cuadro), o el plazo largo va en cada renglón (tres que no se arman pasan el tope de la
+  // consola), o le llega a la lectura de la oficina, que tiene su propio tope de 30 s.
+  const SL = require(path.join(ROOT, 'scripts', 'lib', 'signature-list.js'));
+  const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+  const root = tmp(t, 'range-load-list-');
+  const home = path.join(root, 'home');
+  const harness = path.join(root, 'harness');
+  fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
+  fs.mkdirSync(path.join(home, '.claude', '.tycon-pipeline', 'active'), { recursive: true });
+  fs.mkdirSync(harness);
+  fs.writeFileSync(path.join(home, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'on' } }));
+  fs.writeFileSync(path.join(home, '.claude', 'sessions', 'ses-a.json'), JSON.stringify({ pid: process.pid, sessionId: 'ses-a', name: 'ses-a', nameSource: 'user', status: 'idle', cwd: root }));
+  // cada renglón firma un pedido de otra carpeta: el mismo pedido pedido dos veces es un solo renglón
+  const rowFor = (fingerprint, minutesAgo) => {
+    const repo = requestOverFolders(t, 1);
+    const command = `bash ${CONTROLS} approve --root ${repo} --base main --range main...HEAD --out .tycon/control-changes/ --expect ${fingerprint.repeat(64)}`;
+    return SL.anotarFirma({ casa: home, firma: 'control-change', titulo: 'un cambio de control', sesion: 'ses-a', destino: 'ses-a', comando: command, palabras: OW.canonica(command), cwd: repo, ahora: NOW - minutesAgo * 60000 });
+  };
+  const rows = [rowFor('3', 20), rowFor('4', 19)];
+  assert.strictEqual(new Set(rows.map((r) => r.id)).size, 2, JSON.stringify(rows));
+  // la máquina cargada: ninguna de las dos listas termina
+  const passing = loaded(60000);
+  const r = SL.siguiente({ casa: home, arnes: harness, env: {}, ahora: NOW, arbol: [], sesion: 'ses-a', validar: () => ({ ok: false }) });
+  assert.deepStrictEqual(passing.calls.map((c) => c.timeout), [40000, 15000], 'el plazo largo, una vez por pasada');
+  assert.deepStrictEqual(r.saltados.map((x) => x.id), rows.map((x) => x.id), JSON.stringify(r));
+  assert.match(r.saltados[0].motivo, /el guion no terminó en 40 s/);
+  // la lectura de la oficina, con otro renglón (la respuesta de una lista se recuerda en el proceso)
+  const third = rowFor('5', 1);
+  const office = loaded(60000);
+  const open = SL.abiertos(home, { arnes: harness, env: {}, ahora: NOW });
+  SL.aprobadasSinRepetir({ casa: home, filas: open.filas.filter((f) => f.id === third.id), ahora: NOW, arbol: [], validar: () => ({ ok: false }) });
+  assert.deepStrictEqual(office.calls.map((c) => c.timeout), [15000]);
 });
 
 // ── El tope de la herramienta ────────────────────────────────────────────────────────────────────────────────────────

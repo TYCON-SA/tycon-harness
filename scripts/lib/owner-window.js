@@ -1932,6 +1932,9 @@ function lanzadorDeControl(palabras) {
  * era una refirma. `ahora` se pasa en las pruebas.
  */
 function clasificarConElGuion(palabras, cwd, env = process.env, ahora = Date.now()) {
+  // la lista puede armarse acá por primera vez, y con la máquina cargada se lleva buena parte del reloj: lo que le queda
+  // al freno se cuenta después de ella
+  const entrada = Date.now();
   // la firma por rango: con la lista que ya armó el cuadro de esta misma decisión, sin armarla otra vez (fila A10)
   const l = listaDeLaDecision(palabras, cwd);
   // sin lista no hay clase: queda en cambio de control, que firma el dueño (el guion por rango tampoco la armaría)
@@ -1941,7 +1944,7 @@ function clasificarConElGuion(palabras, cwd, env = process.env, ahora = Date.now
   // como el chequeo: cuando lo consulta el freno de seguridad, la clase espera sólo lo que le queda a su reloj menos el
   // margen. Con un plazo mayor que lo que queda nunca vencería sola: cortaría el reloj, con un aviso que no dice qué
   // pasó. Si el reloj no le deja tiempo, o la corta antes de su plazo entero, no hay clase y el pedido se niega
-  const queda = quedaAlFreno(env, ahora);
+  const queda = quedaAlFreno(env, ahora + (Date.now() - entrada));
   const plazo = queda === null ? PLAZO_DE_LA_CLASE_MS : Math.min(PLAZO_DE_LA_CLASE_MS, queda - MARGEN_DEL_FRENO_MS);
   if (plazo < MINIMO_DEL_CHEQUEO_MS) return { sinTiempo: true };
   const etapa = require('./owner-approvals.js').anotarEtapa;
