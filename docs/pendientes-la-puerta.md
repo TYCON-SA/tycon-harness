@@ -17,7 +17,7 @@ dependencias (con su ciclo propio). Decisión del dueño del 6/12: no son tipos 
 ```js
 const PD = require('<arnés>/scripts/lib/pending/pending.js');
 await PD.run('pending.create', { kind, key, title, detail?, story? }, opts); // → { id, created, warnings? }; lo que avisa el alta sale en `aviso`
-await PD.run('pending.list',   { kind? }, opts);                             // → [{ id, kind, key, title, state: 'abierto' }]
+await PD.run('pending.list',   { kind? }, opts);                             // → [{ id, kind, key, title, state: 'abierto' }]; y, si los sabe, `story` y `detail`
 await PD.run('pending.close',  { id, outcome: 'hecho' | 'descartado', reason }, opts); // → { id, outcome }
 ```
 
@@ -25,7 +25,8 @@ await PD.run('pending.close',  { id, outcome: 'hecho' | 'descartado', reason }, 
 - `key`: la clave del pendiente en su origen (`DEF-12`, el id del hallazgo), sin espacios. **Crear con una clave que ya
   está abierta devuelve ese mismo pendiente** (`created: false`): un proceso de la noche puede crear cada vez sin
   duplicar.
-- `list` devuelve sólo los abiertos, y la lista entera o nada: una lectura cortada es `no_medido`, nunca `[]`.
+- `list` devuelve sólo los abiertos, y la lista entera o nada: una lectura cortada es `no_medido`, nunca `[]`. Cada
+  pendiente trae además, si el conector los sabe, `story` (el id de su historia) y `detail`.
 - Las respuestas son las de la capa de plataforma: `{ ok: true, value }` o `{ ok: false, reason, detail }`, con los
   motivos de `guides/integrations/platform-connectors.md`. La puerta valida los argumentos antes de llamar al conector
   y lo que devuelve después: lo que sale del contrato es `no_medido`.

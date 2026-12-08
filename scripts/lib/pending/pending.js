@@ -21,7 +21,8 @@
  * un conector de plataforma recibe además `place`, el lugar del perfil, y valida su forma):
  *   pending.create { kind, key, title, detail?, story? }  → { id, created, warnings? }   (con la misma clave abierta: la misma, created:false;
  *                                                             warnings: lo que una persona tiene que saber del alta, en textos; la puerta lo suma a `aviso`)
- *   pending.list   { kind? }                              → [{ id, kind, key, title, state: 'abierto' }]   (sólo los abiertos)
+ *   pending.list   { kind? }                              → [{ id, kind, key, title, state: 'abierto' }]   (sólo los abiertos; cada uno
+ *                                                             trae además, si el conector los sabe, `story` y `detail`)
  *   pending.close  { id, outcome: 'hecho'|'descartado', reason } → { id, outcome }
  * Respuestas: `{ ok:true, value }` o `{ ok:false, reason, detail }` con los motivos de la capa. Una lista que no se pudo
  * leer entera es `no_medido`, nunca una lista vacía.
