@@ -137,6 +137,12 @@
       ]
     },
     {
+      "why": "la puerta de los pendientes (T-596): el pipeline la carga para decidir si una deuda está anotada (DEFTR-C1, el cierre de la historia, el cierre como deuda y lo que reciben los revisores)",
+      "paths": [
+        "scripts/lib/pending/*.js"
+      ]
+    },
+    {
       "why": "la historia de la ejecución para el volcado (T-520): el marcador la junta al archivar",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/story-trail.js"

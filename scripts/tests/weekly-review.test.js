@@ -199,7 +199,8 @@ test('T3 Patron_MenosDeTres_Descartado @story-1.27 @ac-3: dos merges, o tres de 
     patron(s.enSemana.slice(0, 2).map((sha) => ({ repo: 'acme-a', sha }))),
     patron(extra.shas.map((sha) => ({ repo: 'acme-b', sha })), { patron: 'tres de la misma story' }),
   ] });
-  const r = review(['--out', out, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-b=${extra.dir}`, '--repo', `acme-ops=${ops}`, '--no-push'], { TYCON_WEEKLY_REVIEW_AGENT: ag.script });
+  const casa = tmp();
+  const r = review(['--out', out, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-b=${extra.dir}`, '--repo', `acme-ops=${ops}`, '--no-push'], { TYCON_WEEKLY_REVIEW_AGENT: ag.script, HOME: casa, USERPROFILE: casa });
   assert.strictEqual(r.code, 0, r.out);
   const j = informe(out);
   assert.strictEqual(j.propuestas.length, 0, 'ninguna pasa la regla');
@@ -207,6 +208,7 @@ test('T3 Patron_MenosDeTres_Descartado @story-1.27 @ac-3: dos merges, o tres de 
   assert.match(j.descartadas[0].motivo, /3 o más merges/);
   assert.match(j.descartadas[1].motivo, /2 o más stories/);
   assert.ok(!fs.readFileSync(path.join(out, 'guides', 'guide-update-proposals.md'), 'utf8').includes('revisión semanal'), 'nada escrito en la lista');
+  assert.deepStrictEqual(propuestasEn(casa), [], 'ningún pendiente anotado');
 });
 
 test('T4 Patron_Valido_Propuesta @story-1.27 @ac-3 @ac-4: tres merges de dos stories o más dan una propuesta con todos sus campos', () => {
@@ -244,23 +246,57 @@ test('T5 Propuesta_MergeQueNoExiste_Descartada @story-1.27 @ac-4: un merge inven
   assert.match(j.descartadas[2].motivo, /no está entre los leídos/, 'un merge real pero que no se leyó tampoco cuenta');
 });
 
-test('T6 Destino_SoloLaListaDePropuestas @story-1.27 @ac-5: una propuesta válida va a la lista con fecha y marca; ningún otro archivo cambia', () => {
+/** Las propuestas de guía abiertas en el tablero de una casa (la puerta, con su conector por defecto). */
+function propuestasEn(casa) {
+  const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
+  const r = PD.listSync({ kind: 'propuesta-guia' }, { home: casa, connector: 'site' });
+  assert.strictEqual(r.ok, true, r.detail);
+  return r.value;
+}
+
+test('T6 Destino_LosPendientes @story-1.27 @ac-5 @T-596: una propuesta válida es un pendiente por la puerta, con su clave y su detalle; ningún archivo del clon cambia salvo el informe, y dos veces el mismo día no duplica', () => {
   const s = semana();
   const out = maintainers();
+  const casa = tmp();
   const ag = agent({ patrones: [patron(s.enSemana.slice(0, 3).map((sha) => ({ repo: 'acme-a', sha })))] });
-  const r = review(['--out', out, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-ops=${s.ops}`, '--no-push'], { TYCON_WEEKLY_REVIEW_AGENT: ag.script });
+  const correr = () => review(['--out', out, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-ops=${s.ops}`, '--no-push'], { TYCON_WEEKLY_REVIEW_AGENT: ag.script, HOME: casa, USERPROFILE: casa });
+  const r = correr();
   assert.strictEqual(r.code, 0, r.out);
-  const lista = fs.readFileSync(path.join(out, 'guides', 'guide-update-proposals.md'), 'utf8');
-  assert.match(lista, /## Revisión semanal 2026-10-19 — el pase adversarial da todo limpio sin revisar — ⏳ PENDIENTE/);
-  assert.match(lista, /\*\*Origen\*\*: revisión semanal/);
-  assert.match(lista, /\*\*Forma\*\*: prueba/);
-  assert.ok(lista.startsWith('# Guide Update Proposals\n\nPropuestas.\n'), 'lo que ya estaba no se toca');
+  const ps = propuestasEn(casa);
+  assert.strictEqual(ps.length, 1, JSON.stringify(ps));
+  assert.strictEqual(ps[0].key, 'revision-semanal:2026-10-19:1');
+  assert.match(ps[0].title, /el pase adversarial da todo limpio/);
+  assert.match(ps[0].detail, /Forma: prueba/);
+  assert.match(ps[0].detail, /Por qué la habría frenado:/);
+  assert.strictEqual(fs.readFileSync(path.join(out, 'guides', 'guide-update-proposals.md'), 'utf8'), '# Guide Update Proposals\n\nPropuestas.\n\n---\n', 'la lista vieja quedó congelada: no se escribe');
   const cambios = git(out, ['status', '--porcelain', '--untracked-files=all']).split('\n').map((l) => l.replace(/^\s*\S+\s+/, '')).sort();
-  assert.deepStrictEqual(cambios, ['.dashboard/weekly-review/latest.json', 'guides/guide-update-proposals.md']);
-  // dos veces el mismo día: no se duplica
-  const r2 = review(['--out', out, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-ops=${s.ops}`, '--no-push'], { TYCON_WEEKLY_REVIEW_AGENT: ag.script });
+  assert.deepStrictEqual(cambios, ['.dashboard/weekly-review/latest.json']);
+  assert.deepStrictEqual(informe(out).pendientes.anotadas.map((x) => x.key), ['revision-semanal:2026-10-19:1']);
+  // dos veces el mismo día: la misma clave abierta devuelve el mismo pendiente
+  const r2 = correr();
   assert.strictEqual(r2.code, 0, r2.out);
-  assert.strictEqual(fs.readFileSync(path.join(out, 'guides', 'guide-update-proposals.md'), 'utf8').split('## Revisión semanal 2026-10-19').length, 2);
+  assert.match(r2.out, /ya estaban en los pendientes/);
+  assert.strictEqual(propuestasEn(casa).length, 1);
+  // otro día, la misma propuesta (una vuelta que no se selló): con otra fecha en la clave, igual no se duplica
+  const r3 = review(['--out', out, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-ops=${s.ops}`, '--no-push'], { TYCON_WEEKLY_REVIEW_AGENT: ag.script, HOME: casa, USERPROFILE: casa, TYCON_TODAY: '2026-10-20' });
+  assert.strictEqual(r3.code, 0, r3.out);
+  assert.strictEqual(propuestasEn(casa).length, 1, 'el mismo título abierto no se anota de nuevo');
+});
+
+test('T6b Destino_PuertaQueNoSeLee_NiAgenteNiSello @T-596: si la puerta no se puede leer, no llama al agente, sale 5, lo dice y no se sella (la próxima la reintenta)', () => {
+  const s = semana();
+  const out = maintainers();
+  const casa = tmp();
+  const sello = path.join(tmp(), 'sello');
+  const ag = agent({ patrones: [patron(s.enSemana.slice(0, 3).map((sha) => ({ repo: 'acme-a', sha })))] });
+  // una plataforma de los pendientes que no se puede leer: la puerta no sabe dónde viven y no escribe en ninguna
+  const r = review(['--out', out, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-ops=${s.ops}`, '--no-push', '--stamp', sello], { TYCON_WEEKLY_REVIEW_AGENT: ag.script, HOME: casa, USERPROFILE: casa, TYCON_PLATFORM: '{roto' });
+  assert.strictEqual(r.code, 5, r.out);
+  assert.match(r.out, /sin_plataforma/);
+  assert.strictEqual(ag.calls().length, 0, 'no gasta en el agente si lo que proponga no tiene dónde quedar');
+  assert.match(r.out, /no puedo leer los pendientes/);
+  assert.strictEqual(informe(out).estado, 'no_pudo');
+  assert.ok(!fs.existsSync(sello), 'no se sella');
 });
 
 test('T7 SinRetros_LoDice @story-1.27 @ac-6: sin archivos de retro de la semana lo dice, no llama al agente y no propone', () => {
@@ -301,12 +337,7 @@ test('T7 SinRetros_LoDice @story-1.27 @ac-6: sin archivos de retro de la semana 
   assert.strictEqual(r5.code, 3, r5.out);
   assert.strictEqual(informe(out5).motivo_corto, 'tope_vacio');
   assert.strictEqual(ag5.calls().length, 0);
-  // sin la lista de propuestas en el clon: lo dice y no llama al agente
-  const out6 = tmp();
-  const r6 = review(['--out', out6, '--repo', `acme-a=${s.a.dir}`, '--repo', `acme-ops=${s.ops}`, '--no-push'], { TYCON_WEEKLY_REVIEW_AGENT: ag5.script });
-  assert.strictEqual(r6.code, 2, r6.out);
-  assert.strictEqual(informe(out6).motivo_corto, 'sin_lista');
-  assert.strictEqual(ag5.calls().length, 0);
+  // (desde T-596 las propuestas van por la puerta de los pendientes: un clon sin la lista vieja ya no es un problema)
 });
 
 test('T8 ResumenDeLaManana_LasPropuestas @story-1.27 @ac-7: el resumen cuenta las propuestas por forma, dice dónde se deciden y lleva la línea llana', () => {
@@ -362,7 +393,8 @@ test('T9 Guia_LaRevisionSemanal @story-1.27 @ac-8: «Mantener el arnés» dice c
   assert.match(sec, /una vez por semana/i);
   assert.match(sec, /3 o más merges de 2 o más stories/);
   assert.match(sec, /nunca aplica nada|no aplica nada/i);
-  assert.match(sec, /guide-update-proposals\.md/);
+  assert.match(sec, /propuesta-guia/, 'dónde quedan: los pendientes, por la puerta');
+  assert.match(sec, /guide-update-proposals\.md/, 'y que la lista vieja quedó congelada');
   assert.match(sec, /TYCON_NO_WEEKLY_REVIEW/);
   assert.match(sec, /US\$ ?5/);
   assert.match(sec, /siete días/, 'qué lee: la semana');

@@ -7,6 +7,11 @@
  *   titulo  «<clave> · <título>»       la clave adelante: así se encuentra el mismo pendiente y no se duplica
  *   tema    «pendiente/<kind>»          lo marca como pendiente; la oficina agrupa por tema, así quedan juntos por tipo
  *   estado  sin-empezar, grupo «Más adelante», nota = detail y «historia <id>» (no el campo `historia`: es de su trabajo)
+ * Al listar, la nota vuelve como `detail` y `story`: los campos de más que el contrato permite.
+ * Una deuda cuyo detalle empieza por «enlazada a T-n» acompaña a esa fila de trabajo. El tablero la cierra en el mismo
+ * cambio que cierra la fila (board-core.js, `cerrarEnlazadas`); y al listar, sin escribir nada, una enlazada cuya fila ya
+ * está hecha no cuenta como abierta (por si el cierre se hizo con un tablero que todavía no la cerraba). Si la fila no
+ * está, la deuda sigue abierta: no se adivina.
  * Cerrar con `hecho` es `close` (pasa por «hecho»); con `descartado` es `drop`, con el motivo en el registro de hechos.
  *
  * Contrato y motivos: scripts/lib/pending/pending.js. Casos: scripts/tests/pending-door.test.js
@@ -15,6 +20,12 @@ const path = require('path');
 
 const TEMA = 'pendiente/';
 const SEP = ' · ';
+// el tope de la nota de una fila en el sitio
+const NOTA_MAX = 2000;
+// la fila de trabajo que acompaña una deuda enlazada: al principio de la nota, como la escribe quien la enlaza
+const ENLACE = /^enlazada a (T-\d+)(?![\w-])/;
+// la historia al final de la nota, como la escribe `crear`
+const HISTORIA = /(?:^|\s·\s)historia (\S+)$/;
 
 const no = (reason, detail) => ({ ok: false, reason, detail });
 const board = () => require(path.join(__dirname, '..', '..', 'tools', 'office', 'board.js'));
@@ -28,7 +39,12 @@ function comoPendiente(r) {
   const t = typeof r.titulo === 'string' ? r.titulo : '';
   const i = t.indexOf(SEP);
   if (i <= 0 || typeof r.id !== 'string') return null;
-  return { id: r.id, kind, key: t.slice(0, i), title: t.slice(i + SEP.length), state: r.estado === 'hecho' ? 'hecho' : 'abierto' };
+  const p = { id: r.id, kind, key: t.slice(0, i), title: t.slice(i + SEP.length), state: r.estado === 'hecho' ? 'hecho' : 'abierto' };
+  // la nota es «<detalle> · historia <id>» (crear): los lectores que buscan las deudas de una historia la necesitan
+  const nota = typeof r.nota === 'string' ? r.nota : '';
+  const h = nota.match(HISTORIA);
+  const detail = (h ? nota.slice(0, h.index) : nota).trim();
+  return { ...p, ...(h ? { story: h[1] } : {}), ...(detail ? { detail } : {}) };
 }
 
 /**
@@ -37,7 +53,19 @@ function comoPendiente(r) {
  * última lectura no se ve y se duplicaría. Una máquina cuyo tablero vive en el sitio y todavía no lo pudo leer no tiene
  * lista: leería el tablero local, que no es el del equipo.
  */
-function abiertos(sdir, { fresco = false } = {}) {
+/** ¿La deuda de la fila `r` acompaña a una fila de trabajo que ya está hecha? Sin esa fila en el tablero, no. */
+function enlazadaTerminada(r, filas) {
+  const e = r && r.tema === `${TEMA}deuda` && typeof r.nota === 'string' ? r.nota.match(ENLACE) : null;
+  const f = e ? filas.find((x) => x && x.id === e[1]) : null;
+  return !!(f && f.estado === 'hecho');
+}
+
+/** Las filas de pendiente que siguen abiertas en el tablero (sin mirar enlaces): con ellas, crear no duplica. */
+function filasAbiertas(filas) {
+  return filas.map(comoPendiente).filter((p) => p && p.state === 'abierto');
+}
+
+function abiertos(sdir, { fresco = false, todas = false } = {}) {
   const BR = require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js'));
   if (fresco && BR.usaElSitio(sdir)) BR.porElHijo(sdir, ['check']);
   if (BR.usaElSitio(sdir) && !BR.sharedMode(sdir)) return no('no_medido', 'el tablero vive en el sitio y no lo pude leer (board.js check dice por qué): no escribí ni leí el local');
@@ -47,12 +75,14 @@ function abiertos(sdir, { fresco = false } = {}) {
   if (read.text === null) return { ok: true, value: [] };
   const filas = read.raw && Array.isArray(read.raw.pendientes) ? read.raw.pendientes : null;
   if (!filas) return no('no_medido', 'el tablero no tiene la forma de un tablero');
-  return { ok: true, value: filas.map(comoPendiente).filter((p) => p && p.state === 'abierto') };
+  if (todas) return { ok: true, value: filasAbiertas(filas) };
+  const ids = new Set(filas.filter((r) => !enlazadaTerminada(r, filas)).map((r) => r && r.id));
+  return { ok: true, value: filasAbiertas(filas).filter((p) => ids.has(p.id)) };
 }
 
 function crear(a, opts) {
   const sdir = sdirDe(opts);
-  const hay = abiertos(sdir, { fresco: true });
+  const hay = abiertos(sdir, { fresco: true, todas: true });
   if (!hay.ok) return hay;
   const esta = (p) => p.kind === a.kind && p.key === a.key;
   const igual = hay.value.find(esta);
@@ -61,23 +91,33 @@ function crear(a, opts) {
   const pares = [`titulo=${titulo}`, 'estado=sin-empezar', 'grupo=Más adelante', `tema=${TEMA}${a.kind}`];
   // la historia va en la nota y no en `historia`: el tablero admite una sola fila abierta por historia, y la de su
   // trabajo la mueven sync y el merge
-  const nota = [a.detail, a.story ? `historia ${a.story}` : null].filter(Boolean).join(' · ');
+  // la nota entera entra en el tope del sitio: lo que no entra se corta del detalle, nunca de la historia
+  const cola = a.story ? `historia ${a.story}` : null;
+  const lugar = NOTA_MAX - (cola ? cola.length + SEP.length : 0);
+  const detalle = a.detail && a.detail.length > lugar ? `${a.detail.slice(0, lugar - 1)}…` : a.detail;
+  const nota = [detalle, cola].filter(Boolean).join(SEP);
   if (nota) pares.push(`nota=${nota}`);
   const r = board().add(sdir, pares, { home: opts.home });
   if (r.code !== 0) return no('rechazado', `el tablero no lo sumó: ${primera(r)}`);
   // el número sale del tablero y no de la salida: en el sitio, la salida trae antes lo que se vació de la cola (otros
   // T-n y pendiente-n). Sin red, la cola lo da como pendiente-n
   for (const fresco of [false, true]) {
-    const otra = abiertos(sdir, { fresco });
+    const otra = abiertos(sdir, { fresco, todas: true });
     const fila = otra.ok ? otra.value.find(esta) : null;
     if (fila) return { ok: true, value: { id: fila.id, created: true } };
   }
+  // una deuda enlazada a una fila de trabajo ya terminada nace cerrada en el tablero: su número está igual
+  try {
+    const filas = (board().readBoardRaw(sdir).raw || {}).pendientes || [];
+    const fila = [...filas].reverse().map(comoPendiente).find((p) => p && esta(p));
+    if (fila) return { ok: true, value: { id: fila.id, created: true } };
+  } catch { /* sin el tablero legible, el número no se sabe */ }
   return no('no_medido', 'lo sumé al tablero pero no encontré su número');
 }
 
 function cerrar(a, opts) {
   const sdir = sdirDe(opts);
-  const hay = abiertos(sdir, { fresco: true });
+  const hay = abiertos(sdir, { fresco: true, todas: true });
   if (!hay.ok) return hay;
   // sólo se cierra un pendiente: una fila de trabajo del tablero no se toca por esta puerta
   if (!hay.value.some((p) => p.id === a.id)) return no('no_encontrado', `no hay un pendiente abierto ${a.id} en el tablero`);

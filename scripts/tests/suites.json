@@ -2472,6 +2472,12 @@
       "requiere": []
     },
     {
+      "__nota": "los controles del pipeline que buscan la deuda de una historia la leen por la puerta de los pendientes (T-596): DEFTR-C1, «¿quedan deudas?» al cerrar y el contexto de los revisores. Casas temporales.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/deferrals-door.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/expected-red-matrix.test.js",
       "requiere": []
@@ -3177,6 +3183,12 @@
       "__nota": "la puerta de los pendientes (T-596): crear, listar y cerrar por scripts/lib/pending/pending.js, el tablero como conector por defecto y el área pending del perfil. Carpetas de estado y casas temporales.",
       "raiz": "arnes",
       "ruta": "tests/pending-door.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "los pendientes escritos fuera de la puerta (T-596): el detector compara por clave con el commit anterior y el aviso de arranque los dice una vez. Repos y carpetas de estado temporales, con un caso de fines de renglón de Windows.",
+      "raiz": "arnes",
+      "ruta": "tests/pending-outside-door.test.js",
       "requiere": []
     },
     {

@@ -633,10 +633,15 @@ test('DEFTR-C1: la deuda anotada en el tasks/todo.md del repo de la STORY cuenta
     const r = checks.runStoryChecks({ repo: codigo, storyPath: story });
     return { falla: r.findings.find((f) => f.rule === 'DEFTR-C1'), ok: r.ok.find((f) => f.rule === 'DEFTR-C1') };
   };
+  // una casa temporal: DEFTR-C1 lee los pendientes por la puerta, y el tablero de la máquina no es de la prueba
+  // TYCON_HOME también: con HOME cambiado, la casa de la prueba pasa a ser «la propia» y TYCON_HOME la llevaría al tablero real
+  const casaReal = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, TYCON_HOME: process.env.TYCON_HOME };
+  process.env.HOME = process.env.USERPROFILE = path.join(tmp, 'casa');
+  delete process.env.TYCON_HOME;
   try {
     const sinNada = deftr();
     assert.ok(sinNada.falla, 'sin la deuda anotada en ningún repo, DEFTR-C1 sigue frenando');
-    assert.match(sinNada.falla.detail, /ni en el del código ni en el de la story/);
+    assert.match(sinNada.falla.detail, /ni una deuda abierta de la story en los pendientes/);
     fs.mkdirSync(path.join(stories, 'tasks'));
     // la deuda de OTRA story cuyo número empieza igual no cuenta
     fs.writeFileSync(path.join(stories, 'tasks', 'todo.md'), '- [ ] [DEF-9.911-B] Tanda B de la story 9.911\n- [ ] [DEF-9.91.2-A] la 9.91.2\n');
@@ -645,7 +650,10 @@ test('DEFTR-C1: la deuda anotada en el tasks/todo.md del repo de la STORY cuenta
     const conDeuda = deftr();
     assert.equal(conDeuda.falla, undefined, `la deuda del repo de la story cuenta: ${JSON.stringify(conDeuda.falla)}`);
     assert.ok(conDeuda.ok, 'y queda la constancia de que pasó');
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  } finally {
+    for (const [k, v] of Object.entries(casaReal)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('computeDeepReviewGate: --story inválido → run:true legible, NO stack trace', () => {

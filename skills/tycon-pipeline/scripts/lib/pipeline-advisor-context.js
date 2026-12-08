@@ -124,6 +124,23 @@ function buildStoryDigest(storyContent) {
   return fm + out.join('\n');
 }
 
+/**
+ * Las deudas abiertas de la historia en la puerta de los pendientes (T-596), como sección del contexto: los revisores
+ * de lo diferido y de la historia son de sólo lectura y no pueden preguntarle a la puerta. Una lectura que falló se dice
+ * como tal: «no pude leer» no es «no hay deuda».
+ */
+function bloqueDeudas(storyId) {
+  if (!storyId) return '';
+  const titulo = `## Deudas abiertas de la story ${storyId} en los pendientes del equipo (la puerta; tasks/todo.md quedó congelado)`;
+  let r;
+  let PD;
+  try { PD = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'pending', 'pending.js')); r = PD.listSync({ kind: 'deuda' }); } catch (e) { r = { ok: false, reason: 'no_medido', detail: String((e && e.message) || e).split('\n')[0] }; }
+  if (!r.ok) return [titulo, '', `NO SE PUDIERON LEER (${r.reason}: ${r.detail}). No asumas que no hay deuda: decilo en tu reporte.`, '', ''].join('\n');
+  const deudas = PD.deLaHistoria(r.value, storyId);
+  if (!deudas.length) return [titulo, '', '(ninguna: leída entera, la story no tiene deudas abiertas por la puerta)', '', ''].join('\n');
+  return [titulo, '', ...deudas.map((d) => `- ${d.id} · ${d.key} · ${d.title}${d.detail ? `\n  ${String(d.detail).replace(/\n+/g, ' ')}` : ''}`), '', ''].join('\n');
+}
+
 function buildAdvisorContext({ repo, story, files, iter }) {
   const sid = sessionIdFileKey();
   const ctxDir = path.join(stateDirOf(os.homedir()), 'advisor-context');
@@ -147,6 +164,9 @@ function buildAdvisorContext({ repo, story, files, iter }) {
     fs.mkdirSync(ctxDir, { recursive: true });
     const storyContent = story ? readText(story) : '';
     const digest = buildStoryDigest(storyContent);
+    let idDeLaStory = null;
+    try { idDeLaStory = storyContent ? parseFrontmatterPipeline(storyContent).story || deriveStoryId(story) : null; } catch { idDeLaStory = null; }
+    const deudas = bloqueDeudas(idDeLaStory ? String(idDeLaStory) : null);
     // ── El diff POR REPO ─────────────────────────────────────────────────────────────────────────
     // Un solo `git -C repo diff HEAD -- <todas las rutas>` fallaría: con UNA ruta del repo hermano, git sale con
     // «… is outside repository» y se perdería el diff de TODOS los archivos, también los del repo; el texto de reemplazo
@@ -367,6 +387,7 @@ function buildAdvisorContext({ repo, story, files, iter }) {
       '',
       digest || '(sin story)',
       '',
+      deudas,
       `## Diff unificado (git diff contra ${principal.base})`,
       '',
       '```diff',
@@ -416,6 +437,7 @@ function buildAdvisorContext({ repo, story, files, iter }) {
       '',
       digest || '(sin story)',
       '',
+      deudas,
       `## Hunks con marcas de deuda diferida (VAL-C5) — ${chunksConDeuda.length} de ${diffChunks.length} archivos`,
       '',
       '```diff',
@@ -1031,4 +1053,4 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   return null;
 }
 
-module.exports = { pasosDeLaVueltaExtra, horaDe, movidaDesde, fotoAlLanzar, topeDeVueltas, cambiosDesdeLoRevisado, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start };
+module.exports = { bloqueDeudas, pasosDeLaVueltaExtra, horaDe, movidaDesde, fotoAlLanzar, topeDeVueltas, cambiosDesdeLoRevisado, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start };

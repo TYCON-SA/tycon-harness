@@ -9,6 +9,8 @@
  * T3 Pendientes_DondeViven_SoloElAreaPendingLosMueve     T4 Pendientes_ConectorFueraDelContrato_NoMedido
  * T5 Pendientes_Contrato_TresOperacionesYSuArea           T6 Pendientes_ElLugarLoPoneLaPuerta
  * T7 Pendientes_EnElSitio_SinDuplicarNiTomarOtroNumero    T8 Pendientes_Historias_UnaIlegible_NoMedido
+ * T9 Pendientes_ListaSinEspera_LaMismaQueLaPuerta        T10 Pendientes_DeLaHistoria_PorCampoOClave
+ * T11 Pendientes_Comando_CrearListarCerrar
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -303,4 +305,119 @@ test('T8 Pendientes_Historias_UnaIlegible_NoMedido @T-596', () => {
   const mal = PD.readStories(repo);
   assert.deepStrictEqual([mal.ok, mal.reason], [false, 'no_medido']);
   assert.match(mal.detail, /story-1-2\.md/);
+});
+
+// ── La mudanza (T-596, paso 2, tercera parte): los lectores que no esperan, las deudas de una historia y el comando ──
+
+test('T9 Pendientes_ListaSinEspera_LaMismaQueLaPuerta @T-596: listSync contesta lo mismo que pending.list, con la historia y el detalle del tablero; un perfil roto es sin_plataforma', async () => {
+  const m = maquina();
+  await PD.run('pending.create', { kind: 'deuda', key: 'DEF-8.3-a', title: 'Una', detail: 'con · un punto medio', story: '8.3' }, m);
+  await PD.run('pending.create', { kind: 'propuesta-guia', key: 'revision-semanal:2026-12-08:1', title: 'Otra' }, m);
+  const conEspera = await PD.run('pending.list', { kind: 'deuda' }, m);
+  const sin = PD.listSync({ kind: 'deuda' }, m);
+  assert.deepStrictEqual(sin, conEspera);
+  assert.deepStrictEqual(sin.value.map((p) => [p.key, p.story, p.detail]), [['DEF-8.3-a', '8.3', 'con · un punto medio']]);
+  assert.deepStrictEqual(PD.listSync({ kind: 'nada' }, m).reason, 'rechazado');
+  const p = conPerfil('{ roto');
+  const roto = PD.listSync({}, { env: p.env, home: p.home });
+  assert.deepStrictEqual([roto.ok, roto.reason], [false, 'sin_plataforma']);
+});
+
+test('T10 Pendientes_DeLaHistoria_PorCampoOClave @T-596: las deudas de la 8.3 son las de su campo o su clave; no las de la 8.31 ni las de la 8.3.1, ni una de otra historia que la nombra en el título', () => {
+  const lista = [
+    { id: 'T-1', key: 'DEF-8.3-a', title: 'x' },
+    { id: 'T-2', key: 'DEF-8.31-b', title: 'x' },
+    { id: 'T-3', key: 'DEF-8.3.1-c', title: 'x' },
+    { id: 'T-4', key: 'otra', title: 'nada que ver', story: '8.3' },
+    { id: 'T-5', key: 'DEF-4.7-x', title: 'espera a que la 8.3 entre', story: '4.7' },
+    { id: 'T-6', key: 'DEF-18.3-d', title: 'x' },
+  ];
+  assert.deepStrictEqual(PD.deLaHistoria(lista, '8.3').map((p) => p.id), ['T-1', 'T-4']);
+  assert.deepStrictEqual(PD.deLaHistoria(lista, ''), []);
+  assert.deepStrictEqual(PD.deLaHistoria(null, '8.3'), []);
+});
+
+test('T11 Pendientes_Comando_CrearListarCerrar @T-596: el comando anota, no duplica, lista por historia, cierra y sale 2 con un uso malo; un detalle escrito en Windows (\\r\\n) entra sin \\r al final', () => {
+  const casa = tmp('casa-');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEST_RUN: '1' };
+  for (const k of Object.keys(env)) if (/^TYCON_(HOME|TREE|PLATFORM|ADO_ORG|PROFILE)$/.test(k)) delete env[k];
+  const CLI = path.join(ROOT, 'scripts', 'tools', 'pending.js');
+  const correr = (...a) => require('child_process').spawnSync(process.execPath, [CLI, ...a], { env, encoding: 'utf8' });
+  const detalle = path.join(tmp('detalle-'), 'detalle.txt');
+  fs.writeFileSync(detalle, 'renglón uno\r\nrenglón dos\r\n');
+  const a = correr('create', '--kind', 'deuda', '--key', 'DEF-9.1-a', '--title', 'Falta el caso', '--detail-file', detalle, '--story', '9.1', '--json');
+  assert.strictEqual(a.status, 0, a.stderr);
+  const creado = JSON.parse(a.stdout);
+  assert.strictEqual(creado.value.created, true);
+  assert.strictEqual(JSON.parse(correr('create', '--kind', 'deuda', '--key', 'DEF-9.1-a', '--title', 'otra vez', '--json').stdout).value.created, false);
+  const l = JSON.parse(correr('list', '--kind', 'deuda', '--story', '9.1', '--json').stdout);
+  assert.deepStrictEqual(l.value.map((p) => [p.key, p.story, p.detail]), [['DEF-9.1-a', '9.1', 'renglón uno\r\nrenglón dos']]);
+  assert.match(correr('list', '--story', '9.10').stdout, /ningún pendiente abierto de la historia 9\.10/);
+  const c = correr('close', '--id', creado.value.id, '--outcome', 'hecho', '--reason', 'se pagó');
+  assert.strictEqual(c.status, 0, c.stderr);
+  assert.match(correr('list').stdout, /ningún pendiente abierto/);
+  assert.strictEqual(correr('create', '--kind', 'nada', '--key', 'x', '--title', 'y').status, 2);
+  assert.strictEqual(correr('borrar').status, 2);
+  assert.strictEqual(correr('create', '--detail', 'a', '--detail-file', detalle, '--kind', 'deuda', '--key', 'k', '--title', 't').status, 2);
+});
+
+test('T12 Pendientes_Tablero_NotaDentroDelTope @T-596: un detalle en el tope de la puerta con su historia no pasa del tope de la nota del sitio; se corta el detalle, la historia queda', async () => {
+  const m = maquina();
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-9.4-largo', title: 'Largo', detail: 'x'.repeat(2000), story: '9.4' }, m);
+  assert.strictEqual(a.ok, true, a.detail);
+  const fila = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js')).readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === a.value.id);
+  assert.ok(fila.nota.length <= 2000, `la nota mide ${fila.nota.length}`);
+  assert.match(fila.nota, /…\s·\shistoria 9\.4$/);
+  const l = PD.listSync({ kind: 'deuda' }, m);
+  assert.strictEqual(l.value[0].story, '9.4');
+});
+
+test('T13 Pendientes_DeudaEnlazada_SeCierraConSuFila @T-596: cerrar la fila de trabajo cierra en el mismo cambio sus deudas «enlazada a T-n»; al leer, una enlazada a una fila hecha no cuenta, sin escribir; crearla de nuevo no duplica; la marca va al principio', async () => {
+  const m = maquina();
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const fila = (titulo, extra = []) => { assert.strictEqual(B.add(m.stateDir, [`titulo=${titulo}`, 'estado=curso', ...extra], { home: m.home }).code, 0); return B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.titulo === titulo).id; };
+  const trabajo = fila('El trabajo de la 8.7', ['historia=8.7']);
+  const crear = (key, detail) => PD.run('pending.create', { kind: 'deuda', key, title: key, detail }, m);
+  const d = await crear('DEF-8.7-x', `enlazada a ${trabajo} · lo que falta`);
+  const huerfana = await crear('DEF-8.8-y', 'enlazada a T-999 · su fila no está');
+  const enMedio = await crear('DEF-8.9-z', `ya no está enlazada a ${trabajo}: la marca va al principio`);
+  for (const x of [d, huerfana, enMedio]) assert.strictEqual(x.ok, true, x.detail);
+  const claves = async () => (await PD.run('pending.list', { kind: 'deuda' }, m)).value.map((p) => p.key).sort();
+  assert.deepStrictEqual(await claves(), ['DEF-8.7-x', 'DEF-8.8-y', 'DEF-8.9-z']);
+  const c = B.close(m.stateDir, trabajo, { home: m.home });
+  assert.strictEqual(c.code, 0, c.lines.join('\n'));
+  assert.ok(c.lines.some((l) => /cerré también 1 deuda\(s\) enlazada\(s\)/.test(l)), c.lines.join('\n'));
+  const filas = B.readBoardRaw(m.stateDir).raw.pendientes;
+  assert.strictEqual(filas.find((r) => r.id === d.value.id).estado, 'hecho', 'cerrada en el mismo cambio, en el tablero');
+  assert.notStrictEqual(filas.find((r) => r.id === enMedio.value.id).estado, 'hecho', 'la marca en medio del texto no enlaza');
+  assert.deepStrictEqual(await claves(), ['DEF-8.8-y', 'DEF-8.9-z'], 'la de una fila que no está sigue abierta');
+  // una enlazada a una fila que ya estaba hecha nace cerrada en el tablero, y crear devuelve su número
+  const tarde = await crear('DEF-8.7-tarde', `enlazada a ${trabajo}`);
+  assert.deepStrictEqual([tarde.ok, tarde.value && tarde.value.created], [true, true], tarde.detail);
+  assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === tarde.value.id).estado, 'hecho');
+  const antes = fs.readFileSync(path.join(m.stateDir, 'coordination', 'tablero.json'), 'utf8');
+  assert.ok(!(await claves()).includes('DEF-8.7-tarde'));
+  assert.strictEqual(fs.readFileSync(path.join(m.stateDir, 'coordination', 'tablero.json'), 'utf8'), antes, 'leer no escribe');
+  // pasar una fila de trabajo a hecho con set cierra también su enlazada
+  const otro = fila('Otro trabajo');
+  const e2 = await crear('DEF-8.10-a', `enlazada a ${otro}`);
+  const st = B.set(m.stateDir, otro, ['estado=hecho', 'realIso=2026-12-07T10:00'], { home: m.home });
+  assert.strictEqual(st.code, 0, st.lines.join('\n'));
+  assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === e2.value.id).estado, 'hecho', 'set a hecho la cierra');
+});
+
+test('T14 Pendientes_DeudaEnlazada_SeCierraConElMergeDeSync @T-596: cuando sync da por hecha la fila de una historia con un merge, sus deudas enlazadas se cierran en el mismo cambio', () => {
+  const core = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board-core.js'));
+  const raw = { pendientes: [
+    { id: 'T-1', titulo: 'El trabajo de la 8.7', historia: '8.7', estado: 'curso', grupo: 'Hoy' },
+    { id: 'T-2', titulo: 'DEF-8.7-x · falta', tema: 'pendiente/deuda', estado: 'sin-empezar', grupo: 'Más adelante', nota: 'enlazada a T-1 · lo que falta' },
+    { id: 'T-3', titulo: 'DEF-8.7-y · otra', tema: 'pendiente/deuda', estado: 'sin-empezar', grupo: 'Más adelante', nota: 'enlazada a T-12 · de otra fila' },
+  ] };
+  const at = Date.parse('2026-12-07T15:00:00Z');
+  const out = core.factsChange(raw, [{ tipo: 'merge', historia: '8.7', clave: 'merge:abc', at }], { now: at });
+  assert.ok(out.raw, JSON.stringify(out));
+  const por = (id) => out.raw.pendientes.find((r) => r.id === id);
+  assert.strictEqual(por('T-1').estado, 'hecho');
+  assert.strictEqual(por('T-2').estado, 'hecho', 'la enlazada a T-1 se cierra con el merge');
+  assert.strictEqual(por('T-3').estado, 'sin-empezar', 'la enlazada a T-12 no');
 });

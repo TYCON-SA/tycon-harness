@@ -155,7 +155,9 @@ test('T2 PasoDeImplementar_NoInvocaSkillsDeBmad_YTraeSusReglas @story-8.305 @ac-
       /lo tilda y lo anota en `Completion Notes List` y `Change Log`/],
     'las tareas': [/en orden/, /pruebas primero/, /sin pausar/, /nada que no esté en una tarea/],
     'el cambio más chico': [/cambio más chico que cumple la historia/, /sin fusionar bloques parecidos que cambian por razones distintas/,
-      /ningún refactor más allá del que el cambio necesita/i, /`tasks\/todo\.md` con formato DEF/],
+      /ningún refactor más allá del que el cambio necesita/i,
+      // lo que sobra es deuda `DEF-…` en los pendientes del equipo, por la puerta (el archivo viejo quedó congelado)
+      /deuda `DEF-…` \(`scripts\/tools\/pending\.js create --kind deuda`/],
     'nada sin declarar': [/excepciones, campos de respuesta, filtros ni servicios/, /filtro de seguridad[^.]*`Change Log`/],
     'las pruebas': [/pruebas escritas y en verde/, /pruebas acotadas/, /lint/, /suite completa[^.]*«Correr las pruebas»/],
     'cuándo frena': [/tarea es ambigua/, /dependencia que ni la historia ni `project-context\.md`/, /configuración necesaria/, /tres fallas seguidas/, /validación falla/],

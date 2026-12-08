@@ -11,7 +11,8 @@
  *             T-ID / nombre PascalCase / [Trait("AC","N")] / tag @ac-N).
  *   ACCOV-C5  cada AC numerado tiene ≥1 test asignado en la tabla ### Tests.
  *   DEFTR-C1  cada item pending del bloque `pipelines:` tiene trazabilidad
- *             (TODO(Story-N-deferral) en código o entry en tasks/todo.md).
+ *             (TODO(Story-N-deferral) en código o una deuda abierta por la puerta de los pendientes; las de antes de
+ *             la mudanza, en el tasks/todo.md congelado).
  *   DEFTR-C2  cada *.skip() / [Fact(Skip=...)] AGREGADO está anotado con deferral.
  *   WIRING-C1 componente React exportado nuevo sin ningún import/uso externo.
  *
@@ -29,6 +30,9 @@
 
 const fs = require('fs');
 const path = require('path');
+// la puerta de los pendientes, con la ruta entera (los mensajes se leen desde el repo del producto, sin scripts/tools) y
+// entre comillas en el comando, que puede tener espacios o barras invertidas
+const PENDING_JS = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tools', 'pending.js');
 
 function readText(p) {
   try { return fs.readFileSync(p, 'utf8'); } catch { return ''; }
@@ -1084,13 +1088,27 @@ function runStoryChecks({ repo, storyPath, files = [] }) {
     const todoHasStory = fmStoryId
       ? new RegExp(`(^|[^\\w.])${fmStoryId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w]|\\.\\d)`, 'm').test(todoMd)
       : false;
-    if (!codeHasTag && !todoHasStory) {
+    // la deuda se anota por la puerta de los pendientes (T-596): una deuda abierta de la historia la traza. tasks/todo.md
+    // quedó congelado; se sigue leyendo sólo por las deudas que se anotaron ahí antes de la mudanza
+    let puerta = null;
+    if (!codeHasTag && fmStoryId) {
+      let r;
+      let PD = null;
+      try { PD = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'pending', 'pending.js')); r = PD.listSync({ kind: 'deuda' }); } catch (e) { r = { ok: false, reason: 'no_medido', detail: String((e && e.message) || e).split('\n')[0] }; }
+      puerta = r.ok ? { deudas: PD.deLaHistoria(r.value, fmStoryId) } : { error: `${r.reason}: ${r.detail}` };
+    }
+    const enLaPuerta = !!(puerta && puerta.deudas && puerta.deudas.length);
+    const donde = [codeHasTag && 'TODO en código', enLaPuerta && `deuda por la puerta (${puerta.deudas.map((d) => d.key).join(', ')})`, todoHasStory && 'tasks/todo.md'].filter(Boolean);
+    if (donde.length) {
+      ok.push({ rule: 'DEFTR-C1', detail: `pipelines pending con trazabilidad (${donde.join(' + ')}).` });
+    } else if (puerta && puerta.error) {
+      // «no pude leer la puerta» no es «no hay deuda»: lo decide el revisor con modelo, no se da por fantasma ni por trazada
+      ambiguous.push({ rule: 'DEFTR-C1', detail: `pipelines pending (${pendingPipelines.map((p) => p.name).join(', ')}): no hay TODO(${deferralTag || 'Story-N-deferral'}) en código y no pude leer los pendientes (${puerta.error}). Mirá con node "${PENDING_JS}" list --kind deuda --story ${fmStoryId}.` });
+    } else {
       findings.push({
         rule: 'DEFTR-C1', severity: 'CRITICAL', status: 'fail',
-        detail: `pipelines pending (${pendingPipelines.map((p) => p.name).join(', ')}) sin trazabilidad: no hay TODO(${deferralTag || 'Story-N-deferral'}) en código ni mención de la story en tasks/todo.md (${raices.length > 1 ? 'ni en el del código ni en el de la story' : 'del repo'}). Deuda fantasma.`,
+        detail: `pipelines pending (${pendingPipelines.map((p) => p.name).join(', ')}) sin trazabilidad: no hay TODO(${deferralTag || 'Story-N-deferral'}) en código ni una deuda abierta de la story en los pendientes (node "${PENDING_JS}" create --kind deuda --key DEF-${fmStoryId || 'N.M'}-<slug> --title … --story ${fmStoryId || 'N.M'}). Deuda fantasma.`,
       });
-    } else {
-      ok.push({ rule: 'DEFTR-C1', detail: `pipelines pending con trazabilidad (${codeHasTag ? 'TODO en código' : ''}${codeHasTag && todoHasStory ? ' + ' : ''}${todoHasStory ? 'tasks/todo.md' : ''}).` });
     }
   }
 

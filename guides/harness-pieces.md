@@ -223,6 +223,8 @@ En [pieces/machine.md](pieces/machine.md):
 - [scripts/hooks/dev-behind-main-notice.js](pieces/machine.md#scriptshooksdev-behind-main-noticejs)
 - [scripts/hooks/stuck-pr-notice.js](pieces/machine.md#scriptshooksstuck-pr-noticejs)
 - [scripts/hooks/shadow-notice.js](pieces/machine.md#scriptshooksshadow-noticejs)
+- [scripts/hooks/pending-outside-notice.js](pieces/metrics.md#scriptshookspending-outside-noticejs)
+- [scripts/tools/pending.js](pieces/metrics.md#scriptstoolspendingjs)
 - [scripts/tools/pr-keeper.js](pieces/machine.md#scriptstoolspr-keeperjs)
 - [scripts/lib/outside-contributions.js](pieces/machine.md#scriptsliboutside-contributionsjs)
 - [scripts/hooks/extension-notices.js](pieces/machine.md#scriptshooksextension-noticesjs)

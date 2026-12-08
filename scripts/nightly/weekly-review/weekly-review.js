@@ -26,11 +26,13 @@
  * merges que estén entre los leídos; y cumplir la regla de patrón: 3 o más merges de 2 o más stories distintas, contadas
  * acá (no las que dice el agente). La que no, se descarta y queda en el informe con el motivo.
  *
- * NUNCA APLICA NADA. Escribe dos archivos: las propuestas, al final de `guides/guide-update-proposals.md`, y el informe,
- * en `.dashboard/weekly-review/latest.json`. Con publicación, trabaja en la carpeta de estado (`<estado>/result-travel/
- * weekly/`), sobre la lista de `origin/main` del clon de mantenimiento (`--out`) recién traída, y publica el informe y
- * sólo las secciones nuevas como una entrada de la rama de resultados (scripts/lib/result-travel.js), que un nocturno lleva
- * a main. El clon no se toca. Con `--no-push`, escribe en `--out`. El resumen de la mañana siguiente lee el informe
+ * NUNCA APLICA NADA. Cada propuesta es un pendiente del equipo (T-596): la anota por la puerta de los pendientes
+ * (scripts/lib/pending/pending.js, `kind: propuesta-guia`, clave `revision-semanal:<fecha>:<n>`), y como crear con una clave
+ * abierta no duplica, la misma noche dos veces no repite. `guides/guide-update-proposals.md` quedó congelado: no se
+ * escribe más. El informe va a `.dashboard/weekly-review/latest.json`; con publicación, en la carpeta de estado
+ * (`<estado>/result-travel/weekly/`), y viaja como una entrada de la rama de resultados (scripts/lib/result-travel.js),
+ * que un nocturno lleva a main. El clon no se toca. Con `--no-push`, escribe en `--out`. Si la puerta no pudo anotar
+ * todas, la corrida no se sella: la próxima vuelta las reintenta. El resumen de la mañana siguiente lee el informe
  * (daily-summary.js --weekly).
  *
  * CUÁNDO. La llama periodic-exam.js, el disparador del examen en la máquina designada (martes y viernes 02:00), con
@@ -41,9 +43,9 @@
  *   node weekly-review.js --out <clon de mantenimiento> [--team-repos <team-repos.json>] [--repo <nombre>=<carpeta|url>]…
  *        [--org-config <team-repos.json>] [--clone-dir <dir>] [--max-chars N] [--budget <dólares>] [--model <modelo>]
  *        [--if-due] [--stamp <archivo>] [--no-push]
- *   --no-push escribe los dos archivos en --out y no publica (la prueba en vivo). stdout: qué hizo.
+ *   --no-push escribe el informe en --out y no publica (la prueba en vivo); las propuestas van igual a la puerta. stdout: qué hizo.
  *   Salida: 0 hecho (con o sin propuestas, o sin retros, o no le tocaba) · 2 uso, o un repo que no se pudo mirar ·
- *   3 sin agente o con una respuesta que no se pudo leer · 5 no viajó.
+ *   3 sin agente o con una respuesta que no se pudo leer · 5 no viajó, o la puerta de los pendientes no anotó todas.
  * Ambiente: TYCON_TODAY (la fecha, para pruebas) · TYCON_WEEKLY_REVIEW_NOW (la hora, para --if-due) ·
  *   TYCON_WEEKLY_REVIEW_AGENT (un guion de node que hace de agente: recibe el pedido por la entrada y contesta como
  *   `claude -p --output-format json`) · TYCON_NO_WEEKLY_REVIEW=1.
@@ -61,7 +63,6 @@ const TEAM = require(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'));
 const { readEnv } = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
 
 const PROMPT = path.join(__dirname, 'prompt.md');
-const GUIA = path.join('guides', 'guide-update-proposals.md');
 const INFORME = path.join('.dashboard', 'weekly-review', 'latest.json');
 const DAY = 86400000;
 const PERIODO_DIAS = 6;
@@ -377,30 +378,53 @@ function llamarAgente(pedido, conf) {
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 }
 
-/** La sección de una propuesta en la lista. */
-function seccion(p, hoy, desde, hasta, n) {
+const TOPE_TITULO = 300;
+const TOPE_DETALLE = 2000;
+const unaLinea = (t) => String(t || '').replace(/\s*\n+\s*/g, ' ').trim();
+const cortar = (t, n, cola = '…') => (t.length <= n ? t : `${t.slice(0, n - cola.length)}${cola}`);
+
+/**
+ * Una propuesta como pendiente de la puerta: `{ kind, key, title, detail }`. La clave es la de siempre de la lista
+ * (`revision-semanal:<fecha>:<n>`). El detalle entra en el tope de la puerta; lo que no entra está entero en el informe.
+ */
+function comoPendiente(p, hoy, desde, hasta, n) {
   const merges = p.merges.map((m) => `${m.repo} ${m.sha.slice(0, 7)}${m.story ? ` (story ${m.story})` : ''}`).join(' · ');
-  return [
-    `## Revisión semanal ${hoy} — ${p.patron.replace(/\n+/g, ' ')} — ⏳ PENDIENTE`,
-    `<!-- revision-semanal:${hoy}:${n} -->`,
-    '',
-    '**Estado**: ⏳ PENDIENTE — la decide una persona (se aprueba, se descarta o se pasa a una story).',
-    '',
-    `**Fecha**: ${hoy}`,
-    `**Origen**: revisión semanal (\`scripts/nightly/weekly-review/weekly-review.js\`), merges del ${desde} al ${hasta}`,
-    `**Forma**: ${NOMBRE_FORMA[p.forma]}`,
-    `**Merges que la sostienen**: ${merges}`,
-    `**Por qué la habría frenado**: ${p.por_que.replace(/\n+/g, ' ')}`,
-    '',
-    '**Propuesta**:',
-    '',
-    '```',
-    p.texto.replace(/```/g, "'''"),
-    '```',
-    '',
-    '---',
-    '',
+  const detalle = [
+    `Forma: ${NOMBRE_FORMA[p.forma]}. Merges del ${desde} al ${hasta} que la sostienen: ${merges}.`,
+    `Por qué la habría frenado: ${unaLinea(p.por_que)}`,
+    `Propuesta: ${p.texto.trim()}`,
+    'La decide una persona: se aprueba, se descarta o se pasa a una story.',
   ].join('\n');
+  return {
+    kind: 'propuesta-guia',
+    key: `revision-semanal:${hoy}:${n}`,
+    title: cortar(unaLinea(p.titulo_llano || p.patron), TOPE_TITULO),
+    detail: cortar(detalle, TOPE_DETALLE, `… (entera en ${INFORME.split(path.sep).join('/')})`),
+  };
+}
+
+/** Anota las propuestas por la puerta. `{ anotadas, yaEstaban, fallas: [texto] }`. */
+async function anotar(propuestas, hoy, desde, hasta, opts = {}) {
+  const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
+  const out = { anotadas: [], yaEstaban: [], fallas: [] };
+  // una propuesta que ya está abierta con el mismo título (de una vuelta anterior que no terminó, con otra fecha en la
+  // clave) no se anota otra vez
+  let abiertas = [];
+  try {
+    const l = await PD.run('pending.list', { kind: 'propuesta-guia' }, { home: os.homedir(), ...opts });
+    if (!l.ok) { out.fallas.push(`la lista: ${l.reason}: ${SWEEP.clean(String(l.detail || ''))}`); return out; }
+    abiertas = l.value;
+  } catch (e) { out.fallas.push(`la lista: ${SWEEP.clean(String((e && e.message) || e))}`); return out; }
+  for (const [i, p] of propuestas.entries()) {
+    const pd = comoPendiente(p, hoy, desde, hasta, i + 1);
+    const igual = abiertas.find((x) => x.title === pd.title);
+    if (igual) { out.yaEstaban.push({ key: igual.key, id: igual.id }); continue; }
+    let r;
+    try { r = await PD.run('pending.create', pd, { home: os.homedir(), ...opts }); } catch (e) { r = { ok: false, reason: 'no_medido', detail: String((e && e.message) || e) }; }
+    if (!r.ok) out.fallas.push(`${pd.key}: ${r.reason}: ${SWEEP.clean(String(r.detail || ''))}`);
+    else (r.value.created ? out.anotadas : out.yaEstaban).push({ key: pd.key, id: r.value.id });
+  }
+  return out;
 }
 
 function escribirAtomico(destino, texto) {
@@ -419,7 +443,7 @@ function leToca(sello, ahora) {
     : { toca: false, motivo: `la última fue hace ${dias.toFixed(1)} días; corre cada ${PERIODO_DIAS}` };
 }
 
-function main() {
+async function main() {
   const a = args(process.argv.slice(2));
   if (a.error) { console.error(`weekly-review: ${a.error}`); return 2; }
   const log = (m) => console.log(`revisión semanal: ${m}`);
@@ -439,7 +463,7 @@ function main() {
   const hoy = readEnv('TYCON_TODAY', { where: 'scripts/nightly/weekly-review/weekly-review.js' }) || iso(ahora);
   const desde = iso(Date.parse(`${hoy}T12:00:00Z`) - 7 * DAY);
   const hasta = iso(Date.parse(`${hoy}T12:00:00Z`) - DAY);
-  // con publicación se trabaja en la carpeta de estado, sobre la lista de main; el clon sólo da su origin/main y su remoto
+  // con publicación se trabaja en la carpeta de estado; el clon sólo da su remoto
   const RT = a.push ? require(path.join(ROOT, 'scripts', 'lib', 'result-travel.js')) : null;
   const clon = path.resolve(a.out);
   const out = RT ? path.join(RT.rootDir(), 'weekly') : clon;
@@ -470,10 +494,6 @@ function main() {
   if (salteados.length) log(`${salteados.reduce((n, [, c]) => n + c, 0)} merges salteados, no piden retro (${salteados.map(([k, c]) => `${k}: ${c}`).join(' · ')}): no cuentan contra el tope`);
   for (const x of informe.retros_ilegibles) log(`retros que no se pudieron leer — ${x}`);
 
-  // lo que se agregó a la lista en esta corrida: es lo único de la lista que viaja
-  let nuevasSecciones = '';
-  // con publicación, por qué no se pudo traer main: el informe queda en la carpeta de estado y no se publica
-  let sinMain = null;
   // `corto` es la causa en una palabra, para el resumen de la mañana (que no copia el motivo: puede nombrar algo)
   const terminar = (estado, motivo, code, sellar, corto = null) => {
     informe.estado = estado;
@@ -481,10 +501,8 @@ function main() {
     informe.motivo_corto = corto;
     escribirAtomico(path.join(out, INFORME), `${JSON.stringify(informe, null, 2)}\n`);
     if (motivo) log(motivo);
-    if (RT && sinMain) { RT.recordFailure('weekly', sinMain); log(`NO VIAJÓ: ${sinMain}`); return 5; }
     if (RT) {
       const files = [{ path: RT.PATHS.report, mode: 'replace', source: path.join(out, INFORME) }];
-      if (nuevasSecciones) files.push({ path: RT.PATHS.proposals, mode: 'append', text: nuevasSecciones });
       const v = RT.publish({ repo: clon, piece: 'weekly', files, message: `chore(revision-semanal): propuestas de la semana del ${desde} al ${hasta}`, log });
       if (!v.ok) { log(`NO VIAJÓ: ${v.motivo}`); return 5; }
     }
@@ -495,19 +513,6 @@ function main() {
     if (informe.retros_ilegibles.length && code === 0) return 2;
     return code;
   };
-
-  const guia = path.join(out, GUIA);
-  if (RT) {
-    // la lista se lee de la punta de main, recién traída: la del clon puede estar atrasada o tener cambios de una persona
-    const fm = RT.fetchMain(clon);
-    const lista = fm.ok ? RT.readMain(clon, RT.PATHS.proposals) : null;
-    if (!fm.ok) sinMain = fm.motivo;
-    else if (lista.state === 'error') sinMain = lista.motivo;
-    else if (lista.state === 'ok') escribirAtomico(guia, lista.text);
-    else fs.rmSync(guia, { force: true });
-    if (sinMain) return terminar('no_pudo', `no pude leer la lista de propuestas de main (${sinMain})`, 5, false);
-  }
-  if (!fs.existsSync(guia)) return terminar('no_pudo', `no está la lista de propuestas (${GUIA}) en ${RT ? 'main' : path.basename(out)}`, 2, false, 'sin_lista');
 
   if (!merges.some((m) => m.retro)) {
     // sin ninguna retro legible: si hubo retros que no se pudieron leer, es «no pude leer», no «no hay»
@@ -525,6 +530,10 @@ function main() {
   const aviso = noLeidos.length ? `\nOJO: ${noLeidos.length} merges de la semana NO entraron en el material (el tope). No hables de ellos.\n` : '';
   const pedido = fs.readFileSync(PROMPT, 'utf8').replace('{{DESDE}}', desde).replace('{{HASTA}}', hasta)
     .replace('{{NO_LEIDOS}}', aviso).replace('{{MATERIAL}}', () => material);
+  // antes de gastar en el agente, que la puerta de los pendientes se pueda leer: sin eso, lo que proponga no tiene dónde
+  // quedar, y reintentar costaría otra corrida del agente
+  const previa = await require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js')).run('pending.list', { kind: 'propuesta-guia' }, { home: os.homedir() });
+  if (!previa.ok) return terminar('no_pudo', `no puedo leer los pendientes (${previa.reason}: ${SWEEP.clean(String(previa.detail || ''))}): no llamo al agente`, 5, false, 'pendientes');
   const r = llamarAgente(pedido, conf);
   informe.tope.costo_usd = r.costo === undefined ? null : r.costo;
   if (!r.ok) return terminar('sin_agente', `no pude correr al agente: ${r.motivo}`, 3, false);
@@ -538,17 +547,18 @@ function main() {
   const mayor = [...v.propuestas].sort((x, y) => y.merges.length - x.merges.length)[0];
   informe.linea_llana = mayor ? lineaLlana(mayor.titulo_llano || mayor.patron, nombres) : null;
 
-  // a la lista, una vez por fecha (la misma noche dos veces no duplica)
-  const lista = fs.readFileSync(guia, 'utf8');
-  if (v.propuestas.length && !lista.includes(`<!-- revision-semanal:${hoy}:`)) {
-    const nuevas = v.propuestas.map((p, i) => seccion(p, hoy, desde, hasta, i + 1)).join('\n');
-    escribirAtomico(guia, `${lista.replace(/\s*$/, '\n')}\n${nuevas}`);
-    nuevasSecciones = nuevas;
-  } else if (v.propuestas.length) log(`las propuestas del ${hoy} ya estaban en la lista`);
+  // a los pendientes, por la puerta (la misma noche dos veces no duplica: crear con una clave abierta devuelve la misma)
+  if (v.propuestas.length) {
+    const a = await anotar(v.propuestas, hoy, desde, hasta);
+    informe.pendientes = { anotadas: a.anotadas, ya_estaban: a.yaEstaban, fallas: a.fallas.length };
+    if (a.anotadas.length) log(`anoté ${a.anotadas.length} propuesta(s) en los pendientes: ${a.anotadas.map((x) => x.id).join(', ')}`);
+    if (a.yaEstaban.length) log(`${a.yaEstaban.length} propuesta(s) del ${hoy} ya estaban en los pendientes`);
+    if (a.fallas.length) return terminar('no_pudo', `la puerta de los pendientes no anotó ${a.fallas.length} de ${v.propuestas.length} propuesta(s): ${a.fallas.join(' · ')}`, 5, false, 'pendientes');
+  }
   for (const d of v.descartadas) log(`descartada: ${recortar(d.patron || '(sin nombre)', 80)} — ${d.motivo}`);
   log(`${leidos.length} merges leídos · ${v.propuestas.length} propuesta(s) · ${v.descartadas.length} descartada(s)${informe.tope.costo_usd !== null ? ` · US$${informe.tope.costo_usd}` : ''}`);
   return terminar('hecho', null, 0, true);
 }
 
-if (require.main === module) process.exitCode = main();
-module.exports = { args, orgConfig, storyDe, retrosDe, ordenDeLectura, armarMaterial, lineaLlana, comandoDelAgente, validar, leerRespuesta, leToca, PERIODO_DIAS, INFORME, GUIA };
+if (require.main === module) main().then((c) => { process.exitCode = c; }, (e) => { console.error(`weekly-review: ${(e && e.message) || e}`); process.exitCode = 1; });
+module.exports = { args, orgConfig, storyDe, retrosDe, ordenDeLectura, armarMaterial, lineaLlana, comandoDelAgente, validar, leerRespuesta, leToca, comoPendiente, anotar, PERIODO_DIAS, INFORME };
