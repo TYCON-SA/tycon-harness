@@ -2264,6 +2264,73 @@ test('SignatureQuestion_ControlChange_MixedExplanations_NewestShown', (t) => {
   assert.ok(h && h.texto.includes('deja pasar un heredoc que sólo escribe un archivo'), 'la vuelta de antes, en el historial');
 });
 
+// ── El tope duro del cuadro de un cambio de control: la pregunta, con su sello, nunca pasa LARGO_EN_TELEFONO. El sello
+//    lleva el id real de la sesión (36 letras) y la huella entera, que es como llega al dueño.
+const SESION_REAL = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+/** Como conCommits, con un id de sesión de 36 letras en el sello. */
+function conCommitsSesionReal(t, commits) {
+  const { c, git } = repoDeControles(t, ['a=1\n']);
+  const base = git('rev-parse', 'HEAD').stdout.trim();
+  commits.forEach((k, i) => {
+    if (k.archivo) {
+      fs.writeFileSync(path.join(c.repo, 'scripts', 'ci', 'ctl.sh'), `a=1\nb=${i}\n`);
+      git('add', 'scripts');
+      git('commit', '-qm', k.mensaje);
+    } else git('commit', '-q', '--allow-empty', '-m', k.mensaje);
+  });
+  const cmd = `bash ${CONTROLES} approve --root ${c.repo} --base ${base} --entries '${JSON.stringify([{ path: 'scripts/ci/ctl.sh', blob: 'x' }])}'`;
+  return ow.cuadroPara({ firma: 'control-change', comando: cmd, palabras: ow.canonica(cmd), destino: SESION_REAL, sesion: SESION_REAL, cwd: c.repo, casa: c.casa });
+}
+const larga = (base, n) => `${base} ${'y otra parte de la explicación que sigue un rato más'.repeat(Math.ceil(n / 50))}`.slice(0, n);
+
+// 🔴 Falla con: el cuadro del #2431 (22 commits, 13 de ellos con su explicación; la última de 518, 351 y 331 letras) que
+//    salió de unas 5.500 letras, se cortó en el camino y no se pudo firmar. Con el estado final entra en el tope.
+test('SignatureQuestion_ControlChange_ShapeOf2431_FitsTheCap', (t) => {
+  const commits = [];
+  for (let n = 1; n <= 22; n++) {
+    const explicaAca = n % 2 === 1 || n === 22;
+    commits.push({ archivo: n % 3 !== 0, mensaje: explicaAca ? explica(`fix: la vuelta ${n}`,
+      larga(`la regla nueva que no deja trabajar en la copia compartida de un repo entra a la lista de lo sensible (vuelta ${n})`, 518),
+      larga(`la CI del pedido tenía dos rojos propios (vuelta ${n})`, 351),
+      larga(`bajo. Para quien trabaja no cambia nada (vuelta ${n})`, 331)) : `fix: la vuelta ${n}, sin explicación` });
+  }
+  const q = conCommitsSesionReal(t, commits);
+  assert.ok(!q.error, q.error);
+  assert.ok(q.pregunta.includes(SESION_REAL), 'el sello lleva la sesión entera');
+  assert.ok(q.pregunta.length <= oa.LARGO_EN_TELEFONO, `la pregunta tiene ${q.pregunta.length} letras (tope ${oa.LARGO_EN_TELEFONO}): ${q.pregunta}`);
+  assert.ok(!q.pasaElTope, 'no pasa el tope');
+  assert.match(q.pregunta, /vuelta 22/, 'muestra la última explicación');
+  // lo que no entró, entero en el detalle
+  assert.ok((q.detalle || []).some((l) => l.startsWith('Qué cambia: ') && l.length > 500), (q.detalle || []).join(' | '));
+});
+
+// 🔴 Falla con: la pregunta de más de 600 letras cuando los tres renglones llegan a su largo, hay vueltas anteriores y una
+//    de ellas declaró ALTO: con un tope que «se avisa» pero se pasa, el cuadro puede cortarse en el camino. El tope es
+//    duro: los renglones se acortan hasta entrar, y cada uno dice que sigue en el detalle, donde está entero.
+test('SignatureQuestion_ControlChange_HardCap_NeverPassed_RestInTheDetail', (t) => {
+  const q = conCommitsSesionReal(t, [
+    { archivo: true, mensaje: explica('feat: el freno mira también las carpetas de estado',
+      'el freno de borrar frena un rm sobre la carpeta de estado del arnés.', 'una sesión borró los registros de firmas.', 'ALTO. Frena comandos que hoy pasan.') },
+    { archivo: true, mensaje: explica('fix: la vuelta 2',
+      larga('el cuadro de la firma muestra cada renglón de la explicación más corto, y lo que no entra va entero al detalle', 400),
+      larga('el cuadro de un pedido largo pasaba del tope y se cortaba antes de llegar a la persona que firma', 400),
+      larga('bajo; cambia sólo lo que se muestra y no lo que se aprueba', 400)) },
+  ]);
+  assert.ok(!q.error, q.error);
+  assert.ok(q.pregunta.length <= oa.LARGO_EN_TELEFONO, `la pregunta tiene ${q.pregunta.length} letras (tope ${oa.LARGO_EN_TELEFONO}): ${q.pregunta}`);
+  assert.ok(!q.pasaElTope, 'no pasa el tope');
+  // lo que nunca se saca: lo que se aprueba, el ALTO de antes, las vueltas anteriores y el sello
+  assert.match(q.pregunta, /^¿/);
+  assert.match(q.pregunta, /una vuelta anterior lo declaró ALTO/, q.pregunta);
+  assert.match(q.pregunta, /Hay 1 explicación\(es\) anterior\(es\) en el detalle/, q.pregunta);
+  assert.ok(q.pregunta.endsWith(`(${q.sello})`), 'el sello, al final y entero');
+  // cada renglón recortado dice dónde está el resto, y el detalle lo trae entero
+  for (const r of ['Qué cambia', 'Por qué', 'Riesgo']) {
+    assert.match(q.pregunta, new RegExp(`${r}: [^.]*\\(sigue en el detalle\\)`), `${r} dice que sigue: ${q.pregunta}`);
+    assert.ok((q.detalle || []).some((l) => l.startsWith(`${r}: `) && l.length > 300), `${r}, entero en el detalle`);
+  }
+});
+
 // 🔴 Falla con: el riesgo de una vuelta anterior pegado a la explicación de un commit nuevo que sólo dice qué cambia:
 //    el cuadro mezcla dos estados, y el dueño no sabe que hay explicaciones que no ve.
 test('SignatureQuestion_ControlChange_NewestCommit_LinesNotBorrowed', (t) => {
