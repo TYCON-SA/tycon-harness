@@ -579,6 +579,69 @@ function harnessNodeNotice(notice, a) {
   return add ? (clean ? `${clean} · ${add}` : add) : clean;
 }
 
+/** El renglón con que el aplicador dice a qué controles les corrigió el plazo o el modo de fondo (apply-hooks.js). */
+const RETIMED_LINE_RX = /un plazo o un modo de fondo distinto del declarado/;
+/** Cuánto se espera al despliegue de ganchos de Codex cuando sólo mira. */
+const CODEX_DRY_RUN_TIMEOUT_MS = 60 * 1000;
+/**
+ * El plan del aplicador más el registro de ganchos de Codex, como una pieza `codex-hooks`: `keep` si su despliegue, en
+ * seco, dice que no cambiaría nada, y `update` si dice que cambiaría. Las piezas `codex` del propio plan no sirven para
+ * esto: dicen si el despliegue va a volver a correr, no si lo escrito difiere. Sólo en una máquina que lleva Codex (la
+ * que lo tiene anotado en el estado o, sin esa anotación, la que el aplicador despliega). Si no se pudo preguntar, el
+ * plan lo lleva en `blind`: no es «igual».
+ */
+function withCodexRegistry(ctx, state, tree, plan) {
+  if (!plan || plan.ok === false || plan.off || plan.known === false || !Array.isArray(plan.pieces)) return plan;
+  const T = mod('tools');
+  const carries = T.recorded(state)
+    ? T.plugged(state, { home: ctx.home, env: ctx.env }).includes('codex')
+    : plan.pieces.some((p) => p && p.kind === 'codex' && p.id === 'hooks.json');
+  // se lanza como el despliegue de verdad (tools.js#plugCodex): por el enlace del arnés y con el ambiente que deja las
+  // rutas en el enlace, y con el mismo Node para los ganchos. Lanzado de otra forma, en la forma con enlaces armaría las
+  // rutas por la carpeta numerada y diría «cambiaría» en una máquina sana.
+  const script = path.join(T.throughLink(tree, ctx.home, ctx.env), 'build', 'deploy-codex-hooks.js');
+  if (!carries || !fs.existsSync(script)) return plan;
+  const where = path.join(T.codexHome({ home: ctx.home, env: ctx.env }), 'hooks.json');
+  const env = Object.assign({}, mod('tycon-home').keepLinkPathsEnv(ctx.env));
+  try {
+    const interp = mod('harness-node').interpreter({ tree, env: ctx.env });
+    if (interp.present) env.TYCON_NODE_BIN = interp.bin; else delete env.TYCON_NODE_BIN;
+  } catch (_) { /* sin saber del Node del arnés, el ambiente queda como está: el ensayo decide igual que el despliegue */ }
+  for (const k of ['TYCON_REPORT_PIECES', 'TYCON_PLAN_PIECES', 'TYCON_HARNESS_SNAPSHOT_DIR']) delete env[k];
+  const r = spawnSync(process.execPath, [script, '--dry-run'], { windowsHide: true, encoding: 'utf8', env, timeout: CODEX_DRY_RUN_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
+  const out = String(r.stdout || '');
+  const piece = (action) => Object.assign({}, plan, { pieces: [...plan.pieces, { kind: 'codex-hooks', where, id: 'codex/hooks.json', action }] });
+  if (r.status === 0 && !r.error && out.includes('deploy-codex-hooks: sin cambios')) return piece('keep');
+  if (r.status === 0 && !r.error && out.includes('deploy-codex-hooks: CAMBIARÍA')) return piece('update');
+  // desde una copia temporal del árbol el despliegue no toca el Codex de la máquina: no hay con qué comparar
+  if (r.status === 0 && !r.error && out.includes('NO desplegado — el arnés corre desde una copia temporal')) return plan;
+  const why = r.error ? r.error.message : `salió ${r.status === null ? 'matado' : r.status}${out.trim() ? `: ${out.trim().split('\n').slice(-1)[0].slice(0, 200)}` : ''}`;
+  return Object.assign({}, plan, { blind: [...(plan.blind || []), `el despliegue de ganchos de Codex, en seco, no contestó (${why})`] });
+}
+
+/** Con qué se apaga la comparación de lo instalado con lo declarado (sólo ella: el aplicador sigue corriendo). */
+const REGISTRY_CHECK_OFF = 'TYCON_REGISTRY_CHECK=0';
+/**
+ * Lo instalado contra lo declarado (health.js#registryCheck), sobre el aviso del arranque: saca la parte de un arranque
+ * anterior y, si toca mirar y el aplicador corrió bien, le pide su plan sin escribir y suma lo que encuentre, con cómo
+ * apagarla. Con el aplicador en error no se mira: su aviso ya lo dice. Apagada (`TYCON_REGISTRY_CHECK=0`), tampoco.
+ * Anota en el estado cuándo miró.
+ */
+function registryCheckNotice(ctx, state, tree, notice, { applied, log }) {
+  const HL = mod('health');
+  const clean = HL.stripRegistryNotice(notice);
+  // apagada: tampoco queda lo anotado antes (una diferencia anotada hace que el arranque de la versión bajada no
+  // saltee el aplicador, y apagada nadie la volvería a mirar); al prenderla de nuevo, mira en ese arranque
+  if (String(ctx.env.TYCON_REGISTRY_CHECK || '') === '0') { delete state.registry_check; return clean; }
+  if (!applied) return clean;
+  const out = HL.registryCheck({ record: state.registry_check, now: Date.now(), plan: () => withCodexRegistry(ctx, state, tree, applierPlan(ctx, tree)) });
+  state.registry_check = out.record;
+  for (const l of out.log) log(`startup: ${l}`);
+  if (!out.notice) return clean;
+  const said = `${out.notice}. Apagar: ${REGISTRY_CHECK_OFF}`;
+  return clean ? `${clean} · ${said}` : said;
+}
+
 function runApplierOnly(ctx, treeGiven, { log, snapshotDir = null, tools = undefined, force = false } = {}) {
   // lo que escriben el aplicador y el enchufe de Codex nombra el enlace, no la carpeta numerada que resolvió Node
   const tree = mod('tools').throughLink(treeGiven, ctx.home, ctx.env);
@@ -677,6 +740,9 @@ function runClaudeApplier(ctx, tree, { log, snapshotDir = null, codex = null, en
   const out = `${r.stdout || ''}${r.stderr || ''}`.trim();
   const ok = r.status === 0 && !r.error;
   if (log) log(`aplicador ${script} → ${ok ? 'ok' : `rc ${r.status}${r.error ? ` (${r.error.message})` : ''}`}${out ? ` · ${out.split('\n').slice(-3).join(' | ').slice(0, 400)}` : ''}`);
+  // un control al que el aplicador le corrigió el plazo o el modo de fondo: queda en el registro con su nombre, aunque
+  // ese renglón no esté entre los últimos de la salida
+  if (log) for (const l of out.split('\n').filter((x) => RETIMED_LINE_RX.test(x))) log(`aplicador: ${l.replace(/^\W*tycon:\s*/, '').trim().slice(0, 600)}`);
   let report = null;
   if (reportDir) {
     const file = path.join(reportDir, 'report.json');
@@ -1821,7 +1887,7 @@ function applyPolicy(ctx, state, policy) {
 // el intento fallido, el respaldo en shell). Los demás salen de MIRAR la red (versión nueva, fuente bloqueada o divergida,
 // origin cambiado) y se conservan mientras no se vuelva a mirar — salvo que cambie el canal, o que otra mirada diga otra cosa.
 // (los de la llave de las fuentes también: `repoint.run` los vuelve a decir en cada arranque mientras valgan)
-const REEVALUATED_NOTICE = /^(el aplicador falló|la instalación quedó a medias|la actualización .* no quedó sana|la actualización quedó a medias|la versión .* no quedó sana|retención:|la comprobación de salud no pasó|la política de actualización está mal escrita|respaldo en shell|skills re-apuntadas|skills de vuelta en el repo viejo|la llave pide el repo unificado|la llave volvió a «separate»|la llave update\.skills_source|una mudanza del clon de skills|el perfil de instalación no se pudo leer|el arnés corre con el Node del PATH)/;
+const REEVALUATED_NOTICE = /^(el aplicador falló|lo instalado no es igual a lo declarado|no pude comparar lo instalado con lo declarado|la instalación quedó a medias|la actualización .* no quedó sana|la actualización quedó a medias|la versión .* no quedó sana|retención:|la comprobación de salud no pasó|la política de actualización está mal escrita|respaldo en shell|skills re-apuntadas|skills de vuelta en el repo viejo|la llave pide el repo unificado|la llave volvió a «separate»|la llave update\.skills_source|una mudanza del clon de skills|el perfil de instalación no se pudo leer|el arnés corre con el Node del PATH)/;
 
 /** El aviso de una versión nueva que no se aplica sola: qué versión, cómo aplicarla y dónde ver los cambios. Lo
  *  deja `startup` y también un `update` sin `--yes` en `ask` (el hook síncrono lo imprime en la sesión siguiente). */
@@ -1968,7 +2034,7 @@ function releaseHelpers(ctx) {
     takeSnapshot, finishSnapshot, runApplier, applierReportEnv, noteHooksPath, hooksPathUnattended, runHealth, recordPieces, ensureLink, linkResolvesTo, ensureImport, copyBootstrap,
     settingsPath, policyOf, fixedLine, applyPolicy, installQuestions, codegraphInstall, writeAnswers, profileOf, machineProfile, holdText, availableText,
     applyHint, releaseApplyHint, REEVALUATED_NOTICE, engramOn, missingRequirement, installNodeProblem, profileSwitch, dropForProfile, profileSwitchNotes, toolChoice, withAnswers, toolNotice,
-    harnessNodeNotice, packRetiredLine,
+    harnessNodeNotice, packRetiredLine, registryCheckNotice,
     engramSync: (c) => {
       if (!findInPath('engram', c.env)) return;
       const rehecho = rebuildLocalEngramIndex(process.cwd());
@@ -3456,6 +3522,8 @@ function cmdStartup(ctx) {
     if (ctx.eolNotice) notice = notice ? `${notice} · finales de línea: ${ctx.eolNotice}` : `finales de línea: ${ctx.eolNotice}`;
     // el Node del arnés: mientras no lo pudo bajar, se dice en cada arranque, sin pisar otro aviso
     notice = harnessNodeNotice(notice, a);
+    // lo instalado contra lo declarado: una vez por día, con el aplicador sano, y sin pisar otro aviso
+    notice = registryCheckNotice(ctx, state, tree, notice, { applied: a.ok, log });
     // la carpeta global de hooks de git: con `auto` la pone este arranque y lo dice una vez; con `ask`, el
     // aviso la pide. Sólo con el aplicador sano (el pre-push tiene que estar en su lugar)
     if (a.ok) notice = hooksPathUnattended(ctx, state, tree, policy, { mode: 'startup', log: (l) => log(`startup: ${l}`), notice }).notice;
@@ -5581,4 +5649,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces };
+module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, registryCheckNotice, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces };

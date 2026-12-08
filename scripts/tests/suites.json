@@ -6231,6 +6231,12 @@
       "requiere": []
     },
     {
+      "__nota": "lo instalado contra lo declarado, en el arranque (scripts/setup/harness/health.js#registryCheck y su enganche en harness.js): una vez por día, después de aplicar, el arranque le pide su plan al aplicador sin escribir; una pieza del registro (gancho, línea de pull, ajuste) que no sale «igual» se nombra en el aviso de arranque y se vuelve a mirar en cada arranque hasta que salga igual; no poder mirar no es «todo igual»; un aplicador apagado no avisa; el aviso de un arranque anterior no se arrastra. Con una carpeta temporal como casa y un aplicador de juguete en bash (ese caso se saltea en Windows).",
+      "raiz": "arnes",
+      "ruta": "tests/registry-check.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.115 (T1): una carpeta personal de juguete cambia HOME y USERPROFILE juntas en las suites que corren en Windows (en Windows os.homedir() lee USERPROFILE: con HOME solo, el guion escribe en la carpeta personal real), y el ayudante tests/lib/fake-home.js restaura las dos. Sólo lee archivos; no lanza procesos.",
       "raiz": "arnes",
       "ruta": "tests/fake-home-userprofile.test.js",

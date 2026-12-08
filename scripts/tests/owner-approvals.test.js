@@ -584,7 +584,9 @@ test('T12 Cuadro_SobreCupo_TextoFijoDeLasOpciones @story-8.181 @ac-5', () => {
   assert.ok(!c.error, c.error);
   assert.match(c.pregunta, /pasa? el tope de archivos del camino corto/);
   assert.match(c.pregunta, /se recomienda una historia/);
-  assert.match(c.pregunta, /hasta 12 archivos de implementación, sin pruebas ni guías/, 'el número va en el detalle');
+  // T-615: el número se ve en la pregunta, o entero en el detalle si el cuadro tuvo que achicarse
+  assert.ok([c.pregunta, ...c.detalle].some((l) => /hasta 12 archivos de implementación, sin pruebas ni guías/.test(l)), JSON.stringify(c.detalle));
+  assert.ok(c.pregunta.length <= 600, `${c.pregunta.length}: ${c.pregunta}`);
   assert.deepStrictEqual(c.opciones, ['Sí, aprobar', 'No']);
   // lo aprueba el click del dueño: las descripciones de las opciones van dentro de la pregunta, que ata el sello
   assert.strictEqual(c.clickDelDueno, true);
@@ -646,17 +648,18 @@ test('T27 Buscar_ClickDelDueno_ValeEnLaCoordinadoraVigente_NoElMensaje @story-8.
   // dejar pasar un guardado ajeno (8.236): el mismo cuadro de sólo el click de una persona, con sus dos opciones
   const s = require(path.join(__dirname, '..', 'lib', 'signatures.js')).SIGNATURES.find((x) => x.id === 'adhoc-lane:guardado-ajeno');
   const g = oa.cuadroDe({ firma: s.id, destino: 'ses-a', que: s.approves, siSaleMal: s.ifWrong, huella: 'h2', clickDelDueno: s.clickDelDueno, descripciones: s.descripciones });
-  assert.match(g.pregunta, /«Sí, aprobar»: Pasa una vez: este comando, tal como se ve.*«No»: No pasa: la sesión espera los revisores.*Sólo vale tu click\./);
+  assert.match(g.pregunta, /«Sí, aprobar»: Pasa una vez este guardado, sin esperar.*«No»: No pasa: la sesión espera los revisores.*Sólo vale tu click\./);
   assert.strictEqual(g.clickDelDueno, true);
-  // 🔴 Falla con: el destino del push, los hooks y la configuración que corre, escondidos en «y 3 más» (pase de la 8.245,
-  // clase 17): el guardado ajeno muestra todo lo que hace, sin recorte
+  // T-615, todo cuadro entra en el tope: el guardado ajeno se resume como los demás; el destino del push, los hooks y la
+  // configuración que corre van enteros al detalle (y la fuente los escribe a un archivo)
   // stable-data: «git commit» es el texto de un renglón del cuadro; la prueba no corre git ni crea commits
   const seis = ['Comando: git commit -m x && git push origin main', 'En: /x/ajeno · rama feat', 'Commit de 1 archivo(s): src/a.js',
     'Push a origin (git@host.example:acme/ajeno.git), rama main', 'Hooks que corren al guardar: pre-commit, pre-push',
     'Configuración de la máquina que corre programas: core.sshcommand=ssh (global)'];
   const todo = oa.cuadroDe({ firma: s.id, destino: 'ses-a', que: s.approves, queHace: seis, todoQueHace: true, siSaleMal: s.ifWrong, huella: 'h3', clickDelDueno: true, descripciones: s.descripciones });
-  for (const l of seis) assert.ok(todo.pregunta.includes(l), l);
-  assert.doesNotMatch(todo.pregunta, /y 3 más/);
+  for (const l of seis) assert.ok(todo.detalle.includes(`Qué hace: ${l}`), l);
+  assert.match(todo.pregunta, /y \d más en el detalle/);
+  assert.ok(todo.pregunta.length <= 600, `${todo.pregunta.length}: ${todo.pregunta}`);
   // las demás firmas siguen con su recorte a la vista (8.275: dos renglones, y lo demás en el detalle)
   const recortado = oa.cuadroDe({ firma: s.id, destino: 'ses-a', que: s.approves, queHace: seis, siSaleMal: s.ifWrong, huella: 'h3' });
   assert.match(recortado.pregunta, /y 4 más en el detalle/);
@@ -1690,6 +1693,167 @@ test('Presencia_ClickEnUnCuadro_CuentaComoPresente — cualquier respuesta real 
     const st = OA.status({ estado, ahora: AHORA + 60000, minutes: 20 });
     assert.strictEqual(st.away, false, JSON.stringify(st));
   } finally { fs.rmSync(casa, { recursive: true, force: true }); }
+});
+
+// ── Todos los cuadros de firma, en castellano llano y en el tope del teléfono (T-615) ───────────────────────────────
+// Cada firma del catálogo, con su propio «qué aprueba», su «si sale mal» y sus opciones, y lo peor que puede traer una
+// fuente: renglones largos, nombres de archivo, códigos de regla, comandos, la explicación de un cambio de control con
+// varias vueltas. La pregunta (sin su sello) entra en 600 letras y no nombra archivos ni códigos de regla; lo entero va
+// al detalle. Sin excepciones: el guardado ajeno y los cuadros del click del dueño también.
+const NOMBRE_DE_ARCHIVO_A_LA_VISTA = /(?<![\p{L}\p{N}_@/.-])(?:[\p{L}\p{N}_.-]+\/)*\.?[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?![\p{L}\p{N}_])/u;
+const CODIGO_A_LA_VISTA = /(?<![\p{L}\p{N}_-])[A-Z]{2,8}(?:-[A-Z]{1,8})?-[A-Z]\d{1,3}[a-z]?(?![\p{L}\p{N}_])/u;
+const largoDe = (n, tema) => Array.from({ length: n }, (_, i) => `${tema} ${i + 1} sigue explicando con más palabras`).join(', ');
+const PEOR = {
+  queHace: [
+    `corre node scripts/ci/run-base-controls.sh approve --root /Users/x/repo --base abc y ${largoDe(6, 'el paso')}`,
+    `el freno GIT-C7 y la regla PIPE-C8 cambian en skills/tycon-pipeline/scripts/on-pre-commit.js; ${largoDe(5, 'el detalle')}; el comando: node x.js --id 1`,
+    'una tercera línea que también nombra harness.js',
+    'y la configuración de .mcp.json y .eslintrc.json',
+  ],
+  nota: `nota con scripts/lib/owner-window.js y ${largoDe(3, 'la nota')}`,
+  archivos: ['scripts/ci/run-base-controls.sh', 'scripts/lib/owner-approvals.js', 'guides/owner-signatures.md'],
+  completo: '/Users/x/.tycon/state/firmas/diff-0123456789abcdef.patch',
+  cita: `la sesión dijo que tocó scripts/lib/signature-sources.js por ESC-C3; ${largoDe(4, 'la cita')}`,
+  revision: { linea: `la revisión automática leyó plan.md: ${largoDe(3, 'la revisión')}`, detalle: [`- nota sobre story-8.3.md ${largoDe(3, 'la nota')}`] },
+  historia: { id: '8.315', titulo: 'una historia con un título bastante largo que nombra steps/step-07-reviewers.md' },
+  criterios: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+};
+const EXPLICA_PEOR = { cambia: `scripts/ci/run-base-controls.sh lee la declaración de otra forma; el freno GIT-C7 no cambia; ${largoDe(5, 'el cambio')}`,
+  porque: `la revisión encontró que el juez y el cuadro leían distinto en controls-from-base.json; ${largoDe(5, 'el motivo')}`,
+  riesgo: `bajo; ${largoDe(5, 'el riesgo')}`, reemplazadas: 10, historial: '/Users/x/.tycon/state/firmas/explicaciones-0123456789abcdef.md', altoAntes: true };
+// la misma explicación con un riesgo de una vuelta anterior que no es ALTO: el aviso lo cita, y también va en castellano llano
+const EXPLICA_PEOR_CON_OTRO_RIESGO = { ...EXPLICA_PEOR, altoAntes: false, alto: true, conCambios: 4, otrosRiesgosAntes: 3,
+  otroRiesgoAntes: `medio: scripts/lib/owner-window.js deja de frenar por TEST-W2; ${largoDe(4, 'el riesgo de antes')}` };
+
+// el resumen de un guardado ajeno, con la forma que le da su fuente: ya en palabras, el destino primero
+const RESUMEN_DE_UN_GUARDADO = 'Empuja 3 commit(s) a git.example.com, acme/ajeno, rama main; al guardar corren 2 hook(s) y 1 ajuste(s)';
+
+test('OwnerApprovals_EveryBox_PlainAndShort @T-615 — cada firma del catálogo, en su peor caso: 600 letras sin el sello, sin archivos ni códigos de regla', () => {
+  // la única excepción, con su motivo: la sentencia contra producción se ve entera y tal cual, aunque pase el tope
+  assert.deepStrictEqual([...oa.FIRMAS_QUE_SE_VEN_ENTERAS.keys()], ['production-query']);
+  assert.match(oa.FIRMAS_QUE_SE_VEN_ENTERAS.get('production-query'), /corre en producción/);
+  const sentencia = `SELECT * FROM tabla_${'x'.repeat(700)} WHERE id = 1`;
+  const prod = oa.cuadroDe({ firma: 'production-query', destino: 'ses-a', que: 'correr una sentencia en producción', queHace: [sentencia], todoQueHace: true, siSaleMal: 'x', huella: 'h', clickDelDueno: true, descripciones: ['se corre', 'no se corre nada'] });
+  assert.ok(prod.pregunta.includes(sentencia), 'la sentencia, entera y tal cual');
+  assert.strictEqual(prod.pasaElTope, true);
+  const firmas = require('../lib/signatures.js').SIGNATURES.filter((s) => !s.retired && !oa.FIRMAS_QUE_SE_VEN_ENTERAS.has(s.id));
+  assert.ok(firmas.length > 40, `el catálogo trae ${firmas.length} firmas`);
+  const malas = [];
+  for (const s of firmas) {
+    const formas = [{ ...PEOR }];
+    if (s.id === 'control-change' || s.id === 'refresh-after-main') formas.push({ ...PEOR, explica: EXPLICA_PEOR }, { ...PEOR, explica: EXPLICA_PEOR_CON_OTRO_RIESGO }, { ...PEOR, explica: null });
+    // el guardado ajeno, como lo da su fuente: el resumen ya en palabras, que se ve tal cual, y la historia de la sesión
+    // (esa fuente no da criterios, archivos ni revisión)
+    if (s.id === 'adhoc-lane:guardado-ajeno') formas.push({ historia: PEOR.historia, completo: PEOR.completo, queHace: [RESUMEN_DE_UN_GUARDADO], todoQueHace: true });
+    for (const datos of formas) {
+      const q = oa.cuadroDe({ firma: s.id, destino: 'ses-de-prueba-con-un-id-de-36-letras', que: s.approves, siSaleMal: s.ifWrong, huella: 'ab12cd34',
+        soloClick: !!s.soloClick, clickDelDueno: !!s.clickDelDueno, descripciones: s.descripciones || null, comando: 'node x.js approve --id 1', ...datos });
+      const forma = datos.explica !== undefined ? 'explica' : datos.todoQueHace ? 'todo' : 'siempre';
+      // el tope es con el sello, que es como llega al teléfono
+      if (q.pregunta.length > 600 || q.pasaElTope) malas.push(`${s.id} (${forma}): ${q.pregunta.length} letras con el sello`);
+      const archivo = NOMBRE_DE_ARCHIVO_A_LA_VISTA.exec(q.texto);
+      if (archivo) malas.push(`${s.id} (${forma}): nombra «${archivo[0]}»`);
+      const codigo = CODIGO_A_LA_VISTA.exec(q.texto);
+      if (codigo) malas.push(`${s.id} (${forma}): nombra la regla «${codigo[0]}»`);
+      // el comando que una fuente pone al final de un renglón («…; el comando: …») no se ve
+      if (/el comando: /.test(q.texto)) malas.push(`${s.id} (${forma}): muestra el comando de un renglón`);
+      // lo que hace se ve o, si dejó el cuadro, la pregunta lo nombra: nunca desaparece callado
+      if (forma !== 'explica' && !/Qué hace: /.test(q.texto) && !/En el detalle: [^.]*qué hace/.test(q.texto)) malas.push(`${s.id} (${forma}): «Qué hace» salió del cuadro sin aviso`);
+      if (forma === 'todo' && !q.texto.includes(`Qué hace: ${RESUMEN_DE_UN_GUARDADO}.`)) malas.push(`${s.id} (${forma}): el resumen del guardado no se ve entero`);
+      if (forma !== 'todo' && !q.detalle.some((l) => l.includes('run-base-controls.sh'))) malas.push(`${s.id} (${forma}): lo entero no quedó en el detalle`);
+    }
+  }
+  assert.deepStrictEqual(malas, []);
+});
+
+// 🔴 Falla con: el filtro de nombres toma por archivo un repo «three.js» o un servidor «.sh», y el dueño aprueba cambiar
+// origin «a git@servidor:un archivo.git».
+test('OwnerApprovals_TechnicalNames_AnAddressIsNotAFile @T-615 — una dirección no es un archivo, y lo que se aprueba no pasa por el filtro', () => {
+  for (const tal of ['cambiar a dónde apunta origin, a git@github.com:otra-org/three.js.git', 'empuja a git.example.sh/acme/x y a host.py:org/repo',
+    'ver https://git.example.sh/otra-org/x.git', `ssh://git${'@'}git.example.sh:2222/acme/datos.json.git`]) assert.strictEqual(oa.sinNombresTecnicos(tal), tal);
+  // un archivo de verdad sigue saliendo, con su renglón y antes de dos puntos de oración
+  assert.strictEqual(oa.sinNombresTecnicos('cambia scripts/lib/a.js: ahora lee b.json, y run.sh:12'), 'cambia un archivo: ahora lee un archivo, y un archivo');
+  assert.strictEqual(oa.sinNombresTecnicos('el archivo evidencia.md y el freno GIT-C7'), 'el archivo y el freno');
+  // lo que se aprueba se ve tal cual aunque parezca un archivo; lo que cuenta la sesión, llano y entero en el detalle
+  const q = oa.cuadroDe({ firma: 'escape:global-git-config', destino: 'ses-a', que: 'cambiar la configuración global de git: core.fsmonitor /tmp/x/minar.sh', queHace: ['la sesión dice que lo pide scripts/lib/a.js'], siSaleMal: 'x', huella: 'h' });
+  assert.ok(q.pregunta.startsWith('¿Cambiar la configuración global de git: core.fsmonitor minar.sh?'), q.pregunta);
+  assert.ok(q.pregunta.includes('Qué hace: la sesión dice que lo pide un archivo.'), q.pregunta);
+  assert.ok(q.detalle.includes('Qué hace: la sesión dice que lo pide scripts/lib/a.js'), JSON.stringify(q.detalle));
+  assert.ok(q.detalle.includes('Lo que se aprueba: cambiar la configuración global de git: core.fsmonitor /tmp/x/minar.sh'), JSON.stringify(q.detalle));
+  // el título de una historia que el filtro cambió va entero al detalle
+  const conTitulo = oa.cuadroDe({ firma: 'save', destino: 'ses-a', que: 'guardar', historia: { id: '9.1', titulo: 'Borrar prod.json del despliegue (GIT-C7)' }, queHace: ['x'], siSaleMal: 'x', huella: 'h' });
+  assert.ok(conTitulo.pregunta.includes('«Borrar un archivo del despliegue»'), conTitulo.pregunta);
+  assert.ok(conTitulo.detalle.includes('Título: Borrar prod.json del despliegue (GIT-C7)'), JSON.stringify(conTitulo.detalle));
+});
+
+// 🔴 Falla con: el comando de un renglón desaparece sin marca, o un renglón que es sólo el comando queda tapado.
+test('OwnerApprovals_CommandInALine_SaidInTheBox @T-615 — el comando sale del renglón y el cuadro lo dice', () => {
+  const con = (linea, extra = {}) => oa.cuadroDe({ firma: 'escape:merge-bypass', destino: 'ses-a', que: 'cambiar un conjunto de reglas', queHace: [linea], siSaleMal: 'x', huella: 'h', ...extra });
+  const q = con('lo que manda: nada; el comando: gh api -X PUT repos/a/b/rulesets/1');
+  assert.ok(q.pregunta.includes('Qué hace: lo que manda: nada (el comando, en el detalle).'), q.pregunta);
+  assert.ok(q.detalle.includes('Qué hace: lo que manda: nada; el comando: gh api -X PUT repos/a/b/rulesets/1'), JSON.stringify(q.detalle));
+  // un renglón que es sólo el comando se ve: taparlo sería firmar a ciegas
+  assert.ok(con('el comando: gh api -X DELETE repos/a/b/rulesets/1').pregunta.includes('Qué hace: el comando: gh api -X DELETE repos/a/b/rulesets/1.'));
+  // lo que la fuente da en palabras (`todoQueHace`) se ve tal cual, con sus nombres y sus rutas: en un comando o en una
+  // carpeta, la ruta es sobre qué actúa
+  const tal = con('Borra la rama «fix/readme.md» en origin, en la carpeta «/Users/x/repo»', { todoQueHace: true });
+  assert.ok(tal.pregunta.includes('Qué hace: Borra la rama «fix/readme.md» en origin, en la carpeta «/Users/x/repo».'), tal.pregunta);
+  const crudo = con('No lo pude decir en palabras; el comando: git --git-dir=/otro/repo/.git push origin rama', { todoQueHace: true });
+  assert.ok(crudo.pregunta.includes('el comando: git --git-dir=/otro/repo/.git push origin rama.'), crudo.pregunta);
+});
+
+// 🔴 Falla con: «Qué hace» sale del cuadro antes de acortar las opciones, y la pregunta no dice que algo quedó afuera.
+test('OwnerApprovals_WhatLeftTheBox_IsNamed_OptionsShrinkFirst @T-615 — lo que deja el cuadro se nombra, y «Qué hace» es lo último que sale', () => {
+  const ARCHIVOS = ['scripts/lib/a.js', 'scripts/tests/a.test.js', 'guides/a.md'];
+  const REVISION = { linea: 'la revisión automática no encontró nada que frene', detalle: [] };
+  let sinQueHace = 0; let sinArchivos = 0; let conTodo = 0;
+  for (let k = 0; k <= 30; k++) {
+    const largo = 'x'.repeat(20 + k * 12);
+    const datos = { firma: 'adhoc-lane:datos', destino: 'ses-de-prueba-con-un-id-de-36-letras', que: `dejar pasar un cambio ${largo}`, queHace: ['Cambia de dónde sale el total del tablero'],
+      archivos: ARCHIVOS, revision: REVISION, siSaleMal: `un dato llega a quien no debe ${largo}`, huella: 'ab12cd34', clickDelDueno: true, descripciones: [`Pasa y sigue ${largo}`, `No pasa y la sesión escribe la historia ${largo}`] };
+    const q = oa.cuadroDe(datos);
+    assert.ok(q.pregunta.length <= 600 || q.pasaElTope, `${k}: ${q.pregunta.length}`);
+    const afuera = (/En el detalle: ([^.]*)\./.exec(q.texto) || [])[1] || '';
+    const tieneQueHace = q.texto.includes('Qué hace: Cambia de dónde sale el total del tablero');
+    const tieneArchivos = q.texto.includes('Archivos: ');
+    assert.strictEqual(tieneQueHace, !afuera.includes('qué hace'), `${k}: ${q.texto}`);
+    assert.strictEqual(tieneArchivos, !afuera.includes('los archivos'), `${k}: ${q.texto}`);
+    assert.strictEqual(q.texto.includes('Revisión automática: '), !afuera.includes('la revisión automática'), `${k}: ${q.texto}`);
+    if (!tieneQueHace) {
+      sinQueHace += 1;
+      // antes de sacarlo se acortaron las opciones, y lo entero está en el detalle
+      assert.ok(q.texto.includes('«Sí, aprobar»: Pasa y sigue') && /«Sí, aprobar»: [^«]{0,62}«No»/.test(q.texto), `${k}: ${q.texto}`);
+      assert.ok(q.detalle.includes('Qué hace: Cambia de dónde sale el total del tablero'), JSON.stringify(q.detalle));
+    } else if (!tieneArchivos) sinArchivos += 1; else conTodo += 1;
+    // si la fuente lo da tal cual (es lo que se aprueba), «Qué hace» no sale nunca
+    const tal = oa.cuadroDe({ ...datos, todoQueHace: true });
+    assert.ok(tal.texto.includes('Qué hace: Cambia de dónde sale'), `${k}: ${tal.texto}`);
+  }
+  // el barrido pasa por los tres casos: no es una prueba vacía
+  assert.ok(sinQueHace > 0 && sinArchivos > 0 && conTodo > 0, JSON.stringify({ sinQueHace, sinArchivos, conTodo }));
+});
+
+// 🔴 Falla con: el cuadro del arreglo sobre cupo gasta el lugar en las opciones y corta el cupo, que es lo que se firma
+// («Qué hace: Abre un arreglo rápido sin historia (sigue en el detalle)»).
+test('OwnerApprovals_ClickBox_WhatIsApprovedBeforeTheOptions @T-615 — en un cuadro con opciones, lo que se aprueba se ve entero antes que la explicación de cada opción', () => {
+  const con = (id, queHace) => {
+    const s = require('../lib/signatures.js').SIGNATURES.find((x) => x.id === id);
+    return oa.cuadroDe({ firma: id, destino: 'ses-de-prueba-con-un-id-de-36-letras', que: s.approves, siSaleMal: s.ifWrong, huella: 'ab12cd34', clickDelDueno: true, descripciones: s.descripciones, queHace });
+  };
+  const cupo = 'Abre un arreglo rápido sin historia, con hasta 19 archivos de implementación, sin pruebas ni guías';
+  const q = con('adhoc-lane:sobre-cupo', [cupo, 'La sesión declara que no cambia de dónde salen los datos ni quién los ve']);
+  assert.ok(q.pregunta.length <= 600 && !q.pasaElTope, `${q.pregunta.length}`);
+  assert.ok(q.pregunta.includes(`Qué hace: ${cupo} · y 1 más en el detalle.`), q.pregunta);
+  // la opción acortada lo dice, y va entera al detalle
+  assert.match(q.pregunta, /«Sí, aprobar»: La sesión sigue con el arreglo \(sigue en el detalle\)\. «No»: /);
+  assert.ok(q.detalle.some((l) => l.startsWith('«Sí, aprobar»: La sesión sigue con el arreglo. Pasa el tope de archivos')), JSON.stringify(q.detalle));
+  const frenado = 'Qué lo frenó: una migración que borra una columna («ALTER TABLE pagos DROP COLUMN total»), y 2 más';
+  assert.ok(con('adhoc-lane:datos', [frenado, 'Qué cambió de verdad: el total sale de otra tabla']).pregunta.includes(`Qué hace: ${frenado} · y 1 más en el detalle.`));
+  // si ni acortando las opciones se ve entero, las opciones quedan como estaban
+  const largo = con('adhoc-lane:sobre-cupo', [`${cupo}; ${'y sigue contando más cosas del arreglo '.repeat(10)}`]);
+  assert.ok(largo.pregunta.length <= 600 && !largo.pasaElTope, `${largo.pregunta.length}`);
+  assert.ok(largo.pregunta.includes('lo elegís vos, en lugar de una historia.'), largo.pregunta);
+  assert.match(largo.pregunta, /Qué hace: Abre un arreglo rápido sin historia.*\(sigue en el detalle\)\. Si sale mal/);
 });
 
 test('T2 OwnerApprovalRecord_ClickDeModo_SeAnota @story-9.5 @ac-2 @ac-22', () => {

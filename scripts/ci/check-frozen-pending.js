@@ -9,13 +9,15 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * Compara lo que va al commit (el índice) con el último commit, por clave, con la misma lectura que el aviso de arranque
  * (scripts/lib/pending/outside-door.js): cerrar, reescribir o mover un pendiente que ya estaba sigue pudiendo
- * hacerse. Reemplaza al control de las aprobaciones de la lista (check-pending-approvals.js), que leía todo.md.
+ * hacerse. En un merge en curso, lo que ya traía el otro padre no lo abre este commit. Se suma al control de las
+ * aprobaciones de la lista (check-pending-approvals.js).
  *
  * Uso: node scripts/ci/check-frozen-pending.js [--repo <dir>]
  * Salida: 0 no abre nada · 1 abre un pendiente en un archivo congelado (dice cuál y qué hacer) · 2 uso · 3 no medido
  * (git no contestó): «no medido» no es verde.
  * Casos: scripts/tests/pending-outside-door.test.js
  */
+const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -39,18 +41,37 @@ function mostrar(repo, rev, f) {
   return /does not exist|exists on disk, but not in|bad revision|invalid object name|unknown revision/i.test(r.stderr || '') ? '' : null;
 }
 
+/** Los otros padres de un merge en curso (`MERGE_HEAD`, uno por renglón); fuera de un merge, o sin poder leerlo, ninguno. */
+function mergeParents(repo) {
+  const r = spawnSync('git', ['-C', repo, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8', windowsHide: true, env: require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).idiomaFijo() });
+  if (r.error || r.status !== 0) return [];
+  let text;
+  try { text = fs.readFileSync(path.join(r.stdout.trim(), 'MERGE_HEAD'), 'utf8'); } catch (_) { return []; }
+  return text.split('\n').map((l) => l.trim()).filter((l) => /^[0-9a-f]{40,64}$/.test(l));
+}
+
 function main(argv = process.argv.slice(2)) {
   const a = args(argv);
   if (a.error) { console.error(`check-frozen-pending.js: ${a.error}`); return 2; }
   const OD = require(path.join(__dirname, '..', 'lib', 'pending', 'outside-door.js'));
   const abiertos = [];
+  const parents = mergeParents(a.repo);
   for (const f of ARCHIVOS) {
     const antes = mostrar(a.repo, 'HEAD', f);
     const despues = mostrar(a.repo, '', f);
     if (antes === null || despues === null) { console.error(`⛔ no pude leer ${f} del último commit o del índice: no medido.`); return 3; }
     // sólo los archivos congelados por la mudanza (la marca, antes o después): un todo.md sin ella no es de la puerta
     if (!OD.congelado(antes, despues)) continue;
-    for (const h of OD.abiertos(f, antes, despues)) abiertos.push({ f, ...h });
+    let opened = OD.abiertos(f, antes, despues);
+    // en un merge en curso, lo que ya traía otro padre no es nuevo: queda lo que el commit abre contra todos
+    for (const p of parents) {
+      if (!opened.length) break;
+      const other = mostrar(a.repo, p, f);
+      if (other === null) { console.error(`⛔ no pude leer ${f} del otro padre del merge (${p.slice(0, 12)}): no medido.`); return 3; }
+      const againstOther = new Set(OD.abiertos(f, other, despues).map((h) => h.key));
+      opened = opened.filter((h) => againstOther.has(h.key));
+    }
+    for (const h of opened) abiertos.push({ f, ...h });
   }
   if (!abiertos.length) return 0;
   for (const h of abiertos) console.error(`⛔ ${h.f} está congelado (T-596): este commit abre ${h.kind === 'deuda' ? 'la deuda' : 'la propuesta'} «${h.key.slice(0, 100)}».`);
@@ -59,4 +80,4 @@ function main(argv = process.argv.slice(2)) {
 }
 
 if (require.main === module) process.exitCode = main();
-module.exports = { main, args };
+module.exports = { main, args, mergeParents };

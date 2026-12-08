@@ -537,13 +537,8 @@ function llano(texto) {
   return String(texto == null ? '' : texto).toLowerCase().replace(/\s+/g, ' ').replace(/[\s.,;:]+$/, '').trim();
 }
 
-/**
- * ¿El riesgo declarado es ALTO? Así lo escriben las sesiones: «ALTO», «ALTA» o «CRÍTICO» en mayúsculas en cualquier
- * lugar, o al principio «alto», «alta», «muy alto» o «crítico».
- */
-function esAlto(riesgo) {
-  return /^\s*(?:muy\s+)?(?:alt[oa]|cr[ií]tic[oa])(?![\p{L}\p{N}])/iu.test(riesgo) || /(?<![\p{L}\p{N}])(?:ALT[OA]|CR[IÍ]TIC[OA])(?![\p{L}\p{N}])/u.test(riesgo);
-}
+/** ¿El riesgo declarado es ALTO? La regla vive en owner-approvals.js (la misma para el cuadro y para la explicación). */
+function esAlto(riesgo) { return require('./owner-approvals.js').esAlto(riesgo); }
 
 /**
  * ¿El riesgo declarado cuenta como un riesgo? Todo lo que no empieza diciendo que es bajo o que no hay («bajo»,
@@ -723,7 +718,7 @@ function delCritico(palabras, m) {
 
 /**
  * La vuelta extra, en tres renglones: la vuelta que se pide, lo que sigue abierto en el informe de hallazgos de la
- * corrida (regla, archivo y si bloquea) y la nota de repensar de ESA vuelta (la de otra vuelta habla de lo anterior, y no
+ * corrida (cada hallazgo por su resumen, y si bloquea) y la nota de repensar de ESA vuelta (la de otra vuelta habla de lo anterior, y no
  * se muestra). Lo abierto y la nota van en la fuente: si cambian después del cuadro, el click no vale.
  */
 function deLaVuelta(palabras, m) {
@@ -760,7 +755,11 @@ function abiertoDeLaCorrida(dir) {
   if (!h.existe) return uno('No hay informe de hallazgos en esta ejecución', null);
   const lista = rr.abiertos(h.lista);
   if (!lista.length) return uno('Nada abierto en el informe de hallazgos', lista);
-  return uno(`Sigue abierto: ${lista.map((a) => `${a.regla}${a.file ? ` en ${a.file}` : ''}, ${a.bloquea ? 'bloquea' : 'no bloquea'}`).join('; ')}`, lista);
+  // cuántos y cuántos bloquean, primero (lo que el corte del renglón nunca esconde); después cada hallazgo por su resumen
+  // corto, en castellano (la regla y el archivo están en el informe, que el cuadro nombra)
+  const corto = (t) => { const s = String(t).trim(); if (s.length <= 50) return s; const c = s.slice(0, 50); const e = c.lastIndexOf(' '); return e > 20 ? c.slice(0, e) : c; };
+  const bloquean = lista.filter((a) => a.bloquea).length;
+  return uno(`Sigue abierto: ${lista.length} (${bloquean} bloquea${bloquean === 1 ? '' : 'n'}): ${lista.map((a) => `${a.resumen ? `«${corto(a.resumen)}»` : `${a.regla}${a.file ? ` en ${a.file}` : ''}`}, ${a.bloquea ? 'bloquea' : 'no bloquea'}`).join('; ')}`, lista);
 }
 
 // Los topes cuando el que arma el cuadro no los pasa: la lectura de story-gate-io.js, o los de fábrica si no carga
@@ -859,8 +858,185 @@ function delGuardadoAjeno(estado, destino) {
   if (!p || !p.huella) return { error: 'no hay un guardado ajeno frenado en ese carril: lo anota el freno de guardar cuando frena' };
   const fa = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-foreign-save.js'));
   const lineas = fa.lineasDe(p, { todo: true });
-  // el destino, los hooks y la configuración que corre van en el cuadro que se clickea: no se recortan
-  return { queHace: lineas, todoQueHace: true, fuente: `${p.huella}\n${lineas.join('\n')}` };
+  // el cuadro lo resume como cualquier otro; el texto entero (el destino, los hooks y la configuración que corre) va a un
+  // archivo, con su ruta en el detalle, y entra en la huella igual que antes
+  const fuente = `${p.huella}\n${lineas.join('\n')}`;
+  let completo = null;
+  try {
+    const dir = path.join(estado, 'firmas');
+    completo = path.join(dir, `guardado-ajeno-${sha(fuente).slice(0, 16)}.txt`);
+    fs.mkdirSync(dir, { recursive: true });
+    // trae valores de la configuración de la máquina: sólo lo lee su usuario
+    fs.writeFileSync(completo, `${lineas.join('\n')}\n`, { mode: 0o600 });
+  } catch (_) { completo = null; }
+  // el resumen ya viene en palabras y es lo que se aprueba (a dónde empuja, qué corre al guardar): el cuadro lo muestra
+  // tal cual (`todoQueHace`), sin el filtro de nombres, que tomaría por archivo un repo «three.js» o una rama «fix/a.md»
+  return { queHace: lineas, queHaceALaVista: resumenDelGuardado(p), todoQueHace: true, completo, completoEnPalabras: completo ? 'el guardado entero, en un archivo de esta máquina' : null, fuente };
+}
+
+/**
+ * El destino de un push, como se lee: el servidor (con su puerto, si lo trae) y el repo, o «un repo de esta máquina» si
+ * es una ruta. Sin el usuario ni una clave que venga en la dirección, y sin el tramo `_git` de los servidores que lo ponen.
+ */
+function destinoDelPush(url) {
+  const u = String(url || '').trim();
+  if (!u) return null;
+  const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/:]+)(:\d+)?\/(.*)$/i.exec(u);
+  const scp = m ? null : /^(?:[^@/]+@)?([^:/]+):(?!\/\/)(.*)$/.exec(u);
+  const servidor = m ? m[1] : scp ? scp[1] : null;
+  if (/^file:/i.test(u) || !servidor || /^[A-Za-z]$/.test(servidor)) return `un repo de esta máquina (${u.replace(/^file:\/\//i, '')})`;
+  const repo = (m ? m[3] : scp[2]).replace(/\.git\/?$/i, '').replace(/^\/+|\/+$/g, '').replace(/%20/g, ' ').replace(/(^|\/)_git\//, '$1');
+  return `${servidor}${m && m[2] ? m[2] : ''}${repo ? `, ${repo}` : ''}`;
+}
+
+/**
+ * Lo que el cuadro dice del guardado ajeno, en un renglón llano: primero a dónde empuja cada push (el servidor, el repo
+ * y la rama, y todos los destinos si el remoto tiene varios), después qué corre al guardar (cuántos hooks y cuántos
+ * ajustes de la configuración de la máquina que corren programas) y al final el commit. Si el cuadro lo tiene que acortar, corta en un «;»:
+ * el destino es lo último que se pierde. Sale de lo que se guarda, no del texto del comando: un mensaje de commit largo
+ * no esconde un push. Lo entero va al archivo.
+ */
+function resumenDelGuardado(p) {
+  const carpeta = path.basename(String(p.repo || '')) || 'el repo';
+  const empujes = []; const commits = [];
+  for (const g of p.guarda || []) {
+    if (g.tipo === 'commit') {
+      commits.push(`un commit en ${carpeta}, rama ${p.rama}, con ${(g.archivos || []).length} archivo(s)${g.todos ? ' (todos los que tienen cambios)' : ''}`);
+      continue;
+    }
+    // un remoto puede empujar a varias direcciones: se dicen todas, sin «:» (ahí cortaría el cuadro, antes del primer destino)
+    const destinos = String(g.url || '').split(/,\s+/).map(destinoDelPush).filter(Boolean);
+    const a = !destinos.length ? `${g.remoto || 'otro repo'} (sin dirección a la vista)` : destinos.join(' y a ');
+    empujes.push(`empuja ${(g.commits || []).length} commit(s) a ${a}, rama ${g.rama}`);
+  }
+  const hooks = (p.hooks || []).length;
+  const ajustes = (p.configuracion || []).length;
+  // corto: es lo segundo que lee el dueño, y con un destino largo tiene que entrar. Cada hook y cada ajuste de la
+  // máquina que corre un programa, en el detalle
+  const corre = `${hooks ? `corren ${hooks} hook(s)` : 'no corre ningún hook'}${ajustes ? ` y ${hooks ? '' : 'corren '}${ajustes} ajuste(s)` : ''}`;
+  const todo = [...empujes, `al guardar ${corre}`, ...commits].join('; ');
+  return [`${todo.charAt(0).toUpperCase()}${todo.slice(1)}`];
+}
+
+// ── Sobre qué actúa un pedido sin fuente propia ─────────────────────────────────────────────────────────────────────
+// Decisión del dueño (T-615, 8/12): el cuadro de una firma sin fuente propia dice sobre qué actúa el pedido; nunca se
+// firma a ciegas, y nunca con una frase que pueda ser falsa. Cómo se cumple:
+//   · un pedido a un guion de firma del arnés se dice en palabras («Sobre la historia 8.3, el comando «…»; motivo: «…»»),
+//     y sólo si se lee con seguridad: un subcomando, cada opción conocida con su valor y ninguna palabra de más;
+//   · cualquier otro comando (un escape, un merge por la plataforma) se muestra TAL CUAL. Leer un comando de consola
+//     para decirlo en palabras se probó y se sacó: tres revisiones seguidas encontraron formas en que la frase decía
+//     otra cosa que lo que corre (una opción con valor delante del pedido, un `cd` delante, una variable, un guion en la
+//     cadena). Queda para una tarjeta aparte, con el lector de cada plataforma en su conector.
+
+// una pieza que es un nombre (una historia, un pedido, un archivo) va tal cual; una que es texto de la sesión (el
+// motivo), en castellano llano
+const tal = (rotulo) => (v) => `${rotulo} «${String(v).replace(/\s+/g, ' ').trim()}»`;
+// (el motivo, hasta 120 letras: es lo que escribió la sesión, y no le saca el lugar a lo que nombra el pedido)
+const dicho = (rotulo) => (v) => {
+  const oa = require('./owner-approvals.js');
+  return `${rotulo}: «${oa.recortar(oa.sinNombresTecnicos(oa.sinRutas(String(v).replace(/\s+/g, ' ').trim())), 120)}»`;
+};
+const nombreDe = (v) => path.basename(String(v).replace(/[\\/]+$/, '')) || String(v);
+const OPCIONES_EN_PALABRAS = Object.freeze({
+  '--story': (v) => `la historia ${v}`,
+  '--command': tal('el comando'),
+  '--id': tal('el pendiente'),
+  '--repo': (v) => `el repo «${nombreDe(v)}»`,
+  '--debt': tal('la deuda'),
+  '--ci-red': (v) => `el pedido ${v}`,
+  '--check': tal('el control'),
+  '--acs': (v) => `los criterios ${v}`,
+  '--tests': tal('las pruebas'),
+  '--until': (v) => `hasta el ${v}`,
+  '--kind': tal('el pase'),
+  '--choice': tal('la respuesta'),
+  '--max-files': (v) => `hasta ${v} archivos`,
+  '--data': tal('los datos'),
+  '--file': (v) => `el archivo «${nombreDe(v)}»`,
+  '--url': tal('la dirección'),
+  '--approved-by': tal('lo aprobó'),
+});
+const MOTIVOS_EN_PALABRAS = Object.freeze({ '--reason': dicho('motivo'), '--why': dicho('motivo'), '--changed': dicho('qué cambió'), '--no': dicho('la respuesta de la persona') });
+// las opciones sin valor que el arnés conoce: dicen cómo se hace, no sobre qué (lo que cambia la firma ya está en lo que
+// se aprueba). Una opción que no está acá ni en las tablas de arriba no se sabe leer: el cuadro muestra el comando
+const OPCIONES_SIN_VALOR = new Set(['--lost', '--partition', '--extra-round', '--force-manual', '--trust-ran', '--no-mutation', '--terminal']);
+// los subcomandos que hacen cosas distintas bajo una misma firma: el renglón empieza por lo que hace cada uno. Por guion
+// y subcomando: el mismo nombre en otro guion es otra cosa
+const LO_QUE_HACE_EL_SUBCOMANDO = Object.freeze({ 'e2e-setup.js prepare': 'Prepara la prueba con navegador', 'e2e-setup.js defer': 'Deja sin preparar la prueba con navegador' });
+// lo que nombra cada palabra suelta de un subcomando, en orden
+const SUELTAS_EN_PALABRAS = Object.freeze({
+  'set-check': ['el control', 'pasa a'],
+  'set-autonomous': ['el modo autónomo pasa a'],
+  'clear-session': ['la sesión'],
+  'complete-step': ['el paso'],
+  'sign-file': ['la firma', 'el archivo'],
+  'expect-red': ['el control'],
+});
+
+/**
+ * El renglón de un pedido a un guion del arnés (`[guion, subcomando, …]`): lo que nombra el subcomando, sus opciones y,
+ * al final, los motivos. Null si algo no se lee con seguridad: una opción que no se conoce, una que pide valor y no lo
+ * trae, o una palabra suelta que el subcomando no espera.
+ */
+function renglonDelGuion(palabras) {
+  let k = 2;
+  let sub = String(palabras[1] || '');
+  // `adhoc set …`: el subcomando es el segundo
+  if (sub === 'adhoc' && palabras[2] && !String(palabras[2]).startsWith('-')) { sub = String(palabras[2]); k = 3; }
+  if (sub.startsWith('-')) return null;
+  const nombres = []; const motivos = []; const sueltas = [];
+  for (; k < palabras.length; k++) {
+    const w = String(palabras[k]);
+    if (!w.startsWith('-')) { sueltas.push(w); continue; }
+    const igual = /^(--[A-Za-z][\w-]*)=([\s\S]*)$/.exec(w);
+    const opcion = igual ? igual[1] : w;
+    if (OPCIONES_SIN_VALOR.has(opcion) && !igual) continue;
+    const tabla = OPCIONES_EN_PALABRAS[opcion] ? OPCIONES_EN_PALABRAS : MOTIVOS_EN_PALABRAS[opcion] ? MOTIVOS_EN_PALABRAS : null;
+    if (!tabla && opcion !== '--for-session') return null;
+    const v = igual ? igual[2] : k + 1 < palabras.length ? String(palabras[++k]) : null;
+    // sin valor, o con otra opción donde iba el valor: no se adivina
+    if (v == null || v === '' || v.startsWith('--')) return null;
+    // la sesión ya está en el cuadro
+    if (!tabla) continue;
+    (tabla === OPCIONES_EN_PALABRAS ? nombres : motivos).push([opcion, tabla[opcion](v)]);
+  }
+  // las palabras sueltas van primero: son sobre lo que actúa el subcomando. Una de más no se sabe qué es
+  const de = SUELTAS_EN_PALABRAS[sub] || [];
+  if (sueltas.length > de.length) return null;
+  const primero = sueltas.map((v, i) => `${de[i]} «${de[i] === 'el archivo' ? nombreDe(v) : v}»`);
+  // las opciones, en el orden de su tabla y no en el que se escribieron: el mismo pedido escrito en otro orden da la
+  // misma pregunta (el click vale para los dos)
+  const enOrden = (pares, tabla) => { const orden = Object.keys(tabla); return [...pares].sort((a, b) => orden.indexOf(a[0]) - orden.indexOf(b[0])).map((x) => x[1]); };
+  const todos = [...primero, ...enOrden(nombres, OPCIONES_EN_PALABRAS)];
+  const hace = LO_QUE_HACE_EL_SUBCOMANDO[`${nombreDe(palabras[0])} ${sub}`];
+  const cabeza = hace ? `${hace}${todos.length ? `, sobre ${todos.join(', ')}` : ''}` : todos.length ? `Sobre ${todos.join(', ')}` : 'Sobre la ejecución de la sesión';
+  const dichos = enOrden(motivos, MOTIVOS_EN_PALABRAS);
+  if (!hace && !todos.length && !dichos.length) return 'Sobre la ejecución de la sesión: el pedido no nombra otra cosa';
+  return [cabeza, ...dichos].join('; ');
+}
+
+// hasta dónde entra un comando tal cual en el cuadro: más largo se cortaría, y un comando cortado puede esconder su cola
+const LARGO_DEL_COMANDO_TAL_CUAL = 160;
+
+/**
+ * «Qué hace» de una firma sin fuente propia: sobre qué actúa el pedido. `palabras`: el pedido a un guion de firma del
+ * arnés (`[guion, subcomando, …]`), que se dice en palabras si se lee con seguridad; null si es otro comando (un escape,
+ * un merge). Lo que no se dice en palabras se muestra tal cual: el comando como se escribió, sin cambiarle nada. Si es
+ * largo, o tiene más de un renglón o un carácter que no se ve (en un renglón se leería otro comando: lo que sigue a un
+ * «#» pasaría por comentario), el cuadro no lo muestra a medias: manda a leerlo en el detalle. Nunca vacío.
+ */
+function sobreQueActua(palabras, comando) {
+  const dicho = palabras && palabras.length > 1 ? renglonDelGuion(palabras.map(String)) : null;
+  if (dicho) return dicho;
+  const texto = String(comando == null ? '' : comando).trim();
+  if (!texto) return 'No pude leer sobre qué actúa este pedido: miralo entero en el detalle antes de firmar';
+  // un salto de línea, un blanco que no es un espacio, o un carácter que no se ve (de control, de formato) separa
+  // palabras o comandos de otra forma que la que se vería en un renglón
+  if (/[^\S ]/.test(texto) || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(texto)) return 'El comando tiene más de un renglón o caracteres que no se ven, y en un renglón se leería distinto: leelo entero en el detalle antes de firmar';
+  if (texto.length > LARGO_DEL_COMANDO_TAL_CUAL) return 'El comando es largo para el cuadro: leelo entero en el detalle antes de firmar';
+  // tal cual es sin ningún cambio: cualquier recorte (el de la clave de una dirección se probó) puede mostrar otro
+  // comando. Entre comillas: se ve dónde empieza y dónde termina (un punto final es del comando, no de la frase)
+  return `El comando, tal cual: «${texto}»`;
 }
 
 /**
@@ -1121,4 +1297,4 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, plazoDeLaLista, esListaSinTerminar, sinRelojEncima, explicacionDe, riesgoQueCuenta };
+module.exports = { RETIRAR_OTRA, partesDe, sobreQueActua, resumenDelGuardado, destinoDelPush, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, plazoDeLaLista, esListaSinTerminar, LISTA_SIN_TERMINAR, sinRelojEncima, explicacionDe, riesgoQueCuenta };

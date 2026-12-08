@@ -194,13 +194,16 @@ const enUnRenglon = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim(
  * `texto` en un renglón de hasta `n` letras: si no entra, hasta la última oración que entra («. », «; » o «: ») o, sin
  * ninguna, hasta la última palabra entera, y « (sigue en el detalle)». Nunca deja menos de 20 letras: corta en la palabra.
  */
-function recortar(texto, n) {
+function recortar(texto, n, { alMaximo = false } = {}) {
   const t = enUnRenglon(texto);
   if (t.length <= n) return t;
   const cabeza = t.slice(0, Math.max(1, n - SIGUE.length - 1));
   const enOracion = Math.max(...['. ', '; ', ': '].map((s) => cabeza.lastIndexOf(s)));
   const enPalabra = cabeza.lastIndexOf(' ');
-  const corte = enOracion >= 20 ? enOracion : enPalabra > 0 ? enPalabra : cabeza.length;
+  // `alMaximo`: el renglón es lo que se aprueba y se muestra todo lo que entra: corta en la oración sólo si casi no pierde
+  // lugar (una oración que termina temprano dejaría afuera el destino con el cuadro medio vacío)
+  const piso = alMaximo ? Math.max(20, Math.floor(cabeza.length * 0.75)) : 20;
+  const corte = enOracion >= piso ? enOracion : enPalabra > 0 ? enPalabra : cabeza.length;
   return `${sinPunto(cabeza.slice(0, corte)).replace(/[,;:]$/, '')} ${SIGUE}`;
 }
 
@@ -234,8 +237,10 @@ function sinRutas(texto) {
 }
 
 // un nombre de archivo («run-base-controls.sh», «scripts/lib/a.js»: con su extensión) y un código de regla («GIT-C7»,
-// «PIPE-C8», «TEST-W2»): el dueño lee castellano llano; lo técnico va al detalle
-const NOMBRE_DE_ARCHIVO = /(?<![\p{L}\p{N}_@/.-])(?!(?:Node|Next|Nuxt|Vue|Deno|Express)\.js(?![\p{L}\p{N}_]))(?:[\p{L}\p{N}_.-]+\/)*[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?![\p{L}\p{N}_])/gu;
+// «PIPE-C8», «TEST-W2»): el dueño lee castellano llano; lo técnico va al detalle. Lo que es parte de una dirección no es
+// un archivo y queda como está: después de «:» o «@» («git@servidor:org/three.js.git»), o seguido de «/», «@», «:» o de
+// otro tramo con punto («servidor.sh/org», «three.js.git»)
+const NOMBRE_DE_ARCHIVO = /(?<![\p{L}\p{N}_@/.:-])(?!(?:Node|Next|Nuxt|Vue|Deno|Express)\.js(?![\p{L}\p{N}_]))(?:[\p{L}\p{N}_.-]+\/)*\.?[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:js|mjs|cjs|ts|tsx|sh|ps1|json|jsonl|md|yml|yaml|py|cs|toml|txt|patch)(?::\d+(?::\d+)?)?(?![\p{L}\p{N}_/@]|:\S|\.[\p{L}\p{N}])/gu;
 const CODIGO_DE_REGLA = /(?<![\p{L}\p{N}_-])[A-Z]{2,8}(?:-[A-Z]{1,8})?-[A-Z]\d{1,3}[a-z]?(?![\p{L}\p{N}_])/gu;
 /**
  * El texto sin nombres de archivo ni códigos de regla: un archivo pasa a «un archivo»; un código sale entero si va entre
@@ -247,6 +252,8 @@ function sinNombresTecnicos(texto) {
     .replace(new RegExp(`\\s*\\(\\s*${CODIGO_DE_REGLA.source}\\s*\\)`, 'gu'), '')
     .replace(new RegExp(`((?:freno|regla|control|revisor|hallazgo)s?)\\s+${CODIGO_DE_REGLA.source}`, 'giu'), '$1')
     .replace(CODIGO_DE_REGLA, 'una regla')
+    // «el archivo evidencia.md» queda «el archivo»: la palabra ya está
+    .replace(new RegExp(`((?:el|del|al|un|los|cada)\\s+archivos?)\\s+${NOMBRE_DE_ARCHIVO.source}`, 'giu'), '$1')
     .replace(NOMBRE_DE_ARCHIVO, 'un archivo'))
     .replace(/\s+([,;.:])(?=\s|$)/g, '$1');
 }
@@ -290,11 +297,20 @@ const primeraOracion = (s) => { const t = enUnRenglon(s); const m = /^(.+?[.!?])
  * antes que la cita: su ruta ya está siempre en el detalle, y la cita es lo único que dice la sesión con sus palabras;
  * pero si la cita no entra igual, «Completo en» vuelve, para que la pregunta no pierda las dos piezas cuando hay lugar
  * para una. El sello lleva el id entero de la sesión (el que da Claude Code, de 36 letras; otros guiones lo comparan con
- * el de la sesión), así que con un id real la pregunta llega más larga que con uno corto. Lo que se aprueba, la sesión, los números de los criterios, los archivos,
- * «si sale mal», lo que hace cada opción y el sello no se sacan; si igual no entra, `pasaElTope` lo dice y la pregunta se
- * da entera (`renglonDelTope`). Los cuadros del click del dueño no se achican: llevan lo que hace cada opción. Con
- * `todoQueHace` (el guardado ajeno) nada se corta, se resume ni se cambia: la fuente promete que todo lo que se aprueba
- * está a la vista.
+ * el de la sesión), así que con un id real la pregunta llega más larga que con uno corto. Si con todo eso no entra, salen
+ * al detalle los archivos (nivel 9) y la revisión (nivel 10), «si sale mal» se acorta a lo mínimo (11), y en un cuadro
+ * con opciones se acortan las opciones (12) y recién al final sale «Qué hace» (13). Lo que sale entero, la pregunta lo
+ * nombra («En el detalle: los archivos, la revisión automática»). Lo que se aprueba, la sesión, los criterios, «si sale
+ * mal» y el sello no se sacan; si igual no entra, `pasaElTope` lo dice y la pregunta se da entera (`renglonDelTope`).
+ * El guardado ajeno y los cuadros del click del dueño se achican igual; lo que guarda el guardado ajeno, entero y tal
+ * cual, lo escribe su fuente a un archivo.
+ *
+ * En castellano llano: lo que se ve no trae nombres de archivo, rutas ni códigos de regla (`sinNombresTecnicos`), ni el
+ * comando de un renglón («el comando, en el detalle»). Dos cosas no pasan por ese filtro, porque son lo que se firma: lo
+ * que se aprueba (`que`) y, con `todoQueHace`, «Qué hace»: la fuente lo da ya en palabras (a dónde empuja un guardado,
+ * sobre qué actúa un comando), se ve tal cual y es lo último que se acorta (antes cede «si sale mal», que pasa entero al
+ * detalle y lo dice). La única excepción al tope es la sentencia
+ * contra producción (`FIRMAS_QUE_SE_VEN_ENTERAS`, con `todoQueHace`): se ve entera.
  *
  * `sello`: lo que ata la aprobación a esa firma, esa sesión y lo que se mostró (`huella`); `texto`: la pregunta sin el
  * sello, la que muestra la ventana de permiso; `detalle`: los renglones enteros de lo que no entró, que no son parte de
@@ -396,19 +412,55 @@ function cuadroQueExplica({ firma, destino, que, explica, queHace = [], archivos
     ...(soloClick ? { soloClick: true, descripciones } : {}), ...(clickDelDueno && !soloClick ? { clickDelDueno: true } : {}) };
 }
 
+/**
+ * Las firmas cuyo «Qué hace» se ve entero y tal cual, aunque el cuadro pase el tope (con el aviso del tope): la única es la
+ * sentencia contra producción, porque la sentencia entera es lo que se aprueba y corre en producción. Las demás se resumen.
+ * Vale sólo si la fuente lo pide (`todoQueHace`).
+ */
+const FIRMAS_QUE_SE_VEN_ENTERAS = new Map([
+  ['production-query', 'la sentencia entera es lo que se aprueba y corre en producción: el dueño la ve tal cual'],
+]);
+
 function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [], queHace = [], todoQueHace = false, nota = null, archivos = [], completo = null, completoEnPalabras = null, revision = null, siSaleMal, cita = null, huella, soloClick = false, clickDelDueno = false, descripciones = null, comando = null }) {
   const sello = `firma ${firma} · sesión ${destino} · código ${huella}`;
-  // lo que se ve: en un renglón y sin rutas absolutas (el guardado ajeno, tal cual)
-  const vista = (s) => (todoQueHace ? String(s == null ? '' : s) : sinRutas(enUnRenglon(s)));
+  // `todoQueHace`: la fuente da «Qué hace» ya en palabras, y es lo que se aprueba (a dónde empuja un guardado, sobre qué
+  // actúa un comando): se ve tal cual, sin el filtro de nombres ni el de rutas (en un comando o en una carpeta, la ruta
+  // es sobre qué actúa: acortarla mostraría otro comando), y es lo último que se acorta. La sentencia contra
+  // producción, además, no se acorta nunca (FIRMAS_QUE_SE_VEN_ENTERAS)
+  const talCual = Boolean(todoQueHace);
+  const todoEntero = talCual && FIRMAS_QUE_SE_VEN_ENTERAS.has(firma);
+  // en castellano llano: sin rutas, nombres de archivo ni códigos de regla
+  const llano = (s) => sinNombresTecnicos(sinRutas(enUnRenglon(s)));
+  const vista = (s) => (todoEntero ? String(s == null ? '' : s) : llano(s));
   const detalle = [];
   const alDetalle = (rotulo, entero, visto) => { if (entero && entero !== visto) detalle.push(`${rotulo}: ${entero}`); };
-  const lineas = (queHace || []).map((l) => (todoQueHace ? String(l == null ? '' : l) : enUnRenglon(l))).filter(Boolean);
+  const lineas = (queHace || []).map((l) => (todoEntero ? String(l == null ? '' : l) : enUnRenglon(l))).filter(Boolean);
+  // un renglón de «Qué hace», como lo ve el dueño: tal cual si la fuente lo pide; si no, llano y sin el comando que
+  // corre después de lo que cuenta, que va al detalle con el renglón entero (y el cuadro lo dice)
+  const EL_COMANDO = /(?:^|[;,]\s*)el comando: .*$/iu;
+  const renglon = (l) => {
+    if (talCual) return enUnRenglon(l);
+    const v = llano(l);
+    if (!EL_COMANDO.test(v)) return v;
+    const sin = enUnRenglon(v.replace(EL_COMANDO, ''));
+    // un renglón que es sólo el comando se ve como está, sin filtros: taparlo dejaría la firma a ciegas, y acortarle
+    // una ruta mostraría otro comando
+    return sin ? `${sin} (el comando, en el detalle)` : enUnRenglon(l);
+  };
+  const seVeEntero = (l) => talCual || llano(l) === enUnRenglon(l);
   const nums = [...new Set((criterios || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
   const notas = revision && revision.linea ? (revision.detalle || []).map((l) => enUnRenglon(String(l).replace(/^-\s*/, ''))).filter(Boolean) : [];
   const ses = String(destino == null ? '' : destino).slice(0, 8);
-  const lo = recortar(vista(que), LARGO_DE_FRASE);
+  // lo que se aprueba no pasa por el filtro de nombres: si nombra una dirección o un archivo, es eso lo que se firma
+  const lo = recortar(todoEntero ? String(que == null ? '' : que) : sinRutas(enUnRenglon(que)), LARGO_DE_FRASE);
   const todo = enUnRenglon(completo);
+  const zonas = require('./file-zones.js').zonasDe(archivos);
+  // la zona del código nombra sus archivos entre paréntesis: en el cuadro, sólo la zona
+  const zonasSinNombres = zonas ? zonas.replace(/\s*\([^)]*\)/g, '') : null;
 
+  let siSaleMalAlDetalle = false;
+  // una frase del cuadro, más corta en los niveles altos: entera hasta el 3, un renglón hasta el 9, lo mínimo en el último
+  const corta = (nivel) => (nivel < 4 ? LARGO_DE_FRASE : nivel < 10 ? LARGO_DE_LINEA : MINIMO_QUE_HACE);
   const armar = (nivel, largoQueHace = LARGO_DE_LINEA) => {
     const partes = [`¿${lo.charAt(0).toUpperCase()}${lo.slice(1)}?`];
     // la sesión sobre la que se firma, siempre: la coordinadora puede pedir la firma para otra
@@ -417,51 +469,94 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
       const titulo = historia.titulo && nivel < 1 && enUnRenglon(historia.titulo).length <= LARGO_DEL_TITULO ? vista(historia.titulo) : null;
       partes.push(!historia.titulo ? `Historia ${id} (sin título en su archivo), sesión ${ses}.` : titulo ? `Historia ${id}, «${titulo}», sesión ${ses}.` : `Historia ${id}, sesión ${ses}.`);
     } else if (destino) partes.push(`Sesión ${ses}.`);
+    // los criterios no dejan el cuadro (en una exención son lo que se aprueba): en tramos desde el nivel 5. Lo secundario
+    // (los archivos, la revisión automática) deja el cuadro en los últimos niveles: va al detalle
     if (nums.length) partes.push(`Criterios: AC ${criteriosEnPalabras(nums, nivel >= 5)}.`);
-    if (lineas.length) {
-      const cuantas = todoQueHace ? lineas.length : nivel >= 3 ? 1 : LINEAS_QUE_HACE;
-      const vistas = todoQueHace ? lineas : lineas.slice(0, cuantas).map((l) => sinPunto(recortar(vista(l), largoQueHace)));
+    // lo que deja el cuadro entero en los últimos niveles: la pregunta lo nombra, y está en el detalle
+    const afuera = [];
+    // en un cuadro con opciones, «Qué hace» deja el cuadro en el último nivel, después de acortar las opciones; nunca si
+    // la fuente lo da tal cual (es lo que se aprueba)
+    const sinQueHace = clickDelDueno && !soloClick && nivel >= 13 && !talCual;
+    if (lineas.length && sinQueHace) afuera.push('qué hace');
+    if (lineas.length && !sinQueHace) {
+      const cuantas = todoEntero ? lineas.length : nivel >= 3 ? 1 : LINEAS_QUE_HACE;
+      const vistas = todoEntero ? lineas : lineas.slice(0, cuantas).map((l) => sinPunto(recortar(renglon(l), largoQueHace, { alMaximo: talCual })));
       const resto = lineas.length - vistas.length;
       const mas = resto ? ` · y ${resto} más en el detalle` : '';
-      partes.push(`Qué hace: ${vistas.join(' · ')}${mas}${nota ? ` ${sinPunto(recortar(vista(nota), LARGO_DE_LINEA))}` : ''}.`);
+      partes.push(`Qué hace: ${vistas.join(' · ')}${mas}${nota && nivel < 5 ? ` ${sinPunto(recortar(vista(nota), LARGO_DE_LINEA))}` : ''}.`);
     }
-    const zonas = require('./file-zones.js').zonasDe(archivos);
-    if (zonas) partes.push(`Archivos: ${zonas}.`);
-    // «Completo en» deja su lugar a la cita en el nivel 6; si la cita tampoco entra (nivel 7), vuelve
-    if (todo && (nivel < 6 || nivel === 7)) partes.push(`Completo en: ${sinPunto(recortar(completoEnPalabras ? enUnRenglon(completoEnPalabras) : sinRutas(todo), LARGO_DE_FRASE))}.`);
+    if (nota && lineas.length && nivel >= 5) afuera.push('una nota');
+    // cuántos archivos y de qué zonas, sin sus nombres (van al detalle)
+    if (zonas && nivel < 9) partes.push(`Archivos: ${zonasSinNombres}.`); else if (zonas) afuera.push('los archivos');
+    // dónde está lo completo, dicho en palabras (la ruta, en el detalle). Deja su lugar a la cita en el nivel 6; si la cita
+    // tampoco entra (nivel 7), vuelve
+    if (todo && completoEnPalabras && (nivel < 6 || nivel === 7)) partes.push(`Completo en: ${sinPunto(recortar(vista(completoEnPalabras), LARGO_DE_FRASE))}.`);
     // el resultado de la revisión automática del plan, con sus notas debajo
-    if (revision && revision.linea) {
+    if (revision && revision.linea && nivel < 10) {
       const debajo = nivel >= 4 ? [] : notas.slice(0, LINEAS_QUE_HACE).map((l) => sinPunto(recortar(vista(l), LARGO_DE_LINEA)));
       const masNotas = notas.length > debajo.length && debajo.length ? ` · y ${notas.length - debajo.length} más en el detalle` : '';
-      partes.push(`Revisión automática: ${sinPunto(recortar(vista(revision.linea), LARGO_DE_FRASE))}${debajo.length ? `: ${debajo.join(' · ')}${masNotas}` : ''}.`);
-    }
-    partes.push(`Si sale mal: ${sinPunto(recortar(vista(siSaleMal), LARGO_DE_FRASE))}.`);
+      partes.push(`Revisión automática: ${sinPunto(recortar(vista(revision.linea), corta(nivel)))}${debajo.length ? `: ${debajo.join(' · ')}${masNotas}` : ''}.`);
+    } else if (revision && revision.linea) afuera.push('la revisión automática');
+    if (afuera.length) partes.push(`En el detalle: ${afuera.join(', ')}.`);
+    // «si sale mal» es de lo que el dueño tiene que leer: entero hasta el último nivel. Sólo cede entero (al detalle, y lo
+    // dice) ante lo que se aprueba, cuando la fuente lo da tal cual y no entra: el destino de un guardado va antes que la
+    // consecuencia de siempre de esa firma
+    partes.push(siSaleMalAlDetalle ? 'Si sale mal: en el detalle.' : `Si sale mal: ${sinPunto(recortar(vista(siSaleMal), nivel < 10 ? LARGO_DE_FRASE : nivel < 11 ? LARGO_DE_LINEA : MINIMO_QUE_HACE))}.`);
     if (cita && nivel < 7) partes.push(`Cita de la sesión: «${recortar(nivel >= 2 ? primeraOracion(vista(cita)) : vista(cita), LARGO_DE_FRASE)}».`);
     // el click del dueño: lo que hace cada opción va en la pregunta, que la coordinadora muestra tal cual desde su lista
-    if (clickDelDueno && !soloClick && Array.isArray(descripciones)) partes.push(`«${APRUEBA}»: ${sinPunto(recortar(vista(descripciones[0]), LARGO_DE_FRASE))}. «${NIEGA}»: ${sinPunto(recortar(vista(descripciones[1]), LARGO_DE_FRASE))}. Sólo vale tu click.`);
+    if (clickDelDueno && !soloClick && Array.isArray(descripciones)) { const n = nivel >= 12 ? MINIMO_QUE_HACE : LARGO_DE_LINEA; partes.push(`«${APRUEBA}»: ${sinPunto(recortar(vista(descripciones[0]), n))}. «${NIEGA}»: ${sinPunto(recortar(vista(descripciones[1]), n))}. Sólo vale tu click.`); }
     return `${partes.join(' ')} (${sello})`;
   };
 
-  // el guardado ajeno y los cuadros del click del dueño no se achican (llevan lo que hace cada opción): se dan enteros,
-  // con el aviso del tope si no entran
+  // todos los cuadros se achican hasta el tope del teléfono; si igual no entra, `pasaElTope` lo dice
   let nivel = 0;
-  if (!todoQueHace && !clickDelDueno) while (nivel < 8 && armar(nivel).length > LARGO_EN_TELEFONO) nivel += 1;
-  // con todo lo demás achicado, «Qué hace» toma el lugar que queda, sin bajar de 60 letras
-  let largoQueHace = LARGO_DE_LINEA;
-  if (nivel === 8) while (largoQueHace > MINIMO_QUE_HACE && armar(nivel, largoQueHace).length > LARGO_EN_TELEFONO) largoQueHace -= 5;
+  // un renglón de «Qué hace»: hasta 140 letras; si la fuente lo da tal cual (es lo que se aprueba), todo lo que el tope
+  // del cuadro deje
+  const largoDeSiempre = talCual ? LARGO_EN_TELEFONO : LARGO_DE_LINEA;
+  let largoQueHace = largoDeSiempre;
+  const pasa = () => armar(nivel, largoQueHace).length > LARGO_EN_TELEFONO;
+  // «Qué hace» toma el lugar que queda, sin bajar de 60 letras
+  const acortarQueHace = () => { while (largoQueHace > MINIMO_QUE_HACE && pasa()) largoQueHace -= 5; };
+  if (!todoEntero) {
+    while (nivel < 8 && pasa()) nivel += 1;
+    // con todo lo demás achicado, se acorta «Qué hace»; si la fuente lo da tal cual, recién después de los niveles 9 a 11
+    if (nivel === 8 && !talCual) acortarQueHace();
+    // si igual no entra, lo secundario deja el cuadro (niveles 9 y 10: va al detalle, y la pregunta lo nombra), «si sale
+    // mal» se acorta a lo mínimo (11), y en un cuadro con opciones se acortan las opciones (12) y recién al final sale
+    // «Qué hace» (13)
+    while (nivel >= 8 && nivel < 11 && pasa()) nivel += 1;
+    // lo que la fuente da tal cual es lo que se aprueba: antes de acortarlo, «si sale mal» va entero al detalle
+    if (talCual && nivel === 11 && pasa()) siSaleMalAlDetalle = true;
+    if (talCual) acortarQueHace();
+    while (nivel >= 11 && nivel < 13 && pasa()) nivel += 1;
+    // con el nivel elegido, «Qué hace» recupera el lugar que sobró (hasta su largo de siempre)
+    const recuperar = () => { while (nivel > 8 && largoQueHace < largoDeSiempre && armar(nivel, largoQueHace + 5).length <= LARGO_EN_TELEFONO) largoQueHace += 5; };
+    recuperar();
+    // en un cuadro con opciones, si el primer renglón de «Qué hace» quedó cortado y acortando las opciones se ve entero,
+    // se acortan: lo que se aprueba (el cupo de un arreglo, qué frenó) va antes que la explicación de cada opción, que
+    // queda entera en el detalle. No con un renglón tal cual: ése ya tomó el lugar de «si sale mal», y lo que le falta es
+    // su cola (el commit de un guardado), que pesa menos que las opciones
+    const cortado = () => lineas.length > 0 && recortar(renglon(lineas[0]), largoQueHace, { alMaximo: talCual }) !== renglon(lineas[0]);
+    if (nivel === 11 && !talCual && clickDelDueno && !soloClick && cortado()) {
+      const antes = largoQueHace;
+      nivel = 12;
+      recuperar();
+      if (cortado()) { nivel = 11; largoQueHace = antes; }
+    }
+  }
   const pregunta = armar(nivel, largoQueHace);
   const texto = pregunta.slice(0, pregunta.length - sello.length - 3);
 
   // el detalle: lo entero de lo que no se vio entero, sin la lista de archivos (se cuentan; la huella la ata a la firma)
   // `entero`: el texto se ve tal cual (ni cortado ni con una ruta cambiada por su nombre)
   const entero = (s) => enUnRenglon(vista(s)) === enUnRenglon(s) && texto.includes(sinPunto(enUnRenglon(s)));
-  // «Qué hace» del guardado ajeno se ve entero; lo demás de ese cuadro se corta como en cualquier otro, y va al detalle
-  if (!todoQueHace) {
-    const vistas = lineas.slice(0, nivel >= 3 ? 1 : LINEAS_QUE_HACE);
-    if (lineas.length > vistas.length || !lineas.every(entero)) lineas.forEach((l) => detalle.push(`Qué hace: ${l}`));
-    if (nota && !entero(nota)) detalle.push(`Nota: ${enUnRenglon(nota)}`);
-  }
-  if (historia && historia.titulo && !texto.includes(`«${vista(historia.titulo)}»`)) detalle.push(`Título: ${enUnRenglon(historia.titulo)}`);
+  const vistasQueHace = lineas.slice(0, nivel >= 3 ? 1 : LINEAS_QUE_HACE);
+  // el renglón se vio entero si no se cortó y el filtro no le cambió nada
+  const enteroQueHace = (l) => seVeEntero(l) && texto.includes(sinPunto(enUnRenglon(l)));
+  if (!todoEntero && (lineas.length > vistasQueHace.length || !lineas.every(enteroQueHace))) lineas.forEach((l) => detalle.push(`Qué hace: ${l}`));
+  if (nota && !entero(nota)) detalle.push(`Nota: ${enUnRenglon(nota)}`);
+  if (zonas && (zonas !== zonasSinNombres || nivel >= 9)) detalle.push(`Archivos: ${zonas}`);
+  if (historia && historia.titulo && !texto.includes(`«${enUnRenglon(historia.titulo)}»`)) detalle.push(`Título: ${enUnRenglon(historia.titulo)}`);
   // sin la palabra «sesión»: el detalle va al lado de la pregunta, y un «aprobado» no puede leerlo como otra sesión
   if (cita && !entero(cita)) detalle.push(`Cita: ${enUnRenglon(cita)}`);
   if (revision && revision.linea && !entero(revision.linea)) detalle.push(`Revisión automática: ${enUnRenglon(revision.linea)}`);
@@ -472,7 +567,10 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
   }
   alDetalle('Lo que se aprueba', enUnRenglon(que), lo);
   if (todo) detalle.push(`Completo en: ${todo}`);
-  if (comando) detalle.push(`El comando: ${enUnRenglon(comando)}`);
+  // un comando de varios renglones, con cada salto a la vista (en un solo renglón se leería otro comando), y cada
+  // carácter que no se ve (un blanco que no es un espacio, uno de control o de formato), por su código
+  const aLaVista = (l) => l.replace(/[^\S ]|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}]`).replace(/ +/g, ' ').trim();
+  if (comando) detalle.push(`El comando: ${String(comando).trim().split(/\r?\n/).map(aLaVista).filter(Boolean).join(' [renglón nuevo] ')}`);
   return { sello, texto, pregunta, opciones: [APRUEBA, NIEGA], detalle, largo: pregunta.length, tope: LARGO_EN_TELEFONO, pasaElTope: pregunta.length > LARGO_EN_TELEFONO,
     ...(soloClick ? { soloClick: true, descripciones } : {}), ...(clickDelDueno && !soloClick ? { clickDelDueno: true } : {}) };
 }
@@ -1384,6 +1482,6 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   return clickEnLaTranscripcion(ruta, a, { pregunta: cuadro.pregunta, opciones: cuadro.opciones, descripciones: cuadro.descripciones, sello: cuadro.sello, casa });
 }
 
-module.exports = { VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
+module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
   anotar, leerSesion, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

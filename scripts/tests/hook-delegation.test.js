@@ -14,7 +14,9 @@
 //   · el control de la base no pide paso para un control que la copia declarada delega; sin la declaración, o con la
 //     llamada sólo en un comentario, sí;
 //   · en un pedido, la declaración sale de la base (uno que la trae no la hace valer) y cambiar una copia que delega
-//     pide la constancia del dueño.
+//     pide la constancia del dueño;
+//   · el control de los archivos congelados de los pendientes tiene su fila en el inventario y su tramo en el gancho:
+//     pedido por la copia, frena el commit que abre un pendiente en un archivo congelado.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -332,4 +334,69 @@ test('ArmedTree_OwnCopyDeclared_PublicHookNotMeasured — en el árbol armado, l
   assert.strictEqual(copiaPropiaEn(publico), false);
   // en este árbol, lo que vale para las pruebas del gancho público sale de la misma lectura
   assert.strictEqual(Boolean(SIN_GANCHO_PUBLICO), copiaPropiaEn(RAIZ));
+});
+
+// El control de los archivos congelados de los pendientes: el inventario lo nombra y el gancho público lo corre
+const FROZEN_CHECK = 'scripts/ci/check-frozen-pending.js';
+
+test('PublicInventory_FrozenPending_HasItsStep', { skip: SIN_GANCHO_PUBLICO }, () => {
+  const inventory = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
+  assert.deepStrictEqual(inventory.controls.filter((c) => c.script === FROZEN_CHECK), [{ name: 'frozen-pending', script: FROZEN_CHECK, rules: [] }]);
+  // el inventario da «ningún paso corre» por un control que el gancho no llama: lo llama un renglón vivo de su tramo
+  // (ni comentario ni echo), con la forma que reconoce el detector del inventario, y el tramo lleva su filtro
+  const section = fs.readFileSync(HOOK, 'utf8').split(/\n(?=# ── )/).find((s) => s.includes(`/${FROZEN_CHECK}`));
+  assert.ok(section, 'el gancho tiene el tramo del control');
+  const live = section.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && !/^echo\b/.test(l));
+  const called = live.flatMap((l) => [...l.matchAll(/\$\{?(?:REPO_ROOT|TCG)\}?\/([\w.@/-]+?\.(?:js|sh))(?![\w.])/g)].map((x) => x[1]));
+  assert.deepStrictEqual([...new Set(called)], [FROZEN_CHECK]);
+  assert.ok(live.some((l) => l.includes(`_checks_wanted ${FROZEN_CHECK};`)), 'el tramo lleva su filtro');
+});
+
+test('PublicHook_FrozenPending_BlocksNewPendingInFrozenFile', { skip: SIN_GANCHO_PUBLICO }, () => {
+  const { MARCA: FROZEN_MARK } = require(path.join(RAIZ, 'scripts', 'lib', 'pending', 'outside-door.js'));
+  const LIST = 'tasks/todo.md';
+  const PROPOSALS = 'guides/guide-update-proposals.md';
+  const list = `# TODO\n${FROZEN_MARK}\n\n- [ ] [DEF-1.1-vieja] una deuda de antes\n`;
+  const proposals = `# Propuestas\n${FROZEN_MARK}\n\n## REGLA-1 — una regla vieja — ⏳ PENDIENTE\n\ntexto\n`;
+  const r = repo({ [LIST]: list, [PROPOSALS]: proposals });
+  const stage = (rel, text) => { put(r, rel, text); git(r, 'add', rel); };
+  const asked = { TYCON_CHECKS_CODE_ROOT: RAIZ, TYCON_CHECKS_ONLY: FROZEN_CHECK };
+  const ran = /pre-commit: los archivos congelados de los pendientes…/;
+
+  // un commit que no toca ninguno de los dos archivos no lo corre
+  const untouched = correHook(r, HOOK, asked);
+  assert.strictEqual(untouched.status, 0, untouched.out);
+  assert.doesNotMatch(untouched.out, ran);
+
+  stage(LIST, `${list}- [ ] [DEF-4.4-a-mano] una deuda nueva\n`);
+  const debt = correHook(r, HOOK, asked);
+  assert.strictEqual(debt.status, 1, debt.out);
+  assert.match(debt.out, ran);
+  assert.match(debt.out, /tasks\/todo\.md está congelado[^\n]*este commit abre la deuda «DEF-4\.4-a-mano»/);
+  assert.match(debt.out, /COMMIT RECHAZADO — abre un pendiente en un archivo congelado/);
+
+  // cerrar lo que estaba sigue pudiendo hacerse
+  stage(LIST, list.replace('- [ ] [DEF-1.1-vieja]', '- [x] [DEF-1.1-vieja]'));
+  const closed = correHook(r, HOOK, asked);
+  assert.strictEqual(closed.status, 0, closed.out);
+  assert.match(closed.out, ran);
+
+  // la lista de propuestas sola también lo dispara
+  stage(LIST, list);
+  stage(PROPOSALS, `${proposals}\n## REGLA-2 — una regla nueva — ⏳ PENDIENTE\n`);
+  const proposal = correHook(r, HOOK, asked);
+  assert.strictEqual(proposal.status, 1, proposal.out);
+  assert.match(proposal.out, /guides\/guide-update-proposals\.md está congelado[^\n]*este commit abre la propuesta «REGLA-2/);
+
+  // sin el guion en el arnés, o con el guion que no pudo mirar, frena: no medido no es verde
+  const m = path.join(tmpdir('delegacion-marcas-'), 'marcas');
+  const missing = correHook(r, HOOK, { ...asked, TYCON_CHECKS_CODE_ROOT: tmpdir('delegacion-arnes-') });
+  assert.strictEqual(missing.status, 1, missing.out);
+  assert.match(missing.out, /COMMIT RECHAZADO — no encontré [^\n]*check-frozen-pending\.js/);
+  const blind = tmpdir('delegacion-arnes-');
+  put(blind, FROZEN_CHECK, marca('frozen-blind', 3));
+  const unmeasured = correHook(r, HOOK, { ...asked, TEST_MARKS: m, TYCON_CHECKS_CODE_ROOT: blind });
+  assert.strictEqual(unmeasured.status, 1, unmeasured.out);
+  assert.match(unmeasured.out, /COMMIT RECHAZADO — no pude mirar los archivos congelados de los pendientes: no medido no es verde/);
+  assert.deepStrictEqual(marcas(m), ['frozen-blind']);
 });
