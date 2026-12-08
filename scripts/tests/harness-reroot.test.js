@@ -25,8 +25,9 @@
  *       ilegible, la cuenta y la reescritura la nombran en sus notas y no tocan lo de adentro; una que no existe no
  *       deja nota;
  *   T24 los comandos propios de las subcarpetas de la carpeta de comandos también son registros: se listan con su
- *       subcarpeta en el nombre, se cuentan y se reescriben; una copia gestionada de una subcarpeta no; un enlace que
- *       vuelve a la carpeta se recorre una vez; y una subcarpeta que no se puede listar va como ilegible.
+ *       subcarpeta en el nombre, se cuentan y se reescriben (adentro de una subcarpeta no hay copias gestionadas); un
+ *       enlace a una carpeta se sigue y uno que vuelve se recorre una vez; en la carpeta de git no se entra; y una
+ *       subcarpeta que no se puede listar va como ilegible.
  */
 const LABLIB = require('./lib/relocate-lab.js');
 
@@ -328,7 +329,7 @@ test('T23 Reroot_UnlistableFolder_IsNotEmpty_NamedInNotes_MissingFolderStaysSile
 });
 
 // ── T24 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-test('T24 Reroot_OwnCommandsInSubfolders_CountedAndRewritten_ManagedCopySkipped_LinkLoopOnce_UnlistableNamed', () => {
+test('T24 Reroot_OwnCommandsInSubfolders_CountedAndRewritten_LinkFollowedOnce_GitFolderSkipped_UnlistableNamed', () => {
   const h = home('subcarpetas'); const C = clone('arbol-sub');
   const m = machine(LAB, h, C, { plists: false });
   const commands = path.join(h, '.claude', 'commands');
@@ -337,32 +338,44 @@ test('T24 Reroot_OwnCommandsInSubfolders_CountedAndRewritten_ManagedCopySkipped_
   const nested = put('team/mine.md');
   const deep = put('team/deep/other.md');
   const notCommand = put('team/notes.txt');
-  // una copia gestionada adentro de una subcarpeta (el árbol trae su fuente): no es un registro
-  const managed = put('pack/lab-sub.md');
+  // el instalador copia sólo los comandos de la raíz: uno de una subcarpeta es de la persona aunque el árbol traiga
+  // un archivo con esa misma ruta
+  const sameAsTree = put('pack/lab-sub.md');
   fs.mkdirSync(path.join(C, 'commands', 'pack'), { recursive: true });
   fs.writeFileSync(path.join(C, 'commands', 'pack', 'lab-sub.md'), body);
+  // un enlace a una carpeta de afuera con un comando: se sigue
+  const outside = path.join(LAB, 'shared-commands'); fs.mkdirSync(outside, { recursive: true });
+  const shared = path.join(outside, 'shared.md'); fs.writeFileSync(shared, body);
+  fs.symlinkSync(outside, path.join(commands, 'linked'), LABLIB.LINK_TYPE);
   // un enlace que vuelve a la carpeta de los comandos: se recorre una vez, sin colgarse ni repetir archivos
   fs.symlinkSync(commands, path.join(commands, 'team', 'loop'), LABLIB.LINK_TYPE);
+  // la carpeta de git de una subcarpeta no trae comandos: no se entra
+  const gitNote = put('team/.git/description.md');
+  // un enlace que se apunta a sí mismo no tiene nada detrás: no es una carpeta sin mirar
+  if (!IS_WIN) fs.symlinkSync('self', path.join(commands, 'team', 'self'));
   const env = machineEnv(h);
-  const labels = LN.rerootFiles({ home: h, env, tree: C }).map((x) => x.label).filter((l) => l.startsWith('commands'));
-  assert.deepStrictEqual(labels, ['commands/mine.md', 'commands/team/mine.md', 'commands/team/deep/other.md'],
-    `los comandos propios de las subcarpetas no salieron (o salió una copia gestionada, o uno repetido): ${JSON.stringify(labels)}`);
+  const listed = LN.rerootFiles({ home: h, env, tree: C }).filter((x) => x.label.startsWith('commands'));
+  const labels = listed.map((x) => x.label);
+  const own = ['commands/mine.md', 'commands/linked/shared.md', 'commands/pack/lab-sub.md', 'commands/team/mine.md', 'commands/team/deep/other.md'];
+  assert.deepStrictEqual(labels, own, `los comandos propios de las subcarpetas no salieron así (o salió uno repetido, o uno de más): ${JSON.stringify(labels)}`);
+  assert.deepStrictEqual(listed.filter((x) => x.unreadable), [], 'un enlace sin nada detrás salió como una carpeta sin mirar');
   const counted = LN.countRegistered({ from: m.legacy, home: h, env, tree: C });
-  for (const label of ['commands/team/mine.md', 'commands/team/deep/other.md']) {
+  for (const label of own) {
     assert.ok(counted.files.some((f) => f.file === label && f.count === 1), `la cuenta no vio ${label}: ${JSON.stringify(counted.files)}`);
   }
-  assert.ok(!counted.files.some((f) => f.file === 'commands/pack/lab-sub.md'), `la cuenta contó una copia gestionada de una subcarpeta: ${JSON.stringify(counted.files)}`);
+  assert.deepStrictEqual(counted.notes, [], `la cuenta dejó una nota sin motivo: ${JSON.stringify(counted.notes)}`);
   // --check da el mismo número que la cuenta, y la reescritura los muda con su respaldo al lado
   const check = reroot(h, ['--reroot', m.legacy, m.place, '--check']);
   assert.strictEqual(check.n, counted.total, `la cuenta da ${counted.total} y --reroot --check ${check.n}`);
   const r = reroot(h, ['--reroot', m.legacy, m.place, '--json']);
   assert.strictEqual(r.rc, 0, `${r.out}${r.err}`);
-  for (const f of [nested, deep]) {
-    assert.strictEqual(legacyMentions(fs.readFileSync(f, 'utf8')), 0, `no mudó el comando propio ${path.relative(commands, f)}`);
-    assert.ok(fs.readdirSync(path.dirname(f)).some((n) => n.startsWith(`${path.basename(f)}.bak-reroot-`)), `sin respaldo al lado de ${path.relative(commands, f)}`);
+  for (const f of [nested, deep, sameAsTree, shared]) {
+    assert.strictEqual(legacyMentions(fs.readFileSync(f, 'utf8')), 0, `no mudó el comando propio ${path.basename(path.dirname(f))}/${path.basename(f)}`);
+    assert.ok(fs.readdirSync(path.dirname(f)).some((n) => n.startsWith(`${path.basename(f)}.bak-reroot-`)), `sin respaldo al lado de ${path.basename(path.dirname(f))}/${path.basename(f)}`);
   }
-  assert.strictEqual(legacyMentions(fs.readFileSync(managed, 'utf8')), 1, 'tocó la copia gestionada de una subcarpeta');
   assert.strictEqual(legacyMentions(fs.readFileSync(notCommand, 'utf8')), 1, 'tocó un archivo que no es un comando');
+  assert.strictEqual(legacyMentions(fs.readFileSync(gitNote, 'utf8')), 1, 'tocó un archivo de la carpeta de git');
+  assert.strictEqual(legacyMentions(fs.readFileSync(m.files.command, 'utf8')), 1, 'tocó la copia gestionada de la raíz');
   // otra vez: nada que cambiar (los respaldos, que no terminan en .md, no se miran)
   assert.strictEqual(reroot(h, ['--reroot', m.legacy, m.place, '--check']).n, 0, 'la segunda corrida todavía cuenta algo');
   if (IS_WIN || (typeof process.getuid === 'function' && process.getuid() === 0)) {
@@ -375,13 +388,17 @@ test('T24 Reroot_OwnCommandsInSubfolders_CountedAndRewritten_ManagedCopySkipped_
   fs.mkdirSync(closed); fs.writeFileSync(path.join(closed, 'mine.md'), body);
   const env2 = machineEnv(h2);
   fs.chmodSync(closed, 0o000);
-  let files2; let counted2;
+  let files2; let counted2; let r2;
   try {
     files2 = LN.rerootFiles({ home: h2, env: env2, tree: C });
     counted2 = LN.countRegistered({ from: m2.legacy, home: h2, env: env2, tree: C });
+    r2 = reroot(h2, ['--reroot', m2.legacy, m2.place]);
   } finally { fs.chmodSync(closed, 0o755); }
   assert.deepStrictEqual(files2.filter((x) => x.unreadable).map((x) => [x.label, x.type, x.file]), [['commands/closed', 'folder', closed]],
     `la subcarpeta sin permiso no salió como ilegible: ${JSON.stringify(files2.map((x) => x.label))}`);
   assert.ok(counted2.notes.some((n) => /^commands\/closed: no se pudo listar la carpeta \(E[A-Z]+\)$/.test(n)), `la cuenta no dijo que no listó la subcarpeta: ${JSON.stringify(counted2.notes)}`);
   assert.ok(counted2.files.some((f) => f.file === 'commands/mine.md'), 'con una subcarpeta cerrada dejó de mirar los demás comandos');
+  assert.match(r2.out, /commands\/closed \(.*\): no pude listar la carpeta \(E[A-Z]+\)/, `la reescritura no dijo que no listó la subcarpeta: ${r2.out}`);
+  assert.strictEqual(legacyMentions(fs.readFileSync(path.join(closed, 'mine.md'), 'utf8')), 1, 'tocó un comando de la subcarpeta que no pudo listar');
+  assert.strictEqual(legacyMentions(fs.readFileSync(m2.files.ownCommand, 'utf8')), 0, 'con una subcarpeta cerrada no mudó los demás comandos');
 });

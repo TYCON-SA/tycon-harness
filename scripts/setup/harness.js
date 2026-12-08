@@ -3758,9 +3758,9 @@ function kindOf(p) {
 /**
  * Los hechos del lugar, sólo leyendo: en qué nombre vive el arnés, cómo está el nombre viejo y cuánto queda registrado
  * por él (con la misma expresión que `--reroot`: `countRegistered` de legacy-names.js del árbol). `count: false` no
- * cuenta (version).
+ * cuenta (version). `lib`: la biblioteca con la que se cuenta, para quien la cargó antes de que el árbol cambiara.
  */
-function placeFacts(ctx, tree, { count = true } = {}) {
+function placeFacts(ctx, tree, { count = true, lib = null } = {}) {
   const where = PLACE.resolvePlace({ home: ctx.home });
   const place = {
     name: where.via === 'place' ? PLACE.PLACE_NAME : (where.via === 'legacy' ? PLACE.LEGACY_PLACE_NAME : null),
@@ -3781,7 +3781,7 @@ function placeFacts(ctx, tree, { count = true } = {}) {
   }
   let registered = null;
   if (count) {
-    const RL = mod('relocate').rerootLib(tree || ctx.tree);
+    const RL = lib ? { lib } : mod('relocate').rerootLib(tree || ctx.tree);
     if (RL.problem) registered = { problem: RL.problem };
     else {
       try {
@@ -4965,6 +4965,10 @@ function cmdRollback(ctx) {
   let oldPlacesBefore = null;
   try { oldPlacesBefore = oldPlacesLib(need.state && need.state.tree, 'restoreOldPlaces'); } catch (_) { oldPlacesBefore = null; }
   const oldPlacesNow = (tree) => oldPlacesBefore || oldPlacesLib(tree, 'restoreOldPlaces');
+  // …y lo mismo la biblioteca que cuenta lo registrado por el nombre viejo: la de un árbol de antes no mira las
+  // subcarpetas de los comandos ni anota lo que no pudo mirar, y la reposición del nombre viejo contaría de menos
+  let legacyCountBefore = null;
+  try { legacyCountBefore = mod('relocate').rerootLib(need.state && need.state.tree).lib || null; } catch (_) { legacyCountBefore = null; }
   if (ctx.opts.release) {
     if (ctx.opts.to) return { code: 2, lines: ['harness.js rollback: --release y --to no van juntos'] };
     return L.withLock(ctx.home, () => {
@@ -5032,7 +5036,7 @@ function cmdRollback(ctx) {
     reconcileToolsAfterRestore(ctx, state, lines => lines.forEach((l) => log(`rollback: ${l}`)));
     // una copia de antes del retiro del nombre viejo devuelve lo que lo nombra: sin el enlace, eso quedaría roto
     let legacyBack = null;
-    try { legacyBack = restoreLegacyIfUsed(ctx, state.tree, state); } catch (e) { legacyBack = `no pude reponer el nombre viejo del lugar (${e.message}): harness.js relocate muda lo restaurado al lugar`; }
+    try { legacyBack = restoreLegacyIfUsed(ctx, state.tree, state, { lib: legacyCountBefore }); } catch (e) { legacyBack = `no pude reponer el nombre viejo del lugar (${e.message}): harness.js relocate muda lo restaurado al lugar`; }
     if (legacyBack) log(legacyBack);
     // …y lo mismo con los otros dos lugares viejos (la línea de arranque de antes nombra la carpeta del estado de siempre)
     let oldBack = [];
@@ -5090,10 +5094,11 @@ function cmdRollback(ctx) {
  * use; `relocate` lo muda y entonces sí. El enlace repuesto queda anotado en `state.managed`, como lo anota el aplicador:
  * un `uninstall` enseguida lo saca. Cuando no lo repone y lo restaurado puede necesitarlo (no se pudo contar lo
  * registrado, la cuenta dejó algo sin mirar y no encontró un uso —un archivo que no parsea o no se lee, una carpeta que no
- * se lista—, o el nombre viejo es un enlace colgado que lo restaurado usa), lo dice. Devuelve la línea para la persona,
- * o null.
+ * se lista—, o el nombre viejo es un enlace colgado que lo restaurado usa), lo dice. `lib`: la biblioteca de la cuenta
+ * que la vuelta atrás cargó antes de mover los árboles (sin ella, la del árbol restaurado, que puede ser una de antes).
+ * Devuelve la línea para la persona, o null.
  */
-function restoreLegacyIfUsed(ctx, tree, state = null) {
+function restoreLegacyIfUsed(ctx, tree, state = null, { lib = null } = {}) {
   const lp = PLACE.legacyPlacePath(ctx.home);
   const k = kindOf(lp);
   const colgado = k === 'link' && !real(lp);
@@ -5103,7 +5108,7 @@ function restoreLegacyIfUsed(ctx, tree, state = null) {
   const place = linkPath(ctx.home);
   const target = real(place);
   if (!target || !isHarnessClone(target)) return null;
-  const R = placeFacts(ctx, tree).registered;
+  const R = placeFacts(ctx, tree, { lib }).registered;
   const sinTocar = (motivo, siguiente = 'harness.js relocate lo muda al lugar') => `lo restaurado puede nombrar el nombre viejo ${tildePath(ctx, lp)} y no lo repuse (${motivo}): ${siguiente}`;
   // sin poder contar, relocate tampoco puede: lo que sigue es mirar el árbol
   if (!R || R.problem) return sinTocar(`no pude contar lo registrado${R && R.problem ? `: ${R.problem}` : ''}`, 'harness.js doctor dice qué le falta al árbol');

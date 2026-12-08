@@ -1453,7 +1453,10 @@ function rerootFiles({ home, env = process.env, tree = null }) {
   for (const n of list(agents, 'LaunchAgents', '.plist')) out.push({ file: path.join(agents, n), label: `LaunchAgents/${n}`, type: 'plist' });
   // los comandos de barra PROPIOS de la persona (los que trae el árbol son copias gestionadas: arriba), con los de sus
   // subcarpetas, que Claude Code también carga. Un enlace a una carpeta se sigue, y cada carpeta real se recorre una vez
-  // (un enlace que vuelve hacia arriba no da vueltas). Primero los archivos de una carpeta, después sus subcarpetas
+  // (un enlace que vuelve hacia arriba no da vueltas). Primero los archivos de una carpeta, después sus subcarpetas.
+  // El instalador copia sólo los de la raíz: adentro de una subcarpeta no hay copias gestionadas, todo es de la persona.
+  // La carpeta de git y la de dependencias de una subcarpeta enlazada a un repo no son comandos: no se entra
+  const NOT_COMMANDS = new Set(['.git', 'node_modules']);
   const seen = new Set();
   const walk = (dir, rel) => {
     let key = dir;
@@ -1472,12 +1475,13 @@ function rerootFiles({ home, env = process.env, tree = null }) {
       let folder = it.isDirectory();
       if (!folder && it.isSymbolicLink()) {
         try { folder = fs.statSync(file).isDirectory(); } catch (e) {
-          // un enlace que no se pudo seguir y no es un comando: lo que haya detrás quedó sin mirar
-          if (!NO_EXISTE.has(e && e.code) && !it.name.endsWith('.md')) { unreadable(file, [...rel, it.name].join('/'), e); continue; }
+          // un enlace que no se pudo seguir y no es un comando: lo que haya detrás quedó sin mirar (uno colgado, o que
+          // se apunta a sí mismo, no tiene nada detrás)
+          if (!NO_EXISTE.has(e && e.code) && (e && e.code) !== 'ELOOP' && !it.name.endsWith('.md')) { unreadable(file, [...rel, it.name].join('/'), e); continue; }
         }
       }
-      if (folder) { folders.push(it.name); continue; }
-      if (it.name.endsWith('.md') && !source(path.join(...rel, it.name))) out.push({ file, label: [...rel, it.name].join('/'), type: 'text' });
+      if (folder) { if (!NOT_COMMANDS.has(it.name)) folders.push(it.name); continue; }
+      if (it.name.endsWith('.md') && !(rel.length === 1 && source(path.join(...rel, it.name)))) out.push({ file, label: [...rel, it.name].join('/'), type: 'text' });
     }
     for (const n of folders) walk(path.join(dir, n), [...rel, n]);
   };
