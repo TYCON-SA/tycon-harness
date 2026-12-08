@@ -293,11 +293,12 @@ const primeraOracion = (s) => { const t = enUnRenglon(s); const m = /^(.+?[.!?])
  * pero si la cita no entra igual, «Completo en» vuelve, para que la pregunta no pierda las dos piezas cuando hay lugar
  * para una. El sello lleva el id entero de la sesión (el que da Claude Code, de 36 letras; otros guiones lo comparan con
  * el de la sesión), así que con un id real la pregunta llega más larga que con uno corto. Si con todo eso no entra, salen
- * al detalle los criterios y los archivos (nivel 9), la revisión (nivel 10), y en un cuadro con opciones «Qué hace» antes
- * que acortar las opciones (niveles 11 a 13). Lo que se aprueba, la sesión, «si sale mal» y el sello no se sacan; si
- * igual no entra, `pasaElTope` lo dice y la pregunta se da entera (`renglonDelTope`). No hay excepciones: el guardado
- * ajeno (`todoQueHace`, que ya no cambia nada) y los cuadros del click del dueño se achican igual; lo que guarda el
- * guardado ajeno, entero y tal cual, lo escribe su fuente a un archivo.
+ * al detalle los archivos (nivel 9) y la revisión (nivel 10), «si sale mal» se acorta a lo mínimo (11), y en un cuadro
+ * con opciones sale «Qué hace» (12) antes que acortar las opciones (13). Lo que se aprueba, la sesión, los criterios, «si
+ * sale mal» y el sello no se sacan; si igual no entra, `pasaElTope` lo dice y la pregunta se da entera
+ * (`renglonDelTope`). El guardado ajeno y los cuadros del click del dueño se achican igual; lo que guarda el guardado
+ * ajeno, entero y tal cual, lo escribe su fuente a un archivo. La única excepción es la sentencia contra producción
+ * (`FIRMAS_QUE_SE_VEN_ENTERAS`, con `todoQueHace`): se ve entera.
  *
  * `sello`: lo que ata la aprobación a esa firma, esa sesión y lo que se mostró (`huella`); `texto`: la pregunta sin el
  * sello, la que muestra la ventana de permiso; `detalle`: los renglones enteros de lo que no entró, que no son parte de
@@ -442,7 +443,7 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
     // los criterios no dejan el cuadro (en una exención son lo que se aprueba): en tramos desde el nivel 5. Lo secundario
     // (los archivos, la revisión automática) deja el cuadro en los últimos niveles: va al detalle
     if (nums.length) partes.push(`Criterios: AC ${criteriosEnPalabras(nums, nivel >= 5)}.`);
-    // en un cuadro con opciones, «Qué hace» deja el cuadro antes que las opciones (nivel 11): ellas dicen qué pasa
+    // en un cuadro con opciones, «Qué hace» deja el cuadro antes que las opciones (nivel 12): ellas dicen qué pasa
     if (lineas.length && !(clickDelDueno && !soloClick && nivel >= 12)) {
       const cuantas = todoEntero ? lineas.length : nivel >= 3 ? 1 : LINEAS_QUE_HACE;
       const vistas = todoEntero ? lineas : lineas.slice(0, cuantas).map((l) => sinPunto(recortar(sinComando(l), largoQueHace)));

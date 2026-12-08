@@ -322,8 +322,8 @@ Lo que tiene que cumplir esa aprobación:
   pregunta entera, con su sello, entra en 600 letras (la única excepción es la sentencia contra producción, que se ve
   entera y tal cual porque es lo que se aprueba): para entrar se achica en orden (el título, la
   cita, «Qué hace» a un renglón, la revisión sin sus notas, los criterios en tramos); si igual no entra, salen al
-  detalle los criterios, los archivos y la revisión, y en un cuadro con opciones también «Qué hace», antes de acortar
-  las opciones. Nunca saca lo que se aprueba, la sesión, «si sale mal» ni el sello. Lo que no entra va al **detalle**,
+  detalle los archivos y la revisión, y en un cuadro con opciones también «Qué hace», antes de acortar las opciones.
+  Nunca saca lo que se aprueba, la sesión, los criterios, «si sale mal» ni el sello. Lo que no entra va al **detalle**,
   que owner-next imprime debajo de la pregunta y nunca va dentro del cuadro: mostralo si lo pedís. El guardado ajeno
   también se resume: lo que guarda, entero y tal cual, va a un archivo de la ejecución que el detalle nombra.
 - **El cambio de controles se aprueba con un click**, como las demás firmas de la máquina, o en tu terminal. La CI sigue
