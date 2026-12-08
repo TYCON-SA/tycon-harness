@@ -19,7 +19,8 @@
  *
  * El contrato de las tres operaciones (lo cumple cada conector; los argumentos los valida esta puerta antes de llamarlo;
  * un conector de plataforma recibe además `place`, el lugar del perfil, y valida su forma):
- *   pending.create { kind, key, title, detail?, story? }  → { id, created }   (con la misma clave abierta: la misma, created:false)
+ *   pending.create { kind, key, title, detail?, story? }  → { id, created, warnings? }   (con la misma clave abierta: la misma, created:false;
+ *                                                             warnings: lo que una persona tiene que saber del alta, en textos; la puerta lo suma a `aviso`)
  *   pending.list   { kind? }                              → [{ id, kind, key, title, state: 'abierto' }]   (sólo los abiertos)
  *   pending.close  { id, outcome: 'hecho'|'descartado', reason } → { id, outcome }
  * Respuestas: `{ ok:true, value }` o `{ ok:false, reason, detail }` con los motivos de la capa. Una lista que no se pudo
@@ -62,7 +63,10 @@ function argsProblem(op, a) {
 
 /** Si un resultado de un conector cumple lo que promete su operación. El problema en texto, o null. */
 function valueProblem(op, v) {
-  if (op === 'pending.create') return v && typeof v.id === 'string' && v.id && typeof v.created === 'boolean' ? null : 'create devuelve { id, created }';
+  if (op === 'pending.create') {
+    if (!(v && typeof v.id === 'string' && v.id && typeof v.created === 'boolean')) return 'create devuelve { id, created }';
+    return v.warnings === undefined || (Array.isArray(v.warnings) && v.warnings.every((x) => typeof x === 'string')) ? null : 'los warnings de create son una lista de textos';
+  }
   if (op === 'pending.close') return v && typeof v.id === 'string' && OUTCOMES.includes(v.outcome) ? null : 'close devuelve { id, outcome }';
   if (!Array.isArray(v)) return 'list devuelve una lista';
   const mala = v.find((x) => !(x && typeof x.id === 'string' && KINDS.includes(x.kind) && typeof x.key === 'string' && typeof x.title === 'string' && x.state === 'abierto'));
@@ -109,7 +113,11 @@ async function run(op, args = {}, opts = {}) {
     const vp = valueProblem(op, r.value);
     if (vp) return no('no_medido', `el conector ${w.connector} contestó fuera del contrato: ${vp}`);
   }
-  return { ...r, connector: w.connector, ...(w.aviso ? { aviso: w.aviso } : {}) };
+  // lo que el conector avisa de un alta (el pendiente quedó sin su etiqueta y no se va a encontrar) sale por `aviso`, que
+  // es lo que quien llama le muestra a una persona: en `value.warnings` sólo lo ve quien lo busca
+  const delAlta = r.ok && op === 'pending.create' && Array.isArray(r.value.warnings) ? r.value.warnings : [];
+  const avisos = [w.aviso, ...delAlta].filter((x) => typeof x === 'string' && x.trim());
+  return { ...r, connector: w.connector, ...(avisos.length ? { aviso: avisos.join(' · ') } : {}) };
 }
 
 // ── Lo que el tablero lee y no copia ────────────────────────────────────────────────────────────────────────────────

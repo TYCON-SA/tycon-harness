@@ -83,7 +83,9 @@ Las deudas y las propuestas de guías van al tablero del sitio, salvo que el per
 ellos: `integrations.platform.pending: "clickup"` y la lista en `integrations.platform.pending_place: { "list": "<id de
 lista>" }`. Cada pendiente es una tarea de esa lista con la etiqueta `pendiente/<clase>` y la clave al principio del
 nombre (`DEF-12 · …`). Crear con una clave que ya está abierta devuelve esa tarea, sin otra. Cerrar comenta el motivo y
-la pasa al estado cerrado de la lista, y sólo cierra tareas de esa lista con esa etiqueta. Usa el mismo token que las
+la pasa al estado cerrado de su lista, y sólo cierra tareas con esa etiqueta que están en esa lista: las propias y las de
+otra lista agregadas a ella, que pasan al estado cerrado de su lista de origen. Si la tarea queda sin la etiqueta al
+crearla (una cuenta que no puede ponerla), el alta lo avisa: sin ella no se encuentra como pendiente. Usa el mismo token que las
 tarjetas. Una lista que no se leyó entera es «no medido». Los escribe y los lee sólo la puerta de los pendientes
 (`docs/pendientes-la-puerta.md`).
 

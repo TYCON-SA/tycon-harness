@@ -301,6 +301,17 @@ test('T15 Ado_Consulta_SinLosCerrados @T-631', async () => {
   const q = llamadasAz(m).filter(([p]) => p === 'wiql').map(([, x]) => Object.values(x.archivos).join(''));
   assert.ok(q.length > 0);
   for (const t of q) assert.match(t, /AND \[System\.State\] NOT IN \('Closed', 'Removed'\)/, t);
+  const consultas = (x) => llamadasAz(x).filter(([p]) => p === 'wiql').map(([, y]) => JSON.parse(Object.values(y.archivos).join('')).query);
+  // un estado cerrado con comilla entra con la comilla doblada, como pide la consulta
+  const conComilla = mundo({ pending: 'azure-devops', place: ADO, azEstados: { 'estados-Producto-Task.json': [{ name: 'New', category: 'Proposed' }, { name: "Won't fix", category: 'Completed' }] } });
+  await conComilla.run('pending.create', DEUDA);
+  assert.ok(consultas(conComilla).length > 0);
+  for (const t of consultas(conComilla)) assert.ok(t.endsWith("AND [System.State] NOT IN ('Won''t fix')"), t);
+  // sin ningún estado de categoría cerrada, la consulta va sin el filtro (un `NOT IN ()` vacío no es una consulta)
+  const sinCerrados = mundo({ pending: 'azure-devops', place: ADO, azEstados: { 'estados-Producto-Task.json': [{ name: 'New', category: 'Proposed' }, { name: 'Active', category: 'InProgress' }] } });
+  await sinCerrados.run('pending.create', DEUDA);
+  assert.ok(consultas(sinCerrados).length > 0);
+  for (const t of consultas(sinCerrados)) assert.ok(!/System\.State/.test(t), t);
 });
 
 // T14 TituloLargo_SeRecortaSinTocarLaClave
