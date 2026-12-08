@@ -254,7 +254,8 @@ const NO_ENTRA = 'el comando no entra entero en el cuadro: partilo en comandos m
 /** El proceso de la herramienta que corre este freno: `{ herramienta, arbol }` o `{ motivo }`. */
 function herramientaDelFreno() {
   const ow = require('./owner-window.js');
-  const arbol = ow.arbolDeLaPlataforma();
+  // en Windows, sólo lo cercano: los padres de este freno y las herramientas (la lista entera tarda decenas de segundos)
+  const arbol = ow.arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
   if (!arbol) return { motivo: 'no pude leer los procesos de la máquina' };
   const tool = ow.padres(arbol, process.pid).find(ow.esHerramienta);
   if (!tool) return { motivo: 'no encontré el proceso de la herramienta' };

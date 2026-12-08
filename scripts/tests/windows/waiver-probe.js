@@ -23,7 +23,9 @@
  *   8. el arreglo rápido por la forma sin JSON: como el agente, no se abre.
  *   9. qué le llega a un programa desde PowerShell 5.1 y 7, con el JSON y con las banderas.
  *  10. la lectura de procesos del click (`leerArbolWindows`): la cadena de un proceso hasta esta sonda, con Git Bash de por
- *      medio, con los acentos de su línea intactos y cada padre arrancado antes que su hijo.
+ *      medio, con los acentos de su línea intactos y cada padre arrancado antes que su hijo. Y la lectura cercana
+ *      (`leerCercanosWindows`, la que usan el gancho del click, el freno y la búsqueda del click): que lea, que su cadena
+ *      llegue a la sonda, y cuánto tarda contra la entera.
  *  11. sin perfil del equipo, la coordinadora ordena y no firma: `coordination-without-profile.test.js` corre en Windows, y
  *      si sale rojo queda como hallazgo.
  *  12. el comando de la firma de un cambio de control que imprime `run-base-controls.sh pending`, con el guion en una
@@ -246,7 +248,15 @@ function lecturaDeProcesos({ dir, env, rec }) {
     'const m = new Map((arbol || []).map((p) => [p.pid, p]));',
     'const cadena = [];',
     'for (let p = m.get(process.pid); p && cadena.length < 12; p = m.get(p.ppid)) cadena.push(p);',
-    `require('fs').writeFileSync(${JSON.stringify(salida)}, JSON.stringify({ ms, procesos: arbol && arbol.length, yo: process.pid, sonda: Number(process.argv[3]), cadena }));`,
+    // la lectura cercana (la que usan el gancho del click, el freno y la búsqueda del click): los padres, sus hijos y
+    // las herramientas, sin la lista entera
+    'const desdeCerca = Date.now();',
+    'const cerca = ow.leerCercanosWindows({ pid: process.pid, hijos: true, herramientas: true });',
+    'const msCerca = Date.now() - desdeCerca;',
+    'const mc = new Map((cerca || []).map((p) => [p.pid, p]));',
+    'const cadenaCerca = [];',
+    'for (let p = mc.get(process.pid); p && cadenaCerca.length < 12; p = mc.get(p.ppid)) cadenaCerca.push(p.pid);',
+    `require('fs').writeFileSync(${JSON.stringify(salida)}, JSON.stringify({ ms, procesos: arbol && arbol.length, yo: process.pid, sonda: Number(process.argv[3]), cadena, cerca: { ms: msCerca, procesos: cerca && cerca.length, cadena: cadenaCerca } }));`,
   ].join('\n'));
   const leer = (prog, args) => {
     try { fs.unlinkSync(salida); } catch { /* lo normal: no existe */ }
@@ -262,6 +272,11 @@ function lecturaDeProcesos({ dir, env, rec }) {
   const desordenado = directa.cadena.find((p, k) => k > 0 && p.inicio > directa.cadena[k - 1].inicio);
   if (desordenado) rec.finding('waiver:process-read-order', 'waiver', `un padre arrancó después que su hijo y la lectura lo dejó en la cadena: ${desordenado.pid}`);
   if (require(OWNER_WINDOW).leerArbol() !== null) rec.finding('waiver:emergency-read-changed', 'waiver', 'la lectura de la emergencia dejó de negarse en Windows');
+  // la lectura cercana: que lea, que su cadena llegue a la sonda que lanzó al guion, y cuánto tarda contra la entera
+  const cerca = directa.cerca || {};
+  rec.fact('near_process_read', { ms: cerca.ms, procesos: cerca.procesos, niveles: (cerca.cadena || []).length, entera_ms: directa.ms });
+  if (!cerca.procesos) rec.finding('waiver:near-read-failed', 'waiver', 'la lectura cercana de procesos (leerCercanosWindows) no leyó nada');
+  else if (!(cerca.cadena || []).includes(directa.sonda)) rec.finding('waiver:near-read-chain', 'waiver', 'la cadena de la lectura cercana no llega a la sonda que lanzó al guion');
   const bash = L.scanPath('bash', { env })[0];
   if (!bash) { rec.finding('waiver:process-read-bash-not-measured', 'waiver', 'no encuentro bash en este agente: la cadena con Git Bash no se midió'); return; }
   const porBash = leer(bash, ['-c', `"${process.execPath.replace(/\\/g, '/')}" "${guion.replace(/\\/g, '/')}" 'motivo ñandú' ${process.pid}`]);

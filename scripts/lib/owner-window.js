@@ -54,8 +54,9 @@ const markerCommand = () => require(path.join(LIB, 'marker-command.js'));
 const stateDir = (casa) => require(path.join(LIB, 'state-dir.js')).stateDir(casa);
 
 const VENCE_MIN = 30;
-// el pedido que deja un click vence a los 2 minutos: el freno lo escribe al repetirse el comando, y el guion corre enseguida
-const VENCE_CLICK_MS = 2 * 60000;
+// el pedido que deja un click vence a los 10 minutos: el freno lo escribe al repetirse el comando, y entre el freno y el
+// guion puede estar la ventana de permiso de la herramienta, esperando a la persona. Sigue siendo de un solo uso
+const VENCE_CLICK_MS = 10 * 60000;
 const SESION = /^[\w-]+$/;
 // el nombre con que los guiones dicen «sin variable de sesión»: no es una sesión a la que pedirle una firma
 const SIN_SESION = '_nosession';
@@ -2649,8 +2650,8 @@ function mismosArgumentos(esperado, argv, casa, enWindows) {
 /**
  * Los pedidos que dejó el freno con un click de la persona (`via: 'click'`) para esta firma y este comando exacto, que
  * el guion usa sin volver a recorrer los procesos: la persona contestó el cuadro en la pestaña de la sesión, y el gancho que anotó el click y el freno que dejó el pedido ya miraron quién corría. Vale el
- * comando que el freno vio, para la sesión y el destino, corrido en la carpeta donde lo vio, de un solo uso y por 2
- * minutos. Sin la sesión del guion, o sin la carpeta en el pedido, no hay camino del click: sigue la revisión de la
+ * comando que el freno vio, para la sesión y el destino, corrido en la carpeta donde lo vio, de un solo uso y por 10
+ * minutos (`VENCE_CLICK_MS`). Sin la sesión del guion, o sin la carpeta en el pedido, no hay camino del click: sigue la revisión de la
  * consola. Lo que ata es lo que el freno escribió en el pedido; el archivo no prueba más que eso.
  * `{ dir, vigentes, vencido }`.
  */
@@ -2719,11 +2720,11 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
   if (casa === undefined) {
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return no(`no se pudo resolver la casa de la cuenta (${e.message})`); }
   }
-  // con un click, el pedido del freno alcanza: el guion no vuelve a recorrer los procesos (vence a los 2 minutos)
+  // con un click, el pedido del freno alcanza: el guion no vuelve a recorrer los procesos (vence a los 10 minutos)
   const porClick = pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows, cwd });
   if (porClick.vigentes.length) return consumirPedido({ validos: porClick.vigentes, dir: porClick.dir, firma, casa, ahora, antes, no });
   const clickVencido = porClick.vencido === null ? null
-    : { ok: false, motivo: `esta firma no pasó: el pedido del click vence a los 2 minutos y pasaron ${Math.floor(porClick.vencido / 1000)} segundos. Repetí el mismo comando: el freno da el cuadro de nuevo` };
+    : { ok: false, motivo: `esta firma no pasó: el pedido del click vence a los ${VENCE_CLICK_MS / 60000} minutos y pasaron ${Math.floor(porClick.vencido / 60000)}. Repetí el mismo comando: el freno da el cuadro de nuevo` };
   arbol = arbolDeLaPlataforma(arbol, plataforma, { pid });
   if (!arbol) return clickVencido || no('no pude leer los procesos de la máquina', { fuera: true });
   const m = porPid(arbol);

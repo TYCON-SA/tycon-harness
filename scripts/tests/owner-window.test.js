@@ -3718,7 +3718,7 @@ test('Windows_UnEscapeSinGuionQueLoCompruebe_SigueEnLaTerminal', (t) => {
 
 // Con un click, el guion no vuelve a recorrer los procesos. La cadena la miran el gancho
 // que anota el click y el freno que deja el pedido; el pedido del click vale para el comando exacto, la sesión y el
-// destino, una sola vez y por 2 minutos. Un «aprobado» escrito y la ventana siguen con la revisión de la consola
+// destino, una sola vez y por 10 minutos. Un «aprobado» escrito y la ventana siguen con la revisión de la consola
 test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionUnaVezYPor2Minutos', (t) => {
   const casa = casaNueva(t);
   const aca = fs.realpathSync(casa);
@@ -3733,10 +3733,10 @@ test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionUnaVezYP
   assert.match(sinLeer({ sesion: undefined }).motivo, /no pude leer los procesos de la máquina/);
   // otros argumentos que los del comando
   assert.ok(!sinLeer({ argv: [MARKER, 'adhoc', 'set', '{"reason":"otro"}', '--for-session', 'ses-a'] }).ok, 'el comando exacto');
-  // pasados los 2 minutos vence, y lo dice
-  const tarde = sinLeer({ ahora: AHORA + 3 * 60000 });
+  // pasados los 10 minutos vence, y lo dice
+  const tarde = sinLeer({ ahora: AHORA + 11 * 60000 });
   assert.ok(!tarde.ok);
-  assert.match(tarde.motivo, /el pedido del click vence a los 2 minutos/);
+  assert.match(tarde.motivo, /el pedido del click vence a los 10 minutos/);
   // a tiempo firma sin leer los procesos, una sola vez
   const v = sinLeer();
   assert.ok(v.ok, v.motivo);
