@@ -1765,7 +1765,7 @@ function launcherSaid(out) {
   const lines = String(out == null ? '' : out).split(/\r\n|\r|\n/).map((l) => oneLine(l.replace(TERMINAL_SEQ, ''))).filter(Boolean);
   // las líneas de Node sobre dónde nació el fallo («node:internal/…») no dicen qué pasó
   const said = lines.filter((l) => !/^node:/.test(l));
-  const chars = Array.from(said.find((l) => /\w*Error:|cannot|not found/i.test(l)) || said[0] || lines[0] || '');
+  const chars = Array.from(said.find((l) => /error:|cannot|not found/i.test(l)) || said[0] || lines[0] || '');
   return chars.length > LAUNCHER_SAID_MAX ? `${chars.slice(0, LAUNCHER_SAID_MAX).join('')}…` : chars.join('');
 }
 
@@ -1781,8 +1781,9 @@ function launcherStarts(launcher, timeoutMs = LAUNCHER_PROBE_TIMEOUT_MS) {
   if (r.error && r.error.code === 'ETIMEDOUT') return { ok: false, unsure: true, why: `no contestó la versión en ${Math.round(timeoutMs / 1000)} segundos` };
   if (r.error) return { ok: false, why: `no se pudo lanzar (${r.error.code || r.error.message})` };
   if (r.status === 0) {
-    // la primera línea con forma de versión: puede venir detrás de un aviso
-    const version = String(r.stdout || '').split('\n').map((l) => (/^v?(\d+\.\d+\.\d+)/.exec(l.trim()) || [])[1]).find(Boolean);
+    // la línea con forma de versión, que puede venir detrás de un aviso: la que dice de quién es, si la hay
+    const lines = String(r.stdout || '').split('\n').map((l) => l.trim()).filter((l) => /^v?\d+\.\d+\.\d+/.test(l));
+    const version = (/^v?(\d+\.\d+\.\d+)/.exec(lines.find((l) => /\(Claude Code\)/.test(l)) || lines[0] || '') || [])[1];
     return version ? { ok: true, version } : { ok: false, unsure: true, why: 'contestó la versión con algo que no reconozco' };
   }
   return { ok: false, why: launcherSaid(`${r.stderr || ''}\n${r.stdout || ''}`) || (r.status === null ? `se cortó (${r.signal || 'sin código'})` : `salió con código ${r.status}`) };
@@ -1803,8 +1804,8 @@ function launcherStarts(launcher, timeoutMs = LAUNCHER_PROBE_TIMEOUT_MS) {
  * primero que se encontró, la respuesta lleva además `where` (el archivo elegido), `skipped` (`[{ where, why }]`, los
  * que quedaron atrás) y `doubt` si el elegido no contestó bien.
  *
- * Límite: con dos o más, cada orden paga una consulta de versión por cada uno, y uno roto que se cuelga suma el tope
- * de la prueba, porque el resultado no se recuerda. `ctx` es inyectable para probar sin Windows: `platform`, `env`,
+ * Límite: con dos o más, cada orden paga una consulta de versión por cada uno, y uno roto que se cuelga suma dos veces
+ * el tope de la prueba (se le pregunta de nuevo), porque el resultado no se recuerda. `ctx` es inyectable para probar sin Windows: `platform`, `env`,
  * `exists`, `read`, `nodePath` y `probe` (null: no se prueba el arranque).
  */
 function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
@@ -1823,7 +1824,7 @@ function claudeLauncher(ctx = {}, what = 'no abrí la sesión') {
   const extra = [[envGet('APPDATA'), 'npm'], [envGet('USERPROFILE'), '.local', 'bin']]
     .filter(([base]) => base && /^[A-Za-z]:\\[^;]*$/.test(String(base))).map((p) => win.join(...p));
   // del PATH, sólo las carpetas absolutas (con unidad, o de red): una relativa es la carpeta de la sesión
-  const inPath = String(envGet('PATH') || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter((d) => /^([A-Za-z]:[\\/]|[\\/]{2})/.test(d));
+  const inPath = String(envGet('PATH') || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter((d) => /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(d));
   // de un archivo encontrado, el programa que se lanza; null si es un `.cmd` que no se deja leer
   const programOf = (w) => {
     if (w.exe) return { bin: w.exe, prefix: [] };
@@ -1901,7 +1902,7 @@ function skippedNote(launcher) {
   if (!s.length && !l.doubt) return '';
   const used = ` con ${l.where || l.bin}${l.doubt ? ` (${l.doubt}: lo usé igual)` : ''}`;
   if (!s.length) return used;
-  const useless = s.some((x) => /^(no arranca|es más viejo)/.test(String(x.why)));
+  const useless = s.some((x) => /^(no arranca|es más viejo|no pude leer)/.test(String(x.why)));
   return `${used}; salteé ${s.map((x) => `${x.where} (${x.why})`).join(' y ')}${useless ? ': conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH' : ''}`;
 }
 
@@ -4288,10 +4289,11 @@ function jobVerbs(opts, id, what) {
   if (launcher.error) return { error: launcher.error };
   const why = (r) => (r.error ? (r.error.code || r.error.message) : (`${r.stderr || ''}\n${r.stdout || ''}`.split('\n').map((l) => l.trim()).find(Boolean) || `salió con código ${r.status}`));
   return {
+    // para el mensaje de un verbo que falló: con cuál Claude Code se lanzó, si no fue el primero que se encontró
+    note: launchedWith(launcher),
     run: (verb) => {
       const r = spawnSync(launcher.bin, launchArgv(launcher, [verb, id]), { encoding: 'utf8', timeout: opts.timeoutMs || LAUNCH_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv() });
-      // si falló y el lanzador no usó el primer Claude Code que encontró, el motivo dice con cuál lanzó
-      return r.error || r.status !== 0 ? `${why(r)}${skippedNote(launcher) ? ` — lancé${skippedNote(launcher)}` : ''}` : null;
+      return r.error || r.status !== 0 ? why(r) : null;
     },
   };
 }
@@ -4364,10 +4366,10 @@ function close(opts = {}) {
   if (job.error) return no(`«${name}» quedó limpia, pero ${job.error}`);
   if (s.alive) {
     const stopFailed = job.run('stop');
-    if (stopFailed) return no(`«${name}» quedó limpia, pero no la pude parar (${stopFailed}): no la cerré.`);
+    if (stopFailed) return no(`«${name}» quedó limpia, pero no la pude parar (${stopFailed}): no la cerré.${job.note}`);
   }
   const rmFailed = job.run('rm');
-  if (rmFailed) return no(`«${name}» quedó parada, pero no la pude borrar (${rmFailed}).`);
+  if (rmFailed) return no(`«${name}» quedó parada, pero no la pude borrar (${rmFailed}).${job.note}`);
   const now = opts.now == null ? Date.now() : Number(opts.now);
   // su renglón entre las que abrió la coordinadora: sin poder sacarlo, otra sesión con el mismo nombre y carpeta no lo
   // hereda (la reconoce también por la hora de arranque)
@@ -4403,7 +4405,7 @@ function stop(opts = {}) {
   const job = jobVerbs(opts, s.jobId, 'no paré nada');
   if (job.error) return no(job.error);
   const failed = job.run('stop');
-  if (failed) return no(`«${name}»: no la pude parar (${failed}), no paré nada.`);
+  if (failed) return no(`«${name}»: no la pude parar (${failed}), no paré nada.${job.note}`);
   return { ok: true, message: `paré ${name} (${s.jobId}); se retoma con coordination.js relaunch --id ${s.jobId}` };
 }
 
@@ -4442,7 +4444,7 @@ function relaunch(opts = {}) {
   const failed = job.run('respawn');
   // sin respuesta del lanzador no se sabe si la relanzó: se la busca igual
   const unsure = failed === 'ETIMEDOUT';
-  if (failed && !unsure) return no(`${id}: no la pude relanzar (${failed}), ${nada}`);
+  if (failed && !unsure) return no(`${id}: no la pude relanzar (${failed}), ${nada}${job.note}`);
   const waitMs = Number.isFinite(opts.waitMs) ? opts.waitMs : LAUNCH_TIMEOUT_MS;
   let found = liveWithId(read().m);
   for (const until = Date.now() + waitMs; !found && Date.now() < until; found = liveWithId(read().m)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);

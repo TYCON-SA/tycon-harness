@@ -602,6 +602,7 @@ test('Open_Windows_ElPrimerClaudeNoArranca_UsaElQueAnda_YSiNingunoSirveLoDice @T
   // un .cmd que no se deja leer no corta la búsqueda: sigue con el que anda, y lo dice
   assert.deepStrictEqual(C.claudeLauncher(maquina({ 'C:\\npm\\claude.cmd': '@echo hola\r\n', [SANO]: '' }, 'C:\\npm', arranque({}))),
     { bin: SANO, prefix: [], where: SANO, skipped: [{ where: 'C:\\npm\\claude.cmd', why: 'no pude leer a qué programa apunta' }] });
+  assert.match(C.skippedNote({ bin: SANO, prefix: [], where: SANO, skipped: [{ where: 'C:\\npm\\claude.cmd', why: 'no pude leer a qué programa apunta' }] }), /: conviene actualizar o reinstalar el que no sirve, o sacarlo del PATH$/);
   // la misma carpeta dos veces en el PATH se prueba una vez
   probe = arranque({ [ROTO]: roto('x') });
   C.claudeLauncher(maquina({ [ROTO]: '', [SANO]: '' }, `C:\\Program Files\\ClaudeCode;c:\\program files\\claudecode;${SANO.slice(0, -11)}`, probe));
@@ -663,6 +664,8 @@ test('Open_Windows_UnaCarpetaRelativaDelPathNoSeMira @T-628', () => {
   const probe = arranque({});
   assert.deepStrictEqual(C.claudeLauncher({ ...win({ ...plantado, [SANO]: '' }, { path: `.;rel;${SANO.slice(0, -11)}` }), probe }), { bin: SANO, prefix: [] });
   assert.deepStrictEqual(probe.vistos, [], 'queda uno solo: ni se prueba');
+  // dos barras solas no son una carpeta de red: serían la raíz de la unidad actual
+  assert.match(C.claudeLauncher(win({ '\\claude.exe': '' }, { path: '//;\\\\' })).error, /Claude Code no está instalado/);
   // una carpeta de red sí, con cualquiera de las dos barras
   assert.deepStrictEqual(C.claudeLauncher(win({ '\\\\servidor\\bin\\claude.exe': '' }, { path: '\\\\servidor\\bin' })), { bin: '\\\\servidor\\bin\\claude.exe', prefix: [] });
   assert.strictEqual(C.claudeLauncher(win({ '\\\\servidor\\bin\\claude.exe': '' }, { path: '//servidor/bin' })).bin, '\\\\servidor\\bin\\claude.exe');
@@ -687,6 +690,8 @@ test('LauncherStarts_CorreElProgramaYDiceSiArranca @T-628', () => {
     assert.deepStrictEqual(C.launcherStarts(deNode), { ok: false, why: 'TypeError: falta algo' }, 'la línea de Node que dice dónde nació el fallo no es el motivo');
     const conAviso = programa('conaviso', 'process.stdout.write("aviso: hay una versión nueva\\n2.3.4 (Claude Code)\\n");\n');
     assert.deepStrictEqual(C.launcherStarts(conAviso), { ok: true, version: '2.3.4' }, 'la versión puede venir detrás de un aviso');
+    const avisaOtra = programa('avisaotra', 'process.stdout.write("2.9.9 disponible: actualizá\\n1.0.128 (Claude Code)\\n");\n');
+    assert.deepStrictEqual(C.launcherStarts(avisaOtra), { ok: true, version: '1.0.128' }, 'vale la línea que dice de quién es la versión, no la de un aviso');
     assert.deepStrictEqual(C.launcherStarts({ bin: path.join(T, 'no-esta'), prefix: [] }), { ok: false, why: 'no se pudo lanzar (ENOENT)' }, 'el archivo que falta');
     assert.deepStrictEqual(C.launcherStarts(otro), { ok: false, unsure: true, why: 'contestó la versión con algo que no reconozco' }, 'salir 0 no alcanza: tiene que contestar una versión');
     assert.deepStrictEqual(C.launcherStarts(colgado, 1000), { ok: false, unsure: true, why: 'no contestó la versión en 1 segundos' }, 'no contestar a tiempo es «no sé», no «roto»');
