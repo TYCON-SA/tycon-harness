@@ -1314,3 +1314,54 @@ test('Lista_FirmaPorTerminal_CierraLaFilaDelFreno_ConOtraEscritura — @fix-T-38
   appendSignature({ signature: 'control-change', via: 'terminal', target: 'ses-coord', key: deLaTerminal('.', real), home: toy.casa, now: antes(10), huella: () => ({ huella: 'h' }) });
   assert.deepStrictEqual(abiertos(toy).filas, [], 'la firma por la terminal no cerró el pedido escrito de otra forma');
 });
+
+// ── los bajos de la revisión de Fable del #2474 (8/12) ──────────────────────────────────────────────────────────────
+
+test('Lista_MismoPedidoOtraEscritura_LaFilaTomaElComandoNuevo — @fix-T-389-T-bajos', (t) => {
+  // 🔴 mutación: dejar la fila con el comando viejo: el cuadro de owner-next sería el de la otra escritura y el click
+  // no le serviría al comando que la sesión repite
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-coord');
+  const real = fs.realpathSync(fs.mkdtempSync(path.join(toy.raiz, 'slot-')));
+  const enlace = path.join(toy.raiz, 'enlace-al-slot');
+  fs.symlinkSync(real, enlace);
+  const primera = controles(toy, enlace, 'c', 30);
+  const segunda = controles(toy, real, 'c', 20);
+  assert.strictEqual(segunda.id, primera.id, 'la misma carpeta es el mismo pedido');
+  assert.strictEqual(segunda.nuevo, false);
+  const fila = filaDe(toy, primera.id);
+  assert.ok(fila.comando.includes(`'${real}'`), `la fila no tomó el comando nuevo: ${fila.comando}`);
+});
+
+test('Lista_GuionConMayusculas_ElReemplazoEntreFilas — @fix-T-389-T-bajos', () => {
+  // 🔴 mutación: comparar el nombre del guion distinguiendo mayúsculas
+  const f = (guion) => ({ firma: 'control-change', destino: 'ses', cwd: '/r', comando: `bash '/h/scripts/ci/${guion}' approve --root '/r/slot' --base 'b1' --range 'b1...HEAD' --out '.github/control-changes/' --expect ${'a'.repeat(64)}` });
+  assert.ok(sl.pedidoDeLaFila(f('run-base-controls.sh')));
+  assert.strictEqual(sl.pedidoDeLaFila(f('Run-Base-Controls.sh')), sl.pedidoDeLaFila(f('run-base-controls.sh')));
+});
+
+test('Lista_ClaveDeLaCarpeta_EnlacesYMayusculasDelDisco — @fix-T-389-T-bajos', (t) => {
+  // 🔴 mutación: armar la clave sin pedirle la ruta al sistema (los enlaces y, donde el disco no las distingue, las
+  // mayúsculas darían otra clave). La base ya es la ruta real: el enlace que se prueba es el de la prueba
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clave-carpeta-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const real = path.join(base, 'Repo');
+  fs.mkdirSync(real);
+  const enlace = path.join(base, 'otro-nombre');
+  fs.symlinkSync(real, enlace);
+  const clave = (raiz) => sl.claveDe('control-change', 'ses', ['run-base-controls.sh', 'approve', '--root', raiz, '--out', '.github/control-changes/', '--expect', 'a'.repeat(64)], { cwd: base });
+  assert.strictEqual(clave(enlace), clave(real), 'el enlace no dio la clave de la carpeta real');
+  assert.strictEqual(sl.raizNormalizada(enlace, null), real);
+  const otraCaja = path.join(base, 'REPO');
+  if (fs.existsSync(otraCaja)) assert.strictEqual(clave(otraCaja), clave(real), 'el disco no distingue mayúsculas y la clave sí');
+  else t.diagnostic('este disco distingue mayúsculas: REPO es otra carpeta y no se compara');
+});
+
+test('Lista_ClaveDeLaCarpeta_RelativaSinCarpetaQuedaComoSeEscribio — @fix-T-389-T-bajos', () => {
+  // 🔴 mutación: resolver una carpeta relativa contra la carpeta del proceso cuando no se sabe desde dónde se pidió
+  assert.strictEqual(sl.raizNormalizada('th', null, 'win32'), null);
+  assert.strictEqual(sl.raizNormalizada('th', undefined), null);
+  const palabras = ['run-base-controls.sh', 'approve', '--root', 'th', '--out', '.github/control-changes/', '--expect', 'a'.repeat(64)];
+  const sinCarpeta = sl.claveDe('control-change', 'ses', palabras, {});
+  assert.notStrictEqual(sinCarpeta, sl.claveDe('control-change', 'ses', palabras, { cwd: process.cwd() }), 'se resolvió contra la carpeta del proceso');
+});

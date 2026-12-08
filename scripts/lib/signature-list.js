@@ -213,7 +213,8 @@ function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
   let p;
   try { p = ow().canonica(f.comando); } catch (_) { p = null; }
   if (!Array.isArray(p) || !p.length) return null;
-  const guion = String(p[0]).replace(/\\/g, '/').split('/').pop();
+  // el nombre del guion sin distinguir mayúsculas, como la clave (`conRaizNormalizada`) y la forma canónica
+  const guion = String(p[0]).replace(/\\/g, '/').split('/').pop().toLowerCase();
   if (familia === 'plan') {
     if (guion !== 'marker.js') return null;
     // `complete-step 3` es `approve-plan`; la maqueta suelta es otro pedido
@@ -243,7 +244,10 @@ function raizNormalizada(raiz, cwd, plataforma = process.platform) {
   const absoluta = win ? path.win32.isAbsolute(deGitBash(raiz)) : path.isAbsolute(raiz);
   if (!absoluta && !cwd) return null;
   let r = win ? path.win32.resolve(deGitBash(cwd || ''), deGitBash(raiz)) : path.resolve(cwd || '', raiz);
-  if (!win) { try { r = fs.realpathSync(r); } catch (_) { /* la carpeta ya no está: su ruta tal cual */ } }
+  // la ruta que da el sistema: resuelve los enlaces y, donde el disco no distingue mayúsculas, da las suyas (en Windows
+  // también expande los nombres cortos, C:\PROGRA~1). Sólo si la plataforma pedida es la de este proceso: una ruta de
+  // Windows leída en otro sistema no se busca en su disco
+  if (win === (process.platform === 'win32')) { try { r = fs.realpathSync.native(r); } catch (_) { /* la carpeta ya no está: su ruta tal cual */ } }
   // en Windows la misma carpeta se escribe con otras mayúsculas o barras
   if (win) r = r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   return r;
@@ -393,6 +397,12 @@ function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, 
     // que en esa consola no firma (@story-8.319)
     if (abierto && ((consola === 'powershell' && abierto.consola !== 'powershell') || (windows === 'solo-terminal' && abierto.windows !== 'solo-terminal'))) {
       escribir(casa, lista.map((f) => (f === abierto ? { ...f, ...(consola === 'powershell' ? { consola } : {}), ...(windows === 'solo-terminal' ? { windows } : {}) } : f)));
+    }
+    // el mismo pedido escrito de otra forma (la carpeta con otras barras, un enlace): la fila toma el comando de ahora, el
+    // que la sesión va a repetir, así el cuadro de owner-next es el suyo y el click le sirve. El desviado a la
+    // coordinadora conserva el suyo: lo corre ella
+    if (abierto && !delegable && !abierto.delegable && (abierto.comando !== comando || (abierto.cwd || null) !== (cwd || null))) {
+      escribir(casa, leer(casa).map((f) => (f && f.id === abierto.id ? { ...f, comando, cwd: cwd || null } : f)));
     }
     if (abierto) return { ok: true, id: abierto.id, nuevo: false };
     const id = `firma-${crypto.randomBytes(4).toString('hex')}`;
@@ -912,4 +922,4 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, siguiente, textoDeSaltados, rechazar, esDeLaPersona };
+module.exports = { raizNormalizada, RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, siguiente, textoDeSaltados, rechazar, esDeLaPersona };
