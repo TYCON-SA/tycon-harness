@@ -724,6 +724,31 @@ test('T46 OldStateDir_RewritesClaudeAndCodexLines_ThenRetires_RealFolderUntouche
     fs.writeFileSync(path.join(h2c, '.claude', 'CLAUDE.md'), 'Las notas: **@~/.claude/.tycon-pipeline/notas.md**\n');
     CP.retireOldPlaces({ home: h2c, systemRoot: sys });
     assert.ok(isLink(TH.legacyStateDir(h2c)), '(b3) con un @ en negrita se retiró');
+    // (b4) T-631: un gancho que la nombra con una forma que la cuenta no ve (la casa entre comillas y la ruta afuera): el
+    // enlace queda y lo dice. El mismo aviso en el arranque siguiente sale sin la espera de la carrera con otra sesión;
+    // arreglado el gancho, se retira y la lista de avisos queda vacía
+    const h2d = moved('estado-forma-rara');
+    const withOdd = JSON.parse(fs.readFileSync(settingsOf(h2d), 'utf8'));
+    withOdd.hooks.PreToolUse[0].hooks.push({ type: 'command', command: 'node "$HOME"/.claude/.tycon-pipeline/hooks/raro.js' });
+    fs.writeFileSync(settingsOf(h2d), JSON.stringify(withOdd, null, 2) + '\n');
+    let looks = 0;
+    const meanwhile = () => { looks += 1; return false; };
+    const stays = (r) => r.lines.filter((l) => /queda: lo sigue nombrando .* con una forma que no sé reescribir/.test(l));
+    const first = CP.retireOldPlaces({ home: h2d, systemRoot: sys, meanwhile });
+    assert.ok(isLink(TH.legacyStateDir(h2d)), `(b4) se retiró con un gancho que la nombra: ${first.lines.join(' · ')}`);
+    assert.strictEqual(stays(first).length, 1, `(b4) sin el aviso: ${first.lines.join(' · ')}`);
+    assert.strictEqual(looks, 1, '(b4) el primer arranque mira si otra sesión lo retiró');
+    assert.ok(CP.avisosDelRetiro(h2d).antes.has(stays(first)[0]), '(b4) el aviso no quedó anotado');
+    const second = CP.retireOldPlaces({ home: h2d, systemRoot: sys, meanwhile });
+    assert.deepStrictEqual(stays(second), stays(first), `(b4) el arranque siguiente dijo otra cosa: ${second.lines.join(' · ')}`);
+    assert.strictEqual(looks, 1, '(b4) el arranque siguiente volvió a esperar por el mismo aviso');
+    assert.ok(CP.avisosDelRetiro(h2d).antes.has(stays(first)[0]), '(b4) el aviso se perdió en el segundo arranque');
+    const fixed = JSON.parse(fs.readFileSync(settingsOf(h2d), 'utf8'));
+    fixed.hooks.PreToolUse[0].hooks = fixed.hooks.PreToolUse[0].hooks.filter((x) => !/raro\.js/.test(x.command));
+    fs.writeFileSync(settingsOf(h2d), JSON.stringify(fixed, null, 2) + '\n');
+    const third = CP.retireOldPlaces({ home: h2d, systemRoot: sys, meanwhile });
+    assert.ok(!exists(TH.legacyStateDir(h2d)), `(b4) arreglado el gancho, no se retiró: ${third.lines.join(' · ')}`);
+    assert.strictEqual(CP.avisosDelRetiro(h2d).antes.size, 0, '(b4) un arranque sin avisos no borró los de antes');
     // (c) una máquina sin mudar, con la carpeta real y los mismos renglones: nada se toca, ni con la reescritura sola
     const h3 = home('estado-sin-mudar');
     fs.mkdirSync(TH.legacyStateDir(h3), { recursive: true });
@@ -1157,7 +1182,7 @@ test('T27 Uninstall_ImportLineEitherName_RealFolderInPlaceUntouched (tanda B, AC
 // 🔴 Falla con (T-631, revisión a posteriori del #2427): un aviso «queda» que se repite en cada arranque pagaba hasta
 //    200 ms de miradas (la carrera con otra sesión) en cada uno. Un aviso que ya salió en el arranque anterior no es una
 //    carrera: se anota, y el arranque siguiente lo da sin esperar.
-test('T44e OldPlaces_RepeatedNotice_NoWaitNextBoot @T-631', () => {
+test('T44e OldPlaces_NoticesFile_KeptForNextBoot_ClearedWhenNone @T-631', () => {
   const h = home('avisos-del-retiro');
   const a = CP.avisosDelRetiro(h);
   assert.strictEqual(a.antes.size, 0, 'sin arranque anterior, nada');

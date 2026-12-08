@@ -1106,7 +1106,10 @@ says so once under «No se pudo leer». A badly written row is not saved: `board
   the row stays where `estado` says and the reason goes to «No se pudo leer». `repo` is the name of a repo of a run on this
   machine or of one declared in `team-repos.json`. `estado` only counts when there is nowhere else to get it from.
 - `meta`: `actualizado` and `teToca` (what the owner has to do, one line each). «Te toca» comes from the signatures, the
-  open questions and this list: notes are not read, so what the owner has to do goes here. `meta.resumen` is ignored, like
+  open questions, the rows in `firma` and this list: notes are not read, so what the owner has to do goes here. A row that
+  stays in the signature column (the `estado` and `pedido` rules above) and that no live session is doing enters on its
+  own, with its number and title; one that a live session is doing does not: that session says it when it is in a
+  signature box on the machine. If it waits for something else from the owner, copy it into this list. `meta.resumen` is ignored, like
   `tablas`: the line above the kanban builds itself from the cards («Sale primero: T-52 … · 19:30 · Tu firma: 2 · Trabado:
   1 · Tablero escrito a las 16:29», or «Nada con hora en curso»).
 - A `teToca` line expires after 24 hours: it stops showing and the office says how many expired in the summary strip.

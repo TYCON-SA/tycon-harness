@@ -848,6 +848,13 @@ function rewriteOldStateMentions({ home, check = false, env = process.env, platf
   return res;
 }
 
+/** La carpeta vieja del estado (`.claude/.tycon-pipeline`) nombrada en un texto, con cualquier barra. */
+function oldStateDirRe(home) {
+  const TH = tyconHome();
+  const esc = (x) => path.basename(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`${esc(TH.claudeDir(home || os.homedir()))}[\\\\/]+${esc(TH.legacyStateDir(home || os.homedir()))}(?![\\w.-])`, process.platform === 'win32' ? 'i' : '');
+}
+
 /**
  * Los archivos que nombran todavía la carpeta del estado de siempre en cualquier forma (la carpeta de Claude Code y el
  * nombre, con cualquier separador, sin importar mayúsculas en Windows): la red de texto de antes de sacar el enlace, como
@@ -856,13 +863,6 @@ function rewriteOldStateMentions({ home, check = false, env = process.env, platf
  * cuenta no ve (la casa entre comillas y la ruta afuera, o una ruta relativa) se rompería al sacar el enlace. Las copias que gestiona el arnés
  * no cuentan. Un archivo que no se lee cuenta como que lo nombra. Sólo lee.
  */
-/** La carpeta vieja del estado (`.claude/.tycon-pipeline`) nombrada en un texto, con cualquier barra. */
-function oldStateDirRe(home) {
-  const TH = tyconHome();
-  const esc = (x) => path.basename(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`${esc(TH.claudeDir(home || os.homedir()))}[\\\\/]+${esc(TH.legacyStateDir(home || os.homedir()))}(?![\\w.-])`, process.platform === 'win32' ? 'i' : '');
-}
-
 function rawOldStateMentions({ home, env = process.env } = {}) {
   const out = [];
   let entries = [];
@@ -887,18 +887,19 @@ function rawOldStateMentions({ home, env = process.env } = {}) {
  * siguiente los retira. Devuelve las líneas para la persona y lo que retiró (o retiraría).
  * @returns {{lines:string[], retired:string[], planned:{where:string,id:string,action:string}[]}}
  */
-function retireOldPlaces({ home, check = false, keepLegacy = false, env = process.env, platform = process.platform, systemRoot = '/' } = {}) {
+function retireOldPlaces({ home, check = false, keepLegacy = false, env = process.env, platform = process.platform, systemRoot = '/', meanwhile = retiredMeanwhile } = {}) {
   const h = home || os.homedir();
   const res = { lines: [], retired: [], planned: [] };
   if (keepLegacy || moveInProgress(h)) return res;
   // un «queda» que sale de mirar otra vez durante el retiro, sólo si el lugar sigue ahí (ver `retiredMeanwhile`)
   // Si se calla y algo lo sigue nombrando (dos sesiones que escriben settings.json a la vez), eso sí se dice.
   // un aviso que salió igual en el arranque anterior no es una carrera con otra sesión (que no se repite de un arranque a
-  // otro): sale sin las miradas de `retiredMeanwhile`, así un aviso que queda no cuesta hasta 200 ms en cada arranque
+  // otro): sale sin las miradas de `retiredMeanwhile`, así un aviso que queda no cuesta hasta 200 ms en cada arranque.
+  // `meanwhile`: esa mirada, para las pruebas que cuentan cuántas veces se espera
   const avisos = check ? null : avisosDelRetiro(h);
   const warn = (it, text) => {
     if (avisos && avisos.antes.has(text)) { res.lines.push(text); avisos.ahora.push(text); return; }
-    if (!retiredMeanwhile(it.ruta)) { res.lines.push(text); if (avisos) avisos.ahora.push(text); return; }
+    if (!meanwhile(it.ruta)) { res.lines.push(text); if (avisos) avisos.ahora.push(text); return; }
     const raw = it.id === '.tycon-pipeline' ? rawOldStateMentions({ home: h, env }) : [];
     if (raw.length) res.lines.push(`⚠️ tycon: otra sesión retiró ${it.ruta}, pero lo sigue nombrando ${raw.join(', ')}; corregilo a mano`);
   };
