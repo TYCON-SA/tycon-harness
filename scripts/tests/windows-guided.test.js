@@ -1846,6 +1846,10 @@ test('Suites_Registration_RunWhenThePageChanges', { skip: !fs.existsSync(path.jo
   // separa, la del equipo falla en su parte sin decir por qué: acá se dice antes, con el mismo reparto que usan las partes.
   const labSource = fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'windows-guided-lab.test.js'), 'utf8');
   const labNames = [...labSource.matchAll(/^test\('([^']+)'/gm)].map((found) => found[1]);
+  // una prueba declarada de otra forma (otras comillas, con sangría, salteada) entra al reparto de las partes y acá no
+  // se vería: el reparto de abajo saldría de menos nombres y podría dar verde con las dos pruebas separadas
+  const labCalls = (labSource.match(/^\s*test(?:\.(?:skip|todo|only))?\(/gm) || []).length;
+  assert.strictEqual(labNames.length, labCalls, 'cada prueba de la suite de laboratorio se declara al principio del renglón y con comilla simple, para que este reparto vea las mismas que ven las partes');
   const labSpec = read('scripts/tests/suite-parts.json').suites['windows-guided-lab.test.js'];
   assert.strictEqual(labSpec.parts, LAB_PARTS.length, 'las partes registradas son las que dice el reparto');
   const labPart = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'suite-parts.js')).assign(labNames, labSpec.seconds, labSpec.parts);
