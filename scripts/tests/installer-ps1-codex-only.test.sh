@@ -105,7 +105,7 @@ H3C="$T/home3c"; mkdir -p "$H3C/.tycon/state" "$H3C/.claude"
 # ── T3d–T3f · sqlite3 fuera del PATH de la consola (winget lo dejó en su carpeta de paquetes y sumó esa carpeta sólo al
 # PATH del usuario): ensure-sqlite3.ps1 lo encuentra sin reinstalar, y después de winget dice «instalado» sólo si encontró
 # uno que arranca, con su ruta. Los dobles (sqlite3.exe y winget) son guiones de sh. Fuera de Windows no hay PATH del
-# registro: la carpeta encontrada nunca está en él, así que además dice el comando para sumarla ───────────────────────────────────────────────────────────────────────────────────
+# registro: la carpeta encontrada nunca está en él, así que además dice cómo sumarla ───────────────────────────────────────────────────────────────────────────────────
 PKG3="Microsoft/WinGet/Packages/SQLite.SQLite_Microsoft.Winget.Source_8wekyb3d8bbwe"
 lab3x() { # <casa> [VAR=valor…] → corre ensure-sqlite3.ps1 con la carpeta de datos locales de la casa
   local casa="$1"; shift; mkdir -p "$casa/.tycon/state" "$casa/local"
@@ -117,12 +117,15 @@ printf '#!/bin/sh\necho "3.47.0 2024-10-21"\n' > "$H3D/local/$PKG3/sqlite3.exe";
 lab3x "$H3D" TYCON_SQLITE_AUTO_INSTALL=0 > "$T/t3d.out" 2>&1; RC3D=$?
 if [ "$RC3D" = 0 ] && grep -F "$H3D/local/$PKG3/sqlite3.exe" "$T/t3d.out" >/dev/null && grep "fuera del PATH" "$T/t3d.out" >/dev/null \
    && ! grep -i "instalalo a mano" "$T/t3d.out" >/dev/null && [ ! -f "$H3D/.tycon/state/sqlite3-install-last-try" ] \
-   && grep "no esta en el PATH del usuario" "$T/t3d.out" >/dev/null && grep -F "SetEnvironmentVariable('Path'" "$T/t3d.out" | grep -F "$H3D/local/$PKG3'" >/dev/null; then
-  ok "T3d sqlite3 en la carpeta de paquetes de winget, fuera del PATH: lo encuentra, da la ruta, no reinstala y da el comando para sumar la carpeta"
+   && grep "no esta en el PATH del usuario" "$T/t3d.out" >/dev/null && grep -F "carpeta:  $H3D/local/$PKG3" "$T/t3d.out" >/dev/null \
+   && grep -F "rundll32 sysdm.cpl,EditEnvironmentVariables" "$T/t3d.out" >/dev/null; then
+  ok "T3d sqlite3 en la carpeta de paquetes de winget, fuera del PATH: lo encuentra, da la ruta, no reinstala y dice cómo sumar la carpeta"
 else
   no "T3d salió $RC3D: $(tr '\n' ' ' < "$T/t3d.out" | cut -c1-400)"
 fi
-# winget dice «ya instalado» y no hay ningún sqlite3 que este usuario pueda correr: no dice «OK instalado»
+# winget dice «ya instalado» y no hay ningún sqlite3 que este usuario pueda correr: no dice «OK instalado». Es un
+# resguardo, no un rojo: main ya pasaba (en Mac el PATH refrescado queda vacío). La rama de Windows con la carpeta en el
+# PATH del registro («lo ven al reiniciarse») no se puede armar fuera de Windows: la mide la visita a la VM
 mkdir -p "$T/winget-ya"; printf '#!/bin/sh\necho "Found an existing package already installed. Trying to upgrade the installed package..."\necho "No available upgrade found."\n' > "$T/winget-ya/winget"; chmod +x "$T/winget-ya/winget"
 H3E="$T/home3e"; lab3x "$H3E" PATH="$T/winget-ya:$T/bin3:$PATH" > "$T/t3e.out" 2>&1
 if ! grep "OK sqlite3" "$T/t3e.out" >/dev/null && grep -i "instalalo a mano" "$T/t3e.out" >/dev/null; then

@@ -344,6 +344,20 @@ if printf '%s\n' "$SHJ" | grep "Lo vuelve a intentar al cerrarse una sesión des
 else
   no "T18c — sh: $SHJ — ps1: $PSJ"
 fi
+# la sexta espera 4 días (crece como un fallo repetido); y un estado del gancho de ahora (con formato) sin la causa no se
+# toma por el viejo: dice la espera de los fallos repetidos, no la hora
+dos_chequeos k '{"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":1,"causa":"sin-sqlite3","faltas":6,"resumen":"⛔ falta sqlite3: sin él no puedo respaldar la base"}'
+SHK="$SH"; PSK="$PS"
+dos_chequeos l '{"formato":2,"intento":"2026-12-07T19:30:00.000Z","desde":"1.20.0","hasta":"9.9.9","registro":"/r.log","estado":"terminado","salida":1,"fallos":1,"resumen":"⛔ falta sqlite3: sin él no puedo respaldar la base"}'
+SHL="$SH"; PSL="$PS"
+if printf '%s\n' "$SHK" | grep "Lo vuelve a intentar al cerrarse una sesión desde el 2026-12-11 19:30 (UTC)" >/dev/null \
+   && printf '%s\n' "$SHL" | grep "Lo vuelve a intentar desde el 2026-12-08 19:30 (UTC)" >/dev/null \
+   && { [ "$PSK" = "(sin pwsh)" ] || { printf '%s\n' "$PSK" | grep "Lo vuelve a intentar al cerrarse una sesión desde el 2026-12-11 19:30 (UTC)" >/dev/null \
+        && printf '%s\n' "$PSL" | grep "Lo vuelve a intentar desde el 2026-12-08 19:30 (UTC)" >/dev/null; }; }; then
+  ok "T18d la sexta falta espera 4 días, y un estado con formato sin la causa sigue la espera de los fallos repetidos"
+else
+  no "T18d — sh: $SHK / $SHL — ps1: $PSK / $PSL"
+fi
 if printf '%s\n' "$SHH" | grep "no pudo: ⛔ falta sqlite3" >/dev/null \
    && printf '%s\n' "$SHH" | grep "Lo vuelve a intentar al cerrarse una sesión desde el 2026-12-07 20:30 (UTC)" >/dev/null \
    && ! printf '%s\n' "$SHH" | grep "2026-12-09" >/dev/null \

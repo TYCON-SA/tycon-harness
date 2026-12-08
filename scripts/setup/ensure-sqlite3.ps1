@@ -104,8 +104,11 @@ function Write-SqliteOutsideNotice {
     } else {
         $folder = Split-Path -Parent $Found.Path
         Write-Host "WARN tycon: esa carpeta no esta en el PATH del usuario: reiniciar no alcanza, y 2 de los 4 chequeos de la memoria no lo ven." -ForegroundColor Yellow
-        Write-Host "     Sumala al PATH del usuario (y reabri las ventanas):"
-        Write-Host "     [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';$folder', 'User')"
+        # la ventana de Windows guarda el PATH con su tipo (las %VARIABLES% siguen siendo variables) y avisa a las ventanas
+        # nuevas; un comando armado acá con la ruta se rompería con un apóstrofo y dejaría el PATH expandido
+        Write-Host "     Sumala al PATH del usuario en la ventana de variables de entorno (Path del usuario > Nuevo) y reabri las ventanas:"
+        Write-Host "       carpeta:  $folder"
+        Write-Host "       ventana:  rundll32 sysdm.cpl,EditEnvironmentVariables"
     }
 }
 

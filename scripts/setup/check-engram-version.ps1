@@ -234,14 +234,14 @@ try {
                     # cuándo lo vuelve a intentar, sólo si iba a la versión que se pide hoy (con otra, el gancho intenta enseguida)
                     if ("$($a.hasta)" -eq "$pin") {
                         # sin sqlite3 (el PATH de un proceso abierto antes de instalarlo) no cuenta como fallo: una hora las
-                        # primeras 3 veces seguidas, después un día. También el intento que anotó una versión anterior del
-                        # gancho, sin la causa (por su resumen)
-                        $sinSqlite = "$($a.causa)" -eq 'sin-sqlite3' -or (-not $a.causa -and $a.estado -eq 'terminado' -and "$($a.resumen)" -match 'falta sqlite3')
+                        # primeras 3 veces seguidas, después la espera de un fallo repetido (1, 2, 4 y 7 días). También el
+                        # intento que anotó una versión anterior del gancho, sin formato ni causa (por su resumen)
+                        $sinSqlite = "$($a.causa)" -eq 'sin-sqlite3' -or (-not $a.causa -and -not $a.formato -and $a.estado -eq 'terminado' -and "$($a.resumen)" -match 'falta sqlite3')
                         $desdeCorto = if ($sinSqlite) { & $aFecha $a.intento } else { $null }
                         $faltasSqlite = 1
                         if ("$($a.faltas)" -match '^\d+$' -and [int]"$($a.faltas)" -gt 1) { $faltasSqlite = [int]"$($a.faltas)" }
                         if ($desdeCorto) {
-                            $horasSqlite = if ($faltasSqlite -le 3) { 1 } else { 24 }
+                            $horasSqlite = if ($faltasSqlite -le 3) { 1 } else { 24 * [math]::Min([math]::Pow(2, $faltasSqlite - 4), 7) }
                             Write-Host "   Lo vuelve a intentar al cerrarse una sesión desde el $(& $utc $desdeCorto.AddHours($horasSqlite)) (UTC): faltar sqlite3 no cuenta como fallo."
                         } elseif ($n -ge 4) {
                             Write-Host "   Falló $n veces seguidas: ya no lo intenta solo hasta que cambie la versión que fija el arnés. Hacelo con el comando de abajo."

@@ -42,8 +42,8 @@
  * sin red) no tiene que dejar uno por día. Un intento que quedó a medias (la máquina se apagó) cuenta como un fallo. Si
  * cambia la versión que fija el arnés, se intenta enseguida (y en el proceso de fondo, también si cambió la instalada).
  * Una mirada previa que no puede espera igual, pero no llega al tope: no dejó ningún respaldo. Si no pudo porque faltaba
- * sqlite3 (en Windows, el PATH de un proceso abierto antes de instalarlo), no cuenta como fallo: se reintenta pasada una
- * hora las primeras 3 veces seguidas, y después una vez por día. El arranque dice cuándo lo vuelve a intentar, o que ya no lo hace solo, con el comando para
+ * sqlite3 (en Windows, el PATH de un proceso abierto antes de instalarlo), no cuenta como fallo ni llega al tope: se
+ * reintenta pasada una hora las primeras 3 veces seguidas, y después con la espera de un fallo repetido (1, 2, 4, 7 días). El arranque dice cuándo lo vuelve a intentar, o que ya no lo hace solo, con el comando para
  * hacerlo a mano.
  *
  * NUNCA: con la casa de un laboratorio (una HOME que no es la de la cuenta), con ENGRAM_DATA_DIR apuntando a otra base
@@ -85,21 +85,26 @@ const BUSY_RE = /proceso\(s\) de engram andando/;
 const OTHER_RUN_RE = /ya se está ejecutando en otra terminal/;
 const OFF_RE = /lo tiene apagado/;
 // la mirada previa que no encontró sqlite3 (en Windows, un proceso con el PATH de antes de instalarlo): no dejó respaldo
-// ni cambió nada, y se arregla sola al reiniciar las ventanas o al instalarlo. No cuenta como fallo: las primeras
-// SHORT_RETRIES veces seguidas se reintenta pasada una hora; después, una vez por día (sqlite3 que de verdad falta no
-// tiene que lanzar un proceso de fondo cada hora para siempre).
+// ni cambió nada, y se arregla sola al reiniciar las ventanas o al instalarlo. No cuenta como fallo ni llega al tope:
+// las primeras SHORT_RETRIES veces seguidas se reintenta pasada una hora; después espera como un fallo repetido (1, 2, 4
+// y 7 días): un sqlite3 que de verdad falta no lanza un proceso de fondo cada hora ni cada día para siempre.
 const SQLITE_MISSING_RE = /falta sqlite3/;
 const SIN_SQLITE = 'sin-sqlite3';
 const SHORT_RETRY_MS = 3600 * 1000;
 const SHORT_RETRIES = 3;
-/** ¿El intento anotado no pudo porque faltaba sqlite3? También el que anotó una versión anterior de este gancho, sin la
- * causa: sólo con su resumen, para que una máquina que ya chocó no espere un día. */
+// el estado que escribe esta versión del gancho lleva `formato`; el de la anterior, no
+const STATUS_FORMAT = 2;
+/** ¿El intento anotado no pudo porque faltaba sqlite3? También el que anotó una versión anterior de este gancho (sin
+ * `formato` ni causa): sólo con su resumen, para que una máquina que ya chocó no espere un día. */
 const missingSqlite = (status) => Boolean(status && (status.causa === SIN_SQLITE
-  || (!status.causa && status.estado === 'terminado' && status.salida !== 0 && SQLITE_MISSING_RE.test(String(status.resumen || '')))));
+  || (!status.causa && !status.formato && status.estado === 'terminado' && status.salida !== 0 && SQLITE_MISSING_RE.test(String(status.resumen || '')))));
 /** Cuántas veces seguidas faltó sqlite3 (el estado viejo, sin la cuenta, es una). */
 const sqliteMisses = (status) => (missingSqlite(status) ? Math.max(1, Number(status.faltas) || 1) : 0);
-/** La espera después de un intento sin sqlite3: una hora las primeras veces, después un día. */
-const sqliteRetryMs = (status) => (sqliteMisses(status) <= SHORT_RETRIES ? SHORT_RETRY_MS : DAY_MS);
+/** La espera después de un intento sin sqlite3: una hora las primeras veces, después la de un fallo repetido. */
+const sqliteRetryMs = (status) => {
+  const n = sqliteMisses(status);
+  return n <= SHORT_RETRIES ? SHORT_RETRY_MS : backoffDays(n - SHORT_RETRIES) * DAY_MS;
+};
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } };
 const IS_WIN = process.platform === 'win32';
@@ -436,7 +441,7 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
     }
     if (triedToday(readJson(statusFile), deps.now())) { log('otro intento ya corrió hoy'); return 'ya-hoy'; }
     const fallosAntes = priorFailures(prev, desde, hasta);
-    const base = { intento: stamp(deps.now()), desde, hasta, registro: path.join(stateDir, LOG) };
+    const base = { formato: STATUS_FORMAT, intento: stamp(deps.now()), desde, hasta, registro: path.join(stateDir, LOG) };
     // `sinTope`: un fallo que no dejó respaldo (la mirada previa) espera, pero no llega al tope. `noSuma`: la falta de
     // sqlite3 guarda la cuenta de antes, sin sumar
     const terminar = (res, { sinTope = false, noSuma = false } = {}) => {
@@ -457,7 +462,7 @@ async function background({ stateDir, deps, quietWaitMs = QUIET_WAIT_MS, pollMs 
       const fin = terminar({ salida: pre.status, resumen: summary(pre.out) || `⛔ la mirada previa salió ${pre.status}`, ...(sinSqlite ? { causa: SIN_SQLITE, faltas } : {}) },
         sinSqlite ? { noSuma: true } : { sinTope: true });
       log(sinSqlite
-        ? `la mirada previa (engram-upgrade.js --status) no encontró sqlite3 (${faltas} vez/veces seguidas): no paré nada ni respaldé. No cuenta como fallo; lo vuelvo a intentar al cerrarse una sesión, pasada ${faltas <= SHORT_RETRIES ? 'una hora' : 'un día'}`
+        ? `la mirada previa (engram-upgrade.js --status) no encontró sqlite3 (${faltas} vez/veces seguidas): no paré nada ni respaldé. No cuenta como fallo; lo vuelvo a intentar al cerrarse una sesión, pasada ${faltas <= SHORT_RETRIES ? 'una hora' : `${backoffDays(faltas - SHORT_RETRIES)} día(s)`}`
         : `la mirada previa (engram-upgrade.js --status) salió ${pre.status}: no paré nada ni respaldé (${fin.fallos} fallo(s) seguidos)`);
       return 'fallo';
     }

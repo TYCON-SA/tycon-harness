@@ -546,6 +546,10 @@ test('background_SinSqlite3QueSigueFaltando_DespuesDeTresVecesEsperaUnDia', asyn
     assert.ok(!s.fallos, 'sigue sin contar como fallo');
     assert.strictEqual(A.decide(base(st, { now: t + 2 * 3600e3, pin: () => '3.7.2' })).launch, false, 'la cuarta espera un día');
     assert.strictEqual(A.decide(base(st, { now: t + 25 * 3600e3, pin: () => '3.7.2' })).launch, true);
+    // después crece como un fallo repetido, sin tope: la sexta espera 4 días
+    fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify({ ...s, faltas: A.SHORT_RETRIES + 3, intento: new Date(t).toISOString() }));
+    assert.strictEqual(A.decide(base(st, { now: t + 3 * 24 * 3600e3, pin: () => '3.7.2' })).launch, false, 'la sexta, a los 3 días, todavía no');
+    assert.strictEqual(A.decide(base(st, { now: t + 4 * 24 * 3600e3 + 60e3, pin: () => '3.7.2' })).launch, true, 'a los 4 días, sí');
   } finally { fs.rmSync(st, { recursive: true, force: true }); }
 });
 
@@ -573,6 +577,11 @@ test('decide_UnSinSqlite3AnotadoPorElGanchoViejo_TambienReintentaEnUnaHora', () 
     // otro fallo de la mirada previa (sin la frase) sigue esperando el día
     fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify({ ...viejo, resumen: '⛔ falta la herramienta de la base' }));
     assert.strictEqual(A.decide(base(st, { now: NOW + 61 * 60e3, pin: () => '3.7.2' })).launch, false);
+    // el estado del gancho de ahora lleva formato: un fallo de la actualización entera con esa frase, sin la causa, no se
+    // toma por el viejo (no reintenta cada hora sin tope)
+    fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify({ ...viejo, formato: 2 }));
+    assert.strictEqual(A.decide(base(st, { now: NOW + 61 * 60e3, pin: () => '3.7.2' })).launch, false);
+    assert.strictEqual(A.priorFailures({ ...viejo, formato: 2 }, '1.20.0', '3.7.2'), 1);
   } finally { fs.rmSync(st, { recursive: true, force: true }); }
 });
 

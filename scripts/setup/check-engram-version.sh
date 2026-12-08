@@ -273,10 +273,11 @@ if (a.estado === "corriendo") {
 // cuándo lo vuelve a intentar, sólo si el intento iba a la versión que se pide hoy (con otra, el gancho intenta enseguida)
 if (a.hasta === process.argv[2]) {
   // sin sqlite3 (el PATH de un proceso abierto antes de instalarlo) no cuenta como fallo: se reintenta en una hora las
-  // primeras 3 veces seguidas y después en un día. También el intento que anotó una versión anterior del gancho, sin la
-  // causa (lo reconoce por su resumen)
-  const sinSqlite = a.causa === "sin-sqlite3" || (!a.causa && a.estado === "terminado" && /falta sqlite3/.test(String(a.resumen || "")));
-  const espera = (Math.max(1, Number(a.faltas) || 1) <= 3 ? 1 : 24) * 3600e3;
+  // primeras 3 veces seguidas y después con la espera de un fallo repetido (1, 2, 4 y 7 días). También el intento que
+  // anotó una versión anterior del gancho, sin `formato` ni causa (lo reconoce por su resumen)
+  const sinSqlite = a.causa === "sin-sqlite3" || (!a.causa && !a.formato && a.estado === "terminado" && /falta sqlite3/.test(String(a.resumen || "")));
+  const faltas = Math.max(1, Number(a.faltas) || 1);
+  const espera = faltas <= 3 ? 3600e3 : Math.min(2 ** (faltas - 4), 7) * 864e5;
   if (sinSqlite && !isNaN(Date.parse(a.intento))) console.log("   Lo vuelve a intentar al cerrarse una sesión desde el " + f(Date.parse(a.intento) + espera) + " (UTC): faltar sqlite3 no cuenta como fallo.");
   else if (n >= 4) console.log("   Falló " + n + " veces seguidas: ya no lo intenta solo hasta que cambie la versión que fija el arnés. Hacelo con el comando de abajo.");
   else if (!isNaN(Date.parse(a.intento))) console.log("   Lo vuelve a intentar desde el " + f(Date.parse(a.intento) + Math.min(2 ** (n - 1), 7) * 864e5) + " (UTC).");

@@ -150,21 +150,20 @@ function which(name) {
 // el PATH del usuario y de la máquina leídos del registro y en las carpetas de winget. Sólo sirve un binario que arranca
 // (`-version` sale 0 y dice un número): un archivo con ese nombre que no corre para este usuario es como ninguno.
 
-/** Las carpetas de la línea `Path` de la salida de `reg query <clave> /v Path`, tal cual (sin expandir). */
-function parseRegPath(out) {
-  const m = /^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.*?)\s*$/im.exec(String(out || ''));
-  return m ? m[1].split(';').map((d) => d.trim()).filter(Boolean) : [];
+/** Las carpetas de varias líneas de PATH (una por línea, separadas por «;»). */
+function parsePathLines(out) {
+  return String(out || '').split(/\r?\n/).flatMap((l) => l.split(';')).map((d) => d.trim()).filter(Boolean);
 }
-/** El PATH del usuario y el de la máquina, como los guarda el registro: lo que verá un proceso abierto ahora. */
+/**
+ * El PATH del usuario y el de la máquina, como los guarda el registro: lo que verá un proceso abierto ahora. Los lee el
+ * PowerShell de Windows (está siempre, por su ruta completa: lanzado por nombre, Windows mira antes la carpeta actual) y
+ * los escribe en UTF-8: `reg query` sale en la página de códigos de la consola, y una carpeta con tilde no se leería.
+ */
 function registryPathDirs() {
-  const claves = ['HKCU\\Environment', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'];
-  const dirs = [];
-  for (const k of claves) {
-    // por su ruta completa: lanzado por nombre, Windows mira antes la carpeta actual
-    const r = run(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe'), ['query', k, '/v', 'Path'], { timeout: 10000 });
-    if (r.status === 0) dirs.push(...parseRegPath(r.stdout));
-  }
-  return dirs;
+  const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const leer = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetEnvironmentVariable('Path', 'User'); [Environment]::GetEnvironmentVariable('Path', 'Machine')";
+  const r = run(ps, ['-NoProfile', '-NonInteractive', '-Command', leer], { timeout: 30000 });
+  return r.status === 0 ? parsePathLines(r.stdout) : [];
 }
 /** `%VARIABLE%` con su valor (sin mirar mayúsculas, como Windows); la que no existe queda escrita. */
 function expandVars(s, env) {
@@ -180,15 +179,18 @@ function sqliteWorks(bin) {
   const r = run(bin, ['-version'], { timeout: 15000 });
   return r.status === 0 && /^\s*\d+\.\d+/.test(r.stdout);
 }
-/** Donde puede estar sqlite3 en Windows fuera del PATH de este proceso, en el orden en que se prueba. */
+/**
+ * Donde puede estar sqlite3 en Windows fuera del PATH de este proceso, en el orden en que se prueba: `{ bin, registry }`
+ * (registry: su carpeta está en el PATH del registro, y una ventana abierta después lo ve).
+ */
 function sqliteCandidates(env, regDirs) {
   const exe = 'sqlite3.exe';
   const out = [];
-  const add = (dir) => {
+  const add = (dir, registry = false) => {
     const d = expandVars(String(dir || '').trim().replace(/^"(.*)"$/, '$1'), env);
-    if (d && !d.includes('%')) out.push(path.join(d, exe));
+    if (d && !d.includes('%')) out.push({ bin: path.join(d, exe), registry });
   };
-  for (const d of regDirs) add(d);
+  for (const d of regDirs) add(d, true);
   const paquetes = (raiz) => {
     const pk = path.join(raiz, 'WinGet', 'Packages');
     for (const n of listDir(pk).filter((x) => /^SQLite\.SQLite_/i.test(x)).sort()) {
@@ -199,21 +201,22 @@ function sqliteCandidates(env, regDirs) {
   if (env.LOCALAPPDATA) { add(path.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links')); paquetes(path.join(env.LOCALAPPDATA, 'Microsoft')); }
   for (const pf of [env.ProgramFiles, env['ProgramFiles(x86)']]) if (pf) { add(path.join(pf, 'WinGet', 'Links')); paquetes(pf); }
   const vistas = new Set();
-  return out.filter((p) => { const k = p.toLowerCase(); if (vistas.has(k)) return false; vistas.add(k); return true; });
+  return out.filter((c) => { const k = c.bin.toLowerCase(); if (vistas.has(k)) return false; vistas.add(k); return true; });
 }
 /**
- * El sqlite3 que usa este guion: `{ bin, outside }` (outside: lo encontró fuera del PATH de este proceso), o null. Fuera
- * de Windows, sólo el del PATH. Las opciones reemplazan en las pruebas lo que toca la máquina.
+ * El sqlite3 que usa este guion: `{ bin, outside, registry }` (outside: lo encontró fuera del PATH de este proceso;
+ * registry: su carpeta está en el PATH del registro), o null. Fuera de Windows, sólo el del PATH. Las opciones reemplazan
+ * en las pruebas lo que toca la máquina.
  */
 function findSqlite({ isWin = IS_WIN, env = process.env, whichFn = which, regDirs = registryPathDirs, works = sqliteWorks } = {}) {
   // en Windows sólo el .exe: un sqlite3.cmd del PATH se lanzaría por la consola, que parte el SQL en los espacios y toma
   // «>» y «|» como redirecciones
   const enPath = whichFn(isWin ? 'sqlite3.exe' : 'sqlite3');
-  if (enPath && works(enPath)) return { bin: enPath, outside: false };
+  if (enPath && works(enPath)) return { bin: enPath, outside: false, registry: true };
   if (!isWin) return null;
   let reg = [];
   try { reg = regDirs(); } catch (_) { /* sin registro: quedan las carpetas de winget */ }
-  for (const c of sqliteCandidates(env, reg)) if (works(c)) return { bin: c, outside: true };
+  for (const c of sqliteCandidates(env, reg)) if (works(c.bin)) return { bin: c.bin, outside: true, registry: c.registry };
   return null;
 }
 let sqliteFound;
@@ -222,7 +225,9 @@ function sqliteBin() {
   if (sqliteFound === undefined) {
     sqliteFound = findSqlite();
     if (sqliteFound && sqliteFound.outside) {
-      say(`   ℹ uso sqlite3 de ${sqliteFound.bin}, que no está en el PATH de este proceso (winget lo sumó al PATH del usuario: las ventanas abiertas antes, como VS Code, lo ven al reiniciarse).`);
+      say(sqliteFound.registry
+        ? `   ℹ uso sqlite3 de ${sqliteFound.bin}, que no está en el PATH de este proceso (está en el PATH del usuario o de la máquina: las ventanas abiertas antes, como VS Code, lo ven al reiniciarse).`
+        : `   ⚠ uso sqlite3 de ${sqliteFound.bin}, que no está en ningún PATH (ni el de este proceso ni el del usuario): reiniciar no alcanza, y los chequeos de la memoria no lo ven. scripts/setup/ensure-sqlite3.ps1 dice cómo sumar la carpeta.`);
     }
   }
   return sqliteFound ? sqliteFound.bin : null;
@@ -1067,4 +1072,4 @@ async function main(argv) {
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c));
 // lo que usa además la actualización automática (scripts/hooks/engram-auto-upgrade.js): el mismo criterio, una sola vez
 module.exports = { parseArgs, assetName, counts, dropped, safety, main, GO_REPO, RELEASES, which, engramVersion, pinVersion, engramProcesses, cmpVer, fmt,
-  findSqlite, parseRegPath, SQLITE_MISSING };
+  findSqlite, parsePathLines, SQLITE_MISSING };
