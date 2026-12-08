@@ -1926,8 +1926,7 @@ function lanzadorDeControl(palabras) {
  * La clase de un `run-base-controls.sh approve` con `--base` (`{ clase, refirma_de?, motivo }`), con el clasificador del
  * guion de este mismo árbol, corrido en la carpeta del evento. null si no contesta. `{ sinTiempo: true }` si al freno no
  * le queda tiempo para esperarla, o si no terminó en el plazo que el reloj del freno le dejó: ahí no se sabe la clase, y
- * seguir como cambio de control le pediría al dueño un Sí que el guion, que clasifica otra vez al firmar, no usaría si
- * era una refirma. `ahora` se pasa en las pruebas.
+ * tampoco queda reloj para el cuadro y la firma, así que el pedido se niega y se repite. `ahora` se pasa en las pruebas.
  */
 function clasificarConElGuion(palabras, cwd, env = process.env, ahora = Date.now()) {
   // la lista puede armarse acá por primera vez, y con la máquina cargada se lleva buena parte del reloj: lo que le queda
@@ -2584,7 +2583,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
         const sinLista = coordinadora && !anotado ? porQueSinLista({ casa, pendientes, destino, sesion, cuadro }) : null;
         const r = negarSinVentana(`${donde}${rutina.motivo && !enWindows ? `, y ${rutina.motivo}` : ''}; ${a.motivo}${noSeDesvio ? `. ${noSeDesvio}` : ''}`, pendientes, paraTerminal, cuadro, deFondo, anotado, coordinadora, sinLista);
         // en Windows el click no siempre se puede comprobar (sin Git Bash, o por PowerShell): ahí la terminal sigue a mano
-        return enWindows && !/terminal/.test(r.texto) ? { ...r, texto: `${r.texto} Si el click no se puede comprobar en esta máquina, va en la terminal: ${terminalDe(pendientes, paraTerminal) || 'el mismo comando con --terminal'}.` } : r;
+        // (la lista que no terminó en su plazo no habla de ningún click: se repite el comando)
+        return enWindows && !/terminal/.test(r.texto) && !listaSinTerminar(cuadro && cuadro.error) ? { ...r, texto: `${r.texto} Si el click no se puede comprobar en esta máquina, va en la terminal: ${terminalDe(pendientes, paraTerminal) || 'el mismo comando con --terminal'}.` } : r;
       }
     }
   }
@@ -3227,8 +3227,9 @@ function porTerminal({ firma, sesion = null, destino = null, resumen = '', casa,
 
 /**
  * Lo que llama cada guion de firma antes de actuar: con `--terminal`, la terminal; si no, la ventana. Devuelve
- * `{ codigo, motivo?, via?, destino? }`; con 0, el renglón `-signed` ya está escrito. `propia`: la sesión sobre la que
- * actúa el guion; un registro para otra sesión destino no la firma.
+ * `{ codigo, motivo?, via?, destino?, firmada? }`; con 0, el renglón `-signed` ya está escrito. `propia`: la sesión sobre
+ * la que actúa el guion; un registro para otra sesión destino no la firma. `firmada`: la firma que se dio, cuando no es
+ * la que se pidió (la refirma tras traer main que el dueño aprobó como cambio de control).
  * `antes(via, registro)`: lo que el guion comprueba antes de la firma, con la vía ya sabida y el pedido sin gastar
  * (`{ codigo, motivo }` para no firmar; null para seguir). `extra`: campos más para el renglón `-signed` (o una función
  * que los da, llamada al firmar con `{ via, sesion, destino }`).
@@ -3264,6 +3265,7 @@ function claveDelPedido({ firma, destino, comando, argv, cwd = process.cwd(), ca
 }
 
 function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null, sesionDelClick } = {}) {
+  const pedidaComo = firma;
   antes = antes || antesDeTramite(firma);
   // sin variable de sesión (la terminal del dueño) el guion no tiene sesión propia: la dice --for-session
   if (propia === '_nosession') propia = null;
@@ -3312,8 +3314,25 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     const r = porTerminal({ firma, sesion: propia || null, destino, resumen, casa, ahora, tty: t, anotar, extra, aprobador });
     return { ...r, destino, sesion: propia || null };
   }
-  const v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal, sesionDelClick });
+  let v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal, sesionDelClick });
+  // La refirma que el freno no pudo comprobar (la clase no contestó, o se cayó) se le pidió al dueño como cambio de
+  // control, y el pedido quedó con esa firma. El guion clasifica otra vez al firmar: si ahora ve la refirma, buscaría
+  // un pedido que no existe y el Sí del dueño se perdería. Ahí usa el pedido de cambio de control y firma eso, que es
+  // lo que el dueño aprobó y la firma más fuerte de las dos. Sólo el que dio una persona: nunca la delegación, lo hecho
+  // y avisado ni la firma de trámite, y nunca al revés (una refirma aprobada no firma un cambio de control)
+  let firmada = firma;
+  if (!v.ok && firma === REFIRMA) {
+    const deUnaPersona = (via, registro) => (registro && SIN_PERSONA.has(registro.via)
+      ? { codigo: 1, motivo: 'el pedido de cambio de control no lo aprobó una persona' } : (antes ? antes(via, registro) : null));
+    const c = verificar({ firma: CONTROL, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes: deUnaPersona, terminal, sesionDelClick });
+    if (c.ok) { v = c; firmada = CONTROL; }
+    // el pedido de cambio de control está, y lo que el guion comprueba antes lo negó (la constancia ya está en la
+    // carpeta, no lo aprobó una persona): ése es el motivo, no «no hay un pedido»
+    else if (c.codigo) return { codigo: c.codigo, motivo: c.motivo };
+  }
+  // sin ninguno de los dos pedidos, el motivo es el de la firma que se pidió
   if (!v.ok) return { codigo: v.codigo || 1, motivo: v.motivo };
+  firma = firmada;
   // el registro que dejó el freno sin ventana (la delegación del perfil) firma con via: delegacion; si lo que comprobó el
   // guion antes (`antes`) la respalda con la revisión automática, con via: revision y el resumen de la revisión. El de una
   // pestaña sin permisos firma con via: avisado, y se avisa a la persona por los canales de la sesión
@@ -3341,7 +3360,8 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     (avisarSinAprobacion || ((t) => process.stderr.write(t)))(`${require('./automatic-signing.js').aviso({ firma, destino: v.registro.destino, que })}\n`);
     return { codigo: 0, via: 'delegacion', automatica: true, destino: v.registro.destino, sesion: v.registro.sesion, registro: v.registro };
   }
-  return { codigo: 0, via, destino: v.registro.destino, sesion: v.registro.sesion, registro: v.registro };
+  // `firmada`: sólo cuando no es la que se pidió (la refirma que se firmó como el cambio de control que aprobó el dueño)
+  return { codigo: 0, via, destino: v.registro.destino, sesion: v.registro.sesion, registro: v.registro, ...(firmada !== pedidaComo ? { firmada } : {}) };
 }
 
 /**

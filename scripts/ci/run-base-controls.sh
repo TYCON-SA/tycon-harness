@@ -1923,7 +1923,9 @@ function approveByWindow(root, out, entries, c) {
   if (r.via !== 'delegacion') {
     let by = 'dueño';
     try { by = require(path.join(process.env.BASE_CONTROLS_SELF_DIR, '..', 'lib', 'delegated-signing.js')).signerOf(r); } catch (_) { /* sin la biblioteca, el de siempre */ }
-    writeApproval(root, out, entries, withApprovalRecord(approvalLine(entries, by), r, firma));
+    // `firmada`: la refirma que el freno no pudo comprobar y le pidió al dueño como cambio de control se firma como lo
+    // que aprobó (owner-window.js `exigir`). La constancia es la misma del dueño; cambia la firma de su registro
+    writeApproval(root, out, entries, withApprovalRecord(approvalLine(entries, by), r, r.firmada || firma));
     return;
   }
   const reg = r.registro || {};
