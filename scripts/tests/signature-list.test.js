@@ -1269,3 +1269,48 @@ test('Lista_RaizRelativaSinCarpeta_NoSeJunta (H4) — @fix-T-593', () => {
   assert.notStrictEqual(win('/c'), win('.'));
   assert.strictEqual(win('/c'), win('C:\\'));
 });
+
+// ── T-389, prueba T en Windows (VM harness-win11, 8/12): la firma por la terminal no sacaba el pedido de la lista ────────
+// La sesión pidió la firma con el comando de `pending` (`--root 'C:\lab\t389\th'`) y el dueño firmó con el .cmd de la
+// terminal (`--root C:/lab/t389/th`). La firma quedó en el registro común, pero con la clave de la carpeta escrita de la
+// otra forma: la fila del freno no se cerró. Los dos comandos, tal cual salen de la transcripción y del .cmd de la VM.
+const HUELLA_VM = 'b78c422abc7f678eabdd36b7680611fe75e7c93ea75866b235c80d0a2a0b79fc';
+const SESION_VM = 'ses-vm-prueba-t';
+const PEDIDO_VM = (raiz = "'C:\\lab\\t389\\th'") => `node 'C:\\Users\\dev\\.tycon\\harness\\scripts\\ci\\run-base-controls-window.js' approve --root ${raiz} --base 'main' --range 'main...HEAD' --out '.github/control-changes/' --expect ${HUELLA_VM}`;
+// las palabras con que la terminal arma la clave en Windows (run-base-controls.sh `anotarFirmaPorTerminal`)
+const TERMINAL_VM = (raiz = 'C:/lab/t389/th', huella = HUELLA_VM) => ['run-base-controls-window.js', 'approve', '--root', raiz, '--base', 'main', '--range', 'main...HEAD', '--out', '.github/control-changes/', '--expect', huella, '--for-session', SESION_VM];
+const EN_WIN = (cwd) => ({ plataforma: 'win32', cwd });
+
+test('Lista_FirmaPorTerminal_LaCarpetaEscritaDeOtraForma_MismaClave — @fix-T-389-T', () => {
+  // 🔴 mutación: armar la clave con la carpeta como se escribió (lo que pasó en la VM)
+  const delFreno = sl.claveDe('control-change', SESION_VM, palabras(PEDIDO_VM()), EN_WIN('C:\\lab\\coordi'));
+  assert.strictEqual(sl.claveDe('control-change', SESION_VM, TERMINAL_VM(), EN_WIN('C:\\lab\\t389')), delFreno, 'la terminal y el freno no dan la misma clave');
+  // las otras escrituras de la misma carpeta: Git Bash, mayúsculas, barra al final, relativa a la carpeta en que corre
+  for (const [raiz, cwd] of [['/c/lab/t389/th', 'C:\\lab\\t389'], ['c:\\LAB\\T389\\TH\\', 'C:\\lab\\t389'], ['th', 'C:\\lab\\t389'], ['.', 'C:\\lab\\t389\\th'], ['C:/lab/t389/th', '/c/lab/t389'], ['th', '/c/lab/t389']]) {
+    assert.strictEqual(sl.claveDe('control-change', SESION_VM, TERMINAL_VM(raiz), EN_WIN(cwd)), delFreno, `${raiz} desde ${cwd}`);
+  }
+  // otra carpeta, otra huella u otra firma son otro pedido: su firma no lo cierra
+  assert.notStrictEqual(sl.claveDe('control-change', SESION_VM, TERMINAL_VM('C:/lab/t389/otra'), EN_WIN('C:\\lab')), delFreno);
+  assert.notStrictEqual(sl.claveDe('control-change', SESION_VM, TERMINAL_VM('C:/lab/t389/th', 'a'.repeat(64)), EN_WIN('C:\\lab')), delFreno);
+  assert.notStrictEqual(sl.claveDe('refresh-after-main', SESION_VM, TERMINAL_VM(), EN_WIN('C:\\lab')), delFreno);
+  // una carpeta relativa sin la carpeta en que corre no se adivina: queda como se escribió
+  assert.notStrictEqual(sl.claveDe('control-change', SESION_VM, TERMINAL_VM('th'), { plataforma: 'win32' }), delFreno);
+});
+
+test('Lista_FirmaPorTerminal_CierraLaFilaDelFreno_ConOtraEscritura — @fix-T-389-T', (t) => {
+  // 🔴 mutación: la fila se anota con la carpeta escrita como la pidió la sesión y la firma con la de la terminal: en la
+  // Mac, la carpeta temporal por su enlace (/var/… es /private/var/…) y relativa a la carpeta del pedido
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-coord');
+  const slot = path.join(toy.raiz, 'slot-t');
+  fs.mkdirSync(slot);
+  const fila = controles(toy, slot, 'b', 30);
+  assert.deepStrictEqual(abiertos(toy).filas.map((f) => f.id), [fila.id]);
+  const real = fs.realpathSync(slot);
+  const deLaTerminal = (raiz, cwd) => sl.claveDe('control-change', 'ses-coord', ['run-base-controls.sh', 'approve', '--root', raiz, '--base', 'b1', '--range', 'b1...HEAD', '--out', '.github/control-changes/', '--expect', 'b'.repeat(64), '--for-session', 'ses-coord'], { cwd });
+  // otra carpeta: no la cierra
+  appendSignature({ signature: 'control-change', via: 'terminal', target: 'ses-coord', key: deLaTerminal(path.join(toy.raiz, 'otra'), '/'), home: toy.casa, now: antes(20), huella: () => ({ huella: 'h' }) });
+  assert.deepStrictEqual(abiertos(toy).filas.map((f) => f.id), [fila.id], 'la firma de otra carpeta cerró el pedido');
+  appendSignature({ signature: 'control-change', via: 'terminal', target: 'ses-coord', key: deLaTerminal('.', real), home: toy.casa, now: antes(10), huella: () => ({ huella: 'h' }) });
+  assert.deepStrictEqual(abiertos(toy).filas, [], 'la firma por la terminal no cerró el pedido escrito de otra forma');
+});
