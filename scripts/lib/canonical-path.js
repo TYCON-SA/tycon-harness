@@ -848,7 +848,7 @@ function rewriteOldStateMentions({ home, check = false, env = process.env, platf
   return res;
 }
 
-/** La carpeta vieja del estado (`.claude/.tycon-pipeline`) nombrada en un texto, con cualquier barra. */
+/** La carpeta vieja del estado (dentro de la carpeta de Claude Code) nombrada en un texto, con cualquier barra. */
 function oldStateDirRe(home) {
   const TH = tyconHome();
   const esc = (x) => path.basename(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
