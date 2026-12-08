@@ -296,13 +296,15 @@ test('T6b Destino_PuertaQueNoSeLee_NiAgenteNiSello @T-596: si la puerta no se pu
   assert.strictEqual(ag.calls().length, 0, 'no gasta en el agente si lo que proponga no tiene dónde quedar');
   assert.match(r.out, /no puedo leer los pendientes/);
   assert.strictEqual(informe(out).estado, 'no_pudo');
+  assert.strictEqual(informe(out).pendientes.fallas, null, 'sin leer la puerta no se intentó anotar: las fallas no se midieron, no son cero');
   assert.ok(!fs.existsSync(sello), 'no se sella');
 });
 
 /**
  * Dónde viven los pendientes en una ejecución: un árbol con el perfil del equipo (`platform` es su
  * `integrations.platform`) y una carpeta de integraciones con un conector de mentira, «forja», que da de alta cada
- * pendiente sin su etiqueta y lo avisa, como los conectores de verdad. Devuelve las variables de la ejecución.
+ * pendiente sin su etiqueta y sin responsable, y avisa las dos cosas (la puerta une los dos avisos de un alta en un solo
+ * texto). Devuelve las variables de la ejecución.
  */
 function pendingWorld(platform) {
   const tree = tmp();
@@ -317,7 +319,10 @@ function pendingWorld(platform) {
     "  if (op === 'pending.list') return { ok: true, value: [] };",
     "  if (op !== 'pending.create') return { ok: false, reason: 'no_encontrado', detail: 'no hay ninguno' };",
     '  n += 1;',
-    "  return { ok: true, value: { id: 'F-' + n, created: true, warnings: ['el issue #' + n + ' quedó sin la etiqueta pendiente/' + args.kind + ': no se va a encontrar como pendiente; agregala a mano'] } };",
+    "  return { ok: true, value: { id: 'F-' + n, created: true, warnings: [",
+    "    'el issue #' + n + ' quedó sin la etiqueta pendiente/' + args.kind + ': no se va a encontrar como pendiente; agregala a mano',",
+    "    'el issue #' + n + ' quedó sin responsable: la cuenta del conector no puede asignar; asignalo a mano',",
+    '  ] } };',
     '} };',
     ''].join('\n'));
   return { TYCON_TREE: tree, TYCON_INTEGRATIONS_DIR: ints };
@@ -344,8 +349,10 @@ test('T6c Destino_AvisoDelAlta_AlInformeYALaSalida @T-635: lo que el conector av
   assert.strictEqual(r.code, 0, r.out);
   const p = informe(w.out).pendientes;
   assert.deepStrictEqual(p.anotadas.map((x) => x.id), ['F-1', 'F-2'], 'las dos se anotaron por el conector del perfil');
-  const warning = (n) => `el issue #${n} quedó sin la etiqueta pendiente/propuesta-guia: no se va a encontrar como pendiente; agregala a mano`;
+  const warning = (n) => `el issue #${n} quedó sin la etiqueta pendiente/propuesta-guia: no se va a encontrar como pendiente; agregala a mano`
+    + ` · el issue #${n} quedó sin responsable: la cuenta del conector no puede asignar; asignalo a mano`;
   assert.deepStrictEqual(p.avisos, [warning(1), warning(2)], 'cada alta con su aviso: sin él, nadie se entera de que la semana que viene se anota otra vez');
+  assert.ok(warning(1).length > 200, 'los dos avisos de un alta pasan el tope de un motivo de error: llegan enteros, no cortados a mitad');
   for (const n of [1, 2]) assert.strictEqual(times(r.out, `revisión semanal: aviso de los pendientes: ${warning(n)}`), 1, r.out);
 });
 
@@ -431,7 +438,7 @@ test('T8 ResumenDeLaManana_LasPropuestas @story-1.27 @ac-7: el resumen cuenta la
   assert.ok(linea, texto);
   assert.match(linea, /2 propuestas/);
   assert.match(linea, /1 regla de revisor · 1 prueba · 0 línea de guía/);
-  assert.match(linea, /lista de propuestas/);
+  assert.match(linea, /se deciden en los pendientes del equipo/);
   assert.match(linea, /lo más repetido: el pase adversarial da todo limpio sin haber revisado/);
   assert.ok(!run('2026-10-24').includes('revisión semanal:'), 'sólo la mañana siguiente: a los cinco días ya no sale');
   // la de hace más de 8 días se dice todos los días: la revisión dejó de correr
@@ -445,6 +452,7 @@ test('T8 ResumenDeLaManana_LasPropuestas @story-1.27 @ac-7: el resumen cuenta la
   assert.match(lineaCon({ estado: 'no_pudo', motivo_corto: 'retros_ilegibles' }), /retros que no se pudieron leer/);
   assert.match(lineaCon({ estado: 'no_pudo', motivo_corto: 'sin_lista' }), /no está la lista de propuestas/);
   assert.match(lineaCon({ estado: 'no_pudo', motivo_corto: 'tope_vacio' }), /ningún merge entró en el tope/);
+  assert.match(lineaCon({ estado: 'no_pudo', motivo_corto: 'pendientes' }), /no pudo correr \(los pendientes no se pudieron leer, o no se anotaron todas las propuestas\)/);
   assert.match(lineaCon({ estado: 'hecho', propuestas: [{ patron: 'p', forma: 'regla' }], retros_ilegibles: ['a: 1 archivo(s) de retro no son JSON'] }), /1 lugar con retros ilegibles/);
   const h = lineaCon({ estado: 'hecho', propuestas: [{ patron: 'p', forma: 'guia' }], merges_no_leidos: [{}, {}], repos_sin_mirar: 1 });
   assert.match(h, /1 propuesta \(0 regla de revisor · 0 prueba · 1 línea de guía\)/);
@@ -454,7 +462,10 @@ test('T8 ResumenDeLaManana_LasPropuestas @story-1.27 @ac-7: el resumen cuenta la
   // lo que la puerta de los pendientes avisó se cuenta en una frase fija, sin copiar el texto, con o sin propuestas
   const notices = ['el issue #1 quedó sin la etiqueta', 'el issue #2 quedó sin la etiqueta'];
   const withNotices = lineaCon({ estado: 'hecho', propuestas: [{ patron: 'p', forma: 'regla' }], pendientes: { anotadas: [], ya_estaban: [], fallas: 0, avisos: notices } });
-  assert.match(withNotices, /1 propuesta .* · 2 avisos de los pendientes \(en el informe de la revisión\)/);
+  // la frase dice dónde están los textos: el archivo que escribe la revisión, clave `pendientes.avisos`
+  const reportPath = require(REVIEW).INFORME.split(path.sep).join('/');
+  assert.ok(withNotices.includes(` · 2 avisos de los pendientes (los textos: pendientes.avisos de ${reportPath}, en el repo de mantenimiento)`), withNotices);
+  assert.match(withNotices, /^revisión semanal: 1 propuesta /);
   assert.ok(!withNotices.includes('issue #1'), withNotices);
   assert.match(lineaCon({ estado: 'hecho', pendientes: { avisos: notices.slice(0, 1) } }), /ningún patrón se repitió en la semana · 1 aviso de los pendientes \(/);
   assert.match(lineaCon({ estado: 'no_pudo', motivo_corto: 'tope_vacio', pendientes: { avisos: notices.slice(0, 1) } }), /no pudo correr \(ningún merge entró en el tope\) · 1 aviso de los pendientes \(/);

@@ -404,8 +404,10 @@ function comoPendiente(p, hoy, desde, hasta, n) {
   };
 }
 
+// un aviso de la puerta puede unir varios (el del lugar y los de un alta): cortado a mitad no dice qué hacer
+const TOPE_AVISO = 1000;
 /** Lo que la puerta le avisa a una persona en una respuesta (`aviso`), como se guarda y viaja; '' si no avisa nada. */
-const avisoDe = (r) => (r && typeof r.aviso === 'string' ? SWEEP.clean(r.aviso.trim()) : '');
+const avisoDe = (r) => (r && typeof r.aviso === 'string' ? recortar(SWEEP.clean(r.aviso.trim(), TOPE_AVISO + 1), TOPE_AVISO) : '');
 
 /**
  * Anota las propuestas por la puerta. `{ anotadas, yaEstaban, fallas: [texto], avisos: [texto] }`. Los avisos son lo que
@@ -551,7 +553,8 @@ async function main() {
   // lo que la puerta avisa se muestra una vez, también si después no hay nada que anotar o si no se pudo leer
   const avisos = [];
   const avisar = (textos) => { for (const t of textos) if (t && !avisos.includes(t)) { avisos.push(t); log(`aviso de los pendientes: ${t}`); } };
-  informe.pendientes = { anotadas: [], ya_estaban: [], fallas: 0, avisos };
+  // sin poder leer la puerta no se intentó anotar nada: las fallas no son cero, no se midieron
+  informe.pendientes = { anotadas: [], ya_estaban: [], fallas: previa.ok ? 0 : null, avisos };
   avisar([avisoDe(previa)]);
   if (!previa.ok) return terminar('no_pudo', `no puedo leer los pendientes (${previa.reason}: ${SWEEP.clean(String(previa.detail || ''))}): no llamo al agente`, 5, false, 'pendientes');
   const r = llamarAgente(pedido, conf);

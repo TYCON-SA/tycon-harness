@@ -1394,11 +1394,14 @@ function ejecucionesDeLaConstancia(r) {
  * 02:00 hora de la máquina; el resumen de las 04:00 UTC de ese día puede llegar antes) y después no. Lleva cantidades por
  * forma, de dónde se deciden y la línea en llano del patrón más repetido, que el informe trae ya filtrada de nombres
  * (`lineaLlana`) y que acá se vuelve a filtrar con el mismo filtro. Si la puerta de los pendientes avisó algo al
- * anotarlas, dice cuántos avisos (el texto queda en el informe). `null` fuera de la ventana o sin informe.
+ * anotarlas, dice cuántos avisos y dónde están sus textos. `null` fuera de la ventana o sin informe.
  */
 // por qué no pudo, en una frase fija por causa (el motivo libre del informe no sale: puede nombrar un repo)
 const SEMANAL_NO_PUDO = Object.freeze({ sin_lista: 'no está la lista de propuestas', lista_sucia: 'la lista de propuestas tiene cambios sin commitear',
-  tope_vacio: 'ningún merge entró en el tope', retros_ilegibles: 'hay retros que no se pudieron leer' });
+  tope_vacio: 'ningún merge entró en el tope', retros_ilegibles: 'hay retros que no se pudieron leer',
+  pendientes: 'los pendientes no se pudieron leer, o no se anotaron todas las propuestas' });
+// dónde deja su informe la revisión de la semana, para decirle a quien lee el resumen dónde están los textos
+const SEMANAL_INFORME = '.dashboard/weekly-review/latest.json';
 
 /** El informe de la revisión de la semana: `{ informe }`, `{ ilegible: true }` o `{ ausente: true }`. */
 function leerSemanal(archivo) {
@@ -1427,9 +1430,9 @@ function lineaSemanal(archivo, hoy) {
     + (ilegibles ? ` · ${ilegibles} lugar${ilegibles === 1 ? '' : 'es'} con retros ilegibles` : '');
   if (r.estado === 'sin_retros') return `revisión semanal: no hay retros de la semana; no propuso nada${sinMirar}`;
   // lo que la puerta de los pendientes avisó (una propuesta anotada sin su etiqueta no se encuentra después y se anota
-  // otra vez): la cantidad, en una frase fija; el texto queda en el informe
+  // otra vez): la cantidad, en una frase fija que dice dónde están los textos
   const nAvisos = avisosSemanal(r);
-  const avisos = nAvisos ? ` · ${nAvisos} aviso${nAvisos === 1 ? '' : 's'} de los pendientes (en el informe de la revisión)` : '';
+  const avisos = nAvisos ? ` · ${nAvisos} aviso${nAvisos === 1 ? '' : 's'} de los pendientes (los textos: pendientes.avisos de ${SEMANAL_INFORME}, en el repo de mantenimiento)` : '';
   if (r.estado !== 'hecho') {
     const por = r.estado === 'sin_agente' ? 'sin agente' : r.estado === 'respuesta_ilegible' ? 'respuesta ilegible' : SEMANAL_NO_PUDO[r.motivo_corto] || 'no pudo leer la semana';
     return `revisión semanal: no pudo correr (${por})${sinMirar}${avisos}`;
@@ -1440,7 +1443,7 @@ function lineaSemanal(archivo, hoy) {
   let llana = null;
   try { llana = require(path.join(__dirname, '..', 'weekly-review', 'weekly-review.js')).lineaLlana(r.linea_llana); } catch { llana = null; }
   return `revisión semanal: ${ps.length} propuesta${ps.length === 1 ? '' : 's'} (${n('regla')} regla de revisor · ${n('prueba')} prueba · ${n('guia')} línea de guía), `
-    + `se deciden en la lista de propuestas del repo de mantenimiento${noLeidos}${sinMirar}${avisos}${llana ? ` · lo más repetido: ${llana}` : ''}`;
+    + `se deciden en los pendientes del equipo${noLeidos}${sinMirar}${avisos}${llana ? ` · lo más repetido: ${llana}` : ''}`;
 }
 
 /**
