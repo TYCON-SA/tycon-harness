@@ -13,13 +13,15 @@
  *      una falla y no avisa;
  *   T4 el aviso de un arranque anterior no se arrastra: se saca sin tocar los avisos de al lado;
  *   T5 el arranque lo pide de verdad: con un aplicador de juguete que deja un gancho por cambiar, el aviso sale sumado
- *      al que ya había; con todo igual no suma nada; con el aplicador en error no mira;
+ *      al que ya había y dice cómo apagarla; con todo igual no suma nada; con el aplicador en error, o apagada, no mira;
  *   T6 el registro de ganchos de Codex entra preguntándole a su despliegue en seco: «cambiaría» es una diferencia, no
  *      poder preguntarle no es «igual», y sólo se pregunta en una máquina que lleva Codex;
  *   T7 la huella del despliegue de Codex toma del registro de Claude Code sólo sus servidores MCP: lo que ese archivo
  *      cambia por su cuenta no la mueve (si la moviera, el plan diría en cada arranque que Codex va a cambiar);
  *   T8 el despliegue de Codex vuelve a correr si su registro de ganchos cambió desde el último despliegue: así un
- *      gancho sacado o cambiado a mano se repone en el arranque siguiente.
+ *      gancho sacado o cambiado a mano se repone en el arranque siguiente;
+ *   T9 el arranque de una versión bajada (release.js) lo pide de verdad: el aviso llega al estado; con una diferencia
+ *      anotada, el arranque siguiente no saltea el aplicador; y en el que lo saltea no se mira.
  *
  * 🔴 No toca la casa real: T5, T6 y T7 usan una carpeta temporal como casa, y T5 y T6 un árbol de juguete.
  */
@@ -207,6 +209,10 @@ test('T5 Startup_AsksTheApplierForItsPlan_AddsTheNotice_SkipsWhenTheApplierFaile
   assert.deepStrictEqual([d.notice, d.state, L.applierCalls()], ['hay una versión nueva', {}, 2]);
   // una máquina sin Codex: al despliegue de Codex no se le pregunta nada
   assert.strictEqual(L.codexCalls(), 0, 'le preguntó al despliegue de Codex en una máquina que no lo lleva');
+  // el aviso dice cómo apagarla, y apagada no le pide nada al aplicador ni arrastra el aviso de antes
+  assert.match(a.notice, /\. Apagar: TYCON_REGISTRY_CHECK=0$/, a.notice);
+  const off = L.startup(drifted, { notice: a.notice, state: {} }, 'same', { TYCON_REGISTRY_CHECK: '0' });
+  assert.deepStrictEqual([off.notice, off.state, L.applierCalls()], ['hay una versión nueva', {}, 2]);
 });
 
 test('T6 Startup_CodexRegistry_AskedDryRun_WouldChangeIsDrift_CannotAskIsNotEqual_OnlyWhereCodexIsCarried', (t) => {
@@ -312,4 +318,68 @@ test('T8 CodexDeploy_RunsAgainWhenItsHookRegistryMoved', (t) => {
   // un sello que no anotó el registro no hace correr por eso
   assert.strictEqual(DEPLOY.hooksMoved({ fingerprint: 'a' }, DEPLOY.hooksHash(codexHome)), false);
   assert.strictEqual(DEPLOY.hooksMoved(null, 'x'), false);
+});
+
+// 🔴 Falla con: un arranque de la versión bajada que no pide la comprobación, que la pide como «aplicado» en un arranque
+//    que salteó el aplicador, o que con una diferencia anotada sigue salteándolo.
+test('T9 ReleaseStartup_AsksForTheCheck_NoticeReachesTheState_DriftMakesTheNextStartupApply_SkippedApplierDoesNotLook', (t) => {
+  const RELEASE = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'registry-check-release-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const home = path.join(base, 'home');
+  const tree = path.join(base, 'tree');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.mkdirSync(tree, { recursive: true });
+  const kept = path.join(home, '.claude', 'kept.txt');
+  fs.writeFileSync(kept, 'una pieza registrada\n');
+  // el salteo del aplicador es de Windows: la variable de pruebas deja ejercerlo en cualquier plataforma
+  const ctx = { home, env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH, TYCON_HARNESS_APPLIER_PLATFORM: 'win32' }, platform: process.platform, opts: {} };
+  const state = {
+    schema: 1, mode: 'developer', tree, sources: [], tools: ['claude'],
+    version: { number: '2026.12.08.1' }, last_health_version: '2026.12.08.1', last_health: '2026-12-08T00:00:00.000Z',
+    managed: [{ kind: 'file', where: kept, id: 'kept.txt' }],
+  };
+  const DRIFT = 'lo instalado no es igual a lo declarado: 1 pieza(s) del registro siguen distintas después de aplicar (Stop:@tcg:meter.js)';
+  let applierRuns = 0;
+  const asked = [];
+  let next = { record: { at: '2026-12-08T12:00:00.000Z', pending: 1 }, notice: DRIFT };
+  const H = {
+    settingsPath: () => path.join(home, '.claude', 'settings.json'),
+    policyOf: () => ({ channel: 'stable', apply: 'ask', enabled: false, errors: [] }),
+    REEVALUATED_NOTICE: /^lo instalado no es igual a lo declarado/,
+    applyPolicy: () => ({ channelChanged: false }),
+    takeSnapshot: () => null, finishSnapshot: () => {}, engramOn: () => false,
+    profileSwitch: () => ({ notice: null, switching: false, snap: null, profile: null }),
+    runApplier: () => { applierRuns += 1; return { ok: true, status: 0, out: '', report: [], shared: [], warnings: [], reason: null }; },
+    recordPieces: () => {}, runHealth: () => ({ ok: true, failures: [] }), holdText: () => 'una retención', toolNotice: () => null,
+    hooksPathUnattended: (c, s, tr, p, o) => ({ notice: o.notice }), harnessNodeNotice: (n) => n, packRetiredLine: () => null,
+    // la comprobación de juguete: anota con qué «aplicado» la pidieron y, si miró, deja lo que la prueba preparó
+    registryCheckNotice: (c, s, tr, notice, o) => {
+      asked.push({ applied: o.applied, tree: tr });
+      if (!o.applied) return notice;
+      s.registry_check = next.record;
+      return next.notice ? (notice ? `${notice} · ${next.notice}` : next.notice) : notice;
+    },
+  };
+  const startup = () => RELEASE.startup(ctx, state, H, { log: () => {} });
+  // 1 · el aplicador corre, la comprobación se pide con «aplicado», su aviso llega al estado, y con la diferencia
+  //     anotada no queda la clave que dejaría saltear el aplicador
+  assert.strictEqual(startup().code, 0);
+  assert.deepStrictEqual([applierRuns, asked], [1, [{ applied: true, tree }]]);
+  assert.ok(String(state.notice).includes(DRIFT), `el aviso no llegó al estado: ${state.notice}`);
+  assert.strictEqual(state.last_apply_key, undefined, 'con una diferencia anotada quedó la clave que saltea el aplicador');
+  // 2 · por eso el arranque siguiente aplica y vuelve a mirar; ya igual, no queda aviso y la clave queda
+  next = { record: { at: '2026-12-08T12:01:00.000Z' }, notice: null };
+  startup();
+  assert.deepStrictEqual([applierRuns, asked[1].applied], [2, true]);
+  assert.ok(!state.notice, `quedó un aviso con todo igual: ${state.notice}`);
+  assert.strictEqual(typeof state.last_apply_key, 'string', 'un arranque sano y sin diferencia no dejó la clave');
+  // 3 · sin nada nuevo, el aplicador se saltea, y entonces no se mira
+  startup();
+  assert.deepStrictEqual([applierRuns, asked[2].applied], [2, false], 'se miró (o se aplicó) en un arranque que salteó el aplicador');
+  // 4 · un «no pude mirar» anotado tampoco deja saltear el aplicador en el arranque siguiente
+  delete state.last_apply_key;
+  next = { record: { at: '2026-12-08T12:02:00.000Z', problem: 'el aplicador no dio su plan' }, notice: 'no pude comparar lo instalado con lo declarado (el aplicador no dio su plan)' };
+  startup();
+  assert.deepStrictEqual([applierRuns, state.last_apply_key], [3, undefined]);
 });

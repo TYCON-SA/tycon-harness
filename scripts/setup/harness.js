@@ -617,19 +617,24 @@ function withCodexRegistry(ctx, state, tree, plan) {
   return Object.assign({}, plan, { blind: [...(plan.blind || []), `el despliegue de ganchos de Codex, en seco, no contestó (${why})`] });
 }
 
+/** Con qué se apaga la comparación de lo instalado con lo declarado (sólo ella: el aplicador sigue corriendo). */
+const REGISTRY_CHECK_OFF = 'TYCON_REGISTRY_CHECK=0';
 /**
  * Lo instalado contra lo declarado (health.js#registryCheck), sobre el aviso del arranque: saca la parte de un arranque
- * anterior y, si toca mirar y el aplicador corrió bien, le pide su plan sin escribir y suma lo que encuentre. Con el
- * aplicador en error no se mira: su aviso ya lo dice. Anota en el estado cuándo miró.
+ * anterior y, si toca mirar y el aplicador corrió bien, le pide su plan sin escribir y suma lo que encuentre, con cómo
+ * apagarla. Con el aplicador en error no se mira: su aviso ya lo dice. Apagada (`TYCON_REGISTRY_CHECK=0`), tampoco.
+ * Anota en el estado cuándo miró.
  */
 function registryCheckNotice(ctx, state, tree, notice, { applied, log }) {
   const HL = mod('health');
   const clean = HL.stripRegistryNotice(notice);
-  if (!applied) return clean;
+  if (!applied || String(ctx.env.TYCON_REGISTRY_CHECK || '') === '0') return clean;
   const out = HL.registryCheck({ record: state.registry_check, now: Date.now(), plan: () => withCodexRegistry(ctx, state, tree, applierPlan(ctx, tree)) });
   state.registry_check = out.record;
   for (const l of out.log) log(`startup: ${l}`);
-  return out.notice ? (clean ? `${clean} · ${out.notice}` : out.notice) : clean;
+  if (!out.notice) return clean;
+  const said = `${out.notice}. Apagar: ${REGISTRY_CHECK_OFF}`;
+  return clean ? `${clean} · ${said}` : said;
 }
 
 function runApplierOnly(ctx, treeGiven, { log, snapshotDir = null, tools = undefined, force = false } = {}) {
