@@ -116,17 +116,6 @@ function nestedMdPaths(dir) {
   return out;
 }
 
-// un comando que es un enlace a sí mismo (o a una vuelta de enlaces) no tiene contenido que copiar: leerlo tiraba ELOOP y
-// dejaba a la máquina sin copia entera. Queda en la lista como «no existía» (`readOrNull`), así la vuelta atrás saca lo
-// que se escriba después en su lugar, y se anota
-function sinVueltaDeEnlaces(dir, nombres, notas) {
-  for (const n of nombres) {
-    try { fs.statSync(path.join(dir, n)); } catch (e) {
-      if (e && e.code === 'ELOOP' && Array.isArray(notas)) notas.push(`${path.join(dir, n)} es un enlace que vuelve sobre sí mismo: sin contenido, la copia lo anota como que no existía`);
-    }
-  }
-  return nombres;
-}
 
 /**
  * La lista fija de archivos que se copian, en rutas absolutas, sin duplicados y en un orden estable.
@@ -142,7 +131,7 @@ function sinVueltaDeEnlaces(dir, nombres, notas) {
  *     de las subcarpetas de la carpeta de comandos, que son todos del dev: la mudanza del lugar los reescribe, y sin su
  *     copia una vuelta atrás no los devuelve.
  */
-function files({ home = os.homedir(), env = process.env, tree, notas = null } = {}) {
+function files({ home = os.homedir(), env = process.env, tree } = {}) {
   const claude = require('./tycon-home.js').claudeDir(home);
   const codex = envPath(env, 'CODEX_HOME') || path.join(home, '.codex');
   const mirror = envPath(env, 'CODEX_AGENTS_MD_PATH') || path.join(home, '.codex', 'AGENTS.md');
@@ -151,7 +140,7 @@ function files({ home = os.homedir(), env = process.env, tree, notas = null } = 
   const P = require('./place.js');
   const defaultTree = P.resolvePlace({ home }).dir || P.placePath(home);
   // el filtro mira la unión: un enlace a sí mismo con el nombre de un comando del arnés también tiraría
-  const commands = sinVueltaDeEnlaces(commandsDir, [...new Set([...mdNames(path.join(tree || defaultTree, 'commands')), ...mdNames(commandsDir)])].sort(), notas);
+  const commands = [...new Set([...mdNames(path.join(tree || defaultTree, 'commands')), ...mdNames(commandsDir)])].sort();
   const list = [
     envPath(env, 'TYCON_SETTINGS_PATH') || path.join(claude, 'settings.json'),
     envPath(env, 'CLAUDE_MD_PATH') || path.join(claude, 'CLAUDE.md'),
@@ -184,7 +173,7 @@ function readOrNull(file) {
   try {
     return fs.readFileSync(file);
   } catch (e) {
-    // ELOOP: un enlace que vuelve sobre sí mismo no tiene contenido (ver `sinVueltaDeEnlaces`)
+    // ELOOP: un enlace que vuelve sobre sí mismo no tiene contenido (la toma lo anota; rollback.js `hashOf` igual)
     if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'ELOOP')) return null;
     throw new Error(`snapshot: no se pudo leer ${file} (${(e && e.code) || e.message})`);
   }
@@ -318,8 +307,11 @@ function take({ home = os.homedir(), env = process.env, tree, reason, from = nul
   if (typeof reason !== 'string' || !reason) throw new TypeError('snapshot.take: falta `reason` (install, update, apply, startup, before-rollback, uninstall…)');
   const commits = checkSources(sources);
   const notas = [];
-  const entries = files({ home, env, tree, notas }).map((p) => {
+  const entries = files({ home, env, tree }).map((p) => {
     const buf = readOrNull(p);
+    // un enlace que vuelve sobre sí mismo (ELOOP) no tiene contenido y queda como «no existía»; se anota, sea un
+    // comando o cualquier otro archivo de la lista
+    if (buf === null) { try { fs.lstatSync(p); notas.push(`${p} es un enlace que vuelve sobre sí mismo: sin contenido, la copia lo anota como que no existía`); } catch (_) { /* no está */ } }
     return { path: p, buf, existed: buf !== null, sha256: buf === null ? null : sha256(buf) };
   });
   const hash = sha256(JSON.stringify(entries.map((e) => [e.path, e.sha256])));

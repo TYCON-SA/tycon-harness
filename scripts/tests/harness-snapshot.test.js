@@ -1099,7 +1099,8 @@ test('T20 · F10b · un comando de subcarpeta vuelve de punta a punta con la vue
 });
 
 test('T20 · F11 · un comando de la raíz que es un enlace a sí mismo no deja a la máquina sin copia — @fix-T-646', (t) => {
-  // 🔴 mutación: leer el enlace que vuelve sobre sí mismo (ELOOP): la copia entera tira y no se toma
+  // 🔴 mutación: leer el enlace que vuelve sobre sí mismo (ELOOP): la copia entera tira y no se toma, o la vuelta
+  // atrás falla con el enlace todavía ahí
   if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: crear un enlace a un archivo pide permisos de administrador'); return; }
   const SN = snapshot();
   const home = makeHome('f11'); const tree = makeTree('f11', ['tycon-instincts.md']);
@@ -1117,4 +1118,12 @@ test('T20 · F11 · un comando de la raíz que es un enlace a sí mismo no deja 
     assert.ok(f && f.existed === false && !f.copy, `el enlace sin fin ${n} tiene que quedar como «no existía»: ${JSON.stringify(f)}`);
     assert.ok((m.notes || []).some((x) => x.includes(n) && /vuelve sobre sí mismo/.test(x)), `la copia no anotó ${n}: ${JSON.stringify(m.notes)}`);
   }
+  // la vuelta atrás con el enlace todavía ahí termina sin problemas y lo deja como estaba
+  SN.finish(r.dir, { home, env: {} });
+  const RB = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'rollback.js'));
+  const copia = SN.list(home).find((c) => c.dir === r.dir);
+  const vuelta = RB.restore({ home, env: {}, tree }, { managed: [], tree }, copia, { filesOnly: true });
+  assert.notStrictEqual(vuelta.ok, false, `la vuelta atrás con el enlace sin fin no terminó bien: ${JSON.stringify(vuelta.lines)}`);
+  assert.ok(!(vuelta.lines || []).some((l) => /loop\.md/.test(l)), `la vuelta atrás se quejó del enlace: ${JSON.stringify(vuelta.lines)}`);
+  assert.ok(fs.lstatSync(path.join(commands, 'loop.md')).isSymbolicLink(), 'la vuelta atrás tocó el enlace del dev');
 });
