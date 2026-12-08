@@ -117,16 +117,13 @@
     "scripts/setup/npm/package.json",
     "scripts/setup/public-remotes.json",
     "scripts/setup/windows-support.json",
-    "scripts/tests/fixtures/codex-typed/verdict.json",
     "scripts/tests/fixtures/harness-managed-pieces.json",
     "scripts/tests/fixtures/harness-place-names.json",
-    "scripts/tests/fixtures/legacy-home-names.json",
     "scripts/tests/suite-parts.json",
     "scripts/tests/suites.json",
     "scripts/tests/windows/known-gaps.json",
     "scripts/controls-bench/cases/way-forward-debt.json",
     "skills/tycon-pipeline/scripts/lib/test-deps.json",
-    "skills/tycon-pipeline/scripts/tests/fixtures/equivalence-main.json",
     "version.json"
   ],
   "workflows": [

@@ -125,6 +125,37 @@ test('T5 BenchForChange_Library_SameDecisionAsTheCommand — decide() y notRead(
 const READ_PATTERN = /scripts\/tests\/|['"]tests['"]\s*,\s*['"](fixtures|windows|lib)['"]|['"]\.\.['"]\s*,\s*['"]tests['"]|['"]scripts['"]\s*,\s*['"]tests['"]/;
 const COMMENT = /^\s*(\/\/|\*|\/\*|#)/;
 
+// El código que el banco corre y lee algo de `scripts/tests/`, con qué lee. Un lector que no está acá pone roja la
+// prueba de abajo. Nombrar una suite o suites.json no cambia la regla (suites.json no es una suite y dispara). La tabla
+// vive en esta prueba, su único usuario: en el guion contaría como código de un control.
+const READERS = {
+  'scripts/controls-bench/runner.js': 'scripts/tests/windows/known-gaps.json',
+  'scripts/hooks/pre-push-repo-rules.js': 'las suites de PRE_PUSH_SUITES (y una de skills/)',
+  'scripts/lib/codex-typed-verdict.js': 'scripts/tests/fixtures/codex-typed/',
+  'scripts/lib/harness-audit.js': 'una prueba de skills/ (no de scripts/tests/)',
+  'scripts/lib/stable-test-data.js': 'scripts/tests/fixtures/stable-test-data-baseline*.json (sueltos: disparan)',
+  'scripts/setup/harness/layer.js': 'archivos sueltos de scripts/tests/fixtures/ (disparan)',
+  'scripts/setup/harness/managed.js': 'scripts/tests/fixtures/harness-managed-pieces.json (suelto: dispara)',
+  'scripts/tools/monthly-prune.js': 'los nombres de prueba de scripts/tests/, para el informe del mes; no decide qué corre',
+  'scripts/tools/legacy-retire-check.js': 'scripts/tests/fixtures/legacy-home-names.json, con --home (suelto: dispara)',
+  'scripts/tools/site-guide-captures.js': 'scripts/tests/lib/ (dispara)',
+  'scripts/tools/unenforced-rules.js': 'los nombres de los archivos de scripts/tests/ y los identificadores de regla que citan, para el censo de reglas escritas; no decide qué corre',
+  'scripts/tools/grace-deadlines.js': 'scripts/tests/suites.json y las suites que alcanzan a un plazo de gracia, para correrlas con el reloj adelantado; no decide qué corre',
+  'skills/tycon-pipeline/scripts/lib/adhoc-list.js': 'scripts/tests/suites.json (dispara)',
+  'skills/tycon-pipeline/scripts/lib/failed-first.js': 'scripts/tests/suites.json (dispara)',
+  'skills/tycon-pipeline/scripts/lib/inherited-reds.js': 'scripts/tests/suites.json (dispara)',
+  'skills/tycon-pipeline/scripts/lib/isolated-run.js': 'scripts/tests/lib/real-home-guard.js, la red que precarga en la ejecución aislada (scripts/tests/lib/: dispara)',
+  'skills/tycon-pipeline/scripts/lib/main-check.js': 'scripts/tests/suites.json (dispara)',
+  'skills/tycon-pipeline/scripts/lib/nightly-coverage.js': 'scripts/tests/suites.json (dispara)',
+  'skills/tycon-pipeline/scripts/lib/run-suites-json.js': 'scripts/tests/suites.json (dispara)',
+  'skills/tycon-pipeline/scripts/lib/test-runners.js': 'scripts/tests/suites.json (dispara)',
+  'skills/tycon-pipeline/scripts/package-equivalence.js': 'una fixture de skills/ (no de scripts/tests/)',
+  'skills/tycon-pipeline/scripts/test-gate.sh': 'scripts/tests/suites.json (dispara)',
+};
+
+// Las carpetas del código que el banco corre, donde se buscan lectores de `scripts/tests/`.
+const READER_ROOTS = ['scripts/hooks', 'scripts/lib', 'scripts/controls-bench', 'scripts/setup', 'scripts/tools', 'integrations', 'adapters', 'build', 'skills'];
+
 function walk(dir, out) {
   let entries;
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return out; }
@@ -139,15 +170,15 @@ function walk(dir, out) {
 
 test('T6 BenchForChange_EveryReaderOfScriptsTests_IsDeclared — un control nuevo que lee scripts/tests/ pone esto rojo', () => {
   const found = new Set();
-  for (const root of lib.READER_ROOTS) {
+  for (const root of READER_ROOTS) {
     for (const file of walk(path.join(ROOT, root), [])) {
       const text = fs.readFileSync(file, 'utf8');
       if (text.split('\n').some((l) => !COMMENT.test(l) && READ_PATTERN.test(l))) found.add(path.relative(ROOT, file).split(path.sep).join('/'));
     }
   }
-  const declared = new Set(Object.keys(lib.READERS));
+  const declared = new Set(Object.keys(READERS));
   const fresh = [...found].filter((f) => !declared.has(f));
-  assert.deepStrictEqual(fresh, [], `lector(es) nuevo(s) de scripts/tests/ en el código que corre el banco: ${fresh.join(' ')} — mirá qué leen y anotalos en READERS de scripts/ci/bench-for-change.js (si leen una suite o un dato de una subcarpeta de fixtures, sacalo de lo que el banco no lee)`);
+  assert.deepStrictEqual(fresh, [], `lector(es) nuevo(s) de scripts/tests/ en el código que corre el banco: ${fresh.join(' ')} — mirá qué leen y anotalos en READERS, en esta prueba (si leen una suite o un dato de una subcarpeta de fixtures, sacalo de lo que el banco no lee)`);
   // y la lista no guarda lectores que ya no leen: así no se acumulan excepciones muertas
   const stale = [...declared].filter((f) => fs.existsSync(path.join(ROOT, f)) && !found.has(f));
   assert.deepStrictEqual(stale, [], `READERS nombra archivos que ya no leen scripts/tests/: ${stale.join(' ')}`);
