@@ -154,6 +154,12 @@ test('PlanReview_CoordinadoraQueNoTomaElPedido_DespuesDeNMinutosLaLanzaLaSesion'
   assert.strictEqual(aviso.length, 1, JSON.stringify(aviso));
   assert.match(aviso[0], /plan-review --for-session ses-a/);
   assert.match(aviso[0], /en 7 min/);
+  // los minutos de la espera salen del árbol del aviso (T-703): con 7 en su configuración, a los 3 quedan 4
+  const arbol7 = fs.mkdtempSync(path.join(lab.base, 'arnes-7-'));
+  const az = (repo) => ({ platform: 'azure', org: 'acme', project: 'Harness', repo });
+  fs.writeFileSync(path.join(arbol7, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
+    profile: az('harness-team-profile'), operations: az('harness-team-operations'), plan_review: { coordinator_wait_minutes: 7 } }));
+  assert.match(C().planRequestLines({ home: lab.home, arnes: arbol7 }, COORD, AHORA + 3 * MIN)[0] || '', /en 4 min/);
   assert.deepStrictEqual(C().planRequestLines({ home: lab.home, arnes: lab.base }, 'ses-otra', AHORA + 3 * MIN), []);
   assert.strictEqual(lab.accion(AHORA + 9 * MIN).lanza, 'coordinator', 'dentro de los 10 minutos, la espera');
   assert.strictEqual(lab.gates().filter((g) => g.name === PR().PEDIDO).length, 1, 'el pedido no se anota dos veces');
