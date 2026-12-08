@@ -406,7 +406,7 @@ function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, 
     if (abierto && !delegable && !abierto.delegable && (abierto.comando !== comando || (abierto.cwd || null) !== (cwd || null))) {
       // `yaAprobada` (fila → boolean) se inyecta en las pruebas
       let conClick = true;
-      try { conClick = yaAprobada ? yaAprobada(abierto) : aprobadasSinRepetir({ casa, filas: [abierto], ahora }).ids.has(abierto.id); } catch (_) { conClick = true; }
+      try { conClick = yaAprobada ? yaAprobada(abierto) : hayClickSinUsar(casa, abierto); } catch (_) { conClick = true; }
       if (!conClick) escribir(casa, leer(casa).map((f) => (f && f.id === abierto.id ? { ...f, comando, cwd: cwd || null } : f)));
     }
     if (abierto) return { ok: true, id: abierto.id, nuevo: false };
@@ -439,6 +439,23 @@ function anotarPermiso({ casa, herramienta, pedido, carpeta, sesion, pid, ahora 
       return { ok: true, id };
     });
   } catch (e) { return { ok: false, motivo: `no anoté el permiso: ${e.message}` }; }
+}
+
+// ¿Hay alguna aprobación de la persona sin usar, posterior a la fila, en la sesión destino o en la coordinadora? Sólo lee
+// los archivos de aprobaciones: el freno llama a `anotarFirma` dentro del candado de la lista, y armar el cuadro o leer
+// los procesos de la máquina ahí lo demoraría (en Windows, segundos). Puede ser el click de otra firma: entonces la fila
+// se queda con su comando, como antes (de más, nunca de menos)
+function hayClickSinUsar(casa, fila) {
+  const OA = oa();
+  let coord = null;
+  try { coord = OA.coordinadoraConfirmada(casa); } catch (_) { coord = null; }
+  const sesionesQueMiran = [...new Set([fila.destino, coord].filter((x) => x && SESION.test(String(x))))];
+  const usadas = path.join(OA.carpeta(casa), 'usadas');
+  return sesionesQueMiran.some((sid) => OA.leerSesion(casa, sid).some((r) => {
+    const t = Date.parse(r && r.ts);
+    // cualquier click o mensaje sin usar cuenta: decidir si aprueba pide el cuadro, y la duda deja la fila como estaba
+    return Number.isFinite(t) && t > fila.at && (r.tipo === 'click' || r.tipo === 'mensaje') && !fs.existsSync(path.join(usadas, r.id));
+  }));
 }
 
 /**

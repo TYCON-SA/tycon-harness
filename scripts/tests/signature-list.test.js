@@ -1392,3 +1392,22 @@ test('Lista_MismoPedidoOtraEscritura_ConClickSinUsarODesviada_NoSePisa — @fix-
   pedir(real, { yaAprobada: () => false });
   assert.ok(filaDe(toy, primera.id).comando.includes(`'${enlace}'`), 'la desviada a la coordinadora se pisó');
 });
+
+test('Lista_MismoPedidoOtraEscritura_ElClickSeMiraSinProcesos — @fix-T-389-T-bajos', (t) => {
+  // 🔴 mutación: pisar la fila con un click sin usar guardado después de ella (sin inyectar nada: lo que mira el freno)
+  if (process.platform === 'win32') { t.skip(NO_WIN); return; }
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-coord');
+  const real = fs.realpathSync(fs.mkdtempSync(path.join(toy.raiz, 'slot-')));
+  const enlace = path.join(toy.raiz, 'enlace-al-slot');
+  fs.symlinkSync(real, enlace);
+  const pedir = (raiz, min) => sl.anotarFirma({ casa: toy.casa, firma: 'control-change', titulo: 'controles', sesion: 'ses-coord', destino: 'ses-coord', comando: APROBAR_CONTROLES(raiz, 'e'), palabras: palabras(APROBAR_CONTROLES(raiz, 'e')), cwd: '/r', ahora: antes(min) });
+  const primera = pedir(enlace, 10);
+  click(toy, 'la pregunta del cuadro', { min: 5, ses: 'ses-coord' });
+  pedir(real, 3);
+  assert.ok(filaDe(toy, primera.id).comando.includes(`'${enlace}'`), 'con un click sin usar después de la fila, se pisó');
+  // usado ese click, la fila toma el comando nuevo
+  for (const r of oa.leerSesion(toy.casa, 'ses-coord')) { fs.mkdirSync(path.join(oa.carpeta(toy.casa), 'usadas'), { recursive: true }); fs.writeFileSync(path.join(oa.carpeta(toy.casa), 'usadas', r.id), '{}'); }
+  pedir(real, 2);
+  assert.ok(filaDe(toy, primera.id).comando.includes(`'${real}'`), 'sin clicks sin usar, la fila no tomó el comando nuevo');
+});
