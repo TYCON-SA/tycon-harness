@@ -1179,9 +1179,8 @@ test('T27 Uninstall_ImportLineEitherName_RealFolderInPlaceUntouched (tanda B, AC
   assert.ok(fs.existsSync(path.join(placeOf(h), 'testigo.txt')), 'tocó la carpeta real del lugar');
 });
 
-// 🔴 Falla con (T-631, revisión a posteriori del #2427): un aviso «queda» que se repite en cada arranque pagaba hasta
-//    200 ms de miradas (la carrera con otra sesión) en cada uno. Un aviso que ya salió en el arranque anterior no es una
-//    carrera: se anota, y el arranque siguiente lo da sin esperar.
+// 🔴 Falla con: un arranque que no anota sus avisos «queda» para el siguiente, o que no borra los de antes cuando ya no
+//    hay ninguno. Que el aviso repetido sale sin esperar lo prueba el caso (b4) de T46.
 test('T44e OldPlaces_NoticesFile_KeptForNextBoot_ClearedWhenNone @T-631', () => {
   const h = home('avisos-del-retiro');
   const a = CP.avisosDelRetiro(h);
