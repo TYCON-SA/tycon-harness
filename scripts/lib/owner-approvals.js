@@ -469,11 +469,13 @@ function traeElSello(texto, { sello, destino, pregunta }) {
  * una pseudo-terminal tiene esa consola arriba de la herramienta nueva. Sin árbol, no anota. En Windows, entre el gancho
  * y la herramienta sólo puede haber Git Bash o el mismo Node (medido): lo demás podría ser una consola que no se lee.
  */
-function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = process.platform } = {}) {
+function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = process.platform, leerAncestros } = {}) {
   const w = ow();
   const enWindows = plataforma === 'win32';
-  const a = w.arbolDeLaPlataforma(arbol, plataforma);
-  if (!a) return { ok: false, motivo: 'no pude leer los procesos de la máquina' };
+  // en Windows alcanza con los padres del gancho: la lista entera tarda segundos, y varias a la vez vencían su plazo
+  const a = arbol !== undefined || !enWindows ? w.arbolDeLaPlataforma(arbol, plataforma)
+    : w.ancestrosDeLaPlataforma(pid, plataforma, leerAncestros ? { leer: leerAncestros } : {});
+  if (!a) return { ok: false, motivo: 'no pude leer los procesos de la máquina', noLeida: true };
   const m = new Map(a.map((p) => [p.pid, p]));
   const consola = (p) => (enWindows ? w.esConsolaDeWindows(p) : w.desenvolver(p.comando, casa) !== null);
   const permitidoEnWindows = (p) => !!w.gitBashDe(p.ejecutable) || /^node\.exe$/i.test(String(p.ejecutable || '').split(/[\\/]/).pop());

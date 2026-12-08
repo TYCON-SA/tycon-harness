@@ -144,14 +144,14 @@ const CONSULTA_WINDOWS = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-C
  * Es otra lectura que `leerArbol` porque en Windows la cadena termina en padres que ya murieron, y la emergencia exige
  * que llegue hasta el sistema: con esta lectura nunca llegaría.
  */
-function leerArbolWindows({ spawnSync = require('child_process').spawnSync } = {}) {
-  require('./owner-approvals.js').anotarEtapa('leyendo la lista de procesos de Windows (con PowerShell)');
+function leerArbolWindows({ spawnSync = require('child_process').spawnSync, consulta = CONSULTA_WINDOWS, etapa = 'leyendo la lista de procesos de Windows (con PowerShell)', timeout = 15000 } = {}) {
+  require('./owner-approvals.js').anotarEtapa(etapa);
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(PSModulePath$|COR_|CORECLR_|COMPLUS_|DOTNET_)/i.test(k)) delete env[k];
   let r;
   try {
-    r = spawnSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', CONSULTA_WINDOWS],
-      { encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: 64 * 1024 * 1024, env });
+    r = spawnSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', consulta],
+      { encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 64 * 1024 * 1024, env });
   } catch (_) { return null; }
   if (!r || r.error || r.status !== 0 || !r.stdout) return null;
   let lista;
@@ -159,6 +159,32 @@ function leerArbolWindows({ spawnSync = require('child_process').spawnSync } = {
   const fuera = (Array.isArray(lista) ? lista : [lista]).filter((p) => p && Number.isInteger(p.pid) && Number.isInteger(p.ppid))
     .map((p) => ({ pid: p.pid, ppid: p.ppid, inicio: String(p.inicio || ''), comando: String(p.comando || ''), ...(p.ejecutable ? { ejecutable: String(p.ejecutable) } : {}) }));
   return fuera.length ? conPadresValidos(fuera) : null;
+}
+
+// La cadena de padres de un proceso, de a uno: `Get-CimInstance … -Filter "ProcessId=<n>"` por cada nivel, con los mismos
+// campos que la lista entera. El número entra a la consulta sólo si es un entero
+const consultaDeAncestros = (pid) => "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $fuera=@(); $p=" + pid + "; "
+  + "for($k=0; $k -lt 40 -and $p -gt 0; $k++){ $x=Get-CimInstance Win32_Process -Filter \"ProcessId=$p\"; if(-not $x){break}; "
+  + "$fuera+=[pscustomobject]@{pid=[int]$x.ProcessId;ppid=[int]$x.ParentProcessId;inicio=$(if($x.CreationDate){$x.CreationDate.ToUniversalTime().ToString('o')});"
+  + "ejecutable=$x.ExecutablePath;comando=$x.CommandLine}; if($x.ParentProcessId -eq $p){break}; $p=$x.ParentProcessId }; "
+  + "ConvertTo-Json -Compress -Depth 2 -InputObject $fuera";
+
+/**
+ * Los padres del proceso `pid` en Windows, él incluido, como los da `leerArbolWindows`, o null si no se pueden leer.
+ * Alcanza para saber quién lanzó un gancho (`owner-approvals.js` `lanzadoPorLaHerramienta`), y es mucho más liviana que
+ * la lista entera: con varios procesadores ocupados, varias listas enteras a la vez vencían su plazo y el click de la
+ * persona se perdía sin aviso.
+ */
+function leerAncestrosWindows({ pid = process.pid, spawnSync, timeout = 20000 } = {}) {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  return leerArbolWindows({ spawnSync, consulta: consultaDeAncestros(pid), etapa: 'leyendo los procesos padres en Windows (con PowerShell)', timeout });
+}
+
+/** Los padres de `pid` de la plataforma, con padres válidos; fuera de Windows, la lista entera (`ps` es rápido). */
+function ancestrosDeLaPlataforma(pid, plataforma = process.platform, { leer = leerAncestrosWindows } = {}) {
+  if (plataforma !== 'win32') return arbolDeLaPlataforma(undefined, plataforma);
+  const a = leer({ pid });
+  return a && conPadresValidos(a);
 }
 
 /**
@@ -3180,7 +3206,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
