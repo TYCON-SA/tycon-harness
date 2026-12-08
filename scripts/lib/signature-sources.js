@@ -446,7 +446,7 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
   // aunque no esté escrito «ALTO» (un «medio», o un «alto» en minúscula en medio de la frase). El más nuevo de ésos
   // «No lo repite»: el riesgo final no lo trae adentro (sin mirar mayúsculas, espacios ni el punto final). Así la sesión
   // que junta los riesgos de antes en el renglón nuevo, tal cual, apaga el aviso; con otra redacción el aviso queda
-  const dichoAlFinal = (x) => !llano(x) || valores.riesgo.some((f) => llano(f).includes(llano(x)));
+  const dichoAlFinal = (x) => !llano(x) || valores.riesgo.some((f) => traeEntero(llano(f), llano(x)));
   const otros = [];
   if (!altoAntes) {
     for (const x of vueltas.slice(1).flatMap((v) => v.riesgo)) {
@@ -472,6 +472,16 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
   return { reemplazadas: 0, ...out, ...(valores.riesgo.some(esAlto) ? { alto: true } : {}), ...(entera ? { entera: true } : {}), texto: JSON.stringify(out), vueltas };
 }
 
+/** ¿`texto` trae `parte` con borde de palabra a los dos lados? «intermedio» no trae «medio». */
+function traeEntero(texto, parte) {
+  for (let i = texto.indexOf(parte); i >= 0; i = texto.indexOf(parte, i + 1)) {
+    const antes = texto[i - 1] || ' ';
+    const despues = texto[i + parte.length] || ' ';
+    if (!/[\p{L}\p{N}]/u.test(antes) && !/[\p{L}\p{N}]/u.test(despues)) return true;
+  }
+  return false;
+}
+
 /** Un texto para comparar: en minúsculas, con un espacio entre palabras y sin la puntuación del final. */
 function llano(texto) {
   return String(texto == null ? '' : texto).toLowerCase().replace(/\s+/g, ' ').replace(/[\s.,;:]+$/, '').trim();
@@ -489,14 +499,15 @@ function esAlto(riesgo) {
  * ¿El riesgo declarado cuenta como un riesgo? Todo lo que no empieza diciendo que es bajo o que no hay («bajo»,
  * «ninguno», «nulo», «mínimo», «leve», «sin riesgo», «no aplica», y «nada» o «no hay» cuando no siguen con otra cosa:
  * «no hay riesgo», «nada.»). Un «medio», un «el riesgo es alto porque…» o una frase que describe lo que puede pasar,
- * cuentan; también «no hay vuelta atrás», que empieza igual y dice lo contrario. Y el que empieza bajo y después sube
- * o da un giro («bajo a medio», «sin riesgo para los datos, pero deja pasar…», «mínimo salvo en Windows») cuenta: ante
- * la duda se avisa.
+ * cuentan; también «no hay vuelta atrás», que empieza igual y dice lo contrario. Y el que empieza bajo y después nombra
+ * otro nivel o da un giro («bajo a medio», «sin riesgo para los datos, pero deja pasar…», «mínimo salvo en Windows»).
+ * Un «bajo» que sigue contando por qué es bajo («bajo. No afloja ningún freno», «bajo: si falla, avisa») no cuenta:
+ * es lo que escriben casi todos los pedidos, y un aviso que sale siempre no se lee.
  */
 const EMPIEZA_BAJO = /^\s*(?:(?:muy|casi)\s+)?(?:baj[oa]|ning[uú]n[oa]?|nul[oa]|m[ií]nim[oa]|leve|sin\s+riesgos?|no\s+aplica|n\/a)(?![\p{L}\p{N}])/iu;
 const EMPIEZA_SIN = /^\s*(?:nada|no\s+hay)(?:\s+(?:ning[uú]n\s+)?riesgos?(?![\p{L}\p{N}])|(?=\s*(?:[.,;:(]|$)))/iu;
-// después de «bajo»: otro nivel, un giro o un verbo que cuenta lo que puede pasar
-const DESPUES_SUBE = /(?<![\p{L}\p{N}])(?:medi[oa]|moderad[oa]|alt[oa]|cr[ií]tic[oa]|grave|pero|salvo|aunque|excepto|menos|si|cuando|mientras|sin\s+embargo|pued[ea]n?|podr[ií]an?|dejan?\s+(?:pasar|de)|aflojan?|borran?|rompen?|pierden?)(?![\p{L}\p{N}])/iu;
+// después de «bajo»: otro nivel o un giro
+const DESPUES_SUBE = /(?<![\p{L}\p{N}])(?:medi[oa]|moderad[oa]|alt[oa]|cr[ií]tic[oa]|grave|pero|salvo|aunque|excepto|sin\s+embargo)(?![\p{L}\p{N}])/iu;
 function riesgoQueCuenta(riesgo) {
   const texto = String(riesgo || '');
   const m = EMPIEZA_BAJO.exec(texto) || EMPIEZA_SIN.exec(texto);

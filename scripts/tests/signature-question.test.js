@@ -2350,6 +2350,13 @@ test('SignatureQuestion_ControlChange_WholeExplanationInEmptyCommit_NoticesOff @
   assert.ok(!q.error, q.error);
   assert.ok(!/otro riesgo|commits con cambios/.test(q.pregunta), q.pregunta);
   assert.match(q.pregunta, /Hay 2 explicación\(es\) anterior\(es\) en el detalle\./, q.pregunta);
+  // «lo trae adentro» es con palabras enteras: «por medios propios» no repite un riesgo «medio»
+  const m = conCommits(t, [
+    { archivo: true, mensaje: explica('fix: uno', 'el freno deja pasar un caso.', 'frenaba de más.', 'medio') },
+    { mensaje: explica('docs: la explicación entera', 'el freno deja pasar un caso.', 'frenaba de más.', 'bajo: lo resuelve por intermedio de otro freno.') },
+  ]);
+  assert.ok(!m.error, m.error);
+  assert.match(m.pregunta, /una vuelta anterior declaró otro riesgo: «medio»/, m.pregunta);
   // la entera que NO repite el riesgo de antes: el dueño lo lee igual
   const n = conCommits(t, [...dos, { mensaje: explica('docs: la explicación entera', 'el freno de borrar deja pasar la carpeta de trabajo.', 'hacía falta.', 'bajo.') }]);
   assert.ok(!n.error, n.error);
@@ -2386,12 +2393,15 @@ test('SignatureSources_RiskThatCounts_LowThenTurnCounts_PlainLowDoesNot @T-631',
   for (const r of ['bajo a medio: afloja el freno de borrar.', 'bajo/medio, afloja el freno.', 'bajo para el arnés, alto para quien borra fuera de su carpeta.',
     'sin riesgo para los datos, pero deja pasar un rm fuera de la carpeta.', 'nada, salvo que deja de frenar los borrados.',
     'no hay riesgo de pérdida, pero afloja el freno de borrar.', 'mínimo salvo en Windows, donde deja de frenar.',
-    'ninguno conocido; el freno deja pasar comandos de hoy.', 'bajo ciertas condiciones rompe el arranque.', 'no hay vuelta atrás.',
+    'bajo en la Mac, aunque en Windows no se midió.', 'leve; sin embargo cambia el orden de los avisos.', 'no hay vuelta atrás.',
     'medio.', 'el riesgo es alto porque deja pasar comandos de hoy.', 'puede frenar de más.']) {
     assert.strictEqual(riesgoQueCuenta(r), true, `cuenta: ${r}`);
   }
   for (const r of ['bajo.', 'Bajo: sólo cambia un texto de aviso.', 'bajo, primera redacción.', 'muy bajo', 'ninguno hacia afuera.', 'ningún riesgo nuevo.',
-    'N/A', 'no aplica.', 'leve.', 'casi nulo.', 'sin riesgo.', 'no hay.', 'nada.', 'no hay ningún riesgo nuevo.', 'mínimo: es un texto.']) {
+    'N/A', 'no aplica.', 'leve.', 'casi nulo.', 'sin riesgo.', 'no hay.', 'nada.', 'no hay ningún riesgo nuevo.', 'mínimo: es un texto.',
+    // el «bajo» que cuenta por qué es bajo: lo que escriben casi todos los pedidos
+    'bajo. No afloja ningún freno: la sesión nueva tiene menos de la madre, no más.', 'bajo: si falla, avisa y sigue.',
+    'bajo. No cambia lo que frena ni lo que avisa; sólo deja de hacer una consulta que no se usaba.', 'bajo, puede tardar un poco más cuando hay muchas filas.']) {
     assert.strictEqual(riesgoQueCuenta(r), false, `no cuenta: ${r}`);
   }
 });

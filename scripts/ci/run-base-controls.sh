@@ -1559,7 +1559,11 @@ function avisoDeTapadas(a) {
 
 // El mismo aviso dentro del rojo de la revisión, antes del comando de la firma: la sesión que lo copia de ahí sin pasar
 // por `pending` se entera igual
+// En la CI este guion corre desde una copia suelta, sin el lector al lado: ahí no se puede medir, y el rojo manda a
+// `pending`, que corre en la máquina de la sesión con el lector y lo dice
 function antesDeLaFirma(a) {
+  const e = explicacionesTapadas(a.root, a.base, a.prHead || a.tip);
+  if (e && e.noMedido) return ' Ojo: antes de pedir la firma corré `pending` en la copia del pedido: dice si el cuadro de la firma tapa explicaciones de commits anteriores.';
   const aviso = avisoDeTapadas(a);
   return aviso ? ` Ojo: ${aviso.replace(/^Antes/, 'antes')}.` : '';
 }
