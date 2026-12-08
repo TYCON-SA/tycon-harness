@@ -96,7 +96,9 @@ function validarSenales(lista, paquete) {
       if (s[k] != null && !(Array.isArray(s[k]) && s[k].every((g) => typeof g === 'string' && g))) return no(`«${k}» es una lista de rutas`);
     }
     if (typeof s.says !== 'string' || !s.says.trim()) return no('falta «says»');
-    validas.push({ id: s.id, strength: s.strength, pattern: s.pattern, files: s.files || null, exclude: s.exclude || [], says: s.says.trim(), paquete });
+    // `topic` (el tema del que también es detector, lib/topics.js) se conserva y nada más: el freno no lo mira
+    validas.push({ id: s.id, strength: s.strength, pattern: s.pattern, files: s.files || null, exclude: s.exclude || [], says: s.says.trim(), paquete,
+      ...(typeof s.topic === 'string' ? { topic: s.topic } : {}) });
   });
   return { validas, avisos };
 }

@@ -41,7 +41,10 @@ const ESCAPE = `node ${MARKER} sign-file ALLOW_DOD_EVIDENCE_WRITE /repo/.advisor
 // un escape que ningún guion comprueba (el de una variable): en Windows va sólo por la terminal
 const ESCAPE_VAR = 'TYCON_TEST_GATE=1 ls';
 const GUION_SH = `bash ${RBC} approve --root /repo --entries '[]'`;
-const ofrece = (cmd, o = {}) => ow.ofrecerEnWindows({ evento: evento(cmd, o.evento), escapes: o.escapes || [], firmas: o.firmas, plataforma: o.plataforma || 'win32', gitBash: o.gitBash || CON_GIT });
+// una casa sin el arnés instalado: el comando de node de un cambio de controles sale del guion que nombra el pedido
+const CASA_SIN_ARNES = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-routes-casa-'));
+const ofrece = (cmd, o = {}) => ow.ofrecerEnWindows({ evento: evento(cmd, o.evento), escapes: o.escapes || [], firmas: o.firmas, plataforma: o.plataforma || 'win32', gitBash: o.gitBash || CON_GIT, casa: CASA_SIN_ARNES });
+const ENTRADA_DE_NODE = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js');
 
 // ── El freno ofrece sólo lo que anda (AC 1, 2) ──────────────────────────────────────────────────────────────────────
 
@@ -58,8 +61,14 @@ test('T1 Freno_WindowsPowerShell_SinCuadroNiAprobado @story-8.319 @ac-1', () => 
   assert.match(plan, /consola Bash de Git/, 'la firma que pasa en Windows: por Bash de Git o la terminal');
   assert.doesNotMatch(esc, /consola Bash de Git/, 'un escape: sólo la terminal');
   assert.match(esc, /un escape no se aprueba en la pestaña/);
-  assert.doesNotMatch(sh, /consola Bash de Git/, 'un .sh: sólo la terminal');
-  assert.match(sh, /guion de consola no se puede comprobar en la pestaña/);
+  // el cambio de controles escrito con el guion de bash: por la consola Bash de Git, con su entrada de node, o la terminal
+  assert.match(sh, /entra por node, no por el guion de bash/);
+  assert.ok(sh.includes(`node ${ENTRADA_DE_NODE} approve --root /repo --entries '[]'`), sh);
+  assert.match(sh, /consola Bash de Git/);
+  // sin Git Bash no hay consola que lo compruebe: sólo la terminal
+  const sinGit = ofrece(GUION_SH, { evento: ps, firmas: ['control-change'], gitBash: SIN_GIT });
+  assert.match(sinGit, /guion de consola no se puede comprobar en la pestaña: va sólo en la terminal/);
+  assert.doesNotMatch(sinGit, /entra por node/);
 });
 
 test('T2 Freno_WindowsSinGitBash_SoloTerminal @story-8.319 @ac-1', () => {
@@ -75,7 +84,12 @@ test('T3 Freno_WindowsBashYOtras_SegunLaFirma @story-8.319 @ac-2', () => {
   assert.match(ofrece(ESCAPE_VAR, { escapes: ['escape:TYCON_TEST_GATE'], firmas: ['escape:TYCON_TEST_GATE'] }), /va sólo en la terminal/);
   // un escape que comprueba su guion (aunque llegue como escape, fuera de su forma): como las firmas de guion
   assert.strictEqual(ofrece(ESCAPE, { escapes: ['escape:ALLOW_DOD_EVIDENCE_WRITE'], firmas: ['escape:ALLOW_DOD_EVIDENCE_WRITE'] }), '');
-  assert.match(ofrece(GUION_SH, { firmas: ['control-change'] }), /va sólo en la terminal/);
+  // el cambio de controles escrito con el guion de bash: su entrada de node firma en la pestaña; la terminal, como opción
+  const porBash = ofrece(GUION_SH, { firmas: ['control-change'] });
+  assert.match(porBash, /entra por node, no por el guion de bash: corré, solo y en su forma exacta, node /);
+  assert.ok(porBash.includes(`node ${ENTRADA_DE_NODE} approve --root /repo --entries '[]'`), porBash);
+  assert.match(porBash, /click en el cuadro de opciones o un «aprobado» escrito/);
+  assert.match(porBash, /Si no, va en la terminal de la persona: run-base-controls\.sh approve --terminal/);
   // en darwin y linux, el texto de hoy, letra por letra: ow_negar no recibe nada que lo cambie
   for (const plataforma of ['darwin', 'linux']) {
     for (const [cmd, o] of [[PLAN, {}], [ESCAPE_VAR, { escapes: ['escape:TYCON_TEST_GATE'] }], [GUION_SH, {}]]) {

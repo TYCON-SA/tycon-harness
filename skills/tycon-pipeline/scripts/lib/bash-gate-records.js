@@ -324,6 +324,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   // no se lee entero cuenta si nombra una constancia
   {
     const instalados = require('./story-gate-io.js').defaultInstalledRoots();
+    out.push(...AR.entradasDeNodeDeCopia(cmd, [cwd, sesion], instalados));
     let pendientes = [cmd];
     for (let hondo = 0; hondo < 3 && pendientes.length; hondo++) {
       const siguientes = [];
@@ -331,9 +332,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
         for (const g of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
           const deCopia = AR.firmaConGuionDeCopia(g.archivo, cmd, instalados);
           if (deCopia) { out.push(deCopia); continue; }
-          if (g.grande && (!g.texto || /control-changes|exemptions|runtime-waivers|approvals\.jsonl|adversarial-skips|pending-approvals/i.test(g.texto))) {
-            out.push(`${g.archivo} (un guion que no se lee entero y nombra una constancia)`);
-          }
+          if (AR.grandeQueNombraConstancia(g)) out.push(`${g.archivo} (un guion que no se lee entero y nombra una constancia)`);
           if (g.grande) continue;
           todos.push(...[...comandosAnidados(g.texto), ...comandosPorOtroPrograma(g.texto, cwd)].flatMap((sub) => tramos(sub)).flatMap((t) => t.split(/(?<![&>|])&(?![&>])/)));
           siguientes.push(g.texto);

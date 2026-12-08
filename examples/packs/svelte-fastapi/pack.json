@@ -25,6 +25,7 @@
     {
       "id": "usuario-actual",
       "strength": "strong",
+      "topic": "permissions",
       "files": ["**/*.py"],
       "exclude": ["**/*.test.*", "**/*.spec.*", "**/tests/**", "**/__tests__/**", "**/*Tests/**", "**/test_*.py", "**/*_test.py"],
       "pattern": "\\b(?:Depends|Security)\\(\\s*\\w*(?:user|usuario|auth|security|permission|admin|token|scope)\\w*|\\bcurrent_user\\b|\\bget_current_\\w+\\(",
@@ -33,6 +34,7 @@
     {
       "id": "filtro-por-dueno",
       "strength": "strong",
+      "topic": "permissions",
       "files": ["**/*.py", "**/*.svelte", "**/*.ts", "**/*.js"],
       "exclude": ["**/*.test.*", "**/*.spec.*", "**/tests/**", "**/__tests__/**", "**/*Tests/**", "**/test_*.py", "**/*_test.py"],
       "pattern": "\\b(?:filter|filter_by)\\([^\\n]*\\b(?:(?:[Uu]ser|[Oo]wner|[Tt]enant|[Cc]liente?|[Cc]ustomer|[Oo]rg|[Uu]suario)_?[Ii][Dd]|(?:[Uu]ser|[Uu]suario)_?[Nn]ame|[Ii][Dd]_?(?:[Uu]suario|[Cc]liente))\\b|\\b[Ww][Hh][Ee][Rr][Ee]\\b[^\\n]*\\b(?:(?:[Uu]ser|[Oo]wner|[Tt]enant|[Cc]liente?|[Cc]ustomer|[Oo]rg|[Uu]suario)_?[Ii][Dd]|(?:[Uu]ser|[Uu]suario)_?[Nn]ame|[Ii][Dd]_?(?:[Uu]suario|[Cc]liente))\\b|\\b[Aa][Nn][Dd]\\s+[\\w.\"\\[\\]]*\\b(?:(?:[Uu]ser|[Oo]wner|[Tt]enant|[Cc]liente?|[Cc]ustomer|[Oo]rg|[Uu]suario)_?[Ii][Dd]|(?:[Uu]ser|[Uu]suario)_?[Nn]ame|[Ii][Dd]_?(?:[Uu]suario|[Cc]liente))\\b\\s*(?:=|[Ii][Nn]\\b)",
@@ -41,6 +43,7 @@
     {
       "id": "rol-en-pantalla",
       "strength": "strong",
+      "topic": "permissions",
       "files": ["**/*.svelte", "**/*.ts", "**/*.js"],
       "exclude": ["**/*.test.*", "**/*.spec.*", "**/tests/**", "**/__tests__/**", "**/*Tests/**"],
       "pattern": "\\b(?:hasRole|isAdmin|tieneRol|esAdmin)\\w*\\(|\\broles?\\.(?:some|includes|find)\\(|\\buser\\??\\.role\\b|\\$page\\.data\\.(?:user|session)\\b",
@@ -53,6 +56,16 @@
       "exclude": ["**/*.test.*", "**/*.spec.*", "**/tests/**", "**/__tests__/**", "**/*Tests/**"],
       "pattern": "\\b(?:[Dd][Rr][Oo][Pp]|[Tt][Rr][Uu][Nn][Cc][Aa][Tt][Ee])\\b|\\b[Dd][Ee][Ll][Ee][Tt][Ee]\\s+[Ff][Rr][Oo][Mm]\\b(?!.*\\b[Ww][Hh][Ee][Rr][Ee]\\b)|\\b[Uu][Pp][Dd][Aa][Tt][Ee]\\b(?=.*\\b[Ss][Ee][Tt]\\b)(?!.*\\b[Ww][Hh][Ee][Rr][Ee]\\b)",
       "says": "una migración que borra o cambia datos"
+    }
+  ],
+  "topicSignals": [
+    {
+      "id": "consulta-a-la-base",
+      "topic": "database",
+      "files": ["**/*.py"],
+      "exclude": ["**/test_*.py", "**/*_test.py"],
+      "pattern": "\\bsession\\.(?:execute|query)\\(|\\bselect\\(|\\btext\\(",
+      "says": "una consulta a la base de datos"
     }
   ]
 }

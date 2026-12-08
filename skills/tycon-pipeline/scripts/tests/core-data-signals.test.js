@@ -217,7 +217,9 @@ const BIZUIT_8196 = [
 test('T5 Senal_Bizuit_LasDeAntesYLaDeSql @story-9.3 @ac-1', (t) => {
   if (!fs.existsSync(PAQUETES.bizuit.archivo)) { t.skip(NO_MEDIDO('bizuit')); return; }
   const crudas = JSON.parse(fs.readFileSync(PAQUETES.bizuit.archivo, 'utf8')).shortPathSignals;
-  for (const esperada of BIZUIT_8196) assert.deepStrictEqual(crudas.find((x) => x.id === esperada.id), esperada, esperada.id);
+  // el `topic` (el tema del que también es detector, @story-9.4) no cambia la señal del freno: se compara sin él
+  const sinTema = (s) => { if (!s) return s; const { topic, ...resto } = s; void topic; return resto; };
+  for (const esperada of BIZUIT_8196) assert.deepStrictEqual(sinTema(crudas.find((x) => x.id === esperada.id)), esperada, esperada.id);
   const sql = crudas.find((x) => x.id === 'filtro-sql');
   assert.ok(sql && sql.strength === 'strong' && sql.files.includes('**/*.sql'), JSON.stringify(sql));
   const r = disparos(t, senalesDe(t, 'bizuit'), 'db/consultas.sql', ['SELECT * FROM Deudas WHERE IdCliente = @IdCliente', 'GRANT SELECT ON Deudas TO lector', 'SELECT 1']);

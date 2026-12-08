@@ -114,7 +114,7 @@ TAL CUAL, en PowerShell 7 salvo donde diga Bash; si una salida no es la esperada
   Esperado: el primero dice «integrations.<x>: (sin valor) → true en …tycon.json»; el segundo termina sin rojo.
   Para apagar una que quedó a medias: los mismos dos comandos con false en vez de true.
 
-A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa la versión 3.7.2 (archivo engram-version
+A. engram — memoria del agente entre sesiones. No pide cuenta. El arnés fija la versión 3.7.2 (archivo engram-version
    del arnés). Sin administrador va el binario oficial de esa versión, bajado de GitHub.
    A1. $env:PROCESSOR_ARCHITECTURE
        Esperado: AMD64. Si dice ARM64, en A2 cambiá amd64 por arm64, y el número esperado es
@@ -136,7 +136,8 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
        versión hace falta: sin sqlite3 el guion de abajo no actualiza).
    Nota: la memoria viaja en los commits sólo en los repos que tienen un archivo .engram-project
    (~/.claude/tycon-harness/guides/integrations/engram-workflow.md).
-   CUANDO EL EQUIPO CAMBIE DE VERSIÓN (el arranque lo avisa): no se repite este paso. Lo hace un guion que respalda
+   CUANDO EL ARNÉS FIJE OTRA VERSIÓN: no se repite este paso. Se actualiza sola, de fondo, al cerrarse la última sesión
+   de Claude Code (el arranque lo avisa y, si no pudo, dice por qué). Para hacerlo ya, lo hace un guion que respalda
    la memoria y la cuenta antes y después; si algo baja, avisa y da el comando para volver. PARÁ y decime que cierre TODAS las sesiones de
    Claude Code y de Codex y que en una terminal corra:
        sqlite3 --version

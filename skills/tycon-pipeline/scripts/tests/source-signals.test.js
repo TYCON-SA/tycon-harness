@@ -360,6 +360,21 @@ test('T26 Cuadro_DejarPasar_OtraLineaConSenal_FrenaDeNuevo @story-8.196 @ac-13',
   }
 });
 
+// 🔴 Falla con: `validarSenales` que pierde el `topic` de una señal, o una señal con `topic` que frena distinto.
+test('T9 Signals_SenalConTema_FrenaIgual @story-9.4 @ac-5 @ac-22', (t) => {
+  const conTema = SENALES.map((s) => (s.id === 'proceso' ? { ...s, topic: 'database' } : s));
+  const v = SS().validarSenales(conTema, 'acme');
+  assert.deepStrictEqual(v.avisos, []);
+  assert.strictEqual(v.validas.find((s) => s.id === 'proceso').topic, 'database');
+  assert.strictEqual(v.validas.find((s) => s.id === 'autorizacion').topic, undefined, 'sin topic no aparece');
+  const d = repo(t, { 'src/a.tsx': 'uno\n' });
+  escribir(d, 'src/a.tsx', 'uno\nexecuteQuery("x");\n');
+  const sin = frenar(carril([d]), home(t), [d]);
+  const con = frenar(carril([d]), home(t), [d], conSenales(conTema));
+  assert.ok(sin && sin.huella, JSON.stringify(sin));
+  assert.deepStrictEqual([con.texto, con.huella], [sin.texto, sin.huella]);
+});
+
 // El freno entero, como lo corre el gancho de guardar: el paquete de la prueba se instala en una carpeta propia.
 function conPaquete(t) {
   const dir = tmp(t, 'datos-packs-');

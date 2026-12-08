@@ -1,0 +1,59 @@
+{
+  "__doc": "engram se actualiza solo a la versión que fija el arnés: al cerrarse una sesión de Claude Code, el gancho lanza de fondo engram-upgrade.js cuando no queda ningún proceso de engram. Lo que el banco fija: nunca frena ni imprime, y con una casa de laboratorio (la del banco no es la de la cuenta) o con el interruptor en 0 no lanza nada ni deja estado. El proceso de fondo, la espera, el intento por día y el estado están en scripts/tests/engram-auto-upgrade.test.js.",
+  "hooks": [
+    {
+      "hook": "engram-auto-upgrade.js (la sesión se cerró, sólo Claude)",
+      "script": "${TCG}/scripts/hooks/engram-auto-upgrade.js",
+      "event": "SessionEnd",
+      "matcher": "*",
+      "cases": [
+        {
+          "id": "casa-de-laboratorio-no-lanza",
+          "type": "must-stay-quiet",
+          "tools": [
+            "claude"
+          ],
+          "__doc": "Con una casa que no es la de la cuenta, el cierre sale 0, sin salida y sin lanzar la actualización: ni estado ni registro. ROJO PREVIO: actualizar el engram de la máquina desde un laboratorio.",
+          "stdin": {
+            "hook_event_name": "SessionEnd",
+            "session_id": "bench-eau1",
+            "reason": "exit"
+          },
+          "expect": {
+            "exit": 0,
+            "file_absent": [
+              "${SANDBOX_HOME}/.claude/.tycon-pipeline/engram-auto-upgrade.json",
+              "${SANDBOX_HOME}/.claude/.tycon-pipeline/engram-auto-upgrade.log",
+              "${SANDBOX_HOME}/.tycon/state/engram-auto-upgrade.json"
+            ]
+          },
+          "asymmetry": "Codex no avisa el cierre de una sesión (declarado en adapters/codex/hooks.json): con Codex solo, queda el aviso del arranque con el comando."
+        },
+        {
+          "id": "apagado-no-lanza",
+          "type": "must-stay-quiet",
+          "tools": [
+            "claude"
+          ],
+          "__doc": "Con TYCON_ENGRAM_AUTO_UPGRADE=0 el cierre sale 0, sin salida y sin estado. ROJO PREVIO: actualizar con el interruptor apagado.",
+          "env": {
+            "TYCON_ENGRAM_AUTO_UPGRADE": "0"
+          },
+          "stdin": {
+            "hook_event_name": "SessionEnd",
+            "session_id": "bench-eau2",
+            "reason": "exit"
+          },
+          "expect": {
+            "exit": 0,
+            "file_absent": [
+              "${SANDBOX_HOME}/.claude/.tycon-pipeline/engram-auto-upgrade.json",
+              "${SANDBOX_HOME}/.tycon/state/engram-auto-upgrade.json"
+            ]
+          },
+          "asymmetry": "Codex no avisa el cierre de una sesión (declarado en adapters/codex/hooks.json): con Codex solo, queda el aviso del arranque con el comando."
+        }
+      ]
+    }
+  ]
+}

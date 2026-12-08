@@ -437,11 +437,22 @@ Esto no firma en Windows:
 - **La consola PowerShell.** Su línea no dice qué comando corre, así que no se puede comparar con lo que aprobaste. El
   freno lo niega antes de usar tu aprobación, y dice que se corra por Bash o con `--terminal`.
 - **La delegación y «hecho y avisado».** Nada se firma sin una acción tuya.
-- **Un escape que ningún guion comprueba y un guion de consola** (`run-base-controls.sh`). Van en tu terminal. El escape
-  de una variable, o el de `marker.js` que mira sólo el freno (cerrar la ejecución, apagar el modo autónomo), no deja
-  un pedido que un guion pueda comprobar. El guion de consola se identifica con un número de proceso de Git Bash, que no
-  es el de Windows. Un escape que comprueba su guion (`set-check --force-manual`, `check-count --trust-ran`,
-  `sign-file`) sí se firma con tu click o tu «aprobado»: corrido solo y en su forma exacta, es una firma de guion.
+- **Un escape que ningún guion comprueba.** Va en tu terminal. El escape de una variable, o el de `marker.js` que mira
+  sólo el freno (cerrar la ejecución, apagar el modo autónomo), no deja un pedido que un guion pueda comprobar. Un
+  escape que comprueba su guion (`set-check --force-manual`, `check-count --trust-ran`, `sign-file`) sí se firma con tu
+  click o tu «aprobado»: corrido solo y en su forma exacta, es una firma de guion.
+- **Un guion de consola corrido con bash** (`bash …/run-base-controls.sh approve`). Entre la consola de la herramienta y
+  el bash del guion queda un proceso que termina apenas lo lanza, y la cadena de procesos con que se comprueba tu click
+  se corta ahí. Por la pestaña no firma; en tu terminal, con `--terminal`, sí.
+
+**El cambio de controles se firma con tu click, por su entrada de node.** En Windows la firma de un cambio de controles
+(y la refirma tras traer main) se pide con `node <arnés instalado>/scripts/ci/run-base-controls-window.js approve …`, con
+los mismos argumentos que el guion de bash: es el mismo programa, lanzado directo por la consola Bash de Git, así que la
+cadena de procesos llega entera y tu click en el cuadro (o tu «aprobado») la firma como cualquier firma de `marker.js`.
+`run-base-controls.sh pending` ya da ese comando en Windows. Si el agente la pide con el guion de bash, el freno la
+niega sin usar tu aprobación y le da el comando de node. Vale sólo la entrada del arnés instalado: la de una copia de
+trabajo se niega, como el guion de una copia. En Mac y Linux la firma sigue con el guion de bash, y la entrada de node
+no firma desde una pestaña; en tu terminal pide «apruebo», igual que el guion de bash.
 
 Una consola de fondo viva frena, y también una PowerShell viva, porque no se puede leer qué corre. Se cierra, o se firma en
 la terminal. El `owner-wait` y el vigilante de sólo lectura, corridos desde la consola Bash de Git, no frenan. El cuidador
@@ -451,7 +462,8 @@ proceso, y dice que el `owner-wait` no hace falta pararlo.
 **El freno ofrece sólo lo que anda en tu consola.** En Windows la firma por cuadro o por «aprobado» anda sólo desde la
 consola Bash de Git. Si el agente pidió la firma desde la consola PowerShell, el freno no le ofrece la ventana, el cuadro
 ni el «aprobado»: le dice que la corra por la consola Bash de Git (si está) o te da la forma de la terminal. Un escape que
-ningún guion comprueba o un guion `.sh` van sólo por la terminal, también desde Bash de Git. La lista de firmas guarda con qué consola se pidió cada
+ningún guion comprueba va sólo por la terminal, también desde Bash de Git; el cambio de controles pedido con el guion de
+bash se niega con su comando de node, que sí firma desde Bash de Git. La lista de firmas guarda con qué consola se pidió cada
 una, y `owner-next` le da a la coordinadora la terminal en lugar del cuadro cuando el cuadro no firmaría; lo mismo con una
 firma que no se da desde la pestaña de otra sesión. Los salteos con constancia (el del pase adversarial y el de «pruebas
 primero») y cerrar una ejecución con un control en rojo son la excepción: la coordinadora muestra su cuadro, y con tu
@@ -477,6 +489,12 @@ Los límites de esto:
   tu aprobación se pierde: hay que pedirla de nuevo.
 - El gancho que anota tu aprobación se midió en una sesión sin pantalla (`claude -p`), no en una con pantalla.
 - Un motivo con acentos todavía no se probó de punta a punta.
+- El freno comprueba tu click sólo en la casa de la cuenta, a propósito: una carpeta que pone el ambiente no confirma
+  nada. Una sesión con una casa de prueba (`USERPROFILE` o `HOME` cambiados) guarda su conversación en esa casa, y ahí
+  el click no vale: para probar una firma con un click en un laboratorio, abrí la sesión con la casa de la cuenta. Lo
+  mismo con `CLAUDE_CONFIG_DIR`, también si la usás todos los días: con esa variable ninguna firma sale con un click, y
+  hay que abrir la sesión sin ella. En los dos casos la negativa dice la causa y dónde está la conversación. Pasa igual
+  en Mac y en Linux.
 
 ### En Linux
 
