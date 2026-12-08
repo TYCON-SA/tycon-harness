@@ -315,10 +315,13 @@ function ensure({ tree = DEFAULT_TREE, env = process.env, platform = process.pla
     let probadoLargo = false;
     if (cur.pasajera && largo > probeMs) { cur = probe(p.bin, { cache: false, timeoutMs: largo }); probadoLargo = true; }
     if (cur.ok && cur.version === list.version) {
-      if (rec.last_failure || rec.incompatible) { delete rec.last_failure; delete rec.incompatible; delete rec.incompatible_por; writeRecord(null, rec); }
+      if (rec.last_failure || rec.incompatible || rec.pasajeras) { delete rec.last_failure; delete rec.incompatible; delete rec.incompatible_por; delete rec.pasajeras; delete rec.pasajeras_de; writeRecord(null, rec); }
       return { status: 'ok', reason: null, version: cur.version, notice: null };
     }
     // un `current` que no arranca: se saca el ENLACE, nunca la carpeta; los hooks vuelven a `node`
+    // el binario al que lleva current, antes de sacarle el enlace: si la versión guardada es el mismo, no se espera dos veces
+    let curReal = null;
+    if (probadoLargo) { try { curReal = fs.realpathSync(p.bin); } catch (_) { curReal = null; } }
     if (!cur.ok && (!cur.pasajera || probadoLargo) && TH.isLink(p.current)) { TH.removeLink(p.current); log(`node del arnés: current no arranca (${cur.reason}): saqué el enlace, la carpeta queda`); }
     // la versión de la lista ya está en versions/ y sana (la huella del binario es la de la lista y dice su versión): se
     // vuelve a enlazar sin bajar nada — es la anterior que se guarda para volver atrás. Si no está sana, la
@@ -329,14 +332,14 @@ function ensure({ tree = DEFAULT_TREE, env = process.env, platform = process.pla
       let same = false;
       try { same = sha256File(kb) === entry.binarySha; } catch (_) { same = false; }
       // el mismo binario que current, ya mirado con el plazo largo: no se espera dos veces
-      const mismo = probadoLargo && (() => { try { return fs.realpathSync(kb) === fs.realpathSync(p.bin); } catch (_) { return false; } })();
+      const mismo = Boolean(curReal) && (() => { try { return fs.realpathSync(kb) === curReal; } catch (_) { return false; } })();
       const kp = !same ? { ok: false } : mismo ? cur : probe(kb, { cache: false, timeoutMs: largo });
       if (same && kp.ok && kp.version === list.version) {
         const before = TH.linkTarget(p.current);
         try {
           TH.pointLink(p.current, kept, { platform });
           if (before && path.basename(before) !== list.version) rec.previous = path.basename(before);
-          delete rec.last_failure; delete rec.incompatible; delete rec.incompatible_por;
+          delete rec.last_failure; delete rec.incompatible; delete rec.incompatible_por; delete rec.pasajeras; delete rec.pasajeras_de;
           writeRecord(null, rec);
           log(`node del arnés: ${list.version} ya estaba en ${fwd(kept)} y sano: enlazado sin bajar nada`);
           return { status: 'installed', reason: null, version: list.version, notice: null };
