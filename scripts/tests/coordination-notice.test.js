@@ -1255,8 +1255,16 @@ test('T29 Porton_LentoLoDiceYAvisa — la coordinadora ve el portón lento vivo,
 
 // ── The review questions without an answer ──────────────────────────────────────────────────────────────────────
 
-test('T56 CoordinationNotice_LasPreguntasDeRevisionSinRespuesta @story-8.221 @ac-37 @ac-47: la designada ve cada pregunta, sus minutos y su celda; otra sesión no', () => {
+test('T56 CoordinationNotice_LasPreguntasDeRevisionSinRespuesta @story-8.221 @ac-37 @ac-47: la designada ve cada pregunta, sus minutos y su celda; otra sesión no', (tc) => {
   const t = toy();
+  // los minutos de «dueño ausente» y su celda salen de la configuración del arnés que resuelve la variable o el enlace
+  // de la máquina (team-repos.json). Sin la variable se leía la del arnés instalado en la máquina, y donde la
+  // organización puso otros minutos la prueba salía roja (T-703). Con una copia del arnés sin configuración valen los de
+  // fábrica, como en la CI
+  const antesGuides = process.env.TYCON_GUIDES_DIR;
+  process.env.TYCON_GUIDES_DIR = harnessCopy();
+  assert.ok(!fs.existsSync(path.join(process.env.TYCON_GUIDES_DIR, 'team-repos.json')), 'la copia no trae configuración de la organización');
+  tc.after(() => { if (antesGuides === undefined) delete process.env.TYCON_GUIDES_DIR; else process.env.TYCON_GUIDES_DIR = antesGuides; });
   session(t, 's-a', 'Uno');
   const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
   PR.anotarPregunta({ estado: t.state, sesion: 's-a', kind: 'plan', huella: 'h1', ahora: mins(5) });
