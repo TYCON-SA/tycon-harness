@@ -207,6 +207,15 @@ test('T4 BashGateClock_TimeoutEnv_Bounds @story-8.308 @ac-4 — sólo un entero 
   assert.strictEqual(segundosDelReloj('50'), 50);
 });
 
+test('T4b BashGateClock_WriteGateDefault_IsFifty — sin la variable, el freno de escrituras espera 50 s, no 20', () => {
+  // 🔴 rojo si: el freno de escrituras vuelve a 20 s de fábrica → en una máquina cargada o lenta corta comando tras
+  // comando sin llegar a decidir (8/12: tres cortes seguidos con 2 % de memoria libre).
+  const { segundosDelFrenoDeEscrituras } = require(RELOJ);
+  assert.strictEqual(segundosDelFrenoDeEscrituras({}), 50);
+  for (const v of ['0', '51', '09', 'abc', '']) assert.strictEqual(segundosDelFrenoDeEscrituras({ TYCON_BASH_GATE_TIMEOUT_S: v }), 50, String(v));
+  assert.strictEqual(segundosDelFrenoDeEscrituras({ TYCON_BASH_GATE_TIMEOUT_S: '7' }), 7);
+});
+
 /** El freno de verdad en un repo de juguete con una historia. */
 function freno(t, argsPrevios = []) {
   const c = corral(t);

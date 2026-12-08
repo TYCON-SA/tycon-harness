@@ -195,6 +195,12 @@ function resolveCommit(root, rev) {
 // banco, memoria, evidencias), y leído entero por cada versión que se mira la validación se quedaba sin memoria cerca de
 // los 2 GB. El código que recorre un control toca pocas carpetas, y cada una sigue siendo un solo `cat-file`.
 const ARBOLES = new Map();
+// Los textos se guardan por repo y por blob, no por versión: el mismo blob tiene el mismo texto en todas. La base y la
+// punta de un pedido comparten casi todos sus archivos, y la carpeta que ya se leyó en una versión no lanza otro git
+// en la otra si no cambió nada. Eran dos lecturas por carpeta en cada lista de una firma, y con la máquina cargada cada
+// proceso de git cuenta: el armado de la lista corre dentro del reloj del freno de firmas.
+const TEXTOS = new Map();
+const textosDe = (root) => { if (!TEXTOS.has(root)) TEXTOS.set(root, new Map()); return TEXTOS.get(root); };
 const rutaSimple = (p) => !/\/\/|(^|\/)\.\.?(\/|$)|\/$|\\/.test(p);
 const carpetaDe = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 function arbol(root, rev) {
@@ -204,7 +210,7 @@ function arbol(root, rev) {
   const r = git(root, ['ls-tree', '-r', '-t', '-z', '--full-tree', rev], { allowFail: true });
   let t = null;
   if (r.status === 0) {
-    t = { entradas: new Map(), textos: new Map(), porCarpeta: new Map(), leidas: new Set() };
+    t = { entradas: new Map(), textos: textosDe(root), porCarpeta: new Map(), leidas: new Set() };
     for (const linea of r.stdout.split('\0')) {
       const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]+)$/.exec(linea);
       if (!m) continue;
@@ -1866,7 +1872,7 @@ function selloDelRango() {
 
 // El chequeo previo del freno (TYCON_SIGN_PRECHECK) de una firma por rango trae la lista que el freno ya armó para su
 // cuadro en la misma decisión (BASE_CONTROLS_PRECHECK_LIST, `{ entries, sello }`), y no se vuelve a armar: eran unos
-// segundos de los 20 del freno (fila A10). Se reusa sólo con el sello de ahora: si un commit se movió, se arma de nuevo.
+// segundos del reloj del freno (fila A10). Se reusa sólo con el sello de ahora: si un commit se movió, se arma de nuevo.
 // Nunca fuera del chequeo, ni en la terminal: lo que firma se arma siempre desde el pedido. Lo que sigue (la huella del
 // comando, la punta de la carpeta) se comprueba igual sobre la lista reusada
 function listaDelChequeo() {

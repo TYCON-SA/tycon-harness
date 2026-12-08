@@ -329,7 +329,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": 20000,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {
@@ -879,7 +879,7 @@
     },
     {
       "salidas_1_a_proposito": [],
-      "reloj_propio_ms": 20000,
+      "reloj_propio_ms": 50000,
       "timeout_del_instalador": null,
       "lanzador": null,
       "plataformas": {

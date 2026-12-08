@@ -6267,6 +6267,12 @@
       "requiere": []
     },
     {
+      "__nota": "la firma de controles por rango con la máquina cargada o lenta: el armado de la lista espera lo que le queda al freno de seguridad (menos la reserva para lo que sigue, entre un piso y un techo) y no un plazo fijo; la coordinadora que pasa la firma espera el techo y la oficina el piso; si igual no termina no hay lista, el freno entero niega con un solo motivo (repetir el comando, sin mandar a armar el pedido de nuevo) y no corre el chequeo; la clase de la firma espera sólo lo que le queda al freno, y sin clase a tiempo el freno niega sin pedirle nada al dueño. El guion lento se simula: la prueba no espera ni carga la máquina. Además, con el guion de verdad sobre un repo de juguete: una carpeta que el pedido no cambia se lee una vez y no una por versión (salteada en Windows: el git que cuenta es de bash); y la lista de ganchos le deja a cada freno con reloj propio más tiempo que su reloj.",
+      "raiz": "arnes",
+      "ruta": "tests/range-list-under-load.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la trampa de errores del freno de comandos deja su línea en hook-errors.log (renglón y texto del guion, con sello y renglón en blanco; nunca el comando) cuando lo hace dejar pasar; la salida normal no escribe. Corre una copia del freno con un renglón que falla.",
       "raiz": "arnes",
       "ruta": "tests/safety-guard-err-trap.test.js",
