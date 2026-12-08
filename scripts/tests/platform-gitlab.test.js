@@ -860,3 +860,15 @@ test('T30 Gitlab_Pending_ThroughTheDoor @fix-T-596', async () => {
   assert.deepStrictEqual([ajeno.ok, ajeno.reason], [false, 'rechazado']);
   assert.ok(!m.llamadas().some((x) => /otro%2Fproyecto/.test(x.ruta)));
 });
+
+// 🔴 Falla con (T-631, revisión a posteriori del #2404): una cuenta con permiso bajo crea el issue y GitLab descarta la
+//    etiqueta callado; el conector no avisaba, el pendiente no se encuentra por su etiqueta y se crea otra vez cada noche.
+test('T31 Gitlab_Pending_TagDropped_Warns @T-631', async () => {
+  const m = mundoDePendientes({ sinEtiquetas: true });
+  const a = await pendiente(m, 'pending.create', { kind: 'deuda', key: 'DEF-21', title: 'sin etiqueta' });
+  assert.strictEqual(a.ok, true, JSON.stringify(a));
+  assert.ok((a.value.warnings || []).some((w) => /quedó sin la etiqueta pendiente\/deuda/.test(w)), JSON.stringify(a.value));
+  const n = mundoDePendientes();
+  const b = await pendiente(n, 'pending.create', { kind: 'deuda', key: 'DEF-22', title: 'con etiqueta' });
+  assert.deepStrictEqual(b.value.warnings, [], JSON.stringify(b.value));
+});

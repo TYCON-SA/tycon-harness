@@ -733,3 +733,34 @@ test('T42 ClickUp_Pending_ThroughTheDoor @fix-T-596', async (t) => {
   const c = await PD.run('pending.close', { id: a.value.id, outcome: 'descartado', reason: 'no va' }, { env: m.env });
   assert.deepStrictEqual(c.value, { id: a.value.id, outcome: 'descartado' }, JSON.stringify(c));
 });
+
+// ── T-631: lo que encontró la revisión a posteriori del #2404 ─────────────────────────────────────────────────────────
+
+// 🔴 Falla con: la lista trae las tareas de otra lista agregadas a la de los pendientes (`include_timl`), pero cerrar
+//    exigía que la lista propia de la tarea fuera ésa: un pendiente movido se listaba abierto y no se podía cerrar.
+test('T43 ClickUp_Pending_AddedFromAnotherList_Closes @T-631', async (t) => {
+  const m = await mundoDePendientes(t);
+  m.st.tareas.movida7 = { ...tareaPendiente('movida7', 'deuda', 'DEF-7 · movida desde la lista de historias', { lista: L.story }), locations: [{ id: PENDIENTES }] };
+  const r = await m.pendiente('pending.close', { id: 'movida7', outcome: 'hecho', reason: 'listo' });
+  assert.deepStrictEqual(r.value, { id: 'movida7', outcome: 'hecho' }, JSON.stringify(r));
+  assert.strictEqual(m.st.tareas.movida7.status.status, 'Closed');
+  // el estado cerrado sale de la lista propia de la tarea, no de la de los pendientes
+  assert.ok(m.de('GET', new RegExp(`^/list/${L.story}$`)).length, 'leyó los estados de su lista propia');
+  // una de otra lista que NO está agregada a ésta sigue sin cerrarse
+  m.st.tareas.ajena6 = tareaPendiente('ajena6', 'deuda', 'DEF-6 · de otra lista', { lista: L.story });
+  const a = await m.pendiente('pending.close', { id: 'ajena6', outcome: 'hecho', reason: 'no' });
+  assert.deepStrictEqual([a.ok, a.reason], [false, 'rechazado']);
+});
+
+// 🔴 Falla con: una cuenta que no puede poner etiquetas crea la tarea sin ella y el conector no avisa: el pendiente no se
+//    encuentra por su etiqueta y el proceso de la noche lo crea otra vez cada noche.
+test('T44 ClickUp_Pending_TagDropped_Warns @T-631', async (t) => {
+  const m = await mundoDePendientes(t, { st: { sinEtiquetas: true } });
+  const a = await m.pendiente('pending.create', { kind: 'deuda', key: 'DEF-21', title: 'sin etiqueta' });
+  assert.strictEqual(a.ok, true, JSON.stringify(a));
+  assert.ok((a.value.warnings || []).some((w) => /quedó sin la etiqueta pendiente\/deuda/.test(w)), JSON.stringify(a.value));
+  // con la etiqueta, ningún aviso
+  const n = await mundoDePendientes(t);
+  const b = await n.pendiente('pending.create', { kind: 'deuda', key: 'DEF-22', title: 'con etiqueta' });
+  assert.deepStrictEqual(b.value.warnings, []);
+});
