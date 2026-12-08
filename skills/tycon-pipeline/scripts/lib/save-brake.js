@@ -1393,6 +1393,7 @@ const textoSinPreparar = () => `🔒 el pull request sale después de preparar: 
 const textoSalidaDelPedido = (story, sid) => `   Si este pedido no es de la historia ${story}, la coordinadora cierra la ejecución con node ${require('./story-gate.js').MARKER_JS} clear-session ${sid} y se reabre cuando entre.`;
 const textoCambio = (repo) => `🔒 el código cambió después de preparar el pull request (${repo}): volvé a correr los revisores de lo que cambió y ${cerrarPaso11()}.`;
 const textoEmpujado = (repo) => `🔒 lo empujado a la rama no es lo preparado (${repo}): empujá la rama de trabajo (\`git push\`) antes de marcar listo o mergear el pull request.`;
+const textoSinSeguir = (repo, rutas) => `🔒 lo empujado a la rama no es lo preparado (${repo}): lo preparado tiene archivos sin seguir que la rama no tiene: ${rutas.slice(0, 5).join(', ')}${rutas.length > 5 ? ` y ${rutas.length - 5} más` : ''}. Si van en el pull request, commitealos y empujalos; si no, sacalos de la copia (o agregalos a \`.git/info/exclude\`) y repetí «Preparar el pull request» (${cerrarPaso11()}).`;
 const textoSinRemota = (repo) => `🔒 no pude leer lo empujado a la rama (${repo}): sin su rama de seguimiento no sé qué sale. Empujala con \`git push -u origin <rama>\` antes de marcar listo o mergear el pull request.`;
 const textoSinPunta = (repo, motivo) => `🔒 no pude comprobar lo empujado a la rama (${repo}: ${motivo}): sin leer su punta en el remoto no sé qué sale en el pull request. Revisá la conexión con el remoto y volvé a intentarlo.`;
 const textoNoComprobado = (motivo) => `🔒 no pude comprobar que el código es el que se preparó (${motivo}): repetí «Preparar el pull request».`;
@@ -1501,7 +1502,12 @@ function preparado(m, salientes = []) {
         if (c.error) return { texto: textoSinPunta(f.repo, c.error) };
         // por el árbol, sin el atajo de la cabeza: con la foto tomada sin commitear, el remoto en el commit de antes
         // de preparar es justo lo que no tiene que salir
-        if (c.arbol !== f.arbol) return { texto: textoEmpujado(f.repo) };
+        if (c.arbol !== f.arbol) {
+          // la diferencia puede ser sólo lo sin seguir que entró en la foto: empujar no la arregla, así que se nombra
+          const s2 = so.sinSeguirQueSeparan(f.repo, f.arbol, c.arbol);
+          if (s2.rutas && s2.rutas.length) return { texto: textoSinSeguir(f.repo, s2.rutas) };
+          return { texto: textoEmpujado(f.repo) };
+        }
         continue;
       }
       const c = so.arbolDelCommit(f.repo, s.origen);
@@ -2092,7 +2098,8 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
   };
   // una corrida que salió 0 sin correr ninguna prueba no es verde (@story-9.3); si no se sabe cuántas, sigue como antes
   const { cuantasPruebas } = require('./zero-tests.js');
-  const sinPruebas = (p) => !!p && p.codigo === 0 && cuantasPruebas(p.salida, p.comando) === 0;
+  // la cuenta que `adhoc test` hizo sobre la salida entera; una corrida anotada antes de que la guardara, sobre lo guardado
+  const sinPruebas = (p) => !!p && p.codigo === 0 && (Object.prototype.hasOwnProperty.call(p, 'cuantas') ? p.cuantas : cuantasPruebas(p.salida, p.comando)) === 0;
   const verde = (p, huella) => !!p && p.codigo === 0 && !sinPruebas(p) && p.huella === huella && base.huellaCompleta(huella);
   const porqueDe = (p) => (!p ? 'no hay una corrida de pruebas' : p.codigo !== 0 ? `la última corrida salió con ${p.codigo}`
     : sinPruebas(p) ? 'la última ejecución no corrió ninguna prueba (sin pruebas no es verde): no hay pruebas' : 'el código cambió después de la última corrida');
@@ -2221,6 +2228,8 @@ function textoCreaUnaRama({ rama = 'main', repo = '' } = {}) {
     `🔒 GUARDAR: creá una rama. Este camino corto pasó el tope de archivos, y su código no se guarda en la rama principal (${rama})${repo ? ` de ${repo}` : ''}.`,
     '  Creá vos una rama y guardá ahí, con las pruebas en verde:',
     '   git switch -c <nombre>',
+    '  Si esta carpeta es la copia compartida del repo (de ella cuelgan worktrees de trabajo), la rama va en un worktree',
+    '  propio, no ahí: los pasos para llevar lo que está sin commitear, en guides/git-worktrees.md §«La copia compartida».',
     '  Cómo seguir: creá la rama y volvé a guardar ahí.',
   ].join('\n');
 }

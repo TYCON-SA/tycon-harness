@@ -19,6 +19,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+// un guion más grande que lo que el freno lee entero: sale del tope, así sigue siéndolo si el tope cambia
+const MAS_QUE_EL_TOPE = require(path.join(__dirname, '..', 'lib', 'bash-gate-words.js')).GUION_TOPE + 44 * 1024;
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
@@ -169,11 +171,16 @@ test('T24 BashWrite_SoloCuentanLasAsignacionesQueQuedanPuestas', () => {
     // el texto del destino aparece antes como lectura y después como escritura, con la variable reasignada
     assert.deepEqual(uno('SP=/tmp/x; echo $SP/a.cs; SP=/repo; cat > $SP/a.cs').sinResolver, ['SP']);
   });
-  // y no se vuelve lento con un heredoc enorme
-  const grande = `SP=/tmp/x; cat > $SP/a.cs <<'EOF'\n${'linea con  espacios\n'.repeat(20000)}EOF`;
-  const t0 = Date.now();
-  bash.destinosResueltos(grande, '/repo');
-  assert.ok(Date.now() - t0 < 1000, `tardó ${Date.now() - t0} ms`);
+  // y no se vuelve lento con un heredoc enorme. Se mide cómo crece (el heredoc entero contra uno de un octavo), no contra
+  // un tope fijo: en la cola de merge, con cuatro suites a la vez, el tope de 1 s falló sin que nada creciera de más (acá
+  // tarda menos de 100 ms). Lineal da unas 8 veces; cuadrático, 64
+  const heredoc = (k) => `SP=/tmp/x; cat > $SP/a.cs <<'EOF'\n${'linea con  espacios\n'.repeat(k)}EOF`;
+  const medir = (texto) => { const t0 = process.hrtime.bigint(); bash.destinosResueltos(texto, '/repo'); return Number(process.hrtime.bigint() - t0) / 1e6; };
+  medir(heredoc(20000 / 8));
+  const chico = medir(heredoc(20000 / 8));
+  const ms = medir(heredoc(20000));
+  assert.ok(ms < chico * 24 + 300, `el heredoc entero tardó ${ms.toFixed(0)} ms y el de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
+  assert.ok(ms < 15000, `tardó ${ms.toFixed(0)} ms`);
 });
 
 // T26 — el lector es CONSERVADOR. Una asignación cuenta sólo si seguro quedó puesta
@@ -613,7 +620,7 @@ test('T36 GuionEnArchivoDetrasDeEnvoltoriosOpcionesYEnlaces_Frena', () => {
     guion('p.py', PY); guion('evil.py', PY); guion('p.js', JS); guion('pkg/__main__.py', PY);
     fs.chmodSync(guion('x.py', '#!/usr/bin/env python3\n' + PY), 0o755);
     guion('pl.pl', "open(F, '>specs/story-x.md'); print F 'x';\n");
-    guion('big.py', PY + '#' + 'a'.repeat(300 * 1024) + '\n');
+    guion('big.py', PY + '#' + 'a'.repeat(MAS_QUE_EL_TOPE) + '\n');
     guion('nul.js', JS.trim() + ' // \u0000\n');
     guion('imp.py', 'import evil\n');
     guion('ap.py', "import argparse\na = argparse.ArgumentParser(); a.add_argument('f'); f = a.parse_args().f\nopen(f, 'w').write('x')\n");

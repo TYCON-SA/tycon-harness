@@ -3,9 +3,9 @@
   "files": [
     { "copy": "lib/shell-parse.js", "source": "scripts/lib/shell-parse.js", "reviewed": "2d61d6b27d32c3bd4ab95b8d3096e6689e7342ca" },
     { "copy": "lib/repos-root.js", "source": "scripts/lib/repos-root.js", "reviewed": "70805291e204f9c47ee56e6076fc171ef8fbc82a" },
-    { "copy": "lib/tycon-config.js", "source": "scripts/lib/tycon-config.js", "reviewed": "0e95387895ae42e6a83a77f2c6c2036a8c67ebd8" },
+    { "copy": "lib/tycon-config.js", "source": "scripts/lib/tycon-config.js", "reviewed": "4adb5ca8faba0b608a16bd26099591f531ac7e29" },
     { "copy": "lib/skills-dir.js", "source": "scripts/lib/skills-dir.js", "reviewed": "83c4b0acabe8fabb8acbe462b916fbea629b404f" },
-    { "copy": "lib/guard-record.js", "source": "scripts/lib/guard-record.js", "reviewed": "f750e7e16a4cf569299ec76fdf6630794dbdb97f" },
+    { "copy": "lib/guard-record.js", "source": "scripts/lib/guard-record.js", "reviewed": "21bf65f784b678dedbb41d4d17a3b479b752fe76" },
     { "copy": "lib/legacy-names.js", "source": "scripts/lib/legacy-names.js", "reviewed": "32d858e1d4b7b810c7958b3bdc52b75167777bc4" },
     { "copy": "setup/harness/tycon-home.js", "source": "scripts/setup/harness/tycon-home.js", "reviewed": "ff2f1218d8e4f7b04e8884c4ec7a2f613ea8cd6c" }
   ]

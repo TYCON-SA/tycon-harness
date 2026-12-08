@@ -57,7 +57,8 @@ test('T68 Board_Grouped: las filas van en el orden de la semana y por su orden, 
   assert.strictEqual(t.filas[3].marca, 'riesgo', 'en riesgo va a «En curso» con esa marca');
   assert.strictEqual(t.filas[4].fin, 'sin hora estimada');
   assert.strictEqual(t.filas[2].fin, 'dom 09:10', 'un hecho dice su hora real');
-  assert.deepStrictEqual(t.teToca, ['Firmar el ok de guardar de la B']);
+  // la fila en firma entra sola en «Te toca», después de las líneas de la coordinadora
+  assert.deepStrictEqual(t.teToca, ['Firmar el ok de guardar de la B', 'Firmar: Primero de hoy']);
   assert.ok(!('resumen' in t), 'meta.resumen se ignora: la línea de arriba se arma sola (8.198, AC 28)');
   assert.strictEqual(t.actualizado, 'dom 10:55');
   assert.ok(!('agentes' in t), 'los escritorios salen de /wip: el tablero no los repite');

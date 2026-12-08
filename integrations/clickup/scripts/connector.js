@@ -1,6 +1,6 @@
 'use strict';
 // connector.js — el conector de ClickUp: atiende las operaciones que declara su integration.json (las del pedido de
-// trabajo y lo asignado) y contesta siempre dentro del contrato de la capa. Las demás (los pedidos de cambio, la CI, la
+// trabajo, lo asignado y los pendientes del equipo, pending.js) y contesta siempre dentro del contrato de la capa. Las demás (los pedidos de cambio, la CI, la
 // cola) son de la plataforma del código: contestan no_soportado.
 
 const W = require('./work-items.js');
@@ -29,7 +29,7 @@ async function asignados(args, ctx) {
   return { ok: true, value };
 }
 
-const OPERACIONES = { ...W, 'assigned.list': asignados };
+const OPERACIONES = { ...W, ...require('./pending.js'), 'assigned.list': asignados };
 
 function run(operacion, args, ctx) {
   const f = OPERACIONES[operacion];

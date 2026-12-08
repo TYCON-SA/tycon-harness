@@ -3,7 +3,8 @@
  * bash-gate-signed-folders.js — la consola no borra ni mueve las firmas de las exenciones del repo (T-572).
  *
  * Las exenciones de una historia (`.tycon/exemptions/`, y el archivo viejo `.tycon/exemptions.jsonl`) y las exenciones
- * en vivo de un criterio (`.tycon/runtime-waivers/`, y su `.jsonl`) son firmas de la persona. Escribirlas a mano ya frena
+ * en vivo de un criterio (`.tycon/runtime-waivers/`, y su `.jsonl`) son firmas de la persona; el registro del modo de
+ * trabajo (`.tycon/work-mode-choices/`) es la elección del dev, con su click. Escribirlas a mano ya frena
  * (bash-gate-records.js, como cualquier constancia). Este freno cubre lo otro: sacarlas del repo con `rm`, `mv`,
  * `git rm` (también con `--cached`, que las saca del commit), `git mv`, `trash`, `shred`, `find … -delete`, y los de
  * Windows (`del`, `rd`, `move`, `Remove-Item`, `Move-Item`, también dentro de `cmd /c`). Frena si lo que se borra o se
@@ -35,19 +36,34 @@ const { expandirComodin, nombreDeComando, palabrasEnteras, resolveTarget, sinPal
 const { carpetasDeLosCdDeConstancias, origenesMovidos, quitarCuerposDeHeredoc, tramos } = require('./bash-gate-targets.js');
 const { comandosAnidados } = require('./bash-gate-commands.js');
 
-// las carpetas de un archivo por firma, por su nombre (el `.jsonl` viejo va al lado, con el mismo nombre)
-const CARPETAS = ['exemptions', 'runtime-waivers'];
-// un texto que nombra una de las carpetas, o su archivo viejo: `.tycon/exemptions`, `.tycon/runtime-waivers.jsonl`
-const NOMBRA = /\.tycon[\\/]+(?:exemptions|runtime-waivers)(?:\.jsonl)?(?![\w-])/i;
+// las carpetas de un archivo por firma o por constancia, por su nombre (el `.jsonl` viejo va al lado, con el mismo
+// nombre), con el cartel de cada una. Es la única lista: las expresiones de abajo se arman de ella. `work-mode-choices`
+// es el registro del modo de trabajo que eligió el dev (scripts/lib/work-mode-choice.js); su cartel es el mismo que da
+// el freno de Edit y Write (story-gate.js)
+const TIPOS = {
+  exemptions: (ruta, via) => cartelDeFirma({ ruta, via, que: 'la constancia de una exención', porQue: 'Es la firma de la persona sobre la exención de una historia, y los portones del commit y de CI la leen.' }),
+  'runtime-waivers': (ruta, via) => cartelDeFirma({ ruta, via, que: 'la constancia de una exención en vivo', porQue: 'Es la firma de la persona que deja cerrar un criterio sin su evidencia en vivo, y el cierre la lee.' }),
+  'work-mode-choices': (ruta, via) => require('./story-gate.js').blockMessage({ kind: 'work-mode-choices' }, { filePath: ruta, via }),
+};
+const CARPETAS = Object.keys(TIPOS);
+// cada nombre entra a las expresiones literal: el escape cubre todos los caracteres especiales, barra invertida incluida
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ALTERNATIVAS = CARPETAS.map(escRe).join('|');
+// un texto que nombra una de las carpetas, o su archivo viejo: `.tycon/exemptions`, `.tycon/runtime-waivers.jsonl`; el
+// grupo 1 es el tipo
+const NOMBRA = new RegExp(`\\.tycon[\\\\/]+(${ALTERNATIVAS})(?:\\.jsonl)?(?![\\w-])`, 'i');
+const ES_DE_UNA_CARPETA = new RegExp(`(?:^|/)\\.tycon/(${ALTERNATIVAS})(?:\\.jsonl$|/|$)`, 'i');
+// una ruta sin resolver que nombra la carpeta, con o sin el `.tycon/` delante
+const NOMBRA_SIN_RESOLVER = new RegExp(`(?:^|[\\\\/'"])(?:\\.tycon[\\\\/]+)?(${ALTERNATIVAS})(?:\\.jsonl)?(?:[\\\\/'"]|$)`, 'i');
 
 const norm = (p) => String(p || '').replace(/\\/g, '/');
 // ¿está en el disco? PowerShell toma la barra invertida como separador en cualquier sistema (pwsh en Mac y Linux
 // también): fuera de Windows, `.tycon\exemptions` se mira además con la barra común
 const existe = (p) => fs.existsSync(p) || (process.platform !== 'win32' && String(p).includes('\\') && fs.existsSync(norm(p)));
 
-/** El tipo de firma de la ruta (`exemptions` o `runtime-waivers`) si es la carpeta, su archivo viejo o algo adentro; si no, null. */
+/** El tipo de la ruta (una clave de `TIPOS`) si es la carpeta, su archivo viejo o algo adentro; si no, null. */
 function tipoDe(abs) {
-  const m = /(?:^|\/)\.tycon\/(exemptions|runtime-waivers)(?:\.jsonl$|\/|$)/i.exec(norm(abs));
+  const m = ES_DE_UNA_CARPETA.exec(norm(abs));
   return m ? m[1].toLowerCase() : null;
 }
 
@@ -111,7 +127,7 @@ const borraOMueve = (words, k) => [...BORRAN, ...MUEVEN].includes(programa(words
   || (programa(words[k]) === 'git' && ['rm', 'mv'].includes(words[k + 1]));
 // una sustitución sin comillas pegada a la ruta (`$(git rev-parse --show-toplevel)/.tycon/exemptions`): el shell la parte
 // en palabras, pero nombra la carpeta
-const SUSTITUCION_QUE_NOMBRA = /(?:\$\([^()]*\)|`[^`]*`)[^\s;&|'"]*\.tycon[\\/]+(exemptions|runtime-waivers)/i;
+const SUSTITUCION_QUE_NOMBRA = new RegExp(`(?:\\$\\([^()]*\\)|\`[^\`]*\`)[^\\s;&|'"]*\\.tycon[\\\\/]+(${ALTERNATIVAS})`, 'i');
 
 /**
  * Lo que borra o mueve un tramo, leído con las palabras enteras del shell (`"$REPO"/.tycon/exemptions` es una sola
@@ -232,7 +248,7 @@ function firmasBorradas(cmd, cwd, { powershell = false } = {}) {
       // lo que no se resuelve sin correr el comando frena si nombra la carpeta
       const sinResolver = ex.sinResolver.length || /[$`]/.test(valor);
       if (sinResolver || (cds.sinResolver && !path.isAbsolute(valor))) {
-        const nombrada = /(?:^|[\\/'"])(?:\.tycon[\\/]+)?(exemptions|runtime-waivers)(?:\.jsonl)?(?:[\\/'"]|$)/i.exec(x);
+        const nombrada = NOMBRA_SIN_RESOLVER.exec(x);
         if (nombrada && (/\.tycon/i.test(x) || cds.sinResolver)) out.push({ ruta: x, tipo: nombrada[1].toLowerCase() });
         if (sinResolver) continue;
       }
@@ -243,7 +259,7 @@ function firmasBorradas(cmd, cwd, { powershell = false } = {}) {
           // `git -C "$R" rm .tycon/exemptions/…`: la carpeta no se sabe, y la ruta nombra la de las firmas
           if (b.sinResolver.length) {
             const nombrada = NOMBRA.exec(x);
-            if (nombrada) out.push({ ruta: `${d.base}/${x}`, tipo: /runtime-waivers/i.test(nombrada[0]) ? 'runtime-waivers' : 'exemptions' });
+            if (nombrada) out.push({ ruta: `${d.base}/${x}`, tipo: nombrada[1].toLowerCase() });
             continue;
           }
           base = resolveTarget(b.valor, desde, process.platform, { homeVariable: true });
@@ -264,20 +280,20 @@ function firmasBorradas(cmd, cwd, { powershell = false } = {}) {
   return [...unicas.values()];
 }
 
-/** El cartel: qué es, por qué no se saca a mano y cómo seguir. */
-function mensaje(firma, via) {
-  const enVivo = firma.tipo === 'runtime-waivers';
+/** El cartel de una firma de la persona: qué es, por qué no se saca a mano y cómo seguir. */
+function cartelDeFirma({ ruta, via, que, porQue }) {
   return [
-    enVivo ? '⛔ la constancia de una exención en vivo no se borra ni se mueve a mano' : '⛔ la constancia de una exención no se borra ni se mueve a mano',
+    `⛔ ${que} no se borra ni se mueve a mano`,
     `  (detectado en ${via})`,
-    `  ${firma.ruta}`,
-    enVivo
-      ? '  Es la firma de la persona que deja cerrar un criterio sin su evidencia en vivo, y el cierre la lee.'
-      : '  Es la firma de la persona sobre la exención de una historia, y los portones del commit y de CI la leen.',
+    `  ${ruta}`,
+    `  ${porQue}`,
     '  Sacarla a mano borra lo que la persona firmó, y nada lo vuelve a pedir.',
     '  Cómo seguir: si una firma sobra o está mal, decíselo a la persona; sacarla lo decide ella.',
   ].join('\n');
 }
+
+/** El cartel del tipo de lo que se borra o se mueve. */
+function mensaje(firma, via) { return TIPOS[firma.tipo](firma.ruta, via); }
 
 /** El freno: `{ block }` si el comando borra o mueve una firma, null si no. */
 function firmasPorConsola(event) {
@@ -290,4 +306,4 @@ function firmasPorConsola(event) {
   return { block: `${mensaje(primera, `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`)}\n` };
 }
 
-module.exports = { firmasPorConsola, firmasBorradas, NOMBRA };
+module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe };

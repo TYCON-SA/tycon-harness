@@ -255,7 +255,7 @@ controles que no terminan a tiempo son `no_medido`, nunca «entró».
 | `ci.read` | `branch` o `commit` | `state` (`succeeded`, `failed`, `running` o `none`) y `stages`: cada control con su conclusión |
 | `ci.why` | `commit` | `kind` y `text`: por qué salió en rojo la CI de esa punta, del registro de sus trabajos (`constancia`, `controles`, `suites`, `paso`, `cancelado`, o `azar` si ninguno dice por qué), `jobs` y `runs` (las ejecuciones que clasificó: de cada flujo cuenta la más nueva); sin ejecución en rojo, `no_encontrado` |
 | `ci.rerun` | `commit`, `runs` | `rerun`: de las ejecuciones pedidas (las que clasificó `ci.why`), las que siguen siendo la más nueva de su flujo y salieron en rojo; una cancelada nunca. Sin ninguna así, `no_encontrado`. Lo pide el cuidador de pedidos con un rojo por azar |
-| `queue.read` | opcional `repos` (si no, los del equipo en `team-repos.json`) | la lista de ejecuciones esperando o en curso, con quién disparó cada una y desde cuándo |
+| `queue.read` | opcional `repos` (si no, los del equipo en `team-repos.json`) | la lista de ejecuciones esperando o en curso, con quién disparó cada una y desde cuándo; y, si la plataforma lo dice, su rama (`branch`), su pedido (`changeRequest`) y si es de la cola de merge (`mergeQueue`), que usa el freno de empujes (`scripts/hooks/pre-push-ci-queue.js`) |
 | `deployments.read` | `entrada` (el pipeline o repo, sus etapas, el entorno) y `entorno` | los despliegues de ese entorno |
 | `branch-rules.read` | opcional `branch` (si no, la rama principal del repo) | `branch` y `approval`: la regla de aprobación mínima de esa rama (`enabled`, `blocking`, `minimum`, `creatorVoteCounts`, `resetOnSourcePush`), o `null` si no tiene; con varias, la que menos le falta |
 | `security-alerts.list` | nada | las alertas abiertas del análisis de seguridad en la rama principal del repo: `number`, `rule`, `severity`, `path`, `line`, `createdAt`; un repo sin análisis es `no_soportado`. La lee el aviso de pedidos trabados: el chequeo de antes de encolar mira las referencias del pedido, y una alerta que aparece recién en main no la ve |
@@ -305,6 +305,29 @@ regla».
 Lo que un control concluye de `ci.read` y de `queue.read` lo decide el contrato (`verdictOf`): verde **sólo** con una
 ejecución que terminó bien. Un «no» de cualquier motivo, también `no_soportado`, es `no_medido`. Un control verde no es un
 despliegue: eso lo dice `deployments.read`.
+
+### Los pendientes del equipo
+
+| Operación | Recibe | Devuelve |
+|---|---|---|
+| `pending.create` | `{ kind, key, title, detail?, story?, place }` | `{ id, created, warnings? }` (con la misma clave abierta: la misma, `created: false`; `warnings`: textos de lo que una persona tiene que saber del alta, como que quedó sin su etiqueta: la puerta los suma a su `aviso`) |
+| `pending.list` | `{ kind?, place }` | `[{ id, kind, key, title, state: 'abierto' }]`, sólo los abiertos |
+| `pending.close` | `{ id, outcome: 'hecho' \| 'descartado', reason, place }` | `{ id, outcome }` |
+
+Las llama sólo la puerta de los pendientes (`scripts/lib/pending/pending.js`), que valida los argumentos antes y lo que
+contesta el conector después. `kind` es `deuda` o `propuesta-guia`. `place` es el lugar que eligió el perfil del equipo
+(`integrations.platform.pending_place`): el conector valida su forma y no lee el perfil por su cuenta. Sin elegir el área
+`pending`, los pendientes viven en el tablero y la puerta no llama a ningún conector. El diseño completo está en
+`docs/pendientes-la-puerta.md`.
+
+La forma de `pending_place` en cada plataforma:
+
+| Plataforma | `pending_place` |
+|---|---|
+| Azure DevOps | `{ "project": "<proyecto>" }` |
+| GitHub | `{ "repo": "<dueño>/<repo>" }` |
+| GitLab | `{ "project": "<grupo>/<proyecto>" }` |
+| ClickUp | `{ "list": "<id de la lista>" }` |
 
 ---
 
