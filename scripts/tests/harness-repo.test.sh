@@ -642,5 +642,27 @@ got78="$(judge78 "$T78/home" "$L78" "$T78/product" GIT_DIR="$T78/public-clone/.g
 got78="$(judge78 "$T78/home" "$L78" "$T78/work/internal" GIT_DIR="$T78/product/.git")"
 [ "$got78" = "true remoto" ] && ok "T78t …y el clon de mantenimiento se sigue reconociendo desde el hook de otro repo" || bad "T78t esperaba «true remoto», dio «${got78}»"
 
+# T79 (plazos en Windows, 8/12): un git que tarda al arrancar (decenas de ganchos a la vez, el antivirus revisando cada
+# git.exe) no se lee como «sin remoto». Un git de juguete que duerme 2 s la primera vez; con el plazo corto en 0,5 s.
+# 🔴 mutación: un solo intento (el plazo vencido devolvía vacío y el repo se juzgaba por el nombre de su carpeta)
+if [ "$(node -p process.platform)" != win32 ]; then
+  T79="$(mktemp -d)"; mkdir -p "$T79/bin" "$T79/repo/.git"
+  cat > "$T79/bin/git" <<EOF2
+#!/bin/sh
+if [ ! -e "$T79/ya" ]; then : > "$T79/ya"; /bin/sleep 2; fi
+echo "https://github.com/acme/producto.git"
+EOF2
+  chmod +x "$T79/bin/git"
+  got79="$(PATH="$T79/bin:$(dirname "$(command -v node)")" node -e 'const H=require(process.argv[1]);H.PLAZOS_GIT.corto=500;H.PLAZOS_GIT.largo=5000;const r=H.resolverRemoto(process.argv[2]);process.stdout.write(r.por+" "+r.url)' "$J" "$T79/repo")"
+  [ "$got79" = "remoto https://github.com/acme/producto.git" ] && ok "T79 un git que tarda en el primer intento contesta en el segundo: el remoto se lee" || bad "T79 esperaba el remoto, dio «${got79}»"
+  # un git que tarda siempre: sin tiempo en ninguno de los dos intentos
+  mkdir -p "$T79/bin-siempre"; printf '#!/bin/sh\n/bin/sleep 2\necho "https://github.com/acme/producto.git"\n' > "$T79/bin-siempre/git"; chmod +x "$T79/bin-siempre/git"
+  got79b="$(PATH="$T79/bin-siempre:$(dirname "$(command -v node)")" node -e 'const H=require(process.argv[1]);H.PLAZOS_GIT.corto=300;H.PLAZOS_GIT.largo=600;const r=H.resolverRemoto(process.argv[2]);process.stdout.write(r.por)' "$J" "$T79/repo")"
+  [ "$got79b" = "sin-origin" ] && ok "T79b (control) sin tiempo en ninguno de los dos intentos, queda como hoy" || bad "T79b esperaba «sin-origin», dio «${got79b}»"
+  rm -rf "$T79"
+else
+  echo "⏭ T79 NO MEDIDO en Windows: el git de juguete es un guion de sh; se mide en la VM"
+fi
+
 [ "$FALLAS" -eq 0 ] && { echo "repo-del-arnes: todo verde"; exit 0; }
 echo "repo-del-arnes: $FALLAS en rojo"; exit 1
