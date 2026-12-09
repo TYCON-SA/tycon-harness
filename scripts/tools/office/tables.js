@@ -13,6 +13,12 @@ const topics = require(path.join(__dirname, 'topics.js'));
 const core = require(path.join(__dirname, 'board-core.js'));
 
 const NO_NUMBER = 'sin número';
+// una sesión que junta varias filas del tablero por su historia las lleva todas en el `numero` de su tarjeta,
+// separadas así («T-7 · T-8»), sin sumar un campo a la foto: el sitio reclama cada una por su número. Quien busca o reclama por número las separa con
+// `cardNumbers`; quien sólo lo muestra, lo muestra entero
+const NUMBER_SEP = ' · ';
+const cardNumbers = (numero) => (typeof numero === 'string' ? numero.split(NUMBER_SEP).map((n) => n.trim()).filter((n) => n && n !== NO_NUMBER) : []);
+const addCardNumber = (numero, n) => { const ya = cardNumbers(numero); return ya.includes(n) ? ya.join(NUMBER_SEP) : [...ya, n].join(NUMBER_SEP); };
 // el mismo texto que `OVERDUE_HOUR` de work-in-progress.js, que no entra en la imagen del sitio
 const OVERDUE = 'se pasó de la hora';
 const DAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
@@ -348,6 +354,8 @@ function filaDelSitio(f, { nowMs = Date.now(), tz = null } = {}) {
 
 const NO_BOARD = {
   sin_tablero: 'el sitio no tiene tablero',
+  // el disco no se pudo leer: hay tablero, o puede haberlo, y no es lo mismo que no tenerlo
+  ilegible: 'el sitio no pudo leer el tablero',
   tablero_perdido: 'el sitio perdió el tablero: se recupera con `board.js migrate-to-site --from-copy`',
 };
 
@@ -356,7 +364,7 @@ const NO_BOARD = {
  * `buildBoard`, en el sitio) las convierte con `filaDelSitio` y cuenta las quietas; con `tarjetas` (`[{ id, card }]`, la
  * oficina local) usa las que ya armó su kanban; `id` puede ser `anteriores`. `cola`: lo cargado sin red,
  * `[{ pendiente, fila }]`, con su número provisorio. `hora`: la del tablero; `copia`: la hora de la copia que se dibuja sin
- * red. `estado`: `sin_tablero` o `tablero_perdido` dibujan la vista vacía con su línea. `zonaUtc`: un tablero sin zona
+ * red. `estado`: `sin_tablero`, `tablero_perdido` o `ilegible` dibujan la vista vacía con su línea. `zonaUtc`: un tablero sin zona
  * guardada, en UTC y dicho. `temas`, `sinModelo` y `prs`: los de `buildTables`, para agrupar las filas por tema.
  */
 function boardView({ tarjetas = null, filas = null, estado = null, quietas = 0, teToca = [], tocaAviso = [], hora = null, copia = null, cola = [], pronostico = null, nowMs = Date.now(), tz = null, zonaUtc = false, temas = {}, sinModelo = false, prs = [] } = {}) {
@@ -412,5 +420,5 @@ function boardView({ tarjetas = null, filas = null, estado = null, quietas = 0, 
 
 module.exports = {
   buildTables, buildBoard, tocaDelTablero, filaDelSitio, boardView, workCards, halfwayWorks, quietLine, clockOf,
-  KANBAN_COLUMNS, BOARD_QUIET_DAYS, NO_NUMBER, DAYS,
+  KANBAN_COLUMNS, BOARD_QUIET_DAYS, NO_NUMBER, DAYS, cardNumbers, addCardNumber,
 };

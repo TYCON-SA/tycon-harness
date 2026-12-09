@@ -44,9 +44,10 @@ const BOARD = require('../tools/office/board-core.js');
  * cambio; sin zona guardada, en UTC y dicho. Las filas se agrupan por los temas que mandan las oficinas (`temasTablero`).
  */
 function vistaDelTablero(leido, fotos, { nowMs = Date.now() } = {}) {
-  if (!leido || leido.estado !== 'cargado') return TABLES.boardView({ estado: leido && leido.estado === 'tablero_perdido' ? 'tablero_perdido' : 'sin_tablero', nowMs });
+  // un disco que falla en la primera lectura dice que no pudo leer, no que no hay tablero
+  if (!leido || leido.estado !== 'cargado') return TABLES.boardView({ estado: leido && (leido.estado === 'tablero_perdido' || leido.estado === 'ilegible') ? leido.estado : 'sin_tablero', nowMs });
   const reclamadas = new Set();
-  for (const foto of fotos) for (const c of ((foto && foto.kanban && foto.kanban.columnas) || [])) for (const t of (c && c.tarjetas) || []) if (t && typeof t.numero === 'string') reclamadas.add(t.numero);
+  for (const foto of fotos) for (const c of ((foto && foto.kanban && foto.kanban.columnas) || [])) for (const t of (c && c.tarjetas) || []) if (t) for (const n of TABLES.cardNumbers(t.numero)) reclamadas.add(n);
   const tz = leido.zona || null;
   // los temas de las filas del tablero los elige el modelo de cada oficina y viajan con su foto: el sitio no tiene modelo.
   // Si dos oficinas dicen otro tema para la misma fila, vale el de la primera
@@ -409,7 +410,7 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   function repartirTablero(perilla) {
     if (!tablero || !leido) return;
     const fotos = [...oficinas.values()].map((o) => o.foto);
-    const reclamadas = [...new Set(fotos.flatMap((foto) => ((foto && foto.kanban && foto.kanban.columnas) || []).flatMap((c) => ((c && c.tarjetas) || []).map((x) => x && x.numero)).filter((n) => typeof n === 'string')))].sort();
+    const reclamadas = [...new Set(fotos.flatMap((foto) => ((foto && foto.kanban && foto.kanban.columnas) || []).flatMap((c) => ((c && c.tarjetas) || []).flatMap((x) => TABLES.cardNumbers(x && x.numero)))))].sort();
     const firma = `${tableroVersion}|${reclamadas.join(',')}|${Math.floor(ahora() / 60000)}`;
     if (armado.firma !== firma) {
       try { armado = { firma, vista: vistaDelTablero(leido, fotos, { nowMs: ahora() }) }; } catch (e) { log(`oficinas: no pude armar el tablero (${e.message})`); return; }
