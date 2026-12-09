@@ -433,13 +433,14 @@ const temasAbiertos=new Set();
 const tablasAbiertas=new Set();
 // en Oficinas, las tablas de una oficina cuentan sólo lo suyo, y el tablero del equipo va aparte, arriba. Su
 // «Pendientes» vacío no dice «No hay pendientes» si el tablero del equipo está a la vista: contradiría su «Pendientes: N»
-// `tableroCargado`: el tablero del equipo está a la vista y con sus filas (no «el sitio no tiene tablero» ni «no pudo
-// leerlo»). Lo anota `marcarTablero`, que dice si cambió: la tabla de la oficina elegida se redibuja con el texto nuevo
+// `tableroCargado`: en Oficinas, el tablero del equipo está a la vista y con sus filas (no «el sitio no tiene tablero» ni
+// «no pudo leerlo»). Lo anota sólo `marcarTablero`, que dice si cambió: la tabla de la oficina elegida se redibuja con el
+// texto nuevo. En la oficina local queda siempre en false
 var tableroCargado=false;
-function marcarTablero(V){const antes=tableroCargado;tableroCargado=Boolean(V&&!V.estado);return CON_OFICINAS&&antes!==tableroCargado}
-function vacioDe(k,t,destino){
-  if(CON_OFICINAS&&!destino&&k==="pendientes"&&tableroCargado)return"Ninguno en esta oficina: los del equipo están en «El tablero del equipo», arriba.";
-  return t.vacio||"Nada"}
+function marcarTablero(V){const antes=tableroCargado;tableroCargado=CON_OFICINAS&&Boolean(V&&!V.estado);return antes!==tableroCargado}
+function vacioDe(k,vacio,destino){
+  if(!destino&&k==="pendientes"&&tableroCargado)return"Ninguno en esta oficina: los del equipo están en «El tablero del equipo», arriba.";
+  return vacio||"Nada"}
 function renderTablas(){const sec=document.getElementById(renderTablas.destino||"tablas"),ts=DATA.tablas,activo=document.activeElement,foco=activo&&activo.dataset?activo.dataset.tema:null;sec.replaceChildren();if(!ts)return;
   ["hoy","pendientes","hechos"].forEach(k=>{const t=ts[k];if(!t)return;const d=el("div","una"),filas=t.filas||[],plegable=k==="hechos"&&filas.length>0,abierta=!plegable||tablasAbiertas.has(k);
     // el título de una tabla plegada es el botón que la abre, con cuántas filas tiene
@@ -448,7 +449,7 @@ function renderTablas(){const sec=document.getElementById(renderTablas.destino||
     d.appendChild(el("span","escrito",[t.escrito,t.cruce].filter(Boolean).join(" · ")));
     // los avisos de la lectura de las historias de tus proyectos van abajo, haya filas o no
     const pie=()=>(t.pie||[]).forEach(p=>d.appendChild(el("p","none",p)));
-    if(!filas.length){d.appendChild(el("p","none",vacioDe(k,t,renderTablas.destino)));pie();sec.appendChild(d);return;}
+    if(!filas.length){d.appendChild(el("p","none",vacioDe(k,t.vacio,renderTablas.destino)));pie();sec.appendChild(d);return;}
     // cada fila va cerrada, en una línea: lo que no entra se corta y se lee entero al abrirla (o al pasar el mouse)
     const celda=v=>{const c=el("td",null,v||"");c.title=v||"";return c};
     const tb=el("table"),hd=el("tr");t.columnas.forEach(c=>hd.appendChild(el("th",null,c)));const th=el("thead");th.appendChild(hd);tb.appendChild(th);const bd=el("tbody");let seccion="";

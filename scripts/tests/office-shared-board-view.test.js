@@ -534,7 +534,7 @@ test('T648 Oficinas_PendientesVacioDeUnaOficina_NoContradiceAlTablero — @T-648
   // en Oficinas, la tabla «Pendientes» de una oficina cuenta sólo lo suyo; si está vacía y el tablero del equipo se ve
   // arriba con sus filas y su «Pendientes: N», no dice «No hay pendientes»: dice dónde están
   const pagina = (conOficinas) => new Function('CON_OFICINAS', `var tableroCargado=false;\n${pageFn('marcarTablero')}\n${pageFn('vacioDe')}\nreturn { marcarTablero, vacioDe };`)(conOficinas);
-  const t = { vacio: 'No hay pendientes' };
+  const t = 'No hay pendientes';
   const aviso = 'Ninguno en esta oficina: los del equipo están en «El tablero del equipo», arriba.';
   const sitio = pagina(true);
   assert.strictEqual(sitio.vacioDe('pendientes', t, null), 'No hay pendientes', 'sin tablero todavía, como siempre');
@@ -544,7 +544,7 @@ test('T648 Oficinas_PendientesVacioDeUnaOficina_NoContradiceAlTablero — @T-648
   assert.strictEqual(sitio.marcarTablero({ columnas: [], tablas: {} }), false, 'el mismo estado no redibuja');
   // el bloque del tablero, dibujado con las mismas tablas, conserva su texto; «Hoy» también
   assert.strictEqual(sitio.vacioDe('pendientes', t, 'tableroTablas'), 'No hay pendientes');
-  assert.strictEqual(sitio.vacioDe('hoy', {}, null), 'Nada');
+  assert.strictEqual(sitio.vacioDe('hoy', undefined, null), 'Nada');
   // el sitio sin tablero, que lo perdió o no lo pudo leer: el bloque se ve con su línea, pero no tiene a dónde mandar
   for (const estado of ['sin_tablero', 'tablero_perdido', 'ilegible']) {
     sitio.marcarTablero({ columnas: [] });
@@ -561,7 +561,7 @@ test('T648 Oficinas_PendientesVacioDeUnaOficina_NoContradiceAlTablero — @T-648
   assert.strictEqual(local.vacioDe('pendientes', t, null), 'No hay pendientes');
   // la página usa los dos al dibujar, y el texto nuevo tiene su inglés
   assert.match(pageFn('pintarTableroCompartido'), /if\(marcarTablero\(V\)\)renderTablas\(\)/);
-  assert.match(pageFn('renderTablas'), /vacioDe\(k,t,renderTablas\.destino\)/);
+  assert.match(pageFn('renderTablas'), /vacioDe\(k,t\.vacio,renderTablas\.destino\)/);
   const m = /\/\/ idioma: desde\n([\s\S]*?)\/\/ idioma: hasta\n/.exec(PAGE_SRC());
   const { traducir } = new Function('RAIZ', 'SOURCE', 'CON_OFICINAS', 'navigator', `${m[1]}; return { traducir };`)({ lang: 'en', dataset: { source: 'site' } }, 'site', true, { language: 'en-US' });
   assert.doesNotMatch(traducir(aviso), /[áéíóúñ]|oficina|tablero/i);
