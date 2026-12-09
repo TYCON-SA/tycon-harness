@@ -2098,7 +2098,7 @@ function releaseHelpers(ctx) {
   const S = mod('state');
   return {
     takeSnapshot, finishSnapshot, runApplier, applierReportEnv, noteHooksPath, hooksPathUnattended, runHealth, recordPieces, ensureLink, linkResolvesTo, ensureImport, copyBootstrap,
-    healSplitFixedCopy, settingsPath, policyOf, fixedLine, applyPolicy, installQuestions, codegraphInstall, writeAnswers, profileOf, machineProfile, holdText, availableText,
+    healSplitFixedCopy, foldSplitConfig: (c, o) => mod('move-home').foldSplitConfig(c, o), settingsPath, policyOf, fixedLine, applyPolicy, installQuestions, codegraphInstall, writeAnswers, profileOf, machineProfile, holdText, availableText,
     applyHint, releaseApplyHint, REEVALUATED_NOTICE, engramOn, missingRequirement, installNodeProblem, profileSwitch, dropForProfile, profileSwitchNotes, toolChoice, withAnswers, toolNotice,
     harnessNodeNotice, packRetiredLine, registryCheckNotice,
     engramSync: (c) => {
@@ -3392,6 +3392,10 @@ function cmdStartup(ctx) {
     const r = loadState(ctx);
     if (r.status !== 'ok') { log(`startup: ${S.fail(r, { home: ctx.home }).line}`); return say(); }
     const state = r.state;
+    // una máquina partida (T-710) junta su configuración (T-713): ~/.claude/tycon.json fundida en ~/.tycon/config.json,
+    // que es la que se lee ahora. Antes de la política (el canal y si aplica solo salen de ahí) y de la copia de este
+    // arranque (una vuelta atrás no tiene que devolver config.json a como estaba sin fundir)
+    try { mod('move-home').foldSplitConfig(ctx, { log: (l) => log(`startup: ${l}`) }); } catch (e) { log(`startup: no pude juntar la configuración: ${e.message}`); }
     // un cambio que se cortó a la mitad dejó su copia abierta: se mira ANTES de tomar ninguna copia de este arranque, y
     // antes de la salida a la versión bajada. Con el candado en la mano nadie más está escribiendo: abierta es cortada
     let cutNotice = null;
