@@ -667,8 +667,8 @@ function swapLine(s) {
 // Los procesos del usuario cerca del tope (desde este porcentaje): con el tope no arranca ningún comando, ni los ganchos ni
 // los frenos. Pasó con varios pases adversariales a la vez y una prueba colgada.
 const PROCS_HIGH_PCT = 70;
-// Lo que lee de más el comando `status`: la memoria de intercambio y los procesos. El aviso de cada turno y el freno del
-// cierre no corren `sysctl` ni `ps`.
+// Lo que lee de más el comando `status`: la memoria de intercambio, los procesos y los huérfanos que comen CPU. El aviso de
+// cada turno y el freno del cierre no corren `sysctl` ni `ps`.
 const STATUS_READS = Object.freeze({ swap: true, procs: true, orphans: true });
 // La lectura de los procesos del usuario para `status`: `{ used, max, pct, why }`. Como la memoria de intercambio, sólo la
 // pide el comando `status` (`opts.procs`).
@@ -683,19 +683,25 @@ function orphansOf(opts) {
   try { return (opts.readOrphans || require('./heavy-turn.js').orphanHogs)() || { groups: null, why: 'sin respuesta' }; } catch (e) { return { groups: null, why: oneLine(e.message) }; }
 }
 const ORPHAN_PIDS_SHOWN = 5;
+const ORPHAN_GROUPS_SHOWN = 5;
+// La edad de un huérfano: en minutos hasta la hora, después en horas y en días.
+const ageText = (min) => (min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}` : `${Math.floor(min / 1440)} d${Math.floor((min % 1440) / 60) ? ` ${Math.floor((min % 1440) / 60)} h` : ''}`);
 // Una línea por programa con huérfanos comiendo CPU: cuántos, la edad, la CPU y los pids (nunca la línea de comando).
 // Sin huérfanos, nada; sin poder medir, «no medido» con el motivo.
 function orphansLines(s) {
   const o = s.orphans;
   if (!o) return [];
   if (!o.groups) return [`Procesos huérfanos comiendo CPU: no medido (${oneLine(o.why || 'sin motivo').slice(0, 120)})`];
-  return o.groups.map((g) => {
+  const lines = o.groups.slice(0, ORPHAN_GROUPS_SHOWN).map((g) => {
     const one = g.count === 1;
-    const age = g.minAgeMin === g.maxAgeMin ? `${g.minAgeMin} min` : `${g.minAgeMin}-${g.maxAgeMin} min`;
+    const age = g.minAgeMin === g.maxAgeMin ? ageText(g.minAgeMin)
+      : g.maxAgeMin < 60 ? `${g.minAgeMin}-${g.maxAgeMin} min` : `${ageText(g.minAgeMin)} a ${ageText(g.maxAgeMin)}`;
     const shown = g.pids.slice(0, ORPHAN_PIDS_SHOWN).join(', ');
     const more = g.pids.length > ORPHAN_PIDS_SHOWN ? ` y ${g.pids.length - ORPHAN_PIDS_SHOWN} más` : '';
     return `${g.count} ${one ? 'proceso' : 'procesos'} «${g.name}» ${one ? 'huérfano' : 'huérfanos'}, ${age}, ~${g.cpuPct} % CPU${one ? '' : ' cada uno'} (pid ${shown}${more})`;
   });
+  if (o.groups.length > ORPHAN_GROUPS_SHOWN) lines.push(`… y huérfanos comiendo CPU de ${o.groups.length - ORPHAN_GROUPS_SHOWN} programas más`);
+  return lines;
 }
 // La línea de los procesos, o null: medidos y lejos del tope no dice nada.
 function procsLine(s) {

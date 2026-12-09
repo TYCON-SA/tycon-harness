@@ -469,6 +469,13 @@ passes and background scripts that are not needed to stop. If they cannot be cou
 fails) it says «no medidos» and assumes nothing; if `ps` cannot start for lack of processes, it says it is at the
 cap. Like swap memory, only the `status` command counts them.
 
+`status` also reports orphaned processes eating CPU: the person's processes with no parent, alive 5 minutes or more and
+using more than half a CPU, sustained or over the last minute. One line per program, with how many, their age, the CPU
+and up to five pids, never the command line. It happened on 9/12 with 32 `yes` processes from a stray load test: they
+drove the MacBook to load 100. What to do: ask in the sessions who started them; if nobody uses them, stop them with
+`kill` and the pids from the line. On a Mac, system processes and app processes, which also have parent 1, don't
+count. If they can't be measured, it says «no medido».
+
 ## The automatic reviews: what the coordinator does
 
 When each review runs is set by the organization's configuration (`guides/automatic-reviews.en.md`). In each one,

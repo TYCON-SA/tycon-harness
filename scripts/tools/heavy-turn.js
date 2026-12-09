@@ -762,56 +762,88 @@ function userProcs({ platform = process.platform, run, uid = typeof process.getu
 }
 
 // Los procesos huérfanos que comen CPU (9/12: 32 «yes» de una carga de prueba suelta, con padre 1, llevaron la MacBook a
-// carga 100 durante casi una hora). Cuenta los de la persona sin padre (padre 1 en Mac y Linux; en Windows, un padre que ya
-// no existe y la misma sesión de Windows), con entre ORPHAN_MIN_AGE_S y ORPHAN_MAX_AGE_S de vida y CPU SOSTENIDA (tiempo
-// de CPU acumulado ÷ vida) de ORPHAN_MIN_CPU o más: el % instantáneo de `ps` en Mac es el del último minuto, y las apps
-// de la persona también tienen padre 1 (las lanza launchd) pero casi no usan CPU. Sólo el nombre del programa, nunca sus
-// argumentos. `{ groups: [{ name, count, minAgeMin, maxAgeMin, cpuPct, pids }], why }`; sin poder medir, `groups: null`
-// con el motivo.
+// carga 100 durante casi una hora). Cuenta los de la persona sin padre: padre 1 en Mac y Linux, o en Linux el gestor de
+// usuario de systemd (que adopta los huérfanos de su sesión); en Windows, un padre que ya no existe o que nació después
+// (su pid se reusó), de la misma sesión de Windows. Con 5 minutos de vida o más y comiendo CPU: SOSTENIDA (tiempo de CPU
+// ÷ vida, ORPHAN_MIN_CPU o más) o AHORA (el % de `ps`, que en Mac es el del último minuto, ORPHAN_MIN_CPU o más, con
+// ORPHAN_MIN_CPU_S de CPU acumulada): la sostenida sola no ve uno viejo que se trabó hace poco, ni el que la Mac dormida
+// diluyó. En Mac, lo del sistema y lo de una app (`/System/`, `/usr/libexec/`, dentro de un `.app`) no cuenta: también
+// tiene padre 1 (lo lanza launchd) y puede trabajar de verdad. Sólo el nombre del programa, nunca sus argumentos.
+// `{ groups: [{ name, count, minAgeMin, maxAgeMin, cpuPct, pids }], why }`; sin poder medir, `groups: null` con el motivo.
 const ORPHAN_MIN_AGE_S = 5 * 60;
-const ORPHAN_MAX_AGE_S = 24 * 3600;
 const ORPHAN_MIN_CPU = 0.5;
+const ORPHAN_MIN_CPU_S = 5 * 60;
 /** `[[dd-]hh:]mm:ss[.xx]` (el `etime` y el `time` de `ps`, en Mac y en Linux) a segundos, o null. */
 function psSeconds(text) {
   const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec(String(text).trim());
   if (!m) return null;
   return Number(m[1] || 0) * 86400 + Number(m[2] || 0) * 3600 + Number(m[3]) * 60 + Number(m[4]);
 }
-/** El nombre del programa para la línea: sin la carpeta, sin caracteres de control, corto. */
+/** El nombre del programa para la línea: sin la carpeta, sin caracteres de control ni comillas angulares, corto. */
 function programName(raw) {
-  const base = String(raw).trim().split(/[\\/]/).pop();
-  return base.replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, 40) || '?';
+  const base = String(raw).trim().replace(/\s*<defunct>$/, '').split(/[\\/]/).pop();
+  return base.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}«»]/gu, '').slice(0, 40) || '?';
 }
-function orphanHogs({ platform = process.platform, run, uid = typeof process.getuid === 'function' ? process.getuid() : null } = {}) {
+// Lo que en Mac lanza launchd y puede trabajar de verdad: el sistema y las apps.
+const MAC_LEGIT = /^\/System\/|^\/usr\/libexec\/|\.app\//;
+// El pid 1 que hace de init del sistema: con otro (un contenedor, donde el pid 1 es el punto de entrada), «padre 1» no
+// quiere decir huérfano.
+const INIT_NAMES = new Set(['launchd', 'systemd', 'init']);
+function orphanHogs({ platform = process.platform, run, uid = typeof process.geteuid === 'function' ? process.geteuid() : null } = {}) {
   const none = (why) => ({ groups: null, why });
-  const exec = run || ((cmd, args) => require('child_process').execFileSync(cmd, args, { encoding: 'utf8', timeout: platform === 'win32' ? 10000 : 5000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }));
+  const exec = run || ((cmd, args) => require('child_process').execFileSync(cmd, args, {
+    encoding: 'utf8', timeout: platform === 'win32' ? 15000 : 5000, windowsHide: true, maxBuffer: 16 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'], env: require('../lib/clean-git-env.js').idiomaFijo(process.env),
+  }));
   const rows = [];
   try {
     if (platform === 'win32') {
-      // sin CommandLine: el nombre, los tiempos de CPU (en unidades de 100 ns) y la fecha de inicio
-      const ps = "$s=(Get-Process -Id $PID).SessionId; $all=@(Get-CimInstance Win32_Process); $ids=@{}; foreach($p in $all){$ids[[int64]$p.ProcessId]=1};"
-        + " $now=Get-Date; foreach($p in $all){ if($p.SessionId -eq $s -and $p.CreationDate -and -not $ids.ContainsKey([int64]$p.ParentProcessId)){"
-        + " '{0}|{1}|{2}|{3}' -f $p.ProcessId, $p.Name, [int64](($p.UserModeTime+$p.KernelModeTime)/10000000), [int64]($now-$p.CreationDate).TotalSeconds } }";
-      for (const line of String(exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps])).split(/\r?\n/)) {
+      // sin CommandLine: el nombre, los tiempos de CPU (en unidades de 100 ns) y la fecha de inicio. Un error de la
+      // consulta corta (Stop), y la primera línea dice cuántos procesos vio: sin ella, o con cero, no se midió
+      const ps = "$ErrorActionPreference='Stop'; $s=(Get-Process -Id $PID).SessionId; $all=@(Get-CimInstance Win32_Process);"
+        + " '#{0}' -f $all.Count; $born=@{}; foreach($p in $all){$born[[int64]$p.ProcessId]=$p.CreationDate}; $now=Get-Date;"
+        + " foreach($p in $all){ if($p.SessionId -eq $s -and $p.CreationDate){ $pp=[int64]$p.ParentProcessId;"
+        + " if(-not $born.ContainsKey($pp) -or ($born[$pp] -and $born[$pp] -gt $p.CreationDate)){"
+        + " '{0}|{1}|{2}|{3}' -f $p.ProcessId, $p.Name, [int64](($p.UserModeTime+$p.KernelModeTime)/10000000), [int64]($now-$p.CreationDate).TotalSeconds } } }";
+      const out = String(exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps])).split(/\r?\n/);
+      const seen = out.map((l) => /^#(\d+)$/.exec(l.trim())).find(Boolean);
+      if (!seen || Number(seen[1]) === 0) return none('PowerShell no listó ningún proceso');
+      for (const line of out) {
         const m = /^(\d+)\|(.+)\|(\d+)\|(\d+)$/.exec(line.trim());
-        if (m) rows.push({ pid: Number(m[1]), name: m[2], cpuS: Number(m[3]), ageS: Number(m[4]) });
+        if (m) rows.push({ pid: Number(m[1]), name: m[2], cpuS: Number(m[3]), ageS: Number(m[4]), nowPct: null });
       }
     } else if (platform === 'darwin' || platform === 'linux') {
       if (uid == null) return none('no sé el usuario de este proceso');
-      let read = 0;
-      for (const line of String(exec('ps', ['-A', '-o', 'pid=,ppid=,uid=,etime=,time=,comm='])).split('\n')) {
-        const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.+)$/.exec(line);
-        if (m) read++;
-        if (!m || Number(m[2]) !== 1 || Number(m[3]) !== Number(uid)) continue;
-        const ageS = psSeconds(m[4]); const cpuS = psSeconds(m[5]);
-        if (ageS == null || cpuS == null) continue;
-        rows.push({ pid: Number(m[1]), name: m[6], cpuS, ageS });
+      const procs = [];
+      let unread = 0;
+      for (const line of String(exec('ps', ['-A', '-o', 'pid=,ppid=,uid=,etime=,time=,pcpu=,stat=,comm='])).split('\n')) {
+        if (!line.trim()) continue;
+        const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+([\d.,]+)\s+(\S+)(?:\s+([^\n]*))?$/.exec(line);
+        if (!m) { unread++; continue; }
+        procs.push({ pid: Number(m[1]), ppid: Number(m[2]), uid: Number(m[3]), ageS: psSeconds(m[4]), cpuS: psSeconds(m[5]), nowPct: Number(m[6].replace(',', '.')), stat: m[7], comm: m[8] || '' });
       }
-      // ni un renglón legible: no es «ninguno», es que no se pudo leer
-      if (!read) return none('ps no listó ningún proceso');
+      if (!procs.length) return none('ps no listó ningún proceso');
+      const init = procs.find((p) => p.pid === 1);
+      if (init && !INIT_NAMES.has(programName(init.comm))) return none(`el pid 1 no es el init del sistema (${programName(init.comm)})`);
+      // en Linux, el gestor de usuario de systemd (hijo del init) adopta los huérfanos de la sesión
+      const adopters = new Set([1]);
+      if (platform === 'linux') for (const p of procs) if (p.ppid === 1 && p.uid === Number(uid) && programName(p.comm) === 'systemd') adopters.add(p.pid);
+      let candidates = 0;
+      let badTimes = 0;
+      for (const p of procs) {
+        if (!adopters.has(p.ppid) || p.uid !== Number(uid) || p.pid === 1 || adopters.has(p.pid) || /^Z/.test(p.stat)) continue;
+        if (platform === 'darwin' && MAC_LEGIT.test(p.comm)) continue;
+        candidates++;
+        if (p.ageS == null || p.cpuS == null) { badTimes++; continue; }
+        rows.push({ pid: p.pid, name: p.comm, cpuS: p.cpuS, ageS: p.ageS, nowPct: p.nowPct });
+      }
+      // con candidatos y ninguno con la edad y la CPU legibles (un formato de `ps` que no se entiende), no se midió
+      if (candidates && badTimes === candidates) return none('no entendí la edad ni la CPU que da ps');
+      if (unread && unread > procs.length) return none('no entendí la salida de ps');
     } else return none(`no sé medirlos en ${platform}`);
   } catch (e) { return none(oneLine(e.message)); }
-  const hogs = rows.filter((r) => r.ageS >= ORPHAN_MIN_AGE_S && r.ageS < ORPHAN_MAX_AGE_S && r.cpuS / r.ageS >= ORPHAN_MIN_CPU);
+  const hogs = rows.filter((r) => r.ageS >= ORPHAN_MIN_AGE_S
+    && (r.cpuS / r.ageS >= ORPHAN_MIN_CPU || (r.nowPct != null && r.nowPct >= ORPHAN_MIN_CPU * 100 && r.cpuS >= ORPHAN_MIN_CPU_S)));
   const byName = new Map();
   for (const r of hogs) {
     const name = programName(r.name);
@@ -823,8 +855,8 @@ function orphanHogs({ platform = process.platform, run, uid = typeof process.get
     count: rs.length,
     minAgeMin: Math.floor(Math.min(...rs.map((r) => r.ageS)) / 60),
     maxAgeMin: Math.floor(Math.max(...rs.map((r) => r.ageS)) / 60),
-    // hacia abajo, como los otros porcentajes: un 49,9 % no es la mitad
-    cpuPct: Math.floor((rs.reduce((a, r) => a + r.cpuS / r.ageS, 0) / rs.length) * 100),
+    // la CPU de ahora si se sabe, si no la sostenida; hacia abajo, como los otros porcentajes
+    cpuPct: Math.floor(rs.reduce((a, r) => a + (r.nowPct != null ? Math.max(r.nowPct / 100, r.cpuS / r.ageS) : r.cpuS / r.ageS), 0) / rs.length * 100),
     pids: rs.map((r) => r.pid).sort((a, b) => a - b),
   })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   return { groups, why: null };
