@@ -28,7 +28,7 @@ function maquina({ uv = false, python = false, gestores = [], instalaBien = true
       if (args[0] === 'python' && args[1] === 'find') return { status: estado.python ? 0 : 2, stdout: '', stderr: 'no python' };
       if (args[0] === 'python' && args[1] === 'install') { if (instalaBien) estado.python = true; return { status: instalaBien ? 0 : 1, stderr: instalaBien ? '' : 'failed to fetch' }; }
     }
-    if (['brew', 'winget', 'pipx'].includes(cmd)) { if (instalaBien) estado.uv = true; return { status: instalaBien ? 0 : 1 }; }
+    if (['brew', 'winget', 'pipx', 'scoop'].includes(cmd)) { if (instalaBien) estado.uv = true; return { status: instalaBien ? 0 : 1 }; }
     return { status: 1 };
   };
   const has = (c) => gestores.includes(c);
@@ -82,6 +82,24 @@ test('UvPython_LinuxSinGestorSinSudo_AvisaConElPasoYNoCorreSudo', (t) => {
   assert.ok(!m.estado.llamadas.some((c) => /^(sudo|dnf)/.test(c)), 'un gestor que pide sudo no se corre');
   assert.match(salida.warn.join('\n'), /Instalalo a mano: sudo dnf install -y uv/);
   assert.match(salida.warn.join('\n'), /El resto del arnés se instaló igual/);
+});
+
+// Windows sin winget (T-717): con scoop, uv se instala con scoop; sin ninguno, el aviso dice de dónde sale winget y la
+// otra salida, no «Instalalo a mano: winget …». 🔴 Atrapa: el aviso que manda a correr un winget que no está.
+test('UvPython_WindowsSinWinget_ConScoopInstala_SinNadaAvisaComoSeguir @T-717', (t) => {
+  const conScoop = maquina({ gestores: ['scoop'] });
+  const a = correr(t, conScoop, { platform: 'win32', listar: () => [], env: { PATH: 'C:\\Windows' } });
+  assert.ok(conScoop.estado.llamadas.includes('scoop install uv'), conScoop.estado.llamadas.join(' · '));
+  assert.strictEqual(a.r.estado, 'instalado');
+  const sinNada = maquina({});
+  const b = correr(t, sinNada, { platform: 'win32', listar: () => [], env: { PATH: 'C:\\Windows' } });
+  assert.strictEqual(b.r.estado, 'aviso');
+  assert.strictEqual(b.r.falta, 'uv');
+  const texto = b.salida.warn.join('\n');
+  assert.match(texto, /falta `uv`/);
+  assert.match(texto, /Instalador de aplicaciones/);
+  assert.match(texto, /El resto del arnés se instaló igual/);
+  assert.ok(!sinNada.estado.llamadas.some((c) => /^(winget|scoop) /.test(c)), 'sin gestor no corre ninguno');
 });
 
 test('UvPython_FaltaPythonYFallaLaDescarga_AvisaConUvPythonInstall', (t) => {
