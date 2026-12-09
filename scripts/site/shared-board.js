@@ -13,8 +13,9 @@
  *     los choques contra lo que vio la máquina y el id de cada pedido, guardado con su respuesta en el mismo archivo;
  *   - un renombre a medias no pierde el tablero: en el disco compartido de Azure (y en Windows) renombrar el temporal
  *     encima de un archivo abierto falla con EACCES, EPERM o EBUSY, y el destino puede quedar borrado igual. Se reintenta;
- *     si el destino ya no está, el temporal queda y la próxima lectura lo recupera. La vista de la oficina lee en la misma
- *     fila que las escrituras, así ninguna lectura tiene el archivo abierto mientras se renombra.
+ *     si el destino ya no está, el temporal queda, su nombre y su huella van a `estado.json`, y la próxima lectura recupera
+ *     ése y ningún otro. La vista de la oficina lee en la misma fila que las escrituras, así ninguna lectura tiene el
+ *     archivo abierto mientras se renombra.
  * Casos: scripts/tests/site-shared-board.test.js
  */
 const crypto = require('crypto');
@@ -26,7 +27,8 @@ const { t, POR_DEFECTO } = require('./texts.js');
 const DIA_MS = 24 * 3600 * 1000;
 // el archivo ocupado por otro al renombrar: pasa solo en un momento, así que se reintenta
 const OCUPADO = new Set(['EACCES', 'EPERM', 'EBUSY']);
-const REINTENTOS_RENOMBRE = [25, 50, 100, 200, 400];
+// unos 300 ms en total: cada cambio retiene la fila, y el cliente corta a los 5 s
+const REINTENTOS_RENOMBRE = [20, 40, 80, 160];
 // el temporal que deja escribirAparte: `<archivo>.<proceso>.<8 hex>.tmp`
 const TEMPORAL = /^\.\d+\.[0-9a-f]{8}\.tmp$/;
 const FIRMA_VIGENTE_MS = 10 * 60 * 1000;
@@ -181,9 +183,10 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     try { await fsp.stat(file); return true; } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
   }
   /**
-   * Escribe aparte y renombra. El renombre ocupado se reintenta. Con `conservar` (el tablero, el único que la lectura
-   * recupera), si igual falla y el destino ya no está (el disco compartido lo borró), el temporal queda y el error lo
-   * dice (`temporal`); si no, el temporal se borra.
+   * Escribe aparte y renombra. El renombre ocupado se reintenta; uno que se hizo aunque avisó un error se ve en el
+   * reintento (el temporal ya no está y el destino tiene el texto nuevo) y cuenta como hecho. Con `conservar` (el
+   * tablero, el único que la lectura recupera), si igual falla y el destino no está o no se sabe, el temporal queda y el
+   * error lo dice (`temporal`); si no, el temporal se borra.
    */
   async function escribirAparte(file, texto, { conservar = false } = {}) {
     await fsp.mkdir(path.dirname(file), { recursive: true });
@@ -197,9 +200,12 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     }
     for (let i = 0; ; i++) {
       try { await fsp.rename(tmp, file); return; } catch (e) {
+        if (e.code === 'ENOENT' && i > 0) {
+          try { if (!(await existe(tmp)) && (await leerTexto(file)) === texto) return; } catch { /* sin saberlo, sigue como falla */ }
+        }
         if (OCUPADO.has(e.code) && i < REINTENTOS_RENOMBRE.length) { await new Promise((r) => setTimeout(r, REINTENTOS_RENOMBRE[i])); continue; }
         let sigue = true;
-        if (conservar) { try { sigue = await existe(file); } catch { /* sin saberlo, se trata como que sigue */ } }
+        if (conservar) { try { sigue = await existe(file); } catch { sigue = false; } }
         if (!sigue) { e.temporal = path.basename(tmp); throw e; }
         try { await fsp.unlink(tmp); } catch { /* ya no está */ }
         throw e;
@@ -207,37 +213,40 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     }
   }
 
+  const huellaDe = (texto) => crypto.createHash('sha256').update(texto).digest('hex');
+  const esTemporalDelTablero = (n) => typeof n === 'string' && n.startsWith(path.basename(f.tablero)) && TEMPORAL.test(n.slice(path.basename(f.tablero).length));
+
   /**
-   * Sin tablero.json, el temporal más nuevo que dejó un renombre a medias, si es un tablero: se renombra a tablero.json.
-   * Devuelve su nombre, o null. Un temporal que no es un tablero no se toca.
+   * Sin tablero.json, el temporal que `guardar` anotó en `estado.json` al fallar el renombre, si sigue en el disco con
+   * su misma huella: se renombra a tablero.json y queda en la historia. Ningún otro temporal: uno viejo traería un
+   * tablero viejo. Devuelve su nombre, o null.
    */
-  async function recuperarDelTemporal() {
+  async function recuperarDelTemporal(estado) {
+    const anotado = esObjeto(estado) && esObjeto(estado.temporal) ? estado.temporal : null;
+    if (!anotado || !esTemporalDelTablero(anotado.nombre) || typeof anotado.huella !== 'string') return null;
+    const ruta = path.join(path.dirname(f.tablero), anotado.nombre);
+    const texto = await leerTexto(ruta);
+    if (texto == null || huellaDe(texto) !== anotado.huella) return null;
+    await fsp.rename(ruta, f.tablero);
+    const { temporal: _t, ...resto } = estado;
+    try { await escribirAparte(f.estado, `${JSON.stringify({ ...resto, hora: ahora() })}\n`); } catch (e) { log(`tablero: no anoté el estado (${e.code || e.message})`); }
+    try { await fsp.appendFile(f.historia, `${JSON.stringify({ hora: new Date(ahora()).toISOString(), comando: 'recuperado', fila: null, temporal: anotado.nombre })}\n`); } catch (e) { log(`tablero: no anoté la historia (${e.code || e.message})`); }
+    log(`tablero: recuperé tablero.json del temporal ${anotado.nombre}`);
+    return anotado.nombre;
+  }
+
+  /** Borra los temporales del tablero que quedaron de antes: con tablero.json escrito, ninguno sirve. */
+  async function borrarTemporalesViejos() {
     let nombres;
-    try { nombres = await fsp.readdir(path.dirname(f.tablero)); } catch { return null; }
-    const base = path.basename(f.tablero);
-    const candidatos = [];
-    for (const n of nombres) {
-      if (!n.startsWith(base) || !TEMPORAL.test(n.slice(base.length))) continue;
-      const ruta = path.join(path.dirname(f.tablero), n);
-      try {
-        const raw = JSON.parse(await fsp.readFile(ruta, 'utf8'));
-        if (!esObjeto(raw) || !Array.isArray(raw.pendientes)) continue;
-        candidatos.push({ n, ruta, hora: (await fsp.stat(ruta)).mtimeMs });
-      } catch { /* ilegible o roto: no es un tablero */ }
-    }
-    const nuevo = candidatos.sort((a, b) => b.hora - a.hora)[0];
-    if (!nuevo) return null;
-    await fsp.rename(nuevo.ruta, f.tablero);
-    for (const c of candidatos) if (c !== nuevo) { try { await fsp.unlink(c.ruta); } catch { /* lo saca la próxima */ } }
-    log(`tablero: recuperé tablero.json del temporal ${nuevo.n}`);
-    return nuevo.n;
+    try { nombres = await fsp.readdir(path.dirname(f.tablero)); } catch { return; }
+    for (const n of nombres) if (esTemporalDelTablero(n)) { try { await fsp.unlink(path.join(path.dirname(f.tablero), n)); } catch { /* lo saca la próxima */ } }
   }
 
   /** Lo que hay en el disco: el estado del tablero, el tablero, el contador y la hora de su archivo. */
   async function leerTodo() {
     const estado = (await leerJson(f.estado)).valor;
     let tablero = await leerJson(f.tablero);
-    if (tablero.valor == null && (await recuperarDelTemporal())) tablero = await leerJson(f.tablero);
+    if (tablero.valor == null && (await recuperarDelTemporal(estado))) tablero = await leerJson(f.tablero);
     if (tablero.valor == null) return { estado: estado && estado.hubo ? 'tablero_perdido' : 'sin_tablero' };
     const raw = tablero.valor;
     if (!esObjeto(raw) || (raw.pendientes != null && !Array.isArray(raw.pendientes))) throw new Error('el tablero no tiene la forma de un tablero');
@@ -290,7 +299,8 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
 
   /**
    * Escribe: el contador, el tablero (con el pedido y su respuesta adentro), el estado, la historia y la foto. Si el tablero
-   * no se escribe, el contador vuelve: esos números no se gastan.
+   * no se escribe y el disco tiene el de antes, el contador vuelve: esos números no se gastan. Si el disco tiene otro, o el
+   * cambio quedó en un temporal, no vuelve: sus números pueden estar en el tablero.
    */
   async function guardar(todo, { saved, numbers, respuesta, clavePedido, historia, tz, copia = false }) {
     let final;
@@ -299,26 +309,32 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       if (copia && todo.texto != null) respuesta.cuerpo.copia = await copiar(todo.texto);
       final = { ...saved, meta: { ...(B.metaOf(saved) || {}), pedidos: pedidosCon(saved, clavePedido, respuesta) } };
       if (numbers) await escribirAparte(f.numeros, `${JSON.stringify(numbers, null, 2)}\n`);
+      const texto = textoDe(final);
       try {
-        await escribirAparte(f.tablero, textoDe(final), { conservar: true });
+        await escribirAparte(f.tablero, texto, { conservar: true });
       } catch (e) {
-        // con el cambio en un temporal que se va a recuperar, el contador no vuelve: sus números ya están en el tablero
-        if (numbers && !e.temporal) {
-          try { if (todo.numerosTexto == null) await fsp.unlink(f.numeros); else await escribirAparte(f.numeros, todo.numerosTexto); } catch { /* el contador del estado lo cubre */ }
+        if (e.temporal) {
+          // el temporal anotado es el único que la lectura recupera
+          try { await escribirAparte(f.estado, `${JSON.stringify({ ...todo.info, hubo: true, temporal: { nombre: e.temporal, huella: huellaDe(texto) } })}\n`); } catch (x) { log(`tablero: no anoté el temporal en el estado (${x.code || x.message})`); }
+        } else {
+          try { e.igual = (await leerTexto(f.tablero)) === todo.texto; } catch { e.igual = false; }
+          if (numbers && e.igual) {
+            try { if (todo.numerosTexto == null) await fsp.unlink(f.numeros); else await escribirAparte(f.numeros, todo.numerosTexto); } catch { /* el contador del estado lo cubre */ }
+          }
         }
         throw e;
       }
+      await borrarTemporalesViejos();
     } catch (e) {
       log(`tablero: no pude escribir (${e.code || e.message})${e.temporal ? `; tablero.json no está y quedó el temporal ${e.temporal}` : ''}`);
       // «quedó como estaba» sólo si se ve: el tablero del disco es el de antes del cambio
       if (e.temporal) return falla(500, 'disco', `no pude escribir el tablero (${e.code || e.message}): el disco borró tablero.json y el cambio quedó en un temporal, que el sitio recupera en la próxima lectura`);
-      let igual = false;
-      try { igual = todo.texto != null && (await leerTexto(f.tablero)) === todo.texto; } catch { /* sin leerlo, no se sabe */ }
-      return falla(500, 'disco', igual ? `no pude escribir el tablero (${e.code || e.message}): quedó como estaba` : `no pude escribir el tablero (${e.code || e.message}): no sé cómo quedó; leelo antes de repetir el cambio`);
+      return falla(500, 'disco', e.igual ? `no pude escribir el tablero (${e.code || e.message}): quedó como estaba` : `no pude escribir el tablero (${e.code || e.message}): no sé cómo quedó; leelo antes de repetir el cambio`);
     }
     const ultimo = numbers ? numbers.ultimo : todo.numbers.ultimo;
     // la zona de la máquina que lo cambió: la vista de Oficinas dice las horas en esa zona (historia 8.342)
-    try { await escribirAparte(f.estado, `${JSON.stringify({ ...todo.info, hubo: true, ultimo: Math.max(ultimo, todo.numbers.ultimo), hora: ahora(), ...(B.validZone(tz) ? { zona: tz } : {}) })}\n`); } catch (e) { log(`tablero: no anoté el estado (${e.code || e.message})`); }
+    const { temporal: _t, ...info } = todo.info;
+    try { await escribirAparte(f.estado, `${JSON.stringify({ ...info, hubo: true, ultimo: Math.max(ultimo, todo.numbers.ultimo), hora: ahora(), ...(B.validZone(tz) ? { zona: tz } : {}) })}\n`); } catch (e) { log(`tablero: no anoté el estado (${e.code || e.message})`); }
     if (historia) {
       // el cambio ya quedó: si la historia no se anota, la respuesta lo dice, para que la máquina no lo dé por auditado
       try { await fsp.appendFile(f.historia, `${JSON.stringify({ hora: new Date(ahora()).toISOString(), zona: tz, ...historia })}\n`); } catch (e) {

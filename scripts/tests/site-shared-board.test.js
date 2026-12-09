@@ -908,9 +908,14 @@ function renombreQueFalla({ veces = Infinity, code = 'EACCES', borra = false } =
     fallas: () => fallas,
   };
 }
+/** Un fsp cuyo rename sobre tablero.json se hace, pero la primera vez avisa EACCES igual (el disco compartido lo hace). */
+function renombreQueSeHaceYAvisa() {
+  let avisos = 0;
+  return { ...fs.promises, rename: async (a, b) => { await fs.promises.rename(a, b); if (b.endsWith(`${path.sep}tablero.json`) && avisos++ === 0) throw Object.assign(new Error('avisa igual'), { code: 'EACCES' }); } };
+}
 const temporales = (dir) => fs.readdirSync(path.join(dir, 'board')).filter((f) => f.endsWith('.tmp'));
 
-test('T35 SharedBoard_RenombreOcupado_Reintenta @tablero-perdido', async () => {
+test('T35 SharedBoard_RenombreOcupado_Reintenta @story-8.340 @ac-6', async () => {
   // 🔴 rojo si: un EACCES pasajero del disco compartido hace fallar el cambio en vez de reintentar el renombre
   for (const code of ['EACCES', 'EPERM', 'EBUSY']) {
     const dir = tmp('tb-');
@@ -924,7 +929,7 @@ test('T35 SharedBoard_RenombreOcupado_Reintenta @tablero-perdido', async () => {
   }
 });
 
-test('T36 SharedBoard_RenombreBorraElDestino_NoDiceQuedoComoEstaba_YSeRecupera @tablero-perdido', async () => {
+test('T36 SharedBoard_RenombreBorraElDestino_NoDiceQuedoComoEstaba_YSeRecupera @story-8.340 @ac-6', async () => {
   // 🔴 rojo si: el renombre que falla después de borrar tablero.json deja el sitio sin tablero, borra el temporal o le
   // contesta al cliente «quedó como estaba»
   const dir = tmp('tb-');
@@ -943,6 +948,15 @@ test('T36 SharedBoard_RenombreBorraElDestino_NoDiceQuedoComoEstaba_YSeRecupera @
   assert.strictEqual(leido.cuerpo.filas.find((x) => x.id === 'T-1').nota, 'el cambio');
   assert.deepStrictEqual(temporales(dir), []);
   assert.ok(logs.some((l) => /recuperé tablero\.json del temporal/.test(l)), logs.join('\n'));
+  assert.ok(historia(dir).some((h) => h.comando === 'recuperado'), 'la recuperación queda en la historia');
+  assert.strictEqual(leer(dir, 'estado.json').temporal, undefined, 'el estado ya no lo anota');
+  // la máquina que repite el mismo pedido recibe la respuesta guardada, sin aplicarlo dos veces
+  const repetido = tablero(dir, { fsp: renombreQueFalla({ borra: true }) });
+  const r1 = await repetido.atender({ zona: ZONA, pedido: 'el-mismo', comando: 'set', id: 'T-1', campos: { nota: 'repetido' } }, QUIEN_A);
+  assert.strictEqual(r1.cuerpo.codigo, 'disco');
+  const r2 = await tablero(dir).atender({ zona: ZONA, pedido: 'el-mismo', comando: 'set', id: 'T-1', campos: { nota: 'repetido' } }, QUIEN_A);
+  assert.strictEqual(r2.status, 200, JSON.stringify(r2.cuerpo));
+  assert.strictEqual(fila(dir, 'T-1').nota, 'repetido');
   // un alta que queda en el temporal no devuelve su número: recuperada, el próximo número es otro
   const alta = tmp('tb-');
   sembrar(alta, [F1]);
@@ -961,7 +975,7 @@ test('T36 SharedBoard_RenombreBorraElDestino_NoDiceQuedoComoEstaba_YSeRecupera @
   assert.strictEqual(v.raw.pendientes.find((x) => x.id === 'T-1').nota, 'otro cambio');
 });
 
-test('T37 SharedBoard_RenombreFallaConElDestinoIntacto_QuedoComoEstaba @tablero-perdido', async () => {
+test('T37 SharedBoard_RenombreFallaConElDestinoIntacto_QuedoComoEstaba @story-8.340 @ac-6', async () => {
   // 🔴 rojo si: con el renombre fallando siempre y tablero.json intacto, el sitio no dice que quedó como estaba, o deja
   // el temporal; y un temporal viejo no pisa un tablero que está
   const dir = tmp('tb-');
@@ -975,9 +989,18 @@ test('T37 SharedBoard_RenombreFallaConElDestinoIntacto_QuedoComoEstaba @tablero-
   fs.writeFileSync(path.join(dir, 'board', 'tablero.json.999.abcd1234.tmp'), JSON.stringify({ pendientes: [] }));
   const leido = await pide(tablero(dir), { comando: 'read' });
   assert.deepStrictEqual(leido.cuerpo.filas.map((x) => x.id), ['T-1'], 'con tablero.json en el disco, el temporal no se usa');
+  // un temporal que nadie anotó no resucita un tablero perdido: el sitio dice que lo perdió
+  fs.unlinkSync(path.join(dir, 'board', 'tablero.json'));
+  assert.strictEqual((await pide(tablero(dir), { comando: 'read' })).cuerpo.codigo, 'tablero_perdido');
+  // y con el tablero de vuelta, la primera escritura buena borra los temporales viejos
+  const otro = tmp('tb-');
+  sembrar(otro, [F1]);
+  fs.writeFileSync(path.join(otro, 'board', 'tablero.json.999.abcd1234.tmp'), JSON.stringify({ pendientes: [] }));
+  assert.strictEqual((await pide(tablero(otro), { comando: 'set', id: 'T-1', campos: { nota: 'buena' } })).status, 200);
+  assert.deepStrictEqual(temporales(otro), []);
 });
 
-test('T38 SharedBoard_Vista_EsperaLaEscritura @tablero-perdido', async () => {
+test('T38 SharedBoard_Vista_EsperaLaEscritura @story-8.340 @ac-6', async () => {
   // 🔴 rojo si: la vista de la oficina lee tablero.json mientras una escritura lo renombra (el archivo abierto es lo que
   // hace fallar el renombre en el disco compartido)
   const dir = tmp('tb-');
@@ -996,4 +1019,18 @@ test('T38 SharedBoard_Vista_EsperaLaEscritura @tablero-perdido', async () => {
   await cambio;
   await v;
   assert.strictEqual(vista.raw.pendientes.find((x) => x.id === 'T-1').nota, 'durante la vista');
+});
+
+test('T39 SharedBoard_RenombreHechoQueAvisaError_EsExito @story-8.340 @ac-6', async () => {
+  // 🔴 rojo si: un renombre que se hizo pero avisó EACCES se toma por falla, el contador vuelve y el tablero queda con un
+  // número más alto que el último dado (desde ahí, todo alta y todo cambio se rechaza)
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const r = await pide(tablero(dir, { fsp: renombreQueSeHaceYAvisa() }), { comando: 'add', campos: { estado: 'sin-empezar', titulo: 'Nueva' } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+  assert.strictEqual(r.cuerpo.id, 'T-2');
+  assert.strictEqual(leer(dir, 'tablero-numeros.json').ultimo, 2);
+  const tb = tablero(dir);
+  assert.strictEqual((await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo: 'Otra' } })).cuerpo.id, 'T-3');
+  assert.strictEqual((await pide(tb, { comando: 'set', id: 'T-2', campos: { nota: 'anda' } })).status, 200);
 });
