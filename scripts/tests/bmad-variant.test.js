@@ -454,3 +454,26 @@ test('T20 BmadVariant_InPilotWithoutUv_LaunchesTheInstallInTheBackground', () =>
   aplicar(b, sinLanzador);
   assert.strictEqual(JSON.parse(fs.readFileSync(marca, 'utf8')), 'uv', 'el árbol en uso lanza con el guion del árbol');
 });
+
+// T710-1 BmadVariant_LegacyStateMachine_StampsGoToTheRealStateDir
+// 🔴 Falla con: el interruptor recibe ~/.tycon/state aunque la máquina viva en el lugar de siempre. Sus sellos (uv
+// calentado, «hoy no se pudo», el lanzamiento de uv de fondo) crean esa carpeta, y con ella el arnés cree que la máquina
+// vive ahí: el estado se escribe en la carpeta nueva, la copia fija queda en la vieja y la actualización siguiente falla
+// su salud y vuelve atrás (VM harness-win11, labadmin, 8/12: de la .36 a la .38).
+test('T710-1 BmadVariant_LegacyStateMachine_StampsGoToTheRealStateDir', () => {
+  const RL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const variant = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'bmad-variant.js'));
+  const home = tmp('bmadvar-casa-vieja-');
+  fs.mkdirSync(TH.legacyStateDir(home), { recursive: true });
+  fs.writeFileSync(path.join(TH.legacyStateDir(home), 'harness-state.json'), '{}\n');
+  const original = variant.apply;
+  let recibido = null;
+  variant.apply = (o) => { recibido = o.stateDir; return { notes: [], changed: false }; };
+  try {
+    RL.bmadVariant({ home, env: {} }, {}, tmp('bmadvar-arbol-'), { live: false });
+  } finally { variant.apply = original; }
+  assert.strictEqual(recibido, TH.legacyStateDir(home), 'los sellos van a la carpeta del estado en uso');
+  assert.ok(!fs.existsSync(TH.ownStateDir(home)), 'no se crea la carpeta de la casa propia');
+  assert.strictEqual(TH.stateDir(home), TH.legacyStateDir(home), 'la máquina sigue viviendo donde vivía');
+});
