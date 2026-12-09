@@ -1846,18 +1846,37 @@ function citados(cmd) {
   // mira cada freno con su propio lector de heredocs
   const s = sinHeredocs(String(cmd), { salvoShell: true });
   const tal = textosEntreComillas(s).filter((t) => t.trim());
-  // un apóstrofo suelto en un comentario (`# don't`) o una comilla escapada con barra (`it\'s`) no abren una cita, y el
-  // lector de arriba no lo sabe: empareja mal y deja fuera el texto que sigue (el que corre un `ssh`). Se lee también sin
-  // eso, y valen los textos de las dos lecturas: nunca se pierde uno de los de antes (T-726)
+  // un apóstrofo suelto en un comentario (`# don't`) no abre una cita, y el lector de arriba no lo sabe: empareja mal y
+  // deja fuera el texto que sigue (el que corre un `ssh`). Se lee también sin los comentarios, y valen los textos de las
+  // lecturas: nunca se pierde uno de los de antes. Lo mismo con el comentario de bloque de PowerShell (`<# don't #>`)
+  const lecturas = new Set([sinComentariosDeRenglon(s), sinComentariosDeRenglon(sinComentariosDeBloque(s))]);
+  lecturas.delete(s);
+  if (!lecturas.size) return tal;
+  const todos = new Set(tal);
+  for (const l of lecturas) for (const t of textosEntreComillas(l)) if (t.trim()) todos.add(t);
+  return [...todos];
+}
+
+// El texto con los comentarios (`# …` hasta el fin del renglón) en blanco
+function sinComentariosDeRenglon(s) {
   const f = posicionesFueraDeComillas(s);
-  let limpio = '';
-  for (let i = 0; i < s.length; i++) {
-    if (f.esComentario(i)) limpio += ' ';
-    else if (s[i] === '\\' && f(i) && (s[i + 1] === "'" || s[i + 1] === '"')) { limpio += '  '; i++; }
-    else limpio += s[i];
+  let out = '';
+  for (let i = 0; i < s.length; i++) out += f.esComentario(i) ? ' ' : s[i];
+  return out;
+}
+
+// El texto con los comentarios de bloque de PowerShell (`<# … #>`) en blanco. Uno que no cierra queda como está. No mira
+// las comillas: un apóstrofo de adentro del bloque las tendría mal contadas, y esta lectura sólo suma textos
+function sinComentariosDeBloque(s) {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const abre = s.indexOf('<#', i);
+    const cierra = abre < 0 ? -1 : s.indexOf('#>', abre + 2);
+    if (cierra < 0) return out + s.slice(i);
+    out += s.slice(i, abre) + s.slice(abre, cierra + 2).replace(/[^\n]/g, ' ');
+    i = cierra + 2;
   }
-  if (limpio === s) return tal;
-  return [...new Set([...tal, ...textosEntreComillas(limpio).filter((t) => t.trim())])];
 }
 
 // Lo que el `.` de una expresión regular no cruza: una barra seguida de uno de éstos no escapa nada
