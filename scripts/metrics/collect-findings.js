@@ -81,7 +81,7 @@
  *    regla con un agregado detrás («SEC-C1 (constancia)»): si lo que sigue a una regla del catálogo arranca con un
  *    separador, el hallazgo es de esa regla y a la serie va la regla, sin el agregado (`regla_con_texto` cuenta los que
  *    entraron a la serie así). Si puede ser otra regla (una letra pegada, un segundo código, el sufijo de otra regla)
- *    queda fuera: ver reglaOForma. Lo del pase adversarial que no trae una regla del catálogo se cuenta aparte y no
+ *    queda fuera: ver reglaOForma. Lo del pase adversarial que no se le pudo contar a una regla del catálogo va aparte y no
  *    entra a la serie, en dos números que no se mezclan: los que empiezan con `ADV-` (`pase_adversarial`) y, de los
  *    demás, los que firma el verificador en `advisor` (`pase_adversarial_declarado`). Ninguno de los dos suma a
  *    `fuera_de_catalogo` ni a la cuenta de un paquete sin catálogo. Lo que queda en `fuera_de_catalogo` se cuenta por
@@ -260,6 +260,7 @@ const CONTEOS_SELLO = ['repos', 'profundidad', 'run_dirs', 'hallazgos', 'fuera_d
 const BALDES = ['ilegible', 'sin_fecha', 'sin_nada', 'sin_evidencia', 'otro_esquema', 'revisado_sin_hallazgos', 'con_hallazgos', 'repetida'];
 const VOLCADOS = ['leidos', 'medidos', 'sin_corrida', 'sin_hallazgos_legibles', 'sin_repo', 'ilegibles'];
 const FORMAS = ['regla_no_definida', 'regla_dudosa', 'con_espacios', 'otra'];
+const MAX_IDENTIFICADOR = 300;
 // El nombre con el que el verificador del pase adversarial firma sus hallazgos (campo `advisor`).
 const VERIFICADOR_ADVERSARIAL = 'adversarial-verify';
 
@@ -400,11 +401,17 @@ function areaDe(regla) {
  *
  * Empieza con una regla del catálogo y aun así no se le cuenta (`regla_dudosa`) cuando puede ser otra regla: trae una
  * letra u otro signo pegado («SEC-C1b»), nombra otro código de regla más adelante («SEC-C1/SEC-C2»), o lo que sigue al
- * guion es, en mayúsculas, el sufijo de otra regla del catálogo («ACCOV-C1-ext»).
- * `regla_no_definida`: tiene forma de regla, sola o al comienzo, y el catálogo no le conoce dueño.
+ * guion es, en mayúsculas, el sufijo de otra regla del catálogo, su comienzo o su continuación («ACCOV-C1-ext»,
+ * «ACCOV-C1-EXTb»).
+ * `regla_no_definida`: tiene forma de regla, sola o al comienzo, y el catálogo no le conoce dueño. Incluye la regla del
+ * catálogo seguida de un sufijo en mayúsculas que el catálogo no trae («SEC-C1-PARCIAL»).
+ * Límites: un segundo código abreviado («SEC-C1/C2») no se ve y el hallazgo se cuenta a la primera; y el catálogo que
+ * se mira es el de las reglas con dueño.
  */
 function reglaOForma(identificador, reglasDelCatalogo) {
   const id = String(identificador);
+  // Un identificador más largo que esto no es una regla con un agregado: no se recorre con las expresiones de abajo.
+  if (id.length > MAX_IDENTIFICADOR) return { forma: /\s/.test(id) ? 'con_espacios' : 'otra' };
   const m = /^([A-Z][A-Z0-9]*-[CW]\d+(?:-[A-Z0-9]+)*)(?![A-Za-z0-9])([\s\S]*)$/.exec(id);
   if (m) {
     const [, regla, resto] = m;
@@ -412,7 +419,12 @@ function reglaOForma(identificador, reglasDelCatalogo) {
     if (!/[\s\-/(:]/.test(resto[0])) return { forma: 'regla_dudosa' };
     if (/[A-Z][A-Z0-9]*-[CW]\d/.test(resto)) return { forma: 'regla_dudosa' };
     const sufijo = /^-([A-Za-z0-9]+)/.exec(resto);
-    if (sufijo && reglasDelCatalogo.has(`${regla}-${sufijo[1].toUpperCase()}`)) return { forma: 'regla_dudosa' };
+    if (sufijo) {
+      const conSufijo = `${regla}-${sufijo[1].toUpperCase()}`;
+      for (const otra of reglasDelCatalogo.keys()) {
+        if (otra.startsWith(`${regla}-`) && (otra.startsWith(conSufijo) || conSufijo.startsWith(otra))) return { forma: 'regla_dudosa' };
+      }
+    }
     return { regla };
   }
   const comienzo = /^[A-Z][A-Z0-9]*-[CW]\d+/.exec(id);
@@ -771,7 +783,7 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
             }
             let dueno = duenos[0];
             if (duenos.length > 1) {
-              // Identificador con dos dueños (SEC-C1/SEC-C2): se atribuye sólo si el `advisor` declarado
+              // Regla que el catálogo define con dos dueños (hoy SEC-C1 y SEC-C2): se atribuye sólo si el `advisor` declarado
               // coincide con uno de ellos; si no, se cuenta como ambiguo y NO se inventa.
               const decl = typeof h.advisor === 'string' ? h.advisor : null;
               if (!decl || !duenos.includes(decl)) { items.ambiguos += 1; continue; }
