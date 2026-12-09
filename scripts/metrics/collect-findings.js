@@ -66,6 +66,27 @@
  * 9. 🔴 **Dos clones del mismo repo en la misma máquina** dan la misma huella: la corrida se lee una
  *    vez y la otra cae en el balde `repetida`.
  *
+ * 10. 🔴 **Una copia de trabajo de git tiene la identidad del repo del que sale.** Su `.git` es un archivo: se sigue
+ *    hasta el config del repo. Sin eso cada copia da su propia huella y la misma ejecución se cuenta una vez por copia.
+ *    Un submódulo, que también tiene un `.git` de archivo, da la huella de su propio remoto. Entre copias de la misma
+ *    ejecución cuenta la primera que se lee (decisión 9), y `repos` sigue contando cada copia recorrida.
+ *
+ * 11. 🔴 **Un paquete sin catálogo se nombra.** Las reglas de un paquete que declara revisores y no trae su catálogo caen
+ *    todas «fuera de catálogo», mezcladas con los identificadores que no son reglas, que son la mayoría de lo
+ *    descartado. Se cuentan también aparte (`fuera_de_catalogo_de_paquetes`, un subconjunto de `fuera_de_catalogo`) y el
+ *    sello nombra el paquete y sus áreas (`paquetes_sin_catalogo`), que salen de su pack.json. De la máquina sale sólo
+ *    el número.
+ *
+ * 12. 🔴 **La regla se lee del comienzo del identificador; lo que no es una regla no se inventa.** Un revisor escribe la
+ *    regla con un agregado detrás («SEC-C1 (constancia)»): si lo que sigue a una regla del catálogo arranca con un
+ *    separador, el hallazgo es de esa regla y a la serie va la regla, sin el agregado (`regla_con_texto` cuenta los que
+ *    entraron a la serie así). Si puede ser otra regla (una letra pegada, un segundo código, el sufijo de otra regla)
+ *    queda fuera: ver reglaOForma. Lo del pase adversarial que no se le pudo contar a una regla del catálogo va aparte y no
+ *    entra a la serie, en dos números que no se mezclan: los que empiezan con `ADV-` (`pase_adversarial`) y, de los
+ *    demás, los que firma el verificador en `advisor` (`pase_adversarial_declarado`). Ninguno de los dos suma a
+ *    `fuera_de_catalogo` ni a la cuenta de un paquete sin catálogo. Lo que queda en `fuera_de_catalogo` se cuenta por
+ *    forma (`fuera_por_forma`, que suma ese total). Del identificador sale sólo la cuenta.
+ *
  * DÓNDE ESCRIBE
  * -------------
  * `~/.tycon/state/hallazgos.jsonl` + `findings-seal.json`, junto a `gates.log` y
@@ -78,7 +99,7 @@
  * USO
  *   node scripts/metrics/collect-findings.js [--json] [--dry-run] [--budget-ms N] [--log <archivo>]
  *        [--root <dir>] [--output <archivo>] [--catalog <md>] [--reviewers <dir>]
- *        [--sources <json>] [--today AAAA-MM-DD] [--history <dir>]
+ *        [--sources <json>] [--today AAAA-MM-DD] [--history <dir>] [--packs <dir>]
  *
  * Env: TYCON_REPOS_ROOT · TYCON_FINDINGS_OUTPUT · TYCON_TODAY · TYCON_CATALOG · TYCON_REVIEWERS_DIR ·
  *      TYCON_SOURCES_JSON · TYCON_HISTORY_DIR
@@ -232,11 +253,16 @@ function serieCoincide(texto, sello) {
 // 🔴 Los conteos del sello que pueden salir de la máquina: una LISTA de claves, no «todo lo que sea número».
 //    El resumen de otra máquina llega por el buzón (la llave de escritura la tiene cualquiera con el repo):
 //    filtrar sólo por valor dejaría pasar texto en el NOMBRE de una clave, y `__proto__`.
-const CONTEOS_SELLO = ['repos', 'profundidad', 'run_dirs', 'hallazgos', 'fuera_de_catalogo', 'ambiguos',
+const CONTEOS_SELLO = ['repos', 'profundidad', 'run_dirs', 'hallazgos', 'fuera_de_catalogo', 'fuera_de_catalogo_de_paquetes',
+  'regla_con_texto', 'pase_adversarial', 'pase_adversarial_declarado', 'ambiguos',
   'elementos_sin_regla', 'elementos_otro_esquema', 'archivos_ilegibles', 'copias_ignoradas',
   'carpetas_ilegibles', 'worktrees_salteados', 'enlaces_salteados'];
 const BALDES = ['ilegible', 'sin_fecha', 'sin_nada', 'sin_evidencia', 'otro_esquema', 'revisado_sin_hallazgos', 'con_hallazgos', 'repetida'];
 const VOLCADOS = ['leidos', 'medidos', 'sin_corrida', 'sin_hallazgos_legibles', 'sin_repo', 'ilegibles'];
+const FORMAS = ['regla_no_definida', 'regla_dudosa', 'con_espacios', 'otra'];
+const MAX_IDENTIFICADOR = 300;
+// El nombre con el que el verificador del pase adversarial firma sus hallazgos (campo `advisor`).
+const VERIFICADOR_ADVERSARIAL = 'adversarial-verify';
 
 /** Sólo los conteos conocidos, sólo números finitos ≥ 0. Nada más sale, ni de acá ni de otra máquina. */
 function conteosDelSello(sello) {
@@ -244,7 +270,7 @@ function conteosDelSello(sello) {
   const r = {};
   if (!sello || typeof sello !== 'object') return r;
   for (const k of CONTEOS_SELLO) if (num(sello[k])) r[k] = sello[k];
-  for (const [grupo, claves] of [['baldes', BALDES], ['volcados', VOLCADOS]]) {
+  for (const [grupo, claves] of [['baldes', BALDES], ['volcados', VOLCADOS], ['fuera_por_forma', FORMAS]]) {
     const g = sello[grupo];
     if (!g || typeof g !== 'object' || Array.isArray(g)) continue;
     const sub = {};
@@ -281,12 +307,12 @@ function enLista(valor, lista) {
  * descarta la serie entera de una máquina por una línea de siete claves. Por eso los lectores llegaron primero, en una
  * entrega aparte, y la escritura después.
  */
-function lineaDeHallazgo({ ts, corrida, dueno, h, vocab }) {
+function lineaDeHallazgo({ ts, corrida, dueno, h, vocab, regla }) {
   const v = h && h.refutation && h.refutation.verdict;
   return {
     ts,
     corrida,
-    regla: h.rule_id,
+    regla: regla || h.rule_id,
     dueno,
     severidad: enLista(h.severity, vocab.severidad),
     disposicion: enLista(h.disposition, vocab.disposicion),
@@ -317,19 +343,124 @@ function leerVocabularios(rutaFuentes) {
   };
 }
 
+/**
+ * La carpeta de git que guarda el config de un repo: su `.git`, o, en una copia de trabajo de git (su `.git` es un
+ * archivo con `gitdir: <ruta>`), la del repo del que sale (el `commondir` de esa ruta). Un submódulo no tiene
+ * `commondir`: su carpeta es la suya. null si no se puede leer.
+ */
+function carpetaDeGit(repo) {
+  const dotGit = path.join(repo, '.git');
+  try {
+    if (fs.statSync(dotGit).isDirectory()) return dotGit;
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+    if (!m) return null;
+    const own = path.resolve(repo, m[1]);
+    let shared = null;
+    try { shared = fs.readFileSync(path.join(own, 'commondir'), 'utf8').trim(); } catch (_) { shared = null; }
+    return shared ? path.resolve(own, shared) : own;
+  } catch (_) { return null; }
+}
+
 /** La dirección del remoto `origin`, leída del config de git (sin lanzar git). null si no hay. */
 function remotoDe(repo) {
+  const gitDir = carpetaDeGit(repo);
+  if (!gitDir) return null;
   try {
-    const cfg = fs.readFileSync(path.join(repo, '.git', 'config'), 'utf8');
+    const cfg = fs.readFileSync(path.join(gitDir, 'config'), 'utf8');
     const m = /\[remote "origin"\][^[]*?\burl\s*=\s*(\S+)/.exec(cfg);
     return m ? m[1] : null;
   } catch (_) { return null; }
 }
 
-/** La huella opaca de una corrida: igual en todos los clones, sin decir qué repo ni qué story. */
+/**
+ * La huella opaca de una corrida: igual en todos los clones, sin decir qué repo ni qué story. Una copia de trabajo de
+ * git da la del repo del que sale (su remoto; sin remoto, el nombre de la carpeta de ese repo): la misma ejecución en
+ * el repo y en sus copias es una sola.
+ */
 function huellaCorrida(repo, runDir) {
-  const base = remotoDe(repo) || `local:${path.basename(repo)}`;
+  const gitDir = carpetaDeGit(repo);
+  const main = gitDir && path.basename(gitDir) === '.git' ? path.dirname(gitDir) : repo;
+  const base = remotoDe(repo) || `local:${path.basename(main)}`;
   return `c-${crypto.createHash('sha256').update(`${base}\n${runDir}`).digest('hex').slice(0, 12)}`;
+}
+
+/** El área de un identificador de regla (`SEC` en `SEC-C1`); null si no tiene esa forma. */
+function areaDe(regla) {
+  const m = /^([A-Z][A-Z0-9]*)-[CW]\d/.exec(String(regla));
+  return m ? m[1] : null;
+}
+
+/**
+ * A qué regla del catálogo corresponde un identificador que no está en el catálogo tal como vino, o con qué forma se
+ * descarta. Devuelve `{ regla }` o `{ forma }`, nunca las dos.
+ *
+ * Es de una regla sólo si empieza con ella y lo que sigue arranca con un separador (espacio, guion, barra, paréntesis o
+ * dos puntos). El comienzo se lee con la forma del catálogo, sufijos incluidos, y entero: «ACCOV-C1-EXT (x)» empieza
+ * con `ACCOV-C1-EXT`, no con `ACCOV-C1`, y «SEC-C12» no empieza con `SEC-C1`. Si ese comienzo no está en el catálogo
+ * no se prueba uno más corto.
+ *
+ * Empieza con una regla del catálogo y aun así no se le cuenta (`regla_dudosa`) cuando puede ser otra regla: trae una
+ * letra u otro signo pegado («SEC-C1b»), nombra otro código de regla más adelante («SEC-C1/SEC-C2»), o lo que sigue al
+ * guion es, en mayúsculas, el sufijo de otra regla del catálogo, su comienzo o su continuación («ACCOV-C1-ext»,
+ * «ACCOV-C1-EXTb»).
+ * `regla_no_definida`: tiene forma de regla, sola o al comienzo, y el catálogo no le conoce dueño. Incluye la regla del
+ * catálogo seguida de un sufijo en mayúsculas que el catálogo no trae («SEC-C1-PARCIAL»).
+ * Límites: un segundo código abreviado («SEC-C1/C2») no se ve y el hallazgo se cuenta a la primera; y el catálogo que
+ * se mira es el de las reglas con dueño.
+ */
+function reglaOForma(identificador, reglasDelCatalogo) {
+  const id = String(identificador);
+  // Un identificador más largo que esto no es una regla con un agregado: no se recorre con las expresiones de abajo.
+  if (id.length > MAX_IDENTIFICADOR) return { forma: /\s/.test(id) ? 'con_espacios' : 'otra' };
+  const m = /^([A-Z][A-Z0-9]*-[CW]\d+(?:-[A-Z0-9]+)*)(?![A-Za-z0-9])([\s\S]*)$/.exec(id);
+  if (m) {
+    const [, regla, resto] = m;
+    if (!resto || !reglasDelCatalogo.has(regla)) return { forma: 'regla_no_definida' };
+    if (!/[\s\-/(:]/.test(resto[0])) return { forma: 'regla_dudosa' };
+    if (/[A-Z][A-Z0-9]*-[CW]\d/.test(resto)) return { forma: 'regla_dudosa' };
+    const sufijo = /^-([A-Za-z0-9]+)/.exec(resto);
+    if (sufijo) {
+      const conSufijo = `${regla}-${sufijo[1].toUpperCase()}`;
+      for (const otra of reglasDelCatalogo.keys()) {
+        if (otra.startsWith(`${regla}-`) && (otra.startsWith(conSufijo) || conSufijo.startsWith(otra))) return { forma: 'regla_dudosa' };
+      }
+    }
+    return { regla };
+  }
+  const comienzo = /^[A-Z][A-Z0-9]*-[CW]\d+/.exec(id);
+  if (comienzo) return { forma: reglasDelCatalogo.has(comienzo[0]) ? 'regla_dudosa' : 'regla_no_definida' };
+  return { forma: /\s/.test(id) ? 'con_espacios' : 'otra' };
+}
+
+/**
+ * Las áreas que declara un paquete del árbol (`packs/<p>/pack.json`, `reviewers[].prefixes`) y de las que el catálogo
+ * leído no trae ni una regla: al paquete le falta su catálogo (`packs/<p>/guides/advisor-rules-catalog.md`) o no las
+ * define. Sus hallazgos caen todos «fuera de catálogo»; con esto se cuentan también aparte y se nombra el paquete.
+ * Un área que declaran dos paquetes se le cuenta al primero por nombre.
+ * Devuelve { porArea: Map área → paquete, ilegibles }. Un pack.json que no se puede leer se cuenta, no se adivina; y
+ * una carpeta de paquetes pedida (`pedida`) que no está también: la del árbol puede faltar, la pedida no.
+ */
+function areasDePaquetesSinCatalogo(dirPaquetes, areasDelCatalogo, { pedida = false } = {}) {
+  const porArea = new Map();
+  let ilegibles = 0;
+  if (!dirPaquetes) return { porArea, ilegibles };
+  let names = [];
+  try { names = fs.readdirSync(dirPaquetes, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); }
+  catch (e) { if (e.code !== 'ENOENT' || pedida) ilegibles += 1; return { porArea, ilegibles }; }
+  for (const name of names) {
+    const manifest = path.join(dirPaquetes, name, 'pack.json');
+    let pack;
+    try { pack = JSON.parse(fs.readFileSync(manifest, 'utf8')); }
+    catch (e) { if (e.code !== 'ENOENT') ilegibles += 1; continue; }
+    const reviewers = pack && Array.isArray(pack.reviewers) ? pack.reviewers : [];
+    for (const r of reviewers) {
+      for (const p of (r && Array.isArray(r.prefixes) ? r.prefixes : [])) {
+        if (typeof p !== 'string' || !/^[A-Z][A-Z0-9]*$/.test(p)) continue;
+        if (!areasDelCatalogo.has(p) && !porArea.has(p)) porArea.set(p, name);
+      }
+    }
+  }
+  return { porArea, ilegibles };
 }
 
 /** Los repos bajo la raíz, hasta PROFUNDIDAD niveles. Cuenta lo que no pudo mirar. */
@@ -450,7 +581,7 @@ function estadoDeLaSerie({ salida, hoy, fuentes, maxDias: maxDeclarado } = {}) {
   return { estado: 'medido', fecha: sello.fecha, sello, serie: c.serie, texto };
 }
 
-function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, budgetMs, historia } = {}) {
+function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, budgetMs, historia, paquetes } = {}) {
   const rutaRaiz = raiz || process.env.TYCON_REPOS_ROOT || null;
   const rutaSalida = salida || variable('TYCON_FINDINGS_OUTPUT') || path.join(casaPipeline(), 'hallazgos.jsonl');
   const rutaHistoria = historia || variable('TYCON_HISTORY_DIR') || path.join(casaPipeline(), 'timing-history');
@@ -504,6 +635,15 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
       if (!duenosPorRegla.has(r.regla)) duenosPorRegla.set(r.regla, []);
       duenosPorRegla.get(r.regla).push(r.dueno);
     }
+    // Los paquetes del árbol cuyas áreas el catálogo no trae. Si el catálogo que se leyó es otro que el del árbol (uno
+    // pedido, por el argumento o por la variable que lee el lector del catálogo) y no se pasó una carpeta de paquetes, no
+    // se mira ninguno: ese catálogo no suma los de los paquetes, y acusaría a todos. Límite: con la variable apuntando
+    // justo al catálogo del árbol no se distingue de no pedir nada, y se acusa a los paquetes que sí traen el suyo.
+    const delArbol = !catalogo && path.resolve(String(cat.catalogo)) === path.join(RAIZ_REPO, 'guides', 'advisor-rules-catalog.md');
+    const dirPaquetes = paquetes || (delArbol ? path.join(RAIZ_REPO, 'packs') : null);
+    const areasDelCatalogo = new Set(cat.lista.map((r) => areaDe(r.regla)).filter(Boolean));
+    const sinCatalogo = areasDePaquetesSinCatalogo(dirPaquetes, areasDelCatalogo, { pedida: Boolean(paquetes) });
+    const dePaquetes = new Map();   // paquete → hallazgos descartados de sus áreas
 
     // todas las carpetas de repos de la máquina (puede haber más de una); declarada a mano, la de la opción o la variable
     let raices = rutaRaiz ? String(rutaRaiz).split(path.delimiter).filter(Boolean) : null;
@@ -550,7 +690,8 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
       baldes.repetida += 1;
       return false;
     };
-    const items = { fuera_de_catalogo: 0, ambiguos: 0, elementos_sin_regla: 0, elementos_otro_esquema: 0, archivos_ilegibles: 0, copias_ignoradas: 0 };
+    const formas = Object.fromEntries(FORMAS.map((f) => [f, 0]));   // lo descartado, por forma: suman `fuera_de_catalogo`
+    const items = { fuera_de_catalogo: 0, fuera_de_catalogo_de_paquetes: 0, regla_con_texto: 0, pase_adversarial: 0, pase_adversarial_declarado: 0, ambiguos: 0, elementos_sin_regla: 0, elementos_otro_esquema: 0, archivos_ilegibles: 0, copias_ignoradas: 0 };
     const lineas = [];
     let runDirs = 0;
 
@@ -613,17 +754,43 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
               if (typeof h.ruleId === 'string') items.elementos_otro_esquema += 1; else items.elementos_sin_regla += 1;
               continue;
             }
-            const duenos = duenosPorRegla.get(h.rule_id);
-            if (!duenos) { items.fuera_de_catalogo += 1; continue; }
+            // La regla es el identificador entero o, si un revisor le pegó un agregado, la que trae al comienzo
+            // (decisión 12). A la serie va siempre la regla del catálogo, nunca el identificador como vino.
+            let regla = h.rule_id;
+            let duenos = duenosPorRegla.get(regla);
+            let conTexto = false;
+            if (!duenos) {
+              const leida = reglaOForma(h.rule_id, duenosPorRegla);
+              if (leida.regla) {
+                regla = leida.regla;
+                duenos = duenosPorRegla.get(regla);
+                conTexto = true;
+              } else if (/^ADV-/.test(h.rule_id)) {
+                // El pase adversarial: lo que no trae una regla del catálogo se cuenta bajo su clave y no se le inventa
+                // una. Primero por el identificador; el que no empieza así y lo firma el verificador va en el otro número.
+                items.pase_adversarial += 1;
+                continue;
+              } else if (h.advisor === VERIFICADOR_ADVERSARIAL) {
+                items.pase_adversarial_declarado += 1;
+                continue;
+              } else {
+                items.fuera_de_catalogo += 1;
+                formas[leida.forma] += 1;
+                const pack = sinCatalogo.porArea.get(areaDe(h.rule_id));
+                if (pack) { items.fuera_de_catalogo_de_paquetes += 1; dePaquetes.set(pack, (dePaquetes.get(pack) || 0) + 1); }
+                continue;
+              }
+            }
             let dueno = duenos[0];
             if (duenos.length > 1) {
-              // Identificador con dos dueños (SEC-C1/SEC-C2): se atribuye sólo si el `advisor` declarado
+              // Regla que el catálogo define con dos dueños (hoy SEC-C1 y SEC-C2): se atribuye sólo si el `advisor` declarado
               // coincide con uno de ellos; si no, se cuenta como ambiguo y NO se inventa.
               const decl = typeof h.advisor === 'string' ? h.advisor : null;
               if (!decl || !duenos.includes(decl)) { items.ambiguos += 1; continue; }
               dueno = decl;
             }
-            lineas.push(JSON.stringify(lineaDeHallazgo({ ts, corrida, dueno, h, vocab })));
+            if (conTexto) items.regla_con_texto += 1;
+            lineas.push(JSON.stringify(lineaDeHallazgo({ ts, corrida, dueno, h, vocab, regla })));
           }
         }
       }
@@ -675,8 +842,17 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
       hallazgos: lineas.length - volcados.medidos,
       baldes,
       volcados,
+      fuera_por_forma: formas,
       ...items,
       ...cuenta,
+      // Cada paquete con áreas declaradas que el catálogo no trae, tenga o no hallazgos: el paquete y sus áreas salen de
+      // su pack.json, nunca del identificador de un hallazgo. No viaja: de la máquina sale sólo el número de arriba.
+      paquetes_sin_catalogo: [...new Set(sinCatalogo.porArea.values())].sort().map((p) => ({
+        paquete: p,
+        areas: [...sinCatalogo.porArea].filter(([, q]) => q === p).map(([a]) => a).sort(),
+        hallazgos: dePaquetes.get(p) || 0,
+      })),
+      paquetes_ilegibles: sinCatalogo.ilegibles,
       // Alias planos, para quien lee los conteos de a uno (tablero, subida).
       con_hallazgos: baldes.con_hallazgos,
       revisado_sin_hallazgos: baldes.revisado_sin_hallazgos,
@@ -728,6 +904,7 @@ function main() {
     hoy: valor('--today', null),
     budgetMs: budget !== undefined ? Number(budget) : undefined,
     historia: valor('--history', null),
+    paquetes: valor('--packs', null),
     dryRun: process.argv.includes('--dry-run'),
   });
 
@@ -738,10 +915,16 @@ function main() {
     process.exitCode = res.codigo || 2;
     return;
   }
+  // Va a la salida de error, también con --json y lanzado de fondo: un paquete sin catálogo no se calla.
+  for (const p of res.paquetes_sin_catalogo || []) {
+    console.error(`recolectar-hallazgos: ⚠️ sin catálogo de reglas — ${p.paquete} (${p.areas.join(', ')}): ${p.hallazgos} hallazgo(s) descartado(s). El paquete declara esas áreas en su pack.json y el catálogo no trae ninguna regla suya: falta packs/${p.paquete}/guides/advisor-rules-catalog.md, o no las define.`);
+  }
+  if (res.paquetes_ilegibles) console.error(`recolectar-hallazgos: ⚠️ ${res.paquetes_ilegibles} lectura(s) de paquetes que fallaron (un pack.json ilegible, o la carpeta de paquetes que no está o no se puede listar): no sé qué áreas declaran.`);
   if (!process.argv.includes('--json')) {
     console.log(`${res.estado} · ${res.hallazgos} hallazgo(s) de ${res.repos} repo(s), ${res.run_dirs} ejecución(es)`);
     console.log(`  baldes: ${Object.entries(res.baldes).map(([k, v]) => `${k} ${v}`).join(' · ')}`);
-    console.log(`  fuera de catálogo ${res.fuera_de_catalogo} · ambiguos ${res.ambiguos} · sin regla ${res.elementos_sin_regla} · copias ignoradas ${res.copias_ignoradas} · carpetas ilegibles ${res.carpetas_ilegibles}`);
+    console.log(`  fuera de catálogo ${res.fuera_de_catalogo} (de paquetes sin catálogo ${res.fuera_de_catalogo_de_paquetes || 0}) · ambiguos ${res.ambiguos} · sin regla ${res.elementos_sin_regla} · copias ignoradas ${res.copias_ignoradas} · carpetas ilegibles ${res.carpetas_ilegibles}`);
+    console.log(`  regla con texto detrás ${res.regla_con_texto || 0} · pase adversarial ${res.pase_adversarial || 0} (más ${res.pase_adversarial_declarado || 0} que sólo declaran al verificador) · lo descartado por forma: ${Object.entries(res.fuera_por_forma || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || 'sin medir'}`);
     if (res.volcados) console.log(`  ejecuciones del registro: ${Object.entries(res.volcados).map(([k, v]) => `${k} ${v}`).join(' · ')}`);
   }
   process.exitCode = 0;
