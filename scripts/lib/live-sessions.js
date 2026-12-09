@@ -53,8 +53,14 @@ const sinBarras = (sid) => String(sid || '').replace(/[/\\]/g, '_');
 // detalle. Dos rutas que dan la misma carpeta se separan después por el cwd de cada transcripción.
 const encode = (p) => [p.replace(/[^a-zA-Z0-9]/g, '-'), p.replace(/[/\\:]/g, '-'), p.replace(/[/\\:.]/g, '-')];
 
+// los plazos de git: el de siempre y el del segundo intento. `PLAZOS_GIT` se cambia en las pruebas
+const PLAZOS_GIT = { corto: 5000, largo: 7000 };
 function git(dir, args) {
-  const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: 5000 });
+  // si vence el plazo (en Windows, al arrancar, decenas de ganchos a la vez con el antivirus revisando cada git.exe), un
+  // segundo intento más largo antes de leer la falla como «no es un repo», que deja sin mirar a las otras sesiones
+  const correr = (ms) => spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: ms });
+  let r = correr(PLAZOS_GIT.corto);
+  if (r.error && r.error.code === 'ETIMEDOUT') r = correr(PLAZOS_GIT.largo);
   return { code: r.status, out: (r.stdout || '').trim(), err: ((r.stderr || '').trim().split('\n')[0]) || (r.error && r.error.code) || '' };
 }
 function raizDelRepo(dir) {
@@ -410,7 +416,7 @@ function noOwnCopy(root) {
 /** La sesión propia desde el entorno, en el orden de resolveSessionId (skills/tycon-pipeline/scripts/lib/session-id.js). */
 const selfFromEnv = (env = process.env) => env.CLAUDE_CODE_SESSION_ID || env.TYCON_SESSION_ID || env.CODEX_SESSION_ID || '';
 
-module.exports = { others, soltaronElPuesto, mismaCarpeta, claims, noOwnCopy, storyPausedUntil, selfFromEnv, ventanaMs, rutasDe, raizDelRepo, copiasDelRepo, NOMBRES_SIN_COPIA };
+module.exports = { PLAZOS_GIT, others, soltaronElPuesto, mismaCarpeta, claims, noOwnCopy, storyPausedUntil, selfFromEnv, ventanaMs, rutasDe, raizDelRepo, copiasDelRepo, NOMBRES_SIN_COPIA };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

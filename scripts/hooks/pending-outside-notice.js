@@ -44,8 +44,15 @@ function desde(now) {
   return hace > DESDE ? hace : DESDE;
 }
 
+// la raíz del repo, o null si no es uno. Si vence el plazo (en Windows, al arrancar, decenas de ganchos a la vez con el
+// antivirus revisando cada git.exe), un segundo intento más largo; si tampoco contesta, `{ sinRespuesta }`: «no pude
+// saber» no es «no es un repo», y se dice. `PLAZOS_GIT` se cambia en las pruebas
+const PLAZOS_GIT = { corto: 5000, largo: 7000 };
 function raizDe(cwd) {
-  const r = spawnSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+  const correr = (ms) => spawnSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true, timeout: ms });
+  let r = correr(PLAZOS_GIT.corto);
+  if (r.error && r.error.code === 'ETIMEDOUT') r = correr(PLAZOS_GIT.largo);
+  if (r.error && r.error.code === 'ETIMEDOUT') return { sinRespuesta: true };
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
@@ -59,6 +66,7 @@ function leerMemoria(sdir) {
  */
 function lines({ cwd = process.cwd(), now = Date.now(), stateDir = null } = {}) {
   const repo = raizDe(cwd);
+  if (repo && repo.sinRespuesta) return [`ℹ️ pendientes fuera de la puerta: no pude saber si ${cwd} es un repo (git no contestó en ${PLAZOS_GIT.corto / 1000} s ni en un segundo intento de ${PLAZOS_GIT.largo / 1000} s: suele ser la máquina cargada al arrancar o el antivirus revisando git); no los miré.`];
   if (!repo) return [];
   const OD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'outside-door.js'));
   const r = OD.detect(repo, { since: desde(now) });
@@ -86,7 +94,7 @@ function main() {
   if (out.length) process.stdout.write(`${out.join('\n')}\n`);
 }
 
-module.exports = { lines, desde, DESDE, DIAS, MAX_LINEAS, MEMORIA };
+module.exports = { lines, desde, DESDE, DIAS, MAX_LINEAS, MEMORIA, PLAZOS_GIT };
 
 if (require.main === module) {
   try { main(); } catch (_) { /* un aviso nunca frena el arranque */ }
