@@ -3706,7 +3706,13 @@ function untrustedFolder({ name, repo, branch, slot, copy, where, said }) {
   const kind = slot ? `un puesto de ${repo}` : `una copia de ${repo}`;
   const q = pasteQuote;
   const retry = `node ${q(__filename)} open --name ${q(name)} --repo ${q(repo)}${branch ? ` --branch ${q(branch)}` : ''}${slot ? ' --slot' : ''} --reuse -- <el mismo encargo>`;
-  return `Claude Code no abrió la sesión: la carpeta ${where} (${kind}) no está aprobada en esta versión de Claude Code, que pide aprobar cada copia y cada puesto aparte, aunque la principal lo esté.${said} La aprueba una persona una vez: cd ${q(where)} y claude, aceptá si pregunta y salí con /exit. Después volvé a abrir la sesión en esa misma carpeta: ${retry}. ${leftBehind({ slot, copy })} No reintenté.`;
+  return `Claude Code no abrió la sesión: la carpeta ${where} (${kind}) no está aprobada en esta versión de Claude Code, que pide aprobar cada copia y cada puesto aparte, aunque la principal lo esté.${said} ${byClick(repo)} Si aun así no abre, la aprueba una persona una vez: cd ${q(where)} y claude, aceptá si pregunta y salí con /exit. Después volvé a abrir la sesión en esa misma carpeta: ${retry}. ${leftBehind({ slot, copy })} No reintenté.`;
+}
+
+// Cómo la aprueba el dueño sin consola: con un click en el cuadro de la coordinadora, para el repo y todas sus copias
+// (trust-folder.js anota la carpeta principal con la forma que lee la terminal)
+function byClick(folder) {
+  return `El dueño la aprueba con un click, para el repo y sus copias: en la sesión de la coordinadora corré node ${pasteQuote(path.join(__dirname, 'trust-folder.js'))} approve ${pasteQuote(folder)} y contestá el cuadro.`;
 }
 
 // El modo de trabajo al encargar (scripts/lib/work-mode-choice.js), detrás de su LIVE: apagado hasta la salida de los
@@ -3911,7 +3917,7 @@ function openNow(opts) {
       if (slot) { try { workSlots.noteAccepted({ home, folder: slot.path, accepted: false }); } catch { /* el registro sólo ordena la preferencia */ } }
       const line = untrustedSaid(out);
       const said = line ? ` Claude Code dijo: «${line}».` : '';
-      if (!slot && !copy) return fail(`La carpeta ${where} todavía no está aprobada para Claude Code: la abre el dueño una vez. Mientras tanto, la sesión la abre el dueño y yo le doy el encargo.${said}`);
+      if (!slot && !copy) return fail(`La carpeta ${where} todavía no está aprobada para Claude Code. ${byClick(where)} Mientras tanto, la sesión la abre el dueño y yo le doy el encargo.${said}`);
       soltarPendiente();
       return no(untrustedFolder({ name, repo: opts.repo, branch: opts.branch, slot, copy, where, said }));
     }

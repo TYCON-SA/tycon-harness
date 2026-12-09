@@ -2578,6 +2578,8 @@ test('F159 T1 Open_CopiaSinAprobar_LaDejaYDiceCómoAprobarla: «not trusted» de
   assert.strictEqual(r.message.trim().split('\n').length, 1, r.message);
   assert.ok(r.message.includes(`cd '${copy}'`), r.message);
   assert.match(r.message, /no está aprobada en esta versión de Claude Code/);
+  // el dueño la aprueba sin consola, con un click, para el repo y sus copias
+  assert.ok(r.message.includes(`trust-folder.js' approve '${repo}'`), r.message);
   assert.match(r.message, /una persona/);
   assert.doesNotMatch(r.message, /falta aprobar la carpeta principal|Borré/, r.message);
   assert.ok(r.message.includes(UNTRUSTED_LINE), `trae lo que dijo Claude Code: ${r.message}`);
