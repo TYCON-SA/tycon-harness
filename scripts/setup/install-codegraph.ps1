@@ -119,8 +119,9 @@ if (-not $CodegraphCmd) {
                 $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
                 $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                 $norm = { param($d) [Environment]::ExpandEnvironmentVariables("$d".Trim().Trim('"')).Replace('/', '\').TrimEnd('\') }
-                $target = & $norm $npmBin
-                $inUserPath = @(($raw -split ';') | Where-Object { $_ -and ((& $norm $_) -ieq $target) }).Count -gt 0
+                # otro nombre que $Target: PowerShell no distingue mayúsculas, y pisaría la carpeta a indexar
+                $npmBinNorm = & $norm $npmBin
+                $inUserPath = @(($raw -split ';') | Where-Object { $_ -and ((& $norm $_) -ieq $npmBinNorm) }).Count -gt 0
                 if (-not $inUserPath) {
                     $key.SetValue('Path', ($(if ($raw) { $raw.TrimEnd(';') + ';' } else { '' }) + $npmBin), [Microsoft.Win32.RegistryValueKind]::ExpandString)
                     $key.Close()

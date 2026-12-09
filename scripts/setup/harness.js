@@ -1180,7 +1180,7 @@ function codegraphInstall({ tree, env = process.env, platform = process.platform
     // sesión ni el gancho de CodeGraph la ven
     const added = String(r.stdout || '').split('\n').map((l) => l.trim()).find((l) => /^sume .+ (al PATH del usuario|a esta sesion)/.test(l));
     return { ok: true, note: 'CodeGraph: instalado (lo usa tu organización) — para usarlo en un repo, reiniciá Claude Code y aprobá el servidor; el modo automático se saca con install-codegraph --tool-only --no-auto'
-      + (added ? ` — ${added} Reabrí VS Code (no sólo Claude Code) para que CodeGraph ande.` : '') };
+      + (added ? ` — ${added} ${/cerrar sesion/.test(added) ? 'Cerrá la sesión de Windows y volvé a entrar' : 'Reabrí VS Code (no sólo Claude Code)'} para que CodeGraph ande.` : '') };
   }
   const why = r.error ? r.error.message : String(r.stderr || r.stdout || `salió con ${r.status}`).trim().split('\n').pop().slice(0, 200);
   return { ok: false, note: `CodeGraph no se pudo instalar (${why}); el arnés quedó instalado — reintentá con: ${retry}` };

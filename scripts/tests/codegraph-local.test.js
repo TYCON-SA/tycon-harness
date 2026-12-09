@@ -244,3 +244,15 @@ test('T11 HarnessNote_SaysThePathWasAdded: si el instalador de Windows sumó la 
   fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), 'exit 0\n');
   assert.doesNotMatch(H.codegraphInstall({ tree, env, platform: 'win32' }).note, /PATH del usuario/);
 });
+
+test('T12 InstallerSh_ToolOnlyWithoutConsoleCli: con --tool-only, el instalador de Mac y Linux no exige el CLI de consola', { skip: onWindows }, () => {
+  // 🔴 rojo si: --tool-only (lo que corre la instalación del arnés) sale 1 sin el CLI de consola, que sólo hace falta
+  // para registrar repos: quien usa sólo la extensión de VS Code se queda sin CodeGraph
+  const home = tmp('cgl-home-');
+  // una carpeta con node, npm y codegraph de prueba y sin el CLI: la de node de la máquina puede traerlo, así que no va
+  const bin = binWithClaude(null);
+  fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+  const r = spawnSync('bash', [INSTALLER, '--tool-only', '--no-auto'], { cwd: home, env: closedEnv(bin, home), encoding: 'utf8', input: '' });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.doesNotMatch(`${r.stdout}${r.stderr}`, /no esta en PATH/);
+});
