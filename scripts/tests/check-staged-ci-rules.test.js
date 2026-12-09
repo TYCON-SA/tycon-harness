@@ -302,3 +302,64 @@ test('T10 CiRules_RealCause_Reproduced (no-regresión) @story-8.288 @ac-12', asy
   assert.strictEqual(r.rc, 0, r.out);
   assert.match(r.out, /el inventario de los controles contra el pre-commit del privado/);
 });
+
+// ── Las dos reglas que veía sólo el empuje: la lista de suites y la guarda del piso de Node ──
+// Un repo de juguete del arnés (con la lista blanca de publicación) con las dos suites de juguete: cada una deja una marca
+// al correr y sale con lo que se le pida.
+const regla = (nombre, salida, texto) => `'use strict';
+require('fs').writeFileSync(require('path').join(__dirname, 'corrio-${nombre}'), '');
+${salida ? `console.log(${JSON.stringify(texto)}); process.exitCode = ${salida};` : 'console.log("todo en orden");'}
+`;
+function arnesDeJuguete({ listed = 0, floor = 0, sinListed = false } = {}) {
+  const d = lab();
+  put(d, 'scripts/publishing/allowlist.json', '{}\n');
+  if (!sinListed) put(d, 'scripts/tests/suites-listed.test.js', regla('listed', listed, 'falta registrar scripts/tests/nueva.test.js en suites.json'));
+  put(d, 'scripts/tests/node-floor.test.js', regla('floor', floor, 'scripts/tools/nuevo.js no arranca por la guarda del piso de Node'));
+  git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'el arnés de juguete');
+  return d;
+}
+const corrio = (d, nombre) => fs.existsSync(path.join(d, 'scripts', 'tests', `corrio-${nombre}`));
+
+test('PreCommit_SuiteSinListar_NoEntra @story-10.3 @ac-18 — T18 de la 10.3: una prueba nueva sin su renglón frena el commit', () => {
+  const d = arnesDeJuguete({ listed: 1 });
+  stage(d, 'scripts/tests/nueva.test.js', "'use strict';\nconsole.log('una prueba');\n");
+  const r = run(d);
+  assert.strictEqual(r.rc, 1, r.out);
+  assert.match(r.out, /falta registrar scripts\/tests\/nueva\.test\.js/);
+  assert.match(r.out, /scripts\/tests\/suites\.json/);
+});
+
+test('PreCommit_GuionSinGuardaDeNode_NoEntra @story-10.3 @ac-19 — T19 de la 10.3: un guion nuevo sin la guarda frena el commit', () => {
+  const d = arnesDeJuguete({ floor: 1 });
+  stage(d, 'scripts/tools/nuevo.js', "'use strict';\nconsole.log('un guion');\n");
+  const r = run(d);
+  assert.strictEqual(r.rc, 1, r.out);
+  assert.match(r.out, /no arranca por la guarda del piso de Node/);
+  assert.match(r.out, /node-floor\.js/);
+});
+
+test('PreCommit_SinPruebasNiGuiones_NoCorrenLasReglas @story-10.3 @ac-20 — T20 de la 10.3: un commit de prosa no las corre', () => {
+  const d = arnesDeJuguete({ listed: 1, floor: 1 });
+  stage(d, 'guides/una.md', 'sólo prosa\n');
+  const r = run(d);
+  assert.strictEqual(r.rc, 0, r.out);
+  assert.ok(!corrio(d, 'listed') && !corrio(d, 'floor'), 'corrieron las reglas en un commit sin pruebas ni guiones');
+  // y con un guion sí corren las dos
+  const g = arnesDeJuguete();
+  stage(g, 'scripts/tools/nuevo.js', "'use strict';\n");
+  assert.strictEqual(run(g).rc, 0);
+  assert.ok(corrio(g, 'listed') && corrio(g, 'floor'));
+});
+
+test('PreCommit_SinElGuionDeLaRegla_Frena @story-10.3 @ac-21 — T21 de la 10.3: en el arnés, sin una de las dos no es verde', () => {
+  const d = arnesDeJuguete({ sinListed: true });
+  stage(d, 'scripts/tools/nuevo.js', "'use strict';\n");
+  const r = run(d);
+  assert.strictEqual(r.rc, 2, r.out);
+  assert.match(r.out, /suites-listed\.test\.js/);
+  assert.match(r.out, /No medido no es verde/);
+  // fuera del arnés (sin la lista blanca), sin las suites no hay nada que correr
+  const fuera = lab();
+  stage(fuera, 'scripts/tools/nuevo.js', "'use strict';\n");
+  assert.strictEqual(run(fuera).rc, 0);
+});

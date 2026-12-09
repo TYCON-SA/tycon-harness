@@ -164,6 +164,9 @@ const FRENOS = {
   // Cerrar la ejecución de otra sesión (`marker.js clear-session <sesión>`): anota cada una. `paso` = estaba completa y
   // salió sin firma; `escape` = estaba abierta y pasó por la firma del dueño, que el freno de seguridad anota aparte.
   'clear-session': { reglas: ['otra-sesion'], veredictos: ['paso', 'escape'] },
+  // Las pruebas de lo tocado que corre el empuje (scripts/hooks/pre-push-repo-rules.js con scripts/tools/test-changed.js):
+  // un rojo es lo que frenaría. Está en sombra desde el código (lib/shadow-mode.js, IN_CODE): anota y deja salir.
+  'pre-push-repo-rules': { reglas: ['pruebas-de-lo-tocado'], veredictos: ['bloqueo', 'paso'], sombra: true },
 };
 
 const REGLA_DESCONOCIDA = 'otra';

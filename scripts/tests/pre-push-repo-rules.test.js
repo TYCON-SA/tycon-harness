@@ -292,3 +292,26 @@ test('T18 PrePush_PruebasDeLoTocado_InformaYDejaSalir @story-10.3 @ac-17 — T17
   assert.strictEqual(sin.code, 0, sin.err);
   assert.doesNotMatch(sin.err, /pruebas de lo tocado/);
 });
+
+test('T19 PrePush_PruebasDeLoTocado_SombraOficial @story-10.3 @ac-26 — T26 de la 10.3: un rojo queda anotado en la sombra y el empuje sale', (t) => {
+  const lab = laboratorio(t, conComando(1));
+  const r = correr(lab);
+  assert.strictEqual(r.code, 0, r.err);
+  assert.match(r.err, /en sombra/);
+  const { stateDir } = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const frenos = path.join(stateDir(lab.casa), 'frenos.jsonl');
+  const lineas = fs.readFileSync(frenos, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.ok(lineas.some((l) => l.freno === 'pre-push-repo-rules' && l.regla === 'pruebas-de-lo-tocado' && l.veredicto === 'sombra'),
+    `no quedó la línea de la sombra: ${JSON.stringify(lineas)}`);
+  const shadow = require(path.join(RAIZ, 'scripts', 'lib', 'shadow-mode.js'));
+  // la ficha cuenta desde la fecha de entrada de la regla: la prueba la pone en el pasado para no depender del día
+  const entrada = shadow.IN_CODE.find((e) => e.guard === 'pre-push-repo-rules');
+  assert.ok(entrada, 'la regla no está declarada en sombra en el código');
+  const ficha = shadow.report({ home: lab.casa, inCode: [{ ...entrada, from: '2000-01-01' }] }).find((f) => f.guard === 'pre-push-repo-rules');
+  assert.ok(ficha, 'la regla no está en el informe de la sombra');
+  assert.strictEqual(ficha.times, 1);
+  // un verde no anota nada
+  const verde = laboratorio(t, conComando(0));
+  assert.strictEqual(correr(verde).code, 0);
+  assert.ok(!fs.existsSync(path.join(stateDir(verde.casa), 'frenos.jsonl')) || !fs.readFileSync(path.join(stateDir(verde.casa), 'frenos.jsonl'), 'utf8').includes('pruebas-de-lo-tocado'));
+});

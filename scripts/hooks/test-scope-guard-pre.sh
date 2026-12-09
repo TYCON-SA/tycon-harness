@@ -236,6 +236,15 @@ variable con espacios llega como UN argumento, y la herramienta la toma como un 
 Escribí los archivos o el filtro literales, uno por comando.
 "
   fi
+  # En un clon del arnés hay un comando que elige y corre las pruebas de lo tocado: el cartel lo ofrece. En otro repo
+  # no existe, y no se nombra.
+  local _arnes="" _cwd="" _top=""
+  _cwd="$(read_field cwd 2>/dev/null)" || _cwd=""
+  if [[ -n "$_cwd" ]] && _top="$(git -C "$_cwd" rev-parse --show-toplevel 2>/dev/null)" && [[ -f "$_top/scripts/tools/test-changed.js" ]]; then
+    _arnes="
+En el repo del arnés hay un solo comando para eso: node scripts/tools/test-changed.js (elige las pruebas de lo
+tocado como la CI del pedido y las corre con la casa vacía)."
+  fi
   cat >&2 <<EOF
 🛑 TYCON test-scope-guard BLOCK [TEST-DISCIPLINE]
 
@@ -255,7 +264,7 @@ Regla (test-execution-discipline.md):
     lo decide la persona, no el agente: no le dictes cómo. Si pregunta cómo seguir, señalale la guía
     (guides/test-execution-discipline.md).
 
-Cómo seguir: corré sólo las pruebas de lo que tocaste, con el filtro de arriba.
+Cómo seguir: corré sólo las pruebas de lo que tocaste, con el filtro de arriba.${_arnes}
 EOF
   constancia suite-completa bloqueo
   exit 2

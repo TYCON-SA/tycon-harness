@@ -40,6 +40,8 @@ const SUITES = [
 const CAP_MS = Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0 ? Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) : 60000;
 // Las pruebas de lo tocado: el comando del commit que viaja y su tope propio, que la misma variable sólo puede bajar
 const TEST_CHANGED = 'scripts/tools/test-changed.js';
+const SHADOW_GUARD = 'pre-push-repo-rules';
+const SHADOW_RULE = 'pruebas-de-lo-tocado';
 const TEST_CHANGED_CAP_MS = Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0 ? Math.min(90000, CAP_MS) : 90000;
 // el comando corta solo al llegar a su presupuesto; este margen le deja limpiar (el portón anotado, su carpeta) antes de
 // que el gancho lo corte a él
@@ -110,6 +112,21 @@ function correrReglas(dir, deadline) {
 }
 
 /**
+ * Un rojo de las pruebas de lo tocado es lo que esta regla frenaría. Está en sombra desde el código (lib/shadow-mode.js,
+ * `IN_CODE`): se anota como `sombra` en el registro de frenos, con su muestra, y el empuje sale. Devuelve lo que se dice.
+ */
+function anotarEnSombra() {
+  try {
+    const shadow = require('../lib/shadow-mode.js');
+    const e = shadow.IN_CODE.find((x) => x.guard === SHADOW_GUARD && x.rule === SHADOW_RULE);
+    shadow.recordShadow({ guard: SHADOW_GUARD, rule: SHADOW_RULE, cmd: 'git push', session: null });
+    return e ? `la regla está en sombra hasta el ${e.until} (decide ${e.decides}): quedó anotado y el empuje sale` : 'quedó anotado y el empuje sale';
+  } catch (e) {
+    return `no pude anotarlo en la sombra (${e.message}); el empuje sale igual`;
+  }
+}
+
+/**
  * Las pruebas de lo tocado sobre el commit que viaja (`dir`), con su tope. Nunca frena: dice lo que pasó y devuelve
  * null, o el motivo si el empuje se cortó (Ctrl-C), que frena como con las reglas.
  */
@@ -127,7 +144,7 @@ function probarLoTocado(dir, deadline) {
   const nota = 'por ahora sólo informa: el empuje sale';
   if (r.error && r.error.code === 'ETIMEDOUT') decir(`pruebas de lo tocado: pasaron su tope de ${TEST_CHANGED_CAP_MS / 1000} s y quedaron sin medir (${nota}).`);
   else if (r.error) decir(`pruebas de lo tocado: no pude correrlas (${r.error.message}); ${nota}.`);
-  else if (r.status === 1) decir(`pruebas de lo tocado: ROJO arriba. Este empuje lo habría frenado; ${nota}. Arreglalo antes de que lo encuentre la CI.`);
+  else if (r.status === 1) decir(`pruebas de lo tocado: ROJO arriba. Este empuje lo habría frenado; ${anotarEnSombra()}. Arreglalo antes de que lo encuentre la CI.`);
   else if (r.status === 77) decir(`pruebas de lo tocado: no medidas (arriba, por qué); ${nota}.`);
   else if (r.status !== 0 && r.status !== 3) decir(`pruebas de lo tocado: salieron ${r.status === null ? `con la señal ${r.signal}` : r.status} (arriba, por qué); ${nota}.`);
   return null;

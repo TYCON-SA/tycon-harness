@@ -156,8 +156,9 @@ sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frena
   lo tocado con el criterio de un pedido de la CI pública, las corre por el corredor portable (casa vacía, TMPDIR
   aceptado), corre el banco de los ganchos tocados y las cuatro reglas del repo, y sale con el código real (0 verde ·
   1 rojo · 3 verde con suites que quedan para la CI · 77 no medido). `--budget <s>` fija cuánto tiempo de suites corre
-  (120 por defecto). El empuje de una rama del arnés lo corre solo con las suites de menos de 15 s y un tope de 90 s, y
-  por ahora sólo informa.
+  (120 por defecto). El empuje de una rama del arnés lo corre solo con las suites de menos de 15 s y un tope de 90 s; un
+  rojo no frena todavía: queda anotado en la sombra (`node scripts/lib/shadow-mode.js report`), y decide el dueño. Una
+  prueba sin su renglón en `suites.json` o un guion sin la guarda del piso de Node frenan ya en el commit.
 
 - **Cuántas a la vez.** El portón (`test-gate.sh`) y las portables corren `min(núcleos menos dos, núcleos menos la
   carga de 1 min)` suites a la vez, nunca menos de cuatro (o de núcleos menos dos en una máquina chica). La carga se mide
