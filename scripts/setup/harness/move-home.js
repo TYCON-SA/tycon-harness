@@ -636,7 +636,7 @@ function mergeConfigs(old, own) {
 
 /**
  * T-713: una máquina PARTIDA (pasó a ~/.tycon/state sin mudarse, T-710) lee ~/.tycon/config.json y dejó de leer
- * ~/.claude/tycon.json: el perfil, las integraciones o las aprobaciones que sólo estaban ahí se perdían en silencio.
+ * la de siempre (tycon.json, en la carpeta de Claude Code): el perfil, las integraciones o las aprobaciones que sólo estaban ahí se perdían en silencio.
  * Acá se funden con la regla de la mudanza (`mergeConfigs`, con los nombres viejos de sección traducidos antes), y la
  * vieja queda como en una mudanza: enlace a la propia, o una copia si el sistema no deja enlazar (Windows sin permiso).
  * Primero guarda una copia de tycon.json al lado suyo (`tycon.json.before-fold-<sello>`, sólo para la persona: trae el

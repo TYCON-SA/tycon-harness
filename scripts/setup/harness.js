@@ -3392,7 +3392,7 @@ function cmdStartup(ctx) {
     const r = loadState(ctx);
     if (r.status !== 'ok') { log(`startup: ${S.fail(r, { home: ctx.home }).line}`); return say(); }
     const state = r.state;
-    // una máquina partida (T-710) junta su configuración (T-713): ~/.claude/tycon.json fundida en ~/.tycon/config.json,
+    // una máquina partida (T-710) junta su configuración (T-713): la de siempre fundida en ~/.tycon/config.json,
     // que es la que se lee ahora. Antes de la política (el canal y si aplica solo salen de ahí) y de la copia de este
     // arranque (una vuelta atrás no tiene que devolver config.json a como estaba sin fundir)
     try { mod('move-home').foldSplitConfig(ctx, { log: (l) => log(`startup: ${l}`) }); } catch (e) { log(`startup: no pude juntar la configuración: ${e.message}`); }
