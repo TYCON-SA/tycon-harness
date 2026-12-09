@@ -957,3 +957,43 @@ test('T568_Open_ConnectorWithoutDraft_RefusesWithoutCalling @T-568', async () =>
   assert.match(r.detail, /borrador/);
   assert.deepStrictEqual(gh.llamadas(), []);
 });
+
+// T-665: en una máquina sin gh ni az, la lista de pedidos dice qué programa falta y cómo se instala. 🔴 Falla con: el
+// código del error a secas («gh no se pudo ejecutar (ENOENT)»), que no le dice a nadie qué hacer; o en Windows, donde az
+// corre por la consola, el texto de la consola como si fuera una respuesta de Azure.
+test('List_ProgramMissing_SaysWhatAndHowToInstall @T-665', async () => {
+  const m = mundo();
+  const missing = path.join(tmp('sin-programa-'), 'gh');
+  m.env.TYCON_GH_CMD = missing;
+  const gh = await listar(m, GH);
+  assert.strictEqual(gh.ok, false);
+  assert.strictEqual(gh.reason, 'no_medido');
+  assert.match(gh.detail, /^falta gh en esta máquina: se instala con «brew install gh» \(Mac\), «winget install --id GitHub\.cli» \(Windows\)/);
+  assert.doesNotMatch(gh.detail, /ENOENT/);
+  m.env.TYCON_ADO_CMD = path.join(tmp('sin-programa-'), 'az');
+  const az = await listar(m, AZ);
+  assert.strictEqual(az.ok, false);
+  assert.match(az.detail, /^falta az en esta máquina: se instala con «brew install azure-cli» \(Mac\), «winget install -e --id Microsoft\.AzureCLI» \(Windows\)/);
+  // lo que contesta la consola de Windows cuando no encuentra az, en inglés y en castellano
+  for (const said of ["'az' is not recognized as an internal or external command,", "\"az\" no se reconoce como un comando interno o externo,"]) {
+    const fakeConsole = path.join(tmp('consola-'), 'az.js');
+    fs.writeFileSync(fakeConsole, `process.stderr.write(${JSON.stringify(said)} + '\\noperable program or batch file.\\n'); process.exit(1);\n`);
+    m.env.TYCON_ADO_CMD = fakeConsole;
+    const win = await listar(m, AZ);
+    assert.strictEqual(win.ok, false, said);
+    assert.match(win.detail, /^falta az\.js en esta máquina: se instala con «brew install azure-cli»/, said);
+  }
+  // otro programa que falta en la consola (el python de un az instalado con pip) no es «falta az»
+  const otherMissing = path.join(tmp('consola-'), 'az.js');
+  fs.writeFileSync(otherMissing, "process.stderr.write(\"'python' is not recognized as an internal or external command,\\n\"); process.exit(1);\n");
+  m.env.TYCON_ADO_CMD = otherMissing;
+  const python = await listar(m, AZ);
+  assert.strictEqual(python.ok, false);
+  assert.doesNotMatch(python.detail, /falta az/);
+  // la carpeta del repo que no existe también da ENOENT, y no es que falte az
+  conAz(m);
+  const noFolder = await abrir(m, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: path.join(tmp('repo-'), 'no-existe') }, AZ);
+  assert.strictEqual(noFolder.ok, false);
+  assert.match(noFolder.detail, /la carpeta del repo no existe/);
+  assert.doesNotMatch(noFolder.detail, /falta az/);
+});

@@ -122,6 +122,8 @@ function reposDelArnes(tree) {
   return { repos, publico };
 }
 
+/** «a», «a y b», «a, b y c». */
+const asList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
 const claveDe = (repo) => [repo.org, repo.project, repo.repo].filter((v) => v != null && v !== '').join('/');
 
 function leerJson(archivo) { try { return JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch { return null; } }
@@ -876,16 +878,19 @@ async function main() {
   const previo = guardado && typeof guardado === 'object' && !Array.isArray(guardado) ? guardado : {};
   // el estado nuevo es una copia: el reloj de cada pedido se lee del previo
   const estado = { ...previo };
-  const sinMedir = [];
+  // los repos sin medir, juntos por lo que dijo la lectura: sin el programa de una plataforma, todos los de esa
+  // plataforma dicen lo mismo, y se dice una vez con la lista de repos y el texto entero (cómo instalarlo, hasta 220 letras)
+  const unmeasured = new Map();
+  const notMeasured = (repo, reason) => unmeasured.set(reason, [...(unmeasured.get(reason) || []), limpio(repo.repo, 60)]);
   const trabados = [];
   for (const repo of declarados.repos) {
     const base = claveDe(repo);
     const r = leidas[base];
     if (r && r.reason === 'no_soportado') continue;
-    if (!r) { sinMedir.push(`${limpio(repo.repo, 60)}: sin lectura`); continue; }
+    if (!r) { notMeasured(repo, 'sin lectura'); continue; }
     if (!r.ok) {
       const sigue = esTope(r) && deFondo ? '; sigue midiendo de fondo: sale en el próximo arranque' : '';
-      sinMedir.push(`${limpio(repo.repo, 60)}: ${limpio(r.detail || r.reason, 160)}${sigue}`);
+      notMeasured(repo, `${limpio(r.detail || r.reason, 220)}${sigue}`);
       continue;
     }
     // una lectura entera: lo de este repo que ya no está se borra
@@ -929,7 +934,7 @@ async function main() {
   let sinGuardar = false;
   try { escribirJson(estadoArchivo, estado); } catch { sinGuardar = true; }
 
-  if (sinMedir.length) console.log(`pedidos trabados: no medido (${sinMedir.join(' · ')})`);
+  if (unmeasured.size) console.log(`pedidos trabados: no medido (${[...unmeasured].map(([reason, repos]) => `${asList(repos)}: ${reason}`).join(' · ')})`);
   if (deHace) console.log(`pedidos trabados: con la lectura del cuidador de hace ${haceDe(deHace)}`);
   if (fotoVieja) console.log(`pedidos trabados: con la foto de hace ${haceDe(ahora - Date.parse(fotoVieja))} (la lectura de ahora no llegó a tiempo y sigue de fondo)`);
   // sin el estado guardado, el reloj vuelve a cero en cada arranque y nunca avisaría: se dice
