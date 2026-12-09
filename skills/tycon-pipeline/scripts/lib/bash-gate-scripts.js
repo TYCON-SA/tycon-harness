@@ -36,8 +36,9 @@ const { valoresDeLaVariable } = require('./bash-gate-loop-values.js');
 const NO_CORRE_PROPIOS = ['rg', 'file', 'du', 'cp', 'mv', 'rm', 'ln', 'mkdir', 'touch', 'chmod', 'cmp', 'less', 'readlink',
   'shasum', 'sha1sum', 'sha256sum', 'md5', 'md5sum', 'xxd', 'tar', 'zip', 'rsync', 'scp', 'eslint', 'prettier', 'tsc',
   'black', 'ruff', 'flake8', 'mypy'];
-// un archivo de pruebas, por su nombre (`x.test.js`, `x.test.sh`): lo que corre son sus casos
-const ES_PRUEBA = /\.test\.(?:[cm]?[jt]s|sh)$/i;
+// un archivo de pruebas, por su nombre (`x.test.js`, `x.test.mjs`): lo que corre son sus casos. Una `x.test.sh` no
+// entra: la corre una consola, y ese camino lee cada renglón como comando
+const ES_PRUEBA = /\.test\.[cm]?[jt]s$/i;
 const noCorreSusArgumentos = (programa) => !CORRE_ARCHIVO.test(programa) && programa !== 'cd'
   && (NO_CORRE_PROPIOS.includes(programa) || LEE_ARCHIVOS.has(programa) || VECINOS.has(programa));
 

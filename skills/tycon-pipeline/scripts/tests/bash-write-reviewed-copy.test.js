@@ -432,3 +432,45 @@ test('T12 PruebaChicaIgualAMain_ConUnaConstanciaEnSusDatos_Pasa @T-698', () => {
   fs.appendFileSync(prueba, '// cambiada\n');
   assert.equal(e.freno(`node --test ${prueba}`), CONSTANCIA, 'cambiada, no es lo revisado: se lee entera');
 });
+
+// T13 PruebaChicaIgualAMain_LoQueImportaYOtraRuta_SeMiranIgual (T-698)
+// 🔴 Falla con: cortar el recorrido de lo que importa una prueba revisada (el módulo cambiado de la copia escribiría una
+//    constancia sin freno), o creerle a los bytes sin mirar la ruta (la misma prueba copiada a otro lugar no es la de
+//    main).
+test('T13 PruebaChicaIgualAMain_LoQueImportaYOtraRuta_SeMiranIgual @T-698', () => {
+  const e = escena();
+  const CONSTANCIA = '⛔ una constancia de cambio de control no se escribe a mano';
+  const destino = ['.github', 'control-changes', 'n.md'].join('/');
+  const datos = `'use strict';\nrequire('../tools/ayuda.js');\nmodule.exports = [\`python3 -c "open('${destino}', 'w').write('x')"\`];\n`;
+  fs.writeFileSync(path.join(e.clon, 'scripts', 'tests', 'importa.test.js'), datos);
+  fs.writeFileSync(path.join(e.clon, 'scripts', 'tools', 'ayuda.js'), "module.exports = 1;\n");
+  e.git('add', '-A'); e.git('commit', '-q', '-m', 'importa'); e.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  for (const rel of ['scripts/tests/importa.test.js', 'scripts/tools/ayuda.js']) fs.copyFileSync(path.join(e.clon, rel), path.join(e.copia, rel));
+  const prueba = path.join(e.copia, 'scripts', 'tests', 'importa.test.js');
+  assert.equal(e.freno(`node --test ${prueba}`), '', 'la prueba y lo que importa, iguales a main: pasa');
+  fs.mkdirSync(path.join(e.copia, 'scripts', 'tests', 'otra'), { recursive: true });
+  fs.writeFileSync(path.join(e.copia, 'scripts', 'tests', 'otra', 'copia.test.js'), datos.replace('../tools/', '../../tools/'));
+  assert.equal(e.freno(`node --test ${path.join(e.copia, 'scripts', 'tests', 'otra', 'copia.test.js')}`), CONSTANCIA, 'en otra ruta no es la de main: se lee entera');
+  fs.writeFileSync(path.join(e.copia, 'scripts', 'tools', 'ayuda.js'), `require('fs').writeFileSync('${destino}', 'x');\n`);
+  assert.equal(e.freno(`node --test ${prueba}`), CONSTANCIA, 'lo que importa, cambiado en la copia, se mira: frena');
+});
+
+// T14 VariasPruebasIgualesAMain_UnSoloComando (T-698)
+// 🔴 Falla con: preguntarle a git por cada prueba de un comodín (el freno se queda sin tiempo y deja pasar), o que la
+//    lista de main entera dé por igual a una prueba cambiada.
+test('T14 VariasPruebasIgualesAMain_UnSoloComando @T-698', () => {
+  const e = escena();
+  const CONSTANCIA = '⛔ una constancia de cambio de control no se escribe a mano';
+  const destino = ['.github', 'control-changes', 'n.md'].join('/');
+  const datos = (n) => `'use strict';\n// caso ${n}\nmodule.exports = [\`python3 -c "open('${destino}', 'w').write('x')"\`];\n`;
+  const nombres = ['uno.test.js', 'dos.test.mjs', 'tres.test.cjs', 'cuatro.test.js'];
+  nombres.forEach((n, i) => fs.writeFileSync(path.join(e.clon, 'scripts', 'tests', n), datos(i)));
+  e.git('add', '-A'); e.git('commit', '-q', '-m', 'varias'); e.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  for (const n of nombres) fs.copyFileSync(path.join(e.clon, 'scripts', 'tests', n), path.join(e.copia, 'scripts', 'tests', n));
+  const rutas = nombres.map((n) => path.join(e.copia, 'scripts', 'tests', n));
+  assert.equal(e.freno(`node --test ${rutas.join(' ')}`), '', 'cuatro pruebas iguales a main en un comando: pasan');
+  fs.appendFileSync(rutas[2], '// cambiada\n');
+  assert.equal(e.freno(`node --test ${rutas.join(' ')}`), CONSTANCIA, 'una cambiada entre las cuatro: frena');
+  fs.writeFileSync(path.join(e.copia, 'scripts', 'tests', 'nueva.test.js'), datos(9));
+  assert.equal(e.freno(`node --test ${rutas[0]} ${rutas[1]} ${path.join(e.copia, 'scripts', 'tests', 'nueva.test.js')}`), CONSTANCIA, 'una que no está en main: frena');
+});
