@@ -56,7 +56,9 @@ function abiertos(ctx, d, kind) {
   return { value: l.value.filter((i) => i && Number.isInteger(i.iid) && (i.state || 'opened') === 'opened') };
 }
 
-const comoPendiente = (i, kind) => ({ id: String(i.iid), kind, ...partir(i.title), state: 'abierto' });
+// la historia que crear dejó al final de la descripción (`Historia: <id>`), para devolverla al listar
+const historiaDe = (ctx, texto) => require(path.join(ctx.root, 'scripts', 'lib', 'pending', 'pending.js')).historiaDeLaDescripcion(texto);
+const comoPendiente = (i, kind, ctx) => { const story = historiaDe(ctx, i.description); return { id: String(i.iid), kind, ...partir(i.title), state: 'abierto', ...(story ? { story } : {}) }; };
 
 function create(args, ctx) {
   const d = destino(args, ctx);
@@ -91,7 +93,7 @@ function list(args, ctx) {
   for (const kind of args.kind ? [args.kind] : kinds) {
     const a = abiertos(ctx, d, kind);
     if (a.problem) return a.problem;
-    out.push(...a.value.map((i) => comoPendiente(i, kind)));
+    out.push(...a.value.map((i) => comoPendiente(i, kind, ctx)));
   }
   // un issue con dos etiquetas de pendiente sale una vez
   const vistos = new Set();

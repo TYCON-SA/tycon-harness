@@ -19,7 +19,7 @@
  * T9 Ado_LecturaCortada_NoMedido_NoCrea       T10 Ado_NoEsPendiente_NoSeCierra
  * T11 Ado_SinLugar_YOrganizacion              T12 Ado_Windows_TituloPorArchivo
  * T13 Ado_ProyectoConOtrasMayusculas_YEtiquetaEntera
- * T14 TituloLargo_SeRecortaSinTocarLaClave
+ * T14 TituloLargo_SeRecortaSinTocarLaClave       T16 ListarDevuelveLaHistoria_GitHubYAdo
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -343,4 +343,17 @@ test('T14 TituloLargo_SeRecortaSinTocarLaClave', async () => {
   const corto = mundo({ pending: 'github', place: { repo: REPO } });
   await corto.run('pending.create', DEUDA);
   assert.strictEqual(corto.leerGh().issues[REPO][0].title, 'DEF-12 · El lector de fotos no avisa si el archivo está roto');
+});
+
+// 🔴 Falla con: GitHub y Azure DevOps escribían la historia en la descripción al crear y no la devolvían al listar; el
+// revisor de las deudas (DEFTR-C1) no encontraba una deuda cuya clave no nombra la historia.
+test('T16 ListarDevuelveLaHistoria_GitHubYAdo @T-618', async () => {
+  for (const [nombre, m] of [['github', mundo({ pending: 'github', place: { repo: REPO } })], ['azure-devops', mundo({ pending: 'azure-devops', place: ADO, azEstados: ESTADOS_AGILE })]]) {
+    assert.strictEqual((await m.run('pending.create', DEUDA)).ok, true, nombre);
+    assert.strictEqual((await m.run('pending.create', { kind: 'deuda', key: 'DEF-13', title: 'Otra sin historia', detail: 'nada más' })).ok, true, nombre);
+    const l = await m.run('pending.list', {});
+    assert.strictEqual(l.ok, true, `${nombre}: ${JSON.stringify(l)}`);
+    assert.deepStrictEqual(l.value.map((p) => [p.key, p.story]).sort(), [['DEF-12', '9.4'], ['DEF-13', undefined]], nombre);
+    assert.deepStrictEqual(PD.deLaHistoria(l.value, '9.4').map((p) => p.key), ['DEF-12'], `${nombre}: la encuentra aunque la clave no nombre la historia`);
+  }
 });

@@ -22,7 +22,8 @@
  *   pending.create { kind, key, title, detail?, story?, short? }  → { id, created, warnings? }   (con la misma clave abierta: la misma, created:false;
  *                                                             warnings: lo que una persona tiene que saber del alta, en textos; la puerta lo suma a `aviso`)
  *   pending.list   { kind? }                              → [{ id, kind, key, title, state: 'abierto' }]   (sólo los abiertos; cada uno
- *                                                             trae además, si el conector los sabe, `story` y `detail`)
+ *                                                             trae además, si el conector los sabe, `story` y `detail`;
+ *                                                             los de plataforma leen `story` con historiaDeLaDescripcion)
  *   pending.close  { id, outcome: 'hecho'|'descartado', reason } → { id, outcome }
  * Respuestas: `{ ok:true, value }` o `{ ok:false, reason, detail }` con los motivos de la capa. Una lista que no se pudo
  * leer entera es `no_medido`, nunca una lista vacía.
@@ -157,6 +158,20 @@ function listSync(args = {}, opts = {}) {
 }
 
 /**
+ * La historia que un conector de plataforma escribió al crear, en el último renglón de la descripción
+ * (`Historia: <id>`), o null: así la devuelve al listar sin otro campo en la plataforma. La descripción puede llegar en
+ * HTML (Azure DevOps la guarda así si alguien la edita en la web). Un «Historia:» en el medio del detalle no cuenta.
+ */
+function historiaDeLaDescripcion(texto) {
+  const t = String(texto == null ? '' : texto)
+    .replace(/<br\s*\/?>|<\/(?:div|p|li)>/gi, '\n').replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\r/g, '').replace(/\s+$/, '');
+  const m = t.match(/(?:^|\n)[ \t]*Historia:[ \t]*([^\n]+)$/);
+  const h = m ? m[1].trim() : '';
+  return h && h.length <= 80 ? h : null;
+}
+
+/**
  * Los pendientes de una lista que son de la historia `storyId`: por su campo `story` (el tablero lo da), o porque la
  * clave la nombra entera (un número de historia más largo, o con un nivel más, es de otra historia). El título no
  * cuenta: una deuda de una historia puede nombrar a otra al contar de qué depende.
@@ -194,4 +209,4 @@ function readSignatures(home, opts = {}) {
   }
 }
 
-module.exports = { KINDS, OUTCOMES, OPS, KEY, argsProblem, valueProblem, where, run, listSync, deLaHistoria, readStories, readOpenRequests, readSignatures };
+module.exports = { KINDS, OUTCOMES, OPS, KEY, argsProblem, valueProblem, where, run, listSync, deLaHistoria, readStories, readOpenRequests, readSignatures, historiaDeLaDescripcion };

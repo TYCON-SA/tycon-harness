@@ -19,6 +19,8 @@ const ID = /^[A-Za-z0-9]{1,64}$/;
 const nombres = (t) => ((t && t.tags) || []).map((x) => String((x && x.name) || x || '').toLowerCase()).filter(Boolean);
 
 /** Las clases de pendiente, las de la puerta: una tarea con otra etiqueta `pendiente/…` no es de la puerta. */
+// la historia que crear dejó al final de la descripción (`Historia: <id>`), para devolverla al listar
+const historiaDe = (ctx, texto) => require(path.join(ctx.root, 'scripts', 'lib', 'pending', 'pending.js')).historiaDeLaDescripcion(texto);
 const clases = (ctx) => require(path.join(ctx.root, 'scripts', 'lib', 'pending', 'pending.js')).KINDS;
 
 /** La lista de los pendientes y el cliente con el token: `{ api, lista }` o `{ problem }`. */
@@ -49,7 +51,7 @@ function partir(nombre) {
 async function abiertas(p, kind) {
   // con las subtareas y las tareas de otra lista agregadas a ésta: un pendiente que alguien movió ahí sigue abierto, y
   // no verlo duplicaría su clave al crear
-  const l = await p.api.todas(`/list/${p.lista}/task?tags[]=${encodeURIComponent(ETIQUETA + kind)}&subtasks=true&include_timl=true`, `los pendientes ${kind}`);
+  const l = await p.api.todas(`/list/${p.lista}/task?tags[]=${encodeURIComponent(ETIQUETA + kind)}&subtasks=true&include_timl=true&include_markdown_description=true`, `los pendientes ${kind}`);
   if (!l.ok) return l;
   return { ok: true, value: l.value.filter((t) => t && ID.test(String(t.id)) && !W.cerradoPorTipo(t) && nombres(t).includes(ETIQUETA + kind)) };
 }
@@ -83,7 +85,13 @@ async function list(args, ctx) {
     const a = await abiertas(p, kind);
     if (!a.ok) return a;
     // una tarea con dos etiquetas de pendiente sale una vez
-    for (const t of a.value) if (!vistos.has(t.id)) { vistos.add(t.id); out.push({ id: String(t.id), kind, ...partir(t.name), state: 'abierto' }); }
+    for (const t of a.value) {
+      if (vistos.has(t.id)) continue;
+      vistos.add(t.id);
+      // crear la escribe en markdown_description; sin ella (otra versión de la API), en el texto plano
+      const story = historiaDe(ctx, t.markdown_description || t.text_content || t.description);
+      out.push({ id: String(t.id), kind, ...partir(t.name), state: 'abierto', ...(story ? { story } : {}) });
+    }
   }
   return { ok: true, value: out };
 }

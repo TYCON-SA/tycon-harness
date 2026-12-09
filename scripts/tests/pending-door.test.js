@@ -503,3 +503,19 @@ test('T16 Pendientes_Comando_DiceLasFilasQueNoMuestra @T-632: el comando, al lis
   assert.strictEqual(j.ok, true);
   assert.ok(!('aviso' in j), 'la respuesta de la puerta no lo lleva');
 });
+
+test('T17 Pendientes_HistoriaDeLaDescripcion @T-618: la historia sale del renglón «Historia: <id>» con que termina la descripción, en texto o en HTML; uno en el medio no cuenta', () => {
+  // 🔴 rojo si: un conector de plataforma no puede devolver la historia al listar, o toma un «Historia:» del medio del detalle
+  const h = PD.historiaDeLaDescripcion;
+  assert.strictEqual(h('el detalle\n\nHistoria: 9.4'), '9.4');
+  assert.strictEqual(h('Historia: 9.4'), '9.4');
+  assert.strictEqual(h('el detalle\r\n\r\nHistoria: 8.3.1  \n'), '8.3.1');
+  assert.strictEqual(h('<div>el detalle</div><div>Historia: 9.4</div>'), '9.4', 'Azure DevOps la guarda en HTML si alguien la edita');
+  assert.strictEqual(h('el detalle<br>Historia: 9.4<br/>'), '9.4');
+  assert.strictEqual(h('Historia: 9.4\n\nY otra cosa después'), null);
+  assert.strictEqual(h('el detalle sin historia'), null);
+  assert.strictEqual(h(''), null);
+  assert.strictEqual(h(null), null);
+  assert.strictEqual(h(undefined), null);
+  assert.strictEqual(h(`Historia: ${'x'.repeat(81)}`), null, 'más larga que el id de una historia no es una historia');
+});
