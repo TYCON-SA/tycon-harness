@@ -59,9 +59,16 @@ function pedido(cmd, o) {
   return { op: 'pending.create', args };
 }
 
-function texto(cmd, r, o) {
+/** El renglón de las filas abiertas del tablero que la lista no muestra, o '' si no hay o no se sabe. */
+function lasQueNoSalen(n) {
+  if (!Number.isInteger(n) || n <= 0) return '';
+  const una = n === 1;
+  return `\nℹ️ el tablero tiene además ${n} ${una ? 'fila abierta que no es un pendiente' : 'filas abiertas que no son pendientes'} de la puerta (trabajo, o ${una ? 'cargada' : 'cargadas'} sin pending.js): no ${una ? 'sale' : 'salen'} acá y ${una ? 'se ve' : 'se ven'} en el tablero`;
+}
+
+function texto(cmd, r, o, ajenas) {
   if (!r.ok) return `⛔ pendientes: ${r.reason}: ${r.detail}`;
-  const aviso = r.aviso ? `\nℹ️ ${r.aviso}` : '';
+  const aviso = (r.aviso ? `\nℹ️ ${r.aviso}` : '') + (cmd === 'list' ? lasQueNoSalen(ajenas) : '');
   if (cmd === 'create') return `${r.value.created ? '✅ anotado' : 'ℹ️ ya estaba abierto'}: ${r.value.id}${aviso}`;
   if (cmd === 'close') return `✅ cerrado ${r.value.id} (${r.value.outcome})${aviso}`;
   if (!r.value.length) return `ningún pendiente abierto${o.kind ? ` de ${o.kind}` : ''}${o.story ? ` de la historia ${o.story}` : ''}${aviso}`;
@@ -76,10 +83,15 @@ async function main(argv = process.argv.slice(2)) {
   let r = await PD.run(p.op, p.args, { home: require('os').homedir() });
   if (r.ok && a.cmd === 'list' && a.o.story) r = { ...r, value: PD.deLaHistoria(r.value, a.o.story) };
   if (a.json) process.stdout.write(`${JSON.stringify(r)}\n`);
-  else (r.ok ? console.log : console.error)(texto(a.cmd, r, a.o));
+  else {
+    // las filas del tablero que la lista no muestra se dicen a la persona; la respuesta de la puerta no las lleva
+    let ajenas = null;
+    if (r.ok && a.cmd === 'list' && r.connector === 'site') { try { ajenas = require(path.join(__dirname, '..', 'lib', 'pending', 'site-connector.js')).filasAjenasAbiertas({ home: require('os').homedir() }); } catch (_) { /* sin el número, la lista igual */ } }
+    (r.ok ? console.log : console.error)(texto(a.cmd, r, a.o, ajenas));
+  }
   if (!r.ok && r.reason === 'rechazado' && /^(kind|key|title|detail|story|id|outcome|reason|operación)/.test(String(r.detail))) return 2;
   return r.ok ? 0 : 1;
 }
 
 if (require.main === module) main().then((c) => { process.exitCode = c; }, (e) => { console.error(`pending.js: ${(e && e.message) || e}`); process.exitCode = 1; });
-module.exports = { leer, pedido, main };
+module.exports = { leer, pedido, texto, main };
