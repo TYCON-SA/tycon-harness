@@ -653,7 +653,14 @@ test('T713-2 SplitMachine_NoLinkPermission_OldStaysAsCopy', () => {
   assert.doesNotMatch(fs.readFileSync(path.join(TH.ownStateDir(c.home), 'config-fold.json'), 'utf8'), new RegExp(VALOR));
   // si después la persona edita la copia y le suma una clave, pasa sólo ésa: el permiso sacado sigue sin volver
   writeJson(c.oldConfig, Object.assign(readJson(c.oldConfig), { ado: { org: 'https://dev.azure.com/acme' } }));
+  // los nombres de este segundo y los dos siguientes ya ocupados: la fusión no los pisa (mismo segundo, sin depender del reloj)
+  // stable-data: el sello del respaldo sale del reloj real; se ocupan los nombres de ahora y de los dos segundos siguientes
+  const sello = (t) => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const ocupados = [0, 1000, 2000].map((d) => `${c.oldConfig}.before-fold-${sello(Date.now() + d)}`).filter((f) => !fs.existsSync(f));
+  for (const f of ocupados) fs.writeFileSync(f, 'ocupado\n');
   assert.equal(MH.foldSplitConfig(c.ctx, sinEnlace), true);
+  for (const f of ocupados) assert.equal(fs.readFileSync(f, 'utf8'), 'ocupado\n', `no pisó ${path.basename(f)}`);
+  for (const f of ocupados) fs.rmSync(f);
   assert.deepEqual(readJson(c.newConfig).ado, { org: 'https://dev.azure.com/acme' });
   assert.equal(readJson(c.newConfig).github, undefined, 'el permiso sacado no resucita al editar la copia');
   // la segunda fusión deja su propio respaldo, sin pisar el primero (aunque caiga en el mismo segundo)

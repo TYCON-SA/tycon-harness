@@ -46,7 +46,7 @@ if (path.resolve(os.homedir()) !== path.resolve(LAB)) {
   process.exit(3);
 }
 // las rutas que el retiro del nombre viejo toma del ambiente: las de quien corre la prueba no valen en sus casas
-for (const k of ['TYCON_SETTINGS_PATH', 'CLAUDE_MD_PATH', 'CODEX_HOME', 'TYCON_GIT_HOOKS_DIR', 'TYCON_LAUNCHAGENTS_DIR']) delete process.env[k];
+for (const k of ['TYCON_SETTINGS_PATH', 'CLAUDE_MD_PATH', 'CODEX_HOME', 'TYCON_GIT_HOOKS_DIR', 'TYCON_LAUNCHAGENTS_DIR', 'TYCON_HOME']) delete process.env[k];
 if (process.argv.includes('--guard-only')) { process.stdout.write('guarda: ok\n'); fs.rmdirSync(LAB); process.exit(0); }
 
 const test = require('node:test');
@@ -1265,12 +1265,22 @@ test('T713-5 OldStateDir_OnlyInstallLog_GoesToTrash_AnythingElseStays', () => {
   const r = CP.retireOldPlaces({ home: h, systemRoot: sys });
   assert.ok(!fs.existsSync(TH.legacyStateDir(h)), `se retiró: ${r.lines.join(' | ')}`);
   assert.deepStrictEqual(r.retired, ['.tycon-pipeline']);
-  const papelera = TH.ownPathsOf({ home: h, env: {} }).trash;
+  // la papelera sale de la misma regla que la casa propia (ownRootOf), no del ambiente
+  const papelera = path.join(TH.ownRootOf(h), 'trash');
   const enPapelera = fs.readdirSync(papelera).filter((n) => /tycon-pipeline/.test(n));
   assert.strictEqual(enPapelera.length, 1, 'quedó en la papelera del arnés');
   assert.strictEqual(fs.readFileSync(path.join(papelera, enPapelera[0], 'harness', 'startup.log'), 'utf8'), 'instalación\n');
   assert.ok(r.lines.some((l) => /registro de la instalación/.test(l) && l.includes(papelera)), r.lines.join(' | '));
   assert.ok(pipe(h).retired, 'queda anotado en la nota de lugares retirados');
+  // si no se deja sacar (algo apareció adentro, o la carpeta no se deja borrar), queda y el registro ya está copiado
+  const hr = conResto('resto-no-se-deja');
+  const rmdir = fs.rmdirSync;
+  fs.rmdirSync = (p, ...a) => { if (String(p) === TH.legacyStateDir(hr)) { const e = new Error('no vacía'); e.code = 'ENOTEMPTY'; throw e; } return rmdir(p, ...a); };
+  let rr;
+  try { rr = CP.retireOldPlaces({ home: hr, systemRoot: sys }); } finally { fs.rmdirSync = rmdir; }
+  assert.ok(fs.existsSync(TH.legacyStateDir(hr)), 'queda');
+  assert.deepStrictEqual(rr.retired, []);
+  assert.ok(rr.lines.some((l) => /queda: apareció algo adentro/.test(l)), rr.lines.join(' | '));
   // cualquier otra cosa adentro: queda como estaba, con su aviso
   for (const [name, opts] of [['resto-con-copia', { extra: 'harness/bootstrap.js' }], ['resto-con-otra-cosa', { extra: 'firmas/algo.json' }], ['resto-linea-vieja', { line: 'old' }]]) {
     const hh = conResto(name, opts);

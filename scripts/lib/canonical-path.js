@@ -925,28 +925,39 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
   try { plan = oldPlacesPlan({ home: h, env, platform, systemRoot }); } catch (e) { res.lines.push(`⚠️ tycon: no pude mirar los lugares viejos (${e && e.message}); quedan como estaban`); return res; }
   for (let it of plan.filter((x) => x.retire)) {
     res.planned.push({ where: it.ruta, id: it.id, action: 'remove' });
-    // la carpeta que sólo trae el registro de la instalación: a la papelera del arnés (se borra en un arranque
-    // siguiente), mirada otra vez justo antes; nada que reescribir ni permisos que mudar
+    // la carpeta que sólo trae el registro de la instalación, mirada otra vez justo antes; nada que reescribir ni
+    // permisos que mudar. El registro se COPIA a `trash/` de la casa propia (la misma regla que decide que la máquina
+    // vive ahí: ownRootOf) y la carpeta se saca sin recursión: anda aunque la casa propia esté en otro disco, y si otra
+    // sesión escribió algo adentro en el medio, el rmdir falla y lo de la persona queda donde estaba
     if (it.leftover) {
-      if (check) { res.lines.push(`(--check) tycon: retiraría ${it.ruta}: sólo trae el registro de la instalación (harness/startup.log); iría a la papelera del arnés`); continue; }
+      if (check) { res.lines.push(`(--check) tycon: retiraría ${it.ruta}: sólo trae el registro de la instalación (harness/startup.log); el registro iría a ${path.join(tyconHome().ownRootOf(h), 'trash')}`); continue; }
       let again = null;
       try { again = oldPlacesPlan({ home: h, env, platform, systemRoot }).find((x) => x.id === it.id); } catch (_) { again = null; }
       if (!again || !again.kind) continue;
       if (!again.leftover) { warn(it, `⚠️ tycon: ${it.ruta} queda: cambió mientras lo miraba (${again.keep || 'otra cosa adentro'})`); continue; }
       let dest;
+      const log = path.join(it.ruta, 'harness', 'startup.log');
       try {
-        const trash = tyconHome().ownPathsOf({ home: h, env }).trash;
-        fs.mkdirSync(trash, { recursive: true });
-        dest = path.join(trash, `.tycon-pipeline-${new Date().toISOString().replace(/[-:.]/g, '')}`);
-        fs.renameSync(it.ruta, dest);
+        dest = path.join(tyconHome().ownRootOf(h), 'trash', `.tycon-pipeline-${new Date().toISOString().replace(/[-:.]/g, '')}`);
+        fs.mkdirSync(path.join(dest, 'harness'), { recursive: true });
+        fs.copyFileSync(log, path.join(dest, 'harness', 'startup.log'));
       } catch (e) {
-        if (e && e.code === 'ENOENT') continue;   // otra sesión lo retiró recién
+        if (e && e.code === 'ENOENT' && !fs.existsSync(it.ruta)) continue;   // otra sesión lo retiró recién
         warn(it, `⚠️ tycon: no pude retirar ${it.ruta} (${e && (e.code || e.message)}): queda como estaba`);
+        continue;
+      }
+      try {
+        fs.unlinkSync(log);
+        fs.rmdirSync(path.join(it.ruta, 'harness'));
+        fs.rmdirSync(it.ruta);
+      } catch (e) {
+        if (e && e.code === 'ENOENT' && !fs.existsSync(it.ruta)) continue;
+        warn(it, `⚠️ tycon: ${it.ruta} queda: apareció algo adentro mientras la retiraba, o no se dejó sacar (${e && (e.code || e.message)}); el registro de la instalación quedó copiado en ${dest}`);
         continue;
       }
       const noted = noteOldPlaceRetired(h, it.id, 0);
       res.retired.push(it.id);
-      res.lines.push(`✓ tycon: retiré ${it.ruta}: sólo traía el registro de la instalación; quedó en ${dest} (la papelera del arnés)${noted ? '' : ` — ⚠️ no pude anotarlo en ${OLD_PLACES_NOTE}`}`);
+      res.lines.push(`✓ tycon: retiré ${it.ruta}: sólo traía el registro de la instalación; el registro quedó en ${dest}${noted ? '' : ` — ⚠️ no pude anotarlo en ${OLD_PLACES_NOTE}`}`);
       continue;
     }
     if (check) { res.lines.push(`(--check) tycon: retiraría ${it.ruta}: es un enlace a ${it.now}${it.rewrite ? ` (antes, ${it.rewrite} renglón(es) de la configuración de Claude Code o de Codex que lo nombran pasarían a ${it.now})` : ''}${it.permissions ? ` (y ${it.permissions} permiso(s) de settings.json que lo nombran pasarían a ${it.now})` : ''}`); continue; }
