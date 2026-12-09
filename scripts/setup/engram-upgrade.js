@@ -4,7 +4,9 @@
  *
  * Qué hace, en este orden (para en el primer problema, antes de tocar nada que no se pueda volver):
  *   1. Mira que se pueda: engram y `sqlite3` instalados, la base en su lugar, ningún proceso de engram andando (una
- *      sesión de Claude Code o de Codex abierta tiene el suyo; con `--stop-server` los cierra).
+ *      sesión de Claude Code o de Codex abierta tiene el suyo; con `--stop-server` los cierra). En Windows, sqlite3
+ *      también se busca fuera del PATH de este proceso: en el PATH del usuario y de la máquina del registro y en las
+ *      carpetas de winget (un proceso abierto antes de instalarlo no lo ve).
  *   2. Cuenta la memoria: observaciones vivas, sesiones y proyectos.
  *   3. Dice qué parte ya está a salvo en los `.engram/` de los repos y qué parte vive sólo en esta máquina.
  *   4. Respalda en `<carpeta del estado>/engram-backups/<fecha>-<versión>/`, donde ninguna actualización de engram,
@@ -140,6 +142,120 @@ function which(name) {
   }
   return null;
 }
+
+// ── sqlite3 ───────────────────────────────────────────────────────────────────────────────────
+// En Windows, winget deja sqlite3 en su carpeta de paquetes (o un enlace en Links) y suma esa carpeta sólo al PATH del
+// usuario, que vive en el registro: un proceso abierto antes de instalarlo (VS Code, y los ganchos que lanza Claude Code
+// desde ahí) no lo ve hasta reiniciarse. Por eso, si el PATH de este proceso no trae uno que arranque, se busca también en
+// el PATH del usuario y de la máquina leídos del registro y en las carpetas de winget. Sólo sirve un binario que arranca
+// (`-version` sale 0 y dice un número): un archivo con ese nombre que no corre para este usuario es como ninguno.
+
+/** Las carpetas de varias líneas de PATH (una por línea, separadas por «;»). */
+function parsePathLines(out) {
+  return String(out || '').split(/\r?\n/).flatMap((l) => l.split(';')).map((d) => d.trim()).filter(Boolean);
+}
+/** Las carpetas de la línea `Path` de la salida de `reg query <clave> /v Path`, tal cual (sin expandir). */
+function parseRegPath(out) {
+  const m = /^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.*?)\s*$/im.exec(String(out || ''));
+  return m ? m[1].split(';').map((d) => d.trim()).filter(Boolean) : [];
+}
+/**
+ * El PATH del usuario y el de la máquina, como los guarda el registro: lo que verá un proceso abierto ahora, o null si
+ * no se pudo leer (el de la máquina nunca está vacío). Los lee el PowerShell de Windows y los escribe en UTF-8: `reg
+ * query` sale en la página de códigos de la consola, y una carpeta con tilde no se leería. Si PowerShell no puede (una
+ * máquina que lo restringe, un tope vencido), `reg query`: las carpetas sin tildes se leen igual. Los dos por su ruta
+ * completa: lanzado por nombre, Windows mira antes la carpeta actual. `runFn` se pasa en las pruebas.
+ */
+function registryPathDirs({ runFn = run, systemRoot = process.env.SystemRoot || 'C:\\Windows' } = {}) {
+  const ps = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const leer = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetEnvironmentVariable('Path', 'User'); [Environment]::GetEnvironmentVariable('Path', 'Machine')";
+  const r = runFn(ps, ['-NoProfile', '-NonInteractive', '-Command', leer], { timeout: 30000 });
+  const dirs = r.status === 0 ? parsePathLines(r.stdout) : [];
+  if (dirs.length) return dirs;
+  const reg = path.join(systemRoot, 'System32', 'reg.exe');
+  const claves = ['HKCU\\Environment', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'];
+  const porReg = [];
+  for (const k of claves) {
+    const q = runFn(reg, ['query', k, '/v', 'Path'], { timeout: 10000 });
+    if (q.status === 0) porReg.push(...parseRegPath(q.stdout));
+  }
+  return porReg.length ? porReg : null;
+}
+/** `%VARIABLE%` con su valor (sin mirar mayúsculas, como Windows); la que no existe queda escrita. */
+function expandVars(s, env) {
+  return s.replace(/%([^%;]+)%/g, (todo, n) => {
+    const k = Object.keys(env).find((x) => x.toLowerCase() === n.toLowerCase());
+    return k !== undefined && env[k] ? env[k] : todo;
+  });
+}
+const listDir = (d) => { try { return fs.readdirSync(d); } catch (_) { return []; } };
+/** ¿Arranca? `-version` sale 0 y empieza con un número. */
+function sqliteWorks(bin) {
+  try { if (!fs.statSync(bin).isFile()) return false; } catch (_) { return false; }
+  const r = run(bin, ['-version'], { timeout: 15000 });
+  return r.status === 0 && /^\s*\d+\.\d+/.test(r.stdout);
+}
+/**
+ * Donde puede estar sqlite3 en Windows fuera del PATH de este proceso, en el orden en que se prueba: `{ bin, registry }`
+ * (registry: su carpeta está en el PATH del registro, y una ventana abierta después lo ve).
+ */
+function sqliteCandidates(env, regDirs) {
+  const exe = 'sqlite3.exe';
+  const out = [];
+  const add = (dir, registry = false) => {
+    const d = expandVars(String(dir || '').trim().replace(/^"(.*)"$/, '$1'), env);
+    if (d && !d.includes('%')) out.push({ bin: path.join(d, exe), registry });
+  };
+  for (const d of regDirs) add(d, true);
+  const paquetes = (raiz) => {
+    const pk = path.join(raiz, 'WinGet', 'Packages');
+    for (const n of listDir(pk).filter((x) => /^SQLite\.SQLite_/i.test(x)).sort()) {
+      add(path.join(pk, n));
+      for (const sub of listDir(path.join(pk, n)).sort()) add(path.join(pk, n, sub));
+    }
+  };
+  if (env.LOCALAPPDATA) { add(path.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links')); paquetes(path.join(env.LOCALAPPDATA, 'Microsoft')); }
+  for (const pf of [env.ProgramFiles, env['ProgramFiles(x86)']]) if (pf) { add(path.join(pf, 'WinGet', 'Links')); paquetes(pf); }
+  const vistas = new Set();
+  return out.filter((c) => { const k = c.bin.toLowerCase(); if (vistas.has(k)) return false; vistas.add(k); return true; });
+}
+/**
+ * El sqlite3 que usa este guion: `{ bin, outside, registry }` (outside: lo encontró fuera del PATH de este proceso;
+ * registry: su carpeta está en el PATH del registro, o null si no se lo pudo leer), o null. Fuera de Windows, sólo el del PATH. Las opciones reemplazan
+ * en las pruebas lo que toca la máquina.
+ */
+function findSqlite({ isWin = IS_WIN, env = process.env, whichFn = which, regDirs = registryPathDirs, works = sqliteWorks } = {}) {
+  // en Windows sólo el .exe: un sqlite3.cmd del PATH se lanzaría por la consola, que parte el SQL en los espacios y toma
+  // «>» y «|» como redirecciones
+  const enPath = whichFn(isWin ? 'sqlite3.exe' : 'sqlite3');
+  if (enPath && works(enPath)) return { bin: enPath, outside: false, registry: true };
+  if (!isWin) return null;
+  let reg = null;
+  try { reg = regDirs(); } catch (_) { /* sin registro: quedan las carpetas de winget */ }
+  for (const c of sqliteCandidates(env, reg || [])) if (works(c.bin)) return { bin: c.bin, outside: true, registry: reg ? c.registry : null };
+  return null;
+}
+let sqliteFound;
+/** El de findSqlite, buscado una vez por ejecución; la primera vez que sale de afuera, lo dice. */
+function sqliteBin() {
+  if (sqliteFound === undefined) {
+    sqliteFound = findSqlite();
+    if (sqliteFound && sqliteFound.outside) {
+      const r = sqliteFound.registry;
+      say(r === true
+        ? `   ℹ uso sqlite3 de ${sqliteFound.bin}, que no está en el PATH de este proceso (está en el PATH del usuario o de la máquina: las ventanas abiertas antes, como VS Code, lo ven al reiniciarse).`
+        : r === false
+          ? `   ⚠ uso sqlite3 de ${sqliteFound.bin}, que no está en ningún PATH (ni el de este proceso ni el del usuario): reiniciar no alcanza, y los chequeos de la memoria no lo ven. scripts/setup/ensure-sqlite3.ps1 dice cómo sumar la carpeta.`
+          : `   ℹ uso sqlite3 de ${sqliteFound.bin}, que no está en el PATH de este proceso (no pude leer el PATH del usuario: si después de reiniciar VS Code sigue sin verlo, scripts/setup/ensure-sqlite3.ps1 dice cómo sumar la carpeta).`);
+    }
+  }
+  return sqliteFound ? sqliteFound.bin : null;
+}
+const SQLITE_MISSING = 'falta sqlite3';
+const sqliteHint = IS_WIN
+  ? 'Windows: lo busqué en el PATH, en el PATH del usuario y de la máquina y en las carpetas de winget; instalalo con scripts/setup/ensure-sqlite3.ps1'
+  : 'Mac: viene con el sistema · Linux: sudo apt install -y sqlite3';
+
 // engram mira la carpeta desde donde se lo llama para saber de qué proyecto es: lanzado desde una carpeta con varios
 // repos adentro (la carpeta personal), engram 3 contesta «ambiguous project» y no abre la base. Por eso toda llamada a
 // engram corre desde una carpeta vacía propia, nunca desde la de quien lanza el guion. Se borra al salir.
@@ -193,7 +309,9 @@ function readTarget(db) {
   return `file:${p.replace(/%/g, '%25').replace(/\?/g, '%3f').replace(/#/g, '%23')}?immutable=1`;
 }
 function sqlite(db, sql, { readonly = true } = {}) {
-  const r = run('sqlite3', readonly ? ['-readonly', readTarget(db), sql] : [db, sql], { timeout: 300000 });
+  const bin = sqliteBin();
+  if (!bin) throw new Stop(`${SQLITE_MISSING}: no pude leer ${db}. ${sqliteHint}`);
+  const r = run(bin, readonly ? ['-readonly', readTarget(db), sql] : [db, sql], { timeout: 300000 });
   if (r.error && r.error.code === 'ENOBUFS') throw new Stop(`la salida de sqlite3 sobre ${db} pasó el tope de este guion: no pude leerla entera`);
   if (r.status !== 0) throw new Stop(`sqlite3 no pudo leer ${db}: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
   return r.stdout;
@@ -520,7 +638,7 @@ function writeMeta(dir, meta) { fs.writeFileSync(path.join(dir, 'backup.json'), 
 function preconditions() {
   const bin = which('engram');
   if (!bin) throw new Stop('engram no está instalado (o no está en el PATH): no hay nada que actualizar.');
-  if (!which('sqlite3')) throw new Stop('falta sqlite3: sin él no puedo respaldar la base ni contar la memoria, y sin contar no sé si se perdió algo. No toqué nada. Mac: viene con el sistema · Linux: sudo apt install -y sqlite3 · Windows: scripts/setup/ensure-sqlite3.ps1');
+  if (!sqliteBin()) throw new Stop(`${SQLITE_MISSING}: sin él no puedo respaldar la base ni contar la memoria, y sin contar no sé si se perdió algo. No toqué nada. ${sqliteHint}`);
   const from = engramVersion(bin);
   if (!from) throw new Stop(`no pude leer la versión de ${bin}`);
   return { bin, from, hayBase: fs.existsSync(DB) };
@@ -742,7 +860,7 @@ function restore(opts) {
   const homebrew = meta.metodo === 'brew' || meta.metodo === 'cask';
   // un respaldo de otra base (otro ENGRAM_DATA_DIR) no se pone en ésta: mezclaría la memoria de otra carpeta
   if (meta.base && !samePath(meta.base, DB)) throw new Stop(`el respaldo ${dir} es de otra base (${meta.base}), no de ${DB}: no lo pongo acá. No toqué nada.`, 2);
-  if (!which('sqlite3')) throw new Stop('falta sqlite3: sin él no puedo comprobar que la base vuelta atrás tenga la memoria. No toqué nada.');
+  if (!sqliteBin()) throw new Stop(`${SQLITE_MISSING}: sin él no puedo comprobar que la base vuelta atrás tenga la memoria. No toqué nada. ${sqliteHint}`);
   // sin carpeta, el último respaldo sólo si es el de la actualización que dejó la versión instalada y si la base no tiene
   // nada que el respaldo no tenga: si no, volver atrás perdería algo de vista, y eso se pide a conciencia
   if (!opts.restoreDir) {
@@ -972,4 +1090,5 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c));
 // lo que usa además la actualización automática (scripts/hooks/engram-auto-upgrade.js): el mismo criterio, una sola vez
-module.exports = { parseArgs, assetName, counts, dropped, safety, main, GO_REPO, RELEASES, which, engramVersion, pinVersion, engramProcesses, cmpVer, fmt };
+module.exports = { parseArgs, assetName, counts, dropped, safety, main, GO_REPO, RELEASES, which, engramVersion, pinVersion, engramProcesses, cmpVer, fmt,
+  findSqlite, parsePathLines, parseRegPath, registryPathDirs, SQLITE_MISSING };

@@ -150,21 +150,27 @@ test('PlanReview_CoordinadoraQueNoTomaElPedido_DespuesDeNMinutosLaLanzaLaSesion'
   assert.strictEqual(lab.accion(AHORA).lanza, 'coordinator', 'al cerrar el plan, le toca a ella');
   assert.strictEqual(lab.gates().filter((g) => g.name === PR().PEDIDO).length, 1, 'el arnés anota el pedido');
   // la coordinadora se entera sola: su aviso de cada turno nombra el plan y cuánto le queda
-  const aviso = C().planRequestLines({ home: lab.home }, COORD, AHORA + 3 * MIN);
+  const aviso = C().planRequestLines({ home: lab.home, arnes: lab.base }, COORD, AHORA + 3 * MIN);
   assert.strictEqual(aviso.length, 1, JSON.stringify(aviso));
   assert.match(aviso[0], /plan-review --for-session ses-a/);
   assert.match(aviso[0], /en 7 min/);
-  assert.deepStrictEqual(C().planRequestLines({ home: lab.home }, 'ses-otra', AHORA + 3 * MIN), []);
+  // los minutos de la espera salen del árbol del aviso (T-703): con 7 en su configuración, a los 3 quedan 4
+  const arbol7 = fs.mkdtempSync(path.join(lab.base, 'arnes-7-'));
+  const az = (repo) => ({ platform: 'azure', org: 'acme', project: 'Harness', repo });
+  fs.writeFileSync(path.join(arbol7, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
+    profile: az('harness-team-profile'), operations: az('harness-team-operations'), plan_review: { coordinator_wait_minutes: 7 } }));
+  assert.match(C().planRequestLines({ home: lab.home, arnes: arbol7 }, COORD, AHORA + 3 * MIN)[0] || '', /en 4 min/);
+  assert.deepStrictEqual(C().planRequestLines({ home: lab.home, arnes: lab.base }, 'ses-otra', AHORA + 3 * MIN), []);
   assert.strictEqual(lab.accion(AHORA + 9 * MIN).lanza, 'coordinator', 'dentro de los 10 minutos, la espera');
   assert.strictEqual(lab.gates().filter((g) => g.name === PR().PEDIDO).length, 1, 'el pedido no se anota dos veces');
   const tarde = lab.accion(AHORA + 11 * MIN);
   assert.strictEqual(tarde.lanza, 'session', JSON.stringify(tarde));
   assert.match(tarde.reason, /no tomó el pedido en 10 min/);
   // ve que la sesión siguió sin ella: no pierde la aprobación delegada sin enterarse
-  const vencido = C().planRequestLines({ home: lab.home }, COORD, AHORA + 20 * MIN);
+  const vencido = C().planRequestLines({ home: lab.home, arnes: lab.base }, COORD, AHORA + 20 * MIN);
   assert.strictEqual(vencido.length, 1, JSON.stringify(vencido));
   assert.match(vencido[0], /la lanza ella sola/);
-  assert.deepStrictEqual(C().planRequestLines({ home: lab.home }, COORD, AHORA + 80 * MIN), [], 'después de una hora ya no sale');
+  assert.deepStrictEqual(C().planRequestLines({ home: lab.home, arnes: lab.base }, COORD, AHORA + 80 * MIN), [], 'después de una hora ya no sale');
   // con otro tope configurado, cuenta ése
   assert.strictEqual(lab.accion(AHORA + 11 * MIN, cfgCon({ plan_review: { routine: 'always', coordinator_wait_minutes: 30 } })).lanza, 'coordinator');
 });
@@ -261,29 +267,29 @@ test('Coordinacion_PlanYaAprobado_ElAvisoDelPedidoNoSigue', (t) => {
   const lab = laboratorio(t);
   sesionDeLaCoordinadora(lab, { viva: true });
   assert.strictEqual(lab.accion(AHORA).lanza, 'coordinator');
-  assert.strictEqual(C().planRequestLines({ home: lab.home }, COORD, AHORA + 3 * MIN).length, 1, 'sin aprobar, el aviso sale');
+  assert.strictEqual(C().planRequestLines({ home: lab.home, arnes: lab.base }, COORD, AHORA + 3 * MIN).length, 1, 'sin aprobar, el aviso sale');
   lab.aprobarPlan(DESTINO);
-  assert.deepStrictEqual(C().planRequestLines({ home: lab.home }, COORD, AHORA + 3 * MIN), [], 'aprobado: ya no espera su revisión');
-  assert.deepStrictEqual(C().planRequestLines({ home: lab.home }, COORD, AHORA + 20 * MIN), [], 'ni sale el de «esperó N min»');
+  assert.deepStrictEqual(C().planRequestLines({ home: lab.home, arnes: lab.base }, COORD, AHORA + 3 * MIN), [], 'aprobado: ya no espera su revisión');
+  assert.deepStrictEqual(C().planRequestLines({ home: lab.home, arnes: lab.base }, COORD, AHORA + 20 * MIN), [], 'ni sale el de «esperó N min»');
   // la corrida la adoptó otra sesión y ésa aprobó el plan: tampoco
   const adop = laboratorio(t);
   sesionDeLaCoordinadora(adop, { viva: true });
   adop.accion(AHORA);
   adop.adoptar('ses-nueva');
-  assert.strictEqual(C().planRequestLines({ home: adop.home }, COORD, AHORA + 3 * MIN).length, 1, 'adoptada sin aprobar, el aviso sigue');
+  assert.strictEqual(C().planRequestLines({ home: adop.home, arnes: adop.base }, COORD, AHORA + 3 * MIN).length, 1, 'adoptada sin aprobar, el aviso sigue');
   adop.aprobarPlan('ses-nueva');
-  assert.deepStrictEqual(C().planRequestLines({ home: adop.home }, COORD, AHORA + 3 * MIN), []);
+  assert.deepStrictEqual(C().planRequestLines({ home: adop.home, arnes: adop.base }, COORD, AHORA + 3 * MIN), []);
   // la corrida se cerró (sin marcador en ninguna sesión): no hay plan que revisar
   const cerrada = laboratorio(t);
   sesionDeLaCoordinadora(cerrada, { viva: true });
   cerrada.accion(AHORA);
   fs.unlinkSync(path.join(cerrada.estado, 'active', `${DESTINO}.json`));
-  assert.deepStrictEqual(C().planRequestLines({ home: cerrada.home }, COORD, AHORA + 3 * MIN), []);
+  assert.deepStrictEqual(C().planRequestLines({ home: cerrada.home, arnes: cerrada.base }, COORD, AHORA + 3 * MIN), []);
   // la misma sesión con otra corrida (otra hora de arranque): el pedido es de la anterior, no avisa
   const otra = laboratorio(t);
   sesionDeLaCoordinadora(otra, { viva: true });
   otra.accion(AHORA);
   const f = path.join(otra.estado, 'active', `${DESTINO}.json`);
   fs.writeFileSync(f, JSON.stringify({ ...otra.leer(DESTINO), startedAt: '2026-11-21T00:00:00.000Z' }));
-  assert.deepStrictEqual(C().planRequestLines({ home: otra.home }, COORD, AHORA + 3 * MIN), []);
+  assert.deepStrictEqual(C().planRequestLines({ home: otra.home, arnes: otra.base }, COORD, AHORA + 3 * MIN), []);
 });

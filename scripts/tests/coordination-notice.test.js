@@ -1290,6 +1290,27 @@ test('T56 CoordinationNotice_LasPreguntasDeRevisionSinRespuesta @story-8.221 @ac
   assert.match(n, /marca de ausente puesta.*dueño ausente.*routine_owner_away: review/);
 });
 
+test('T56c CoordinationNotice_LaConfiguracionEsLaDelArbolDelAviso @fix-T-703 — los minutos de «dueño ausente» y la espera de la coordinadora salen del árbol que recibe el aviso, no del arnés instalado en la máquina', () => {
+  // 🔴 mutación: leer la configuración del arnés de la máquina (en una con otros minutos, T56 salía roja; acá, 20 o los
+  // de la máquina en vez de 30 y 7)
+  const t = toy();
+  session(t, 's-a', 'Uno');
+  const az = (repo) => ({ platform: 'azure', org: 'acme', project: 'Harness', repo });
+  fs.writeFileSync(path.join(t.arnes, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
+    profile: az('harness-team-profile'), operations: az('harness-team-operations'), plan_review: { owner_away_minutes: 30, coordinator_wait_minutes: 7 } }));
+  const PR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'));
+  PR.anotarPregunta({ estado: t.state, sesion: 's-a', kind: 'plan', huella: 'h1', ahora: mins(5) });
+  let n = C.capNotice({ ...t.opts, now: mins(5) + 21 * 60000 }) || '';
+  assert.match(n, /sin respuesta hace 21 min \(el dueño cuenta como ausente a los 30\)/);
+  n = C.capNotice({ ...t.opts, now: mins(5) + 31 * 60000 }) || '';
+  assert.match(n, /hace 31 min.*dueño ausente/);
+  // la espera de la coordinadora, del mismo árbol
+  assert.strictEqual(C.configDelAviso({ arnes: t.arnes }).plan_review.coordinator_wait_minutes, 7);
+  // un árbol sin configuración es la de fábrica, aunque la máquina tenga otra
+  const vacio = fs.mkdtempSync(path.join(t.root, 'arnes-vacio-'));
+  assert.strictEqual(C.configDelAviso({ arnes: vacio }).plan_review.owner_away_minutes, 20);
+});
+
 test('T56b CoordinationNotice_PreguntasYMarcaIlegibles_LoDice @def-8.281 — un registro o una marca que no se leen no son «ninguna pregunta» ni «sin marca»', () => {
   const t = toy();
   session(t, 's-a', 'Uno');

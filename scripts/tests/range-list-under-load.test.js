@@ -299,6 +299,10 @@ test('T8 ControlClass_WaitsOnlyWhatTheBrakeHasLeft — la clase de la firma espe
   // 🔴 rojo si: la clase vuelve a 20 s fijos → después de una lista lenta le quedan 10 s al freno, la clase nunca vence
   // sola y corta el reloj con un aviso que no dice qué pasó. O si «no llegué» se confunde con «el guion no contestó».
   const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+  // el reloj quieto: la clase descuenta el tiempo real que pasó desde que entró (eso lo mide T10), y en un runner lento
+  // esos milisegundos movían el plazo exacto que fija esta prueba (5000 → 4997). Quieto un día ANTES de NOW: si la
+  // función leyera el reloj en vez de la hora que se le pasa, le quedarían más de 20 s y la segunda comparación da rojo
+  t.mock.timers.enable({ apis: ['Date'], now: NOW - 86400000 });
   const calls = [];
   let takesMs = 100;
   childProcess.spawnSync = (program, args, options) => {
