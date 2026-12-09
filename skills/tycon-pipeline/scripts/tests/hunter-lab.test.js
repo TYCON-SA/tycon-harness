@@ -253,9 +253,23 @@ test('T13 Test_LaSuiteEnteraSeRechaza — npm test, npx vitest run y dotnet test
   assert.ok(!acotada.error, acotada.error);
 });
 
-/** ¿El proceso sigue vivo? Espera hasta 3 s a que el sistema recoja al que se mató. */
+/**
+ * ¿El proceso sigue vivo? Espera hasta 20 s a que el sistema recoja al que se mató: con la máquina cargada, el que se
+ * mató tarda en desaparecer. Vuelve apenas desaparece, así que el tope largo sólo se paga cuando la prueba falla.
+ */
+/** El número que anotó el comando, o null si el archivo todavía no está o está vacío (bash lo crea antes de escribirlo). */
+function pidAnotado(archivo) {
+  try { const n = Number(fs.readFileSync(archivo, 'utf8').trim()); return n > 0 ? n : null; } catch (_) { return null; }
+}
+
+/** Mata lo que la prueba lanzó, haya fallado o no: un hijo vivo no puede quedar consumiendo la máquina. */
+function matarSiVive(pid, grupo = false) {
+  if (!pid) return;
+  try { process.kill(grupo ? -pid : pid, 'SIGKILL'); } catch (_) { /* ya no está */ }
+}
+
 function vivo(pid) {
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 200; i++) {
     try { process.kill(pid, 0); } catch (_) { return false; }
     spawnSync('sleep', ['0.1']);
   }
@@ -268,15 +282,36 @@ function vivo(pid) {
 test('T14 Test_AlCortarMataElGrupoEntero — el hijo de fondo muere al vencer el tope y al terminar el comando', { skip: process.platform === 'win32' }, () => {
   const { src, ctx } = corral();
   const r = lab.nuevo({ from: src }, ctx);
-  const pidDe = () => Number(fs.readFileSync(path.join(r.casa, 'pid'), 'utf8').trim());
-  const t = lab.probar(r.lab, { out: cazaDir(), timeoutS: 1, comando: ['bash', '-c', 'sleep 47 & echo $! > "$HOME/pid"; wait'] }, ctx);
-  assert.equal(t.codigo, 124);
-  assert.equal(t.cortado, true);
-  assert.equal(vivo(pidDe()), false, 'el hijo de las pruebas quedó vivo después del tope');
-  const fondo = lab.probar(r.lab, { out: cazaDir(), comando: ['bash', '-c', 'sleep 47 > /dev/null 2>&1 & echo $! > "$HOME/pid"; exit 0'] }, ctx);
-  assert.equal(fondo.codigo, 0);
-  assert.equal(fondo.cortado, false);
-  assert.equal(vivo(pidDe()), false, 'lo lanzado de fondo quedó vivo después del comando');
+  const archivoPid = path.join(r.casa, 'pid');
+  // El hijo duerme mucho más que el tope más largo y que la espera de `vivo`: si muere, es porque lo mataron, no porque
+  // terminó solo. Al final se lo mata igual, haya pasado o no la prueba.
+  let hijo = null;
+  try {
+    // Con la máquina cargada, el tope puede vencer antes de que bash llegue a lanzar el hijo y anotar su número: entonces
+    // no hay hijo que mirar. Ese intento no prueba nada, así que se repite con el tope al doble. Lo que se afirma es lo
+    // mismo en cada intento; sólo cambia cuánto tarda la prueba con la máquina cargada.
+    let tope = 1;
+    for (;;) {
+      try { fs.unlinkSync(archivoPid); } catch (_) { /* no había */ }
+      const t = lab.probar(r.lab, { out: cazaDir(), timeoutS: tope, comando: ['bash', '-c', 'sleep 470 & echo $! > "$HOME/pid"; wait'] }, ctx);
+      assert.equal(t.codigo, 124);
+      assert.equal(t.cortado, true);
+      hijo = pidAnotado(archivoPid);
+      if (hijo) break;
+      assert.ok(tope < 16, 'el comando no llegó a lanzar su hijo ni con un tope de 16 s');
+      tope *= 2;
+    }
+    assert.equal(vivo(hijo), false, 'el hijo de las pruebas quedó vivo después del tope');
+    fs.unlinkSync(archivoPid);
+    const fondo = lab.probar(r.lab, { out: cazaDir(), comando: ['bash', '-c', 'sleep 470 > /dev/null 2>&1 & echo $! > "$HOME/pid"; exit 0'] }, ctx);
+    hijo = pidAnotado(archivoPid);
+    assert.equal(fondo.codigo, 0);
+    assert.equal(fondo.cortado, false);
+    assert.ok(hijo, 'el comando de fondo no anotó su hijo');
+    assert.equal(vivo(hijo), false, 'lo lanzado de fondo quedó vivo después del comando');
+  } finally {
+    matarSiVive(hijo);
+  }
 });
 
 // T15 NoEsUnHueco_RepoEnlazado
@@ -360,11 +395,20 @@ test('T18 Vigilante_SoloLoLanzaProbar_YNoDejaHuerfanos — a mano sale 2; matado
   const guion = `require(${JSON.stringify(LAB_JS)}).probar(${JSON.stringify(r.lab)}, { out: ${JSON.stringify(path.join(r.lab, 'p'))}, timeoutS: 60, comando: ['bash', '-c', 'sleep 47 & echo $! > "$HOME/pid"; wait'] }, { root: ${JSON.stringify(ctx.root)} });`;
   const { spawn } = require('child_process');
   const corredor = spawn(process.execPath, ['-e', guion], { stdio: 'ignore', detached: true });
-  for (let i = 0; i < 50 && !fs.existsSync(pid); i++) spawnSync('sleep', ['0.1']);
-  const hijo = Number(fs.readFileSync(pid, 'utf8').trim());
-  // el corredor y el vigilante comparten grupo: matar el grupo es lo que hace un Ctrl-C
-  process.kill(-corredor.pid, 'SIGTERM');
-  assert.equal(vivo(hijo), false, 'las pruebas quedaron vivas después de matar al vigilante');
+  let hijo = null;
+  try {
+    // hasta 30 s: con la máquina cargada, arrancar el corredor, el vigilante y bash tarda más que en una máquina libre.
+    // Se espera el número escrito, no el archivo: bash lo crea vacío antes de escribirlo
+    for (let i = 0; i < 300 && !(hijo = pidAnotado(pid)); i++) spawnSync('sleep', ['0.1']);
+    assert.ok(hijo, 'las pruebas no arrancaron en 30 s');
+    // el corredor y el vigilante comparten grupo: matar el grupo es lo que hace un Ctrl-C
+    process.kill(-corredor.pid, 'SIGTERM');
+    assert.equal(vivo(hijo), false, 'las pruebas quedaron vivas después de matar al vigilante');
+  } finally {
+    // si la prueba falló antes de matarlo, el corredor (y lo que lanzó) no queda vivo hasta el tope de 60 s
+    matarSiVive(corredor.pid, true);
+    matarSiVive(hijo);
+  }
 });
 
 // T19 Git_NoHeredaElRepoDeAfuera
