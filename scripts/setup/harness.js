@@ -4840,7 +4840,11 @@ function doctorBranchApprovalItems(ctx, tree, add, extra) {
  */
 function doctorHarnessNodeItems(ctx, tree, add, extra) {
   let f;
-  try { f = mod('harness-node').doctorFacts({ tree, env: ctx.env, platform: ctx.platform, health: ctx.env.TYCON_HARNESS_HEALTH === '1', settingsFile: settingsPath(ctx) }); } catch (e) {
+  // la última vez que corrió el aplicador: con ella doctor sabe si el arranque ya tuvo la oportunidad de pasar los hooks al
+  // Node del arnés (si no, los acomoda el siguiente y no hace falta ningún comando)
+  let lastApply = null;
+  try { const st = loadState(ctx); lastApply = (st && st.state && st.state.last_apply) || null; } catch (_) { lastApply = null; }
+  try { f = mod('harness-node').doctorFacts({ tree, env: ctx.env, platform: ctx.platform, health: ctx.env.TYCON_HARNESS_HEALTH === '1', settingsFile: settingsPath(ctx), lastApply }); } catch (e) {
     extra.harness_node = { own: null, reason: `no se pudo mirar (${e.message})` };
     add('warn', `Node del arnés: no se pudo mirar (${e.message})`);
     return;
