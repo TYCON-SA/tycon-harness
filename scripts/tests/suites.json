@@ -3663,6 +3663,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-712: el guion de Windows en cada pedido (scripts/ci/windows-pr.js), sin Windows y sin laboratorio: el veredicto en sus tres colores (no pude ensayar, hallazgo con block o warn, «no medido» rojo sólo en Windows), las fallas que main ya tiene anotadas con su tarea (avisan y no frenan; una que ya no falla se dice), la lista rota que no se usa, la carpeta de trabajo que nunca pisa nada, los ganchos de arranque leídos de settings.json y que el ci.yml corra los escenarios del guion. El ensayo entero corre en la CI, en windows-latest. Segundos. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-pr.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 1.20: la revisión de un pedido corre los controles de la BASE (scripts/ci/run-base-controls.sh) sobre repos de juguete armados con git, sin red: un pedido que vacía el pre-commit, borra el guion de un control, suma su excepción o baja un modo sale rojo; un control nuevo del pedido corre igual; endurecer entra solo y aflojar pide la constancia del dueño; la base que no se lee es «no pude correr»; el inventario real cuadra con el pre-commit; la alarma a posteriori y la lista de excepciones que se suman. ~40 s. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/base-controls.test.sh",
@@ -3951,6 +3957,12 @@
       "__nota": "story 8.195: el aviso de arranque de lo terminado sin cerrar lista lo de toda la máquina con el comando de cada sesión, y calla sin nada.",
       "raiz": "arnes",
       "ruta": "tests/finished-open-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-714: el gancho único de los avisos de arranque corre cada aviso en un hilo, entrega lo que terminó al arrancar y el resto con el próximo mensaje, dice lo que falla o vence y no queda colgado; el aplicador y el despliegue de Codex lo ponen con TYCON_STARTUP_DISPATCH=1 y apagado vuelven exactamente a como estaba.",
+      "raiz": "arnes",
+      "ruta": "tests/startup-notices.test.js",
       "requiere": []
     },
     {

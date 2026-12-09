@@ -84,6 +84,25 @@ test('UvPython_LinuxSinGestorSinSudo_AvisaConElPasoYNoCorreSudo', (t) => {
   assert.match(salida.warn.join('\n'), /El resto del arnés se instaló igual/);
 });
 
+// Windows sin winget (T-717): no instala nada solo (scoop es un `.cmd` que el lanzador sin consola no arranca), y el
+// aviso dice de dónde sale winget y las otras salidas. 🔴 Atrapa: el aviso que sólo manda a correr un winget que no está.
+test('UvPython_WindowsSinWinget_NoInstalaSolo_AvisaComoSeguir @T-717', (t) => {
+  const conScoop = maquina({ gestores: ['scoop'] });
+  const a = correr(t, conScoop, { platform: 'win32', listar: () => [], env: { PATH: 'C:\\Windows' } });
+  assert.strictEqual(a.r.estado, 'aviso');
+  assert.deepStrictEqual(conScoop.estado.llamadas.filter((c) => !/^uv /.test(c)), [], 'con scoop tampoco corre un gestor');
+  assert.match(a.salida.warn.join('\n'), /Instalalo a mano: scoop install uv/);
+  const sinNada = maquina({});
+  const b = correr(t, sinNada, { platform: 'win32', listar: () => [], env: { PATH: 'C:\\Windows' } });
+  assert.strictEqual(b.r.estado, 'aviso');
+  assert.strictEqual(b.r.falta, 'uv');
+  const texto = b.salida.warn.join('\n');
+  assert.match(texto, /falta `uv`/);
+  assert.match(texto, /Instalador de aplicaciones/);
+  assert.match(texto, /El resto del arnés se instaló igual/);
+  assert.ok(!sinNada.estado.llamadas.some((c) => /^(winget|scoop) /.test(c)), 'sin gestor no corre ninguno');
+});
+
 test('UvPython_FaltaPythonYFallaLaDescarga_AvisaConUvPythonInstall', (t) => {
   const m = maquina({ uv: true, instalaBien: false });
   const { r, salida } = correr(t, m, { platform: 'win32', env: { PATH: 'C:\\Windows' } });

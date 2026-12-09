@@ -1,0 +1,4 @@
+{
+  "__doc": "Las fallas que main ya tiene en Windows, cada una con su tarea (scripts/ci/windows-pr.js). Una falla anotada acá avisa y no frena el pedido; una que no está, frena (el dueño eligió «bloquear» el 8/12, T-712). Cada entrada: el escenario, el paso, la tarea que la arregla (T-<número>), qué falla (why) y su firma (match: una expresión que tiene que aparecer en el detalle del hallazgo; otra falla en el mismo paso frena). Una falla que a veces pasa y a veces no lleva además \"intermittent\": true y su fecha de revisión (\"until\": AAAA-MM-DD, a 90 días como mucho): tapa su falla y nunca frena por pasar; una semana antes avisa, y vencida deja de tapar la falla (frena como nueva) hasta que se firme una fecha nueva o se saque. La instalación de cero no se anota. Cuando la tarea entra, la entrada se saca en ese mismo pedido: con «bloquear», una anotada que ya no falla pone rojo el ensayo.",
+  "known": []
+}
