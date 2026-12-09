@@ -750,3 +750,119 @@ test('ROLLBACK-1 · FixedCopyFailsAfterRollback_NoticeSaysSo: si la copia fija n
   const ok = path.join(BASE, `rb1b-${++n}`);
   assert.strictEqual(H.restoreFixedCopy({ home: ok, env: { HOME: ok } }, RAIZ, {}), null);
 });
+
+// ─── T-710: la máquina que pasó a ~/.tycon/state sin mudarse ─────────────────────────────────────────────────────────
+// Un sello escrito en ~/.tycon/state (el interruptor de BMAD 7, VM harness-win11, labadmin, 8/12) creó esa carpeta en una
+// máquina que vivía en el lugar de siempre. Desde ahí el arnés cree que vive en la casa propia: el estado se escribe en la
+// nueva y la copia fija queda en la vieja. La actualización siguiente buscaba la copia en la nueva, la salud fallaba y
+// volvía atrás; y el arranque reescribía la línea hacia la nueva, donde no hay copia, y desde ahí no arrancaba más.
+
+/** Una casa partida: la copia fija entera en el lugar de siempre (escrita con la máquina viviendo ahí) y, después,
+ *  ~/.tycon/state creada por un sello. Con `line`, su settings.json con esa línea de arranque. */
+function casaPartida(name, { line = null } = {}) {
+  const H = require(path.join(RAIZ, 'scripts', 'setup', 'harness.js'));
+  const TH = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const home = path.join(BASE, `${name}-${++n}`);
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  const ctx = { home, env: { HOME: home } };
+  const state = { bootstrap: null, tree: RAIZ };
+  H.copyBootstrap(ctx, RAIZ, state, { version: '2026.12.08.36' });
+  fs.mkdirSync(TH.ownStateDir(home), { recursive: true });
+  if (line) fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: line, async: true }] }] } }, null, 2) + '\n');
+  return { H, TH, home, ctx, state, legacy: path.join(TH.legacyStateDir(home), 'harness'), own: path.join(TH.ownStateDir(home), 'harness') };
+}
+
+test('T710-2 · SplitMachine_Doctor_FixedCopyInTheOldPlace_IsNotMissing: la salud no da por faltante la copia fija que está en el lugar de siempre', () => {
+  const c = casaPartida('t710-doctor');
+  assert.ok(fs.existsSync(path.join(c.legacy, 'bootstrap.js')) && !fs.existsSync(path.join(c.own, 'bootstrap.js')), 'la casa está partida');
+  const bs = c.H.bootstrapStatus(c.ctx, RAIZ, c.state);
+  assert.deepStrictEqual(bs.missing, [], `no falta nada: ${bs.missing.slice(0, 3).join(', ')}`);
+  assert.strictEqual(bs.split, true, 'dice que la copia está en el lugar de siempre');
+  assert.strictEqual(bs.dir, c.legacy);
+  // sin la copia en ningún lado, falta (como siempre)
+  fs.rmSync(c.legacy, { recursive: true, force: true });
+  assert.ok(c.H.bootstrapStatus(c.ctx, RAIZ, c.state).missing.includes('bootstrap.js'));
+});
+
+test('T710-3 · SplitMachine_Startup_CopiesFixedCopyToStateInUse: el arranque pone la copia fija en la carpeta del estado en uso, una vez', () => {
+  const c = casaPartida('t710-heal');
+  const logs = [];
+  assert.strictEqual(c.H.healSplitFixedCopy(c.ctx, c.state, (l) => logs.push(l)), true);
+  assert.ok(fs.existsSync(path.join(c.own, 'bootstrap.js')), 'la copia está en la carpeta en uso');
+  assert.ok(fs.existsSync(path.join(c.legacy, 'bootstrap.js')), 'la de siempre no se toca');
+  const bs = c.H.bootstrapStatus(c.ctx, RAIZ, c.state);
+  assert.deepStrictEqual([bs.missing, bs.vsState, bs.split], [[], [], false]);
+  assert.strictEqual(c.state.bootstrap.version, '2026.12.08.36', 'el número de la versión instalada se conserva');
+  assert.match(logs.join('\n'), /copia fija/);
+  assert.strictEqual(c.H.healSplitFixedCopy(c.ctx, c.state, () => {}), false, 'la segunda vez no hace nada');
+  // una máquina que vive en el lugar de siempre no se toca: ni copia ni carpeta nueva
+  const v = path.join(BASE, `t710-vieja-${++n}`);
+  const vctx = { home: v, env: { HOME: v } };
+  c.H.copyBootstrap(vctx, RAIZ, { bootstrap: null, tree: RAIZ });
+  assert.strictEqual(c.H.healSplitFixedCopy(vctx, { bootstrap: null, tree: RAIZ }, () => {}), false);
+  assert.ok(!fs.existsSync(c.TH.ownStateDir(v)));
+});
+
+test('T710-4 · SplitMachine_StartupLine_NotMovedToAFolderWithoutTheFixedCopy: la línea no pasa a la carpeta nueva hasta que la copia esté ahí', () => {
+  const vieja = FIXTURE.new.posix;
+  const c = casaPartida('t710-linea', { line: vieja });
+  const file = path.join(c.home, '.claude', 'settings.json');
+  let r = mod().migrate(file, { home: c.home, platform: 'darwin', nodeOk: true, backup: false });
+  assert.ok(!r.changed, `no tiene que moverla todavía: ${r.reason}`);
+  assert.strictEqual(sessionStart(file)[0].command, vieja);
+  c.H.healSplitFixedCopy(c.ctx, c.state, () => {});
+  r = mod().migrate(file, { home: c.home, platform: 'darwin', nodeOk: true, backup: false });
+  assert.ok(r.changed, r.reason);
+  assert.match(sessionStart(file)[0].command, /\.tycon\/state\/harness\/bootstrap\.js/);
+});
+
+test('T710-5 · SplitMachine_ReleaseStartup_HealsBeforeMovingTheLine: el arranque de la versión bajada (el de las máquinas afectadas) repara antes de mover la línea', () => {
+  // las máquinas partidas son todas de versión bajada (el interruptor de BMAD vive en release.js), y su arranque es
+  // release.startup, no el paso 0a de cmdStartup: ahí también tiene que correr, y antes de mover la línea
+  const rel = fs.readFileSync(path.join(RAIZ, 'scripts', 'setup', 'harness', 'release.js'), 'utf8');
+  const cuerpo = rel.slice(rel.indexOf('function startup(ctx, state, H,'));
+  const cura = cuerpo.indexOf('H.healSplitFixedCopy(ctx, state');
+  const mueve = cuerpo.indexOf("require('./startup-line.js').migrate(");
+  assert.ok(cura > 0 && mueve > 0 && cura < mueve, 'release.startup llama a healSplitFixedCopy antes de mover la línea');
+  const har = fs.readFileSync(path.join(RAIZ, 'scripts', 'setup', 'harness.js'), 'utf8');
+  const ayudas = har.slice(har.indexOf('function releaseHelpers(ctx)'), har.indexOf('function migrateHelpers(ctx)'));
+  assert.match(ayudas, /\bhealSplitFixedCopy\b/, 'releaseHelpers se la pasa');
+  const clon = har.slice(har.indexOf('function cmdStartup(ctx)'));
+  assert.ok(clon.indexOf('healSplitFixedCopy(ctx, state') < clon.indexOf("SL.migrate(settingsPath(ctx)"), 'y en el arranque de un clon, también antes');
+});
+
+test('T710-6 · SplitMachine_LineAlreadyMoved_DoctorSaysWhatIsMissingAndWhere: con la línea ya movida, doctor dice qué archivo falta y de dónde copiarlo', () => {
+  for (const [nombre, linea, plataforma] of [['posix', FIXTURE.new.posix, 'darwin'], ['windows', null, 'win32']]) {
+    const c = casaPartida(`t710-movida-${nombre}`);
+    const nueva = linea ? mod().newLine(c.home, plataforma).command : mod().newLine(c.home, plataforma).command.split('<HOME>').join(c.home.split(path.sep).join('/'));
+    fs.writeFileSync(path.join(c.home, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: nueva, async: true }] }] } }));
+    const falta = c.H.startupLineMissingCopy(c.ctx);
+    assert.strictEqual(falta, path.join(c.own, 'bootstrap.js'), `${nombre}: ${nueva}`);
+    const aviso = c.H.splitNotice(c.ctx, c.legacy);
+    assert.match(aviso, /el arranque del arnés no corre/);
+    assert.ok(aviso.includes(c.legacy) && aviso.includes(c.own), aviso);
+    // con la copia en su lugar, nada falta
+    c.H.healSplitFixedCopy(c.ctx, c.state, () => {});
+    assert.strictEqual(c.H.startupLineMissingCopy(c.ctx), null);
+  }
+});
+
+test('T710-7 · SplitMachine_PendingHealth_DoesNotCopyAnUncheckedTree: con una salud pendiente no se copia el programa de un árbol sin salud', () => {
+  const c = casaPartida('t710-pendiente');
+  assert.strictEqual(c.H.healSplitFixedCopy(c.ctx, Object.assign(c.state, { failed: { pending: 'health' } }), () => {}), false);
+  assert.ok(!fs.existsSync(path.join(c.own, 'bootstrap.js')));
+});
+
+test('T710-8 · SplitMachine_CutCopy_StillSplitAndRetried: una copia cortada a mitad (bootstrap.js sin el programa) sigue partida y se reintenta', () => {
+  const c = casaPartida('t710-cortada');
+  fs.mkdirSync(c.own, { recursive: true });
+  fs.copyFileSync(path.join(c.legacy, 'bootstrap.js'), path.join(c.own, 'bootstrap.js'));
+  const bs = c.H.bootstrapStatus(c.ctx, RAIZ, c.state);
+  assert.deepStrictEqual([bs.split, bs.missing], [true, []], 'la salud sigue mirando la copia entera de siempre');
+  // la línea tampoco se mueve hacia la copia a medias
+  const file = path.join(c.home, '.claude', 'settings.json');
+  fs.writeFileSync(file, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: FIXTURE.new.posix, async: true }] }] } }));
+  assert.ok(!mod().migrate(file, { home: c.home, platform: 'darwin', nodeOk: true, backup: false }).changed);
+  assert.strictEqual(c.H.healSplitFixedCopy(c.ctx, c.state, () => {}), true, 'el arranque la completa');
+  assert.ok(fs.existsSync(path.join(c.own, 'program', 'harness.js')));
+});

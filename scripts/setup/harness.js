@@ -1167,6 +1167,23 @@ function uvPythonInstall(ctx, tree) {
   }
 }
 
+/**
+ * Con engram prendido: lo deja conectado a Claude Code (jq y `engram setup claude-code` con un claude que arranque, también
+ * el de la extensión de VS Code; T-706, T-708). Lo hace ensure-engram-claude.js del árbol instalado; un árbol que no lo
+ * trae, o una casa de laboratorio, no da renglones. Nunca hace fallar la instalación.
+ */
+function engramClaudeInstall(ctx, tree) {
+  const script = path.join(tree, 'scripts', 'setup', 'ensure-engram-claude.js');
+  if (!fs.existsSync(script) || !engramOn(ctx, tree)) return [];
+  try {
+    let stateDir = null;
+    try { stateDir = require(path.join(tree, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(ctx.home); } catch (_) { /* sin sello */ }
+    return require(script).forInstall({ home: ctx.home, env: ctx.env, stateDir });
+  } catch (e) {
+    return [`engram: no pude conectarlo a Claude Code (${String(e && e.message).split('\n')[0]}); el arnés quedó instalado`];
+  }
+}
+
 function codegraphInstall({ tree, env = process.env, platform = process.platform }) {
   const win = platform === 'win32';
   const script = path.join(tree, 'scripts', 'setup', win ? 'install-codegraph.ps1' : 'install-codegraph.sh');
@@ -1666,9 +1683,75 @@ function copyBootstrap(ctx, tree, state, { version = null } = {}) {
   state.bootstrap = { version: version || sha7(mod('sources').head(tree, { env: ctx.env })), sha256: sha };
   return changed || before !== JSON.stringify(sha);
 }
-/** La copia fija contra el estado y contra el árbol (los ids del estado y los del árbol). */
+/**
+ * La carpeta de siempre de la copia fija si la máquina quedó PARTIDA, o null. Partida: el arnés cree que vive en
+ * `~/.tycon/state` (la carpeta existe) pero ahí no hay copia fija, y en la carpeta de siempre sí. Pasa cuando algo creó
+ * `~/.tycon/state` en una máquina que no se mudó (un sello del interruptor de BMAD 7, T-710): el estado se escribe en la
+ * nueva y la copia fija sigue en la vieja, que es la que corre la línea de arranque.
+ */
+function splitFixedCopyDir(ctx) {
+  const TH = mod('tycon-home');
+  if (!TH.livesInOwnHome(ctx.home)) return null;
+  const inUse = mod('state').paths(ctx.home).bootstrapDir;
+  const old = path.join(TH.legacyStateDir(ctx.home), 'harness');
+  // entera = el primer archivo que escribe copyBootstrap y el último (el programa): una copia cortada a mitad sigue partida
+  const whole = (d) => fs.existsSync(path.join(d, 'bootstrap.js')) && fs.existsSync(path.join(d, PROGRAM_DIR, 'harness.js'));
+  if (whole(inUse) || !fs.existsSync(path.join(old, 'bootstrap.js'))) return null;
+  // la de siempre como enlace a la nueva (una mudanza de verdad) es la misma carpeta: no está partida
+  try { if (fs.realpathSync(old) === fs.realpathSync(path.dirname(inUse)) || fs.realpathSync(old) === fs.realpathSync(inUse)) return null; } catch (_) { /* la nueva todavía no existe */ }
+  return old;
+}
+/**
+ * En una máquina partida, la copia fija pasa a la carpeta del estado en uso, desde el árbol instalado (el que ya pasó su
+ * salud): así la línea de arranque, que el arranque mueve a esa carpeta, encuentra su copia, y la salud de la próxima
+ * actualización la encuentra donde la busca. La de siempre no se toca. Devuelve si copió.
+ */
+function healSplitFixedCopy(ctx, state, log) {
+  if (!splitFixedCopyDir(ctx)) return false;
+  // con una salud pendiente el árbol todavía no la pasó: la copia trae el programa, y sólo se copia uno sano
+  if (state.failed && state.failed.pending === 'health') return false;
+  const tree = state.tree || ctx.tree;
+  if (!tree) return false;
+  // la versión bajada no tiene git que preguntar: su número es el del estado
+  const version = (mod('state').isRelease(state) && state.version && state.version.number) || (state.bootstrap && state.bootstrap.version) || null;
+  copyBootstrap(ctx, tree, state, { version });
+  if (log) log(`la copia fija estaba sólo en ${path.join(mod('tycon-home').legacyStateDir(ctx.home), 'harness')} y el estado en ${mod('state').paths(ctx.home).dir}: la puse también en ${mod('state').paths(ctx.home).bootstrapDir}`);
+  return true;
+}
+/**
+ * ¿La línea de arranque de settings.json llama a la copia fija de la carpeta del estado en uso, y ahí no está? Devuelve
+ * esa ruta, o null. Es la máquina partida a la que el arranque ya le movió la línea: no arranca más (T-710).
+ */
+function startupLineMissingCopy(ctx) {
+  try {
+    const dir = mod('state').paths(ctx.home).bootstrapDir;
+    const file = path.join(dir, 'bootstrap.js');
+    if (fs.existsSync(file)) return null;
+    const s = JSON.parse(fs.readFileSync(settingsPath(ctx), 'utf8'));
+    const slash = (x) => String(x).split('\\').join('/');
+    const want = slash(file);
+    const rel = slash(path.relative(ctx.home, file));
+    for (const e of (s.hooks && Array.isArray(s.hooks.SessionStart)) ? s.hooks.SessionStart : []) {
+      for (const h of (e && Array.isArray(e.hooks)) ? e.hooks : []) {
+        const c = slash(h && h.command);
+        if (c.includes(want) || (!rel.startsWith('..') && c.includes(`/${rel}`))) return file;
+      }
+    }
+  } catch (_) { /* sin settings legible: lo dice el resto de doctor */ }
+  return null;
+}
+/** El aviso de doctor de una máquina partida: con la línea ya movida, qué archivo falta y de dónde copiarlo. */
+function splitNotice(ctx, dir) {
+  const S = mod('state');
+  const missing = startupLineMissingCopy(ctx);
+  if (missing) return `la línea de arranque llama a ${missing}, que no está: el arranque del arnés no corre. La copia fija está en ${dir}: copiá bootstrap.js, bootstrap-fallback.sh, bootstrap-fallback.ps1 y program/ de ahí a ${path.dirname(missing)} (con una versión que trae este arreglo, harness.js startup la pone sola)`;
+  return `copia fija de arranque sólo en ${dir}, y el estado en ${S.paths(ctx.home).dir}: el próximo arranque la pone también ahí`;
+}
+/** La copia fija contra el estado y contra el árbol (los ids del estado y los del árbol). En una máquina partida
+ *  (`splitFixedCopyDir`) se mira la de la carpeta de siempre, que es la que corre: `split` lo dice y `dir` es esa. */
 function bootstrapStatus(ctx, tree, state) {
-  const { bootstrapDir } = mod('state').paths(ctx.home);
+  const split = splitFixedCopyDir(ctx);
+  const bootstrapDir = split || mod('state').paths(ctx.home).bootstrapDir;
   const registered = (state.bootstrap && state.bootstrap.sha256) || {};
   const inTree = bootstrapSha(tree);
   const ids = [...new Set([...BOOTSTRAP_FILES, ...Object.keys(registered).filter((k) => registered[k])])];
@@ -1682,7 +1765,7 @@ function bootstrapStatus(ctx, tree, state) {
   // propósito sólo tras una salud en verde — sin esto, doctor la daría «vieja» en cada sesión con el mismo contenido.
   const srcOf = Object.fromEntries(fixedCopyFiles(tree).map((f) => [f.id, f.src]));
   const vsTree = Object.keys(inTree).filter((f) => inTree[f] && (installed[f] === undefined ? !fs.existsSync(path.join(bootstrapDir, f)) : installed[f] && installed[f] !== inTree[f] && !sameTextIgnoringEol(path.join(bootstrapDir, f), srcOf[f])));
-  return { missing, vsState, vsTree };
+  return { missing, vsState, vsTree, dir: bootstrapDir, split: Boolean(split) };
 }
 
 /** El `@import` de ~/.claude/CLAUDE.md, una sola vez. Con `backup` (quien llama no tiene la copia del mecanismo), un
@@ -2032,7 +2115,7 @@ function releaseHelpers(ctx) {
   const S = mod('state');
   return {
     takeSnapshot, finishSnapshot, runApplier, applierReportEnv, noteHooksPath, hooksPathUnattended, runHealth, recordPieces, ensureLink, linkResolvesTo, ensureImport, copyBootstrap,
-    settingsPath, policyOf, fixedLine, applyPolicy, installQuestions, codegraphInstall, writeAnswers, profileOf, machineProfile, holdText, availableText,
+    healSplitFixedCopy, settingsPath, policyOf, fixedLine, applyPolicy, installQuestions, codegraphInstall, writeAnswers, profileOf, machineProfile, holdText, availableText,
     applyHint, releaseApplyHint, REEVALUATED_NOTICE, engramOn, missingRequirement, installNodeProblem, profileSwitch, dropForProfile, profileSwitchNotes, toolChoice, withAnswers, toolNotice,
     harnessNodeNotice, packRetiredLine, registryCheckNotice,
     engramSync: (c) => {
@@ -2504,6 +2587,8 @@ function cmdInstall(ctx) {
     const cgLine = asked.codegraphInstall ? codegraphInstall({ tree, env: ctx.env }).note : null;
     // uv y Python para BMAD 7: sólo con el aplicador corrido acá (en --from-existing lo hace la instalación de su padre)
     const uvLines = applied ? uvPythonInstall(ctx, tree) : [];
+    // engram conectado a Claude Code, con la integración prendida: lo mismo, sólo con el aplicador corrido acá
+    if (applied) uvLines.push(...engramClaudeInstall(ctx, tree));
     if (!applied) {
       const steps = pieces.length ? `piezas escritas: ${pieces.join(', ')}` : 'sin cambios: ya estaba instalado así';
       const lines = [head, `versión: ${state.version.number}`, `canal: ${state.channel} · aplicación: ${policy.apply}`, steps, ...notes, ...(cgLine ? [cgLine] : [])];
@@ -3361,6 +3446,9 @@ function cmdStartup(ctx) {
     // conjunto es el mismo de la copia anterior —lo normal entre dos sesiones— no se crea otra
     const snap = takeSnapshot(ctx, tree, { reason: 'startup', from: state.version && state.version.number, log, state });
 
+    // 0a. una máquina partida (T-710): la copia fija a la carpeta del estado en uso, ANTES de mover la línea hacia ahí
+    try { if (healSplitFixedCopy(ctx, state, (l) => log(`startup: ${l}`))) S.write(ctx.home, state); } catch (e) { log(`startup: no pude poner la copia fija en la carpeta del estado en uso: ${e.message}`); }
+
     // 0. la línea de arranque vieja que haya quedado en una máquina que ya tiene estado
     try {
       const SL = mod('startup-line');
@@ -3390,6 +3478,12 @@ function cmdStartup(ctx) {
       if (rehecho) { log(`startup: ${rehecho}`); line = line ? `${line} · ${rehecho}` : rehecho; }
       const e = spawnSync('engram', ['sync', '--import'], { windowsHide: true, encoding: 'utf8', env: ctx.env, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
       if (e.status !== 0) { log(`startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`); engramLine = importNotice(e); }
+      // engram instalado y sin conectar a Claude Code (o sin jq): una vez por día se lanza de fondo la conexión, así una
+      // máquina que ya tenía el arnés se arregla con la actualización. No traba el arranque
+      try {
+        const ec = path.join(tree, 'scripts', 'setup', 'ensure-engram-claude.js');
+        if (fs.existsSync(ec) && require(ec).launchIfNeeded({ home: ctx.home, stateDir: mod('tycon-home').stateDir(ctx.home), env: ctx.env })) log('startup: engram sin conectar a Claude Code: lancé la conexión de fondo');
+      } catch (_) { /* queda para doctor */ }
     }
 
     // 1b. la llave de la transición a un solo repo: re-apuntar el clon viejo de skills, o deshacerlo, ANTES
@@ -4238,6 +4332,7 @@ function cmdDoctor(ctx) {
     { const t = R.updateFailureText(R.readUpdateFailure(ctx.home)); if (t) add('warn', t); }
     const bs = bootstrapStatus(ctx, tree, state);
     if (bs.missing.length) add('fail', `copia fija de arranque incompleta: faltan ${bs.missing.join(', ')}`);
+    else if (bs.split) add('warn', splitNotice(ctx, bs.dir));
     else if (bs.vsState.length) add('warn', `copia fija de arranque distinta de lo registrado: ${bs.vsState.join(', ')}`);
     else add('ok', `copia fija de arranque en ${S.paths(ctx.home).bootstrapDir}${bs.vsTree.length ? ` (se refresca con la próxima salud en verde: ${bs.vsTree.length} archivo(s) distintos del árbol)` : ''}`);
     const prof = profileOf(ctx, tree);
@@ -4254,6 +4349,7 @@ function cmdDoctor(ctx) {
     // el Node propio del arnés: dato o aviso, nunca rojo
     doctorHarnessNodeItems(ctx, tree, add, extra);
     doctorClaudeVersionItems(ctx, add);
+    if (withClaude) doctorEngramClaudeItems(ctx, tree, add);
     { const n = pendingNotice(ctx, state.notice); if (n) add('warn', `aviso pendiente: ${n}`); }
     if (state.hold) add('warn', `${holdText(state)}`);
     if (state.failed) {
@@ -4399,6 +4495,7 @@ function cmdDoctor(ctx) {
   // el Node propio del arnés: dato o aviso, nunca rojo
   doctorHarnessNodeItems(ctx, tree, add, extra);
   doctorClaudeVersionItems(ctx, add);
+  if (withClaude) doctorEngramClaudeItems(ctx, tree, add);
   const controlsEnv = Object.assign({}, env);
   for (const [k, v] of Object.entries(orgBrakes)) if (controlsEnv[k] === undefined || controlsEnv[k] === '') controlsEnv[k] = v;
   const controls = M.expectedControls({ platform: ctx.platform, tree, integrations, env: controlsEnv, home: ctx.home, profile: prof.ok ? prof.value : null });
@@ -4419,7 +4516,8 @@ function cmdDoctor(ctx) {
   } catch (e) { add('warn', `copias de seguridad: no pude mirarlas (${e.message})`); }
   // la copia fija de arranque
   const b = bootstrapStatus(ctx, tree, state);
-  if (b.missing.length) add('fail', `copia fija de arranque incompleta: faltan ${b.missing.join(', ')} en ${S.paths(ctx.home).bootstrapDir} (harness.js install la repone)`);
+  if (b.missing.length) add('fail', `copia fija de arranque incompleta: faltan ${b.missing.join(', ')} en ${b.dir} (harness.js install la repone)`);
+  else if (b.split) add('warn', splitNotice(ctx, b.dir));
   // con una actualización a medias (salud pendiente o en curso) la copia fija puede ser la de la versión que se juzga y
   // el estado el de la anterior: no es una mano ajena, es el corte; la refresca finishHealth al pasar la salud
   else if (b.vsState.length && state.failed && state.failed.pending === 'health') add('warn', `copia fija de arranque: ${b.vsState.join(', ')} difiere de lo registrado en el estado por una actualización cortada (${state.failed.commit || '—'}); se refresca al terminar la comprobación de salud`);
@@ -4746,6 +4844,16 @@ function doctorHarnessNodeItems(ctx, tree, add, extra) {
 }
 
 /** Qué versión de Claude usa esta sesión: dato o aviso, nunca rojo. La comprobación de salud juzga el árbol, no esto. */
+/** El claude de consola (si arranca) y, con engram prendido, si engram está conectado a Claude Code y tiene jq (T-708). */
+function doctorEngramClaudeItems(ctx, tree, add) {
+  if (ctx.env.TYCON_HARNESS_HEALTH === '1') return;
+  const file = path.join(tree, 'scripts', 'setup', 'ensure-engram-claude.js');
+  if (!fs.existsSync(file)) return;
+  try {
+    for (const it of require(file).doctorItems({ home: ctx.home, env: ctx.env, platform: ctx.platform, engramOn: engramOn(ctx, tree) })) add(it.level, it.text);
+  } catch (e) { add('warn', `claude de consola y engram — no se pudo mirar (${e.message})`); }
+}
+
 function doctorClaudeVersionItems(ctx, add) {
   if (ctx.env.TYCON_HARNESS_HEALTH === '1') return;
   try {
@@ -5663,4 +5771,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, registryCheckNotice, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces, restoreLegacyIfUsed };
+module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, registryCheckNotice, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces, restoreLegacyIfUsed, bootstrapStatus, splitFixedCopyDir, healSplitFixedCopy, splitNotice, startupLineMissingCopy };

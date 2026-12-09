@@ -1663,6 +1663,13 @@ async function ownerWait(opts = {}) {
   }
 }
 
+// La configuración de la organización que usa el aviso: la del árbol del aviso (`opts.arnes`), como el cuidador de pedidos
+// y la receta; sin árbol, la del arnés de la máquina (el gancho de cada turno no lo pasa)
+function configDelAviso(opts) {
+  const PR = require(path.join(SKILL_LIB, 'plan-review.js'));
+  return PR.configDeLaOrganizacion(opts && opts.arnes ? { arnes: opts.arnes } : {}).values;
+}
+
 /**
  * Las preguntas de revisar (el plan o el código) que siguen sin respuesta, para el turno de la coordinadora: la sesión,
  * cuál revisión, los minutos y, pasados los minutos de «dueño ausente», qué dice su celda. La del plan se lanza o se
@@ -1677,7 +1684,7 @@ function reviewAskLines(opts, sid, now, problems = []) {
   const abiertas = PR.preguntasAbiertas({ estado: stateDir(home), problemas: noLeido }).filter((p) => p.sesion !== sid);
   for (const m of noLeido) problems.push(`las preguntas de revisar (${m}): puede haber alguna sin respuesta que no veo`);
   if (!abiertas.length) return [];
-  const cfg = PR.configDeLaOrganizacion().values;
+  const cfg = configDelAviso(opts);
   const minutos = cfg.plan_review.owner_away_minutes;
   const nombres = signatureList.sesiones(home).mapa;
   // con la marca de ausente puesta, el dueño cuenta como ausente enseguida, igual que en la propia sesión
@@ -3539,7 +3546,7 @@ function planEsperaRevision(p, marcadores, leidos, PR) {
 function planRequestLines(opts, sid, now = Date.now()) {
   const home = opts.home || require('os').homedir();
   const PR = require(path.join(SKILL_LIB, 'plan-review.js'));
-  const minutos = PR.configDeLaOrganizacion().values.plan_review.coordinator_wait_minutes;
+  const minutos = configDelAviso(opts).plan_review.coordinator_wait_minutes;
   const estado = stateDir(home);
   const nombres = signatureList.sesiones(home).mapa;
   const quienEs = (s) => (nombres.get(s) && nombres.get(s).name ? `${nombres.get(s).name} (${s})` : s);
@@ -4934,6 +4941,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
