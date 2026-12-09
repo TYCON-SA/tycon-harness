@@ -345,8 +345,8 @@ test('T14 TituloLargo_SeRecortaSinTocarLaClave', async () => {
   assert.strictEqual(corto.leerGh().issues[REPO][0].title, 'DEF-12 · El lector de fotos no avisa si el archivo está roto');
 });
 
-// 🔴 Falla con: GitHub y Azure DevOps escribían la historia en la descripción al crear y no la devolvían al listar; el
-// revisor de las deudas (DEFTR-C1) no encontraba una deuda cuya clave no nombra la historia.
+// 🔴 Falla con: la historia queda en la descripción al crear y la lista no la devuelve; el revisor de las deudas
+// (DEFTR-C1) no encuentra una deuda cuya clave no nombra la historia.
 test('T16 ListarDevuelveLaHistoria_GitHubYAdo @T-618', async () => {
   for (const [nombre, m] of [['github', mundo({ pending: 'github', place: { repo: REPO } })], ['azure-devops', mundo({ pending: 'azure-devops', place: ADO, azEstados: ESTADOS_AGILE })]]) {
     assert.strictEqual((await m.run('pending.create', DEUDA)).ok, true, nombre);
@@ -355,5 +355,10 @@ test('T16 ListarDevuelveLaHistoria_GitHubYAdo @T-618', async () => {
     assert.strictEqual(l.ok, true, `${nombre}: ${JSON.stringify(l)}`);
     assert.deepStrictEqual(l.value.map((p) => [p.key, p.story]).sort(), [['DEF-12', '9.4'], ['DEF-13', undefined]], nombre);
     assert.deepStrictEqual(PD.deLaHistoria(l.value, '9.4').map((p) => p.key), ['DEF-12'], `${nombre}: la encuentra aunque la clave no nombre la historia`);
+    if (nombre === 'azure-devops') {
+      // Azure devuelve sólo los campos pedidos: la lectura por lotes tiene que pedir la descripción
+      const lotes = llamadasAz(m).filter(([p]) => p === 'lote').map(([, c]) => JSON.parse(Object.values(c.archivos)[0]));
+      assert.ok(lotes.length && lotes.every((c) => c.fields.includes('System.Description')), JSON.stringify(lotes));
+    }
   }
 });

@@ -656,7 +656,7 @@ test('T39 ClickUp_Pending_CreateOnceListClose @fix-T-596', async (t) => {
   let l = await m.pendiente('pending.list', {});
   assert.strictEqual(l.ok, true, JSON.stringify(l));
   assert.deepStrictEqual(l.value.map((x) => `${x.kind} ${x.key} ${x.title} ${x.state}`).sort(), ['deuda DEF-12 falta la prueba abierto', 'propuesta-guia G-4 una guía abierto']);
-  // la historia vuelve al listar (T-618): la escribió crear al final de la descripción
+  // la historia vuelve al listar: crear la escribe al final de la descripción
   assert.deepStrictEqual(l.value.map((x) => [x.key, x.story]).sort(), [['DEF-12', '9.5'], ['G-4', undefined]]);
   l = await m.pendiente('pending.list', { kind: 'propuesta-guia' });
   assert.deepStrictEqual(l.value.map((x) => x.key), ['G-4']);

@@ -160,15 +160,17 @@ function listSync(args = {}, opts = {}) {
 /**
  * La historia que un conector de plataforma escribió al crear, en el último renglón de la descripción
  * (`Historia: <id>`), o null: así la devuelve al listar sin otro campo en la plataforma. La descripción puede llegar en
- * HTML (Azure DevOps la guarda así si alguien la edita en la web). Un «Historia:» en el medio del detalle no cuenta.
+ * HTML (Azure DevOps la guarda así si alguien la edita en la web: cada bloque es un renglón) o en markdown con la
+ * puntuación escapada (`Historia\: 9\.4`). Un «Historia:» en el medio del detalle, o seguido de una frase, no cuenta:
+ * el id de una historia no lleva espacios.
  */
 function historiaDeLaDescripcion(texto) {
   const t = String(texto == null ? '' : texto)
-    .replace(/<br\s*\/?>|<\/(?:div|p|li)>/gi, '\n').replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\r/g, '').replace(/\s+$/, '');
-  const m = t.match(/(?:^|\n)[ \t]*Historia:[ \t]*([^\n]+)$/);
-  const h = m ? m[1].trim() : '';
-  return h && h.length <= 80 ? h : null;
+    .replace(/<br\s*\/?>|<\/?(?:div|p|li|ul|ol|h[1-6]|tr|table|blockquote|pre)\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\\([\\`*_{}[\]()#+\-.!:|>~])/g, '$1')
+    .replace(/\r/g, '').replace(/\s+$/, '');
+  const m = t.match(/(?:^|\n)[ \t]*Historia:[ \t]*(\S+)[ \t]*$/);
+  return m && m[1].length <= 80 ? m[1] : null;
 }
 
 /**

@@ -100,7 +100,9 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
       const conCerradas = u.searchParams.get('include_closed') === 'true';
       const todas = Object.values(st.tareas).filter((t) => t.list && t.list.id === m[1] && (conCerradas || !cerradoTipo(t))
         && (!tags.length || (t.tags || []).some((x) => tags.includes(String(x.name).toLowerCase()))));
-      const tareas = todas.slice(pagina * st.porPagina, (pagina + 1) * st.porPagina);
+      // la descripción en markdown viene sólo si se la pide, como en ClickUp
+      const conMarkdown = u.searchParams.get('include_markdown_description') === 'true';
+      const tareas = todas.slice(pagina * st.porPagina, (pagina + 1) * st.porPagina).map((t) => (conMarkdown ? t : (({ markdown_description: _, ...resto }) => resto)(t)));
       return json(200, { tasks: tareas, last_page: (pagina + 1) * st.porPagina >= todas.length });
     }
     if (m && req.method === 'POST') {

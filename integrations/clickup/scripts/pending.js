@@ -18,9 +18,9 @@ const SEP = ' · ';
 const ID = /^[A-Za-z0-9]{1,64}$/;
 const nombres = (t) => ((t && t.tags) || []).map((x) => String((x && x.name) || x || '').toLowerCase()).filter(Boolean);
 
-/** Las clases de pendiente, las de la puerta: una tarea con otra etiqueta `pendiente/…` no es de la puerta. */
 // la historia que crear dejó al final de la descripción (`Historia: <id>`), para devolverla al listar
 const historiaDe = (ctx, texto) => require(path.join(ctx.root, 'scripts', 'lib', 'pending', 'pending.js')).historiaDeLaDescripcion(texto);
+/** Las clases de pendiente, las de la puerta: una tarea con otra etiqueta `pendiente/…` no es de la puerta. */
 const clases = (ctx) => require(path.join(ctx.root, 'scripts', 'lib', 'pending', 'pending.js')).KINDS;
 
 /** La lista de los pendientes y el cliente con el token: `{ api, lista }` o `{ problem }`. */

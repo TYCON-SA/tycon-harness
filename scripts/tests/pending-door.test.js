@@ -518,4 +518,12 @@ test('T17 Pendientes_HistoriaDeLaDescripcion @T-618: la historia sale del rengl�
   assert.strictEqual(h(null), null);
   assert.strictEqual(h(undefined), null);
   assert.strictEqual(h(`Historia: ${'x'.repeat(81)}`), null, 'más larga que el id de una historia no es una historia');
+  // la web de Azure DevOps: el primer renglón suelto y cada bloque abierto es un renglón nuevo
+  assert.strictEqual(h('detalle<div>Historia: 9.4</div>'), '9.4');
+  assert.strictEqual(h('<h2>Título</h2>Historia: 9.4'), '9.4');
+  assert.strictEqual(h('<p>detalle</p><p><b>Historia:</b> 9.4</p>'), '9.4');
+  // ClickUp puede devolver el markdown con la puntuación escapada
+  assert.strictEqual(h('el detalle\n\nHistoria\\: 9\\.4'), '9.4');
+  // una frase después de «Historia:» no es un id
+  assert.strictEqual(h('el detalle\n\nHistoria: fue larga y la cuento acá'), null);
 });
