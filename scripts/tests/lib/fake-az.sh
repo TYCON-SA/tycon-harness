@@ -375,7 +375,7 @@ const creados = () => {
 };
 
 // los campos de un pedido creado en la prueba: el estado, el último que le puso un update
-const camposDeCreado = (c) => ({ 'System.Tags': c.tags, 'System.TeamProject': c.proyecto, ...(c.titulo !== undefined ? {
+const camposDeCreado = (c) => ({ 'System.Tags': c.tags, 'System.TeamProject': c.proyecto, ...(c.descripcion !== undefined ? { 'System.Description': c.descripcion } : {}), ...(c.titulo !== undefined ? {
   'System.Title': c.titulo, 'System.WorkItemType': c.tipo, 'System.State': String(leerFix(`estado-${c.id}`) || c.estado).trim() } : {}) });
 
 switch (paso) {
@@ -536,8 +536,11 @@ switch (paso) {
     fs.writeFileSync(path.join(FIX, 'contador'), String(n));
     const campos = kv('--fields');
     const tags = campos['System.Tags'] || '';
+    // la descripción, como la guarda Azure: el texto del archivo si vino por @archivo
+    const d = campos['System.Description'];
+    const descripcion = d === undefined ? undefined : d.startsWith('@') ? archivos[d.slice(1)] : d;
     fs.mkdirSync(dirCreados, { recursive: true });
-    fs.writeFileSync(path.join(dirCreados, `${n}.json`), JSON.stringify({ id: n, proyecto: arg('--project'), tags, titulo: arg('--title'), tipo: arg('--type'), estado: String(leerFix('estado-inicial') || 'New').trim() }));
+    fs.writeFileSync(path.join(dirCreados, `${n}.json`), JSON.stringify({ id: n, proyecto: arg('--project'), tags, titulo: arg('--title'), tipo: arg('--type'), estado: String(leerFix('estado-inicial') || 'New').trim(), ...(descripcion !== undefined ? { descripcion } : {}) }));
     out({ id: n, fields: { 'System.Title': arg('--title'), 'System.Tags': tags, 'System.TeamProject': arg('--project') } });
     break;
   }

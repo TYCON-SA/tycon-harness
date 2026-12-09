@@ -29,6 +29,8 @@ const CERRADAS = ['Completed', 'Removed'];
 
 const W = () => require('./work-items.js').internos;
 const no = (reason, detail) => ({ ok: false, reason, detail });
+// la historia que crear dejó al final de la descripción (`Historia: <id>`), para devolverla al listar
+const historiaDe = (ctx, texto) => require(path.join(ctx.root, 'scripts', 'lib', 'pending', 'pending.js')).historiaDeLaDescripcion(texto);
 const kinds = (ctx) => require(path.join(ctx.root, 'scripts', 'lib', 'pending', 'pending.js')).KINDS;
 const tagsDe = (f) => String((f && f['System.Tags']) || '').split(';').map((t) => t.trim().toLowerCase()).filter(Boolean);
 
@@ -98,7 +100,7 @@ function abiertos(ctx, l, tipos) {
     for (let i = 0; i < ids.length; i += LOTE) {
       const parte = ids.slice(i, i + LOTE);
       const cuerpo = path.join(dir, `lote-${i}.json`);
-      fs.writeFileSync(cuerpo, JSON.stringify({ ids: parte, fields: ['System.Id', 'System.Title', 'System.State', 'System.Tags'] }));
+      fs.writeFileSync(cuerpo, JSON.stringify({ ids: parte, fields: ['System.Id', 'System.Title', 'System.State', 'System.Tags', 'System.Description'] }));
       const b = W().azJson(ctx, ['devops', 'invoke', '--organization', l.org, '--area', 'wit', '--resource', 'workitemsbatch',
         '--http-method', 'POST', '--in-file', cuerpo, '--api-version', '7.1', '--output', 'json']);
       if (b.problem) return { problem: no('no_medido', `no pude leer los pendientes de ${l.project}: ${b.problem.detail}`) };
@@ -108,7 +110,8 @@ function abiertos(ctx, l, tipos) {
       if (leidos.length !== parte.length) return { problem: no('no_medido', `la lectura devolvió ${leidos.length} de ${parte.length} pendientes de ${l.project}`) };
       for (const w of leidos) {
         const p = comoPendiente(w, tipos, cats.value);
-        if (p && p.state === 'abierto') out.push(p);
+        const story = p && historiaDe(ctx, ((w && w.fields) || {})['System.Description']);
+        if (p && p.state === 'abierto') out.push(story ? { ...p, story } : p);
       }
     }
     return { value: out };
