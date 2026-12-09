@@ -139,18 +139,20 @@ function normMatcher(m) {
   return parts.includes('*') ? '' : parts.join('|');
 }
 
-/** La forma de cada grupo con filtro, por evento y filtro: `{ "<evento>\0<filtro normalizado>": { matcher, matcherFirst } }`. */
+/**
+ * La forma de cada grupo de SessionStart (el único evento donde prender el gancho único vacía grupos), por filtro:
+ * `{ "SessionStart\0<filtro normalizado>": { matcher, matcherFirst } }`; el grupo sin filtro también (`matcher: null`
+ * sin la clave, «» o «*»). Un grupo sin `hooks` (mal formado) no cuenta.
+ */
 function groupShapes(hooks) {
   const out = {};
-  for (const ev of Object.keys(hooks || {})) {
-    for (const e of Array.isArray(hooks[ev]) ? hooks[ev] : []) {
-      if (!e || typeof e !== 'object' || Array.isArray(e)) continue;
-      const ks = Object.keys(e);
-      // el grupo sin filtro también: sin la clave (`matcher: null`), con «» o con «*»
-      const raw = typeof e.matcher === 'string' ? e.matcher : null;
-      const key = `${ev}\0${normMatcher(raw)}`;
-      if (!out[key]) out[key] = { matcher: raw, matcherFirst: raw !== null && ks.includes('hooks') && ks.indexOf('matcher') < ks.indexOf('hooks') };
-    }
+  const ev = 'SessionStart';
+  for (const e of hooks && Array.isArray(hooks[ev]) ? hooks[ev] : []) {
+    if (!e || typeof e !== 'object' || Array.isArray(e) || !Array.isArray(e.hooks)) continue;
+    const ks = Object.keys(e);
+    const raw = typeof e.matcher === 'string' ? e.matcher : null;
+    const key = `${ev}\0${normMatcher(raw)}`;
+    if (!out[key]) out[key] = { matcher: raw, matcherFirst: raw !== null && ks.indexOf('matcher') < ks.indexOf('hooks') };
   }
   return out;
 }
@@ -785,7 +787,8 @@ function applyToSettings(settings, o) {
   // grupos que se borran, y apagar los vuelve a crear; tienen que volver como estaban (visita del 9/12 en Windows, donde
   // Claude Code había escrito `matcher` primero). Primero la forma que el grupo tenía cuando se prendió (`o.shapes`,
   // guardada en la lista del gancho único); si no, el orden de los otros grupos del mismo evento; si no, el de la mayoría
-  // del archivo; si no hay ninguno, `hooks` primero, como siempre.
+  // del archivo; si no hay ninguno, `hooks` primero, como siempre. Con una lista de antes de esto (sin formas), el filtro
+  // vuelve con el texto de la lista de ganchos.
   const shapes = groupShapes(hooks);
   const keptShapes = Object.assign({}, o.shapes && typeof o.shapes === 'object' ? o.shapes : {}, shapes);
   const firstBy = (groups) => {
@@ -1045,13 +1048,24 @@ function applyToSettings(settings, o) {
       if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(found)), to: headOf(h, runner) }); found.command = next; }
       // el mismo hook escrito otra vez en el grupo (la ruta de una versión borrada al lado de la viva, lo que dejaba el
       // aplicador anterior): queda uno solo, el ya reescrito, sin importar en qué orden estaban
+      const emptied = [];
       for (const entry of bucket) {
         if (!entry || normMatcher(entry.matcher) !== target || !Array.isArray(entry.hooks)) continue;
         const kept = scriptOf(found.command);
         const keep = entry.hooks.filter((hk) => hk === found || !sameHook(cmdOf(hk), h, abs, runner)
           || (cmdOf(hk) !== found.command && !deadSame(cmdOf(hk), h) && scriptOf(cmdOf(hk)) !== kept));
-        if (keep.length !== entry.hooks.length) { r.removed.push({ event: h.event, relpath: h.spec, why: 'repetido con una ruta que ya no existe: queda el de la ruta estable' }); entry.hooks = keep; }
+        if (keep.length !== entry.hooks.length) {
+          // en otro grupo con el mismo filtro (un «*» al lado de uno sin filtro, lo que dejaba el aplicador de antes), o
+          // con la ruta de una versión borrada en el mismo grupo
+          const why = entry.hooks.includes(found) ? 'repetido con una ruta que ya no existe: queda el de la ruta estable'
+            : `repetido en otro grupo con el mismo filtro («${entry.matcher || '*'}»): queda el primero`;
+          r.removed.push({ event: h.event, relpath: h.spec, why });
+          entry.hooks = keep;
+          if (!keep.length) emptied.push(entry);
+        }
       }
+      // el grupo que quedó sin ganchos sale, como en los otros caminos que sacan ganchos
+      for (const e of emptied) { const i = bucket.indexOf(e); if (i >= 0) bucket.splice(i, 1); }
       // el modo de fondo y el plazo los manda la lista: uno ya registrado con otro valor se pone al día en su lugar
       if (withRewake(found, h)) r.retimed.push({ event: h.event, relpath: h.spec });
       r.existed.push({ event: h.event, relpath: h.spec });
@@ -1071,20 +1085,22 @@ function applyToSettings(settings, o) {
     }
     let hookObj; let label = h.label;
     if (carried) {
-      hookObj = carried.hook; label = `${h.label} — matcher ${carried.matcher ? 'ampliado' : 'reducido'} de «${carried.matcher || '*'}» a «${h.matcher}»`;
+      hookObj = carried.hook; label = `${h.label} — matcher ${normMatcher(carried.matcher) ? 'ampliado' : 'reducido'} de «${carried.matcher || '*'}» a «${h.matcher}»`;
       const next = reform(cmdOf(hookObj), runner, h, absCmd);
       if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(hookObj)), to: headOf(h, runner) }); hookObj.command = next; }
     }
     else hookObj = { type: 'command', command };
     withRewake(hookObj, h);
     let appended = false;
-    for (const entry of bucket) {
-      if (entry && typeof entry === 'object' && normMatcher(entry.matcher) === target) {
-        if (!Array.isArray(entry.hooks)) entry.hooks = [];
-        entry.hooks.splice(lugarCanonico(entry.hooks.map((x) => indiceDelArnes(h.event, x)), specIdx), 0, hookObj);
-        appended = true;
-        break;
-      }
+    // entre los grupos con el mismo filtro, el que ya tiene ganchos del arnés: un grupo ajeno («*» o sin filtro) delante
+    // no se queda con los avisos al apagar. Sin ninguno del arnés, el primero
+    const sameFilter = bucket.filter((e) => e && typeof e === 'object' && normMatcher(e.matcher) === target);
+    const ours = sameFilter.find((e) => Array.isArray(e.hooks) && e.hooks.some((x) => indiceDelArnes(h.event, x) !== null));
+    const into = ours || sameFilter[0];
+    if (into) {
+      if (!Array.isArray(into.hooks)) into.hooks = [];
+      into.hooks.splice(lugarCanonico(into.hooks.map((x) => indiceDelArnes(h.event, x)), specIdx), 0, hookObj);
+      appended = true;
     }
     if (!appended) {
       const shape = shapeFor(h.event, h.matcher || '', bucket);

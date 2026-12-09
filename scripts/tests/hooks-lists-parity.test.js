@@ -38,7 +38,8 @@ const FILES = {
   pieces: 'scripts/tests/fixtures/harness-managed-pieces.json',
 };
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const normMatcher = (m) => String(m || '').split('|').map((x) => x.trim()).filter(Boolean).sort().join('|');
+// la regla del aplicador: «*» entre los nombres es «todos»
+const normMatcher = (m) => { const p = String(m || '').split('|').map((x) => x.trim()).filter(Boolean); return p.includes('*') ? '' : p.sort().join('|'); };
 /** El nombre con que lo declara `excluded`: la ruta del registro sin el prefijo del repo de guías. */
 const scriptOf = (spec) => spec.replace(/^@tcg:/, '');
 /** El `id` de su pieza en la lista de piezas: `<EVENTO>:<spec>` (dos matchers del mismo guion son UNA pieza). */

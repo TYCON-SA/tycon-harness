@@ -552,3 +552,40 @@ test('T27 Aplicador_GrupoSinFiltroEscritoConAsterisco_PrenderYApagarVuelveExacto
     assert.strictEqual(apply(home, settings, '0', plat), off1, `${plat.join(' ') || 'posix'}: apagar vuelve exacto`);
   }
 });
+
+test('T28 Aplicador_RegistroPartidoConAsterisco_QuedaUnGrupoYNingunoVacio', () => {
+  // una máquina que el aplicador de antes dejó partida en dos: los mismos ganchos en un grupo «*» y en uno sin filtro.
+  // Una aplicación deja un solo grupo por evento, sin grupos vacíos
+  for (const plat of [[], ['--platform', 'windows']]) {
+    const home = tmp('startup-apply-split-');
+    const settings = path.join(home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    apply(home, settings, '0', plat);
+    const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    for (const ev of Object.keys(s.hooks)) {
+      const g = s.hooks[ev].find((x) => x.matcher === undefined);
+      if (g) s.hooks[ev].unshift({ matcher: '*', hooks: JSON.parse(JSON.stringify(g.hooks)) });
+    }
+    fs.writeFileSync(settings, JSON.stringify(s, null, 2) + '\n');
+    const after = JSON.parse(apply(home, settings, '0', plat));
+    for (const ev of Object.keys(after.hooks)) {
+      assert.ok(after.hooks[ev].every((g) => Array.isArray(g.hooks) && g.hooks.length > 0), `${plat.join(' ') || 'posix'} ${ev}: ningún grupo vacío`);
+    }
+  }
+});
+
+test('T29 Aplicador_GrupoAjenoConAsteriscoDelante_PrenderYApagarVuelveExacto', () => {
+  // un grupo ajeno «*» delante del grupo sin filtro del arnés: los avisos vuelven al grupo del arnés, no al ajeno
+  for (const plat of [[], ['--platform', 'windows']]) {
+    const home = tmp('startup-apply-foreign-star-');
+    const settings = path.join(home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    apply(home, settings, '0', plat);
+    const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    s.hooks.SessionStart.unshift({ matcher: '*', hooks: [{ type: 'command', command: 'echo ajeno' }] });
+    fs.writeFileSync(settings, JSON.stringify(s, null, 2) + '\n');
+    const off1 = apply(home, settings, '0', plat);
+    apply(home, settings, '1', plat);
+    assert.strictEqual(apply(home, settings, '0', plat), off1, `${plat.join(' ') || 'posix'}: apagar vuelve exacto`);
+  }
+});
