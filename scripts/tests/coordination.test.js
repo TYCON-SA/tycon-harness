@@ -4628,3 +4628,43 @@ test('T-Oauto2 OwnerNext_DuenoAusente_AvisaSegunAwayNotify', () => {
   // con el dueño presente, el valor no cambia nada: el cuadro va
   assert.match(C.ownerNextText(r, 's-coord', null, null, 'never'), /AskUserQuestion/);
 });
+
+// ── T-731: las fichas de una sesión parada quedan sin dueño y a la vista ────────────────────────────────────────────────
+
+test('T-731B1 FreeRows_SesionParada_SusFichasQuedanSinSesion @t-731 — sólo las abiertas a su nombre; en curso pasa a espera; qué falta lo dice sin perder lo que decía', () => {
+  const rows = [
+    { id: 'T-1', titulo: 'En curso', estado: 'curso', quien: 'Sand' },
+    { id: 'T-2', titulo: 'Esperando', estado: 'espera', quien: 'sand', falta: 'tu sí al pedido 7' },
+    { id: 'T-3', titulo: 'Hecha', estado: 'hecho', quien: 'Sand', realIso: '2026-12-09T10:00' },
+    { id: 'T-4', titulo: 'De otra', estado: 'curso', quien: 'Sandoval' },
+    { id: 'T-5', titulo: 'Ya suelta', estado: 'espera', quien: 'Sand', falta: 'Sin sesión: se paró Sand. Hay que darle otra.' },
+  ];
+  const sets = [];
+  const board = { FALTA_MAX: 200, readBoardRaw: () => ({ raw: { pendientes: rows }, text: '{}' }), set: (sdir, id, pairs) => { sets.push([id, ...pairs]); return { code: id === 'T-5' ? 2 : 0, lines: ['⛔ candado'] }; } };
+  const msg = C.freeRows({ home: os.tmpdir(), name: 'Sand', board });
+  assert.deepStrictEqual(sets, [
+    ['T-1', 'quien=Sin sesión', 'estado=espera', 'falta=Sin sesión: se paró Sand. Hay que darle otra.'],
+    ['T-2', 'quien=Sin sesión', 'falta=Sin sesión: se paró Sand. tu sí al pedido 7'],
+    ['T-5', 'quien=Sin sesión'],
+  ]);
+  assert.match(msg, /Sus fichas quedaron sin sesión: T-1, T-2\./);
+  assert.match(msg, /No pude soltar T-5 \(⛔ candado\)/);
+  // sin fichas no dice nada; un tablero que no se lee, lo dice
+  assert.strictEqual(C.freeRows({ home: os.tmpdir(), name: 'Nadie', board }), '');
+  assert.match(C.freeRows({ home: os.tmpdir(), name: 'Sand', board: { ...board, readBoardRaw: () => { throw new Error('roto'); } } }), /No pude leer el tablero para soltar sus fichas \(roto\)/);
+});
+
+test('T-731B2 BoardRows_LaQuePerdioSuSesion_VaPrimero @t-731 — el aviso de la coordinadora la ofrece antes que las sin empezar, en cualquier estado', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'casa-t731-'));
+  const sdir = stateDir(home);
+  fs.mkdirSync(path.join(sdir, 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(sdir, 'coordination', 'tablero.json'), JSON.stringify({ pendientes: [
+    { id: 'T-1', titulo: 'Sin empezar', estado: 'sin-empezar', grupo: 'Hoy' },
+    { id: 'T-2', titulo: 'Suelta', estado: 'espera', grupo: 'Esta semana', quien: 'Sin sesión', falta: 'Sin sesión: se paró Sand. Hay que darle otra.' },
+    { id: 'T-3', titulo: 'Esperando con dueño', estado: 'espera', grupo: 'Hoy', quien: 'Ana' },
+    { id: 'T-4', titulo: 'En espera sin nadie', estado: 'espera', grupo: 'Hoy' },
+  ] }));
+  const b = C.boardRows(home, { env: {} });
+  assert.strictEqual(b.problem, null);
+  assert.deepStrictEqual(b.light.map((r) => r.id), ['T-2', 'T-1']);
+});

@@ -544,7 +544,9 @@ function filaDelTablero(rec, mainRepo, { home, cambio }) {
       const r = B.set(sdir, rec.fila, [`titulo=${titulo}`], { home: home || os.homedir() });
       return r.code === 0 ? null : `main-check: no pude cambiar la fila ${rec.fila} del tablero (${(r.lines || [])[0] || `salió ${r.code}`})`;
     }
-    const r = B.add(sdir, [`titulo=${titulo}`, 'estado=riesgo'], { home: home || os.homedir() });
+    // el título corto de la tabla del dueño (toda alta lo lleva): main roto y en qué repo, en 70 letras
+    const corto = Array.from(`Arreglar main en ${path.basename(mainRepo)}`).slice(0, 70).join('');
+    const r = B.add(sdir, [`titulo=${titulo}`, `corto=${corto}`, 'estado=riesgo'], { home: home || os.homedir() });
     if (r.code !== 0) return `main-check: no pude sumar la fila de ${rec.id} al tablero (${(r.lines || [])[0] || `salió ${r.code}`})`;
     const fila = (B.readBoardRaw(sdir).raw.pendientes || []).filter((x) => x && x.titulo === titulo && x.estado !== 'hecho').pop();
     if (!fila || !fila.id) return `main-check: sumé la fila de ${rec.id} al tablero pero no encontré su número`;

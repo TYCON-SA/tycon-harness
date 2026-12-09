@@ -1055,19 +1055,36 @@ does not know, in `<state>/coordination/tablero.json`, and **it is written only 
 and renames it, under a lock, so the office never reads it half written:
 
 ```bash
-node <harness>/scripts/tools/office/board.js add titulo="Fix X" estado=espera grupo=Hoy    # a new pending item
+node <harness>/scripts/tools/office/board.js add titulo="Fix X" corto="Fix X" estado=espera grupo=Hoy    # a new pending item (corto: required, up to 70 letters)
 node <harness>/scripts/tools/office/board.js set T-41 estado=curso quien=Sand nota="…"     # change a row
 node <harness>/scripts/tools/office/board.js close T-41 [--real YYYY-MM-DDTHH:MM]          # close it
 node <harness>/scripts/tools/office/board.js drop T-41 --reason "<why it goes>"            # remove it without calling it done
 node <harness>/scripts/tools/office/board.js export --to <separate file>                  # the board, to change it whole
 node <harness>/scripts/tools/office/board.js save --from <separate file>                   # save it whole
 node <harness>/scripts/tools/office/board.js check                                         # check without writing
+node <harness>/scripts/tools/office/board.js table                                         # the owner's table, always the same
 node <harness>/scripts/tools/office/board.js due                                           # the «Te toca» lines
 node <harness>/scripts/tools/office/board.js due confirm <id>                              # still valid: count again
 node <harness>/scripts/tools/office/board.js due drop <id>                                 # remove it
 node <harness>/scripts/tools/office/board.js backups                                       # the board's copies
 node <harness>/scripts/tools/office/board.js restore <copy>                                # go back to a copy
 ```
+
+**The owner's table.** When the owner asks for the status, the answer is `board.js table`, as is: one line with how many
+items remain and how many closed today, and the table `# · Ficha · Pendiente · Estado · Qué falta · Cuándo termina`, by
+date and, within each date, first what is up to the owner. «Pendiente» is the item's short title (`corto`, up to 70
+letters, in plain Spanish), which every new item carries; «Qué falta» is `falta`, the next action in one line («tu sí al
+pedido 7603», «tu firma»). Older items without a short title come out cut and are listed at the foot, to set it with
+`board.js set <T-n> corto="…"`.
+
+**The board keeps itself.** An item closes by itself when the pull requests that declare it as theirs enter main: with
+its number in the branch («wt/Sand-T639»), in the title's head («fix(T-639): …», «T-706 y T-708: …») or in the closing
+parenthesis («… (T-639)»). A mention in the middle of the title does not link it. With several pull requests, it closes
+when the last one enters; one that says it is a batch or a part («T-516 tanda 2», «(T-117, primera parte)», the branch
+«…-T410-t3») does not close it. If another open pull request that declares it shows up later, it reopens by itself, with
+«reabierta: pedido N» in its note. And when the coordinator stops or closes a session (`coordination.js stop` or
+`close`), its open items become «Sin sesión», with «Sin sesión: se paró <name>» ahead of what was missing, and the
+coordinator's notice offers them first.
 
 `save` and `restore` first copy the board they replace (the 30 newest stay in `coordination/board-backups/`): an
 overwritten board comes back with `board.js backups` and `board.js restore <copy>`, with its numbers and the «Te toca»

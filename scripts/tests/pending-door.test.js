@@ -79,8 +79,8 @@ test('T2 Pendientes_Tablero_CrearListarCerrar @T-596', async () => {
   assert.strictEqual(h.value.created, true);
   // una fila de trabajo del tablero no es un pendiente; la de la historia 8.3 tampoco, y no choca con el pendiente
   const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
-  assert.strictEqual(B.add(m.stateDir, ['titulo=Trabajo común', 'estado=sin-empezar'], { home: m.home }).code, 0);
-  const deLaHistoria = B.add(m.stateDir, ['titulo=La historia 8.3', 'estado=curso', 'historia=8.3'], { home: m.home });
+  assert.strictEqual(B.add(m.stateDir, ['corto=c', 'titulo=Trabajo común', 'estado=sin-empezar'], { home: m.home }).code, 0);
+  const deLaHistoria = B.add(m.stateDir, ['corto=c', 'titulo=La historia 8.3', 'estado=curso', 'historia=8.3'], { home: m.home });
   assert.strictEqual(deLaHistoria.code, 0, deLaHistoria.lines.join('\n'));
   const conHistoria = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-13', title: 'Otra deuda de 8.3', story: '8.3' }, m);
   assert.strictEqual(conHistoria.ok, true, conHistoria.detail);
@@ -375,7 +375,7 @@ test('T12 Pendientes_Tablero_NotaDentroDelTope @T-596: un detalle en el tope de 
 test('T13 Pendientes_DeudaEnlazada_SeCierraConSuFila @T-596: cerrar la fila de trabajo cierra en el mismo cambio sus deudas «enlazada a T-n»; al leer, una enlazada a una fila hecha no cuenta, sin escribir; crearla de nuevo no duplica; la marca va al principio', async () => {
   const m = maquina();
   const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
-  const fila = (titulo, extra = []) => { assert.strictEqual(B.add(m.stateDir, [`titulo=${titulo}`, 'estado=curso', ...extra], { home: m.home }).code, 0); return B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.titulo === titulo).id; };
+  const fila = (titulo, extra = []) => { assert.strictEqual(B.add(m.stateDir, ['corto=c', `titulo=${titulo}`, 'estado=curso', ...extra], { home: m.home }).code, 0); return B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.titulo === titulo).id; };
   const trabajo = fila('El trabajo de la 8.7', ['historia=8.7']);
   const crear = (key, detail) => PD.run('pending.create', { kind: 'deuda', key, title: key, detail }, m);
   const d = await crear('DEF-8.7-x', `enlazada a ${trabajo} · lo que falta`);
@@ -420,4 +420,22 @@ test('T14 Pendientes_DeudaEnlazada_SeCierraConElMergeDeSync @T-596: cuando sync 
   assert.strictEqual(por('T-1').estado, 'hecho');
   assert.strictEqual(por('T-2').estado, 'hecho', 'la enlazada a T-1 se cierra con el merge');
   assert.strictEqual(por('T-3').estado, 'sin-empezar', 'la enlazada a T-12 no');
+});
+
+test('T-731P1 Pendientes_TituloCorto @t-731 — el pendiente nace con su título corto: short, o el título si entra en 70 letras; más largo y sin short, recortado y avisado', async () => {
+  const m = maquina();
+  const corto = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 'Falta la prueba de Windows' }, m);
+  assert.strictEqual(corto.ok, true, corto.detail);
+  const largo = 'Falta la prueba del caso de Windows con el usuario nuevo y la carpeta compartida del equipo';
+  // un guion de la noche no manda short: no se frena, va recortado en una palabra entera y se avisa
+  const sin = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-4', title: largo }, m);
+  assert.strictEqual(sin.ok, true, sin.detail);
+  assert.match(sin.aviso, /el título corto salió recortado/);
+  const con = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-2', title: largo, short: 'Probar Windows con un usuario nuevo' }, m);
+  assert.strictEqual(con.ok, true, con.detail);
+  const malo = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-3', title: 'x', short: 'a'.repeat(71) }, m);
+  assert.deepStrictEqual([malo.ok, malo.reason], [false, 'rechazado']);
+  const filas = JSON.parse(fs.readFileSync(path.join(m.stateDir, 'coordination', 'tablero.json'), 'utf8')).pendientes;
+  assert.deepStrictEqual(filas.map((r) => r.corto), ['Falta la prueba de Windows', 'Falta la prueba del caso de Windows con el usuario nuevo y la…', 'Probar Windows con un usuario nuevo']);
+  assert.ok(filas.every((r) => Array.from(r.corto).length <= 70));
 });

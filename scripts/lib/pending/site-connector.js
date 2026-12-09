@@ -5,6 +5,8 @@
  *
  * Cómo queda un pendiente en el tablero, sólo con campos que el sitio ya acepta:
  *   titulo  «<clave> · <título>»       la clave adelante: así se encuentra el mismo pendiente y no se duplica
+ *   corto   `short`, o el título si entra en 70 letras: toda fila nueva del tablero lo lleva (T-731). Un título más
+ *           largo sin `short` va recortado en una palabra entera, y el alta lo avisa: un guion de la noche no se frena
  *   tema    «pendiente/<kind>»          lo marca como pendiente; la oficina agrupa por tema, así quedan juntos por tipo
  *   estado  sin-empezar, grupo «Más adelante», nota = detail y «historia <id>» (no el campo `historia`: es de su trabajo)
  * Al listar, la nota vuelve como `detail` y `story`: los campos de más que el contrato permite.
@@ -88,7 +90,11 @@ function crear(a, opts) {
   const igual = hay.value.find(esta);
   if (igual) return { ok: true, value: { id: igual.id, created: false } };
   const titulo = `${a.key}${SEP}${a.title}`;
-  const pares = [`titulo=${titulo}`, 'estado=sin-empezar', 'grupo=Más adelante', `tema=${TEMA}${a.kind}`];
+  const max = board().CORTO_MAX;
+  const letras = Array.from(a.title.trim());
+  const recortado = a.short == null && letras.length > max;
+  const corto = a.short != null ? a.short.trim() : !recortado ? a.title.trim() : `${letras.slice(0, max - 1).join('').replace(/\s+\S*$/, '')}…`;
+  const pares = [`titulo=${titulo}`, `corto=${corto}`, 'estado=sin-empezar', 'grupo=Más adelante', `tema=${TEMA}${a.kind}`];
   // la historia va en la nota y no en `historia`: el tablero admite una sola fila abierta por historia, y la de su
   // trabajo la mueven sync y el merge
   // la nota entera entra en el tope del sitio: lo que no entra se corta del detalle, nunca de la historia
@@ -98,19 +104,20 @@ function crear(a, opts) {
   const nota = [detalle, cola].filter(Boolean).join(SEP);
   if (nota) pares.push(`nota=${nota}`);
   const r = board().add(sdir, pares, { home: opts.home });
+  const aviso = recortado ? { warnings: [`el título corto salió recortado («${corto}»): ponelo en llano con board.js set <T-n> corto="…", o pasá short al anotarlo`] } : {};
   if (r.code !== 0) return no('rechazado', `el tablero no lo sumó: ${primera(r)}`);
   // el número sale del tablero y no de la salida: en el sitio, la salida trae antes lo que se vació de la cola (otros
   // T-n y pendiente-n). Sin red, la cola lo da como pendiente-n
   for (const fresco of [false, true]) {
     const otra = abiertos(sdir, { fresco, todas: true });
     const fila = otra.ok ? otra.value.find(esta) : null;
-    if (fila) return { ok: true, value: { id: fila.id, created: true } };
+    if (fila) return { ok: true, value: { id: fila.id, created: true, ...aviso } };
   }
   // una deuda enlazada a una fila de trabajo ya terminada nace cerrada en el tablero: su número está igual
   try {
     const filas = (board().readBoardRaw(sdir).raw || {}).pendientes || [];
     const fila = [...filas].reverse().map(comoPendiente).find((p) => p && esta(p));
-    if (fila) return { ok: true, value: { id: fila.id, created: true } };
+    if (fila) return { ok: true, value: { id: fila.id, created: true, ...aviso } };
   } catch { /* sin el tablero legible, el número no se sabe */ }
   return no('no_medido', 'lo sumé al tablero pero no encontré su número');
 }
