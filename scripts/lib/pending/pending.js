@@ -24,7 +24,8 @@
  *   pending.list   { kind? }                              → [{ id, kind, key, title, state: 'abierto' }]   (sólo los abiertos; cada uno
  *                                                             trae además, si el conector los sabe, `story` y `detail`)
  *   pending.close  { id, outcome: 'hecho'|'descartado', reason } → { id, outcome }
- * Respuestas: `{ ok:true, value }` o `{ ok:false, reason, detail }` con los motivos de la capa. Una lista que no se pudo
+ * Respuestas: `{ ok:true, value }` o `{ ok:false, reason, detail }` con los motivos de la capa. Un conector puede sumar
+ * `aviso`, un texto para la persona (lo que no muestra, por ejemplo): la puerta lo junta con los suyos. Una lista que no se pudo
  * leer entera es `no_medido`, nunca una lista vacía.
  *
  * Diseño para quien suma un conector: docs/pendientes-la-puerta.md. Casos: scripts/tests/pending-door.test.js
@@ -103,7 +104,7 @@ function revisada(op, r, w) {
   // lo que el conector avisa de un alta (el pendiente quedó sin su etiqueta y no se va a encontrar) sale por `aviso`, que
   // es lo que quien llama le muestra a una persona: en `value.warnings` sólo lo ve quien lo busca
   const delAlta = r.ok && op === 'pending.create' && Array.isArray(r.value.warnings) ? r.value.warnings : [];
-  const avisos = [w.aviso, ...delAlta].filter((x) => typeof x === 'string' && x.trim());
+  const avisos = [w.aviso, r.aviso, ...delAlta].filter((x) => typeof x === 'string' && x.trim());
   return { ...r, connector: w.connector, ...(avisos.length ? { aviso: avisos.join(' · ') } : {}) };
 }
 const falla = (w, e) => no('no_medido', `el conector ${w.connector} falló (${String((e && e.message) || e).split('\n')[0]})`);
