@@ -542,6 +542,10 @@ async function quitarDeCola(sdir, n) {
   return r.ocupado ? { code: 2, lines: ['⛔ la cola está tomada por otro proceso: probá de nuevo'] } : r;
 }
 
+// Con el tablero en el sitio, una máquina con el arnés de antes del modo compartido sigue mandando las filas del tablero
+// en su foto de la oficina. `check` lo recuerda; nombrar las máquinas atrasadas pide que el sitio guarde la versión del
+// arnés de cada foto (pendiente aparte)
+const ARNES_AL_DIA = 'ℹ️ con el tablero en el sitio, todas las máquinas tienen que tener el arnés al día: una con el arnés viejo sigue mandando las filas del tablero en su foto de la oficina';
 function lineaDeCopia(c) {
   if (!c || !Number.isFinite(c.hora)) return 'el tablero vive en el sitio';
   return `el tablero vive en el sitio (leído a las ${core.localIso(c.hora).slice(11)})`;
@@ -592,6 +596,8 @@ async function compartido(ctx, cmd, rest, flags) {
     const c = leerCopia(sdir);
     const lines = [ctx.decision.enLinea ? lineaDeCopia(c) : `el tablero vive en el sitio, pero ${ctx.decision.motivo}`];
     if (ctx.decision.puede === false) lines.push(`⛔ ${ctx.decision.motivo}`);
+    // el modo compartido pide el arnés al día en todas las máquinas (ARNES_AL_DIA)
+    lines.push(ARNES_AL_DIA);
     const rs = leerCola(sdir).renglones;
     const trabados = rs.filter((r) => r.estado !== 'pendiente');
     if (rs.length) lines.push(`${rs.length} cambio(s) en la cola${trabados.length ? `, ${trabados.length} en choque o rechazados: board.js queue los lista y queue drop <n> saca uno` : ''}`);

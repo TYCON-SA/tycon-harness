@@ -278,7 +278,7 @@ apaga sólo con su variable en `0`, y el portón de edición, `hook-pre-edit.js`
 | `guard-auto-update.js` | SessionStart | En las máquinas con el freno de producción y el permiso de actualizarlo sin contraseña, si la organización eligió que se actualice solo y quedó viejo, lanza la actualización de fondo; no reintenta una versión que ya falló | No | full | `TYCON_GUARD_AUTO_UPDATE=0` |
 | `lane-llm-notice.js` | SessionStart | Cuenta los arreglos rápidos de los últimos 7 días y cómo se firmaron, si hubo alguno nuevo | No | full | `TYCON_LANE_LLM_NOTICE=0` |
 | `engram-auto-upgrade.js` | SessionEnd | Si engram está atrasado respecto de la versión que fija el arnés, lo actualiza de fondo con respaldo y conteo de la memoria cuando no queda ninguna sesión de Claude Code ni de Codex abierta; un intento por día | No | minimal y full | `TYCON_ENGRAM_AUTO_UPGRADE=0`; integración engram (`TYCON_ENGRAM=0`) |
-| `engram-drift-notice.js` | SessionStart | Revisa la memoria de engram una vez por día: proyectos sin nombre fijo, memoria repartida, observaciones sin exportar | No | minimal y full | `TYCON_ENGRAM_DRIFT=0`; integración engram (`TYCON_ENGRAM=0`) |
+| `engram-drift-notice.js` | SessionStart | Revisa la memoria de engram una vez por día: proyectos sin nombre fijo, memoria repartida, observaciones sin exportar. Y, una vez, lo que falta después de que engram se actualizó solo (`engram setup claude-code`, jq) | No | minimal y full | `TYCON_ENGRAM_DRIFT=0` (sólo la revisión diaria); integración engram (`TYCON_ENGRAM=0`) |
 | `unpushed-work-notice.js` | SessionStart | Avisa las ramas del repo y de su grupo con commits que no están en el remoto | No | full | `TYCON_UNPUSHED_NOTICE=0` |
 | `dev-behind-main-notice.js` | SessionStart | En un repo de producto del equipo, avisa si a `dev` le faltan commits de `main` o tiene trabajo trabado hace una semana | No | full | `TYCON_DEV_BEHIND_NOTICE=0` |
 | `finished-open-notice.js` | SessionStart | Avisa las ejecuciones que terminaron todos sus pasos y siguen abiertas, y los caminos cortos con su pedido abierto o ya en main, con cómo se cierra cada uno; no cierra nada | No | full | `TYCON_FINISHED_OPEN_NOTICE=0` |
@@ -646,6 +646,16 @@ Ahora:
 - `node ~/.claude/tycon-harness/scripts/setup/harness.js update --check` — puede que haya una versión nueva con la guía
   cambiada; `update --yes` la aplica.
 - Reiniciá la sesión de Claude Code (el `@import` del índice se carga al inicio).
+
+**El gancho de arranque falla con «Cannot find module …/.tycon/state/harness/bootstrap.js»:**
+- La línea de arranque llama a la copia fija en `~/.tycon/state/harness`, y la copia quedó sólo en
+  `~/.claude/.tycon-pipeline/harness` (una máquina que pasó a `~/.tycon/state` sin mudarse). Mientras tanto el arnés no
+  arranca ni se actualiza, y no se puede reparar solo.
+- Se arregla una vez, copiando `bootstrap.js`, `bootstrap-fallback.sh`, `bootstrap-fallback.ps1` y `program/` de
+  `~/.claude/.tycon-pipeline/harness/` a `~/.tycon/state/harness/` (sin borrar nada). En Claude Code alcanza con pedirlo:
+  «mi arranque falla con Cannot find module …bootstrap.js: reparalo».
+- Para confirmar: cerrar y abrir Claude Code (el error no sale) y `harness.js doctor` dice «copia fija de arranque en
+  …/.tycon/state/harness» sin «incompleta». Desde ahí se actualiza sola.
 
 **"Context too large" al iniciar sesión:**
 - Lo único que se carga siempre es el **índice**, `INDEX.md` (vía el `@import` de CLAUDE.md). Las guías y `story-format.md` **NO** se importan: un path en backticks dentro de la tabla "Cuándo leer" es texto, **no** un import (verificado empíricamente 2026-05-21 — un `@path` en un code-span nunca fue resuelto como import). Por eso este `INSTALL.md` existe: el onboarding humano se sacó del índice para que el contexto por sesión sea mínimo.

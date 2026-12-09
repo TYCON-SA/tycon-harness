@@ -127,13 +127,21 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El arnés fija 
        compilarlo con Go, y eso lo decidimos juntos.
    A4. $p = [Environment]::GetEnvironmentVariable('Path','User'); if (($p -split ';') -notcontains "$env:USERPROFILE\bin") { [Environment]::SetEnvironmentVariable('Path', "$env:USERPROFILE\bin;$p", 'User') }; 'ok'
        Esperado: ok. (Suma esa carpeta a MI ruta de usuario: no pide administrador.)
-   A5. Esto lo hago YO, porque hace preguntas. PARÁ y decime que en una ventana NUEVA de PowerShell 7 corra:
-           engram version
-           engram setup claude-code
-       y que a la pregunta de los permisos conteste que sí. Esperado: «engram 3.7.2» y el setup sin error.
-   A6. PRENDER engram. Puede intentar instalar sqlite3 con winget: si Windows pide administrador, lo cancelo. Sin
+   A5. PRENDER engram. Puede intentar instalar sqlite3 con winget: si Windows pide administrador, lo cancelo. Sin
        sqlite3 engram anda igual; sólo no corren dos de los chequeos de salud de la memoria (pero para cambiar de
        versión hace falta: sin sqlite3 el guion de abajo no actualiza).
+   A6. Conectar engram a Claude Code (no hace preguntas):
+           node "$env:USERPROFILE\.claude\tycon-harness\scripts\setup\ensure-engram-claude.js"
+       Esperado: «engram quedó conectado a Claude Code» (sin salida si ya estaba). Instala jq con winget si falta (lo
+       usan los guiones del plugin de engram; si Windows pide administrador, lo cancelo y te aviso) y corre
+       engram setup claude-code con un claude que arranque: el de consola o, si no hay uno sano, el de la extensión de
+       VS Code. Suma a las permitidas de Claude Code las herramientas que guardan memoria (no las de borrar), para que
+       no pida permiso en cada recuerdo. Si dice que el claude de consola «no arranca», es el de npm que quedó roto
+       aunque npm dijo que salió bien: no hace falta para engram, pero decime que lo cambie por el instalador nativo,
+       en PowerShell y sin administrador: npm uninstall -g @anthropic-ai/claude-code, y después bajarlo y correrlo (lo puede mirar antes):
+           Invoke-WebRequest https://claude.ai/install.ps1 -OutFile "$env:TEMP\install-claude.ps1"; & "$env:TEMP\install-claude.ps1"
+       Después cierro VS Code entero y lo vuelvo a abrir. Para mirarlo después: harness.js doctor dice si engram está
+       conectado, si falta jq y si el claude de consola arranca.
    Nota: la memoria viaja en los commits sólo en los repos que tienen un archivo .engram-project
    (~/.claude/tycon-harness/guides/integrations/engram-workflow.md).
    CUANDO EL ARNÉS FIJE OTRA VERSIÓN: no se repite este paso. Se actualiza sola, de fondo, al cerrarse la última sesión
@@ -151,9 +159,8 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El arnés fija 
    base») y el lugar del respaldo. Si el arranque muestra la alarma con «Volvé a correr el guion», que lo corra; si el guion muestra
    «Para volver», vale lo del 🛑 de abajo.
    --acknowledge es sólo para una alarma que una persona ya revisó; no lo corro yo.
-   Antes del setup, el plugin nuevo de Claude Code necesita jq y curl: curl.exe ya viene con Windows; jq, con
-   winget install jqlang.jq (si Windows pide administrador, lo cancelo y te aviso).
-   Después corre engram setup claude-code (contesta que sí) y abre las sesiones de nuevo. Si en cualquier momento
+   Al terminar, el guion deja engram conectado a Claude Code (lo mismo que A6: jq con winget si falta, y
+   engram setup claude-code sin preguntas); si no puede, dice el paso. Después abre las sesiones de nuevo. Si en cualquier momento
    dice ⛔, PARÁ y que mande la salida completa en el pedido o issue del arnés: ⛔ es «no se pudo», y en general no se
    instaló nada ni se tocó la memoria. Si el ⛔ dice «El ejecutable cambió: para volver, …», que corra ese comando. Si
    --restore dice que volver dejaría memoria aparte (sale 2), no se corre: decide la persona. Si pide arreglar el

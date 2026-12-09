@@ -124,7 +124,8 @@ function correrElGancho(comando) {
     fs.writeFileSync(cpu, CPU_AL_SALIR);
     const entrada = JSON.stringify({ session_id: 'blanks', cwd: os.tmpdir(), hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando } });
     const r = spawnSync(process.execPath, ['--require', cpu, HOOK], { input: entrada, encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 26,
-      env: { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_HOME: path.join(casa, '.tycon') } });
+      // el reloj en 20 s, como cuando se midió: con el de fábrica (50 s) un freno que tarda 30 s pasaría por sano
+      env: { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_HOME: path.join(casa, '.tycon'), TYCON_BASH_GATE_TIMEOUT_S: '20' } });
     const salida = `${r.stdout || ''}${r.stderr || ''}`;
     const m = new RegExp(`${MARCA_CPU}(\\d+)`).exec(salida);
     return { status: r.status, stderr: salida, ms: m ? Number(m[1]) : Infinity };

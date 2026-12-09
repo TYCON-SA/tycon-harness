@@ -9,15 +9,24 @@ const os = require('os');
 const path = require('path');
 
 const SEGUNDOS_POR_DEFECTO = 20;
+// El freno de escrituras mira el carril y las historias en cada comando: con la máquina cargada o lenta (poca memoria
+// libre, una VM de 4 procesadores) no llegaba a decidir en 20 s y cortaba comando tras comando. El tope de la
+// herramienta para un gancho es de 600 s: con 50 el reloj sigue cortando mucho antes.
+const SEGUNDOS_DEL_FRENO_DE_ESCRITURAS = 50;
 const ESPERA_DE_ENTREGA_MS = 2000;
 
-/** El reloj en segundos: un entero de 1 a 50, escrito sin ceros adelante. Cualquier otro valor da el de siempre. */
-function segundosDelReloj(valor) {
+/** El reloj en segundos: un entero de 1 a 50, escrito sin ceros adelante. Cualquier otro valor da `porDefecto`. */
+function segundosDelReloj(valor, porDefecto = SEGUNDOS_POR_DEFECTO) {
   const t = String(valor === undefined ? '' : valor);
-  if (t.length < 1 || t.length > 2 || t[0] === '0') return SEGUNDOS_POR_DEFECTO;
-  for (const c of t) if (c < '0' || c > '9') return SEGUNDOS_POR_DEFECTO;
+  if (t.length < 1 || t.length > 2 || t[0] === '0') return porDefecto;
+  for (const c of t) if (c < '0' || c > '9') return porDefecto;
   const n = Number(t);
-  return n <= 50 ? n : SEGUNDOS_POR_DEFECTO;
+  return n <= 50 ? n : porDefecto;
+}
+
+/** El reloj del freno de escrituras: el de `TYCON_BASH_GATE_TIMEOUT_S`, o 50 s. */
+function segundosDelFrenoDeEscrituras(env = process.env) {
+  return segundosDelReloj(env.TYCON_BASH_GATE_TIMEOUT_S, SEGUNDOS_DEL_FRENO_DE_ESCRITURAS);
 }
 
 // la carpeta del estado, de una sola pieza: el reloj anota aunque el resto del arnés no cargue
@@ -159,7 +168,7 @@ function entregarEntrada(puerto, datos, entrada) {
  * red de fallas (`modo: 'net'`); si tampoco contesta, o si se acaba el tiempo, el comando no corre.
  */
 function vigilar({
-  archivo, archivoRed = archivo, segundos = segundosDelReloj(process.env.TYCON_BASH_GATE_TIMEOUT_S),
+  archivo, archivoRed = archivo, segundos = segundosDelFrenoDeEscrituras(),
   nombre = 'on-bash-write-gate', que = 'el freno de escrituras', siCae = 'red',
 }) {
   let cerrado = false;
@@ -236,4 +245,4 @@ function vigilar({
   });
 }
 
-module.exports = { vigilar, segundosDelReloj, entregarEntrada, anotarPaso, cargaDeLaMaquina };
+module.exports = { vigilar, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, cargaDeLaMaquina };

@@ -745,8 +745,11 @@ function readManifest(dir) {
 function bmadVariant(ctx, c, tree, { log = null, live = false } = {}) {
   try {
     const own = TH.ownPathsOf(ctx);
+    // los sellos del interruptor van a la carpeta del estado EN USO: escribirlos en ~/.tycon/state crearía esa carpeta en
+    // una máquina que vive en el lugar de siempre, y con ella el arnés cree que la máquina vive ahí (el estado se escribe
+    // en la nueva, la copia fija queda en la vieja y la actualización siguiente vuelve atrás)
     const r = require('./bmad-variant.js').apply({
-      tree, live, env: ctx.env, log, thirdPartyCache: own.thirdParty, stateDir: TH.ownStateDir(ctx.home), home: ctx.home, backupsRoot: TH.backupsDir(ctx.home),
+      tree, live, env: ctx.env, log, thirdPartyCache: own.thirdParty, stateDir: TH.stateDir(ctx.home), home: ctx.home, backupsRoot: TH.backupsDir(ctx.home),
       // al árbol, o a una carpeta aparte para que la 7 quede en la caché antes de ponerla
       restore: (entries, dir) => restoreThirdParty(ctx, c, dir || tree, { log, entriesOverride: entries }),
     });
@@ -2346,6 +2349,11 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
     R.setNotice(state, cutNotice ? `${text} · ${cutNotice}` : text); S.write(ctx.home, state);
     return { code: 0, lines: [text] };
   }
+  // una máquina partida (T-710: ~/.tycon/state creada sin mudarse): la copia fija a la carpeta del estado en uso, ANTES
+  // de mover la línea hacia ahí, como en el arranque de un clon
+  try { if (typeof H.healSplitFixedCopy === 'function' && H.healSplitFixedCopy(ctx, state, (l) => log(`startup: ${l}`))) S.write(ctx.home, state); } catch (e) { log(`startup: no pude poner la copia fija en la carpeta del estado en uso: ${e.message}`); }
+  // y su configuración (T-713): la de siempre fundida en ~/.tycon/config.json, que es la que se lee ahora
+  try { if (typeof H.foldSplitConfig === 'function') H.foldSplitConfig(ctx, { log: (l) => log(`startup: ${l}`) }); } catch (e) { log(`startup: no pude juntar la configuración: ${e.message}`); }
   // la línea de arranque que quedó vieja (en una máquina mudada, la que llama a la copia fija por la carpeta del estado de
   // siempre, que se retira): pasa a la de ahora, como en el arranque de un clon
   try {
@@ -2849,7 +2857,7 @@ function versionJson(state, { channel = null } = {}) {
 }
 
 module.exports = {
-  upToDateUpkeep, withAsideNotice, startupBmadNotes, needsApplier, applierUnchanged,
+  upToDateUpkeep, withAsideNotice, startupBmadNotes, needsApplier, applierUnchanged, bmadVariant,
   startup, cmdUpdate, checkWhileBusy, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
   MANIFEST_NAME, MAIN_REF, SYNC_REF, API_DEFAULT,
   githubRepoOf, repoOf, apiBase, client, downloadBudgetS, explainFailure, tokenExpired, EXPIRED_TOKEN_TEXT, refCommit, versionAt, resolveChannel, check, locateVersion,

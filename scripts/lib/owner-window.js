@@ -70,8 +70,10 @@ const GUION_DE_CONTROL = 'run-base-controls.sh';
 const ENTRADA_DE_CONTROL = 'run-base-controls-window.js';
 const GUIONES = new Set(['marker.js', 'pipeline.js', 'e2e-setup.js', GUION_DE_CONTROL, ENTRADA_DE_CONTROL, 'delegated-signing.js']);
 const NODES = new Set(['node', 'nodejs']);
-// los procesos de Bash entre el guion y la herramienta en Windows, medidos: el de `Git\\bin` y dos de `Git\\usr\\bin`
-const NIVELES_DE_LA_CONSOLA = 3;
+// los procesos de Bash entre el guion y la herramienta en Windows: los de `Git\\usr\\bin` y, arriba, a lo sumo el de
+// `Git\\bin`. Cuántos depende de la versión de la herramienta (2.1.317: el de `bin` y dos de `usr\\bin`; la extensión
+// 2.1.337 lanza `usr\\bin\\bash.exe` directo), así que no se fija la cuenta, sólo un tope para no subir sin fin
+const TOPE_DE_NIVELES_DE_LA_CONSOLA = 6;
 // lo que anota la aprobación en Windows; un pedido sin esto sería de la ventana de permiso
 const VIAS_DE_WINDOWS = new Set(['click', 'mensaje', 'automatica']);
 // las vías que escribe el freno en el registro (sin vía: la ventana); las tres sin persona pasan siempre por el control
@@ -539,10 +541,14 @@ function palabrasDeWindows(linea) {
   }
 }
 
-/** La carpeta de Git de un `bash.exe` de Git Bash, y si es el de arriba (`bin`) o uno de abajo (`usr\\bin`); null si no es. */
+/**
+ * La carpeta de Git de un `bash.exe` de Git Bash, y si es el de arriba (`bin`) o uno de abajo (`usr\\bin`, con la ruta
+ * que pasa por `bin\\..` o directa); null si no es. Las dos formas de abajo son el mismo programa: la que se ve depende de
+ * cómo lo lanzó la versión de la herramienta.
+ */
 function gitBashDe(programa) {
-  const m = /^([A-Za-z]:\\(?:[^\\"]+\\)*Git)\\bin\\(\.\.\\usr\\bin\\)?bash\.exe$/i.exec(String(programa || ''));
-  return m ? { git: m[1], arriba: !m[2] } : null;
+  const m = /^([A-Za-z]:\\(?:[^\\"]+\\)*Git)\\(bin\\bash\.exe|bin\\\.\.\\usr\\bin\\bash\.exe|usr\\bin\\bash\.exe)$/i.exec(String(programa || ''));
+  return m ? { git: m[1], arriba: /^bin\\bash\.exe$/i.test(m[2]) } : null;
 }
 
 /**
@@ -595,29 +601,37 @@ function esConsolaVivaDeWindows(p) {
 }
 
 /**
- * La consola que lanzó al guion `yo` en Windows, de abajo hacia arriba: `{ comando, tool }`, o `{ motivo }`. Exige los
- * niveles medidos (dos de `usr\\bin` y arriba el de `bin`, de la misma carpeta de Git), cada uno con su ejecutable, el mismo
- * texto en todos, y la herramienta arriba de ellos.
+ * La consola que lanzó al guion `yo` en Windows, de abajo hacia arriba: `{ comando, tool }`, o `{ motivo }`. Sube por los
+ * procesos con la forma de la línea de la consola (`consolaBashDeWindows`) hasta el primero que no la tiene, que tiene que
+ * ser la herramienta. Exige al menos un nivel, el mismo texto en todos, todos Bash de la misma carpeta de Git, a lo sumo
+ * uno de `bin` y sólo arriba de todo, y cada uno con el ejecutable que nombra su línea. Cuántos niveles hay no se fija:
+ * cambia con la versión de la herramienta. Lo que impide una consola armada por un agente es el texto igual en todos (la
+ * consola del agente lleva adentro la que armó, así que no dice lo mismo) y la herramienta justo arriba.
  */
 function consolaDeWindows(m, yo, casa) {
   const niveles = [];
+  const formas = [];
   let p = yo && m.get(yo.ppid);
-  while (p && niveles.length < NIVELES_DE_LA_CONSOLA) { niveles.push(p); p = m.get(p.ppid); }
   // cada requisito dice el suyo: con un motivo común, saber cuál falló pedía leer el código y medir a mano
   const no = (cual) => ({ motivo: `el guion no lo lanzó la consola Bash de la herramienta, en la forma medida en Windows: ${cual}` });
-  if (niveles.length !== NIVELES_DE_LA_CONSOLA) return no(`la cadena tiene ${niveles.length} niveles de consola y la medida tiene ${NIVELES_DE_LA_CONSOLA}`);
-  const formas = niveles.map((n) => consolaBashDeWindows(n.comando, casa));
+  while (p && niveles.length < TOPE_DE_NIVELES_DE_LA_CONSOLA) {
+    const f = consolaBashDeWindows(p.comando, casa);
+    if (!f) break;
+    niveles.push(p);
+    formas.push(f);
+    p = m.get(p.ppid);
+  }
+  if (!niveles.length) return no(p ? `el proceso que lo lanzó (${base(p.ejecutable) || '?'}) no tiene la forma de la línea de la consola` : 'no tiene un proceso arriba');
+  if (p && consolaBashDeWindows(p.comando, casa)) return no(`la cadena tiene más de ${TOPE_DE_NIVELES_DE_LA_CONSOLA} niveles de consola`);
   // los niveles se cuentan de arriba hacia abajo, como se leen en la cadena: el 1 es el que lanzó la herramienta
-  const nivel = (k) => NIVELES_DE_LA_CONSOLA - k;
-  const sinForma = formas.findIndex((f) => !f);
-  if (sinForma >= 0) return no(`el nivel ${nivel(sinForma)} (${base(niveles[sinForma].ejecutable) || '?'}) no tiene la forma de la línea de la consola`);
+  const nivel = (k) => niveles.length - k;
   if (formas.some((f) => f.texto !== formas[0].texto)) return { motivo: 'los niveles de la consola no dicen el mismo comando' };
   const gits = formas.map((f) => gitBashDe(f.programa));
-  const orden = gits.every((g, k) => g.arriba === (k === NIVELES_DE_LA_CONSOLA - 1) && g.git === gits[0].git);
-  if (!orden) return no('los niveles no son dos de usr\\bin y, arriba, el de bin, de la misma carpeta de Git');
+  const orden = gits.every((g, k) => g.git === gits[0].git && (!g.arriba || k === niveles.length - 1));
+  if (!orden) return no('los niveles no son de usr\\bin con, a lo sumo y arriba de todo, el de bin, de la misma carpeta de Git');
   const otro = niveles.findIndex((n, k) => n.ejecutable !== formas[k].programa);
   if (otro >= 0) return no(`el ejecutable del nivel ${nivel(otro)} no es el que nombra su línea`);
-  if (!p || !esHerramienta(p)) return { motivo: 'la consola no es de la herramienta' };
+  if (!p || !esHerramienta(p)) return { motivo: `la consola no es de la herramienta (arriba de la consola: ${p ? nombreDelProceso(p) : 'nada'})` };
   return { comando: formas[0].comando, tool: p };
 }
 
@@ -1554,7 +1568,8 @@ function negarSinVentana(motivo, ids, sesion, cuadro = null, deFondo = false, an
 
 function negarConElCuadro(motivo, ids, sesion, cuadro = null, deFondo = false, anotado = false, coordinadora = null, sinLista = null) {
   if (vaATerminal(ids)) return negarCon(motivo, ids, sesion, { terminal: true });
-  if (cuadro && cuadro.error && esDeControl(ids)) return negarSinCuadroDeControl(motivo, ids);
+  // la lista que no terminó en su plazo se dice con su propio motivo: el plazo y cómo seguir
+  if (cuadro && cuadro.error && esDeControl(ids)) return negarSinCuadroDeControl(listaSinTerminar(cuadro.error) ? cuadro.error : motivo, ids);
   // la negativa no le da a la sesión el comando de la terminal: se lo pasaba al dueño como salida (T-453). La terminal
   // sigue existiendo para quien la prefiera (guides/owner-signatures.md); el camino que se dice es el cuadro
   // una sesión que abrió la coordinadora no le muestra el cuadro a la persona (scripts/hooks/background-question-guard.js):
@@ -1601,11 +1616,17 @@ const DE_CONTROL = new Set(['control-change', 'refresh-after-main']);
 const esDeControl = (ids) => ids.length === 1 && DE_CONTROL.has(ids[0]);
 const PENDIENTES_DE_CONTROL = path.join(__dirname, '..', 'ci', 'run-base-controls.sh');
 
+// ¿el motivo es el de una lista por rango que no terminó en su plazo (signature-sources.js)?
+const listaSinTerminar = (motivo) => { try { return require('./signature-sources.js').esListaSinTerminar(motivo); } catch (_) { return false; } };
+
 /**
  * La negativa de un cambio de control sin cuadro (rutas que no se verían tal como se firman, o un --entries que no se
  * lee): no hay pregunta que aprobar, ni en la terminal con ese mismo comando. La salida es pedir las rutas de nuevo.
  */
 function negarSinCuadroDeControl(motivo, ids) {
+  // la lista que no terminó en su plazo no es un comando mal armado: se repite tal cual. Mandar a `pending` sería
+  // correr el mismo armado sin plazo, con la misma carga, para recibir el comando que ya se tiene
+  if (listaSinTerminar(motivo)) return { decision: 'deny', firmas: ids, texto: `${motivo}.` };
   return { decision: 'deny', firmas: ids, texto: `${motivo}. No hay cuadro que aprobar con este comando: corré `
     + `bash ${PENDIENTES_DE_CONTROL} pending --root <repo> --base origin/main --range origin/main...HEAD, que arma las rutas del pedido, y pedí la firma con el comando que da.` };
 }
@@ -1917,17 +1938,32 @@ function lanzadorDeControl(palabras) {
 
 /**
  * La clase de un `run-base-controls.sh approve` con `--base` (`{ clase, refirma_de?, motivo }`), con el clasificador del
- * guion de este mismo árbol, corrido en la carpeta del evento. null si no contesta.
+ * guion de este mismo árbol, corrido en la carpeta del evento. null si no contesta. `{ sinTiempo: true }` si al freno no
+ * le queda tiempo para esperarla, o si no terminó en el plazo que el reloj del freno le dejó: ahí no se sabe la clase, y
+ * tampoco queda reloj para el cuadro y la firma, así que el pedido se niega y se repite. `ahora` se pasa en las pruebas.
  */
-function clasificarConElGuion(palabras, cwd) {
+function clasificarConElGuion(palabras, cwd, env = process.env, ahora = Date.now()) {
+  // la lista puede armarse acá por primera vez, y con la máquina cargada se lleva buena parte del reloj: lo que le queda
+  // al freno se cuenta después de ella
+  const entrada = Date.now();
   // la firma por rango: con la lista que ya armó el cuadro de esta misma decisión, sin armarla otra vez (fila A10)
   const l = listaDeLaDecision(palabras, cwd);
   // sin lista no hay clase: queda en cambio de control, que firma el dueño (el guion por rango tampoco la armaría)
   if (l && l.error) return null;
   const conLista = l && Array.isArray(l.entradas) ? ['--entries', JSON.stringify(l.entradas)] : [];
   const [programa, guion] = lanzadorDeControl(palabras);
+  // como el chequeo: cuando lo consulta el freno de seguridad, la clase espera sólo lo que le queda a su reloj menos el
+  // margen. Con un plazo mayor que lo que queda nunca vencería sola: cortaría el reloj, con un aviso que no dice qué
+  // pasó. Si el reloj no le deja tiempo, o la corta antes de su plazo entero, no hay clase y el pedido se niega
+  const queda = quedaAlFreno(env, ahora + (Date.now() - entrada));
+  const plazo = queda === null ? PLAZO_DE_LA_CLASE_MS : Math.min(PLAZO_DE_LA_CLASE_MS, queda - MARGEN_DEL_FRENO_MS);
+  if (plazo < MINIMO_DEL_CHEQUEO_MS) return { sinTiempo: true };
+  const etapa = require('./owner-approvals.js').anotarEtapa;
+  etapa('clasificando la firma de controles con el guion', env);
   const r = require('child_process').spawnSync(programa, [guion, 'classify', ...palabras.slice(2), ...conLista],
-    { windowsHide: true, cwd: cwd || process.cwd(), encoding: 'utf8', timeout: 20000 });
+    { windowsHide: true, cwd: cwd || process.cwd(), encoding: 'utf8', timeout: plazo });
+  etapa('decidiendo la firma, después de clasificarla', env);
+  if (r.error && r.error.code === 'ETIMEDOUT' && plazo < PLAZO_DE_LA_CLASE_MS) return { sinTiempo: true };
   if (r.status !== 0) return null;
   try { return JSON.parse(String(r.stdout).trim().split('\n').pop()); } catch (_) { return null; }
 }
@@ -1945,6 +1981,9 @@ function listaDeLaDecision(palabras, cwd) {
   return l;
 }
 const TOPE_DE_LA_LISTA = 16000;
+// lo más que espera la clase de una firma de controles
+const PLAZO_DE_LA_CLASE_MS = 20000;
+const SIN_CLASE_A_TIEMPO = 'no llegué a saber si esta firma es un cambio de control o una refirma tras traer main antes de que corte el reloj del freno: la máquina está cargada o es lenta. No se firmó nada y no se gastó ninguna aprobación. Volvé a correr el mismo comando cuando baje la carga.';
 // la lista que el chequeo previo de `run-base-controls.sh approve` reusa en lugar de armarla (la lee el guion sólo en el
 // chequeo, y la vuelve a comprobar con sus commits y la huella del comando)
 const LISTA_DEL_CHEQUEO = 'BASE_CONTROLS_PRECHECK_LIST';
@@ -1989,10 +2028,10 @@ const CHEQUEO_ANTES_DEL_CUADRO = new Set(['designation-set', 'designation-withdr
 // lo que espera el chequeo: el ok de guardar corre además los controles del commit de cada repo, con su propio plazo de
 // 210 s (lib/save-ok.js)
 const PLAZO_DEL_CHEQUEO = { save: 240000 };
-// el de las demás: menos que los 20 s del freno entero, que antes calcula los criterios y después valida el click. Si el
+// el de las demás: menos que el reloj del freno entero, que antes calcula los criterios y después valida el click. Si el
 // guion no contesta a tiempo, la ventana se abre como siempre y el guion vuelve a comprobar todo al firmar
 const PLAZO_DEL_PRECHEQUEO_MS = 12000;
-// Con la máquina cargada, lo que corre antes del chequeo puede comerse buena parte de los 20 s, y un chequeo con su plazo
+// Con la máquina cargada, lo que corre antes del chequeo puede comerse buena parte del reloj, y un chequeo con su plazo
 // entero haría que el reloj del freno corte el comando sin abrir la ventana. Por eso, cuando lo consulta el freno de
 // seguridad (que pone en TYCON_SAFETY_DEADLINE_S el segundo en que lo corta su reloj), el chequeo usa sólo lo que le
 // queda, menos un margen para lo que viene después (armar la ventana, el registro, contestar). Si no queda ni el mínimo,
@@ -2006,9 +2045,21 @@ function quedaAlFreno(env, ahora = Date.now()) {
   return /^[1-9][0-9]{8,11}$/.test(tope) ? Number(tope) * 1000 - ahora : null;
 }
 
-/** La negativa de una firma aprobada sin tiempo para firmar: la aprobación sigue sin usar, y dice cómo seguir. */
-function sinTiempoParaFirmar(queda, ids) {
-  return { decision: 'deny', firmas: ids, texto: `al freno le quedan ${Math.max(0, Math.round(queda / 1000))} s antes de que lo corte su reloj, y no alcanzan para firmar y contestar: la aprobación sigue sin usar. Volvé a correr el mismo comando. Si se repite, subí TYCON_SAFETY_TIMEOUT_S (hasta 50) en el entorno de la herramienta, o abrí una sesión nueva: una conversación larga hace más lenta la confirmación.` };
+// El reloj del freno de seguridad, en segundos: TYCON_SAFETY_TIMEOUT_S de 1 a 50, o 50 (lo mismo que lee el freno).
+const RELOJ_MAXIMO_DEL_FRENO_S = 50;
+function relojDelFreno(env) {
+  const v = String((env || process.env).TYCON_SAFETY_TIMEOUT_S || '');
+  const n = /^[1-9][0-9]?$/.test(v) ? Number(v) : RELOJ_MAXIMO_DEL_FRENO_S;
+  return n <= RELOJ_MAXIMO_DEL_FRENO_S ? n : RELOJ_MAXIMO_DEL_FRENO_S;
+}
+
+/**
+ * La negativa de una firma aprobada sin tiempo para firmar: la aprobación sigue sin usar, y dice cómo seguir. Manda a
+ * subir el reloj sólo si se puede (debajo de 50): a quien ya lo tiene en 50, eso no le sirve.
+ */
+function sinTiempoParaFirmar(queda, ids, env) {
+  const subir = relojDelFreno(env) < RELOJ_MAXIMO_DEL_FRENO_S ? `subí TYCON_SAFETY_TIMEOUT_S (hasta ${RELOJ_MAXIMO_DEL_FRENO_S}) en el entorno de la herramienta, o ` : '';
+  return { decision: 'deny', firmas: ids, texto: `al freno le quedan ${Math.max(0, Math.round(queda / 1000))} s antes de que lo corte su reloj, y no alcanzan para firmar y contestar: la aprobación sigue sin usar. Volvé a correr el mismo comando. Si se repite, ${subir}abrí una sesión nueva: una conversación larga hace más lenta la confirmación.` };
 }
 
 /** El plazo del chequeo de `firma`, en ms: el suyo, acotado por lo que le queda al freno; 0 = no hay tiempo. */
@@ -2034,7 +2085,6 @@ function comprobarConElGuion({ firma, palabras, cwd, sesion, casa, env, via = nu
   // del pipeline y de node
   const nombre = base(palabras[0]);
   const etapa = require('./owner-approvals.js').anotarEtapa;
-  etapa(`corriendo el chequeo de ${nombre} antes de la firma`);
   const deControl = esGuionDeControl(palabras[0]);
   const [programa, guion] = deControl ? lanzadorDeControl(palabras) : [process.execPath, path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', nombre)];
   const plazo = plazoDelChequeo(firma, env);
@@ -2042,6 +2092,8 @@ function comprobarConElGuion({ firma, palabras, cwd, sesion, casa, env, via = nu
   // la firma de controles por rango lleva la lista de esta decisión; sin ella, vacía (nunca la que traiga el ambiente)
   const l = listaDeLaDecision(palabras, cwd);
   const lista = l && Array.isArray(l.entradas) && l.sello ? JSON.stringify({ entries: l.entradas, sello: l.sello }) : '';
+  // después de la lista, que anota su propia etapa si la tiene que armar: lo que corre desde acá es el chequeo
+  etapa(`corriendo el chequeo de ${nombre} antes de la firma`);
   const r = require('child_process').spawnSync(programa, [guion, ...palabras.slice(1)], { windowsHide: true, cwd: cwd || process.cwd(), encoding: 'utf8', timeout: plazo,
     env: { ...(env || process.env), ...(casa ? { HOME: casa, USERPROFILE: casa } : {}), [PRECHEQUEO]: '1', [PRECHEQUEO_VIA]: via || '', [LISTA_DEL_CHEQUEO]: lista, ...(sesion ? { CLAUDE_CODE_SESSION_ID: sesion } : {}) } });
   // lo que sigue ya no es el chequeo: si el corte llega después, no lo culpa
@@ -2181,7 +2233,7 @@ const envSwitches = () => require('./env-switches.js');
  * `escapes`: las firmas `freno` que el freno de seguridad vio en el comando (los escapes por variable y con nombre).
  * `aprobaciones`: el módulo de la aprobación explícita (owner-approvals.js), para las pruebas.
  * `delegacion(opciones)`: si la firma corre sin ventana (delegated-signing.js, las dos listas del perfil);
- * `clasificar(palabras, cwd)`: la clase de un `approve` con `--base`; `comprobar(opciones)`: el chequeo antes de la
+ * `clasificar(palabras, cwd, env, ahora)`: la clase de un `approve` con `--base`; `comprobar(opciones)`: el chequeo antes de la
  * ventana (`comprobarConElGuion`); `arbol` y `casa` se leen si faltan. `plataforma`: la de la máquina; se pasa en las
  * pruebas de la forma de Windows, y no se saca del ambiente. `lista`: `{ arnes, env }` para leer la llave de la lista de
  * firmas; se pasa en las pruebas. `topes`: los del camino corto (`{ delegado, maximo }`), para las pruebas; sin ellos,
@@ -2361,7 +2413,9 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   let refirmaDe = null;
   if (guion === CONTROL && can.palabras.includes('--base')) {
     let c = null;
-    try { c = clasificar(can.palabras, evento.cwd); } catch (_) { c = null; }
+    try { c = clasificar(can.palabras, evento.cwd, env, ahora + (Date.now() - arranque)); } catch (_) { c = null; }
+    // sin saber si es un cambio de control o una refirma no se le pide nada a nadie: nada se gastó, y se repite
+    if (c && c.sinTiempo) return { decision: 'deny', firmas: pendientes, texto: SIN_CLASE_A_TIEMPO };
     // pendientes queda sólo con la refirma porque un guion no viaja con escapes (lo niega `guion && escapes.length` arriba)
     if (c && c.clase === REFIRMA && typeof c.refirma_de === 'string') { firmaGuion = REFIRMA; refirmaDe = c.refirma_de; pendientes = [REFIRMA]; }
   }
@@ -2555,7 +2609,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
         const sinLista = coordinadora && !anotado ? porQueSinLista({ casa, pendientes, destino, sesion, cuadro }) : null;
         const r = negarSinVentana(`${donde}${rutina.motivo && !enWindows ? `, y ${rutina.motivo}` : ''}; ${a.motivo}${noSeDesvio ? `. ${noSeDesvio}` : ''}`, pendientes, paraTerminal, cuadro, deFondo, anotado, coordinadora, sinLista);
         // en Windows el click no siempre se puede comprobar (sin Git Bash, o por PowerShell): ahí la terminal sigue a mano
-        return enWindows && !/terminal/.test(r.texto) ? { ...r, texto: `${r.texto} Si el click no se puede comprobar en esta máquina, va en la terminal: ${terminalDe(pendientes, paraTerminal) || 'el mismo comando con --terminal'}.` } : r;
+        // (la lista que no terminó en su plazo no habla de ningún click: se repite el comando)
+        return enWindows && !/terminal/.test(r.texto) && !listaSinTerminar(cuadro && cuadro.error) ? { ...r, texto: `${r.texto} Si el click no se puede comprobar en esta máquina, va en la terminal: ${terminalDe(pendientes, paraTerminal) || 'el mismo comando con --terminal'}.` } : r;
       }
     }
   }
@@ -2580,7 +2635,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   let avisado = false;
   if (!delegada && !aprobada && sinVentana) avisado = true;
   // los criterios se calculan antes del chequeo del guion, que tiene su propio plazo: así lo que tarda cada uno entra en
-  // los 20 s del freno. Lo que contesten se usa más abajo, en el mismo orden de siempre
+  // el reloj del freno. Lo que contesten se usa más abajo, en el mismo orden de siempre
   if (guion === 'runtime-waiver') criteriosDelPedido(can.palabras, evento.cwd, { casa, destino, sesion, memo: criterios });
   // un cambio de control sin cuadro se niega antes del chequeo del guion, que contestaría con su propio texto («--entries
   // no es JSON») sin decir cómo pedir las rutas de nuevo
@@ -2614,7 +2669,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     // al freno de seguridad le tiene que quedar tiempo para el pedido y la respuesta: si su reloj lo corta después de
     // gastarla, el comando no corre y la aprobación queda usada. Sin ese tiempo se niega sin gastarla
     const queda = quedaAlFreno(env, ahora + (Date.now() - arranque));
-    if (queda !== null && queda < MARGEN_DEL_FRENO_MS) return sinTiempoParaFirmar(queda, pendientes);
+    if (queda !== null && queda < MARGEN_DEL_FRENO_MS) return sinTiempoParaFirmar(queda, pendientes, env);
     const u = oa.consumir(casa, aprobada.aprobacion, { ahora, firma: pendientes[0], sesion });
     if (!u.ok) return negarSinVentana(u.motivo, pendientes, paraTerminal);
   }
@@ -3198,8 +3253,9 @@ function porTerminal({ firma, sesion = null, destino = null, resumen = '', casa,
 
 /**
  * Lo que llama cada guion de firma antes de actuar: con `--terminal`, la terminal; si no, la ventana. Devuelve
- * `{ codigo, motivo?, via?, destino? }`; con 0, el renglón `-signed` ya está escrito. `propia`: la sesión sobre la que
- * actúa el guion; un registro para otra sesión destino no la firma.
+ * `{ codigo, motivo?, via?, destino?, firmada? }`; con 0, el renglón `-signed` ya está escrito. `propia`: la sesión sobre
+ * la que actúa el guion; un registro para otra sesión destino no la firma. `firmada`: la firma que se dio, cuando no es
+ * la que se pidió (la refirma tras traer main que el dueño aprobó como cambio de control).
  * `antes(via, registro)`: lo que el guion comprueba antes de la firma, con la vía ya sabida y el pedido sin gastar
  * (`{ codigo, motivo }` para no firmar; null para seguir). `extra`: campos más para el renglón `-signed` (o una función
  * que los da, llamada al firmar con `{ via, sesion, destino }`).
@@ -3235,6 +3291,7 @@ function claveDelPedido({ firma, destino, comando, argv, cwd = process.cwd(), ca
 }
 
 function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null, sesionDelClick } = {}) {
+  const pedidaComo = firma;
   antes = antes || antesDeTramite(firma);
   // sin variable de sesión (la terminal del dueño) el guion no tiene sesión propia: la dice --for-session
   if (propia === '_nosession') propia = null;
@@ -3283,8 +3340,25 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     const r = porTerminal({ firma, sesion: propia || null, destino, resumen, casa, ahora, tty: t, anotar, extra, aprobador });
     return { ...r, destino, sesion: propia || null };
   }
-  const v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal, sesionDelClick });
+  let v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal, sesionDelClick });
+  // La refirma que el freno no pudo comprobar (la clase no contestó, o se cayó) se le pidió al dueño como cambio de
+  // control, y el pedido quedó con esa firma. El guion clasifica otra vez al firmar: si ahora ve la refirma, buscaría
+  // un pedido que no existe y el Sí del dueño se perdería. Ahí usa el pedido de cambio de control y firma eso, que es
+  // lo que el dueño aprobó y la firma más fuerte de las dos. Sólo el que dio una persona: nunca la delegación, lo hecho
+  // y avisado ni la firma de trámite, y nunca al revés (una refirma aprobada no firma un cambio de control)
+  let firmada = firma;
+  if (!v.ok && firma === REFIRMA) {
+    const deUnaPersona = (via, registro) => (registro && SIN_PERSONA.has(registro.via)
+      ? { codigo: 1, motivo: 'el pedido de cambio de control no lo aprobó una persona' } : (antes ? antes(via, registro) : null));
+    const c = verificar({ firma: CONTROL, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes: deUnaPersona, terminal, sesionDelClick });
+    if (c.ok) { v = c; firmada = CONTROL; }
+    // el pedido de cambio de control está, y lo que el guion comprueba antes lo negó (la constancia ya está en la
+    // carpeta, no lo aprobó una persona): ése es el motivo, no «no hay un pedido»
+    else if (c.codigo) return { codigo: c.codigo, motivo: c.motivo };
+  }
+  // sin ninguno de los dos pedidos, el motivo es el de la firma que se pidió
   if (!v.ok) return { codigo: v.codigo || 1, motivo: v.motivo };
+  firma = firmada;
   // el registro que dejó el freno sin ventana (la delegación del perfil) firma con via: delegacion; si lo que comprobó el
   // guion antes (`antes`) la respalda con la revisión automática, con via: revision y el resumen de la revisión. El de una
   // pestaña sin permisos firma con via: avisado, y se avisa a la persona por los canales de la sesión
@@ -3312,7 +3386,8 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     (avisarSinAprobacion || ((t) => process.stderr.write(t)))(`${require('./automatic-signing.js').aviso({ firma, destino: v.registro.destino, que })}\n`);
     return { codigo: 0, via: 'delegacion', automatica: true, destino: v.registro.destino, sesion: v.registro.sesion, registro: v.registro };
   }
-  return { codigo: 0, via, destino: v.registro.destino, sesion: v.registro.sesion, registro: v.registro };
+  // `firmada`: sólo cuando no es la que se pidió (la refirma que se firmó como el cambio de control que aprobó el dueño)
+  return { codigo: 0, via, destino: v.registro.destino, sesion: v.registro.sesion, registro: v.registro, ...(firmada !== pedidaComo ? { firmada } : {}) };
 }
 
 /**
@@ -3359,9 +3434,9 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
+module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
-  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
+  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

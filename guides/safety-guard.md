@@ -151,8 +151,8 @@ comando no corre ([producción con permiso](production-with-permission.md)).
 | `pr-auto-complete-guard.js` | 20 s (`TYCON_PR_AUTO_COMPLETE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `session-cap-guard.js` | No | Pasa a los 600 s |
 | `public-push-guard.js` | 60 s | Frena en su terreno (un `gh` que publica o un `push`) y deja pasar fuera de él |
-| `on-bash-write-gate.js` | 20 s (`TYCON_BASH_GATE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
-| `safety-guard-pre.sh` | 20 s (`TYCON_SAFETY_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
+| `on-bash-write-gate.js` | 50 s (`TYCON_BASH_GATE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
+| `safety-guard-pre.sh` | 50 s (`TYCON_SAFETY_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `test-scope-guard-pre.sh` | No | Pasa a los 600 s |
 | `engram-pre-commit.sh` | No | Pasa a los 600 s |
 | `session-collision-guard.js` | No | Pasa a los 600 s |
@@ -190,10 +190,24 @@ decisión. Con una ruta en vez de `1`, anota ahí.
 
 **El chequeo antes de la ventana usa sólo lo que le queda al freno.** Antes de abrir la ventana de permiso de una firma,
 el guion comprueba si la negaría: así el «Sí» no se pierde en un comando que iba a fallar. Ese chequeo espera hasta
-12 s, pero con la máquina cargada lo que corre antes ya gastó parte de los 20 s, y el reloj del freno cortaba el comando
+12 s, pero con la máquina cargada lo que corre antes ya gastó parte del reloj, y el reloj del freno cortaba el comando
 sin abrir la ventana. Ahora el freno le pasa a la ventana el segundo en que lo corta su reloj, y el chequeo termina 3 s
 antes. Si no queda ni un segundo, no se corre. En los dos casos la ventana se abre igual y la firma la sigue dando el
 dueño: el guion vuelve a comprobar todo al firmar, así que no se pierde nada.
+
+**La lista de una firma por rango espera lo que le queda al freno.** Una firma de controles que no nombra sus archivos
+(`approve --range`) arma su lista con el guion de los controles, que lanza decenas de procesos de git. Con la máquina
+cargada o lenta ese armado tarda varias veces más, y con un plazo fijo de 15 s la firma fallaba aunque al freno le
+sobrara tiempo. Ahora espera lo que le queda al reloj del freno menos 10 s, que son para lo que sigue (la clase de la
+firma, el chequeo y el cuadro), con un piso de 15 s. La clase de la firma (cambio de control o refirma tras traer main)
+también espera sólo lo que le queda al freno; si no llega a saberla, el freno niega sin pedirle nada al dueño. Si la
+clase no contesta por otra causa, el freno le pide al dueño un cambio de control; el guion, que clasifica otra vez al
+firmar, usa ese Sí aunque vea una refirma, y firma el cambio de control que el dueño aprobó. Nunca al revés: una refirma
+aprobada no firma un cambio de control. A la coordinadora, cuando le pasa la firma al dueño, nadie la corta encima: ahí
+la lista espera hasta 40 s. La oficina sigue con 15 s, porque tiene su propio tope. Si la lista igual no termina, la
+firma no sale: el aviso dice el plazo y pide repetir el mismo comando cuando baje la carga, sin mandar a armar el pedido
+de nuevo. El guion además lee una sola vez los archivos que la base y el pedido tienen iguales. Por eso el reloj de
+`safety-guard-pre.sh` es de 50 s de fábrica: con 20 s, una firma no entraba en una máquina lenta.
 
 ## Saltear el freno: lo decide la persona
 

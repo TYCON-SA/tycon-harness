@@ -126,11 +126,15 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El arnés fija 
        Esperado: ~/.local/bin/engram y «engram 3.7.2» (si además avisa que hay una versión nueva, ignoralo). Si which no
        lo encuentra, ~/.local/bin no está en mi PATH: decime que lo agregue en <rc> y que abra otra terminal. Si dice otro
        número, PARÁ.
-   A2. Esto lo hago YO, porque hace preguntas. PARÁ y decime que en una terminal corra:
-           engram setup claude-code
-       y que a la pregunta de los permisos conteste que sí. Esperado: el setup sin error.
-   A3. sqlite3 --version. Si no está, que lo instale yo: sudo apt install -y sqlite3 (lo usan dos chequeos de salud de la
-       memoria). Después PRENDER engram.
+   A2. sqlite3 --version; jq --version. Lo que no esté, que lo instale yo: sudo apt install -y sqlite3 jq (sqlite3 lo
+       usan dos chequeos de salud de la memoria; jq, los guiones del plugin de engram). Después PRENDER engram.
+   A3. Conectar engram a Claude Code (no hace preguntas):
+           node ~/.claude/tycon-harness/scripts/setup/ensure-engram-claude.js
+       Esperado: «engram quedó conectado a Claude Code» (sin salida si ya estaba). Corre engram setup claude-code con un
+       claude que arranque: el de consola o, si no hay uno sano, el de la extensión de VS Code, y suma a las permitidas
+       de Claude Code las herramientas que guardan memoria (no las de borrar). Si dice que el claude de consola «no
+       arranca», decime que lo cambie por el instalador nativo, bajándolo y corriéndolo:  curl -fsSL https://claude.ai/install.sh -o /tmp/install-claude.sh; bash /tmp/install-claude.sh
+       Después abro las sesiones de nuevo.
    Nota: la memoria viaja en los commits sólo en los repos que tienen un archivo .engram-project
    (~/.claude/tycon-harness/guides/integrations/engram-workflow.md).
    CUANDO EL ARNÉS FIJE OTRA VERSIÓN: no se repite este paso. Se actualiza sola, de fondo, al cerrarse la última sesión
@@ -145,8 +149,8 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El arnés fija 
    base») y el lugar del respaldo. Si el arranque muestra la alarma con «Volvé a correr el guion», que lo corra; si el guion muestra
    «Para volver», vale lo del 🛑 de abajo.
    --acknowledge es sólo para una alarma que una persona ya revisó; no lo corro yo.
-   Antes del setup, el plugin nuevo de Claude Code necesita jq y curl en el PATH: sudo apt install -y jq curl.
-   Después corre engram setup claude-code (contesta que sí) y abre las sesiones de nuevo. Si en cualquier momento
+   Al terminar, el guion deja engram conectado a Claude Code (engram setup claude-code sin preguntas; jq lo instalo yo
+   con sudo apt install -y jq si avisa que falta). Después abre las sesiones de nuevo. Si en cualquier momento
    dice ⛔, PARÁ y que mande la salida completa en el pedido o issue del arnés: ⛔ es «no se pudo», y en general no se
    instaló nada ni se tocó la memoria. Si el ⛔ dice «El ejecutable cambió: para volver, …», que corra ese comando. Si
    --restore dice que volver dejaría memoria aparte (sale 2), no se corre: decide la persona. Si pide arreglar el

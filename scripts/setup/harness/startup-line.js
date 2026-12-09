@@ -99,7 +99,12 @@ function isStale(command, home, platform) {
   if (isWindows(platform) && isSuperseded(command)) return true;
   const h = home || os.homedir();
   if (!TH.livesInOwnHome(h) || command === newLine(h, platform).command) return false;
-  return conBarras(command).includes(VIEJO);
+  if (!conBarras(command).includes(VIEJO)) return false;
+  // no se mueve hacia una carpeta sin la copia fija si la de siempre la tiene: la línea quedaría llamando a un archivo que
+  // no está y el arranque no correría más (T-710, una máquina que pasó a ~/.tycon/state sin mudarse). El arranque pone
+  // antes la copia en la carpeta en uso, y recién ahí la línea pasa
+  const copia = (dir) => fs.existsSync(path.join(dir, 'harness', 'bootstrap.js')) && fs.existsSync(path.join(dir, 'harness', 'program', 'harness.js'));
+  return copia(TH.stateDir(h)) || !copia(TH.legacyStateDir(h));
 }
 
 /**

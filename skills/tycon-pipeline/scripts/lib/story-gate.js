@@ -740,6 +740,20 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  otro comando al lado): la persona lo aprueba en la ventana o con un click en su cuadro, que muestra la dirección.',
     ].filter((l) => l !== '').join('\n');
   }
+  // lo que se baja recién al correr (`git pull`) no escribe una constancia a mano: no se puede mirar antes, y no se firma
+  if (r.kind === 'control-approvals' && /se baja recién al correr/.test(f)) {
+    return [
+      '⛔ este comando baja cambios que el freno no puede mirar antes de que lleguen',
+      viaLine.replace(/\n$/, ''),
+      `  ${f}`,
+      '  Lo que baja puede traer una constancia de cambio de control, y esas sólo valen con la firma de una persona.',
+      '  Cómo seguir: bajá la rama a la copia del remoto (`git fetch origin <rama>`, sin destino local) y sumala con',
+      '  `git merge`: así el freno ve qué trae antes de sumarlo.',
+      '  Si el comando sólo NOMBRA `git pull` en un texto entre comillas (un mensaje, la descripción de un pedido): con',
+      '  un programa que puede correr un texto, ese texto cuenta como comando. Escribilo antes en un archivo y pasalo',
+      '  desde ahí (`--body-file`, `-F`).',
+    ].filter((l) => l !== '').join('\n');
+  }
   if (r.kind === 'control-approvals') {
     return [
       '⛔ una constancia de cambio de control no se escribe a mano',

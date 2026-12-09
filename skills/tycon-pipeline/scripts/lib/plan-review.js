@@ -141,13 +141,14 @@ const RAIZ = path.join(__dirname, '..', '..', '..', '..');
  * La configuración de la organización para las revisiones: `{ values, problems, raw }`. `values` sale de
  * `review-policy.normalize` (con los valores de fábrica clave por clave). Sin arnés o sin archivo, la de fábrica.
  */
-function configDeLaOrganizacion({ leer } = {}) {
+function configDeLaOrganizacion({ leer, arnes } = {}) {
   let raw = null;
   const problems = [];
   try {
     if (leer) raw = leer();
     else {
-      const TCG = require('./harness-path.js').rutaArnes();
+      // `arnes`: el árbol que nombra quien llama (el aviso de la coordinadora recibe el suyo); sin él, el de la máquina
+      const TCG = arnes || require('./harness-path.js').rutaArnes();
       const file = path.join(TCG, 'team-repos.json');
       if (fs.existsSync(file)) {
         const r = require(path.join(RAIZ, 'scripts', 'lib', 'team-repos.js')).parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
@@ -162,8 +163,9 @@ function configDeLaOrganizacion({ leer } = {}) {
       } else {
         // la variable del arnés apunta a otro lado y ahí no está la configuración que sí tiene el lugar del arnés:
         // no se toma por vacía (una sesión podría esconderla así delante de su propio comando)
+        // con el árbol nombrado por quien llama, su falta de configuración es la de fábrica: no se mira la de la máquina
         const canonica = path.join(require('./harness-path.js').enlace(), 'team-repos.json');
-        if ((process.env.TYCON_GUIDES_DIR || process.env.TCG) && fs.existsSync(canonica)) {
+        if (!arnes && (process.env.TYCON_GUIDES_DIR || process.env.TCG) && fs.existsSync(canonica)) {
           problems.push({ path: 'team-repos.json', message: `no está en ${TCG} (la variable del arnés) y sí en ${canonica}: no la tomo por vacía` });
         }
       }

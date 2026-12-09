@@ -410,6 +410,32 @@ elif grep -qE '^tasks/(todo\.md|pending-approvals\.jsonl|pending-approvals/)' < 
   fi
 fi
 
+# ── Los archivos congelados de los pendientes ──
+# El tablero es la única fuente de los pendientes: tasks/todo.md y guides/guide-update-proposals.md, donde llevan su nota
+# de congelado, no reciben pendientes nuevos. Un commit que abre en uno de los dos una deuda o una propuesta no entra: se
+# anota por la puerta (scripts/tools/pending.js). Cerrar, reescribir o mover lo que estaba sigue pudiendo hacerse, y un
+# archivo sin la nota no se mira. Se suma al control de las aprobaciones de arriba. Corre si el commit toca alguno de
+# los dos: en el arnés no están, y el repo que los tiene corre el mismo guion. Sin el guion, o con el guion que no
+# puede mirar, frena. Casos: scripts/tests/hook-delegation.test.js · scripts/tests/pending-outside-door.test.js
+FROZEN_PENDING="${TCG:-$REPO_ROOT}/scripts/ci/check-frozen-pending.js"
+if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/check-frozen-pending.js; then :
+elif grep -qE '^(tasks/todo\.md|guides/guide-update-proposals\.md)$' < <(printf '%s\n' "$STAGED_ALL"); then
+  echo "▸ pre-commit: los archivos congelados de los pendientes…"
+  if [ ! -f "$FROZEN_PENDING" ]; then
+    echo "⛔ COMMIT RECHAZADO — no encontré $FROZEN_PENDING, así que NO pude mirar los archivos congelados de los pendientes. No medido no es verde. Si el checkout está incompleto: git checkout scripts/ci/check-frozen-pending.js" >&2
+    exit 1
+  fi
+  FROZEN_PENDING_RC=0
+  node "$FROZEN_PENDING" --repo "$REPO_ROOT" || FROZEN_PENDING_RC=$?
+  if [ "$FROZEN_PENDING_RC" = 1 ]; then
+    echo "⛔ COMMIT RECHAZADO — abre un pendiente en un archivo congelado (arriba dice cuál y cómo anotarlo en el tablero)." >&2
+    exit 1
+  elif [ "$FROZEN_PENDING_RC" != 0 ]; then
+    echo "⛔ COMMIT RECHAZADO — no pude mirar los archivos congelados de los pendientes: no medido no es verde." >&2
+    exit 1
+  fi
+fi
+
 # ── Cuatro reglas que veían la CI pública o la noche, sobre lo que trae el commit ──
 # `| grep -q` con pipefail en un .sh, una prueba que depende de un sha o de una hora que cambian, y el conteo del
 # catálogo de reglas cuando el commit toca agents/ o el catálogo, y (aviso, no freno) el inventario de los controles

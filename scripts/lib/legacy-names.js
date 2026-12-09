@@ -1418,7 +1418,8 @@ const expandTilde = (p, home) => (typeof p === 'string' && /^~(?=$|[\\/])/.test(
  * Los archivos de la máquina que mira `--reroot` (y `doctor`), con un nombre que no lleva la carpeta de la persona.
  * Una carpeta que no se puede listar (sin permiso, un disco que falla) no es una carpeta vacía: va en la lista como
  * `{ file, label, type: 'folder', unreadable: <código> }`, y quien recorre la lista lo dice en sus notas en lugar de
- * dar por mirado lo que tiene adentro. Sólo una carpeta que no existe cuenta como «no hay».
+ * dar por mirado lo que tiene adentro. Sólo una carpeta que no existe cuenta como «no hay». De los comandos se miran
+ * también las subcarpetas, y el nombre de cada uno lleva la suya (`commands/<subcarpeta>/<archivo>`).
  */
 function rerootFiles({ home, env = process.env, tree = null }) {
   const settings = env.TYCON_SETTINGS_PATH || path.join(home, '.claude', 'settings.json');
@@ -1450,9 +1451,42 @@ function rerootFiles({ home, env = process.env, tree = null }) {
   };
   const agents = env.TYCON_LAUNCHAGENTS_DIR || path.join(home, 'Library', 'LaunchAgents');
   for (const n of list(agents, 'LaunchAgents', '.plist')) out.push({ file: path.join(agents, n), label: `LaunchAgents/${n}`, type: 'plist' });
-  // los comandos de barra PROPIOS de la persona (los que trae el árbol son copias gestionadas: arriba)
-  const commands = path.join(home, '.claude', 'commands');
-  for (const n of list(commands, 'commands', '.md')) if (!source(path.join('commands', n))) out.push({ file: path.join(commands, n), label: `commands/${n}`, type: 'text' });
+  // los comandos de barra PROPIOS de la persona (los que trae el árbol son copias gestionadas: arriba), con los de sus
+  // subcarpetas, que Claude Code también carga. Un enlace a una carpeta se sigue, y cada carpeta real se recorre una vez
+  // (un enlace que vuelve hacia arriba no da vueltas). Primero los archivos de una carpeta, después sus subcarpetas.
+  // El instalador copia sólo los de la raíz: adentro de una subcarpeta no hay copias gestionadas, todo es de la persona.
+  // La carpeta de git y la de dependencias de una subcarpeta enlazada a un repo no son comandos: no se entra
+  const NOT_COMMANDS = new Set(['.git', 'node_modules']);
+  const seen = new Set();
+  const walk = (dir, rel) => {
+    let key = dir;
+    try { key = fs.realpathSync(dir); } catch (_) { /* no existe o no se llega: lo dice el listado de abajo */ }
+    if (seen.has(key)) return;
+    seen.add(key);
+    const unreadable = (file, label, e) => out.push({ file, label, type: 'folder', unreadable: (e && e.code) || 'error' });
+    let items;
+    try { items = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0))); } catch (e) {
+      if (!NO_EXISTE.has(e && e.code)) unreadable(dir, rel.join('/'), e);
+      return;
+    }
+    const folders = [];
+    for (const it of items) {
+      const file = path.join(dir, it.name);
+      let folder = it.isDirectory();
+      if (!folder && it.isSymbolicLink()) {
+        try { folder = fs.statSync(file).isDirectory(); } catch (e) {
+          // un enlace que se apunta a sí mismo no tiene nada detrás, se llame como se llame
+          if ((e && e.code) === 'ELOOP') continue;
+          // uno que no se pudo seguir y no es un comando: lo que haya detrás quedó sin mirar (uno colgado no tiene nada)
+          if (!NO_EXISTE.has(e && e.code) && !it.name.endsWith('.md')) { unreadable(file, [...rel, it.name].join('/'), e); continue; }
+        }
+      }
+      if (folder) { if (!NOT_COMMANDS.has(it.name)) folders.push(it.name); continue; }
+      if (it.name.endsWith('.md') && !(rel.length === 1 && source(path.join(...rel, it.name)))) out.push({ file, label: [...rel, it.name].join('/'), type: 'text' });
+    }
+    for (const n of folders) walk(path.join(dir, n), [...rel, n]);
+  };
+  walk(path.join(home, '.claude', 'commands'), ['commands']);
   return out;
 }
 const isBinaryPlist = (buf) => buf.subarray(0, 6).toString('latin1') === 'bplist' || buf.includes(0);
