@@ -1175,7 +1175,13 @@ function codegraphInstall({ tree, env = process.env, platform = process.platform
   if (!fs.existsSync(script)) return { ok: false, note: `CodeGraph no se pudo instalar (no está ${script}); el arnés quedó instalado` };
   const r = spawnSync(win ? 'pwsh' : 'bash', win ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-ToolOnly'] : [script, '--tool-only'],
     { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10 * 60 * 1000, windowsHide: true });
-  if (r.status === 0) return { ok: true, note: 'CodeGraph: instalado (lo usa tu organización) — para usarlo en un repo, reiniciá Claude Code y aprobá el servidor; el modo automático se saca con install-codegraph --tool-only --no-auto' };
+  if (r.status === 0) {
+    // en Windows, si sumó la carpeta de los globales de npm al PATH del usuario, lo dice: hasta reabrir VS Code, ni la
+    // sesión ni el gancho de CodeGraph la ven
+    const added = String(r.stdout || '').split('\n').map((l) => l.trim()).find((l) => /^sume .+ al PATH del usuario/.test(l));
+    return { ok: true, note: 'CodeGraph: instalado (lo usa tu organización) — para usarlo en un repo, reiniciá Claude Code y aprobá el servidor; el modo automático se saca con install-codegraph --tool-only --no-auto'
+      + (added ? ` — ${added} Reabrí VS Code (no sólo Claude Code) para que CodeGraph ande.` : '') };
+  }
   const why = r.error ? r.error.message : String(r.stderr || r.stdout || `salió con ${r.status}`).trim().split('\n').pop().slice(0, 200);
   return { ok: false, note: `CodeGraph no se pudo instalar (${why}); el arnés quedó instalado — reintentá con: ${retry}` };
 }

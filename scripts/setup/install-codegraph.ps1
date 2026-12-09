@@ -102,17 +102,36 @@ $CodegraphCmd = Get-Command codegraph -ErrorAction SilentlyContinue
 # codegraph queda instalado y «no está». Se lo busca ahí y se suma esa carpeta a esta sesión. En Windows, si falta en el
 # PATH del usuario, se suma también ahí (lo mismo que hace el instalador de Node), para las sesiones nuevas y su gancho.
 if (-not $CodegraphCmd) {
-    $npmPrefix = (& npm config get prefix 2>$null | Out-String).Trim()
+    # node escribe en UTF-8: con la página de códigos de la consola, una carpeta con tilde o eñe se leería mal
+    $prevEncoding = [Console]::OutputEncoding
+    try { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $npmPrefix = (& npm config get prefix 2>$null | Select-Object -Last 1 | Out-String).Trim() }
+    finally { [Console]::OutputEncoding = $prevEncoding }
     $npmBin = if ($IsWindows) { $npmPrefix } else { Join-Path $npmPrefix 'bin' }
     if ($npmPrefix -and (Test-Path -LiteralPath $npmBin -PathType Container)) {
         $env:PATH = $npmBin + [IO.Path]::PathSeparator + $env:PATH
         $CodegraphCmd = Get-Command codegraph -ErrorAction SilentlyContinue
         if ($CodegraphCmd -and $IsWindows) {
-            $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-            $inUserPath = @(($userPath -split ';') | Where-Object { $_.TrimEnd('\') -ieq $npmBin.TrimEnd('\') }).Count -gt 0
-            if (-not $inUserPath) {
-                [Environment]::SetEnvironmentVariable('Path', ($(if ($userPath) { $userPath.TrimEnd(';') + ';' } else { '' }) + $npmBin), 'User')
-                Write-Host "   sume $npmBin (los programas globales de npm) al PATH del usuario: las ventanas abiertas antes lo ven al reabrirse."
+            try {
+                # el PATH del usuario se lee y se escribe tal cual está en el registro (con sus %VARIABLES% sin expandir y
+                # como REG_EXPAND_SZ): [Environment]::SetEnvironmentVariable lo dejaría expandido y como texto fijo
+                $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+                $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                $norm = { param($d) [Environment]::ExpandEnvironmentVariables("$d".Trim().Trim('"')).Replace('/', '\').TrimEnd('\') }
+                $target = & $norm $npmBin
+                $inUserPath = @(($raw -split ';') | Where-Object { $_ -and ((& $norm $_) -ieq $target) }).Count -gt 0
+                if (-not $inUserPath) {
+                    $key.SetValue('Path', ($(if ($raw) { $raw.TrimEnd(';') + ';' } else { '' }) + $npmBin), [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                    # que las ventanas que se abran desde ahora (el Explorador, el menú Inicio) lean el PATH nuevo
+                    if (-not ('Tycon.EnvBroadcast' -as [type])) {
+                        Add-Type -Namespace Tycon -Name EnvBroadcast -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint Msg, System.UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out System.UIntPtr lpdwResult);'
+                    }
+                    $result = [UIntPtr]::Zero
+                    [void][Tycon.EnvBroadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+                    Write-Host "   sume $npmBin (los programas globales de npm) al PATH del usuario: las ventanas abiertas antes lo ven al reabrirse."
+                }
+                $key.Close()
+            } catch {
+                Write-Host "   no pude sumar $npmBin al PATH del usuario ($($_.Exception.Message)): sumala a mano; codegraph quedo instalado ahi."
             }
         }
     }

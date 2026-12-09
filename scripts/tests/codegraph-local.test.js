@@ -223,3 +223,20 @@ exit 0
   assert.doesNotMatch(out, /no quedo en PATH/);
   assert.ok(out.includes(path.join(prefix, 'bin', 'codegraph')), `dice la ruta donde lo encontró:\n${out}`);
 });
+
+test('T11 HarnessNote_SaysThePathWasAdded: si el instalador de Windows sumó la carpeta de npm al PATH, la nota del arnés lo dice y pide reabrir VS Code', { skip: onWindows || (!PWSH_BIN && 'sin pwsh') }, () => {
+  // 🔴 rojo si: con salida 0 la nota es fija y el aviso se pierde; la persona reinicia Claude Code en la misma ventana,
+  // el gancho no ve codegraph y sale callado
+  const tree = tmp('cgl-tree-');
+  fs.mkdirSync(path.join(tree, 'scripts', 'setup'), { recursive: true });
+  const said = 'sume C:\\Users\\nuevo\\AppData\\Roaming\\npm (los programas globales de npm) al PATH del usuario: las ventanas abiertas antes lo ven al reabrirse.';
+  fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), `Write-Host "   ${said}"\nexit 0\n`);
+  const env = { PATH: [path.dirname(PWSH_BIN), '/usr/bin', '/bin'].join(path.delimiter), HOME: tmp('cgl-home-') };
+  const r = H.codegraphInstall({ tree, env, platform: 'win32' });
+  assert.strictEqual(r.ok, true, r.note);
+  assert.ok(r.note.includes(said), r.note);
+  assert.match(r.note, /reabrí VS Code/i);
+  // sin ese renglón, la nota de siempre
+  fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), 'exit 0\n');
+  assert.doesNotMatch(H.codegraphInstall({ tree, env, platform: 'win32' }).note, /PATH del usuario/);
+});
