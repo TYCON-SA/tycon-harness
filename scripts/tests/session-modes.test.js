@@ -167,7 +167,8 @@ fs.appendFileSync(${JSON.stringify(path.join(t.root, 'calls.log'))}, JSON.string
 const sessions = ${JSON.stringify(path.join(t.home, '.claude', 'sessions'))};
 const base = { pid: ${process.pid}, nameSource: 'user', kind: 'bg', status: 'idle', startedAt: Date.now(), statusUpdatedAt: Date.now(), cwd: process.cwd() };
 if (a[0] === 'respawn') fs.writeFileSync(path.join(sessions, 'sid-r.json'), JSON.stringify({ ...base, sessionId: 'sid-r', name: 'Vizcacha', jobId: a[1] }));
-if (a[0] === '--bg') { const sid = a[a.indexOf('--resume') + 1]; fs.writeFileSync(path.join(sessions, sid + '.json'), JSON.stringify({ ...base, sessionId: sid, name: a[a.indexOf('-n') + 1], jobId: 'ffff9999' })); }
+// como Claude Code: la retomada arranca con otra conversación y otro id de fondo
+if (a[0] === '--bg') fs.writeFileSync(path.join(sessions, 'sid-retomada.json'), JSON.stringify({ ...base, sessionId: 'sid-retomada', name: a[a.indexOf('-n') + 1], jobId: 'ffff9999' }));
 `);
   return { bin: process.execPath, prefix: [script] };
 }
@@ -190,7 +191,8 @@ test('T719d Relaunch_ConElModoDeLaCoordinadora: en otro modo se retoma con el de
   assert.deepStrictEqual(c.argv.slice(0, -2), ['--bg', '--resume', RESUMED_SID, '-n', 'Vizcacha', '--remote-control', '--model', 'opus', '--permission-mode', 'bypassPermissions']);
   assert.match(c.argv[c.argv.length - 1], /te relanzó en modo «bypassPermissions» \(estabas en «auto»\)/);
   assert.strictEqual(fs.realpathSync.native(c.cwd), fs.realpathSync.native(work), 'se retoma en su carpeta');
-  assert.deepStrictEqual(C.launchedBy({ home: t.home, sid: RESUMED_SID }), { launched: true });
+  // 🔴 mutación: buscarla por su id viejo no la encuentra (vuelve con otro) y no la anota
+  assert.deepStrictEqual(C.launchedBy({ home: t.home, sid: 'sid-retomada' }), { launched: true });
   // con el mismo modo, respawn tal cual
   const t2 = toy();
   coordTranscript(t2, 'auto');

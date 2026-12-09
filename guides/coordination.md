@@ -172,7 +172,7 @@ corre `claude stop` con él. No borra nada, y la sesión se retoma con `coordina
 como abierta por la coordinadora. Desde la coordinadora, `relaunch` la vuelve a lanzar con el modo de ella: con el
 mismo modo corre `claude respawn <id>`, y con otro la retoma con `claude --bg --resume <conversación>` y las mismas
 opciones con que corría (su nombre, su modelo, sus carpetas extra), cambiando sólo `--permission-mode`, porque
-`respawn` repite el modo viejo. Si su carpeta ya no existe, no la relanza y lo dice. La coordinadora no elige otro modo
+`respawn` repite el modo viejo. Retomada así, Claude Code le da otro id de fondo (medido el 2026-12-09 con la versión 2.1.340): `relaunch` la reconoce por su nombre y su carpeta. Si su carpeta ya no existe, no la relanza y lo dice. La coordinadora no elige otro modo
 que el suyo. Desde la terminal de una persona, `--mode <modo>` lo elige, y sin `--mode` queda el que tenía. Una sesión
 relanzada a mano con `claude --bg --resume` no queda anotada como abierta por la coordinadora: por eso conviene
 `relaunch`. A mano, `claude stop <id>` y

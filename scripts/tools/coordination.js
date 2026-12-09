@@ -4646,8 +4646,11 @@ function relaunch(opts = {}) {
   const unsure = failed === 'ETIMEDOUT';
   if (failed && !unsure) return no(`${id}: no la pude relanzar (${failed}), ${nada}${job.note}`);
   const waitMs = Number.isFinite(opts.waitMs) ? opts.waitMs : LAUNCH_TIMEOUT_MS;
-  // retomada con otro modo, Claude Code puede darle otro id de fondo: se la reconoce también por su conversación
-  const relaunched = (m) => liveWithId(m) || (plan.resume ? [...m.entries()].find(([o, x]) => x.alive && /^(bg|background)$/.test(String(x.kind)) && (o === plan.resume.sessionId || x.sessionId === plan.resume.sessionId)) || null : null);
+  // retomada con otro modo, Claude Code le da otro id de conversación y otro id de fondo (medido con 2.1.340): se la
+  // reconoce por su nombre y su carpeta, arrancada desde que se la lanzó, como reconoce el registro a las que abrió `open`
+  const isResumed = (x) => x.alive && /^(bg|background)$/.test(String(x.kind)) && x.name === listedName(plan.resume.name)
+    && x.cwd && realDir(x.cwd) === realDir(plan.resume.cwd) && Number.isFinite(x.startedAt) && x.startedAt >= now - LAUNCHED_EARLY_MS;
+  const relaunched = (m) => liveWithId(m) || (plan.resume ? [...m.entries()].find(([, x]) => isResumed(x)) || null : null);
   let found = relaunched(read().m);
   for (const until = Date.now() + waitMs; !found && Date.now() < until; found = relaunched(read().m)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
   if (!found && unsure) return { ok: false, message: oneLine(`El lanzador no volvió a tiempo y no la vi viva: no sé si la relanzó (${id}). Mirá con /wip; no la anoté como abierta por la coordinadora.`) };
