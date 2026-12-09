@@ -914,3 +914,26 @@ test('T-731R1 SitioViejo_NoRecibeLosCamposNuevos @t-731 — sin «campos» en la
     assert.match(tabla.texto, /\| T-1 \| Una en llano \| En curso \| nada tuyo \| Hoy \|/);
   } finally { await sitio.cerrar(); }
 });
+
+test('T40 BoardRemote_SitioSinTablero_SinCopia_LaPuertaLeeElLocal @issue-2513', async () => {
+  // 🔴 rojo si: con la clave aprobada, sin copia guardada y un sitio que todavía no tiene tablero, board.js check dice
+  // «el tablero es el local» pero no lo deja anotado, y la puerta de los pendientes sigue creyendo que el tablero vive
+  // en el sitio (no_medido: el cierre de una historia queda sin salida)
+  const sitio = await sitioDePrueba();
+  try {
+    const m = maquina(sitio);
+    assert.strictEqual(BR.leerCopia(m), null, 'sin copia guardada, como una máquina que nunca leyó el tablero del sitio');
+    assert.match((await correr(m, sitio.base, ['check'])).texto, /el tablero es el local: el sitio no tiene tablero todavía/);
+    assert.strictEqual(BR.sharedMode(m), false);
+    assert.strictEqual(BR.usaElSitio(m), false, 'la copia dice que el tablero es el local');
+    assert.strictEqual(BR.leerCopia(m).site, sitio.base, 'la copia recuerda el sitio');
+    const SC = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'site-connector.js'));
+    const r = SC.run('pending.list', {}, { stateDir: m, home: tmp('casa-') });
+    assert.deepStrictEqual(r, { ok: true, value: [] }, JSON.stringify(r));
+    // con una copia de antes que decía compartido, check también la corrige
+    const vieja = maquina(sitio);
+    BR.escribirCopia(vieja, { compartido: true, site: sitio.base, filas: [] });
+    await correr(vieja, sitio.base, ['check']);
+    assert.strictEqual(BR.sharedMode(vieja), false);
+  } finally { await sitio.cerrar(); }
+});

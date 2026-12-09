@@ -731,7 +731,9 @@ async function decidir(sdir, site, { zona, now, pausa }) {
     lines.push(...d.lines);
     l = await leerDelSitio(sdir, site, { zona });
   }
-  const marcarLocal = () => { if (copia) mezclarCopia(sdir, { compartido: false }); };
+  // el sitio contestó que el tablero es el local: la copia lo dice, aunque no hubiera una. Sin ella, con la clave
+  // aprobada, quien lee sin red (la puerta de los pendientes, usaElSitio) seguiría creyendo que vive en el sitio
+  const marcarLocal = () => mezclarCopia(sdir, { compartido: false, site });
   // `cae`: la máquina tiene sitio y clave aprobada, le preguntó al sitio y el tablero quedó en el local. `siempre` cuando
   // algo no anda (sin conexión, el candado, la máquina que no puede escribir); `al-dia` en los estados que la guía da por
   // normales (un sitio viejo, sin centro, sin migrar, sin disco): se dice una vez por día y por motivo
