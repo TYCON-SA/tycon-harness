@@ -29,7 +29,9 @@ const { spawnSync } = require('child_process');
 const TODO = 'tasks/todo.md';
 const PROPOSALS = 'guides/guide-update-proposals.md';
 // una casilla abierta de primer nivel (hasta un espacio adelante), con cualquiera de las tres viñetas
-const ABIERTA = /^ ?[-*+] \[ \] (.*)$/;
+// una casilla abierta de primer nivel, con uno o más espacios o tabuladores después de la viñeta y de la casilla: la
+// lectura que tenía el control de las aprobaciones de la lista, retirado en T-639
+const ABIERTA = /^ ?[-*+][ \t]+\[ \][ \t]+(.*)$/;
 const CLAVE = /^\[([A-Za-z0-9._:-]+)\]/;
 const SECCION = /^## (.+)$/;
 // la marca que deja la mudanza en un archivo congelado

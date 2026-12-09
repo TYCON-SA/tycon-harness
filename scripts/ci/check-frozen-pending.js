@@ -9,11 +9,12 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * Compara lo que va al commit (el índice) con el último commit, por clave, con la misma lectura que el aviso de arranque
  * (scripts/lib/pending/outside-door.js): cerrar, reescribir o mover un pendiente que ya estaba sigue pudiendo
- * hacerse. En un merge en curso, lo que ya traía el otro padre no lo abre este commit. Se suma al control de las
- * aprobaciones de la lista (check-pending-approvals.js).
+ * hacerse. En un merge en curso, lo que ya traía el otro padre no lo abre este commit. Sacarle la marca de congelado a
+ * uno de los dos tampoco entra. Es el único control de esos dos archivos: el de las aprobaciones de la lista se retiró
+ * (T-639).
  *
  * Uso: node scripts/ci/check-frozen-pending.js [--repo <dir>]
- * Salida: 0 no abre nada · 1 abre un pendiente en un archivo congelado (dice cuál y qué hacer) · 2 uso · 3 no medido
+ * Salida: 0 no abre nada · 1 abre un pendiente en un archivo congelado o le saca la marca (dice cuál y qué hacer) · 2 uso · 3 no medido
  * (git no contestó): «no medido» no es verde.
  * Casos: scripts/tests/pending-outside-door.test.js
  */
@@ -55,6 +56,7 @@ function main(argv = process.argv.slice(2)) {
   if (a.error) { console.error(`check-frozen-pending.js: ${a.error}`); return 2; }
   const OD = require(path.join(__dirname, '..', 'lib', 'pending', 'outside-door.js'));
   const abiertos = [];
+  const sinMarca = [];
   const parents = mergeParents(a.repo);
   for (const f of ARCHIVOS) {
     const antes = mostrar(a.repo, 'HEAD', f);
@@ -62,6 +64,9 @@ function main(argv = process.argv.slice(2)) {
     if (antes === null || despues === null) { console.error(`⛔ no pude leer ${f} del último commit o del índice: no medido.`); return 3; }
     // sólo los archivos congelados por la mudanza (la marca, antes o después): un todo.md sin ella no es de la puerta
     if (!OD.congelado(antes, despues)) continue;
+    // la marca no se saca: sin ella el archivo deja de mirarse y el commit siguiente abriría lo que quisiera. Borrar el
+    // archivo entero sigue pudiendo hacerse
+    if (OD.congelado(antes) && despues !== '' && !OD.congelado(despues)) sinMarca.push(f);
     let opened = OD.abiertos(f, antes, despues);
     // en un merge en curso, lo que ya traía otro padre no es nuevo: queda lo que el commit abre contra todos
     for (const p of parents) {
@@ -73,7 +78,8 @@ function main(argv = process.argv.slice(2)) {
     }
     for (const h of opened) abiertos.push({ f, ...h });
   }
-  if (!abiertos.length) return 0;
+  for (const f of sinMarca) console.error(`⛔ ${f} está congelado (T-596): este commit le saca la marca «${OD.MARCA}». Dejala donde estaba: los pendientes se anotan por la puerta (scripts/tools/pending.js).`);
+  if (!abiertos.length) return sinMarca.length ? 1 : 0;
   for (const h of abiertos) console.error(`⛔ ${h.f} está congelado (T-596): este commit abre ${h.kind === 'deuda' ? 'la deuda' : 'la propuesta'} «${h.key.slice(0, 100)}».`);
   console.error(`   Anotala por la puerta y sacala del archivo: node "${path.join(__dirname, '..', 'tools', 'pending.js')}" create --kind ${abiertos[0].kind} --key <clave> --title "…" [--detail …] [--story <id>]`);
   return 1;
