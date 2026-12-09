@@ -520,7 +520,7 @@ function onPrompt(payload, env) {
     const names = run.notices.filter(validName);
     const bad = run.notices.filter((n) => !validName(n));
     const nowDelivered = (delivered || []).concat(bad);
-    if (bad.length) acc.system.push(`⚠️ la corrida de avisos de arranque nombra avisos que no valen (${bad.map((n) => JSON.stringify(n)).join(', ')}): no se entregan.`);
+    if (bad.length) acc.system.push(`⚠️ la ejecución de avisos de arranque nombra avisos que no valen (${bad.map((n) => JSON.stringify(n)).join(', ')}): no se entregan.`);
     const fresh = names.filter((n) => ready.includes(n) && !nowDelivered.includes(n));
     const pending = names.filter((n) => !ready.includes(n));
     if (pending.length && runnerGone) {
