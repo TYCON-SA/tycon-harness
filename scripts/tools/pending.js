@@ -7,10 +7,12 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * propuesta: ninguno las escribe en un archivo propio (`tasks/todo.md` quedó congelado).
  *
  *   node pending.js list   [--kind <kind>] [--story <id>] [--json]
- *   node pending.js create --kind <kind> --key <clave> --title <título> [--detail <texto> | --detail-file <archivo>]
+ *   node pending.js create --kind <kind> --key <clave> --title <título> [--short <corto>] [--detail <texto> | --detail-file <archivo>]
  *                          [--story <id>] [--json]
  *   node pending.js close  --id <id> --outcome hecho|descartado --reason <texto> [--json]
  *
+ * `--short`: el pendiente en castellano llano, hasta 70 letras; es el que lee el dueño en su tabla. Sin él va el título, si
+ * entra; si no, el tablero no lo anota y lo dice.
  * `kind`: deuda o propuesta-guia (las propuestas de instintos y las fichas tienen su ciclo propio). `--story` en `list`
  * deja sólo los de esa historia (por su campo, o porque su clave la nombra; el título no cuenta). Crear con una clave que
  * ya está abierta devuelve el mismo pendiente: se puede correr dos veces.
@@ -21,9 +23,9 @@ const fs = require('fs');
 const path = require('path');
 
 const PD = require(path.join(__dirname, '..', 'lib', 'pending', 'pending.js'));
-const USO = 'uso: pending.js list [--kind <kind>] [--story <id>] [--json] · create --kind <kind> --key <clave> --title <título> '
+const USO = 'uso: pending.js list [--kind <kind>] [--story <id>] [--json] · create --kind <kind> --key <clave> --title <título> [--short <corto>] '
   + '[--detail <texto> | --detail-file <archivo>] [--story <id>] [--json] · close --id <id> --outcome hecho|descartado --reason <texto> [--json]';
-const CON_VALOR = new Set(['--kind', '--key', '--title', '--detail', '--detail-file', '--story', '--id', '--outcome', '--reason']);
+const CON_VALOR = new Set(['--kind', '--key', '--title', '--short', '--detail', '--detail-file', '--story', '--id', '--outcome', '--reason']);
 
 /** Los argumentos: `{ cmd, o, json }` o `{ error }`. */
 function leer(argv) {
@@ -53,6 +55,7 @@ function pedido(cmd, o) {
   const args = { kind: o.kind, key: o.key, title: o.title };
   if (detail) args.detail = detail;
   if (o.story) args.story = o.story;
+  if (o.short) args.short = o.short;
   return { op: 'pending.create', args };
 }
 

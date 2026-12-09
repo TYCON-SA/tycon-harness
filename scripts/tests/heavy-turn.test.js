@@ -1324,3 +1324,74 @@ test('HT-T580b GiveTurn_PaseConReserva_PortonConArranca_SoloLaCoordinadora @T-58
   const otra = HT.giveTurn({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-bea' }, to: 's-ana', what: 'pase' });
   assert.deepStrictEqual([otra.ok, otra.code], [false, 2]);
 });
+
+// ── La reserva viva se ve y no se pisa sin decirlo (T-693) ───────────────────────────────────────────────────────────
+
+// 🔴 mutación: `holders` que dice «nadie» con una reserva vigente (el 8/12 la coordinadora le creyó y pisó la reserva de
+// otra sesión), `reserve` que reemplaza callada la reserva de otra sesión, o `--replace` que no dice a quién le quitó el
+// turno.
+test('HT-T693 Holders_MuestraLaReserva_Y_ReserveNoPisaUnaAjenaSinReplace @T-693', () => {
+  const m = toy();
+  addSession(m, 's-ana', 'Ana');
+  installed(m);
+  const cli = (...a) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'), ...a],
+    { env: { ...machineEnv(m), CLAUDE_CODE_SESSION_ID: COORD }, encoding: 'utf8', windowsHide: true });
+  const coord = { CLAUDE_CODE_SESSION_ID: COORD };
+  const saved = () => JSON.parse(fs.readFileSync(coordFile(m, 'suite-reserve.json'), 'utf8'));
+  assert.strictEqual(cli('holders').stdout.trim(), 'nadie');
+  // la reserva para el pase de Uma: holders la muestra, de quién es, para qué y hasta cuándo
+  assert.strictEqual(cli('reserve', '--for', 'pase T-645', '--to', 's-uma').status, 0);
+  const seen = cli('holders').stdout;
+  assert.doesNotMatch(seen, /nadie/);
+  assert.match(seen, /reservado para «pase T-645» de Uma \(la puso Coordinadora, desde las \d\d:\d\d; vale hasta las \d\d:\d\d o hasta release --reserve\)/);
+  const hm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  assert.match(seen, new RegExp(`desde las ${hm(saved().at)}; vale hasta las ${hm(saved().at + HT.RESERVE_MS)} `), 'el plazo es el de reserveInForce');
+  assert.deepStrictEqual(JSON.parse(cli('holders', '--json').stdout), [], 'el --json sigue siendo la lista de ejecuciones');
+  // reservar para otra sesión no la pisa: dice de quién es y cómo reemplazarla a conciencia
+  const pisa = HT.reserve({ home: m.home, arnes: m.arnes, env: coord, what: 'pase T-649', to: 's-ana' });
+  assert.deepStrictEqual([pisa.ok, pisa.code], [false, HT.BUSY_EXIT]);
+  assert.match(pisa.message, /«pase T-645» de Uma/);
+  assert.match(pisa.message, /--replace/);
+  assert.strictEqual(saved().to, 's-uma');
+  // tampoco una reserva sin sesión encima de la de Uma
+  assert.strictEqual(HT.reserve({ home: m.home, arnes: m.arnes, env: coord, what: 'revisores' }).ok, false);
+  assert.strictEqual(saved().to, 's-uma');
+  // para la misma sesión es renovarla, como siempre
+  assert.strictEqual(HT.reserve({ home: m.home, arnes: m.arnes, env: coord, what: 'pase T-645, vuelta 4', to: 's-uma' }).ok, true);
+  assert.strictEqual(saved().what, 'pase T-645, vuelta 4');
+  // el reemplazo pedido a conciencia sale bien y dice a quién avisarle
+  const repl = HT.reserve({ home: m.home, arnes: m.arnes, env: coord, what: 'pase T-649', to: 's-ana', replace: true });
+  assert.strictEqual(repl.ok, true, repl.message);
+  assert.match(repl.message, /reemplaza la de «pase T-645, vuelta 4» de Uma: avisale que ya no tiene el turno/);
+  assert.strictEqual(saved().to, 's-ana');
+  // el turno libre que da owner-wait tampoco pisa una reserva viva
+  assert.strictEqual(HT.giveTurn({ home: m.home, arnes: m.arnes, env: coord, to: 's-uma', what: 'pase adversarial' }).ok, false);
+  assert.strictEqual(saved().to, 's-ana');
+  // por la línea de comandos: 77 y de quién es; con --replace, sale
+  const sin = cli('reserve', '--for', 'pase T-645', '--to', 's-uma');
+  assert.strictEqual(sin.status, HT.BUSY_EXIT, sin.stdout + sin.stderr);
+  assert.match(sin.stderr, /«pase T-649» de Ana/);
+  const con = cli('reserve', '--for', 'pase T-645', '--to', 's-uma', '--replace');
+  assert.strictEqual(con.status, 0, con.stderr);
+  assert.match(con.stdout, /de Ana: avisale/);
+  // vencida sin soltar tampoco se pisa callada: lo reservado puede seguir corriendo
+  const later = saved().at + HT.RESERVE_MS + 1000;
+  const vencida = HT.reserve({ home: m.home, arnes: m.arnes, env: coord, what: 'pase T-649', to: 's-ana', now: later });
+  assert.deepStrictEqual([vencida.ok, vencida.code], [false, HT.BUSY_EXIT]);
+  assert.match(vencida.message, /«pase T-645» de Uma .*vencida a las \d\d:\d\d sin soltarse.*Preguntale a Uma si terminó/);
+  assert.strictEqual(HT.reserve({ home: m.home, arnes: m.arnes, env: coord, what: 'pase T-649', to: 's-ana', now: later, replace: true }).ok, true);
+  // la propia de la coordinadora, sin --to, la cambia ella sin --replace, y lo dice
+  assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: coord }), true);
+  assert.strictEqual(HT.reserve({ home: m.home, arnes: m.arnes, env: coord, what: 'revisores' }).ok, true);
+  const deRevisores = HT.reserve({ home: m.home, arnes: m.arnes, env: coord, what: 'pase T-645', to: 's-uma' });
+  assert.strictEqual(deRevisores.ok, true, deRevisores.message);
+  assert.match(deRevisores.message, /reemplaza tu reserva para «revisores»/);
+  // con la sesión de la reserva cerrada no hay a quién avisarle: se reemplaza y lo dice
+  addSession(m, 's-uma', 'Uma', deadPid());
+  const cerrada = HT.reserve({ home: m.home, arnes: m.arnes, env: coord, what: 'pase T-649', to: 's-ana' });
+  assert.strictEqual(cerrada.ok, true, cerrada.message);
+  assert.match(cerrada.message, /reemplaza la de «pase T-645» de Uma, cuya sesión ya se cerró/);
+  // holders muestra también la vencida sin soltar
+  fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ ...saved(), at: saved().at - HT.RESERVE_MS - 60000 }));
+  assert.match(cli('holders').stdout, /reserva para «pase T-649» de Ana .*vencida a las \d\d:\d\d sin soltarse/);
+});

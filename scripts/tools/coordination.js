@@ -882,7 +882,7 @@ function status(opts = {}) {
   try {
     const HT = require('./heavy-turn.js');
     const rv = HT.lastReserve({ home, now });
-    if (rv) turnReserve = { at: rv.at, what: label(rv.what), sid: rv.sid || null, session: rv.session ? label(rv.session) : null, to: rv.to || null, toSession: rv.toSession ? label(rv.toSession) : null, inForce: rv.inForce, venceAt: rv.venceAt, vencio: rv.vencio };
+    if (rv) turnReserve = { at: rv.at, what: label(rv.what), sid: rv.sid || null, session: rv.session ? label(rv.session) : null, to: rv.to || null, toSession: rv.toSession ? label(rv.toSession) : null, inForce: rv.inForce, venceAt: rv.venceAt, vencio: rv.vencio, ownerAlive: aliveSids.has(String(rv.to || rv.sid)) };
     const g = HT.lastGrant({ home, now });
     if (g) turnGrant = { to: g.to, toSession: nameOf(g.to), at: g.at, inForce: g.inForce, venceAt: g.at + HT.GRANT_MS };
   } catch (e) { problems.push(`la reserva y el «arrancá» del turno (${e.message})`); }
@@ -2355,7 +2355,7 @@ const outsideNoticeFile = (home, sid) => path.join(coordinationDir(home), `outsi
 
 /**
  * Las filas del tablero que el aviso nombra, en el orden de la oficina: `light` (sin empezar, sin dueño y sin historia) y
- * `stories` (lo mismo, con historia). «Sin dueño» es `quien` vacío o «Sin sesión», lo que el tablero escribe en una fila
+ * `stories` (lo mismo, con historia). Antes van las que perdieron su sesión (T-731, `freeRows`), en cualquier estado. «Sin dueño» es `quien` vacío o «Sin sesión», lo que el tablero escribe en una fila
  * que nadie tomó. Un tablero que no está o que no se lee devuelve `problem`: «no pude leer» no es «no hay nada».
  */
 function boardRows(home, opts = {}) {
@@ -2366,7 +2366,10 @@ function boardRows(home, opts = {}) {
   try { read = B.readBoardRaw(stateDir(home)); } catch (e) { return withList({ light: [], stories: [], problem: `el tablero (${label(e.message, 160)})` }); }
   if (read.text === null) return withList({ light: [], stories: [], problem: list.rows.length ? null : 'el tablero (no está)' });
   const free = (r) => { const q = typeof r.quien === 'string' ? r.quien.trim().toLowerCase() : ''; return !q || q === 'sin sesión'; };
-  const open = B.orderRows(read.raw.pendientes.filter((r) => r && typeof r === 'object' && r.estado === 'sin-empezar' && free(r)));
+  // la que perdió su sesión (freeRows le escribió «Sin sesión:» en qué falta) va primero: ya estaba empezada
+  const orphan = (r) => r.estado !== 'hecho' && typeof r.falta === 'string' && /^Sin sesión:/.test(r.falta.trim());
+  const rows = read.raw.pendientes.filter((r) => r && typeof r === 'object' && free(r));
+  const open = [...B.orderRows(rows.filter(orphan)), ...B.orderRows(rows.filter((r) => r.estado === 'sin-empezar' && !orphan(r)))];
   const hasStory = (r) => typeof r.historia === 'string' ? r.historia.trim() !== '' : r.historia != null;
   return withList({ light: open.filter((r) => !hasStory(r)), stories: open.filter(hasStory), problem: null });
 }
@@ -2603,9 +2606,17 @@ function capNotice(opts = {}) {
   try { grant = require('./heavy-turn.js').lastGrant({ home: opts.home || require('os').homedir(), now: opts.now == null ? Date.now() : Number(opts.now) }); } catch (e) { problems.push(`el «arrancá» dado (${e.message})`); }
   const queue = turnQueue(s, sid, grant);
   // la reserva que venció sin soltarse frena el turno hasta que la coordinadora decida (@T-580)
-  if (s.turnReserve && !s.turnReserve.inForce) lines.push(`Coordinación: la reserva del turno ${reserveText(s.turnReserve)}; avisale a ${reserveWho(s.turnReserve)} que ya no lo tiene.`);
+  // a una sesión cerrada no hay a quién avisarle: se suelta (@T-693)
+  if (s.turnReserve && !s.turnReserve.inForce) lines.push(`Coordinación: la reserva del turno ${reserveText(s.turnReserve)}; ${s.turnReserve.ownerAlive === false ? 'su sesión se cerró: soltala (heavy-turn.js release --reserve).' : `avisale a ${reserveWho(s.turnReserve)} que ya no lo tiene.`}`);
   const given = grant && grant.inForce ? (s.suiteWaiting.find((x) => x.sid === grant.to) || { session: label(String(grant.to).slice(0, 8)) }) : null;
-  const arranca = (w) => (given
+  // con la reserva escrita de otra sesión, ni el «arrancá» ni otra reserva sirven: `reserve` no la pisa sin --replace (T-693)
+  const rsv = s.turnReserve;
+  // la de una sesión ya cerrada nadie la va a soltar: la suelta la coordinadora
+  const arranca = (w) => (rsv && (rsv.to || rsv.sid) !== w.sid
+    ? (rsv.ownerAlive === false
+      ? `la reserva del turno para «${rsv.what}» es de ${reserveWho(rsv)}, cuya sesión se cerró: soltala (heavy-turn.js release --reserve) y sigue ${w.session}`
+      : `el turno está reservado para «${rsv.what}» de ${reserveWho(rsv)}${rsv.inForce ? ` hasta las ${hhmm(rsv.venceAt)}` : ' (venció sin soltarse)'}: cuando se suelte, sigue ${w.session}`)
+    : given
     ? `ya le diste el «arrancá» a ${given.session} a las ${hhmm(grant.at)}: si no lo toma en 10 min, vence y sigue la próxima`
     : w.what && PARA_UN_PASE.test(w.what) ? `reservale el turno a ${w.session} para su pase: heavy-turn.js reserve --for "${w.what}" --to ${w.sid}`
       : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
@@ -4402,6 +4413,37 @@ function close(opts = {}) {
 }
 
 /**
+ * Las fichas abiertas de una sesión que se paró o se cerró quedan sin dueño y a la vista (T-731): `quien` pasa a «Sin
+ * sesión», una en curso pasa a «espera» y su «qué falta» empieza por «Sin sesión: se paró <nombre>», sin perder lo que
+ * decía. Es de la sesión la fila cuyo `quien` es su nombre entero, sin mayúsculas. Devuelve el texto que se suma al
+ * mensaje de `stop` o `close`: vacío si no tenía fichas. Un tablero que no se lee lo dice: no se calla.
+ */
+function freeRows({ home = require('os').homedir(), name, board = null } = {}) {
+  const want = oneLine(name).trim().toLowerCase();
+  if (!want) return '';
+  const B = board || require('./office/board.js');
+  const sdir = stateDir(home);
+  let read;
+  try { read = B.readBoardRaw(sdir); } catch (e) { return ` No pude leer el tablero para soltar sus fichas (${label(e.message, 120)}): soltalas con board.js set <T-n> quien="Sin sesión".`; }
+  if (!read || read.text === null) return '';
+  const rows = (read.raw.pendientes || []).filter((r) => r && typeof r === 'object' && r.estado !== 'hecho' && r.id && typeof r.quien === 'string' && r.quien.trim().toLowerCase() === want);
+  if (!rows.length) return '';
+  const done = [];
+  const failed = [];
+  for (const r of rows) {
+    const pairs = ['quien=Sin sesión'];
+    if (r.estado === 'curso') pairs.push('estado=espera');
+    const falta = typeof r.falta === 'string' ? oneLine(r.falta).trim() : '';
+    if (!/^Sin sesión\b/.test(falta)) pairs.push(`falta=${label(`Sin sesión: se paró ${oneLine(name).trim()}.${falta ? ` ${falta}` : ' Hay que darle otra.'}`, B.FALTA_MAX)}`);
+    let res;
+    try { res = B.set(sdir, r.id, pairs, { home }); } catch (e) { res = { code: 2, lines: [e.message] }; }
+    if (res && res.code === 0) done.push(r.id); else failed.push(`${r.id} (${label(((res && res.lines) || [''])[0], 80)})`);
+  }
+  const ok = done.length ? ` Sus fichas quedaron sin sesión: ${done.join(', ')}.` : '';
+  return `${ok}${failed.length ? ` No pude soltar ${failed.join(', ')}: soltalas con board.js set <T-n> quien="Sin sesión".` : ''}`;
+}
+
+/**
  * Para una sesión de fondo por su nombre, con el id de fondo que anotó la sesión: `claude stop` no la encuentra ni por
  * el nombre ni por el ref que muestra ListAgents. No mira si quedó limpia, porque parar no borra nada (borrar es de
  * `close`), y se retoma con `relaunch`. Quién puede y cuál es la sesión, como en `close`. `{ ok, message }`.
@@ -4886,12 +4928,12 @@ function main(argv) {
   }
   if (cmd === 'close') {
     const r = close({ ...base, name: f.name });
-    process.stdout.write(`${r.message}\n`);
+    process.stdout.write(`${r.message}${r.ok && r.closed ? freeRows({ name: f.name }) : ''}\n`);
     return r.ok ? 0 : 1;
   }
   if (cmd === 'stop') {
     const r = stop({ ...base, name: f.name });
-    process.stdout.write(`${r.message}\n`);
+    process.stdout.write(`${r.message}${r.ok ? freeRows({ name: f.name }) : ''}\n`);
     return r.ok ? 0 : 1;
   }
   if (cmd === 'relaunch') {
@@ -4941,6 +4983,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };

@@ -701,18 +701,20 @@ function importsLocales(familia, texto, dir) {
  * Es otra copia del arnés (una carpeta de trabajo aparte) con lo revisado: se trata como al guion del árbol propio. La
  * ruta es la que tiene dentro de su copia, la carpeta más cercana con `.git`, buscada sin correr git en ella (lo que esa
  * copia configure no corre). Sin main o sin esa ruta en main, no cuenta; sin git en el árbol del freno (una
- * instalación), se compara con el archivo de esa ruta en el árbol. Sólo se pregunta por los que pasan del tope de lectura.
+ * instalación), se compara con el archivo de esa ruta en el árbol. Se pregunta por los que pasan del tope de lectura y
+ * por las pruebas. La referencia de main se resuelve una vez por comando, y desde el segundo archivo main se lista
+ * entero una sola vez: un comodín de pruebas (`node --test tests/*.test.js`) no corre git por cada archivo.
  */
 function igualAMainDelArbolPropio(real, memo = { porRuta: new Map() }) {
   const clave = `main:${real}`;
   if (memo.porRuta.has(clave)) return memo.porRuta.get(clave);
   let r = false;
-  try { r = igualAMainSinMemo(real); } catch { r = false; }
+  try { r = igualAMainSinMemo(real, memo); } catch { r = false; }
   memo.porRuta.set(clave, r);
   return r;
 }
 
-function igualAMainSinMemo(real) {
+function igualAMainSinMemo(real, memo) {
   const arbol = (() => { try { return fs.realpathSync.native(path.resolve(__dirname, '..', '..', '..', '..')); } catch { return null; } })();
   if (!arbol || isInsideReal(arbol, real)) return false;
   let copia = null;
@@ -744,21 +746,42 @@ function igualAMainSinMemo(real) {
   const { spawnSync } = require('child_process');
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1' };
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
-  const git = (args) => spawnSync('git', ['-C', arbol, '-c', 'core.fsmonitor=false', ...args], { windowsHide: true, encoding: 'utf8', timeout: 3000, env });
-  for (const ref of ['refs/remotes/origin/main', 'refs/remotes/origin/master']) {
-    if (git(['rev-parse', '--verify', '-q', `${ref}^{commit}`]).status !== 0) continue;
-    const enMain = git(['rev-parse', '--verify', '-q', `${ref}:${rel}`]);
-    if (enMain.status !== 0) return false;
-    const oid = enMain.stdout.trim();
-    const algoritmo = oid.length === 64 ? 'sha256' : oid.length === 40 ? 'sha1' : null;
-    if (!algoritmo) return false;
-    const bytes = fs.readFileSync(real);
-    const h = require('crypto').createHash(algoritmo);
-    h.update(`blob ${bytes.length}\0`);
-    h.update(bytes);
-    return h.digest('hex') === oid;
+  const git = (args) => spawnSync('git', ['-C', arbol, '-c', 'core.fsmonitor=false', ...args], { windowsHide: true, encoding: 'utf8', timeout: 3000, maxBuffer: 64 * 1024 * 1024, env });
+  const main = memo.main || (memo.main = { ref: undefined, lote: undefined, pedidos: 0 });
+  if (main.ref === undefined) {
+    main.ref = null;
+    for (const ref of ['refs/remotes/origin/main', 'refs/remotes/origin/master']) {
+      if (git(['rev-parse', '--verify', '-q', `${ref}^{commit}`]).status === 0) { main.ref = ref; break; }
+    }
   }
-  return false;
+  if (!main.ref) return false;
+  main.pedidos += 1;
+  // el primero se pregunta solo (un comando con una prueba no paga la lista); desde el segundo, main entero una vez
+  if (main.pedidos > 1 && main.lote === undefined) {
+    main.lote = null;
+    const lista = git(['ls-tree', '-r', '-z', main.ref]);
+    if (lista.status === 0 && typeof lista.stdout === 'string') {
+      main.lote = new Map();
+      for (const renglon of lista.stdout.split('\0')) {
+        const corte = renglon.indexOf('\t');
+        if (corte > 0) main.lote.set(renglon.slice(corte + 1), renglon.slice(0, corte).split(' ')[2]);
+      }
+    }
+  }
+  let oid;
+  if (main.lote) oid = main.lote.get(rel);
+  else {
+    const enMain = git(['rev-parse', '--verify', '-q', `${main.ref}:${rel}`]);
+    if (enMain.status === 0) oid = enMain.stdout.trim();
+  }
+  if (!oid) return false;
+  const algoritmo = oid.length === 64 ? 'sha256' : oid.length === 40 ? 'sha1' : null;
+  if (!algoritmo) return false;
+  const bytes = fs.readFileSync(real);
+  const h = require('crypto').createHash(algoritmo);
+  h.update(`blob ${bytes.length}\0`);
+  h.update(bytes);
+  return h.digest('hex') === oid;
 }
 
 /** ¿`p` (ya resuelta) cae adentro de la carpeta `dir`, comparadas por su ruta real? */

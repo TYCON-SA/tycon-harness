@@ -912,7 +912,7 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
   const esperan = placeWaits({ agents, kanban, sidOf, waitOf, ownerCard });
   if (esperan) meta.esperan = esperan;
   meta.teNecesita = ownerNeeds({ agents, kanban, board });
-  const facts = boardFacts({ agents, storyOfAgent, sidOf, board, prAnswers, halfwayCards, nowMs });
+  const facts = boardFacts({ agents, storyOfAgent, sidOf, board, prAnswers, halfwayCards, nowMs, openPrs });
   const tableroVista = compartido ? shareBoard(kanban, { board, pronostico, compartido, nowMs, topicsCtx: boardTopics }) : null;
   // la tabla dice lo mismo que las tarjetas, en llano
   const rows = agents.filter((a) => a.tipo).map((a) => ({ work: a.titulo || '', state: a.mientras ? `${a.haciendo} Mientras tanto: ${a.mientras}.` : a.haciendo, end: a.fin ? a.fin.hora + (a.fin.dif ? ` · ${a.fin.dif}` : '') : '', session: a.nombre, folder: a.carpeta || '' }));
@@ -1125,7 +1125,7 @@ function ownerNeeds({ agents, kanban, board }) {
  * sesión cerrada que quedó cortada. `complete` es false si algún pedido no se pudo preguntar: entonces `sync` no aplica lo
  * que sale de no ver algo.
  */
-function boardFacts({ agents, storyOfAgent, sidOf, board, prAnswers, halfwayCards, nowMs }) {
+function boardFacts({ agents, storyOfAgent, sidOf, board, prAnswers, halfwayCards, nowMs, openPrs = [] }) {
   const list = [];
   let complete = true;
   for (const a of agents) {
@@ -1140,14 +1140,36 @@ function boardFacts({ agents, storyOfAgent, sidOf, board, prAnswers, halfwayCard
   // la historia que una sesión está haciendo no se pregunta a los repos (askBoardPrs la saltea): su pedido no falta
   const inCourse = new Set(agents.map((a) => storyOfAgent.get(a) || a.historiaTrabajo).filter(Boolean).map(String));
   for (const f of (board && board.filas) || []) {
+    if (f.historia && inCourse.has(String(f.historia))) continue;
+    // la fila con pedidos que la nombran (T-731) se cierra cuando entraron todos, con el recordado si lo tiene
+    if (!f.pedido && f.numero && f.nombrados && f.nombrados.length) {
+      const all = [...(f.recordado ? [f.recordado] : []), ...f.nombrados].filter((p, i, a) => a.findIndex((q) => `${q.repo}#${q.numero}`.toLowerCase() === `${p.repo}#${p.numero}`.toLowerCase()) === i);
+      const pedidos = all.map((p) => {
+        const pr = p.mergedAt ? { state: 'merged', mergedAt: p.mergedAt } : ((prAnswers.get(`${p.repo}#${p.numero}`) || {}).pr || null);
+        return { repo: p.repo, numero: p.numero, state: pr ? pr.state : 'open', mergedAt: pr && pr.state === 'merged' ? (Date.parse(pr.mergedAt) || nowMs) : null };
+      });
+      list.push(...boardTool.mergeFacts([{ tarea: f.numero, pedidos }]));
+      continue;
+    }
     const asked = f.pedido || f.recordado;
     if (!asked || !f.numero) continue;
-    if (f.historia && inCourse.has(String(f.historia))) continue;
     const answer = prAnswers.get(`${asked.repo}#${asked.numero}`);
     if (!answer || !answer.pr) { complete = false; continue; }
     const pr = answer.pr;
     if (pr.state === 'merged') list.push(...boardTool.mergeFacts([{ tarea: f.numero, pedidos: [{ repo: asked.repo, numero: asked.numero, state: 'merged', mergedAt: Date.parse(pr.mergedAt) || nowMs }] }]));
     else if (pr.state === 'closed') list.push({ tipo: 'abandonado', clave: `abandonado:${String(asked.repo).toLowerCase()}#${asked.numero}`, tarea: f.numero, pedido: asked, at: Date.parse(pr.closedAt) || nowMs });
+  }
+  // una fila hecha que vuelve a tener un pedido abierto que la declara se reabre (T-731): la cerró una tanda, no el final.
+  // board.js decide si vale (sólo una cerrada por sus pedidos, y con un pedido que no es de los que la cerraron)
+  for (const f of (board && board.filas) || []) {
+    // la que tiene su pedido anotado la mueve ese pedido: reabierta, su merge la volvería a cerrar en cada foto
+    if (f.estado !== 'hecho' || !f.numero || f.pedido) continue;
+    for (const p of openPrs) {
+      if (!p || !Number.isInteger(p.number) || !p.repoName || !declaredTasks(p.fullTitle || p.title, p.branch).includes(f.numero)) continue;
+      const answer = (prAnswers.get(`${p.repoName}#${p.number}`) || {}).pr;
+      if (answer && answer.state !== 'open') continue;
+      list.push({ tipo: 'reabierta', clave: `reabierta:${String(p.repoName).toLowerCase()}#${p.number}`, tarea: f.numero, pedido: { repo: p.repoName, numero: p.number }, at: nowMs });
+    }
   }
   for (const h of halfwayCards) {
     if (!h.storyId || h.columna === 'firma') continue;
@@ -1257,6 +1279,8 @@ function ownerWaitsOf(data) {
  * sesión viva: la fila que dice «curso» sin una sesión que la haga va a «Sin sesión», y la ejecución marcada de una sesión
  * cerrada es esa misma fila, si la hay, o una tarjeta en esa columna.
  */
+// los números de una tarjeta que junta varias filas del tablero
+const { cardNumbers, addCardNumber } = require(path.join(__dirname, 'office', 'tables.js'));
 function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, signatures, repeatCards = [], board, prAnswers, openPrs = [], openPrsNote = null, doneToday = {}, nowMs = Date.now(), projectOf = () => 'nuestro', projectOfRepo = () => 'nuestro', sidOf = new Map() }) {
   const cols = KANBAN_COLUMNS.map(([id, nombre]) => ({ id, nombre, tarjetas: [] }));
   const col = (id) => cols.find((c) => c.id === id);
@@ -1296,8 +1320,8 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
     withWork(card, { historia: story, tarea: tasks[0], finMs: Number.isFinite(hourAt) ? hourAt : undefined, sinTitulo: !a.titulo, proyecto: a.otroProyecto ? 'otro' : a.proyecto, tituloTrabajo: a.tituloTrabajo, esNota: a.esNota || !a.titulo });
     col(id).tarjetas.push(card);
     agentOfCard.set(card, a);
-    // la tarjeta se une sólo a su primer número, el mismo que usa su hecho: si nombra otros, esas filas van en su propia
-    // tarjeta, porque una tarjeta lleva un solo número
+    // por número, la tarjeta se une sólo al primero que nombra, el mismo que usa su hecho: si nombra otros, esas filas van
+    // en su propia tarjeta. Por su historia, en cambio, junta todas las filas de esa historia y lleva sus números
     if (tasks[0]) byTask.set(tasks[0], [...(byTask.get(tasks[0]) || []), card]);
     if (story) addStory(story, card);
   }
@@ -1337,7 +1361,8 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
       if (f.nota) joined[joined.length - 1].nota = f.nota;
       for (const c of joined) {
         if (f.numero) {
-          c.numero = f.numero;
+          // varias filas de la misma historia en una tarjeta: lleva todos sus números, y el sitio no las repite en «Sin sesión»
+          c.numero = addCardNumber(c.numero, f.numero);
           if (agentOfCard.has(c)) agentOfCard.get(c).tarea = f.numero;
           if (!c.clave.startsWith('historia:')) c.clave = topics.workKey({ tarea: f.numero });
         }
@@ -1517,10 +1542,10 @@ function findTask(data, id, { dados = {}, ultimo = null } = {}) {
   if (!want) return { code: 1, line: `«${id}» no es un número de tarea: va como T-41 o 41` };
   const line = (columna, card) => [want, columna, card.titulo, card.quien || '—', card.hora || '—', card.nota || '—', card.pedidoTexto ? `pedido ${card.pedidoTexto}` : 'sin pedido', ...(ultimo ? [ultimo] : [])].join(' · ');
   for (const c of data.kanban.columnas) {
-    const card = c.tarjetas.find((t) => t.numero === want);
+    const card = c.tarjetas.find((t) => cardNumbers(t.numero).includes(want));
     if (card) return { code: 0, card, line: line(c.nombre, card) };
   }
-  const old = (data.kanban.anteriores || []).find((t) => t.numero === want);
+  const old = (data.kanban.anteriores || []).find((t) => cardNumbers(t.numero).includes(want));
   if (old) return { code: 0, card: old, line: line('Hechos', old) };
   return { code: 1, line: Object.prototype.hasOwnProperty.call(dados, want) ? `${want} no está en el tablero: esa fila se borró del tablero («${dados[want]}»)` : `${want} no está en el tablero` };
 }
@@ -1689,6 +1714,7 @@ const SHARED_BRANCHES = new Set(['dev', 'develop', 'main', 'master']);
  * palabra coincide. `sessions`: `{ nombre, sid, repo, identity, branch }`.
  */
 function rowPrsNow({ filas, memory, openPrs, sessions }) {
+  const nombrados = namedPrsNow({ filas, memory: memory.nombrados || {}, openPrs });
   const fullName = (t) => String(t || '').trim().toLowerCase();
   const sessionOf = (quien) => {
     const exact = sessions.filter((s) => fullName(s.nombre) === fullName(quien));
@@ -1723,7 +1749,67 @@ function rowPrsNow({ filas, memory, openPrs, sessions }) {
     if (p) sesiones[s.sid] = { ...remembered(s, p), branch: s.branch };
     else if (was && was.branch === s.branch) sesiones[s.sid] = was;
   }
-  return { filas: next, sesiones };
+  return { filas: next, sesiones, nombrados };
+}
+
+// el número de una fila en una rama: «wt/Tero-T712» o «wt/T467-parte-corto», con T mayúscula y sin letra ni número pegados:
+// «MB-T410-t3» es la tanda 3 y no la T-3, y «T7c» no es la T-7
+const TASK_IN_BRANCH = /(?<![\p{L}\p{N}])T-?([1-9]\d*)(?![\p{L}\p{N}])/gu;
+const tasksInBranch = (branch) => [...new Set([...String(branch || '').matchAll(TASK_IN_BRANCH)].map((m) => `T-${m[1]}`))];
+// la tanda o la parte de una ficha en la rama: «wt/Lanus2-T453-t4», «wt/Loustau-3-T615-parte2», «…-tanda-3»
+const BRANCH_BATCH = /(?<![\p{L}\p{N}])(T-?\d+-t\d|tanda-?\d|parte-?\d)/iu;
+// un pedido que hace una parte de su ficha lo dice en cualquier lugar del título: «T-516 tanda 2», «(T-117, primera
+// parte)», «lo que encontró Fable en la parte 2». «El parte corto» (un informe) no es una parte
+const PARTIAL = /(?<![\p{L}])tanda(?![\p{L}])|(?<![\p{L}])parte\s+\d|(?<![\p{L}])(primera|segunda|tercera|cuarta|quinta|última)\s+parte(?![\p{L}])/iu;
+
+/**
+ * Las fichas que un pedido declara como suyas: las de su rama, las del encabezado del título (hasta los dos puntos:
+ * «fix(T-706,T-708)», «9.3 (T-609)») y las del paréntesis final («… (T-630)»). Lo que nombra en el medio («como pide T-694»)
+ * es una mención, no la ficha que resuelve. Un pedido que se declara parte o tanda de su ficha no declara ninguna: la ficha
+ * no se cierra cuando entra una tanda, sino con el pedido que no lo dice.
+ */
+function declaredTasks(title, branch) {
+  const t = String(title || '');
+  const i = t.indexOf(':');
+  const head = i < 0 ? '' : t.slice(0, i);
+  const tail = (/\(([^()]*)\)\s*\.?\s*$/.exec(t) || [])[1] || '';
+  if (PARTIAL.test(t) || BRANCH_BATCH.test(String(branch || ''))) return [];
+  return [...new Set([...tasksInBranch(branch), ...tasksIn(head), ...tasksIn(tail)])];
+}
+
+/**
+ * Los pedidos de cada fila abierta (T-731), por su número: los abiertos que la declaran como suya (`declaredTasks`), más
+ * los que ya se recordaban. Un pedido que entra cierra sólo las fichas que dice resolver. Así una fila se une a su pedido aunque ninguna sesión la tenga a su
+ * nombre, y lo recuerda después de que el pedido entra y deja de estar abierto. Lo de una fila que ya no está abierta se
+ * olvida; sin saber qué filas hay (`filas` null) no se olvida nada. `{ 'T-n': [{ repo, numero, identity?, mergedAt? }] }`.
+ */
+function namedPrsNow({ filas, memory, openPrs }) {
+  if (!filas) return memory;
+  const out = {};
+  const open = new Set(filas.filter((f) => f.estado !== 'hecho' && f.numero && !f.pedido).map((f) => f.numero));
+  const same = (a, b) => Number(a.numero) === Number(b.numero) && String(a.repo).toLowerCase() === String(b.repo).toLowerCase();
+  const push = (n, p) => {
+    if (!open.has(n)) return;
+    const list = out[n] || (out[n] = []);
+    if (!list.some((x) => same(x, p))) list.push(p);
+  };
+  // lo recordado que sigue abierto se vuelve a mirar: un pedido que se retituló «tanda 2» o pasó a otra ficha se suelta
+  const stillOpen = new Map((openPrs || []).filter((p) => p && Number.isInteger(p.number) && p.repoName).map((p) => [`${String(p.repoName).toLowerCase()}#${p.number}`, p]));
+  for (const [n, list] of Object.entries(memory || {})) {
+    for (const p of Array.isArray(list) ? list : []) {
+      if (!p || !p.repo || !Number.isInteger(p.numero)) continue;
+      const now = stillOpen.get(`${String(p.repo).toLowerCase()}#${p.numero}`);
+      if (now && !declaredTasks(now.fullTitle || now.title, now.branch).includes(n)) continue;
+      push(n, p);
+    }
+  }
+  for (const p of openPrs || []) {
+    if (!p || !Number.isInteger(p.number) || !p.repoName) continue;
+    // el repo por su nombre corto, como el recordado de una sesión: la identidad sale de él al preguntar
+    // el título entero: «fix(T-639): …» dice su número en el alcance, que el título que se muestra no trae
+    for (const n of declaredTasks(p.fullTitle || p.title, p.branch)) push(n, { repo: p.repoName, numero: p.number });
+  }
+  return out;
 }
 
 /** Le pone a cada fila del tablero el pedido que se recuerda para ella. */
@@ -1731,6 +1817,8 @@ function applyRowPrs(board, memory) {
   for (const f of (board && board.filas) || []) {
     const r = rememberedRow(memory.filas, f);
     if (r && !f.pedido) f.recordado = r;
+    const named = f.numero && !f.pedido && memory.nombrados ? memory.nombrados[f.numero] : null;
+    if (named && named.length) f.nombrados = named.map((p) => ({ ...p }));
   }
 }
 
@@ -1744,7 +1832,20 @@ function settleRowPrs(board, answers, memory) {
     if (pr && pr.state === 'merged') filas[rowKey(f)] = { ...f.recordado, mergedAt: pr.mergedAt };
     else if (pr && pr.state === 'closed') { delete filas[rowKey(f)]; delete f.recordado; }
   }
-  return { ...memory, filas };
+  // los nombrados: el que entró guarda su hora; el que se cerró sin entrar deja de contar para la fila
+  const nombrados = { ...(memory.nombrados || {}) };
+  for (const f of (board && board.filas) || []) {
+    if (!f.nombrados || !f.numero) continue;
+    const list = [];
+    for (const p of f.nombrados) {
+      const pr = p.mergedAt ? null : (answers.get(`${p.repo}#${p.numero}`) || {}).pr;
+      if (pr && pr.state === 'closed') continue;
+      list.push(pr && pr.state === 'merged' ? { ...p, mergedAt: pr.mergedAt } : p);
+    }
+    f.nombrados = list;
+    if (list.length) nombrados[f.numero] = list; else delete nombrados[f.numero];
+  }
+  return { ...memory, filas, nombrados };
 }
 
 /**
@@ -1883,6 +1984,18 @@ async function askBoardPrs(board, wip, opts, problems, open = { prs: [] }) {
     if (!f.pedido && open.prs.some((x) => x.number === p.numero && String(x.repoName).toLowerCase() === String(p.repo).toLowerCase())) continue;
     asked.push({ root: `pedido:${key}`, repo: p.repo, numero: p.numero, identity: f.pedido ? identityOfRepo(p.repo, wip) : p.identity });
   }
+  // los pedidos que nombra la fila (T-731): se pregunta el que no se sabe que entró y ya no está entre los abiertos
+  for (const f of (board && board.filas) || []) {
+    if (f.pedido || !f.nombrados) continue;
+    for (const p of f.nombrados) {
+      const key = `${p.repo}#${p.numero}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (p.mergedAt) { answers.set(key, { pr: { state: 'merged', mergedAt: p.mergedAt } }); continue; }
+      if (open.prs.some((x) => x.number === p.numero && String(x.repoName).toLowerCase() === String(p.repo).toLowerCase())) continue;
+      asked.push({ root: `pedido:${key}`, repo: p.repo, numero: p.numero, identity: p.identity || identityOfRepo(p.repo, wip) });
+    }
+  }
   if (!asked.length) return answers;
   const replies = await (opts.queryPrs || readPrs)(asked);
   asked.forEach((q, i) => {
@@ -1921,7 +2034,7 @@ function readOpenPrs(sdir, nowMs) {
       for (const p of r.value) {
         if (!p || !Number.isInteger(p.number)) continue;
         const github = /^[^/]+\/[^/]+$/.test(repo);
-        prs.set(`${repo}#${p.number}`.toLowerCase(), { ajeno, repo, repoName, number: p.number, mark: github ? '#' : '!', branch: p.sourceBranch || null, title: plain(String(p.title || '').replace(PR_KIND_PREFIX, '')) || 'Un pedido sin título', inQueue: p.inQueue === true, conflict: p.mergeState === 'conflict' || p.mergeState === 'dirty', waiting: !p.draft && (p.inQueue === true || p.autoComplete === true) });
+        prs.set(`${repo}#${p.number}`.toLowerCase(), { ajeno, repo, repoName, number: p.number, mark: github ? '#' : '!', branch: p.sourceBranch || null, title: plain(String(p.title || '').replace(PR_KIND_PREFIX, '')) || 'Un pedido sin título', fullTitle: String(p.title || ''), inQueue: p.inQueue === true, conflict: p.mergeState === 'conflict' || p.mergeState === 'dirty', waiting: !p.draft && (p.inQueue === true || p.autoComplete === true) });
       }
     }
   };
@@ -2691,8 +2804,8 @@ async function collect(opts = {}) {
   applyRowPrs(board.board, rowPrs);
   const prAnswers = await askBoardPrs(board.board, wip, opts, problems, open);
   const rowPrsAfter = settleRowPrs(board.board, prAnswers, rowPrs);
-  if (!opts.readOnly && JSON.stringify({ filas: rowPrsAfter.filas, sesiones: rowPrsAfter.sesiones }) !== JSON.stringify({ filas: rowMemory.filas, sesiones: rowMemory.sesiones })) {
-    try { topics.saveRowPrs(sdir, rowPrsAfter.filas, nowMs, rowPrsAfter.sesiones); } catch (e) { problems.push(`row-prs.json no se pudo guardar (${e.code || e.message})`); }
+  if (!opts.readOnly && JSON.stringify({ filas: rowPrsAfter.filas, sesiones: rowPrsAfter.sesiones, nombrados: rowPrsAfter.nombrados }) !== JSON.stringify({ filas: rowMemory.filas, sesiones: rowMemory.sesiones, nombrados: rowMemory.nombrados })) {
+    try { topics.saveRowPrs(sdir, rowPrsAfter.filas, nowMs, rowPrsAfter.sesiones, rowPrsAfter.nombrados); } catch (e) { problems.push(`row-prs.json no se pudo guardar (${e.code || e.message})`); }
   }
   await askHalfwayPrs(wip, opts);
   const backgroundTasks = new Map();
@@ -2952,4 +3065,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { transcriptOf, answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardForecast, boardReadOf, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, applyRowPrs, settleRowPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };
+module.exports = { transcriptOf, answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardForecast, boardReadOf, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, namedPrsNow, declaredTasks, boardFacts, applyRowPrs, settleRowPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };

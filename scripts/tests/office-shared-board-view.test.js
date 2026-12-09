@@ -10,6 +10,8 @@
  * T5 TableroVista_ArmaFilasTeTocaYTablas              T6 Tables_Movida_MismoResultado
  * T10 TableroVista_PronosticoUnaVez                   T11 Office_SinCompartido_ComoHoy
  * T14 Office_Compartido_EscritoLineaYAvisoAparte
+ * T652a LiveHub_PrimeraLecturaIlegible_NoDiceQueNoHayTablero  T652b Sitio_ElNavegadorDejaDeVerElTablero_RecibeNull
+ * T648 Oficinas_PendientesVacioDeUnaOficina_NoContradiceAlTablero  T651 Compartido_UnaSesionConVariasFilasDeSuHistoria_LasReclamaTodas
  * TT1 TeToca_LasFilasEnFirma_SeSuman                TT2 Temas_ElSitioUsaLosQueMandanLasOficinas
  * TT3 Temas_LaOficinaLocal_ClasificaYMandaLosDelTablero
  *
@@ -118,6 +120,10 @@ test('T5c TableroVista_SinTablero_LoDice — @story-8.342 @ac-7', () => {
   assert.match(sin.linea, /el sitio no tiene tablero/);
   const perdido = T.boardView({ estado: 'tablero_perdido', nowMs: NOW, tz: Z });
   assert.match(perdido.linea, /el sitio perdió el tablero: se recupera con `board\.js migrate-to-site --from-copy`/);
+  // T-652: un disco ilegible no es un sitio sin tablero
+  const ilegible = T.boardView({ estado: 'ilegible', nowMs: NOW, tz: Z });
+  assert.deepStrictEqual(ilegible.columnas.flatMap((c) => c.tarjetas), []);
+  assert.strictEqual(ilegible.linea, 'el sitio no pudo leer el tablero');
   // sin zona guardada (un estado de antes), la hora va en UTC y lo dice
   const utc = T.boardView({ filas: [], hora: NOW, nowMs: NOW, tz: null, zonaUtc: true });
   assert.match(utc.linea, /Tablero escrito a las 14:00 \(hora UTC\)/);
@@ -260,7 +266,7 @@ function pageFn(name) {
   return src.slice(at, end < 0 ? undefined : end);
 }
 const pageConst = (name) => { const line = PAGE_SRC().split('\n').find((l) => l.startsWith(`const ${name}=`)); assert.ok(line, `la página trae ${name}`); return line; };
-const conTablero = () => new Function(`${pageConst('TABLA_IDS')}\n${pageFn('cruceDe')}\n${pageFn('conTablero')}\nreturn conTablero;`)();
+const conTablero = () => new Function(`${pageConst('numerosDe')}\n${pageConst('TABLA_IDS')}\n${pageFn('cruceDe')}\n${pageFn('conTablero')}\nreturn conTablero;`)();
 
 // la foto local con la tarjeta de una sesión que reclama T-5, y la vista del tablero con T-5 y T-6
 function localData() {
@@ -412,6 +418,49 @@ test('T19 LiveHub_DiscoIlegible_NoPisaElTablero — @story-8.342 @ac-7', async (
   await centro.detener();
 });
 
+test('T652a LiveHub_PrimeraLecturaIlegible_NoDiceQueNoHayTablero — @T-652', async () => {
+  // si la primera lectura del disco falla, Oficinas dice que no pudo leerlo, no que el sitio no tiene tablero
+  const { crearCentro, vistaDelTablero } = LV();
+  assert.strictEqual(vistaDelTablero({ estado: 'ilegible', motivo: 'EIO' }, [], { nowMs: NOW }).linea, 'el sitio no pudo leer el tablero');
+  assert.strictEqual(vistaDelTablero({ estado: 'sin_tablero' }, [], { nowMs: NOW }).linea, 'el sitio no tiene tablero');
+  assert.strictEqual(vistaDelTablero(null, [], { nowMs: NOW }).linea, 'el sitio no tiene tablero');
+  // y en el centro: la primera lectura ilegible queda como leída (no hay uno bueno que conservar), y la siguiente buena la pisa
+  const respuestas = [];
+  const tablero = { vista: () => new Promise((r) => respuestas.push(r)), alCambiar: () => {} };
+  const llaves = { alCambiar: () => {}, recientes: () => [], vista: () => ({ maquinas: [] }) };
+  const centro = crearCentro({ cfg: {}, fuentes: {}, llaves, sesionDe: () => null, log: () => {}, repartoMs: 3600000 });
+  centro.usarTablero(tablero);
+  await new Promise((r) => setImmediate(r));
+  respuestas.shift()({ estado: 'ilegible', motivo: 'EIO' });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(centro.tableroLeido().estado, 'ilegible');
+  centro.releerTablero();
+  await new Promise((r) => setImmediate(r));
+  respuestas.shift()({ estado: 'cargado', raw: { pendientes: [] }, hora: NOW, zona: Z });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(centro.tableroLeido().estado, 'cargado');
+  await centro.detener();
+});
+
+test('T652b Sitio_ElNavegadorDejaDeVerElTablero_RecibeNull — @T-652', async () => {
+  // una persona ve el tablero con la perilla abierta a todos; si se cierra con la conexión abierta, le llega `tablero: null`
+  const S = require('./lib/office-shared-site.js');
+  const h = await S.montar({ visibility: 'everyone', tablero: { raw: { pendientes: LEIDO.raw.pendientes.map(({ alta, ...r }) => r), meta: LEIDO.raw.meta }, hora: Date.now() - HOUR, zona: Z } });
+  try {
+    const m = await S.maquina(h, 'maquina-a');
+    m.ws.send(JSON.stringify({ type: 'foto', data: fotoCon('T-1') }));
+    const dev = await S.navegador(h, S.A);
+    const ultimo = () => dev.msgs.filter((x) => x.type === 'tablero').pop();
+    await S.hasta(() => { const t = ultimo(); return t && t.tablero; }, 3000, 'el tablero para la persona');
+    h.fuentes.st.config = { ...h.fuentes.st.config, site: { ...h.fuentes.st.config.site, offices: { visibility: 'maintainers' } } };
+    // el reparto mira la perilla cuando algo cambia: una foto nueva de la máquina
+    m.ws.send(JSON.stringify({ type: 'foto', data: fotoCon('T-1', 'Otra vez') }));
+    await S.hasta(() => { const t = ultimo(); return t && t.tablero === null; }, 3000, 'el tablero vacío');
+    assert.ok(dev.cerro === null, 'la conexión sigue abierta');
+    dev.ws.close(); m.ws.close();
+  } finally { await h.cerrar(); }
+});
+
 test('T8b Sitio_ElNavegadorRecibeElTableroAparte — @story-8.342 @ac-7', async () => {
   const S = require('./lib/office-shared-site.js');
   // stable-data: el sitio corre con el reloj real; la hora del tablero, una hora antes, y sin alta: ninguna fila quieta
@@ -451,8 +500,9 @@ test('T13 Textos_TableroCompartido_DosIdiomas — @story-8.342 @ac-12', () => {
   const T = TB();
   const sin = T.boardView({ estado: 'sin_tablero', nowMs: NOW }).linea;
   const perdido = T.boardView({ estado: 'tablero_perdido', nowMs: NOW }).linea;
+  const ilegible = T.boardView({ estado: 'ilegible', nowMs: NOW }).linea;
   const utc = T.boardView({ filas: [], hora: NOW, nowMs: NOW, zonaUtc: true, copia: NOW }).linea;
-  const textos = ['El tablero del equipo', 'Nada por ahora en el tablero.', sin, perdido, ...utc.split(' · ')];
+  const textos = ['El tablero del equipo', 'Nada por ahora en el tablero.', sin, perdido, ilegible, ...utc.split(' · ')];
   for (const es of textos) {
     const en = traducir(es);
     assert.notStrictEqual(en, es, `«${es}» sin inglés`);
@@ -478,6 +528,99 @@ test('T15 Page_Sala3D_TeToca — @story-8.342 @ac-14', () => {
   assert.match(pinta, /finally\{DATA=datos;renderTablas\.destino=renderBoard\.destino=null;\}/);
   const html = fs.readFileSync(path.join(path.dirname(X.OFFICE), 'office', 'page.html'), 'utf8');
   for (const id of ['tableroCompartido', 'tableroLinea', 'tableroAviso', 'tableroToca', 'tableroTablas', 'tableroKanban']) assert.match(html, new RegExp(`id="${id}"`));
+});
+
+test('T648 Oficinas_PendientesVacioDeUnaOficina_NoContradiceAlTablero — @T-648', () => {
+  // en Oficinas, la tabla «Pendientes» de una oficina cuenta sólo lo suyo; si está vacía y el tablero del equipo se ve
+  // arriba con sus filas y su «Pendientes: N», no dice «No hay pendientes»: dice dónde están
+  const pagina = (conOficinas) => new Function('CON_OFICINAS', `var tableroCargado=false;\n${pageFn('marcarTablero')}\n${pageFn('vacioDe')}\nreturn { marcarTablero, vacioDe };`)(conOficinas);
+  const t = 'No hay pendientes';
+  const aviso = 'Ninguno en esta oficina: los del equipo están en «El tablero del equipo», arriba.';
+  const sitio = pagina(true);
+  assert.strictEqual(sitio.vacioDe('pendientes', t, null), 'No hay pendientes', 'sin tablero todavía, como siempre');
+  // llega el tablero con filas: cambia, la tabla se redibuja y nombra el tablero
+  assert.strictEqual(sitio.marcarTablero({ columnas: [], tablas: {} }), true);
+  assert.strictEqual(sitio.vacioDe('pendientes', t, null), aviso);
+  assert.strictEqual(sitio.marcarTablero({ columnas: [], tablas: {} }), false, 'el mismo estado no redibuja');
+  // el bloque del tablero, dibujado con las mismas tablas, conserva su texto; «Hoy» también
+  assert.strictEqual(sitio.vacioDe('pendientes', t, 'tableroTablas'), 'No hay pendientes');
+  assert.strictEqual(sitio.vacioDe('hoy', undefined, null), 'Nada');
+  // el sitio sin tablero, que lo perdió o no lo pudo leer: el bloque se ve con su línea, pero no tiene a dónde mandar
+  for (const estado of ['sin_tablero', 'tablero_perdido', 'ilegible']) {
+    sitio.marcarTablero({ columnas: [] });
+    assert.strictEqual(sitio.marcarTablero({ estado, columnas: [] }), true, `${estado} redibuja`);
+    assert.strictEqual(sitio.vacioDe('pendientes', t, null), 'No hay pendientes', estado);
+  }
+  // una persona que deja de ver el tablero
+  sitio.marcarTablero({ columnas: [] });
+  assert.strictEqual(sitio.marcarTablero(null), true);
+  assert.strictEqual(sitio.vacioDe('pendientes', t, null), 'No hay pendientes');
+  // la oficina local no cambia nunca
+  const local = pagina(false);
+  assert.strictEqual(local.marcarTablero({ columnas: [] }), false);
+  assert.strictEqual(local.vacioDe('pendientes', t, null), 'No hay pendientes');
+  // la página usa los dos al dibujar, y el texto nuevo tiene su inglés
+  assert.match(pageFn('pintarTableroCompartido'), /if\(marcarTablero\(V\)\)renderTablas\(\)/);
+  assert.match(pageFn('renderTablas'), /vacioDe\(k,t\.vacio,renderTablas\.destino\)/);
+  const m = /\/\/ idioma: desde\n([\s\S]*?)\/\/ idioma: hasta\n/.exec(PAGE_SRC());
+  const { traducir } = new Function('RAIZ', 'SOURCE', 'CON_OFICINAS', 'navigator', `${m[1]}; return { traducir };`)({ lang: 'en', dataset: { source: 'site' } }, 'site', true, { language: 'en-US' });
+  assert.doesNotMatch(traducir(aviso), /[áéíóúñ]|oficina|tablero/i);
+});
+
+test('T651 Compartido_UnaSesionConVariasFilasDeSuHistoria_LasReclamaTodas — @T-651', () => {
+  // una sesión viva que hace la historia 8.342 junta sus dos filas: su tarjeta lleva los dos números, el sitio no repite
+  // ninguna en «Sin sesión», y la búsqueda por número encuentra la tarjeta con cualquiera de los dos
+  const rows = [
+    { id: 'T-7', titulo: 'Primera de la historia', historia: '8.342', estado: 'sin-empezar', alta: '2026-10-17' },
+    { id: 'T-8', titulo: 'Segunda de la historia', historia: '8.342', estado: 'espera', alta: '2026-10-17' },
+    { id: 'T-9', titulo: 'Otra', estado: 'sin-empezar', alta: '2026-10-17' },
+  ];
+  const board = OFFICE.buildBoard({ pendientes: rows, meta: {} }, { now: NOW, writtenAt: NOW - 600000 });
+  const data = buildOffice({
+    wip: wip([{ session: 'Pepa', sid: 's-pepa', status: 'busy', work: '8.342 · Tres', extra: { kind: 'pipeline', title: 'Tres', storyId: '8.342', current: 'implement' } }]),
+    signatures: [], board, openPrs: [], nowMs: NOW, compartido: { hora: NOW - 600000 },
+  }).data;
+  const suya = allCards(data.kanban).filter((c) => c.quien === 'Pepa');
+  assert.deepStrictEqual(suya.map((c) => c.numero), ['T-7 · T-8'], 'una tarjeta, con los dos números');
+  assert.deepStrictEqual(allCards(data.tableroVista).map((c) => c.numero), ['T-9'], 'la oficina local no las repite');
+  // el sitio: ninguna de las dos sale en el tablero del equipo
+  data.tablas = OFFICE.buildTables({ kanban: data.kanban, nowMs: NOW });
+  const sent = LV().limpiarFoto(F.pick(data, '/home/nadie')).foto;
+  const v = LV().vistaDelTablero({ estado: 'cargado', raw: { pendientes: rows, meta: {} }, hora: NOW - HOUR, zona: Z }, [sent], { nowMs: NOW });
+  assert.deepStrictEqual(allCards(v).map((c) => c.numero), ['T-9']);
+  // «¿cómo va la T-7?» y la T-8: las dos dan con la tarjeta de la sesión
+  for (const n of ['T-7', 'T-8']) assert.strictEqual(OFFICE.findTask(data, n).card, suya[0], `${n} da con la tarjeta`);
+  assert.strictEqual(OFFICE.findTask(data, 'T-78').code, 1, 'T-7 no es T-78');
+  // la página separa igual que la máquina y el sitio
+  const T = TB();
+  const numerosDe = new Function(`${pageConst('numerosDe')}\nreturn numerosDe;`)();
+  for (const n of ['T-7 · T-8', 'T-9', 'sin número', 'T-7 · sin número · T-8', ' T-7 ·  T-8 ', '', undefined, 7]) assert.deepStrictEqual(numerosDe(n), T.cardNumbers(n), `«${n}»`);
+  // «¿cómo va la T-8?» en la página: abre la tarjeta que la lleva, la marca y la busca por palabra en el kanban
+  const busqueda = (data) => {
+    const abiertas = [];
+    const pedidos = [];
+    const doc = { getElementById: (id) => (id === 'buscarAviso' ? { textContent: '' } : null), querySelector: (q) => { pedidos.push(q); return null; }, querySelectorAll: () => [], activeElement: null };
+    const buscar = new Function('document', 'DATA', 'abrirTarjeta', 'guardarVista', 'pintarVista', `${pageConst('numerosDe')}\nvar numeroMarcado="",vista="";\n${pageFn('numeroBuscado')}\n${pageFn('buscarTarea')}\nreturn (t)=>{buscarTarea(t);return numeroMarcado;};`)(doc, data, (i) => abiertas.push(i), () => {}, () => {});
+    return { buscar, abiertas, pedidos };
+  };
+  const enLaPagina = busqueda({ kanban: { columnas: [{ tarjetas: [{ titulo: 'Tres', numero: 'T-7 · T-8' }, { titulo: 'Otra', numero: 'T-9' }] }], anteriores: [{ titulo: 'Vieja', numero: 'T-3 · T-4' }] } });
+  assert.strictEqual(enLaPagina.buscar('8'), 'T-8');
+  assert.strictEqual(enLaPagina.abiertas.pop().titulo, 'Tres');
+  assert.deepStrictEqual(enLaPagina.pedidos, ['#boardBody [data-numero~="T-8"]']);
+  assert.strictEqual(enLaPagina.buscar('T-9'), 'T-9');
+  assert.strictEqual(enLaPagina.abiertas.pop().titulo, 'Otra');
+  enLaPagina.buscar('T-4');
+  assert.strictEqual(enLaPagina.abiertas.pop().titulo, 'Vieja', 'una terminada otro día, por cualquiera de sus números');
+  enLaPagina.buscar('T-78');
+  assert.strictEqual(enLaPagina.abiertas.length, 0, 'T-7 no es T-78');
+  // la oficina local junta el tablero sin repetir las dos
+  const local = conTablero()({ agents: [], kanban: { columnas: [{ id: 'curso', nombre: 'En curso', tarjetas: [{ titulo: 'Tres', numero: 'T-7 · T-8', quien: 'Pepa' }] }], anteriores: [] }, tablas: {}, meta: {}, tableroVista: { columnas: [{ id: 'sinEmpezar', tarjetas: [{ titulo: 'Primera', numero: 'T-7' }, { titulo: 'Segunda', numero: 'T-8' }] }], anteriores: [] } });
+  assert.deepStrictEqual(local.kanban.columnas.flatMap((c) => c.tarjetas).map((c) => c.numero), ['T-7 · T-8']);
+  // los ayudantes: no repiten un número, y uno vacío arranca la lista
+  assert.strictEqual(T.addCardNumber('T-7 · T-8', 'T-7'), 'T-7 · T-8');
+  assert.strictEqual(T.addCardNumber('T-7', 'T-8'), 'T-7 · T-8');
+  assert.strictEqual(T.addCardNumber(undefined, 'T-7'), 'T-7');
+  assert.deepStrictEqual(T.cardNumbers(undefined), []);
 });
 
 // ── T-587: el tablero del equipo, a pedido ──────────────────────────────────────────────────────────────────────────

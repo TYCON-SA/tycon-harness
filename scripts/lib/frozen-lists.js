@@ -62,7 +62,7 @@ function esListaNueva(file) {
 function mensajeDeListaNueva(file) {
   return [
     `⛔ ${file} sería una lista nueva de pendientes en la carpeta de la coordinadora: los pendientes van al tablero de la oficina, como los de la lista congelada.`,
-    `   Para sumar uno: node "${BOARD_JS}" add titulo="…" estado=sin-empezar grupo="Esta semana" nota="…"`,
+    `   Para sumar uno: node "${BOARD_JS}" add titulo="…" corto="…" estado=sin-empezar grupo="Esta semana" nota="…"`,
     '   Para cambiar uno: set T-41 campo=valor; para cerrarlo: close T-41. Un encargo (encargo-…) o una medición no son una lista: van con otro nombre.',
   ].join('\n');
 }
@@ -70,7 +70,7 @@ function mensajeDeListaNueva(file) {
 function mensaje(file) {
   return [
     `⛔ ${file} es una lista congelada (su renglón 1 dice ${MARK}): los pendientes van al tablero de la oficina, no acá.`,
-    `   Para sumar uno: node "${BOARD_JS}" add titulo="…" estado=sin-empezar grupo="Esta semana" nota="…"`,
+    `   Para sumar uno: node "${BOARD_JS}" add titulo="…" corto="…" estado=sin-empezar grupo="Esta semana" nota="…"`,
     '   Para cambiar uno: set T-41 campo=valor; para cerrarlo: close T-41. La lista queda como archivo histórico.',
   ].join('\n');
 }

@@ -411,7 +411,11 @@ The harness controls this, not anyone's memory:
 - **The reservation, for what asks for no turn.** Reviewers and the pass are launched by the coordinator and have no
   process that takes the turn. Before launching them, `heavy-turn.js reserve --for "<what>"` takes the turn in that
   name: a gate that asks for it gets the «wait» with the reservation's name. With a large run going it does not reserve
-  (it exits 77 and says who holds it). `heavy-turn.js release --reserve` frees it; it expires after 90 minutes (a round of
+  (it exits 77 and says who holds it). Nor with a reservation of another session, live or expired without release: it
+  exits 77 and says whose it is, what for and until when; it is overwritten only with `--replace`, and the message says
+  whom to tell. On 8/12 the coordinator reserved over another session's reservation without noticing. One with the same
+  owner (and the coordinator's own, without `--to`) changes as always, and one of a closed session is replaced saying
+  so. `heavy-turn.js release --reserve` frees it; it expires after 90 minutes (a round of
   reviewers or a pass; the three hours are a suite's) and, if the coordinator's session closed, after 10. With
   `--to <session>`, the reservation belongs to that session: it launches what was reserved (its pass without the
   pipeline, the next point) and its gate takes the turn with no separate «go», even if it was in the queue. It is for
@@ -439,7 +443,8 @@ The harness controls this, not anyone's memory:
 
 `coordination.js status` shows a single line, «Turno de tarea pesada», with who holds it and what it is; with one large
 run, whether the second turn is free or closed, with the memory and the floor; with two, both. `heavy-turn.js holders`
-lists them. A scoped gate running beside a pass says so in its own line, with how many suites. With no coordinator designated, everything answers as
+lists them, and also the reservation: whose it is, what for and until when it holds, or when it expired without
+release (with `--json`, only the runs). A scoped gate running beside a pass says so in its own line, with how many suites. With no coordinator designated, everything answers as
 always: in CI and in the cloud there is no turn. `TYCON_SUITE_TURN=0` turns off the suite's, and `TYCON_SUITE_TURN=1` asks for
 it even with no coordinator: it can only stop too much.
 
@@ -1050,19 +1055,36 @@ does not know, in `<state>/coordination/tablero.json`, and **it is written only 
 and renames it, under a lock, so the office never reads it half written:
 
 ```bash
-node <harness>/scripts/tools/office/board.js add titulo="Fix X" estado=espera grupo=Hoy    # a new pending item
+node <harness>/scripts/tools/office/board.js add titulo="Fix X" corto="Fix X" estado=espera grupo=Hoy    # a new pending item (corto: required, up to 70 letters)
 node <harness>/scripts/tools/office/board.js set T-41 estado=curso quien=Sand nota="…"     # change a row
 node <harness>/scripts/tools/office/board.js close T-41 [--real YYYY-MM-DDTHH:MM]          # close it
 node <harness>/scripts/tools/office/board.js drop T-41 --reason "<why it goes>"            # remove it without calling it done
 node <harness>/scripts/tools/office/board.js export --to <separate file>                  # the board, to change it whole
 node <harness>/scripts/tools/office/board.js save --from <separate file>                   # save it whole
 node <harness>/scripts/tools/office/board.js check                                         # check without writing
+node <harness>/scripts/tools/office/board.js table                                         # the owner's table, always the same
 node <harness>/scripts/tools/office/board.js due                                           # the «Te toca» lines
 node <harness>/scripts/tools/office/board.js due confirm <id>                              # still valid: count again
 node <harness>/scripts/tools/office/board.js due drop <id>                                 # remove it
 node <harness>/scripts/tools/office/board.js backups                                       # the board's copies
 node <harness>/scripts/tools/office/board.js restore <copy>                                # go back to a copy
 ```
+
+**The owner's table.** When the owner asks for the status, the answer is `board.js table`, as is: one line with how many
+items remain and how many closed today, and the table `# · Ficha · Pendiente · Estado · Qué falta · Cuándo termina`, by
+date and, within each date, first what is up to the owner. «Pendiente» is the item's short title (`corto`, up to 70
+letters, in plain Spanish), which every new item carries; «Qué falta» is `falta`, the next action in one line («tu sí al
+pedido 7603», «tu firma»). Older items without a short title come out cut and are listed at the foot, to set it with
+`board.js set <T-n> corto="…"`.
+
+**The board keeps itself.** An item closes by itself when the pull requests that declare it as theirs enter main: with
+its number in the branch («wt/Sand-T639»), in the title's head («fix(T-639): …», «T-706 y T-708: …») or in the closing
+parenthesis («… (T-639)»). A mention in the middle of the title does not link it. With several pull requests, it closes
+when the last one enters; one that says it is a batch or a part («T-516 tanda 2», «(T-117, primera parte)», the branch
+«…-T410-t3») does not close it. If another open pull request that declares it shows up later, it reopens by itself, with
+«reabierta: pedido N» in its note. And when the coordinator stops or closes a session (`coordination.js stop` or
+`close`), its open items become «Sin sesión», with «Sin sesión: se paró <name>» ahead of what was missing, and the
+coordinator's notice offers them first.
 
 `save` and `restore` first copy the board they replace (the 30 newest stay in `coordination/board-backups/`): an
 overwritten board comes back with `board.js backups` and `board.js restore <copy>`, with its numbers and the «Te toca»

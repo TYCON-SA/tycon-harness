@@ -369,6 +369,31 @@ test('T-580a OwnerWait_ReservaVencida_AvisaUnaVez_YNoDaElTurnoHastaQueLaSuelten 
   assert.ok(!C.ownerWaitOnce(turnOpts(t)).lines.some((l) => /quedó libre/.test(l)));
 });
 
+// 🔴 mutación: el aviso de la fila que, con la reserva de otra sesión escrita, sugiere un «arrancá» o un `reserve --to`
+// que ya no sirven (`reserve` no la pisa sin --replace), o que con su dueña cerrada dice «cuando se suelte» y nadie la
+// va a soltar (@T-693).
+test('T-693 Aviso_ConReservaDeOtra_DiceDeQuienEs_YNoSugierePisarla @T-693', () => {
+  const t = toy();
+  viva(t, 'ses-ana', 'Pinola');
+  viva(t, 'ses-bea', 'Bea');
+  espera(t, 'ses-bea', '120 suites de repo', mins(30));
+  const aviso = () => C.capNotice({ ...turnOpts(t), sessionId: COORD }) || '';
+  reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de la 9.9', to: 'ses-ana', toSession: 'Pinola', at: mins(5) });
+  assert.match(aviso(), /el turno está reservado para «pase de la 9\.9» de Pinola hasta las \d\d:\d\d: cuando se suelte, sigue Bea/);
+  assert.doesNotMatch(aviso(), /grant --to|reserve --for/);
+  // vencida sin soltar, lo mismo, y dice que venció
+  reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de la 9.9', to: 'ses-ana', toSession: 'Pinola', at: mins(91) });
+  assert.match(aviso(), /reservado para «pase de la 9\.9» de Pinola \(venció sin soltarse\): cuando se suelte, sigue Bea/);
+  // con la sesión dueña cerrada, nadie la va a soltar: la coordinadora la suelta
+  reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de la 9.9', to: 'ses-ana', toSession: 'Pinola', at: mins(5) });
+  fs.rmSync(path.join(t.home, '.claude', 'sessions', 'ses-ana.json'));
+  assert.match(aviso(), /la reserva del turno para «pase de la 9\.9» es de Pinola, cuya sesión se cerró: soltala \(heavy-turn\.js release --reserve\) y sigue Bea/);
+  // vencida y con la dueña cerrada: no pide avisarle a una sesión que ya no está
+  reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de la 9.9', to: 'ses-ana', toSession: 'Pinola', at: mins(91) });
+  assert.match(aviso(), /su sesión se cerró: soltala \(heavy-turn\.js release --reserve\)\./);
+  assert.doesNotMatch(aviso(), /avisale a Pinola/);
+});
+
 // 🔴 mutación: darle el «arrancá» a quien espera un pase, darlo con una ejecución grande corriendo, o salteando a la más
 // vieja de la fila.
 test('T-580b OwnerWait_LaPrimeraDeLaFila_PaseConReserva_NoConElTurnoOcupado @T-580', () => {

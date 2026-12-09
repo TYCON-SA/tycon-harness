@@ -408,7 +408,10 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
 - **La reserva, para lo que no pide turno.** Los revisores y el pase los lanza la coordinadora y no tienen un proceso
   que tome el turno. Antes de lanzarlos, `heavy-turn.js reserve --for "<qué>"` toma el turno a nombre de eso: un portón
   que lo pide recibe el «esperá» con el nombre de la reserva. Con una ejecución grande corriendo no reserva (sale 77 y dice
-  quién la tiene). Se suelta con `heavy-turn.js release --reserve`, vence a los 90 minutos (una tanda de revisores o un
+  quién la tiene). Con una reserva de otra sesión tampoco, vigente o vencida sin soltar: sale 77 y dice de quién es, para
+  qué y hasta cuándo; se pisa sólo con `--replace`, y el mensaje dice a quién avisarle. El 8/12 la coordinadora reservó
+  encima de la reserva de otra sesión sin enterarse. La del mismo dueño (y la propia de la coordinadora, sin `--to`) se
+  cambia como siempre, y la de una sesión ya cerrada se reemplaza diciéndolo. Se suelta con `heavy-turn.js release --reserve`, vence a los 90 minutos (una tanda de revisores o un
   pase; las tres horas son las de una suite) y, si la sesión de la coordinadora se cerró, a los 10. Con
   `--to <sesión>`, la reserva es de esa sesión: lanza lo reservado (su pase sin el pipeline, el punto que sigue) y su
   portón toma el turno sin otro «arrancá», aunque estuviera en la fila. Es para una cosa por vez: si su portón ya corre,
@@ -434,7 +437,8 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
 
 `coordination.js status` muestra un solo renglón, «Turno de tarea pesada», con quién lo tiene y qué es; con una ejecución
 grande, si el segundo turno está libre o cerrado, con la memoria y el piso; con dos, las dos. `heavy-turn.js holders` las
-lista. El portón acotado que corre al lado de un pase lo dice en su renglón, con cuántas suites. Sin coordinadora designada, todo responde como siempre: en la
+lista, y también la reserva: de quién es, para qué y hasta cuándo vale, o cuándo venció sin soltarse (con `--json`,
+sólo las ejecuciones). El portón acotado que corre al lado de un pase lo dice en su renglón, con cuántas suites. Sin coordinadora designada, todo responde como siempre: en la
 CI y en la nube no hay turno. `TYCON_SUITE_TURN=0` apaga el de la suite, y `TYCON_SUITE_TURN=1` lo pide aunque no haya
 coordinadora: sólo puede frenar de más.
 
@@ -1041,19 +1045,36 @@ la máquina no sabe, en `<estado>/coordination/tablero.json`, y **se escribe só
 con un candado, para que la oficina nunca lo lea a medias:
 
 ```bash
-node <arnés>/scripts/tools/office/board.js add titulo="Arreglo X" estado=espera grupo=Hoy   # un pendiente nuevo
+node <arnés>/scripts/tools/office/board.js add titulo="Arreglo X" corto="Arreglar X" estado=espera grupo=Hoy   # un pendiente nuevo (corto: obligatorio, hasta 70 letras)
 node <arnés>/scripts/tools/office/board.js set T-41 estado=curso quien=Sand nota="…"      # cambiar una fila
 node <arnés>/scripts/tools/office/board.js close T-41 [--real AAAA-MM-DDTHH:MM]           # cerrarla
 node <arnés>/scripts/tools/office/board.js drop T-41 --reason "<por qué sale>"            # sacarla sin darla por terminada
 node <arnés>/scripts/tools/office/board.js export --to <archivo aparte>                  # el tablero, para cambiarlo entero
 node <arnés>/scripts/tools/office/board.js save --from <archivo aparte>                   # guardarlo entero
 node <arnés>/scripts/tools/office/board.js check                                          # validar sin escribir
+node <arnés>/scripts/tools/office/board.js table                                          # la tabla del dueño, siempre igual
 node <arnés>/scripts/tools/office/board.js due                                            # las líneas de «Te toca»
 node <arnés>/scripts/tools/office/board.js due confirm <id>                               # sigue en pie: cuenta de nuevo
 node <arnés>/scripts/tools/office/board.js due drop <id>                                  # sacarla
 node <arnés>/scripts/tools/office/board.js backups                                        # las copias del tablero
 node <arnés>/scripts/tools/office/board.js restore <copia>                                # volver a una copia
 ```
+
+**La tabla del dueño.** Cuando el dueño pide el estado, la respuesta es `board.js table`, tal cual: un renglón con
+cuántas fichas quedan y cuántas se cerraron hoy, y la tabla `# · Ficha · Pendiente · Estado · Qué falta · Cuándo
+termina`, por fecha y, dentro de cada fecha, primero lo que le toca a él. «Pendiente» es el título corto de la ficha
+(`corto`, hasta 70 letras, en castellano llano), que toda alta lleva; «Qué falta» es `falta`, la próxima acción en un
+renglón («tu sí al pedido 7603», «tu firma», «nada tuyo: lo mide la coordinadora»). Las fichas de antes sin título corto
+salen recortadas y se listan al pie, para ponérselo con `board.js set <T-n> corto="…"`.
+
+**El tablero se mantiene solo.** Una ficha se cierra sola cuando entran a main los pedidos que la declaran como suya:
+con su número en la rama («wt/Sand-T639»), en el encabezado del título («fix(T-639): …», «T-706 y T-708: …») o en el
+paréntesis final («… (T-639)»). Una mención en el medio del título no la une. Si son varios pedidos, se cierra cuando
+entra el último; un pedido que se dice tanda o parte («T-516 tanda 2», «(T-117, primera parte)», la rama «…-T410-t3») no
+la cierra. Si después aparece otro pedido abierto que la declara, se reabre sola, con «reabierta: pedido N» en la nota.
+Y cuando la coordinadora para o cierra una sesión (`coordination.js stop` o `close`), sus fichas abiertas quedan «Sin
+sesión», con «Sin sesión: se paró <nombre>» adelante de lo que faltaba, y el aviso de la coordinadora las ofrece
+primero.
 
 `save` y `restore` copian antes el tablero que reemplazan (las 30 más nuevas quedan en `coordination/board-backups/`):
 un tablero pisado se recupera con `board.js backups` y `board.js restore <copia>`, con sus números y las fechas de

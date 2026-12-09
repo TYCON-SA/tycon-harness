@@ -608,7 +608,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       if (forma.length) return regla(forma);
       let nueva = null;
       return aplicar(todo, cuerpo, quien, {
-        cambio: (raw) => { const r = B.changes.add(raw, cuerpo.campos, { now: ahora(), tz: cuerpo.zona }); nueva = r.row || null; return r; },
+        cambio: (raw) => { const r = B.changes.add(raw, cuerpo.campos, { now: ahora(), tz: cuerpo.zona, pideCorto: false }); nueva = r.row || null; return r; },
         luego: () => ({ respuesta: ok({ id: nueva.id }), historia: { fila: nueva.id, campos: diferencias({}, nueva) } }),
       });
     },
@@ -738,7 +738,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       ...(meta.teTocaDesde && typeof meta.teTocaDesde === 'object' && !Array.isArray(meta.teTocaDesde) ? { teTocaDesde: meta.teTocaDesde } : {}),
       ...(typeof meta.pronosticoDesde === 'string' ? { pronosticoDesde: meta.pronosticoDesde } : {}),
     };
-    return ok({ filas: raw.pendientes, teToca: Array.isArray(meta.teToca) ? meta.teToca : [], ...extra, base: baseDe(todo.raw), proximo: `T-${todo.numbers.ultimo + 1}`, dados: todo.numbers.dados, ultimoCambio: Number.isFinite(hora) ? new Date(hora).toISOString() : null });
+    return ok({ filas: raw.pendientes, teToca: Array.isArray(meta.teToca) ? meta.teToca : [], ...extra, base: baseDe(todo.raw), proximo: `T-${todo.numbers.ultimo + 1}`, dados: todo.numbers.dados, ultimoCambio: Number.isFinite(hora) ? new Date(hora).toISOString() : null, campos: B.FIELDS });
   }
 
   /**

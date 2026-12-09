@@ -262,7 +262,7 @@ compatible, un servicio externo que no está. Cuando se activa, la ejecución no
 cierra como deuda y **sigue hasta el commit**.
 
 1. Anotar la deuda en el Dev Agent Record de la historia, con un id `DEF-…` y lo que quedó pendiente, o en los
-   pendientes del equipo (`node <arnés>/scripts/tools/pending.js create --kind deuda --key DEF-<N.M>-<nombre> --title "…" --story <N.M>`).
+   pendientes del equipo (`node <arnés>/scripts/tools/pending.js create --kind deuda --key DEF-<N.M>-<nombre> --title "…" --short "<en llano, hasta 70 letras>" --story <N.M>`).
 2. Explicarle a la persona qué no se pudo hacer y por qué: el freno de seguridad le pide el permiso en la ventana de
    permiso al correr el paso siguiente (regla ESC-C4).
 3. `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js close-as-debt --reason "<qué quedó pendiente>" --debt <DEF-id>`.
