@@ -1197,3 +1197,39 @@ test('Constancias_UpdateRefFueraDeLasRamas_NoMueveUnaRama', () => {
   const r = correr('bash guion.sh');
   assert.ok(!(r || {}).block, `pasa el guion: ${(r || {}).block || ''}`);
 });
+
+// 🔴 Falla con (T-726, 8/12): leer los textos entre comillas sin saltear los comentarios ni una comilla escapada con
+// barra. Un apóstrofo suelto en un comentario (`# don't`) abría una cita que se cerraba en la primera comilla del renglón
+// de abajo, y el texto que corre un `ssh`, un `watch` o un `su -c` quedaba fuera de la lectura.
+test('BaseControls_ComentarioConApostrofo_NoEscondeElTextoQueCorre', () => {
+  const gate = require(path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'));
+  const { citados } = require(path.join(SCRIPTS, 'lib', 'shell-parse.js'));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'constancias-comentario-'));
+  try {
+    fs.mkdirSync(path.join(repo, '.git'));
+    fs.mkdirSync(path.join(repo, '.github', 'control-changes'), { recursive: true });
+    const correr = (command) => gate.handle({ tool_name: 'Bash', tool_input: { command }, cwd: repo, session_id: 'prueba' }, { stateDir: path.join(repo, 'estado'), installedRoots: [] });
+    const frenan = [
+      "# don't\nssh srv 'git pull'",
+      "# don't deploy yet\nwatch -n 60 'cd /app && git pull --ff-only'",
+      "# it's the staging box\nsu dev -c 'cp /tmp/x.json .github/control-changes/'",
+      "echo it\\'s listo; ssh srv 'git pull'",
+      // lo mismo sin el apóstrofo ya frenaba: no cambia
+      "# do not\nssh srv 'git pull'",
+      "ssh srv 'git pull'",
+    ];
+    for (const c of frenan) assert.ok((correr(c) || {}).block, `frena: ${JSON.stringify(c)}`);
+    const pasan = [
+      "# don't\nssh srv 'ls -la /app'",
+      "# it's a check\ngrep -c 'x' README.md; echo \"listo\"",
+      "echo it\\'s listo; ssh srv 'uptime'",
+    ];
+    for (const c of pasan) { const r = correr(c); assert.ok(!(r || {}).block, `pasa: ${JSON.stringify(c)}: ${(r || {}).block || ''}`); }
+    // el lector: el texto de abajo del comentario está entre los citados, y no se pierde ninguno de los de antes
+    assert.ok(citados("# don't\nssh srv 'git pull'").includes('git pull'), 'el texto que corre el ssh se lee');
+    assert.ok(citados("echo it\\'s; ssh srv 'git pull'").includes('git pull'), 'con una comilla escapada con barra');
+    assert.deepStrictEqual(citados("echo 'a b' \"c d\""), ['a b', 'c d'], 'sin comentarios ni barras, lo de siempre');
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

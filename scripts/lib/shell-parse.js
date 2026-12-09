@@ -1844,7 +1844,20 @@ function citados(cmd) {
   // fuera de los cuerpos de los heredocs: el de `git commit -m "$(cat <<'EOF' … EOF)"` es el mensaje que imprime `cat`,
   // no un comando; el que va a un shell queda entero (`salvoShell`), y los demás caminos de un cuerpo a un programa los
   // mira cada freno con su propio lector de heredocs
-  return textosEntreComillas(sinHeredocs(String(cmd), { salvoShell: true })).filter((t) => t.trim());
+  const s = sinHeredocs(String(cmd), { salvoShell: true });
+  const tal = textosEntreComillas(s).filter((t) => t.trim());
+  // un apóstrofo suelto en un comentario (`# don't`) o una comilla escapada con barra (`it\'s`) no abren una cita, y el
+  // lector de arriba no lo sabe: empareja mal y deja fuera el texto que sigue (el que corre un `ssh`). Se lee también sin
+  // eso, y valen los textos de las dos lecturas: nunca se pierde uno de los de antes (T-726)
+  const f = posicionesFueraDeComillas(s);
+  let limpio = '';
+  for (let i = 0; i < s.length; i++) {
+    if (f.esComentario(i)) limpio += ' ';
+    else if (s[i] === '\\' && f(i) && (s[i + 1] === "'" || s[i + 1] === '"')) { limpio += '  '; i++; }
+    else limpio += s[i];
+  }
+  if (limpio === s) return tal;
+  return [...new Set([...tal, ...textosEntreComillas(limpio).filter((t) => t.trim())])];
 }
 
 // Lo que el `.` de una expresión regular no cruza: una barra seguida de uno de éstos no escapa nada
