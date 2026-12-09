@@ -13,7 +13,7 @@
  * contracara: el control exige UNA forma de escribir cada cosa (la del `ci.yml` que hay); otra forma válida de YAML para
  * decir lo mismo sale roja, a propósito.
  *
- * LAS REGLAS (un id por regla; una línea por regla rota). Las trece primeras dicen POR QUÉ algo está mal:
+ * LAS REGLAS (un id por regla; una línea por regla rota). Las quince primeras dicen POR QUÉ algo está mal:
  *   triggers             corre en `pull_request`, en `merge_group` (la cola de merge) y en `push` a `main`, y en nada más;
  *                        el pedido, también al salir del borrador (`ready_for_review`)
  *   pull-request-target  `pull_request_target` no aparece en ninguna parte (ni en un comentario)
@@ -32,7 +32,8 @@
  *                        `--base`, y en la cola la base es la del grupo
  *   clean-machine        toda llamada a `public-ci.sh` lleva `--clean-machine`
  *   aggregate-job        el job `public-ci` corre siempre, depende de todos los demás y falla si alguno no terminó bien
- *                        (en un pedido acepta «salteado» sólo de `installer-floor` y `windows`, que ahí no corren).
+ *                        (en un pedido acepta «salteado» sólo de `installer-floor` y `windows`, que ahí no corren;
+ *                        `windows-pr`, nunca).
  *                        `continue-on-error` va sólo en un paso de la cobertura: en `public-ci`, después del veredicto;
  *                        en otro trabajo, uno que sólo mueve la cobertura o cualquiera de un trabajo de la cobertura
  *                        (`COVERAGE_JOBS`), siempre con su `timeout-minutes`. Nunca a nivel de trabajo. `coverage-main` no lo espera: corre sólo cuando
@@ -52,8 +53,13 @@
  *                        `installer-floor` y `windows` llevan otra: no corren en ningún pedido (no piden máquina para
  *                        terminar al instante), y en la cola y en el push a main corren enteros. `coverage-main` lleva
  *                        la opuesta: corre SÓLO en el push a main de la cola (sube la cobertura de main).
- *                        `coverage-xml` no lleva ninguna: espera sólo a `checks` y se saltea donde ella se saltea
- * …y la decimocuarta es la red:
+ *                        `coverage-xml` y `windows-pr` no llevan ninguna: esperan sólo a `checks` y se saltean donde
+ *                        ella se saltea
+ *   windows              el ensayo de Windows de la cola: los escenarios de windows-rehearsal.js, sólo en la cola
+ *   windows-pr           Windows en cada pedido (T-712): los escenarios de windows-pr.js en windows-latest, con el modo
+ *                        que decidió el dueño (`WINDOWS_PR_MODE`), después de `checks` (corre donde ella corre: en
+ *                        cada pedido que no es borrador), y el veredicto lo exige en verde
+ * …y la decimosexta es la red:
  *   shape                las líneas de código del archivo son EXACTAMENTE las de `SHAPE` (abajo), en ese orden
  *
  * 🔴 POR QUÉ `shape`. Una regla que
@@ -117,6 +123,15 @@ const JOB_IF = `${NOT_DRAFT} && (${AFTER_QUEUE})`;
  * acá: la condición ya lo deja afuera.
  */
 const QUEUE_ONLY_JOBS = ['installer-floor', 'windows'];
+/**
+ * Windows en cada pedido (T-712, scripts/ci/windows-pr.js): sin `if:` propio, espera a `checks` y corre donde ella corre
+ * —en cada pedido que no es borrador, en la cola y en el push a main que no hizo la cola— y el veredicto no acepta que
+ * se saltee en un pedido (si `checks` falla, el pedido ya está rojo). Sus escenarios son
+ * los del guion, y el modo lo decidió el dueño el 8/12: `block` (lo nuevo frena; lo que main ya tenía se anota con su
+ * tarea en scripts/ci/windows-pr-known.json). Cambiar el modo es cambiar esta línea y la del ci.yml, con su firma.
+ */
+const WINDOWS_PR_SCENARIOS = ['install-pwsh', 'install-gitbash', 'update-published', 'edges'];
+const WINDOWS_PR_MODE = 'block';
 // la variable del evento es la misma de la condición de la cola (su primer tramo): así el nombre de la plataforma no se
 // escribe otra vez en el núcleo
 const EVENT_NAME = AFTER_QUEUE.split(' ')[0];
@@ -286,6 +301,28 @@ const SHAPE = [
   '        run: |',
   '          node scripts/ci/windows-rehearsal.js --scenario "$env:SCENARIO" --work "$env:WORK"',
   '          exit $LASTEXITCODE',
+  '  windows-pr:',
+  '    name: Windows en cada pedido · ${{ matrix.scenario }}',
+  '    needs: [checks]',
+  '    runs-on: windows-latest',
+  '    timeout-minutes: 40',
+  '    strategy:',
+  '      fail-fast: false',
+  '      matrix:',
+  `        scenario: [${WINDOWS_PR_SCENARIOS.join(', ')}]`,
+  '    steps:',
+  pinned('      - uses: ', 'actions/checkout'),
+  '        with:',
+  '          fetch-depth: 0',
+  '          persist-credentials: false',
+  '      - name: El escenario de Windows de este pedido',
+  '        env:',
+  '          SCENARIO: ${{ matrix.scenario }}',
+  '          WORK: ${{ runner.temp }}\\windows-pr',
+  `          TYCON_WINDOWS_PR_MODE: ${WINDOWS_PR_MODE}`,
+  '        run: |',
+  '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"',
+  '          exit $LASTEXITCODE',
   '  coverage-xml:',
   '    needs: [checks]',
   '    runs-on: ubuntu-latest',
@@ -319,7 +356,7 @@ const SHAPE = [
   '          if-no-files-found: ignore',
   '  public-ci:',
   `    if: always() && (${AFTER_QUEUE})`,
-  '    needs: [checks, installer-floor, windows, coverage-xml]',
+  '    needs: [checks, installer-floor, windows, windows-pr, coverage-xml]',
   '    runs-on: ubuntu-latest',
   '    timeout-minutes: 10',
   '    permissions:',
@@ -330,6 +367,7 @@ const SHAPE = [
   '        env:',
   "          RESULTS: ${{ join(needs.*.result, ' ') }}",
   '          CHECKS: ${{ needs.checks.result }}',
+  '          WINDOWS_PR: ${{ needs.windows-pr.result }}',
   '          DRAFT: ${{ github.event.pull_request.draft == true }}',
   '        run: |',
   '          if [ "${DRAFT}" = "true" ]; then echo "::error::pedido en borrador: la CI no corrió; corre entera al sacarlo del borrador"; exit 1; fi',
@@ -337,6 +375,7 @@ const SHAPE = [
   '          [ -n "${RESULTS}" ] || exit 1',
   '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then',
   '            [ "${CHECKS}" = "success" ] || exit 1',
+  '            [ "${WINDOWS_PR}" = "success" ] || exit 1',
   '            for r in ${RESULTS}; do',
   '              [ "${r}" = "success" ] || [ "${r}" = "skipped" ] || exit 1',
   '            done',
@@ -910,7 +949,7 @@ const RULES = [
         if (l.body !== 'continue-on-error: true' || !paso || !paso.body.startsWith('- ')) return true;
         const texto = [paso, ...blockOf(lines, lines.indexOf(paso))].map((x) => x.body).join('\n');
         if (delVeredicto.includes(l)) return veredicto < 0 || !delVeredicto.includes(lines[veredicto]) || lines.indexOf(paso) < veredicto;
-        return (!/coverage/.test(texto) && !deCobertura.includes(l)) || /public-ci\.sh|node --test|windows-rehearsal/.test(texto);
+        return (!/coverage/.test(texto) && !deCobertura.includes(l)) || /public-ci\.sh|node --test|windows-rehearsal|windows-pr/.test(texto);
       });
       if (tolerant.length) return `\`continue-on-error\` deja pasar un rojo (línea ${at(tolerant)}): sólo va en un paso de la cobertura`;
       // y lleva su propio tope (T-597): un paso colgado llega al tope del trabajo, y un trabajo cancelado es rojo
@@ -981,8 +1020,9 @@ const RULES = [
       const bad = jobs.filter((job) => {
         const id = unquote(job.body.replace(/\s*:.*$/, ''));
         const cond = childrenOf(blockOf(lines, lines.indexOf(job))).find((l) => /^if\s*:/.test(l.body));
-        // `coverage-xml` no lleva `if:`: espera sólo a `checks` y hereda su salteo (el implícito «si terminó bien»)
-        if (id === 'coverage-xml') {
+        // `coverage-xml` y `windows-pr` no llevan `if:`: esperan sólo a `checks` y heredan su salteo (el implícito «si
+        // terminó bien»)
+        if (id === 'coverage-xml' || id === 'windows-pr') {
           const kids = childrenOf(blockOf(lines, lines.indexOf(job)));
           const needs = kids.find((l) => /^needs\s*:/.test(l.body));
           return Boolean(cond) || !needs || listAt(lines, lines.indexOf(needs)).join(',') !== 'checks';
@@ -991,7 +1031,7 @@ const RULES = [
           : QUEUE_ONLY_JOBS.includes(id) ? QUEUE_ONLY_IF : JOB_IF;
         return !cond || valueOf(cond.body) !== want;
       });
-      return bad.length ? `el job ${bad.map((l) => `\`${unquote(l.body.replace(/\s*:.*$/, ''))}\``).join(', ')} no lleva \`if: ${JOB_IF}\` (\`public-ci\`, \`if: always() && (${AFTER_QUEUE})\`): se saltea sólo el push a main de la cola, que ya probó ese commit, y un pedido en borrador; \`public-ci\` corre siempre (línea ${at(bad)})` : null;
+      return bad.length ? `el job ${bad.map((l) => `\`${unquote(l.body.replace(/\s*:.*$/, ''))}\``).join(', ')} no lleva \`if: ${JOB_IF}\` (\`public-ci\`, \`if: always() && (${AFTER_QUEUE})\`; \`coverage-xml\` y \`windows-pr\`, ninguno y \`needs: [checks]\`): se saltea sólo el push a main de la cola, que ya probó ese commit, y un pedido en borrador; \`public-ci\` corre siempre (línea ${at(bad)})` : null;
     },
   },
   {
@@ -1015,6 +1055,36 @@ const RULES = [
       if (!cond || valueOf(cond.body) !== QUEUE_ONLY_IF) return `el job \`windows\` lleva \`if: ${QUEUE_ONLY_IF}\`: no pide máquina en un pedido, y corre entero en la cola y en el push a main`;
       const evento = job.filter((l) => /GITHUB_EVENT_NAME|github\.event_name/.test(l.body) && !/^if\s*:/.test(l.body));
       if (evento.length) return `un paso del job \`windows\` mira el evento (línea ${at(evento)}): el trabajo no corre en un pedido, y en la cola y en el push a main corre entero`;
+      return null;
+    },
+  },
+  {
+    // Windows en cada pedido (T-712): un trabajo windows-latest por escenario de scripts/ci/windows-pr.js, que corre en
+    // cada pedido y que el veredicto exige en verde
+    id: 'windows-pr',
+    check(lines) {
+      const job = jobBlock(lines, 'windows-pr');
+      if (!job.length) return 'falta el job `windows-pr`: lo que se rompe en Windows no se vería antes de entrar a main';
+      if (!job.some((l) => l.body === 'runs-on: windows-latest')) return 'el job `windows-pr` corre en `windows-latest`';
+      const decl = job.filter((l) => /^scenario\s*:/.test(l.body));
+      const want = require('./windows-pr.js').SCENARIOS;
+      const have = decl.length === 1 ? listAt(lines, lines.indexOf(decl[0])) : [];
+      if (want.join(',') !== WINDOWS_PR_SCENARIOS.join(',') || have.join(',') !== want.join(',')) return `el job \`windows-pr\` corre los escenarios ${want.join(', ')}, todos y una vez (uno que falta queda sin ensayar), y dice: ${have.join(', ') || 'nada'}${decl.length ? ` (línea ${at(decl)})` : ''}`;
+      const call = job.findIndex((l) => /^node scripts\/ci\/windows-pr\.js --scenario "\$env:SCENARIO" .*--mode "\$env:TYCON_WINDOWS_PR_MODE"$/.test(l.body));
+      if (call < 0 || !job[call + 1] || job[call + 1].body !== 'exit $LASTEXITCODE') return 'el job `windows-pr` corre `node scripts/ci/windows-pr.js` con el escenario de la matriz y el modo, y sale con su código';
+      const mode = job.filter((l) => /^TYCON_WINDOWS_PR_MODE\s*:/.test(l.body));
+      if (mode.length !== 1 || valueOf(mode[0].body) !== WINDOWS_PR_MODE) return `el modo de \`windows-pr\` es \`${WINDOWS_PR_MODE}\`, el que decidió el dueño (cambiarlo es cambiar \`WINDOWS_PR_MODE\` acá, con su firma)${mode.length ? ` (línea ${at(mode)})` : ''}`;
+      // corre en un pedido: sin `if:` propio, espera sólo a `checks` y corre donde ella corre (la regla after-queue lo
+      // mira también), y ningún paso lo esquiva
+      const cond = job.find((l) => /^if\s*:/.test(l.body));
+      const needs = job.find((l) => /^needs\s*:/.test(l.body));
+      if (cond || !needs || listAt(lines, lines.indexOf(needs)).join(',') !== 'checks') return 'el job `windows-pr` no lleva `if:` y espera sólo a `checks` (`needs: [checks]`): corre donde ella corre, en cada pedido que no es borrador, en la cola y en el push a main';
+      const evento = job.filter((l) => /_EVENT_NAME\b|\.event_name\b/.test(l.body) && !/^if\s*:/.test(l.body));
+      if (evento.length) return `un paso del job \`windows-pr\` mira el evento (línea ${at(evento)}): corre entero donde corre`;
+      // el veredicto: en un pedido acepta «salteado» de otros, nunca de éste
+      const verdict = jobBlock(lines, 'public-ci').map((l) => l.body);
+      // sin el job del veredicto lo dice aggregate-job
+      if (verdict.length && (!verdict.includes('WINDOWS_PR: ${{ needs.windows-pr.result }}') || !verdict.includes('[ "${WINDOWS_PR}" = "success" ] || exit 1'))) return 'el veredicto (`public-ci`) no exige `windows-pr` en verde en un pedido: salteado pasaría como aprobado';
       return null;
     },
   },
