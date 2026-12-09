@@ -867,3 +867,18 @@ test('T26 BoardRemote_Pronostico_FotosDeEstaMaquina @story-8.341 @ac-26', () => 
   const T = require(path.join(OFFICE, 'tables.js'));
   assert.match(T.boardView({ filas: [], hora: now, pronostico: deLaMaquina, nowMs: now }).linea, /con las fotos de esta máquina/);
 });
+
+test('T29 BoardRemote_Check_RecuerdaElArnesAlDia — @fix-T-650 @story-8.342 @ac-8', async () => {
+  // 🔴 mutación: check del modo compartido sin el recordatorio (una máquina con el arnés viejo sigue mandando las filas
+  // del tablero en su foto)
+  const sitio = await sitioDePrueba();
+  try {
+    sembrar(sitio.dataDir, [F1]);
+    const m = maquina(sitio);
+    const r = await correr(m, sitio.base, ['check']);
+    assert.strictEqual(r.code, 0, r.texto);
+    assert.match(r.texto, /todas las máquinas tienen que tener el arnés al día: una con el arnés viejo sigue mandando las filas del tablero en su foto/);
+    // sin sitio (el tablero local) no hace falta: no lo dice
+    assert.doesNotMatch((await correr(maquina(null), '', ['check'])).texto, /arnés al día/);
+  } finally { await sitio.cerrar(); }
+});
