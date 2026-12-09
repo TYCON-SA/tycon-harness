@@ -60,6 +60,8 @@
  * `R=.tycon/exemptions.jsonl` y después `echo x >> "$R"` pasa (más grande, frena por nombrar la constancia; un `eval`
  * o un `sh -c` con la variable sí toma el valor del guion). No se resuelve: seguir las asignaciones del guion es
  * interpretar el shell, y el freno es contra errores, no contra quien lo quiere esquivar.
+ * Una prueba de shell (`x.test.sh`) con los mismos bytes que main en la misma ruta no se lee renglón por renglón: es lo
+ * revisado, y escribe en la casa que ella misma arma. Los guiones que corre sí se miran (T-728, T-730).
  *
  * ── TERCERA: los marcadores de la ejecución ───────────────────────────────────────────────
  * Borrar o mover un marcador (`<estado>/active/`, `<estado>/active.json`, o una carpeta que los contiene), de esta

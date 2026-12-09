@@ -25,13 +25,69 @@ const { resolveSessionId } = require('./session-id.js');
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
 const { expandirRuta } = require('./command-vars.js');
 const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
-const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
+const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, igualAMainDelArbolPropio, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
 const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, copiaFueraDeLosRepos, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const AR = require('./bash-gate-archives.js');
 const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
-const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, cwdDelComando, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
+const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, cwdDelComando, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, tuberiasDelRenglon, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { cdSinResolver, conLosCdDeSiempre, destinosDeLaCoordinadora, destinosResueltos, palabrasDelBucleSiFueraSoloSeLee, sinMayoresQueNoRedirigen } = require('./bash-gate-scripts.js');
+
+// una prueba de shell, por su nombre (`x.test.sh`): la que tiene los bytes de main no se lee renglón por renglón
+const PRUEBA_DE_SHELL = /\.test\.sh$/i;
+// lo que puede acompañar a la prueba en el mismo comando: leer su salida, nada que cambie archivos
+const LEEN_LA_SALIDA = new Set(['echo', 'printf', 'tail', 'head', 'cat', 'wc', 'grep', 'true', ':']);
+
+/**
+ * Las pruebas de shell que corre un comando que sólo corre pruebas y lee su salida
+ * (`bash scripts/tests/x.test.sh > /tmp/x.txt 2>&1; echo "rc=$?"; tail -3 /tmp/x.txt`): sus rutas reales. null si el
+ * comando hace cualquier otra cosa: cambiar de carpeta (`cd`, un subshell), cambiar un archivo antes de correrla
+ * (`sed -i`, `git switch`), una variable delante (`TEST_HOME=… bash`), opciones del shell, `source`, una sustitución,
+ * un heredoc, una entrada, o escribir con `>` dentro de la copia de la prueba. Así los bytes que se comparan con main
+ * son los que corren, desde la carpeta que el freno mira. Lo dudoso no cuenta: frena de más, nunca de menos.
+ */
+function pruebasQueSoloCorre(cmd, cwd, sesion = cwd) {
+  const s = String(cmd || '');
+  if (!s.trim() || /[\n\r`\\(){}<]|\$\(/.test(s)) return null;
+  const partes = tuberiasDelRenglon(s).flat().map((t) => t.trim()).filter(Boolean);
+  const pruebas = [];
+  const destinos = [];
+  for (const tramo of partes) {
+    let resto = tramo;
+    for (const m of tramo.matchAll(/(\d*)(&?>>?)(&?)[ \t]*("[^"]*"|'[^']*'|[^\s;&|<>]+)?/g)) {
+      resto = resto.replace(m[0], ' ');
+      if (m[3] && /^\d+$/.test(m[4] || '')) continue;
+      const destino = String(m[4] || '').replace(/^(['"])(.*)\1$/, '$2');
+      if (!destino || m[3] || /[$*?~[\]]/.test(destino) || !path.isAbsolute(destino)) return null;
+      destinos.push(destino);
+    }
+    const w = palabras(resto).filter((x) => x !== '');
+    if (!w.length) return null;
+    if (LEEN_LA_SALIDA.has(w[0])) continue;
+    if (!['bash', 'sh'].includes(w[0]) || !w[1] || w[1].startsWith('-') || /[$*?~[\]]/.test(w[1])) return null;
+    if (!PRUEBA_DE_SHELL.test(path.basename(w[1]))) return null;
+    // desde la carpeta del comando y desde la de la sesión tiene que ser el mismo archivo
+    let real;
+    try { real = fs.realpathSync.native(path.resolve(cwd, w[1])); } catch (_) { return null; }
+    try { if (fs.realpathSync.native(path.resolve(sesion || cwd, w[1])) !== real) return null; } catch (_) { return null; }
+    pruebas.push(real);
+  }
+  // un `>` dentro de la copia de una prueba puede cambiarla, o cambiar lo que ella lee, antes de que corra
+  for (const prueba of pruebas) {
+    let copia = null;
+    for (let d = path.dirname(prueba); ; d = path.dirname(d)) {
+      if (fs.existsSync(path.join(d, '.git'))) { copia = d; break; }
+      if (path.dirname(d) === d) return null;
+    }
+    for (const destino of destinos) {
+      let real = path.resolve(destino);
+      try { real = fs.realpathSync.native(path.dirname(real)) + path.sep + path.basename(real); } catch (_) { /* queda la escrita */ }
+      const rel = path.relative(copia, real);
+      if (!rel || (!rel.startsWith('..') && !path.isAbsolute(rel))) return null;
+    }
+  }
+  return pruebas.length ? new Set(pruebas) : null;
+}
 
 // sólo la usa este módulo: vive acá para que bash-gate-commands.js quede debajo del tope de tamaño
 /**
@@ -322,9 +378,24 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   // un guion de shell que ya está en el disco y el comando corre (`sh g.sh`, `. g.sh`, `./g.sh`, `bash -s < g.sh`): sus
   // renglones se miran como comandos de la consola, en la carpeta del comando; también los guiones que él corre. Uno que
   // no se lee entero cuenta si nombra una constancia
+  // Una prueba de shell con los mismos bytes que main en la misma ruta (`bash scripts/tests/x.test.sh`, la comparación
+  // de `igualAMainDelArbolPropio`) es lo revisado: sus renglones no se miran como comandos, porque escriben en la casa
+  // que la prueba arma (`HOME=$(mktemp -d)`) o nombran como texto lo que prueban (T-728, T-730). Vale sólo si el comando
+  // no hace otra cosa que correrla y leer su salida (`pruebasQueSoloCorre`). Los guiones que ella corre se siguen
+  // mirando. Límite conocido: lo que la prueba lee de otro archivo de la copia cambiado antes (un parche de ejemplo que
+  // aplica) no se compara con main. Una prueba cambiada se lee igual, y un guion de main que no es una prueba también: la firma
+  // de una copia (`run-base-controls.sh`) escribe una constancia y la escribe sólo el instalado
   {
     const instalados = require('./story-gate-io.js').defaultInstalledRoots();
     out.push(...AR.entradasDeNodeDeCopia(cmd, [cwd, sesion], instalados));
+    const memoMain = { porRuta: new Map() };
+    const corridas = pruebasQueSoloCorre(cmd, cwd, sesion);
+    const pruebaRevisada = (archivo) => {
+      if (!corridas || !PRUEBA_DE_SHELL.test(path.basename(archivo))) return false;
+      let real;
+      try { real = fs.realpathSync.native(archivo); } catch (_) { return false; }
+      return corridas.has(real) && PRUEBA_DE_SHELL.test(path.basename(real)) && igualAMainDelArbolPropio(real, memoMain);
+    };
     let pendientes = [cmd];
     for (let hondo = 0; hondo < 3 && pendientes.length; hondo++) {
       const siguientes = [];
@@ -332,6 +403,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
         for (const g of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
           const deCopia = AR.firmaConGuionDeCopia(g.archivo, cmd, instalados);
           if (deCopia) { out.push(deCopia); continue; }
+          if (pruebaRevisada(g.archivo)) { if (!g.grande) siguientes.push(g.texto); continue; }
           if (AR.grandeQueNombraConstancia(g)) out.push(`${g.archivo} (un guion que no se lee entero y nombra una constancia)`);
           if (g.grande) continue;
           todos.push(...[...comandosAnidados(g.texto), ...comandosPorOtroPrograma(g.texto, cwd)].flatMap((sub) => tramos(sub)).flatMap((t) => t.split(/(?<![&>|])&(?![&>])/)));
