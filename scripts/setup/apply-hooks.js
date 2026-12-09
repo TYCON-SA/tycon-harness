@@ -134,7 +134,27 @@ class ApplyError extends Error {}
 
 /** El matcher como conjunto: «Edit|Write» = «Write|Edit», y un nombre repetido cuenta una vez (el frozenset del Python). */
 function normMatcher(m) {
-  return [...new Set(String(m || '').split(/[|,]/).map((x) => x.trim()).filter(Boolean))].sort().join('|');
+  const parts = [...new Set(String(m || '').split(/[|,]/).map((x) => x.trim()).filter(Boolean))].sort();
+  // «*» es lo mismo que sin filtro: Claude Code corre el grupo para todo
+  return parts.includes('*') ? '' : parts.join('|');
+}
+
+/**
+ * La forma de cada grupo de SessionStart (el único evento donde prender el gancho único vacía grupos), por filtro:
+ * `{ "SessionStart\0<filtro normalizado>": { matcher, matcherFirst } }`; el grupo sin filtro también (`matcher: null`
+ * sin la clave, «» o «*»). Un grupo sin `hooks` (mal formado) no cuenta.
+ */
+function groupShapes(hooks) {
+  const out = {};
+  const ev = 'SessionStart';
+  for (const e of hooks && Array.isArray(hooks[ev]) ? hooks[ev] : []) {
+    if (!e || typeof e !== 'object' || Array.isArray(e) || !Array.isArray(e.hooks)) continue;
+    const ks = Object.keys(e);
+    const raw = typeof e.matcher === 'string' ? e.matcher : null;
+    const key = `${ev}\0${normMatcher(raw)}`;
+    if (!out[key]) out[key] = { matcher: raw, matcherFirst: raw !== null && ks.indexOf('matcher') < ks.indexOf('hooks') };
+  }
+  return out;
 }
 
 /** Los problemas de forma de la lista, uno por línea, nombrando el registro. Vacío = sana. */
@@ -763,7 +783,36 @@ function applyToSettings(settings, o) {
   const repoOf = (spec) => (spec.startsWith('@tcg:') ? path.dirname(path.dirname(o.hooksDir)) : (intSpec(spec) ? path.dirname(intDir) : path.dirname(o.skills)));
   if (!settings.hooks || typeof settings.hooks !== 'object' || Array.isArray(settings.hooks)) settings.hooks = settings.hooks && typeof settings.hooks === 'object' && !Array.isArray(settings.hooks) ? settings.hooks : {};
   const hooks = settings.hooks;
+  // La forma de un grupo nuevo (el texto del filtro y si `matcher` va antes que `hooks`): prender el gancho único vacía
+  // grupos que se borran, y apagar los vuelve a crear; tienen que volver como estaban (visita del 9/12 en Windows, donde
+  // Claude Code había escrito `matcher` primero). Primero la forma que el grupo tenía cuando se prendió (`o.shapes`,
+  // guardada en la lista del gancho único); si no, el orden de los otros grupos del mismo evento; si no, el de la mayoría
+  // del archivo; si no hay ninguno, `hooks` primero, como siempre. Con una lista de antes de esto (sin formas), el filtro
+  // vuelve con el texto de la lista de ganchos.
+  const shapes = groupShapes(hooks);
+  const keptShapes = Object.assign({}, o.shapes && typeof o.shapes === 'object' ? o.shapes : {}, shapes);
+  const firstBy = (groups) => {
+    let yes = 0; let no = 0;
+    for (const e of groups) {
+      const ks = e && typeof e === 'object' && !Array.isArray(e) ? Object.keys(e) : [];
+      if (ks.includes('matcher') && ks.includes('hooks')) { if (ks.indexOf('matcher') < ks.indexOf('hooks')) yes++; else no++; }
+    }
+    return yes === no ? null : yes > no;
+  };
+  const fileFirst = firstBy([].concat(...Object.keys(hooks).map((ev) => (Array.isArray(hooks[ev]) ? hooks[ev] : []))));
+  const shapeFor = (ev, matcher, bucket) => {
+    const remembered = keptShapes[`${ev}\0${normMatcher(matcher)}`];
+    if (remembered && (remembered.matcher === null || typeof remembered.matcher === 'string')
+      && normMatcher(remembered.matcher) === normMatcher(matcher)) {
+      return { matcher: remembered.matcher, matcherFirst: Boolean(remembered.matcherFirst) };
+    }
+    if (!normMatcher(matcher)) return { matcher: null, matcherFirst: false };
+    const ev1 = firstBy(bucket);
+    return { matcher, matcherFirst: ev1 !== null ? ev1 : Boolean(fileFirst) };
+  };
   const r = { added: [], existed: [], removed: [], missing: [], notInstalled: [], deferred: [], normalized: [], reformed: [], retimed: [], present: [], topAdded: [], envAdded: [] };
+  // lo que se guarda en la lista del gancho único al prender: las formas de antes, con las de ahora encima
+  r.shapes = keptShapes;
   // con qué se escribe un hook `.js`: lo decide harness-node.js#interpreter mirando el disco; quien no
   // lo pasa (una prueba, un llamador viejo) queda con `node`
   const jsPrefix = (o.interp && o.interp.prefix) || 'node';
@@ -999,13 +1048,24 @@ function applyToSettings(settings, o) {
       if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(found)), to: headOf(h, runner) }); found.command = next; }
       // el mismo hook escrito otra vez en el grupo (la ruta de una versión borrada al lado de la viva, lo que dejaba el
       // aplicador anterior): queda uno solo, el ya reescrito, sin importar en qué orden estaban
+      const emptied = [];
       for (const entry of bucket) {
         if (!entry || normMatcher(entry.matcher) !== target || !Array.isArray(entry.hooks)) continue;
         const kept = scriptOf(found.command);
         const keep = entry.hooks.filter((hk) => hk === found || !sameHook(cmdOf(hk), h, abs, runner)
           || (cmdOf(hk) !== found.command && !deadSame(cmdOf(hk), h) && scriptOf(cmdOf(hk)) !== kept));
-        if (keep.length !== entry.hooks.length) { r.removed.push({ event: h.event, relpath: h.spec, why: 'repetido con una ruta que ya no existe: queda el de la ruta estable' }); entry.hooks = keep; }
+        if (keep.length !== entry.hooks.length) {
+          // en otro grupo con el mismo filtro (un «*» al lado de uno sin filtro, lo que dejaba el aplicador de antes), o
+          // con la ruta de una versión borrada en el mismo grupo
+          const why = entry.hooks.includes(found) ? 'repetido con una ruta que ya no existe: queda el de la ruta estable'
+            : `repetido en otro grupo con el mismo filtro («${entry.matcher || '*'}»): queda el primero`;
+          r.removed.push({ event: h.event, relpath: h.spec, why });
+          entry.hooks = keep;
+          if (!keep.length) emptied.push(entry);
+        }
       }
+      // el grupo que quedó sin ganchos sale, como en los otros caminos que sacan ganchos
+      for (const e of emptied) { const i = bucket.indexOf(e); if (i >= 0) bucket.splice(i, 1); }
       // el modo de fondo y el plazo los manda la lista: uno ya registrado con otro valor se pone al día en su lugar
       if (withRewake(found, h)) r.retimed.push({ event: h.event, relpath: h.spec });
       r.existed.push({ event: h.event, relpath: h.spec });
@@ -1025,24 +1085,27 @@ function applyToSettings(settings, o) {
     }
     let hookObj; let label = h.label;
     if (carried) {
-      hookObj = carried.hook; label = `${h.label} — matcher ${carried.matcher ? 'ampliado' : 'reducido'} de «${carried.matcher || '*'}» a «${h.matcher}»`;
+      hookObj = carried.hook; label = `${h.label} — matcher ${normMatcher(carried.matcher) ? 'ampliado' : 'reducido'} de «${carried.matcher || '*'}» a «${h.matcher}»`;
       const next = reform(cmdOf(hookObj), runner, h, absCmd);
       if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(hookObj)), to: headOf(h, runner) }); hookObj.command = next; }
     }
     else hookObj = { type: 'command', command };
     withRewake(hookObj, h);
     let appended = false;
-    for (const entry of bucket) {
-      if (entry && typeof entry === 'object' && normMatcher(entry.matcher) === target) {
-        if (!Array.isArray(entry.hooks)) entry.hooks = [];
-        entry.hooks.splice(lugarCanonico(entry.hooks.map((x) => indiceDelArnes(h.event, x)), specIdx), 0, hookObj);
-        appended = true;
-        break;
-      }
+    // entre los grupos con el mismo filtro, el que ya tiene ganchos del arnés: un grupo ajeno («*» o sin filtro) delante
+    // no se queda con los avisos al apagar. Sin ninguno del arnés, el primero
+    const sameFilter = bucket.filter((e) => e && typeof e === 'object' && normMatcher(e.matcher) === target);
+    const ours = sameFilter.find((e) => Array.isArray(e.hooks) && e.hooks.some((x) => indiceDelArnes(h.event, x) !== null));
+    const into = ours || sameFilter[0];
+    if (into) {
+      if (!Array.isArray(into.hooks)) into.hooks = [];
+      into.hooks.splice(lugarCanonico(into.hooks.map((x) => indiceDelArnes(h.event, x)), specIdx), 0, hookObj);
+      appended = true;
     }
     if (!appended) {
-      const newEntry = { hooks: [hookObj] };
-      if (h.matcher) newEntry.matcher = h.matcher;
+      const shape = shapeFor(h.event, h.matcher || '', bucket);
+      const newEntry = shape.matcher === null ? { hooks: [hookObj] }
+        : shape.matcherFirst ? { matcher: shape.matcher, hooks: [hookObj] } : { hooks: [hookObj], matcher: shape.matcher };
       const primeros = bucket.map((e) => {
         const ks = (e && Array.isArray(e.hooks) ? e.hooks : []).map((x) => indiceDelArnes(h.event, x)).filter((k) => k !== null);
         return ks.length ? Math.min(...ks) : null;
@@ -1142,20 +1205,21 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
   // la lista de la máquina de antes, si el gancho está registrado: lo que queda «como está» sigue en ella (o vuelve a su
   // registro suelto al apagar). Sin el gancho registrado la lista es vieja (un registro restaurado de una copia)
   let previousNotices = null;
+  let previousShapes = null;
   const startupRegistered = ((settings.hooks && settings.hooks.SessionStart) || []).some((g) => g && Array.isArray(g.hooks) && g.hooks.some((x) => x && typeof x.command === 'string' && /startup-notices\.js/.test(x.command)));
-  if (startupHere && startupRegistered) { try { const j = JSON.parse(fs.readFileSync(require(startupFile).listPath('claude', env), 'utf8')); previousNotices = j && j.notices; } catch (_) { /* sin lista de antes */ } }
+  if (startupHere && startupRegistered) { try { const j = JSON.parse(fs.readFileSync(require(startupFile).listPath('claude', env), 'utf8')); previousNotices = j && j.notices; previousShapes = j && j.shapes; } catch (_) { /* sin lista de antes */ } }
   const { decision, notices: startupNotices } = withStartupDispatch(decide(list, { env: envSw, integ, profile, minimalIds, platform, has }), { on: startupHere && startupDispatchOn(envSw), list, previous: previousNotices });
   // el intérprete de los hooks `.js`: mirando el disco, también si este instalador corre suelto
   const interp = require('./harness/harness-node.js').interpreter({ env, platform: windows ? 'win32' : (process.platform === 'win32' ? 'linux' : process.platform) });
   // antes de todo, lo que pasa por un lugar viejo pasa al nuevo: así el resto lo reconoce por su ruta de hoy
   const relocated = relocateLegacyHooks(settings, { home, windows, env });
-  const r = applyToSettings(settings, { list, decision, platform, hooksDir, skills, integrationsDir, check: a.check, env, settingsPath, interp, floor: throughLink(NODE_FLOOR, home, env), runSh: throughLink(RUN_SH, home, env) });
+  const r = applyToSettings(settings, { list, decision, platform, hooksDir, skills, integrationsDir, check: a.check, env, settingsPath, interp, floor: throughLink(NODE_FLOOR, home, env), runSh: throughLink(RUN_SH, home, env), shapes: previousShapes });
   // la lista del gancho único: la escribe quien lo registra. Se borra sólo si este aplicador sacó el gancho (así una
   // corrida con otro settings.json, una prueba, no le borra la lista a la máquina)
   if (!a.check && startupHere) {
     const SN = require(startupFile);
     if (startupNotices && r.present.includes(`SessionStart:${STARTUP_SPEC}`)) {
-      try { SN.writeList('claude', startupNotices, { env }); } catch (e) {
+      try { SN.writeList('claude', startupNotices, { env, shapes: r.shapes }); } catch (e) {
         process.stderr.write(`apply-hooks: no pude escribir la lista de avisos de arranque (${e.message}): el gancho único corre los que van siempre y lo dice\n`);
       }
     } else if (r.removed.some((x) => x.relpath === STARTUP_SPEC)) SN.removeList('claude', { env });
