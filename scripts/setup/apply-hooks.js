@@ -763,6 +763,17 @@ function applyToSettings(settings, o) {
   const repoOf = (spec) => (spec.startsWith('@tcg:') ? path.dirname(path.dirname(o.hooksDir)) : (intSpec(spec) ? path.dirname(intDir) : path.dirname(o.skills)));
   if (!settings.hooks || typeof settings.hooks !== 'object' || Array.isArray(settings.hooks)) settings.hooks = settings.hooks && typeof settings.hooks === 'object' && !Array.isArray(settings.hooks) ? settings.hooks : {};
   const hooks = settings.hooks;
+  // el orden de las claves de un grupo nuevo, el del archivo: Claude Code escribe `matcher` antes que `hooks`, y un grupo
+  // que se saca y se vuelve a poner (prender y apagar el gancho único) tiene que volver igual. Sin ninguno, como siempre
+  const matcherFirst = (() => {
+    for (const ev of Object.keys(hooks)) {
+      for (const e of Array.isArray(hooks[ev]) ? hooks[ev] : []) {
+        const ks = e && typeof e === 'object' ? Object.keys(e) : [];
+        if (ks.includes('matcher') && ks.includes('hooks')) return ks.indexOf('matcher') < ks.indexOf('hooks');
+      }
+    }
+    return false;
+  })();
   const r = { added: [], existed: [], removed: [], missing: [], notInstalled: [], deferred: [], normalized: [], reformed: [], retimed: [], present: [], topAdded: [], envAdded: [] };
   // con qué se escribe un hook `.js`: lo decide harness-node.js#interpreter mirando el disco; quien no
   // lo pasa (una prueba, un llamador viejo) queda con `node`
@@ -1041,7 +1052,7 @@ function applyToSettings(settings, o) {
       }
     }
     if (!appended) {
-      const newEntry = { hooks: [hookObj] };
+      const newEntry = h.matcher && matcherFirst ? { matcher: h.matcher, hooks: [hookObj] } : { hooks: [hookObj] };
       if (h.matcher) newEntry.matcher = h.matcher;
       const primeros = bucket.map((e) => {
         const ks = (e && Array.isArray(e.hooks) ? e.hooks : []).map((x) => indiceDelArnes(h.event, x)).filter((k) => k !== null);

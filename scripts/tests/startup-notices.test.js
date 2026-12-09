@@ -172,8 +172,8 @@ test('T8 Comprobacion_NoCorreNingunAvisoYSale2ConUnoRoto', () => {
 
 // ── El registro (aplicador de Claude Code y despliegue de Codex) ──────────────────────────────────────────────────
 
-function apply(home, settings, dispatch) {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'), '--skills', path.join(ROOT, 'skills'), '--settings', settings], {
+function apply(home, settings, dispatch, extra = []) {
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'), '--skills', path.join(ROOT, 'skills'), '--settings', settings, ...extra], {
     encoding: 'utf8', windowsHide: true, timeout: 120000,
     env: Object.assign({}, process.env, { HOME: home, USERPROFILE: home, TYCON_STARTUP_DISPATCH: dispatch, TYCON_HOME: path.join(home, 'no-own-home') }),
   });
@@ -469,4 +469,38 @@ test('T23 SinCorredorYTrabado_ElProximoMensajeTraeTodoUnaVez', { skip: process.p
   assert.strictEqual(prompt(b, { env }).stdout, '', 'una sola vez');
   const log = fs.readFileSync(path.join(b.state, 'hook-errors.log'), 'utf8');
   assert.strictEqual((log.match(/handler "cae" FAILED OPEN/g) || []).length, 1, 'cada falla anotada una vez');
+});
+
+test('T24 Check_NoLeeLaEntrada_DesdeUnaConsolaNoQuedaEsperando', async () => {
+  // la visita del 9/12 en Windows: `--check` desde una consola quedaba esperando la entrada hasta un Ctrl+Z
+  const b = box({ 'a.js': 'console.log("A");' });
+  const { spawn } = require('child_process');
+  const child = spawn(process.execPath, [b.hook, '--check'], {
+    stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+    env: Object.assign({}, process.env, { HOME: b.home, USERPROFILE: b.home, TYCON_HOME: path.join(b.dir, 'no-own-home') }),
+  });
+  // la entrada queda abierta y sin nada, como una consola
+  const code = await new Promise((resolve) => {
+    const t = setTimeout(() => { child.kill('SIGKILL'); resolve('trabado'); }, 10000);
+    child.on('exit', (c) => { clearTimeout(t); resolve(c); });
+  });
+  assert.strictEqual(code, 0, '--check termina sin leer la entrada');
+});
+
+test('T25 Aplicador_RegistroConElFiltroPrimero_PrenderYApagarVuelveExacto', () => {
+  // la visita del 9/12 en Windows: el registro de la máquina tenía cada grupo con `matcher` antes que `hooks` (la forma en
+  // que lo escribe Claude Code). Prender vacía el grupo de los avisos y se borra; apagar lo creaba con el otro orden
+  // como Windows: ahí el grupo con filtro queda vacío al prender (en Mac le queda el arreglo del arranque)
+  const WIN = ['--platform', 'windows'];
+  const home = tmp('startup-apply-order-');
+  const settings = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  apply(home, settings, '0', WIN);
+  const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  for (const ev of Object.keys(s.hooks)) s.hooks[ev] = s.hooks[ev].map((g) => (g.matcher === undefined ? g : Object.assign({ matcher: g.matcher }, g)));
+  fs.writeFileSync(settings, JSON.stringify(s, null, 2) + '\n');
+  const off1 = apply(home, settings, '0', WIN);
+  assert.ok(/"matcher": "startup\|resume\|clear",\s*"hooks"/.test(off1), 'el registro de la prueba tiene el filtro primero');
+  apply(home, settings, '1', WIN);
+  assert.strictEqual(apply(home, settings, '0', WIN), off1, 'apagar vuelve exacto, con el orden de claves del archivo');
 });
