@@ -2603,7 +2603,8 @@ function capNotice(opts = {}) {
   try { grant = require('./heavy-turn.js').lastGrant({ home: opts.home || require('os').homedir(), now: opts.now == null ? Date.now() : Number(opts.now) }); } catch (e) { problems.push(`el «arrancá» dado (${e.message})`); }
   const queue = turnQueue(s, sid, grant);
   // la reserva que venció sin soltarse frena el turno hasta que la coordinadora decida (@T-580)
-  if (s.turnReserve && !s.turnReserve.inForce) lines.push(`Coordinación: la reserva del turno ${reserveText(s.turnReserve)}; avisale a ${reserveWho(s.turnReserve)} que ya no lo tiene.`);
+  // a una sesión cerrada no hay a quién avisarle: se suelta (@T-693)
+  if (s.turnReserve && !s.turnReserve.inForce) lines.push(`Coordinación: la reserva del turno ${reserveText(s.turnReserve)}; ${s.turnReserve.ownerAlive === false ? 'su sesión se cerró: soltala (heavy-turn.js release --reserve).' : `avisale a ${reserveWho(s.turnReserve)} que ya no lo tiene.`}`);
   const given = grant && grant.inForce ? (s.suiteWaiting.find((x) => x.sid === grant.to) || { session: label(String(grant.to).slice(0, 8)) }) : null;
   // con la reserva escrita de otra sesión, ni el «arrancá» ni otra reserva sirven: `reserve` no la pisa sin --replace (T-693)
   const rsv = s.turnReserve;

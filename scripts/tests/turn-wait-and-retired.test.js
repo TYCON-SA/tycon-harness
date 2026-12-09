@@ -388,6 +388,10 @@ test('T-693 Aviso_ConReservaDeOtra_DiceDeQuienEs_YNoSugierePisarla @T-693', () =
   reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de la 9.9', to: 'ses-ana', toSession: 'Pinola', at: mins(5) });
   fs.rmSync(path.join(t.home, '.claude', 'sessions', 'ses-ana.json'));
   assert.match(aviso(), /la reserva del turno para «pase de la 9\.9» es de Pinola, cuya sesión se cerró: soltala \(heavy-turn\.js release --reserve\) y sigue Bea/);
+  // vencida y con la dueña cerrada: no pide avisarle a una sesión que ya no está
+  reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de la 9.9', to: 'ses-ana', toSession: 'Pinola', at: mins(91) });
+  assert.match(aviso(), /su sesión se cerró: soltala \(heavy-turn\.js release --reserve\)\./);
+  assert.doesNotMatch(aviso(), /avisale a Pinola/);
 });
 
 // 🔴 mutación: darle el «arrancá» a quien espera un pase, darlo con una ejecución grande corriendo, o salteando a la más
