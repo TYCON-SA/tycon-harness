@@ -304,10 +304,10 @@ test('T19 PrePush_PruebasDeLoTocado_SombraOficial @story-10.3 @ac-26 — T26 de 
   assert.ok(lineas.some((l) => l.freno === 'pre-push-repo-rules' && l.regla === 'pruebas-de-lo-tocado' && l.veredicto === 'sombra'),
     `no quedó la línea de la sombra: ${JSON.stringify(lineas)}`);
   const shadow = require(path.join(RAIZ, 'scripts', 'lib', 'shadow-mode.js'));
-  // la ficha cuenta desde la fecha de entrada de la regla: la prueba la pone en el pasado para no depender del día
+  // la entrada real: su `from` no puede ser posterior a hoy, o la ficha no contaría lo que se anota desde el merge
   const entrada = shadow.IN_CODE.find((e) => e.guard === 'pre-push-repo-rules');
   assert.ok(entrada, 'la regla no está declarada en sombra en el código');
-  const ficha = shadow.report({ home: lab.casa, inCode: [{ ...entrada, from: '2000-01-01' }] }).find((f) => f.guard === 'pre-push-repo-rules');
+  const ficha = shadow.report({ home: lab.casa, inCode: [entrada] }).find((f) => f.guard === 'pre-push-repo-rules');
   assert.ok(ficha, 'la regla no está en el informe de la sombra');
   assert.strictEqual(ficha.times, 1);
   // un verde no anota nada

@@ -242,8 +242,8 @@ Escribí los archivos o el filtro literales, uno por comando.
   _cwd="$(read_field cwd 2>/dev/null)" || _cwd=""
   if [[ -n "$_cwd" ]] && _top="$(git -C "$_cwd" rev-parse --show-toplevel 2>/dev/null)" && [[ -f "$_top/scripts/tools/test-changed.js" ]]; then
     _arnes="
-En el repo del arnés hay un solo comando para eso: node scripts/tools/test-changed.js (elige las pruebas de lo
-tocado como la CI del pedido y las corre con la casa vacía)."
+En el repo del arnés hay un solo comando para eso, desde la raíz del repo: node scripts/tools/test-changed.js (elige
+las pruebas de lo tocado como la CI del pedido y las corre con la casa vacía)."
   fi
   cat >&2 <<EOF
 🛑 TYCON test-scope-guard BLOCK [TEST-DISCIPLINE]
