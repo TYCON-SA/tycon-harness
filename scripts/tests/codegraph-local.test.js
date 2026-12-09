@@ -195,3 +195,31 @@ test('T9 HookPs1_IndexaSinClaudeYMarcaSoloTrasRegistrar: el gancho de Windows in
   runHookPs1(dir, binWithClaude(0), home);
   assert.strictEqual(marker(dir), true, 'registro bueno: queda la marca');
 });
+
+// ── T-721: el instalador de Windows encuentra codegraph en la carpeta de globales de npm ──────────────────────────────
+// En un usuario nuevo de Windows, `npm install -g` deja codegraph en %APPDATA%\npm, que el instalador de Node sumó al PATH
+// sólo del usuario que lo instaló (y una ventana abierta antes tampoco la ve): el instalador salía con «codegraph no quedó
+// en PATH» y había que preguntarle a la persona. Ahora lo busca en `npm config get prefix` y lo suma a la sesión. Con
+// pwsh en Mac y Linux la carpeta es <prefijo>/bin, como en npm; en Windows, el prefijo mismo.
+const INSTALLER_PS1 = path.join(ROOT, 'scripts', 'setup', 'install-codegraph.ps1');
+test('T10 InstallerPs1_FindsCodegraphInNpmPrefix: codegraph instalado fuera del PATH de la sesión se encuentra en la carpeta de globales de npm', { skip: onWindows || (!PWSH_BIN && 'sin pwsh') }, () => {
+  const home = tmp('cgl-home-');
+  const prefix = tmp('cgl-npm-prefix-');
+  const bin = tmp('cgl-bin-');
+  // npm de prueba: `config get prefix` dice el prefijo; `install -g` deja codegraph en <prefijo>/bin (fuera del PATH)
+  fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh
+case "$1" in
+  config) echo "${prefix}" ;;
+  install) mkdir -p "${prefix}/bin"; printf '#!/bin/sh\\n[ "$1" = --version ] && echo 1.6.2\\nexit 0\\n' > "${prefix}/bin/codegraph"; chmod +x "${prefix}/bin/codegraph" ;;
+esac
+exit 0
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+  const r = spawnSync(PWSH_BIN, ['-NoProfile', '-NonInteractive', '-File', INSTALLER_PS1, '-ToolOnly', '-NoAuto'],
+    { cwd: home, env: closedEnv(bin, home), encoding: 'utf8', input: '' });
+  const out = `${r.stdout}${r.stderr}`;
+  assert.strictEqual(r.status, 0, out);
+  assert.doesNotMatch(out, /no quedo en PATH/);
+  assert.ok(out.includes(path.join(prefix, 'bin', 'codegraph')), `dice la ruta donde lo encontró:\n${out}`);
+});

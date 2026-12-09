@@ -97,7 +97,27 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 $CodegraphCmd = Get-Command codegraph -ErrorAction SilentlyContinue
-if (-not $CodegraphCmd) { Write-Error "codegraph no quedo en PATH tras la instalacion."; exit 1 }
+# npm deja los programas globales en su carpeta (en Windows, %APPDATA%\npm; fuera de Windows, <prefijo>/bin). El instalador
+# de Node la suma al PATH sólo del usuario que lo instaló, y una ventana abierta antes no la ve: en un usuario nuevo
+# codegraph queda instalado y «no está». Se lo busca ahí y se suma esa carpeta a esta sesión. En Windows, si falta en el
+# PATH del usuario, se suma también ahí (lo mismo que hace el instalador de Node), para las sesiones nuevas y su gancho.
+if (-not $CodegraphCmd) {
+    $npmPrefix = (& npm config get prefix 2>$null | Out-String).Trim()
+    $npmBin = if ($IsWindows) { $npmPrefix } else { Join-Path $npmPrefix 'bin' }
+    if ($npmPrefix -and (Test-Path -LiteralPath $npmBin -PathType Container)) {
+        $env:PATH = $npmBin + [IO.Path]::PathSeparator + $env:PATH
+        $CodegraphCmd = Get-Command codegraph -ErrorAction SilentlyContinue
+        if ($CodegraphCmd -and $IsWindows) {
+            $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+            $inUserPath = @(($userPath -split ';') | Where-Object { $_.TrimEnd('\') -ieq $npmBin.TrimEnd('\') }).Count -gt 0
+            if (-not $inUserPath) {
+                [Environment]::SetEnvironmentVariable('Path', ($(if ($userPath) { $userPath.TrimEnd(';') + ';' } else { '' }) + $npmBin), 'User')
+                Write-Host "   sume $npmBin (los programas globales de npm) al PATH del usuario: las ventanas abiertas antes lo ven al reabrirse."
+            }
+        }
+    }
+}
+if (-not $CodegraphCmd) { Write-Error "codegraph no quedo en PATH tras la instalacion (tampoco en la carpeta de globales de npm)."; exit 1 }
 $CodegraphBin = $CodegraphCmd.Source
 Write-Host "   codegraph $(codegraph --version 2>$null) -> $CodegraphBin"
 Write-Host ""
