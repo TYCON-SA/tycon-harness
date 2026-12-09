@@ -76,13 +76,13 @@ function runEnsure(t, home, m, extra = {}) {
   return { r, out, stateDir };
 }
 
-test('EngramClaude_SinEngram_NoHaceNada', (t) => {
+test('EngramClaude_SinEngram_NoCorreNadaYLoDiceConLaGuia', (t) => {
   const home = tempHome(t);
   const m = machine(home, { bins: { claude: '/bin/claude' }, healthy: ['/bin/claude'] });
   const { r, out } = runEnsure(t, home, m);
   assert.strictEqual(r.state, 'no-engram');
-  assert.deepStrictEqual(out, { log: [], warn: [] });
   assert.deepStrictEqual(m.state.calls, []);
+  assert.ok(out.warn.some((l) => /engram no está/.test(l) && /guía/.test(l)), out.warn.join('\n'));
 });
 
 test('EngramClaude_Apagado_NoHaceNada', (t) => {
@@ -342,4 +342,32 @@ test('EngramClaude_WindowsAliasDeWindowsApps_CuentaComoEncontrado', (t) => {
   const which = MODULE().whichIn({ PATH: apps }, 'win32');
   assert.strictEqual(which('winget'), path.join(apps, 'winget.exe'));
   assert.strictEqual(MODULE().whichIn({ PATH: apps }, 'darwin')('winget.exe'), null, 'fuera de Windows, no');
+});
+
+test('EngramClaude_WindowsSinWinget_ElAvisoDeJqNoMandaAWinget', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const m = machine(home, { bins: { engram: '/bin/engram', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const { r, out } = runEnsure(t, home, m);
+  assert.strictEqual(r.state, 'warning');
+  const jqLine = out.warn.find((l) => /jq/.test(l)) || '';
+  assert.match(jqLine, /no hay winget/);
+  assert.match(jqLine, /jqlang\/jq\/releases/);
+});
+
+test('EngramClaude_Doctor_IntegracionPrendidaSinEngram_Avisa', (t) => {
+  const home = tempHome(t);
+  const m = machine(home, { bins: { claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const items = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'win32', run: m.run, which: m.which, engramOn: true });
+  assert.ok(items.some((i) => i.level === 'warn' && /engram no está/.test(i.text) && /guía/.test(i.text)), JSON.stringify(items));
+});
+
+test('EngramClaude_Doctor_WindowsSinWinget_LoDice', (t) => {
+  const home = tempHome(t);
+  registerEngram(home);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const items = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'win32', run: m.run, which: m.which, engramOn: true });
+  assert.ok(items.some((i) => i.level === 'warn' && /no hay winget/.test(i.text)), JSON.stringify(items));
+  const mac = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'darwin', run: m.run, which: m.which, engramOn: true });
+  assert.ok(!mac.some((i) => /winget/.test(i.text)), 'fuera de Windows no se habla de winget');
 });

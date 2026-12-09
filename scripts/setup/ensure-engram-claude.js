@@ -61,6 +61,8 @@ const NATIVE_INSTALL = {
   other: 'en una terminal (bajalo, miralo y corrélo):  curl -fsSL https://claude.ai/install.sh -o /tmp/install-claude.sh  y después  bash /tmp/install-claude.sh',
 };
 const nativeInstall = (platform) => (platform === 'win32' ? NATIVE_INSTALL.win32 : NATIVE_INSTALL.other);
+// con la integración prendida y sin engram, Claude Code queda sin memoria: se dice siempre, con dónde está el paso
+const NO_ENGRAM_TEXT = 'engram no está en el PATH: no hay nada que conectar a Claude Code, que con la integración engram prendida queda sin memoria entre sesiones. Instalalo como dice la guía de tu sistema (getting-started, parte 2, engram)';
 const SOURCE_NAMES = { console: 'la consola', native: 'el instalador nativo', vscode: 'la extensión de VS Code' };
 
 /** ¿Esta carpeta de usuario es la de la persona? Un laboratorio de prueba pone otra en HOME; el sistema no la cambia. */
@@ -204,7 +206,8 @@ function jqInstaller(platform, which) {
     const scoop = which('scoop');
     if (winget) return { cmd: winget, args: ['install', '--id', 'jqlang.jq', '-e', '--source', 'winget', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'], text: 'winget install --id jqlang.jq -e' };
     if (scoop) return { cmd: scoop, args: ['install', 'jq'], text: 'scoop install jq' };
-    return { cmd: null, text: 'winget install --id jqlang.jq -e' };
+    // sin winget (viene con el «Instalador de aplicaciones» de la Microsoft Store, y puede faltar) no hay cómo traerlo solo
+    return { cmd: null, text: 'no hay winget en esta máquina (viene con el «Instalador de aplicaciones» de la Microsoft Store): instalá ese, y después  winget install --id jqlang.jq -e ; o bajá jq-windows-amd64.exe de https://github.com/jqlang/jq/releases , renombralo a jq.exe y ponelo en una carpeta del PATH' };
   }
   const brew = which('brew');
   if (brew) return { cmd: brew, args: ['install', 'jq'], text: 'brew install jq' };
@@ -256,8 +259,8 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
   if (env.TYCON_ENGRAM_CLAUDE_SETUP === '0') return { state: 'off', claude: null, jq: null };
   const find = which || whichIn(env, platform);
   const engram = find('engram');
-  if (!engram) return { state: 'no-engram', claude: null, jq: null };
   if (!claudeInUse(home, env)) return { state: 'no-claude-plugged', claude: null, jq: null };
+  if (!engram) { warn(`⚠️  tycon: ${NO_ENGRAM_TEXT}, abrí una terminal nueva y corré: node "${__filename}"`); return { state: 'no-engram', claude: null, jq: null }; }
   const t = now();
   const stampOf = (k) => (stateDir ? path.join(stateDir, STAMP[k]) : null);
   let problems = 0;
@@ -389,7 +392,10 @@ function doctorItems({ home = os.homedir(), env = process.env, platform = proces
     if (s.ok) items.push({ level: 'ok', text: `claude de consola: arranca (${s.version})` });
     else items.push({ level: 'warn', text: `claude de consola: ${consoleBin} está pero no arranca (${s.reason}${npmBrokenHint(consoleBin, platform)}) — instalá el nativo ${nativeInstall(platform)}; si vino por npm, sacalo antes: npm uninstall -g @anthropic-ai/claude-code` });
   }
-  if (!engramOn || !find('engram')) return items;
+  if (!engramOn) return items;
+  // en Windows lo que falta (jq, sqlite3, uv) se trae con winget: sin él, nada se instala solo
+  if (platform === 'win32' && !find('winget')) items.push({ level: 'warn', text: 'winget: no hay winget en esta máquina (viene con el «Instalador de aplicaciones» de la Microsoft Store): el arnés no puede traer solo jq, sqlite3 ni uv — instalá el Instalador de aplicaciones y volvé a instalar el arnés' });
+  if (!find('engram')) { items.push({ level: 'warn', text: `engram: ${NO_ENGRAM_TEXT}` }); return items; }
   const reg = engramRegistered(home, env, find);
   if (reg === true) items.push({ level: 'ok', text: 'engram: conectado a Claude Code' });
   else items.push({ level: 'warn', text: `engram: ${reg === null ? 'no pude leer el registro de Claude Code' : 'no está conectado a Claude Code (falta engram setup claude-code)'} — corré: node "${__filename}" (busca un claude que arranque, también el de la extensión de VS Code)` });
@@ -414,6 +420,5 @@ if (require.main === module) {
   try { stateDir = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(os.homedir()); } catch (_) { /* sin sello */ }
   const r = ensure({ stateDir });
   if (r.state === 'no-claude-plugged') console.log('tycon: esta máquina no enchufa Claude Code al arnés (sólo Codex): no hay nada que conectar.');
-  if (r.state === 'no-engram') console.log('tycon: engram no está en el PATH: instalalo primero (la guía de tu sistema, parte 2).');
   process.exit(['ready', 'connected', 'off', 'no-claude-plugged'].includes(r.state) ? 0 : 1);
 }
