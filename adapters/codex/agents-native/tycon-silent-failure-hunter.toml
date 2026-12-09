@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-silent-failure-hunter.md
-# source_sha256: 7f96af3c4859e5edd0e19f43c02e103e999d5d7db0a8a856039bff62090bd30a
+# source_sha256: dfab901983ef2d7004626d8bb15a1d9812ceafd26cb385a76e2aba4863ff3f21
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-silent-failure-hunter.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-silent-failure-hunter").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -345,6 +345,9 @@ las reglas de ejecución que antes le llegaban por ahí están acá. No se negoc
   apuntar a staging o a bases de otros equipos: si no es una base local (`localhost`, `127.0.0.1`,
   `(local)`, `.`), no te conectes — verificá contra las migraciones del repo y decí que no pudiste
   verificar contra la base.
+- **Tus temporales, con `mktemp -d` dentro de la carpeta temporal propia de tu sesión** (el scratchpad que te da
+  la herramienta; si no te dio una, `mktemp -d` a secas). Nunca un prefijo común en `/tmp` ni un `rm -rf` con comodín. Por qué: un revisor que limpió
+  `/tmp/rev-*/` borró las carpetas de la revisión de otra sesión.
 
 ## Output format
 
