@@ -236,3 +236,17 @@ test('T9 el repo de juguete: la versión publicada lleva su etiqueta y la nueva 
   assert.strictEqual(at(next, W.OLD_TAG), old);
   fs.rmSync(d, { recursive: true, force: true });
 });
+
+// 🔴 Falla con: el filtro de «waiver-key» sin anclar. Tomaba también las pruebas «@fix-T-389-T-bajos», que en Windows se
+// saltean a propósito, y el escenario edges quedaba «no medido» (rojo) en cada pedido.
+test('T10 waiver-key: el filtro toma sólo las pruebas de la clave, no las «bajos» que Windows saltea', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'signature-list.test.js'), 'utf8');
+  const names = [...source.matchAll(/^test\('([^']*@fix-T-389-T[^']*)'/gm)].map((m) => m[1]);
+  const pattern = new RegExp(W.T389);
+  const taken = names.filter((n) => pattern.test(n));
+  const lows = names.filter((n) => n.includes('@fix-T-389-T-bajos'));
+  assert.ok(taken.length > 0, 'el filtro tiene que tomar alguna prueba de la clave');
+  assert.ok(lows.length > 0, 'la lista tiene pruebas «bajos» contra las que medir el filtro');
+  for (const n of lows) assert.ok(!pattern.test(n), `no toma: ${n}`);
+  for (const n of taken) assert.ok(n.endsWith('@fix-T-389-T'), `toma sólo la marca exacta: ${n}`);
+});

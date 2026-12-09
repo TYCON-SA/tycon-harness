@@ -57,7 +57,10 @@ const INSTALL_ARGS = Object.freeze(['--profile', 'full', '--integrations', 'none
 // la versión anterior y la nueva, con números que cualquier árbol acepta (más altos que el piso de version.json)
 const OLD_TAG = 'v2099.01.01.1';
 const NEW_TAG = 'v2099.01.01.2';
-const T389 = '@fix-T-389-T';
+// las pruebas de la clave de la firma (T-389): la marca va al final del nombre, y el filtro la ancla para no tomar las
+// «@fix-T-389-T-bajos», que en Windows se saltean a propósito (crear enlaces pide permisos de administrador)
+const T389_TAG = '@fix-T-389-T';
+const T389 = `${T389_TAG}$`;
 
 function opt(argv, name) {
   const i = argv.indexOf(name);
@@ -546,7 +549,7 @@ function stepWaiverKey(report) {
   const fail = n('fail');
   const skip = n('skipped') + n('skip') + n('todo');
   if (r.timedOut) return step(report, 'waiver-key', 'finding', `las pruebas no terminaron en ${CAP.tests} s`, r.ms);
-  if (!pass && !fail) return blocked(report, `las pruebas ${T389} no corrieron ninguna (salió ${r.code}): el filtro no encontró nada que medir\n${tail(r.out, 4)}`);
+  if (!pass && !fail) return blocked(report, `las pruebas ${T389_TAG} no corrieron ninguna (salió ${r.code}): el filtro no encontró nada que medir\n${tail(r.out, 4)}`);
   if (fail || r.code !== 0) return step(report, 'waiver-key', 'finding', `${fail} prueba(s) en rojo de ${pass + fail}:\n${tail(r.out)}`, r.ms);
   if (skip) return step(report, 'waiver-key', 'not_measured', `${skip} prueba(s) salteadas: en Windows tienen que correr`, r.ms);
   return step(report, 'waiver-key', 'ok', `${pass} prueba(s) en verde`, r.ms);
@@ -642,4 +645,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };
+module.exports = { T389, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };
