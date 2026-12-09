@@ -161,16 +161,18 @@ permiso» diez minutos, y la coordinadora creía que tenían el encargo). El avi
 su modo con el de cada sesión de fondo viva, que Claude Code guarda en la ficha de fondo de la sesión
 (`jobs/<id>/state.json`, con qué opciones relanzarla). Si alguna corre en otro, lo dice una vez por cambio: cuáles son,
 con su modo y su id, y qué hacer: volver al modo de ellas, o pararlas y relanzarlas con el suyo. `owner-wait` y
-`owner-next`, cuando una sesión de fondo espera un permiso sin herramienta y corre en otro modo que la coordinadora, lo
-nombran como lo que es: un mensaje retenido de otra sesión, no un permiso de la persona. Las pestañas interactivas no
-entran: su modo sólo está en su conversación. **Límite conocido:** un cambio de modo hecho adentro de una sesión de
+`owner-next`, cuando una sesión de fondo espera un permiso sin herramienta y corre en otro modo que la coordinadora,
+dicen que lo más probable es un mensaje retenido de otra sesión, no un permiso de la persona. Una sesión cuyo modo no
+se pudo leer también se nombra, como «no sé». Para comparar, «manual» es el modo por defecto. Las pestañas interactivas
+no entran: su modo sólo está en su conversación. **Límite conocido:** un cambio de modo hecho adentro de una sesión de
 fondo (con `claude attach` y Shift+Tab) no se sabe si llega a su ficha.
 
 Para parar una sesión de fondo va `coordination.js stop --name <nombre>`: busca el id de fondo que anotó la sesión y
 corre `claude stop` con él. No borra nada, y la sesión se retoma con `coordination.js relaunch --id <id>`, que la anota
 como abierta por la coordinadora. Desde la coordinadora, `relaunch` la vuelve a lanzar con el modo de ella: con el
-mismo modo corre `claude respawn <id>`, y con otro la retoma con `claude --bg --resume <conversación> -n <nombre>
---permission-mode <modo de la coordinadora>`, porque `respawn` repite el modo viejo. La coordinadora no elige otro modo
+mismo modo corre `claude respawn <id>`, y con otro la retoma con `claude --bg --resume <conversación>` y las mismas
+opciones con que corría (su nombre, su modelo, sus carpetas extra), cambiando sólo `--permission-mode`, porque
+`respawn` repite el modo viejo. Si su carpeta ya no existe, no la relanza y lo dice. La coordinadora no elige otro modo
 que el suyo. Desde la terminal de una persona, `--mode <modo>` lo elige, y sin `--mode` queda el que tenía. Una sesión
 relanzada a mano con `claude --bg --resume` no queda anotada como abierta por la coordinadora: por eso conviene
 `relaunch`. A mano, `claude stop <id>` y

@@ -43,10 +43,10 @@ function session(t, sid, name, extra = {}) {
   }));
 }
 // la ficha de fondo de Claude Code: `respawnFlags` con el modo (sin modo, la opción no va)
-function job(t, jobId, { mode, name = 'X', sessionId = `${jobId}-0000-4000-8000-000000000000`, cwd = t.root, raw = null } = {}) {
+function job(t, jobId, { mode, name = 'X', sessionId = `${jobId}-0000-4000-8000-000000000000`, cwd = t.root, raw = null, extra = ['--model', 'opus'] } = {}) {
   const dir = path.join(claudeDir(t.home), 'jobs', jobId);
   fs.mkdirSync(dir, { recursive: true });
-  const flags = ['-n', name, ...(mode ? ['--permission-mode', mode] : []), '--remote-control'];
+  const flags = ['-n', name, ...(mode ? ['--permission-mode', mode] : []), '--remote-control', ...extra];
   fs.writeFileSync(path.join(dir, 'state.json'), raw != null ? raw : JSON.stringify({ state: 'working', respawnFlags: flags, name, sessionId, cwd }));
 }
 // una de fondo viva con su ficha
@@ -69,11 +69,15 @@ test('T719a SessionModes_LeeElModoDeLaFicha: el modo sale de respawnFlags; sin l
   job(t, 'aaaa0002', {});
   job(t, 'aaaa0003', { mode: 'superModo' });
   job(t, 'aaaa0004', { raw: '{ roto' });
+  job(t, 'aaaa0005', { mode: 'manual' });
+  job(t, 'aaaa0006', { extra: ['--permission-mode=auto'] });
   const cd = claudeDir(t.home);
   assert.strictEqual(C.jobInfo(cd, 'aaaa0001').mode, 'auto');
   assert.strictEqual(C.jobInfo(cd, 'aaaa0002').mode, 'default');
   assert.match(C.jobInfo(cd, 'aaaa0003').problem, /no conozco/);
   assert.match(C.jobInfo(cd, 'aaaa0004').problem, /no pude leer/);
+  assert.strictEqual(C.jobInfo(cd, 'aaaa0005').mode, 'default', '«manual» es el modo por defecto con otro nombre');
+  assert.strictEqual(C.jobInfo(cd, 'aaaa0006').mode, 'auto', 'la forma con «=» también se lee');
   assert.match(C.jobInfo(cd, 'aaaa0009').problem, /no pude leer/);
   assert.match(C.jobInfo(cd, '../x').problem, /no tiene la forma/, 'un id raro no arma una ruta');
 });
@@ -94,6 +98,14 @@ test('T719b CapNotice_SesionesEnOtroModo: el aviso del turno nombra las de fondo
   // la coordinadora cambia de modo: ahora la despareja es la otra
   const l2 = modeLines(notice(t, 'auto'));
   assert.match(l2[0], /estás en modo «auto».*Lechuza \(«bypassPermissions», id bbbb0002\)/);
+  // la de modo «manual» con la coordinadora en «default» no es despareja; la de ficha ilegible se nombra como «no sé»
+  const t3 = toy();
+  bgIn(t3, 'Manual', 'bbbb0003', 'manual');
+  session(t3, 'sid-Rota', 'Rota', { kind: 'bg', jobId: 'bbbb0004', startedAt: NOW - 3600000 });
+  job(t3, 'bbbb0004', { raw: '{ roto' });
+  const l3 = notice(t3, 'default');
+  assert.doesNotMatch(l3, /Manual \(/);
+  assert.match(l3, /no pude leer el modo de permisos de Rota: si no es «default», Claude Code les retiene tus mensajes/);
   // en modo plan, o sin saber su modo, nada
   const t2 = toy();
   bgIn(t2, 'Vizcacha', 'bbbb0001', 'auto');
@@ -127,8 +139,7 @@ test('T719c OwnerWait_MensajeRetenido: la trabada sin herramienta y en otro modo
   try {
     txt = C.ownerWaitOnce({ ...t.opts, sessionId: COORD, ownerWaits: () => ({ esperas: [], problemas: [] }), signatureDestinos: () => [] }).lines.join('\n');
   } finally { OA.coordinadoraConfirmada = confirmada; }
-  assert.match(txt, /Vizcacha no espera un permiso de una herramienta: tiene retenido un mensaje de otra sesión/);
-  assert.match(txt, /Corre en modo «auto» y vos en «bypassPermissions»/);
+  assert.match(txt, /Vizcacha espera desde las \d\d:\d\d un permiso sin herramienta anotada, y corre en modo «auto» y vos en «bypassPermissions»: lo más probable es que no sea un permiso de la persona sino un mensaje de otra sesión retenido/);
   assert.match(txt, /relaunch --id cccc0001/);
   assert.match(txt, /Pareja espera un permiso desde las/);
   // owner-next: la que la oficina da como «un permiso» se nombra como mensaje retenido
@@ -136,12 +147,12 @@ test('T719c OwnerWait_MensajeRetenido: la trabada sin herramienta y en otro modo
   const read = () => ({ esperas: [{ sid: 'sid-Vizcacha', quien: 'Vizcacha', trabajo: 'T-737', espera: 'un permiso' }], problemas: [] });
   const nota = C.ownerWaitsNote({ r, sesion: COORD, read, retained: () => C.retainedWaits(t.opts, COORD) });
   const joined = nota.lineas.join('\n');
-  assert.match(joined, /«Vizcacha» \(«T-737»\) no espera un permiso de una herramienta: tiene retenido un mensaje/);
+  assert.match(joined, /«Vizcacha» \(«T-737»\) espera desde las \d\d:\d\d un permiso sin herramienta anotada.*mensaje de otra sesión retenido/);
   assert.doesNotMatch(joined, /espera de la persona: «un permiso»/);
   assert.doesNotMatch(joined, /preguntale a esa sesión qué necesita/, 'la única espera ya dice qué hacer');
   // la que la oficina no listó también sale
   const nota2 = C.ownerWaitsNote({ r, sesion: COORD, read: () => ({ esperas: [], problemas: [] }), retained: () => C.retainedWaits(t.opts, COORD) });
-  assert.match(nota2.lineas.join('\n'), /«Vizcacha» no espera un permiso de una herramienta/);
+  assert.match(nota2.lineas.join('\n'), /«Vizcacha» espera desde las .*mensaje de otra sesión retenido/);
   // sin trabadas en otro modo, como siempre
   assert.strictEqual(C.ownerWaitsNote({ r, sesion: COORD, read: () => ({ esperas: [], problemas: [] }), retained: () => new Map() }), null);
 });
@@ -173,9 +184,10 @@ test('T719d Relaunch_ConElModoDeLaCoordinadora: en otro modo se retoma con el de
   const asCoord = { ...t.opts, env: { CLAUDE_CODE_SESSION_ID: COORD } };
   const r = C.relaunch({ ...asCoord, id: 'dddd0001', waitMs: 2000, launcher: relauncher(t) });
   assert.strictEqual(r.ok, true, r.message);
-  assert.match(r.message, /relancé «Vizcacha» \(dddd0001\) en modo «bypassPermissions» \(antes «auto»\); queda como abierta por la coordinadora/);
+  assert.match(r.message, /relancé «Vizcacha» \(dddd0001\) con «bypassPermissions» \(antes «auto»\); queda como abierta por la coordinadora/);
   const [c] = calls(t);
-  assert.deepStrictEqual(c.argv.slice(0, 7), ['--bg', '--resume', RESUMED_SID, '-n', 'Vizcacha', '--permission-mode', 'bypassPermissions']);
+  // 🔴 mutación: armar la orden a mano pierde el modelo y las carpetas extra con que corría
+  assert.deepStrictEqual(c.argv.slice(0, -2), ['--bg', '--resume', RESUMED_SID, '-n', 'Vizcacha', '--remote-control', '--model', 'opus', '--permission-mode', 'bypassPermissions']);
   assert.match(c.argv[c.argv.length - 1], /te relanzó en modo «bypassPermissions» \(estabas en «auto»\)/);
   assert.strictEqual(fs.realpathSync.native(c.cwd), fs.realpathSync.native(work), 'se retoma en su carpeta');
   assert.deepStrictEqual(C.launchedBy({ home: t.home, sid: RESUMED_SID }), { launched: true });
@@ -195,7 +207,8 @@ test('T719d Relaunch_ConElModoDeLaCoordinadora: en otro modo se retoma con el de
   job(t4, 'dddd0001', { mode: 'auto', name: 'Vizcacha', sessionId: RESUMED_SID, cwd: t4.root });
   const r4 = C.relaunch({ ...t4.opts, env: {}, id: 'dddd0001', mode: 'default', waitMs: 2000, launcher: relauncher(t4) });
   assert.strictEqual(r4.ok, true, r4.message);
-  assert.deepStrictEqual(calls(t4)[0].argv.slice(0, 6), ['--bg', '--resume', RESUMED_SID, '-n', 'Vizcacha', '--remote-control'], 'default va sin --permission-mode');
+  assert.match(r4.message, /con el modo por defecto \(antes «auto»\)/);
+  assert.deepStrictEqual(calls(t4)[0].argv.slice(0, -2), ['--bg', '--resume', RESUMED_SID, '-n', 'Vizcacha', '--remote-control', '--model', 'opus'], 'default va sin --permission-mode');
   const t5 = toy();
   job(t5, 'dddd0001', { mode: 'auto', name: 'Vizcacha', sessionId: RESUMED_SID, cwd: t5.root });
   C.relaunch({ ...t5.opts, env: {}, id: 'dddd0001', waitMs: 2000, launcher: relauncher(t5) });
@@ -210,6 +223,13 @@ test('T719d Relaunch_ConElModoDeLaCoordinadora: en otro modo se retoma con el de
   job(t6, 'dddd0001', { raw: '{ roto' });
   assert.match(C.relaunch({ ...t6.opts, env: {}, id: 'dddd0001', mode: 'auto', launcher: relauncher(t6) }).message, /no la puedo relanzar con otro modo: no pude leer/);
   assert.deepStrictEqual(calls(t6), []);
+  // su carpeta ya no existe: lo dice, sin un ENOENT que parezca que falta Claude Code
+  const t8 = toy();
+  job(t8, 'dddd0001', { mode: 'auto', name: 'Vizcacha', sessionId: RESUMED_SID, cwd: path.join(t8.root, 'borrada') });
+  const r8 = C.relaunch({ ...t8.opts, env: {}, id: 'dddd0001', mode: 'bypassPermissions', waitMs: 300, launcher: relauncher(t8) });
+  assert.strictEqual(r8.ok, false);
+  assert.match(r8.message, /su carpeta .*borrada ya no existe/);
+  assert.deepStrictEqual(calls(t8), []);
 });
 
 test('T719e Relaunch_Cli: --mode llega desde la línea de comandos y el uso lo nombra', () => {

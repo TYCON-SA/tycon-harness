@@ -166,16 +166,18 @@ notice compares its mode with that of each live background session, which Claude
 record (`jobs/<id>/state.json`, the options to relaunch it with). If any runs in another mode, it says so once per
 change: which ones, with their mode and id, and what to do: go back to their mode, or stop them and relaunch them with
 its own. `owner-wait` and `owner-next`, when a background session waits for a permission with no tool and runs in a
-mode other than the coordinator's, name it for what it is: a held message from another session, not a permission for
-the person. Interactive tabs are left out: their mode is only in their conversation. **Known limit:** a mode change made
+mode other than the coordinator's, say it is most likely a held message from another session, not a permission for the
+person. A session whose mode could not be read is named too, as "don't know". For comparing, "manual" is the default
+mode. Interactive tabs are left out: their mode is only in their conversation. **Known limit:** a mode change made
 inside a background session (with `claude attach` and Shift+Tab) may not reach its record.
 
 To stop a background session, use `coordination.js stop --name <name>`: it looks up the background id that the session
 recorded and runs `claude stop` with it. It removes nothing, and the session is resumed with
 `coordination.js relaunch --id <id>`, which records it as opened by the coordinator. From the coordinator, `relaunch`
 launches it again with the coordinator's mode: with the same mode it runs `claude respawn <id>`, and with another it
-resumes it with `claude --bg --resume <conversation> -n <name> --permission-mode <coordinator's mode>`, because
-`respawn` repeats the old mode. The coordinator does not choose a mode other than its own. From a person's terminal,
+resumes it with `claude --bg --resume <conversation>` and the same options it ran with (its name, its model, its extra
+folders), changing only `--permission-mode`, because `respawn` repeats the old mode. If its folder no longer exists, it
+does not relaunch it and says so. The coordinator does not choose a mode other than its own. From a person's terminal,
 `--mode <mode>` chooses it, and without `--mode` it keeps the one it had. A session relaunched by hand with
 `claude --bg --resume` is not recorded as opened by the coordinator: that is why `relaunch` is better. By hand,
 `claude stop <id>` and `claude rm <id>` need the id that `claude agents` shows: neither the name nor the ref that

@@ -700,6 +700,8 @@ const gateText = (g) => `el portón acotado de ${g.session || 'una sesión sin n
 // `respawnFlags` lleva el `--permission-mode` con que arrancó (sin la opción, el modo por defecto), y `claude respawn`
 // lo repite tal cual. Ese archivo no es una interfaz documentada: lo que no se entiende es «no sé», nunca «coincide».
 // Límite conocido: un cambio de modo hecho adentro de la sesión (con `claude attach` y Shift+Tab) no se sabe si llega ahí.
+// «manual» es el nombre que el lanzador le da al modo por defecto: para comparar, los dos son «default»
+const canonMode = (m) => (m === 'manual' ? 'default' : m);
 const shownMode = (s, max = 60) => String(s).replace(/[\p{Cc}\p{Cf}<>]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 /**
@@ -714,11 +716,13 @@ function jobInfo(dir, jobId) {
   }
   const flags = j && Array.isArray(j.respawnFlags) ? j.respawnFlags : null;
   if (!flags) return { problem: `la ficha de fondo ${jobId} no dice con qué opciones se lanzó` };
+  // la opción va como dos argumentos o como `--permission-mode=<modo>`; sin ella, el modo por defecto
   const i = flags.indexOf('--permission-mode');
-  const mode = i < 0 ? 'default' : flags[i + 1];
+  const eq = flags.find((f) => typeof f === 'string' && f.startsWith('--permission-mode='));
+  const mode = i >= 0 ? flags[i + 1] : eq ? eq.slice('--permission-mode='.length) : 'default';
   if (!LAUNCHER_MODES.has(mode)) return { problem: `la ficha de fondo ${jobId} dice el modo «${shownMode(mode, 30)}», que no conozco` };
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-  return { mode, sessionId: str(j.sessionId), name: str(j.name), cwd: str(j.cwd) };
+  return { mode: canonMode(mode), flags: flags.map(String), sessionId: str(j.sessionId), name: str(j.name), cwd: str(j.cwd) };
 }
 
 /**
@@ -735,7 +739,7 @@ function modeMismatched({ dir, sessions, coordSid, coordMode }) {
     const name = shownMode(s.name || String(sid).slice(0, 8), 40);
     const j = jobInfo(dir, s.jobId);
     if (j.problem) { out.unknown.push(name); continue; }
-    if (j.mode !== coordMode) out.mismatched.push({ sid: String(sid), name, jobId: String(s.jobId), mode: j.mode });
+    if (j.mode !== canonMode(coordMode)) out.mismatched.push({ sid: String(sid), name, jobId: String(s.jobId), mode: j.mode });
   }
   out.mismatched.sort((a, b) => a.name.localeCompare(b.name));
   return out;
@@ -747,11 +751,11 @@ function modeMismatched({ dir, sessions, coordSid, coordMode }) {
  */
 function coordinatorMode(opts, sid) {
   const M = LAUNCHER_MODES;
-  if (M.has(opts.permissionMode)) return opts.permissionMode === 'plan' ? null : opts.permissionMode;
+  if (M.has(opts.permissionMode)) return opts.permissionMode === 'plan' ? null : canonMode(opts.permissionMode);
   if (!sid) return null;
   let r;
   try { r = callerPermissionMode({ home: opts.home || require('os').homedir(), env: { CLAUDE_CODE_SESSION_ID: sid } }); } catch { return null; }
-  return r && r.mode && r.mode !== 'plan' ? r.mode : null;
+  return r && r.mode && r.mode !== 'plan' ? canonMode(r.mode) : null;
 }
 
 // ¿La trabada `x` espera, en realidad, que le acepten un mensaje de otra sesión? Sin herramienta anotada por el gancho de
@@ -759,7 +763,7 @@ function coordinatorMode(opts, sid) {
 const retainedMessage = (x, coordMode) => Boolean(x && !x.tool && !x.agente && x.mode && coordMode && x.mode !== coordMode);
 // cómo se destraba una sesión de fondo en otro modo: la coordinadora vuelve al suyo, o la para y la relanza con el propio
 const modeFix = (name, mode, jobId) => `Volvé a «${mode}» (Shift+Tab en tu pestaña y mandá un mensaje), o pará la sesión y relanzala con tu modo: coordination.js stop --name ${name} y después coordination.js relaunch --id ${jobId}`;
-const retainedText = (x, coordMode) => `no espera un permiso de una herramienta: tiene retenido un mensaje de otra sesión desde las ${hhmm(x.since)}. Corre en modo «${x.mode}» y vos en «${coordMode}»: Claude Code retiene los mensajes entre modos distintos, así que lo que le mandaste no le llegó. ${modeFix(x.session, x.mode, x.jobId)}`;
+const retainedText = (x, coordMode) => `espera desde las ${hhmm(x.since)} un permiso sin herramienta anotada, y corre en modo «${x.mode}» y vos en «${coordMode}»: lo más probable es que no sea un permiso de la persona sino un mensaje de otra sesión retenido (Claude Code retiene los mensajes entre modos distintos), y que lo que le mandaste no le haya llegado. ${modeFix(x.session, x.mode, x.jobId)}`;
 
 /**
  * Las líneas del aviso del turno de la coordinadora `sid` sobre las sesiones de fondo vivas que corren en otro modo que
@@ -771,12 +775,15 @@ function modeMismatchLines(opts, sid, problems) {
   if (!mode) return [];
   const sessions = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null);
   const r = modeMismatched({ dir: claudeDir(home), sessions, coordSid: sid, coordMode: mode });
-  const key = r.mismatched.length ? `${mode}|${r.mismatched.map((x) => `${x.sid}:${x.mode}`).join(',')}` : '';
+  const key = r.mismatched.length || r.unknown.length ? `${mode}|${r.mismatched.map((x) => `${x.sid}:${x.mode}`).join(',')}|${[...r.unknown].sort().join(',')}` : '';
   if (!noteSaid(opts, sid, 'modes', key, problems)) return [];
+  const out = [];
+  if (r.unknown.length) out.push(`Coordinación: no pude leer el modo de permisos de ${r.unknown.join(', ')}: si no es «${mode}», Claude Code les retiene tus mensajes. Preguntales si les llegó lo último que les mandaste.`);
+  if (!r.mismatched.length) return out;
   const list = r.mismatched.map((x) => `${x.name} («${x.mode}», id ${x.jobId})`).join(', ');
   const one = r.mismatched.length === 1;
   const first = r.mismatched[0];
-  return [`Coordinación: estás en modo «${mode}» y ${one ? 'una sesión de fondo corre' : `${r.mismatched.length} sesiones de fondo corren`} en otro: ${list}. Claude Code retiene los mensajes entre modos distintos: lo que les mandes no les llega, y figuran «espera un permiso». Volvé a su modo (Shift+Tab en tu pestaña y mandá un mensaje), o paralas y relanzalas con el tuyo: coordination.js stop --name ${first.name} y después coordination.js relaunch --id ${first.jobId}${one ? '' : ', y así con cada una'}.`];
+  return [...out, `Coordinación: estás en modo «${mode}» y ${one ? 'una sesión de fondo corre' : `${r.mismatched.length} sesiones de fondo corren`} en otro: ${list}. Claude Code retiene los mensajes entre modos distintos: lo que les mandes no les llega, y figuran «espera un permiso». Volvé a su modo (Shift+Tab en tu pestaña y mandá un mensaje), o paralas y relanzalas con el tuyo: coordination.js stop --name ${first.name} y después coordination.js relaunch --id ${first.jobId}${one ? '' : ', y así con cada una'}.`];
 }
 
 // La línea de una sesión trabada para la coordinadora, y la de una que cerró Claude Code. Con el modo de la coordinadora,
@@ -4667,11 +4674,11 @@ function relaunch(opts = {}) {
 function relaunchMode(opts, id, caller) {
   const want = opts.mode == null ? null : String(opts.mode);
   if (want !== null && (!LAUNCHER_MODES.has(want) || want === 'plan')) return { error: `--mode «${label(want, 30)}» no es un modo con que se pueda relanzar (acceptEdits, auto, bypassPermissions, default, dontAsk, manual)` };
-  let target = want;
+  let target = want === null ? null : canonMode(want);
   if (caller) {
     // la coordinadora no elige: va con su modo, como `open`, así nunca queda una sesión con más permisos que ella
     const mine = coordinatorMode(opts, caller);
-    if (want !== null && mine && want !== mine) return { error: `desde la coordinadora la sesión se relanza con tu modo («${mine}»), no con «${want}»` };
+    if (want !== null && mine && canonMode(want) !== mine) return { error: `desde la coordinadora la sesión se relanza con tu modo («${mine}»), no con «${want}»` };
     if (!mine && want !== null) return { error: 'no supe tu modo de permisos para compararlo con --mode' };
     if (!mine) return { said: ' con el modo que tenía (no supe el tuyo: si no coincide, Claude Code les retiene los mensajes)' };
     target = mine;
@@ -4688,17 +4695,34 @@ function relaunchMode(opts, id, caller) {
     if (want !== null) return { error: `no la puedo relanzar con otro modo: su ficha de fondo no dice ${falta}` };
     return { said: ` con el modo que tenía («${j.mode}»): su ficha de fondo no dice ${falta}, y sin eso no la puedo retomar con «${target}». Claude Code les va a retener los mensajes` };
   }
-  return { resume: { sessionId: j.sessionId, name: j.name, cwd: j.cwd, mode: target, from: j.mode }, said: ` en modo «${target}» (antes «${j.mode}»)` };
+  const en = (m) => (m === 'default' ? 'el modo por defecto' : `«${m}»`);
+  return { resume: { sessionId: j.sessionId, name: j.name, cwd: j.cwd, mode: target, from: j.mode, flags: j.flags }, said: ` con ${en(target)} (antes ${en(j.mode)})` };
+}
+
+/**
+ * Las opciones con que Claude Code relanzaría la sesión (`respawnFlags`: su nombre, su modelo, sus carpetas extra), con
+ * el modo cambiado: sin el modo viejo, y con `--permission-mode <modo>` salvo para el modo por defecto, que va sin la
+ * opción, como en `open`.
+ */
+function withMode(flags, mode) {
+  const out = [];
+  for (let i = 0; i < flags.length; i += 1) {
+    if (flags[i] === '--permission-mode') { i += 1; continue; }
+    if (flags[i].startsWith('--permission-mode=')) continue;
+    out.push(flags[i]);
+  }
+  return mode === 'default' ? out : [...out, '--permission-mode', mode];
 }
 
 /** Retoma la sesión con otro modo: `claude --bg --resume <conversación> -n <nombre> --permission-mode <modo>`. El motivo si falló, o null. */
 function resumeWithMode(opts, plan, nada) {
   const launcher = resolveLauncher(opts, nada);
   if (launcher.error) return launcher.error;
-  const { sessionId, name, cwd, mode, from } = plan.resume;
-  const modeArgs = mode === 'default' ? [] : ['--permission-mode', mode];
-  const aviso = `La coordinadora te relanzó en modo «${mode}» (estabas en «${from}») para que te lleguen sus mensajes: los que te mandó mientras tanto pueden no haberte llegado. Seguí con tu encargo donde quedaste y avisale a la coordinadora que volviste.`;
-  const r = spawnSync(launcher.bin, launchArgv(launcher, ['--bg', '--resume', sessionId, '-n', name, ...modeArgs, '--remote-control', name, '--', aviso]), {
+  const { sessionId, cwd, mode, from, flags } = plan.resume;
+  // su carpeta puede no existir más: sin esto, el lanzador falla con un ENOENT que parece que falta Claude Code
+  try { if (!fs.statSync(cwd).isDirectory()) return `su carpeta ${cwd} no es una carpeta`; } catch (e) { return `su carpeta ${cwd} ya no existe (${e.code || e.message})`; }
+  const aviso = `La coordinadora te relanzó ${mode === 'default' ? 'con el modo de permisos por defecto' : `en modo «${mode}»`} (estabas en «${from}») para que te lleguen sus mensajes: los que te mandó mientras tanto pueden no haberte llegado. Seguí con tu encargo donde quedaste y avisale a la coordinadora que volviste.`;
+  const r = spawnSync(launcher.bin, launchArgv(launcher, ['--bg', '--resume', sessionId, ...withMode(flags, mode), '--', aviso]), {
     cwd, encoding: 'utf8', timeout: opts.timeoutMs || LAUNCH_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv(),
   });
   if (r.error) return r.error.code || r.error.message;
