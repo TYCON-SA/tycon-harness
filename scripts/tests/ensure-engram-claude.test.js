@@ -82,7 +82,7 @@ test('EngramClaude_SinEngram_NoCorreNadaYLoDiceConLaGuia', (t) => {
   const { r, out } = runEnsure(t, home, m);
   assert.strictEqual(r.state, 'no-engram');
   assert.deepStrictEqual(m.state.calls, []);
-  assert.ok(out.warn.some((l) => /engram no está/.test(l) && /guía/.test(l)), out.warn.join('\n'));
+  assert.ok(out.warn.some((l) => /engram no está/.test(l) && /guía/.test(l) && /próximo arranque/.test(l) && !/node "/.test(l)), out.warn.join('\n'));
 });
 
 test('EngramClaude_Apagado_NoHaceNada', (t) => {
@@ -153,7 +153,7 @@ test('EngramClaude_SetupFalla_AvisaConElMotivoYElComando', (t) => {
   const { r, out } = runEnsure(t, home, m);
   assert.strictEqual(r.state, 'warning');
   assert.ok(out.warn.some((l) => /marketplace add failed/.test(l)), out.warn.join('\n'));
-  assert.ok(out.warn.some((l) => /ensure-engram-claude\.js/.test(l)), out.warn.join('\n'));
+  assert.ok(out.warn.some((l) => /lo vuelve a intentar solo/.test(l) && !/node "/.test(l)), out.warn.join('\n'));
 });
 
 test('EngramClaude_SetupSaleBienSinRegistrar_NoDiceConectado', (t) => {
@@ -248,7 +248,7 @@ test('EngramClaude_Doctor_EngramSinConectarYSinJq_LoDiceConElComando', (t) => {
   const home = tempHome(t);
   const m = machine(home, { bins: { engram: '/bin/engram', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
   const items = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'win32', run: m.run, which: m.which, engramOn: true });
-  assert.ok(items.some((i) => i.level === 'warn' && /no está conectado a Claude Code/.test(i.text) && /ensure-engram-claude\.js/.test(i.text)), JSON.stringify(items));
+  assert.ok(items.some((i) => i.level === 'warn' && /no está conectado a Claude Code/.test(i.text) && /lo conecta solo/.test(i.text) && !/node "/.test(i.text)), JSON.stringify(items));
   assert.ok(items.some((i) => i.level === 'warn' && /jq/.test(i.text)), JSON.stringify(items));
 });
 
@@ -378,4 +378,17 @@ test('EngramClaude_Doctor_SinEngramPrendido_NoLanzaClaude', (t) => {
   const items = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'darwin', run: m.run, which: m.which, engramOn: false });
   assert.deepStrictEqual(m.state.calls, [], 'una máquina que no usa engram no tiene por qué arrancar claude');
   assert.ok(items.every((i) => i.level === 'ok'), JSON.stringify(items));
+});
+
+test('EngramClaude_Arranque_EngramInstaladoMasTardeElMismoDia_IgualMira', (t) => {
+  const home = tempHome(t);
+  const stateDir = path.join(home, 'state');
+  const s = fakeSpawn();
+  const bins = {};
+  const which = (n) => bins[n] || null;
+  const now = () => 3_000_000_000_000;
+  const launch = () => MODULE().launchIfNeeded({ home, stateDir, env: { PATH: '/bin' }, which, spawn: s.spawn, now, isRealHome: () => true });
+  assert.strictEqual(launch(), false, 'sin engram no hay nada que conectar');
+  bins.engram = '/bin/engram';
+  assert.strictEqual(launch(), true, 'con engram recién instalado, el mismo día, lanza la conexión');
 });

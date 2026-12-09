@@ -260,7 +260,7 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
   const find = which || whichIn(env, platform);
   const engram = find('engram');
   if (!claudeInUse(home, env)) return { state: 'no-claude-plugged', claude: null, jq: null };
-  if (!engram) { warn(`⚠️  tycon: ${NO_ENGRAM_TEXT}, abrí una terminal nueva y corré: node "${__filename}"`); return { state: 'no-engram', claude: null, jq: null }; }
+  if (!engram) { warn(`⚠️  tycon: ${NO_ENGRAM_TEXT}; con engram instalado, el arnés lo conecta solo en el próximo arranque de Claude Code`); return { state: 'no-engram', claude: null, jq: null }; }
   const t = now();
   const stampOf = (k) => (stateDir ? path.join(stateDir, STAMP[k]) : null);
   let problems = 0;
@@ -293,7 +293,7 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
   const c = findClaude({ home, env, platform, run, which: find });
   for (const b of c.broken) if (b.source === 'console' || !c.ok) warn(brokenText(b, platform));
   if (!c.ok) {
-    warn(`⚠️  tycon: engram NO quedó conectado a Claude Code: \`engram setup claude-code\` necesita un claude que arranque, y no encontré ninguno (ni de consola, ni del instalador nativo, ni de la extensión de VS Code). Instalá el claude nativo ${nativeInstall(platform)}, abrí una terminal nueva y corré: node "${__filename}"`);
+    warn(`⚠️  tycon: engram NO quedó conectado a Claude Code: \`engram setup claude-code\` necesita un claude que arranque, y no encontré ninguno (ni de consola, ni del instalador nativo, ni de la extensión de VS Code). Instalá el claude nativo ${nativeInstall(platform)}; después el arnés lo conecta solo al arrancar Claude Code (una vez por día)`);
     return { state: 'no-claude', claude: null, jq };
   }
 
@@ -318,7 +318,7 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
     return { state: problems ? 'warning' : 'connected', claude: c.ok, jq };
   }
   const why = r && r.error && r.error.code === 'ETIMEDOUT' ? 'se pasó de 5 minutos' : r && r.status === 0 ? 'salió bien pero Claude Code no tiene registrado el servidor de engram' : `salió con ${r && r.status !== null ? r.status : 'error'}: ${lastLines(r)}`;
-  warn(`⚠️  tycon: engram NO quedó conectado a Claude Code (engram setup claude-code ${why}). Reintentalo en una terminal: node "${__filename}"`);
+  warn(`⚠️  tycon: engram NO quedó conectado a Claude Code (engram setup claude-code ${why}). El arnés lo vuelve a intentar solo al arrancar Claude Code (una vez por día)`);
   return { state: 'warning', claude: c.ok, jq };
 }
 
@@ -330,7 +330,7 @@ function forInstall({ home, env = process.env, stateDir = null, run = undefined,
   if (!isRealHome(home)) return [];
   const lines = [];
   const push = (m) => lines.push(...String(m).split('\n'));
-  try { ensure({ home, env, stateDir, run, which, platform, log: push, warn: push }); } catch (e) { lines.push(`⚠️  tycon: no pude conectar engram a Claude Code (${String(e && e.message).split('\n')[0]}); el resto del arnés se instaló igual. Reintentá: node "${__filename}"`); }
+  try { ensure({ home, env, stateDir, run, which, platform, log: push, warn: push }); } catch (e) { lines.push(`⚠️  tycon: no pude conectar engram a Claude Code (${String(e && e.message).split('\n')[0]}); el resto del arnés se instaló igual, y el arnés lo vuelve a intentar solo al arrancar Claude Code (una vez por día)`); }
   return lines;
 }
 
@@ -360,9 +360,10 @@ function launchIfNeeded({ home, stateDir, env = process.env, platform = process.
     if (env.TYCON_ENGRAM_CLAUDE_SETUP === '0' || !stateDir || !realHome(home)) return false;
     const checkStamp = path.join(stateDir, STAMP.check);
     if (recent(checkStamp, now())) return false;
-    stamp(checkStamp, now());
     const find = which || whichIn(env, platform);
+    // el sello de «ya miré hoy» va después de ver engram: si se instala más tarde el mismo día, el arranque siguiente mira
     if (!find('engram') || !claudePlugged(home, env)) return false;
+    stamp(checkStamp, now());
     // jq recién instalado en una carpeta que este PATH no tiene todavía también cuenta: si no, se lanzaría cada día sin efecto
     const jqSeen = find('jq') || (!which && whichIn(withPath(env, [], newJqDirs(platform, env, home)), platform)('jq'));
     if (jqSeen && engramRegistered(home, env, find) !== false) return false;
@@ -404,7 +405,7 @@ function doctorItems({ home = os.homedir(), env = process.env, platform = proces
   if (!find('engram')) { items.push({ level: 'warn', text: `engram: ${NO_ENGRAM_TEXT}` }); return items; }
   const reg = engramRegistered(home, env, find);
   if (reg === true) items.push({ level: 'ok', text: 'engram: conectado a Claude Code' });
-  else items.push({ level: 'warn', text: `engram: ${reg === null ? 'no pude leer el registro de Claude Code' : 'no está conectado a Claude Code (falta engram setup claude-code)'} — corré: node "${__filename}" (busca un claude que arranque, también el de la extensión de VS Code)` });
+  else items.push({ level: 'warn', text: `engram: ${reg === null ? 'no pude leer el registro de Claude Code' : 'no está conectado a Claude Code (falta engram setup claude-code)'} — el arnés lo conecta solo al arrancar Claude Code, una vez por día (con un claude que arranque, también el de la extensión de VS Code)` });
   if (!find('jq')) items.push({ level: 'warn', text: `engram: falta jq, y sin él los guiones del plugin de engram no corren — ${jqInstaller(platform, find).text}` });
   return items;
 }
