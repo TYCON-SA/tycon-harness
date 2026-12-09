@@ -175,12 +175,15 @@ test('T6 LaPruebaQueCorreNoEsLaComparada_Frena', () => {
   const duro = path.join(e.raiz, 'duro');
   fs.linkSync(prueba, duro);
   const fuente = path.join(e.raiz, 'fuente.sh');
+  const sub = path.join(e.raiz, 'sub');
+  fs.symlinkSync(path.join(e.copia, 'scripts', 'tests'), sub);
   for (const c of [
     `cat ${fuente} > '/'${prueba.slice(1)}; bash scripts/tests/registro.test.sh`,
     `cat ${fuente} > "${e.copia}"/scripts/tests/registro.test.sh; bash scripts/tests/registro.test.sh`,
     'bash scripts/tests/registro.test.sh""2',
     `cat ${fuente} > ${enlace}; bash scripts/tests/registro.test.sh`,
     `cat ${fuente} > ${duro}; bash scripts/tests/registro.test.sh`,
+    `cat ${fuente} > ${path.join(sub, 'registro.test.sh')}; bash scripts/tests/registro.test.sh`,
     `cat ${fuente} >| ${prueba}; bash scripts/tests/registro.test.sh`,
     // (un subshell, `(cd X && bash …)`, y `env -C X bash …` no los resuelve el lector de guiones, con o sin esta
     // excepción: quedan aparte)

@@ -98,7 +98,10 @@ function pruebasQueSoloCorre(cmd, cwd, sesion = cwd) {
     if (!deLaCopia) return null;
     for (const destino of destinos) {
       if (destino === '/dev/null') continue;
-      for (let d = path.resolve(destino); ; d = path.dirname(d)) {
+      // la carpeta real del destino: un enlace del medio (`/tmp/sub` → `<copia>/scripts/tests`) no la esconde
+      let carpeta;
+      try { carpeta = fs.realpathSync.native(path.dirname(path.resolve(destino))); } catch (_) { return null; }
+      for (let d = carpeta; ; d = path.dirname(d)) {
         if (mismo(st(d), deLaCopia)) return null;
         if (path.dirname(d) === d) break;
       }
