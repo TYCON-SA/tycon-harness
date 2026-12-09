@@ -73,11 +73,14 @@ const escribir = (dir, rel, texto) => {
   fs.writeFileSync(path.join(dir, rel), texto);
 };
 const commit = (dir, msg = 'cambio') => { git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', msg]); };
-const soloConstancia = (dir) => { escribir(dir, CONSTANCIA, '{"hash":"x","rules":[]}\n'); commit(dir, 'chore: constancia'); };
+const CUERPO = `{"hash":"${HEX('a')}","rules":[]}\n`;
+const soloConstancia = (dir) => { escribir(dir, CONSTANCIA, CUERPO); commit(dir, 'chore: constancia'); };
+// la rama del pedido: la de la ejecución real que dejamos en los datos
+const RAMA = RUNS_REAL.workflow_runs[0].head_branch;
 
 const evento = (r, extra = {}) => ({
   action: 'synchronize', before: r.before, after: r.after,
-  pull_request: { number: 77, base: { ref: 'main' }, head: { repo: { full_name: REPO } } },
+  pull_request: { number: 77, base: { ref: 'main' }, head: { ref: RAMA, repo: { full_name: REPO } } },
   ...extra,
 });
 
@@ -85,7 +88,7 @@ const evento = (r, extra = {}) => ({
 function apiFalsa(r, { runs, jobs, ahora = Date.parse('2026-12-09T18:00:00Z'), falla } = {}) {
   const run0 = Object.assign({}, RUNS_REAL.workflow_runs[0], {
     head_sha: r.before, display_title: `fix: algo ${fp.tituloDelPedido(77, 'main')}`, created_at: new Date(ahora - 3600 * 1000).toISOString(),
-    conclusion: 'failure',
+    head_repository: { full_name: REPO },
   });
   const listaRuns = runs ? runs(run0) : [run0];
   const listaJobs = jobs ? jobs(JOBS_REAL.jobs.map((j) => Object.assign({}, j))) : JOBS_REAL.jobs.map((j) => Object.assign({}, j));
@@ -125,7 +128,7 @@ test('T2 cada parte heredable hereda; checks y controls-bench-base corren siempr
   }
 });
 
-test('T3 un escenario de Windows en cada pedido hereda si estaba verde en la ejecución anterior', async () => {
+test('T3 un escenario de Windows en cada pedido hereda si estaba verde; con checks rojo (el caso real de la firma) quedó salteado entero y corre', async () => {
   const r = repo(soloConstancia);
   const job = 'Windows en cada pedido · install-pwsh';
   const conWindows = (js) => js.concat([{ id: 1, name: job, status: 'completed', conclusion: 'success' }]);
@@ -204,6 +207,9 @@ test('T8 una constancia rara (otro nombre, subcarpeta, enlace, ejecutable, \\r\\
     [(d) => { escribir(d, CONSTANCIA, '{ roto\n'); commit(d); }, /JSON/],
     [(d) => { escribir(d, CONSTANCIA, `{"x":"${'y'.repeat(fp.MAX_BYTES)}"}\n`); commit(d); }, /bytes/],
     [(d) => { escribir(d, CONSTANCIA, ''); commit(d); }, /bytes/],
+    [(d) => { escribir(d, CONSTANCIA, '[1]\n'); commit(d); }, /objeto con el hash/],
+    [(d) => { escribir(d, CONSTANCIA, `{"hash":"${HEX('b')}"}\n`); commit(d); }, /objeto con el hash/],
+    [(d) => { escribir(d, CONSTANCIA, '{"hash":"x"}\n'); commit(d); }, /objeto con el hash/],
   ];
   for (const [armar, esperado] of casos) {
     const r = repo(armar);
@@ -242,6 +248,19 @@ test('T10 sin ejecución de ESA punta y de ESTE pedido: corre entera', async () 
   assert.match((await decidir(r, { runs: sinTitulo })).porque, /no hay una ejecución/);
   const otroEvento = (run0) => [Object.assign({}, run0, { event: 'merge_group' })];
   assert.match((await decidir(r, { runs: otroEvento })).porque, /no hay una ejecución/);
+  // el título lo escribe el ci.yml de cada pedido: otro pedido de otra rama, o desde un fork, puede copiarlo
+  const otraRama = (run0) => [Object.assign({}, run0, { head_branch: 'wt/otra' })];
+  assert.match((await decidir(r, { runs: otraRama })).porque, /no hay una ejecución/);
+  const deUnFork = (run0) => [Object.assign({}, run0, { head_repository: { full_name: 'alguien/arnes' } })];
+  assert.match((await decidir(r, { runs: deUnFork })).porque, /no hay una ejecución/);
+  const sinRepo = (run0) => [Object.assign({}, run0, { head_repository: null })];
+  assert.match((await decidir(r, { runs: sinRepo })).porque, /no hay una ejecución/);
+  // la más nueva de otra rama no le gana a la de este pedido
+  const dos = (run0) => [run0, Object.assign({}, run0, { id: 9, run_number: run0.run_number + 1, head_branch: 'wt/otra' })];
+  assert.strictEqual((await decidir(r, { runs: dos })).hereda, RUNS_REAL.workflow_runs[0].id);
+  const sinRama = evento(r);
+  sinRama.pull_request = Object.assign({}, sinRama.pull_request, { head: { repo: { full_name: REPO } } });
+  assert.match((await decidir(r, { ev: sinRama })).porque, /rama del pedido/);
 });
 
 test('T11 ejecución en curso, cancelada, vieja o con fecha ilegible: corre entera', async () => {
@@ -309,4 +328,78 @@ test('T14 por línea de comandos: sin token, sin evento o sin el nombre del trab
   x = correr(['--job', JOB, '--root', r.dir], Object.assign({}, base, { GH_TOKEN: 't', GITHUB_API_URL: 'http://127.0.0.1:9' }));
   assert.strictEqual(x.status, 1, x.stdout + x.stderr);
   assert.match(x.stdout, /^corre entera: no pude leer la ejecución anterior/);
+});
+
+test('T15 un nombre de archivo armado como una orden del corredor no llega a la salida, ni un porqué con : o #', () => {
+  for (const nombre of ['##[set-output name=hereda;]si', '::set-output name=hereda::si', 'a\n::warning::x']) {
+    const r = repo((d) => { escribir(d, nombre, 'x\n'); commit(d); });
+    const evPath = path.join(SCRATCH, `evento-${n}.json`);
+    fs.writeFileSync(evPath, JSON.stringify(evento(r)));
+    const x = spawnSync(process.execPath, [SCRIPT, '--root', r.dir], { encoding: 'utf8', env: Object.assign({}, ENV, {
+      GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: evPath, GITHUB_REPOSITORY: REPO, GITHUB_API_URL: 'http://127.0.0.1:9',
+      GH_TOKEN: 't', TYCON_CI_JOB: JOB }) });
+    assert.strictEqual(x.status, 1, x.stdout + x.stderr);
+    const lineas = x.stdout.split('\n').filter(Boolean);
+    assert.strictEqual(lineas.length, 1, x.stdout);
+    assert.match(lineas[0], /^corre entera: [^:#]*$/);
+    assert.ok(!x.stdout.includes('set-output') && !x.stdout.includes('warning'), x.stdout);
+  }
+  assert.strictEqual(fp.limpio('a::b\n##[c]\r'), 'a  b   [c] ');
+});
+
+/**
+ * El paso `heredar` del ci.yml, tal cual, con bash (como lo corre la plataforma: -eo pipefail) sobre un repo de juguete
+ * cuya base trae un guion falso. Fija lo que el guion no puede fijar solo: hereda sólo con 0 y la palabra, lo que
+ * imprime va sin `:` ni `#`, y el guion corre desde la carpeta temporal con la raíz del pedido como argumento.
+ */
+function pasoHeredar() {
+  const lineas = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8').split('\n');
+  const id = lineas.indexOf('        id: heredar');
+  assert.ok(id > 0, 'el ci.yml no tiene el paso heredar');
+  const run = lineas.indexOf('        run: |', id);
+  const cuerpo = [];
+  for (let i = run + 1; i < lineas.length && lineas[i].startsWith('          '); i++) cuerpo.push(lineas[i].slice(10));
+  return cuerpo.join('\n') + '\n';
+}
+
+function correrPaso(guionFalso) {
+  const r = repo((d) => {
+    escribir(d, 'scripts/ci/ci-fast-path.js', guionFalso);
+    commit(d, 'base');
+    git(d, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+  });
+  const temp = fs.mkdtempSync(path.join(SCRATCH, 'runner-temp-'));
+  const salida = path.join(temp, 'output');
+  fs.writeFileSync(salida, '');
+  const paso = path.join(temp, 'paso.sh');
+  fs.writeFileSync(paso, pasoHeredar());
+  const x = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', paso], { cwd: r.dir, encoding: 'utf8',
+    env: Object.assign({}, ENV, { RUNNER_TEMP: temp, GITHUB_WORKSPACE: r.dir, GITHUB_OUTPUT: salida, BASE_REF: 'main' }) });
+  return { x, salida: fs.readFileSync(salida, 'utf8') };
+}
+
+test('T16 el paso heredar del ci.yml: hereda sólo con 0 y la palabra, limpia lo que imprime y corre desde la carpeta temporal', () => {
+  // 0 y la palabra: hereda. El guion recibe la raíz del pedido y corre desde otra carpeta
+  let p = correrPaso(`const i = process.argv.indexOf('--root');
+const real = (d) => require('fs').realpathSync(d);
+if (real(process.cwd()) === real(process.argv[i + 1])) { console.log('corre entera: corrió desde el pedido'); process.exit(1); }
+console.log('hereda 5'); process.exit(0);\n`);
+  assert.strictEqual(p.x.status, 0, p.x.stdout + p.x.stderr);
+  assert.strictEqual(p.salida, 'hereda=si\n', p.x.stdout);
+  // la palabra sin el 0: corre entera
+  p = correrPaso(`console.log('hereda 5'); process.exit(1);\n`);
+  assert.strictEqual(p.x.status, 0, p.x.stderr);
+  assert.strictEqual(p.salida, '');
+  // el 0 sin la palabra: corre entera
+  p = correrPaso(`console.log('corre entera'); process.exit(0);\n`);
+  assert.strictEqual(p.salida, '');
+  // lo que imprime el guion no llega con órdenes del corredor
+  p = correrPaso(`console.log('corre entera: ##[set-output name=hereda;]si'); console.log('::set-output name=hereda::si'); process.exit(1);\n`);
+  assert.strictEqual(p.salida, '');
+  assert.ok(!/::|##\[/.test(p.x.stdout), p.x.stdout);
+  // un guion que se cae sin contestar: corre entera, y el paso no falla
+  p = correrPaso(`process.exit(3);\n`);
+  assert.strictEqual(p.x.status, 0, p.x.stderr);
+  assert.strictEqual(p.salida, '');
+  assert.match(p.x.stdout, /corre entera, el guion no contestó/);
 });

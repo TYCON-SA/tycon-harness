@@ -18,10 +18,12 @@
  *      `Windows en cada pedido · <escenario>` (HEREDABLES);
  *   3. la punta anterior (`before` del evento) es ancestro de la nueva (`after`), entre las dos no hay merges, y lo que
  *      cambia entre las dos es EXACTAMENTE un archivo nuevo con el nombre de una constancia
- *      (`.github/control-changes/<64 hex>.json`), modo 100644, JSON válido, sin `\r` y de no más de MAX_BYTES;
- *   4. hay una ejecución de `ci.yml` de ESA punta anterior (mismo sha), del evento `pull_request`, de ESTE pedido (su
- *      título termina en `· pedido <n> → <base>`, el `run-name` del workflow), terminada, y no más vieja que MAX_AGE_H.
- *      Si hay varias, vale la última;
+ *      (`.github/control-changes/<64 hex>.json`), modo 100644, sin `\r`, de no más de MAX_BYTES, y un objeto JSON cuyo
+ *      `hash` es el de su nombre;
+ *   4. hay una ejecución de `ci.yml` de ESA punta anterior (mismo sha), del evento `pull_request`, de ESTE pedido: de la
+ *      misma rama del mismo repo, y con el título terminado en `· pedido <n> → <base>` (el `run-name` del workflow; la
+ *      API no dice de qué pedido es una ejecución), terminada, y no más vieja que MAX_AGE_H. Si hay varias, vale la
+ *      última;
  *   5. en el último intento de esa ejecución, el trabajo con el mismo nombre que esta parte salió `success`, y también
  *      cada otro trabajo heredable que tuvo: si algo heredable estaba rojo, la punta anterior no estaba «verde salvo la
  *      firma».
@@ -34,10 +36,12 @@
  *   cambiado; una variable, no). Lee además GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_API_URL y
  *   GH_TOKEN.
  * SALIDA: una línea `hereda <id de la ejecución>` y 0, o `corre entera: <por qué>` y 1. Un error inesperado: 2. Quien lo
- * llama hereda sólo con 0 y la palabra `hereda`.
+ * llama hereda sólo con 0 y la palabra `hereda`. La línea nunca trae una ruta del pedido, y sin `:` ni `#` en el porqué:
+ * lo que imprime un paso lo lee el corredor, y un nombre de archivo armado como una orden suya fijaría la salida.
  *
- * Los límites: el código que corre acá es git sobre el checkout (sin diff externo ni conversión de texto) y la API de
- * GitHub con el token del paso. No corre nada del pedido.
+ * Los límites: el código que corre acá es git sobre el checkout (sin diff externo ni conversión de texto; el programa se
+ * busca desde la carpeta de este guion, no desde la del pedido, donde en Windows un `git.exe` ganaría) y la API con el
+ * token del paso. No corre nada del pedido.
  */
 
 const { execFileSync } = require('child_process');
@@ -60,8 +64,11 @@ const heredable = (job) => HEREDABLES.some((re) => re.test(job));
 const tituloDelPedido = (numero, base) => `· pedido ${numero} → ${base}`;
 
 function git(root, args) {
-  return execFileSync('git', ['-C', root, '-c', 'core.quotepath=off', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024 });
+  return execFileSync('git', ['-C', root, '-c', 'core.quotepath=off', ...args], { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024 });
 }
+
+/** El porqué, sin lo que el corredor lee como una orden: ni `:`, ni `#`, ni saltos de línea u otros de control. */
+const limpio = (texto) => String(texto).replace(/[\u0000-\u001f\u007f:#]/g, ' ').slice(0, 300);
 
 /** 1 y 2: el evento y la parte. Devuelve el porqué de «corre entera», o null. */
 function porElEvento({ eventName, event, repository, job }) {
@@ -69,6 +76,7 @@ function porElEvento({ eventName, event, repository, job }) {
   if (!event || event.action !== 'synchronize') return `la acción del pedido es ${(event && event.action) || 'desconocida'}, no synchronize`;
   const pr = event.pull_request;
   if (!pr || !pr.head || !pr.head.repo || pr.head.repo.full_name !== repository) return 'el pedido viene de otra copia del repo (un fork)';
+  if (typeof pr.head.ref !== 'string' || !pr.head.ref) return 'el evento no trae la rama del pedido';
   if (!heredable(job)) return `la parte «${job}» corre siempre`;
   if (!SHA.test(String(event.before || '')) || !SHA.test(String(event.after || ''))) return 'el evento no trae la punta anterior y la nueva';
   if (!Number.isInteger(pr.number) || !pr.base || !pr.base.ref) return 'el evento no trae el número del pedido o su base';
@@ -87,7 +95,7 @@ function porElCambio(root, before, after) {
   if (lineas.length !== 2) return `entre las dos puntas cambia ${lineas.length / 2} archivo(s), no exactamente uno`;
   const [estado, ruta] = lineas;
   if (estado !== 'A') return `el archivo que cambia no es nuevo (${estado})`;
-  if (!CONSTANCIA.test(ruta)) return `el archivo nuevo no es una constancia: ${ruta}`;
+  if (!CONSTANCIA.test(ruta)) return 'el archivo nuevo no es una constancia';
   const arbol = git(root, ['ls-tree', '-z', after, '--', ruta]).split('\0').filter(Boolean);
   const m = arbol.length === 1 && /^(\d+) blob ([0-9a-f]{40})\t/.exec(arbol[0]);
   if (!m || m[1] !== '100644') return 'la constancia no es un archivo común (modo 100644)';
@@ -95,21 +103,27 @@ function porElCambio(root, before, after) {
   if (!(tam > 0 && tam <= MAX_BYTES)) return `la constancia mide ${tam} bytes (tope ${MAX_BYTES})`;
   const texto = git(root, ['cat-file', 'blob', m[2]]);
   if (texto.includes('\r')) return 'la constancia tiene retornos de carro';
+  let dato;
   try {
-    JSON.parse(texto);
+    dato = JSON.parse(texto);
   } catch (_e) {
     return 'la constancia no es JSON válido';
+  }
+  if (!dato || typeof dato !== 'object' || Array.isArray(dato) || `.github/control-changes/${dato.hash}.json` !== ruta) {
+    return 'la constancia no es un objeto con el hash de su nombre';
   }
   return null;
 }
 
 /** 4 y 5: la ejecución de la punta anterior, de este pedido, con lo heredable en verde. */
-async function porLaEjecucion({ api, repository, before, numero, base, job, ahora }) {
+async function porLaEjecucion({ api, repository, before, numero, base, rama, job, ahora }) {
   const final = tituloDelPedido(numero, base);
   const runs = await api(`/repos/${repository}/actions/workflows/${WORKFLOW}/runs?head_sha=${before}&event=pull_request&per_page=100`);
   if (!runs || !Array.isArray(runs.workflow_runs)) return { porque: 'no pude leer las ejecuciones de la punta anterior' };
   const candidatas = runs.workflow_runs
-    .filter((r) => r && r.head_sha === before && r.event === 'pull_request' && typeof r.display_title === 'string' && r.display_title.endsWith(final))
+    .filter((r) => r && r.head_sha === before && r.event === 'pull_request' && r.head_branch === rama
+      && r.head_repository && r.head_repository.full_name === repository
+      && typeof r.display_title === 'string' && r.display_title.endsWith(final))
     .sort((a, b) => b.run_number - a.run_number || b.id - a.id);
   if (!candidatas.length) return { porque: 'no hay una ejecución de este pedido para la punta anterior' };
   const run = candidatas[0];
@@ -141,7 +155,7 @@ async function decidir({ eventName, event, repository, job, root, api, ahora = D
   }
   if (cambio) return { porque: cambio };
   try {
-    return await porLaEjecucion({ api, repository, before: event.before, numero: event.pull_request.number, base: event.pull_request.base.ref, job, ahora });
+    return await porLaEjecucion({ api, repository, before: event.before, numero: event.pull_request.number, base: event.pull_request.base.ref, rama: event.pull_request.head.ref, job, ahora });
   } catch (e) {
     return { porque: `no pude leer la ejecución anterior: ${String(e.message || e).split('\n')[0]}` };
   }
@@ -177,13 +191,13 @@ async function main(argv) {
     eventName: process.env.GITHUB_EVENT_NAME, event, repository: process.env.GITHUB_REPOSITORY, job, root,
     api: apiDeGitHub(process.env.GITHUB_API_URL, token),
   });
-  if (r.hereda) { console.log(`hereda ${r.hereda}`); return 0; }
-  console.log(`corre entera: ${r.porque}`);
+  if (r.hereda) { console.log(`hereda ${Number(r.hereda)}`); return 0; }
+  console.log(`corre entera: ${limpio(r.porque)}`);
   return 1;
 }
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.log(`corre entera: ${String(e && e.message || e).split('\n')[0]}`); process.exit(2); });
+  main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.log(`corre entera: ${limpio(e && e.message || e)}`); process.exit(2); });
 }
 
-module.exports = { decidir, porElEvento, porElCambio, heredable, tituloDelPedido, HEREDABLES, CONSTANCIA, MAX_BYTES, MAX_AGE_H };
+module.exports = { decidir, porElEvento, porElCambio, heredable, tituloDelPedido, limpio, HEREDABLES, CONSTANCIA, MAX_BYTES, MAX_AGE_H };

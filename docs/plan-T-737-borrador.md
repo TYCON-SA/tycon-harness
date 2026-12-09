@@ -53,8 +53,13 @@ paso, que lee la API ANTES del checkout (el diff, con la API `compare`) y no cor
   anterior: ese archivo lo pudo tocar el código del pedido.
 
 **3. Qué corre en el camino corto:** `checks` entera (5-7 min: ahí van el paso 9, el portón y la lista de nombres), y
-`controls-bench-base` sólo si en la corrida anterior no salió `success` (en las 88 elegibles medidas ya estaba verde).
-Las cinco `suites-*` y `controls-bench` heredan.
+`controls-bench-base` entera. Las cinco `suites-*` y `controls-bench` heredan.
+
+> **Cómo quedó al programarlo (9/12).** `controls-bench-base` corre siempre: lee las constancias, así que su verde de
+> la punta anterior no vale para la nueva. Windows en cada pedido (que entró a `main` el 9/12, después de este plan)
+> también puede heredar, pero espera a `checks`: cuando la punta anterior salió roja por falta de firma, quedó
+> salteado y en la nueva corre entero. En el caso de siempre, entonces, Windows no ahorra nada. Mover a Windows para
+> que no espere a `checks` cambia el diseño de T-712 y queda afuera.
 
 **4. El veredicto.** `public-ci` sigue siendo el único chequeo exigido, con el mismo nombre y la misma regla de hoy
 (todas las partes en `success`): las reglas de la rama no cambian. Una parte heredada sale `success` y lo dice.
@@ -69,8 +74,12 @@ se empujó encima, o no se encuentra): corrida entera, como hoy.
 **6. La cola de merge y el portón no cambian.** La cola corre todo siempre: es la red de abajo si el camino corto se
 equivocó. El portón corre dentro del paso 9, que siempre se vuelve a correr.
 
-**7. Lo que se pierde.** En el commit de la constancia no se mide la cobertura del pedido (no corren las suites); la
-del commit anterior sigue publicada. Si `main` avanzó entre los dos commits, las suites heredadas son de la mezcla con
+**7. Lo que se pierde.** En el commit de la constancia no se mide la cobertura del pedido (no corren las suites). Ojo:
+la del commit anterior tampoco quedó publicada, porque esa ejecución salió roja; el pedido firmado queda sin cobertura
+propia. La de `main` la sube la cola, que corre todo, así que `main` no pierde nada. Si en ese commit unas partes
+heredan y otras no (raro: las heredables heredan todas o ninguna, salvo que a una le falte su trabajo en la ejecución
+anterior), la cobertura del pedido sale a medias. Es informativa y no frena; arreglarlo toca el diseño de la cobertura
+(T-588), y queda anotado acá. Si `main` avanzó entre los dos commits, las suites heredadas son de la mezcla con
 el `main` anterior. Es el mismo atraso que GitHub ya acepta hoy: un pedido verde no se vuelve a correr cuando `main`
 se mueve, y la cola lo prueba contra el `main` de verdad.
 

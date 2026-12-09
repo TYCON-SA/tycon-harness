@@ -190,7 +190,7 @@ _scripts/ci/label-prs.sh + scripts/ci/run-base.sh_
 
 ## scripts/ci/public-ci.sh
 
-_scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + el `ci.yml` de la copia_
+_scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + scripts/ci/ci-fast-path.js + el `ci.yml` de la copia_
 
 **Qué es:** La CI del repo público en un guion que cualquiera corre en su máquina, más `scripts/ci/check-public-workflow.js`, que verifica la forma exacta del `ci.yml`. La corrida termina en un job estable llamado `public-ci`.
 
@@ -198,7 +198,7 @@ _scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + el `ci.yml` de 
 
 **Quién la usa:** El workflow `ci.yml` de la copia, la prueba nocturna y quien contribuye.
 
-**Dónde se prueba:** `scripts/tests/public-ci.test.sh`
+**Dónde se prueba:** `scripts/tests/public-ci.test.sh`, `scripts/tests/ci-fast-path.test.js`
 
 **Guía:** [mirror-publishing.md](../maintaining/mirror-publishing.md)
 
