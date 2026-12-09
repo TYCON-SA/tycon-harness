@@ -1832,14 +1832,14 @@ const USO = `Uso: node advisor-runner.js [--tool claude|codex|both] [--only <cas
 
   --tool         con qué herramienta (claude de fábrica; both compara las dos)
   --only         sólo los casos cuya clave contiene alguno de los textos (separados por comas)
-  --runs         corridas por caso (3; 1 con --liveness)
+  --runs         ejecuciones por caso (3; 1 con --liveness)
   --jobs         casos a la vez (3)
   --baseline     write fija la línea de base; check falla si un verde se puso rojo
   --json         dónde dejar el reporte, además de .bench/
   --model        el examen con otro modelo que el del revisor (sólo claude, sin --baseline)
-  --liveness     el chequeo de vida: un par de casos por revisor, una corrida
+  --liveness     el chequeo de vida: un par de casos por revisor, una ejecución
   --list         lista los casos sin correrlos
-  --save-output  guarda la salida de cada corrida
+  --save-output  guarda la salida de cada ejecución
   --pack         el examen de un paquete de organización (sus casos en <carpeta>/exam/)
   los demás      autotests del examen, sin llamar a un modelo`;
 // las opciones con su valor en la palabra que sigue, las que van solas, y los valores que aceptan. `--pack` y
