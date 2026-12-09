@@ -11,7 +11,7 @@
  *     número dado: el contador nunca baja), `historia.jsonl`, `tablero-fotos.json`, `firmas-vistas.jsonl` y las copias;
  *   - quién cambió qué (la persona y la máquina de la clave, nunca las del cuerpo), la zona de la máquina en cada hora,
  *     los choques contra lo que vio la máquina y el id de cada pedido, guardado con su respuesta en el mismo archivo;
- *   - un renombre a medias no pierde el tablero: en el disco compartido de Azure (y en Windows) renombrar el temporal
+ *   - un renombre a medias no pierde el tablero: en un disco compartido por red (y en Windows) renombrar el temporal
  *     encima de un archivo abierto falla con EACCES, EPERM o EBUSY, y el destino puede quedar borrado igual. Se reintenta;
  *     si el destino ya no está, el temporal queda, su nombre y su huella van a `estado.json`, y la próxima lectura recupera
  *     ése y ningún otro. La vista de la oficina lee en la misma fila que las escrituras, así ninguna lectura tiene el
