@@ -77,6 +77,16 @@
  *    sello nombra el paquete y sus áreas (`paquetes_sin_catalogo`), que salen de su pack.json. De la máquina sale sólo
  *    el número.
  *
+ * 12. 🔴 **La regla se lee del comienzo del identificador; lo que no es una regla no se inventa.** Un revisor escribe la
+ *    regla con un agregado detrás («SEC-C1 (constancia)»): si lo que sigue a una regla del catálogo arranca con un
+ *    separador, el hallazgo es de esa regla y a la serie va la regla, sin el agregado (`regla_con_texto` cuenta los que
+ *    entraron a la serie así). Si puede ser otra regla (una letra pegada, un segundo código, el sufijo de otra regla)
+ *    queda fuera: ver reglaOForma. Lo del pase adversarial que no se le pudo contar a una regla del catálogo va aparte y no
+ *    entra a la serie, en dos números que no se mezclan: los que empiezan con `ADV-` (`pase_adversarial`) y, de los
+ *    demás, los que firma el verificador en `advisor` (`pase_adversarial_declarado`). Ninguno de los dos suma a
+ *    `fuera_de_catalogo` ni a la cuenta de un paquete sin catálogo. Lo que queda en `fuera_de_catalogo` se cuenta por
+ *    forma (`fuera_por_forma`, que suma ese total). Del identificador sale sólo la cuenta.
+ *
  * DÓNDE ESCRIBE
  * -------------
  * `~/.tycon/state/hallazgos.jsonl` + `findings-seal.json`, junto a `gates.log` y
@@ -243,11 +253,16 @@ function serieCoincide(texto, sello) {
 // 🔴 Los conteos del sello que pueden salir de la máquina: una LISTA de claves, no «todo lo que sea número».
 //    El resumen de otra máquina llega por el buzón (la llave de escritura la tiene cualquiera con el repo):
 //    filtrar sólo por valor dejaría pasar texto en el NOMBRE de una clave, y `__proto__`.
-const CONTEOS_SELLO = ['repos', 'profundidad', 'run_dirs', 'hallazgos', 'fuera_de_catalogo', 'fuera_de_catalogo_de_paquetes', 'ambiguos',
+const CONTEOS_SELLO = ['repos', 'profundidad', 'run_dirs', 'hallazgos', 'fuera_de_catalogo', 'fuera_de_catalogo_de_paquetes',
+  'regla_con_texto', 'pase_adversarial', 'pase_adversarial_declarado', 'ambiguos',
   'elementos_sin_regla', 'elementos_otro_esquema', 'archivos_ilegibles', 'copias_ignoradas',
   'carpetas_ilegibles', 'worktrees_salteados', 'enlaces_salteados'];
 const BALDES = ['ilegible', 'sin_fecha', 'sin_nada', 'sin_evidencia', 'otro_esquema', 'revisado_sin_hallazgos', 'con_hallazgos', 'repetida'];
 const VOLCADOS = ['leidos', 'medidos', 'sin_corrida', 'sin_hallazgos_legibles', 'sin_repo', 'ilegibles'];
+const FORMAS = ['regla_no_definida', 'regla_dudosa', 'con_espacios', 'otra'];
+const MAX_IDENTIFICADOR = 300;
+// El nombre con el que el verificador del pase adversarial firma sus hallazgos (campo `advisor`).
+const VERIFICADOR_ADVERSARIAL = 'adversarial-verify';
 
 /** Sólo los conteos conocidos, sólo números finitos ≥ 0. Nada más sale, ni de acá ni de otra máquina. */
 function conteosDelSello(sello) {
@@ -255,7 +270,7 @@ function conteosDelSello(sello) {
   const r = {};
   if (!sello || typeof sello !== 'object') return r;
   for (const k of CONTEOS_SELLO) if (num(sello[k])) r[k] = sello[k];
-  for (const [grupo, claves] of [['baldes', BALDES], ['volcados', VOLCADOS]]) {
+  for (const [grupo, claves] of [['baldes', BALDES], ['volcados', VOLCADOS], ['fuera_por_forma', FORMAS]]) {
     const g = sello[grupo];
     if (!g || typeof g !== 'object' || Array.isArray(g)) continue;
     const sub = {};
@@ -292,12 +307,12 @@ function enLista(valor, lista) {
  * descarta la serie entera de una máquina por una línea de siete claves. Por eso los lectores llegaron primero, en una
  * entrega aparte, y la escritura después.
  */
-function lineaDeHallazgo({ ts, corrida, dueno, h, vocab }) {
+function lineaDeHallazgo({ ts, corrida, dueno, h, vocab, regla }) {
   const v = h && h.refutation && h.refutation.verdict;
   return {
     ts,
     corrida,
-    regla: h.rule_id,
+    regla: regla || h.rule_id,
     dueno,
     severidad: enLista(h.severity, vocab.severidad),
     disposicion: enLista(h.disposition, vocab.disposicion),
@@ -373,6 +388,48 @@ function huellaCorrida(repo, runDir) {
 function areaDe(regla) {
   const m = /^([A-Z][A-Z0-9]*)-[CW]\d/.exec(String(regla));
   return m ? m[1] : null;
+}
+
+/**
+ * A qué regla del catálogo corresponde un identificador que no está en el catálogo tal como vino, o con qué forma se
+ * descarta. Devuelve `{ regla }` o `{ forma }`, nunca las dos.
+ *
+ * Es de una regla sólo si empieza con ella y lo que sigue arranca con un separador (espacio, guion, barra, paréntesis o
+ * dos puntos). El comienzo se lee con la forma del catálogo, sufijos incluidos, y entero: «ACCOV-C1-EXT (x)» empieza
+ * con `ACCOV-C1-EXT`, no con `ACCOV-C1`, y «SEC-C12» no empieza con `SEC-C1`. Si ese comienzo no está en el catálogo
+ * no se prueba uno más corto.
+ *
+ * Empieza con una regla del catálogo y aun así no se le cuenta (`regla_dudosa`) cuando puede ser otra regla: trae una
+ * letra u otro signo pegado («SEC-C1b»), nombra otro código de regla más adelante («SEC-C1/SEC-C2»), o lo que sigue al
+ * guion es, en mayúsculas, el sufijo de otra regla del catálogo, su comienzo o su continuación («ACCOV-C1-ext»,
+ * «ACCOV-C1-EXTb»).
+ * `regla_no_definida`: tiene forma de regla, sola o al comienzo, y el catálogo no le conoce dueño. Incluye la regla del
+ * catálogo seguida de un sufijo en mayúsculas que el catálogo no trae («SEC-C1-PARCIAL»).
+ * Límites: un segundo código abreviado («SEC-C1/C2») no se ve y el hallazgo se cuenta a la primera; y el catálogo que
+ * se mira es el de las reglas con dueño.
+ */
+function reglaOForma(identificador, reglasDelCatalogo) {
+  const id = String(identificador);
+  // Un identificador más largo que esto no es una regla con un agregado: no se recorre con las expresiones de abajo.
+  if (id.length > MAX_IDENTIFICADOR) return { forma: /\s/.test(id) ? 'con_espacios' : 'otra' };
+  const m = /^([A-Z][A-Z0-9]*-[CW]\d+(?:-[A-Z0-9]+)*)(?![A-Za-z0-9])([\s\S]*)$/.exec(id);
+  if (m) {
+    const [, regla, resto] = m;
+    if (!resto || !reglasDelCatalogo.has(regla)) return { forma: 'regla_no_definida' };
+    if (!/[\s\-/(:]/.test(resto[0])) return { forma: 'regla_dudosa' };
+    if (/[A-Z][A-Z0-9]*-[CW]\d/.test(resto)) return { forma: 'regla_dudosa' };
+    const sufijo = /^-([A-Za-z0-9]+)/.exec(resto);
+    if (sufijo) {
+      const conSufijo = `${regla}-${sufijo[1].toUpperCase()}`;
+      for (const otra of reglasDelCatalogo.keys()) {
+        if (otra.startsWith(`${regla}-`) && (otra.startsWith(conSufijo) || conSufijo.startsWith(otra))) return { forma: 'regla_dudosa' };
+      }
+    }
+    return { regla };
+  }
+  const comienzo = /^[A-Z][A-Z0-9]*-[CW]\d+/.exec(id);
+  if (comienzo) return { forma: reglasDelCatalogo.has(comienzo[0]) ? 'regla_dudosa' : 'regla_no_definida' };
+  return { forma: /\s/.test(id) ? 'con_espacios' : 'otra' };
 }
 
 /**
@@ -633,7 +690,8 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
       baldes.repetida += 1;
       return false;
     };
-    const items = { fuera_de_catalogo: 0, fuera_de_catalogo_de_paquetes: 0, ambiguos: 0, elementos_sin_regla: 0, elementos_otro_esquema: 0, archivos_ilegibles: 0, copias_ignoradas: 0 };
+    const formas = Object.fromEntries(FORMAS.map((f) => [f, 0]));   // lo descartado, por forma: suman `fuera_de_catalogo`
+    const items = { fuera_de_catalogo: 0, fuera_de_catalogo_de_paquetes: 0, regla_con_texto: 0, pase_adversarial: 0, pase_adversarial_declarado: 0, ambiguos: 0, elementos_sin_regla: 0, elementos_otro_esquema: 0, archivos_ilegibles: 0, copias_ignoradas: 0 };
     const lineas = [];
     let runDirs = 0;
 
@@ -696,22 +754,43 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
               if (typeof h.ruleId === 'string') items.elementos_otro_esquema += 1; else items.elementos_sin_regla += 1;
               continue;
             }
-            const duenos = duenosPorRegla.get(h.rule_id);
+            // La regla es el identificador entero o, si un revisor le pegó un agregado, la que trae al comienzo
+            // (decisión 12). A la serie va siempre la regla del catálogo, nunca el identificador como vino.
+            let regla = h.rule_id;
+            let duenos = duenosPorRegla.get(regla);
+            let conTexto = false;
             if (!duenos) {
-              items.fuera_de_catalogo += 1;
-              const pack = sinCatalogo.porArea.get(areaDe(h.rule_id));
-              if (pack) { items.fuera_de_catalogo_de_paquetes += 1; dePaquetes.set(pack, (dePaquetes.get(pack) || 0) + 1); }
-              continue;
+              const leida = reglaOForma(h.rule_id, duenosPorRegla);
+              if (leida.regla) {
+                regla = leida.regla;
+                duenos = duenosPorRegla.get(regla);
+                conTexto = true;
+              } else if (/^ADV-/.test(h.rule_id)) {
+                // El pase adversarial: lo que no trae una regla del catálogo se cuenta bajo su clave y no se le inventa
+                // una. Primero por el identificador; el que no empieza así y lo firma el verificador va en el otro número.
+                items.pase_adversarial += 1;
+                continue;
+              } else if (h.advisor === VERIFICADOR_ADVERSARIAL) {
+                items.pase_adversarial_declarado += 1;
+                continue;
+              } else {
+                items.fuera_de_catalogo += 1;
+                formas[leida.forma] += 1;
+                const pack = sinCatalogo.porArea.get(areaDe(h.rule_id));
+                if (pack) { items.fuera_de_catalogo_de_paquetes += 1; dePaquetes.set(pack, (dePaquetes.get(pack) || 0) + 1); }
+                continue;
+              }
             }
             let dueno = duenos[0];
             if (duenos.length > 1) {
-              // Identificador con dos dueños (SEC-C1/SEC-C2): se atribuye sólo si el `advisor` declarado
+              // Regla que el catálogo define con dos dueños (hoy SEC-C1 y SEC-C2): se atribuye sólo si el `advisor` declarado
               // coincide con uno de ellos; si no, se cuenta como ambiguo y NO se inventa.
               const decl = typeof h.advisor === 'string' ? h.advisor : null;
               if (!decl || !duenos.includes(decl)) { items.ambiguos += 1; continue; }
               dueno = decl;
             }
-            lineas.push(JSON.stringify(lineaDeHallazgo({ ts, corrida, dueno, h, vocab })));
+            if (conTexto) items.regla_con_texto += 1;
+            lineas.push(JSON.stringify(lineaDeHallazgo({ ts, corrida, dueno, h, vocab, regla })));
           }
         }
       }
@@ -763,6 +842,7 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
       hallazgos: lineas.length - volcados.medidos,
       baldes,
       volcados,
+      fuera_por_forma: formas,
       ...items,
       ...cuenta,
       // Cada paquete con áreas declaradas que el catálogo no trae, tenga o no hallazgos: el paquete y sus áreas salen de
@@ -844,6 +924,7 @@ function main() {
     console.log(`${res.estado} · ${res.hallazgos} hallazgo(s) de ${res.repos} repo(s), ${res.run_dirs} ejecución(es)`);
     console.log(`  baldes: ${Object.entries(res.baldes).map(([k, v]) => `${k} ${v}`).join(' · ')}`);
     console.log(`  fuera de catálogo ${res.fuera_de_catalogo} (de paquetes sin catálogo ${res.fuera_de_catalogo_de_paquetes || 0}) · ambiguos ${res.ambiguos} · sin regla ${res.elementos_sin_regla} · copias ignoradas ${res.copias_ignoradas} · carpetas ilegibles ${res.carpetas_ilegibles}`);
+    console.log(`  regla con texto detrás ${res.regla_con_texto || 0} · pase adversarial ${res.pase_adversarial || 0} (más ${res.pase_adversarial_declarado || 0} que sólo declaran al verificador) · lo descartado por forma: ${Object.entries(res.fuera_por_forma || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || 'sin medir'}`);
     if (res.volcados) console.log(`  ejecuciones del registro: ${Object.entries(res.volcados).map(([k, v]) => `${k} ${v}`).join(' · ')}`);
   }
   process.exitCode = 0;
