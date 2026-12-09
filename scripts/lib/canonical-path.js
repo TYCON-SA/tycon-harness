@@ -727,6 +727,16 @@ function guardReadsNewConfig({ home, env = process.env, systemRoot = '/' } = {})
  * forma de antes de la copia fija)? Con las mismas preguntas que `startupLineFact` de upload-runs.js. Un settings.json
  * que no está no tiene línea; uno ilegible no deja retirar (lo que no se mira no cuenta como limpio). Sólo lee.
  */
+/** ¿La carpeta trae sólo `harness/startup.log` (un archivo), y nada más? Lo que no se puede mirar cuenta como «algo más». */
+function onlyInstallLog(dir) {
+  try {
+    const top = fs.readdirSync(dir);
+    if (top.length !== 1 || top[0] !== 'harness' || !fs.lstatSync(path.join(dir, 'harness')).isDirectory()) return false;
+    const inner = fs.readdirSync(path.join(dir, 'harness'));
+    return inner.length === 1 && inner[0] === 'startup.log' && fs.lstatSync(path.join(dir, 'harness', 'startup.log')).isFile();
+  } catch (_) { return false; }
+}
+
 function startupLineKeepsOldState({ home, env = process.env, platform = process.platform } = {}) {
   const h = home || os.homedir();
   let SL;
@@ -774,6 +784,12 @@ function oldPlacesPlan({ home, env = process.env, platform = process.platform, s
       }
     } else if (st) it.kind = st.isDirectory() ? 'folder' : 'file';
     if (!st || !own) { out.push(it); continue; }
+    // la carpeta de siempre que sólo trae el registro de la instalación (una instalación que pasó a la casa propia el
+    // mismo día): no es de la persona ni la usa nada, se retira a la papelera del arnés. Con cualquier otra cosa adentro,
+    // o con la línea de arranque nombrándola, queda como estaba
+    if (id === '.tycon-pipeline' && it.kind === 'folder' && onlyInstallLog(ruta) && startupLineKeepsOldState({ home: h, env, platform }).ok) {
+      it.retire = true; it.leftover = true; out.push(it); continue;
+    }
     if (it.kind !== 'link') { it.keep = it.kind; out.push(it); continue; }
     if (!samePath(it.target, real(now))) { it.keep = 'elsewhere'; out.push(it); continue; }
     if (id === '.tycon-pipeline') {
@@ -909,6 +925,30 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
   try { plan = oldPlacesPlan({ home: h, env, platform, systemRoot }); } catch (e) { res.lines.push(`⚠️ tycon: no pude mirar los lugares viejos (${e && e.message}); quedan como estaban`); return res; }
   for (let it of plan.filter((x) => x.retire)) {
     res.planned.push({ where: it.ruta, id: it.id, action: 'remove' });
+    // la carpeta que sólo trae el registro de la instalación: a la papelera del arnés (se borra en un arranque
+    // siguiente), mirada otra vez justo antes; nada que reescribir ni permisos que mudar
+    if (it.leftover) {
+      if (check) { res.lines.push(`(--check) tycon: retiraría ${it.ruta}: sólo trae el registro de la instalación (harness/startup.log); iría a la papelera del arnés`); continue; }
+      let again = null;
+      try { again = oldPlacesPlan({ home: h, env, platform, systemRoot }).find((x) => x.id === it.id); } catch (_) { again = null; }
+      if (!again || !again.kind) continue;
+      if (!again.leftover) { warn(it, `⚠️ tycon: ${it.ruta} queda: cambió mientras lo miraba (${again.keep || 'otra cosa adentro'})`); continue; }
+      let dest;
+      try {
+        const trash = tyconHome().ownPathsOf({ home: h, env }).trash;
+        fs.mkdirSync(trash, { recursive: true });
+        dest = path.join(trash, `.tycon-pipeline-${new Date().toISOString().replace(/[-:.]/g, '')}`);
+        fs.renameSync(it.ruta, dest);
+      } catch (e) {
+        if (e && e.code === 'ENOENT') continue;   // otra sesión lo retiró recién
+        warn(it, `⚠️ tycon: no pude retirar ${it.ruta} (${e && (e.code || e.message)}): queda como estaba`);
+        continue;
+      }
+      const noted = noteOldPlaceRetired(h, it.id, 0);
+      res.retired.push(it.id);
+      res.lines.push(`✓ tycon: retiré ${it.ruta}: sólo traía el registro de la instalación; quedó en ${dest} (la papelera del arnés)${noted ? '' : ` — ⚠️ no pude anotarlo en ${OLD_PLACES_NOTE}`}`);
+      continue;
+    }
     if (check) { res.lines.push(`(--check) tycon: retiraría ${it.ruta}: es un enlace a ${it.now}${it.rewrite ? ` (antes, ${it.rewrite} renglón(es) de la configuración de Claude Code o de Codex que lo nombran pasarían a ${it.now})` : ''}${it.permissions ? ` (y ${it.permissions} permiso(s) de settings.json que lo nombran pasarían a ${it.now})` : ''}`); continue; }
     // lo que lo nombra en la configuración de Claude Code y de Codex (ganchos y lo demás) pasa primero al lugar nuevo, con
     // respaldo; si algo no se pudo, el enlace queda y lo escrito sigue valiendo por él

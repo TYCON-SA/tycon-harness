@@ -1235,3 +1235,47 @@ test('T44f InstallPlan_ProfileAndAnswers_NameTheConfigInUse @story-8.24 @ac-4', 
   fs.mkdirSync(path.join(h, '.tycon', 'state'), { recursive: true });
   assert.deepStrictEqual(plan(h), [['profile', '.tycon/config.json'], ['config', '.tycon/config.json']], 'en la casa propia, la configuración en uso');
 });
+
+// T713-5 OldStateDir_OnlyInstallLog_GoesToTrash_AnythingElseStays
+// 🔴 Falla con: una instalación nueva que pasó a ~/.tycon/state el mismo día (devalta, 9/12) deja
+// ~/.claude/.tycon-pipeline con sólo harness/startup.log, y doctor lo dice en amarillo para siempre («es una carpeta real:
+// no la toco»): el retiro sólo sacaba enlaces. Ahora esa carpeta va a la papelera del arnés con su nota; con cualquier
+// otra cosa adentro, o con la línea de arranque nombrándola, queda como estaba.
+test('T713-5 OldStateDir_OnlyInstallLog_GoesToTrash_AnythingElseStays', () => {
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const SL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'startup-line.js'));
+  const sys = dir('sistema', `s-${++seq}`);
+  const conResto = (name, { extra = null, line = 'new' } = {}) => {
+    const h = home(name);
+    const st = path.join(h, '.tycon', 'state'); fs.mkdirSync(path.join(st, 'harness'), { recursive: true });
+    fs.writeFileSync(path.join(st, 'harness', 'bootstrap.js'), '// copia\n');
+    const viejo = path.join(TH.legacyStateDir(h), 'harness'); fs.mkdirSync(viejo, { recursive: true });
+    fs.writeFileSync(path.join(viejo, 'startup.log'), 'instalación\n');
+    if (extra) { fs.mkdirSync(path.dirname(path.join(TH.legacyStateDir(h), extra)), { recursive: true }); fs.writeFileSync(path.join(TH.legacyStateDir(h), extra), 'x\n'); }
+    const cmd = SL.lineFor(line === 'new' ? st : TH.legacyStateDir(h), h, process.platform).command;
+    fs.writeFileSync(path.join(h, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: cmd }] }] } }, null, 2) + '\n');
+    return h;
+  };
+  const pipe = (h) => CP.oldPlacesPlan({ home: h, systemRoot: sys }).find((x) => x.id === '.tycon-pipeline');
+  // sólo el registro de la instalación: se retira a la papelera, con su nota, y doctor deja de decirlo
+  const h = conResto('resto-solo-registro');
+  assert.strictEqual(pipe(h).retire, true, `se retira: ${JSON.stringify(pipe(h))}`);
+  const chk = CP.retireOldPlaces({ home: h, check: true, systemRoot: sys });
+  assert.ok(fs.existsSync(TH.legacyStateDir(h)) && chk.lines.some((l) => /registro de la instalación/.test(l)), '--check no escribe y lo dice');
+  const r = CP.retireOldPlaces({ home: h, systemRoot: sys });
+  assert.ok(!fs.existsSync(TH.legacyStateDir(h)), `se retiró: ${r.lines.join(' | ')}`);
+  assert.deepStrictEqual(r.retired, ['.tycon-pipeline']);
+  const papelera = TH.ownPathsOf({ home: h, env: {} }).trash;
+  const enPapelera = fs.readdirSync(papelera).filter((n) => /tycon-pipeline/.test(n));
+  assert.strictEqual(enPapelera.length, 1, 'quedó en la papelera del arnés');
+  assert.strictEqual(fs.readFileSync(path.join(papelera, enPapelera[0], 'harness', 'startup.log'), 'utf8'), 'instalación\n');
+  assert.ok(r.lines.some((l) => /registro de la instalación/.test(l) && l.includes(papelera)), r.lines.join(' | '));
+  assert.ok(pipe(h).retired, 'queda anotado en la nota de lugares retirados');
+  // cualquier otra cosa adentro: queda como estaba, con su aviso
+  for (const [name, opts] of [['resto-con-copia', { extra: 'harness/bootstrap.js' }], ['resto-con-otra-cosa', { extra: 'firmas/algo.json' }], ['resto-linea-vieja', { line: 'old' }]]) {
+    const hh = conResto(name, opts);
+    CP.retireOldPlaces({ home: hh, systemRoot: sys });
+    assert.ok(fs.existsSync(path.join(TH.legacyStateDir(hh), 'harness', 'startup.log')), `${name}: no se toca`);
+    assert.notStrictEqual(pipe(hh).retire, true, `${name}: no se retira`);
+  }
+});

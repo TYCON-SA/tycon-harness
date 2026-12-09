@@ -4004,6 +4004,7 @@ function oldPlacesItems(ctx, tree, add) {
     const name = tildePath(ctx, it.ruta);
     const now = tildePath(ctx, it.now);
     if (!it.kind) { if (it.retired) add('ok', `${name} se retiró (${String(it.retired.at || '').slice(0, 10)}${it.retired.rewritten ? `; ${it.retired.rewritten} renglón(es) pasaron a ${now}` : ''}${it.retired.permissions ? `; ${it.retired.permissions} permiso(s) quedaron con ${now}` : ''})`); continue; }
+    if (it.retire && it.leftover) { add('ok', `${name} sólo trae el registro de la instalación — se retira solo a la papelera del arnés la próxima vez que arranque o se instale`); continue; }
     if (it.retire) { add('ok', `${name} sigue como enlace a ${now} — se retira solo la próxima vez que arranque o se instale${it.rewrite ? `, después de pasar a ${now} los ${it.rewrite} renglón(es) que lo nombran` : ', porque nada más lo usa'}`); continue; }
     const guardFix = `reinstalá el freno de producción: sudo bash ${path.join(tree || ctx.tree || '', 'scripts', 'production', 'install-guard.sh')}`;
     const why = {
