@@ -54,19 +54,20 @@ There is one coordinator per machine. If you designate another, it replaces the 
 node scripts/tools/prepare-machine.js --repo <repo> [--repo <another repo>]
 ```
 
-It says one at a time what is missing, with the command for each: open each repo's main folder once (`cd '<repo>' &&
-claude` and accept), update the production guard if the machine has one, and confirm the coordinator if your
-organization uses her to sign. You do what is missing: the script only reads, approves nothing and does not ask for your
-password. When you run it again and nothing is missing, it says «lista» (ready). Since Claude Code 2.1.330, each copy of
-the repo where the coordinator opens a session is approved separately, even with the main folder approved: if it is not,
-she tells you which folder to open once and opens the session there again.
+It says one at a time what is missing, with the command for each: approve each repo's main folder for background
+sessions, update the production guard if the machine has one, and confirm the coordinator if your organization uses her
+to sign. The script only reads: it approves nothing and does not ask for your password.
+A repo's folder is approved without a console: the coordinator runs `node scripts/tools/trust-folder.js approve <repo>`,
+shows you a box and, with your click on **Sí, aprobar** (yes, approve), the harness writes it in Claude Code's settings.
+It covers the repo and its copies. Approving it in the VS Code extension is not enough on Windows: the extension writes
+it in a form background sessions do not read. When you run it again and nothing is missing, it says «lista» (ready).
 
 ## A working day
 
 1. **You ask her for something**, in her tab and in your own words: "fix the province combo", "continue the holidays story".
 2. **She opens the sessions**, in the background and named, with the same permissions she has. By default up to 3 work at
-   once: if they are all busy, she waits for a free place and tells you. The first time in a folder, she may ask you to
-   open it once, to approve it.
+   once: if they are all busy, she waits for a free place and tells you. The first time in a repo, she may ask you to
+   approve it with a click.
 3. **The sessions ask her**, not you. She settles details with the safest option and notes which one she chose.
 4. **She passes you only what is yours**, in her tab, with the context and a recommendation, so you can decide without
    going to look for anything.
