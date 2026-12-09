@@ -5587,3 +5587,40 @@ test('A315c PedidoDeOtraSesion_ConFilaPropia_NoNiega_YConDosAjenas_Determinista'
   assert.ok([filaA.id, filaB.id].includes(antes.id), JSON.stringify(antes));
   assert.deepStrictEqual(antes, { destino: 'ses-a', id: filaA.id }, 'la más vieja');
 });
+
+// «~» en --root (#2518, la MacBook): el freno arma el cuadro leyendo el comando tal como está escrito, y ese «~» no es
+// una carpeta. Se niega antes del cuadro, con la ruta absoluta que va. 🔴 Falla con: negar por «spawnSync bash ENOENT»,
+// que no dice qué pasa, o mostrar un cuadro que no puede decir qué se firma.
+test('OwnerWindow_RootWithTilde_DeniedBeforeTheBoxWithTheAbsolutePath', (t) => {
+  const command = (root, out = '.github/control-changes/') => `bash ${CONTROLES} approve --root ${root} --base main --range main...HEAD --out ${out} --expect ${'a'.repeat(64)}`;
+  for (const [root, own] of [["'~/repo'", 'repo'], ['~/repo', 'repo'], ['~', ''], ["'~\\repo'", 'repo'], ['~otra/repo', null]]) {
+    const home = casaNueva(t);
+    const r = pedirSinVentana(home, command(root), { evento: { cwd: process.cwd() } });
+    assert.strictEqual(r.decision, 'deny', `${root}: ${r.texto}`);
+    assert.match(r.texto, /^.*--root .* empieza con «~»/, root);
+    if (own !== null) assert.ok(r.texto.includes(`(${path.join(home, own)})`), `${root}: la ruta absoluta de la cuenta: ${r.texto}`);
+    else assert.doesNotMatch(r.texto, /escribí la ruta absoluta \(/, `${root}: la carpeta de otra cuenta no se adivina`);
+    assert.doesNotMatch(r.texto, /ENOENT/, root);
+    assert.ok(!r.cuadro, `${root}: sin cuadro`);
+    assert.strictEqual(vigentes(home).length, 0, root);
+  }
+  // un «~» en --out llevaría la constancia a una carpeta «~» del repo, que la CI no mira
+  const out = pedirSinVentana(casaNueva(t), command('/r', "'~/x/'"), { evento: { cwd: process.cwd() } });
+  assert.match(out.texto, /--out .* empieza con «~»/);
+  // un «~» que no está al principio no es la carpeta de una cuenta: no se niega por eso
+  for (const root of ['/r/~x', './~x']) {
+    const r = pedirSinVentana(casaNueva(t), command(root), { evento: { cwd: process.cwd() } });
+    assert.doesNotMatch(String(r.texto), /empieza con «~»/, root);
+  }
+});
+
+test('Windows_RootWithTilde_DeniedBeforeTheBox', (t) => {
+  const home = casaNueva(t);
+  const cmd = `node ${path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root ~\\repo --base main --range main...HEAD --out .github/control-changes/ --expect ${'a'.repeat(64)}`;
+  const r = pedirWin(home, cmd, { aprobaciones: conClick() });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  // sin comillas, la consola (bash) se come la barra de «~\\repo»: el freno lee lo mismo que va a correr
+  assert.match(r.texto, /--root ~repo empieza con «~»/);
+  assert.ok(!r.cuadro, 'sin cuadro');
+  assert.strictEqual(vigentes(home).length, 0);
+});
