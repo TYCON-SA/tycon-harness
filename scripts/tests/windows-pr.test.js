@@ -1,0 +1,140 @@
+'use strict';
+// windows-pr.test.js — el guion de Windows en cada pedido (scripts/ci/windows-pr.js, T-712), sin Windows y sin
+// laboratorio: el veredicto en sus tres colores, la lista de fallas conocidas, la carpeta de trabajo que nunca pisa nada,
+// y que el ci.yml corra los mismos escenarios que el guion. El ensayo entero corre en la CI, en windows-latest.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'windows-pr.js');
+const W = require(SCRIPT);
+
+function report(scenario, mode, steps, blockedWhy = null) {
+  const r = W.newReport(scenario, mode);
+  for (const [id, status] of steps) W.step(r, id, status, `${id} ${status}`);
+  if (blockedWhy) W.blocked(r, blockedWhy);
+  return r;
+}
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-test-'));
+
+test('T1 veredicto: no poder ensayar es rojo en cualquier modo', () => {
+  for (const mode of W.MODES) assert.strictEqual(W.verdict(report('edges', mode, [['waiver-key', 'ok']], 'sin sqlite3'), { isWin: true }).code, 1);
+});
+
+test('T1 veredicto: un escenario donde ningún paso midió es rojo', () => {
+  assert.strictEqual(W.verdict(report('edges', 'warn', [['sqlite3-outside-path', 'not_measured']]), { isWin: false }).code, 1);
+});
+
+test('T1 veredicto: «no medido» es rojo en Windows y aviso fuera de Windows', () => {
+  const r = report('edges', 'block', [['sqlite3-outside-path', 'not_measured'], ['waiver-key', 'ok']]);
+  assert.strictEqual(W.verdict(r, { isWin: true }).code, 1);
+  assert.strictEqual(W.verdict(r, { isWin: false }).code, 0);
+});
+
+test('T2 veredicto: un hallazgo frena con block y avisa con warn', () => {
+  const steps = [['install-pwsh', 'ok'], ['doctor-pwsh', 'finding']];
+  assert.strictEqual(W.verdict(report('install-pwsh', 'block', steps), { isWin: true }).code, 1);
+  const warn = W.verdict(report('install-pwsh', 'warn', steps), { isWin: true });
+  assert.strictEqual(warn.code, 0);
+  assert.deepStrictEqual(warn.findings.map((f) => f.id), ['doctor-pwsh']);
+});
+
+test('T3 veredicto: una falla que main ya tiene, anotada con su tarea, avisa y no frena; otra, sí', () => {
+  const known = [{ scenario: 'update-published', step: 'doctor-updated', task: 'T-710', why: 'x' }];
+  const steps = [['install-published', 'ok'], ['update', 'ok'], ['doctor-updated', 'finding']];
+  const v = W.verdict(report('update-published', 'block', steps), { isWin: true, known });
+  assert.strictEqual(v.code, 0);
+  assert.deepStrictEqual(v.knownFindings.map((f) => [f.id, f.task]), [['doctor-updated', 'T-710']]);
+  const otra = W.verdict(report('update-published', 'block', [...steps, ['startup-hooks-updated', 'finding']]), { isWin: true, known });
+  assert.strictEqual(otra.code, 1);
+  assert.deepStrictEqual(otra.findings.map((f) => f.id), ['startup-hooks-updated']);
+  // la anotación es del escenario que nombra: el mismo paso en otro escenario no existe, y uno igual en otro escenario frena
+  const otroEscenario = W.verdict(report('install-pwsh', 'block', [['install-pwsh', 'ok'], ['doctor-pwsh', 'finding']]), { isWin: true, known });
+  assert.strictEqual(otroEscenario.code, 1);
+});
+
+test('T3 veredicto: una falla anotada que ya no falla se dice, y no frena', () => {
+  const known = [{ scenario: 'update-published', step: 'doctor-updated', task: 'T-710', why: 'x' }];
+  const v = W.verdict(report('update-published', 'block', [['update', 'ok'], ['doctor-updated', 'ok']]), { isWin: true, known });
+  assert.strictEqual(v.code, 0);
+  assert.deepStrictEqual(v.stale.map((k) => k.task), ['T-710']);
+  assert.match(W.renderMarkdown(report('update-published', 'block', [['doctor-updated', 'ok']]), v), /ya no falla: sacá su anotación/);
+});
+
+test('T4 la lista de fallas conocidas del árbol se lee y cada entrada trae su tarea', () => {
+  const r = W.readKnown();
+  assert.ok(Array.isArray(r.known), r.problem);
+  for (const k of r.known) assert.match(k.task, /^T-\d+$/);
+});
+
+test('T4 una lista rota no se usa: sin tarea, sin qué falla, un paso que no existe o repetida', () => {
+  const d = tmp();
+  const f = path.join(d, 'known.json');
+  const ok = { scenario: 'edges', step: 'waiver-key', task: 'T-1', why: 'x' };
+  const cases = [
+    [{ known: [Object.assign({}, ok, { task: '' })] }, /tarea/],
+    [{ known: [Object.assign({}, ok, { why: ' ' })] }, /qué falla/],
+    [{ known: [Object.assign({}, ok, { step: 'doctor-pwsh' })] }, /no nombra un escenario y un paso/],
+    [{ known: [ok, ok] }, /dos veces/],
+    [{ conocidas: [] }, /lista `known`/],
+  ];
+  for (const [body, want] of cases) {
+    fs.writeFileSync(f, JSON.stringify(body));
+    assert.match(String(W.readKnown(f).problem), want);
+  }
+  fs.writeFileSync(f, '{ no es json');
+  assert.ok(W.readKnown(f).problem);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('T5 la carpeta de trabajo: nueva o vacía, y nunca la de usuario, el árbol o una que los contenga', () => {
+  const d = tmp();
+  const home = path.join(d, 'casa');
+  fs.mkdirSync(home);
+  const root = path.join(d, 'arbol');
+  assert.match(String(W.workProblem(home, { home, root })), /carpeta de usuario o el árbol/);
+  assert.match(String(W.workProblem(d, { home, root })), /carpeta de usuario o el árbol/);
+  assert.match(String(W.workProblem(path.join(root, 'x'), { home, root })), /carpeta de usuario o el árbol/);
+  const lleno = path.join(d, 'lleno');
+  fs.mkdirSync(lleno);
+  fs.writeFileSync(path.join(lleno, 'algo'), 'x');
+  assert.match(String(W.workProblem(lleno, { home, root })), /ya tiene cosas/);
+  assert.strictEqual(W.workProblem(path.join(d, 'nueva'), { home, root }), null);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('T5 un error de uso sale 2 y no arma ninguna carpeta', () => {
+  const d = tmp();
+  const work = path.join(d, 'trabajo');
+  for (const args of [['--scenario', 'otro', '--work', work], ['--scenario', 'edges'], ['--scenario', 'edges', '--work', work, '--mode', 'avisar']]) {
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 2, r.stderr);
+  }
+  assert.ok(!fs.existsSync(work));
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('T6 los ganchos de arranque se leen de settings.json, en orden, y se nombran por el archivo que corren', () => {
+  const d = tmp();
+  fs.mkdirSync(path.join(d, '.claude'));
+  fs.writeFileSync(path.join(d, '.claude', 'settings.json'), `\uFEFF${JSON.stringify({ hooks: {
+    SessionStart: [{ hooks: [{ type: 'command', command: 'bash "/c/x/bootstrap-fallback.sh" a' }, { type: 'command', command: 'node C:\\h\\scripts\\hooks\\disk-notice.js' }] }],
+    Stop: [{ hooks: [{ type: 'command', command: 'node stop.js' }] }],
+  } })}`);
+  const cmds = W.startupCommands(d);
+  assert.deepStrictEqual(cmds.map(W.hookName), ['bootstrap-fallback.sh', 'disk-notice.js']);
+  assert.strictEqual(W.startupCommands(path.join(d, 'no-existe')), null);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('T7 el ci.yml corre los escenarios del guion, y cada escenario tiene sus pasos', () => {
+  const yml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const m = /^ {2}windows-pr:\n(?: {4}.*\n|\n)*? {8}scenario: \[([^\]]*)\]/m.exec(yml);
+  assert.ok(m, 'el ci.yml no tiene el job windows-pr con su matriz');
+  assert.deepStrictEqual(m[1].split(',').map((s) => s.trim()), [...W.SCENARIOS]);
+  assert.deepStrictEqual(Object.keys(W.STEP_IDS), [...W.SCENARIOS]);
+});

@@ -1,0 +1,11 @@
+{
+  "__doc": "Las fallas que main ya tiene en Windows, cada una con su tarea (scripts/ci/windows-pr.js). Una falla anotada acá avisa y no frena el pedido; una que no está, frena (el dueño eligió «bloquear» el 8/12, T-712). Cada entrada: el escenario, el paso, la tarea que la arregla (T-<número>) y qué falla. Cuando la tarea entra, la entrada se saca: el ensayo avisa si una anotada ya no falla.",
+  "known": [
+    {
+      "scenario": "update-published",
+      "step": "doctor-updated",
+      "task": "T-710",
+      "why": "una máquina con el estado en ~/.claude/.tycon-pipeline queda, después de actualizar, con la copia fija de arranque incompleta en la carpeta nueva y doctor da rojo (el arreglo es el pedido #2485)"
+    }
+  ]
+}

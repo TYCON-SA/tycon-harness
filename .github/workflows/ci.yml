@@ -42,6 +42,9 @@
 #     la corre después, en main, sin que nada la corte (ver `concurrency`);
 #   · el ensayo de Windows (`windows`): un trabajo windows-latest por escenario, los cuatro de
 #     scripts/ci/windows-rehearsal.js. Los escenarios y el job los exige la regla `windows` del control;
+#   · Windows en cada pedido (`windows-pr`, T-712): un trabajo windows-latest por escenario de scripts/ci/windows-pr.js,
+#     que SÍ corre en cada pedido que no es borrador, en la cola y en el push a main, y el veredicto lo exige en verde.
+#     Su modo (`TYCON_WINDOWS_PR_MODE`) lo decidió el dueño: `block`. Lo exige la regla `windows-pr` del control;
 #   · el job `public-ci` es el ÚNICO chequeo que las reglas de la rama exigen. Tiene nombre estable a
 #     propósito: cambiárselo deja los merges esperando un chequeo que no llega nunca;
 #   · la cobertura de código (T-588) la arma `coverage-xml`, sin permisos, y la sube `public-ci` sin correr código del
@@ -239,6 +242,38 @@ jobs:
           node scripts/ci/windows-rehearsal.js --scenario "$env:SCENARIO" --work "$env:WORK"
           exit $LASTEXITCODE
 
+  # Windows en cada pedido (T-712, scripts/ci/windows-pr.js): lo que se rompió en un Windows de verdad, sobre el árbol
+  # del pedido y antes de que entre. Un escenario por trabajo, los cuatro a la vez: la instalación de cero desde
+  # PowerShell 7 y desde el bash de Git, la actualización desde la versión publicada con el estado en el lugar de
+  # siempre y BMAD 7, y los bordes (sqlite3 fuera del PATH, la firma con la carpeta escrita de otra forma). Cada uno
+  # termina con doctor sin rojos y los ganchos de arranque con su tiempo. Sin setup-node, como el ensayo de arriba.
+  # Corre como `checks`: en cada pedido que no es borrador, en la cola y en el push a main que no hizo la cola.
+  # Rojo siempre es no haber podido ensayar. Lo que encuentra pone rojo sólo con TYCON_WINDOWS_PR_MODE en `block`;
+  # con `warn` es un aviso en la corrida (el modo lo decide el dueño). El tope de cada paso está en el guion, y juntos
+  # entran en el del trabajo. Obligatorio: el chequeo `public-ci` lo espera, y en un pedido no acepta que se saltee.
+  windows-pr:
+    name: Windows en cada pedido · ${{ matrix.scenario }}
+    if: github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [install-pwsh, install-gitbash, update-published, edges]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: El escenario de Windows de este pedido
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          WORK: ${{ runner.temp }}\windows-pr
+          TYCON_WINDOWS_PR_MODE: block
+        run: |
+          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"
+          exit $LASTEXITCODE
+
   # La cobertura en Cobertura XML (T-588): junta la que midieron las partes suites y la pasa con scripts/ci/lcov-to-xml.js.
   # Corre con el permiso de sólo lectura: el código del repo (el del pedido, o el del grupo en la cola) corre acá, y
   # nunca donde está el permiso de subir. Corre sólo con `checks` en verde, a la par del piso del instalador y de
@@ -299,7 +334,7 @@ jobs:
   # acción de subida lo detecta y no sube; en la cola tampoco sube nada: main la recibe de `coverage-main`.
   public-ci:
     if: always() && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
-    needs: [checks, installer-floor, windows, coverage-xml]
+    needs: [checks, installer-floor, windows, windows-pr, coverage-xml]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -310,16 +345,18 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHECKS: ${{ needs.checks.result }}
+          WINDOWS_PR: ${{ needs.windows-pr.result }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
           if [ "${DRAFT}" = "true" ]; then echo "::error::pedido en borrador: la CI no corrió; corre entera al sacarlo del borrador"; exit 1; fi
           echo "resultados: ${RESULTS}"
           [ -n "${RESULTS}" ] || exit 1
           # en un pedido el piso del instalador y el ensayo de Windows no piden máquina (su `if:`): salen salteados. Ahí
-          # cada resultado tiene que ser verde o salteado, y checks, verde; sólo esos dos pueden saltearse en un pedido que
-          # no es borrador (la regla after-queue del control fija la condición de cada job)
+          # cada resultado tiene que ser verde o salteado, y checks y Windows en cada pedido, verdes; sólo esos dos
+          # pueden saltearse en un pedido que no es borrador (la regla after-queue del control fija la condición de cada job)
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             [ "${CHECKS}" = "success" ] || exit 1
+            [ "${WINDOWS_PR}" = "success" ] || exit 1
             for r in ${RESULTS}; do
               [ "${r}" = "success" ] || [ "${r}" = "skipped" ] || exit 1
             done
