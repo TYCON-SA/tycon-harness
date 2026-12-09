@@ -8,8 +8,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * ── POR QUÉ EXISTE ───────────────────────────────────────────────────────────────────────────────────────────────
  * Sin esto nada corre las pruebas de lo tocado antes de la CI, y el primer aviso de un rojo llega entre 30 y 70 minutos
  * después de la edición. Hacerlo bien a mano pide acordarse de varias cosas: qué suites dependen del cambio, que van
- * con la casa vacía, que las del pipeline se corren por el corredor portable, que el TMPDIR no puede caer bajo
- * `.claude`, el turno, el banco de los ganchos tocados y las reglas del repo. Este comando hace todo eso.
+ * con la casa vacía, que las del pipeline se corren por el corredor portable, que el TMPDIR no puede caer donde el
+ * guardián de los laboratorios lo rechaza, el turno, el banco de los ganchos tocados y las reglas del repo. Este
+ * comando hace todo eso.
  *
  * ── QUÉ HACE ─────────────────────────────────────────────────────────────────────────────────────────────────────
  *   1. Lo tocado: el rango `<base>...HEAD` más lo que el árbol tiene sin commitear (también lo nuevo sin seguimiento),
@@ -172,9 +173,14 @@ function pickByBudget({ items, budgetMs, maxEachMs }) {
   return { run, left };
 }
 
-/** Una carpeta temporal donde los laboratorios de las suites aceptan trabajar: sin `.claude` ni `agent-skills`. */
+/**
+ * Una carpeta temporal donde los laboratorios de las suites aceptan trabajar: la regla es la del guardián de los
+ * laboratorios (scripts/tests/lib/lab-guard.js, `fallsIn`), no una copia.
+ */
 function safeTmp(env) {
-  const malo = (p) => !p || /(^|[\\/])(\.claude|agent-skills)([\\/]|$)/.test(p);
+  let fallsIn = null;
+  try { fallsIn = require('../tests/lib/lab-guard.js').fallsIn; } catch (_) { fallsIn = null; }
+  const malo = (p) => !p || (fallsIn ? Boolean(fallsIn(p)) : /agent-skills/.test(p));
   let t = env.TMPDIR || os.tmpdir();
   if (malo(t)) t = process.platform === 'win32' ? (env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'Temp') : os.tmpdir()) : '/tmp';
   t = path.normalize(t);
