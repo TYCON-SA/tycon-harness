@@ -422,11 +422,31 @@ function startupDispatchOn(env = {}) {
  * La decisión con el gancho único puesto: los avisos que corre salen de `active` (y quedan en `known`, para sacar su
  * registro suelto) y el gancho entra en el lugar del primero. Sin la llave, o sin ningún aviso que correr, el gancho
  * queda en `known` para sacarlo si estaba. Devuelve `{ decision, notices }`: `notices` es `[{ name, matcher }]` o null.
+ *
+ * `previous` es la lista de la máquina sólo si el gancho está registrado (si no, es vieja y no cuenta). Un aviso que
+ * `decide` deja «como está» (el perfil o las integraciones no se pudieron leer: ni va ni se saca) sigue también
+ * en la lista: si la lista anterior lo nombraba, lo sigue nombrando; con la llave apagada, vuelve a su registro suelto.
+ * Sin esto «como está» sería no correr, porque su registro suelto se había sacado al prender.
  */
-function withStartupDispatch(decision, { on }) {
+function withStartupDispatch(decision, { on, list = null, previous = null }) {
   const known = decision.known.includes(STARTUP_SPEC) ? decision.known.slice() : decision.known.concat(STARTUP_SPEC);
   const disp = on ? decision.active.filter(isStartupDispatched) : [];
-  if (!disp.length) return { decision: Object.assign({}, decision, { known, active: decision.active.filter((h) => h.spec !== STARTUP_SPEC), dispatched: new Set() }), notices: null };
+  // «como está»: ni va ni se saca (queda como está en su evento, o ni en active ni en known); ése, con la lista de
+  // antes, sigue en la lista
+  const before = new Map((Array.isArray(previous) ? previous : []).filter((n) => n && typeof n.name === 'string').map((n) => [n.name, n]));
+  const kept = list && Array.isArray(list.hooks)
+    ? list.hooks.filter((h) => isStartupDispatched(h) && !decision.active.includes(h) && before.has(h.spec.slice(5))
+      && ((decision.leaveKeys && decision.leaveKeys.has(`${h.event}\0${h.spec}`)) || !decision.known.includes(h.spec)))
+    : [];
+  if (!on || (!disp.length && !kept.length)) {
+    // sin el gancho: lo que la lista corría y queda «como está» vuelve a su registro suelto (al prender se había sacado);
+    // si no, apagar con la configuración sin leer dejaría esos avisos sin correr en ningún lado
+    const base = decision.active.filter((h) => h.spec !== STARTUP_SPEC);
+    const back = kept.filter((h) => !base.includes(h));
+    // en el orden de la lista: así el registro queda como el de una máquina que nunca prendió la llave
+    const active = back.length && list && Array.isArray(list.hooks) ? list.hooks.filter((h) => base.includes(h) || back.includes(h)) : base;
+    return { decision: Object.assign({}, decision, { known, active, dispatched: new Set() }), notices: null };
+  }
   // el gancho va PRIMERO entre los de arranque: la revisión de salud lanza el primero de cada evento (también la de una
   // versión vieja, que no sabe de él), y con la sesión de la salud el gancho comprueba la lista y cada aviso
   const active = [];
@@ -439,7 +459,11 @@ function withStartupDispatch(decision, { on }) {
   active.push(STARTUP_DISPATCHER[1]);
   for (const h of disp) if (!known.includes(h.spec)) known.push(h.spec);
   const dispatched = new Set(disp.map((h) => h.spec));
-  return { decision: Object.assign({}, decision, { active, known, dispatched }), notices: disp.map((h) => ({ name: h.spec.slice(5), matcher: h.matcher || '' })) };
+  // en el orden de la lista de ganchos, los decididos y los que quedan como estaban
+  const notices = list && Array.isArray(list.hooks)
+    ? list.hooks.filter((h) => disp.includes(h) || kept.includes(h)).map((h) => ({ name: h.spec.slice(5), matcher: h.matcher || '' }))
+    : disp.map((h) => ({ name: h.spec.slice(5), matcher: h.matcher || '' }));
+  return { decision: Object.assign({}, decision, { active, known, dispatched }), notices };
 }
 
 // ── Identidad de un hook (las dos reglas de hoy) ─────────────────────────────────────────────────────────────────
@@ -1087,7 +1111,12 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
   // el gancho único sólo si está en el árbol que se registra (una copia parcial del árbol no lo trae: todo como antes)
   const startupFile = path.join(hooksDir, nameOf(STARTUP_SPEC));
   const startupHere = fs.existsSync(startupFile);
-  const { decision, notices: startupNotices } = withStartupDispatch(decide(list, { env: envSw, integ, profile, minimalIds, platform, has }), { on: startupHere && startupDispatchOn(envSw) });
+  // la lista de la máquina de antes, si el gancho está registrado: lo que queda «como está» sigue en ella (o vuelve a su
+  // registro suelto al apagar). Sin el gancho registrado la lista es vieja (un registro restaurado de una copia)
+  let previousNotices = null;
+  const startupRegistered = ((settings && settings.hooks && settings.hooks.SessionStart) || []).some((g) => g && Array.isArray(g.hooks) && g.hooks.some((x) => x && typeof x.command === 'string' && /startup-notices\.js/.test(x.command)));
+  if (startupHere && startupRegistered) { try { const j = JSON.parse(fs.readFileSync(require(startupFile).listPath('claude', env), 'utf8')); previousNotices = j && j.notices; } catch (_) { /* sin lista de antes */ } }
+  const { decision, notices: startupNotices } = withStartupDispatch(decide(list, { env: envSw, integ, profile, minimalIds, platform, has }), { on: startupHere && startupDispatchOn(envSw), list, previous: previousNotices });
   // el intérprete de los hooks `.js`: mirando el disco, también si este instalador corre suelto
   const interp = require('./harness/harness-node.js').interpreter({ env, platform: windows ? 'win32' : (process.platform === 'win32' ? 'linux' : process.platform) });
   // antes de todo, lo que pasa por un lugar viejo pasa al nuevo: así el resto lo reconoce por su ruta de hoy

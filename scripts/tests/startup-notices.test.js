@@ -44,7 +44,7 @@ function box(notices, { list = true, hooksList = null } = {}) {
 }
 function run(b, payload, { args = [], env = {} } = {}) {
   const r = spawnSync(process.execPath, [b.hook, ...args], {
-    input: JSON.stringify(payload), encoding: 'utf8', windowsHide: true, timeout: 30000,
+    input: payload === null ? '' : JSON.stringify(payload), encoding: 'utf8', windowsHide: true, timeout: 30000,
     env: Object.assign({}, process.env, { HOME: b.home, USERPROFILE: b.home, TYCON_HOME: path.join(b.dir, 'no-own-home') }, env),
   });
   let json = null;
@@ -239,4 +239,232 @@ test('T11 Salud_ConElGanchoRegistrado_ListaRotaEsFallaYSanaNo', () => {
   fs.unlinkSync(path.join(b.state, 'startup-notices.claude.json'));
   const rota = health.check(ctx, opts);
   assert.ok(rota.failures.some((f) => /gancho único de arranque \(claude\).*lista de avisos de arranque no está/.test(f)), JSON.stringify(rota.failures));
+});
+
+test('T12 MuchoTexto_NingunTextoPasaElTopeYLoQueNoEntraSaleEnteroDespues', () => {
+  // tres avisos de 4.000 caracteres: juntos pasarían el tope de 10.000 que la herramienta pone a cada texto de un gancho
+  const big = (tag) => `console.log(${JSON.stringify(tag)} + 'x'.repeat(4000));`;
+  const b = box({ 'uno.js': big('UNO'), 'dos.js': big('DOS'), 'tres.js': big('TRES'), 'callado.js': ``, 'cae.js': `process.exit(3);` });
+  const r = start(b);
+  assert.match(r.all, /«cae»: falló \(salió 3\)/, 'los que vienen detrás del que no entra salen igual');
+  const ctx = (o) => (o.json ? (o.json.hookSpecificOutput && o.json.hookSpecificOutput.additionalContext) || '' : o.stdout);
+  assert.ok(ctx(r).length < 10000, `al arrancar: ${ctx(r).length} caracteres`);
+  assert.ok(r.all.includes('UNO') && r.all.includes('DOS') && !r.all.includes('TRES'), 'entran enteros, en orden');
+  assert.match(r.all, /un aviso de arranque más sale con tu próximo mensaje/);
+  const p = prompt(b);
+  assert.ok(ctx(p).length < 10000);
+  assert.ok(p.all.includes('TRES') && !p.all.includes('UNO'), 'el que no entró sale entero, una vez');
+  assert.strictEqual(prompt(b).stdout, '');
+  assert.deepStrictEqual(runsLeft(b), []);
+});
+
+test('T13 AvisoQueMideSuPlazo_ProcessUptimeCuentaDesdeSuComienzo', () => {
+  // ocho avisos de 1,2 s ocupan los hilos; el noveno arranca después y mide su plazo con process.uptime()
+  // stable-data: el reloj mide una duración (1,2 s de espera ocupada), no una fecha del calendario
+  const slow = `const t = Date.now(); while (Date.now() - t < 1200) {}`;
+  const notices = {};
+  for (let i = 1; i <= 8; i++) notices[`lento${i}.js`] = slow;
+  notices['mide.js'] = `console.log(process.uptime() < 0.8 ? 'RELOJ PROPIO' : 'RELOJ AJENO ' + process.uptime());`;
+  const b = box(notices);
+  const r = start(b, { env: { TYCON_NOTICES_WAIT_MS: '8000' } });
+  assert.ok(r.all.includes('RELOJ PROPIO'), r.stdout);
+});
+
+test('T14 HijoSincronoTrabado_AlVencerElTopeElCorredorSaleIgual', async () => {
+  const b = box({ 'trabado.js': `require('child_process').spawnSync(process.execPath, ['-e', 'require("fs").writeFileSync(process.env.CHILD_PROCESS_FILE, String(process.pid)); setTimeout(() => {}, 30000)']);` });
+  const childPidFile = path.join(b.dir, 'hijo.pid');
+  const env = { TYCON_NOTICES_WAIT_MS: '200', TYCON_NOTICES_MAX_MS: '1000', CHILD_PROCESS_FILE: childPidFile };
+  start(b, { env });
+  const dir = path.join(b.state, 'startup-notices', runsLeft(b)[0]);
+  const pid = JSON.parse(fs.readFileSync(path.join(dir, 'runner.json'), 'utf8')).pid;
+  let alive = true;
+  for (let i = 0; i < 60 && alive; i++) { try { process.kill(pid, 0); await sleep(100); } catch (_) { alive = false; } }
+  assert.strictEqual(alive, false, 'el corredor no espera al hijo trabado pasado el tope');
+  const child = Number(fs.readFileSync(childPidFile, 'utf8'));
+  let childAlive = true;
+  for (let i = 0; i < 30 && childAlive; i++) { try { process.kill(child, 0); await sleep(100); } catch (_) { childAlive = false; } }
+  assert.strictEqual(childAlive, false, 'el hijo trabado no queda huérfano');
+  assert.match(prompt(b, { env }).all, /«trabado»: no terminó en 1 s/);
+});
+
+test('T15 EntradaSinEvento_NoCorreNada_YCorridaConNombresQueNoValen_NoLosCarga', () => {
+  const b = box({ 'aviso.js': `console.log('CORRIÓ');` });
+  const r = run(b, null);
+  assert.ok(!r.all.includes('CORRIÓ'), 'una entrada sin evento no corre los avisos');
+  assert.match(r.all, /recibió una entrada sin evento \(vacía\): no corrió los avisos/, 'y lo dice');
+  assert.deepStrictEqual(runsLeft(b), []);
+  // una corrida armada a mano con una ruta afuera de la carpeta de los ganchos
+  const dir = path.join(b.state, 'startup-notices', 's1-1-1');
+  fs.mkdirSync(path.join(dir, 'done'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify({ notices: ['../../x.js'], started_at: new Date(0).toISOString() }));
+  fs.writeFileSync(path.join(dir, 'delivered.json'), '[]');
+  fs.writeFileSync(path.join(dir, 'runner.done'), 'x');
+  const p = prompt(b);
+  assert.match(p.all, /nombra avisos que no valen/);
+  assert.deepStrictEqual(runsLeft(b), []);
+});
+
+test('T16 Aplicador_LoQueQuedaComoEstaSigueEnLaLista', () => {
+  const ah = require(path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'));
+  const list = ah.loadList(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json'), { integrationsDir: path.join(ROOT, 'integrations') });
+  // ni el perfil ni las integraciones se pudieron leer: lo que depende de ellos queda como está
+  const d = ah.decide(list, { env: {}, integ: { state: 'rota' }, profile: { state: 'rota' }, minimalIds: null, platform: 'posix' });
+  const all = list.hooks.filter((h) => h.event === 'SessionStart' && h.dispatch === 'startup').map((h) => ({ name: h.spec.slice(5), matcher: h.matcher || '' }));
+  const { notices } = ah.withStartupDispatch(d, { on: true, list, previous: all });
+  const names = notices.map((n) => n.name);
+  for (const n of all) assert.ok(names.includes(n.name), `${n.name} sigue en la lista`);
+  const off = ah.withStartupDispatch(d, { on: false, list, previous: all }).decision.active;
+  for (const n of all) assert.ok(off.some((h) => h.event === 'SessionStart' && h.spec === `@tcg:${n.name}`), `apagada, ${n.name} vuelve a su registro suelto`);
+  const pos = off.map((h) => list.hooks.indexOf(h));
+  assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b), 'en el orden de la lista, como una máquina que nunca la prendió');
+  const sinAntes = ah.withStartupDispatch(d, { on: true, list, previous: null }).notices || [];
+  assert.ok(sinAntes.length < all.length, 'sin lista de antes, lo que queda como está no entra (sigue suelto si estaba)');
+});
+
+test('T17 Doctor_ConElGanchoPrendido_NoDaPorFaltantesLosAvisosQueCorreAdentro', () => {
+  const home = tmp('startup-doctor-');
+  const settings = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  apply(home, settings, '1');
+  const M = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'managed.js'));
+  const r = M.expectedControls({ tree: ROOT, home, env: Object.assign({}, process.env, { HOME: home, USERPROFILE: home, TYCON_HOME: path.join(home, 'no-own-home') }) });
+  const miss = r.missing.filter((m) => m.event === 'SessionStart').map((m) => m.relpath);
+  assert.ok(!miss.some((x) => /branch-guard-notice|bench-notice|hook-failures-notice/.test(x)), `faltantes: ${miss.join(', ')}`);
+});
+
+test('T18 ParidadCodex_YHuellaDelDespliegue_SiguenLaLlave', () => {
+  const dh = require(path.join(ROOT, 'build', 'deploy-codex-hooks.js'));
+  const P = require(path.join(ROOT, 'scripts', 'lib', 'harness-parity.js'));
+  const all = require(path.join(ROOT, 'build', 'deploy-codex-all.js'));
+  const raw = JSON.parse(fs.readFileSync(dh.FRAGMENT, 'utf8'));
+  const prev = process.env.TYCON_STARTUP_DISPATCH;
+  try {
+    process.env.TYCON_STARTUP_DISPATCH = '1';
+    const act = dh.activeFragment(raw);
+    const deployed = dh.substitute(dh.withStartupDispatch(act.fragment, { on: true }).fragment.hooks, dh.TCG, dh.SKILLS);
+    const r = P.sHooks({ pol: { hooks: dh }, hooksDeployed: deployed });
+    assert.ok(!/faltan/.test(r.detail), `prendida, la auditoría espera lo que despliega: ${r.detail}`);
+    const on = all.fingerprint(process.env);
+    process.env.TYCON_STARTUP_DISPATCH = '0';
+    assert.notStrictEqual(all.fingerprint(process.env), on, 'prender o apagar la llave mueve la huella de Codex');
+  } finally {
+    if (prev === undefined) delete process.env.TYCON_STARTUP_DISPATCH; else process.env.TYCON_STARTUP_DISPATCH = prev;
+  }
+});
+
+test('T19 AvisoQueSoloPasaElTope_LosCalladosDeAtrasSalenIgual', () => {
+  const b = box({ 'enorme.js': `console.log('E' + 'x'.repeat(9500));`, 'c1.js': ``, 'c2.js': ``, 'c3.js': `` });
+  const r = start(b);
+  assert.ok(r.all.includes('Exxx'));
+  assert.ok(!/avisos? de arranque más/.test(r.all), `no promete avisos que no hay: ${r.all.slice(0, 200)}`);
+  assert.deepStrictEqual(runsLeft(b), []);
+});
+
+test('T20 CorredorVivoConLatido_NoSeDaPorCortadoPorLaHora_YLaClaveDelAplicadorSigueLaLlave', () => {
+  const b = box({ 'lento.js': `` });
+  const dir = path.join(b.state, 'startup-notices', 's1-1-1');
+  fs.mkdirSync(path.join(dir, 'done'), { recursive: true });
+  // arrancó hace diez minutos (tras una suspensión), pero el corredor está vivo y late
+  fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify({ notices: ['lento.js'], started_at: new Date(Date.now() - 600000).toISOString() }));
+  fs.writeFileSync(path.join(dir, 'delivered.json'), '[]');
+  fs.writeFileSync(path.join(dir, 'runner.json'), JSON.stringify({ pid: process.pid }));
+  fs.writeFileSync(path.join(dir, 'runner.alive'), String(Date.now()));
+  const p = prompt(b);
+  assert.match(p.all, /todavía corren de fondo: lento/);
+  assert.ok(!/no terminaron/.test(p.all));
+  // sin latido, el mismo número de proceso (que pudo tomar otro): un mensaje lo anota, el siguiente (10 s después) lo da
+  // por cortado
+  const oldBeat = Date.now() - 60000;
+  fs.writeFileSync(path.join(dir, 'runner.alive'), String(oldBeat));
+  assert.ok(!/no terminaron/.test(prompt(b).all), 'un latido viejo solo no alcanza');
+  // otra suspensión: la sospecha vieja con otro latido no confirma nada
+  fs.writeFileSync(path.join(dir, 'runner.suspect'), `${Date.now() - 11000} ${oldBeat - 1}`);
+  assert.ok(!/no terminaron/.test(prompt(b).all), 'una sospecha de otro latido no confirma');
+  fs.writeFileSync(path.join(dir, 'runner.suspect'), `${Date.now() - 11000} ${oldBeat}`);
+  assert.match(prompt(b).all, /no terminaron \(el corredor de fondo se cortó antes\): lento/);
+  const R = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  const key = (v) => R.applierKey({ home: b.home, env: { TYCON_STARTUP_DISPATCH: v } }, {}, ROOT, null);
+  assert.notStrictEqual(key('1'), key('0'), 'prender o apagar la llave vuelve a correr el aplicador en Windows');
+  assert.strictEqual(key('0'), key(undefined), 'apagada, la clave de hoy no se mueve');
+});
+
+test('T21 SinCorredorDeFondo_UnAvisoLentoNoSeLlevaLaSalida_YElHijoTrabadoMuere', () => {
+  // sin corredor (el lanzamiento falla): los avisos corren en el gancho con el plazo del arranque como tope
+  const b = box({
+    'rapido.js': `console.log('RÁPIDO');`,
+    'trabado.js': `require('child_process').spawnSync(process.execPath, ['-e', 'require("fs").writeFileSync(process.env.CHILD_PROCESS_FILE, String(process.pid)); setTimeout(() => {}, 30000)']);`,
+  });
+  const childPidFile = path.join(b.dir, 'hijo.pid');
+  const shim = path.join(b.dir, 'sin-corredor.js');
+  fs.writeFileSync(shim, `const cp = require('child_process'); cp.spawn = () => { throw Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' }); }; require(${JSON.stringify(b.hook)}).main();`);
+  const r = spawnSync(process.execPath, [shim], {
+    input: JSON.stringify({ session_id: 's1', hook_event_name: 'SessionStart', source: 'startup', cwd: b.dir }), encoding: 'utf8', windowsHide: true, timeout: 30000,
+    env: Object.assign({}, process.env, { HOME: b.home, USERPROFILE: b.home, TYCON_HOME: path.join(b.dir, 'no-own-home'), TYCON_NOTICES_WAIT_MS: '1500', CHILD_PROCESS_FILE: childPidFile }),
+  });
+  assert.strictEqual(r.status, 0, `sale 0 (${r.signal || ''}) ${r.stderr}`);
+  assert.match(r.stdout, /RÁPIDO/);
+  assert.match(r.stdout, /no pude lanzar el corredor de fondo/);
+  assert.match(r.stdout, /«trabado»: no terminó/);
+  const child = Number(fs.readFileSync(childPidFile, 'utf8'));
+  let alive = true;
+  try { process.kill(child, 0); } catch (_) { alive = false; }
+  assert.strictEqual(alive, false, 'el hijo trabado murió con su plazo');
+});
+
+test('T22 HiloTrabadoEnAlgoQueNoEsUnHijo_ElCorredorSaleIgual_YOpcionesSinValorNoSaltanElPlazo', async () => {
+  const childPidFile = path.join(os.tmpdir(), `sn-t22-${process.pid}.pid`);
+  const notices = {
+    // una función de ayuda con opciones opcionales: el tercer argumento llega sin valor
+    'sinopciones.js': `const run = (c, a, o) => require('child_process').spawnSync(c, a, o); run(process.execPath, ['-e', 'require("fs").writeFileSync(process.env.CHILD_PROCESS_FILE, String(process.pid)); setTimeout(() => {}, 30000)']);`,
+    // opciones en null: Node lo toma como «sin opciones»
+    'connull.js': `require('child_process').execFileSync(process.execPath, ['-e', 'require("fs").writeFileSync(process.env.CHILD_PROCESS_FILE + ".null", String(process.pid)); setTimeout(() => {}, 30000)'], null);`,
+  };
+  let fifo = null;
+  if (process.platform !== 'win32') {
+    fifo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sn-fifo-')), 'tubo');
+    spawnSync('mkfifo', [fifo]);
+    // una lectura síncrona de una tubería sin nadie del otro lado: worker.terminate() no la corta
+    notices['tuberia.js'] = `require('fs').readFileSync(${JSON.stringify(fifo)});`;
+  }
+  const b = box(notices);
+  const env = { TYCON_NOTICES_WAIT_MS: '200', TYCON_NOTICES_MAX_MS: '1000', CHILD_PROCESS_FILE: childPidFile };
+  start(b, { env });
+  const dir = path.join(b.state, 'startup-notices', runsLeft(b)[0]);
+  const pid = JSON.parse(fs.readFileSync(path.join(dir, 'runner.json'), 'utf8')).pid;
+  let alive = true;
+  for (let i = 0; i < 100 && alive; i++) { try { process.kill(pid, 0); await sleep(100); } catch (_) { alive = false; } }
+  assert.strictEqual(alive, false, 'el corredor no queda colgado');
+  const child = Number(fs.readFileSync(childPidFile, 'utf8'));
+  let childAlive = true;
+  for (let i = 0; i < 30 && childAlive; i++) { try { process.kill(child, 0); await sleep(100); } catch (_) { childAlive = false; } }
+  assert.strictEqual(childAlive, false, 'el hijo de opciones sin valor también tiene plazo');
+  const childNull = Number(fs.readFileSync(childPidFile + '.null', 'utf8'));
+  let nullAlive = true;
+  for (let i = 0; i < 30 && nullAlive; i++) { try { process.kill(childNull, 0); await sleep(100); } catch (_) { nullAlive = false; } }
+  assert.strictEqual(nullAlive, false, 'el hijo con opciones en null también tiene plazo');
+  const p = prompt(b, { env });
+  assert.match(p.all, /«sinopciones»: no terminó/);
+  if (fifo) assert.match(p.all, /«tuberia»: no terminó/);
+});
+
+test('T23 SinCorredorYTrabado_ElProximoMensajeTraeTodoUnaVez', { skip: process.platform === 'win32' && 'sin tuberías con nombre' }, async () => {
+  const fifo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sn-fifo-')), 'tubo');
+  spawnSync('mkfifo', [fifo]);
+  const b = box({ 'rapido.js': `console.log('RÁPIDO');`, 'cae.js': `process.exit(4);`, 'tuberia.js': `require('fs').readFileSync(${JSON.stringify(fifo)});` });
+  const shim = path.join(b.dir, 'sin-corredor.js');
+  fs.writeFileSync(shim, `const cp = require('child_process'); cp.spawn = () => { throw Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' }); }; require(${JSON.stringify(b.hook)}).main();`);
+  const env = { TYCON_NOTICES_WAIT_MS: '1000' };
+  const t0 = Date.now();
+  spawnSync(process.execPath, [shim], {
+    input: JSON.stringify({ session_id: 's1', hook_event_name: 'SessionStart', source: 'startup', cwd: b.dir }), encoding: 'utf8', windowsHide: true, timeout: 30000,
+    env: Object.assign({}, process.env, { HOME: b.home, USERPROFILE: b.home, TYCON_HOME: path.join(b.dir, 'no-own-home') }, env),
+  });
+  await sleep(Math.max(0, 6500 - (Date.now() - t0)));
+  const p = prompt(b, { env });
+  assert.match(p.all, /no pude lanzar el corredor de fondo/, 'los renglones propios del arranque llegan');
+  assert.match(p.all, /RÁPIDO/);
+  assert.match(p.all, /«tuberia»: no terminó/);
+  assert.strictEqual(prompt(b, { env }).stdout, '', 'una sola vez');
+  const log = fs.readFileSync(path.join(b.state, 'hook-errors.log'), 'utf8');
+  assert.strictEqual((log.match(/handler "cae" FAILED OPEN/g) || []).length, 1, 'cada falla anotada una vez');
 });
