@@ -242,6 +242,14 @@ test('T10 FueraDeLaPuerta_PreCommit_CubreLoDelControlDeAprobaciones @T-639: todo
   }
   escribir(base.replace('- [x] [DEF-1.0-cerrada]', '- [ ] [DEF-1.0-cerrada]'));
   assert.strictEqual(mirar().status, 1, 'reabrir una cerrada es abrir un pendiente');
+  // un código, un pendiente: un segundo renglón abierto con la clave de uno que ya estaba es un pendiente nuevo
+  escribir(`${base}- [ ] [DEF-1.1-vieja] otra deuda con la clave de la vieja\n`);
+  const repetida = mirar();
+  assert.strictEqual(repetida.status, 1, `repetir la clave de uno abierto tiene que frenar\n${repetida.stderr}`);
+  assert.match(repetida.stderr, /abre la deuda «DEF-1\.1-vieja»/);
+  // mover de lugar el que estaba no es abrir otro
+  escribir(base.replace('- [ ] [DEF-1.1-vieja] una deuda de antes\n  - [ ] un paso de la vieja\n', '') + '- [ ] [DEF-1.1-vieja] una deuda de antes\n');
+  assert.strictEqual(mirar().status, 0, 'mover un pendiente que estaba no abre nada');
   // un paso de otro pendiente (dos espacios o más adelante) no es un pendiente: tampoco lo era para el control retirado
   escribir(base.replace('  - [ ] un paso de la vieja\n', '  - [ ] un paso de la vieja\n  - [ ] otro paso\n'));
   assert.strictEqual(mirar().status, 0, 'un paso nuevo de un pendiente que estaba no abre nada');

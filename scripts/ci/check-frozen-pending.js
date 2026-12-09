@@ -78,7 +78,7 @@ function main(argv = process.argv.slice(2)) {
     }
     for (const h of opened) abiertos.push({ f, ...h });
   }
-  for (const f of sinMarca) console.error(`⛔ ${f} está congelado (T-596): este commit le saca la marca «${OD.MARCA}». Dejala donde estaba: los pendientes se anotan por la puerta (scripts/tools/pending.js).`);
+  for (const f of sinMarca) console.error(`⛔ ${f} está congelado (T-596): este commit le saca la marca «${OD.MARCA}». Cómo seguir: dejala donde estaba y volvé a commitear; los pendientes se anotan por la puerta (scripts/tools/pending.js). Borrar o mover el archivo entero sí entra.`);
   if (!abiertos.length) return sinMarca.length ? 1 : 0;
   for (const h of abiertos) console.error(`⛔ ${h.f} está congelado (T-596): este commit abre ${h.kind === 'deuda' ? 'la deuda' : 'la propuesta'} «${h.key.slice(0, 100)}».`);
   console.error(`   Anotala por la puerta y sacala del archivo: node "${path.join(__dirname, '..', 'tools', 'pending.js')}" create --kind ${abiertos[0].kind} --key <clave> --title "…" [--detail …] [--story <id>]`);

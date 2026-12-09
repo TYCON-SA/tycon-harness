@@ -416,7 +416,7 @@ elif grep -qE '^(tasks/todo\.md|guides/guide-update-proposals\.md)$' < <(printf 
   FROZEN_PENDING_RC=0
   node "$FROZEN_PENDING" --repo "$REPO_ROOT" || FROZEN_PENDING_RC=$?
   if [ "$FROZEN_PENDING_RC" = 1 ]; then
-    echo "⛔ COMMIT RECHAZADO — abre un pendiente en un archivo congelado (arriba dice cuál y cómo anotarlo en el tablero)." >&2
+    echo "⛔ COMMIT RECHAZADO — abre un pendiente en un archivo congelado o le saca la marca de congelado (arriba dice cuál y cómo seguir)." >&2
     exit 1
   elif [ "$FROZEN_PENDING_RC" != 0 ]; then
     echo "⛔ COMMIT RECHAZADO — no pude mirar los archivos congelados de los pendientes: no medido no es verde." >&2
