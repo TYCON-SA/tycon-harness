@@ -392,3 +392,104 @@ test('T9 CapGuard_RevisionLlena_MismoVeredicto @story-8.326 @ac-6', () => {
   require(path.join(ROOT, 'scripts', 'lib', 'guard-record.js')).anotar({ freno: 'session-cap-guard', regla: 'tope', veredicto: 'bloqueo', motivo: 'revision-llena', cmd: 'claude --bg', home: t.home });
   assert.ok(frenos(t).some((f) => f.motivo === 'revision-llena'), JSON.stringify(frenos(t)));
 });
+
+// ── el conteo y la anotación, bajo el mismo candado que `open` ──
+const LOCK = (t) => path.join(stateDir(t.home), 'coordination-open.lock');
+const apertura = (t, name) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: t.root, tool_input: { command: `claude --bg -n ${name} -- x` } });
+
+// 🔴 Falla con: `withOpenLock` sin exportar, o `open` que deja de usarlo.
+test('T18 CapGuard_WithOpenLock_Exportado @story-10.2 @ac-5', () => {
+  assert.strictEqual(typeof C.withOpenLock, 'function');
+  const t = toy();
+  fs.mkdirSync(LOCK(t), { recursive: true });
+  const r = C.open({ home: t.home, env: t.env, name: 'x', cwd: t.root, task: 'y', lockWaitMs: 50 });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.message, /Otra apertura de sesión sigue en curso/);
+});
+
+// 🔴 Falla con: contar o anotar fuera del candado.
+test('T19 CapGuard_ConteoYAnotacion_DentroDelCandado @story-10.2 @ac-6', () => {
+  const t = toy({ cap: 5, busy: 1 });
+  const visto = {};
+  const original = C.noteOpened;
+  C.noteOpened = (o) => { visto.anotando = fs.existsSync(LOCK(t)); return original(o); };
+  try {
+    const d = G.decidir(apertura(t, 'a'), { home: t.home, env: t.env, now: NOW, reviewLoad: () => { visto.contando = fs.existsSync(LOCK(t)); return { total: 0, partes: {}, noMedido: {}, tope: { value: 8, origin: 'sin-valor' }, problems: [] }; } });
+    assert.strictEqual(d.deny, false, JSON.stringify(d));
+  } finally { C.noteOpened = original; }
+  assert.deepStrictEqual(visto, { contando: true, anotando: true });
+  assert.ok(!fs.existsSync(LOCK(t)), 'el candado se suelta al terminar');
+});
+
+// 🔴 Falla con: dos aperturas a la vez con un solo lugar libre pasan las dos. La segunda llega mientras la primera
+// cuenta (adentro de su conteo, como haría otro proceso en ese instante): sin candado cuenta 4 y pasa.
+test('T20 CapGuard_DosALaVez_PasaUna @story-10.2 @ac-7', () => {
+  const t = toy({ cap: 5, busy: 4 });
+  const vacia = () => ({ total: 0, partes: {}, noMedido: {}, tope: { value: 8, origin: 'sin-valor' }, problems: [] });
+  let segunda = null;
+  const primera = G.decidir(apertura(t, 'a'), {
+    home: t.home, env: t.env, now: NOW, lockWaitMs: 100,
+    reviewLoad: () => { if (!segunda) segunda = G.decidir(apertura(t, 'b'), { home: t.home, env: t.env, now: NOW, lockWaitMs: 100, reviewLoad: vacia }); return vacia(); },
+  });
+  assert.ok(segunda, 'la segunda decidió');
+  assert.deepStrictEqual([primera.deny, segunda.deny].sort(), [false, true], JSON.stringify({ primera, segunda }));
+  assert.deepStrictEqual(opened(t).map((o) => o.name), ['a']);
+});
+
+// Lo mismo con dos procesos del freno de verdad, arrancados juntos, diez veces: nunca pasan los dos.
+test('T21 CapGuard_DosProcesosALaVez_NuncaPasanLosDos @story-10.2 @ac-7', async () => {
+  const { spawn } = require('child_process');
+  const uno = (t, name) => new Promise((resolve) => {
+    const event = { hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: `s-${name}`, cwd: t.root, tool_input: { command: `claude --bg -n ${name} -- x` } };
+    const p = spawn(process.execPath, [GUARD], { env: { PATH: process.env.PATH, HOME: t.home, USERPROFILE: t.home, ...t.env } });
+    p.on('close', (code) => resolve(code));
+    p.stdin.end(JSON.stringify(event));
+  });
+  for (let i = 0; i < 10; i += 1) {
+    const t = toy({ cap: 5, busy: 4 });
+    const codes = await Promise.all([uno(t, 'a'), uno(t, 'b')]);
+    assert.deepStrictEqual(codes.sort(), [0, 2], `vuelta ${i}: ${codes}`);
+  }
+});
+
+// 🔴 Falla con: con el candado tomado, el freno pasa sin contar, o espera sin fin.
+test('T22 CapGuard_CandadoTomado_NiegaAlVencer @story-10.2 @ac-8', () => {
+  const t = toy({ cap: 5, busy: 0 });
+  fs.mkdirSync(LOCK(t), { recursive: true });
+  const d = G.decidir(apertura(t, 'a'), { home: t.home, env: t.env, now: NOW, lockWaitMs: 100 });
+  assert.strictEqual(d.deny, true, JSON.stringify(d));
+  assert.strictEqual(d.motivo, 'no-pude-contar');
+  assert.match(d.message, /otra apertura de sesión en curso en esta máquina; probá en unos segundos/);
+  assert.deepStrictEqual(opened(t), []);
+  // el freno de verdad espera 5 segundos y niega, y deja la negativa con su motivo
+  const t0 = Date.now();
+  const r = run(t, 'claude --bg -n a -- x');
+  const ms = Date.now() - t0;
+  assert.strictEqual(r.code, 2, r.err);
+  assert.ok(ms >= 4500 && ms < 20000, `esperó ${ms} ms`);
+  assert.deepStrictEqual(frenos(t).map((l) => l.motivo), ['no-pude-contar']);
+});
+
+// 🔴 Falla con: un candado de una apertura que murió traba el freno.
+test('T23 CapGuard_CandadoViejo_LoToma @story-10.2 @ac-9', () => {
+  const t = toy({ cap: 5, busy: 0 });
+  fs.mkdirSync(LOCK(t), { recursive: true });
+  const viejo = new Date(Date.now() - 3 * 60000);
+  fs.utimesSync(LOCK(t), viejo, viejo);
+  const d = G.decidir(apertura(t, 'a'), { home: t.home, env: t.env, now: NOW, lockWaitMs: 100 });
+  assert.strictEqual(d.deny, false, JSON.stringify(d));
+  assert.deepStrictEqual(opened(t).map((o) => o.name), ['a']);
+});
+
+// 🔴 Falla con: sin poder tomar el candado, el freno abre a ciegas.
+test('T24 CapGuard_SinPermiso_Niega @story-10.2 @ac-10', POSIX_PERMS, () => {
+  const t = toy({ cap: 5, busy: 0 });
+  const dir = stateDir(t.home);
+  fs.chmodSync(dir, 0o555);
+  try {
+    const d = G.decidir(apertura(t, 'a'), { home: t.home, env: t.env, now: NOW, lockWaitMs: 100 });
+    assert.strictEqual(d.deny, true, JSON.stringify(d));
+    assert.strictEqual(d.motivo, 'no-pude-contar');
+    assert.match(d.message, /candado de las aperturas/);
+  } finally { fs.chmodSync(dir, 0o755); }
+});

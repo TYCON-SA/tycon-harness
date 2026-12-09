@@ -64,6 +64,9 @@ const OPACOS = new Set(['eval', 'xargs', 'source', 'parallel', 'iex', 'invoke-ex
 const INTERRUPTORES_SAPS = /^-(?:nonewwindow|nnw|wait|passthru|usenewenvironment|loaduserprofile|lup|whatif|wi|confirm|cf)$/i;
 const OPCIONES_JOB_CON_VALOR = /^-(?:name|initializationscript|init|credential|argumentlist|args|inputobject|psversion|authentication|workingdirectory|throttlelimit|streaminghost|definitionname|definitionpath|type)$/i;
 const PROFUNDIDAD = 8;
+// Cuánto espera el candado de las aperturas si otra sesión se está abriendo: poco, para que el comando del agente no quede
+// colgado; vencido, niega y pide probar en unos segundos.
+const LOCK_WAIT_MS = 5000;
 const TOPE_LECTURAS = 2000;
 const TOPE_TEXTO = 256 * 1024;
 
@@ -392,25 +395,35 @@ function decidir(evento, opts = {}) {
     const C = require(COORD);
     const now = opts.now == null ? Date.now() : Number(opts.now);
     const base = { home: opts.home || require('os').homedir(), env: opts.env || process.env, now, ...(opts.reviewLoad ? { reviewLoad: opts.reviewLoad } : {}) };
-    let c;
-    try { c = C.capCheck(base); } catch (e) { c = { problems: [`el estado de la máquina (${String((e && e.message) || e).split('\n')[0]})`] }; }
     const salida = `La persona puede abrirla desde su terminal. Para el agente, el camino es: ${comandoOpen(lectura.nombre, cwd)}`;
-    if (c.problems && c.problems.length) {
-      return niega('no-pude-contar', `No abro otra sesión de fondo: no pude contar las sesiones de la máquina (no pude leer ${c.problems.join(' · ')}). Sin contarlas no se abre a ciegas, igual que con coordination.js open. ${salida}, o arreglá lo que no se pudo leer.`);
-    }
-    if (c.atCap) {
-      const nombres = c.working.map((w) => w.session).join(', ');
-      return niega('en-el-tope', `No abro otra sesión de fondo: la máquina está en el tope (${c.working.length} de ${c.cap.value} trabajando: ${nombres}). El tope es ${c.cap.value} (${C.ORIGIN[c.cap.origin] || c.cap.origin}). Cuando haya lugar, abrila con el camino que espera su turno:\n  ${comandoOpen(lectura.nombre, cwd)}\n(o --repo <repo> en vez de --cwd, para un puesto fijo del repo).`);
-    }
-    // Lo que espera la revisión de la persona, con el mismo veredicto que `open`: en freno niega; en aviso pasa y anota
-    const rev = C.reviewVerdict(c, { home: base.home, donde: 'session-cap-guard' });
-    if (rev.niega) return niega('revision-llena', `No abro otra sesión de fondo: ${rev.niega}. ${salida}.`);
-    // Debajo del tope pasa, y cuenta desde ya: dos aperturas seguidas no pasan el tope.
-    const nombreSesion = lectura.nombre && NOMBRE_OK.test(lectura.nombre) ? lectura.nombre : `sin-nombre-${hhmmss(now)}${String(now % 1000).padStart(3, '0')}`;
-    try { C.noteOpened({ home: base.home, now, name: nombreSesion, cwd: cwd || '' }); } catch (e) {
-      return niega('no-pude-contar', `No abro otra sesión de fondo: no la pude anotar en ${path.join(C.coordinationDir(base.home), 'opened.json')} (${(e && (e.code || e.message)) || e}), y sin anotarla no contaría para el tope. ${salida}, o arreglá ese archivo.`);
-    }
-    return { deny: false, noted: nombreSesion };
+    // El conteo y la anotación, bajo el mismo candado que `coordination.js open`: sin él, dos aperturas a la vez cuentan
+    // las dos el mismo lugar libre y pasan las dos. Espera hasta LOCK_WAIT_MS a la otra apertura; vencido, niega.
+    const espera = opts.lockWaitMs == null ? LOCK_WAIT_MS : Number(opts.lockWaitMs);
+    const d = C.withOpenLock(base.home, espera, () => {
+      let c;
+      try { c = C.capCheck(base); } catch (e) { c = { problems: [`el estado de la máquina (${String((e && e.message) || e).split('\n')[0]})`] }; }
+      if (c.problems && c.problems.length) {
+        return niega('no-pude-contar', `No abro otra sesión de fondo: no pude contar las sesiones de la máquina (no pude leer ${c.problems.join(' · ')}). Sin contarlas no se abre a ciegas, igual que con coordination.js open. ${salida}, o arreglá lo que no se pudo leer.`);
+      }
+      if (c.atCap) {
+        const nombres = c.working.map((w) => w.session).join(', ');
+        return niega('en-el-tope', `No abro otra sesión de fondo: la máquina está en el tope (${c.working.length} de ${c.cap.value} trabajando: ${nombres}). El tope es ${c.cap.value} (${C.ORIGIN[c.cap.origin] || c.cap.origin}). Cuando haya lugar, abrila con el camino que espera su turno:\n  ${comandoOpen(lectura.nombre, cwd)}\n(o --repo <repo> en vez de --cwd, para un puesto fijo del repo).`);
+      }
+      // Lo que espera la revisión de la persona, con el mismo veredicto que `open`: en freno niega; en aviso pasa y anota
+      const rev = C.reviewVerdict(c, { home: base.home, donde: 'session-cap-guard' });
+      if (rev.niega) return niega('revision-llena', `No abro otra sesión de fondo: ${rev.niega}. ${salida}.`);
+      // Debajo del tope pasa, y cuenta desde ya: dos aperturas seguidas no pasan el tope.
+      const nombreSesion = lectura.nombre && NOMBRE_OK.test(lectura.nombre) ? lectura.nombre : `sin-nombre-${hhmmss(now)}${String(now % 1000).padStart(3, '0')}`;
+      try { C.noteOpened({ home: base.home, now, name: nombreSesion, cwd: cwd || '' }); } catch (e) {
+        return niega('no-pude-contar', `No abro otra sesión de fondo: no la pude anotar en ${path.join(C.coordinationDir(base.home), 'opened.json')} (${(e && (e.code || e.message)) || e}), y sin anotarla no contaría para el tope. ${salida}, o arreglá ese archivo.`);
+      }
+      return { deny: false, noted: nombreSesion };
+    });
+    if (d && Object.prototype.hasOwnProperty.call(d, 'deny')) return d;
+    if (d && d.code === 'busy') return niega('no-pude-contar', `No abro otra sesión de fondo: otra apertura de sesión en curso en esta máquina; probá en unos segundos. ${salida}.`);
+    const motivo = String((d && d.message) || 'sin respuesta').replace(/: no la abrí\.$/, '');
+    const candado = path.join(path.dirname(C.coordinationDir(base.home)), 'coordination-open.lock');
+    return niega('no-pude-contar', `No abro otra sesión de fondo: no pude tomar el candado de las aperturas en ${candado} (${motivo}), y sin él no se cuenta a ciegas. ${salida}.`);
   } catch (e) {
     if (!respaldo(comando)) return { deny: false };
     return niega('no-pude-decidir', `No abro otra sesión de fondo: no pude decidir si este comando abre una (${String((e && e.message) || e).split('\n')[0].slice(0, 120)}) y nombra a claude como programa: freno en la duda. La persona puede abrirla desde su terminal. Para el agente, el camino es: ${comandoOpen(null, null)}`);

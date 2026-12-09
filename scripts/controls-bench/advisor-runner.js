@@ -494,8 +494,9 @@ let memoriaDelExamen = null;
 const avisosDichos = new Set();
 function avisarUnaVez(texto) { if (texto && !avisosDichos.has(texto)) { avisosDichos.add(texto); console.log(`⚠️  ${texto}`); } }
 
-// Los nombres viejos de las opciones siguen andando: antes de la primera lectura de argv.
-require('../lib/legacy-names.js').aliasArgv('scripts/controls-bench/advisor-runner.js', { exitCode: 2 });
+// Los nombres viejos de las opciones siguen andando: antes de la primera lectura de argv. Sólo corrido, no cargado: la
+// línea de comandos de quien carga el archivo como módulo no es de este guion, y el aviso puede terminar el proceso.
+if (require.main === module) require('../lib/legacy-names.js').aliasArgv('scripts/controls-bench/advisor-runner.js', { exitCode: 2 });
 const argv = process.argv.slice(2);
 let _benchSettings = null;
 function benchSettingsPath() {
@@ -1804,23 +1805,74 @@ function selftestVarianza() {
   return bad ? 1 : 0;
 }
 
-// Modos baratos: se resuelven ANTES de tocar un solo advisor.
+// Modos baratos: se resuelven ANTES de tocar un solo advisor. Devuelve el código de salida del modo pedido, o null si no
+// se pidió ninguno. Corre sólo cuando se ejecuta el archivo (ver el final): cargado como módulo no corre nada.
 // Los autotests son del examen del núcleo: con --pack devolverían su resultado como si fuera el del paquete. Se mira acá,
 // antes de que cualquiera de ellos salga, y por prefijo (`--selftest-*`): un autotest nuevo queda adentro sin tocar esto.
-{
+function modosBaratos() {
   const autotest = PACK_PEDIDO && argv.find((f) => f.startsWith('--selftest') || f === '--check-apps-off' || f === '--reclassify');
-  if (autotest) { console.error(`--pack no se combina con ${autotest}: es un autotest del examen del núcleo`); process.exit(2); }
-}
-if (process.argv.includes('--selftest-variance')) process.exit(selftestVarianza());
-if (process.argv.includes('--selftest-sandbox')) process.exit(selftestCorral());
-if (process.argv.includes('--selftest-classes')) process.exit(selftestClases());
-{
-  const i = process.argv.indexOf('--reclassify');
+  if (autotest) { console.error(`--pack no se combina con ${autotest}: es un autotest del examen del núcleo`); return 2; }
+  if (argv.includes('--selftest-variance')) return selftestVarianza();
+  if (argv.includes('--selftest-sandbox')) return selftestCorral();
+  if (argv.includes('--selftest-classes')) return selftestClases();
+  const i = argv.indexOf('--reclassify');
   if (i >= 0 && !PACK_PEDIDO) {   // con --pack, main() lo rechaza
-    const arg = process.argv[i + 1];
+    const arg = argv[i + 1];
     const archivo = (arg && !arg.startsWith('--')) ? arg : path.join(__dirname, '.bench', 'advisors-both.json');
-    process.exit(reclasificar(archivo, { escribir: process.argv.includes('--write') }));
+    return reclasificar(archivo, { escribir: argv.includes('--write') });
   }
+  return null;
+}
+
+const USO = `Uso: node advisor-runner.js [--tool claude|codex|both] [--only <caso,…>] [--runs N] [--jobs N]
+                           [--baseline write|check] [--json <ruta>] [--model opus|sonnet|fable] [--liveness]
+                           [--list] [--save-output] [--pack <carpeta de un paquete>] [--help]
+       node advisor-runner.js --selftest-variance | --selftest-sandbox | --selftest-classes | --selftest-mcp
+                           | --selftest-retro | --check-apps-off | --reclassify [<reporte>] [--write]
+
+  --tool         con qué herramienta (claude de fábrica; both compara las dos)
+  --only         sólo los casos cuya clave contiene alguno de los textos (separados por comas)
+  --runs         corridas por caso (3; 1 con --liveness)
+  --jobs         casos a la vez (3)
+  --baseline     write fija la línea de base; check falla si un verde se puso rojo
+  --json         dónde dejar el reporte, además de .bench/
+  --model        el examen con otro modelo que el del revisor (sólo claude, sin --baseline)
+  --liveness     el chequeo de vida: un par de casos por revisor, una corrida
+  --list         lista los casos sin correrlos
+  --save-output  guarda la salida de cada corrida
+  --pack         el examen de un paquete de organización (sus casos en <carpeta>/exam/)
+  los demás      autotests del examen, sin llamar a un modelo`;
+// las opciones con su valor en la palabra que sigue, las que van solas, y los valores que aceptan. `--pack` y
+// `--reclassify` leen su valor ellas mismas: `--pack` sin carpeta lo dice con su propio mensaje, y el reporte de
+// `--reclassify` es opcional
+const CON_VALOR = { '--tool': ['claude', 'codex', 'both'], '--only': null, '--runs': null, '--jobs': null, '--baseline': ['write', 'check'], '--json': null, '--model': null };
+const SOLAS = ['--liveness', '--list', '--save-output', '--write', '--check-apps-off', '--selftest-variance', '--selftest-sandbox',
+  '--selftest-classes', '--selftest-mcp', '--selftest-retro'];
+const VALOR_PROPIO = ['--pack', '--reclassify'];
+
+/**
+ * null si se entienden todos los argumentos; si no, por qué no. Una opción que no conoce, un valor pegado con `=` o que
+ * falta no se ignoran: ignorados, el examen corre entero (y llama a un modelo) en vez de lo que se pidió.
+ */
+function problemaDeArgumentos(args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (SOLAS.includes(a)) continue;
+    // las opciones se leen separadas («--model sonnet»): «--model=sonnet» no se lee
+    const igual = /^(--[a-z][a-z-]*)=(.*)$/.exec(a);
+    if (igual) return `«${a}» no se lee; la opción va separada de su valor: «${igual[1]} ${igual[2]}»`;
+    if (VALOR_PROPIO.includes(a)) { if (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) i++; continue; }
+    if (Object.prototype.hasOwnProperty.call(CON_VALOR, a)) {
+      const v = args[i + 1];
+      if (v === undefined || v.startsWith('--')) return `${a} necesita un valor`;
+      if (CON_VALOR[a] && !CON_VALOR[a].includes(v)) return `${a} acepta ${CON_VALOR[a].join(', ')}, no «${v}»`;
+      i++;
+      continue;
+    }
+    if (a.startsWith('-')) return `no conozco la opción ${a}`;
+    return `no esperaba «${a}»`;
+  }
+  return null;
 }
 
 /**
@@ -1843,14 +1895,7 @@ function casosDelRepoDelExamen(propios) {
 async function main() {
   // cada sesión de Claude del examen deja su carpeta temporal anotada en ~/.claude.json: se sacan al terminar la tanda
   forgetTempProjectsOnExit('examen de revisores');
-  // las opciones se leen separadas («--model sonnet»): «--model=sonnet» no se lee, y la corrida seguiría con el valor
-  // de siempre sin decirlo
-  const conIgual = argv.find((a) => /^--[a-z][a-z-]*=/.test(a));
-  if (conIgual) {
-    const opcion = conIgual.slice(0, conIgual.indexOf('='));
-    console.error(`advisor-runner: «${conIgual}» no se lee; la opción va separada de su valor: «${opcion} ${conIgual.slice(opcion.length + 1)}»`);
-    return 2;
-  }
+  // las opciones con `=` («--model=sonnet») ya las rechazó problemaDeArgumentos antes de llegar acá
   if (argv.includes('--model')) {
     if (!MODELOS_DE_EXAMEN.includes(MODELO)) { console.error(`advisor-runner: --model tiene que ser ${MODELOS_DE_EXAMEN.join(', ')} (vino «${MODELO || ''}»)`); return 2; }
     if (TOOL !== 'claude') { console.error(`advisor-runner: --model sólo corre con --tool claude (vino «${TOOL}»): a codex el modelo se lo da su perfil`); return 2; }
@@ -2203,5 +2248,15 @@ async function main() {
   return failed + parityBreaks + baselineRegressions > 0 ? 1 : 0;
 }
 
-module.exports = { AGENTS_DIR, AGENTS_ORIGEN, ensureCodexProfile, codexInvokePreamble, codexSandbox, advisorParts, claudeArgs, PERMITIDO_FUERA_DEL_CORRAL };
-if (require.main === module) main().then((c) => process.exit(c)).catch((e) => { console.error(`advisor-runner: ${e.message}`); process.exit(1); });
+module.exports = { AGENTS_DIR, AGENTS_ORIGEN, ensureCodexProfile, codexInvokePreamble, codexSandbox, advisorParts, claudeArgs, PERMITIDO_FUERA_DEL_CORRAL, problemaDeArgumentos };
+// la ayuda y los argumentos que no entiende salen antes de mirar un solo revisor ni armar la memoria del examen
+if (require.main === module) {
+  const problema = problemaDeArgumentos(argv);
+  if (argv.includes('--help') || argv.includes('-h')) console.log(USO);
+  else if (problema) { console.error(`advisor-runner: ${problema}\n\n${USO}`); process.exitCode = 2; }
+  else {
+    const barato = modosBaratos();
+    if (barato != null) process.exit(barato);
+    main().then((c) => process.exit(c)).catch((e) => { console.error(`advisor-runner: ${e.message}`); process.exit(1); });
+  }
+}
