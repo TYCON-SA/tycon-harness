@@ -1298,8 +1298,8 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
     withWork(card, { historia: story, tarea: tasks[0], finMs: Number.isFinite(hourAt) ? hourAt : undefined, sinTitulo: !a.titulo, proyecto: a.otroProyecto ? 'otro' : a.proyecto, tituloTrabajo: a.tituloTrabajo, esNota: a.esNota || !a.titulo });
     col(id).tarjetas.push(card);
     agentOfCard.set(card, a);
-    // la tarjeta se une sólo a su primer número, el mismo que usa su hecho: si nombra otros, esas filas van en su propia
-    // tarjeta, porque una tarjeta lleva un solo número
+    // por número, la tarjeta se une sólo al primero que nombra, el mismo que usa su hecho: si nombra otros, esas filas van
+    // en su propia tarjeta. Por su historia, en cambio, junta todas las filas de esa historia y lleva sus números
     if (tasks[0]) byTask.set(tasks[0], [...(byTask.get(tasks[0]) || []), card]);
     if (story) addStory(story, card);
   }
@@ -1340,7 +1340,7 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
       for (const c of joined) {
         if (f.numero) {
           // varias filas de la misma historia en una tarjeta: lleva todos sus números, y el sitio no las repite en «Sin sesión»
-          c.numero = cardNumbers(c.numero).length ? addCardNumber(c.numero, f.numero) : f.numero;
+          c.numero = addCardNumber(c.numero, f.numero);
           if (agentOfCard.has(c)) agentOfCard.get(c).tarea = f.numero;
           if (!c.clave.startsWith('historia:')) c.clave = topics.workKey({ tarea: f.numero });
         }

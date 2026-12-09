@@ -433,8 +433,12 @@ const temasAbiertos=new Set();
 const tablasAbiertas=new Set();
 // en Oficinas, las tablas de una oficina cuentan sólo lo suyo, y el tablero del equipo va aparte, arriba. Su
 // «Pendientes» vacío no dice «No hay pendientes» si el tablero del equipo está a la vista: contradiría su «Pendientes: N»
-function vacioDe(k,t,destino){const tablero=document.getElementById("tableroCompartido");
-  if(CON_OFICINAS&&!destino&&k==="pendientes"&&tablero&&!tablero.hidden)return"Ninguno en esta oficina: los del equipo están en «El tablero del equipo», arriba.";
+// `tableroCargado`: el tablero del equipo está a la vista y con sus filas (no «el sitio no tiene tablero» ni «no pudo
+// leerlo»). Lo anota `marcarTablero`, que dice si cambió: la tabla de la oficina elegida se redibuja con el texto nuevo
+var tableroCargado=false;
+function marcarTablero(V){const antes=tableroCargado;tableroCargado=Boolean(V&&!V.estado);return CON_OFICINAS&&antes!==tableroCargado}
+function vacioDe(k,t,destino){
+  if(CON_OFICINAS&&!destino&&k==="pendientes"&&tableroCargado)return"Ninguno en esta oficina: los del equipo están en «El tablero del equipo», arriba.";
   return t.vacio||"Nada"}
 function renderTablas(){const sec=document.getElementById(renderTablas.destino||"tablas"),ts=DATA.tablas,activo=document.activeElement,foco=activo&&activo.dataset?activo.dataset.tema:null;sec.replaceChildren();if(!ts)return;
   ["hoy","pendientes","hechos"].forEach(k=>{const t=ts[k];if(!t)return;const d=el("div","una"),filas=t.filas||[],plegable=k==="hechos"&&filas.length>0,abierta=!plegable||tablasAbiertas.has(k);
@@ -1265,9 +1269,8 @@ function pintarResumenTablero(V){const r=lineaTablero(V),b=document.getElementBy
   document.getElementById("tableroCompartido").classList.toggle("pide",r.pide);b.setAttribute("aria-expanded",String(tableroAbierto));
   b.replaceChildren(el("span",null,tableroAbierto?"▾":"▸"),document.createTextNode(r.texto));cuerpo.hidden=!tableroAbierto;
   b.onclick=()=>{tableroAbierto=!tableroAbierto;pintarResumenTablero(V)}}
-function pintarTableroCompartido(V){const sec=document.getElementById("tableroCompartido");if(!sec)return;const antes=sec.hidden;sec.hidden=!V;
-  // el «Pendientes» vacío de la oficina elegida nombra el tablero sólo si está a la vista (`vacioDe`): se redibuja si cambia
-  if(CON_OFICINAS&&antes!==sec.hidden)renderTablas();if(!V)return;
+function pintarTableroCompartido(V){const sec=document.getElementById("tableroCompartido");if(!sec)return;sec.hidden=!V;
+  if(marcarTablero(V))renderTablas();if(!V)return;
   pintarResumenTablero(V);
   document.getElementById("tableroLinea").textContent=V.linea||"";
   const av=document.getElementById("tableroAviso"),aviso=(V.tocaAviso||[]).join(" · ");av.hidden=!aviso;av.textContent=aviso;
