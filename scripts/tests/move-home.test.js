@@ -588,6 +588,136 @@ test('T46 OwnHome_ComesFromContext_EmptyEnvNeverFallsToRunnerHome', () => {
   assert.equal(c.skills.own, null, 'un enlace a la casa propia de esa home no se toma por carpeta del dev');
 });
 
+// ── T-713: la máquina partida (T-710) junta su configuración ─────────────────────────────────────────────────────────
+// Una máquina que pasó a ~/.tycon/state sin mudarse lee ~/.tycon/config.json y deja de leer ~/.claude/tycon.json: el
+// perfil, las integraciones, las aprobaciones que sólo estaban ahí se pierden en silencio. El arranque los funde con la
+// regla de la mudanza (lo de config.json gana), guarda antes una copia de tycon.json y deja tycon.json como enlace.
+const partida = (name, { old, own, migrated = false } = {}) => {
+  const home = casa(name);
+  const ctx = { home, env: {}, platform: process.platform, opts: {} };
+  fs.mkdirSync(TH.ownStateDir(home), { recursive: true });
+  writeJson(path.join(TH.ownStateDir(home), 'harness-state.json'), migrated ? { migrate_home: { status: 'done' } } : { version: { number: '2026.12.08.39' } });
+  if (old !== undefined) { fs.mkdirSync(path.dirname(TH.legacyConfigFile(home)), { recursive: true }); fs.writeFileSync(TH.legacyConfigFile(home), typeof old === 'string' ? old : `${JSON.stringify(old, null, 2)}\n`); }
+  if (own !== undefined) writeJson(TH.configFile(home), own);
+  return { home, ctx, oldConfig: TH.legacyConfigFile(home), newConfig: TH.configFile(home) };
+};
+const VALOR = 'valor-de-prueba-del-permiso';
+
+test('T713-1 SplitMachine_OldConfigFolded_OwnWins_BackupOutsideState_OldBecomesLink', () => {
+  const c = partida('t713-funde', { old: { install: { profile: 'full' }, approvals: { delegated_signing: true }, integrations: { clockify: true, engram: false } }, own: { github: { token: VALOR }, integrations: { engram: true } } });
+  const logs = [];
+  assert.equal(MH.foldSplitConfig(c.ctx, { log: (l) => logs.push(l) }), true);
+  const merged = readJson(c.newConfig);
+  assert.deepEqual(merged.install, { profile: 'full' }, 'lo que sólo estaba en tycon.json pasa');
+  assert.deepEqual(merged.approvals, { delegated_signing: true });
+  assert.deepEqual(merged.integrations, { clockify: true, engram: true }, 'lo de config.json gana, clave por clave');
+  assert.equal(merged.github.token, VALOR);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(c.newConfig).mode & 0o077, 0, 'config.json sigue sólo para la persona');
+  assert.equal(fs.lstatSync(c.oldConfig).isSymbolicLink(), true, 'tycon.json queda como enlace');
+  assert.equal(fs.realpathSync(c.oldConfig), fs.realpathSync(c.newConfig));
+  // la copia de antes: al lado de tycon.json, nunca en la carpeta del estado (que se sube y se lista) ni en ~/.tycon
+  const copias = fs.readdirSync(path.dirname(c.oldConfig)).filter((f) => /^tycon\.json\.before-fold-/.test(f));
+  assert.equal(copias.length, 1, `una copia: ${copias}`);
+  assert.deepEqual(readJson(path.join(path.dirname(c.oldConfig), copias[0])).install, { profile: 'full' });
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(path.dirname(c.oldConfig), copias[0])).mode & 0o077, 0, 'la copia, sólo para la persona');
+  const enEstado = fs.readdirSync(TH.ownStateDir(c.home)).filter((f) => /tycon\.json|before-fold/.test(f));
+  assert.deepEqual(enEstado, []);
+  assert.ok(logs.some((l) => /tycon\.json/.test(l) && /config\.json/.test(l)), logs.join(' | '));
+  // la segunda vez no hace nada
+  assert.equal(MH.foldSplitConfig(c.ctx, { log: () => {} }), false);
+});
+
+test('T713-2 SplitMachine_NoLinkPermission_OldStaysAsCopy', () => {
+  const c = partida('t713-copia', { old: { install: { profile: 'minimal' } }, own: { github: { token: VALOR } } });
+  const restringidos = [];
+  const sinEnlace = { log: () => {}, symlink: () => { const e = new Error('sin permiso'); e.code = 'EPERM'; throw e; }, restrict: (f) => { restringidos.push(f); return { ok: true }; } };
+  assert.equal(MH.foldSplitConfig(c.ctx, sinEnlace), true);
+  // en Windows el 0600 no aplica: los tres archivos con el permiso adentro pasan por restrictToUser (icacls)
+  assert.ok(restringidos.includes(c.newConfig) && restringidos.includes(c.oldConfig) && restringidos.some((f) => /before-fold-/.test(f)), restringidos.join(' | '));
+  assert.equal(fs.lstatSync(c.oldConfig).isSymbolicLink(), false, 'sin permiso de enlazar queda una copia (Windows)');
+  assert.deepEqual(readJson(c.oldConfig), readJson(c.newConfig), 'la copia es la configuración fundida');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(c.oldConfig).mode & 0o077, 0, 'con el permiso de GitHub adentro: sólo para la persona');
+  // una copia igual a la fundida ya no está pendiente
+  assert.equal(MH.foldSplitConfig(c.ctx, { log: () => {} }), false);
+  // y tampoco después de cambiar config.json: la copia vieja no trae nada nuevo, no se funde ni se respalda otra vez
+  writeJson(c.newConfig, Object.assign(readJson(c.newConfig), { channel: { name: 'latest' } }));
+  assert.equal(MH.foldSplitConfig(c.ctx, { log: () => {} }), false);
+  const respaldos = () => fs.readdirSync(path.dirname(c.oldConfig)).filter((f) => /^tycon\.json\.before-fold-/.test(f));
+  assert.equal(respaldos().length, 1, 'una sola copia de respaldo mientras no se vuelve a fundir');
+  // lo que la persona SACA de config.json (el permiso de GitHub) no vuelve desde la copia
+  const sinToken = readJson(c.newConfig); delete sinToken.github;
+  writeJson(c.newConfig, sinToken);
+  assert.equal(MH.foldSplitConfig(c.ctx, sinEnlace), false, 'la copia es la que dejó la fusión: no se vuelve a fundir');
+  assert.equal(readJson(c.newConfig).github, undefined, 'el permiso sacado no resucita');
+  // la marca guarda sólo la huella y los nombres de las claves, nunca los valores
+  assert.doesNotMatch(fs.readFileSync(path.join(TH.ownStateDir(c.home), 'config-fold.json'), 'utf8'), new RegExp(VALOR));
+  // si después la persona edita la copia y le suma una clave, pasa sólo ésa: el permiso sacado sigue sin volver
+  writeJson(c.oldConfig, Object.assign(readJson(c.oldConfig), { ado: { org: 'https://dev.azure.com/acme' } }));
+  // los nombres de este segundo y los dos siguientes ya ocupados: la fusión no los pisa (mismo segundo, sin depender del reloj)
+  // stable-data: el sello del respaldo sale del reloj real; se ocupan los nombres de ahora y de los dos segundos siguientes
+  const sello = (t) => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const ocupados = [0, 1000, 2000].map((d) => `${c.oldConfig}.before-fold-${sello(Date.now() + d)}`).filter((f) => !fs.existsSync(f));
+  for (const f of ocupados) fs.writeFileSync(f, 'ocupado\n');
+  assert.equal(MH.foldSplitConfig(c.ctx, sinEnlace), true);
+  for (const f of ocupados) assert.equal(fs.readFileSync(f, 'utf8'), 'ocupado\n', `no pisó ${path.basename(f)}`);
+  for (const f of ocupados) fs.rmSync(f);
+  assert.deepEqual(readJson(c.newConfig).ado, { org: 'https://dev.azure.com/acme' });
+  assert.equal(readJson(c.newConfig).github, undefined, 'el permiso sacado no resucita al editar la copia');
+  // la segunda fusión deja su propio respaldo, sin pisar el primero (aunque caiga en el mismo segundo)
+  assert.equal(respaldos().length, 2, `dos respaldos con nombres distintos: ${respaldos()}`);
+  // una vieja entera que no trae nada (la fusión se cortó antes de enlazarla) queda anotada: lo sacado tampoco vuelve
+  const cortada = partida('t713-cortada', { old: { github: { token: VALOR }, install: { profile: 'full' } }, own: { github: { token: VALOR }, install: { profile: 'full' } } });
+  assert.equal(MH.foldSplitConfig(cortada.ctx, { log: () => {} }), false);
+  const sinToken2 = readJson(cortada.newConfig); delete sinToken2.github;
+  writeJson(cortada.newConfig, sinToken2);
+  assert.equal(MH.foldSplitConfig(cortada.ctx, { log: () => {} }), false);
+  assert.equal(readJson(cortada.newConfig).github, undefined);
+});
+
+test('T713-3 NotSplit_Untouched: mudada de verdad, sin casa propia, sin tycon.json, o un JSON roto', () => {
+  const mudada = partida('t713-mudada', { old: { install: { profile: 'full' } }, own: { github: { token: VALOR } }, migrated: true });
+  assert.equal(MH.foldSplitConfig(mudada.ctx, { log: () => {} }), false, 'una mudanza de verdad ya fundió (o dejó su copia)');
+  assert.equal(readJson(mudada.newConfig).install, undefined);
+  const vieja = casa('t713-vieja');
+  writeJson(TH.legacyConfigFile(vieja), { install: { profile: 'full' } });
+  assert.equal(MH.foldSplitConfig({ home: vieja, env: {}, platform: process.platform, opts: {} }, { log: () => {} }), false, 'vive en el lugar de siempre: no se toca');
+  assert.ok(!fs.existsSync(TH.ownStateDir(vieja)));
+  const sinVieja = partida('t713-sin-vieja', { own: { github: { token: VALOR } } });
+  assert.equal(MH.foldSplitConfig(sinVieja.ctx, { log: () => {} }), false);
+  const rota = partida('t713-rota', { old: '{ roto', own: { github: { token: VALOR } } });
+  const logs = [];
+  assert.equal(MH.foldSplitConfig(rota.ctx, { log: (l) => logs.push(l) }), false);
+  assert.equal(fs.readFileSync(rota.oldConfig, 'utf8'), '{ roto', 'no se toca lo que no se lee');
+  assert.deepEqual(readJson(rota.newConfig), { github: { token: VALOR } });
+  assert.ok(logs.some((l) => /no se lee/.test(l)), logs.join(' | '));
+  // con una mudanza en curso (su diario) no se toca: eso lo repara o deshace la mudanza
+  const enCurso = partida('t713-en-curso', { old: { install: { profile: 'full' } }, own: { github: { token: VALOR } } });
+  writeJson(MH.journalPath(enCurso.ctx), { stage: 'start' });
+  assert.equal(MH.foldSplitConfig(enCurso.ctx, { log: () => {} }), false);
+  // el orden de las claves no cuenta: una vieja con lo mismo, en otro orden, no trae nada nuevo
+  const orden = partida('t713-orden', { old: { b: { y: 1, x: 2 }, a: 1 }, own: { a: 1, b: { x: 2, y: 1 } } });
+  assert.equal(MH.foldSplitConfig(orden.ctx, { log: () => {} }), false);
+  const rotaPropia = partida('t713-rota-propia', { old: { install: { profile: 'full' } } });
+  fs.writeFileSync(rotaPropia.newConfig, '{ roto');
+  assert.equal(MH.foldSplitConfig(rotaPropia.ctx, { log: () => {} }), false, 'una config.json ilegible no se pisa');
+  assert.equal(fs.readFileSync(rotaPropia.newConfig, 'utf8'), '{ roto');
+});
+
+test('T713-4 Startups_FoldNextToFixedCopyHeal: los dos arranques juntan la configuración', () => {
+  const rel = fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'), 'utf8');
+  const cuerpo = rel.slice(rel.indexOf('function startup(ctx, state, H,'));
+  assert.ok(cuerpo.indexOf('H.foldSplitConfig(ctx') > 0 && cuerpo.indexOf('H.foldSplitConfig(ctx') < cuerpo.indexOf("require('./startup-line.js').migrate("), 'release.startup');
+  const har = fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'harness.js'), 'utf8');
+  const ayudas = har.slice(har.indexOf('function releaseHelpers(ctx)'), har.indexOf('function migrateHelpers(ctx)'));
+  assert.match(ayudas, /\bfoldSplitConfig\b/);
+  const clon = har.slice(har.indexOf('function cmdStartup(ctx)'));
+  const funde = clon.indexOf("mod('move-home').foldSplitConfig(ctx");
+  // antes de la política (canal, aplicar solo), de la copia del arranque y de la salida a la versión bajada
+  for (const despues of ['policyOf(ctx, tree)', 'takeSnapshot(ctx, tree', "mod('release').startup(ctx", 'SL.migrate(settingsPath(ctx)']) {
+    assert.ok(funde > 0 && funde < clon.indexOf(despues), `cmdStartup: funde antes de ${despues}`);
+  }
+});
+
 test('T47 RealHome_Untouched_NoWriteOrDeleteAttempted', () => {
   assert.equal(GUARD.attempts().length, 0, `esta suite intentó tocar la casa real (frenado):\n${GUARD.describe()}`);
 });

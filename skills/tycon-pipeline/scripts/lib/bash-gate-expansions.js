@@ -780,7 +780,8 @@ function partidorComun() {
   return partidor;
 }
 const ejecutaTexto = (cmd) => { const p = partidorComun(); return p ? p.ejecutaTexto(cmd) : true; };
-const citados = (cmd) => { const p = partidorComun(); return p ? p.citados(cmd) : []; };
+// (sin el texto que sólo se busca: bash-gate-heredoc-shell.js)
+const citados = (cmd) => { const p = partidorComun(); return p ? p.citados(require('./bash-gate-heredoc-shell.js').sinTextosQueSeBuscan(cmd, p.posicionesFueraDeComillas(String(cmd)))) : []; };
 const posicionesFueraDeComillas = (texto) => { const p = partidorComun(); return p ? p.posicionesFueraDeComillas(texto) : () => true; };
 
 /** ¿La ruta queda adentro de un repo de git? Sube desde la carpeta que exista más cerca. */

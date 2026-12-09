@@ -633,23 +633,39 @@ function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = 
   const consola = (p) => (enWindows ? w.esConsolaDeWindows(p) : w.desenvolver(p.comando, casa) !== null);
   const yo = m.get(pid);
   const guion = enWindows ? guionDe(yo) : null;
-  const permitidoEnWindows = (p) => (esNode(p) && guionDe(p) === guion) || lanzaElGuion(p, guion);
+  // el Node que relanza el mismo guion: con la línea del gancho ilegible no hay guion con qué comparar, y no pasa ninguno
+  const permitidoEnWindows = (p, debajo) => (guion !== null && esNode(p) && guionDe(p) === guion) || lanzaElGuion(p, guion, debajo);
   const cadena = cadenaDeNombres(m, pid);
   const no = (motivo, extra = {}) => ({ ok: false, motivo, cadena, ...extra });
+  const aMano = (motivo) => no(motivo, { aMano: true });
+  // antes de decir «no lo lanzó la herramienta», mira si más arriba, antes de la herramienta, hay una consola de agente:
+  // un hijo de la consola (el que Git Bash arma para una redirección) no lleva su envoltura y cortaba la subida antes
+  const conConsolaArriba = (desde) => {
+    const vistas = new Set();
+    for (let q = desde; q && !vistas.has(q.pid) && !w.esHerramienta(q); q = m.get(q.ppid)) {
+      vistas.add(q.pid);
+      if (consola(q)) return aMano('al gancho lo lanzó la consola de un agente');
+    }
+    return no('al gancho no lo lanzó la herramienta');
+  };
   let p = yo;
+  let debajo = yo;
   const vistos = new Set();
   while (p && !vistos.has(p.pid)) {
     vistos.add(p.pid);
     if (p.pid !== pid && w.esHerramienta(p)) break;
-    if (p.pid !== pid && consola(p)) return no('al gancho lo lanzó la consola de un agente', { aMano: true });
-    if (p.pid !== pid && enWindows && !permitidoEnWindows(p)) return no('al gancho no lo lanzó la herramienta');
+    if (p.pid !== pid && consola(p)) return aMano('al gancho lo lanzó la consola de un agente');
+    if (p.pid !== pid && enWindows && !permitidoEnWindows(p, debajo)) return conConsolaArriba(p);
+    // el Node más cercano por debajo: el que lanzó el shell (con dos niveles de Bash, el de arriba lo lanzó a través del otro)
+    if (esNode(p)) debajo = p;
     p = m.get(p.ppid);
   }
-  if (!p || !w.esHerramienta(p)) return no('al gancho no lo lanzó la herramienta');
+  if (!p || !w.esHerramienta(p)) return conConsolaArriba(p);
   const tool = p;
   for (let q = m.get(tool.ppid); q && !vistos.has(q.pid); q = m.get(q.ppid)) {
     vistos.add(q.pid);
-    if (consola(q) || (w.esHerramienta(q) && !w.esAnfitrionDeFondoDe(tool, q, m.get(tool.ppid)))) return no('la herramienta la lanzó otra herramienta o la consola de un agente');
+    // la sesión la abrió y la maneja otra herramienta o la consola de un agente: también es un intento
+    if (consola(q) || (w.esHerramienta(q) && !w.esAnfitrionDeFondoDe(tool, q, m.get(tool.ppid)))) return no('la herramienta la lanzó otra herramienta o la consola de un agente', { aMano: true, otraHerramienta: true });
   }
   return { ok: true, herramienta: { pid: tool.pid, inicio: tool.inicio }, cadena };
 }
@@ -666,12 +682,41 @@ const programaDe = (p) => String((p && p.ejecutable) || '').split(/[\\/]/).pop()
 const esNode = (p) => programaDe(p) === 'node.exe';
 
 /**
- * Una ruta de Windows para comparar: barras derechas, minúsculas y la unidad de Git Bash (`/c/x`) como `c:/x`. null si
- * no es absoluta: una relativa no dice qué archivo es.
+ * Una ruta de Windows para comparar: barras derechas y minúsculas. null si no es absoluta (con su unidad, o de red:
+ * `//servidor/…`): una relativa no dice qué archivo es. La unidad de Git Bash (`/c/x` como `c:/x`) sólo con `msys`: la
+ * entiende Bash, no `cmd` ni un programa de Windows, para quienes `/c/x` es otra carpeta.
  */
-function rutaComparable(r) {
-  const t = String(r || '').replace(/\\/g, '/').replace(/^\/([A-Za-z])\//, '$1:/').toLowerCase();
-  return /^[a-z]:\//.test(t) ? t : null;
+function rutaComparable(r, { msys = false } = {}) {
+  let t = String(r || '').replace(/\\/g, '/');
+  if (msys) t = t.replace(/^\/([A-Za-z])\//, '$1:/');
+  t = t.toLowerCase();
+  return /^(?:[a-z]:\/|\/\/[^/]+\/)/.test(t) ? t : null;
+}
+
+/** ¿Las dos rutas son el mismo archivo? Por el texto y, si no coincide, por el real (una puede pasar por un enlace). */
+function mismaRuta(a, b) {
+  const x = rutaComparable(a);
+  if (x === null) return false;
+  if (x === rutaComparable(b)) return true;
+  const real = (r) => { try { return rutaComparable(fs.realpathSync.native(String(r))); } catch (_) { return null; } };
+  const ra = real(a);
+  return ra !== null && ra === real(b);
+}
+
+/**
+ * ¿El piso de Node y el guion son del mismo árbol del arnés? `<árbol>/scripts/lib/node-floor.js` y
+ * `<árbol>/scripts/hooks/<guion>`. Por el texto y, si no coincide, por la carpeta real: al relanzar, el piso se nombra
+ * con su ruta real y el guion con la escrita, que puede pasar por un enlace (`~/.tycon/harness`).
+ */
+function mismoArbol(pisoEscrito, guionEscrito, msys = false) {
+  const piso = rutaComparable(pisoEscrito, { msys });
+  const guion = rutaComparable(guionEscrito, { msys });
+  if (!piso || !guion || !/\/scripts\/lib\/node-floor\.js$/.test(piso) || !/\/scripts\/hooks\/[^/]+$/.test(guion)) return false;
+  const raiz = (r) => r.replace(/\/scripts\/(?:lib|hooks)\/[^/]+$/, '');
+  if (raiz(piso) === raiz(guion)) return true;
+  const real = (r) => { try { return rutaComparable(fs.realpathSync.native(String(r).replace(/[\\/]scripts[\\/](?:lib|hooks)[\\/][^\\/]+$/, ''))); } catch (_) { return null; } };
+  const a = real(pisoEscrito);
+  return a !== null && a === real(guionEscrito);
 }
 
 /**
@@ -680,18 +725,18 @@ function rutaComparable(r) {
  * delante, `node "<árbol>/scripts/lib/node-floor.js" [--gate] "<guion>"` (el piso, del mismo árbol que el guion). Nada
  * más: ni banderas de Node ni argumentos.
  */
-function guionDeLaLinea(palabras) {
+function guionDeLaLinea(palabras, { msys = false } = {}) {
   if (!palabras || palabras.length < 2 || !/^node(\.exe)?$/i.test(String(palabras[0]).split(/[\\/]/).pop())) return null;
   let resto = palabras.slice(1);
   let piso = null;
   if (resto.length >= 2 && String(resto[0]).split(/[\\/]/).pop().toLowerCase() === 'node-floor.js') {
-    piso = rutaComparable(resto[0]);
+    piso = resto[0];
     resto = resto.slice(resto[1] === '--gate' ? 2 : 1);
   }
   if (resto.length !== 1 || !/\.(m?js|cjs)$/i.test(resto[0])) return null;
-  const guion = rutaComparable(resto[0]);
+  const guion = rutaComparable(resto[0], { msys });
   if (!guion) return null;
-  if (piso !== null && piso !== guion.replace(/\/scripts\/hooks\/[^/]+$/, '/scripts/lib/node-floor.js')) return null;
+  if (piso !== null && !mismoArbol(piso, resto[0], msys)) return null;
   return guion;
 }
 
@@ -702,26 +747,53 @@ const guionDe = (p) => (p ? guionDeLaLinea(ow().palabrasDeWindows(p.comando)) : 
 // espacios ni comillas, separadas por espacios o tabuladores (ni saltos de línea ni otros espacios, ni comillas pegadas)
 const PALABRA_DEL_COMANDO = /"[^"]*"|[^ \t"]+/g;
 const FORMA_DEL_COMANDO = /^[ \t]*(?:"[^"]*"|[^ \t"]+)(?:[ \t]+(?:"[^"]*"|[^ \t"]+))*[ \t]*$/;
-// ningún carácter que un shell interprete: letras (también con tilde, ñ), números, espacio, tabulador y los de una ruta
-const SIN_ESPECIALES = /^[\p{L}\p{N}_ \t"./:\\@+~()-]+$/u;
+// lo que puede llevar una palabra sin comillas: letras (con tilde, ñ o marcas combinantes), números y los de una ruta.
+// En Bash, sin `\`: Bash la saca de una palabra sin comillas (`C:\x` corre `C:x`, otro archivo)
+const SIN_COMILLAS = { bash: /^[\p{L}\p{M}\p{N}_./:@+~-]+$/u, cmd: /^[\p{L}\p{M}\p{N}_./:\\@+~-]+$/u };
+// lo que cada shell interpreta adentro de comillas dobles: Bash, `$`, `` ` `` y `"`; `cmd`, además, `%` y `!`. Lo demás
+// (un apóstrofo, `&`, `#`, una coma) va literal: una casa `O'Brien` es una ruta como cualquiera
+const ENTRE_COMILLAS_NO = { bash: /[$`"\r\n]/, cmd: /[$`"%!\r\n]/ };
+// la línea de un `cmd` como la arma Node: `cmd.exe /d /s /c "<comando>"`, con las comillas del comando adentro sin
+// escapar (`/s` saca sólo las de afuera)
+const LINEA_DE_CMD = /^\s*(?:"[^"]*[\\/]cmd(?:\.exe)?"|(?:[^\s"]*[\\/])?cmd(?:\.exe)?)\s+\/d\s+\/s\s+\/c\s+"(.*)"\s*$/i;
+
+/** El texto que corre un Bash con `-c` o un `cmd` con `/d /s /c`; null si `p` no es uno de esos con esa forma. */
+function textoDelLanzador(p) {
+  const programa = programaDe(p);
+  if (programa === 'cmd.exe') {
+    const m = LINEA_DE_CMD.exec(String(p.comando || ''));
+    return m ? m[1] : null;
+  }
+  if (programa !== 'bash.exe') return null;
+  const palabras = ow().palabrasDeWindows(p.comando);
+  if (!palabras || palabras.length !== 3 || palabras[1] !== '-c') return null;
+  return palabras[2];
+}
 
 /**
  * ¿`p` corre exactamente el comando del gancho? Es un Bash (`bash.exe`, de la carpeta que sea) con `-c`, o un `cmd` con
  * `/d /s /c`, y su único texto es el comando que escribe el instalador (`guionDeLaLinea`) para el mismo guion que corre el
- * gancho (`guion`), sin ningún carácter que un shell interprete. Ni otro programa (una PowerShell no dice qué corre), ni
- * otra forma (una variable delante, otro argumento) pasan.
+ * gancho (`guion`), sin nada que un shell interprete (`SIN_COMILLAS`, `ENTRE_COMILLAS_NO`). Si el Node del texto va con su
+ * ruta, es el programa del proceso que el shell lanzó (`debajo`). Ni otro programa (una PowerShell no dice qué corre), ni
+ * otra forma (una variable delante, otro argumento) pasan. Lo que no alcanza a ver: un programa propio llamado `node.exe`
+ * en un gancho que el agente declara; eso lo cuida quien frena escribir esas declaraciones.
  */
-function lanzaElGuion(p, guion) {
+function lanzaElGuion(p, guion, debajo = null) {
   if (!guion || !p || ow().esConsolaVivaDeWindows(p)) return false;
-  const palabras = ow().palabrasDeWindows(p.comando);
-  if (!palabras || palabras.length < 3) return false;
-  const banderas = palabras.slice(1, -1).map((x) => x.toLowerCase()).join(' ');
-  const programa = programaDe(p);
-  if (!((programa === 'bash.exe' && banderas === '-c') || (programa === 'cmd.exe' && banderas === '/d /s /c'))) return false;
-  const texto = palabras[palabras.length - 1];
-  if (!SIN_ESPECIALES.test(texto) || !FORMA_DEL_COMANDO.test(texto)) return false;
-  const delTexto = (texto.match(PALABRA_DEL_COMANDO) || []).map((w) => w.replace(/^"([^"]*)"$/, '$1'));
-  return guionDeLaLinea(delTexto) === guion;
+  const texto = textoDelLanzador(p);
+  if (texto === null || !FORMA_DEL_COMANDO.test(texto)) return false;
+  const shell = programaDe(p) === 'cmd.exe' ? 'cmd' : 'bash';
+  const crudas = texto.match(PALABRA_DEL_COMANDO) || [];
+  const legibles = crudas.every((w) => (w.startsWith('"') ? !ENTRE_COMILLAS_NO[shell].test(w.slice(1, -1)) : SIN_COMILLAS[shell].test(w)));
+  if (!legibles) return false;
+  const delTexto = crudas.map((w) => w.replace(/^"([^"]*)"$/, '$1'));
+  if (guionDeLaLinea(delTexto, { msys: shell === 'bash' }) !== guion) return false;
+  const node = delTexto[0];
+  // `cmd` busca un programa sin ruta primero en la carpeta de la sesión, donde cualquiera puede dejar un `node.cmd`: ahí
+  // el Node va con su ruta. Bash lo busca sólo en el PATH
+  if (!/[\\/]/.test(node)) return shell === 'bash';
+  const lanzado = debajo && debajo.ejecutable;
+  return Boolean(lanzado) && mismaRuta(/\.exe$/i.test(node) ? node : `${node}.exe`, lanzado);
 }
 
 // --- el registro ----------------------------------------------------------------------------------------------------

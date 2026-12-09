@@ -56,7 +56,7 @@
  * las últimas líneas que dijo, cuántas veces seguidas falló y qué pasó con el servidor; o, si la última espera encontró
  * procesos de engram, cuándo y cuántos) y `engram-auto-upgrade.log` (todo lo que dijo, con tope). El chequeo del
  * arranque (scripts/setup/check-engram-version.sh y .ps1) los lee: si el intento no pudo o seguía habiendo procesos, lo
- * dice; si pudo, lo dice en los tres arranques siguientes.
+ * dice. Si pudo, con lo que falta para que Claude Code la use, lo dice una vez scripts/hooks/engram-drift-notice.js.
  *
  * Apagado: TYCON_ENGRAM_AUTO_UPGRADE=0 (sigue el aviso del arranque con el comando). Nunca frena: todo sale 0.
  * Casos: scripts/tests/engram-auto-upgrade.test.js

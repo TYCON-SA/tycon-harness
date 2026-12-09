@@ -73,10 +73,23 @@ function clickTardio(casa, registros) {
 function sinProcesos(h, registros) {
   if (!h || h.ok || !(registros || []).some((r) => r && r.tipo === 'click')) return null;
   if (h.noLeida) return 'No pude anotar el click de la persona: la lista de procesos de esta máquina no se leyó a tiempo, y sin ella no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó; si todavía hace falta, la sesión lo vuelve a pedir y sale el cuadro de nuevo.';
+  // una sesión que abrió otra herramienta o la consola de un agente: al gancho lo lanzó la herramienta, pero quien
+  // contestó el cuadro no se sabe. No se le dan los procesos
+  if (h.otraHerramienta) return 'Este cuadro se contestó en una sesión que abrió otra herramienta o la consola de un agente: el click no se anotó y no aprueba nada. Decíselo así, sin decirle que firmó. Quedó anotado como intento en el registro de fallas de los controles.';
   // corrido a mano desde la consola de un agente: no es un click perdido, es un intento, y no se le dan los procesos
   if (h.aMano) return 'Este gancho lo corrió la consola de un agente, no la herramienta: el click que trae no se anotó y no aprueba nada. Quedó anotado como intento en el registro de fallas de los controles.';
   const vio = h.cadena ? `; procesos: ${h.cadena}` : '';
   return `No pude anotar el click de la persona: no reconozco quién lanzó este gancho (${h.motivo || 'sin motivo'}${vio}), y sin eso no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó, y avisá a quien mantiene el arnés: quedó en el registro de fallas de los controles.`;
+}
+/**
+ * El aviso de un «aprobado» escrito por la persona que no se anotó porque no se reconoce quién lanzó el gancho, o null:
+ * sólo si había un mensaje que anotar. Como el del click: lo que no se anota, se dice. Lo de una consola de agente es un
+ * intento y no se le explica.
+ */
+function sinProcesosDelMensaje(h, registros) {
+  if (!h || h.ok || h.aMano || !(registros || []).some((r) => r && r.tipo === 'mensaje')) return null;
+  const por = h.noLeida ? 'la lista de procesos de esta máquina no se leyó a tiempo' : `no reconozco quién lanzó este gancho (${h.motivo || 'sin motivo'}${h.cadena ? `; procesos: ${h.cadena}` : ''})`;
+  return `No pude anotar el «aprobado» que escribió la persona: ${por}. No aprueba nada. Decíselo así, sin decirle que firmó; si todavía hace falta, que lo apruebe con un click en el cuadro o lo escriba de nuevo. Quedó en el registro de fallas de los controles.`;
 }
 /**
  * El aviso de un click que no se pudo escribir en el registro de aprobaciones (`e`), con el principio de su pregunta (un
@@ -88,17 +101,29 @@ function sinAnotar(r, e) {
   const cual = pregunta ? ` («${pregunta.length > 60 ? `${pregunta.slice(0, 60)}…` : pregunta}»)` : '';
   return `No pude anotar el click de la persona${cual}: no se pudo escribir el registro de aprobaciones (${(e && (e.code || e.message)) || 'sin detalle'}). Ese click no aprobó nada. Decíselo así, sin decirle que firmó, y avisá a quien mantiene el arnés: quedó en el registro de fallas de los controles.`;
 }
-/** Deja el aviso en el registro de fallas de los controles, para quien mantiene el arnés. Sin dónde, no pasa nada. */
-function anotarFalla(casa, aviso) {
+/**
+ * Deja el aviso en el registro de fallas de los controles, para quien mantiene el arnés. Una falla lleva la marca que
+ * cuenta el aviso de fallas del arranque (`FAILED CLOSED`: no se anotó nada, así que nada se aprobó): sin ella, nadie se
+ * enteraba al arrancar. Un intento (`intento`: un agente que corre el gancho a mano) va con `INTENTO`, que ese aviso no
+ * cuenta como falla: el control anduvo. Sin dónde, no pasa nada.
+ */
+function anotarFalla(casa, aviso, { intento = false } = {}) {
   try {
     const dir = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(casa);
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, 'hook-errors.log'), `[${new Date().toISOString()}] owner-approval-record: ${aviso}\n\n`);
+    fs.appendFileSync(path.join(dir, 'hook-errors.log'), `[${new Date().toISOString()}] owner-approval-record ${intento ? 'INTENTO' : 'FAILED CLOSED'}: ${aviso}\n\n`);
   } catch (_) { /* el aviso al agente sale igual */ }
 }
-/** La salida del gancho con ese aviso: contexto para la coordinadora en el mismo evento, sin frenar nada. */
-function salidaDelClick(texto) {
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: texto } });
+
+/** Lo que se anota de un intento: quién lo hizo y con qué, sin el texto del evento. */
+function textoDelIntento(h, registros) {
+  const que = (registros || []).some((r) => r && r.tipo === 'click') ? 'un click' : 'un «aprobado» escrito';
+  const quien = h.otraHerramienta ? 'una sesión abierta por otra herramienta o la consola de un agente' : 'un agente que corrió a mano el gancho';
+  return `${quien}, con ${que} en el evento (${h.cadena || 'sin procesos'})`;
+}
+/** La salida del gancho con ese aviso: contexto para la coordinadora en el mismo evento (`evento`), sin frenar nada. */
+function salidaDelClick(texto, evento = 'PostToolUse') {
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: evento, additionalContext: texto } });
 }
 
 /**
@@ -140,7 +165,12 @@ function main() {
     // como al anotar: sólo lo que lanza la herramienta, no un agente que corre el gancho a mano con un evento inventado;
     // y la misma herramienta que anotó el pedido
     const h = require(path.join(LIB, 'owner-approvals.js')).lanzadoPorLaHerramienta({ casa });
-    if (!h.ok) return;
+    if (!h.ok) {
+      // el click gastado en un comando que no corrió no se devuelve: no se dice al agente (este evento no lleva contexto),
+      // pero queda en el registro de fallas, que se avisa al arrancar
+      if (!h.aMano) anotarFalla(casa, `no pude devolver el click gastado en un comando que no llegó a correr: ${h.noLeida ? 'la lista de procesos no se leyó a tiempo' : `no reconozco quién lanzó este gancho (${h.motivo || 'sin motivo'}${h.cadena ? `; procesos: ${h.cadena}` : ''})`}`);
+      return;
+    }
     ow.devolverSiNoCorrio(evento, { casa, herramienta: h.herramienta });
     return;
   }
@@ -153,8 +183,11 @@ function main() {
   const h = oa.lanzadoPorLaHerramienta({ casa });
   if (!h.ok) {
     // un click que no se anota se dice, sea por lo que sea: callado, la persona cree que firmó
-    const aviso = cuadro ? sinProcesos(h, rs) : null;
-    if (aviso) { anotarFalla(casa, h.aMano ? `intento: un agente corrió a mano el gancho del click con un click en el evento (${h.cadena || 'sin procesos'})` : aviso); fs.writeSync(1, salidaDelClick(aviso)); }
+    const aviso = cuadro ? sinProcesos(h, rs) : evento.hook_event_name === 'UserPromptSubmit' ? sinProcesosDelMensaje(h, rs) : null;
+    // un intento deja su rastro aunque no haya aviso para el agente (el «aprobado» escrito a mano no lo tiene)
+    if (h.aMano && rs.some((r) => r && (r.tipo === 'click' || r.tipo === 'mensaje'))) anotarFalla(casa, textoDelIntento(h, rs), { intento: true });
+    else if (aviso) anotarFalla(casa, aviso);
+    if (aviso) fs.writeSync(1, salidaDelClick(aviso, cuadro ? 'PostToolUse' : 'UserPromptSubmit'));
     return;
   }
   try { presenciaDelCuadro(evento, { casa, h }); } catch (_) { /* sin la hora, el silencio se mide desde el mensaje anterior */ }
@@ -177,4 +210,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick, presenciaDelCuadro, sinProcesos, sinAnotar };
+module.exports = { registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick, presenciaDelCuadro, sinProcesos, sinProcesosDelMensaje, sinAnotar, anotarFalla, textoDelIntento };

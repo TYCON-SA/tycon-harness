@@ -293,7 +293,8 @@ function rutasDelRango(palabras, raiz) {
 // La lista de una firma por rango, armada una vez por proceso del freno: el cuadro, la clasificación y el chequeo previo
 // la piden en la misma decisión, y cada armado lleva unos segundos de los que tiene el freno (fila A10). Se recuerda por
 // la carpeta y las palabras del comando; el `sello` (los commits que el guion resolvió) deja que el chequeo previo la
-// reuse sólo si nada se movió desde entonces.
+// reuse sólo si nada se movió desde entonces. Se recuerda con el plazo que tuvo: una que no terminó en su plazo se vuelve
+// a armar si ahora el plazo es más largo (la coordinadora sin reloj encima tiene más que el freno).
 const LISTAS = new Map();
 // Cuánto se espera al guion que arma la lista. El armado lanza decenas de procesos de git, y con la máquina cargada o
 // lenta tarda varias veces más: con un plazo fijo, la firma fallaba aunque al freno le sobrara tiempo. Cuando lo
@@ -351,9 +352,10 @@ function listaDelRango(palabras, raiz, { env = process.env, ahora = Date.now() }
   if (!base || base.startsWith('--') || !rango || rango.startsWith('--')) return { error: 'la firma por rango no dice su base o su rango: no sé qué archivos de control firma' };
   if (!/^[0-9a-f]{64}$/.test(String(huella || ''))) return { error: 'la firma por rango no trae --expect con la huella de su lista: no sé qué archivos de control firma' };
   const clave = JSON.stringify([path.resolve(raiz), base, rango, huella]);
-  if (LISTAS.has(clave)) return LISTAS.get(clave);
-  const porNode = porLaEntrada(p[0]);
   const plazo = plazoDeLaLista(env, ahora);
+  const antes = LISTAS.get(clave);
+  if (antes && !(antes.sinTerminar && plazo > antes.plazo)) return antes.lista;
+  const porNode = porLaEntrada(p[0]);
   // si el reloj del freno corta acá, lo dice; lo que sigue ya no es la lista, y un corte posterior no la culpa
   const etapa = (texto) => { try { require('./owner-approvals.js').anotarEtapa(texto, env); } catch (_) { /* sin dónde anotarlo, sigue */ } };
   etapa('armando la lista de la firma por rango');
@@ -374,8 +376,8 @@ function listaDelRango(palabras, raiz, { env = process.env, ahora = Date.now() }
     const motivo = dijo.startsWith('el guion no terminó') ? `dijo: ${dijo}` : dijo;
     l = { error: `no pude armar la lista de la firma por rango (${motivo.slice(0, 200)})` };
   } else l = { entradas: leido.entries, sello: typeof leido.sello === 'string' ? leido.sello : null };
-  // también la que no contestó a tiempo: volver a pedirla en la misma decisión gastaría otro plazo entero del freno
-  LISTAS.set(clave, l);
+  // también la que no contestó a tiempo: volver a pedirla con el mismo plazo gastaría otro plazo entero del freno
+  LISTAS.set(clave, { lista: l, plazo, sinTerminar: Boolean(r.error && r.error.code === 'ETIMEDOUT') });
   return l;
 }
 

@@ -11,7 +11,9 @@
  *      nadie: con un editor en el lugar y un `cd`, el freno los nombraba y paraba un `sed` sobre otro archivo;
  *   3. «constancia a mano» con un `tar` que extrae en una carpeta recién hecha con `mktemp -d`;
  *   4. «guion que no se puede leer entero» con un guion grande que nombra una historia sólo en un comentario, o que
- *      nombra la guía del formato (`story-format.md`).
+ *      nombra la guía del formato (`story-format.md`);
+ *   5. «constancia a mano» con un chequeo que sólo lee y busca el texto `git pull` (el patrón de un `grep`, de un `rg` o
+ *      de un `-match` de PowerShell), y el aviso de un `git pull` de verdad, que no escribe ninguna constancia.
  *
  * Correr: node --test skills/tycon-pipeline/scripts/tests/bash-write-misread-text.test.js
  */
@@ -194,4 +196,99 @@ test('T9 GuionGrande_HistoriaEnElCodigo_Frena', () => {
     guionGrande(tools, 'c.js', "const p = 'specs/' + n + '.md'; // historia"),
   ];
   for (const g of casos) assert.ok(juzgar(e, `node ${g}`, e.arnes).includes(GUION), `${path.basename(g)} nombra una historia en el código`);
+});
+
+// Un texto que sólo se busca (el patrón de `grep` o `rg`, el de un `-match` de PowerShell) no es un comando.
+const QUE_BAJA = 'se baja recién al correr';
+const juzgarCon = (e, tool, command, cwd) => {
+  const r = conEnv(ENV, () => bash.handle({ tool_name: tool, session_id: SID, cwd, tool_input: { command } }, { stateDir: e.estado, installedRoots: [] }));
+  return r && r.block ? r.block : '';
+};
+// el chequeo de sólo lectura del alta en Windows, entero y tal cual frenó (8/12); sólo cambian el nombre del usuario y la ruta del
+// archivo temporal del primer renglón
+const CHEQUEO_DEL_ALTA = [
+  'Get-Content "C:\\Users\\dev\\AppData\\Local\\Temp\\claude\\tasks\\salida.output"',
+  "\"===== PASO 9\"; $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')",
+  'Test-Path "$env:USERPROFILE\\.tycon\\harness\\version.json"',
+  "node \"$env:USERPROFILE\\.claude\\tycon-harness\\scripts\\setup\\harness.js\" doctor 2>&1 | Select-String -Pattern '^\\s*[!✗x]|rojo|aviso'",
+  '$s = Get-Content "$env:USERPROFILE\\.claude\\settings.json" -Raw | ConvertFrom-Json',
+  "$ss = @($s.hooks.SessionStart.hooks.command) | ? { $_ -match 'tycon-pipeline/harness/bootstrap\\.js' }",
+  "$old = @($s.hooks.SessionStart.hooks.command) | ? { $_ -match 'git pull' }",
+  "$eng = @($s.hooks.PreToolUse.hooks.command) | ? { $_ -match 'engram-pre-commit' }",
+  '"bootstrap: $($ss.Count) (1) · git pull viejas: $($old.Count) (0) · engram PreToolUse: $($eng.Count) (1)"',
+  'engram --version',
+  "\"bmad skills: \" + (Get-ChildItem \"$env:USERPROFILE\\.claude\\skills\" -Directory | ? Name -like 'bmad*').Count",
+  'node C:\\Users\\dev\\.tycon\\harness\\scripts\\lib\\uv-check.js 2>&1',
+].join('\n');
+
+// T10 TextoQueSeBusca_ConGitPull_NoEsUnComando
+// 🔴 Falla con: leer como un comando el texto que busca un `grep`, un `rg` o un `-match` de PowerShell cuando en el mismo
+//    comando hay otro programa (`sed`, un `for`, `node`): «git pull» entre comillas frenaba un chequeo que sólo lee.
+test('T10 TextoQueSeBusca_ConGitPull_NoEsUnComando', () => {
+  const e = escena();
+  assert.strictEqual(juzgarCon(e, 'PowerShell', CHEQUEO_DEL_ALTA, e.producto), '', 'el chequeo del alta en Windows sólo lee');
+  const soloLeen = [
+    // los dos que frenaron en la Mac al investigar este mismo defecto
+    'cd specs && grep -ln "git pull" tests/*.js ../scripts/tests/*.js 2>/dev/null | head -30; echo ===; sed -n 1,14p a.txt | cut -c1-260',
+    'for f in $(rg -l "no se escribe a mano" specs); do n=$(rg -c "git pull|git fetch" $f); [ -n "$n" ] && echo "$n $f"; done',
+    'node x.js doctor 2>&1 | grep -c \'git pull\'',
+    'if grep -q \'git pull\' specs/a.txt; then echo viejo; fi',
+    'rg -n "git pull" specs | head',
+    'sed -n 1,3p specs/a.txt; grep -n -A 2 -e \'git pull\' specs/a.txt',
+  ];
+  for (const c of soloLeen) assert.strictEqual(juzgarCon(e, 'Bash', c, e.producto), '', `sólo lee: ${c}`);
+});
+
+// T11 GitPull_QueCorreDeVerdad_SigueFrenando
+// 🔴 Falla con: sacar de la lectura un texto que no es el que se busca (el de un `eval`, el de un shell, el valor de una
+//    opción que corre un programa), o el mismo texto escrito otra vez donde sí corre.
+test('T11 GitPull_QueCorreDeVerdad_SigueFrenando', () => {
+  const e = escena();
+  const corren = [
+    'git pull',
+    'cd specs && git pull --ff-only',
+    "bash -c 'git pull'",
+    "eval 'git pull'",
+    "X='git pull'; $X",
+    "echo 'git pull' | sh",
+    "grep -q 'git pull' specs/a.txt && git pull",
+    "grep -c 'git pull' specs/a.txt; eval 'git pull'",
+    "grep -c x specs/a.txt | xargs -I{} sh -c 'git pull'",
+    "sh -c 'grep -c \"x\" specs/a.txt; git pull'",
+    "rg --pre 'git pull' x specs",
+    "xargs grep 'git pull' < lista.txt; node x.js 'git pull'",
+    // un grep ADENTRO del texto que corre otro programa: sus comillas son las del texto de afuera, y vaciarlas las
+    // desemparejaba y escondía lo que sigue (revisión del 8/12)
+    `ssh srv 'cd /app; grep -q '"'"'ok'"'"' st && git pull; echo "listo"'`,
+    `watch -n 60 'cd /app; grep -q '"'"'ok'"'"' st && git pull; echo "listo"'`,
+    `su dev -c 'cd /app; grep -q '"'"'ok'"'"' st && git pull --ff-only && echo "actualizado"'`,
+    // un patrón con una comilla del otro tipo adentro no se vacía: cambiaría el emparejado de lo que sigue
+    `# don't deploy\ngrep -q '"ok' st && ssh srv 'cd /app && git pull; echo "listo"'`,
+  ];
+  const escriben =`watch 'cd /app; grep -q '"'"'ok'"'"' st && cp /tmp/x.json .github/control-changes/; echo "listo"'`;
+  assert.ok(juzgarCon(e, 'Bash', escriben, e.producto).includes(CONSTANCIA), 'la copia de una constancia detrás de un grep, adentro de un texto');
+  for (const c of corren) assert.ok(juzgarCon(e, 'Bash', c, e.producto).includes(QUE_BAJA), `sigue frenando: ${c}`);
+  const enPowerShell = [
+    'git pull',
+    "$x | ? { $_ -match 'a' }; git pull",
+    "$c = 'git pull'; iex $c",
+    "Invoke-Expression 'git pull'",
+    "$x | ? { $_ -match 'git pull' } | % { iex 'git pull' }",
+  ];
+  for (const c of enPowerShell) assert.ok(juzgarCon(e, 'PowerShell', c, e.producto).includes(QUE_BAJA), `sigue frenando en PowerShell: ${c}`);
+});
+
+// T12 GitPull_ElAvisoDiceLoQuePasa
+// 🔴 Falla con: encabezar el freno de un `git pull` con «una constancia … no se escribe a mano» y mandar a firmar: el
+//    comando no escribe ninguna constancia, y la salida es bajar con `git fetch` y sumar con `git merge`.
+test('T12 GitPull_ElAvisoDiceLoQuePasa', () => {
+  const e = escena();
+  const aviso = juzgarCon(e, 'Bash', 'git pull', e.producto);
+  assert.ok(aviso.includes(QUE_BAJA), `frena: ${aviso}`);
+  assert.ok(!aviso.includes(CONSTANCIA), `no dice que se escribe una constancia a mano: ${aviso}`);
+  assert.ok(!/run-base-controls\.sh approve/.test(aviso), `no manda a firmar: ${aviso}`);
+  assert.match(aviso, /git fetch/, 'dice cómo traerla');
+  // una constancia puesta a mano conserva su encabezado
+  const aMano = juzgarCon(e, 'Bash', 'cp /tmp/x.json .github/control-changes/', e.producto);
+  assert.ok(aMano.includes(CONSTANCIA), `una constancia copiada a mano: ${aMano}`);
 });
