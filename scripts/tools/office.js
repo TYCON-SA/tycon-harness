@@ -1257,6 +1257,8 @@ function ownerWaitsOf(data) {
  * sesión viva: la fila que dice «curso» sin una sesión que la haga va a «Sin sesión», y la ejecución marcada de una sesión
  * cerrada es esa misma fila, si la hay, o una tarjeta en esa columna.
  */
+// los números de una tarjeta que junta varias filas del tablero
+const { cardNumbers, addCardNumber } = require(path.join(__dirname, 'office', 'tables.js'));
 function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, signatures, repeatCards = [], board, prAnswers, openPrs = [], openPrsNote = null, doneToday = {}, nowMs = Date.now(), projectOf = () => 'nuestro', projectOfRepo = () => 'nuestro', sidOf = new Map() }) {
   const cols = KANBAN_COLUMNS.map(([id, nombre]) => ({ id, nombre, tarjetas: [] }));
   const col = (id) => cols.find((c) => c.id === id);
@@ -1337,7 +1339,8 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
       if (f.nota) joined[joined.length - 1].nota = f.nota;
       for (const c of joined) {
         if (f.numero) {
-          c.numero = f.numero;
+          // varias filas de la misma historia en una tarjeta: lleva todos sus números, y el sitio no las repite en «Sin sesión»
+          c.numero = cardNumbers(c.numero).length ? addCardNumber(c.numero, f.numero) : f.numero;
           if (agentOfCard.has(c)) agentOfCard.get(c).tarea = f.numero;
           if (!c.clave.startsWith('historia:')) c.clave = topics.workKey({ tarea: f.numero });
         }
@@ -1517,10 +1520,10 @@ function findTask(data, id, { dados = {}, ultimo = null } = {}) {
   if (!want) return { code: 1, line: `«${id}» no es un número de tarea: va como T-41 o 41` };
   const line = (columna, card) => [want, columna, card.titulo, card.quien || '—', card.hora || '—', card.nota || '—', card.pedidoTexto ? `pedido ${card.pedidoTexto}` : 'sin pedido', ...(ultimo ? [ultimo] : [])].join(' · ');
   for (const c of data.kanban.columnas) {
-    const card = c.tarjetas.find((t) => t.numero === want);
+    const card = c.tarjetas.find((t) => cardNumbers(t.numero).includes(want));
     if (card) return { code: 0, card, line: line(c.nombre, card) };
   }
-  const old = (data.kanban.anteriores || []).find((t) => t.numero === want);
+  const old = (data.kanban.anteriores || []).find((t) => cardNumbers(t.numero).includes(want));
   if (old) return { code: 0, card: old, line: line('Hechos', old) };
   return { code: 1, line: Object.prototype.hasOwnProperty.call(dados, want) ? `${want} no está en el tablero: esa fila se borró del tablero («${dados[want]}»)` : `${want} no está en el tablero` };
 }
