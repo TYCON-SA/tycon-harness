@@ -2352,6 +2352,8 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   // una máquina partida (T-710: ~/.tycon/state creada sin mudarse): la copia fija a la carpeta del estado en uso, ANTES
   // de mover la línea hacia ahí, como en el arranque de un clon
   try { if (typeof H.healSplitFixedCopy === 'function' && H.healSplitFixedCopy(ctx, state, (l) => log(`startup: ${l}`))) S.write(ctx.home, state); } catch (e) { log(`startup: no pude poner la copia fija en la carpeta del estado en uso: ${e.message}`); }
+  // y su configuración (T-713): la de siempre fundida en ~/.tycon/config.json, que es la que se lee ahora
+  try { if (typeof H.foldSplitConfig === 'function') H.foldSplitConfig(ctx, { log: (l) => log(`startup: ${l}`) }); } catch (e) { log(`startup: no pude juntar la configuración: ${e.message}`); }
   // la línea de arranque que quedó vieja (en una máquina mudada, la que llama a la copia fija por la carpeta del estado de
   // siempre, que se retira): pasa a la de ahora, como en el arranque de un clon
   try {

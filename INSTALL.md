@@ -647,6 +647,16 @@ Ahora:
   cambiada; `update --yes` la aplica.
 - Reiniciá la sesión de Claude Code (el `@import` del índice se carga al inicio).
 
+**El gancho de arranque falla con «Cannot find module …/.tycon/state/harness/bootstrap.js»:**
+- La línea de arranque llama a la copia fija en `~/.tycon/state/harness`, y la copia quedó sólo en
+  `~/.claude/.tycon-pipeline/harness` (una máquina que pasó a `~/.tycon/state` sin mudarse). Mientras tanto el arnés no
+  arranca ni se actualiza, y no se puede reparar solo.
+- Se arregla una vez, copiando `bootstrap.js`, `bootstrap-fallback.sh`, `bootstrap-fallback.ps1` y `program/` de
+  `~/.claude/.tycon-pipeline/harness/` a `~/.tycon/state/harness/` (sin borrar nada). En Claude Code alcanza con pedirlo:
+  «mi arranque falla con Cannot find module …bootstrap.js: reparalo».
+- Para confirmar: cerrar y abrir Claude Code (el error no sale) y `harness.js doctor` dice «copia fija de arranque en
+  …/.tycon/state/harness» sin «incompleta». Desde ahí se actualiza sola.
+
 **"Context too large" al iniciar sesión:**
 - Lo único que se carga siempre es el **índice**, `INDEX.md` (vía el `@import` de CLAUDE.md). Las guías y `story-format.md` **NO** se importan: un path en backticks dentro de la tabla "Cuándo leer" es texto, **no** un import (verificado empíricamente 2026-05-21 — un `@path` en un code-span nunca fue resuelto como import). Por eso este `INSTALL.md` existe: el onboarding humano se sacó del índice para que el contexto por sesión sea mínimo.
 - Si igual se infla, revisá qué reglas/secciones agregaste al índice y considerá moverlas a una guía on-demand.

@@ -2121,7 +2121,7 @@ function releaseHelpers(ctx) {
   const S = mod('state');
   return {
     takeSnapshot, finishSnapshot, runApplier, applierReportEnv, noteHooksPath, hooksPathUnattended, runHealth, recordPieces, ensureLink, linkResolvesTo, ensureImport, copyBootstrap,
-    healSplitFixedCopy, settingsPath, policyOf, fixedLine, applyPolicy, installQuestions, codegraphInstall, writeAnswers, profileOf, machineProfile, holdText, availableText,
+    healSplitFixedCopy, foldSplitConfig: (c, o) => mod('move-home').foldSplitConfig(c, o), settingsPath, policyOf, fixedLine, applyPolicy, installQuestions, codegraphInstall, writeAnswers, profileOf, machineProfile, holdText, availableText,
     applyHint, releaseApplyHint, REEVALUATED_NOTICE, engramOn, missingRequirement, installNodeProblem, profileSwitch, dropForProfile, profileSwitchNotes, toolChoice, withAnswers, toolNotice,
     harnessNodeNotice, packRetiredLine, registryCheckNotice,
     engramSync: (c) => {
@@ -3417,6 +3417,10 @@ function cmdStartup(ctx) {
     const r = loadState(ctx);
     if (r.status !== 'ok') { log(`startup: ${S.fail(r, { home: ctx.home }).line}`); return say(); }
     const state = r.state;
+    // una máquina partida (T-710) junta su configuración (T-713): la de siempre fundida en ~/.tycon/config.json,
+    // que es la que se lee ahora. Antes de la política (el canal y si aplica solo salen de ahí) y de la copia de este
+    // arranque (una vuelta atrás no tiene que devolver config.json a como estaba sin fundir)
+    try { mod('move-home').foldSplitConfig(ctx, { log: (l) => log(`startup: ${l}`) }); } catch (e) { log(`startup: no pude juntar la configuración: ${e.message}`); }
     // un cambio que se cortó a la mitad dejó su copia abierta: se mira ANTES de tomar ninguna copia de este arranque, y
     // antes de la salida a la versión bajada. Con el candado en la mano nadie más está escribiendo: abierta es cortada
     let cutNotice = null;
@@ -4031,6 +4035,7 @@ function oldPlacesItems(ctx, tree, add) {
     const name = tildePath(ctx, it.ruta);
     const now = tildePath(ctx, it.now);
     if (!it.kind) { if (it.retired) add('ok', `${name} se retiró (${String(it.retired.at || '').slice(0, 10)}${it.retired.rewritten ? `; ${it.retired.rewritten} renglón(es) pasaron a ${now}` : ''}${it.retired.permissions ? `; ${it.retired.permissions} permiso(s) quedaron con ${now}` : ''})`); continue; }
+    if (it.retire && it.leftover) { add('ok', `${name} sólo trae el registro de la instalación — se retira solo a la papelera del arnés la próxima vez que arranque o se instale`); continue; }
     if (it.retire) { add('ok', `${name} sigue como enlace a ${now} — se retira solo la próxima vez que arranque o se instale${it.rewrite ? `, después de pasar a ${now} los ${it.rewrite} renglón(es) que lo nombran` : ', porque nada más lo usa'}`); continue; }
     const guardFix = `reinstalá el freno de producción: sudo bash ${path.join(tree || ctx.tree || '', 'scripts', 'production', 'install-guard.sh')}`;
     const why = {
