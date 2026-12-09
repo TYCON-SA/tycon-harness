@@ -215,7 +215,7 @@ test('T19 Migrate_LocalQuedaComoEstaba @story-8.341 @ac-17', async () => {
     const t = fs.readFileSync(coord(m, 'tablero.json'));
     const h = fs.readFileSync(coord(m, 'tablero-huella.json'));
     assert.strictEqual((await correr(m, sitio.base, ['migrate-to-site'])).code, 0);
-    await correr(m, sitio.base, ['add', 'titulo=Después', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Después', 'estado=sin-empezar']);
     assert.ok(fs.readFileSync(coord(m, 'tablero.json')).equals(t), 'el tablero local byte por byte');
     assert.ok(fs.readFileSync(coord(m, 'tablero-huella.json')).equals(h), 'su huella también');
     const marca = leerJson(coord(m, 'tablero-migrado.json'));

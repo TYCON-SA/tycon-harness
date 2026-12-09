@@ -5,6 +5,8 @@
  *
  * Cómo queda un pendiente en el tablero, sólo con campos que el sitio ya acepta:
  *   titulo  «<clave> · <título>»       la clave adelante: así se encuentra el mismo pendiente y no se duplica
+ *   corto   `short`, o el título si entra en 70 letras: toda fila nueva del tablero lo lleva (T-731); un título más
+ *           largo sin `short` no se anota, y el motivo dice que se pase
  *   tema    «pendiente/<kind>»          lo marca como pendiente; la oficina agrupa por tema, así quedan juntos por tipo
  *   estado  sin-empezar, grupo «Más adelante», nota = detail y «historia <id>» (no el campo `historia`: es de su trabajo)
  * Al listar, la nota vuelve como `detail` y `story`: los campos de más que el contrato permite.
@@ -88,7 +90,9 @@ function crear(a, opts) {
   const igual = hay.value.find(esta);
   if (igual) return { ok: true, value: { id: igual.id, created: false } };
   const titulo = `${a.key}${SEP}${a.title}`;
-  const pares = [`titulo=${titulo}`, 'estado=sin-empezar', 'grupo=Más adelante', `tema=${TEMA}${a.kind}`];
+  const corto = a.short != null ? a.short.trim() : Array.from(a.title.trim()).length <= board().CORTO_MAX ? a.title.trim() : null;
+  if (!corto) return no('rechazado', `el título pasa de ${board().CORTO_MAX} letras: pasá también el pendiente en castellano llano, corto (short; en pending.js, --short "…")`);
+  const pares = [`titulo=${titulo}`, `corto=${corto}`, 'estado=sin-empezar', 'grupo=Más adelante', `tema=${TEMA}${a.kind}`];
   // la historia va en la nota y no en `historia`: el tablero admite una sola fila abierta por historia, y la de su
   // trabajo la mueven sync y el merge
   // la nota entera entra en el tope del sitio: lo que no entra se corta del detalle, nunca de la historia

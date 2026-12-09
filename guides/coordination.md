@@ -1045,19 +1045,33 @@ la máquina no sabe, en `<estado>/coordination/tablero.json`, y **se escribe só
 con un candado, para que la oficina nunca lo lea a medias:
 
 ```bash
-node <arnés>/scripts/tools/office/board.js add titulo="Arreglo X" estado=espera grupo=Hoy   # un pendiente nuevo
+node <arnés>/scripts/tools/office/board.js add titulo="Arreglo X" corto="Arreglar X" estado=espera grupo=Hoy   # un pendiente nuevo (corto: obligatorio, hasta 70 letras)
 node <arnés>/scripts/tools/office/board.js set T-41 estado=curso quien=Sand nota="…"      # cambiar una fila
 node <arnés>/scripts/tools/office/board.js close T-41 [--real AAAA-MM-DDTHH:MM]           # cerrarla
 node <arnés>/scripts/tools/office/board.js drop T-41 --reason "<por qué sale>"            # sacarla sin darla por terminada
 node <arnés>/scripts/tools/office/board.js export --to <archivo aparte>                  # el tablero, para cambiarlo entero
 node <arnés>/scripts/tools/office/board.js save --from <archivo aparte>                   # guardarlo entero
 node <arnés>/scripts/tools/office/board.js check                                          # validar sin escribir
+node <arnés>/scripts/tools/office/board.js table                                          # la tabla del dueño, siempre igual
 node <arnés>/scripts/tools/office/board.js due                                            # las líneas de «Te toca»
 node <arnés>/scripts/tools/office/board.js due confirm <id>                               # sigue en pie: cuenta de nuevo
 node <arnés>/scripts/tools/office/board.js due drop <id>                                  # sacarla
 node <arnés>/scripts/tools/office/board.js backups                                        # las copias del tablero
 node <arnés>/scripts/tools/office/board.js restore <copia>                                # volver a una copia
 ```
+
+**La tabla del dueño.** Cuando el dueño pide el estado, la respuesta es `board.js table`, tal cual: un renglón con
+cuántas fichas quedan y cuántas se cerraron hoy, y la tabla `# · Ficha · Pendiente · Estado · Qué falta · Cuándo
+termina`, por fecha y, dentro de cada fecha, primero lo que le toca a él. «Pendiente» es el título corto de la ficha
+(`corto`, hasta 70 letras, en castellano llano), que toda alta lleva; «Qué falta» es `falta`, la próxima acción en un
+renglón («tu sí al pedido 7603», «tu firma», «nada tuyo: lo mide la coordinadora»). Las fichas de antes sin título corto
+salen recortadas y se listan al pie, para ponérselo con `board.js set <T-n> corto="…"`.
+
+**El tablero se mantiene solo.** Una ficha se cierra sola cuando entran a main los pedidos que la nombran: con su número
+en el título («fix(T-639): …») o en la rama («wt/Sand-T639»); si son varios, cuando entra el último. Por eso cada pedido
+de una ficha lleva su número, y sólo el de la ficha que resuelve: nombrar otra la cerraría cuando entre. Y cuando la
+coordinadora para o cierra una sesión (`coordination.js stop` o `close`), sus fichas abiertas quedan «Sin sesión», con
+«Sin sesión: se paró <nombre>» adelante de lo que faltaba, y el aviso de la coordinadora las ofrece primero.
 
 `save` y `restore` copian antes el tablero que reemplazan (las 30 más nuevas quedan en `coordination/board-backups/`):
 un tablero pisado se recupera con `board.js backups` y `board.js restore <copia>`, con sus números y las fechas de

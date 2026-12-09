@@ -42,7 +42,7 @@ const RITMO_MS = 200;
 const PARTE_TOPE = F.MAX_MESSAGE_BYTES - 4 * 1024;
 const REINTENTOS = 5;
 const ARCHIVOS = ['tablero', 'numeros', 'fotos', 'hechos'];
-const COMANDOS = new Set(['add', 'set', 'close', 'drop', 'due', 'save', 'restore', 'export', 'check', 'photo', 'backups', 'queue', 'migrate-to-site', 'sync']);
+const COMANDOS = new Set(['add', 'set', 'close', 'drop', 'due', 'save', 'restore', 'export', 'check', 'table', 'photo', 'backups', 'queue', 'migrate-to-site', 'sync']);
 const SIN_RED = 'sin conexión con el sitio: el cambio quedó en la cola y sale cuando vuelva';
 
 const esObjeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -233,9 +233,31 @@ async function leerDelSitio(sdir, site, { zona, fotos = false } = {}) {
     ...(esObjeto(c.teTocaDesde) ? { teTocaDesde: c.teTocaDesde } : {}), ...(typeof c.pronosticoDesde === 'string' ? { pronosticoDesde: c.pronosticoDesde } : {}),
     proximo: c.proximo, dados: esObjeto(c.dados) ? c.dados : {}, ultimoCambio: typeof c.ultimoCambio === 'string' ? c.ultimoCambio : null, hechos,
     ...(fotosDelSitio !== undefined ? { fotos: fotosDelSitio } : {}),
+    ...(Array.isArray(c.campos) ? { campos: c.campos.filter((x) => typeof x === 'string').slice(0, 64) } : {}),
   });
   return r;
 }
+
+/**
+ * Los campos nuevos de una fila (`corto`, `falta`: T-731) que el sitio todavía no acepta: un sitio de antes rechaza la fila
+ * entera con un campo que no conoce. El sitio dice cuáles acepta en cada lectura (`campos`); sin eso, ninguno nuevo.
+ */
+function nuevosQueNoAcepta(sdir) {
+  const c = leerCopia(sdir) || {};
+  const acepta = Array.isArray(c.campos) ? c.campos : [];
+  return core.NEW_FIELDS.filter((k) => !acepta.includes(k));
+}
+
+/** Los campos sin los nuevos que el sitio no acepta: `{ campos, sacados }`. */
+function sinLoQueNoAcepta(sdir, campos) {
+  const fuera = nuevosQueNoAcepta(sdir);
+  const sacados = fuera.filter((k) => Object.prototype.hasOwnProperty.call(campos, k));
+  if (!sacados.length) return { campos, sacados };
+  const out = { ...campos };
+  for (const k of sacados) delete out[k];
+  return { campos: out, sacados };
+}
+const avisoSacados = (sacados) => `ℹ️ el sitio todavía no acepta ${sacados.map((k) => `«${k}»`).join(' ni ')}: no lo mandé. Va cuando el sitio se actualice`;
 
 // ── El vaciado de la cola ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -558,7 +580,12 @@ async function compartido(ctx, cmd, rest, flags) {
   if (cmd === 'add') {
     const c = camposDe(rest, { nueva: true });
     if (c.error) return { code: 2, lines: [`⛔ ${c.error}`] };
-    return escribirUno(ctx, { comando: 'add', campos: { campos: c.campos } });
+    // el título corto se pide siempre, aunque este sitio todavía no lo guarde
+    const corto = core.cortoProblem(c.campos.corto, { nueva: true });
+    if (corto) return { code: 2, lines: [`⛔ ${corto}`] };
+    const s = sinLoQueNoAcepta(sdir, c.campos);
+    const r = await escribirUno(ctx, { comando: 'add', campos: { campos: s.campos } });
+    return s.sacados.length ? { ...r, lines: [...r.lines, avisoSacados(s.sacados)] } : r;
   }
   if (cmd === 'set' || cmd === 'close' || cmd === 'drop') {
     if (!rest.length) return { code: 2, lines: [`⛔ uso: ${cmd} <T-n | pendiente-n> …`] };
@@ -566,18 +593,28 @@ async function compartido(ctx, cmd, rest, flags) {
     const r = resolverId(sdir, rest[0], now);
     if (r.error) return { code: 2, lines: [`⛔ ${r.error}`] };
     let campos = {};
+    let sacadosDelSet = [];
     if (cmd === 'set') {
       const c = camposDe(rest.slice(1));
       if (c.error) return { code: 2, lines: [`⛔ ${c.error}`] };
       if (!Object.keys(c.campos).length) return { code: 2, lines: ['⛔ uso: set <T-n> campo=valor…'] };
-      campos = { campos: c.campos };
+      for (const k of core.NEW_FIELDS) {
+        const v = c.campos[k];
+        const p = k === 'corto' ? (v === '' ? null : core.cortoProblem(v)) : null;
+        if (p) return { code: 2, lines: [`⛔ ${p}`] };
+      }
+      const s = sinLoQueNoAcepta(sdir, c.campos);
+      if (!Object.keys(s.campos).length) return { code: 2, lines: [`⛔ ${avisoSacados(s.sacados).replace(/^ℹ️ /, '')}: no escribí nada`] };
+      sacadosDelSet = s.sacados;
+      campos = { campos: s.campos };
     } else if (cmd === 'close') { if (flags.real) campos = { real: flags.real }; } else campos = { motivo: flags.reason };
     const id = r.id || r.pendiente;
     const actual = r.id ? filaDeLaCopia(sdir, r.id) : null;
     let antes = null;
     if (actual && cmd === 'set') antes = Object.fromEntries(Object.keys(campos.campos).map((k) => [k, actual[k] === undefined ? null : actual[k]]));
     else if (actual) antes = { estado: actual.estado };
-    return escribirUno(ctx, { comando: cmd, campos: { id, ...campos }, antes, fila: id, enCola: Boolean(r.pendiente) });
+    const hecho = await escribirUno(ctx, { comando: cmd, campos: { id, ...campos }, antes, fila: id, enCola: Boolean(r.pendiente) });
+    return sacadosDelSet.length ? { ...hecho, lines: [...hecho.lines, avisoSacados(sacadosDelSet)] } : hecho;
   }
   if (cmd === 'due') {
     if (!rest.length) {
@@ -604,6 +641,14 @@ async function compartido(ctx, cmd, rest, flags) {
     for (const t of trabados) lines.push(t.estado === 'roto' ? '   · roto: un renglón que no se puede leer' : `   · ${t.estado}: ${t.comando} ${t.fila || ''}`.trimEnd());
     return { code: 0, lines };
   }
+  if (cmd === 'table') {
+    // la tabla del dueño (T-731), del sitio si contesta; sin red, de la copia, y lo dice
+    const leida = ctx.decision.enLinea ? await leerDelSitio(sdir, site, { zona }) : null;
+    const c = leerCopia(sdir) || {};
+    const lines = core.ownerTable(rawDeLaCopia(sdir).raw.pendientes, { now, tz: zona });
+    if (!leida || leida.clase !== 'ok') lines.push('', `ℹ️ ${lineaDeCopia(c)}: no pude leerlo ahora${leida && leida.motivo ? ` (${leida.motivo})` : ''}, es la última copia`);
+    return { code: 0, lines };
+  }
   if (cmd === 'export') {
     if (!flags.to) return { code: 2, lines: ['⛔ export va con --to <archivo aparte>'] };
     const file = path.resolve(String(flags.to));
@@ -617,10 +662,18 @@ async function compartido(ctx, cmd, rest, flags) {
     if (!ctx.decision.enLinea) return sinRed();
     if (ctx.decision.puede === false) return { code: 2, lines: [`⛔ ${ctx.decision.motivo}`] };
     let cuerpo;
+    let avisoDelSave = null;
     if (cmd === 'save') {
       if (!flags.from) return { code: 2, lines: ['⛔ save va con --from <tu archivo aparte>'] };
       let raw;
       try { raw = JSON.parse(fs.readFileSync(flags.from, 'utf8')); } catch (e) { return { code: 2, lines: [`⛔ ${flags.from} no se pudo leer (${e.code || e.message})`] }; }
+      // los campos nuevos que el sitio no acepta salen de cada fila: con uno, el sitio rechazaría el tablero entero
+      const fuera = nuevosQueNoAcepta(sdir);
+      if (fuera.length && esObjeto(raw) && Array.isArray(raw.pendientes)) {
+        const sacados = new Set();
+        raw = { ...raw, pendientes: raw.pendientes.map((f) => { if (!esObjeto(f)) return f; const s = sinLoQueNoAcepta(sdir, f); s.sacados.forEach((k) => sacados.add(k)); return s.campos; }) };
+        if (sacados.size) avisoDelSave = avisoSacados([...sacados]);
+      }
       cuerpo = { comando: 'save', pedido: crypto.randomUUID(), at: now, tablero: raw, allowShrink: flags.allowShrink === true };
     } else if (cmd === 'restore') {
       if (rest.length !== 1) return { code: 2, lines: ['⛔ uso: restore <copia> (board.js backups las lista)'] };
@@ -634,7 +687,7 @@ async function compartido(ctx, cmd, rest, flags) {
     }
     if (cmd === 'photo') { mezclarCopia(sdir, { fotos: esObjeto(r.cuerpo.fotos) ? r.cuerpo.fotos : {} }); return { code: 0, lines: ['anoté la foto del día en el sitio'] }; }
     await leerDelSitio(sdir, site, { zona });
-    return { code: 0, lines: [`✅ ${cmd === 'save' ? 'guardé' : 'restauré'} el tablero del sitio (${r.cuerpo.filas} filas)${r.cuerpo.copia ? `; la copia de antes: ${r.cuerpo.copia}` : ''}`] };
+    return { code: 0, lines: [`✅ ${cmd === 'save' ? 'guardé' : 'restauré'} el tablero del sitio (${r.cuerpo.filas} filas)${r.cuerpo.copia ? `; la copia de antes: ${r.cuerpo.copia}` : ''}`, ...(avisoDelSave ? [avisoDelSave] : [])] };
   }
   if (cmd === 'sync') {
     let facts = [];

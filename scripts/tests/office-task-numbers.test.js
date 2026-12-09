@@ -98,7 +98,7 @@ test('T7 Save_DosAlMismoTiempo_UnoEsperaOFalla — @story-8.198 @ac-6', async ()
   const sdir = stateDir();
   board.save(sdir, { pendientes: [row('Base')] }, { now: NOW });
   const run = (titulo) => new Promise((resolve) => {
-    const p = spawn(process.execPath, [BOARD_JS, 'add', `titulo=${titulo}`, 'estado=espera', 'grupo=Hoy', '--state-dir', sdir], { stdio: 'ignore' });
+    const p = spawn(process.execPath, [BOARD_JS, 'add', 'corto=c', `titulo=${titulo}`, 'estado=espera', 'grupo=Hoy', '--state-dir', sdir], { stdio: 'ignore' });
     p.on('exit', (code) => resolve(code));
   });
   const codes = await Promise.all(['Uno', 'Dos', 'Tres', 'Cuatro'].map(run));
@@ -136,7 +136,7 @@ test('T34 Board_Reglas_PedidoEstadoRealEstimada_NoEscribe — @story-8.198 @ac-3
 test('T35 Board_AddSetClose_UnaFila — @story-8.198 @ac-35 @ac-36', () => {
   const sdir = stateDir();
   board.save(sdir, { pendientes: [row('A'), row('B'), row('C', { orden: 3 }), row('D', { orden: 4 })] }, { now: NOW });
-  assert.strictEqual(cli(sdir, ['add', 'titulo=Nueva', 'estado=curso', 'grupo=Hoy']).code, 0);
+  assert.strictEqual(cli(sdir, ['add', 'corto=c', 'titulo=Nueva', 'estado=curso', 'grupo=Hoy']).code, 0);
   assert.strictEqual(byTitle(readRows(sdir), 'Nueva').id, 'T-5');
   assert.strictEqual(cli(sdir, ['set', 'T-3', 'nota=va bien']).code, 0);
   assert.strictEqual(readRows(sdir).find((r) => r.id === 'T-3').nota, 'va bien');
@@ -341,7 +341,7 @@ test('T56 Sync_YAdd_ALaVez_NoDuplicaLaFila — @story-8.198 @ac-47 @ac-58', asyn
   const factFile = path.join(sdir, 'hechos.json');
   fs.writeFileSync(factFile, JSON.stringify([{ tipo: 'curso', clave: 'curso:s1:1', historia: '8.9', quien: 'Sand', titulo: 'Historia nueve', at: at(9, 0) }]));
   const go = (args) => new Promise((resolve) => { const p = spawn(process.execPath, [BOARD_JS, ...args, '--state-dir', sdir], { stdio: 'ignore' }); p.on('exit', resolve); });
-  await Promise.all([go(['sync', '--facts', factFile, '--complete']), go(['add', 'titulo=Historia nueve', 'historia=8.9', 'estado=curso', 'grupo=Hoy'])]);
+  await Promise.all([go(['sync', '--facts', factFile, '--complete']), go(['add', 'corto=c', 'titulo=Historia nueve', 'historia=8.9', 'estado=curso', 'grupo=Hoy'])]);
   assert.strictEqual(readRows(sdir).filter((r) => r.historia === '8.9').length, 1);
 });
 
@@ -1059,7 +1059,7 @@ test('T1 Toca_LineaNueva_LlevaSuHora — @story-8.306 @ac-1 @ac-5', () => {
   assert.strictEqual(saveToca(sdir, ['  Mañana: firmar X  ']).code, 0);
   assert.deepStrictEqual(dates(sdir), { 'Mañana: firmar X': isoAt(NOW) }, 'la clave va sin los espacios de los bordes');
   const later = NOW + HOUR;
-  assert.strictEqual(board.add(sdir, ['titulo=Fila', 'estado=espera'], quiet(later)).code, 0);
+  assert.strictEqual(board.add(sdir, ['corto=c', 'titulo=Fila', 'estado=espera'], quiet(later)).code, 0);
   assert.strictEqual(board.set(sdir, 'T-1', ['nota=otra'], quiet(later)).code, 0);
   assert.strictEqual(board.close(sdir, 'T-1', quiet(later)).code, 0);
   assert.strictEqual(board.sync(sdir, [startedFact(later)], quiet(later)).written, true);
@@ -1201,7 +1201,7 @@ test('T11 Guardar_ConVencidas_Avisa — @story-8.306 @ac-11', () => {
   const sdir = stateDir();
   saveToca(sdir, ['Vencida'], NOW - 30 * HOUR);
   saveToca(sdir, ['Vencida', 'Otra', 'Tercera'], NOW);
-  board.add(sdir, ['titulo=Fila', 'estado=espera'], quiet(NOW));
+  board.add(sdir, ['corto=c', 'titulo=Fila', 'estado=espera'], quiet(NOW));
   const raw = boardRaw(sdir);
   const results = {
     save: board.save(sdir, raw, quiet(NOW)),
@@ -1284,7 +1284,7 @@ test('T17 Tablero_EnPrueba_NoEscribeElReal @story-8.314 @ac-14', (t) => {
   fs.writeFileSync(desde, JSON.stringify({ pendientes: [row('Otra')] }));
   const hechos = path.join(c.b, 'hechos.json');
   fs.writeFileSync(hechos, JSON.stringify([startedFact(NOW)]));
-  const NUEVA = ['titulo=Nueva', 'estado=curso', 'grupo=Hoy'];
+  const NUEVA = ['corto=c', 'titulo=Nueva', 'estado=curso', 'grupo=Hoy'];
   const escriben = [['save', '--from', desde], ['add', ...NUEVA],['set', 'T-1', 'nota=x'], ['close', 'T-1'], ['sync', '--facts', hechos],
     ['restore', copia], ['due', 'confirm', tocaId(linea)], ['due', 'drop', tocaId(linea)]];
   const enlace = path.join(c.b, 'enlace');
@@ -1537,7 +1537,7 @@ test('T67 SaveFrom_BaseVieja_NoEscribe @tablero-unico — un add entre el export
   board.save(sdir, { pendientes: [row('A')] }, quiet(NOW));
   const file = scratch(sdir);
   assert.strictEqual(cli(sdir, ['export', '--to', file]).code, 0);
-  assert.strictEqual(cli(sdir, ['add', 'titulo=De otra sesión', 'estado=espera', 'grupo=Hoy']).code, 0);
+  assert.strictEqual(cli(sdir, ['add', 'corto=c', 'titulo=De otra sesión', 'estado=espera', 'grupo=Hoy']).code, 0);
   const antes = fs.readFileSync(boardFile(sdir), 'utf8');
   const raw = exported(sdir, file);
   raw.pendientes.push(row('Mía'));
@@ -1569,4 +1569,91 @@ test('T68 SaveFrom_SinBase_SoloConForce @tablero-unico — un archivo sin base n
   // una base que no es una huella tampoco pasa
   fs.writeFileSync(file, JSON.stringify({ pendientes: readRows(sdir), meta: { base: 42 } }));
   assert.strictEqual(cli(sdir, ['save', '--from', file]).code, 2);
+});
+
+// ── T-731: el título corto, qué falta y la tabla del dueño ─────────────────────────────────────────────────────────────
+
+test('T-731C1 Add_SinTituloCorto_NoEscribe @t-731 — toda alta lleva corto, de un renglón y hasta 70 letras', () => {
+  const sdir = stateDir();
+  const sin = board.add(sdir, ['titulo=Arreglar el aviso del arranque', 'estado=espera'], { now: NOW });
+  assert.strictEqual(sin.code, 2);
+  assert.match(sin.lines.join('\n'), /una fila nueva lleva corto=/);
+  const largo = board.add(sdir, [`corto=${'x'.repeat(71)}`, 'titulo=Largo', 'estado=espera'], { now: NOW });
+  assert.strictEqual(largo.code, 2);
+  assert.match(largo.lines.join('\n'), /pasa de 70 letras/);
+  const ok = board.add(sdir, [`corto=${'á'.repeat(70)}`, 'titulo=Justo', 'estado=espera', 'falta=tu sí al pedido 12'], { now: NOW });
+  assert.strictEqual(ok.code, 0, ok.lines.join('\n'));
+  assert.deepStrictEqual([byTitle(readRows(sdir), 'Justo').corto.length, byTitle(readRows(sdir), 'Justo').falta], [70, 'tu sí al pedido 12']);
+  assert.strictEqual(fs.existsSync(boardFile(sdir)) && readRows(sdir).length, 1, 'las altas rechazadas no escribieron');
+});
+
+test('T-731C2 Reglas_CortoYFalta_UnRenglon @t-731 — una fila de antes sin corto se guarda; con corto o falta de dos renglones, no', () => {
+  const sdir = stateDir();
+  assert.strictEqual(board.save(sdir, { pendientes: [row('Vieja')] }, { now: NOW }).code, 0, 'sin corto, una fila guardada entera pasa');
+  const dos = board.set(sdir, 'T-1', ['corto=uno\ndos'], { now: NOW });
+  assert.strictEqual(dos.code, 2);
+  const falta = board.set(sdir, 'T-1', ['falta=uno\ndos'], { now: NOW });
+  assert.strictEqual(falta.code, 2);
+  assert.match(falta.lines.join('\n'), /qué falta \(falta\) va en un renglón/);
+  assert.strictEqual(board.set(sdir, 'T-1', ['corto=Vieja, en llano', 'falta=nada tuyo'], { now: NOW }).code, 0);
+  assert.strictEqual(readRows(sdir)[0].corto, 'Vieja, en llano');
+});
+
+test('T-731C3 Sync_FilaNuevaDeHistoria_LlevaCorto @t-731 — la fila que arma un hecho de una historia nace con su título corto', () => {
+  const sdir = stateDir();
+  board.save(sdir, { pendientes: [row('A')] }, { now: NOW });
+  const r = board.sync(sdir, [{ tipo: 'curso', clave: 'curso:s1', historia: '9.12', quien: 'Sand', titulo: 'Una historia con un título larguísimo que no entra', at: NOW }], { now: NOW, complete: true });
+  assert.strictEqual(r.code, 0, r.lines.join('\n'));
+  assert.strictEqual(readRows(sdir).find((x) => x.historia === '9.12').corto, 'Historia 9.12');
+});
+
+test('T-731D1 Tabla_FormatoYOrden @t-731 — renglón de arriba, columnas fijas, por fecha y dentro de cada fecha primero lo del dueño', () => {
+  // miércoles 9/12/2026 a las 10:00: la semana es la del lunes 7/12
+  const now = new Date(2026, 11, 9, 10, 0).getTime();
+  const rows = [
+    { id: 'T-5', titulo: 'Más adelante', corto: 'Algo lejano', estado: 'sin-empezar', grupo: 'Más adelante' },
+    { id: 'T-4', titulo: 'Semana que viene', corto: 'Lo del lunes', estado: 'espera', grupo: 'La semana que viene', falta: 'tu decisión' },
+    { id: 'T-3', titulo: 'Hoy en curso', corto: 'Arreglo de hoy', estado: 'curso', grupo: 'Hoy', orden: 1 },
+    { id: 'T-2', titulo: 'Hoy firma', corto: 'Firma de hoy', estado: 'firma', grupo: 'Hoy', orden: 2, falta: 'tu sí al | pedido 7' },
+    { id: 'T-6', titulo: 'Con hora vieja', corto: 'Se pasó', estado: 'curso', grupo: 'Hoy', pronosticoIso: '2026-12-05T10:00' },
+    { id: 'T-7', titulo: 'Con hora en dos semanas', corto: 'Lejos con hora', estado: 'espera', grupo: 'Hoy', pronosticoIso: '2026-12-22T10:00' },
+    { id: 'T-1', titulo: 'Hecha hoy', estado: 'hecho', realIso: '2026-12-09T08:00' },
+    { id: 'T-8', titulo: 'Hecha ayer', estado: 'hecho', realIso: '2026-12-08T08:00' },
+  ];
+  const lines = board.ownerTable(rows, { now });
+  assert.strictEqual(lines[0], 'Quedan 6 fichas abiertas. Hoy se cerró 1.');
+  assert.strictEqual(lines[2], '| # | Ficha | Pendiente | Estado | Qué falta | Cuándo termina |');
+  assert.deepStrictEqual(lines.slice(4), [
+    '| 1 | T-6 | Se pasó | En curso | — | Atrasada (05/12) |',
+    '| 2 | T-2 | Firma de hoy | Te toca | tu sí al / pedido 7 | Hoy |',
+    '| 3 | T-3 | Arreglo de hoy | En curso | — | Hoy |',
+    '| 4 | T-4 | Lo del lunes | En espera | tu decisión | Semana del 14/12 |',
+    '| 5 | T-7 | Lejos con hora | En espera | — | Semana del 21/12 |',
+    '| 6 | T-5 | Algo lejano | Sin empezar | — | Más adelante |',
+  ]);
+});
+
+test('T-731D2 Tabla_SinCortoYSinSesion @t-731 — sin título corto va el título recortado y se lista al pie; la que perdió su sesión dice «Sin sesión»', () => {
+  const now = new Date(2026, 11, 9, 10, 0).getTime();
+  const largo = 'Un título viejo y larguísimo que cuenta toda la historia de la ficha con detalles técnicos de más';
+  const lines = board.ownerTable([
+    { id: 'T-1', titulo: largo, estado: 'espera', grupo: 'Hoy' },
+    { id: 'T-2', titulo: 'Suelta', corto: 'Suelta', estado: 'espera', grupo: 'Hoy', quien: 'Sin sesión', falta: 'Sin sesión: se paró Sand. Hay que darle otra.' },
+  ], { now });
+  const t1 = lines.find((l) => l.includes('| T-1 |'));
+  const pendiente = t1.split(' | ')[2];
+  assert.ok(Array.from(pendiente).length <= 70 && pendiente.endsWith('…'), pendiente);
+  assert.match(lines.find((l) => l.includes('| T-2 |')), /\| Sin sesión \| Sin sesión: se paró Sand/);
+  assert.strictEqual(lines[lines.length - 1], 'Sin título corto (1): T-1. Se pone con board.js set <T-n> corto="…".');
+});
+
+test('T-731D3 Tabla_PorLaLineaDeComandos @t-731 — board.js table imprime la tabla y no escribe nada', () => {
+  const sdir = stateDir();
+  board.save(sdir, { pendientes: [row('A', { corto: 'La A' })] }, { now: NOW });
+  const before = fs.readFileSync(boardFile(sdir), 'utf8');
+  const r = cli(sdir, ['table']);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /^Quedan 1 ficha abierta\./);
+  assert.match(r.out, /\| 1 \| T-1 \| La A \| En espera \| — \| Hoy \|/);
+  assert.strictEqual(fs.readFileSync(boardFile(sdir), 'utf8'), before);
 });
