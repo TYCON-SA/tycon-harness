@@ -155,15 +155,21 @@ test('T7 el ci.yml corre los escenarios del guion, y cada escenario tiene sus pa
   assert.deepStrictEqual(Object.keys(W.STEP_IDS), [...W.SCENARIOS]);
 });
 
-test('T8 veredicto: una falla anotada como intermitente que hoy pasó avisa y no frena', () => {
-  const known = [{ scenario: 'install-pwsh', step: 'startup-hooks-pwsh', task: 'T-714', why: 'x', match: 'tope', intermittent: true }];
-  const v = W.verdict(report('install-pwsh', 'block', [['install-pwsh', 'ok'], ['startup-hooks-pwsh', 'ok']]), { isWin: true, known });
+test('T8 veredicto: una intermitente que hoy pasó avisa y no frena hasta su fecha de revisión; vencida, frena', () => {
+  const known = [{ scenario: 'install-pwsh', step: 'startup-hooks-pwsh', task: 'T-714', why: 'x', match: 'tope', intermittent: true, until: '2026-12-31' }];
+  const r = report('install-pwsh', 'block', [['install-pwsh', 'ok'], ['startup-hooks-pwsh', 'ok']]);
+  const v = W.verdict(r, { isWin: true, known, today: '2026-12-08' });
   assert.strictEqual(v.code, 0);
   assert.deepStrictEqual(v.stale.map((k) => k.task), ['T-714']);
+  assert.strictEqual(W.verdict(r, { isWin: true, known, today: '2027-01-01' }).code, 1);
+  // el resumen no le pide sacar una anotación vigente
+  assert.doesNotMatch(W.renderMarkdown(r, { code: 0, findings: [], knownFindings: [], stale: [Object.assign({}, known[0], { until: '2999-01-01' })], staleBlocks: [], notMeasured: [] }), /sacá su anotación/);
   const d = tmp();
   const f = path.join(d, 'known.json');
   fs.writeFileSync(f, JSON.stringify({ known: [Object.assign({}, known[0], { intermittent: 'sí' })] }));
   assert.match(String(W.readKnown(f).problem), /intermittent/);
+  fs.writeFileSync(f, JSON.stringify({ known: [Object.assign({}, known[0], { until: undefined })] }));
+  assert.match(String(W.readKnown(f).problem), /fecha de revisión/);
   fs.rmSync(d, { recursive: true, force: true });
 });
 
@@ -181,13 +187,27 @@ test('T9 actualizada sólo si quedó el commit de este árbol con su número: «
 });
 
 test('T9 el repo de juguete: la versión publicada lleva su etiqueta y la nueva la siguiente, en commits distintos', () => {
-  const git = (...a) => spawnSync('git', a, { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
-  const head = git('rev-parse', 'HEAD');
-  const old = git('rev-parse', 'HEAD^1');
   const d = tmp();
-  const pub = W.makeBare(d, { head: old, tag: W.OLD_TAG, name: 'pub.git' });
-  const next = W.makeBare(d, { head, tag: W.NEW_TAG, old, name: 'next.git' });
-  // stable-data: no crea commits ni etiquetas anotadas (sólo clona, mueve main y pone etiquetas livianas sobre commits que ya existen)
+  W.logsIn(path.join(d, 'logs'));
+  // un repo de dos commits propio, con fechas fijas y sin mantenimiento automático de git
+  const src = path.join(d, 'src');
+  fs.mkdirSync(src);
+  const env = Object.assign({}, process.env, { GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
+  const g = (...a) => {
+    const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', src, ...a], { encoding: 'utf8', env });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  g('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(src, 'a'), '1');
+  g('add', 'a');
+  g('commit', '-q', '-m', 'uno');
+  const old = g('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(src, 'a'), '2');
+  g('commit', '-q', '-am', 'dos');
+  const head = g('rev-parse', 'HEAD');
+  const pub = W.makeBare(d, { head: old, tag: W.OLD_TAG, name: 'pub.git', source: src });
+  const next = W.makeBare(d, { head, tag: W.NEW_TAG, old, name: 'next.git', source: src });
   const at = (bare, ref) => spawnSync('git', ['-C', bare, 'rev-parse', '--verify', '-q', `${ref}^{commit}`], { encoding: 'utf8' }).stdout.trim();
   assert.strictEqual(at(pub, 'refs/heads/main'), old);
   assert.strictEqual(at(pub, W.OLD_TAG), old);
