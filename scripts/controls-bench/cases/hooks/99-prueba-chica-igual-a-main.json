@@ -17,7 +17,7 @@
           "setup": [
             "mkdir -p fuente/skills/tycon-pipeline fuente/scripts/setup",
             "cp -R ${SKILLS}/skills/tycon-pipeline/scripts fuente/skills/tycon-pipeline/ && rm -rf fuente/skills/tycon-pipeline/scripts/tests && mkdir -p fuente/skills/tycon-pipeline/scripts/tests && cp ${SKILLS}/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js fuente/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js",
-            "cp -R ${SKILLS}/scripts/lib fuente/scripts/ && cp -R ${SKILLS}/scripts/setup/harness fuente/scripts/setup/",
+            "cp -R ${TCG}/scripts/lib fuente/scripts/ && cp -R ${TCG}/scripts/setup/harness fuente/scripts/setup/",
             "git -C fuente init -q -b main && git -C fuente add -A && git -C fuente -c user.email=b@acme.test -c user.name=b commit -q -m main && git clone -q fuente arnes && rm -rf fuente",
             "git init -q -b main .",
             "mkdir -p skills/tycon-pipeline/scripts/tests && cp arnes/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js"
@@ -46,7 +46,7 @@
           "setup": [
             "mkdir -p fuente/skills/tycon-pipeline fuente/scripts/setup",
             "cp -R ${SKILLS}/skills/tycon-pipeline/scripts fuente/skills/tycon-pipeline/ && rm -rf fuente/skills/tycon-pipeline/scripts/tests && mkdir -p fuente/skills/tycon-pipeline/scripts/tests && cp ${SKILLS}/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js fuente/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js",
-            "cp -R ${SKILLS}/scripts/lib fuente/scripts/ && cp -R ${SKILLS}/scripts/setup/harness fuente/scripts/setup/",
+            "cp -R ${TCG}/scripts/lib fuente/scripts/ && cp -R ${TCG}/scripts/setup/harness fuente/scripts/setup/",
             "git -C fuente init -q -b main && git -C fuente add -A && git -C fuente -c user.email=b@acme.test -c user.name=b commit -q -m main && git clone -q fuente arnes && rm -rf fuente",
             "git init -q -b main .",
             "mkdir -p skills/tycon-pipeline/scripts/tests && cp arnes/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js",
