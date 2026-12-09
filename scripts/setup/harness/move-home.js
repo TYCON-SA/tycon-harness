@@ -615,6 +615,13 @@ function sectionsOfToday(obj, ctx) {
   // escribiría al lado con el nombre nuevo y el archivo quedaría roto para todo lector. Las dos formas con valores distintos tiran LegacyNamesError: quien llama lo trata como configuración rota
   return LN.readKeysDeep(obj, TC.DONDE_CLAVES, { home: ctx.home });
 }
+/** Deja un archivo sólo para quien corre: 0600, o en Windows sin herencia y con control total sólo para su usuario. */
+function onlyForUser(file, platform = process.platform) {
+  if (platform !== 'win32') { fs.chmodSync(file, 0o600); return { ok: true }; }
+  const user = process.env.USERNAME || require('os').userInfo().username;
+  const r = require('child_process').spawnSync('icacls', [file, '/inheritance:r', '/grant:r', `${user}:F`], { windowsHide: true, encoding: 'utf8' });
+  return r.status === 0 ? { ok: true } : { ok: false, reason: `icacls salió ${r.status === null ? 'matado' : r.status}: ${(r.stderr || r.stdout || '').trim().split('\n')[0]}` };
+}
 /** La regla de la fusión: sección por sección, lo de la propia (`own`) gana clave por clave; lo que sólo trae la vieja pasa. */
 function mergeConfigs(old, own) {
   const merged = {};
@@ -633,14 +640,14 @@ function mergeConfigs(old, own) {
  * Acá se funden con la regla de la mudanza (`mergeConfigs`, con los nombres viejos de sección traducidos antes), y la
  * vieja queda como en una mudanza: enlace a la propia, o una copia si el sistema no deja enlazar (Windows sin permiso).
  * Primero guarda una copia de tycon.json al lado suyo (`tycon.json.before-fold-<sello>`, sólo para la persona: trae el
- * permiso de GitHub), nunca en la carpeta del estado (que se lista y se sube) ni en ~/.tycon (que la mudanza revisa).
+ * permiso de la plataforma), nunca en la carpeta del estado (que se lista y se sube) ni en ~/.tycon (que la mudanza revisa).
  * No hace nada si la máquina no vive en ~/.tycon/state, si se mudó de verdad (`migrate_home` hecho: ya fundió), si
  * tycon.json no está o ya es la propia (enlace o copia igual), o si alguno de los dos no se lee como JSON (lo dice).
  * Con la vieja como COPIA, o entera sin nada nuevo, anota en `config-fold.json` (carpeta del estado) su huella y los
  * nombres de las claves ya miradas, nunca los valores: mientras siga igual no se vuelve a fundir, y una clave ya mirada
- * no se vuelve a traer, así la que la persona saca de config.json (el permiso de GitHub, por ejemplo) no vuelve sola. Tampoco corre con una mudanza en curso (su diario existe):
+ * no se vuelve a traer, así la que la persona saca de config.json (un permiso, por ejemplo) no vuelve sola. Tampoco corre con una mudanza en curso (su diario existe):
  * eso lo repara o lo deshace la mudanza. En Windows los tres archivos quedan sólo para la persona (`restrictToUser`,
- * como `config set github.token`), porque el 0600 no aplica ahí.
+ * igual que cuando se guarda un permiso con `config set`), porque el 0600 no aplica ahí.
  * `symlink` y `restrict` se cambian en las pruebas (Windows sin permiso de enlazar). Devuelve si fundió.
  */
 function foldSplitConfig(ctx, { log = () => {}, symlink = (target, at) => fs.symlinkSync(target, at, 'file'), restrict = null } = {}) {
@@ -681,7 +688,7 @@ function foldSplitConfig(ctx, { log = () => {}, symlink = (target, at) => fs.sym
     || (isObject(v) && isObject(ownToday[k]) && Object.keys(v).some((s) => !(s in ownToday[k]))));
   if (!brings) { if (!isLink(p.oldConfig)) remember(); return false; }
   const merged = mergeConfigs(oldToday, ownToday);
-  const toUser = restrict || ((f) => require('./github-auth.js').restrictToUser(f, { platform: ctx.platform }));
+  const toUser = restrict || ((f) => onlyForUser(f, ctx.platform));
   const onlyUser = (f) => { try { const r = toUser(f); if (r && r.ok === false) log(`no pude dejar ${f} sólo para tu usuario (${r.reason})`); } catch (e) { log(`no pude dejar ${f} sólo para tu usuario (${e.message})`); } };
   // un nombre que no pisa otro respaldo (dos fusiones en el mismo segundo)
   let backup = `${p.oldConfig}.before-fold-${stamp()}`;
