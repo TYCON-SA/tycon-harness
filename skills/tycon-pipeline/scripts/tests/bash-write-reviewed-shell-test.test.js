@@ -167,7 +167,21 @@ test('T6 LaPruebaQueCorreNoEsLaComparada_Frena', () => {
   fs.writeFileSync(path.join(otra, 'scripts', 'tests', 'registro.test.sh'), ESCRIBE_EL_REGISTRO.replace(/^HOME=.*\n/m, ''));
   fs.symlinkSync(path.join(e.copia, 'scripts', 'tools', 'registro.sh'), path.join(e.copia, 'scripts', 'tests', 'enlace.test.sh'));
   fs.writeFileSync(path.join(e.copia, 'scripts', 'tests', 'nueva.test.sh'), ESCRIBE_EL_REGISTRO);
+  // `registro.test.sh""2` corre este otro archivo, no la prueba que se compara con main
+  fs.writeFileSync(path.join(e.copia, 'scripts', 'tests', 'registro.test.sh2'), ESCRIBE_EL_REGISTRO.replace(/^HOME=.*\n/m, ''));
+  const prueba = path.join(e.copia, 'scripts', 'tests', 'registro.test.sh');
+  const enlace = path.join(e.raiz, 'enlace');
+  fs.symlinkSync(prueba, enlace);
+  const duro = path.join(e.raiz, 'duro');
+  fs.linkSync(prueba, duro);
+  const fuente = path.join(e.raiz, 'fuente.sh');
   for (const c of [
+    `cat ${fuente} > '/'${prueba.slice(1)}; bash scripts/tests/registro.test.sh`,
+    `cat ${fuente} > "${e.copia}"/scripts/tests/registro.test.sh; bash scripts/tests/registro.test.sh`,
+    'bash scripts/tests/registro.test.sh""2',
+    `cat ${fuente} > ${enlace}; bash scripts/tests/registro.test.sh`,
+    `cat ${fuente} > ${duro}; bash scripts/tests/registro.test.sh`,
+    `cat ${fuente} >| ${prueba}; bash scripts/tests/registro.test.sh`,
     // (un subshell, `(cd X && bash …)`, y `env -C X bash …` no los resuelve el lector de guiones, con o sin esta
     // excepción: quedan aparte)
     `cd ${otra} && bash scripts/tests/registro.test.sh`,

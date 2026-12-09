@@ -54,16 +54,20 @@ function pruebasQueSoloCorre(cmd, cwd, sesion = cwd) {
   const destinos = [];
   for (const tramo of partes) {
     let resto = tramo;
-    for (const m of tramo.matchAll(/(\d*)(&?>>?)(&?)[ \t]*("[^"]*"|'[^']*'|[^\s;&|<>]+)?/g)) {
+    // el destino es la palabra entera hasta un blanco o un separador; con comillas (`'/'ruta`, `"/a"b`) el shell la
+    // arma de otro modo que el que se lee acá: no se exime
+    for (const m of tramo.matchAll(/(\d*)(&?>[>|]?)(&?)[ \t]*([^\s;&|<>]+)?/g)) {
       resto = resto.replace(m[0], ' ');
       if (m[3] && /^\d+$/.test(m[4] || '')) continue;
-      const destino = String(m[4] || '').replace(/^(['"])(.*)\1$/, '$2');
-      if (!destino || m[3] || /[$*?~[\]]/.test(destino) || !path.isAbsolute(destino)) return null;
+      const destino = String(m[4] || '');
+      if (!destino || m[3] || /['"$*?~[\]]/.test(destino) || !path.isAbsolute(destino)) return null;
       destinos.push(destino);
     }
     const w = palabras(resto).filter((x) => x !== '');
     if (!w.length) return null;
     if (LEEN_LA_SALIDA.has(w[0])) continue;
+    // el tramo que corre la prueba, sin comillas: `registro.test.sh""2` corre otro archivo que el que se compara
+    if (/['"]/.test(resto)) return null;
     if (!['bash', 'sh'].includes(w[0]) || !w[1] || w[1].startsWith('-') || /[$*?~[\]]/.test(w[1])) return null;
     if (!PRUEBA_DE_SHELL.test(path.basename(w[1]))) return null;
     // desde la carpeta del comando y desde la de la sesión tiene que ser el mismo archivo
@@ -72,18 +76,32 @@ function pruebasQueSoloCorre(cmd, cwd, sesion = cwd) {
     try { if (fs.realpathSync.native(path.resolve(sesion || cwd, w[1])) !== real) return null; } catch (_) { return null; }
     pruebas.push(real);
   }
-  // un `>` dentro de la copia de una prueba puede cambiarla, o cambiar lo que ella lee, antes de que corra
+  // un `>` dentro de la copia de una prueba puede cambiarla, o cambiar lo que ella lee, antes de que corra. Se compara
+  // por archivo (dispositivo e inodo), no por la ruta escrita: un enlace o otro nombre del mismo disco
+  // (`/System/Volumes/Data/…` en Mac) llegan al mismo lugar. Un destino que es un enlace, o un archivo con más de un
+  // nombre (un enlace duro puede ser la prueba misma), no se exime
+  const mismo = (a, b) => Boolean(a && b && a.dev === b.dev && a.ino === b.ino);
+  const st = (p) => { try { return fs.statSync(p); } catch (_) { return null; } };
+  for (const destino of destinos) {
+    if (destino === '/dev/null') continue;
+    let l = null;
+    try { l = fs.lstatSync(destino); } catch (_) { /* no existe: lo crea la redirección */ }
+    if (l && (l.isSymbolicLink() || l.nlink > 1)) return null;
+  }
   for (const prueba of pruebas) {
     let copia = null;
     for (let d = path.dirname(prueba); ; d = path.dirname(d)) {
       if (fs.existsSync(path.join(d, '.git'))) { copia = d; break; }
       if (path.dirname(d) === d) return null;
     }
+    const deLaCopia = st(copia);
+    if (!deLaCopia) return null;
     for (const destino of destinos) {
-      let real = path.resolve(destino);
-      try { real = fs.realpathSync.native(path.dirname(real)) + path.sep + path.basename(real); } catch (_) { /* queda la escrita */ }
-      const rel = path.relative(copia, real);
-      if (!rel || (!rel.startsWith('..') && !path.isAbsolute(rel))) return null;
+      if (destino === '/dev/null') continue;
+      for (let d = path.resolve(destino); ; d = path.dirname(d)) {
+        if (mismo(st(d), deLaCopia)) return null;
+        if (path.dirname(d) === d) break;
+      }
     }
   }
   return pruebas.length ? new Set(pruebas) : null;
