@@ -15,7 +15,7 @@
  *                     después `harness.js doctor` y los ganchos de arranque con su tiempo
  *   install-gitbash   lo mismo con `get-harness.sh` desde el bash de Git
  *   update-published  una máquina con la versión anterior (el primer padre del commit que se prueba: lo que hoy está
- *                     publicado), con el estado en el lugar de siempre (`~/.claude/.tycon-pipeline`) y el piloto de
+ *                     publicado), con el estado en el lugar de siempre (`legacyStateDir()` de tycon-home.js) y el piloto de
  *                     BMAD 7 en `all`, que se actualiza a este árbol con el actualizador DE LA VERSIÓN VIEJA; después
  *                     doctor y los ganchos de arranque
  *   edges             sqlite3 de verdad fuera del PATH del proceso (lo tiene que encontrar engram-upgrade.js) y las
@@ -239,7 +239,7 @@ async function startServer(work, bare, dirName = 'server') {
 /** Una carpeta de usuario nueva, con Claude Code «instalado» (su `~/.claude.json`, que el arnés nunca crea). */
 function makeHome(work, id) {
   const home = path.join(work, 'users', id);
-  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.mkdirSync(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).claudeDir(home), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude.json'), '{}\n');
   return home;
 }
@@ -394,7 +394,7 @@ async function scenarioInstall(report, work, shell) {
 }
 
 /**
- * La máquina del caso T-710: la versión publicada, con el estado en `~/.claude/.tycon-pipeline` (se crea antes de
+ * La máquina del caso T-710: la versión publicada, con el estado en la carpeta vieja (`legacyStateDir()`; se crea antes de
  * instalar: así queda una máquina instalada de antes de la casa propia) y el piloto de BMAD 7 en `all` en el árbol en
  * uso (lo que trae la capa del equipo). Una sesión que arranca con ella, y después el actualizador de esa versión, con la
  * política del equipo (`auto`), hacia este árbol.
