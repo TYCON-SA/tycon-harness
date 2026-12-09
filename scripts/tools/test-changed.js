@@ -421,7 +421,14 @@ function realDeps(repo, env) {
     weights: () => {
       try {
         const w = JSON.parse(fs.readFileSync(path.join(repo, 'scripts', 'ci', 'suites-weights.json'), 'utf8'));
-        return w.github && w.github.weights ? w.github : w;
+        // el juego que reparte el corredor portable de la CI de los pedidos, leído de su código para no repetir su
+        // nombre; si no se encuentra, el de la validación de cada rama
+        let set = 'pr';
+        try {
+          const m = /readWeights\(.*'suites-weights\.json'\),\s*'([A-Za-z0-9_-]+)'\)/.exec(fs.readFileSync(path.join(repo, 'scripts', 'tests', 'portable-suites.test.sh'), 'utf8'));
+          if (m && w[m[1]] && w[m[1]].weights) set = m[1];
+        } catch (_) { /* sin el corredor, el de la validación */ }
+        return w[set] && w[set].weights ? w[set] : w;
       } catch (_) { return { default: 3, weights: {} }; }
     },
     benchHooks: () => {
