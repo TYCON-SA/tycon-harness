@@ -45,9 +45,16 @@ function hasReal(env) {
   };
 }
 
+/** El texto que se le dice a la persona en Windows sin winget (lo trae el «Instalador de aplicaciones», que puede faltar). */
+const SIN_WINGET = 'winget install --id=astral-sh.uv -e , después de sumar winget, que esta máquina no tiene (viene con el «Instalador de aplicaciones» de la Microsoft Store); o con scoop: scoop install uv ; o con el instalador oficial (https://docs.astral.sh/uv/getting-started/installation/)';
+
 /** El comando que instala `uv` con el gestor de esta máquina. */
 function comandoUv(platform, has) {
-  if (platform === 'win32') return 'winget install --id=astral-sh.uv -e';
+  if (platform === 'win32') {
+    if (has('winget')) return 'winget install --id=astral-sh.uv -e';
+    if (has('scoop')) return 'scoop install uv';
+    return SIN_WINGET;
+  }
   if (has('brew')) return 'brew install uv';
   if (platform === 'darwin') return 'falta Homebrew (https://brew.sh); con Homebrew: brew install uv';
   if (has('dnf')) return 'sudo dnf install -y uv';
@@ -65,9 +72,10 @@ function check({ run, env = process.env, platform = process.platform, has } = {}
   const m = /uv\s+(\d+\.\d+\.\d+)/.exec(String(v.stdout || ''));
   const version = m ? m[1] : null;
   const py = correr('uv', ['python', 'find', PYTHON_MIN]);
-  // en Windows, Python por winget, como `uv` y lo demás de la guía de alta: `uv` lo encuentra.
-  // En Mac y Linux, `uv python install`: no pide administrador y no depende de la versión de la distribución
-  if (!py || py.error || py.status !== 0) return { ok: false, falta: 'python', version, comando: platform === 'win32' ? `winget install --id=Python.Python.${PYTHON_A_INSTALAR} -e` : `uv python install ${PYTHON_A_INSTALAR}` };
+  // en Windows con winget, Python por winget, como `uv` y lo demás de la guía de alta: `uv` lo encuentra. Sin winget, y
+  // en Mac y Linux, `uv python install`: no pide administrador y no depende de la versión de la distribución
+  const pythonPorWinget = platform === 'win32' && hay('winget');
+  if (!py || py.error || py.status !== 0) return { ok: false, falta: 'python', version, comando: pythonPorWinget ? `winget install --id=Python.Python.${PYTHON_A_INSTALAR} -e` : `uv python install ${PYTHON_A_INSTALAR}` };
   return { ok: true, falta: null, version, comando: null };
 }
 
