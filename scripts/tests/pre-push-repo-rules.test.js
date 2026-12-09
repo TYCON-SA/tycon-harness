@@ -265,7 +265,8 @@ test('T17 PrePush_PruebasDeLoTocado_SoloRapidasConTope @story-10.3 @ac-16 — T1
   const { argv, cwd } = JSON.parse(fs.readFileSync(path.join(lab.casa, 'test-changed-args.json'), 'utf8'));
   assert.ok(argv.includes('--pre-push'), argv.join(' '));
   const presupuesto = Number(argv[argv.indexOf('--budget') + 1]);
-  assert.ok(presupuesto > 0 && presupuesto <= 90, `presupuesto ${presupuesto}`);
+  // un tope propio de 90 s, aparte del minuto de las reglas
+  assert.ok(presupuesto > 60 && presupuesto <= 90, `presupuesto ${presupuesto}`);
   // la copia ya se borró: se compara el nombre de su carpeta (cwd sale con el enlace del TMPDIR resuelto y --repo no)
   const repoDir = argv[argv.indexOf('--repo') + 1];
   assert.match(path.basename(repoDir), /^tycon-reglas-/, repoDir);

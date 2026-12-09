@@ -197,22 +197,26 @@ function upstreamWarning(upstream) {
   return `⚠️  test-changed: esta rama sigue a ${upstream}, no a origin/main; las suites que miran el diff comparan contra esa (la CI compara contra main). Para alinearlas: git branch --set-upstream-to=origin/main`;
 }
 
-/** Los ganchos del banco cuyo guion es un archivo tocado, por su nombre en el banco y sin repetir. */
+/**
+ * Los guiones del banco que son un archivo tocado, por el nombre de su archivo y sin repetir: la clave de un caso del
+ * banco es `<archivo del guion>::<id>` (runner.js, `claveDeCaso`), no la descripción del gancho, que se repite y cambia.
+ */
 function touchedHooks({ hooks, files }) {
   const tocados = new Set(files);
   const out = [];
   for (const h of hooks) {
-    if (!h || typeof h.script !== 'string' || typeof h.hook !== 'string') continue;
+    if (!h || typeof h.script !== 'string') continue;
     const rel = h.script.replace(/^\$\{TCG\}\//, '').replace(/^\$\{SKILLS\}\//, '').replace(/^\$\{FIXTURE\}\/tcg\//, '');
-    if (rel.startsWith('$') || !tocados.has(rel) || out.includes(h.hook)) continue;
-    out.push(h.hook);
+    const nombre = path.posix.basename(rel);
+    if (rel.startsWith('$') || !tocados.has(rel) || out.includes(nombre)) continue;
+    out.push(nombre);
   }
   return out;
 }
 
-/** Los argumentos del banco para un gancho: con el separador, para no arrastrar a otro cuyo nombre empiece igual. */
-function benchArgs(hook, jsonFile) {
-  return ['--tool', 'claude', '--only', `${hook}::`, '--baseline', 'check', '--json', jsonFile];
+/** Los argumentos del banco para un guion: con el separador, para no arrastrar a otro cuyo nombre termine igual. */
+function benchArgs(script, jsonFile) {
+  return ['--tool', 'claude', '--only', `${script}::`, '--baseline', 'check', '--json', jsonFile];
 }
 
 function exitCode({ red, left, notMeasured }) {
@@ -242,6 +246,7 @@ function runAll(opts, d) {
   if (ch.error) return noMedido(ch.error);
   const files = ch.files;
   cuenta.files = files.length;
+  if (!files.length) return terminar(0, `✅ test-changed: nada tocado contra ${opts.base}: no hay pruebas que correr`);
   const aviso = upstreamWarning(d.upstream());
   if (aviso) say(aviso);
   say(`test-changed: base ${opts.base} · ${files.length} archivo(s) tocado(s)${opts.prePush ? ' · desde el empuje' : ''}`);
@@ -290,9 +295,10 @@ function runAll(opts, d) {
   }
   const rojas = [];
   let sinMedir = null;
+  const queda = () => (opts.deadline ? opts.deadline - Date.now() : null);
   try {
     if (n > 0) {
-      const res = d.runPortables(elegidas.run);
+      const res = d.runPortables(elegidas.run, queda());
       cuenta.ran = n;
       for (const r of res.red || []) rojas.push(r);
       if (res.code !== 0 && !(res.red || []).length) {
@@ -305,15 +311,18 @@ function runAll(opts, d) {
     cuenta.bench = hooks.length;
     if (!hooks.length) say('test-changed: banco: lo tocado no es el guion de ningún gancho del banco');
     for (const h of hooks) {
-      const b = d.runBench(h);
+      const t = queda();
+      if (t !== null && t <= 0) { cuenta.left += 1; say(`🟡 banco · ${h}: no quedó tiempo del tope; lo corre la CI`); continue; }
+      const b = d.runBench(h, t);
       if (b.code === 0) say(`✅ banco · ${h}: ${b.cases} caso(s)`);
-      else if (b.code === 3) { cuenta.left += 1; say(`🟡 banco · ${h}: el filtro no dejó ningún caso en esta máquina`); }
+      else if (b.code === 3 || b.code === 77) { cuenta.left += 1; say(`🟡 banco · ${h}: ${b.code === 77 ? (b.message || 'no medido') : 'el filtro no dejó ningún caso en esta máquina'}`); }
       else rojas.push({ ruta: `banco · ${h}`, tail: b.message || `salió ${b.code}`, sola: false, cmd: `node scripts/controls-bench/runner.js ${benchArgs(h, '<archivo>').join(' ')}` });
     }
     if (!opts.prePush) {
       const r = d.runRules();
       if (r.code !== 0) rojas.push({ ruta: `regla del repo ${r.failed || ''}`.trim(), tail: r.tail || `salió ${r.code}`, sola: false, cmd: r.failed ? `node ${r.failed}` : null });
-      else say(`✅ reglas del repo: ${REPO_RULES.length} en verde`);
+      else if (!r.ran) sinMedir = sinMedir || 'no encontré ninguna de las reglas del repo en este árbol';
+      else say(`✅ reglas del repo: ${r.ran} en verde`);
     }
   } finally {
     if (suelta) { try { suelta(); } catch (_) { /* el registro se descarta con el proceso */ } }
@@ -359,6 +368,14 @@ function realDeps(repo, env) {
   const tmpRoot = fs.mkdtempSync(path.join(safeTmp(env), 'test-changed-'));
   const skillsRepo = skillsRepoOf(repo);
   const suitesJson = JSON.parse(fs.readFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), 'utf8'));
+  // el bash con el que el arnés corre sus guiones: en Windows, `bash` a secas puede ser el lanzador de WSL
+  let bash = 'bash';
+  let bashWhy = '';
+  try {
+    const f = require(path.join(__dirname, '..', 'lib', 'git-bash.js')).findGitBash({ env });
+    bash = f.path;
+    bashWhy = f.reason || '';
+  } catch (_) { bash = process.platform === 'win32' ? null : 'bash'; bashWhy = 'no pude cargar scripts/lib/git-bash.js'; }
   let turn = null;
   try { turn = require(path.join(__dirname, 'heavy-turn.js')); } catch (_) { turn = null; }
   const turnApi = turn && typeof turn.gateStarted === 'function' ? {
@@ -417,9 +434,13 @@ function realDeps(repo, env) {
       }
       return out;
     },
-    runPortables: (only) => {
-      const r = spawnSync('bash', [path.join(repo, 'scripts', 'tests', 'portable-suites.test.sh')],
-        { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024 });
+    runPortables: (only, ms) => {
+      if (!bash) return { code: 77, message: `no encontré bash para el corredor portable (${bashWhy})` };
+      // con un tope (el empuje), SIGKILL al bash: el vigía del corredor ve que su bash ya no está y corta las suites
+      const r = spawnSync(bash, [path.join(repo, 'scripts', 'tests', 'portable-suites.test.sh')],
+        Object.assign({ cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024 },
+          ms !== null && ms !== undefined ? { timeout: Math.max(1, ms), killSignal: 'SIGKILL' } : {}));
+      if (r.error && r.error.code === 'ETIMEDOUT') return { code: 77, message: 'pasó el tope con las suites corriendo: las corté' };
       if (r.error) return { code: 77, message: `no pude lanzar el corredor portable: ${r.error.message}` };
       const out = String(r.stdout || '').split('\n');
       const red = [];
@@ -438,22 +459,26 @@ function realDeps(repo, env) {
       const last = lineas(r.stdout).concat(lineas(r.stderr)).slice(-3).join(' · ');
       return { code: r.status === null ? 1 : r.status, red, notMeasured, message: last };
     },
-    runBench: (hook) => {
+    runBench: (hook, ms) => {
       const home = fs.mkdtempSync(path.join(tmpRoot, 'banco-'));
       const json = path.join(home, 'banco.json');
       const r = spawnSync(process.execPath, [path.join(repo, 'scripts', 'controls-bench', 'runner.js')].concat(benchArgs(hook, json)),
-        { cwd: repo, env: Object.assign(cleanEnv(env), { HOME: home, USERPROFILE: home, TMPDIR: safeTmp(env) }), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+        Object.assign({ cwd: repo, env: Object.assign(cleanEnv(env), { HOME: home, USERPROFILE: home, TMPDIR: safeTmp(env) }), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
+          ms !== null && ms !== undefined ? { timeout: Math.max(1, ms), killSignal: 'SIGKILL' } : {}));
+      if (r.error && r.error.code === 'ETIMEDOUT') return { code: 77, cases: 0, message: 'pasó el tope; lo corre la CI' };
       let cases = 0;
       try { cases = JSON.parse(fs.readFileSync(json, 'utf8')).ran || 0; } catch (_) { /* sin reporte, lo dice su salida */ }
       return { code: r.status === null ? 1 : r.status, cases, message: lineas(r.stdout).concat(lineas(r.stderr)).slice(-TAIL).join('\n') };
     },
     runRules: () => {
+      let ran = 0;
       for (const s of REPO_RULES) {
         if (!fs.existsSync(path.join(repo, s))) continue;
         const r = spawnSync(process.execPath, [s], { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
         if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
+        ran += 1;
       }
-      return { code: 0 };
+      return { code: 0, ran };
     },
     turn: turnApi,
     gates: (line) => {
@@ -478,6 +503,8 @@ function main(argv, env) {
   }
   if (!isHarness(repo)) { console.error(`test-changed: ${repo} no es un clon del arnés (le falta el selector, la lista de suites o el corredor portable): el comando es para el repo del arnés`); return 2; }
   const d = realDeps(repo, env);
+  // en el empuje el presupuesto es también un tope: lo que no terminó a tiempo se corta y queda sin medir
+  if (opts.prePush) opts.deadline = Date.now() + opts.budget * 1000;
   try {
     return runAll(opts, d).code;
   } finally {

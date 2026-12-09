@@ -84,6 +84,9 @@ test('T2 TestChanged_Plan_LasMismasPortablesQueElPedido @story-10.3 @ac-2', () =
   assert.deepStrictEqual(r.run.sort(), ['tests/a.test.js', 'tests/x/dup.test.js', 'tests/y/dup.test.js']);
   assert.equal(r.all.length, 5, 'la que pide az no es portable');
   assert.equal(r.allSkipped, false);
+  // lo que sale RUN nunca se saltea, aunque su nombre también venga en SKIP
+  const ambos = tc.portablesToRun({ planText: 'RUN\t/r/scripts/tests/b.test.js\nSKIP\tb.test.js\n', suites: SUITES, ...DIRS });
+  assert.ok(ambos.run.includes('tests/b.test.js'), ambos.run.join(' '));
 });
 
 test('T3 TestChanged_Selector_LosArgumentosDelPedido @story-10.3 @ac-2', () => {
@@ -120,10 +123,12 @@ test('T5 TestChanged_Banco_SoloLosGanchosTocados @story-10.3 @ac-4', () => {
     { hook: 'aviso', script: '${FIXTURE}/tcg/scripts/hooks/aviso.js' },
     { hook: 'raro', script: '${FIXTURE}/correr.sh' },
   ];
-  assert.deepStrictEqual(tc.touchedHooks({ hooks: casos, files: ['scripts/hooks/freno.sh', 'skills/tycon-pipeline/scripts/hook-post-edit.js', 'scripts/hooks/aviso.js'] }), ['freno.sh', 'post-edit', 'aviso']);
+  // la clave de un caso del banco es <archivo del guion>::<id>: se filtra por el archivo, una vez por guion
+  const conProsa = casos.concat([{ hook: 'freno.sh (repetido con otra prosa)', script: '${TCG}/scripts/hooks/freno.sh' }]);
+  assert.deepStrictEqual(tc.touchedHooks({ hooks: conProsa, files: ['scripts/hooks/freno.sh', 'skills/tycon-pipeline/scripts/hook-post-edit.js', 'scripts/hooks/aviso.js'] }), ['freno.sh', 'hook-post-edit.js', 'aviso.js']);
   assert.deepStrictEqual(tc.touchedHooks({ hooks: casos, files: ['guides/x.md'] }), []);
   const a = tc.benchArgs('freno.sh', '/t/banco.json');
-  assert.equal(a[a.indexOf('--only') + 1], 'freno.sh::', 'con el separador: no arrastra «freno.sh (otra forma)»');
+  assert.equal(a[a.indexOf('--only') + 1], 'freno.sh::', 'con el separador: no arrastra los casos de freno-otro.sh ni de otro.freno.sh');
   assert.deepStrictEqual(a.slice(a.indexOf('--tool'), a.indexOf('--tool') + 2), ['--tool', 'claude']);
   assert.deepStrictEqual(a.slice(a.indexOf('--baseline'), a.indexOf('--baseline') + 2), ['--baseline', 'check']);
 });
@@ -131,6 +136,9 @@ test('T5 TestChanged_Banco_SoloLosGanchosTocados @story-10.3 @ac-4', () => {
 test('T6 TestChanged_ReglasDelRepo_LaListaDelPrePush @story-10.3 @ac-5', () => {
   const { SUITES: deLasReglas } = require(path.join(RAIZ, 'scripts', 'hooks', 'pre-push-repo-rules.js'));
   assert.strictEqual(tc.REPO_RULES, deLasReglas);
+  const sinReglas = tc.runAll(OPTS, deps({ runRules: () => ({ code: 0, ran: 0 }) }));
+  assert.equal(sinReglas.code, 77, 'sin ninguna regla corrida no puede decir «en verde»');
+  assert.match(sinReglas.lines.join('\n'), /reglas del repo/);
 });
 
 // la corrida entera con los procesos de juguete: cada uno devuelve lo que se le pida
@@ -149,7 +157,7 @@ function deps(over = {}) {
     benchHooks: () => [],
     runPortables: (only) => { llamadas.runner.push(only); return { code: 0, green: only, red: [] }; },
     runBench: (hook) => { llamadas.bench.push(hook); return { code: 0, cases: 2 }; },
-    runRules: () => { llamadas.rules.push(true); return { code: 0 }; },
+    runRules: () => { llamadas.rules.push(true); return { code: 0, ran: 4 }; },
     turn: null,
     gates: (line) => llamadas.gates.push(line),
     out: () => {},
@@ -205,6 +213,12 @@ test('T8 TestChanged_Salida_LosCincoCodigos @story-10.3 @ac-7', () => {
   const verde = tc.runAll(OPTS, deps());
   assert.equal(verde.code, 0);
   assert.match(verde.lines[verde.lines.length - 1], /verde/);
+  // nada tocado contra la base (una punta que ya está en main): lo dice y no corre nada
+  const vacio = deps({ changedFiles: () => ({ files: [] }) });
+  const rv = tc.runAll(OPTS, vacio);
+  assert.equal(rv.code, 0);
+  assert.match(rv.lines.join('\n'), /nada tocado/);
+  assert.equal(vacio.llamadas.runner.length + vacio.llamadas.rules.length, 0);
   const mal = spawnSync(process.execPath, [GUION, '--verbose', '5'], { encoding: 'utf8' });
   assert.equal(mal.status, 2);
 });
@@ -236,6 +250,10 @@ test('T10 TestChanged_Presupuesto_NombraLasQueQuedan @story-10.3 @ac-9', () => {
   const run = tc.runAll(OPTS, d);
   assert.equal(run.code, 3);
   assert.match(run.lines.join('\n'), /quedan \d+ para la CI/);
+  const empuje = deps({ weights: () => ({ default: 3, weights: { 'a.test.js': 20 } }) });
+  const rpp = tc.runAll({ ...OPTS, prePush: true, budget: 90 }, empuje);
+  assert.equal(rpp.code, 3);
+  assert.deepStrictEqual(empuje.llamadas.runner[0].sort(), ['tests/x/dup.test.js', 'tests/y/dup.test.js'], 'en el empuje la de 20 s no corre');
 });
 
 test('T11 TestChanged_TocaElCorredor_LaCICorreTodas @story-10.3 @ac-10', () => {
@@ -260,6 +278,9 @@ test('T12 TestChanged_SinPoderDecidir_NoMedido @story-10.3 @ac-11', () => {
     assert.match(r.lines.join('\n'), /no medido/i);
     assert.equal(d.llamadas.runner.length, 0);
   }
+  const cortado = tc.runAll(OPTS, deps({ runPortables: () => ({ code: 77, red: [], message: 'pasó el tope con las suites corriendo' }) }));
+  assert.equal(cortado.code, 77);
+  assert.match(cortado.lines.join('\n'), /pasó el tope/);
 });
 
 test('T13 TestChanged_SinPortablesElegidas_ComoLaCI @story-10.3 @ac-12', () => {

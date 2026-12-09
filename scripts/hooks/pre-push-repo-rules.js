@@ -40,7 +40,10 @@ const SUITES = [
 const CAP_MS = Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0 ? Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) : 60000;
 // Las pruebas de lo tocado: el comando del commit que viaja y su tope propio, que la misma variable sólo puede bajar
 const TEST_CHANGED = 'scripts/tools/test-changed.js';
-const TEST_CHANGED_CAP_MS = Math.min(90000, CAP_MS);
+const TEST_CHANGED_CAP_MS = Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0 ? Math.min(90000, CAP_MS) : 90000;
+// el comando corta solo al llegar a su presupuesto; este margen le deja limpiar (el portón anotado, su carpeta) antes de
+// que el gancho lo corte a él
+const TEST_CHANGED_GRACE_MS = 10000;
 const ZERO = /^0+$/;
 const TAIL = 15;
 
@@ -119,7 +122,7 @@ function probarLoTocado(dir, deadline) {
   delete env.NODE_TEST_CONTEXT;
   for (const k of Object.keys(env)) if (/^(GIT_|TYCON_)/.test(k)) delete env[k];
   const r = spawnSync(process.execPath, [guion, '--pre-push', '--budget', String(Math.max(1, Math.floor(queda / 1000))), '--repo', dir],
-    { windowsHide: true, cwd: dir, env, stdio: ['ignore', 2, 2], timeout: queda, killSignal: 'SIGTERM' });
+    { windowsHide: true, cwd: dir, env, stdio: ['ignore', 2, 2], timeout: queda + TEST_CHANGED_GRACE_MS, killSignal: 'SIGKILL' });
   if (cortado) return 'el empuje se cortó con las pruebas de lo tocado corriendo.';
   const nota = 'por ahora sólo informa: el empuje sale';
   if (r.error && r.error.code === 'ETIMEDOUT') decir(`pruebas de lo tocado: pasaron su tope de ${TEST_CHANGED_CAP_MS / 1000} s y quedaron sin medir (${nota}).`);
