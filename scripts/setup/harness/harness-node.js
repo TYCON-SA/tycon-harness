@@ -540,7 +540,20 @@ function doctorLevel(json, hooks) {
  * Lo que `doctor` dice del Node del arnés: `{ level: ok|warn|info, line, json }`. Nunca `fail`. Con
  * `health` (la comprobación de salud de una actualización) no recalcula la huella del binario: `verified: null`.
  */
-function doctorFacts({ tree = DEFAULT_TREE, env = process.env, platform = process.platform, arch = process.arch, health = false, settingsFile = null } = {}) {
+/**
+ * Qué decirle a la persona cuando hay hooks que todavía no usan el Node del arnés. El arranque corre el aplicador
+ * siempre, y el aplicador los pasa al Node del arnés cuando lo encuentra: si el aplicador todavía no corrió desde que se
+ * instaló el Node, los acomoda el arranque siguiente y no hace falta ningún comando. Si ya corrió después y siguen así,
+ * el arranque no pudo: ahí va el comando. Sin una de las dos horas, las dos cosas. `instaladoEn`, `aplicadoEn`: ms o NaN.
+ */
+function textoDeHooks({ instaladoEn, aplicadoEn, comando }) {
+  const sabe = Number.isFinite(instaladoEn) && Number.isFinite(aplicadoEn);
+  if (sabe && aplicadoEn > instaladoEn) return `: corré \`${comando}\``;
+  if (sabe) return ': los acomoda el arranque siguiente';
+  return `: los acomoda el arranque siguiente; si siguen así, corré \`${comando}\``;
+}
+
+function doctorFacts({ tree = DEFAULT_TREE, env = process.env, platform = process.platform, arch = process.arch, health = false, settingsFile = null, lastApply = null } = {}) {
   const json = { own: null, version: null, expected: null, path: null, verified: null, hooks: { own: null, path_node: null }, form: null, switch: isOff(env) ? 'off' : 'on', reason: null };
   try {
     const p = TH.harnessNode({ env, platform });
@@ -577,7 +590,12 @@ function doctorFacts({ tree = DEFAULT_TREE, env = process.env, platform = proces
     }
     const parts = [`Node del arnés: ${interp.version}, el propio (${json.path})`];
     parts.push(json.verified === null ? 'huella del binario sin recalcular (comprobación de salud)' : json.verified ? 'huella del binario igual a la de la lista' : 'la huella del binario NO es la de la lista');
-    if (hooks && (hooks.path_node > 0 || hooks.other > 0)) parts.push(`hooks: ${hooks.own} de ${hooks.total} con el Node del arnés${hooks.other ? ` (${hooks.other} con otro Node)` : ''}: corré \`${nodeFloor().repairCommand(env, platform)}\``);
+    if (hooks && (hooks.path_node > 0 || hooks.other > 0)) {
+      let instaladoEn = NaN;
+      try { instaladoEn = Date.parse(JSON.parse(fs.readFileSync(path.join(p.current, MANIFEST), 'utf8')).installed_at); } catch (_) { instaladoEn = NaN; }
+      const texto = textoDeHooks({ instaladoEn, aplicadoEn: Date.parse(lastApply || ''), comando: nodeFloor().repairCommand(env, platform) });
+      parts.push(`hooks: ${hooks.own} de ${hooks.total} con el Node del arnés${hooks.other ? ` (${hooks.other} con otro Node)` : ''}${texto}`);
+    }
     else parts.push(`hooks: ${k} con él`);
     // un manifiesto roto (sus hooks no se cuentan) se dice también en la línea, y la sube a aviso
     if (deLaLista.length) parts.push(deLaLista.join(' · '));
@@ -618,7 +636,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-  readList, platformKey, entryFor, probe, formFor, interpreter, ensure, doctorFacts, countHooks, doctorLevel, listedHookPaths,
+  readList, platformKey, entryFor, probe, formFor, interpreter, ensure, doctorFacts, textoDeHooks, countHooks, doctorLevel, listedHookPaths,
   readRecord, writeRecord, noticeFor, WINDOWS_FORM, BARE_POSIX, BARE_WIN, FETCH_BUDGET_S, MAX_BYTES, RETRY_AFTER_MS, FIRST_RUN_MS, porPlazo,
   renameWaiting,
 };
