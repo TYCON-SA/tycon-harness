@@ -237,6 +237,25 @@ test('EngramClaude_Doctor_ConsolaRotaEnWindows_DiceQueNoArrancaYElRemedio', (t) 
   assert.match(bad.text, /install\.ps1/);
 });
 
+// El claude de npm de toda la máquina (`C:\\Program Files\\nodejs`, cuando npm corrió como administrador) no se saca con
+// el `npm uninstall -g` de la persona, que apunta a su propia carpeta: el remedio nombra esa carpeta y pide una consola de
+// administrador. Un usuario recién creado hereda ese claude roto de quien lo instaló antes en la máquina.
+// 🔴 Atrapa: el remedio que no saca nada.
+test('EngramClaude_Doctor_ConsolaRotaDeTodaLaMaquina_ElRemedioNombraSuCarpeta', (t) => {
+  const home = tempHome(t);
+  const machineDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodejs-maquina-'));
+  t.after(() => fs.rmSync(machineDir, { recursive: true, force: true }));
+  const cmd = touch(path.join(machineDir, 'claude.cmd'));
+  touch(path.join(machineDir, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe.old.1796'));
+  const m = machine(home, { bins: { claude: cmd } });
+  const items = MODULE().doctorItems({ home, env: { PATH: machineDir }, platform: 'win32', run: m.run, which: m.which, engramOn: false });
+  const bad = items.find((i) => i.level === 'warn' && /no arranca/.test(i.text));
+  assert.ok(bad, JSON.stringify(items));
+  assert.match(bad.text, /para toda la máquina/);
+  assert.match(bad.text, /consola de administrador/);
+  assert.ok(bad.text.includes(`--prefix "${path.win32.dirname(cmd)}"`), bad.text);
+});
+
 test('EngramClaude_Doctor_ConsolaSana_Ok', (t) => {
   const home = tempHome(t);
   const m = machine(home, { bins: { claude: '/bin/claude' }, healthy: ['/bin/claude'] });
