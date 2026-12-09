@@ -1178,7 +1178,7 @@ function codegraphInstall({ tree, env = process.env, platform = process.platform
   if (r.status === 0) {
     // en Windows, si sumó la carpeta de los globales de npm al PATH del usuario, lo dice: hasta reabrir VS Code, ni la
     // sesión ni el gancho de CodeGraph la ven
-    const added = String(r.stdout || '').split('\n').map((l) => l.trim()).find((l) => /^sume .+ al PATH del usuario/.test(l));
+    const added = String(r.stdout || '').split('\n').map((l) => l.trim()).find((l) => /^sume .+ (al PATH del usuario|a esta sesion)/.test(l));
     return { ok: true, note: 'CodeGraph: instalado (lo usa tu organización) — para usarlo en un repo, reiniciá Claude Code y aprobá el servidor; el modo automático se saca con install-codegraph --tool-only --no-auto'
       + (added ? ` — ${added} Reabrí VS Code (no sólo Claude Code) para que CodeGraph ande.` : '') };
   }

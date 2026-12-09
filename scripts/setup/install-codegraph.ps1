@@ -85,7 +85,9 @@ if ($NodeMajor -lt 18) { Write-Error "Node $NodeMajor detectado; se requiere >= 
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
     Write-Error "npm no esta en PATH."; exit 1
 }
-if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+# `claude` de consola sólo hace falta para registrar repos (abajo, fuera de -ToolOnly): la instalación del arnés llama con
+# -ToolOnly, y quien usa sólo la extensión de VS Code no tiene ese `claude`; el gancho de cada repo lo registra después
+if (-not $ToolOnly -and -not (Get-Command claude -ErrorAction SilentlyContinue)) {
     Write-Error "El CLI 'claude' no esta en PATH. Instala Claude Code primero."; exit 1
 }
 
@@ -121,15 +123,23 @@ if (-not $CodegraphCmd) {
                 $inUserPath = @(($raw -split ';') | Where-Object { $_ -and ((& $norm $_) -ieq $target) }).Count -gt 0
                 if (-not $inUserPath) {
                     $key.SetValue('Path', ($(if ($raw) { $raw.TrimEnd(';') + ';' } else { '' }) + $npmBin), [Microsoft.Win32.RegistryValueKind]::ExpandString)
-                    # que las ventanas que se abran desde ahora (el Explorador, el menú Inicio) lean el PATH nuevo
-                    if (-not ('Tycon.EnvBroadcast' -as [type])) {
-                        Add-Type -Namespace Tycon -Name EnvBroadcast -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint Msg, System.UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out System.UIntPtr lpdwResult);'
-                    }
-                    $result = [UIntPtr]::Zero
-                    [void][Tycon.EnvBroadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
-                    Write-Host "   sume $npmBin (los programas globales de npm) al PATH del usuario: las ventanas abiertas antes lo ven al reabrirse."
+                    $key.Close()
+                    $notice = ''
+                    # que las ventanas que se abran desde ahora (el Explorador, el menú Inicio) lean el PATH nuevo; si el aviso
+                    # falla, el PATH ya quedó escrito: lo ven al cerrar sesión
+                    try {
+                        if (-not ('Tycon.EnvBroadcast' -as [type])) {
+                            Add-Type -Namespace Tycon -Name EnvBroadcast -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint Msg, System.UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out System.UIntPtr lpdwResult);'
+                        }
+                        $result = [UIntPtr]::Zero
+                        [void][Tycon.EnvBroadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+                    } catch { $notice = ' (no pude avisarle a Windows: las ventanas nuevas lo ven despues de cerrar sesion)' }
+                    Write-Host "   sume $npmBin (los programas globales de npm) al PATH del usuario: las ventanas abiertas antes lo ven al reabrirse.$notice"
+                } else {
+                    $key.Close()
+                    # la carpeta ya estaba en el PATH del usuario, pero esta ventana se abrió antes: tampoco la ve hasta reabrir
+                    Write-Host "   sume $npmBin (los programas globales de npm) a esta sesion: ya estaba en el PATH del usuario, y las ventanas abiertas antes lo ven al reabrirse."
                 }
-                $key.Close()
             } catch {
                 Write-Host "   no pude sumar $npmBin al PATH del usuario ($($_.Exception.Message)): sumala a mano; codegraph quedo instalado ahi."
             }

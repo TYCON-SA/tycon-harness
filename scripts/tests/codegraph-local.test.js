@@ -214,7 +214,7 @@ case "$1" in
 esac
 exit 0
 `, { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  // sin `claude` de consola: quien usa sólo la extensión de VS Code no lo tiene, y -ToolOnly no lo usa
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   const r = spawnSync(PWSH_BIN, ['-NoProfile', '-NonInteractive', '-File', INSTALLER_PS1, '-ToolOnly', '-NoAuto'],
     { cwd: home, env: closedEnv(bin, home), encoding: 'utf8', input: '' });
@@ -236,6 +236,10 @@ test('T11 HarnessNote_SaysThePathWasAdded: si el instalador de Windows sumó la 
   assert.strictEqual(r.ok, true, r.note);
   assert.ok(r.note.includes(said), r.note);
   assert.match(r.note, /reabrí VS Code/i);
+  // la carpeta ya estaba en el PATH del usuario, pero la ventana es de antes: también pide reabrir
+  const already = 'sume C:\\Users\\nuevo\\AppData\\Roaming\\npm (los programas globales de npm) a esta sesion: ya estaba en el PATH del usuario, y las ventanas abiertas antes lo ven al reabrirse.';
+  fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), `Write-Host "   ${already}"\nexit 0\n`);
+  assert.match(H.codegraphInstall({ tree, env, platform: 'win32' }).note, /a esta sesion.*reabrí VS Code/i);
   // sin ese renglón, la nota de siempre
   fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), 'exit 0\n');
   assert.doesNotMatch(H.codegraphInstall({ tree, env, platform: 'win32' }).note, /PATH del usuario/);
