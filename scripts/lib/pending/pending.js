@@ -165,9 +165,16 @@ function listSync(args = {}, opts = {}) {
  * «Historia: <id>» al final del texto vale igual. Un «Historia:» en el medio del detalle, o seguido de una frase, no
  * cuenta: el id de una historia no lleva espacios. El espacio duro (U+00A0, `&nbsp;`, `&#160;`) cuenta como espacio.
  */
+/** El texto sin etiquetas HTML: se repite hasta que no cambie, así los restos de dos etiquetas no arman otra. */
+function sinEtiquetas(s) {
+  let t = s;
+  for (let antes = null; antes !== t;) { antes = t; t = t.replace(/<[^<>]*>/g, ''); }
+  return t;
+}
+
 function historiaDeLaDescripcion(texto) {
-  const t = String(texto == null ? '' : texto)
-    .replace(/<br\s*\/?>|<\/?(?:div|p|li|ul|ol|h[1-6]|tr|table|blockquote|pre)\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, '')
+  const t = sinEtiquetas(String(texto == null ? '' : texto)
+    .replace(/<br\s*\/?>|<\/?(?:div|p|li|ul|ol|h[1-6]|tr|table|blockquote|pre)\b[^>]*>/gi, '\n'))
     .replace(/&nbsp;|&#160;|&#xa0;|\u00a0/gi, ' ').replace(/&amp;/g, '&').replace(/\\([\\`*_{}[\]()#+\-.!:|>~])/g, '$1')
     .replace(/\r/g, '').replace(/\s+$/, '');
   const m = t.match(/(?:^|\s)Historia:[ \t]*(\S+)[ \t]*$/);

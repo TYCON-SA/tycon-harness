@@ -103,7 +103,7 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
       // la descripción en markdown viene sólo si se la pide, como en ClickUp
       const conMarkdown = u.searchParams.get('include_markdown_description') === 'true';
       // `escapaMarkdown`: devuelve el markdown con la puntuación escapada (`Historia\: 9\.4`), como puede devolverlo ClickUp
-      const escapado = (t) => (st.escapaMarkdown && typeof t.markdown_description === 'string' ? { ...t, markdown_description: t.markdown_description.replace(/([:.])/g, '\\$1') } : t);
+      const escapado = (t) => (st.escapaMarkdown && typeof t.markdown_description === 'string' ? { ...t, markdown_description: t.markdown_description.replace(/([\\:.])/g, '\\$1') } : t);
       const tareas = todas.slice(pagina * st.porPagina, (pagina + 1) * st.porPagina).map((t) => (conMarkdown ? escapado(t) : (({ markdown_description: _, ...resto }) => resto)(t)));
       return json(200, { tasks: tareas, last_page: (pagina + 1) * st.porPagina >= todas.length });
     }
