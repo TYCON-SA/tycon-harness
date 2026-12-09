@@ -82,13 +82,23 @@ function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasD
 // (`| ? { $_ -match '…' }`): ahí bash corre `?` con la llave de argumento, no la variable.
 const CITA = '(\'[^\']*\'|"[^"$`\\\\]*")';
 const TEXTOS_QUE_SE_BUSCAN = [
-  new RegExp(`((?:^|[;&|({\\n]|\\b(?:if|then|else|elif|do|while|until)\\s)\\s*(?:[ef]?grep|rg)(?:\\s+-[A-Za-z0-9]+(?:\\s+\\d+)?)*\\s+)${CITA}`, 'g'),
+  new RegExp(`((?:^|[;&|({\\n!]|\\b(?:if|then|else|elif|do|while|until)\\s)[ \\t]*(?:[ef]?grep|rg)(?:\\s+-[A-Za-z0-9]+(?:\\s+\\d+)?)*\\s+)${CITA}(?=[\\s;&|)]|$)`, 'g'),
   new RegExp(`(\\|\\s*(?:\\?|where|where-object)\\s*\\{\\s*\\$_(?:\\.\\w+)*\\s+-[ic]?(?:not)?(?:match|like)\\s+)${CITA}(?=\\s*\\})`, 'gi'),
 ];
 
-/** El comando con el texto que sólo se busca vaciado (sus comillas quedan), para no leerlo como un comando (T-722). */
-function sinTextosQueSeBuscan(cmd) {
-  return TEXTOS_QUE_SE_BUSCAN.reduce((t, re) => t.replace(re, (m, antes, cita) => antes + cita[0] + cita[0]), String(cmd));
+/**
+ * El comando con el texto que sólo se busca vaciado (sus comillas quedan), para no leerlo como un comando (T-722).
+ * `fuera(i)` dice si el lugar `i` del comando está fuera de comillas: un `grep` escrito adentro de un texto (el que
+ * corre `ssh`, `watch` o `su -c`) no cuenta, porque ahí sus comillas son las del texto de afuera y vaciarlas las
+ * desempareja. Sin `fuera`, no se vacía nada.
+ */
+function sinTextosQueSeBuscan(cmd, fuera) {
+  if (typeof fuera !== 'function') return String(cmd);
+  return TEXTOS_QUE_SE_BUSCAN.reduce((t, re) => {
+    // las posiciones son las del comando original: cada pasada conserva el largo de lo que no vacía, y lo vaciado se
+    // rellena con blancos adentro de sus comillas
+    return t.replace(re, (m, antes, cita, lugar) => (fuera(lugar + antes.length - 1) ? antes + cita[0] + ' '.repeat(cita.length - 2) + cita[0] : m));
+  }, String(cmd));
 }
 
 module.exports = { cuerposSinLeer, sinTextosQueSeBuscan };

@@ -250,7 +250,14 @@ test('T11 GitPull_QueCorreDeVerdad_SigueFrenando', () => {
     "sh -c 'grep -c \"x\" specs/a.txt; git pull'",
     "rg --pre 'git pull' x specs",
     "xargs grep 'git pull' < lista.txt; node x.js 'git pull'",
+    // un grep ADENTRO del texto que corre otro programa: sus comillas son las del texto de afuera, y vaciarlas las
+    // desemparejaba y escondía lo que sigue (revisión del 8/12)
+    `ssh srv 'cd /app; grep -q '"'"'ok'"'"' st && git pull; echo "listo"'`,
+    `watch -n 60 'cd /app; grep -q '"'"'ok'"'"' st && git pull; echo "listo"'`,
+    `su dev -c 'cd /app; grep -q '"'"'ok'"'"' st && git pull --ff-only && echo "actualizado"'`,
   ];
+  const escriben = `watch 'cd /app; grep -q '"'"'ok'"'"' st && cp /tmp/x.json .github/control-changes/; echo "listo"'`;
+  assert.ok(juzgarCon(e, 'Bash', escriben, e.producto).includes(CONSTANCIA), 'la copia de una constancia detrás de un grep, adentro de un texto');
   for (const c of corren) assert.ok(juzgarCon(e, 'Bash', c, e.producto).includes(QUE_BAJA), `sigue frenando: ${c}`);
   const enPowerShell = [
     'git pull',
