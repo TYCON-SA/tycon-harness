@@ -761,6 +761,75 @@ function userProcs({ platform = process.platform, run, uid = typeof process.getu
   } catch (e) { return none(oneLine(e.message)); }
 }
 
+// Los procesos huérfanos que comen CPU (9/12: 32 «yes» de una carga de prueba suelta, con padre 1, llevaron la MacBook a
+// carga 100 durante casi una hora). Cuenta los de la persona sin padre (padre 1 en Mac y Linux; en Windows, un padre que ya
+// no existe y la misma sesión de Windows), con entre ORPHAN_MIN_AGE_S y ORPHAN_MAX_AGE_S de vida y CPU SOSTENIDA (tiempo
+// de CPU acumulado ÷ vida) de ORPHAN_MIN_CPU o más: el % instantáneo de `ps` en Mac es el del último minuto, y las apps
+// de la persona también tienen padre 1 (las lanza launchd) pero casi no usan CPU. Sólo el nombre del programa, nunca sus
+// argumentos. `{ groups: [{ name, count, minAgeMin, maxAgeMin, cpuPct, pids }], why }`; sin poder medir, `groups: null`
+// con el motivo.
+const ORPHAN_MIN_AGE_S = 5 * 60;
+const ORPHAN_MAX_AGE_S = 24 * 3600;
+const ORPHAN_MIN_CPU = 0.5;
+/** `[[dd-]hh:]mm:ss[.xx]` (el `etime` y el `time` de `ps`, en Mac y en Linux) a segundos, o null. */
+function psSeconds(text) {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec(String(text).trim());
+  if (!m) return null;
+  return Number(m[1] || 0) * 86400 + Number(m[2] || 0) * 3600 + Number(m[3]) * 60 + Number(m[4]);
+}
+/** El nombre del programa para la línea: sin la carpeta, sin caracteres de control, corto. */
+function programName(raw) {
+  const base = String(raw).trim().split(/[\\/]/).pop();
+  return base.replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, 40) || '?';
+}
+function orphanHogs({ platform = process.platform, run, uid = typeof process.getuid === 'function' ? process.getuid() : null } = {}) {
+  const none = (why) => ({ groups: null, why });
+  const exec = run || ((cmd, args) => require('child_process').execFileSync(cmd, args, { encoding: 'utf8', timeout: platform === 'win32' ? 10000 : 5000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }));
+  const rows = [];
+  try {
+    if (platform === 'win32') {
+      // sin CommandLine: el nombre, los tiempos de CPU (en unidades de 100 ns) y la fecha de inicio
+      const ps = "$s=(Get-Process -Id $PID).SessionId; $all=@(Get-CimInstance Win32_Process); $ids=@{}; foreach($p in $all){$ids[[int64]$p.ProcessId]=1};"
+        + " $now=Get-Date; foreach($p in $all){ if($p.SessionId -eq $s -and $p.CreationDate -and -not $ids.ContainsKey([int64]$p.ParentProcessId)){"
+        + " '{0}|{1}|{2}|{3}' -f $p.ProcessId, $p.Name, [int64](($p.UserModeTime+$p.KernelModeTime)/10000000), [int64]($now-$p.CreationDate).TotalSeconds } }";
+      for (const line of String(exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps])).split(/\r?\n/)) {
+        const m = /^(\d+)\|(.+)\|(\d+)\|(\d+)$/.exec(line.trim());
+        if (m) rows.push({ pid: Number(m[1]), name: m[2], cpuS: Number(m[3]), ageS: Number(m[4]) });
+      }
+    } else if (platform === 'darwin' || platform === 'linux') {
+      if (uid == null) return none('no sé el usuario de este proceso');
+      let read = 0;
+      for (const line of String(exec('ps', ['-A', '-o', 'pid=,ppid=,uid=,etime=,time=,comm='])).split('\n')) {
+        const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.+)$/.exec(line);
+        if (m) read++;
+        if (!m || Number(m[2]) !== 1 || Number(m[3]) !== Number(uid)) continue;
+        const ageS = psSeconds(m[4]); const cpuS = psSeconds(m[5]);
+        if (ageS == null || cpuS == null) continue;
+        rows.push({ pid: Number(m[1]), name: m[6], cpuS, ageS });
+      }
+      // ni un renglón legible: no es «ninguno», es que no se pudo leer
+      if (!read) return none('ps no listó ningún proceso');
+    } else return none(`no sé medirlos en ${platform}`);
+  } catch (e) { return none(oneLine(e.message)); }
+  const hogs = rows.filter((r) => r.ageS >= ORPHAN_MIN_AGE_S && r.ageS < ORPHAN_MAX_AGE_S && r.cpuS / r.ageS >= ORPHAN_MIN_CPU);
+  const byName = new Map();
+  for (const r of hogs) {
+    const name = programName(r.name);
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(r);
+  }
+  const groups = [...byName].map(([name, rs]) => ({
+    name,
+    count: rs.length,
+    minAgeMin: Math.floor(Math.min(...rs.map((r) => r.ageS)) / 60),
+    maxAgeMin: Math.floor(Math.max(...rs.map((r) => r.ageS)) / 60),
+    // hacia abajo, como los otros porcentajes: un 49,9 % no es la mitad
+    cpuPct: Math.floor((rs.reduce((a, r) => a + r.cpuS / r.ageS, 0) / rs.length) * 100),
+    pids: rs.map((r) => r.pid).sort((a, b) => a - b),
+  })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return { groups, why: null };
+}
+
 /**
  * Si un portón acotado de `suites` suites puede correr ahora: `{ ok, message, pass, note }`. Sin coordinadora, o sin un
  * pase en vuelo, sí, y la memoria no se mira. Con un pase en vuelo, sólo si son `BESIDE_PASS_MAX_SUITES` o menos, no
@@ -880,4 +949,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, GRANT_MS, RESERVE_MS, describe, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
