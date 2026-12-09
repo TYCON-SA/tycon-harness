@@ -108,6 +108,31 @@ function correr(args) {
   return { code: r.status, rojos: [], salida, infra: null };
 }
 
+/**
+ * Corre `fn` con una carpeta propia para los reportes del motor y la borra al terminar, pase lo que pase.
+ * `mkdtemp` le da un nombre único dentro de la carpeta temporal del sistema (`os.tmpdir()`: la de cada usuario en Mac,
+ * `%TEMP%` en Windows, `/tmp` en Linux), así que dos commits a la vez no se pisan y el borrado toca sólo la suya, por su
+ * ruta exacta. Una ruta fija en `/tmp` no existe en Windows y la comparten todas las sesiones de la máquina.
+ * Si la carpeta no se puede armar (la temporal no existe, disco lleno, sin permiso) es plomería: avisa, no corre `fn` y
+ * el commit pasa, como cuando falta la herramienta.
+ */
+function conCarpetaPropia(fn) {
+  let dir;
+  try {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vida-precommit-'));
+  } catch (e) {
+    console.error(`⚠️  el chequeo de vida no corrió: no pude armar su carpeta temporal en ${os.tmpdir()} (${e.message}). El commit pasa.`);
+    return undefined;
+  }
+  try {
+    return fn(dir);
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {
+      console.error(`⚠️  no pude borrar la carpeta temporal del chequeo de vida (${dir}): ${e.message}`);
+    }
+  }
+}
+
 /** Lee el reporte que el motor acaba de escribir y saca los rojos con su clase. */
 function rojosDelReporte(archivo) {
   let d;
@@ -210,38 +235,43 @@ function main(argv) {
   }
 
   let frena = false;
-  for (const advisor of conCanario) {
-    const ids = canariosDe(advisor);
-    console.error(`▸ chequeo de vida de ${advisor} (${ids.length} caso(s), ~40 s)…`);
-    const r = correr(['--liveness', '--tool', 'claude', '--runs', '1', '--only', ids.join(','), '--json', `/tmp/vida-precommit-${process.pid}.json`]);
-    const rojos = r.infra ? [] : (rojosDelReporte(`/tmp/vida-precommit-${process.pid}.json`) || []);
-    const primera = { rojos, infra: r.infra };
+  conCarpetaPropia((dir) => {
+    for (const advisor of conCanario) {
+      // un reporte por revisor: si el motor no escribe el suyo, no se lee el del anterior
+      const primeraJson = path.join(dir, `${advisor}-primera.json`);
+      const confirmaJson = path.join(dir, `${advisor}-confirmacion.json`);
+      const ids = canariosDe(advisor);
+      console.error(`▸ chequeo de vida de ${advisor} (${ids.length} caso(s), ~40 s)…`);
+      const r = correr(['--liveness', '--tool', 'claude', '--runs', '1', '--only', ids.join(','), '--json', primeraJson]);
+      const rojos = r.infra ? [] : (rojosDelReporte(primeraJson) || []);
+      const primera = { rojos, infra: r.infra };
 
-    let confirmacion = null;
-    const deCriterio = rojos.filter((x) => x.clase === 'criterio');
-    if (deCriterio.length) {
-      console.error(`▸ salió rojo — confirmando con 3 ejecuciones antes de decidir (un rojo de una ejecución es una SOSPECHA)…`);
-      const c = correr(['--tool', 'claude', '--runs', '3', '--only', deCriterio[0].key.split('::')[1], '--json', `/tmp/vida-confirm-${process.pid}.json`]);
-      if (!c.infra) {
-        const rc = rojosDelReporte(`/tmp/vida-confirm-${process.pid}.json`) || [];
-        const v = rc.find((x) => x.key === deCriterio[0].key);
-        // Rojo en las 3: el motor lo reporta como rojo NO inestable (mixto ⇒ clase 'inestable').
-        confirmacion = { flags: (v && v.flags) || [], todasMal: !!v && v.clase !== 'inestable' };
+      let confirmacion = null;
+      const deCriterio = rojos.filter((x) => x.clase === 'criterio');
+      if (deCriterio.length) {
+        console.error(`▸ salió rojo — confirmando con 3 ejecuciones antes de decidir (un rojo de una ejecución es una SOSPECHA)…`);
+        const c = correr(['--tool', 'claude', '--runs', '3', '--only', deCriterio[0].key.split('::')[1], '--json', confirmaJson]);
+        if (!c.infra) {
+          const rc = rojosDelReporte(confirmaJson) || [];
+          const v = rc.find((x) => x.key === deCriterio[0].key);
+          // Rojo en las 3: el motor lo reporta como rojo NO inestable (mixto ⇒ clase 'inestable').
+          confirmacion = { flags: (v && v.flags) || [], todasMal: !!v && v.clase !== 'inestable' };
+        }
+      }
+
+      const { accion, motivo } = decidir(primera, confirmacion);
+      if (accion === 'block') {
+        for (const l of cartelDeBloqueo(advisor, deCriterio[0].key, motivo)) console.error(l);
+        frena = true;
+      } else if (accion === 'warn') {
+        console.error(`⚠️  ${advisor}: ${motivo}`);
+      } else {
+        console.error(`✅ ${advisor}: sigue vivo`);
       }
     }
-
-    const { accion, motivo } = decidir(primera, confirmacion);
-    if (accion === 'block') {
-      for (const l of cartelDeBloqueo(advisor, deCriterio[0].key, motivo)) console.error(l);
-      frena = true;
-    } else if (accion === 'warn') {
-      console.error(`⚠️  ${advisor}: ${motivo}`);
-    } else {
-      console.error(`✅ ${advisor}: sigue vivo`);
-    }
-  }
+  });
   return frena ? 1 : 0;
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { decidir, advisorDeArchivo, canariosDe, cartelDeBloqueo };
+module.exports = { decidir, advisorDeArchivo, canariosDe, cartelDeBloqueo, conCarpetaPropia };
