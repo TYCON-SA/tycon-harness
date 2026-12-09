@@ -1314,3 +1314,115 @@ test('Lista_FirmaPorTerminal_CierraLaFilaDelFreno_ConOtraEscritura — @fix-T-38
   appendSignature({ signature: 'control-change', via: 'terminal', target: 'ses-coord', key: deLaTerminal('.', real), home: toy.casa, now: antes(10), huella: () => ({ huella: 'h' }) });
   assert.deepStrictEqual(abiertos(toy).filas, [], 'la firma por la terminal no cerró el pedido escrito de otra forma');
 });
+
+// ── los bajos de la revisión de Fable del #2474 (8/12) ──────────────────────────────────────────────────────────────
+
+const NO_WIN = 'NO MEDIDO en Windows: crear enlaces pide permisos de administrador, y la carpeta normalizada va en minúsculas';
+test('Lista_MismoPedidoOtraEscritura_LaFilaTomaElComandoNuevo — @fix-T-389-T-bajos', (t) => {
+  // 🔴 mutación: dejar la fila con el comando viejo: el cuadro de owner-next sería el de la otra escritura y el click
+  // no le serviría al comando que la sesión repite
+  if (process.platform === 'win32') { t.skip(NO_WIN); return; }
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-coord');
+  const real = fs.realpathSync(fs.mkdtempSync(path.join(toy.raiz, 'slot-')));
+  const enlace = path.join(toy.raiz, 'enlace-al-slot');
+  fs.symlinkSync(real, enlace);
+  const primera = controles(toy, enlace, 'c', 30);
+  const segunda = controles(toy, real, 'c', 20);
+  assert.strictEqual(segunda.id, primera.id, 'la misma carpeta es el mismo pedido');
+  assert.strictEqual(segunda.nuevo, false);
+  const fila = filaDe(toy, primera.id);
+  assert.ok(fila.comando.includes(`'${real}'`), `la fila no tomó el comando nuevo: ${fila.comando}`);
+});
+
+test('Lista_GuionConMayusculas_ElReemplazoEntreFilas — @fix-T-389-T-bajos', () => {
+  // 🔴 mutación: comparar el nombre del guion distinguiendo mayúsculas
+  const f = (guion) => ({ firma: 'control-change', destino: 'ses', cwd: '/r', comando: `bash '/h/scripts/ci/${guion}' approve --root '/r/slot' --base 'b1' --range 'b1...HEAD' --out '.github/control-changes/' --expect ${'a'.repeat(64)}` });
+  assert.ok(sl.pedidoDeLaFila(f('run-base-controls.sh')));
+  assert.strictEqual(sl.pedidoDeLaFila(f('Run-Base-Controls.sh')), sl.pedidoDeLaFila(f('run-base-controls.sh')));
+});
+
+test('Lista_ClaveDeLaCarpeta_EnlacesYMayusculasDelDisco — @fix-T-389-T-bajos', (t) => {
+  // 🔴 mutación: armar la clave sin pedirle la ruta al sistema (los enlaces y, donde el disco no las distingue, las
+  // mayúsculas darían otra clave). La base ya es la ruta real: el enlace que se prueba es el de la prueba
+  if (process.platform === 'win32') { t.skip(NO_WIN); return; }
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clave-carpeta-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const real = path.join(base, 'Repo');
+  fs.mkdirSync(real);
+  const enlace = path.join(base, 'otro-nombre');
+  fs.symlinkSync(real, enlace);
+  const clave = (raiz) => sl.claveDe('control-change', 'ses', ['run-base-controls.sh', 'approve', '--root', raiz, '--out', '.github/control-changes/', '--expect', 'a'.repeat(64)], { cwd: base });
+  assert.strictEqual(clave(enlace), clave(real), 'el enlace no dio la clave de la carpeta real');
+  assert.strictEqual(sl.raizNormalizada(enlace, null), real);
+  const otraCaja = path.join(base, 'REPO');
+  if (fs.existsSync(otraCaja)) assert.strictEqual(clave(otraCaja), clave(real), 'el disco no distingue mayúsculas y la clave sí');
+  else t.diagnostic('este disco distingue mayúsculas: REPO es otra carpeta y no se compara');
+});
+
+test('Lista_ClaveDeLaCarpeta_RelativaSinCarpetaQuedaComoSeEscribio — @fix-T-389-T-bajos', () => {
+  // 🔴 mutación: resolver una carpeta relativa contra la carpeta del proceso cuando no se sabe desde dónde se pidió
+  assert.strictEqual(sl.raizNormalizada('th', null, 'win32'), null);
+  assert.strictEqual(sl.raizNormalizada('th', undefined), null);
+  const palabras = ['run-base-controls.sh', 'approve', '--root', 'th', '--out', '.github/control-changes/', '--expect', 'a'.repeat(64)];
+  const sinCarpeta = sl.claveDe('control-change', 'ses', palabras, {});
+  assert.notStrictEqual(sinCarpeta, sl.claveDe('control-change', 'ses', palabras, { cwd: process.cwd() }), 'se resolvió contra la carpeta del proceso');
+});
+
+test('Lista_MismoPedidoOtraEscritura_ConClickSinUsarODesviada_NoSePisa — @fix-T-389-T-bajos', (t) => {
+  // 🔴 mutación: pisar la fila que ya tiene el click de la persona sin repetir (le pediría un segundo click), o la que
+  // se desvió a la coordinadora (el comando es el que corre ella)
+  if (process.platform === 'win32') { t.skip(NO_WIN); return; }
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-coord');
+  const real = fs.realpathSync(fs.mkdtempSync(path.join(toy.raiz, 'slot-')));
+  const enlace = path.join(toy.raiz, 'enlace-al-slot');
+  fs.symlinkSync(real, enlace);
+  const pedir = (raiz, extra = {}) => sl.anotarFirma({ casa: toy.casa, firma: 'control-change', titulo: 'controles', sesion: 'ses-coord', destino: 'ses-coord', comando: APROBAR_CONTROLES(raiz, 'd'), palabras: palabras(APROBAR_CONTROLES(raiz, 'd')), cwd: '/r', ahora: antes(10), ...extra });
+  const primera = pedir(enlace);
+  pedir(real, { yaAprobada: () => true });
+  assert.ok(filaDe(toy, primera.id).comando.includes(`'${enlace}'`), 'la fila con el click sin usar se pisó');
+  // sin click, toma el comando nuevo; y si sólo cambió la carpeta del pedido, también
+  pedir(real, { yaAprobada: () => false });
+  assert.ok(filaDe(toy, primera.id).comando.includes(`'${real}'`));
+  pedir(real, { yaAprobada: () => false, cwd: '/otra' });
+  assert.strictEqual(filaDe(toy, primera.id).cwd, '/otra', 'el cambio sólo de carpeta no se anotó');
+  // la desviada a la coordinadora conserva su comando
+  fs.writeFileSync(sl.archivo(toy.casa), JSON.stringify(crudas(toy).map((f) => (f.id === primera.id ? { ...f, comando: APROBAR_CONTROLES(enlace, 'd'), delegable: { comando: APROBAR_CONTROLES(enlace, 'd'), coordinadora: 'ses-coord', cwd: '/r', tool_use_id: 'tu1', plazo_min: 10 } } : f))));
+  pedir(real, { yaAprobada: () => false });
+  assert.ok(filaDe(toy, primera.id).comando.includes(`'${enlace}'`), 'la desviada a la coordinadora se pisó');
+});
+
+test('Lista_MismoPedidoOtraEscritura_ElClickSeMiraSinProcesos — @fix-T-389-T-bajos', (t) => {
+  // 🔴 mutación: pisar la fila con un click sin usar guardado después de ella (sin inyectar nada: lo que mira el freno)
+  if (process.platform === 'win32') { t.skip(NO_WIN); return; }
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-coord');
+  const real = fs.realpathSync(fs.mkdtempSync(path.join(toy.raiz, 'slot-')));
+  const enlace = path.join(toy.raiz, 'enlace-al-slot');
+  fs.symlinkSync(real, enlace);
+  const pedir = (raiz, min) => sl.anotarFirma({ casa: toy.casa, firma: 'control-change', titulo: 'controles', sesion: 'ses-coord', destino: 'ses-coord', comando: APROBAR_CONTROLES(raiz, 'e'), palabras: palabras(APROBAR_CONTROLES(raiz, 'e')), cwd: '/r', ahora: antes(min) });
+  const primera = pedir(enlace, 10);
+  click(toy, 'la pregunta del cuadro', { min: 5, ses: 'ses-coord' });
+  pedir(real, 3);
+  assert.ok(filaDe(toy, primera.id).comando.includes(`'${enlace}'`), 'con un click sin usar después de la fila, se pisó');
+  // usado ese click, la fila toma el comando nuevo
+  for (const r of oa.leerSesion(toy.casa, 'ses-coord')) { fs.mkdirSync(path.join(oa.carpeta(toy.casa), 'usadas'), { recursive: true }); fs.writeFileSync(path.join(oa.carpeta(toy.casa), 'usadas', r.id), '{}'); }
+  pedir(real, 2);
+  assert.ok(filaDe(toy, primera.id).comando.includes(`'${real}'`), 'sin clicks sin usar, la fila no tomó el comando nuevo');
+});
+
+test('Lista_MismoPedidoOtraEscritura_UnClickVencidoNoRetieneLaFila — @fix-T-389-T-bajos', (t) => {
+  // 🔴 mutación: contar un click de hace más de 30 minutos (ya no se usa) como si retuviera la fila
+  if (process.platform === 'win32') { t.skip(NO_WIN); return; }
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-coord');
+  const real = fs.realpathSync(fs.mkdtempSync(path.join(toy.raiz, 'slot-')));
+  const enlace = path.join(toy.raiz, 'enlace-al-slot');
+  fs.symlinkSync(real, enlace);
+  const pedir = (raiz, min) => sl.anotarFirma({ casa: toy.casa, firma: 'control-change', titulo: 'controles', sesion: 'ses-coord', destino: 'ses-coord', comando: APROBAR_CONTROLES(raiz, 'f'), palabras: palabras(APROBAR_CONTROLES(raiz, 'f')), cwd: '/r', ahora: antes(min) });
+  const fila = pedir(enlace, 60);
+  click(toy, 'otra pregunta', { min: 50, ses: 'ses-coord' });   // después de la fila, y 40 minutos antes del pedido nuevo
+  pedir(real, 10);
+  assert.ok(filaDe(toy, fila.id).comando.includes(`'${real}'`), 'un click vencido retuvo la fila');
+});

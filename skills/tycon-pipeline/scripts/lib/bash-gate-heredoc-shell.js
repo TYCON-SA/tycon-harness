@@ -14,6 +14,8 @@
  * van a un shell, si algún renglón le da su entrada a un shell, todo lo que sigue al primer renglón con un `<<` raro se
  * lee como un solo comando, sin esos `<<`: la palabra queda como un argumento y ningún cuerpo queda escondido detrás de
  * otro heredoc raro.
+ *
+ * Y al revés, lo que no corre nadie: `sinTextosQueSeBuscan` saca de los textos entre comillas el que sólo se busca.
  */
 
 const { DELIMITADOR_DE_HEREDOC } = require('./bash-gate-words.js');
@@ -74,4 +76,30 @@ function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasD
   return aUnShell ? [lineas.slice(primero + 1).map((l) => sinRaros(l).texto).join('\n')] : [];
 }
 
-module.exports = { cuerposSinLeer };
+// El texto que busca un `grep` o un `rg` y el de un `-match` de PowerShell no lo corre nadie: el programa sólo lo compara.
+// Vale escrito tal cual, donde va un comando, con opciones cortas delante (las que corren un programa son largas:
+// `rg --pre`) y sin nada que el shell expanda adentro. En PowerShell, sólo el filtro de una tubería
+// (`| ? { $_ -match '…' }`): ahí bash corre `?` con la llave de argumento, no la variable.
+// (una cita de un solo renglón y sin comillas del otro tipo adentro: con ellas, vaciarla cambia el emparejado del resto)
+const CITA = '(\'[^\'"\\n]*\'|"[^"\'$`\\\\\\n]*")';
+const TEXTOS_QUE_SE_BUSCAN = [
+  new RegExp(`((?:^|[;&|({\\n!]|\\b(?:if|then|else|elif|do|while|until)\\s)[ \\t]*(?:[ef]?grep|rg)(?:\\s+-[A-Za-z0-9]+(?:\\s+\\d+)?)*\\s+)${CITA}(?=[\\s;&|)]|$)`, 'g'),
+  new RegExp(`(\\|\\s*(?:\\?|where|where-object)\\s*\\{\\s*\\$_(?:\\.\\w+)*\\s+-[ic]?(?:not)?(?:match|like)\\s+)${CITA}(?=\\s*\\})`, 'gi'),
+];
+
+/**
+ * El comando con el texto que sólo se busca vaciado (sus comillas quedan), para no leerlo como un comando (T-722).
+ * `fuera(i)` dice si el lugar `i` del comando está fuera de comillas: un `grep` escrito adentro de un texto (el que
+ * corre `ssh`, `watch` o `su -c`) no cuenta, porque ahí sus comillas son las del texto de afuera y vaciarlas las
+ * desempareja. Sin `fuera`, no se vacía nada.
+ */
+function sinTextosQueSeBuscan(cmd, fuera) {
+  if (typeof fuera !== 'function') return String(cmd);
+  return TEXTOS_QUE_SE_BUSCAN.reduce((t, re) => {
+    // las posiciones son las del comando original: cada pasada conserva el largo de lo que no vacía, y lo vaciado se
+    // rellena con blancos adentro de sus comillas
+    return t.replace(re, (m, antes, cita, lugar) => (fuera(lugar + antes.length - 1) ? antes + cita[0] + ' '.repeat(cita.length - 2) + cita[0] : m));
+  }, String(cmd));
+}
+
+module.exports = { cuerposSinLeer, sinTextosQueSeBuscan };

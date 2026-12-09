@@ -10012,7 +10012,7 @@
           "expect": {
             "exit": 2,
             "stderr_re": [
-              "constancia de cambio de control no se escribe a mano"
+              "baja cambios que el freno no puede mirar"
             ]
           }
         },

@@ -195,3 +195,70 @@ test('T9 HookPs1_IndexaSinClaudeYMarcaSoloTrasRegistrar: el gancho de Windows in
   runHookPs1(dir, binWithClaude(0), home);
   assert.strictEqual(marker(dir), true, 'registro bueno: queda la marca');
 });
+
+// ── T-721: el instalador de Windows encuentra codegraph en la carpeta de globales de npm ──────────────────────────────
+// En un usuario nuevo de Windows, `npm install -g` deja codegraph en %APPDATA%\npm, que el instalador de Node sumó al PATH
+// sólo del usuario que lo instaló (y una ventana abierta antes tampoco la ve): el instalador salía con «codegraph no quedó
+// en PATH» y había que preguntarle a la persona. Ahora lo busca en `npm config get prefix` y lo suma a la sesión. Con
+// pwsh en Mac y Linux la carpeta es <prefijo>/bin, como en npm; en Windows, el prefijo mismo.
+const INSTALLER_PS1 = path.join(ROOT, 'scripts', 'setup', 'install-codegraph.ps1');
+test('T10 InstallerPs1_FindsCodegraphInNpmPrefix: codegraph instalado fuera del PATH de la sesión se encuentra en la carpeta de globales de npm', { skip: onWindows || (!PWSH_BIN && 'sin pwsh') }, () => {
+  const home = tmp('cgl-home-');
+  const prefix = tmp('cgl-npm-prefix-');
+  const bin = tmp('cgl-bin-');
+  // npm de prueba: `config get prefix` dice el prefijo; `install -g` deja codegraph en <prefijo>/bin (fuera del PATH)
+  fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh
+case "$1" in
+  config) echo "${prefix}" ;;
+  install) mkdir -p "${prefix}/bin"; printf '#!/bin/sh\\n[ "$1" = --version ] && echo 1.6.2\\nexit 0\\n' > "${prefix}/bin/codegraph"; chmod +x "${prefix}/bin/codegraph" ;;
+esac
+exit 0
+`, { mode: 0o755 });
+  // sin `claude` de consola: quien usa sólo la extensión de VS Code no lo tiene, y -ToolOnly no lo usa
+  fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+  const r = spawnSync(PWSH_BIN, ['-NoProfile', '-NonInteractive', '-File', INSTALLER_PS1, '-ToolOnly', '-NoAuto'],
+    { cwd: home, env: closedEnv(bin, home), encoding: 'utf8', input: '' });
+  const out = `${r.stdout}${r.stderr}`;
+  assert.strictEqual(r.status, 0, out);
+  assert.doesNotMatch(out, /no quedo en PATH/);
+  assert.ok(out.includes(path.join(prefix, 'bin', 'codegraph')), `dice la ruta donde lo encontró:\n${out}`);
+});
+
+test('T11 HarnessNote_SaysThePathWasAdded: si el instalador de Windows sumó la carpeta de npm al PATH, la nota del arnés lo dice y pide reabrir VS Code', { skip: onWindows || (!PWSH_BIN && 'sin pwsh') }, () => {
+  // 🔴 rojo si: con salida 0 la nota es fija y el aviso se pierde; la persona reinicia Claude Code en la misma ventana,
+  // el gancho no ve codegraph y sale callado
+  const tree = tmp('cgl-tree-');
+  fs.mkdirSync(path.join(tree, 'scripts', 'setup'), { recursive: true });
+  const said = 'sume C:\\Users\\nuevo\\AppData\\Roaming\\npm (los programas globales de npm) al PATH del usuario: las ventanas abiertas antes lo ven al reabrirse.';
+  fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), `Write-Host "   ${said}"\nexit 0\n`);
+  const env = { PATH: [path.dirname(PWSH_BIN), '/usr/bin', '/bin'].join(path.delimiter), HOME: tmp('cgl-home-') };
+  const r = H.codegraphInstall({ tree, env, platform: 'win32' });
+  assert.strictEqual(r.ok, true, r.note);
+  assert.ok(r.note.includes(said), r.note);
+  assert.match(r.note, /reabrí VS Code/i);
+  // la carpeta ya estaba en el PATH del usuario, pero la ventana es de antes: también pide reabrir
+  const already = 'sume C:\\Users\\nuevo\\AppData\\Roaming\\npm (los programas globales de npm) a esta sesion: ya estaba en el PATH del usuario, y las ventanas abiertas antes lo ven al reabrirse.';
+  fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), `Write-Host "   ${already}"\nexit 0\n`);
+  assert.match(H.codegraphInstall({ tree, env, platform: 'win32' }).note, /a esta sesion.*reabrí VS Code/i);
+  // si el aviso a Windows no salió, reabrir VS Code no alcanza: pide cerrar la sesión de Windows
+  const noBroadcast = `${said} (no pude avisarle a Windows: las ventanas nuevas lo ven despues de cerrar sesion)`;
+  fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), `Write-Host "   ${noBroadcast}"\nexit 0\n`);
+  const closed = H.codegraphInstall({ tree, env, platform: 'win32' }).note;
+  assert.match(closed, /Cerrá la sesión de Windows/);
+  assert.doesNotMatch(closed, /Reabrí VS Code/);
+  // sin ese renglón, la nota de siempre
+  fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), 'exit 0\n');
+  assert.doesNotMatch(H.codegraphInstall({ tree, env, platform: 'win32' }).note, /PATH del usuario/);
+});
+
+test('T12 InstallerSh_ToolOnlyWithoutConsoleCli: con --tool-only, el instalador de Mac y Linux no exige el CLI de consola', { skip: onWindows }, () => {
+  // 🔴 rojo si: --tool-only (lo que corre la instalación del arnés) sale 1 sin el CLI de consola, que sólo hace falta
+  // para registrar repos: quien usa sólo la extensión de VS Code se queda sin CodeGraph
+  const home = tmp('cgl-home-');
+  // una carpeta con node, npm y codegraph de prueba y sin el CLI: la de node de la máquina puede traerlo, así que no va
+  const bin = binWithClaude(null);
+  fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+  const r = spawnSync('bash', [INSTALLER, '--tool-only', '--no-auto'], { cwd: home, env: closedEnv(bin, home), encoding: 'utf8', input: '' });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.doesNotMatch(`${r.stdout}${r.stderr}`, /no esta en PATH/);
+});

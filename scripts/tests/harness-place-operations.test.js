@@ -46,7 +46,7 @@ if (path.resolve(os.homedir()) !== path.resolve(LAB)) {
   process.exit(3);
 }
 // las rutas que el retiro del nombre viejo toma del ambiente: las de quien corre la prueba no valen en sus casas
-for (const k of ['TYCON_SETTINGS_PATH', 'CLAUDE_MD_PATH', 'CODEX_HOME', 'TYCON_GIT_HOOKS_DIR', 'TYCON_LAUNCHAGENTS_DIR']) delete process.env[k];
+for (const k of ['TYCON_SETTINGS_PATH', 'CLAUDE_MD_PATH', 'CODEX_HOME', 'TYCON_GIT_HOOKS_DIR', 'TYCON_LAUNCHAGENTS_DIR', 'TYCON_HOME']) delete process.env[k];
 if (process.argv.includes('--guard-only')) { process.stdout.write('guarda: ok\n'); fs.rmdirSync(LAB); process.exit(0); }
 
 const test = require('node:test');
@@ -1234,4 +1234,68 @@ test('T44f InstallPlan_ProfileAndAnswers_NameTheConfigInUse @story-8.24 @ac-4', 
   assert.deepStrictEqual(plan(h), [['profile', '.claude/tycon.json'], ['config', '.claude/tycon.json']], 'sin mudar, la configuración de siempre');
   fs.mkdirSync(path.join(h, '.tycon', 'state'), { recursive: true });
   assert.deepStrictEqual(plan(h), [['profile', '.tycon/config.json'], ['config', '.tycon/config.json']], 'en la casa propia, la configuración en uso');
+});
+
+// T713-5 OldStateDir_OnlyInstallLog_GoesToTrash_AnythingElseStays
+// 🔴 Falla con: una instalación nueva que pasó a ~/.tycon/state el mismo día (devalta, 9/12) deja
+// ~/.claude/.tycon-pipeline con sólo harness/startup.log, y doctor lo dice en amarillo para siempre («es una carpeta real:
+// no la toco»): el retiro sólo sacaba enlaces. Ahora esa carpeta va a la papelera del arnés con su nota; con cualquier
+// otra cosa adentro, o con la línea de arranque nombrándola, queda como estaba.
+test('T713-5 OldStateDir_OnlyInstallLog_GoesToTrash_AnythingElseStays', () => {
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const SL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'startup-line.js'));
+  const sys = dir('sistema', `s-${++seq}`);
+  const conResto = (name, { extra = null, line = 'new' } = {}) => {
+    const h = home(name);
+    const st = path.join(h, '.tycon', 'state'); fs.mkdirSync(path.join(st, 'harness'), { recursive: true });
+    fs.writeFileSync(path.join(st, 'harness', 'bootstrap.js'), '// copia\n');
+    const viejo = path.join(TH.legacyStateDir(h), 'harness'); fs.mkdirSync(viejo, { recursive: true });
+    fs.writeFileSync(path.join(viejo, 'startup.log'), 'instalación\n');
+    if (extra) { fs.mkdirSync(path.dirname(path.join(TH.legacyStateDir(h), extra)), { recursive: true }); fs.writeFileSync(path.join(TH.legacyStateDir(h), extra), 'x\n'); }
+    const cmd = SL.lineFor(line === 'new' ? st : TH.legacyStateDir(h), h, process.platform).command;
+    fs.writeFileSync(path.join(h, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: cmd }] }] } }, null, 2) + '\n');
+    return h;
+  };
+  const pipe = (h) => CP.oldPlacesPlan({ home: h, systemRoot: sys }).find((x) => x.id === '.tycon-pipeline');
+  // sólo el registro de la instalación: se retira a la papelera, con su nota, y doctor deja de decirlo
+  const h = conResto('resto-solo-registro');
+  assert.strictEqual(pipe(h).retire, true, `se retira: ${JSON.stringify(pipe(h))}`);
+  const chk = CP.retireOldPlaces({ home: h, check: true, systemRoot: sys });
+  assert.ok(fs.existsSync(TH.legacyStateDir(h)) && chk.lines.some((l) => /registro de la instalación/.test(l)), '--check no escribe y lo dice');
+  const r = CP.retireOldPlaces({ home: h, systemRoot: sys });
+  assert.ok(!fs.existsSync(TH.legacyStateDir(h)), `se retiró: ${r.lines.join(' | ')}`);
+  assert.deepStrictEqual(r.retired, ['.tycon-pipeline']);
+  // la papelera sale de la misma regla que la casa propia (ownRootOf), no del ambiente
+  const papelera = path.join(TH.ownRootOf(h), 'trash');
+  const enPapelera = fs.readdirSync(papelera).filter((n) => /tycon-pipeline/.test(n));
+  assert.strictEqual(enPapelera.length, 1, 'quedó en la papelera del arnés');
+  assert.strictEqual(fs.readFileSync(path.join(papelera, enPapelera[0], 'harness', 'startup.log'), 'utf8'), 'instalación\n');
+  assert.ok(r.lines.some((l) => /registro de la instalación/.test(l) && l.includes(papelera)), r.lines.join(' | '));
+  assert.ok(pipe(h).retired, 'queda anotado en la nota de lugares retirados');
+  // si no se deja sacar (algo apareció adentro, o la carpeta no se deja borrar), queda y el registro ya está copiado
+  const hr = conResto('resto-no-se-deja');
+  const rmdir = fs.rmdirSync;
+  fs.rmdirSync = (p, ...a) => { if (String(p) === TH.legacyStateDir(hr)) { const e = new Error('no vacía'); e.code = 'ENOTEMPTY'; throw e; } return rmdir(p, ...a); };
+  let rr;
+  try { rr = CP.retireOldPlaces({ home: hr, systemRoot: sys }); } finally { fs.rmdirSync = rmdir; }
+  assert.ok(fs.existsSync(TH.legacyStateDir(hr)), 'queda');
+  assert.deepStrictEqual(rr.retired, []);
+  assert.ok(rr.lines.some((l) => /queda: apareció algo adentro/.test(l)), rr.lines.join(' | '));
+  // lo que quedó a medias (la carpeta vacía) sigue siendo un resto: el arranque siguiente lo termina
+  assert.strictEqual(pipe(hr).retire, true, `el resto vacío se sigue retirando: ${JSON.stringify(pipe(hr))}`);
+  const rr2 = CP.retireOldPlaces({ home: hr, systemRoot: sys });
+  assert.ok(!fs.existsSync(TH.legacyStateDir(hr)), `la segunda corrida lo termina: ${rr2.lines.join(' | ')}`);
+  assert.deepStrictEqual(rr2.retired, ['.tycon-pipeline']);
+  // y una carpeta vieja vacía de entrada (sólo `harness/` vacía), también
+  const hv = conResto('resto-vacio');
+  fs.unlinkSync(path.join(TH.legacyStateDir(hv), 'harness', 'startup.log'));
+  CP.retireOldPlaces({ home: hv, systemRoot: sys });
+  assert.ok(!fs.existsSync(TH.legacyStateDir(hv)), 'el resto vacío se retira');
+  // cualquier otra cosa adentro: queda como estaba, con su aviso
+  for (const [name, opts] of [['resto-con-copia', { extra: 'harness/bootstrap.js' }], ['resto-con-otra-cosa', { extra: 'firmas/algo.json' }], ['resto-linea-vieja', { line: 'old' }]]) {
+    const hh = conResto(name, opts);
+    CP.retireOldPlaces({ home: hh, systemRoot: sys });
+    assert.ok(fs.existsSync(path.join(TH.legacyStateDir(hh), 'harness', 'startup.log')), `${name}: no se toca`);
+    assert.notStrictEqual(pipe(hh).retire, true, `${name}: no se retira`);
+  }
 });

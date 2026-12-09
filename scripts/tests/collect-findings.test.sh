@@ -243,9 +243,10 @@ if [ "${RC}" -ne 0 ]; then
 else
   FC="$(py "
 import json
-print(json.load(open('${OUT}'))['fuera_de_catalogo'])")"
-  [ "${FC}" = "2" ] && ok "T5 · fuera_de_catalogo=2, contado aparte" \
-    || mal "T5 · fuera_de_catalogo=${FC}, esperaba 2 — rojo previo: descartarlos en silencio pierde 505 de 1179 hallazgos"
+d=json.load(open('${OUT}'))
+print(d['fuera_de_catalogo'], d['pase_adversarial'])")"
+  [ "${FC}" = "1 1" ] && ok "T5 · fuera_de_catalogo=1 y pase_adversarial=1, contados aparte" \
+    || mal "T5 · fuera de catálogo y pase adversarial: ${FC}, esperaba 1 1 — rojo previo: descartarlos en silencio pierde 505 de 1179 hallazgos"
   ES_NUM="$(py "
 import json
 v=json.load(open('${OUT}'))['fuera_de_catalogo']
@@ -683,6 +684,214 @@ TYCON_REPOS_ROOT="${C}/raiz" TYCON_FINDINGS_OUTPUT="${C}/estado/otra.jsonl" TYCO
   && ok "T30 una serie con otro nombre lleva su sello <serie>-seal.json al lado" \
   || mal "T30 rc=${RC} — $(ls "${C}/estado" 2>&1 | tr '\n' ' ')"
 fi
+
+# ── T31 · una copia de trabajo de git lleva la identidad del repo del que sale ────────────────────
+# 🔴 el `.git` de una copia de trabajo es un archivo: sin seguirlo no hay remoto, cada copia da otra huella y la misma
+#    ejecución se cuenta una vez por copia, con «repetida 0». El nombre de la copia no importa.
+FINDING='[{"rule_id":"SEC-C1","severity":"WARNING","advisor":"tycon-plugin-security-basics","disposition":"fixed"}]'
+C="$(nuevo t31)"; repo "${C}/raiz/Repo"
+printf '[remote "origin"]\n\turl = https://dev.azure.com/org/proj/_git/con-puestos\n' > "${C}/raiz/Repo/.git/config"
+corrida "${C}/raiz/Repo" "5.1-20260901T090000" "${FINDING}"
+for slot in 1 2; do
+  mkdir -p "${C}/raiz/Repo--slot-${slot}" "${C}/raiz/Repo/.git/worktrees/slot-${slot}"
+  printf '../..\n' > "${C}/raiz/Repo/.git/worktrees/slot-${slot}/commondir"
+  printf 'gitdir: %s\n' "${C}/raiz/Repo/.git/worktrees/slot-${slot}" > "${C}/raiz/Repo--slot-${slot}/.git"
+  corrida "${C}/raiz/Repo--slot-${slot}" "5.1-20260901T090000" "${FINDING}"
+done
+corrida "${C}/raiz/Repo--slot-2" "5.2-20260902T090000" "${FINDING}"   # sólo está en un puesto: no se pierde
+recolectar "${C}" --json; RC=$?
+B="$(py "
+import json
+d=json.load(open('${OUT}')); b=d['baldes']
+ids={json.loads(l)['corrida'] for l in open('${C}/estado/hallazgos.jsonl')}
+print(d['repos'], d['hallazgos'], b['con_hallazgos'], b['repetida'], len(ids))")"
+[ "${RC}" = "0" ] && [ "${B}" = "3 2 2 2 2" ] && ok "T31 el repo y sus dos puestos: cada ejecución una vez, las copias son «repetida»" \
+  || mal "T31 rc=${RC} (repos hallazgos con_hallazgos repetida huellas)=${B}, esperaba 3 2 2 2 2 — rojo previo: cada puesto daba su propia huella y la ejecución se contaba una vez por puesto"
+# sin remoto, y con la ruta de la copia escrita relativa: la identidad es la carpeta del repo del que sale
+C="$(nuevo t31b)"; repo "${C}/raiz/Solo"
+corrida "${C}/raiz/Solo" "5.1-20260901T090000" "${FINDING}"
+mkdir -p "${C}/raiz/Solo--slot-1" "${C}/raiz/Solo/.git/worktrees/slot-1"
+printf '../..\n' > "${C}/raiz/Solo/.git/worktrees/slot-1/commondir"
+printf 'gitdir: ../Solo/.git/worktrees/slot-1\n' > "${C}/raiz/Solo--slot-1/.git"
+corrida "${C}/raiz/Solo--slot-1" "5.1-20260901T090000" "${FINDING}"
+# un `.git` de archivo que no dice de dónde sale no rompe la recolección: se cuenta como repo aparte
+mkdir -p "${C}/raiz/Raro"; printf 'no es un gitdir\n' > "${C}/raiz/Raro/.git"
+corrida "${C}/raiz/Raro" "5.1-20260901T090000" "${FINDING}"
+recolectar "${C}" --json; RC=$?
+B="$(py "
+import json
+d=json.load(open('${OUT}')); print(d['repos'], d['hallazgos'], d['baldes']['repetida'])")"
+[ "${RC}" = "0" ] && [ "${B}" = "3 2 1" ] && ok "T31 sin remoto y con ruta relativa, el puesto repite al repo; un .git ilegible cuenta aparte" \
+  || mal "T31b rc=${RC} (repos hallazgos repetida)=${B}, esperaba 3 2 1"
+# un submódulo (su `.git` es un archivo, sin commondir) da la huella de su propio remoto: repite a un clon de ese remoto
+C="$(nuevo t31c)"; repo "${C}/raiz/Padre"; repo "${C}/raiz/Clon"
+printf '[remote "origin"]\n\turl = https://dev.azure.com/org/proj/_git/el-sub\n' > "${C}/raiz/Clon/.git/config"
+corrida "${C}/raiz/Clon" "5.1-20260901T090000" "${FINDING}"
+mkdir -p "${C}/raiz/Padre/sub" "${C}/raiz/Padre/.git/modules/sub"
+printf '[remote "origin"]\n\turl = https://dev.azure.com/org/proj/_git/el-sub\n' > "${C}/raiz/Padre/.git/modules/sub/config"
+printf 'gitdir: ../.git/modules/sub\n' > "${C}/raiz/Padre/sub/.git"
+corrida "${C}/raiz/Padre/sub" "5.1-20260901T090000" "${FINDING}"
+recolectar "${C}" --json; RC=$?
+B="$(py "
+import json
+d=json.load(open('${OUT}')); print(d['hallazgos'], d['baldes']['repetida'])")"
+[ "${RC}" = "0" ] && [ "${B}" = "1 1" ] && ok "T31 un submódulo lleva la huella de su remoto" \
+  || mal "T31c rc=${RC} (hallazgos repetida)=${B}, esperaba 1 1"
+
+# ── T32 · lo descartado de un paquete sin catálogo se dice aparte ────────────────────────────────
+# 🔴 un paquete que declara revisores y no trae su catálogo deja todas sus reglas «fuera de catálogo», mezcladas con
+#    los identificadores que no son reglas: nadie se entera de que falta un archivo. Los nombres salen del pack.json
+#    del paquete (lo que declara), nunca del identificador del hallazgo, que está escrito a mano.
+C="$(nuevo t32)"; repo "${C}/raiz/repoA"
+mkdir -p "${C}/paquetes/alfa" "${C}/paquetes/beta" "${C}/paquetes/delta" "${C}/paquetes/gama" "${C}/paquetes/roto" "${C}/paquetes/suelta"
+printf '{"name":"alfa","reviewers":[{"agent":"alfa-reviewer","prefixes":["ALFA","ALFAB"]}]}' > "${C}/paquetes/alfa/pack.json"
+# beta declara un área que el catálogo trae (SEC), una propia (BETA) y una que ya declaró alfa (ALFA: se le cuenta a alfa)
+printf '{"name":"beta","reviewers":[{"agent":"beta-reviewer","prefixes":["SEC","BETA","ALFA"]}]}' > "${C}/paquetes/beta/pack.json"
+# delta no tiene ni un hallazgo: se nombra igual, porque le falta el catálogo
+printf '{"name":"delta","reviewers":[{"agent":"delta-reviewer","prefixes":["DELTA"]}]}' > "${C}/paquetes/delta/pack.json"
+printf '{"name":"gama","reviewers":[{"agent":"gama-reviewer","prefixes":["SILENT"]}]}' > "${C}/paquetes/gama/pack.json"
+printf '{ roto' > "${C}/paquetes/roto/pack.json"
+corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[
+ {"rule_id":"ALFA-C1","severity":"CRITICAL","disposition":"fixed"},
+ {"rule_id":"ALFA-W2-con-agregado","severity":"WARNING","disposition":"fixed"},
+ {"rule_id":"ALFAB-C1","severity":"WARNING","disposition":"fixed"},
+ {"rule_id":"BETA-C1","severity":"WARNING","disposition":"fixed"},
+ {"rule_id":"SEC-C9","severity":"WARNING","disposition":"fixed"},
+ {"rule_id":"OTRA-C1 cliente-secreto","severity":"WARNING","disposition":"fixed"},
+ {"rule_id":"ALFA","severity":"WARNING","disposition":"fixed"},
+ {"rule_id":"SEC-C1","severity":"WARNING","advisor":"tycon-plugin-security-basics","disposition":"fixed"}]'
+recolectar "${C}" --json --packs "${C}/paquetes"; RC=$?
+B="$(py "
+import json
+d=json.load(open('${OUT}'))
+p={x['paquete']:x for x in d['paquetes_sin_catalogo']}
+print(d['hallazgos'], d['fuera_de_catalogo'], d['fuera_de_catalogo_de_paquetes'], d['paquetes_ilegibles'], sorted(p.keys()),
+      p['alfa']['areas'], p['alfa']['hallazgos'], p['beta']['areas'], p['beta']['hallazgos'], p['delta']['areas'], p['delta']['hallazgos'])")"
+[ "${RC}" = "0" ] && [ "${B}" = "1 7 4 1 ['alfa', 'beta', 'delta'] ['ALFA', 'ALFAB'] 3 ['BETA'] 1 ['DELTA'] 0" ] \
+  && ok "T32 4 de los 7 descartados son de áreas que un paquete declara y el catálogo no trae; el paquete sin hallazgos se nombra y el ilegible se cuenta" \
+  || mal "T32 rc=${RC} ${B} — rojo previo: un solo número, sin decir que a un paquete le falta el catálogo"
+if grep -q '"paquete": "alfa"' "${C}/estado/findings-seal.json" 2>/dev/null && ! grep -q 'secreto\|con-agregado\|OTRA' "${C}/estado/findings-seal.json"; then
+  ok "T32 el sello nombra paquetes y áreas declaradas, nunca el identificador del hallazgo"
+else
+  mal "T32 🔴 el sello no nombra a alfa, o trae un identificador escrito a mano o un área sacada de uno"
+fi
+# una carpeta de paquetes pedida que no está no es «ningún paquete»: se cuenta
+recolectar "${C}" --json --dry-run --packs "${C}/no-esta"; RC=$?
+[ "${RC}" = "0" ] && [ "$(jq_out paquetes_ilegibles)" = "1" ] && ok "T32 la carpeta de paquetes pedida que no está se cuenta" \
+  || mal "T32 rc=${RC} paquetes_ilegibles=$(jq_out paquetes_ilegibles) con una carpeta pedida que no está"
+recolectar "${C}" --json --dry-run --packs "${C}/paquetes"; RC=$?
+grep -q 'alfa (ALFA, ALFAB): 3' "${ERR}" && grep -q 'beta (BETA): 1' "${ERR}" && ok "T32 la salida de error lo dice con el paquete y sus áreas" \
+  || mal "T32 la salida no nombra los paquetes sin catálogo: $(head -c 300 "${ERR}")"
+node -e '
+  const r = require(process.argv[1]).conteosDelSello({ fuera_de_catalogo_de_paquetes: 4, paquetes_sin_catalogo: [{ paquete: "alfa" }], paquetes_ilegibles: 1 });
+  if (JSON.stringify(r) !== JSON.stringify({ fuera_de_catalogo_de_paquetes: 4 })) { console.error(JSON.stringify(r)); process.exit(1); }
+' "${RECOLECTOR}" 2>"${BASE}/t32.err" \
+  && ok "T32 de la máquina sale sólo el número; los nombres de los paquetes se quedan" \
+  || mal "T32 lo que viaja: $(cat "${BASE}/t32.err")"
+# con un catálogo pedido y sin carpeta de paquetes no se mira ningún paquete: el catálogo pedido no es el del árbol
+C="$(nuevo t32b)"; repo "${C}/raiz/repoA"
+corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[{"rule_id":"GO-C1","severity":"WARNING","disposition":"fixed"}]'
+recolectar "${C}" --json; RC=$?
+[ "$(jq_out fuera_de_catalogo)" = "1" ] && [ "$(jq_out fuera_de_catalogo_de_paquetes)" = "0" ] \
+  && ok "T32 con un catálogo pedido no se acusa a los paquetes del árbol" \
+  || mal "T32b fuera=$(jq_out fuera_de_catalogo) de_paquetes=$(jq_out fuera_de_catalogo_de_paquetes)"
+# lo mismo con el catálogo pedido por la variable, sin el argumento
+OUT="${C}/out-var"; ERR="${C}/err-var"
+TYCON_CATALOG="${C}/catalogo.md" TYCON_REPOS_ROOT="${C}/raiz" TYCON_FINDINGS_OUTPUT="${C}/estado/hallazgos.jsonl" TYCON_TODAY="${HOY}" \
+  node "${RECOLECTOR}" --reviewers "${C}/revisores" --json --dry-run > "${OUT}" 2> "${ERR}"; RC=$?
+[ "${RC}" = "0" ] && [ "$(jq_out fuera_de_catalogo)" = "1" ] && [ "$(jq_out fuera_de_catalogo_de_paquetes)" = "0" ] \
+  && ok "T32 con el catálogo pedido por la variable tampoco" \
+  || mal "T32b por la variable: rc=${RC} fuera=$(jq_out fuera_de_catalogo) de_paquetes=$(jq_out fuera_de_catalogo_de_paquetes)"
+
+# ── T33 · sin catálogo ni carpeta pedidos, los paquetes son los del árbol del recolector ──────────
+# 🔴 es el camino de cada máquina: el recolector lee el catálogo de su árbol, con los de sus paquetes detrás, y mira
+#    su packs/. Un árbol de laboratorio con un paquete que trae catálogo y otro que no.
+C="$(nuevo t33)"; repo "${C}/raiz/repoA"
+LAB="${C}/arnes"; mkdir -p "${LAB}/scripts/nightly/dashboard" "${LAB}/guides" "${LAB}/packs/con/guides" "${LAB}/packs/sin"
+cp -R "${RAIZ}/scripts/metrics" "${LAB}/scripts/metrics"; cp -R "${RAIZ}/scripts/lib" "${LAB}/scripts/lib"
+cp "${RAIZ}/scripts/nightly/dashboard/sources.json" "${LAB}/scripts/nightly/dashboard/sources.json"
+cp "${C}/catalogo.md" "${LAB}/guides/advisor-rules-catalog.md"
+printf '{"name":"con","reviewers":[{"agent":"con-reviewer","prefixes":["CON"]}]}' > "${LAB}/packs/con/pack.json"
+printf '## Con (paquete con) — `con-reviewer`\n\n| Regla | Qué detecta | Fix |\n|---|---|---|\n| **CON-C1** | algo | arreglar |\n' > "${LAB}/packs/con/guides/advisor-rules-catalog.md"
+printf '{"name":"sin","reviewers":[{"agent":"sin-reviewer","prefixes":["SIN"]}]}' > "${LAB}/packs/sin/pack.json"
+corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[{"rule_id":"CON-C1","severity":"WARNING","disposition":"fixed"},{"rule_id":"SIN-C1","severity":"WARNING","disposition":"fixed"}]'
+OUT="${C}/out"; ERR="${C}/err"
+TYCON_REPOS_ROOT="${C}/raiz" TYCON_FINDINGS_OUTPUT="${C}/estado/hallazgos.jsonl" TYCON_TODAY="${HOY}" \
+  node "${LAB}/scripts/metrics/collect-findings.js" --reviewers "${C}/revisores" --json > "${OUT}" 2> "${ERR}"; RC=$?
+B="$(py "
+import json
+d=json.load(open('${OUT}'))
+print(d['hallazgos'], d['fuera_de_catalogo'], d['fuera_de_catalogo_de_paquetes'], [(x['paquete'], x['areas'], x['hallazgos']) for x in d['paquetes_sin_catalogo']])")"
+[ "${RC}" = "0" ] && [ "${B}" = "1 1 1 [('sin', ['SIN'], 1)]" ] \
+  && ok "T33 por defecto: la regla del paquete con catálogo entra a la serie y el paquete sin catálogo se nombra" \
+  || mal "T33 rc=${RC} ${B} $(head -c 200 "${ERR}") — rojo previo: sin pedir nada no se miraba ningún paquete"
+
+# ── T34 · la regla se lee del comienzo del identificador, y el pase adversarial se cuenta aparte ──
+# 🔴 un revisor escribe la regla con un agregado detrás («SILENT-C2 (constancia)», «SILENT-W1-clon-parcial»): con la
+#    búsqueda por igualdad quedan fuera. Lo que sigue a la regla tiene que ser un separador, y la regla se lee entera,
+#    con su sufijo: «SILENT-C2pegote» puede ser otra regla, «SILENT-C22» lo es y «SILENT-C2-EXT (tarea 3)» es de
+#    SILENT-C2-EXT, no de SILENT-C2. Lo del pase adversarial no son reglas del catálogo: se cuenta bajo su clave.
+#    El catálogo del caso suma una regla con sufijo y una con dos dueños.
+C="$(nuevo t34)"; repo "${C}/raiz/repoA"
+printf '\n## Más del cazador — `tycon-silent-failure-hunter`\n\n| Regla | Qué detecta | Fix |\n|---|---|---|\n| **SILENT-C2-EXT** | la extendida | idem |\n| **DOBLE-C1** | de dos dueños | idem |\n\n## Más de seguridad — `tycon-plugin-security-basics`\n\n| Regla | Qué detecta | Fix |\n|---|---|---|\n| **DOBLE-C1** | de dos dueños | idem |\n' >> "${C}/catalogo.md"
+corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[
+{"rule_id":"SILENT-C2 (constancia)","severity":"WARNING","disposition":"fixed","advisor":"tycon-silent-failure-hunter"},
+{"rule_id":"SILENT-W1-clon-parcial","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SEC-C1/variante","severity":"CRITICAL","disposition":"fixed"},
+{"rule_id":"SEC-C1: cliente-secreto","severity":"CRITICAL","disposition":"fixed"},
+{"rule_id":"SEC-C1(junto)","severity":"CRITICAL","disposition":"fixed"},
+{"rule_id":"SILENT-W1 reverificado","severity":"WARNING","disposition":"fixed","advisor":"adversarial-verify"},
+{"rule_id":"SILENT-C2-EXT (tarea 3)","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"DOBLE-C1 (elegida)","severity":"WARNING","disposition":"fixed","advisor":"tycon-plugin-security-basics"},
+{"rule_id":"DOBLE-C1 (indecisa)","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SEC-C1\tcon tabulador","severity":"CRITICAL","disposition":"fixed"},
+{"rule_id":"SEC-C1-Xy","severity":"CRITICAL","disposition":"fixed"},
+{"rule_id":"SEC-C1_subrayado","severity":"CRITICAL","disposition":"fixed"},
+{"rule_id":"SEC-C1 y SILENT-W1","severity":"CRITICAL","disposition":"fixed"},
+{"rule_id":"SILENT-C2-EXTb","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"INVENTADA-C1pegote","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SILENT-C2pegote","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SILENT-C2-ext","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SEC-C1/SILENT-W1","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SILENT-C22","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"INVENTADA-C1 con relleno","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SILENT-C2-NUEVA mas","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"ADV-traversal-completeness","severity":"WARNING","disposition":"fixed","advisor":"adversarial-verify"},
+{"rule_id":"ADV-C1","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"verificacion-cruzada","severity":"WARNING","disposition":"fixed","advisor":"adversarial-verify"},
+{"rule_id":"una frase suelta","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"TRAVESIA","severity":"WARNING","disposition":"fixed"}]'
+recolectar "${C}" --json; RC=$?
+B="$(py "
+import json
+d=json.load(open('${OUT}'))
+f=d.get('fuera_por_forma') or {}
+print(d['hallazgos'], d.get('regla_con_texto'), d['ambiguos'], d.get('pase_adversarial'), d.get('pase_adversarial_declarado'), d['fuera_de_catalogo'], sorted(f.items()))")"
+[ "${RC}" = "0" ] && [ "${B}" = "10 10 1 2 1 12 [('con_espacios', 1), ('otra', 1), ('regla_dudosa', 6), ('regla_no_definida', 4)]" ] \
+  && ok "T34 la regla con texto detrás entra, el pase adversarial va aparte y lo que queda se cuenta por forma" \
+  || mal "T34 rc=${RC} ${B} $(head -c 200 "${ERR}") — rojo previo: la búsqueda por igualdad deja fuera la regla con un agregado, mezcla el pase adversarial con lo descartado, o cuenta el que firma el verificador antes que el que empieza con ADV-"
+B="$(py "
+import json
+print(sorted(json.loads(l)['regla'] for l in open('${C}/estado/hallazgos.jsonl') if 'regla' in l))")"
+[ "${B}" = "['DOBLE-C1', 'SEC-C1', 'SEC-C1', 'SEC-C1', 'SEC-C1', 'SEC-C1', 'SILENT-C2', 'SILENT-C2-EXT', 'SILENT-W1', 'SILENT-W1']" ] \
+  && ok "T34 a la serie va la regla del catálogo, entera, y no el identificador escrito" \
+  || mal "T34 serie: ${B} — rojo previo: la regla con sufijo se cuenta a la corta, el paréntesis pegado no separa, entra la de dos dueños sin dueño declarado, o un texto pegado se lee como la regla"
+if [ ! -s "${C}/estado/hallazgos.jsonl" ] || [ ! -s "${C}/estado/findings-seal.json" ]; then
+  mal "T34 no quedó la serie o su sello"
+elif grep -q -i 'secreto\|constancia\|clon\|reverificado\|variante\|junto\|tarea\|elegida\|indecisa\|tabulador\|subrayado\|pegote\|relleno\|nueva\|inventada\|traversal\|cruzada\|frase\|travesia' "${C}/estado/hallazgos.jsonl" "${C}/estado/findings-seal.json" "${OUT}" "${ERR}"; then
+  mal "T34 🔴 FUGA: el texto de un identificador, de los que entran o de los descartados, salió del recolector"
+else
+  ok "T34 el texto de los identificadores no sale, ni el de los que entran ni el de los descartados"
+fi
+node -e '
+  const { conteosDelSello } = require(process.argv[1]);
+  const r = conteosDelSello(JSON.parse(require("fs").readFileSync(process.argv[2], "utf8")));
+  const f = r.fuera_por_forma || {};
+  const total = Object.values(f).reduce((a, b) => a + b, 0);
+  if (r.regla_con_texto !== 10 || r.pase_adversarial !== 2 || r.pase_adversarial_declarado !== 1 || total !== r.fuera_de_catalogo) { console.error(JSON.stringify(r)); process.exit(1); }
+' "${RECOLECTOR}" "${C}/estado/findings-seal.json" 2>"${BASE}/t34.err" \
+  && ok "T34 los números nuevos viajan con el sello, y las formas suman lo descartado" \
+  || mal "T34 $(head -c 300 "${BASE}/t34.err") — rojo previo: las claves nuevas no estaban en la lista de lo que sale de la máquina"
 
 echo
 echo "${FALLOS} fallo(s)"

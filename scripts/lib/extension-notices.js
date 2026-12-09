@@ -32,7 +32,34 @@ const WHEN = Object.freeze(['session-start', 'before-command', 'after-command'])
 const WITH_COMMANDS = Object.freeze(['before-command', 'after-command']);
 const KEYS = Object.freeze(['id', 'text', 'when', 'commands', 'repo_files']);
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
-const GIT_TIMEOUT_MS = 3000;
+// Los plazos de git: el de siempre y el del segundo intento, cuando git no contestó en el primero. Al arrancar una sesión
+// varios ganchos lanzan procesos a la vez y, en Windows, el antivirus revisa cada uno: en la VM, git en un repo contesta
+// en 0,3-0,7 s con la máquina tranquila y pasaba los 3 s al arrancar, en todas las conversaciones de un día (T-711). El
+// gancho no tiene tope propio: el segundo intento cabe. Las dos preguntas de una pasada (la raíz y la lista de archivos)
+// comparten un tope (`total`): con un git colgado de verdad, el gancho espera eso y no el doble. `PLAZOS_GIT` se cambia
+// en las pruebas
+const PLAZOS_GIT = { corto: 3000, largo: 15000, total: 18000 };
+const presupuestoNuevo = () => ({ restanteMs: PLAZOS_GIT.total });
+const segundos = (ms) => String(Math.round(ms / 100) / 10).replace('.', ',');
+// git con su plazo; si vence, una vez más con el largo, dentro de lo que queda del tope de la pasada (`presupuesto`). El
+// error que tira lleva el plazo que venció (`plazoMs`)
+function gitCon(args, opts = {}, presupuesto = presupuestoNuevo()) {
+  const correr = (ms) => {
+    const desde = process.hrtime.bigint();
+    // con tope de salida: la lista de archivos de un repo grande pasa el de fábrica (1 MiB)
+    try { return execFileSync('git', args, { windowsHide: true, encoding: 'utf8', timeout: ms, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, ...opts }); } finally {
+      presupuesto.restanteMs -= Number((process.hrtime.bigint() - desde) / 1000000n);
+    }
+  };
+  const sinTiempo = (plazoMs) => Object.assign(new Error('git: sin tiempo en el tope de la pasada'), { code: 'ETIMEDOUT', plazoMs });
+  if (presupuesto.restanteMs <= 0) throw sinTiempo(0);
+  try { return correr(Math.min(PLAZOS_GIT.corto, presupuesto.restanteMs)); } catch (e) {
+    if (!e || e.code !== 'ETIMEDOUT') throw e;
+    const largo = Math.min(PLAZOS_GIT.largo, presupuesto.restanteMs);
+    if (largo <= 0) throw sinTiempo(0);
+    try { return correr(largo); } catch (e2) { if (e2 && e2.code === 'ETIMEDOUT') e2.plazoMs = largo; throw e2; }
+  }
+}
 
 // afuera = el camino de vuelta empieza con el tramo `..` (un archivo `..notas.md` está adentro)
 const outside = (from, to) => { const back = path.relative(from, to); return !back || back === '..' || back.startsWith(`..${path.sep}`) || path.isAbsolute(back); };
@@ -111,17 +138,26 @@ function readNotices(dir) {
  * La raíz git de `cwd`: `{ root }`, `{ root: null }` si no es un repo, o `{ root: null, error }` si git no contestó
  * (no está, se pasó del tope). «No pude preguntar» no es «no es un repo».
  */
-function repoRoot(cwd) {
+function repoRoot(cwd, presupuesto = presupuestoNuevo()) {
+  // sin un .git en el camino (ni GIT_DIR, que lo nombra afuera) no es un repo: no hace falta preguntarle a git, que es lo
+  // que tarda. La carpeta que no existe se dice igual que antes
+  let existeAntes;
+  try { existeAntes = fs.statSync(cwd).isDirectory(); } catch (_) { existeAntes = false; }
+  // git sube por la ruta real: una sesión abierta por un enlace a una subcarpeta de un repo tiene el .git arriba de la real
+  let real = cwd;
+  if (existeAntes) { try { real = fs.realpathSync(cwd); } catch (_) { real = cwd; } }
+  if (existeAntes && !process.env.GIT_DIR && !gitMarkerAbove(cwd) && !gitMarkerAbove(real)) return { root: null };
   try {
-    return { root: execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null };
+    return { root: gitCon(['-C', cwd, 'rev-parse', '--show-toplevel'], {}, presupuesto).trim() || null };
   } catch (e) {
     // git sale 128 también con un repo que se niega a abrir (dueño distinto, un worktree cuyo .git apunta a una carpeta
     // que ya no está): con un .git en el camino eso es «no pude preguntar», no «no es un repo»
     let existe;
     try { existe = fs.statSync(cwd).isDirectory(); } catch (_) { existe = false; }
     if (!existe) return { root: null, error: `la carpeta de la sesión (${cwd}) no existe` };
-    if (e && e.status === 128 && !gitMarkerAbove(cwd)) return { root: null };
-    return { root: null, error: `no se pudo saber si ${cwd} es un repo (${(e && (e.status === 128 ? 'git no lo abre' : (e.code || e.signal))) || 'git no contestó'})` };
+    if (e && e.status === 128 && !gitMarkerAbove(cwd) && !gitMarkerAbove(real)) return { root: null };
+    const porque = e && e.plazoMs ? `git no contestó en ${segundos(PLAZOS_GIT.corto)} s ni en un segundo intento de ${segundos(e.plazoMs)} s: suele ser la máquina cargada al arrancar o el antivirus revisando git` : (e && (e.status === 128 ? 'git no lo abre' : (e.code || e.signal))) || 'git no contestó';
+    return { root: null, error: `no se pudo saber si ${cwd} es un repo (${porque})` };
   }
 }
 
@@ -137,9 +173,9 @@ function gitMarkerAbove(dir) {
 }
 
 /** Las rutas que git sigue en `root` (null si no se pudo preguntar: eso no es «no hay ninguna»). */
-function trackedFiles(root) {
+function trackedFiles(root, presupuesto = presupuestoNuevo()) {
   try {
-    return execFileSync('git', ['-C', root, 'ls-files', '-z'], { windowsHide: true, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+    return gitCon(['-C', root, 'ls-files', '-z'], {}, presupuesto)
       .split('\0').filter(Boolean);
   } catch (_) { return null; }
 }
@@ -169,7 +205,8 @@ function activeExtensions({ root }) {
  * @returns {{notices: Array<{extension, id, file}>, errors: string[]}}
  */
 function applicable({ cwd, when }) {
-  const where = repoRoot(cwd);
+  const presupuesto = presupuestoNuevo();
+  const where = repoRoot(cwd, presupuesto);
   const root = where.root;
   // sin saber si es un repo tampoco se sabe qué paquetes declara (`packs:` puede apagarlos): no se dice ningún aviso
   if (where.error) return { notices: [], errors: [`${where.error}: los avisos de las extensiones no se evaluaron`] };
@@ -183,7 +220,7 @@ function applicable({ cwd, when }) {
       if (n.when !== when) continue;
       if (n.repoFiles) {
         if (!root) continue;   // fuera de un repo, un aviso que depende del repo no aplica
-        if (files === undefined) files = trackedFiles(root);
+        if (files === undefined) files = trackedFiles(root, presupuesto);
         if (files === null) { errors.push(`no se pudo listar los archivos de ${root}: el aviso ${n.id} no se evaluó`); continue; }
         if (!files.some((f) => n.repoFiles.test(f))) continue;
       }
@@ -311,6 +348,7 @@ function chosenPlatforms() {
  * @returns {{notices: Array<{extension, id, file}>, errors: string[]}}
  */
 function afterCommand({ cwd, command, powershell = false, yaDichos = [] }) {
+  const presupuesto = presupuestoNuevo();
   const errors = [];
   const candidatos = [];
   const dicho = new Set(yaDichos);
@@ -343,7 +381,7 @@ function afterCommand({ cwd, command, powershell = false, yaDichos = [] }) {
   // git no contestó: no se sabe qué paquetes están activos ni qué archivos sigue el repo
   let sinRaiz = false;
   if (deTipo(candidatos, 'pack') || deTipo(ilegibles, 'pack') || candidatos.some((c) => c.n.repoFiles)) {
-    const where = repoRoot(cwd);
+    const where = repoRoot(cwd, presupuesto);
     if (where.error) {
       sinRaiz = true;
       errors.push(`${where.error}: los avisos de los paquetes y los que miran el repo no se evaluaron`);
@@ -376,7 +414,7 @@ function afterCommand({ cwd, command, powershell = false, yaDichos = [] }) {
     if (ext.kind === 'pack' && !(activos && activos.includes(ext.name))) continue;
     if (n.repoFiles) {
       if (!root) continue;
-      if (files === undefined) files = trackedFiles(root);
+      if (files === undefined) files = trackedFiles(root, presupuesto);
       if (files === null) { errors.push(`no se pudo listar los archivos de ${root}: el aviso ${n.id} no se evaluó`); continue; }
       if (!files.some((f) => n.repoFiles.test(f))) continue;
     }
@@ -385,4 +423,4 @@ function afterCommand({ cwd, command, powershell = false, yaDichos = [] }) {
   return { notices: out, errors };
 }
 
-module.exports = { FILE, WHEN, readNotices, applicable, afterCommand, matchesCommand, repoRoot, trackedFiles };
+module.exports = { FILE, WHEN, readNotices, applicable, afterCommand, matchesCommand, repoRoot, trackedFiles, PLAZOS_GIT };

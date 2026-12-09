@@ -213,3 +213,22 @@ test('T9 FueraDeLaPuerta_PreCommit_MergeEnCurso @T-596: en un merge en curso, lo
   assert.match(added.stderr, /este commit abre la deuda «DEF-3\.3-en-el-merge»/);
   assert.doesNotMatch(added.stderr, /DEF-2\.2-de-main/);
 });
+
+// ── plazos en Windows (8/12): git que no contesta al arrancar ─────────────────────────────────────────────────────────
+test('Notice_GitSinRespuesta_LoDiceEnVezDeCallar — @fix-plazos', (t) => {
+  // 🔴 mutación: leer el plazo vencido como «no es un repo» (el aviso callaba)
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh'); return; }
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pending-git-lento-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const bin = path.join(base, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\n/bin/sleep 2\necho /no/importa\n', { mode: 0o755 });
+  const N = require(path.join(__dirname, '..', 'hooks', 'pending-outside-notice.js'));
+  const antes = { PATH: process.env.PATH, plazos: { ...N.PLAZOS_GIT } };
+  process.env.PATH = `${bin}${path.delimiter}${path.dirname(process.execPath)}`;
+  t.after(() => { process.env.PATH = antes.PATH; Object.assign(N.PLAZOS_GIT, antes.plazos); });
+  Object.assign(N.PLAZOS_GIT, { corto: 300, largo: 600 });
+  const lineas = N.lines({ cwd: base });
+  assert.strictEqual(lineas.length, 1, JSON.stringify(lineas));
+  assert.match(lineas[0], /no pude saber si .* es un repo \(git no contestó en 0\.3 s ni en un segundo intento de 0\.6 s/);
+});

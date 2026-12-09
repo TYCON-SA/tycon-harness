@@ -15,7 +15,8 @@
 #       guion, el comando a mano. Este chequeo no actualiza: al arrancar, la sesión ya está abriendo la base, y la 3.x
 #       la migra al abrirla. La actualiza el gancho del cierre de sesión (scripts/hooks/engram-auto-upgrade.js), de
 #       fondo, cuando no queda ningún proceso de engram. Si su último intento no pudo, este chequeo dice cuándo y qué
-#       dijo; si pudo, lo dice una vez.
+#       dijo; si pudo, lo dice mientras no se le avisó a la persona (lo avisa scripts/hooks/engram-drift-notice.js), y
+#       con --check siempre.
 #       Ojo con la diferencia: NO pide "la última", pide la que fija el arnés. Saltar a la última
 #       cuando a cada uno se le ocurre es lo que
 #       genera versiones distintas conviviendo; converger a un número que decidió una
@@ -92,13 +93,14 @@ if [[ "$EN_CURSO" == "0" && -n "$ALARM_FILE" && -f "$ALARM_FILE" ]]; then
 fi
 
 # El último intento de la actualización automática: lo deja scripts/hooks/engram-auto-upgrade.js en la carpeta del
-# estado, al lado de la alarma. Si pudo, se dice en los tres arranques siguientes, con lo que dijo engram-upgrade.js (lo
-# que falta hacer a mano, que una sola vez entre los demás avisos se pierde); con --check se dice sin contarlo. Si no
-# pudo, lo dice el aviso de «atrasado», más abajo.
+# estado, al lado de la alarma. Si pudo, se dice con lo que dijo engram-upgrade.js (lo que falta hacer a mano) mientras
+# no se le haya dicho a la persona; con --check, siempre. Quien se lo dice es scripts/hooks/engram-drift-notice.js, que llega a la conversación
+# y anota `avisado`: esta salida, en el arranque, va al registro del instalador y no a la conversación, así que acá no se
+# cuenta ni se escribe nada. Si no pudo, lo dice el aviso de «atrasado», más abajo.
 AUTO_FILE=""
 [[ -n "$ALARM_FILE" ]] && AUTO_FILE="$(dirname "$ALARM_FILE")/engram-auto-upgrade.json"
 if [[ -n "$AUTO_FILE" && -f "$AUTO_FILE" ]]; then
-  "$HNODE" -e 'const fs=require("fs"); const f=process.argv[1]; const a=JSON.parse(fs.readFileSync(f,"utf8")); if (a.estado!=="terminado"||a.salida!==0||(a.avisos||0)>=3) process.exit(0); console.log("✓ tycon: engram se actualizó solo, de la "+a.desde+" a la "+a.hasta+". Lo que dijo:"); for (const l of String(a.resumen||"").split("\n")) if (l.trim()) console.log("   "+l.trim()); if (process.argv[2]!=="1") { a.avisos=(a.avisos||0)+1; fs.writeFileSync(f, JSON.stringify(a,null,2)+"\n"); }' \
+  "$HNODE" -e 'const fs=require("fs"); const a=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if (a.estado!=="terminado"||a.salida!==0||(a.avisado&&process.argv[2]!=="1")) process.exit(0); console.log("✓ tycon: engram se actualizó solo, de la "+a.desde+" a la "+a.hasta+". Lo que dijo:"); for (const l of String(a.resumen||"").split("\n")) if (l.trim()) console.log("   "+l.trim());' \
     "$AUTO_FILE" "$FORCE" 2>/dev/null || true
 fi
 

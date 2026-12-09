@@ -41,7 +41,7 @@ WIN=""; [ "$(node -p process.platform)" = win32 ] && WIN=1
 if [ -n "$WIN" ]; then V1="$(node --version)"; V2="v900.0.2"; V3="v900.0.3"; V4="v900.0.4"; V5="v900.0.5"; fi
 choque=""; for v in "$V2" "$V3" "$V4" "$V5"; do [ "$v" = "$V1" ] && choque="$choque $v"; done
 [ -z "$choque" ] && ok "las etiquetas de versión son distintas de la de current ($V1)" || bad "una etiqueta de versión es la misma que current ($V1):$choque"
-SALTEOS_WINDOWS="T7 versión nueva|T7 tercera versión|T7 limpieza de la más vieja"
+SALTEOS_WINDOWS="T7 versión nueva|T7 tercera versión|T7 limpieza de la más vieja|T12b primer arranque lento"
 SALTEADOS=""
 saltear_en_windows() {
   [ -n "${2:-}" ] || bad "salteo sin motivo: $1"
@@ -119,6 +119,17 @@ make_dist() {
   fi
   if [ "$rc" = "0" ]; then
     printf '#!/bin/sh\n# node de juguete (harness-node.test.sh)\nif [ "${1:-}" = "--version" ]; then echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$v" "$REAL_NODE" > "$root/bin/node"
+  elif [ "$rc" = "lento" ] || [ "$rc" = "lento6" ] || [ "$rc" = "lento-siempre" ]; then
+    # node de juguete sano que tarda en su primer arranque, como un .exe recién bajado que el antivirus revisa: sólo un
+    # arranque que termina lo deja revisado (uno cortado por el plazo, no). Con lento-siempre tarda en cada arranque.
+    # La marca va afuera del árbol, una por versión
+    local marca="$BASE/arranco-$v"; rm -f "$marca"
+    if [ "$rc" = "lento" ] || [ "$rc" = "lento6" ]; then
+      local espera=2; [ "$rc" = "lento6" ] && espera=6
+      printf '#!/bin/sh\nif [ "${1:-}" = "--version" ]; then if [ ! -e "%s" ]; then sleep %s; : > "%s"; fi; echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$marca" "$espera" "$marca" "$v" "$REAL_NODE" > "$root/bin/node"
+    else
+      printf '#!/bin/sh\nif [ "${1:-}" = "--version" ]; then sleep 6; echo "%s"; exit 0; fi\nexec "%s" "$@"\n' "$v" "$REAL_NODE" > "$root/bin/node"
+    fi
   else
     printf '#!/bin/sh\n# node de juguete que NO arranca en esta máquina\necho "biblioteca del sistema vieja" >&2\nexit %s\n' "$rc" > "$root/bin/node"
   fi
@@ -264,6 +275,80 @@ before="$(reqs)"; r="$(hn startup)"
 r="$(hn manual)"; [ "$(reqs)" != "$before" ] && ok "T12 a mano sí" || bad "T12 a mano no pidió"
 [ ! -d "$NDIR/versions/$V5" ] && ok "T12 nada en versions/$V5" || bad "T12 quedó versions/$V5"
 
+# ─── T12b · un primer arranque que no contesta a tiempo no es «incompatible» ─────────────────────────────────────────
+# @fix-T-389-node  Ensure_PrimerArranqueLento_NoEsIncompatible. En Windows el antivirus revisa el .exe recién bajado
+# antes de dejarlo correr: en la VM venció el plazo de 5 s y la versión quedó descartada para siempre, aunque el mismo
+# binario ya revisado arranca en 0,2 s. Con los plazos achicados (probeMs, firstRunMs) para no esperar de verdad.
+# 🔴 mutación: marcar incompatible un plazo vencido, o no reintentar una marca que dejó un plazo vencido
+hn_plazos() { node -e '
+const H = require(process.argv[1]);
+process.stdout.write(JSON.stringify(H.ensure({ tree: process.argv[2], mode: process.argv[3], log: () => {}, probeMs: 500, firstRunMs: Number(process.argv[4]) })));' "$HN" "$TREE" "$@"; }
+limpio() { node -e 'const H=require(process.argv[1]);H.writeRecord({},JSON.parse(process.argv[2]||"{}"))' "$HN" "${1:-}"; }
+if [ -z "$WIN" ]; then
+  V6="v24.26.0"; V7="v24.27.0"; V8="v24.28.0"
+  limpio
+  make_dist "$V6" lento-siempre; write_list "$V6"
+  r="$(hn_plazos manual 1000)"
+  if [ "$(field "$r" status)" = "failed" ] && printf '%s' "$(field "$r" reason)" | grep -q "no contestó a tiempo" && [ -z "$(field "$(record)" incompatible)" ]; then ok "T12b un plazo vencido es una falla pasajera, no incompatible"; else bad "T12b plazo vencido: $r · $(record)"; fi
+  [ ! -d "$NDIR/versions/$V6" ] && ok "T12b …sin dejar la versión" || bad "T12b quedó versions/$V6"
+  # el primer arranque lento (2 s) entra en el plazo largo (4 s) y no en el corto (0,5 s)
+  limpio; make_dist "$V8" lento; write_list "$V8"
+  r="$(hn_plazos manual 4000)"
+  [ "$(field "$r" status)" = "installed" ] && [ "$(target)" = "$V8" ] && ok "T12b el primer arranque de un Node recién bajado tiene el plazo largo" || bad "T12b primer arranque lento: $r"
+  # el current que tarda (el antivirus lo revisa de nuevo) se mira con el plazo largo: no se le saca el enlace
+  rm -f "$BASE/arranco-$V8"
+  r="$(hn_plazos startup 4000)"
+  [ "$(field "$r" status)" = "ok" ] && [ "$(target)" = "$V8" ] && ok "T12b un current lento se mira otra vez con el plazo largo y queda enlazado" || bad "T12b current lento: $r · $(target)"
+  # dentro del gancho (none) no se espera el plazo largo ni se saca el enlace por una falla pasajera
+  rm -f "$BASE/arranco-$V8"
+  r="$(hn_plazos none 4000)"
+  [ "$(target)" = "$V8" ] && [ "$(field "$r" status)" = "deferred" ] && ok "T12b en el gancho, sin plazo largo y sin sacar el enlace" || bad "T12b gancho: $r · $(target)"
+  # la versión que ya está en versions/ se vuelve a enlazar con el plazo largo, sin bajar nada
+  rm -f "$BASE/arranco-$V8" "$NDIR/current"
+  before="$(reqs)"; r="$(hn_plazos manual 4000)"
+  [ "$(field "$r" status)" = "installed" ] && [ "$(reqs)" = "$before" ] && [ "$(target)" = "$V8" ] && ok "T12b la versión guardada lenta se reenlaza sin bajar" || bad "T12b versión guardada: $r ($(reqs) pedidos, antes $before)"
+  # en las 6 horas que siguen a una falla, el arranque no espera el plazo largo: un current lento no se saca
+  rm -f "$BASE/arranco-$V8"
+  limpio "{\"last_failure\":{\"at\":\"$(node -p 'new Date(Date.now()-3600e3).toISOString()')\",\"reason\":\"sin red\"}}"
+  r="$(hn_plazos startup 4000)"
+  [ "$(target)" = "$V8" ] && [ "$(field "$r" status)" = "skipped" ] && ok "T12b dentro de la ventana de 6 h, sin plazo largo y sin sacar el enlace" || bad "T12b ventana: $r · $(target)"
+  # la bajada usa el plazo largo, no el de siempre: un primer arranque de 6 s (más que los 5 de siempre) entra en 8
+  V9="v24.29.0"; limpio; make_dist "$V9" lento6; write_list "$V9"
+  r="$(hn_plazos manual 8000)"
+  [ "$(field "$r" status)" = "installed" ] && [ "$(target)" = "$V9" ] && ok "T12b la bajada espera el plazo largo, no los 5 s de siempre" || bad "T12b bajada con plazo corto: $r"
+  # las fallas pasajeras seguidas tienen tope: a la tercera, la versión queda incompatible con su motivo
+  V10="v24.30.0"; limpio; make_dist "$V10" lento-siempre; write_list "$V10"
+  hn_plazos manual 1000 >/dev/null; hn_plazos manual 1000 >/dev/null
+  [ -z "$(field "$(record)" incompatible)" ] && ok "T12b dos fallas pasajeras seguidas no marcan" || bad "T12b marcó antes del tope: $(record)"
+  hn_plazos manual 1000 >/dev/null
+  if [ "$(field "$(record)" incompatible)" = "$V10" ] && printf '%s' "$(field "$(record)" incompatible_por)" | grep -q "3 intentos seguidos" && node -e 'const H=require(process.argv[1]);process.exit(H.porPlazo(H.readRecord({}))?1:0)' "$HN"; then ok "T12b a la tercera queda incompatible, y esa marca no se reintenta"; else bad "T12b tope: $(record)"; fi
+  # una incompatible de verdad anota su motivo, y una marca vieja por la bajada sin red no se toma por plazo vencido
+  limpio; make_dist "$V6" 1; write_list "$V6"; hn_plazos manual 1000 >/dev/null
+  printf '%s' "$(field "$(record)" incompatible_por)" | grep -q "no arranca" && ok "T12b la marca de verdad anota su motivo" || bad "T12b sin motivo: $(record)"
+  node -e 'const H=require(process.argv[1]);process.exit(H.porPlazo({incompatible:"v1",last_failure:{reason:"sin red (ETIMEDOUT)"}})?1:0)' "$HN" && ok "T12b una marca vieja con «sin red (ETIMEDOUT)» no cuenta como plazo vencido" || bad "T12b porPlazo toma la bajada sin red"
+  # una marca de incompatible que dejó un plazo vencido (versiones de antes) no frena el arranque, pasadas las 6 horas
+  make_dist "$V7" lento; write_list "$V7"
+  limpio "{\"incompatible\":\"$V7\",\"last_failure\":{\"at\":\"$(node -p 'new Date(Date.now()-7*3600e3).toISOString()')\",\"reason\":\"el Node bajado no arranca en esta máquina (no arranca (ETIMEDOUT))\"}}"
+  r="$(hn_plazos startup 4000)"
+  if [ "$(field "$r" status)" = "installed" ] && [ "$(target)" = "$V7" ] && [ -z "$(field "$(record)" incompatible)" ]; then ok "T12b la marca por plazo vencido se reintenta: el primer arranque lento instala y borra la marca"; else bad "T12b marca por plazo: $r · $(record)"; fi
+  # el motivo de la marca va aparte: una falla posterior (un error inesperado) no la vuelve de verdad
+  node -e 'const H=require(process.argv[1]);process.exit(H.porPlazo({incompatible:"v1",incompatible_por:"no contestó en 60 s (ETIMEDOUT)",last_failure:{reason:"error inesperado: EBUSY"}})&&!H.porPlazo({incompatible:"v1",incompatible_por:"no arranca (salió 1)",last_failure:{reason:"x (ETIMEDOUT)"}})?0:1)' "$HN" \
+    && ok "T12b el motivo de la marca es el suyo, no el de la última falla" || bad "T12b porPlazo lee la última falla"
+  # una marca de incompatible de verdad (el binario salió con error) sigue valiendo en el arranque…
+  make_dist "$V6" 1; write_list "$V6"
+  limpio "{\"incompatible\":\"$V6\",\"incompatible_por\":\"el Node bajado no arranca en esta máquina (no arranca (salió 1: biblioteca del sistema vieja))\",\"last_failure\":{\"at\":\"$(node -p 'new Date(Date.now()-7*3600e3).toISOString()')\",\"reason\":\"x\"}}"
+  r="$(hn_plazos startup 1000)"
+  [ "$(field "$r" status)" = "skipped" ] && ok "T12b una incompatible de verdad sigue sin reintentarse en el arranque" || bad "T12b incompatible de verdad: $r"
+  # …y una falla de red a mano no la borra
+  printf '500\n' > "$MODE"
+  r="$(TYCON_HARNESS_NODE_BUDGET_S=2 hn_plazos manual 1000)"
+  echo ok > "$MODE"
+  [ "$(field "$r" status)" = "failed" ] && [ "$(field "$(record)" incompatible)" = "$V6" ] && ok "T12b una falla de red no borra una incompatible de verdad" || bad "T12b red borró la marca: $r · $(record)"
+  limpio
+else
+  saltear_en_windows "T12b primer arranque lento" "el node de juguete lento es un guion de sh, y Windows no lo lanza como .exe: se mide en la VM"
+fi
+
 # ─── T13 · plataforma sin entrada, Linux sin glibc, lista ilegible ─────────────────────────────────────────────────
 # @story-8.39 @ac-14  Ensure_PlataformaSinEntradaOListaIlegible
 make_dist "$V1"; write_list "$V1"; before="$(reqs)"
@@ -398,6 +483,12 @@ t(c && c.own === 1 && c.path_node === 1 && c.total === 2, "countHooks: " + JSON.
 t(H.countHooks(path.join(base, "no-hay.json"), own) === null, "countHooks sin archivo");
 fs.writeFileSync(s, "{ roto");
 t(H.countHooks(s, own) && H.countHooks(s, own).unreadable, "countHooks ilegible");
+// T-723: con hooks que todavía no usan el Node del arnés, el comando sale sólo si el arranque ya tuvo la oportunidad
+// (el aplicador corrió después de instalar el Node) y no pudo; si no, los acomoda el arranque siguiente
+const tx = (i, a) => H.textoDeHooks({ instaladoEn: i, aplicadoEn: a, comando: "pwsh -File x.ps1" });
+t(tx(1000, 500) === ": los acomoda el arranque siguiente", "textoDeHooks: el aplicador no corrió desde el Node → sin comando");
+t(/corré `pwsh -File x\.ps1`/.test(tx(1000, 2000)) && !/arranque siguiente/.test(tx(1000, 2000)), "textoDeHooks: corrió y siguen así → el comando");
+t(/arranque siguiente; si siguen así, corré/.test(tx(NaN, 2000)), "textoDeHooks: sin saber las horas → las dos cosas");
 // doctorFacts: apagado es un dato (info), nunca warn ni fail; lista ilegible es warn con motivo
 const off = H.doctorFacts({ tree: path.join(base, "u1"), env: Object.assign({}, process.env, { TYCON_HARNESS_NODE: "0" }) });
 t(off.level === "info" && off.json.switch === "off", "doctorFacts apagado");

@@ -745,8 +745,11 @@ function readManifest(dir) {
 function bmadVariant(ctx, c, tree, { log = null, live = false } = {}) {
   try {
     const own = TH.ownPathsOf(ctx);
+    // los sellos del interruptor van a la carpeta del estado EN USO: escribirlos en ~/.tycon/state crearía esa carpeta en
+    // una máquina que vive en el lugar de siempre, y con ella el arnés cree que la máquina vive ahí (el estado se escribe
+    // en la nueva, la copia fija queda en la vieja y la actualización siguiente vuelve atrás)
     const r = require('./bmad-variant.js').apply({
-      tree, live, env: ctx.env, log, thirdPartyCache: own.thirdParty, stateDir: TH.ownStateDir(ctx.home), home: ctx.home, backupsRoot: TH.backupsDir(ctx.home),
+      tree, live, env: ctx.env, log, thirdPartyCache: own.thirdParty, stateDir: TH.stateDir(ctx.home), home: ctx.home, backupsRoot: TH.backupsDir(ctx.home),
       // al árbol, o a una carpeta aparte para que la 7 quede en la caché antes de ponerla
       restore: (entries, dir) => restoreThirdParty(ctx, c, dir || tree, { log, entriesOverride: entries }),
     });
@@ -1822,6 +1825,10 @@ function cmdInstall(ctx, H) {
     H.finishSnapshot(ctx, snap, log, { rewroteAll: true, supersede: Boolean(existing && existing.version && existing.version.number !== target.version) });
     // una instalación que salió bien deja la máquina al día: el aviso «no se pudo actualizar desde …» de antes ya no vale
     R.clearUpdateFailure(ctx.home);
+    // engram conectado a Claude Code, con la integración prendida (jq y engram setup claude-code, sin preguntas): como
+    // en la instalación desde un clon, y después de cerrar la instalación (estado, salud y copia): puede tardar minutos,
+    // y si la persona lo corta, el arnés ya quedó sano. Nunca frena la instalación: lo que no pudo lo dice en el cierre
+    if (withClaude && H.engramClaudeInstall) for (const l of H.engramClaudeInstall(ctx, tree)) notes.push(l);
     // las carpetas que Claude Code lee sin preguntar, con la misma línea que el resumen de la instalación desde un clon
     const readLine = R.readFoldersLine(require('./shared.js').union(a.report, a.shared));
     const readLines = readLine ? [readLine] : [];
@@ -2346,6 +2353,11 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
     R.setNotice(state, cutNotice ? `${text} · ${cutNotice}` : text); S.write(ctx.home, state);
     return { code: 0, lines: [text] };
   }
+  // una máquina partida (T-710: ~/.tycon/state creada sin mudarse): la copia fija a la carpeta del estado en uso, ANTES
+  // de mover la línea hacia ahí, como en el arranque de un clon
+  try { if (typeof H.healSplitFixedCopy === 'function' && H.healSplitFixedCopy(ctx, state, (l) => log(`startup: ${l}`))) S.write(ctx.home, state); } catch (e) { log(`startup: no pude poner la copia fija en la carpeta del estado en uso: ${e.message}`); }
+  // y su configuración (T-713): la de siempre fundida en ~/.tycon/config.json, que es la que se lee ahora
+  try { if (typeof H.foldSplitConfig === 'function') H.foldSplitConfig(ctx, { log: (l) => log(`startup: ${l}`) }); } catch (e) { log(`startup: no pude juntar la configuración: ${e.message}`); }
   // la línea de arranque que quedó vieja (en una máquina mudada, la que llama a la copia fija por la carpeta del estado de
   // siempre, que se retira): pasa a la de ahora, como en el arranque de un clon
   try {
@@ -2414,6 +2426,8 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   // si la memoria del equipo no entró, la persona lo lee en la línea del arranque (no sólo en el registro); se suma al
   // final, así no lo pisa lo que diga la actualización
   const engramLine = H.engramOn(ctx, own.harness) ? H.engramSync(ctx) : null;
+  // engram sin conectar a Claude Code (o sin jq): la conexión de fondo, una vez por día, como en el arranque del clon
+  if (H.engramClaudeLaunch && H.engramClaudeLaunch(ctx, own.harness)) log('startup: engram sin conectar a Claude Code: lancé la conexión de fondo');
   // mirar y actualizar según la política y sus ventanas
   let fetched = false;
   let teamNotice = null;
@@ -2849,7 +2863,7 @@ function versionJson(state, { channel = null } = {}) {
 }
 
 module.exports = {
-  upToDateUpkeep, withAsideNotice, startupBmadNotes, needsApplier, applierUnchanged,
+  upToDateUpkeep, withAsideNotice, startupBmadNotes, needsApplier, applierUnchanged, bmadVariant,
   startup, cmdUpdate, checkWhileBusy, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
   MANIFEST_NAME, MAIN_REF, SYNC_REF, API_DEFAULT,
   githubRepoOf, repoOf, apiBase, client, downloadBudgetS, explainFailure, tokenExpired, EXPIRED_TOKEN_TEXT, refCommit, versionAt, resolveChannel, check, locateVersion,
