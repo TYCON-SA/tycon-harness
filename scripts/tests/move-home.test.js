@@ -642,6 +642,8 @@ test('T713-2 SplitMachine_NoLinkPermission_OldStaysAsCopy', () => {
   // y tampoco después de cambiar config.json: la copia vieja no trae nada nuevo, no se funde ni se respalda otra vez
   writeJson(c.newConfig, Object.assign(readJson(c.newConfig), { channel: { name: 'latest' } }));
   assert.equal(MH.foldSplitConfig(c.ctx, { log: () => {} }), false);
+  const respaldos = () => fs.readdirSync(path.dirname(c.oldConfig)).filter((f) => /^tycon\.json\.before-fold-/.test(f));
+  assert.equal(respaldos().length, 1, 'una sola copia de respaldo mientras no se vuelve a fundir');
   // lo que la persona SACA de config.json (el permiso de GitHub) no vuelve desde la copia
   const sinToken = readJson(c.newConfig); delete sinToken.github;
   writeJson(c.newConfig, sinToken);
@@ -654,6 +656,8 @@ test('T713-2 SplitMachine_NoLinkPermission_OldStaysAsCopy', () => {
   assert.equal(MH.foldSplitConfig(c.ctx, sinEnlace), true);
   assert.deepEqual(readJson(c.newConfig).ado, { org: 'https://dev.azure.com/acme' });
   assert.equal(readJson(c.newConfig).github, undefined, 'el permiso sacado no resucita al editar la copia');
+  // la segunda fusión deja su propio respaldo, sin pisar el primero (aunque caiga en el mismo segundo)
+  assert.equal(respaldos().length, 2, `dos respaldos con nombres distintos: ${respaldos()}`);
   // una vieja entera que no trae nada (la fusión se cortó antes de enlazarla) queda anotada: lo sacado tampoco vuelve
   const cortada = partida('t713-cortada', { old: { github: { token: VALOR }, install: { profile: 'full' } }, own: { github: { token: VALOR }, install: { profile: 'full' } } });
   assert.equal(MH.foldSplitConfig(cortada.ctx, { log: () => {} }), false);
@@ -661,7 +665,6 @@ test('T713-2 SplitMachine_NoLinkPermission_OldStaysAsCopy', () => {
   writeJson(cortada.newConfig, sinToken2);
   assert.equal(MH.foldSplitConfig(cortada.ctx, { log: () => {} }), false);
   assert.equal(readJson(cortada.newConfig).github, undefined);
-  assert.equal(fs.readdirSync(path.dirname(c.oldConfig)).filter((f) => /^tycon\.json\.before-fold-/.test(f)).length, 1, 'una sola copia de respaldo');
 });
 
 test('T713-3 NotSplit_Untouched: mudada de verdad, sin casa propia, sin tycon.json, o un JSON roto', () => {

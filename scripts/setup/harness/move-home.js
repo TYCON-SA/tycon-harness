@@ -683,7 +683,9 @@ function foldSplitConfig(ctx, { log = () => {}, symlink = (target, at) => fs.sym
   const merged = mergeConfigs(oldToday, ownToday);
   const toUser = restrict || ((f) => require('./github-auth.js').restrictToUser(f, { platform: ctx.platform }));
   const onlyUser = (f) => { try { const r = toUser(f); if (r && r.ok === false) log(`no pude dejar ${f} sólo para tu usuario (${r.reason})`); } catch (e) { log(`no pude dejar ${f} sólo para tu usuario (${e.message})`); } };
-  const backup = `${p.oldConfig}.before-fold-${stamp()}`;
+  // un nombre que no pisa otro respaldo (dos fusiones en el mismo segundo)
+  let backup = `${p.oldConfig}.before-fold-${stamp()}`;
+  for (let n = 2; lexists(backup); n++) backup = `${p.oldConfig}.before-fold-${stamp()}-${n}`;
   writeAtomic(backup, oldText, 0o600);
   onlyUser(backup);
   writeJson(p.newConfig, merged, 0o600);
