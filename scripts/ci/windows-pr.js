@@ -84,11 +84,14 @@ function run(cmd, args, { cwd = ROOT, env = process.env, capS = 120 } = {}) {
   const fo = fs.openSync(`${base}.out`, 'w');
   const fe = fs.openSync(`${base}.err`, 'w');
   let r;
-  try { r = spawnSync(cmd, args, { cwd, env, stdio: ['ignore', fo, fe], windowsHide: true, timeout: Math.min(capS, left) * 1000 }); } finally { fs.closeSync(fo); fs.closeSync(fe); }
+  const cap = Math.min(capS, left);
+  try { r = spawnSync(cmd, args, { cwd, env, stdio: ['ignore', fo, fe], windowsHide: true, timeout: cap * 1000 }); } finally { fs.closeSync(fo); fs.closeSync(fe); }
   const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return ''; } };
   const stdout = read(`${base}.out`);
   const stderr = read(`${base}.err`);
   const timedOut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
+  // cortado por el plazo del escenario y no por el tope del paso: no es un hallazgo del arnés
+  if (timedOut && cap < capS) throw new Error(`se acabó el plazo del escenario (${SCENARIO_CAP_S / 60} min) mientras corría ${path.basename(String(cmd))}: lo que faltaba no corrió`);
   return { code: r.status, out: `${stdout}${stderr}`, stdout, ms: Date.now() - t0, timedOut, error: r.error && !timedOut ? r.error.message : null };
 }
 const tail = (s, n = 12) => String(s || '').replace(/\r/g, '').trim().split('\n').slice(-n).join('\n');
@@ -115,15 +118,17 @@ function verdict(report, { isWin = IS_WIN, known = [] } = {}) {
   const knownFindings = all.filter((s) => knownFor(s)).map((s) => Object.assign({ task: knownFor(s).task }, s));
   // una falla anotada que ya no falla: la anotación sobra, y con `block` frena (si quedara, taparía la próxima vez que
   // ese paso se rompa así). La saca el pedido que arregla la falla
+  // (una anotada como intermitente, `intermittent: true`, firmada con la entrada, sólo avisa: a veces pasa y a veces no)
   const stale = known.filter((k) => k.scenario === report.scenario && report.steps.some((s) => s.id === k.step && s.status === 'ok'));
+  const staleBlocks = stale.filter((k) => k.intermittent !== true);
   const notMeasured = report.steps.filter((s) => s.status === 'not_measured');
   const measured = report.steps.filter((s) => s.status === 'ok' || s.status === 'finding');
   let code = 0;
   if (report.blocked) code = 1;
   else if (!measured.length) code = 1;
   else if (isWin && notMeasured.length) code = 1;
-  else if ((findings.length || stale.length) && report.mode === 'block') code = 1;
-  return { code, findings, knownFindings, stale, notMeasured };
+  else if ((findings.length || staleBlocks.length) && report.mode === 'block') code = 1;
+  return { code, findings, knownFindings, stale, staleBlocks, notMeasured };
 }
 
 /**
@@ -153,6 +158,7 @@ function readKnown(file = KNOWN_FILE) {
     if (!/^T-\d+$/.test(String(k.task || ''))) return { problem: `${path.basename(file)}: ${where} no trae su tarea (\`task\`: T-<número>)` };
     if (!String(k.why || '').trim()) return { problem: `${path.basename(file)}: ${where} no dice qué falla (\`why\`)` };
     if (NOT_ANNOTATED.includes(k.step)) return { problem: `${path.basename(file)}: ${where} anota la instalación de cero, que no se anota (corta su escenario; el pedido que la arregla pasa solo)` };
+    if (k.intermittent !== undefined && typeof k.intermittent !== 'boolean') return { problem: `${path.basename(file)}: ${where} dice \`intermittent\` con algo que no es true ni false` };
     try { if (!String(k.match || '').trim()) throw new Error('vacía'); new RegExp(k.match); } catch (e) { return { problem: `${path.basename(file)}: ${where} no trae la firma de la falla (\`match\`, una expresión: ${e.message})` }; }
     const key = `${k.scenario}/${k.step}`;
     if (seen.has(key)) return { problem: `${path.basename(file)}: ${key} está dos veces` };
@@ -400,16 +406,22 @@ async function scenarioUpdate(report, work) {
   try {
     const r = run(process.execPath, [installedHarness(home), 'update', '--yes'], { cwd: home, env: homeEnv(home, Object.assign({}, next.env, policy)), capS: CAP.update });
     fs.writeFileSync(path.join(work, 'update.log'), r.out);
-    const now = installedRelease(home);
-    const want = NEW_TAG.slice(1);
-    // actualizada = el commit instalado es el de este árbol, con su número; «al día» con otro commit es no haber actualizado
-    if (r.timedOut) step(report, 'update', 'finding', `el actualizador de la versión vieja no terminó en ${CAP.update} s`, r.ms);
-    else if (r.code !== 0 || !now || now.commit !== head || now.version !== want) {
-      step(report, 'update', 'finding', `el actualizador de la versión vieja salió ${r.code} y la máquina quedó en ${now ? `${now.commit.slice(0, 12)} (${now.version})` : 'una versión que no se lee'}; se esperaba ${head.slice(0, 12)} (${want}):\n${tail(r.out)}`, r.ms);
-    } else step(report, 'update', 'ok', `actualizada de ${old.slice(0, 12)} a este árbol (${head.slice(0, 12)}, ${want}) en ${Math.round(r.ms / 1000)} s`, r.ms);
+    const u = updateOutcome({ r, now: installedRelease(home), head, old });
+    step(report, 'update', u.status, u.detail, r.ms);
     stepDoctor(report, { home, label: 'updated' });
     await stepHooks(report, { home, label: 'updated', work, extra: Object.assign({ TYCON_UPDATE_CHANNEL: 'stable' }, next.env) });
   } finally { next.stop(); }
+}
+/**
+ * ¿Se actualizó? Sólo si el commit instalado es el de este árbol y tiene su número: «al día» con otro commit, o el
+ * número nuevo con el commit viejo, es no haber actualizado. `{ status: 'ok'|'finding', detail }`.
+ */
+function updateOutcome({ r, now, head, old, want = NEW_TAG.slice(1) }) {
+  if (r.timedOut) return { status: 'finding', detail: `el actualizador de la versión vieja no terminó en ${CAP.update} s` };
+  if (r.code !== 0 || !now || now.commit !== head || now.version !== want) {
+    return { status: 'finding', detail: `el actualizador de la versión vieja salió ${r.code} y la máquina quedó en ${now ? `${now.commit.slice(0, 12)} (${now.version})` : 'una versión que no se lee'}; se esperaba ${head.slice(0, 12)} (${want}):\n${tail(r.out)}` };
+  }
+  return { status: 'ok', detail: `actualizada de ${old.slice(0, 12)} a este árbol (${head.slice(0, 12)}, ${want})` };
 }
 /** Lo que dice la versión instalada de sí misma: `{ commit, version }` de `.tycon-release.json`, o null. */
 function installedRelease(home) {
@@ -429,26 +441,35 @@ function bmadVersion(tree) {
  */
 function realSqlite({ ci = process.env.GITHUB_ACTIONS === 'true' } = {}) {
   const where = run('where.exe', ['sqlite3.exe'], { capS: 30 });
-  const first = where.code === 0 ? where.stdout.split(/\r?\n/).map((x) => x.trim()).find(Boolean) : null;
+  // un atajo de Chocolatey (chocolatey\\bin) busca el programa por una ruta relativa a su carpeta: copiado, no arranca.
+  // Se usa el programa de verdad, que está en la carpeta de la biblioteca
+  const first = where.code === 0 ? where.stdout.split(/\r?\n/).map((x) => x.trim()).find((x) => x && !/[\\/]chocolatey[\\/]bin[\\/]/i.test(x)) : null;
   if (first) return { bin: first };
+  const fromLib = chocoLibSqlite();
+  if (fromLib) return { bin: fromLib };
   if (!ci) return { why: 'no hay sqlite3.exe en el PATH, y fuera de la CI no instalo nada en esta máquina' };
   let last = null;
   for (let attempt = 1; attempt <= 2; attempt++) {
     last = run('choco', ['install', 'sqlite', '-y', '--no-progress'], { capS: CAP.sqlite });
     if (last.code === 0) break;
+    // el repositorio de Chocolatey limita a los agentes compartidos: el segundo intento, después de una pausa
+    if (attempt === 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30 * 1000);
   }
   if (last.code !== 0) return { why: `Chocolatey no pudo instalar sqlite (dos intentos, salió ${last.code}): ${tail(last.out, 3)}` };
-  // la carpeta de instalación por defecto de Chocolatey (la de los agentes de GitHub)
-  const lib = path.join(process.env.ProgramData || 'C:\\ProgramData', 'chocolatey', 'lib', 'SQLite', 'tools');
-  const found = (function walk(d) {
+  const found = chocoLibSqlite();
+  return found ? { bin: found } : { why: `Chocolatey instaló sqlite pero no encontré sqlite3.exe en ${CHOCO_LIB}` };
+}
+// la carpeta de la biblioteca de Chocolatey en su instalación por defecto (la de los agentes de GitHub)
+const CHOCO_LIB = path.join(process.env.ProgramData || 'C:\\ProgramData', 'chocolatey', 'lib', 'SQLite', 'tools');
+function chocoLibSqlite() {
+  return (function walk(d) {
     for (const e of (() => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return []; } })()) {
       const f = path.join(d, e.name);
       if (e.isFile() && e.name.toLowerCase() === 'sqlite3.exe') return f;
       if (e.isDirectory()) { const g = walk(f); if (g) return g; }
     }
     return null;
-  }(lib));
-  return found ? { bin: found } : { why: `Chocolatey instaló sqlite pero no encontré sqlite3.exe en ${lib}` };
+  }(CHOCO_LIB));
 }
 
 /**
@@ -463,6 +484,9 @@ function stepSqlite(report, work) {
   const pkg = path.join(local, 'Microsoft', 'WinGet', 'Packages', 'SQLite.SQLite_Microsoft.Winget.Source_8wekyb3d8bbwe');
   fs.mkdirSync(pkg, { recursive: true });
   fs.copyFileSync(real.bin, path.join(pkg, 'sqlite3.exe'));
+  // la copia tiene que arrancar: si no, la fuente no servía y no hay nada que buscar (no es un hallazgo del arnés)
+  const works = run(path.join(pkg, 'sqlite3.exe'), ['-version'], { capS: 30 });
+  if (works.code !== 0) return blocked(report, `la copia de ${real.bin} no arranca fuera de su carpeta (salió ${works.code}): no sirve para ensayar`);
   // el PATH del proceso sin ninguna carpeta con sqlite3, y la búsqueda sin el PATH del registro (en el agente ya trae el
   // sqlite3 de Chocolatey): lo único que queda es la carpeta de winget, el caso de la VM
   const dirs = String(process.env.Path || process.env.PATH || '').split(';').filter((d) => d && !fs.existsSync(path.join(d, 'sqlite3.exe')));
@@ -498,7 +522,7 @@ function stepWaiverKey(report) {
 const ICON = { ok: '✅', finding: '🔴', not_measured: '⚪' };
 function renderMarkdown(report, v) {
   const head = report.blocked ? '❌ NO PUDE ENSAYAR'
-    : v.code ? `❌ ${v.findings.length ? `${v.findings.length} hallazgo(s) nuevo(s), modo block` : v.stale.length ? 'una falla anotada ya no falla: sacá su anotación' : 'no midió'}`
+    : v.code ? `❌ ${v.findings.length ? `${v.findings.length} hallazgo(s) nuevo(s), modo block` : v.staleBlocks.length ? 'una falla anotada ya no falla: sacá su anotación' : 'no midió'}`
       : v.findings.length ? `⚠️ ${v.findings.length} hallazgo(s) — modo warn: avisa y no frena`
         : v.knownFindings.length ? `⚠️ sólo fallas que main ya tiene, anotadas con su tarea (${v.knownFindings.map((k) => k.task).join(', ')})` : '✅ sin hallazgos';
   const out = [`## Windows en cada pedido · ${report.scenario}`, '', `${head} · ${report.platform} · Node ${report.node}`, ''];
@@ -508,7 +532,7 @@ function renderMarkdown(report, v) {
     out.push(`- ${taskOf(s) ? '🟠' : ICON[s.status] || '·'} **${s.id}**${taskOf(s) ? ` (ya falla en main: ${taskOf(s)})` : ''}${s.ms !== null ? ` (${(s.ms / 1000).toFixed(1)} s)` : ''}: ${s.detail.split('\n')[0]}`);
     for (const l of s.detail.split('\n').slice(1)) out.push(`  ${l}`);
   }
-  for (const k of v.stale) out.push('', `${report.mode === 'block' ? '❌' : 'ℹ️'} ${k.scenario}/${k.step} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task}); si quedara, taparía la próxima vez que se rompa así.`);
+  for (const k of v.stale) out.push('', `${report.mode === 'block' && k.intermittent !== true ? '❌' : 'ℹ️'} ${k.scenario}/${k.step}${k.intermittent === true ? ' (intermitente)' : ''} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task}); si quedara, taparía la próxima vez que se rompa así.`);
   for (const [label, h] of Object.entries(report.hooks || {})) {
     out.push('', `### Ganchos de arranque · ${label}: ${h.count}, ${(h.wall_ms / 1000).toFixed(1)} s a la vez`, '', '| gancho | s | salida |', '|---|---|---|');
     for (const e of [...h.each].sort((a, b) => b.ms - a.ms)) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.timed_out ? 'tope' : e.code} |`);
@@ -572,11 +596,11 @@ function finish(report, dir, list) {
   try { fs.writeFileSync(path.join(dir, 'windows-pr.json'), `${JSON.stringify(Object.assign({}, report, { exit: v.code }), null, 2)}\n`); } catch (_) { /* el reporte ya salió */ }
   if (process.env.GITHUB_STEP_SUMMARY) { try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md); } catch (_) { /* el reporte ya salió arriba */ } }
   for (const f of v.findings) console.log(`::${v.code ? 'error' : 'warning'}::${scenario} · ${f.id}: ${f.detail.split('\n')[0]}`);
-  for (const k of v.stale) console.log(`::${report.mode === 'block' ? 'error' : 'warning'}::${scenario} · ${k.step} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task})`);
+  for (const k of v.stale) console.log(`::${report.mode === 'block' && k.intermittent !== true ? 'error' : 'warning'}::${scenario} · ${k.step} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task})`);
   for (const f of v.knownFindings) console.log(`::warning::${scenario} · ${f.id} (ya falla en main, ${f.task}): ${f.detail.split('\n')[0]}`);
   if (report.blocked) console.log(`::error::${scenario}: no pude ensayar — ${report.blocked.split('\n')[0]}`);
   return v.code;
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { SCENARIOS, MODES, CAP, STEP_IDS, verdict, readKnown, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };
+module.exports = { SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };

@@ -154,3 +154,46 @@ test('T7 el ci.yml corre los escenarios del guion, y cada escenario tiene sus pa
   assert.deepStrictEqual(m[1].split(',').map((s) => s.trim()), [...W.SCENARIOS]);
   assert.deepStrictEqual(Object.keys(W.STEP_IDS), [...W.SCENARIOS]);
 });
+
+test('T8 veredicto: una falla anotada como intermitente que hoy pasó avisa y no frena', () => {
+  const known = [{ scenario: 'install-pwsh', step: 'startup-hooks-pwsh', task: 'T-714', why: 'x', match: 'tope', intermittent: true }];
+  const v = W.verdict(report('install-pwsh', 'block', [['install-pwsh', 'ok'], ['startup-hooks-pwsh', 'ok']]), { isWin: true, known });
+  assert.strictEqual(v.code, 0);
+  assert.deepStrictEqual(v.stale.map((k) => k.task), ['T-714']);
+  const d = tmp();
+  const f = path.join(d, 'known.json');
+  fs.writeFileSync(f, JSON.stringify({ known: [Object.assign({}, known[0], { intermittent: 'sí' })] }));
+  assert.match(String(W.readKnown(f).problem), /intermittent/);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('T9 actualizada sólo si quedó el commit de este árbol con su número: «al día» con otro commit no cuenta', () => {
+  const head = 'b'.repeat(40);
+  const old = 'a'.repeat(40);
+  const r = { code: 0, timedOut: false, out: 'arnés al día' };
+  assert.strictEqual(W.updateOutcome({ r, now: { commit: head, version: W.NEW_TAG.slice(1) }, head, old }).status, 'ok');
+  // el mismo número con el commit viejo: lo que pasaba cuando las dos versiones tenían la misma etiqueta
+  assert.strictEqual(W.updateOutcome({ r, now: { commit: old, version: W.NEW_TAG.slice(1) }, head, old }).status, 'finding');
+  assert.strictEqual(W.updateOutcome({ r, now: { commit: head, version: W.OLD_TAG.slice(1) }, head, old }).status, 'finding');
+  assert.strictEqual(W.updateOutcome({ r: { code: 1, timedOut: false, out: '' }, now: { commit: head, version: W.NEW_TAG.slice(1) }, head, old }).status, 'finding');
+  assert.strictEqual(W.updateOutcome({ r: { code: null, timedOut: true, out: '' }, now: null, head, old }).status, 'finding');
+  assert.notStrictEqual(W.OLD_TAG, W.NEW_TAG);
+});
+
+test('T9 el repo de juguete: la versión publicada lleva su etiqueta y la nueva la siguiente, en commits distintos', () => {
+  const git = (...a) => spawnSync('git', a, { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
+  const head = git('rev-parse', 'HEAD');
+  const old = git('rev-parse', 'HEAD^1');
+  const d = tmp();
+  const pub = W.makeBare(d, { head: old, tag: W.OLD_TAG, name: 'pub.git' });
+  const next = W.makeBare(d, { head, tag: W.NEW_TAG, old, name: 'next.git' });
+  // stable-data: no crea commits ni etiquetas anotadas (sólo clona, mueve main y pone etiquetas livianas sobre commits que ya existen)
+  const at = (bare, ref) => spawnSync('git', ['-C', bare, 'rev-parse', '--verify', '-q', `${ref}^{commit}`], { encoding: 'utf8' }).stdout.trim();
+  assert.strictEqual(at(pub, 'refs/heads/main'), old);
+  assert.strictEqual(at(pub, W.OLD_TAG), old);
+  assert.strictEqual(at(pub, W.NEW_TAG), '');
+  assert.strictEqual(at(next, 'refs/heads/main'), head);
+  assert.strictEqual(at(next, W.NEW_TAG), head);
+  assert.strictEqual(at(next, W.OLD_TAG), old);
+  fs.rmSync(d, { recursive: true, force: true });
+});
