@@ -786,11 +786,17 @@ function finishCount(dir, meta, before, nuevo, target) {
   fs.rmSync(ALARM, { force: true });
   say(before ? `✓ engram ${fmt(target)} instalado, con la memoria contada completa. Respaldo: ${dir}`
     : `✓ engram ${fmt(target)} instalado. No había base: no había memoria que contar. Respaldo (el ejecutable): ${dir}`);
-  if (which('claude')) {
-    say('   Falta, en una terminal (hace preguntas): engram setup claude-code — y reiniciar las sesiones.');
-    const faltan = ['jq', 'curl'].filter((t) => !which(t));
-    if (faltan.length) say(`   ⚠ el plugin de Claude Code necesita ${faltan.join(' y ')} en el PATH antes de ese paso`);
-  } else say('   Reiniciá las sesiones de Codex para que tomen la versión nueva.');
+  // engram conectado a Claude Code (jq y `engram setup claude-code`, con un claude que arranque: también el de la extensión
+  // de VS Code). Lo hace ensure-engram-claude.js, que no pregunta nada; si no puede, dice el paso exacto
+  const conectar = path.join(__dirname, 'ensure-engram-claude.js');
+  let conectado = null;
+  // con una casa que no es la de la persona (un laboratorio, las pruebas) no se corre: se dice el paso
+  if (fs.existsSync(conectar)) {
+    try { const EC = require(conectar); if (EC.isRealHome(HOME)) conectado = EC.ensure({ home: HOME, stateDir: STATE, log: (m) => say(`   ${m}`), warn: (m) => say(`   ${m}`) }).state; } catch (e) { say(`   ⚠ no pude conectar engram a Claude Code (${String(e && e.message).split('\n')[0]}): node "${conectar}"`); }
+  }
+  if (conectado === null || conectado === 'off') say('   Reiniciá las sesiones de Codex para que tomen la versión nueva; para Claude Code, en una terminal: engram setup claude-code (necesita jq).');
+  else if (conectado === 'no-claude-plugged') say('   Reiniciá las sesiones de Codex para que tomen la versión nueva.');
+  else say('   Reiniciá las sesiones de Claude Code y de Codex para que tomen la versión nueva.');
   return 0;
 }
 
