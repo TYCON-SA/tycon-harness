@@ -305,6 +305,8 @@ function check(ctx = {}, opts = {}) {
           if (r.error && (r.error.code === 'ETIMEDOUT' || r.signal)) { warn(`hook ${h.id}: no terminó en ${Math.round(hookTimeout / 1000)} s (tope vencido; no cuenta como falla)`); continue; }
           if (launchError(r)) { warn(`hook ${h.id}: no pude lanzarlo (${r.error.message})`); continue; }
           if (r.status === 2) { fail(`hook ${h.id}: sale 2 con el payload mínimo de ${h.event} (bloquea): ${firstLines(r.stderr || r.stdout) || 'sin mensaje'}`); continue; }
+          // un freno de Windows lanzado por run-sh-hook.js --gate no sale 2: niega con la respuesta «deny» y sale 0
+          if (r.status === 0 && /"permissionDecision"\s*:\s*"deny"/.test(String(r.stdout || ''))) { fail(`hook ${h.id}: niega con el payload mínimo de ${h.event} (bloquea): ${firstLines(r.stdout)}`); continue; }
           if (r.status !== 0) warn(`hook ${h.id}: salió ${r.status} con el payload mínimo de ${h.event} (no bloquea): ${firstLines(r.stderr || r.stdout)}`);
           else log(`hook ${h.id}: ${h.event} ok`);
         }
