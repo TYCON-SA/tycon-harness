@@ -4637,6 +4637,12 @@ function relaunch(opts = {}) {
   // lleguen; una persona en su terminal elige con --mode, y sin --mode queda el que tenía
   const plan = relaunchMode({ ...opts, home, env }, id, caller);
   if (plan.error) return no(`${plan.error}: ${nada}`);
+  // retomada, vuelve con otro id de fondo y la ficha de este sigue diciendo el modo viejo: un segundo relaunch del mismo
+  // id no la vería viva y la levantaría dos veces. Una viva con su nombre en su carpeta es ella (o una homónima): no se retoma
+  if (plan.resume) {
+    const twin = [...before.m.entries()].find(([, x]) => x.alive && /^(bg|background)$/.test(String(x.kind)) && x.name === listedName(plan.resume.name) && x.cwd && realDir(x.cwd) === realDir(plan.resume.cwd));
+    if (twin) return no(`«${twin[1].name}» ya está viva en ${plan.resume.cwd}${twin[1].jobId ? ` con el id ${twin[1].jobId}` : ''}: ${nada}`);
+  }
   const job = jobVerbs(opts, id, nada);
   if (job.error) return no(job.error);
   // la hora antes de lanzar, como en `open`: la sesión nueva arranca después, dentro de la ventana de su anotación
@@ -4665,8 +4671,10 @@ function relaunch(opts = {}) {
     if (!name || [...m.entries()].some(([o, y]) => o !== sid && y.alive && y.name === name)) return { ok: false, message: `otra sesión viva ya se llama «${name}»` };
     try { noteLaunched({ home, now, name, cwd: x.cwd, por: caller }); return null; } catch (e) { return { ok: false, message: e.code || e.message }; }
   });
-  if (noted) return { ok: true, message: oneLine(`Relancé «${name}» (${id})${plan.said}, pero ${noted.message}: no la anoté como abierta por la coordinadora, y sus firmas de rutina van a la lista del dueño.`) };
-  return { ok: true, message: oneLine(`relancé «${name}» (${id})${plan.said}; queda como abierta por la coordinadora`) };
+  // retomada, su id de fondo es otro: el que vale para pararla de nuevo es el nuevo
+  const ids = x.jobId && x.jobId !== id ? `${x.jobId}, antes ${id}` : id;
+  if (noted) return { ok: true, message: oneLine(`Relancé «${name}» (${ids})${plan.said}, pero ${noted.message}: no la anoté como abierta por la coordinadora, y sus firmas de rutina van a la lista del dueño.`) };
+  return { ok: true, message: oneLine(`relancé «${name}» (${ids})${plan.said}; queda como abierta por la coordinadora`) };
 }
 
 /**
@@ -4707,8 +4715,9 @@ function relaunchMode(opts, id, caller) {
  * el modo cambiado: sin el modo viejo, y con `--permission-mode <modo>` salvo para el modo por defecto, que va sin la
  * opción, como en `open`.
  */
-function withMode(flags, mode) {
-  const out = [];
+function withMode(flags, mode, name) {
+  // sin nombre en sus opciones volvería sin él, y no se la podría reconocer: va con el de su ficha
+  const out = flags.includes('-n') || flags.includes('--name') || !name ? [] : ['-n', name];
   for (let i = 0; i < flags.length; i += 1) {
     if (flags[i] === '--permission-mode') { i += 1; continue; }
     if (flags[i].startsWith('--permission-mode=')) continue;
@@ -4725,7 +4734,7 @@ function resumeWithMode(opts, plan, nada) {
   // su carpeta puede no existir más: sin esto, el lanzador falla con un ENOENT que parece que falta Claude Code
   try { if (!fs.statSync(cwd).isDirectory()) return `su carpeta ${cwd} no es una carpeta`; } catch (e) { return `su carpeta ${cwd} ya no existe (${e.code || e.message})`; }
   const aviso = `La coordinadora te relanzó ${mode === 'default' ? 'con el modo de permisos por defecto' : `en modo «${mode}»`} (estabas en «${from}») para que te lleguen sus mensajes: los que te mandó mientras tanto pueden no haberte llegado. Seguí con tu encargo donde quedaste y avisale a la coordinadora que volviste.`;
-  const r = spawnSync(launcher.bin, launchArgv(launcher, ['--bg', '--resume', sessionId, ...withMode(flags, mode), '--', aviso]), {
+  const r = spawnSync(launcher.bin, launchArgv(launcher, ['--bg', '--resume', sessionId, ...withMode(flags, mode, plan.resume.name), '--', aviso]), {
     cwd, encoding: 'utf8', timeout: opts.timeoutMs || LAUNCH_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv(),
   });
   if (r.error) return r.error.code || r.error.message;

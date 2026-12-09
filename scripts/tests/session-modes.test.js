@@ -185,7 +185,7 @@ test('T719d Relaunch_ConElModoDeLaCoordinadora: en otro modo se retoma con el de
   const asCoord = { ...t.opts, env: { CLAUDE_CODE_SESSION_ID: COORD } };
   const r = C.relaunch({ ...asCoord, id: 'dddd0001', waitMs: 2000, launcher: relauncher(t) });
   assert.strictEqual(r.ok, true, r.message);
-  assert.match(r.message, /relancé «Vizcacha» \(dddd0001\) con «bypassPermissions» \(antes «auto»\); queda como abierta por la coordinadora/);
+  assert.match(r.message, /relancé «Vizcacha» \(ffff9999, antes dddd0001\) con «bypassPermissions» \(antes «auto»\); queda como abierta por la coordinadora/, 'el id que vale ahora es el nuevo');
   const [c] = calls(t);
   // 🔴 mutación: armar la orden a mano pierde el modelo y las carpetas extra con que corría
   assert.deepStrictEqual(c.argv.slice(0, -2), ['--bg', '--resume', RESUMED_SID, '-n', 'Vizcacha', '--remote-control', '--model', 'opus', '--permission-mode', 'bypassPermissions']);
@@ -193,6 +193,11 @@ test('T719d Relaunch_ConElModoDeLaCoordinadora: en otro modo se retoma con el de
   assert.strictEqual(fs.realpathSync.native(c.cwd), fs.realpathSync.native(work), 'se retoma en su carpeta');
   // 🔴 mutación: buscarla por su id viejo no la encuentra (vuelve con otro) y no la anota
   assert.deepStrictEqual(C.launchedBy({ home: t.home, sid: 'sid-retomada' }), { launched: true });
+  // 🔴 mutación: un segundo relaunch del mismo id no la ve viva (volvió con otro id) y la levantaría dos veces
+  const otraVez = C.relaunch({ ...asCoord, id: 'dddd0001', waitMs: 300, launcher: relauncher(t) });
+  assert.strictEqual(otraVez.ok, false);
+  assert.match(otraVez.message, /«Vizcacha» ya está viva en .* con el id ffff9999: no relancé nada/);
+  assert.strictEqual(calls(t).length, 1, 'no llegó al lanzador');
   // con el mismo modo, respawn tal cual
   const t2 = toy();
   coordTranscript(t2, 'auto');
@@ -225,6 +230,16 @@ test('T719d Relaunch_ConElModoDeLaCoordinadora: en otro modo se retoma con el de
   job(t6, 'dddd0001', { raw: '{ roto' });
   assert.match(C.relaunch({ ...t6.opts, env: {}, id: 'dddd0001', mode: 'auto', launcher: relauncher(t6) }).message, /no la puedo relanzar con otro modo: no pude leer/);
   assert.deepStrictEqual(calls(t6), []);
+  // una ficha sin nombre en sus opciones: va con el de la ficha, o volvería sin nombre y no se la reconocería
+  const t9 = toy();
+  job(t9, 'dddd0001', { mode: 'auto', name: 'Vizcacha', sessionId: RESUMED_SID, cwd: t9.root });
+  const st = path.join(claudeDir(t9.home), 'jobs', 'dddd0001', 'state.json');
+  const j9 = JSON.parse(fs.readFileSync(st, 'utf8'));
+  j9.respawnFlags = j9.respawnFlags.slice(2);
+  fs.writeFileSync(st, JSON.stringify(j9));
+  const r9 = C.relaunch({ ...t9.opts, env: {}, id: 'dddd0001', mode: 'bypassPermissions', waitMs: 2000, launcher: relauncher(t9) });
+  assert.strictEqual(r9.ok, true, r9.message);
+  assert.deepStrictEqual(calls(t9)[0].argv.slice(0, 5), ['--bg', '--resume', RESUMED_SID, '-n', 'Vizcacha']);
   // su carpeta ya no existe: lo dice, sin un ENOENT que parezca que falta Claude Code
   const t8 = toy();
   job(t8, 'dddd0001', { mode: 'auto', name: 'Vizcacha', sessionId: RESUMED_SID, cwd: path.join(t8.root, 'borrada') });
