@@ -114,18 +114,22 @@ function blocked(report, why) { if (!report.blocked) report.blocked = why; }
  * hay hallazgos con `block`. Fuera de Windows, «no medido» es lo esperado.
  */
 function verdict(report, { isWin = IS_WIN, known = [], today = new Date().toISOString().slice(0, 10) } = {}) {
-  // una anotación tapa sólo la falla que describe: su escenario, su paso y su firma (`match`) en el detalle
-  const knownFor = (s) => known.find((k) => k.scenario === report.scenario && k.step === s.id && new RegExp(k.match).test(s.detail)) || null;
+  const mine = known.filter((k) => k.scenario === report.scenario);
+  // una intermitente (`intermittent: true`) tapa su falla hasta su fecha de revisión (`until`); vencida, deja de taparla
+  // (la falla frena como nueva) y avisa. Nunca frena por pasar: a veces pasa y a veces no
+  const expired = mine.filter((k) => k.intermittent === true && !(k.until >= today));
+  const expiring = mine.filter((k) => k.intermittent === true && k.until >= today && k.until <= addDays(today, 7));
+  const active = mine.filter((k) => !expired.includes(k));
+  // una anotación tapa sólo la falla que describe: su paso y su firma (`match`) en el detalle
+  const knownFor = (s) => active.find((k) => k.step === s.id && new RegExp(k.match).test(s.detail)) || null;
   const all = report.steps.filter((s) => s.status === 'finding');
   // lo que hoy ya falla en main y está anotado con su tarea avisa y no frena; lo nuevo frena (con `block`)
   const findings = all.filter((s) => !knownFor(s));
   const knownFindings = all.filter((s) => knownFor(s)).map((s) => Object.assign({ task: knownFor(s).task }, s));
   // una falla anotada que ya no falla: la anotación sobra, y con `block` frena (si quedara, taparía la próxima vez que
-  // ese paso se rompa así). La saca el pedido que arregla la falla
-  // (una anotada como intermitente, `intermittent: true`, firmada con la entrada, sólo avisa: a veces pasa y a veces no.
-  // Hasta su fecha de revisión, `until`: vencida, una que pasa frena como cualquiera)
-  const stale = known.filter((k) => k.scenario === report.scenario && report.steps.some((s) => s.id === k.step && s.status === 'ok'));
-  const staleBlocks = stale.filter((k) => !stillIntermittent(k, today));
+  // ese paso se rompa así). La saca el pedido que arregla la falla. Una intermitente que pasó sólo se dice
+  const stale = mine.filter((k) => report.steps.some((s) => s.id === k.step && s.status === 'ok'));
+  const staleBlocks = stale.filter((k) => k.intermittent !== true);
   const notMeasured = report.steps.filter((s) => s.status === 'not_measured');
   const measured = report.steps.filter((s) => s.status === 'ok' || s.status === 'finding');
   let code = 0;
@@ -133,8 +137,12 @@ function verdict(report, { isWin = IS_WIN, known = [], today = new Date().toISOS
   else if (!measured.length) code = 1;
   else if (isWin && notMeasured.length) code = 1;
   else if ((findings.length || staleBlocks.length) && report.mode === 'block') code = 1;
-  return { code, findings, knownFindings, stale, staleBlocks, notMeasured };
+  return { code, findings, knownFindings, stale, staleBlocks, expired, expiring, notMeasured };
 }
+/** La fecha `AAAA-MM-DD` `n` días después de `day`. */
+function addDays(day, n) { return new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10); }
+// el plazo más largo que se puede firmar para una intermitente: más lejos, taparía la falla sin revisión real
+const INTERMITTENT_MAX_DAYS = 90;
 
 /**
  * Las fallas que hoy ya da main, cada una con su tarea (`windows-pr-known.json`): `{ known }` o `{ problem }`. Una
@@ -150,13 +158,9 @@ const STEP_IDS = Object.freeze({
   'update-published': ['install-published', 'startup-hooks-published', 'update', 'doctor-updated', 'startup-hooks-updated'],
   edges: ['sqlite3-outside-path', 'waiver-key'],
 });
-/** ¿La anotación es de una falla intermitente y todavía no llegó su fecha de revisión? */
-function stillIntermittent(k, today = new Date().toISOString().slice(0, 10)) {
-  return k.intermittent === true && typeof k.until === 'string' && k.until >= today;
-}
 // los pasos que cortan su escenario y que el pedido que los arregla pasa solo
 const NOT_ANNOTATED = Object.freeze(['install-pwsh', 'install-gitbash']);
-function readKnown(file = KNOWN_FILE) {
+function readKnown(file = KNOWN_FILE, { today = new Date().toISOString().slice(0, 10) } = {}) {
   let d = null;
   try { d = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { problem: `no pude leer ${path.basename(file)}: ${e.code || e.message}` }; }
   if (!d || !Array.isArray(d.known)) return { problem: `${path.basename(file)} no trae la lista \`known\`` };
@@ -168,7 +172,13 @@ function readKnown(file = KNOWN_FILE) {
     if (!String(k.why || '').trim()) return { problem: `${path.basename(file)}: ${where} no dice qué falla (\`why\`)` };
     if (NOT_ANNOTATED.includes(k.step)) return { problem: `${path.basename(file)}: ${where} anota la instalación de cero, que no se anota (corta su escenario; el pedido que la arregla pasa solo)` };
     if (k.intermittent !== undefined && typeof k.intermittent !== 'boolean') return { problem: `${path.basename(file)}: ${where} dice \`intermittent\` con algo que no es true ni false` };
-    if (k.intermittent === true && !/^\d{4}-\d{2}-\d{2}$/.test(String(k.until || ''))) return { problem: `${path.basename(file)}: ${where} es intermitente y no trae su fecha de revisión (\`until\`, AAAA-MM-DD): sin ella taparía la falla para siempre` };
+    if (k.intermittent === true) {
+      const u = String(k.until || '');
+      // una fecha de calendario real (2026-99-99 no), y a no más de INTERMITTENT_MAX_DAYS de hoy (un año mal tipeado no)
+      const real = /^\d{4}-\d{2}-\d{2}$/.test(u) && !Number.isNaN(Date.parse(`${u}T00:00:00Z`)) && new Date(`${u}T00:00:00Z`).toISOString().slice(0, 10) === u;
+      if (!real) return { problem: `${path.basename(file)}: ${where} es intermitente y no trae una fecha de revisión real (\`until\`, AAAA-MM-DD): sin ella taparía la falla para siempre` };
+      if (u > addDays(today, INTERMITTENT_MAX_DAYS)) return { problem: `${path.basename(file)}: ${where} pone la revisión a más de ${INTERMITTENT_MAX_DAYS} días (${u}): firmá una fecha más cercana` };
+    }
     try { if (!String(k.match || '').trim()) throw new Error('vacía'); new RegExp(k.match); } catch (e) { return { problem: `${path.basename(file)}: ${where} no trae la firma de la falla (\`match\`, una expresión: ${e.message})` }; }
     const key = `${k.scenario}/${k.step}`;
     if (seen.has(key)) return { problem: `${path.basename(file)}: ${key} está dos veces` };
@@ -498,7 +508,8 @@ function stepSqlite(report, work) {
   // la primera fuente cuya copia arranca fuera de su carpeta; si ninguna, instalar. Una fuente que no sirve no es un
   // hallazgo del arnés: sin ninguna, «no pude ensayar»
   const copyWorks = (bin) => {
-    fs.copyFileSync(bin, path.join(pkg, 'sqlite3.exe'));
+    // una fuente que no se puede copiar es una fuente que no sirve; el corte por plazo del run sí sube
+    try { fs.copyFileSync(bin, path.join(pkg, 'sqlite3.exe')); } catch (_) { return false; }
     return run(path.join(pkg, 'sqlite3.exe'), ['-version'], { capS: 30 }).code === 0;
   };
   const tried = [];
@@ -554,10 +565,10 @@ function renderMarkdown(report, v) {
     out.push(`- ${taskOf(s) ? '🟠' : ICON[s.status] || '·'} **${s.id}**${taskOf(s) ? ` (ya falla en main: ${taskOf(s)})` : ''}${s.ms !== null ? ` (${(s.ms / 1000).toFixed(1)} s)` : ''}: ${s.detail.split('\n')[0]}`);
     for (const l of s.detail.split('\n').slice(1)) out.push(`  ${l}`);
   }
-  for (const k of v.stale) {
-    if (stillIntermittent(k)) out.push('', `ℹ️ ${k.scenario}/${k.step} hoy pasó; sigue anotada como intermitente hasta el ${k.until} (${k.task}).`);
-    else out.push('', `${report.mode === 'block' ? '❌' : 'ℹ️'} ${k.scenario}/${k.step} ya no falla${k.intermittent === true ? ` (intermitente, su revisión venció el ${k.until})` : ''}: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task}); si quedara, taparía la próxima vez que se rompa así.`);
-  }
+  for (const k of v.staleBlocks) out.push('', `${report.mode === 'block' ? '❌' : 'ℹ️'} ${k.scenario}/${k.step} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task}); si quedara, taparía la próxima vez que se rompa así.`);
+  for (const k of v.stale.filter((x) => x.intermittent === true && !v.expired.includes(x))) out.push('', `ℹ️ ${k.scenario}/${k.step} hoy pasó; sigue anotada como intermitente hasta el ${k.until} (${k.task}).`);
+  for (const k of v.expiring) out.push('', `⚠️ la revisión de ${k.scenario}/${k.step} (intermitente, ${k.task}) vence el ${k.until}: firmá una fecha nueva si sigue fallando a veces, o sacá la anotación si se arregló.`);
+  for (const k of v.expired) out.push('', `⚠️ la revisión de ${k.scenario}/${k.step} (intermitente, ${k.task}) venció el ${k.until} y ya no tapa su falla: firmá una fecha nueva si sigue fallando a veces, o sacá la anotación si se arregló.`);
   for (const [label, h] of Object.entries(report.hooks || {})) {
     out.push('', `### Ganchos de arranque · ${label}: ${h.count}, ${(h.wall_ms / 1000).toFixed(1)} s a la vez`, '', '| gancho | s | salida |', '|---|---|---|');
     for (const e of [...h.each].sort((a, b) => b.ms - a.ms)) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.timed_out ? 'tope' : e.code} |`);
@@ -620,7 +631,9 @@ function finish(report, dir, list) {
   try { fs.writeFileSync(path.join(dir, 'windows-pr.json'), `${JSON.stringify(Object.assign({}, report, { exit: v.code }), null, 2)}\n`); } catch (_) { /* el reporte ya salió */ }
   if (process.env.GITHUB_STEP_SUMMARY) { try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md); } catch (_) { /* el reporte ya salió arriba */ } }
   for (const f of v.findings) console.log(`::${v.code ? 'error' : 'warning'}::${scenario} · ${f.id}: ${f.detail.split('\n')[0]}`);
-  for (const k of v.stale.filter((x) => !stillIntermittent(x))) console.log(`::${report.mode === 'block' ? 'error' : 'warning'}::${scenario} · ${k.step} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task})`);
+  for (const k of v.staleBlocks) console.log(`::${report.mode === 'block' ? 'error' : 'warning'}::${scenario} · ${k.step} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task})`);
+  for (const k of v.expiring) console.log(`::warning::${scenario} · la revisión de ${k.step} (intermitente, ${k.task}) vence el ${k.until}: firmá una fecha nueva o sacá la anotación`);
+  for (const k of v.expired) console.log(`::warning::${scenario} · la revisión de ${k.step} (intermitente, ${k.task}) venció el ${k.until} y ya no tapa su falla: firmá una fecha nueva o sacá la anotación`);
   for (const f of v.knownFindings) console.log(`::warning::${scenario} · ${f.id} (ya falla en main, ${f.task}): ${f.detail.split('\n')[0]}`);
   if (report.blocked) console.log(`::error::${scenario}: no pude ensayar — ${report.blocked.split('\n')[0]}`);
   return v.code;

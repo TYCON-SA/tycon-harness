@@ -155,21 +155,37 @@ test('T7 el ci.yml corre los escenarios del guion, y cada escenario tiene sus pa
   assert.deepStrictEqual(Object.keys(W.STEP_IDS), [...W.SCENARIOS]);
 });
 
-test('T8 veredicto: una intermitente que hoy pasó avisa y no frena hasta su fecha de revisión; vencida, frena', () => {
-  const known = [{ scenario: 'install-pwsh', step: 'startup-hooks-pwsh', task: 'T-714', why: 'x', match: 'tope', intermittent: true, until: '2026-12-31' }];
-  const r = report('install-pwsh', 'block', [['install-pwsh', 'ok'], ['startup-hooks-pwsh', 'ok']]);
-  const v = W.verdict(r, { isWin: true, known, today: '2026-12-08' });
-  assert.strictEqual(v.code, 0);
-  assert.deepStrictEqual(v.stale.map((k) => k.task), ['T-714']);
-  assert.strictEqual(W.verdict(r, { isWin: true, known, today: '2027-01-01' }).code, 1);
-  // el resumen no le pide sacar una anotación vigente
-  assert.doesNotMatch(W.renderMarkdown(r, { code: 0, findings: [], knownFindings: [], stale: [Object.assign({}, known[0], { until: '2999-01-01' })], staleBlocks: [], notMeasured: [] }), /sacá su anotación/);
+test('T8 intermitente: tapa su falla hasta su fecha y nunca frena por pasar; avisa antes de vencer; vencida, deja de tapar', () => {
+  const k = { scenario: 'install-pwsh', step: 'startup-hooks-pwsh', task: 'T-714', why: 'x', match: 'tope', intermittent: true, until: '2026-12-31' };
+  const pasa = report('install-pwsh', 'block', [['install-pwsh', 'ok'], ['startup-hooks-pwsh', 'ok']]);
+  const falla = report('install-pwsh', 'block', [['install-pwsh', 'ok'], ['startup-hooks-pwsh', 'finding']]);
+  falla.steps[1].detail = 'pasó el tope';
+  const at = (r, today) => W.verdict(r, { isWin: true, known: [k], today });
+  // vigente: pasa o falla, no frena; lejos de la fecha, sin aviso de vencimiento
+  assert.strictEqual(at(pasa, '2026-12-08').code, 0);
+  assert.strictEqual(at(falla, '2026-12-08').code, 0);
+  assert.deepStrictEqual(at(pasa, '2026-12-08').expiring, []);
+  // a 7 días o menos, avisa
+  assert.deepStrictEqual(at(pasa, '2026-12-26').expiring.map((x) => x.task), ['T-714']);
+  // vencida: pasar no frena; fallar frena como falla nueva, y lo dice
+  const vp = at(pasa, '2027-01-01');
+  assert.strictEqual(vp.code, 0);
+  assert.deepStrictEqual(vp.expired.map((x) => x.task), ['T-714']);
+  const vf = at(falla, '2027-01-01');
+  assert.strictEqual(vf.code, 1);
+  assert.deepStrictEqual(vf.findings.map((f) => f.id), ['startup-hooks-pwsh']);
+  const md = W.renderMarkdown(falla, vf);
+  assert.match(md, /venció el 2026-12-31/);
+  assert.doesNotMatch(W.renderMarkdown(pasa, at(pasa, '2026-12-08')), /sacá su anotación de/);
+  // la lista: fecha real, a 90 días como mucho
   const d = tmp();
   const f = path.join(d, 'known.json');
-  fs.writeFileSync(f, JSON.stringify({ known: [Object.assign({}, known[0], { intermittent: 'sí' })] }));
-  assert.match(String(W.readKnown(f).problem), /intermittent/);
-  fs.writeFileSync(f, JSON.stringify({ known: [Object.assign({}, known[0], { until: undefined })] }));
-  assert.match(String(W.readKnown(f).problem), /fecha de revisión/);
+  const check = (entry) => { fs.writeFileSync(f, JSON.stringify({ known: [Object.assign({}, k, entry)] })); return W.readKnown(f, { today: '2026-12-08' }).problem; };
+  assert.strictEqual(check({}), undefined);
+  assert.match(String(check({ intermittent: 'sí' })), /intermittent/);
+  assert.match(String(check({ until: undefined })), /fecha de revisión real/);
+  assert.match(String(check({ until: '2026-99-99' })), /fecha de revisión real/);
+  assert.match(String(check({ until: '2062-12-08' })), /más de 90 días/);
   fs.rmSync(d, { recursive: true, force: true });
 });
 
@@ -193,8 +209,11 @@ test('T9 el repo de juguete: la versión publicada lleva su etiqueta y la nueva 
   const src = path.join(d, 'src');
   fs.mkdirSync(src);
   const env = Object.assign({}, process.env, { GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
+  // sin la configuración de git de la máquina (ganchos globales, firma de commits): sólo este repo
+  env.GIT_CONFIG_GLOBAL = os.devNull;
+  env.GIT_CONFIG_NOSYSTEM = '1';
   const g = (...a) => {
-    const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', src, ...a], { encoding: 'utf8', env });
+    const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-C', src, ...a], { encoding: 'utf8', env, timeout: 30000 });
     assert.strictEqual(r.status, 0, r.stderr);
     return r.stdout.trim();
   };
