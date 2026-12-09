@@ -76,7 +76,8 @@ function sinProcesos(h, registros) {
   if (!h || h.ok || !(registros || []).some((r) => r && r.tipo === 'click')) return null;
   if (h.noLeida) return 'No pude anotar el click de la persona: la lista de procesos de esta máquina no se leyó a tiempo, y sin ella no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó; si todavía hace falta, la sesión lo vuelve a pedir y sale el cuadro de nuevo.';
   // una sesión que abrió otra herramienta o la consola de un agente: al gancho lo lanzó la herramienta, pero quien
-  // contestó el cuadro no se sabe. No se le dan los procesos
+  // contestó el cuadro no se sabe. No se le dan los procesos. Sólo lo dice la lectura de los procesos, que se hace si
+  // falta una marca de la herramienta: con las tres, esa sesión se reconoce como la herramienta
   if (h.otraHerramienta) return 'Este cuadro se contestó en una sesión que abrió otra herramienta o la consola de un agente: el click no se anotó y no aprueba nada. Decíselo así, sin decirle que firmó. Quedó anotado como intento en el registro de fallas de los controles.';
   // corrido a mano desde la consola de un agente: no es un click perdido, es un intento, y no se le dan los procesos
   if (h.aMano) return 'Este gancho lo corrió la consola de un agente, no la herramienta: el click que trae no se anotó y no aprueba nada. Quedó anotado como intento en el registro de fallas de los controles.';
@@ -145,13 +146,14 @@ function presenciaDelCuadro(evento, { casa, h, ahora = Date.now() } = {}) {
 }
 
 /**
- * Quién lanzó el gancho, por la marca de la herramienta (`lanzadoPorLaMarca`). Si la herramienta no dejó el número de su
- * proceso, se reconoció leyendo los procesos: se anota en el registro de fallas, una vez por evento, para enterarse de
- * que una versión de Claude Code dejó de pasarlo, aunque el click se haya anotado.
+ * Quién lanzó el gancho, por las marcas de la herramienta (`lanzadoPorLaMarca`). Si faltó una y la lectura de los
+ * procesos reconoció igual a la herramienta, se anota en el registro de fallas, una vez por evento: una versión de
+ * Claude Code dejó de pasar esa marca, y el click se anotó por el camino lento. Lo que la lectura no reconoce lo dicen
+ * los avisos de siempre (el intento de un agente, el click que no se anotó).
  */
-function quienLoLanzo(casa, oa = require(path.join(LIB, 'owner-approvals.js'))) {
-  const h = oa.lanzadoPorLaMarca({ casa });
-  if (h.sinMarca) anotarFalla(casa, `la herramienta no dejó CLAUDE_PID en el ambiente del gancho que anota los clicks: se leyeron los procesos (${h.ok ? 'se reconoció' : 'no se reconoció'}). Hay que medir la versión nueva de Claude Code`);
+function quienLoLanzo(casa, oa = require(path.join(LIB, 'owner-approvals.js')), { env = process.env, leerProcesos } = {}) {
+  const h = oa.lanzadoPorLaMarca({ casa, env, ...(leerProcesos ? { leerProcesos } : {}) });
+  if (h.ok && h.sinMarca) anotarFalla(casa, `la herramienta no dejó ${h.sinMarca} en el ambiente del gancho que anota los clicks: se reconoció leyendo los procesos, que en Windows tarda segundos. Hay que medir la versión nueva de Claude Code`);
   return h;
 }
 
@@ -165,19 +167,22 @@ function conElProceso(r, herramienta, casa, oa = require(path.join(LIB, 'owner-a
   return { ...r, herramienta, control_remoto: oa.controlRemotoDelProceso(casa, herramienta.pid, r.sesion) };
 }
 
-function main() {
-  if (process.env.TYCON_OWNER_APPROVALS === '0') return;
-  let evento;
-  try { evento = JSON.parse(fs.readFileSync(0, 'utf8').replace(/^﻿/, '')); } catch (_) { return; }
+/**
+ * Lo que el gancho hace con un evento. `casaDe` da la casa de la cuenta (se resuelve sólo si hace falta), `env` el
+ * ambiente con las marcas de la herramienta, `leerProcesos` la lectura de respaldo y `escribir` la salida del gancho:
+ * las pruebas los cambian para no tocar la casa real.
+ */
+function atender(evento, { casaDe = () => require(path.join(LIB, 'real-home.js')).casaDeLaCuenta(), env = process.env, leerProcesos, escribir = (t) => fs.writeSync(1, t) } = {}) {
+  const quien = (casa, oa) => quienLoLanzo(casa, oa, { env, leerProcesos });
   if (evento && evento.hook_event_name === 'PostToolUseFailure') {
     // primero lo barato (corre en cada comando que falla): el código de salida y si hay un pedido con click de ese comando
     if (!/^Exit code 12[67]\b/.test(String(evento.error || ''))) return;
-    const casa = require(path.join(LIB, 'real-home.js')).casaDeLaCuenta();
+    const casa = casaDe();
     const ow = require(path.join(LIB, 'owner-window.js'));
     if (!ow.pedidoConClick(casa, String(evento.session_id || ''), evento.tool_use_id == null ? '' : String(evento.tool_use_id))) return;
     // como al anotar: sólo lo que lanza la herramienta, no un agente que corre el gancho a mano con un evento inventado;
     // y la misma herramienta que anotó el pedido
-    const h = quienLoLanzo(casa);
+    const h = quien(casa);
     if (!h.ok) {
       // el click gastado en un comando que no corrió no se devuelve: no se dice al agente (este evento no lleva contexto),
       // pero queda en el registro de fallas, que se avisa al arrancar
@@ -190,17 +195,17 @@ function main() {
   const rs = registrosDe(evento);
   const cuadro = evento && evento.hook_event_name === 'PostToolUse' && evento.tool_name === 'AskUserQuestion';
   if (!rs.length && !cuadro) return;
-  const casa = require(path.join(LIB, 'real-home.js')).casaDeLaCuenta();
+  const casa = casaDe();
   const oa = require(path.join(LIB, 'owner-approvals.js'));
   // sólo lo que lanza la herramienta: un agente que corre este gancho a mano desde su consola no anota
-  const h = quienLoLanzo(casa, oa);
+  const h = quien(casa, oa);
   if (!h.ok) {
     // un click que no se anota se dice, sea por lo que sea: callado, la persona cree que firmó
     const aviso = cuadro ? sinProcesos(h, rs) : evento.hook_event_name === 'UserPromptSubmit' ? sinProcesosDelMensaje(h, rs) : null;
     // un intento deja su rastro aunque no haya aviso para el agente (el «aprobado» escrito a mano no lo tiene)
     if (h.aMano && rs.some((r) => r && (r.tipo === 'click' || r.tipo === 'mensaje'))) anotarFalla(casa, textoDelIntento(h, rs), { intento: true });
     else if (aviso) anotarFalla(casa, aviso);
-    if (aviso) fs.writeSync(1, salidaDelClick(aviso, cuadro ? 'PostToolUse' : 'UserPromptSubmit'));
+    if (aviso) escribir(salidaDelClick(aviso, cuadro ? 'PostToolUse' : 'UserPromptSubmit'));
     return;
   }
   try { presenciaDelCuadro(evento, { casa, h }); } catch (_) { /* sin la hora, el silencio se mide desde el mensaje anterior */ }
@@ -215,7 +220,14 @@ function main() {
   const tarde = clickTardio(casa, rs);
   const avisos = [...sinEscribir, ...(tarde ? [tarde] : [])];
   // a mano y de una vez: main sale con process.exit, que en un tubo de Mac puede cortar una escritura pendiente
-  if (avisos.length) fs.writeSync(1, salidaDelClick(avisos.join('\n\n')));
+  if (avisos.length) escribir(salidaDelClick(avisos.join('\n\n')));
+}
+
+function main() {
+  if (process.env.TYCON_OWNER_APPROVALS === '0') return;
+  let evento;
+  try { evento = JSON.parse(fs.readFileSync(0, 'utf8').replace(/^﻿/, '')); } catch (_) { return; }
+  atender(evento);
 }
 
 if (require.main === module) {
@@ -223,4 +235,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { quienLoLanzo, registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick, presenciaDelCuadro, sinProcesos, sinProcesosDelMensaje, sinAnotar, anotarFalla, textoDelIntento };
+module.exports = { atender, quienLoLanzo, registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick, presenciaDelCuadro, sinProcesos, sinProcesosDelMensaje, sinAnotar, anotarFalla, textoDelIntento };

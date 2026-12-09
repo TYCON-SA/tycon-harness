@@ -114,8 +114,8 @@ test('OwnerWindowGiveBack_RejectsOddIdOrOtherTool — un id que no es una huella
   assert.ok(ow.devolverSiNoCorrio(falla('Exit code 127\nx'), { casa: u.casa, herramienta: { ...HERRAMIENTA } }));
 });
 
-test('T725 OwnerWindowGiveBack_ToolFromInheritedMark — el gancho reconocido por su marca (sin hora de inicio) devuelve el click de su herramienta @T-725', () => {
-  // 🔴 rojo si: el click gastado en un comando que no corrió no vuelve porque el gancho ya no lee la hora de inicio del proceso
+test('OwnerWindowGiveBack_ToolFromInheritedMark — el gancho reconocido por su marca (sin hora de inicio) devuelve el click de su herramienta @T-725', () => {
+  // 🔴 rojo si: el click gastado en un comando que no corrió no vuelve porque el gancho no lee la hora de inicio del proceso
   const otra = armar();
   assert.strictEqual(ow.devolverSiNoCorrio(falla('Exit code 127\nx'), { casa: otra.casa, herramienta: { pid: HERRAMIENTA.pid + 1 } }), null, 'otro proceso: no');
   assert.strictEqual(otra.usada(), true);
