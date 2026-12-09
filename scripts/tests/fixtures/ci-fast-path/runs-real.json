@@ -1,0 +1,1 @@
+{"total_count":1,"workflow_runs":[{"conclusion":"success","created_at":"2026-12-09T16:05:56Z","display_title":"fix(pendientes): cerrar una fila del tablero que no es de la puerta dice que existe y cómo se cierra","event":"pull_request","head_sha":"406fb7e2c7dc16bc2a559d2f5c9ba39fa80c0a0f","id":48344667041,"run_attempt":1,"run_number":10241,"status":"completed"}]}

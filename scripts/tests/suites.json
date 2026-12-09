@@ -3693,6 +3693,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-737: cuándo una parte de la CI de un pedido hereda el verde de la ejecución de la punta anterior (scripts/ci/ci-fast-path.js): sólo un pedido de una rama del repo en synchronize, con una única constancia nueva y bien formada, y el verde de la ejecución de ESA punta y de ESE pedido, terminada, reciente y con lo heredable en verde; un fork, otro cambio, un empuje forzado, un merge y toda lectura que falla corren enteros. Repo de juguete con git de verdad y la API falsa con la forma de respuestas reales, sin red. ~3 s. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/ci-fast-path.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.347: lo sensible es una sola lista (scripts/lib/sensitive-paths.json) y la CI (run-base-controls.sh sensitive) decide lo mismo que el freno local (save-ok.js) en cada archivo del arnés y en casos armados: las formas de cargar un archivo de firmas, las mayúsculas, los enlaces y un submódulo; el inventario pide la constancia en cada cambio de la lista. Repos en carpetas temporales, sin red. ~10 s. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/sensitive-parity.test.js",
