@@ -280,6 +280,45 @@ function activeFragment(raw0, { env = process.env, tcg = TCG } = {}) {
   return { fragment: Object.assign({}, raw, { hooks }), dropped, filtered: true, aviso: rotos, integrations: Object.assign({}, cfg.integ.values, { timeTracking: cfg.integ.timeTracking }) };
 }
 
+// El gancho único de los avisos de arranque (T-714), del lado de Codex: con TYCON_STARTUP_DISPATCH, los avisos de arranque
+// que la lista de ganchos marca `"dispatch": "startup"` (y no `"codex": false`) salen del SessionStart del fragmento y los
+// corre scripts/hooks/startup-notices.js, registrado en el lugar del primero y en UserPromptSubmit (lo que terminó de
+// fondo). La regla de la llave es la del aplicador de Claude Code (apply-hooks.js#startupDispatchOn).
+const STARTUP_CMD = `node ${PH_TCG}/scripts/hooks/startup-notices.js --tool codex`;
+
+/** El fragmento con el gancho único puesto, y los avisos que corre: `{ fragment, notices }` (`notices` null si no va). */
+function withStartupDispatch(fragment, { on, tcg = TCG } = {}) {
+  if (!on) return { fragment, notices: null };
+  let disp;
+  try {
+    const SN = require(path.join(tcg, 'scripts', 'hooks', 'startup-notices.js'));
+    const list = JSON.parse(fs.readFileSync(path.join(tcg, 'scripts', 'setup', 'hooks-list.json'), 'utf8'));
+    disp = new Set(SN.dispatchable(list).filter((h) => h.codex).map((h) => h.name));
+  } catch (_) { return { fragment, notices: null }; }   // sin el gancho en este árbol, todo como antes
+  const hooks = JSON.parse(JSON.stringify(fragment.hooks || {}));
+  const notices = [];
+  for (const g of hooks.SessionStart || []) {
+    const kept = [];
+    for (const h of g.hooks || []) {
+      const spec = specOf(h && h.command);
+      const name = spec && spec.startsWith('@tcg:') ? spec.slice(5) : null;
+      if (name && disp.has(name)) {
+        notices.push({ name, matcher: '' });
+        if (!kept.some((x) => x.command === STARTUP_CMD)) kept.push({ type: 'command', command: STARTUP_CMD });
+        continue;
+      }
+      kept.push(h);
+    }
+    g.hooks = kept;
+  }
+  if (!notices.length) return { fragment, notices: null };
+  const ups = hooks.UserPromptSubmit || (hooks.UserPromptSubmit = []);
+  let g = ups.find((x) => !x.matcher);
+  if (!g) { g = { hooks: [] }; ups.push(g); }
+  g.hooks.push({ type: 'command', command: STARTUP_CMD });
+  return { fragment: Object.assign({}, fragment, { hooks }), notices };
+}
+
 /**
  * Las formas de los comandos del fragmento, con ${TCG} y ${SKILLS} como "cualquier ruta".
  *
@@ -435,15 +474,31 @@ function main() {
     return 1;
   }
   if (act.aviso) console.log(`⚠ deploy-codex-hooks: ${act.aviso}`);
-  const fragment = substitute(act.fragment, TCG, SKILLS);
+  let startupOn = false;
+  try { startupOn = require(path.join(TCG, 'scripts', 'setup', 'apply-hooks.js')).startupDispatchOn(process.env); } catch (_) { startupOn = false; }
+  const sd = withStartupDispatch(act.fragment, { on: startupOn });
+  const fragment = substitute(sd.fragment, TCG, SKILLS);
   let existing = null;
   try { existing = JSON.parse(fs.readFileSync(target, 'utf8')); } catch (_) { existing = null; }
   // las formas incluyen los hooks de las integraciones: uno desplegado desde otro clon se reconoce como del arnés y no
   // queda duplicado
-  const merged = merge(existing, { hooks: fragment.hooks }, TCG, SKILLS, plantillas(withIntegrationHooks(crudo, TCG).raw));
+  // la forma del gancho único entra siempre en las formas del arnés: apagado, el que quedó desplegado se reconoce y se saca
+  const conGancho = withIntegrationHooks(crudo, TCG).raw;
+  const formas = plantillas(Object.assign({}, conGancho, { hooks: Object.assign({}, conGancho.hooks, { __gancho_unico: [{ hooks: [{ type: 'command', command: STARTUP_CMD }] }] }) }));
+  const merged = merge(existing, { hooks: fragment.hooks }, TCG, SKILLS, formas);
+  // la lista del gancho único: se escribe con el gancho desplegado; se borra sólo si el desplegado lo tenía y ya no
+  const listaDelGancho = () => {
+    if (process.argv.includes('--dry-run')) return;
+    try {
+      const SN = require(path.join(TCG, 'scripts', 'hooks', 'startup-notices.js'));
+      const teniaGancho = existing && JSON.stringify(existing).includes('startup-notices.js');
+      if (sd.notices) SN.writeList('codex', sd.notices);
+      else if (teniaGancho) SN.removeList('codex');
+    } catch (e) { console.log(`⚠ deploy-codex-hooks: no pude escribir la lista de avisos de arranque (${e.message}): el gancho único corre los que van siempre y lo dice`); }
+  };
   const next = JSON.stringify(merged, null, 1) + '\n';
   const current = existing !== null ? fs.readFileSync(target, 'utf8') : null;
-  if (current === next) { console.log('deploy-codex-hooks: sin cambios'); return 0; }
+  if (current === next) { listaDelGancho(); console.log('deploy-codex-hooks: sin cambios'); return 0; }
   if (process.argv.includes('--dry-run')) { console.log('deploy-codex-hooks: CAMBIARÍA (dry-run)'); return 0; }
   fs.mkdirSync(codexHome, { recursive: true });
   const bak = target + '.bak-tycon';
@@ -451,6 +506,7 @@ function main() {
   const tmp = target + '.tmp-tycon';
   fs.writeFileSync(tmp, next);
   fs.renameSync(tmp, target);
+  listaDelGancho();
   console.log(`deploy-codex-hooks: DESPLEGADO → ${target} (backup: ${current !== null ? bak : 'no había archivo previo'})`);
   if (act.dropped.length) {
     console.log(`deploy-codex-hooks: sin registrar porque su integración está apagada: ${act.dropped.map((d) => `${d.spec.replace(/^@tcg:/, '')} (${d.when.split(':')[1]})`).join(' · ')}`);
@@ -461,5 +517,5 @@ function main() {
   return 0;
 }
 
-module.exports = { substitute, plantillas, merge, enCarpetaTemporal, activeFragment, withIntegrationHooks, specOf, harnessInterpreter, NOT_IN_HOOKS_LIST, SKILLS, TCG, FRAGMENT: path.join(TCG, 'adapters', 'codex', 'hooks.json') };
+module.exports = { withStartupDispatch, STARTUP_CMD, substitute, plantillas, merge, enCarpetaTemporal, activeFragment, withIntegrationHooks, specOf, harnessInterpreter, NOT_IN_HOOKS_LIST, SKILLS, TCG, FRAGMENT: path.join(TCG, 'adapters', 'codex', 'hooks.json') };
 if (require.main === module) process.exit(main());

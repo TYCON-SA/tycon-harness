@@ -10,7 +10,7 @@
  * T3 FueraDeLaPuerta_PropuestaNueva_SeVe_ElEstadoNo  T4 FueraDeLaPuerta_FinesDeRenglonDeWindows
  * T5 FueraDeLaPuerta_Aviso_UnaVezYDesdeLaMudanza     T6 FueraDeLaPuerta_SinGit_NoMedido
  * T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado     T8 FueraDeLaPuerta_SoloLosCongelados_YElDiaEntero
- * T9 FueraDeLaPuerta_PreCommit_MergeEnCurso
+ * T9 FueraDeLaPuerta_PreCommit_MergeEnCurso          T10 FueraDeLaPuerta_PreCommit_CubreLoDelControlDeAprobaciones
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -215,6 +215,54 @@ test('T9 FueraDeLaPuerta_PreCommit_MergeEnCurso @T-596: en un merge en curso, lo
 });
 
 // ── plazos en Windows (8/12): git que no contesta al arrancar ─────────────────────────────────────────────────────────
+// 🔴 mutación: leer la casilla abierta con un solo espacio (el control de las aprobaciones, retirado en T-639, la leía
+// con varios espacios o un tabulador: ese renglón entraría sin freno), o dejar que un commit saque la marca de congelado
+// (el siguiente abriría lo que quisiera).
+test('T10 FueraDeLaPuerta_PreCommit_CubreLoDelControlDeAprobaciones @T-639: todo renglón abierto nuevo que frenaba el control de las aprobaciones lo frena el de los congelados, y la marca no se saca', () => {
+  const CHECK = path.join(ROOT, 'scripts', 'ci', 'check-frozen-pending.js');
+  const r = repo([{ date: '2026-12-01T10:00:00Z', files: { [TODO]: base } }]);
+  const mirar = () => spawnSync(process.execPath, [CHECK, '--repo', r.dir], { env: env(), encoding: 'utf8' });
+  const escribir = (t) => { fs.writeFileSync(path.join(r.dir, TODO), t); git(r.dir, ['add', TODO]); };
+  const formas = {
+    'con su clave': '- [ ] [DEF-9.1-nueva] una deuda nueva',
+    'sin clave': '- [ ] una deuda sin clave',
+    'con asterisco': '* [ ] [DEF-9.2-asterisco] otra viñeta',
+    'con signo más': '+ [ ] [DEF-9.3-mas] otra viñeta',
+    'con un espacio adelante': ' - [ ] [DEF-9.4-corrida] corrida un espacio',
+    'con dos espacios después de la viñeta': '-  [ ] [DEF-9.5-dos] dos espacios',
+    'con un tabulador después de la viñeta': '-\t[ ] [DEF-9.6-tab] un tabulador',
+    'con dos espacios después de la casilla': '- [ ]  [DEF-9.7-casilla] dos espacios después',
+    'con un tabulador después de la casilla': '- [ ]\t[DEF-9.8-casilla-tab] un tabulador después',
+  };
+  for (const [nombre, renglon] of Object.entries(formas)) {
+    escribir(`${base}${renglon}\n`);
+    const m = mirar();
+    assert.strictEqual(m.status, 1, `${nombre}: ${JSON.stringify(renglon)} tiene que frenar\n${m.stderr}`);
+    assert.match(m.stderr, /está congelado \(T-596\): este commit abre la deuda/, nombre);
+  }
+  escribir(base.replace('- [x] [DEF-1.0-cerrada]', '- [ ] [DEF-1.0-cerrada]'));
+  assert.strictEqual(mirar().status, 1, 'reabrir una cerrada es abrir un pendiente');
+  // un código, un pendiente: un segundo renglón abierto con la clave de uno que ya estaba es un pendiente nuevo
+  escribir(`${base}- [ ] [DEF-1.1-vieja] otra deuda con la clave de la vieja\n`);
+  const repetida = mirar();
+  assert.strictEqual(repetida.status, 1, `repetir la clave de uno abierto tiene que frenar\n${repetida.stderr}`);
+  assert.match(repetida.stderr, /abre la deuda «DEF-1\.1-vieja»/);
+  // mover de lugar el que estaba no es abrir otro
+  escribir(base.replace('- [ ] [DEF-1.1-vieja] una deuda de antes\n  - [ ] un paso de la vieja\n', '') + '- [ ] [DEF-1.1-vieja] una deuda de antes\n');
+  assert.strictEqual(mirar().status, 0, 'mover un pendiente que estaba no abre nada');
+  // un paso de otro pendiente (dos espacios o más adelante) no es un pendiente: tampoco lo era para el control retirado
+  escribir(base.replace('  - [ ] un paso de la vieja\n', '  - [ ] un paso de la vieja\n  - [ ] otro paso\n'));
+  assert.strictEqual(mirar().status, 0, 'un paso nuevo de un pendiente que estaba no abre nada');
+  // la marca no se saca: sin ella el archivo deja de mirarse, y el commit siguiente abriría lo que quisiera
+  escribir(base.replace('<!-- congelado: T-596 -->\n', ''));
+  const sinMarca = mirar();
+  assert.strictEqual(sinMarca.status, 1, sinMarca.stderr);
+  assert.match(sinMarca.stderr, /tasks\/todo\.md está congelado \(T-596\): este commit le saca la marca/);
+  // borrar el archivo entero no abre nada
+  git(r.dir, ['rm', '--quiet', '-f', TODO]);
+  assert.strictEqual(mirar().status, 0, 'borrar el archivo congelado no abre un pendiente');
+});
+
 test('Notice_GitSinRespuesta_LoDiceEnVezDeCallar — @fix-plazos', (t) => {
   // 🔴 mutación: leer el plazo vencido como «no es un repo» (el aviso callaba)
   if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh'); return; }

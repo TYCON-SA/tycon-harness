@@ -1,0 +1,63 @@
+{
+  "__doc": "El gancho único de los avisos de arranque (T-714): con TYCON_STARTUP_DISPATCH=1 corre en un solo proceso, cada uno en un hilo, los avisos de arranque que nombra la lista de la máquina (startup-notices.claude.json en la carpeta del estado, la escribe el aplicador). Al arrancar devuelve lo que terminó; en el próximo mensaje, lo que terminó de fondo; con la sesión de la revisión de salud no corre ningún aviso y comprueba la lista. La lista se arma en el HOME del caso con la carpeta del estado que da tycon-home.js.",
+  "hooks": [
+    {
+      "hook": "startup-notices.js (el gancho único de los avisos de arranque)",
+      "script": "${TCG}/scripts/hooks/startup-notices.js",
+      "event": "SessionStart",
+      "matcher": "*",
+      "cases": [
+        {
+          "id": "con-lista-corre-el-aviso-en-su-hilo-y-lo-entrega-al-arrancar",
+          "type": "must-emit",
+          "__doc": "La lista nombra hook-failures-notice.js y el registro de fallas trae una de hace un momento: el gancho corre el aviso en un hilo y su texto sale al arrancar. ROJO PREVIO: sin el gancho, con la llave prendida, los avisos que el aplicador sacó de a uno no corrían en ningún lado.",
+          "setup": [
+            "node -e \"const p=require('path'),fs=require('fs');const d=require(process.argv[1]).stateDir(require('os').homedir());fs.mkdirSync(d,{recursive:true});fs.writeFileSync(p.join(d,'startup-notices.claude.json'),JSON.stringify({tool:'claude',notices:[{name:'hook-failures-notice.js',matcher:''}]}));fs.writeFileSync(p.join(d,'hook-errors.log'),'['+new Date().toISOString()+'] handler \\\"freno-de-ejemplo\\\" FAILED OPEN: se cayó\\n')\" \"$TCG/scripts/setup/harness/tycon-home.js\""
+          ],
+          "stdin": {
+            "source": "startup"
+          },
+          "expect": {
+            "stdout_re": [
+              "freno-de-ejemplo"
+            ]
+          }
+        },
+        {
+          "id": "comprobacion-de-salud-sin-lista-sale-2-y-lo-dice",
+          "type": "must-emit",
+          "__doc": "Con la sesión de la revisión de salud y sin la lista de la máquina, el gancho no corre ningún aviso, sale 2 y nombra la lista que falta: la actualización vuelve atrás. ROJO PREVIO: un gancho registrado sin su lista pasaba la salud y la sesión arrancaba corriendo sólo los avisos de siempre.",
+          "stdin": {
+            "session_id": "tycon-harness-health",
+            "source": "startup"
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "la lista de avisos de arranque no está"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "hook": "startup-notices.js (la entrega con el próximo mensaje)",
+      "script": "${TCG}/scripts/hooks/startup-notices.js",
+      "event": "UserPromptSubmit",
+      "matcher": "*",
+      "cases": [
+        {
+          "id": "sin-nada-pendiente-calla",
+          "type": "must-stay-quiet",
+          "__doc": "Un mensaje de una sesión sin avisos de arranque pendientes: no imprime nada. ROJO PREVIO: un renglón en cada mensaje enseña a no leerlo.",
+          "stdin": {
+            "prompt": "hola"
+          },
+          "expect": {
+            "exit": 0
+          }
+        }
+      ]
+    }
+  ]
+}

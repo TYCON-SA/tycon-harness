@@ -50,8 +50,8 @@ Un subagente que el agente abre por su cuenta (ad-hoc) se justifica con uno de e
    devuelve el resumen. Unas pocas búsquedas o lecturas chicas van directo (con índice de código, primero el índice).
 2. **Escritores sobre partes separadas**: dos o más tareas grandes que tocan archivos distintos y no dependen una de
    otra. Si escriben a la vez, cada uno con `isolation: worktree` (`git-worktrees.md`).
-3. **Verificador de un cambio de riesgo alto**: en una corrida, lo que `pipeline.js risk-class` marca delicado; sin
-   corrida, lo que lista `automatic-reviews.md` §«Delicada o de rutina». También algo que no se deshace fácil.
+3. **Verificador de un cambio de riesgo alto**: en una ejecución, lo que `pipeline.js risk-class` marca delicado; sin
+   ejecución, lo que lista `automatic-reviews.md` §«Delicada o de rutina». También algo que no se deshace fácil.
 
 Sin motivo, el trabajo va en el hilo principal: cada subagente carga decenas de miles de tokens antes de leer nada.
 Lo que manda abrir un paso del pipeline, una skill, otra guía o la persona no entra en esta cuenta. Una sesión larga
@@ -541,7 +541,7 @@ grep -rn -E "(V2|V1\.[0-9]|future story|story futura|cuando exista|deferred to|d
 # 3. Output: lista de deferrals con (origen, target, target-existe? yes/no)
 ```
 
-El audit puede correr como advisor del arnés (`tycon-deferral-tracker` ya cubre parte del scope — agregar la regla 10.1 a su catálogo). El advisor falla CRITICAL si:
+El audit puede correr como revisor del arnés (`tycon-deferral-tracker` ya cubre parte del scope — agregar la regla 10.1 a su catálogo). El revisor falla CRITICAL si:
 - Encuentra deferral sin target numerado.
 - Target numerado pero el archivo `specs/stories/{target}.md` no existe.
 - Target existe pero su frontmatter `status` está como `unplanned` indefinido.

@@ -557,6 +557,13 @@
       "scripts": [
         "pipeline-cut-notice.js"
       ]
+    },
+    {
+      "log": "SessionStart y UserPromptSubmit · startup-notices.js — en Codex no está escrito en el fragmento: lo pone el despliegue (build/deploy-codex-hooks.js) sólo con TYCON_STARTUP_DISPATCH=1",
+      "verdict": "DECLARADO (T-714, 2026-12-08): el gancho único de los avisos de arranque reemplaza, con la llave prendida, a los avisos que la lista de ganchos marca `\"dispatch\": \"startup\"` (salvo los `\"codex\": false`), y se registra en su lugar con `--tool codex`; apagada, el fragmento queda como está. Del lado de Claude Code lo registra el aplicador con la misma llave. Sus casos del banco corren con el gancho real; bajo Codex el fragmento no lo nombra porque nace apagado.",
+      "scripts": [
+        "startup-notices.js"
+      ]
     }
   ]
 }
