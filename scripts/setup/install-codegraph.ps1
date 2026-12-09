@@ -133,7 +133,8 @@ if (-not $CodegraphCmd) {
                             Add-Type -Namespace Tycon -Name EnvBroadcast -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint Msg, System.UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out System.UIntPtr lpdwResult);'
                         }
                         $result = [UIntPtr]::Zero
-                        [void][Tycon.EnvBroadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+                        # devuelve 0 si no llegó (vencido el plazo u otro error): eso también es un aviso que no se dio
+                        if ([Tycon.EnvBroadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result) -eq [IntPtr]::Zero) { throw 'SendMessageTimeout devolvio 0' }
                     } catch { $notice = ' (no pude avisarle a Windows: las ventanas nuevas lo ven despues de cerrar sesion)' }
                     Write-Host "   sume $npmBin (los programas globales de npm) al PATH del usuario: las ventanas abiertas antes lo ven al reabrirse.$notice"
                 } else {

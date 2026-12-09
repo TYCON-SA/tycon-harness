@@ -240,6 +240,12 @@ test('T11 HarnessNote_SaysThePathWasAdded: si el instalador de Windows sumó la 
   const already = 'sume C:\\Users\\nuevo\\AppData\\Roaming\\npm (los programas globales de npm) a esta sesion: ya estaba en el PATH del usuario, y las ventanas abiertas antes lo ven al reabrirse.';
   fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), `Write-Host "   ${already}"\nexit 0\n`);
   assert.match(H.codegraphInstall({ tree, env, platform: 'win32' }).note, /a esta sesion.*reabrí VS Code/i);
+  // si el aviso a Windows no salió, reabrir VS Code no alcanza: pide cerrar la sesión de Windows
+  const noBroadcast = `${said} (no pude avisarle a Windows: las ventanas nuevas lo ven despues de cerrar sesion)`;
+  fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), `Write-Host "   ${noBroadcast}"\nexit 0\n`);
+  const closed = H.codegraphInstall({ tree, env, platform: 'win32' }).note;
+  assert.match(closed, /Cerrá la sesión de Windows/);
+  assert.doesNotMatch(closed, /Reabrí VS Code/);
   // sin ese renglón, la nota de siempre
   fs.writeFileSync(path.join(tree, 'scripts', 'setup', 'install-codegraph.ps1'), 'exit 0\n');
   assert.doesNotMatch(H.codegraphInstall({ tree, env, platform: 'win32' }).note, /PATH del usuario/);
