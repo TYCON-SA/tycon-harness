@@ -441,6 +441,17 @@ test('Probe_CountHooks_QuotedGitBashInterpreter_IsReadAsRegistered', () => {
   assert.strictEqual(r.dangling.length, 1, 'el que nombra un guion que no existe se ve');
 });
 
+// La forma de T-734: un .sh en Windows va detrás de Node y del lanzador que busca el bash de Git en sus carpetas. El lector
+// lo da por registrado, con `bash` de intérprete. 🔴 Atrapa: los frenos .sh dados por faltantes en la VM.
+test('Probe_CountHooks_ShViaNodeLauncher_IsReadAsRegisteredBash @T-734', () => {
+  const CLONE = 'C:/lab/work/harness-clone';
+  const own = `C:/lab/profile/.tycon/node/current/node.exe "${CLONE}/scripts/lib/run-sh-hook.js" --gate "${CLONE}/scripts/hooks/safety-guard-pre.sh"`;
+  const floor = `node "${CLONE}/scripts/lib/node-floor.js" --gate "${CLONE}/scripts/lib/run-sh-hook.js" --gate "${CLONE}/scripts/hooks/engram-pre-commit.sh"`;
+  assert.deepStrictEqual(count.commandFile(own), { runner: 'bash', file: `${CLONE}/scripts/hooks/safety-guard-pre.sh` });
+  assert.deepStrictEqual(count.commandFile(floor), { runner: 'bash', file: `${CLONE}/scripts/hooks/engram-pre-commit.sh` });
+  assert.deepStrictEqual(count.commandFile(`node "${CLONE}/scripts/lib/node-floor.js" "${CLONE}/scripts/hooks/x.js"`), { runner: 'node', file: `${CLONE}/scripts/hooks/x.js` }, 'el piso solo: sigue siendo node');
+});
+
 test('Probe_CountHooks_SameFileTwiceInAnEvent_IdsCarryTheMatcher_MisplacedPrefersTheSameEvent', () => {
   const HOME = 'C:/lab/profile'; const CLONE = 'C:/lab/work/harness-clone';
   const cmd = (f) => ({ type: 'command', command: `node "${CLONE}/scripts/hooks/${f}"` });

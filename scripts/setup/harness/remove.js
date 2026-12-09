@@ -71,7 +71,10 @@ const norm = (p) => slash(p).replace(/\/+$/, '').replace(/^\/private(?=\/(?:var|
 const RUNNER = '(?:node|bash|sh|python3?|"[^"]*/bash(?:\\.exe)?"|[^\\s"]*/node(?:\\.exe)?|"[^"]*/node(?:\\.exe)?")';
 // con el lanzador del freno de publicación delante (`bash "<…>/node-missing-launcher.sh" <intérprete> "<ruta>"`)
 const LAUNCHER = '(?:bash\\s+"[^"]*/node-missing-launcher\\.sh"\\s+)?';
-const RUNNER_RE = new RegExp(`^\\s*${LAUNCHER}${RUNNER}\\s+"([^"]+)"\\s*$`, 'i');
+// entre el intérprete y la ruta, el piso de Node y el lanzador de los `.sh` en Windows, como los escribe el aplicador:
+// `<node> "<…>/node-floor.js" [--gate] "<…>/run-sh-hook.js" [--gate] "<ruta>"`
+const BETWEEN = '(?:\\s+"[^"]*/(?:node-floor|run-sh-hook)\\.js"(?:\\s+--gate)?)*';
+const RUNNER_RE = new RegExp(`^\\s*${LAUNCHER}${RUNNER}${BETWEEN}\\s+"([^"]+)"\\s*$`, 'i');
 const BOM = /^﻿/;
 
 /**
@@ -146,7 +149,7 @@ function isHarnessCommand(command, relpath, roots, home = null) {
 }
 
 /** ¿El `command` corre ese hook del arnés con texto alrededor (un argumento al final, un prefijo de env)? */
-const RUNNER_ANY_RE = new RegExp(`(?:^|[\\s;&|(])${RUNNER}\\s+"([^"]+)"`, 'gi');
+const RUNNER_ANY_RE = new RegExp(`(?:^|[\\s;&|(])${RUNNER}${BETWEEN}\\s+"([^"]+)"`, 'gi');
 function mentionsHarnessHook(command, relpath, roots, home) {
   const c = slash(command || ''); let m;
   RUNNER_ANY_RE.lastIndex = 0;
