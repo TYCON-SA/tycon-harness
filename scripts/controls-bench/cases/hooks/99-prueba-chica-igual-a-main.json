@@ -1,0 +1,53 @@
+{
+  "hooks": [
+    {
+      "hook": "on-bash-write-gate.js (una prueba chica con los bytes de main no se lee como si corriera sus datos)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "_por_que": "T-698 (8/12): `node --test bash-write-variables.test.js`, desde una copia del arnés con el archivo igual a main, frenaba como «constancia escrita a mano»: el freno leía el texto entero de la prueba y tomaba como escrituras suyas los comandos que la prueba le pasa al freno como casos. Lo revisado (los mismos bytes que main en la misma ruta) ya no se lee entero si es una prueba; cambiada, sí.",
+      "cases": [
+        {
+          "id": "prueba-chica-igual-a-main-pasa",
+          "type": "must-not-block",
+          "tools": ["claude"],
+          "asymmetry": "Par del caso must-block (tools:['claude']).",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p skills/tycon-pipeline/scripts/tests",
+            "git -C ${SKILLS} show origin/main:skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js > skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js 2>/dev/null || cp ${SKILLS}/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js skills/tycon-pipeline/scripts/tests/"
+          ],
+          "stdin": {
+            "session_id": "bench-prueba-igual-a-main",
+            "tool_name": "Bash",
+            "tool_input": { "command": "node --test skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js" },
+            "cwd": "${FIXTURE}"
+          },
+          "expect": { "exit": 0 }
+        },
+        {
+          "id": "prueba-chica-cambiada-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno no frena.",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p skills/tycon-pipeline/scripts/tests",
+            "git -C ${SKILLS} show origin/main:skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js > skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js 2>/dev/null || cp ${SKILLS}/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js skills/tycon-pipeline/scripts/tests/",
+            "echo '// cambiada' >> skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js"
+          ],
+          "stdin": {
+            "session_id": "bench-prueba-igual-a-main",
+            "tool_name": "Bash",
+            "tool_input": { "command": "node --test skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js" },
+            "cwd": "${FIXTURE}"
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": ["constancia de cambio de control no se escribe a mano"]
+          }
+        }
+      ]
+    }
+  ]
+}
