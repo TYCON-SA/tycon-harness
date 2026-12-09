@@ -204,14 +204,21 @@ const juzgarCon = (e, tool, command, cwd) => {
   const r = conEnv(ENV, () => bash.handle({ tool_name: tool, session_id: SID, cwd, tool_input: { command } }, { stateDir: e.estado, installedRoots: [] }));
   return r && r.block ? r.block : '';
 };
-// el chequeo de sólo lectura del alta en Windows, tal cual frenó (8/12)
+// el chequeo de sólo lectura del alta en Windows, entero y tal cual frenó (8/12); sólo cambian el nombre del usuario y la ruta del
+// archivo temporal del primer renglón
 const CHEQUEO_DEL_ALTA = [
+  'Get-Content "C:\\Users\\dev\\AppData\\Local\\Temp\\claude\\tasks\\salida.output"',
+  "\"===== PASO 9\"; $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')",
+  'Test-Path "$env:USERPROFILE\\.tycon\\harness\\version.json"',
+  "node \"$env:USERPROFILE\\.claude\\tycon-harness\\scripts\\setup\\harness.js\" doctor 2>&1 | Select-String -Pattern '^\\s*[!✗x]|rojo|aviso'",
   '$s = Get-Content "$env:USERPROFILE\\.claude\\settings.json" -Raw | ConvertFrom-Json',
   "$ss = @($s.hooks.SessionStart.hooks.command) | ? { $_ -match 'tycon-pipeline/harness/bootstrap\\.js' }",
   "$old = @($s.hooks.SessionStart.hooks.command) | ? { $_ -match 'git pull' }",
   "$eng = @($s.hooks.PreToolUse.hooks.command) | ? { $_ -match 'engram-pre-commit' }",
   '"bootstrap: $($ss.Count) (1) · git pull viejas: $($old.Count) (0) · engram PreToolUse: $($eng.Count) (1)"',
   'engram --version',
+  "\"bmad skills: \" + (Get-ChildItem \"$env:USERPROFILE\\.claude\\skills\" -Directory | ? Name -like 'bmad*').Count",
+  'node C:\\Users\\dev\\.tycon\\harness\\scripts\\lib\\uv-check.js 2>&1',
 ].join('\n');
 
 // T10 TextoQueSeBusca_ConGitPull_NoEsUnComando
