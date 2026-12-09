@@ -727,12 +727,20 @@ function guardReadsNewConfig({ home, env = process.env, systemRoot = '/' } = {})
  * forma de antes de la copia fija)? Con las mismas preguntas que `startupLineFact` de upload-runs.js. Un settings.json
  * que no está no tiene línea; uno ilegible no deja retirar (lo que no se mira no cuenta como limpio). Sólo lee.
  */
-/** ¿La carpeta trae sólo `harness/startup.log` (un archivo), y nada más? Lo que no se puede mirar cuenta como «algo más». */
-function onlyInstallLog(dir) {
+/**
+ * ¿La carpeta trae sólo `harness/startup.log` (un archivo), y nada más? También cuentan los restos de un retiro que quedó
+ * a medias: sólo `harness/` vacía, o la carpeta vacía si un retiro anterior dejó su marca (`LEFTOVER_MARK`; una carpeta
+ * vacía sin esa marca es de la persona). Así el arranque siguiente lo termina. Lo que no se puede mirar cuenta como «algo
+ * más».
+ */
+const LEFTOVER_MARK = 'old-places-leftover.json';
+function onlyInstallLog(dir, { emptyIsLeftover = false } = {}) {
   try {
     const top = fs.readdirSync(dir);
+    if (!top.length) return emptyIsLeftover;
     if (top.length !== 1 || top[0] !== 'harness' || !fs.lstatSync(path.join(dir, 'harness')).isDirectory()) return false;
     const inner = fs.readdirSync(path.join(dir, 'harness'));
+    if (!inner.length) return true;
     return inner.length === 1 && inner[0] === 'startup.log' && fs.lstatSync(path.join(dir, 'harness', 'startup.log')).isFile();
   } catch (_) { return false; }
 }
@@ -787,7 +795,7 @@ function oldPlacesPlan({ home, env = process.env, platform = process.platform, s
     // la carpeta de siempre que sólo trae el registro de la instalación (una instalación que pasó a la casa propia el
     // mismo día): no es de la persona ni la usa nada, se retira a la papelera del arnés. Con cualquier otra cosa adentro,
     // o con la línea de arranque nombrándola, queda como estaba
-    if (id === '.tycon-pipeline' && it.kind === 'folder' && onlyInstallLog(ruta) && startupLineKeepsOldState({ home: h, env, platform }).ok) {
+    if (id === '.tycon-pipeline' && it.kind === 'folder' && onlyInstallLog(ruta, { emptyIsLeftover: fs.existsSync(path.join(stateDirOf(h), LEFTOVER_MARK)) }) && startupLineKeepsOldState({ home: h, env, platform }).ok) {
       it.retire = true; it.leftover = true; out.push(it); continue;
     }
     if (it.kind !== 'link') { it.keep = it.kind; out.push(it); continue; }
@@ -935,29 +943,38 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
       try { again = oldPlacesPlan({ home: h, env, platform, systemRoot }).find((x) => x.id === it.id); } catch (_) { again = null; }
       if (!again || !again.kind) continue;
       if (!again.leftover) { warn(it, `⚠️ tycon: ${it.ruta} queda: cambió mientras lo miraba (${again.keep || 'otra cosa adentro'})`); continue; }
-      let dest;
+      // un retiro anterior que quedó a medias pudo haber sacado ya el registro (o también `harness/`): se sigue desde ahí
+      let dest = null;
       const log = path.join(it.ruta, 'harness', 'startup.log');
-      try {
-        dest = path.join(tyconHome().ownRootOf(h), 'trash', `.tycon-pipeline-${new Date().toISOString().replace(/[-:.]/g, '')}`);
-        fs.mkdirSync(path.join(dest, 'harness'), { recursive: true });
-        fs.copyFileSync(log, path.join(dest, 'harness', 'startup.log'));
-      } catch (e) {
-        if (e && e.code === 'ENOENT' && !fs.existsSync(it.ruta)) continue;   // otra sesión lo retiró recién
-        warn(it, `⚠️ tycon: no pude retirar ${it.ruta} (${e && (e.code || e.message)}): queda como estaba`);
-        continue;
+      const sub = path.join(it.ruta, 'harness');
+      if (fs.existsSync(log)) {
+        try {
+          dest = path.join(tyconHome().ownRootOf(h), 'trash', `.tycon-pipeline-${new Date().toISOString().replace(/[-:.]/g, '')}`);
+          fs.mkdirSync(path.join(dest, 'harness'), { recursive: true });
+          fs.copyFileSync(log, path.join(dest, 'harness', 'startup.log'));
+        } catch (e) {
+          if (e && e.code === 'ENOENT' && !fs.existsSync(it.ruta)) continue;   // otra sesión lo retiró recién
+          warn(it, `⚠️ tycon: no pude retirar ${it.ruta} (${e && (e.code || e.message)}): queda como estaba`);
+          continue;
+        }
       }
+      // la marca, antes de empezar a sacar: si el retiro queda a medias con la carpeta vacía, el arranque siguiente la
+      // reconoce como resto y no como una carpeta vacía de la persona
+      const mark = path.join(stateDirOf(h), LEFTOVER_MARK);
+      try { fs.writeFileSync(mark, JSON.stringify({ at: new Date().toISOString(), ruta: it.ruta }) + '\n'); } catch (_) { /* sin marca, un corte con la carpeta vacía deja el aviso de siempre */ }
       try {
-        fs.unlinkSync(log);
-        fs.rmdirSync(path.join(it.ruta, 'harness'));
+        if (dest) fs.unlinkSync(log);
+        if (fs.existsSync(sub)) fs.rmdirSync(sub);
         fs.rmdirSync(it.ruta);
+        try { fs.rmSync(mark, { force: true }); } catch (_) { /* queda: no cambia nada sin la carpeta */ }
       } catch (e) {
         if (e && e.code === 'ENOENT' && !fs.existsSync(it.ruta)) continue;
-        warn(it, `⚠️ tycon: ${it.ruta} queda: apareció algo adentro mientras la retiraba, o no se dejó sacar (${e && (e.code || e.message)}); el registro de la instalación quedó copiado en ${dest}`);
+        warn(it, `⚠️ tycon: ${it.ruta} queda: apareció algo adentro mientras la retiraba, o no se dejó sacar (${e && (e.code || e.message)})${dest ? `; el registro de la instalación quedó copiado en ${dest}` : ''}; el próximo arranque lo vuelve a intentar`);
         continue;
       }
       const noted = noteOldPlaceRetired(h, it.id, 0);
       res.retired.push(it.id);
-      res.lines.push(`✓ tycon: retiré ${it.ruta}: sólo traía el registro de la instalación; el registro quedó en ${dest}${noted ? '' : ` — ⚠️ no pude anotarlo en ${OLD_PLACES_NOTE}`}`);
+      res.lines.push(`✓ tycon: retiré ${it.ruta}: ${dest ? `sólo traía el registro de la instalación; el registro quedó en ${dest}` : 'era el resto vacío de un retiro anterior'}${noted ? '' : ` — ⚠️ no pude anotarlo en ${OLD_PLACES_NOTE}`}`);
       continue;
     }
     if (check) { res.lines.push(`(--check) tycon: retiraría ${it.ruta}: es un enlace a ${it.now}${it.rewrite ? ` (antes, ${it.rewrite} renglón(es) de la configuración de Claude Code o de Codex que lo nombran pasarían a ${it.now})` : ''}${it.permissions ? ` (y ${it.permissions} permiso(s) de settings.json que lo nombran pasarían a ${it.now})` : ''}`); continue; }

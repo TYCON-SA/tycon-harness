@@ -1281,6 +1281,16 @@ test('T713-5 OldStateDir_OnlyInstallLog_GoesToTrash_AnythingElseStays', () => {
   assert.ok(fs.existsSync(TH.legacyStateDir(hr)), 'queda');
   assert.deepStrictEqual(rr.retired, []);
   assert.ok(rr.lines.some((l) => /queda: apareció algo adentro/.test(l)), rr.lines.join(' | '));
+  // lo que quedó a medias (la carpeta vacía) sigue siendo un resto: el arranque siguiente lo termina
+  assert.strictEqual(pipe(hr).retire, true, `el resto vacío se sigue retirando: ${JSON.stringify(pipe(hr))}`);
+  const rr2 = CP.retireOldPlaces({ home: hr, systemRoot: sys });
+  assert.ok(!fs.existsSync(TH.legacyStateDir(hr)), `la segunda corrida lo termina: ${rr2.lines.join(' | ')}`);
+  assert.deepStrictEqual(rr2.retired, ['.tycon-pipeline']);
+  // y una carpeta vieja vacía de entrada (sólo `harness/` vacía), también
+  const hv = conResto('resto-vacio');
+  fs.unlinkSync(path.join(TH.legacyStateDir(hv), 'harness', 'startup.log'));
+  CP.retireOldPlaces({ home: hv, systemRoot: sys });
+  assert.ok(!fs.existsSync(TH.legacyStateDir(hv)), 'el resto vacío se retira');
   // cualquier otra cosa adentro: queda como estaba, con su aviso
   for (const [name, opts] of [['resto-con-copia', { extra: 'harness/bootstrap.js' }], ['resto-con-otra-cosa', { extra: 'firmas/algo.json' }], ['resto-linea-vieja', { line: 'old' }]]) {
     const hh = conResto(name, opts);
