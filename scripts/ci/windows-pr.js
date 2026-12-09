@@ -525,8 +525,7 @@ function stepSqlite(report, work) {
   for (const bin of sqliteCandidates()) { if (copyWorks(bin)) { source = bin; break; } tried.push(bin); }
   if (!source) {
     const inst = installSqlite();
-    if (inst.bin && !tried.includes(inst.bin) && copyWorks(inst.bin)) source = inst.bin;
-    else return blocked(report, `no pude conseguir un sqlite3.exe que arranque copiado${tried.length ? ` (probé ${tried.join(', ')})` : ''}: ${inst.why || `la copia de ${inst.bin} no arranca`}. Sin él no hay nada que buscar`);
+    if (!(inst.bin && !tried.includes(inst.bin) && copyWorks(inst.bin))) return blocked(report, `no pude conseguir un sqlite3.exe que arranque copiado${tried.length ? ` (probé ${tried.join(', ')})` : ''}: ${inst.why || `la copia de ${inst.bin} no arranca`}. Sin él no hay nada que buscar`);
   }
   // el PATH del proceso sin ninguna carpeta con sqlite3, y la búsqueda sin el PATH del registro (en el agente ya trae el
   // sqlite3 de Chocolatey): lo único que queda es la carpeta de winget, el caso de la VM
