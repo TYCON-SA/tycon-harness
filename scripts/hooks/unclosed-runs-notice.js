@@ -79,6 +79,7 @@ function evidenceDebts(gatesLog) {
   return { debts: [...byDebt.values()], problems: unreadable ? [`${unreadable} renglón(es) de deuda de evidencia ilegibles en ${gatesLog}`] : [] };
 }
 
+let reintentosGastados = 0;
 /**
  * Dónde está hoy la historia de una deuda: en su ruta, o, si esa carpeta de trabajo ya no está (se borra después del
  * merge), en la misma ruta relativa de otra carpeta de su repo (`git worktree list`), primero el checkout principal.
@@ -86,8 +87,16 @@ function evidenceDebts(gatesLog) {
 function storyOf(d) {
   if (fs.existsSync(d.storyPath)) return d.storyPath;
   if (!d.repoCommon || !d.storyRel) return null;
-  const r = require('child_process').spawnSync('git', ['--git-dir', d.repoCommon, 'worktree', 'list', '--porcelain'],
-    { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  // si vence el plazo (en Windows, al arrancar, el antivirus revisando cada git.exe), un segundo intento más largo
+  const correr = (ms) => require('child_process').spawnSync('git', ['--git-dir', d.repoCommon, 'worktree', 'list', '--porcelain'],
+    { encoding: 'utf8', timeout: ms, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  let r = correr(5000);
+  // los segundos intentos de este proceso suman como mucho 7 s (una pasada mira varias deudas)
+  if (r.error && r.error.code === 'ETIMEDOUT' && reintentosGastados < 7000) {
+    const desde = process.hrtime.bigint();
+    r = correr(Math.min(7000, 7000 - reintentosGastados));
+    reintentosGastados += Number((process.hrtime.bigint() - desde) / 1000000n);
+  }
   if (r.status !== 0) return null;
   for (const m of String(r.stdout).matchAll(/^worktree (.+)$/gm)) {
     const c = path.join(m[1], d.storyRel);
