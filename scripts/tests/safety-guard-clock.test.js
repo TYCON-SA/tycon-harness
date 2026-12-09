@@ -93,6 +93,16 @@ test('SafetyGuardClock_AtTheMaximum_DoesNotSayRaiseIt — con el reloj en su má
   assert.match(guion, /if \(\( SG_CLOCK_S < 50 \)\); then subir="subí TYCON_SAFETY_TIMEOUT_S \(hasta 50\) en el entorno de la herramienta, o "; fi/);
   assert.match(guion, /si se repite, \$\{subir\}abrí una sesión nueva/);
 });
+
+test('SafetyGuardClock_NoTimeToSign_SaysRaiseItOnlyBelowTheMaximum — la negativa por falta de tiempo para firmar manda a subir el reloj sólo debajo de 50', () => {
+  // 🔴 rojo si: la ventana de firmas, al negar una firma aprobada por falta de tiempo, manda a subir TYCON_SAFETY_TIMEOUT_S
+  // a quien ya la tiene en 50 (o sin la variable, que de fábrica es 50)
+  const ow = require('../lib/owner-window.js');
+  for (const env of [{}, { TYCON_SAFETY_TIMEOUT_S: '50' }, { TYCON_SAFETY_TIMEOUT_S: '99' }, { TYCON_SAFETY_TIMEOUT_S: 'x' }]) {
+    assert.doesNotMatch(ow.sinTiempoParaFirmar(3000, ['f'], env).texto, /subí TYCON_SAFETY_TIMEOUT_S/, JSON.stringify(env));
+  }
+  assert.match(ow.sinTiempoParaFirmar(3000, ['f'], { TYCON_SAFETY_TIMEOUT_S: '20' }).texto, /Si se repite, subí TYCON_SAFETY_TIMEOUT_S \(hasta 50\) en el entorno de la herramienta, o abrí una sesión nueva/);
+});
 /** El registro de fallas de la casa de prueba (la carpeta del estado depende de la casa), o '' si no hay. */
 function registroDe(home) {
   const hallados = [];

@@ -164,10 +164,11 @@ function coordinadoraViva(casa, s = sesiones(casa), donde = {}) {
 
 // la clave de un pedido: la firma, el destino y el comando, sin la ruta del guion ni `--for-session`, en la forma canónica
 // del cuadro (owner-window.js `formaCanonica`): el mismo pedido escrito de otra forma es la misma fila, y firmarlo la
-// cierra. Sin forma canónica, las palabras como se escribieron. `donde` ({ cwd, casa }) resuelve la historia relativa.
+// cierra. Sin forma canónica, las palabras como se escribieron. `donde` ({ cwd, casa, plataforma }) resuelve la historia
+// relativa y la carpeta de un cambio de controles (`conRaizNormalizada`).
 function claveDe(firma, destino, palabras, donde = {}) {
   const i = palabras.indexOf('--for-session');
-  const sin = palabras.filter((_, k) => i < 0 || (k !== i && k !== i + 1));
+  const sin = conRaizNormalizada(palabras.filter((_, k) => i < 0 || (k !== i && k !== i + 1)), donde);
   let canon = null;
   try {
     const ow = require('./owner-window.js');
@@ -212,7 +213,8 @@ function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
   let p;
   try { p = ow().canonica(f.comando); } catch (_) { p = null; }
   if (!Array.isArray(p) || !p.length) return null;
-  const guion = String(p[0]).replace(/\\/g, '/').split('/').pop();
+  // el nombre del guion sin distinguir mayúsculas, como la clave (`conRaizNormalizada`) y la forma canónica
+  const guion = String(p[0]).replace(/\\/g, '/').split('/').pop().toLowerCase();
   if (familia === 'plan') {
     if (guion !== 'marker.js') return null;
     // `complete-step 3` es `approve-plan`; la maqueta suelta es otro pedido
@@ -227,18 +229,44 @@ function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
   const i = p.indexOf('--root');
   const raiz = i > 0 ? p[i + 1] : null;
   if (!raiz) return null;
+  const r = raizNormalizada(raiz, f.cwd, plataforma);
+  return r === null ? null : `controles|${f.destino}|${r}`;
+}
+
+// La carpeta de un cambio de controles (`--root`) como una sola escritura: absoluta desde la carpeta en que corre el
+// comando, con los enlaces resueltos y, en Windows, sin distinguir barras, mayúsculas ni la forma de Git Bash. Es lo que
+// lee el guion (`path.resolve` de --root en su carpeta). null si es relativa y no se sabe desde dónde: resolverla contra
+// la carpeta de quien lee juntaría pedidos de carpetas distintas
+function raizNormalizada(raiz, cwd, plataforma = process.platform) {
   const win = plataforma === 'win32';
-  const resolver = win ? path.win32.resolve : path.resolve;
   // Git Bash escribe C:\x como /c/x, y la raíz del disco como /c
   const deGitBash = (x) => String(x).replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:').replace(/^([a-zA-Z]:)$/, '$1/');
   const absoluta = win ? path.win32.isAbsolute(deGitBash(raiz)) : path.isAbsolute(raiz);
-  // una carpeta relativa sin la carpeta del pedido no se sabe cuál es: resolverla contra la de quien lee las juntaría
-  if (!absoluta && !f.cwd) return null;
-  let r = resolver(f.cwd || '', win ? deGitBash(raiz) : raiz);
-  if (!win) { try { r = fs.realpathSync(r); } catch (_) { /* la carpeta ya no está: su ruta tal cual */ } }
+  if (!absoluta && !cwd) return null;
+  let r = win ? path.win32.resolve(deGitBash(cwd || ''), deGitBash(raiz)) : path.resolve(cwd || '', raiz);
+  // la ruta que da el sistema: resuelve los enlaces y, donde el disco no distingue mayúsculas, da las suyas (en Windows
+  // también expande los nombres cortos, C:\PROGRA~1). Sólo si la plataforma pedida es la de este proceso: una ruta de
+  // Windows leída en otro sistema no se busca en su disco
+  if (win === (process.platform === 'win32')) { try { r = fs.realpathSync.native(r); } catch (_) { /* la carpeta ya no está: su ruta tal cual */ } }
   // en Windows la misma carpeta se escribe con otras mayúsculas o barras
   if (win) r = r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  return `controles|${f.destino}|${r}`;
+  return r;
+}
+
+// Las palabras de un pedido con la carpeta de un cambio de controles (`approve --root`) en su escritura única: la fila la
+// anota el freno con el comando que pidió la sesión (en Windows, el de `pending`: `C:\x`), y la firma por la terminal o la
+// ventana la cierra con el que se firmó (el .cmd: `C:/x`). Con la carpeta como se escribió, la misma carpeta daba dos
+// claves y la firma no sacaba el pedido de la lista del dueño (T-389, prueba T). Sólo cambia la escritura: otra carpeta
+// sigue siendo otro pedido. Una carpeta que no se puede resolver queda como se escribió
+function conRaizNormalizada(w, { cwd, plataforma } = {}) {
+  // el nombre del guion sin distinguir mayúsculas, como la forma canónica (en Windows se puede escribir de las dos formas)
+  const guion = String(w[0] || '').replace(/\\/g, '/').split('/').pop().toLowerCase();
+  if (![GUION_DE_CONSTANCIAS, ENTRADA_DE_CONSTANCIAS].includes(guion) || w[1] !== 'approve') return w;
+  return w.map((x, k) => {
+    if (k < 1 || w[k - 1] !== '--root' || x === undefined || String(x).startsWith('-')) return x;
+    const r = raizNormalizada(String(x), cwd, plataforma);
+    return r === null ? x : r;
+  });
 }
 
 // ¿la ejecución de la sesión ya anotó la aprobación del plan después del pedido? Con eso la sesión sigue programando, y el
@@ -356,7 +384,7 @@ function abiertos(casa, { arnes, env, ahora = Date.now(), s } = {}) {
  * `delegable`: lo que el freno desvió a la coordinadora (`{ comando, coordinadora, cwd, tool_use_id, plazo_min }`); la
  * clave sale de su comando, el que corre ella, así su firma cierra este renglón. `comando` sigue siendo el que se tipeó.
  */
-function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, cwd, ahora = Date.now(), s, delegable, consola, windows }) {
+function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, cwd, ahora = Date.now(), s, delegable, consola, windows, yaAprobada = null }) {
   const deLaClave = delegable ? ow().canonica(delegable.comando) : palabras;
   if (!deLaClave) throw new Error('el comando desviado no se puede leer');
   // el desviado lo corre la coordinadora desde su carpeta: la clave se arma desde ahí, como la arma el freno al firmar
@@ -369,6 +397,17 @@ function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, 
     // que en esa consola no firma (@story-8.319)
     if (abierto && ((consola === 'powershell' && abierto.consola !== 'powershell') || (windows === 'solo-terminal' && abierto.windows !== 'solo-terminal'))) {
       escribir(casa, lista.map((f) => (f === abierto ? { ...f, ...(consola === 'powershell' ? { consola } : {}), ...(windows === 'solo-terminal' ? { windows } : {}) } : f)));
+    }
+    // el mismo pedido escrito de otra forma (la carpeta con otras barras, un enlace): la fila toma el comando de ahora, el
+    // que la sesión va a repetir, así el cuadro de owner-next es el suyo y el click le sirve. El desviado a la
+    // coordinadora conserva el suyo: lo corre ella
+    // Si la fila vieja ya tiene el click de la persona sin repetir, se queda con su comando: pisarla le pediría un segundo
+    // click y el primero vencería sin usarse. Sin poder saberlo, también se queda (de más, nunca de menos)
+    if (abierto && !delegable && !abierto.delegable && (abierto.comando !== comando || (abierto.cwd || null) !== (cwd || null))) {
+      // `yaAprobada` (fila → boolean) se inyecta en las pruebas
+      let conClick = true;
+      try { conClick = yaAprobada ? yaAprobada(abierto) : hayClickSinUsar(casa, abierto, ahora); } catch (_) { conClick = true; }
+      if (!conClick) escribir(casa, leer(casa).map((f) => (f && f.id === abierto.id ? { ...f, comando, cwd: cwd || null } : f)));
     }
     if (abierto) return { ok: true, id: abierto.id, nuevo: false };
     const id = `firma-${crypto.randomBytes(4).toString('hex')}`;
@@ -400,6 +439,25 @@ function anotarPermiso({ casa, herramienta, pedido, carpeta, sesion, pid, ahora 
       return { ok: true, id };
     });
   } catch (e) { return { ok: false, motivo: `no anoté el permiso: ${e.message}` }; }
+}
+
+// ¿Hay alguna aprobación de la persona sin usar, posterior a la fila, en la sesión destino o en la coordinadora? Sólo lee
+// los archivos de aprobaciones: el freno llama a `anotarFirma` dentro del candado de la lista, y armar el cuadro o leer
+// los procesos de la máquina ahí lo demoraría (en Windows, segundos). Puede ser el click de otra firma: entonces la fila
+// se queda con su comando, como antes (de más, nunca de menos)
+function hayClickSinUsar(casa, fila, ahora = Date.now()) {
+  const OA = oa();
+  // un click vale 30 minutos (owner-approvals.js `VENCE_MIN`): uno vencido ya no se usa y no retiene la fila
+  const desde = Math.max(Number(fila.at) || 0, ahora - OA.VENCE_MIN * 60000);
+  let coord = null;
+  try { coord = OA.coordinadoraConfirmada(casa); } catch (_) { coord = null; }
+  const sesionesQueMiran = [...new Set([fila.destino, coord].filter((x) => x && SESION.test(String(x))))];
+  const usadas = path.join(OA.carpeta(casa), 'usadas');
+  return sesionesQueMiran.some((sid) => OA.leerSesion(casa, sid).some((r) => {
+    const t = Date.parse(r && r.ts);
+    // cualquier click o mensaje sin usar cuenta: decidir si aprueba pide el cuadro, y la duda deja la fila como estaba
+    return Number.isFinite(t) && t > desde && (r.tipo === 'click' || r.tipo === 'mensaje') && !fs.existsSync(path.join(usadas, r.id));
+  }));
 }
 
 /**
@@ -888,4 +946,4 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, siguiente, textoDeSaltados, rechazar, esDeLaPersona };
+module.exports = { raizNormalizada, RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, siguiente, textoDeSaltados, rechazar, esDeLaPersona };

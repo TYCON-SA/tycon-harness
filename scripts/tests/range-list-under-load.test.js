@@ -126,6 +126,23 @@ test('T3b RangeList_CoordinatorPassingASignature_WaitsTheCeiling — la coordina
   assert.doesNotMatch(cut.error, /TYCON_SAFETY_TIMEOUT_S/);
 });
 
+test('T3d RangeList_RememberedWithItsDeadline — una lista que no terminó se vuelve a armar si ahora el plazo es más largo; con el mismo, no', () => {
+  // 🔴 rojo si: la lista agotada a los 15 s queda recordada para todo el proceso, y la coordinadora que después la pide
+  // con 40 s recibe el mismo «no terminó» sin volver a probar. O si con el mismo plazo se arma de nuevo (gasta otro plazo
+  // entero del freno).
+  const machine = loaded(25000);
+  const corta = SS.listaDelRango(byRange('f'), '/repo-de-la-prueba', { env: {}, ahora: NOW });
+  assert.match(corta.error, /el guion no terminó en 15 s/);
+  const igual = SS.listaDelRango(byRange('f'), '/repo-de-la-prueba', { env: {}, ahora: NOW });
+  assert.strictEqual(igual, corta, 'con el mismo plazo, la recordada');
+  const larga = SS.sinRelojEncima(() => SS.listaDelRango(byRange('f'), '/repo-de-la-prueba', { env: {}, ahora: NOW }));
+  assert.deepStrictEqual(larga.entradas, ENTRIES, larga.error);
+  assert.deepStrictEqual(machine.calls.map((c) => c.timeout), [15000, 40000]);
+  // la que salió bien se recuerda aunque después el plazo sea otro
+  assert.strictEqual(SS.listaDelRango(byRange('f'), '/repo-de-la-prueba', { env: {}, ahora: NOW }), larga);
+  assert.strictEqual(machine.calls.length, 2);
+});
+
 test('T3c RangeList_ScriptText_NotReadAsUnfinished — lo que dice el guion al negarse no se lee como una lista sin terminar', () => {
   // 🔴 rojo si: un renglón del guion que empieza como el motivo del plazo cambia la negativa: se le diría «repetí el
   // comando» a un pedido que hay que armar de nuevo.
@@ -257,11 +274,22 @@ test('T7 RangeList_Exhausted_TheBrakeDenies — con la lista agotada el freno en
   assert.deepStrictEqual(launched, [], 'sin cuadro, el chequeo del guion no corre');
   // no quedó ningún pedido de firma en la casa
   assert.deepStrictEqual(filesNaming(home, FINGERPRINT), []);
+  // en Windows (ahí la firma entra por node) la negativa es la misma: repetir el comando, sin la frase del click, que acá
+  // no viene al caso
+  const onWindowsCommand = `node ${path.join(ROOT, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root ${repo} --base main --range main...HEAD --out .tycon/control-changes/ --expect ${'d'.repeat(64)}`;
+  const onWindows = OW.decidir({
+    evento: { ...event, tool_use_id: 'toolu_01w', tool_input: { command: onWindowsCommand } }, escapes: [], arbol: BRAKE_TREE, pid: 201, casa: home, plataforma: 'win32',
+    delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: () => ({ ok: false, motivo: null }),
+    comprobar: () => null,
+  });
+  assert.strictEqual(onWindows.decision, 'deny', onWindows.texto);
+  assert.match(onWindows.texto, /el guion no terminó en 15 s/);
+  assert.doesNotMatch(onWindows.texto, /click|terminal|pending/);
 });
 
 test('T9 ControlClass_OutOfTime_TheBrakeDeniesWithoutAsking — si no llega a saber la clase, el freno niega sin pedirle nada al dueño', { skip: NO_BASH }, (t) => {
-  // 🔴 rojo si: sin clase a tiempo el freno sigue como cambio de control → el dueño aprueba, el guion (que clasifica otra
-  // vez al firmar) ve una refirma, no encuentra su pedido y no firma: el Sí se pierde.
+  // 🔴 rojo si: sin clase a tiempo el freno sigue con el cuadro y la firma, para los que ya no le queda reloj → lo corta
+  // su reloj con un aviso que no dice qué pasó, o le pide al dueño un Sí que no llega a usar.
   const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
   const repo = requestOverFolders(t, 1);
   const home = tmp(t, 'range-load-home-');
@@ -288,6 +316,10 @@ test('T8 ControlClass_WaitsOnlyWhatTheBrakeHasLeft — la clase de la firma espe
   // 🔴 rojo si: la clase vuelve a 20 s fijos → después de una lista lenta le quedan 10 s al freno, la clase nunca vence
   // sola y corta el reloj con un aviso que no dice qué pasó. O si «no llegué» se confunde con «el guion no contestó».
   const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+  // el reloj quieto: la clase descuenta el tiempo real que pasó desde que entró (eso lo mide T10), y en un runner lento
+  // esos milisegundos movían el plazo exacto que fija esta prueba (5000 → 4997). Quieto un día ANTES de NOW: si la
+  // función leyera el reloj en vez de la hora que se le pasa, le quedarían más de 20 s y la segunda comparación da rojo
+  t.mock.timers.enable({ apis: ['Date'], now: NOW - 86400000 });
   const calls = [];
   let takesMs = 100;
   childProcess.spawnSync = (program, args, options) => {
@@ -406,5 +438,9 @@ test('T6 BrakeClock_ToolGivesMoreThanTheClock — la herramienta le da a cada fr
   const clock = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'gate-clock.js'));
   assert.strictEqual(clock.segundosDelFrenoDeEscrituras({}), LONGEST_FACTORY_CLOCK_S);
   assert.strictEqual(clockOf('tycon-pipeline/scripts/on-bash-write-gate.js'), LONGEST_FACTORY_CLOCK_S * 1000);
+  // el pre-commit y el de auto-completar: el reloj de fábrica de la biblioteca (20 s), el mismo en la tabla
+  // 🔴 rojo si: la tabla los da sin reloj (decía null) o con otro que el del código
+  assert.strictEqual(clockOf('tycon-pipeline/scripts/on-pre-commit.js'), clock.segundosDelReloj(undefined) * 1000);
+  assert.strictEqual(clockOf('@tcg:pr-auto-complete-guard.js'), clock.segundosDelReloj(undefined) * 1000);
   assert.ok(clock.segundosDelReloj(undefined) <= LONGEST_FACTORY_CLOCK_S);
 });

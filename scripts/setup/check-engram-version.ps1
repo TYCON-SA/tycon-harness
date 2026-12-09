@@ -6,7 +6,8 @@
 #
 # Atrasado: este guion NO actualiza nada (al arrancar, la sesión ya está abriendo la base, y desde la 3.x engram la migra
 # al abrirla). La actualiza sola el gancho del cierre de sesión (scripts/hooks/engram-auto-upgrade.js) cuando no queda
-# ningún proceso de engram; este guion lo dice, dice qué pasó con su último intento si no pudo (y una vez, si pudo), y da
+# ningún proceso de engram; este guion lo dice, dice qué pasó con su último intento si no pudo (y, si pudo, mientras no se
+# le avisó a la persona —lo avisa scripts/hooks/engram-drift-notice.js—, o con -Check), y da
 # el comando de engram-upgrade.js para hacerlo ya con las sesiones cerradas: respalda la base y el ejecutable, cuenta la
 # memoria antes y después e instala el número exacto con su huella. Sin ese guion, el comando a mano: `go install
 # ...@vX.Y.Z` o el archivo publicado del número que fija el arnés.
@@ -136,22 +137,17 @@ try {
                 Write-Host "   Los dos los corre la persona, en una terminal, con las sesiones de Claude Code y de Codex cerradas."
             }
             # el último intento de la actualización automática (scripts/hooks/engram-auto-upgrade.js), al lado de la
-            # alarma: si pudo, se dice en los tres arranques siguientes con lo que dijo engram-upgrade.js; con -Check, sin
-            # contarlo. Sólo se escribe la cuenta, sobre el texto del archivo: reescribirlo entero desde ConvertFrom-Json
-            # cambiaría el formato de las fechas que leen el gancho y el .sh
+            # alarma: si pudo, se dice con lo que dijo engram-upgrade.js mientras no se le haya dicho a la persona. Se lo
+            # dice scripts/hooks/engram-drift-notice.js, que llega a la conversación y anota `avisado`: esta salida, en el
+            # arranque, va al registro del instalador, así que acá no se cuenta ni se escribe nada; con -Check se dice
+            # siempre (espejo del .sh)
             $autoFile = if ($alarmDir) { Join-Path $alarmDir 'engram-auto-upgrade.json' } else { $null }
             if ($autoFile -and (Test-Path $autoFile)) {
                 $autoText = Get-Content $autoFile -Raw
                 $script:Auto = $autoText | ConvertFrom-Json
-                $avisos = if ($script:Auto.avisos) { [int]$script:Auto.avisos } else { 0 }
-                if ($script:Auto.estado -eq 'terminado' -and $script:Auto.salida -eq 0 -and $avisos -lt 3) {
+                if ($script:Auto.estado -eq 'terminado' -and $script:Auto.salida -eq 0 -and ($Check -or -not $script:Auto.avisado)) {
                     Write-Host "✓ tycon: engram se actualizó solo, de la $($script:Auto.desde) a la $($script:Auto.hasta). Lo que dijo:"
                     foreach ($l in ("$($script:Auto.resumen)" -split "`n")) { if ($l.Trim()) { Write-Host "   $($l.Trim())" } }
-                    if (-not $Check) {
-                        $sinCuenta = $autoText.TrimEnd() -replace ',\s*"avisos"\s*:\s*\d+', ''
-                        $nuevo = $sinCuenta.Substring(0, $sinCuenta.LastIndexOf('}')).TrimEnd() + ",`n  `"avisos`": $($avisos + 1)`n}`n"
-                        Set-Content -Path $autoFile -Value $nuevo -NoNewline
-                    }
                 }
             }
         } catch { }
@@ -233,7 +229,17 @@ try {
                     }
                     # cuándo lo vuelve a intentar, sólo si iba a la versión que se pide hoy (con otra, el gancho intenta enseguida)
                     if ("$($a.hasta)" -eq "$pin") {
-                        if ($n -ge 4) {
+                        # sin sqlite3 (el PATH de un proceso abierto antes de instalarlo) no cuenta como fallo: una hora las
+                        # primeras 3 veces seguidas, después la espera de un fallo repetido (1, 2, 4 y 7 días). También el
+                        # intento que anotó una versión anterior del gancho, sin formato ni causa (por su resumen)
+                        $sinSqlite = "$($a.causa)" -eq 'sin-sqlite3' -or (-not $a.causa -and -not $a.formato -and $a.estado -eq 'terminado' -and "$($a.resumen)" -match 'falta sqlite3')
+                        $desdeCorto = if ($sinSqlite) { & $aFecha $a.intento } else { $null }
+                        $faltasSqlite = 1
+                        if ("$($a.faltas)" -match '^\d+$' -and [int]"$($a.faltas)" -gt 1) { $faltasSqlite = [int]"$($a.faltas)" }
+                        if ($desdeCorto) {
+                            $horasSqlite = if ($faltasSqlite -le 3) { 1 } else { 24 * [math]::Min([math]::Pow(2, $faltasSqlite - 4), 7) }
+                            Write-Host "   Lo vuelve a intentar al cerrarse una sesión desde el $(& $utc $desdeCorto.AddHours($horasSqlite)) (UTC): faltar sqlite3 no cuenta como fallo."
+                        } elseif ($n -ge 4) {
                             Write-Host "   Falló $n veces seguidas: ya no lo intenta solo hasta que cambie la versión que fija el arnés. Hacelo con el comando de abajo."
                         } else {
                             $desde = & $aFecha $a.intento

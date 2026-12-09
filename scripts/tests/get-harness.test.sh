@@ -24,6 +24,8 @@
 #     el guion (por la API) también dice la hora.
 #   · T61 — un permiso que venció (401) con el repo público: guardado o en TYCON_GITHUB_TOKEN, el guion se
 #     instala sin él por info/refs y codeload y lo dice en una línea; el de la variable no se guarda.
+#   · T62 — en Windows, `get-harness.ps1` abre el comprimido con el tar de System32, nunca por nombre: desde Git Bash
+#     ganaría el tar de Git, que no lee rutas de Windows (se mira en el texto).
 #
 # Cómo mide, sin red y sin tocar la máquina: la HOME de juguete de `harness_lab_create`, el «GitHub» de juguete de
 # `harness_lab_release_server` (`TYCON_RELEASE_API`, la misma variable de prueba que usa release.js) con un nombre
@@ -360,6 +362,17 @@ if [ -n "$URL" ]; then
   if [ "$RC" -eq 2 ] && grep -q 'SUP-C1' "$BASE/guard.err"; then ok "T57 la misma dirección con tubería hacia bash sale bloqueada con SUP-C1"
   else no "T57 la variante con tubería salió ${RC}: $(head -c 200 "$BASE/guard.err")"; fi
 else no "T57 no encontré la línea de curl del bloque install:script"; fi
+
+# ══ T62 · en Windows, get-harness.ps1 abre el comprimido con el tar de System32 ═════════════════════════════════
+# Lanzado desde Git Bash (la consola de Claude Code en Windows), el PATH pone antes el tar de Git, que lee «C:\…\x.tgz»
+# como una máquina remota y el guion sale 1 con «el comprimido no se pudo leer». Se mira en el texto: fuera de Windows no
+# hay cómo armar ese PATH. Ninguna llamada a tar por nombre, y el tar de Windows es el de System32.
+PS1="$RAIZ/scripts/setup/get-harness.ps1"
+# una llamada a tar por nombre, con o sin `&` (fuera de los comentarios): «tar» seguido de una opción
+BARE_TAR="$(grep -nvE '^[[:space:]]*#' "$PS1" | grep -E '(^|[^A-Za-z0-9_$.-])tar[[:space:]]+-' || true)"
+if [ -z "$BARE_TAR" ] && grep -E "System32" "$PS1" | grep -E "tar\.exe" >/dev/null && grep -E '&[[:space:]]*\$TarCmd[[:space:]]' "$PS1" >/dev/null; then
+  ok "T62 get-harness.ps1 no llama a tar por nombre: en Windows usa el de System32 (desde Git Bash ganaría el de Git)"
+else no "T62 get-harness.ps1 llama a tar por nombre: ${BARE_TAR:-(sin la variable \$TarCmd del tar de System32)}"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "❌ get-harness: $FAILURES de $TOTAL en rojo"; exit 1; fi

@@ -139,19 +139,20 @@ only its own (in Codex, its file). `TYCON_NO_DENY_RULES=1` does not add them, an
 
 ## When a brake cannot decide in time
 
-The rule: a brake that could not decide in time does not let the command through. Today two of the twelve shell brakes
-follow it; the other ten have no clock of their own and, if they hang, Claude Code cuts them when the tool's limit runs
-out and the command runs. The production brake is separate, in the managed configuration: it has its own clock, and if
+The rule: a brake that could not decide in time does not let the command through. Today five of the twelve shell brakes
+follow it, the ones that protect what cannot be undone. The other seven have no clock of their own: if they hang, Claude
+Code cuts them when the tool's limit runs out and the command runs. The clock costs a thread per command: about 20 ms
+more on each brake, measured on a Mac. The production brake is separate, in the managed configuration: it has its own clock, and if
 its hook fails the command does not run ([producción con permiso](production-with-permission.md), production with
 permission).
 
 | Brake | Own clock | If it hangs |
 |---|---|---|
-| `on-pre-commit.js` | No | Passes at 600 s |
+| `on-pre-commit.js` | 20 s (`TYCON_PRE_COMMIT_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `pr-one-per-repo-guard.js` | No | Passes at 600 s |
-| `pr-auto-complete-guard.js` | No | Passes at 600 s |
+| `pr-auto-complete-guard.js` | 20 s (`TYCON_PR_AUTO_COMPLETE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `session-cap-guard.js` | No | Passes at 600 s |
-| `public-push-guard.js` | No | Passes at 600 s |
+| `public-push-guard.js` | 60 s | Stops on its own ground (a `gh` that publishes, or a `push`) and lets through outside it |
 | `on-bash-write-gate.js` | 50 s (`TYCON_BASH_GATE_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `safety-guard-pre.sh` | 50 s (`TYCON_SAFETY_TIMEOUT_S`, from 1 to 50) | Stops and asks to retry |
 | `test-scope-guard-pre.sh` | No | Passes at 600 s |
@@ -199,17 +200,19 @@ window opens anyway and the owner still gives the signature: the script checks e
 is lost.
 
 **The list of a signature by range waits for the time the brake has left.** A control signature that does not name its
-files (`approve --range`) builds its list with the controls script, which starts dozens of git processes. On a loaded
-or slow machine that takes several times longer, and with a fixed 15 s limit the signature failed even when the brake
-had time to spare. Now it waits for what the brake's clock has left minus 10 s, which are for what comes next (the class
-of the signature, the check and the box), with a floor of 15 s. The class of the signature (a control change or a
+files (`approve --range`) builds its list with the controls script, which starts dozens of git processes. On a loaded or
+slow machine that takes several times longer, and with a fixed 15 s limit the signature failed even when the brake had
+time to spare. Now it waits for what the brake's clock has left minus 10 s, which are for what comes next (the class of
+the signature, the check and the box), with a floor of 15 s. The class of the signature (a control change or a
 re-signature after bringing main) also waits only for what the brake has left; if it cannot tell the class in time, the
-brake denies without asking the owner for anything. Nothing cuts the coordinator when it passes the signature to the
-owner: there the list waits up to 40 s. The office keeps 15 s, because it has its own limit. If the list still does not
-finish, the signature does not go through: the message says the limit and asks to run the same command again once the
-load drops, without asking to build the request again. The script also reads only once the files that the base and the
-request have in common. That is why the clock of
-`safety-guard-pre.sh` is 50 s by default: with 20 s, a signature did not fit on a slow machine.
+brake denies without asking the owner for anything. If the class does not answer for another reason, the brake asks the
+owner for a control change; the script, which classifies again when signing, uses that «Sí» even if it sees a
+re-signature, and signs the control change the owner approved. Never the other way round: an approved re-signature does
+not sign a control change. Nothing cuts the coordinator when it passes the signature to the owner: there the list waits
+up to 40 s. The office keeps 15 s, because it has its own limit. If the list still does not finish, the signature does
+not go through: the message says the limit and asks to run the same command again once the load drops, without asking to
+build the request again. The script also reads only once the files that the base and the request have in common. That is
+why the clock of `safety-guard-pre.sh` is 50 s by default: with 20 s, a signature did not fit on a slow machine.
 
 ## Skipping the brake: the person decides
 

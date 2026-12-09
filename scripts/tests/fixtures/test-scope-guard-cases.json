@@ -2954,6 +2954,89 @@
    "espera": "pasa",
    "grupo": "node-test-variable",
    "nota": "una opción sin valor después de --test no se come el archivo que sigue (sin --inspect en la lista, frenaba de más)"
+  },
+  {
+   "cmd": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$env:USERPROFILE\\.claude\\tycon-harness\\scripts\\setup\\install-codegraph.ps1\" -ToolOnly",
+   "espera": "pasa",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "el alta en Windows: un -File de un guion que no es de pruebas; el valor de -ExecutionPolicy no es el comando, aunque la ruta lleve una variable"
+  },
+  {
+   "cmd": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$env:USERPROFILE\\.claude\\tycon-harness\\scripts\\setup\\install-codegraph.ps1\" -ToolOnly",
+   "espera": "pasa",
+   "grupo": "T-720",
+   "nota": "lo mismo desde Bash"
+  },
+  {
+   "cmd": "pwsh -NoProfile -ExecutionPolicy Bypass -Command \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "saltear el valor de -ExecutionPolicy no esconde una suite lanzada con -Command"
+  },
+  {
+   "cmd": "pwsh -ep Bypass -File \"$env:USERPROFILE\\\\x.ps1\"",
+   "espera": "pasa",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "-ep es la forma corta de -ExecutionPolicy"
+  },
+  {
+   "cmd": "pwsh -ex Bypass -Command \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "-ex también: su valor se saltea y la suite se ve"
+  },
+  {
+   "cmd": "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"$env:USERPROFILE\\\\x.ps1\"",
+   "espera": "pasa",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "-WindowStyle lleva un valor, como -ExecutionPolicy"
+  },
+  {
+   "cmd": "pwsh -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "con dos opciones con valor, la suite se sigue viendo"
+  },
+  {
+   "cmd": "pwsh -NoProfile -ExecutionPolicy Bypass \"$env:USERPROFILE\\\\x.ps1\"",
+   "espera": "pasa",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "pwsh 7 corre la primera palabra suelta como guion (-File es su opción por defecto)"
+  },
+  {
+   "cmd": "powershell -NoProfile -ExecutionPolicy Bypass npm test",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "PowerShell 5.1 corre la primera palabra suelta como comando"
+  },
+  {
+   "cmd": "pwsh --command \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "pwsh acepta las opciones con doble guion"
+  },
+  {
+   "cmd": "pwsh -cwa \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "-CommandWithArgs (pwsh 7.4+) también corre un comando"
+  },
+  {
+   "cmd": "pwsh -wo C:\\repo -Command \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "-wo es la forma corta de -WorkingDirectory: su valor no esconde la suite"
   }
  ]
 }

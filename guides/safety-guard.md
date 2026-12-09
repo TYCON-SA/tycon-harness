@@ -200,12 +200,14 @@ dueño: el guion vuelve a comprobar todo al firmar, así que no se pierde nada.
 cargada o lenta ese armado tarda varias veces más, y con un plazo fijo de 15 s la firma fallaba aunque al freno le
 sobrara tiempo. Ahora espera lo que le queda al reloj del freno menos 10 s, que son para lo que sigue (la clase de la
 firma, el chequeo y el cuadro), con un piso de 15 s. La clase de la firma (cambio de control o refirma tras traer main)
-también espera sólo lo que le queda al freno; si no llega a saberla, el freno niega sin pedirle nada al dueño. A la
-coordinadora, cuando le pasa la firma al dueño, nadie la corta encima: ahí la lista espera hasta 40 s. La oficina sigue
-con 15 s, porque tiene su propio tope. Si la lista igual no termina, la firma no sale: el aviso dice el plazo y pide
-repetir el mismo comando cuando baje la carga, sin mandar a armar el pedido de nuevo. El guion además lee una sola vez
-los archivos que la base y el pedido tienen iguales. Por eso el reloj de `safety-guard-pre.sh` es de 50 s de fábrica: con 20 s, una firma no entraba en una
-máquina lenta.
+también espera sólo lo que le queda al freno; si no llega a saberla, el freno niega sin pedirle nada al dueño. Si la
+clase no contesta por otra causa, el freno le pide al dueño un cambio de control; el guion, que clasifica otra vez al
+firmar, usa ese Sí aunque vea una refirma, y firma el cambio de control que el dueño aprobó. Nunca al revés: una refirma
+aprobada no firma un cambio de control. A la coordinadora, cuando le pasa la firma al dueño, nadie la corta encima: ahí
+la lista espera hasta 40 s. La oficina sigue con 15 s, porque tiene su propio tope. Si la lista igual no termina, la
+firma no sale: el aviso dice el plazo y pide repetir el mismo comando cuando baje la carga, sin mandar a armar el pedido
+de nuevo. El guion además lee una sola vez los archivos que la base y el pedido tienen iguales. Por eso el reloj de
+`safety-guard-pre.sh` es de 50 s de fábrica: con 20 s, una firma no entraba en una máquina lenta.
 
 ## Saltear el freno: lo decide la persona
 
