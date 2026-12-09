@@ -1184,6 +1184,18 @@ function engramClaudeInstall(ctx, tree) {
   }
 }
 
+/**
+ * Para el arranque (el del clon y el de la versión bajada): con engram prendido y en el PATH, lanza de fondo la conexión
+ * con Claude Code si falta (`launchIfNeeded`, una vez por día). No traba el arranque ni tira. Devuelve si la lanzó.
+ */
+function engramClaudeLaunch(ctx, tree) {
+  try {
+    const ec = path.join(tree, 'scripts', 'setup', 'ensure-engram-claude.js');
+    if (!fs.existsSync(ec) || !engramOn(ctx, tree) || !findInPath('engram', ctx.env)) return false;
+    return require(ec).launchIfNeeded({ home: ctx.home, stateDir: mod('tycon-home').stateDir(ctx.home), env: ctx.env });
+  } catch (_) { return false; }
+}
+
 function codegraphInstall({ tree, env = process.env, platform = process.platform }) {
   const win = platform === 'win32';
   const script = path.join(tree, 'scripts', 'setup', win ? 'install-codegraph.ps1' : 'install-codegraph.sh');
@@ -2122,7 +2134,7 @@ function releaseHelpers(ctx) {
   return {
     takeSnapshot, finishSnapshot, runApplier, applierReportEnv, noteHooksPath, hooksPathUnattended, runHealth, recordPieces, ensureLink, linkResolvesTo, ensureImport, copyBootstrap,
     healSplitFixedCopy, foldSplitConfig: (c, o) => mod('move-home').foldSplitConfig(c, o), settingsPath, policyOf, fixedLine, applyPolicy, installQuestions, codegraphInstall, writeAnswers, profileOf, machineProfile, holdText, availableText,
-    applyHint, releaseApplyHint, REEVALUATED_NOTICE, engramOn, missingRequirement, installNodeProblem, profileSwitch, dropForProfile, profileSwitchNotes, toolChoice, withAnswers, toolNotice,
+    applyHint, releaseApplyHint, REEVALUATED_NOTICE, engramOn, engramClaudeInstall, engramClaudeLaunch, missingRequirement, installNodeProblem, profileSwitch, dropForProfile, profileSwitchNotes, toolChoice, withAnswers, toolNotice,
     harnessNodeNotice, packRetiredLine, registryCheckNotice,
     engramSync: (c) => {
       if (!findInPath('engram', c.env)) return;
@@ -3490,10 +3502,7 @@ function cmdStartup(ctx) {
       if (e.status !== 0) { log(`startup: engram sync --import salió ${e.status === null ? 'matado' : e.status}`); engramLine = importNotice(e); }
       // engram instalado y sin conectar a Claude Code (o sin jq): una vez por día se lanza de fondo la conexión, así una
       // máquina que ya tenía el arnés se arregla con la actualización. No traba el arranque
-      try {
-        const ec = path.join(tree, 'scripts', 'setup', 'ensure-engram-claude.js');
-        if (fs.existsSync(ec) && require(ec).launchIfNeeded({ home: ctx.home, stateDir: mod('tycon-home').stateDir(ctx.home), env: ctx.env })) log('startup: engram sin conectar a Claude Code: lancé la conexión de fondo');
-      } catch (_) { /* queda para doctor */ }
+      if (engramClaudeLaunch(ctx, tree)) log('startup: engram sin conectar a Claude Code: lancé la conexión de fondo');
     }
 
     // 1b. la llave de la transición a un solo repo: re-apuntar el clon viejo de skills, o deshacerlo, ANTES
