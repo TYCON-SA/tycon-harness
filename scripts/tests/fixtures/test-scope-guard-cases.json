@@ -2954,6 +2954,26 @@
    "espera": "pasa",
    "grupo": "node-test-variable",
    "nota": "una opción sin valor después de --test no se come el archivo que sigue (sin --inspect en la lista, frenaba de más)"
+  },
+  {
+   "cmd": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$env:USERPROFILE\\.claude\\tycon-harness\\scripts\\setup\\install-codegraph.ps1\" -ToolOnly",
+   "espera": "pasa",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "el alta en Windows: un -File de un guion que no es de pruebas; el valor de -ExecutionPolicy no es el comando, aunque la ruta lleve una variable"
+  },
+  {
+   "cmd": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$env:USERPROFILE\\.claude\\tycon-harness\\scripts\\setup\\install-codegraph.ps1\" -ToolOnly",
+   "espera": "pasa",
+   "grupo": "T-720",
+   "nota": "lo mismo desde Bash"
+  },
+  {
+   "cmd": "pwsh -NoProfile -ExecutionPolicy Bypass -Command \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "saltear el valor de -ExecutionPolicy no esconde una suite lanzada con -Command"
   }
  ]
 }

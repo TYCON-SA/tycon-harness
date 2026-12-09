@@ -495,6 +495,10 @@ function programaDe(w, ctx, out, seg) {
         return t ? adentro(t, true) : opaco('no pude leer el texto codificado');
       }
       if (/^-(?:f|file)$/.test(o)) return;
+      // `-ExecutionPolicy Bypass` (o `-ep`, `-ex…`): su valor no es la primera palabra de un comando; sin saltearlo,
+      // `pwsh -ExecutionPolicy Bypass -File "$env:…\x.ps1"` se leía como el comando `Bypass …` y, con la variable de la
+      // ruta, frenaba de más
+      if (o === '-ep' || (o.length >= 3 && 'executionpolicy'.startsWith(o.slice(1)) && o.startsWith('-ex'))) { i += 1; continue; }
       // sin `-Command`, la primera palabra suelta y lo que sigue: PowerShell 5.1 lo corre como comando
       if (!/^-/.test(o)) return adentroDe(resto.slice(i), true);
     }
