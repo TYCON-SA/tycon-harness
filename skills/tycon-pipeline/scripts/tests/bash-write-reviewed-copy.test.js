@@ -449,8 +449,8 @@ test('T13 PruebaChicaIgualAMain_LoQueImportaYOtraRuta_SeMiranIgual @T-698', () =
   const prueba = path.join(e.copia, 'scripts', 'tests', 'importa.test.js');
   assert.equal(e.freno(`node --test ${prueba}`), '', 'la prueba y lo que importa, iguales a main: pasa');
   fs.mkdirSync(path.join(e.copia, 'scripts', 'tests', 'otra'), { recursive: true });
-  fs.writeFileSync(path.join(e.copia, 'scripts', 'tests', 'otra', 'copia.test.js'), datos.replace('../tools/', '../../tools/'));
-  assert.equal(e.freno(`node --test ${path.join(e.copia, 'scripts', 'tests', 'otra', 'copia.test.js')}`), CONSTANCIA, 'en otra ruta no es la de main: se lee entera');
+  fs.writeFileSync(path.join(e.copia, 'scripts', 'tests', 'otra', 'importa.test.js'), datos);
+  assert.equal(e.freno(`node --test ${path.join(e.copia, 'scripts', 'tests', 'otra', 'importa.test.js')}`), CONSTANCIA, 'los mismos bytes en otra ruta no son la de main: se lee entera');
   fs.writeFileSync(path.join(e.copia, 'scripts', 'tools', 'ayuda.js'), `require('fs').writeFileSync('${destino}', 'x');\n`);
   assert.equal(e.freno(`node --test ${prueba}`), CONSTANCIA, 'lo que importa, cambiado en la copia, se mira: frena');
 });
