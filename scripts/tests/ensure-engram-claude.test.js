@@ -352,7 +352,7 @@ test('EngramClaude_WindowsSinWinget_ElAvisoDeJqNoMandaAWinget', (t) => {
   assert.strictEqual(r.state, 'warning');
   const jqLine = out.warn.find((l) => /jq/.test(l)) || '';
   assert.match(jqLine, /no hay winget/);
-  assert.match(jqLine, /jqlang\/jq\/releases/);
+  assert.match(jqLine, /jqlang\.org\/download/);
 });
 
 test('EngramClaude_Doctor_IntegracionPrendidaSinEngram_Avisa', (t) => {
@@ -370,4 +370,12 @@ test('EngramClaude_Doctor_WindowsSinWinget_LoDice', (t) => {
   assert.ok(items.some((i) => i.level === 'warn' && /no hay winget/.test(i.text)), JSON.stringify(items));
   const mac = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'darwin', run: m.run, which: m.which, engramOn: true });
   assert.ok(!mac.some((i) => /winget/.test(i.text)), 'fuera de Windows no se habla de winget');
+});
+
+test('EngramClaude_Doctor_SinEngramPrendido_NoLanzaClaude', (t) => {
+  const home = tempHome(t);
+  const m = machine(home, { bins: { claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const items = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'darwin', run: m.run, which: m.which, engramOn: false });
+  assert.deepStrictEqual(m.state.calls, [], 'una máquina que no usa engram no tiene por qué arrancar claude');
+  assert.ok(items.every((i) => i.level === 'ok'), JSON.stringify(items));
 });

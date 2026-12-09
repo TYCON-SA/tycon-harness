@@ -207,7 +207,7 @@ function jqInstaller(platform, which) {
     if (winget) return { cmd: winget, args: ['install', '--id', 'jqlang.jq', '-e', '--source', 'winget', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'], text: 'winget install --id jqlang.jq -e' };
     if (scoop) return { cmd: scoop, args: ['install', 'jq'], text: 'scoop install jq' };
     // sin winget (viene con el «Instalador de aplicaciones» de la Microsoft Store, y puede faltar) no hay cómo traerlo solo
-    return { cmd: null, text: 'no hay winget en esta máquina (viene con el «Instalador de aplicaciones» de la Microsoft Store): instalá ese, y después  winget install --id jqlang.jq -e ; o bajá jq-windows-amd64.exe de https://github.com/jqlang/jq/releases , renombralo a jq.exe y ponelo en una carpeta del PATH' };
+    return { cmd: null, text: 'no hay winget en esta máquina (viene con el «Instalador de aplicaciones» de la Microsoft Store): instalá ese, y después  winget install --id jqlang.jq -e ; o bajá el de Windows desde https://jqlang.org/download , renombralo a jq.exe y ponelo en una carpeta del PATH' };
   }
   const brew = which('brew');
   if (brew) return { cmd: brew, args: ['install', 'jq'], text: 'brew install jq' };
@@ -386,7 +386,13 @@ function doctorItems({ home = os.homedir(), env = process.env, platform = proces
   const find = which || whichIn(env, platform);
   const items = [];
   const consoleBin = find('claude');
-  if (!consoleBin) items.push({ level: 'ok', text: 'claude de consola: no está en el PATH (para trabajar alcanza con la extensión de VS Code; para conectar engram el arnés usa el claude de la extensión)' });
+  // sin engram prendido el claude de consola no es un requisito del arnés: no se lo arranca (sólo se mira, sin lanzar
+  // nada, el rastro de npm roto en Windows); con engram, sí, porque su setup lo necesita
+  const npmHint = consoleBin ? npmBrokenHint(consoleBin, platform) : '';
+  if (consoleBin && !engramOn) {
+    if (npmHint) items.push({ level: 'warn', text: `claude de consola: ${consoleBin} no arranca${npmHint} — instalá el nativo ${nativeInstall(platform)}; sacá antes el de npm: npm uninstall -g @anthropic-ai/claude-code` });
+    else items.push({ level: 'ok', text: `claude de consola: en el PATH (${consoleBin})` });
+  } else if (!consoleBin) items.push({ level: 'ok', text: 'claude de consola: no está en el PATH (para trabajar alcanza con la extensión de VS Code; para conectar engram el arnés usa el claude de la extensión)' });
   else {
     const s = claudeStarts(consoleBin, { env, platform, run, home });
     if (s.ok) items.push({ level: 'ok', text: `claude de consola: arranca (${s.version})` });
