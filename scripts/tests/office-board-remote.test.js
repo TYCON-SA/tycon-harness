@@ -915,7 +915,7 @@ test('T-731R1 SitioViejo_NoRecibeLosCamposNuevos @t-731 — sin «campos» en la
   } finally { await sitio.cerrar(); }
 });
 
-test('T40 BoardRemote_SitioSinTablero_SinCopia_LaPuertaLeeElLocal @issue-2513', async () => {
+test('T40 BoardRemote_SitioSinTablero_SinCopia_LaPuertaLeeElLocal @story-8.341 @ac-1', async () => {
   // 🔴 rojo si: con la clave aprobada, sin copia guardada y un sitio que todavía no tiene tablero, board.js check dice
   // «el tablero es el local» pero no lo deja anotado, y la puerta de los pendientes sigue creyendo que el tablero vive
   // en el sitio (no_medido: el cierre de una historia queda sin salida)
@@ -926,7 +926,10 @@ test('T40 BoardRemote_SitioSinTablero_SinCopia_LaPuertaLeeElLocal @issue-2513', 
     assert.match((await correr(m, sitio.base, ['check'])).texto, /el tablero es el local: el sitio no tiene tablero todavía/);
     assert.strictEqual(BR.sharedMode(m), false);
     assert.strictEqual(BR.usaElSitio(m), false, 'la copia dice que el tablero es el local');
-    assert.strictEqual(BR.leerCopia(m).site, sitio.base, 'la copia recuerda el sitio');
+    assert.ok(Number.isFinite(BR.leerCopia(m).localDesde), 'la copia dice desde cuándo es el local');
+    assert.strictEqual(BR.leerCopia(m).site, undefined, 'sin la dirección: la de una máquina que nunca compartió sale de site.url');
+    assert.strictEqual(BR.localPorRevisar(m), false, 'recién revisada');
+    assert.strictEqual(BR.localPorRevisar(m, Date.now() + 11 * 60 * 1000), true, 'pasado el rato, se vuelve a preguntar');
     const SC = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'site-connector.js'));
     const r = SC.run('pending.list', {}, { stateDir: m, home: tmp('casa-') });
     assert.deepStrictEqual(r, { ok: true, value: [] }, JSON.stringify(r));
@@ -935,5 +938,33 @@ test('T40 BoardRemote_SitioSinTablero_SinCopia_LaPuertaLeeElLocal @issue-2513', 
     BR.escribirCopia(vieja, { compartido: true, site: sitio.base, filas: [] });
     await correr(vieja, sitio.base, ['check']);
     assert.strictEqual(BR.sharedMode(vieja), false);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T41 BoardRemote_CopiaLocal_LaOrganizacionMigra_LaPuertaSeEntera @story-8.341 @ac-1', async () => {
+  // 🔴 rojo si: con la copia que dice «local» desde hace rato, la organización migra el tablero al sitio y la puerta de
+  // los pendientes sigue leyendo (y anotando en) el tablero local, con números que chocan con los del sitio
+  const dataDir = tmp('sitio-');
+  const sitio = await sitioEnHilo({ dataDir });
+  try {
+    const m = tmp('maquina-');
+    const k = SL.ensureKey(m);
+    SL.writeLinkState(m, 'aprobada');
+    await sitio.registrar(k, { persona: 'dev.a@acme.example', maquina: 'maquina-a' });
+    // la máquina quedó en el local cuando el sitio no tenía tablero, hace más de diez minutos (la dirección va en la copia
+    // para la prueba: en una máquina sale de site.url del perfil del equipo)
+    BR.escribirCopia(m, { compartido: false, localDesde: Date.now() - 11 * 60 * 1000, site: sitio.base });
+    // la organización migra: el sitio ya tiene un tablero, con un pendiente
+    const b = path.join(dataDir, 'board');
+    fs.mkdirSync(b, { recursive: true });
+    const fila = { id: 'T-7', titulo: 'DEF-1 · Una deuda del sitio', corto: 'Una deuda del sitio', estado: 'sin-empezar', grupo: 'Más adelante', alta: '2026-12-01', tema: 'pendiente/deuda' };
+    fs.writeFileSync(path.join(b, 'tablero.json'), JSON.stringify({ pendientes: [fila] }));
+    fs.writeFileSync(path.join(b, 'tablero-numeros.json'), JSON.stringify({ ultimo: 7, dados: { 'T-7': fila.titulo } }));
+    fs.writeFileSync(path.join(b, 'estado.json'), JSON.stringify({ hubo: true, ultimo: 7 }));
+    const SC = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'site-connector.js'));
+    const r = SC.run('pending.list', {}, { stateDir: m, home: tmp('casa-') });
+    assert.strictEqual(r.ok, true, JSON.stringify(r));
+    assert.deepStrictEqual(r.value.map((p) => p.id), ['T-7'], 'lee el tablero del sitio, no el local');
+    assert.strictEqual(BR.sharedMode(m), true);
   } finally { await sitio.cerrar(); }
 });
