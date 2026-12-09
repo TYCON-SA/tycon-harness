@@ -1394,6 +1394,10 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   qué: el atajo saltea las pruebas que fijan lo que cambia, y el pedido se cae sin que nadie lo vea.
 - **Un plan o una propuesta para el dueño pasa antes por un revisor aparte.** Un agente que busca dónde falla, y el dueño
   ve lo que encontró junto con el plan. Por qué: quien arma el plan no ve sus propios supuestos.
+- **Los temporales de una sesión y de sus revisores van con `mktemp` dentro de su propio scratchpad.** El encargo al
+  revisor lo dice (si la herramienta no da scratchpad, `mktemp -d` a secas): nunca un prefijo común en `/tmp`, nunca
+  un `rm -rf` con comodín. El laboratorio del pase adversarial sigue su propia regla. Por qué: un revisor que limpió
+  `/tmp/rev-*/` borró las carpetas de la revisión de otra sesión.
 - **Lo que la coordinadora afirma, lo comprobó; si no, dice «no lo comprobé».** Antes de proponer sacar o cambiar algo,
   mide si se usa. Por qué: una afirmación falsa le cuesta al dueño una decisión mal tomada.
 - **Un cambio que promete velocidad se mide antes y después en un día con carga.** No sólo con la máquina quieta. Por
@@ -1492,6 +1496,7 @@ la de un producto. Cada una, con su porqué.
 | Comprobar un mensaje para el equipo | nadie | El mensaje sale por fuera de la máquina. |
 | La coordinadora no cambia código ni guías ella misma | freno | La sesión designada no escribe, edita ni borra archivos de un repo ni de la copia instalada del arnés, por Edit, Write o la consola: el freno le dice que lo encargue a una sesión. Un comando de la consola lo corre ella misma si el dueño lo aprueba con un click en el cuadro que muestra el freno: ese comando exacto, una vez, dentro de 30 minutos; un mensaje que diga que autorizó no alcanza. `git worktree remove --force` también frena. Su memoria y lo de fuera de los repos pasan. Límite, por elección: lo que escribe por dentro un guion guardado en un archivo no se mira, porque los guiones del arnés que corre la coordinadora escriben su estado. |
 | Un plan para el dueño pasa antes por un revisor aparte | nadie | Es criterio: ningún dato separa un plan de un mensaje cualquiera. |
+| Los temporales, con `mktemp` en el scratchpad propio | nadie | Dónde escribe un revisor lo decide su encargo; ningún freno mira la carpeta de un temporal. |
 | Afirmar sólo lo comprobado, y medir el uso antes de sacar algo | nadie | Es criterio de la coordinadora. |
 | Medir un cambio de velocidad en un día con carga | nadie | Qué cambio promete velocidad lo dice el mensaje, no un dato. |
 | El cuadro de una pregunta lleva el contexto adentro | nadie | Es la forma del mensaje: ningún dato de la máquina la ve. |
