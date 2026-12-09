@@ -1197,3 +1197,56 @@ test('Constancias_UpdateRefFueraDeLasRamas_NoMueveUnaRama', () => {
   const r = correr('bash guion.sh');
   assert.ok(!(r || {}).block, `pasa el guion: ${(r || {}).block || ''}`);
 });
+
+// 🔴 Falla con (T-726, 8/12): leer los textos entre comillas sin saltear los comentarios. Un apóstrofo suelto en un
+// comentario (`# don't`) abría una cita que se cerraba en la primera comilla del renglón de abajo, y el texto que corre
+// un `ssh`, un `watch` o un `su -c` quedaba fuera de la lectura.
+test('BaseControls_ComentarioConApostrofo_NoEscondeElTextoQueCorre', () => {
+  const gate = require(path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'));
+  const { citados } = require(path.join(SCRIPTS, 'lib', 'shell-parse.js'));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'constancias-comentario-'));
+  try {
+    fs.mkdirSync(path.join(repo, '.git'));
+    fs.mkdirSync(path.join(repo, '.github', 'control-changes'), { recursive: true });
+    const correr = (command, tool_name = 'Bash') => gate.handle({ tool_name, tool_input: { command }, cwd: repo, session_id: 'prueba' }, { stateDir: path.join(repo, 'estado'), installedRoots: [] });
+    const frenan = [
+      "# don't\nssh srv 'git pull'",
+      "# don't deploy yet\nwatch -n 60 'cd /app && git pull --ff-only'",
+      "# it's the staging box\nsu dev -c 'cp /tmp/x.json .github/control-changes/'",
+      // lo mismo sin el apóstrofo ya frenaba: no cambia
+      "# do not\nssh srv 'git pull'",
+      "ssh srv 'git pull'",
+    ];
+    for (const c of frenan) assert.ok((correr(c) || {}).block, `frena: ${JSON.stringify(c)}`);
+    // PowerShell: el comentario de renglón y el de bloque (`<# … #>`)
+    const frenanEnPowerShell = [
+      "# don't\nssh srv 'git pull'",
+      "<# don't #> ssh srv 'git pull'",
+      "<#\n don't deploy yet\n#>\nssh srv 'git pull'",
+      "<# it's one #> Get-Date; <# it's two #> ssh srv 'git pull'",
+    ];
+    for (const c of frenanEnPowerShell) assert.ok((correr(c, 'PowerShell') || {}).block, `frena en PowerShell: ${JSON.stringify(c)}`);
+    for (const c of ["<# don't #> ssh srv 'uptime'", "<# it's a check #> Get-ChildItem 'docs'"]) {
+      const r = correr(c, 'PowerShell');
+      assert.ok(!(r || {}).block, `pasa en PowerShell: ${JSON.stringify(c)}: ${(r || {}).block || ''}`);
+    }
+    const pasan = [
+      "# don't\nssh srv 'ls -la /app'",
+      "# it's a check\ngrep -c 'x' README.md; echo \"listo\"",
+      "echo it\\'s listo; ssh srv 'uptime'",
+      // una lectura por ssh con la comilla escapada alrededor del texto que busca: no corre lo que nombra
+      "ssh srv 'grep -c '\\''git pull'\\'' deploy.log'",
+      "ssh srv 'cd /app && git log --grep='\\''git pull'\\'' --oneline'",
+      "git commit -m 'fix: it'\\''s ok; git pull works'",
+    ];
+    for (const c of pasan) { const r = correr(c); assert.ok(!(r || {}).block, `pasa: ${JSON.stringify(c)}: ${(r || {}).block || ''}`); }
+    // el lector: el texto de abajo del comentario está entre los citados, y no se pierde ninguno de los de antes
+    assert.ok(citados("# don't\nssh srv 'git pull'").includes('git pull'), 'el texto que corre el ssh se lee');
+    assert.deepStrictEqual(citados("echo 'a b' \"c d\""), ['a b', 'c d'], 'sin comentarios, lo de siempre');
+    const dosLecturas = citados("# don't say \"hola\" here\nls 'a'");
+    assert.ok(dosLecturas.includes('a'), 'la lectura sin el comentario suma su texto');
+    assert.ok(dosLecturas.includes("t say \"hola\" here\nls "), 'y el de la lectura de antes sigue');
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

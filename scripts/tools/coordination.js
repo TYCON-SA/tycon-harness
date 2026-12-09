@@ -882,7 +882,7 @@ function status(opts = {}) {
   try {
     const HT = require('./heavy-turn.js');
     const rv = HT.lastReserve({ home, now });
-    if (rv) turnReserve = { at: rv.at, what: label(rv.what), sid: rv.sid || null, session: rv.session ? label(rv.session) : null, to: rv.to || null, toSession: rv.toSession ? label(rv.toSession) : null, inForce: rv.inForce, venceAt: rv.venceAt, vencio: rv.vencio };
+    if (rv) turnReserve = { at: rv.at, what: label(rv.what), sid: rv.sid || null, session: rv.session ? label(rv.session) : null, to: rv.to || null, toSession: rv.toSession ? label(rv.toSession) : null, inForce: rv.inForce, venceAt: rv.venceAt, vencio: rv.vencio, ownerAlive: aliveSids.has(String(rv.to || rv.sid)) };
     const g = HT.lastGrant({ home, now });
     if (g) turnGrant = { to: g.to, toSession: nameOf(g.to), at: g.at, inForce: g.inForce, venceAt: g.at + HT.GRANT_MS };
   } catch (e) { problems.push(`la reserva y el «arrancá» del turno (${e.message})`); }
@@ -2603,9 +2603,17 @@ function capNotice(opts = {}) {
   try { grant = require('./heavy-turn.js').lastGrant({ home: opts.home || require('os').homedir(), now: opts.now == null ? Date.now() : Number(opts.now) }); } catch (e) { problems.push(`el «arrancá» dado (${e.message})`); }
   const queue = turnQueue(s, sid, grant);
   // la reserva que venció sin soltarse frena el turno hasta que la coordinadora decida (@T-580)
-  if (s.turnReserve && !s.turnReserve.inForce) lines.push(`Coordinación: la reserva del turno ${reserveText(s.turnReserve)}; avisale a ${reserveWho(s.turnReserve)} que ya no lo tiene.`);
+  // a una sesión cerrada no hay a quién avisarle: se suelta (@T-693)
+  if (s.turnReserve && !s.turnReserve.inForce) lines.push(`Coordinación: la reserva del turno ${reserveText(s.turnReserve)}; ${s.turnReserve.ownerAlive === false ? 'su sesión se cerró: soltala (heavy-turn.js release --reserve).' : `avisale a ${reserveWho(s.turnReserve)} que ya no lo tiene.`}`);
   const given = grant && grant.inForce ? (s.suiteWaiting.find((x) => x.sid === grant.to) || { session: label(String(grant.to).slice(0, 8)) }) : null;
-  const arranca = (w) => (given
+  // con la reserva escrita de otra sesión, ni el «arrancá» ni otra reserva sirven: `reserve` no la pisa sin --replace (T-693)
+  const rsv = s.turnReserve;
+  // la de una sesión ya cerrada nadie la va a soltar: la suelta la coordinadora
+  const arranca = (w) => (rsv && (rsv.to || rsv.sid) !== w.sid
+    ? (rsv.ownerAlive === false
+      ? `la reserva del turno para «${rsv.what}» es de ${reserveWho(rsv)}, cuya sesión se cerró: soltala (heavy-turn.js release --reserve) y sigue ${w.session}`
+      : `el turno está reservado para «${rsv.what}» de ${reserveWho(rsv)}${rsv.inForce ? ` hasta las ${hhmm(rsv.venceAt)}` : ' (venció sin soltarse)'}: cuando se suelte, sigue ${w.session}`)
+    : given
     ? `ya le diste el «arrancá» a ${given.session} a las ${hhmm(grant.at)}: si no lo toma en 10 min, vence y sigue la próxima`
     : w.what && PARA_UN_PASE.test(w.what) ? `reservale el turno a ${w.session} para su pase: heavy-turn.js reserve --for "${w.what}" --to ${w.sid}`
       : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
