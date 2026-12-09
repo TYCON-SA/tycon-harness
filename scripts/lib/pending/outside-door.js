@@ -9,7 +9,8 @@
  * un pendiente en uno de esos archivos.
  *
  * Qué cuenta como abrir: comparado con el commit anterior, aparece una clave abierta que no estaba abierta (un renglón
- * nuevo, o uno tachado que vuelve a `- [ ]`), o una sección de propuesta pendiente con una clave que el archivo no tenía.
+ * nuevo, o uno tachado que vuelve a `- [ ]`), un renglón abierto más con una clave que ya estaba abierta (un código, un
+ * pendiente), o una sección de propuesta pendiente con una clave que el archivo no tenía.
  * No cuentan: reescribir el texto de un pendiente que ya estaba, cerrarlo, moverlo de lugar, los pasos de un pendiente
  * (con dos espacios o más adelante), ni cambiarle el estado a una propuesta. Por eso se compara por clave y no por
  * renglones agregados del diff. Un renglón abierto sin clave cuenta por su texto.
