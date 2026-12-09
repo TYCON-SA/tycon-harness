@@ -26,6 +26,8 @@ const { BORRA_O_MUEVE, LECTORES_DE_FIND, PREFIJO, variantesConSeparador, PS_CON_
 const { PALABRA_CON_ANSI, palabrasConAnsi, cuerpoDePowerShell, variantesDeVariables, entradasAlternativas, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, EXPANSION_DE_VARIABLE, GRUPO_O_CONTROL, HEREDOC_ENTERO, LEE_EL_CUERPO_COMO_TEXTO, PALABRA_ANTES_DE_XARGS, REDIRECCION_A_DESCRIPTOR, SHELLS_CON_DASH_C, XARGS_CON_VALOR, ansiC, argumentosDeCopia, citarParaElShell, comodinDelShell, comodinSimple, cuerpoConValores, expandirComodin, formatoDePrintf, guionDelShell, moverCds, nombreDeComando, ordenesDeFind, ordenesDeParallel, ordenesDeXargs, marcaDeXargs, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, renglonesDelShell, resolveTarget, sedConEfectos, guionConVariablesComoNumeros, shellLeeEntrada, sinCierre, sinComentarioAlFinal, sinPalabrasDelShell, conCarpetaDelComando, LECTORES_DE_XARGS, alcanzadasPorFind } = require('./bash-gate-expansions.js');
 const { adentroDeUnaCuenta, ANTES_DEL_CD_COMPLEJO, delimitadoresQueAbre, destinosArmados, extractWriteTargets, heredocs, heredocsCerrados, origenesMovidos, palabrasProfundas, tramos } = require('./bash-gate-targets.js');
 const { findsEnSustituciones, shellNoEjecuta, tramosConSustituciones } = require('./bash-gate-blocks.js');
+// los valores de cada variable viven con los de los bucles: este módulo queda debajo del tope de tamaño
+const { asignacionesDe, primeraYUltima } = require('./bash-gate-loop-values.js');
 
 /**
  * La carpeta contra la que se resuelven los destinos relativos del comando. Sólo una forma se sigue:
@@ -822,21 +824,32 @@ function cuerpoDelShell(tramo) {
 /**
  * El comando y lo que corre adentro de él: `$(…)`, comillas invertidas, `bash -c '…'`, `eval …` y `find … -exec …`.
  * Cada uno se mira como otro comando. El texto de un heredoc que nadie corre no es un comando.
+ * Un mismo texto a la misma hondura se lee una sola vez (`vistos` guarda su lista) y cada repetición la vuelve a sumar en
+ * su lugar; cada lista queda con la primera y la última aparición de cada texto, que es lo que miran las reglas de orden.
+ * Abrir cada valor por cada uso hacía crecer la lista hasta romper el lector (prod-firewall.test.sh).
  */
-function comandosAnidados(comando, hondo = 0, valores = null) {
+function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()) {
   const cmd = sinTextoDeHeredocs(comando);
   const out = [cmd];
   if (hondo > 3) return out;
+  // sin `...` en el push: una lista larga no entra como argumentos de una llamada
+  const juntar = (lista) => { for (const x of lista) out.push(x); };
   // con un `for ((`, también lo que corre adentro del comando con el `;` detrás de las cabeceras: el cuerpo de un
   // `for ((…)) do …` sin `;` antes del `do` es un comando (`variantesConSeparador`). El comando de arriba con el `;` no
   // es un anidado: lo lee la segunda lectura del freno (`handle`)
-  if (hondo === 0) for (const v of variantesConSeparador(cmd)) out.push(...comandosAnidados(v, 1, valores).slice(1));
+  if (hondo === 0) for (const v of variantesConSeparador(cmd)) juntar(comandosAnidados(v, 1, valores).slice(1));
   // Lo que el comando guarda en una variable (`c='cp … constancia'`) es texto hasta que se corre: con `eval "$c"`,
   // `bash -c "$c"` o `$c` como programa. Ahí su valor se mira como un comando más; sin esto, guardarlo antes en una
   // variable era el camino para que el freno no lo viera. Los valores de todo el comando, también los de afuera.
   const asignados = valores || asignacionesDe(cmd);
-  const valoresEn = (c) => [...String(c || '').matchAll(/\$\{?([A-Za-z_]\w*)\}?/g)].flatMap((m) => asignados.get(m[1]) || []);
-  const sumarUno = (t) => { if (t && String(t).trim()) out.push(...comandosAnidados(String(t), hondo + 1, asignados)); };
+  const valoresEn = (c) => [...new Set([...new Set([...String(c || '').matchAll(/\$\{?([A-Za-z_]\w*)\}?/g)].map((m) => m[1]))]
+    .flatMap((n) => asignados.get(n) || []))];
+  const sumarUno = (t) => {
+    if (!t || !String(t).trim()) return;
+    const clave = `${hondo + 1}\0${t}`;
+    if (!vistos.has(clave)) vistos.set(clave, comandosAnidados(String(t), hondo + 1, asignados, vistos));
+    juntar(vistos.get(clave));
+  };
   const sumarValores = (c) => { for (const t of valoresEn(c)) sumarUno(t); };
   const sumar = (c) => { sumarUno(c); sumarValores(c); };
   // entre comillas simples (fuera de las dobles) `$(…)` y las comillas invertidas son texto: no corren
@@ -952,21 +965,7 @@ function comandosAnidados(comando, hondo = 0, valores = null) {
       }
     }
   }
-  return out;
-}
-
-/** Los valores asignados a cada variable en el comando (`A='x'`, `export A=x`, `local A="x"`), todos los que tenga. */
-function asignacionesDe(cmd) {
-  // la palabra entera del shell, leída del texto: `palabras` parte `c='a b'` en `c=` y `a b`
-  const m = new Map();
-  for (const tramo of tramos(String(cmd))) {
-    for (const a of String(tramo).matchAll(/(?:^|[\s(])(?:(?:export|local|declare|readonly|typeset)\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)=((?:'[^']*'|"(?:\\.|[^"\\])*"|\$'(?:\\.|[^'\\])*'|\\.|[^\s'"\\;&|()])*)/g)) {
-      // `$'…'` con sus escapes (palabraDelShell no lee el citado ANSI-C y dejaría el `$` delante)
-      const v = /^\$'((?:\\.|[^'\\])*)'$/.exec(a[2]);
-      m.set(a[1], [...(m.get(a[1]) || []), v ? ansiC(v[1]) : palabraDelShell(a[2])]);
-    }
-  }
-  return m;
+  return primeraYUltima(out);
 }
 
 /** Los destinos de los que copian sin que `extractWriteTargets` los vea: `install`, `rsync`, `ditto`, `scp`, `curl -o`, `wget -O`. */

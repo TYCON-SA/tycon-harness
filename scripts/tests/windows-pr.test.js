@@ -1,0 +1,270 @@
+'use strict';
+// windows-pr.test.js — el guion de Windows en cada pedido (scripts/ci/windows-pr.js, T-712), sin Windows y sin
+// laboratorio: el veredicto en sus tres colores, la lista de fallas conocidas, la carpeta de trabajo que nunca pisa nada,
+// y que el ci.yml corra los mismos escenarios que el guion. El ensayo entero corre en la CI, en windows-latest.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'windows-pr.js');
+const W = require(SCRIPT);
+
+function report(scenario, mode, steps, blockedWhy = null) {
+  const r = W.newReport(scenario, mode);
+  for (const [id, status] of steps) W.step(r, id, status, `${id} ${status}`);
+  if (blockedWhy) W.blocked(r, blockedWhy);
+  return r;
+}
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-test-'));
+
+test('T1 veredicto: no poder ensayar es rojo en cualquier modo', () => {
+  for (const mode of W.MODES) assert.strictEqual(W.verdict(report('edges', mode, [['waiver-key', 'ok']], 'sin sqlite3'), { isWin: true }).code, 1);
+});
+
+test('T1 veredicto: un escenario donde ningún paso midió es rojo', () => {
+  assert.strictEqual(W.verdict(report('edges', 'warn', [['sqlite3-outside-path', 'not_measured']]), { isWin: false }).code, 1);
+});
+
+test('T1 veredicto: «no medido» es rojo en Windows y aviso fuera de Windows', () => {
+  const r = report('edges', 'block', [['sqlite3-outside-path', 'not_measured'], ['waiver-key', 'ok']]);
+  assert.strictEqual(W.verdict(r, { isWin: true }).code, 1);
+  assert.strictEqual(W.verdict(r, { isWin: false }).code, 0);
+});
+
+test('T2 veredicto: un hallazgo frena con block y avisa con warn', () => {
+  const steps = [['install-pwsh', 'ok'], ['doctor-pwsh', 'finding']];
+  assert.strictEqual(W.verdict(report('install-pwsh', 'block', steps), { isWin: true }).code, 1);
+  const warn = W.verdict(report('install-pwsh', 'warn', steps), { isWin: true });
+  assert.strictEqual(warn.code, 0);
+  assert.deepStrictEqual(warn.findings.map((f) => f.id), ['doctor-pwsh']);
+});
+
+test('T3 veredicto: una falla que main ya tiene, anotada con su tarea y su firma, avisa y no frena; otra, sí', () => {
+  const known = [{ scenario: 'update-published', step: 'doctor-updated', task: 'T-710', why: 'x', match: 'doctor-updated finding' }];
+  const steps = [['install-published', 'ok'], ['update', 'ok'], ['doctor-updated', 'finding']];
+  const v = W.verdict(report('update-published', 'block', steps), { isWin: true, known });
+  assert.strictEqual(v.code, 0);
+  assert.deepStrictEqual(v.knownFindings.map((f) => [f.id, f.task]), [['doctor-updated', 'T-710']]);
+  const otra = W.verdict(report('update-published', 'block', [...steps, ['startup-hooks-updated', 'finding']]), { isWin: true, known });
+  assert.strictEqual(otra.code, 1);
+  assert.deepStrictEqual(otra.findings.map((f) => f.id), ['startup-hooks-updated']);
+  // la anotación es del escenario que nombra: el mismo paso en otro escenario no existe, y uno igual en otro escenario frena
+  const otroEscenario = W.verdict(report('install-pwsh', 'block', [['install-pwsh', 'ok'], ['doctor-pwsh', 'finding']]), { isWin: true, known });
+  assert.strictEqual(otroEscenario.code, 1);
+});
+
+test('T3 veredicto: otra falla en el paso anotado (otra firma) frena', () => {
+  const known = [{ scenario: 'update-published', step: 'doctor-updated', task: 'T-710', why: 'x', match: 'copia fija de arranque incompleta' }];
+  const v = W.verdict(report('update-published', 'block', [['update', 'ok'], ['doctor-updated', 'finding']]), { isWin: true, known });
+  assert.strictEqual(v.code, 1);
+  assert.deepStrictEqual(v.findings.map((f) => f.id), ['doctor-updated']);
+});
+
+test('T3 veredicto: una falla anotada que ya no falla frena con block (la anotación taparía la próxima) y avisa con warn', () => {
+  const known = [{ scenario: 'update-published', step: 'doctor-updated', task: 'T-710', why: 'x', match: 'x' }];
+  assert.strictEqual(W.verdict(report('update-published', 'warn', [['update', 'ok'], ['doctor-updated', 'ok']]), { isWin: true, known }).code, 0);
+  const v = W.verdict(report('update-published', 'block', [['update', 'ok'], ['doctor-updated', 'ok']]), { isWin: true, known });
+  assert.strictEqual(v.code, 1);
+  assert.deepStrictEqual(v.stale.map((k) => k.task), ['T-710']);
+  assert.match(W.renderMarkdown(report('update-published', 'block', [['doctor-updated', 'ok']]), v), /ya no falla: sacá su anotación/);
+});
+
+test('T4 la lista de fallas conocidas del árbol se lee y cada entrada trae su tarea', () => {
+  const r = W.readKnown();
+  assert.ok(Array.isArray(r.known), r.problem);
+  for (const k of r.known) assert.match(k.task, /^T-\d+$/);
+});
+
+test('T4 una lista rota no se usa: sin tarea, sin qué falla, sin firma, la instalación de cero, un paso que no existe o repetida', () => {
+  const d = tmp();
+  const f = path.join(d, 'known.json');
+  const ok = { scenario: 'edges', step: 'waiver-key', task: 'T-1', why: 'x', match: 'rojo' };
+  fs.writeFileSync(f, JSON.stringify({ known: [ok, Object.assign({}, ok, { scenario: 'update-published', step: 'install-published' })] }));
+  assert.strictEqual(W.readKnown(f).problem, undefined);
+  const cases = [
+    [{ known: [Object.assign({}, ok, { match: '' })] }, /firma de la falla/],
+    [{ known: [Object.assign({}, ok, { match: '(' })] }, /firma de la falla/],
+    [{ known: [Object.assign({}, ok, { scenario: 'install-pwsh', step: 'install-pwsh' })] }, /instalación de cero/],
+    [{ known: [Object.assign({}, ok, { task: '' })] }, /tarea/],
+    [{ known: [Object.assign({}, ok, { why: ' ' })] }, /qué falla/],
+    [{ known: [Object.assign({}, ok, { step: 'doctor-pwsh' })] }, /no nombra un escenario y un paso/],
+    [{ known: [ok, ok] }, /dos veces/],
+    [{ conocidas: [] }, /lista `known`/],
+  ];
+  for (const [body, want] of cases) {
+    fs.writeFileSync(f, JSON.stringify(body));
+    assert.match(String(W.readKnown(f).problem), want);
+  }
+  fs.writeFileSync(f, '{ no es json');
+  assert.ok(W.readKnown(f).problem);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('T5 la carpeta de trabajo: nueva o vacía, y nunca la de usuario, el árbol o una que los contenga', () => {
+  const d = tmp();
+  const home = path.join(d, 'casa');
+  fs.mkdirSync(home);
+  const root = path.join(d, 'arbol');
+  assert.match(String(W.workProblem(home, { home, root })), /carpeta de usuario o el árbol/);
+  assert.match(String(W.workProblem(d, { home, root })), /carpeta de usuario o el árbol/);
+  assert.match(String(W.workProblem(path.join(root, 'x'), { home, root })), /carpeta de usuario o el árbol/);
+  const lleno = path.join(d, 'lleno');
+  fs.mkdirSync(lleno);
+  fs.writeFileSync(path.join(lleno, 'algo'), 'x');
+  assert.match(String(W.workProblem(lleno, { home, root })), /ya tiene cosas/);
+  assert.strictEqual(W.workProblem(path.join(d, 'nueva'), { home, root }), null);
+  // en Windows la misma carpeta con otras mayúsculas es la misma
+  assert.match(String(W.workProblem(path.join(root, 'x').toUpperCase(), { home, root, isWin: true })), /carpeta de usuario o el árbol/);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('T5 un error de uso sale 2 y no arma ninguna carpeta', () => {
+  const d = tmp();
+  const work = path.join(d, 'trabajo');
+  // sin --mode no se supone «avisar»: es un error de uso
+  for (const args of [['--scenario', 'otro', '--work', work, '--mode', 'block'], ['--scenario', 'edges', '--mode', 'block'], ['--scenario', 'edges', '--work', work, '--mode', 'avisar'], ['--scenario', 'edges', '--work', work]]) {
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 2, r.stderr);
+  }
+  assert.ok(!fs.existsSync(work));
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('T6 los ganchos de arranque se leen de settings.json, en orden, y se nombran por el archivo que corren', () => {
+  const d = tmp();
+  fs.mkdirSync(path.join(d, '.claude'));
+  fs.writeFileSync(path.join(d, '.claude', 'settings.json'), `\uFEFF${JSON.stringify({ hooks: {
+    SessionStart: [{ hooks: [{ type: 'command', command: 'bash "/c/x/bootstrap-fallback.sh" a' }, { type: 'command', command: 'node C:\\h\\scripts\\hooks\\disk-notice.js' }] }],
+    Stop: [{ hooks: [{ type: 'command', command: 'node stop.js' }] }],
+  } })}`);
+  const cmds = W.startupCommands(d);
+  assert.deepStrictEqual(cmds.map(W.hookName), ['bootstrap-fallback.sh', 'disk-notice.js']);
+  assert.strictEqual(W.startupCommands(path.join(d, 'no-existe')), null);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('T7 el ci.yml corre los escenarios del guion, y cada escenario tiene sus pasos', () => {
+  const yml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const m = /^ {2}windows-pr:\n(?: {4}.*\n|\n)*? {8}scenario: \[([^\]]*)\]/m.exec(yml);
+  assert.ok(m, 'el ci.yml no tiene el job windows-pr con su matriz');
+  assert.deepStrictEqual(m[1].split(',').map((s) => s.trim()), [...W.SCENARIOS]);
+  assert.deepStrictEqual(Object.keys(W.STEP_IDS), [...W.SCENARIOS]);
+});
+
+test('T8 intermitente: tapa su falla hasta su fecha y nunca frena por pasar; avisa antes de vencer; vencida, deja de tapar', () => {
+  const k = { scenario: 'install-pwsh', step: 'startup-hooks-pwsh', task: 'T-714', why: 'x', match: 'tope', intermittent: true, until: '2026-12-31' };
+  const pasa = report('install-pwsh', 'block', [['install-pwsh', 'ok'], ['startup-hooks-pwsh', 'ok']]);
+  const falla = report('install-pwsh', 'block', [['install-pwsh', 'ok'], ['startup-hooks-pwsh', 'finding']]);
+  falla.steps[1].detail = 'pasó el tope';
+  const at = (r, today) => W.verdict(r, { isWin: true, known: [k], today });
+  // vigente: pasa o falla, no frena; lejos de la fecha, sin aviso de vencimiento
+  assert.strictEqual(at(pasa, '2026-12-08').code, 0);
+  assert.strictEqual(at(falla, '2026-12-08').code, 0);
+  assert.deepStrictEqual(at(pasa, '2026-12-08').expiring, []);
+  // a 7 días o menos, avisa
+  assert.deepStrictEqual(at(pasa, '2026-12-26').expiring.map((x) => x.task), ['T-714']);
+  // vencida: pasar no frena; fallar frena como falla nueva, y lo dice
+  const vp = at(pasa, '2027-01-01');
+  assert.strictEqual(vp.code, 0);
+  assert.deepStrictEqual(vp.expired.map((x) => x.task), ['T-714']);
+  const vf = at(falla, '2027-01-01');
+  assert.strictEqual(vf.code, 1);
+  assert.deepStrictEqual(vf.findings.map((f) => f.id), ['startup-hooks-pwsh']);
+  const md = W.renderMarkdown(falla, vf);
+  assert.match(md, /venció el 2026-12-31/);
+  assert.doesNotMatch(W.renderMarkdown(pasa, at(pasa, '2026-12-08')), /sacá su anotación de/);
+  // la lista: fecha real, a 90 días como mucho
+  const d = tmp();
+  const f = path.join(d, 'known.json');
+  const check = (entry) => { fs.writeFileSync(f, JSON.stringify({ known: [Object.assign({}, k, entry)] })); return W.readKnown(f, { today: '2026-12-08' }).problem; };
+  assert.strictEqual(check({}), undefined);
+  assert.match(String(check({ intermittent: 'sí' })), /intermittent/);
+  assert.match(String(check({ until: undefined })), /fecha de revisión real/);
+  assert.match(String(check({ until: '2026-99-99' })), /fecha de revisión real/);
+  assert.match(String(check({ until: '2062-12-08' })), /más de 90 días/);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('T9 actualizada sólo si quedó el commit de este árbol con su número: «al día» con otro commit no cuenta', () => {
+  const head = 'b'.repeat(40);
+  const old = 'a'.repeat(40);
+  const r = { code: 0, timedOut: false, out: 'arnés al día' };
+  assert.strictEqual(W.updateOutcome({ r, now: { commit: head, version: W.NEW_TAG.slice(1) }, head, old }).status, 'ok');
+  // el mismo número con el commit viejo: lo que pasaba cuando las dos versiones tenían la misma etiqueta
+  assert.strictEqual(W.updateOutcome({ r, now: { commit: old, version: W.NEW_TAG.slice(1) }, head, old }).status, 'finding');
+  assert.strictEqual(W.updateOutcome({ r, now: { commit: head, version: W.OLD_TAG.slice(1) }, head, old }).status, 'finding');
+  assert.strictEqual(W.updateOutcome({ r: { code: 1, timedOut: false, out: '' }, now: { commit: head, version: W.NEW_TAG.slice(1) }, head, old }).status, 'finding');
+  assert.strictEqual(W.updateOutcome({ r: { code: null, timedOut: true, out: '' }, now: null, head, old }).status, 'finding');
+  assert.notStrictEqual(W.OLD_TAG, W.NEW_TAG);
+});
+
+test('T9 el repo de juguete: la versión publicada lleva su etiqueta y la nueva la siguiente, en commits distintos', () => {
+  const d = tmp();
+  W.logsIn(path.join(d, 'logs'));
+  // un repo de dos commits propio, con fechas fijas y sin mantenimiento automático de git
+  const src = path.join(d, 'src');
+  fs.mkdirSync(src);
+  const env = Object.assign({}, process.env, { GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
+  // sin la configuración de git de la máquina (ganchos globales, firma de commits): sólo este repo
+  env.GIT_CONFIG_GLOBAL = os.devNull;
+  env.GIT_CONFIG_NOSYSTEM = '1';
+  const g = (...a) => {
+    const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-C', src, ...a], { encoding: 'utf8', env, timeout: 30000 });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  g('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(src, 'a'), '1');
+  g('add', 'a');
+  g('commit', '-q', '-m', 'uno');
+  const old = g('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(src, 'a'), '2');
+  g('commit', '-q', '-am', 'dos');
+  const head = g('rev-parse', 'HEAD');
+  const pub = W.makeBare(d, { head: old, tag: W.OLD_TAG, name: 'pub.git', source: src });
+  const next = W.makeBare(d, { head, tag: W.NEW_TAG, old, name: 'next.git', source: src });
+  const at = (bare, ref) => spawnSync('git', ['-C', bare, 'rev-parse', '--verify', '-q', `${ref}^{commit}`], { encoding: 'utf8' }).stdout.trim();
+  assert.strictEqual(at(pub, 'refs/heads/main'), old);
+  assert.strictEqual(at(pub, W.OLD_TAG), old);
+  assert.strictEqual(at(pub, W.NEW_TAG), '');
+  assert.strictEqual(at(next, 'refs/heads/main'), head);
+  assert.strictEqual(at(next, W.NEW_TAG), head);
+  assert.strictEqual(at(next, W.OLD_TAG), old);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+// 🔴 Falla con: el filtro de «waiver-key» tomaba también las «@fix-T-389-T-bajos», que en Windows se saltean a propósito,
+// y cualquier prueba salteada dejaba el escenario edges «no medido» (rojo) en cada pedido.
+test('T10 waiver-key: el filtro toma todas las T-389 y sólo las «bajos» se saltean, con el motivo declarado', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'signature-list.test.js'), 'utf8');
+  const noWin = /^const NO_WIN = '([^']*)'/m.exec(source);
+  assert.ok(noWin && noWin[1].startsWith(W.T389_DECLARED_SKIP), 'el motivo de signature-list empieza con el que acepta el guion');
+  const blocks = source.split(/\n(?=test\()/).filter((b) => /^test\('[^']*@fix-T-389-T/.test(b));
+  const pattern = new RegExp(W.T389);
+  const keys = blocks.filter((b) => W.T389_KEY.test(/^test\('([^']*)'/.exec(b)[1]));
+  assert.ok(keys.length > 0, 'hay pruebas de la clave');
+  assert.ok(blocks.length > keys.length, 'hay pruebas «bajos»');
+  for (const b of blocks) assert.ok(pattern.test(/^test\('([^']*)'/.exec(b)[1]), `el filtro la toma: ${b.slice(0, 80)}`);
+  for (const b of keys) assert.ok(!/\.skip\(/.test(b), `una prueba de la clave no se saltea: ${b.slice(0, 80)}`);
+  for (const b of blocks) for (const m of b.matchAll(/\.skip\(([^)]*)\)/g)) assert.strictEqual(m[1].trim(), 'NO_WIN', `se saltea sólo con NO_WIN: ${b.slice(0, 80)}`);
+});
+
+test('T11 waiver-key: el veredicto separa lo salteado a propósito de lo que tiene que correr', () => {
+  const tap = (lines, pass, fail = 0) => `${lines.join('\n')}\n# pass ${pass}\n# fail ${fail}\n`;
+  const key = 'ok 1 - Lista_Clave — @fix-T-389-T';
+  const keyMore = 'ok 1 - Lista_Clave — @fix-T-389-T @otra-marca';
+  const lowOk = 'ok 2 - Lista_Baja — @fix-T-389-T-bajos';
+  const lowSkip = `ok 3 - Lista_BajaEnlaces — @fix-T-389-T-bajos # SKIP ${W.T389_DECLARED_SKIP}: crear enlaces pide permisos`;
+  assert.strictEqual(W.waiverKeyVerdict(tap([key, lowOk, lowSkip], 2), 0).status, 'ok');
+  assert.strictEqual(W.waiverKeyVerdict(tap([keyMore, lowSkip], 1), 0).status, 'ok', 'una marca después de la clave no la saca');
+  assert.strictEqual(W.waiverKeyVerdict(tap([`${key} # SKIP ${W.T389_DECLARED_SKIP}: x`, lowOk], 1), 0).status, 'not_measured', 'la clave no se saltea');
+  assert.strictEqual(W.waiverKeyVerdict(tap([key, 'ok 3 - Lista_Baja — @fix-T-389-T-bajos # SKIP otro motivo'], 1), 0).status, 'not_measured', 'otro motivo no vale');
+  assert.strictEqual(W.waiverKeyVerdict(tap([key, 'ok 3 - Lista_Baja — @fix-T-389-T-bajos # TODO falta'], 1), 0).status, 'not_measured', 'un pendiente no vale');
+  assert.strictEqual(W.waiverKeyVerdict(tap([lowOk, lowSkip], 1), 0).status, 'not_measured', 'sin la clave no midió');
+  assert.strictEqual(W.waiverKeyVerdict(tap([key, 'not ok 2 - Lista_Baja — @fix-T-389-T-bajos'], 1, 1), 1).status, 'finding');
+  assert.ok(W.waiverKeyVerdict(tap([], 0), 0).blocked, 'ninguna corrió');
+});
