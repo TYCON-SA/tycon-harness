@@ -717,10 +717,12 @@ function applyToSettings(settings, o) {
   // En Windows un `.sh` va por Node y el lanzador (run-sh-hook.js), que encuentra el bash de Git en su carpeta de
   // instalación. Con `bash` a secas, una sesión de Claude Code que arrancó sin Git lanza el hook por PowerShell, no
   // encuentra `bash` y lo toma como falla que frena (sin Git Bash «sólo 0 o 2 cuentan»): se traba toda la sesión. Un
-  // freno va con `--gate`: el 2 sale como la respuesta «deny» con 0, que PowerShell no cambia por 1. Sin el lanzador en
-  // el árbol, la forma de antes
+  // freno va con `--gate`: el 2 sale como la respuesta «deny» con 0, que PowerShell no cambia por 1.
+  // Sólo con el Node propio del arnés, por su ruta absoluta: con `node` a secas, esa misma sesión tampoco encuentra
+  // `node`, y en una con Git Bash y sin `node` en el PATH el freno no correría y el comando pasaría sin revisar. Sin ese
+  // Node, o sin el lanzador en el árbol, va `bash "<guion>"`
   const runShAbs = o.runSh === undefined ? RUN_SH : o.runSh;
-  const shViaNode = windows && Boolean(runShAbs) && fs.existsSync(runShAbs);
+  const shViaNode = windows && ownNode && Boolean(runShAbs) && fs.existsSync(runShAbs);
   const shHead = (h) => (shViaNode ? `${jsHead(h)} "${fwd(runShAbs)}"${isGate(h) ? ' --gate' : ''}` : 'bash');
   const headOf = (h, runner) => (runner === 'node' ? headFor(h) : runner === 'bash' ? shHead(h) : runner);
   // se copia: un hook que queda como está pero cuyo archivo de antes ya no existe vuelve en su ruta nueva (abajo)
@@ -832,6 +834,11 @@ function applyToSettings(settings, o) {
       const sc = scriptOf(cmd);
       const next = `${shHead(h)} "${sc && fs.existsSync(sc) && !deadSame(cmd, h) ? sc : absCmd}"`;
       return next === String(cmd).trim() ? null : next;
+    }
+    // sin el Node del arnés, un `.sh` de Windows escrito con el lanzador vuelve a `bash "<guion>"` (ver shHead)
+    if (runner === 'bash' && windows && /run-sh-hook\.js"/.test(String(cmd))) {
+      const sc = scriptOf(cmd);
+      return `bash "${sc && fs.existsSync(sc) && !deadSame(cmd, h) ? sc : absCmd}"`;
     }
     // un `.sh` en Mac y Linux no cambia de intérprete: sólo sale de la carpeta de una versión
     if (runner !== 'node') { const sc = scriptOf(cmd); return sc && deUnaVersion(sc, h) ? String(cmd).split(sc).join(absCmd) : null; }

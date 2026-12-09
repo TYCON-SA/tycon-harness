@@ -103,11 +103,10 @@ case "\$1 \$2" in *applier-batch.js\ --plan) env -u NODE_OPTIONS "$REAL_NODE" -e
 exec "$REAL_NODE" "\$@"
 EOF
 chmod +x "$T/bin/node"
-# cómo empieza el comando de un .sh registrado (los tres son frenos): Node y el lanzador que busca el bash de Git en sus
-# carpetas aunque no esté en el PATH de la sesión (T-734), `node "<clon>/scripts/lib/run-sh-hook.js" --gate "<guion>"`.
-# Con `bash` a secas, una sesión de Claude Code que arrancó sin Git lanza el hook por PowerShell, no encuentra `bash` y
-# frena todo. Nunca la ruta absoluta del bash de Git entre comillas: lanzada por PowerShell es un error de sintaxis.
-SH_PREFIX="node \"$CLONE/scripts/lib/run-sh-hook.js\" --gate "
+# cómo empieza el comando de un .sh registrado: `bash "<ruta del guion>"`. No es la ruta
+# absoluta del bash de Git entre comillas: lanzado
+# por PowerShell esa forma es un error de sintaxis, y Claude Code lanza los hooks con el bash de Git, donde `bash` ya es ése.
+SH_PREFIX='bash '
 # TYCON_NO_GIT_HOOKS=1: los hooks globales de git que el .ps1 deja no son de esta prueba
 SAFE=(TYCON_PROFILE=0 TYCON_NO_GIT_HOOKS=1 TYCON_CODEX=0 TYCON_THIRD_PARTY=0 TYCON_NO_NIGHTLY_EXAM=1 TYCON_NO_GUI_ENV=1 "LAUNCHCTL_BIN=$T/bin/launchctl"
   TYCON_NO_AZ_PROJECTS_REFRESH=1 TYCON_NO_AGENTSMD_POINTER=1 TYCON_NO_ENGRAM_VERSION_CHECK=1 TYCON_NO_SQLITE_CHECK=1
@@ -644,8 +643,8 @@ JS
 cat > "$T/shape.js" <<'JS'
 'use strict';
 // shape.js <settings.json> <trozo de ruta> → de los comandos que nombran ese trozo (los del arnés en ese laboratorio),
-// los que NO tienen la forma `node "<ruta>"` o `node "<lanzador>" --gate "<ruta>"` (un .sh) sin `$`, sin acento grave y
-// sin comillas adentro. Todos cumplen: «<n> <cuántos .sh>» y exit 0.
+// los que NO tienen la forma `node "<ruta>"` o `bash "<ruta>"` sin `$`, sin acento grave y sin comillas adentro.
+// Todos cumplen: «<n> <cuántos con bash>» y exit 0.
 const fs = require('fs');
 const [file, needle] = process.argv.slice(2);
 const s = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -653,7 +652,7 @@ const cmds = [];
 for (const bucket of Object.values(s.hooks || {})) for (const entry of bucket) for (const h of entry.hooks || []) {
   if (h && typeof h.command === 'string' && h.command.includes(needle)) cmds.push(h.command);
 }
-const viaBash = (c) => /^node "[^"$`]+\/scripts\/lib\/run-sh-hook\.js" --gate "[^"$`]+\.sh"$/.test(c);
+const viaBash = (c) => /^bash "[^"$`]+"$/.test(c);
 const bad = cmds.filter((c) => !/^node "[^"$`]+"$/.test(c) && !viaBash(c));
 if (bad.length) { console.log(bad.slice(0, 3).join(' · ')); process.exit(1); }
 console.log(`${cmds.length} ${cmds.filter(viaBash).length}`);
@@ -783,7 +782,7 @@ for rel in safety-guard-pre.sh test-scope-guard-pre.sh engram-pre-commit.sh; do
 done
 same_cmd "$ST" Stop '' large-read-meter.js "node \"$CLONE/scripts/hooks/large-read-meter.js\"" || BAD="$BAD large-read-meter.js(«$(hook_cmd "$ST" Stop '' large-read-meter.js)»)"
 same_cmd "$ST" PreToolUse 'Bash|PowerShell|Monitor' tycon-pipeline/scripts/on-bash-write-gate.js "node \"$HT/.claude/agent-skills/skills/tycon-pipeline/scripts/on-bash-write-gate.js\"" || BAD="$BAD on-bash-write-gate.js(«$(hook_cmd "$ST" PreToolUse 'Bash|PowerShell|Monitor' tycon-pipeline/scripts/on-bash-write-gate.js)»)"
-if [ -z "$BAD" ]; then ok "(o) T91 el intérprete sale de la extensión: un .sh queda detrás de Node y el lanzador, y un .js como node \"<ruta>\""
+if [ -z "$BAD" ]; then ok "(o) T91 el intérprete sale de la extensión: un .sh queda como bash \"<ruta>\" y un .js como node \"<ruta>\""
 else no "(o) T91 el comando no es <intérprete> \"<ruta>\":$BAD"; fi
 cp "$ST" "$T/t.settings.json"
 installer "$HT" "${HELD[@]}" "${TEAM[@]}" > "$T/t2.out" 2>&1; RC=$?
@@ -795,7 +794,7 @@ SPACED="$T/lab space"; mkdir -p "$SPACED" && cp -R "$CLONE" "$SPACED/clone"
 HS="$(mktemp -d "$SPACED/home.XXXXXX")"
 LAB_INSTALLER="$SPACED/clone/scripts/install-tycon-hooks.ps1" installer "$HS" "${HELD[@]}" "${TEAM[@]}" > "$T/s.out" 2>&1; RC=$?
 R="$(node "$T/shape.js" "$HS/.claude/settings.json" "lab space" 2>&1)"; CK=$?
-if [ "$RC" -eq 0 ] && [ "$CK" -eq 0 ] && [ "$R" = "$TEAM_HOOKS 3" ]; then ok "(o) T91 con un espacio en la carpeta: los $TEAM_HOOKS comandos (3 .sh por el lanzador) son <intérprete> \"<ruta>\", sin \$, sin acento grave y sin comillas adentro"
+if [ "$RC" -eq 0 ] && [ "$CK" -eq 0 ] && [ "$R" = "$TEAM_HOOKS 3" ]; then ok "(o) T91 con un espacio en la carpeta: los $TEAM_HOOKS comandos (3 con bash) son <intérprete> \"<ruta>\", sin \$, sin acento grave y sin comillas adentro"
 else no "(o) T91 con un espacio en la carpeta (rc $RC, esperaba «$TEAM_HOOKS 3»): $R · $(brief "$T/s.out" 200)"; fi
 cp "$HS/.claude/settings.json" "$T/s.settings.json"
 LAB_INSTALLER="$SPACED/clone/scripts/install-tycon-hooks.ps1" installer "$HS" "${HELD[@]}" "${TEAM[@]}" > "$T/s2.out" 2>&1; RC=$?
@@ -803,8 +802,8 @@ if [ "$RC" -eq 0 ] && cmp -s "$HS/.claude/settings.json" "$T/s.settings.json"; t
 else no "(o) T91 con un espacio en la carpeta, la segunda corrida (rc $RC) cambió settings.json: $(brief "$T/s2.out")"; fi
 # un .sh que ya estaba registrado con OTRA forma de ruta (la de Git Bash) y el matcher de antes (`Bash`): «ya está» se
 # decide por la ruta del guion dentro del repo, no se duplica, y pasa al matcher nuevo (`Bash|PowerShell`,
-# sección v); el espejo, en la misma máquina: el .sh que no estaba, entra. Su comando pasa a la forma con el lanzador, en
-# su lugar (la ruta /c/lab/… no existe acá: queda la del clon), y la corrida siguiente no toca nada.
+# sección v); el espejo, en la misma máquina: el .sh que no estaba, entra. Su comando queda tal cual estaba (no
+# se reescribe a la ruta del bash de Git) y la corrida siguiente no toca nada.
 HO="$(new_home other-path-form)"; mkdir -p "$HO/.claude"; ln -s "$CLONE" "$HO/.claude/agent-skills"
 printf '{\n  "hooks": {\n    "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash \\"/c/lab/.claude/tycon-claude-guides/scripts/hooks/safety-guard-pre.sh\\"" } ] } ]\n  }\n}\n' > "$HO/.claude/settings.json"
 installer "$HO" "${HELD[@]}" > "$T/o.out" 2>&1; RC=$?
@@ -815,9 +814,9 @@ if [ "$RC" -eq 0 ] && [ "$(hook_n "$SO" PreToolUse '*' safety-guard-pre.sh)" = 1
 else no "(o) T91 un .sh ya registrado con otra forma de ruta (rc $RC): safety-guard está $(hook_n "$SO" PreToolUse '*' safety-guard-pre.sh) vez/veces ($(hook_n "$SO" PreToolUse "$BRAKE_M" safety-guard-pre.sh) con «Bash|PowerShell») como «$(hook_cmd "$SO" PreToolUse '*' safety-guard-pre.sh)»; test-scope-guard «$(hook_cmd "$SO" PreToolUse 'Bash|PowerShell' test-scope-guard-pre.sh)» · $(brief "$T/o.out" 200)"; fi
 cp "$SO" "$T/o.settings.json"
 installer "$HO" "${HELD[@]}" > "$T/o2.out" 2>&1; RC2=$?
-if [ "$RC" -eq 0 ] && same_cmd "$T/o.settings.json" PreToolUse "$BRAKE_M" safety-guard-pre.sh "$SH_PREFIX\"$CLONE/scripts/hooks/safety-guard-pre.sh\"" && [ "$RC2" -eq 0 ] && cmp -s "$SO" "$T/o.settings.json"; then
-  ok "(o) ese .sh con otra forma de ruta y el matcher de antes pasa a la forma con el lanzador, en su lugar; la siguiente ejecución no cambia nada"
-else no "(o) un .sh con otra forma de ruta y el matcher de antes: tras la primera ejecución quedó «$(hook_cmd "$T/o.settings.json" PreToolUse '*' safety-guard-pre.sh)» (esperaba ${SH_PREFIX}\"$CLONE/…/safety-guard-pre.sh\"); la segunda (rc $RC2) $(cmp -s "$SO" "$T/o.settings.json" && echo 'no cambió nada' || echo "lo cambió a «$(hook_cmd "$SO" PreToolUse '*' safety-guard-pre.sh)»")"; fi
+if [ "$RC" -eq 0 ] && same_cmd "$T/o.settings.json" PreToolUse "$BRAKE_M" safety-guard-pre.sh 'bash "/c/lab/.claude/tycon-claude-guides/scripts/hooks/safety-guard-pre.sh"' && [ "$RC2" -eq 0 ] && cmp -s "$SO" "$T/o.settings.json"; then
+  ok "(o) ese .sh con otra forma de ruta y el matcher de antes conserva su comando tal cual (sólo cambia el matcher); la siguiente ejecución no cambia nada"
+else no "(o) un .sh con otra forma de ruta y el matcher de antes: tras la primera ejecución quedó «$(hook_cmd "$T/o.settings.json" PreToolUse '*' safety-guard-pre.sh)» (esperaba el de antes, bash \"/c/lab/…/safety-guard-pre.sh\"); la segunda (rc $RC2) $(cmp -s "$SO" "$T/o.settings.json" && echo 'no cambió nada' || echo "lo cambió a «$(hook_cmd "$SO" PreToolUse '*' safety-guard-pre.sh)»")"; fi
 # la forma actual: los .sh con el matcher nuevo y `bash "<ruta>"`, entre dos hooks ajenos. Quedan
 # una vez cada uno, en su mismo lugar y con su mismo matcher; lo ajeno queda; la segunda corrida no cambia nada.
 HW3A="$(new_home w3a-bare-bash)"; mkdir -p "$HW3A/.claude"; ln -s "$CLONE" "$HW3A/.claude/agent-skills"; SW3A="$HW3A/.claude/settings.json"
@@ -943,11 +942,11 @@ crlf_installer "$HR" "${HELD[@]}" > "$T/r2.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && cmp -s "$SR" "$T/r.settings.json" && [ "$(crlf_notice "$T/r2.out")" = 1 ] && [ "$(grep -c 'no está en el disco' "$T/r2.out")" = 2 ]; then ok "(q) T93 la segunda ejecución no cambia settings.json y lo vuelve a decir (el .sh con \\r\\n y los dos que faltan)"
 else no "(q) T93 la segunda ejecución con un .sh con \\r\\n (rc $RC): $(crlf_notice "$T/r2.out") aviso(s) de \\r\\n, $(grep -c 'no está en el disco' "$T/r2.out") de guion que falta · $(brief "$T/r2.out" 200)"; fi
 # ya estaba registrado (con el matcher de antes): queda —pasa al matcher nuevo— y avisa. Su comando, `bash "<ruta>"`,
-# pasa a la forma con el lanzador de ese clon, con la misma ruta del guion
+# queda tal cual
 HK="$(new_home crlf-registered)"; mkdir -p "$HK/.claude"; ln -s "$CRLF_CLONE" "$HK/.claude/agent-skills"; SK="$HK/.claude/settings.json"
 printf '{\n  "hooks": {\n    "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash \\"%s/scripts/hooks/safety-guard-pre.sh\\"" } ] } ]\n  }\n}\n' "$CRLF_CLONE" > "$SK"
 crlf_installer "$HK" "${HELD[@]}" > "$T/k.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(hook_n "$SK" PreToolUse '*' safety-guard-pre.sh)" = 1 ] && same_cmd "$SK" PreToolUse "$BRAKE_M" safety-guard-pre.sh "node \"$CRLF_CLONE/scripts/lib/run-sh-hook.js\" --gate \"$CRLF_CLONE/scripts/hooks/safety-guard-pre.sh\"" && [ "$(crlf_notice "$T/k.out")" = 1 ]; then
+if [ "$RC" -eq 0 ] && [ "$(hook_n "$SK" PreToolUse '*' safety-guard-pre.sh)" = 1 ] && same_cmd "$SK" PreToolUse "$BRAKE_M" safety-guard-pre.sh "bash \"$CRLF_CLONE/scripts/hooks/safety-guard-pre.sh\"" && [ "$(crlf_notice "$T/k.out")" = 1 ]; then
   ok "(q) T93 un .sh con \\r\\n que ya estaba registrado: queda registrado y una línea avisa, con el remedio"
 else no "(q) T93 un .sh con \\r\\n ya registrado (rc $RC): está $(hook_n "$SK" PreToolUse '*' safety-guard-pre.sh) vez/veces, $(crlf_notice "$T/k.out") aviso(s) · $(brief "$T/k.out" 200)"; fi
 # con -Check: lo dice, no lo cuenta entre «los que faltan» (correr el instalador no lo registraría) y no escribe nada
