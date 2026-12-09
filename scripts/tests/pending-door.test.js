@@ -440,15 +440,17 @@ test('T-731P1 Pendientes_TituloCorto @t-731 — el pendiente nace con su título
   assert.ok(filas.every((r) => Array.from(r.corto).length <= 70));
 });
 
-test('T15 Pendientes_FilaQueNoEsDeLaPuerta_SeDiceComoEs @T-632: cerrar una fila del tablero que no anotó pending.js dice que existe y cómo se cierra; la lista dice cuántas filas abiertas no ve', async () => {
+test('T15 Pendientes_FilaQueNoEsDeLaPuerta_SeDiceComoEs @T-632: cerrar una fila del tablero que no anotó pending.js dice que existe y cómo se cierra; el comando, al listar, dice cuántas filas abiertas no muestra', async () => {
   // 🔴 rojo si: cerrar una fila cargada en el tablero sin pasar por la puerta dice «no hay un pendiente» (la fila está y
-  // se cierra con board.js), o la lista calla las filas abiertas que no muestra
+  // se cierra con board.js), manda a descartar con drop una fila de una historia (el tablero lo rechaza), o la lista calla
+  // las filas abiertas que no muestra
   const m = maquina();
   const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
-  const fila = (titulo, estado) => { assert.strictEqual(B.add(m.stateDir, ['corto=c', `titulo=${titulo}`, `estado=${estado}`], { home: m.home }).code, 0); return B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.titulo === titulo).id; };
+  const fila = (titulo, estado, extra = []) => { const r = B.add(m.stateDir, ['corto=c', `titulo=${titulo}`, `estado=${estado}`, ...extra], { home: m.home }); assert.strictEqual(r.code, 0, r.lines.join('\n')); return B.readBoardRaw(m.stateDir).raw.pendientes.find((x) => x.titulo === titulo).id; };
   const enEspera = fila('Una tarea cargada a mano', 'espera');
   const hecha = fila('Otra tarea', 'curso');
   assert.strictEqual(B.close(m.stateDir, hecha, { home: m.home }).code, 0);
+  const deHistoria = fila('La historia 9.4', 'curso', ['historia=9.4']);
   const deuda = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 'Una deuda' }, m);
 
   const cerrar = (id, outcome = 'hecho') => PD.run('pending.close', { id, outcome, reason: 'x' }, m);
@@ -458,17 +460,23 @@ test('T15 Pendientes_FilaQueNoEsDeLaPuerta_SeDiceComoEs @T-632: cerrar una fila 
   assert.match(r.detail, new RegExp(`board\\.js" close ${enEspera}$`));
   assert.doesNotMatch(r.detail, /no hay un pendiente/);
   assert.match((await cerrar(enEspera, 'descartado')).detail, new RegExp(`board\\.js" drop ${enEspera} --reason "<por qué sale>"$`));
+  assert.match((await cerrar(deHistoria, 'descartado')).detail, new RegExp(`board\\.js" close ${deHistoria}$`), 'una fila de una historia se cierra con close');
+  assert.match((await cerrar(enEspera.toLowerCase())).detail, new RegExp(`^${enEspera} está en el tablero`), 'el número como lo lee el tablero');
   assert.match((await cerrar(hecha)).detail, new RegExp(`${hecha} está en el tablero y ya está hecha`));
   assert.match((await cerrar('T-999')).detail, /T-999 no está en el tablero/);
   assert.strictEqual((await cerrar(deuda.value.id)).ok, true);
   assert.match((await cerrar(deuda.value.id)).detail, new RegExp(`el pendiente ${deuda.value.id} ya está cerrado`));
   assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((x) => x.id === enEspera).estado, 'espera', 'la fila de afuera no se tocó');
 
-  // la lista: los pendientes de la puerta, y un aviso con las filas abiertas que no muestra
+  // la respuesta de la puerta no lleva las filas de afuera (la lee la revisión de la semana); el comando las cuenta
+  const SC = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'site-connector.js'));
   const l = await PD.run('pending.list', {}, m);
-  assert.deepStrictEqual(l.value, []);
-  assert.match(l.aviso, /el tablero tiene además 1 fila abierta que no es un pendiente de la puerta/);
-  fila('Una más', 'sin-empezar');
-  assert.match((await PD.run('pending.list', {}, m)).aviso, /además 2 filas abiertas que no son pendientes de la puerta/);
-  assert.deepStrictEqual(PD.listSync({}, m), await PD.run('pending.list', {}, m), 'la lista sin espera dice lo mismo');
+  assert.deepStrictEqual(l, { ok: true, value: [], connector: 'site' });
+  assert.strictEqual(SC.filasAjenasAbiertas(m), 2, 'la de espera y la de la historia; la hecha no');
+  const { texto } = require(path.join(ROOT, 'scripts', 'tools', 'pending.js'));
+  assert.match(texto('list', l, {}, 2), /ningún pendiente abierto\nℹ️ el tablero tiene además 2 filas abiertas que no son pendientes de la puerta .*se ven en el tablero$/);
+  assert.match(texto('list', l, {}, 1), /además 1 fila abierta que no es un pendiente de la puerta/);
+  assert.doesNotMatch(texto('list', l, {}, 0), /además/);
+  assert.doesNotMatch(texto('list', l, {}, null), /además/);
+  assert.doesNotMatch(texto('list', l, {}, 2), /close/, 'no invita a cerrar filas de trabajo');
 });
