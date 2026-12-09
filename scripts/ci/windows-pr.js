@@ -57,10 +57,13 @@ const INSTALL_ARGS = Object.freeze(['--profile', 'full', '--integrations', 'none
 // la versión anterior y la nueva, con números que cualquier árbol acepta (más altos que el piso de version.json)
 const OLD_TAG = 'v2099.01.01.1';
 const NEW_TAG = 'v2099.01.01.2';
-// las pruebas de la clave de la firma (T-389): la marca va al final del nombre, y el filtro la ancla para no tomar las
-// «@fix-T-389-T-bajos», que en Windows se saltean a propósito (crear enlaces pide permisos de administrador)
-const T389_TAG = '@fix-T-389-T';
-const T389 = `${T389_TAG}$`;
+// las pruebas de la firma con la carpeta escrita de otra forma (T-389): el filtro toma todas las que llevan la marca,
+// las de la clave («@fix-T-389-T») y las «@fix-T-389-T-bajos», lleve el nombre lo que lleve después
+const T389 = '@fix-T-389-T';
+// la clave: la marca sin «-» pegado detrás. Una prueba de la clave nunca puede saltearse en Windows
+const T389_KEY = /@fix-T-389-T(?!-)/;
+// el motivo con que una «bajos» se saltea a propósito en Windows (NO_WIN de signature-list.test.js): sólo ése se acepta
+const T389_DECLARED_SKIP = 'NO MEDIDO en Windows';
 
 function opt(argv, name) {
   const i = argv.indexOf(name);
@@ -541,18 +544,32 @@ function stepSqlite(report, work) {
   return step(report, 'sqlite3-outside-path', 'ok', `lo encontró fuera del PATH: ${f.bin}`, r.ms);
 }
 
-/** Las pruebas de la firma con la carpeta escrita de otra forma, en Windows: alguna tiene que correr, ninguna saltearse. */
-function stepWaiverKey(report) {
-  const r = run(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', T389, path.join('scripts', 'tests', 'signature-list.test.js')], { capS: CAP.tests });
-  const n = (k) => { const m = new RegExp(`^# ${k} (\\d+)`, 'm').exec(r.out); return m ? Number(m[1]) : 0; };
+/**
+ * Lee la salida TAP de las pruebas T-389: las de la clave tienen que pasar todas, y sólo una «bajos» con el motivo
+ * declarado puede saltearse. Devuelve { blocked } si no corrió ninguna, o { status, detail }.
+ */
+function waiverKeyVerdict(out, code) {
+  const n = (k) => { const m = new RegExp(`^# ${k} (\\d+)`, 'm').exec(out); return m ? Number(m[1]) : 0; };
   const pass = n('pass');
   const fail = n('fail');
-  const skip = n('skipped') + n('skip') + n('todo');
+  if (!pass && !fail) return { blocked: `las pruebas ${T389} no corrieron ninguna (salió ${code}): el filtro no encontró nada que medir` };
+  if (fail || code !== 0) return { status: 'finding', detail: `${fail} prueba(s) en rojo de ${pass + fail}` };
+  const lines = [...out.matchAll(/^ok \d+ - (.*?)(?: # (SKIP|TODO)\b ?(.*))?$/gm)].map((m) => ({ name: m[1], skip: Boolean(m[2]), why: m[3] || '' }));
+  const keyRan = lines.filter((l) => T389_KEY.test(l.name) && !l.skip).length;
+  const undeclared = lines.filter((l) => l.skip && (T389_KEY.test(l.name) || !l.why.startsWith(T389_DECLARED_SKIP)));
+  const declared = lines.filter((l) => l.skip).length - undeclared.length;
+  if (undeclared.length) return { status: 'not_measured', detail: `${undeclared.length} prueba(s) salteadas que en Windows tienen que correr: ${undeclared.map((l) => l.name).join(' · ')}` };
+  if (!keyRan) return { status: 'not_measured', detail: 'no corrió ninguna prueba de la clave (@fix-T-389-T)' };
+  return { status: 'ok', detail: `${pass} prueba(s) en verde, ${keyRan} de la clave${declared ? `; ${declared} salteada(s) a propósito en Windows` : ''}` };
+}
+
+/** Las pruebas de la firma con la carpeta escrita de otra forma, en Windows: las de la clave tienen que correr todas. */
+function stepWaiverKey(report) {
+  const r = run(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', T389, path.join('scripts', 'tests', 'signature-list.test.js')], { capS: CAP.tests });
   if (r.timedOut) return step(report, 'waiver-key', 'finding', `las pruebas no terminaron en ${CAP.tests} s`, r.ms);
-  if (!pass && !fail) return blocked(report, `las pruebas ${T389_TAG} no corrieron ninguna (salió ${r.code}): el filtro no encontró nada que medir\n${tail(r.out, 4)}`);
-  if (fail || r.code !== 0) return step(report, 'waiver-key', 'finding', `${fail} prueba(s) en rojo de ${pass + fail}:\n${tail(r.out)}`, r.ms);
-  if (skip) return step(report, 'waiver-key', 'not_measured', `${skip} prueba(s) salteadas: en Windows tienen que correr`, r.ms);
-  return step(report, 'waiver-key', 'ok', `${pass} prueba(s) en verde`, r.ms);
+  const v = waiverKeyVerdict(r.out, r.code);
+  if (v.blocked) return blocked(report, `${v.blocked}\n${tail(r.out, 4)}`);
+  return step(report, 'waiver-key', v.status, v.status === 'finding' ? `${v.detail}:\n${tail(r.out)}` : v.detail, r.ms);
 }
 
 // ── el reporte ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -645,4 +662,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { T389, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };
+module.exports = { T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };

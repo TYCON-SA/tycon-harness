@@ -237,16 +237,34 @@ test('T9 el repo de juguete: la versión publicada lleva su etiqueta y la nueva 
   fs.rmSync(d, { recursive: true, force: true });
 });
 
-// 🔴 Falla con: el filtro de «waiver-key» sin anclar. Tomaba también las pruebas «@fix-T-389-T-bajos», que en Windows se
-// saltean a propósito, y el escenario edges quedaba «no medido» (rojo) en cada pedido.
-test('T10 waiver-key: el filtro toma sólo las pruebas de la clave, no las «bajos» que Windows saltea', () => {
+// 🔴 Falla con: el filtro de «waiver-key» tomaba también las «@fix-T-389-T-bajos», que en Windows se saltean a propósito,
+// y cualquier prueba salteada dejaba el escenario edges «no medido» (rojo) en cada pedido.
+test('T10 waiver-key: el filtro toma todas las T-389 y sólo las «bajos» se saltean, con el motivo declarado', () => {
   const source = fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'signature-list.test.js'), 'utf8');
-  const names = [...source.matchAll(/^test\('([^']*@fix-T-389-T[^']*)'/gm)].map((m) => m[1]);
+  const noWin = /^const NO_WIN = '([^']*)'/m.exec(source);
+  assert.ok(noWin && noWin[1].startsWith(W.T389_DECLARED_SKIP), 'el motivo de signature-list empieza con el que acepta el guion');
+  const blocks = source.split(/\n(?=test\()/).filter((b) => /^test\('[^']*@fix-T-389-T/.test(b));
   const pattern = new RegExp(W.T389);
-  const taken = names.filter((n) => pattern.test(n));
-  const lows = names.filter((n) => n.includes('@fix-T-389-T-bajos'));
-  assert.ok(taken.length > 0, 'el filtro tiene que tomar alguna prueba de la clave');
-  assert.ok(lows.length > 0, 'la lista tiene pruebas «bajos» contra las que medir el filtro');
-  for (const n of lows) assert.ok(!pattern.test(n), `no toma: ${n}`);
-  for (const n of taken) assert.ok(n.endsWith('@fix-T-389-T'), `toma sólo la marca exacta: ${n}`);
+  const keys = blocks.filter((b) => W.T389_KEY.test(/^test\('([^']*)'/.exec(b)[1]));
+  assert.ok(keys.length > 0, 'hay pruebas de la clave');
+  assert.ok(blocks.length > keys.length, 'hay pruebas «bajos»');
+  for (const b of blocks) assert.ok(pattern.test(/^test\('([^']*)'/.exec(b)[1]), `el filtro la toma: ${b.slice(0, 80)}`);
+  for (const b of keys) assert.ok(!/\.skip\(/.test(b), `una prueba de la clave no se saltea: ${b.slice(0, 80)}`);
+  for (const b of blocks) for (const m of b.matchAll(/\.skip\(([^)]*)\)/g)) assert.strictEqual(m[1].trim(), 'NO_WIN', `se saltea sólo con NO_WIN: ${b.slice(0, 80)}`);
+});
+
+test('T11 waiver-key: el veredicto separa lo salteado a propósito de lo que tiene que correr', () => {
+  const tap = (lines, pass, fail = 0) => `${lines.join('\n')}\n# pass ${pass}\n# fail ${fail}\n`;
+  const key = 'ok 1 - Lista_Clave — @fix-T-389-T';
+  const keyMore = 'ok 1 - Lista_Clave — @fix-T-389-T @otra-marca';
+  const lowOk = 'ok 2 - Lista_Baja — @fix-T-389-T-bajos';
+  const lowSkip = `ok 3 - Lista_BajaEnlaces — @fix-T-389-T-bajos # SKIP ${W.T389_DECLARED_SKIP}: crear enlaces pide permisos`;
+  assert.strictEqual(W.waiverKeyVerdict(tap([key, lowOk, lowSkip], 2), 0).status, 'ok');
+  assert.strictEqual(W.waiverKeyVerdict(tap([keyMore, lowSkip], 1), 0).status, 'ok', 'una marca después de la clave no la saca');
+  assert.strictEqual(W.waiverKeyVerdict(tap([`${key} # SKIP ${W.T389_DECLARED_SKIP}: x`, lowOk], 1), 0).status, 'not_measured', 'la clave no se saltea');
+  assert.strictEqual(W.waiverKeyVerdict(tap([key, 'ok 3 - Lista_Baja — @fix-T-389-T-bajos # SKIP otro motivo'], 1), 0).status, 'not_measured', 'otro motivo no vale');
+  assert.strictEqual(W.waiverKeyVerdict(tap([key, 'ok 3 - Lista_Baja — @fix-T-389-T-bajos # TODO falta'], 1), 0).status, 'not_measured', 'un pendiente no vale');
+  assert.strictEqual(W.waiverKeyVerdict(tap([lowOk, lowSkip], 1), 0).status, 'not_measured', 'sin la clave no midió');
+  assert.strictEqual(W.waiverKeyVerdict(tap([key, 'not ok 2 - Lista_Baja — @fix-T-389-T-bajos'], 1, 1), 1).status, 'finding');
+  assert.ok(W.waiverKeyVerdict(tap([], 0), 0).blocked, 'ninguna corrió');
 });
