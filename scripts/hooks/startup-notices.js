@@ -55,7 +55,8 @@
 //   · al vencer el tope muere el hijo síncrono de un aviso; lo que ese hijo lanzó (una consola con su programa adentro)
 //     sigue hasta su propio plazo, como antes con el plazo de cada aviso.
 //
-// Uso: node startup-notices.js [--tool claude|codex] [--check]     (el evento por la entrada, como todo gancho)
+// Uso: node startup-notices.js [--tool claude|codex] [--check]     (el evento por la entrada, como todo gancho;
+//      --check no la lee)
 // Sale 0 siempre, salvo la comprobación con algo roto (2) y un caso raro: sin corredor de fondo y con un aviso trabado
 // en algo que no vuelve, el gancho sale a la fuerza; lo que iba a decir sale entero con el próximo mensaje.
 
@@ -135,9 +136,13 @@ function dispatchable(list) {
 }
 
 /** Escribe la lista decidida de una herramienta. `entries`: `[{ name, matcher }]`. La llaman apply-hooks y el despliegue de Codex. */
-function writeList(tool, entries, { env = process.env, file = listPath(tool, env) } = {}) {
+function writeList(tool, entries, { env = process.env, file = listPath(tool, env), shapes = null } = {}) {
   const clean = entries.map((e) => ({ name: e.name, matcher: e.matcher || '' }));
-  writeAtomic(file, JSON.stringify({ tool, written_at: new Date().toISOString(), notices: clean }, null, 1) + '\n');
+  // `shapes`: la forma de los grupos del registro cuando se prendió (el aplicador la usa al apagar, para que cada grupo
+  // que se vació vuelva con su filtro y su orden de claves)
+  const body = { tool, written_at: new Date().toISOString(), notices: clean };
+  if (shapes && typeof shapes === 'object' && Object.keys(shapes).length) body.shapes = shapes;
+  writeAtomic(file, JSON.stringify(body, null, 1) + '\n');
   return file;
 }
 
@@ -625,15 +630,17 @@ async function main(argv = process.argv.slice(2), env = process.env) {
     if (r.stuck) hardKill();   // un hilo trabado: process.exit lo esperaría para siempre
     process.exit(0);
   }
+  const doCheck = () => {
+    const r = check(tool, env);
+    if (!r.ok) { process.stderr.write(`startup-notices: ${r.problems.join(' · ')}\n`); process.exitCode = 2; }
+  };
+  // `--check` no lee la entrada: corrido a mano desde una consola, la lectura esperaría a la persona (visita del 9/12)
+  if (argv.includes('--check')) return doCheck();
   let raw = '';
   try { raw = fs.readFileSync(0, 'utf8'); } catch (_) { raw = ''; }
   let payload = {};
   try { payload = JSON.parse(raw.replace(/^﻿/, '') || '{}') || {}; } catch (_) { payload = {}; }
-  if (argv.includes('--check') || payload.session_id === HEALTH_SESSION) {
-    const r = check(tool, env);
-    if (!r.ok) { process.stderr.write(`startup-notices: ${r.problems.join(' · ')}\n`); process.exitCode = 2; }
-    return;
-  }
+  if (payload.session_id === HEALTH_SESSION) return doCheck();
   // sin el nombre del evento (una herramienta que no lo manda): el mensaje de la persona trae `prompt`, el arranque
   // `source`. Una entrada que no dice ninguno (vacía, ilegible) no se adivina: correr todo otra vez en un mensaje sería peor
   const event = payload.hook_event_name || (typeof payload.prompt === 'string' ? 'UserPromptSubmit' : typeof payload.source === 'string' ? 'SessionStart' : null);

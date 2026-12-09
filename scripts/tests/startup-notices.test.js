@@ -172,8 +172,8 @@ test('T8 Comprobacion_NoCorreNingunAvisoYSale2ConUnoRoto', () => {
 
 // ── El registro (aplicador de Claude Code y despliegue de Codex) ──────────────────────────────────────────────────
 
-function apply(home, settings, dispatch) {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'), '--skills', path.join(ROOT, 'skills'), '--settings', settings], {
+function apply(home, settings, dispatch, extra = []) {
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'setup', 'apply-hooks.js'), '--skills', path.join(ROOT, 'skills'), '--settings', settings, ...extra], {
     encoding: 'utf8', windowsHide: true, timeout: 120000,
     env: Object.assign({}, process.env, { HOME: home, USERPROFILE: home, TYCON_STARTUP_DISPATCH: dispatch, TYCON_HOME: path.join(home, 'no-own-home') }),
   });
@@ -469,4 +469,123 @@ test('T23 SinCorredorYTrabado_ElProximoMensajeTraeTodoUnaVez', { skip: process.p
   assert.strictEqual(prompt(b, { env }).stdout, '', 'una sola vez');
   const log = fs.readFileSync(path.join(b.state, 'hook-errors.log'), 'utf8');
   assert.strictEqual((log.match(/handler "cae" FAILED OPEN/g) || []).length, 1, 'cada falla anotada una vez');
+});
+
+test('T24 Check_NoLeeLaEntrada_DesdeUnaConsolaNoQuedaEsperando', async () => {
+  // la visita del 9/12 en Windows: `--check` desde una consola quedaba esperando la entrada hasta un Ctrl+Z
+  const b = box({ 'a.js': 'console.log("A");' });
+  const { spawn } = require('child_process');
+  const child = spawn(process.execPath, [b.hook, '--check'], {
+    stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+    env: Object.assign({}, process.env, { HOME: b.home, USERPROFILE: b.home, TYCON_HOME: path.join(b.dir, 'no-own-home') }),
+  });
+  // la entrada queda abierta y sin nada, como una consola
+  const code = await new Promise((resolve) => {
+    const t = setTimeout(() => { child.kill('SIGKILL'); resolve('trabado'); }, 10000);
+    child.on('exit', (c) => { clearTimeout(t); resolve(c); });
+  });
+  assert.strictEqual(code, 0, '--check termina sin leer la entrada');
+});
+
+test('T25 Aplicador_RegistroConElFiltroPrimero_PrenderYApagarVuelveExacto', () => {
+  // la visita del 9/12 en Windows: el registro de la máquina tenía cada grupo con `matcher` antes que `hooks` (la forma en
+  // que lo escribe Claude Code). Prender vacía el grupo de los avisos y se borra; apagar lo creaba con el otro orden.
+  // Corre como Windows: ahí el grupo con filtro queda vacío al prender (en Mac le queda el arreglo del arranque)
+  const WIN = ['--platform', 'windows'];
+  const home = tmp('startup-apply-order-');
+  const settings = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  apply(home, settings, '0', WIN);
+  const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  for (const ev of Object.keys(s.hooks)) s.hooks[ev] = s.hooks[ev].map((g) => (g.matcher === undefined ? g : Object.assign({ matcher: g.matcher }, g)));
+  fs.writeFileSync(settings, JSON.stringify(s, null, 2) + '\n');
+  const off1 = apply(home, settings, '0', WIN);
+  assert.ok(/"matcher": "startup\|resume\|clear",\s*"hooks"/.test(off1), 'el registro de la prueba tiene el filtro primero');
+  apply(home, settings, '1', WIN);
+  assert.strictEqual(apply(home, settings, '0', WIN), off1, 'apagar vuelve exacto, con el orden de claves del archivo');
+});
+
+test('T26 Aplicador_RegistroMixto_PrenderYApagarVuelveExacto', () => {
+  // la revisión del arreglo de T25: con órdenes mezclados (un grupo ajeno con el otro orden, sólo un evento reescrito) o
+  // el filtro escrito en otro orden, el grupo que se vacía al prender tiene que volver con su forma. Como Windows (T25)
+  const WIN = ['--platform', 'windows'];
+  const matcherFirst = (g) => (g.matcher === undefined ? g : Object.assign({ matcher: g.matcher }, g));
+  const hooksFirst = (g) => (g.matcher === undefined ? g : Object.assign({ hooks: g.hooks }, g));
+  const firstEvent = (s) => Object.keys(s.hooks)[0];
+  const cases = {
+    'del aplicador más un grupo ajeno con el filtro primero': (s) => { s.hooks[firstEvent(s)].unshift({ matcher: 'Ajena', hooks: [{ type: 'command', command: 'echo ajeno' }] }); },
+    'todo con el filtro primero más un grupo ajeno con los ganchos primero': (s) => {
+      for (const ev of Object.keys(s.hooks)) s.hooks[ev] = s.hooks[ev].map(matcherFirst);
+      s.hooks[firstEvent(s)].unshift({ hooks: [{ type: 'command', command: 'echo ajeno' }], matcher: 'Ajena' });
+    },
+    'sólo el arranque con el filtro primero': (s) => { s.hooks.SessionStart = s.hooks.SessionStart.map(matcherFirst); for (const ev of Object.keys(s.hooks)) if (ev !== 'SessionStart') s.hooks[ev] = s.hooks[ev].map(hooksFirst); },
+    'el filtro del arranque escrito en otro orden': (s) => { for (const g of s.hooks.SessionStart) if (g.matcher === 'startup|resume|clear') g.matcher = 'clear|resume|startup'; },
+  };
+  for (const [name, edit] of Object.entries(cases)) {
+    const home = tmp('startup-apply-mixed-');
+    const settings = path.join(home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    apply(home, settings, '0', WIN);
+    const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    edit(s);
+    fs.writeFileSync(settings, JSON.stringify(s, null, 2) + '\n');
+    const off1 = apply(home, settings, '0', WIN);
+    apply(home, settings, '1', WIN);
+    apply(home, settings, '1', WIN);
+    assert.strictEqual(apply(home, settings, '0', WIN), off1, `${name}: apagar vuelve exacto`);
+  }
+});
+
+test('T27 Aplicador_GrupoSinFiltroEscritoConAsterisco_PrenderYApagarVuelveExacto', () => {
+  // `"matcher": "*"` quiere decir lo mismo que sin filtro. Antes el aplicador no lo reconocía como el grupo sin filtro:
+  // al apagar ponía los avisos en un grupo nuevo, y el registro quedaba partido en dos
+  for (const plat of [[], ['--platform', 'windows']]) {
+    const home = tmp('startup-apply-star-');
+    const settings = path.join(home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    apply(home, settings, '0', plat);
+    const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    for (const ev of Object.keys(s.hooks)) for (const g of s.hooks[ev]) if (g.matcher === undefined || g.matcher === '') g.matcher = '*';
+    fs.writeFileSync(settings, JSON.stringify(s, null, 2) + '\n');
+    const off1 = apply(home, settings, '0', plat);
+    apply(home, settings, '1', plat);
+    assert.strictEqual(apply(home, settings, '0', plat), off1, `${plat.join(' ') || 'posix'}: apagar vuelve exacto`);
+  }
+});
+
+test('T28 Aplicador_RegistroPartidoConAsterisco_QuedaUnGrupoYNingunoVacio', () => {
+  // una máquina que el aplicador de antes dejó partida en dos: los mismos ganchos en un grupo «*» y en uno sin filtro.
+  // Una aplicación deja un solo grupo por evento, sin grupos vacíos
+  for (const plat of [[], ['--platform', 'windows']]) {
+    const home = tmp('startup-apply-split-');
+    const settings = path.join(home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    apply(home, settings, '0', plat);
+    const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    for (const ev of Object.keys(s.hooks)) {
+      const g = s.hooks[ev].find((x) => x.matcher === undefined);
+      if (g) s.hooks[ev].unshift({ matcher: '*', hooks: JSON.parse(JSON.stringify(g.hooks)) });
+    }
+    fs.writeFileSync(settings, JSON.stringify(s, null, 2) + '\n');
+    const after = JSON.parse(apply(home, settings, '0', plat));
+    for (const ev of Object.keys(after.hooks)) {
+      assert.ok(after.hooks[ev].every((g) => Array.isArray(g.hooks) && g.hooks.length > 0), `${plat.join(' ') || 'posix'} ${ev}: ningún grupo vacío`);
+    }
+  }
+});
+
+test('T29 Aplicador_GrupoAjenoConAsteriscoDelante_PrenderYApagarVuelveExacto', () => {
+  // un grupo ajeno «*» delante del grupo sin filtro del arnés: los avisos vuelven al grupo del arnés, no al ajeno
+  for (const plat of [[], ['--platform', 'windows']]) {
+    const home = tmp('startup-apply-foreign-star-');
+    const settings = path.join(home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    apply(home, settings, '0', plat);
+    const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    s.hooks.SessionStart.unshift({ matcher: '*', hooks: [{ type: 'command', command: 'echo ajeno' }] });
+    fs.writeFileSync(settings, JSON.stringify(s, null, 2) + '\n');
+    const off1 = apply(home, settings, '0', plat);
+    apply(home, settings, '1', plat);
+    assert.strictEqual(apply(home, settings, '0', plat), off1, `${plat.join(' ') || 'posix'}: apagar vuelve exacto`);
+  }
 });

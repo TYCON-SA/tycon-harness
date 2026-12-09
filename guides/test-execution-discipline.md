@@ -4,7 +4,7 @@ En inglés: [test-execution-discipline.en.md](test-execution-discipline.en.md).
 
 > **Regla de oro:** durante el desarrollo, el agente corre **solo los tests del/los archivo(s) que tocó**.
 > La suite completa corre **en el portón de `/tycon-merge-to-main`, cuando el dev la pide, o una vez
-> al cierre del Step 4 del pipeline de stories** (`test-gate.sh`), **nunca dos veces seguidas** y,
+> al cierre del Step 4 del pipeline de historias** (`test-gate.sh`), **nunca dos veces seguidas** y,
 > como recomendación, no en paralelo con un fan-out de subagentes (regla 3).
 >
 > **En un repo que acota el portón (`test_gate` en `.test-gate.yaml`, como el arnés), la suite completa no corre nunca

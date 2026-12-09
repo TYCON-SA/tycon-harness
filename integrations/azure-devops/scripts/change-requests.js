@@ -50,6 +50,18 @@ const recordadas = new Map();
 
 const no = (reason, detail) => ({ ok: false, reason, detail });
 
+// sin az en la máquina, el «no» dice qué falta y cómo se instala: un código de error no le dice a nadie qué hacer. Sin
+// dirección web: la capa las borra del detalle. En Windows az corre por la consola, y lo que no está lo contesta ella,
+// en el idioma de Windows
+const missingAz = (cmd) => `falta ${path.basename(cmd)} en esta máquina: se instala con «brew install azure-cli» (Mac), `
+  + '«winget install -e --id Microsoft.AzureCLI» (Windows) o con el paquete azure-cli de Microsoft (Linux)';
+// lo que dice la consola cuando no encuentra ESE programa, con su nombre adelante (otro que falte, como el python de un
+// az instalado con pip, es otra cosa). Una consola en otro idioma cae en «az salió …»
+const consoleLacks = (cmd, t) => {
+  const name = path.basename(cmd).replace(/\.[^.]*$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`['"]${name}['"] (?:is not recognized as an internal or external command|no se reconoce como un comando interno o externo)`, 'i').test(t);
+};
+
 // En Windows `az` es az.cmd, que node sólo corre por la consola: cada argumento entre comillas, y sólo con caracteres
 // que la consola no interpreta adentro de ellas. Una barra invertida al final escaparía la comilla de cierre. Un doble
 // con ruta (TYCON_ADO_CMD) se corre directo; si es un `.js`, con Node, que lo corre igual en Windows.
@@ -71,9 +83,13 @@ function correrAz(ctx, args, { timeout = 120000, cwd, vacio } = {}) {
   if (llamada.problem) return { problem: no('no_medido', llamada.problem) };
   const r = spawnSync(llamada.file, llamada.args, { env: ctx.env, cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout, killSignal: 'SIGKILL', shell: llamada.shell, windowsHide: true });
   if (r.error && r.error.code === 'ETIMEDOUT') return { problem: no('no_medido', `tope: ${cmd} tardó más de lo que había`) };
+  // una carpeta del repo que no existe también da ENOENT, y no es que falte az
+  if (r.error && r.error.code === 'ENOENT' && cwd && !fs.existsSync(cwd)) return { problem: no('no_medido', `la carpeta del repo no existe: ${cwd}`) };
+  if (r.error && r.error.code === 'ENOENT') return { problem: no('no_medido', missingAz(cmd)) };
   if (r.error) return { problem: no('no_medido', `${cmd} no se pudo ejecutar (${r.error.code || r.error.message})`) };
   if (r.status !== 0) {
     const t = `${r.stderr || ''} ${r.stdout || ''}`.trim().replace(/\s+/g, ' ').slice(0, 500);
+    if (consoleLacks(cmd, t)) return { problem: no('no_medido', missingAz(cmd)) };
     if (/please run 'az login'|TF400813|\b(401|403) (Client Error|Unauthorized|Forbidden)\b|\bUnauthorized\b|not authorized/i.test(t)) return { problem: no('sin_credencial', `Azure DevOps no aceptó la sesión de az de esta máquina (az login, o AZURE_DEVOPS_EXT_PAT): ${t}`) };
     if (/ENOTFOUND|ETIMEDOUT|ECONNREFUSED|ECONNRESET|getaddrinfo|Failed to establish a new connection|Max retries exceeded|timed out/i.test(t)) return { problem: no('red', t) };
     return { problem: no('no_medido', `az salió ${r.status}: ${t || 'sin salida'}`) };
