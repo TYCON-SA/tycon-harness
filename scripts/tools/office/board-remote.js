@@ -32,6 +32,9 @@ const { stateDir } = require(path.join(__dirname, '..', '..', 'setup', 'harness'
 const DIA_MS = 24 * 3600 * 1000;
 // la máquina no manda un renglón de más de 23 h: el sitio recuerda los ids 24 h y en el borde ya no sabría si lo aplicó
 const VIEJO_MS = 23 * 3600 * 1000;
+// cada cuánto la puerta de los pendientes vuelve a preguntarle al sitio por una copia que dice «local»: si la organización
+// migró el tablero al sitio, la máquina se entera antes de anotar en su tablero local
+const LOCAL_REVISAR_MS = 10 * 60 * 1000;
 const CANDADO_VIEJO_MS = 2 * 60 * 1000;
 const CANDADO_ESPERA_MS = 10 * 1000;
 const NOMBRES_MS = 7 * DIA_MS;
@@ -463,7 +466,9 @@ async function migrar(sdir, site, { fromCopy = false, zona, pausa = esperar, now
   const maquina = String(conf.cuerpo.maquina || os.hostname());
   const dia = core.localDay(now, z);
   core.writeAtomic(files(sdir).migrado, texto({ marca: `migrado al sitio el ${dia}, por ${persona} desde ${maquina}`, id, site, hora: new Date(now).toISOString(), desdeLaCopia: fromCopy }));
-  // la copia la deja el próximo comando: leer ahora anotaría la foto del día en el sitio, sobre las fotos recién subidas
+  // la copia la deja el próximo comando: leer ahora anotaría la foto del día en el sitio, sobre las fotos recién subidas.
+  // Se borra la que hay: con «local» adentro, la máquina seguiría escribiendo en su tablero local
+  try { fs.unlinkSync(files(sdir).copia); } catch { /* no había */ }
   lines.unshift(`✅ el tablero quedó en el sitio: ${lote.filas.length} filas, el próximo es T-${Math.max(lote.ultimo, Number(armado.cuerpo.ultimo) || 0) + 1} (${total} partes)`);
   return { code: 0, lines };
 }
@@ -731,18 +736,25 @@ async function decidir(sdir, site, { zona, now, pausa }) {
     lines.push(...d.lines);
     l = await leerDelSitio(sdir, site, { zona });
   }
-  const marcarLocal = () => { if (copia) mezclarCopia(sdir, { compartido: false }); };
+  // el sitio contestó que el tablero es el local: la copia lo dice, con la hora, y sin la dirección (la dirección de una
+  // copia fija el sitio con el que habla la máquina: la de una que nunca compartió saldría de site.url). Sin tablero, sin
+  // centro o sin disco lo dice el propio sitio: se anota aunque no hubiera copia, porque sin ella, con la clave aprobada,
+  // quien lee sin red (la puerta de los pendientes, usaElSitio) seguiría creyendo que vive en el sitio. Un sitio viejo se
+  // decide sin el encabezado del sitio (puede ser un portal delante): sólo corrige una copia que ya estaba
+  const marcarLocal = (siempre) => { if (copia || siempre) mezclarCopia(sdir, { compartido: false, localDesde: Date.now() }); };
+  // sin red, una copia que dice local se da por revisada: sin eso, la puerta volvería a preguntar en cada pedido
+  const revisadoSinRed = () => { if (copia && !compartida) mezclarCopia(sdir, { localDesde: Date.now() }); };
   // `cae`: la máquina tiene sitio y clave aprobada, le preguntó al sitio y el tablero quedó en el local. `siempre` cuando
   // algo no anda (sin conexión, el candado, la máquina que no puede escribir); `al-dia` en los estados que la guía da por
   // normales (un sitio viejo, sin centro, sin migrar, sin disco): se dice una vez por día y por motivo
   switch (l.clase) {
     case 'ok': return { modo: 'compartido', enLinea: true, puede: true, lines };
     // a otro dominio puede ser un candado (el de un túnel): eso no es un estado normal, se dice siempre
-    case 'viejo': case 'sin-centro': case 'sin-tablero': case 'sin-disco': marcarLocal(); return { modo: 'local', cae: l.candadoPosible ? 'siempre' : 'al-dia', motivo: l.motivo };
+    case 'viejo': case 'sin-centro': case 'sin-tablero': case 'sin-disco': marcarLocal(l.clase !== 'viejo'); return { modo: 'local', cae: l.candadoPosible ? 'siempre' : 'al-dia', motivo: l.motivo };
     case 'lost': return { modo: 'lost', motivo: l.motivo };
     case 'invalida': return { modo: 'error', motivo: l.motivo };
-    case 'no-puede': return compartida ? { modo: 'compartido', enLinea: false, puede: false, motivo: l.motivo } : { modo: 'local', cae: 'siempre', motivo: `${l.motivo}: sigo con el tablero local` };
-    default: return compartida ? { modo: 'compartido', enLinea: false, puede: true, motivo: l.motivo } : { modo: 'local', cae: 'siempre', motivo: `${l.motivo}: sigo con el tablero local` };
+    case 'no-puede': if (!compartida) revisadoSinRed(); return compartida ? { modo: 'compartido', enLinea: false, puede: false, motivo: l.motivo } : { modo: 'local', cae: 'siempre', motivo: `${l.motivo}: sigo con el tablero local` };
+    default: if (!compartida) revisadoSinRed(); return compartida ? { modo: 'compartido', enLinea: false, puede: true, motivo: l.motivo } : { modo: 'local', cae: 'siempre', motivo: `${l.motivo}: sigo con el tablero local` };
   }
 }
 
@@ -855,6 +867,17 @@ async function run(argv, opts = {}) {
 
 // ── Lo que usan los que cargan board.js sin pasar por la línea de comandos ──────────────────────────────────────────
 
+/**
+ * ¿La copia dice «local» desde hace más de LOCAL_REVISAR_MS (o sin hora), con la clave aprobada? Entonces quien lee sin
+ * red le vuelve a preguntar al sitio (`porElHijo(['check'])`) antes de dar por bueno el tablero local.
+ */
+function localPorRevisar(sdir, now = Date.now()) {
+  if (SL.readLinkState(sdir) !== 'aprobada') return false;
+  const c = leerCopia(sdir);
+  if (!c || c.compartido === true) return false;
+  return !(Number.isFinite(c.localDesde) && now - c.localDesde >= 0 && now - c.localDesde < LOCAL_REVISAR_MS);
+}
+
 /** Si una escritura exportada va por el proceso hijo: con la copia compartida, o con la clave aprobada y sin copia. */
 function usaElSitio(sdir) {
   if (sharedMode(sdir)) return true;
@@ -890,6 +913,6 @@ function metaDeLaCopia(c) {
 }
 
 module.exports = {
-  run, decidir, lineaDeCaida, caidaDe, drain, vaciarCola, sync, migrar, sharedMode, usaElSitio, porElHijo, rawDeLaCopia, metaDeLaCopia,
+  run, decidir, lineaDeCaida, caidaDe, drain, vaciarCola, sync, migrar, sharedMode, usaElSitio, localPorRevisar, porElHijo, rawDeLaCopia, metaDeLaCopia,
   leerCopia, escribirCopia, leerCola, pendientesDeCola, leerNombres, clasificar, cortar, files, PARTE_TOPE, VIEJO_MS, pedir,
 };

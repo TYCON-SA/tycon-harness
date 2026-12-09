@@ -10,7 +10,8 @@
  * no pierde la carpeta que traía la lista.
  */
 const { expandirLlaves } = require('./bash-gate-words.js');
-const { heredocs } = require('./bash-gate-targets.js');
+const { heredocs, tramos } = require('./bash-gate-targets.js');
+const { ansiC, palabraDelShell } = require('./bash-gate-expansions.js');
 
 // una variable dentro de una ruta: `$f`, `${f}`
 const VARIABLE_EN_RUTA = /\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*/g;
@@ -238,4 +239,33 @@ function valoresDeLaVariable(cmd, valor) {
   return out;
 }
 
-module.exports = { valoresDeLaVariable, partirComoElShell, palabrasDeLaLista, variableQueCambia };
+/** Los valores asignados a cada variable en el comando (`A='x'`, `export A=x`, `local A="x"`), todos los que tenga. */
+function asignacionesDe(cmd) {
+  // la palabra entera del shell, leída del texto: `palabras` parte `c='a b'` en `c=` y `a b`
+  const m = new Map();
+  for (const tramo of tramos(String(cmd))) {
+    for (const a of String(tramo).matchAll(/(?:^|[\s(])(?:(?:export|local|declare|readonly|typeset)\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)=((?:'[^']*'|"(?:\\.|[^"\\])*"|\$'(?:\\.|[^'\\])*'|\\.|[^\s'"\\;&|()])*)/g)) {
+      // `$'…'` con sus escapes (palabraDelShell no lee el citado ANSI-C y dejaría el `$` delante)
+      const v = /^\$'((?:\\.|[^'\\])*)'$/.exec(a[2]);
+      m.set(a[1], [...(m.get(a[1]) || []), v ? ansiC(v[1]) : palabraDelShell(a[2])]);
+    }
+  }
+  return m;
+}
+
+/**
+ * La lista con cada texto sólo en su primera y su última aparición, en orden. Alcanza para lo que miran las reglas de
+ * orden (si algo viene antes o después de otra cosa): A viene antes que B en alguna aparición si y sólo si la primera de
+ * A está antes que la última de B. Un guion que usa cientos de veces cientos de valores deja así una lista chica. Un
+ * texto con un `cd` (o `pushd`, `popd`) queda todas las veces: la regla que encadena los `cd` cuenta cuántos corren
+ * (tres `eval 'cd ..'` suben tres carpetas).
+ */
+const MUEVE_LA_CARPETA = /(?:^|[\s;&|({`])(?:cd|pushd|popd)(?=[\s;&|)}`]|$)/;
+function primeraYUltima(lista) {
+  const ultima = new Map();
+  lista.forEach((x, i) => ultima.set(x, i));
+  const vista = new Set();
+  return lista.filter((x, i) => (MUEVE_LA_CARPETA.test(String(x)) || (vista.has(x) ? ultima.get(x) === i : (vista.add(x), true))));
+}
+
+module.exports = { valoresDeLaVariable, partirComoElShell, palabrasDeLaLista, variableQueCambia, asignacionesDe, primeraYUltima };

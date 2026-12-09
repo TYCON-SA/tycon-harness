@@ -51,19 +51,20 @@ Hay una sola coordinadora por máquina. Si designás otra, reemplaza a la anteri
 node scripts/tools/prepare-machine.js --repo <repo> [--repo <otro repo>]
 ```
 
-Dice de a una qué falta, con el comando para cada cosa: abrir una vez la carpeta principal de cada repo (`cd '<repo>'
-&& claude` y aceptar), poner al día el freno de producción si la máquina lo tiene, y confirmar a la coordinadora si tu
-organización la usa para firmar. Lo que falta lo hacés vos: el guion sólo lee, no aprueba nada ni pide tu contraseña.
-Cuando lo volvés a correr y no falta nada, dice «lista». Desde Claude Code 2.1.330, cada copia del repo donde la
-coordinadora abre una sesión se aprueba aparte, aunque la principal esté aprobada: si no lo está, ella te dice qué
-carpeta abrir una vez y vuelve a abrir la sesión ahí.
+Dice de a una qué falta, con el comando para cada cosa: aprobar la carpeta principal de cada repo para las sesiones de
+fondo, poner al día el freno de producción si la máquina lo tiene, y confirmar a la coordinadora si tu organización la
+usa para firmar. El guion sólo lee: no aprueba nada ni pide tu contraseña.
+La carpeta de un repo se aprueba sin consola: la coordinadora corre `node scripts/tools/trust-folder.js approve <repo>`,
+te muestra un cuadro y, con tu click en **Sí, aprobar**, el arnés lo anota en la configuración de Claude Code. Vale para
+el repo y sus copias. Aprobarla en la extensión de VS Code no alcanza en Windows: la anota de una forma que las sesiones
+de fondo no leen. Cuando lo volvés a correr y no falta nada, dice «lista».
 
 ## Un día de trabajo
 
 1. **Le pedís algo a ella**, en su pestaña y con tus palabras: «arreglá el combo de provincias», «seguí la historia de los feriados».
 2. **Ella abre las sesiones**, de fondo y con nombre, con los mismos permisos que tiene ella. De fábrica trabajan hasta 3
-   a la vez: si ya están, espera a que se libere un lugar y te lo dice. La primera vez en una carpeta puede pedirte que
-   la abras una vez, para aprobarla.
+   a la vez: si ya están, espera a que se libere un lugar y te lo dice. La primera vez en un repo puede pedirte que lo
+   apruebes con un click.
 3. **Las sesiones le preguntan a ella**, no a vos. Ella resuelve los detalles con la opción más segura y anota cuál
    eligió.
 4. **Te pasa sólo lo tuyo**, en su pestaña, con el contexto y una recomendación, para que decidas sin ir a buscar nada.

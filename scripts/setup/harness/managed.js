@@ -169,8 +169,14 @@ function addRow(out, seen, event, relpath, matcher) {
   out.push(row);
   return false;
 }
-/** El matcher, como conjunto: «Edit|Write» = «Write|Edit»; vacío y `*` son «todos» (como Matchers-Equal del .ps1). */
-const normMatcher = (m) => String(m == null ? '' : m).split(/[|,]/).map((x) => x.trim()).filter((x) => x && x !== '*').sort().join('|');
+/**
+ * El matcher, como conjunto: «Edit|Write» = «Write|Edit»; vacío y `*` son «todos» (como Matchers-Equal del .ps1). Un `*`
+ * entre otros nombres también es «todos», la misma regla del aplicador (normMatcher de apply-hooks.js).
+ */
+const normMatcher = (m) => {
+  const parts = String(m == null ? '' : m).split(/[|,]/).map((x) => x.trim()).filter(Boolean);
+  return parts.includes('*') ? '' : [...new Set(parts)].sort().join('|');
+};
 const sameMatcher = (a, b) => normMatcher(a) === normMatcher(b);
 
 function getPath(obj, dotted) {
@@ -629,6 +635,23 @@ function conditionState(id, when, { platform, integrations, env, home }) {
 }
 
 /**
+ * Los avisos de arranque que corre el gancho único (scripts/hooks/startup-notices.js, T-714) en esta máquina: los que
+ * nombra su lista de la carpeta del estado, si el gancho está registrado en el arranque. Vacío si no.
+ */
+function dispatchedNotices(settings, home, tree) {
+  const out = new Set();
+  try {
+    const groups = (settings && settings.hooks && settings.hooks.SessionStart) || [];
+    const registered = groups.some((g) => Array.isArray(g && g.hooks) && g.hooks.some((x) => x && typeof x.command === 'string' && /startup-notices\.js/.test(x.command)));
+    if (!registered || !tree) return out;
+    const dir = require(path.join(tree, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
+    const j = readJson(path.join(dir, 'startup-notices.claude.json'));
+    for (const n of (j && Array.isArray(j.notices) ? j.notices : [])) if (n && typeof n.name === 'string') out.add(n.name);
+  } catch (_) { /* sin lista: se cuenta como antes */ }
+  return out;
+}
+
+/**
  * Los controles que el aplicador de `platform` registra para esta configuración, contra settings.json. Nunca tira.
  * `integrations` = `{ <llave>: true|false }`, o `null` si la configuración no se pudo leer (lo de una integración no se
  * cuenta: queda como estaba). Devuelve:
@@ -683,6 +706,7 @@ function expectedControls({ platform = process.platform, tree = null, integratio
     } else out.problems.push(`no pude leer qué trae cada perfil (${eff.reason}): cuento como en full`);
   }
   const settings = readJson(settingsPath(home, env));
+  const dispatched = dispatchedNotices(settings, home, tree);
   for (const h of list) {
     const id = `${h.event}:${h.relpath}`;
     if (isExcluded(h)) continue;
@@ -712,6 +736,9 @@ function expectedControls({ platform = process.platform, tree = null, integratio
       out.expected.push(control);
       const s = controlState(control, settings, h.matchers.filter((x) => !sameMatcher(x, matcher)));
       if (s.ok) continue;
+      // un aviso de arranque que corre adentro del gancho único (T-714) no está registrado suelto: corre si el gancho está
+      // registrado y la lista de la máquina lo nombra
+      if (h.event === 'SessionStart' && dispatched.has(path.posix.basename(h.relpath.replace(/^@tcg:/, '')))) continue;
       const label = `${h.event}${h.matchers.length > 1 ? ` [${matcher || 'sin matcher'}]` : ''} ${h.relpath}${s.why !== NOT_REGISTERED ? ` (${s.why})` : ''}`;
       out.missing.push(Object.assign({}, control, { why: s.why, label }));
     }

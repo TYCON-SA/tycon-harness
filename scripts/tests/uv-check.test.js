@@ -54,7 +54,8 @@ test('T2 UvCheck_NoUv_CommandOfThisMachine', () => {
   const { run } = corredor([]);
   const casos = [
     ['darwin', ['brew'], 'brew install uv'],
-    ['win32', [], 'winget install --id=astral-sh.uv -e'],
+    ['win32', ['winget'], 'winget install --id=astral-sh.uv -e'],
+    ['win32', ['scoop'], 'scoop install uv'],
     ['linux', ['brew', 'apt-get'], 'brew install uv'],
     ['linux', ['dnf'], 'sudo dnf install -y uv'],
     ['linux', ['pacman'], 'sudo pacman -S uv'],
@@ -70,6 +71,13 @@ test('T2 UvCheck_NoUv_CommandOfThisMachine', () => {
   const r = lib().check({ run, platform: 'darwin', has: () => false });
   assert.equal(r.falta, 'uv');
   assert.match(r.comando, /Homebrew/);
+  // un Windows sin winget tampoco (T-717): además del comando, se le dice de dónde sale winget y las otras salidas
+  const w = lib().check({ run, platform: 'win32', has: () => false });
+  assert.equal(w.falta, 'uv');
+  assert.notEqual(w.comando, 'winget install --id=astral-sh.uv -e', 'sin winget, no el comando de winget a secas');
+  assert.match(w.comando, /Instalador de aplicaciones/);
+  assert.match(w.comando, /scoop install uv/);
+  assert.match(w.comando, /docs\.astral\.sh/);
 });
 
 // T3 UvCheck_NoPython311_UvInstallsIt
@@ -84,8 +92,11 @@ test('T3 UvCheck_NoPython311_UvInstallsIt', () => {
 // winget, como `uv` y lo demás de la guía de alta (un Python de winget lo encuentra `uv`: medido en la VM del laboratorio)
 test('T3b UvCheck_NoPython311_Windows_Winget', () => {
   const { run } = corredor([[/^uv --version$/, { stdout: 'uv 0.13.12\n' }], [/^uv python find >=3\.11$/, { status: 2, stderr: 'error: No interpreter found for Python >=3.11\n' }]]);
-  const r = lib().check({ run, platform: 'win32', has: () => false });
+  const r = lib().check({ run, platform: 'win32', has: (c) => c === 'winget' });
   assert.deepEqual([r.ok, r.falta, r.comando], [false, 'python', 'winget install --id=Python.Python.3.12 -e']);
+  // sin winget, el comando de winget no anda: `uv python install`, que no pide administrador (T-717)
+  const s = lib().check({ run, platform: 'win32', has: () => false });
+  assert.deepEqual([s.ok, s.falta, s.comando], [false, 'python', 'uv python install 3.12']);
 });
 
 // T4 UvCheck_WarmCache_RunsEachScript_TellsNoNetworkApart
