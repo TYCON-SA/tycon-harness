@@ -464,6 +464,9 @@ test('T15 Pendientes_FilaQueNoEsDeLaPuerta_SeDiceComoEs @T-632: cerrar una fila 
   assert.match((await cerrar(enEspera.toLowerCase())).detail, new RegExp(`^${enEspera} está en el tablero`), 'el número como lo lee el tablero');
   assert.match((await cerrar(hecha)).detail, new RegExp(`${hecha} está en el tablero y ya está hecha`));
   assert.match((await cerrar('T-999')).detail, /T-999 no está en el tablero/);
+  // un pendiente abierto se cierra también con su número como lo lee el tablero, y no se dice cerrado si no lo está
+  const otra = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-2', title: 'Otra deuda' }, m);
+  assert.deepStrictEqual((await cerrar(otra.value.id.toLowerCase())).value, { id: otra.value.id, outcome: 'hecho' });
   assert.strictEqual((await cerrar(deuda.value.id)).ok, true);
   assert.match((await cerrar(deuda.value.id)).detail, new RegExp(`el pendiente ${deuda.value.id} ya está cerrado`));
   assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((x) => x.id === enEspera).estado, 'espera', 'la fila de afuera no se tocó');
@@ -479,4 +482,24 @@ test('T15 Pendientes_FilaQueNoEsDeLaPuerta_SeDiceComoEs @T-632: cerrar una fila 
   assert.doesNotMatch(texto('list', l, {}, 0), /además/);
   assert.doesNotMatch(texto('list', l, {}, null), /además/);
   assert.doesNotMatch(texto('list', l, {}, 2), /close/, 'no invita a cerrar filas de trabajo');
+});
+
+test('T16 Pendientes_Comando_DiceLasFilasQueNoMuestra @T-632: el comando, al listar en texto, dice cuántas filas abiertas del tablero no son pendientes; con --json no las lleva', () => {
+  // 🔴 rojo si: el renglón de las filas que no muestra se pierde del comando (el cableado de main), o entra en el JSON
+  const casa = tmp('casa-');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEST_RUN: '1' };
+  for (const k of Object.keys(env)) if (/^TYCON_(HOME|TREE|PLATFORM|ADO_ORG|PROFILE)$/.test(k)) delete env[k];
+  const CLI = path.join(ROOT, 'scripts', 'tools', 'pending.js');
+  const correr = (...a) => require('child_process').spawnSync(process.execPath, [CLI, ...a], { env, encoding: 'utf8' });
+  assert.strictEqual(correr('create', '--kind', 'deuda', '--key', 'DEF-1', '--title', 'Una deuda').status, 0);
+  assert.doesNotMatch(correr('list').stdout, /además/, 'sin filas de afuera no lo dice');
+  const sdir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(casa);
+  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  assert.strictEqual(B.add(sdir, ['corto=c', 'titulo=Trabajo', 'estado=curso'], { home: casa }).code, 0);
+  const l = correr('list');
+  assert.strictEqual(l.status, 0, l.stderr);
+  assert.match(l.stdout, /DEF-1 · Una deuda\nℹ️ el tablero tiene además 1 fila abierta que no es un pendiente de la puerta/);
+  const j = JSON.parse(correr('list', '--json').stdout);
+  assert.strictEqual(j.ok, true);
+  assert.ok(!('aviso' in j), 'la respuesta de la puerta no lo lleva');
 });

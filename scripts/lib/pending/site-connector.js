@@ -50,15 +50,13 @@ function filasAjenasAbiertas(opts = {}) {
   return filas ? filas.filter((r) => r && r.estado !== 'hecho' && !comoPendiente(r)).length : null;
 }
 /** Por qué `id` no es un pendiente abierto de la puerta, dicho como es: la fila puede no estar, estar cerrada o ser de afuera. */
-function porQueNoEsta(sdir, a) {
-  // el número como lo lee el tablero (`t-5` y `5` son T-5); uno que no es de esa forma (`pendiente-n`, de la cola) va tal cual
-  const id = board().taskId(a.id) || a.id;
+function porQueNoEsta(sdir, id, outcome) {
   const f = (filasDelTablero(sdir) || []).find((r) => r && r.id === id);
   if (!f) return `${id} no está en el tablero`;
-  if (comoPendiente(f)) return `el pendiente ${id} ya está cerrado en el tablero`;
+  if (comoPendiente(f)) return f.estado === 'hecho' ? `el pendiente ${id} ya está cerrado en el tablero` : `${id} está en el tablero pero no la pude leer como un pendiente abierto: mirala con board.js`;
   if (f.estado === 'hecho') return `${id} está en el tablero y ya está hecha; además no es un pendiente de la puerta (no la anotó pending.js)`;
   // una fila de una historia no se descarta: el tablero la saca sólo con close
-  const como = a.outcome === 'hecho' || f.historia ? `close ${id}` : `drop ${id} --reason "<por qué sale>"`;
+  const como = outcome === 'hecho' || f.historia ? `close ${id}` : `drop ${id} --reason "<por qué sale>"`;
   return `${id} está en el tablero, pero no es un pendiente de la puerta (no la anotó pending.js): se cierra con node "${BOARD_JS}" ${como}`;
 }
 const primera = (r) => String((r && r.lines && r.lines.find((l) => l && l.trim())) || `salió ${r && r.code}`);
@@ -155,11 +153,13 @@ function cerrar(a, opts) {
   const sdir = sdirDe(opts);
   const hay = abiertos(sdir, { fresco: true, todas: true });
   if (!hay.ok) return hay;
-  // sólo se cierra un pendiente: una fila de trabajo del tablero no se toca por esta puerta
-  if (!hay.value.some((p) => p.id === a.id)) return no('no_encontrado', porQueNoEsta(sdir, a));
+  // el número como lo lee el tablero (`t-5` y `5` son T-5); uno que no es de esa forma (`pendiente-n`, de la cola) va tal cual
   const B = board();
-  const r = a.outcome === 'hecho' ? B.close(sdir, a.id, { home: opts.home }) : B.drop(sdir, a.id, a.reason, { home: opts.home });
-  return r.code === 0 ? { ok: true, value: { id: a.id, outcome: a.outcome } } : no('rechazado', `el tablero no lo cerró: ${primera(r)}`);
+  const id = B.taskId(a.id) || a.id;
+  // sólo se cierra un pendiente: una fila de trabajo del tablero no se toca por esta puerta
+  if (!hay.value.some((p) => p.id === id)) return no('no_encontrado', porQueNoEsta(sdir, id, a.outcome));
+  const r = a.outcome === 'hecho' ? B.close(sdir, id, { home: opts.home }) : B.drop(sdir, id, a.reason, { home: opts.home });
+  return r.code === 0 ? { ok: true, value: { id, outcome: a.outcome } } : no('rechazado', `el tablero no lo cerró: ${primera(r)}`);
 }
 
 function run(op, args, opts = {}) {
