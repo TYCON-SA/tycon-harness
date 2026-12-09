@@ -1067,11 +1067,14 @@ termina`, por fecha y, dentro de cada fecha, primero lo que le toca a él. «Pen
 renglón («tu sí al pedido 7603», «tu firma», «nada tuyo: lo mide la coordinadora»). Las fichas de antes sin título corto
 salen recortadas y se listan al pie, para ponérselo con `board.js set <T-n> corto="…"`.
 
-**El tablero se mantiene solo.** Una ficha se cierra sola cuando entran a main los pedidos que la nombran: con su número
-en el título («fix(T-639): …») o en la rama («wt/Sand-T639»); si son varios, cuando entra el último. Por eso cada pedido
-de una ficha lleva su número, y sólo el de la ficha que resuelve: nombrar otra la cerraría cuando entre. Y cuando la
-coordinadora para o cierra una sesión (`coordination.js stop` o `close`), sus fichas abiertas quedan «Sin sesión», con
-«Sin sesión: se paró <nombre>» adelante de lo que faltaba, y el aviso de la coordinadora las ofrece primero.
+**El tablero se mantiene solo.** Una ficha se cierra sola cuando entran a main los pedidos que la declaran como suya:
+con su número en la rama («wt/Sand-T639»), en el encabezado del título («fix(T-639): …», «T-706 y T-708: …») o en el
+paréntesis final («… (T-639)»). Una mención en el medio del título no la une. Si son varios pedidos, se cierra cuando
+entra el último; un pedido que se dice tanda o parte («T-516 tanda 2», «(T-117, primera parte)», la rama «…-T410-t3») no
+la cierra. Si después aparece otro pedido abierto que la declara, se reabre sola, con «reabierta: pedido N» en la nota.
+Y cuando la coordinadora para o cierra una sesión (`coordination.js stop` o `close`), sus fichas abiertas quedan «Sin
+sesión», con «Sin sesión: se paró <nombre>» adelante de lo que faltaba, y el aviso de la coordinadora las ofrece
+primero.
 
 `save` y `restore` copian antes el tablero que reemplazan (las 30 más nuevas quedan en `coordination/board-backups/`):
 un tablero pisado se recupera con `board.js backups` y `board.js restore <copia>`, con sus números y las fechas de

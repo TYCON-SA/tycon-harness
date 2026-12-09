@@ -1657,3 +1657,26 @@ test('T-731D3 Tabla_PorLaLineaDeComandos @t-731 — board.js table imprime la ta
   assert.match(r.out, /\| 1 \| T-1 \| La A \| En espera \| — \| Hoy \|/);
   assert.strictEqual(fs.readFileSync(boardFile(sdir), 'utf8'), before);
 });
+
+test('T-731A4 Sync_Reabierta_SoloLaCerradaPorSusPedidos @t-731 — vuelve a «curso» con «reabierta: pedido N»; no con el pedido que la cerró, ni una cerrada a mano', () => {
+  const sdir = stateDir();
+  board.save(sdir, { pendientes: [row('Por pedidos', { corto: 'A' }), row('A mano', { corto: 'B' })] }, { now: NOW });
+  const at = NOW + 60000;
+  assert.strictEqual(board.sync(sdir, [{ tipo: 'merge', clave: 'merge:repo-a#901', tarea: 'T-1', pedido: { repo: 'repo-a', numero: 901 }, at }], { now: at, complete: true }).code, 0);
+  assert.strictEqual(board.close(sdir, 'T-2', { now: at }).code, 0);
+  const later = NOW + 120000;
+  const hechos = [
+    { tipo: 'reabierta', clave: 'reabierta:repo-a#901', tarea: 'T-1', pedido: { repo: 'repo-a', numero: 901 }, at: later },
+    { tipo: 'reabierta', clave: 'reabierta:repo-a#905', tarea: 'T-2', pedido: { repo: 'repo-a', numero: 905 }, at: later },
+  ];
+  board.sync(sdir, hechos, { now: later, complete: true });
+  assert.deepStrictEqual(readRows(sdir).map((r) => r.estado), ['hecho', 'hecho'], 'ni el pedido que la cerró, ni una cerrada a mano');
+  const r = board.sync(sdir, [{ tipo: 'reabierta', clave: 'reabierta:repo-a#902', tarea: 'T-1', pedido: { repo: 'repo-a', numero: 902 }, at: later }], { now: later, complete: true });
+  assert.strictEqual(r.code, 0, r.lines.join('\n'));
+  const t1 = readRows(sdir)[0];
+  assert.deepStrictEqual([t1.estado, t1.realIso, t1.nota], ['curso', undefined, 'reabierta: pedido 902']);
+  // cuando entra el 902, se cierra de nuevo
+  const end = NOW + 180000;
+  board.sync(sdir, [{ tipo: 'merge', clave: 'merge:repo-a#901,repo-a#902', tarea: 'T-1', pedido: { repo: 'repo-a', numero: 902 }, at: end }], { now: end, complete: true });
+  assert.strictEqual(readRows(sdir)[0].estado, 'hecho');
+});

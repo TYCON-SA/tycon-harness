@@ -1077,12 +1077,14 @@ letters, in plain Spanish), which every new item carries; «Qué falta» is `fal
 pedido 7603», «tu firma»). Older items without a short title come out cut and are listed at the foot, to set it with
 `board.js set <T-n> corto="…"`.
 
-**The board keeps itself.** An item closes by itself when the pull requests that name it enter main: with its number in
-the title («fix(T-639): …») or in the branch («wt/Sand-T639»); with several, when the last one enters. That is why every
-pull request of an item carries its number, and only the number of the item it resolves: naming another one would close
-it when it enters. And when the coordinator stops or closes a session (`coordination.js stop` or `close`), its open
-items become «Sin sesión», with «Sin sesión: se paró <name>» ahead of what was missing, and the coordinator's notice
-offers them first.
+**The board keeps itself.** An item closes by itself when the pull requests that declare it as theirs enter main: with
+its number in the branch («wt/Sand-T639»), in the title's head («fix(T-639): …», «T-706 y T-708: …») or in the closing
+parenthesis («… (T-639)»). A mention in the middle of the title does not link it. With several pull requests, it closes
+when the last one enters; one that says it is a batch or a part («T-516 tanda 2», «(T-117, primera parte)», the branch
+«…-T410-t3») does not close it. If another open pull request that declares it shows up later, it reopens by itself, with
+«reabierta: pedido N» in its note. And when the coordinator stops or closes a session (`coordination.js stop` or
+`close`), its open items become «Sin sesión», with «Sin sesión: se paró <name>» ahead of what was missing, and the
+coordinator's notice offers them first.
 
 `save` and `restore` first copy the board they replace (the 30 newest stay in `coordination/board-backups/`): an
 overwritten board comes back with `board.js backups` and `board.js restore <copy>`, with its numbers and the «Te toca»

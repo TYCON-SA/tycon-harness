@@ -338,7 +338,7 @@ test('T14 Lock_OneAtATime_AtomicWrite @story-8.184 @ac-24: no corre con un canda
 
 // Las tablas se arman en office.js: de acá para abajo se prueban con él, con resultados de /wip de juguete.
 const OFFICE = path.join(__dirname, '..', 'tools', 'office.js');
-const { buildOffice, buildBoard, buildTables, page, askWaitingPrs, rowPrsNow, namedPrsNow, boardFacts, applyRowPrs, settleRowPrs, workCards } = require(OFFICE);
+const { buildOffice, buildBoard, buildTables, page, askWaitingPrs, rowPrsNow, namedPrsNow, declaredTasks, boardFacts, applyRowPrs, settleRowPrs, workCards } = require(OFFICE);
 const SUNDAY = Date.parse('2026-10-18T14:00:00.000Z');
 function wip(entries, more = {}) {
   return {
@@ -1161,4 +1161,33 @@ test('T-731A2 PedidoNombradoCerradoSinEntrar_NoCuenta @t-731 — el que se cerr�
   assert.deepStrictEqual(namedPrsNow({ filas: buildBoard({ pendientes: [{ ...pendientes[0], estado: 'hecho', realIso: '2026-12-09T10:00' }] }).filas, memory: settled.nombrados, openPrs: [] }), {});
   // sin saber qué filas hay, no se olvida nada
   assert.deepStrictEqual(namedPrsNow({ filas: null, memory: settled.nombrados, openPrs: [] }), settled.nombrados);
+});
+
+test('T-731A3 DeclaredTasks_SoloLaQueElPedidoDeclara @t-731 — rama, encabezado y paréntesis final; ni una mención en el medio, ni una tanda, ni «t3» o «T7c»', () => {
+  const casos = [
+    [['fix(T-705): la firma y el intento (como pide T-694) del agente', ''], ['T-705']],
+    [['fix(firmas): el click del dueño ya no se pierde (T-630)', 'wt/DiStefano-3-click'], ['T-630']],
+    [['fix(T-706,T-708): engram se conecta', 'wt/Mas-3-T706b'], ['T-706', 'T-708']],
+    [['9.3 (T-609): lo que suma la revisión', 'wt/Labruna-3-T609-93-historia'], ['T-609']],
+    [['T-516 y T-519: todo freno dice cómo seguir', ''], ['T-516', 'T-519']],
+    [['T-516 tanda 2: los frenos de edición', ''], []],
+    [['Oficina: los textos también en inglés (T-117, primera parte)', ''], []],
+    [['docs(guías): la regla queda en el núcleo', 'wt/MB-T410-t3'], []],
+    [['test(oficina): la T7c mide el intervalo', 'wt/x-T7c'], []],
+    [['Trae el #2411 (T-551 B); no toca los archivos de T-611.', ''], []],
+    [['feat(arranque): el parte corto', 'wt/T467-parte-corto'], ['T-467']],
+  ];
+  for (const [[title, branch], want] of casos) assert.deepStrictEqual(declaredTasks(title, branch), want, `${title} · ${branch}`);
+});
+
+test('T-731A5 BoardFacts_FichaHechaConOtroPedidoAbierto_PideReabrirla @t-731 — sólo con un pedido abierto que la declara; uno que ya entró no', () => {
+  const b = buildBoard({ pendientes: [{ id: 'T-7', titulo: 'Hecha', estado: 'hecho', realIso: '2026-12-09T10:00' }, { id: 'T-8', titulo: 'Otra hecha', estado: 'hecho', realIso: '2026-12-09T10:00' }] });
+  const openPrs = [
+    { repoName: 'repo-a', number: 950, branch: 'wt/Sand-T7', title: 'los menores', fullTitle: 'fix(T-7): los menores de la revisión' },
+    { repoName: 'repo-a', number: 951, branch: 'wt/x', title: 'algo', fullTitle: 'fix(oficina): algo que menciona T-8 al pasar' },
+    { repoName: 'repo-a', number: 952, branch: 'wt/Sand-T8', title: 'ya entró', fullTitle: 'fix(T-8): ya entró' },
+  ];
+  const prAnswers = new Map([['repo-a#952', { pr: { state: 'merged', mergedAt: '2026-12-09T11:00:00Z' } }]]);
+  const f = boardFacts({ agents: [], storyOfAgent: new Map(), sidOf: new Map(), board: b, prAnswers, halfwayCards: [], nowMs: Date.parse('2026-12-09T12:00:00Z'), openPrs });
+  assert.deepStrictEqual(f.list.map((x) => [x.tipo, x.tarea, x.clave]), [['reabierta', 'T-7', 'reabierta:repo-a#950']]);
 });

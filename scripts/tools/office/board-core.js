@@ -15,10 +15,11 @@
  * oficina avisa si el archivo cambió sin el comando.
  *
  * `sync` mueve las filas con los hechos de la foto de la oficina (una sesión que arranca su historia, que espera al
- * dueño, un pedido que entra a main, uno abandonado, una ejecución cortada). Aplica cada hecho una vez: su clave queda en
+ * dueño, un pedido que entra a main, uno abandonado, una ejecución cortada, y otro pedido abierto que declara una fila que
+ * cerraron sus pedidos: la reabre, con «reabierta: pedido N» en la nota). Aplica cada hecho una vez: su clave queda en
  * la fila (`ultimoHecho`), y una corrección a mano no se pisa hasta que llega otro. Nunca borra una fila, nunca cambia su
- * título ni su hora prometida, y una fila hecha no vuelve atrás. Con una lectura incompleta no aplica lo que sale de no
- * ver algo. Sobre un tablero sin números o con una regla rota no escribe y avisa.
+ * título ni su hora prometida, y una fila hecha no vuelve atrás salvo con `reabierta`. Con una lectura incompleta no
+ * aplica lo que sale de no ver algo. Sobre un tablero sin números o con una regla rota no escribe y avisa.
  *
  * Cada línea de `meta.teToca` tiene su fecha en `meta.teTocaDesde`, que escribe sólo este comando. A las 24 horas vence y
  * la oficina deja de mostrarla. Volver a guardarla no la renueva, porque `save` trae el archivo aparte entero: la renueva
@@ -953,10 +954,25 @@ function rowOfFact(rows, f) {
 
 // el peso de cada hecho cuando varios caen en la misma fila: lo que la cierra, después lo que la frena, después la espera
 // del dueño y por último el trabajo
-const FACT_WEIGHT = { merge: 5, abandonado: 4, cortada: 3, firma: 2, curso: 1 };
+// `reabierta` (T-731): una fila cerrada por sus pedidos vuelve a «curso» cuando aparece otro pedido abierto que la declara
+const FACT_WEIGHT = { reabierta: 6, merge: 5, abandonado: 4, cortada: 3, firma: 2, curso: 1 };
+
+// los pedidos de la clave del merge que cerró la fila: «merge:repo-a#901,repo-b#77»
+const closingPrs = (r) => { const c = r && r.ultimoHecho && typeof r.ultimoHecho.clave === 'string' ? r.ultimoHecho.clave : ''; return c.startsWith('merge:') ? c.slice(6).split(',') : null; };
+/** ¿El hecho `reabierta` vale para esta fila? Sólo una hecha por un merge, y con un pedido que no es de los que la cerraron. */
+function reopens(r, f) {
+  const prs = closingPrs(r);
+  if (!prs || r.estado !== 'hecho' || !f.pedido) return false;
+  return !prs.includes(`${str(f.pedido.repo).toLowerCase()}#${f.pedido.numero}`);
+}
 
 function applyFact(r, f, { tz = null, maquina = null } = {}) {
-  if (f.tipo === 'curso') { r.estado = 'curso'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; r.nota = `pedido abandonado a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; r.nota = `la ejecución se cortó a las ${hhmm(f.at, tz)}`; } else return false;
+  if (f.tipo === 'curso') { r.estado = 'curso'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; r.nota = `pedido abandonado a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; r.nota = `la ejecución se cortó a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'reabierta') {
+    r.estado = 'curso';
+    delete r.realIso;
+    const antes = str(r.nota);
+    r.nota = Array.from(`reabierta: pedido ${f.pedido.numero}${antes ? ` · ${antes}` : ''}`).slice(0, TEXT_MAX).join('');
+  } else return false;
   r.ultimoHecho = { clave: f.clave, at: localIso(f.at, tz), ...(maquina ? { maquina } : {}) };
   return true;
 }
@@ -988,7 +1004,8 @@ function factsChange(raw, usable, { complete = false, maquina = null, now = Date
       continue;
     }
     const row = target;
-    if (row.estado === 'hecho' || (row.ultimoHecho && row.ultimoHecho.clave === f.clave)) continue;
+    if (row.ultimoHecho && row.ultimoHecho.clave === f.clave) continue;
+    if (f.tipo === 'reabierta' ? !reopens(row, f) : row.estado === 'hecho') continue;
     // ya está como ese hecho la deja: no se reescribe
     if ((f.tipo === 'curso' || f.tipo === 'firma') && row.estado === f.tipo && (!f.quien || row.quien === f.quien)) continue;
     if (fromAbsence(f, row) && (maquina ? !(row.ultimoHecho && row.ultimoHecho.maquina === maquina) : !complete)) continue;
