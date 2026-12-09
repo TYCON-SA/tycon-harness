@@ -46,7 +46,8 @@ const segundos = (ms) => String(Math.round(ms / 100) / 10).replace('.', ',');
 function gitCon(args, opts = {}, presupuesto = presupuestoNuevo()) {
   const correr = (ms) => {
     const desde = process.hrtime.bigint();
-    try { return execFileSync('git', args, { windowsHide: true, encoding: 'utf8', timeout: ms, stdio: ['ignore', 'pipe', 'ignore'], ...opts }); } finally {
+    // con tope de salida: la lista de archivos de un repo grande pasa el de fábrica (1 MiB)
+    try { return execFileSync('git', args, { windowsHide: true, encoding: 'utf8', timeout: ms, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, ...opts }); } finally {
       presupuesto.restanteMs -= Number((process.hrtime.bigint() - desde) / 1000000n);
     }
   };
@@ -174,7 +175,7 @@ function gitMarkerAbove(dir) {
 /** Las rutas que git sigue en `root` (null si no se pudo preguntar: eso no es «no hay ninguna»). */
 function trackedFiles(root, presupuesto = presupuestoNuevo()) {
   try {
-    return gitCon(['-C', root, 'ls-files', '-z'], { maxBuffer: 64 * 1024 * 1024 }, presupuesto)
+    return gitCon(['-C', root, 'ls-files', '-z'], {}, presupuesto)
       .split('\0').filter(Boolean);
   } catch (_) { return null; }
 }
