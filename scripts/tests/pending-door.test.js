@@ -422,18 +422,20 @@ test('T14 Pendientes_DeudaEnlazada_SeCierraConElMergeDeSync @T-596: cuando sync 
   assert.strictEqual(por('T-3').estado, 'sin-empezar', 'la enlazada a T-12 no');
 });
 
-test('T-731P1 Pendientes_TituloCorto @t-731 — el pendiente nace con su título corto: short, o el título si entra en 70 letras; más largo y sin short, no se anota', async () => {
+test('T-731P1 Pendientes_TituloCorto @t-731 — el pendiente nace con su título corto: short, o el título si entra en 70 letras; más largo y sin short, recortado y avisado', async () => {
   const m = maquina();
   const corto = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 'Falta la prueba de Windows' }, m);
   assert.strictEqual(corto.ok, true, corto.detail);
   const largo = 'Falta la prueba del caso de Windows con el usuario nuevo y la carpeta compartida del equipo';
-  const sin = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-2', title: largo }, m);
-  assert.deepStrictEqual([sin.ok, sin.reason], [false, 'rechazado']);
-  assert.match(sin.detail, /pasá también el pendiente en castellano llano, corto \(short; en pending\.js, --short/);
+  // un guion de la noche no manda short: no se frena, va recortado en una palabra entera y se avisa
+  const sin = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-4', title: largo }, m);
+  assert.strictEqual(sin.ok, true, sin.detail);
+  assert.match(sin.aviso, /el título corto salió recortado/);
   const con = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-2', title: largo, short: 'Probar Windows con un usuario nuevo' }, m);
   assert.strictEqual(con.ok, true, con.detail);
   const malo = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-3', title: 'x', short: 'a'.repeat(71) }, m);
   assert.deepStrictEqual([malo.ok, malo.reason], [false, 'rechazado']);
   const filas = JSON.parse(fs.readFileSync(path.join(m.stateDir, 'coordination', 'tablero.json'), 'utf8')).pendientes;
-  assert.deepStrictEqual(filas.map((r) => r.corto), ['Falta la prueba de Windows', 'Probar Windows con un usuario nuevo']);
+  assert.deepStrictEqual(filas.map((r) => r.corto), ['Falta la prueba de Windows', 'Falta la prueba del caso de Windows con el usuario nuevo y la…', 'Probar Windows con un usuario nuevo']);
+  assert.ok(filas.every((r) => Array.from(r.corto).length <= 70));
 });

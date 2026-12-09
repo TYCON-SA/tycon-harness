@@ -1162,7 +1162,8 @@ function boardFacts({ agents, storyOfAgent, sidOf, board, prAnswers, halfwayCard
   // una fila hecha que vuelve a tener un pedido abierto que la declara se reabre (T-731): la cerró una tanda, no el final.
   // board.js decide si vale (sólo una cerrada por sus pedidos, y con un pedido que no es de los que la cerraron)
   for (const f of (board && board.filas) || []) {
-    if (f.estado !== 'hecho' || !f.numero) continue;
+    // la que tiene su pedido anotado la mueve ese pedido: reabierta, su merge la volvería a cerrar en cada foto
+    if (f.estado !== 'hecho' || !f.numero || f.pedido) continue;
     for (const p of openPrs) {
       if (!p || !Number.isInteger(p.number) || !p.repoName || !declaredTasks(p.fullTitle || p.title, p.branch).includes(f.numero)) continue;
       const answer = (prAnswers.get(`${p.repoName}#${p.number}`) || {}).pr;
@@ -1752,10 +1753,11 @@ function rowPrsNow({ filas, memory, openPrs, sessions }) {
 // «MB-T410-t3» es la tanda 3 y no la T-3, y «T7c» no es la T-7
 const TASK_IN_BRANCH = /(?<![\p{L}\p{N}])T-?([1-9]\d*)(?![\p{L}\p{N}])/gu;
 const tasksInBranch = (branch) => [...new Set([...String(branch || '').matchAll(TASK_IN_BRANCH)].map((m) => `T-${m[1]}`))];
-// la tanda de una ficha en la rama: «wt/Lanus2-T453-t4»
-const BRANCH_BATCH = /(?<![\p{L}\p{N}])T-?\d+-t\d/u;
-// un pedido que hace una parte de su ficha lo dice: «T-516 tanda 2», «(T-117, primera parte)»
-const PARTIAL = /(?<![\p{L}])(tanda|parte)(?![\p{L}])/iu;
+// la tanda o la parte de una ficha en la rama: «wt/Lanus2-T453-t4», «wt/Loustau-3-T615-parte2», «…-tanda-3»
+const BRANCH_BATCH = /(?<![\p{L}\p{N}])(T-?\d+-t\d|tanda-?\d|parte-?\d)/iu;
+// un pedido que hace una parte de su ficha lo dice en cualquier lugar del título: «T-516 tanda 2», «(T-117, primera
+// parte)», «lo que encontró Fable en la parte 2». «El parte corto» (un informe) no es una parte
+const PARTIAL = /(?<![\p{L}])tanda(?![\p{L}])|(?<![\p{L}])parte\s+\d|(?<![\p{L}])(primera|segunda|tercera|cuarta|quinta|última)\s+parte(?![\p{L}])/iu;
 
 /**
  * Las fichas que un pedido declara como suyas: las de su rama, las del encabezado del título (hasta los dos puntos:
@@ -1768,7 +1770,7 @@ function declaredTasks(title, branch) {
   const i = t.indexOf(':');
   const head = i < 0 ? '' : t.slice(0, i);
   const tail = (/\(([^()]*)\)\s*\.?\s*$/.exec(t) || [])[1] || '';
-  if (PARTIAL.test(head) || PARTIAL.test(tail) || BRANCH_BATCH.test(String(branch || ''))) return [];
+  if (PARTIAL.test(t) || BRANCH_BATCH.test(String(branch || ''))) return [];
   return [...new Set([...tasksInBranch(branch), ...tasksIn(head), ...tasksIn(tail)])];
 }
 
@@ -1788,7 +1790,16 @@ function namedPrsNow({ filas, memory, openPrs }) {
     const list = out[n] || (out[n] = []);
     if (!list.some((x) => same(x, p))) list.push(p);
   };
-  for (const [n, list] of Object.entries(memory || {})) for (const p of Array.isArray(list) ? list : []) if (p && p.repo && Number.isInteger(p.numero)) push(n, p);
+  // lo recordado que sigue abierto se vuelve a mirar: un pedido que se retituló «tanda 2» o pasó a otra ficha se suelta
+  const stillOpen = new Map((openPrs || []).filter((p) => p && Number.isInteger(p.number) && p.repoName).map((p) => [`${String(p.repoName).toLowerCase()}#${p.number}`, p]));
+  for (const [n, list] of Object.entries(memory || {})) {
+    for (const p of Array.isArray(list) ? list : []) {
+      if (!p || !p.repo || !Number.isInteger(p.numero)) continue;
+      const now = stillOpen.get(`${String(p.repo).toLowerCase()}#${p.numero}`);
+      if (now && !declaredTasks(now.fullTitle || now.title, now.branch).includes(n)) continue;
+      push(n, p);
+    }
+  }
   for (const p of openPrs || []) {
     if (!p || !Number.isInteger(p.number) || !p.repoName) continue;
     // el repo por su nombre corto, como el recordado de una sesión: la identidad sale de él al preguntar

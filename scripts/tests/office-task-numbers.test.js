@@ -1675,8 +1675,29 @@ test('T-731A4 Sync_Reabierta_SoloLaCerradaPorSusPedidos @t-731 — vuelve a «cu
   assert.strictEqual(r.code, 0, r.lines.join('\n'));
   const t1 = readRows(sdir)[0];
   assert.deepStrictEqual([t1.estado, t1.realIso, t1.nota], ['curso', undefined, 'reabierta: pedido 902']);
-  // cuando entra el 902, se cierra de nuevo
+  // la misma reapertura otra vez no repite la nota
+  board.sync(sdir, [{ tipo: 'reabierta', clave: 'reabierta:repo-a#902', tarea: 'T-1', pedido: { repo: 'repo-a', numero: 902 }, at: later + 1 }], { now: later + 1, complete: true });
+  assert.strictEqual(readRows(sdir)[0].nota, 'reabierta: pedido 902');
+  // cuando entra el 902, se cierra de nuevo, como lo arma la oficina (el 901 ya se olvidó al cerrarse)
   const end = NOW + 180000;
-  board.sync(sdir, [{ tipo: 'merge', clave: 'merge:repo-a#901,repo-a#902', tarea: 'T-1', pedido: { repo: 'repo-a', numero: 902 }, at: end }], { now: end, complete: true });
+  board.sync(sdir, [{ tipo: 'merge', clave: 'merge:repo-a#902', tarea: 'T-1', pedido: { repo: 'repo-a', numero: 902 }, at: end }], { now: end, complete: true });
   assert.strictEqual(readRows(sdir)[0].estado, 'hecho');
+  // una foto atrasada que todavía lo muestra abierto no la reabre
+  board.sync(sdir, [{ tipo: 'reabierta', clave: 'reabierta:repo-a#902', tarea: 'T-1', pedido: { repo: 'repo-a', numero: 902 }, at: end + 1 }], { now: end + 1, complete: true });
+  assert.strictEqual(readRows(sdir)[0].estado, 'hecho');
+});
+
+test('T-731B3 Sync_SesionRetoma_SacaElSinSesion @t-731 — el hecho curso o firma saca el «Sin sesión: …» que dejó freeRows; otro qué falta queda', () => {
+  const sdir = stateDir();
+  board.save(sdir, { pendientes: [row('Suelta', { corto: 'A', quien: 'Sin sesión', falta: 'Sin sesión: se paró Sand. Hay que darle otra.' }), row('Con lo suyo', { corto: 'B', falta: 'tu sí al pedido 7' })] }, { now: NOW });
+  board.sync(sdir, [{ tipo: 'curso', clave: 'curso:s2', tarea: 'T-1', quien: 'Pinto', at: NOW }, { tipo: 'curso', clave: 'curso:s3', tarea: 'T-2', quien: 'Pinto', at: NOW }], { now: NOW, complete: true });
+  const [a, b] = readRows(sdir);
+  assert.deepStrictEqual([a.quien, a.falta, b.falta], ['Pinto', undefined, 'tu sí al pedido 7']);
+});
+
+test('T-731D4 Tabla_SinTablero_NoDiceCero @t-731 — sin archivo de tablero sale 2 y lo dice, no «quedan 0»', () => {
+  const sdir = stateDir();
+  const r = cli(sdir, ['table']);
+  assert.strictEqual(r.code, 2);
+  assert.match(r.out, /no hay tablero en esta máquina/);
 });

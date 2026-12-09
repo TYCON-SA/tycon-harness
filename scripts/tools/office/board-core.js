@@ -962,16 +962,19 @@ const closingPrs = (r) => { const c = r && r.ultimoHecho && typeof r.ultimoHecho
 /** ¿El hecho `reabierta` vale para esta fila? Sólo una hecha por un merge, y con un pedido que no es de los que la cerraron. */
 function reopens(r, f) {
   const prs = closingPrs(r);
-  if (!prs || r.estado !== 'hecho' || !f.pedido) return false;
+  if (!prs || r.estado !== 'hecho' || !f.pedido || r.pedido) return false;
   return !prs.includes(`${str(f.pedido.repo).toLowerCase()}#${f.pedido.numero}`);
 }
 
 function applyFact(r, f, { tz = null, maquina = null } = {}) {
+  // una sesión retomó la fila: lo que dejó freeRows («Sin sesión: …») ya no es lo que falta
+  if ((f.tipo === 'curso' || f.tipo === 'firma') && /^Sin sesión:/.test(str(r.falta))) delete r.falta;
   if (f.tipo === 'curso') { r.estado = 'curso'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; r.nota = `pedido abandonado a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; r.nota = `la ejecución se cortó a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'reabierta') {
     r.estado = 'curso';
     delete r.realIso;
+    const marca = `reabierta: pedido ${f.pedido.numero}`;
     const antes = str(r.nota);
-    r.nota = Array.from(`reabierta: pedido ${f.pedido.numero}${antes ? ` · ${antes}` : ''}`).slice(0, TEXT_MAX).join('');
+    if (!antes.startsWith(marca)) r.nota = Array.from(`${marca}${antes ? ` · ${antes}` : ''}`).slice(0, TEXT_MAX).join('');
   } else return false;
   r.ultimoHecho = { clave: f.clave, at: localIso(f.at, tz), ...(maquina ? { maquina } : {}) };
   return true;
@@ -1225,7 +1228,11 @@ function main(argv, { home = os.homedir(), out = (t) => process.stdout.write(`${
   else if (cmd === 'set-meta') res = setMeta(sdir, rest[0], rest[1], { extra: rest.length - 2, home });
   else if (cmd === 'check') res = check(sdir);
   else if (cmd === 'table') {
-    try { res = { code: 0, lines: ownerTable(readBoardRaw(sdir).raw.pendientes) }; } catch (e) { res = { code: 2, lines: [`⛔ ${e.message}`] }; }
+    try {
+      const read = readBoardRaw(sdir);
+      // sin archivo no hay tablero: «quedan 0» diría que está todo hecho
+      res = read.text === null ? { code: 2, lines: ['⛔ no hay tablero en esta máquina: no hay nada que mostrar'] } : { code: 0, lines: ownerTable(read.raw.pendientes) };
+    } catch (e) { res = { code: 2, lines: [`⛔ ${e.message}`] }; }
   } else if (cmd === 'photo') { const p = photo(sdir); res = p.aviso ? { code: 2, lines: [`⛔ ${p.aviso}`] } : { code: 0, lines: [p.written ? 'anoté la foto del día' : 'la foto del día ya estaba'] }; }
   else if (cmd === 'sync') {
     let facts = [];

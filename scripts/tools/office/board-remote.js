@@ -645,6 +645,8 @@ async function compartido(ctx, cmd, rest, flags) {
     // la tabla del dueño (T-731), del sitio si contesta; sin red, de la copia, y lo dice
     const leida = ctx.decision.enLinea ? await leerDelSitio(sdir, site, { zona }) : null;
     const c = leerCopia(sdir) || {};
+    // sin copia no hay tablero que mostrar: «quedan 0» diría que está todo hecho
+    if (!Array.isArray(c.filas)) return { code: 2, lines: [`⛔ no pude leer el tablero del sitio${leida && leida.motivo ? ` (${leida.motivo})` : ''} y no hay una copia: no hay nada que mostrar`] };
     const lines = core.ownerTable(rawDeLaCopia(sdir).raw.pendientes, { now, tz: zona });
     if (!leida || leida.clase !== 'ok') lines.push('', `ℹ️ ${lineaDeCopia(c)}: no pude leerlo ahora${leida && leida.motivo ? ` (${leida.motivo})` : ''}, es la última copia`);
     return { code: 0, lines };
