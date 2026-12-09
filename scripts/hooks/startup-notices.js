@@ -55,7 +55,8 @@
 //   · al vencer el tope muere el hijo síncrono de un aviso; lo que ese hijo lanzó (una consola con su programa adentro)
 //     sigue hasta su propio plazo, como antes con el plazo de cada aviso.
 //
-// Uso: node startup-notices.js [--tool claude|codex] [--check]     (el evento por la entrada, como todo gancho)
+// Uso: node startup-notices.js [--tool claude|codex] [--check]     (el evento por la entrada, como todo gancho;
+//      --check no la lee)
 // Sale 0 siempre, salvo la comprobación con algo roto (2) y un caso raro: sin corredor de fondo y con un aviso trabado
 // en algo que no vuelve, el gancho sale a la fuerza; lo que iba a decir sale entero con el próximo mensaje.
 
@@ -135,9 +136,13 @@ function dispatchable(list) {
 }
 
 /** Escribe la lista decidida de una herramienta. `entries`: `[{ name, matcher }]`. La llaman apply-hooks y el despliegue de Codex. */
-function writeList(tool, entries, { env = process.env, file = listPath(tool, env) } = {}) {
+function writeList(tool, entries, { env = process.env, file = listPath(tool, env), shapes = null } = {}) {
   const clean = entries.map((e) => ({ name: e.name, matcher: e.matcher || '' }));
-  writeAtomic(file, JSON.stringify({ tool, written_at: new Date().toISOString(), notices: clean }, null, 1) + '\n');
+  // `shapes`: la forma de los grupos del registro cuando se prendió (el aplicador la usa al apagar, para que cada grupo
+  // que se vació vuelva con su filtro y su orden de claves)
+  const body = { tool, written_at: new Date().toISOString(), notices: clean };
+  if (shapes && typeof shapes === 'object' && Object.keys(shapes).length) body.shapes = shapes;
+  writeAtomic(file, JSON.stringify(body, null, 1) + '\n');
   return file;
 }
 

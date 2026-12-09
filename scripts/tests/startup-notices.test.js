@@ -489,8 +489,8 @@ test('T24 Check_NoLeeLaEntrada_DesdeUnaConsolaNoQuedaEsperando', async () => {
 
 test('T25 Aplicador_RegistroConElFiltroPrimero_PrenderYApagarVuelveExacto', () => {
   // la visita del 9/12 en Windows: el registro de la máquina tenía cada grupo con `matcher` antes que `hooks` (la forma en
-  // que lo escribe Claude Code). Prender vacía el grupo de los avisos y se borra; apagar lo creaba con el otro orden
-  // como Windows: ahí el grupo con filtro queda vacío al prender (en Mac le queda el arreglo del arranque)
+  // que lo escribe Claude Code). Prender vacía el grupo de los avisos y se borra; apagar lo creaba con el otro orden.
+  // Corre como Windows: ahí el grupo con filtro queda vacío al prender (en Mac le queda el arreglo del arranque)
   const WIN = ['--platform', 'windows'];
   const home = tmp('startup-apply-order-');
   const settings = path.join(home, '.claude', 'settings.json');
@@ -503,4 +503,35 @@ test('T25 Aplicador_RegistroConElFiltroPrimero_PrenderYApagarVuelveExacto', () =
   assert.ok(/"matcher": "startup\|resume\|clear",\s*"hooks"/.test(off1), 'el registro de la prueba tiene el filtro primero');
   apply(home, settings, '1', WIN);
   assert.strictEqual(apply(home, settings, '0', WIN), off1, 'apagar vuelve exacto, con el orden de claves del archivo');
+});
+
+test('T26 Aplicador_RegistroMixto_PrenderYApagarVuelveExacto', () => {
+  // la revisión del arreglo de T25: con órdenes mezclados (un grupo ajeno con el otro orden, sólo un evento reescrito) o
+  // el filtro escrito en otro orden, el grupo que se vacía al prender tiene que volver con su forma. Como Windows (T25)
+  const WIN = ['--platform', 'windows'];
+  const matcherFirst = (g) => (g.matcher === undefined ? g : Object.assign({ matcher: g.matcher }, g));
+  const hooksFirst = (g) => (g.matcher === undefined ? g : Object.assign({ hooks: g.hooks }, g));
+  const firstEvent = (s) => Object.keys(s.hooks)[0];
+  const cases = {
+    'del aplicador más un grupo ajeno con el filtro primero': (s) => { s.hooks[firstEvent(s)].unshift({ matcher: 'Ajena', hooks: [{ type: 'command', command: 'echo ajeno' }] }); },
+    'todo con el filtro primero más un grupo ajeno con los ganchos primero': (s) => {
+      for (const ev of Object.keys(s.hooks)) s.hooks[ev] = s.hooks[ev].map(matcherFirst);
+      s.hooks[firstEvent(s)].unshift({ hooks: [{ type: 'command', command: 'echo ajeno' }], matcher: 'Ajena' });
+    },
+    'sólo el arranque con el filtro primero': (s) => { s.hooks.SessionStart = s.hooks.SessionStart.map(matcherFirst); for (const ev of Object.keys(s.hooks)) if (ev !== 'SessionStart') s.hooks[ev] = s.hooks[ev].map(hooksFirst); },
+    'el filtro del arranque escrito en otro orden': (s) => { for (const g of s.hooks.SessionStart) if (g.matcher === 'startup|resume|clear') g.matcher = 'clear|resume|startup'; },
+  };
+  for (const [name, edit] of Object.entries(cases)) {
+    const home = tmp('startup-apply-mixed-');
+    const settings = path.join(home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    apply(home, settings, '0', WIN);
+    const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    edit(s);
+    fs.writeFileSync(settings, JSON.stringify(s, null, 2) + '\n');
+    const off1 = apply(home, settings, '0', WIN);
+    apply(home, settings, '1', WIN);
+    apply(home, settings, '1', WIN);
+    assert.strictEqual(apply(home, settings, '0', WIN), off1, `${name}: apagar vuelve exacto`);
+  }
 });
