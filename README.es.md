@@ -16,7 +16,7 @@ Así, cada equipo termina trabajando con sus agentes a su manera, y el cliente r
 
 Y el problema crece a medida que se les delega más: tareas más largas y varios agentes a la vez. Para el desarrollador, seguir todo lo que hacen se vuelve cada vez más difícil. Y cuanto menos se puede revisar lo que hacen, más necesario es un proceso que se cumpla aunque nadie esté mirando.
 
-Para eso creamos TYCON Harness, un SDLC agéntico. Cubre el ciclo de vida completo del software, desde el requerimiento hasta la operación en producción. Y rodea a cada agente de IA con un arnés: le marca el camino, decide qué puede hacer y qué no, y lo frena cuando se equivoca.
+Para eso creamos Arnés TYCON, un SDLC agéntico. Cubre el ciclo de vida completo del software, desde el requerimiento hasta la operación en producción. Y rodea a cada agente de IA con un arnés: le marca el camino, decide qué puede hacer y qué no, y lo frena cuando se equivoca.
 
 El arnés lleva a cada agente por un proceso definido, paso por paso, y ningún paso se saltea en silencio. Todo arranca con un requerimiento: una funcionalidad nueva, un cambio o un error para corregir. El agente escribe una historia junto con quien lo pidió: qué se pide y qué tiene que cumplir. Lo hace con un método de especificación de requerimientos guiado por IA. La historia se valida y con ella se arma un plan. Si hay pantalla, el agente arma una maqueta, que se aprueba junto con el plan. El plan se aprueba antes de programar. Después el agente escribe las pruebas, antes que el código, y el arnés verifica ese orden. Antes de sumarse al resto, ese código y sus pruebas los revisan otros agentes, distintos del que los escribió y cada uno con sus propias reglas. Y antes de cerrar, se prueba funcionando y se compara con la maqueta aprobada. Las pruebas también se prueban: el arnés rompe el código a propósito y verifica que alguna falle.
 
@@ -34,7 +34,7 @@ Así, cada trabajo que pasa por el proceso queda con su historia, sus pruebas, q
 
 Cada organización lo ajusta a su medida: sus reglas, sus revisores y quién aprueba qué.
 
-Y el ciclo no termina ahí. Cada noche, TYCON Harness busca vulnerabilidades en los componentes de terceros que usa cada producto y avisa de cada una para que se decida; si se decide arreglarla, se crea una tarea para el equipo. También puede vigilar los errores de producción y dejar un diagnóstico listo. En ambos casos, decide el administrador. Además, aprende del trabajo de todos los días. Mira qué controles frenaron de más o dejaron pasar algo. Cuando un control frena trabajo que estaba bien, se corrige, se convierte en un aviso o se retira, con la aprobación del administrador. Así el control sigue siendo útil. Y mira cómo trabajan los desarrolladores con los agentes. Con eso propone mejoras a sus reglas y a su forma de trabajar. Ninguna se aplica sin que el administrador la apruebe.
+Y el ciclo no termina ahí. Cada noche, el arnés busca vulnerabilidades en los componentes de terceros que usa cada producto y avisa de cada una para que se decida; si se decide arreglarla, se crea una tarea para el equipo. También puede vigilar los errores de producción y dejar un diagnóstico listo. En ambos casos, decide el administrador. Además, aprende del trabajo de todos los días. Mira qué controles frenaron de más o dejaron pasar algo. Cuando un control frena trabajo que estaba bien, se corrige, se convierte en un aviso o se retira, con la aprobación del administrador. Así el control sigue siendo útil. Y mira cómo trabajan los desarrolladores con los agentes. Con eso propone mejoras a sus reglas y a su forma de trabajar. Ninguna se aplica sin que el administrador la apruebe.
 
 Un administrador configura y sigue el SDLC desde un sitio web. El sitio lo instala cada organización en su propia infraestructura. Todo lo que se mide queda ahí, y es ella la que decide quién lo ve. Cada cambio de configuración queda registrado, con quién lo pidió. La organización decide si, antes de aplicarse, lo tiene que aprobar otra persona. Desde el sitio, el administrador define cómo trabaja el equipo, sigue y mide lo que pasa, y decide.
 
@@ -54,7 +54,7 @@ Funciona con los agentes de programación más usados, como Claude Code, Codex y
 
 Y es de código abierto: sin costo de licencia, y el código se puede revisar entero. Se puede empezar en una sola máquina, sin sitio, y sumar después el equipo, el sitio y la revisión nocturna.
 
-Los agentes aportan la velocidad. TYCON Harness aporta el método, la calidad y el control. Juntos, hacen ingeniería de software con IA.
+Los agentes aportan la velocidad. El arnés aporta el método, la calidad y el control. Juntos, hacen ingeniería de software con IA.
 
 **¿Querés arrancar ya?** [El arnés en un minuto](getting-started/one-minute.es.md): el primer día en tres pasos y
 las palabras que usa.
