@@ -85,7 +85,9 @@ if ($NodeMajor -lt 18) { Write-Error "Node $NodeMajor detectado; se requiere >= 
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
     Write-Error "npm no esta en PATH."; exit 1
 }
-if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+# `claude` de consola sólo hace falta para registrar repos (abajo, fuera de -ToolOnly): la instalación del arnés llama con
+# -ToolOnly, y quien usa sólo la extensión de VS Code no tiene ese `claude`; el gancho de cada repo lo registra después
+if (-not $ToolOnly -and -not (Get-Command claude -ErrorAction SilentlyContinue)) {
     Write-Error "El CLI 'claude' no esta en PATH. Instala Claude Code primero."; exit 1
 }
 
@@ -97,7 +99,56 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 $CodegraphCmd = Get-Command codegraph -ErrorAction SilentlyContinue
-if (-not $CodegraphCmd) { Write-Error "codegraph no quedo en PATH tras la instalacion."; exit 1 }
+# npm deja los programas globales en su carpeta (en Windows, %APPDATA%\npm; fuera de Windows, <prefijo>/bin). El instalador
+# de Node la suma al PATH sólo del usuario que lo instaló, y una ventana abierta antes no la ve: en un usuario nuevo
+# codegraph queda instalado y «no está». Se lo busca ahí y se suma esa carpeta a esta sesión. En Windows, si falta en el
+# PATH del usuario, se suma también ahí (lo mismo que hace el instalador de Node), para las sesiones nuevas y su gancho.
+if (-not $CodegraphCmd) {
+    # node escribe en UTF-8: con la página de códigos de la consola, una carpeta con tilde o eñe se leería mal
+    $prevEncoding = [Console]::OutputEncoding
+    try { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $npmPrefix = (& npm config get prefix 2>$null | Select-Object -Last 1 | Out-String).Trim() }
+    finally { [Console]::OutputEncoding = $prevEncoding }
+    $npmBin = if ($IsWindows) { $npmPrefix } else { Join-Path $npmPrefix 'bin' }
+    if ($npmPrefix -and (Test-Path -LiteralPath $npmBin -PathType Container)) {
+        $env:PATH = $npmBin + [IO.Path]::PathSeparator + $env:PATH
+        $CodegraphCmd = Get-Command codegraph -ErrorAction SilentlyContinue
+        if ($CodegraphCmd -and $IsWindows) {
+            try {
+                # el PATH del usuario se lee y se escribe tal cual está en el registro (con sus %VARIABLES% sin expandir y
+                # como REG_EXPAND_SZ): [Environment]::SetEnvironmentVariable lo dejaría expandido y como texto fijo
+                $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+                $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                $norm = { param($d) [Environment]::ExpandEnvironmentVariables("$d".Trim().Trim('"')).Replace('/', '\').TrimEnd('\') }
+                # otro nombre que $Target: PowerShell no distingue mayúsculas, y pisaría la carpeta a indexar
+                $npmBinNorm = & $norm $npmBin
+                $inUserPath = @(($raw -split ';') | Where-Object { $_ -and ((& $norm $_) -ieq $npmBinNorm) }).Count -gt 0
+                if (-not $inUserPath) {
+                    $key.SetValue('Path', ($(if ($raw) { $raw.TrimEnd(';') + ';' } else { '' }) + $npmBin), [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                    $key.Close()
+                    $notice = ''
+                    # que las ventanas que se abran desde ahora (el Explorador, el menú Inicio) lean el PATH nuevo; si el aviso
+                    # falla, el PATH ya quedó escrito: lo ven al cerrar sesión
+                    try {
+                        if (-not ('Tycon.EnvBroadcast' -as [type])) {
+                            Add-Type -Namespace Tycon -Name EnvBroadcast -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint Msg, System.UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out System.UIntPtr lpdwResult);'
+                        }
+                        $result = [UIntPtr]::Zero
+                        # devuelve 0 si no llegó (vencido el plazo u otro error): eso también es un aviso que no se dio
+                        if ([Tycon.EnvBroadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result) -eq [IntPtr]::Zero) { throw 'SendMessageTimeout devolvio 0' }
+                    } catch { $notice = ' (no pude avisarle a Windows: las ventanas nuevas lo ven despues de cerrar sesion)' }
+                    Write-Host "   sume $npmBin (los programas globales de npm) al PATH del usuario: las ventanas abiertas antes lo ven al reabrirse.$notice"
+                } else {
+                    $key.Close()
+                    # la carpeta ya estaba en el PATH del usuario, pero esta ventana se abrió antes: tampoco la ve hasta reabrir
+                    Write-Host "   sume $npmBin (los programas globales de npm) a esta sesion: ya estaba en el PATH del usuario, y las ventanas abiertas antes lo ven al reabrirse."
+                }
+            } catch {
+                Write-Host "   no pude sumar $npmBin al PATH del usuario ($($_.Exception.Message)): sumala a mano; codegraph quedo instalado ahi."
+            }
+        }
+    }
+}
+if (-not $CodegraphCmd) { Write-Error "codegraph no quedo en PATH tras la instalacion (tampoco en la carpeta de globales de npm)."; exit 1 }
 $CodegraphBin = $CodegraphCmd.Source
 Write-Host "   codegraph $(codegraph --version 2>$null) -> $CodegraphBin"
 Write-Host ""
