@@ -54,7 +54,7 @@ function argsProblem(op, a) {
     if (!(typeof a.key === 'string' && KEY.test(a.key))) return `key es la clave del pendiente en su origen, sin espacios (es ${JSON.stringify(a.key)})`;
     if (!texto(a.title, 300) || /[\r\n]/.test(a.title)) return 'title es un texto de una línea, de hasta 300 caracteres';
     if (a.detail != null && !texto(a.detail)) return `detail, si viene, es un texto de hasta ${TEXT_MAX} caracteres`;
-    if (a.story != null && !texto(a.story, 80)) return 'story, si viene, es el id de la historia';
+    if (a.story != null && (!texto(a.story, 80) || /\s/.test(a.story))) return 'story, si viene, es el id de la historia, sin espacios (al listar se lee del último renglón y un espacio lo corta)';
     if (a.short != null && (!texto(a.short, 70) || /[\r\n]/.test(a.short))) return 'short, si viene, es el pendiente en castellano llano: un renglón de hasta 70 caracteres';
     return null;
   }
@@ -161,15 +161,16 @@ function listSync(args = {}, opts = {}) {
  * La historia que un conector de plataforma escribió al crear, en el último renglón de la descripción
  * (`Historia: <id>`), o null: así la devuelve al listar sin otro campo en la plataforma. La descripción puede llegar en
  * HTML (Azure DevOps la guarda así si alguien la edita en la web: cada bloque es un renglón) o en markdown con la
- * puntuación escapada (`Historia\: 9\.4`). Un «Historia:» en el medio del detalle, o seguido de una frase, no cuenta:
- * el id de una historia no lleva espacios.
+ * puntuación escapada (`Historia\: 9\.4`). Si el editor de la web junta el detalle y la historia en un solo bloque,
+ * «Historia: <id>» al final del texto vale igual. Un «Historia:» en el medio del detalle, o seguido de una frase, no
+ * cuenta: el id de una historia no lleva espacios. El espacio duro (U+00A0, `&nbsp;`, `&#160;`) cuenta como espacio.
  */
 function historiaDeLaDescripcion(texto) {
   const t = String(texto == null ? '' : texto)
     .replace(/<br\s*\/?>|<\/?(?:div|p|li|ul|ol|h[1-6]|tr|table|blockquote|pre)\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\\([\\`*_{}[\]()#+\-.!:|>~])/g, '$1')
+    .replace(/&nbsp;|&#160;|&#xa0;|\u00a0/gi, ' ').replace(/&amp;/g, '&').replace(/\\([\\`*_{}[\]()#+\-.!:|>~])/g, '$1')
     .replace(/\r/g, '').replace(/\s+$/, '');
-  const m = t.match(/(?:^|\n)[ \t]*Historia:[ \t]*(\S+)[ \t]*$/);
+  const m = t.match(/(?:^|\s)Historia:[ \t]*(\S+)[ \t]*$/);
   return m && m[1].length <= 80 ? m[1] : null;
 }
 

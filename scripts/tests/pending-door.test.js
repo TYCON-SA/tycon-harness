@@ -163,6 +163,10 @@ module.exports = { run(op, args) {
   const r = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 'x', place: { repo: 'otro/repo' } }, opts);
   assert.deepStrictEqual([r.ok, r.reason], [false, 'rechazado']);
   assert.match(r.detail, /place no se pasa/);
+  // una historia con espacios no se podría leer al listar: se rechaza al crear (T-618)
+  const s = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-2', title: 'x', story: '9.4 login' }, opts);
+  assert.deepStrictEqual([s.ok, s.reason], [false, 'rechazado']);
+  assert.match(s.detail, /sin espacios/);
 });
 
 test('T4 Pendientes_ConectorFueraDelContrato_NoMedido @T-596', () => {
@@ -526,4 +530,11 @@ test('T17 Pendientes_HistoriaDeLaDescripcion @T-618: la historia sale del rengl�
   assert.strictEqual(h('el detalle\n\nHistoria\\: 9\\.4'), '9.4');
   // una frase después de «Historia:» no es un id
   assert.strictEqual(h('el detalle\n\nHistoria: fue larga y la cuento acá'), null);
+  // la web de Azure DevOps puede juntar el detalle y la historia en un solo bloque
+  assert.strictEqual(h('<div>el detalle Historia: 9.4</div>'), '9.4');
+  // el espacio duro, como carácter o como entidad
+  assert.strictEqual(h('el detalle\n\nHistoria:\u00a09.4'), '9.4');
+  assert.strictEqual(h('<p>Historia: 9.4</p><p>&#160;</p>'), '9.4');
+  // una palabra que termina en «historia:» no abre la historia
+  assert.strictEqual(h('el detalle\n\nPrehistoria: 9.4'), null);
 });

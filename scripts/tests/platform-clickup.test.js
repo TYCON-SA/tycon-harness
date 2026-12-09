@@ -658,6 +658,11 @@ test('T39 ClickUp_Pending_CreateOnceListClose @fix-T-596', async (t) => {
   assert.deepStrictEqual(l.value.map((x) => `${x.kind} ${x.key} ${x.title} ${x.state}`).sort(), ['deuda DEF-12 falta la prueba abierto', 'propuesta-guia G-4 una guía abierto']);
   // la historia vuelve al listar: crear la escribe al final de la descripción
   assert.deepStrictEqual(l.value.map((x) => [x.key, x.story]).sort(), [['DEF-12', '9.5'], ['G-4', undefined]]);
+  // con la puntuación escapada en el markdown, la historia se lee igual
+  m.st.escapaMarkdown = true;
+  const escapada = await m.pendiente('pending.list', {});
+  assert.deepStrictEqual(escapada.value.map((x) => [x.key, x.story]).sort(), [['DEF-12', '9.5'], ['G-4', undefined]]);
+  m.st.escapaMarkdown = false;
   l = await m.pendiente('pending.list', { kind: 'propuesta-guia' });
   assert.deepStrictEqual(l.value.map((x) => x.key), ['G-4']);
   // cerrar: comenta el motivo y la pasa al estado cerrado de su lista; ya no se lista, y otra vez no falla
