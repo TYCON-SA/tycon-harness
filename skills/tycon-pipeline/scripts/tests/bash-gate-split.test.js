@@ -185,3 +185,22 @@ test('T16 Split_BashGateModulesAreSensitive @story-8.163 @ac-16 — lo nuevo que
   assert.deepStrictEqual(noSensibles, [], 'todo lo nuevo que carga el freno es sensible');
   for (const m of modulos()) assert.ok(esSensible(`skills/tycon-pipeline/scripts/lib/${m}`), `lib/${m} es sensible`);
 });
+
+// 🔴 Falla con: cargar la lectura de la entrada (lib/bash-gate-stdin.js) sin mirar que traiga la función. Vacía o sin
+//    compilar, el freno no tenía quien leyera el comando y lo dejaba pasar sin mirarlo; tiene que frenar y nombrarla.
+test('BashGate_StdinRotaOVacia_Frena — la parte que lee la entrada, vacía o sin compilar, frena y se nombra', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'bash-gate-stdin-rota-'));
+  try {
+    const copia = path.join(raiz, 'skills', 'tycon-pipeline', 'scripts');
+    fs.cpSync(SCRIPTS, copia, { recursive: true, filter: (f) => !f.includes(`${path.sep}tests${path.sep}`) && !f.endsWith(`${path.sep}tests`) });
+    const entrada = JSON.stringify({ tool_name: 'Bash', session_id: 'stdin-rota', cwd: raiz, tool_input: { command: 'ls' } });
+    for (const roto of ['', 'module.exports = {']) {
+      fs.writeFileSync(path.join(copia, 'lib', 'bash-gate-stdin.js'), roto);
+      const r = spawnSync(process.execPath, [path.join(copia, 'on-bash-write-gate.js')], { input: entrada, encoding: 'utf8', env: { ...process.env, HOME: raiz, USERPROFILE: raiz } });
+      assert.equal(r.status, 2, `${JSON.stringify(roto)}: frena (${r.stderr})`);
+      assert.match(r.stderr, /bash-gate-stdin\.js/, `${JSON.stringify(roto)}: dice cuál`);
+    }
+  } finally {
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
+});
