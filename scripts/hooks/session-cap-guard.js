@@ -420,7 +420,9 @@ function decidir(evento, opts = {}) {
       return { deny: false, noted: nombreSesion };
     });
     if (d && Object.prototype.hasOwnProperty.call(d, 'deny')) return d;
-    if (d && d.code === 'busy') return niega('no-pude-contar', `No abro otra sesión de fondo: otra apertura de sesión en curso en esta máquina; probá en unos segundos. ${salida}.`);
+    // Vencido también entre dos frenos: si el que tiene el candado tarda en contar lo que espera revisión (hasta 5 s), el
+    // segundo se niega aunque haya lugar. Falla del lado seguro: no abre de más, y reintentar alcanza
+    if (d && d.code === 'busy') return niega('no-pude-contar', `No abro otra sesión de fondo: otra apertura de sesión en curso en esta máquina; probá en unos segundos (si es de una apertura que murió, el candado se libera solo a los 2 minutos). ${salida}.`);
     const motivo = String((d && d.message) || 'sin respuesta').replace(/: no la abrí\.$/, '');
     const candado = path.join(path.dirname(C.coordinationDir(base.home)), 'coordination-open.lock');
     return niega('no-pude-contar', `No abro otra sesión de fondo: no pude tomar el candado de las aperturas en ${candado} (${motivo}), y sin él no se cuenta a ciegas. ${salida}.`);

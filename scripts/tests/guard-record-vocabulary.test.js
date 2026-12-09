@@ -41,7 +41,7 @@ const { SIGNATURES } = require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'
 // el motivo en el pedido); si baja, se baja este número.
 const NO_LEIDOS = 32;
 
-const CARPETAS = ['scripts', 'skills', 'integrations'];
+const CARPETAS = ['scripts', 'skills', 'integrations', '.githooks'];
 const AFUERA = /(^|\/)(tests?|fixtures|node_modules|cases|guard-libs|\.bench)(\/|$)/;
 
 function productores(raiz) {
@@ -54,7 +54,7 @@ function productores(raiz) {
       const rel = path.relative(raiz, p).split(path.sep).join('/');
       if (AFUERA.test(rel)) continue;
       if (e.isDirectory()) walk(p);
-      else if (/\.(js|sh)$/.test(e.name) && rel !== 'scripts/lib/guard-record.js') {
+      else if ((/\.(js|sh)$/.test(e.name) || (rel.startsWith('.githooks/') && !/\./.test(e.name))) && rel !== 'scripts/lib/guard-record.js') {
         const texto = fs.readFileSync(p, 'utf8');
         if (/guard-record|closing-record/.test(texto)) out.push({ rel, texto });
       }
@@ -121,12 +121,10 @@ function valoresJs(rel, textoCrudo) {
   // sin comentarios (un tipo en JSDoc no es un registro), con los renglones en su lugar
   const texto = textoCrudo.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/^\s*\/\/.*$/gm, '');
   const consts = constantes(texto);
-  const vistos = new Set();
   for (const m of texto.matchAll(/[{,]\s*freno\s*[:,}]/g)) {
     const obj = objetoAlrededor(texto, m.index + m[0].indexOf('freno'));
     // sólo lo que va al registro: un objeto con freno y veredicto (otros objetos usan `freno` para otra cosa)
-    if (!obj || vistos.has(obj + m.index) || !/[{,]\s*veredicto\s*[:,}]/.test(obj)) continue;
-    vistos.add(obj + m.index);
+    if (!obj || !/[{,]\s*veredicto\s*[:,}]/.test(obj)) continue;
     const f = propiedad(obj, 'freno', consts);
     // `{ freno, regla, … }` que pasa de largo lo que recibe (el envoltorio de cierre): lo que lleva lo mide su llamador
     if (!f || (f.noLeido === 'freno')) continue;
@@ -162,30 +160,50 @@ function palabrasBash(linea) {
   for (const m of linea.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|([^\s;&|)]+)/g)) {
     const w = m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3];
     if (m[3] !== undefined && /^(#|\|\||&&)/.test(m[3])) break;
-    out.push(/[$`]/.test(w) && m[2] === undefined ? null : w);
+    out.push({ valor: /[$`]/.test(w) && m[2] === undefined ? null : w, crudo: m[0] });
   }
   return out;
 }
 
-/** Los valores de un .sh: las llamadas a su `constancia`. */
+/** Los valores de un guion de shell: las llamadas a su `constancia` y las llamadas directas al registro. */
 function valoresSh(rel, texto) {
-  const def = /constancia\(\)\s*\{[\s\S]{0,2500}?--guard\s+([a-z-]+)/.exec(texto);
-  if (!def) return [];
-  const freno = def[1];
-  const posiciones = freno === 'safety-guard' ? { 0: 'regla', 1: 'veredicto', 5: 'escape', 6: 'motivo' } : { 0: 'regla', 1: 'veredicto' };
-  const out = [{ clase: 'freno', valor: freno, rel, renglon: renglon(texto, def.index) }];
+  const out = [];
   const lineas = texto.split('\n');
-  lineas.forEach((l, i) => {
-    const sinComentario = l.replace(/^\s*#.*$/, '');
-    for (const m of sinComentario.matchAll(/(?:^|[;&|{(]|\bthen|\belse|\bdo)\s*constancia\s+([^;&|\n]*)/g)) {
-      const args = palabrasBash(m[1]);
-      for (const [pos, clase] of Object.entries(posiciones)) {
-        if (Number(pos) >= args.length) continue;
-        const v = args[Number(pos)];
-        if (v === '') continue; // un argumento vacío es «sin ese dato»
-        if (v === null) out.push({ clase, noLeido: m[1].trim().split(/\s+/)[Number(pos)], freno, rel, renglon: i + 1 });
-        else out.push({ clase, valor: v, freno, rel, renglon: i + 1 });
+  const def = /constancia\(\)\s*\{[\s\S]{0,2500}?--guard\s+([a-z-]+)/.exec(texto);
+  if (def) {
+    const freno = def[1];
+    const posiciones = freno === 'safety-guard' ? { 0: 'regla', 1: 'veredicto', 5: 'escape', 6: 'motivo' } : { 0: 'regla', 1: 'veredicto' };
+    out.push({ clase: 'freno', valor: freno, rel, renglon: renglon(texto, def.index) });
+    lineas.forEach((l, i) => {
+      const sinComentario = l.replace(/^\s*#.*$/, '');
+      for (const m of sinComentario.matchAll(/(?:^|[;&|{(]|\bthen|\belse|\bdo)\s*constancia\s+([^;&|\n]*)/g)) {
+        const args = palabrasBash(m[1]);
+        for (const [pos, clase] of Object.entries(posiciones)) {
+          const w = args[Number(pos)];
+          if (!w || w.valor === '') continue; // un argumento vacío es «sin ese dato»
+          if (w.valor === null) out.push({ clase, noLeido: w.crudo, freno, rel, renglon: i + 1 });
+          else out.push({ clase, valor: w.valor, freno, rel, renglon: i + 1 });
+        }
       }
+    });
+  }
+  // las llamadas directas: `guard-record.js … --guard <freno> --rule <regla> --verdict <veredicto> …`, por nombre. Los
+  // argumentos posicionales del envoltorio (`"$1"`) son lo que mide su llamador, arriba
+  const POR_NOMBRE = { '--rule': 'regla', '--verdict': 'veredicto', '--reason': 'motivo', '--escape': 'escape' };
+  lineas.forEach((l, i) => {
+    if (/^\s*#/.test(l) || !/guard-record|LIB_CONSTANCIA|\$lib/.test(l) || !/--guard\s/.test(l)) return;
+    const args = palabrasBash(l.slice(l.indexOf('--guard')));
+    const g = args[1];
+    if (!g || g.valor === null) { out.push({ clase: 'freno', noLeido: g ? g.crudo : '(nada)', rel, renglon: i + 1 }); return; }
+    const freno = g.valor;
+    out.push({ clase: 'freno', valor: freno, rel, renglon: i + 1 });
+    for (let k = 2; k < args.length; k++) {
+      const clase = POR_NOMBRE[args[k].valor];
+      if (!clase) continue;
+      const w = args[k + 1];
+      if (!w || /^"?\$\{?[0-9]/.test(w.crudo)) continue;
+      if (w.valor === null) out.push({ clase, noLeido: w.crudo, freno, rel, renglon: i + 1 });
+      else out.push({ clase, valor: w.valor, freno, rel, renglon: i + 1 });
     }
   });
   return out;
@@ -236,7 +254,7 @@ function revisar(valores) {
 }
 
 function valoresDe(raiz) {
-  return productores(raiz).flatMap(({ rel, texto }) => (rel.endsWith('.sh') ? valoresSh(rel, texto) : valoresJs(rel, texto)));
+  return productores(raiz).flatMap(({ rel, texto }) => (rel.endsWith('.js') ? valoresJs(rel, texto) : valoresSh(rel, texto)));
 }
 
 test('T1 Contrato_LiteralesDeLosProductores_EnLaLista @story-10.2 @ac-1', () => {
@@ -246,6 +264,8 @@ test('T1 Contrato_LiteralesDeLosProductores_EnLaLista @story-10.2 @ac-1', () => 
   const frenosVistos = new Set(leidos.filter((v) => v.clase === 'freno').map((v) => v.valor));
   for (const f of ['safety-guard', 'test-scope-guard', 'engram-manifest', 'pr-uno-por-repo', 'session-cap-guard', 'on-pre-commit'])
     assert.ok(frenosVistos.has(f), `la prueba no ve a ${f}: ${[...frenosVistos].join(', ')}`);
+  // y los que llaman al registro directo, también desde un guion sin extensión fuera de scripts/
+  assert.ok(leidos.some((v) => v.rel === '.githooks/pre-commit-checks' && v.valor === 'could-not-look'), 'la prueba no ve la llamada directa de .githooks/pre-commit-checks');
   const { rojos } = revisar(valores);
   assert.deepStrictEqual(rojos, [], `valores fuera de su lista:\n${rojos.join('\n')}`);
 });
@@ -264,12 +284,14 @@ test('T2 Contrato_LiteralFuera_NombraValorClaseYArchivo @story-10.2 @ac-2', () =
       'constancia() { printf x | node "$lib/guard-record.js" --guard test-scope-guard --rule "$1" --verdict "$2"; }',
       'constancia regla-inventada bloqueo',
       'constancia "$RULE" paso',
+      'printf x | node "$LIB_CONSTANCIA" --guard internal-history --rule inventada --verdict bloqueo --cmd-stdin',
     ].join('\n'));
     const { rojos, noLeidos } = revisar(valoresDe(raiz));
     assert.deepStrictEqual(rojos.sort(), [
       'escape «inventado» no lo anota el registro (scripts/hooks/juguete.js:2)',
       'freno «no-existe» no está en FRENOS (scripts/hooks/juguete.js:4)',
       'motivo «otro» no está en MOTIVOS de session-cap-guard (scripts/hooks/juguete.js:3)',
+      'regla «inventada» no está en las reglas de internal-history (scripts/hooks/juguete.sh:4)',
       'regla «regla-inventada» no está en las reglas de test-scope-guard (scripts/hooks/juguete.sh:2)',
     ]);
     assert.deepStrictEqual(noLeidos, ['scripts/hooks/juguete.sh:3 regla="$RULE"']);

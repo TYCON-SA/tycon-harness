@@ -493,3 +493,36 @@ test('T24 CapGuard_SinPermiso_Niega @story-10.2 @ac-10', POSIX_PERMS, () => {
     assert.match(d.message, /candado de las aperturas/);
   } finally { fs.chmodSync(dir, 0o755); }
 });
+
+// 🔴 Falla con: dos procesos que encuentran un candado viejo lo roban los dos y pasan los dos con un solo lugar libre.
+test('T25 CapGuard_CandadoViejo_DosALaVez_PasaUno @story-10.2 @ac-7 @ac-9', async () => {
+  const { spawn } = require('child_process');
+  const uno = (t, name) => new Promise((resolve) => {
+    const event = { hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: `s-${name}`, cwd: t.root, tool_input: { command: `claude --bg -n ${name} -- x` } };
+    const p = spawn(process.execPath, [GUARD], { env: { PATH: process.env.PATH, HOME: t.home, USERPROFILE: t.home, ...t.env } });
+    p.on('close', (code) => resolve(code));
+    p.stdin.end(JSON.stringify(event));
+  });
+  for (let i = 0; i < 10; i += 1) {
+    const t = toy({ cap: 5, busy: 4 });
+    fs.mkdirSync(LOCK(t), { recursive: true });
+    const viejo = new Date(Date.now() - 3 * 60000);
+    fs.utimesSync(LOCK(t), viejo, viejo);
+    const codes = await Promise.all([uno(t, 'a'), uno(t, 'b')]);
+    assert.deepStrictEqual(codes.sort(), [0, 2], `vuelta ${i}: ${codes}`);
+  }
+});
+
+// 🔴 Falla con: quien tardó y perdió el candado borra al terminar el que tomó otro.
+test('T26 CapGuard_SueltaSoloElPropio @story-10.2 @ac-6', () => {
+  const t = toy();
+  const r = C.withOpenLock(t.home, 100, () => {
+    // otro lo robó mientras tanto y lo volvió a tomar
+    fs.rmdirSync(LOCK(t));
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    fs.mkdirSync(LOCK(t));
+    return 'hecho';
+  });
+  assert.strictEqual(r, 'hecho');
+  assert.ok(fs.existsSync(LOCK(t)), 'el candado del otro sigue');
+});

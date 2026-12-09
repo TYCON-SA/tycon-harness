@@ -32,7 +32,7 @@ function laboratorio(t) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_AGENTS_DIR: path.join(home, 'no-existe') };
   delete env.TYCON_SKILLS_DIR;
   const correr = (args) => spawnSync(process.execPath, [RUNNER, ...args], { env, encoding: 'utf8', timeout: 60000 });
-  const cargar = (args) => spawnSync(process.execPath, ['-e', `require(${JSON.stringify(RUNNER)}); console.log('vivo'); process.exitCode = 7;`, '--', ...args], { env, encoding: 'utf8', timeout: 60000 });
+  const cargar = (args) => spawnSync(process.execPath, ['-e', `require(${JSON.stringify(RUNNER)}); console.log('vivo'); process.exitCode = 7;`, '--', 'relleno', ...args], { env, encoding: 'utf8', timeout: 60000 });
   return { correr, cargar };
 }
 
@@ -56,6 +56,7 @@ test('T2 AdvisorRunner_OpcionDesconocida_Sale2 @story-10.2 @ac-12', (t) => {
     [['--baseline', 'quizas'], /--baseline acepta write, check/],
     [['--only=x'], /no conozco la opción --only=x|«--only=x» no se lee/],
     [['suelto'], /no esperaba «suelto»/],
+    [['--write'], /--write va sólo con --reclassify/],
   ]) {
     const r = L.correr(args);
     assert.strictEqual(r.status, 2, `${args.join(' ')}: ${r.stdout}${r.stderr}`);

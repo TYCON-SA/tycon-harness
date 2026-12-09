@@ -1872,6 +1872,8 @@ function problemaDeArgumentos(args) {
     if (a.startsWith('-')) return `no conozco la opción ${a}`;
     return `no esperaba «${a}»`;
   }
+  // `--write` sólo dice algo con `--reclassify`: sola, el examen correría entero
+  if (args.includes('--write') && !args.includes('--reclassify')) return '--write va sólo con --reclassify';
   return null;
 }
 
