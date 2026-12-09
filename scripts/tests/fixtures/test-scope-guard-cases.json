@@ -2974,6 +2974,48 @@
    "herramienta": "PowerShell",
    "grupo": "T-720",
    "nota": "saltear el valor de -ExecutionPolicy no esconde una suite lanzada con -Command"
+  },
+  {
+   "cmd": "pwsh -ep Bypass -File \"$env:USERPROFILE\\\\x.ps1\"",
+   "espera": "pasa",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "-ep es la forma corta de -ExecutionPolicy"
+  },
+  {
+   "cmd": "pwsh -ex Bypass -Command \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "-ex también: su valor se saltea y la suite se ve"
+  },
+  {
+   "cmd": "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"$env:USERPROFILE\\\\x.ps1\"",
+   "espera": "pasa",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "-WindowStyle lleva un valor, como -ExecutionPolicy"
+  },
+  {
+   "cmd": "pwsh -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "con dos opciones con valor, la suite se sigue viendo"
+  },
+  {
+   "cmd": "pwsh -NoProfile -ExecutionPolicy Bypass \"$env:USERPROFILE\\\\x.ps1\"",
+   "espera": "pasa",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "pwsh 7 corre la primera palabra suelta como guion (-File es su opción por defecto)"
+  },
+  {
+   "cmd": "powershell -NoProfile -ExecutionPolicy Bypass npm test",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "PowerShell 5.1 corre la primera palabra suelta como comando"
   }
  ]
 }

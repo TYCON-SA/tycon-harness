@@ -357,6 +357,19 @@ function saltarOpciones(w, i, conValor) {
   return i;
 }
 
+// Las opciones de pwsh y de powershell.exe que llevan un valor, por su nombre entero y las formas cortas que aceptan (un
+// prefijo que no se confunde con otra opción). `-Command`, `-EncodedCommand` y `-File` se tratan aparte
+const PWSH_CON_VALOR = [
+  ['executionpolicy', 2, ['-ep']], ['windowstyle', 2, ['-w']], ['workingdirectory', 3, ['-wd']], ['inputformat', 3, ['-if']],
+  ['outputformat', 2, ['-o', '-of']], ['version', 2, ['-v']], ['configurationname', 4, []], ['settingsfile', 2, []],
+  ['custompipename', 3, []], ['psconsolefile', 3, []],
+];
+function opcionDePwshConValor(o) {
+  if (!/^-[a-z]+$/.test(o)) return false;
+  const n = o.slice(1);
+  return PWSH_CON_VALOR.some(([nombre, minimo, alias]) => alias.includes(o) || (n.length >= minimo && nombre.startsWith(n)));
+}
+
 /**
  * ¿Un texto armado al correr puede esconder un comando de pruebas? Sí si usa variables, o si una sustitución `$( … )`
  * nombra una herramienta. Lo que imprime una sustitución que no nombra ninguna (`eval "$(ssh-agent -s)"`) no se cuenta.
@@ -495,12 +508,14 @@ function programaDe(w, ctx, out, seg) {
         return t ? adentro(t, true) : opaco('no pude leer el texto codificado');
       }
       if (/^-(?:f|file)$/.test(o)) return;
-      // `-ExecutionPolicy Bypass` (o `-ep`, `-ex…`): su valor no es la primera palabra de un comando; sin saltearlo,
-      // `pwsh -ExecutionPolicy Bypass -File "$env:…\x.ps1"` se leía como el comando `Bypass …` y, con la variable de la
-      // ruta, frenaba de más
-      if (o === '-ep' || (o.length >= 3 && 'executionpolicy'.startsWith(o.slice(1)) && o.startsWith('-ex'))) { i += 1; continue; }
-      // sin `-Command`, la primera palabra suelta y lo que sigue: PowerShell 5.1 lo corre como comando
-      if (!/^-/.test(o)) return adentroDe(resto.slice(i), true);
+      // las opciones que llevan un valor (`-ExecutionPolicy Bypass`, `-WindowStyle Hidden`…): su valor no es la primera
+      // palabra de un comando. Sin saltearlo, `pwsh -ExecutionPolicy Bypass -File "$env:…\x.ps1"` se leía como el
+      // comando `Bypass …` (con la variable de la ruta, frenaba de más) y `pwsh -ExecutionPolicy Bypass -Command "npm test"`
+      // escondía la suite adentro de ese comando
+      if (opcionDePwshConValor(o)) { i += 1; continue; }
+      // sin `-Command`, la primera palabra suelta: pwsh (7) la corre como guion (`-File` es su opción por defecto),
+      // PowerShell 5.1 como comando
+      if (!/^-/.test(o)) return prog === 'pwsh' ? undefined : adentroDe(resto.slice(i), true);
     }
     return;
   }
