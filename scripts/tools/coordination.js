@@ -341,14 +341,19 @@ const OPENED_LAUNCH_GRACE_MS = 45000;
  * en el tope toda la ventana. Sin poder leer las fichas, no falló: sigue contando, del lado seguro.
  */
 function openFailed(home, o, now) {
-  if (now - o.at < OPENED_LAUNCH_GRACE_MS) return false;
+  // sólo la de `claude --bg` con nombre deja ficha: la de `claude -p … &` o sin nombre cuenta toda la ventana, como siempre
+  if (o.bg !== true || now - o.at < OPENED_LAUNCH_GRACE_MS) return false;
   const jobs = path.join(claudeDir(home), 'jobs');
   let dirs;
-  try { dirs = fs.readdirSync(jobs); } catch { return false; }
+  try { dirs = fs.readdirSync(jobs, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return false; }
   for (const d of dirs) {
     let j;
     try { j = JSON.parse(fs.readFileSync(path.join(jobs, d, 'state.json'), 'utf8')); } catch (e) {
-      if (e && e.code === 'ENOENT') continue;
+      if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) continue;
+      // una ficha rota de antes de la apertura no es la suya; una de después puede serlo: no se sabe, sigue contando
+      let mtime = null;
+      try { mtime = fs.statSync(path.join(jobs, d)).mtimeMs; } catch { mtime = null; }
+      if (Number.isFinite(mtime) && mtime < o.at - LAUNCHED_EARLY_MS) continue;
       return false;
     }
     const at = Date.parse(j && j.createdAt);
@@ -3579,8 +3584,10 @@ function reviewVerdict(c, { home, donde }) {
 }
 
 /** Anota una sesión recién abierta en `opened.json`, para que cuente hasta que escriba su archivo. Tira si no puede. */
-function noteOpened({ home, now, name, cwd }) {
-  writeJson(openedFile(home), [...recentOpened(home, now, []).filter((o) => o.name !== name), { name, cwd, at: now }]);
+function noteOpened({ home, now, name, cwd, bg = false }) {
+  // `bg`: la abre `claude --bg` con su nombre, que deja una ficha de fondo con ese nombre: sólo ésa puede liberar su
+  // lugar antes de la ventana si la ficha no aparece (openFailed)
+  writeJson(openedFile(home), [...recentOpened(home, now, []).filter((o) => o.name !== name), { name, cwd, at: now, ...(bg ? { bg: true } : {}) }]);
 }
 
 // ── Las sesiones que abrió `open` ──
@@ -4094,13 +4101,13 @@ function openNow(opts) {
     unlaunched = ` No la pude anotar entre las que abrió la coordinadora (${e.code || e.message}): puede preguntarle a la persona.`;
   }
   if (unlaunched) {
-    try { noteOpened({ home, now, name, cwd: where }); } catch (e) {
+    try { noteOpened({ home, now, name, cwd: where, bg: true }); } catch (e) {
       return conNota({ ok: true, message: oneLine(`${opened}. Pero no la pude anotar (${e.code || e.message}): hasta que escriba su archivo de sesión no cuenta para el tope.${unlaunched}`) });
     }
     return conNota({ ok: true, message: oneLine(`${opened}.${unlaunched}`) });
   }
   try {
-    noteOpened({ home, now, name, cwd: where });
+    noteOpened({ home, now, name, cwd: where, bg: true });
   } catch (e) {
     return conNota({ ok: true, message: oneLine(`${opened}. Pero no la pude anotar (${e.code || e.message}): hasta que escriba su archivo de sesión no cuenta para el tope.`) });
   }

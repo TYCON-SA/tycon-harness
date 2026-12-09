@@ -407,7 +407,7 @@ function decidir(evento, opts = {}) {
     if (rev.niega) return niega('revision-llena', `No abro otra sesión de fondo: ${rev.niega}. ${salida}.`);
     // Debajo del tope pasa, y cuenta desde ya: dos aperturas seguidas no pasan el tope.
     const nombreSesion = lectura.nombre && NOMBRE_OK.test(lectura.nombre) ? lectura.nombre : `sin-nombre-${hhmmss(now)}${String(now % 1000).padStart(3, '0')}`;
-    try { C.noteOpened({ home: base.home, now, name: nombreSesion, cwd: cwd || '' }); } catch (e) {
+    try { C.noteOpened({ home: base.home, now, name: nombreSesion, cwd: cwd || '', bg: lectura.porque === 'lleva --bg' && nombreSesion === lectura.nombre }); } catch (e) {
       return niega('no-pude-contar', `No abro otra sesión de fondo: no la pude anotar en ${path.join(C.coordinationDir(base.home), 'opened.json')} (${(e && (e.code || e.message)) || e}), y sin anotarla no contaría para el tope. ${salida}, o arreglá ese archivo.`);
     }
     return { deny: false, noted: nombreSesion };
