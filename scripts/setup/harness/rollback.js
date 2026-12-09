@@ -122,10 +122,13 @@ function pickClosed(list, currentSources) {
 
 // ── ayudantes de la restauración ──────────────────────────────────────────────────────────────────────────────────────
 
-/** sha256 del archivo, o null si no está. Otro error (permisos, una carpeta) tira: no se miente «no está». */
+/**
+ * sha256 del archivo, o null si no está. Un enlace que vuelve sobre sí mismo (ELOOP) no tiene contenido: cuenta como
+ * «no está», igual que en la copia (snapshot.js `readOrNull`). Otro error (permisos, una carpeta) tira: no se miente.
+ */
 function hashOf(file) {
   try { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); } catch (e) {
-    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return null;
+    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'ELOOP')) return null;
     throw e;
   }
 }
