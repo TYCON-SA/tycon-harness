@@ -24,7 +24,6 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -32,6 +31,12 @@ const LIB = path.join(__dirname, '..', 'lib');
 const FIRMA = 'trust-folder';
 const SESION = /^[\w-]+$/;
 const REINTENTOS = 3;
+
+/**
+ * La casa de la cuenta, nunca la del ambiente: con HOME cambiado, el click se buscaría en un registro y una transcripción
+ * que el agente puede escribir. La misma que usan el gancho que anota el click y session-approval.js.
+ */
+const casaPorDefecto = () => require(path.join(LIB, 'real-home.js')).casaDeLaCuenta();
 
 /** El archivo de configuración de Claude Code de la casa: `CLAUDE_CONFIG_DIR/.claude.json` o `~/.claude.json`. */
 function archivoDeClaude(casa, env = process.env) {
@@ -45,10 +50,22 @@ function archivoDeClaude(casa, env = process.env) {
  */
 function carpetaPrincipal(dir, { git = (args) => spawnSync('git', args, { encoding: 'utf8', windowsHide: true }), real = fs.realpathSync.native } = {}) {
   if (!dir || !fs.existsSync(dir)) return { problema: `${dir || '(sin carpeta)'} no existe` };
-  const r = git(['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir']);
-  if (!r || r.error || r.status !== 0) return { problema: `${dir} no es un repo de git: sólo se aprueba la carpeta principal de un repo` };
-  const comun = String(r.stdout || '').trim();
-  if (path.basename(comun) !== '.git') return { problema: `${dir} es un repo sin carpeta de trabajo: no hay carpeta que aprobar` };
+  // primero si es un repo y si tiene carpeta de trabajo: sin ella, git no contesta la pregunta de abajo
+  const b = git(['-C', dir, 'rev-parse', '--is-bare-repository']);
+  if (!b || b.error || b.status !== 0) return { problema: `${dir} no es un repo de git: sólo se aprueba la carpeta principal de un repo` };
+  if (String(b.stdout || '').trim() === 'true') return { problema: `${dir} es un repo sin carpeta de trabajo: no hay carpeta que aprobar` };
+  // su carpeta de trabajo (si es de un repo más grande) y su `.git` común
+  const r = git(['-C', dir, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']);
+  if (!r || r.error || r.status !== 0) return { problema: `${dir}: git no dijo cuál es su carpeta de trabajo` };
+  const [arriba, comun] = String(r.stdout || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  // el .git de un submódulo vive en el del repo de arriba, en `.git/modules/<nombre>`
+  if (comun && /[\\/]\.git[\\/]modules[\\/]/.test(comun)) return { problema: `${dir} es un submódulo: se aprueba el repo de arriba` };
+  if (!arriba || !comun) return { problema: `${dir}: git no dijo cuál es su carpeta de trabajo` };
+  let propia; let deArriba;
+  try { propia = real(dir); deArriba = real(arriba); } catch (e) { return { problema: `no pude resolver la carpeta de ${dir} (${e.code || e.message})` }; }
+  // una subcarpeta de un repo (la casa con sus archivos de configuración versionados, por ejemplo) no aprueba el repo entero
+  if (propia !== deArriba) return { problema: `${dir} es una subcarpeta del repo ${deArriba}: sólo se aprueba la carpeta de un repo o de una copia suya` };
+  if (path.basename(comun) !== '.git') return { problema: `${dir}: su .git común (${comun}) no está en una carpeta de trabajo; no sé qué carpeta aprobar` };
   try { return { principal: real(path.dirname(comun)) }; } catch (e) { return { problema: `no pude resolver la carpeta principal de ${dir} (${e.code || e.message})` }; }
 }
 
@@ -77,7 +94,7 @@ function leer(archivo) {
  * `enLaExtension`: está aprobada con otra forma de la misma ruta (la de la extensión de VS Code en Windows), que la
  * terminal no lee.
  */
-function estado({ casa = os.homedir(), env = process.env, carpeta, platform = process.platform, git, real } = {}) {
+function estado({ casa = casaPorDefecto(), env = process.env, carpeta, platform = process.platform, git, real } = {}) {
   const m = carpetaPrincipal(carpeta, { git, real });
   if (m.problema) return { problema: m.problema };
   const clave = claveDeTerminal(m.principal, platform);
@@ -97,6 +114,8 @@ function estado({ casa = os.homedir(), env = process.env, carpeta, platform = pr
  * `{ ok, copia }` o `{ ok: false, motivo }`.
  */
 function anotarAprobada(archivo, clave, { ahora = Date.now() } = {}) {
+  // un enlace se sigue: se reemplaza su destino, y el enlace queda como estaba
+  try { archivo = fs.realpathSync(archivo); } catch (e) { if (e.code !== 'ENOENT') return { ok: false, motivo: `no pude resolver ${archivo} (${e.code || e.message})` }; }
   for (let i = 0; i < REINTENTOS; i += 1) {
     const l = leer(archivo);
     if (l.problema) return { ok: false, motivo: l.problema };
@@ -105,17 +124,17 @@ function anotarAprobada(archivo, clave, { ahora = Date.now() } = {}) {
     datos.projects = { ...proyectos, [clave]: { ...(proyectos[clave] || {}), hasTrustDialogAccepted: true } };
     let modo = 0o600;
     try { modo = fs.statSync(archivo).mode & 0o777; } catch (_) { /* archivo nuevo */ }
-    let copia = null;
-    if (l.texto !== null) {
-      copia = `${archivo}.tycon-trust-${new Date(ahora).toISOString().replace(/[:.]/g, '-')}.bak`;
-      try { fs.writeFileSync(copia, l.texto, { mode: modo, flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') return { ok: false, motivo: `no pude guardar la copia ${copia} (${e.code || e.message}): no escribí nada` }; }
-    }
+    const copia = l.texto === null ? null : `${archivo}.tycon-trust-${new Date(ahora).toISOString().replace(/[:.]/g, '-')}.bak`;
     const tmp = `${archivo}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     try {
       fs.writeFileSync(tmp, `${JSON.stringify(datos, null, 2)}\n`, { mode: modo });
       // Claude Code reescribe este archivo seguido: si cambió desde que se leyó, se vuelve a leer y a armar
       const ahoraDice = leer(archivo);
       if (ahoraDice.problema || ahoraDice.texto !== l.texto) { fs.unlinkSync(tmp); continue; }
+      // la copia es el texto que se reemplaza ahora, el de este intento
+      if (copia) {
+        try { fs.writeFileSync(copia, l.texto, { mode: modo }); } catch (e) { fs.unlinkSync(tmp); return { ok: false, motivo: `no pude guardar la copia ${copia} (${e.code || e.message}): no escribí nada` }; }
+      }
       fs.renameSync(tmp, archivo);
     } catch (e) {
       try { fs.unlinkSync(tmp); } catch (_) { /* ya no está */ }
@@ -164,7 +183,7 @@ function pedido(cuadro, motivo) {
 /**
  * Aprueba. `{ codigo, texto }`. `oa`, `ow`, `arbol`, `git`, `real` y `ahora` se pasan en las pruebas.
  */
-function aprobar({ casa = os.homedir(), env = process.env, carpeta, platform = process.platform, sesion = env.CLAUDE_CODE_SESSION_ID, cwd = process.cwd(), pid = process.pid, ahora = Date.now(), arbol, oa, ow, git, real } = {}) {
+function aprobar({ casa = casaPorDefecto(), env = process.env, carpeta, platform = process.platform, sesion = env.CLAUDE_CODE_SESSION_ID, cwd = process.cwd(), pid = process.pid, ahora = Date.now(), arbol, oa, ow, git, real } = {}) {
   const e = estado({ casa, env, carpeta, platform, git, real });
   if (e.problema) return { codigo: 2, texto: e.problema };
   if (e.aprobada) return { codigo: 0, texto: `${e.clave} ya está aprobada para las sesiones de fondo: no cambié nada.` };
@@ -182,7 +201,7 @@ function aprobar({ casa = os.homedir(), env = process.env, carpeta, platform = p
   const w = anotarAprobada(e.archivo, e.clave, { ahora });
   if (!w.ok) { oa.devolver(casa, r.aprobacion); return { codigo: 2, texto: w.motivo }; }
   const extra = e.enLaExtension ? ' (estaba aprobada en la extensión de VS Code con otra forma de la ruta, que la terminal no lee)' : '';
-  return { codigo: 0, texto: `✓ ${e.clave} quedó aprobada para las sesiones de fondo, con todas sus copias${extra}. Copia de antes: ${w.copia || '(no había archivo)'}` };
+  return { codigo: 0, texto: `✓ ${e.clave} quedó aprobada para las sesiones de fondo, con todas sus copias${extra}. Copia de antes: ${w.copia || '(no había archivo)'}. Una sesión de Claude Code abierta puede reescribir el archivo con lo que tenía: si la sesión de fondo no abre, comprobalo con: node "${__filename}" check "${e.principal}"` };
 }
 
 function textoDelEstado(e) {
@@ -192,7 +211,7 @@ function textoDelEstado(e) {
   return `${e.clave}: sin aprobar para las sesiones de fondo.${ext} El dueño la aprueba con un click: node "${__filename}" approve "${e.principal}"`;
 }
 
-module.exports = { carpetaPrincipal, claveDeTerminal, estado, anotarAprobada, aprobar, cuadroDe, archivoDeClaude, FIRMA };
+module.exports = { carpetaPrincipal, claveDeTerminal, estado, anotarAprobada, aprobar, cuadroDe, archivoDeClaude, casaPorDefecto, FIRMA };
 
 if (require.main === module) {
   const [cmd, carpeta, ...resto] = process.argv.slice(2);

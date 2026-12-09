@@ -72,8 +72,9 @@ test('TrustFolder_Status_CopyUsesTheMainFolder_ParentDoesNotCount', (t) => {
 
 test('TrustFolder_Status_WindowsLowercaseKeyFromTheExtension_IsNotApproved', (t) => {
   const l = lab(t);
-  const winGit = () => ({ status: 0, stdout: 'c:/Users/dev/repo/.git\n' });
-  const winReal = (p) => p.replace(/\//g, '\\');
+  // la respuesta de git (sin bare, la carpeta de trabajo, el .git común) y una ruta real de Windows, en minúscula
+  const winGit = (args) => (args.includes('--is-bare-repository') ? { status: 0, stdout: 'false\n' } : { status: 0, stdout: 'c:/Users/dev/repo\nc:/Users/dev/repo/.git\n' });
+  const winReal = (p) => (p === l.repo ? 'c:\\Users\\dev\\repo' : p.replace(/\//g, '\\'));
   writeConfig(l.config, { projects: { 'c:/Users/dev/repo': { hasTrustDialogAccepted: true } } });
   const s = TF.estado({ casa: l.home, env: {}, carpeta: l.repo, platform: 'win32', git: winGit, real: winReal });
   assert.strictEqual(s.clave, 'C:/Users/dev/repo');
@@ -98,7 +99,9 @@ test('TrustFolder_Approve_WithoutClick_WritesNothingAndShowsTheBox', (t) => {
 test('TrustFolder_Approve_WithClick_WritesOneKeyKeepsTheRestBacksUpAndKeepsMode', (t) => {
   const l = lab(t);
   const original = { numStartups: 7, projects: { '/otra/carpeta': { hasTrustDialogAccepted: true, allowedTools: ['x'] }, [l.repo]: { history: ['h'] } } };
-  writeConfig(l.config, original);
+  // permisos distintos de los de fábrica (0600): así se ve que se conservan
+  writeConfig(l.config, original, 0o640);
+  if (process.platform !== 'win32') fs.chmodSync(l.config, 0o640);
   const before = fs.readFileSync(l.config, 'utf8');
   const { oa, calls } = fakeOa();
   const r = approve(l, { oa });
@@ -109,7 +112,7 @@ test('TrustFolder_Approve_WithClick_WritesOneKeyKeepsTheRestBacksUpAndKeepsMode'
   const backups = fs.readdirSync(l.home).filter((n) => /^\.claude\.json\.tycon-trust-.*\.bak$/.test(n));
   assert.strictEqual(backups.length, 1);
   assert.strictEqual(fs.readFileSync(path.join(l.home, backups[0]), 'utf8'), before, 'la copia es el archivo de antes');
-  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(l.config).mode & 0o777, 0o600, 'conserva los permisos');
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(l.config).mode & 0o777, 0o640, 'conserva los permisos');
   // ya aprobada: no pide otro click ni escribe
   const second = approve(l, { oa: fakeOa({ found: false }).oa });
   assert.strictEqual(second.codigo, 0);
@@ -159,4 +162,41 @@ test('TrustFolder_WriteApproved_ChangedWhileWriting_RetriesFromTheNewText', (t) 
   const after = readConfig(l.config);
   assert.strictEqual(after.addedMeanwhile, true, 'lo que escribió Claude Code entre medio queda');
   assert.strictEqual(after.projects[l.repo].hasTrustDialogAccepted, true);
+});
+
+test('TrustFolder_MainFolder_RefusesASubfolderABareRepoAndAPlainFolder', (t) => {
+  const l = lab(t);
+  const sub = path.join(l.repo, 'adentro');
+  fs.mkdirSync(sub);
+  assert.match(TF.carpetaPrincipal(sub).problema, /subcarpeta del repo/, 'una subcarpeta no aprueba el repo entero');
+  const bare = path.join(l.base, 'pelado');
+  git(['init', '-q', '--bare', bare], l.base);
+  assert.match(TF.carpetaPrincipal(bare).problema, /sin carpeta de trabajo/);
+  assert.strictEqual(TF.carpetaPrincipal(l.repo).principal, l.repo);
+  // un submódulo: se aprueba el repo de arriba
+  const other = path.join(l.base, 'otro');
+  fs.mkdirSync(other);
+  git(['init', '-q'], other);
+  git(['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-q', '--allow-empty', '-m', 'x'], other);
+  git(['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', other, 'modulo'], l.repo);
+  assert.match(TF.carpetaPrincipal(path.join(l.repo, 'modulo')).problema, /submódulo/);
+});
+
+test('TrustFolder_WriteApproved_SymlinkedConfig_KeepsTheLinkAndUpdatesItsTarget', (t) => {
+  if (process.platform === 'win32') { t.skip('un enlace de archivo en Windows pide modo desarrollador'); return; }
+  const l = lab(t);
+  const target = path.join(l.base, 'config-de-verdad.json');
+  writeConfig(target, { projects: {} });
+  fs.symlinkSync(target, l.config);
+  const w = TF.anotarAprobada(l.config, l.repo, { ahora: FIXED_NOW });
+  assert.strictEqual(w.ok, true, w.motivo);
+  assert.ok(fs.lstatSync(l.config).isSymbolicLink(), 'el enlace queda como estaba');
+  assert.strictEqual(readConfig(target).projects[l.repo].hasTrustDialogAccepted, true, 'se escribe el destino');
+});
+
+test('TrustFolder_DefaultHome_IsTheAccountHome_NotTheEnvironment', (t) => {
+  const before = process.env.HOME;
+  t.after(() => { if (before === undefined) delete process.env.HOME; else process.env.HOME = before; });
+  process.env.HOME = path.join(os.tmpdir(), 'casa-falsa-del-agente');
+  assert.strictEqual(TF.casaPorDefecto(), os.userInfo().homedir, 'el click se busca en la casa de la cuenta, aunque cambie HOME');
 });

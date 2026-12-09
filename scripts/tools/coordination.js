@@ -3702,11 +3702,15 @@ function reusable({ home, env, arnes, repo, name, branch, slot, live }) {
 
 // El mensaje cuando Claude Code no abrió una copia o un puesto por no estar aprobado: la carpeta queda, y dice cómo
 // aprobarla, cómo reintentar ahí y cómo soltarla si no se va a usar.
-function untrustedFolder({ name, repo, branch, slot, copy, where, said }) {
+function untrustedFolder({ name, repo, branch, slot, copy, where, said, mainApproved = false }) {
   const kind = slot ? `un puesto de ${repo}` : `una copia de ${repo}`;
   const q = pasteQuote;
   const retry = `node ${q(__filename)} open --name ${q(name)} --repo ${q(repo)}${branch ? ` --branch ${q(branch)}` : ''}${slot ? ' --slot' : ''} --reuse -- <el mismo encargo>`;
-  return `Claude Code no abrió la sesión: la carpeta ${where} (${kind}) no está aprobada en esta versión de Claude Code, que pide aprobar cada copia y cada puesto aparte, aunque la principal lo esté.${said} ${byClick(repo)} Si aun así no abre, la aprueba una persona una vez: cd ${q(where)} y claude, aceptá si pregunta y salí con /exit. Después volvé a abrir la sesión en esa misma carpeta: ${retry}. ${leftBehind({ slot, copy })} No reintenté.`;
+  // con la principal ya aprobada, el click no cambia nada: esta versión pide la copia aparte, y la aprueba una persona
+  const how = mainApproved
+    ? 'La principal ya está aprobada y esta versión pide la copia aparte: la aprueba una persona una vez'
+    : `${byClick(repo)} Si aun así no abre, la aprueba una persona una vez`;
+  return `Claude Code no abrió la sesión: la carpeta ${where} (${kind}) no está aprobada en esta versión de Claude Code.${said} ${how}: cd ${q(where)} y claude, aceptá si pregunta y salí con /exit. Después volvé a abrir la sesión en esa misma carpeta: ${retry}. ${leftBehind({ slot, copy })} No reintenté.`;
 }
 
 // Cómo la aprueba el dueño sin consola: con un click en el cuadro de la coordinadora, para el repo y todas sus copias
@@ -3919,7 +3923,10 @@ function openNow(opts) {
       const said = line ? ` Claude Code dijo: «${line}».` : '';
       if (!slot && !copy) return fail(`La carpeta ${where} todavía no está aprobada para Claude Code. ${byClick(where)} Mientras tanto, la sesión la abre el dueño y yo le doy el encargo.${said}`);
       soltarPendiente();
-      return no(untrustedFolder({ name, repo: opts.repo, branch: opts.branch, slot, copy, where, said }));
+      // si la principal ya está aprobada, aprobarla con el click no cambia nada (trust-folder.js lo mira igual que la terminal)
+      let mainApproved = false;
+      try { mainApproved = require('./trust-folder.js').estado({ casa: home, env, carpeta: opts.repo }).aprobada === true; } catch { /* sin saberlo, se ofrece el click */ }
+      return no(untrustedFolder({ name, repo: opts.repo, branch: opts.branch, slot, copy, where, said, mainApproved }));
     }
     return fail(`El lanzador falló: ${first || (r.signal ? `lo cortó la señal ${r.signal}` : `salió con código ${r.status}`)}. No reintenté.${launchedWith(launcher)}`);
   }
