@@ -1142,7 +1142,7 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
   // la lista de la máquina de antes, si el gancho está registrado: lo que queda «como está» sigue en ella (o vuelve a su
   // registro suelto al apagar). Sin el gancho registrado la lista es vieja (un registro restaurado de una copia)
   let previousNotices = null;
-  const startupRegistered = ((settings && settings.hooks && settings.hooks.SessionStart) || []).some((g) => g && Array.isArray(g.hooks) && g.hooks.some((x) => x && typeof x.command === 'string' && /startup-notices\.js/.test(x.command)));
+  const startupRegistered = ((settings.hooks && settings.hooks.SessionStart) || []).some((g) => g && Array.isArray(g.hooks) && g.hooks.some((x) => x && typeof x.command === 'string' && /startup-notices\.js/.test(x.command)));
   if (startupHere && startupRegistered) { try { const j = JSON.parse(fs.readFileSync(require(startupFile).listPath('claude', env), 'utf8')); previousNotices = j && j.notices; } catch (_) { /* sin lista de antes */ } }
   const { decision, notices: startupNotices } = withStartupDispatch(decide(list, { env: envSw, integ, profile, minimalIds, platform, has }), { on: startupHere && startupDispatchOn(envSw), list, previous: previousNotices });
   // el intérprete de los hooks `.js`: mirando el disco, también si este instalador corre suelto
