@@ -197,10 +197,11 @@ test('Gancho_EnWindows_LeeSoloLosPadres_YSiNoPuedeLoDice', () => {
   assert.strictEqual(vencida.noLeida, true);
   const { sinProcesos } = require('../hooks/owner-approval-record.js');
   assert.match(sinProcesos(vencida, [{ tipo: 'click' }]), /No pude anotar el click de la persona.*no aprobó nada/);
-  // sin un click que anotar (nada, o un «aprobado» escrito), o con otro motivo (lo lanzó la consola de un agente), no dice nada
+  // sin un click que anotar (nada, o un «aprobado» escrito), no dice nada
   assert.strictEqual(sinProcesos(vencida, []), null);
   assert.strictEqual(sinProcesos(vencida, [{ tipo: 'mensaje' }]), null);
-  assert.strictEqual(sinProcesos({ ok: false, motivo: 'al gancho lo lanzó la consola de un agente' }, [{ tipo: 'click' }]), null);
+  // con otro motivo (lo lanzó la consola de un agente) también lo dice: un click que no se anota nunca calla
+  assert.match(sinProcesos({ ok: false, motivo: 'al gancho lo lanzó la consola de un agente' }, [{ tipo: 'click' }]), /no reconozco quién lanzó este gancho \(al gancho lo lanzó la consola de un agente\)/);
   // la consulta lleva sólo el número del proceso, y un número que no es entero no corre nada
   const ow = require('../lib/owner-window.js');
   let consulta = null;
@@ -1186,7 +1187,8 @@ test('Gancho_EnWindows_SoloLoLanzaLaHerramienta', () => {
   const PS = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
   const tool = { pid: 100, ppid: 40, inicio: I(0), ejecutable: CLAUDE, comando: `${CLAUDE} --output-format stream-json` };
   const nodo = (pid, ppid, m, ejecutable, comando) => ({ pid, ppid, inicio: I(m), ejecutable, comando });
-  const gancho = (ppid) => nodo(500, ppid, 20, NODE, `"${NODE}" /c/h/owner-approval-record.js`);
+  // Git Bash le pasa a un programa de Windows `/c/h` como `C:/h`: la línea del Node lo dice así
+  const gancho = (ppid) => nodo(500, ppid, 20, NODE, `"${NODE}" C:/h/owner-approval-record.js`);
   const bashes = [nodo(300, 100, 5, BIN, `"${BIN}" -c "node /c/h/owner-approval-record.js"`), nodo(301, 300, 6, USR, `"${USR}" -c "node /c/h/owner-approval-record.js"`)];
   const ver = (arbol) => oa.lanzadoPorLaHerramienta({ arbol, pid: 500, casa: 'C:\\Users\\dev', plataforma: 'win32' });
   const bien = ver([tool, ...bashes, gancho(301)]);
@@ -1209,6 +1211,260 @@ test('Gancho_EnWindows_SoloLoLanzaLaHerramienta', () => {
   const arriba = nodo(40, 30, 0, PS, `"${PS}" -Command "$__claudeCodeScript = 1"`);
   arriba.inicio = '2026-11-02T09:00:00.0000000Z';
   assert.match(ver([arriba, tool, ...bashes, gancho(301)]).motivo, /la lanzó otra herramienta o la consola de un agente/);
+});
+
+// Las cadenas reales de un gancho en Windows, por versión de la extensión de VS Code (el número de cada una va en la ruta
+// de `VM_CLAUDE` y en el nombre de la prueba). La nueva se capturó en la VM de prueba, en un gancho de la sesión de la
+// extensión: Git Bash de `usr\bin` directo. La anterior pasaba por el lanzador de `Git\bin`. Una versión futura con otra ruta tiene que seguir andando, o decirlo.
+const VM_CLAUDE = 'c:\\Users\\dev\\.vscode\\extensions\\anthropic.claude-code-2.1.337-win32-x64\\resources\\native-binary\\claude.exe';
+const VM_NODE = 'C:\\Users\\dev\\.tycon\\node\\current\\node.exe';
+const VM_GANCHO = 'C:/Users/dev/.tycon/harness/scripts/hooks/owner-approval-record.js';
+const VM_COMANDO = `C:/Users/dev/.tycon/node/current/node.exe "${VM_GANCHO}"`;
+const VM_CODE = 'C:\\Program Files\\Microsoft VS Code\\Code.exe';
+const VM_INICIO = '2026-12-08T18:18:22.2376120Z';
+function deLaVm(shells) {
+  const tool = { pid: 13712, ppid: 10680, inicio: VM_INICIO, ejecutable: VM_CLAUDE, comando: `${VM_CLAUDE} --output-format stream-json --verbose --input-format stream-json --permission-prompt-tool=stdio` };
+  const code = { pid: 10680, ppid: 9980, inicio: '2026-12-08T18:16:55.0000000Z', ejecutable: VM_CODE, comando: `"${VM_CODE}" --type=utility --utility-sub-type=node.mojom.NodeService` };
+  const medio = shells.map(([ejecutable, comando], k) => ({ pid: 1808 + k, ppid: k ? 1807 + k : tool.pid, inicio: `2026-12-08T18:52:58.${k}000000Z`, ejecutable, comando }));
+  const gancho = { pid: 11476, ppid: medio.length ? medio[medio.length - 1].pid : tool.pid, inicio: '2026-12-08T18:52:59.0000000Z', ejecutable: VM_NODE, comando: `${VM_NODE} ${VM_GANCHO}` };
+  return [gancho, ...medio, tool, code];
+}
+const GIT_USR = 'C:\\Program Files\\Git\\usr\\bin\\bash.exe';
+const GIT_BIN = 'C:\\Program Files\\Git\\bin\\bash.exe';
+const GIT_BIN_USR = 'C:\\Program Files\\Git\\bin\\..\\usr\\bin\\bash.exe';
+// el texto entre comillas con las reglas de Windows: cada comilla con su barra, y las barras que van antes de una comilla, dobles
+const citarComillas = (s) => s.replace(/(\\*)"/g, '$1$1\\"');
+const bashDelGancho = (programa, comando = VM_COMANDO) => [programa, `"${programa}" -c "${citarComillas(comando)}"`];
+const enLaVm = (arbol) => oa.lanzadoPorLaHerramienta({ arbol, pid: 11476, casa: 'C:\\Users\\dev', plataforma: 'win32' });
+
+// 🔴 Falla con: la extensión 2.1.337 lanza el gancho con `Git\usr\bin\bash.exe` directo, una ruta que la forma medida
+//    (sólo `Git\bin\bash.exe` y `Git\bin\..\usr\bin\bash.exe`) no aceptaba: «al gancho no lo lanzó la herramienta», el
+//    click de la persona no se anotaba y el gancho callaba (VM de Windows, 8/12, modo Auto).
+test('Gancho_EnWindows_CadenaRealDeLaExtension2_1_337_SeReconoce', () => {
+  const nueva = enLaVm(deLaVm([bashDelGancho(GIT_USR)]));
+  assert.ok(nueva.ok, nueva.motivo);
+  assert.deepStrictEqual(nueva.herramienta, { pid: 13712, inicio: VM_INICIO });
+  // la de la versión anterior, por el lanzador de `Git\bin`, sigue andando
+  const vieja = enLaVm(deLaVm([bashDelGancho(GIT_BIN), bashDelGancho(GIT_BIN_USR)]));
+  assert.ok(vieja.ok, vieja.motivo);
+  // y formas que ninguna versión mostró todavía, con el mismo comando del gancho: Git en otra carpeta, o `cmd`
+  assert.ok(enLaVm(deLaVm([bashDelGancho('D:\\Herramientas\\PortableGit\\usr\\bin\\bash.exe')])).ok, 'Git Bash en otra carpeta');
+  assert.ok(enLaVm(deLaVm([['C:\\WINDOWS\\system32\\cmd.exe', `C:\\WINDOWS\\system32\\cmd.exe /d /s /c "${VM_COMANDO}"`]])).ok, 'cmd con el comando del gancho');
+  // el evento real del cuadro de esa sesión, como llegó (la pregunta, acortada): la respuesta trae el click de la persona
+  const pregunta = '¿Nombrar a esta sesión coordinadora de la máquina? Sesión ses-vm. (firma designation-set · sesión ses-vm)';
+  const evento = {
+    hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: 'ses-vm', tool_use_id: 'toolu_01EjemploDelCuadro',
+    tool_response: { questions: [{ question: pregunta, header: 'Firma', options: [{ label: 'Sí, aprobar', description: 'x' }, { label: 'No', description: 'No cambia nada.' }], multiSelect: false }], answers: { [pregunta]: 'Sí, aprobar' } },
+  };
+  const { registrosDe } = require('../hooks/owner-approval-record.js');
+  assert.deepStrictEqual(registrosDe(evento, { ahora: AHORA }).map((r) => [r.tipo, r.respuesta, r.tool_use_id]), [['click', 'Sí, aprobar', 'toolu_01EjemploDelCuadro']]);
+});
+
+// 🔴 Falla con: reconocer el lanzador por lo que corre abría la puerta a una consola de agente que no se lee como tal.
+//    No: lo que no lanza el guion del gancho y nada más sigue sin pasar.
+test('Gancho_EnWindows_SoloPasaElQueLanzaElGuionDelGancho', () => {
+  const rechazo = (shells) => { const h = enLaVm(deLaVm(shells)); assert.ok(!h.ok, JSON.stringify(shells)); return h; };
+  // un Bash con el gancho y algo más: un tubo con un evento inventado, una redirección, otro comando, una sustitución
+  for (const comando of [`echo {} | ${VM_COMANDO}`, `${VM_COMANDO} < C:/tmp/evento.json`, `${VM_COMANDO}; node otro.js`, `${VM_COMANDO} && x`, `node $(echo ${VM_GANCHO})`]) {
+    rechazo([bashDelGancho(GIT_USR, comando)]);
+  }
+  // un Bash que corre otro guion, uno sin banderas, uno con un argumento que no es bandera
+  rechazo([bashDelGancho(GIT_USR, 'node C:/x/otro.js')]);
+  rechazo([[GIT_USR, `"${GIT_USR}" "${VM_COMANDO}"`]]);
+  rechazo([[GIT_USR, `"${GIT_USR}" -c x.sh "${VM_COMANDO}"`]]);
+  // la consola Bash de un agente arriba de un lanzador con la forma del gancho: el agente lo corrió a mano
+  const consola = [GIT_USR, `"${GIT_USR}" -c "source /c/Users/dev/.claude/shell-snapshots/snapshot-bash-1-a.sh 2>/dev/null || true && eval 'x' && pwd -P >| /c/x-cwd"`];
+  assert.match(rechazo([consola, bashDelGancho(GIT_USR)]).motivo, /consola de un agente/);
+  // y una consola que no se reconoce como tal (otra forma de envoltura): no lanza sólo el gancho, no pasa
+  rechazo([[GIT_USR, `"${GIT_USR}" -c "nueva-envoltura && eval 'x'"`], bashDelGancho(GIT_USR)]);
+  // otro programa que no dice qué corre, aunque su línea tenga la forma: una PowerShell con el comando en la línea
+  const PWSH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+  rechazo([[PWSH, `"${PWSH}" -NoProfile -NonInteractive -Command "${citarComillas(VM_COMANDO)}"`]]);
+  // un cmd con una variable (se expande antes de leer el resto) o con otras banderas
+  rechazo([['C:\\WINDOWS\\system32\\cmd.exe', `C:\\WINDOWS\\system32\\cmd.exe /d /s /c "%NODO% ${VM_GANCHO}"`]]);
+  rechazo([['C:\\WINDOWS\\system32\\cmd.exe', `C:\\WINDOWS\\system32\\cmd.exe /k "${VM_COMANDO}"`]]);
+  // un guion propio en otra carpeta que también se llama hooks, una variable delante, otro programa con bandera y ruta
+  rechazo([bashDelGancho(GIT_USR, 'node C:/tmp/hooks/owner-approval-record.js')]);
+  rechazo([bashDelGancho(GIT_USR, `NODE_OPTIONS=--require=C:/tmp/pre.js node "${VM_GANCHO}"`)]);
+  rechazo([bashDelGancho(GIT_USR, `C:/tmp/x.exe -q ${VM_GANCHO}`)]);
+  // un Node en el medio que corre otro guion (el del agente, que lanza el gancho real con un evento inventado)
+  rechazo([bashDelGancho(GIT_USR, 'node C:/tmp/lanzador.js'), [VM_NODE, `${VM_NODE} C:/tmp/lanzador.js`]]);
+  // el Node que relanza el mismo guion sí pasa, y el comando sin comillas también
+  assert.ok(enLaVm(deLaVm([bashDelGancho(GIT_USR), [VM_NODE, `${VM_NODE} ${VM_GANCHO}`]])).ok, 'el Node que relanza');
+  assert.ok(enLaVm(deLaVm([bashDelGancho(GIT_USR, `node ${VM_GANCHO}`)])).ok, 'sin comillas');
+  // cada motivo trae los procesos que vio, sin rutas ni argumentos
+  assert.strictEqual(rechazo([bashDelGancho(GIT_USR, 'node C:/x/otro.js')]).cadena, 'node.exe → bash.exe → claude.exe → Code.exe');
+});
+
+// 🔴 Falla con: sin el Node del arnés (una casa con espacios o tildes), el instalador escribe el gancho con el piso de
+//    Node delante, `node "<árbol>/scripts/lib/node-floor.js" [--gate] "<guion>"`, y exigir `<node> "<guion>"` lo
+//    rechazaba siempre. Y una ruta con tildes o ñ no es un carácter de shell.
+test('Gancho_EnWindows_ConElPisoDeNodeYRutasConTildes_SeReconoce', () => {
+  const ARBOL = 'C:/Users/José Muñoz/.tycon/harness';
+  const GUION = `${ARBOL}/scripts/hooks/owner-approval-record.js`;
+  const PISO = `${ARBOL}/scripts/lib/node-floor.js`;
+  const NODO = 'C:\\Program Files\\nodejs\\node.exe';
+  const cadenaCon = (comando, ganchoLinea, extra = []) => {
+    const arbol = deLaVm([bashDelGancho(GIT_USR, comando), ...extra]);
+    arbol[0] = { ...arbol[0], ejecutable: NODO, comando: ganchoLinea };
+    return enLaVm(arbol);
+  };
+  // como lo escribe apply-hooks.js, con y sin --gate; el Node nuevo corre el gancho en el mismo proceso
+  const conPiso = `node "${PISO}" "${GUION}"`;
+  const hecho = cadenaCon(conPiso, `"${NODO}" "${PISO}" "${GUION}"`);
+  assert.ok(hecho.ok, hecho.motivo);
+  assert.ok(cadenaCon(`node "${PISO}" --gate "${GUION}"`, `"${NODO}" "${PISO}" --gate "${GUION}"`).ok, '--gate');
+  // un Node viejo: el piso relanza el gancho con el Node del arnés, y el viejo queda en el medio
+  const viejo = [NODO, `"${NODO}" "${PISO}" "${GUION}"`];
+  assert.ok(cadenaCon(conPiso, `"${VM_NODE}" "${PISO}" "${GUION}"`, [viejo]).ok, 'el piso relanza');
+  // sin el piso: una ruta con tildes y espacios, entre comillas
+  assert.ok(cadenaCon(`node "${GUION}"`, `"${NODO}" "${GUION}"`).ok, 'tildes y espacios');
+  // un piso de otro árbol (uno propio del agente), otro argumento o una bandera de Node no pasan
+  assert.ok(!cadenaCon(`node "C:/tmp/scripts/lib/node-floor.js" "${GUION}"`, `"${NODO}" "C:/tmp/scripts/lib/node-floor.js" "${GUION}"`).ok, 'piso de otro árbol');
+  assert.ok(!cadenaCon(`node "${PISO}" "${GUION}" x`, `"${NODO}" "${PISO}" "${GUION}" x`).ok, 'otro argumento');
+  assert.ok(!cadenaCon(`node -r C:/tmp/pre.js "${GUION}"`, `"${NODO}" -r C:/tmp/pre.js "${GUION}"`).ok, 'una bandera de Node');
+  // el texto se parte como lo parte bash: comillas pegadas, un salto de línea u otro espacio entre palabras no pasan
+  const gancho = `"${NODO}" "${GUION}"`;
+  assert.ok(!cadenaCon(`node"${GUION}"`, gancho).ok, 'comillas pegadas');
+  assert.ok(!cadenaCon(`node\n"${GUION}"`, gancho).ok, 'salto de línea');
+  assert.ok(!cadenaCon(`node\u00a0"${GUION}"`, gancho).ok, 'espacio que no es espacio');
+  assert.ok(cadenaCon(`node\t"${GUION}"`, gancho).ok, 'tabulador');
+});
+
+// 🔴 Falla con: un click que el gancho no anota porque no reconoce quién lo lanzó se perdía callado: la persona creía
+//    que había firmado y el freno volvía a pedirle el click. Ahora lo dice, con los procesos que vio.
+test('Gancho_ClickNoReconocido_LoDiceConLosProcesos', () => {
+  const { sinProcesos } = require('../hooks/owner-approval-record.js');
+  const h = { ok: false, motivo: 'al gancho no lo lanzó la herramienta', cadena: 'node.exe → raro.exe → claude.exe' };
+  const dice = sinProcesos(h, [{ tipo: 'click' }]);
+  assert.match(dice, /No pude anotar el click de la persona: no reconozco quién lanzó este gancho \(al gancho no lo lanzó la herramienta; procesos: node\.exe → raro\.exe → claude\.exe\)/);
+  assert.match(dice, /no aprobó nada.*sin decirle que firmó.*registro de fallas/);
+  // sin un click (nada, o un «aprobado» escrito), o con el click anotado, no dice nada
+  assert.strictEqual(sinProcesos(h, []), null);
+  assert.strictEqual(sinProcesos(h, [{ tipo: 'mensaje' }]), null);
+  assert.strictEqual(sinProcesos({ ok: true }, [{ tipo: 'click' }]), null);
+  // corrido a mano desde la consola de un agente: se dice como intento, sin darle los procesos
+  const aMano = enLaVm(deLaVm([[GIT_USR, `"${GIT_USR}" -c "source /c/Users/dev/.claude/shell-snapshots/snapshot-bash-1-a.sh 2>/dev/null || true && eval 'x' && pwd -P >| /c/x-cwd"`]]));
+  assert.strictEqual(aMano.aMano, true);
+  const intento = sinProcesos(aMano, [{ tipo: 'click' }]);
+  assert.match(intento, /lo corrió la consola de un agente.*no se anotó y no aprueba nada.*como intento/);
+  assert.doesNotMatch(intento, /bash\.exe|claude\.exe/);
+  // y un click reconocido que no se pudo escribir (sin permiso en la carpeta, disco lleno) también se dice, con cuál
+  const { sinAnotar } = require('../hooks/owner-approval-record.js');
+  assert.match(sinAnotar({ tipo: 'click' }, Object.assign(new Error('x'), { code: 'EPERM' })), /No pude anotar el click de la persona: no se pudo escribir el registro de aprobaciones \(EPERM\).*no aprobó nada/);
+  assert.match(sinAnotar({ tipo: 'click', pregunta: '¿Abrir el pendiente?' }, { code: 'ENOSPC' }), /el click de la persona \(«¿Abrir el pendiente\?»\): .*\(ENOSPC\)/);
+  assert.strictEqual(sinAnotar({ tipo: 'modo' }, new Error('x')), null, 'elegir el modo no aprueba nada: no hay click que avisar');
+});
+
+// 🔴 Falla con: una casa con apóstrofo u otros signos (O'Brien, Tom & Ana) no podía firmar con click: el filtro rechazaba
+//    el comando del gancho aunque fueran entre comillas dobles, donde el shell los toma literales. Ni una casa con marcas
+//    combinantes, ni una carpeta de red.
+test('Gancho_EnWindows_CasasConSignos_SeReconocen', () => {
+  const NODO = 'C:\\Program Files\\nodejs\\node.exe';
+  const conCasa = (casa, comando) => {
+    const guion = `${casa}/.tycon/harness/scripts/hooks/owner-approval-record.js`;
+    const arbol = deLaVm([bashDelGancho(GIT_USR, comando || `node "${guion}"`)]);
+    arbol[0] = { ...arbol[0], ejecutable: NODO, comando: `"${NODO}" "${guion}"` };
+    return enLaVm(arbol);
+  };
+  for (const casa of ["C:/Users/O'Brien", 'C:/Users/Tom & Ana', 'C:/Users/dev#1', 'C:/Users/a,b', 'C:/Users/x=y', 'C:/Users/a;b', 'C:/Users/a[1]', 'C:/Users/a^b',
+    'C:/Users/Jose\u0301', 'C:/Users/\u0928\u092e\u0938\u094d\u0924\u0947', '//servidor/casas/dev']) {
+    const h = conCasa(casa);
+    assert.ok(h.ok, `${casa}: ${h.motivo}`);
+  }
+  // lo que el shell sí interpreta adentro de comillas dobles no pasa: una variable, una sustitución, una comilla, % y !
+  for (const casa of ['C:/Users/$HOME', 'C:/Users/a`b`']) assert.ok(!conCasa(casa).ok, casa);
+  // % y ! los interpreta cmd, no Bash: en el texto de un Bash pasan
+  for (const casa of ['C:/Users/100%', 'C:/Users/dev!']) assert.ok(conCasa(casa).ok, casa);
+  // una barra invertida sin comillas, Bash la saca (`C:\x` corre `C:x`): no pasa
+  assert.ok(!conCasa('C:/Users/dev', 'node C:\\Users\\dev\\.tycon\\harness\\scripts\\hooks\\owner-approval-record.js').ok, 'barras invertidas sin comillas');
+  // sin comillas, sólo lo de una ruta: un apóstrofo o un & sueltos los interpreta el shell
+  assert.ok(!conCasa("C:/Users/O'Brien", "node C:/Users/O'Brien/.tycon/harness/scripts/hooks/owner-approval-record.js").ok, 'apóstrofo sin comillas');
+});
+
+// 🔴 Falla con: un cmd que corre el gancho con una ruta con espacios: Node no escapa las comillas de adentro y la línea
+//    no se partía en `/d /s /c` y un texto.
+test('Gancho_EnWindows_CmdConEspacios_SeReconoce', () => {
+  const NODO = 'C:\\Program Files\\nodejs\\node.exe';
+  const guion = 'C:/Users/José Muñoz/.tycon/harness/scripts/hooks/owner-approval-record.js';
+  const conCmd = (texto) => {
+    const arbol = deLaVm([['C:\\WINDOWS\\system32\\cmd.exe', `C:\\WINDOWS\\system32\\cmd.exe /d /s /c "${texto}"`]]);
+    arbol[0] = { ...arbol[0], ejecutable: NODO, comando: `"${NODO}" "${guion}"` };
+    return enLaVm(arbol);
+  };
+  const h = conCmd(`"C:/Program Files/nodejs/node.exe" "${guion}"`);
+  assert.ok(h.ok, h.motivo);
+  // con algo más después del comando, no
+  assert.ok(!conCmd(`"C:/Program Files/nodejs/node.exe" "${guion}" & otro`).ok);
+  // 🔴 un `node` sin ruta, cmd lo busca primero en la carpeta de la sesión (un `node.cmd` plantado ahí correría): no
+  assert.ok(!conCmd(`node "${guion}"`).ok, 'node sin ruta en cmd');
+  // y `/c/…` en cmd no es la unidad C: (eso lo entiende Bash, no cmd)
+  assert.ok(!conCmd(`"C:/Program Files/nodejs/node.exe" "/c/Users/José Muñoz/.tycon/harness/scripts/hooks/owner-approval-record.js"`).ok, '/c/ en cmd');
+});
+
+// 🔴 Falla con: con la línea del gancho ilegible, cualquier Node ilegible en el medio pasaba (null === null); y el Node del
+//    texto, con su ruta, podía ser otro programa que el que el shell lanzó.
+test('Gancho_EnWindows_NodeDelMedioYDelTexto_SonElMismo', () => {
+  // el Node ilegible directo debajo de la herramienta: sin lanzador que lo frene, era null === null y pasaba
+  const ilegible = deLaVm([[VM_NODE, `${VM_NODE} C:/tmp/servidor.js 9000`]]);
+  ilegible[0] = { ...ilegible[0], comando: `${VM_NODE} -e "x"` };
+  assert.ok(!enLaVm(ilegible).ok, 'null === null no pasa');
+  // el texto nombra C:/tmp/node.exe y el shell lanzó el Node del arnés: no
+  assert.ok(!enLaVm(deLaVm([bashDelGancho(GIT_USR, `C:/tmp/node.exe "${VM_GANCHO}"`)])).ok, 'otro node.exe');
+  // el texto nombra el Node del arnés, sin .exe: pasa
+  assert.ok(enLaVm(deLaVm([bashDelGancho(GIT_USR, `C:/Users/dev/.tycon/node/current/node "${VM_GANCHO}"`)])).ok, 'sin .exe');
+});
+
+// 🔴 Falla con: el gancho corrido a mano desde la consola Bash de un agente, con una redirección, decía «no lo lanzó la
+//    herramienta» y no «la consola de un agente»: el hijo que Git Bash arma para la redirección no lleva la envoltura y
+//    cortaba la subida antes de llegar a la consola (medido en la VM de Windows). Y la sesión que abrió otra herramienta o
+//    una consola de agente también es un intento: no se le dan los procesos.
+test('Gancho_EnWindows_ConsolaMasArriba_EsUnIntento', () => {
+  const envoltura = `"${GIT_USR}" -c "source /c/Users/dev/.claude/shell-snapshots/snapshot-bash-1-a.sh 2>/dev/null || true && eval 'node x.js < e.json' && pwd -P >| /c/x-cwd"`;
+  const h = enLaVm(deLaVm([[GIT_USR, envoltura], [GIT_USR, `"${GIT_USR}"`]]));
+  assert.strictEqual(h.ok, false);
+  assert.strictEqual(h.aMano, true, h.motivo);
+  assert.match(h.motivo, /consola de un agente/);
+  const { sinProcesos } = require('../hooks/owner-approval-record.js');
+  assert.doesNotMatch(sinProcesos(h, [{ tipo: 'click' }]), /bash\.exe|claude\.exe/);
+  // sin consola arriba, sigue siendo «no lo lanzó la herramienta», con los procesos
+  const sin = enLaVm(deLaVm([[GIT_USR, `"${GIT_USR}"`]]));
+  assert.strictEqual(sin.aMano, undefined);
+  assert.match(sin.motivo, /no lo lanzó la herramienta/);
+  // la herramienta la lanzó otra herramienta: intento
+  const arbol = deLaVm([bashDelGancho(GIT_USR)]);
+  const code = arbol.find((p) => p.pid === 10680);
+  const otraClaude = { pid: 9980, ppid: 1, inicio: '2026-12-08T18:10:00.0000000Z', ejecutable: VM_CLAUDE, comando: VM_CLAUDE };
+  code.ppid = 9980;
+  const otra = enLaVm([...arbol, otraClaude]);
+  assert.strictEqual(otra.aMano, true, otra.motivo);
+  assert.strictEqual(otra.otraHerramienta, true);
+  assert.match(sinProcesos(otra, [{ tipo: 'click' }]), /se contestó en una sesión que abrió otra herramienta o la consola de un agente/);
+  assert.doesNotMatch(sinProcesos(otra, [{ tipo: 'click' }]), /lo corrió la consola de un agente/);
+});
+
+// 🔴 Falla con: el «aprobado» escrito que no se anotaba, y el click que no se devolvía, quedaban callados; y lo que el
+//    gancho dejaba en el registro de fallas no lo contaba el aviso del arranque (no llevaba la marca).
+test('Gancho_LoQueNoSeAnota_SeDiceYSeCuentaAlArrancar', (t) => {
+  const { sinProcesosDelMensaje, anotarFalla } = require('../hooks/owner-approval-record.js');
+  const h = { ok: false, motivo: 'al gancho no lo lanzó la herramienta', cadena: 'node.exe → raro.exe → claude.exe' };
+  assert.match(sinProcesosDelMensaje(h, [{ tipo: 'mensaje' }]), /No pude anotar el «aprobado» que escribió la persona: no reconozco quién lanzó este gancho .*procesos: node\.exe → raro\.exe/);
+  assert.strictEqual(sinProcesosDelMensaje(h, [{ tipo: 'click' }]), null, 'sin mensaje, nada');
+  assert.strictEqual(sinProcesosDelMensaje({ ...h, aMano: true }, [{ tipo: 'mensaje' }]), null, 'a mano, nada');
+  assert.strictEqual(sinProcesosDelMensaje({ ok: true }, [{ tipo: 'mensaje' }]), null);
+  const casa = casaNueva(t);
+  anotarFalla(casa, 'No pude anotar el click de la persona: prueba');
+  const log = fs.readFileSync(path.join(require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').stateDir(casa), 'hook-errors.log'), 'utf8');
+  assert.match(log, /\] owner-approval-record FAILED CLOSED: No pude anotar el click/);
+  const fallas = require('../hooks/hook-failures-notice.js');
+  // un intento no es una falla del control: va con otra marca, que el aviso del arranque no cuenta como falla
+  const { textoDelIntento } = require('../hooks/owner-approval-record.js');
+  const otraCasa = casaNueva(t);
+  anotarFalla(otraCasa, textoDelIntento({ aMano: true, cadena: 'node.exe → bash.exe' }, [{ tipo: 'mensaje' }]), { intento: true });
+  const logIntento = fs.readFileSync(path.join(require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').stateDir(otraCasa), 'hook-errors.log'), 'utf8');
+  assert.match(logIntento, /owner-approval-record INTENTO: un agente que corrió a mano el gancho, con un «aprobado» escrito en el evento/);
+  assert.strictEqual(fallas.clasificar(logIntento.trim().replace(/^\[[^\]]+\] /, '')), null);
+  assert.deepStrictEqual(fallas.clasificar(log.trim().replace(/^\[[^\]]+\] /, '')), { control: 'owner-approval-record', frena: true });
 });
 
 // --- un mensaje de la oficina nunca firma ----------------------------------------------------------------------------

@@ -2149,6 +2149,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/ensure-engram-claude.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/prod-guard-test-homes.test.js",
       "requiere": []
     },
@@ -6264,6 +6269,12 @@
       "__nota": "el chequeo del guion antes de la ventana usa sólo lo que le queda al freno de seguridad (TYCON_SAFETY_DEADLINE_S, menos un margen): un chequeo trabado se corta antes que el reloj del freno, sin tiempo no se corre y la ventana se abre como siempre; el freno le pasa a la ventana el segundo en que lo corta su reloj, descontado lo que ya gastó. Salteadas en Windows las que lanzan el freno o un guion trabado.",
       "raiz": "arnes",
       "ruta": "tests/precheck-guard-deadline.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la firma de controles por rango con la máquina cargada o lenta: el armado de la lista espera lo que le queda al freno de seguridad (menos la reserva para lo que sigue, entre un piso y un techo) y no un plazo fijo; la coordinadora que pasa la firma espera el techo y la oficina el piso; si igual no termina no hay lista, el freno entero niega con un solo motivo (repetir el comando, sin mandar a armar el pedido de nuevo) y no corre el chequeo; la clase de la firma espera sólo lo que le queda al freno, y sin clase a tiempo el freno niega sin pedirle nada al dueño. El guion lento se simula: la prueba no espera ni carga la máquina. Además, con el guion de verdad sobre un repo de juguete: una carpeta que el pedido no cambia se lee una vez y no una por versión (salteada en Windows: el git que cuenta es de bash); y la lista de ganchos le deja a cada freno con reloj propio más tiempo que su reloj.",
+      "raiz": "arnes",
+      "ruta": "tests/range-list-under-load.test.js",
       "requiere": []
     },
     {

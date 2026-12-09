@@ -37,6 +37,8 @@ test('SafetyGuardClock_StuckReader_Blocks — un freno que se queda esperando fr
   const r = correr('ls', { bin: binConJqLento(), env: { TYCON_SAFETY_TIMEOUT_S: '2' } });
   assert.strictEqual(r.status, 2, `salió ${r.status} en ${r.ms} ms\n${r.stderr}`);
   assert.match(r.stderr, /no terminó de mirar el comando en 2 s/);
+  // por debajo del máximo, el aviso dice que se puede subir
+  assert.match(r.stderr, /subí TYCON_SAFETY_TIMEOUT_S \(hasta 50\)/);
   assert.ok(r.ms < 15000, `tardó ${r.ms} ms`);
 });
 
@@ -73,11 +75,33 @@ test('SafetyGuardClock_BadValue_UsesDefault — un tope fuera de rango usa el de
   }
 });
 
-test('SafetyGuardClock_LeadingZero_UsesDefault — «02» o «060» no se leen como segundos', { skip: SKIP }, () => {
-  // 🔴 rojo si: un cero adelante pasa el rango → la cuenta falla o lee base 8 y el vigía espera otra cosa que la pedida.
-  const r = correr('ls', { bin: binConJqLento(), env: { TYCON_SAFETY_TIMEOUT_S: '02' } });
-  assert.strictEqual(r.status, 2, r.stderr);
-  assert.match(r.stderr, /no terminó de mirar el comando en 20 s/);
+test('SafetyGuardClock_LeadingZero_NotReadAsSeconds — «02» no se lee como 2 segundos', { skip: SKIP }, () => {
+  // 🔴 rojo si: un cero adelante pasa el rango → el vigía corta a los 2 s. El jq de juguete tarda 5 s y falla (el freno
+  // sigue con node): con «02» leído como 2 s, el reloj cortaría antes. Que un valor fuera de rango cae al de fábrica
+  // (50 s) lo mira range-list-under-load.test.js en el guion: esperar a que corte serían 50 s de prueba
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-clock-bin-'));
+  fs.writeFileSync(path.join(bin, 'jq'), `#!/bin/sh\nif [ ! -e "${bin}/ya" ]; then : > "${bin}/ya"; sleep 5; fi\nexit 1\n`, { mode: 0o755 });
+  const r = correr('ls', { bin, env: { TYCON_SAFETY_TIMEOUT_S: '02' } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /no terminó de mirar el comando/);
+});
+
+test('SafetyGuardClock_AtTheMaximum_DoesNotSayRaiseIt — con el reloj en su máximo, el aviso del corte no manda a subirlo', { skip: SKIP }, () => {
+  // 🔴 rojo si: el aviso dice «subí TYCON_SAFETY_TIMEOUT_S (hasta 50)» a quien ya la tiene en 50. Se lee del guion: el
+  // corte a los 50 s no se espera en una prueba
+  const guion = fs.readFileSync(GUARD, 'utf8');
+  assert.match(guion, /if \(\( SG_CLOCK_S < 50 \)\); then subir="subí TYCON_SAFETY_TIMEOUT_S \(hasta 50\) en el entorno de la herramienta, o "; fi/);
+  assert.match(guion, /si se repite, \$\{subir\}abrí una sesión nueva/);
+});
+
+test('SafetyGuardClock_NoTimeToSign_SaysRaiseItOnlyBelowTheMaximum — la negativa por falta de tiempo para firmar manda a subir el reloj sólo debajo de 50', () => {
+  // 🔴 rojo si: la ventana de firmas, al negar una firma aprobada por falta de tiempo, manda a subir TYCON_SAFETY_TIMEOUT_S
+  // a quien ya la tiene en 50 (o sin la variable, que de fábrica es 50)
+  const ow = require('../lib/owner-window.js');
+  for (const env of [{}, { TYCON_SAFETY_TIMEOUT_S: '50' }, { TYCON_SAFETY_TIMEOUT_S: '99' }, { TYCON_SAFETY_TIMEOUT_S: 'x' }]) {
+    assert.doesNotMatch(ow.sinTiempoParaFirmar(3000, ['f'], env).texto, /subí TYCON_SAFETY_TIMEOUT_S/, JSON.stringify(env));
+  }
+  assert.match(ow.sinTiempoParaFirmar(3000, ['f'], { TYCON_SAFETY_TIMEOUT_S: '20' }).texto, /Si se repite, subí TYCON_SAFETY_TIMEOUT_S \(hasta 50\) en el entorno de la herramienta, o abrí una sesión nueva/);
 });
 /** El registro de fallas de la casa de prueba (la carpeta del estado depende de la casa), o '' si no hay. */
 function registroDe(home) {

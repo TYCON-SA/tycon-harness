@@ -502,3 +502,96 @@ test('background_ConUnServidorAjeno_LaEsperaLoAnota', async () => {
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).espera.externo, true);
   } finally { fs.rmSync(st, { recursive: true, force: true }); }
 });
+
+// ── «falta sqlite3»: no gasta el día ────────────────────────────────────────────────────────────────────────────────
+// En Windows, winget instala sqlite3 y suma su carpeta al PATH del usuario, pero los procesos abiertos antes no lo ven:
+// la mirada previa dice «falta sqlite3». Cerrar VS Code para que tome el PATH nuevo cierra también una sesión con el
+// PATH viejo, y su cierre vuelve a mirar: ni ése ni el siguiente pueden gastar el día. Esa causa reintenta en una hora
+// y no cuenta como fallo.
+const FALTA_SQLITE = { status: 1, out: '⛔ falta sqlite3: sin él no puedo respaldar la base ni contar la memoria, y sin contar no sé si se perdió algo. No toqué nada.\n' };
+
+test('background_SinSqlite3_NoGastaElDiaNiCuentaComoFallo_yReintentaEnUnaHora', async () => {
+  const st = tmp();
+  try {
+    assert.strictEqual(await A.background({ stateDir: st, deps: deps({ pre: FALTA_SQLITE }) }), 'fallo');
+    const s = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
+    assert.strictEqual(s.causa, 'sin-sqlite3');
+    assert.ok(!s.fallos, `no cuenta como fallo (fallos: ${s.fallos})`);
+    assert.strictEqual(A.decide(base(st, { now: NOW + 30 * 60e3, pin: () => '3.7.2' })).launch, false, 'media hora después, todavía no');
+    assert.strictEqual(A.decide(base(st, { now: NOW + 61 * 60e3, pin: () => '3.7.2' })).launch, true, 'una hora después, sí: no espera el día');
+    // el cierre de VS Code para tomar el PATH nuevo: la sesión que se cierra todavía tiene el viejo y vuelve a fallar igual
+    assert.strictEqual(await A.background({ stateDir: st, deps: deps({ pre: FALTA_SQLITE, start: NOW + 61 * 60e3 }) }), 'fallo');
+    const s2 = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
+    assert.ok(!s2.fallos, `tampoco ése cuenta (fallos: ${s2.fallos})`);
+    // la próxima sesión, ya con sqlite3 a la vista, actualiza una hora después
+    assert.strictEqual(A.decide(base(st, { now: NOW + 123 * 60e3, pin: () => '3.7.2' })).launch, true);
+    assert.strictEqual(await A.background({ stateDir: st, deps: deps({ start: NOW + 123 * 60e3 }) }), 'actualizado');
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('background_SinSqlite3QueSigueFaltando_DespuesDeTresVecesEsperaUnDia', async () => {
+  const st = tmp();
+  try {
+    // un sqlite3 que de verdad no está (Linux sin instalar): no puede lanzar un proceso de fondo cada hora para siempre
+    let t = NOW;
+    for (let i = 1; i <= A.SHORT_RETRIES; i++) {
+      assert.strictEqual(await A.background({ stateDir: st, deps: deps({ pre: FALTA_SQLITE, start: t }) }), 'fallo');
+      assert.strictEqual(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).faltas, i);
+      t += 61 * 60e3;
+      assert.strictEqual(A.decide(base(st, { now: t, pin: () => '3.7.2' })).launch, true, `después de la falta ${i}, una hora`);
+    }
+    assert.strictEqual(await A.background({ stateDir: st, deps: deps({ pre: FALTA_SQLITE, start: t }) }), 'fallo');
+    const s = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
+    assert.strictEqual(s.faltas, A.SHORT_RETRIES + 1);
+    assert.ok(!s.fallos, 'sigue sin contar como fallo');
+    assert.strictEqual(A.decide(base(st, { now: t + 2 * 3600e3, pin: () => '3.7.2' })).launch, false, 'la cuarta espera un día');
+    assert.strictEqual(A.decide(base(st, { now: t + 25 * 3600e3, pin: () => '3.7.2' })).launch, true);
+    // después crece como un fallo repetido, sin tope: la sexta espera 4 días
+    fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify({ ...s, faltas: A.SHORT_RETRIES + 3, intento: new Date(t).toISOString() }));
+    assert.strictEqual(A.decide(base(st, { now: t + 3 * 24 * 3600e3, pin: () => '3.7.2' })).launch, false, 'la sexta, a los 3 días, todavía no');
+    assert.strictEqual(A.decide(base(st, { now: t + 4 * 24 * 3600e3 + 60e3, pin: () => '3.7.2' })).launch, true, 'a los 4 días, sí');
+    // si cambia la versión que fija el arnés, la espera larga no sigue: vuelve a la hora, y la cuenta arranca de nuevo
+    assert.strictEqual(A.decide(base(st, { now: t + 2 * 3600e3, pin: () => '3.8.0' })).launch, true, 'otra versión pedida: una hora');
+    assert.strictEqual(await A.background({ stateDir: st, deps: deps({ pre: FALTA_SQLITE, pin: [3, 8, 0], start: t + 2 * 3600e3 }) }), 'fallo');
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8')).faltas, 1, 'hacia otra versión, la cuenta empieza en 1');
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('background_SinSqlite3_DespuesDeFallosReales_NoSumaNiBorraLaCuenta', async () => {
+  const st = tmp();
+  try {
+    fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify({ desde: '1.20.0', hasta: '3.7.2', estado: 'terminado', salida: 1, fallos: 2, intento: new Date(NOW - 3 * 24 * 3600e3).toISOString() }));
+    assert.strictEqual(await A.background({ stateDir: st, deps: deps({ pre: FALTA_SQLITE }) }), 'fallo');
+    const s = JSON.parse(fs.readFileSync(path.join(st, A.STATUS), 'utf8'));
+    assert.strictEqual(s.fallos, 2, 'los dos fallos reales siguen; éste no suma');
+    assert.strictEqual(A.priorFailures(s, '1.20.0', '3.7.2'), 2);
+    assert.strictEqual(A.sameFailureWaiting(s, { desde: '1.20.0', hasta: '3.7.2', now: NOW + 2 * 3600e3 }), false, 'no espera días por esta causa');
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('decide_UnSinSqlite3AnotadoPorElGanchoViejo_TambienReintentaEnUnaHora', () => {
+  const st = tmp();
+  try {
+    // así lo dejó el gancho de antes en la VM: sin la causa, con un fallo sumado y el resumen de la mirada previa
+    const viejo = { desde: '1.20.0', hasta: '3.7.2', estado: 'terminado', salida: 1, fallos: 1, intento: new Date(NOW).toISOString(), resumen: FALTA_SQLITE.out.trim() };
+    fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify(viejo));
+    assert.strictEqual(A.decide(base(st, { now: NOW + 61 * 60e3, pin: () => '3.7.2' })).launch, true, 'no espera el día');
+    assert.strictEqual(A.priorFailures(viejo, '1.20.0', '3.7.2'), 0, 'el fallo que sumó no cuenta');
+    assert.strictEqual(A.sameFailureWaiting(viejo, { desde: '1.20.0', hasta: '3.7.2', now: NOW + 61 * 60e3 }), false);
+    // otro fallo de la mirada previa (sin la frase) sigue esperando el día
+    fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify({ ...viejo, resumen: '⛔ falta la herramienta de la base' }));
+    assert.strictEqual(A.decide(base(st, { now: NOW + 61 * 60e3, pin: () => '3.7.2' })).launch, false);
+    // el estado del gancho de ahora lleva formato: un fallo de la actualización entera con esa frase, sin la causa, no se
+    // toma por el viejo (no reintenta cada hora sin tope)
+    fs.writeFileSync(path.join(st, A.STATUS), JSON.stringify({ ...viejo, formato: 2 }));
+    assert.strictEqual(A.decide(base(st, { now: NOW + 61 * 60e3, pin: () => '3.7.2' })).launch, false);
+    assert.strictEqual(A.priorFailures({ ...viejo, formato: 2 }, '1.20.0', '3.7.2'), 1);
+  } finally { fs.rmSync(st, { recursive: true, force: true }); }
+});
+
+test('textos_LaFaltaDeSqlite3EsLaFraseDeEngramUpgrade', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'setup', 'engram-upgrade.js'), 'utf8');
+  assert.ok(A.SQLITE_MISSING_RE instanceof RegExp, 'el gancho exporta la frase que reconoce');
+  assert.match(src, A.SQLITE_MISSING_RE);
+  assert.match(FALTA_SQLITE.out, A.SQLITE_MISSING_RE);
+});

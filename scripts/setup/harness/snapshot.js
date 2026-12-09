@@ -116,6 +116,7 @@ function nestedMdPaths(dir) {
   return out;
 }
 
+
 /**
  * La lista fija de archivos que se copian, en rutas absolutas, sin duplicados y en un orden estable.
  * Respeta `TYCON_SETTINGS_PATH`, `CLAUDE_MD_PATH`, `CODEX_HOME`, `CODEX_AGENTS_MD_PATH` y `TYCON_GIT_HOOKS_DIR`
@@ -138,6 +139,7 @@ function files({ home = os.homedir(), env = process.env, tree } = {}) {
   const commandsDir = path.join(claude, 'commands');
   const P = require('./place.js');
   const defaultTree = P.resolvePlace({ home }).dir || P.placePath(home);
+  // el filtro mira la unión: un enlace a sí mismo con el nombre de un comando del arnés también tiraría
   const commands = [...new Set([...mdNames(path.join(tree || defaultTree, 'commands')), ...mdNames(commandsDir)])].sort();
   const list = [
     envPath(env, 'TYCON_SETTINGS_PATH') || path.join(claude, 'settings.json'),
@@ -171,7 +173,8 @@ function readOrNull(file) {
   try {
     return fs.readFileSync(file);
   } catch (e) {
-    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return null;
+    // ELOOP: un enlace que vuelve sobre sí mismo no tiene contenido (la toma lo anota; rollback.js `hashOf` igual)
+    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'ELOOP')) return null;
     throw new Error(`snapshot: no se pudo leer ${file} (${(e && e.code) || e.message})`);
   }
 }
@@ -303,8 +306,12 @@ function checkSources(sources) {
 function take({ home = os.homedir(), env = process.env, tree, reason, from = null, to = null, force = false, sources = null, protect = [], rollbackTo = null, now = new Date() } = {}) {
   if (typeof reason !== 'string' || !reason) throw new TypeError('snapshot.take: falta `reason` (install, update, apply, startup, before-rollback, uninstall…)');
   const commits = checkSources(sources);
+  const notas = [];
   const entries = files({ home, env, tree }).map((p) => {
     const buf = readOrNull(p);
+    // un enlace que no lleva a un archivo (vuelve sobre sí mismo, ELOOP, o está colgado) no tiene contenido y queda como
+    // «no existía»; se anota, sea un comando o cualquier otro archivo de la lista
+    if (buf === null) { try { fs.lstatSync(p); notas.push(`${p} es un enlace que no lleva a un archivo (vuelve sobre sí mismo o lleva a algo que no está): sin contenido, la copia lo anota como que no existía`); } catch (_) { /* no está */ } }
     return { path: p, buf, existed: buf !== null, sha256: buf === null ? null : sha256(buf) };
   });
   const hash = sha256(JSON.stringify(entries.map((e) => [e.path, e.sha256])));
@@ -358,6 +365,8 @@ function take({ home = os.homedir(), env = process.env, tree, reason, from = nul
     const manifest = {
       schema: SCHEMA, seq, from, to, reason, at: new Date(now).toISOString(), hash, sources: commits,
       open: true, opened_at: new Date(now).toISOString(), opened_by: OWNER, ...(rollbackTo ? { rollback_to: String(rollbackTo) } : {}), files: manifestFiles,
+      // lo que la copia no tomó y por qué (un enlace que vuelve sobre sí mismo): no se calla
+      ...(notas.length ? { notes: notas } : {}),
     };
     fs.writeFileSync(path.join(tmp, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
     fs.renameSync(tmp, dir);

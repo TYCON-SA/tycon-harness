@@ -965,6 +965,93 @@ test('OwnerWindow_Refirma_DelegadaSinVentana + OwnerWindow_RefirmaNoComprobada_P
   assert.strictEqual(clasificado, false);
 });
 
+// T-674: el freno no pudo comprobar la refirma (la clase no contestó o se cayó) y le pidió al dueño un cambio de control.
+// El guion clasifica otra vez al firmar: si ahora ve la refirma, usa ese Sí y firma lo que el dueño aprobó.
+// 🔴 Falla con: el guion busca sólo el pedido de la refirma, no lo encuentra y no firma (el Sí del dueño se pierde); o usa
+// un pedido de cambio de control que no aprobó una persona; o una refirma aprobada firma un cambio de control.
+test('OwnerWindow_RefirmaPedidaComoCambioDeControl_FirmaLoQueElDuenoAprobo (T-674)', (t) => {
+  const cmd = `bash ${CONTROLES} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
+  const argv = [CONTROLES, 'approve', '--root', '/r', '--base', 'main', '--out', '.tycon/control-changes/', '--for-session', 'ses-a'];
+  const guion = (casa, firma, extra = {}) => ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: DE_LA_COORD.session_id, antes: CONTROL_DEL_GUION, ...extra });
+  // la clase no contestó: la ventana del dueño, con control-change
+  let casa = casaConDesignada(t);
+  const r = pedir(casa, cmd, { evento: DE_LA_COORD, delegacion: delegacionReal(), clasificar: () => null });
+  assert.strictEqual(r.decision, 'ask', r.texto);
+  assert.strictEqual(registroVigente(casa).firma, 'control-change');
+  // el dueño dice que sí y el guion, al firmar, ve la refirma
+  const e = guion(casa, 'refresh-after-main');
+  assert.strictEqual(e.codigo, 0, e.motivo);
+  assert.strictEqual(e.via, 'ventana');
+  assert.strictEqual(e.firmada, 'control-change', 'se firma lo que el dueño aprobó');
+  assert.strictEqual(e.registro.firma, 'control-change');
+  assert.deepStrictEqual(gates(casa).filter((g) => /-signed$/.test(g.name)).map((g) => [g.name, g.via]), [['control-change-signed', 'ventana']], 'el registro dice un cambio de control, no una refirma');
+  assert.strictEqual(vigentes(casa).length, 0, 'el pedido se usó');
+  // la constancia lleva el cuadro de lo que se firmó, y el guion le pasa esa firma
+  assert.strictEqual(require('../lib/signed-record-approval.js').aprobacionDe(e, e.firmada).firma, 'control-change');
+  assert.match(fs.readFileSync(CONTROLES, 'utf8'), /withApprovalRecord\(approvalLine\(entries, by\), r, r\.firmada \|\| firma\)/, 'el guion escribe la constancia con la firma que se dio');
+  // una sola vez
+  const otra = guion(casa, 'refresh-after-main');
+  assert.notStrictEqual(otra.codigo, 0);
+  assert.match(otra.motivo, /no hay un pedido vigente/);
+  // lo mismo con el «aprobado» escrito y con un click, donde no hay ventana: el guion encuentra el pedido por su carpeta
+  for (const [via, aprobacion] of [['mensaje', {}], ['click', { tipo: 'click', tool_use_id: 'toolu_1' }]]) {
+    casa = casaNueva(t);
+    anotarAprobacion(casa, 'ses-coord', aprobacion);
+    const sinVentana = pedirSinVentana(casa, cmd, { evento: { cwd: process.cwd() } });
+    assert.deepStrictEqual([sinVentana.decision, sinVentana.via], ['allow', via], sinVentana.texto);
+    assert.strictEqual(registroVigente(casa).firma, 'control-change', via);
+    // con el click, sin los procesos de la máquina: el pedido se encuentra sólo por su carpeta
+    const f = guion(casa, 'refresh-after-main', via === 'click' ? { arbol: null } : {});
+    assert.strictEqual(f.codigo, 0, `${via}: ${f.motivo}`);
+    assert.deepStrictEqual([f.via, f.firmada], [via, 'control-change']);
+    assert.strictEqual(vigentes(casa).length, 0, `${via}: el pedido se usó`);
+  }
+  // el pedido está y lo que el guion comprueba antes lo niega (la constancia ya está en la carpeta): se dice eso, no
+  // «no hay un pedido», y el pedido queda sin usar
+  casa = casaConDesignada(t);
+  pedir(casa, cmd, { evento: DE_LA_COORD, delegacion: delegacionReal(), clasificar: () => null });
+  const yaEsta = guion(casa, 'refresh-after-main', { antes: () => ({ codigo: 1, motivo: 'ya trae esta misma firma' }) });
+  assert.deepStrictEqual([yaEsta.codigo, yaEsta.motivo], [1, 'ya trae esta misma firma']);
+  assert.strictEqual(vigentes(casa).length, 1);
+  // lo que no cambia: con el pedido de su propia firma no hay `firmada`
+  casa = casaConDesignada(t);
+  pedir(casa, cmd, { evento: DE_LA_COORD, delegacion: delegacionReal(), clasificar: () => null });
+  const propio = guion(casa, 'control-change');
+  assert.strictEqual(propio.codigo, 0, propio.motivo);
+  assert.strictEqual(propio.firmada, undefined);
+  // un pedido de cambio de control que no aprobó una persona no firma la refirma, y queda sin usar
+  for (const via of ['delegacion', 'avisado', 'automatica']) {
+    casa = casaConDesignada(t);
+    pedir(casa, cmd, { evento: DE_LA_COORD, delegacion: delegacionReal(), clasificar: () => null });
+    const archivo = path.join(ow.carpeta(casa), vigentes(casa)[0]);
+    fs.writeFileSync(archivo, JSON.stringify({ ...JSON.parse(fs.readFileSync(archivo, 'utf8')), via }));
+    const sinPersona = guion(casa, 'refresh-after-main');
+    assert.notStrictEqual(sinPersona.codigo, 0, via);
+    assert.match(sinPersona.motivo, /no lo aprobó una persona/, via);
+    assert.strictEqual(sinPersona.firmada, undefined, via);
+    assert.strictEqual(vigentes(casa).length, 1, `${via}: el pedido no se gastó`);
+    assert.deepStrictEqual(gates(casa).filter((g) => /-signed$/.test(g.name)), [], `${via}: nada firmado`);
+  }
+  // nunca al revés: una refirma que aprobó el dueño en su ventana no firma un cambio de control, y queda sin usar
+  casa = casaConDesignada(t);
+  const delDueno = pedir(casa, cmd, { evento: { ...DE_LA_COORD, cwd: '/r' }, delegacion: delegacionReal(), clasificar: () => ({ clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) }) });
+  assert.strictEqual(delDueno.decision, 'ask', delDueno.texto);
+  assert.strictEqual(registroVigente(casa).firma, 'refresh-after-main');
+  assert.notStrictEqual(guion(casa, 'control-change').codigo, 0);
+  assert.strictEqual(vigentes(casa).length, 1, 'la refirma del dueño sigue sin usar');
+  // ni la que salió por delegación
+  const SRA = require('../lib/signed-record-approval.js');
+  const modoAntes = SRA.MODO;
+  SRA.MODO = 'aviso';
+  t.after(() => { SRA.MODO = modoAntes; });
+  casa = casaConDesignada(t);
+  const delegada = pedir(casa, cmd, { evento: { ...DE_LA_COORD, cwd: '/r' }, delegacion: delegacionReal(), clasificar: () => ({ clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) }) });
+  assert.strictEqual(delegada.via, 'delegacion', delegada.texto);
+  const alReves = guion(casa, 'control-change');
+  assert.notStrictEqual(alReves.codigo, 0);
+  assert.strictEqual(vigentes(casa).length, 1, 'la refirma aprobada sigue sin usar');
+});
+
 test('OwnerWindow_VueltaExtra_ConDelegatedIgualLaVentana', (t) => {
   // --delegated ya no saca la vuelta extra del freno: la delegación es la de las listas del perfil
   const casa = casaNueva(t);
@@ -3209,7 +3296,11 @@ test('T4 Aprobacion_SinTiempoParaContestar_NoLaGasta', (t) => {
   const corto = pedirSinVentana(casa, PERDIDA, { env: enSegundos(1) });
   assert.strictEqual(corto.decision, 'deny', corto.texto);
   assert.match(corto.texto, /sin usar/, 'dice que la aprobación sigue sin usar');
-  assert.match(corto.texto, /TYCON_SAFETY_TIMEOUT_S/, 'y la salida');
+  // la salida: con el reloj de fábrica (50, el máximo) no manda a subirlo; con uno más corto, sí
+  assert.match(corto.texto, /Si se repite, abrí una sesión nueva/, 'y la salida');
+  assert.doesNotMatch(corto.texto, /TYCON_SAFETY_TIMEOUT_S/, 'el reloj ya está en su máximo');
+  const conRelojCorto = pedirSinVentana(casa, PERDIDA, { env: { ...enSegundos(1), TYCON_SAFETY_TIMEOUT_S: '20' } });
+  assert.match(conRelojCorto.texto, /subí TYCON_SAFETY_TIMEOUT_S \(hasta 50\)/);
   assert.strictEqual(vigentes(casa).length, 0, 'sin pedido escrito');
   // con tiempo, la misma aprobación firma
   const con = pedirSinVentana(casa, PERDIDA, { env: enSegundos(15) });
@@ -3906,8 +3997,7 @@ test('Windows_Verificar_NoAceptaUnaImitacion', (t) => {
   const imitaciones = {
     'otro texto en un nivel': { niveles: [[W_BIN, otroTexto], [W_USR, texto], [W_USR, texto]] },
     'otro texto en el nivel de abajo': { niveles: [[W_BIN, texto], [W_USR, texto], [W_USR, otroTexto]] },
-    'un nivel de menos': { niveles: [[W_USR, texto], [W_USR, texto]] },
-    'un nivel de más': { niveles: [[W_BIN, texto], [W_BIN, texto], [W_USR, texto], [W_USR, texto]] },
+    'dos de bin': { niveles: [[W_BIN, texto], [W_BIN, texto], [W_USR, texto], [W_USR, texto]] },
     'los niveles al revés': { niveles: [[W_USR, texto], [W_USR, texto], [W_BIN, texto]] },
     'otra carpeta de Git': { niveles: [['D:\\Git\\bin\\bash.exe', texto], [W_USR, texto], [W_USR, texto]] },
     'otro programa': { niveles: [['C:\\tmp\\bash.exe', texto], [W_USR, texto], [W_USR, texto]] },
@@ -3929,6 +4019,21 @@ test('Windows_Verificar_NoAceptaUnaImitacion', (t) => {
   assert.ok(!verificarWin(casa, 'adhoc-lane', [MARKER, 'adhoc', 'set', '{"reason":"otro motivo cualquiera"}', '--for-session', 'ses-a'], arbolGuionWin(casa, W_ADHOC)).ok, 'los argumentos');
   // nada de lo anterior gastó el pedido: el de verdad sigue sirviendo
   assert.ok(verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, arbolGuionWin(casa, W_ADHOC)).ok);
+});
+
+// 🔴 Falla con: la cuenta de niveles fija en tres (la forma de una versión). Con un nivel de menos, o con `usr\bin`
+//    directo (la extensión 2.1.337), la firma por la ventana no se reconocía. No es una imitación: un agente no puede poner
+//    niveles con el mismo texto justo debajo de la herramienta sin su consola, que dice otra cosa, en el medio.
+test('Windows_Verificar_ConsolaDeOtraVersion', (t) => {
+  const USR_DIRECTO = 'C:\\Program Files\\Git\\usr\\bin\\bash.exe';
+  const formas = { 'un nivel de menos': (texto) => [[W_USR, texto], [W_USR, texto]], 'usr\\bin directo': (texto) => [[USR_DIRECTO, texto]] };
+  for (const [que, niveles] of Object.entries(formas)) {
+    // cada forma con su pedido: verificar uno lo gasta
+    const casa = casaNueva(t);
+    assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conMensaje() }).decision, 'allow');
+    const v = verificarWin(casa, 'adhoc-lane', W_ADHOC_ARGV, arbolGuionWin(casa, W_ADHOC, { niveles: niveles(guionWin(casa, W_ADHOC)) }));
+    assert.ok(v.ok, `${que}: ${v.motivo}`);
+  }
 });
 
 test('Windows_UnPadreQueArrancoDespues_NoEsElPadre', (t) => {
