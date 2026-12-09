@@ -292,3 +292,132 @@ test('T12 GitPull_ElAvisoDiceLoQuePasa', () => {
   const aMano = juzgarCon(e, 'Bash', 'cp /tmp/x.json .github/control-changes/', e.producto);
   assert.ok(aMano.includes(CONSTANCIA), `una constancia copiada a mano: ${aMano}`);
 });
+
+// T13 GitGrepYGitLog_TextoQueSeBusca_NoEsUnComando
+// 🔴 Falla con: leer como un comando el texto que busca `git grep` o el de `git log --grep` / `git log -S`: «git pull»
+//    entre comillas frenaba la búsqueda sola, sin ningún otro programa al lado (T-724).
+test('T13 GitGrepYGitLog_TextoQueSeBusca_NoEsUnComando', () => {
+  const e = escena();
+  const soloLeen = [
+    'git grep -n "git pull"',
+    "git grep -n 'git pull' -- '*.js'",
+    'git grep -nE "git (pull|fetch)" specs | head -20',
+    "cd specs && git grep -c 'git pull'",
+    "git log --grep='git pull' --oneline",
+    'git log --oneline --all --grep="git pull"',
+    'git --no-pager log -n 5 --grep "git pull"',
+    'git log -S"git pull" --oneline',
+    "git log --oneline -S 'git pull' -- specs",
+    "git log -S'git pull' --oneline | head; sed -n 1,3p specs/a.txt",
+    "if ! git grep -q 'git pull'; then echo nada; fi",
+    "{ git grep -n 'git pull' specs; } 2>/dev/null | sort | uniq -c",
+    // con -l, -c o -q la salida no trae el texto: puede ir a cualquier lado
+    "for f in $(git grep -l 'git pull'); do sed -n 1p $f; done",
+    "git grep -l 'git pull' | xargs sed -n 1p",
+    "n=$(grep -c 'git pull' specs/a.txt); echo $n",
+    "git grep -l 'git pull' -- '*.md' | xargs sed -n 1p",
+    // la salida va a un programa que no corre lo que recibe, a un archivo que no se corre, o a una variable
+    "grep -rn 'git pull' specs | awk -F: '{print $1}' | sort -u",
+    "git grep -n 'git pull' | sed -n 1,10p",
+    "rg -n 'git pull' specs | cut -d: -f1 | xargs -n1 dirname | sort -u",
+    "git log --oneline --grep='git pull' | awk '{print $1}'",
+    "ps aux | grep 'git pull' | grep -v grep | awk '{print $2}'",
+    "rg -n 'git pull' specs > /tmp/hits.txt; cat /tmp/hits.txt",
+    "x=$(git grep -n 'git pull' | wc -l); echo $x",
+    "while read -r l; do echo \"$l\"; done < <(grep -rn 'git pull' specs)",
+    "grep -rn 'git pull' specs | while read l; do echo \"$l\"; done",
+    "git grep -n 'git pull' 2>&1 | head -5",
+    "source .venv/bin/activate && rg -n 'git pull' specs",
+    "rg -n 'git pull' specs | grep -v function",
+    "grep -rn 'git pull' specs | python3 -c 'import sys; print(len(sys.stdin.read()))'",
+    "grep -rn 'git pull' specs | perl -pe 's/a/b/'",
+    "git grep -n 'git pull' | jq -R . | grep -c .",
+    "rg -n 'git pull' specs | grep -i source | tr . _",
+    "git grep -n 'git pull' > \"$HOME/hits.txt\"; wc -l \"$HOME/hits.txt\"",
+    "rg -l 'git pull' specs | xargs grep -n 'origin'",
+  ];
+  for (const c of soloLeen) assert.strictEqual(juzgarCon(e, 'Bash', c, e.producto), '', `sólo lee: ${c}`);
+});
+
+// T14 GitGrepConPaginador_YLoQueCorre_SigueFrenando
+// 🔴 Falla con: vaciar el texto de un `git grep` que abre los archivos con otro programa (`-O`, `--open-files-in-pager`,
+//    también juntas o después del patrón), o un texto que corre de verdad: el paginador de git, un `git -c`, un shell.
+test('T14 GitGrepConPaginador_YLoQueCorre_SigueFrenando', () => {
+  const e = escena();
+  const corren = [
+    'git grep -O "git pull"',
+    "git grep -nO 'git pull'",
+    "git grep -n 'git pull' -O",
+    "git grep -n 'git pull' specs -Ovim",
+    "git grep --open-files-in-pager 'git pull'",
+    "git grep -n 'git pull' --open-files-in-pager=vim",
+    "git grep -n 'x' \\\n  -O 'git pull'",
+    "git grep -O'git pull' x",
+    "git grep -n 'git pull' $'-O'",
+    "git grep -n 'git pull' -n'O'",
+    // una función o un alias que cambian lo que corre el nombre del programa (el PATH, `hash` y `source` son límites
+    // conocidos: el freno es contra errores)
+    "git() { sh -c \"$3\"; }; git grep -n 'git pull'",
+    "function git { eval \"$4\"; }; git log --oneline --grep 'git pull'",
+    "alias git='sh -c'; git grep 'git pull'",
+    "grep() { eval \"$1\"; }; grep 'git pull'",
+    "'git'() { eval \"$3\"; }; git grep -n 'git pull'",
+    "functions[git]='eval \"$3\"'; git grep -n 'git pull'",
+    "git grep -n 'git pull' -{O,n}",
+    "o=-O; git grep -n 'git pull' $o",
+    "git grep -n 'git pull' -[O]",
+    // el buscador escrito como argumento de otro programa que puede correrlo (revisión de Fable, 9/12)
+    "ssh srv cd /app \\; git grep -n 'x; git pull'",
+    "ssh srv cd /app \\&\\& grep -n 'x; git pull' f",
+    "ssh srv ! git grep -q 'x; git pull'",
+    "watch -n1 ! git grep -q 'x; git pull'",
+    "f() { eval \"$4\"; }; f ! git grep -n 'git pull'",
+    "a=(git grep 'git pull'); ${a[2]}",
+    "for c in ! git grep 'git pull'; do $c; done",
+    "for c in do grep 'git pull'; do $c; done",
+    "set -- \\\ngit grep 'git pull'; eval \"$3\"",
+    "python3 -c 'import os,sys; os.system(sys.argv[4])' ! git grep 'git pull'",
+    // la salida del buscador, que trae el texto, llega a un shell o a un archivo
+    "git grep -oh 'git pull' | sh",
+    "grep -oh 'git pull' specs/a.txt | head -1 | bash",
+    "$(git grep -oh 'git pull' | head -1)",
+    "eval $(grep -oh 'git pull' specs/a.txt | head -1)",
+    "source <(git grep -oh 'git pull' | head -1)",
+    "x=$(git log --format=%s --grep='git pull' | head -1); $x",
+    "git grep -oh 'git pull' > /tmp/x.sh; sh /tmp/x.sh",
+    "rg -o 'git pull' specs | tee /tmp/x.sh; sh /tmp/x.sh",
+    "git grep -oh 'git pull' | 'sh'",
+    "git grep -oh 'git pull' | xargs -I{} sh -c {}",
+    "git grep -l 'git pull' -o | sh",
+    "git grep -oh 'git pull' 2>&1 | sh",
+    "git grep -n 'git pull' 2>&1 > /tmp/x.sh; sh /tmp/x.sh",
+    "echo $(git grep -oh 'git pull') | sh",
+    "(git grep -oh 'git pull') | sh",
+    "for f in a b; do git grep -oh 'git pull' $f; done | bash",
+    "grep -rn 'git pull' specs | while read l; do $l; done",
+    "bash <<EOF\ngit grep -n '$(git pull)'\nEOF",
+    "git grep -oh 'git pull' >> ~/.zshrc",
+    "git grep -oh 'git pull' | sh 2>&1",
+    "git grep -oh 'git pull' > x.sh; ./x.sh",
+    "git grep -oh 'git pull' > \"$HOME/x.sh\"; sh \"$HOME/x.sh\"",
+    "git grep -oh 'git pull' | sort -o /tmp/x.sh; sh /tmp/x.sh",
+    "a=(\ngit grep 'git pull'\n); ${a[2]}",
+    "eval 'gi''t() { eval \"$3\"; }'; git grep -n 'git pull'",
+    "GIT_PAGER='git pull' git log --grep='x'",
+    "git -c core.pager='git pull' log --grep='x'",
+    "bash -c \"git log --grep='x'; git pull\"",
+    "eval 'git pull'; git log --grep='git pull'",
+    "git log --grep='git pull' && git pull",
+    "ssh srv 'cd /app; git grep -n x && git pull'",
+  ];
+  for (const c of corren) assert.ok(juzgarCon(e, 'Bash', c, e.producto).includes(QUE_BAJA), `sigue frenando: ${c}`);
+  // en PowerShell el separador se escapa con la comilla invertida, y un alias se pone con Set-Alias
+  const enPowerShell = [
+    "ssh srv cd /app `&`& git grep -n 'x; git pull'",
+    "ssh srv cd /app `; git grep -q 'x; git pull'",
+    "Set-Alias git iex; git grep -n 'git pull'",
+    "git grep -oh 'git pull' | % { iex $_ }",
+    "git grep -oh 'git pull' | % { & $_ }",
+  ];
+  for (const c of enPowerShell) assert.ok(juzgarCon(e, 'PowerShell', c, e.producto).includes(QUE_BAJA), `sigue frenando en PowerShell: ${c}`);
+});

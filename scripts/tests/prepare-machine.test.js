@@ -60,14 +60,15 @@ test('8.187 T8 Preparar_DiceLoQueFalta_ConSuComando @story-8.187 @ac-7: una lín
   assert.match(out, /confirm-designation/);
   assert.match(out, /sin permisos/i);
   assert.match(out, /--permission-mode bypassPermissions/);
-  assert.ok(out.includes(`cd '${r1.replace(/'/g, "'\\''")}' && claude`), out);
+  // la carpeta sin aprobar se aprueba con el click del dueño (trust-folder.js), no abriendo la terminal
+  assert.ok(out.includes(`trust-folder.js' approve '${r1.replace(/'/g, "'\\''")}'`), out);
   assert.match(out, /imports/i);
   assert.ok(out.includes(`cd '${r2}' && claude`), out);
   assert.strictEqual(r.items.filter((i) => !i.ok).length, 5, out);
   for (const i of r.items.filter((x) => !x.ok)) assert.ok(i.command, `${i.text} trae su comando`);
   // Windows: las comillas de PowerShell
   const w = text(PM.check({ ...t.opts, platform: 'win32', repos: [r1] }));
-  assert.ok(w.includes(`Set-Location -LiteralPath '${r1.replace(/'/g, "''")}'; claude`), w);
+  assert.ok(w.includes(`trust-folder.js' approve '${r1.replace(/'/g, "''")}'`), w);
   // sin approvals.relay_session la coordinadora no firma: no se pide confirmarla
   const sin = toy({ profile: {}, settings: {}, prod: null });
   const out2 = text(PM.check({ ...sin.opts, repos: [] }));

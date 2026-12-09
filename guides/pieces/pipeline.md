@@ -132,7 +132,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para que una regla diga «toca pagos» sin texto libre que interprete un modelo, y nunca prometa mirar lo que el arnés no sabe mirar.
 
-**Quién la usa:** Todavía nadie en la corrida; la van a leer las reglas que suman controles.
+**Quién la usa:** Todavía nadie en la ejecución; la van a leer las reglas que suman controles.
 
 **Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, y las claves del manifiesto en `packs.test.js`
 

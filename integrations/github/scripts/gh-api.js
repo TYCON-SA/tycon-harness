@@ -10,6 +10,11 @@ const { spawnSync } = require('child_process');
 
 const no = (reason, detail) => ({ ok: false, reason, detail });
 
+// sin gh en la máquina, el «no» dice qué falta y cómo se instala: un código de error no le dice a nadie qué hacer. Sin
+// dirección web: la capa las borra del detalle
+const missingGh = (cmd) => `falta ${path.basename(cmd)} en esta máquina: se instala con «brew install gh» (Mac), `
+  + '«winget install --id GitHub.cli» (Windows) o con el paquete gh de la distribución (Linux)';
+
 // `dueño/nombre` de un repo de GitHub, que va pegado en la ruta de la API: el dueño no lleva puntos y ninguno de los
 // dos empieza con «-»; el nombre puede empezar con punto (`.github`) pero no ser «.» ni «..», que armarían otra ruta.
 const esRepoGithub = (id) => /^\w[\w-]*\/(?!\.\.?$)[\w.][\w.-]*$/.test(String(id));
@@ -33,6 +38,7 @@ function gh(ctx, method, ruta, body, { texto = false } = {}) {
   try { r = spawnSync(bin, args, { env: ctx.env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 120000, windowsHide: true }); } finally {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }
+  if (r.error && r.error.code === 'ENOENT') return { problem: no('no_medido', missingGh(cmd)) };
   if (r.error) return { problem: no('no_medido', `${cmd} no se pudo ejecutar (${r.error.code || r.error.message})`) };
   if (r.status !== 0) {
     // el texto de gh, recortado: el detalle llega a la salida (la capa lo limpia de credenciales y direcciones)

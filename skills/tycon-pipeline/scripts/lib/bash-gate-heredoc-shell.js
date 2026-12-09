@@ -15,7 +15,9 @@
  * lee como un solo comando, sin esos `<<`: la palabra queda como un argumento y ningún cuerpo queda escondido detrás de
  * otro heredoc raro.
  *
- * Y al revés, lo que no corre nadie: `sinTextosQueSeBuscan` saca de los textos entre comillas el que sólo se busca.
+ * Y al revés, lo que no corre nadie: `sinTextosQueSeBuscan` saca de los textos entre comillas el que sólo se busca
+ * (`grep`, `rg`, `git grep`, `git log --grep` / `-S`, el filtro de PowerShell). Sus límites conocidos están en su
+ * comentario: el freno es contra errores, no contra quien lo quiere esquivar.
  */
 
 const { DELIMITADOR_DE_HEREDOC } = require('./bash-gate-words.js');
@@ -77,15 +79,256 @@ function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasD
 }
 
 // El texto que busca un `grep` o un `rg` y el de un `-match` de PowerShell no lo corre nadie: el programa sólo lo compara.
-// Vale escrito tal cual, donde va un comando, con opciones cortas delante (las que corren un programa son largas:
-// `rg --pre`) y sin nada que el shell expanda adentro. En PowerShell, sólo el filtro de una tubería
+// Vale escrito tal cual, al empezar un comando de verdad, con opciones cortas delante (las que corren un programa son
+// largas: `rg --pre`) y sin nada que el shell expanda adentro. En PowerShell, sólo el filtro de una tubería
 // (`| ? { $_ -match '…' }`): ahí bash corre `?` con la llave de argumento, no la variable.
+// Lo mismo el texto que busca `git grep` (con opciones cortas delante) y el de `git log --grep` o `git log -S`: git
+// sólo lo compara (T-724). Salvo `git grep -O` / `--open-files-in-pager`, que abre los archivos con otro programa: con
+// esa opción en el comando, antes o después del patrón, no se vacía nada. Un texto que empieza con `-` tampoco: es una
+// opción entre comillas (`'-Ogit pull'` le da a `-O` su programa).
+// El buscador devuelve el texto que busca: si su salida llega a un programa que corre lo que recibe (un shell, `eval`,
+// un intérprete; `CORRE_LO_QUE_RECIBE`), a un archivo que después se corre, o a una sustitución que se corre, tampoco se
+// vacía. Salvo con `-l`, `-c` o `-q` delante del patrón y ninguna opción después: ahí sale un archivo, una cuenta o nada.
+// LÍMITES CONOCIDOS (el freno es contra errores, no contra quien lo quiere burlar): un programa redefinido por el PATH,
+// `hash`, `source` u otra forma que `REDEFINE` no nombra; una opción `-O` que llega en una variable puesta fuera del
+// comando; un programa que corre lo que recibe con un programa propio (`awk '{system($0)}'`, `sed e`, `perl -ne 'system $_'`);
+// el `)` de un `case` adentro de una sustitución; y el filtro de PowerShell con su salida a `iex`.
 // (una cita de un solo renglón y sin comillas del otro tipo adentro: con ellas, vaciarla cambia el emparejado del resto)
 const CITA = '(\'[^\'"\\n]*\'|"[^"\'$`\\\\\\n]*")';
+// el programa, donde podría empezar un comando; si empieza uno de verdad lo decide `empiezaUnComando`
+const AL_EMPEZAR = '(?<![^\\s;&|({!])';
+// `git`, quizás sin paginador, y nada más entre `git` y lo que corre: `git -c` y `git -C` dan configuración
+const GIT = 'git(?:[ \\t]+--no-pager)?[ \\t]+';
+// una palabra de `git log` sin comillas ni nada que el shell expanda o corte
+const PALABRA = '[^\\s\'"`$\\\\;&|()<>]+';
+
+/** ¿`t[k]` está escapado? (una cantidad impar de barras justo antes) */
+function escapado(t, k) {
+  let b = 0;
+  while (k - 1 - b >= 0 && t[k - 1 - b] === '\\') b++;
+  return b % 2 === 1;
+}
+
+/**
+ * ¿En `t[i]` empieza un comando de verdad? Después de un separador fuera de comillas y sin barra (ni la comilla
+ * invertida de PowerShell) delante, o de un `!`, un `{`, un `(` o una palabra de control que a su vez empiezan uno. Un
+ * `\;`, o un `!` que es argumento de `ssh`, no: ahí el texto es argumento de otro programa, que puede correrlo.
+ */
+function empiezaUnComando(t, i, fuera, hondo = 0) {
+  let k = i - 1;
+  while (k >= 0 && (t[k] === ' ' || t[k] === '\t')) k--;
+  if (k < 0) return true;
+  if (hondo > 16 || !fuera(k) || escapado(t, k) || t[k - 1] === '`') return false;
+  const c = t[k];
+  if (c === '\n' || c === ';' || c === '|') return true;
+  if (c === '&') return !/[<>]/.test(t[k - 1] || '');
+  // `$(`, `<(` y `>(` abren un comando (si su salida se corre lo dice `sustitucionCorre`); `a=(…)` es una lista
+  if (c === '(') return /[$<>]/.test(t[k - 1] || '') || (t[k - 1] !== '=' && empiezaUnComando(t, k, fuera, hondo + 1));
+  if (c === '!' || c === '{') return empiezaUnComando(t, k, fuera, hondo + 1);
+  const palabra = /(?:^|[\s;&|(){}])(if|then|else|elif|do|while|until)$/.exec(t.slice(Math.max(0, k - 6), k + 1));
+  return !!palabra && empiezaUnComando(t, k + 1 - palabra[1].length, fuera, hondo + 1);
+}
+
+// los programas que corren lo que reciben (por la entrada o como argumento)
+const CORRE_LO_QUE_RECIBE = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh', 'eval', 'source', '.',
+  'exec', 'iex', 'invoke-expression', 'python', 'python2', 'python3', 'node', 'perl', 'ruby', 'php', 'pwsh', 'powershell', 'osascript']);
+const corre = (w) => CORRE_LO_QUE_RECIBE.has(String(w).replace(/^.*\//, '').toLowerCase());
+// los que corren su argumento siempre (los demás de la lista corren la entrada sólo sin un programa propio: `| bash`,
+// `| python3 -`; `| python3 -c '…'` corre su texto, no lo que recibe)
+const SIEMPRE_CORRE = new Set(['eval', 'source', '.', 'exec', 'iex', 'invoke-expression']);
+// los que corren otro programa con lo que sigue (`xargs sh -c`, `sudo bash`, `% { iex $_ }` de PowerShell)
+const ENVOLVENTES = new Set(['xargs', 'env', 'sudo', 'doas', 'nohup', 'time', 'command', 'nice', 'timeout', 'stdbuf', 'parallel', 'watch',
+  '%', 'foreach-object', 'foreach', '?', 'where-object']);
+// los que guardan lo que reciben en un archivo (`tee`, `sort -o`, `Out-File`)
+const GUARDAN = new Set(['tee', 'out-file', 'set-content', 'sc', 'add-content', 'ac', 'tee-object']);
+// los archivos que corre el shell al abrir
+const ARRANQUE_DEL_SHELL = /(?:^|\/)\.(?:zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile)$/i;
+
+/** Las palabras de `t[a..b)` con su lugar; `rara` si tiene algo entre comillas o algo que el shell expande. */
+function palabras(t, a, b, fuera) {
+  const out = [];
+  for (const m of t.slice(a, b).matchAll(/[^\s;&|()]+/g)) {
+    const i = a + m.index;
+    let citada = false;
+    for (let k = i; k < i + m[0].length && !citada; k++) citada = !fuera(k) || /['"]/.test(t[k]);
+    out.push({ w: m[0], i, rara: citada || /[$`]/.test(m[0]) });
+  }
+  return out;
+}
+
+/** Dónde empieza el comando simple que contiene `i`: después del separador anterior fuera de comillas. */
+function inicioDelComando(t, i, fuera) {
+  let s = i - 1;
+  while (s >= 0 && !(fuera(s) && !escapado(t, s) && /[;&|\n(`]/.test(t[s]))) s--;
+  return s + 1;
+}
+
+/** ¿Lo que hay en `t[i]` se corre? Empieza un comando, o un programa de `CORRE_LO_QUE_RECIBE` lo tiene de argumento. */
+function seCorre(t, i, fuera) {
+  return empiezaUnComando(t, i, fuera) || palabras(t, inicioDelComando(t, i, fuera), i, fuera).some((p, n) => !p.rara && corre(p.w) && (p.w !== '.' || n === 0));
+}
+
+/** ¿El archivo `nombre` se corre más adelante (`sh /tmp/x.sh`, `/tmp/x.sh`)? */
+function archivoQueSeCorre(t, desde, nombre, fuera) {
+  const citado = /['"$]/.test(nombre);
+  nombre = nombre.replace(/['"]/g, '');
+  if (!nombre || /`|\$\(/.test(nombre) || ARRANQUE_DEL_SHELL.test(nombre)) return true;
+  for (let j = t.indexOf(nombre, desde); j >= 0; j = t.indexOf(nombre, j + 1)) {
+    const ini = j - (/(?:^|[\s;&|("'])\.[\\/]$/.test(t.slice(Math.max(0, j - 3), j)) ? 2 : 0);
+    const ini2 = ini - (/["']/.test(t[ini - 1] || '') ? 1 : 0);
+    if ((citado || fuera(j)) && (seCorre(t, ini2, fuera) || seCorre(t, j, fuera))) return true;
+  }
+  return false;
+}
+
+/**
+ * Las sustituciones que contienen el lugar `i` (dónde abre cada una: `$(`, `<(`, `>(`, `=(`, comilla invertida) y si
+ * está adentro de un grupo o de un bucle (`( … )`, `{ …; }`, `do … done`, `then … fi`).
+ */
+function envoltorios(t, i, fuera) {
+  const pila = [];
+  let invertida = -1;
+  let bucles = 0;
+  for (let k = 0; k < i; k++) {
+    if (!fuera(k) || escapado(t, k)) continue;
+    const c = t[k];
+    if (c === '`') invertida = invertida < 0 ? k : -1;
+    else if (c === '(') pila.push({ abre: k - 1, sub: /[$<>=]/.test(t[k - 1] || '') });
+    else if (c === '{') pila.push({ abre: k - 1, grupo: /\s/.test(t[k + 1] || '') && t[k - 1] !== '$' });
+    else if ((c === ')' || c === '}') && pila.length) pila.pop();
+    else if (/[dtf]/.test(c) && /[\s;&|(){}]/.test(t[k - 1] || ' ')) {
+      const p = /^(do|then|done|fi)(?=[\s;&|)]|$)/.exec(t.slice(k, k + 5));
+      if (p && empiezaUnComando(t, k, fuera)) bucles += p[1] === 'do' || p[1] === 'then' ? 1 : -1;
+    }
+  }
+  const subs = pila.filter((p) => p.sub).map((p) => p.abre).concat(invertida >= 0 ? [invertida] : []);
+  return { subs, grupo: bucles > 0 || pila.some((p) => !p.sub && (p.grupo || t[p.abre + 1] === '(')) };
+}
+
+/**
+ * ¿La salida de la sustitución que abre en `o` se corre? `$(…)` o `<(…)` donde va un comando o como argumento de un
+ * shell (`eval $(…)`, `bash <(…)`), o guardada en una variable que después se corre (`x=$(…); $x`).
+ */
+function sustitucionCorre(t, o, fuera) {
+  if (seCorre(t, o, fuera)) return true;
+  // (`x=$(…)` abre en el `$`; una lista `a=(…)`, en el `=`)
+  const variable = /([A-Za-z_]\w*)=$/.exec(t.slice(Math.max(0, o - 64), t[o] === '=' ? o + 1 : o));
+  if (!variable) return false;
+  const usos = new RegExp(`\\$\\{?${variable[1]}\\b`, 'g');
+  for (const m of t.slice(o).matchAll(usos)) if (seCorre(t, o + m.index, fuera)) return true;
+  return false;
+}
+
+/** ¿La etapa de una tubería que empieza en `k` corre lo que recibe? */
+function etapaCorre(t, k, fuera) {
+  // un bucle o un grupo: se mira todo lo que sigue, un programa que corre o una variable donde va un comando
+  if (/^(?:while|until|for|select|if|case|do|then|\{|\()(?=[\s;(]|$)/.test(t.slice(k))) {
+    return palabras(t, k, t.length, fuera).some((p) => (!p.rara && corre(p.w) && (p.w !== '.' || empiezaUnComando(t, p.i, fuera))) || (/^\$/.test(p.w) && fuera(p.i) && empiezaUnComando(t, p.i, fuera)));
+  }
+  const fin = (() => { for (let j = k; j < t.length; j++) if (fuera(j) && !escapado(t, j) && /[|;&\n)]/.test(t[j])) return j; return t.length; })();
+  const ps = palabras(t, k, fin, fuera);
+  while (ps.length && /^[A-Za-z_]\w*=/.test(ps[0].w)) ps.shift();
+  if (!ps.length) return false;
+  const [programa, ...resto] = ps;
+  if (programa.rara) return true;
+  const nombre = programa.w.replace(/^.*\//, '').toLowerCase();
+  if (SIEMPRE_CORRE.has(nombre)) return true;
+  if (corre(nombre)) return resto.filter((p, n) => !/^\d*[<>]/.test(p.w) && !/^\d*[<>]+$/.test((resto[n - 1] || {}).w || '')).every((p) => /^-/.test(p.w) || /^\d$/.test(p.w));
+  // un bloque de PowerShell: lo corre `iex` o el operador de llamada (`% { & $_ }`), que el corte de la etapa no ve
+  if (/^[%?]$|^(?:foreach|where)/.test(nombre)) return resto.some((p) => corre(p.w)) || /(?:^|[\s{;])[&.]\s*\$/.test(t.slice(k));
+  if (ENVOLVENTES.has(nombre)) return resto.some((p) => /[$`]/.test(p.w) || (p.w !== '.' && corre(p.w.replace(/['"]/g, ''))));
+  if (nombre === 'sort') return resto.some((p, n) => (/^-o./.test(p.w) || (resto[n - 1] || {}).w === '-o') && archivoQueSeCorre(t, fin, p.w.replace(/^-o/, ''), fuera));
+  if (GUARDAN.has(nombre)) return resto.some((p) => (!/^-/.test(p.w) || /^-o./.test(p.w)) && archivoQueSeCorre(t, fin, p.w.replace(/^-o/, ''), fuera));
+  return false;
+}
+
+// una redirección: la del error, la que copia otra salida (`2>&1`, `>&2`) y la que va a /dev/null no guardan el texto
+const REDIRECCION = /^(\d*)(>&|&>>?|>>?\|?)\s*([^\s;&|<>()]*)/;
+
+/**
+ * ¿La salida del buscador que termina en `desde` no llega a algo que la corre? Se mira el resto de su tubería (con
+ * `entero`, el resto del comando: el buscador está adentro de un grupo o un bucle, cuya salida sigue después).
+ */
+function salidaASalvo(t, desde, fuera, entero) {
+  let etapa = false;
+  for (let k = desde; k < t.length; k++) {
+    // (el programa de una etapa entre comillas no se puede leer: `| 'sh'`)
+    if (!fuera(k)) { if (etapa) return false; continue; }
+    const c = t[k];
+    if (c === '\\') { k++; continue; }
+    if (!entero && (c === ';' || c === '\n' || c === ')' || c === '`' || (c === '&' && t[k + 1] === '&') || (c === '|' && t[k + 1] === '|'))) return true;
+    if (!entero && c === '&' && !/[<>]/.test(t[k - 1] || '') && t[k + 1] !== '>') return true;
+    if (c === '|' && t[k + 1] === '|') { k++; continue; }
+    if (c === '|') { etapa = true; if (t[k + 1] === '&') k++; continue; }
+    if (etapa) {
+      if (/\s/.test(c)) continue;
+      if (etapaCorre(t, k, fuera)) return false;
+      etapa = false;
+      continue;
+    }
+    if (c === '>' || (c === '&' && t[k + 1] === '>')) {
+      let ini = k;
+      while (ini > 0 && /\d/.test(t[ini - 1])) ini--;
+      const r = REDIRECCION.exec(t.slice(ini));
+      if (!r) return false;
+      const [todo, fd, op, destino] = r;
+      const inofensiva = op === '>&' || fd === '2' || /^(?:\/dev\/(?:null|stderr|stdout)|&?\d+|-)$/.test(destino);
+      if (!inofensiva && archivoQueSeCorre(t, ini + todo.length, destino, fuera)) return false;
+      k = ini + todo.length - 1;
+    }
+  }
+  return true;
+}
+
+// Un comando que redefine el nombre del programa: un alias, una función (también con el nombre entre comillas o en la
+// tabla de zsh, o armada con `eval`), el alias de PowerShell. Sólo donde empieza un comando: `grep -v function` no
+// define nada.
+const REDEFINE = /(?<![\w-])(?:alias|functions?|autoload|eval|set-alias|new-alias|sal|nal)(?=[\s[]|$)/gi;
+const DEFINE_EL_PROGRAMA = /(?<![\w-])(['"]?)(?:git|[ef]?grep|rg)\1[ \t]*\([ \t]*\)/;
+function redefine(t, fuera) {
+  if (DEFINE_EL_PROGRAMA.test(t)) return true;
+  for (const m of t.matchAll(REDEFINE)) if (fuera(m.index) && empiezaUnComando(t, m.index, fuera)) return true;
+  return false;
+}
+
+// `git grep -O`: la opción en cualquier lugar del comando sin comillas ni barras (`-n'O'`, `o=-O`), o una opción armada
+// con lo que el shell expande (`-{O,n}`, `-${x}O`, `-[O]`). `--op…` es el prefijo más corto que git toma por
+// `--open-files-in-pager`.
+const ABRE_LOS_ARCHIVOS = /(?:^|[\s=])-(?:[A-Za-z0-9]*O|-op)|(?:^|\s)-\S*[{[*?`]/;
+const sinComillas = (t) => t.replace(/\\\r?\n/g, ' ').replace(/['"\\$]/g, '');
+
+// las opciones con que la salida no trae el texto: archivos, una cuenta o nada; y ninguna opción después del patrón
+// (hasta `--`: lo que sigue son rutas)
+const SALIDA_SIN_TEXTO = /(?:^|\s)-[A-Za-z0-9]*[lcq]/;
+const opcionesDespues = (t, fin) => /(?:^|\s)-/.test(sinComillas(t.slice(fin)).split(/[;&|\n)]/)[0].split(/(?:^|\s)--(?=\s|$)/)[0]);
+const buscadorSinTexto = (antes, t, fin) => SALIDA_SIN_TEXTO.test(antes.replace(/^\S+/, '')) && !opcionesDespues(t, fin);
+
 const TEXTOS_QUE_SE_BUSCAN = [
-  new RegExp(`((?:^|[;&|({\\n!]|\\b(?:if|then|else|elif|do|while|until)\\s)[ \\t]*(?:[ef]?grep|rg)(?:\\s+-[A-Za-z0-9]+(?:\\s+\\d+)?)*\\s+)${CITA}(?=[\\s;&|)]|$)`, 'g'),
-  new RegExp(`(\\|\\s*(?:\\?|where|where-object)\\s*\\{\\s*\\$_(?:\\.\\w+)*\\s+-[ic]?(?:not)?(?:match|like)\\s+)${CITA}(?=\\s*\\})`, 'gi'),
+  {
+    re: new RegExp(`(${AL_EMPEZAR}(?:[ef]?grep|rg)(?:\\s+-[A-Za-z0-9]+(?:\\s+\\d+)?)*\\s+)${CITA}(?=[\\s;&|)]|$)`, 'g'),
+    buscador: true,
+  },
+  { re: new RegExp(`(\\|\\s*(?:\\?|where|where-object)\\s*\\{\\s*\\$_(?:\\.\\w+)*\\s+-[ic]?(?:not)?(?:match|like)\\s+)${CITA}(?=\\s*\\})`, 'gi'), filtro: true },
+  {
+    re: new RegExp(`(${AL_EMPEZAR}${GIT}grep(?:[ \\t]+-[A-NP-Za-z0-9]+(?:[ \\t]+\\d+)?)*[ \\t]+)${CITA}(?=[\\s;&|)]|$)`, 'g'),
+    buscador: true,
+    vale: (cita, t) => !ABRE_LOS_ARCHIVOS.test(sinComillas(t)),
+  },
+  {
+    re: new RegExp(`(${AL_EMPEZAR}${GIT}log(?:[ \\t]+${PALABRA})*?[ \\t]+(?:--grep=|--grep[ \\t]+|-S[ \\t]*))${CITA}(?=[\\s;&|)]|$)`, 'g'),
+  },
 ];
+
+/** ¿El texto que busca el comando que empieza en `lugar` (y termina en `fin`) puede llegar a correrse? */
+function seBuscaNomas(t, { antes, cita, lugar, fin }, { buscador, vale }, fuera) {
+  if (cita[1] === '-' || !empiezaUnComando(t, lugar, fuera) || (vale && !vale(cita, t))) return false;
+  // en el cuerpo de un heredoc sin comillas el shell de afuera corre la sustitución aunque esté entre comillas simples
+  if (/[$`]/.test(cita) && t.includes('<<')) return false;
+  if (buscador && buscadorSinTexto(antes, t, fin)) return true;
+  // adentro de una sustitución o de un grupo, la salida sigue después del cierre (`echo $(…) | sh`): se mira el resto
+  const { subs, grupo } = envoltorios(t, lugar, fuera);
+  return !subs.some((o) => sustitucionCorre(t, o, fuera)) && salidaASalvo(t, fin, fuera, grupo || subs.length > 0);
+}
 
 /**
  * El comando con el texto que sólo se busca vaciado (sus comillas quedan), para no leerlo como un comando (T-722).
@@ -95,10 +338,15 @@ const TEXTOS_QUE_SE_BUSCAN = [
  */
 function sinTextosQueSeBuscan(cmd, fuera) {
   if (typeof fuera !== 'function') return String(cmd);
-  return TEXTOS_QUE_SE_BUSCAN.reduce((t, re) => {
+  // (con `--%`, PowerShell pasa el resto tal cual, separadores incluidos, al programa)
+  if (redefine(String(cmd), fuera) || String(cmd).includes('--%')) return String(cmd);
+  return TEXTOS_QUE_SE_BUSCAN.reduce((t, regla) => {
     // las posiciones son las del comando original: cada pasada conserva el largo de lo que no vacía, y lo vaciado se
     // rellena con blancos adentro de sus comillas
-    return t.replace(re, (m, antes, cita, lugar) => (fuera(lugar + antes.length - 1) ? antes + cita[0] + ' '.repeat(cita.length - 2) + cita[0] : m));
+    return t.replace(regla.re, (m, antes, cita, lugar) => {
+      const sirve = fuera(lugar + antes.length - 1) && (regla.filtro || seBuscaNomas(t, { antes, cita, lugar, fin: lugar + m.length }, regla, fuera));
+      return sirve ? antes + cita[0] + ' '.repeat(cita.length - 2) + cita[0] : m;
+    });
   }, String(cmd));
 }
 
