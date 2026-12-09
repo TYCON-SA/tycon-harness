@@ -268,3 +268,19 @@ test('T11 waiver-key: el veredicto separa lo salteado a propósito de lo que tie
   assert.strictEqual(W.waiverKeyVerdict(tap([key, 'not ok 2 - Lista_Baja — @fix-T-389-T-bajos'], 1, 1), 1).status, 'finding');
   assert.ok(W.waiverKeyVerdict(tap([], 0), 0).blocked, 'ninguna corrió');
 });
+
+// 🔴 Falla con: la instalación de las herramientas de lint salteada en Windows contada como verde, o con menos pruebas
+//    de las que tiene que correr.
+test('T12 @story-10.4 @ac-12 lint-install: las pruebas de la instalación corren todas en Windows, y salteadas no son verde', () => {
+  const tap = (pass, fail = 0, skipped = 0) => `# pass ${pass}\n# fail ${fail}\n# skipped ${skipped}\n`;
+  assert.ok(W.STEP_IDS.edges.includes('lint-install'), 'el paso es del escenario edges');
+  assert.strictEqual(W.LINT_INSTALL, '@lint-install');
+  assert.strictEqual(W.lintInstallVerdict(tap(4), 0).status, 'ok');
+  assert.strictEqual(W.lintInstallVerdict(tap(3, 0, 1), 0).status, 'not_measured', 'una salteada no es verde');
+  assert.strictEqual(W.lintInstallVerdict(tap(3), 0).status, 'not_measured', 'faltan pruebas');
+  assert.strictEqual(W.lintInstallVerdict(tap(3, 1), 1).status, 'finding');
+  assert.ok(W.lintInstallVerdict(tap(0), 1).blocked, 'ninguna corrió');
+  // las de verdad llevan la marca: el filtro del paso las encuentra
+  const src = fs.readFileSync(path.join(__dirname, 'lint-baseline.test.js'), 'utf8');
+  assert.strictEqual((src.match(/^test\('[^']*@lint-install /gm) || []).length, 4);
+});

@@ -200,3 +200,6 @@ skills/xlsx
 # lo que Claude Code escribe al cargar un mod: los tipos para el editor y su tsconfig (se regeneran solos)
 mods/*/tsconfig.json
 mods/*/.claude-plugin/types/
+
+# las herramientas de lint (story 10.4): build/lint/package.json se versiona; lo que instala npm, no
+build/lint/node_modules/

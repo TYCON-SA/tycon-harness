@@ -18,8 +18,9 @@
  *                     publicado), con el estado en el lugar de siempre (`legacyStateDir()` de tycon-home.js) y el piloto de
  *                     BMAD 7 en `all`, que se actualiza a este árbol con el actualizador DE LA VERSIÓN VIEJA; después
  *                     doctor y los ganchos de arranque
- *   edges             sqlite3 de verdad fuera del PATH del proceso (lo tiene que encontrar engram-upgrade.js) y las
- *                     pruebas de la firma con `C:\…` firmada como `C:/…` (`@fix-T-389-T`), en Windows
+ *   edges             sqlite3 de verdad fuera del PATH del proceso (lo tiene que encontrar engram-upgrade.js), las
+ *                     pruebas de la firma con `C:\…` firmada como `C:/…` (`@fix-T-389-T`), y las de la instalación de
+ *                     las herramientas de lint (`@lint-install`: npm por su .cmd, el tope, dos a la vez), en Windows
  * Las versiones salen de un servidor de juguete (scripts/tests/fixtures/toy-release-server.js) que sirve un repo bare con
  * los commits que se ensayan, con el nombre del repo público: el instalador no sabe que no habla con el de verdad. Cada
  * escenario usa su propia carpeta de usuario (`USERPROFILE`, `HOME`) dentro de `--work`: nunca la de la máquina.
@@ -64,6 +65,9 @@ const T389 = '@fix-T-389-T';
 const T389_KEY = /@fix-T-389-T(?!-)/;
 // el motivo con que una «bajos» se saltea a propósito en Windows (NO_WIN de signature-list.test.js): sólo ése se acepta
 const T389_DECLARED_SKIP = 'NO MEDIDO en Windows';
+// las pruebas de la instalación de las herramientas de lint (lint-baseline.test.js): ninguna puede saltearse en Windows
+const LINT_INSTALL = '@lint-install';
+const LINT_INSTALL_MIN = 4;
 
 function opt(argv, name) {
   const i = argv.indexOf(name);
@@ -162,7 +166,7 @@ const STEP_IDS = Object.freeze({
   'install-pwsh': ['install-pwsh', 'doctor-pwsh', 'startup-hooks-pwsh'],
   'install-gitbash': ['install-gitbash', 'doctor-gitbash', 'startup-hooks-gitbash'],
   'update-published': ['install-published', 'startup-hooks-published', 'update', 'doctor-updated', 'startup-hooks-updated'],
-  edges: ['sqlite3-outside-path', 'waiver-key'],
+  edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install'],
 });
 // los pasos que cortan su escenario y que el pedido que los arregla pasa solo
 const NOT_ANNOTATED = Object.freeze(['install-pwsh', 'install-gitbash']);
@@ -571,6 +575,31 @@ function stepWaiverKey(report) {
   return step(report, 'waiver-key', v.status, v.status === 'finding' ? `${v.detail}:\n${tail(r.out)}` : v.detail, r.ms);
 }
 
+/**
+ * Lee la salida TAP de las pruebas de la instalación del lint: tienen que correr las LINT_INSTALL_MIN y pasar todas;
+ * una salteada en Windows es «no medido». Devuelve { blocked } si no corrió ninguna, o { status, detail }.
+ */
+function lintInstallVerdict(out, code) {
+  const n = (k) => { const m = new RegExp(`^# ${k} (\\d+)`, 'm').exec(out); return m ? Number(m[1]) : 0; };
+  const pass = n('pass');
+  const fail = n('fail');
+  const skipped = n('skipped');
+  if (!pass && !fail && !skipped) return { blocked: `las pruebas ${LINT_INSTALL} no corrieron ninguna (salió ${code}): el filtro no encontró nada que medir` };
+  if (fail || code !== 0) return { status: 'finding', detail: `${fail} prueba(s) en rojo de ${pass + fail}` };
+  if (skipped) return { status: 'not_measured', detail: `${skipped} prueba(s) de la instalación salteadas: en Windows tienen que correr` };
+  if (pass < LINT_INSTALL_MIN) return { status: 'not_measured', detail: `corrieron ${pass} de las ${LINT_INSTALL_MIN} pruebas de la instalación` };
+  return { status: 'ok', detail: `${pass} prueba(s) de la instalación en verde` };
+}
+
+/** Las pruebas de la instalación de las herramientas de lint, en Windows: npm por su .cmd, el tope y dos a la vez. */
+function stepLintInstall(report) {
+  const r = run(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', LINT_INSTALL, path.join('scripts', 'tests', 'lint-baseline.test.js')], { capS: CAP.tests });
+  if (r.timedOut) return step(report, 'lint-install', 'finding', `las pruebas no terminaron en ${CAP.tests} s`, r.ms);
+  const v = lintInstallVerdict(r.out, r.code);
+  if (v.blocked) return blocked(report, `${v.blocked}\n${tail(r.out, 4)}`);
+  return step(report, 'lint-install', v.status, v.status === 'finding' ? `${v.detail}:\n${tail(r.out)}` : v.detail, r.ms);
+}
+
 // ── el reporte ──────────────────────────────────────────────────────────────────────────────────────────────
 
 const ICON = { ok: '✅', finding: '🔴', not_measured: '⚪' };
@@ -636,7 +665,7 @@ async function main(argv) {
     if (scenario === 'install-pwsh') await scenarioInstall(report, dir, 'pwsh');
     else if (scenario === 'install-gitbash') await scenarioInstall(report, dir, 'gitbash');
     else if (scenario === 'update-published') await scenarioUpdate(report, dir);
-    else { stepSqlite(report, dir); if (!report.blocked) stepWaiverKey(report); }
+    else { stepSqlite(report, dir); if (!report.blocked) stepWaiverKey(report); if (!report.blocked) stepLintInstall(report); }
   } catch (e) {
     blocked(report, e && e.message ? e.message : String(e));
   }
@@ -661,4 +690,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };
+module.exports = { T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, workProblem, main };

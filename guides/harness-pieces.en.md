@@ -108,6 +108,7 @@ In [pieces/ci.en.md](pieces/ci.en.md):
 - [scripts/ci/sql-compile.js](pieces/ci.en.md#scriptscisql-compilejs)
 - [scripts/ci/check-bash32-quoting.sh](pieces/ci.en.md#scriptscicheck-bash32-quotingsh)
 - [scripts/ci/public-ci.sh](pieces/ci.en.md#scriptscipublic-cish)
+- [scripts/ci/lint-baseline.js](pieces/ci.en.md#scriptscilint-baselinejs) _(scripts/ci/lint-baseline.js + build/lint/)_
 - [scripts/ci/run-base-controls.sh](pieces/ci.en.md#scriptscirun-base-controlssh) _(scripts/ci/run-base-controls.sh + scripts/ci/controls-from-base.json + scripts/ci/bench-against-base.js + the `repo-lint` step of public-ci.sh with `--base`)_
 - [scripts/tests/clean-machine.test.sh](pieces/ci.en.md#scriptstestsclean-machinetestsh) _(scripts/tests/clean-machine.test.sh + scripts/tests/clean-machine/ + scripts/tests/fixtures/example-repo/)_
 - [scripts/ci/check-artifact-paths.js](pieces/ci.en.md#scriptscicheck-artifact-pathsjs)

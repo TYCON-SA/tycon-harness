@@ -1,0 +1,177 @@
+{
+  "_doc": "Los hallazgos de lint que ya estaban, por archivo y regla: no frenan. Sólo baja; subir es un cambio a la vista (node scripts/ci/lint-baseline.js update --allow-increase). Ver scripts/ci/lint-baseline.js.",
+  "version": 1,
+  "files": {
+    "scripts/ci/control-size.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/hooks/dev-behind-main-notice.js": {
+      "regexp/no-super-linear-backtracking": 1
+    },
+    "scripts/hooks/engram-auto-upgrade.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/hooks/failed-query-notice.js": {
+      "regexp/no-super-linear-backtracking": 2
+    },
+    "scripts/hooks/missing-path-notice.js": {
+      "regexp/no-super-linear-backtracking": 1
+    },
+    "scripts/hooks/office-inbox-watch.js": {
+      "regexp/no-super-linear-backtracking": 1
+    },
+    "scripts/hooks/pre-push-signature-notice.js": {
+      "regexp/no-super-linear-backtracking": 1
+    },
+    "scripts/hooks/prod-access-guard.js": {
+      "regexp/no-super-linear-backtracking": 9
+    },
+    "scripts/hooks/rebuild-before-verify.js": {
+      "regexp/no-super-linear-backtracking": 6
+    },
+    "scripts/hooks/retro-pending.js": {
+      "regexp/no-super-linear-backtracking": 12
+    },
+    "scripts/hooks/session-cap-guard.js": {
+      "regexp/no-super-linear-backtracking": 2
+    },
+    "scripts/hooks/unpushed-work-notice.js": {
+      "regexp/no-super-linear-backtracking": 3
+    },
+    "scripts/hooks/worktree-sweep.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/instincts/instinct-nightly.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/lib/claude-versions.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/lib/signed-record-approval.js": {
+      "no-unused-vars": 2
+    },
+    "scripts/metrics/mailbox-key-check.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/metrics/story-reference.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/metrics/tokens-digest.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/nightly/dashboard/runs.js": {
+      "no-unused-vars": 2
+    },
+    "scripts/nightly/dependencies/nightly-dependencies.js": {
+      "no-unused-vars": 3
+    },
+    "scripts/nightly/findings/cycle.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/nightly/sources.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/production/guard-libs-check.js": {
+      "regexp/no-super-linear-backtracking": 5
+    },
+    "scripts/production/guard-libs/lib/legacy-names.js": {
+      "regexp/no-super-linear-backtracking": 1
+    },
+    "scripts/production/guard-libs/lib/shell-parse.js": {
+      "regexp/no-super-linear-backtracking": 1
+    },
+    "scripts/production/guard-libs/lib/tycon-config.js": {
+      "regexp/no-super-linear-backtracking": 2
+    },
+    "scripts/site/access.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/site/demo/data.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/site/invitations.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/site/server.js": {
+      "no-unused-vars": 2
+    },
+    "scripts/site/shared-board.js": {
+      "no-unused-vars": 6
+    },
+    "scripts/site/tabs/config.js": {
+      "no-unused-vars": 8
+    },
+    "scripts/site/tabs/findings.js": {
+      "no-unused-vars": 2
+    },
+    "scripts/site/tabs/how-it-works.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/site/tabs/learnings.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/tools/heavy-turn.js": {
+      "no-unused-vars": 3
+    },
+    "scripts/tools/office/board-core.js": {
+      "no-unused-vars": 2
+    },
+    "scripts/tools/office/board-remote.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/tools/office/server.js": {
+      "no-unused-vars": 1
+    },
+    "scripts/tools/office/topics.js": {
+      "no-unused-vars": 1
+    },
+    "skills/tycon-pipeline/scripts/lib/bash-gate-remote-copy.js": {
+      "no-unused-vars": 1
+    },
+    "skills/tycon-pipeline/scripts/lib/equivalence-cases.js": {
+      "no-unused-vars": 1
+    },
+    "skills/tycon-pipeline/scripts/lib/marker-checks.js": {
+      "no-unused-vars": 1
+    },
+    "skills/tycon-pipeline/scripts/lib/marker-lifecycle.js": {
+      "no-unused-vars": 50
+    },
+    "skills/tycon-pipeline/scripts/lib/marker-sessions.js": {
+      "no-unused-vars": 1
+    },
+    "skills/tycon-pipeline/scripts/lib/pipeline-findings.js": {
+      "no-unused-vars": 1
+    },
+    "skills/tycon-pipeline/scripts/lib/pipeline-reviewers.js": {
+      "no-unused-vars": 1
+    },
+    "skills/tycon-pipeline/scripts/lib/protected-photo.js": {
+      "no-unused-vars": 1
+    },
+    "skills/tycon-pipeline/scripts/lib/reported-criticals.js": {
+      "no-unused-vars": 1
+    },
+    "skills/tycon-pipeline/scripts/lib/save-brake.js": {
+      "no-unused-vars": 1
+    },
+    "skills/tycon-pipeline/scripts/lib/steps.js": {
+      "no-unused-vars": 1
+    },
+    "skills/tycon-pipeline/scripts/on-advisor-run.js": {
+      "regexp/no-super-linear-backtracking": 3
+    },
+    "skills/tycon-pipeline/scripts/on-bash-write-gate.js": {
+      "regexp/no-super-linear-backtracking": 3
+    },
+    "skills/tycon-pipeline/scripts/on-frontmatter-write.js": {
+      "regexp/no-super-linear-backtracking": 1
+    },
+    "skills/tycon-pipeline/scripts/on-planning-artifact.js": {
+      "regexp/no-super-linear-backtracking": 3
+    },
+    "skills/tycon-pipeline/scripts/on-pre-commit.js": {
+      "regexp/no-super-linear-backtracking": 1
+    }
+  }
+}
