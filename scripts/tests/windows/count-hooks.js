@@ -267,11 +267,13 @@ function expectedFromList(clone, { integrations = {}, env = {}, home = '', exist
  */
 // El intérprete de un `.js` puede ser la ruta del Node propio del arnés SIN comillas
 // (`C:/…/node/current/node.exe "<ruta>"`): el intérprete es también el nombre de ese archivo, sin `.exe`.
+// Entre el intérprete y la ruta pueden ir el piso de Node y el lanzador de los `.sh` (`"<…>/node-floor.js" [--gate]`,
+// `"<…>/run-sh-hook.js" [--gate]`). Con el lanzador, el `.sh` lo corre el bash de Git: el intérprete es `bash`.
 function commandFile(command) {
-  const m = /^\s*(?:"([^"]+)"|([^\s"]+))\s+"([^"]+)"\s*$/.exec(String(command || ''));
+  const m = /^\s*(?:"([^"]+)"|([^\s"]+))((?:\s+"[^"]*[\\/](?:node-floor|run-sh-hook)\.js"(?:\s+--gate)?)*)\s+"([^"]+)"\s*$/.exec(String(command || ''));
   if (!m) return { runner: null, file: null };
-  const runner = (m[1] || m[2]).replace(/\\/g, '/').split('/').pop().replace(/\.exe$/i, '');
-  return { runner, file: m[3] };
+  const runner = /run-sh-hook\.js"/.test(m[3]) ? 'bash' : (m[1] || m[2]).replace(/\\/g, '/').split('/').pop().replace(/\.exe$/i, '');
+  return { runner, file: m[4] };
 }
 
 /** Cada hook de `settings.json`, aplanado: `{ event, matcher, command, runner, file, startup_line }`. */

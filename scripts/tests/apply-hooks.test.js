@@ -339,9 +339,12 @@ test('T37 ApplyHooks_BrokenListOrSettings_WritesNothing_NeverReadAsEmpty', (t) =
 });
 
 // ── Windows: la ruta del bash de Git, la forma vieja reescrita una vez, \r\n y rutas inseguras ─────────
-test('W4 ApplyHooks_Windows_ShWithGitBashPath_OldFormRewrittenOnce_CrlfAndUnsafeNotRegistered', (t) => {
+// Un `.sh` en Windows va por Node y el lanzador que busca el bash de Git en sus carpetas (T-734): con `bash` a secas, una
+// sesión que arrancó sin Git lo lanza por PowerShell, no lo encuentra y frena todo.
+const SH_FORM = (sh, gate) => new RegExp(`^node "[^"]*/scripts/lib/node-floor\\.js"${gate ? ' --gate' : ''} "[^"]*/scripts/lib/run-sh-hook\\.js"${gate ? ' --gate' : ''} "${sh.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"$`);
+test('W4 ApplyHooks_Windows_ShViaNodeLauncher_GateWithGate_CrlfAndUnsafeNotRegistered @T-734', (t) => {
   const list = LIST_OF([
-    H('PreToolUse', 'Bash|PowerShell', '@tcg:freno.sh'),
+    H('PreToolUse', 'Bash|PowerShell', '@tcg:freno.sh', { effect: 'blocks' }),
     H('PreToolUse', 'Bash|PowerShell', '@tcg:crlf.sh'),
     H('Stop', '', '@tcg:s.js'),
     H('SessionStart', '', '@tcg:solo-mac.js', { platforms: { windows: false } }),
@@ -352,8 +355,10 @@ test('W4 ApplyHooks_Windows_ShWithGitBashPath_OldFormRewrittenOnce_CrlfAndUnsafe
   fs.writeFileSync(L.settingsPath, JSON.stringify({ hooks: {} }, null, 2) + '\n');
   const r = run(L, ['--platform', 'windows']);
   assert.strictEqual(r.status, 0, r.stderr);
-  // un .sh va con `bash` a secas y barras normales
-  assert.deepStrictEqual(commandsOf(settingsOf(L), 'PreToolUse'), [`bash "${fwd(L.abs('@tcg:freno.sh'))}"`], 'el .sh con bash a secas; el de \\r\\n, afuera');
+  // un .sh va por Node y el lanzador, con barras normales; un freno, con --gate
+  const pre = commandsOf(settingsOf(L), 'PreToolUse');
+  assert.strictEqual(pre.length, 1, `el de \\r\\n, afuera: ${JSON.stringify(pre)}`);
+  assert.match(pre[0], SH_FORM(fwd(L.abs('@tcg:freno.sh')), true), 'el freno .sh por Node y el lanzador, con --gate');
   assert.ok(r.json.notInstalled.some((n) => n.kind === 'crlf' && n.relpath === 'crlf.sh'), 'el \\r\\n se dice');
   assert.ok(!commandsOf(settingsOf(L), 'SessionStart').length, 'lo que Windows excluye no se registra');
   // segunda corrida: nada cambia
@@ -371,14 +376,20 @@ test('W4 ApplyHooks_Windows_ShWithGitBashPath_OldFormRewrittenOnce_CrlfAndUnsafe
   assert.ok(!settingsOf(L2).hooks.Stop);
 });
 
-test('W4 ApplyHooks_Windows_NarrowMatcher_WidenedInOneRun_CommandKept', (t) => {
-  // un freno registrado con el matcher sin `Bash`: en UNA corrida queda con el matcher nuevo y su comando tal cual
+test('W4 ApplyHooks_Windows_NarrowMatcher_WidenedInOneRun_OldBashFormRewritten @T-734', (t) => {
+  // un .sh registrado con `bash` a secas y el matcher sin `Bash`: en UNA corrida queda con el matcher nuevo y la forma
+  // con el lanzador, en su lugar (no duplicado)
   const L = lab(t, { list: LIST_OF([H('PreToolUse', 'Bash|PowerShell', '@tcg:freno.sh')]), files: ['@tcg:freno.sh'] });
   const fwd = (p) => p.replace(/\\/g, '/');
   const cmd = `bash "${fwd(L.abs('@tcg:freno.sh'))}"`;
   fs.writeFileSync(L.settingsPath, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: cmd }] }] } }, null, 2) + '\n');
-  assert.strictEqual(run(L, ['--platform', 'windows']).status, 0);
-  assert.deepStrictEqual(settingsOf(L).hooks.PreToolUse, [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: cmd }] }]);
+  const r = run(L, ['--platform', 'windows']);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const pre = settingsOf(L).hooks.PreToolUse;
+  assert.strictEqual(pre.length, 1, JSON.stringify(pre));
+  assert.strictEqual(pre[0].matcher, 'Bash|PowerShell');
+  assert.strictEqual(pre[0].hooks.length, 1, 'reescrito en su lugar, no duplicado');
+  assert.match(pre[0].hooks[0].command, SH_FORM(fwd(L.abs('@tcg:freno.sh')), false));
   const h = sha(L.settingsPath);
   assert.strictEqual(run(L, ['--platform', 'windows']).status, 0);
   assert.strictEqual(sha(L.settingsPath), h, 'la segunda ejecución no cambia nada');
@@ -442,6 +453,9 @@ test('W4 Remove_QuotedGitBashForm_IsTheHarnessHook', () => {
   assert.ok(isHarnessCommand('"C:/Program Files/Git/bin/bash.exe" "C:/Users/dev/.claude/tycon-claude-guides/scripts/hooks/safety-guard-pre.sh"', rel, roots), 'con barras normales');
   assert.ok(isHarnessCommand('"C:\\Program Files\\Git\\bin\\bash.exe" "C:\\Users\\dev\\.claude\\tycon-claude-guides\\scripts\\hooks\\safety-guard-pre.sh"', rel, roots), 'con barras de Windows');
   assert.ok(isHarnessCommand('bash "C:/Users/dev/.claude/tycon-claude-guides/scripts/hooks/safety-guard-pre.sh"', rel, roots), 'la forma de la W3a sigue');
+  // la forma con el lanzador (T-734), con el Node del arnés o con el piso delante
+  assert.ok(isHarnessCommand('C:/Users/dev/.tycon/node/current/node.exe "C:/Users/dev/.tycon/harness/scripts/lib/run-sh-hook.js" --gate "C:/Users/dev/.claude/tycon-claude-guides/scripts/hooks/safety-guard-pre.sh"', rel, roots), 'con el lanzador');
+  assert.ok(isHarnessCommand('node "C:/h/scripts/lib/node-floor.js" --gate "C:/h/scripts/lib/run-sh-hook.js" --gate "C:/Users/dev/.claude/tycon-claude-guides/scripts/hooks/safety-guard-pre.sh"', rel, roots), 'con el piso y el lanzador');
   // otro programa entre comillas no es el bash: un comando ajeno que nombra el guion no es el hook del arnés
   assert.ok(!isHarnessCommand('"C:/tools/otro.exe" "C:/Users/dev/.claude/tycon-claude-guides/scripts/hooks/safety-guard-pre.sh"', rel, roots), 'otro intérprete, no');
 });
