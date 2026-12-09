@@ -147,7 +147,7 @@ test('EngramClaude_ExtensionQueNoArranca_NoSeUsa', (t) => {
   assert.ok(out.warn.some((l) => /instalador nativo/.test(l) && /install\.ps1/.test(l)), out.warn.join('\n'));
 });
 
-test('EngramClaude_SetupFalla_AvisaConElMotivoYElComando', (t) => {
+test('EngramClaude_SetupFalla_AvisaConElMotivoYQueLoReintentaSolo', (t) => {
   const home = tempHome(t);
   const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'], setupWorks: false });
   const { r, out } = runEnsure(t, home, m);
@@ -244,7 +244,7 @@ test('EngramClaude_Doctor_ConsolaSana_Ok', (t) => {
   assert.ok(items.every((i) => i.level === 'ok'), JSON.stringify(items));
 });
 
-test('EngramClaude_Doctor_EngramSinConectarYSinJq_LoDiceConElComando', (t) => {
+test('EngramClaude_Doctor_EngramSinConectarYSinJq_DiceQueLoConectaSolo', (t) => {
   const home = tempHome(t);
   const m = machine(home, { bins: { engram: '/bin/engram', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
   const items = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'win32', run: m.run, which: m.which, engramOn: true });
@@ -391,4 +391,66 @@ test('EngramClaude_Arranque_EngramInstaladoMasTardeElMismoDia_IgualMira', (t) =>
   assert.strictEqual(launch(), false, 'sin engram no hay nada que conectar');
   bins.engram = '/bin/engram';
   assert.strictEqual(launch(), true, 'con engram recién instalado, el mismo día, lanza la conexión');
+});
+
+test('EngramClaude_SinClaudeQueArranque_NoPideComandos', (t) => {
+  const home = tempHome(t);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq' }, healthy: [] });
+  const { r, out } = runEnsure(t, home, m);
+  assert.strictEqual(r.state, 'no-claude');
+  const line = out.warn.find((l) => /NO quedó conectado/.test(l)) || '';
+  assert.match(line, /lo conecta solo al arrancar/);
+  assert.doesNotMatch(line, /node "/);
+});
+
+test('EngramClaude_SetupFallaPeroQuedoRegistrado_NoPrometeReintento', (t) => {
+  const home = tempHome(t);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  // registra el servidor y después falla (el plugin, por ejemplo): el arranque no lo relanza porque ya está registrado
+  const run = (cmd, args, opts) => { if (args[0] === 'setup') { registerEngram(home); return { status: 1, stdout: '', stderr: 'plugin install failed' }; } return m.run(cmd, args, opts); };
+  const { r, out } = runEnsure(t, home, { which: m.which, run });
+  assert.strictEqual(r.state, 'warning');
+  const line = out.warn.find((l) => /plugin install failed/.test(l)) || '';
+  assert.match(line, /quedó registrado/);
+  assert.doesNotMatch(line, /lo vuelve a intentar solo/);
+});
+
+test('EngramClaude_Doctor_RegistroIlegible_NoPrometeConectarSolo', (t) => {
+  const home = tempHome(t);
+  fs.writeFileSync(path.join(home, '.claude.json'), '{ esto no es json');
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const items = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'darwin', run: m.run, which: m.which, engramOn: true });
+  const it = items.find((i) => /registro de Claude Code/.test(i.text));
+  assert.ok(it && it.level === 'warn', JSON.stringify(items));
+  assert.doesNotMatch(it.text, /lo conecta solo/);
+});
+
+test('EngramClaude_Doctor_ConexionApagada_NoPrometeConectarSolo', (t) => {
+  const home = tempHome(t);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const items = MODULE().doctorItems({ home, env: { PATH: '/bin', TYCON_ENGRAM_CLAUDE_SETUP: '0' }, platform: 'darwin', run: m.run, which: m.which, engramOn: true });
+  const it = items.find((i) => /no está conectado a Claude Code/.test(i.text));
+  assert.ok(it, JSON.stringify(items));
+  assert.match(it.text, /TYCON_ENGRAM_CLAUDE_SETUP=0/);
+  assert.doesNotMatch(it.text, /lo conecta solo/);
+});
+
+test('EngramClaude_ParaInstalar_FallaInterna_NoPideComandos', (t) => {
+  const home = tempHome(t);
+  const boom = () => { throw new Error('se rompió'); };
+  const lines = MODULE().forInstall({ home, env: { PATH: '/bin' }, which: boom, run: boom, isRealHome: () => true });
+  const line = lines.find((l) => /se rompió/.test(l)) || '';
+  assert.match(line, /lo vuelve a intentar solo/);
+  assert.doesNotMatch(line, /node "/);
+});
+
+test('EngramClaude_VersionBajada_LaInstalacionYElArranqueLoLlaman', () => {
+  // la instalación que usan los devs (versión bajada, release.js) no pasa por el install del clon: tiene que llamar al
+  // paso en la instalación y en el arranque, con los ayudantes que le pasa harness.js
+  const rel = fs.readFileSync(path.join(__dirname, '..', 'setup', 'harness', 'release.js'), 'utf8');
+  const har = fs.readFileSync(path.join(__dirname, '..', 'setup', 'harness.js'), 'utf8');
+  assert.match(rel, /H\.engramClaudeInstall\(ctx, tree\)/, 'release.js install');
+  assert.match(rel, /H\.engramClaudeLaunch\(ctx, own\.harness\)/, 'release.js startup');
+  const helpers = /function releaseHelpers\(ctx\) \{[\s\S]*?\n\}/.exec(har);
+  assert.ok(helpers && /engramClaudeInstall/.test(helpers[0]) && /engramClaudeLaunch/.test(helpers[0]), 'releaseHelpers los pasa');
 });

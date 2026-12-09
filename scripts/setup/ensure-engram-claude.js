@@ -317,6 +317,11 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
     if (withoutPermissions) { warn(`⚠️  tycon: este engram (${engram}) no permite sumar sus herramientas a las permitidas sin preguntar: Claude Code va a pedir permiso en cada recuerdo que guarde. Con la versión de engram que fija el arnés, corré en una terminal: engram setup claude-code --allow-memory-writes`); return { state: 'warning', claude: c.ok, jq }; }
     return { state: problems ? 'warning' : 'connected', claude: c.ok, jq };
   }
+  // registrado aunque el setup terminó mal (el plugin, por ejemplo): el arranque no lo relanza, porque ya está registrado
+  if (engramRegistered(home, env, find) === true) {
+    warn(`⚠️  tycon: engram quedó registrado en Claude Code, pero engram setup claude-code terminó con error (${lastLines(r) || `salió con ${r && r.status}`}): la memoria puede andar a medias, y el arnés no lo reintenta solo porque ya figura conectado. Avisá a quien mantiene el arnés.`);
+    return { state: 'warning', claude: c.ok, jq };
+  }
   const why = r && r.error && r.error.code === 'ETIMEDOUT' ? 'se pasó de 5 minutos' : r && r.status === 0 ? 'salió bien pero Claude Code no tiene registrado el servidor de engram' : `salió con ${r && r.status !== null ? r.status : 'error'}: ${lastLines(r)}`;
   warn(`⚠️  tycon: engram NO quedó conectado a Claude Code (engram setup claude-code ${why}). El arnés lo vuelve a intentar solo al arrancar Claude Code (una vez por día)`);
   return { state: 'warning', claude: c.ok, jq };
@@ -326,8 +331,8 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
  * Para `harness.js install`: corre el paso y devuelve lo que dijo, en renglones. Con una casa que no es la de la persona
  * (un laboratorio) no hace nada. Nunca tira.
  */
-function forInstall({ home, env = process.env, stateDir = null, run = undefined, which = undefined, platform = undefined } = {}) {
-  if (!isRealHome(home)) return [];
+function forInstall({ home, env = process.env, stateDir = null, run = undefined, which = undefined, platform = undefined, isRealHome: realHome = isRealHome } = {}) {
+  if (!realHome(home)) return [];
   const lines = [];
   const push = (m) => lines.push(...String(m).split('\n'));
   try { ensure({ home, env, stateDir, run, which, platform, log: push, warn: push }); } catch (e) { lines.push(`⚠️  tycon: no pude conectar engram a Claude Code (${String(e && e.message).split('\n')[0]}); el resto del arnés se instaló igual, y el arnés lo vuelve a intentar solo al arrancar Claude Code (una vez por día)`); }
@@ -405,7 +410,10 @@ function doctorItems({ home = os.homedir(), env = process.env, platform = proces
   if (!find('engram')) { items.push({ level: 'warn', text: `engram: ${NO_ENGRAM_TEXT}` }); return items; }
   const reg = engramRegistered(home, env, find);
   if (reg === true) items.push({ level: 'ok', text: 'engram: conectado a Claude Code' });
-  else items.push({ level: 'warn', text: `engram: ${reg === null ? 'no pude leer el registro de Claude Code' : 'no está conectado a Claude Code (falta engram setup claude-code)'} — el arnés lo conecta solo al arrancar Claude Code, una vez por día (con un claude que arranque, también el de la extensión de VS Code)` });
+  // un registro que no se puede leer no se toca solo: lo mira una persona
+  else if (reg === null) items.push({ level: 'warn', text: `engram: no pude leer el registro de Claude Code (${claudeJsonPath(home, env)}), así que no sé si está conectado; el arnés no lo toca así — avisá a quien mantiene el arnés` });
+  else if (env.TYCON_ENGRAM_CLAUDE_SETUP === '0') items.push({ level: 'warn', text: 'engram: no está conectado a Claude Code, y la conexión automática está apagada (TYCON_ENGRAM_CLAUDE_SETUP=0)' });
+  else items.push({ level: 'warn', text: 'engram: no está conectado a Claude Code (falta engram setup claude-code) — el arnés lo conecta solo al arrancar Claude Code, una vez por día (con un claude que arranque, también el de la extensión de VS Code)' });
   if (!find('jq')) items.push({ level: 'warn', text: `engram: falta jq, y sin él los guiones del plugin de engram no corren — ${jqInstaller(platform, find).text}` });
   return items;
 }

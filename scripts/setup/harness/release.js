@@ -1819,6 +1819,9 @@ function cmdInstall(ctx, H) {
     // no se pudo copiar se dice y no frena la instalación
     const moved = TEAM.moveSkillData({ home: ctx.home, env: ctx.env, team: state.team, harnessDir: tree, migrateHome: existing && existing.migrate_home, previousDir: TH.ownPathsOf(ctx).previous });
     for (const l of moved.lines) { notes.push(l); log(l); }
+    // engram conectado a Claude Code, con la integración prendida (jq y engram setup claude-code, sin preguntas): como
+    // en la instalación desde un clon. Nunca frena la instalación: lo que no pudo lo dice en el cierre
+    if (withClaude && H.engramClaudeInstall) for (const l of H.engramClaudeInstall(ctx, tree)) notes.push(l);
     S.write(ctx.home, state);
     // reescribió todo (aplicador y salud en verde): cierra también las copias abiertas de un corte anterior, y con otra
     // versión, las vueltas atrás cortadas que ya no tienen sentido
@@ -2420,6 +2423,8 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   // si la memoria del equipo no entró, la persona lo lee en la línea del arranque (no sólo en el registro); se suma al
   // final, así no lo pisa lo que diga la actualización
   const engramLine = H.engramOn(ctx, own.harness) ? H.engramSync(ctx) : null;
+  // engram sin conectar a Claude Code (o sin jq): la conexión de fondo, una vez por día, como en el arranque del clon
+  if (H.engramClaudeLaunch && H.engramClaudeLaunch(ctx, own.harness)) log('startup: engram sin conectar a Claude Code: lancé la conexión de fondo');
   // mirar y actualizar según la política y sus ventanas
   let fetched = false;
   let teamNotice = null;
