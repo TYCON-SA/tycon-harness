@@ -408,7 +408,10 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
 - **La reserva, para lo que no pide turno.** Los revisores y el pase los lanza la coordinadora y no tienen un proceso
   que tome el turno. Antes de lanzarlos, `heavy-turn.js reserve --for "<qué>"` toma el turno a nombre de eso: un portón
   que lo pide recibe el «esperá» con el nombre de la reserva. Con una ejecución grande corriendo no reserva (sale 77 y dice
-  quién la tiene). Se suelta con `heavy-turn.js release --reserve`, vence a los 90 minutos (una tanda de revisores o un
+  quién la tiene). Con una reserva de otra sesión tampoco, vigente o vencida sin soltar: sale 77 y dice de quién es, para
+  qué y hasta cuándo; se pisa sólo con `--replace`, y el mensaje dice a quién avisarle. El 8/12 la coordinadora reservó
+  encima de la reserva de otra sesión sin enterarse. La del mismo dueño (y la propia de la coordinadora, sin `--to`) se
+  cambia como siempre, y la de una sesión ya cerrada se reemplaza diciéndolo. Se suelta con `heavy-turn.js release --reserve`, vence a los 90 minutos (una tanda de revisores o un
   pase; las tres horas son las de una suite) y, si la sesión de la coordinadora se cerró, a los 10. Con
   `--to <sesión>`, la reserva es de esa sesión: lanza lo reservado (su pase sin el pipeline, el punto que sigue) y su
   portón toma el turno sin otro «arrancá», aunque estuviera en la fila. Es para una cosa por vez: si su portón ya corre,
@@ -434,7 +437,8 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
 
 `coordination.js status` muestra un solo renglón, «Turno de tarea pesada», con quién lo tiene y qué es; con una ejecución
 grande, si el segundo turno está libre o cerrado, con la memoria y el piso; con dos, las dos. `heavy-turn.js holders` las
-lista. El portón acotado que corre al lado de un pase lo dice en su renglón, con cuántas suites. Sin coordinadora designada, todo responde como siempre: en la
+lista, y también la reserva: de quién es, para qué y hasta cuándo vale, o cuándo venció sin soltarse (con `--json`,
+sólo las ejecuciones). El portón acotado que corre al lado de un pase lo dice en su renglón, con cuántas suites. Sin coordinadora designada, todo responde como siempre: en la
 CI y en la nube no hay turno. `TYCON_SUITE_TURN=0` apaga el de la suite, y `TYCON_SUITE_TURN=1` lo pide aunque no haya
 coordinadora: sólo puede frenar de más.
 
