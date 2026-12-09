@@ -81,7 +81,10 @@ test('T5 CodeScanning_UsesBySha @story-8.331 @ac-3 @ac-6', () => {
   const usos = text().match(/^ {6}- uses: .+$/gm) || [];
   assert.strictEqual(usos.length, 3, usos.join('\n'));
   for (const u of usos) assert.match(u, /@[0-9a-f]{40} # v\d+\.\d+\.\d+$/, u);
-  assert.ok(broken('/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3', '/init@v4').includes('uses-by-sha'));
+  // el sha y el tag salen del workflow: Dependabot los cambia cada mes y la prueba no se queda atrás
+  const init = /\/init@[0-9a-f]{40} # v\d+\.\d+\.\d+/.exec(text());
+  assert.ok(init, 'el workflow trae el paso init fijado por sha, con el tag');
+  assert.ok(broken(init[0], '/init@v4').includes('uses-by-sha'));
 });
 
 // 🔴 Falla con: un lenguaje menos (se deja de analizar), compilar (otra forma de correr código de afuera) u otra categoría.
@@ -124,7 +127,9 @@ test('T8 CodeScanning_Shape_Evasions @story-8.331 @ac-5 @ac-6', () => {
   ];
   for (const [from, to] of evasiones) assert.ok(broken(from, to).includes('shape'), `no la frena la forma: ${JSON.stringify(to)}`);
   // una acción local, aunque la forma también la frene, la nombra su regla
-  assert.ok(broken('      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3\n', '      - uses: ./acciones/analyze\n').includes('uses-by-sha'));
+  const analyze = /^ {6}- uses: github\/codeql-action\/analyze@[0-9a-f]{40} # v\d+\.\d+\.\d+\n/m.exec(text());
+  assert.ok(analyze, 'el workflow trae el paso analyze fijado por sha, con el tag');
+  assert.ok(broken(analyze[0], '      - uses: ./acciones/analyze\n').includes('uses-by-sha'));
 });
 
 // 🔴 Falla con: un workflow que no está en la lista que controla `check-public-workflow.js`.
