@@ -1437,6 +1437,12 @@
       "requiere": []
     },
     {
+      "__nota": "El lector de lo que corre un comando no se cae con un guion que asigna y usa muchas veces las mismas variables (prod-firewall.test.sh lo rompía); si igual se cae, el freno frena con «CONSTANCIA SIN MIRAR» en vez de dejar pasar.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-reader-failure.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Un shell que sólo revisa la sintaxis (bash -n, sh -n, -o noexec) no corre el guion: pasa. Si el guion corre (sin -n, con -n después del guion, o corrido después), frena.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-shell-syntax-check.test.js",
