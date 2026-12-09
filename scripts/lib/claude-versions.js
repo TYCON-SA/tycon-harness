@@ -132,7 +132,9 @@ const MEASURES = 2;
  * `click: true` si es eso lo que falla): este gancho recibe de Claude Code las mismas marcas que el del click. Con las
  * marcas, además, el número del proceso que dicen (`CLAUDE_PID`) tiene que ser el de la herramienta que encuentra el
  * freno: si no, el guion de la firma no encontraría el click. Sin ellas se mira la cadena de procesos, como el gancho
- * del click. Los procesos se leen una vez y sirven para todo (en Windows cada lectura tarda segundos). Lo que no se pudo leer es `ok: null`, nunca
+ * del click. Los procesos se leen una vez y sirven para todo (en Windows cada lectura tarda segundos). Límite: la consola
+ * de un agente se decide por la cadena antes que por las marcas, porque hereda las marcas de su herramienta; una
+ * versión cuya cadena parezca esa consola da «no medido» aunque el click se anote por las marcas. Lo que no se pudo leer es `ok: null`, nunca
  * «anda»; corrido a mano desde la consola de un agente no mide nada (`omit`). Límite: supone que Claude Code lanza los
  * ganchos de arranque y los de después de una herramienta por el mismo camino; si una versión los separa, esto daría
  * «anda» y el gancho del click lo avisaría al primer click.

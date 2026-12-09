@@ -66,6 +66,9 @@ function clickTardio(casa, registros) {
   if (!tarde.length) return null;
   return `El pedido ${tarde.join(', ')} ya no esperaba cuando llegó el click (venció o su sesión dejó de esperar): el click no aprobó nada y no corrió nada. Decíselo así a la persona y no le digas que lo aprobó; si todavía hace falta, la sesión lo vuelve a pedir.`;
 }
+/** La marca de la herramienta que faltó, para el aviso de un click que no se anotó: dice qué cambió en Claude Code. */
+const faltoLaMarca = (h) => (h && h.sinMarca ? `; Claude Code no pasó la marca ${h.sinMarca}` : '');
+
 /**
  * El aviso de un click que no se anotó, o null: sólo si había un click que anotar (`registros`), y quien lo llama lo da
  * sólo en la respuesta de un cuadro. Dos casos: la lista de procesos no se leyó a tiempo (`h.noLeida`), o se leyó y no
@@ -74,14 +77,14 @@ function clickTardio(casa, registros) {
  */
 function sinProcesos(h, registros) {
   if (!h || h.ok || !(registros || []).some((r) => r && r.tipo === 'click')) return null;
-  if (h.noLeida) return 'No pude anotar el click de la persona: la lista de procesos de esta máquina no se leyó a tiempo, y sin ella no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó; si todavía hace falta, la sesión lo vuelve a pedir y sale el cuadro de nuevo.';
+  if (h.noLeida) return `No pude anotar el click de la persona: la lista de procesos de esta máquina no se leyó a tiempo${faltoLaMarca(h)}, y sin ella no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó; si todavía hace falta, la sesión lo vuelve a pedir y sale el cuadro de nuevo.`;
   // una sesión que abrió otra herramienta o la consola de un agente: al gancho lo lanzó la herramienta, pero quien
   // contestó el cuadro no se sabe. No se le dan los procesos. Sólo lo dice la lectura de los procesos, que se hace si
   // falta una marca de la herramienta: con las tres, esa sesión se reconoce como la herramienta
   if (h.otraHerramienta) return 'Este cuadro se contestó en una sesión que abrió otra herramienta o la consola de un agente: el click no se anotó y no aprueba nada. Decíselo así, sin decirle que firmó. Quedó anotado como intento en el registro de fallas de los controles.';
   // corrido a mano desde la consola de un agente: no es un click perdido, es un intento, y no se le dan los procesos
   if (h.aMano) return 'Este gancho lo corrió la consola de un agente, no la herramienta: el click que trae no se anotó y no aprueba nada. Quedó anotado como intento en el registro de fallas de los controles.';
-  const vio = h.cadena ? `; procesos: ${h.cadena}` : '';
+  const vio = `${h.cadena ? `; procesos: ${h.cadena}` : ''}${faltoLaMarca(h)}`;
   return `No pude anotar el click de la persona: no reconozco quién lanzó este gancho (${h.motivo || 'sin motivo'}${vio}), y sin eso no sé si el cuadro lo contestó la persona. Ese click no aprobó nada. Decíselo así, sin decirle que firmó, y avisá a quien mantiene el arnés: quedó en el registro de fallas de los controles.`;
 }
 /**
@@ -91,7 +94,7 @@ function sinProcesos(h, registros) {
  */
 function sinProcesosDelMensaje(h, registros) {
   if (!h || h.ok || h.aMano || !(registros || []).some((r) => r && r.tipo === 'mensaje')) return null;
-  const por = h.noLeida ? 'la lista de procesos de esta máquina no se leyó a tiempo' : `no reconozco quién lanzó este gancho (${h.motivo || 'sin motivo'}${h.cadena ? `; procesos: ${h.cadena}` : ''})`;
+  const por = h.noLeida ? `la lista de procesos de esta máquina no se leyó a tiempo${faltoLaMarca(h)}` : `no reconozco quién lanzó este gancho (${h.motivo || 'sin motivo'}${h.cadena ? `; procesos: ${h.cadena}` : ''}${faltoLaMarca(h)})`;
   return `No pude anotar el «aprobado» que escribió la persona: ${por}. No aprueba nada. Decíselo así, sin decirle que firmó; si todavía hace falta, que lo apruebe con un click en el cuadro o lo escriba de nuevo. Quedó en el registro de fallas de los controles.`;
 }
 /**
@@ -186,7 +189,7 @@ function atender(evento, { casaDe = () => require(path.join(LIB, 'real-home.js')
     if (!h.ok) {
       // el click gastado en un comando que no corrió no se devuelve: no se dice al agente (este evento no lleva contexto),
       // pero queda en el registro de fallas, que se avisa al arrancar
-      if (!h.aMano) anotarFalla(casa, `no pude devolver el click gastado en un comando que no llegó a correr: ${h.noLeida ? 'la lista de procesos no se leyó a tiempo' : `no reconozco quién lanzó este gancho (${h.motivo || 'sin motivo'}${h.cadena ? `; procesos: ${h.cadena}` : ''})`}`);
+      if (!h.aMano) anotarFalla(casa, `no pude devolver el click gastado en un comando que no llegó a correr: ${h.noLeida ? `la lista de procesos no se leyó a tiempo${faltoLaMarca(h)}` : `no reconozco quién lanzó este gancho (${h.motivo || 'sin motivo'}${h.cadena ? `; procesos: ${h.cadena}` : ''}${faltoLaMarca(h)})`}`);
       return;
     }
     ow.devolverSiNoCorrio(evento, { casa, herramienta: h.herramienta });

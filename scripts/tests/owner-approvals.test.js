@@ -322,6 +322,12 @@ test('Gancho_SinUnaMarca_LoAnotaEnElRegistroDeFallasSiReconocioALaHerramienta @T
   assert.strictEqual(log(), '', 'lo que la lectura no reconoce lo dicen los avisos de siempre, no éste');
   assert.ok(quienLoLanzo(casa, { lanzadoPorLaMarca: () => ({ ok: true, herramienta: { pid: 9, inicio: 'I' }, sinMarca: 'CLAUDE_PID' }) }).ok);
   assert.match(log(), /no dejó CLAUDE_PID en el ambiente del gancho que anota los clicks: se reconoció leyendo los procesos/);
+  // si la lectura tampoco la reconoce, el aviso del click que no se anotó dice qué marca faltó
+  const { sinProcesos, sinProcesosDelMensaje } = require('../hooks/owner-approval-record.js');
+  assert.match(sinProcesos({ ok: false, motivo: 'm', sinMarca: 'CLAUDE_PID' }, [{ tipo: 'click' }]), /no pasó la marca CLAUDE_PID/);
+  assert.match(sinProcesos({ ok: false, noLeida: true, sinMarca: 'CLAUDECODE' }, [{ tipo: 'click' }]), /no pasó la marca CLAUDECODE/);
+  assert.match(sinProcesosDelMensaje({ ok: false, motivo: 'm', sinMarca: 'CLAUDE_PID' }, [{ tipo: 'mensaje' }]), /no pasó la marca CLAUDE_PID/);
+  assert.doesNotMatch(sinProcesos({ ok: false, motivo: 'm' }, [{ tipo: 'click' }]), /no pasó la marca/);
 });
 
 test('Gancho_ConLasMarcas_AnotaElClickConElProcesoDeLaMarca @T-725', (t) => {

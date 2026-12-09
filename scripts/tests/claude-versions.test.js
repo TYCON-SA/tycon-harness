@@ -363,7 +363,8 @@ function cadenaDeWindows(medio) {
 // el texto entre comillas con las reglas de Windows: cada comilla con su barra, y las barras que van antes de una comilla, dobles
 const citarComillas = (s) => s.replace(/(\\*)"/g, '$1$1\\"');
 const bashCon = (programa, comando = W_COMANDO) => [programa, `"${programa}" -c "${citarComillas(comando)}"`];
-const enWindows = (arbol) => cv.diagnoseBox({ arbol, pid: 11476, casa: 'C:\\Users\\dev', plataforma: 'win32' });
+// sin las marcas de la herramienta: lo que se mide es la cadena, sea cual sea el ambiente de quien corre la prueba
+const enWindows = (arbol) => cv.diagnoseBox({ arbol, pid: 11476, casa: 'C:\\Users\\dev', plataforma: 'win32', env: {} });
 // una versión futura que lanza los ganchos con otro programa en el medio
 const CADENA_FUTURA = cadenaDeWindows([['C:\\x\\hook-runner.exe', `C:\\x\\hook-runner.exe --run "${citarComillas(W_COMANDO)}"`]]);
 
@@ -425,7 +426,7 @@ test('CuadroAlArrancar_Windows_ElArranqueAvisaQueElClickNoSeAnota', (t) => {
   const aMano = casaDePrueba(t);
   const consola = [USR, `"${USR}" -c "source /c/Users/dev/.claude/shell-snapshots/snapshot-bash-1-a.sh 2>/dev/null || true && eval 'x' && pwd -P >| /c/x-cwd"`];
   let lecturas = 0;
-  const desdeLaConsola = () => { lecturas += 1; return cv.diagnoseBox({ arbol: cadenaDeWindows([consola]), pid: 11476, casa: 'C:\\Users\\dev', plataforma: 'win32' }); };
+  const desdeLaConsola = () => { lecturas += 1; return cv.diagnoseBox({ arbol: cadenaDeWindows([consola]), pid: 11476, casa: 'C:\\Users\\dev', plataforma: 'win32', env: {} }); };
   assert.deepStrictEqual(boxNotice({ env, home: aMano, platform: 'win32', diagnose: desdeLaConsola }), [], 'la primera, callada');
   assert.deepStrictEqual(boxNotice({ env, home: aMano, platform: 'win32', diagnose: desdeLaConsola }), [], 'la segunda, callada');
   const tercera = boxNotice({ env, home: aMano, platform: 'win32', diagnose: desdeLaConsola });
