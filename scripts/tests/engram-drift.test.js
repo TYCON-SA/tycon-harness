@@ -619,26 +619,24 @@ test('T-707 Aviso_EnWindows_UsaPathextYLosComandosDeWinget', () => {
   } finally { L.fin(); }
 });
 
-// Los dos textos que busca el aviso son los que imprime engram-upgrade.js, y `summary()` del gancho del cierre guarda
-// sólo el veredicto y las dos líneas que le siguen: si el guion cambia esos textos o suma una línea en el medio, el aviso
-// diría «✓ se actualizó» sin los pasos. Esta prueba arma la salida con las líneas del guion y la pasa por `summary()`.
+// Los textos que busca el aviso son los que imprime engram-upgrade.js cuando NO pudo conectar engram a Claude Code (el
+// renglón final con «engram setup claude-code (necesita jq)»), y `summary()` del gancho del cierre guarda el veredicto y
+// las dos líneas que le siguen: si el guion cambia ese texto, el aviso diría «✓ se actualizó» sin los pasos. Esta prueba
+// arma la salida con las líneas del guion (sin conexión: nada entre el veredicto y el renglón final) y la pasa por
+// `summary()`.
 test('T-707 Aviso_AtadoAlTextoRealDeEngramUpgrade', () => {
   const src = fs.readFileSync(path.join(SCRIPTS, 'setup', 'engram-upgrade.js'), 'utf8');
   const ok = src.indexOf('✓ engram ${fmt(target)} instalado, con la memoria contada completa');
-  const falta = /say\('(\s+Falta, en una terminal \(hace preguntas\): engram setup claude-code[^']*)'\)/.exec(src);
-  const plugin = /say\(`(\s+⚠ el plugin de Claude Code necesita \$\{faltan\.join\(' y '\)\} en el PATH[^`]*)`\)/.exec(src);
-  assert.ok(ok >= 0 && falta && plugin, 'engram-upgrade.js cambió los textos que lee el aviso: actualizá SETUP_RE / TOOLS_RE');
-  assert.ok(ok < falta.index && falta.index < plugin.index, 'el orden: veredicto, setup, herramientas');
-  assert.equal((src.slice(ok, plugin.index).match(/\bsay\(/g) || []).length, 1, 'entre el veredicto y la de las herramientas, sólo la del setup: summary() guarda tres líneas');
+  const paso = /say\('(\s+[^']*engram setup claude-code \(necesita jq\)[^']*)'\)/.exec(src);
+  assert.ok(ok >= 0 && paso, 'engram-upgrade.js cambió los textos que lee el aviso: actualizá SETUP_RE / TOOLS_RE');
+  assert.ok(ok < paso.index, 'el orden: veredicto, después el paso que falta');
   const A = require(path.join(SCRIPTS, 'hooks', 'engram-auto-upgrade.js'));
-  const out = ['   engram doctor:', '     [ok] algo', '✓ engram 3.7.2 instalado, con la memoria contada completa. Respaldo: /resp',
-    falta[1], plugin[1].replace("${faltan.join(' y ')}", 'jq y curl')].join('\n');
+  const out = ['   engram doctor:', '     [ok] algo', '✓ engram 3.7.2 instalado, con la memoria contada completa. Respaldo: /resp', paso[1]].join('\n');
   const L = labAviso({ ...AUTO_OK, resumen: A.summary(out) });
   try {
     const ls = lineasDeEngram(L.correr());
     assert.equal(ls.length, 1);
     assert.match(ls[0], /instalá jq/);
-    assert.match(ls[0], /instalá curl/);
     assert.match(ls[0], /engram setup claude-code/);
   } finally { L.fin(); }
 });

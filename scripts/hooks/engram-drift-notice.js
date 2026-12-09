@@ -85,7 +85,8 @@ const INSTALL_HINTS = {
   curl: { win32: 'winget install cURL.cURL', darwin: 'brew install curl', other: 'sudo apt install -y curl' },
 };
 const SETUP_RE = /engram setup claude-code/;
-const TOOLS_RE = /necesita (.+?) en el PATH/;
+// «necesita jq y curl en el PATH» (la forma anterior) o «(necesita jq)» (engram-upgrade.js cuando no pudo conectar solo)
+const TOOLS_RE = /necesita ([a-z][a-z ,]*?)(?: en el PATH|\))/;
 function onPath(name, platform) {
   const exts = platform === 'win32'
     ? ['', ...String(process.env.PATHEXT || '.EXE;.CMD;.BAT').split(';').filter(Boolean)] : [''];
