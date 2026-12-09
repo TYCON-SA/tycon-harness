@@ -483,6 +483,12 @@ t(c && c.own === 1 && c.path_node === 1 && c.total === 2, "countHooks: " + JSON.
 t(H.countHooks(path.join(base, "no-hay.json"), own) === null, "countHooks sin archivo");
 fs.writeFileSync(s, "{ roto");
 t(H.countHooks(s, own) && H.countHooks(s, own).unreadable, "countHooks ilegible");
+// T-723: con hooks que todavía no usan el Node del arnés, el comando sale sólo si el arranque ya tuvo la oportunidad
+// (el aplicador corrió después de instalar el Node) y no pudo; si no, los acomoda el arranque siguiente
+const tx = (i, a) => H.textoDeHooks({ instaladoEn: i, aplicadoEn: a, comando: "pwsh -File x.ps1" });
+t(tx(1000, 500) === ": los acomoda el arranque siguiente", "textoDeHooks: el aplicador no corrió desde el Node → sin comando");
+t(/corré `pwsh -File x\.ps1`/.test(tx(1000, 2000)) && !/arranque siguiente/.test(tx(1000, 2000)), "textoDeHooks: corrió y siguen así → el comando");
+t(/arranque siguiente; si siguen así, corré/.test(tx(NaN, 2000)), "textoDeHooks: sin saber las horas → las dos cosas");
 // doctorFacts: apagado es un dato (info), nunca warn ni fail; lista ilegible es warn con motivo
 const off = H.doctorFacts({ tree: path.join(base, "u1"), env: Object.assign({}, process.env, { TYCON_HARNESS_NODE: "0" }) });
 t(off.level === "info" && off.json.switch === "off", "doctorFacts apagado");

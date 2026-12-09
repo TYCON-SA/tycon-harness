@@ -82,7 +82,7 @@ test('EngramClaude_SinEngram_NoCorreNadaYLoDiceConLaGuia', (t) => {
   const { r, out } = runEnsure(t, home, m);
   assert.strictEqual(r.state, 'no-engram');
   assert.deepStrictEqual(m.state.calls, []);
-  assert.ok(out.warn.some((l) => /engram no está/.test(l) && /guía/.test(l)), out.warn.join('\n'));
+  assert.ok(out.warn.some((l) => /engram no está/.test(l) && /guía/.test(l) && /próximo arranque/.test(l) && !/node "/.test(l)), out.warn.join('\n'));
 });
 
 test('EngramClaude_Apagado_NoHaceNada', (t) => {
@@ -147,13 +147,13 @@ test('EngramClaude_ExtensionQueNoArranca_NoSeUsa', (t) => {
   assert.ok(out.warn.some((l) => /instalador nativo/.test(l) && /install\.ps1/.test(l)), out.warn.join('\n'));
 });
 
-test('EngramClaude_SetupFalla_AvisaConElMotivoYElComando', (t) => {
+test('EngramClaude_SetupFalla_AvisaConElMotivoYQueLoReintentaSolo', (t) => {
   const home = tempHome(t);
   const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'], setupWorks: false });
   const { r, out } = runEnsure(t, home, m);
   assert.strictEqual(r.state, 'warning');
   assert.ok(out.warn.some((l) => /marketplace add failed/.test(l)), out.warn.join('\n'));
-  assert.ok(out.warn.some((l) => /ensure-engram-claude\.js/.test(l)), out.warn.join('\n'));
+  assert.ok(out.warn.some((l) => /lo vuelve a intentar solo/.test(l) && !/node "/.test(l)), out.warn.join('\n'));
 });
 
 test('EngramClaude_SetupSaleBienSinRegistrar_NoDiceConectado', (t) => {
@@ -244,11 +244,11 @@ test('EngramClaude_Doctor_ConsolaSana_Ok', (t) => {
   assert.ok(items.every((i) => i.level === 'ok'), JSON.stringify(items));
 });
 
-test('EngramClaude_Doctor_EngramSinConectarYSinJq_LoDiceConElComando', (t) => {
+test('EngramClaude_Doctor_EngramSinConectarYSinJq_DiceQueLoConectaSolo', (t) => {
   const home = tempHome(t);
   const m = machine(home, { bins: { engram: '/bin/engram', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
   const items = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'win32', run: m.run, which: m.which, engramOn: true });
-  assert.ok(items.some((i) => i.level === 'warn' && /no está conectado a Claude Code/.test(i.text) && /ensure-engram-claude\.js/.test(i.text)), JSON.stringify(items));
+  assert.ok(items.some((i) => i.level === 'warn' && /no está conectado a Claude Code/.test(i.text) && /lo conecta solo/.test(i.text) && !/node "/.test(i.text)), JSON.stringify(items));
   assert.ok(items.some((i) => i.level === 'warn' && /jq/.test(i.text)), JSON.stringify(items));
 });
 
@@ -378,4 +378,104 @@ test('EngramClaude_Doctor_SinEngramPrendido_NoLanzaClaude', (t) => {
   const items = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'darwin', run: m.run, which: m.which, engramOn: false });
   assert.deepStrictEqual(m.state.calls, [], 'una máquina que no usa engram no tiene por qué arrancar claude');
   assert.ok(items.every((i) => i.level === 'ok'), JSON.stringify(items));
+});
+
+test('EngramClaude_Arranque_EngramInstaladoMasTardeElMismoDia_IgualMira', (t) => {
+  const home = tempHome(t);
+  const stateDir = path.join(home, 'state');
+  const s = fakeSpawn();
+  const bins = {};
+  const which = (n) => bins[n] || null;
+  const now = () => 3_000_000_000_000;
+  const launch = () => MODULE().launchIfNeeded({ home, stateDir, env: { PATH: '/bin' }, which, spawn: s.spawn, now, isRealHome: () => true });
+  assert.strictEqual(launch(), false, 'sin engram no hay nada que conectar');
+  bins.engram = '/bin/engram';
+  assert.strictEqual(launch(), true, 'con engram recién instalado, el mismo día, lanza la conexión');
+});
+
+test('EngramClaude_SinClaudeQueArranque_NoPideComandos', (t) => {
+  const home = tempHome(t);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq' }, healthy: [] });
+  const { r, out } = runEnsure(t, home, m);
+  assert.strictEqual(r.state, 'no-claude');
+  const line = out.warn.find((l) => /NO quedó conectado/.test(l)) || '';
+  assert.match(line, /lo conecta solo al arrancar/);
+  assert.doesNotMatch(line, /node "/);
+});
+
+test('EngramClaude_SetupFallaPeroQuedoRegistrado_NoPrometeReintento', (t) => {
+  const home = tempHome(t);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  // registra el servidor y después falla (el plugin, por ejemplo): el arranque no lo relanza porque ya está registrado
+  const run = (cmd, args, opts) => { if (args[0] === 'setup') { registerEngram(home); return { status: 1, stdout: '', stderr: 'plugin install failed' }; } return m.run(cmd, args, opts); };
+  const { r, out } = runEnsure(t, home, { which: m.which, run });
+  assert.strictEqual(r.state, 'warning');
+  const line = out.warn.find((l) => /plugin install failed/.test(l)) || '';
+  assert.match(line, /quedó registrado/);
+  assert.doesNotMatch(line, /lo vuelve a intentar solo/);
+});
+
+test('EngramClaude_Doctor_RegistroIlegible_NoPrometeConectarSolo', (t) => {
+  const home = tempHome(t);
+  fs.writeFileSync(path.join(home, '.claude.json'), '{ esto no es json');
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const items = MODULE().doctorItems({ home, env: { PATH: '/bin' }, platform: 'darwin', run: m.run, which: m.which, engramOn: true });
+  const it = items.find((i) => /registro de Claude Code/.test(i.text));
+  assert.ok(it && it.level === 'warn', JSON.stringify(items));
+  assert.doesNotMatch(it.text, /lo conecta solo/);
+});
+
+test('EngramClaude_Doctor_ConexionApagada_NoPrometeConectarSolo', (t) => {
+  const home = tempHome(t);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const items = MODULE().doctorItems({ home, env: { PATH: '/bin', TYCON_ENGRAM_CLAUDE_SETUP: '0' }, platform: 'darwin', run: m.run, which: m.which, engramOn: true });
+  const it = items.find((i) => /no está conectado a Claude Code/.test(i.text));
+  assert.ok(it, JSON.stringify(items));
+  assert.match(it.text, /TYCON_ENGRAM_CLAUDE_SETUP=0/);
+  assert.doesNotMatch(it.text, /lo conecta solo/);
+});
+
+test('EngramClaude_ParaInstalar_FallaInterna_NoPideComandos', (t) => {
+  const home = tempHome(t);
+  const boom = () => { throw new Error('se rompió'); };
+  const lines = MODULE().forInstall({ home, env: { PATH: '/bin' }, which: boom, run: boom, isRealHome: () => true });
+  const line = lines.find((l) => /se rompió/.test(l)) || '';
+  assert.match(line, /lo vuelve a intentar solo/);
+  assert.doesNotMatch(line, /node "/);
+});
+
+test('EngramClaude_VersionBajada_LaInstalacionYElArranqueLoLlaman', () => {
+  // la instalación que usan los devs (versión bajada, release.js) no pasa por el install del clon: tiene que llamar al
+  // paso en la instalación y en el arranque, con los ayudantes que le pasa harness.js
+  const rel = fs.readFileSync(path.join(__dirname, '..', 'setup', 'harness', 'release.js'), 'utf8');
+  const har = fs.readFileSync(path.join(__dirname, '..', 'setup', 'harness.js'), 'utf8');
+  assert.match(rel, /H\.engramClaudeInstall\(ctx, tree\)/, 'release.js install');
+  // después de guardar el estado y cerrar la copia: si la persona corta el paso (puede tardar minutos), la instalación ya
+  // quedó sana y cerrada, como en el clon
+  const call = rel.indexOf('H.engramClaudeInstall(ctx, tree)');
+  const closed = rel.indexOf('R.clearUpdateFailure(ctx.home);', rel.indexOf('H.finishSnapshot(ctx, snap, log, { rewroteAll: true'));
+  assert.ok(closed > 0 && call > closed, 'el paso corre después de cerrar la instalación');
+  assert.match(rel, /H\.engramClaudeLaunch\(ctx, own\.harness\)/, 'release.js startup');
+  const helpers = /function releaseHelpers\(ctx\) \{[\s\S]*?\n\}/.exec(har);
+  assert.ok(helpers && /engramClaudeInstall/.test(helpers[0]) && /engramClaudeLaunch/.test(helpers[0]), 'releaseHelpers los pasa');
+});
+
+test('EngramClaude_RegistroIlegible_NoCorreElSetup', (t) => {
+  const home = tempHome(t);
+  fs.writeFileSync(path.join(home, '.claude.json'), '{ esto no es json');
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const { r, out } = runEnsure(t, home, m);
+  assert.strictEqual(r.state, 'warning');
+  assert.ok(!m.state.calls.some((c) => / setup /.test(` ${c} `)), 'con el registro ilegible no se corre el setup');
+  assert.ok(out.warn.some((l) => /no pude leer el registro de Claude Code/.test(l) && !/lo vuelve a intentar solo/.test(l)), out.warn.join('\n'));
+});
+
+test('EngramClaude_SetupSePasaDeTiempoYQuedoRegistrado_DiceElTope', (t) => {
+  const home = tempHome(t);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const run = (cmd, args, opts) => { if (args[0] === 'setup') { registerEngram(home); return { status: null, error: Object.assign(new Error('t'), { code: 'ETIMEDOUT' }), stdout: '', stderr: '' }; } return m.run(cmd, args, opts); };
+  const { out } = runEnsure(t, home, { which: m.which, run });
+  const line = out.warn.find((l) => /quedó registrado/.test(l)) || '';
+  assert.match(line, /5 minutos/);
+  assert.doesNotMatch(line, /null/);
 });

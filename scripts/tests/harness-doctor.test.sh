@@ -1375,7 +1375,7 @@ lista839 "$NV" "$(printf 'a%.0s' $(seq 1 64))"; JSON="$(harness doctor --json 2>
 lista839 "$NV" "$SHA839"
 node -e 'const f=process.argv[1],b=process.argv[2];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));for(const g of Object.values(s.hooks||{}))for(const e of g)for(const h of e.hooks||[])if(h.command.startsWith(b+" "))h.command=h.command.replace(b+" ","node ");require("fs").writeFileSync(f,JSON.stringify(s,null,2))' "$LAB_HOME/.claude/settings.json" "$NDIR839/current/bin/node"
 JSON="$(harness doctor --json 2>/dev/null)"
-[ "$(printf '%s' "$JSON" | jtxt "any('con el Node del arnés: corré' in w and 'install-tycon-hooks' in w for w in d['warn']) and d['harness_node']['hooks']['path_node'] >= 1")" = True ] && ok "T27 hooks a medias: dice el comando que los pasa, como warn" || mal "T27 hooks a medias: $(printf '%s' "$JSON" | jtxt "([w for w in d['warn'] if 'Node del' in w], d['harness_node'])")"
+[ "$(printf '%s' "$JSON" | jtxt "any('con el Node del arnés: los acomoda el arranque siguiente; si siguen así, corré' in w and 'install-tycon-hooks' in w for w in d['warn']) and d['harness_node']['hooks']['path_node'] >= 1")" = True ] && ok "T27 hooks a medias (sin saber cuándo corrió el aplicador): dice que los acomoda el arranque siguiente y, si no, el comando; como warn" || mal "T27 hooks a medias: $(printf '%s' "$JSON" | jtxt "([w for w in d['warn'] if 'Node del' in w], d['harness_node'])")"
 # T28: ningún estado pone un fail; bajo la salud, verified en null
 for estado in apagado roto sinlista; do
   case "$estado" in

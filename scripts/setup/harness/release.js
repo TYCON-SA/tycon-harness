@@ -1825,6 +1825,10 @@ function cmdInstall(ctx, H) {
     H.finishSnapshot(ctx, snap, log, { rewroteAll: true, supersede: Boolean(existing && existing.version && existing.version.number !== target.version) });
     // una instalación que salió bien deja la máquina al día: el aviso «no se pudo actualizar desde …» de antes ya no vale
     R.clearUpdateFailure(ctx.home);
+    // engram conectado a Claude Code, con la integración prendida (jq y engram setup claude-code, sin preguntas): como
+    // en la instalación desde un clon, y después de cerrar la instalación (estado, salud y copia): puede tardar minutos,
+    // y si la persona lo corta, el arnés ya quedó sano. Nunca frena la instalación: lo que no pudo lo dice en el cierre
+    if (withClaude && H.engramClaudeInstall) for (const l of H.engramClaudeInstall(ctx, tree)) notes.push(l);
     // las carpetas que Claude Code lee sin preguntar, con la misma línea que el resumen de la instalación desde un clon
     const readLine = R.readFoldersLine(require('./shared.js').union(a.report, a.shared));
     const readLines = readLine ? [readLine] : [];
@@ -2422,6 +2426,8 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   // si la memoria del equipo no entró, la persona lo lee en la línea del arranque (no sólo en el registro); se suma al
   // final, así no lo pisa lo que diga la actualización
   const engramLine = H.engramOn(ctx, own.harness) ? H.engramSync(ctx) : null;
+  // engram sin conectar a Claude Code (o sin jq): la conexión de fondo, una vez por día, como en el arranque del clon
+  if (H.engramClaudeLaunch && H.engramClaudeLaunch(ctx, own.harness)) log('startup: engram sin conectar a Claude Code: lancé la conexión de fondo');
   // mirar y actualizar según la política y sus ventanas
   let fetched = false;
   let teamNotice = null;
