@@ -17,8 +17,7 @@ productos, y en cualquier máquina, sin lista de máquinas.
 - **Pasa por el mismo control de contenido que antes.** Cada guion comprueba lo suyo antes de firmar sin persona: el plan,
   con la revisión automática aprobada sobre ese mismo plan, y nunca el de una historia delicada (ese plan y su maqueta,
   sólo con el click o el «aprobado» del dueño, aunque el perfil nombre `plan-approval:delicada`); la comparación con main, que la historia no sea delicada; el
-  guardado, con la historia limpia; el camino corto, dentro del cupo y sin rutas de riesgo alto; el pendiente, sobre un
-  repo donde trabaja la sesión. Si ese control dice que no, la firma va a una persona, como siempre, y la ventana dice por
+  guardado, con la historia limpia; el camino corto, dentro del cupo y sin rutas de riesgo alto. Si ese control dice que no, la firma va a una persona, como siempre, y la ventana dice por
   qué no salió sola.
 - **La constancia la escribe el arnés, no el agente.** Queda en el registro común de firmas con vía `automatic`,
   firmante «arnés (firma de trámite)», quién la pidió, para qué sesión y qué se firmó. En la consola de la sesión queda un
@@ -78,7 +77,6 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | Firma | Nivel | Quién la ve | Qué aprueba | Se pide hoy con |
 | --- | --- | --- | --- | --- |
 | `plan-approval` | 1 · rutina | dev y mantenimiento | aprobar el plan (nivel 2 si la historia es delicada: lo calcula risk-class, y entonces el plan y su maqueta los aprueba sólo el dueño, con su click o su «aprobado», aunque el perfil nombre plan-approval:delicada; el nivel 1 lo aprueba también el veredicto aprobado de la revisión automática, con o sin coordinadora, salvo con plan_review.routine_approval: person) | `plan-approval` |
-| `pending-approval` | 1 · rutina | dev y mantenimiento | abrir un pendiente nuevo en la lista | `pending-approval` |
 | `save` | 1 · rutina | dev y mantenimiento | guardar: commit, push y pull requests, si ningún commit toca algo de lo sensible | `save` |
 | `browser-test:prepare` | 1 · rutina | dev y mantenimiento | preparar la prueba con navegador | `browser-test` |
 | `adhoc-lane` | 1 · rutina | dev y mantenimiento | abrir un arreglo rápido sin historia, dentro del cupo | `adhoc-lane` |
@@ -595,7 +593,6 @@ vuelve a pedir la firma del dueño.
 | `adversarial-skip` | saltear el pase adversarial con constancia | `marker.js sign-adversarial-skip --story <S> --reason <R>` | no, en la pestaña de esa sesión | `marker.js sign-adversarial-skip --story <S> --reason <R> --terminal` |
 | `atdd-skip` | saltear «pruebas primero» en una ejecución, con constancia | `marker.js sign-atdd-skip --story <S> --reason <R>` | no, en la pestaña de esa sesión | `marker.js sign-atdd-skip --story <S> --reason <R> --terminal` |
 | `review-skip` | contestar «skip» a la pregunta del pase del código | `marker.js review-answer --kind code --choice skip` | sí | `marker.js review-answer --kind code --choice skip --terminal` |
-| `pending-approval` | abrir un pendiente nuevo en la lista de pendientes | `marker.js approve-pending --id <CÓDIGO> --repo <carpeta>` | sí | `marker.js approve-pending --id <CÓDIGO> --repo <carpeta> --terminal` |
 | `adhoc-lane` | abrir el arreglo rápido de una sesión, sin historia | `marker.js adhoc set '<json>'` | sí | `marker.js adhoc set --reason "<motivo>" [--max-files N] --data sin-cambio --file <ruta> --terminal --for-session <id>` |
 | `adhoc-lane:sobre-cupo` | abrir un arreglo rápido que pasa el tope de archivos del camino corto, aunque se recomienda una historia | `marker.js adhoc set '<json con maxFiles mayor que el tope, por defecto 8>'` | sí | `marker.js adhoc set --reason "<motivo>" --max-files <N> --data sin-cambio --file <ruta> --terminal --for-session <id>` |
 | `adhoc-lane:ci-rojo` | abrir el arreglo de un rojo de CI de un pull request abierto, sin plan ni revisores | `marker.js adhoc set --ci-red <pedido> --check <control> --reason <motivo> --data sin-cambio --file <ruta>` | sí | `marker.js adhoc set --ci-red <pedido> --check <control> --reason "<motivo>" --data sin-cambio --file <ruta> --terminal --for-session <id>` |
@@ -708,8 +705,7 @@ el comando de la firma, dentro de la acción que el dueño aprueba. Ningún coma
 - Las líneas manuales del `approvals.jsonl` de una ejecución (`.advisors/pipeline-runs/<id>/`, también debajo de una
   subcarpeta). Las automáticas no lo llevan.
 
-Las aprobaciones pendientes (`tasks/pending-approvals*`) no lo llevan: las firma la coordinadora por delegación. La lista
-vive en una sola biblioteca, `scripts/lib/signed-record-approval.js`, que leen los escritores y la CI.
+La lista vive en una sola biblioteca, `scripts/lib/signed-record-approval.js`, que leen los escritores y la CI.
 
 **Qué campos lleva.** `cuadro: { aprobacion, firma, via, aprobada_en, huella }`:
 
@@ -767,7 +763,7 @@ ventana.
   corre con código de afuera del pedido.
 - **La ventana de permiso**: el registro dice que hubo un pedido; que la ventana dijo «Sí» se deduce de que el comando
   corrió.
-- **Las constancias por delegación y las aprobaciones pendientes.**
+- **Las constancias por delegación.**
 - **Lo que ya estaba en la base**.
 - **El permiso de administrador de la plataforma**: entra un pedido sin pasar por la CI. Lo registra la plataforma.
 
@@ -859,7 +855,7 @@ sin ventana ni cuadro. A la sesión le dice que espere el aviso de la coordinado
 correr la coordinadora: el mismo, con `--for-session <sesión>` al final y las rutas absolutas, porque ella lo corre
 desde su carpeta. El freno pregunta las mismas llaves de arriba, como si ya lo corriera ella. Antes de desviar, gana una
 aprobación explícita de la persona (su click o su «aprobado»); lo de rutina en una pestaña sin permisos sigue «hecho y
-avisado»; y lo que el guion iba a negar (un pendiente ya aprobado) se niega con su texto, sin renglón.
+avisado»; y lo que el guion iba a negar se niega con su texto, sin renglón.
 
 - `owner-next` le da ese comando sólo a la coordinadora, y sólo si el pedido está en la conversación de la sesión que lo
   pidió: con su id, con ese mismo comando y con algo escrito después. Un renglón escrito a mano para otra sesión no la
@@ -949,22 +945,6 @@ o con un pedido al repo del perfil. Ese cambio no pide firma, pero nunca se apli
 quien lo propone. Ni la máquina ni una variable los cambian. Subir el máximo (el 6 o el 12) es un cambio de control
 (`control-change`), sólo del dueño.
 
-Un pendiente nuevo de otra sesión (`pending-approval`) se aprueba así desde la sesión designada, con
-`marker.js approve-pending --id <CÓDIGO> --repo <carpeta> --for-session <sesión>`. La delegación vale sólo si la
-carpeta es de esa sesión: el repo de su ejecución abierta, el worktree donde vive la historia de esa ejecución (suele
-ser el privado; el clon principal no cuenta, porque lo comparten varias historias), el de un arreglo rápido que declaró
-ella misma, o, si es una sesión de fondo que abrió la coordinadora y trabaja sin ejecución (modo ágil), la copia que
-armó ella: un worktree agregado que ninguna otra sesión nombra, y donde esa sesión declaró el pendiente con
-`marker.js declare-pending --id <CÓDIGO> --repo <su copia>`. El arnés no sabe quién armó una copia: sin esa
-declaración, una copia de la coordinadora que nadie nombra pasaría por la de la sesión. La declaración vale como de la
-sesión que corre el comando, y el freno la niega si el comando trae una variable de sesión. Tampoco puede ser un repo de la coordinadora: ni su checkout, ni los de su ejecución abierta y su historia, ni
-el de su arreglo rápido. Si uno de los repos de ella no se encuentra, la delegación se niega. Los repos se
-comparan por la carpeta real, así que otra forma de escribir la ruta no cambia el resultado.
-
-**Límite declarado:** el arnés no sabe quién escribió el pendiente, sólo de quién es el repo. Si la coordinadora
-escribe un pendiente en el repo de otra sesión, se lo puede aprobar sola. Esa vía no se usa: un pendiente que abre la
-coordinadora lo aprueba el dueño.
-
 Si falta algo, sale la ventana en la pestaña de la designada; si esa pestaña no pide permisos, el dueño lo aprueba ahí
 con un click o un «aprobado» (ver «Aprobar sin terminal»). El guion firma con `via: delegacion`. Un escape es siempre
 de la sesión que lo corre, así que nunca se delega. Refirmar los controles tras traer `main` se delega sólo cuando el
@@ -1028,16 +1008,14 @@ controles, producción) lo cubre la firma de control del pedido, que es del due�
 
 ### Lo de rutina en una pestaña sin permisos: hecho y avisado
 
-En una pestaña que no pide permisos la ventana se aprobaría sola. Ahí, las cuatro firmas de nivel 1 se hacen sin firma
-y quedan en el registro de firmas con la vía `notified` («hecho y avisado»): aprobar un pendiente, el ok de guardar, el
-plan y abrir un arreglo rápido. Pasan por los mismos controles que la delegación de la coordinadora:
+En una pestaña que no pide permisos la ventana se aprobaría sola. Ahí, las tres firmas de nivel 1 se hacen sin firma
+y quedan en el registro de firmas con la vía `notified` («hecho y avisado»): el ok de guardar, el plan y abrir un
+arreglo rápido. Pasan por los mismos controles que la delegación de la coordinadora:
 
 - el ok de guardar, sólo con la historia limpia y sin nada sensible;
 - el plan, con la revisión automática aprobada; uno delicado, nunca: lo aprueba el dueño con su click o su «aprobado»;
 - la maqueta (`approve-mockup`), igual que el plan, y nunca la de la propia sesión: la revisión que lanzó la sesión que
   implementa no cuenta para una pantalla, así que en su pestaña sin permisos la maqueta pide el click;
-- el pendiente (`approve-pending`), sólo si lo pide la coordinadora confirmada para otra sesión y sobre un repo de esa
-  sesión: el que abrió una sesión no se lo aprueba ella misma;
 - el arreglo rápido, con el cupo delegado y sin tocar lo sensible.
 
 La regla vale para toda firma que sale sin persona, por «hecho y avisado» o por la delegación: pasa por el control
@@ -1054,10 +1032,8 @@ acepta, en la terminal). Si la persona aprobó, la firma es suya y queda con esa
 
 En una sesión de fondo no hay «hecho y avisado»: nadie ve el aviso en la pestaña, así que todo pide la aprobación.
 
-Tres arreglos de la misma tanda:
+Dos arreglos de la misma tanda:
 
-- **Pendientes en un worktree:** un worktree agregado nunca cuenta como repo de la coordinadora, aunque ella pida la
-  firma parada en él. Sólo cuentan su checkout y los clones principales donde trabaja.
 - **El ok de guardar y lo preparado:** el chequeo previo del ok mira lo preparado cuando hay algo preparado, así un
   cambio que entra en dos commits se firma sin sacar del disco el resto. Las salidas y capturas de una prueba en vivo
   que su registro nombra con la misma huella cuentan como evidencia; una suelta, no.

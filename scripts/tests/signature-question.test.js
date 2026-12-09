@@ -96,8 +96,8 @@ test('SignatureQuestion_EveryFirma_VerbOnce_NoAprobas (T32)', (t) => {
 
 // 🔴 Falla con: la historia nombrada sólo por su número, o una línea de historia sin corrida.
 test('SignatureQuestion_StoryWithTitle_NamesTitle (T33)', (t) => {
-  const pendiente = conFirma('pending-approval');
-  const cmd = (c) => `node ${MARKER} approve-pending --id DEF-nuevo --repo ${c.repo}`;
+  const pendiente = conFirma('write-after-release');
+  const cmd = () => `node ${MARKER} release-write-after --for-session ses-a --reason probado`;
   const con = corrida(t);
   assert.match(pendiente(con, cmd(con)).pregunta, new RegExp(`Historia 9\\.99, «${TITULO}», sesión ses-a\\.`));
   const sin = corrida(t, { titulo: null });
@@ -645,7 +645,7 @@ test('SignatureQuestion_SourceChangedAfterBox_ClickDoesNotCount (T43)', (t) => {
 test('SignatureQuestion_LongFields_CutWithMark (T44)', () => {
   const larga = 'x'.repeat(300);
   const archivos = Array.from({ length: 14 }, (_, i) => `a${i}.js`);
-  const r = oa.cuadroDe({ firma: 'pending-approval', destino: 'ses-a', que: 'abrir un pendiente nuevo', queHace: [larga], archivos, siSaleMal: 'se revierte', huella: 'ab12cd34' });
+  const r = oa.cuadroDe({ firma: 'save', destino: 'ses-a', que: 'guardar', queHace: [larga], archivos, siSaleMal: 'se revierte', huella: 'ab12cd34' });
   const q = r.pregunta;
   // 8.275: el corte dice «(sigue en el detalle)»; los archivos, en cantidad y zonas
   assert.match(q, /Qué hace: x+ \(sigue en el detalle\)\./);
@@ -2683,14 +2683,14 @@ test('SignatureSources_NoSourceSignature_NeverBlind_NeverAFalseSentence @T-615',
   // el motivo al final, llano
   assert.strictEqual(dice([M, 'compare-waiver', '--story', '8.3', '--command', 'npm run lint', '--reason', 'la historia cambia el linter y scripts/ci/x.sh no compara (GIT-C7)']),
     'Sobre la historia 8.3, el comando «npm run lint»; motivo: «la historia cambia el linter y un archivo no compara»');
-  assert.strictEqual(dice([M, 'approve-pending', '--id', 'DEF-12', '--repo', '/Users/x/SourceCode/un-repo']), 'Sobre el pendiente «DEF-12», el repo «un-repo»');
   assert.strictEqual(dice([M, 'set-check', 'ci', 'verde', '--force-manual', '--for-session', SESION_DE_36]), 'Sobre el control «ci», pasa a «verde»');
   assert.strictEqual(dice([M, 'clear-session', 'ses-b', '--lost', '--partition']), 'Sobre la sesión «ses-b»');
   assert.strictEqual(dice([M, 'adhoc', 'set', '--ci-red', '2461', '--check', 'unit-linux', '--reason', 'rojo por el azar', '--data', 'sin-cambio', '--file', 'scripts/a.js']),
     'Sobre el pedido 2461, el control «unit-linux», los datos «sin-cambio», el archivo «a.js»; motivo: «rojo por el azar»');
   assert.strictEqual(dice([M, 'sign-adversarial-skip', '--story=8.3', '--reason=ya corrió']), 'Sobre la historia 8.3; motivo: «ya corrió»');
   // el mismo pedido con las opciones en otro orden da el mismo renglón
-  assert.strictEqual(dice([M, 'approve-pending', '--repo', '/Users/x/SourceCode/un-repo', '--id', 'DEF-12']), 'Sobre el pendiente «DEF-12», el repo «un-repo»');
+  assert.strictEqual(dice([M, 'compare-waiver', '--reason', 'la historia cambia el linter y scripts/ci/x.sh no compara (GIT-C7)', '--command', 'npm run lint', '--story', '8.3']),
+    'Sobre la historia 8.3, el comando «npm run lint»; motivo: «la historia cambia el linter y un archivo no compara»');
   // la firma de la prueba con navegador tiene dos formas opuestas: cada una dice lo que hace, y sólo en su guion
   assert.strictEqual(dice(['e2e-setup.js', 'prepare', '--repo', '/x/r', '--story', 's.md']), 'Prepara la prueba con navegador, sobre la historia s.md, el repo «r»');
   assert.strictEqual(dice(['e2e-setup.js', 'defer', '--repo', '/x/r', '--story', 's.md', '--no', 'ahora no, gracias']),

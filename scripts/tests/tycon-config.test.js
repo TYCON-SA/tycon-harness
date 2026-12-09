@@ -2817,3 +2817,31 @@ test('Config_DelegationWaitMinutes_SoloDelPerfilYDe1a60 (T22) — @story-8.295 @
   const d = DR.delegable({ firma: 'extra-round', destino: 'ses-a', casa: home, palabras: ['/h/pipeline.js', 'smart-reloop', '--iter', '3', '--extra-round'], cwd: home, arnes: arnesCon(null), env: {}, delegacion: () => ({ ok: true }) });
   assert.deepEqual([d.ok, d.callar], [false, true]);
 });
+
+// 🔴 Falla con: un perfil escrito antes que nombra una firma que ya no existe (pending-approval) rompe la lista entera de
+// approvals.delegated_signing, y la coordinadora deja de firmar sola toda la rutina.
+test('Config_FirmaRetirada_SeSacaYSeAvisa — la lista sigue valiendo sin la firma que ya no existe', () => {
+  const { cargar, parse } = require(LIB);
+  const cat = require(path.join(SCRIPTS, 'lib', 'signatures.js'));
+  assert.ok(cat.isRetired('pending-approval') && !cat.isId('pending-approval'), 'pending-approval está retirada y fuera del catálogo');
+  const perfilViejo = { approvals: { delegated_signing: ['plan-approval', 'pending-approval', 'save'], owner_only: ['pending-approval', 'control-change'], levels: { 'pending-approval': 2 } } };
+  const c = cargar({ home: casa(), env: {}, arnes: arnesCon(perfilViejo) });
+  assert.deepEqual(c.errores, []);
+  assert.deepEqual(c.valores.approvals.delegated_signing, ['plan-approval', 'save']);
+  assert.deepEqual(c.valores.approvals.owner_only, ['control-change']);
+  const avisos = c.retiradas.filter((r) => /pending-approval/.test(r.motivo)).map((r) => r.clave).sort();
+  assert.deepEqual(avisos, ['approvals.delegated_signing', 'approvals.levels', 'approvals.owner_only']);
+  // sólo la retirada: la clave queda como no escrita, no como una lista vacía rota
+  const sola = cargar({ home: casa(), env: {}, arnes: arnesCon({ approvals: { delegated_signing: ['pending-approval'] } }) });
+  assert.deepEqual(sola.errores, []);
+  // la lista de sólo del dueño con nada más que la retirada no apaga la delegación
+  const soloDueno = cargar({ home: casa(), env: {}, arnes: arnesCon({ approvals: { delegated_signing: ['plan-approval', 'save'], owner_only: ['pending-approval'] } }) });
+  assert.deepEqual(soloDueno.errores, []);
+  assert.deepEqual(soloDueno.valores.approvals.delegated_signing, ['plan-approval', 'save']);
+  assert.match(c.retiradas.find((r) => r.clave === 'approvals.delegated_signing').motivo, /pending-approval \(.+\): esa firma ya no existe/);
+  // el sitio lee el mismo perfil y no lo rechaza
+  assert.equal(parse(JSON.stringify(perfilViejo)).ok, true);
+  // un id que nunca existió sigue siendo un error
+  const roto = cargar({ home: casa(), env: {}, arnes: arnesCon({ approvals: { delegated_signing: ['plan-approval', 'no-existe'] } }) });
+  assert.ok(roto.errores.some((e) => e.clave === 'approvals.delegated_signing'));
+});

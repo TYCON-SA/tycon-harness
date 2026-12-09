@@ -583,8 +583,7 @@ probarla.
   Lo que deja `coordination.js signature` queda en el mismo registro.
 - **Qué lo cierra.** La firma dada para ese pedido (misma firma, destino y comando), 24 horas o que su sesión ya no viva.
   Usar una firma no cierra las otras pendientes de la misma sesión: cada renglón espera su firma. Una firma de antes, o
-  una por la terminal sin `--for-session`, cierra como siempre: la misma firma para ese destino, o el código del
-  pendiente en su motivo. Sin poder leer las sesiones, sigue. El mismo pedido, hecho otra vez con otra forma,
+  una por la terminal sin `--for-session`, cierra como siempre: la misma firma para ese destino. Sin poder leer las sesiones, sigue. El mismo pedido, hecho otra vez con otra forma,
   reemplaza al viejo: el cambio de controles de la misma carpeta con otra base o huella (main se movió), o el plan de la misma
   sesión con otra cita. Cuenta sólo el último, y su firma cierra los dos. La firma de un archivo que trajo main
   (`--file`) no reemplaza a nada: cada una espera la suya. Un «No» al último cierra también los que reemplazó. El plan también sale cuando la ejecución de su

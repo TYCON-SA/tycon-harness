@@ -451,9 +451,8 @@ The `constancia-sin-cuadro` rule looks at the pull request's new lines in the fi
 - `.tycon/exemptions.jsonl` and `.tycon/runtime-waivers.jsonl`;
 - the manual lines of each run's `approvals.jsonl`. The automatic ones carry no dialog.
 
-Pending approvals (`tasks/pending-approvals*`) are not included. A line is new if it is not in the common ancestor with
-the base, counting the copies. In a folder `.json` the added or changed file is new, except one that only moved. The
-base's lines are neither looked at nor rewritten.
+A line is new if it is not in the common ancestor with the base, counting the copies. In a folder `.json` the added or
+changed file is new, except one that only moved. The base's lines are neither looked at nor rewritten.
 
 A new line matches a dialog if:
 
@@ -513,7 +512,7 @@ Before the commit, the same pre-commit says it on the machine.
 
 - A `cuadro` built by hand and written through a path the write guard does not see: there is no key that prevents it.
 - What was already in the base.
-- Records by delegation and pending approvals.
+- Records by delegation.
 - An invented automatic line in `approvals.jsonl`: it carries no dialog, and it does not replace a manual one.
 - A pull request that gets in with the platform's administrator permission, without going through CI.
 

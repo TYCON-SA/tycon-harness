@@ -679,19 +679,6 @@ test('Pase_YaAprobado_UnSoloAviso — @story-8.153 @ac-10 @ac-11', () => {
   assert.match(propia, /es de esta sesión: repetí el comando/);
 });
 
-test('Pase_FirmaPorTerminalSinDestino — @story-8.153 @ac-7', (t) => {
-  const toy = casaNueva(t);
-  sesion(toy.casa, 'ses-a');
-  const comando = `node ${MARKER} approve-pending --id DEF-1 --repo /r`;
-  firma(toy, { firmaId: 'pending-approval', comando });
-  const dada = (reason) => appendSignature({ signature: 'pending-approval', via: 'terminal', target: null, reason, home: toy.casa, now: antes(1), huella: () => ({ huella: 'h' }) });
-  // la de otro pendiente, también sin destino, no lo cierra
-  dada('huella aaa · DEF-2 · otro');
-  assert.strictEqual(abiertos(toy).filas.length, 1);
-  dada('huella bbb · DEF-1 · este');
-  assert.strictEqual(abiertos(toy).filas.length, 0);
-});
-
 test('Pase_CandadoViejoConVariosProcesos — @story-8.153 @ac-6', async (t) => {
   const toy = casaNueva(t);
   const guion = path.join(toy.raiz, 'escribe.js');
@@ -950,11 +937,6 @@ test('Lista_RenglonSinClave_CierraComoHoy_YAdhocReemplazada (T6) — @story-8.26
   firma(toy, { comando: OTRA, ahora: antes(29) });
   appendSignature({ signature: 'manual-test', via: 'click', target: 'ses-a', home: toy.casa, now: antes(5), huella: () => ({ huella: 'h' }) });
   assert.strictEqual(abiertos(toy).filas.length, 0, 'sin clave, cierra como hoy');
-  // una firma por la terminal sin destino, con el código del pendiente en el motivo
-  toy = nueva();
-  firma(toy, { firmaId: 'pending-approval', comando: `node ${MARKER} approve-pending --id DEF-1 --repo /r` });
-  appendSignature({ signature: 'pending-approval', via: 'terminal', target: null, reason: 'huella b · DEF-1 · este', home: toy.casa, now: antes(1), huella: () => ({ huella: 'h' }) });
-  assert.strictEqual(abiertos(toy).filas.length, 0, 'la de terminal sin destino no la cerró');
   // un carril reemplazado por un pedido posterior de la misma sesión
   toy = nueva();
   const CARRIL = (cupo) => `node ${MARKER} adhoc set '{"reason":"arreglo","maxFiles":${cupo},"datos":"sin-cambio"}'`;

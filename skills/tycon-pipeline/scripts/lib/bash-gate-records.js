@@ -266,7 +266,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     // la carpeta entera se lee: se resuelve contra la del comando (la de un `cd`); si no, su parte de atrás
     const carpetaAbs = iLegible < 0 ? (carpetaPartes.length ? abs(carpetaPartes.join('/') || '/') : base) : null;
     const esCarpetaDeConstancias = carpetaAbs ? sg.isRecordsDir(carpetaAbs) : sg.isRecordsDir(carpetaLeida);
-    const soloConstancias = /(^|\/)(?:\.tycon\/control-changes|\.github\/control-changes|tasks\/pending-approvals)\/?$/i.test(carpetaAbs ? norm(carpetaAbs) : carpetaLeida);
+    const soloConstancias = /(^|\/)(?:\.tycon\/control-changes|\.github\/control-changes)\/?$/i.test(carpetaAbs ? norm(carpetaAbs) : carpetaLeida);
     if (!NO_SE_LEE.test(ultimo)) return sg.isRecordFileName(ultimo);
     if (/[`$]/.test(ultimo)) return esCarpetaDeConstancias;
     // un comodín en el último nombre

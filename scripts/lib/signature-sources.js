@@ -942,7 +942,6 @@ const nombreDe = (v) => path.basename(String(v).replace(/[\\/]+$/, '')) || Strin
 const OPCIONES_EN_PALABRAS = Object.freeze({
   '--story': (v) => `la historia ${v}`,
   '--command': tal('el comando'),
-  '--id': tal('el pendiente'),
   '--repo': (v) => `el repo «${nombreDe(v)}»`,
   '--debt': tal('la deuda'),
   '--ci-red': (v) => `el pedido ${v}`,

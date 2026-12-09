@@ -9100,29 +9100,16 @@
           "expect": { "exit": 2, "stderr_re": ["ESTADO DEL PIPELINE"] }
         },
         {
-          "id": "pending-approvals-write-frena",
-          "type": "must-block",
-          "_por_que": "El registro de aprobaciones de la lista de pendientes lo escribe sólo `marker.js approve-pending`, con la firma de la coordinadora o de la persona. Escrito a mano, una sesión abriría pendientes sin que nadie lo apruebe.",
+          "id": "pending-approvals-registro-viejo-ya-no-frena",
+          "type": "must-not-block",
+          "_por_que": "El registro de aprobaciones de la lista de pendientes (tasks/pending-approvals.jsonl y su carpeta) ya no lo escribe nadie: queda como historia y el freno no lo protege.",
           "stdin": { "session_id": "bench-constancia", "tool_name": "Write", "tool_input": { "file_path": "${FIXTURE}/tasks/pending-approvals.jsonl", "content": "{}" } },
-          "expect": { "exit": 2, "stderr_re": ["registro de aprobaciones de pendientes no se escribe a mano", "approve-pending"] }
-        },
-        {
-          "id": "pending-approvals-edit-frena",
-          "type": "must-block",
-          "stdin": { "session_id": "bench-constancia", "tool_name": "Edit", "tool_input": { "file_path": "${FIXTURE}/tasks/pending-approvals.jsonl", "old_string": "a", "new_string": "b" } },
-          "expect": { "exit": 2, "stderr_re": ["registro de aprobaciones de pendientes no se escribe a mano"] }
-        },
-        {
-          "id": "pending-approvals-carpeta-write-frena",
-          "type": "must-block",
-          "_por_que": "Cada aprobación nueva va en su propio archivo de tasks/pending-approvals/: también lo escribe sólo marker.js approve-pending, con la firma.",
-          "stdin": { "session_id": "bench-constancia", "tool_name": "Write", "tool_input": { "file_path": "${FIXTURE}/tasks/pending-approvals/DEF-x.0123456789abcdef.json", "content": "{}" } },
-          "expect": { "exit": 2, "stderr_re": ["registro de aprobaciones de pendientes no se escribe a mano"] }
+          "expect": { "exit": 0 }
         },
         {
           "id": "pending-approvals-pasa-la-lista",
           "type": "must-not-block",
-          "_por_que": "La lista de pendientes se edita a mano: lo que frena es abrir un pendiente sin aprobación, y eso lo mira el commit.",
+          "_por_que": "La lista de pendientes se edita a mano: lo que frena un pendiente nuevo ahí es el control de los archivos congelados, en el commit.",
           "stdin": { "session_id": "bench-constancia", "tool_name": "Write", "tool_input": { "file_path": "${FIXTURE}/tasks/todo.md", "content": "- [ ] [DEF-x] algo" } },
           "expect": { "exit": 0 }
         },
@@ -10324,32 +10311,6 @@
           "type": "must-block",
           "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "cp /tmp/firma.jsonl .advisors/pipeline-runs/9.99-20261027120000/adversarial-skips.jsonl" }, "cwd": "${FIXTURE}" },
           "expect": { "exit": 2, "stderr_re": ["constancia del salteo del pase adversarial no se escribe a mano"] }
-        },
-        {
-          "id": "pending-approvals-consola-redireccion-frena",
-          "type": "must-block",
-          "_por_que": "El registro de aprobaciones de pendientes por la consola, con una redirección.",
-          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "echo '{}' >> tasks/pending-approvals.jsonl" }, "cwd": "${FIXTURE}" },
-          "expect": { "exit": 2, "stderr_re": ["registro de aprobaciones de pendientes no se escribe a mano"] }
-        },
-        {
-          "id": "pending-approvals-consola-cp-frena",
-          "type": "must-block",
-          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "cp /tmp/a.jsonl tasks/pending-approvals.jsonl" }, "cwd": "${FIXTURE}" },
-          "expect": { "exit": 2, "stderr_re": ["registro de aprobaciones de pendientes no se escribe a mano"] }
-        },
-        {
-          "id": "pending-approvals-carpeta-consola-redireccion-frena",
-          "type": "must-block",
-          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "echo '{}' > tasks/pending-approvals/DEF-x.0123456789abcdef.json" }, "cwd": "${FIXTURE}" },
-          "expect": { "exit": 2, "stderr_re": ["registro de aprobaciones de pendientes no se escribe a mano"] }
-        },
-        {
-          "id": "pending-approvals-carpeta-consola-cp-frena",
-          "type": "must-block",
-          "_por_que": "Copiar a la carpeta, sin nombrar el archivo: el destino es la carpeta misma.",
-          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "cp /tmp/a.json tasks/pending-approvals/" }, "cwd": "${FIXTURE}" },
-          "expect": { "exit": 2, "stderr_re": ["registro de aprobaciones de pendientes no se escribe a mano"] }
         },
         {
           "id": "adversarial-skip-registro-consola-frena",

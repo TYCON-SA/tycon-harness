@@ -64,9 +64,9 @@ const GATES = [
   { ts: DESPUES, name: 'story-gate', status: 'blocked' },
 ];
 const FIRMAS = [
-  { ts: ANTES, signature: 'pending-approval', via: 'relay', delegated: true },
-  { ts: PRIMERO, signature: 'pending-approval', via: 'window', delegated: false },
-  { ts: '2026-11-10T10:00:00Z', signature: 'pending-approval', via: 'delegation', delegated: true },
+  { ts: ANTES, signature: 'save', via: 'relay', delegated: true },
+  { ts: PRIMERO, signature: 'save', via: 'window', delegated: false },
+  { ts: '2026-11-10T10:00:00Z', signature: 'save', via: 'delegation', delegated: true },
   { ts: ULTIMO, signature: 'extra-round', via: 'window', delegated: false },                 // la misma vía en otra firma
   { ts: DESPUES, signature: 'extra-round', via: 'relay', delegated: true },
 ];
@@ -203,7 +203,7 @@ test('MonthlyReport_CorteDelMes_UltimoInstanteAdentroPrimeroDelSiguienteAfuera',
   const { casa, estado } = casaNueva(t, {
     'frenos.jsonl': bordes.map((ts, i) => freno(ts, 'safety-guard', 'GIT-C1', 'bloqueo', `h${i}`)),
     'gates.log': bordes.map((ts) => ({ ts, name: 'story-gate', status: 'blocked' })),
-    'signatures.jsonl': bordes.map((ts) => ({ ts, signature: 'pending-approval', via: 'window' })),
+    'signatures.jsonl': bordes.map((ts) => ({ ts, signature: 'save', via: 'window' })),
     'bypass.log': bordes.map((ts) => ({ ts, type: 'FULL_SUITE_RUN' })),
   }, Object.fromEntries(bordes.map((ts, i) => [`metrics-acme-${i}.json`, { ts, story_id: '1.2' }])));
   fs.writeFileSync(path.join(estado, 'hook-errors.log'), bordes.map((ts) => `[${ts}] safety-guard FAILED OPEN: algo`).join('\n') + '\n');

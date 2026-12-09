@@ -68,7 +68,6 @@ const LOST_RUN_PARTICION = 'lost-run:particion';
 const LEVELS_EN = Object.freeze({
   'plan-approval': 'approve the plan (level 2 if the story is sensitive: risk-class works it out, and then the plan and its mockup are approved only by the owner, with a click or an «approved», even if the profile names plan-approval:delicada; level 1 is also approved by the approved verdict of the automatic review, with or without a coordinator, unless plan_review.routine_approval is person)',
   'extra-round': 'one more round of reviewers',
-  'pending-approval': 'open a new item in the pending list',
   'save': 'save: commit, push and pull requests, if no commit touches anything sensitive',
   'browser-test:prepare': 'prepare the browser test',
   'adhoc-lane': 'open a quick fix without a story, within the quota',
@@ -118,7 +117,6 @@ const LEVELS_EN = Object.freeze({
 // id, nivel, perfiles, qué aprueba
 const LEVELS = Object.freeze([
   ['plan-approval', 1, AMBOS, 'aprobar el plan (nivel 2 si la historia es delicada: lo calcula risk-class, y entonces el plan y su maqueta los aprueba sólo el dueño, con su click o su «aprobado», aunque el perfil nombre plan-approval:delicada; el nivel 1 lo aprueba también el veredicto aprobado de la revisión automática, con o sin coordinadora, salvo con plan_review.routine_approval: person)'],
-  ['pending-approval', 1, AMBOS, 'abrir un pendiente nuevo en la lista'],
   ['save', 1, AMBOS, 'guardar: commit, push y pull requests, si ningún commit toca algo de lo sensible'],
   ['browser-test:prepare', 1, AMBOS, 'preparar la prueba con navegador'],
   ['adhoc-lane', 1, AMBOS, 'abrir un arreglo rápido sin historia, dentro del cupo'],
@@ -293,7 +291,6 @@ const SI_SALE_MAL = Object.freeze({
   'adversarial-skip': 'el código entra sin el pase adversarial, y un error que él encontraría puede llegar a main',
   'atdd-skip': 'el código entra sin que sus pruebas se hayan escrito antes, y una prueba hecha a la medida del código puede no ver un error',
   'review-skip': 'el código entra sin el pase adversarial que la celda preguntaba, y un error que él encontraría puede llegar a main',
-  'pending-approval': 'queda un pendiente de más en la lista; se cierra a mano',
   'adhoc-lane': 'la sesión escribe código sin historia; se cierra el arreglo, y nada entra a main sin revisión',
   'adhoc-lane:sobre-cupo': 'un cambio grande entra sin el plan ni las pruebas de una historia; se cierra el arreglo, y nada entra a main sin revisión',
   'adhoc-lane:ci-rojo': 'un arreglo chico entra al pedido sin otra vuelta de revisores; lo frena el control que había fallado, y se revierte con otro commit',
@@ -326,7 +323,6 @@ const APPROVES_EN = {
   'adversarial-skip': 'skip the adversarial pass with a signed record',
   'atdd-skip': 'skip "tests first" for a run, with a signed record',
   'review-skip': 'answer «skip» to the code pass question',
-  'pending-approval': 'open a new item in the pending list',
   'adhoc-lane': "open a session's quick fix, with no story",
   'adhoc-lane:sobre-cupo': 'open a quick fix that goes past the file limit of the short path, though a story is recommended',
   'adhoc-lane:ci-rojo': 'open the fix of a CI red on an open pull request, with no plan or reviewers',
@@ -398,7 +394,6 @@ const SIGNATURES = Object.freeze([
   // la pregunta del pase del código la contesta la coordinadora en la pestaña donde el dueño contesta: su click o su
   // «aprobado» ahí, nunca la delegación. Con el dueño ausente y la celda en skip, `--by-profile` no pide firma
   { id: 'review-skip', approves: 'contestar «skip» a la pregunta del pase del código', command: 'marker.js review-answer --kind code --choice skip', otherSession: 'yes', terminal: 'marker.js review-answer --kind code --choice skip --terminal' },
-  { id: 'pending-approval', approves: 'abrir un pendiente nuevo en la lista de pendientes', command: 'marker.js approve-pending --id <CÓDIGO> --repo <carpeta>', otherSession: 'yes', terminal: 'marker.js approve-pending --id <CÓDIGO> --repo <carpeta> --terminal' },
   { id: 'adhoc-lane', approves: 'abrir el arreglo rápido de una sesión, sin historia', command: "marker.js adhoc set '<json>'", otherSession: 'yes', terminal: 'marker.js adhoc set --reason "<motivo>" [--max-files N] --data sin-cambio --file <ruta> --terminal --for-session <id>' },
   { id: 'adhoc-lane:sobre-cupo', approves: 'abrir un arreglo rápido que pasa el tope de archivos del camino corto, aunque se recomienda una historia', command: "marker.js adhoc set '<json con maxFiles mayor que el tope, por defecto 8>'", otherSession: 'yes', terminal: 'marker.js adhoc set --reason "<motivo>" --max-files <N> --data sin-cambio --file <ruta> --terminal --for-session <id>',
     // como el freno de los datos: sólo el click del dueño, en la pestaña que trabaja o en la de la coordinadora vigente, o su
@@ -522,6 +517,12 @@ function firmaDelPedidoAdhoc(args = [], tope = TOPE, { cwd = null } = {}) {
 function ids() { return SIGNATURES.map((s) => s.id); }
 function groupNames() { return Object.keys(GROUPS); }
 function isId(v) { return SIGNATURES.some((s) => s.id === v); }
+// las firmas que el arnés ya no pide: un perfil escrito antes las puede nombrar en sus listas. El lector del perfil las
+// saca y avisa que no hacen nada; una lista nueva no las acepta
+const RETIRED = Object.freeze({
+  'pending-approval': 'aprobar un pendiente nuevo de la lista: la lista de pendientes ya no recibe pendientes nuevos',
+});
+function isRetired(v) { return Object.prototype.hasOwnProperty.call(RETIRED, v); }
 function isForm(v) { return Object.prototype.hasOwnProperty.call(DELEGABLE_FORMS, v); }
 function formNames() { return Object.keys(DELEGABLE_FORMS); }
 
@@ -579,4 +580,4 @@ function delegable(id, raised) {
 // Lo que no tiene vuelta atrás: sólo se firma en la terminal de la persona, nunca con un click ni con un «aprobado»
 const ONLY_IN_TERMINAL = Object.freeze(['escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT', 'emergency']);
 
-module.exports = { TOPE, SOBRE_CUPO, CI_ROJO, TOPE_CI_ROJO, LOST_RUN_PARTICION, firmaDelPedidoAdhoc, SIGNATURES, LEVELS, GROUPS, FIRMAS_DE_ARCHIVO, SENSITIVE, REQUIERE_SENSIBLE, NOT_DELEGATED, DELEGABLE_EXCEPTIONS, PARA_OTRA_SESION_SIN_DELEGAR, DELEGABLE_FORMS, PLAN_DELICADO, SAVE_SENSIBLE, ONLY_IN_TERMINAL, ids, groupNames, formNames, isId, isForm, expand, effectiveLevel, delegatedLevel, delegable };
+module.exports = { RETIRED, isRetired, TOPE, SOBRE_CUPO, CI_ROJO, TOPE_CI_ROJO, LOST_RUN_PARTICION, firmaDelPedidoAdhoc, SIGNATURES, LEVELS, GROUPS, FIRMAS_DE_ARCHIVO, SENSITIVE, REQUIERE_SENSIBLE, NOT_DELEGATED, DELEGABLE_EXCEPTIONS, PARA_OTRA_SESION_SIN_DELEGAR, DELEGABLE_FORMS, PLAN_DELICADO, SAVE_SENSIBLE, ONLY_IN_TERMINAL, ids, groupNames, formNames, isId, isForm, expand, effectiveLevel, delegatedLevel, delegable };

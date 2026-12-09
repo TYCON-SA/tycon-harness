@@ -455,9 +455,8 @@ La regla `constancia-sin-cuadro` mira las líneas nuevas del pedido en los archi
 - `.tycon/exemptions.jsonl` y `.tycon/runtime-waivers.jsonl`;
 - las líneas manuales de `approvals.jsonl` de cada ejecución. Las automáticas no llevan cuadro.
 
-Las aprobaciones pendientes (`tasks/pending-approvals*`) no están. Es nueva la línea que no está en el ancestro común con
-la base, contando las copias. En un `.json` de carpeta es nuevo el archivo agregado o cambiado, salvo el que sólo se
-movió. Las líneas de la base no se miran ni se reescriben.
+Es nueva la línea que no está en el ancestro común con la base, contando las copias. En un `.json` de carpeta es nuevo
+el archivo agregado o cambiado, salvo el que sólo se movió. Las líneas de la base no se miran ni se reescriben.
 
 Una línea nueva corresponde a un cuadro si:
 
@@ -513,7 +512,7 @@ Antes del commit, el mismo pre-commit lo dice en la máquina.
 
 - Un `cuadro` armado a mano y escrito por un camino que el freno de escrituras no ve: no hay llave que lo impida.
 - Lo que ya estaba en la base.
-- Las constancias por delegación y las aprobaciones pendientes.
+- Las constancias por delegación.
 - Una línea automática inventada en `approvals.jsonl`: no lleva cuadro, y no reemplaza a una manual.
 - Un pedido que entra con el permiso de administrador de la plataforma, sin pasar por la CI.
 

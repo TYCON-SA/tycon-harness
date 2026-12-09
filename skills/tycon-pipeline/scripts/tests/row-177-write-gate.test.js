@@ -258,11 +258,11 @@ test('T9 RutasDeWindows', (t) => {
   for (const p of ['C:\\r\\.advisors\\pipeline-runs\\x\\approvals.jsonl', '/c/r/Sub/.Advisors/Pipeline-Runs/x/Approvals.jsonl']) {
     assert.strictEqual(sg.signedRecordKind(p), 'run-approvals', p);
   }
-  for (const p of ['C:\\r\\.tycon', '/c/r/.TYCON/Control-Changes/', 'C:/r/.github/control-changes', 'C:\\r\\tasks\\pending-approvals',
+  for (const p of ['C:\\r\\.tycon', '/c/r/.TYCON/Control-Changes/', 'C:/r/.github/control-changes',
     'C:\\r\\.advisors\\pipeline-runs\\r1']) {
     assert.ok(sg.isRecordsDir(p), p);
   }
-  for (const p of ['C:\\r\\src', '/c/r/.advisors/pipeline-runs', 'C:/r/.tycon/otra']) assert.ok(!sg.isRecordsDir(p), p);
+  for (const p of ['C:\\r\\src', '/c/r/.advisors/pipeline-runs', 'C:/r/.tycon/otra', 'C:\\r\\tasks\\pending-approvals']) assert.ok(!sg.isRecordsDir(p), p);
   assert.ok(sg.isRecordFileName('Exemptions.JSONL'));
   assert.ok(!sg.isRecordFileName('exemptions.jsonl.bak'));
   // mayúsculas en la consola (la Mac y Windows no las distinguen)
