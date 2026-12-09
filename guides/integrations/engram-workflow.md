@@ -62,7 +62,10 @@ Si dejás que engram autodetecte, las memorias quedan guardadas bajo un nombre i
 > throttle diario) avisa si algún repo tiene `.engram/` **sin `project_name` fijado**, si un
 > directorio quedó con la memoria **repartida en varios nombres**, o si hay observaciones que
 > **nunca se exportaron** a `.engram/chunks` (o sea: viven en una sola máquina y se pierden con el
-> disco). Silencio total en verde; apagar con `TYCON_ENGRAM_DRIFT=0`. Reusa los chequeos de
+> disco). Silencio total en verde; apagar con `TYCON_ENGRAM_DRIFT=0`. Además, cuando engram se actualizó
+> solo al cerrarse una sesión, dice una vez, en una línea, lo que falta para que el plugin de Claude Code
+> quede al día (`engram setup claude-code`, jq), sólo en una sesión que lee una persona; eso no lo apaga
+> `TYCON_ENGRAM_DRIFT=0`. Reusa los chequeos de
 > `harness-audit.js` (categoría Memory Persistence) en vez de duplicarlos.
 >
 > Existe como hook y no sólo como check del scorecard porque ese script **sólo corre si alguien se

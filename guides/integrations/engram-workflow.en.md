@@ -69,7 +69,9 @@ found afterwards** from another machine, from another sibling repo, or when the 
 > daily throttle) warns if any repo has `.engram/` **without a pinned `project_name`**, if a
 > directory ended up with its memory **split across several names**, or if there are observations that
 > **were never exported** to `.engram/chunks` (that is: they live on a single machine and are lost with the
-> disk). Total silence when green; turn it off with `TYCON_ENGRAM_DRIFT=0`. It reuses the checks of
+> disk). Total silence when green; turn it off with `TYCON_ENGRAM_DRIFT=0`. Also, when engram updated itself
+> as a session closed, it says once, in one line, what is still missing for the Claude Code plugin to catch up
+> (`engram setup claude-code`, jq), only in a session a person reads; `TYCON_ENGRAM_DRIFT=0` does not turn that off. It reuses the checks of
 > `harness-audit.js` (Memory Persistence category) instead of duplicating them.
 >
 > It exists as a hook and not only as a scorecard check because that script **only runs if someone
