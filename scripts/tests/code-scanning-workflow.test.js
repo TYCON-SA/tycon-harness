@@ -100,9 +100,9 @@ test('T9 Workflows_PublicOnesSignOnChange @story-8.331 @ac-11', () => {
   const forma = (inv.controls || []).find((c) => c.name === 'workflow-shape');
   assert.ok(forma, 'el inventario de la base tiene el control workflow-shape');
   const firmados = (forma.rules || []).filter((r) => r && r.sign_on_change).map((r) => r.path).sort();
-  // más los guiones que esos workflows corren desde el pedido (el aviso de calidad nueva de code-scanning.yml) y, desde
-  // T-512, el guion del control mismo
-  const publicos = [...WF.WORKFLOWS.filter((w) => w !== 'ci.yml').map((w) => `.github/workflows/${w}`), 'scripts/ci/new-quality-findings.js', 'scripts/ci/check-public-workflow.js'].sort();
+  // más los guiones que esos workflows corren desde el pedido (el aviso de calidad nueva de code-scanning.yml), desde
+  // T-512 el guion del control mismo y, desde T-712, el guion de Windows en cada pedido y su lista de fallas conocidas
+  const publicos = [...WF.WORKFLOWS.filter((w) => w !== 'ci.yml').map((w) => `.github/workflows/${w}`), 'scripts/ci/new-quality-findings.js', 'scripts/ci/check-public-workflow.js', 'scripts/ci/windows-pr.js', 'scripts/ci/windows-pr-known.json'].sort();
   assert.deepStrictEqual(firmados, publicos, 'cada workflow público que no es ci.yml pide la constancia al cambiar');
   // ci.yml no es regla (la pasada de la base lo juzga en su versión del pedido): firma por su entrada de «workflows»
   const ci = (inv.workflows || []).find((w) => w && w.path === '.github/workflows/ci.yml');

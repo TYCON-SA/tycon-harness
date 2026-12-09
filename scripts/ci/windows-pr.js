@@ -2,7 +2,7 @@
 'use strict';
 /**
  * windows-pr.js — lo que se rompió en un Windows de verdad, ensayado en cada pedido (T-712), en un trabajo windows-latest
- * de la CI pública (.github/workflows/ci.yml, el job `windows-pr`). Un escenario por trabajo, todos a la vez.
+ * de la CI pública (el ci.yml, el job `windows-pr`). Un escenario por trabajo, todos a la vez.
  *
  * POR QUÉ EXISTE. La CI del público corre en Linux, y el ensayo de Windows de siempre (`windows-rehearsal.js`) corre
  * sólo en la cola de merge y nunca pone rojo lo que encuentra. El 8/12 una VM con Windows encontró en una tarde fallas que
@@ -20,8 +20,8 @@
  *                     doctor y los ganchos de arranque
  *   edges             sqlite3 de verdad fuera del PATH del proceso (lo tiene que encontrar engram-upgrade.js) y las
  *                     pruebas de la firma con `C:\…` firmada como `C:/…` (`@fix-T-389-T`), en Windows
- * Las versiones salen de un GitHub de juguete (scripts/tests/fixtures/toy-release-server.js) que sirve un repo bare con
- * los commits que se ensayan, con el nombre del repo público: el instalador no sabe que no habla con GitHub. Cada
+ * Las versiones salen de un servidor de juguete (scripts/tests/fixtures/toy-release-server.js) que sirve un repo bare con
+ * los commits que se ensayan, con el nombre del repo público: el instalador no sabe que no habla con el de verdad. Cada
  * escenario usa su propia carpeta de usuario (`USERPROFILE`, `HOME`) dentro de `--work`: nunca la de la máquina.
  *
  * EL VEREDICTO, en tres colores:
@@ -32,7 +32,7 @@
  *     falla o se pasa de su tope, una prueba en rojo). Con `--mode block` es rojo; con `--mode warn` es un aviso en la
  *     corrida y el trabajo queda verde. El modo lo fija el ci.yml (`TYCON_WINDOWS_PR_MODE`), y lo decide el dueño.
  *   · El TIEMPO de cada gancho de arranque es un dato (para T-714), no un hallazgo: sólo cuenta si se pasa del tope.
- * El reporte va a la salida, al resumen de la corrida en GitHub y a `<work>/windows-pr.json`.
+ * El reporte va a la salida, al resumen de la corrida de la CI y a `<work>/windows-pr.json`.
  *
  * FUERA DE WINDOWS corre igual (así se prueba en una Mac o en Linux): lo que sólo existe en Windows (PowerShell 7 si
  * no está, la carpeta de paquetes de winget) sale «no medido» y no es rojo; en Windows, el mismo «no medido» es rojo.
@@ -187,13 +187,14 @@ function readKnown(file = KNOWN_FILE, { today = new Date().toISOString().slice(0
   return { known: d.known };
 }
 
-// ── el GitHub de juguete ──────────────────────────────────────────────────────────────────────────────────────
+// ── el servidor de juguete ──────────────────────────────────────────────────────────────────────────────────────
 
 /** El nombre del repo público, del árbol: el instalador sólo acepta los remotos declarados. */
 function publicRepo() {
   const r = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'public-remotes.json'), 'utf8'));
-  const m = /github\.com\/([^/]+)\/([^/]+?)(?:\.git)?$/.exec(String(r.remotes && r.remotes[0]));
-  if (!m) throw new Error('scripts/setup/public-remotes.json no declara un repo de GitHub');
+  // la dirección https://<servidor>/<organización>/<repo>[.git]: las dos últimas partes
+  const m = /^https:\/\/[^/]+\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(String(r.remotes && r.remotes[0]));
+  if (!m) throw new Error('scripts/setup/public-remotes.json no declara la dirección del repo público');
   return { org: m[1], name: m[2] };
 }
 
@@ -230,7 +231,7 @@ async function startServer(work, bare, dirName = 'server') {
   fs.closeSync(out);
   const stop = () => { try { child.kill(); } catch (_) { /* ya no está */ } };
   for (let i = 0; i < 150 && !fs.existsSync(ports); i++) await new Promise((r) => setTimeout(r, 100));
-  if (!fs.existsSync(ports)) { stop(); throw new Error(`el GitHub de juguete no arrancó: ${tail(fs.readFileSync(path.join(dir, 'server.out'), 'utf8'), 3)}`); }
+  if (!fs.existsSync(ports)) { stop(); throw new Error(`el servidor de juguete no arrancó: ${tail(fs.readFileSync(path.join(dir, 'server.out'), 'utf8'), 3)}`); }
   const p = Object.fromEntries(fs.readFileSync(ports, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
   return { stop, env: { TYCON_RELEASE_API: p.API, TYCON_RELEASE_GIT: p.GIT, TYCON_RELEASE_RAW: p.RAW, TYCON_RELEASE_ARCHIVE: p.CODELOAD }, repo: `${org}/${name}` };
 }
@@ -401,7 +402,8 @@ async function scenarioInstall(report, work, shell) {
 async function scenarioUpdate(report, work) {
   const { head, old } = commits();
   const home = makeHome(work, 'update');
-  fs.mkdirSync(path.join(home, '.claude', '.tycon-pipeline'), { recursive: true });
+  // la carpeta vieja del estado, a propósito: el caso de T-710 (la ruta, la de tycon-home.js)
+  fs.mkdirSync(require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).legacyStateDir(home), { recursive: true });
   const policy = { TYCON_UPDATE_CHANNEL: 'stable', TYCON_UPDATE_APPLY: 'auto' };
   // la versión publicada: main en el commit anterior, con el número más bajo
   const published = await startServer(work, makeBare(work, { head: old, tag: OLD_TAG, name: 'remote-published.git' }), 'server-published');
@@ -483,7 +485,7 @@ function installSqlite({ ci = process.env.GITHUB_ACTIONS === 'true' } = {}) {
   const found = chocoLibSqlite();
   return found ? { bin: found } : { why: `Chocolatey instaló sqlite pero no encontré sqlite3.exe en ${CHOCO_LIB}` };
 }
-// la carpeta de la biblioteca de Chocolatey en su instalación por defecto (la de los agentes de GitHub)
+// la carpeta de la biblioteca de Chocolatey en su instalación por defecto (la de las máquinas de la CI)
 const CHOCO_LIB = path.join(process.env.ProgramData || 'C:\\ProgramData', 'chocolatey', 'lib', 'SQLite', 'tools');
 function chocoLibSqlite() {
   return (function walk(d) {

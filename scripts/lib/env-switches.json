@@ -638,6 +638,7 @@
   {"nombre":"TYCON_ROSTER_NOMBRES","por":"nombre viejo de TYCON_ROSTER_NAMES: lo lee readEnv con el nombre nuevo (legacy-names.js)"},
   {"nombre":"TYCON_TEST_GATE_CROSS_REPO","por":"la pone el arnés para un proceso hijo (coverage-base.js, que hoy no la lee; las suites la limpian de su entorno); no es una configuración de la persona"},
   {"nombre":"TYCON_WFLITE_PROMPT","por":"la pone el arnés para un proceso hijo (el comando propio de un revisor); no es una configuración de la persona"},
+  {"nombre":"TYCON_WINDOWS_PR_MODE","por":"un dato que el ci.yml le pasa al guion de Windows en cada pedido (--mode); el guion no lee el entorno, y cambiarlo es cambiar el ci.yml, que ya pide la constancia"},
   {"nombre":"TYCON_X","por":"un marcador en un mensaje del freno, no una variable"}
  ]
 }

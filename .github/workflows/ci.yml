@@ -43,7 +43,8 @@
 #   · el ensayo de Windows (`windows`): un trabajo windows-latest por escenario, los cuatro de
 #     scripts/ci/windows-rehearsal.js. Los escenarios y el job los exige la regla `windows` del control;
 #   · Windows en cada pedido (`windows-pr`, T-712): un trabajo windows-latest por escenario de scripts/ci/windows-pr.js,
-#     que SÍ corre en cada pedido que no es borrador, en la cola y en el push a main, y el veredicto lo exige en verde.
+#     que SÍ corre en cada pedido que no es borrador, en la cola y en el push a main (después de `checks`), y el veredicto
+#     lo exige en verde.
 #     Su modo (`TYCON_WINDOWS_PR_MODE`) lo decidió el dueño: `block`. Lo exige la regla `windows-pr` del control;
 #   · el job `public-ci` es el ÚNICO chequeo que las reglas de la rama exigen. Tiene nombre estable a
 #     propósito: cambiárselo deja los merges esperando un chequeo que no llega nunca;
@@ -247,13 +248,14 @@ jobs:
   # PowerShell 7 y desde el bash de Git, la actualización desde la versión publicada con el estado en el lugar de
   # siempre y BMAD 7, y los bordes (sqlite3 fuera del PATH, la firma con la carpeta escrita de otra forma). Cada uno
   # termina con doctor sin rojos y los ganchos de arranque con su tiempo. Sin setup-node, como el ensayo de arriba.
-  # Corre como `checks`: en cada pedido que no es borrador, en la cola y en el push a main que no hizo la cola.
+  # Sin `if:` propio: espera a `checks` y corre donde ella corre (en cada pedido que no es borrador, en la cola y en el
+  # push a main que no hizo la cola) y si terminó bien; si `checks` falla, el pedido ya está rojo.
   # Rojo siempre es no haber podido ensayar. Lo que encuentra pone rojo sólo con TYCON_WINDOWS_PR_MODE en `block`;
   # con `warn` es un aviso en la corrida (el modo lo decide el dueño). El tope de cada paso está en el guion, y juntos
   # entran en el del trabajo. Obligatorio: el chequeo `public-ci` lo espera, y en un pedido no acepta que se saltee.
   windows-pr:
     name: Windows en cada pedido · ${{ matrix.scenario }}
-    if: github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
+    needs: [checks]
     runs-on: windows-latest
     timeout-minutes: 40
     strategy:
