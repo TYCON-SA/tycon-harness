@@ -97,15 +97,22 @@ const GIT_OF_A_HOOK = /^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|NAMESPAC
 // Los plazos de git: el de siempre y el de un segundo intento cuando el primero venció. Al arrancar una sesión en Windows
 // corren decenas de ganchos a la vez y el antivirus revisa cada git.exe: uno que con la máquina tranquila contesta en
 // medio segundo pasa los 3 s (medido en la VM, 8/12). Sin el segundo intento, el plazo vencido de `git()` se leía como
-// «no hay remoto» y el repo se juzgaba por el nombre de su carpeta. Tope por pregunta: 3 + 7 s. `PLAZOS_GIT` se cambia
-// en las pruebas
-const PLAZOS_GIT = { corto: 3000, largo: 7000 };
+// «no hay remoto» y el repo se juzgaba por el nombre de su carpeta. Los segundos intentos de un mismo proceso (un gancho,
+// un freno) suman como mucho `reintentos` ms: una respuesta destraba preguntas que antes no se hacían (el remoto de cada
+// salto, el juicio de cada ruta), y sin ese tope un git lento costaba decenas de segundos. Agotado, queda como antes:
+// un solo intento. `PLAZOS_GIT` se cambia en las pruebas
+const PLAZOS_GIT = { corto: 3000, largo: 7000, reintentos: 7000 };
+let gastadoEnReintentos = 0;
 function gitConPlazo(cwd, args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !GIT_OF_A_HOOK.test(k)));
   const correr = (ms) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: ms, env, windowsHide: true }).trim();
   try { return correr(PLAZOS_GIT.corto); } catch (e) {
-    if (!e || e.code !== 'ETIMEDOUT') throw e;
-    return correr(PLAZOS_GIT.largo);
+    const queda = PLAZOS_GIT.reintentos - gastadoEnReintentos;
+    if (!e || e.code !== 'ETIMEDOUT' || queda <= 0) throw e;
+    const desde = process.hrtime.bigint();
+    try { return correr(Math.min(PLAZOS_GIT.largo, queda)); } finally {
+      gastadoEnReintentos += Number((process.hrtime.bigint() - desde) / 1000000n);
+    }
   }
 }
 function git(cwd, args) {

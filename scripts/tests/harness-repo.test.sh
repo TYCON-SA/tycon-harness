@@ -659,6 +659,14 @@ EOF2
   mkdir -p "$T79/bin-siempre"; printf '#!/bin/sh\n/bin/sleep 2\necho "https://github.com/acme/producto.git"\n' > "$T79/bin-siempre/git"; chmod +x "$T79/bin-siempre/git"
   got79b="$(PATH="$T79/bin-siempre:$(dirname "$(command -v node)")" node -e 'const H=require(process.argv[1]);H.PLAZOS_GIT.corto=300;H.PLAZOS_GIT.largo=600;const r=H.resolverRemoto(process.argv[2]);process.stdout.write(r.por)' "$J" "$T79/repo")"
   [ "$got79b" = "sin-origin" ] && ok "T79b (control) sin tiempo en ninguno de los dos intentos, queda como hoy" || bad "T79b esperaba «sin-origin», dio «${got79b}»"
+  # T79c: el segundo intento usa el plazo largo (un git que tarda 1 s siempre contesta con 5 s, no con 0,5) y los
+  # segundos intentos de un proceso tienen tope: con 1,5 s de tope, la segunda pregunta ya no reintenta.
+  # 🔴 mutación: reintentar con el plazo corto, o reintentar sin tope en cada pregunta
+  mkdir -p "$T79/bin-1s"; printf '#!/bin/sh\n/bin/sleep 1\necho "https://github.com/acme/producto.git"\n' > "$T79/bin-1s/git"; chmod +x "$T79/bin-1s/git"
+  got79c="$(PATH="$T79/bin-1s:$(dirname "$(command -v node)")" node -e '
+const H=require(process.argv[1]);Object.assign(H.PLAZOS_GIT,{corto:500,largo:5000,reintentos:1500});
+const a=H.resolverRemoto(process.argv[2]).por;const b=H.resolverRemoto(process.argv[2]).por;process.stdout.write(a+" "+b)' "$J" "$T79/repo")"
+  [ "$got79c" = "remoto sin-origin" ] && ok "T79c el segundo intento usa el plazo largo, y los de un proceso tienen tope" || bad "T79c esperaba «remoto sin-origin», dio «${got79c}»"
   rm -rf "$T79"
 else
   echo "⏭ T79 NO MEDIDO en Windows: el git de juguete es un guion de sh; se mide en la VM"
