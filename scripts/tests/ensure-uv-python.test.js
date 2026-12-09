@@ -28,7 +28,7 @@ function maquina({ uv = false, python = false, gestores = [], instalaBien = true
       if (args[0] === 'python' && args[1] === 'find') return { status: estado.python ? 0 : 2, stdout: '', stderr: 'no python' };
       if (args[0] === 'python' && args[1] === 'install') { if (instalaBien) estado.python = true; return { status: instalaBien ? 0 : 1, stderr: instalaBien ? '' : 'failed to fetch' }; }
     }
-    if (['brew', 'winget', 'pipx', 'scoop'].includes(cmd)) { if (instalaBien) estado.uv = true; return { status: instalaBien ? 0 : 1 }; }
+    if (['brew', 'winget', 'pipx'].includes(cmd)) { if (instalaBien) estado.uv = true; return { status: instalaBien ? 0 : 1 }; }
     return { status: 1 };
   };
   const has = (c) => gestores.includes(c);
@@ -84,13 +84,14 @@ test('UvPython_LinuxSinGestorSinSudo_AvisaConElPasoYNoCorreSudo', (t) => {
   assert.match(salida.warn.join('\n'), /El resto del arnés se instaló igual/);
 });
 
-// Windows sin winget (T-717): con scoop, uv se instala con scoop; sin ninguno, el aviso dice de dónde sale winget y la
-// otra salida, no «Instalalo a mano: winget …». 🔴 Atrapa: el aviso que manda a correr un winget que no está.
-test('UvPython_WindowsSinWinget_ConScoopInstala_SinNadaAvisaComoSeguir @T-717', (t) => {
+// Windows sin winget (T-717): no instala nada solo (scoop es un `.cmd` que el lanzador sin consola no arranca), y el
+// aviso dice de dónde sale winget y las otras salidas. 🔴 Atrapa: el aviso que sólo manda a correr un winget que no está.
+test('UvPython_WindowsSinWinget_NoInstalaSolo_AvisaComoSeguir @T-717', (t) => {
   const conScoop = maquina({ gestores: ['scoop'] });
   const a = correr(t, conScoop, { platform: 'win32', listar: () => [], env: { PATH: 'C:\\Windows' } });
-  assert.ok(conScoop.estado.llamadas.includes('scoop install uv'), conScoop.estado.llamadas.join(' · '));
-  assert.strictEqual(a.r.estado, 'instalado');
+  assert.strictEqual(a.r.estado, 'aviso');
+  assert.deepStrictEqual(conScoop.estado.llamadas.filter((c) => !/^uv /.test(c)), [], 'con scoop tampoco corre un gestor');
+  assert.match(a.salida.warn.join('\n'), /Instalalo a mano: scoop install uv/);
   const sinNada = maquina({});
   const b = correr(t, sinNada, { platform: 'win32', listar: () => [], env: { PATH: 'C:\\Windows' } });
   assert.strictEqual(b.r.estado, 'aviso');

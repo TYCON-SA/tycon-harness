@@ -71,12 +71,13 @@ test('T2 UvCheck_NoUv_CommandOfThisMachine', () => {
   const r = lib().check({ run, platform: 'darwin', has: () => false });
   assert.equal(r.falta, 'uv');
   assert.match(r.comando, /Homebrew/);
-  // un Windows sin winget tampoco (T-717): se le dice de dónde sale winget y la otra salida, como con jq
+  // un Windows sin winget tampoco (T-717): además del comando, se le dice de dónde sale winget y las otras salidas
   const w = lib().check({ run, platform: 'win32', has: () => false });
   assert.equal(w.falta, 'uv');
+  assert.notEqual(w.comando, 'winget install --id=astral-sh.uv -e', 'sin winget, no el comando de winget a secas');
   assert.match(w.comando, /Instalador de aplicaciones/);
+  assert.match(w.comando, /scoop install uv/);
   assert.match(w.comando, /docs\.astral\.sh/);
-  assert.doesNotMatch(w.comando, /^winget /, 'sin winget, el aviso no empieza mandando a correr winget');
 });
 
 // T3 UvCheck_NoPython311_UvInstallsIt

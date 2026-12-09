@@ -46,7 +46,7 @@ function hasReal(env) {
 }
 
 /** El texto que se le dice a la persona en Windows sin winget (lo trae el «Instalador de aplicaciones», que puede faltar). */
-const SIN_WINGET = 'instalá el «Instalador de aplicaciones» de la Microsoft Store (trae winget, que esta máquina no tiene) y después  winget install --id=astral-sh.uv -e ; o seguí el instalador oficial (https://docs.astral.sh/uv/getting-started/installation/)';
+const SIN_WINGET = 'winget install --id=astral-sh.uv -e , después de sumar winget, que esta máquina no tiene (viene con el «Instalador de aplicaciones» de la Microsoft Store); o con scoop: scoop install uv ; o con el instalador oficial (https://docs.astral.sh/uv/getting-started/installation/)';
 
 /** El comando que instala `uv` con el gestor de esta máquina. */
 function comandoUv(platform, has) {

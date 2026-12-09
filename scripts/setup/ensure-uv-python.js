@@ -94,9 +94,8 @@ function conCarpetasNuevas(env, platform, listar) {
 /** El comando que instala `uv` sin administrador en esta máquina, o null si no hay uno. */
 function instaladorUv(platform, has) {
   if (platform === 'win32') {
-    if (has('winget')) return ['winget', ['install', '--id=astral-sh.uv', '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements']];
-    // sin winget, scoop (sin administrador), como jq; sin ninguno de los dos, el aviso dice cómo seguir
-    return has('scoop') ? ['scoop', ['install', 'uv']] : null;
+    // sin winget no se instala solo: scoop es un `.cmd` que `runReal` (sin consola) no arranca. El aviso dice cómo seguir
+    return has('winget') ? ['winget', ['install', '--id=astral-sh.uv', '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements']] : null;
   }
   if (has('brew')) return ['brew', ['install', 'uv']];
   if (platform !== 'darwin' && has('pipx')) return ['pipx', ['install', 'uv']];
