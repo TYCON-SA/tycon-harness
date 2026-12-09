@@ -114,6 +114,16 @@ test('OwnerWindowGiveBack_RejectsOddIdOrOtherTool — un id que no es una huella
   assert.ok(ow.devolverSiNoCorrio(falla('Exit code 127\nx'), { casa: u.casa, herramienta: { ...HERRAMIENTA } }));
 });
 
+test('T725 OwnerWindowGiveBack_ToolFromInheritedMark — el gancho reconocido por su marca (sin hora de inicio) devuelve el click de su herramienta @T-725', () => {
+  // 🔴 rojo si: el click gastado en un comando que no corrió no vuelve porque el gancho ya no lee la hora de inicio del proceso
+  const otra = armar();
+  assert.strictEqual(ow.devolverSiNoCorrio(falla('Exit code 127\nx'), { casa: otra.casa, herramienta: { pid: HERRAMIENTA.pid + 1 } }), null, 'otro proceso: no');
+  assert.strictEqual(otra.usada(), true);
+  const u = armar();
+  assert.ok(ow.devolverSiNoCorrio(falla('Exit code 127\nx'), { casa: u.casa, herramienta: { pid: HERRAMIENTA.pid } }));
+  assert.strictEqual(u.usada(), false);
+});
+
 test('OwnerWindowBox_ExactForm_HomeAndInterpreterPath — `~/` queda fuera de las comillas, y un intérprete con ruta se conserva', () => {
   // 🔴 rojo si: la ruta del arnés instalado sale como `'~/…'`, que la consola no expande y da 127 (Fable H1), o
   // `/bin/bash` se pierde (H8)

@@ -670,6 +670,28 @@ function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = 
   return { ok: true, herramienta: { pid: tool.pid, inicio: tool.inicio }, cadena };
 }
 
+/**
+ * ¿Al gancho lo lanzó la herramienta? Por las marcas que Claude Code deja en el ambiente de sus ganchos, sin leer la
+ * cadena de procesos: esa lectura tarda segundos en Windows, y una versión que cambia cómo se lanzan los ganchos deja
+ * de reconocerla y el click de la persona se pierde. Al gancho le llegan `CLAUDECODE=1`, `CLAUDE_PID` (el proceso de la
+ * herramienta) y `CLAUDE_PROJECT_DIR`; al comando de un agente, las dos primeras y no la tercera; fuera de la
+ * herramienta, ninguna.
+ * Sin `CLAUDE_PID` (una versión que deje de pasarlo) vuelve a la lectura de los procesos (`leerProcesos`) y lo dice con
+ * `sinMarca`, para que quien llama lo anote. El resultado tiene la forma de `lanzadoPorLaHerramienta`; con la marca,
+ * `herramienta` no trae la hora de inicio (`owner-window.js` `mismaHerramienta`). Es un control contra errores, no contra
+ * quien arma las marcas a propósito: un agente que exporta `CLAUDE_PROJECT_DIR` y corre el gancho con un evento
+ * inventado no se ve, y una sesión que abre un agente (con `claude -p` o en una pseudo-terminal) se reconoce como la
+ * herramienta. En `claude -p` no hay cuadro de opciones: ahí no se puede anotar un click.
+ */
+function lanzadoPorLaMarca({ env = process.env, casa, leerProcesos = lanzadoPorLaHerramienta } = {}) {
+  const e = env || {};
+  if (e.CLAUDECODE !== '1') return { ok: false, motivo: 'al gancho no lo lanzó la herramienta: no trae su marca en el ambiente' };
+  if (!String(e.CLAUDE_PROJECT_DIR || '').trim()) return { ok: false, aMano: true, motivo: 'al gancho lo lanzó la consola de un agente: trae la marca de la herramienta pero no la de sus ganchos' };
+  const pid = /^[1-9]\d*$/.test(String(e.CLAUDE_PID || '')) ? Number(e.CLAUDE_PID) : null;
+  if (pid !== null && Number.isSafeInteger(pid)) return { ok: true, herramienta: { pid } };
+  return { ...leerProcesos({ casa }), sinMarca: true };
+}
+
 /** Los nombres de los procesos desde `pid` hacia arriba (hasta 6), sin rutas ni argumentos: `node.exe → bash.exe → claude.exe`. */
 function cadenaDeNombres(m, pid) {
   const nombres = [];
@@ -1385,7 +1407,9 @@ function procesoQueLaAnoto({ a, arbol, casa }) {
   if (!h || !Number.isInteger(h.pid)) return { ok: false, motivo: 'el registro no dice qué proceso la anotó' };
   if (!arbol) return { ok: false, motivo: 'no pude leer los procesos de la máquina', noLeida: true };
   const p = arbol.find((x) => x.pid === h.pid);
-  if (!p || p.inicio !== h.inicio || !w.esHerramienta(p)) return { ok: false, motivo: `el proceso de la sesión ${a.sesion} que la anotó ya no está` };
+  // sin la hora de inicio (lo anotó el gancho por la marca de la herramienta) alcanza el número: el archivo de la sesión
+  // de abajo dice que ese proceso es de la coordinadora
+  if (!p || (h.inicio && p.inicio !== h.inicio) || !w.esHerramienta(p)) return { ok: false, motivo: `el proceso de la sesión ${a.sesion} que la anotó ya no está` };
   let s;
   try { s = JSON.parse(fs.readFileSync(path.join(carpetaClaude(casa), 'sessions', `${h.pid}.json`), 'utf8')); } catch (e) {
     return e.code === 'ENOENT' ? { ok: false, motivo: `no sé de qué sesión es el proceso ${h.pid}` } : { ok: false, motivo: `no pude leer de qué sesión es el proceso ${h.pid} (${e.code || e.message})`, noLeida: true };
@@ -1480,7 +1504,7 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
     if (!(r.tipo === 'click' || (r.tipo === 'mensaje' && !sinMensaje))) return false;
     // la de la propia sesión la anotó el mismo proceso de la herramienta que firma: otra copia de la sesión (abierta con
     // `--resume` por un agente) no aprueba por ella
-    return !herramienta || r.sesion !== sesion || (r.herramienta && r.herramienta.pid === herramienta.pid && r.herramienta.inicio === herramienta.inicio);
+    return !herramienta || r.sesion !== sesion || ow().mismaHerramienta(r.herramienta, herramienta);
   }).sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
   if (!candidatas.length) return { ok: false, motivo: soloClick ? 'no hay un click en el cuadro de esta pestaña de los últimos 30 minutos sin usar'
     : sinMensaje ? 'no hay un click del dueño en el cuadro, en esta pestaña o en la de la coordinadora, de los últimos 30 minutos sin usar'
@@ -1634,6 +1658,6 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   return clickEnLaTranscripcion(ruta, a, { pregunta: cuadro.pregunta, opciones: cuadro.opciones, descripciones: cuadro.descripciones, sello: cuadro.sello, casa });
 }
 
-module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
+module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
   anotar, leerSesion, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };
