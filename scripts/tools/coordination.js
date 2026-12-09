@@ -3596,26 +3596,53 @@ function launchedBy({ home, sid }) {
 }
 
 // Una apertura por vez en la máquina: dos `open` juntos elegían el mismo nombre de la lista y la segunda anotación de
-// `opened` pisaba la primera. La otra espera su turno; un candado de hace más de dos minutos es de una apertura que murió.
+// `opened` pisaba la primera. El freno del tope de sesiones (scripts/hooks/session-cap-guard.js) y `close` leen y escriben
+// esa lista bajo este mismo candado. La otra espera su turno; un candado de hace más de dos minutos es de una apertura
+// que murió. Si no lo toma devuelve `{ ok: false, code, message }`: `busy` (venció la espera) o `lock-error`.
 const OPEN_LOCK_STALE_MS = 120000;
 const OPEN_LOCK_WAIT_MS = LAUNCH_TIMEOUT_MS + 15000;
+// `close` espera poco: sin el candado, la sesión cerrada sólo cuenta de más hasta que vence su renglón
+const CLOSE_LOCK_WAIT_MS = 2000;
+// En Windows, crear la carpeta mientras otro proceso (o el antivirus) termina de borrarla da EPERM, EACCES o EBUSY: es
+// «todavía está», no una falla
+const LOCK_BUSY_CODES = process.platform === 'win32' ? ['EEXIST', 'EPERM', 'EACCES', 'EBUSY'] : ['EEXIST'];
 function withOpenLock(home, waitMs, fn) {
   // al lado de la carpeta de la coordinadora y no adentro: con esa carpeta sin permiso de escritura se abre igual y se
   // avisa que no se pudo anotar
   const lock = path.join(stateDir(home), 'coordination-open.lock');
-  try { fs.mkdirSync(stateDir(home), { recursive: true }); } catch (e) { return { ok: false, message: `No pude preparar ${stateDir(home)} (${e.code || e.message}): no la abrí.` }; }
+  try { fs.mkdirSync(stateDir(home), { recursive: true }); } catch (e) { return { ok: false, code: 'lock-error', message: `No pude preparar ${stateDir(home)} (${e.code || e.message}): no la abrí.` }; }
   const until = Date.now() + waitMs;
+  const pausa = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+  let mio = null;
   for (;;) {
-    try { fs.mkdirSync(lock); break; } catch (e) {
-      if (e.code !== 'EEXIST') return { ok: false, message: `No pude tomar el candado de las aperturas (${e.code}): no la abrí.` };
+    try { fs.mkdirSync(lock); mio = fs.statSync(lock); break; } catch (e) {
+      if (!LOCK_BUSY_CODES.includes(e.code)) return { ok: false, code: 'lock-error', message: `No pude tomar el candado de las aperturas (${e.code}): no la abrí.` };
       let age = 0;
-      try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { continue; }
-      if (age > OPEN_LOCK_STALE_MS) { try { fs.rmdirSync(lock); } catch { /* otro lo soltó */ } continue; }
-      if (Date.now() >= until) return { ok: false, message: 'Otra apertura de sesión sigue en curso en esta máquina: no la abrí. Probá de nuevo en unos segundos.' };
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+      let leido = true;
+      try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch (s) { if (s.code === 'ENOENT') continue; leido = false; }
+      if (leido && age > OPEN_LOCK_STALE_MS) {
+        // el robo lo gana uno solo: renombrarlo es atómico, y el que llega segundo no lo encuentra. Si lo renombrado
+        // resulta nuevo (otro lo robó y lo volvió a tomar entre medio), se devuelve a su lugar
+        const robado = `${lock}.viejo-${process.pid}-${Date.now()}`;
+        try {
+          fs.renameSync(lock, robado);
+          if (Date.now() - fs.statSync(robado).mtimeMs > OPEN_LOCK_STALE_MS) fs.rmdirSync(robado);
+          else fs.renameSync(robado, lock);
+        } catch { /* otro lo robó o lo soltó: se vuelve a probar */ }
+        continue;
+      }
+      if (Date.now() >= until) return { ok: false, code: 'busy', message: 'Otra apertura de sesión sigue en curso en esta máquina: no la abrí. Probá de nuevo en unos segundos.' };
+      pausa();
     }
   }
-  try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* ya no está */ } }
+  try { return fn(); } finally {
+    // se suelta sólo si sigue siendo el propio: uno que tardó más de dos minutos pudo perderlo, y borrar el de otro deja
+    // entrar a un tercero
+    try {
+      const ahora = fs.statSync(lock);
+      if (ahora.ino === mio.ino && ahora.birthtimeMs === mio.birthtimeMs) fs.rmdirSync(lock);
+    } catch { /* ya no está */ }
+  }
 }
 
 // Los nombres que ya tienen rama `wt/<nombre>` en el repo: con un nombre de la lista y sin --branch, la sesión nueva
@@ -4414,12 +4441,18 @@ function close(opts = {}) {
   // hereda (la reconoce también por la hora de arranque)
   let unlaunched = '';
   try { pruneLaunched({ home, now, drop: name, sessions }); } catch (e) { unlaunched = ` No pude sacarla de las que abrió la coordinadora (${e.code || e.message}).`; }
-  // sin leer la lista no se la reescribe: vacía, el tope dejaría de contar a las recién abiertas
-  const openedProblems = [];
-  const opened = recentOpened(home, now, openedProblems);
-  if (openedProblems.length) return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude leer las abiertas (${openedProblems[0]}): sigue contando para el tope hasta que venza.${unlaunched}`) };
-  try { writeJson(openedFile(home), opened.filter((o) => o.name !== name)); } catch (e) {
-    return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude sacarla de las abiertas (${e.code || e.message}).${unlaunched}`) };
+  // sin leer la lista no se la reescribe: vacía, el tope dejaría de contar a las recién abiertas (adentro del candado)
+  // bajo el candado de las aperturas: sin él, reescribir la lista puede pisar la que el freno del tope o `open` acaban de
+  // anotar, y esa sesión dejaría de contar. Sin candado, el renglón queda y vence solo a los diez minutos
+  const sacada = withOpenLock(home, CLOSE_LOCK_WAIT_MS, () => {
+    const problemas = [];
+    const lista = recentOpened(home, now, problemas);
+    if (problemas.length) return { problema: problemas[0], leer: true };
+    try { writeJson(openedFile(home), lista.filter((o) => o.name !== name)); return { ok: true }; } catch (e) { return { problema: e.code || e.message }; }
+  });
+  if (sacada.problema || sacada.ok === false) {
+    const que = sacada.leer ? 'leer las abiertas' : 'sacarla de las abiertas';
+    return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude ${que} (${sacada.problema || sacada.message}): sigue contando para el tope hasta que venza.${unlaunched}`) };
   }
   if (unlaunched) return { ok: true, closed: true, message: oneLine(`Cerré «${name}»: quedó limpia, sin nada pendiente.${unlaunched}`) };
   return { ok: true, closed: true, message: sinCarpeta ? `Cerré «${name}», que ya no corría.${nota}` : `Cerré «${name}»: quedó limpia, sin nada pendiente.` };
@@ -4996,6 +5029,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
