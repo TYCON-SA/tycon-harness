@@ -267,6 +267,121 @@ test('OwnerApprovals_SinFoto_GanchoLanzadoPorConsolaSeNiega', () => {
   assert.match(r.motivo, /consola de un agente/);
 });
 
+// --- la marca heredada: el gancho se reconoce sin leer la cadena de procesos ---------------------------------------
+
+// las marcas que Claude Code deja: al gancho le llegan las tres; al comando de un agente, las dos primeras y no
+// CLAUDE_PROJECT_DIR; fuera de la herramienta, ninguna
+const MARCAS_DEL_GANCHO = { CLAUDECODE: '1', CLAUDE_PID: '4242', CLAUDE_PROJECT_DIR: '/r/proyecto' };
+const SIN_LEER = () => { throw new Error('no tenía que leer los procesos'); };
+
+test('MarcaHeredada_ElGanchoDeLaHerramienta_AnotaSinLeerProcesos @T-725', () => {
+  // 🔴 rojo si: el click del dueño depende de leer la cadena de procesos (lo que en Windows tarda y se pierde)
+  const h = oa.lanzadoPorLaMarca({ env: MARCAS_DEL_GANCHO, casa: '/c', leerProcesos: SIN_LEER });
+  assert.strictEqual(h.ok, true, h.motivo);
+  assert.deepStrictEqual(h.herramienta, { pid: 4242 }, 'el proceso de la herramienta sale de su marca, sin hora de inicio');
+  assert.strictEqual(h.sinMarca, undefined);
+});
+
+test('MarcaHeredada_FaltaUnaMarca_LeeLosProcesosYDiceCual @T-725', () => {
+  // 🔴 rojo si: una marca que falta (el comando de un agente, una terminal común, una versión de Claude Code que deja de
+  // pasar una) se decide sin mirar los procesos: el intento de un agente se perdería, o el click legítimo se negaría
+  const casos = [
+    [{ CLAUDECODE: '1', CLAUDE_PID: '4242' }, 'CLAUDE_PROJECT_DIR'],
+    [{ CLAUDECODE: '1', CLAUDE_PID: '4242', CLAUDE_PROJECT_DIR: '  ' }, 'CLAUDE_PROJECT_DIR'],
+    [{}, 'CLAUDECODE'],
+    [{ CLAUDE_PROJECT_DIR: '/r', CLAUDE_PID: '4242' }, 'CLAUDECODE'],
+    [{ ...MARCAS_DEL_GANCHO, CLAUDECODE: '0' }, 'CLAUDECODE'],
+    ...[undefined, '', 'x', '0', '-3', '12.5', '99999999999999999999'].map((pid) => {
+      const env = { CLAUDECODE: '1', CLAUDE_PROJECT_DIR: '/r' };
+      if (pid !== undefined) env.CLAUDE_PID = pid;
+      return [env, 'CLAUDE_PID'];
+    }),
+  ];
+  for (const [env, falta] of casos) {
+    let leyo = 0;
+    const leido = { ok: false, aMano: true, motivo: 'al gancho lo lanzó la consola de un agente', cadena: 'node → zsh → claude' };
+    const h = oa.lanzadoPorLaMarca({ env, casa: '/c', leerProcesos: ({ casa }) => { leyo++; assert.strictEqual(casa, '/c'); return leido; } });
+    assert.strictEqual(leyo, 1, JSON.stringify(env));
+    assert.strictEqual(h.sinMarca, falta, JSON.stringify(env));
+    assert.strictEqual(h.aMano, true, 'el resultado de la lectura llega entero');
+    assert.strictEqual(h.cadena, leido.cadena);
+  }
+  const reconocida = oa.lanzadoPorLaMarca({ env: { CLAUDECODE: '1', CLAUDE_PROJECT_DIR: '/r' }, casa: '/c', leerProcesos: () => ({ ok: true, herramienta: { pid: 7, inicio: 'I' } }) });
+  assert.strictEqual(reconocida.ok, true);
+  assert.deepStrictEqual(reconocida.herramienta, { pid: 7, inicio: 'I' }, 'con la lectura, el proceso trae su hora de inicio');
+});
+
+test('Gancho_SinUnaMarca_LoAnotaEnElRegistroDeFallasSiReconocioALaHerramienta @T-725', (t) => {
+  // 🔴 rojo si: una versión de Claude Code deja de pasar una marca y nadie se entera (el click se anota por el camino lento)
+  const { quienLoLanzo } = require('../hooks/owner-approval-record.js');
+  const casa = casaNueva(t);
+  const log = () => { const dir = require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').stateDir(casa); try { return fs.readFileSync(path.join(dir, 'hook-errors.log'), 'utf8'); } catch (_) { return ''; } };
+  assert.ok(quienLoLanzo(casa, { lanzadoPorLaMarca: () => ({ ok: true, herramienta: { pid: 9 } }) }).ok);
+  assert.strictEqual(log(), '', 'con las marcas no anota nada');
+  assert.ok(!quienLoLanzo(casa, { lanzadoPorLaMarca: () => ({ ok: false, aMano: true, motivo: 'm', sinMarca: 'CLAUDE_PROJECT_DIR' }) }).ok);
+  assert.strictEqual(log(), '', 'lo que la lectura no reconoce lo dicen los avisos de siempre, no éste');
+  assert.ok(quienLoLanzo(casa, { lanzadoPorLaMarca: () => ({ ok: true, herramienta: { pid: 9, inicio: 'I' }, sinMarca: 'CLAUDE_PID' }) }).ok);
+  assert.match(log(), /no dejó CLAUDE_PID en el ambiente del gancho que anota los clicks: se reconoció leyendo los procesos/);
+  // si la lectura tampoco la reconoce, el aviso del click que no se anotó dice qué marca faltó
+  const { sinProcesos, sinProcesosDelMensaje } = require('../hooks/owner-approval-record.js');
+  assert.match(sinProcesos({ ok: false, motivo: 'm', sinMarca: 'CLAUDE_PID' }, [{ tipo: 'click' }]), /no pasó la marca CLAUDE_PID/);
+  assert.match(sinProcesos({ ok: false, noLeida: true, sinMarca: 'CLAUDECODE' }, [{ tipo: 'click' }]), /no pasó la marca CLAUDECODE/);
+  assert.match(sinProcesosDelMensaje({ ok: false, motivo: 'm', sinMarca: 'CLAUDE_PID' }, [{ tipo: 'mensaje' }]), /no pasó la marca CLAUDE_PID/);
+  assert.doesNotMatch(sinProcesos({ ok: false, motivo: 'm' }, [{ tipo: 'click' }]), /no pasó la marca/);
+});
+
+test('Gancho_ConLasMarcas_AnotaElClickConElProcesoDeLaMarca @T-725', (t) => {
+  // 🔴 rojo si: el gancho, con un click de la persona y las marcas de la herramienta, no deja el renglón con el proceso
+  // de la marca, o lee los procesos para hacerlo
+  const { atender } = require('../hooks/owner-approval-record.js');
+  const casa = casaNueva(t);
+  const salida = [];
+  const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: 'ses-a', tool_use_id: 'toolu_1', tool_response: { answers: { [PIDE]: 'Sí, aprobar' } } };
+  atender(evento, { casaDe: () => casa, env: MARCAS_DEL_GANCHO, leerProcesos: SIN_LEER, escribir: (x) => salida.push(x) });
+  const rs = oa.leerSesion(casa, 'ses-a');
+  assert.strictEqual(rs.length, 1, JSON.stringify(salida));
+  assert.strictEqual(rs[0].tipo, 'click');
+  assert.deepStrictEqual(rs[0].herramienta, { pid: 4242 });
+  // la consola de un agente con el mismo evento: no anota, y lee los procesos para decir que es un intento
+  const otra = casaNueva(t);
+  atender(evento, { casaDe: () => otra, env: { CLAUDECODE: '1', CLAUDE_PID: '4242' }, leerProcesos: () => ({ ok: false, aMano: true, motivo: 'al gancho lo lanzó la consola de un agente' }), escribir: (x) => salida.push(x) });
+  assert.deepStrictEqual(oa.leerSesion(otra, 'ses-a'), []);
+  assert.match(salida.join('\n'), /lo corrió la consola de un agente/);
+});
+
+test('MismaHerramienta_SinHoraDeInicio_ComparaElNumero @T-725', () => {
+  // 🔴 rojo si: el click anotado por la marca (sin hora de inicio) no le sirve al guion de la firma, que la tiene
+  const ow = require('../lib/owner-window.js');
+  assert.ok(ow.mismaHerramienta({ pid: 9, inicio: 'A' }, { pid: 9, inicio: 'A' }));
+  assert.ok(ow.mismaHerramienta({ pid: 9 }, { pid: 9, inicio: 'A' }));
+  assert.ok(ow.mismaHerramienta({ pid: 9, inicio: 'A' }, { pid: 9 }));
+  assert.ok(!ow.mismaHerramienta({ pid: 9, inicio: 'A' }, { pid: 9, inicio: 'B' }), 'con las dos horas, tienen que coincidir');
+  assert.ok(!ow.mismaHerramienta({ pid: 9 }, { pid: 8 }));
+  assert.ok(!ow.mismaHerramienta(null, { pid: 9 }));
+  assert.ok(!ow.mismaHerramienta({ pid: '9' }, { pid: '9' }), 'el número tiene que ser un entero');
+});
+
+test('Buscar_ClickAnotadoPorLaMarca_LoUsaLaMismaHerramienta @T-725', (t) => {
+  // 🔴 rojo si: la firma de la propia sesión no encuentra el click anotado sin hora de inicio, o lo toma otra copia de la sesión
+  const casa = casaNueva(t);
+  oa.anotar(casa, { ...click(), herramienta: { pid: 4242 } });
+  const busca = (herramienta) => oa.buscar({ casa, sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA, validar: SIEMPRE, herramienta, arbol: [{ pid: herramienta.pid, ppid: 1, inicio: 'I', comando: 'claude' }] });
+  const r = busca({ pid: 4242, inicio: 'Wed Dec  9 10:27:22 2026' });
+  assert.ok(r.ok, r.motivo);
+  assert.ok(!busca({ pid: 4343, inicio: 'Wed Dec  9 10:27:22 2026' }).ok, 'otro proceso de la herramienta no la usa');
+});
+
+test('Buscar_AprobacionDeLaCoordinadoraAnotadaPorLaMarca_ValeConSuProcesoVivo @T-725', (t) => {
+  // 🔴 rojo si: el «sí» de la pestaña de la coordinadora, anotado sin hora de inicio, no vale para la sesión que firma
+  const casa = casaNueva(t);
+  oa.anotar(casa, { ...mensaje('Aprobado', hace(1), 'ses-b'), herramienta: { pid: 900 } });
+  procesoDeLaSesion(casa);
+  const busca = (arbol) => oa.buscar({ casa, sesion: 'ses-a', cuadro: CUADRO, coordinadora: 'ses-b', ahora: AHORA, validar: SIEMPRE, arbol });
+  assert.ok(busca(ARBOL_COORD).ok, 'el proceso vive, es la herramienta y Claude Code lo tiene como la coordinadora');
+  assert.match(busca([]).motivo, /ya no está/, 'su proceso se cerró');
+  assert.match(busca([{ ...ARBOL_COORD[0], comando: 'vim' }]).motivo, /ya no está/, 'ese número no es la herramienta');
+});
+
 // --- buscar y consumir ----------------------------------------------------------------------------------------------
 
 test('Buscar_SinClickNiMensaje_SeNiega', (t) => {

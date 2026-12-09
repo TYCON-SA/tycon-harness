@@ -1868,6 +1868,17 @@ function escribirRegistro(casa, reg) {
 }
 
 /**
+ * ¿Las dos son el mismo proceso de la herramienta? El mismo número y, si las dos traen la hora de inicio, la misma. El
+ * gancho del click reconoce a su herramienta por la marca que ella le deja en el ambiente (`CLAUDE_PID`), sin
+ * leer los procesos, así que lo que anota no trae la hora: entonces alcanza el número. Lo que no ve: otro proceso de la
+ * herramienta que recibió el mismo número después; lo acotan el vencimiento de la aprobación y que sea de la misma sesión.
+ */
+function mismaHerramienta(a, b) {
+  if (!a || !b || !Number.isInteger(a.pid) || a.pid !== b.pid) return false;
+  return !a.inicio || !b.inicio || a.inicio === b.inicio;
+}
+
+/**
  * El click que gastó un comando que no llegó a ejecutarse vuelve a valer (F27, decisión del dueño del 27/11: «debe
  * gastarse sólo si el comando corre»). Lo llama el gancho del después de una herramienta que falló. Sólo si las tres
  * cosas se ven: el comando salió 126 o 127 (sin permiso de ejecución, no encontrado: así empieza el error que trae el
@@ -1888,7 +1899,7 @@ function devolverSiNoCorrio(evento, { casa = os.homedir(), ahora = Date.now(), a
   const pedido = pedidoConClick(casa, sesion, tid);
   if (!pedido) return null;
   const { dir, f, reg } = pedido;
-  if (herramienta && !(reg.herramienta && reg.herramienta.pid === herramienta.pid && reg.herramienta.inicio === herramienta.inicio)) return null;
+  if (herramienta && !mismaHerramienta(reg.herramienta, herramienta)) return null;
   // una sola vez por aprobación: la marca se crea antes de tocar nada, y si ya estaba no se devuelve
   const oa = aprobaciones || require('./owner-approvals.js');
   try {
@@ -3434,7 +3445,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
+module.exports = { mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
