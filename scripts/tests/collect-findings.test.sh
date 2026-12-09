@@ -827,52 +827,62 @@ print(d['hallazgos'], d['fuera_de_catalogo'], d['fuera_de_catalogo_de_paquetes']
   || mal "T33 rc=${RC} ${B} $(head -c 200 "${ERR}") — rojo previo: sin pedir nada no se miraba ningún paquete"
 
 # ── T34 · la regla se lee del comienzo del identificador, y el pase adversarial se cuenta aparte ──
-# 🔴 un revisor escribe la regla con un agregado detrás («SILENT-C2 (constancia)», «SILENT-W1-clon-parcial»): la búsqueda
-#    por igualdad los dejaba fuera. Lo que sigue a la regla tiene que ser un separador: «SILENT-C2b» puede ser otra regla
-#    y «SILENT-C22» lo es. Los del pase adversarial no son reglas del catálogo: se cuentan bajo su clave, no se inventan.
+# 🔴 un revisor escribe la regla con un agregado detrás («SILENT-C2 (constancia)», «SILENT-W1-clon-parcial»): con la
+#    búsqueda por igualdad quedan fuera. Lo que sigue a la regla tiene que ser un separador, y la regla se lee entera,
+#    con su sufijo: «SILENT-C2pegote» puede ser otra regla, «SILENT-C22» lo es y «SILENT-C2-EXT (tarea 3)» es de
+#    SILENT-C2-EXT, no de SILENT-C2. Lo del pase adversarial no son reglas del catálogo: se cuenta bajo su clave.
+#    El catálogo del caso suma una regla con sufijo y una con dos dueños.
 C="$(nuevo t34)"; repo "${C}/raiz/repoA"
+printf '\n## Más del cazador — `tycon-silent-failure-hunter`\n\n| Regla | Qué detecta | Fix |\n|---|---|---|\n| **SILENT-C2-EXT** | la extendida | idem |\n| **DOBLE-C1** | de dos dueños | idem |\n\n## Más de seguridad — `tycon-plugin-security-basics`\n\n| Regla | Qué detecta | Fix |\n|---|---|---|\n| **DOBLE-C1** | de dos dueños | idem |\n' >> "${C}/catalogo.md"
 corrida "${C}/raiz/repoA" "1.1-20260901T090000" '[
 {"rule_id":"SILENT-C2 (constancia)","severity":"WARNING","disposition":"fixed","advisor":"tycon-silent-failure-hunter"},
 {"rule_id":"SILENT-W1-clon-parcial","severity":"WARNING","disposition":"fixed"},
 {"rule_id":"SEC-C1/variante","severity":"CRITICAL","disposition":"fixed"},
 {"rule_id":"SEC-C1: cliente-secreto","severity":"CRITICAL","disposition":"fixed"},
+{"rule_id":"SEC-C1(junto)","severity":"CRITICAL","disposition":"fixed"},
 {"rule_id":"SILENT-W1 reverificado","severity":"WARNING","disposition":"fixed","advisor":"adversarial-verify"},
-{"rule_id":"SILENT-C2b","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SILENT-C2-EXT (tarea 3)","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"DOBLE-C1 (elegida)","severity":"WARNING","disposition":"fixed","advisor":"tycon-plugin-security-basics"},
+{"rule_id":"DOBLE-C1 (indecisa)","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SILENT-C2pegote","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SILENT-C2-ext","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SEC-C1/SILENT-W1","severity":"WARNING","disposition":"fixed"},
 {"rule_id":"SILENT-C22","severity":"WARNING","disposition":"fixed"},
-{"rule_id":"INVENTADA-C1 con texto","severity":"WARNING","disposition":"fixed"},
-{"rule_id":"ADV-traversal-completeness","severity":"WARNING","disposition":"fixed","advisor":"x"},
+{"rule_id":"INVENTADA-C1 con relleno","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"SILENT-C2-NUEVA mas","severity":"WARNING","disposition":"fixed"},
+{"rule_id":"ADV-traversal-completeness","severity":"WARNING","disposition":"fixed","advisor":"adversarial-verify"},
 {"rule_id":"ADV-C1","severity":"WARNING","disposition":"fixed"},
 {"rule_id":"verificacion-cruzada","severity":"WARNING","disposition":"fixed","advisor":"adversarial-verify"},
 {"rule_id":"una frase suelta","severity":"WARNING","disposition":"fixed"},
-{"rule_id":"TRAVERSAL","severity":"WARNING","disposition":"fixed"}]'
+{"rule_id":"TRAVESIA","severity":"WARNING","disposition":"fixed"}]'
 recolectar "${C}" --json; RC=$?
 B="$(py "
 import json
 d=json.load(open('${OUT}'))
 f=d.get('fuera_por_forma') or {}
-print(d['hallazgos'], d.get('regla_con_texto'), d.get('pase_adversarial'), d.get('pase_adversarial_declarado'), d['fuera_de_catalogo'], sorted(f.items()))")"
-[ "${RC}" = "0" ] && [ "${B}" = "5 5 2 1 5 [('con_espacios', 1), ('otra', 1), ('regla_con_texto_pegado', 1), ('regla_no_definida', 2)]" ] \
+print(d['hallazgos'], d.get('regla_con_texto'), d['ambiguos'], d.get('pase_adversarial'), d.get('pase_adversarial_declarado'), d['fuera_de_catalogo'], sorted(f.items()))")"
+[ "${RC}" = "0" ] && [ "${B}" = "8 8 1 2 1 8 [('con_espacios', 1), ('otra', 1), ('regla_dudosa', 3), ('regla_no_definida', 3)]" ] \
   && ok "T34 la regla con texto detrás entra, el pase adversarial va aparte y lo que queda se cuenta por forma" \
-  || mal "T34 rc=${RC} ${B} $(head -c 200 "${ERR}") — rojo previo: la búsqueda por igualdad dejaba fuera la regla con un agregado, y el pase adversarial se mezclaba con lo descartado"
+  || mal "T34 rc=${RC} ${B} $(head -c 200 "${ERR}") — rojo previo: la búsqueda por igualdad deja fuera la regla con un agregado, mezcla el pase adversarial con lo descartado, o cuenta el que firma el verificador antes que el que empieza con ADV-"
 B="$(py "
 import json
 print(sorted(json.loads(l)['regla'] for l in open('${C}/estado/hallazgos.jsonl') if 'regla' in l))")"
-[ "${B}" = "['SEC-C1', 'SEC-C1', 'SILENT-C2', 'SILENT-W1', 'SILENT-W1']" ] \
-  && ok "T34 a la serie va la regla del catálogo, no el identificador escrito" \
-  || mal "T34 serie: ${B} — rojo previo: una letra pegada o un número más largo se leía como la regla, o no entraba ninguna"
+[ "${B}" = "['DOBLE-C1', 'SEC-C1', 'SEC-C1', 'SEC-C1', 'SILENT-C2', 'SILENT-C2-EXT', 'SILENT-W1', 'SILENT-W1']" ] \
+  && ok "T34 a la serie va la regla del catálogo, entera, y no el identificador escrito" \
+  || mal "T34 serie: ${B} — rojo previo: la regla con sufijo se cuenta a la corta, el paréntesis pegado no separa, entra la de dos dueños sin dueño declarado, o un texto pegado se lee como la regla"
 if [ ! -s "${C}/estado/hallazgos.jsonl" ] || [ ! -s "${C}/estado/findings-seal.json" ]; then
   mal "T34 no quedó la serie o su sello"
-elif grep -q 'secreto\|constancia\|clon\|reverificado\|variante\|traversal\|cruzada' "${C}/estado/hallazgos.jsonl" "${C}/estado/findings-seal.json" "${OUT}"; then
-  mal "T34 🔴 FUGA: el texto pegado a la regla salió del recolector"
+elif grep -q -i 'secreto\|constancia\|clon\|reverificado\|variante\|junto\|tarea\|elegida\|indecisa\|pegote\|relleno\|nueva\|inventada\|traversal\|cruzada\|frase\|travesia' "${C}/estado/hallazgos.jsonl" "${C}/estado/findings-seal.json" "${OUT}" "${ERR}"; then
+  mal "T34 🔴 FUGA: el texto de un identificador, de los que entran o de los descartados, salió del recolector"
 else
-  ok "T34 el texto que sigue a la regla no sale"
+  ok "T34 el texto de los identificadores no sale, ni el de los que entran ni el de los descartados"
 fi
 node -e '
   const { conteosDelSello } = require(process.argv[1]);
   const r = conteosDelSello(JSON.parse(require("fs").readFileSync(process.argv[2], "utf8")));
   const f = r.fuera_por_forma || {};
   const total = Object.values(f).reduce((a, b) => a + b, 0);
-  if (r.regla_con_texto !== 5 || r.pase_adversarial !== 2 || r.pase_adversarial_declarado !== 1 || total !== r.fuera_de_catalogo) { console.error(JSON.stringify(r)); process.exit(1); }
+  if (r.regla_con_texto !== 8 || r.pase_adversarial !== 2 || r.pase_adversarial_declarado !== 1 || total !== r.fuera_de_catalogo) { console.error(JSON.stringify(r)); process.exit(1); }
 ' "${RECOLECTOR}" "${C}/estado/findings-seal.json" 2>"${BASE}/t34.err" \
   && ok "T34 los números nuevos viajan con el sello, y las formas suman lo descartado" \
   || mal "T34 $(head -c 300 "${BASE}/t34.err") — rojo previo: las claves nuevas no estaban en la lista de lo que sale de la máquina"

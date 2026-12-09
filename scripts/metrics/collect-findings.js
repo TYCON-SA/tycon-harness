@@ -79,11 +79,12 @@
  *
  * 12. 🔴 **La regla se lee del comienzo del identificador; lo que no es una regla no se inventa.** Un revisor escribe la
  *    regla con un agregado detrás («SEC-C1 (constancia)»): si lo que sigue a una regla del catálogo arranca con un
- *    separador, el hallazgo es de esa regla y a la serie va la regla, sin el agregado (`regla_con_texto` cuenta cuántos
- *    entraron así). Con una letra pegada puede ser otra regla: queda fuera. Los hallazgos del pase adversarial no
- *    traen reglas del catálogo: se cuentan aparte y no entran a la serie, en dos números que no se mezclan, los que
- *    empiezan con `ADV-` (`pase_adversarial`) y los que sólo declaran al verificador en `advisor`
- *    (`pase_adversarial_declarado`). Ninguno de los dos suma a `fuera_de_catalogo`, y lo que queda ahí se cuenta por
+ *    separador, el hallazgo es de esa regla y a la serie va la regla, sin el agregado (`regla_con_texto` cuenta los que
+ *    entraron a la serie así). Si puede ser otra regla (una letra pegada, un segundo código, el sufijo de otra regla)
+ *    queda fuera: ver reglaOForma. Lo del pase adversarial que no trae una regla del catálogo se cuenta aparte y no
+ *    entra a la serie, en dos números que no se mezclan: los que empiezan con `ADV-` (`pase_adversarial`) y, de los
+ *    demás, los que firma el verificador en `advisor` (`pase_adversarial_declarado`). Ninguno de los dos suma a
+ *    `fuera_de_catalogo` ni a la cuenta de un paquete sin catálogo. Lo que queda en `fuera_de_catalogo` se cuenta por
  *    forma (`fuera_por_forma`, que suma ese total). Del identificador sale sólo la cuenta.
  *
  * DÓNDE ESCRIBE
@@ -258,7 +259,7 @@ const CONTEOS_SELLO = ['repos', 'profundidad', 'run_dirs', 'hallazgos', 'fuera_d
   'carpetas_ilegibles', 'worktrees_salteados', 'enlaces_salteados'];
 const BALDES = ['ilegible', 'sin_fecha', 'sin_nada', 'sin_evidencia', 'otro_esquema', 'revisado_sin_hallazgos', 'con_hallazgos', 'repetida'];
 const VOLCADOS = ['leidos', 'medidos', 'sin_corrida', 'sin_hallazgos_legibles', 'sin_repo', 'ilegibles'];
-const FORMAS = ['regla_no_definida', 'regla_con_texto_pegado', 'con_espacios', 'otra'];
+const FORMAS = ['regla_no_definida', 'regla_dudosa', 'con_espacios', 'otra'];
 // El nombre con el que el verificador del pase adversarial firma sus hallazgos (campo `advisor`).
 const VERIFICADOR_ADVERSARIAL = 'adversarial-verify';
 
@@ -389,23 +390,34 @@ function areaDe(regla) {
 }
 
 /**
- * El código de regla con el que empieza un identificador que trae algo más detrás (`SEC-C1` en «SEC-C1 (constancia)»);
- * null si no empieza con esa forma o si no trae nada detrás. `separada` dice si lo que sigue arranca con un separador
- * (espacio, guion, barra, paréntesis o dos puntos). Con una letra pegada («SEC-C1b») puede ser otra regla: no se adivina.
- * El número se lee entero: «SEC-C12» no empieza con `SEC-C1`.
+ * A qué regla del catálogo corresponde un identificador que no está en el catálogo tal como vino, o con qué forma se
+ * descarta. Devuelve `{ regla }` o `{ forma }`, nunca las dos.
+ *
+ * Es de una regla sólo si empieza con ella y lo que sigue arranca con un separador (espacio, guion, barra, paréntesis o
+ * dos puntos). El comienzo se lee con la forma del catálogo, sufijos incluidos, y entero: «ACCOV-C1-EXT (x)» empieza
+ * con `ACCOV-C1-EXT`, no con `ACCOV-C1`, y «SEC-C12» no empieza con `SEC-C1`. Si ese comienzo no está en el catálogo
+ * no se prueba uno más corto.
+ *
+ * Empieza con una regla del catálogo y aun así no se le cuenta (`regla_dudosa`) cuando puede ser otra regla: trae una
+ * letra u otro signo pegado («SEC-C1b»), nombra otro código de regla más adelante («SEC-C1/SEC-C2»), o lo que sigue al
+ * guion es, en mayúsculas, el sufijo de otra regla del catálogo («ACCOV-C1-ext»).
+ * `regla_no_definida`: tiene forma de regla, sola o al comienzo, y el catálogo no le conoce dueño.
  */
-function reglaDelComienzo(identificador) {
-  const m = /^([A-Z][A-Z0-9]*-[CW]\d+)([^0-9])/.exec(String(identificador));
-  return m ? { regla: m[1], separada: /[\s\-/(:]/.test(m[2]) } : null;
-}
-
-/** La forma de un identificador que no es una regla del catálogo ni del pase adversarial. Una sola por identificador. */
-function formaDeLoDescartado(identificador, reglasDelCatalogo) {
+function reglaOForma(identificador, reglasDelCatalogo) {
   const id = String(identificador);
-  if (/^[A-Z][A-Z0-9]*-[CW]\d+$/.test(id)) return 'regla_no_definida';
-  const delComienzo = reglaDelComienzo(id);
-  if (delComienzo) return reglasDelCatalogo.has(delComienzo.regla) ? 'regla_con_texto_pegado' : 'regla_no_definida';
-  return /\s/.test(id) ? 'con_espacios' : 'otra';
+  const m = /^([A-Z][A-Z0-9]*-[CW]\d+(?:-[A-Z0-9]+)*)(?![A-Za-z0-9])([\s\S]*)$/.exec(id);
+  if (m) {
+    const [, regla, resto] = m;
+    if (!resto || !reglasDelCatalogo.has(regla)) return { forma: 'regla_no_definida' };
+    if (!/[\s\-/(:]/.test(resto[0])) return { forma: 'regla_dudosa' };
+    if (/[A-Z][A-Z0-9]*-[CW]\d/.test(resto)) return { forma: 'regla_dudosa' };
+    const sufijo = /^-([A-Za-z0-9]+)/.exec(resto);
+    if (sufijo && reglasDelCatalogo.has(`${regla}-${sufijo[1].toUpperCase()}`)) return { forma: 'regla_dudosa' };
+    return { regla };
+  }
+  const comienzo = /^[A-Z][A-Z0-9]*-[CW]\d+/.exec(id);
+  if (comienzo) return { forma: reglasDelCatalogo.has(comienzo[0]) ? 'regla_dudosa' : 'regla_no_definida' };
+  return { forma: /\s/.test(id) ? 'con_espacios' : 'otra' };
 }
 
 /**
@@ -734,23 +746,28 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
             // (decisión 12). A la serie va siempre la regla del catálogo, nunca el identificador como vino.
             let regla = h.rule_id;
             let duenos = duenosPorRegla.get(regla);
+            let conTexto = false;
             if (!duenos) {
-              const delComienzo = reglaDelComienzo(h.rule_id);
-              if (delComienzo && delComienzo.separada && duenosPorRegla.has(delComienzo.regla)) {
-                regla = delComienzo.regla;
+              const leida = reglaOForma(h.rule_id, duenosPorRegla);
+              if (leida.regla) {
+                regla = leida.regla;
                 duenos = duenosPorRegla.get(regla);
-                items.regla_con_texto += 1;
+                conTexto = true;
+              } else if (/^ADV-/.test(h.rule_id)) {
+                // El pase adversarial: lo que no trae una regla del catálogo se cuenta bajo su clave y no se le inventa
+                // una. Primero por el identificador; el que no empieza así y lo firma el verificador va en el otro número.
+                items.pase_adversarial += 1;
+                continue;
+              } else if (h.advisor === VERIFICADOR_ADVERSARIAL) {
+                items.pase_adversarial_declarado += 1;
+                continue;
+              } else {
+                items.fuera_de_catalogo += 1;
+                formas[leida.forma] += 1;
+                const pack = sinCatalogo.porArea.get(areaDe(h.rule_id));
+                if (pack) { items.fuera_de_catalogo_de_paquetes += 1; dePaquetes.set(pack, (dePaquetes.get(pack) || 0) + 1); }
+                continue;
               }
-            }
-            if (!duenos) {
-              // El pase adversarial no escribe reglas del catálogo: se cuenta bajo su clave y no se le inventa una.
-              if (/^ADV-/.test(h.rule_id)) { items.pase_adversarial += 1; continue; }
-              if (h.advisor === VERIFICADOR_ADVERSARIAL) { items.pase_adversarial_declarado += 1; continue; }
-              items.fuera_de_catalogo += 1;
-              formas[formaDeLoDescartado(h.rule_id, duenosPorRegla)] += 1;
-              const pack = sinCatalogo.porArea.get(areaDe(h.rule_id));
-              if (pack) { items.fuera_de_catalogo_de_paquetes += 1; dePaquetes.set(pack, (dePaquetes.get(pack) || 0) + 1); }
-              continue;
             }
             let dueno = duenos[0];
             if (duenos.length > 1) {
@@ -760,6 +777,7 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
               if (!decl || !duenos.includes(decl)) { items.ambiguos += 1; continue; }
               dueno = decl;
             }
+            if (conTexto) items.regla_con_texto += 1;
             lineas.push(JSON.stringify(lineaDeHallazgo({ ts, corrida, dueno, h, vocab, regla })));
           }
         }
