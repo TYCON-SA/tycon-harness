@@ -450,7 +450,32 @@ test('EngramClaude_VersionBajada_LaInstalacionYElArranqueLoLlaman', () => {
   const rel = fs.readFileSync(path.join(__dirname, '..', 'setup', 'harness', 'release.js'), 'utf8');
   const har = fs.readFileSync(path.join(__dirname, '..', 'setup', 'harness.js'), 'utf8');
   assert.match(rel, /H\.engramClaudeInstall\(ctx, tree\)/, 'release.js install');
+  // después de guardar el estado y cerrar la copia: si la persona corta el paso (puede tardar minutos), la instalación ya
+  // quedó sana y cerrada, como en el clon
+  const call = rel.indexOf('H.engramClaudeInstall(ctx, tree)');
+  const closed = rel.indexOf('R.clearUpdateFailure(ctx.home);', rel.indexOf('H.finishSnapshot(ctx, snap, log, { rewroteAll: true'));
+  assert.ok(closed > 0 && call > closed, 'el paso corre después de cerrar la instalación');
   assert.match(rel, /H\.engramClaudeLaunch\(ctx, own\.harness\)/, 'release.js startup');
   const helpers = /function releaseHelpers\(ctx\) \{[\s\S]*?\n\}/.exec(har);
   assert.ok(helpers && /engramClaudeInstall/.test(helpers[0]) && /engramClaudeLaunch/.test(helpers[0]), 'releaseHelpers los pasa');
+});
+
+test('EngramClaude_RegistroIlegible_NoCorreElSetup', (t) => {
+  const home = tempHome(t);
+  fs.writeFileSync(path.join(home, '.claude.json'), '{ esto no es json');
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const { r, out } = runEnsure(t, home, m);
+  assert.strictEqual(r.state, 'warning');
+  assert.ok(!m.state.calls.some((c) => / setup /.test(` ${c} `)), 'con el registro ilegible no se corre el setup');
+  assert.ok(out.warn.some((l) => /no pude leer el registro de Claude Code/.test(l) && !/lo vuelve a intentar solo/.test(l)), out.warn.join('\n'));
+});
+
+test('EngramClaude_SetupSePasaDeTiempoYQuedoRegistrado_DiceElTope', (t) => {
+  const home = tempHome(t);
+  const m = machine(home, { bins: { engram: '/bin/engram', jq: '/bin/jq', claude: '/bin/claude' }, healthy: ['/bin/claude'] });
+  const run = (cmd, args, opts) => { if (args[0] === 'setup') { registerEngram(home); return { status: null, error: Object.assign(new Error('t'), { code: 'ETIMEDOUT' }), stdout: '', stderr: '' }; } return m.run(cmd, args, opts); };
+  const { out } = runEnsure(t, home, { which: m.which, run });
+  const line = out.warn.find((l) => /quedó registrado/.test(l)) || '';
+  assert.match(line, /5 minutos/);
+  assert.doesNotMatch(line, /null/);
 });

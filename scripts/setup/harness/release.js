@@ -1819,15 +1819,16 @@ function cmdInstall(ctx, H) {
     // no se pudo copiar se dice y no frena la instalación
     const moved = TEAM.moveSkillData({ home: ctx.home, env: ctx.env, team: state.team, harnessDir: tree, migrateHome: existing && existing.migrate_home, previousDir: TH.ownPathsOf(ctx).previous });
     for (const l of moved.lines) { notes.push(l); log(l); }
-    // engram conectado a Claude Code, con la integración prendida (jq y engram setup claude-code, sin preguntas): como
-    // en la instalación desde un clon. Nunca frena la instalación: lo que no pudo lo dice en el cierre
-    if (withClaude && H.engramClaudeInstall) for (const l of H.engramClaudeInstall(ctx, tree)) notes.push(l);
     S.write(ctx.home, state);
     // reescribió todo (aplicador y salud en verde): cierra también las copias abiertas de un corte anterior, y con otra
     // versión, las vueltas atrás cortadas que ya no tienen sentido
     H.finishSnapshot(ctx, snap, log, { rewroteAll: true, supersede: Boolean(existing && existing.version && existing.version.number !== target.version) });
     // una instalación que salió bien deja la máquina al día: el aviso «no se pudo actualizar desde …» de antes ya no vale
     R.clearUpdateFailure(ctx.home);
+    // engram conectado a Claude Code, con la integración prendida (jq y engram setup claude-code, sin preguntas): como
+    // en la instalación desde un clon, y después de cerrar la instalación (estado, salud y copia): puede tardar minutos,
+    // y si la persona lo corta, el arnés ya quedó sano. Nunca frena la instalación: lo que no pudo lo dice en el cierre
+    if (withClaude && H.engramClaudeInstall) for (const l of H.engramClaudeInstall(ctx, tree)) notes.push(l);
     // las carpetas que Claude Code lee sin preguntar, con la misma línea que el resumen de la instalación desde un clon
     const readLine = R.readFoldersLine(require('./shared.js').union(a.report, a.shared));
     const readLines = readLine ? [readLine] : [];

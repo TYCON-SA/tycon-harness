@@ -286,8 +286,13 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
     if (!jq) { problems += 1; warn(`⚠️  tycon: falta jq y no lo pude instalar solo: sin él, los guiones del plugin de engram no corren. Instalalo: ${inst.text}`); }
   }
 
-  // 2. ¿ya conectado?
-  if (engramRegistered(home, env, find) === true) return { state: problems ? 'warning' : 'ready', claude: null, jq };
+  // 2. ¿ya conectado? Un registro que no se puede leer no se toca: el setup lo reescribiría, y eso lo decide una persona
+  const registered = engramRegistered(home, env, find);
+  if (registered === true) return { state: problems ? 'warning' : 'ready', claude: null, jq };
+  if (registered === null) {
+    warn(`⚠️  tycon: no pude leer el registro de Claude Code (${claudeJsonPath(home, env)}), así que no conecté engram: el arnés no lo toca así. Avisá a quien mantiene el arnés.`);
+    return { state: 'warning', claude: null, jq };
+  }
 
   // 3. un claude que arranque
   const c = findClaude({ home, env, platform, run, which: find });
@@ -319,7 +324,7 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
   }
   // registrado aunque el setup terminó mal (el plugin, por ejemplo): el arranque no lo relanza, porque ya está registrado
   if (engramRegistered(home, env, find) === true) {
-    warn(`⚠️  tycon: engram quedó registrado en Claude Code, pero engram setup claude-code terminó con error (${lastLines(r) || `salió con ${r && r.status}`}): la memoria puede andar a medias, y el arnés no lo reintenta solo porque ya figura conectado. Avisá a quien mantiene el arnés.`);
+    warn(`⚠️  tycon: engram quedó registrado en Claude Code, pero engram setup claude-code terminó con error (${r && r.error && r.error.code === 'ETIMEDOUT' ? 'se pasó de 5 minutos' : lastLines(r) || `salió con ${r && r.status !== null ? r.status : 'error'}`}): la memoria puede andar a medias, y el arnés no lo reintenta solo porque ya figura conectado. Avisá a quien mantiene el arnés.`);
     return { state: 'warning', claude: c.ok, jq };
   }
   const why = r && r.error && r.error.code === 'ETIMEDOUT' ? 'se pasó de 5 minutos' : r && r.status === 0 ? 'salió bien pero Claude Code no tiene registrado el servidor de engram' : `salió con ${r && r.status !== null ? r.status : 'error'}: ${lastLines(r)}`;
