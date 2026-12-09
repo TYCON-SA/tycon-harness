@@ -28,7 +28,7 @@ const byTitle = (rows, t) => rows.find((r) => r.titulo === t);
 
 test('T1 Add_WritesTheDayItWasAdded — una fila nueva lleva su fecha de alta, y set no la cambia', (t) => {
   const sdir = stateDir(t);
-  assert.strictEqual(board.add(sdir, ['titulo=Nueva', 'estado=espera'], { now: NOW }).code, 0);
+  assert.strictEqual(board.add(sdir, ['corto=c', 'titulo=Nueva', 'estado=espera'], { now: NOW }).code, 0);
   assert.strictEqual(byTitle(readRows(sdir), 'Nueva').alta, '2026-11-21');
   const id = byTitle(readRows(sdir), 'Nueva').id;
   assert.strictEqual(board.set(sdir, id, ['nota=algo'], { now: NOW + 3 * DAY }).code, 0);
@@ -93,7 +93,7 @@ test('T5 EachWrite_KeepsTodaysPhoto — cada guardado deja la foto del día con 
   const b = byTitle(readRows(sdir), 'B').id;
   board.close(sdir, b, { now: NOW + 60 * 1000 });
   assert.strictEqual(readPhotos(sdir)['2026-11-21'].tareas, 2, 'la del día queda con lo último');
-  board.add(sdir, ['titulo=D', 'estado=espera'], { now: NOW + DAY });
+  board.add(sdir, ['corto=c', 'titulo=D', 'estado=espera'], { now: NOW + DAY });
   const photos = readPhotos(sdir);
   assert.deepStrictEqual(Object.keys(photos).sort(), ['2026-11-21', '2026-11-22']);
   assert.strictEqual(photos['2026-11-22'].tareas, 3);
@@ -304,7 +304,7 @@ test('T16 Photo_KeepsAltasAndCierres_OldPhotoStillCounts — la foto suma altas 
   // el lector devuelve el mapa entero, el mismo que se anotó
   assert.deepStrictEqual(board.photos(sdir), { fotos: readPhotos(sdir) });
   // la misma cuenta con otra alta en el día sí reescribe: las altas son parte de la foto
-  const changed = board.add(sdir, ['titulo=F', 'estado=hecho', 'realIso=2026-11-21T10:00'], { now: NOW + 60000 });
+  const changed = board.add(sdir, ['corto=c', 'titulo=F', 'estado=hecho', 'realIso=2026-11-21T10:00'], { now: NOW + 60000 });
   assert.strictEqual(changed.code, 0);
   assert.strictEqual(readPhotos(sdir)['2026-11-21'].altas, 3);
   assert.strictEqual(readPhotos(sdir)['2026-11-21'].cierres, 2);
