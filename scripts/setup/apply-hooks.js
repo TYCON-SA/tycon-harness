@@ -27,11 +27,11 @@
  *     Normaliza el `git pull` de la línea de arranque y escribe `cleanupPeriodDays` y la variable de `env` del arnés.
  *   · windows (el bloque de PowerShell del `.ps1`): un hook es «el mismo» si su comando invoca la ruta del
  *     guion DENTRO DE SU REPO (`scripts/hooks/…` o `skills/…`), con cualquier raíz y cualquier intérprete (la carpeta
- *     se nombra por el clon, por el enlace o como `/c/…`). Un `.sh` va detrás de Node y del lanzador
- *     `scripts/lib/run-sh-hook.js` (`<node> "<lanzador>" [--gate] "<guion>"`), que busca el bash de Git en sus carpetas
- *     de instalación aunque no esté en el PATH de la sesión. Con `bash` a secas, una sesión de Claude Code que arrancó
- *     antes de instalar Git lanza los hooks por PowerShell, no encuentra `bash` y FRENA todo (medido en el alta, T-734).
- *     Un `.sh` con `\r\n` en el disco, o que no se pudo leer, no se
+ *     se nombra por el clon, por el enlace o como `/c/…`). Con el Node propio del arnés, un `.sh` va detrás de ese
+ *     Node y del lanzador `scripts/lib/run-sh-hook.js` (`<node.exe> "<lanzador>" [--gate] "<guion>"`), que busca el
+ *     bash de Git en sus carpetas de instalación aunque no esté en el PATH de la sesión: con `bash` a secas, una sesión
+ *     de Claude Code que arrancó antes de instalar Git lanza los hooks por PowerShell, no encuentra `bash` y FRENA todo.
+ *     Sin el Node propio va `bash "<guion>"`. Un `.sh` con `\r\n` en el disco, o que no se pudo leer, no se
  *     registra. Lo que `platforms.windows: false` excluye no se toca.
  *   · las dos: una ruta con `$`, acento grave o comilla doble no se escribe en un comando (lo lee un shell) y se dice.
  *
