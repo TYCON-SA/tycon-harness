@@ -535,3 +535,20 @@ test('T26 Aplicador_RegistroMixto_PrenderYApagarVuelveExacto', () => {
     assert.strictEqual(apply(home, settings, '0', WIN), off1, `${name}: apagar vuelve exacto`);
   }
 });
+
+test('T27 Aplicador_GrupoSinFiltroEscritoConAsterisco_PrenderYApagarVuelveExacto', () => {
+  // `"matcher": "*"` quiere decir lo mismo que sin filtro. Antes el aplicador no lo reconocía como el grupo sin filtro:
+  // al apagar ponía los avisos en un grupo nuevo, y el registro quedaba partido en dos
+  for (const plat of [[], ['--platform', 'windows']]) {
+    const home = tmp('startup-apply-star-');
+    const settings = path.join(home, '.claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    apply(home, settings, '0', plat);
+    const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    for (const ev of Object.keys(s.hooks)) for (const g of s.hooks[ev]) if (g.matcher === undefined || g.matcher === '') g.matcher = '*';
+    fs.writeFileSync(settings, JSON.stringify(s, null, 2) + '\n');
+    const off1 = apply(home, settings, '0', plat);
+    apply(home, settings, '1', plat);
+    assert.strictEqual(apply(home, settings, '0', plat), off1, `${plat.join(' ') || 'posix'}: apagar vuelve exacto`);
+  }
+});

@@ -134,7 +134,9 @@ class ApplyError extends Error {}
 
 /** El matcher como conjunto: «Edit|Write» = «Write|Edit», y un nombre repetido cuenta una vez (el frozenset del Python). */
 function normMatcher(m) {
-  return [...new Set(String(m || '').split(/[|,]/).map((x) => x.trim()).filter(Boolean))].sort().join('|');
+  const parts = [...new Set(String(m || '').split(/[|,]/).map((x) => x.trim()).filter(Boolean))].sort();
+  // «*» es lo mismo que sin filtro: Claude Code corre el grupo para todo
+  return parts.includes('*') ? '' : parts.join('|');
 }
 
 /** La forma de cada grupo con filtro, por evento y filtro: `{ "<evento>\0<filtro normalizado>": { matcher, matcherFirst } }`. */
@@ -142,10 +144,12 @@ function groupShapes(hooks) {
   const out = {};
   for (const ev of Object.keys(hooks || {})) {
     for (const e of Array.isArray(hooks[ev]) ? hooks[ev] : []) {
-      if (!e || typeof e !== 'object' || Array.isArray(e) || typeof e.matcher !== 'string' || !normMatcher(e.matcher)) continue;
+      if (!e || typeof e !== 'object' || Array.isArray(e)) continue;
       const ks = Object.keys(e);
-      const key = `${ev}\0${normMatcher(e.matcher)}`;
-      if (!out[key]) out[key] = { matcher: e.matcher, matcherFirst: ks.includes('hooks') && ks.indexOf('matcher') < ks.indexOf('hooks') };
+      // el grupo sin filtro también: sin la clave (`matcher: null`), con «» o con «*»
+      const raw = typeof e.matcher === 'string' ? e.matcher : null;
+      const key = `${ev}\0${normMatcher(raw)}`;
+      if (!out[key]) out[key] = { matcher: raw, matcherFirst: raw !== null && ks.includes('hooks') && ks.indexOf('matcher') < ks.indexOf('hooks') };
     }
   }
   return out;
@@ -795,9 +799,11 @@ function applyToSettings(settings, o) {
   const fileFirst = firstBy([].concat(...Object.keys(hooks).map((ev) => (Array.isArray(hooks[ev]) ? hooks[ev] : []))));
   const shapeFor = (ev, matcher, bucket) => {
     const remembered = keptShapes[`${ev}\0${normMatcher(matcher)}`];
-    if (remembered && typeof remembered.matcher === 'string' && normMatcher(remembered.matcher) === normMatcher(matcher)) {
+    if (remembered && (remembered.matcher === null || typeof remembered.matcher === 'string')
+      && normMatcher(remembered.matcher) === normMatcher(matcher)) {
       return { matcher: remembered.matcher, matcherFirst: Boolean(remembered.matcherFirst) };
     }
+    if (!normMatcher(matcher)) return { matcher: null, matcherFirst: false };
     const ev1 = firstBy(bucket);
     return { matcher, matcherFirst: ev1 !== null ? ev1 : Boolean(fileFirst) };
   };
@@ -1081,8 +1087,9 @@ function applyToSettings(settings, o) {
       }
     }
     if (!appended) {
-      const shape = h.matcher ? shapeFor(h.event, h.matcher, bucket) : null;
-      const newEntry = !shape ? { hooks: [hookObj] } : shape.matcherFirst ? { matcher: shape.matcher, hooks: [hookObj] } : { hooks: [hookObj], matcher: shape.matcher };
+      const shape = shapeFor(h.event, h.matcher || '', bucket);
+      const newEntry = shape.matcher === null ? { hooks: [hookObj] }
+        : shape.matcherFirst ? { matcher: shape.matcher, hooks: [hookObj] } : { hooks: [hookObj], matcher: shape.matcher };
       const primeros = bucket.map((e) => {
         const ks = (e && Array.isArray(e.hooks) ? e.hooks : []).map((x) => indiceDelArnes(h.event, x)).filter((k) => k !== null);
         return ks.length ? Math.min(...ks) : null;
