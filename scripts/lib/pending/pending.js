@@ -19,7 +19,7 @@
  *
  * El contrato de las tres operaciones (lo cumple cada conector; los argumentos los valida esta puerta antes de llamarlo;
  * un conector de plataforma recibe además `place`, el lugar del perfil, y valida su forma):
- *   pending.create { kind, key, title, detail?, story? }  → { id, created, warnings? }   (con la misma clave abierta: la misma, created:false;
+ *   pending.create { kind, key, title, detail?, story?, short? }  → { id, created, warnings? }   (con la misma clave abierta: la misma, created:false;
  *                                                             warnings: lo que una persona tiene que saber del alta, en textos; la puerta lo suma a `aviso`)
  *   pending.list   { kind? }                              → [{ id, kind, key, title, state: 'abierto' }]   (sólo los abiertos; cada uno
  *                                                             trae además, si el conector los sabe, `story` y `detail`)
@@ -54,6 +54,7 @@ function argsProblem(op, a) {
     if (!texto(a.title, 300) || /[\r\n]/.test(a.title)) return 'title es un texto de una línea, de hasta 300 caracteres';
     if (a.detail != null && !texto(a.detail)) return `detail, si viene, es un texto de hasta ${TEXT_MAX} caracteres`;
     if (a.story != null && !texto(a.story, 80)) return 'story, si viene, es el id de la historia';
+    if (a.short != null && (!texto(a.short, 70) || /[\r\n]/.test(a.short))) return 'short, si viene, es el pendiente en castellano llano: un renglón de hasta 70 caracteres';
     return null;
   }
   if (op === 'pending.list') return a.kind == null || KINDS.includes(a.kind) ? null : `kind, si viene, es uno de ${KINDS.join(', ')}`;

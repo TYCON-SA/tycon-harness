@@ -525,10 +525,13 @@ Los límites de esto:
   igual, queda gastada y hay que pedirla de nuevo.
 - El gancho que anota tu aprobación se midió en una sesión sin pantalla (`claude -p`), no en una con pantalla.
 - Un motivo con acentos todavía no se probó de punta a punta.
-- Con tu click, quién corre el comando se mira dos veces: al anotar el click y cuando el freno recibe el comando. El
-  guion de la firma ya no lo vuelve a mirar: usa el pedido que dejó el freno, que vale para ese comando exacto, esa
-  sesión, una sola vez y por 10 minutos. Con un «aprobado» escrito, el guion sigue mirando su consola. En Windows esas
-  miradas leen sólo los procesos cercanos (los padres y sus hijos): la lista entera tardaba 25 segundos en una máquina
+- Con tu click, quién corre el comando se mira dos veces: al anotar el click y cuando el freno recibe el comando. Al
+  anotar el click no se leen los procesos: alcanzan las marcas que Claude Code deja a sus ganchos. Leer los
+  procesos tardaba segundos en Windows, y cada versión nueva de Claude Code que cambiaba cómo los lanza hacía perder
+  clicks. Si una versión deja de pasar esas marcas, se vuelven a leer los procesos y queda anotado en el registro de
+  fallas. El guion de la firma no lo vuelve a mirar: usa el pedido que dejó el freno, que vale para ese comando exacto,
+  esa sesión, una sola vez y por 10 minutos. Con un «aprobado» escrito, el guion sigue mirando su consola. En Windows
+  el freno lee sólo los procesos cercanos (los padres y sus hijos): la lista entera tardaba 25 segundos en una máquina
   de 4 procesadores y tu click se perdía. Si igual no se pueden leer a tiempo, el agente te lo dice y repite el comando.
 - Los comandos de un agente de fondo en tu pestaña no vencen el pedido que el freno dejó con tu click o tu «aprobado»
   escrito mientras está recién escrito (un minuto; el guion de la firma lo usa en segundos). Pasado ese minuto lo

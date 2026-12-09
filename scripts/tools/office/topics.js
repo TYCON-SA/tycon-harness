@@ -137,9 +137,10 @@ function writePending(sdir, trabajos) {
 }
 function readRowPrs(sdir) {
   const r = readStore(fileOf(sdir, 'row-prs.json'));
-  return { filas: asMap(r.data && r.data.filas), sesiones: asMap(r.data && r.data.sesiones), problem: r.problem };
+  return { filas: asMap(r.data && r.data.filas), sesiones: asMap(r.data && r.data.sesiones), nombrados: asMap(r.data && r.data.nombrados), problem: r.problem };
 }
-const saveRowPrs = (sdir, filas, nowMs, sesiones = {}) => writeStore(fileOf(sdir, 'row-prs.json'), { filas, sesiones }, nowMs);
+// `nombrados`: por número de fila (T-n), los pedidos que la nombran en su título o su rama (T-731)
+const saveRowPrs = (sdir, filas, nowMs, sesiones = {}, nombrados = {}) => writeStore(fileOf(sdir, 'row-prs.json'), { filas, sesiones, nombrados }, nowMs);
 
 // ── El tema de una tarjeta ───────────────────────────────────────────────────────────────────────────────────────────
 

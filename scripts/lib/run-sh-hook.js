@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * run-sh-hook.js — lanza un gancho del arnés para el lado Codex en Windows: un `.sh` con Git Bash y un `.js` con este Node.
+ * run-sh-hook.js — lanza un gancho del arnés en Windows: un `.sh` con Git Bash y un `.js` con este Node. Lo usan el lado
+ * Codex y, para los `.sh`, Claude Code.
  *
  *   node run-sh-hook.js [--gate] <gancho>
+ *
+ * Claude Code (T-734). Una sesión que arrancó antes de instalar Git lanza los ganchos por PowerShell y con el PATH de
+ * antes: `bash "<gancho>"` no encuentra `bash`, y sin Git Bash Claude Code toma esa falla como un freno, así que la sesión
+ * entera queda trabada. Por acá, el bash de Git se busca también en sus carpetas de instalación (git-bash.js).
  *
  * Por qué. Codex lanza cada gancho con la consola de la sesión, y sigue con la herramienta si el gancho falla. Eso rompe
  * un freno de dos formas: `bash` no está en el camino de búsqueda (Git para Windows sólo agrega `Git\cmd`), y PowerShell

@@ -15,10 +15,11 @@
  * oficina avisa si el archivo cambió sin el comando.
  *
  * `sync` mueve las filas con los hechos de la foto de la oficina (una sesión que arranca su historia, que espera al
- * dueño, un pedido que entra a main, uno abandonado, una ejecución cortada). Aplica cada hecho una vez: su clave queda en
+ * dueño, un pedido que entra a main, uno abandonado, una ejecución cortada, y otro pedido abierto que declara una fila que
+ * cerraron sus pedidos: la reabre, con «reabierta: pedido N» en la nota). Aplica cada hecho una vez: su clave queda en
  * la fila (`ultimoHecho`), y una corrección a mano no se pisa hasta que llega otro. Nunca borra una fila, nunca cambia su
- * título ni su hora prometida, y una fila hecha no vuelve atrás. Con una lectura incompleta no aplica lo que sale de no
- * ver algo. Sobre un tablero sin números o con una regla rota no escribe y avisa.
+ * título ni su hora prometida, y una fila hecha no vuelve atrás salvo con `reabierta`. Con una lectura incompleta no
+ * aplica lo que sale de no ver algo. Sobre un tablero sin números o con una regla rota no escribe y avisa.
  *
  * Cada línea de `meta.teToca` tiene su fecha en `meta.teTocaDesde`, que escribe sólo este comando. A las 24 horas vence y
  * la oficina deja de mostrarla. Volver a guardarla no la renueva, porque `save` trae el archivo aparte entero: la renueva
@@ -40,10 +41,12 @@
  *                                                  el tablero entero, desde ese archivo; --force guarda uno sin base
  *   board.js backups                               las copias, con sus filas y cuántas siguen abiertas
  *   board.js restore <copia>                       vuelve el tablero a esa copia, con sus números y sus fechas
- *   board.js add titulo=… [campo=valor…]           una fila nueva
+ *   board.js add titulo=… corto=… [campo=valor…]   una fila nueva; corto, el pendiente en llano (hasta 70 letras), va siempre
  *   board.js set <T-n> campo=valor…                cambia una fila
  *   board.js close <T-n> [--real AAAA-MM-DDTHH:MM] la cierra: hecho, con la hora de ahora o la dada
  *   board.js check                                 valida sin escribir
+ *   board.js table                                 la tabla del dueño, siempre igual (T-731): # · Ficha · Pendiente · Estado ·
+ *                                                  Qué falta · Cuándo termina, en markdown, sin escribir nada
  *   board.js photo                                 anota la foto del día de cuántas quedan (también la anota cada guardado)
  *   board.js sync --facts <archivo> [--complete]   aplica hechos (lo llama la oficina)
  *   board.js due                                   lista las líneas de «Te toca», con su edad y su estado
@@ -117,7 +120,12 @@ const TOCA_EXPIRES_MS = 24 * 3600 * 1000;
 const TOCA_KEEP_MS = 30 * 24 * 3600 * 1000;
 const TOCA_USAGE = 'uso: board.js due [confirm <id> | drop <id>]';
 // los campos que `set` y `add` aceptan; `ultimoHecho` lo escribe sólo `sync`
-const FIELDS = ['titulo', 'estado', 'grupo', 'orden', 'quien', 'nota', 'pronosticoIso', 'termina', 'realIso', 'historia', 'tema', 'pedido', 'alta'];
+const FIELDS = ['titulo', 'corto', 'falta', 'estado', 'grupo', 'orden', 'quien', 'nota', 'pronosticoIso', 'termina', 'realIso', 'historia', 'tema', 'pedido', 'alta'];
+// `corto`: el pendiente en castellano llano, el que lee el dueño en su tabla; lo pide toda fila nueva (T-731). `falta`: la
+// próxima acción, en una línea («tu sí al pedido 7603»). Los dos, de un renglón; las filas de antes pueden no tenerlos.
+const CORTO_MAX = 70;
+const FALTA_MAX = 200;
+const NEW_FIELDS = ['corto', 'falta'];
 // la fecha de alta de una fila (`alta`): un día que exista
 const DAY_FORM = /^\d{4}-\d\d-\d\d$/;
 // al mediodía: con el cambio de hora a medianoche, ese día no tiene 00:00 y sigue siendo un día
@@ -330,9 +338,23 @@ function rowProblems(rows, { ultimo }) {
     if (r.estado === 'hecho' && !validLocalHour(str(r.realIso))) out.push({ fila, regla: 'una fila hecha lleva realIso (AAAA-MM-DDTHH:MM, una hora que exista)' });
     if (r.estimadaIso != null) out.push({ fila, regla: 'estimadaIso no va: la hora es pronosticoIso o termina' });
     if (r.alta != null && !validDay(str(r.alta))) out.push({ fila, regla: 'la fecha de alta va como AAAA-MM-DD, un día que exista' });
+    // la forma, si lo tiene: lo pide `add` (toda alta); un guardado entero no, y la tabla del dueño lista las que no lo tienen
+    const corto = cortoProblem(r.corto);
+    if (corto) out.push({ fila, regla: corto });
+    if (r.falta != null && (typeof r.falta !== 'string' || /[\r\n]/.test(r.falta) || r.falta.trim().length > FALTA_MAX)) out.push({ fila, regla: `qué falta (falta) va en un renglón de hasta ${FALTA_MAX} letras` });
   }
   for (const [id, filas] of seen) if (filas.length > 1) out.push({ fila: filas.join(' y '), regla: `el número ${id} está repetido` });
   return out;
+}
+/**
+ * Lo que está mal en el título corto de una fila, o null. Con `nueva` (un alta: `add`, la puerta de los pendientes, el
+ * sitio) lo lleva siempre; una fila de antes puede no tenerlo. Si lo tiene: un renglón, no vacío, de hasta 70 letras.
+ */
+function cortoProblem(v, { nueva = false } = {}) {
+  if (v == null) return nueva ? `una fila nueva lleva corto=… (el pendiente en castellano llano, hasta ${CORTO_MAX} letras)` : null;
+  if (typeof v !== 'string' || !v.trim() || /[\r\n]/.test(v)) return 'el título corto (corto) va en un renglón, no vacío';
+  if (Array.from(v.trim()).length > CORTO_MAX) return `el título corto (corto) pasa de ${CORTO_MAX} letras: «${v.trim()}»`;
+  return null;
 }
 const problemLines = (ps) => ps.map((p) => `   · ${p.fila}: ${p.regla}`);
 
@@ -731,11 +753,15 @@ function cerrarEnlazadas(rows, id, realIso) {
  * objeto. `tz`: la zona de las horas.
  */
 const changes = {
-  add(raw, campos, { now = Date.now(), tz = null } = {}) {
+  // `pideCorto`: la máquina pide el título corto en cada alta (T-731); el sitio no, así una máquina con el arnés de antes
+  // no queda sin poder sumar filas cuando el sitio se actualiza primero
+  add(raw, campos, { now = Date.now(), tz = null, pideCorto = true } = {}) {
     const r = {};
     const bad = applyCampos(r, campos);
     if (bad) return { code: 2, lines: [`⛔ ${bad}`] };
     if (!str(r.titulo)) return { code: 2, lines: ['⛔ una fila nueva lleva titulo=…'] };
+    const corto = cortoProblem(r.corto, { nueva: pideCorto });
+    if (corto) return { code: 2, lines: [`⛔ ${corto}`] };
     if (r.alta == null) r.alta = localDay(now, tz);
     // una sola fila abierta por historia: si ya hay, se cambia esa
     const same = r.historia ? raw.pendientes.find((x) => x && x.historia === r.historia && x.estado !== 'hecho') : null;
@@ -928,10 +954,28 @@ function rowOfFact(rows, f) {
 
 // el peso de cada hecho cuando varios caen en la misma fila: lo que la cierra, después lo que la frena, después la espera
 // del dueño y por último el trabajo
-const FACT_WEIGHT = { merge: 5, abandonado: 4, cortada: 3, firma: 2, curso: 1 };
+// `reabierta` (T-731): una fila cerrada por sus pedidos vuelve a «curso» cuando aparece otro pedido abierto que la declara
+const FACT_WEIGHT = { reabierta: 6, merge: 5, abandonado: 4, cortada: 3, firma: 2, curso: 1 };
+
+// los pedidos de la clave del merge que cerró la fila: «merge:repo-a#901,repo-b#77»
+const closingPrs = (r) => { const c = r && r.ultimoHecho && typeof r.ultimoHecho.clave === 'string' ? r.ultimoHecho.clave : ''; return c.startsWith('merge:') ? c.slice(6).split(',') : null; };
+/** ¿El hecho `reabierta` vale para esta fila? Sólo una hecha por un merge, y con un pedido que no es de los que la cerraron. */
+function reopens(r, f) {
+  const prs = closingPrs(r);
+  if (!prs || r.estado !== 'hecho' || !f.pedido || r.pedido) return false;
+  return !prs.includes(`${str(f.pedido.repo).toLowerCase()}#${f.pedido.numero}`);
+}
 
 function applyFact(r, f, { tz = null, maquina = null } = {}) {
-  if (f.tipo === 'curso') { r.estado = 'curso'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; r.nota = `pedido abandonado a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; r.nota = `la ejecución se cortó a las ${hhmm(f.at, tz)}`; } else return false;
+  // una sesión retomó la fila: lo que dejó freeRows («Sin sesión: …») ya no es lo que falta
+  if ((f.tipo === 'curso' || f.tipo === 'firma') && /^Sin sesión:/.test(str(r.falta))) delete r.falta;
+  if (f.tipo === 'curso') { r.estado = 'curso'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (f.quien) r.quien = f.quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; r.nota = `pedido abandonado a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; r.nota = `la ejecución se cortó a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'reabierta') {
+    r.estado = 'curso';
+    delete r.realIso;
+    const marca = `reabierta: pedido ${f.pedido.numero}`;
+    const antes = str(r.nota);
+    if (!antes.startsWith(marca)) r.nota = Array.from(`${marca}${antes ? ` · ${antes}` : ''}`).slice(0, TEXT_MAX).join('');
+  } else return false;
   r.ultimoHecho = { clave: f.clave, at: localIso(f.at, tz), ...(maquina ? { maquina } : {}) };
   return true;
 }
@@ -957,13 +1001,14 @@ function factsChange(raw, usable, { complete = false, maquina = null, now = Date
   }
   for (const [target, f] of best) {
     if (typeof target === 'string') {
-      const r = { titulo: str(f.titulo) || `Historia ${f.historia}`, historia: f.historia, estado: 'curso', grupo: 'Hoy', alta: localDay(now, tz), ...(f.quien ? { quien: f.quien } : {}), ultimoHecho: { clave: f.clave, at: localIso(f.at, tz), ...(maquina ? { maquina } : {}) } };
+      const r = { titulo: str(f.titulo) || `Historia ${f.historia}`, corto: `Historia ${f.historia}`, historia: f.historia, estado: 'curso', grupo: 'Hoy', alta: localDay(now, tz), ...(f.quien ? { quien: f.quien } : {}), ultimoHecho: { clave: f.clave, at: localIso(f.at, tz), ...(maquina ? { maquina } : {}) } };
       rows.push(r);
       applied.push({ r, f });
       continue;
     }
     const row = target;
-    if (row.estado === 'hecho' || (row.ultimoHecho && row.ultimoHecho.clave === f.clave)) continue;
+    if (row.ultimoHecho && row.ultimoHecho.clave === f.clave) continue;
+    if (f.tipo === 'reabierta' ? !reopens(row, f) : row.estado === 'hecho') continue;
     // ya está como ese hecho la deja: no se reescribe
     if ((f.tipo === 'curso' || f.tipo === 'firma') && row.estado === f.tipo && (!f.quien || row.quien === f.quien)) continue;
     if (fromAbsence(f, row) && (maquina ? !(row.ultimoHecho && row.ultimoHecho.maquina === maquina) : !complete)) continue;
@@ -1063,6 +1108,89 @@ function printCheck(sdir) {
 
 // ── La línea de comandos ────────────────────────────────────────────────────────────────────────────────────────────
 
+// ── La tabla del dueño (T-731) ─────────────────────────────────────────────────────────────────────────────────────────
+
+// el estado de una fila, en llano: lo que el dueño tiene que hacer va como «Te toca»
+const ESTADO_LLANO = { firma: 'Te toca', curso: 'En curso', entrando: 'Entrando', espera: 'En espera', riesgo: 'Trabada', 'sin-empezar': 'Sin empezar' };
+const DIA_MS = 24 * 3600 * 1000;
+const ddmm = (day) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+
+// el lunes de la semana de un día AAAA-MM-DD, al mediodía (un cambio de hora no lo corre de día)
+function mondayOf(day) {
+  const [y, m, d] = day.split('-').map(Number);
+  const t = new Date(y, m - 1, d, 12);
+  t.setDate(t.getDate() - ((t.getDay() + 6) % 7));
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+}
+
+/**
+ * Cuándo termina una fila, para la tabla: `{ texto, clave }`; la clave ordena. Manda la hora pronosticada (`pronosticoIso`)
+ * si la hay: hoy, esta semana, la semana de su lunes, o atrasada si ya pasó. Sin ella, su grupo; «La semana que viene» dice
+ * qué lunes. Sin nada, «Sin fecha», al final.
+ */
+function whenOf(r, now, tz = null) {
+  const today = localDay(now, tz);
+  const thisMonday = mondayOf(today);
+  const iso = str(r.pronosticoIso);
+  if (validLocalHour(iso)) {
+    const day = iso.slice(0, 10);
+    if (day < today) return { texto: `Atrasada (${ddmm(day)})`, clave: `0-${day}` };
+    if (day === today) return { texto: 'Hoy', clave: `1-${day}` };
+    const monday = mondayOf(day);
+    if (monday === thisMonday) return { texto: 'Esta semana', clave: `2-${monday}` };
+    return { texto: `Semana del ${ddmm(monday)}`, clave: `3-${monday}` };
+  }
+  const g = str(r.grupo);
+  if (g === 'Hoy') return { texto: 'Hoy', clave: `1-${today}` };
+  if (g === 'Esta semana') return { texto: 'Esta semana', clave: `2-${thisMonday}` };
+  if (g === 'La semana que viene') {
+    const next = mondayOf(localDay(localMs(`${thisMonday}T12:00`, tz) + 7 * DIA_MS, tz));
+    return { texto: `Semana del ${ddmm(next)}`, clave: `3-${next}` };
+  }
+  if (g === 'Más adelante') return { texto: 'Más adelante', clave: '4' };
+  return { texto: 'Sin fecha', clave: '5' };
+}
+
+// una celda de la tabla: un renglón, sin la barra que la cortaría
+const cell = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().replace(/\|/g, '/') || '—';
+// la fila perdió su sesión: nadie la tiene y su «qué falta» lo dice
+const sinSesion = (r) => { const q = str(r.quien).toLowerCase(); return (!q || q === 'sin sesión') && /^Sin sesión:/.test(str(r.falta)); };
+
+/**
+ * La tabla del dueño, siempre igual: un renglón con cuántas quedan y cuántas se cerraron hoy, y la tabla
+ * `# · Ficha · Pendiente · Estado · Qué falta · Cuándo termina`. Orden: por cuándo termina y, dentro de cada fecha, primero
+ * lo que le toca al dueño, después el orden del tablero y el número. «Pendiente» es el título corto; una fila de antes sin
+ * él muestra su título, recortado, y al pie se dice cuáles no lo tienen. Devuelve los renglones (markdown).
+ */
+function ownerTable(rows, { now = Date.now(), tz = null } = {}) {
+  const ok = (rows || []).filter((r) => r && typeof r === 'object' && !Array.isArray(r));
+  const open = ok.filter((r) => r.estado !== 'hecho');
+  const today = localDay(now, tz);
+  const closed = ok.filter((r) => r.estado === 'hecho' && str(r.realIso).slice(0, 10) === today).length;
+  const ord = (r) => (Number.isFinite(r.orden) ? r.orden : Infinity);
+  const sorted = open.map((r) => ({ r, w: whenOf(r, now, tz) })).sort((a, b) => (a.w.clave < b.w.clave ? -1 : a.w.clave > b.w.clave ? 1 : 0)
+    || (a.r.estado === 'firma' ? 0 : 1) - (b.r.estado === 'firma' ? 0 : 1) || ord(a.r) - ord(b.r) || (numOf(a.r.id) || Infinity) - (numOf(b.r.id) || Infinity));
+  const sinCorto = [];
+  const lines = [
+    `Quedan ${open.length} ${open.length === 1 ? 'ficha abierta' : 'fichas abiertas'}. Hoy se ${closed === 1 ? 'cerró 1' : `cerraron ${closed}`}.`,
+    '',
+    '| # | Ficha | Pendiente | Estado | Qué falta | Cuándo termina |',
+    '|---|---|---|---|---|---|',
+  ];
+  sorted.forEach(({ r, w }, i) => {
+    let pendiente = str(r.corto);
+    if (!pendiente) {
+      sinCorto.push(r.id || nameOf(r));
+      const t = Array.from(str(r.titulo));
+      pendiente = t.length > CORTO_MAX ? `${t.slice(0, CORTO_MAX - 1).join('').replace(/\s+\S*$/, '')}…` : t.join('');
+    }
+    const estado = sinSesion(r) ? 'Sin sesión' : (ESTADO_LLANO[r.estado] || r.estado);
+    lines.push(`| ${i + 1} | ${cell(r.id || 'sin número')} | ${cell(pendiente)} | ${cell(estado)} | ${cell(r.falta)} | ${cell(w.texto)} |`);
+  });
+  if (sinCorto.length) lines.push('', `Sin título corto (${sinCorto.length}): ${sinCorto.join(', ')}. Se pone con board.js set <T-n> corto="…".`);
+  return lines;
+}
+
 function main(argv, { home = os.homedir(), out = (t) => process.stdout.write(`${t}\n`), err = (t) => process.stderr.write(`${t}\n`) } = {}) {
   const args = [...argv];
   const take = (flag, withValue = true) => {
@@ -1099,7 +1227,13 @@ function main(argv, { home = os.homedir(), out = (t) => process.stdout.write(`${
   else if (cmd === 'drop') res = rest.length !== 1 ? { code: 2, lines: ['⛔ uso: drop <T-n> --reason "<por qué sale>"'] } : drop(sdir, rest[0], reason, { home });
   else if (cmd === 'set-meta') res = setMeta(sdir, rest[0], rest[1], { extra: rest.length - 2, home });
   else if (cmd === 'check') res = check(sdir);
-  else if (cmd === 'photo') { const p = photo(sdir); res = p.aviso ? { code: 2, lines: [`⛔ ${p.aviso}`] } : { code: 0, lines: [p.written ? 'anoté la foto del día' : 'la foto del día ya estaba'] }; }
+  else if (cmd === 'table') {
+    try {
+      const read = readBoardRaw(sdir);
+      // sin archivo no hay tablero: «quedan 0» diría que está todo hecho
+      res = read.text === null ? { code: 2, lines: ['⛔ no hay tablero en esta máquina: no hay nada que mostrar'] } : { code: 0, lines: ownerTable(read.raw.pendientes) };
+    } catch (e) { res = { code: 2, lines: [`⛔ ${e.message}`] }; }
+  } else if (cmd === 'photo') { const p = photo(sdir); res = p.aviso ? { code: 2, lines: [`⛔ ${p.aviso}`] } : { code: 0, lines: [p.written ? 'anoté la foto del día' : 'la foto del día ya estaba'] }; }
   else if (cmd === 'sync') {
     let facts = [];
     try { facts = factsFile ? JSON.parse(fs.readFileSync(factsFile, 'utf8')) : []; } catch (e) { res = { code: 2, lines: [`⛔ ${factsFile} no se pudo leer (${e.message})`] }; }
@@ -1109,13 +1243,13 @@ function main(argv, { home = os.homedir(), out = (t) => process.stdout.write(`${
     if (problem) res = { code: 2, lines: [`⛔ ${problem}`, TOCA_USAGE] };
     else if (!rest.length) res = toca(sdir);
     else res = (rest[0] === 'confirm' ? tocaConfirm : tocaDrop)(sdir, rest[1], { home });
-  } else res = { code: 2, lines: ['uso: board.js export --to <archivo> | save --from <archivo> [--allow-shrink] [--force] | backups | restore <copia> | add titulo=… [campo=valor…] | set <T-n> campo=valor… | close <T-n> [--real AAAA-MM-DDTHH:MM] | drop <T-n> --reason "<por qué sale>" | check | photo | set-meta pronosticoDesde <AAAA-MM-DD> | sync --facts <archivo> [--complete] | due [confirm <id> | drop <id>]'] };
+  } else res = { code: 2, lines: ['uso: board.js export --to <archivo> | save --from <archivo> [--allow-shrink] [--force] | backups | restore <copia> | add titulo=… [campo=valor…] | set <T-n> campo=valor… | close <T-n> [--real AAAA-MM-DDTHH:MM] | drop <T-n> --reason "<por qué sale>" | check | table | photo | set-meta pronosticoDesde <AAAA-MM-DD> | sync --facts <archivo> [--complete] | due [confirm <id> | drop <id>]'] };
   for (const l of res.lines) (res.code === 0 ? out : err)(l);
   return res.code;
 }
 
 module.exports = {
-  paths, taskId, metaProblem, taskCount, leftOf, photo, orderRows, readNumbers, readBoardRaw, rowProblems, numberRows, quienWarnings, exportTo, save, backups, restore, add, set, close, drop, check, sync, tocaState, toca, tocaConfirm, tocaDrop, mergeFacts, readFacts, lastFactLine, printCheck, ESTADOS, ID, main,
+  paths, taskId, metaProblem, cortoProblem, ownerTable, whenOf, CORTO_MAX, FALTA_MAX, NEW_FIELDS, taskCount, leftOf, photo, orderRows, readNumbers, readBoardRaw, rowProblems, numberRows, quienWarnings, exportTo, save, backups, restore, add, set, close, drop, check, sync, tocaState, toca, tocaConfirm, tocaDrop, mergeFacts, readFacts, lastFactLine, printCheck, ESTADOS, ID, main,
   // el pronóstico de pendientes (historia 8.339): el lector de las fotos y la fecha de arranque
   photos, setMeta, movesOf,
   // lo que comparte con el tablero del sitio (historia 8.340)

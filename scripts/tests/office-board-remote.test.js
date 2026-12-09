@@ -181,7 +181,7 @@ const cola = (sdir) => BR.leerCola(sdir).renglones;
 test('T1 BoardRemote_SinSitio_Local @story-8.341 @ac-1 @ac-19', async () => {
   // sin site.url: el local, como hoy
   const sola = maquina(null);
-  assert.strictEqual((await correr(sola, '', ['add', 'titulo=Local', 'estado=sin-empezar'])).code, 0);
+  assert.strictEqual((await correr(sola, '', ['add', 'corto=c', 'titulo=Local', 'estado=sin-empezar'])).code, 0);
   assert.ok(leerJson(coord(sola, 'tablero.json')).pendientes.some((r) => r.titulo === 'Local'));
   assert.match((await correr(sola, '', ['check'])).texto, /sin sitio/);
 
@@ -191,7 +191,7 @@ test('T1 BoardRemote_SinSitio_Local @story-8.341 @ac-1 @ac-19', async () => {
     for (const modo of ['html200', '302', '404centro']) {
       sitio.modo = modo;
       const m = maquina(sitio);
-      const r = await correr(m, sitio.base, ['add', 'titulo=Vieja', 'estado=sin-empezar']);
+      const r = await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Vieja', 'estado=sin-empezar']);
       assert.strictEqual(r.code, 0, `${modo}: ${r.texto}`);
       assert.ok(fs.existsSync(coord(m, 'tablero.json')), `${modo}: escribe el local`);
       assert.match((await correr(m, sitio.base, ['check'])).texto, /el sitio no tiene tablero/, modo);
@@ -200,11 +200,11 @@ test('T1 BoardRemote_SinSitio_Local @story-8.341 @ac-1 @ac-19', async () => {
     sitio.modo = null;
     // sin migrar (el sitio no tiene tablero) y la clave sin aprobar
     const sinMigrar = maquina(sitio);
-    assert.strictEqual((await correr(sinMigrar, sitio.base, ['add', 'titulo=Sin migrar', 'estado=sin-empezar'])).code, 0);
+    assert.strictEqual((await correr(sinMigrar, sitio.base, ['add', 'corto=c', 'titulo=Sin migrar', 'estado=sin-empezar'])).code, 0);
     assert.ok(fs.existsSync(coord(sinMigrar, 'tablero.json')));
     assert.match((await correr(sinMigrar, sitio.base, ['check'])).texto, /el sitio no tiene tablero/);
     const pendiente = maquina(sitio, { estado: 'pendiente' });
-    assert.strictEqual((await correr(pendiente, sitio.base, ['add', 'titulo=Espera', 'estado=sin-empezar'])).code, 0);
+    assert.strictEqual((await correr(pendiente, sitio.base, ['add', 'corto=c', 'titulo=Espera', 'estado=sin-empezar'])).code, 0);
     assert.match((await correr(pendiente, sitio.base, ['check'])).texto, /la máquina espera la aprobación/);
   } finally { await sitio.cerrar(); }
 
@@ -212,7 +212,7 @@ test('T1 BoardRemote_SinSitio_Local @story-8.341 @ac-1 @ac-19', async () => {
   const sinDisco = await sitioDePrueba({ conDisco: false });
   try {
     const m = maquina(sinDisco);
-    assert.strictEqual((await correr(m, sinDisco.base, ['add', 'titulo=Sin disco', 'estado=sin-empezar'])).code, 0);
+    assert.strictEqual((await correr(m, sinDisco.base, ['add', 'corto=c', 'titulo=Sin disco', 'estado=sin-empezar'])).code, 0);
     assert.ok(fs.existsSync(coord(m, 'tablero.json')));
     assert.match((await correr(m, sinDisco.base, ['check'])).texto, /el sitio no tiene disco/);
   } finally { await sinDisco.cerrar(); }
@@ -223,7 +223,7 @@ test('T1 BoardRemote_SinSitio_Local @story-8.341 @ac-1 @ac-19', async () => {
     fs.mkdirSync(path.join(perdido.dataDir, 'board'), { recursive: true });
     fs.writeFileSync(path.join(perdido.dataDir, 'board', 'estado.json'), JSON.stringify({ hubo: true, ultimo: 4 }));
     const m = maquina(perdido);
-    for (const argv of [['add', 'titulo=X', 'estado=sin-empezar'], ['set', 'T-1', 'nota=x'], ['close', 'T-1'], ['drop', 'T-1', '--reason', 'x'], ['due', 'confirm', 'abc']]) {
+    for (const argv of [['add', 'corto=c', 'titulo=X', 'estado=sin-empezar'], ['set', 'T-1', 'nota=x'], ['close', 'T-1'], ['drop', 'T-1', '--reason', 'x'], ['due', 'confirm', 'abc']]) {
       const r = await correr(m, perdido.base, argv);
       assert.strictEqual(r.code, 2, `${argv[0]}: ${r.texto}`);
     }
@@ -241,14 +241,14 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
   try {
     sitio.modo = '401candado';
     const m = maquina(sitio);
-    const add = await correr(m, sitio.base, ['add', 'titulo=Tapada', 'estado=sin-empezar']);
+    const add = await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Tapada', 'estado=sin-empezar']);
     assert.strictEqual(add.code, 0, add.texto);
     assert.ok(fs.existsSync(coord(m, 'tablero.json')), 'escribe el local, como antes');
     assert.strictEqual(avisos(add).length, 1, add.texto);
     assert.match(add.lines[add.lines.length - 1], /401, sin el encabezado .*: sigo con el tablero local · si es un candado delante del sitio, le falta dejar pasar \/live\/board: la receta de tu entorno trae la orden/);
     // el aviso va a la salida de error: quien lee la salida normal no lo ve mezclado
     const separado = { out: [], err: [] };
-    await BR.run(['add', 'titulo=Separada', 'estado=sin-empezar', '--state-dir', m], { site: sitio.base, zona: ZONA, out: (l) => separado.out.push(l), err: (l) => separado.err.push(l), pausa: async () => {} });
+    await BR.run(['add', 'corto=c', 'titulo=Separada', 'estado=sin-empezar', '--state-dir', m], { site: sitio.base, zona: ZONA, out: (l) => separado.out.push(l), err: (l) => separado.err.push(l), pausa: async () => {} });
     assert.ok(separado.err.some((l) => AVISO.test(l)), JSON.stringify(separado));
     assert.ok(!separado.out.some((l) => AVISO.test(l)), JSON.stringify(separado));
     // un comando que falla: su error sigue primero y el aviso va último
@@ -259,13 +259,13 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
     // el candado que contesta con una redirección a su inicio de sesión: tampoco es un sitio viejo, y nombra /live/board
     sitio.modo = '302candado';
     const m302 = maquina(sitio);
-    const r302 = await correr(m302, sitio.base, ['add', 'titulo=Redirigida', 'estado=sin-empezar']);
+    const r302 = await correr(m302, sitio.base, ['add', 'corto=c', 'titulo=Redirigida', 'estado=sin-empezar']);
     assert.strictEqual(r302.code, 0, r302.texto);
     assert.match(r302.lines[r302.lines.length - 1], /302 al inicio de sesión de la plataforma, sin el encabezado .* · si es un candado delante del sitio, le falta dejar pasar \/live\/board/);
     // a otro dominio (el candado de un túnel, o un sitio viejo): lo dice así, con la pista
     sitio.modo = '302otro';
     const mOtro = maquina(sitio);
-    const rOtro = await correr(mOtro, sitio.base, ['add', 'titulo=Túnel', 'estado=sin-empezar']);
+    const rOtro = await correr(mOtro, sitio.base, ['add', 'corto=c', 'titulo=Túnel', 'estado=sin-empezar']);
     assert.match(rOtro.lines[rOtro.lines.length - 1], /redirige a otro dominio \(302; un sitio viejo, o un candado delante, como el de un túnel\) · si es un candado delante del sitio, le falta dejar pasar \/live\/board: la receta de tu entorno trae la orden$/);
     // puede ser un candado: se dice en cada comando, y sin prometer que la prueba sin sesión lo vea
     assert.strictEqual(avisos(await correr(mOtro, sitio.base, ['backups'])).length, 1);
@@ -273,7 +273,7 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
     assert.doesNotMatch(r302.texto, /versión vieja/);
     // un 302 a otra página (un sitio viejo) sigue siendo el sitio viejo
     sitio.modo = '302';
-    const viejo = await correr(maquina(sitio), sitio.base, ['add', 'titulo=Vieja', 'estado=sin-empezar']);
+    const viejo = await correr(maquina(sitio), sitio.base, ['add', 'corto=c', 'titulo=Vieja', 'estado=sin-empezar']);
     assert.match(viejo.lines[viejo.lines.length - 1], /es una versión vieja\)$/);
     sitio.modo = '401candado';
     // check ya lo decía: no se repite
@@ -290,7 +290,7 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
     assert.strictEqual(avisos(r).length, 1, r.texto);
     assert.match(avisos(r)[0], /se migra con board\.js migrate-to-site$/);
     // es un estado que la guía da por normal: se dice una vez por día, no en cada comando
-    const otraVez = await correr(sinMigrar, sitio.base, ['add', 'titulo=Otra', 'estado=sin-empezar']);
+    const otraVez = await correr(sinMigrar, sitio.base, ['add', 'corto=c', 'titulo=Otra', 'estado=sin-empezar']);
     assert.strictEqual(avisos(otraVez).length, 0, otraVez.texto);
     // lo que no anda (el candado) se dice siempre
     sitio.modo = '401candado';
@@ -303,9 +303,9 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
     sembrar(sitio.dataDir, [F1]);
     const comp = maquina(sitio);
     const casos = [
-      [sola, '', ['add', 'titulo=Sola', 'estado=sin-empezar']],
-      [pendiente, sitio.base, ['add', 'titulo=Espera', 'estado=sin-empezar']],
-      [comp, sitio.base, ['add', 'titulo=En el sitio', 'estado=sin-empezar']],
+      [sola, '', ['add', 'corto=c', 'titulo=Sola', 'estado=sin-empezar']],
+      [pendiente, sitio.base, ['add', 'corto=c', 'titulo=Espera', 'estado=sin-empezar']],
+      [comp, sitio.base, ['add', 'corto=c', 'titulo=En el sitio', 'estado=sin-empezar']],
       [comp, sitio.base, ['backups']],
     ];
     for (const [sdir, site, argv] of casos) {
@@ -314,7 +314,7 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
       assert.strictEqual(avisos(x).length, 0, `${argv.join(' ')}: ${x.texto}`);
     }
     sitio.modo = '401candado';
-    const cola1 = await correr(comp, sitio.base, ['add', 'titulo=A la cola', 'estado=sin-empezar']);
+    const cola1 = await correr(comp, sitio.base, ['add', 'corto=c', 'titulo=A la cola', 'estado=sin-empezar']);
     assert.match(cola1.texto, /quedó en la cola/);
     assert.strictEqual(avisos(cola1).length, 0, cola1.texto);
   } finally { await sitio.cerrar(); }
@@ -326,7 +326,7 @@ test('T34 BoardRemote_CaidaAlLocal_SeAvisa @T-586', async () => {
   try {
     const aprobada = maquina(null);
     const sin = { out: [], err: [] };
-    const run = (sd, x) => BR.run(['add', 'titulo=Sin url', 'estado=sin-empezar', '--state-dir', sd], { zona: ZONA, out: (l) => x.out.push(l), err: (l) => x.err.push(l), pausa: async () => {} });
+    const run = (sd, x) => BR.run(['add', 'corto=c', 'titulo=Sin url', 'estado=sin-empezar', '--state-dir', sd], { zona: ZONA, out: (l) => x.out.push(l), err: (l) => x.err.push(l), pausa: async () => {} });
     assert.strictEqual(await run(aprobada, sin), 0, JSON.stringify(sin));
     assert.ok(sin.err.some((l) => /^⚠️ el tablero no va al sitio, uso el local: la clave de la máquina está aprobada y no hay site\.url/.test(l)), JSON.stringify(sin));
     const sin2 = { out: [], err: [] };
@@ -365,7 +365,7 @@ test('T1b BoardRemote_SinEncabezado_ConCopia_VaALaCola @story-8.341 @ac-1 @ac-5'
     assert.strictEqual(BR.leerCopia(m).compartido, true);
     for (const modo of ['502', '429', 'html200']) {
       sitio.modo = modo;
-      const r = await correr(m, sitio.base, ['add', `titulo=Con ${modo}`, 'estado=sin-empezar']);
+      const r = await correr(m, sitio.base, ['add', 'corto=c', `titulo=Con ${modo}`, 'estado=sin-empezar']);
       assert.strictEqual(r.code, 0, `${modo}: ${r.texto}`);
       assert.match(r.texto, /sin conexión con el sitio: el cambio quedó en la cola y sale cuando vuelva/, modo);
       assert.ok(!fs.existsSync(coord(m, 'tablero.json')), `${modo}: no escribe el local`);
@@ -381,7 +381,7 @@ test('T2 BoardRemote_Compartido_VaAlSitio @story-8.341 @ac-2', async () => {
   try {
     sembrar(sitio.dataDir, [F1, F2]);
     const m = maquina(sitio);
-    const add = await correr(m, sitio.base, ['add', 'titulo=Nueva', 'estado=sin-empezar']);
+    const add = await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Nueva', 'estado=sin-empezar']);
     assert.strictEqual(add.code, 0, add.texto);
     assert.match(add.texto, /T-3/);
     assert.strictEqual(filaDelSitio(sitio.dataDir, 'T-3').titulo, 'Nueva');
@@ -394,7 +394,7 @@ test('T2 BoardRemote_Compartido_VaAlSitio @story-8.341 @ac-2', async () => {
     assert.strictEqual((await correr(m, sitio.base, ['drop', 'T-2', '--reason', 'no va'])).code, 0);
     assert.strictEqual(filaDelSitio(sitio.dataDir, 'T-2'), undefined);
     // una regla rota sale 2 con el motivo del sitio
-    const mala = await correr(m, sitio.base, ['add', 'titulo=Mala', 'estado=inventado']);
+    const mala = await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Mala', 'estado=inventado']);
     assert.strictEqual(mala.code, 2, mala.texto);
     assert.match(mala.texto, /inventado/);
     assert.strictEqual((await correr(m, sitio.base, ['check'])).code, 0);
@@ -425,7 +425,7 @@ test('T3 BoardRemote_Copia_YLocalSinEscribir @story-8.341 @ac-3', async () => {
   try {
     sembrar(sitio.dataDir, [F1, F2], { meta: { teToca: ['Firmar la 8.341'] } });
     const m = maquina(sitio);
-    await correr(m, sitio.base, ['add', 'titulo=Nueva', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Nueva', 'estado=sin-empezar']);
     await correr(m, sitio.base, ['drop', 'T-2', '--reason', 'no va']);
     const c = BR.leerCopia(m);
     assert.strictEqual(c.compartido, true);
@@ -477,9 +477,9 @@ async function compartidaSinRed(filas = [F1, F2]) {
 test('T31 BoardRemote_ColaYCopiaRotas_SeDicen @story-8.341 @ac-5', async () => {
   const { sitio, m } = await compartidaSinRed();
   try {
-    await correr(m, sitio.base, ['add', 'titulo=Antes del roto', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Antes del roto', 'estado=sin-empezar']);
     fs.appendFileSync(coord(m, 'tablero-cola.jsonl'), '{esto no es json\n');
-    await correr(m, sitio.base, ['add', 'titulo=Después del roto', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Después del roto', 'estado=sin-empezar']);
     // el renglón roto sigue en el archivo y se ve en queue y en check
     assert.ok(fs.readFileSync(coord(m, 'tablero-cola.jsonl'), 'utf8').includes('{esto no es json'), 'no se tira');
     assert.match((await correr(m, sitio.base, ['queue'])).texto, /roto/);
@@ -492,7 +492,7 @@ test('T31 BoardRemote_ColaYCopiaRotas_SeDicen @story-8.341 @ac-5', async () => {
     assert.deepStrictEqual(cola(m), []);
     // una copia rota no es «sin sitio»: las funciones de board.js no vuelven al tablero local
     fs.writeFileSync(coord(m, 'tablero-sitio.json'), '{rota');
-    assert.throws(() => B.add(m, ['titulo=No va']), /tablero-sitio\.json está roto/);
+    assert.throws(() => B.add(m, ['corto=c', 'titulo=No va']), /tablero-sitio\.json está roto/);
     assert.ok(!fs.existsSync(coord(m, 'tablero.json')), 'nunca el local');
   } finally { await sitio.cerrar(); }
 });
@@ -504,7 +504,7 @@ test('T32 BoardRemote_PaseAdversarial_Regresiones @story-8.341 @ac-8', async () 
     // el envío directo se aplica y la respuesta se corta: la cola lleva el mismo pedido y el sitio no lo duplica
     sitio.modo = 'cortar';
     sitio.cortes = 1;
-    const r = await correr(m, sitio.base, ['add', 'titulo=Una sola vez', 'estado=sin-empezar']);
+    const r = await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Una sola vez', 'estado=sin-empezar']);
     assert.match(r.texto, /sin conexión con el sitio/);
     sitio.modo = null;
     await BR.drain(m, sitio.base, { zona: ZONA, pausa: async () => {} });
@@ -567,7 +567,7 @@ test('T33 BoardRemote_PaseAdversarial2_Regresiones @story-8.341 @ac-3', async ()
 test('T6 BoardRemote_SinRed_VaALaCola @story-8.341 @ac-5', async () => {
   const { sitio, m } = await compartidaSinRed();
   try {
-    for (const argv of [['add', 'titulo=Sin red', 'estado=sin-empezar'], ['set', 'T-1', 'nota=sin red'], ['close', 'T-1'], ['drop', 'T-2', '--reason', 'no va']]) {
+    for (const argv of [['add', 'corto=c', 'titulo=Sin red', 'estado=sin-empezar'], ['set', 'T-1', 'nota=sin red'], ['close', 'T-1'], ['drop', 'T-2', '--reason', 'no va']]) {
       const r = await correr(m, sitio.base, argv);
       assert.strictEqual(r.code, 0, `${argv[0]}: ${r.texto}`);
       assert.match(r.texto, /sin conexión con el sitio: el cambio quedó en la cola y sale cuando vuelva/);
@@ -585,7 +585,7 @@ test('T6 BoardRemote_SinRed_VaALaCola @story-8.341 @ac-5', async () => {
 test('T7 BoardRemote_Cola_CambioSobrePendiente @story-8.341 @ac-6', async () => {
   const { sitio, m } = await compartidaSinRed();
   try {
-    await correr(m, sitio.base, ['add', 'titulo=La nueva', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=La nueva', 'estado=sin-empezar']);
     assert.strictEqual((await correr(m, sitio.base, ['set', 'pendiente-1', 'estado=curso'])).code, 0);
     assert.strictEqual((await correr(m, sitio.base, ['close', 'pendiente-1'])).code, 0);
     assert.strictEqual(cola(m).length, 3);
@@ -613,8 +613,8 @@ test('T8 BoardRemote_Cola_DuePorId @story-8.341 @ac-7', async () => {
 test('T9 BoardRemote_Cola_SeVaciaAlVolver @story-8.341 @ac-8', async () => {
   const { sitio, m } = await compartidaSinRed();
   try {
-    await correr(m, sitio.base, ['add', 'titulo=Uno', 'estado=sin-empezar']);
-    await correr(m, sitio.base, ['add', 'titulo=Dos', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Uno', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Dos', 'estado=sin-empezar']);
     await correr(m, sitio.base, ['close', 'T-1']);
     sitio.modo = null;
     const r = await correr(m, sitio.base, ['check']);
@@ -630,7 +630,7 @@ test('T10 BoardRemote_Cola_SitioNoConfirma_NoDuplica @story-8.341 @ac-8', async 
   const T0 = Date.now();
   const { sitio, m } = await compartidaSinRed();
   try {
-    await correr(m, sitio.base, ['add', 'titulo=Una vez', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Una vez', 'estado=sin-empezar']);
     // el sitio escribe y la respuesta se corta: el renglón sigue en la cola
     sitio.modo = 'cortar';
     sitio.cortes = 1;
@@ -642,7 +642,7 @@ test('T10 BoardRemote_Cola_SitioNoConfirma_NoDuplica @story-8.341 @ac-8', async 
     assert.strictEqual(filasDelSitio(sitio.dataDir).filter((r) => r.titulo === 'Una vez').length, 1, 'no se duplica');
     // un renglón de hace 25 h: la máquina no lo manda y queda rechazado por viejo
     sitio.modo = 'caido';
-    await correr(m, sitio.base, ['add', 'titulo=Vieja', 'estado=sin-empezar'], { now: T0 });
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Vieja', 'estado=sin-empezar'], { now: T0 });
     sitio.modo = null;
     await BR.drain(m, sitio.base, { zona: ZONA, now: T0 + 25 * 3600 * 1000, pausa: async () => {} });
     const rs = cola(m);
@@ -678,10 +678,10 @@ test('T11 BoardRemote_Cola_Choque_NoPisa @story-8.341 @ac-9', async () => {
 test('T22 BoardRemote_Cola_AddRechazado_FrenaLosSuyos @story-8.341 @ac-9', async () => {
   const { sitio, m } = await compartidaSinRed();
   try {
-    await correr(m, sitio.base, ['add', 'titulo=Rota', 'estado=inventado']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Rota', 'estado=inventado']);
     await correr(m, sitio.base, ['set', 'pendiente-1', 'nota=x']);
     await correr(m, sitio.base, ['close', 'pendiente-1']);
-    await correr(m, sitio.base, ['add', 'titulo=Sana', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Sana', 'estado=sin-empezar']);
     sitio.modo = null;
     await correr(m, sitio.base, ['check']);
     assert.deepStrictEqual(cola(m).map((x) => [x.comando, x.estado]), [['add', 'rechazado'], ['set', 'rechazado'], ['close', 'rechazado']]);
@@ -694,7 +694,7 @@ test('T22 BoardRemote_Cola_AddRechazado_FrenaLosSuyos @story-8.341 @ac-9', async
 test('T23 BoardRemote_Cola_DosProcesos_UnCandado @story-8.341 @ac-8', async () => {
   const { sitio, m } = await compartidaSinRed();
   try {
-    for (let i = 1; i <= 4; i += 1) await correr(m, sitio.base, ['add', `titulo=Fila ${i}`, 'estado=sin-empezar']);
+    for (let i = 1; i <= 4; i += 1) await correr(m, sitio.base, ['add', 'corto=c', `titulo=Fila ${i}`, 'estado=sin-empezar']);
     sitio.modo = null;
     await Promise.all([BR.drain(m, sitio.base, { zona: ZONA }), BR.drain(m, sitio.base, { zona: ZONA })]);
     assert.strictEqual(cola(m).length, 0);
@@ -702,7 +702,7 @@ test('T23 BoardRemote_Cola_DosProcesos_UnCandado @story-8.341 @ac-8', async () =
     assert.deepStrictEqual(filasDelSitio(sitio.dataDir).filter((r) => /^Fila/.test(r.titulo)).map((r) => r.titulo), ['Fila 1', 'Fila 2', 'Fila 3', 'Fila 4']);
     // un candado de hace 3 minutos se da por abandonado
     sitio.modo = 'caido';
-    await correr(m, sitio.base, ['add', 'titulo=Tras el candado', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Tras el candado', 'estado=sin-empezar']);
     fs.writeFileSync(coord(m, 'tablero-cola.lock'), '');
     const viejo = (Date.now() - 3 * 60 * 1000) / 1000;
     fs.utimesSync(coord(m, 'tablero-cola.lock'), viejo, viejo);
@@ -758,7 +758,7 @@ test('T13 BoardRemote_ClaveDeBaja_ColaIntacta @story-8.341 @ac-11', async () => 
   for (const caso of ['de-baja', '401hora', '503']) {
     const { sitio, m } = await compartidaSinRed();
     try {
-      await correr(m, sitio.base, ['add', 'titulo=Espera', 'estado=sin-empezar']);
+      await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Espera', 'estado=sin-empezar']);
       const antes = fs.readFileSync(coord(m, 'tablero-cola.jsonl'), 'utf8');
       if (caso === 'de-baja') { SL.writeLinkState(m, 'de-baja'); sitio.modo = null; } else sitio.modo = caso;
       const r = await correr(m, sitio.base, ['check']);
@@ -788,7 +788,7 @@ test('T21 BoardRemote_PlataformasYGuia @story-8.341 @ac-20', () => {
 test('T27 BoardRemote_PendienteViejo_SigueValiendo @story-8.341 @ac-6', async () => {
   const { sitio, m } = await compartidaSinRed();
   try {
-    await correr(m, sitio.base, ['add', 'titulo=De main-check', 'estado=riesgo']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=De main-check', 'estado=riesgo']);
     sitio.modo = null;
     await BR.drain(m, sitio.base, { zona: ZONA });
     assert.strictEqual(cola(m).length, 0);
@@ -798,7 +798,7 @@ test('T27 BoardRemote_PendienteViejo_SigueValiendo @story-8.341 @ac-6', async ()
     assert.strictEqual(filasDelSitio(sitio.dataDir).find((r) => r.titulo === 'De main-check').estado, 'hecho');
     // el contador no se reusa
     sitio.modo = 'caido';
-    await correr(m, sitio.base, ['add', 'titulo=Otra', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Otra', 'estado=sin-empezar']);
     assert.strictEqual(cola(m)[0].pendiente, 'pendiente-2');
     // un nombre que nunca existió no toca nada
     sitio.modo = null;
@@ -818,7 +818,7 @@ test('T28 BoardRemote_FuncionesDeBoardJs_EnCompartido @story-8.341 @ac-3', async
     await correr(m, sitio.base, ['check']);
     assert.strictEqual(BR.sharedMode(m), true);
     // lo que usan main-check, coordination.js y la oficina, sin pasar por la línea de comandos
-    const add = B.add(m, ['titulo=Desde main-check', 'estado=riesgo']);
+    const add = B.add(m, ['corto=c', 'titulo=Desde main-check', 'estado=riesgo']);
     assert.strictEqual(add.code, 0, add.lines.join('\n'));
     const fila = B.readBoardRaw(m).raw.pendientes.find((r) => r.titulo === 'Desde main-check');
     assert.ok(fila && fila.id === 'T-2', JSON.stringify(fila));
@@ -835,7 +835,7 @@ test('T28 BoardRemote_FuncionesDeBoardJs_EnCompartido @story-8.341 @ac-3', async
 test('T29 BoardRemote_LecturaDeLaOficina_ConLaCola @story-8.341 @ac-6', async () => {
   const { sitio, m } = await compartidaSinRed();
   try {
-    await correr(m, sitio.base, ['add', 'titulo=Sin red en Oficinas', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'corto=c', 'titulo=Sin red en Oficinas', 'estado=sin-empezar']);
     const office = require(path.join(ROOT, 'scripts', 'tools', 'office.js'));
     const leido = office.boardReadOf(m, { now: Date.now() });
     assert.strictEqual(leido.compartido, true);
@@ -880,5 +880,37 @@ test('T29 BoardRemote_Check_RecuerdaElArnesAlDia — @fix-T-650 @story-8.342 @ac
     assert.match(r.texto, /todas las máquinas tienen que tener el arnés al día: una con el arnés viejo sigue mandando las filas del tablero en su foto/);
     // sin sitio (el tablero local) no hace falta: no lo dice
     assert.doesNotMatch((await correr(maquina(null), '', ['check'])).texto, /arnés al día/);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T-731R1 SitioViejo_NoRecibeLosCamposNuevos @t-731 — sin «campos» en la lectura, corto y falta no viajan y se dice; con ellos, viajan', async () => {
+  const sitio = await sitioDePrueba();
+  try {
+    sembrar(sitio.dataDir, [F1, F2]);
+    const m = maquina(sitio);
+    // un sitio de antes: su lectura no dice qué campos acepta
+    sitio.alterar = (cuerpo, r) => (cuerpo.comando === 'read' && r.cuerpo ? { ...r, cuerpo: (({ campos: _c, ...resto }) => resto)(r.cuerpo) } : r);
+    assert.strictEqual((await correr(m, sitio.base, ['check'])).code, 0);
+    const sin = await correr(m, sitio.base, ['add', 'titulo=Sin corto', 'estado=sin-empezar']);
+    assert.strictEqual(sin.code, 2, 'el título corto se pide aunque el sitio no lo guarde');
+    assert.match(sin.texto, /una fila nueva lleva corto=/);
+    const add = await correr(m, sitio.base, ['add', 'corto=Nueva en llano', 'falta=tu sí', 'titulo=Nueva', 'estado=sin-empezar']);
+    assert.strictEqual(add.code, 0, add.texto);
+    assert.match(add.texto, /el sitio todavía no acepta «corto» ni «falta»: no lo mandé/);
+    const fila = filaDelSitio(sitio.dataDir, 'T-3');
+    assert.deepStrictEqual([fila.titulo, fila.corto, fila.falta], ['Nueva', undefined, undefined]);
+    const soloNuevos = await correr(m, sitio.base, ['set', 'T-1', 'corto=Una en llano']);
+    assert.strictEqual(soloNuevos.code, 2, soloNuevos.texto);
+    assert.match(soloNuevos.texto, /no escribí nada/);
+    const mezcla = await correr(m, sitio.base, ['set', 'T-1', 'corto=Una en llano', 'nota=sigue']);
+    assert.strictEqual(mezcla.code, 0, mezcla.texto);
+    assert.deepStrictEqual([filaDelSitio(sitio.dataDir, 'T-1').nota, filaDelSitio(sitio.dataDir, 'T-1').corto], ['sigue', undefined]);
+    // el sitio se actualizó: dice que los acepta, y viajan
+    sitio.alterar = null;
+    assert.strictEqual((await correr(m, sitio.base, ['set', 'T-1', 'corto=Una en llano', 'falta=nada tuyo'])).code, 0);
+    assert.deepStrictEqual([filaDelSitio(sitio.dataDir, 'T-1').corto, filaDelSitio(sitio.dataDir, 'T-1').falta], ['Una en llano', 'nada tuyo']);
+    const tabla = await correr(m, sitio.base, ['table']);
+    assert.strictEqual(tabla.code, 0, tabla.texto);
+    assert.match(tabla.texto, /\| T-1 \| Una en llano \| En curso \| nada tuyo \| Hoy \|/);
   } finally { await sitio.cerrar(); }
 });

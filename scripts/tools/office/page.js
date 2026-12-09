@@ -17,7 +17,7 @@ const el=(t,c,txt)=>{const e=document.createElement(t);if(c)e.className=c;if(txt
 const LANG=CON_OFICINAS?(RAIZ.lang==="en"?"en":"es"):(/^en\b/i.test((navigator&&navigator.language)||"")?"en":"es");
 const EN={
   // el tablero del equipo en Oficinas (historia 8.342)
-  "El tablero del equipo":"The team board","Nada por ahora en el tablero.":"Nothing on the board for now.","el sitio no tiene tablero":"the site has no board",
+  "El tablero del equipo":"The team board","Nada por ahora en el tablero.":"Nothing on the board for now.","el sitio no tiene tablero":"the site has no board","el sitio no pudo leer el tablero":"the site could not read the board",
   "el sitio perdió el tablero: se recupera con `board.js migrate-to-site --from-copy`":"the site lost the board: recover it with `board.js migrate-to-site --from-copy`",
   "Oficina del arnés":"Harness office","Abrir el sitio":"Open the site","Oficinas":"Offices",
   "Una oficina por máquina: cada persona es una sesión de agente; abajo, cada sesión con el avance de su trabajo. Tocá una oficina para agrandarla y, adentro, una persona para ver qué hace.":"One office per machine: each person is an agent session; below, each session with the progress of its work. Tap an office to enlarge it and, inside, a person to see what they are doing.",
@@ -107,7 +107,7 @@ const EN={
   "Tus últimos 20 mensajes con sus respuestas, y los últimos 10 con cada sesión, en orden; primero la que habló último.":"Your last 20 messages with their answers, and the last 10 with each session, in order; the one that spoke last first.",
   // lo que arma la foto (office.js y sus piezas): columnas, tablas, grupos, horas y lo que hace cada sesión
   "Hoy":"Today","Sin tema":"No topic","Esta semana":"This week","La semana que viene":"Next week","Más adelante":"Later","Tema":"Topic","Qué tendremos":"What we will have","Cómo va":"How it goes","Qué queda":"What is left",
-  "En curso":"In progress","Esperan entrar":"Waiting to merge","Terminado":"Done","Terminados hoy":"Done today","Sin sesión":"No session","Lo terminado antes de hoy":"Done before today","No hay pendientes":"Nothing pending",
+  "En curso":"In progress","Esperan entrar":"Waiting to merge","Terminado":"Done","Terminados hoy":"Done today","Sin sesión":"No session","Lo terminado antes de hoy":"Done before today","No hay pendientes":"Nothing pending","Ninguno en esta oficina: los del equipo están en «El tablero del equipo», arriba.":"None in this office: the team's are in «The team board», above.",
   "Otra cosa":"Something else","Otro proyecto":"Other project","Qué":"What","Sesión de prueba":"Test session","Pase adversarial":"Adversarial pass",
   "se pasó de la hora":"past its time","en hora":"on time","sin hora estimada":"no estimated time","sin número":"no number","sin respuesta":"no answer","se cerró sin entrar":"closed without merging",
   "parada, no anotó qué espera":"stopped, did not note what it waits for","espera a su persona":"waits for its person","espera una tarea de fondo":"waits for a background task","esperando entrar":"waiting to merge",
@@ -212,12 +212,14 @@ let agents,items,meta;
 // `tableroVista`: la oficina local los junta para dibujar, y todo lo de abajo (el kanban, «Te toca», las tablas y la sala)
 // cuenta la unión. Una fila cuyo número ya trae una tarjeta de sesión no se repite. En Oficinas no se junta: cada oficina
 // dice lo suyo y el tablero se dibuja una vez, aparte
+// una tarjeta que junta varias filas lleva sus números en `numero`, separados por « · » (cardNumbers de tables.js)
+const numerosDe=n=>typeof n==="string"?n.split(" · ").map(x=>x.trim()).filter(x=>x&&x!=="sin número"):[];
 const TABLA_IDS={hoy:[["curso","En curso"],["firma","Tu firma"],["entrando","Esperan entrar"],["hechos","Terminados hoy"]],pendientes:[["sinEmpezar","Sin sesión"]]};
 function cruceDe(K,k){const n=id=>(((K.columnas||[]).find(c=>c.id===id)||{}).tarjetas||[]).filter(t=>t.local!==true).length;
   const dice=TABLA_IDS[k].map(([id,nombre])=>n(id)+" "+nombre.toLowerCase()).join(" · ")+(k==="pendientes"?" · "+((K.medioCamino||[]).length)+" a medio camino":"");
   return "Agrupa por tema: una fila puede juntar varios trabajos. En el kanban, de a uno: "+dice+"."}
 function conTablero(d){const V=d&&d.tableroVista;if(!V||!d.kanban)return d;
-  const K=d.kanban,ya=new Set([...(K.columnas||[]).flatMap(c=>c.tarjetas||[]),...(K.anteriores||[])].map(t=>t.numero).filter(n=>typeof n==="string"&&n!=="sin número"));
+  const K=d.kanban,ya=new Set([...(K.columnas||[]).flatMap(c=>c.tarjetas||[]),...(K.anteriores||[])].flatMap(t=>numerosDe(t.numero)));
   const nueva=t=>!ya.has(t.numero),filaNueva=r=>!(r.trabajos||[]).length||(r.trabajos||[]).some(w=>!ya.has(w.numero));
   const columnas=(K.columnas||[]).map(c=>{const v=(V.columnas||[]).find(x=>x.id===c.id);return {...c,tarjetas:[...(c.tarjetas||[]),...((v&&v.tarjetas)||[]).filter(nueva)]}});
   const kanban={...K,columnas,anteriores:[...(K.anteriores||[]),...(V.anteriores||[]).filter(nueva)],linea:[K.linea,V.linea].filter(Boolean).join(" · "),...(V.pronostico?{pronostico:V.pronostico}:{}),...(V.escrito?{escrito:V.escrito}:{})};
@@ -258,7 +260,7 @@ function renderBoard(){const body=document.getElementById(renderBoard.destino||"
     if(!list.length)col.appendChild(el("p","none","Nada"));
     // en «Sin sesión», las tarjetas de historia de tus proyectos van juntas en una línea que se abre, después de las demás
     const plegadas=c.id==="sinEmpezar"?list.filter(i=>i.local===true):[];
-    const tarjeta=(i,dest)=>{const card=el("div","item abre"),tit=el("b","una-linea",i.titulo||"");tit.setAttribute("translate","no");tit.title=i.titulo||"";if(typeof i.numero==="string"){card.setAttribute("data-numero",i.numero);card.appendChild(el("span","num",i.numero));if(typeof numeroMarcado==="string"&&i.numero===numeroMarcado)card.classList.add("marcada")}card.tabIndex=0;card.setAttribute("role","button");card.onclick=()=>{if(!String(window.getSelection?getSelection():""))abrirTarjeta(i,card);};card.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();abrirTarjeta(i,card);}};card.appendChild(tit);const line=[i.quien,i.hora,i.grupo].filter(Boolean).join(" · "),quienEs=(DATA.agents||[]).find(a=>a.nombre===String(i.quien||"").split(" · ")[0]),mod=quienEs&&(quienEs.modelo||quienEs.esfuerzo)?(quienEs.modelo||"sin dato")+" · "+(quienEs.esfuerzo||"sin dato"):"";if(mod){const sm=el("span","m mod",mod);if(quienEs.modeloCompleto)sm.title=quienEs.modeloCompleto;card.appendChild(sm)}if(line)card.appendChild(el("span","m",line));const eh=c.id==="curso"&&estadoDeHora(i);if(eh){card.style.setProperty("--k",eh[1]);card.appendChild(el("span","estado-hora",eh[0]))}
+    const tarjeta=(i,dest)=>{const card=el("div","item abre"),tit=el("b","una-linea",i.titulo||"");tit.setAttribute("translate","no");tit.title=i.titulo||"";if(typeof i.numero==="string"){card.setAttribute("data-numero",i.numero);card.appendChild(el("span","num",i.numero));if(typeof numeroMarcado==="string"&&numerosDe(i.numero).includes(numeroMarcado))card.classList.add("marcada")}card.tabIndex=0;card.setAttribute("role","button");card.onclick=()=>{if(!String(window.getSelection?getSelection():""))abrirTarjeta(i,card);};card.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();abrirTarjeta(i,card);}};card.appendChild(tit);const line=[i.quien,i.hora,i.grupo].filter(Boolean).join(" · "),quienEs=(DATA.agents||[]).find(a=>a.nombre===String(i.quien||"").split(" · ")[0]),mod=quienEs&&(quienEs.modelo||quienEs.esfuerzo)?(quienEs.modelo||"sin dato")+" · "+(quienEs.esfuerzo||"sin dato"):"";if(mod){const sm=el("span","m mod",mod);if(quienEs.modeloCompleto)sm.title=quienEs.modeloCompleto;card.appendChild(sm)}if(line)card.appendChild(el("span","m",line));const eh=c.id==="curso"&&estadoDeHora(i);if(eh){card.style.setProperty("--k",eh[1]);card.appendChild(el("span","estado-hora",eh[0]))}
       [i.espera?"Espera "+i.espera+".":"",i.marca,i.motivo,i.nota,i.ficha&&i.ficha.linea].forEach(v=>{if(v)card.appendChild(v===i.nota?Object.assign(el("span","n",v),{translate:false}):el("span","n",v))});if(i.mano)card.appendChild(el("span","mano "+i.mano,"✋ "+(i.mano==="coordinadora"?"Espera a la Coordinadora":"Espera tu firma")));dest.appendChild(card)};
     list.filter(i=>!plegadas.includes(i)).forEach(i=>tarjeta(i,col));
     if(plegadas.length){const linea=el("button","plegadas","Historias de tus proyectos · "+plegadas.length),caja=el("div","plegadas-lista");linea.type="button";plegadas.forEach(i=>tarjeta(i,caja));
@@ -417,11 +419,11 @@ var numeroMarcado="";
 function numeroBuscado(t){const m=/^\s*(?:t-)?([1-9]\d*)\s*$/i.exec(String(t||""));return m?"T-"+m[1]:""}
 function buscarTarea(texto){const aviso=document.getElementById("buscarAviso"),n=numeroBuscado(texto);aviso.textContent="";
   if(!n){aviso.textContent="Escribí un número, como T-41 o 41.";return}
-  const tarjetas=((DATA.kanban&&DATA.kanban.columnas)||[]).flatMap(c=>c.tarjetas||[]),i=tarjetas.find(t=>t.numero===n);
+  const tarjetas=((DATA.kanban&&DATA.kanban.columnas)||[]).flatMap(c=>c.tarjetas||[]),i=tarjetas.find(t=>numerosDe(t.numero).includes(n));
   // una terminada otro día no está en las columnas: se abre su detalle
-  if(!i){const vieja=((DATA.kanban&&DATA.kanban.anteriores)||[]).find(t=>t.numero===n);if(vieja){abrirTarjeta(vieja,document.activeElement);return}aviso.textContent="La "+n+" no está en el tablero.";return}
+  if(!i){const vieja=((DATA.kanban&&DATA.kanban.anteriores)||[]).find(t=>numerosDe(t.numero).includes(n));if(vieja){abrirTarjeta(vieja,document.activeElement);return}aviso.textContent="La "+n+" no está en el tablero.";return}
   numeroMarcado=n;vista="kanban";guardarVista(vista);pintarVista();
-  const card=document.querySelector('#boardBody [data-numero="'+n+'"]');document.querySelectorAll("#boardBody .marcada").forEach(x=>x.classList.remove("marcada"));
+  const card=document.querySelector('#boardBody [data-numero~="'+n+'"]');document.querySelectorAll("#boardBody .marcada").forEach(x=>x.classList.remove("marcada"));
   if(card){card.classList.add("marcada");card.scrollIntoView({block:"center"})}abrirTarjeta(i,card)}
 {const f=document.getElementById("buscar");if(f)f.addEventListener("submit",e=>{e.preventDefault();buscarTarea(document.getElementById("buscarTarea").value)});}
 // los dos resúmenes por tema, con la hora en que se armaron. Un tema se abre y muestra sus trabajos, y sigue abierto con la foto
@@ -429,6 +431,16 @@ function buscarTarea(texto){const aviso=document.getElementById("buscarAviso"),n
 const temasAbiertos=new Set();
 // las tablas plegadas de entrada: «Hechos» muestra cuántos son y se abre al tocarlo; sigue como se dejó con la foto nueva
 const tablasAbiertas=new Set();
+// en Oficinas, las tablas de una oficina cuentan sólo lo suyo, y el tablero del equipo va aparte, arriba. Su
+// «Pendientes» vacío no dice «No hay pendientes» si el tablero del equipo está a la vista: contradiría su «Pendientes: N»
+// `tableroCargado`: en Oficinas, el tablero del equipo está a la vista y con sus filas (no «el sitio no tiene tablero» ni
+// «no pudo leerlo»). Lo anota sólo `marcarTablero`, que dice si cambió: la tabla de la oficina elegida se redibuja con el
+// texto nuevo. En la oficina local queda siempre en false
+var tableroCargado=false;
+function marcarTablero(V){const antes=tableroCargado;tableroCargado=CON_OFICINAS&&Boolean(V&&!V.estado);return antes!==tableroCargado}
+function vacioDe(k,vacio,destino){
+  if(!destino&&k==="pendientes"&&tableroCargado)return"Ninguno en esta oficina: los del equipo están en «El tablero del equipo», arriba.";
+  return vacio||"Nada"}
 function renderTablas(){const sec=document.getElementById(renderTablas.destino||"tablas"),ts=DATA.tablas,activo=document.activeElement,foco=activo&&activo.dataset?activo.dataset.tema:null;sec.replaceChildren();if(!ts)return;
   ["hoy","pendientes","hechos"].forEach(k=>{const t=ts[k];if(!t)return;const d=el("div","una"),filas=t.filas||[],plegable=k==="hechos"&&filas.length>0,abierta=!plegable||tablasAbiertas.has(k);
     // el título de una tabla plegada es el botón que la abre, con cuántas filas tiene
@@ -437,7 +449,7 @@ function renderTablas(){const sec=document.getElementById(renderTablas.destino||
     d.appendChild(el("span","escrito",[t.escrito,t.cruce].filter(Boolean).join(" · ")));
     // los avisos de la lectura de las historias de tus proyectos van abajo, haya filas o no
     const pie=()=>(t.pie||[]).forEach(p=>d.appendChild(el("p","none",p)));
-    if(!filas.length){d.appendChild(el("p","none",t.vacio||"Nada"));pie();sec.appendChild(d);return;}
+    if(!filas.length){d.appendChild(el("p","none",vacioDe(k,t.vacio,renderTablas.destino)));pie();sec.appendChild(d);return;}
     // cada fila va cerrada, en una línea: lo que no entra se corta y se lee entero al abrirla (o al pasar el mouse)
     const celda=v=>{const c=el("td",null,v||"");c.title=v||"";return c};
     const tb=el("table"),hd=el("tr");t.columnas.forEach(c=>hd.appendChild(el("th",null,c)));const th=el("thead");th.appendChild(hd);tb.appendChild(th);const bd=el("tbody");let seccion="";
@@ -1258,7 +1270,8 @@ function pintarResumenTablero(V){const r=lineaTablero(V),b=document.getElementBy
   document.getElementById("tableroCompartido").classList.toggle("pide",r.pide);b.setAttribute("aria-expanded",String(tableroAbierto));
   b.replaceChildren(el("span",null,tableroAbierto?"▾":"▸"),document.createTextNode(r.texto));cuerpo.hidden=!tableroAbierto;
   b.onclick=()=>{tableroAbierto=!tableroAbierto;pintarResumenTablero(V)}}
-function pintarTableroCompartido(V){const sec=document.getElementById("tableroCompartido");if(!sec)return;sec.hidden=!V;if(!V)return;
+function pintarTableroCompartido(V){const sec=document.getElementById("tableroCompartido");if(!sec)return;sec.hidden=!V;
+  if(marcarTablero(V))renderTablas();if(!V)return;
   pintarResumenTablero(V);
   document.getElementById("tableroLinea").textContent=V.linea||"";
   const av=document.getElementById("tableroAviso"),aviso=(V.tocaAviso||[]).join(" · ");av.hidden=!aviso;av.textContent=aviso;
