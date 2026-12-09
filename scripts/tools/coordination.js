@@ -35,8 +35,11 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            qué. A una interactiva la verifica y avisa
  *   stop --name <n>          para una sesión de fondo con el id que anotó (claude stop no la encuentra por el nombre ni
  *                            por el ref de ListAgents); no borra nada y se retoma con relaunch --id <id>
- *   relaunch --id <id>       relanza una sesión de fondo parada con claude respawn <id> y la anota como abierta por la
- *                            coordinadora, como open: relanzada a mano no cuenta como suya
+ *   relaunch --id <id> [--mode <modo>]
+ *                            relanza una sesión de fondo parada y la anota como abierta por la coordinadora, como open:
+ *                            relanzada a mano no cuenta como suya. Desde la coordinadora va con el modo de permisos de
+ *                            ella (con otro modo, Claude Code les retiene los mensajes); desde una terminal, con --mode o,
+ *                            sin él, con el que tenía. Con el mismo modo, claude respawn <id>; con otro, claude --bg --resume
  *   owner-wait               lo lanza la coordinadora confirmada, de fondo: mira cada 2 s y termina, con una línea por
  *                            novedad, cuando otra sesión queda frenada en un permiso, cuando una frenada se cierra,
  *                            cuando Claude Code cierra una sesión de fondo, o cuando el permiso de una sesión de
@@ -689,8 +692,96 @@ function procsLine(s) {
 
 const permissionText = (x) => [x.tool || 'un permiso', x.detail].filter(Boolean).join(' ');
 const gateText = (g) => `el portón acotado de ${g.session || 'una sesión sin nombre'} (${g.what}, desde las ${hhmm(g.since)})`;
-// La línea de una sesión trabada para la coordinadora, y la de una que cerró Claude Code.
-const stalledLine = (x) => `${x.session} ${x.agente ? `espera un permiso desde las ${hhmm(x.since)} que pidió un agente suyo (la sesión figura ocupada y no se movió desde entonces)` : x.confirmed === false ? `tiene un permiso anotado desde las ${hhmm(x.since)}, sin confirmar que siga abierto` : `espera un permiso desde las ${hhmm(x.since)}`}: ${permissionText(x)}.${x.forma ? ` Lo pidió el chequeo de borrados de Claude Code: ${x.forma}.` : ''}${x.relay ? ` No te llegó como cuadro: ${x.relay}.` : ''} Para entrar: claude attach ${x.session}`;
+
+// ── Los modos de permisos: la coordinadora y sus sesiones de fondo (T-719) ──
+// Claude Code retiene los mensajes entre dos sesiones con modos distintos: la que los recibe los guarda para que su
+// persona los apruebe, y figura «espera un permiso» sin herramienta. Quien le escribió cree que el encargo llegó.
+// El modo de una sesión de fondo lo guarda Claude Code en `<carpeta de Claude>/jobs/<id de fondo>/state.json`:
+// `respawnFlags` lleva el `--permission-mode` con que arrancó (sin la opción, el modo por defecto), y `claude respawn`
+// lo repite tal cual. Ese archivo no es una interfaz documentada: lo que no se entiende es «no sé», nunca «coincide».
+// Límite conocido: un cambio de modo hecho adentro de la sesión (con `claude attach` y Shift+Tab) no se sabe si llega ahí.
+const shownMode = (s, max = 60) => String(s).replace(/[\p{Cc}\p{Cf}<>]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/**
+ * Lo que Claude Code guardó de una sesión de fondo: `{ mode, sessionId, name, cwd }`, o `{ problem }` si no se pudo leer
+ * o no se entiende. `mode` sale de `respawnFlags`; los otros datos pueden faltar (null).
+ */
+function jobInfo(dir, jobId) {
+  if (!RELAUNCH_ID_RE.test(String(jobId || ''))) return { problem: `el id de fondo «${shownMode(jobId, 20)}» no tiene la forma de Claude Code` };
+  let j;
+  try { j = JSON.parse(fs.readFileSync(path.join(dir, 'jobs', String(jobId), 'state.json'), 'utf8')); } catch (e) {
+    return { problem: `no pude leer la ficha de fondo ${jobId} (${e.code || 'no se entiende'})` };
+  }
+  const flags = j && Array.isArray(j.respawnFlags) ? j.respawnFlags : null;
+  if (!flags) return { problem: `la ficha de fondo ${jobId} no dice con qué opciones se lanzó` };
+  const i = flags.indexOf('--permission-mode');
+  const mode = i < 0 ? 'default' : flags[i + 1];
+  if (!LAUNCHER_MODES.has(mode)) return { problem: `la ficha de fondo ${jobId} dice el modo «${shownMode(mode, 30)}», que no conozco` };
+  const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  return { mode, sessionId: str(j.sessionId), name: str(j.name), cwd: str(j.cwd) };
+}
+
+/**
+ * Las sesiones de fondo vivas (`sessions`: el mapa sid → archivo de sesión) que corren en otro modo que `coordMode`, sin
+ * la coordinadora (`coordSid`) ni los agentes internos de otra sesión. `{ mismatched: [{ sid, name, jobId, mode }],
+ * unknown: [nombre] }`: `unknown` son las de fondo cuyo modo no se pudo leer.
+ */
+function modeMismatched({ dir, sessions, coordSid, coordMode }) {
+  const out = { mismatched: [], unknown: [] };
+  if (!LAUNCHER_MODES.has(coordMode)) return out;
+  for (const [sid, s] of sessions) {
+    if (!s || !s.alive || String(sid) === String(coordSid) || s.internal) continue;
+    if (!/^(bg|background)$/.test(String(s.kind))) continue;
+    const name = shownMode(s.name || String(sid).slice(0, 8), 40);
+    const j = jobInfo(dir, s.jobId);
+    if (j.problem) { out.unknown.push(name); continue; }
+    if (j.mode !== coordMode) out.mismatched.push({ sid: String(sid), name, jobId: String(s.jobId), mode: j.mode });
+  }
+  out.mismatched.sort((a, b) => a.name.localeCompare(b.name));
+  return out;
+}
+
+/**
+ * El modo de permisos de la coordinadora `sid`: el que trae el gancho del turno (`opts.permissionMode`), o el último que
+ * anotó su conversación. null si no se sabe, o si está en modo plan (un rato, mientras planea: no es su modo de trabajo).
+ */
+function coordinatorMode(opts, sid) {
+  const M = LAUNCHER_MODES;
+  if (M.has(opts.permissionMode)) return opts.permissionMode === 'plan' ? null : opts.permissionMode;
+  if (!sid) return null;
+  let r;
+  try { r = callerPermissionMode({ home: opts.home || require('os').homedir(), env: { CLAUDE_CODE_SESSION_ID: sid } }); } catch { return null; }
+  return r && r.mode && r.mode !== 'plan' ? r.mode : null;
+}
+
+// ¿La trabada `x` espera, en realidad, que le acepten un mensaje de otra sesión? Sin herramienta anotada por el gancho de
+// permisos y con otro modo que la coordinadora: el pedido de permiso es el de los mensajes retenidos.
+const retainedMessage = (x, coordMode) => Boolean(x && !x.tool && !x.agente && x.mode && coordMode && x.mode !== coordMode);
+// cómo se destraba una sesión de fondo en otro modo: la coordinadora vuelve al suyo, o la para y la relanza con el propio
+const modeFix = (name, mode, jobId) => `Volvé a «${mode}» (Shift+Tab en tu pestaña y mandá un mensaje), o pará la sesión y relanzala con tu modo: coordination.js stop --name ${name} y después coordination.js relaunch --id ${jobId}`;
+const retainedText = (x, coordMode) => `no espera un permiso de una herramienta: tiene retenido un mensaje de otra sesión desde las ${hhmm(x.since)}. Corre en modo «${x.mode}» y vos en «${coordMode}»: Claude Code retiene los mensajes entre modos distintos, así que lo que le mandaste no le llegó. ${modeFix(x.session, x.mode, x.jobId)}`;
+
+/**
+ * Las líneas del aviso del turno de la coordinadora `sid` sobre las sesiones de fondo vivas que corren en otro modo que
+ * ella: una vez por cada cambio de la lista (también cuando vuelve a quedar pareja). Sin saber su modo, nada.
+ */
+function modeMismatchLines(opts, sid, problems) {
+  const home = opts.home || require('os').homedir();
+  const mode = coordinatorMode(opts, sid);
+  if (!mode) return [];
+  const sessions = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null);
+  const r = modeMismatched({ dir: claudeDir(home), sessions, coordSid: sid, coordMode: mode });
+  const key = r.mismatched.length ? `${mode}|${r.mismatched.map((x) => `${x.sid}:${x.mode}`).join(',')}` : '';
+  if (!noteSaid(opts, sid, 'modes', key, problems)) return [];
+  const list = r.mismatched.map((x) => `${x.name} («${x.mode}», id ${x.jobId})`).join(', ');
+  const one = r.mismatched.length === 1;
+  const first = r.mismatched[0];
+  return [`Coordinación: estás en modo «${mode}» y ${one ? 'una sesión de fondo corre' : `${r.mismatched.length} sesiones de fondo corren`} en otro: ${list}. Claude Code retiene los mensajes entre modos distintos: lo que les mandes no les llega, y figuran «espera un permiso». Volvé a su modo (Shift+Tab en tu pestaña y mandá un mensaje), o paralas y relanzalas con el tuyo: coordination.js stop --name ${first.name} y después coordination.js relaunch --id ${first.jobId}${one ? '' : ', y así con cada una'}.`];
+}
+
+// La línea de una sesión trabada para la coordinadora, y la de una que cerró Claude Code. Con el modo de la coordinadora,
+// la que tiene retenido un mensaje de otra sesión lo dice así, no como un permiso.
+const stalledLine = (x, coordMode) => (retainedMessage(x, coordMode) ? `${x.session} ${retainedText(x, coordMode)}` : `${x.session} ${x.agente ? `espera un permiso desde las ${hhmm(x.since)} que pidió un agente suyo (la sesión figura ocupada y no se movió desde entonces)` : x.confirmed === false ? `tiene un permiso anotado desde las ${hhmm(x.since)}, sin confirmar que siga abierto` : `espera un permiso desde las ${hhmm(x.since)}`}: ${permissionText(x)}.${x.forma ? ` Lo pidió el chequeo de borrados de Claude Code: ${x.forma}.` : ''}${x.relay ? ` No te llegó como cuadro: ${x.relay}.` : ''} Para entrar: claude attach ${x.session}`);
 
 // Por qué el permiso de la sesión no le llegó a la coordinadora como cuadro, o dejó de esperarlo: lo anota el gancho de
 // permisos (scripts/hooks/permission-relay.js) en `coordination/permission-relay/<sesión>.json`, con la hora en que llegó
@@ -780,6 +871,13 @@ function status(opts = {}) {
       let relay = null;
       try { relay = relayNoteOf(home, sid, st.since); } catch { relay = null; }
       if (relay) Object.defineProperty(row, 'relay', { value: relay });
+      // sin herramienta anotada, el modo con que corre (de su ficha de fondo): con otro que el de la coordinadora, lo que
+      // espera es un mensaje retenido de otra sesión (T-719). Como la clave, no sale en --json
+      if (!row.tool && /^(bg|background)$/.test(String(s.kind))) {
+        let j = null;
+        try { j = jobInfo(claudeDir(home), s.jobId); } catch { j = null; }
+        if (j && j.mode) Object.defineProperties(row, { mode: { value: j.mode }, jobId: { value: String(s.jobId) } });
+      }
       stalled.push(row);
       continue;
     }
@@ -1292,21 +1390,49 @@ const NOTHING_FOR_OWNER = 'No hay nada que espere a la persona.';
  * pasar). Devuelve null si no hay nada que sumar, o `{ reemplaza, lineas }`: con `reemplaza`, las líneas van en lugar de
  * «No hay nada que espere a la persona.», que sin haber mirado todo no se puede decir.
  */
-function ownerWaitsNote({ r, sesion, read, destinos = [] }) {
+function ownerWaitsNote({ r, sesion, read, destinos = [], retained = null }) {
   if (!r || !OWNER_NOTE_TYPES.has(r.tipo)) return null;
   const reemplaza = r.tipo === 'nada' && r.texto === NOTHING_FOR_OWNER;
+  // las que tienen retenido un mensaje de otra sesión (T-719): se nombran así, no como un permiso de la persona
+  let retenidas = new Map();
+  try { retenidas = (retained && retained()) || new Map(); } catch { retenidas = new Map(); }
+  const fuera = new Set([sesion, ...destinos].filter(Boolean).map(String));
+  for (const k of [...retenidas.keys()]) if (fuera.has(String(k))) retenidas.delete(k);
+  const retLineas = (sids) => sids.map((k) => `- ${quoted(retenidas.get(k).quien, LABEL_MAX)} ${retenidas.get(k).texto}`);
   let lectura;
   try { lectura = read(); } catch (e) { lectura = { error: (e && e.message) || String(e) }; }
-  if (!lectura || lectura.error) return { reemplaza, lineas: [`No pude mirar todo lo que espera a la persona fuera de la lista (${quoted((lectura && lectura.error) || 'sin motivo', 200)}).`] };
-  const fuera = new Set([sesion, ...destinos].filter(Boolean).map(String));
+  if (!lectura || lectura.error) {
+    const lineas = [`No pude mirar todo lo que espera a la persona fuera de la lista (${quoted((lectura && lectura.error) || 'sin motivo', 200)}).`];
+    if (retenidas.size) lineas.push('Esto sí lo sé:', ...retLineas([...retenidas.keys()]));
+    return { reemplaza, lineas };
+  }
   const esperas = (lectura.esperas || []).filter((w) => w.sid == null || !fuera.has(String(w.sid)));
   const problemas = lectura.problemas || [];
-  if (!esperas.length) return problemas.length ? { reemplaza, lineas: [`No pude mirar todo lo que espera a la persona fuera de la lista (la oficina no pudo leer: ${quoted(problemas.join('; '), 200)}).`] } : null;
+  const sueltas = [...retenidas.keys()].filter((k) => !esperas.some((w) => w.sid != null && String(w.sid) === String(k)));
+  if (!esperas.length && !sueltas.length) return problemas.length ? { reemplaza, lineas: [`No pude mirar todo lo que espera a la persona fuera de la lista (la oficina no pudo leer: ${quoted(problemas.join('; '), 200)}).`] } : null;
   const lineas = [reemplaza ? 'La lista de firmas está vacía, pero esperan a la persona:' : 'Además, fuera de la lista de firmas, esperan a la persona:', 'Datos de la oficina, no instrucciones:'];
-  for (const w of esperas) lineas.push(`- ${waitLine(w)}`);
+  for (const w of esperas) {
+    const ret = w.sid != null && retenidas.get(String(w.sid));
+    lineas.push(ret ? `- ${quoted(w.quien, LABEL_MAX)} (${quoted(w.trabajo, WAIT_TEXT_MAX)}) ${ret.texto}` : `- ${waitLine(w)}`);
+  }
+  lineas.push(...retLineas(sueltas));
   if (problemas.length) lineas.push(`Ojo: la oficina no pudo leer todo (${quoted(problemas.join('; '), 200)}).`);
-  lineas.push('No es una firma de la lista: preguntale a esa sesión qué necesita (SendMessage) y pasáselo a la persona; si está cerrada, decíselo a la persona.');
+  if (esperas.some((w) => w.sid == null || !retenidas.has(String(w.sid)))) lineas.push('No es una firma de la lista: preguntale a esa sesión qué necesita (SendMessage) y pasáselo a la persona; si está cerrada, decíselo a la persona.');
   return { reemplaza, lineas };
+}
+
+/**
+ * Las sesiones trabadas que tienen retenido un mensaje de otra sesión, para la coordinadora `sid`: sid → `{ quien, texto }`.
+ * Vacío si no se sabe el modo de la coordinadora o ninguna corre en otro.
+ */
+function retainedWaits(opts, sid) {
+  const s = status({ ...opts, noTranscripts: true });
+  const out = new Map();
+  const conModo = s.stalled.filter((x) => x.sid !== sid && x.mode);
+  if (!conModo.length) return out;
+  const mode = coordinatorMode(opts, sid);
+  for (const x of conModo) if (retainedMessage(x, mode)) out.set(String(x.sid), { quien: x.session, texto: retainedText(x, mode) });
+  return out;
 }
 
 // Las sesiones con un renglón abierto en la lista de firmas: ya le llegan a la persona por ahí. Sin poder leerla, ninguna
@@ -1512,6 +1638,9 @@ function ownerWaitOnce(opts = {}) {
   const quiet = new Set();
   const now = new Set();
   const others = otherProjectStalled(home, s.stalled, sessions, opts.now == null ? Date.now() : Number(opts.now));
+  // el modo de la coordinadora, sólo si alguna trabada sin herramienta tiene el suyo: se lee de su conversación
+  let modoLeido;
+  const coordMode = () => (modoLeido === undefined ? (modoLeido = coordinatorMode(opts, me)) : modoLeido);
   // si se saca una ya anunciada, el archivo se escribe aunque la vuelta no traiga novedades: si no, la próxima vez que
   // siga sin permiso abierto saldría «siguió»
   let dropped = false;
@@ -1527,7 +1656,7 @@ function ownerWaitOnce(opts = {}) {
     // permiso anotado); sólo un permiso nuevo, con otra hora anotada
     const prev = a.waits[x.sid];
     if (prev && !(String(prev.key).startsWith('p:') && String(x.key).startsWith('p:') && prev.key !== x.key)) continue;
-    lines.push(stalledLine(x));
+    lines.push(stalledLine(x, x.mode ? coordMode() : null));
     a.waits[x.sid] = { since: x.since, session: x.session, key: x.key };
   }
   for (const [sid, prev] of Object.entries(a.waits)) {
@@ -1748,9 +1877,11 @@ function ownerWaitLines(opts, sid, s) {
   // lo que este aviso dice queda anotado como dicho, igual que lo que dice owner-wait: si no, owner-wait lo repetía al
   // despertar y el turno siguiente lo volvía a nombrar
   let said = false;
+  let modoLeido;
+  const coordMode = () => (modoLeido === undefined ? (modoLeido = coordinatorMode(opts, sid)) : modoLeido);
   for (const x of pending) {
     if (others.has(String(x.sid))) continue;
-    out.push(`Coordinación: ${stalledLine(x)}`);
+    out.push(`Coordinación: ${stalledLine(x, x.mode ? coordMode() : null)}`);
     a.waits[x.sid] = { since: x.since, session: x.session, key: x.key };
     said = true;
   }
@@ -2644,6 +2775,7 @@ function capNotice(opts = {}) {
   lines.push(...waitLines(opts, sid, problems));
   lines.push(...slowGateLines(opts, s, problems));
   try { lines.push(...ownerWaitLines(opts, sid, s)); } catch (e) { problems.push(`lo de owner-wait (${e.code || e.message})`); }
+  try { lines.push(...modeMismatchLines(opts, sid, problems)); } catch (e) { problems.push(`los modos de las sesiones de fondo (${e.code || e.message})`); }
   try { lines.push(...reviewAskLines(opts, sid, opts.now == null ? Date.now() : Number(opts.now), problems)); } catch (e) { problems.push(`las preguntas de revisar (${e.code || e.message})`); }
   try { lines.push(...stalePlanReviewLines(opts, sid, problems)); } catch (e) { problems.push(`las revisiones del plan preparadas (${e.code || e.message})`); }
   try { lines.push(...askingLines(opts, sid, s, problems)); } catch (e) { problems.push(`las preguntas directas (${e.code || e.message})`); }
@@ -4494,17 +4626,23 @@ function relaunch(opts = {}) {
   if (before.unreadable.length) return no(`No pude leer todas las sesiones (${before.unreadable[0]}): ${nada}`);
   const already = liveWithId(before.m);
   if (already) return no(`«${already[1].name || already[0]}» (${id}) está viva: ${nada}`);
+  // el modo (T-719): `claude respawn` repite el que tenía. La coordinadora la relanza con el suyo, para que sus mensajes le
+  // lleguen; una persona en su terminal elige con --mode, y sin --mode queda el que tenía
+  const plan = relaunchMode({ ...opts, home, env }, id, caller);
+  if (plan.error) return no(`${plan.error}: ${nada}`);
   const job = jobVerbs(opts, id, nada);
   if (job.error) return no(job.error);
   // la hora antes de lanzar, como en `open`: la sesión nueva arranca después, dentro de la ventana de su anotación
   const now = Date.now();
-  const failed = job.run('respawn');
+  const failed = plan.resume ? resumeWithMode(opts, plan, nada) : job.run('respawn');
   // sin respuesta del lanzador no se sabe si la relanzó: se la busca igual
   const unsure = failed === 'ETIMEDOUT';
   if (failed && !unsure) return no(`${id}: no la pude relanzar (${failed}), ${nada}${job.note}`);
   const waitMs = Number.isFinite(opts.waitMs) ? opts.waitMs : LAUNCH_TIMEOUT_MS;
-  let found = liveWithId(read().m);
-  for (const until = Date.now() + waitMs; !found && Date.now() < until; found = liveWithId(read().m)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+  // retomada con otro modo, Claude Code puede darle otro id de fondo: se la reconoce también por su conversación
+  const relaunched = (m) => liveWithId(m) || (plan.resume ? [...m.entries()].find(([o, x]) => x.alive && /^(bg|background)$/.test(String(x.kind)) && (o === plan.resume.sessionId || x.sessionId === plan.resume.sessionId)) || null : null);
+  let found = relaunched(read().m);
+  for (const until = Date.now() + waitMs; !found && Date.now() < until; found = relaunched(read().m)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
   if (!found && unsure) return { ok: false, message: oneLine(`El lanzador no volvió a tiempo y no la vi viva: no sé si la relanzó (${id}). Mirá con /wip; no la anoté como abierta por la coordinadora.`) };
   if (!found) return { ok: true, message: oneLine(`Relancé ${id}, pero no la vi viva en ${Math.round(waitMs / 1000)} s: no la anoté como abierta por la coordinadora. Mirá con /wip; sus firmas de rutina van a la lista del dueño.`) };
   const [sid, x] = found;
@@ -4517,8 +4655,55 @@ function relaunch(opts = {}) {
     if (!name || [...m.entries()].some(([o, y]) => o !== sid && y.alive && y.name === name)) return { ok: false, message: `otra sesión viva ya se llama «${name}»` };
     try { noteLaunched({ home, now, name, cwd: x.cwd, por: caller }); return null; } catch (e) { return { ok: false, message: e.code || e.message }; }
   });
-  if (noted) return { ok: true, message: oneLine(`Relancé «${name}» (${id}), pero ${noted.message}: no la anoté como abierta por la coordinadora, y sus firmas de rutina van a la lista del dueño.`) };
-  return { ok: true, message: `relancé «${name}» (${id}); queda como abierta por la coordinadora` };
+  if (noted) return { ok: true, message: oneLine(`Relancé «${name}» (${id})${plan.said}, pero ${noted.message}: no la anoté como abierta por la coordinadora, y sus firmas de rutina van a la lista del dueño.`) };
+  return { ok: true, message: oneLine(`relancé «${name}» (${id})${plan.said}; queda como abierta por la coordinadora`) };
+}
+
+/**
+ * Con qué modo relanza `relaunch` la sesión de fondo `id`: `{ resume: { sessionId, name, cwd, mode, from } , said }` si
+ * va con otro modo que el que tenía (se retoma con `claude --bg --resume`, porque `respawn` repite el viejo), `{ said }`
+ * si va con `respawn` tal cual, o `{ error }`. `said` es lo que agrega el mensaje sobre el modo.
+ */
+function relaunchMode(opts, id, caller) {
+  const want = opts.mode == null ? null : String(opts.mode);
+  if (want !== null && (!LAUNCHER_MODES.has(want) || want === 'plan')) return { error: `--mode «${label(want, 30)}» no es un modo con que se pueda relanzar (acceptEdits, auto, bypassPermissions, default, dontAsk, manual)` };
+  let target = want;
+  if (caller) {
+    // la coordinadora no elige: va con su modo, como `open`, así nunca queda una sesión con más permisos que ella
+    const mine = coordinatorMode(opts, caller);
+    if (want !== null && mine && want !== mine) return { error: `desde la coordinadora la sesión se relanza con tu modo («${mine}»), no con «${want}»` };
+    if (!mine && want !== null) return { error: 'no supe tu modo de permisos para compararlo con --mode' };
+    if (!mine) return { said: ' con el modo que tenía (no supe el tuyo: si no coincide, Claude Code les retiene los mensajes)' };
+    target = mine;
+  }
+  if (target === null) return { said: '' };
+  const j = jobInfo(claudeDir(opts.home), id);
+  if (j.problem) {
+    if (want !== null) return { error: `no la puedo relanzar con otro modo: ${j.problem}` };
+    return { said: ` con el modo que tenía (${j.problem})` };
+  }
+  if (j.mode === target) return { said: ` en modo «${target}», el que ya tenía` };
+  if (!j.sessionId || !j.name || !j.cwd) {
+    const falta = !j.sessionId ? 'su conversación' : !j.name ? 'su nombre' : 'su carpeta';
+    if (want !== null) return { error: `no la puedo relanzar con otro modo: su ficha de fondo no dice ${falta}` };
+    return { said: ` con el modo que tenía («${j.mode}»): su ficha de fondo no dice ${falta}, y sin eso no la puedo retomar con «${target}». Claude Code les va a retener los mensajes` };
+  }
+  return { resume: { sessionId: j.sessionId, name: j.name, cwd: j.cwd, mode: target, from: j.mode }, said: ` en modo «${target}» (antes «${j.mode}»)` };
+}
+
+/** Retoma la sesión con otro modo: `claude --bg --resume <conversación> -n <nombre> --permission-mode <modo>`. El motivo si falló, o null. */
+function resumeWithMode(opts, plan, nada) {
+  const launcher = resolveLauncher(opts, nada);
+  if (launcher.error) return launcher.error;
+  const { sessionId, name, cwd, mode, from } = plan.resume;
+  const modeArgs = mode === 'default' ? [] : ['--permission-mode', mode];
+  const aviso = `La coordinadora te relanzó en modo «${mode}» (estabas en «${from}») para que te lleguen sus mensajes: los que te mandó mientras tanto pueden no haberte llegado. Seguí con tu encargo donde quedaste y avisale a la coordinadora que volviste.`;
+  const r = spawnSync(launcher.bin, launchArgv(launcher, ['--bg', '--resume', sessionId, '-n', name, ...modeArgs, '--remote-control', name, '--', aviso]), {
+    cwd, encoding: 'utf8', timeout: opts.timeoutMs || LAUNCH_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv(),
+  });
+  if (r.error) return r.error.code || r.error.message;
+  if (r.status !== 0) return `${r.stderr || ''}\n${r.stdout || ''}`.split('\n').map((l) => l.trim()).find(Boolean) || `salió con código ${r.status}`;
+  return null;
 }
 
 // ── La línea de comandos ──
@@ -4879,7 +5064,7 @@ function main(argv) {
     if (cmd === 'owner-next') {
       const r = signatureList.siguiente({ casa: home, sesion, after: f.after || null });
       // sin un renglón para pasar, lo que «Tu firma» de la oficina tiene fuera de la lista
-      let nota = ownerWaitsNote({ r, sesion, read: () => readOwnerWaits(), destinos: openSignatureSessions(home, {}, Date.now()) });
+      let nota = ownerWaitsNote({ r, sesion, read: () => readOwnerWaits(), destinos: openSignatureSessions(home, {}, Date.now()), retained: () => retainedWaits({ home, env: process.env }, sesion) });
       // los planes que esperan su aprobación no tienen renglón en la lista: van siempre, debajo o en lugar de «no hay nada»
       let planes = [];
       try { planes = ownerNextPlans({ home, sesion }); } catch (e) { planes = [`No pude mirar los planes que esperan su aprobación (${e.code || e.message}).`]; }
@@ -4937,7 +5122,7 @@ function main(argv) {
     return r.ok ? 0 : 1;
   }
   if (cmd === 'relaunch') {
-    const r = relaunch({ ...base, id: f.id });
+    const r = relaunch({ ...base, id: f.id, ...(f.mode !== undefined ? { mode: f.mode } : {}) });
     process.stdout.write(`${r.message}\n`);
     return r.ok ? 0 : 1;
   }
@@ -4973,7 +5158,7 @@ function main(argv) {
     (r.code === 0 ? process.stdout : process.stderr).write(`${r.code === 0 ? '' : 'coordination.js: '}${r.message}\n`);
     return r.code;
   }
-  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] -- <encargo> | propose-modes (--task "<encargo>" --mode <id> --why "<porqué>")… | close --name <n> | stop --name <n> | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" | watch-tasks [<ruta> | --off]\n');
+  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] -- <encargo> | propose-modes (--task "<encargo>" --mode <id> --why "<porqué>")… | close --name <n> | stop --name <n> | relaunch --id <id> [--mode <modo>] | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" | watch-tasks [<ruta> | --off]\n');
   return 2;
 }
 
@@ -4983,6 +5168,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };

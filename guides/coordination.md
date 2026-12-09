@@ -153,12 +153,27 @@ está en modo plan (la sesión nueva quedaría esperando que alguien apruebe su 
 la coordinadora, que lo anota con cada mensaje de la persona; se busca en toda la conversación, así que también lo
 encuentra una coordinadora que trabaja sola, sin mensajes del dueño por horas. **Límite conocido:** si alguien le cambia el modo con
 Shift+Tab y no le manda un mensaje después, `open` copia el modo anterior, aunque haya quedado muy atrás en la
-conversación: no vence. Una sesión abierta a mano, o antes de este
-cambio, que se trabó así, la coordinadora la para y la relanza:
-`claude --bg --resume <id> -n <nombre> --permission-mode <su modo> --remote-control <nombre> -- <encargo>` (relanzada así no
-queda anotada como abierta por la coordinadora). Para
-parar una sesión de fondo va `coordination.js stop --name <nombre>`: busca el id de fondo que anotó la sesión y corre
-`claude stop` con él. No borra nada, y la sesión se retoma con `coordination.js relaunch --id <id>`. A mano, `claude stop <id>` y
+conversación: no vence.
+
+**Cuando la coordinadora cambia de modo, avisa.** Si el dueño le cambia el modo después de abrir sesiones, las que
+siguen vivas quedan en el viejo y sus mensajes quedan retenidos (pasó el 8/12: dos sesiones figuraron «espera un
+permiso» diez minutos, y la coordinadora creía que tenían el encargo). El aviso de cada turno de la coordinadora compara
+su modo con el de cada sesión de fondo viva, que Claude Code guarda en la ficha de fondo de la sesión
+(`jobs/<id>/state.json`, con qué opciones relanzarla). Si alguna corre en otro, lo dice una vez por cambio: cuáles son,
+con su modo y su id, y qué hacer: volver al modo de ellas, o pararlas y relanzarlas con el suyo. `owner-wait` y
+`owner-next`, cuando una sesión de fondo espera un permiso sin herramienta y corre en otro modo que la coordinadora, lo
+nombran como lo que es: un mensaje retenido de otra sesión, no un permiso de la persona. Las pestañas interactivas no
+entran: su modo sólo está en su conversación. **Límite conocido:** un cambio de modo hecho adentro de una sesión de
+fondo (con `claude attach` y Shift+Tab) no se sabe si llega a su ficha.
+
+Para parar una sesión de fondo va `coordination.js stop --name <nombre>`: busca el id de fondo que anotó la sesión y
+corre `claude stop` con él. No borra nada, y la sesión se retoma con `coordination.js relaunch --id <id>`, que la anota
+como abierta por la coordinadora. Desde la coordinadora, `relaunch` la vuelve a lanzar con el modo de ella: con el
+mismo modo corre `claude respawn <id>`, y con otro la retoma con `claude --bg --resume <conversación> -n <nombre>
+--permission-mode <modo de la coordinadora>`, porque `respawn` repite el modo viejo. La coordinadora no elige otro modo
+que el suyo. Desde la terminal de una persona, `--mode <modo>` lo elige, y sin `--mode` queda el que tenía. Una sesión
+relanzada a mano con `claude --bg --resume` no queda anotada como abierta por la coordinadora: por eso conviene
+`relaunch`. A mano, `claude stop <id>` y
 `claude rm <id>` piden el id que muestra `claude agents`: ni el nombre ni el ref que muestra ListAgents (los seis
 caracteres entre corchetes) sirven, y contestan que no la encuentran (medido el 2026-11-01 y el 2026-11-15).
 

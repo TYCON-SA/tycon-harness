@@ -157,12 +157,27 @@ mode or if the coordinator is in plan mode (the new session would wait for someo
 from the coordinator's conversation, which records it with each of the person's messages; the whole conversation is
 searched, so it is also found for a coordinator working alone, with no message from the owner for hours. **Known limit:** if someone
 changes its mode with Shift+Tab and sends no message afterwards, `open` copies the previous mode, however far back in
-the conversation it is: it does not expire. A session opened by
-hand, or before this change, that got stuck like that, the coordinator stops and relaunches:
-`claude --bg --resume <id> -n <name> --permission-mode <its mode> --remote-control <name> -- <task>` (relaunched that
-way it is not recorded as opened by the coordinator). To stop a
-background session, use `coordination.js stop --name <name>`: it looks up the background id that the session recorded
-and runs `claude stop` with it. It removes nothing, and the session is resumed with `coordination.js relaunch --id <id>`. By hand,
+the conversation it is: it does not expire.
+
+**When the coordinator changes mode, it warns.** If the owner changes the coordinator's mode after it opened sessions,
+the ones still alive stay in the old mode and their messages are held (it happened on 8/12: two sessions showed
+"waiting for a permission" for ten minutes, and the coordinator believed they had the task). The coordinator's turn
+notice compares its mode with that of each live background session, which Claude Code keeps in the session's background
+record (`jobs/<id>/state.json`, the options to relaunch it with). If any runs in another mode, it says so once per
+change: which ones, with their mode and id, and what to do: go back to their mode, or stop them and relaunch them with
+its own. `owner-wait` and `owner-next`, when a background session waits for a permission with no tool and runs in a
+mode other than the coordinator's, name it for what it is: a held message from another session, not a permission for
+the person. Interactive tabs are left out: their mode is only in their conversation. **Known limit:** a mode change made
+inside a background session (with `claude attach` and Shift+Tab) may not reach its record.
+
+To stop a background session, use `coordination.js stop --name <name>`: it looks up the background id that the session
+recorded and runs `claude stop` with it. It removes nothing, and the session is resumed with
+`coordination.js relaunch --id <id>`, which records it as opened by the coordinator. From the coordinator, `relaunch`
+launches it again with the coordinator's mode: with the same mode it runs `claude respawn <id>`, and with another it
+resumes it with `claude --bg --resume <conversation> -n <name> --permission-mode <coordinator's mode>`, because
+`respawn` repeats the old mode. The coordinator does not choose a mode other than its own. From a person's terminal,
+`--mode <mode>` chooses it, and without `--mode` it keeps the one it had. A session relaunched by hand with
+`claude --bg --resume` is not recorded as opened by the coordinator: that is why `relaunch` is better. By hand,
 `claude stop <id>` and `claude rm <id>` need the id that `claude agents` shows: neither the name nor the ref that
 ListAgents shows (the six characters in brackets) works, and they answer that they cannot find it (measured on
 2026-11-01 and 2026-11-15).

@@ -80,7 +80,8 @@ function main() {
         process.stderr.write(`coordination-notice: no pude anotar el mensaje para la coordinadora: ${String((e && e.message) || e).split('\n')[0]}\n`);
       }
     }
-    notices.push(capNotice({ sessionId, env: process.env }));
+    // el modo de permisos de este turno, como lo da Claude Code: el aviso de las sesiones en otro modo lo compara (T-719)
+    notices.push(capNotice({ sessionId, env: process.env, permissionMode: event.permission_mode }));
     // Codex firma por terminal: no entra a la lista
     if (!event.turn_id) notices.push(listNotice({ sessionId, env: process.env, prompt: event.prompt, transcript: event.transcript_path }));
     // un comando de firma por terminal que la coordinadora le pasó al dueño, o que una sesión le mandó para él (T-453).
