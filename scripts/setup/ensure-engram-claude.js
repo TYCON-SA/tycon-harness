@@ -138,7 +138,12 @@ function npmRemoval(bin, platform, home = os.homedir()) {
   const dir = win.dirname(String(bin));
   const rel = win.relative(win.resolve(String(home)), win.resolve(dir));
   const inHome = rel === '' || (!rel.startsWith('..') && !win.isAbsolute(rel));
-  return inHome ? plain : `está instalado para toda la máquina en ${dir}: desde una consola de administrador, npm uninstall -g --prefix "${dir}" @anthropic-ai/claude-code`;
+  if (inHome) return plain;
+  // `C:\` termina en barra y se comería la comilla de cierre: `C:\.` es la misma carpeta
+  const quoted = /\\$/.test(dir) ? `${dir}.` : dir;
+  // fuera de la casa puede ser la carpeta de Node de toda la máquina (pide administrador) o la de otro usuario: se dicen
+  // las dos, sin adivinar cuál es
+  return `está fuera de tu carpeta de usuario, en ${dir}: npm uninstall -g --prefix "${quoted}" @anthropic-ai/claude-code (si es la carpeta de Node de toda la máquina, desde una consola de administrador; si es la de otro usuario, con ese usuario)`;
 }
 
 /** Los claude de la extensión de VS Code de esta casa, del más nuevo al más viejo. */
@@ -438,7 +443,7 @@ function doctorItems({ home = os.homedir(), env = process.env, platform = proces
   return items;
 }
 
-module.exports = { ensure, forInstall, launchIfNeeded, doctorItems, findClaude, engramRegistered, claudePlugged, isRealHome, whichIn, STAMP, LOG_FILE };
+module.exports = { npmRemoval, ensure, forInstall, launchIfNeeded, doctorItems, findClaude, engramRegistered, claudePlugged, isRealHome, whichIn, STAMP, LOG_FILE };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
