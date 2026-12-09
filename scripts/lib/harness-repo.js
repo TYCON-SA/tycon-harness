@@ -331,7 +331,7 @@ function deLaMaquina(env = process.env) {
   // sólo la RAÍZ de un repo: desde una carpeta que dejó de ser un clon, git contesta con el repo de arriba
   const asked = gitAnswer(d.path, ['rev-parse', '--show-toplevel']);
   // un git que no contesta (no está, o pasó su tope) no es «no es un clon»: el motivo dice lo que pasó
-  if (!asked.answered) return out([], `git no contestó si paths.maintainers es un clon (no está en el PATH, o no contestó en ${PLAZOS_GIT.corto / 1000} s ni en un segundo intento de ${PLAZOS_GIT.largo / 1000} s)`);
+  if (!asked.answered) return out([], `git no contestó si paths.maintainers es un clon (no está en el PATH, o no contestó en ${PLAZOS_GIT.corto / 1000} s ni en un segundo intento, si le quedaba tiempo)`);
   const top = asked.out;
   if (!top || real(top) !== real(d.path)) return out([], 'paths.maintainers no es la raíz de un clon de git');
   const r = resolverRemoto(d.path);

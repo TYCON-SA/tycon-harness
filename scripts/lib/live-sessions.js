@@ -53,14 +53,21 @@ const sinBarras = (sid) => String(sid || '').replace(/[/\\]/g, '_');
 // detalle. Dos rutas que dan la misma carpeta se separan después por el cwd de cada transcripción.
 const encode = (p) => [p.replace(/[^a-zA-Z0-9]/g, '-'), p.replace(/[/\\:]/g, '-'), p.replace(/[/\\:.]/g, '-')];
 
-// los plazos de git: el de siempre y el del segundo intento. `PLAZOS_GIT` se cambia en las pruebas
-const PLAZOS_GIT = { corto: 5000, largo: 7000 };
+// los plazos de git: el de siempre y el del segundo intento. Los segundos intentos de un mismo proceso suman como mucho
+// `reintentos` ms (el aviso de arranque y los frenos preguntan varias veces); agotado, un solo intento como antes.
+// `PLAZOS_GIT` se cambia en las pruebas
+const PLAZOS_GIT = { corto: 5000, largo: 7000, reintentos: 7000, gastado: 0 };
 function git(dir, args) {
   // si vence el plazo (en Windows, al arrancar, decenas de ganchos a la vez con el antivirus revisando cada git.exe), un
   // segundo intento más largo antes de leer la falla como «no es un repo», que deja sin mirar a las otras sesiones
   const correr = (ms) => spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', timeout: ms });
   let r = correr(PLAZOS_GIT.corto);
-  if (r.error && r.error.code === 'ETIMEDOUT') r = correr(PLAZOS_GIT.largo);
+  const queda = PLAZOS_GIT.reintentos - PLAZOS_GIT.gastado;
+  if (r.error && r.error.code === 'ETIMEDOUT' && queda > 0) {
+    const desde = process.hrtime.bigint();
+    r = correr(Math.min(PLAZOS_GIT.largo, queda));
+    PLAZOS_GIT.gastado += Number((process.hrtime.bigint() - desde) / 1000000n);
+  }
   return { code: r.status, out: (r.stdout || '').trim(), err: ((r.stderr || '').trim().split('\n')[0]) || (r.error && r.error.code) || '' };
 }
 function raizDelRepo(dir) {
