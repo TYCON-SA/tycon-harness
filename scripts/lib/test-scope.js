@@ -360,9 +360,9 @@ function saltarOpciones(w, i, conValor) {
 // Las opciones de pwsh y de powershell.exe que llevan un valor, por su nombre entero y las formas cortas que aceptan (un
 // prefijo que no se confunde con otra opción). `-Command`, `-EncodedCommand` y `-File` se tratan aparte
 const PWSH_CON_VALOR = [
-  ['executionpolicy', 2, ['-ep']], ['windowstyle', 2, ['-w']], ['workingdirectory', 3, ['-wd']], ['inputformat', 3, ['-if']],
+  ['executionpolicy', 2, ['-ep']], ['windowstyle', 2, ['-w']], ['workingdirectory', 2, ['-wd']], ['inputformat', 3, ['-if']],
   ['outputformat', 2, ['-o', '-of']], ['version', 2, ['-v']], ['configurationname', 4, []], ['settingsfile', 2, []],
-  ['custompipename', 3, []], ['psconsolefile', 3, []],
+  ['custompipename', 3, []], ['psconsolefile', 3, []], ['configurationfile', 7, []],
 ];
 function opcionDePwshConValor(o) {
   if (!/^-[a-z]+$/.test(o)) return false;
@@ -501,8 +501,9 @@ function programaDe(w, ctx, out, seg) {
   }
   if (prog === 'pwsh' || prog === 'powershell') {
     for (let i = 0; i < resto.length; i++) {
-      const o = resto[i].texto.toLowerCase();
-      if (/^-(?:c|co|com|comm|comma|comman|command)$/.test(o)) return adentroDe(resto.slice(i + 1), true);
+      // pwsh acepta las opciones también con doble guion (`--command`)
+      const o = resto[i].texto.toLowerCase().replace(/^--(?=[a-z])/, '-');
+      if (/^-(?:c|co|com|comm|comma|comman|command|cwa|commandwithargs)$/.test(o)) return adentroDe(resto.slice(i + 1), true);
       if (/^-(?:e|ec|en|enc|encodedcommand)$/.test(o)) {
         const t = resto[i + 1] ? Buffer.from(resto[i + 1].texto, 'base64').toString('utf16le') : '';
         return t ? adentro(t, true) : opaco('no pude leer el texto codificado');

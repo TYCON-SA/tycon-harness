@@ -3016,6 +3016,27 @@
    "herramienta": "PowerShell",
    "grupo": "T-720",
    "nota": "PowerShell 5.1 corre la primera palabra suelta como comando"
+  },
+  {
+   "cmd": "pwsh --command \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "pwsh acepta las opciones con doble guion"
+  },
+  {
+   "cmd": "pwsh -cwa \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "-CommandWithArgs (pwsh 7.4+) también corre un comando"
+  },
+  {
+   "cmd": "pwsh -wo C:\\repo -Command \"npm test\"",
+   "espera": "frena",
+   "herramienta": "PowerShell",
+   "grupo": "T-720",
+   "nota": "-wo es la forma corta de -WorkingDirectory: su valor no esconde la suite"
   }
  ]
 }
