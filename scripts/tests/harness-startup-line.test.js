@@ -100,9 +100,9 @@ test('T28 · newLine en Windows: barras normales, comillas como el .ps1 (:421), 
   // scripts/setup/apply-hooks.js con --platform windows. La línea nueva sigue esa regla.
   // Como el arnés trae su propio Node, un `.js` arranca con el intérprete que elige el aplicador (`jsHead`: el Node del
   // arnés, o el piso de Node cuando no está); `headFor` le pone delante el lanzador de un freno, salvo en Windows, donde
-  // es `jsHead` tal cual.
+  // es `jsHead` tal cual. Un `.sh` arranca con `headOf` (en Windows, con el Node del arnés, detrás del lanzador).
   const applier = fs.readFileSync(path.join(RAIZ, 'scripts', 'setup', 'apply-hooks.js'), 'utf8');
-  assert.ok(applier.includes('const absCmd = windows ? fwd(abs) : abs;') && applier.includes('command = `${runner === \'node\' ? headFor(h) : runner} "${absCmd}"`')
+  assert.ok(applier.includes('const absCmd = windows ? fwd(abs) : abs;') && applier.includes('command = `${headOf(h, runner)} "${absCmd}"`')
     && applier.includes('if (windows || !h.launcher'),
     'el aplicador ya no escribe los hooks de Windows con / y comillas como antes: revisar la línea nueva');
 });
