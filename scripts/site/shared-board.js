@@ -10,7 +10,11 @@
  *   - el disco, `SITE_DATA_DIR/board/`: `tablero.json`, `tablero-numeros.json`, `estado.json` (que hubo tablero y el último
  *     número dado: el contador nunca baja), `historia.jsonl`, `tablero-fotos.json`, `firmas-vistas.jsonl` y las copias;
  *   - quién cambió qué (la persona y la máquina de la clave, nunca las del cuerpo), la zona de la máquina en cada hora,
- *     los choques contra lo que vio la máquina y el id de cada pedido, guardado con su respuesta en el mismo archivo.
+ *     los choques contra lo que vio la máquina y el id de cada pedido, guardado con su respuesta en el mismo archivo;
+ *   - un renombre a medias no pierde el tablero: en el disco compartido de Azure (y en Windows) renombrar el temporal
+ *     encima de un archivo abierto falla con EACCES, EPERM o EBUSY, y el destino puede quedar borrado igual. Se reintenta;
+ *     si el destino ya no está, el temporal queda y la próxima lectura lo recupera. La vista de la oficina lee en la misma
+ *     fila que las escrituras, así ninguna lectura tiene el archivo abierto mientras se renombra.
  * Casos: scripts/tests/site-shared-board.test.js
  */
 const crypto = require('crypto');
@@ -20,6 +24,11 @@ const B = require('../tools/office/board-core.js');
 const { t, POR_DEFECTO } = require('./texts.js');
 
 const DIA_MS = 24 * 3600 * 1000;
+// el archivo ocupado por otro al renombrar: pasa solo en un momento, así que se reintenta
+const OCUPADO = new Set(['EACCES', 'EPERM', 'EBUSY']);
+const REINTENTOS_RENOMBRE = [25, 50, 100, 200, 400];
+// el temporal que deja escribirAparte: `<archivo>.<proceso>.<8 hex>.tmp`
+const TEMPORAL = /^\.\d+\.[0-9a-f]{8}\.tmp$/;
 const FIRMA_VIGENTE_MS = 10 * 60 * 1000;
 const HECHOS_MAX = 200;
 const PEDIDO_MAX = 128;
@@ -167,23 +176,68 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     if (t == null) return { valor: null, texto: null };
     try { return { valor: JSON.parse(t), texto: t }; } catch (e) { throw new Error(`${path.basename(file)} está roto (${e.message})`); }
   }
-  async function escribirAparte(file, texto) {
+  /** ¿Está el archivo en el disco? Un error que no es «no está» no se toma por «no está». */
+  async function existe(file) {
+    try { await fsp.stat(file); return true; } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+  }
+  /**
+   * Escribe aparte y renombra. El renombre ocupado se reintenta. Con `conservar` (el tablero, el único que la lectura
+   * recupera), si igual falla y el destino ya no está (el disco compartido lo borró), el temporal queda y el error lo
+   * dice (`temporal`); si no, el temporal se borra.
+   */
+  async function escribirAparte(file, texto, { conservar = false } = {}) {
     await fsp.mkdir(path.dirname(file), { recursive: true });
     // como los demás temporales del sitio: el número de proceso se repite entre réplicas que comparten el disco
     const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     try {
       await fsp.writeFile(tmp, texto);
-      await fsp.rename(tmp, file);
     } catch (e) {
       try { await fsp.unlink(tmp); } catch { /* ya no está */ }
       throw e;
     }
+    for (let i = 0; ; i++) {
+      try { await fsp.rename(tmp, file); return; } catch (e) {
+        if (OCUPADO.has(e.code) && i < REINTENTOS_RENOMBRE.length) { await new Promise((r) => setTimeout(r, REINTENTOS_RENOMBRE[i])); continue; }
+        let sigue = true;
+        if (conservar) { try { sigue = await existe(file); } catch { /* sin saberlo, se trata como que sigue */ } }
+        if (!sigue) { e.temporal = path.basename(tmp); throw e; }
+        try { await fsp.unlink(tmp); } catch { /* ya no está */ }
+        throw e;
+      }
+    }
+  }
+
+  /**
+   * Sin tablero.json, el temporal más nuevo que dejó un renombre a medias, si es un tablero: se renombra a tablero.json.
+   * Devuelve su nombre, o null. Un temporal que no es un tablero no se toca.
+   */
+  async function recuperarDelTemporal() {
+    let nombres;
+    try { nombres = await fsp.readdir(path.dirname(f.tablero)); } catch { return null; }
+    const base = path.basename(f.tablero);
+    const candidatos = [];
+    for (const n of nombres) {
+      if (!n.startsWith(base) || !TEMPORAL.test(n.slice(base.length))) continue;
+      const ruta = path.join(path.dirname(f.tablero), n);
+      try {
+        const raw = JSON.parse(await fsp.readFile(ruta, 'utf8'));
+        if (!esObjeto(raw) || !Array.isArray(raw.pendientes)) continue;
+        candidatos.push({ n, ruta, hora: (await fsp.stat(ruta)).mtimeMs });
+      } catch { /* ilegible o roto: no es un tablero */ }
+    }
+    const nuevo = candidatos.sort((a, b) => b.hora - a.hora)[0];
+    if (!nuevo) return null;
+    await fsp.rename(nuevo.ruta, f.tablero);
+    for (const c of candidatos) if (c !== nuevo) { try { await fsp.unlink(c.ruta); } catch { /* lo saca la próxima */ } }
+    log(`tablero: recuperé tablero.json del temporal ${nuevo.n}`);
+    return nuevo.n;
   }
 
   /** Lo que hay en el disco: el estado del tablero, el tablero, el contador y la hora de su archivo. */
   async function leerTodo() {
     const estado = (await leerJson(f.estado)).valor;
-    const tablero = await leerJson(f.tablero);
+    let tablero = await leerJson(f.tablero);
+    if (tablero.valor == null && (await recuperarDelTemporal())) tablero = await leerJson(f.tablero);
     if (tablero.valor == null) return { estado: estado && estado.hubo ? 'tablero_perdido' : 'sin_tablero' };
     const raw = tablero.valor;
     if (!esObjeto(raw) || (raw.pendientes != null && !Array.isArray(raw.pendientes))) throw new Error('el tablero no tiene la forma de un tablero');
@@ -246,16 +300,21 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       final = { ...saved, meta: { ...(B.metaOf(saved) || {}), pedidos: pedidosCon(saved, clavePedido, respuesta) } };
       if (numbers) await escribirAparte(f.numeros, `${JSON.stringify(numbers, null, 2)}\n`);
       try {
-        await escribirAparte(f.tablero, textoDe(final));
+        await escribirAparte(f.tablero, textoDe(final), { conservar: true });
       } catch (e) {
-        if (numbers) {
+        // con el cambio en un temporal que se va a recuperar, el contador no vuelve: sus números ya están en el tablero
+        if (numbers && !e.temporal) {
           try { if (todo.numerosTexto == null) await fsp.unlink(f.numeros); else await escribirAparte(f.numeros, todo.numerosTexto); } catch { /* el contador del estado lo cubre */ }
         }
         throw e;
       }
     } catch (e) {
-      log(`tablero: no pude escribir (${e.code || e.message})`);
-      return falla(500, 'disco', `no pude escribir el tablero (${e.code || e.message}): quedó como estaba`);
+      log(`tablero: no pude escribir (${e.code || e.message})${e.temporal ? `; tablero.json no está y quedó el temporal ${e.temporal}` : ''}`);
+      // «quedó como estaba» sólo si se ve: el tablero del disco es el de antes del cambio
+      if (e.temporal) return falla(500, 'disco', `no pude escribir el tablero (${e.code || e.message}): el disco borró tablero.json y el cambio quedó en un temporal, que el sitio recupera en la próxima lectura`);
+      let igual = false;
+      try { igual = todo.texto != null && (await leerTexto(f.tablero)) === todo.texto; } catch { /* sin leerlo, no se sabe */ }
+      return falla(500, 'disco', igual ? `no pude escribir el tablero (${e.code || e.message}): quedó como estaba` : `no pude escribir el tablero (${e.code || e.message}): no sé cómo quedó; leelo antes de repetir el cambio`);
     }
     const ultimo = numbers ? numbers.ultimo : todo.numbers.ultimo;
     // la zona de la máquina que lo cambió: la vista de Oficinas dice las horas en esa zona (historia 8.342)
@@ -286,6 +345,10 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
    */
   async function vista() {
     if (!f) return { estado: 'sin_tablero' };
+    // en la fila de las escrituras: una lectura con el archivo abierto hace fallar el renombre en el disco compartido
+    return enFila(vistaAhora);
+  }
+  async function vistaAhora() {
     try {
       const todo = await leerTodo();
       if (todo.estado !== 'cargado') return { estado: todo.estado };

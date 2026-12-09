@@ -887,3 +887,113 @@ test('T33 SharedBoard_DiscoDeHistoriaYFirmas_NoCallan @story-8.340 @ac-3 @ac-18 
     assert.ok(x.headers['retry-after']);
   } finally { await h.cerrar(); }
 });
+
+// ── Un renombre a medias en el disco compartido no pierde el tablero ────────────────────────────────────────────
+// En el disco compartido de Azure (y en Windows), renombrar el temporal encima de tablero.json falla con EACCES, EPERM o
+// EBUSY si otro tiene el archivo abierto, y el destino puede quedar borrado igual. Casos: los cuatro de abajo.
+
+/** Un fsp cuyo rename sobre tablero.json falla `veces` veces con `code` (`borra`: antes borra el destino, como SMB). */
+function renombreQueFalla({ veces = Infinity, code = 'EACCES', borra = false } = {}) {
+  let fallas = 0;
+  return {
+    ...fs.promises,
+    rename: async (a, b) => {
+      if (b.endsWith(`${path.sep}tablero.json`) && fallas < veces) {
+        fallas++;
+        if (borra) { try { fs.unlinkSync(b); } catch { /* ya no estaba */ } }
+        throw Object.assign(new Error('archivo abierto por otro'), { code });
+      }
+      return fs.promises.rename(a, b);
+    },
+    fallas: () => fallas,
+  };
+}
+const temporales = (dir) => fs.readdirSync(path.join(dir, 'board')).filter((f) => f.endsWith('.tmp'));
+
+test('T35 SharedBoard_RenombreOcupado_Reintenta @tablero-perdido', async () => {
+  // 🔴 rojo si: un EACCES pasajero del disco compartido hace fallar el cambio en vez de reintentar el renombre
+  for (const code of ['EACCES', 'EPERM', 'EBUSY']) {
+    const dir = tmp('tb-');
+    sembrar(dir, [F1]);
+    const fsp = renombreQueFalla({ veces: 2, code });
+    const r = await pide(tablero(dir, { fsp }), { comando: 'set', id: 'T-1', campos: { nota: 'entra al tercer intento' } });
+    assert.strictEqual(r.status, 200, `${code}: ${JSON.stringify(r.cuerpo)}`);
+    assert.strictEqual(fila(dir, 'T-1').nota, 'entra al tercer intento', code);
+    assert.strictEqual(fsp.fallas(), 2, code);
+    assert.deepStrictEqual(temporales(dir), [], code);
+  }
+});
+
+test('T36 SharedBoard_RenombreBorraElDestino_NoDiceQuedoComoEstaba_YSeRecupera @tablero-perdido', async () => {
+  // 🔴 rojo si: el renombre que falla después de borrar tablero.json deja el sitio sin tablero, borra el temporal o le
+  // contesta al cliente «quedó como estaba»
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const r = await pide(tablero(dir, { fsp: renombreQueFalla({ borra: true }) }), { comando: 'set', id: 'T-1', campos: { nota: 'el cambio' } });
+  assert.strictEqual(r.cuerpo.codigo, 'disco');
+  assert.doesNotMatch(r.cuerpo.motivo, /quedó como estaba/);
+  assert.match(r.cuerpo.motivo, /EACCES.*temporal/);
+  assert.ok(!fs.existsSync(path.join(dir, 'board', 'tablero.json')), 'el disco compartido lo borró');
+  assert.strictEqual(temporales(dir).length, 1, 'el temporal con el tablero queda');
+  // la próxima lectura lo recupera: el tablero vuelve, con el cambio, y sin temporales
+  const logs = [];
+  const tb = tablero(dir, { log: (l) => logs.push(l) });
+  const leido = await pide(tb, { comando: 'read' });
+  assert.strictEqual(leido.status, 200, JSON.stringify(leido.cuerpo));
+  assert.strictEqual(leido.cuerpo.filas.find((x) => x.id === 'T-1').nota, 'el cambio');
+  assert.deepStrictEqual(temporales(dir), []);
+  assert.ok(logs.some((l) => /recuperé tablero\.json del temporal/.test(l)), logs.join('\n'));
+  // un alta que queda en el temporal no devuelve su número: recuperada, el próximo número es otro
+  const alta = tmp('tb-');
+  sembrar(alta, [F1]);
+  const nueva = await pide(tablero(alta, { fsp: renombreQueFalla({ borra: true }) }), { comando: 'add', campos: { estado: 'sin-empezar', titulo: 'Nueva' } });
+  assert.strictEqual(nueva.cuerpo.codigo, 'disco');
+  assert.strictEqual(leer(alta, 'tablero-numeros.json').ultimo, 2, 'el contador no vuelve');
+  const tbAlta = tablero(alta);
+  assert.ok((await pide(tbAlta, { comando: 'read' })).cuerpo.filas.some((x) => x.id === 'T-2'));
+  assert.strictEqual((await pide(tbAlta, { comando: 'add', campos: { estado: 'sin-empezar', titulo: 'Otra' } })).cuerpo.id, 'T-3');
+  // la vista que dibuja la oficina también lo recupera
+  const otro = tmp('tb-');
+  sembrar(otro, [F1]);
+  await pide(tablero(otro, { fsp: renombreQueFalla({ borra: true }) }), { comando: 'set', id: 'T-1', campos: { nota: 'otro cambio' } });
+  const v = await tablero(otro).vista();
+  assert.strictEqual(v.estado, 'cargado');
+  assert.strictEqual(v.raw.pendientes.find((x) => x.id === 'T-1').nota, 'otro cambio');
+});
+
+test('T37 SharedBoard_RenombreFallaConElDestinoIntacto_QuedoComoEstaba @tablero-perdido', async () => {
+  // 🔴 rojo si: con el renombre fallando siempre y tablero.json intacto, el sitio no dice que quedó como estaba, o deja
+  // el temporal; y un temporal viejo no pisa un tablero que está
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const antes = fs.readFileSync(path.join(dir, 'board', 'tablero.json'), 'utf8');
+  const r = await pide(tablero(dir, { fsp: renombreQueFalla() }), { comando: 'set', id: 'T-1', campos: { nota: 'no entra' } });
+  assert.strictEqual(r.cuerpo.codigo, 'disco');
+  assert.match(r.cuerpo.motivo, /EACCES.*quedó como estaba/);
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'board', 'tablero.json'), 'utf8'), antes);
+  assert.deepStrictEqual(temporales(dir), []);
+  fs.writeFileSync(path.join(dir, 'board', 'tablero.json.999.abcd1234.tmp'), JSON.stringify({ pendientes: [] }));
+  const leido = await pide(tablero(dir), { comando: 'read' });
+  assert.deepStrictEqual(leido.cuerpo.filas.map((x) => x.id), ['T-1'], 'con tablero.json en el disco, el temporal no se usa');
+});
+
+test('T38 SharedBoard_Vista_EsperaLaEscritura @tablero-perdido', async () => {
+  // 🔴 rojo si: la vista de la oficina lee tablero.json mientras una escritura lo renombra (el archivo abierto es lo que
+  // hace fallar el renombre en el disco compartido)
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  let soltar;
+  const espera = new Promise((res) => { soltar = res; });
+  const fsp = { ...fs.promises, rename: async (a, b) => { if (b.endsWith(`${path.sep}tablero.json`)) await espera; return fs.promises.rename(a, b); } };
+  const tb = tablero(dir, { fsp });
+  const cambio = pide(tb, { comando: 'set', id: 'T-1', campos: { nota: 'durante la vista' } });
+  await new Promise((res) => setTimeout(res, 20));
+  let vista = null;
+  const v = tb.vista().then((x) => { vista = x; });
+  await new Promise((res) => setTimeout(res, 20));
+  assert.strictEqual(vista, null, 'la vista espera a que termine la escritura');
+  soltar();
+  await cambio;
+  await v;
+  assert.strictEqual(vista.raw.pendientes.find((x) => x.id === 'T-1').nota, 'durante la vista');
+});
