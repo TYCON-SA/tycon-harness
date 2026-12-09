@@ -292,3 +292,47 @@ test('T12 GitPull_ElAvisoDiceLoQuePasa', () => {
   const aMano = juzgarCon(e, 'Bash', 'cp /tmp/x.json .github/control-changes/', e.producto);
   assert.ok(aMano.includes(CONSTANCIA), `una constancia copiada a mano: ${aMano}`);
 });
+
+// T13 GitGrepYGitLog_TextoQueSeBusca_NoEsUnComando
+// 🔴 Falla con: leer como un comando el texto que busca `git grep` o el de `git log --grep` / `git log -S`: «git pull»
+//    entre comillas frenaba la búsqueda sola, sin ningún otro programa al lado (T-724).
+test('T13 GitGrepYGitLog_TextoQueSeBusca_NoEsUnComando', () => {
+  const e = escena();
+  const soloLeen = [
+    'git grep -n "git pull"',
+    "git grep -n 'git pull' -- '*.js'",
+    'git grep -nE "git (pull|fetch)" specs | head -20',
+    "cd specs && git grep -c 'git pull'",
+    "git log --grep='git pull' --oneline",
+    'git log --oneline --all --grep="git pull"',
+    'git --no-pager log -n 5 --grep "git pull"',
+    'git log -S"git pull" --oneline',
+    "git log --oneline -S 'git pull' -- specs",
+    "git log -S'git pull' --oneline | head; sed -n 1,3p specs/a.txt",
+  ];
+  for (const c of soloLeen) assert.strictEqual(juzgarCon(e, 'Bash', c, e.producto), '', `sólo lee: ${c}`);
+});
+
+// T14 GitGrepConPaginador_YLoQueCorre_SigueFrenando
+// 🔴 Falla con: vaciar el texto de un `git grep` que abre los archivos con otro programa (`-O`, `--open-files-in-pager`,
+//    también juntas o después del patrón), o un texto que corre de verdad: el paginador de git, un `git -c`, un shell.
+test('T14 GitGrepConPaginador_YLoQueCorre_SigueFrenando', () => {
+  const e = escena();
+  const corren = [
+    'git grep -O "git pull"',
+    "git grep -nO 'git pull'",
+    "git grep -n 'git pull' -O",
+    "git grep -n 'git pull' specs -Ovim",
+    "git grep --open-files-in-pager 'git pull'",
+    "git grep -n 'git pull' --open-files-in-pager=vim",
+    "git grep -n 'x' \\\n  -O 'git pull'",
+    "git grep -O'git pull' x",
+    "GIT_PAGER='git pull' git log --grep='x'",
+    "git -c core.pager='git pull' log --grep='x'",
+    "bash -c \"git log --grep='x'; git pull\"",
+    "eval 'git pull'; git log --grep='git pull'",
+    "git log --grep='git pull' && git pull",
+    "ssh srv 'cd /app; git grep -n x && git pull'",
+  ];
+  for (const c of corren) assert.ok(juzgarCon(e, 'Bash', c, e.producto).includes(QUE_BAJA), `sigue frenando: ${c}`);
+});
