@@ -37,7 +37,7 @@
  * FUERA DE WINDOWS corre igual (así se prueba en una Mac o en Linux): lo que sólo existe en Windows (PowerShell 7 si
  * no está, la carpeta de paquetes de winget) sale «no medido» y no es rojo; en Windows, el mismo «no medido» es rojo.
  *
- * Uso: node scripts/ci/windows-pr.js --scenario <escenario> --work <carpeta> [--mode warn|block]
+ * Uso: node scripts/ci/windows-pr.js --scenario <escenario> --work <carpeta> --mode <warn|block>
  * SALIDAS: 0 ensayó (y con `block`, sin hallazgos) · 1 no pudo ensayar, o hallazgos con `block` · 2 uso.
  */
 const fs = require('fs');
@@ -49,8 +49,9 @@ const ROOT = path.join(__dirname, '..', '..');
 const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-published', 'edges']);
 const MODES = Object.freeze(['warn', 'block']);
 const IS_WIN = process.platform === 'win32';
-// los topes, en segundos: cada paso el suyo, y juntos debajo del tope del trabajo (30 minutos en el ci.yml)
-const CAP = Object.freeze({ git: 120, install: 600, update: 600, doctor: 180, hook: 60, hooksAll: 240, sqlite: 300, tests: 300 });
+// los topes, en segundos: cada paso el suyo, y el escenario entero el suyo (`SCENARIO_CAP_S`), debajo del tope del
+// trabajo en el ci.yml (40 minutos)
+const CAP = Object.freeze({ git: 120, install: 600, update: 600, doctor: 180, hook: 60, sqlite: 300, tests: 300 });
 // los comandos de instalar de la página pública (getting-started/windows.md), sin el --dry-run
 const INSTALL_ARGS = Object.freeze(['--profile', 'full', '--integrations', 'none', '--packs', 'all', '--yes']);
 // la versión anterior y la nueva, con números que cualquier árbol acepta (más altos que el piso de version.json)
@@ -63,12 +64,32 @@ function opt(argv, name) {
   return i >= 0 ? argv[i + 1] : null;
 }
 
-/** Corre un programa con su tope: `{ code, out, ms, timedOut, error }`. Nunca tira. */
-function run(cmd, args, { cwd = ROOT, env = process.env, capS = 120, input = null } = {}) {
+// el plazo del escenario entero: los pasos que no llegan a correr antes son «no pude ensayar», y el reporte sale igual
+// (el tope del trabajo en el ci.yml es de 40 minutos: éste deja margen para el checkout y el reporte)
+const SCENARIO_CAP_S = 35 * 60;
+let deadline = Date.now() + SCENARIO_CAP_S * 1000;
+let logSeq = 0;
+let logDir = os.tmpdir();
+
+/**
+ * Corre un programa con su tope: `{ code, out, stdout, ms, timedOut, error }`. Nunca tira. La salida va a archivos y no a
+ * tuberías: un proceso que el programa deja de fondo hereda la salida, y con tuberías la espera duraría hasta el tope
+ * aunque el programa ya haya terminado. El tope nunca pasa del plazo del escenario; sin plazo, tira (no pude ensayar).
+ */
+function run(cmd, args, { cwd = ROOT, env = process.env, capS = 120 } = {}) {
   const t0 = Date.now();
-  const r = spawnSync(cmd, args, { cwd, env, input, encoding: 'utf8', windowsHide: true, timeout: capS * 1000, maxBuffer: 64 * 1024 * 1024 });
+  const left = Math.floor((deadline - t0) / 1000);
+  if (left <= 0) throw new Error(`se acabó el plazo del escenario (${SCENARIO_CAP_S / 60} min): lo que faltaba no corrió`);
+  const base = path.join(logDir, `run-${++logSeq}`);
+  const fo = fs.openSync(`${base}.out`, 'w');
+  const fe = fs.openSync(`${base}.err`, 'w');
+  let r;
+  try { r = spawnSync(cmd, args, { cwd, env, stdio: ['ignore', fo, fe], windowsHide: true, timeout: Math.min(capS, left) * 1000 }); } finally { fs.closeSync(fo); fs.closeSync(fe); }
+  const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return ''; } };
+  const stdout = read(`${base}.out`);
+  const stderr = read(`${base}.err`);
   const timedOut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
-  return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}`, ms: Date.now() - t0, timedOut, error: r.error && !timedOut ? r.error.message : null };
+  return { code: r.status, out: `${stdout}${stderr}`, stdout, ms: Date.now() - t0, timedOut, error: r.error && !timedOut ? r.error.message : null };
 }
 const tail = (s, n = 12) => String(s || '').replace(/\r/g, '').trim().split('\n').slice(-n).join('\n');
 
@@ -86,12 +107,14 @@ function blocked(report, why) { if (!report.blocked) report.blocked = why; }
  * hay hallazgos con `block`. Fuera de Windows, «no medido» es lo esperado.
  */
 function verdict(report, { isWin = IS_WIN, known = [] } = {}) {
-  const knownFor = (s) => known.find((k) => k.scenario === report.scenario && k.step === s.id) || null;
+  // una anotación tapa sólo la falla que describe: su escenario, su paso y su firma (`match`) en el detalle
+  const knownFor = (s) => known.find((k) => k.scenario === report.scenario && k.step === s.id && new RegExp(k.match).test(s.detail)) || null;
   const all = report.steps.filter((s) => s.status === 'finding');
   // lo que hoy ya falla en main y está anotado con su tarea avisa y no frena; lo nuevo frena (con `block`)
   const findings = all.filter((s) => !knownFor(s));
   const knownFindings = all.filter((s) => knownFor(s)).map((s) => Object.assign({ task: knownFor(s).task }, s));
-  // una falla anotada que ya no falla: la anotación sobra (se dice; no frena)
+  // una falla anotada que ya no falla: la anotación sobra, y con `block` frena (si quedara, taparía la próxima vez que
+  // ese paso se rompa así). La saca el pedido que arregla la falla
   const stale = known.filter((k) => k.scenario === report.scenario && report.steps.some((s) => s.id === k.step && s.status === 'ok'));
   const notMeasured = report.steps.filter((s) => s.status === 'not_measured');
   const measured = report.steps.filter((s) => s.status === 'ok' || s.status === 'finding');
@@ -99,13 +122,16 @@ function verdict(report, { isWin = IS_WIN, known = [] } = {}) {
   if (report.blocked) code = 1;
   else if (!measured.length) code = 1;
   else if (isWin && notMeasured.length) code = 1;
-  else if (findings.length && report.mode === 'block') code = 1;
+  else if ((findings.length || stale.length) && report.mode === 'block') code = 1;
   return { code, findings, knownFindings, stale, notMeasured };
 }
 
 /**
  * Las fallas que hoy ya da main, cada una con su tarea (`windows-pr-known.json`): `{ known }` o `{ problem }`. Una
- * entrada sin tarea, de un escenario o un paso que no existen, o repetida, es un archivo roto: no se ensaya a medias.
+ * entrada sin tarea, sin qué falla, sin su firma (`match`, una expresión que tiene que aparecer en el detalle del
+ * hallazgo), de un escenario o un paso que no existen o que no se anotan, o repetida, es un archivo roto: no se ensaya
+ * a medias. La instalación de cero no se anota: corta su escenario, y el pedido que la arregla pasa solo (instala su
+ * propio árbol). La de la versión publicada sí: instala main, y sin anotarla el arreglo quedaría trabado.
  */
 const KNOWN_FILE = path.join(__dirname, 'windows-pr-known.json');
 const STEP_IDS = Object.freeze({
@@ -114,6 +140,8 @@ const STEP_IDS = Object.freeze({
   'update-published': ['install-published', 'startup-hooks-published', 'update', 'doctor-updated', 'startup-hooks-updated'],
   edges: ['sqlite3-outside-path', 'waiver-key'],
 });
+// los pasos que cortan su escenario y que el pedido que los arregla pasa solo
+const NOT_ANNOTATED = Object.freeze(['install-pwsh', 'install-gitbash']);
 function readKnown(file = KNOWN_FILE) {
   let d = null;
   try { d = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { problem: `no pude leer ${path.basename(file)}: ${e.code || e.message}` }; }
@@ -124,6 +152,8 @@ function readKnown(file = KNOWN_FILE) {
     if (!k || !STEP_IDS[k.scenario] || !STEP_IDS[k.scenario].includes(k.step)) return { problem: `${path.basename(file)}: ${where} no nombra un escenario y un paso que existan` };
     if (!/^T-\d+$/.test(String(k.task || ''))) return { problem: `${path.basename(file)}: ${where} no trae su tarea (\`task\`: T-<número>)` };
     if (!String(k.why || '').trim()) return { problem: `${path.basename(file)}: ${where} no dice qué falla (\`why\`)` };
+    if (NOT_ANNOTATED.includes(k.step)) return { problem: `${path.basename(file)}: ${where} anota la instalación de cero, que no se anota (corta su escenario; el pedido que la arregla pasa solo)` };
+    try { if (!String(k.match || '').trim()) throw new Error('vacía'); new RegExp(k.match); } catch (e) { return { problem: `${path.basename(file)}: ${where} no trae la firma de la falla (\`match\`, una expresión: ${e.message})` }; }
     const key = `${k.scenario}/${k.step}`;
     if (seen.has(key)) return { problem: `${path.basename(file)}: ${key} está dos veces` };
     seen.add(key);
@@ -142,11 +172,11 @@ function publicRepo() {
 }
 
 /**
- * El repo bare de juguete: `main` en `head` con la etiqueta `NEW_TAG`; con `old`, además `OLD_TAG` en ese commit (lo
- * que hoy está publicado). Devuelve la ruta, o tira con el motivo.
+ * El repo bare de juguete: `main` en `head` con la etiqueta `tag` (por defecto `NEW_TAG`); con `old`, además `OLD_TAG`
+ * en ese commit (lo que hoy está publicado). Cada uno en su carpeta (`name`): nada se borra. La ruta, o tira con el motivo.
  */
-function makeBare(work, { head, old = null }) {
-  const bare = path.join(work, 'remote.git');
+function makeBare(work, { head, tag = NEW_TAG, old = null, name = 'remote.git' }) {
+  const bare = path.join(work, name);
   const git = (...a) => {
     const r = run('git', a, { capS: CAP.git });
     if (r.code !== 0) throw new Error(`git ${a.slice(0, 3).join(' ')}: ${tail(r.out, 3) || r.error || 'sin salida'}`);
@@ -154,15 +184,15 @@ function makeBare(work, { head, old = null }) {
   };
   git('clone', '-q', '--bare', '--no-tags', ROOT, bare);
   git('-C', bare, 'update-ref', 'refs/heads/main', head);
-  git('-C', bare, 'tag', NEW_TAG, head);
+  git('-C', bare, 'tag', tag, head);
   if (old) git('-C', bare, 'tag', OLD_TAG, old);
   return bare;
 }
 
 /** Arranca el servidor de juguete sobre el bare: `{ env, stop }` con las variables que apuntan el cliente a él. */
-async function startServer(work, bare) {
+async function startServer(work, bare, dirName = 'server') {
   const { org, name } = publicRepo();
-  const dir = path.join(work, 'server');
+  const dir = path.join(work, dirName);
   fs.mkdirSync(dir, { recursive: true });
   const control = path.join(dir, 'control.json');
   const ports = path.join(dir, 'ports.txt');
@@ -170,6 +200,7 @@ async function startServer(work, bare) {
   const out = fs.openSync(path.join(dir, 'server.out'), 'a');
   const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'tests', 'fixtures', 'toy-release-server.js'), '--repo', bare, '--org', org, '--name', name,
     '--control', control, '--log', path.join(dir, 'requests.log'), '--port-file', ports], { stdio: ['ignore', out, out], windowsHide: true });
+  fs.closeSync(out);
   const stop = () => { try { child.kill(); } catch (_) { /* ya no está */ } };
   for (let i = 0; i < 150 && !fs.existsSync(ports); i++) await new Promise((r) => setTimeout(r, 100));
   if (!fs.existsSync(ports)) { stop(); throw new Error(`el GitHub de juguete no arrancó: ${tail(fs.readFileSync(path.join(dir, 'server.out'), 'utf8'), 3)}`); }
@@ -237,7 +268,7 @@ function stepDoctor(report, { home, label }) {
   if (!fs.existsSync(hj)) return step(report, id, 'finding', 'no hay arnés instalado para diagnosticar');
   const r = run(process.execPath, [hj, 'doctor', '--json'], { env: homeEnv(home), capS: CAP.doctor, cwd: home });
   let d = null;
-  try { d = JSON.parse(r.out.slice(r.out.indexOf('{'))); } catch (_) { d = null; }
+  try { d = JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))); } catch (_) { d = null; }
   if (r.timedOut) return step(report, id, 'finding', `doctor no terminó en ${CAP.doctor} s`, r.ms);
   if (!d || !Array.isArray(d.fail)) return step(report, id, 'finding', `doctor no respondió (salió ${r.code}):\n${tail(r.out, 6)}`, r.ms);
   if (d.fail.length) return step(report, id, 'finding', `doctor con ${d.fail.length} rojo(s):\n${d.fail.map((f) => `- ${typeof f === 'string' ? f : JSON.stringify(f)}`).join('\n')}`, r.ms);
@@ -342,66 +373,82 @@ async function scenarioInstall(report, work, shell) {
  */
 async function scenarioUpdate(report, work) {
   const { head, old } = commits();
-  const server = await startServer(work, makeBare(work, { head: old }));
   const home = makeHome(work, 'update');
-  const old_pipeline = path.join(home, '.claude', '.tycon-pipeline');
-  fs.mkdirSync(old_pipeline, { recursive: true });
-  const env = homeEnv(home, Object.assign({}, server.env, { TYCON_UPDATE_CHANNEL: 'stable', TYCON_UPDATE_APPLY: 'auto' }));
+  fs.mkdirSync(path.join(home, '.claude', '.tycon-pipeline'), { recursive: true });
+  const policy = { TYCON_UPDATE_CHANNEL: 'stable', TYCON_UPDATE_APPLY: 'auto' };
+  // la versión publicada: main en el commit anterior, con el número más bajo
+  const published = await startServer(work, makeBare(work, { head: old, tag: OLD_TAG, name: 'remote-published.git' }), 'server-published');
   try {
     const bash = gitBash();
     if (!bash) return step(report, 'install-published', 'not_measured', 'no encontré el bash de Git');
-    const r = run(bash, [path.join(ROOT, 'scripts', 'setup', 'get-harness.sh').replace(/\\/g, '/'), '--', ...INSTALL_ARGS], { cwd: work, env, capS: CAP.install });
+    const r = run(bash, [path.join(ROOT, 'scripts', 'setup', 'get-harness.sh').replace(/\\/g, '/'), '--', ...INSTALL_ARGS], { cwd: work, env: homeEnv(home, Object.assign({}, published.env, policy)), capS: CAP.install });
     fs.writeFileSync(path.join(work, 'install-published.log'), r.out);
-    if (r.code !== 0 || !fs.existsSync(installedHarness(home))) {
-      // la versión publicada no se pudo instalar: sin ella no hay actualización que ensayar
-      return blocked(report, `no pude instalar la versión publicada (${old.slice(0, 12)}): salió ${r.code}${r.timedOut ? ' (tope)' : ''}\n${tail(r.out, 8)}`);
+    const got = installedRelease(home);
+    // la versión publicada que no se instala es un hallazgo de ese paso (main roto en Windows), no un «no pude
+    // ensayar»: así se puede anotar con su tarea y el pedido que lo arregla no queda trabado. Sin ella no hay
+    // actualización que ensayar
+    if (r.code !== 0 || !got || got.commit !== old) {
+      return step(report, 'install-published', 'finding', `la versión publicada (${old.slice(0, 12)}) no se instaló: salió ${r.code}${r.timedOut ? ` (no terminó en ${CAP.install} s)` : ''}, instalado ${got ? got.commit.slice(0, 12) : 'nada'}\n${tail(r.out, 8)}`, r.ms);
     }
-    step(report, 'install-published', 'ok', `la versión publicada (${old.slice(0, 12)}) instalada en ${Math.round(r.ms / 1000)} s`, r.ms);
+    step(report, 'install-published', 'ok', `la versión publicada (${old.slice(0, 12)}, ${got.version}) instalada en ${Math.round(r.ms / 1000)} s`, r.ms);
     const tree = path.join(home, '.tycon', 'harness');
     fs.writeFileSync(path.join(tree, 'bmad-pilot.json'), `${JSON.stringify({ version: bmadVersion(tree), machines: 'all' })}\n`);
-    await stepHooks(report, { home, label: 'published', work, extra: Object.assign({ TYCON_UPDATE_CHANNEL: 'stable' }, server.env) });
-  } finally { server.stop(); }
-  // la versión nueva: el mismo servidor con main en este árbol
-  fs.rmSync(path.join(work, 'remote.git'), { recursive: true, force: true });
-  fs.rmSync(path.join(work, 'server'), { recursive: true, force: true });
-  const next = await startServer(work, makeBare(work, { head, old }));
+    await stepHooks(report, { home, label: 'published', work, extra: Object.assign({ TYCON_UPDATE_CHANNEL: 'stable' }, published.env) });
+  } finally { published.stop(); }
+  // la versión nueva: otro repo y otro servidor, con main en este árbol y el número siguiente
+  const next = await startServer(work, makeBare(work, { head, tag: NEW_TAG, old, name: 'remote-next.git' }), 'server-next');
   try {
-    const envNext = homeEnv(home, Object.assign({}, next.env, { TYCON_UPDATE_CHANNEL: 'stable', TYCON_UPDATE_APPLY: 'auto' }));
-    const r = run(process.execPath, [installedHarness(home), 'update', '--yes'], { cwd: home, env: envNext, capS: CAP.update, input: '' });
+    const r = run(process.execPath, [installedHarness(home), 'update', '--yes'], { cwd: home, env: homeEnv(home, Object.assign({}, next.env, policy)), capS: CAP.update });
     fs.writeFileSync(path.join(work, 'update.log'), r.out);
-    const now = installedVersion(home);
+    const now = installedRelease(home);
+    const want = NEW_TAG.slice(1);
+    // actualizada = el commit instalado es el de este árbol, con su número; «al día» con otro commit es no haber actualizado
     if (r.timedOut) step(report, 'update', 'finding', `el actualizador de la versión vieja no terminó en ${CAP.update} s`, r.ms);
-    else if (r.code !== 0 || now !== NEW_TAG.slice(1)) step(report, 'update', 'finding', `el actualizador de la versión vieja salió ${r.code} y la máquina quedó en ${now || 'una versión que no se lee'} (se esperaba ${NEW_TAG.slice(1)}):\n${tail(r.out)}`, r.ms);
-    else step(report, 'update', 'ok', `actualizada a este árbol en ${Math.round(r.ms / 1000)} s`, r.ms);
+    else if (r.code !== 0 || !now || now.commit !== head || now.version !== want) {
+      step(report, 'update', 'finding', `el actualizador de la versión vieja salió ${r.code} y la máquina quedó en ${now ? `${now.commit.slice(0, 12)} (${now.version})` : 'una versión que no se lee'}; se esperaba ${head.slice(0, 12)} (${want}):\n${tail(r.out)}`, r.ms);
+    } else step(report, 'update', 'ok', `actualizada de ${old.slice(0, 12)} a este árbol (${head.slice(0, 12)}, ${want}) en ${Math.round(r.ms / 1000)} s`, r.ms);
     stepDoctor(report, { home, label: 'updated' });
     await stepHooks(report, { home, label: 'updated', work, extra: Object.assign({ TYCON_UPDATE_CHANNEL: 'stable' }, next.env) });
   } finally { next.stop(); }
+}
+/** Lo que dice la versión instalada de sí misma: `{ commit, version }` de `.tycon-release.json`, o null. */
+function installedRelease(home) {
+  try {
+    const d = JSON.parse(fs.readFileSync(path.join(home, '.tycon', 'harness', '.tycon-release.json'), 'utf8'));
+    return typeof d.commit === 'string' ? { commit: d.commit, version: String(d.version || '') } : null;
+  } catch (_) { return null; }
 }
 // la versión de BMAD 7 que trae el árbol (la del piloto tiene que ser ésa), o la de la liberación
 function bmadVersion(tree) {
   try { return JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'publishing', 'third-party-skills.json'), 'utf8')).bmad7.version || '7.1.0'; } catch (_) { return '7.1.0'; }
 }
-function installedVersion(home) {
-  try { return JSON.parse(fs.readFileSync(path.join(home, '.tycon', 'harness', 'version.json'), 'utf8')).version || null; } catch (_) { return null; }
-}
 
-/** sqlite3.exe de verdad: el del PATH, o el de Chocolatey (lo instala si hace falta). null si no hay forma. */
-function realSqlite() {
+/**
+ * sqlite3.exe de verdad: el del PATH; si no, en la CI, el de Chocolatey (instalarlo, con un reintento). Fuera de la CI
+ * no se instala nada en la máquina. `{ bin }` o `{ why }`.
+ */
+function realSqlite({ ci = process.env.GITHUB_ACTIONS === 'true' } = {}) {
   const where = run('where.exe', ['sqlite3.exe'], { capS: 30 });
-  if (where.code === 0) return where.out.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
-  const choco = run('choco', ['install', 'sqlite', '-y', '--no-progress'], { capS: CAP.sqlite });
-  if (choco.code !== 0) return null;
+  const first = where.code === 0 ? where.stdout.split(/\r?\n/).map((x) => x.trim()).find(Boolean) : null;
+  if (first) return { bin: first };
+  if (!ci) return { why: 'no hay sqlite3.exe en el PATH, y fuera de la CI no instalo nada en esta máquina' };
+  let last = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    last = run('choco', ['install', 'sqlite', '-y', '--no-progress'], { capS: CAP.sqlite });
+    if (last.code === 0) break;
+  }
+  if (last.code !== 0) return { why: `Chocolatey no pudo instalar sqlite (dos intentos, salió ${last.code}): ${tail(last.out, 3)}` };
   // la carpeta de instalación por defecto de Chocolatey (la de los agentes de GitHub)
   const lib = path.join(process.env.ProgramData || 'C:\\ProgramData', 'chocolatey', 'lib', 'SQLite', 'tools');
   const found = (function walk(d) {
     for (const e of (() => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return []; } })()) {
-      const p = path.join(d, e.name);
-      if (e.isFile() && e.name.toLowerCase() === 'sqlite3.exe') return p;
-      if (e.isDirectory()) { const f = walk(p); if (f) return f; }
+      const f = path.join(d, e.name);
+      if (e.isFile() && e.name.toLowerCase() === 'sqlite3.exe') return f;
+      if (e.isDirectory()) { const g = walk(f); if (g) return g; }
     }
     return null;
   }(lib));
-  return found;
+  return found ? { bin: found } : { why: `Chocolatey instaló sqlite pero no encontré sqlite3.exe en ${lib}` };
 }
 
 /**
@@ -411,22 +458,24 @@ function realSqlite() {
 function stepSqlite(report, work) {
   if (!IS_WIN) return step(report, 'sqlite3-outside-path', 'not_measured', 'la carpeta de paquetes de winget es de Windows');
   const real = realSqlite();
-  if (!real) return blocked(report, 'no pude conseguir un sqlite3.exe (ni en el PATH ni con Chocolatey): sin él no hay nada que buscar');
+  if (!real.bin) return blocked(report, `no pude conseguir un sqlite3.exe: ${real.why}. Sin él no hay nada que buscar`);
   const local = path.join(work, 'localappdata');
   const pkg = path.join(local, 'Microsoft', 'WinGet', 'Packages', 'SQLite.SQLite_Microsoft.Winget.Source_8wekyb3d8bbwe');
   fs.mkdirSync(pkg, { recursive: true });
-  fs.copyFileSync(real, path.join(pkg, 'sqlite3.exe'));
-  // el PATH del proceso sin ninguna carpeta con sqlite3 (las de la máquina siguen en el PATH del registro, como en la VM)
+  fs.copyFileSync(real.bin, path.join(pkg, 'sqlite3.exe'));
+  // el PATH del proceso sin ninguna carpeta con sqlite3, y la búsqueda sin el PATH del registro (en el agente ya trae el
+  // sqlite3 de Chocolatey): lo único que queda es la carpeta de winget, el caso de la VM
   const dirs = String(process.env.Path || process.env.PATH || '').split(';').filter((d) => d && !fs.existsSync(path.join(d, 'sqlite3.exe')));
   const env = Object.assign({}, process.env, { LOCALAPPDATA: local });
   delete env.PATH;
   env.Path = dirs.join(';');
-  const probe = `const u=require(${JSON.stringify(path.join(ROOT, 'scripts', 'setup', 'engram-upgrade.js'))});process.stdout.write(JSON.stringify(u.findSqlite()))`;
+  const probe = `const u=require(${JSON.stringify(path.join(ROOT, 'scripts', 'setup', 'engram-upgrade.js'))});process.stdout.write(JSON.stringify(u.findSqlite({regDirs:()=>[]})))`;
   const r = run(process.execPath, ['-e', probe], { env, capS: 60 });
   let f = null;
-  try { f = JSON.parse(r.out.trim().split(/\r?\n/).pop()); } catch (_) { f = null; }
+  try { f = JSON.parse(r.stdout.trim().split(/\r?\n/).pop()); } catch (_) { f = null; }
   if (!f) return step(report, 'sqlite3-outside-path', 'finding', `engram-upgrade.js no encontró sqlite3 fuera del PATH del proceso (salió ${r.code}):\n${tail(r.out, 4)}`, r.ms);
   if (!f.outside) return step(report, 'sqlite3-outside-path', 'finding', `encontró ${f.bin} como si estuviera en el PATH del proceso, que no lo tiene`, r.ms);
+  if (path.resolve(path.dirname(f.bin)).toLowerCase() !== path.resolve(pkg).toLowerCase()) return step(report, 'sqlite3-outside-path', 'finding', `encontró ${f.bin}, no el de la carpeta de paquetes de winget (${pkg})`, r.ms);
   return step(report, 'sqlite3-outside-path', 'ok', `lo encontró fuera del PATH: ${f.bin}`, r.ms);
 }
 
@@ -449,7 +498,7 @@ function stepWaiverKey(report) {
 const ICON = { ok: '✅', finding: '🔴', not_measured: '⚪' };
 function renderMarkdown(report, v) {
   const head = report.blocked ? '❌ NO PUDE ENSAYAR'
-    : v.code ? `❌ ${v.findings.length ? `${v.findings.length} hallazgo(s) nuevo(s), modo block` : 'no midió'}`
+    : v.code ? `❌ ${v.findings.length ? `${v.findings.length} hallazgo(s) nuevo(s), modo block` : v.stale.length ? 'una falla anotada ya no falla: sacá su anotación' : 'no midió'}`
       : v.findings.length ? `⚠️ ${v.findings.length} hallazgo(s) — modo warn: avisa y no frena`
         : v.knownFindings.length ? `⚠️ sólo fallas que main ya tiene, anotadas con su tarea (${v.knownFindings.map((k) => k.task).join(', ')})` : '✅ sin hallazgos';
   const out = [`## Windows en cada pedido · ${report.scenario}`, '', `${head} · ${report.platform} · Node ${report.node}`, ''];
@@ -459,7 +508,7 @@ function renderMarkdown(report, v) {
     out.push(`- ${taskOf(s) ? '🟠' : ICON[s.status] || '·'} **${s.id}**${taskOf(s) ? ` (ya falla en main: ${taskOf(s)})` : ''}${s.ms !== null ? ` (${(s.ms / 1000).toFixed(1)} s)` : ''}: ${s.detail.split('\n')[0]}`);
     for (const l of s.detail.split('\n').slice(1)) out.push(`  ${l}`);
   }
-  for (const k of v.stale) out.push('', `ℹ️ ${k.scenario}/${k.step} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task}).`);
+  for (const k of v.stale) out.push('', `${report.mode === 'block' ? '❌' : 'ℹ️'} ${k.scenario}/${k.step} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task}); si quedara, taparía la próxima vez que se rompa así.`);
   for (const [label, h] of Object.entries(report.hooks || {})) {
     out.push('', `### Ganchos de arranque · ${label}: ${h.count}, ${(h.wall_ms / 1000).toFixed(1)} s a la vez`, '', '| gancho | s | salida |', '|---|---|---|');
     for (const e of [...h.each].sort((a, b) => b.ms - a.ms)) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.timed_out ? 'tope' : e.code} |`);
@@ -471,8 +520,10 @@ function renderMarkdown(report, v) {
  * La carpeta de trabajo: nueva o vacía (nada de lo que ya hay se pisa ni se borra), y nunca la carpeta de usuario, el
  * árbol que se prueba ni una que los contenga. El motivo, o null.
  */
-function workProblem(dir, { home = os.homedir(), root = path.resolve(ROOT) } = {}) {
-  const inside = (a, b) => a === b || a.startsWith(b.endsWith(path.sep) ? b : `${b}${path.sep}`);
+function workProblem(dir, { home = os.homedir(), root = path.resolve(ROOT), isWin = IS_WIN } = {}) {
+  // en Windows las rutas no distinguen mayúsculas: D:\\a y d:\\a son la misma carpeta
+  const norm = (x) => (isWin ? String(x).toLowerCase() : String(x));
+  const inside = (a, b) => { const x = norm(a); const y = norm(b); return x === y || x.startsWith(y.endsWith(path.sep) ? y : `${y}${path.sep}`); };
   if (inside(home, dir) || inside(root, dir) || inside(dir, root)) return `la carpeta de trabajo (${dir}) no puede ser ni contener la carpeta de usuario o el árbol que se prueba`;
   let entries = null;
   try { entries = fs.readdirSync(dir); } catch (e) { if (e.code !== 'ENOENT') return `no pude leer la carpeta de trabajo (${dir}): ${e.code || e.message}`; }
@@ -483,15 +534,19 @@ function workProblem(dir, { home = os.homedir(), root = path.resolve(ROOT) } = {
 async function main(argv) {
   const scenario = opt(argv, '--scenario');
   const work = opt(argv, '--work');
-  const mode = opt(argv, '--mode') || 'warn';
+  // sin modo no se supone ninguno: «avisar» por descuido dejaría pasar lo que el dueño eligió frenar
+  const mode = opt(argv, '--mode');
   if (!SCENARIOS.includes(scenario) || !work || !MODES.includes(mode)) {
-    console.error(`uso: node scripts/ci/windows-pr.js --scenario <${SCENARIOS.join('|')}> --work <carpeta> [--mode ${MODES.join('|')}]`);
+    console.error(`uso: node scripts/ci/windows-pr.js --scenario <${SCENARIOS.join('|')}> --work <carpeta> --mode <${MODES.join('|')}>`);
     return 2;
   }
   const dir = path.resolve(work);
   const problem = workProblem(dir);
   if (problem) { console.error(`windows-pr: ${problem}`); return 2; }
   fs.mkdirSync(dir, { recursive: true });
+  logDir = path.join(dir, 'logs');
+  fs.mkdirSync(logDir);
+  deadline = Date.now() + SCENARIO_CAP_S * 1000;
   const report = newReport(scenario, mode);
   const list = readKnown();
   if (list.problem) blocked(report, list.problem);
@@ -517,6 +572,7 @@ function finish(report, dir, list) {
   try { fs.writeFileSync(path.join(dir, 'windows-pr.json'), `${JSON.stringify(Object.assign({}, report, { exit: v.code }), null, 2)}\n`); } catch (_) { /* el reporte ya salió */ }
   if (process.env.GITHUB_STEP_SUMMARY) { try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md); } catch (_) { /* el reporte ya salió arriba */ } }
   for (const f of v.findings) console.log(`::${v.code ? 'error' : 'warning'}::${scenario} · ${f.id}: ${f.detail.split('\n')[0]}`);
+  for (const k of v.stale) console.log(`::${report.mode === 'block' ? 'error' : 'warning'}::${scenario} · ${k.step} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task})`);
   for (const f of v.knownFindings) console.log(`::warning::${scenario} · ${f.id} (ya falla en main, ${f.task}): ${f.detail.split('\n')[0]}`);
   if (report.blocked) console.log(`::error::${scenario}: no pude ensayar — ${report.blocked.split('\n')[0]}`);
   return v.code;

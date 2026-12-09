@@ -43,8 +43,8 @@ test('T2 veredicto: un hallazgo frena con block y avisa con warn', () => {
   assert.deepStrictEqual(warn.findings.map((f) => f.id), ['doctor-pwsh']);
 });
 
-test('T3 veredicto: una falla que main ya tiene, anotada con su tarea, avisa y no frena; otra, sí', () => {
-  const known = [{ scenario: 'update-published', step: 'doctor-updated', task: 'T-710', why: 'x' }];
+test('T3 veredicto: una falla que main ya tiene, anotada con su tarea y su firma, avisa y no frena; otra, sí', () => {
+  const known = [{ scenario: 'update-published', step: 'doctor-updated', task: 'T-710', why: 'x', match: 'doctor-updated finding' }];
   const steps = [['install-published', 'ok'], ['update', 'ok'], ['doctor-updated', 'finding']];
   const v = W.verdict(report('update-published', 'block', steps), { isWin: true, known });
   assert.strictEqual(v.code, 0);
@@ -57,10 +57,18 @@ test('T3 veredicto: una falla que main ya tiene, anotada con su tarea, avisa y n
   assert.strictEqual(otroEscenario.code, 1);
 });
 
-test('T3 veredicto: una falla anotada que ya no falla se dice, y no frena', () => {
-  const known = [{ scenario: 'update-published', step: 'doctor-updated', task: 'T-710', why: 'x' }];
+test('T3 veredicto: otra falla en el paso anotado (otra firma) frena', () => {
+  const known = [{ scenario: 'update-published', step: 'doctor-updated', task: 'T-710', why: 'x', match: 'copia fija de arranque incompleta' }];
+  const v = W.verdict(report('update-published', 'block', [['update', 'ok'], ['doctor-updated', 'finding']]), { isWin: true, known });
+  assert.strictEqual(v.code, 1);
+  assert.deepStrictEqual(v.findings.map((f) => f.id), ['doctor-updated']);
+});
+
+test('T3 veredicto: una falla anotada que ya no falla frena con block (la anotación taparía la próxima) y avisa con warn', () => {
+  const known = [{ scenario: 'update-published', step: 'doctor-updated', task: 'T-710', why: 'x', match: 'x' }];
+  assert.strictEqual(W.verdict(report('update-published', 'warn', [['update', 'ok'], ['doctor-updated', 'ok']]), { isWin: true, known }).code, 0);
   const v = W.verdict(report('update-published', 'block', [['update', 'ok'], ['doctor-updated', 'ok']]), { isWin: true, known });
-  assert.strictEqual(v.code, 0);
+  assert.strictEqual(v.code, 1);
   assert.deepStrictEqual(v.stale.map((k) => k.task), ['T-710']);
   assert.match(W.renderMarkdown(report('update-published', 'block', [['doctor-updated', 'ok']]), v), /ya no falla: sacá su anotación/);
 });
@@ -71,11 +79,16 @@ test('T4 la lista de fallas conocidas del árbol se lee y cada entrada trae su t
   for (const k of r.known) assert.match(k.task, /^T-\d+$/);
 });
 
-test('T4 una lista rota no se usa: sin tarea, sin qué falla, un paso que no existe o repetida', () => {
+test('T4 una lista rota no se usa: sin tarea, sin qué falla, sin firma, la instalación de cero, un paso que no existe o repetida', () => {
   const d = tmp();
   const f = path.join(d, 'known.json');
-  const ok = { scenario: 'edges', step: 'waiver-key', task: 'T-1', why: 'x' };
+  const ok = { scenario: 'edges', step: 'waiver-key', task: 'T-1', why: 'x', match: 'rojo' };
+  fs.writeFileSync(f, JSON.stringify({ known: [ok, Object.assign({}, ok, { scenario: 'update-published', step: 'install-published' })] }));
+  assert.strictEqual(W.readKnown(f).problem, undefined);
   const cases = [
+    [{ known: [Object.assign({}, ok, { match: '' })] }, /firma de la falla/],
+    [{ known: [Object.assign({}, ok, { match: '(' })] }, /firma de la falla/],
+    [{ known: [Object.assign({}, ok, { scenario: 'install-pwsh', step: 'install-pwsh' })] }, /instalación de cero/],
     [{ known: [Object.assign({}, ok, { task: '' })] }, /tarea/],
     [{ known: [Object.assign({}, ok, { why: ' ' })] }, /qué falla/],
     [{ known: [Object.assign({}, ok, { step: 'doctor-pwsh' })] }, /no nombra un escenario y un paso/],
@@ -104,13 +117,16 @@ test('T5 la carpeta de trabajo: nueva o vacía, y nunca la de usuario, el árbol
   fs.writeFileSync(path.join(lleno, 'algo'), 'x');
   assert.match(String(W.workProblem(lleno, { home, root })), /ya tiene cosas/);
   assert.strictEqual(W.workProblem(path.join(d, 'nueva'), { home, root }), null);
+  // en Windows la misma carpeta con otras mayúsculas es la misma
+  assert.match(String(W.workProblem(path.join(root, 'x').toUpperCase(), { home, root, isWin: true })), /carpeta de usuario o el árbol/);
   fs.rmSync(d, { recursive: true, force: true });
 });
 
 test('T5 un error de uso sale 2 y no arma ninguna carpeta', () => {
   const d = tmp();
   const work = path.join(d, 'trabajo');
-  for (const args of [['--scenario', 'otro', '--work', work], ['--scenario', 'edges'], ['--scenario', 'edges', '--work', work, '--mode', 'avisar']]) {
+  // sin --mode no se supone «avisar»: es un error de uso
+  for (const args of [['--scenario', 'otro', '--work', work, '--mode', 'block'], ['--scenario', 'edges', '--mode', 'block'], ['--scenario', 'edges', '--work', work, '--mode', 'avisar'], ['--scenario', 'edges', '--work', work]]) {
     const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
     assert.strictEqual(r.status, 2, r.stderr);
   }
