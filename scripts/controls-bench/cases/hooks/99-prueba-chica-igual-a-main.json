@@ -5,47 +5,69 @@
       "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "_por_que": "T-698 (8/12): `node --test bash-write-variables.test.js`, desde una copia del arnés con el archivo igual a main, frenaba como «constancia escrita a mano»: el freno leía el texto entero de la prueba y tomaba como escrituras suyas los comandos que la prueba le pasa al freno como casos. Lo revisado (los mismos bytes que main en la misma ruta) ya no se lee entero si es una prueba; cambiada, sí.",
+      "_por_que": "T-698 (8/12): `node --test bash-write-variables.test.js`, desde una copia del arnés con el archivo igual a main, frenaba como «constancia escrita a mano»: el freno leía el texto entero de la prueba y tomaba como escrituras suyas los comandos que la prueba le pasa al freno como casos. Lo revisado (los mismos bytes que main en la misma ruta) ya no se lee entero si es una prueba; cambiada, sí. El main contra el que se compara es el del árbol del freno: el caso arma su propia copia del arnés (el freno, sus bibliotecas y la prueba, en un clon con su origin/main) y corre el freno desde ahí, así mide lo mismo donde sea que corra el banco. Antes comparaba contra el main del árbol del banco, y en el árbol armado del privado (que a propósito no declara la punta del público como main) frenaba sin que el freno estuviera mal: rojo de la validación 18361 del pedido 7603.",
       "cases": [
         {
           "id": "prueba-chica-igual-a-main-pasa",
           "type": "must-not-block",
-          "tools": ["claude"],
+          "tools": [
+            "claude"
+          ],
           "asymmetry": "Par del caso must-block (tools:['claude']).",
           "setup": [
+            "mkdir -p fuente/skills/tycon-pipeline fuente/scripts/setup",
+            "cp -R ${SKILLS}/skills/tycon-pipeline/scripts fuente/skills/tycon-pipeline/ && rm -rf fuente/skills/tycon-pipeline/scripts/tests && mkdir -p fuente/skills/tycon-pipeline/scripts/tests && cp ${SKILLS}/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js fuente/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js",
+            "cp -R ${TCG}/scripts/lib fuente/scripts/ && cp -R ${TCG}/scripts/setup/harness fuente/scripts/setup/",
+            "git -C fuente init -q -b main && git -C fuente add -A && git -C fuente -c user.email=b@acme.test -c user.name=b commit -q -m main && git clone -q fuente arnes && rm -rf fuente",
             "git init -q -b main .",
-            "mkdir -p skills/tycon-pipeline/scripts/tests",
-            "git -C ${SKILLS} show origin/main:skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js > skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js 2>/dev/null || cp ${SKILLS}/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js skills/tycon-pipeline/scripts/tests/"
+            "mkdir -p skills/tycon-pipeline/scripts/tests && cp arnes/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js"
           ],
           "stdin": {
             "session_id": "bench-prueba-igual-a-main",
             "tool_name": "Bash",
-            "tool_input": { "command": "node --test skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js" },
+            "tool_input": {
+              "command": "node --test skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js"
+            },
             "cwd": "${FIXTURE}"
           },
-          "expect": { "exit": 0 }
+          "expect": {
+            "exit": 0
+          },
+          "script": "${FIXTURE}/arnes/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
+          "timeout_s": 40
         },
         {
           "id": "prueba-chica-cambiada-frena",
           "type": "must-block",
-          "tools": ["claude"],
+          "tools": [
+            "claude"
+          ],
           "asymmetry": "Bajo Codex el freno no frena.",
           "setup": [
+            "mkdir -p fuente/skills/tycon-pipeline fuente/scripts/setup",
+            "cp -R ${SKILLS}/skills/tycon-pipeline/scripts fuente/skills/tycon-pipeline/ && rm -rf fuente/skills/tycon-pipeline/scripts/tests && mkdir -p fuente/skills/tycon-pipeline/scripts/tests && cp ${SKILLS}/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js fuente/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js",
+            "cp -R ${TCG}/scripts/lib fuente/scripts/ && cp -R ${TCG}/scripts/setup/harness fuente/scripts/setup/",
+            "git -C fuente init -q -b main && git -C fuente add -A && git -C fuente -c user.email=b@acme.test -c user.name=b commit -q -m main && git clone -q fuente arnes && rm -rf fuente",
             "git init -q -b main .",
-            "mkdir -p skills/tycon-pipeline/scripts/tests",
-            "git -C ${SKILLS} show origin/main:skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js > skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js 2>/dev/null || cp ${SKILLS}/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js skills/tycon-pipeline/scripts/tests/",
+            "mkdir -p skills/tycon-pipeline/scripts/tests && cp arnes/skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js",
             "echo '// cambiada' >> skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js"
           ],
           "stdin": {
             "session_id": "bench-prueba-igual-a-main",
             "tool_name": "Bash",
-            "tool_input": { "command": "node --test skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js" },
+            "tool_input": {
+              "command": "node --test skills/tycon-pipeline/scripts/tests/bash-write-variables.test.js"
+            },
             "cwd": "${FIXTURE}"
           },
           "expect": {
             "exit": 2,
-            "stderr_re": ["constancia de cambio de control no se escribe a mano"]
-          }
+            "stderr_re": [
+              "constancia de cambio de control no se escribe a mano"
+            ]
+          },
+          "script": "${FIXTURE}/arnes/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
+          "timeout_s": 40
         }
       ]
     }
