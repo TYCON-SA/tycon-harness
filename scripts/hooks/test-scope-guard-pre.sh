@@ -241,8 +241,8 @@ Escribí los archivos o el filtro literales, uno por comando.
 
 Comando: $1
 
-Motivo: comando de test SIN scope. La full-suite sin filtro paraleliza en ~cores-1
-workers y en esta máquina (8c/16GB) ya la congeló 2 veces (swap thrash).
+Motivo: comando de test SIN scope. La suite completa sin filtro corre en paralelo en casi todos los
+núcleos, y en una máquina de 8 núcleos y 16 GB ya la dejó congelada 2 veces (se quedó sin memoria).
 ${_variable}
 Regla (test-execution-discipline.md):
   - Iterando → SOLO el archivo tocado, con filtro:
