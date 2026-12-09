@@ -79,8 +79,7 @@ const POLL_MS = 50;
 // puede ser otra carpeta que USERPROFILE); un entorno armado aparte (las pruebas) trae la suya
 function stateDir(env = process.env) {
   const home = env === process.env ? os.homedir() : (env.HOME || env.USERPROFILE || os.homedir());
-  try { return require(path.join(HOOKS_DIR, '..', 'setup', 'harness', 'tycon-home.js')).stateDir(home); }
-  catch (_) { return path.join(home, '.claude', '.tycon-pipeline'); }
+  return require(path.join(HOOKS_DIR, '..', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
 }
 const runsRoot = (env) => path.join(stateDir(env), 'startup-notices');
 const listPath = (tool, env) => path.join(stateDir(env), `startup-notices.${tool === 'codex' ? 'codex' : 'claude'}.json`);

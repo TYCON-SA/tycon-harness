@@ -31,8 +31,10 @@ function box(notices, { list = true, hooksList = null } = {}) {
   const dir = tmp('startup-notices-');
   const hooks = path.join(dir, 'tree', 'scripts', 'hooks');
   fs.mkdirSync(hooks, { recursive: true });
-  fs.mkdirSync(path.join(dir, 'tree', 'scripts', 'setup'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'tree', 'scripts', 'setup', 'harness'), { recursive: true });
   fs.copyFileSync(HOOK, path.join(hooks, 'startup-notices.js'));
+  // la carpeta del estado la da tycon-home.js, que en el arnés está siempre al lado del gancho
+  fs.copyFileSync(path.join(path.dirname(HOOK), '..', 'setup', 'harness', 'tycon-home.js'), path.join(dir, 'tree', 'scripts', 'setup', 'harness', 'tycon-home.js'));
   for (const [name, src] of Object.entries(notices)) fs.writeFileSync(path.join(hooks, name), src);
   const home = path.join(dir, 'home');
   const state = path.join(home, '.claude', '.tycon-pipeline');
@@ -396,7 +398,7 @@ test('T21 SinCorredorDeFondo_UnAvisoLentoNoSeLlevaLaSalida_YElHijoTrabadoMuere',
   });
   const childPidFile = path.join(b.dir, 'hijo.pid');
   const shim = path.join(b.dir, 'sin-corredor.js');
-  fs.writeFileSync(shim, `const cp = require('child_process'); cp.spawn = () => { throw Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' }); }; require(${JSON.stringify(b.hook)}).main();`);
+  fs.writeFileSync(shim, `const cp = require('child_process'); cp.spawn = () => { throw Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' }); }; require(require('path').join(__dirname, 'tree', 'scripts', 'hooks', 'startup-notices.js')).main();`);
   const r = spawnSync(process.execPath, [shim], {
     input: JSON.stringify({ session_id: 's1', hook_event_name: 'SessionStart', source: 'startup', cwd: b.dir }), encoding: 'utf8', windowsHide: true, timeout: 30000,
     env: Object.assign({}, process.env, { HOME: b.home, USERPROFILE: b.home, TYCON_HOME: path.join(b.dir, 'no-own-home'), TYCON_NOTICES_WAIT_MS: '1500', CHILD_PROCESS_FILE: childPidFile }),
@@ -452,7 +454,7 @@ test('T23 SinCorredorYTrabado_ElProximoMensajeTraeTodoUnaVez', { skip: process.p
   spawnSync('mkfifo', [fifo]);
   const b = box({ 'rapido.js': `console.log('RÁPIDO');`, 'cae.js': `process.exit(4);`, 'tuberia.js': `require('fs').readFileSync(${JSON.stringify(fifo)});` });
   const shim = path.join(b.dir, 'sin-corredor.js');
-  fs.writeFileSync(shim, `const cp = require('child_process'); cp.spawn = () => { throw Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' }); }; require(${JSON.stringify(b.hook)}).main();`);
+  fs.writeFileSync(shim, `const cp = require('child_process'); cp.spawn = () => { throw Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' }); }; require(require('path').join(__dirname, 'tree', 'scripts', 'hooks', 'startup-notices.js')).main();`);
   const env = { TYCON_NOTICES_WAIT_MS: '1000' };
   const t0 = Date.now();
   spawnSync(process.execPath, [shim], {
