@@ -253,3 +253,42 @@ test('T719e Relaunch_Cli: --mode llega desde la línea de comandos y el uso lo n
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'coordination.js'), 'nada-de-esto'], { encoding: 'utf8' });
   assert.match(r.stderr, /relaunch --id <id> \[--mode <modo>\]/);
 });
+
+// ── Una apertura que el lanzador no llegó a crear libera su lugar en el tope ──
+// El freno de sesiones anota la apertura en opened.json antes de que corra el lanzador. Con «Workspace not trusted» el
+// lanzador sale sin crear la ficha de fondo, y la anotación no tiene que ocupar su lugar los diez minutos de la ventana.
+function opened(t, rows) {
+  const dir = path.join(stateDir(t.home), 'coordination');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'opened.json'), JSON.stringify(rows));
+}
+const counted = (t, now = NOW) => C.status({ ...t.opts, now, noTranscripts: true }).working.map((w) => w.session);
+
+test('T719f OpenFailed_LiberaElTope: sin ficha de fondo pasado su plazo no cuenta; con ficha, o recién anotada, cuenta', () => {
+  // 🔴 mutación: sin openFailed, «Workspace not trusted» deja la apertura en el tope diez minutos
+  const t = toy();
+  job(t, 'eeee0001', { mode: 'auto', name: 'Otra' });
+  const cwd = path.join(t.root, 'sin-aprobar');
+  opened(t, [{ name: 'Juguete', cwd, at: NOW - 60000 }]);
+  assert.ok(!counted(t).includes('Juguete'), '«Workspace not trusted»: el lanzador falló y no creó la ficha');
+  opened(t, [{ name: 'Juguete', cwd, at: NOW - 10000 }]);
+  assert.ok(counted(t).includes('Juguete'), 'dentro de su plazo cuenta: el lanzador puede estar arrancando');
+  // el lanzador la creó (ficha con su nombre, desde que se anotó) pero todavía no escribió su archivo de sesión
+  job(t, 'eeee0002', { mode: 'auto', name: 'Juguete', raw: JSON.stringify({ name: 'Juguete', createdAt: new Date(NOW - 50000).toISOString(), respawnFlags: [] }) });
+  opened(t, [{ name: 'Juguete', cwd, at: NOW - 60000 }]);
+  assert.ok(counted(t).includes('Juguete'), 'con su ficha cuenta hasta que aparezca su sesión');
+  // una ficha vieja con el mismo nombre (de una sesión de ayer) no la salva
+  const t2 = toy();
+  job(t2, 'eeee0003', { raw: JSON.stringify({ name: 'Juguete', createdAt: new Date(NOW - 86400000).toISOString(), respawnFlags: [] }) });
+  opened(t2, [{ name: 'Juguete', cwd, at: NOW - 60000 }]);
+  assert.ok(!counted(t2).includes('Juguete'));
+  // sin poder leer las fichas (no hay carpeta de fichas, o una está rota), sigue contando: del lado seguro
+  const t3 = toy();
+  opened(t3, [{ name: 'Juguete', cwd, at: NOW - 60000 }]);
+  assert.ok(counted(t3).includes('Juguete'), 'sin carpeta de fichas no se sabe');
+  job(t3, 'eeee0004', { raw: '{ roto' });
+  assert.ok(counted(t3).includes('Juguete'), 'con una ficha que no se lee no se sabe');
+  // pasados los diez minutos de siempre, tampoco cuenta (como antes)
+  opened(t3, [{ name: 'Juguete', cwd, at: NOW - 11 * 60000 }]);
+  assert.ok(!counted(t3).includes('Juguete'));
+});

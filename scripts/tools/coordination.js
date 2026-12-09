@@ -331,6 +331,32 @@ function recentOpened(home, now, problems) {
   return valid.filter((o) => now - o.at < OPENED_WINDOW_MS);
 }
 
+// Cuánto tiene el lanzador para crear la ficha de fondo de una sesión anotada en `opened.json`: su plazo, con margen.
+const OPENED_LAUNCH_GRACE_MS = 45000;
+
+/**
+ * ¿La apertura anotada `o` falló? Sí si pasó su plazo y Claude Code no creó ninguna ficha de fondo con ese nombre desde
+ * que se anotó (`<carpeta de Claude>/jobs/<id>/state.json`, que el lanzador escribe al arrancar la sesión). El freno de
+ * sesiones la anota antes de que corra el lanzador: una que falla («Workspace not trusted») no tiene que ocupar su lugar
+ * en el tope toda la ventana. Sin poder leer las fichas, no falló: sigue contando, del lado seguro.
+ */
+function openFailed(home, o, now) {
+  if (now - o.at < OPENED_LAUNCH_GRACE_MS) return false;
+  const jobs = path.join(claudeDir(home), 'jobs');
+  let dirs;
+  try { dirs = fs.readdirSync(jobs); } catch { return false; }
+  for (const d of dirs) {
+    let j;
+    try { j = JSON.parse(fs.readFileSync(path.join(jobs, d, 'state.json'), 'utf8')); } catch (e) {
+      if (e && e.code === 'ENOENT') continue;
+      return false;
+    }
+    const at = Date.parse(j && j.createdAt);
+    if (j && j.name === o.name && (!Number.isFinite(at) || at >= o.at - LAUNCHED_EARLY_MS)) return false;
+  }
+  return true;
+}
+
 // La sesión anotó hace poco qué hace (`marker.js doing`): no está quieta, aunque su archivo diga `idle`.
 // Con `waitMs`, una nota que dice que espera algo (`--waiting-for`) vale sólo ese rato: una espera anotada no puede callar
 // por horas el aviso de quieta (una sesión esperó así 7 h 40 min a un agente trabado, y nadie se enteró).
@@ -957,7 +983,10 @@ function status(opts = {}) {
     else if (ago < 0) waiting.push({ session, sid: c.id, why: 'Codex, fecha de actividad en el futuro; no sé si espera un permiso' });
   }
   for (const o of opened) {
-    if (!alive.has(o.name)) working.push({ session: o.name, sid: null, why: 'recién abierta, todavía sin archivo de sesión', since: o.at });
+    if (alive.has(o.name)) continue;
+    // la apertura que el lanzador no llegó a crear (la carpeta sin aprobar, un error al arrancar) libera su lugar
+    if (openFailed(home, o, now)) continue;
+    working.push({ session: o.name, sid: null, why: 'recién abierta, todavía sin archivo de sesión', since: o.at });
   }
   const adversarial = inFlight(markers, nameOf, home).map(({ sid, ...a }) => a);
   const r = recipe({ home, arnes: opts.arnes, env });

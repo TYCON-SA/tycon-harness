@@ -120,7 +120,9 @@ nothing and says how to update it (with `sudo`, it asks for the dev's password):
 owner has to open once; meanwhile, the owner opens the session and the coordinator gives it the task. The approval
 belongs to a person: the agent does not write it. The other failures also take one line: the launcher is not
 installed, the first line of its error, or it did not come back within 30 seconds. A failed opening does not count
-toward the cap.
+toward the cap. Neither does one the session guard let through and recorded, if the launcher failed afterwards (for
+example, with "Workspace not trusted"): after 45 seconds without Claude Code creating its background record with that
+name, it frees its place. If the records cannot be read, it keeps counting for the usual ten minutes.
 
 **With `--repo <repo>` instead of `--cwd`, `open` sets up the folder itself.** It creates a sibling copy of the repo,
 `<repo>--wt-<name>`, from the tip of `origin/main`, on the branch `wt/<name>` (or the one in `--branch`), and opens the

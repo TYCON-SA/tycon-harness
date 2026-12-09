@@ -117,7 +117,9 @@ sesión le pasa ese comando al dev y guarda la lista después.
 que abrir el dueño una vez; mientras tanto, la sesión la abre el dueño y la coordinadora le da el encargo. La
 aprobación es de una persona: el agente no la escribe. Las otras fallas también van en una línea: que el lanzador no
 está instalado, el primer renglón de su error, o que no volvió en 30 segundos. Una apertura que falló no cuenta para el
-tope.
+tope. Tampoco cuenta la que el freno de sesiones dejó pasar y anotó, si el lanzador falló después (por ejemplo, con
+«Workspace not trusted»): pasados 45 segundos sin que Claude Code cree su ficha de fondo con ese nombre, libera su
+lugar. Si las fichas no se pueden leer, sigue contando los diez minutos de siempre.
 
 **Con `--repo <repo>` en lugar de `--cwd`, `open` arma la carpeta solo.** Crea una copia hermana del repo,
 `<repo>--wt-<nombre>`, desde la punta de `origin/main`, en la rama `wt/<nombre>` (o la de `--branch`), y abre la sesión
