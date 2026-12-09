@@ -223,9 +223,15 @@ function repoItems({ repos, home, env, platform }) {
     try { m = mainFolder(dir); } catch (e) { m = { problem: `no pude saber su carpeta principal (${e.code || e.message})` }; }
     if (m.problem) { items.push({ ok: null, text: `${dir}: ${m.problem}` }); continue; }
     if (!projects) { items.push({ ok: null, text: `${m.main}: no pude saber si está aprobada (no pude leer ${file}: ${cfg.problem})` }); continue; }
-    const p = projects[m.main] || {};
+    // la clave con que la terminal la busca (en Windows, barras normales y la unidad en mayúscula): la extensión de VS
+    // Code la anota en minúscula, y ésa la sesión de fondo no la ve
+    const TF = require('./trust-folder.js');
+    const clave = TF.claveDeTerminal(m.main, platform);
+    const p = projects[clave] || {};
     if (!p.hasTrustDialogAccepted) {
-      items.push({ ok: false, text: `${m.main}: sin aprobar en Claude Code. Abrila una vez y aceptá la carpeta (y los imports del CLAUDE.md, si pregunta):`, command: openIn(m.main, platform) });
+      const enLaExtension = platform === 'win32' && Object.keys(projects).some((k) => k !== clave && k.replace(/\\/g, '/').toLowerCase() === clave.toLowerCase() && projects[k] && projects[k].hasTrustDialogAccepted === true);
+      const ext = enLaExtension ? ' (la extensión de VS Code la anotó con otra forma de la ruta, que la terminal no lee)' : '';
+      items.push({ ok: false, text: `${m.main}: sin aprobar para las sesiones de fondo de Claude Code${ext}. El dueño la aprueba con un click: en la sesión de la coordinadora corré esto y contestá el cuadro:`, command: `node ${quote(path.join(__dirname, 'trust-folder.js'), platform)} approve ${quote(m.main, platform)}` });
       continue;
     }
     // dos --repo del mismo repo (la principal y un puesto suyo) son una sola carpeta principal

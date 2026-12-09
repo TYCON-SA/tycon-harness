@@ -169,8 +169,14 @@ function addRow(out, seen, event, relpath, matcher) {
   out.push(row);
   return false;
 }
-/** El matcher, como conjunto: «Edit|Write» = «Write|Edit»; vacío y `*` son «todos» (como Matchers-Equal del .ps1). */
-const normMatcher = (m) => String(m == null ? '' : m).split(/[|,]/).map((x) => x.trim()).filter((x) => x && x !== '*').sort().join('|');
+/**
+ * El matcher, como conjunto: «Edit|Write» = «Write|Edit»; vacío y `*` son «todos» (como Matchers-Equal del .ps1). Un `*`
+ * entre otros nombres también es «todos», la misma regla del aplicador (normMatcher de apply-hooks.js).
+ */
+const normMatcher = (m) => {
+  const parts = String(m == null ? '' : m).split(/[|,]/).map((x) => x.trim()).filter(Boolean);
+  return parts.includes('*') ? '' : [...new Set(parts)].sort().join('|');
+};
 const sameMatcher = (a, b) => normMatcher(a) === normMatcher(b);
 
 function getPath(obj, dotted) {

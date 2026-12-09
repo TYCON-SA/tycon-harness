@@ -3517,6 +3517,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/trust-folder.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/guard-auto-update.test.js",
       "requiere": []
     },
