@@ -670,6 +670,28 @@ function lanzadoPorLaHerramienta({ arbol, pid = process.pid, casa, plataforma = 
   return { ok: true, herramienta: { pid: tool.pid, inicio: tool.inicio }, cadena };
 }
 
+/**
+ * ¿Al gancho lo lanzó la herramienta? Por las marcas que Claude Code deja en el ambiente de sus ganchos, sin leer la
+ * cadena de procesos: esa lectura tarda segundos en Windows, y una versión que cambia cómo se lanzan los ganchos deja
+ * de reconocerla y el click de la persona se pierde. Al gancho le llegan `CLAUDECODE=1`, `CLAUDE_PID` (el proceso de la
+ * herramienta) y `CLAUDE_PROJECT_DIR`; al comando de un agente, las dos primeras y no la tercera; fuera de la
+ * herramienta, ninguna. Con las tres, no se leen los procesos.
+ * Si falta alguna, se leen los procesos (`leerProcesos`) y `sinMarca` dice cuál faltó: así el comando de un agente
+ * y una terminal común se reconocen como siempre, y una versión de Claude Code que deje de pasar una marca no hace
+ * perder el click (quien llama lo anota). El resultado tiene la forma de `lanzadoPorLaHerramienta`; con las marcas,
+ * `herramienta` no trae la hora de inicio (`owner-window.js` `mismaHerramienta`). Es un control contra errores, no contra
+ * quien arma las marcas a propósito: un agente que exporta `CLAUDE_PROJECT_DIR` y corre el gancho con un evento
+ * inventado no se ve, y una sesión que abre un agente (con `claude -p` o en una pseudo-terminal) se reconoce como la
+ * herramienta. En `claude -p` no hay cuadro de opciones: ahí no se puede anotar un click.
+ */
+function lanzadoPorLaMarca({ env = process.env, casa, leerProcesos = lanzadoPorLaHerramienta } = {}) {
+  const e = env || {};
+  const pid = /^[1-9]\d*$/.test(String(e.CLAUDE_PID || '')) && Number.isSafeInteger(Number(e.CLAUDE_PID)) ? Number(e.CLAUDE_PID) : null;
+  const falta = e.CLAUDECODE !== '1' ? 'CLAUDECODE' : !String(e.CLAUDE_PROJECT_DIR || '').trim() ? 'CLAUDE_PROJECT_DIR' : pid === null ? 'CLAUDE_PID' : null;
+  if (!falta) return { ok: true, herramienta: { pid } };
+  return { ...leerProcesos({ casa }), sinMarca: falta };
+}
+
 /** Los nombres de los procesos desde `pid` hacia arriba (hasta 6), sin rutas ni argumentos: `node.exe → bash.exe → claude.exe`. */
 function cadenaDeNombres(m, pid) {
   const nombres = [];
@@ -945,7 +967,7 @@ function mensajeEnLaTranscripcion(ruta, a, { sello, destino, pregunta } = {}) {
   const t = String(a.texto || '').trim();
   // el «aprobado» necesita los renglones en orden: no se filtra, y una transcripción que pasa del tope no se lee. Desde
   // el final, hasta pasar la hora del registro con el «aprobado» ya juntado (un renglón de hora vieja antes de llegar a
-  // él no corta: sin «aprobado», se lee todo, como antes) y, de ahí para atrás, hasta el primer texto del agente o el
+  // él no corta: sin «aprobado», se lee todo) y, de ahí para atrás, hasta el primer texto del agente o el
   // mensaje anterior de la persona: es donde termina lo que se mira antes del «aprobado»
   const limite = Date.parse(a.ts) - MARGEN_MS;
   const esElAprobado = (x) => x && x.type === 'user' && String(textoDe(x) || '').trim() === t && cerca(x, a.ts);
@@ -1376,8 +1398,9 @@ function escuchasDelCuadro({ casa = os.homedir(), cwd, plataforma, administrada,
 
 /**
  * La aprobación dada en otra sesión (la coordinadora) la anotó el proceso de esa sesión, que sigue vivo: el proceso que
- * dice el registro está en el árbol, con su misma hora de inicio, es la herramienta, y Claude Code lo tiene como esa sesión
- * (`sessions/<pid>.json` en la carpeta de Claude Code de la cuenta). `{ ok, linea, cwd }` o `{ ok: false, motivo }`.
+ * dice el registro está en el árbol, con su misma hora de inicio si el registro la trae, es la herramienta, y Claude
+ * Code lo tiene como esa sesión (`sessions/<pid>.json` en la carpeta de Claude Code de la cuenta). `{ ok, linea, cwd }`
+ * o `{ ok: false, motivo }`.
  */
 function procesoQueLaAnoto({ a, arbol, casa }) {
   const w = ow();
@@ -1385,7 +1408,9 @@ function procesoQueLaAnoto({ a, arbol, casa }) {
   if (!h || !Number.isInteger(h.pid)) return { ok: false, motivo: 'el registro no dice qué proceso la anotó' };
   if (!arbol) return { ok: false, motivo: 'no pude leer los procesos de la máquina', noLeida: true };
   const p = arbol.find((x) => x.pid === h.pid);
-  if (!p || p.inicio !== h.inicio || !w.esHerramienta(p)) return { ok: false, motivo: `el proceso de la sesión ${a.sesion} que la anotó ya no está` };
+  // sin la hora de inicio (lo anotó el gancho por la marca de la herramienta) alcanza el número: el archivo de la sesión
+  // de abajo dice que ese proceso es de la coordinadora
+  if (!p || (h.inicio && p.inicio !== h.inicio) || !w.esHerramienta(p)) return { ok: false, motivo: `el proceso de la sesión ${a.sesion} que la anotó ya no está` };
   let s;
   try { s = JSON.parse(fs.readFileSync(path.join(carpetaClaude(casa), 'sessions', `${h.pid}.json`), 'utf8')); } catch (e) {
     return e.code === 'ENOENT' ? { ok: false, motivo: `no sé de qué sesión es el proceso ${h.pid}` } : { ok: false, motivo: `no pude leer de qué sesión es el proceso ${h.pid} (${e.code || e.message})`, noLeida: true };
@@ -1451,13 +1476,14 @@ function constanciaDeLaTerminal(a, { casa, cuadro }) {
  * La aprobación vigente para la firma `firma` pedida desde `sesion` sobre `destino` (por defecto, la misma): sin usar, de
  * los últimos 30 minutos, dada en `sesion` o en la coordinadora (`coordinadora`: su id, o null), contestando el cuadro
  * que armó el guion para ese comando (`cuadro`: `{ pregunta, sello }`, de `cuadroDe`). La de la propia sesión tiene que
- * venir del mismo proceso de la herramienta que firma (`herramienta`: { pid, inicio }); la de la coordinadora, de su
- * proceso vivo (`arbol`, se lee si falta). `validar(aprobacion, contexto)` la confirma contra la transcripción y los
- * ganchos; se pasa en las pruebas. `cwd` y `casa` son los de la firma, nunca los del registro. `plataformas`: en qué
- * herramientas se acepta la aprobación (de fábrica, sólo `'claude'`); con `'codex'`, vale la constancia de la terminal
- * de esa misma sesión (`constanciaDeLaTerminal`), también para un cuadro de sólo click. `{ ok, aprobacion, via,
- * plataforma }` o `{ ok: false, motivo }`, con `noLeida: true` si no se pudo leer el registro, o una aprobación que puede
- * ser de esta firma no se pudo confirmar porque falló una lectura: no se sabe si está aprobada.
+ * venir del mismo proceso de la herramienta que firma (`herramienta`: su `pid` y, si la trae, su hora de inicio); la de
+ * la coordinadora, de su proceso vivo (`arbol`, se lee si falta). `validar(aprobacion, contexto)` la confirma contra la
+ * transcripción y los ganchos; se pasa en las pruebas. `cwd` y `casa` son los de la firma, nunca los del registro.
+ * `plataformas`: en qué herramientas se acepta la aprobación (de fábrica, sólo `'claude'`); con `'codex'`, vale la
+ * constancia de la terminal de esa misma sesión (`constanciaDeLaTerminal`), también para un cuadro de sólo click.
+ * `{ ok, aprobacion, via, plataforma }` o `{ ok: false, motivo }`, con `noLeida: true` si no se pudo leer el registro,
+ * o una aprobación que puede ser de esta firma no se pudo confirmar porque falló una lectura: no se sabe si está
+ * aprobada.
  */
 function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, ahora = Date.now(), cwd, herramienta = null, validar, arbol, plataformas = ['claude'] } = {}) {
   if (!SESION.test(String(sesion || ''))) return { ok: false, motivo: 'la firma no dice de qué sesión es' };
@@ -1480,7 +1506,7 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
     if (!(r.tipo === 'click' || (r.tipo === 'mensaje' && !sinMensaje))) return false;
     // la de la propia sesión la anotó el mismo proceso de la herramienta que firma: otra copia de la sesión (abierta con
     // `--resume` por un agente) no aprueba por ella
-    return !herramienta || r.sesion !== sesion || (r.herramienta && r.herramienta.pid === herramienta.pid && r.herramienta.inicio === herramienta.inicio);
+    return !herramienta || r.sesion !== sesion || ow().mismaHerramienta(r.herramienta, herramienta);
   }).sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
   if (!candidatas.length) return { ok: false, motivo: soloClick ? 'no hay un click en el cuadro de esta pestaña de los últimos 30 minutos sin usar'
     : sinMensaje ? 'no hay un click del dueño en el cuadro, en esta pestaña o en la de la coordinadora, de los últimos 30 minutos sin usar'
@@ -1634,6 +1660,6 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   return clickEnLaTranscripcion(ruta, a, { pregunta: cuadro.pregunta, opciones: cuadro.opciones, descripciones: cuadro.descripciones, sello: cuadro.sello, casa });
 }
 
-module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta,
+module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
   anotar, leerSesion, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

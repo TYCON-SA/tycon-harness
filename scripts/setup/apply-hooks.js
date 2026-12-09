@@ -27,9 +27,11 @@
  *     Normaliza el `git pull` de la línea de arranque y escribe `cleanupPeriodDays` y la variable de `env` del arnés.
  *   · windows (el bloque de PowerShell del `.ps1`): un hook es «el mismo» si su comando invoca la ruta del
  *     guion DENTRO DE SU REPO (`scripts/hooks/…` o `skills/…`), con cualquier raíz y cualquier intérprete (la carpeta
- *     se nombra por el clon, por el enlace o como `/c/…`). Un `.sh` va con `bash` a secas (la ruta absoluta del
- *     bash de Git entre comillas es un error de sintaxis si lo lanza PowerShell, y Claude Code lanza los hooks con el
- *     bash de Git). Un `.sh` con `\r\n` en el disco, o que no se pudo leer, no se
+ *     se nombra por el clon, por el enlace o como `/c/…`). Con el Node propio del arnés, un `.sh` va detrás de ese
+ *     Node y del lanzador `scripts/lib/run-sh-hook.js` (`<node.exe> "<lanzador>" [--gate] "<guion>"`), que busca el
+ *     bash de Git en sus carpetas de instalación aunque no esté en el PATH de la sesión: con `bash` a secas, una sesión
+ *     de Claude Code que arrancó antes de instalar Git lanza los hooks por PowerShell, no encuentra `bash` y FRENA todo.
+ *     Sin el Node propio va `bash "<guion>"`. Un `.sh` con `\r\n` en el disco, o que no se pudo leer, no se
  *     registra. Lo que `platforms.windows: false` excluye no se toca.
  *   · las dos: una ruta con `$`, acento grave o comilla doble no se escribe en un comando (lo lee un shell) y se dice.
  *
@@ -538,12 +540,15 @@ function namesFile(cmd, abs) {
   const want = fileId(abs);
   return quotedPaths(cmd).some((q) => path.isAbsolute(q) && q !== abs && fileId(q) === want);
 }
-/** windows: ¿el comando INVOCA ese guion? `<intérprete> "<raíz>/<ruta en su repo>"`, hasta el final del comando. */
+/**
+ * windows: ¿el comando INVOCA ese guion? `<intérprete> "<raíz>/<ruta en su repo>"`, hasta el final del comando, con el piso
+ * de Node y el lanzador de los `.sh` (run-sh-hook.js) delante si están.
+ */
 function invokesRepoPath(cmd, repoPath) {
   if (!cmd || !repoPath) return false;
   const c = String(cmd).replace(/\\/g, '/').trim();
   const rel = repoPath.replace(/\\/g, '/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`^(?:"[^"]+"|[^\\s"]+)\\s+(?:"[^"]*/node-floor\\.js"\\s+(?:--gate\\s+)?)?"[^"]*/${rel}"(?:\\s|$)`, 'i').test(c);
+  return new RegExp(`^(?:"[^"]+"|[^\\s"]+)\\s+(?:"[^"]*/node-floor\\.js"\\s+(?:--gate\\s+)?)?(?:"[^"]*/run-sh-hook\\.js"\\s+(?:--gate\\s+)?)?"[^"]*/${rel}"(?:\\s|$)`, 'i').test(c);
 }
 /** El guion que un comando de hook corre: la última ruta entre comillas (después del intérprete o del piso de Node). */
 function scriptOf(cmd) {
@@ -552,6 +557,8 @@ function scriptOf(cmd) {
 }
 /** El piso de Node del mismo árbol que este aplicador: con él se registran los `.js` cuando el arnés no tiene Node propio. */
 const NODE_FLOOR = path.join(__dirname, '..', 'lib', 'node-floor.js');
+/** El lanzador de los `.sh` en Windows, del mismo árbol: busca el bash de Git en sus carpetas aunque no esté en el PATH. */
+const RUN_SH = path.join(__dirname, '..', 'lib', 'run-sh-hook.js');
 
 // ── Los lugares viejos ───────────────────────────────────────────────────────────────────────────────────────────
 // Los lugares del arnés bajo la carpeta de Claude Code que se retiran, cada uno con su lugar nuevo. Mientras el viejo es
@@ -777,6 +784,17 @@ function applyToSettings(settings, o) {
     return fs.existsSync(l) ? l : null;
   };
   const headFor = (h) => (launcherOf(h) ? `bash "${launcherOf(h)}" ${jsHead(h)}` : jsHead(h));
+  // En Windows un `.sh` va por Node y el lanzador (run-sh-hook.js), que encuentra el bash de Git en su carpeta de
+  // instalación. Con `bash` a secas, una sesión de Claude Code que arrancó sin Git lanza el hook por PowerShell, no
+  // encuentra `bash` y lo toma como falla que frena (sin Git Bash «sólo 0 o 2 cuentan»): se traba toda la sesión. Un
+  // freno va con `--gate`: el 2 sale como la respuesta «deny» con 0, que PowerShell no cambia por 1.
+  // Sólo con el Node propio del arnés, por su ruta absoluta: con `node` a secas, esa misma sesión tampoco encuentra
+  // `node`, y en una con Git Bash y sin `node` en el PATH el freno no correría y el comando pasaría sin revisar. Sin ese
+  // Node, o sin el lanzador en el árbol, va `bash "<guion>"`
+  const runShAbs = o.runSh === undefined ? RUN_SH : o.runSh;
+  const shViaNode = windows && ownNode && Boolean(runShAbs) && fs.existsSync(runShAbs);
+  const shHead = (h) => (shViaNode ? `${jsHead(h)} "${fwd(runShAbs)}"${isGate(h) ? ' --gate' : ''}` : 'bash');
+  const headOf = (h, runner) => (runner === 'node' ? headFor(h) : runner === 'bash' ? shHead(h) : runner);
   // se copia: un hook que queda como está pero cuyo archivo de antes ya no existe vuelve en su ruta nueva (abajo)
   const active = o.decision.active.slice();
   const activeSpecs = new Set(active.map((h) => h.spec));
@@ -881,7 +899,18 @@ function applyToSettings(settings, o) {
   // el comando con el intérprete que corresponde, si el de hoy es otro: sólo se cambia el intérprete (el guion queda escrito
   // como estaba); null si ya está bien o no es un `.js`
   const reform = (cmd, runner, h, absCmd) => {
-    // un `.sh` no cambia de intérprete: sólo sale de la carpeta de una versión
+    // un `.sh` en Windows pasa a la forma con el lanzador (o se queda en ella), con el guion como estaba escrito si existe
+    if (runner === 'bash' && shViaNode) {
+      const sc = scriptOf(cmd);
+      const next = `${shHead(h)} "${sc && fs.existsSync(sc) && !deadSame(cmd, h) ? sc : absCmd}"`;
+      return next === String(cmd).trim() ? null : next;
+    }
+    // sin el Node del arnés, un `.sh` de Windows escrito con el lanzador vuelve a `bash "<guion>"` (ver shHead)
+    if (runner === 'bash' && windows && /run-sh-hook\.js"/.test(String(cmd))) {
+      const sc = scriptOf(cmd);
+      return `bash "${sc && fs.existsSync(sc) && !deadSame(cmd, h) ? sc : absCmd}"`;
+    }
+    // un `.sh` en Mac y Linux no cambia de intérprete: sólo sale de la carpeta de una versión
     if (runner !== 'node') { const sc = scriptOf(cmd); return sc && deUnaVersion(sc, h) ? String(cmd).split(sc).join(absCmd) : null; }
     // un lanzador delante (el de ahora o uno viejo) no es el intérprete: se mira lo que sigue
     const launched = /^\s*bash\s+"[^"]*node-missing-launcher\.sh"\s+/.exec(String(cmd || ''));
@@ -933,12 +962,11 @@ function applyToSettings(settings, o) {
       return;
     }
     const absCmd = windows ? fwd(abs) : abs;
-    // En Windows un .sh también va con `bash` a secas: con la ruta absoluta del bash de Git entre comillas, el comando
-    // lanzado por PowerShell es un error de sintaxis y sale 1 aun con una entrada legítima; y Claude Code en Windows
-    // lanza cada hook con el bash de Git, donde `bash` es ese mismo bash: la ruta absoluta no suma nada.
+    // En Windows un .sh va por Node y el lanzador (shHead, arriba). Nunca con la ruta absoluta del bash de Git entre
+    // comillas: lanzado por PowerShell es un error de sintaxis y sale 1 aun con una entrada legítima.
     // un `.js` con el Node del arnés si está (sin comillas, o con comillas en Mac y Linux si la ruta trae
     // espacios); si no, `node`. La ruta del intérprete nunca deja un hook sin registrar: lo decide sólo la del guion
-    const command = `${runner === 'node' ? headFor(h) : runner} "${absCmd}"`;
+    const command = `${headOf(h, runner)} "${absCmd}"`;
     const eol = windows && isSh ? crlfOnDisk(abs) : null;
     const crlf = !!(eol && eol.ok && eol.crlf);
     const unverified = !!(eol && !eol.ok);
@@ -968,7 +996,7 @@ function applyToSettings(settings, o) {
       // el mismo hook en la otra forma del intérprete: se reescribe ESE comando, en su lugar (misma posición, matcher y
       // `async`), y se informa como cambio de forma
       const next = reform(cmdOf(found), runner, h, absCmd);
-      if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(found)), to: runner === 'node' ? headFor(h) : runner }); found.command = next; }
+      if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(found)), to: headOf(h, runner) }); found.command = next; }
       // el mismo hook escrito otra vez en el grupo (la ruta de una versión borrada al lado de la viva, lo que dejaba el
       // aplicador anterior): queda uno solo, el ya reescrito, sin importar en qué orden estaban
       for (const entry of bucket) {
@@ -999,7 +1027,7 @@ function applyToSettings(settings, o) {
     if (carried) {
       hookObj = carried.hook; label = `${h.label} — matcher ${carried.matcher ? 'ampliado' : 'reducido'} de «${carried.matcher || '*'}» a «${h.matcher}»`;
       const next = reform(cmdOf(hookObj), runner, h, absCmd);
-      if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(hookObj)), to: runner === 'node' ? headFor(h) : runner }); hookObj.command = next; }
+      if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(hookObj)), to: headOf(h, runner) }); hookObj.command = next; }
     }
     else hookObj = { type: 'command', command };
     withRewake(hookObj, h);
@@ -1121,7 +1149,7 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
   const interp = require('./harness/harness-node.js').interpreter({ env, platform: windows ? 'win32' : (process.platform === 'win32' ? 'linux' : process.platform) });
   // antes de todo, lo que pasa por un lugar viejo pasa al nuevo: así el resto lo reconoce por su ruta de hoy
   const relocated = relocateLegacyHooks(settings, { home, windows, env });
-  const r = applyToSettings(settings, { list, decision, platform, hooksDir, skills, integrationsDir, check: a.check, env, settingsPath, interp, floor: throughLink(NODE_FLOOR, home, env) });
+  const r = applyToSettings(settings, { list, decision, platform, hooksDir, skills, integrationsDir, check: a.check, env, settingsPath, interp, floor: throughLink(NODE_FLOOR, home, env), runSh: throughLink(RUN_SH, home, env) });
   // la lista del gancho único: la escribe quien lo registra. Se borra sólo si este aplicador sacó el gancho (así una
   // corrida con otro settings.json, una prueba, no le borra la lista a la máquina)
   if (!a.check && startupHere) {

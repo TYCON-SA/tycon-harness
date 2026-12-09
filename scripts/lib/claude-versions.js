@@ -128,15 +128,18 @@ const MEASURES = 2;
 /**
  * Si la firma con cuadro va a andar con lo que corre este gancho, que Claude Code lanzó como lanza todos: `{ ok, motivo,
  * forma, click }`. Mira dos cosas, porque una versión nueva puede romper cualquiera: que el cuadro salga (`saleElCuadro`,
- * la lectura del freno) y que el gancho que anota el click reconozca a quién lo lanza (`lanzadoPorLaHerramienta`, con
- * `click: true` si es eso lo que falla): este gancho cuelga de Claude Code por la misma cadena que el del click. Pasó en
- * Windows con una versión de la extensión de VS Code: salía el cuadro, pero el click no se anotaba. Los procesos se leen
- * una vez y sirven para las dos (en Windows cada lectura tarda segundos). Lo que no se pudo leer es `ok: null`, nunca
+ * la lectura del freno) y que el gancho que anota el click reconozca a quién lo lanza (`lanzadoPorLaMarca`, con
+ * `click: true` si es eso lo que falla): este gancho recibe de Claude Code las mismas marcas que el del click. Con las
+ * marcas, además, el número del proceso que dicen (`CLAUDE_PID`) tiene que ser el de la herramienta que encuentra el
+ * freno: si no, el guion de la firma no encontraría el click. Sin ellas se mira la cadena de procesos, como el gancho
+ * del click. Los procesos se leen una vez y sirven para todo (en Windows cada lectura tarda segundos). Límite: la consola
+ * de un agente se decide por la cadena antes que por las marcas, porque hereda las marcas de su herramienta; una
+ * versión cuya cadena parezca esa consola da «no medido» aunque el click se anote por las marcas. Lo que no se pudo leer es `ok: null`, nunca
  * «anda»; corrido a mano desde la consola de un agente no mide nada (`omit`). Límite: supone que Claude Code lanza los
  * ganchos de arranque y los de después de una herramienta por el mismo camino; si una versión los separa, esto daría
  * «anda» y el gancho del click lo avisaría al primer click.
  */
-function diagnoseBox({ arbol, pid = process.pid, casa, plataforma = process.platform } = {}) {
+function diagnoseBox({ arbol, pid = process.pid, casa, plataforma = process.platform, env = process.env } = {}) {
   const lib = path.join(__dirname);
   const ow = require(path.join(lib, 'owner-window.js'));
   let leido = arbol;
@@ -147,9 +150,17 @@ function diagnoseBox({ arbol, pid = process.pid, casa, plataforma = process.plat
   const cuadro = ow.saleElCuadro({ arbol: leido, pid, casa, plataforma });
   if (!cuadro || cuadro.ok !== true) return cuadro;
   const cuenta = casa || require(path.join(lib, 'real-home.js')).casaDeLaCuenta();
-  const h = require(path.join(lib, 'owner-approvals.js')).lanzadoPorLaHerramienta({ arbol: leido, pid, casa: cuenta, plataforma });
+  const oa = require(path.join(lib, 'owner-approvals.js'));
+  // la cadena ya está leída: dice si lo corrió a mano la consola de un agente, que hereda las marcas de su herramienta
+  // (la comprobación de salud del instalador lanza los ganchos así)
+  const porProcesos = oa.lanzadoPorLaHerramienta({ arbol: leido, pid, casa: cuenta, plataforma });
+  if (porProcesos.aMano) return { ok: null, omit: true, motivo: 'corrido a mano desde la consola de un agente', forma: null };
+  const h = oa.lanzadoPorLaMarca({ env, casa: cuenta, leerProcesos: () => porProcesos });
+  if (h.ok && !h.sinMarca) {
+    const tool = ow.padres(leido, pid).find(ow.esHerramienta);
+    if (tool && tool.pid !== h.herramienta.pid) return { ok: false, click: true, motivo: `el número de proceso que Claude Code le pasa al gancho (CLAUDE_PID ${h.herramienta.pid}) no es el de la herramienta que ve el freno (${tool.pid}): la firma no encontraría el click`, forma: cuadro.forma };
+  }
   if (h.ok) return cuadro;
-  if (h.aMano) return { ok: null, omit: true, motivo: 'corrido a mano desde la consola de un agente', forma: null };
   if (h.noLeida) return { ok: null, motivo: 'no pude leer los procesos para saber si el click en el cuadro se anota', forma: null };
   return { ok: false, click: true, motivo: `el gancho que lo anota no reconoce quién lo lanza (${h.motivo}; procesos: ${h.cadena || '?'})`, forma: cuadro.forma };
 }
@@ -196,7 +207,7 @@ function boxNotice({ env = process.env, home = os.homedir(), platform = process.
   let r;
   try {
     // la casa del diagnóstico es la de la cuenta, la misma que usa el freno, aunque HOME apunte a otro lado
-    r = (diagnose || (() => diagnoseBox({ arbol, pid, plataforma: platform })))();
+    r = (diagnose || (() => diagnoseBox({ arbol, pid, plataforma: platform, env })))();
   } catch (e) { r = { ok: null, motivo: `el diagnóstico falló (${e.message})`, forma: null }; }
   // corrido desde la consola de un agente: no dice nada de la versión. Se cuenta, sin avisar; al OMIT_LIMIT, la versión
   // lanza sus ganchos con esa forma: se avisa una vez «no medido» y se deja de leer los procesos en cada arranque
