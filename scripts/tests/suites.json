@@ -2149,6 +2149,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/ensure-engram-claude.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/prod-guard-test-homes.test.js",
       "requiere": []
     },

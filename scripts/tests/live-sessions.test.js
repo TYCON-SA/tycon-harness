@@ -263,3 +263,41 @@ test('LS8 Slot_Windows_SameFolderOtherSpelling @fix-T-595', () => {
   assert.deepStrictEqual([...LS.soltaronElPuesto('c:\\src\\repo--slot-1', t.home, problemas, 'darwin')], []);
   assert.deepStrictEqual(problemas, []);
 });
+
+// ── plazos en Windows (8/12): git que tarda al arrancar ──────────────────────────────────────────────────────────────
+test('RaizDelRepo_GitLentoAlArrancar_SegundoIntento — @fix-plazos', (t) => {
+  // 🔴 mutación: un solo intento (el plazo vencido se leía como «no es un repo» y no se miraba a las otras sesiones)
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh'); return; }
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'live-git-lento-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const bin = path.join(base, 'bin');
+  fs.mkdirSync(bin);
+  const marca = path.join(base, 'ya');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nif [ ! -e "${marca}" ]; then : > "${marca}"; /bin/sleep 2; fi\necho "${base}"\n`, { mode: 0o755 });
+  const L = require(path.join(__dirname, '..', 'lib', 'live-sessions.js'));
+  const antes = { PATH: process.env.PATH, plazos: { ...L.PLAZOS_GIT } };
+  process.env.PATH = `${bin}${path.delimiter}${path.dirname(process.execPath)}`;
+  t.after(() => { process.env.PATH = antes.PATH; Object.assign(L.PLAZOS_GIT, antes.plazos); });
+  Object.assign(L.PLAZOS_GIT, { corto: 500, largo: 5000 });
+  assert.strictEqual(L.raizDelRepo(base), base);
+});
+
+test('RaizDelRepo_LosSegundosIntentosTienenTope — @fix-plazos', (t) => {
+  // 🔴 mutación: reintentar sin tope en cada pregunta (el aviso de arranque pregunta varias veces: 33-60 s con git lento)
+  if (process.platform === 'win32') { t.skip('NO MEDIDO en Windows: el git de juguete es un guion de sh'); return; }
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'live-git-tope-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const bin = path.join(base, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n/bin/sleep 1\necho "${base}"\n`, { mode: 0o755 });
+  const L = require(path.join(__dirname, '..', 'lib', 'live-sessions.js'));
+  const antes = { PATH: process.env.PATH, plazos: { ...L.PLAZOS_GIT } };
+  process.env.PATH = `${bin}${path.delimiter}${path.dirname(process.execPath)}`;
+  t.after(() => { process.env.PATH = antes.PATH; Object.assign(L.PLAZOS_GIT, antes.plazos); });
+  // un tope chico y sin gastar: alcanza para una sola respuesta de 1 s
+  Object.assign(L.PLAZOS_GIT, { corto: 500, largo: 5000, reintentos: 1800, gastado: 0 });
+  assert.strictEqual(L.raizDelRepo(base), base, 'el primer segundo intento alcanza');
+  assert.strictEqual(L.raizDelRepo(base), null, 'con el tope gastado, la segunda pregunta no alcanza');
+});

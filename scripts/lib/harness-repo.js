@@ -94,16 +94,35 @@ const ENV_IDENTIDADES = 'TYCON_HARNESS_IDENTITIES';
 function real(p) { try { return fs.realpathSync.native(String(p)); } catch { return String(p); } }
 // lo que git le deja puesto a un hook: apunta al repo del hook, no al que se pregunta (cabecera)
 const GIT_OF_A_HOOK = /^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|NAMESPACE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/;
-function git(cwd, args) {
+// Los plazos de git: el de siempre y el de un segundo intento cuando el primero venció. Al arrancar una sesión en Windows
+// corren decenas de ganchos a la vez y el antivirus revisa cada git.exe: uno que con la máquina tranquila contesta en
+// medio segundo pasa los 3 s (medido en la VM, 8/12). Sin el segundo intento, el plazo vencido de `git()` se leía como
+// «no hay remoto» y el repo se juzgaba por el nombre de su carpeta. Los segundos intentos de un mismo proceso (un gancho,
+// un freno) suman como mucho `reintentos` ms: una respuesta destraba preguntas que antes no se hacían (el remoto de cada
+// salto, el juicio de cada ruta), y sin ese tope un git lento costaba decenas de segundos. Agotado, queda como antes:
+// un solo intento. `PLAZOS_GIT` se cambia en las pruebas
+const PLAZOS_GIT = { corto: 3000, largo: 7000, reintentos: 7000 };
+let gastadoEnReintentos = 0;
+function gitConPlazo(cwd, args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !GIT_OF_A_HOOK.test(k)));
-  try { return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, env, windowsHide: true }).trim(); }
+  const correr = (ms) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: ms, env, windowsHide: true }).trim();
+  try { return correr(PLAZOS_GIT.corto); } catch (e) {
+    const queda = PLAZOS_GIT.reintentos - gastadoEnReintentos;
+    if (!e || e.code !== 'ETIMEDOUT' || queda <= 0) throw e;
+    const desde = process.hrtime.bigint();
+    try { return correr(Math.min(PLAZOS_GIT.largo, queda)); } finally {
+      gastadoEnReintentos += Number((process.hrtime.bigint() - desde) / 1000000n);
+    }
+  }
+}
+function git(cwd, args) {
+  try { return gitConPlazo(cwd, args); }
   catch { return ''; }
 }
 /** Lo mismo, diciendo si git CONTESTÓ: `{ answered, out }`. Salir con un código es una respuesta («no es un repo»);
  *  no estar en el PATH o pasar el tope no lo es, y leído como una respuesta el motivo que se informa es falso. */
 function gitAnswer(cwd, args) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !GIT_OF_A_HOOK.test(k)));
-  try { return { answered: true, out: execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, env, windowsHide: true }).trim() }; }
+  try { return { answered: true, out: gitConPlazo(cwd, args) }; }
   catch (e) { return { answered: Boolean(e) && typeof e.status === 'number', out: '' }; }
 }
 
@@ -312,7 +331,7 @@ function deLaMaquina(env = process.env) {
   // sólo la RAÍZ de un repo: desde una carpeta que dejó de ser un clon, git contesta con el repo de arriba
   const asked = gitAnswer(d.path, ['rev-parse', '--show-toplevel']);
   // un git que no contesta (no está, o pasó su tope) no es «no es un clon»: el motivo dice lo que pasó
-  if (!asked.answered) return out([], 'git no contestó si paths.maintainers es un clon (no está en el PATH, o tardó demasiado)');
+  if (!asked.answered) return out([], `git no contestó si paths.maintainers es un clon (no está en el PATH, o no contestó en ${PLAZOS_GIT.corto / 1000} s ni en un segundo intento, si le quedaba tiempo)`);
   const top = asked.out;
   if (!top || real(top) !== real(d.path)) return out([], 'paths.maintainers no es la raíz de un clon de git');
   const r = resolverRemoto(d.path);
@@ -360,7 +379,7 @@ function juzgarRuta(filePath, opts) {
 function esRutaDelArnes(filePath, opts) { return juzgarRuta(filePath, opts).arnes; }
 
 module.exports = {
-  SEGMENTOS_DEL_ARNES, ENV_IDENTIDADES,
+  SEGMENTOS_DEL_ARNES, ENV_IDENTIDADES, PLAZOS_GIT,
   identidadAzure, identidadRemoto, mismaIdentidad, esIdentidadDelArnes, identidadesDelArnes, declaradas, esPublicoDeclarado, deLaMaquina, resolverRemoto,
   rutaLocalDe, porNombreDeCarpeta,
   juzgarRepo, esRepoDelArnes, nombreDeRepo, juzgarRuta, esRutaDelArnes,

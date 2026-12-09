@@ -69,7 +69,8 @@ command -v node   >/dev/null 2>&1 || { echo "✗ Node.js no esta en PATH (se req
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 18 ] || { echo "✗ Node $NODE_MAJOR detectado; se requiere >= 18." >&2; exit 1; }
 command -v npm    >/dev/null 2>&1 || { echo "✗ npm no esta en PATH." >&2; exit 1; }
-command -v claude >/dev/null 2>&1 || { echo "✗ El CLI 'claude' no esta en PATH. Instala Claude Code primero." >&2; exit 1; }
+# el CLI de consola sólo hace falta para registrar repos (fuera de --tool-only, que es lo que corre la instalación del arnés)
+[ "$TOOL_ONLY" -eq 1 ] || command -v claude >/dev/null 2>&1 || { echo "✗ El CLI 'claude' no esta en PATH. Instala Claude Code primero." >&2; exit 1; }
 
 # ---- 2. instalar el CLI codegraph (global) ----
 echo "→ Instalando $PKG (global)..."

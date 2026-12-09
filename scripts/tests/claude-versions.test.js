@@ -321,8 +321,120 @@ test('CuadroAlArrancar_Windows_SinArbolEsNoMedidoUnaVez @fix-T-611', (t) => {
   assert.match(lineas[0], /con Claude Code 2\.1\.337 no medido si la firma con cuadro sale: no pude leer los procesos/);
   assert.doesNotMatch(lineas[0], /no va a salir/, 'lo que no se leyó no es una rotura');
   assert.match(registro(casa), /no medido/);
+  // 🔴 Falla con: la lectura fallida contaba como medida, y la versión no se volvía a mirar (en la VM de Windows, el
+  //    «no medido» de una versión nueva tapó que el click no se anotaba). Se prueba en los arranques siguientes, sin repetir el
+  //    aviso, hasta WINDOWS_TRIES lecturas
   assert.deepStrictEqual(boxNotice({ env: enTerminal('2.1.337'), home: casa, platform: 'win32', diagnose: d }), []);
-  assert.strictEqual(d.veces, 1, 'en Windows se mide una vez por versión');
+  assert.deepStrictEqual(boxNotice({ env: enTerminal('2.1.337'), home: casa, platform: 'win32', diagnose: d }), []);
+  assert.deepStrictEqual(boxNotice({ env: enTerminal('2.1.337'), home: casa, platform: 'win32', diagnose: d }), []);
+  assert.strictEqual(d.veces, 3, 'en Windows, hasta tres lecturas fallidas por versión');
+  assert.strictEqual(registro(casa).split('\n').filter(Boolean).length, 1, '«no medido» se anota una vez');
+  // una lectura que sí se hace después de una fallida se anota y, si no anda, avisa; después ya no se mide
+  const otra = casaDePrueba(t);
+  boxNotice({ env: enTerminal('2.1.338'), home: otra, platform: 'win32', diagnose: diagnostico(otra, null, 'win32') });
+  const rota = () => ({ ok: false, click: true, motivo: 'el gancho que lo anota no reconoce quién lo lanza', forma: 'frente' });
+  const lineas2 = boxNotice({ env: enTerminal('2.1.338'), home: otra, platform: 'win32', diagnose: rota });
+  assert.strictEqual(lineas2.length, 1);
+  assert.match(lineas2[0], /con Claude Code 2\.1\.338 el cuadro de firma sale, pero tu click no se va a anotar: el gancho que lo anota no reconoce/);
+  let mas = 0;
+  assert.deepStrictEqual(boxNotice({ env: enTerminal('2.1.338'), home: otra, platform: 'win32', diagnose: () => { mas += 1; return rota(); } }), []);
+  assert.strictEqual(mas, 0, 'con una lectura que dio sí o no, la versión ya está medida');
+});
+
+// Las cadenas reales de un gancho en Windows con la extensión de VS Code: la nueva, medida en la VM de prueba (Git Bash
+// de `usr\bin` directo), y la anterior (por el lanzador de `Git\bin`). El gancho de arranque cuelga de Claude Code
+// igual que el que anota el click, así que medir el suyo dice si el click se va a anotar.
+const W_CLAUDE = 'c:\\Users\\dev\\.vscode\\extensions\\anthropic.claude-code-2.1.337-win32-x64\\resources\\native-binary\\claude.exe';
+const W_NODE = 'C:\\Users\\dev\\.tycon\\node\\current\\node.exe';
+const W_GUION = 'C:/Users/dev/.tycon/harness/scripts/hooks/branch-guard-notice.js';
+const W_COMANDO = `C:/Users/dev/.tycon/node/current/node.exe "${W_GUION}"`;
+const W_CODE = 'C:\\Program Files\\Microsoft VS Code\\Code.exe';
+function cadenaDeWindows(medio) {
+  const ini = (s) => `2026-12-08T18:${s}Z`;
+  const procesos = [
+    { pid: 9980, ppid: 6556, inicio: ini('16:50.0000000'), ejecutable: W_CODE, comando: `"${W_CODE}"` },
+    { pid: 10680, ppid: 9980, inicio: ini('16:55.0000000'), ejecutable: W_CODE, comando: `"${W_CODE}" --type=utility --utility-sub-type=node.mojom.NodeService` },
+    { pid: 13712, ppid: 10680, inicio: ini('18:22.2376120'), ejecutable: W_CLAUDE, comando: `${W_CLAUDE} --output-format stream-json --verbose --input-format stream-json --permission-prompt-tool=stdio` },
+  ];
+  medio.forEach(([ejecutable, comando], k) => procesos.push({ pid: 1808 + k, ppid: k ? 1807 + k : 13712, inicio: ini(`52:58.${k}000000`), ejecutable, comando }));
+  procesos.push({ pid: 11476, ppid: medio.length ? 1807 + medio.length : 13712, inicio: ini('52:59.0000000'), ejecutable: W_NODE, comando: `${W_NODE} ${W_GUION}` });
+  return procesos;
+}
+// el texto entre comillas con las reglas de Windows: cada comilla con su barra, y las barras que van antes de una comilla, dobles
+const citarComillas = (s) => s.replace(/(\\*)"/g, '$1$1\\"');
+const bashCon = (programa, comando = W_COMANDO) => [programa, `"${programa}" -c "${citarComillas(comando)}"`];
+const enWindows = (arbol) => cv.diagnoseBox({ arbol, pid: 11476, casa: 'C:\\Users\\dev', plataforma: 'win32' });
+// una versión futura que lanza los ganchos con otro programa en el medio
+const CADENA_FUTURA = cadenaDeWindows([['C:\\x\\hook-runner.exe', `C:\\x\\hook-runner.exe --run "${citarComillas(W_COMANDO)}"`]]);
+
+// 🔴 Falla con: el control de cada versión nueva miraba sólo si salía el cuadro, no si el gancho que anota el click
+//    reconocía a quién lo lanza. Con una versión nueva de la extensión salía el cuadro y el click se perdía, y no avisó.
+test('CuadroAlArrancar_Windows_MideTambienQueElClickSeAnote', () => {
+  const nueva = enWindows(cadenaDeWindows([bashCon('C:\\Program Files\\Git\\usr\\bin\\bash.exe')]));
+  assert.strictEqual(nueva.ok, true, nueva.motivo);
+  const anterior = enWindows(cadenaDeWindows([bashCon('C:\\Program Files\\Git\\bin\\bash.exe'), bashCon('C:\\Program Files\\Git\\bin\\..\\usr\\bin\\bash.exe')]));
+  assert.strictEqual(anterior.ok, true, anterior.motivo);
+  // una versión futura que lanza los ganchos de otra forma: el cuadro sale, el click no se anotaría, y se dice con los
+  // procesos que se vieron, sin rutas ni argumentos
+  const futura = enWindows(CADENA_FUTURA);
+  assert.strictEqual(futura.ok, false);
+  assert.strictEqual(futura.click, true, 'lo que falla es el click, no el cuadro');
+  assert.match(futura.motivo, /el gancho que lo anota no reconoce quién lo lanza .*procesos: node\.exe → hook-runner\.exe → claude\.exe/);
+  assert.doesNotMatch(futura.motivo, /--run|C:\\x/);
+  // y si el cuadro no sale, eso es lo que se dice
+  const sinHerramienta = enWindows(cadenaDeWindows([]).filter((p) => p.pid !== 13712));
+  assert.strictEqual(sinHerramienta.ok, false);
+  assert.doesNotMatch(sinHerramienta.motivo, /el click no se va a anotar|reconoce quién lo lanza/);
+});
+
+// 🔴 Falla con: el arranque seguía midiendo sólo el cuadro aunque la medición nueva existiera; el aviso decía «no va a
+//    salir» de un cuadro que sí sale; y correr el gancho a mano desde la consola de un agente dejaba anotado un «no anda».
+test('CuadroAlArrancar_Windows_ElArranqueAvisaQueElClickNoSeAnota', (t) => {
+  const casa = casaDePrueba(t);
+  const env = { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', AI_AGENT: agente('2.1.400') };
+  const lineas = boxNotice({ env, home: casa, platform: 'win32', arbol: CADENA_FUTURA, pid: 11476 });
+  assert.strictEqual(lineas.length, 1, JSON.stringify(lineas));
+  assert.match(lineas[0], /con Claude Code 2\.1\.400 el cuadro de firma sale, pero tu click no se va a anotar: el gancho que lo anota no reconoce/);
+  assert.doesNotMatch(lineas[0], /no va a salir/);
+  // la cadena de hoy, medida de punta a punta por el arranque: anda y no dice nada
+  const USR = 'C:\\Program Files\\Git\\usr\\bin\\bash.exe';
+  const otra = casaDePrueba(t);
+  assert.deepStrictEqual(boxNotice({ env, home: otra, platform: 'win32', arbol: cadenaDeWindows([bashCon(USR)]), pid: 11476 }), []);
+  // desde la consola de un agente: no avisa ni da la versión por medida. Una corrida a mano suelta no dice nada, pero
+  // tres arranques seguidos así son una versión que lanza los ganchos con esa forma: avisa una vez «no medido» y deja de
+  // leer los procesos en cada arranque
+  const aMano = casaDePrueba(t);
+  const consola = [USR, `"${USR}" -c "source /c/Users/dev/.claude/shell-snapshots/snapshot-bash-1-a.sh 2>/dev/null || true && eval 'x' && pwd -P >| /c/x-cwd"`];
+  let lecturas = 0;
+  const desdeLaConsola = () => { lecturas += 1; return cv.diagnoseBox({ arbol: cadenaDeWindows([consola]), pid: 11476, casa: 'C:\\Users\\dev', plataforma: 'win32' }); };
+  assert.deepStrictEqual(boxNotice({ env, home: aMano, platform: 'win32', diagnose: desdeLaConsola }), [], 'la primera, callada');
+  assert.deepStrictEqual(boxNotice({ env, home: aMano, platform: 'win32', diagnose: desdeLaConsola }), [], 'la segunda, callada');
+  const tercera = boxNotice({ env, home: aMano, platform: 'win32', diagnose: desdeLaConsola });
+  assert.strictEqual(tercera.length, 1, 'la tercera avisa');
+  assert.match(tercera[0], /con Claude Code 2\.1\.400 no medido si tu click se anota: en 3 arranques los ganchos parecieron salir de la consola de un agente/);
+  assert.deepStrictEqual(boxNotice({ env, home: aMano, platform: 'win32', diagnose: desdeLaConsola }), [], 'después ya no mide');
+  assert.strictEqual(lecturas, 3, 'tres lecturas y no más');
+  // con una medición real de la versión, las corridas a mano no cuentan ni avisan (en la Mac: la terminal medida y la
+  // de fondo todavía no); y la de fondo se mide igual después
+  const conReal = casaDePrueba(t);
+  const enMac = enTerminal('2.1.400');
+  boxNotice({ env: enMac, home: conReal, diagnose: diagnostico(conReal, ARBOLES.terminal) });
+  for (let k = 0; k < 4; k += 1) assert.deepStrictEqual(boxNotice({ env: enMac, home: conReal, diagnose: () => ({ ok: null, omit: true, forma: null }) }), [], `corrida a mano ${k + 1}`);
+  const fondo = diagnostico(conReal, ARBOLES['Tero-2']);
+  boxNotice({ env: enMac, home: conReal, diagnose: fondo });
+  assert.strictEqual(fondo.veces, 1, 'la sesión de fondo se mide igual');
+  // en Windows, tras una lectura fallida, el tercer omitido avisa igual
+  const trasFalla = casaDePrueba(t);
+  boxNotice({ env, home: trasFalla, platform: 'win32', diagnose: () => ({ ok: null, motivo: 'no pude leer los procesos de la máquina', forma: null }) });
+  const omit = () => ({ ok: null, omit: true, forma: null });
+  boxNotice({ env, home: trasFalla, platform: 'win32', diagnose: omit });
+  boxNotice({ env, home: trasFalla, platform: 'win32', diagnose: omit });
+  assert.strictEqual(boxNotice({ env, home: trasFalla, platform: 'win32', diagnose: omit }).length, 1, 'el tercer omitido avisa aunque antes fallara una lectura');
+  // un registro de antes del cambio (midió sólo el cuadro) no cuenta como medido: la versión se mide de nuevo
+  const vieja = casaDePrueba(t);
+  fs.mkdirSync(estado(vieja), { recursive: true });
+  fs.writeFileSync(path.join(estado(vieja), 'claude-box-check.json'), JSON.stringify({ 'claude-vscode': { '2.1.400': { windows: { ok: true, at: '2026-12-07T00:00:00.000Z' } } } }));
+  assert.strictEqual(boxNotice({ env, home: vieja, platform: 'win32', arbol: CADENA_FUTURA, pid: 11476 }).length, 1, 'se mide de nuevo');
 });
 
 /** Mide las dos formas de sesión de una versión, con el arreglo. */
@@ -393,8 +505,18 @@ test('Gancho_AnotaLaVersionMedidaYAvisaSiNoSale @fix-T-611', (t) => {
   delete env.TYCON_BRANCH_GUARD;
   const r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', env, input: '{}', timeout: 30000 });
   assert.strictEqual(r.status, 0, r.stderr);
-  const medido = Object.values(JSON.parse(fs.readFileSync(path.join(estado(casa), 'claude-box-check.json'), 'utf8')).cli['2.1.399']);
+  const archivo = path.join(estado(casa), 'claude-box-check.json');
+  const medido = Object.values(JSON.parse(fs.readFileSync(archivo, 'utf8')).cli['2.1.399']);
   assert.strictEqual(medido.length, 1);
+  // bajo la consola de un agente (esta prueba, dentro de una sesión de Claude Code) el primer arranque se cuenta como
+  // omitido y no avisa; la rama vale sólo si de verdad hay una consola arriba (la misma lectura que hace el gancho,
+  // medida acá). En la CI no hay consola y se mide de verdad
+  if (medido[0].veces !== undefined) {
+    assert.strictEqual(cv.diagnoseBox().omit, true, 'contado como omitido sin una consola de agente arriba');
+    assert.strictEqual(medido[0].veces, 1);
+    assert.doesNotMatch(r.stdout, /firma con cuadro|tu click/);
+    return;
+  }
   if (medido[0].ok === true) assert.doesNotMatch(r.stdout, /firma con cuadro/);
-  else assert.match(r.stdout, /con Claude Code 2\.1\.399 (la firma con cuadro no va a salir|no medido si la firma con cuadro sale)/);
+  else assert.match(r.stdout, /con Claude Code 2\.1\.399 (la firma con cuadro no va a salir|el cuadro de firma sale, pero tu click no se va a anotar|no medido si la firma con cuadro sale)/);
 });
