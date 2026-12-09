@@ -339,3 +339,15 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 **Who uses it:** The public CI, on each pull request.
 
 **Where it is tested:** `scripts/tests/hidden-window.test.js`, with its reader in `scripts/tests/lib/hidden-window-scan.js`
+
+## scripts/tools/test-changed.js
+
+**What it is:** The "test what I touched" command: it picks the suites of what changed with the criterion of a public CI pull request, runs them through the portable runner within a time budget, runs the bench of the touched hooks and the four repo rules, and exits with the real code (0 green · 1 red · 3 green with suites left for CI · 77 not measured).
+
+**Why it exists:** Without it nothing ran the tests of what changed before CI, and the first warning of a red arrived 30 to 70 minutes after the edit.
+
+**Who uses it:** Whoever works on the harness, by hand; and the push (`scripts/hooks/pre-push-repo-rules.js`), with `--pre-push`: suites under 15 s and a 90 s cap, only reporting.
+
+**Where it is tested:** `scripts/tests/test-changed.test.js`; the push, in `scripts/tests/pre-push-repo-rules.test.js`
+
+**Guide:** [test-execution-discipline](../test-execution-discipline.en.md)

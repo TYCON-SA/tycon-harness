@@ -1,0 +1,305 @@
+'use strict';
+/**
+ * test-changed.test.js — el comando «probá lo que toqué» (scripts/tools/test-changed.js).
+ *
+ * POR QUÉ. En modo ágil nada corre las pruebas de lo tocado antes de la CI: el primer aviso de un rojo llegaba entre 30
+ * y 70 minutos después de la edición. El comando elige las suites con el criterio de un pedido de la CI pública, las
+ * corre por el corredor portable, corre el banco de los ganchos tocados y las reglas del repo, y sale con el código real.
+ *
+ * CÓMO. Las piezas puras se prueban con datos de juguete (el plan del selector, la lista de suites, los pesos). La lista
+ * de cambios, con un repo de git de juguete. La corrida entera (`runAll`), con los procesos reemplazados por funciones
+ * que devuelven lo que diría cada uno: ninguna prueba lanza el corredor, el selector ni el banco de verdad.
+ */
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const RAIZ = path.resolve(__dirname, '..', '..');
+const tc = require(path.join(RAIZ, 'scripts', 'tools', 'test-changed.js'));
+const GUION = path.join(RAIZ, 'scripts', 'tools', 'test-changed.js');
+
+const QUIEN = ['-c', 'user.name=Mantenedor De Prueba', '-c', 'user.email=4242+mantenedor@users.noreply.github.com', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false'];
+const envGit = () => {
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE)$/.test(k)) delete env[k];
+  return env;
+};
+function git(cwd, args) {
+  const r = spawnSync('git', [...QUIEN, ...args], { cwd, env: envGit(), encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+function tmpDir(t, prefix) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+
+// una lista de suites de juguete: tres portables del arnés (dos con el mismo nombre), una de skills y una que no es portable
+const SUITES = {
+  diarias: [
+    { raiz: 'arnes', ruta: 'tests/a.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/b.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/x/dup.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/y/dup.test.js', requiere: [] },
+    { raiz: 'agent-skills', ruta: 'tycon-pipeline/scripts/tests/p.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/az.test.js', requiere: ['az'] },
+  ],
+  semanales: [],
+};
+const DIRS = { scriptsDir: '/r/scripts', skillsDir: '/r/skills' };
+
+test('T1 TestChanged_ListaDeCambios_UneRangoYArbol @story-10.3 @ac-1', (t) => {
+  const T = tmpDir(t, 'tc-cambios-');
+  const remoto = path.join(T, 'remoto.git');
+  const repo = path.join(T, 'repo');
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', remoto], { env: envGit() });
+  fs.mkdirSync(repo);
+  git(repo, ['init', '-q', '-b', 'main']);
+  fs.writeFileSync(path.join(repo, 'viejo.js'), 'uno\n');
+  fs.writeFileSync(path.join(repo, 'quieto.js'), 'quieto\n');
+  fs.writeFileSync(path.join(repo, 'cambia.js'), 'antes\n');
+  git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'base']);
+  git(repo, ['remote', 'add', 'origin', remoto]); git(repo, ['push', '-q', 'origin', 'main']);
+  git(repo, ['checkout', '-q', '-b', 'trabajo']);
+  fs.writeFileSync(path.join(repo, 'commiteado.js'), 'nuevo\n');
+  git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'sobre la base']);
+  git(repo, ['mv', 'viejo.js', 'renombrado.js']);
+  fs.writeFileSync(path.join(repo, 'cambia.js'), 'después\n');
+  fs.writeFileSync(path.join(repo, 'suelto.js'), 'sin seguimiento\n');
+  const r = tc.changedFiles({ repo, base: 'origin/main', env: envGit() });
+  assert.equal(r.error, undefined);
+  assert.deepStrictEqual([...r.files].sort(), ['cambia.js', 'commiteado.js', 'renombrado.js', 'suelto.js', 'viejo.js']);
+  const mala = tc.changedFiles({ repo, base: 'no-existe', env: envGit() });
+  assert.match(mala.error, /no-existe/);
+});
+
+test('T2 TestChanged_Plan_LasMismasPortablesQueElPedido @story-10.3 @ac-2', () => {
+  const plan = ['ROOT\tarnes=/r/scripts', 'RUN\t/r/scripts/tests/a.test.js', 'SKIP\tb.test.js', 'SKIP\tdup.test.js', 'SKIP\tp.test.js', ''].join('\n');
+  const r = tc.portablesToRun({ planText: plan, suites: SUITES, ...DIRS });
+  // b y p se saltean; dup es de dos portables y no se sabe de cuál habla: corren las dos; a sale RUN
+  assert.deepStrictEqual(r.run.sort(), ['tests/a.test.js', 'tests/x/dup.test.js', 'tests/y/dup.test.js']);
+  assert.equal(r.all.length, 5, 'la que pide az no es portable');
+  assert.equal(r.allSkipped, false);
+});
+
+test('T3 TestChanged_Selector_LosArgumentosDelPedido @story-10.3 @ac-2', () => {
+  const a = tc.selectorArgs({ repo: '/r', skillsRepo: '/r', codeFile: '/t/code.txt', docsFile: '/t/all.txt' });
+  const at = (f) => a[a.indexOf(f) + 1];
+  assert.ok(a.includes('--direct') && a.includes('--net-queue'));
+  assert.equal(at('--changed'), '/t/code.txt');
+  assert.equal(at('--changed-with-docs'), '/t/all.txt');
+  assert.equal(at('--heavy'), path.join('/r', 'scripts', 'ci', 'heavy-suites.json'));
+  assert.equal(at('--skills'), path.join('/r', 'skills'));
+  assert.deepStrictEqual(tc.splitLists(['scripts/x.js', 'guides/y.md', 'README.md']), { code: ['scripts/x.js'], all: ['scripts/x.js', 'guides/y.md', 'README.md'] });
+});
+
+test('T4 TestChanged_Entorno_CasaVaciaBaseYTmpdir @story-10.3 @ac-3', () => {
+  const env = tc.runnerEnv({ PATH: '/bin', HOME: '/h', TMPDIR: '/Users/u/.claude/jobs/x/tmp/', GIT_DIR: '/otro/.git', TYCON_SKILLS_DIR: '/otro', TYCON_PORTABLE_SKIP: 'x' }, { only: ['tests/a.test.js', 'tycon-pipeline/scripts/tests/p.test.js'] });
+  assert.equal(env.TYCON_PORTABLE_ONLY, 'tests/a.test.js,tycon-pipeline/scripts/tests/p.test.js');
+  assert.equal(env.GIT_DIR, undefined);
+  assert.equal(env.TYCON_SKILLS_DIR, undefined);
+  assert.equal(env.TYCON_PORTABLE_SKIP, undefined);
+  assert.equal(env.TYCON_DIFF_BASE, undefined, 'el corredor no la pasa a las suites: no se promete');
+  assert.ok(!/\.claude/.test(env.TMPDIR), env.TMPDIR);
+  assert.ok(!env.TMPDIR.endsWith('/') && !env.TMPDIR.includes('//'), env.TMPDIR);
+  assert.equal(env.PATH, '/bin');
+  assert.match(tc.upstreamWarning('origin/wt/otra-rama') || '', /origin\/main/);
+  assert.equal(tc.upstreamWarning('origin/main'), null);
+  assert.equal(tc.upstreamWarning(null), null);
+});
+
+test('T5 TestChanged_Banco_SoloLosGanchosTocados @story-10.3 @ac-4', () => {
+  const casos = [
+    { hook: 'freno.sh', script: '${TCG}/scripts/hooks/freno.sh' },
+    { hook: 'freno.sh (otra forma)', script: '${TCG}/scripts/hooks/freno-otro.sh' },
+    { hook: 'post-edit', script: '${SKILLS}/skills/tycon-pipeline/scripts/hook-post-edit.js' },
+    { hook: 'aviso', script: '${FIXTURE}/tcg/scripts/hooks/aviso.js' },
+    { hook: 'raro', script: '${FIXTURE}/correr.sh' },
+  ];
+  assert.deepStrictEqual(tc.touchedHooks({ hooks: casos, files: ['scripts/hooks/freno.sh', 'skills/tycon-pipeline/scripts/hook-post-edit.js', 'scripts/hooks/aviso.js'] }), ['freno.sh', 'post-edit', 'aviso']);
+  assert.deepStrictEqual(tc.touchedHooks({ hooks: casos, files: ['guides/x.md'] }), []);
+  const a = tc.benchArgs('freno.sh', '/t/banco.json');
+  assert.equal(a[a.indexOf('--only') + 1], 'freno.sh::', 'con el separador: no arrastra «freno.sh (otra forma)»');
+  assert.deepStrictEqual(a.slice(a.indexOf('--tool'), a.indexOf('--tool') + 2), ['--tool', 'claude']);
+  assert.deepStrictEqual(a.slice(a.indexOf('--baseline'), a.indexOf('--baseline') + 2), ['--baseline', 'check']);
+});
+
+test('T6 TestChanged_ReglasDelRepo_LaListaDelPrePush @story-10.3 @ac-5', () => {
+  const { SUITES: deLasReglas } = require(path.join(RAIZ, 'scripts', 'hooks', 'pre-push-repo-rules.js'));
+  assert.strictEqual(tc.REPO_RULES, deLasReglas);
+});
+
+// la corrida entera con los procesos de juguete: cada uno devuelve lo que se le pida
+function deps(over = {}) {
+  const llamadas = { runner: [], bench: [], rules: [], gates: [], turn: [] };
+  const d = {
+    llamadas,
+    isHarness: () => true,
+    changedFiles: () => ({ files: ['scripts/lib/a.js'] }),
+    upstream: () => 'origin/main',
+    plan: () => ({ planText: 'RUN\t/r/scripts/tests/a.test.js\nSKIP\tb.test.js\nSKIP\tdup.test.js\nSKIP\tp.test.js\n' }),
+    suites: () => SUITES,
+    dirs: () => DIRS,
+    times: () => ({}),
+    weights: () => ({ default: 3, weights: {} }),
+    benchHooks: () => [],
+    runPortables: (only) => { llamadas.runner.push(only); return { code: 0, green: only, red: [] }; },
+    runBench: (hook) => { llamadas.bench.push(hook); return { code: 0, cases: 2 }; },
+    runRules: () => { llamadas.rules.push(true); return { code: 0 }; },
+    turn: null,
+    gates: (line) => llamadas.gates.push(line),
+    out: () => {},
+    ...over,
+  };
+  return d;
+}
+const OPTS = { base: 'origin/main', budget: 120, prePush: false };
+
+test('T7 TestChanged_Turno_ComoLasCorridasChicas @story-10.3 @ac-6', () => {
+  const turno = (pase) => {
+    const t = { calls: [] };
+    t.besidePass = ({ suites }) => { t.calls.push(['beside', suites]); return pase; };
+    t.gateStarted = () => { t.calls.push(['gate']); return { file: '/g.json' }; };
+    t.gateEnded = () => { t.calls.push(['end']); };
+    t.besideRecheck = () => ({ ok: true });
+    t.take = () => { t.calls.push(['take']); return { ok: false, message: 'turno de otra sesión' }; };
+    t.release = () => { t.calls.push(['release']); };
+    t.BUSY_EXIT = 77;
+    return t;
+  };
+  // menos de 100 suites: se anota como portón, sin turno, y se borra al terminar
+  const libre = turno({ ok: true, pass: null });
+  const r1 = tc.runAll(OPTS, deps({ turn: libre }));
+  assert.equal(r1.code, 0);
+  assert.deepStrictEqual(libre.calls.map((c) => c[0]), ['beside', 'gate', 'end']);
+  // un pase en vuelo sin memoria: no corre nada, 77
+  const sinMemoria = turno({ ok: false, message: 'hay un pase en vuelo y poca memoria' });
+  const d2 = deps({ turn: sinMemoria });
+  const r2 = tc.runAll(OPTS, d2);
+  assert.equal(r2.code, 77);
+  assert.equal(d2.llamadas.runner.length, 0);
+  assert.match(r2.lines.join('\n'), /no medido/i);
+  // 100 suites o más con el turno de otro: 77 sin lanzar nada
+  const muchas = { diarias: Array.from({ length: 120 }, (_, i) => ({ raiz: 'arnes', ruta: `tests/s${i}.test.js`, requiere: [] })), semanales: [] };
+  const ocupado = turno({ ok: true });
+  const d3 = deps({ turn: ocupado, suites: () => muchas, plan: () => ({ planText: muchas.diarias.map((e) => `RUN\t/r/scripts/${e.ruta}`).join('\n') }), weights: () => ({ default: 0.1, weights: {} }) });
+  const r3 = tc.runAll(OPTS, d3);
+  assert.equal(r3.code, 77);
+  assert.equal(d3.llamadas.runner.length, 0);
+  assert.ok(ocupado.calls.some((c) => c[0] === 'take'));
+  // un corte a mitad (el corredor tira): el portón se borra igual
+  const corte = turno({ ok: true, pass: null });
+  assert.throws(() => tc.runAll(OPTS, deps({ turn: corte, runPortables: () => { throw new Error('cortado'); } })), /cortado/);
+  assert.deepStrictEqual(corte.calls.map((c) => c[0]), ['beside', 'gate', 'end']);
+});
+
+test('T8 TestChanged_Salida_LosCincoCodigos @story-10.3 @ac-7', () => {
+  assert.equal(tc.exitCode({ red: 0, left: 0, notMeasured: null }), 0);
+  assert.equal(tc.exitCode({ red: 1, left: 3, notMeasured: null }), 1);
+  assert.equal(tc.exitCode({ red: 0, left: 2, notMeasured: null }), 3);
+  assert.equal(tc.exitCode({ red: 0, left: 0, notMeasured: 'sin base' }), 77);
+  const verde = tc.runAll(OPTS, deps());
+  assert.equal(verde.code, 0);
+  assert.match(verde.lines[verde.lines.length - 1], /verde/);
+  const mal = spawnSync(process.execPath, [GUION, '--verbose', '5'], { encoding: 'utf8' });
+  assert.equal(mal.status, 2);
+});
+
+test('T9 TestChanged_Rojo_NombraLaSuiteYComoCorrerlaSola @story-10.3 @ac-8', () => {
+  const d = deps({ runPortables: (only) => ({ code: 1, green: [], red: [{ ruta: only[0], tail: 'AssertionError: esperaba 2' }] }) });
+  const r = tc.runAll(OPTS, d);
+  assert.equal(r.code, 1);
+  const texto = r.lines.join('\n');
+  assert.match(texto, /tests\/a\.test\.js/);
+  assert.match(texto, /AssertionError: esperaba 2/);
+  assert.match(texto, /TYCON_PORTABLE_ONLY=tests\/a\.test\.js bash tests\/portable-suites\.test\.sh/);
+});
+
+test('T10 TestChanged_Presupuesto_NombraLasQueQuedan @story-10.3 @ac-9', () => {
+  const items = [{ ruta: 'tests/a.test.js', ms: 4000 }, { ruta: 'tests/b.test.js', ms: 9000 }, { ruta: 'tests/c.test.js', ms: 20000 }];
+  const r = tc.pickByBudget({ items, budgetMs: 10000 });
+  assert.deepStrictEqual(r.run, ['tests/a.test.js']);
+  assert.deepStrictEqual(r.left, ['tests/b.test.js', 'tests/c.test.js']);
+  // en el empuje, además, sólo las de menos de 15 s cada una
+  const pp = tc.pickByBudget({ items: [{ ruta: 'r.js', ms: 2000 }, { ruta: 'l.js', ms: 16000 }], budgetMs: 90000, maxEachMs: 15000 });
+  assert.deepStrictEqual(pp, { run: ['r.js'], left: ['l.js'] });
+  // el tiempo medido en la máquina gana; sin medida, el peso de la CI pública; sin peso, el default
+  const w = { default: 3, weights: { 'b.test.js': 50 } };
+  assert.equal(tc.estimateMs('tests/a.test.js', { 'tests/a.test.js': [1000, 3000, 2000] }, w), 2000);
+  assert.equal(tc.estimateMs('tests/b.test.js', {}, w), 50000);
+  assert.equal(tc.estimateMs('tests/z.test.js', {}, w), 3000);
+  const d = deps({ weights: () => ({ default: 3, weights: { 'a.test.js': 500 } }) });
+  const run = tc.runAll(OPTS, d);
+  assert.equal(run.code, 3);
+  assert.match(run.lines.join('\n'), /quedan \d+ para la CI/);
+});
+
+test('T11 TestChanged_TocaElCorredor_LaCICorreTodas @story-10.3 @ac-10', () => {
+  assert.deepStrictEqual(tc.touchesRunner(['scripts/tests/portable-suites.test.sh', 'scripts/lib/x.js']), ['scripts/tests/portable-suites.test.sh']);
+  assert.deepStrictEqual(tc.touchesRunner(['skills/tycon-pipeline/scripts/lib/suite-times.js']), ['skills/tycon-pipeline/scripts/lib/suite-times.js']);
+  assert.deepStrictEqual(tc.touchesRunner(['scripts/lib/x.js']), []);
+  const d = deps({ changedFiles: () => ({ files: ['scripts/tests/portable-suites.test.sh'] }) });
+  const r = tc.runAll({ ...OPTS, budget: 7 }, d);
+  assert.equal(r.code, 3);
+  assert.match(r.lines.join('\n'), /la CI va a correr todas/);
+});
+
+test('T12 TestChanged_SinPoderDecidir_NoMedido @story-10.3 @ac-11', () => {
+  for (const over of [
+    { changedFiles: () => ({ error: 'la base no-existe no resuelve' }) },
+    { plan: () => ({ error: 'el selector salió 1' }) },
+    { plan: () => ({ planText: '' }) },
+  ]) {
+    const d = deps(over);
+    const r = tc.runAll(OPTS, d);
+    assert.equal(r.code, 77, JSON.stringify(over));
+    assert.match(r.lines.join('\n'), /no medido/i);
+    assert.equal(d.llamadas.runner.length, 0);
+  }
+});
+
+test('T13 TestChanged_SinPortablesElegidas_ComoLaCI @story-10.3 @ac-12', () => {
+  for (const planText of ['SKIP\ta.test.js\n', 'SKIP\ta.test.js\nSKIP\tb.test.js\nSKIP\tdup.test.js\nSKIP\tp.test.js\n']) {
+    const d = deps({ plan: () => ({ planText }), weights: () => ({ default: 30, weights: {} }) });
+    const r = tc.runAll(OPTS, d);
+    assert.equal(r.code, 3, planText);
+    assert.match(r.lines.join('\n'), /la CI va a correr todas/);
+    assert.equal(d.llamadas.rules.length, 1);
+  }
+});
+
+test('T14 TestChanged_Argumentos_EstrictosYFueraDelArnes @story-10.3 @ac-13 @ac-14', (t) => {
+  assert.equal(tc.parseArgs(['--fast', '5']).ok, false);
+  assert.equal(tc.parseArgs(['--base']).ok, false);
+  assert.equal(tc.parseArgs(['--budget', 'mucho']).ok, false);
+  assert.deepStrictEqual(tc.parseArgs(['--help']), { ok: true, help: true });
+  assert.deepStrictEqual(tc.parseArgs(['--base', 'origin/dev', '--budget', '60']).opts.budget, 60);
+  const ayuda = spawnSync(process.execPath, [GUION, '--help'], { encoding: 'utf8' });
+  assert.equal(ayuda.status, 0);
+  assert.match(ayuda.stdout, /Uso:/);
+  const T = tmpDir(t, 'tc-fuera-');
+  git(T, ['init', '-q', '-b', 'main']);
+  const fuera = spawnSync(process.execPath, [GUION, '--repo', T], { encoding: 'utf8', env: { ...envGit(), HOME: T } });
+  assert.equal(fuera.status, 2);
+  assert.match(fuera.stderr + fuera.stdout, /arnés/);
+});
+
+test('T15 TestChanged_AnotaElUso @story-10.3 @ac-15', () => {
+  const d = deps();
+  tc.runAll(OPTS, d);
+  assert.equal(d.llamadas.gates.length, 1);
+  const l = d.llamadas.gates[0];
+  assert.equal(l.name, 'test-changed');
+  assert.equal(l.mode, 'manual');
+  assert.equal(l.code, 0);
+  assert.equal(typeof l.files, 'number');
+  assert.ok(!JSON.stringify(l).includes('scripts/lib/a.js'), 'sin los nombres ni el texto de los archivos');
+  const pp = deps();
+  tc.runAll({ ...OPTS, prePush: true, budget: 90 }, pp);
+  assert.equal(pp.llamadas.gates[0].mode, 'pre-push');
+  assert.equal(pp.llamadas.rules.length, 0, 'con --pre-push no repite las cuatro reglas');
+});

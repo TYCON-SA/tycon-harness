@@ -1,0 +1,494 @@
+#!/usr/bin/env node
+'use strict';
+// el piso de Node: con uno viejo, este guion se vuelve a lanzar con el Node del arnés o lo dice en una línea
+if (require.main === module) { try { require('../lib/node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
+/**
+ * test-changed.js — «probá lo que toqué»: las pruebas de un cambio al arnés, como las va a correr la CI de su pedido.
+ *
+ * ── POR QUÉ EXISTE ───────────────────────────────────────────────────────────────────────────────────────────────
+ * Sin esto nada corre las pruebas de lo tocado antes de la CI, y el primer aviso de un rojo llega entre 30 y 70 minutos
+ * después de la edición. Hacerlo bien a mano pide acordarse de varias cosas: qué suites dependen del cambio, que van
+ * con la casa vacía, que las del pipeline se corren por el corredor portable, que el TMPDIR no puede caer bajo
+ * `.claude`, el turno, el banco de los ganchos tocados y las reglas del repo. Este comando hace todo eso.
+ *
+ * ── QUÉ HACE ─────────────────────────────────────────────────────────────────────────────────────────────────────
+ *   1. Lo tocado: el rango `<base>...HEAD` más lo que el árbol tiene sin commitear (también lo nuevo sin seguimiento),
+ *      con los dos nombres de un renombrado. La base es `origin/main` si no se pasa otra.
+ *   2. Las suites: el selector de la CI (scripts/ci/suites-for-change.js) con los mismos argumentos que un pedido de la
+ *      CI pública (`pr_skips` de scripts/ci/public-ci.sh), y las mismas reglas para pasar de su plan a las portables. Si
+ *      el cambio toca cómo se eligen o corren las pruebas, o el plan no deja ninguna portable, la CI corre todas: lo dice.
+ *   3. El presupuesto (`--budget`, 120 s): ordena por lo que tardó cada suite en esta máquina (y si nunca corrió, por el
+ *      peso que usa la CI pública) y corre las que entran. Las demás quedan nombradas para la CI, nunca como verdes.
+ *   4. Las corre por el corredor portable (`TYCON_PORTABLE_ONLY`): casa vacía por suite, PATH sin herramientas de afuera.
+ *   5. El banco de controles de cada gancho tocado (`--only '<gancho>::'`), con una casa temporal.
+ *   6. Las cuatro reglas del repo, con la lista del pre-push (no con una copia). Con `--pre-push`, no: ya las corrió él.
+ *   7. Con coordinadora: menos de 100 suites no piden turno y se anotan como portón mientras corren; al lado de un pase
+ *      corren sólo si `besidePass` lo deja. Con 100 o más, piden el turno. Si no se puede, «no medido».
+ *   8. Una línea al registro de portones con el resultado (sin nombres de archivos), y la salida real.
+ *
+ * Lo que NO hace: no elige las suites con un criterio propio, no toca el corredor ni la CI, no frena nada.
+ *
+ * Uso:   node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos>] [--repo <carpeta>] [--pre-push]
+ * Salida: 0 todo lo elegido en verde · 1 algo en rojo · 3 verde en lo que corrió, con suites que quedan para la CI ·
+ *         77 no medido (no se pudo elegir, o no hubo lugar) · 2 mal llamado, o la carpeta no es el arnés.
+ * Casos: scripts/tests/test-changed.test.js
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const REPO_RULES = require('../hooks/pre-push-repo-rules.js').SUITES;
+
+const USO = `Uso: node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos>] [--repo <carpeta>] [--pre-push]
+  --base      contra qué se compara lo tocado (origin/main si no se dice)
+  --budget    cuántos segundos de suites corre como mucho (120); las que no entran quedan para la CI
+  --repo      el clon del arnés (la carpeta de git donde se lo llama, si no se dice)
+  --pre-push  lo llama el empuje: sólo suites de menos de 15 s y sin las reglas del repo, que el empuje ya corrió
+Sale 0 verde · 1 rojo · 3 verde con suites para la CI · 77 no medido · 2 mal llamado.`;
+
+const TURN_FROM_SUITES = 100;           // la misma línea que los portones (run-suites-json.js)
+const PRE_PUSH_MAX_EACH_MS = 15000;     // en el empuje, sólo las de menos de 15 s cada una
+// lo que corre las portables en la CI pública: tocarlo corre todas (la misma lista que `pr_skips`)
+const RUNNER_FILES = /^(scripts\/tests\/portable-suites\.test\.sh|scripts\/ci\/(public-ci\.sh|suites-shard\.js|suites-weights\.json|v8-coverage\.js)|skills\/tycon-pipeline\/scripts\/lib\/suite-times\.js)$/;
+const TAIL = 8;
+const LEFT_SHOWN = 8;                   // de las que quedan para la CI se nombran las más cortas; el resto, cuántas son
+
+/** Los argumentos, con lectura estricta: una opción desconocida o sin valor es un error, no se adivina. */
+function parseArgs(argv) {
+  const opts = { base: 'origin/main', budget: 120, repo: null, prePush: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--help' || a === '-h') return { ok: true, help: true };
+    if (a === '--pre-push') { opts.prePush = true; continue; }
+    if (a === '--base' || a === '--budget' || a === '--repo') {
+      const v = argv[i + 1];
+      if (v === undefined || v.startsWith('--')) return { ok: false, error: `${a} pide un valor` };
+      i += 1;
+      if (a === '--budget') {
+        if (!/^[0-9]+$/.test(v) || Number(v) <= 0) return { ok: false, error: `--budget pide segundos (un número entero mayor que 0), no «${v}»` };
+        opts.budget = Number(v);
+      } else if (a === '--base') opts.base = v;
+      else opts.repo = v;
+      continue;
+    }
+    return { ok: false, error: `no conozco «${a}»` };
+  }
+  return { ok: true, opts };
+}
+
+function git(repo, args, env) {
+  return spawnSync('git', ['-c', 'core.quotePath=false'].concat(args), { cwd: repo, env: env || process.env, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+}
+const lineas = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean);
+
+/** Lo tocado: el rango contra la base más lo que el árbol tiene sin commitear. `{ files }` o `{ error }`. */
+function changedFiles({ repo, base, env }) {
+  const v = git(repo, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`], env);
+  if (v.status !== 0) return { error: `la base ${base} no resuelve a un commit (¿falta un git fetch?)` };
+  const pedidos = [
+    ['diff', '--name-only', '--no-renames', `${base}...HEAD`],
+    ['diff', '--name-only', '--no-renames', 'HEAD'],
+    ['ls-files', '--others', '--exclude-standard'],
+  ];
+  const files = new Set();
+  for (const args of pedidos) {
+    const r = git(repo, args, env);
+    if (r.status !== 0) return { error: `git ${args[0]} no pudo listar el cambio: ${lineas(r.stderr).pop() || `salió ${r.status}`}` };
+    for (const f of lineas(r.stdout)) files.add(f);
+  }
+  return { files: [...files] };
+}
+
+/** La lista de código (sin los .md) y la entera: el selector elige con la primera; las pesadas que leen prosa, con la segunda. */
+function splitLists(files) {
+  return { code: files.filter((f) => !/\.md$/.test(f)), all: files.slice() };
+}
+
+/** Los argumentos del selector, los de un pedido de la CI pública. */
+function selectorArgs({ repo, skillsRepo, codeFile, docsFile }) {
+  return [
+    '--suites', path.join(repo, 'scripts', 'tests', 'suites.json'),
+    '--scripts', path.join(repo, 'scripts'),
+    '--skills', path.join(skillsRepo, 'skills'),
+    '--heavy', path.join(repo, 'scripts', 'ci', 'heavy-suites.json'),
+    '--changed', codeFile,
+    '--changed-with-docs', docsFile,
+    '--direct', '--net-queue',
+  ];
+}
+
+/**
+ * Del plan del selector a las portables que el pedido corre, con las reglas de `pr_skips`: lo que sale RUN nunca se
+ * saltea; un nombre que es de más de una portable no se saltea (no se sabe de cuál habla).
+ */
+function portablesToRun({ planText, suites, scriptsDir, skillsDir }) {
+  const portables = [].concat(suites.diarias || [], suites.semanales || [])
+    .filter((e) => e && typeof e.ruta === 'string' && Array.isArray(e.requiere) && e.requiere.length === 0);
+  const ls = String(planText || '').split('\n');
+  const runs = new Set(ls.filter((l) => l.startsWith('RUN\t')).map((l) => path.resolve(l.slice(4))));
+  const names = new Set(ls.filter((l) => l.startsWith('SKIP\t')).map((l) => l.split('\t')[1]));
+  const abs = (e) => path.resolve(e.raiz === 'agent-skills' ? skillsDir : scriptsDir, e.ruta);
+  const skip = new Set();
+  for (const n of names) {
+    const of = portables.filter((e) => path.posix.basename(e.ruta) === n);
+    if (of.length === 1 && !runs.has(abs(of[0]))) skip.add(of[0].ruta);
+  }
+  return {
+    all: portables.map((e) => e.ruta),
+    run: portables.filter((e) => !skip.has(e.ruta)).map((e) => e.ruta),
+    noRun: runs.size === 0,
+    allSkipped: skip.size > 0 && skip.size >= portables.length,
+  };
+}
+
+/** Lo tocado que cambia cómo corren las portables en la CI: con eso, la CI corre todas. */
+function touchesRunner(files) {
+  return files.filter((f) => RUNNER_FILES.test(f));
+}
+
+/** Lo que tarda una suite: la mediana de sus últimas 5 corridas en esta máquina; si no, el peso de la CI pública. */
+function estimateMs(ruta, times, weights) {
+  const ms = times[ruta];
+  if (ms && ms.length) {
+    const a = ms.slice(-5).sort((x, y) => x - y);
+    const m = Math.floor(a.length / 2);
+    return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+  }
+  const w = (weights.weights || {})[path.posix.basename(ruta)];
+  return 1000 * (typeof w === 'number' ? w : (typeof weights.default === 'number' ? weights.default : 3));
+}
+
+/** Las que entran en el presupuesto, de la más corta a la más larga; con `maxEachMs`, ninguna más larga que eso. */
+function pickByBudget({ items, budgetMs, maxEachMs }) {
+  const run = [];
+  const left = [];
+  let used = 0;
+  for (const it of items.slice().sort((a, b) => a.ms - b.ms)) {
+    if ((maxEachMs && it.ms >= maxEachMs) || used + it.ms > budgetMs) { left.push(it.ruta); continue; }
+    used += it.ms;
+    run.push(it.ruta);
+  }
+  return { run, left };
+}
+
+/** Una carpeta temporal donde los laboratorios de las suites aceptan trabajar: sin `.claude` ni `agent-skills`. */
+function safeTmp(env) {
+  const malo = (p) => !p || /(^|[\\/])(\.claude|agent-skills)([\\/]|$)/.test(p);
+  let t = env.TMPDIR || os.tmpdir();
+  if (malo(t)) t = process.platform === 'win32' ? (env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'Temp') : os.tmpdir()) : '/tmp';
+  t = path.normalize(t);
+  while (t.length > 1 && /[\\/]$/.test(t)) t = t.slice(0, -1);
+  return t;
+}
+
+/** El entorno del corredor: sin las variables de git ni del arnés de quien llama, con las suites elegidas. */
+function runnerEnv(env, { only }) {
+  const out = {};
+  for (const k of Object.keys(env)) if (!/^(GIT_|TYCON_)/.test(k)) out[k] = env[k];
+  out.TYCON_PORTABLE_ONLY = only.join(',');
+  out.TMPDIR = safeTmp(env);
+  return out;
+}
+
+/** Las suites que miran el diff toman su base de la rama que sigue la actual: si no es origin/main, se dice. */
+function upstreamWarning(upstream) {
+  if (!upstream || upstream === 'origin/main') return null;
+  return `⚠️  test-changed: esta rama sigue a ${upstream}, no a origin/main; las suites que miran el diff comparan contra esa (la CI compara contra main). Para alinearlas: git branch --set-upstream-to=origin/main`;
+}
+
+/** Los ganchos del banco cuyo guion es un archivo tocado, por su nombre en el banco y sin repetir. */
+function touchedHooks({ hooks, files }) {
+  const tocados = new Set(files);
+  const out = [];
+  for (const h of hooks) {
+    if (!h || typeof h.script !== 'string' || typeof h.hook !== 'string') continue;
+    const rel = h.script.replace(/^\$\{TCG\}\//, '').replace(/^\$\{SKILLS\}\//, '').replace(/^\$\{FIXTURE\}\/tcg\//, '');
+    if (rel.startsWith('$') || !tocados.has(rel) || out.includes(h.hook)) continue;
+    out.push(h.hook);
+  }
+  return out;
+}
+
+/** Los argumentos del banco para un gancho: con el separador, para no arrastrar a otro cuyo nombre empiece igual. */
+function benchArgs(hook, jsonFile) {
+  return ['--tool', 'claude', '--only', `${hook}::`, '--baseline', 'check', '--json', jsonFile];
+}
+
+function exitCode({ red, left, notMeasured }) {
+  if (red > 0) return 1;
+  if (notMeasured) return 77;
+  if (left > 0) return 3;
+  return 0;
+}
+
+/**
+ * La corrida entera. `d` trae cada cosa que toca afuera (git, el selector, el corredor, el banco, las reglas, el turno,
+ * el registro), para poder probarla sin lanzar nada. Devuelve `{ code, lines }`.
+ */
+function runAll(opts, d) {
+  const lines = [];
+  const say = (l) => { lines.push(l); d.out(l); };
+  const mode = opts.prePush ? 'pre-push' : 'manual';
+  const cuenta = { files: 0, ran: 0, red: 0, left: 0, bench: 0 };
+  const terminar = (code, last) => {
+    say(last);
+    try { d.gates({ ts: new Date().toISOString(), name: 'test-changed', mode, code, files: cuenta.files, ran: cuenta.ran, red: cuenta.red, left: cuenta.left, bench: cuenta.bench }); } catch (_) { /* anotar no cambia el resultado */ }
+    return { code, lines };
+  };
+  const noMedido = (why) => terminar(77, `⏸ test-changed: no medido — ${why}. No cuenta como verde.`);
+
+  const ch = d.changedFiles({ base: opts.base });
+  if (ch.error) return noMedido(ch.error);
+  const files = ch.files;
+  cuenta.files = files.length;
+  const aviso = upstreamWarning(d.upstream());
+  if (aviso) say(aviso);
+  say(`test-changed: base ${opts.base} · ${files.length} archivo(s) tocado(s)${opts.prePush ? ' · desde el empuje' : ''}`);
+
+  const plan = d.plan(files);
+  if (plan.error) return noMedido(`el selector no pudo elegir: ${plan.error}`);
+  if (!String(plan.planText || '').trim()) return noMedido('el selector no devolvió ninguna línea');
+  const pick = portablesToRun(Object.assign({ planText: plan.planText, suites: d.suites() }, d.dirs()));
+  const corredor = touchesRunner(files);
+  const porQue = corredor.length ? `el cambio toca cómo corren: ${corredor.join(', ')}`
+    : pick.noRun ? 'el selector no eligió ninguna' : pick.allSkipped ? 'el plan saltearía todas' : null;
+  if (porQue) say(`test-changed: la CI va a correr todas las portables (${porQue}); corro las que entran en ${opts.budget} s`);
+  const candidatas = porQue ? pick.all : pick.run;
+  const times = d.times();
+  const weights = d.weights();
+  const elegidas = pickByBudget({
+    items: candidatas.map((r) => ({ ruta: r, ms: estimateMs(r, times, weights) })),
+    budgetMs: opts.budget * 1000,
+    maxEachMs: opts.prePush ? PRE_PUSH_MAX_EACH_MS : null,
+  });
+  cuenta.left = elegidas.left.length;
+  const muestra = elegidas.left.slice(0, LEFT_SHOWN).join(', ') + (elegidas.left.length > LEFT_SHOWN ? ` y ${elegidas.left.length - LEFT_SHOWN} más` : '');
+  say(`test-changed: ${candidatas.length} suite(s) del pedido · corro ${elegidas.run.length} · quedan ${elegidas.left.length} para la CI${elegidas.left.length ? `: ${muestra}` : ''}`);
+
+  // el turno: lo pesado va con turno; lo chico, anotado para la coordinadora
+  const n = elegidas.run.length;
+  const what = `test-changed: ${n} suite(s)`;
+  let suelta = null;
+  if (d.turn && n > 0) {
+    if (n >= TURN_FROM_SUITES) {
+      const t = d.turn.take({ what });
+      if (!t || !t.ok) return noMedido((t && t.message) || 'no hubo turno');
+      if (t.taken) suelta = () => d.turn.release({});
+    } else {
+      const b = d.turn.besidePass({ suites: n });
+      if (b && !b.ok) return noMedido(b.message || 'hay un pase en vuelo');
+      const g = d.turn.gateStarted({ what, suites: n });
+      if (g && g.file) {
+        suelta = () => d.turn.gateEnded({});
+        if (b && b.pass) {
+          const again = d.turn.besideRecheck({});
+          if (!again.ok) { suelta(); return noMedido(again.message || 'otro portón tomó el lugar al lado del pase'); }
+        }
+      }
+    }
+  }
+  const rojas = [];
+  let sinMedir = null;
+  try {
+    if (n > 0) {
+      const res = d.runPortables(elegidas.run);
+      cuenta.ran = n;
+      for (const r of res.red || []) rojas.push(r);
+      if (res.code !== 0 && !(res.red || []).length) {
+        if (res.code === 77) sinMedir = res.message || 'el corredor no pudo medir';
+        else rojas.push({ ruta: 'el corredor portable', tail: res.message || `salió ${res.code}`, sola: false });
+      }
+      if (res.notMeasured && res.notMeasured.length) { cuenta.left += res.notMeasured.length; say(`🟡 test-changed: ${res.notMeasured.length} no medida(s) por el corredor: ${res.notMeasured.join(', ')}`); }
+    }
+    const hooks = touchedHooks({ hooks: d.benchHooks(), files });
+    cuenta.bench = hooks.length;
+    if (!hooks.length) say('test-changed: banco: lo tocado no es el guion de ningún gancho del banco');
+    for (const h of hooks) {
+      const b = d.runBench(h);
+      if (b.code === 0) say(`✅ banco · ${h}: ${b.cases} caso(s)`);
+      else if (b.code === 3) { cuenta.left += 1; say(`🟡 banco · ${h}: el filtro no dejó ningún caso en esta máquina`); }
+      else rojas.push({ ruta: `banco · ${h}`, tail: b.message || `salió ${b.code}`, sola: false, cmd: `node scripts/controls-bench/runner.js ${benchArgs(h, '<archivo>').join(' ')}` });
+    }
+    if (!opts.prePush) {
+      const r = d.runRules();
+      if (r.code !== 0) rojas.push({ ruta: `regla del repo ${r.failed || ''}`.trim(), tail: r.tail || `salió ${r.code}`, sola: false, cmd: r.failed ? `node ${r.failed}` : null });
+      else say(`✅ reglas del repo: ${REPO_RULES.length} en verde`);
+    }
+  } finally {
+    if (suelta) { try { suelta(); } catch (_) { /* el registro se descarta con el proceso */ } }
+  }
+  cuenta.red = rojas.length;
+  for (const r of rojas) {
+    say(`❌ ${r.ruta}`);
+    for (const l of String(r.tail || '').split('\n').slice(-TAIL)) if (l.trim()) say(`     ${l.trim()}`);
+    if (r.sola !== false) say(`   Para correrla sola: cd scripts && TYCON_PORTABLE_ONLY=${r.ruta} bash tests/portable-suites.test.sh < /dev/null`);
+    else if (r.cmd) say(`   Para correrla sola: ${r.cmd}`);
+  }
+  const code = exitCode({ red: rojas.length, left: cuenta.left, notMeasured: sinMedir });
+  if (code === 1) return terminar(1, `❌ test-changed: rojo — ${rojas.length} con problemas de ${cuenta.ran} suite(s), banco y reglas`);
+  if (code === 77) return noMedido(sinMedir);
+  if (code === 3) return terminar(3, `🟡 test-changed: verde en lo que corrió (${cuenta.ran} suite(s)); quedan ${cuenta.left} para la CI — no cuentan como verdes`);
+  return terminar(0, `✅ test-changed: verde — ${cuenta.ran} suite(s), ${cuenta.bench} gancho(s) del banco${opts.prePush ? '' : ' y las reglas del repo'}`);
+}
+
+// ── lo que toca afuera, para la corrida de verdad ─────────────────────────────────────────────────────────────────
+
+function isHarness(repo) {
+  return ['scripts/ci/suites-for-change.js', 'scripts/tests/suites.json', 'scripts/tests/portable-suites.test.sh']
+    .every((f) => fs.existsSync(path.join(repo, f)));
+}
+
+function skillsRepoOf(repo) {
+  if (fs.existsSync(path.join(repo, 'skills', 'tycon-pipeline'))) return repo;
+  try { return require(path.join(repo, 'scripts', 'lib', 'skills-dir.js')).resolveSkillsDirs('').repo; } catch (_) { return repo; }
+}
+
+function stateDirOf() {
+  return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir();
+}
+
+/** El entorno de un proceso hijo sin lo que git le pone a un gancho ni lo que apunta el arnés a otra carpeta. */
+function cleanEnv(env) {
+  const out = {};
+  for (const k of Object.keys(env)) if (!/^(GIT_|TYCON_)/.test(k) && k !== 'NODE_TEST_CONTEXT') out[k] = env[k];
+  return out;
+}
+
+function realDeps(repo, env) {
+  const tmpRoot = fs.mkdtempSync(path.join(safeTmp(env), 'test-changed-'));
+  const skillsRepo = skillsRepoOf(repo);
+  const suitesJson = JSON.parse(fs.readFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), 'utf8'));
+  let turn = null;
+  try { turn = require(path.join(__dirname, 'heavy-turn.js')); } catch (_) { turn = null; }
+  const turnApi = turn && typeof turn.gateStarted === 'function' ? {
+    take: (o) => turn.take(Object.assign({ env, process: process.pid }, o)),
+    release: () => turn.release({ process: process.pid }),
+    besidePass: (o) => (typeof turn.besidePass === 'function' ? turn.besidePass(Object.assign({ env }, o)) : { ok: true }),
+    besideRecheck: () => (typeof turn.besideRecheck === 'function' ? turn.besideRecheck({}) : { ok: true }),
+    gateStarted: (o) => turn.gateStarted(Object.assign({ env }, o)),
+    gateEnded: () => turn.gateEnded({}),
+  } : null;
+  return {
+    tmpRoot,
+    changedFiles: ({ base }) => changedFiles({ repo, base, env: cleanEnv(env) }),
+    upstream: () => {
+      const r = git(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], cleanEnv(env));
+      return r.status === 0 ? r.stdout.trim() : null;
+    },
+    plan: (files) => {
+      const { code, all } = splitLists(files);
+      const codeFile = path.join(tmpRoot, 'code.txt');
+      const docsFile = path.join(tmpRoot, 'all.txt');
+      fs.writeFileSync(codeFile, code.join('\n') + (code.length ? '\n' : ''));
+      fs.writeFileSync(docsFile, all.join('\n') + (all.length ? '\n' : ''));
+      const r = spawnSync(process.execPath, [path.join(repo, 'scripts', 'ci', 'suites-for-change.js')].concat(selectorArgs({ repo, skillsRepo, codeFile, docsFile })),
+        { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+      if (r.error) return { error: r.error.message };
+      if (r.status !== 0) return { error: lineas(r.stderr).pop() || `salió ${r.status}` };
+      return { planText: r.stdout };
+    },
+    suites: () => suitesJson,
+    dirs: () => ({ scriptsDir: path.join(repo, 'scripts'), skillsDir: path.join(skillsRepo, 'skills') }),
+    times: () => {
+      const out = {};
+      let raw = '';
+      try { raw = fs.readFileSync(path.join(stateDirOf(), 'suite-times.jsonl'), 'utf8'); } catch (_) { return out; }
+      for (const l of raw.split('\n')) {
+        let j;
+        try { j = JSON.parse(l); } catch (_) { continue; }
+        for (const s of (j && j.suites) || []) if (s && typeof s.s === 'string' && typeof s.ms === 'number') (out[s.s] = out[s.s] || []).push(s.ms);
+      }
+      return out;
+    },
+    weights: () => {
+      try {
+        const w = JSON.parse(fs.readFileSync(path.join(repo, 'scripts', 'ci', 'suites-weights.json'), 'utf8'));
+        return w.github && w.github.weights ? w.github : w;
+      } catch (_) { return { default: 3, weights: {} }; }
+    },
+    benchHooks: () => {
+      const dir = path.join(repo, 'scripts', 'controls-bench', 'cases', 'hooks');
+      const out = [];
+      let names = [];
+      try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (_) { return out; }
+      for (const f of names) {
+        try { for (const h of JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).hooks || []) out.push({ hook: h.hook, script: h.script }); } catch (_) { /* un archivo roto lo marca su propia prueba */ }
+      }
+      return out;
+    },
+    runPortables: (only) => {
+      const r = spawnSync('bash', [path.join(repo, 'scripts', 'tests', 'portable-suites.test.sh')],
+        { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024 });
+      if (r.error) return { code: 77, message: `no pude lanzar el corredor portable: ${r.error.message}` };
+      const out = String(r.stdout || '').split('\n');
+      const red = [];
+      const notMeasured = [];
+      for (let i = 0; i < out.length; i++) {
+        const m = /^❌ (\S+) — /.exec(out[i]);
+        if (m) {
+          const ruta = only.find((o) => path.posix.basename(o) === m[1]) || m[1];
+          const tail = [];
+          for (let j = i + 1; j < out.length && /^ {5}/.test(out[j]); j++) tail.push(out[j]);
+          red.push({ ruta, tail: [out[i].replace(/^❌ \S+ — /, '')].concat(tail).join('\n') });
+        }
+        const s = /^⏭ (\S+) — /.exec(out[i]);
+        if (s) notMeasured.push(s[1]);
+      }
+      const last = lineas(r.stdout).concat(lineas(r.stderr)).slice(-3).join(' · ');
+      return { code: r.status === null ? 1 : r.status, red, notMeasured, message: last };
+    },
+    runBench: (hook) => {
+      const home = fs.mkdtempSync(path.join(tmpRoot, 'banco-'));
+      const json = path.join(home, 'banco.json');
+      const r = spawnSync(process.execPath, [path.join(repo, 'scripts', 'controls-bench', 'runner.js')].concat(benchArgs(hook, json)),
+        { cwd: repo, env: Object.assign(cleanEnv(env), { HOME: home, USERPROFILE: home, TMPDIR: safeTmp(env) }), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+      let cases = 0;
+      try { cases = JSON.parse(fs.readFileSync(json, 'utf8')).ran || 0; } catch (_) { /* sin reporte, lo dice su salida */ }
+      return { code: r.status === null ? 1 : r.status, cases, message: lineas(r.stdout).concat(lineas(r.stderr)).slice(-TAIL).join('\n') };
+    },
+    runRules: () => {
+      for (const s of REPO_RULES) {
+        if (!fs.existsSync(path.join(repo, s))) continue;
+        const r = spawnSync(process.execPath, [s], { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+        if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
+      }
+      return { code: 0 };
+    },
+    turn: turnApi,
+    gates: (line) => {
+      const p = path.join(stateDirOf(), 'gates.log');
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.appendFileSync(p, `${JSON.stringify(line)}\n`);
+    },
+    out: (l) => console.log(l),
+  };
+}
+
+function main(argv, env) {
+  const a = parseArgs(argv);
+  if (!a.ok) { console.error(`test-changed: ${a.error}\n\n${USO}`); return 2; }
+  if (a.help) { console.log(USO); return 0; }
+  const opts = a.opts;
+  let repo = opts.repo ? path.resolve(opts.repo) : null;
+  if (!repo) {
+    const r = git(process.cwd(), ['rev-parse', '--show-toplevel'], cleanEnv(env));
+    if (r.status !== 0) { console.error('test-changed: no estoy en un repo de git; el comando es para un clon del arnés (--repo <carpeta>)'); return 2; }
+    repo = r.stdout.trim();
+  }
+  if (!isHarness(repo)) { console.error(`test-changed: ${repo} no es un clon del arnés (le falta el selector, la lista de suites o el corredor portable): el comando es para el repo del arnés`); return 2; }
+  const d = realDeps(repo, env);
+  try {
+    return runAll(opts, d).code;
+  } finally {
+    try { fs.rmSync(d.tmpRoot, { recursive: true, force: true }); } catch (_) { /* lo limpia la máquina */ }
+  }
+}
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2), process.env);
+
+module.exports = {
+  REPO_RULES, TURN_FROM_SUITES, PRE_PUSH_MAX_EACH_MS, parseArgs, changedFiles, splitLists, selectorArgs, portablesToRun,
+  touchesRunner, estimateMs, pickByBudget, runnerEnv, safeTmp, upstreamWarning, touchedHooks, benchArgs, exitCode, runAll,
+  isHarness, main,
+};
