@@ -209,6 +209,17 @@ function check(ctx = {}, opts = {}) {
   const log = (l) => { try { if (typeof opts.log === 'function') opts.log(`salud: ${l}`); } catch (_) { /* el registro no frena la salud */ } };
   const fail = (t) => { failures.push(t); log(`FALLA ${t}`); };
   const warn = (t) => { warnings.push(t); log(`aviso ${t}`); };
+  // El gancho único de los avisos de arranque (scripts/hooks/startup-notices.js, T-714): registrado, se lo hace comprobar
+  // su lista y que cada aviso exista y compile, sin correr ninguno. Sale 2 = falla (la actualización vuelve atrás, y
+  // vuelven los ganchos de antes); otro código = aviso.
+  const startupCheck = (script, tool, hookEnv) => {
+    const r = spawnSync(process.execPath, [script, '--check', '--tool', tool], { windowsHide: true, input: '{}', encoding: 'utf8', env: hookEnv || env, timeout: CHECK_TIMEOUT_MS });
+    if (r.error && (r.error.code === 'ETIMEDOUT' || r.signal)) { warn(`gancho único de arranque (${tool}): la comprobación no terminó en ${Math.round(CHECK_TIMEOUT_MS / 1000)} s`); return; }
+    if (r.error) { warn(`gancho único de arranque (${tool}): no pude lanzar la comprobación (${r.error.message})`); return; }
+    if (r.status === 2) fail(`gancho único de arranque (${tool}): ${firstLines(r.stderr || r.stdout) || 'su comprobación falló'}`);
+    else if (r.status !== 0) warn(`gancho único de arranque (${tool}): la comprobación salió ${r.status}: ${firstLines(r.stderr || r.stdout)}`);
+    else log(`gancho único de arranque (${tool}): lista y avisos ok`);
+  };
 
   try {
     // 1. la suite rápida del aplicador
@@ -272,6 +283,10 @@ function check(ctx = {}, opts = {}) {
         if (/\$|^~/.test(script)) { warn(`hook ${c.event}: no pude mirar ${script} (la expande el shell)`); continue; }
         if (!fs.existsSync(script)) fail(`hook ${c.event}: su comando en ${cmds.file} apunta a un guion que no existe (${script})`);
       }
+    }
+    {
+      const sn = (cmds.list || []).filter((c) => c.event === 'SessionStart').map((c) => [...c.command.matchAll(/"([^"]+)"/g)].map((m) => m[1]).find((q) => /startup-notices\.js$/.test(slash(q)))).find(Boolean);
+      if (sn && fs.existsSync(sn)) startupCheck(sn, 'claude');
     }
     const firsts = HEALTH_EVENTS.map((ev) => hooks.find((h) => h.event === ev)).filter(Boolean);
     if (firsts.length) {
@@ -354,6 +369,10 @@ function check(ctx = {}, opts = {}) {
           const r = spawnSync(bin, args, { windowsHide: true, encoding: 'utf8', env, timeout: CHECK_TIMEOUT_MS });
           if (r.error && r.error.code === 'ENOENT') { warn(`hook ${id}: no pude compilarlo (sin ${bin} en el PATH)`); continue; }
           if (r.status !== 0) fail(`hook ${id}: ${ext === '.sh' ? 'bash -n' : 'node --check'} falló: ${firstLines(r.stderr || r.stdout) || `rc ${r.status}`}`);
+        }
+        {
+          const sn = mine.find((c) => c.event === 'SessionStart' && /startup-notices\.js$/.test(c.file));
+          if (sn && fs.existsSync(sn.file)) startupCheck(sn.file, 'codex', opts.isolateHome ? null : env);
         }
         const firstsCodex = HEALTH_EVENTS.map((ev) => mine.find((c) => c.event === ev && !c.norm.includes(STARTUP_HOOK_MARK))).filter(Boolean);
         const box = firstsCodex.length ? makeSandbox(env, { noGit: Boolean(opts.noGit) }) : null;

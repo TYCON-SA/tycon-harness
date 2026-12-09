@@ -396,6 +396,52 @@ function decide(list, ctx) {
   return { active, known, profileOff, leave, leaveKeys, full: isFull };
 }
 
+// ── El gancho único de los avisos de arranque (T-714) ───────────────────────────────────────────────────────────
+
+// Con la llave TYCON_STARTUP_DISPATCH, los avisos de arranque que la lista marca `"dispatch": "startup"` no se registran
+// de a uno: los corre scripts/hooks/startup-notices.js en un solo proceso, que se registra en su lugar (en SessionStart,
+// y en UserPromptSubmit para entregar lo que terminó de fondo). Cuáles corre lo decide `decide`, con las reglas de
+// siempre, y se escribe en la lista de la carpeta del estado (startup-notices.claude.json). Apagada, queda todo como
+// antes: cada aviso con su registro, y el gancho único se saca si estaba.
+// Por ahora nace apagada (STARTUP_DISPATCH_DEFAULT): se prende por máquina con TYCON_STARTUP_DISPATCH=1.
+const STARTUP_DISPATCH_DEFAULT = false;
+const STARTUP_SPEC = '@tcg:startup-notices.js';
+const STARTUP_DISPATCHER = Object.freeze([
+  Object.freeze({ event: 'SessionStart', matcher: '', spec: STARTUP_SPEC, when: 'always', platforms: Object.freeze({ windows: true }), effect: 'warns', label: 'gancho único de los avisos de arranque (corre los avisos en un solo proceso)' }),
+  Object.freeze({ event: 'UserPromptSubmit', matcher: '', spec: STARTUP_SPEC, when: 'always', platforms: Object.freeze({ windows: true }), effect: 'warns', label: 'entrega de los avisos de arranque que terminaron de fondo' }),
+]);
+const isStartupDispatched = (h) => h && h.event === 'SessionStart' && h.dispatch === 'startup' && /^@tcg:[A-Za-z0-9._-]+\.js$/.test(String(h.spec));
+
+/** Si el gancho único va, por la llave (con los frenos de la organización ya puestos en `env`). */
+function startupDispatchOn(env = {}) {
+  const v = env.TYCON_STARTUP_DISPATCH === undefined || env.TYCON_STARTUP_DISPATCH === null ? '' : String(env.TYCON_STARTUP_DISPATCH);
+  return v === '1' || (STARTUP_DISPATCH_DEFAULT && v !== '0');
+}
+
+/**
+ * La decisión con el gancho único puesto: los avisos que corre salen de `active` (y quedan en `known`, para sacar su
+ * registro suelto) y el gancho entra en el lugar del primero. Sin la llave, o sin ningún aviso que correr, el gancho
+ * queda en `known` para sacarlo si estaba. Devuelve `{ decision, notices }`: `notices` es `[{ name, matcher }]` o null.
+ */
+function withStartupDispatch(decision, { on }) {
+  const known = decision.known.includes(STARTUP_SPEC) ? decision.known.slice() : decision.known.concat(STARTUP_SPEC);
+  const disp = on ? decision.active.filter(isStartupDispatched) : [];
+  if (!disp.length) return { decision: Object.assign({}, decision, { known, active: decision.active.filter((h) => h.spec !== STARTUP_SPEC), dispatched: new Set() }), notices: null };
+  // el gancho va PRIMERO entre los de arranque: la revisión de salud lanza el primero de cada evento (también la de una
+  // versión vieja, que no sabe de él), y con la sesión de la salud el gancho comprueba la lista y cada aviso
+  const active = [];
+  for (const h of decision.active) {
+    if (h.spec === STARTUP_SPEC || isStartupDispatched(h)) continue;
+    if (h.event === 'SessionStart' && !active.includes(STARTUP_DISPATCHER[0])) active.push(STARTUP_DISPATCHER[0]);
+    active.push(h);
+  }
+  if (!active.includes(STARTUP_DISPATCHER[0])) active.push(STARTUP_DISPATCHER[0]);
+  active.push(STARTUP_DISPATCHER[1]);
+  for (const h of disp) if (!known.includes(h.spec)) known.push(h.spec);
+  const dispatched = new Set(disp.map((h) => h.spec));
+  return { decision: Object.assign({}, decision, { active, known, dispatched }), notices: disp.map((h) => ({ name: h.spec.slice(5), matcher: h.matcher || '' })) };
+}
+
 // ── Identidad de un hook (las dos reglas de hoy) ─────────────────────────────────────────────────────────────────
 
 const QUOTED = /"([^"]+)"/g;
@@ -749,7 +795,7 @@ function applyToSettings(settings, o) {
         }
         if (!what) {
           const off = [...inactive, ...offInEvent(ev)].find((s) => !leftInEvent(ev, s) && (windows ? invokesRepoPath(cmd, repoPathOf(s)) : namesFile(cmd, resolve(s))));
-          if (off) { what = off; why = o.decision.profileOff.has(off) ? 'fuera del perfil minimal' : 'disabled by env var'; }
+          if (off) { what = off; why = o.decision.dispatched && o.decision.dispatched.has(off) && ev === 'SessionStart' ? 'lo corre el gancho único de arranque (startup-notices.js)' : o.decision.profileOff.has(off) ? 'fuera del perfil minimal' : 'disabled by env var'; }
         }
         if (!what) {
           const lf = o.list.legacy.find((f) => cmd.includes(f) || (windows && cmdFwd.includes(f)));
@@ -1037,12 +1083,26 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
   if (switches.state === 'rota') process.stderr.write('apply-hooks: no pude leer los frenos de la organización (la configuración está rota): cada freno queda como lo dice su variable o como viene de fábrica\n');
   const minimalIds = loadMinimalIds(a.effects || path.join(SETUP_DIR, 'install-effects.json'), { integrationsDir });
   const has = (need) => need === 'telegram-plugin' && fs.existsSync(path.join(home, '.claude', 'plugins', 'cache', 'claude-plugins-official', 'telegram'));
-  const decision = decide(list, { env: envWithOrgSwitches(env, switches), integ, profile, minimalIds, platform, has });
+  const envSw = envWithOrgSwitches(env, switches);
+  // el gancho único sólo si está en el árbol que se registra (una copia parcial del árbol no lo trae: todo como antes)
+  const startupFile = path.join(hooksDir, nameOf(STARTUP_SPEC));
+  const startupHere = fs.existsSync(startupFile);
+  const { decision, notices: startupNotices } = withStartupDispatch(decide(list, { env: envSw, integ, profile, minimalIds, platform, has }), { on: startupHere && startupDispatchOn(envSw) });
   // el intérprete de los hooks `.js`: mirando el disco, también si este instalador corre suelto
   const interp = require('./harness/harness-node.js').interpreter({ env, platform: windows ? 'win32' : (process.platform === 'win32' ? 'linux' : process.platform) });
   // antes de todo, lo que pasa por un lugar viejo pasa al nuevo: así el resto lo reconoce por su ruta de hoy
   const relocated = relocateLegacyHooks(settings, { home, windows, env });
   const r = applyToSettings(settings, { list, decision, platform, hooksDir, skills, integrationsDir, check: a.check, env, settingsPath, interp, floor: throughLink(NODE_FLOOR, home, env) });
+  // la lista del gancho único: la escribe quien lo registra. Se borra sólo si este aplicador sacó el gancho (así una
+  // corrida con otro settings.json, una prueba, no le borra la lista a la máquina)
+  if (!a.check && startupHere) {
+    const SN = require(startupFile);
+    if (startupNotices && r.present.includes(`SessionStart:${STARTUP_SPEC}`)) {
+      try { SN.writeList('claude', startupNotices, { env }); } catch (e) {
+        process.stderr.write(`apply-hooks: no pude escribir la lista de avisos de arranque (${e.message}): el gancho único corre los que van siempre y lo dice\n`);
+      }
+    } else if (r.removed.some((x) => x.relpath === STARTUP_SPEC)) SN.removeList('claude', { env });
+  }
   // sin el Node del arnés, se dice en rojo y con el arreglo: nunca «en el próximo arranque»
   if (!interp.own && interp.switch !== 'off') {
     let repair = windows ? 'pwsh -File "<arnés>/scripts/install-tycon-hooks.ps1"' : 'bash "<arnés>/scripts/install-tycon-hooks.sh"';
@@ -1193,6 +1253,6 @@ function cli(argv, opts = {}) {
   }
 }
 
-module.exports = { relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, main, cli, ApplyError };
+module.exports = { startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC, relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, main, cli, ApplyError };
 
 if (require.main === module) process.exitCode = cli(process.argv.slice(2));

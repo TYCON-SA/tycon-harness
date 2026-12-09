@@ -3949,6 +3949,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-714: el gancho único de los avisos de arranque corre cada aviso en un hilo, entrega lo que terminó al arrancar y el resto con el próximo mensaje, dice lo que falla o vence y no queda colgado; el aplicador y el despliegue de Codex lo ponen con TYCON_STARTUP_DISPATCH=1 y apagado vuelven exactamente a como estaba.",
+      "raiz": "arnes",
+      "ruta": "tests/startup-notices.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.53: los avisos que trae una extensión en su notices.json; el lector rechaza rutas fuera de la carpeta y formas mal escritas, y el gancho de arranque los dice sólo donde aplican, una vez por sesión.",
       "raiz": "arnes",
       "ruta": "tests/extension-notices.test.js",
