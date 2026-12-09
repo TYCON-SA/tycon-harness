@@ -80,7 +80,8 @@ function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasD
 // Vale escrito tal cual, donde va un comando, con opciones cortas delante (las que corren un programa son largas:
 // `rg --pre`) y sin nada que el shell expanda adentro. En PowerShell, sólo el filtro de una tubería
 // (`| ? { $_ -match '…' }`): ahí bash corre `?` con la llave de argumento, no la variable.
-const CITA = '(\'[^\']*\'|"[^"$`\\\\]*")';
+// (una cita de un solo renglón y sin comillas del otro tipo adentro: con ellas, vaciarla cambia el emparejado del resto)
+const CITA = '(\'[^\'"\\n]*\'|"[^"\'$`\\\\\\n]*")';
 const TEXTOS_QUE_SE_BUSCAN = [
   new RegExp(`((?:^|[;&|({\\n!]|\\b(?:if|then|else|elif|do|while|until)\\s)[ \\t]*(?:[ef]?grep|rg)(?:\\s+-[A-Za-z0-9]+(?:\\s+\\d+)?)*\\s+)${CITA}(?=[\\s;&|)]|$)`, 'g'),
   new RegExp(`(\\|\\s*(?:\\?|where|where-object)\\s*\\{\\s*\\$_(?:\\.\\w+)*\\s+-[ic]?(?:not)?(?:match|like)\\s+)${CITA}(?=\\s*\\})`, 'gi'),

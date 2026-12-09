@@ -262,8 +262,10 @@ test('T11 GitPull_QueCorreDeVerdad_SigueFrenando', () => {
     `ssh srv 'cd /app; grep -q '"'"'ok'"'"' st && git pull; echo "listo"'`,
     `watch -n 60 'cd /app; grep -q '"'"'ok'"'"' st && git pull; echo "listo"'`,
     `su dev -c 'cd /app; grep -q '"'"'ok'"'"' st && git pull --ff-only && echo "actualizado"'`,
+    // un patrón con una comilla del otro tipo adentro no se vacía: cambiaría el emparejado de lo que sigue
+    `# don't deploy\ngrep -q '"ok' st && ssh srv 'cd /app && git pull; echo "listo"'`,
   ];
-  const escriben = `watch 'cd /app; grep -q '"'"'ok'"'"' st && cp /tmp/x.json .github/control-changes/; echo "listo"'`;
+  const escriben =`watch 'cd /app; grep -q '"'"'ok'"'"' st && cp /tmp/x.json .github/control-changes/; echo "listo"'`;
   assert.ok(juzgarCon(e, 'Bash', escriben, e.producto).includes(CONSTANCIA), 'la copia de una constancia detrás de un grep, adentro de un texto');
   for (const c of corren) assert.ok(juzgarCon(e, 'Bash', c, e.producto).includes(QUE_BAJA), `sigue frenando: ${c}`);
   const enPowerShell = [
