@@ -193,8 +193,11 @@ function cmdCompleteStep(nRaw, flags) {
   if (nuevo) {
     let s = RMODE.sync(marker, { log: (l) => appendLog('gates.log', l) }).marker;
     // el núcleo: al cerrar las pruebas, un cambio que toca quién ve qué dato, borra datos o no se puede medir trae de
-    // vuelta a los revisores aunque el modo no los tenga
-    if (ids.includes('run-tests')) s = RMODE.nucleo(s, { log: (l) => appendLog('gates.log', l), step: 'run-tests' });
+    // vuelta a los revisores aunque el modo no los tenga. Se vuelve a medir al cerrar «Preparar»: lo cambiado después
+    // de las pruebas no se escapa (y el orden frena hasta que corran)
+    for (const paso of ['run-tests', 'prepare-commit']) {
+      if (ids.includes(paso)) s = RMODE.nucleo(s, { log: (l) => appendLog('gates.log', l), step: paso });
+    }
     if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
     marker.stepsPending = s.stepsPending;
   }

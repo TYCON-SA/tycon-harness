@@ -357,6 +357,23 @@ test('T12 MarkerSet_NoCambiaElModo_YRepone @story-9.7 @ac-10', () => {
   const linea = E.log('bypass.log').find((l) => l.kind === 'MARKER_MODE_RESTORED');
   assert.ok(linea, 'MARKER_MODE_RESTORED en bypass.log');
   assert.deepEqual([...linea.steps].sort(), ['approve-plan', 'reviewers']);
+  // la misma corrida apuntada a otra copia con un modo más liviano: no se escribe, y queda en bypass.log
+  const otra = repoDePrueba();
+  elegir({ casa: E.casa, dir: otra.dir, nombre: 'Mejora' });
+  const antesDeMover = E.leer('s-t12');
+  r = E.correr('marker.js', ['set', JSON.stringify({ ...antesDeMover, repoPath: otra.dir })], 's-t12');
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /no cambia de repo/);
+  assert.equal(E.leer('s-t12').repoPath, antesDeMover.repoPath);
+  assert.equal(E.leer('s-t12').workMode.id, 'new-feature');
+  assert.ok(E.log('bypass.log').some((l) => l.kind === 'MARKER_REPO_MODE_REFUSED'), 'MARKER_REPO_MODE_REFUSED en bypass.log');
+  // otra historia no hereda el modo de la corrida anterior (ni los revisores que el núcleo le sumó)
+  E.escribir('s-t12', { ...E.leer('s-t12'), workMode: { ...E.leer('s-t12').workMode, nucleo: ['reviewers', 'findings'] } });
+  const otraHistoria = path.join(E.dir, 'specs', 'story-9.8-otra.md');
+  fs.writeFileSync(otraHistoria, fs.readFileSync(E.story, 'utf8').replace('story: "9.9"', 'story: "9.8"'));
+  r = E.correr('marker.js', ['set', JSON.stringify({ storyId: '9.8', storyPath: otraHistoria, repoPath: E.dir, stepScheme: S.SCHEME, stepsCompleted: ['start'], stepsPending: NUEVE.filter((id) => id !== 'start') }), '--replace'], 's-t12');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal((E.leer('s-t12').workMode || {}).nucleo, undefined, 'sin el núcleo de la corrida anterior');
 });
 
 test('T9 EstadoDeLaHistoria_SinPruebaEnVivo @story-9.7 @ac-7', () => {
@@ -428,6 +445,19 @@ test('T20 CambioDeModo_AMitad @story-9.7 @ac-18', () => {
   const MS = require(path.join(SCRIPTS, 'lib', 'marker-sessions.js'));
   assert.equal(typeof MS.conservarModo, 'function');
   assert.equal(MS.conservarModo({ workMode: m.workMode }, {}).workMode.id, 'improvement');
+  // el registro de otra rama que llegó al árbol (un merge, un cherry-pick) no le cambia el modo a la corrida
+  const G = entorno();
+  elegir({ casa: G.casa, dir: G.dir, nombre: 'Funcionalidad nueva' });
+  git(G.dir, 'checkout', '-q', '-b', 'wt/b');
+  elegir({ casa: G.casa, dir: G.dir, nombre: 'Mejora' });
+  git(G.dir, 'checkout', '-q', G.rama);
+  const otras = [];
+  const vigente = RM.modeOf({ repo: G.dir, casa: G.casa, log: (l) => otras.push(l) });
+  assert.equal(vigente && vigente.modo, 'new-feature', 'el de la rama, aunque el de otra sea más nuevo');
+  assert.ok(otras.some((l) => l.name === 'mode-other-branch' && l.otros === 1), JSON.stringify(otras));
+  // sin rama (HEAD suelto), ninguno
+  git(G.dir, 'checkout', '-q', '--detach');
+  assert.equal(RM.modeOf({ repo: G.dir, casa: G.casa, log: () => {} }), null);
 });
 
 test('T21 Tandas_CadaUnaSuModo @story-9.7 @ac-19', () => {
@@ -516,6 +546,19 @@ test('T7 PrepareCommit_SinLosPasosDelModo_Cierra @story-9.7 @ac-5', () => {
   const rg = G.correr('marker.js', ['complete-step', 'prepare-commit'], 's-t7c');
   assert.doesNotMatch(rg.stderr, /findings\.json/, rg.stderr);
   assert.equal(rg.status, 0, `sin «Hallazgos» cierra sin findings.json: ${rg.stderr}`);
+  // lo cambiado después de las pruebas: el cierre de «Preparar» vuelve a medir el núcleo y trae a los revisores
+  const K = entorno();
+  elegir({ casa: K.casa, dir: K.dir, nombre: 'Con historia sin revisores', tree: perfil() });
+  commitearRegistro(K);
+  assert.equal(K.arrancar('s-t7k').status, 0);
+  listaParaPreparar(K, 's-t7k', { sinHallazgos: true });
+  fs.mkdirSync(path.join(K.dir, 'database', 'migrations'), { recursive: true });
+  fs.writeFileSync(path.join(K.dir, 'database', 'migrations', '0099.sql'), 'ALTER TABLE t DROP COLUMN email;\n');
+  fs.writeFileSync(path.join(K.dir, 'src', 'repo.zig'), 'const x = 1;\n');
+  const rk = K.correr('marker.js', ['complete-step', 'prepare-commit'], 's-t7k');
+  assert.notEqual(rk.status, 0, `con un cambio de datos después de las pruebas, no cierra: ${rk.stderr}`);
+  assert.match(rk.stderr, /Revisores|reviewers/, rk.stderr);
+  assert.ok(K.log('gates.log').some((l) => l.name === 'mode-core-added' && l.step === 'prepare-commit'), 'el renglón del núcleo, al cerrar «Preparar»');
   const F = entorno();
   elegir({ casa: F.casa, dir: F.dir, nombre: 'Funcionalidad nueva' });
   assert.equal(F.arrancar('s-t7b').status, 0);

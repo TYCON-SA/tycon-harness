@@ -223,6 +223,9 @@ function cmdSet(payloadJson) {
       ranWith,
       ...carryOver
     } = existing;
+    // el modo de trabajo es de la corrida: heredado, la nueva arrastraría los revisores que el núcleo sumó a la vieja, y
+    // sin registro `sync` vería un cambio de modo que no hubo (lib/run-mode.js lo repone desde el registro)
+    delete carryOver.workMode;
     console.error(
       `marker.js set: story cambia (${existing.storyId} → ${payload.storyId}) — ` +
       `reset de ciclo de vida de corrida (adversarial/deepReviewDone/atddBypass/checks/flags/steps/iterations/fileEvents/sellos de contenido).`
@@ -407,10 +410,24 @@ function cmdSet(payloadJson) {
   // El modo de trabajo del registro aceptado de la rama (lib/run-mode.js): los pasos del modo, sus topes y la constancia.
   // Sin registro, nada cambia. Los pasos del modo que el pedido sacó vuelven, y queda anotado
   {
-    const s = require('./run-mode.js').sync(marker, { log: (l) => appendLog('gates.log', l) }).marker;
+    const RM = require('./run-mode.js');
+    const misma = existingBefore && existingBefore.storyId === payload.storyId;
+    // la misma corrida apuntada a otro repo no cambia de modo: el registro de otra copia de trabajo le sacaría pasos
+    // (o se los pondría). Se mira antes de sincronizar, que escribe la constancia del modo
+    const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(String(p)); } };
+    if (misma && existingBefore.repoPath && real(existingBefore.repoPath) !== real(marker.repoPath)) {
+      const tanda = marker.batch == null ? null : String(marker.batch);
+      const nuevo = RM.modeOf({ repo: marker.repoPath, tanda, log: (l) => appendLog('gates.log', l) });
+      const antes = existingBefore.workMode ? existingBefore.workMode.huella_modo : null;
+      if ((nuevo ? nuevo.huella_modo : null) !== antes) {
+        appendLog('bypass.log', { kind: 'MARKER_REPO_MODE_REFUSED', storyId: payload.storyId, de: existingBefore.repoPath, a: marker.repoPath, modoAntes: existingBefore.workMode ? existingBefore.workMode.id : null, modoNuevo: nuevo ? nuevo.modo : null });
+        console.error(`marker.js set: la corrida de ${payload.storyId} no cambia de repo a ${marker.repoPath}: ahí el modo de trabajo es otro (${nuevo ? nuevo.nombre : 'sin registro'}), y el modo de una corrida sale de su repo. No escribí nada.`);
+        process.exit(2);
+      }
+    }
+    const s = RM.sync(marker, { log: (l) => appendLog('gates.log', l) }).marker;
     if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
     marker.stepsPending = s.stepsPending;
-    const misma = existingBefore && existingBefore.storyId === payload.storyId;
     const repuestos = marker.workMode && misma && pendientesPedidos ? marker.stepsPending.filter((id) => !pendientesPedidos.includes(String(id))) : [];
     if (repuestos.length) {
       appendLog('bypass.log', { kind: 'MARKER_MODE_RESTORED', storyId: payload.storyId, steps: repuestos });

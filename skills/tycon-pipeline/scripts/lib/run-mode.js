@@ -119,13 +119,24 @@ function has(marker, paso) {
 
 // --- el registro -------------------------------------------------------------------------------------------------------
 
-/** El registro vigente, o null. Si leerlo falla, la corrida sigue como sin registro y queda `mode-read-failed`. */
+/**
+ * El registro vigente de la rama del repo, o null. Sólo cuentan los aceptados cuyo `cambio` es la rama de ahora: uno de
+ * otra rama que llegó al árbol (un merge, un cherry-pick) no le cambia el modo a la corrida. Sin rama (HEAD suelto),
+ * ninguno. Si leerlo falla, la corrida sigue como sin registro y queda `mode-read-failed`.
+ */
 function modeOf({ repo, tanda = null, casa, log = gatesLog } = {}) {
   if (!repo) return null;
   const t = tanda == null ? null : String(tanda);
   try {
     const r = WMC().read({ repo, tanda: t, ...(casa ? { casa } : {}) });
-    return r && r.vigente ? r.vigente : null;
+    const aceptados = (r && Array.isArray(r.aceptados)) ? r.aceptados : [];
+    if (!aceptados.length) return null;
+    const rama = branchOf(repo);
+    const deLaRama = rama && rama !== 'HEAD' ? aceptados.filter((x) => x && x.cambio === rama) : [];
+    if (deLaRama.length < aceptados.length) {
+      log({ name: 'mode-other-branch', status: 'warning', repo, rama: rama || null, tanda: t, otros: aceptados.length - deLaRama.length });
+    }
+    return deLaRama[deLaRama.length - 1] || null;
   } catch (e) {
     log({ name: 'mode-read-failed', status: 'warning', repo, tanda: t, error: String((e && e.message) || e).split('\n')[0] });
     return null;
