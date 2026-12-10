@@ -683,6 +683,8 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   assert.deepStrictEqual(nombresNuevos(lab('guides/integrations/x.md', 'GitLab y GitHub'), names, core), []);
   assert.deepStrictEqual(nombresNuevos(lab('skills/x/NOTICE.md', '- **Origin**: https://github.com/acme/x'), names, core), [], 'el aviso de licencia de una skill nombra su origen');
   assert.deepStrictEqual(nombresNuevos(lab('skills/x/SKILL.md', 'en GitHub'), names, core).map((x) => x.archivo), ['skills/x/SKILL.md'], 'el resto de la skill sí cuenta');
+  assert.deepStrictEqual(nombresNuevos(lab('.github/dependabot.yml', '  - package-ecosystem: github-actions'), names, core), [], 'la configuración de Dependabot nombra su ecosistema');
+  assert.deepStrictEqual(nombresNuevos(lab('.github/otro.yml', '# las acciones de GitHub'), names, core).map((x) => x.archivo), ['.github/otro.yml'], 'el resto de .github sí cuenta');
   // 🔴 una ruta a la carpeta de un conector (integrations/<nombre>/…) no es un nombre nuevo en el núcleo: el inventario
   //    de controles lleva todas las reglas de un control en un renglón, y sumarle una tocaba un renglón que ya traía
   //    integrations/github/… (el control de verdad, check-core-neutrality.js, tampoco cuenta lo de integrations/)
@@ -1396,9 +1398,11 @@ function diffReal() {
 }
 
 // el NOTICE y el registro de terceros acreditan a cada tercero con la dirección de su repo (`https://github.com/…`): es
-// un crédito, no un uso de la plataforma
+// un crédito, no un uso de la plataforma. La configuración de Dependabot es de una herramienta de la plataforma, en la
+// carpeta y con el nombre que ella impone, y no hace nada fuera de ahí: nombra su ecosistema (`package-ecosystem:
+// github-actions`) y las rutas que quien completa su pedido a mano tiene que tocar, como el README de la noche de GitHub
 const EXCLUIDOS = ['pipelines/operations/github/README.md', 'pipelines/operations/examples/operations.json', 'NOTICE',
-  'scripts/publishing/third-party-skills.json'];
+  'scripts/publishing/third-party-skills.json', '.github/dependabot.yml'];
 
 /** El HTML de una captura de la guía del sitio: ahí `nombresNuevos` cuenta cada plataforma, no los renglones. */
 const CAPTURA_HTML = /^guides\/sitio-de-la-organizacion\/capturas\/[^/]+\.html$/;
