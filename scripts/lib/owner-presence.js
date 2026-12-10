@@ -74,6 +74,15 @@ const CONFIRMA_PASO_MS = 500;
 // el mensaje de la conversación es el de la hora que anotó el gancho, con este margen: uno igual de otra hora no lo prueba
 const MARGEN_MS = 30 * 1000;
 const sha = (t) => require('crypto').createHash('sha256').update(String(t)).digest('hex');
+// Un comando con barra: la conversación lo anota con sus etiquetas, y el gancho lo vio como `/comando argumentos`
+const ETIQUETA = (n) => new RegExp(`<${n}>([\\s\\S]*?)</${n}>`);
+const SOLO_ETIQUETAS = /^\s*(?:<(command-message|command-name|command-args)>[\s\S]*?<\/\1>\s*)+$/;
+function comoLoTipeo(t) {
+  if (!SOLO_ETIQUETAS.test(t)) return t;
+  const nombre = (ETIQUETA('command-name').exec(t) || [])[1];
+  if (!nombre || !nombre.startsWith('/')) return t;
+  return `${nombre} ${(ETIQUETA('command-args').exec(t) || [])[1] || ''}`.trim();
+}
 const textoDe = (r) => {
   const c = r && r.message && r.message.content;
   if (typeof c === 'string') return c;
@@ -84,7 +93,11 @@ const textoDe = (r) => {
 /**
  * ¿La conversación anotó el mensaje (`huella`, el sha256 de su texto) como tipeado por la persona? `'si'`, `'no'` (lo anotó
  * como de un programa, o envuelto) o `'todavia'` (no está, o no se pudo leer). El criterio del «aprobado» escrito
- * (owner-approvals.js `TIPEADO`): origen humano, tipeado en la consola o la extensión, nunca envuelto.
+ * (owner-approvals.js `TIPEADO`): origen humano, tipeado en la consola o la extensión, nunca envuelto. Un turno que la
+ * conversación anota como no humano (`turnOrigin` programado, de otra sesión, de un aviso; un `wakeupSource` del
+ * despertador o de un cron) no es de la persona aunque traiga el origen humano. Un comando con barra queda anotado con sus
+ * etiquetas (`<command-name>`): se compara con el texto que vio el gancho (`/comando argumentos`), y cuenta sólo con turno
+ * humano.
  */
 function mensajeDeLaPersona({ transcript, huella, desde }) {
   if (!transcript || !huella) return 'todavia';
@@ -95,9 +108,12 @@ function mensajeDeLaPersona({ transcript, huella, desde }) {
       .leerDesdeElFinal(transcript, { tope: true, hasta: (_r, hora) => Number.isFinite(hora) && hora < desde - MARGEN_MS });
   } catch (_) { return 'todavia'; }
   const cerca = (x) => { const t = Date.parse(x && x.timestamp); return Number.isFinite(t) && Math.abs(t - desde) <= MARGEN_MS; };
-  const r = [...rs].reverse().find((x) => x && x.type === 'user' && cerca(x) && textoDe(x) !== null && sha(String(textoDe(x)).trim()) === huella);
+  const tipeado = (x) => { const t = textoDe(x); return t === null ? null : comoLoTipeo(t); };
+  const r = [...rs].reverse().find((x) => x && x.type === 'user' && cerca(x) && tipeado(x) !== null && sha(tipeado(x).trim()) === huella);
   if (!r) return 'todavia';
-  const humano = r.isMeta !== true && r.origin && r.origin.kind === 'human' && (OA.TIPEADO[r.entrypoint] || []).includes(r.promptSource) && !OA.ENVUELTO.test(textoDe(r));
+  if (r.isMeta === true || !r.origin || r.origin.kind !== 'human' || r.wakeupSource || (r.turnOrigin !== undefined && r.turnOrigin !== 'human')) return 'no';
+  const comando = tipeado(r) !== textoDe(r);
+  const humano = comando ? r.turnOrigin === 'human' : (OA.TIPEADO[r.entrypoint] || []).includes(r.promptSource) && !OA.ENVUELTO.test(textoDe(r));
   return humano ? 'si' : 'no';
 }
 

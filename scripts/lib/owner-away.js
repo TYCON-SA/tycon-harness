@@ -6,7 +6,8 @@
  * Pero la frase tiene que estar en un mensaje tipeado por la persona en esa sesión en los últimos 30 minutos (`verificar`):
  * el agente no se pone la marca solo. Sin eso, el dueño cuenta como ausente igual por los minutos sin respuesta.
  *
- * Se borra sola cuando el dueño vuelve: un mensaje tipeado por la persona (el gancho de cada mensaje), un mensaje de la
+ * Se borra sola cuando el dueño vuelve: un mensaje tipeado por la persona (el gancho de cada mensaje lo anota, y cuenta
+ * cuando la conversación confirma que lo tipeó: `tipeoConfirmado`), un mensaje de la
  * oficina verificado, una firma suya posterior a la marca (los renglones `<firma>-signed` de gates.log por ventana,
  * terminal, click o mensaje; una firma por delegación no cuenta) o el vencimiento a las 24 horas. Cada puesta y cada
  * borrado dejan un renglón `owner-away` en gates.log con quién la puso o qué la borró, la hora y la frase.
@@ -16,7 +17,9 @@
  * La ausencia no se declara en el texto de un encargo: cada máquina la mide (`status`). Ausente
  * es la marca puesta, o ningún mensaje tipeado por la persona en esta máquina en los últimos minutos de la política
  * (`plan_review.owner_away_minutes`). La hora del último mensaje la anota el gancho de cada mensaje
- * (coordination.js `recordOwnerReply`, `noteTyped`) en `owner-typed.json`. Sin ese registro no hay silencio que medir y
+ * (coordination.js `recordOwnerReply`, `noteTyped`) en `owner-typed.json`, y cuenta sólo cuando la conversación confirma
+ * que lo tipeó la persona: un turno programado (el despertador de un `/loop`, un cron), el mensaje de otra sesión o un
+ * aviso no cuentan. Sin ese registro no hay silencio que medir y
  * el dueño cuenta como presente, igual que con una marca ilegible. Callado en esta máquina, cuenta como presente si
  * escribió o contestó un cuadro en otra máquina suya dentro de esos minutos: esa hora la trae el sitio (owner-presence.js)
  * y sólo apaga el «ausente», nunca firma. Desde la consola de un agente:
@@ -128,7 +131,9 @@ function get(o = {}) {
   if (!m) return problem ? { mark: null, problem } : { mark: null };
   const desde = Date.parse(m.setAt);
   let motivo = null;
+  const tipeo = Number.isFinite(desde) ? tipeoConfirmado(estado) : null;
   if (!Number.isFinite(desde) || ahora - desde >= VENCE_MS) motivo = 'venció a las 24 h de puesta';
+  else if (tipeo && tipeo.origen === 'mensaje' && tipeo.at > desde) motivo = `mensaje de la persona en la sesión ${String(tipeo.sesion || '').slice(0, 8) || 'sin dato'}`;
   else {
     const { firma: f, problema } = firmaDelDuenoDesde(estado, desde);
     // sin saber si el dueño firmó, cuenta como presente; la marca no se borra, y va aparte (`unconfirmed`) para quien la
@@ -142,10 +147,12 @@ function get(o = {}) {
 }
 
 /**
- * Anota la hora de un mensaje tipeado por la persona en la sesión `sesion`, o de un cuadro que contestó. Lo llaman el
- * gancho de cada mensaje (con `prompt` y `transcript`) y el del cuadro (sin `prompt`). Del mensaje se guarda la huella de
- * su texto (nunca el texto) y su conversación: la hora viaja a las otras máquinas sólo si la conversación confirma que lo
- * tipeó la persona (owner-presence.js).
+ * Anota la hora de un mensaje en la sesión `sesion`, o de un cuadro que contestó la persona. Lo llaman el gancho de cada
+ * mensaje (con `prompt` y `transcript`) y el del cuadro (sin `prompt`). Del mensaje se guarda la huella de su texto (nunca
+ * el texto) y su conversación: el gancho corre antes de que la conversación anote quién lo escribió, así que queda
+ * pendiente, y cuenta sólo cuando ella confirma que lo tipeó la persona (`tipeoConfirmado`); la hora viaja a las otras
+ * máquinas con la misma condición (owner-presence.js). Lleva `previo`, la última hora ya confirmada: un turno programado
+ * que pisa el registro no borra el último mensaje de la persona.
  */
 function noteTyped(o = {}) {
   const estado = estadoDe(o);
@@ -154,14 +161,17 @@ function noteTyped(o = {}) {
   const tmp = `${path.join(estado, TYPED_FILE)}.tmp-${process.pid}`;
   const mensaje = o.prompt === undefined ? { origen: 'cuadro' }
     : { origen: 'mensaje', huella: require('crypto').createHash('sha256').update(String(o.prompt).trim()).digest('hex'), ...(o.transcript ? { transcript: String(o.transcript) } : {}) };
-  fs.writeFileSync(tmp, `${JSON.stringify({ at: new Date(ahora).toISOString(), sesion: String(o.sesion || '').slice(0, 80), ...mensaje })}\n`, { mode: 0o600 });
+  const previo = mensaje.origen === 'mensaje' ? tipeoConfirmado(estado) : null;
+  const anotado = { at: new Date(ahora).toISOString(), sesion: String(o.sesion || '').slice(0, 80), ...mensaje, ...(previo ? { previo: { at: new Date(previo.at).toISOString(), sesion: previo.sesion, origen: previo.origen } } : {}) };
+  fs.writeFileSync(tmp, `${JSON.stringify(anotado)}\n`, { mode: 0o600 });
   fs.renameSync(tmp, path.join(estado, TYPED_FILE));
   // la hora viaja al sitio, de fondo, para las otras máquinas del dueño; sin clave aprobada no sale nada
   try { require('./owner-presence.js').avisar({ estado, ahora }); } catch (_) { /* sin aviso: la otra máquina mide sola */ }
 }
 
-// `{ at }` (ms, null sin registro) o `{ at: null, problem }`: un registro ilegible no es silencio
-function ultimoTipeo(estado) {
+// `{ at, j }` del registro tal como está (`at` en ms, `j` el registro entero), `{ at: null }` sin registro, o
+// `{ at: null, problem }`: un registro ilegible no es silencio
+function leerTipeo(estado) {
   let texto;
   try { texto = fs.readFileSync(path.join(estado, TYPED_FILE), 'utf8'); } catch (e) {
     return e.code === 'ENOENT' ? { at: null } : { at: null, problem: `no pude leer ${TYPED_FILE} (${e.code || e.message})` };
@@ -169,7 +179,38 @@ function ultimoTipeo(estado) {
   let j;
   try { j = JSON.parse(texto); } catch (_) { return { at: null, problem: `${TYPED_FILE} no es JSON válido` }; }
   const at = j && typeof j.at === 'string' ? Date.parse(j.at) : NaN;
-  return Number.isFinite(at) ? { at } : { at: null, problem: `${TYPED_FILE} no tiene una hora legible` };
+  return Number.isFinite(at) ? { at, j } : { at: null, problem: `${TYPED_FILE} no tiene una hora legible` };
+}
+
+/**
+ * La última hora que cuenta como de la persona: `{ at, sesion, origen }` (`origen` 'mensaje' o 'cuadro') o null. Un
+ * cuadro contestado cuenta siempre. Un mensaje cuenta si su conversación confirma que lo tipeó la persona
+ * (owner-presence.js `mensajeDeLaPersona`); si dice que no, o todavía no lo anotó, o no se puede leer, cuenta el `previo`
+ * que el registro trae. Ante la duda, el mensaje no cuenta.
+ */
+function tipeoConfirmado(estado) {
+  const { at, j } = leerTipeo(estado);
+  if (at === null || !j) return null;
+  if (j.origen !== 'mensaje') return { at, sesion: j.sesion, origen: 'cuadro' };
+  let v = 'todavia';
+  try { v = require('./owner-presence.js').mensajeDeLaPersona({ transcript: j.transcript, huella: j.huella, desde: at }); } catch (_) { v = 'todavia'; }
+  if (v === 'si') return { at, sesion: j.sesion, origen: 'mensaje' };
+  const p = j.previo && typeof j.previo.at === 'string' ? Date.parse(j.previo.at) : NaN;
+  if (Number.isFinite(p)) return { at: p, sesion: j.previo.sesion, origen: j.previo.origen === 'cuadro' ? 'cuadro' : 'mensaje' };
+  // sin previo (un registro de antes de que lo llevara): el último mensaje que la presencia ya confirmó, si es anterior
+  try {
+    const ver = Date.parse(JSON.parse(fs.readFileSync(path.join(estado, require('./owner-presence.js').VERIFICADO), 'utf8')).at);
+    if (Number.isFinite(ver) && ver <= at) return { at: ver, sesion: null, origen: 'mensaje' };
+  } catch (_) { /* sin confirmar */ }
+  return null;
+}
+
+// `{ at }` (ms, null sin uno que cuente) o `{ at: null, problem }`: un registro ilegible no es silencio
+function ultimoTipeo(estado) {
+  const r = leerTipeo(estado);
+  if (r.problem || r.at === null) return { at: null, ...(r.problem ? { problem: r.problem } : {}) };
+  const c = tipeoConfirmado(estado);
+  return { at: c ? c.at : null, ...(c ? {} : { sinConfirmar: true }) };
 }
 
 // la hora (ms) de la firma más nueva del dueño en persona, o null: un click en un cuadro también dice que está
@@ -208,17 +249,21 @@ function status(o = {}) {
   if (t.problem) problemas.push(t.problem);
   const out = (r) => ({ ...r, mark: g.mark || null, lastTypedAt: t.at, ...(problemas.length ? { problem: problemas.join('; ') } : {}) });
   if (g.mark) return out(P.ownerAway({ mark: g.mark, now: ahora, minutes }));
-  if (t.at === null) {
+  if (t.at === null && !t.sinConfirmar) {
     return out({ away: false, reason: t.problem ? 'no pude leer cuándo escribió la persona por última vez: cuenta como presente'
       : 'no hay registro de un mensaje tipeado por la persona en esta máquina: cuenta como presente' });
   }
   // una firma suya más nueva que el último mensaje también es presencia: contestó un cuadro sin tipear
   const f = ultimaFirmaDelDueno(estado);
-  const firmo = f !== null && f > t.at;
+  const firmo = f !== null && (t.at === null || f > t.at);
   const ultima = firmo ? f : t.at;
-  const local = P.ownerAway({ mark: null, lastTypedAt: ultima, seenAs: firmo ? 'firmó' : 'escribió', now: ahora, minutes });
+  // hay mensajes anotados y ninguno confirmado como de la persona (sólo turnos programados, por ejemplo): no hay presencia
+  // que mostrar, y contarla sería tomar el despertador por el dueño
+  const local = ultima === null
+    ? { away: true, reason: 'ningún mensaje anotado en esta máquina está confirmado como tipeado por la persona' }
+    : P.ownerAway({ mark: null, lastTypedAt: ultima, seenAs: firmo ? 'firmó' : 'escribió', now: ahora, minutes });
   if (!local.away || o.otras === false) return out(local);
-  return out(enOtraMaquina({ estado, ahora, minutes, desde: ultima, refrescar: o.refrescar }) || local);
+  return out(enOtraMaquina({ estado, ahora, minutes, desde: ultima === null ? undefined : ultima, refrescar: o.refrescar }) || local);
 }
 
 /**
@@ -246,7 +291,7 @@ function minutosDeLaPolitica() {
   } catch (_) { return undefined; }
 }
 
-module.exports = { ARCHIVO, TYPED_FILE, VENCE_MS, VIAS_DEL_DUENO, set, clear, get, noteTyped, status, minutosDeLaPolitica, ultimaFirmaDelDueno };
+module.exports = { ARCHIVO, TYPED_FILE, VENCE_MS, VIAS_DEL_DUENO, set, clear, get, noteTyped, tipeoConfirmado, status, minutosDeLaPolitica, ultimaFirmaDelDueno };
 
 if (require.main === module) {
   const [accion, ...resto] = process.argv.slice(2);

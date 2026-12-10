@@ -38,7 +38,10 @@ try {
 /**
  * La marca del dueño ausente se borra cuando escribe la persona. Va antes del opt-out: apagar el aviso, o la caja del
  * banco, no deja la marca puesta con el dueño de vuelta. Sólo la tipeada en esta sesión, nunca un mensaje envuelto ni el
- * encargo de una sesión de fondo.
+ * encargo de una sesión de fondo. El gancho corre antes de que la conversación anote quién escribió el mensaje: lo anota
+ * pendiente (owner-away.js `noteTyped`) y la marca se borra cuando la conversación confirma que lo tipeó la persona
+ * (owner-away.js `get`, acá mismo si ya lo anotó, o en la próxima consulta). Un turno programado (el despertador de un
+ * `/loop`, un cron) no la borra.
  */
 function borrarLaMarcaSiEscribioLaPersona() {
   if (!leido || event.hook_event_name !== 'UserPromptSubmit' || event.turn_id) return;
@@ -53,8 +56,9 @@ function borrarLaMarcaSiEscribioLaPersona() {
   const lista = require(path.join(__dirname, '..', 'lib', 'signature-list.js'));
   const s = lista.sesiones(home).mapa.get(sid);
   if (!lista.esDeLaPersona({ prompt: event.prompt, kind: s ? s.kind || 'interactive' : null, transcript: event.transcript_path })) return;
-  const r = marca.clear({ home, motivo: `mensaje de la persona en la sesión ${String(sid).slice(0, 8)}` });
-  if (r.problem) process.stderr.write(`coordination-notice: la persona volvió y la marca de ausente sigue puesta: ${r.problem}\n`);
+  marca.noteTyped({ home, sesion: sid, prompt: String(event.prompt), transcript: event.transcript_path });
+  const r = marca.get({ home });
+  if (r.problem && r.problem !== g.problem) process.stderr.write(`coordination-notice: la marca de ausente: ${r.problem}\n`);
 }
 try { borrarLaMarcaSiEscribioLaPersona(); } catch (e) {
   try { process.stderr.write(`coordination-notice: la marca de ausente: ${String((e && e.message) || e).split('\n')[0]}\n`); } catch { /* nada */ }
