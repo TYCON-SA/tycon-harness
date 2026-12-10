@@ -34,9 +34,8 @@
  *   node periodic-exam.js --force      # corrida manual: saltea máquina designada y período
  *   node periodic-exam.js --help
  *
- * 🔴 `--help` y `--dry-run` salen ANTES de cualquier proceso hijo, a propósito: `advisor-runner.js` no tiene handler
- * de flags desconocidos y `advisor-runner.js --help` arranca el banco COMPLETO. Una pieza que envuelve a otra no puede
- * heredar esa forma.
+ * 🔴 `--help` y `--dry-run` salen ANTES de cualquier proceso hijo, a propósito: una pieza que envuelve al examen no
+ * lanza nada para mostrar su ayuda.
  *
  * Después del examen, el mismo disparador lanza la revisión de la semana (`revisionSemanal`), que decide sola
  * si le toca y tiene su apagado propio (TYCON_NO_WEEKLY_REVIEW=1); su resultado no cambia el código de salida del examen.

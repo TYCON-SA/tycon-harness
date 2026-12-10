@@ -209,7 +209,7 @@ ese cambio trae.
 
 **(b) El portón frena desde el primer día, y por eso el `--base` importa.** La etapa que se instala
 (el snippet de abajo y `stories-gate.yml`) no lleva `continueOnError`: un rojo frena el PR. Lo que
-ya está en `main` no lo pone en rojo, porque sólo juzga las stories que el cambio lleva a
+ya está en `main` no lo pone en rojo, porque sólo juzga las historias que el cambio lleva a
 `review`/`done` contra la rama destino (la trampa (a)). Con un `--base` viejo, en cambio, frena a
 todo el mundo el primer día, y ésa es la vía rápida a que alguien lo apague.
 

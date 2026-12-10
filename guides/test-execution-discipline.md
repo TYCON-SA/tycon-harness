@@ -4,7 +4,7 @@ En inglés: [test-execution-discipline.en.md](test-execution-discipline.en.md).
 
 > **Regla de oro:** durante el desarrollo, el agente corre **solo los tests del/los archivo(s) que tocó**.
 > La suite completa corre **en el portón de `/tycon-merge-to-main`, cuando el dev la pide, o una vez
-> al cierre del Step 4 del pipeline de stories** (`test-gate.sh`), **nunca dos veces seguidas** y,
+> al cierre del Step 4 del pipeline de historias** (`test-gate.sh`), **nunca dos veces seguidas** y,
 > como recomendación, no en paralelo con un fan-out de subagentes (regla 3).
 >
 > **En un repo que acota el portón (`test_gate` en `.test-gate.yaml`, como el arnés), la suite completa no corre nunca
@@ -151,6 +151,13 @@ herramienta los corta y sus lentes quedan sin medir. Se espera la notificación 
 sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frenar, hasta que una persona decida.
 
 ## Las suites del arnés: cuántas a la vez, cuáles corren y cuáles son las lentas
+
+- **Probar lo que tocaste, como la CI.** En un clon del arnés, `node scripts/tools/test-changed.js` elige las suites de
+  lo tocado con el criterio de un pedido de la CI pública, las corre por el corredor portable (casa vacía, TMPDIR
+  aceptado), corre el banco de los ganchos tocados y las cuatro reglas del repo, y sale con el código real (0 verde ·
+  1 rojo · 3 verde con suites que quedan para la CI · 77 no medido). `--budget <s>` fija cuánto tiempo de suites corre
+  (120 por defecto). El empuje de una rama del arnés lo corre solo con las suites de menos de 15 s y un tope de 90 s, y
+  por ahora sólo informa.
 
 - **Cuántas a la vez.** El portón (`test-gate.sh`) y las portables corren `min(núcleos menos dos, núcleos menos la
   carga de 1 min)` suites a la vez, nunca menos de cuatro (o de núcleos menos dos en una máquina chica). La carga se mide

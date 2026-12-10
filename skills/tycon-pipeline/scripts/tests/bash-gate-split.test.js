@@ -5,11 +5,13 @@
  * el banco de controles da en sus casos los mismos veredictos que antes de partir (T8), el despachador queda debajo del
  * tope (AC 8) y lo que carga de nuevo es sensible (T16).
  *
- * La foto del banco de antes (`fixtures/split-contract/bash-gate-bench-before.json`) se graba con
- * `BASH_GATE_BENCH_RECORD=1` sobre el freno sin partir: corre los casos del banco que nombran el freno, con las dos
- * herramientas y una casa de prueba, y guarda el veredicto de cada caso por herramienta. Sin la foto, T8 da rojo sin correr
- * nada. T8 corre a pedido (BASH_GATE_BENCH=1). La lista de lo que el freno cargaba antes
- * (`bash-gate-requires-before.json`) es la de T16.
+ * La foto del banco de antes (`fixtures/split-contract/bash-gate-bench-before.json`) es la del freno sin partir: el
+ * veredicto de cada caso del banco que nombra el freno, por herramienta («verde» es que el caso da lo que espera). Sin la
+ * foto, T8 da rojo sin correr nada. T8 corre a pedido (BASH_GATE_BENCH=1) y mira sólo los casos de la foto: los que se
+ * suman al banco después de partir los cuida el banco nocturno. Un caso de la foto que se renombró a propósito va en
+ * `RENOMBRADOS`, con su motivo. La foto no se vuelve a grabar: sobre el freno partido lo compararía consigo mismo, y
+ * `BASH_GATE_BENCH_RECORD=1` da rojo. La lista de lo que el freno cargaba antes (`bash-gate-requires-before.json`) es la
+ * de T16.
  *
  * Correr: cd skills/tycon-pipeline/scripts/tests && HOME=$(mktemp -d) node --test bash-gate-split.test.js < /dev/null
  */
@@ -63,26 +65,50 @@ function bancoDelFreno() {
   }
 }
 
-// 🔴 Falla con: un corte que cambia el veredicto de un caso del banco (el freno deja pasar o frena distinto).
+// Los casos de la foto que cambiaron de nombre a propósito después de partir: el nombre nuevo tiene que seguir dando lo
+// que su caso espera, como el viejo en la foto. Lo que espera puede haber cambiado, y `por` dice por qué. Uno que
+// desaparece sin estar acá es un control que se perdió.
+const RENOMBRADOS = {
+  'on-bash-write-gate.js::borrar-rama-aceptado-por-duda-frena': { nuevo: 'on-bash-write-gate.js::borrar-rama-con-json-state-pasa',
+    por: 'T-411 (ce122ab2d): `gh pr close --delete-branch … --json state` deja de frenar; el caso pasa a exigir que pase' },
+};
+
+// 🔴 Falla con: una entrada de RENOMBRADOS que no nombra un caso de la foto, o cuyo nombre nuevo ya es otro caso de la
+// foto o no está en el banco: taparía un control perdido sin que nadie lo vea.
+test('T8b BashGate_RenamedCasesAreReal — cada renombrado va de un caso de la foto a un caso del banco que no está en la foto', () => {
+  const antes = JSON.parse(fs.readFileSync(FOTO_BANCO, 'utf8')).casos;
+  const banco = new Set();
+  const carpeta = path.join(ROOT, 'scripts', 'controls-bench', 'cases', 'hooks');
+  for (const f of fs.readdirSync(carpeta).filter((n) => n.endsWith('.json'))) {
+    const j = JSON.parse(fs.readFileSync(path.join(carpeta, f), 'utf8'));
+    for (const h of j.hooks || []) for (const c of h.cases || []) banco.add(c.id);
+  }
+  const mal = Object.entries(RENOMBRADOS).flatMap(([viejo, { nuevo, por }]) => [
+    ...(antes[viejo] ? [] : [`${viejo}: no está en la foto`]),
+    ...(antes[nuevo] ? [`${nuevo}: ya es un caso de la foto`] : []),
+    ...(banco.has(nuevo.split('::')[1]) ? [] : [`${nuevo}: no está en el banco`]),
+    ...(por ? [] : [`${viejo}: sin motivo`]),
+  ]);
+  assert.deepStrictEqual(mal, []);
+});
+
+// 🔴 Falla con: un corte que hace que un caso de la foto deje de dar lo que espera (el freno deja pasar o frena distinto),
+// o un caso de la foto que desaparece del banco sin estar en RENOMBRADOS.
 // Corre a pedido (BASH_GATE_BENCH=1): es el contrato del momento de partir, con una foto de una máquina. De ahí en más
-// los veredictos los cuida el banco nocturno contra su línea de base, y un cambio de veredicto a propósito no deja este
-// caso en rojo para siempre.
+// los veredictos los cuida el banco nocturno contra su línea de base: un caso nuevo del banco no entra en esta prueba, y
+// un cambio de veredicto a propósito no deja este caso en rojo para siempre. Mira si cada caso sigue dando lo que espera,
+// no lo que espera: un caso editado en su lugar lo cuidan su commit y el banco.
 const A_PEDIDO = !GRABAR && process.env.BASH_GATE_BENCH !== '1' && 'el banco del freno contra la foto de antes de partir corre a pedido: BASH_GATE_BENCH=1';
 test('T8 BashGate_BenchUnchanged @story-8.163 @ac-8 — los casos del banco del freno dan lo mismo que antes de partir', { timeout: 30 * 60 * 1000, skip: A_PEDIDO }, () => {
-  if (GRABAR) {
-    const foto = bancoDelFreno();
-    assert.ok(Object.keys(foto).length > 50, `la foto trae los casos del freno (${Object.keys(foto).length})`);
-    fs.mkdirSync(FIXTURES, { recursive: true });
-    fs.writeFileSync(FOTO_BANCO, JSON.stringify({ casos: foto }, null, 2) + '\n');
-    return;
-  }
-  assert.ok(fs.existsSync(FOTO_BANCO), `falta la foto del banco de antes de partir (${path.relative(ROOT, FOTO_BANCO)}): se graba con BASH_GATE_BENCH_RECORD=1 sobre el freno sin partir`);
+  assert.ok(!GRABAR, 'la foto es la del freno sin partir y no se vuelve a grabar: sobre el freno partido lo compararía consigo mismo');
+  assert.ok(fs.existsSync(FOTO_BANCO), `falta la foto del banco de antes de partir (${path.relative(ROOT, FOTO_BANCO)}): se recupera del historial de git, no se graba de nuevo`);
   const antes = JSON.parse(fs.readFileSync(FOTO_BANCO, 'utf8')).casos;
   const ahora = bancoDelFreno();
-  const distintos = Object.keys({ ...antes, ...ahora }).sort()
-    .filter((k) => JSON.stringify(antes[k]) !== JSON.stringify(ahora[k]))
-    .map((k) => `${k}: antes ${JSON.stringify(antes[k] || null)}, ahora ${JSON.stringify(ahora[k] || null)}`);
-  assert.deepStrictEqual(distintos, [], 'ningún caso del banco cambia de veredicto al partir el freno');
+  const distintos = Object.keys(antes).sort()
+    .map((k) => [k, RENOMBRADOS[k] ? RENOMBRADOS[k].nuevo : k])
+    .filter(([k, hoy]) => JSON.stringify(antes[k]) !== JSON.stringify(ahora[hoy]))
+    .map(([k, hoy]) => `${k}${hoy === k ? '' : ` (hoy ${hoy})`}: antes ${JSON.stringify(antes[k])}, ahora ${JSON.stringify(ahora[hoy] || null)}`);
+  assert.deepStrictEqual(distintos, [], 'cada caso de la foto sigue dando lo que espera, y ninguno desaparece del banco');
 });
 
 // 🔴 Falla con: el freno entero en un solo archivo de más de 90 mil letras, que el propio freno no puede leer entero.
@@ -184,4 +210,23 @@ test('T16 Split_BashGateModulesAreSensitive @story-8.163 @ac-16 — lo nuevo que
   const noSensibles = nuevos.filter((r) => !esSensible(path.posix.normalize(`skills/tycon-pipeline/scripts/${r}`))).sort();
   assert.deepStrictEqual(noSensibles, [], 'todo lo nuevo que carga el freno es sensible');
   for (const m of modulos()) assert.ok(esSensible(`skills/tycon-pipeline/scripts/lib/${m}`), `lib/${m} es sensible`);
+});
+
+// 🔴 Falla con: cargar la lectura de la entrada (lib/bash-gate-stdin.js) sin mirar que traiga la función. Vacía o sin
+//    compilar, el freno no tenía quien leyera el comando y lo dejaba pasar sin mirarlo; tiene que frenar y nombrarla.
+test('BashGate_StdinRotaOVacia_Frena — la parte que lee la entrada, vacía o sin compilar, frena y se nombra', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'bash-gate-stdin-rota-'));
+  try {
+    const copia = path.join(raiz, 'skills', 'tycon-pipeline', 'scripts');
+    fs.cpSync(SCRIPTS, copia, { recursive: true, filter: (f) => !f.includes(`${path.sep}tests${path.sep}`) && !f.endsWith(`${path.sep}tests`) });
+    const entrada = JSON.stringify({ tool_name: 'Bash', session_id: 'stdin-rota', cwd: raiz, tool_input: { command: 'ls' } });
+    for (const roto of ['', 'module.exports = {']) {
+      fs.writeFileSync(path.join(copia, 'lib', 'bash-gate-stdin.js'), roto);
+      const r = spawnSync(process.execPath, [path.join(copia, 'on-bash-write-gate.js')], { input: entrada, encoding: 'utf8', env: { ...process.env, HOME: raiz, USERPROFILE: raiz } });
+      assert.equal(r.status, 2, `${JSON.stringify(roto)}: frena (${r.stderr})`);
+      assert.match(r.stderr, /bash-gate-stdin\.js/, `${JSON.stringify(roto)}: dice cuál`);
+    }
+  } finally {
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
 });

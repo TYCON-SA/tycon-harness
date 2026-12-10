@@ -5371,3 +5371,114 @@ test('A315c PedidoDeOtraSesion_ConFilaPropia_NoNiega_YConDosAjenas_Determinista'
   assert.ok([filaA.id, filaB.id].includes(antes.id), JSON.stringify(antes));
   assert.deepStrictEqual(antes, { destino: 'ses-a', id: filaA.id }, 'la más vieja');
 });
+
+// ── T-700: la clase cambia entre dos pasadas del freno ─────────────────────────────────────────────────────────────────
+// En la primera pasada la clase no contesta: el freno muestra el cuadro del cambio de control y la persona le hace click.
+// Al repetir, la clase contesta «refirma». 🔴 Falla con: buscar sólo el click del cuadro de la refirma, que tiene otro
+// sello: el sí de la persona se pierde y el freno vuelve a pedirlo.
+const T700_CMD = `bash ${CONTROLES} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
+const T700_ARGV = [CONTROLES, 'approve', '--root', '/r', '--base', 'main', '--out', '.tycon/control-changes/', '--for-session', 'ses-a'];
+const T700_OTHER = `bash ${CONTROLES} approve --root /r --base otra --out .tycon/control-changes/ --for-session ses-a`;
+const T700_WIN = `node ${path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
+const noClassT700 = () => null;
+const refreshT700 = () => ({ clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) });
+// el sí de la persona al cuadro con ese sello, y a ningún otro
+const yesToSeal = (seal, { via = 'click', spent = [] } = {}) => ({
+  buscar: (o) => (o.cuadro && o.cuadro.sello === seal ? { ok: true, aprobacion: W_APROBADA, via } : { ok: false, motivo: 'la aprobación es de otro cuadro' }),
+  consumir: (c, a) => { spent.push(a.id); return { ok: true }; }, devolver: () => {}, coordinadoraConfirmada: () => null });
+const noYes = yesToSeal(null);
+const askT700 = (home, cmd, o = {}) => ow.decidir({ evento: evento(cmd, { ...DE_LA_COORD, permission_mode: 'bypassPermissions', cwd: process.cwd() }),
+  escapes: [], arbol: arbolDelFreno(), pid: 201, casa: home, ahora: o.ahora || AHORA, delegacion: SIN_DELEGACION, tramite: SIN_TRAMITE,
+  clasificar: o.clasificar, comprobar: () => null, aprobador: DEL_ARNES, aprobaciones: o.aprobaciones });
+// el sello del cuadro que el freno le muestra a la persona para ese comando y esa clase
+const sealT700 = (t, cmd, clasificar) => {
+  const r = askT700(casaNueva(t), cmd, { clasificar, aprobaciones: noYes });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.ok(r.cuadro && r.cuadro.sello, 'el freno muestra un cuadro');
+  return r.cuadro.sello;
+};
+
+test('T-700 OwnerWindow_ClaseCambiaEntrePasadas_ElClickAlCambioDeControlFirmaElCambioDeControl', (t) => {
+  const seal = sealT700(t, T700_CMD, noClassT700);
+  assert.match(seal, /control-change/);
+  const home = casaNueva(t);
+  const spent = [];
+  const r = askT700(home, T700_CMD, { clasificar: refreshT700, aprobaciones: yesToSeal(seal, { spent }) });
+  assert.deepStrictEqual([r.decision, r.via], ['allow', 'click'], r.texto);
+  assert.deepStrictEqual(r.firmas, ['control-change'], 'se firma lo que aprobó la persona, que pide más que la refirma');
+  assert.strictEqual(registroVigente(home).firma, 'control-change');
+  assert.strictEqual(registroVigente(home).refirma_de, undefined);
+  assert.deepStrictEqual(spent, ['a1'], 'el click se gasta una vez');
+  // el guion, que al firmar vuelve a ver la refirma, encuentra el pedido del cambio de control y firma eso (T-674)
+  const signed = ow.exigir({ firma: 'refresh-after-main', argv: T700_ARGV, pid: 301, arbol: null, casa: home, ahora: AHORA + 60000, propia: DE_LA_COORD.session_id, antes: CONTROL_DEL_GUION });
+  assert.strictEqual(signed.codigo, 0, signed.motivo);
+  assert.deepStrictEqual([signed.via, signed.firmada], ['click', 'control-change']);
+  assert.strictEqual(vigentes(home).length, 0, 'el pedido se usó');
+});
+
+test('T-700 OwnerWindow_ClaseCambiaEntrePasadas_ElClickAOtroComandoNoVale', (t) => {
+  const otherSeal = sealT700(t, T700_OTHER, noClassT700);
+  const home = casaNueva(t);
+  const r = askT700(home, T700_CMD, { clasificar: refreshT700, aprobaciones: yesToSeal(otherSeal) });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.deepStrictEqual(r.firmas, ['refresh-after-main']);
+  assert.strictEqual(vigentes(home).length, 0);
+});
+
+test('T-700 OwnerWindow_ClaseCambiaEntrePasadas_UnClickVencidoOGastadoNoVale', (t) => {
+  const home = casaNueva(t);
+  anotarAprobacion(home, 'ses-coord', { tipo: 'click', tool_use_id: 'toolu_1', ts: new Date(AHORA - (oaReal.VENCE_MIN + 1) * 60000).toISOString() });
+  const old = askT700(home, T700_CMD, { clasificar: refreshT700, aprobaciones: aprobacionesDePrueba() });
+  assert.strictEqual(old.decision, 'deny', old.texto);
+  assert.deepStrictEqual(old.firmas, ['refresh-after-main']);
+  assert.strictEqual(vigentes(home).length, 0);
+  // con las aprobaciones de verdad: el click se gasta en la primera firma, y al repetir el comando ya no está
+  const used = casaNueva(t);
+  anotarAprobacion(used, 'ses-coord', { tipo: 'click', tool_use_id: 'toolu_1' });
+  const first = askT700(used, T700_CMD, { clasificar: refreshT700, aprobaciones: aprobacionesDePrueba() });
+  assert.deepStrictEqual([first.decision, first.via, first.firmas], ['allow', 'click', ['control-change']], first.texto);
+  const again = askT700(used, T700_CMD, { clasificar: refreshT700, aprobaciones: aprobacionesDePrueba() });
+  assert.strictEqual(again.decision, 'deny', again.texto);
+  assert.deepStrictEqual(again.firmas, ['refresh-after-main']);
+});
+
+test('T-700 OwnerWindow_ClaseCambiaEntrePasadas_SoloUnSiDeLaPersonaFirmaElCambioDeControl', (t) => {
+  const seal = sealT700(t, T700_CMD, noClassT700);
+  for (const via of ['delegacion', 'avisado', 'automatica', 'terminal']) {
+    const home = casaNueva(t);
+    const r = askT700(home, T700_CMD, { clasificar: refreshT700, aprobaciones: yesToSeal(seal, { via }) });
+    assert.strictEqual(r.decision, 'deny', `${via}: ${r.texto}`);
+    assert.deepStrictEqual(r.firmas, ['refresh-after-main'], via);
+    assert.strictEqual(vigentes(home).length, 0, via);
+  }
+});
+
+test('T-700 OwnerWindow_ClaseCambiaEntrePasadas_ElClickALaRefirmaSigueIgual_YNuncaAlReves', (t) => {
+  const refreshSeal = sealT700(t, T700_CMD, refreshT700);
+  assert.match(refreshSeal, /refresh-after-main/);
+  const home = casaNueva(t);
+  const r = askT700(home, T700_CMD, { clasificar: refreshT700, aprobaciones: yesToSeal(refreshSeal) });
+  assert.deepStrictEqual([r.decision, r.via], ['allow', 'click'], r.texto);
+  assert.deepStrictEqual(r.firmas, ['refresh-after-main']);
+  assert.strictEqual(registroVigente(home).firma, 'refresh-after-main');
+  // nunca al revés: el click a la refirma no firma un cambio de control
+  const other = casaNueva(t);
+  const reverse = askT700(other, T700_CMD, { clasificar: noClassT700, aprobaciones: yesToSeal(refreshSeal) });
+  assert.strictEqual(reverse.decision, 'deny', reverse.texto);
+  assert.deepStrictEqual(reverse.firmas, ['control-change']);
+  assert.strictEqual(vigentes(other).length, 0);
+});
+
+test('T-700 Windows_ClaseCambiaEntrePasadas_ElClickAlCambioDeControlFirmaElCambioDeControl', (t) => {
+  const askWin = (home, clasificar, aprobaciones) => ow.decidir({ plataforma: 'win32', evento: evento(T700_WIN, { ...DE_LA_COORD, cwd: process.cwd() }), escapes: [],
+    arbol: arbolFrenoWin(), pid: 202, casa: home, ahora: AHORA, delegacion: () => assert.fail('en Windows no se consulta la delegación'), clasificar,
+    comprobar: () => null, aprobador: DEL_ARNES, aprobaciones, gitBash: CON_GIT });
+  const first = askWin(casaNueva(t), noClassT700, noYes);
+  assert.strictEqual(first.decision, 'deny', first.texto);
+  assert.ok(first.cuadro && /control-change/.test(first.cuadro.sello), first.texto);
+  const home = casaNueva(t);
+  const r = askWin(home, refreshT700, yesToSeal(first.cuadro.sello));
+  assert.deepStrictEqual([r.decision, r.via], ['allow', 'click'], r.texto);
+  assert.deepStrictEqual(r.firmas, ['control-change']);
+  assert.strictEqual(registroVigente(home).firma, 'control-change');
+});

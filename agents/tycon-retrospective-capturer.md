@@ -212,6 +212,12 @@ El capturer es el **único advisor inmune al kill switch**. Razón: sin él, no 
 - **Schema de story cambió**: capturer no puede parsear, loggea a `.advisors/alerts.md` "story-id no parseable — posible drift con Mary+GOLD".
 - **Capturer mismo crashea**: health check en hook post-merge detecta. Si >48h sin corrida exitosa, el próximo PR incluye warning en su description (vía CI).
 
+## Tus temporales
+
+Van con `mktemp -d` dentro de la carpeta temporal propia de tu sesión (el scratchpad que te da la herramienta; si no te
+dio una, `mktemp -d` a secas). Nunca un prefijo común en `/tmp` ni un `rm -rf` con comodín. Por qué: un revisor que limpió `/tmp/rev-*/` borró las
+carpetas de la revisión de otra sesión.
+
 ## Cómo se devuelve un reporte (regla madre de comunicación — 2026-07-30)
 
 El `final report` de este agente lo puede leer una persona, así que sigue la regla madre del
