@@ -137,6 +137,7 @@ En [pieces/pipeline.md](pieces/pipeline.md):
 - [scripts/lib/work-modes.js — los modos de trabajo](pieces/pipeline.md#scriptslibwork-modesjs--los-modos-de-trabajo)
 - [skills/tycon-pipeline/scripts/lib/topics.js — los temas que el arnés reconoce](pieces/pipeline.md#skillstycon-pipelinescriptslibtopicsjs--los-temas-que-el-arnés-reconoce)
 - [scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar](pieces/pipeline.md#scriptslibwork-mode-choicejs--el-modo-que-elige-el-dev-al-encargar)
+- [scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI](pieces/pipeline.md#scriptslibwork-mode-gatejs--el-modo-de-cada-pedido-en-el-portón-de-ci)
 
 ## Los procesos de la noche y el sitio
 

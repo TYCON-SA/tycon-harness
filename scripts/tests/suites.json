@@ -4598,6 +4598,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.6: el portón de CI controla el modo de trabajo de cada pedido (scripts/lib/work-mode-gate.js y tycon-ci-gate.js). Las tres fases por fecha (apagado da lo mismo que antes), el registro verificado sin la máquina, el renglón del modo y lo que no tuvo, la línea del pedido, lo que el modo perdona sólo en freno y lo malo que frena siempre, choose con el núcleo medido, record-process y copy-to. Repos de juguete en temporales; alrededor de un minuto.",
+      "raiz": "arnes",
+      "ruta": "tests/ci-gate-work-mode.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.5: la elección pendiente que deja `coordination.js open --mode-choice | --proposal` se borra si el lanzamiento falla, para que no la tome otra sesión que entre en esa carpeta. Con un lanzador de juguete. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/coordination-mode-choice.test.js",

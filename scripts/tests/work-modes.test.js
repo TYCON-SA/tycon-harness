@@ -265,10 +265,14 @@ test('T19 WorkModes_NadieLosLeeTodavia @story-9.1 @ac-15 @story-9.5 @ac-21', () 
     }
   };
   walk(ROOT);
-  assert.deepEqual(found['work-modes'], ['scripts/lib/work-mode-choice.js'], 'sólo el registro de la elección lee los modos (salvo los que sólo los anotan)');
-  // las tres entradas del encargo, y la constancia de Codex que la persona da en su terminal
+  // el portón del modo (work-mode-gate.js) también los lee, para verificar el registro en la CI: detrás de su propia
+  // fecha, MODE_GATE_FROM, que nace en null (apagado)
+  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', 'scripts/lib/work-mode-gate.js'], 'sólo el registro de la elección y el portón del modo leen los modos (salvo los que sólo los anotan)');
+  assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).MODE_GATE_FROM, null, 'el portón del modo está apagado de fábrica');
+  // las tres entradas del encargo, la constancia de Codex que la persona da en su terminal, y el portón del modo (que usa
+  // el renglón y la tabla de claves del registro, detrás de su fecha)
   const entradas = ['scripts/lib/harness-sign.js', 'scripts/tools/coordination.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js'];
-  assert.deepEqual(found['work-mode-choice'].sort(), entradas, 'el registro lo llaman sólo las entradas del encargo y la constancia de Codex');
+  assert.deepEqual(found['work-mode-choice'].filter((f) => f !== 'scripts/lib/work-mode-gate.js').sort(), entradas, 'el registro lo llaman sólo las entradas del encargo, la constancia de Codex y el portón del modo');
   for (const rel of entradas) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
 });
 

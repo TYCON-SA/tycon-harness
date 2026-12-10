@@ -566,7 +566,8 @@ test('T17 WorkModeChoice_PrLine @story-9.5 @ac-20', () => {
   assert.equal(elegir({ casa, dir, tree }).ok, true);
   const c = WMC.prLine({ repo: dir, casa });
   assert.equal(c.code, 0);
-  assert.match(c.lines[0], /^Modo de trabajo: Mejora · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+  // la hora en UTC: la máquina que arma el pedido y la CI que lo compara pueden estar en zonas distintas
+  assert.match(c.lines[0], /^Modo de trabajo: Mejora · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
   // propuesta
   const casaP = tmp('wmc-casa-');
   const p = propuestaContestada({ casa: casaP, tree, respuestas: ['Mejora'] });

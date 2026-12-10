@@ -64,6 +64,23 @@ stages:
           - task: NodeTool@0
             inputs:
               versionSpec: '24.x'
+          # El texto del pedido, para que el portón compare su línea «Modo de trabajo» con el registro: lo trae la API
+          # de pedidos con la credencial de la compilación, en un paso aparte (el portón no usa la red). Si no se pudo
+          # leer, no se pasa y el portón dice que la línea no se comparó.
+          - script: |
+              set -uo pipefail
+              CUERPO="$(Agent.TempDirectory)/cuerpo-del-pedido.md"
+              # el proyecto por su id: su nombre puede traer espacios, y una dirección con espacios no sale
+              URL="$(System.CollectionUri)$(System.TeamProjectId)/_apis/git/repositories/$(Build.Repository.ID)/pullRequests/$(System.PullRequest.PullRequestId)?api-version=7.1"
+              if curl -sfS -H "Authorization: Bearer ${SYSTEM_ACCESSTOKEN}" "$URL" \
+                | node -e 'let t = ""; process.stdin.on("data", (d) => { t += d; }).on("end", () => process.stdout.write(String(JSON.parse(t).description || "")))' > "$CUERPO"; then
+                echo "##vso[task.setvariable variable=prBodyFile]$CUERPO"
+              else
+                echo "##vso[task.logissue type=warning]No pude leer el texto del pedido: el portón no compara la línea del modo"
+              fi
+            displayName: 'Texto del pedido (para la línea del modo)'
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
           - script: |
               set -u
               GATE="$(Agent.BuildDirectory)/tcg/scripts/ci/tycon-ci-gate.js"
@@ -84,7 +101,11 @@ stages:
                 echo "##vso[task.logissue type=error]No existe origin/$TARGET en el clon — el portón no puede comparar contra la rama destino del PR"
                 exit 1
               fi
-              node "$GATE" --repo "$REPO" --base "origin/$TARGET"
+              # El modo de trabajo del pedido va al resumen de la compilación, también cuando el portón frena
+              RESUMEN="$(Agent.TempDirectory)/modo-de-trabajo.md"
+              node "$GATE" --repo "$REPO" --base "origin/$TARGET" ${PRBODYFILE:+--pr-body "$PRBODYFILE"} --summary "$RESUMEN" && RC=0 || RC=$?
+              if [ -s "$RESUMEN" ]; then echo "##vso[task.uploadsummary]$RESUMEN"; fi
+              exit "$RC"
             displayName: 'tycon-ci-gate (--base = rama destino del PR)'
 
       # 🔴 BUSCADOR DE SECRETOS (gitleaks). Un repo de historias puede traer contraseñas escritas tal cual

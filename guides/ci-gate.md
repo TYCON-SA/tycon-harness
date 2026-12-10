@@ -95,6 +95,7 @@ sería peor que no tenerlo.
 | **Registro de autoría** (2026-08-30) | Una story que pasa a `done` sin decir **quién la implementó y quiénes la revisaron** — o diciéndolo mal. Es la respuesta del arnés al *play* del playbook "que un revisor con IA mire cada PR en CI": acá la revisión ya ocurre antes del PR y con más contexto, así que en vez de re-revisar en el servidor se **verifica** que la hizo otro. Frena si: falta el `review-roster.json` del run (a partir del corte), si el que implementó figura como revisor, o si el archivo no se puede leer. **Un advisor con hallazgos que el registro no lista AVISA y no frena desde el 2026-09-22**: en sus dos apariciones falló la regla y no lo que vigila —una vez con las fuentes que escribe el propio pipeline; otra, con la vuelta o el modelo pegados al nombre del revisor, frenando 5 stories sanas de un pull request—, y cero atrapadas reales. Se baja y no se borra porque un control cuyas únicas fallas son propias termina apagado entero con la exención `advisors_exempt`, y ahí se pierden las tres que sí sirven. Vuelve a frenar con `TYCON_ROSTER_NAMES=block`; la causa se ataca eligiendo el firmante de los revisores que corrieron, en vez de tipearlo, y con eso se revisa si vuelve a frenar o si sobra. Escape: el mismo `advisors_exempt: true` + razón. |
 | **Registro de aprobaciones** (2026-10-19) | Una story que pasa a `review`/`done` con una aprobación de un **agente anotada como de una persona**. Cada corrida deja `approvals.jsonl`: qué se aprobó (el plan, la maqueta, cada AC imposible de verificar, la exención de un CRITICAL), cuándo, el commit, el tipo y quién. Dos tipos: **manual** (una persona con nombre, `--approved-by <correo o usuario>`) y **automática** (un agente con cuál y su modelo, o una regla). Lo que aprueba un agente por delegación de una persona es automático y nombra la delegación (`--delegated-by <persona> --agent "<nombre> (<modelo>)"`); sin tipo o sin quién, automática «sin nombrar». Frena siempre si una línea manual nombra a un agente, una regla, una delegación o a nadie, o si el registro no se lee. Frena también si una corrida que llegó a los revisores **y declara anotar aprobaciones** (su `review-roster.json` trae `registro_aprobaciones`, que pone el arnés desde que anota aprobaciones) no trae el registro, o lo trae sin la línea del plan. Sin esa marca —un dev con el arnés de antes, cuyo portón en CI ya es el nuevo— la falta avisa y no frena: la fecha no dice qué arnés corrió en la máquina. Lista cuántas fueron manuales y cuántas automáticas. Ante la duda, automática: quien es persona se nombra con su correo. **Límite**: el registro distingue tipos, no prueba identidad — un agente que escribe el correo de una persona en `--approved-by` queda manual; lo único firmado de verdad es lo que pasa por la terminal (la matriz, `runtime-waiver`). La exención `advisors_exempt` con su razón, que la persona firma sobre la historia, perdona que falte el registro, no una línea mala. |
 | **Constancias con su cuadro** | Una constancia nueva que firma una persona (un cambio de control, una exención, una exención en vivo, una aprobación manual) sin el registro del cuadro con que el dueño la aprobó, o con uno que no es de esa línea (`constancia-sin-cuadro`). En `aviso` la lista y pasa; en `freno` frena (§«Las constancias nuevas y el cuadro del dueño»). |
+| **Modo de trabajo** | Un pedido sin el registro del modo con que se hizo (`modo-sin-registro`), con un registro que no vale (`modo-registro-rechazado`), que cambia uno de la base (`modo-registro-cambiado`) o cuya línea «Modo de trabajo» no es la del registro (`modo-linea-distinta`). Muestra el modo y lo que no tuvo. Va por fases según una fecha: hoy está apagado y no lee nada (§«El modo de trabajo del pedido»). |
 | **Pruebas sin rutas de la máquina** (2026-12-02) | Una prueba que el pedido agrega y que carga algo de una ruta de una máquina (`/home/…`, `/Users/…`, `C:\Users\…`) o de la carpeta del arnés instalado (`prueba-con-ruta-de-maquina`, con `scripts/ci/check-test-machine-paths.js`). Pasa en la máquina del dev y en esta CI da «Cannot find module». El ayudante de la capa se copia al repo con `qa-guide.js vendor-layer-probe --to <ruta>`. Sólo en el servidor: en el commit lo corre el freno de commit global. Verificado por el servidor; «no medido» con su porqué sin el control, en el repo del arnés o si git no contesta. |
 
 🔴 **El corte por fecha es mecánico y sin configuración**: el nombre del run dir trae su timestamp
@@ -517,3 +518,78 @@ Antes del commit, el mismo pre-commit lo dice en la máquina.
 - Un pedido que entra con el permiso de administrador de la plataforma, sin pasar por la CI.
 
 La lista completa está en `guides/owner-signatures.md`.
+
+## El modo de trabajo del pedido
+
+El portón compara el modo de trabajo de cada pedido con su registro (`scripts/lib/work-mode-gate.js`). El
+registro lo escribe el arnés con el click de la persona al encargar, un archivo por elección en
+`.tycon/work-mode-choices/` del repo del cambio.
+
+### Las tres fases
+
+| `MODE_GATE_FROM` | Fase | Qué hace |
+|---|---|---|
+| `null` (hoy) | apagado | No lee la carpeta: la salida y el código de salida son los de antes |
+| una fecha, y hoy es antes | aviso | Muestra el modo y lo que no tuvo, y avisa lo que falta; no frena por el modo ni perdona nada |
+| una fecha, y hoy es ese día o después | freno | Frena lo que falta y deja de pedir lo que el modo no tiene |
+
+La fecha la pone un commit con su constancia de cambio de control. Ninguna variable ni opción de la línea de comandos
+cambia la fase.
+
+### Qué vale en la CI
+
+La CI no ve el registro de aprobaciones de la máquina: el nivel es «ejecución registrada». Mira sólo los registros que
+el pedido agrega y verifica cada uno:
+
+- las claves del registro, con `version: 1`;
+- que la copia del modo sea un modo válido y la de su huella (`huella_modo`);
+- con una persona: el cuadro con sus cinco campos, la firma `work-mode`, una vía de persona, la huella del archivo, y
+  una aprobación que no se usó en la base ni en otro registro del pedido;
+- sin persona (un proceso de la noche, o el dueño ausente): sin cuadro, con el modo predeterminado y su causa.
+
+Un registro que la base ya tenía no se cambia ni se borra: para cambiar de modo se elige de nuevo y queda otro archivo.
+
+### La línea del pedido y el resumen
+
+«Preparar el pull request» pone primero, en el texto del pedido, los renglones de `work-mode-choice.js pr-line` (la
+hora en UTC). La plantilla de cada plataforma le pasa ese texto al portón (`--pr-body`) y publica el resumen
+(`--summary`). Sin el texto, el portón dice «el texto del pedido no llegó al portón: la línea no se comparó», y no frena
+por eso. Cuando la ejecución cambió más de un repo, el mismo paso copia el registro a cada uno con `work-mode-choice.js
+copy-to`: el portón de cada pedido mira sólo su repo.
+
+### Lo que el modo perdona, y lo que no
+
+Sólo en freno, y sólo si todos los modos vigentes del pedido tienen el paso apagado:
+
+| Paso apagado | Deja de pedir |
+|---|---|
+| Probar en vivo | La evidencia de cierre y la evidencia atada al cambio |
+| Revisores automáticos y Revisión a fondo, los dos | El registro de autoría |
+| Armar el plan | El registro de aprobaciones y su línea del plan |
+
+Perdona que algo FALTE. Lo que está y es malo frena en todo modo: un registro de autoría donde quien implementó revisa,
+una aprobación de un agente anotada como manual, una evidencia que declara FAIL, una constancia sin su cuadro. Nunca
+dependen del modo el frontmatter legible, las constancias con cuadro, el índice de memoria, las pruebas sin rutas de la
+máquina y la ejecución del pipeline para `done`.
+
+### Un cambio hecho fuera del arnés
+
+Un pedido sin registro (hecho desde la web, desde otra máquina o con los ganchos salteados) se arregla desde una sesión
+de Claude Code parada en la rama del pedido: `node <arnés>/scripts/lib/work-mode-choice.js choose --repo <repo> --base
+origin/<destino>`. Mide antes el núcleo de datos sobre lo que la rama cambia: si toca de dónde sale un dato, ofrece sólo
+los modos con revisores. Desde Codex, la persona lo firma en su propia terminal con la firma `work-mode` del arnés.
+El archivo que queda se commitea y se empuja a la rama. Los pedidos que abre la noche llevan su registro
+sin persona (`work-mode-choice.js record-process`, desde `open-pr-per-finding.sh`).
+
+### Lo que no protege (el modo)
+
+- La CI no puede comparar la copia del modo con el modo de la organización: le cree. Lo que impide escribirla a mano es
+  el freno de escrituras de la máquina.
+- Un registro sin persona dice «no había nadie»: la CI no lo puede comprobar. Por eso no perdona nada.
+- El registro no se ata a la rama ni al repo del pedido (viaja tal cual a los otros repos de la ejecución): un click real
+  de otro pedido, pegado en éste, vale si su aprobación no está en la base de este repo.
+- El núcleo de datos no lo mide la CI: lo frena la máquina y, en un cambio de afuera, `choose`. Un cambio guardado
+  esquivando los frenos de la máquina entra con el modo que alguien eligió.
+- Los pipelines propios del arnés no son plantillas: corren el portón sin el texto del pedido, y dicen que la línea no
+  se comparó.
+- Un pedido que entra con el permiso de administrador de la plataforma, sin pasar por la CI.

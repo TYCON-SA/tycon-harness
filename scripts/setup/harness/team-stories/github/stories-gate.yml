@@ -52,7 +52,20 @@ jobs:
             echo "::error::no existe origin/${BASE} en el clon: el portón no puede comparar contra la rama destino"
             exit 1
           fi
-          node "${GATE}" --repo "${GITHUB_WORKSPACE}" --base "origin/${BASE}"
+          # El texto del pedido sale del archivo del evento, sin red: el portón compara su línea «Modo de trabajo» con el
+          # registro. Si no se pudo leer, el portón corre sin él y dice que la línea no se comparó.
+          CUERPO="${RUNNER_TEMP}/cuerpo-del-pedido.md"
+          PR_BODY=()
+          if node -e 'const e = require(process.env.GITHUB_EVENT_PATH); process.stdout.write(String((e.pull_request && e.pull_request.body) || ""))' > "${CUERPO}"; then
+            PR_BODY=(--pr-body "${CUERPO}")
+          else
+            echo "::warning::no pude leer el texto del pedido del archivo del evento: el portón no compara la línea del modo"
+          fi
+          # El modo de trabajo del pedido va al resumen de la corrida, también cuando el portón frena
+          RESUMEN="${RUNNER_TEMP}/modo-de-trabajo.md"
+          node "${GATE}" --repo "${GITHUB_WORKSPACE}" --base "origin/${BASE}" "${PR_BODY[@]}" --summary "${RESUMEN}" && RC=0 || RC=$?
+          if [ -s "${RESUMEN}" ]; then cat "${RESUMEN}" >> "${GITHUB_STEP_SUMMARY}"; fi
+          exit "${RC}"
       # El buscador de secretos (gitleaks), sobre los commits que trae el pedido y no sobre el árbol entero: lo viejo
       # se limpia aparte. Si el pedido trae commits y no escaneó ninguno, es rojo: un escaneo que no corrió no es limpio.
       - name: Secretos en lo que trae el pedido (gitleaks)
