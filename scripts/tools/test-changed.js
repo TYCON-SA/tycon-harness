@@ -370,6 +370,11 @@ function cleanEnv(env) {
   return out;
 }
 
+/** Las opciones del tope de un proceso hijo: con un tope (el empuje), SIGKILL al vencer; sin tope, ninguna. */
+function tope(ms) {
+  return ms !== null && ms !== undefined ? { timeout: Math.max(1, ms), killSignal: 'SIGKILL' } : {};
+}
+
 function realDeps(repo, env) {
   const tmpRoot = fs.mkdtempSync(path.join(safeTmp(env), 'test-changed-'));
   const skillsRepo = skillsRepoOf(repo);
@@ -451,8 +456,7 @@ function realDeps(repo, env) {
       if (!bash) return { code: 77, message: `no encontré bash para el corredor portable (${bashWhy})` };
       // con un tope (el empuje), SIGKILL al bash: el vigía del corredor ve que su bash ya no está y corta las suites
       const r = spawnSync(bash, [path.join(repo, 'scripts', 'tests', 'portable-suites.test.sh')],
-        Object.assign({ cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024 },
-          ms !== null && ms !== undefined ? { timeout: Math.max(1, ms), killSignal: 'SIGKILL' } : {}));
+        { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024, ...tope(ms) });
       if (r.error && r.error.code === 'ETIMEDOUT') return { code: 77, message: 'pasó el tope con las suites corriendo: las corté' };
       if (r.error) return { code: 77, message: `no pude lanzar el corredor portable: ${r.error.message}` };
       const out = String(r.stdout || '').split('\n');
@@ -476,8 +480,7 @@ function realDeps(repo, env) {
       const home = fs.mkdtempSync(path.join(tmpRoot, 'banco-'));
       const json = path.join(home, 'banco.json');
       const r = spawnSync(process.execPath, [path.join(repo, 'scripts', 'controls-bench', 'runner.js')].concat(benchArgs(hook, json)),
-        Object.assign({ cwd: repo, env: Object.assign(cleanEnv(env), { HOME: home, USERPROFILE: home, TMPDIR: safeTmp(env) }), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
-          ms !== null && ms !== undefined ? { timeout: Math.max(1, ms), killSignal: 'SIGKILL' } : {}));
+        { cwd: repo, env: Object.assign(cleanEnv(env), { HOME: home, USERPROFILE: home, TMPDIR: safeTmp(env) }), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...tope(ms) });
       if (r.error && r.error.code === 'ETIMEDOUT') return { code: 77, cases: 0, message: 'pasó el tope; lo corre la CI' };
       let cases = 0;
       try { cases = JSON.parse(fs.readFileSync(json, 'utf8')).ran || 0; } catch (_) { /* sin reporte, lo dice su salida */ }
