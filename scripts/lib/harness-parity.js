@@ -204,7 +204,14 @@ function sHooks(ctx) {
   const raw = JSON.parse(fragRaw);
   const act = typeof ctx.pol.hooks.activeFragment === 'function' ? ctx.pol.hooks.activeFragment(raw) : { fragment: raw, dropped: [] };
   // la misma ruta que escribe el desplegador: la auditoría puede estar corriendo desde la carpeta numerada de la versión
-  const esperado = ctx.pol.hooks.substitute(act.fragment.hooks, ctx.pol.hooks.TCG || TCG, ctx.pol.hooks.SKILLS);
+  // con el gancho único de los avisos de arranque prendido (T-714), lo que el desplegador pone en lugar de los avisos
+  let frag = act.fragment;
+  if (typeof ctx.pol.hooks.withStartupDispatch === 'function') {
+    let on = false;
+    try { on = require(path.join(TCG, 'scripts', 'setup', 'apply-hooks.js')).startupDispatchOn(process.env); } catch { on = false; }
+    try { frag = ctx.pol.hooks.withStartupDispatch(frag, { on, tcg: ctx.pol.hooks.TCG || TCG }).fragment; } catch { /* como el desplegador: sin el gancho, todo como antes */ }
+  }
+  const esperado = ctx.pol.hooks.substitute(frag.hooks, ctx.pol.hooks.TCG || TCG, ctx.pol.hooks.SKILLS);
   // Comando COMPLETO + multiconjunto: el basename sería ciego al path y a los duplicados.
   const flat = (h) => {
     const o = [];
@@ -589,7 +596,7 @@ function frenoVivoDeCodex(hooks, { plataforma = process.platform, correr, consol
   return { ok: true, medido: true, consolas: lista };
 }
 
-module.exports = { runParity, collect, buildCtx, codexDeployed, selftest, STALE_MS, reportPath, benchDir: BENCH_DIR, sSkills, frenoVivoDeCodex };
+module.exports = { runParity, collect, buildCtx, codexDeployed, selftest, STALE_MS, reportPath, benchDir: BENCH_DIR, sSkills, sHooks, frenoVivoDeCodex };
 
 if (require.main === module) {
   // `--report-path`: dónde escribiría el reporte esta máquina, sin medir nada (lo prueba harness-parity.test.sh)

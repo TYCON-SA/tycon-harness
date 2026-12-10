@@ -491,6 +491,12 @@ Sin engram entry → el waive es ilegítimo + el advisor lo levantará en próxi
 - `guides/definition-of-done.md` del arnés (la ruta completa, arriba) — la definición de terminado del arnés.
 - El `trigger` del pipeline de cada repo — un filtro de rutas no se dispara con un commit que no toca ninguna de sus rutas.
 
+## Tus temporales
+
+Van con `mktemp -d` dentro de la carpeta temporal propia de tu sesión (el scratchpad que te da la herramienta; si no te
+dio una, `mktemp -d` a secas). Nunca un prefijo común en `/tmp` ni un `rm -rf` con comodín. Por qué: un revisor que limpió `/tmp/rev-*/` borró las
+carpetas de la revisión de otra sesión.
+
 ## 🔴 Cómo se devuelve un reporte (regla dura del harness — 2026-07-27)
 
 **No tenés la tool `Write`.** Si el prompt del orquestador te pide escribir el detalle a un archivo, ese

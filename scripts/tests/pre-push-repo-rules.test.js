@@ -248,3 +248,47 @@ test('T9 PrePushRules_OverCap_Stops — pasado el tope, frena y nombra la suite 
   assert.match(r.err, /scripts\/tests\/suites-coverage\.test\.js/);
   assert.ok(r.ms < 20000, `el tope no cortó: tardó ${r.ms} ms`);
 });
+
+// ── Las pruebas de lo tocado: con las cuatro en verde, el comando del commit que viaja corre con su tope y
+// sólo informa. El comando de juguete anota sus argumentos en la casa del laboratorio y sale con lo que se le pida.
+const comandoDeJuguete = (salida) => `const fs = require('fs'); const path = require('path');
+fs.writeFileSync(path.join(process.env.HOME, 'test-changed-args.json'), JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }));
+${salida === 'cuelga' ? 'setInterval(() => {}, 1000);' : `console.error('salida del comando de juguete'); process.exitCode = ${salida};`}
+`;
+const conComando = (salida) => ({ suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tools/test-changed.js': comandoDeJuguete(salida) } });
+
+test('T17 PrePush_PruebasDeLoTocado_SoloRapidasConTope @story-10.3 @ac-16 — T16 de la 10.3: después de las cuatro, el comando con --pre-push y su tope', (t) => {
+  const lab = laboratorio(t, conComando(0));
+  const r = correr(lab);
+  assert.strictEqual(r.code, 0, r.err);
+  assert.match(r.err, /4 de 4 en verde/);
+  const { argv, cwd } = JSON.parse(fs.readFileSync(path.join(lab.casa, 'test-changed-args.json'), 'utf8'));
+  assert.ok(argv.includes('--pre-push'), argv.join(' '));
+  const presupuesto = Number(argv[argv.indexOf('--budget') + 1]);
+  // un tope propio de 90 s, aparte del minuto de las reglas
+  assert.ok(presupuesto > 60 && presupuesto <= 90, `presupuesto ${presupuesto}`);
+  // la copia ya se borró: se compara el nombre de su carpeta (cwd sale con el enlace del TMPDIR resuelto y --repo no)
+  const repoDir = argv[argv.indexOf('--repo') + 1];
+  assert.match(path.basename(repoDir), /^tycon-reglas-/, repoDir);
+  assert.strictEqual(path.basename(repoDir), path.basename(cwd), 'no corrió sobre la copia del commit que viaja');
+  // colgado: el tope lo corta, el empuje sale y lo dice (la variable de las pruebas baja también este tope)
+  const colgado = laboratorio(t, conComando('cuelga'));
+  const c = correr(colgado, { env: { TYCON_PRE_PUSH_RULES_CAP_MS: '3000' } });
+  assert.strictEqual(c.code, 0, c.err);
+  assert.match(c.err, /pruebas de lo tocado: pasaron su tope/);
+  assert.ok(c.ms < 20000, `el tope no cortó: tardó ${c.ms} ms`);
+});
+
+test('T18 PrePush_PruebasDeLoTocado_InformaYDejaSalir @story-10.3 @ac-17 — T17 de la 10.3: un rojo o un no medido no frenan, se dicen', (t) => {
+  const rojo = correr(laboratorio(t, conComando(1)));
+  assert.strictEqual(rojo.code, 0, rojo.err);
+  assert.match(rojo.err, /salida del comando de juguete/, 'la salida del comando no llegó a quien empuja');
+  assert.match(rojo.err, /ROJO arriba\. Este empuje lo habría frenado/);
+  const sinMedir = correr(laboratorio(t, conComando(77)));
+  assert.strictEqual(sinMedir.code, 0, sinMedir.err);
+  assert.match(sinMedir.err, /pruebas de lo tocado: no medidas/);
+  // un commit sin el comando: las cuatro reglas como siempre, sin una palabra de más
+  const sin = correr(laboratorio(t));
+  assert.strictEqual(sin.code, 0, sin.err);
+  assert.doesNotMatch(sin.err, /pruebas de lo tocado/);
+});

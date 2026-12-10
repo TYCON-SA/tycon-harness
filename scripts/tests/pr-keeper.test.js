@@ -632,3 +632,66 @@ test('T600c Coordinadora_NoPideLanzarElCuidadorEnOtraMaquina @T-600 — el turno
   C.keeperLines({ home: w.home, arnes: tmp('prk-arnes-'), keeperMachine: () => { preguntas += 1; return { otra: false }; } }, []);
   assert.strictEqual(preguntas, 0, 'preguntó la máquina sin que la línea fuera a salir');
 });
+
+// T-665: en una máquina sin el programa de una plataforma, cada repo de esa plataforma dice lo mismo. 🔴 Falla con: un
+// renglón por repo con el mismo motivo, o un aviso nuevo en cada vuelta mientras siga faltando.
+test('PrKeeper_SameReasonInSeveralRepos_SaidOnceWithTheList', async () => {
+  const home = tmp('prk-home-');
+  const tree = tmp('prk-tree-');
+  // con nombres del largo de los repos del arnés, como los textos: el aviso entero tiene que entrar en su tope
+  const repos = { public: { platform: 'github', org: 'acme', repo: 'tycon-harness' }, profile: { platform: 'github', org: 'acme', repo: 'harness-team-profile' },
+    operations: { platform: 'azure', org: 'acme', project: 'Ops', repo: 'harness-team-operations' }, maintainers: { platform: 'azure', org: 'acme', project: 'Ops', repo: 'harness-maintainers' } };
+  fs.writeFileSync(path.join(tree, 'team-repos.json'), JSON.stringify({ version: 1, ...repos }));
+  // con el largo de los textos de los conectores: el aviso entero tiene que entrar en su tope
+  const missingGh = 'falta gh en esta máquina: se instala con «brew install gh» (Mac), «winget install --id GitHub.cli» (Windows) o con el paquete gh de la distribución (Linux)';
+  const missingAz = 'falta az en esta máquina: se instala con «brew install azure-cli» (Mac), «winget install -e --id Microsoft.AzureCLI» (Windows) o con el paquete azure-cli de Microsoft (Linux)';
+  const failed = (detail) => ({ ok: false, reason: 'no_medido', detail });
+  const photo = async () => {
+    fs.mkdirSync(stateDir(home), { recursive: true });
+    fs.writeFileSync(path.join(stateDir(home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date().toISOString(),
+      repos: ['acme/tycon-harness', 'acme/harness-team-profile', 'acme/Ops/harness-team-operations', 'acme/Ops/harness-maintainers'],
+      lecturas: { 'acme/tycon-harness': failed(missingGh), 'acme/harness-team-profile': failed(missingGh), 'acme/Ops/harness-team-operations': failed(missingAz), 'acme/Ops/harness-maintainers': failed(missingAz) } }));
+  };
+  const first = await pasar({ home, tree, refresh: photo, readOne: sinLeer });
+  assert.strictEqual(first.ok, false);
+  assert.deepStrictEqual(first.problems, [`tycon-harness y harness-team-profile: ${missingGh}`, `harness-team-operations y harness-maintainers: ${missingAz}`]);
+  assert.strictEqual(first.notices, 1);
+  const second = await pasar({ home, tree, refresh: photo, readOne: sinLeer });
+  assert.strictEqual(second.notices, 0, 'mientras siga faltando, no se avisa de nuevo');
+  const notices = fs.readdirSync(path.join(K.dirDe(home), 'notices'));
+  assert.strictEqual(notices.length, 1);
+  const line = JSON.parse(fs.readFileSync(path.join(K.dirDe(home), 'notices', notices[0]), 'utf8')).line;
+  assert.match(line, /^el cuidador de pedidos no pudo leer: tycon-harness y harness-team-profile: falta gh .* · harness-team-operations y harness-maintainers: falta az /);
+  assert.ok(line.endsWith(missingAz), 'el aviso no se corta: entra entero con los dos motivos');
+});
+
+// T-665: el doctor dice los problemas de la última vuelta del cuidador, como aviso y sólo con el cuidador vivo (la
+// máquina que coordina). 🔴 Falla con: un rojo por eso, un aviso en una máquina que no coordina o con el latido de un
+// cuidador muerto de golpe, o un doctor que no lo llama.
+test('PrKeeper_Doctor_WarnsOnlyWithALiveKeeperThatHadProblems', () => {
+  const H = require(path.join(ROOT, 'scripts', 'setup', 'harness.js'));
+  const dead = spawnSync(process.execPath, ['-e', '0']).pid;
+  const itemsFor = (lastPass, { env = {}, pid = process.pid } = {}) => {
+    const home = tmp('prk-home-');
+    if (lastPass !== undefined) {
+      fs.mkdirSync(K.dirDe(home), { recursive: true });
+      fs.writeFileSync(path.join(K.dirDe(home), 'keeper.json'), JSON.stringify({ pid, interval: 540, beatAt: new Date().toISOString(), lastPass }));
+    }
+    const items = [];
+    H.doctorPrKeeperItems({ env, home }, ROOT, (level, text) => items.push({ level, text }));
+    return items;
+  };
+  const recent = new Date(Date.now() - 60000).toISOString();
+  const missing = 'harness y profile: falta gh en esta máquina: se instala con «brew install gh» (Mac)';
+  const warned = itemsFor({ at: recent, ok: false, problems: [missing] });
+  assert.deepStrictEqual(warned.map((i) => i.level), ['warn']);
+  assert.match(warned[0].text, /^cuidador de pedidos: su última vuelta .* tuvo problemas: harness y profile: falta gh/);
+  assert.deepStrictEqual(itemsFor(undefined), [], 'sin cuidador en la máquina: no coordina, no dice nada');
+  assert.deepStrictEqual(itemsFor({ at: recent, ok: true, problems: [] }), [], 'una vuelta sin problemas');
+  assert.deepStrictEqual(itemsFor({ at: recent, ok: false, problems: [missing] }, { pid: dead }), [], 'el latido de un cuidador muerto de golpe');
+  assert.deepStrictEqual(itemsFor({ at: recent, ok: false, problems: [missing] }, { env: { TYCON_HARNESS_HEALTH: '1' } }), [], 'la comprobación de salud juzga el árbol');
+  // el doctor lo llama en sus dos caminos (con el estado de siempre y con el de una instalación a medias)
+  const doctor = fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'harness.js'), 'utf8');
+  const body = doctor.slice(doctor.indexOf('function cmdDoctor('), doctor.indexOf('\nfunction ', doctor.indexOf('function cmdDoctor(') + 1));
+  assert.strictEqual((body.match(/doctorPrKeeperItems\(ctx, tree, add\)/g) || []).length, 2);
+});

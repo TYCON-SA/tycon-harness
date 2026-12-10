@@ -26,6 +26,8 @@ const { BORRA_O_MUEVE, LECTORES_DE_FIND, PREFIJO, variantesConSeparador, PS_CON_
 const { PALABRA_CON_ANSI, palabrasConAnsi, cuerpoDePowerShell, variantesDeVariables, entradasAlternativas, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, EXPANSION_DE_VARIABLE, GRUPO_O_CONTROL, HEREDOC_ENTERO, LEE_EL_CUERPO_COMO_TEXTO, PALABRA_ANTES_DE_XARGS, REDIRECCION_A_DESCRIPTOR, SHELLS_CON_DASH_C, XARGS_CON_VALOR, ansiC, argumentosDeCopia, citarParaElShell, comodinDelShell, comodinSimple, cuerpoConValores, expandirComodin, formatoDePrintf, guionDelShell, moverCds, nombreDeComando, ordenesDeFind, ordenesDeParallel, ordenesDeXargs, marcaDeXargs, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, renglonesDelShell, resolveTarget, sedConEfectos, guionConVariablesComoNumeros, shellLeeEntrada, sinCierre, sinComentarioAlFinal, sinPalabrasDelShell, conCarpetaDelComando, LECTORES_DE_XARGS, alcanzadasPorFind } = require('./bash-gate-expansions.js');
 const { adentroDeUnaCuenta, ANTES_DEL_CD_COMPLEJO, delimitadoresQueAbre, destinosArmados, extractWriteTargets, heredocs, heredocsCerrados, origenesMovidos, palabrasProfundas, tramos } = require('./bash-gate-targets.js');
 const { findsEnSustituciones, shellNoEjecuta, tramosConSustituciones } = require('./bash-gate-blocks.js');
+// los valores de cada variable viven con los de los bucles: este módulo queda debajo del tope de tamaño
+const { asignacionesDe, primeraYUltima } = require('./bash-gate-loop-values.js');
 
 /**
  * La carpeta contra la que se resuelven los destinos relativos del comando. Sólo una forma se sigue:
@@ -431,90 +433,8 @@ const marcasDeTerminalTocadas = (cmd, cwd, stateDir) => registroTocado(cmd, cwd,
 // el registro del modo de trabajo (work-mode-choice.js): borrar una elección o una propuesta cambia lo que eligió el dev
 const eleccionesDeModoTocadas = (cmd, cwd, stateDir) => registroTocado(cmd, cwd, stateDir, 'work-mode-choices', require('./story-gate.js').isWorkModeChoicesRecord);
 
-/**
- * Lo que el comando borra o mueve del registro de las sesiones que abrió la coordinadora (`coordination/launched.json`, de
- * cualquier estado): sacar un renglón deja a esa sesión preguntarle a la persona. Sin interruptor.
- */
-function lanzadasTocadas(cmd, cwd, stateDir) {
-  const { isLaunchedSessionsRecord } = require('./story-gate.js');
-  const conCd = /(^|[;&|(\s])(?:cd|pushd)\s/.test(String(cmd || ''));
-  const noSeResuelve = (t) => /[\s$`(),'"]/.test(t) || (conCd && !/^(?:\/|~)/.test(t));
-  return zonaTocada(cmd, cwd, stateDir, { carpeta: path.join('coordination', 'launched.json'), nombres: [path.join('coordination', 'launched.json')], pieza: isLaunchedSessionsRecord,
-    enTexto: (t) => noSeResuelve(t) && /(^|[^\w.-])coordination[\\/]launched\.json(?![\w.-])/i.test(t) });
-}
-
-/**
- * Lo que el comando borra o mueve del buzón de la oficina (`office/inbox`, `tomados`, `usados` y el registro, de cualquier
- * estado): borrar lo usado devuelve un mensaje ya gastado, y mover algo al buzón finge uno de la persona. Sin interruptor.
- */
-function buzonTocado(cmd, cwd, stateDir) {
-  const { isOfficeMailboxRecord } = require('./story-gate.js');
-  const conCd = /(^|[;&|(\s])(?:cd|pushd)\s/.test(String(cmd || ''));
-  const noSeResuelve = (t) => /[\s$`(),'"]/.test(t) || (conCd && !/^(?:\/|~)/.test(t));
-  const { isInside } = require('./atdd-preedit.js');
-  const installedTree = require('./installed-tree.js');
-  const oficinas = [...new Set([stateDir, installedTree.realPath(stateDir)].filter(Boolean))].map((b) => path.join(b, 'office'));
-  // por la ruta (el estado de cualquier cuenta) o por estar en el buzón de este estado, se llame como se llame su carpeta
-  const pieza = (r) => isOfficeMailboxRecord(r) || oficinas.some((o) => r === path.join(o, 'messages.jsonl') || r === path.join(o, 'messages.jsonl.1')
-    || ['inbox', 'tomados', 'usados', 'vigilantes'].some((n) => r === path.join(o, n) || isInside(path.join(o, n), r)));
-  return zonaTocada(cmd, cwd, stateDir, { carpeta: path.join('office', 'inbox'), nombres: ['office'], pieza,
-    enTexto: (t) => noSeResuelve(t) && /(^|[^\w.-])office[\\/](?:inbox|tomados|usados|vigilantes|messages\.jsonl(?:\.1)?)(?![\w.-])/i.test(t) });
-}
-
-/**
- * Lo que el comando borra o mueve del registro de los críticos que reportaron los revisores (`reported-criticals/`, de
- * cualquier estado): borrar un renglón es borrar lo que dijo un revisor. Sin interruptor.
- */
-function criticosTocados(cmd, cwd, stateDir) {
-  const { isReportedCriticalsRecord } = require('./story-gate.js');
-  const conCd = /(^|[;&|(\s])(?:cd|pushd)\s/.test(String(cmd || ''));
-  const noSeResuelve = (t) => /[\s$`(),'"]/.test(t) || (conCd && !/^(?:\/|~)/.test(t));
-  return zonaTocada(cmd, cwd, stateDir, { carpeta: 'reported-criticals', nombres: ['reported-criticals'], pieza: isReportedCriticalsRecord,
-    enTexto: (t) => noSeResuelve(t) && /(^|[^\w.-])reported-criticals(?![\w.-])/i.test(t) });
-}
-
-/**
- * Lo que el comando borra o mueve del registro de corridas de los revisores (`advisor-runs/`, de cualquier estado): el
- * cierre lo lee para ver lo que dijo un revisor fuera del registro de críticos, y borrarlo es saltear esa revisión. El
- * subcomando `pipeline.js advisor-runs` no es una ruta y no cuenta. Sin interruptor.
- */
-function corridasDeRevisoresTocadas(cmd, cwd, stateDir) {
-  const { isAdvisorRunsRecord } = require('./story-gate.js');
-  // `pipeline.js advisor-runs` es un subcomando que lee el registro, no una ruta: se saca antes de buscar la palabra
-  // (sólo si `pipeline.js` es lo que corre node: `rm pipeline.js advisor-runs` borra la carpeta)
-  // (con opciones de node antes del guion, y con la ruta entre comillas si tiene espacios)
-  cmd = String(cmd || '').replace(/(\bnode(?:\.exe)?["']?(?:\s+-{1,2}[\w-]+(?:=[^\s;&|]*)?)*\s+(?:"[^"]*pipeline\.js"|'[^']*pipeline\.js'|[^\s;&|'"]*pipeline\.js)\s+)advisor-runs(?![\w.\/-])/gi, '$1(subcomando)');
-  const conCd = /(^|[;&|(\s])(?:cd|pushd)\s/.test(cmd);
-  const noSeResuelve = (t) => /[\s$`(),'"]/.test(t) || (conCd && !/^(?:\/|~)/.test(t));
-  return zonaTocada(cmd, cwd, stateDir, { carpeta: 'advisor-runs', nombres: ['advisor-runs'], pieza: isAdvisorRunsRecord,
-    enTexto: (t) => noSeResuelve(t) && /(^|[^\w.-])advisor-runs(?![\w.-])/i.test(t) });
-}
-
-/**
- * Lo que el comando borra o mueve de las fotos de lo protegido (`write-photos/`, de cualquier estado): sin la foto, lo
- * que escribió el comando no se compara con nada. Lo que se escribe ahí lo frena el freno del estado. Sin interruptor.
- */
-function fotosTocadas(cmd, cwd, stateDir) {
-  const { isWritePhotosRecord } = require('./story-gate.js');
-  const conCd = /(^|[;&|(\s])(?:cd|pushd)\s/.test(String(cmd || ''));
-  const noSeResuelve = (t) => /[\s$`(),'"]/.test(t) || (conCd && !/^(?:\/|~)/.test(t));
-  return zonaTocada(cmd, cwd, stateDir, { carpeta: 'write-photos', nombres: ['write-photos'], pieza: isWritePhotosRecord,
-    enTexto: (t) => noSeResuelve(t) && /(^|[^\w.-])write-photos(?![\w.-])/i.test(t) });
-}
-
-/**
- * Lo que el comando borra o mueve de la revisión automática del plan (`plan-review/`, de cualquier estado): el pedido, el
- * resultado del corredor y la constancia con el veredicto. Moverlo o borrarlo deja otra constancia en su lugar. Lo que
- * se escribe ahí lo frena el freno del estado; pasan sólo `marker.js plan-review` y el corredor del pase del arnés
- * (`corredorDelPase`). Sin interruptor.
- */
-function revisionDelPlanTocada(cmd, cwd, stateDir) {
-  const { isPlanReviewRecord } = require('./story-gate.js');
-  const conCd = /(^|[;&|(\s])(?:cd|pushd)\s/.test(String(cmd || ''));
-  const noSeResuelve = (t) => /[\s$`(),'"]/.test(t) || (conCd && !/^(?:\/|~)/.test(t));
-  return zonaTocada(cmd, cwd, stateDir, { carpeta: 'plan-review', nombres: ['plan-review'], pieza: isPlanReviewRecord,
-    enTexto: (t) => noSeResuelve(t) && /(^|[^\w.-])plan-review[\\/](?![\w.-]*\.md\b)/i.test(t) });
-}
+// los registros de abajo viven en bash-gate-zones.js, para que este módulo quede debajo del tope de tamaño
+const { lanzadasTocadas, buzonTocado, criticosTocados, corridasDeRevisoresTocadas, fotosTocadas, revisionDelPlanTocada } = require('./bash-gate-zones.js');
 
 /**
  * Lo que el comando borra o mueve de una zona del estado: `carpeta` y `nombres` adentro del estado, o lo que `pieza` dice.
@@ -904,21 +824,32 @@ function cuerpoDelShell(tramo) {
 /**
  * El comando y lo que corre adentro de él: `$(…)`, comillas invertidas, `bash -c '…'`, `eval …` y `find … -exec …`.
  * Cada uno se mira como otro comando. El texto de un heredoc que nadie corre no es un comando.
+ * Un mismo texto a la misma hondura se lee una sola vez (`vistos` guarda su lista) y cada repetición la vuelve a sumar en
+ * su lugar; cada lista queda con la primera y la última aparición de cada texto, que es lo que miran las reglas de orden.
+ * Abrir cada valor por cada uso hacía crecer la lista hasta romper el lector (prod-firewall.test.sh).
  */
-function comandosAnidados(comando, hondo = 0, valores = null) {
+function comandosAnidados(comando, hondo = 0, valores = null, vistos = new Map()) {
   const cmd = sinTextoDeHeredocs(comando);
   const out = [cmd];
   if (hondo > 3) return out;
+  // sin `...` en el push: una lista larga no entra como argumentos de una llamada
+  const juntar = (lista) => { for (const x of lista) out.push(x); };
   // con un `for ((`, también lo que corre adentro del comando con el `;` detrás de las cabeceras: el cuerpo de un
   // `for ((…)) do …` sin `;` antes del `do` es un comando (`variantesConSeparador`). El comando de arriba con el `;` no
   // es un anidado: lo lee la segunda lectura del freno (`handle`)
-  if (hondo === 0) for (const v of variantesConSeparador(cmd)) out.push(...comandosAnidados(v, 1, valores).slice(1));
+  if (hondo === 0) for (const v of variantesConSeparador(cmd)) juntar(comandosAnidados(v, 1, valores).slice(1));
   // Lo que el comando guarda en una variable (`c='cp … constancia'`) es texto hasta que se corre: con `eval "$c"`,
   // `bash -c "$c"` o `$c` como programa. Ahí su valor se mira como un comando más; sin esto, guardarlo antes en una
   // variable era el camino para que el freno no lo viera. Los valores de todo el comando, también los de afuera.
   const asignados = valores || asignacionesDe(cmd);
-  const valoresEn = (c) => [...String(c || '').matchAll(/\$\{?([A-Za-z_]\w*)\}?/g)].flatMap((m) => asignados.get(m[1]) || []);
-  const sumarUno = (t) => { if (t && String(t).trim()) out.push(...comandosAnidados(String(t), hondo + 1, asignados)); };
+  const valoresEn = (c) => [...new Set([...new Set([...String(c || '').matchAll(/\$\{?([A-Za-z_]\w*)\}?/g)].map((m) => m[1]))]
+    .flatMap((n) => asignados.get(n) || []))];
+  const sumarUno = (t) => {
+    if (!t || !String(t).trim()) return;
+    const clave = `${hondo + 1}\0${t}`;
+    if (!vistos.has(clave)) vistos.set(clave, comandosAnidados(String(t), hondo + 1, asignados, vistos));
+    juntar(vistos.get(clave));
+  };
   const sumarValores = (c) => { for (const t of valoresEn(c)) sumarUno(t); };
   const sumar = (c) => { sumarUno(c); sumarValores(c); };
   // entre comillas simples (fuera de las dobles) `$(…)` y las comillas invertidas son texto: no corren
@@ -1034,21 +965,7 @@ function comandosAnidados(comando, hondo = 0, valores = null) {
       }
     }
   }
-  return out;
-}
-
-/** Los valores asignados a cada variable en el comando (`A='x'`, `export A=x`, `local A="x"`), todos los que tenga. */
-function asignacionesDe(cmd) {
-  // la palabra entera del shell, leída del texto: `palabras` parte `c='a b'` en `c=` y `a b`
-  const m = new Map();
-  for (const tramo of tramos(String(cmd))) {
-    for (const a of String(tramo).matchAll(/(?:^|[\s(])(?:(?:export|local|declare|readonly|typeset)\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)=((?:'[^']*'|"(?:\\.|[^"\\])*"|\$'(?:\\.|[^'\\])*'|\\.|[^\s'"\\;&|()])*)/g)) {
-      // `$'…'` con sus escapes (palabraDelShell no lee el citado ANSI-C y dejaría el `$` delante)
-      const v = /^\$'((?:\\.|[^'\\])*)'$/.exec(a[2]);
-      m.set(a[1], [...(m.get(a[1]) || []), v ? ansiC(v[1]) : palabraDelShell(a[2])]);
-    }
-  }
-  return m;
+  return primeraYUltima(out);
 }
 
 /** Los destinos de los que copian sin que `extractWriteTargets` los vea: `install`, `rsync`, `ditto`, `scp`, `curl -o`, `wget -O`. */

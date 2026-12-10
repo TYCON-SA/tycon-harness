@@ -96,7 +96,8 @@ function filasAbiertas(filas) {
 
 function abiertos(sdir, { fresco = false, todas = false } = {}) {
   const BR = require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js'));
-  if (fresco && BR.usaElSitio(sdir)) BR.porElHijo(sdir, ['check']);
+  // una copia que dice «local» desde hace rato también se vuelve a preguntar: la organización pudo migrar al sitio
+  if (fresco && (BR.usaElSitio(sdir) || BR.localPorRevisar(sdir))) BR.porElHijo(sdir, ['check']);
   if (BR.usaElSitio(sdir) && !BR.sharedMode(sdir)) return no('no_medido', 'el tablero vive en el sitio y no lo pude leer (board.js check dice por qué): no escribí ni leí el local');
   let read;
   try { read = board().readBoardRaw(sdir); } catch (e) { return no('no_medido', `no pude leer el tablero (${String((e && e.message) || e).split('\n')[0]})`); }

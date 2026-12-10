@@ -397,24 +397,12 @@ else
   fi
 fi
 
-# ── Los pendientes nuevos de la lista, con la aprobación de la coordinadora ──
-# Un renglón `- [ ]` nuevo en tasks/todo.md entra sólo con su aprobación firmada en el registro: tasks/pending-approvals.jsonl
-# y un archivo por aprobación en tasks/pending-approvals/ (scripts/lib/pending-approvals.js). Corre si el commit toca la
-# lista o el registro: en el arnés no hay lista, y el repo privado corre el mismo bloque. Casos: scripts/tests/pending-approvals.test.js
-if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/check-pending-approvals.js; then :
-elif grep -qE '^tasks/(todo\.md|pending-approvals\.jsonl|pending-approvals/)' < <(printf '%s\n' "$STAGED_ALL"); then
-  echo "▸ pre-commit: pendientes nuevos de la lista…"
-  if ! node "${TCG:-$REPO_ROOT}/scripts/ci/check-pending-approvals.js" --staged --repo "$REPO_ROOT"; then
-    echo "⛔ COMMIT RECHAZADO — la lista de pendientes trae un pendiente sin la aprobación de la coordinadora (motivo arriba)." >&2
-    exit 1
-  fi
-fi
-
 # ── Los archivos congelados de los pendientes ──
 # El tablero es la única fuente de los pendientes: tasks/todo.md y guides/guide-update-proposals.md, donde llevan su nota
 # de congelado, no reciben pendientes nuevos. Un commit que abre en uno de los dos una deuda o una propuesta no entra: se
 # anota por la puerta (scripts/tools/pending.js). Cerrar, reescribir o mover lo que estaba sigue pudiendo hacerse, y un
-# archivo sin la nota no se mira. Se suma al control de las aprobaciones de arriba. Corre si el commit toca alguno de
+# archivo sin la nota no se mira. Sacarle la nota a uno de los dos tampoco entra. Es el único control de esos archivos:
+# el de las aprobaciones de la lista se retiró (T-639). Corre si el commit toca alguno de
 # los dos: en el arnés no están, y el repo que los tiene corre el mismo guion. Sin el guion, o con el guion que no
 # puede mirar, frena. Casos: scripts/tests/hook-delegation.test.js · scripts/tests/pending-outside-door.test.js
 FROZEN_PENDING="${TCG:-$REPO_ROOT}/scripts/ci/check-frozen-pending.js"
@@ -428,7 +416,7 @@ elif grep -qE '^(tasks/todo\.md|guides/guide-update-proposals\.md)$' < <(printf 
   FROZEN_PENDING_RC=0
   node "$FROZEN_PENDING" --repo "$REPO_ROOT" || FROZEN_PENDING_RC=$?
   if [ "$FROZEN_PENDING_RC" = 1 ]; then
-    echo "⛔ COMMIT RECHAZADO — abre un pendiente en un archivo congelado (arriba dice cuál y cómo anotarlo en el tablero)." >&2
+    echo "⛔ COMMIT RECHAZADO — abre un pendiente en un archivo congelado o le saca la marca de congelado (arriba dice cuál y cómo seguir)." >&2
     exit 1
   elif [ "$FROZEN_PENDING_RC" != 0 ]; then
     echo "⛔ COMMIT RECHAZADO — no pude mirar los archivos congelados de los pendientes: no medido no es verde." >&2

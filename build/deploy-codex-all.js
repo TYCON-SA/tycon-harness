@@ -157,6 +157,9 @@ function fingerprint(env = process.env) {
     } catch (e) { own = { n: `error:${(e && e.message) || e}` }; }
     // apagar las reglas que prohíben borrar la raíz o la carpeta personal (deploy-codex-rules.js) redespliega, para sacarlas
     if (env.TYCON_NO_DENY_RULES === '1') own.nd = 1;
+    // prender o apagar el gancho único de los avisos de arranque (TYCON_STARTUP_DISPATCH, T-714) redespliega: cambia qué
+    // queda registrado en el arranque. Sólo prendida entra en la huella: apagada, la de hoy no se mueve
+    try { if (require(path.join(TCG, 'scripts', 'setup', 'apply-hooks.js')).startupDispatchOn(env)) own.sd = 1; } catch (_) { /* sin el aplicador, como antes */ }
     integ = JSON.stringify({ i: act.integrations || null, d: act.dropped.map((x) => `${x.event}:${x.spec}`), a: act.aviso || null, ...own });
   } catch (e) { integ = `error:${(e && e.message) || e}`; }
   return [

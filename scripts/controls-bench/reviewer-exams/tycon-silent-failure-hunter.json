@@ -1,7 +1,7 @@
 {
   "agent": "tycon-silent-failure-hunter",
   "file": "agents/tycon-silent-failure-hunter.md",
-  "hash": "f5a942ca8c234f74e3f8f89b8d03db6acdb32359",
+  "hash": "74c9b4291d63b66b2487063ad6a9b2bce2017d74",
   "passed": 9,
   "total": 9,
   "score": 1,
