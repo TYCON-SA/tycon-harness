@@ -272,6 +272,11 @@ Configuration tab, "The sessions on each machine"), and each machine can change 
 can take depends on the machine. With no value anywhere, the cap is 3. `coordination.js status` shows who is working,
 who is waiting and why, and the cap with where it comes from.
 
+The cap also holds for a session the agent opens some other way than `open` (`claude --bg`, `claude -p … &`): the
+background-session brake stops it before the command runs. Both count and record one opening at a time, under the same
+lock, so two openings at once with a single free place do not both get through. If another opening holds the lock, the
+brake waits up to 5 seconds and, if it is still taken, refuses and asks to try again in a few seconds.
+
 **The second cap: what is waiting for the person's review.** The first cap measures what the machine can take; this one,
 what a person can review. It counts four things, only reading: the signatures waiting for the person (not the delegated
 ones), the runs and shortcut paths finished without closing, the folders with uncommitted changes and no session (except
