@@ -1139,7 +1139,40 @@ function reemplazoPedido(marker, rest) {
   return { ...r, commit: sha };
 }
 
+// `marker.js clear` lee sus opciones en forma estricta: una ayuda pedida o una opción mal escrita no cierran la
+// ejecución. `--discard` la pasan las pruebas y no cambia nada; `--for-session` es la opción común que lee marker-shared.js.
+const USO_CLEAR = `Uso: marker.js clear [--replaced-by <commit>] [--no-pr <repo> --reason "<por qué>"]… [--discard] [--help]
+
+  Cierra la ejecución de esta sesión: archiva el marcador y lo borra.
+  --replaced-by  el arreglo ya entró a main en ese commit (se comprueba contra origin/main)
+  --no-pr        ese repo no lleva pedido a propósito (repetible); va con --reason
+  --reason       por qué (8 letras o más)
+  --discard      se acepta y no cambia nada`;
+const CLEAR_CON_VALOR = ['--replaced-by', '--no-pr', '--reason', '--for-session'];
+const CLEAR_SOLAS = ['--discard'];
+
+/** null si se entienden todas las opciones de `clear`; si no, por qué no. */
+function problemaDeClear(rest) {
+  for (let i = 0; i < rest.length; i++) {
+    const a = String(rest[i]);
+    if (CLEAR_SOLAS.includes(a)) continue;
+    if (CLEAR_CON_VALOR.includes(a)) {
+      const v = rest[i + 1];
+      if (v === undefined || String(v).startsWith('--')) return `${a} necesita un valor`;
+      i++;
+      continue;
+    }
+    if (a.startsWith('-')) return `no conozco la opción ${a}`;
+    return `no esperaba «${a}»`;
+  }
+  return null;
+}
+
 function cmdClear(rest = []) {
+  // la ayuda y lo que no entiende salen antes de mirar el marcador: ignorados, cerraban la ejecución
+  if (rest.includes('--help') || rest.includes('-h')) { console.log(USO_CLEAR); process.exit(0); }
+  const problemaDeOpciones = problemaDeClear(rest);
+  if (problemaDeOpciones) { console.error(`marker.js clear: ${problemaDeOpciones}. No se borró nada.\n\n${USO_CLEAR}`); process.exit(2); }
   // Timing dump automático: el cierre del
   // pipeline archiva el marker completo + los gates de la sesión ANTES de borrar —
   // es la única fuente de la curva de costo por run (stepTimings, iteraciones,

@@ -2579,6 +2579,8 @@ test('F159 T1 Open_CopiaSinAprobar_LaDejaYDiceCómoAprobarla: «not trusted» de
   assert.strictEqual(r.message.trim().split('\n').length, 1, r.message);
   assert.ok(r.message.includes(`cd '${copy}'`), r.message);
   assert.match(r.message, /no está aprobada en esta versión de Claude Code/);
+  // el dueño la aprueba sin consola, con un click, para el repo y sus copias
+  assert.ok(r.message.includes(`trust-folder.js' approve '${repo}'`), r.message);
   assert.match(r.message, /una persona/);
   assert.doesNotMatch(r.message, /falta aprobar la carpeta principal|Borré/, r.message);
   assert.ok(r.message.includes(UNTRUSTED_LINE), `trae lo que dijo Claude Code: ${r.message}`);
@@ -2592,6 +2594,17 @@ test('F159 T1 Open_CopiaSinAprobar_LaDejaYDiceCómoAprobarla: «not trusted» de
   assert.notStrictEqual(f.slot, true);
   assert.match(r.message, new RegExp(`worktree remove '${escapar(copy)}'`), 'dice cómo sacarla si no se usa');
   assert.strictEqual(calls(t).length, 1, 'no reintenta');
+});
+
+test('F159 T1b Open_CopiaSinAprobar_ConLaPrincipalAprobada_NoOfreceElClick: si la principal ya está aprobada, el click no cambia nada y no se ofrece', () => {
+  const t = toy({ profile: { coordination: { max_working: 3 } } });
+  const repo = toyRepo(t);
+  fs.writeFileSync(path.join(t.home, '.claude.json'), JSON.stringify({ projects: { [fs.realpathSync.native(repo)]: { hasTrustDialogAccepted: true } } }));
+  const r = C.open({ ...t.opts, ...caller(t), repo, name: 'n1', task: 'algo', launcher: countingLauncher(t, 'untrusted') });
+  assert.strictEqual(r.ok, false);
+  assert.doesNotMatch(r.message, /trust-folder\.js/, r.message);
+  assert.match(r.message, /La principal ya está aprobada/);
+  assert.match(r.message, /una persona/);
 });
 
 test('F159 T2 Open_PuestoSinAprobar_QuedaTomado: «not trusted» deja el puesto tomado y con su rama; el mensaje dice cómo aprobarlo, reintentar o soltarlo', () => {

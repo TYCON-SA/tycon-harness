@@ -22,7 +22,8 @@
  *   pending.create { kind, key, title, detail?, story?, short? }  → { id, created, warnings? }   (con la misma clave abierta: la misma, created:false;
  *                                                             warnings: lo que una persona tiene que saber del alta, en textos; la puerta lo suma a `aviso`)
  *   pending.list   { kind? }                              → [{ id, kind, key, title, state: 'abierto' }]   (sólo los abiertos; cada uno
- *                                                             trae además, si el conector los sabe, `story` y `detail`)
+ *                                                             trae además, si el conector los sabe, `story` y `detail`;
+ *                                                             los de plataforma leen `story` con historiaDeLaDescripcion)
  *   pending.close  { id, outcome: 'hecho'|'descartado', reason } → { id, outcome }
  * Respuestas: `{ ok:true, value }` o `{ ok:false, reason, detail }` con los motivos de la capa. Una lista que no se pudo
  * leer entera es `no_medido`, nunca una lista vacía.
@@ -53,7 +54,7 @@ function argsProblem(op, a) {
     if (!(typeof a.key === 'string' && KEY.test(a.key))) return `key es la clave del pendiente en su origen, sin espacios (es ${JSON.stringify(a.key)})`;
     if (!texto(a.title, 300) || /[\r\n]/.test(a.title)) return 'title es un texto de una línea, de hasta 300 caracteres';
     if (a.detail != null && !texto(a.detail)) return `detail, si viene, es un texto de hasta ${TEXT_MAX} caracteres`;
-    if (a.story != null && !texto(a.story, 80)) return 'story, si viene, es el id de la historia';
+    if (a.story != null && (!texto(a.story, 80) || /\s/.test(a.story))) return 'story, si viene, es el id de la historia, sin espacios (al listar se lee del último renglón y un espacio lo corta)';
     if (a.short != null && (!texto(a.short, 70) || /[\r\n]/.test(a.short))) return 'short, si viene, es el pendiente en castellano llano: un renglón de hasta 70 caracteres';
     return null;
   }
@@ -157,6 +158,30 @@ function listSync(args = {}, opts = {}) {
 }
 
 /**
+ * La historia que un conector de plataforma escribió al crear, en el último renglón de la descripción
+ * (`Historia: <id>`), o null: así la devuelve al listar sin otro campo en la plataforma. La descripción puede llegar en
+ * HTML (Azure DevOps la guarda así si alguien la edita en la web: cada bloque es un renglón) o en markdown con la
+ * puntuación escapada (`Historia\: 9\.4`). Si el editor de la web junta el detalle y la historia en un solo bloque,
+ * «Historia: <id>» al final del texto vale igual. Un «Historia:» en el medio del detalle, o seguido de una frase, no
+ * cuenta: el id de una historia no lleva espacios. El espacio duro (U+00A0, `&nbsp;`, `&#160;`) cuenta como espacio.
+ */
+/** El texto sin etiquetas HTML: se repite hasta que no cambie, así los restos de dos etiquetas no arman otra. */
+function sinEtiquetas(s) {
+  let t = s;
+  for (let antes = null; antes !== t;) { antes = t; t = t.replace(/<[^<>]*>/g, ''); }
+  return t;
+}
+
+function historiaDeLaDescripcion(texto) {
+  const t = sinEtiquetas(String(texto == null ? '' : texto)
+    .replace(/<br\s*\/?>|<\/?(?:div|p|li|ul|ol|h[1-6]|tr|table|blockquote|pre)\b[^>]*>/gi, '\n'))
+    .replace(/&nbsp;|&#160;|&#xa0;|\u00a0/gi, ' ').replace(/&amp;/g, '&').replace(/\\([\\`*_{}[\]()#+\-.!:|>~])/g, '$1')
+    .replace(/\r/g, '').replace(/\s+$/, '');
+  const m = t.match(/(?:^|\s)Historia:[ \t]*(\S+)[ \t]*$/);
+  return m && m[1].length <= 80 ? m[1] : null;
+}
+
+/**
  * Los pendientes de una lista que son de la historia `storyId`: por su campo `story` (el tablero lo da), o porque la
  * clave la nombra entera (un número de historia más largo, o con un nivel más, es de otra historia). El título no
  * cuenta: una deuda de una historia puede nombrar a otra al contar de qué depende.
@@ -194,4 +219,4 @@ function readSignatures(home, opts = {}) {
   }
 }
 
-module.exports = { KINDS, OUTCOMES, OPS, KEY, argsProblem, valueProblem, where, run, listSync, deLaHistoria, readStories, readOpenRequests, readSignatures };
+module.exports = { KINDS, OUTCOMES, OPS, KEY, argsProblem, valueProblem, where, run, listSync, deLaHistoria, readStories, readOpenRequests, readSignatures, historiaDeLaDescripcion };

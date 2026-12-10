@@ -264,6 +264,11 @@ pestaña Configuración, «Las sesiones de cada máquina»), y cada máquina pue
 aguanta depende de ella. Sin valor en ningún lado, el tope es 3. `coordination.js status` muestra quién trabaja, quién
 espera y por qué, y el tope con su origen.
 
+El tope también vale para una sesión que el agente abre por otro camino que `open` (`claude --bg`, `claude -p … &`): la
+frena antes del comando el freno de sesiones de fondo. Los dos cuentan y anotan una apertura por vez, bajo el mismo
+candado, así que dos aperturas a la vez con un solo lugar libre no pasan las dos. Si otra apertura tiene el candado, el
+freno espera hasta 5 segundos y, si sigue ocupado, niega y pide probar en unos segundos.
+
 **El segundo tope: lo que espera la revisión de la persona.** El primer tope mide lo que aguanta la máquina; éste, lo que
 una persona puede revisar. Cuenta cuatro cosas, sólo mirando: las firmas que esperan a la persona (las delegadas no), las
 ejecuciones y caminos cortos terminados sin cerrar, las carpetas con cambios sin commitear y sin sesión (salvo las copias

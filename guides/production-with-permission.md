@@ -286,7 +286,7 @@ está siguiendo (pasó: diecinueve consultas en 26 segundos). El subagente devue
 las corre de a una. Claude Code avisa al freno cuando llama un subagente, pero no si es de fondo: por eso se frenan
 todos.
 
-**La puerta va en primer plano.** Su cuadro vence a los 2 minutos, y una puerta corrida de fondo lo abre sin que nadie
+**La puerta va en primer plano.** Su cuadro vence a los 2 minutos, y una puerta que corre de fondo lo abre sin que nadie
 lo esté mirando: el pedido se cancela solo, sin cambiar nada, y la sesión no sabe qué pasó. Por eso el freno frena la
 puerta pedida de fondo (`run_in_background`) y la pedida por el Monitor, que corre de fondo siempre. Frena todas las
 formas, también una lectura que no abre cuadro: la regla es una sola. Lo que hay que hacer es avisarle antes a la persona

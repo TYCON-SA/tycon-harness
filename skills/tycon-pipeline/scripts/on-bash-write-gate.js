@@ -609,8 +609,19 @@ function handleCarrilEHistoria(event, opts = {}) {
     return /\.md$/i.test(t) || /\.md$/i.test(String(valor)) || protegido(abs) || zonaQueAlcanzaElComodin(abs) !== null
       || conLlaves(valor).some((x) => protegido(x) || zonaQueAlcanzaElComodin(x) !== null);
   };
-  // las constancias de cambio de control, sin interruptor: como el freno de Edit y Write
-  const constancias = constanciasTocadas(cmd, cwd, stateDir, baseCwd);
+  // las constancias de cambio de control, sin interruptor: como el freno de Edit y Write. Si el lector se cae (un guion
+  // que corre el comando y no puede leer), no se sabe qué escribe: frena y lo dice, en vez de dejar pasar sin mirar
+  let constancias;
+  try { constancias = constanciasTocadas(cmd, cwd, stateDir, baseCwd); } catch (e) {
+    logHookError(e, 'FRENÓ POR FALLA DEL LECTOR');
+    return { block: [
+      `🔒 CONSTANCIA SIN MIRAR — el freno no pudo leer lo que corre este comando (${String((e && e.message) || e).slice(0, 160)}),`,
+      '  así que no sabe si escribe una constancia firmada o un registro protegido: el comando no corrió.',
+      `  La falla quedó en ${registroDeFallas()}. Es una falla del freno, no del comando: avisá para que se arregle.`,
+      '  Mientras tanto, si el comando corre un guion, sus partes se pueden correr por separado.',
+      '',
+    ].join('\n') };
+  }
   // el registro de las aprobaciones de la persona, también al borrarlo o moverlo
   const aprobaciones = constancias.length ? [] : aprobacionesTocadas(cmd, cwd, stateDir);
   if (aprobaciones.length) {
