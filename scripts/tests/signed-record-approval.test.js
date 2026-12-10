@@ -4,8 +4,8 @@
  * llevan, cómo lo arman los escritores y que los lectores de siempre no cambian.
  *
  *   T10 Catalogo_LasRutasYLasFirmas @story-8.334 @ac-10 · las rutas del catálogo (también la carpeta de una ejecución en
- *     una subcarpeta y las barras de Windows), qué firmas valen en cada una; las aprobaciones pendientes y una ruta
- *     cualquiera, afuera.
+ *     una subcarpeta y las barras de Windows), qué firmas valen en cada una; una ruta cualquiera,
+ *     afuera.
  *   T11 Escritores_RegistranElCuadro @story-8.334 @ac-11 · con el registro de un click, de un «aprobado», de la ventana y
  *     de la terminal: la exención, la exención en vivo con sus tres líneas manuales, una aprobación manual y la firma
  *     sobre un archivo llevan los cinco campos y la CI las da por buenas; las líneas automáticas, sin cuadro.

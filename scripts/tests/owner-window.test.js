@@ -2040,11 +2040,10 @@ test('T18 Decidir_LevelTwoInBypassTab_StillDenied @story-8.255 @ac-18', (t) => {
 
 // Lo de rutina en una pestaña sin permisos: se hace y queda «hecho y avisado». El guion pasa por los mismos controles
 // que la delegación (el guardado sensible, el plan sin revisión aprobada y el cupo delegado siguen afuera).
-// 🔴 rojo con el código de antes: en bypass las cuatro se negaban y había que firmarlas en la terminal.
+// 🔴 rojo con el código de antes: en bypass las tres se negaban y había que firmarlas en la terminal.
 test('Freno_PestanaSinPermisos_RutinaHechaYAvisada', (t) => {
   const RUTINA = [
     ['save', SAVE, SAVE_ARGV],
-    ['pending-approval', `node ${MARKER} approve-pending --id DEF-nuevo --repo /r --for-session ses-a`, [MARKER, 'approve-pending', '--id', 'DEF-nuevo', '--repo', '/r', '--for-session', 'ses-a']],
     ['plan-approval', `node ${MARKER} complete-step approve-plan --approved "dale" --for-session ses-a`, [MARKER, 'complete-step', 'approve-plan', '--approved', 'dale', '--for-session', 'ses-a']],
     ['adhoc-lane', `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":3}' --for-session ses-a`, [MARKER, 'adhoc', 'set', '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":3}', '--for-session', 'ses-a']],
   ];
@@ -2355,9 +2354,8 @@ test('aprobador T6 OwnerWindow_Terminal_LoAprobasVos', (t) => {
   assert.strictEqual(titulo, 'Lo aprobás vos');
 });
 
-// --- aprobar un pendiente por delegación: sobre el repo de la sesión que lo abrió, nunca el de la coordinadora ---------
+// --- la designación de la coordinadora ---------------------------------------------------------------------------
 
-const CON_PENDIENTES = { ...PERFIL, delegated_signing: [...PERFIL.delegated_signing, 'pending-approval'] };
 /** Un repo de git de prueba, con su ruta real (la que devuelve git). */
 function repoDePrueba(t) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pendiente-repo-'));
@@ -2365,177 +2363,6 @@ function repoDePrueba(t) {
   spawnSync('git', ['init', '-q', d]);
   return fs.realpathSync(d);
 }
-/** La casa con la coordinadora designada, ses-a trabajando en `ajeno` y la coordinadora con su checkout `propio`. */
-function casaConPendiente(t, o = {}) {
-  const casa = casaConDesignada(t, o);
-  const activos = path.join(casa, '.claude', '.tycon-pipeline', 'active');
-  const ajeno = repoDePrueba(t);
-  const propio = repoDePrueba(t);
-  fs.writeFileSync(path.join(activos, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: `${ajeno}/specs/story-9.99.md`, repoPath: ajeno }));
-  return { casa, ajeno, propio };
-}
-const aprobarPendiente = (repo, extra = '') => `node ${MARKER} approve-pending --id DEF-nuevo --repo ${repo}${extra}`;
-const pedirPendiente = (casa, cmd, cwd, delegacion = delegacionReal({ perfil: CON_PENDIENTES })) => pedir(casa, cmd, { evento: { ...DE_LA_COORD, cwd }, delegacion });
-
-test('Pendiente_CoordinadoraDesignada_RepoDeOtraSesion_FirmaSinVentana (a)', (t) => {
-  const { casa, ajeno, propio } = casaConPendiente(t);
-  const cmd = aprobarPendiente(ajeno, ' --for-session ses-a');
-  const r = pedirPendiente(casa, cmd, propio);
-  assert.strictEqual(r.decision, 'allow', r.texto);
-  assert.strictEqual(r.via, 'delegacion');
-  const reg = registroVigente(casa);
-  assert.strictEqual(reg.destino, 'ses-a');
-  assert.strictEqual(reg.sesion, 'ses-coord');
-  // el guion de la coordinadora firma con via: delegacion, y la constancia dice que fue ella por delegación
-  const argv = [MARKER, 'approve-pending', '--id', 'DEF-nuevo', '--repo', ajeno, '--for-session', 'ses-a'];
-  const e = ow.exigir({ firma: 'pending-approval', argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: undefined, antes: CONTROL_DEL_GUION });
-  assert.strictEqual(e.codigo, 0, e.motivo);
-  assert.strictEqual(e.via, 'delegacion');
-  const q = ow.quienFirmo(e, 'el-dev');
-  assert.match(q.quien, /^coordinadora/);
-  assert.strictEqual(q.delegacion, 'el-dev');
-  // también vale el arreglo rápido de la sesión: su carpeta es su repo
-  const otra = casaConPendiente(t);
-  const adhoc = path.join(otra.casa, '.claude', '.tycon-pipeline', 'adhoc');
-  fs.mkdirSync(adhoc, { recursive: true });
-  fs.writeFileSync(path.join(otra.casa, '.claude', '.tycon-pipeline', 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99' }));
-  fs.writeFileSync(path.join(adhoc, 'ses-a.json'), JSON.stringify({ reason: 'x', maxFiles: 2, files: [], cwd: otra.ajeno }));
-  assert.strictEqual(pedirPendiente(otra.casa, aprobarPendiente(otra.ajeno, ' --for-session ses-a'), otra.propio).decision, 'allow');
-});
-
-test('Pendiente_RepoDeLaCoordinadora_Ventana (b)', (t) => {
-  const { casa, ajeno, propio } = casaConPendiente(t);
-  // su checkout, aunque nombre otra sesión
-  let r = pedirPendiente(casa, aprobarPendiente(propio, ' --for-session ses-a'), propio);
-  assert.strictEqual(r.decision, 'ask', r.texto);
-  assert.match(r.texto, /No se firmó por delegación: .*coordinadora/);
-  // un worktree de su ejecución abierta, aunque sea también el de la otra sesión
-  fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'active', 'ses-coord.json'), JSON.stringify({ sessionId: 'ses-coord', storyId: '7.77', repoPath: ajeno }));
-  r = pedirPendiente(casa, aprobarPendiente(ajeno, ' --for-session ses-a'), propio);
-  assert.strictEqual(r.decision, 'ask', r.texto);
-  assert.match(r.texto, /No se firmó por delegación: .*coordinadora/);
-  // su checkout escrito con otras mayúsculas, en un disco que no las distingue, sigue siendo suyo
-  const otraForma = propio.replace(/pendiente-repo-/, 'PENDIENTE-REPO-');
-  if (fs.existsSync(otraForma)) {
-    const limpia = casaConPendiente(t);
-    const mayus = limpia.propio.replace(/pendiente-repo-/, 'PENDIENTE-REPO-');
-    r = pedirPendiente(limpia.casa, aprobarPendiente(mayus, ' --for-session ses-a'), limpia.propio);
-    assert.strictEqual(r.decision, 'ask', r.texto);
-  }
-  // el arreglo rápido que la coordinadora pidió para la otra sesión guarda la carpeta de ella: no hace suyo ese repo
-  const fabricado = casaConPendiente(t);
-  const adhoc = path.join(fabricado.casa, '.claude', '.tycon-pipeline', 'adhoc');
-  fs.mkdirSync(adhoc, { recursive: true });
-  const trucho = repoDePrueba(t);
-  fs.writeFileSync(path.join(adhoc, 'ses-a.json'), JSON.stringify({ reason: 'x', maxFiles: 2, files: [], cwd: trucho, via: 'delegacion', by: 'ses-coord' }));
-  r = pedirPendiente(fabricado.casa, aprobarPendiente(trucho, ' --for-session ses-a'), fabricado.propio);
-  assert.strictEqual(r.decision, 'ask', r.texto);
-  // sin la carpeta del pedido no se sabe cuál es su checkout
-  r = pedir(fabricado.casa, aprobarPendiente(fabricado.ajeno, ' --for-session ses-a'), { evento: DE_LA_COORD, delegacion: delegacionReal({ perfil: CON_PENDIENTES }) });
-  assert.strictEqual(r.decision, 'ask', r.texto);
-  // sin --for-session el destino es ella misma: ventana, con el motivo a la vista
-  const sola = casaConPendiente(t);
-  r = pedirPendiente(sola.casa, aprobarPendiente(sola.ajeno), sola.propio);
-  assert.strictEqual(r.decision, 'ask', r.texto);
-  assert.match(r.texto, /No se firmó por delegación: .*--for-session/);
-});
-
-test('Pendiente_ForSessionDeUnaSesionSinEseRepo_SeNiega (c)', (t) => {
-  const { casa, ajeno, propio } = casaConPendiente(t);
-  const lejos = repoDePrueba(t);
-  fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'active', 'ses-b.json'), JSON.stringify({ sessionId: 'ses-b', storyId: '5.55', repoPath: lejos }));
-  const r = pedirPendiente(casa, aprobarPendiente(ajeno, ' --for-session ses-b'), propio);
-  assert.strictEqual(r.decision, 'ask', r.texto);
-  assert.notStrictEqual(r.via, 'delegacion');
-  assert.match(r.texto, /No se firmó por delegación: .*ses-b/);
-  // una sesión sin marcador ni arreglo rápido, igual
-  assert.strictEqual(pedirPendiente(casa, aprobarPendiente(ajeno, ' --for-session ses-z'), propio).decision, 'ask');
-});
-
-test('Pendiente_SesionNoDesignada_Ventana (d)', (t) => {
-  const { casa, ajeno, propio } = casaConPendiente(t, { designada: 'ses-otra' });
-  const r = pedirPendiente(casa, aprobarPendiente(ajeno, ' --for-session ses-a'), propio);
-  assert.strictEqual(r.decision, 'ask', r.texto);
-  assert.match(r.texto, /no es la designada/);
-  // el pendiente de un dev sin coordinadora, en su propio repo: la ventana de siempre, sin ruido de la delegación
-  const dev = casaConPendiente(t, { designada: 'ses-otra' });
-  const propia = pedir(dev.casa, aprobarPendiente(dev.ajeno), { evento: { cwd: dev.ajeno }, delegacion: delegacionReal({ perfil: CON_PENDIENTES }) });
-  assert.strictEqual(propia.decision, 'ask', propia.texto);
-  assert.doesNotMatch(propia.texto, /No se firmó por delegación/);
-});
-
-/** Un worktree agregado (`git worktree add`) de un repo de prueba, con su carpeta `specs/`. */
-function worktreeDePrueba(t) {
-  const base = repoDePrueba(t);
-  spawnSync('git', ['-C', base, '-c', 'user.name=prueba', '-c', 'user.email=prueba@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'base']);
-  const d = `${base}-wt`;
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
-  spawnSync('git', ['-C', base, 'worktree', 'add', '-q', '-b', 'wt', d]);
-  fs.mkdirSync(path.join(d, 'specs'));
-  return fs.realpathSync(d);
-}
-
-test('Pendiente_RepoDeLaStoryDeOtraSesion_FirmaSinVentana (e): el worktree privado de su story también es suyo', (t) => {
-  const { casa, ajeno, propio } = casaConPendiente(t);
-  const privado = worktreeDePrueba(t);
-  fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: `${privado}/specs/story-9.99.md`, repoPath: ajeno }));
-  const r = pedirPendiente(casa, aprobarPendiente(privado, ' --for-session ses-a'), propio);
-  assert.strictEqual(r.decision, 'allow', r.texto);
-  assert.strictEqual(r.via, 'delegacion');
-  // la story en un clon principal no suma ese repo: lo comparten varias stories
-  const clon = repoDePrueba(t);
-  fs.mkdirSync(path.join(clon, 'specs'));
-  fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: `${clon}/specs/story-9.99.md`, repoPath: ajeno }));
-  const c = pedirPendiente(casa, aprobarPendiente(clon, ' --for-session ses-a'), propio);
-  assert.strictEqual(c.decision, 'ask', c.texto);
-  assert.match(c.texto, /No se firmó por delegación: .*no es un repo donde trabaja la sesión ses-a/);
-  // la carpeta de la story que todavía no existe, o una ruta relativa, no suman repo
-  for (const storyPath of [`${privado}/no-existe/story-9.99.md`, 'specs/story-9.99.md']) {
-    fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath, repoPath: ajeno }));
-    const n = pedirPendiente(casa, aprobarPendiente(privado, ' --for-session ses-a'), propio);
-    assert.strictEqual(n.decision, 'ask', `${storyPath}: ${n.texto}`);
-  }
-});
-
-test('Pendiente_WorktreeDeLaStoryDeLaCoordinadora_FirmaSinVentana (f): un worktree agregado nunca es de la coordinadora; sólo su checkout', (t) => {
-  const { casa, ajeno, propio } = casaConPendiente(t);
-  const activos = path.join(casa, '.claude', '.tycon-pipeline', 'active');
-  const privado = worktreeDePrueba(t);
-  fs.writeFileSync(path.join(activos, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: `${privado}/specs/story-9.99.md`, repoPath: ajeno }));
-  fs.writeFileSync(path.join(activos, 'ses-coord.json'), JSON.stringify({ sessionId: 'ses-coord', storyId: '7.77', storyPath: `${privado}/specs/story-7.77.md`, repoPath: repoDePrueba(t) }));
-  // el rojo: antes, el worktree de la story de ella la hacía dueña de ese repo y el pendiente iba al dueño
-  let r = pedirPendiente(casa, aprobarPendiente(privado, ' --for-session ses-a'), propio);
-  assert.strictEqual(r.decision, 'allow', r.texto);
-  assert.strictEqual(r.via, 'delegacion');
-  // la firma pedida parada en el worktree (`cd <worktree> && …`) tampoco lo hace suyo
-  r = pedirPendiente(casa, aprobarPendiente(privado, ' --for-session ses-a'), privado);
-  assert.strictEqual(r.decision, 'allow', r.texto);
-  // con un dato de ella que no se lee, un worktree agregado igual no es suyo
-  for (const suyo of [
-    { storyPath: `${privado}/no-existe/story-7.77.md`, repoPath: repoDePrueba(t) },
-    { storyPath: 'specs/story-7.77.md', repoPath: repoDePrueba(t) },
-  ]) {
-    fs.writeFileSync(path.join(activos, 'ses-coord.json'), JSON.stringify({ sessionId: 'ses-coord', storyId: '7.77', ...suyo }));
-    r = pedirPendiente(casa, aprobarPendiente(privado, ' --for-session ses-a'), propio);
-    assert.strictEqual(r.decision, 'allow', `${JSON.stringify(suyo)}: ${r.texto}`);
-  }
-  // un clon principal sí se mira entero: un dato de ella que no se lee niega
-  const clonDeA = repoDePrueba(t);
-  fs.mkdirSync(path.join(clonDeA, 'specs'));
-  fs.writeFileSync(path.join(activos, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', repoPath: clonDeA }));
-  fs.writeFileSync(path.join(activos, 'ses-coord.json'), JSON.stringify({ sessionId: 'ses-coord', storyId: '7.77', storyPath: `${repoDePrueba(t)}/story-7.77.md`, repoPath: path.join(os.tmpdir(), 'no-es-un-repo-de-git') }));
-  r = pedirPendiente(casa, aprobarPendiente(clonDeA, ' --for-session ses-a'), propio);
-  assert.strictEqual(r.decision, 'ask', r.texto);
-  assert.match(r.texto, /No se firmó por delegación: .*no pude leer/);
-  fs.writeFileSync(path.join(activos, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: `${privado}/specs/story-9.99.md`, repoPath: ajeno }));
-  // la story de la otra sesión vive en el checkout de la coordinadora: ese repo sigue siendo de ella
-  const otra = casaConPendiente(t);
-  fs.mkdirSync(path.join(otra.propio, 'specs'));
-  fs.writeFileSync(path.join(otra.casa, '.claude', '.tycon-pipeline', 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: `${otra.propio}/specs/story-9.99.md`, repoPath: otra.ajeno }));
-  r = pedirPendiente(otra.casa, aprobarPendiente(otra.propio, ' --for-session ses-a'), otra.propio);
-  assert.strictEqual(r.decision, 'ask', r.texto);
-  assert.match(r.texto, /No se firmó por delegación: .*coordinadora/);
-});
 
 test('Plan_ForSession_DesignacionDeOtraSesion_Ventana: la confirmación de una designación vieja no delega a la sesión nueva', (t) => {
   // la designada es otra sesión (la de hace días), confirmada: la coordinadora de hoy firma con ventana
@@ -2543,21 +2370,6 @@ test('Plan_ForSession_DesignacionDeOtraSesion_Ventana: la confirmación de una d
   const r = pedir(casa, PLAN, { evento: DE_LA_COORD, delegacion: delegacionReal() });
   assert.strictEqual(r.decision, 'ask', r.texto);
   assert.match(r.texto, /No se firmó por delegación: la sesión del pedido no es la designada/);
-});
-
-test('Pendiente_MarkerAcepta_ForSession: approve-pending se pide para otra sesión', (t) => {
-  const d = repoDePrueba(t);
-  fs.mkdirSync(path.join(d, 'tasks'), { recursive: true });
-  fs.writeFileSync(path.join(d, 'tasks', 'todo.md'), '# Pendientes\n\n- [ ] [DEF-nuevo] algo\n');
-  const casa = casaNueva(t);
-  const env = { ...process.env, HOME: casa, CLAUDE_SESSION_ID: 'ses-coord', CLAUDE_CODE_SESSION_ID: 'ses-coord' };
-  const r = spawnSync(process.execPath, [MARKER, 'approve-pending', '--id', 'DEF-nuevo', '--repo', d, '--for-session', 'ses-a'], { encoding: 'utf8', env, cwd: d });
-  assert.doesNotMatch(r.stderr, /no es una firma que se pida para otra sesión/);
-  // sin el «Sí» de la ventana, no aprueba ni escribe
-  assert.notStrictEqual(r.status, 0, r.stderr);
-  assert.match(r.stderr, /no se aprobó DEF-nuevo/);
-  assert.strictEqual(fs.existsSync(path.join(d, 'tasks', 'pending-approvals.jsonl')), false);
-  assert.strictEqual(fs.existsSync(path.join(d, 'tasks', 'pending-approvals')), false, 'ni la carpeta de un archivo por aprobación');
 });
 
 // --- el chequeo antes de la ventana -----------------------------------------------------------------------------------
@@ -2700,7 +2512,7 @@ test('Precheck_AprobarElPlan_FueraDeOrdenNiegaYEnOrdenNoEscribe', (t) => {
 // Las otras firmas de guion con requisitos propios pasan por el mismo chequeo. Quedan sin chequeo el carril, que no
 // tiene requisitos antes de la firma, y las cuatro firmas sobre un archivo.
 const CON_REQUISITOS = ['plan-approval', 'extra-round', 'save', 'atdd-skip', 'control-change', 'refresh-after-main', 'critical-waiver', 'runtime-waiver',
-  'manual-test', 'browser-test', 'lost-run', 'adversarial-skip', 'review-skip', 'pending-approval', 'escape:force-manual', 'escape:trust-ran', 'adhoc-lane', 'adhoc-lane:sobre-cupo',
+  'manual-test', 'browser-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran', 'adhoc-lane', 'adhoc-lane:sobre-cupo',
   'designation-set', 'designation-withdraw', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno', 'autonomy-resume', 'lost-run:particion', 'escape:no-mutation',
   'escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous'];
 
@@ -2710,7 +2522,6 @@ test('Precheck_LasFirmasConRequisitos_NoAbrenLaVentanaSiElGuionSeNiega', (t) => 
   const otras = [
     ['adversarial-skip', `node ${MARKER} sign-adversarial-skip --story /r/specs/story-9.99.md --reason "sin código"`],
     ['atdd-skip', `node ${MARKER} sign-atdd-skip --story /r/specs/story-9.99.md --reason "sólo guías"`],
-    ['pending-approval', `node ${MARKER} approve-pending --id DEF-nuevo --repo /r`],
     ['escape:force-manual', `node ${MARKER} set-check dod green --force-manual`],
     ['escape:trust-ran', `node ${PIPELINE} check-count --repo /r --story /r/specs/story-9.99.md --trust-ran --ran a`],
     ['adhoc-lane', ADHOC],
@@ -2791,8 +2602,6 @@ test('Precheck_LosGuionesDeVerdad_NieganLoQueAntesNegabanDespuesDeLaFirma', (t) 
   fs.writeFileSync(path.join(rd, 'a.txt'), 'a\n');
   fs.mkdirSync(path.join(rd, 'specs'));
   fs.writeFileSync(path.join(rd, 'specs', 'story-9.97.md'), '---\nstory: "9.97"\n---\n\n# Story 9.97\n');
-  fs.mkdirSync(path.join(rd, 'tasks'));
-  fs.writeFileSync(path.join(rd, 'tasks', 'todo.md'), '# Pendientes\n\n- [ ] [DEF-viejo] algo\n');
   git('add', '.'); git('commit', '-qm', 'base');
   const blob = git('rev-parse', 'HEAD:a.txt').stdout.trim();
   const chequear = (cmd, sesion = 'ses-a') => ow.comprobarConElGuion({ palabras: ow.canonica(cmd), cwd: rd, sesion, casa });
@@ -2814,29 +2623,6 @@ test('Precheck_LosGuionesDeVerdad_NieganLoQueAntesNegabanDespuesDeLaFirma', (t) 
   fs.rmSync(path.join(rd, '.github'), { recursive: true, force: true });
   // contar sin la constancia de que corrieron los revisores, sin la lista que se confía: no cuenta nada
   niega(`node ${PIPELINE} check-count --repo ${rd} --story ${path.join(rd, 'specs', 'story-9.97.md')} --trust-ran`, /--ran/);
-  // un pendiente ya aprobado no se vuelve a firmar
-  const PA = require('../lib/pending-approvals.js');
-  fs.writeFileSync(path.join(rd, PA.RECORD), `${JSON.stringify({ id: 'DEF-viejo', via: 'base' })}\n`);
-  niega(`node ${MARKER} approve-pending --id DEF-viejo --repo ${rd}`, /ya estaba aprobado/);
-  fs.rmSync(path.join(rd, PA.RECORD));
-  // …y uno aprobado en su archivo de la carpeta, tampoco
-  const enCarpeta = { ...PA.lineaNueva({ id: 'DEF-viejo', maquina: 'abc', ahora: AHORA }), via: 'terminal', quien: 'alguien' };
-  fs.mkdirSync(path.join(rd, PA.RECORD_DIR), { recursive: true });
-  fs.writeFileSync(path.join(rd, PA.archivoDe(enCarpeta)), `${JSON.stringify(enCarpeta)}\n`);
-  niega(`node ${MARKER} approve-pending --id DEF-viejo --repo ${rd}`, /ya estaba aprobado/);
-  // 🔴 Falla con: un pendiente cerrado y commiteado con su aprobación, que se reabre, contesta «ya estaba aprobado» y no
-  // escribe nada, y el commit lo rechaza porque no trae una aprobación nueva
-  const todoMd = path.join(rd, 'tasks', 'todo.md');
-  fs.writeFileSync(todoMd, '# Pendientes\n\n- [x] [DEF-viejo] algo\n');
-  git('add', '.'); git('commit', '-qm', 'cerrado con su aprobación');
-  fs.writeFileSync(todoMd, '# Pendientes\n\n- [ ] [DEF-viejo] algo\n');
-  const reabierto = chequear(`node ${MARKER} approve-pending --id DEF-viejo --repo ${rd}`);
-  assert.ok(!(reabierto && reabierto.niega && /ya estaba aprobado/.test(reabierto.niega)), `reabierto: ${JSON.stringify(reabierto)}`);
-  // con una aprobación nueva todavía sin commitear, sí estaba aprobado
-  const otra = { ...PA.lineaNueva({ id: 'DEF-viejo', maquina: 'abc', ahora: AHORA + 1000 }), via: 'terminal', quien: 'alguien' };
-  fs.writeFileSync(path.join(rd, PA.archivoDe(otra)), `${JSON.stringify(otra)}\n`);
-  niega(`node ${MARKER} approve-pending --id DEF-viejo --repo ${rd}`, /ya estaba aprobado/);
-  fs.rmSync(path.join(rd, PA.RECORD_DIR), { recursive: true });
   // preparar la prueba con navegador con una dirección que no sirve
   niega(`node ${E2E} prepare --repo ${rd} --story specs/story-9.97.md --url ftp://x`, /no es una dirección http/);
   // eximir un crítico en una corrida sin carpeta: el chequeo llega a la firma sin crearla
@@ -2867,7 +2653,7 @@ const anotarAprobacion = (casa, sesion, extra = {}) => oaReal.anotar(casa, { tip
   herramienta: { pid: 100, inicio: INICIO }, ...extra });
 const PERDIDA = `node ${MARKER} clear-session ses-a --lost`;
 const PERDIDA_ARGV = [MARKER, 'clear-session', 'ses-a', '--lost'];
-const LA_RUTINA_PENDIENTE = () => `node ${MARKER} approve-pending --id DEF-x --repo /r`;
+const LA_RUTINA_DEL_PLAN = () => `node ${MARKER} complete-step approve-plan --approved "dale" --for-session ses-a`;
 
 test('Aprobacion_SinClickNiMensaje_SeNiegaYDiceComoAprobarSinTerminal', (t) => {
   const casa = casaNueva(t);
@@ -3276,15 +3062,14 @@ test('HechoYAvisado_MandaPorLosCanalesDeLaSesion', (t) => {
   notify.canalesDeLaSesion = () => ({ canales: ['telegram'], mail: null, chat: 'c1', origen: 'perfil', problema: null });
   notify.avisar = (o) => { llamadas.push(o); return { resultados: [], entregado: true }; };
   t.after(() => Object.assign(notify, orig));
-  assert.strictEqual(pedirSinVentana(casa, LA_RUTINA_PENDIENTE()).via, 'avisado');
-  const r = ow.exigir({ firma: 'pending-approval', argv: [MARKER, 'approve-pending', '--id', 'DEF-x', '--repo', '/r'], pid: 301, arbol: arbolDelGuion(casa, LA_RUTINA_PENDIENTE()), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null });
+  const pedido = pedirSinVentana(casa, LA_RUTINA_DEL_PLAN());
+  assert.strictEqual(pedido.via, 'avisado', pedido.texto);
+  const r = ow.exigir({ firma: 'plan-approval', argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'dale', '--for-session', 'ses-a'], pid: 301, arbol: arbolDelGuion(casa, LA_RUTINA_DEL_PLAN()), casa, ahora: AHORA + 60000, propia: 'ses-coord', antes: () => null });
   assert.strictEqual(r.codigo, 0, r.motivo);
   assert.strictEqual(llamadas.length, 1, 'el aviso salió');
   assert.deepStrictEqual(llamadas[0].canales, ['telegram'], 'la lista de canales, no el objeto entero');
   assert.strictEqual(llamadas[0].chat, 'c1');
   assert.match(llamadas[0].texto, /Hecho y avisado/);
-  const PA = require('../lib/pending-approvals.js');
-  assert.ok(PA.VIAS.includes('avisado'), 'el control del commit acepta lo que escribe la rutina');
 });
 
 test('T4 Aprobacion_SinTiempoParaContestar_NoLaGasta', (t) => {
@@ -3841,9 +3626,8 @@ test('Windows_ConClick_ElGuionNoRecorreLosProcesos_YElPedidoEsDeLaSesionUnaVezYP
 });
 
 // En Windows la carpeta puede llegar en la forma de Git Bash (`/c/…`) de un lado y en la de Windows (`C:\\…`) del otro:
-// es la misma, sin distinguir mayúsculas. Y quien firma por otra sesión (aprobar un pendiente) dice su sesión sólo para
-// encontrar el pedido del click
-test('Windows_ConClick_LaCarpetaDeGitBashEsLaMisma_YAprobarUnPendienteUsaSuSesion', (t) => {
+// es la misma, sin distinguir mayúsculas
+test('Windows_ConClick_LaCarpetaDeGitBashEsLaMisma', (t) => {
   const casa = casaNueva(t);
   assert.strictEqual(pedirWin(casa, W_ADHOC, { aprobaciones: conClick(), evento: { cwd: '/c/Users/dev/repo' } }).decision, 'allow');
   const base = { plataforma: 'win32', firma: 'adhoc-lane', argv: W_ADHOC_ARGV, pid: 400, arbol: null, casa, ahora: AHORA + 1000, gitBash: CON_GIT };
@@ -3851,8 +3635,8 @@ test('Windows_ConClick_LaCarpetaDeGitBashEsLaMisma_YAprobarUnPendienteUsaSuSesio
   assert.ok(!ow.verificar({ ...base, sesion: 'ses-a', cwd: 'C:\\Users\\dev\\otro' }).ok, 'otra carpeta');
   // sin sesión ni la del click, sigue la consola (que acá no se lee)
   assert.match(ow.verificar({ ...base, cwd: 'C:\\Users\\Dev\\Repo\\' }).motivo, /no pude leer los procesos/);
-  // la misma carpeta escrita de otra forma, con la sesión del click
-  const v = ow.verificar({ ...base, sesionDelClick: 'ses-a', cwd: 'C:\\Users\\Dev\\Repo\\' });
+  // la misma carpeta escrita de otra forma
+  const v = ow.verificar({ ...base, sesion: 'ses-a', cwd: 'C:\\Users\\Dev\\Repo\\' });
   assert.ok(v.ok, v.motivo);
   assert.strictEqual(v.registro.via, 'click');
 });

@@ -610,7 +610,7 @@ turned on in the profile, or on the machine to try it out.
 - **What closes it.** The signature given for that request (same signature, target and command), 24 hours, or its session
   no longer being alive. Using one signature does not close the session's other pending ones: each row waits for its own
   signature. An older signature, or one given in the terminal without `--for-session`, closes as always: the same
-  signature for that target, or the pending item's code in its reason. If the sessions cannot be read, it stays. The same
+  signature for that target. If the sessions cannot be read, it stays. The same
   request asked again in another form replaces it: the control change of the same folder with another base or print
   (main moved), or the plan of the same session with another quote. Only the last one counts, and its signature closes
   both. The signature of a file that main brought (`--file`) replaces nothing: each one waits for its own. A «No» to the

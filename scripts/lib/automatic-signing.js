@@ -8,7 +8,7 @@
  * y las excepciones de trámite de nivel 2; nunca el nivel 3). Esa firma no abre ventana ni cuadro y no espera a la
  * coordinadora: la da el arnés, en cualquier sesión y en cualquier máquina, y su constancia la escribe `firmar` con la
  * vía `automatica`. Lo de contenido lo sigue comprobando el control previo de cada guion (la revisión del plan, la
- * rutina de la comparación, el repo del pendiente): lo que ese control niega va a una persona.
+ * rutina de la comparación): lo que ese control niega va a una persona.
  *
  * Las dos listas se leen como las lee la delegación (`delegated-signing.js profileLists`): del perfil del árbol de este
  * arnés, con el lector de configuración. Moverlas es un pedido en el repo del perfil, no un cambio en la máquina.

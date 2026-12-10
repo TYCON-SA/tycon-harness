@@ -26,7 +26,7 @@ const GUIA = path.join(RAIZ, 'guides', 'owner-signatures.md');
 // todas las firmas que piden los frenos hoy, escritas a mano para que una que se pierda del catálogo se note: cada escape
 // es su propia entrada
 const DE_LA_STORY = ['plan-approval', 'extra-round', 'refresh-after-main', 'control-change', 'critical-waiver',
-  'runtime-waiver', 'compare-waiver', 'write-after-release', 'manual-test', 'browser-test', 'lost-run', 'lost-run:particion', 'adversarial-skip', 'atdd-skip', 'review-skip', 'pending-approval', 'adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno',
+  'runtime-waiver', 'compare-waiver', 'write-after-release', 'manual-test', 'browser-test', 'lost-run', 'lost-run:particion', 'adversarial-skip', 'atdd-skip', 'review-skip', 'adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno',
   // volver al modo autónomo una ejecución detenida: sólo el click o la terminal del dueño
   'autonomy-resume',
   'escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT', 'escape:TYCON_NEW_NAMES', 'escape:TYCON_TEST_GATE',
@@ -238,7 +238,7 @@ test('8.141 T17 SignaturesGuide_TraeAdhocLane', () => {
 // id, nivel, perfiles. 7 de rutina, 15 de excepción, 4 irreversibles. La vuelta extra es de
 // excepción: pasado el tope la firma el dueño.
 const TABLA_DE_NIVELES = [
-  ['plan-approval', 1, ['dev', 'mant']], ['pending-approval', 1, ['dev', 'mant']],
+  ['plan-approval', 1, ['dev', 'mant']],
   ['save', 1, ['dev', 'mant']], ['browser-test:prepare', 1, ['dev', 'mant']], ['adhoc-lane', 1, ['dev', 'mant']], ['adhoc-lane:ci-rojo', 1, ['dev', 'mant']],
   ['compare-waiver', 1, ['dev', 'mant']], ['refresh-after-main', 1, ['mant']], ['lost-run:particion', 1, ['dev', 'mant']],
   ['extra-round', 2, ['dev', 'mant']], ['save:sensible', 2, ['dev', 'mant']], ['write-after-release', 2, ['dev', 'mant']], ['adhoc-lane:datos', 2, ['dev', 'mant']], ['adhoc-lane:guardado-ajeno', 2, ['dev', 'mant']], ['autonomy-resume', 2, ['dev', 'mant']], ['adhoc-lane:sobre-cupo', 2, ['dev', 'mant']], ['escape:DOD_BYPASS', 2, ['dev', 'mant']],
@@ -278,7 +278,7 @@ test('niveles T1 Catalogo_TablaDeNiveles', () => {
   const cat = require(CATALOGO);
   assert.deepStrictEqual(cat.LEVELS.map((l) => [l.id, l.level, [...l.profiles]]), TABLA_DE_NIVELES);
   const cuenta = [1, 2, 3].map((n) => cat.LEVELS.filter((l) => l.level === n).length);
-  assert.deepStrictEqual(cuenta, [9, 29, 9], '9 de rutina (con compare-waiver, lost-run:particion y adhoc-lane:ci-rojo), 29 de excepción (con extra-round, write-after-release, adhoc-lane:guardado-ajeno, autonomy-resume, red-control-test-edit, atdd-skip, review-skip y escape:advisors_exempt), 9 irreversibles (con external-pr, origin-change y global-git-config)');
+  assert.deepStrictEqual(cuenta, [8, 29, 9], '8 de rutina (con compare-waiver, lost-run:particion y adhoc-lane:ci-rojo), 29 de excepción (con extra-round, write-after-release, adhoc-lane:guardado-ajeno, autonomy-resume, red-control-test-edit, atdd-skip, review-skip y escape:advisors_exempt), 9 irreversibles (con external-pr, origin-change y global-git-config)');
   for (const l of cat.LEVELS) assert.ok(typeof l.approves === 'string' && l.approves.trim(), `${l.id}: falta qué aprueba`);
 });
 
@@ -304,7 +304,7 @@ test('niveles T2 Catalogo_CadaFirmaApuntaASuNivel', () => {
 // cubre una excepción contada como rutina.
 test('niveles T3 Catalogo_NivelPorDelegacion', () => {
   const cat = require(CATALOGO);
-  const esperado = { 'save': 1, 'adhoc-lane': 1, 'adhoc-lane:ci-rojo': 1, 'plan-approval': 1, 'refresh-after-main': 1, 'pending-approval': 1,
+  const esperado = { 'save': 1, 'adhoc-lane': 1, 'adhoc-lane:ci-rojo': 1, 'plan-approval': 1, 'refresh-after-main': 1,
     'extra-round': 2, 'compare-waiver': 1, 'lost-run:particion': 1, 'write-after-release': 2, 'browser-test': 2, 'runtime-waiver': 2, 'escape:force-manual': 2, 'escape:trust-ran': 2,
     'escape:no-deep-review': 2, 'control-change': 3, 'escape:TYCON_SAFETY_OFF': 3 };
   for (const [id, n] of Object.entries(esperado)) assert.strictEqual(cat.delegatedLevel(id), n, id);
@@ -330,13 +330,13 @@ test('niveles T5 Catalogo_ElPerfilSoloSube', () => {
   assert.strictEqual(cat.effectiveLevel('plan-approval'), 1);
   assert.strictEqual(cat.effectiveLevel('plan-approval', { 'plan-approval': 2 }), 2, 'el perfil sube');
   assert.strictEqual(cat.effectiveLevel('control-change', { 'control-change': 1 }), 3, 'el perfil no baja: gana la tabla');
-  assert.strictEqual(cat.effectiveLevel('pending-approval', { 'plan-approval': 3 }), 1, 'subir uno no toca otro');
+  assert.strictEqual(cat.effectiveLevel('save', { 'plan-approval': 3 }), 1, 'subir uno no toca otro');
   assert.strictEqual(cat.effectiveLevel('no-existe', { 'no-existe': 2 }), null);
   assert.strictEqual(cat.delegatedLevel('plan-approval', { 'plan-approval': 2 }), 2);
   assert.strictEqual(cat.delegatedLevel('save', { 'save:sensible': 3 }), 1, 'lo que la delegación no firma sigue afuera');
   assert.strictEqual(cat.delegatedLevel('save', { 'save': 2 }), 2);
   assert.strictEqual(cat.delegatedLevel('escape:no-deep-review', { 'adversarial-skip': 3 }), 3, 'el escape sube con la firma que cubre');
-  assert.strictEqual(cat.delegatedLevel('pending-approval', null), 1, 'sin perfil, la tabla');
+  assert.strictEqual(cat.delegatedLevel('adhoc-lane', null), 1, 'sin perfil, la tabla');
 });
 
 // 🔴 Falla con: la guía sin las firmas de nombrar y retirar a la coordinadora, o con ellas por otra pestaña.
@@ -397,7 +397,7 @@ test('Coordinadora_FirmasPorClick_ReglasEnLaGuia — el dueño firma desde el ce
   assert.match(paso, /Salvo con el cuadro de la firma[\s\S]*?cuenta como plan visto/, 'step-04-approve-plan.md');
 });
 
-test('T19 SignaturesGuide_NotifiedSection_NamesMockupAndPending @story-8.255 @ac-19', () => {
+test('T19 SignaturesGuide_NotifiedSection_NamesMockup @story-8.255 @ac-19', () => {
   const guia = fs.readFileSync(GUIA, 'utf8');
   const titulo = '### Lo de rutina en una pestaña sin permisos: hecho y avisado';
   const i = guia.indexOf(`\n${titulo}\n`);
@@ -405,7 +405,7 @@ test('T19 SignaturesGuide_NotifiedSection_NamesMockupAndPending @story-8.255 @ac
   const resto = guia.slice(i + titulo.length + 2);
   const fin = resto.search(/\n#{2,3} /);
   const seccion = fin >= 0 ? resto.slice(0, fin) : resto;
-  for (const comando of ['approve-mockup', 'approve-pending']) assert.ok(seccion.includes(comando), `la sección no nombra ${comando}`);
+  for (const comando of ['approve-mockup']) assert.ok(seccion.includes(comando), `la sección no nombra ${comando}`);
   assert.match(seccion, /control\s+previo/, 'la sección dice la regla');
 });
 

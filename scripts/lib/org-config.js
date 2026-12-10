@@ -902,7 +902,13 @@ function rechazadasPorElLector(lector, approvals) {
     const v = isObject(approvals) ? approvals[clave] : undefined;
     if (v === undefined || v === '' || !tipos[clave]) continue;
     const lista = Array.isArray(v) ? v : [v];
+    let cat = null;
+    try { cat = require('./signatures.js'); } catch (_) { /* sin catálogo, el motivo del lector */ }
     for (const x of lista) {
+      if (cat && typeof cat.isRetired === 'function' && typeof x === 'string' && cat.isRetired(x.trim())) {
+        out[clave][String(x)] = `esa firma ya no existe y no hace nada (${cat.RETIRED[x.trim()]}): se puede quitar`;
+        continue;
+      }
       const motivo = lector.validarTipo(tipos[clave], [x]);
       if (motivo) out[clave][String(x)] = motivo;
     }

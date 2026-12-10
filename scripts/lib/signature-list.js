@@ -319,18 +319,10 @@ function criterioDeCierre(casa, ahora, s, problemas, lista = []) {
     const sinPersonaNoCuenta = delPlan && planEsperaPersona(m);
     if (!dadas) dadas = firmasDelRegistroComun(casa, problemas);
     // un renglón con la clave del pedido cierra sólo esa fila: las otras de la misma firma y destino siguen esperando
-    const mismaFirma = (r) => (r.key ? r.key === f.key : r.target === f.destino || sinDestinoEsDe(r, f));
+    const mismaFirma = (r) => (r.key ? r.key === f.key : r.target === f.destino);
     return dadas.some((r) => Date.parse(r.ts) > f.at && !(sinPersonaNoCuenta && r.delegated === true) && ((r.signature === f.firma && mismaFirma(r))
       || (r.target === f.destino && reemplaza(r.signature, f))));
   };
-}
-
-// una firma por la terminal sin --for-session queda sin destino, y eso no es otro destino: se reconoce por el código del
-// pendiente, que su motivo trae. Sin código, sigue abierta: de más, nunca de menos
-function sinDestinoEsDe(r, f) {
-  if (r.target !== null && r.target !== undefined) return false;
-  const codigo = /--id\s+['"]?([\w.-]+)/.exec(String(f.comando));
-  return Boolean(codigo) && String(r.reason || '').includes(codigo[1]);
 }
 
 // por qué no se entiende una fila, o null
@@ -785,7 +777,7 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord }) 
   const otra = f.destino !== sesion;
   let d = null;
   if (otra) try {
-    d = (delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o)))({ firma: f.firma, sesion, destino: f.destino, home: casa, estado: stateDir(casa), cwd: f.cwd || null, repo: null, ...(arnes ? { arnes } : {}), ...(env ? { env } : {}) });
+    d = (delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o)))({ firma: f.firma, sesion, destino: f.destino, home: casa, estado: stateDir(casa), ...(arnes ? { arnes } : {}), ...(env ? { env } : {}) });
   } catch (_) { d = null; }
   // el plan de una historia delicada lo da una persona aunque el perfil lo delegue: le llega su cuadro, como siempre
   if (d && d.ok && require('./delegation-routing.js').deUnaPersona({ firma: f.firma, casa, destino: f.destino })) d = null;
