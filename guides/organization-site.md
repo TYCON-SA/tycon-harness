@@ -535,15 +535,16 @@ Al pasar el mouse cada barra dice su valor. Las fichas de arriba llevan una flec
 las dos se midieron. Las máquinas que suben ejecuciones pero ningún día de horas (un arnés viejo) salen en un solo
 aviso, con la lista: hay que actualizar el arnés en ellas. Una carpeta con sólo registros (una máquina de laboratorio,
 un nombre viejo) no sube ejecuciones y no avisa. Una que no sube ejecuciones hace más de 30 días sale en una nota como
-máquina vieja, con su última subida. Si ninguna máquina de una persona sube nada hace más de 2 días, otro aviso la
-nombra con su última subida.
+máquina vieja, con su última subida. Una máquina que no sube nada hace más de 2 días hábiles sale en otro aviso, con su
+persona y hasta qué día trajo datos.
 
 **Abajo, plegada, la tabla de cada día.** Primero una fila por persona con las horas de cada día: las horas con al
-menos un agente trabajando en alguna de sus máquinas, así que dos máquinas trabajando la misma hora cuentan una y un día
-nunca pasa de 24 h. Para eso cada máquina sube sus tramos del día. Si una de sus máquinas tiene un arnés de antes y no
+menos un agente trabajando en alguna de sus máquinas, así que dos máquinas trabajando la misma hora cuentan una. Para
+eso cada máquina sube sus tramos del día. Si una de sus máquinas tiene un arnés de antes y no
 los sube, las horas de ese día se suman y la celda dice «sumado, puede pisarse». Un día sin horas dice qué pasó:
-«—» sin actividad (sus máquinas subieron después y no hubo ninguna sesión ese día: no trabajó con agentes, feriado o
-máquina apagada), «sin subir» (ninguna subió todavía nada de ese día), «horas no medidas» (hubo sesiones, pero el gancho
+«—» sin actividad (sus máquinas ya subieron ese día y no hubo ninguna sesión: no trabajó con agentes, feriado o
+máquina apagada), «sin subir» (alguna de sus máquinas todavía no subió ese día; una que no sube nada desde una semana
+antes no cuenta), «horas no medidas» (hubo sesiones, pero el gancho
 de estado no anotó sus horas) o «no medido». Los sábados y domingos van sombreados; los feriados no se distinguen,
 porque el sitio no tiene calendario. Adentro, plegada otra vez, la de siempre por máquina. Es una tabla de los últimos 30 días, una columna por máquina y una fila de total por día. El día es el de cada máquina
 (su zona horaria), y sólo llegan días cerrados: lo de hoy se mira en la oficina. Cada celda trae:

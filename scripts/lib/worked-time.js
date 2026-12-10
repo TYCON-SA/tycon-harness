@@ -181,8 +181,10 @@ function closeDead(sdir, { now = Date.now(), env = process.env, isAlive = null }
  * La cuenta de los renglones de un día: `{ arnes_segundos, sesion_segundos, sesiones, ilegibles, tramos }`. `arnes_segundos`
  * es la unión de los tramos (el tiempo con al menos una sesión trabajando); `sesion_segundos`, su suma. Un renglón repetido
  * (misma sesión, mismo `desde`) cuenta una vez; uno que no se entiende se cuenta en `ilegibles`. `tramos` es esa unión
- * como `[[desde, hasta], …]` en segundos desde la medianoche local del día, ordenados y sin pisarse: con ellos el sitio
- * cuenta una vez las horas de una persona que trabaja en dos máquinas a la vez. Sin `day` no hay medianoche y no hay tramos.
+ * como `[[desde, hasta], …]` en segundos desde la medianoche UTC de la fecha del día (no la local: así no hace falta la
+ * zona, ni la del cambio de hora), ordenados y sin pisarse: con ellos el sitio cuenta una vez las horas de una persona
+ * que trabaja en dos máquinas a la vez. Con tramos, `arnes_segundos` es su suma, para que cierren al segundo. Sin `day`
+ * no hay tramos.
  */
 function dayTotals(lines, day) {
   const lo = day ? midnightOf(day) : -Infinity;
@@ -216,14 +218,18 @@ function dayTotals(lines, day) {
   const out = { arnes_segundos: Math.round(union / 1000), sesion_segundos: Math.round(sum / 1000), sesiones: sids.size, ilegibles };
   if (day) {
     // al redondear a segundos dos tramos pueden quedar pegados: se juntan, y uno que queda en cero no va
+    const cero = Date.parse(`${day}T00:00:00Z`);
     const tramos = [];
     for (const [a, b] of unidos) {
-      const t = [Math.round((a - lo) / 1000), Math.round((b - lo) / 1000)];
+      const t = [Math.round((a - cero) / 1000), Math.round((b - cero) / 1000)];
       const prev = tramos[tramos.length - 1];
       if (prev && t[0] <= prev[1]) prev[1] = Math.max(prev[1], t[1]);
       else if (t[1] > t[0]) tramos.push(t);
     }
     out.tramos = tramos;
+    out.arnes_segundos = tramos.reduce((t, [a, b]) => t + (b - a), 0);
+    // la unión nunca pasa de la suma: si el redondeo la corrió unos segundos arriba, la suma la acompaña
+    out.sesion_segundos = Math.max(out.sesion_segundos, out.arnes_segundos);
   }
   return out;
 }

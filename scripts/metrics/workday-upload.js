@@ -16,7 +16,7 @@
  * sale en la versión 2 sin `por_modelo` (no tiene el reparto y no se inventa).
  *
  * `arnes_segundos` es el tiempo con al menos una sesión trabajando (la unión de los tramos); `sesion_segundos`, la suma.
- * `tramos` es esa unión en segundos desde la medianoche local del día: el sitio junta los de las máquinas de una persona
+ * `tramos` es esa unión en segundos desde la medianoche UTC de la fecha: el sitio junta los de las máquinas de una persona
  * y cuenta una vez las horas en que trabajó en dos a la vez. Un sitio de antes no lo lee, y la versión sigue siendo la 2.
  * Un día armado antes, sin tramos, se rearma una vez con sus mismos tokens para sumarlos.
  * Una parte que no se pudo leer va `{ medido: false, motivo }`, con el motivo sin rutas; `horas.ilegibles`,

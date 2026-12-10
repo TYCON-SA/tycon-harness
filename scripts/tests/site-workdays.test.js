@@ -832,11 +832,12 @@ test('OH25 SinHoras_SoloLasQueSubenEjecuciones_UnSoloAviso — las de laboratori
 
 // 🔴 Falla con (10/12): un día de una persona con dos máquinas daba 31,5 h (20,8 + 10,7): las máquinas se sumaban aunque
 // trabajaran a la vez. Con los tramos de cada máquina, el sitio cuenta las horas con al menos un agente trabajando.
-test('OH26 Horas_TramosDeVariasMaquinas_SeUnen — nunca pasan de un día; sin tramos se suman y lo dicen', () => {
+test('OH26 Horas_TramosDeVariasMaquinas_SeUnen — dos máquinas a la vez cuentan una hora; sin tramos se suman y lo dicen', () => {
   const H = 3600;
-  const conTramos = (d, tramos, tz = '-03:00') => {
+  // los tramos cuentan desde la medianoche UTC de la fecha
+  const conTramos = (d, tramos) => {
     const arnes = tramos.reduce((a, [x, y]) => a + y - x, 0);
-    return { ...dia(d, { horas: { arnes_segundos: arnes, sesion_segundos: arnes, sesiones: 1, medido: true, tramos } }), v: 2, tz };
+    return { ...dia(d, { horas: { arnes_segundos: arnes, sesion_segundos: arnes, sesiones: 1, medido: true, tramos } }), v: 2 };
   };
   const leer = (maquinas) => {
     const t = WD().armarTabla(WD().leerJornadas(espejo(maquinas)), { ayer: '2026-11-09' });
@@ -845,9 +846,9 @@ test('OH26 Horas_TramosDeVariasMaquinas_SeUnen — nunca pasan de un día; sin t
   // de 8 a 20 en una y de 10 a 23 en la otra: la unión es de 8 a 23, 15 h (la suma daría 25 h)
   assert.deepStrictEqual(leer({ 'maquina-a': { '2026-11-09': conTramos('2026-11-09', [[8 * H, 20 * H]]) }, 'maquina-b': { '2026-11-09': conTramos('2026-11-09', [[10 * H, 23 * H]]) } }),
     { estado: 'medido', segundos: 15 * H, sumado: false });
-  // la otra máquina en otra zona: sus 10 a 12 de -02:00 son 9 a 11 de -03:00, adentro de 8 a 20
-  assert.deepStrictEqual(leer({ 'maquina-a': { '2026-11-09': conTramos('2026-11-09', [[8 * H, 20 * H]]) }, 'maquina-b': { '2026-11-09': conTramos('2026-11-09', [[10 * H, 12 * H]], '-02:00') } }),
-    { estado: 'medido', segundos: 12 * H, sumado: false });
+  // tramos de una zona al oeste: de 22 h a 26 h UTC (pasan la medianoche UTC) se juntan con los de 25 h a 27 h
+  assert.deepStrictEqual(leer({ 'maquina-a': { '2026-11-09': conTramos('2026-11-09', [[22 * H, 26 * H]]) }, 'maquina-b': { '2026-11-09': conTramos('2026-11-09', [[25 * H, 27 * H]]) } }),
+    { estado: 'medido', segundos: 5 * H, sumado: false });
   // una sin tramos (arnés de antes): se suman, y lo dice
   assert.deepStrictEqual(leer({ 'maquina-a': { '2026-11-09': conTramos('2026-11-09', [[8 * H, 20 * H]]) }, 'maquina-b': { '2026-11-09': dia('2026-11-09', { arnes: 2 * H, sesion: 2 * H }) } }),
     { estado: 'medido', segundos: 14 * H, sumado: true });
@@ -863,32 +864,48 @@ test('OH26 Horas_TramosDeVariasMaquinas_SeUnen — nunca pasan de un día; sin t
 });
 
 // 🔴 Falla con (10/12): «no medido» mezclaba no trabajar, la máquina apagada y la subida que falla. Cada subida arma los
-// 30 días anteriores y salta los días sin ninguna sesión: un día sin archivo antes de la última subida es «sin actividad».
-test('OH27 DiaADia_CuatroEstados — sin actividad, sin subir, horas no medidas y el fin de semana sombreado', () => {
+// 30 días anteriores y salta los días sin ninguna sesión: un día sin archivo antes de lo que la máquina ya subió es «sin
+// actividad». El día de place.json es UTC: sólo asegura hasta dos días antes.
+test('OH27 DiaADia_CuatroEstados — sin actividad sólo si se sabe, sin subir, horas no medidas y el fin de semana sombreado', () => {
+  const lugar = (dir, m, day) => { fs.mkdirSync(path.join(dir, m, 'registros'), { recursive: true }); fs.writeFileSync(path.join(dir, m, 'registros', 'place.json'), JSON.stringify({ day })); };
   const dir = espejo({
     'maquina-a': { '2026-11-05': dia('2026-11-05'), '2026-11-04': dia('2026-11-04', { horas: { medido: false, motivo: 'el gancho de estado no anotó ese día (apagado o sin instalar)' } }) },
     'maquina-c': { '2026-11-09': dia('2026-11-09') },
   });
-  // ana: su máquina subió el 7 (place.json); beto, sin place.json: su última subida sale de su día más nuevo
-  fs.mkdirSync(path.join(dir, 'maquina-a', 'registros'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'maquina-a', 'registros', 'place.json'), JSON.stringify({ day: '2026-11-07', machine_id: { fingerprint: '0123456789abcdef' } }));
+  // ana subió el 8 UTC: asegura hasta el 6 (el 7 pudo estar abierto en su zona)
+  lugar(dir, 'maquina-a', '2026-11-08');
   const t = WD().armarTabla(WD().leerJornadas(dir), { ayer: '2026-11-09' });
   const r = WD().resumen(t, PEOPLE);
   const ana = r.personas.find((p) => p.persona === 'ana@acme.example');
   assert.deepStrictEqual(['2026-11-09', '2026-11-08', '2026-11-07', '2026-11-06', '2026-11-05', '2026-11-04'].map((d) => ana.dias[d].estado), ['sin_subir', 'sin_subir', 'sin_subir', 'sin_actividad', 'medido', 'horas_no_medidas']);
-  // beto subió el 10 (trae el 9): nada sin subir
+  // beto tiene subido el 9: los días anteriores sin archivo son sin actividad
   assert.strictEqual(r.personas.find((p) => p.persona === 'beto@acme.example').dias['2026-11-08'].estado, 'sin_actividad');
-  for (const [idioma, sinSubir, noMedidas, aviso] of [['es', 'sin subir', 'horas no medidas', /Sin subir hace más de 2 días: ana@acme\.example \(última subida: [^)]+\)/], ['en', 'not uploaded', 'hours not measured', /Nothing uploaded for more than 2 days: ana@acme\.example/]]) {
+  for (const [idioma, sinSubir, noMedidas] of [['es', 'sin subir', 'horas no medidas'], ['en', 'not uploaded', 'hours not measured']]) {
     const html = WD().htmlDiaPorPersona(t, r, idioma);
     assert.match(html, new RegExp(`>${sinSubir}</td>`));
     assert.match(html, new RegExp(`>${noMedidas}</td>`));
     assert.match(html, /class="sin-actividad[^"]*"[^>]*>—<\/td>/);
     // del 11/10 al 9/11 de 2026 hay 9 días de sábado o domingo (el 11/10 es domingo)
     assert.strictEqual((html.match(/<th class="finde">/g) || []).length, 9, `${idioma}: los sábados y domingos de los 30 días`);
-    // ana no sube desde el 7: más de 2 días antes del 10
-    assert.match(WD().htmlResumen(r, idioma), aviso);
-    assert.doesNotMatch(WD().htmlResumen(r, idioma), /beto@acme\.example \((?:última subida|last upload)/);
+    // ana tiene datos hasta el 6 (viernes): del 7 al 9 hay un solo día hábil, y no se avisa
+    assert.doesNotMatch(WD().htmlResumen(r, idioma), /class="aviso"/);
   }
+
+  // dos máquinas: la b subió hasta el 9; la a venía subiendo y se cortó el 5. Del 5 al 8 no se sabe si la a trabajó
+  const dos = espejo({ 'maquina-a': { '2026-11-04': dia('2026-11-04') }, 'maquina-b': { '2026-11-09': dia('2026-11-09'), '2026-11-02': dia('2026-11-02') } });
+  const r2 = WD().resumen(WD().armarTabla(WD().leerJornadas(dos), { ayer: '2026-11-09' }), PEOPLE);
+  const ana2 = r2.personas.find((p) => p.persona === 'ana@acme.example');
+  assert.deepStrictEqual(['2026-11-08', '2026-11-05', '2026-11-03'].map((d) => ana2.dias[d].estado), ['sin_subir', 'sin_subir', 'sin_actividad'], 'el 3 lo saben las dos');
+  // la a tiene datos hasta el 4 (miércoles): faltan el 5, 6 y 9, tres días hábiles; se avisa la máquina, con su persona
+  for (const [idioma, aviso] of [['es', /Sin subir hace más de 2 días hábiles: maquina-a de ana@acme\.example \(datos hasta el [^)]+\)/], ['en', /Nothing uploaded for more than 2 working days: ana@acme\.example(?:'|&#39;)s maquina-a/]]) {
+    const html = WD().htmlResumen(r2, idioma);
+    assert.match(html, aviso);
+    assert.doesNotMatch(html, /maquina-b (?:de|\()/, `${idioma}: la que sube no se avisa`);
+  }
+  // una máquina que no sube nada desde más de una semana antes de un día no cuenta para ese día
+  const vieja = espejo({ 'maquina-a': { '2026-10-20': dia('2026-10-20') }, 'maquina-b': { '2026-11-09': dia('2026-11-09'), '2026-11-02': dia('2026-11-02') } });
+  const ana3 = WD().resumen(WD().armarTabla(WD().leerJornadas(vieja), { ayer: '2026-11-09' }), PEOPLE).personas.find((p) => p.persona === 'ana@acme.example');
+  assert.strictEqual(ana3.dias['2026-11-05'].estado, 'sin_actividad');
 });
 
 // 🔴 Falla con (10/12): una persona cuya máquina cambió de carpeta en el buzón salía «no medido»: la carpeta nueva no estaba
@@ -903,6 +920,7 @@ test('OH28 Huella_MismaMaquina_MismaPersona_ElDiaCuentaUnaVez', () => {
   });
   const lugar = (m, huella) => { fs.mkdirSync(path.join(dir, m, 'registros'), { recursive: true }); fs.writeFileSync(path.join(dir, m, 'registros', 'place.json'), JSON.stringify({ day: '2026-11-10', machine_id: { fingerprint: huella } })); };
   lugar('maquina-a', 'aaaaaaaaaaaaaaaa'); lugar('maquina-a-nueva', 'aaaaaaaaaaaaaaaa'); lugar('maquina-z', 'ffffffffffffffff');
+  const lugar2 = (d, m, huella) => { fs.mkdirSync(path.join(d, m, 'registros'), { recursive: true }); fs.writeFileSync(path.join(d, m, 'registros', 'place.json'), JSON.stringify({ day: '2026-11-10', machine_id: { fingerprint: huella } })); };
   const people = { machines: { 'maquina-a': PEOPLE.machines['maquina-a'] } };
   const r = WD().resumen(WD().armarTabla(WD().leerJornadas(dir), { ayer: '2026-11-09' }), people);
   const ana = r.personas.find((p) => p.persona === 'ana@acme.example');
@@ -913,4 +931,10 @@ test('OH28 Huella_MismaMaquina_MismaPersona_ElDiaCuentaUnaVez', () => {
   // una carpeta oculta sigue oculta aunque tenga la huella de una asignada
   const oculta = WD().resumen(WD().armarTabla(WD().leerJornadas(dir), { ayer: '2026-11-09' }), { ...people, hidden_machines: { 'maquina-a-nueva': { reason: 'not-team', hidden_by: 'lider@acme.example', hidden_on: '2026-11-02' } } });
   assert.deepStrictEqual(oculta.personas.find((p) => p.persona === 'ana@acme.example').maquinas, ['maquina-a']);
+  // la misma huella con tokens distintos ese día: son dos máquinas (una copia de la misma imagen) y cuentan las dos
+  const copia = espejo({ 'maquina-a': { '2026-11-09': dia('2026-11-09', { arnes: 3600, sesion: 3600, lectura: 1000, escritura: 0 }) }, 'maquina-a-copia': { '2026-11-09': dia('2026-11-09', { arnes: 7200, sesion: 7200, lectura: 500, escritura: 0 }) } });
+  lugar2(copia, 'maquina-a', 'aaaaaaaaaaaaaaaa'); lugar2(copia, 'maquina-a-copia', 'aaaaaaaaaaaaaaaa');
+  const ambas = WD().resumen(WD().armarTabla(WD().leerJornadas(copia), { ayer: '2026-11-09' }), people).personas.find((p) => p.persona === 'ana@acme.example');
+  assert.strictEqual(ambas.tokens, 1500);
+  assert.deepStrictEqual(ambas.dias['2026-11-09'], { estado: 'medido', segundos: 3600 + 7200, sumado: true });
 });

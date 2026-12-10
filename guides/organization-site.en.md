@@ -533,15 +533,16 @@ and the tokens without cache per week. A week not measured stays empty and says 
 over a bar shows its value. The cards at the top carry an arrow against the previous week, only if both were measured.
 The machines that upload runs but no day of hours (an old harness) go in a single notice, with the list: the harness
 needs an update on them. A folder with only logs (a lab machine, an old name) uploads no runs and gives no notice. One
-with no runs in more than 30 days goes in a note as an old machine, with its last upload. If none of a person's machines
-has uploaded anything in more than 2 days, another notice names that person with the last upload.
+with no runs in more than 30 days goes in a note as an old machine, with its last upload. A machine that has uploaded
+nothing in more than 2 working days goes in another notice, with its person and the day its data reaches.
 
 **Below, folded, the day-by-day table.** First one row per person with the hours of each day: the hours with at least
-one agent working on any of their machines, so two machines working the same hour count as one and a day never goes
-over 24 h. For that, each machine uploads its time ranges for the day. If one of their machines has an older harness
+one agent working on any of their machines, so two machines working the same hour count as one. For that, each machine
+uploads its time ranges for the day. If one of their machines has an older harness
 and does not upload them, that day's hours are added up and the cell says "added up, may overlap". A day without hours
-says what happened: "—" no activity (their machines uploaded later and there was no session that day: no agent work, a
-holiday or the machine was off), "not uploaded" (none has uploaded anything for that day yet), "hours not measured"
+says what happened: "—" no activity (their machines already uploaded that day and there was no session: no agent work,
+a holiday or the machine was off), "not uploaded" (one of their machines has not uploaded that day yet; one that has
+uploaded nothing since a week before does not count), "hours not measured"
 (there were sessions, but their hours were not recorded) or "not measured". Saturdays and Sundays are shaded; holidays
 are not told apart, because the site has no calendar. Inside, folded again, the usual one by machine. It is a table of the last 30 days, one column per machine and a total row per day. The day is each machine's own day
 (its time zone), and only closed days arrive: today is watched in the office. Each cell has:
