@@ -93,6 +93,112 @@ test('V5 Apagado_PasadoElTope_NoAnota', () => {
   assert.strictEqual(r.lineas.length, 0);
 });
 
+// El gancho entero con un motor falso: ninguna de estas pruebas lanza el de verdad ni gasta un modelo. Si el gancho
+// dejara de usar el motor falso, el de verdad no encuentra la carpeta de los revisores y sale sin llamar a nadie.
+const REVISOR = 'tycon-silent-failure-hunter';
+const CANARIOS = VIDA.canariosDe(REVISOR);
+function conMotorFalso(t, motor) {
+  const antes = { TYCON_NO_LIVENESS_PRECOMMIT: process.env.TYCON_NO_LIVENESS_PRECOMMIT, TYCON_AGENTS_DIR: process.env.TYCON_AGENTS_DIR };
+  delete process.env.TYCON_NO_LIVENESS_PRECOMMIT;
+  process.env.TYCON_AGENTS_DIR = path.join(os.tmpdir(), `vida-sin-revisores-${process.pid}`, 'no-existe');
+  const escrito = [];
+  const original = console.error;
+  console.error = (...a) => { escrito.push(a.join(' ')); };
+  const llamadas = [];
+  let codigo;
+  try {
+    codigo = VIDA.main([`agents/${REVISOR}.md`], { correr: (args) => { llamadas.push(args); return motor(args); } });
+  } finally {
+    console.error = original;
+    for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    // lo que el motor falso escribió, por su ruta exacta
+    for (const args of llamadas) fs.rmSync(args[args.indexOf('--json') + 1], { force: true });
+  }
+  assert.ok(llamadas.length > 0, 'el gancho usó el motor falso');
+  return { codigo, texto: escrito.join('\n'), llamadas };
+}
+const reporteDe = (args) => args[args.indexOf('--json') + 1];
+const sinReporte = (salida = '') => () => ({ code: 1, infra: null, salida });
+/** Un reporte con cada canario: verde, salvo los que se pasan aparte. */
+function reporte(args, aparte = {}) {
+  const results = {};
+  for (const id of CANARIOS) results[`${REVISOR}::${id}`] = { tools: { claude: aparte[id] || { pass: true } } };
+  fs.writeFileSync(reporteDe(args), JSON.stringify({ results }));
+  return { code: 0, infra: null, salida: '' };
+}
+
+// 🔴 Falla con: un motor que corrió y no dejó su reporte leído como «sigue vivo».
+test('V9 MotorSinReporte_Frena', (t) => {
+  const r = conMotorFalso(t, sinReporte('advisor-runner: algo se rompió antes de escribir\n    at Object.<anonymous> (x.js:1:1)\n'));
+  assert.strictEqual(r.codigo, 1, r.texto);
+  assert.match(r.texto, /no dejó su reporte/);
+  assert.match(r.texto, /algo se rompió antes de escribir/, 'el cartel muestra lo que dijo el motor');
+  assert.doesNotMatch(r.texto, /at Object/, 'sin los renglones de la pila');
+  assert.doesNotMatch(r.texto, /sigue vivo/);
+  assert.doesNotMatch(r.texto, /TYCON_NO_LIVENESS_PRECOMMIT/, 'el cartel no dicta el apagado');
+});
+
+// 🔴 Falla con: un reporte ilegible, sin resultados o sin los canarios leído como «sin rojos».
+test('V10 ReporteIlegibleSinResultadosOSinCanarios_Frena', (t) => {
+  for (const contenido of ['{ esto no es json', '{}', '{"results": null}', '{"results": []}', '{"results": {}}']) {
+    const r = conMotorFalso(t, (args) => { fs.writeFileSync(reporteDe(args), contenido); return { code: 0, infra: null, salida: '' }; });
+    assert.strictEqual(r.codigo, 1, `${contenido}: ${r.texto}`);
+    assert.match(r.texto, /no dejó su reporte|no midió/);
+  }
+  const uno = conMotorFalso(t, (args) => reporte(args, { [CANARIOS[0]]: { pass: null } }));
+  assert.strictEqual(uno.codigo, 1, uno.texto);
+  assert.match(uno.texto, new RegExp(`no midió ${CANARIOS[0]} \\(sin veredicto\\)`));
+});
+
+// 🔴 Falla con: frenar el commit de todos cuando el motor no pudo correr (sin claude, sin sesión, timeout), o dejar
+// pasar una caída cualquiera porque su salida trae «ENOENT» o «401» sueltos.
+test('V11 NoPudoCorrer_AvisaYDejaPasar_UnaCaidaFrena', (t) => {
+  for (const motor of [() => ({ code: -1, infra: 'spawnSync node ETIMEDOUT', salida: '' }),
+    sinReporte('Error: spawn claude ENOENT'), sinReporte('Error: not logged in')]) {
+    const r = conMotorFalso(t, motor);
+    assert.strictEqual(r.codigo, 0, r.texto);
+    assert.match(r.texto, /no se pudo medir/);
+  }
+  const caida = conMotorFalso(t, sinReporte("advisor-runner: los revisores salen de /x/arnes--wt-T401/agents\nError: ENOENT: no such file or directory, open 'agents/x.md'"));
+  assert.strictEqual(caida.codigo, 1, caida.texto);
+});
+
+// 🔴 Falla con: un reporte verde que deja de pasar, o un canario salteado con su constancia que frena.
+test('V12 ReporteVerde_Pasa_SalteadoAvisa', (t) => {
+  const verde = conMotorFalso(t, (args) => reporte(args));
+  assert.strictEqual(verde.codigo, 0, verde.texto);
+  assert.match(verde.texto, /sigue vivo/);
+  const salteado = conMotorFalso(t, (args) => reporte(args, { [CANARIOS[0]]: { skipped: true, motivo: 'engram no está en el PATH' } }));
+  assert.strictEqual(salteado.codigo, 0, salteado.texto);
+  assert.match(salteado.texto, /no se pudo medir .*engram no está en el PATH/);
+  assert.doesNotMatch(salteado.texto, /sigue vivo/);
+});
+
+// 🔴 Falla con: un rojo de criterio cuya confirmación corrió sin reporte, dejado pasar.
+test('V13 ConfirmacionSinReporte_Frena', (t) => {
+  const r = conMotorFalso(t, (args) => (args.includes('--liveness')
+    ? reporte(args, { [CANARIOS[0]]: { pass: false, clase: 'criterio' } })
+    : { code: 1, infra: null, salida: 'la confirmación se cortó' }));
+  assert.strictEqual(r.llamadas.length, 2, 'corrió la confirmación');
+  assert.strictEqual(r.codigo, 1, r.texto);
+  assert.match(r.texto, /la confirmación corrió .* pero no dejó su reporte/);
+  assert.match(r.texto, new RegExp(`Caso: ${REVISOR}::${CANARIOS[0]}`));
+  assert.match(r.texto, /la confirmación se cortó/);
+});
+
+// 🔴 Falla con: el reporte de una ejecución anterior leído como el de ésta.
+test('V14 ReporteViejo_NoPasaPorElDeEstaEjecucion', (t) => {
+  const dirs = [];
+  const r = conMotorFalso(t, (args) => { dirs.push(path.dirname(reporteDe(args))); return reporte(args); });
+  assert.strictEqual(r.codigo, 0, r.texto);
+  // cada chequeo escribe en una carpeta nueva que se borra al terminar: el reporte verde de recién no queda
+  assert.ok(!fs.existsSync(dirs[0]), 'la carpeta del chequeo anterior ya no está');
+  const otra = conMotorFalso(t, (args) => { dirs.push(path.dirname(reporteDe(args))); return sinReporte()(); });
+  assert.notStrictEqual(dirs[1], dirs[0]);
+  assert.strictEqual(otra.codigo, 1, otra.texto);
+  assert.match(otra.texto, /no dejó su reporte/);
+});
+
 // 🔴 Falla con: los reportes del motor en una ruta fija de `/tmp` (no existe en Windows y la comparten todas las sesiones
 // de la máquina), una carpeta que queda después del chequeo, o un borrado que alcanza la carpeta de otra sesión.
 test('V6 Reportes_EnCarpetaPropia_SeBorraSoloLaSuya', (t) => {
