@@ -293,7 +293,7 @@
         },
         {
           "camino": "no-pude-contar",
-          "dispara": "el estado de las sesiones de la máquina no se puede leer"
+          "dispara": "el estado de las sesiones de la máquina no se puede leer, o el candado de las aperturas no se puede tomar (otra apertura lo tiene más de 5 s, o falla al crearlo)"
         },
         {
           "camino": "no-pude-anotar",

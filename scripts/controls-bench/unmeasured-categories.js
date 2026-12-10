@@ -15,10 +15,9 @@
  * revisores. El aviso ya sabe hacerlo bien con "salteados por MCP ausente (constancia, no verde)"; estos dos,
  * sin esta pieza, no.
  *
- * 🔴 POR QUÉ ES UN ARCHIVO APARTE, y no una función adentro de `advisor-runner.js`: requerir el corredor ARRANCA el
- * banco entero (no tiene guarda de "sólo si me ejecutan" — es el mismo motivo por el que `advisor-runner.js --help`
- * dispara una corrida completa en vez de imprimir ayuda). La lógica que hay que poder probar barato tiene que vivir
- * afuera. Mismo criterio, y mismo vecindario, que `report-name.js`.
+ * 🔴 POR QUÉ ES UN ARCHIVO APARTE, y no una función adentro de `advisor-runner.js`: el corredor arma al cargarse su
+ * configuración y sus listas de casos. La lógica que hay que poder probar barato vive afuera. Mismo criterio, y mismo
+ * vecindario, que `report-name.js`.
  *
  * 🔴 POR QUÉ LO USAN LOS DOS LADOS —el que escribe el reporte y el que lo lee—: si sólo lo aplicara el productor, un
  * reporte ya escrito seguiría mintiendo hasta la próxima corrida nocturna. El consumidor lo deriva de `tool` y

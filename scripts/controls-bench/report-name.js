@@ -11,10 +11,8 @@
  * Acá el alcance de la corrida DECIDE el nombre; no hay forma de pisar la foto completa sin pedirlo explícitamente.
  *
  * ── POR QUÉ ES UN ARCHIVO APARTE ────────────────────────────────────────────────────────────────
- * `advisor-runner.js` no tiene guarda `require.main === module`: requerirlo ARRANCA el banco
- * completo de los 28 revisores (el mismo gotcha que hace que `advisor-runner.js --help` dispare
- * una corrida entera). Así que la lógica que hay que poder probar barato vive acá, donde un test
- * puede requerirla sin gastar una sola llamada al modelo.
+ * `advisor-runner.js` arma al cargarse su configuración, su aislamiento y sus listas de casos. La lógica que hay que
+ * poder probar barato vive acá, donde un test la requiere sin cargar el corredor ni gastar una llamada al modelo.
  */
 const crypto = require('crypto');
 

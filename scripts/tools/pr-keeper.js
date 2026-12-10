@@ -99,6 +99,8 @@ const claveDe = (repo) => [repo.org, repo.project, repo.repo].filter((v) => v !=
 // un archivo por pedido: la clave del repo sin barras ni espacios, y el número
 const archivoDe = (home, clave, n) => path.join(prsDe(home), `${encodeURIComponent(clave)}#${Number(n)}.json`);
 // lo que llega de la plataforma va al contexto de un agente: en una línea, sin invisibles ni `<>`
+/** «a», «a y b», «a, b y c». */
+const asList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
 const limpio = (t, n) => String(t || '').replace(/#{2,}/g, '#').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, n);
 const esBot = (a) => /\[bot\]$|^app\/|^(dependabot|renovate)\b/i.test(String(a || ''));
 
@@ -326,7 +328,7 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
   const cerrar = (r) => {
     // lo que no pudo leer, a la coordinadora: una vez mientras diga lo mismo
     if (problems.length) {
-      const texto = limpio(problems.join(' · '), 400);
+      const texto = limpio(problems.join(' · '), 600);
       try { avisar(`lectura:${texto}`, `el cuidador de pedidos no pudo leer: ${texto}`); } catch (e) { problems.push(`no pude guardar un aviso (${e.code || e.message})`); }
     }
     // lo enviado que ya no está vigente se olvida: si vuelve, es otra noticia
@@ -365,13 +367,20 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
   // cada intento queda anotado antes de hacerlo: si no se puede anotar, no se arregla nada en esta vuelta
   const guardarArreglos = () => { try { escribirJson(arreglosDe(home), arreglos); return true; } catch (err) { problems.push(`no pude anotar los arreglos (${err.code || err.message})`); return false; } };
   if (!guardarArreglos()) cupo.quedan = 0;
+  // los repos que no se pudieron leer, juntos por lo que dijo la lectura: sin un programa, todos los de esa plataforma
+  // dicen lo mismo, y se dice una vez con la lista de repos
+  const unread = new Map();
   for (const repo of declarados.repos) {
     const clave = claveDe(repo);
     // una lectura que quedó en la foto sin que la foto declare el repo es de otra vuelta
     const r = Array.isArray(foto.repos) && foto.repos.includes(clave) ? foto.lecturas[clave] : null;
     if (!r) { problems.push(`${limpio(repo.repo, 60)}: la lectura no lo trae`); continue; }
     if (r.reason === 'no_soportado') { problems.push(`${limpio(repo.repo, 60)}: su plataforma no lista pedidos, no lo miro`); continue; }
-    if (!r.ok || !Array.isArray(r.value)) { problems.push(`${limpio(repo.repo, 60)}: ${limpio(r.detail || r.reason, 160)}`); continue; }
+    if (!r.ok || !Array.isArray(r.value)) {
+      const reason = limpio(r.detail || r.reason, 220);
+      unread.set(reason, [...(unread.get(reason) || []), limpio(repo.repo, 60)]);
+      continue;
+    }
     const guardados = guardadosDe(home, clave);
     const vistos = new Set();
     for (const p of r.value) {
@@ -419,6 +428,7 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
       } else if (estado !== 'open') problems.push(`pedido ${Number(n)} (${limpio(repo.repo, 60)}): no pude leer si entró (${limpio((x && (x.detail || x.reason)) || 'sin estado', 120)})`);
     }
   }
+  problems.unshift(...[...unread].map(([reason, repos]) => `${asList(repos)}: ${reason}`));
   return cerrar({ open: abiertos, closed: cerrados });
 }
 

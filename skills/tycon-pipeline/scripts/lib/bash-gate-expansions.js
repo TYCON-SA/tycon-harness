@@ -657,27 +657,8 @@ function contenidoDelArchivo(c, args, tramo, abs) {
   return correr(c, ['-tf', abs(archivo)]);
 }
 
-/** Lo que se llama como una constancia adentro de una carpeta, en rutas relativas; null si no se pudo revisar entera. */
-function nombresDeConstancia(dir, tope = 20000) {
-  const out = [];
-  const pendientes = [''];
-  let vistos = 0;
-  while (pendientes.length) {
-    const rel = pendientes.shift();
-    let entradas;
-    try { entradas = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch (_) { return null; }
-    for (const e of entradas) {
-      if (++vistos > tope) return null;
-      const r = path.join(rel, e.name);
-      if (/^control-changes|^exemptions\.jsonl$/i.test(e.name)) out.push(r);
-      let carpeta = e.isDirectory();
-      // un enlace a una carpeta se sigue (`cp -L`, `rsync -L`); el tope corta un enlace que vuelve sobre sí
-      if (e.isSymbolicLink()) { try { carpeta = fs.statSync(path.join(dir, r)).isDirectory(); } catch (_) { carpeta = false; } }
-      if (carpeta && e.name !== '.git') pendientes.push(r);
-    }
-  }
-  return out;
-}
+// vive en bash-gate-constancy-names.js, para que este módulo quede debajo del tope de tamaño
+const { nombresDeConstancia } = require('./bash-gate-constancy-names.js');
 
 // lo que el shell pone delante de un comando sin cambiar cuál corre: `{`, `then`, `do`, `!`, `xargs` con sus opciones
 const PALABRA_DEL_SHELL = /^(?:(?:\{|then|do|else|elif|if|while|until|!|time)\s+|xargs\s+(?:(?:-[InLPdEs]\s+\S+|-\S+)\s+)*)/;
