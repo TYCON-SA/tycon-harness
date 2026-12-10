@@ -3508,6 +3508,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/session-modes.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/session-names.test.js",
       "requiere": []
     },
