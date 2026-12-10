@@ -151,6 +151,15 @@ delega nada.
 | `adhoc-lane:guardado-ajeno` | `marker.js adhoc allow-foreign-save --for-session <sesión>` |
 | `escape:TYCON_STATUS_GATE`, `escape:set-autonomous`, `escape:cerrar-la-ejecucion`, `escape:cerrar-como-deuda`, `escape:rojo-esperado-de-la-matriz` | el perfil las acepta, pero su comando corre sólo en la sesión que trabaja y la coordinadora no tiene cómo firmarlas desde su pestaña: hasta que tengan esa vía, las sigue aprobando una persona. Una ejecución perdida la cierra la coordinadora con `lost-run` |
 
+**Una firma sobre un archivo, para otra sesión.** La coordinadora no escribe en los repos. Por eso una firma sobre un
+archivo de un repo (`marker.js sign-file <firma> <archivo>`) la pide siempre para la sesión que lo va a escribir, con
+`--for-session <sesión>` al final. Las de trámite salen solas. Las que son sólo del dueño, como
+`escape:dod_runtime_exempt`, `escape:advisors_exempt` o `escape:story-skill-bypass`, le llegan en la pestaña de la
+coordinadora: no tiene que ir a la de la sesión. La constancia la usa sólo el próximo Edit o Write de esa sesión sobre
+ese archivo, una vez y dentro de 30 minutos. Sin `--for-session`, o con la sesión de la coordinadora, el freno y el
+guion la niegan antes del cuadro: a nombre de la coordinadora no le serviría a nadie. El aviso nombra la sesión que trabaja en la copia del archivo y da el
+comando exacto.
+
 Quedan sólo del dueño, aunque un perfil las liste: `control-change` y todo el nivel 3 (`escape:TYCON_NEW_NAMES`,
 `emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change`, `escape:global-git-config`, y las retiradas `escape:TYCON_SAFETY_OFF` y
 `escape:TYCON_PROD_LINT`, que ya no apagan nada); `designation-set`,
