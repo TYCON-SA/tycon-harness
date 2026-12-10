@@ -701,14 +701,41 @@ function swapLine(s) {
 // Los procesos del usuario cerca del tope (desde este porcentaje): con el tope no arranca ningún comando, ni los ganchos ni
 // los frenos. Pasó con varios pases adversariales a la vez y una prueba colgada.
 const PROCS_HIGH_PCT = 70;
-// Lo que lee de más el comando `status`: la memoria de intercambio y los procesos. El aviso de cada turno y el freno del
-// cierre no corren `sysctl` ni `ps`.
-const STATUS_READS = Object.freeze({ swap: true, procs: true });
+// Lo que lee de más el comando `status`: la memoria de intercambio, los procesos y los huérfanos que comen CPU. El aviso de
+// cada turno y el freno del cierre no corren `sysctl` ni `ps`.
+const STATUS_READS = Object.freeze({ swap: true, procs: true, orphans: true });
 // La lectura de los procesos del usuario para `status`: `{ used, max, pct, why }`. Como la memoria de intercambio, sólo la
 // pide el comando `status` (`opts.procs`).
 function procsOf(opts) {
   if (!opts.procs && !opts.readProcs) return null;
   try { return (opts.readProcs || require('./heavy-turn.js').userProcs)() || { used: null, max: null, pct: null, why: 'sin respuesta' }; } catch (e) { return { used: null, max: null, pct: null, why: oneLine(e.message) }; }
+}
+// Los procesos huérfanos que comen CPU, para `status` (`opts.orphans`): `{ groups, why }`. Como los procesos del usuario,
+// sólo los lee el comando `status`.
+function orphansOf(opts) {
+  if (!opts.orphans && !opts.readOrphans) return null;
+  try { return (opts.readOrphans || require('./heavy-turn.js').orphanHogs)() || { groups: null, why: 'sin respuesta' }; } catch (e) { return { groups: null, why: oneLine(e.message) }; }
+}
+const ORPHAN_PIDS_SHOWN = 5;
+const ORPHAN_GROUPS_SHOWN = 5;
+// La edad de un huérfano: en minutos hasta la hora, después en horas y en días.
+const ageText = (min) => (min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}` : `${Math.floor(min / 1440)} d${Math.floor((min % 1440) / 60) ? ` ${Math.floor((min % 1440) / 60)} h` : ''}`);
+// Una línea por programa con huérfanos comiendo CPU: cuántos, la edad, la CPU y los pids (nunca la línea de comando).
+// Sin huérfanos, nada; sin poder medir, «no medido» con el motivo.
+function orphansLines(s) {
+  const o = s.orphans;
+  if (!o) return [];
+  if (!o.groups) return [`Procesos huérfanos comiendo CPU: no medido (${oneLine(o.why || 'sin motivo').slice(0, 120)})`];
+  const lines = o.groups.slice(0, ORPHAN_GROUPS_SHOWN).map((g) => {
+    const one = g.count === 1;
+    const age = g.minAgeMin === g.maxAgeMin ? ageText(g.minAgeMin)
+      : g.maxAgeMin < 60 ? `${g.minAgeMin}-${g.maxAgeMin} min` : `${ageText(g.minAgeMin)} a ${ageText(g.maxAgeMin)}`;
+    const shown = g.pids.slice(0, ORPHAN_PIDS_SHOWN).join(', ');
+    const more = g.pids.length > ORPHAN_PIDS_SHOWN ? ` y ${g.pids.length - ORPHAN_PIDS_SHOWN} más` : '';
+    return `${g.count} ${one ? 'proceso' : 'procesos'} «${g.name}» ${one ? 'huérfano' : 'huérfanos'}, ${age}, ~${g.cpuPct} % CPU${one ? '' : ' cada uno'} (pid ${shown}${more})`;
+  });
+  if (o.groups.length > ORPHAN_GROUPS_SHOWN) lines.push(`… y huérfanos comiendo CPU de ${o.groups.length - ORPHAN_GROUPS_SHOWN} programas más`);
+  return lines;
 }
 // La línea de los procesos, o null: medidos y lejos del tope no dice nada.
 function procsLine(s) {
@@ -1042,7 +1069,7 @@ function status(opts = {}) {
     now, overlaps, working, waiting, quiet, agentSilent, busySilent, backgroundStalled, passWaiting, suiteWaiting, outsideWaiting, stopped, cap: r.max_working, storiesCap: r.max_stories_in_cycle, adversarial, stalled, asking,
     // lo que espera revisión, de la foto del arranque: para mostrar, nunca para decidir
     review: RL.leerFoto(stateDir(home), now), reviewCap: r.max_awaiting_review,
-    retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts),
+    retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts), orphans: orphansOf(opts),
     suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, gates, turnReserve, turnGrant,
     signatures, plansWaiting: planWaits, pendingDesignation,
     unnamed, problems,
@@ -1093,6 +1120,7 @@ function statusText(s) {
   if (swap) lines.push(swap);
   const procs = procsLine(s);
   if (procs) lines.push(procs);
+  lines.push(...orphansLines(s));
   const passText = (a) => `pase adversarial de ${a.storyId ? `la ${a.storyId}` : 'una sesión sin story'} (${a.session}, desde las ${hhmm(a.since)})`;
   const h = s.heavyTurn;
   // con una ejecución grande, si entra la segunda; con dos, las dos
@@ -3771,26 +3799,53 @@ function launchedBy({ home, sid }) {
 }
 
 // Una apertura por vez en la máquina: dos `open` juntos elegían el mismo nombre de la lista y la segunda anotación de
-// `opened` pisaba la primera. La otra espera su turno; un candado de hace más de dos minutos es de una apertura que murió.
+// `opened` pisaba la primera. El freno del tope de sesiones (scripts/hooks/session-cap-guard.js) y `close` leen y escriben
+// esa lista bajo este mismo candado. La otra espera su turno; un candado de hace más de dos minutos es de una apertura
+// que murió. Si no lo toma devuelve `{ ok: false, code, message }`: `busy` (venció la espera) o `lock-error`.
 const OPEN_LOCK_STALE_MS = 120000;
 const OPEN_LOCK_WAIT_MS = LAUNCH_TIMEOUT_MS + 15000;
+// `close` espera poco: sin el candado, la sesión cerrada sólo cuenta de más hasta que vence su renglón
+const CLOSE_LOCK_WAIT_MS = 2000;
+// En Windows, crear la carpeta mientras otro proceso (o el antivirus) termina de borrarla da EPERM, EACCES o EBUSY: es
+// «todavía está», no una falla
+const LOCK_BUSY_CODES = process.platform === 'win32' ? ['EEXIST', 'EPERM', 'EACCES', 'EBUSY'] : ['EEXIST'];
 function withOpenLock(home, waitMs, fn) {
   // al lado de la carpeta de la coordinadora y no adentro: con esa carpeta sin permiso de escritura se abre igual y se
   // avisa que no se pudo anotar
   const lock = path.join(stateDir(home), 'coordination-open.lock');
-  try { fs.mkdirSync(stateDir(home), { recursive: true }); } catch (e) { return { ok: false, message: `No pude preparar ${stateDir(home)} (${e.code || e.message}): no la abrí.` }; }
+  try { fs.mkdirSync(stateDir(home), { recursive: true }); } catch (e) { return { ok: false, code: 'lock-error', message: `No pude preparar ${stateDir(home)} (${e.code || e.message}): no la abrí.` }; }
   const until = Date.now() + waitMs;
+  const pausa = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+  let mio = null;
   for (;;) {
-    try { fs.mkdirSync(lock); break; } catch (e) {
-      if (e.code !== 'EEXIST') return { ok: false, message: `No pude tomar el candado de las aperturas (${e.code}): no la abrí.` };
+    try { fs.mkdirSync(lock); mio = fs.statSync(lock); break; } catch (e) {
+      if (!LOCK_BUSY_CODES.includes(e.code)) return { ok: false, code: 'lock-error', message: `No pude tomar el candado de las aperturas (${e.code}): no la abrí.` };
       let age = 0;
-      try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { continue; }
-      if (age > OPEN_LOCK_STALE_MS) { try { fs.rmdirSync(lock); } catch { /* otro lo soltó */ } continue; }
-      if (Date.now() >= until) return { ok: false, message: 'Otra apertura de sesión sigue en curso en esta máquina: no la abrí. Probá de nuevo en unos segundos.' };
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+      let leido = true;
+      try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch (s) { if (s.code === 'ENOENT') continue; leido = false; }
+      if (leido && age > OPEN_LOCK_STALE_MS) {
+        // el robo lo gana uno solo: renombrarlo es atómico, y el que llega segundo no lo encuentra. Si lo renombrado
+        // resulta nuevo (otro lo robó y lo volvió a tomar entre medio), se devuelve a su lugar
+        const robado = `${lock}.viejo-${process.pid}-${Date.now()}`;
+        try {
+          fs.renameSync(lock, robado);
+          if (Date.now() - fs.statSync(robado).mtimeMs > OPEN_LOCK_STALE_MS) fs.rmdirSync(robado);
+          else fs.renameSync(robado, lock);
+        } catch { /* otro lo robó o lo soltó: se vuelve a probar */ }
+        continue;
+      }
+      if (Date.now() >= until) return { ok: false, code: 'busy', message: 'Otra apertura de sesión sigue en curso en esta máquina: no la abrí. Probá de nuevo en unos segundos.' };
+      pausa();
     }
   }
-  try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* ya no está */ } }
+  try { return fn(); } finally {
+    // se suelta sólo si sigue siendo el propio: uno que tardó más de dos minutos pudo perderlo, y borrar el de otro deja
+    // entrar a un tercero
+    try {
+      const ahora = fs.statSync(lock);
+      if (ahora.ino === mio.ino && ahora.birthtimeMs === mio.birthtimeMs) fs.rmdirSync(lock);
+    } catch { /* ya no está */ }
+  }
 }
 
 // Los nombres que ya tienen rama `wt/<nombre>` en el repo: con un nombre de la lista y sin --branch, la sesión nueva
@@ -3877,11 +3932,21 @@ function reusable({ home, env, arnes, repo, name, branch, slot, live }) {
 
 // El mensaje cuando Claude Code no abrió una copia o un puesto por no estar aprobado: la carpeta queda, y dice cómo
 // aprobarla, cómo reintentar ahí y cómo soltarla si no se va a usar.
-function untrustedFolder({ name, repo, branch, slot, copy, where, said }) {
+function untrustedFolder({ name, repo, branch, slot, copy, where, said, mainApproved = false }) {
   const kind = slot ? `un puesto de ${repo}` : `una copia de ${repo}`;
   const q = pasteQuote;
   const retry = `node ${q(__filename)} open --name ${q(name)} --repo ${q(repo)}${branch ? ` --branch ${q(branch)}` : ''}${slot ? ' --slot' : ''} --reuse -- <el mismo encargo>`;
-  return `Claude Code no abrió la sesión: la carpeta ${where} (${kind}) no está aprobada en esta versión de Claude Code, que pide aprobar cada copia y cada puesto aparte, aunque la principal lo esté.${said} La aprueba una persona una vez: cd ${q(where)} y claude, aceptá si pregunta y salí con /exit. Después volvé a abrir la sesión en esa misma carpeta: ${retry}. ${leftBehind({ slot, copy })} No reintenté.`;
+  // con la principal ya aprobada, el click no cambia nada: esta versión pide la copia aparte, y la aprueba una persona
+  const how = mainApproved
+    ? 'La principal ya está aprobada y esta versión pide la copia aparte: la aprueba una persona una vez'
+    : `${byClick(repo)} Si aun así no abre, la aprueba una persona una vez`;
+  return `Claude Code no abrió la sesión: la carpeta ${where} (${kind}) no está aprobada en esta versión de Claude Code.${said} ${how}: cd ${q(where)} y claude, aceptá si pregunta y salí con /exit. Después volvé a abrir la sesión en esa misma carpeta: ${retry}. ${leftBehind({ slot, copy })} No reintenté.`;
+}
+
+// Cómo la aprueba el dueño sin consola: con un click en el cuadro de la coordinadora, para el repo y todas sus copias
+// (trust-folder.js anota la carpeta principal con la forma que lee la terminal)
+function byClick(folder) {
+  return `El dueño la aprueba con un click, para el repo y sus copias: en la sesión de la coordinadora corré node ${pasteQuote(path.join(__dirname, 'trust-folder.js'))} approve ${pasteQuote(folder)} y contestá el cuadro.`;
 }
 
 // El modo de trabajo al encargar (scripts/lib/work-mode-choice.js), detrás de su LIVE: apagado hasta la salida de los
@@ -4086,9 +4151,12 @@ function openNow(opts) {
       if (slot) { try { workSlots.noteAccepted({ home, folder: slot.path, accepted: false }); } catch { /* el registro sólo ordena la preferencia */ } }
       const line = untrustedSaid(out);
       const said = line ? ` Claude Code dijo: «${line}».` : '';
-      if (!slot && !copy) return fail(`La carpeta ${where} todavía no está aprobada para Claude Code: la abre el dueño una vez. Mientras tanto, la sesión la abre el dueño y yo le doy el encargo.${said}`);
+      if (!slot && !copy) return fail(`La carpeta ${where} todavía no está aprobada para Claude Code. ${byClick(where)} Mientras tanto, la sesión la abre el dueño y yo le doy el encargo.${said}`);
       soltarPendiente();
-      return no(untrustedFolder({ name, repo: opts.repo, branch: opts.branch, slot, copy, where, said }));
+      // si la principal ya está aprobada, aprobarla con el click no cambia nada (trust-folder.js lo mira igual que la terminal)
+      let mainApproved = false;
+      try { mainApproved = require('./trust-folder.js').estado({ casa: home, env, carpeta: opts.repo }).aprobada === true; } catch { /* sin saberlo, se ofrece el click */ }
+      return no(untrustedFolder({ name, repo: opts.repo, branch: opts.branch, slot, copy, where, said, mainApproved }));
     }
     return fail(`El lanzador falló: ${first || (r.signal ? `lo cortó la señal ${r.signal}` : `salió con código ${r.status}`)}. No reintenté.${launchedWith(launcher)}`);
   }
@@ -4576,12 +4644,18 @@ function close(opts = {}) {
   // hereda (la reconoce también por la hora de arranque)
   let unlaunched = '';
   try { pruneLaunched({ home, now, drop: name, sessions }); } catch (e) { unlaunched = ` No pude sacarla de las que abrió la coordinadora (${e.code || e.message}).`; }
-  // sin leer la lista no se la reescribe: vacía, el tope dejaría de contar a las recién abiertas
-  const openedProblems = [];
-  const opened = recentOpened(home, now, openedProblems);
-  if (openedProblems.length) return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude leer las abiertas (${openedProblems[0]}): sigue contando para el tope hasta que venza.${unlaunched}`) };
-  try { writeJson(openedFile(home), opened.filter((o) => o.name !== name)); } catch (e) {
-    return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude sacarla de las abiertas (${e.code || e.message}).${unlaunched}`) };
+  // sin leer la lista no se la reescribe: vacía, el tope dejaría de contar a las recién abiertas (adentro del candado)
+  // bajo el candado de las aperturas: sin él, reescribir la lista puede pisar la que el freno del tope o `open` acaban de
+  // anotar, y esa sesión dejaría de contar. Sin candado, el renglón queda y vence solo a los diez minutos
+  const sacada = withOpenLock(home, CLOSE_LOCK_WAIT_MS, () => {
+    const problemas = [];
+    const lista = recentOpened(home, now, problemas);
+    if (problemas.length) return { problema: problemas[0], leer: true };
+    try { writeJson(openedFile(home), lista.filter((o) => o.name !== name)); return { ok: true }; } catch (e) { return { problema: e.code || e.message }; }
+  });
+  if (sacada.problema || sacada.ok === false) {
+    const que = sacada.leer ? 'leer las abiertas' : 'sacarla de las abiertas';
+    return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude ${que} (${sacada.problema || sacada.message}): sigue contando para el tope hasta que venza.${unlaunched}`) };
   }
   if (unlaunched) return { ok: true, closed: true, message: oneLine(`Cerré «${name}»: quedó limpia, sin nada pendiente.${unlaunched}`) };
   return { ok: true, closed: true, message: sinCarpeta ? `Cerré «${name}», que ya no corría.${nota}` : `Cerré «${name}»: quedó limpia, sin nada pendiente.` };
@@ -5240,6 +5314,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };

@@ -9,7 +9,8 @@
  * un pendiente en uno de esos archivos.
  *
  * Qué cuenta como abrir: comparado con el commit anterior, aparece una clave abierta que no estaba abierta (un renglón
- * nuevo, o uno tachado que vuelve a `- [ ]`), o una sección de propuesta pendiente con una clave que el archivo no tenía.
+ * nuevo, o uno tachado que vuelve a `- [ ]`), un renglón abierto más con una clave que ya estaba abierta (un código, un
+ * pendiente), o una sección de propuesta pendiente con una clave que el archivo no tenía.
  * No cuentan: reescribir el texto de un pendiente que ya estaba, cerrarlo, moverlo de lugar, los pasos de un pendiente
  * (con dos espacios o más adelante), ni cambiarle el estado a una propuesta. Por eso se compara por clave y no por
  * renglones agregados del diff. Un renglón abierto sin clave cuenta por su texto.
@@ -28,8 +29,10 @@ const { spawnSync } = require('child_process');
 
 const TODO = 'tasks/todo.md';
 const PROPOSALS = 'guides/guide-update-proposals.md';
-// una casilla abierta de primer nivel (hasta un espacio adelante), con cualquiera de las tres viñetas
-const ABIERTA = /^ ?[-*+] \[ \] (.*)$/;
+// una casilla abierta de primer nivel (hasta un espacio adelante), con cualquiera de las tres viñetas y uno o más
+// espacios o tabuladores después de la viñeta y de la casilla: la lectura que tenía el control de las aprobaciones de
+// la lista, retirado en T-639
+const ABIERTA = /^ ?[-*+][ \t]+\[ \][ \t]+(.*)$/;
 const CLAVE = /^\[([A-Za-z0-9._:-]+)\]/;
 const SECCION = /^## (.+)$/;
 // la marca que deja la mudanza en un archivo congelado
@@ -39,17 +42,21 @@ const congelado = (...textos) => textos.some((t) => String(t || '').includes(MAR
 const lineas = (t) => String(t || '').split(/\r?\n/);
 const normal = (t) => t.replace(/\s+/g, ' ').trim().slice(0, 200);
 
-/** Las claves abiertas de un `todo.md`: la clave entre corchetes, o el texto del renglón si no tiene. */
-function abiertasDeTodo(texto) {
-  const out = new Set();
+/** Cuántos renglones abiertos tiene cada clave de un `todo.md`: `Map<clave, cantidad>`. */
+function cuentasDeTodo(texto) {
+  const out = new Map();
   for (const l of lineas(texto)) {
     const m = l.match(ABIERTA);
     if (!m) continue;
     const c = m[1].match(CLAVE);
-    out.add(c ? c[1] : `texto:${normal(m[1])}`);
+    const k = c ? c[1] : `texto:${normal(m[1])}`;
+    out.set(k, (out.get(k) || 0) + 1);
   }
   return out;
 }
+
+/** Las claves abiertas de un `todo.md`: la clave entre corchetes, o el texto del renglón si no tiene. */
+const abiertasDeTodo = (texto) => new Set(cuentasDeTodo(texto).keys());
 
 // el estado de una propuesta va al final del título, después del último « — »: cambiarlo no la hace otra
 const ESTADO = /⏳|✅|❌|🟡|📝|PENDIENTE|DESCARTAD|IMPLEMENTAD|CERRAD|RESUELT|TENTATIVA/;
@@ -77,8 +84,9 @@ function abiertos(file, antes, despues) {
     const d = seccionesDePropuestas(despues);
     return [...d].filter(([k, pend]) => pend && !a.has(k)).map(([k]) => ({ kind: 'propuesta-guia', key: k }));
   }
-  const a = abiertasDeTodo(antes);
-  return [...abiertasDeTodo(despues)].filter((k) => !a.has(k)).map((k) => ({ kind: 'deuda', key: k }));
+  // un código, un pendiente: un segundo renglón abierto con la clave de uno que ya estaba también abre uno
+  const a = cuentasDeTodo(antes);
+  return [...cuentasDeTodo(despues)].filter(([k, n]) => n > (a.get(k) || 0)).map(([k]) => ({ kind: 'deuda', key: k }));
 }
 
 function git(repo, args) {

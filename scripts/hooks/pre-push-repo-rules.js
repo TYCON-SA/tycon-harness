@@ -16,6 +16,12 @@
  *
  * Salida: 0 deja salir · 1 frena (una regla en rojo, el tope, o no se pudo medir: lo que no se midió no es verde).
  * No hay variable para saltearlo; `TYCON_PRE_PUSH_RULES_CAP_MS` sólo baja el tope, para las pruebas.
+ *
+ * LAS PRUEBAS DE LO TOCADO. Con las cuatro en verde, en la misma copia corre `scripts/tools/test-changed.js --pre-push`
+ * del commit que viaja (si lo trae): las suites de lo tocado que tardan menos de 15 s, con un tope propio de 90 s, aparte
+ * del de las reglas (la misma variable sólo lo baja). Por ahora INFORMA y no frena nada: un rojo, un «no medido», un
+ * turno ocupado o el tope se dicen en una línea y el empuje sale. El comando anota su resultado en el registro de
+ * portones, que es lo que mide si alguna vez tiene que pasar a frenar.
  */
 const fs = require('fs');
 const os = require('os');
@@ -32,6 +38,12 @@ const SUITES = [
   'skills/tycon-pipeline/scripts/tests/test-skill-contract.js',
 ];
 const CAP_MS = Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0 ? Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) : 60000;
+// Las pruebas de lo tocado: el comando del commit que viaja y su tope propio, que la misma variable sólo puede bajar
+const TEST_CHANGED = 'scripts/tools/test-changed.js';
+const TEST_CHANGED_CAP_MS = Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0 ? Math.min(90000, CAP_MS) : 90000;
+// el comando corta solo al llegar a su presupuesto; este margen le deja limpiar (el portón anotado, su carpeta) antes de
+// que el gancho lo corte a él
+const TEST_CHANGED_GRACE_MS = 10000;
 const ZERO = /^0+$/;
 const TAIL = 15;
 
@@ -97,6 +109,30 @@ function correrReglas(dir, deadline) {
   return null;
 }
 
+/**
+ * Las pruebas de lo tocado sobre el commit que viaja (`dir`), con su tope. Nunca frena: dice lo que pasó y devuelve
+ * null, o el motivo si el empuje se cortó (Ctrl-C), que frena como con las reglas.
+ */
+function probarLoTocado(dir, deadline) {
+  const guion = path.join(dir, TEST_CHANGED);
+  if (!fs.existsSync(guion)) return null;
+  const queda = deadline - Date.now();
+  if (queda <= 0) { decir(`pruebas de lo tocado: no quedó tiempo de su tope de ${TEST_CHANGED_CAP_MS / 1000} s; las corre la CI.`); return null; }
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  for (const k of Object.keys(env)) if (/^(GIT_|TYCON_)/.test(k)) delete env[k];
+  const r = spawnSync(process.execPath, [guion, '--pre-push', '--budget', String(Math.max(1, Math.floor(queda / 1000))), '--repo', dir],
+    { windowsHide: true, cwd: dir, env, stdio: ['ignore', 2, 2], timeout: queda + TEST_CHANGED_GRACE_MS, killSignal: 'SIGKILL' });
+  if (cortado) return 'el empuje se cortó con las pruebas de lo tocado corriendo.';
+  const nota = 'por ahora sólo informa: el empuje sale';
+  if (r.error && r.error.code === 'ETIMEDOUT') decir(`pruebas de lo tocado: pasaron su tope de ${TEST_CHANGED_CAP_MS / 1000} s y quedaron sin medir (${nota}).`);
+  else if (r.error) decir(`pruebas de lo tocado: no pude correrlas (${r.error.message}); ${nota}.`);
+  else if (r.status === 1) decir(`pruebas de lo tocado: ROJO arriba. Este empuje lo habría frenado; ${nota}. Arreglalo antes de que lo encuentre la CI.`);
+  else if (r.status === 77) decir(`pruebas de lo tocado: no medidas (arriba, por qué); ${nota}.`);
+  else if (r.status !== 0 && r.status !== 3) decir(`pruebas de lo tocado: salieron ${r.status === null ? `con la señal ${r.signal}` : r.status} (arriba, por qué); ${nota}.`);
+  return null;
+}
+
 /** Los commits distintos que viajan, uno por árbol: una marca y su rama, o dos ramas en el mismo árbol, se miden una vez. */
 function commitsPorArbol(repo, lines) {
   const porArbol = new Map();
@@ -135,14 +171,19 @@ function main(argv) {
   git(repo, ['worktree', 'prune']);   // registros de copias de un corte anterior cuya carpeta ya no está
   const shas = commitsPorArbol(repo, lines);
   const deadline = Date.now() + CAP_MS;
+  let deadlineProbar = null;
   for (const sha of shas) {
-    // un commit que no trae ninguna de las cuatro no tiene reglas que correr: sale callado, sin armar la copia
-    if (!SUITES.some((s) => git(repo, ['cat-file', '-e', `${sha}:${s}`]).status === 0)) continue;
+    // un commit que no trae ninguna de las cuatro ni el comando no tiene nada que correr: sale callado, sin armar la copia
+    if (![...SUITES, TEST_CHANGED].some((s) => git(repo, ['cat-file', '-e', `${sha}:${s}`]).status === 0)) continue;
     let lugar;
     try { lugar = lugarPara(repo, sha); } catch (e) { return frenar(e.message); }
     try {
       const motivo = correrReglas(lugar.dir, deadline);
       if (motivo) return frenar(motivo);
+      // el tope de las pruebas de lo tocado arranca con la primera y vale para todos los commits que viajan
+      if (deadlineProbar === null) deadlineProbar = Date.now() + TEST_CHANGED_CAP_MS;
+      const corte = probarLoTocado(lugar.dir, deadlineProbar);
+      if (corte) return frenar(corte);
     } finally {
       lugar.borrar();
     }

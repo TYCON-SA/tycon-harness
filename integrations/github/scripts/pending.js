@@ -18,6 +18,8 @@ const PAGINAS_MAX = 100;
 
 const kinds = (ctx) => require(path.join(ctx.root, 'scripts', 'lib', 'pending', 'pending.js')).KINDS;
 const etiquetas = (issue) => ((issue && issue.labels) || []).map((l) => (typeof l === 'string' ? l : l && l.name)).filter(Boolean);
+// la historia que crear dejó al final de la descripción (`Historia: <id>`), para devolverla al listar
+const historiaDe = (ctx, texto) => require(path.join(ctx.root, 'scripts', 'lib', 'pending', 'pending.js')).historiaDeLaDescripcion(texto);
 const deKind = (issue, kind) => etiquetas(issue).some((l) => l.toLowerCase() === `${ETIQUETA}${kind}`.toLowerCase());
 
 /** El repo de los pendientes: `{ repo }` o `{ problem }`. Nunca el de la carpeta actual: lo elige el perfil. */
@@ -49,7 +51,8 @@ function abiertos(ctx, repo, tipos) {
         // un pull request no es un pendiente; la etiqueta se relee exacta y el estado también
         if (!i || i.pull_request || !Number.isInteger(i.number) || i.state !== 'open' || !deKind(i, kind)) continue;
         const p = comoPendiente(i, kind);
-        if (p && !out.some((x) => x.id === p.id)) out.push(p);
+        const story = p && historiaDe(ctx, i.body);
+        if (p && !out.some((x) => x.id === p.id)) out.push(story ? { ...p, story } : p);
       }
       if (g.value.length < 100) break;
     }

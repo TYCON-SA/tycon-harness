@@ -28,40 +28,12 @@ const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
 const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, copiaFueraDeLosRepos, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const AR = require('./bash-gate-archives.js');
+const { pruebaRevisadaDe } = require('./bash-gate-shell-test.js');
+const { partesDelCd } = require('./bash-gate-cd-parts.js');
 const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
 const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, cwdDelComando, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { cdSinResolver, conLosCdDeSiempre, destinosDeLaCoordinadora, destinosResueltos, palabrasDelBucleSiFueraSoloSeLee, sinMayoresQueNoRedirigen } = require('./bash-gate-scripts.js');
-
-// sólo la usa este módulo: vive acá para que bash-gate-commands.js quede debajo del tope de tamaño
-/**
- * Las dos partes de un comando que empieza con un `cd` (o `pushd`, `chdir`) encadenado con `&&`: `antes`, lo que va
- * encadenado con `&&` o `|` desde el `cd`, y `despues`, desde el primer separador que puede correr algo en la carpeta de
- * partida (un `;`, un salto de línea, `||`, un `&` suelto, un paréntesis, llaves o una comilla invertida fuera de
- * comillas). Lo de `antes` corre sólo en la carpeta del `cd`, porque si el `cd` falla el `&&` corta; lo de `despues`
- * puede correr en la de partida. `despues` vacío: todo corre después del `cd`. null si no empieza así.
- */
-function partesDelCd(cmd) {
-  const s = quitarCuerposDeHeredoc(String(cmd));
-  if (!/^\s*(?:builtin\s+)?(?:cd|pushd|chdir)\s/.test(s)) return null;
-  let q = null;
-  let encadenado = false;
-  const corte = (i) => (encadenado ? { antes: s.slice(0, i), despues: s.slice(i) } : null);
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === '\\' && q !== "'") { i++; continue; }
-    if (q) { if (c === q) q = null; continue; }
-    if (c === "'" || c === '"') { q = c; continue; }
-    if (c === '&' && s[i + 1] === '&') { encadenado = true; i++; continue; }
-    if (c === '|' && s[i + 1] === '|') return corte(i);
-    // el primer separador es el `&&` del cd: `cd d | x` corre el cd en otro proceso
-    if (c === '|') { if (!encadenado) return null; continue; }
-    if (c === ';' || c === '\n' || c === '\r' || c === '(' || c === ')' || c === '{' || c === '}' || c === '`') return corte(i);
-    // `2>&1`, `>&2`, `&>archivo` y `|&` son redirecciones, no un `&` que manda al fondo
-    if (c === '&' && !/[>&|]/.test(s[i - 1] || '') && s[i + 1] !== '>') return corte(i);
-  }
-  return encadenado ? { antes: s, despues: '' } : null;
-}
 
 // las cinco de abajo sólo las usa este módulo: viven acá para que bash-gate-expansions.js quede debajo del tope de tamaño
 
@@ -322,9 +294,11 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   // un guion de shell que ya está en el disco y el comando corre (`sh g.sh`, `. g.sh`, `./g.sh`, `bash -s < g.sh`): sus
   // renglones se miran como comandos de la consola, en la carpeta del comando; también los guiones que él corre. Uno que
   // no se lee entero cuenta si nombra una constancia
+  // la prueba de shell revisada no se lee renglón por renglón: lib/bash-gate-shell-test.js dice cuándo
   {
     const instalados = require('./story-gate-io.js').defaultInstalledRoots();
     out.push(...AR.entradasDeNodeDeCopia(cmd, [cwd, sesion], instalados));
+    const pruebaRevisada = pruebaRevisadaDe(cmd, cwd, sesion);
     let pendientes = [cmd];
     for (let hondo = 0; hondo < 3 && pendientes.length; hondo++) {
       const siguientes = [];
@@ -332,6 +306,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
         for (const g of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
           const deCopia = AR.firmaConGuionDeCopia(g.archivo, cmd, instalados);
           if (deCopia) { out.push(deCopia); continue; }
+          if (pruebaRevisada(g.archivo)) { if (!g.grande) siguientes.push(g.texto); continue; }
           if (AR.grandeQueNombraConstancia(g)) out.push(`${g.archivo} (un guion que no se lee entero y nombra una constancia)`);
           if (g.grande) continue;
           todos.push(...[...comandosAnidados(g.texto), ...comandosPorOtroPrograma(g.texto, cwd)].flatMap((sub) => tramos(sub)).flatMap((t) => t.split(/(?<![&>|])&(?![&>])/)));

@@ -58,10 +58,11 @@ const FRENOS = {
   // Sus reglas YA tienen id estable del catálogo de reglas (FS-C1, GIT-C4, SQL-C1, HARNESS-C1…),
   // así que la lista es la FORMA del id: enumerarlas obligaría a tocar este archivo cada vez que
   // alguien agrega una regla al freno, y una lista que se desactualiza sola publica todo como `otra`.
-  'safety-guard': { forma: /^[A-Z]{2,8}-[CW][0-9]{1,2}$/, veredictos: ['bloqueo', 'escape'] },
+  // `sin-lector`: la regla necesitaba un lector que no corrió (GIT-C6, HARNESS-C2) y el comando siguió sin mirarse
+  'safety-guard': { forma: /^[A-Z]{2,8}-[CW][0-9]{1,2}$/, veredictos: ['bloqueo', 'escape', 'sin-lector'] },
   // 'pase-abierto' (scripts/lib/pass-open-tests.js) y 'salida-cortada' (scripts/lib/test-output-cut.js): reglas nuevas,
-  // preguntan al modo sombra antes de frenar
-  'test-scope-guard': { reglas: ['suite-completa', 'pase-abierto', 'salida-cortada'], veredictos: ['bloqueo', 'paso', 'escape'], sombra: true },
+  // preguntan al modo sombra antes de frenar. 'CMD-C1': el comando trae un carácter que el freno no sabe leer
+  'test-scope-guard': { reglas: ['suite-completa', 'pase-abierto', 'salida-cortada', 'CMD-C1'], veredictos: ['bloqueo', 'paso', 'escape'], sombra: true },
   'pr-uno-por-repo': { reglas: ['pr-duplicado'], veredictos: ['bloqueo', 'paso', 'escape', 'paso-por-perfil'] },
   'pr-sin-auto-complete': { reglas: ['sin-auto-complete'], veredictos: ['bloqueo', 'paso', 'escape'] },
   // Nunca bloquea: todas sus salidas son 0. Que la ficha lo diga es parte de la medición — «avisó N

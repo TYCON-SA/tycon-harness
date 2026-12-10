@@ -139,7 +139,13 @@ function applierKey(ctx, state, tree, sw) {
     profile: sw && sw.profile && sw.profile.ok ? sw.profile.value : null,
     tools: Array.isArray(state.tools) ? [...state.tools].sort() : state.tools || null,
     config,
+    // la llave del gancho único de los avisos de arranque (T-714) cambia qué se registra: prenderla o apagarla aplica.
+    // Sólo prendida entra en la clave: apagada, la de hoy no se mueve
+    ...(startupDispatchOn(ctx.env) ? { sd: 1 } : {}),
   });
+}
+function startupDispatchOn(env) {
+  try { return require('../apply-hooks.js').startupDispatchOn(env || {}); } catch (_) { return false; }
 }
 /**
  * En Windows cada vuelta del aplicador y del enchufe de Codex cuesta entre 20 y 45 s, y el arranque la corría en CADA sesión
@@ -2863,7 +2869,7 @@ function versionJson(state, { channel = null } = {}) {
 }
 
 module.exports = {
-  upToDateUpkeep, withAsideNotice, startupBmadNotes, needsApplier, applierUnchanged, bmadVariant,
+  upToDateUpkeep, withAsideNotice, startupBmadNotes, needsApplier, applierUnchanged, applierKey, bmadVariant,
   startup, cmdUpdate, checkWhileBusy, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
   MANIFEST_NAME, MAIN_REF, SYNC_REF, API_DEFAULT,
   githubRepoOf, repoOf, apiBase, client, downloadBudgetS, explainFailure, tokenExpired, EXPIRED_TOKEN_TEXT, refCommit, versionAt, resolveChannel, check, locateVersion,

@@ -292,6 +292,11 @@ Configuration tab, "The sessions on each machine"), and each machine can change 
 can take depends on the machine. With no value anywhere, the cap is 3. `coordination.js status` shows who is working,
 who is waiting and why, and the cap with where it comes from.
 
+The cap also holds for a session the agent opens some other way than `open` (`claude --bg`, `claude -p … &`): the
+background-session brake stops it before the command runs. Both count and record one opening at a time, under the same
+lock, so two openings at once with a single free place do not both get through. If another opening holds the lock, the
+brake waits up to 5 seconds and, if it is still taken, refuses and asks to try again in a few seconds.
+
 **The second cap: what is waiting for the person's review.** The first cap measures what the machine can take; this one,
 what a person can review. It counts four things, only reading: the signatures waiting for the person (not the delegated
 ones), the runs and shortcut paths finished without closing, the folders with uncommitted changes and no session (except
@@ -488,6 +493,13 @@ many there are and what the cap is. What to do: before launching anything heavy 
 passes and background scripts that are not needed to stop. If they cannot be counted (another platform, a command that
 fails) it says «no medidos» and assumes nothing; if `ps` cannot start for lack of processes, it says it is at the
 cap. Like swap memory, only the `status` command counts them.
+
+`status` also reports orphaned processes eating CPU: the person's processes with no parent, alive 5 minutes or more and
+using more than half a CPU, sustained or over the last minute. One line per program, with how many, their age, the CPU
+and up to five pids, never the command line. It happened on 9/12 with 32 `yes` processes from a stray load test: they
+drove the MacBook to load 100. What to do: ask in the sessions who started them; if nobody uses them, stop them with
+`kill` and the pids from the line. On a Mac, system processes and app processes, which also have parent 1, don't
+count. If they can't be measured, it says «no medido».
 
 ## The automatic reviews: what the coordinator does
 
@@ -1435,6 +1447,10 @@ They come from a whole day of coordinating several sessions. Each says what to d
   gate. Why: the shortcut skips the tests that pin down what changes, and the pull request drops without anyone seeing it.
 - **A plan or proposal for the owner first goes through a separate reviewer.** An agent that looks for where it fails,
   and the owner sees what it found along with the plan. Why: whoever builds the plan does not see their own assumptions.
+- **A session's and its reviewers' temporary files go with `mktemp` inside its own scratchpad.** The request to the
+  reviewer says so (if the tool gives no scratchpad, a plain `mktemp -d`): never a shared prefix in `/tmp`, never an
+  `rm -rf` with a wildcard. The adversarial pass's lab follows its own rule. Why: a reviewer that cleaned
+  `/tmp/rev-*/` deleted the folders of another session's review.
 - **What the coordinator states, it checked; if not, it says «I did not check it».** Before proposing to remove or
   change something, it measures whether it is used. Why: a false statement costs the owner a badly made decision.
 - **A change that promises speed is measured before and after on a loaded day.** Not only with the machine idle. Why:
@@ -1535,6 +1551,7 @@ product's. Each one, with its why.
 | Check a message for the team | nadie | The message goes out outside the machine. |
 | The coordinator does not change code or guides itself | freno | The designated session does not write, edit or delete files of a repo or of the installed copy of the harness, through Edit, Write or the console: the brake tells it to hand the change to a session. Its memory and what is outside the repos pass. Limit, by choice: what a script saved in a file writes from inside is not looked at, because the harness scripts the coordinator runs write its state. |
 | A plan for the owner first goes through a separate reviewer | nadie | It is a judgment call: no data separates a plan from any other message. |
+| Temporary files, with `mktemp` in its own scratchpad | nadie | Where a reviewer writes is set by its request; no brake looks at a temporary file's folder. |
 | State only what was checked, and measure use before removing something | nadie | It is the coordinator's judgment call. |
 | Measure a speed change on a loaded day | nadie | Which change promises speed is said in the message, not in a piece of data. |
 | A question's box carries its context inside | nadie | It is the shape of the message: no data on the machine sees it. |

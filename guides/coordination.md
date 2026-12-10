@@ -284,6 +284,11 @@ pestaña Configuración, «Las sesiones de cada máquina»), y cada máquina pue
 aguanta depende de ella. Sin valor en ningún lado, el tope es 3. `coordination.js status` muestra quién trabaja, quién
 espera y por qué, y el tope con su origen.
 
+El tope también vale para una sesión que el agente abre por otro camino que `open` (`claude --bg`, `claude -p … &`): la
+frena antes del comando el freno de sesiones de fondo. Los dos cuentan y anotan una apertura por vez, bajo el mismo
+candado, así que dos aperturas a la vez con un solo lugar libre no pasan las dos. Si otra apertura tiene el candado, el
+freno espera hasta 5 segundos y, si sigue ocupado, niega y pide probar en unos segundos.
+
 **El segundo tope: lo que espera la revisión de la persona.** El primer tope mide lo que aguanta la máquina; éste, lo que
 una persona puede revisar. Cuenta cuatro cosas, sólo mirando: las firmas que esperan a la persona (las delegadas no), las
 ejecuciones y caminos cortos terminados sin cerrar, las carpetas con cambios sin commitear y sin sesión (salvo las copias
@@ -483,6 +488,13 @@ suite), pedí que frenen los pases y los guiones de fondo que no hacen falta. Si
 comando que falla) dice «no medidos» y no supone nada; si `ps` no arranca por falta de procesos, dice que está en el
 tope. Como la memoria de intercambio, sólo los cuenta el comando
 `status`.
+
+`status` también dice los procesos huérfanos que comen CPU: los de la persona sin padre, con 5 minutos de vida o más y
+más de la mitad de una CPU, sostenida o en el último minuto. Una línea por programa, con cuántos son, la edad, la CPU y
+hasta cinco pids, nunca la línea de comando. Pasó el 9/12 con 32 «yes» de una carga de prueba suelta: llevaron la
+MacBook a carga 100. Qué hacer: preguntá en las sesiones quién los lanzó; si nadie los usa, se cortan con `kill` y los
+pids de la línea. En Mac no cuentan los del sistema ni los de una app, que también tienen padre 1. Si no se pueden
+medir, dice «no medido».
 
 ## Las revisiones automáticas: qué hace la coordinadora
 
@@ -1414,6 +1426,10 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   qué: el atajo saltea las pruebas que fijan lo que cambia, y el pedido se cae sin que nadie lo vea.
 - **Un plan o una propuesta para el dueño pasa antes por un revisor aparte.** Un agente que busca dónde falla, y el dueño
   ve lo que encontró junto con el plan. Por qué: quien arma el plan no ve sus propios supuestos.
+- **Los temporales de una sesión y de sus revisores van con `mktemp` dentro de su propio scratchpad.** El encargo al
+  revisor lo dice (si la herramienta no da scratchpad, `mktemp -d` a secas): nunca un prefijo común en `/tmp`, nunca
+  un `rm -rf` con comodín. El laboratorio del pase adversarial sigue su propia regla. Por qué: un revisor que limpió
+  `/tmp/rev-*/` borró las carpetas de la revisión de otra sesión.
 - **Lo que la coordinadora afirma, lo comprobó; si no, dice «no lo comprobé».** Antes de proponer sacar o cambiar algo,
   mide si se usa. Por qué: una afirmación falsa le cuesta al dueño una decisión mal tomada.
 - **Un cambio que promete velocidad se mide antes y después en un día con carga.** No sólo con la máquina quieta. Por
@@ -1512,6 +1528,7 @@ la de un producto. Cada una, con su porqué.
 | Comprobar un mensaje para el equipo | nadie | El mensaje sale por fuera de la máquina. |
 | La coordinadora no cambia código ni guías ella misma | freno | La sesión designada no escribe, edita ni borra archivos de un repo ni de la copia instalada del arnés, por Edit, Write o la consola: el freno le dice que lo encargue a una sesión. Un comando de la consola lo corre ella misma si el dueño lo aprueba con un click en el cuadro que muestra el freno: ese comando exacto, una vez, dentro de 30 minutos; un mensaje que diga que autorizó no alcanza. `git worktree remove --force` también frena. Su memoria y lo de fuera de los repos pasan. Límite, por elección: lo que escribe por dentro un guion guardado en un archivo no se mira, porque los guiones del arnés que corre la coordinadora escriben su estado. |
 | Un plan para el dueño pasa antes por un revisor aparte | nadie | Es criterio: ningún dato separa un plan de un mensaje cualquiera. |
+| Los temporales, con `mktemp` en el scratchpad propio | nadie | Dónde escribe un revisor lo decide su encargo; ningún freno mira la carpeta de un temporal. |
 | Afirmar sólo lo comprobado, y medir el uso antes de sacar algo | nadie | Es criterio de la coordinadora. |
 | Medir un cambio de velocidad en un día con carga | nadie | Qué cambio promete velocidad lo dice el mensaje, no un dato. |
 | El cuadro de una pregunta lleva el contexto adentro | nadie | Es la forma del mensaje: ningún dato de la máquina la ve. |
