@@ -27,14 +27,19 @@ const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const ENV_GIT = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
 
-/** Un repo con un commit y un gancho pre-commit que frena si el commit trae un archivo `prohibido.txt`. */
+/**
+ * Un repo con un commit y un gancho pre-commit que frena si el commit trae un archivo `prohibido.txt`. Sin las plantillas
+ * de git (`--template=`): dentro de un empuje, el corredor portable puede tomar un git que no las encuentra, y el repo
+ * nace sin `.git/hooks`. La prueba crea la carpeta ella misma.
+ */
 function repoConGancho() {
   const repo = tmp('ccf-repo-');
   const g = (...a) => execFileSync('git', ['-C', repo, ...a], { env: ENV_GIT, encoding: 'utf8' });
-  g('init', '-q');
+  g('init', '-q', '--template=');
   fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
   g('add', '-A');
   g('-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'maintenance.auto=false', 'commit', '-qm', 'uno');
+  fs.mkdirSync(path.join(repo, '.git', 'hooks'), { recursive: true });
   fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'),
     '#!/bin/sh\nif git diff --cached --name-only | grep -q prohibido; then echo "⛔ nombre real en prohibido.txt" >&2; exit 1; fi\nexit 0\n', { mode: 0o755 });
   return repo;

@@ -292,3 +292,23 @@ test('T18 PrePush_PruebasDeLoTocado_InformaYDejaSalir @story-10.3 @ac-17 — T17
   assert.strictEqual(sin.code, 0, sin.err);
   assert.doesNotMatch(sin.err, /pruebas de lo tocado/);
 });
+
+// 🔴 Falla con: git le antepone su carpeta interna (GIT_EXEC_PATH) al PATH del gancho, y las suites la heredaban. El
+// corredor portable enlazaba el `git` de ahí, que no encuentra sus plantillas: los repos de prueba nacían sin
+// `.git/hooks`, y commit-checks-first salía roja sólo dentro de un empuje.
+test('T19 PrePushRules_GitExecPath_NotInPath — las suites de la copia no reciben la carpeta interna de git en el PATH', (t) => {
+  const interna = spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(interna, 'git --exec-path no contestó');
+  // la suite falsa sale roja si su PATH trae la carpeta interna de git
+  const MIRA = 'const path=require("path");const d=path.resolve(process.env.EXEC_DIR);' +
+    'if(String(process.env.PATH).split(path.delimiter).some((x)=>x&&path.resolve(x)===d)){console.log("PATH con "+d);process.exit(1)}\n';
+  const lab = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/node-floor.test.js': MIRA } });
+  const r = correr(lab, { env: { GIT_EXEC_PATH: interna, EXEC_DIR: interna, PATH: `${interna}${path.delimiter}${process.env.PATH}` } });
+  assert.strictEqual(r.code, 0, r.err);
+  // el resto del PATH queda como estaba, y sin GIT_EXEC_PATH no se toca nada
+  const { entornoDeLaCopia } = require(GUION);
+  const fuera = entornoDeLaCopia({ GIT_EXEC_PATH: '/x/git-core', PATH: ['/x/git-core', '/usr/bin', '/bin'].join(path.delimiter), TYCON_A: '1' });
+  assert.strictEqual(fuera.PATH, ['/usr/bin', '/bin'].join(path.delimiter));
+  assert.ok(!('GIT_EXEC_PATH' in fuera) && !('TYCON_A' in fuera));
+  assert.strictEqual(entornoDeLaCopia({ PATH: '/x/git-core' }).PATH, '/x/git-core');
+});
