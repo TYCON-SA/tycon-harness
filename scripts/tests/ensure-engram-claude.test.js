@@ -235,6 +235,43 @@ test('EngramClaude_Doctor_ConsolaRotaEnWindows_DiceQueNoArrancaYElRemedio', (t) 
   assert.ok(bad, JSON.stringify(items));
   assert.match(bad.text, /npm/);
   assert.match(bad.text, /install\.ps1/);
+  // dentro de la casa, el remedio de siempre: sin --prefix
+  assert.match(bad.text, /npm uninstall -g @anthropic-ai\/claude-code/);
+  assert.doesNotMatch(bad.text, /--prefix/, bad.text);
+});
+
+// El remedio con rutas de Windows: la casa con otras mayúsculas o barras es la casa; fuera de ella, la carpeta va con
+// --prefix y entre comillas que no se rompen (una carpeta con espacio, o la raíz de la unidad).
+test('EngramClaude_NpmRemoval_WindowsPaths_PrefixOnlyOutsideHome', () => {
+  const { npmRemoval } = MODULE();
+  const home = 'C:\\Users\\Ana Paz';
+  const plain = 'npm uninstall -g @anthropic-ai/claude-code';
+  assert.strictEqual(npmRemoval('C:\\Users\\Ana Paz\\AppData\\Roaming\\npm\\claude.cmd', 'win32', home), plain);
+  assert.strictEqual(npmRemoval('c:/users/ana paz/AppData/Roaming/npm/claude.cmd', 'win32', home), plain, 'otras mayúsculas y barras: la misma casa');
+  const machine = npmRemoval('C:\\Program Files\\nodejs\\claude.cmd', 'win32', home);
+  assert.ok(machine.includes('--prefix "C:\\Program Files\\nodejs"'), machine);
+  assert.match(machine, /consola de administrador/);
+  assert.ok(npmRemoval('C:\\claude.cmd', 'win32', home).includes('--prefix "C:\\."'), 'la raíz no se come la comilla');
+  assert.strictEqual(npmRemoval('/usr/local/bin/claude', 'darwin', '/Users/ana'), plain, 'Mac y Linux, sin cambios');
+});
+
+// El claude de npm de toda la máquina (`C:\\Program Files\\nodejs`, cuando npm corrió como administrador) no se saca con
+// el `npm uninstall -g` de la persona, que apunta a su propia carpeta: el remedio nombra esa carpeta y pide una consola de
+// administrador. Un usuario recién creado hereda ese claude roto de quien lo instaló antes en la máquina.
+// 🔴 Atrapa: el remedio que no saca nada.
+test('EngramClaude_Doctor_ConsolaRotaDeTodaLaMaquina_ElRemedioNombraSuCarpeta', (t) => {
+  const home = tempHome(t);
+  const machineDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodejs-maquina-'));
+  t.after(() => fs.rmSync(machineDir, { recursive: true, force: true }));
+  const cmd = touch(path.join(machineDir, 'claude.cmd'));
+  touch(path.join(machineDir, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe.old.1796'));
+  const m = machine(home, { bins: { claude: cmd } });
+  const items = MODULE().doctorItems({ home, env: { PATH: machineDir }, platform: 'win32', run: m.run, which: m.which, engramOn: false });
+  const bad = items.find((i) => i.level === 'warn' && /no arranca/.test(i.text));
+  assert.ok(bad, JSON.stringify(items));
+  assert.match(bad.text, /fuera de tu carpeta de usuario/);
+  assert.match(bad.text, /consola de administrador/);
+  assert.ok(bad.text.includes(`--prefix "${path.win32.dirname(cmd)}"`), bad.text);
 });
 
 test('EngramClaude_Doctor_ConsolaSana_Ok', (t) => {
