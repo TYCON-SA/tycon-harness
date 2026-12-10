@@ -4369,6 +4369,7 @@ function cmdDoctor(ctx) {
     // el Node propio del arnés: dato o aviso, nunca rojo
     doctorHarnessNodeItems(ctx, tree, add, extra);
     doctorClaudeVersionItems(ctx, add);
+    doctorPrKeeperItems(ctx, tree, add);
     if (withClaude) doctorEngramClaudeItems(ctx, tree, add);
     { const n = pendingNotice(ctx, state.notice); if (n) add('warn', `aviso pendiente: ${n}`); }
     if (state.hold) add('warn', `${holdText(state)}`);
@@ -4515,6 +4516,7 @@ function cmdDoctor(ctx) {
   // el Node propio del arnés: dato o aviso, nunca rojo
   doctorHarnessNodeItems(ctx, tree, add, extra);
   doctorClaudeVersionItems(ctx, add);
+  doctorPrKeeperItems(ctx, tree, add);
   if (withClaude) doctorEngramClaudeItems(ctx, tree, add);
   const controlsEnv = Object.assign({}, env);
   for (const [k, v] of Object.entries(orgBrakes)) if (controlsEnv[k] === undefined || controlsEnv[k] === '') controlsEnv[k] = v;
@@ -4883,6 +4885,23 @@ function doctorClaudeVersionItems(ctx, add) {
   try {
     for (const it of require(path.join(__dirname, '..', 'lib', 'claude-versions.js')).doctorItems({ env: ctx.env, platform: ctx.platform })) add(it.level, it.text);
   } catch (e) { add('warn', `Claude — no sé qué versión usás: no se pudo mirar (${e.message})`); }
+}
+
+/**
+ * Los problemas de la última vuelta del cuidador de pedidos (sin el programa de una plataforma, sin red): aviso, nunca
+ * rojo. El cuidador corre sólo donde coordina una sesión: sin un cuidador vivo, esta máquina no coordina y no dice nada.
+ * Un latido que quedó de un cuidador muerto de golpe no cuenta.
+ */
+function doctorPrKeeperItems(ctx, tree, add) {
+  if (ctx.env.TYCON_HARNESS_HEALTH === '1') return;
+  const file = path.join(tree, 'scripts', 'tools', 'pr-keeper.js');
+  if (!fs.existsSync(file)) return;
+  let s;
+  try { s = require(file).status({ home: ctx.home }); } catch (e) { add('warn', `cuidador de pedidos — no se pudo mirar su última vuelta (${e.message})`); return; }
+  const last = s && s.alive ? s.lastPass : null;
+  if (!last || last.ok) return;
+  const problems = (Array.isArray(last.problems) ? last.problems : []).map((x) => String(x)).filter(Boolean);
+  add('warn', `cuidador de pedidos: su última vuelta (${last.at}) tuvo problemas${problems.length ? `: ${problems.join(' · ')}` : ''}`);
 }
 
 function doctorPublishGuardItems(ctx, tree, prof, add, extra) {
@@ -5795,4 +5814,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, registryCheckNotice, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces, restoreLegacyIfUsed, bootstrapStatus, splitFixedCopyDir, healSplitFixedCopy, splitNotice, startupLineMissingCopy };
+module.exports = { COMMANDS, NODE_FLOOR, INSTALL_NODE_FLOOR, installNodeProblem, TREE, parse, usage, main, applierReportEnv, requirementsFor, requirementChecks, findInPath, applierRunsWithoutClaude, installPlan, registryCheckNotice, fixedCopyFiles, managedBefore, installQuestions, codegraphInstall, doctorConfigItems, doctorBranchApprovalItems, doctorPrKeeperItems, dropForProfile, behaviorDiff, ensureImport, restoreFixedCopy, rollbackOutcome, copyBootstrap, writePlaces, restoreLegacyIfUsed, bootstrapStatus, splitFixedCopyDir, healSplitFixedCopy, splitNotice, startupLineMissingCopy };

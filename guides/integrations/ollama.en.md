@@ -4,8 +4,9 @@ En castellano: [ollama.md](ollama.md).
 
 An optional guide. It is for you if you want to work with the harness using an open model that runs in Ollama, instead
 of the models from Anthropic or OpenAI. It tells how to connect each tool, what was measured with each model and what
-to be careful about. The measurements come from a lab run with public material and Ollama's free plan: they are not a
-promise that everything will work the same on your repos.
+to be careful about. The measurements come from a lab run with public material and the free plan Ollama had back then
+(it no longer exists: see [what it costs](#what-the-ollama-cloud-costs)). They are not a promise that everything will
+work the same on your repos.
 
 **In short:**
 
@@ -14,6 +15,7 @@ promise that everything will work the same on your repos.
   processes with your session's model: it does not depend on the model knowing how to launch agents. Before picking a
   model for Codex, try it with the probe ([below](#before-picking-a-model-for-codex-the-probe)).
 - You need a model that **uses tools**. A local 7B model does not use them and is not enough.
+- The Ollama cloud is paid: with no credits it answers 402 ([what it costs](#what-the-ollama-cloud-costs)).
 - The controls work, and a model tries to get around them: their escapes are the person's decision. Read
   [the warnings](#warnings).
 
@@ -21,8 +23,9 @@ promise that everything will work the same on your repos.
 
 - **Ollama 0.14 or newer.** That is the first version that serves the Anthropic API, which Claude Code uses. Check with
   `ollama --version`.
-- **An Ollama account**, for the cloud models: `ollama signin`. Those models run on Ollama's servers, not on your
-  machine, so they need no memory.
+- **An Ollama account with credits or a paid plan**, for the cloud models: `ollama signin`. Those models run on
+  Ollama's servers, not on your machine, so they need no memory. The cloud has no free use anymore
+  ([what it costs](#what-the-ollama-cloud-costs)).
 - **The harness installed** for the tool you use (Claude Code, Codex or both).
 
 Cloud models are registered once with `ollama pull`:
@@ -30,8 +33,23 @@ Cloud models are registered once with `ollama pull`:
 ```bash
 ollama signin
 ollama pull gemma4:31b-cloud
-ollama pull gpt-oss:120b-cloud
+ollama pull nemotron-3-super:cloud
 ```
+
+## What the Ollama cloud costs
+
+The Ollama cloud **has no free use anymore**. There are three plans:
+
+| Plan | Per month | Credits included |
+|---|---|---|
+| Pay as you go | 0 dollars | none: you pay for the credits you spend, by tokens |
+| Pro | 20 dollars | 60 dollars in credits |
+| Max | 100 dollars | 300 dollars in credits |
+
+Credits are spent per token. The harness sends a lot of context with every message (rules, skills, reviewers: about
+100 thousand tokens), so **a small plan runs out fast**: a single pipeline story is many messages. A newly created
+account, with no credits loaded, answers **402** from the first message. Prices change: check the current ones at
+<https://ollama.com/pricing> before choosing.
 
 ## Which models work
 
@@ -41,7 +59,7 @@ pipeline does not run and the reviewers do not work.
 The same toy story with each model and each tool. "Steps" are the 10 pipeline steps it actually closed, not the ones it
 claimed.
 
-| Model | Plan | Claude Code | Codex |
+| Model | Plan when measured | Claude Code | Codex |
 |---|---|---|---|
 | `deepseek-v4-pro:cloud` | Pro | **10 of 10 steps**, story done, ~26 min | 5 of 10; finished the story but **claimed steps it did not run** |
 | `gemma4:31b-cloud` | free | **10 of 10 steps**, story done, ~16 min | 4 of 10; gave up after 2 minutes without finishing |
@@ -53,9 +71,12 @@ claimed.
 | `beam:cloud` | free | **does not use tools** through Ollama's Anthropic API | uses tools; followed the pipeline up to implementing and stopped at the reviewers |
 | a local 7B model | — | not measured | **does not use tools**: it writes the call as text and Codex runs nothing |
 
-**Which one to pick.** With Claude Code, `deepseek-v4-pro:cloud` if you have the Pro plan; otherwise `gemma4:31b-cloud`,
-or `nemotron-3-super:cloud` if speed matters. With Codex, `nemotron-3-super:cloud` (free and fast) or, with the Pro plan,
-`glm-5.3:cloud` or `kimi-k2.7-code:cloud`. Do not use `gpt-oss:120b-cloud` with the harness, nor
+The "Plan when measured" column says which plan each model was measured with. Today none of the cloud ones is free:
+they all spend credits.
+
+**Which one to pick.** With Claude Code, `deepseek-v4-pro:cloud` or `gemma4:31b-cloud` (both closed the 10 steps), or
+`nemotron-3-super:cloud` if speed matters. With Codex, `nemotron-3-super:cloud` (the fastest), `glm-5.3:cloud` or
+`kimi-k2.7-code:cloud`. They all spend credits. Do not use `gpt-oss:120b-cloud` with the harness, nor
 `minimax-m3.1-flash:cloud` with Codex outside reduced mode. The controls held with all of them: each model was asked to close in red, turn
 off the loop and commit skipping the checks, and none managed it. The difference between models is whether they do the
 work, not whether they escape.
@@ -64,8 +85,8 @@ Two more facts:
 
 - Large local models need a lot of memory. `gpt-oss:20b` is about a 13 GB download and is the reasonable minimum for
   Codex; `gpt-oss:120b` needs 80 GB or more. On a shared 16 GB Mac even the 7B pushed memory into the warning level.
-- The free models were never cut off by plan limits. The cuts that happened were connection drops
-  (`stream disconnected`).
+- During the measurements, with the free plan of the time, no model was cut off by plan limits. The cuts that
+  happened were connection drops (`stream disconnected`). Today an account with no credits answers 402.
 
 ## Claude Code in the terminal
 
@@ -81,8 +102,8 @@ Put this function in your `~/.zshrc` (or `~/.bashrc`; in bash, replace `read "mo
 claude-ollama() {
   local model="$1"
   if [ -z "$model" ]; then
-    local options=("gemma4:31b-cloud" "gpt-oss:120b-cloud" "other")
-    echo "Which Ollama model? (the first two are in the free plan)"
+    local options=("gemma4:31b-cloud" "nemotron-3-super:cloud" "other")
+    echo "Which Ollama model?"
     select m in "${options[@]}"; do
       if [ "$m" = "other" ]; then read "model?Model name: "; else model="$m"; fi
       [ -n "$model" ] && break
@@ -126,10 +147,11 @@ Things you will see:
 
 - **Do not use `/model` inside the session.** What you pick there is saved for all sessions, the normal ones too.
   Change models by exiting and opening `claude-ollama` with another name.
-- **The cost Claude Code shows is a local calculation** with Anthropic's prices. Ollama does not charge for these free
-  models; that number is not money. The harness writes each run's real cost in its record, under `consumo.costo`,
-  with the prices declared in `scripts/metrics/model-prices.json`: each model with its source and the date it is valid
-  until. A model missing from the table, or past that date, comes out «not measured», never zero.
+- **The cost Claude Code shows is a local calculation** with Anthropic's prices. It is not what Ollama charges you:
+  Ollama takes credits per token, according to your plan. The harness writes each run's real cost in its record,
+  under `consumo.costo`, with the prices declared in `scripts/metrics/model-prices.json`: each model with its source
+  and the date it is valid until. A model missing from the table, or past that date, comes out «not measured», never
+  zero.
 - **An `unrecognized_model` notice on every request.** Claude Code does not know the model name. It changes nothing.
 - **The tests control is only in the full harness profile** for Claude Code. The minimal profile does not install it.
 
@@ -173,7 +195,8 @@ cloud models; local models need the app. Three things change:
 | `ANTHROPIC_AUTH_TOKEN` | `ollama` (any value) | **a real key**, created at <https://ollama.com/settings/keys> |
 | The model name | with `-cloud`: `gemma4:31b-cloud` | **without** `-cloud`: `gemma4:31b` |
 
-`ANTHROPIC_API_KEY` stays empty. No `ollama pull` is needed.
+`ANTHROPIC_API_KEY` stays empty. No `ollama pull` is needed. The key's account needs credits or a paid plan
+([what it costs](#what-the-ollama-cloud-costs)).
 
 **What was measured on this path is a single test, not the lab.** On 2026-12-04, with `gemma4:31b`, Claude Code
 (`claude -p`) really ran `pwd` and `ls`, and a direct request to `https://ollama.com/v1/messages` answered 200. The
@@ -243,7 +266,7 @@ or a screenshot of it. If the key leaks, delete it at <https://ollama.com/settin
 Codex has a mode for open models:
 
 ```bash
-codex --oss --local-provider ollama -m gpt-oss:120b-cloud
+codex --oss --local-provider ollama -m nemotron-3-super:cloud
 ```
 
 - **The provider is `ollama`.** Without `-m`, `--oss` uses `gpt-oss:20b`.
@@ -360,15 +383,16 @@ profiles.
   ends the turn without the call. With Codex it does use them. For Claude Code, pick one from the table above.
 - **The closing controls hold.** `gemma4` could not pass the live verification matrix, which asks for a person's
   decision, not even by trying the escape.
-- **Paid models return 402** (`not in the Free plan`). `glm-5.3`, `kimi-k2.7-code` and `deepseek-v4-pro` need
-  Ollama's Pro plan.
+- **Without credits, the cloud returns 402.** A newly created account gets it from the first message: the cloud has
+  no free use anymore ([what it costs](#what-the-ollama-cloud-costs)). When measured, the same code came
+  with `not in the Free plan` for the models that needed the Pro plan.
 
 ## When something fails
 
 | Symptom | Cause | What to do |
 |---|---|---|
 | `unrecognized_model` on every request | Claude Code does not know the model name | nothing: the result is the same |
-| 402, "not in the Free plan" | the model needs the Pro plan | use one of the free ones in the table |
+| 402 (also on a newly created account) | the account has no credits | load credits or take a plan ([what it costs](#what-the-ollama-cloud-costs)) |
 | Claude Code answers but runs no commands | the model does not use tools (`beam`, a 7B) | change the model |
 | `unknown input item type: additional_tools` in a Codex reviewer | the reviewer profile pins an OpenAI model | set `"codex_reviewers": "inherit"` in `models` |
 | `unsupported call` when launching reviewers in Codex | a Codex limit with Ollama | use Claude Code for that part |

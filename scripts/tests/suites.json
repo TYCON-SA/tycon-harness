@@ -1437,6 +1437,18 @@
       "requiere": []
     },
     {
+      "__nota": "El lector de lo que corre un comando no se cae con un guion que asigna y usa muchas veces las mismas variables (prod-firewall.test.sh lo rompía); si igual se cae, el freno frena con «CONSTANCIA SIN MIRAR» en vez de dejar pasar.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-reader-failure.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Correr una prueba de shell (x.test.sh) idéntica a main, con un comando que sólo la corre y lee su salida, no es escribir lo que sus renglones nombran; cambiada, con un cd, una variable delante o un destino dentro de la copia, frena (T-728, T-730).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-reviewed-shell-test.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Un shell que sólo revisa la sintaxis (bash -n, sh -n, -o noexec) no corre el guion: pasa. Si el guion corre (sin -n, con -n después del guion, o corrido después), frena.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-shell-syntax-check.test.js",
@@ -2235,6 +2247,11 @@
     },
     {
       "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/marker-clear-usage.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/repo-attrib.test.js",
       "requiere": []
     },
@@ -2978,6 +2995,11 @@
       "requiere": []
     },
     {
+      "raiz": "arnes",
+      "ruta": "tests/guard-record-vocabulary.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Parte 1 de 8 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
       "raiz": "arnes",
       "ruta": "tests/safety-escape.p1.test.js",
@@ -3035,6 +3057,11 @@
       "__nota": "el examen de revisores encuentra los revisores donde el arnés los instala, también en una máquina sólo con Codex.",
       "raiz": "arnes",
       "ruta": "tests/advisor-runner-agents-dir.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/advisor-runner-usage.test.js",
       "requiere": []
     },
     {
@@ -3492,6 +3519,11 @@
     {
       "raiz": "arnes",
       "ruta": "tests/prepare-machine.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/trust-folder.test.js",
       "requiere": []
     },
     {
@@ -3963,6 +3995,12 @@
       "__nota": "story 8.195: el aviso de arranque de lo terminado sin cerrar lista lo de toda la máquina con el comando de cada sesión, y calla sin nada.",
       "raiz": "arnes",
       "ruta": "tests/finished-open-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-714: el gancho único de los avisos de arranque corre cada aviso en un hilo, entrega lo que terminó al arrancar y el resto con el próximo mensaje, dice lo que falla o vence y no queda colgado; el aplicador y el despliegue de Codex lo ponen con TYCON_STARTUP_DISPATCH=1 y apagado vuelven exactamente a como estaba.",
+      "raiz": "arnes",
+      "ruta": "tests/startup-notices.test.js",
       "requiere": []
     },
     {
@@ -6513,6 +6551,12 @@
       "__nota": "story 8.123: las cuatro reglas que vigilan todo el repo del arnés corren antes de empujar, sobre el commit que viaja (en una copia temporal si el árbol no es ese commit): verdes dejan salir, una roja frena con sus líneas y el comando, sin node o sin copia frena, tope de 60 s. Repos de juguete con suites falsas, sin red; unos 6 segundos.",
       "raiz": "arnes",
       "ruta": "tests/pre-push-repo-rules.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.3: el comando «probá lo que toqué» (scripts/tools/test-changed.js): lo tocado, el criterio de un pedido de la CI pública, el presupuesto, el turno, el banco de los ganchos tocados, las reglas del repo y los cinco códigos de salida. Los procesos van de juguete; un repo de git de juguete para la lista de cambios. Menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/test-changed.test.js",
       "requiere": []
     },
     {

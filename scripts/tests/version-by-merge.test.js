@@ -368,7 +368,9 @@ test('T15 Workflows_OnlyCiAndTagger_TaggerHasItsExactShape', () => {
   assert.ok(broken('  contents: read\n', '  contents: write\n').includes('shape'), 'escritura para todo el workflow: rojo');
   assert.ok(broken('cancel-in-progress: false', 'cancel-in-progress: true').includes('shape'), 'cortar una ejecución en fila: rojo');
   assert.ok(broken('  push:\n', '  pull_request_target:\n  push:\n').includes('pull-request-target'));
-  assert.ok(broken('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', `actions/checkout@${'e'.repeat(40)}`).includes('shape'), 'con escritura, otro sha de la acción: rojo');
+  // el sha sale del workflow: Dependabot lo cambia ahí y una persona en la forma del control; la prueba no se queda atrás
+  const checkout = /actions\/checkout@[0-9a-f]{40}/.exec(text)[0];
+  assert.ok(broken(checkout, `actions/checkout@${'e'.repeat(40)}`).includes('shape'), 'con escritura, otro sha de la acción: rojo');
   assert.ok(broken('run: node scripts/ci/version-tag.js', 'env:\n          T: ${{ secrets.X }}\n        run: node scripts/ci/version-tag.js').includes('secrets'));
   // la versión de la semana va DESPUÉS de etiquetar, y es el único paso con el token de la corrida (crear una release es
   // una llamada a la API): en el paso que etiqueta, o con otro nombre, es rojo

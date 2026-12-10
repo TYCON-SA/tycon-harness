@@ -2343,3 +2343,99 @@ test('T-445C4 MensajeTipeado_SeAnotaParaElSilencio @t-445 — cualquier sesión,
   contesta(fondo, 'ses-f', 'Implementá la historia', charla(fondo, 'ses-f', ['Implementá la historia']));
   assert.strictEqual(ultimo(fondo), null);
 });
+
+// ── Procesos huérfanos comiendo CPU (9/12: 32 «yes» de una carga de prueba suelta llevaron la MacBook a carga 100) ──
+// 🔴 mutación: tomar el % instantáneo en vez del sostenido, no mirar el padre, el usuario o la edad, mostrar la línea de
+// comando, o callar cuando no se puede medir.
+test('Huerfanos_PosixYWindows_UnaLineaPorPrograma', () => {
+  const HT = require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
+  // pid ppid uid etime time pcpu stat comm — el ps de Mac: time con minutos:segundos y comm con la ruta del programa
+  const ps = [
+    '    1     0     0 10-00:00:00 1:00:00.00   0.0 Ss   /sbin/launchd',
+    '  101     1   501    18:00    17:50.10  99.0 R    /usr/bin/yes',
+    '  102     1   501    56:00    55:40.00  99.0 R    /usr/bin/yes',
+    '  103     1   501    30:00    29:59.00  99.0 R    /usr/bin/yes',
+    // una app del usuario: padre 1 (la lanza launchd), viva hace horas, casi sin CPU — no es un huérfano trabado
+    '  200     1   501 03:10:00     0:12.00   0.5 S    /Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    // una app o el sistema que trabaja de verdad: también padre 1, pero no cuenta
+    '  210     1   501    40:00    39:00.00 100.0 R    /Applications/UTM.app/Contents/MacOS/QEMULauncher',
+    '  220     1   501    40:00    39:00.00 100.0 R    /System/Library/PrivateFrameworks/X.framework/photoanalysisd',
+    // de otro usuario, aunque coma CPU
+    '  300     1     0    40:00    39:00.00 100.0 R    /usr/sbin/algo',
+    // con padre vivo, aunque coma CPU
+    '  400  9999   501    40:00    39:00.00 100.0 R    /usr/bin/yes',
+    // muy nuevo (menos de 5 min): no
+    '  500     1   501    03:00     2:59.00 100.0 R    /usr/bin/yes',
+    // más de un día girando: sí (el aviso no se apaga cuando el problema es más viejo)
+    '  600     1   501 2-01:00:00 2-00:30:00  98.0 R    /usr/local/bin/carga vieja',
+    // viejo y trabado hace poco: la CPU sostenida es baja, la de ahora no
+    '  700     1   501 20:00:00  1:00:00.00 100.0 R    /usr/local/bin/node',
+    // viejo y quieto: no
+    '  710     1   501 20:00:00  1:00:00.00   0.0 S    /usr/local/bin/python3',
+  ].join('\n');
+  const calls = [];
+  const mac = HT.orphanHogs({ platform: 'darwin', uid: 501, run: (prog, args) => { calls.push([prog, ...args]); return ps; } });
+  assert.deepStrictEqual(calls, [['ps', '-A', '-o', 'pid=,ppid=,uid=,etime=,time=,pcpu=,stat=,comm=']], 'sólo el nombre del programa, nunca los argumentos');
+  assert.strictEqual(mac.why, null);
+  assert.deepStrictEqual(mac.groups.map((g) => [g.name, g.count, g.minAgeMin, g.maxAgeMin, g.pids]), [
+    ['yes', 3, 18, 56, [101, 102, 103]],
+    ['carga vieja', 1, 2940, 2940, [600]],
+    ['node', 1, 1200, 1200, [700]],
+  ], 'varios programas: primero el que más tiene, después por nombre; el nombre con espacios entero');
+  assert.strictEqual(mac.groups[0].cpuPct, 99);
+  assert.strictEqual(mac.groups[2].cpuPct, 100, 'el trabado hace poco: la CPU de ahora');
+  // Linux: time con horas, etime con días; el gestor de usuario de systemd adopta los huérfanos; un zombi no cuenta
+  const lin = HT.orphanHogs({ platform: 'linux', uid: 1000, run: () => [
+    '    1     0     0 5-00:00:00 00:10:00  0.0 Ss systemd',
+    '  900     1  1000 5-00:00:00 00:00:10  0.0 Ss systemd',
+    '   77   900  1000  1:00:00  00:45:00 75.0 R  stress',
+    '   78     1  1000  1:00:00  00:50:00 83.0 R  stress',
+    '   79   900  1000  1:00:00  00:50:00  0.0 Z  yes <defunct>',
+  ].join('\n') });
+  assert.deepStrictEqual(lin.groups.map((g) => [g.name, g.count, g.pids]), [['stress', 2, [77, 78]]]);
+  // en un contenedor el pid 1 es el punto de entrada: «padre 1» no es huérfano, no se mide
+  assert.match(HT.orphanHogs({ platform: 'linux', uid: 1000, run: () => '    1     0  1000  1:00:00 00:01:00  1.0 Ss node\n   80     1  1000  1:00:00 00:50:00 83.0 R  jest\n' }).why, /pid 1 no es el init del sistema \(node\)/);
+  // un ps que falla, que no dice nada útil o que no se entiende: no medido, con el motivo
+  assert.match(HT.orphanHogs({ platform: 'darwin', uid: 501, run: () => { throw new Error('spawnSync ps ETIMEDOUT'); } }).why, /ETIMEDOUT/);
+  assert.strictEqual(HT.orphanHogs({ platform: 'darwin', uid: 501, run: () => '' }).groups, null);
+  assert.match(HT.orphanHogs({ platform: 'darwin', uid: 501, run: () => '    1     0     0 raro raro 0.0 Ss /sbin/launchd\n  101     1   501 raro raro 99.0 R /usr/bin/yes\n' }).why, /no entendí/);
+  // Windows: la consulta dice cuántos procesos vio; pid|nombre|segundos de CPU|segundos de vida, sin la línea de comando
+  const wcalls = [];
+  const win = HT.orphanHogs({ platform: 'win32', run: (prog, args) => {
+    wcalls.push(prog);
+    const script = args.join(' ');
+    assert.ok(!script.includes('CommandLine'), 'nunca la línea de comando');
+    assert.match(script, /\$ErrorActionPreference='Stop'/, 'un error de la consulta corta');
+    assert.match(script, /\$born\[\$pp\] -gt \$p\.CreationDate/, 'un padre que nació después es otro: el pid se reusó');
+    return '#120\r\n501|node.exe|1700|1800\r\n502|explorer.exe|30|7200\r\n';
+  } });
+  assert.deepStrictEqual(wcalls, ['powershell.exe']);
+  assert.deepStrictEqual(win.groups, [{ name: 'node.exe', count: 1, minAgeMin: 30, maxAgeMin: 30, cpuPct: 94, pids: [501] }]);
+  assert.deepStrictEqual(HT.orphanHogs({ platform: 'win32', run: () => '#120\r\n' }).groups, [], 'vio procesos y ningún huérfano: nada');
+  assert.match(HT.orphanHogs({ platform: 'win32', run: () => '' }).why, /PowerShell no listó ningún proceso/, 'sin la cuenta no se midió');
+  assert.match(HT.orphanHogs({ platform: 'win32', run: () => '#0\r\n' }).why, /PowerShell no listó ningún proceso/);
+  assert.match(HT.orphanHogs({ platform: 'win32', run: () => { throw new Error('powershell no está'); } }).why, /powershell no está/);
+});
+
+test('Huerfanos_Status_LineaPorGrupoYNoMedido', () => {
+  const t = toy();
+  const at = (r) => C.statusText(C.status({ ...t.opts, noTranscripts: true, readOrphans: () => r }));
+  const pids = Array.from({ length: 32 }, (_, i) => 1000 + i);
+  const muchos = at({ why: null, groups: [{ name: 'yes', count: 32, minAgeMin: 18, maxAgeMin: 56, cpuPct: 99, pids }] });
+  assert.match(muchos, /32 procesos «yes» huérfanos, 18-56 min, ~99 % CPU cada uno \(pid 1000, 1001, 1002, 1003, 1004 y 27 más\)/, muchos);
+  const uno = at({ why: null, groups: [{ name: 'stress', count: 1, minAgeMin: 23, maxAgeMin: 23, cpuPct: 75, pids: [77] }] });
+  assert.match(uno, /1 proceso «stress» huérfano, 23 min, ~75 % CPU \(pid 77\)/, uno);
+  assert.doesNotMatch(at({ why: null, groups: [] }), /huérfano/, 'sin huérfanos no dice nada');
+  // la edad pasada la hora, en horas y en días
+  const viejo = at({ why: null, groups: [{ name: 'carga', count: 2, minAgeMin: 190, maxAgeMin: 2940, cpuPct: 98, pids: [1, 2] }] });
+  assert.match(viejo, /2 procesos «carga» huérfanos, 3 h 10 min a 2 d 1 h, ~98 % CPU cada uno \(pid 1, 2\)/, viejo);
+  // un tope de líneas
+  const ocho = Array.from({ length: 8 }, (_, i) => ({ name: `p${i}`, count: 1, minAgeMin: 10, maxAgeMin: 10, cpuPct: 90, pids: [i + 1] }));
+  const tope = at({ why: null, groups: ocho });
+  assert.strictEqual((tope.match(/huérfano,/g) || []).length, 5, tope);
+  assert.match(tope, /… y huérfanos comiendo CPU de 3 programas más/);
+  assert.match(at({ why: 'powershell no está', groups: null }), /Procesos huérfanos comiendo CPU: no medido \(powershell no está\)/);
+  // sólo el comando status los lee
+  assert.strictEqual(C.status({ ...t.opts, noTranscripts: true }).orphans, null);
+  assert.strictEqual(C.STATUS_READS.orphans, true);
+});

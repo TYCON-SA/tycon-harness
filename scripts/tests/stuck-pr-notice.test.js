@@ -185,7 +185,8 @@ test('Notice_PlatformNoMedido_SaysSo @story-8.131 @ac-12', () => {
   escribirEstado(w, guardado);
   const r = correr(w, { TYCON_AZ_FAIL: 'prs' });
   assert.strictEqual(r.rc, 0, r.err);
-  assert.match(r.out, /^pedidos trabados: no medido \(.*harness-maintainers: /);
+  // el repo se nombra en el renglón, solo o junto con otros del mismo motivo, en cualquier orden
+  assert.match(r.out, /^pedidos trabados: no medido \(.*\bharness-maintainers\b/);
   assert.deepStrictEqual(leerEstado(w), guardado, 'con no_medido el estado no se toca');
   // todos los repos en GitHub: la capa contesta no_soportado y el aviso calla
   const v = mundo([pr(1)], { version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' }, profile: { platform: 'github', org: 'acme', repo: 'perfil' }, operations: { platform: 'github', org: 'acme', repo: 'ops' } });
@@ -201,6 +202,9 @@ test('Notice_Timeout_NotMeasured @story-8.131 @ac-12', () => {
   const r = correr(w);
   assert.strictEqual(r.rc, 0, r.err);
   assert.match(r.out, /^pedidos trabados: no medido \(.*tope/);
+  // los tres repos cortados por el tope dicen lo mismo: un tramo, con «sigue midiendo de fondo» una vez (T-665)
+  assert.match(r.out, /harness-team-profile, harness-team-operations y harness-maintainers: tope: /);
+  assert.strictEqual((r.out.match(/sigue midiendo de fondo/g) || []).length, 1, r.out);
   assert.ok(r.ms < 5000 + 3000, `tardó ${r.ms} ms`);
 });
 
@@ -1468,4 +1472,23 @@ test('Requeue_Background_SkipsOutsideAuthor @T-529 — la lectura de fondo no ll
   assert.strictEqual(llamadas, 0);
   SPN().reencolarLosListos(dir, [ghRepo], leidasDe(listo(48, { sourceCommit: OID(48) })), Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo });
   assert.strictEqual(llamadas, 1, 'el del equipo sí');
+});
+
+// T-665: en una máquina sin gh ni az, el aviso de arranque dice una vez por programa qué falta, con los repos que no
+// puede mirar y el texto de instalación entero. 🔴 Falla con: un tramo por repo con el mismo texto, o el texto cortado.
+test('Notice_ProgramMissing_OncePerProgramWithTheWholeText @T-665', () => {
+  const w = mundo([pr(1)]);
+  const none = tmp('spn-sin-');
+  const r = correr(w, { TYCON_ADO_CMD: path.join(none, 'az'), TYCON_GH_CMD: path.join(none, 'gh') });
+  assert.strictEqual(r.rc, 0, r.err);
+  const line = r.out.split('\n').find((l) => l.startsWith('pedidos trabados: no medido ('));
+  assert.ok(line, r.out);
+  assert.match(line, /harness: falta gh en esta máquina: se instala con «brew install gh» \(Mac\), «winget install --id GitHub\.cli» \(Windows\) o con el paquete gh de la distribución \(Linux\)/);
+  assert.match(line, /harness-team-profile, harness-team-operations y harness-maintainers: falta az en esta máquina: se instala con «brew install azure-cli» \(Mac\), «winget install -e --id Microsoft\.AzureCLI» \(Windows\) o con el paquete azure-cli de Microsoft \(Linux\)/);
+  assert.strictEqual((line.match(/falta az/g) || []).length, 1, 'una vez por programa');
+  // dos repos con el mismo motivo: «a y b»
+  const two = mundo([pr(1)], { version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
+    profile: azRepo('harness-team-profile'), operations: azRepo('harness-team-operations') });
+  const r2 = correr(two, { TYCON_ADO_CMD: path.join(none, 'az'), TYCON_GH_CMD: path.join(none, 'gh') });
+  assert.match(r2.out, /\(harness: falta gh .* · harness-team-profile y harness-team-operations: falta az /, r2.out);
 });

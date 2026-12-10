@@ -119,6 +119,7 @@ In [pieces/ci.en.md](pieces/ci.en.md):
 - [scripts/ci/check-trigger-without-docs.js](pieces/ci.en.md#scriptscicheck-trigger-without-docsjs)
 - [scripts/ci/check-tests-without-ci.js](pieces/ci.en.md#scriptscicheck-tests-without-cijs)
 - [scripts/tests/hidden-window.test.js](pieces/ci.en.md#scriptstestshidden-windowtestjs)
+- [scripts/tools/test-changed.js](pieces/ci.en.md#scriptstoolstest-changedjs)
 
 ## Pipeline libraries
 

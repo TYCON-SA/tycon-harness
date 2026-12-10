@@ -126,6 +126,26 @@ function npmBrokenHint(bin, platform) {
   return ': es la instalación por npm y le falta su claude.exe (npm la deja así, diciendo que salió bien, cuando bloquea su paso de instalación o no puede escribir en su carpeta)';
 }
 
+/**
+ * Cómo sacar el claude de npm. En Windows, un `claude.cmd` fuera de la casa es de la instalación de Node para toda la
+ * máquina (`C:\\Program Files\\nodejs`, cuando npm corrió como administrador): `npm uninstall -g` de la persona apunta a
+ * su propia carpeta y no lo saca. Ahí va el comando con esa carpeta, desde una consola de administrador.
+ */
+function npmRemoval(bin, platform, home = os.homedir()) {
+  const plain = 'npm uninstall -g @anthropic-ai/claude-code';
+  if (platform !== 'win32' || !bin) return plain;
+  const win = path.win32;
+  const dir = win.dirname(String(bin));
+  const rel = win.relative(win.resolve(String(home)), win.resolve(dir));
+  const inHome = rel === '' || (!rel.startsWith('..') && !win.isAbsolute(rel));
+  if (inHome) return plain;
+  // `C:\` termina en barra y se comería la comilla de cierre: `C:\.` es la misma carpeta
+  const quoted = /\\$/.test(dir) ? `${dir}.` : dir;
+  // fuera de la casa puede ser la carpeta de Node de toda la máquina (pide administrador) o la de otro usuario: se dicen
+  // las dos, sin adivinar cuál es
+  return `está fuera de tu carpeta de usuario, en ${dir}: npm uninstall -g --prefix "${quoted}" @anthropic-ai/claude-code (si es la carpeta de Node de toda la máquina, desde una consola de administrador; si es la de otro usuario, con ese usuario)`;
+}
+
 /** Los claude de la extensión de VS Code de esta casa, del más nuevo al más viejo. */
 function extensionBinaries(home, platform) {
   const name = platform === 'win32' ? 'claude.exe' : 'claude';
@@ -245,8 +265,8 @@ function stamp(file, now) {
 
 const lastLines = (r) => String(`${(r && r.stderr) || ''}\n${(r && r.stdout) || ''}`).trim().split('\n').map((l) => l.trim()).filter(Boolean).slice(-2).join(' · ').slice(0, 300);
 
-function brokenText(b, platform) {
-  return `⚠️  tycon: el claude de ${SOURCE_NAMES[b.source]} (${b.path}) está pero no arranca (${b.reason}). Para tener claude de consola, usá el instalador nativo ${nativeInstall(platform)}${b.source === 'console' ? ' — si vino por npm, sacalo antes: npm uninstall -g @anthropic-ai/claude-code' : ''}`;
+function brokenText(b, platform, home) {
+  return `⚠️  tycon: el claude de ${SOURCE_NAMES[b.source]} (${b.path}) está pero no arranca (${b.reason}). Para tener claude de consola, usá el instalador nativo ${nativeInstall(platform)}${b.source === 'console' ? ` — si vino por npm, sacalo antes: ${npmRemoval(b.path, platform, home)}` : ''}`;
 }
 
 /**
@@ -296,7 +316,7 @@ function ensure({ home = os.homedir(), env = process.env, platform = process.pla
 
   // 3. un claude que arranque
   const c = findClaude({ home, env, platform, run, which: find });
-  for (const b of c.broken) if (b.source === 'console' || !c.ok) warn(brokenText(b, platform));
+  for (const b of c.broken) if (b.source === 'console' || !c.ok) warn(brokenText(b, platform, home));
   if (!c.ok) {
     warn(`⚠️  tycon: engram NO quedó conectado a Claude Code: \`engram setup claude-code\` necesita un claude que arranque, y no encontré ninguno (ni de consola, ni del instalador nativo, ni de la extensión de VS Code). Instalá el claude nativo ${nativeInstall(platform)}; después el arnés lo conecta solo al arrancar Claude Code (una vez por día)`);
     return { state: 'no-claude', claude: null, jq };
@@ -401,13 +421,13 @@ function doctorItems({ home = os.homedir(), env = process.env, platform = proces
   // nada, el rastro de npm roto en Windows); con engram, sí, porque su setup lo necesita
   const npmHint = consoleBin ? npmBrokenHint(consoleBin, platform) : '';
   if (consoleBin && !engramOn) {
-    if (npmHint) items.push({ level: 'warn', text: `claude de consola: ${consoleBin} no arranca${npmHint} — instalá el nativo ${nativeInstall(platform)}; sacá antes el de npm: npm uninstall -g @anthropic-ai/claude-code` });
+    if (npmHint) items.push({ level: 'warn', text: `claude de consola: ${consoleBin} no arranca${npmHint} — instalá el nativo ${nativeInstall(platform)}; sacá antes el de npm: ${npmRemoval(consoleBin, platform, home)}` });
     else items.push({ level: 'ok', text: `claude de consola: en el PATH (${consoleBin})` });
   } else if (!consoleBin) items.push({ level: 'ok', text: 'claude de consola: no está en el PATH (para trabajar alcanza con la extensión de VS Code; para conectar engram el arnés usa el claude de la extensión)' });
   else {
     const s = claudeStarts(consoleBin, { env, platform, run, home });
     if (s.ok) items.push({ level: 'ok', text: `claude de consola: arranca (${s.version})` });
-    else items.push({ level: 'warn', text: `claude de consola: ${consoleBin} está pero no arranca (${s.reason}${npmBrokenHint(consoleBin, platform)}) — instalá el nativo ${nativeInstall(platform)}; si vino por npm, sacalo antes: npm uninstall -g @anthropic-ai/claude-code` });
+    else items.push({ level: 'warn', text: `claude de consola: ${consoleBin} está pero no arranca (${s.reason}${npmBrokenHint(consoleBin, platform)}) — instalá el nativo ${nativeInstall(platform)}; si vino por npm, sacalo antes: ${npmRemoval(consoleBin, platform, home)}` });
   }
   if (!engramOn) return items;
   // en Windows lo que falta (jq, sqlite3, uv) se trae con winget: sin él, nada se instala solo
@@ -423,7 +443,7 @@ function doctorItems({ home = os.homedir(), env = process.env, platform = proces
   return items;
 }
 
-module.exports = { ensure, forInstall, launchIfNeeded, doctorItems, findClaude, engramRegistered, claudePlugged, isRealHome, whichIn, STAMP, LOG_FILE };
+module.exports = { npmRemoval, ensure, forInstall, launchIfNeeded, doctorItems, findClaude, engramRegistered, claudePlugged, isRealHome, whichIn, STAMP, LOG_FILE };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

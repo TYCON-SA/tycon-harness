@@ -118,6 +118,7 @@ En [pieces/ci.md](pieces/ci.md):
 - [scripts/ci/check-trigger-without-docs.js](pieces/ci.md#scriptscicheck-trigger-without-docsjs)
 - [scripts/ci/check-tests-without-ci.js](pieces/ci.md#scriptscicheck-tests-without-cijs)
 - [scripts/tests/hidden-window.test.js](pieces/ci.md#scriptstestshidden-windowtestjs)
+- [scripts/tools/test-changed.js](pieces/ci.md#scriptstoolstest-changedjs)
 
 ## Las bibliotecas del pipeline
 

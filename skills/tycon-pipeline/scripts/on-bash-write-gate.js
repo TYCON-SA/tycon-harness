@@ -60,6 +60,8 @@
  * `R=.tycon/exemptions.jsonl` y después `echo x >> "$R"` pasa (más grande, frena por nombrar la constancia; un `eval`
  * o un `sh -c` con la variable sí toma el valor del guion). No se resuelve: seguir las asignaciones del guion es
  * interpretar el shell, y el freno es contra errores, no contra quien lo quiere esquivar.
+ * Una prueba de shell (`x.test.sh`) con los mismos bytes que main en la misma ruta no se lee renglón por renglón: es lo
+ * revisado, y escribe en la casa que ella misma arma. Los guiones que corre sí se miran (T-728, T-730).
  *
  * ── TERCERA: los marcadores de la ejecución ───────────────────────────────────────────────
  * Borrar o mover un marcador (`<estado>/active/`, `<estado>/active.json`, o una carpeta que los contiene), de esta
@@ -107,6 +109,13 @@ const parte = (cargar) => {
   }
 };
 const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, frenaLaRed, textoDeUnaEntradaRota, usarRegistro } = parte(() => require('./lib/bash-gate-net.js'));
+// la entrada se lee antes que nada: rota o vacía, sin quien la lea pasaría todo. Cuenta como una parte que falta
+const { leerEntradaEstandar } = parte(() => {
+  let m = null;
+  try { m = require('./lib/bash-gate-stdin.js'); } catch (e) { if (e && e.code === 'MODULE_NOT_FOUND') throw e; }
+  if (m && typeof m.leerEntradaEstandar === 'function') return m;
+  throw Object.assign(new Error('bash-gate-stdin.js rota o vacía'), { code: 'MODULE_NOT_FOUND' });
+});
 // las partes registran sus fallas con el registro de este archivo (logHookError, más abajo)
 usarRegistro(logHookError);
 // sin el lector de rutas no se sabe dónde vive el estado: el registro va a la carpeta temporal, y el mensaje lo dice
@@ -134,51 +143,6 @@ function salirPorLaRed(e, texto) {
 }
 let entradaCruda = null;
 let yaDecidio = false;
-const ESPERA_SIN_DATOS_MS = 10;
-/**
- * La entrada estándar hasta su cierre, o hasta que ya trae un objeto JSON entero: en macOS, una lectura bloqueante de
- * un socket unix a veces no se despierta cuando el que escribe cierra su lado, con todo el texto ya leído, y el freno
- * quedaba dormido hasta el corte del reloj. Claude Code y Codex mandan un solo objeto: con él entero, no hay más que
- * esperar, y lo que viniera después no se lee. Lo leído se sigue byte a byte (cadenas, escapes, llaves y corchetes) y
- * se prueba armarlo sólo cuando el primer valor se cierra fuera de una cadena: una vez por entrada. Los bytes de un
- * carácter de varios bytes son todos mayores que 0x7f y no se confunden con esos signos. Una entrada no bloqueante sin
- * datos todavía se espera de a poco: el reloj pone el tope.
- */
-function leerEntradaEstandar(fd = 0) {
-  const tramos = [];
-  let total = 0;
-  let profundidad = 0;
-  let enCadena = false;
-  let escape = false;
-  const buf = Buffer.allocUnsafe(64 * 1024);
-  for (;;) {
-    let n;
-    try { n = fs.readSync(fd, buf, 0, buf.length, null); } catch (e) {
-      if (e && e.code === 'EOF') break;
-      if (e && e.code === 'EAGAIN') { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ESPERA_SIN_DATOS_MS); continue; }
-      throw e;
-    }
-    if (n === 0) break;
-    tramos.push(Buffer.from(buf.subarray(0, n)));
-    total += n;
-    let cerro = false;
-    for (let i = 0; i < n && !cerro; i++) {
-      const b = buf[i];
-      if (enCadena) {
-        if (escape) escape = false;
-        else if (b === 0x5c) escape = true;
-        else if (b === 0x22) enCadena = false;
-      } else if (b === 0x22) enCadena = true;
-      else if (b === 0x7b || b === 0x5b) profundidad++;
-      else if (b === 0x7d || b === 0x5d) { profundidad -= 1; cerro = profundidad === 0; }
-    }
-    if (!cerro) continue;
-    const texto = Buffer.concat(tramos, total).toString('utf8');
-    try { JSON.parse(texto); return texto; } catch { /* no es un objeto bien formado: se lee hasta el cierre */ }
-    profundidad = Number.NEGATIVE_INFINITY;
-  }
-  return Buffer.concat(tramos, total).toString('utf8');
-}
 function leerEntrada() {
   if (entradaCruda === null) {
     // la segunda lectura recibe el texto que ya leyó el análisis: la entrada estándar no se puede leer dos veces
@@ -609,8 +573,19 @@ function handleCarrilEHistoria(event, opts = {}) {
     return /\.md$/i.test(t) || /\.md$/i.test(String(valor)) || protegido(abs) || zonaQueAlcanzaElComodin(abs) !== null
       || conLlaves(valor).some((x) => protegido(x) || zonaQueAlcanzaElComodin(x) !== null);
   };
-  // las constancias de cambio de control, sin interruptor: como el freno de Edit y Write
-  const constancias = constanciasTocadas(cmd, cwd, stateDir, baseCwd);
+  // las constancias de cambio de control, sin interruptor: como el freno de Edit y Write. Si el lector se cae (un guion
+  // que corre el comando y no puede leer), no se sabe qué escribe: frena y lo dice, en vez de dejar pasar sin mirar
+  let constancias;
+  try { constancias = constanciasTocadas(cmd, cwd, stateDir, baseCwd); } catch (e) {
+    logHookError(e, 'FRENÓ POR FALLA DEL LECTOR');
+    return { block: [
+      `🔒 CONSTANCIA SIN MIRAR — el freno no pudo leer lo que corre este comando (${String((e && e.message) || e).slice(0, 160)}),`,
+      '  así que no sabe si escribe una constancia firmada o un registro protegido: el comando no corrió.',
+      `  La falla quedó en ${registroDeFallas()}. Es una falla del freno, no del comando: avisá para que se arregle.`,
+      '  Mientras tanto, si el comando corre un guion, sus partes se pueden correr por separado.',
+      '',
+    ].join('\n') };
+  }
   // el registro de las aprobaciones de la persona, también al borrarlo o moverlo
   const aprobaciones = constancias.length ? [] : aprobacionesTocadas(cmd, cwd, stateDir);
   if (aprobaciones.length) {

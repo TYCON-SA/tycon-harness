@@ -163,6 +163,10 @@ module.exports = { run(op, args) {
   const r = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-1', title: 'x', place: { repo: 'otro/repo' } }, opts);
   assert.deepStrictEqual([r.ok, r.reason], [false, 'rechazado']);
   assert.match(r.detail, /place no se pasa/);
+  // una historia con espacios no se podría leer al listar: se rechaza al crear (T-618)
+  const s = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-2', title: 'x', story: '9.4 login' }, opts);
+  assert.deepStrictEqual([s.ok, s.reason], [false, 'rechazado']);
+  assert.match(s.detail, /sin espacios/);
 });
 
 test('T4 Pendientes_ConectorFueraDelContrato_NoMedido @T-596', () => {
@@ -502,4 +506,35 @@ test('T16 Pendientes_Comando_DiceLasFilasQueNoMuestra @T-632: el comando, al lis
   const j = JSON.parse(correr('list', '--json').stdout);
   assert.strictEqual(j.ok, true);
   assert.ok(!('aviso' in j), 'la respuesta de la puerta no lo lleva');
+});
+
+test('T17 Pendientes_HistoriaDeLaDescripcion @T-618: la historia sale del renglón «Historia: <id>» con que termina la descripción, en texto o en HTML; uno en el medio no cuenta', () => {
+  // 🔴 rojo si: un conector de plataforma no puede devolver la historia al listar, o toma un «Historia:» del medio del detalle
+  const h = PD.historiaDeLaDescripcion;
+  assert.strictEqual(h('el detalle\n\nHistoria: 9.4'), '9.4');
+  assert.strictEqual(h('Historia: 9.4'), '9.4');
+  assert.strictEqual(h('el detalle\r\n\r\nHistoria: 8.3.1  \n'), '8.3.1');
+  assert.strictEqual(h('<div>el detalle</div><div>Historia: 9.4</div>'), '9.4', 'Azure DevOps la guarda en HTML si alguien la edita');
+  assert.strictEqual(h('el detalle<br>Historia: 9.4<br/>'), '9.4');
+  assert.strictEqual(h('Historia: 9.4\n\nY otra cosa después'), null);
+  assert.strictEqual(h('el detalle sin historia'), null);
+  assert.strictEqual(h(''), null);
+  assert.strictEqual(h(null), null);
+  assert.strictEqual(h(undefined), null);
+  assert.strictEqual(h(`Historia: ${'x'.repeat(81)}`), null, 'más larga que el id de una historia no es una historia');
+  // la web de Azure DevOps: el primer renglón suelto y cada bloque abierto es un renglón nuevo
+  assert.strictEqual(h('detalle<div>Historia: 9.4</div>'), '9.4');
+  assert.strictEqual(h('<h2>Título</h2>Historia: 9.4'), '9.4');
+  assert.strictEqual(h('<p>detalle</p><p><b>Historia:</b> 9.4</p>'), '9.4');
+  // ClickUp puede devolver el markdown con la puntuación escapada
+  assert.strictEqual(h('el detalle\n\nHistoria\\: 9\\.4'), '9.4');
+  // una frase después de «Historia:» no es un id
+  assert.strictEqual(h('el detalle\n\nHistoria: fue larga y la cuento acá'), null);
+  // la web de Azure DevOps puede juntar el detalle y la historia en un solo bloque
+  assert.strictEqual(h('<div>el detalle Historia: 9.4</div>'), '9.4');
+  // el espacio duro, como carácter o como entidad
+  assert.strictEqual(h('el detalle\n\nHistoria:\u00a09.4'), '9.4');
+  assert.strictEqual(h('<p>Historia: 9.4</p><p>&#160;</p>'), '9.4');
+  // una palabra que termina en «historia:» no abre la historia
+  assert.strictEqual(h('el detalle\n\nPrehistoria: 9.4'), null);
 });
