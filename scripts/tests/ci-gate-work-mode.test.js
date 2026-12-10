@@ -568,16 +568,16 @@ test('T15 CiGateWorkMode_MaloFrenaEnTodoModo @story-9.6 @ac-12', () => {
     [`${RUN}/approvals.jsonl`]: `${JSON.stringify({ ...APROBACION, tipo: 'manual', quien: 'claude-opus', via: 'click' })}\n`,
     ...enCarpeta(registroDeClick({ respuesta: 'Cambio chico' })),
   });
-  const aviso = correr(r, { modeGate: 'aviso' });
-  const freno = correr(r, { modeGate: 'freno' });
-  // el registro de autoría donde quien implementó revisa y la aprobación de un agente anotada como manual: frenan sin el
-  // modo y siguen frenando con «Cambio chico»
-  for (const regla of ['revisor-es-el-autor', 'aprobacion-de-agente-como-manual']) {
+  // un día posterior al corte de la evidencia estricta: la evidencia que declara FAIL frena sin el modo
+  const despues = '2026-12-08';
+  const aviso = correr(r, { modeGate: 'aviso', hoy: despues });
+  const freno = correr(r, { modeGate: 'freno', hoy: despues });
+  // el registro de autoría donde quien implementó revisa, la aprobación de un agente anotada como manual y la evidencia
+  // que declara FAIL: frenan sin el modo y siguen frenando con «Cambio chico»
+  for (const regla of ['revisor-es-el-autor', 'aprobacion-de-agente-como-manual', 'evidencia-de-cierre-falla']) {
     assert.ok(reglas(aviso).includes(regla), `la línea de base: ${regla} ya frena sin el modo (${JSON.stringify(reglas(aviso))})`);
     assert.ok(reglas(freno).includes(regla), `${regla} frena también con «Cambio chico»`);
   }
-  // la evidencia que declara FAIL depende del corte de su fecha: si frena sin el modo, frena también con él
-  if (reglas(aviso).includes('evidencia-de-cierre-falla')) assert.ok(reglas(freno).includes('evidencia-de-cierre-falla'));
   // y ninguna regla de un dato malo que frena sin el modo deja de frenar con él
   for (const regla of reglas(aviso).filter((x) => !/^modo-/.test(x))) assert.ok(reglas(freno).includes(regla), `${regla} sigue frenando`);
 });
