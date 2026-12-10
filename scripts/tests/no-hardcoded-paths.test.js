@@ -574,6 +574,8 @@ function archivosDelArnes() {
     /^scripts\/metrics\/corridas-buzon\.json$/, /^scripts\/metrics\/censo-[^/]*\.json$/, /^scripts\/publishing\/denylist\.json$/,
     /^scripts\/publishing\/replacements\.json$/,   // la tabla privada del exportador: nombra a los reales a propósito y nunca sale
     /^scripts\/ci\/product-parity\.json$/,
+    // lo que instala npm (las herramientas de lint en build/lint/node_modules) no se versiona ni viaja: no es del arnés
+    /(^|\/)node_modules\//,
   ];
   const out = [];
   // `.githooks` entra: en la copia pública de un solo repo el pre-commit del arnés viaja junto al de
