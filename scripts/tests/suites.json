@@ -3508,6 +3508,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/session-modes.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/session-names.test.js",
       "requiere": []
     },
@@ -3722,6 +3727,12 @@
       "__nota": "story 8.152: el banco de un pedido corre los casos, la línea de base y el corredor de la BASE contra los ganchos del pedido (scripts/ci/bench-against-base.js), sobre repos de juguete con git de verdad y el corredor real del banco, sin red: aflojar un gancho pide la firma del dueño aunque el pedido cambie también su caso, su línea de base o el corredor; endurecer o sumar casos no; la firma del dueño anclada al blob pasa y la delegación no; lo que no se pudo medir es rojo. ~1 min. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/bench-against-base.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-737: cuándo una parte de la CI de un pedido hereda el verde de la ejecución de la punta anterior (integrations/github/scripts/ci-fast-path.js): sólo un pedido de una rama del repo en synchronize, con una única constancia nueva y bien formada, y el verde de la ejecución de ESA punta y de ESE pedido, terminada, reciente y con lo heredable en verde; un fork, otro cambio, un empuje forzado, un merge y toda lectura que falla corren enteros. Repo de juguete con git de verdad y la API falsa con la forma de respuestas reales, sin red. ~3 s. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/ci-fast-path.test.js",
       "requiere": []
     },
     {

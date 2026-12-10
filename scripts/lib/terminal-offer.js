@@ -32,14 +32,26 @@ function vaPorLaTerminal(texto) {
   return LEGITIMO.test(String(texto || ''));
 }
 
-/** Los comandos de firma por terminal que trae `texto`, cada uno cortado a 120 letras. Vacío si no trae ninguno. */
+// las carpetas delante del guion con que empieza la cita, y la comilla que cerraba su ruta: la cita lo nombra sin ellas,
+// así una ruta larga no se come las 120 letras y la cita sigue diciendo qué firma es. Sólo el del principio: una
+// dirección o una ruta en un argumento quedan como están
+const CARPETAS_DEL_GUION = /^(?:[\w.~-]*[\\/])+(?=[\w.-]+\.(?:js|sh)\b)/;
+const COMILLA_DEL_GUION = /^([\w.-]+\.(?:js|sh))['"]/;
+// cuánto de la cita se mira antes de recortarla: con un renglón larguísimo (un aviso que va como JSON en un solo
+// renglón) el recorte no lee más que esto
+const TRAMO = 4096;
+
+/**
+ * Los comandos de firma por terminal que trae `texto`, cada uno con el guion del principio nombrado sin carpetas y
+ * cortado a 120 letras. Vacío si no trae ninguno.
+ */
 function ofertas(texto) {
   const vistos = [];
   for (const renglon of String(texto || '').split(/\n|`/)) {
     if (LEGITIMO.test(renglon)) continue;
     for (const f of FORMAS) {
       const m = f.exec(renglon);
-      if (m) { vistos.push(m[0].trim().slice(0, LARGO)); break; }
+      if (m) { vistos.push(m[0].trim().slice(0, TRAMO).replace(CARPETAS_DEL_GUION, '').replace(COMILLA_DEL_GUION, '$1').slice(0, LARGO)); break; }
     }
   }
   return vistos;

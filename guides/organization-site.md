@@ -507,7 +507,9 @@ contesta que no tiene permiso.
 **Arriba, la semana.** Los 7 días más nuevos, contra los 7 de antes. Cuatro fichas: las horas por día con el arnés
 trabajando, promedio del equipo por día medido; los tokens de la semana sin caché; los días sin medir (máquina × día); y
 el costo estimado de la semana. Debajo, una fila por persona: junta las máquinas de cada una según `people.machines`, y
-una máquina sin persona sale con su nombre. Dice las horas por día medido, el total de la semana, cuántos días de los 7
+una máquina sin persona sale con su nombre. Una carpeta sin persona con la misma huella de máquina que una asignada (la
+máquina cambió de carpeta en el buzón) es de esa persona, y un día que la máquina subió por las dos carpetas (con los
+mismos tokens) cuenta una vez; con tokens distintos son dos máquinas y cuentan las dos. Dice las horas por día medido, el total de la semana, cuántos días de los 7
 se midieron, los tokens sin caché y el costo estimado. Una persona sin ningún día medido dice «no medido», no cero. No
 salen las máquinas ocultas ni las que nunca subieron horas (nombres viejos, máquinas de CI): la página dice cuántas
 quedaron afuera.
@@ -518,7 +520,8 @@ quedaron afuera.
 operaciones. Nada se cuenta como cero sin saberlo:
 
 - Un día subido por un arnés anterior no trae los tokens por modelo: dice «sin dato de modelo».
-- Un modelo que no está en `site.prices` dice «sin precio para <modelo>».
+- Un modelo que no está en `site.prices` dice «sin precio para <modelo>». Antes se busca también con el sufijo de la
+  nube de Ollama (`-cloud` o `:cloud`), porque Ollama contesta con el nombre sin el sufijo.
 - Si parte de la semana tiene costo y parte no, sale el costo de lo que se pudo contar y, debajo, lo que no se contó.
 
 La lectura de un modelo de Claude incluye la escritura de caché, que cuesta más que la entrada y distinto según dure 5
@@ -529,11 +532,21 @@ no trae ese precio, esa parte no se cuenta como entrada: la página dice «sin p
 **Las últimas 6 semanas.** Dos gráficos de barras, uno por medida: las horas con el arnés trabajando por persona,
 apiladas por semana, y los tokens sin caché por semana. Una semana sin medir queda vacía y dice «sin medir», nunca cero.
 Al pasar el mouse cada barra dice su valor. Las fichas de arriba llevan una flecha contra la semana anterior, sólo si
-las dos se midieron. Si una máquina sube ejecuciones pero ningún día de horas (un arnés viejo), la página lo avisa con
-su nombre: hay que actualizar el arnés en esa máquina.
+las dos se midieron. Las máquinas que suben ejecuciones pero ningún día de horas (un arnés viejo) salen en un solo
+aviso, con la lista: hay que actualizar el arnés en ellas. Una carpeta con sólo registros (una máquina de laboratorio,
+un nombre viejo) no sube ejecuciones y no avisa. Una que no sube ejecuciones hace más de 30 días sale en una nota como
+máquina vieja, con su última subida. Una máquina que no sube nada hace más de 2 días hábiles (y subió algo en los últimos
+30) sale en otro aviso, con su persona y su última subida.
 
-**Abajo, plegada, la tabla de cada día.** Primero una fila por persona con las horas de cada día; adentro, plegada otra
-vez, la de siempre por máquina. Es una tabla de los últimos 30 días, una columna por máquina y una fila de total por día. El día es el de cada máquina
+**Abajo, plegada, la tabla de cada día.** Primero una fila por persona con las horas de cada día: las horas con al
+menos un agente trabajando en alguna de sus máquinas, así que dos máquinas trabajando la misma hora cuentan una. Para
+eso cada máquina sube sus tramos del día. Si una de sus máquinas tiene un arnés de antes y no
+los sube, las horas de ese día se suman y la celda dice «sumado, puede pisarse». Un día sin horas dice qué pasó:
+«—» sin actividad (sus máquinas ya subieron ese día y no hubo ninguna sesión: no trabajó con agentes, feriado o
+máquina apagada), «sin subir» (alguna de sus máquinas todavía no subió ese día; una que no sube nada desde una semana
+antes no cuenta), «horas no medidas» (hubo sesiones, pero el gancho
+de estado no anotó sus horas) o «no medido». Los sábados y domingos van sombreados; los feriados no se distinguen,
+porque el sitio no tiene calendario. Adentro, plegada otra vez, la de siempre por máquina. Es una tabla de los últimos 30 días, una columna por máquina y una fila de total por día. El día es el de cada máquina
 (su zona horaria), y sólo llegan días cerrados: lo de hoy se mira en la oficina. Cada celda trae:
 
 - **Horas con el arnés trabajando:** el tiempo en que hubo al menos una sesión trabajando en esa máquina. Dos sesiones a

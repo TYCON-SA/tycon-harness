@@ -49,13 +49,22 @@
 #   · el job `public-ci` es el ÚNICO chequeo que las reglas de la rama exigen. Tiene nombre estable a
 #     propósito: cambiárselo deja los merges esperando un chequeo que no llega nunca;
 #   · la cobertura de código (T-588) la arma `coverage-xml`, sin permisos, y la sube `public-ci` sin correr código del
-#     repo. Main la recibe de `coverage-main`, el único trabajo que corre en el push a main que hace la cola.
+#     repo. Main la recibe de `coverage-main`, el único trabajo que corre en el push a main que hace la cola;
+#   · el commit que sólo suma la firma del dueño (T-737): en un pedido, cuando lo único nuevo desde la punta anterior es
+#     una constancia del dueño, las partes que no leen las constancias (las suites, el banco y Windows
+#     en cada pedido) heredan el verde de la ejecución de ESA punta, si lo tenía (integrations/github/scripts/ci-fast-path.js, sacado de
+#     la base). `checks` (la firma, el portón) y `controls-bench-base` corren siempre, y la cola corre todo. Para leer
+#     la ejecución anterior esos trabajos llevan `actions: read`, y el token se le pasa sólo al paso que decide, que
+#     corre antes que nada del pedido. El título de cada ejecución termina en «· pedido <n> → <base>» (`run-name`):
+#     así se sabe de qué pedido es una ejecución. Windows en cada pedido espera a `checks`: si en la punta anterior
+#     `checks` salió rojo (falta de firma, el caso de siempre), Windows quedó salteado y en la nueva corre entero;
 #
 # CAMBIAR ESTE ARCHIVO ES CAMBIAR DOS: ese control lleva adentro la forma EXACTA de este archivo —sus líneas de código,
 # una por una y en orden (la lista `SHAPE`); los comentarios y las líneas vacías no cuentan, y en las líneas `uses:`
 # el sha y el tag pueden ser otros—. Una línea de más, de menos o distinta es rojo hasta que la misma línea cambie
 # allá, en el mismo commit. Es a propósito: lo que corre la CI de un repo público no cambia sin que quede dicho dos veces.
 name: public-ci
+run-name: ${{ github.event_name == 'pull_request' && format('{0} · pedido {1} → {2}', github.event.pull_request.title, github.event.pull_request.number, github.base_ref) || '' }}
 
 on:
   # un pedido en borrador no corre los trabajos (ver la condición de cada job); sacarlo del borrador
@@ -85,6 +94,11 @@ jobs:
     if: github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # leer la ejecución de la punta anterior (T-737). El token se le pasa sólo al paso que decide; el código del pedido
+    # corre después en la misma máquina, y estos permisos son de sólo lectura
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -95,15 +109,36 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
+      # T-737: si este commit sólo suma una constancia, las partes que no la leen se quedan con el verde de la ejecución
+      # de la punta anterior. Decide el guion de la BASE; cualquier duda, o algo que no se pudo leer, es «corre entera».
+      # Corre antes que cualquier código del pedido y es el único paso con el token. Lo que imprime va sin `:` ni `#`
+      # (el corredor lee órdenes en la salida), y hereda sólo con 0 y la palabra `hereda`
+      - name: El verde de la punta anterior, si este commit sólo suma una constancia
+        id: heredar
+        if: github.event_name == 'pull_request' && github.event.action == 'synchronize' && matrix.part != 'checks' && matrix.part != 'controls-bench-base'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TYCON_CI_JOB: Node ${{ matrix.node }} · ${{ matrix.part }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "corre entera: no encuentro la base"; exit 0; }
+          git cat-file -e "${BASE}:integrations/github/scripts/ci-fast-path.js" || { echo "corre entera: la base no trae integrations/github/scripts/ci-fast-path.js"; exit 0; }
+          git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }
+          DECISION="$(cd "${RUNNER_TEMP}" && node ci-fast-path.js --root "${GITHUB_WORKSPACE}")" && SALIO=0 || SALIO=$?
+          MOSTRAR="${DECISION:-corre entera, el guion no contestó}"
+          echo "${MOSTRAR//[#:]/ }"
+          if [ "${SALIO}" = 0 ] && [ "${DECISION%% *}" = "hereda" ]; then echo "hereda=si" >> "${GITHUB_OUTPUT}"; fi
       # las herramientas de lint: versiones exactas del lock y ningún paquete corre código al instalarse.
       # Las usan el paso lint de public-ci.sh (parte checks) y la suite del lint (en las partes de las portables)
       - name: Las herramientas de lint, con las versiones fijas
         run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint
       - name: Los pasos de la CI pública que le tocan a esta parte
         env:
+          INHERIT: ${{ steps.heredar.outputs.hereda }}
           TYCON_PUBLIC_CI_OUT: ${{ runner.temp }}/public-ci
           TYCON_PUBLIC_CI_PART: ${{ matrix.part }}
           BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
@@ -114,6 +149,7 @@ jobs:
           # scripts/tests/suites.json, con el motivo). Fuera de eso no cambia ningún veredicto
           TYCON_COVERAGE_OUT: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov
         run: |
+          if [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi
           # en un pedido, el banco de la base corre sólo si el pedido cambia un gancho, su biblioteca o un caso del
           # banco: lo decide el public-ci.sh de la base, que necesita saber el evento (fila 281)
           export TYCON_PUBLIC_CI_EVENT="${GITHUB_EVENT_NAME}"
@@ -189,7 +225,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Las suites de la instalación y la actualización, con el Node más viejo que acepta el instalador
@@ -262,6 +298,10 @@ jobs:
     needs: [checks]
     runs-on: windows-latest
     timeout-minutes: 40
+    # leer la ejecución de la punta anterior (T-737), como `checks`
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -271,12 +311,31 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # T-737: el mismo paso que en `checks`, con el bash de Git (Windows lo trae)
+      - name: El verde de la punta anterior, si este commit sólo suma una constancia
+        id: heredar
+        if: github.event_name == 'pull_request' && github.event.action == 'synchronize'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TYCON_CI_JOB: Windows en cada pedido · ${{ matrix.scenario }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "corre entera: no encuentro la base"; exit 0; }
+          git cat-file -e "${BASE}:integrations/github/scripts/ci-fast-path.js" || { echo "corre entera: la base no trae integrations/github/scripts/ci-fast-path.js"; exit 0; }
+          git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }
+          DECISION="$(cd "${RUNNER_TEMP}" && node ci-fast-path.js --root "${GITHUB_WORKSPACE}")" && SALIO=0 || SALIO=$?
+          MOSTRAR="${DECISION:-corre entera, el guion no contestó}"
+          echo "${MOSTRAR//[#:]/ }"
+          if [ "${SALIO}" = 0 ] && [ "${DECISION%% *}" = "hereda" ]; then echo "hereda=si" >> "${GITHUB_OUTPUT}"; fi
       - name: El escenario de Windows de este pedido
         env:
+          INHERIT: ${{ steps.heredar.outputs.hereda }}
           SCENARIO: ${{ matrix.scenario }}
           WORK: ${{ runner.temp }}\windows-pr
           TYCON_WINDOWS_PR_MODE: block
         run: |
+          if ($env:INHERIT -eq 'si') { Write-Output "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0 }
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"
           exit $LASTEXITCODE
 

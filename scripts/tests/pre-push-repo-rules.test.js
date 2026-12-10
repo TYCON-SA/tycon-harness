@@ -315,3 +315,39 @@ test('T19 PrePush_PruebasDeLoTocado_SombraOficial @story-10.3 @ac-26 — T26 de 
   assert.strictEqual(correr(verde).code, 0);
   assert.ok(!fs.existsSync(path.join(stateDir(verde.casa), 'frenos.jsonl')) || !fs.readFileSync(path.join(stateDir(verde.casa), 'frenos.jsonl'), 'utf8').includes('pruebas-de-lo-tocado'));
 });
+
+// 🔴 Falla con: git le antepone su carpeta interna (GIT_EXEC_PATH) al PATH del gancho, y las suites la heredaban primera.
+// El corredor portable enlazaba el `git` de ahí, que no encuentra sus plantillas: los repos de prueba nacían sin
+// `.git/hooks`, y commit-checks-first salía roja sólo dentro de un empuje.
+test('T20 PrePushRules_GitExecPath_LastInPath — las reglas y las pruebas de lo tocado reciben la carpeta interna de git al final del PATH', (t) => {
+  const interna = spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(interna, 'git --exec-path no contestó');
+  // el PATH no empieza con la carpeta interna: un git de otra carpeta se encuentra antes
+  const ULTIMA = 'const path=require("path");const fs=require("fs");const d=path.resolve(process.env.EXEC_DIR);' +
+    'const p=String(process.env.PATH).split(path.delimiter).filter(Boolean);const primera=p.length>1&&path.resolve(p[0])===d;';
+  const regla = `${ULTIMA}if(primera){console.log("PATH empieza con "+d);process.exit(1)}\n`;
+  const comando = `${ULTIMA}fs.writeFileSync(path.join(process.env.HOME,"path-del-comando.json"),JSON.stringify({primera}));\n`;
+  const lab = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/node-floor.test.js': regla, 'scripts/tools/test-changed.js': comando } });
+  // el PATH de quien corre la prueba sin la carpeta interna (bajo `git rebase -x` ya la trae), y git la antepone una vez
+  const propio = String(process.env.PATH).split(path.delimiter).filter((x) => x && path.resolve(x) !== path.resolve(interna));
+  const r = correr(lab, { env: { GIT_EXEC_PATH: interna, EXEC_DIR: interna, PATH: [interna, ...propio].join(path.delimiter) } });
+  assert.strictEqual(r.code, 0, r.err);
+  const { primera } = JSON.parse(fs.readFileSync(path.join(lab.casa, 'path-del-comando.json'), 'utf8'));
+  assert.strictEqual(primera, false, 'las pruebas de lo tocado recibieron el PATH con la carpeta interna primera');
+  // al final y no afuera: si es el único git, sigue estando; sin GIT_EXEC_PATH no se toca nada
+  const { entornoDeLaCopia } = require(GUION);
+  const fuera = entornoDeLaCopia({ GIT_EXEC_PATH: '/x/git-core/', PATH: ['/x/git-core', '/usr/bin', '/bin'].join(path.delimiter), TYCON_A: '1' });
+  assert.strictEqual(fuera.PATH, ['/usr/bin', '/bin', '/x/git-core'].join(path.delimiter));
+  assert.ok(!('GIT_EXEC_PATH' in fuera) && !('TYCON_A' in fuera));
+  assert.strictEqual(entornoDeLaCopia({ PATH: '/x/git-core' }).PATH, '/x/git-core');
+  assert.strictEqual(entornoDeLaCopia({ GIT_EXEC_PATH: '/x/git-core', PATH: '/x/git-core' }).PATH, '/x/git-core');
+  // sólo se mueve la primera, la que antepuso git: un git compilado con su carpeta interna en /usr/bin deja el PATH en el
+  // mismo orden que fuera del empuje
+  const D = path.delimiter;
+  assert.strictEqual(entornoDeLaCopia({ GIT_EXEC_PATH: '/usr/bin', PATH: ['/usr/bin', '/usr/bin', '/usr/local/bin'].join(D) }).PATH, ['/usr/bin', '/usr/local/bin', '/usr/bin'].join(D));
+  assert.strictEqual(entornoDeLaCopia({ GIT_EXEC_PATH: '/x/git-core', PATH: ['/bin', '/x/git-core'].join(D) }).PATH, ['/bin', '/x/git-core'].join(D));
+  // Windows: la variable Path, otra mayúscula, comillas y la barra final cuentan como la misma carpeta
+  const { gitCoreLast } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
+  const win = gitCoreLast({ GIT_EXEC_PATH: 'C:\\Git\\mingw64\\libexec\\git-core', Path: '"c:\\git\\mingw64\\libexec\\git-core\\";C:\\Windows' }, { platform: 'win32' });
+  assert.strictEqual(win.Path, 'C:\\Windows;"c:\\git\\mingw64\\libexec\\git-core\\"');
+});
