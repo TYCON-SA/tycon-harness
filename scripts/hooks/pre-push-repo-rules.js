@@ -84,13 +84,23 @@ function lugarPara(repo, sha) {
   return { dir, borrar };
 }
 
+/**
+ * El entorno de las suites que corren sobre el commit que viaja. Sin las variables que git le pone al gancho: apuntan al
+ * repo que se empuja, y en la copia temporal un `git` de la suite leería ése. Sin las del arnés (TYCON_SKILLS_DIR y
+ * compañía), que llevan a una suite a medir otra carpeta y no el commit que viaja. Y con la carpeta interna de git que git
+ * le antepone al PATH del gancho al final (clean-git-env.js `gitCoreLast`): un `git` tomado de ahí no encuentra sus
+ * plantillas y los repos de prueba nacen sin `.git/hooks`.
+ */
+function entornoDeLaCopia(base = process.env) {
+  const env = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).gitCoreLast(base);
+  delete env.NODE_TEST_CONTEXT;   // corrido desde una prueba, el hijo escribiría en el formato interno de node --test
+  for (const k of Object.keys(env)) if (/^(GIT_|TYCON_)/.test(k)) delete env[k];
+  return env;
+}
+
 /** Corre las reglas en `dir` hasta `deadline`. Devuelve null si todas pasaron, o el motivo para frenar. */
 function correrReglas(dir, deadline) {
-  const env = { ...process.env };
-  delete env.NODE_TEST_CONTEXT;   // corrido desde una prueba, el hijo escribiría en el formato interno de node --test
-  // las que git le pone al gancho apuntan al repo que se empuja: en la copia temporal, un `git` de la suite leería ése.
-  // Las del arnés (TYCON_SKILLS_DIR y compañía) llevan a una suite a medir otra carpeta y no el commit que viaja.
-  for (const k of Object.keys(env)) if (/^(GIT_|TYCON_)/.test(k)) delete env[k];
+  const env = entornoDeLaCopia();
   let corridas = 0;
   for (const suite of SUITES) {
     if (!fs.existsSync(path.join(dir, suite))) { decir(`${suite}: no viaja en este commit, la salteo.`); continue; }
@@ -136,9 +146,7 @@ function probarLoTocado(dir, deadline, sha) {
   if (!fs.existsSync(guion)) return null;
   const queda = deadline - Date.now();
   if (queda <= 0) { decir(`pruebas de lo tocado: no quedó tiempo de su tope de ${TEST_CHANGED_CAP_MS / 1000} s; las corre la CI.`); return null; }
-  const env = { ...process.env };
-  delete env.NODE_TEST_CONTEXT;
-  for (const k of Object.keys(env)) if (/^(GIT_|TYCON_)/.test(k)) delete env[k];
+  const env = entornoDeLaCopia();
   const r = spawnSync(process.execPath, [guion, '--pre-push', '--budget', String(Math.max(1, Math.floor(queda / 1000))), '--repo', dir],
     { windowsHide: true, cwd: dir, env, stdio: ['ignore', 2, 2], timeout: queda + TEST_CHANGED_GRACE_MS, killSignal: 'SIGKILL' });
   if (cortado) return 'el empuje se cortó con las pruebas de lo tocado corriendo.';
@@ -210,4 +218,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { SUITES, main };
+module.exports = { SUITES, main, entornoDeLaCopia };
