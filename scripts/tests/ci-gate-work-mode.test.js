@@ -586,14 +586,29 @@ test('T16 CiGateWorkMode_MensajeDelArreglo @story-9.6 @ac-13', () => {
   assert.match(h.mensaje, /commit/i);
 });
 
-test('T17 WorkModeChoice_Choose_MideElNucleo @story-9.6 @ac-14', () => {
-  // la señal fuerte de un paquete de prueba, que cubre sólo los `.cs`: un `.java` queda sin detector
-  const senales = [{ id: 'consulta-a-datos', strength: 'strong', path: '\\.cs$', files: ['**/*.cs'], says: 'una consulta a datos' }];
+test('T17 WorkModeChoice_Choose_MideElNucleo @story-9.6 @ac-14', (t) => {
+  // un paquete de prueba activo, cargado como lo carga `choose` (source-signals.js `cargar`): su señal fuerte cubre sólo
+  // los `.cs`, así que un `.java` queda sin detector
+  const packsDir = tmp('wmg-packs-');
+  fs.mkdirSync(path.join(packsDir, 'acme', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(packsDir, 'acme', 'agents', 'rev-acme.md'), '---\nname: rev-acme\n---\n# rev-acme\n');
+  fs.writeFileSync(path.join(packsDir, 'acme', 'pack.json'), JSON.stringify({ name: 'acme', description: 'paquete de la prueba',
+    reviewers: [{ agent: 'rev-acme', group: 'base', when: { detection: 'csModified' }, surface: { paths: ['**/*.cs'] }, depth: 'lean', prefixes: ['ACM'] }],
+    shortPathSignals: [{ id: 'consulta-a-datos', strength: 'strong', files: ['**/*.cs'], pattern: 'select', says: 'una consulta a datos' }] }));
+  const antes = { dir: process.env.TYCON_PACKS_DIR, def: process.env.TYCON_PACKS_DEFAULT };
+  process.env.TYCON_PACKS_DIR = packsDir;
+  process.env.TYCON_PACKS_DEFAULT = 'all';
+  t.after(() => {
+    if (antes.dir === undefined) delete process.env.TYCON_PACKS_DIR; else process.env.TYCON_PACKS_DIR = antes.dir;
+    if (antes.def === undefined) delete process.env.TYCON_PACKS_DEFAULT; else process.env.TYCON_PACKS_DEFAULT = antes.def;
+  });
+  const senalesCargadas = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'source-signals.js')).cargar({ packsDir }).senales;
+  assert.ok(senalesCargadas.some((x) => x.id === 'consulta-a-datos' && x.paquete === 'acme'), 'el paquete de prueba está activo');
   const elegir = ({ archivos, respuesta }) => {
     const r = repo();
     r.commit(archivos);
     const casa = tmp('wmg-casa-');
-    const o = { repo: r.dir, base: 'origin/main', casa, tree: perfil(), sesion: 'ses-c', ahora: AHORA, senales };
+    const o = { repo: r.dir, base: 'origin/main', casa, tree: perfil(), sesion: 'ses-c', ahora: AHORA, packsDir };
     const c = WMC.choose(o);
     assert.ok(c.cuadro, JSON.stringify(c));
     const etiquetas = c.cuadro.questions[0].options.map((x) => x.label);
@@ -615,9 +630,9 @@ test('T17 WorkModeChoice_Choose_MideElNucleo @story-9.6 @ac-14', () => {
   assert.equal(WMC.LIVE, false, 'funciona con LIVE en false');
   // un click en un modo fuera de los ofrecidos no escribe
   const r = repo();
-  r.commit({ 'src/Otra.cs': 'x\n' });
+  r.commit({ 'src/Otra.cs': 'select 2\n' });
   const casa = tmp('wmg-casa-');
-  const o = { repo: r.dir, base: 'origin/main', casa, tree: perfil(), sesion: 'ses-d', ahora: AHORA, senales };
+  const o = { repo: r.dir, base: 'origin/main', casa, tree: perfil(), sesion: 'ses-d', ahora: AHORA, packsDir };
   const c = WMC.choose(o);
   clickear(casa, 'ses-d', c.cuadro.questions[0].question, 'Cambio chico', AHORA - 60000);
   const w = WMC.choose(o);
@@ -630,7 +645,7 @@ test('T17 WorkModeChoice_Choose_MideElNucleo @story-9.6 @ac-14', () => {
   const pend = path.join(require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(casa2), 'work-mode-choices', 'pending', `${sha(fs.realpathSync(r2.dir))}.json`);
   fs.mkdirSync(path.dirname(pend), { recursive: true });
   fs.writeFileSync(pend, `${JSON.stringify({ sinPersona: true, mode: 'urgent', why: 'x', ts: new Date(AHORA).toISOString() })}\n`);
-  const o2 = { repo: r2.dir, base: 'origin/main', casa: casa2, tree: perfil(), sesion: 'ses-e', ahora: AHORA, senales };
+  const o2 = { repo: r2.dir, base: 'origin/main', casa: casa2, tree: perfil(), sesion: 'ses-e', ahora: AHORA, packsDir };
   const c2 = WMC.choose(o2);
   assert.ok(c2.cuadro, 'arma el cuadro aunque haya pendiente');
   clickear(casa2, 'ses-e', c2.cuadro.questions[0].question, 'Mejora', AHORA - 60000);
@@ -641,6 +656,75 @@ test('T17 WorkModeChoice_Choose_MideElNucleo @story-9.6 @ac-14', () => {
 });
 
 // ── los pedidos que abre un proceso ─────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Una noche de dependencias en GitHub con el guion de verdad, armada como `open-pr-per-finding-github.test.sh`: un repo
+ * de operaciones (bare) con la ficha `aa11` en `pending/`, el árbol de la noche (lo del arnés que usa y los datos de
+ * `main` en un commit local, sólo `main` traído) y el `gh` de mentira. `fase: 'aviso'` fija `MODE_GATE_FROM` con un `--require` en
+ * `NODE_OPTIONS` sobre la copia de la biblioteca del árbol; `modos` es la sección `work_modes` del `team-repos.json` del
+ * árbol. `correr()` corre una noche y `armar()` rehace el árbol (la noche siguiente).
+ */
+function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
+  const T = tmp('wmg-noche-');
+  const OPS = 'acme-org/acme-operations';
+  const remoto = path.join(T, 'remoto.git');
+  const g = (cwd, ...a) => git(cwd, ...a);
+  g(T, 'init', '-q', '--bare', '-b', 'main', remoto);
+  const semilla = path.join(T, 'semilla');
+  g(T, 'clone', '-q', remoto, semilla);
+  g(semilla, 'checkout', '-q', '-B', 'main');
+  for (const e of ['pending', 'promoted', 'archived']) escribir(semilla, `inbox/dependencies/${e}/.gitkeep`, '');
+  escribir(semilla, 'inbox/dependencies/pending/aa11.yaml', ['id: aa11', 'detectado: 2026-10-12', 'veredicto: pendiente', 'paquete: browserslist',
+    'severidad: high', 'noches: 2', 'ids:', '  - aa11', 'repos:', '  - A/A', 'avisos:', '  - https://x/GHSA-73wf', ''].join('\n'));
+  g(semilla, 'add', '-A'); g(semilla, 'commit', '-q', '-m', 'base'); g(semilla, 'push', '-q', 'origin', 'main');
+  const estado = path.join(T, 'gh.json');
+  const log = path.join(T, 'gh.log');
+  fs.writeFileSync(estado, JSON.stringify({ user: 'github-actions[bot]', now: '2026-10-14T05:00:00Z', users: ['lider'],
+    collaborators: { [OPS]: ['lider'] }, remotes: { [OPS]: remoto }, pulls: {}, comments: {}, reviews: {}, issues: {} }));
+  const J = path.join(T, 'job');
+  const armar = () => {
+    fs.rmSync(J, { recursive: true, force: true });
+    for (const f of ['open-pr-per-finding.sh', 'legacy-options.sh', 'push-nightly-data.js']) escribir(J, `scripts/ci/${f}`, fs.readFileSync(path.join(ROOT, 'scripts', 'ci', f)));
+    // el árbol de la noche es el arnés entero (prepare-tree.sh): la biblioteca del pipeline también, que el registro usa
+    for (const d of ['scripts/nightly/dependencies', 'scripts/nightly/findings', 'scripts/lib', 'skills/tycon-pipeline/scripts/lib']) fs.cpSync(path.join(ROOT, d), path.join(J, d), { recursive: true });
+    escribir(J, 'scripts/ci/harness-tree.js', 'process.exit(0);\n');
+    escribir(J, 'scripts/nightly/dependencies/repos.json', `${JSON.stringify({ repos: [] })}\n`);
+    if (modos) fs.copyFileSync(path.join(perfil(modos), 'team-repos.json'), path.join(J, 'team-repos.json'));
+    g(T, 'init', '-q', '-b', 'main', J);
+    const tar = spawnSync('bash', ['-c', 'git -C "$1" archive main inbox | tar -x -C "$2"', '_', remoto, J], { encoding: 'utf8', env: ENV_GIT });
+    if (tar.status !== 0) throw new Error(tar.stderr);
+    g(J, 'config', 'user.name', 'github-actions[bot]');
+    g(J, 'config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com');
+    g(J, 'add', '-A', '-f'); g(J, 'commit', '-q', '-m', 'arnés y datos de operaciones [local, no se empuja]');
+    g(J, 'remote', 'add', 'origin', remoto);
+    g(J, 'fetch', '-q', 'origin', 'main');
+  };
+  armar();
+  const pre = path.join(T, 'fase.js');
+  fs.writeFileSync(pre, `require(${JSON.stringify(path.join(J, 'scripts', 'lib', 'work-mode-gate.js'))}).MODE_GATE_FROM = ${JSON.stringify(EN_AVISO)};\n`);
+  const casa = tmp('wmg-home-');
+  const correr = () => spawnSync('bash', ['scripts/ci/open-pr-per-finding.sh', '--platform', 'github', '--repo', OPS, '--queue', 'inbox/dependencies',
+    '--branch', 'dependencias', '--script', 'scripts/nightly/dependencies/nightly-dependencies.js', '--today', '2026-10-14'], {
+    cwd: J, encoding: 'utf8', input: '', windowsHide: true,
+    env: { ...ENV_GIT, HOME: casa, USERPROFILE: casa, HARNESS_TREE: 'arbol-de-prueba', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
+      GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '/dev/null', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false',
+      TYCON_GH_CMD: path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js'), FAKE_GH_STATE: estado, FAKE_GH_LOG: log,
+      NODE_OPTIONS: fase === 'aviso' ? `--require ${pre}` : '' },
+  });
+  const rama = 'dependencias/aa11';
+  const punta = () => { const r = spawnSync('git', ['-C', remoto, 'rev-parse', '-q', '--verify', `refs/heads/${rama}`], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
+  const registros = (ref = rama) => g(remoto, 'ls-tree', '-r', '--name-only', ref, '--', CARPETA).split('\n').filter(Boolean);
+  const pedidos = () => (JSON.parse(fs.readFileSync(estado, 'utf8')).pulls[OPS] || []);
+  const ajustar = (fn) => { const st = JSON.parse(fs.readFileSync(estado, 'utf8')); fn(st); fs.writeFileSync(estado, JSON.stringify(st)); };
+  /** El portón sobre la rama del pedido, con `main` como base: una copia de trabajo de la rama, como la de la CI. */
+  const porton = () => {
+    const c = path.join(tmp('wmg-pr-'), 'c');
+    g(T, 'clone', '-q', remoto, c);
+    g(c, 'checkout', '-q', rama);
+    return gate.revisar({ repo: c, base: g(c, 'rev-parse', 'origin/main'), hoy: HOY, modeGate: 'aviso' });
+  };
+  return { correr, armar, punta, registros, pedidos, ajustar, porton, remoto, rama };
+}
 
 test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   // la orden que usa el guion: escribe en la carpeta que le dan, con la rama que le dan, sólo sin persona por proceso
@@ -669,6 +753,51 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   const llamadas = guion.split('\n').filter((l) => /commit_de_rama /.test(l) && !/^\s*#/.test(l) && !/^\s*commit_de_rama\(\)/.test(l));
   assert.ok(llamadas.length >= 3, `arma la rama en tres lugares: ${llamadas.length}`);
   assert.match(guion, /registro_del_modo/, 'una función que suma el registro al índice temporal');
+
+  // el guion de verdad, en `aviso`: la primera noche no puede abrir el pedido (403) y la rama ya queda con el registro
+  const n = nocheDelGuion({ fase: 'aviso' });
+  n.ajustar((st) => { st.no_pr_create = true; });
+  const primera = n.correr();
+  assert.equal(primera.status, 1, `la primera noche falla al pedir el pedido: ${primera.stdout}${primera.stderr}`);
+  assert.equal(n.pedidos().length, 0);
+  const regs1 = n.registros();
+  assert.equal(regs1.length, 1, `la rama trae el registro antes del pedido: ${regs1.join(', ')}\n${primera.stdout}${primera.stderr}`);
+  const reg1 = JSON.parse(git(n.remoto, 'show', `${n.rama}:${regs1[0]}`));
+  assert.equal(reg1.como, 'sin-persona');
+  assert.equal(reg1.sin_persona_por, 'proceso');
+  assert.equal(reg1.cambio, n.rama);
+  const punta1 = n.punta();
+  // la segunda noche retoma la misma rama: la rehace desde la base, abre el pedido y sigue un solo registro
+  n.ajustar((st) => { st.no_pr_create = false; });
+  n.armar();
+  const segunda = n.correr();
+  assert.equal(segunda.status, 0, `${segunda.stdout}${segunda.stderr}`);
+  assert.equal(n.pedidos().length, 1, 'abre un pedido');
+  assert.equal(n.pedidos()[0].head.ref, n.rama);
+  assert.notEqual(n.punta(), punta1, 'la rama se rehizo');
+  const regs2 = n.registros();
+  assert.equal(regs2.length, 1, `uno solo en el commit nuevo: ${regs2.join(', ')}`);
+  assert.equal(git(n.remoto, 'rev-list', '--count', `main..${n.rama}`), '1', 'rehecha desde la base: un commit sobre main');
+  const res = n.porton();
+  assert.ok(!reglas(res).includes('modo-registro-cambiado'), JSON.stringify(res.hallazgos));
+  assert.ok(!reglas(res).includes('modo-sin-registro'), JSON.stringify(res.hallazgos));
+  assert.equal(res.modo.vigentes.length, 1, JSON.stringify(res.modo));
+
+  // en `apagado`: el pedido se abre y la rama no trae nada nuevo
+  const ap = nocheDelGuion({ fase: 'apagado' });
+  const rAp = ap.correr();
+  assert.equal(rAp.status, 0, `${rAp.stdout}${rAp.stderr}`);
+  assert.equal(ap.pedidos().length, 1);
+  assert.deepEqual(ap.registros(), [], 'en apagado no escribe nada');
+
+  // con un solo modo activo: el pedido se abre sin registro, y el registro del guion lo dice
+  const archivado = (id) => ({ ...fabrica(id), archived: true });
+  const uno = nocheDelGuion({ fase: 'aviso', modos: { improvement: archivado('improvement'), 'small-change': archivado('small-change'), urgent: archivado('urgent') } });
+  const rUno = uno.correr();
+  assert.equal(rUno.status, 0, `${rUno.stdout}${rUno.stderr}`);
+  assert.equal(uno.pedidos().length, 1, 'abre el pedido igual');
+  assert.deepEqual(uno.registros(), []);
+  assert.match(`${rUno.stdout}${rUno.stderr}`, /no escribí el registro del modo de dependencias\/aa11 \(hay menos de dos modos activos/);
 });
 
 // ── el registro en los otros repos de la corrida ───────────────────────────────────────────────────────────────────

@@ -249,7 +249,7 @@ escalar(){ sed -n "s/^$2:[ \\t]*//p" "$1" | head -1 | awk '{print $1}' | tr -d '
 exec 4>&2
 WMC_GUION="$(cd "$(dirname "$0")/.." && pwd)/lib/work-mode-choice.js"
 registro_del_modo(){ # <índice temporal> <rama>
-  local DIR NOMBRE BLOB
+  local DIR NOMBRE BLOB MOTIVO
   DIR=$(mktemp -d) || { echo "aviso: no pude crear una carpeta temporal para el registro del modo de $2: el pedido sale sin él" >&4; return 0; }
   if NOMBRE=$(node "$WMC_GUION" record-process --repo "$PWD" --change "$2" --to "$DIR" 2>"$DIR.err"); then
     if [ -n "$NOMBRE" ] && [ -f "$DIR/$NOMBRE" ]; then
@@ -258,7 +258,9 @@ registro_del_modo(){ # <índice temporal> <rama>
       fi
     fi
   else
-    echo "aviso: no escribí el registro del modo de $2 ($(head -1 "$DIR.err" 2>/dev/null)): el pedido sale sin él, y el portón lo avisa o lo frena" >&4
+    # el motivo es el renglón de la orden (o el del error, si se cayó), no el primero: antes puede haber otros avisos
+    MOTIVO=$(grep -m1 -E '^(no escribí el registro del modo: |[A-Za-z]*Error\b)' "$DIR.err" 2>/dev/null || tail -n 1 "$DIR.err" 2>/dev/null)
+    echo "aviso: no escribí el registro del modo de $2 (${MOTIVO#no escribí el registro del modo: }): el pedido sale sin él, y el portón lo avisa o lo frena" >&4
   fi
   rm -rf "$DIR" "$DIR.err"
   return 0
