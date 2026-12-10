@@ -64,7 +64,7 @@ const heredable = (job) => HEREDABLES.some((re) => re.test(job));
 const tituloDelPedido = (numero, base) => `· pedido ${numero} → ${base}`;
 
 function git(root, args) {
-  return execFileSync('git', ['-C', root, '-c', 'core.quotepath=off', ...args], { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024 });
+  return execFileSync('git', ['-C', root, '-c', 'core.quotepath=off', ...args], { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
 }
 
 /** El porqué, sin lo que el corredor lee como una orden: ni `:`, ni `#`, ni saltos de línea u otros de control. */
