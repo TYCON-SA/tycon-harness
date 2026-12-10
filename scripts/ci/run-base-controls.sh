@@ -146,14 +146,21 @@ function usage(code) {
   console.error('uso: bash scripts/ci/run-base-controls.sh run|pending --root <pedido> --base <rev> --range <base>...<punta> · check-inventory --root <dir> [--ref <rev>] · approve --root <dir> [--base <rev>] --entries <json> | --file <ruta> --rev <commit> | --base <rev> --range <base>...<punta> --expect <huella> · entries --root <dir> --base <rev> --range <base>...<punta> --expect <huella> · classify --root <dir> --base <rev> --entries <json> | --range … --expect <huella> · removed-approvals --root <dir> --ref <rev> (--from <commit> | --since <fecha>) [--until <fecha>] · unnamed --hook <copia> --harness <arnés> [--public-hook <archivo>] · sensitive --root <dir> --ref <rev> --files-from <archivo>');
   process.exit(code);
 }
+// las opciones que son rutas: ninguna empieza con «~»
+const PATH_OPTIONS = ['--root', '--out', '--file', '--approvals-out', '--files-from'];
 function opt(name) {
   const i = rest.indexOf(name);
   if (i < 0) return null;
   const v = rest[i + 1];
   if (v === undefined || v.startsWith('--')) { console.error(`run-base-controls: ${name} pide un valor`); usage(2); }
+  // una ruta que empieza con «~»: entre comillas la consola no la expande, y escrita en una constancia es una carpeta
+  // llamada «~». Dicho con la carpeta que va, no como «no existe»
+  if (PATH_OPTIONS.includes(name) && v.startsWith('~')) notRun(`${name} ${v} empieza con «~», que entre comillas no es la carpeta de una cuenta: escribí la ruta absoluta${/^~(?:[\\/]|$)/.test(v) ? ` (${path.join(os.homedir(), v.replace(/^~[\\/]?/, ''))})` : ''}`);
   return v;
 }
 function notRun(msg) { console.log(`no pude correr: ${msg}`); process.exit(NOT_RUN); }
+// antes de leer nada: una ruta con «~» se niega aunque el comando fuera a fallar antes por otra cosa
+for (const name of PATH_OPTIONS) { const i = rest.indexOf(name); if (i >= 0 && String(rest[i + 1] || '').startsWith('~')) opt(name); }
 
 // git sin las variables que un hook le pasa a lo que lanza: decide la carpeta
 const GIT_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|INDEX_FILE|WORK_TREE|COMMON_DIR|PREFIX|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/.test(k)));

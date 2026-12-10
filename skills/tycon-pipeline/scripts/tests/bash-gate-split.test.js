@@ -151,6 +151,26 @@ function correrCopia(raiz, comando) {
   }
 }
 
+// 🔴 Falla con: un nombre dos veces en el module.exports del despachador o de una parte del freno, o un export con otra
+// forma (otro renglón, llaves adentro, comentarios) que la prueba no sabría leer.
+test('BashGate_ExportsWithoutRepeatedNames — lo que exporta cada parte del freno no nombra dos veces lo mismo', () => {
+  // 9/12: al mudar partes a módulos propios, `zonaTocada` quedó dos veces en el module.exports de bash-gate-commands.js
+  // (CodeQL: propiedad repetida). Da lo mismo hoy, pero dos entradas con el mismo nombre esconden cuál vale si un día
+  // apuntan a cosas distintas
+  const repeated = [];
+  for (const f of ['on-bash-write-gate.js', ...modulos().map((m) => path.join('lib', m))]) {
+    const text = fs.readFileSync(path.join(SCRIPTS, f), 'utf8');
+    // un solo `module.exports = { … };`, sin llaves adentro: con otra forma, rojo con el archivo nombrado
+    const m = /^module\.exports\s*=\s*\{([^{}]*)\};?\s*$/m.exec(text);
+    assert.ok(m, `${f}: el module.exports no tiene la forma que esta prueba sabe leer ({ a, b, c: d };)`);
+    const body = m[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    const names = body.split(',').map((x) => x.trim().replace(/^\.\.\./, '').split(':')[0].trim()).filter(Boolean);
+    const seen = new Set();
+    for (const n of names) { if (seen.has(n)) repeated.push(`${f}: ${n}`); seen.add(n); }
+  }
+  assert.deepStrictEqual(repeated, []);
+});
+
 // 🔴 Falla con: un freno que, sin una de sus partes, deja pasar el comando por la red de fallas o se cae sin decir cuál.
 test('BashGate_MissingPart_BlocksAndNamesIt @story-8.163 @ac-10 — sin una parte, el freno frena y la nombra', () => {
   const raiz = copiaDelFreno();
