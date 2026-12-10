@@ -81,8 +81,8 @@ function deLaOrganizacion({ env = process.env, home = os.homedir() } = {}) {
   return { review: null, problems };
 }
 
-function tope({ repo, env = process.env, home = os.homedir(), stateDir } = {}) {
-  const r = topeSinMaquina({ repo, env, home });
+function tope({ repo, env = process.env, home = os.homedir(), stateDir, marker = null } = {}) {
+  const r = topeSinMaquina({ repo, env, home, marker });
   const viejo = ajusteViejoDeLaMaquina({ home, stateDir });
   return viejo ? { ...r, problems: [viejo, ...r.problems] } : r;
 }
@@ -99,8 +99,13 @@ function ajusteViejoDeLaMaquina({ home, stateDir }) {
   try { fs.appendFileSync(log, `${JSON.stringify({ ts: new Date().toISOString(), name: 'review-cap-machine-ignored', status: 'ok', file: ARCHIVO_MAQUINA })}\n`); } catch (_) { /* se vuelve a decir */ }
   return `${path.join(dir, ARCHIVO_MAQUINA)}: el ajuste del tope por máquina ya no existe y se ignora; el tope lo fijan la organización (review.max_rounds en el sitio) y el repo (.tycon/advisors.yaml). Podés borrar el archivo`;
 }
-/** El tope: el repo › la organización › 3. */
-function topeSinMaquina({ repo, env, home }) {
+/**
+ * El tope: el del modo de trabajo de la corrida (`marker.workMode`, lib/run-mode.js), que es la única fuente cuando
+ * está; si no, el repo › la organización › 3.
+ */
+function topeSinMaquina({ repo, env, home, marker = null }) {
+  const delModo = require('./run-mode.js').capOf(marker, 'reviewers');
+  if (delModo) return { ...delModo, problems: [] };
   const problems = [];
   if (repo) {
     let txt = null;

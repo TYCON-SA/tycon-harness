@@ -23,9 +23,10 @@
       ]
     },
     {
-      "why": "el registro del modo de trabajo: escribe la elección del dev con el click que la eligió, y lo cargan el marcador y el pipeline al encargar; editarlo dejaría al agente elegir el modo por la persona",
+      "why": "el registro del modo de trabajo: escribe la elección del dev con el click que la eligió, y lo cargan el marcador y el pipeline al encargar; editarlo dejaría al agente elegir el modo por la persona. Y quien lo lee en la corrida (run-mode.js): decide qué pasos hace la corrida y qué frenos corren; editarlo dejaría al agente sacarse pasos",
       "paths": [
-        "scripts/lib/work-mode-choice.js"
+        "scripts/lib/work-mode-choice.js",
+        "skills/tycon-pipeline/scripts/lib/run-mode.js"
       ]
     },
     {

@@ -148,7 +148,14 @@ function computePreflightFrontmatter({ storyPath, targetStatus, targetPipelineDo
       }
     } catch { /* ignore */ }
   }
-  const evidenceExists = evidenceFiles.length > 0;
+  // un modo de trabajo sin «Probar en vivo» no pide su evidencia (lib/run-mode.js)
+  let sinPruebaEnVivo = false;
+  try {
+    let vivo = null;
+    try { vivo = require('./marker-shared.js').readMarker(); } catch (_) { vivo = null; }
+    sinPruebaEnVivo = require('./run-mode.js').liveCheckOff({ storyPath, marker: vivo });
+  } catch (_) { sinPruebaEnVivo = false; }
+  const evidenceExists = evidenceFiles.length > 0 || sinPruebaEnVivo;
   preconditions.push({
     id: 'PRE-1-evidence-file-exists',
     type: 'file_exists',

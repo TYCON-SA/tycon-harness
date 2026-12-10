@@ -20,7 +20,9 @@
  * «no medido». Límite: no es una jaula. Un binario llamado por su ruta absoluta, o que no está en la lista, puede salir a la
  * red, sin credenciales. Cerrarlo pide un contenedor sin red.
  *
- * Uso: node scripts/tests/lib/product-lab.js [--harness <carpeta>] [--json]
+ * Uso: node scripts/tests/lib/product-lab.js [--harness <carpeta>] [--json] [--with-mode]
+ * Con `--with-mode`, una segunda pasada con el registro del modo «Funcionalidad nueva» de fábrica en cada repo:
+ * la salida JSON suma `conModo`, y cada caso tiene que dar el mismo resultado y el mismo motivo que sin él.
  * Sale 0 si midió todos los casos, aunque alguno falle, y 2 si alguno no se midió. Sirve para comparar dos versiones del
  * arnés: no escribe fuera de su carpeta temporal.
  *
@@ -986,10 +988,23 @@ function conCarpeta(tmp, prefijo, fn) {
   try { return fn(dir); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-function correrCaso(caso, c) {
+/**
+ * El registro del modo de trabajo «Funcionalidad nueva» de fábrica en cada repo del caso, en su rama, como lo deja la
+ * entrada sin persona presente (la segunda pasada): con él, cada caso tiene que dar lo mismo que sin él.
+ */
+function conModoDeFabrica(c) {
+  const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
+  for (const repo of Object.values(c.repos)) {
+    const r = WMC.record({ live: true, repo, casa: c.home, sesion: 'lab', presencia: { causa: 'proceso' } });
+    if (!r.ok) throw new NoMedido(`no pude escribir el registro del modo en ${path.basename(repo)}: ${r.motivo}`);
+  }
+}
+
+function correrCaso(caso, c, { conModo = false } = {}) {
   const res = { id: caso.id, ac: caso.ac, estado: 'no-medido', motivo: '', llamadas: [], detalle: {} };
   try {
     const x = caso.prepara(c);
+    if (conModo) conModoDeFabrica(c);
     const salida = caso.corre(c, x);
     res.detalle = salida;
     const j = caso.juzga(salida);
@@ -1011,8 +1026,11 @@ function correrCaso(caso, c) {
   return res;
 }
 
-/** Corre los casos contra una versión del arnés. `solo`: los ids; `casos`: otra lista; `topeMs`: el tope de cada comando. */
-function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_MS } = {}) {
+/**
+ * Corre los casos contra una versión del arnés. `solo`: los ids; `casos`: otra lista; `topeMs`: el tope de cada comando;
+ * `conModo`: cada caso con el registro de «Funcionalidad nueva» de fábrica en sus repos (la segunda pasada).
+ */
+function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_MS, conModo = false } = {}) {
   const lista = solo ? casos.filter((k) => solo.includes(k.id)) : casos;
   return conCarpeta(tmp, 'lab-producto-', (raiz) => {
     let base;
@@ -1025,7 +1043,7 @@ function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_M
     const resultados = lista.map((caso, i) => {
       const dir = path.join(raiz, `caso-${i}`);
       try {
-        return correrCaso(caso, copiaDeLaBase(base, dir, topeMs, harness));
+        return correrCaso(caso, copiaDeLaBase(base, dir, topeMs, harness), { conModo });
       } catch (e) {
         return { id: caso.id, ac: caso.ac, estado: 'no-medido', motivo: sanear(e.message, [[path.dirname(base.dir), '<lab>'], ...carpetasDe(raiz, harness)]), llamadas: [], detalle: {} };
       } finally {
@@ -1095,7 +1113,9 @@ if (require.main === module) {
   }
   const harness = path.resolve(i >= 0 ? argv[i + 1] : RAIZ);
   const { resultados } = correrCasos({ harness });
-  if (argv.includes('--json')) process.stdout.write(`${JSON.stringify({ casos: resultados }, null, 1)}\n`);
+  // --with-mode: la segunda pasada, con el registro de «Funcionalidad nueva» de fábrica: cada caso igual
+  const conModo = argv.includes('--with-mode') ? correrCasos({ harness, conModo: true }).resultados : null;
+  if (argv.includes('--json')) process.stdout.write(`${JSON.stringify({ casos: resultados, ...(conModo ? { conModo } : {}) }, null, 1)}\n`);
   else for (const r of resultados) process.stdout.write(`${r.estado.padEnd(9)} ${r.id}${r.motivo ? ` — ${r.motivo}` : ''}\n`);
-  process.exitCode = !resultados.length || resultados.some((r) => r.estado === 'no-medido') ? 2 : 0;
+  process.exitCode = !resultados.length || [...resultados, ...(conModo || [])].some((r) => r.estado === 'no-medido') ? 2 : 0;
 }

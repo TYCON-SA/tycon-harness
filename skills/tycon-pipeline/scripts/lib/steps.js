@@ -160,6 +160,10 @@ function isDone(marker, id) {
 /** ¿Está pendiente el paso `id`? Sin marcador, o con uno ilegible, nada está pendiente. */
 function isPending(marker, id) {
   if (!marker || !byId(id)) return false;
+  // una corrida con modo de trabajo (lib/run-mode.js) no tiene pendiente un paso que su modo no hace
+  if (marker.workMode && Array.isArray(marker.workMode.pasos) && byId(id) !== CLOSE_STEP && !marker.workMode.pasos.includes(id)) return false;
+  // y uno que el modo sí hace y no está hecho está pendiente, aunque el marcador lo haya perdido de su lista
+  if (marker.workMode && Array.isArray(marker.workMode.pasos) && schemeOf(marker) === 2 && !byId(id).flag && marker.workMode.pasos.includes(id)) return !isDone(marker, id);
   const sc = schemeOf(marker);
   // los que se cierran con su bandera no van en la lista de pendientes (ninguna bandera la vaciaría): están pendientes
   // mientras la ejecución tenga pasos abiertos y su bandera no esté puesta

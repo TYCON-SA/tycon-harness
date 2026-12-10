@@ -329,6 +329,7 @@ function cmdSalidaPerdida(modo, sesion) {
     sessionId: estado.SID, lastTouch: nowIso(), restoredFrom: sesion, restoredAt: nowIso(), ...porDe(firma),
     ...(sigue || guardada ? {} : { startedAt: nowIso(), stepScheme: STEPS_LIB.SCHEME, stepsCompleted: [], stepsPending: STEPS_LIB.STEPS.filter((s) => !s.flag).map((s) => s.id) }),
   };
+  Object.assign(nuevo, conservarModo(nuevo));
   // lo que vuelve de la podada es de otra sesión: su aprobación del plan vale sólo con el mismo plan, como al adoptar. El
   // renglón va cuando el restore terminó: si se corta a mitad, la herencia queda con lo pendiente y repetirlo lo deja
   const herencia = guardada ? heredarElPlan(nuevo) : null;
@@ -648,7 +649,19 @@ function cmdAdoptSession(sid) {
   process.stdout.write(JSON.stringify(adopted, null, 2));
 }
 
+/**
+ * El modo de trabajo de una sesión restaurada: conserva el `workMode` que traía y lo sincroniza con el registro de la
+ * rama (lib/run-mode.js), que es el que manda. Sin repo, lo devuelve como estaba.
+ */
+function conservarModo(m) {
+  if (!m || !m.repoPath) return m;
+  const s = require('./run-mode.js').sync(m).marker;
+  if (!s.workMode) delete m.workMode;
+  return s;
+}
+
 module.exports = {
+  conservarModo,
   listAllMarkers, cmdListAll, cmdFindByStory, sacarMarca, corridasDe, cmdPark, cmdUnpark, cmdClearSession,
   reemplazadaPorParticion, cmdSalidaPerdida, cmdConditions, cmdOrder, cmdCut, cmdDoing, cmdAdoptSession,
 };

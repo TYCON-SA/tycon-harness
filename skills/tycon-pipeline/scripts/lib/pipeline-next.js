@@ -192,7 +192,14 @@ function computeNext() {
 
   const stepState = [];
   let nextStep = null;
+  // con modo de trabajo (lib/run-mode.js), un paso que el modo no tiene sale con `off: true` y nunca es el que sigue; la
+  // etiqueta cuenta los del modo
+  const delModo = marker.workMode && Array.isArray(marker.workMode.pasos) ? marker.workMode.pasos : null;
   for (const s of STEPS_TABLE.STEPS) {
+    if (delModo && !delModo.includes(s.id)) {
+      stepState.push({ step: s.id, number: s.number, name: STEPS_TABLE.stepName(s.id), file: path.join(STEPS_DIR, s.file), done: false, off: true });
+      continue;
+    }
     let done = STEPS_TABLE.isDone(marker, s.id);
     let skip = null;
     if (s.id === 'reviewers' && reloop) done = false;
@@ -210,7 +217,8 @@ function computeNext() {
     if (!nextStep && !done) nextStep = { ...entry, ...(round ? { round } : {}) };
   }
   const exempt7c = !!nextStep && nextStep.step === 'live-check' && storyIsExemptCheck(story);
-  const etiqueta = nextStep ? `«${nextStep.name}» (paso ${nextStep.number} de ${STEPS_TABLE.TOTAL})` : null;
+  const numeroDe = (id) => (delModo ? delModo.indexOf(id) + 1 : STEPS_TABLE.byId(id).number);
+  const etiqueta = nextStep ? `«${nextStep.name}» (paso ${numeroDe(nextStep.step)} de ${delModo ? delModo.length : STEPS_TABLE.TOTAL})` : null;
   // lo que falta revisar, por su nombre (hasta cinco), o por qué se prepara el commit otra vez
   const faltaRevisar = nextStep && nextStep.to_review
     ? ` Falta revisar lo cambiado después de los revisores: ${nextStep.to_review.slice(0, 5).join(', ')}${nextStep.to_review.length > 5 ? ` y ${nextStep.to_review.length - 5} más` : ''}.`
@@ -242,7 +250,9 @@ function computeNext() {
   const adv = marker.adversarial || null;
   const sidNow = resolveSessionId();
   const advIsOurs = adv ? adv.sessionId === sidNow : null;
-  const pase = STEPS_TABLE.isDone(marker, 'run-tests') ? accionDelPase(marker, story, { sidNow, nextStep: nextStep ? nextStep.step : null }) : {};
+  // un modo de trabajo sin el pase no lo consulta ni lo pide (lib/run-mode.js): el paso sale `off` y el cierre no lo exige
+  const conPase = !delModo || delModo.includes('adversarial-pass');
+  const pase = conPase && STEPS_TABLE.isDone(marker, 'run-tests') ? accionDelPase(marker, story, { sidNow, nextStep: nextStep ? nextStep.step : null }) : {};
   const pending = pase.pending_action || null;
   // lo del pase que va antes del paso, en las tres formas de la instrucción: un pedido que viaja sólo en el JSON no se lee
   const antesDelPase = pending && ['consultar-porton', 'lanzar-pase', 'esperar-turno-pase', 'anotar-resultado-del-pase'].includes(pending.kind)
@@ -290,8 +300,9 @@ function computeNext() {
     // el paso por su nombre de máquina (lo que tipean los comandos), su número seguido y su nombre llano (lo que se le
     // dice al dueño)
     next_step: nextStep ? nextStep.step : null,
-    step_number: nextStep ? nextStep.number : null,
-    step_total: STEPS_TABLE.TOTAL,
+    // con modo, el número dentro de los pasos del modo, como la etiqueta: no el de la tabla entera
+    step_number: nextStep ? numeroDe(nextStep.step) : null,
+    step_total: delModo ? delModo.length : STEPS_TABLE.TOTAL,
     // la vuelta de los revisores viaja en el nombre («Revisores, vuelta 2»)
     step_name: nextStep ? nextStep.name : null,
     next_step_file: nextStep ? nextStep.file : null,
@@ -447,6 +458,13 @@ function cmdNext(cmd, args) {
       const detalle = String((e && e.stderr) || (e && e.message) || '').trim().split('\n')[0];
       process.stderr.write(`next: no pude anotar TYCON_5B_EARLY=${process.env.TYCON_5B_EARLY} en la corrida (${detalle}) — vale sólo para este comando\n`);
     }
+  }
+  // el modo de trabajo de la corrida (lib/run-mode.js): el registro de la rama manda y el núcleo puede sumar revisores
+  try {
+    require('child_process').execFileSync(process.execPath, [path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js'), 'sync-mode'],
+      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) {
+    process.stderr.write(`next: no pude sincronizar el modo de trabajo de la corrida (${String((e && e.stderr) || (e && e.message) || '').trim().split('\n')[0]})\n`);
   }
   const result = computeNext();
   // La revisión automática del plan que rechazó el plan de esta corrida (la más nueva, de cualquier sesión que la haya

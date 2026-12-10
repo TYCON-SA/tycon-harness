@@ -198,7 +198,9 @@ function volverAlPlan(marker, { porDelicado = false } = {}) {
   if (!marker || marker.stepScheme !== 2) return marker;
   marker.stepsCompleted = (marker.stepsCompleted || []).filter((s) => String(s) !== 'approve-plan');
   const pend = (marker.stepsPending || []).map(String);
-  if (!pend.includes('approve-plan')) marker.stepsPending = ['approve-plan', ...pend];
+  // un modo de trabajo sin «Aprobar el plan» no lo tiene que reponer (lib/run-mode.js)
+  const enElModo = !marker.workMode || !Array.isArray(marker.workMode.pasos) || marker.workMode.pasos.includes('approve-plan');
+  if (enElModo && !pend.includes('approve-plan')) marker.stepsPending = ['approve-plan', ...pend];
   delete marker.planApproval;
   // el cierre que lo devolvió a una persona queda anotado: hasta que una persona lo apruebe, ningún guardado pasa
   if (porDelicado) marker.planVueltoAPersona = { at: new Date().toISOString() };

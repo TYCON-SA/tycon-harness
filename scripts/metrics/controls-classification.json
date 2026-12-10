@@ -508,6 +508,14 @@
     "ganchos": [],
     "del_pipeline": true
   },
+  "mode-stamp": {
+    "tipo": "exigencia",
+    "motivo": "Protege las constancias (historia 9.7, 10/12): «Preparar» no cierra con la constancia del modo de trabajo faltante, vieja o de otro modo, porque el paso a done después del merge decide con ella si la historia pide «Probar en vivo».",
+    "review_before": "2027-12-10",
+    "estado": "propuesta",
+    "ganchos": [],
+    "del_pipeline": true
+  },
   "reviewed-tree-mismatch": {
     "tipo": "exigencia",
     "motivo": "Protege las constancias: lo que se revisó tiene que ser el árbol que se cierra.",

@@ -53,7 +53,11 @@ function estado(marker) {
   // las pruebas que no corrieron por falta de turno: no es un rojo, pero tampoco se aceptan; se pueden medir después
   const sinTurno = Object.keys(checks).filter((k) => String(checks[k]) === 'sin-turno');
   const pendientes = (Array.isArray(m.stepsPending) ? m.stepsPending : []).map(String);
-  const sinCorrer = requeridos().filter((p) => pendientes.includes(p) || isPending(m, p));
+  // con modo de trabajo, los requeridos son los del modo (lib/run-mode.js): nunca un paso que el modo no tiene
+  const lista = m.workMode && Array.isArray(m.workMode.pasos)
+    ? [...new Set((function delModo(p, vistos) { for (const r of require('./run-mode.js').requiresIn(m.workMode.pasos, p)) if (!vistos.includes(r)) { vistos.push(r); delModo(r, vistos); } return vistos; })('prepare-commit', []))]
+    : requeridos();
+  const sinCorrer = lista.filter((p) => pendientes.includes(p) || isPending(m, p));
   const paseSinCerrar = !!m.adversarial && veredictoPaseAdversarial(m).veredicto !== 'paso';
   // el control de cierre la detuvo y espera la decisión del dueño (lib/autonomy-decision.js): no es un rojo, pero
   // cerrarla sin él tampoco es una salida

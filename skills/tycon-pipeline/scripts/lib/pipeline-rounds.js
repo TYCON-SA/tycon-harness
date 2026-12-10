@@ -653,7 +653,7 @@ function cmdReviewRounds(cmd, args) {
   const storyAbs = storyArg ? (path.isAbsolute(storyArg) ? storyArg : path.join(repoAbs, storyArg)) : null;
   const storyId = storyAbs ? deriveStoryId(storyAbs) : null;
   const runDir = storyId ? resolveRunDir(repoAbs, storyId, false, storyAbs, { marker: marcador || null }) : null;
-  const tope = rr.tope({ repo: repoAbs });
+  const tope = rr.tope({ repo: repoAbs, marker: marcador });
   const h = rr.hallazgosDe(runDir);
   const pre = rr.prefijos();
   const ab = rr.abiertos(h.lista, { prefijos: pre });

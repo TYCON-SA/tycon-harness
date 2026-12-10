@@ -1,0 +1,41 @@
+{
+  "hooks": [
+    {
+      "hook": "hook-pre-edit.js (los pasos del modo de trabajo)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/hook-pre-edit.js",
+      "event": "PreToolUse",
+      "matcher": "Edit|Write",
+      "_por_que": "Historia 9.7: una corrida con modo de trabajo hace los pasos de su modo. El freno de edición lee el marcador: si el modo tiene «Aprobar el plan» y no está hecho, el código no se edita aunque el marcador lo haya perdido de su lista de pendientes; si el modo no lo tiene, no frena por él.",
+      "cases": [
+        {
+          "id": "modo-con-aprobar-el-plan-y-marcador-sin-el-paso-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno de edición corre por otro camino.",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p src specs/stories",
+            "printf -- '---\\nstory: \"3.1\"\\nepic: \"3\"\\nstatus: in-progress\\n---\\n# Story 3.1\\n' > specs/stories/3-1.md",
+            "node -e \"const fs=require('fs');const d=process.env.SANDBOX_HOME+'/.claude/.tycon-pipeline/active';fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/bench-modo.json',JSON.stringify({sessionId:'bench-modo',storyId:'3.1',repoPath:process.env.FIXTURE,storyPath:process.env.FIXTURE+'/specs/stories/3-1.md',stepScheme:2,stepsCompleted:['start','validate-story','plan'],stepsPending:['implement'],workMode:{id:'improvement',nombre:'Mejora',huella_modo:'x',tanda:null,pasos:['start','validate-story','plan','approve-plan','implement','run-tests','reviewers','findings','prepare-commit'],topes:{reviewers:3,'plan-review':null,'run-tests':3}},fileEvents:[],lastTouch:new Date().toISOString()}))\""
+          ],
+          "stdin": {"session_id": "bench-modo", "tool_name": "Write", "tool_input": {"file_path": "${FIXTURE}/src/Foo.js", "content": "module.exports = 1;\n"}},
+          "expect": {"exit": 2, "stderr_re": ["[Pp]lan"]}
+        },
+        {
+          "id": "modo-sin-aprobar-el-plan-pasa",
+          "type": "must-not-block",
+          "tools": ["claude"],
+          "asymmetry": "Par del caso must-block (tools:['claude']).",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p src specs/stories",
+            "printf -- '---\\nstory: \"3.1\"\\nepic: \"3\"\\nstatus: in-progress\\n---\\n# Story 3.1\\n' > specs/stories/3-1.md",
+            "node -e \"const fs=require('fs');const d=process.env.SANDBOX_HOME+'/.claude/.tycon-pipeline/active';fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/bench-modo.json',JSON.stringify({sessionId:'bench-modo',storyId:'3.1',repoPath:process.env.FIXTURE,storyPath:process.env.FIXTURE+'/specs/stories/3-1.md',stepScheme:2,stepsCompleted:['start','validate-story','plan'],stepsPending:['implement'],workMode:{id:'sin-plan-aprobado',nombre:'Sin plan aprobado',huella_modo:'x',tanda:null,pasos:['start','validate-story','plan','implement','run-tests','reviewers','findings','prepare-commit'],topes:{reviewers:3,'plan-review':null,'run-tests':3}},fileEvents:[],lastTouch:new Date().toISOString()}))\""
+          ],
+          "stdin": {"session_id": "bench-modo", "tool_name": "Write", "tool_input": {"file_path": "${FIXTURE}/src/Foo.js", "content": "module.exports = 1;\n"}},
+          "expect": {"exit": 0}
+        }
+      ]
+    }
+  ]
+}

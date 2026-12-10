@@ -133,15 +133,16 @@ function computeSpecStaleness(fm, hoyMs) {
 
 /**
  * El modo de trabajo al arrancar (scripts/lib/work-mode-choice.js `atEntry`), detrás de su `LIVE`: apagado no hace nada
- * y devuelve null. Prendido, la línea para las acciones: el modo registrado, o el cuadro que hay que mostrar.
+ * y devuelve null. Prendido, `{ linea, r }`: la línea para las acciones (el modo registrado, o el cuadro que hay que
+ * mostrar) y la respuesta de `atEntry`, que decide si la corrida arranca (lib/run-mode.js `modoAlArrancar`).
  */
 function eleccionDelModo(o) {
   let WMC;
   try { WMC = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { return null; }
   const r = WMC.atEntry({ live: WMC.LIVE, ...o });
   if (!r) return null;
-  if (r.ok) return `MODO: registrado «${r.registro.nombre}» (${path.basename(r.archivo)})`;
-  return `MODO: ${r.motivo}${r.cuadro && r.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: r.cuadro.questions })}` : ''}`;
+  if (r.ok) return { r, linea: `MODO: registrado «${r.registro.nombre}» (${path.basename(r.archivo)})` };
+  return { r, linea: `MODO: ${r.motivo}${r.cuadro && r.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: r.cuadro.questions })}` : ''}` };
 }
 
 // El marker.js que corre el arranque: el instalado, no el del repo.
@@ -709,6 +710,19 @@ function computeStart(args) {
   if (faltas.length) actions.push(missingBeforeStartLine(faltas));
   if (faltasNoMedidas.length) actions.push(`Falta antes de arrancar: no pude mirar ${faltasNoMedidas.join(' ni ')}; no es «está todo»`);
 
+  // El modo de trabajo de esta corrida (y de su tanda), ANTES de escribir el marcador: con el cuadro del modo sin
+  // contestar, o con un modo sin historia, la corrida no arranca (lib/run-mode.js `modoAlArrancar`). La elección está
+  // apagada hasta la salida de los modos (el LIVE de work-mode-choice.js); sin registro, nada cambia.
+  let modo = null;
+  if (!pauses.length) {
+    const nombreTanda = tanda && tanda.nombre ? tanda.nombre : null;
+    const elegida = eleccionDelModo({ repo, sesion: resolveSessionId(), tanda: nombreTanda, historia: storyId });
+    modo = elegida ? elegida.linea : null;
+    const RMODE = require('./run-mode.js');
+    const pausa = RMODE.modoAlArrancar({ eleccion: elegida ? elegida.r : null, vigente: RMODE.modeOf({ repo, tanda: nombreTanda }) });
+    if (pausa) pauses.push({ id: pausa.id, detail: pausa.detail, ...(pausa.cuadro ? { cuadro: pausa.cuadro } : {}) });
+  }
+
   if (pauses.length) {
     return { ready: false, story_id: storyId, branch, pauses, ...faltasOut, actions_done: actions, ...(warnings.length ? { warnings } : {}), note: 'NADA mutado (salvo .gitignore idempotente). Resolvé las pausas y re-corré start.' };
   }
@@ -831,8 +845,7 @@ function computeStart(args) {
     actions.push('PIPE-C6: modo autónomo OFF (--no-autonomous o TYCON_PIPELINE_NO_AUTONOMOUS=1) → HITL puro');
   }
 
-  // El modo de trabajo de esta corrida (y de su tanda): apagado hasta la salida de los modos
-  const modo = eleccionDelModo({ repo, sesion: resolveSessionId(), tanda: tanda ? tanda.nombre : null, historia: storyId });
+  // El modo de trabajo de esta corrida, elegido antes del marcador
   if (modo) actions.push(modo);
 
   // PIPE-C7 (discoverability): si el repo tiene specs Playwright pero NO declaró su
