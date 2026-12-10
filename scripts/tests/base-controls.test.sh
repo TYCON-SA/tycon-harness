@@ -2676,6 +2676,22 @@ has "T-575 …y dice qué va" "${T}/t575m.out" "«declared_control_change» del 
 REAL575="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=j.declared_control_change||{};console.log(d.mode==="shadow"&&/^\d{4}-\d{2}-\d{2}$/.test(d.until||"")&&!!d.decides?"sombra":JSON.stringify(d))' "${ROOT}/scripts/ci/controls-from-base.json")"
 is "T-575 el inventario real trae la regla en sombra, con su fecha y quién decide" "sombra" "${REAL575}"
 
+# «~» en --root (#2518, la MacBook): entre comillas la consola no lo expande, y el guion decía «no existe». Dice qué pasa y
+# la ruta absoluta que va, sin correr nada. 🔴 Falla con: «--root ~/repo no existe», que no dice cómo seguir.
+for SUB in pending approve; do
+  bash "${SCRIPT}" "${SUB}" --root '~/repo' --base main --range main...HEAD --expect "$(printf 'a%.0s' $(seq 1 64))" > "${T}/tilde-${SUB}.out" 2>&1
+  is "~ en --root (${SUB}): no pude correr" "9" "$?"
+  has "~ en --root (${SUB}): dice que empieza con «~»" "${T}/tilde-${SUB}.out" "empieza con «~»"
+  has "~ en --root (${SUB}): da la ruta absoluta de la cuenta" "${T}/tilde-${SUB}.out" "(${HOME}/repo)"
+done
+# ni en --out, ni con la cuenta de otro («~otra/…»), que no se adivina
+bash "${SCRIPT}" approve --root "${T}" --base main --range main...HEAD --out '~/x/' --expect "$(printf 'a%.0s' $(seq 1 64))" > "${T}/tilde-out.out" 2>&1
+is "~ en --out: no pude correr" "9" "$?"
+has "~ en --out: lo dice" "${T}/tilde-out.out" "--out ~/x/ empieza con «~»"
+bash "${SCRIPT}" pending --root '~otra/repo' --base main --range main...HEAD > "${T}/tilde-user.out" 2>&1
+is "~cuenta en --root: no pude correr" "9" "$?"
+lacks "~cuenta en --root: no adivina la carpeta de otra cuenta" "${T}/tilde-user.out" "ruta absoluta ("
+
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "✅ base-controls: ${TOTAL} verificaciones verdes"; exit 0; fi
 echo "❌ base-controls: ${FAILS} de ${TOTAL} en rojo"
