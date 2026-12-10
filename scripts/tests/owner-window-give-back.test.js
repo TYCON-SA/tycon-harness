@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// owner-window-give-back.test.js — el click del dueño vuelve a valer, una sola vez, si no firmó nada. Dos caminos:
+// owner-window-give-back.test.js — el click del dueño, o su «aprobado» escrito, vuelve a valer una sola vez si no firmó
+// nada. Dos caminos:
 //   · el comando salió 126 o 127 (sin permiso, no encontrado) con su pedido de la ventana sin usar: vuelve enseguida;
 //   · el pedido que el freno dejó con el click, o con un «aprobado» escrito, vence sin que el guion lo use (otro freno
 //     negó el comando, y ahí la herramienta no manda ningún evento de fin; o el guion corrió y no firmó): vuelve cuando
@@ -269,6 +270,18 @@ test('OwnerWindowGiveBack_BrakeEntriesUseTheCommandRule — «gate» y «sweep»
   const start = source.indexOf('if (require.main === module) {');
   assert.ok(start > 0, 'el bloque de entrada por consola');
   const entries = source.slice(start);
-  assert.strictEqual((entries.match(/vencerPorComando\(evento\)/g) || []).length, 2, 'una vez en gate y otra en sweep');
+  // cada entrada se mira en su propio bloque, de su `if (sub === '…')` al siguiente: dos llamadas en una sola entrada,
+  // y ninguna en la otra, no pasan
+  const entrada = (sub) => {
+    const desde = entries.indexOf(`if (sub === '${sub}') {`);
+    assert.ok(desde >= 0, `la entrada «${sub}»`);
+    const hasta = entries.indexOf("if (sub === '", desde + 1);
+    return entries.slice(desde, hasta > desde ? hasta : undefined);
+  };
+  for (const sub of ['gate', 'sweep']) {
+    // los comentarios no cuentan: una llamada comentada no vence nada
+    const bloque = entrada(sub).replace(/\/\/.*$/gm, '');
+    assert.strictEqual((bloque.match(/vencerPorComando\(evento\)/g) || []).length, 1, `«${sub}» vence por la regla del comando, una vez`);
+  }
   assert.ok(!/vencerPedidos\(/.test(entries), 'ninguna entrada llama al vencimiento por sesión');
 });

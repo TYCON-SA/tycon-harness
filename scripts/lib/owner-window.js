@@ -2444,6 +2444,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // la refirma tras traer main: la dice el clasificador del guion (decisión 28); si no la comprueba, cambio de control
   let firmaGuion = guion;
   let refirmaDe = null;
+  let aprobadaAntes = null;
   if (guion === CONTROL && can.palabras.includes('--base')) {
     let c = null;
     try { c = clasificar(can.palabras, evento.cwd, env, ahora + (Date.now() - arranque)); } catch (_) { c = null; }
@@ -2451,6 +2452,15 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     if (c && c.sinTiempo) return { decision: 'deny', firmas: pendientes, texto: SIN_CLASE_A_TIEMPO };
     // pendientes queda sólo con la refirma porque un guion no viaja con escapes (lo niega `guion && escapes.length` arriba)
     if (c && c.clase === REFIRMA && typeof c.refirma_de === 'string') { firmaGuion = REFIRMA; refirmaDe = c.refirma_de; pendientes = [REFIRMA]; }
+    // la clase puede cambiar entre dos pasadas: si en una no contestó, la persona vio el cuadro del cambio de control y
+    // le hizo click (o escribió «aprobado»). Ese sí, al cuadro de este mismo comando, firma el cambio de control, que pide
+    // más que la refirma, y no se le vuelve a pedir. Nunca al revés, y sólo un sí de la persona: ni la delegación ni el
+    // trámite. Con aprobaciones anotadas cuesta un cuadro y una búsqueda más
+    if (firmaGuion === REFIRMA && hayAprobacionesAnotadas({ aprobaciones, casa, sesion, ahora })) {
+      const controlBox = cuadroPara({ firma: CONTROL, comando, palabras: can.palabras, destino, cwd: evento.cwd, casa, sesion, memo: criterios });
+      const controlYes = aprobacionExplicita({ pendientes: [CONTROL], sesion, destino, casa, ahora, cwd: evento.cwd, aprobaciones, herramienta: { pid: tool.pid, inicio: tool.inicio }, cuadro: controlBox || {}, arbol });
+      if (controlYes.ok && VIAS_DE_UN_SI.has(controlYes.via)) { firmaGuion = CONTROL; refirmaDe = null; pendientes = [CONTROL]; aprobadaAntes = controlYes; }
+    }
   }
   // la firma de trámite: el arnés la da solo, sin ventana, sin cuadro y sin coordinadora. La refirma tras traer main se
   // conoce recién acá. Pasa por lo mismo que lo que sale sin persona: el cupo del camino corto y el control previo del
@@ -2466,7 +2476,6 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // un click o un «aprobado» de la persona a ESTE pedido (el cuadro de este comando, con su sello) gana a la firma de
   // trámite: si la persona aprobó, la firma es suya y queda con su vía. Acá sólo se mira; se gasta más abajo, donde se
   // gastan todas. El cuadro se arma sólo si hay alguna aprobación anotada sin vencer: sin ella, el trámite sigue igual
-  let aprobadaAntes = null;
   if (automatica.ok && guion && pendientes.length === 1 && hayAprobacionesAnotadas({ aprobaciones, casa, sesion, ahora })) {
     const cuadro = cuadroPara({ firma: pendientes[0], comando, palabras: can && can.palabras, destino, cwd: evento.cwd, casa, sesion, memo: criterios });
     const a = aprobacionExplicita({ pendientes, sesion, destino, casa, ahora, cwd: evento.cwd, aprobaciones, herramienta: { pid: tool.pid, inicio: tool.inicio }, cuadro: cuadro || {}, arbol });
