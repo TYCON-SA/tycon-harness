@@ -386,4 +386,10 @@ test('PreCommit_SinElGuionDeLaRegla_Frena @story-10.3 @ac-21 — T21 de la 10.3:
   const fuera = lab();
   stage(fuera, 'scripts/tools/nuevo.js', "'use strict';\n");
   assert.strictEqual(run(fuera).rc, 0);
+  // una copia parcial con la lista blanca y sin scripts/tests/ (los laboratorios de los ganchos) tampoco frena
+  const parcial = lab();
+  put(parcial, 'scripts/publishing/allowlist.json', '{}\n');
+  stage(parcial, 'scripts/tools/nuevo.js', "'use strict';\n");
+  const rp = run(parcial);
+  assert.strictEqual(rp.rc, 0, rp.out);
 });

@@ -21,7 +21,8 @@
 //      declarada aparte (scripts/tests/suites-listed.test.js), y todo guion que una instrucción manda correr con `node`
 //      arranca por la guarda del piso de Node (scripts/tests/node-floor.test.js). Corren las dos suites tal cual, sobre
 //      una copia de lo que entra al commit, sólo si el commit trae una prueba, un guion o la lista de suites: el commit
-//      pasaba y el empuje fallaba. En el arnés (trae la lista blanca de publicación), sin una de las dos no se pudo mirar.
+//      pasaba y el empuje fallaba. En el arnés (trae la lista blanca de publicación y la lista de suites), sin una de las
+//      dos no se pudo mirar.
 // La lógica de cada regla vive en su módulo y la usan la prueba y este freno: no hay una segunda copia que se separe.
 //
 // Rápido a propósito, porque corre en cada commit: una sola lectura del índice (`git cat-file --batch`) para todos los
@@ -115,7 +116,10 @@ function pushRules(root) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'staged-push-rules-'));
   try {
     git(root, ['checkout-index', '-a', `--prefix=${tmp}/`]);
-    const harness = fs.existsSync(path.join(tmp, 'scripts', 'publishing', 'allowlist.json'));
+    // el arnés con sus pruebas: la lista blanca de publicación y la lista de suites. Una copia parcial (los laboratorios
+    // de los ganchos traen la lista blanca sin scripts/tests/) no tiene las reglas que correr
+    const harness = fs.existsSync(path.join(tmp, 'scripts', 'publishing', 'allowlist.json'))
+      && fs.existsSync(path.join(tmp, 'scripts', 'tests', 'suites.json'));
     const out = [];
     // sin las variables que git le pone al gancho (llevarían un `git` de la suite al repo y no a la copia) ni las del
     // arnés (la mandarían a medir otra carpeta)
