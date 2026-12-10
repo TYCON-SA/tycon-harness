@@ -65,6 +65,13 @@ function commitDelClon(tree) {
   } catch (_e) { return null; }
 }
 
+/** El commit del árbol que corre, 7 letras: el del manifiesto de una versión bajada (que no tiene git) o el del clon; null
+ *  si no es ninguno de los dos. Lo usan las páginas del tablero para su sello. */
+function commitQueCorre(tree = ROOT) {
+  const man = manifiesto(tree);
+  return (man && sha7(man.commit)) || commitDelClon(tree);
+}
+
 function harnessDe(estado, tree) {
   const st = estado.status === 'ok' || estado.status === 'tree_missing' ? estado.state : null;
   const inst = st ? { modo: st.mode || null, canal: st.channel || null, origen: st.source || null } : { modo: null, canal: null, origen: null };
@@ -143,7 +150,7 @@ function differences(antes, ahora) {
   });
 }
 
-module.exports = { OBJECTS, capture, differences, identidad };
+module.exports = { OBJECTS, capture, commitQueCorre, differences, identidad };
 
 if (require.main === module) {
   process.stdout.write(`${JSON.stringify(capture(), null, 2)}\n`);

@@ -83,7 +83,6 @@ const path = require('path');
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const os = require('os');
 const crypto = require('crypto');
-const { execSync } = require('child_process');
 const { num1, esc, CSS_BASE, CSS_CHIPS } = require('./common');
 // el momento del sitio: un <time> en UTC que site.js pasa a la hora de quien mira (sin guiones, se lee en UTC). La
 // página de la noche anda sin el sitio: si no está, el sello queda con el texto en UTC de siempre
@@ -1864,7 +1863,9 @@ function cabecera(M, opts = {}) {
   const conControles = C.filter((c) => c.controles).length;
   const alFinal = C.filter((c) => c.llego_al_final).length;
   // en el sitio, la versión que armó la página (la que le pasa la pestaña); sin ella, «desconocida», nunca el rótulo solo
-  const origen = sitio ? x(sitio.version ? 'v.versionDelSitio' : 'v.versionDelSitioDesconocida', { version: String(sitio.version || '') }) : `commit ${esc((() => { try { return execSync('git rev-parse --short HEAD', { cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch (e) { return L(I, 'v.desconocido'); } })())}`;
+  // fuera del sitio, el commit del árbol que armó la página: el de su manifiesto en la copia instalada (una versión bajada,
+  // sin git) o el del clon. `opts.arbol` es para las pruebas
+  const origen = sitio ? x(sitio.version ? 'v.versionDelSitio' : 'v.versionDelSitioDesconocida', { version: String(sitio.version || '') }) : `commit ${esc((() => { try { return require('../../lib/ran-with.js').commitQueCorre(opts.arbol || RAIZ) || L(I, 'v.desconocido'); } catch (e) { return L(I, 'v.desconocido'); } })())}`;
   // cada parte del sello con su número: «1 duplicado», «1 no se pudo leer», aunque las otras sean varias
   const selloCorridas = Number.isFinite(M.archivos) ? [x(M.archivos === 1 ? 'v.selloLeidosUno' : 'v.selloLeidos', { n: N, a: M.archivos }), x(M.duplicados === 1 ? 'v.selloDuplicadoUno' : 'v.selloDuplicados', { d: M.duplicados }),
     x(M.ilegibles === 1 ? 'v.selloIlegibleUno' : 'v.selloIlegibles', { i: M.ilegibles })].join(' · ') : String(N);
@@ -2183,6 +2184,16 @@ ul.commits{margin:0;padding-left:16px;font-size:12px;color:var(--ink-2)}
 // Un momento en la hora y el idioma de quien mira, con el formato del resto del sitio (el mes en letras). El formateador
 // lo trae site.js en la pestaña del sitio; sin él (la página de la noche) queda `siNo`, el texto de siempre en UTC.
 // `formatear` e `idioma` sólo los pasa la prueba. Corre en el navegador: el cliente la lleva adentro, tal cual.
+/**
+ * El último día del filtro de fechas: el más nuevo entre la última ejecución y `dias` (hoy, en la hora de quien mira).
+ * Así el filtro llega hasta el día actual aunque hoy todavía no haya ninguna ejecución. Los días son AAAA-MM-DD: se comparan como texto. Corre también en el navegador.
+ */
+function finDelRango(fechas, dias) {
+  var fin = fechas.length ? fechas[fechas.length - 1] : '';
+  for (var i = 0; i < dias.length; i += 1) if (dias[i] && dias[i] > fin) fin = dias[i];
+  return fin;
+}
+
 function enLaHoraDeQuienMira(iso, forma, siNo, formatear, idioma) {
   /* global horaLocalDelSitio */
   // sin instante (una ejecución sin hora de inicio) no hay nada que pasar: nunca el comienzo de 1970
@@ -3251,7 +3262,9 @@ const CLIENTE_FUENTE = String.raw`(function () {
   var ymd = function (d) { return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
   var diaLocal = function (iso) { if (!iso) return ''; var d = new Date(iso); return isNaN(d.getTime()) ? '' : ymd(d); };
   var fechas = C.map(function (c) { return diaLocal(c.inicio); }).filter(Boolean).sort();
-  var RANGO = [fechas[0] || '', fechas[fechas.length - 1] || ''];
+  // el filtro llega hasta el día actual aunque hoy no haya ejecuciones; empieza en la primera (sin ninguna, en el fin)
+  var FIN = finDelRango(fechas, [ymd(new Date())]);
+  var RANGO = [fechas[0] || FIN, FIN];
   // la columna de la fecha, también en la del navegador: la tabla y el filtro dicen el mismo día (llega en UTC). En la
   // pestaña del sitio, con el formato del resto del sitio (el mes en letras); en la página de la noche, con el del
   // navegador, el mismo que muestran los campos de fecha del filtro
@@ -3515,7 +3528,7 @@ const apodoDelModelo = (() => {
   try { return require(path.join(__dirname, '..', '..', 'lib', 'model-nickname.js')).modelNickname; } catch (_) { return function modelNickname(id) { return id; }; }
 })();
 const CLIENTE = CLIENTE_FUENTE.replace('/*TEXTOS_ES*/{}', () => JSON.stringify(textosDelCliente(ES)).replace(/</g, '\\u003c'))
-  .replace('/*MOMENTOS*/', () => `${enLaHoraDeQuienMira.toString()}\n  ${rotuloDeAnios.toString()}`)
+  .replace('/*MOMENTOS*/', () => `${enLaHoraDeQuienMira.toString()}\n  ${rotuloDeAnios.toString()}\n  ${finDelRango.toString()}`)
   .replace('/*APODO_MODELO*/', () => `var modelNickname = ${apodoDelModelo.toString()};`);
 
 // ───────────────────────────── main ─────────────────────────────
@@ -3667,7 +3680,7 @@ function main(opts = {}) {
 // `dentroDelRepoDelEquipo` también la usa dashboard.js: la página de seis preguntas tiene un solo escritor en el repo.
 module.exports = { leerResumen, enIdioma, todoEnIdioma, textosDelCliente, bloqueDeTextos, main, modelo, leerRegistro, modeloDeCorrida, clasificar, agruparEventos, producto, unificarProductos, agruparRepos, esLaboratorio, nombresDePasos, lineaBasePasos, render, CONTROLES, filaControles, semanaVisible, dentroDelRepoDelEquipo,
   // Lo que usa la pestaña Corridas del sitio
-  idEstable, runKey, paraLista, paraDetalle, textosDe, cabecera, ejecutiva, enLaHoraDeQuienMira, rotuloDeAnios, tabla, pie, CLIENTE, CSS_PROPIO, SIN_HILOS,
+  idEstable, runKey, paraLista, paraDetalle, textosDe, cabecera, ejecutiva, enLaHoraDeQuienMira, rotuloDeAnios, finDelRango, tabla, pie, CLIENTE, CSS_PROPIO, SIN_HILOS,
   // el sitio con las conversaciones prendidas: el resumen de cada corrida y los textos de una, a demanda
   RESUMEN, resumirEspejo, textosDeUnaCorrida,
   // el pase no medido se pinta como error
