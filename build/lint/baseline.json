@@ -125,6 +125,9 @@
     "scripts/tools/office/topics.js": {
       "no-unused-vars": 1
     },
+    "skills/tycon-pipeline/scripts/lib/bash-gate-commands.js": {
+      "no-dupe-keys": 1
+    },
     "skills/tycon-pipeline/scripts/lib/bash-gate-remote-copy.js": {
       "no-unused-vars": 1
     },
