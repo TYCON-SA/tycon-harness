@@ -337,6 +337,15 @@ test('T7 SignedRecords_CarpetaDelModo_EnElCatalogo @story-9.6 @ac-4', () => {
   assert.equal(SRA.entradaDe(`${CARPETA}/${bueno.nombre}`), null, 'en apagado no es del catálogo');
   assert.ok(SRA.entradaDe(`${CARPETA}/${bueno.nombre}`, { fase: 'aviso' }));
   assert.ok(gate.RUTAS_DEL_CATALOGO.some((p) => p.includes('work-mode-choices')));
+  // sin la biblioteca del portón del modo, la carpeta se mira como en freno y lo dice: nunca se apaga en silencio
+  const copia = tmp('wmg-sin-porton-');
+  for (const d of ['scripts/lib', 'skills/tycon-pipeline/scripts/lib']) fs.cpSync(path.join(ROOT, d), path.join(copia, d), { recursive: true });
+  fs.rmSync(path.join(copia, 'scripts', 'lib', 'work-mode-gate.js'));
+  const sin = spawnSync(process.execPath, ['-e', 'const e = require(process.argv[1]).entradaDe(process.argv[2]); console.log(e ? "del-catalogo" : "afuera");',
+    path.join(copia, 'scripts', 'lib', 'signed-record-approval.js'), `${CARPETA}/${bueno.nombre}`], { encoding: 'utf8', windowsHide: true });
+  assert.equal(sin.status, 0, sin.stderr);
+  assert.equal(sin.stdout.trim(), 'del-catalogo', 'sin la biblioteca, en freno');
+  assert.match(sin.stderr, /no cargó work-mode-gate\.js .*como en freno/);
 });
 
 // ── mostrar el modo ─────────────────────────────────────────────────────────────────────────────────────────────────
