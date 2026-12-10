@@ -7,6 +7,23 @@
 # si no hay arnés instalado, el de este árbol, que entonces presta también su freno—. Qué se mira y cuándo no sale, en la
 # cabecera de scripts/hooks/public-push-guard.js.
 set -u
+# git les exporta GIT_DIR a sus ganchos, y desde una copia enlazada vale `<repo>/.git/worktrees/<copia>`: un hijo que hace
+# `git init <carpeta>` o `git config` en una carpeta temporal con esa variable le escribe el config al repo común y lo deja
+# pelado (core.bare=true). Se sacan GIT_DIR, GIT_WORK_TREE y GIT_COMMON_DIR si git encuentra el mismo repo sin ellas: el
+# gancho corre en la raíz de su copia. Un commit con --git-dir y --work-tree (una carpeta de trabajo sin .git) las
+# necesita: ahí quedan. GIT_INDEX_FILE queda siempre: en un commit parcial es el índice temporal con lo que se commitea.
+# Los ganchos propios de la persona y del repo las reciben como llegaron (`con_variables_de_git`).
+_tycon_gd_set=${GIT_DIR+1}; _tycon_gd=${GIT_DIR-}; _tycon_wt_set=${GIT_WORK_TREE+1}; _tycon_wt=${GIT_WORK_TREE-}
+_tycon_cd_set=${GIT_COMMON_DIR+1}; _tycon_cd=${GIT_COMMON_DIR-}
+if [ "$(git rev-parse --absolute-git-dir 2>/dev/null || true)" = "$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git rev-parse --absolute-git-dir 2>/dev/null || true)" ]; then
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+fi
+con_variables_de_git() (
+  if [ -n "$_tycon_gd_set" ]; then export GIT_DIR="$_tycon_gd"; fi
+  if [ -n "$_tycon_wt_set" ]; then export GIT_WORK_TREE="$_tycon_wt"; fi
+  if [ -n "$_tycon_cd_set" ]; then export GIT_COMMON_DIR="$_tycon_cd"; fi
+  exec "$@"
+)
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 installed="${TYCON_GUIDES_DIR:-}"
 if [ -z "$installed" ] && [ -n "${TYCON_HOME:-}" ]; then installed="$TYCON_HOME/harness"; fi
