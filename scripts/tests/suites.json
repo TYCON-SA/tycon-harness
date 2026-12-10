@@ -6548,6 +6548,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.3: el comando «probá lo que toqué» (scripts/tools/test-changed.js): lo tocado, el criterio de un pedido de la CI pública, el presupuesto, el turno, el banco de los ganchos tocados, las reglas del repo y los cinco códigos de salida. Los procesos van de juguete; un repo de git de juguete para la lista de cambios. Menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/test-changed.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Antes de empujar, el aviso de lo que la revisión del pedido va a pedir: el comando de la firma de un cambio de control y main al día. Avisa y nunca frena. Empujes de verdad a un remoto local con un run-base-controls.sh falso, sin red.",
       "raiz": "arnes",
       "ruta": "tests/pre-push-signature-notice.test.js",
