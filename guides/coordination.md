@@ -485,9 +485,12 @@ cuatro lugares:
 
 - **La próxima sesión.** `open` sólo abre la tarea con prioridad más vieja (`open --mode-choice <id>`); en el tope, dice
   que va primero cuando se libere un lugar. El aviso la nombra. Una tarea que ya no hace falta se descarta con
-  `coordination.js drop-mode-task <id> --why "<por qué>"`, que queda anotado.
+  `coordination.js drop-mode-task <id> --why "<por qué>"`, que queda anotado. Cuentan sólo las tareas de la coordinadora
+  designada de ahora, y sólo ella las abre o las descarta: otra sesión no abre nada mientras una espera. Las de otra
+  coordinadora no frenan; sin designada, ninguna frena y vencen solas.
 - **El turno pesado.** El «arrancá» y la reserva sólo van para la sesión con prioridad más vieja de la fila; el turno del
-  pase adversarial también.
+  pase adversarial también. Una sesión con prioridad que debe su pase y lleva una hora quieta cede el turno, como las
+  otras esperas: no pierde la prioridad, y cuando vuelve a moverse recupera el primer lugar.
 - **La cola de main** (los repos que declara el arnés). Un pedido con prioridad listo se avisa ya, sin esperar los 10
   minutos, y los demás de su repo esperan a que entre. Nunca salta al frente de la cola ni saca a nadie: entra detrás de
   lo que ya corre. Si lleva una hora listo sin entrar, deja de retener a los demás y se dice.

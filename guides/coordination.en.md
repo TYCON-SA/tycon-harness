@@ -489,9 +489,12 @@ box for a task that has no session yet. It lasts 12 hours from the choice. It ap
 
 - **The next session.** `open` only opens the oldest task with priority (`open --mode-choice <id>`); at the cap, it
   says that task goes first when a slot frees up. The notice names it. A task that is no longer needed is dropped with
-  `coordination.js drop-mode-task <id> --why "<why>"`, which is logged.
+  `coordination.js drop-mode-task <id> --why "<why>"`, which is logged. Only the tasks of the coordinator designated
+  now count, and only she opens or drops them: no other session opens anything while one waits. Tasks of another
+  coordinator do not hold anyone back; with no designated coordinator, none does and they expire on their own.
 - **The heavy turn.** The «arrancá» and the reservation only go to the oldest session with priority in the queue; so
-  does the adversarial pass turn.
+  does the adversarial pass turn. A session with priority that owes its pass and has been idle for an hour gives up the
+  turn, like the other waits: it keeps its priority, and when it moves again it gets first place back.
 - **The main queue** (the repos the harness declares). A ready pull request with priority is reported right away,
   without waiting the 10 minutes, and the others of its repo wait until it gets in. It never jumps to the front of the
   queue or takes anyone out: it goes in behind what is already running. If it has been ready for an hour without

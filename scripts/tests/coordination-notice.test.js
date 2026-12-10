@@ -2606,6 +2606,7 @@ test('T12 CapNotice_FilaDelTurno_PrioridadPrimero @story-9.12 @ac-12: las de pri
 });
 
 const HT = require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
+const WPL = require(path.join(ROOT, 'scripts', 'lib', 'work-priority.js'));
 /** Una sesión con prioridad, quieta, que debe su pase adversarial. */
 function owesPassWithPriority(t, sid, name, minutesAgo) {
   bg(t, sid, name, minutesAgo);
@@ -2650,4 +2651,55 @@ test('R2 PriorityHead_ArrancaVencido @story-9.12 @ac-13: la que dejó vencer su 
   assert.match(C.capNotice(t.opts), /dale el «arrancá» a Uma: heavy-turn\.js grant --to s-uma/);
   const r = HT.grant({ home: t.home, arnes: t.arnes, env, to: 's-uma', now: NOW });
   assert.strictEqual(r.ok, true, r.message);
+});
+
+// 🔴 mutación: sin el tope de una hora quieta, la sesión con prioridad que debe su pase frena todo lo pesado hasta 12 horas.
+test('R4 PaseConPrioridad_UnaHoraQuieta_CedeElTurno @story-9.12 @ac-13 @ac-14 @ac-15: cede el turno sin perder la prioridad; al moverse recupera el primer lugar', () => {
+  const t = toy();
+  waitNote(t, 's-uma', 'Uma', 30);
+  owesPassWithPriority(t, 's-pri', 'Pri', 70);
+  const env = { CLAUDE_CODE_SESSION_ID: COORD };
+  // una hora y diez quieta: no retiene el turno
+  assert.strictEqual(C.priorityHead(t.opts), null);
+  const g = HT.grant({ home: t.home, arnes: t.arnes, env, to: 's-uma', now: NOW });
+  assert.strictEqual(g.ok, true, g.message);
+  const r = HT.reserve({ home: t.home, arnes: t.arnes, env, what: 'revisores', now: NOW });
+  assert.notStrictEqual(r.code, 2, r.message);
+  assert.match(C.capNotice(t.opts), /^Coordinación: Pri \(prioridad, modo Urgencia\) lleva una hora quieta debiendo su pase: ya no retiene el turno pesado\. Cuando vuelva a moverse, recupera el primer lugar; preguntale si sigue\.$/m);
+  // la prioridad sigue: vuelve a moverse y queda quieta otra vez, y va primera
+  assert.strictEqual(WPL.ofSession({ casa: t.home, sid: 's-pri', now: NOW }).prioridad, true);
+  bg(t, 's-pri', 'Pri', 1);
+  assert.strictEqual(C.priorityHead(t.opts).sid, 's-pri');
+  // a los 59 minutos todavía retiene
+  bg(t, 's-pri', 'Pri', 59);
+  assert.strictEqual(C.priorityHead(t.opts).sid, 's-pri');
+});
+
+// 🔴 mutación: comparar la tarea con quien llama (y no con la designada) deja abrir a otra sesión y le propone descartarla.
+test('R3 Open_DropModeTask_SoloLaDesignada @story-9.12 @ac-8 @ac-10: otra sesión no abre ni descarta; sin designada, ninguna tarea frena', () => {
+  const t = openToy();
+  const urgente = task(t, COORD, 'arreglar el cobro', 'Urgencia', mins(50));
+  const otra = { ...t.openOpts, sessionId: 's-otra', env: { ...t.openOpts.env, CLAUDE_CODE_SESSION_ID: 's-otra' } };
+  for (const extra of [{}, { modeChoice: urgente }]) {
+    const r = C.open({ ...otra, name: 'n1', task: 'otra cosa', ...extra });
+    assert.strictEqual(r.ok, false, r.message);
+    assert.match(r.message, new RegExp(`«arreglar el cobro» .*: la abre la coordinadora designada \\(${COORD}\\)\\. No abrí lo pedido\\.`));
+    assert.doesNotMatch(r.message, /drop-mode-task/);
+  }
+  const d = C.dropModeTask({ ...otra, id: urgente, why: 'no hace falta' });
+  assert.strictEqual(d.ok, false, d.message);
+  assert.match(d.message, /Sólo la coordinadora designada/);
+  assert.ok(fs.existsSync(tareaFile(t, urgente)), 'otra sesión no la descarta');
+  // la designada, sí
+  assert.strictEqual(C.dropModeTask({ ...t.openOpts, id: urgente, why: 'no hace falta' }).ok, true);
+  // sin coordinadora designada: la tarea no frena a nadie y nadie la descarta (vence sola)
+  const t2 = openToy();
+  const id2 = task(t2, COORD, 'la de antes', 'Urgencia', mins(50));
+  fs.writeFileSync(path.join(t2.state, 'gates.log'), '');
+  const r2 = C.open({ ...t2.openOpts, name: 'n1', task: 'otra cosa' });
+  assert.strictEqual(r2.ok, true, r2.message);
+  assert.match(r2.message, /«la de antes» con prioridad ya no se puede abrir \(no hay una coordinadora designada\): la descarta la coordinadora designada, o vence sola a las 12 horas\./);
+  const d2 = C.dropModeTask({ ...t2.openOpts, id: id2, why: 'x' });
+  assert.strictEqual(d2.ok, false);
+  assert.match(d2.message, /No hay una coordinadora designada/);
 });

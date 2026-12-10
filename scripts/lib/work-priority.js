@@ -248,7 +248,9 @@ function waitingTasks(o = {}) {
   const { fichas } = leerCarpeta(tareasDir(casa), CLAVES_TAREA);
   return fichas.filter((f) => vigente(Date.parse(f.desde), now)).map((f) => {
     let huerfana = null;
-    if (o.coordinadora && f.coordinadora !== o.coordinadora) huerfana = `es de otra coordinadora (${f.coordinadora})`;
+    // `coordinadora: null` es «no hay designada»: ninguna tarea se puede abrir. Sin la clave, no se mira quién la propuso
+    if ('coordinadora' in o && !o.coordinadora) huerfana = 'no hay una coordinadora designada';
+    else if (o.coordinadora && f.coordinadora !== o.coordinadora) huerfana = `es de otra coordinadora (${f.coordinadora})`;
     else if (!fs.existsSync(path.join(propuestasDir(casa), `${f.id}.json`))) huerfana = 'ya no tiene su propuesta';
     return { id: f.id, encargo: f.encargo, ...resultado(f, Date.parse(f.desde)), coordinadora: f.coordinadora, huerfana };
   });
