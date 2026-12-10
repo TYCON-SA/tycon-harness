@@ -1,0 +1,406 @@
+'use strict';
+/**
+ * run-mode.js — los pasos, el orden y los topes de una corrida con historia según el modo de trabajo que eligió el dev.
+ *
+ * El modo sale del registro aceptado de la rama (scripts/lib/work-mode-choice.js `read`, contra `origin/main`): nunca de
+ * un argumento, de `marker.js set` ni de un archivo que el agente pueda escribir. Sin registro aceptado no responde nada
+ * y todo es como hoy. Con registro, el marcador guarda `workMode: { id, nombre, huella_modo, tanda, pasos, topes }`;
+ * los frenos de cada edición o cierre de turno leen sólo eso, y los que corren al cerrar un paso sincronizan antes.
+ *
+ * El núcleo no se apaga: el arranque, programar, las pruebas y guardar están aunque la copia del modo diga `on: false`, y
+ * si el cambio toca quién ve qué dato, borra datos o no se puede medir, vuelven los revisores aunque el modo no los tenga.
+ *
+ * La constancia del modo: `sync` deja en el repo de la historia `.tycon/work-mode-choices/historias/<huella>.json` con
+ * una copia del registro que la respalda, para que el paso a `done` después del merge (sin corrida) sepa si el modo tenía
+ * «Probar en vivo». Sin `workMode`, la borra. La cuida el mismo freno que la carpeta del registro.
+ *
+ *   stepsFor(copia, { log })          los ids de steps.js que corren, en su orden; el núcleo siempre
+ *   requiresFor(copia, paso)          lo que pide ORDER_REQUIRES, salteando los pasos que el modo no tiene
+ *   topesOf(copia)                    { reviewers, 'plan-review' (null si no está), 'run-tests' }
+ *   workModeOf(registro)              lo que guarda el marcador
+ *   capOf(marker, paso)               { value, source: 'modo' } o null
+ *   has(marker, paso)                 ¿la corrida hace ese paso? (sin modo: sí)
+ *   modeOf({ repo, tanda, casa })     el registro vigente aceptado, o null
+ *   sync(marker, o)                   { marker, entraron, salieron }: el marcador con el modo del registro, y la constancia
+ *   modoAlArrancar({ eleccion, vigente })  la pausa del arranque (`modo-sin-historia`, `modo-sin-elegir`) o null
+ *   buscarEnCorrida(o, senales)       las señales del núcleo en el diff de la corrida (source-signals.js)
+ *   nucleo(marker, { log, step })     el marcador con los revisores sumados por el núcleo, si hace falta
+ *   addCore(marker, hallazgos, o)     lo mismo, con los hallazgos ya medidos
+ *   stampPath / stampedSteps / checkStamp / liveCheckOff / leerTandasDe / tandasDe   la constancia y el paso a `done`
+ */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..', '..', '..');
+const S = require('./steps.js');
+const WMC = () => require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
+const WM = () => require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
+
+const CORE = Object.freeze(['start', 'implement', 'run-tests', 'prepare-commit']);
+const IDS = S.STEPS.map((s) => s.id);
+const isFlag = (id) => Boolean(S.byId(id) && S.byId(id).flag);
+const STAMP_DIR = path.join('.tycon', 'work-mode-choices', 'historias');
+const STAMP_VERSION = 1;
+const STAMP_KEYS = Object.freeze(['version', 'historia', 'tanda', 'cambio', 'modo', 'nombre', 'huella_modo', 'pasos', 'registro', 'en']);
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const ordered = (ids) => IDS.filter((id) => ids.includes(id));
+const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+
+/** Un renglón en un registro de la máquina (`gates.log`, `bypass.log`). Nunca tira. */
+function appendLine(file, obj) {
+  try {
+    const dir = require('./state-dir.js').stateDir();
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, file), `${JSON.stringify({ ts: new Date().toISOString(), ...obj })}\n`);
+  } catch (_) { /* un registro que no se escribe no frena la corrida */ }
+}
+const gatesLog = (obj) => appendLine('gates.log', obj);
+const bypassLog = (obj) => appendLine('bypass.log', obj);
+
+function git(cwd, args) {
+  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    env: require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre() });
+  return r.status === 0 ? r.stdout : null;
+}
+const branchOf = (repo) => { const r = repo ? git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']) : null; return r ? r.trim() : null; };
+
+// --- los pasos ---------------------------------------------------------------------------------------------------------
+
+function stepsFor(copia, { log } = {}) {
+  const pasos = new Set(WM().stepsOf(copia));
+  for (const id of CORE) {
+    if (pasos.has(id)) continue;
+    pasos.add(id);
+    if (log) log({ name: 'mode-core-kept', status: 'ok', step: id, modo: copia && copia.id });
+  }
+  return ordered([...pasos]);
+}
+
+function requiresFor(copia, paso) { return requiresIn(stepsFor(copia), paso); }
+
+/** Lo que pide `paso` entre los `pasos` de la corrida (los de `marker.workMode.pasos`): el orden de hoy, sin los que faltan. */
+function requiresIn(lista, paso) {
+  const pasos = new Set(lista);
+  const out = [];
+  const ver = (p, vistos) => {
+    for (const r of S.ORDER_REQUIRES[p] || []) {
+      if (vistos.has(r)) continue;
+      vistos.add(r);
+      if (pasos.has(r)) out.push(r); else ver(r, vistos);
+    }
+  };
+  ver(paso, new Set());
+  return [...new Set(out)];
+}
+
+function topesOf(copia) {
+  const st = (copia && copia.steps) || {};
+  const n = (id) => (st[id] && Number.isInteger(st[id].max_rounds) ? st[id].max_rounds : null);
+  return { reviewers: n('reviewers'), 'plan-review': st['plan-review'] && st['plan-review'].on === true ? n('plan-review') : null, 'run-tests': n('run-tests') };
+}
+
+function workModeOf(reg, { log } = {}) {
+  return { id: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, tanda: reg.tanda == null ? null : String(reg.tanda),
+    pasos: stepsFor(reg.copia, { log }), topes: topesOf(reg.copia) };
+}
+
+function capOf(marker, paso) {
+  const v = marker && marker.workMode && marker.workMode.topes ? marker.workMode.topes[paso] : undefined;
+  return Number.isInteger(v) ? { value: v, source: 'modo' } : null;
+}
+
+function has(marker, paso) {
+  const wm = marker && marker.workMode;
+  if (!wm || !Array.isArray(wm.pasos)) return true;
+  return wm.pasos.includes(paso);
+}
+
+// --- el registro -------------------------------------------------------------------------------------------------------
+
+/**
+ * El registro vigente de la rama del repo, o null. Sólo cuentan los aceptados cuyo `cambio` es la rama de ahora: uno de
+ * otra rama que llegó al árbol (un merge, un cherry-pick) no le cambia el modo a la corrida. Sin rama (HEAD suelto),
+ * ninguno. Si leerlo falla, la corrida sigue como sin registro y queda `mode-read-failed`.
+ */
+function modeOf({ repo, tanda = null, casa, log = gatesLog } = {}) {
+  if (!repo) return null;
+  const t = tanda == null ? null : String(tanda);
+  try {
+    const r = WMC().read({ repo, tanda: t, ...(casa ? { casa } : {}) });
+    const aceptados = (r && Array.isArray(r.aceptados)) ? r.aceptados : [];
+    if (!aceptados.length) return null;
+    const rama = branchOf(repo);
+    const deLaRama = rama && rama !== 'HEAD' ? aceptados.filter((x) => x && x.cambio === rama) : [];
+    if (deLaRama.length < aceptados.length) {
+      log({ name: 'mode-other-branch', status: 'warning', repo, rama: rama || null, tanda: t, otros: aceptados.length - deLaRama.length });
+    }
+    return deLaRama[deLaRama.length - 1] || null;
+  } catch (e) {
+    log({ name: 'mode-read-failed', status: 'warning', repo, tanda: t, error: String((e && e.message) || e).split('\n')[0] });
+    return null;
+  }
+}
+
+/**
+ * El marcador con el modo del registro vigente: `workMode`, `stepsPending` = los pasos del modo que no están hechos (sin
+ * los de bandera), y la constancia al día. Sin registro, un marcador que tenía modo vuelve a los pasos de hoy.
+ */
+function sync(marker, o = {}) {
+  if (!marker || marker.stepScheme !== S.SCHEME || !marker.repoPath) return { marker, entraron: [], salieron: [] };
+  const log = o.log || gatesLog;
+  const tanda = marker.batch == null ? null : String(marker.batch);
+  const reg = modeOf({ repo: marker.repoPath, tanda, casa: o.casa, log });
+  const antes = marker.workMode || null;
+  const hechos = new Set((marker.stepsCompleted || []).map(String));
+  const out = { ...marker };
+  const actuales = (out.stepsPending || []).map(String);
+  const donde = { repo: marker.repoPath, rama: branchOf(marker.repoPath), tanda };
+  if (!reg) {
+    delete out.workMode;
+    let entraron = [];
+    if (antes) {
+      entraron = S.STEPS.filter((s) => !s.flag && !hechos.has(s.id) && !actuales.includes(s.id)).map((s) => s.id);
+      out.stepsPending = ordered([...actuales, ...entraron]);
+      log({ name: 'mode-changed', status: 'ok', ...donde, de: antes.id, a: null, entraron, salieron: [] });
+    }
+    writeStamp(out, null, { log });
+    return { marker: out, entraron, salieron: [] };
+  }
+  const wm = workModeOf(reg, { log });
+  const nucleo = antes && Array.isArray(antes.nucleo) ? antes.nucleo : [];
+  if (nucleo.length) { wm.nucleo = nucleo; wm.pasos = ordered([...wm.pasos, ...nucleo]); }
+  const deseados = wm.pasos.filter((id) => !isFlag(id) && !hechos.has(id));
+  const entraron = deseados.filter((id) => !actuales.includes(id));
+  const salieron = actuales.filter((id) => !deseados.includes(id) && !hechos.has(id));
+  out.stepsPending = ordered(deseados);
+  out.workMode = wm;
+  if (antes && antes.huella_modo !== wm.huella_modo) {
+    log({ name: 'mode-changed', status: 'ok', ...donde, de: antes.id, a: wm.id,
+      entraron: wm.pasos.filter((id) => !(antes.pasos || []).includes(id)), salieron: (antes.pasos || []).filter((id) => !wm.pasos.includes(id)) });
+  }
+  writeStamp(out, reg, { log });
+  return { marker: out, entraron, salieron };
+}
+
+/** Si el modo no lleva historia, o el cuadro del modo sigue sin contestar, la pausa del arranque; si no, null. */
+function modoAlArrancar({ eleccion = null, vigente = null } = {}) {
+  if (eleccion && !eleccion.ok && eleccion.cuadro) {
+    return { id: 'modo-sin-elegir', detail: `${eleccion.motivo}: mostrá el cuadro y volvé a entrar`, cuadro: eleccion.cuadro };
+  }
+  const reg = (eleccion && eleccion.ok && eleccion.registro) || vigente;
+  if (noHistoria(reg && reg.copia)) {
+    return { id: 'modo-sin-historia', detail: `el modo ${reg.nombre} no lleva historia: es el camino corto (\`marker.js adhoc set\`)` };
+  }
+  return null;
+}
+function noHistoria(copia) { return Boolean(copia && copia.story === 'none'); }
+
+// --- el núcleo ---------------------------------------------------------------------------------------------------------
+
+function buscarEnCorrida(o, senales) { return require('./source-signals.js').buscarEnCorrida(o, senales); }
+
+function addCore(marker, hallazgos, { log = gatesLog, step = null } = {}) {
+  const wm = marker && marker.workMode;
+  const fuertes = (hallazgos || []).filter((h) => h && h.strength === 'strong');
+  if (!wm || !fuertes.length || (wm.pasos || []).includes('reviewers')) return marker;
+  const hechos = new Set((marker.stepsCompleted || []).map(String));
+  const out = { ...marker, workMode: { ...wm, nucleo: ['reviewers', 'findings'], pasos: ordered([...(wm.pasos || []), 'reviewers', 'findings']) } };
+  out.stepsPending = ordered([...(marker.stepsPending || []).map(String), ...['reviewers', 'findings'].filter((id) => !hechos.has(id))]);
+  const vistos = new Set();
+  // el renglón va con el repo y la rama de la corrida, donde vive el registro del modo: es lo que lee `pr-line` de ese
+  // repo. Un hallazgo de un repo hermano nombra su repo en el archivo y en `repo_del_archivo`
+  const deLaCorrida = real(marker.repoPath || '.');
+  const rama = branchOf(marker.repoPath);
+  for (const h of fuertes) {
+    const clave = `${h.repo}\0${h.id}\0${h.file}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    // la raíz del repo de una corrida que arrancó en una carpeta de adentro es la misma corrida, no un hermano
+    const suyo = h.repo ? real(h.repo) : deLaCorrida;
+    const hermano = suyo !== deLaCorrida && !deLaCorrida.startsWith(`${suyo}${path.sep}`) ? h.repo : null;
+    log({ name: 'mode-core-added', status: 'ok', repo: marker.repoPath, rama, tanda: wm.tanda == null ? null : wm.tanda,
+      step, motivo: h.id, archivo: hermano ? `(${path.basename(hermano)}) ${h.file}` : h.file, ...(hermano ? { repo_del_archivo: hermano } : {}) });
+  }
+  return out;
+}
+
+/** El marcador con los revisores sumados si el cambio de la corrida tiene una señal fuerte (o no se puede medir). */
+function nucleo(marker, { log = gatesLog, step = null } = {}) {
+  const wm = marker && marker.workMode;
+  if (!wm || (wm.pasos || []).includes('reviewers') || !marker.repoPath) return marker;
+  const SS = require('./source-signals.js');
+  const primera = (e) => String((e && e.message) || e).split('\n')[0];
+  const noMedido = (file) => ({ id: 'no-medido', strength: 'strong', repo: marker.repoPath, file });
+  // los hermanos que no se pudieron leer no se miden: cuenta como no medido, y vuelven los revisores
+  const faltas = [];
+  let hermanos = [];
+  try { hermanos = require('./companion-repos.js').companionRoots(marker.repoPath, marker.storyPath || null) || []; } catch (e) {
+    hermanos = [];
+    faltas.push(noMedido(`(no pude leer los repos hermanos: ${primera(e)})`));
+  }
+  let propias;
+  try { propias = SS.cargar({ repo: marker.repoPath }).senales; } catch (e) {
+    return addCore(marker, [...faltas, noMedido(`(las señales no se pudieron cargar: ${primera(e)})`)], { log, step });
+  }
+  // cada repo con sus señales, como el camino corto: las del arnés cubren `**/*.js` y, en un hermano de producto, taparían
+  // su `sin-detector`. Las de un hermano que no se cargan dejan su repo sin medir (la falla de `buscarEnRepo`)
+  const delRepo = real(marker.repoPath);
+  const senales = (r) => (real(r) === delRepo ? propias : SS.cargar({ repo: r }).senales);
+  const r = buscarEnCorrida({ repo: marker.repoPath, base: marker.baseSha || null, hermanos }, senales);
+  return addCore(marker, [...r.hallazgos, ...faltas, ...(r.fallas || []).map(noMedido)], { log, step });
+}
+
+// --- la constancia del modo --------------------------------------------------------------------------------------------
+
+/** La raíz git de `dir` sin lanzar git: la primera carpeta hacia arriba con `.git`. */
+function rootOf(dir) {
+  let d = real(dir);
+  for (;;) {
+    if (fs.existsSync(path.join(d, '.git'))) return d;
+    const up = path.dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+}
+
+function stampPath({ storyPath, tanda = null } = {}) {
+  if (!storyPath) return null;
+  const abs = real(storyPath);
+  const repo = rootOf(path.dirname(abs));
+  if (!repo) return null;
+  const rel = path.relative(repo, abs).split(path.sep).join('/');
+  const file = path.join(repo, STAMP_DIR, `${sha(`${rel}\n${tanda == null ? '' : String(tanda)}`).slice(0, 16)}.json`);
+  return { repo, rel, file };
+}
+
+function stampOf(lugar, reg) {
+  return { version: STAMP_VERSION, historia: lugar.rel, tanda: reg.tanda == null ? null : String(reg.tanda), cambio: reg.cambio,
+    modo: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, pasos: stepsFor(reg.copia), registro: reg, en: reg.en };
+}
+
+function writeStamp(marker, reg, { log = gatesLog } = {}) {
+  const lugar = stampPath({ storyPath: marker.storyPath, tanda: marker.batch == null ? null : marker.batch });
+  if (!lugar) return;
+  try {
+    if (!reg) {
+      if (fs.existsSync(lugar.file)) fs.rmSync(lugar.file, { force: true });
+      return;
+    }
+    const texto = `${JSON.stringify(stampOf(lugar, reg))}\n`;
+    let actual = null;
+    try { actual = fs.readFileSync(lugar.file, 'utf8'); } catch (_) { actual = null; }
+    if (actual === texto) return;
+    fs.mkdirSync(path.dirname(lugar.file), { recursive: true });
+    fs.writeFileSync(lugar.file, texto);
+  } catch (e) {
+    log({ name: 'mode-stamp-failed', status: 'warning', archivo: lugar.file, error: String((e && e.code) || (e && e.message) || e) });
+  }
+}
+
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function stampedSteps({ storyPath, tanda = null } = {}) {
+  const lugar = stampPath({ storyPath, tanda });
+  if (!lugar) return { ok: false, falta: true, motivo: 'la historia no está en un repo git' };
+  let c;
+  try { c = JSON.parse(fs.readFileSync(lugar.file, 'utf8')); } catch (e) {
+    return e && e.code === 'ENOENT' ? { ok: false, falta: true, motivo: 'sin constancia del modo' } : { ok: false, motivo: 'la constancia no se puede leer' };
+  }
+  const no = (motivo) => ({ ok: false, motivo, archivo: lugar.file });
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return no('la constancia no es un objeto');
+  const claves = Object.keys(c);
+  if (claves.length !== STAMP_KEYS.length || !STAMP_KEYS.every((k) => claves.includes(k))) return no('las claves no son las de la constancia');
+  if (c.version !== STAMP_VERSION) return no('la versión no es la de la constancia');
+  if (c.historia !== lugar.rel) return no('la constancia es de otra historia');
+  const t = tanda == null ? null : String(tanda);
+  if (c.tanda !== t) return no('la constancia es de otra tanda');
+  const reg = c.registro;
+  const forma = WMC().formaDelRegistro(reg);
+  if (forma) return no(`la copia del registro no es un registro: ${forma}`);
+  if (reg.cambio !== c.cambio) return no('el registro es de otra rama');
+  if ((reg.tanda == null ? null : String(reg.tanda)) !== c.tanda) return no('el registro es de otra tanda');
+  if (reg.huella_modo !== c.huella_modo || reg.modo !== c.modo || reg.nombre !== c.nombre) return no('el modo de la constancia no es el del registro');
+  if (!sameJson(stepsFor(reg.copia), c.pasos)) return no('los pasos de la constancia no son los del modo');
+  return { ok: true, pasos: c.pasos, modo: c.modo, nombre: c.nombre };
+}
+
+/** Lo que el cierre de `prepare-commit` pide de la constancia: null si está bien, o el motivo. */
+function checkStamp(marker) {
+  if (!marker || !marker.storyPath) return null;
+  const tanda = marker.batch == null ? null : String(marker.batch);
+  const lugar = stampPath({ storyPath: marker.storyPath, tanda });
+  if (!lugar) return null;
+  const existe = fs.existsSync(lugar.file);
+  if (!marker.workMode) {
+    return existe ? 'hay una constancia del modo de otra corrida y esta corrida no tiene modo: `pipeline.js next` la borra' : null;
+  }
+  const s = stampedSteps({ storyPath: marker.storyPath, tanda });
+  if (!s.ok) return `la constancia del modo ${s.falta ? 'falta' : `no vale (${s.motivo})`}: \`pipeline.js next\` la deja al día`;
+  let c = null;
+  try { c = JSON.parse(fs.readFileSync(lugar.file, 'utf8')); } catch (_) { c = null; }
+  if (!c || c.huella_modo !== marker.workMode.huella_modo) return 'la constancia del modo no es la del modo de esta corrida: `pipeline.js next` la deja al día';
+  return null;
+}
+
+/**
+ * Las tandas de la historia (las dos formas del bloque `pipelines:`): `{ ok: true, tandas }` (`[]` si no tiene), o
+ * `{ ok: false, motivo }` si la historia no se pudo leer. «Sin tandas» y «no pude leer» no son lo mismo.
+ */
+function leerTandasDe(storyPath) {
+  let texto;
+  try { texto = fs.readFileSync(storyPath, 'utf8'); } catch (e) {
+    return { ok: false, motivo: `la historia no se pudo leer: ${String((e && e.code) || (e && e.message) || e)}` };
+  }
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(texto);
+  if (!m) return { ok: true, tandas: [] };
+  // con CRLF el `\r` quedaría pegado y `pipelines: # …\r` no se reconocería: como sin tandas, sin serlo
+  const lines = m[1].split(/\r?\n/);
+  const start = lines.findIndex((l) => /^pipelines\s*:\s*(#.*)?$/.test(l));
+  if (start < 0) return { ok: true, tandas: [] };
+  try {
+    const pb = require(path.join(ROOT, 'scripts', 'lib', 'pipelines-block.js'));
+    return { ok: true, tandas: pb.leerTandas(lines, start).filter((t) => t.name).map((t) => String(t.name)) };
+  } catch (e) {
+    return { ok: false, motivo: `el bloque pipelines no se pudo leer: ${String((e && e.message) || e).split('\n')[0]}` };
+  }
+}
+
+/** Las tandas de la historia, o `[]` si no tiene o no se pudo leer (para quien sólo junta rutas). */
+function tandasDe(storyPath) {
+  const r = leerTandasDe(storyPath);
+  return r.ok ? r.tandas : [];
+}
+
+/**
+ * ¿La historia pasa a `done` sin «Probar en vivo»? Cada tanda (o la historia sola) tiene que estar sin `live-check`: la
+ * de la corrida viva de esa historia, por su `workMode`; las demás, por su constancia válida. Lo que no se puede leer
+ * cuenta como con «Probar en vivo».
+ */
+function liveCheckOff({ storyPath, marker = null, log = gatesLog } = {}) {
+  if (!storyPath) return false;
+  const vivo = Boolean(marker && marker.workMode && marker.storyPath && real(marker.storyPath) === real(storyPath));
+  if (vivo && (!Array.isArray(marker.workMode.pasos) || marker.workMode.pasos.includes('live-check'))) return false;
+  const leidas = leerTandasDe(storyPath);
+  if (!leidas.ok) {
+    log({ name: 'mode-stamp-rejected', status: 'warning', storyPath: real(storyPath), tanda: null, motivo: leidas.motivo });
+    return false;
+  }
+  const tandaViva = vivo ? (marker.batch == null ? null : String(marker.batch)) : undefined;
+  for (const t of leidas.tandas.length ? leidas.tandas : [null]) {
+    if (vivo && t === tandaViva) continue;
+    const s = stampedSteps({ storyPath, tanda: t });
+    if (!s.ok) {
+      if (!s.falta) log({ name: 'mode-stamp-rejected', status: 'warning', storyPath: real(storyPath), tanda: t, motivo: s.motivo });
+      return false;
+    }
+    if (s.pasos.includes('live-check')) return false;
+  }
+  return true;
+}
+
+module.exports = {
+  CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar,
+  buscarEnCorrida, addCore, nucleo, stampPath, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
+};

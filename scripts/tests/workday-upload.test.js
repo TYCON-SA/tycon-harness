@@ -122,7 +122,8 @@ test('T13 Dia_Cerrado_ArmaElArchivo @story-8.209 @ac-7', () => {
   assert.strictEqual(d.v, 2);
   assert.strictEqual(d.dia, '2026-11-09');
   assert.strictEqual(d.tz, '-03:00');
-  assert.deepStrictEqual(d.horas, { arnes_segundos: 3600, sesion_segundos: 3600, sesiones: 1, medido: true });
+  // los tramos: la unión del día en segundos desde la medianoche UTC de la fecha (de 9 a 10 en -03:00 son de 12 a 13 UTC)
+  assert.deepStrictEqual(d.horas, { arnes_segundos: 3600, sesion_segundos: 3600, sesiones: 1, medido: true, tramos: [[12 * 3600, 13 * 3600]] });
   assert.deepStrictEqual(d.tokens, { lectura: 100, escritura: 20, cache: 1000, medido: true, por_modelo: { 'claude-opus-5-5': { lectura: 100, escritura: 20, cache: 1000 } } });
 });
 
@@ -281,7 +282,7 @@ test('T22 Dia_SinTrabajo_CeroMedido @story-8.209 @ac-11', () => {
   opened(w, '2026-11-09', '2026-11-09 08:00');
   prepare(w, at('2026-11-10 09:00'));
   const d = dayFile(w, '2026-11-09');
-  assert.deepStrictEqual(d.horas, { arnes_segundos: 0, sesion_segundos: 0, sesiones: 0, medido: true });
+  assert.deepStrictEqual(d.horas, { arnes_segundos: 0, sesion_segundos: 0, sesiones: 0, medido: true, tramos: [] });
   assert.deepStrictEqual(d.tokens, { lectura: 0, escritura: 0, cache: 0, medido: true, por_modelo: {} });
 });
 
@@ -310,7 +311,9 @@ test('T24 Dia_SoloLosCampos_SinIdsNiRutas @story-8.209 @ac-13 @ac-14', () => {
   const text = fs.readFileSync(path.join(w.out, '2026-11-09.json'), 'utf8');
   const d = JSON.parse(text);
   assert.deepStrictEqual(Object.keys(d).sort(), AC7_KEYS);
-  assert.deepStrictEqual(Object.keys(d.horas).sort(), ['arnes_segundos', 'medido', 'sesion_segundos', 'sesiones']);
+  assert.deepStrictEqual(Object.keys(d.horas).sort(), ['arnes_segundos', 'medido', 'sesion_segundos', 'sesiones', 'tramos']);
+  // los tramos son sólo pares de números: ni la sesión ni la herramienta
+  assert.ok(d.horas.tramos.every((t) => Array.isArray(t) && t.length === 2 && t.every(Number.isInteger)), 'sólo pares de segundos');
   assert.deepStrictEqual(Object.keys(d.tokens).sort(), ['cache', 'escritura', 'lectura', 'medido', 'por_modelo']);
   assert.deepStrictEqual(Object.keys(d.tokens.por_modelo), ['claude-opus-5-5'], 'el reparto sólo trae el nombre del modelo');
   for (const bad of ['sesion-secreta', 'conv-secreta', 'proyecto-de-juguete', w.home]) assert.ok(!text.includes(bad), bad);
@@ -502,9 +505,17 @@ test('OH8 Rearmado_DiaArmadoAntes_SinReparto — un día armado sin reparto se r
   // armado después de los tramos de ese día, como lo dejó la pasada de antes de la versión 2
   fs.writeFileSync(path.join(workedDir(w), 'armados.json'), JSON.stringify({ '2026-11-09': { armadoAt: Date.now() + 5, tokens: viejo, contenido } }));
   await new Promise((r) => setTimeout(r, 10));
-  // sin renglón tardío: el día se reusa como estaba, en la versión 1
+  // armado antes de los tramos: se rearma una vez con los mismos tokens, sin releer nada, para traer los tramos
   prepare(w, at('2026-11-10 09:00'));
-  assert.strictEqual(dayFile(w, '2026-11-09').v, 1, 'sin cambios no se rearma');
+  const una = dayFile(w, '2026-11-09');
+  assert.strictEqual(una.v, 2);
+  assert.deepStrictEqual(una.tokens, viejo, 'los tokens de antes, sin inventar el reparto');
+  assert.deepStrictEqual(una.horas.tramos, [[12 * 3600, 13 * 3600]]);
+  // sin renglón tardío, la pasada siguiente lo reusa como quedó
+  const antes = fs.readFileSync(path.join(w.out, '2026-11-09.json'), 'utf8');
+  await new Promise((r) => setTimeout(r, 10));
+  prepare(w, at('2026-11-10 09:02'));
+  assert.strictEqual(fs.readFileSync(path.join(w.out, '2026-11-09.json'), 'utf8'), antes, 'sin cambios no se rearma');
   // un renglón tardío: se rearma con los mismos tokens, en la versión 2 y sin reparto
   await new Promise((r) => setTimeout(r, 30));
   span(w, '2026-11-09', 's2', '2026-11-09 11:00', '2026-11-09 11:30');
@@ -574,4 +585,19 @@ test('OH19 Tokens_DesgloseQueNoCierra_SeDescarta — un desglose de plazos mayor
   fs.utimesSync(path.join(dir, 'c19.jsonl'), new Date(at('2026-11-09 10:00')), new Date(at('2026-11-09 10:00')));
   prepare(w, at('2026-11-10 09:00'));
   assert.deepStrictEqual(dayFile(w, '2026-11-09').tokens.por_modelo, { 'claude-opus-5-5': { lectura: 14, escritura: 2, cache: 0, cache_escrita_1h: 10 } });
+});
+
+// 🔴 Falla con (10/12): tramos de menos de un segundo de distancia quedaban pegados al redondear y su suma no cerraba con
+// las horas del día: el sitio los descartaba y sumaba las máquinas. Con tramos, las horas son su suma.
+test('OH29 Tramos_CierranAlSegundo — las horas del día son la suma de sus tramos, en segundos desde la medianoche UTC', () => {
+  const WTm = require(WT);
+  const base = Date.parse('2026-11-09T00:00:00Z');
+  const s = (sid, a, b) => JSON.stringify({ sid, tool: 'claude', desde: new Date(base + a).toISOString(), hasta: new Date(base + b).toISOString() });
+  // 0–1,5 s, 2,49–4,5 s y 5,49–7,5 s (después de la medianoche UTC; el día local de -03:00 empieza a las 3 UTC)
+  const h3 = 3 * 3600 * 1000;
+  const t = WTm.dayTotals([s('a', h3, h3 + 1500), s('b', h3 + 2490, h3 + 4500), s('c', h3 + 5490, h3 + 7500)], '2026-11-09');
+  assert.deepStrictEqual(t.tramos, [[3 * 3600, 3 * 3600 + 8]]);
+  assert.strictEqual(t.arnes_segundos, 8, 'la suma de los tramos');
+  assert.ok(t.sesion_segundos >= t.arnes_segundos, 'la suma de las sesiones no queda debajo (el sitio rechaza ese día)');
+  assert.ok(t.arnes_segundos <= WTm.daySeconds('2026-11-09'));
 });

@@ -542,7 +542,7 @@ function corridaAlTope() {
     const servida = rt.readServed(runDir);
     const espejo = rt.readServedMirror({ stateDir: stateDirOf(os.homedir()), runDir });
     const n = Math.max(rr.vueltas(m), servida.ok ? servida.last : 0, espejo.ok ? espejo.last : 0);
-    const tope = rr.tope({ repo });
+    const tope = rr.tope({ repo, marker: m });
     if (n < tope.value) return null;
     // la vuelta que pediría el set, con la misma cuenta que el pedido real (pipeline-advisor-context.js): pedir de nuevo la
     // última servida es la misma vuelta si no lanzó revisores ni cambió nada desde que se sirvió; si no, es una nueva

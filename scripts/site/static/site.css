@@ -759,6 +759,9 @@ table.horas th[scope="row"]{white-space:nowrap}
 table.horas-personas,table.por-persona{border-collapse:collapse;margin:6px 0 14px}
 table.horas-personas th,table.horas-personas td,table.por-persona th,table.por-persona td{padding:5px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 table.horas-personas td,table.por-persona td{font-variant-numeric:tabular-nums}
+/* sábado y domingo sombreados; «—» sin actividad, en gris */
+table.por-persona .finde{background:var(--surface-2)}
+table.por-persona td.sin-actividad{color:var(--muted);text-align:center}
 /* una tabla o un gráfico más ancho que la pantalla se desliza dentro de su caja, nunca la página entera; la sombra del
    borde dice que hay más de ese lado (se va cuando se llega al final: el fondo «local» se mueve con el contenido) */
 div.desliza{overflow-x:auto;max-width:100%;background:linear-gradient(to right,var(--page) 30%,transparent),linear-gradient(to left,var(--page) 30%,transparent) 100% 0,radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.18),transparent),radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.18),transparent) 100% 0;background-repeat:no-repeat;background-size:40px 100%,40px 100%,14px 100%,14px 100%;background-attachment:local,local,scroll,scroll}

@@ -438,6 +438,8 @@ function preparar({ lanza, destino, estado, designada, config, home = require('o
   let marker;
   try { marker = marcadorDe(estado, dest); } catch (e) { return no(e.message); }
   if (!marker) return no(`la sesión ${dest} no tiene una ejecución abierta`);
+  const sinRevision = sinRevisionDelModo(marker);
+  if (sinRevision) return no(sinRevision);
   // la revisión es del plan cerrado: con «Armar el plan» abierto, el plan todavía cambia y la revisión se pierde
   if (!require('./steps.js').isDone(marker, 'plan')) return no(`el plan de la sesión ${dest} no está cerrado: se lanza la revisión después de cerrar «Armar el plan» (complete-step plan)`);
   // una pregunta a la persona sin contestar sobre la revisión de este plan: primero su respuesta, salvo que cuente como ausente
@@ -602,6 +604,17 @@ const historiaDe = (marker) => { try { return path.basename(storyDe(marker)); } 
 
 // desde esta vuelta, un rechazo con hallazgos nuevos propone partir la historia en vez de otra vuelta
 const VUELTA_PARA_PARTIR = 3;
+/** La vuelta en que se propone partir la historia: el tope de «Revisar el plan» del modo, o la de siempre. */
+function vueltaParaPartir(marker) {
+  const delModo = require('./run-mode.js').capOf(marker, 'plan-review');
+  return delModo ? delModo.value : VUELTA_PARA_PARTIR;
+}
+/** Con un modo de trabajo sin «Revisar el plan», el motivo para no armar la revisión; si no, null. */
+function sinRevisionDelModo(marker) {
+  const wm = marker && marker.workMode;
+  if (!wm || !wm.topes || wm.topes['plan-review'] !== null) return null;
+  return `el modo de esta corrida no tiene Revisar el plan (${wm.nombre}): el plan lo aprueba una persona`;
+}
 const CARPETA_NUMERACION = 'plan-review-numeracion';
 // lo que se guarda y se le muestra al revisor de cada hallazgo anterior
 const RESUMEN_MAXIMO = 300;
@@ -674,7 +687,7 @@ function vueltaDe(estado, storyId, historia, pedido, registro) {
  * aparecen; siguen: los que frenaban y frenan; nuevos: los que frenan y nunca se habían visto. Anota la vuelta en el
  * registro. Si no se puede escribir, se dice y la revisión sigue sin números.
  */
-function convergenciaDe({ estado, storyId, historia, pedido, veredicto, hallazgos, notas, ahora }) {
+function convergenciaDe({ estado, storyId, historia, pedido, veredicto, hallazgos, notas, ahora, partirEn = VUELTA_PARA_PARTIR }) {
   const registro = leerNumeracion(estado, storyId, historia);
   const vuelta = vueltaDe(estado, storyId, historia, pedido, registro);
   const conocidos = registro.hallazgos.slice();
@@ -692,7 +705,7 @@ function convergenciaDe({ estado, storyId, historia, pedido, veredicto, hallazgo
     nuevos: deHallazgos.filter((n) => !vistos.has(n)),
     ...(anterior ? { comparada_con: anterior.vuelta } : {}),
   };
-  conv.partir = veredicto === 'rechazado' && vuelta >= VUELTA_PARA_PARTIR && conv.nuevos.length > 0;
+  conv.partir = veredicto === 'rechazado' && vuelta >= partirEn && conv.nuevos.length > 0;
   registro.hallazgos = [...conocidos, ...altas];
   registro.vueltas = [...registro.vueltas.filter((v) => v.pedido !== pedido),
     { vuelta, pedido, hora: new Date(ahora).toISOString(), veredicto, hallazgos: deHallazgos, notas: deNotas }];
@@ -803,8 +816,11 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
     try {
       // el número que marcó el revisor (`previo`) sirve para numerar; en la constancia queda sólo el número
       const conPrevio = (fuente, lista) => lista.map((h, k) => ({ ...h, previo: fuente[k].previo }));
+      // con modo de trabajo, la propuesta de partir sale al tope de «Revisar el plan» del modo (lib/run-mode.js)
+      let partirEn = VUELTA_PARA_PARTIR;
+      try { partirEn = vueltaParaPartir(marcadorDe(estado, dest)); } catch (_) { partirEn = VUELTA_PARA_PARTIR; }
       const r = convergenciaDe({ estado, storyId: pedido.storyId, historia: pedido.storyFile ? path.basename(pedido.storyFile) : null, pedido: pedido.numero,
-        veredicto, hallazgos: conPrevio(frenan, hallazgos), notas: conPrevio(noFrenan, notas), ahora });
+        veredicto, hallazgos: conPrevio(frenan, hallazgos), notas: conPrevio(noFrenan, notas), ahora, partirEn });
       r.deHallazgos.forEach((n, k) => { hallazgos[k].numero = n; });
       r.deNotas.forEach((n, k) => { notas[k].numero = n; });
       convergencia = r.conv;
@@ -1046,7 +1062,10 @@ function rechazosSeguidos({ estado, destino, corrida, problemas }) {
  * El tope de rechazos seguidos: el mismo número que las vueltas de revisores del código. El `review.max_rounds` del
  * `.tycon/advisors.yaml` commiteado del repo manda; si no lo trae o no se puede leer, el de la organización.
  */
-function topeDeRechazos(cfg, repo) {
+function topeDeRechazos(cfg, repo, marker = null) {
+  // con modo de trabajo, el tope de «Revisar el plan» del modo es la única fuente (lib/run-mode.js)
+  const delModo = require('./run-mode.js').capOf(marker, 'plan-review');
+  if (delModo) return delModo.value;
   if (repo) {
     try {
       const RR = require('./review-rounds.js');
@@ -1357,7 +1376,7 @@ function accionDelPlan({ estado, sesion, marker, config, home, ahora = Date.now(
     // rechazado: la sesión corrige y vuelve a cerrar el plan; llega al dueño con O5 en sí o al tope de rechazos seguidos
     const n = rechazosSeguidos({ estado, destino: destinos, corrida: corridaDe(marker) });
     // el mismo tope que las vueltas de revisores del código: el repo manda sobre la organización
-    const tope = topeDeRechazos(cfg, marker.repoPath);
+    const tope = topeDeRechazos(cfg, marker.repoPath, marker);
     // a la 3.ª vuelta con hallazgos nuevos, el plan no converge: llega a una persona con la propuesta de partir la historia
     const partir = !!(c.convergencia && c.convergencia.partir);
     const llega = cfg.plan_review.rejected_reaches_owner || n >= tope || partir;
@@ -1470,7 +1489,7 @@ module.exports = {
   ultimaDelDestino, antesDeAprobar, planParaDelegar, rutinaParaDelegar, rutinaDelDestino, antesDelPlan, planDe, rutaConstancia, anotarPregunta, anotarRespuesta, skipPorElPerfil, preguntasAbiertas,
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
   tieneRenglon, sesionesDeLaCorrida, ultimaDeLaCorrida, mismaCorrida, corridaDe, parteDe, problemaDelAprobador, textoPropioPorLaRevision, textoDeLaAprobacion, revisionEnContra, esProblemaDelAprobador, revisionesViejas, textoDeConstruccion, huellaDeConstruccion, cuartaVuelta, VUELTAS_SIN_PREGUNTAR,
-  textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR,
+  textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, sinRevisionDelModo,
 };
 
 // el tope de rechazos, para sus pruebas (start-silences.test.js)

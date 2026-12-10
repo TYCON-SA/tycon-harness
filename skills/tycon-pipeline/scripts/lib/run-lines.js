@@ -198,7 +198,7 @@ function extras(c) {
 }
 
 function tope(c) {
-  try { return RR.topeSinMaquina({ repo: c.m.repoPath, env: c.env, home: c.home }).value; } catch (_) { return null; }
+  try { return RR.topeSinMaquina({ repo: c.m.repoPath, env: c.env, home: c.home, marker: c.m }).value; } catch (_) { return null; }
 }
 
 function matriz(c) {
@@ -248,9 +248,11 @@ function otraVuelta(m) {
  * saber si falta otra vuelta, es el primero sin hacer: el renglón de los revisores ya dice que no se midió.
  */
 function pasoActual(m) {
-  const vuelta = otraVuelta(m);
+  // con modo de trabajo, un paso que el modo no tiene nunca es el que sigue (lib/run-mode.js)
+  const delModo = m && m.workMode && Array.isArray(m.workMode.pasos) ? m.workMode.pasos : null;
+  const vuelta = !delModo || delModo.includes('reviewers') ? otraVuelta(m) : null;
   if (vuelta && !vuelta.noMedida) return 'reviewers';
-  return (STEPS_LIB.STEPS.find((s) => !STEPS_LIB.isDone(m, s.id) && !(s.id === 'adversarial-pass' && m.adversarialSkip)) || {}).id || null;
+  return (STEPS_LIB.STEPS.find((s) => (!delModo || delModo.includes(s.id)) && !STEPS_LIB.isDone(m, s.id) && !(s.id === 'adversarial-pass' && m.adversarialSkip)) || {}).id || null;
 }
 
 /** ¿La última validación de esta versión de la historia salió con críticos? */
@@ -572,6 +574,6 @@ function main(argv) {
   return 0;
 }
 
-module.exports = { lines, stepLine, stateLine, final, finalText, tokensText, noticeText, gatesSince, ultimoVolcado, carpetaDe, recortar, duracion, SIN_MOTIVO };
+module.exports = { proximoPaso: (m) => pasoActual(m), lines, stepLine, stateLine, final, finalText, tokensText, noticeText, gatesSince, ultimoVolcado, carpetaDe, recortar, duracion, SIN_MOTIVO };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

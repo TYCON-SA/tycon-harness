@@ -1025,3 +1025,83 @@ test('OtraSesion_HistoriaDelDestino_PorSuRepoYSuArchivo (T22) @story-8.142 @ac-6
   assert.match(r.stdout + r.stderr, /no es el archivo de la historia de la corrida/);
   assert.strictEqual(lab.gates().filter((g) => g.name === 'escape:trust-ran-signed').length, 0, 'ninguna firma');
 });
+
+// la coordinadora designada (vigente), con su confirmación del dueño o sin ella
+function designarCoordinadora(lab, sesion = COORD, { confirmada = true } = {}) {
+  const d = { name: 'relay-designation', status: 'ok', ts: new Date(AHORA - 3600000).toISOString(), sesion, rol: 'coordinadora', quien: 'dueño', cita: 'Esta sesión es la coordinadora' };
+  const renglones = confirmada ? [d, DS.confirmationRecord(d, new Date(AHORA - 3500000).toISOString())] : [d];
+  fs.appendFileSync(path.join(lab.estadoDir, 'gates.log'), `${renglones.map((l) => JSON.stringify(l)).join('\n')}\n`);
+}
+const delegacionDe = (perfil) => (o) => DS.delegaSinVentana({ ...o, perfil: () => perfil, huella: () => ({ huella: HUELLA }) });
+
+// 🔴 Falla con: la coordinadora corre `sign-file` sin --for-session (o con el suyo) y la firma queda a su nombre: la
+// coordinadora no escribe en los repos, así que no le sirve a nadie, y el dueño tiene que ir a la pestaña de la sesión
+// que escribe. El freno y el guion la niegan antes del cuadro, con la sesión de esa copia y el comando exacto.
+test('CoordinadoraSinForSession_SignFile_SeNiegaConElComandoExacto', (t) => {
+  const firmas = (lab) => lab.gates().filter((g) => g.name === 'escape:cambiar-el-estado-signed');
+  const NIEGA = /no le serviría a nadie/;
+  for (const [perfil, confirmada] of [[{ ...PERFIL, delegated_signing: ['escape:cambiar-el-estado'] }, true], [PERFIL, true], [PERFIL, false]]) {
+    const lab = laboratorioOtraSesion(t);
+    designarCoordinadora(lab, COORD, { confirmada });
+    for (const args of [['sign-file', 'cambiar-el-estado', lab.stories[DESTINO]], ['sign-file', 'cambiar-el-estado', lab.stories[DESTINO], '--for-session', COORD]]) {
+      const p = lab.pedir(lab.comando(args), { delegacion: delegacionDe(perfil) });
+      assert.strictEqual(p.decision, 'deny', `${args.join(' ')}: ${p.texto}`);
+      assert.match(p.texto, NIEGA);
+      // ses-a tiene su ejecución abierta en esa copia: el aviso la nombra con el comando entero
+      assert.match(p.texto, new RegExp(`sign-file cambiar-el-estado .*story-9\\.91-juguete\\.md"? --for-session ${DESTINO}`));
+      const r = lab.correr(args);
+      assert.strictEqual(r.status, 2, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
+      assert.match(r.stderr, NIEGA);
+      assert.match(r.stderr, new RegExp(`--for-session ${DESTINO}`));
+    }
+    // con la ruta relativa a la carpeta del comando, el guion la resuelve igual
+    const relativa = lab.correr(['sign-file', 'cambiar-el-estado', 'specs/story-9.91-juguete.md']);
+    assert.strictEqual(relativa.status, 2, `${relativa.stdout}${relativa.stderr}`);
+    assert.match(relativa.stderr, NIEGA);
+    assert.deepStrictEqual(firmas(lab), [], 'no se firmó nada');
+  }
+  // con --for-session de otra sesión, la misma firma delegada sigue saliendo, a nombre de ses-a
+  const lab = laboratorioOtraSesion(t);
+  designarCoordinadora(lab);
+  const conDestino = ['sign-file', 'cambiar-el-estado', lab.stories[DESTINO], '--for-session', DESTINO];
+  const p = lab.pedir(lab.comando(conDestino), { delegacion: delegacionDe({ ...PERFIL, delegated_signing: ['escape:cambiar-el-estado'] }) });
+  assert.deepStrictEqual([p.decision, p.via], ['allow', 'delegacion'], p.texto);
+  const r = lab.correr(conDestino);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, new RegExp(`de la sesión ${DESTINO} sobre ese archivo`));
+  // un archivo fuera de un repo: la coordinadora sí escribe ahí, y la firma no se niega por esto
+  const fuera = path.join(lab.base, 'notas', 'story-9.93.md');
+  fs.mkdirSync(path.dirname(fuera), { recursive: true });
+  fs.writeFileSync(fuera, 'x\n');
+  assert.doesNotMatch(lab.pedir(lab.comando(['sign-file', 'cambiar-el-estado', fuera])).texto || '', NIEGA);
+  // otra sesión es la coordinadora, o no hay ninguna: ses-coord es una sesión más y la firma pide la ventana como siempre
+  for (const designar of [(l) => designarCoordinadora(l, 'ses-otra'), () => {}]) {
+    const otro = laboratorioOtraSesion(t);
+    designar(otro);
+    const q = otro.pedir(otro.comando(['sign-file', 'cambiar-el-estado', otro.stories[COORD]]));
+    assert.strictEqual(q.decision, 'ask', q.texto);
+  }
+});
+
+// 🔴 Falla con: las otras firmas que la coordinadora pide para una sesión (la exención de la prueba en vivo, marcar
+// probado, eximir un crítico), corridas por ella sin --for-session, firman a su nombre o tocan la ejecución de otra
+// sesión. Hoy no lo hacen: la coordinadora no tiene una ejecución abierta y no firman. La prueba lo deja fijo.
+test('CoordinadoraSinForSession_FirmasDeLaEjecucion_FallanSinFirmar', (t) => {
+  const casos = [
+    ['runtime-waiver', ['runtime-waiver', '--acs', '1']],
+    ['manual-test', ['mark-tested', '--acs', '1', '--evidence', 'lo probé a mano']],
+    ['critical-waiver', ['waive-critical', '--rule', 'SEC-C1', '--reason', 'lo cubre otra capa']],
+  ];
+  for (const [firma, args] of casos) {
+    const lab = laboratorioOtraSesion(t);
+    designarCoordinadora(lab);
+    fs.rmSync(lab.marcador(COORD));
+    const antes = lab.leer(DESTINO);
+    const r = lab.correr(args);
+    // (marcar probado sale 0 sin anotar nada si la organización no pide la marca a mano: lo que cuenta es que no firma)
+    if (firma !== 'manual-test') assert.notStrictEqual(r.status, 0, `${firma}: ${r.stdout}${r.stderr}`);
+    assert.deepStrictEqual(lab.gates().filter((g) => g.name === `${firma}-signed`), [], `${firma}: no se firmó ${r.stdout}${r.stderr}`);
+    assert.strictEqual(lab.leer(DESTINO), antes, `${firma}: la ejecución de ses-a quedó igual`);
+    assert.strictEqual(lab.leer(COORD), null, `${firma}: no se abrió una ejecución a nombre de la coordinadora`);
+  }
+});

@@ -587,9 +587,11 @@ test('T17 WorkModeChoice_PrLine @story-9.5 @ac-20', () => {
   elegir({ casa: casaT, dir: dirT, tree, tanda: 'b', historia: '9.9', respuesta: 'Cambio chico' });
   const t = WMC.prLine({ repo: dirT, casa: casaT });
   assert.equal(t.code, 0);
-  assert.equal(t.lines.length, 2);
-  assert.match(t.lines[0], /^Modo de trabajo, tanda a: Mejora · /);
-  assert.match(t.lines[1], /^Modo de trabajo, tanda b: Cambio chico · /);
+  // cada tanda suma los pasos que su modo no tiene, y al final lo que sumó el núcleo (acá, no medido)
+  const modos = t.lines.filter((l) => l.startsWith('Modo de trabajo'));
+  assert.equal(modos.length, 2);
+  assert.match(modos[0], /^Modo de trabajo, tanda a: Mejora · /);
+  assert.match(modos[1], /^Modo de trabajo, tanda b: Cambio chico · /);
   // sin registro, por la línea de comandos
   const vacio = pr(repo(), tmp('wmc-casa-'));
   assert.equal(vacio.status, 1);
@@ -643,7 +645,8 @@ test('T20 WorkModeChoice_Tandas_UnModoCadaUna @story-9.5 @ac-15', () => {
   assert.equal(WMC.read({ repo: dir, casa, tanda: null }).vigente.nombre, 'Cambio chico');
   assert.equal(WMC.read({ repo: dir, casa, tanda: 'a' }).vigente.nombre, 'Mejora');
   // el arranque pasa la tanda sólo con --batch
-  assert.match(fs.readFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'pipeline-start.js'), 'utf8'), /tanda: tanda \? tanda\.nombre : null/);
+  // el arranque pasa la tanda por su nombre, antes del marcador (run-mode.test.js, T13)
+  assert.ok(/const nombreTanda = tanda && tanda\.nombre \? tanda\.nombre : null;[\s\S]*eleccionDelModo\(\{[^}]*tanda: nombreTanda/.test(fs.readFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'pipeline-start.js'), 'utf8')), 'el arranque pasa la tanda a la elección');
 });
 
 test('T21 WorkModeChoice_SinTandas_UnCuadro @story-9.5 @ac-16', () => {

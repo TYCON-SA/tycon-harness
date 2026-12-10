@@ -1931,7 +1931,9 @@ E="$(estado "2026-10-14T15:00:00Z" "?desde=2026-08-18&hasta=2026-08-30&producto=
 case "$(campo "${E}" vistas)" in "n=1 de 1") ok "2.45-T3 la vista carga filtrada (una ejecución)";; *) mal "2.45-T3 la vista no quedó filtrada: ${E}";; esac
 [ -z "$(campo "${E}" url)" ] && ok "2.45-T3 cargar no reescribe la dirección" || mal "2.45-T3 cargar escribió la dirección: ${E}"
 E="$(estado "2026-10-14T15:00:00Z" "?desde=2026-13-45&hasta=abc&producto=NoExiste&maquina=zzz" UTC state)"; RC=$?
-[ "${RC}" -eq 0 ] && [ "$(campo "${E}" desde)|$(campo "${E}" hasta)|$(campo "${E}" repo)" = "2026-08-15|2026-08-20|" ] && ok "2.45-T3 valores inválidos → el filtro queda en todos y la página carga" || mal "2.45-T3 con valores inválidos: rc=${RC} ${E}"
+# el «hasta» de todos es hoy (el 14/10 del navegador), no la última ejecución (20/08): un día sin ejecuciones, el filtro
+# llega igual hasta el día actual
+[ "${RC}" -eq 0 ] && [ "$(campo "${E}" desde)|$(campo "${E}" hasta)|$(campo "${E}" repo)" = "2026-08-15|2026-10-14|" ] && ok "2.45-T3 valores inválidos → el filtro queda en todos (hasta el día actual) y la página carga" || mal "2.45-T3 con valores inválidos: rc=${RC} ${E}"
 E="$(estado "2026-10-14T15:00:00Z" "?desde=2026-02-30" UTC state)"
 [ "$(campo "${E}" desde)" = "2026-08-15" ] && ok "2.45-T3 una fecha imposible (30 de febrero) se ignora" || mal "2.45-T3 aceptó el 30 de febrero: ${E}"
 rm -rf "${T}"

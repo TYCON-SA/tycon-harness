@@ -123,6 +123,14 @@ function cmdSet(payloadJson) {
     console.error(`marker.js set: «${k}» no se escribe con set: la tanda se anota con marker.js set-batch <tanda>, una vez. No escribí nada.`);
     process.exit(2);
   }
+  // El modo de trabajo de la corrida sale sólo del registro aceptado de la rama (lib/run-mode.js `sync`, más abajo): el
+  // que trae un `set` se descarta, y los pasos del modo que el pedido saca vuelven a pendientes
+  if (Object.prototype.hasOwnProperty.call(payload, 'workMode')) {
+    delete payload.workMode;
+    console.error('marker.js set: «workMode» no se escribe con set (sale del registro del modo de la rama): se descartó.');
+    appendLog('bypass.log', { kind: 'MARKER_SET_FIELD_DISCARDED', field: 'workMode', storyId: payload.storyId });
+  }
+  const pendientesPedidos = Array.isArray(payload.stepsPending) ? payload.stepsPending.map(String) : null;
   // 🔴 Anti-leak cross-story: el spread de abajo preserva
   // campos ante un `set` de la MISMA story — pero si esta sesión arranca una story NUEVA sobre un
   // marker viejo sin clear (pipeline cancelado, crash, "listo" antes de «Preparar el pull request»), la story B
@@ -215,6 +223,9 @@ function cmdSet(payloadJson) {
       ranWith,
       ...carryOver
     } = existing;
+    // el modo de trabajo es de la corrida: heredado, la nueva arrastraría los revisores que el núcleo sumó a la vieja, y
+    // sin registro `sync` vería un cambio de modo que no hubo (lib/run-mode.js lo repone desde el registro)
+    delete carryOver.workMode;
     console.error(
       `marker.js set: story cambia (${existing.storyId} → ${payload.storyId}) — ` +
       `reset de ciclo de vida de corrida (adversarial/deepReviewDone/atddBypass/checks/flags/steps/iterations/fileEvents/sellos de contenido).`
@@ -271,7 +282,13 @@ function cmdSet(payloadJson) {
     const freshWithoutPlan = !sameStory && !conPlan(payload.stepsPending, payload.stepsCompleted);
     const dropsPlan = sameStory && STEPS_LIB.isPending(existingBefore, 'approve-plan')
       && !conPlan(payload.stepsPending, payload.stepsCompleted);
-    if (freshWithoutPlan || dropsPlan) {
+    // un modo de trabajo sin «Aprobar el plan» no se saltea nada: su corrida no tiene ese paso (lib/run-mode.js)
+    const sinAprobarEnElModo = () => {
+      const RM = require('./run-mode.js');
+      const reg = RM.modeOf({ repo: payload.repoPath || at(existing, 'repoPath') || null, tanda: sameStory && existingBefore.batch != null ? existingBefore.batch : null });
+      return !!reg && !RM.stepsFor(reg.copia).includes('approve-plan');
+    };
+    if ((freshWithoutPlan || dropsPlan) && !sinAprobarEnElModo()) {
       appendLog('bypass.log', { kind: dropsPlan ? 'MARKER_DROPS_PLAN' : 'MARKER_SKIPS_PLAN', storyId: payload.storyId, stepsPending: payload.stepsPending, cwd: process.cwd() });
       console.error(`⚠️  marker.js set: el marker queda SIN el paso «Aprobar el plan» ${dropsPlan ? 'que estaba pendiente' : 'desde el arranque'} — el portón de carril`);
       console.error(`    no va a exigir aprobación del plan en esta sesión. Queda en bypass.log (${dropsPlan ? 'MARKER_DROPS_PLAN' : 'MARKER_SKIPS_PLAN'}).`);
@@ -389,6 +406,33 @@ function cmdSet(payloadJson) {
     console.error('marker.js set: el marcador quedaría sin esquema de pasos legible (números y nombres mezclados, o un paso que lib/steps.js no conoce): no se escribe.');
     console.error(`  stepsCompleted=${JSON.stringify(marker.stepsCompleted)} stepsPending=${JSON.stringify(marker.stepsPending)}${marker.stepScheme !== undefined ? ` stepScheme=${marker.stepScheme}` : ''}`);
     process.exit(2);
+  }
+  // El modo de trabajo del registro aceptado de la rama (lib/run-mode.js): los pasos del modo, sus topes y la constancia.
+  // Sin registro, nada cambia. Los pasos del modo que el pedido sacó vuelven, y queda anotado
+  {
+    const RM = require('./run-mode.js');
+    const misma = existingBefore && existingBefore.storyId === payload.storyId;
+    // la misma corrida apuntada a otro repo no cambia de modo: el registro de otra copia de trabajo le sacaría pasos
+    // (o se los pondría). Se mira antes de sincronizar, que escribe la constancia del modo
+    const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(String(p)); } };
+    if (misma && existingBefore.repoPath && real(existingBefore.repoPath) !== real(marker.repoPath)) {
+      const tanda = marker.batch == null ? null : String(marker.batch);
+      const nuevo = RM.modeOf({ repo: marker.repoPath, tanda, log: (l) => appendLog('gates.log', l) });
+      const antes = existingBefore.workMode ? existingBefore.workMode.huella_modo : null;
+      if ((nuevo ? nuevo.huella_modo : null) !== antes) {
+        appendLog('bypass.log', { kind: 'MARKER_REPO_MODE_REFUSED', storyId: payload.storyId, de: existingBefore.repoPath, a: marker.repoPath, modoAntes: existingBefore.workMode ? existingBefore.workMode.id : null, modoNuevo: nuevo ? nuevo.modo : null });
+        console.error(`marker.js set: la corrida de ${payload.storyId} no cambia de repo a ${marker.repoPath}: ahí el modo de trabajo es otro (${nuevo ? nuevo.nombre : 'sin registro'}), y el modo de una corrida sale de su repo. No escribí nada.`);
+        process.exit(2);
+      }
+    }
+    const s = RM.sync(marker, { log: (l) => appendLog('gates.log', l) }).marker;
+    if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
+    marker.stepsPending = s.stepsPending;
+    const repuestos = marker.workMode && misma && pendientesPedidos ? marker.stepsPending.filter((id) => !pendientesPedidos.includes(String(id))) : [];
+    if (repuestos.length) {
+      appendLog('bypass.log', { kind: 'MARKER_MODE_RESTORED', storyId: payload.storyId, steps: repuestos });
+      console.error(`marker.js set: ${repuestos.join(', ')} es(son) del modo de trabajo de la corrida y no estaba(n) hecho(s): sigue(n) pendiente(s).`);
+    }
   }
   // El Arranque arranca cuando nace la corrida. Nadie lo pide con `next` (start lo cierra
   // enseguida); sin esto el Arranque sale siempre «estimado» y toda corrida real «parcial».
