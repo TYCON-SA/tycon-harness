@@ -818,4 +818,10 @@ test('OH25 SinHoras_SoloLasQueSubenEjecuciones_UnSoloAviso — las de laboratori
     assert.match(html, vieja);
     assert.doesNotMatch(html, /lab-win/, `${idioma}: las de laboratorio no salen`);
   }
+  // una sola máquina, con una ejecución sin fecha en el nombre: se avisa (no se sabe si es vieja), con el texto de una
+  const uno = espejo({ 'maquina-a': Object.fromEntries(todos.map((d) => [d, dia(d)])) });
+  fs.mkdirSync(path.join(uno, 'maquina-nd'), { recursive: true }); fs.writeFileSync(path.join(uno, 'maquina-nd', 's1.json'), '{}');
+  const r1 = WD().resumen(WD().armarTabla(WD().leerJornadas(uno), { ayer: '2026-11-09' }), PEOPLE);
+  assert.deepStrictEqual([r1.sinHoras, r1.viejas], [['maquina-nd'], []]);
+  assert.match(WD().htmlResumen(r1, 'es'), /maquina-nd sube ejecuciones pero no horas: actualizá el arnés en esa máquina\./);
 });

@@ -172,7 +172,8 @@ const FECHA_EJECUCION = /(\d{4})-?(\d{2})-?(\d{2})(?:T|\d{6})/;
 function ejecucionesDe(dir) {
   let hay = false; let ultima = null;
   let entradas = [];
-  try { entradas = fs.readdirSync(dir, { withFileTypes: true }); } catch { return { hay, ultima }; }
+  // una carpeta que no se puede listar se avisa, como antes: no se sabe si sube ejecuciones
+  try { entradas = fs.readdirSync(dir, { withFileTypes: true }); } catch { return { hay: true, ultima: null }; }
   for (const e of entradas) {
     if (!e.isFile() || e.name.startsWith('.') || !e.name.endsWith('.json')) continue;
     hay = true;
