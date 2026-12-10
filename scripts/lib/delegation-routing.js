@@ -32,7 +32,6 @@ const PLAZO_MIN = 10;
  * efecto.
  */
 const RUTAS = Object.freeze({
-  'pending-approval': Object.freeze({ rutas: ['--repo'], conPunto: [] }),
   'refresh-after-main': Object.freeze({ rutas: ['--root'], conPunto: ['--root'] }),
   'extra-round': Object.freeze({ rutas: ['--repo', '--story'], conPunto: ['--repo'], contra: Object.freeze({ '--story': '--repo' }) }),
   'compare-waiver': Object.freeze({ rutas: [], conPunto: [] }),
@@ -181,14 +180,9 @@ function delegable({ firma, destino, casa, palabras, cwd, delegacion, plataforma
   const cwdCoord = (x && x.cwd) || null;
   const ruteo = rutear(firma, palabras, destino, cwd);
   const w = ruteo.palabras || null;
-  const conRutas = w || [...(palabras || []), '--for-session', String(destino)];
-  const i = conRutas.indexOf('--repo');
-  // sin comando ruteado, el --repo tal como vino: contra la carpeta del pedido, no contra la de la coordinadora
-  let repo = i >= 0 ? conRutas[i + 1] || null : null;
-  if (repo && !w && typeof cwd === 'string' && path.isAbsolute(cwd)) repo = path.resolve(cwd, repo);
   let r;
   try {
-    r = (delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o)))({ firma, sesion: coord, destino, home: casa, estado: stateDir(casa), cwd: cwdCoord, repo, pendiente: conRutas.indexOf('--id') >= 0 ? conRutas[conRutas.indexOf('--id') + 1] || null : null });
+    r = (delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o)))({ firma, sesion: coord, destino, home: casa, estado: stateDir(casa) });
   } catch (e) { r = { ok: false, motivo: `no pude consultar la delegación del perfil (${e.message})` }; }
   const motivo = (r && r.motivo) || 'la delegación no contestó';
   if (r && !r.ok && /no delega|sólo del dueño/.test(motivo)) return no(motivo, true);

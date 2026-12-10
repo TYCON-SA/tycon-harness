@@ -305,9 +305,9 @@ test('T3 Contrato_FirmasDelCatalogo_SeAnotanComoEscape @story-10.2 @ac-3', () =>
   assert.deepStrictEqual(fallan, [], `firmas del catálogo que el registro no anota:\n${fallan.join('\n')}`);
 });
 
-test('T4 Contrato_PendingApproval_SeAnota @story-10.2 @ac-3', () => {
-  const r = escapeAceptado('pending-approval', 'safety-guard');
-  assert.ok(r.ok, `pending-approval no se anota: ${r.errores}`);
+test('T4 Contrato_PlanApproval_SeAnota @story-10.2 @ac-3', () => {
+  const r = escapeAceptado('plan-approval', 'safety-guard');
+  assert.ok(r.ok, `plan-approval no se anota: ${r.errores}`);
 });
 
 test('T5 Contrato_NoLiterales_SeCuentanConPiso @story-10.2 @ac-4', () => {

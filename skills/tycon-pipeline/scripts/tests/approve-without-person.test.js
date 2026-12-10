@@ -1,15 +1,14 @@
 'use strict';
 /**
  * approve-without-person.test.js — lo que se firma sin persona pasa el control previo de su guion: la maqueta
- * (`approve-mockup`), el pendiente (`approve-pending`) y las firmas de rutina que el perfil puede delegar
- * (`compare-waiver`, `e2e-setup.js prepare`, el cierre de una ejecución perdida por partición). Lo de nivel 2 del mismo
- * guion (`e2e-setup.js defer --no`, `clear-session --lost`) no sale por delegación.
+ * (`approve-mockup`) y las firmas de rutina que el perfil puede delegar (`compare-waiver`, `e2e-setup.js prepare`, el
+ * cierre de una ejecución perdida por partición). Lo de nivel 2 del mismo guion (`e2e-setup.js defer --no`,
+ * `clear-session --lost`) no sale por delegación.
  *
  * Los guiones corren de verdad, en una HOME de juguete. La maqueta: el registro de la ventana se escribe a mano, con la
- * vía que se prueba, y el guion lo verifica con el árbol de procesos de la prueba (window-passed.js, `arbol`). El
- * pendiente: `exigir` en proceso con el control previo del guion (`antesDelPendiente`), y el guion de verdad en el
- * chequeo previo. Lo delegable: la firma por delegación dada por pasada (window-passed.js, `delegadaPor`), que pasa por
- * el control previo del guion como la delegación de verdad.
+ * vía que se prueba, y el guion lo verifica con el árbol de procesos de la prueba (window-passed.js, `arbol`). Lo
+ * delegable: la firma por delegación dada por pasada (window-passed.js, `delegadaPor`), que pasa por el control previo
+ * del guion como la delegación de verdad.
  *
  * stable-data: las horas son las de la corrida de la prueba; ninguna se compara con una fecha fija, salvo las de los
  * commits del laboratorio de la partición, que son fijas.
@@ -36,7 +35,6 @@ const E2E = path.join(COPIA, 'e2e-setup.js');
 const MOCKUP = path.join(COPIA, 'mockup.js');
 const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
 const DS = require(path.join(RAIZ, 'scripts', 'lib', 'delegated-signing.js'));
-const PA = require(path.join(RAIZ, 'scripts', 'lib', 'pending-approvals.js'));
 const { conVentana, arbolDelGuion } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
 const PR = () => require(path.join(SCRIPTS, 'lib', 'plan-review.js'));
 const or = require(path.join(SCRIPTS, 'lib', 'open-runs.js'));
@@ -209,142 +207,6 @@ test('T8 ApproveMockup_PersonVias_SignAsToday @story-8.255 @ac-7', (t) => {
     assert.ok(fs.existsSync(L.aprobacion()), via || 'ventana');
     assert.ok(L.leer().mockupApproval, via || 'ventana');
   }
-});
-
-// ── el pendiente ─────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** El repo de ses-a con su pendiente abierto, el checkout de la coordinadora, y la corrida abierta de ses-a. */
-function pendiente(t) {
-  const base = tmp(t, 'sin-persona-pa-');
-  const home = path.join(base, 'home');
-  const destino = path.join(base, 'destino');
-  const coordinadora = path.join(base, 'coordinadora');
-  fs.mkdirSync(home);
-  for (const repo of [destino, coordinadora]) {
-    const git = gitInit(repo);
-    fs.mkdirSync(path.join(repo, 'tasks'), { recursive: true });
-    fs.writeFileSync(path.join(repo, PA.TODO), '# Pendientes\n\n- [ ] [DEF-x] el arreglo que quedó para después\n');
-    git('add', '.'); git('commit', '-qm', 'base');
-  }
-  const estado = estadoDe(home);
-  fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
-  fs.writeFileSync(path.join(estado, 'active', `${DEST}.json`), JSON.stringify({ sessionId: DEST, storyId: '9.92', repoPath: destino, startedAt: new Date(AHORA).toISOString() }));
-  const P = { base, home, destino, coordinadora, estado };
-  P.argv = (repo, forSession) => [MARKER, 'approve-pending', '--id', 'DEF-x', '--repo', repo, ...(forSession ? ['--for-session', forSession] : [])];
-  P.cmd = (repo, forSession) => `node ${P.argv(repo, forSession).map(comillas).join(' ')}`;
-  /** `exigir` en proceso, con el control previo del guion: quién pide, desde qué carpeta y si es la designada. */
-  P.exigir = ({ repo, forSession, propia, cwd, designada = (s) => s === COORD }) => ow.exigir({ firma: PA.FIRMA, argv: P.argv(repo, forSession), pid: 301,
-    arbol: arbolDelGuion(home, P.cmd(repo, forSession)), casa: home, ahora: AHORA + 60000, propia: undefined, anotar: () => {}, notificar: () => {},
-    antes: (via, registro) => DS.antesDelPendiente({ via, registro, propia, pedida: forSession || null, estado, cwd, repo, designada }) });
-  P.aprobaciones = () => { try { return fs.readdirSync(path.join(destino, PA.RECORD_DIR)); } catch (_) { return []; } };
-  /** El guion de verdad en el chequeo previo del freno, con la vía `avisado`. */
-  P.previo = (sid, args, cwd) => spawnSync(process.execPath, [MARKER, 'approve-pending', ...args], { cwd, encoding: 'utf8',
-    env: ambiente(home, sid, { TYCON_SIGN_PRECHECK: '1', TYCON_SIGN_PRECHECK_VIA: 'avisado' }) });
-  return P;
-}
-
-test('T9 ApprovePending_AvisadoOwnSession_Denied @story-8.255 @ac-8', (t) => {
-  const P = pendiente(t);
-  registrar(P.home, { firma: PA.FIRMA, cmd: P.cmd(P.destino), sesion: DEST, destino: DEST, via: 'avisado' });
-  const r = P.exigir({ repo: P.destino, propia: DEST, cwd: P.destino });
-  assert.notStrictEqual(r.codigo, 0, r.motivo);
-  assert.match(r.motivo, /lo aprueba una persona o la coordinadora/);
-  assert.strictEqual(vigentes(P.home).length, 1, 'el pedido no se consume');
-  // un registro sin destino, o con el destino vacío
-  for (const destino of [undefined, '']) {
-    const Q = pendiente(t);
-    registrar(Q.home, { firma: PA.FIRMA, cmd: Q.cmd(Q.destino), sesion: DEST, destino, via: 'avisado' });
-    const s = Q.exigir({ repo: Q.destino, propia: DEST, cwd: Q.destino });
-    assert.notStrictEqual(s.codigo, 0, s.motivo);
-    assert.match(s.motivo, /el registro de la firma no dice para qué sesión es/);
-    assert.strictEqual(vigentes(Q.home).length, 1, 'el pedido no se consume');
-  }
-  // el guion de verdad, en el chequeo previo: la sesión que abrió el pendiente no se lo aprueba
-  const p = P.previo(DEST, ['--id', 'DEF-x'], P.destino);
-  assert.notStrictEqual(p.status, 0, salida(p));
-  assert.match(p.stderr, /lo aprueba una persona o la coordinadora/);
-  assert.doesNotMatch(p.stdout, /tycon-sign-precheck: ok/);
-  assert.deepStrictEqual(P.aprobaciones(), [], 'nada en tasks/pending-approvals/');
-});
-
-test('T10 ApprovePending_AvisadoNotDesignated_Denied @story-8.255 @ac-9', (t) => {
-  const P = pendiente(t);
-  registrar(P.home, { firma: PA.FIRMA, cmd: P.cmd(P.destino, DEST), sesion: 'ses-otra', destino: DEST, via: 'avisado' });
-  const r = P.exigir({ repo: P.destino, forSession: DEST, propia: 'ses-otra', cwd: P.coordinadora });
-  assert.notStrictEqual(r.codigo, 0, r.motivo);
-  assert.match(r.motivo, /la sesión que pide no es la coordinadora designada/);
-  // el guion de verdad, en el chequeo previo: sin coordinadora confirmada en el perfil, nadie es la designada
-  const p = P.previo('ses-otra', ['--id', 'DEF-x', '--repo', P.destino, '--for-session', DEST], P.coordinadora);
-  assert.notStrictEqual(p.status, 0, salida(p));
-  assert.match(p.stderr, /no es la coordinadora designada/);
-  assert.deepStrictEqual(P.aprobaciones(), []);
-});
-
-test('T11 ApprovePending_DelegatedWrongRepo_Denied @story-8.255 @ac-10 @ac-17', (t) => {
-  // el pendiente en el checkout de la coordinadora
-  const P = pendiente(t);
-  registrar(P.home, { firma: PA.FIRMA, cmd: P.cmd(P.coordinadora, DEST), sesion: COORD, destino: DEST, via: 'delegacion', extra: { maquina: 'm' } });
-  const r = P.exigir({ repo: P.coordinadora, forSession: DEST, propia: COORD, cwd: P.coordinadora });
-  assert.notStrictEqual(r.codigo, 0, r.motivo);
-  assert.match(r.motivo, /es un repo de la coordinadora/);
-  assert.strictEqual(vigentes(P.home).length, 1);
-  // el marcador de la sesión destino que no se puede leer
-  const Q = pendiente(t);
-  fs.writeFileSync(path.join(Q.estado, 'active', `${DEST}.json`), '{ no es json');
-  registrar(Q.home, { firma: PA.FIRMA, cmd: Q.cmd(Q.destino, DEST), sesion: COORD, destino: DEST, via: 'delegacion', extra: { maquina: 'm' } });
-  const s = Q.exigir({ repo: Q.destino, forSession: DEST, propia: COORD, cwd: Q.coordinadora });
-  assert.notStrictEqual(s.codigo, 0, s.motivo);
-  assert.match(s.motivo, /no pude leer el marcador o el arreglo rápido de la sesión ses-a/);
-  assert.strictEqual(vigentes(Q.home).length, 1);
-});
-
-test('T12 ApprovePending_DelegatedDestinationRepo_Signs @story-8.255 @ac-11', (t) => {
-  const P = pendiente(t);
-  registrar(P.home, { firma: PA.FIRMA, cmd: P.cmd(P.destino, DEST), sesion: COORD, destino: DEST, via: 'delegacion', extra: { maquina: 'm' } });
-  const r = P.exigir({ repo: P.destino, forSession: DEST, propia: COORD, cwd: P.coordinadora });
-  assert.strictEqual(r.codigo, 0, r.motivo);
-  assert.strictEqual(r.via, 'delegacion');
-  assert.strictEqual(vigentes(P.home).length, 0, 'el pedido se gastó');
-  // y con el registro completo, el control lo da por bueno: es la coordinadora y el repo es de la sesión destino
-  assert.strictEqual(DS.antesDelPendiente({ via: 'delegacion', registro: { via: 'delegacion', sesion: COORD, destino: DEST, comando: 'x' },
-    estado: P.estado, cwd: P.coordinadora, repo: P.destino, designada: (s) => s === COORD }), null);
-  // con persona (la ventana, un click, la terminal) el control no mira nada, aunque la que pide sea la destino
-  const nadie = () => { throw new Error('con persona no se pregunta por la coordinadora'); };
-  for (const [via, registro] of [['ventana', { sesion: DEST, destino: DEST, comando: 'x' }], ['ventana', { via: 'click', sesion: DEST, destino: DEST, comando: 'x' }], ['terminal', null]]) {
-    assert.strictEqual(DS.antesDelPendiente({ via, registro, propia: DEST, estado: P.estado, cwd: P.destino, repo: P.destino, designada: nadie }), null, `${via} ${JSON.stringify(registro)}`);
-  }
-});
-
-// la firma de trámite de un pendiente: la línea que escribe approve-pending lleva la vía de su renglón firmado, y el
-// control del commit la da por buena
-test('T12b ApprovePending_FirmaDeTramite_ElCommitLaAcepta', (t) => {
-  const P = pendiente(t);
-  registrar(P.home, { firma: PA.FIRMA, cmd: P.cmd(P.destino, DEST), sesion: COORD, destino: DEST, via: 'automatica', extra: { maquina: 'm' } });
-  const linea = PA.lineaNueva({ id: 'DEF-x', maquina: 'm', ahora: AHORA });
-  const renglones = [];
-  const r = ow.exigir({ firma: PA.FIRMA, argv: P.argv(P.destino, DEST), pid: 301, arbol: arbolDelGuion(P.home, P.cmd(P.destino, DEST)), casa: P.home,
-    ahora: AHORA + 60000, propia: undefined, resumen: `huella ${linea.huella} · DEF-x · el arreglo`, anotar: (g) => renglones.push(g), notificar: () => {},
-    avisarSinAprobacion: () => {},
-    antes: (via, registro) => DS.antesDelPendiente({ via, registro, propia: COORD, pedida: DEST, estado: P.estado, cwd: P.coordinadora, repo: P.destino, designada: (s) => s === COORD }) });
-  assert.strictEqual(r.codigo, 0, r.motivo);
-  assert.strictEqual(r.automatica, true, JSON.stringify(r));
-  assert.strictEqual(renglones.length, 1);
-  assert.strictEqual(renglones[0].via, 'automatica');
-  const escrita = { ...linea, via: PA.viaDeLaFirma(r), quien: ow.quienFirmo(r, 'persona').quien };
-  assert.strictEqual(escrita.via, 'automatica');
-  const tramite = () => ({ ok: true });
-  assert.deepStrictEqual(PA.revisarNuevas({ antes: '', despues: `${JSON.stringify(escrita)}\n`, renglones, deTramite: tramite }), [], 'el commit acepta la firma de trámite');
-  // con la vía que devuelve `exigir` (la de la delegación), el commit la rechazaba
-  const comoAntes = { ...escrita, via: r.via };
-  assert.strictEqual(PA.revisarNuevas({ antes: '', despues: `${JSON.stringify(comoAntes)}\n`, renglones, deTramite: tramite }).length, 1);
-  // si el perfil ya no la tiene como trámite (la pasó a «sólo del dueño»), la línea pide la firma de una persona
-  const delDueno = PA.revisarNuevas({ antes: '', despues: `${JSON.stringify(escrita)}\n`, renglones, deTramite: () => ({ ok: false, motivo: '«pending-approval» es sólo del dueño (approvals.owner_only)' }) });
-  assert.strictEqual(delDueno.length, 1);
-  assert.match(delDueno[0].motivo, /ya no es de trámite .*sólo del dueño.*lo firma una persona/);
-  // y una línea de otra vía no pregunta por el trámite
-  const otra = { ...escrita, via: 'delegacion' };
-  const conDelegacion = [{ ...renglones[0], via: 'delegacion' }];
-  assert.deepStrictEqual(PA.revisarNuevas({ antes: '', despues: `${JSON.stringify(otra)}\n`, renglones: conDelegacion, deTramite: () => { throw new Error('no pregunta'); } }), []);
 });
 
 // ── las firmas de rutina que se delegan ──────────────────────────────────────────────────────────────────────────

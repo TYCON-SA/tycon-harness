@@ -80,7 +80,7 @@ test('niveles T10 Perfil_ConEspacios_Rechaza', () => {
 // niveles T7 Perfil_Rutina_Pasa
 // 🔴 Falla con: la rutina rechazada, o `off` y un valor solo leídos como una firma.
 test('niveles T7 Perfil_Rutina_Pasa', () => {
-  for (const v of [['plan-approval', 'compare-waiver', 'refresh-after-main', 'pending-approval', 'save', 'adhoc-lane'],
+  for (const v of [['plan-approval', 'compare-waiver', 'refresh-after-main', 'save', 'adhoc-lane'],
     'plan-approval', 'off', ['off'], []]) {
     assert.deepStrictEqual(check(perfil(v)).rejected, [], JSON.stringify(v));
   }

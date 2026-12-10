@@ -85,8 +85,6 @@ const PARA_OTRA_SESION = {
   'restore': { firma: 'lost-run', nombra: 3 },
   // el arreglo rápido de otra pestaña: se escribe en adhoc/<destino>.json, no en un marcador
   'adhoc': { firma: 'adhoc-lane', si: (a) => a[3] === 'set' },
-  // el pendiente que abrió otra sesión: la firma se escribe en su repo, que el freno comprueba que es de esa sesión
-  'approve-pending': { firma: 'pending-approval' },
   // el freno que dejó una mirada fallida: se libera desde otra sesión, nunca desde la frenada
   'release-write-after': { firma: 'write-after-release' },
   // seguir en autónomo: la coordinadora lo pide para la sesión detenida y lo decide el click del dueño en su cuadro

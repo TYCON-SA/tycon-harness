@@ -44,7 +44,7 @@ const firma = (o) => ({
 test('T1 2.78-DeCorrida_EligePorSesionYVentana @story-2.78 @ac-1 @ac-2', (t) => {
   const casa = casaNueva(t);
   escribir(casa, [
-    firma({ ts: '2026-11-08T11:30:00.000Z', via: 'notified', signature: 'pending-approval', signer: `sesión ${COORD}, en una pestaña sin permisos (hecho y avisado)`, ordered_by: COORD }),
+    firma({ ts: '2026-11-08T11:30:00.000Z', via: 'notified', signature: 'save', signer: `sesión ${COORD}, en una pestaña sin permisos (hecho y avisado)`, ordered_by: COORD }),
     firma({ ts: '2026-11-08T10:30:00.000Z' }),
     firma({ ts: '2026-11-08T11:00:00.000Z', via: 'delegation', delegated: true, signature: 'extra-round', signer: `coordinadora (sesión ${COORD})`, ordered_by: COORD }),
     firma({ ts: '2026-11-08T10:45:00.000Z', target: OTRA }),
@@ -73,7 +73,7 @@ test('T1 2.78-DeCorrida_EligePorSesionYVentana @story-2.78 @ac-1 @ac-2', (t) => 
   const home = casaNueva(t);
   const comun = firma({ ts: '2026-11-08T10:10:00.000Z' });
   escribir(cuenta, [comun]);
-  escribir(home, [comun, firma({ ts: '2026-11-08T10:20:00.000Z', signature: 'pending-approval' })]);
+  escribir(home, [comun, firma({ ts: '2026-11-08T10:20:00.000Z', signature: 'save' })]);
   const dos = RS.deCorrida({ sesiones: [S1], desde: DESDE, hasta: HASTA, casas: [cuenta, home] });
   assert.strictEqual(dos.lineas.length, 2);
   assert.ok(!('otra_casa' in dos.lineas[0]), JSON.stringify(dos.lineas[0]));

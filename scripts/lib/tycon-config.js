@@ -527,6 +527,33 @@ function temasDeSesion() { return sessionNames.THEMES; }
 function catalogoDeFirmas() {
   try { return require('./signatures.js'); } catch (e) { fallaDelCatalogo = String((e && (e.code || e.message)) || e); return null; }
 }
+/**
+ * Una lista de firmas (o los niveles) sin las firmas retiradas del catálogo (signatures.js RETIRED): `{ valor, quitadas,
+ * vacia, motivo }`. `vacia`: no quedó nada. `motivo`: el aviso, con lo que hacía cada una. Sin catálogo no saca nada: el
+ * error sale igual.
+ */
+function sinFirmasRetiradas(tipo, valor) {
+  const cat = catalogoDeFirmas();
+  const nada = { valor, quitadas: [], vacia: false };
+  if (!cat || typeof cat.isRetired !== 'function') return nada;
+  const retirada = (v) => typeof v === 'string' && cat.isRetired(v.trim());
+  if (tipo === 'niveles') {
+    if (!esObjeto(valor)) return nada;
+    const quitadas = Object.keys(valor).filter(retirada);
+    if (!quitadas.length) return nada;
+    const queda = Object.fromEntries(Object.entries(valor).filter(([k]) => !retirada(k)));
+    return { valor: queda, quitadas, vacia: !Object.keys(queda).length, motivo: avisoDeRetiradas(cat, quitadas) };
+  }
+  const lista = Array.isArray(valor) ? valor : [valor];
+  const quitadas = lista.filter(retirada).map((v) => v.trim());
+  if (!quitadas.length) return nada;
+  const queda = lista.filter((v) => !retirada(v));
+  return { valor: Array.isArray(valor) ? queda : queda[0], quitadas, vacia: !queda.length, motivo: avisoDeRetiradas(cat, quitadas) };
+}
+/** El aviso de las firmas retiradas que nombra una lista: cuál, qué hacía, y que se puede sacar. */
+function avisoDeRetiradas(cat, quitadas) {
+  return `${quitadas.map((id) => `${id} (${cat.RETIRED[id]})`).join(', ')}: esa firma ya no existe y no hace nada; se puede sacar de la lista`;
+}
 /** Por qué no cargó el catálogo la última vez: va en el error, para que se sepa qué arreglar. */
 let fallaDelCatalogo = null;
 const HUELLA_DE_MAQUINA = /^[0-9a-f]{16}$/;
@@ -1006,7 +1033,7 @@ function validarArchivo(datos0, { archivo, esPerfil, home }) {
         if (m) errores.push({ archivo, clave: rutaEnArchivo,motivo: m });
         continue;
       }
-      const valor = cuerpo[claveEscrita];
+      let valor = cuerpo[claveEscrita];
       if (esPerfil && seccion === 'telegram') {
         errores.push({ archivo, clave: rutaEnArchivo,motivo: 'valor personal: un chat de Telegram es de una persona, no del equipo — va en el archivo de la máquina o en TYCON_TELEGRAM_CHAT_ID' });
         continue;
@@ -1057,6 +1084,16 @@ function validarArchivo(datos0, { archivo, esPerfil, home }) {
         const sw = SWITCHES[clave];
         ignoradas.push({ archivo, clave: rutaEnArchivo, motivo: `${JSON.stringify(valor)} no vale: un freno no se apaga desde la configuración y se ignora (queda como viene de fábrica); se apaga en cada máquina con ${sw ? sw.variable : 'su variable'}=0` });
         continue;
+      }
+      if (tipo === 'firmas' || tipo === 'firmas-ids' || tipo === 'niveles') {
+        const r = sinFirmasRetiradas(tipo, valor);
+        if (r.quitadas.length) {
+          retiradas.push({ archivo, clave: rutaEnArchivo, motivo: r.motivo });
+          // los niveles y la lista de sólo del dueño vacíos quedan escritos: si la clave escrita no queda en lo leído, la
+          // delegación se apaga entera. La lista de delegadas vacía queda como no escrita: no delega nada
+          if (r.vacia) { if (tipo === 'niveles') plano[ruta] = {}; else if (tipo === 'firmas-ids') plano[ruta] = []; continue; }
+          valor = r.valor;
+        }
       }
       const err = validarTipo(tipo, valor);
       if (err) { errores.push({ archivo, clave: rutaEnArchivo,motivo: err }); continue; }

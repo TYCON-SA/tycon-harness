@@ -16,8 +16,8 @@
  * otro heredoc raro.
  *
  * Y al revés, lo que no corre nadie: `sinTextosQueSeBuscan` saca de los textos entre comillas el que sólo se busca
- * (`grep`, `rg`, `git grep`, `git log --grep` / `-S`, el filtro de PowerShell). Sus límites conocidos están en su
- * comentario: el freno es contra errores, no contra quien lo quiere esquivar.
+ * (`grep`, `rg`, `git grep`, `git log --grep` / `-S`, el filtro de PowerShell y su `Select-String -Pattern`). Sus
+ * límites conocidos están en su comentario: el freno es contra errores, no contra quien lo quiere esquivar.
  */
 
 const { DELIMITADOR_DE_HEREDOC } = require('./bash-gate-words.js');
@@ -79,9 +79,10 @@ function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasD
 }
 
 // El texto que busca un `grep` o un `rg` y el de un `-match` de PowerShell no lo corre nadie: el programa sólo lo compara.
-// Vale escrito tal cual, al empezar un comando de verdad, con opciones cortas delante (las que corren un programa son
-// largas: `rg --pre`) y sin nada que el shell expanda adentro. En PowerShell, sólo el filtro de una tubería
-// (`| ? { $_ -match '…' }`): ahí bash corre `?` con la llave de argumento, no la variable.
+// Vale escrito tal cual, al empezar un comando de verdad (o corrido por `xargs` o por el `-exec` de `find`:
+// `loCorreXargsOFind`), con opciones cortas delante (las que corren un programa son largas: `rg --pre`) y sin nada que
+// el shell expanda adentro. En PowerShell, el filtro de una tubería (`| ? { $_ -match '…' }`: ahí bash corre `?` con
+// la llave de argumento, no la variable) y el `-Pattern` de `Select-String` en un comando sin nada que corra un texto.
 // Lo mismo el texto que busca `git grep` (con opciones cortas delante) y el de `git log --grep` o `git log -S`: git
 // sólo lo compara (T-724). Salvo `git grep -O` / `--open-files-in-pager`, que abre los archivos con otro programa: con
 // esa opción en el comando, antes o después del patrón, no se vacía nada. Un texto que empieza con `-` tampoco: es una
@@ -92,7 +93,8 @@ function cuerposSinLeer(lineas, { heredocsCerrados, heredocVaAUnShell, tuberiasD
 // LÍMITES CONOCIDOS (el freno es contra errores, no contra quien lo quiere burlar): un programa redefinido por el PATH,
 // `hash`, `source` u otra forma que `REDEFINE` no nombra; una opción `-O` que llega en una variable puesta fuera del
 // comando; un programa que corre lo que recibe con un programa propio (`awk '{system($0)}'`, `sed e`, `perl -ne 'system $_'`);
-// el `)` de un `case` adentro de una sustitución; y el filtro de PowerShell con su salida a `iex`.
+// el `)` de un `case` adentro de una sustitución; el filtro de PowerShell con su salida a `iex` o a `cmd`; y la regla
+// de `Select-String`, que no sabe qué herramienta corre el comando (en bash, `Select-String` sería otro programa).
 // (una cita de un solo renglón y sin comillas del otro tipo adentro: con ellas, vaciarla cambia el emparejado del resto)
 const CITA = '(\'[^\'"\\n]*\'|"[^"\'$`\\\\\\n]*")';
 // el programa, donde podría empezar un comando; si empieza uno de verdad lo decide `empiezaUnComando`
@@ -161,6 +163,22 @@ function inicioDelComando(t, i, fuera) {
   let s = i - 1;
   while (s >= 0 && !(fuera(s) && !escapado(t, s) && /[;&|\n(`]/.test(t[s]))) s--;
   return s + 1;
+}
+
+/**
+ * ¿El buscador que está en `t[i]` lo corre `xargs` o el `-exec` de `find`, que empiezan un comando de verdad (T-724)?
+ * Los dos le pasan sus argumentos al programa sin un shell en el medio. `xargs` vale sólo con opciones cortas, con o sin
+ * un número (`-0`, `-n 1`); `find`, con un solo `-exec` o `-execdir`, pegado al buscador.
+ */
+function loCorreXargsOFind(t, i, fuera) {
+  const ps = palabras(t, inicioDelComando(t, i, fuera), i, fuera);
+  if (!ps.length || ps[0].rara || !empiezaUnComando(t, ps[0].i, fuera)) return false;
+  const resto = ps.slice(1);
+  if (ps[0].w === 'xargs') return resto.every((p) => !p.rara && /^(?:-[A-Za-z0-9]+|\d+)$/.test(p.w));
+  // un `-exec` anterior hace del buscador el argumento de otro programa (`find . -exec sh -c '$2' -exec grep '…'`)
+  const ultima = resto[resto.length - 1];
+  return ps[0].w === 'find' && !!ultima && !ultima.rara && /^-exec(?:dir)?$/.test(ultima.w)
+    && !resto.slice(0, -1).some((p) => /^-(?:exec|ok)(?:dir)?$/.test(p.w));
 }
 
 /** ¿Lo que hay en `t[i]` se corre? Empieza un comando, o un programa de `CORRE_LO_QUE_RECIBE` lo tiene de argumento. */
@@ -284,7 +302,29 @@ function salidaASalvo(t, desde, fuera, entero) {
 // tabla de zsh, o armada con `eval`), el alias de PowerShell. Sólo donde empieza un comando: `grep -v function` no
 // define nada.
 const REDEFINE = /(?<![\w-])(?:alias|functions?|autoload|eval|set-alias|new-alias|sal|nal)(?=[\s[]|$)/gi;
-const DEFINE_EL_PROGRAMA = /(?<![\w-])(['"]?)(?:git|[ef]?grep|rg)\1[ \t]*\([ \t]*\)/;
+const DEFINE_EL_PROGRAMA = /(?<![\w-])(['"]?)(?:git|[ef]?grep|rg|xargs|find)\1[ \t]*\([ \t]*\)/;
+
+// Lo que en PowerShell corre un texto, una variable o un archivo, fuera de comillas: un programa de
+// `CORRE_LO_QUE_RECIBE`, `cmd`, los que lanzan otro proceso o un bloque, un `filter` (que redefine un nombre), un guion
+// (`.\x.ps1`), un bloque armado (`[scriptblock]::Create`) y el operador de llamada (`& $x`, `. $x`).
+const CORRE_EN_POWERSHELL = new Set(['cmd', 'invoke-command', 'icm', 'start-process', 'saps', 'start', 'start-job', 'sajb',
+  'wsl', 'filter']);
+const ARMA_UN_BLOQUE = /scriptblock|invokecommand/i;
+const OPERADOR_DE_LLAMADA = /(?:^|[\s;|{(])([&.])[ \t]*[$('"{]/g;
+function powershellPuedeCorrer(t, fuera) {
+  if (ARMA_UN_BLOQUE.test(t)) return true;
+  for (const m of t.matchAll(OPERADOR_DE_LLAMADA)) if (fuera(m.index + m[0].indexOf(m[1]))) return true;
+  return palabras(t, 0, t.length, fuera).some((p) => {
+    // (pegado a la llave de un bloque: `% {iex $_}`; con comillas o con la barra de Windows, que bash lee como escape
+    // en `.\x.ps1`, se mira igual: ante la duda, no se vacía)
+    const pelada = p.w.replace(/['"]/g, '').replace(/^\{+|\}+$/g, '');
+    const w = pelada.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
+    if (!w) return false;
+    if (corre(w) || CORRE_EN_POWERSHELL.has(w) || /^\.[\\/]/.test(pelada)) return true;
+    // un guion donde empieza un comando (como argumento, `-Path x/*.sh`, es un archivo que se lee)
+    return /\.(?:ps1|psm1|bat|cmd|sh)$/i.test(pelada) && empiezaUnComando(t, p.i + /^\{*/.exec(p.w)[0].length, fuera);
+  });
+}
 function redefine(t, fuera) {
   if (DEFINE_EL_PROGRAMA.test(t)) return true;
   for (const m of t.matchAll(REDEFINE)) if (fuera(m.index) && empiezaUnComando(t, m.index, fuera)) return true;
@@ -317,11 +357,19 @@ const TEXTOS_QUE_SE_BUSCAN = [
   {
     re: new RegExp(`(${AL_EMPEZAR}${GIT}log(?:[ \\t]+${PALABRA})*?[ \\t]+(?:--grep=|--grep[ \\t]+|-S[ \\t]*))${CITA}(?=[\\s;&|)]|$)`, 'g'),
   },
+  // el `-Pattern` de `Select-String` de PowerShell, con opciones delante (T-724). No es `buscador`: `-SimpleMatch` o
+  // `-AllMatches` no son el `-c` o el `-l` de grep. Y vale sólo sin nada en el comando que pueda correr un texto
+  // (`powershellPuedeCorrer`): su salida llega lejos sin tubería (`-OutVariable m; iex $m.Line`, `$c = $_.Line`)
+  {
+    re: new RegExp(`(${AL_EMPEZAR}select-string(?:[ \\t]+-(?!pattern(?![\\w-]))[A-Za-z]+(?:[ \\t]+${PALABRA})?)*?[ \\t]+-pattern[ \\t]+)${CITA}(?=[\\s;&|)]|$)`, 'gi'),
+    vale: (cita, t, fuera) => !powershellPuedeCorrer(t, fuera),
+  },
 ];
 
 /** ¿El texto que busca el comando que empieza en `lugar` (y termina en `fin`) puede llegar a correrse? */
 function seBuscaNomas(t, { antes, cita, lugar, fin }, { buscador, vale }, fuera) {
-  if (cita[1] === '-' || !empiezaUnComando(t, lugar, fuera) || (vale && !vale(cita, t))) return false;
+  const arranca = empiezaUnComando(t, lugar, fuera) || (buscador && loCorreXargsOFind(t, lugar, fuera));
+  if (cita[1] === '-' || !arranca || (vale && !vale(cita, t, fuera))) return false;
   // en el cuerpo de un heredoc sin comillas el shell de afuera corre la sustitución aunque esté entre comillas simples
   if (/[$`]/.test(cita) && t.includes('<<')) return false;
   if (buscador && buscadorSinTexto(antes, t, fin)) return true;

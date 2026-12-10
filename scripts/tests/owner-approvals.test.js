@@ -18,8 +18,8 @@ const { registroDe, conElProceso } = require('../hooks/owner-approval-record.js'
 const AHORA = Date.parse('2026-11-01T23:30:00Z');
 const hace = (min) => new Date(AHORA - min * 60000).toISOString();
 const SIEMPRE = () => ({ ok: true });
-const FIRMA = 'pending-approval';
-const armar = (firma = FIRMA, destino = 'ses-a', huella = 'ab12cd34') => oa.cuadroDe({ firma, destino, que: 'abrir el pendiente DEF-nuevo', queHace: ['el comando: marker.js approve-pending --id DEF-nuevo'], siSaleMal: 'se revierte el commit', huella });
+const FIRMA = 'save';
+const armar = (firma = FIRMA, destino = 'ses-a', huella = 'ab12cd34') => oa.cuadroDe({ firma, destino, que: 'guardar la historia 9.99', queHace: ['el comando: marker.js approve-save --for-session ses-a'], siSaleMal: 'se revierte el commit', huella });
 const CUADRO = armar();
 const PIDE = CUADRO.pregunta;
 const CTX = (casa, o = {}) => ({ casa, cuadro: CUADRO, destino: 'ses-a', ...o });
@@ -103,7 +103,7 @@ test('TraeElSello_EnteroYSinNombrarOtraSesion', () => {
   const o = { sello: CUADRO.sello, destino: 'ses-a' };
   assert.ok(oa.traeElSello(`Te pido esto: ${CUADRO.sello}. ¿Lo aprobás?`, o));
   assert.ok(!oa.traeElSello('¿Apruebo el formato del resumen?', o));
-  assert.ok(!oa.traeElSello('firma pending-approval, sesión ses-a', o), 'sin el código del comando no es el sello');
+  assert.ok(!oa.traeElSello('firma save, sesión ses-a', o), 'sin el código del comando no es el sello');
   assert.ok(!oa.traeElSello(armar(FIRMA, 'ses-a', 'distinto1').sello, o), 'el sello de otro comando no aprueba éste');
   assert.ok(!oa.traeElSello(`${CUADRO.sello} y también sesión ses-b`, o), 'un texto que enumera sesiones no vale');
   assert.ok(!oa.traeElSello(`${CUADRO.sello}, el arreglo de la sesión Sivori`, o), 'un nombre después de «sesión» cuenta como otra');
@@ -1716,9 +1716,9 @@ test('T5 OwnerApprovals_ManyClicks_ReasonOfThisSignature @story-8.287 @ac-8 @ac-
   assert.strictEqual(oa.buscar({ casa: casa2, sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA, plataformas: ['claude', 'codex'] }).motivo,
     'la aprobación no vale: no hay un click para esta firma: los 2 clicks recientes son de otras firmas');
   // un click a esta firma, con su sello, cuya pregunta difiere sólo en «Qué hace»: niega por la pregunta y lo anota
-  const conRuta = (queHace, huella = 'ab12cd34') => oa.cuadroDe({ firma: FIRMA, destino: 'ses-a', que: 'abrir el pendiente DEF-nuevo', queHace: [queHace], siSaleMal: 'se revierte el commit', huella });
-  const delGuion = conRuta('el comando: marker.js approve-pending');
-  const delCuadro = conRuta('el comando: marker.js approve-pending --all');
+  const conRuta = (queHace, huella = 'ab12cd34') => oa.cuadroDe({ firma: FIRMA, destino: 'ses-a', que: 'guardar la historia 9.99', queHace: [queHace], siSaleMal: 'se revierte el commit', huella });
+  const delGuion = conRuta('el comando: marker.js approve-save');
+  const delCuadro = conRuta('el comando: marker.js approve-save --all');
   assert.strictEqual(delGuion.sello, delCuadro.sello, 'el mismo código de la firma');
   const casa3 = casaNueva(t);
   transcripcion(casa3, 'ses-a', [cuadro('toolu_4', delCuadro.pregunta), respuesta('toolu_4', { pregunta: delCuadro.pregunta })]);
@@ -1727,11 +1727,11 @@ test('T5 OwnerApprovals_ManyClicks_ReasonOfThisSignature @story-8.287 @ac-8 @ac-
     `la aprobación no vale: ${oa.PREGUNTA_CAMBIADA}`);
   const log = fs.readFileSync(registroDeErrores(casa3), 'utf8').trim().split('\n');
   assert.strictEqual(log.length, 1);
-  const enCompleto = delGuion.pregunta.indexOf('approve-pending.') + 'approve-pending'.length;
+  const enCompleto = delGuion.pregunta.indexOf('approve-save.') + 'approve-save'.length;
   assert.match(log[0], new RegExp(`primer carácter distinto: ${enCompleto} `), 'difiere en «Qué hace»');
   assert.ok(log[0].includes(delGuion.sello));
   // con un click aprobado más viejo a esta misma firma con otro código: el motivo sigue siendo el de la pregunta
-  const viejo = conRuta('el comando: marker.js approve-pending', 'ee11ee11');
+  const viejo = conRuta('el comando: marker.js approve-save', 'ee11ee11');
   assert.notStrictEqual(viejo.sello, delGuion.sello);
   const casa4 = casaNueva(t);
   transcripcion(casa4, 'ses-a', [cuadro('toolu_5', viejo.pregunta, hace(5)), respuesta('toolu_5', { pregunta: viejo.pregunta, ts: hace(4) }),
@@ -1874,7 +1874,7 @@ test('T47 OwnerApprovals_ReadFailure_IsNoLeida @story-8.234 @ac-15: una lectura 
 //    consume sin firmar (el dueño tendría que volver a pedir todo), o un motivo que no dice que cambió el texto.
 test('T13 OwnerApprovals_OldFormatClick_NotSigned_RowStays @story-8.275 @ac-16 @ac-17', (t) => {
   // la pregunta vieja: otro texto, con el mismo sello al final (el sello no depende del formato)
-  const VIEJA = `¿Abrir el pendiente? Sesión ses-a. Qué hace: el comando: marker.js approve-pending. Archivos: a.js, b.js. Si sale mal: se revierte el commit. (${CUADRO.sello})`;
+  const VIEJA = `¿Guardar? Sesión ses-a. Qué hace: el comando: marker.js approve-save. Archivos: a.js, b.js. Si sale mal: se revierte el commit. (${CUADRO.sello})`;
   const ALTERADA = `${PIDE.slice(0, 20)}X${PIDE.slice(21)}`;
   for (const [nombre, vista] of [['formato viejo', VIEJA], ['texto alterado', ALTERADA]]) {
     const casa = casaNueva(t);

@@ -395,13 +395,6 @@
       "stderr": "🔒 marker.js sign-adversarial-skip: no se firmó el salteo — faltan --story <S> y --reason \"<motivo>\"\n",
       "archivos": {}
     },
-    "approve-pending-sin-args": {
-      "status": 2,
-      "signal": null,
-      "stdout": "",
-      "stderr": "uso: marker.js approve-pending --id <código del pendiente> [--repo <carpeta>] [--terminal]\n",
-      "archivos": {}
-    },
     "sign-atdd-skip-sin-args": {
       "status": 2,
       "signal": null,
@@ -646,13 +639,6 @@
       "stderr": "",
       "archivos": {}
     },
-    "approve-pending-para-otra-sesion": {
-      "status": 2,
-      "signal": null,
-      "stdout": "",
-      "stderr": "marker.js approve-pending: no pude leer tasks/todo.md de <RAIZ>/repo (ENOENT).\n",
-      "archivos": {}
-    },
     "waive-critical-para-otra-sesion": {
       "status": 2,
       "signal": null,
@@ -672,13 +658,6 @@
       "signal": null,
       "stdout": "",
       "stderr": "🔒 marker.js resume-autonomy: No hay una detención que retomar en esta sesión (ses-contrato-8163): el modo autónomo no está detenido esperando a una persona, o no hay marcador. No pido la firma.\n",
-      "archivos": {}
-    },
-    "declare-pending-sin-args": {
-      "status": 2,
-      "signal": null,
-      "stdout": "",
-      "stderr": "uso: marker.js declare-pending --id <código del pendiente> [--repo <carpeta>]\n",
       "archivos": {}
     },
     "waiting-on-main-sin-args": {

@@ -196,7 +196,7 @@ test('T6 OwnerNext_DelegadaSigueDelegada @story-8.319 @ac-4', (t) => {
   const toy = casaNueva(t);
   // no con el plan ni con eximir de la comparación con main: con una historia delicada, o sin marcador que diga cuál, los
   // da una persona aunque el perfil los delegue (fila 127 y T-542, delegation-routing.test.js)
-  const v = sl.viaQueAnda({ id: 'f-d', firma: 'pending-approval', destino: 'ses-a', comando: `node ${MARKER} approve-pending --id DEF-x --repo .` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', coord: 'ses-coord', delegacion: () => ({ ok: true }) });
+  const v = sl.viaQueAnda({ id: 'f-d', firma: 'write-after-release', destino: 'ses-a', comando: `node ${MARKER} release-write-after --for-session ses-a --reason x` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', coord: 'ses-coord', delegacion: () => ({ ok: true }) });
   assert.strictEqual(v.delegada, true, 'lo que el perfil delega sigue delegado');
 });
 

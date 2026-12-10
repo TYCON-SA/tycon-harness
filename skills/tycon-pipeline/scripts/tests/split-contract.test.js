@@ -144,7 +144,6 @@ const CASOS = [
   { id: 'sign-atdd-skip-sin-args', marcador: true, argv: ['sign-atdd-skip'] },
   { id: 'approve-save-sin-args', marcador: true, argv: ['approve-save'] },
   { id: 'save-check-sin-args', marcador: true, argv: ['save-check'] },
-  { id: 'approve-pending-sin-args', marcador: true, argv: ['approve-pending'] },
   { id: 'plan-review-sin-plan', marcador: true, argv: ['plan-review'] },
   { id: 'review-ask-sin-args', marcador: true, argv: ['review-ask'] },
   { id: 'review-answer-sin-args', marcador: true, argv: ['review-answer'] },
@@ -182,12 +181,10 @@ const CASOS = [
   { id: 'set-check-para-otra-sesion', marcador: true, argv: ['set-check', 'build', 'green', '--manual', '--for-session', 'ses-otra'] },
   { id: 'doing-terminal-sin-sesion', marcador: true, sinSesion: true, argv: ['doing', '--waiting-for', 'la firma', '--terminal', '--for-session', SID] },
   { id: 'get-terminal-sin-sesion', marcador: true, sinSesion: true, argv: ['get', '--terminal', '--for-session', SID] },
-  { id: 'approve-pending-para-otra-sesion', marcador: true, argv: ['approve-pending', '--id', 'DEF-x', '--for-session', 'ses-otra'] },
   { id: 'waive-critical-para-otra-sesion', marcador: true, argv: ['waive-critical', '--rule', 'X-C1', '--file', 'src/a.js', '--reason', 'probado', '--for-session', 'ses-otra'] },
   // los subcomandos que nacieron después del primer borrador de la partición
   { id: 'pr-sin-args', marcador: true, argv: ['pr'] },
   { id: 'resume-autonomy-sin-pausa', marcador: true, argv: ['resume-autonomy'] },
-  { id: 'declare-pending-sin-args', marcador: true, argv: ['declare-pending'] },
   { id: 'waiting-on-main-sin-args', marcador: true, argv: ['waiting-on-main'] },
   { id: 'waiting-on-main-mark-sin-porton', marcador: true, argv: ['waiting-on-main', 'mark'] },
   { id: 'desconocido', argv: ['cualquiera'] },
@@ -592,7 +589,7 @@ const MODULOS = {
   'marker-complete-step.js': 'complete-step-sin-paso',
   'marker-checks.js': 'set-check-manual',
   'marker-adversarial.js': 'mark-adversarial-launched',
-  'marker-signatures.js': 'approve-pending-sin-args',
+  'marker-signatures.js': 'sign-adversarial-skip-sin-args',
   'marker-adhoc.js': 'adhoc-get',
 };
 const letras = (archivo) => [...fs.readFileSync(archivo, 'utf8')].length;

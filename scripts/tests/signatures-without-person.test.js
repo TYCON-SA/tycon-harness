@@ -106,7 +106,7 @@ test('T3 Exigir_Precheck_AvisadoWithoutBefore_Denied @story-8.255 @ac-3', () => 
 
 test('T4 Decidir_Avisado_PassesViaToPrecheck @story-8.255 @ac-3', (t) => {
   const casa = casaNueva(t);
-  const cmd = `node ${MARKER} approve-pending --id DEF-x --repo /r`;
+  const cmd = `node ${MARKER} approve-save`;
   const vias = [];
   const decidir = (comprobar) => ow.decidir({
     evento: { session_id: 'ses-coord', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, permission_mode: 'bypassPermissions' },
@@ -124,9 +124,9 @@ test('T4 Decidir_Avisado_PassesViaToPrecheck @story-8.255 @ac-3', (t) => {
   assert.match(conClick.texto, /sin persona el control previo de la firma la niega: falta el control/);
   assert.ok(conClick.cuadro && !conClick.cuadro.error, 'trae el cuadro del click');
   // se negaría también con persona: su texto, sin cuadro
-  const igual = decidir(() => ({ niega: 'el pendiente no existe' }));
+  const igual = decidir(() => ({ niega: 'la corrida no existe' }));
   assert.strictEqual(igual.decision, 'deny', igual.texto);
-  assert.match(igual.texto, /el pendiente no existe/);
+  assert.match(igual.texto, /la corrida no existe/);
   assert.ok(!igual.cuadro, 'sin cuadro: un click no lo arreglaría');
 });
 
@@ -163,7 +163,7 @@ test('T17 Verificar_UnknownVia_Denied @story-8.255 @ac-16', (t) => {
 
 // ── la prueba de cruce ───────────────────────────────────────────────────────────────────────────────────────────
 
-const RUTINA = ['pending-approval', 'plan-approval', 'adhoc-lane'];
+const RUTINA = ['plan-approval', 'adhoc-lane'];
 const NIVEL = new Map(SIG.LEVELS.map((l) => [l.id, l.level]));
 const cubre = (firma) => { const s = SIG.SIGNATURES.find((x) => x.id === firma); return s ? [...s.covers] : [firma]; };
 const pideAntes = (firma) => RUTINA.includes(firma) || cubre(firma).some((id) => NIVEL.get(id) === 1);
@@ -177,7 +177,6 @@ const CALCULADAS = {
   'skills/tycon-pipeline/scripts/lib/marker-signatures.js::firmaDeLaDesignacion': { firmas: ['designation-set', 'designation-withdraw'] },
   'skills/tycon-pipeline/scripts/lib/marker-adhoc.js::cmdAdhoc': { firmas: ['adhoc-lane', 'adhoc-lane:sobre-cupo'] },
   'skills/tycon-pipeline/scripts/lib/marker-signatures.js::cmdSignFile': { firmas: SIG.FIRMAS_DE_ARCHIVO.map((f) => `escape:${f}`) },
-  'skills/tycon-pipeline/scripts/lib/marker-signatures.js::cmdApprovePending': { firmas: ['pending-approval'] },
   'skills/tycon-pipeline/scripts/lib/marker-sessions.js::cmdSalidaPerdida': { firmas: ['lost-run', 'lost-run:particion'] },
   'skills/tycon-pipeline/scripts/lib/marker-signatures.js::cmdSignAdversarialSkip': { firmas: ['adversarial-skip'] },
   'skills/tycon-pipeline/scripts/lib/adversarial-skip.js::firmarSalteo': { firmas: ['adversarial-skip'] },
@@ -291,7 +290,7 @@ test('T15 CrossCheck_EveryNoPersonSignatureHasBefore @story-8.255 @ac-13', (t) =
   t.after(() => fs.rmSync(juguete, { recursive: true, force: true }));
   fs.mkdirSync(path.join(juguete, 'scripts'), { recursive: true });
   fs.writeFileSync(path.join(juguete, 'scripts', 'nuevo.js'), [
-    '// firmaDelDueno(\'pending-approval\', x) en un comentario no cuenta',
+    '// firmaDelDueno(\'plan-approval\', x) en un comentario no cuenta',
     'function hacer() {',
     '  const f = firmaDelDueno(\'compare-waiver\', \'eximir\');',
     '  const g = ow.exigir({ firma: elegida, argv });',
