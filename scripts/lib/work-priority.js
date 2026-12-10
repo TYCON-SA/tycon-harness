@@ -1,0 +1,255 @@
+'use strict';
+/**
+ * work-priority.js — la prioridad de un modo de trabajo: qué sesión, qué pedido o qué tarea sin abrir va primero.
+ *
+ * La prioridad sale de dos fichas en el estado de la máquina, dentro de la carpeta que ya protege el freno de escrituras
+ * (`<estado>/work-mode-choices/`):
+ *   - `vigentes/<huella>.json`: una por cambio y tanda. La escribe `record` de work-mode-choice.js cuando escribe el
+ *     registro del modo, con `writeChange`. Un registro nuevo del mismo cambio y tanda la reemplaza.
+ *   - `tareas/<id>.json`: una por tarea que la coordinadora propuso y el dev contestó, antes de que tenga sesión. La
+ *     escribe el gancho del cuadro (owner-approval-record.js) con `writeTask`, y `coordination.js open` la borra cuando
+ *     la sesión arrancó (`dropTask`).
+ *
+ * Lo que se lee: `ofSession` (una sesión viva cuya carpeta del cambio sigue en la rama), `ofChange` (un pedido, por su
+ * repo y su rama) y `waitingTasks` (las tareas que esperan sesión). Las tres valen 12 horas desde la elección, y cada una
+ * devuelve `{ prioridad, modo, nombre, desde }`, con `desde` = la hora de la elección. `order` pone primero las que
+ * tienen prioridad, la más vieja primero, y deja las demás en el orden que tenían.
+ *
+ * Sin fichas no cambia nada: mientras los modos estén apagados (`LIVE` de work-mode-choice.js) nadie las escribe.
+ * Este módulo no lanza git ni sale a la red: la rama de una carpeta sale de leer su `HEAD`.
+ */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+const VERSION = 1;
+const VIGENCIA_MS = 12 * 60 * 60000;
+const CLAVES_CAMBIO = Object.freeze(['version', 'origen', 'cambio', 'tanda', 'sesion', 'modo', 'nombre', 'prioridad', 'en', 'registro', 'carpeta']);
+const CLAVES_TAREA = Object.freeze(['version', 'id', 'encargo', 'modo', 'nombre', 'prioridad', 'desde', 'coordinadora']);
+
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const stateDir = (casa) => require(path.join(LIB, 'state-dir.js')).stateDir(casa);
+const claudeDir = (casa) => require(path.join(LIB, 'state-dir.js')).claudeDir(casa);
+const carpeta = (casa) => path.join(stateDir(casa), 'work-mode-choices');
+const vigentesDir = (casa) => path.join(carpeta(casa), 'vigentes');
+const tareasDir = (casa) => path.join(carpeta(casa), 'tareas');
+const propuestasDir = (casa) => path.join(carpeta(casa), 'proposals');
+const casaDe = (o) => (o && (o.casa || o.home)) || require('./real-home.js').casaDeLaCuenta();
+const ahoraDe = (o) => (o && o.now != null ? Number(o.now) : Date.now());
+const vigente = (desde, now) => Number.isFinite(desde) && now - desde >= 0 && now - desde <= VIGENCIA_MS;
+const NADA = Object.freeze({ prioridad: false, modo: null, nombre: null, desde: null });
+
+// --- la clave del repo -----------------------------------------------------------------------------------------------
+
+const limpio = (s) => { try { return decodeURIComponent(String(s)).trim().toLowerCase(); } catch (_) { return String(s).trim().toLowerCase(); } };
+const sinGit = (s) => String(s).replace(/\.git$/i, '').replace(/\/+$/, '');
+
+/**
+ * La clave de un repo: `github/<dueño>/<repo>` o `azure/<org>/<proyecto>/<repo>`, en minúsculas y sin usuario ni clave.
+ * Acepta la dirección de `origin` (https o ssh, de GitHub o de Azure) o el repo declarado (`{ platform, org, project?,
+ * repo }`). Lo que no reconoce da null: un repo sin `origin` o en otra plataforma no tiene prioridad en los pedidos.
+ */
+function originOf(x) {
+  if (x && typeof x === 'object') {
+    const p = String(x.platform || '').toLowerCase();
+    if (p === 'github' && x.org && x.repo) return `github/${limpio(x.org)}/${limpio(sinGit(x.repo))}`;
+    if ((p === 'azure' || p === 'azure-devops' || p === 'ado') && x.org && x.project && x.repo) return `azure/${limpio(x.org)}/${limpio(x.project)}/${limpio(sinGit(x.repo))}`;
+    return null;
+  }
+  if (typeof x !== 'string' || !x.trim()) return null;
+  const u = x.trim();
+  let m = u.match(/^(?:https?:\/\/|ssh:\/\/)?(?:[^@/]+@)?github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?\/?$/i);
+  if (m) return `github/${limpio(m[1])}/${limpio(m[2])}`;
+  m = u.match(/^https?:\/\/(?:[^@/]+@)?dev\.azure\.com\/([^/]+)\/([^/]+)\/_git\/([^/?#]+?)\/?$/i);
+  if (m) return `azure/${limpio(m[1])}/${limpio(m[2])}/${limpio(sinGit(m[3]))}`;
+  m = u.match(/^(?:ssh:\/\/)?(?:[^@/]+@)?ssh\.dev\.azure\.com[:/]v3\/([^/]+)\/([^/]+)\/([^/?#]+?)\/?$/i);
+  if (m) return `azure/${limpio(m[1])}/${limpio(m[2])}/${limpio(sinGit(m[3]))}`;
+  m = u.match(/^https?:\/\/(?:[^@/]+@)?([^./]+)\.visualstudio\.com\/(?:defaultcollection\/)?([^/]+)\/_git\/([^/?#]+?)\/?$/i);
+  if (m) return `azure/${limpio(m[1])}/${limpio(m[2])}/${limpio(sinGit(m[3]))}`;
+  return null;
+}
+
+// --- escribir --------------------------------------------------------------------------------------------------------
+
+/** Escribe `obj` entero y de una: archivo temporal al lado y renombre. */
+function escribirEntero(destino, obj) {
+  fs.mkdirSync(path.dirname(destino), { recursive: true });
+  const tmp = `${destino}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(obj)}\n`, { mode: 0o600 });
+  try { fs.renameSync(tmp, destino); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch (_) { /* nada más que limpiar */ } throw e; }
+  return destino;
+}
+
+/** La huella de un cambio y su tanda: con `origen`, o con la carpeta si el repo no tiene `origin`. */
+function huella(origen, carpetaDelCambio, cambio, tanda) {
+  return sha(`${origen == null ? `carpeta:${carpetaDelCambio}` : origen}\n${cambio}\n${tanda == null ? '' : tanda}`).slice(0, 16);
+}
+
+/**
+ * La ficha del cambio, después de que `record` escribió su registro. `reg` es el registro; `registro`, el nombre de su
+ * archivo; `sesion`, la que trabaja el cambio; `carpeta`, la del repo. Devuelve la ruta; un error sale como excepción.
+ */
+function writeChange(casa, { origen, carpeta: dir, sesion, reg, registro }) {
+  const ficha = {
+    version: VERSION, origen: origen || null, cambio: reg.cambio, tanda: reg.tanda == null ? null : String(reg.tanda),
+    sesion: sesion || null, modo: reg.modo, nombre: reg.nombre, prioridad: Boolean(reg.copia && reg.copia.priority === true),
+    en: reg.en, registro, carpeta: dir,
+  };
+  return escribirEntero(path.join(vigentesDir(casa), `${huella(ficha.origen, dir, ficha.cambio, ficha.tanda)}.json`), ficha);
+}
+
+/** La ficha de una tarea propuesta que el dev contestó (todavía sin sesión). */
+function writeTask(casa, { id, encargo, modo, nombre, prioridad, desde, coordinadora }) {
+  if (!/^[0-9a-f]{12}$/.test(String(id || ''))) throw new Error(`id de tarea inválido: ${id}`);
+  const ficha = { version: VERSION, id, encargo: String(encargo || ''), modo, nombre, prioridad: prioridad === true, desde, coordinadora: coordinadora || null };
+  return escribirEntero(path.join(tareasDir(casa), `${id}.json`), ficha);
+}
+
+/** Borra la ficha de una tarea (abierta o descartada). `true` si estaba. */
+function dropTask(casa, id) {
+  if (!/^[0-9a-f]{12}$/.test(String(id || ''))) return false;
+  const f = path.join(tareasDir(casa), `${id}.json`);
+  if (!fs.existsSync(f)) return false;
+  fs.rmSync(f, { force: true });
+  return true;
+}
+
+// --- leer ------------------------------------------------------------------------------------------------------------
+
+/** Las fichas de una carpeta: `{ fichas, problemas }`. Una carpeta que no está no es un problema. */
+function leerCarpeta(dir, claves) {
+  let nombres;
+  try { nombres = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort(); } catch (e) {
+    return { fichas: [], problemas: e.code === 'ENOENT' ? [] : [`${dir}: ${e.code || e.message}`] };
+  }
+  const fichas = [];
+  const problemas = [];
+  for (const n of nombres) {
+    let f;
+    try { f = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch (e) { problemas.push(`${n}: ${e.code || 'no es JSON'}`); continue; }
+    if (!f || typeof f !== 'object' || f.version !== VERSION || claves.some((k) => !(k in f))) { problemas.push(`${n}: no es una ficha`); continue; }
+    fichas.push({ ...f, archivo: n });
+  }
+  return { fichas, problemas };
+}
+
+/** La rama en que está la carpeta hoy, leída de su `HEAD` (sigue el `.git` de un worktree), o null. */
+function ramaDeCarpeta(dir) {
+  if (!dir) return null;
+  try {
+    let git = path.join(dir, '.git');
+    const st = fs.statSync(git);
+    if (st.isFile()) {
+      const m = fs.readFileSync(git, 'utf8').match(/^gitdir:\s*(.+)\s*$/m);
+      if (!m) return null;
+      git = path.resolve(dir, m[1].trim());
+    }
+    const head = fs.readFileSync(path.join(git, 'HEAD'), 'utf8').trim();
+    const r = head.match(/^ref:\s*refs\/heads\/(.+)$/);
+    return r ? r[1] : null;
+  } catch (_) { return null; }
+}
+
+/** ¿La sesión está viva? La anota Claude Code en `sessions/<pid>.json` con su `sessionId` y su `pid`. */
+function sesionViva(casa, sid) {
+  const dir = path.join(claudeDir(casa), 'sessions');
+  let nombres = [];
+  try { nombres = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (_) { return false; }
+  for (const n of nombres) {
+    let s;
+    try { s = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch (_) { continue; }
+    if (!s || s.sessionId !== sid) continue;
+    const pid = Number(s.pid);
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    try { process.kill(pid, 0); return true; } catch (e) { if (e.code === 'EPERM') return true; }
+  }
+  return false;
+}
+
+const resultado = (f, desde, extra = {}) => ({ prioridad: f.prioridad === true, modo: f.modo, nombre: f.nombre, desde, ...extra });
+const masNueva = (xs, de) => xs.slice().sort((a, b) => de(b) - de(a))[0] || null;
+
+/**
+ * La prioridad de una sesión viva: la ficha más reciente con esa `sesion`, de menos de 12 horas, cuya carpeta sigue en
+ * la rama del cambio. `problema` dice lo que no se pudo leer (no cuenta, no frena).
+ */
+function ofSession(o = {}) {
+  const casa = casaDe(o);
+  const now = ahoraDe(o);
+  const sid = o.sid;
+  const { fichas, problemas } = leerCarpeta(vigentesDir(casa), CLAVES_CAMBIO);
+  const problema = problemas.length ? `no pude leer la prioridad de ${sid} (${problemas.join('; ')})` : null;
+  if (!sid) return { ...NADA, problema };
+  const suyas = fichas.filter((f) => f.sesion === sid && vigente(Date.parse(f.en), now));
+  if (!suyas.length || !sesionViva(casa, sid)) return { ...NADA, problema };
+  const enRama = suyas.filter((f) => ramaDeCarpeta(f.carpeta) === f.cambio);
+  const f = masNueva(enRama, (x) => Date.parse(x.en));
+  return f ? { ...resultado(f, Date.parse(f.en)), cambio: f.cambio, origen: f.origen, problema } : { ...NADA, problema };
+}
+
+/** La prioridad de un pedido, por su repo (`originOf`) y su rama: la ficha de `en` más reciente, de menos de 12 horas. */
+function ofChange(o = {}) {
+  const casa = casaDe(o);
+  const now = ahoraDe(o);
+  const { fichas, problemas } = leerCarpeta(vigentesDir(casa), CLAVES_CAMBIO);
+  const problema = problemas.length ? `no pude leer la prioridad de ${o.origen || 'un repo'} ${o.rama || ''} (${problemas.join('; ')})`.replace(/\s+\(/, ' (') : null;
+  if (!o.origen || !o.rama) return { ...NADA, problema };
+  const f = masNueva(fichas.filter((x) => x.origen === o.origen && x.cambio === o.rama && vigente(Date.parse(x.en), now)), (x) => Date.parse(x.en));
+  return f ? { ...resultado(f, Date.parse(f.en)), sesion: f.sesion, problema } : { ...NADA, problema };
+}
+
+/**
+ * Las tareas que esperan sesión: las fichas de `tareas/` de menos de 12 horas, cada una con `huerfana` (por qué no la
+ * puede abrir esta coordinadora: es de otra, o ya no tiene su propuesta) o null.
+ */
+function waitingTasks(o = {}) {
+  const casa = casaDe(o);
+  const now = ahoraDe(o);
+  const { fichas } = leerCarpeta(tareasDir(casa), CLAVES_TAREA);
+  return fichas.filter((f) => vigente(Date.parse(f.desde), now)).map((f) => {
+    let huerfana = null;
+    if (o.coordinadora && f.coordinadora !== o.coordinadora) huerfana = `es de otra coordinadora (${f.coordinadora})`;
+    else if (!fs.existsSync(path.join(propuestasDir(casa), `${f.id}.json`))) huerfana = 'ya no tiene su propuesta';
+    return { id: f.id, encargo: f.encargo, ...resultado(f, Date.parse(f.desde)), coordinadora: f.coordinadora, huerfana };
+  });
+}
+
+/** Lo que `waitingTasks` no puede leer: `{ problemas }`. */
+function taskProblems(o = {}) { return leerCarpeta(tareasDir(casaDe(o)), CLAVES_TAREA).problemas; }
+
+/** ¿Hay alguna ficha con prioridad vigente? Evita armar el estado de la máquina cuando no hay ninguna. */
+function anyPriority(o = {}) {
+  const casa = casaDe(o);
+  const now = ahoraDe(o);
+  if (leerCarpeta(vigentesDir(casa), CLAVES_CAMBIO).fichas.some((f) => f.prioridad === true && vigente(Date.parse(f.en), now))) return true;
+  return leerCarpeta(tareasDir(casa), CLAVES_TAREA).fichas.some((f) => f.prioridad === true && vigente(Date.parse(f.desde), now));
+}
+
+/** La tarea con prioridad más vieja que esta coordinadora puede abrir, o null. */
+function waitingTaskFirst(o = {}) {
+  return order(waitingTasks(o).filter((t) => t.prioridad && !t.huerfana), (t) => t)[0] || null;
+}
+
+/**
+ * Primero las que tienen prioridad, por `desde` (la más vieja primero); después las demás, en el orden que tenían.
+ * `prioOf(x)` devuelve `{ prioridad, desde }` o null.
+ */
+function order(xs, prioOf) {
+  const con = [];
+  const sin = [];
+  (xs || []).forEach((x, i) => {
+    const p = prioOf(x);
+    if (p && p.prioridad === true) con.push({ x, i, desde: Number.isFinite(p.desde) ? p.desde : Infinity });
+    else sin.push(x);
+  });
+  con.sort((a, b) => a.desde - b.desde || a.i - b.i);
+  return [...con.map((c) => c.x), ...sin];
+}
+
+const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+module.exports = {
+  VIGENCIA_MS, CLAVES_CAMBIO, CLAVES_TAREA, originOf, huella, writeChange, writeTask, dropTask, ofSession, ofChange,
+  waitingTasks, waitingTaskFirst, taskProblems, anyPriority, order, ramaDeCarpeta, sesionViva, hhmm, tareasDir, vigentesDir,
+};

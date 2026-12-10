@@ -4593,6 +4593,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.12: la prioridad de un modo (scripts/lib/work-priority.js). La ficha que deja `record` por cada cambio y tanda, la de la tarea que todavía no tiene sesión, la clave del repo, las tres preguntas (`ofSession`, `ofChange`, `waitingTasks`), su orden y el turno del pase adversarial que se deja primero a la sesión con prioridad. Fichas escritas siempre por `record` y el gancho, con los modos prendidos en la prueba; casas y repos de git temporales. Apagado (LIVE) hasta la salida de los modos. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-priority.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.5: la elección pendiente que deja `coordination.js open --mode-choice | --proposal` se borra si el lanzamiento falla, para que no la tome otra sesión que entre en esa carpeta. Con un lanzador de juguete. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/coordination-mode-choice.test.js",

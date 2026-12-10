@@ -161,5 +161,87 @@ N="$(fake_home_count frenos.jsonl '"freno":"pr-uno-por-repo"')"
 [ "${N:-0}" -gt 0 ] && ok "T23 las constancias de los casos quedaron en la HOME de la prueba ($N), no en la real" \
   || no "T23 🔴 ninguna constancia en la HOME de la prueba: fueron al frenos.jsonl real del dev"
 
+# ---------------------------------------------------------------- 8. una tarea con prioridad espera su pedido
+# La sesión con prioridad la da la ficha que deja `record` de los modos de trabajo, con los modos prendidos (`live: true`), nunca
+# escrita a mano. Las esperas (`coordination/pr-waits/`) no son constancias protegidas: las de los casos de descarte se
+# escriben a mano a propósito, porque el freno tiene que descartarlas aunque estén.
+# 🔴 Falla con: la sesión con prioridad sin la línea ni la espera; una sin prioridad que abre igual; la más nueva antes
+# que la más vieja; una espera vencida, muerta o sin prioridad que sigue frenando; una carpeta ilegible que frena.
+SES912="$(node -e 'console.log(require(process.argv[1]).claudeDir(process.env.HOME))' "$AQUI/skills/tycon-pipeline/scripts/lib/state-dir.js")/sessions"
+ESTADO912="$(node -e 'console.log(require(process.argv[1]).stateDir(process.env.HOME))' "$AQUI/scripts/setup/harness/tycon-home.js")"
+ESPERAS="$ESTADO912/coordination/pr-waits"
+HUELLA="$(node -e 'console.log(require("crypto").createHash("sha256").update("azure/acme/totora/frontend").digest("hex").slice(0,16))')"
+mkdir -p "$SES912"
+MUERTO="$(node -e 'console.log(require("child_process").spawnSync(process.execPath,["-e",""]).pid)')"
+sesion912(){ printf '{"pid":%s,"sessionId":"%s","name":"%s","nameSource":"user","status":"idle"}' "${3:-$$}" "$1" "$2" > "$SES912/$1.json"; }
+# un clon de FrontEnd en la rama de la sesión, y la ficha de su modo escrita por `record`
+prioridad912(){ # <sesion> <rama>
+  local d="$TMP/clon-$1"
+  git init -q -b main "$d" && git -C "$d" config user.email d@d && git -C "$d" config user.name d && git -C "$d" config commit.gpgsign false
+  GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_DATE='2026-01-01T00:00:00Z' git -C "$d" -c maintenance.auto=false commit -q --allow-empty -m base && git -C "$d" checkout -q -b "$2"
+  git -C "$d" remote add origin https://dev.azure.com/acme/Totora/_git/FrontEnd
+  node -e '
+    const [root, casa, repo, sesion] = process.argv.slice(1);
+    const p = require("path"); const fs = require("fs");
+    const WMC = require(p.join(root, "scripts/lib/work-mode-choice.js"));
+    const HOOK = require(p.join(root, "scripts/hooks/owner-approval-record.js"));
+    const oa = require(p.join(root, "scripts/lib/owner-approvals.js"));
+    const cambio = require("child_process").execFileSync("git", ["-C", repo, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim();
+    const ahora = Date.now();
+    const o = { live: true, presencia: null, casa, tree: fs.mkdtempSync(p.join(require("os").tmpdir(), "pr912-")), sesion, cambio, tanda: null, ahora };
+    const c = WMC.askFor(o);
+    const ev = { hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", session_id: sesion, tool_use_id: "toolu_" + sesion, tool_response: { answers: { [c.pregunta]: "Urgencia" } } };
+    for (const r of HOOK.registrosDe(ev, { ahora: ahora - 60000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: "x" } });
+    const r = WMC.record({ ...o, repo: fs.realpathSync(repo) });
+    if (!r.ok) { console.error(r.motivo); process.exit(1); }
+  ' "$AQUI" "$HOME" "$d" "$1" || return 1
+}
+corre912(){ # <sesion> <comando> <carpeta>
+  printf '{"session_id":"%s","cwd":"%s","tool_input":{"command":%s}}' "$1" "$3" "$(printf '%s' "$2" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
+    | PATH="$TMP/bin:$PATH" node "$HOOK" >"$TMP/out.txt" 2>"$TMP/err.txt"
+  echo $?
+}
+FE='az repos pr create --org https://dev.azure.com/acme --project Totora --repository FrontEnd --target-branch main --title t --source-branch'
+sesion912 ses-prio Prio; sesion912 ses-prio2 Prio2; sesion912 ses-otra Otra
+prioridad912 ses-prio wt/prio && prioridad912 ses-prio2 wt/prio2 || no "T21 no pude dejar la ficha de prioridad con record"
+
+# T21: con prioridad y otro construyendo, frena como hoy, suma la línea y anota la espera
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio" "$TMP/clon-ses-prio")
+{ [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt" && grep -q "tu tarea tiene prioridad (modo Urgencia): reintentá cuando termine esa construcción; mientras tanto este freno no deja abrir otro pedido sin prioridad en este repo" "$TMP/err.txt"; } \
+  && ok "T21 con prioridad y otro construyendo: frena como hoy y dice que su tarea tiene prioridad" || no "T21 🔴 sin la línea de prioridad ($rc): $(head -c 300 "$TMP/err.txt")"
+ESPERA="$ESPERAS/$HUELLA-ses-prio.json"
+{ [ -f "$ESPERA" ] && node -e 'const w=require(process.argv[1]); if (JSON.stringify(Object.keys(w))!==JSON.stringify(["sid","origen","desde"])||w.sid!=="ses-prio"||w.origen!=="azure/acme/totora/frontend"||!Date.parse(w.desde)) process.exit(1)' "$ESPERA"; } \
+  && ok "T21 …y anota su espera { sid, origen, desde } por repo y sesión" || no "T21 🔴 no anotó la espera: $(ls "$ESPERAS" 2>&1)"
+
+# T22: con esa espera, una sin prioridad frena aunque nada construya; de dos esperas con prioridad pasa la más vieja
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
+{ [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera para abrir su pedido en este repo: Prio, desde [0-9][0-9]:[0-9][0-9]" "$TMP/err.txt"; } \
+  && ok "T22 una sesión sin prioridad frena con la espera de la que tiene prioridad, sin nada construyendo" || no "T22 🔴 la sin prioridad abrió ($rc): $(head -c 300 "$TMP/err.txt")"
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio2 "$FE wt/prio2" "$TMP/clon-ses-prio2")
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio2 "$FE wt/prio2" "$TMP/clon-ses-prio2")
+{ [ "$rc" -eq 2 ] && grep -q "espera para abrir su pedido en este repo: Prio," "$TMP/err.txt"; } \
+  && ok "T22 de dos esperas con prioridad, la más nueva espera a la más vieja" || no "T22 🔴 pasó la más nueva ($rc): $(head -c 300 "$TMP/err.txt")"
+
+# T23: la de prioridad reintenta sin construcción: pasa y borra su espera
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio" "$TMP/clon-ses-prio")
+{ [ "$rc" -eq 0 ] && [ ! -f "$ESPERA" ]; } && ok "T23 la sesión con prioridad pasa y borra su espera" || no "T23 🔴 no pasó o no borró su espera ($rc): $(head -c 300 "$TMP/err.txt")"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio2 "$FE wt/prio2" "$TMP/clon-ses-prio2")
+[ "$rc" -eq 0 ] && ok "T23 …y después pasa la siguiente" || no "T23 🔴 la siguiente sigue frenada ($rc)"
+# una de sesión muerta, una de 61 min y una de una sesión sin ficha de prioridad: se descartan al leerlas y no frenan
+sesion912 ses-muerta Muerta "$MUERTO"
+AHORA_ISO="$(node -e 'console.log(new Date().toISOString())')"
+VIEJA_ISO="$(node -e 'console.log(new Date(Date.now()-61*60000).toISOString())')"
+mkdir -p "$ESPERAS"
+printf '{"sid":"ses-muerta","origen":"azure/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-muerta.json"
+printf '{"sid":"ses-prio","origen":"azure/acme/totora/frontend","desde":"%s"}' "$VIEJA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"
+printf '{"sid":"ses-otra","origen":"azure/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-otra.json"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
+{ [ "$rc" -eq 0 ] && [ -z "$(ls "$ESPERAS")" ]; } && ok "T23 las esperas muertas, vencidas o sin prioridad se descartan y no frenan" || no "T23 🔴 frenó o quedaron esperas ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
+# la carpeta de las esperas ilegible: se dice y no frena
+chmod 000 "$ESPERAS"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
+chmod 755 "$ESPERAS"
+{ [ "$rc" -eq 0 ] && grep -q "no pude leer las esperas con prioridad" "$TMP/err.txt"; } && ok "T23 con la carpeta de las esperas ilegible, lo dice y no frena" || no "T23 🔴 la carpeta ilegible frenó o se calló ($rc): $(head -c 200 "$TMP/err.txt")"
+
 echo "─────────────"
 [ "$fallos" -eq 0 ] && { echo "✅ pr-uno-por-repo: todo verde ($casos casos)"; exit 0; } || { echo "❌ pr-uno-por-repo: $fallos falla(s)"; exit 1; }

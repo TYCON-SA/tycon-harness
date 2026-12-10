@@ -285,6 +285,121 @@ function pedidosDeOtrosConectores(comando, cwd) {
   return out;
 }
 
+// ── LA PRIORIDAD DE UN MODO ──
+// Una sesión con prioridad (`ofSession` de work-priority.js) a la que frena una construcción en curso deja su espera en
+// `<estado>/coordination/pr-waits/<huella del repo>-<sesión>.json` (`{ sid, origen, desde }`). Mientras esa espera valga
+// —su sesión viva, de menos de una hora y con la prioridad vigente al leerla: el archivo solo no prueba nada—, ninguna otra
+// sesión abre un pedido en ese repo, aunque nada construya; de dos con prioridad, pasa la más vieja. Al pasar, la sesión
+// borra su espera. Leer las esperas es leer archivos locales: si no se puede, se dice y no frena (falla hacia dejar pasar).
+// Lo que ya construye no se corta. Todo va en funciones: el freno corre de arriba abajo y revisa antes de llegar acá.
+/** work-priority.js, una vez por corrida; si no carga, null y se dice (no se mira la prioridad). */
+function wp912() {
+  if (wp912.v !== undefined) return wp912.v;
+  try { wp912.v = require('../lib/work-priority.js'); } catch (e) {
+    wp912.v = null;
+    console.error(`[pr-uno-por-repo] no pude cargar la prioridad de los modos (${String((e && e.message) || e).slice(0, 80)}): esta vez no la miro.`);
+  }
+  return wp912.v;
+}
+/** La sesión del evento, si sirve de nombre de archivo. */
+function sesionSegura() { return typeof sesion === 'string' && /^[\w-]{1,100}$/.test(sesion) ? sesion : null; }
+/** La prioridad de la sesión del evento, una vez por corrida. */
+function prioridadMia() {
+  if (prioridadMia.v !== undefined) return prioridadMia.v;
+  prioridadMia.v = null;
+  if (!wp912() || !sesionSegura()) return null;
+  try {
+    const p = wp912().ofSession({ casa: require('os').homedir(), sid: sesionSegura() });
+    if (p.problema) console.error(`[pr-uno-por-repo] ${p.problema}: no cuenta como prioridad.`);
+    prioridadMia.v = p.prioridad ? p : null;
+  } catch (e) { console.error(`[pr-uno-por-repo] no pude leer la prioridad de esta sesión (${String((e && e.message) || e).slice(0, 80)}).`); }
+  return prioridadMia.v;
+}
+function carpetaDeEsperas() { return require('path').join(require('../setup/harness/tycon-home.js').stateDir(require('os').homedir()), 'coordination', 'pr-waits'); }
+function huellaDelRepo(origen) { return require('crypto').createHash('sha256').update(String(origen)).digest('hex').slice(0, 16); }
+/** El nombre de una sesión, de su archivo de Claude Code; si no está, el id. */
+function nombreDeSesion(sid) {
+  try {
+    const dir = require('path').join(require('../../skills/tycon-pipeline/scripts/lib/state-dir.js').claudeDir(require('os').homedir()), 'sessions');
+    for (const n of fs.readdirSync(dir)) {
+      if (!n.endsWith('.json')) continue;
+      let s; try { s = JSON.parse(fs.readFileSync(require('path').join(dir, n), 'utf8')); } catch { continue; }
+      if (s && s.sessionId === sid && typeof s.name === 'string' && s.name.trim()) return s.name.trim().slice(0, 60);
+    }
+  } catch { /* sin la carpeta de las sesiones, el id */ }
+  return sid;
+}
+
+/**
+ * Lo que la prioridad cambia para un pedido al repo `origen` (la clave de `originOf`; null si no se sabe): `{ espera,
+ * linea }`. `espera` es la sesión con prioridad que va primero (`{ nombre, desde }`) si no es ésta: frena aunque nada
+ * construya. `linea` es la que suma el freno a una sesión con prioridad que frena una construcción. Anota y borra la
+ * espera de esta sesión, y descarta las que ya no valen.
+ */
+function prioridadDelRepo(origen, construye) {
+  const nada = { espera: null, linea: null };
+  const WP = origen ? wp912() : null;
+  if (!WP) return nada;
+  const me = sesionSegura();
+  const casa = require('os').homedir();
+  const ahora = Date.now();
+  const path = require('path');
+  const dir = carpetaDeEsperas();
+  const h = huellaDelRepo(origen);
+  let nombres = [];
+  try { nombres = fs.readdirSync(dir); } catch (e) {
+    if (e.code !== 'ENOENT') { console.error(`[pr-uno-por-repo] no pude leer las esperas con prioridad (${e.code || e.message}): no las cuento.`); return nada; }
+  }
+  const validas = [];
+  for (const n of nombres) {
+    if (!n.startsWith(`${h}-`) || !n.endsWith('.json')) continue;
+    const f = path.join(dir, n);
+    let w;
+    try { w = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { console.error(`[pr-uno-por-repo] no pude leer la espera ${n} (${e.code || 'no es JSON'}): no la cuento.`); continue; }
+    const desde = Date.parse(w && w.desde);
+    const vale = w && w.origen === origen && typeof w.sid === 'string' && Number.isFinite(desde) && ahora - desde >= 0 && ahora - desde < 3600000
+      && WP.sesionViva(casa, w.sid) && WP.ofSession({ casa, sid: w.sid, now: ahora }).prioridad === true;
+    if (!vale) { try { fs.rmSync(f, { force: true }); } catch { /* se vuelve a descartar en la próxima */ } continue; }
+    validas.push({ sid: w.sid, desde });
+  }
+  validas.sort((a, b) => a.desde - b.desde);
+  const primera = validas[0];
+  if (primera && primera.sid !== me) return { espera: { nombre: nombreDeSesion(primera.sid), desde: primera.desde }, linea: null };
+  const yo = prioridadMia();
+  const mia = me ? path.join(dir, `${h}-${me}.json`) : null;
+  if (yo && construye && mia) {
+    // la espera conserva el `desde` de la primera vez que frenó
+    if (!validas.some((v) => v.sid === me)) {
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+        const tmp = `${mia}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, `${JSON.stringify({ sid: me, origen, desde: new Date(ahora).toISOString() })}\n`);
+        fs.renameSync(tmp, mia);
+      } catch (e) { console.error(`[pr-uno-por-repo] no pude anotar la espera con prioridad (${e.code || e.message}): los demás no la ven.`); }
+    }
+    return { espera: null, linea: `tu tarea tiene prioridad (modo ${String(yo.nombre || yo.modo).slice(0, 40)}): reintentá cuando termine esa construcción; mientras tanto este freno no deja abrir otro pedido sin prioridad en este repo` };
+  }
+  // sin saber si algo construye (la consulta falló), la espera propia queda como está
+  if (construye === false && mia) { try { fs.rmSync(mia, { force: true }); } catch { /* vence sola a la hora */ } }
+  return nada;
+}
+/** La clave del repo de un pedido ya leído (`{ platform, org, project?, repo }`), o null. */
+function origenDe(repo) { try { return wp912() ? wp912().originOf(repo) : null; } catch { return null; } }
+
+/** La clave del repo de un pedido de Azure leído del comando: de sus opciones, o del origin de la carpeta si no trae ninguna. */
+function origenDeAz(org, proyecto, repo, cwd) {
+  const WP = wp912();
+  if (!WP) return null;
+  if (org && proyecto && repo) {
+    const m = String(org).match(/^https:\/\/dev\.azure\.com\/([^/]+)\/?$/i) || String(org).match(/^https:\/\/([^./]+)\.visualstudio\.com\/?$/i);
+    return m ? WP.originOf({ platform: 'azure', org: m[1], project: proyecto, repo }) : null;
+  }
+  if (org || proyecto || repo) return null;
+  try {
+    return WP.originOf(execFileSync('git', ['-C', cwd || process.cwd(), 'remote', 'get-url', 'origin'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).trim());
+  } catch { return null; }
+}
+
 /** `dueño/nombre` de GitHub del origin de una carpeta, o null. */
 function repoDeLaCarpeta(dir) {
   try {
@@ -320,16 +435,21 @@ async function revisarGitHub(pedidos) {
       } catch (e) {
         console.error(`[pr-uno-por-repo] no pude consultar los pull requests de ${p.donde} (${String((e && e.message) || e).slice(0, 80)}). No bloqueo, pero NO verifiqué.`);
         noPudeMirar = true;
+        const pr = prioridadDelRepo(origenDe(p.repo), null);
+        if (pr.espera) bloqueos.push({ donde: p.donde, enCurso: [], espera: pr.espera });
         continue;
       }
       const enCurso = revisar(abiertos, org, p.rama);
-      if (enCurso.length) bloqueos.push({ donde: p.donde, enCurso });
+      const pr = prioridadDelRepo(origenDe(p.repo), enCurso.length > 0);
+      if (enCurso.length || pr.espera) bloqueos.push({ donde: p.donde, enCurso, ...pr });
       continue;
     }
     const r = await platform.run('change-request.list', {}, { env: process.env, repo: p.repo });
     if (!r.ok) {
       console.error(`[pr-uno-por-repo] no pude consultar los pedidos de ${p.donde} (${String(r.detail).slice(0, 80)}). No bloqueo, pero NO verifiqué.`);
       noPudeMirar = true;
+      const pr = prioridadDelRepo(origenDe(p.repo), null);
+      if (pr.espera) bloqueos.push({ donde: p.donde, enCurso: [], espera: pr.espera });
       continue;
     }
     const otros = r.value.filter((x) => !p.rama || x.sourceBranch !== p.rama);
@@ -338,7 +458,8 @@ async function revisarGitHub(pedidos) {
       noPudeMirar = true;
     }
     const enCurso = otros.filter((x) => x.ciRunning === true).map((x) => ({ pullRequestId: x.number, title: x.title, sourceRefName: `refs/heads/${x.sourceBranch}` }));
-    if (enCurso.length) bloqueos.push({ donde: p.donde, enCurso });
+    const pr = prioridadDelRepo(origenDe(p.repo), enCurso.length > 0);
+    if (enCurso.length || pr.espera) bloqueos.push({ donde: p.donde, enCurso, ...pr });
   }
   if (bloqueos.length) bloquear(bloqueos);
   if (!noPudeMirar) constancia.anotar({ freno: 'pr-uno-por-repo', regla: 'pr-duplicado', veredicto: 'paso', cmd, sesion });
@@ -380,10 +501,15 @@ for (const segCreate of creates) {
     // No pudo preguntar: NO bloquea, pero lo dice — "no miré" no puede parecer "está bien".
     console.error(`[pr-uno-por-repo] no pude consultar los pull requests de ${donde} (${(e.message || '').slice(0, 80)}). No bloqueo, pero NO verifiqué que no haya otro abierto.`);
     noPudeMirar = true;
+    // las esperas con prioridad son archivos locales: se miran igual
+    const pr = prioridadDelRepo(origenDeAz(org, proyecto, repo, evCwd), null);
+    if (pr.espera) bloqueos.push({ donde, enCurso: [], espera: pr.espera });
     continue;
   }
   const enCurso = revisar(abiertos, org, rama);
-  if (enCurso.length) bloqueos.push({ donde, enCurso });
+  // la espera con prioridad, con la clave del repo; sin reconocerla, el pedido va sin prioridad
+  const pr = prioridadDelRepo(origenDeAz(org, proyecto, repo, evCwd), enCurso.length > 0);
+  if (enCurso.length || pr.espera) bloqueos.push({ donde, enCurso, ...pr });
 }
 if (!bloqueos.length) {
   // Creaba un pull request y no había otro abierto: `paso`.
@@ -442,10 +568,18 @@ if (!perfil.on) {
   constancia.anotar({ freno: 'pr-uno-por-repo', regla: 'pr-duplicado', veredicto: 'paso-por-perfil', cmd, sesion });
   process.exit(0);
 }
-const cabeceras = bloqueos.map(({ donde, enCurso }) => `🔴 ${donde} YA TIENE ${enCurso.length} pull request CONSTRUYENDO:\n\n` +
-  enCurso.map((p) => `  · PR ${p.pullRequestId} — ${p.title} (rama ${String(p.sourceRefName || '').replace('refs/heads/', '')})`).join('\n')).join('\n\n');
+// una construcción en curso, la espera de una tarea con prioridad, o las dos; y la línea de la prioridad
+// propia cuando frena una construcción
+const hora = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const cabeceras = bloqueos.map(({ donde, enCurso, espera, linea }) => [
+  enCurso.length ? `🔴 ${donde} YA TIENE ${enCurso.length} pull request CONSTRUYENDO:\n\n` +
+    enCurso.map((p) => `  · PR ${p.pullRequestId} — ${p.title} (rama ${String(p.sourceRefName || '').replace('refs/heads/', '')})`).join('\n') : null,
+  espera ? `🔴 ${donde}: una tarea con prioridad espera para abrir su pedido en este repo: ${espera.nombre}, desde ${hora(espera.desde)}.\nCómo seguir: esperá a que esa sesión abra el suyo y repetí el tuyo (su espera vence sola a la hora).` : null,
+  linea ? `⭐ ${linea}.` : null,
+].filter(Boolean).join('\n\n')).join('\n\n');
+const construyendo = bloqueos.some((b) => b.enCurso.length);
 console.error(`${cabeceras}
-
+${construyendo ? `
 Abrir otro AHORA encola una segunda ejecución del mismo pipeline en paralelo, y así se llena la cola
 de Azure — pasó cuatro veces el 2026-09-03. Dos salidas:
 
@@ -454,7 +588,7 @@ de Azure — pasó cuatro veces el 2026-09-03. Dos salidas:
 
 Este freno NO te impide tener dos pull requests abiertos en el mismo repo — eso es normal y no
 molesta a nadie. Sólo evita disparar dos construcciones del mismo pipeline al mismo tiempo.
-
+` : ''}
 ${encendidoPorLaOrganizacion
     ? `Este freno está encendido para toda la organización (perfil del equipo, switches.pr_one_per_repo) por una
 tanda de cambios en varios repos. Para apagarlo en esta máquina, poné TYCON_PR_ONE_PER_REPO=0 en su entorno

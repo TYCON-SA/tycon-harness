@@ -268,8 +268,11 @@ test('T19 WorkModes_NadieLosLeeTodavia @story-9.1 @ac-15 @story-9.5 @ac-21', () 
   assert.deepEqual(found['work-modes'], ['scripts/lib/work-mode-choice.js'], 'sólo el registro de la elección lee los modos (salvo los que sólo los anotan)');
   // las tres entradas del encargo, y la constancia de Codex que la persona da en su terminal
   const entradas = ['scripts/lib/harness-sign.js', 'scripts/tools/coordination.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js'];
-  assert.deepEqual(found['work-mode-choice'].sort(), entradas, 'el registro lo llaman sólo las entradas del encargo y la constancia de Codex');
+  // y el gancho del cuadro, que deja la ficha de la tarea con prioridad, también detrás de LIVE
+  const gancho = 'scripts/hooks/owner-approval-record.js';
+  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas].sort(), 'el registro lo llaman sólo las entradas del encargo, la constancia de Codex y el gancho del cuadro');
   for (const rel of entradas) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
+  assert.match(fs.readFileSync(path.join(ROOT, gancho), 'utf8'), /typeof live === 'boolean' \? live : WMC\.LIVE\b/, `${gancho} escribe detrás de LIVE`);
 });
 
 // T18 WorkModes_ReemplazoConNombreRepetido_VuelveElDeFabrica

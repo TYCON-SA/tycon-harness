@@ -1492,3 +1492,129 @@ test('Notice_ProgramMissing_OncePerProgramWithTheWholeText @T-665', () => {
   const r2 = correr(two, { TYCON_ADO_CMD: path.join(none, 'az'), TYCON_GH_CMD: path.join(none, 'gh') });
   assert.match(r2.out, /\(harness: falta gh .* · harness-team-profile y harness-team-operations: falta az /, r2.out);
 });
+
+// ── un pedido con prioridad en la cola de main ──
+// La prioridad del pedido sale de la ficha que deja `record` de los modos de trabajo, con los modos prendidos (`live: true`), nunca
+// escrita a mano: un repo de git con `origin` en acme/harness y la rama del pedido, el cuadro contestado y el registro.
+// 🔴 Falla con: el pedido con prioridad esperando los 10 minutos, sin «(prioridad, modo …)», con un comando que salta al
+// frente; el del mismo repo re-encolado igual; la retención sin fin; o una llamada que saca a otro de la cola.
+const WMC912 = () => require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
+const OA912 = () => require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
+const GANCHO912 = () => require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
+const ENV912 = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre();
+const git912 = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: ENV912 }).trim();
+/** La ficha de prioridad del pedido de la rama `rama` de acme/harness, escrita por `record` en la casa `home`. */
+function conPrioridad(home, rama, respuesta = 'Urgencia', ahora = Date.now()) {
+  const dir = tmp('spn-912-repo-');
+  git912(dir, 'init', '-q', '-b', 'main');
+  git912(dir, 'config', 'user.name', 'Dev Uno');
+  git912(dir, 'config', 'user.email', 'dev@example.com');
+  git912(dir, 'config', 'commit.gpgsign', 'false');
+  fs.writeFileSync(path.join(dir, 'README.md'), 'hola\n');
+  git912(dir, 'add', '.');
+  git912(dir, 'commit', '-q', '-m', 'base');
+  git912(dir, 'checkout', '-q', '-b', rama);
+  git912(dir, 'remote', 'add', 'origin', 'https://github.com/acme/harness.git');
+  const tree = tmp('spn-912-tree-');
+  const o = { live: true, presencia: null, casa: home, tree, sesion: 'ses-912', cambio: rama, tanda: null, ahora };
+  const c = WMC912().askFor(o);
+  const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: 'ses-912', tool_use_id: 'toolu_912', tool_response: { answers: { [c.pregunta]: respuesta } } };
+  for (const r of GANCHO912().registrosDe(evento, { ahora: ahora - 60000 })) OA912().anotar(home, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
+  const r = WMC912().record({ ...o, repo: fs.realpathSync(dir) });
+  assert.strictEqual(r.ok, true, r.motivo);
+}
+const otroRepo = { platform: 'github', org: 'acme', repo: 'otro' };
+// el pedido con prioridad: listo (aprobado, limpio, en verde), nunca pidió entrar y no está en la cola
+const conPrio = (o = {}) => verde(900, { sourceBranch: 'fix/900', nodeId: 'PR_kw900', reviewDecision: null, mergeStatus: 'CLEAN', ciState: 'SUCCESS', sourceCommit: OID(900), ...o });
+const llamadasDe = () => { const calls = []; const run = (_f, args) => { calls.push(args.join(' ')); return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; }; return { calls, run }; };
+
+test('T18 StuckPr_ConPrioridad_SinEsperarDiezMin @story-9.12 @ac-18', () => {
+  const w = mundo([]);
+  conPrioridad(w.home, 'fix/900');
+  const ahora = Date.now();
+  const dir = fotoDeLaCoordinadora(w, { 'acme/harness': { ok: true, value: [verde(882), conPrio()] } }, 1, ahora);
+  fs.writeFileSync(path.join(dir, 'green-prs.json'), JSON.stringify({ 'acme/harness#882': { estado: 'verde-sin-auto', punta: 'c882', vistoDesde: new Date(ahora - 12 * 60000).toISOString() } }));
+  const r = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora, enLaCola: () => null });
+  // el de prioridad sale ya (lo vio listo recién), primero, con su modo y el comando de hoy: nunca saltar al frente
+  assert.match(r.lines[0], /pedido 900 \(harness\) \(prioridad, modo Urgencia\) listo y sin auto-merge hace 0 min, fuera de la cola/, r.lines.join('\n'));
+  assert.ok(r.lines[0].includes('encolalo con gh pr merge 900 -R acme/harness --merge'), r.lines[0]);
+  assert.doesNotMatch(r.lines.join('\n'), /jump/i, 'el comando es el de hoy, sin saltar al frente');
+  // el otro del mismo repo, listo hace 12 min, espera
+  const otro = r.lines.find((l) => /pedido 882 /.test(l));
+  assert.match(otro, /esperá: primero el pedido 900 \(prioridad, modo Urgencia\); encolalo después/, otro);
+  assert.ok(!otro.includes('gh pr merge 882'), otro);
+  // sin la ficha, todo como hoy: el de 0 min no sale y el de 12 dice cómo encolarlo
+  const w2 = mundo([]);
+  const dir2 = fotoDeLaCoordinadora(w2, { 'acme/harness': { ok: true, value: [verde(882), conPrio()] } }, 1, ahora);
+  fs.writeFileSync(path.join(dir2, 'green-prs.json'), JSON.stringify({ 'acme/harness#882': { estado: 'verde-sin-auto', punta: 'c882', vistoDesde: new Date(ahora - 12 * 60000).toISOString() } }));
+  const hoy = SPN().coordinatorLines({ home: w2.home, tree: w2.tree, now: ahora, enLaCola: () => null });
+  assert.strictEqual(hoy.lines.length, 1, hoy.lines.join('\n'));
+  assert.match(hoy.lines[0], /pedido 882 .*encolalo con gh pr merge 882/);
+});
+
+test('T19 StuckPr_ConPrioridad_RetieneLosDemas @story-9.12 @ac-19', () => {
+  const w = mundo([]);
+  conPrioridad(w.home, 'fix/900');
+  const dir = stateDir(w.home);
+  fs.mkdirSync(dir, { recursive: true });
+  const ahora = Date.now();
+  const repos = [ghRepo, otroRepo];
+  const leidas = (prio) => ({ 'acme/harness': { ok: true, value: [prio, listo(1039, { sourceCommit: OID(1039) })] }, 'acme/otro': { ok: true, value: [listo(1040, { sourceCommit: OID(1040) })] } });
+  // afuera de la cola: el del mismo repo no se re-encola, el del otro repo sí
+  const a = llamadasDe();
+  SPN().reencolarLosListos(dir, repos, leidas(conPrio()), ahora, { run: a.run, env: {}, equipo, home: w.home });
+  assert.ok(a.calls.some((c) => c.includes('PR_kw1040')), a.calls.join('\n'));
+  assert.ok(!a.calls.some((c) => c.includes('PR_kw1039')), 'el del mismo repo espera al de prioridad');
+  const esperan = SPN().paraReencolar(repos, leidas(conPrio()), {}, ahora, { equipo, retenidos: SPN().retencion({ dir, casa: w.home, repos, leidas: leidas(conPrio()), ahora }).porRepo }).esperan;
+  assert.match(esperan.find((e) => /pedido 1039 /.test(e.linea)).linea, /esperá: primero el pedido 900 \(prioridad, modo Urgencia\); encolalo después/);
+  // con el de prioridad adentro de la cola, todo como hoy
+  const b = llamadasDe();
+  SPN().reencolarLosListos(dir, repos, leidas(conPrio({ inQueue: true })), ahora + 60000, { run: b.run, env: {}, equipo, home: w.home });
+  assert.ok(b.calls.some((c) => c.includes('PR_kw1039')), b.calls.join('\n'));
+});
+
+test('T25 StuckPr_ConPrioridad_RetencionTermina @story-9.12 @ac-19', () => {
+  const ahora = Date.now();
+  const casos = [['pasa a borrador', conPrio({ draft: true })], ['queda en rojo', conPrio({ mergeState: 'blocked', mergeStatus: 'BLOCKED', ciState: 'FAILURE' })]];
+  for (const [que, prio] of casos) {
+    const w = mundo([]);
+    conPrioridad(w.home, 'fix/900');
+    const dir = stateDir(w.home);
+    fs.mkdirSync(dir, { recursive: true });
+    const a = llamadasDe();
+    SPN().reencolarLosListos(dir, [ghRepo], { 'acme/harness': { ok: true, value: [prio, listo(1039, { sourceCommit: OID(1039) })] } }, ahora, { run: a.run, env: {}, equipo, home: w.home });
+    assert.ok(a.calls.some((c) => c.includes('PR_kw1039')), `${que}: el del mismo repo vuelve a re-encolarse`);
+  }
+  // una hora listo sin entrar: se lo vio listo hace 61 min (la lectura de fondo lo anotó) y ya no retiene. La ficha es
+  // de antes de esa lectura
+  const w = mundo([]);
+  conPrioridad(w.home, 'fix/900', 'Urgencia', ahora - 62 * 60000);
+  const dir = stateDir(w.home);
+  fs.mkdirSync(dir, { recursive: true });
+  const leidas = { 'acme/harness': { ok: true, value: [conPrio(), listo(1039, { sourceCommit: OID(1039) })] } };
+  const antes = llamadasDe();
+  SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora - 61 * 60000, { run: antes.run, env: {}, equipo, home: w.home });
+  assert.deepStrictEqual(antes.calls, [], 'recién visto listo: retiene');
+  const despues = llamadasDe();
+  SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora, { run: despues.run, env: {}, equipo, home: w.home });
+  assert.ok(despues.calls.some((c) => c.includes('PR_kw1039')), 'a la hora: el del mismo repo se re-encola');
+  fotoDeLaCoordinadora(w, leidas, 1, ahora);
+  const r = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora, enLaCola: () => null });
+  assert.ok(r.lines.includes('⚠️ el pedido 900 con prioridad lleva una hora listo sin encolar: ya no retengo los demás de harness.'), r.lines.join('\n'));
+});
+
+test('T20 StuckPr_ConPrioridad_NoSacaDeLaCola @story-9.12 @ac-20', () => {
+  const w = mundo([]);
+  conPrioridad(w.home, 'fix/900');
+  const dir = stateDir(w.home);
+  fs.mkdirSync(dir, { recursive: true });
+  const ahora = Date.now();
+  const leidas = { 'acme/harness': { ok: true, value: [conPrio(), listo(1039, { sourceCommit: OID(1039), inQueue: true })] } };
+  const a = llamadasDe();
+  SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora, { run: a.run, env: {}, equipo, home: w.home });
+  assert.ok(!a.calls.some((c) => /dequeue|PR_kw1039/i.test(c)), a.calls.join('\n'));
+  fotoDeLaCoordinadora(w, leidas, 1, ahora);
+  const r = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora, enLaCola: () => null });
+  assert.ok(r.lines.some((l) => /pedido 900 .*\(prioridad, modo Urgencia\)/.test(l)), r.lines.join('\n'));
+  assert.ok(!r.lines.some((l) => /1039|sac(á|ar)lo de la cola|dequeue/i.test(l)), r.lines.join('\n'));
+});

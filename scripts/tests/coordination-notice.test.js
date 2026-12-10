@@ -2441,3 +2441,166 @@ test('Huerfanos_Status_LineaPorGrupoYNoMedido', () => {
   assert.strictEqual(C.status({ ...t.opts, noTranscripts: true }).orphans, null);
   assert.strictEqual(C.STATUS_READS.orphans, true);
 });
+
+// ── La prioridad de un modo de trabajo ─────────────────────────────────────────────────────────────────
+// Las fichas las escriben `record` y el gancho del cuadro, prendidos (`live: true`), nunca a mano.
+
+const WMC = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
+const APPROVAL_HOOK = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
+const { claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+const TOOL = { pid: 4242, inicio: 'x' };
+const gitIn = (cwd, ...args) => { const r = spawnSync('git', ['-c', 'maintenance.auto=false', ...args], { cwd, encoding: 'utf8' }); if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`); };
+// los cuatro modos de fábrica: una carpeta del perfil sin `work_modes`
+const fabricTree = () => fs.mkdtempSync(path.join(os.tmpdir(), 'coord-prio-tree-'));
+// el click de la persona en un cuadro, anotado como lo anota el gancho
+function clickIn(home, sid, pregunta, respuesta, at) {
+  const rs = APPROVAL_HOOK.registrosDe({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sid, tool_use_id: `toolu_${Math.random().toString(16).slice(2, 8)}`, tool_response: { answers: { [pregunta]: respuesta } } }, { ahora: at });
+  for (const r of rs) OA.anotar(home, { ...r, herramienta: TOOL });
+  return rs;
+}
+/** Una sesión que eligió `respuesta` para su cambio a la hora `at`: un repo en su rama y el registro de `record`. */
+function chose(t, sid, respuesta, at) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coord-prio-repo-'));
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  gitIn(dir, 'checkout', '-q', '-b', `wt/${sid}`);
+  gitIn(dir, 'remote', 'add', 'origin', `https://github.com/acme/${sid}.git`);
+  const tree = fabricTree();
+  const o = { live: true, presencia: null, casa: t.home, tree, sesion: sid, cambio: `wt/${sid}`, ahora: at };
+  clickIn(t.home, sid, WMC.askFor(o).pregunta, respuesta, at - 60000);
+  const r = WMC.record({ ...o, repo: dir });
+  assert.strictEqual(r.ok, true, r.motivo);
+  return r;
+}
+/** Una tarea que la coordinadora `coord` propuso y el dev contestó con `respuesta` a la hora `at`: su id. */
+function task(t, coord, encargo, respuesta, at) {
+  const tree = fabricTree();
+  const p = WMC.proposeModes({ casa: t.home, tree, sesion: coord, tasks: [{ task: encargo, mode: 'improvement', why: 'por qué' }], ahora: at - 60000, live: true });
+  assert.strictEqual(p.ok, true, p.motivo);
+  const rs = clickIn(t.home, coord, p.cuadros[0].questions[0].question, respuesta, at);
+  APPROVAL_HOOK.fichasDeTareas(t.home, rs, { live: true, tree });
+  return p.tareas[0].id;
+}
+/** La máquina de prueba para `open`: la de siempre, con la transcripción de la coordinadora (su modo de permisos). */
+function openToy() {
+  const t = toy();
+  t.root = fs.realpathSync(t.root);
+  const dir = path.join(claudeDir(t.home), 'projects', t.root.replace(/[^A-Za-z0-9-]/g, '-'));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${COORD}.jsonl`), `${JSON.stringify({ type: 'user', permissionMode: 'bypassPermissions', message: { content: 'hola' } })}\n`);
+  const repos = path.join(t.root, 'repos');
+  fs.mkdirSync(repos);
+  const script = path.join(t.root, 'launcher.js');
+  fs.writeFileSync(script, '');
+  t.openOpts = { ...t.opts, env: { TYCON_REPOS_ROOT: repos, CLAUDE_CODE_SESSION_ID: COORD }, cwd: t.root, launcher: { bin: process.execPath, prefix: [script] }, wmc: { ...WMC, LIVE: true } };
+  return t;
+}
+const tareaFile = (t, id) => path.join(stateDir(t.home), 'work-mode-choices', 'tareas', `${id}.json`);
+
+test('T8 Coordination_Open_PrioridadPrimero @story-9.12 @ac-8 @ac-17: con una tarea con prioridad esperando, open sólo abre ésa; las huérfanas no frenan', () => {
+  const t = openToy();
+  const urgente = task(t, COORD, 'arreglar el cobro', 'Urgencia', mins(50));
+  const mejora = task(t, COORD, 'pulir el menú', 'Mejora', mins(40));
+  const niega = /^hay una tarea con prioridad esperando lugar: «arreglar el cobro» \(modo Urgencia, desde \d\d:\d\d\): abrila primero con --mode-choice ([0-9a-f]{12})/;
+  const sin = C.open({ ...t.openOpts, name: 'n1', task: 'otra cosa' });
+  assert.strictEqual(sin.ok, false);
+  assert.match(sin.message, niega);
+  assert.strictEqual(sin.message.match(niega)[1], urgente);
+  const otra = C.open({ ...t.openOpts, name: 'n1', task: 'el menú', modeChoice: mejora });
+  assert.strictEqual(otra.ok, false);
+  assert.match(otra.message, niega);
+  assert.ok(fs.existsSync(tareaFile(t, urgente)), 'la tarea sigue esperando');
+  const abre = C.open({ ...t.openOpts, name: 'n2', task: 'el cobro', modeChoice: urgente });
+  assert.strictEqual(abre.ok, true, abre.message);
+  assert.ok(!fs.existsSync(tareaFile(t, urgente)), 'abierta, su ficha no está');
+  assert.ok(fs.existsSync(tareaFile(t, mejora)), 'la otra queda');
+  // dos con prioridad: va la de la elección más vieja (criterio 17)
+  const t2 = openToy();
+  const vieja = task(t2, COORD, 'la vieja', 'Urgencia', mins(80));
+  const nueva = task(t2, COORD, 'la nueva', 'Urgencia', mins(30));
+  const r2 = C.open({ ...t2.openOpts, name: 'n1', task: 'la nueva', modeChoice: nueva });
+  assert.strictEqual(r2.ok, false);
+  assert.match(r2.message, new RegExp(`«la vieja» .*--mode-choice ${vieja}`));
+  // huérfanas: de otra coordinadora, o sin su propuesta; no frenan, open abre y las nombra
+  const t3 = openToy();
+  const ajena = task(t3, 'coord-otra', 'de la otra', 'Urgencia', mins(50));
+  const sinPropuesta = task(t3, COORD, 'sin propuesta', 'Urgencia', mins(45));
+  fs.rmSync(path.join(stateDir(t3.home), 'work-mode-choices', 'proposals', `${sinPropuesta}.json`));
+  const r3 = C.open({ ...t3.openOpts, name: 'n1', task: 'lo pedido' });
+  assert.strictEqual(r3.ok, true, r3.message);
+  assert.match(r3.message, new RegExp(`la tarea «de la otra» con prioridad ya no se puede abrir \\(es de otra coordinadora \\(coord-otra\\)\\): descartala con drop-mode-task ${ajena} --why "…"`));
+  assert.match(r3.message, new RegExp(`la tarea «sin propuesta» con prioridad ya no se puede abrir \\(ya no tiene su propuesta\\): descartala con drop-mode-task ${sinPropuesta} --why "…"`));
+});
+
+test('T9 Coordination_Open_TopeNoCorta @story-9.12 @ac-9: en el tope no abre ni detiene a nadie; dice que la tarea va primero', () => {
+  const t = openToy();
+  fs.writeFileSync(path.join(t.home, '.claude', 'tycon.json'), JSON.stringify({ coordination: { max_working: 2 } }));
+  busy(t, 's-a', 'Uno', 30);
+  busy(t, 's-b', 'Dos', 20);
+  const urgente = task(t, COORD, 'arreglar el cobro', 'Urgencia', mins(50));
+  const antes = fs.readdirSync(path.join(t.home, '.claude', 'sessions')).sort();
+  const r = C.open({ ...t.openOpts, name: 'n1', task: 'el cobro', modeChoice: urgente });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.message, /^Ya hay \d+ trabajando y el tope es 2 .*: no la abrí, espera su turno\. «arreglar el cobro» \(prioridad, modo Urgencia\) va primero cuando se libere un lugar\.$/);
+  assert.deepStrictEqual(fs.readdirSync(path.join(t.home, '.claude', 'sessions')).sort(), antes, 'ninguna sesión detenida ni cerrada');
+  assert.ok(fs.existsSync(tareaFile(t, urgente)));
+});
+
+test('T10 Coordination_DropModeTask @story-9.12 @ac-10: con motivo la descarta y lo anota; sin motivo no', () => {
+  const t = openToy();
+  const urgente = task(t, COORD, 'arreglar el cobro', 'Urgencia', mins(50));
+  const sin = C.dropModeTask({ ...t.openOpts, id: urgente });
+  assert.strictEqual(sin.ok, false);
+  assert.match(sin.message, /--why/);
+  assert.ok(fs.existsSync(tareaFile(t, urgente)), 'sin motivo no la descarta');
+  const con = C.dropModeTask({ ...t.openOpts, id: urgente, why: 'ya no hace falta' });
+  assert.strictEqual(con.ok, true, con.message);
+  assert.ok(!fs.existsSync(tareaFile(t, urgente)));
+  const log = fs.readFileSync(path.join(t.state, 'gates.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const d = log.find((x) => x.name === 'mode-task-dropped');
+  assert.ok(d, 'gates.log anota mode-task-dropped');
+  assert.strictEqual(d.id, urgente);
+  assert.strictEqual(d.encargo, 'arreglar el cobro');
+  assert.strictEqual(d.sesion, COORD);
+  assert.strictEqual(d.why, 'ya no hace falta');
+  // y open vuelve a abrir lo demás
+  assert.strictEqual(C.open({ ...t.openOpts, name: 'n1', task: 'otra cosa' }).ok, true);
+  // por la consola, sin --why sale 1
+  const cli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'coordination.js'), 'drop-mode-task', 'abcdefabcdef'], { encoding: 'utf8', env: { ...process.env, HOME: t.home, USERPROFILE: t.home, CLAUDE_CODE_SESSION_ID: COORD } });
+  assert.notStrictEqual(cli.status, 0);
+  assert.match(`${cli.stdout}${cli.stderr}`, /--why/);
+});
+
+test('T11 CapNotice_TareaConPrioridad @story-9.12 @ac-11: en el tope y con lugar, el aviso nombra la tarea; el freno de la máquina vacía también', () => {
+  const t = toy();
+  fs.writeFileSync(path.join(t.home, '.claude', 'tycon.json'), JSON.stringify({ coordination: { max_working: 2 } }));
+  busy(t, 's-a', 'Uno', 30);
+  busy(t, 's-b', 'Dos', 20);
+  task(t, COORD, 'arreglar el cobro', 'Urgencia', mins(50));
+  assert.match(C.capNotice(t.opts), /^Coordinación: cuando se libere un lugar, va primero «arreglar el cobro» \(prioridad, modo Urgencia, desde \d\d:\d\d\)\.$/m);
+  const t2 = toy();
+  const id2 = task(t2, COORD, 'arreglar el cobro', 'Urgencia', mins(50));
+  const n2 = C.capNotice(t2.opts);
+  assert.match(n2, new RegExp(`^Coordinación: hay lugar: abrí «arreglar el cobro» \\(prioridad\\) con open --mode-choice ${id2}\\.$`, 'm'), n2);
+  // el freno de no dejar la máquina vacía nombra la tarea, sin leer el tablero
+  const f = C.fillCheck({ ...t2.opts, cwd: t2.root, readMemory: () => ({ pct: 80, why: null }), reviewLoad: () => null });
+  assert.strictEqual(f.block, true, f.why);
+  assert.match(f.reason, new RegExp(`tarea con prioridad: «arreglar el cobro» \\(modo Urgencia\\): open --mode-choice ${id2}`));
+  assert.doesNotMatch(f.reason, /historia lista/);
+});
+
+test('T12 CapNotice_FilaDelTurno_PrioridadPrimero @story-9.12 @ac-12: las de prioridad primero, por la hora de su elección', () => {
+  const t = toy();
+  waitNote(t, 's-sin', 'SinPrioridad', 60);
+  waitNote(t, 's-p950', 'Elegida950', 55);
+  waitNote(t, 's-p940', 'Elegida940', 52);
+  chose(t, 's-p950', 'Urgencia', mins(70));
+  chose(t, 's-p940', 'Urgencia', mins(80));
+  const s = C.status({ ...t.opts, noTranscripts: true });
+  assert.deepStrictEqual(C.turnQueue(s, COORD, null).map((x) => x.session), ['Elegida940', 'Elegida950', 'SinPrioridad']);
+  assert.match(C.capNotice(t.opts), /no corre ninguna suite completa y hay 3 esperando turno: dale el «arrancá» a Elegida940: heavy-turn\.js grant --to s-p940\./);
+  // sin fichas, el orden de hoy
+  const t2 = toy();
+  waitNote(t2, 's-sin', 'SinPrioridad', 60);
+  waitNote(t2, 's-p950', 'Elegida950', 55);
+  assert.deepStrictEqual(C.turnQueue(C.status({ ...t2.opts, noTranscripts: true }), COORD, null).map((x) => x.session), ['SinPrioridad', 'Elegida950']);
+});

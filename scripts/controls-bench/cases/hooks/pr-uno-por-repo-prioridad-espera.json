@@ -1,0 +1,43 @@
+{
+  "_por_que": "Story 9.12: una tarea con prioridad a la que frenó una construcción en curso deja su espera en coordination/pr-waits/. Mientras esa espera valga (su sesión viva, de menos de una hora y con la prioridad vigente al leerla), otra sesión sin prioridad no abre un pedido en ese repo aunque nada construya: si no, el lugar que libera la construcción se lo gana cualquiera y la tarea con prioridad vuelve a esperar. La ficha de prioridad la escribe `record` de la 9.5 con los modos prendidos, nunca a mano.",
+  "hooks": [
+    {
+      "hook": "pr-one-per-repo-guard.js",
+      "script": "${TCG}/scripts/hooks/pr-one-per-repo-guard.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "espera-con-prioridad-frena-a-la-sin-prioridad",
+          "type": "must-block",
+          "so": ["linux", "darwin"],
+          "__so": "Como los demás casos de este freno: el `az` de mentira es un guion de shell, que Node no lanza como ejecutable en Windows.",
+          "__doc": "Con nada construyendo en el repo (el `az` de mentira contesta la lista vacía), la sesión Otra, sin prioridad, frena porque la sesión Prio espera para abrir el suyo. Las dos sesiones viven con el pid 1, que siempre existe.",
+          "files": {
+            "ficha.js": "const [root, casa, repo, sesion] = process.argv.slice(2);\nconst p = require('path');\nconst fs = require('fs');\nconst WMC = require(p.join(root, 'scripts/lib/work-mode-choice.js'));\nconst HOOK = require(p.join(root, 'scripts/hooks/owner-approval-record.js'));\nconst oa = require(p.join(root, 'scripts/lib/owner-approvals.js'));\nconst cambio = require('child_process').execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();\nconst ahora = Date.now();\nconst o = { live: true, presencia: null, casa, tree: fs.mkdtempSync(p.join(require('os').tmpdir(), 'banco912-')), sesion, cambio, tanda: null, ahora };\nconst c = WMC.askFor(o);\nconst ev = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: 'toolu_banco912', tool_response: { answers: { [c.pregunta]: 'Urgencia' } } };\nfor (const r of HOOK.registrosDe(ev, { ahora: ahora - 60000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });\nconst r = WMC.record({ ...o, repo: fs.realpathSync(repo) });\nif (!r.ok) { console.error(r.motivo); process.exit(1); }\nconst origen = 'azure/acme/totora/frontend';\nconst h = require('crypto').createHash('sha256').update(origen).digest('hex').slice(0, 16);\nconst esperas = p.join(require(p.join(root, 'scripts/setup/harness/tycon-home.js')).stateDir(casa), 'coordination', 'pr-waits');\nfs.mkdirSync(esperas, { recursive: true });\nfs.writeFileSync(p.join(esperas, `${h}-${sesion}.json`), JSON.stringify({ sid: sesion, origen, desde: new Date().toISOString() }));\nconst ses = p.join(require(p.join(root, 'skills/tycon-pipeline/scripts/lib/state-dir.js')).claudeDir(casa), 'sessions');\nfs.mkdirSync(ses, { recursive: true });\nfor (const [sid, name] of [[sesion, 'Prio'], ['ses-otra', 'Otra']]) fs.writeFileSync(p.join(ses, `${sid}.json`), JSON.stringify({ pid: 1, sessionId: sid, name, nameSource: 'user', status: 'idle' }));\n"
+          },
+          "setup": [
+            "mkdir -p bin && printf '#!/bin/sh\\nif [ \"$2\" = pr ] && [ \"$3\" = list ]; then echo \"[]\"; else echo \"[]\"; fi\\n' > bin/az && chmod +x bin/az",
+            "git init -q -b main clon && git -C clon -c user.email=b@b -c user.name=b -c commit.gpgsign=false commit -q --allow-empty -m base && git -C clon checkout -q -b wt/prio && git -C clon remote add origin https://dev.azure.com/acme/Totora/_git/FrontEnd",
+            "\"${NODE}\" ficha.js \"$TCG\" \"$HOME\" clon ses-prio"
+          ],
+          "env": {
+            "TYCON_PR_ONE_PER_REPO": "1",
+            "PATH": "${FIXTURE}/bin:/usr/bin:/bin"
+          },
+          "stdin": {
+            "tool_name": "Bash",
+            "session_id": "ses-otra",
+            "tool_input": {
+              "command": "az repos pr create --org https://dev.azure.com/acme --project Totora --repository FrontEnd --source-branch feat/otra --target-branch main --title t"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": ["una tarea con prioridad espera para abrir su pedido en este repo: Prio, desde [0-9]{2}:[0-9]{2}", "Cómo seguir:"]
+          }
+        }
+      ]
+    }
+  ]
+}

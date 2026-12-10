@@ -1395,3 +1395,82 @@ test('HT-T693 Holders_MuestraLaReserva_Y_ReserveNoPisaUnaAjenaSinReplace @T-693'
   fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ ...saved(), at: saved().at - HT.RESERVE_MS - 60000 }));
   assert.match(cli('holders').stdout, /reserva para «pase T-649» de Ana .*vencida a las \d\d:\d\d sin soltarse/);
 });
+
+// ── La prioridad de un modo de trabajo ─────────────────────────────────────────────────────────────────
+// La ficha de la sesión con prioridad la escribe `record` prendido, con el click anotado como lo anota el gancho.
+const WMC = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
+const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
+const APPROVAL_HOOK = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
+/** `sid` eligió Urgencia para su cambio hace `minutesAgo` minutos: un repo en su rama y el registro con su ficha. */
+function withPriority(m, sid, minutesAgo) {
+  const at = Date.now() - minutesAgo * 60000;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ht-prio-'));
+  for (const a of [['init', '-q', '-b', 'main'], ['checkout', '-q', '-b', `wt/${sid}`], ['remote', 'add', 'origin', `https://github.com/acme/${sid}.git`]]) {
+    assert.strictEqual(spawnSync('git', a, { cwd: dir }).status, 0);
+  }
+  const o = { live: true, presencia: null, casa: m.home, tree: fs.mkdtempSync(path.join(os.tmpdir(), 'ht-tree-')), sesion: sid, cambio: `wt/${sid}`, ahora: at };
+  const pregunta = WMC.askFor(o).pregunta;
+  for (const r of APPROVAL_HOOK.registrosDe({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sid, tool_use_id: `t-${sid}`, tool_response: { answers: { [pregunta]: 'Urgencia' } } }, { ahora: at - 60000 })) OA.anotar(m.home, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
+  const r = WMC.record({ ...o, repo: dir });
+  assert.strictEqual(r.ok, true, r.motivo);
+}
+/** `sid` espera su pase adversarial: quieta, con el pase pedido y sin lanzar. */
+function owesPass(m, sid, name) {
+  fs.writeFileSync(path.join(m.home, '.claude', 'sessions', `${sid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid, name, nameSource: 'user', status: 'idle', statusUpdatedAt: Date.now(), cwd: m.root }));
+  fs.mkdirSync(path.join(stateDir(m.home), 'active'), { recursive: true });
+  fs.writeFileSync(path.join(stateDir(m.home), 'active', `${sid}.json`), JSON.stringify({ sessionId: sid, storyId: '9.99', stepsPending: ['adversarial-pass'], adversarialGate: { run: true }, lastTouch: new Date().toISOString() }));
+}
+
+test('T13 HeavyTurn_Grant_PrioridadPrimero @story-9.12 @ac-13 @ac-17: con una sesión con prioridad en la fila, el «arrancá» va primero para ella', () => {
+  const m = toy();
+  addSession(m, 's-pri', 'Pri');
+  addSession(m, 's-pri2', 'PriNueva');
+  HT.noteWait(m.home, 's-uma', 'suite completa', Date.now() - 30 * 60000);
+  HT.noteWait(m.home, 's-pri', 'suite completa', Date.now() - 5 * 60000);
+  HT.noteWait(m.home, 's-pri2', 'suite completa', Date.now() - 4 * 60000);
+  withPriority(m, 's-pri', 40);
+  withPriority(m, 's-pri2', 20);
+  const otra = grantAs(m, COORD, 's-uma');
+  assert.strictEqual(otra.code, 2, otra.message);
+  assert.match(otra.message, /^en la fila hay una sesión con prioridad: Pri \(modo Urgencia, desde \d\d:\d\d\): el «arrancá» va primero para ella/);
+  assert.strictEqual(grantAs(m, COORD, 's-pri2').code, 2, 'la de prioridad más nueva tampoco (criterio 17)');
+  assert.ok(!fs.existsSync(coordFile(m, 'suite-grant.json')) || JSON.parse(fs.readFileSync(coordFile(m, 'suite-grant.json'), 'utf8')).to !== 's-uma');
+  const ella = grantAs(m, COORD, 's-pri');
+  assert.strictEqual(ella.code, 0, ella.message);
+  assert.match(ella.message, /«arrancá» para Pri/);
+  // por la consola: el mismo freno (el módulo cargado entero aunque coordination.js lo pida de vuelta)
+  const m2 = toy();
+  installed(m2);
+  addSession(m2, 's-pri', 'Pri');
+  HT.noteWait(m2.home, 's-uma', 'suite completa', Date.now() - 30 * 60000);
+  HT.noteWait(m2.home, 's-pri', 'suite completa', Date.now() - 5 * 60000);
+  withPriority(m2, 's-pri', 40);
+  const cli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'), 'grant', '--to', 's-uma'], { env: { ...machineEnv(m2), CLAUDE_CODE_SESSION_ID: COORD }, encoding: 'utf8' });
+  assert.strictEqual(cli.status, 2, `${cli.stdout}${cli.stderr}`);
+  assert.match(cli.stderr, /sesión con prioridad: Pri/);
+  // sin fichas, como hoy
+  const m3 = toy();
+  HT.noteWait(m3.home, 's-uma', 'suite completa', Date.now() - 30 * 60000);
+  assert.strictEqual(grantAs(m3, COORD, 's-uma').code, 0);
+});
+
+test('T14 HeavyTurn_Reserve_PrioridadPrimero @story-9.12 @ac-14: con una sesión con prioridad esperando su pase, la reserva es para ella', () => {
+  const m = toy();
+  owesPass(m, 's-pri', 'Pri');
+  withPriority(m, 's-pri', 40);
+  const reserve = (to) => HT.reserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, what: 'pase adversarial', ...(to ? { to } : {}) });
+  const sinTo = reserve();
+  assert.strictEqual(sinTo.code, 2, sinTo.message);
+  assert.match(sinTo.message, /el turno es para Pri/);
+  assert.strictEqual(reserve('s-uma').code, 2);
+  const ella = reserve('s-pri');
+  assert.strictEqual(ella.code, 0, ella.message);
+  // por la consola
+  const m2 = toy();
+  installed(m2);
+  owesPass(m2, 's-pri', 'Pri');
+  withPriority(m2, 's-pri', 40);
+  const cli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'), 'reserve', '--for', 'revisores'], { env: { ...machineEnv(m2), CLAUDE_CODE_SESSION_ID: COORD }, encoding: 'utf8' });
+  assert.strictEqual(cli.status, 2, `${cli.stdout}${cli.stderr}`);
+  assert.match(cli.stderr, /el turno es para Pri/);
+});

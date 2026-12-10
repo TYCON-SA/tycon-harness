@@ -147,3 +147,13 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 **Quién la usa:** `pipeline.js start`, `marker.js adhoc set`, `coordination.js open` y `harness.js sign work-mode`, detrás de `LIVE`.
 
 **Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
+
+## scripts/lib/work-priority.js — la prioridad de un modo
+
+**Qué es:** Lee si un modo con prioridad pasa primero. `record` deja una ficha por cada cambio y tanda; el gancho del cuadro de la coordinadora deja otra por cada tarea que todavía no tiene sesión. Responde tres preguntas: si una sesión tiene prioridad, si la tiene un pedido y qué tareas esperan sesión. Cada ficha vale 12 horas. **Apagado:** sin fichas (los modos tienen `LIVE` en `false`), todo hace lo de siempre.
+
+**Por qué existe:** Para que una urgencia no espere detrás de lo que llegó antes: va primero en la próxima sesión, en el turno pesado, en la cola de main y en el freno de un pedido por repo. Lo que ya corre no se corta.
+
+**Quién la usa:** `coordination.js` (`open`, el aviso, la fila del turno, `drop-mode-task`), `heavy-turn.js` (`grant` y `reserve`), `stuck-pr-notice.js` y `pr-one-per-repo-guard.js`.
+
+**Dónde se prueba:** `scripts/tests/work-priority.test.js`, `coordination-notice.test.js`, `heavy-turn.test.js`, `stuck-pr-notice.test.js`, `pr-one-per-repo-guard.test.sh` y el caso del banco `pr-uno-por-repo-prioridad-espera.json`
