@@ -494,7 +494,8 @@ box for a task that has no session yet. It lasts 12 hours from the choice. It ap
   coordinator do not hold anyone back; with no designated coordinator, none does and they expire on their own.
 - **The heavy turn.** The «arrancá» and the reservation only go to the oldest session with priority in the queue; so
   does the adversarial pass turn. A session with priority that owes its pass and has been idle for an hour gives up the
-  turn, like the other waits: it keeps its priority, and when it moves again it gets first place back.
+  turn, like the other waits: it keeps its priority, and when it moves again it gets first place back. The hour only
+  runs while the turn is free for it: waiting for another session to finish does not count.
 - **The main queue** (the repos the harness declares). A ready pull request with priority is reported right away,
   without waiting the 10 minutes, and the others of its repo wait until it gets in. It never jumps to the front of the
   queue or takes anyone out: it goes in behind what is already running. If it has been ready for an hour without

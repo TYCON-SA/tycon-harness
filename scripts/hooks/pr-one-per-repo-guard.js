@@ -303,17 +303,18 @@ function wp912() {
 }
 /** La sesión del evento, si sirve de nombre de archivo. */
 function sesionSegura() { return typeof sesion === 'string' && /^[\w-]{1,100}$/.test(sesion) ? sesion : null; }
-/** La prioridad de la sesión del evento, una vez por corrida. */
-function prioridadMia() {
-  if (prioridadMia.v !== undefined) return prioridadMia.v;
-  prioridadMia.v = null;
+/** La prioridad de la sesión del evento en el repo `origen` (la de un cambio suyo en ese repo), una vez por repo y corrida. */
+function prioridadMia(origen) {
+  const vistas = prioridadMia.v || (prioridadMia.v = new Map());
+  if (vistas.has(origen)) return vistas.get(origen);
+  vistas.set(origen, null);
   if (!wp912() || !sesionSegura()) return null;
   try {
-    const p = wp912().ofSession({ casa: require('os').homedir(), sid: sesionSegura() });
+    const p = wp912().ofSession({ casa: require('os').homedir(), sid: sesionSegura(), origen });
     if (p.problema) console.error(`[pr-uno-por-repo] ${p.problema}: no cuenta como prioridad.`);
-    prioridadMia.v = p.prioridad ? p : null;
+    vistas.set(origen, p.prioridad ? p : null);
   } catch (e) { console.error(`[pr-uno-por-repo] no pude leer la prioridad de esta sesión (${String((e && e.message) || e).slice(0, 80)}).`); }
-  return prioridadMia.v;
+  return vistas.get(origen);
 }
 function carpetaDeEsperas() { return require('path').join(require('../setup/harness/tycon-home.js').stateDir(require('os').homedir()), 'coordination', 'pr-waits'); }
 function huellaDelRepo(origen) { return require('crypto').createHash('sha256').update(String(origen)).digest('hex').slice(0, 16); }
@@ -357,17 +358,16 @@ function prioridadDelRepo(origen, construye) {
     let w;
     try { w = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { console.error(`[pr-uno-por-repo] no pude leer la espera ${n} (${e.code || 'no es JSON'}): no la cuento.`); continue; }
     const desde = Date.parse(w && w.desde);
-    // la prioridad cuenta sólo en el repo de su cambio: la de otro repo no frena acá
-    const suya = w && typeof w.sid === 'string' ? WP.ofSession({ casa, sid: w.sid, now: ahora }) : null;
+    // la prioridad cuenta sólo en el repo de un cambio suyo: la de otro repo no frena acá
+    const suya = w && typeof w.sid === 'string' ? WP.ofSession({ casa, sid: w.sid, now: ahora, origen }) : null;
     const vale = w && w.origen === origen && Number.isFinite(desde) && ahora - desde >= 0 && ahora - desde < 3600000
-      && suya && WP.sesionViva(casa, w.sid) && suya.prioridad === true && suya.origen === origen;
+      && suya && WP.sesionViva(casa, w.sid) && suya.prioridad === true;
     if (!vale) { try { fs.rmSync(f, { force: true }); } catch { /* se vuelve a descartar en la próxima */ } continue; }
     validas.push({ sid: w.sid, desde });
   }
   validas.sort((a, b) => a.desde - b.desde);
   const primera = validas[0];
-  const propia = prioridadMia();
-  const yo = propia && propia.origen === origen ? propia : null;
+  const yo = prioridadMia(origen);
   const mia = me ? path.join(dir, `${h}-${me}.json`) : null;
   const antes = primera && primera.sid !== me ? primera : null;
   // la sesión con prioridad frenada (por una construcción o por la espera de otra más vieja) anota la suya, que conserva

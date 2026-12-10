@@ -2675,6 +2675,50 @@ test('R4 PaseConPrioridad_UnaHoraQuieta_CedeElTurno @story-9.12 @ac-13 @ac-14 @a
   assert.strictEqual(C.priorityHead(t.opts).sid, 's-pri');
 });
 
+// 🔴 mutación: contar la hora quieta desde que quedó quieta, con el turno ocupado por otra, le saca el lugar mientras espera.
+test('R6 PaseConPrioridad_HoraQuieta_SoloConElTurnoLibre @story-9.12 @ac-16: esperar a otra no le cuenta; la hora corre desde que el turno se libera', () => {
+  const t = toy();
+  waitNote(t, 's-uma', 'Uma', 30);
+  owesPassWithPriority(t, 's-pri', 'Pri', 70);
+  // otra corre un portón: el turno está ocupado y Pri no cede aunque lleve una hora y diez quieta
+  session(t, 's-ana', 'Ana', { status: 'busy', statusUpdatedAt: mins(5) });
+  gate(t, process.pid, 's-ana', 'Ana', '40 suites de repo', 80);
+  assert.strictEqual((C.priorityHead(t.opts) || {}).sid, 's-pri');
+  assert.doesNotMatch(C.capNotice(t.opts) || '', /ya no retiene el turno pesado/);
+  // termina el portón: el turno se libera ahora y la hora empieza a correr
+  fs.rmSync(path.join(t.state, 'coordination', 'gates'), { recursive: true, force: true });
+  assert.strictEqual((C.priorityHead(t.opts) || {}).sid, 's-pri');
+  assert.strictEqual((C.priorityHead({ ...t.opts, now: NOW + 59 * 60000 }) || {}).sid, 's-pri');
+  // una hora con el turno libre y sin moverse: cede
+  assert.strictEqual(C.priorityHead({ ...t.opts, now: NOW + 61 * 60000 }), null);
+});
+
+// 🔴 mutación: elegir la cabeza sólo entre las quietas: la que se despierta a lanzar su pase siempre ve a la otra adelante.
+test('R5 AdversarialTurn_DosConPrioridad_NoSeFrenanEntreSi @story-9.12 @ac-15 @ac-17: la de elección más vieja lanza su pase; la reserva a su nombre no la frena', () => {
+  const t = toy();
+  owesPassWithPriority(t, 's-vieja', 'Vieja', 50);
+  owesPassWithPriority(t, 's-nueva', 'Nueva', 20);
+  // null es «el turno libre es suyo»
+  const turnoDe = (sid) => C.adversarialTurn({ home: t.home, arnes: t.arnes, now: NOW, sessionId: sid, env: {} }) || {};
+  // Vieja se despierta (trabaja) y pregunta: Nueva no la frena
+  session(t, 's-vieja', 'Vieja', { kind: 'bg', status: 'busy', statusUpdatedAt: mins(0) });
+  assert.ok(!turnoDe('s-vieja').priority_wait, JSON.stringify(turnoDe('s-vieja')));
+  // Nueva despierta con Vieja quieta: espera a Vieja
+  session(t, 's-vieja', 'Vieja', { kind: 'bg', status: 'idle', statusUpdatedAt: mins(10) });
+  session(t, 's-nueva', 'Nueva', { kind: 'bg', status: 'busy', statusUpdatedAt: mins(0) });
+  assert.strictEqual((turnoDe('s-nueva').priority_wait || {}).session, 'Vieja');
+  // con el turno reservado a su nombre, nadie la frena
+  const r = HT.reserve({ home: t.home, arnes: t.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, what: 'pase adversarial', to: 's-vieja', now: NOW });
+  assert.strictEqual(r.ok, true, r.message);
+  session(t, 's-vieja', 'Vieja', { kind: 'bg', status: 'busy', statusUpdatedAt: mins(0) });
+  assert.ok(!turnoDe('s-vieja').priority_wait);
+  // 🔴 mutación: con la reserva ya dada, el aviso vuelve a pedir «reservale el turno»
+  session(t, 's-vieja', 'Vieja', { kind: 'bg', status: 'idle', statusUpdatedAt: mins(2) });
+  const n = C.capNotice(t.opts) || '';
+  assert.doesNotMatch(n, /reservale el turno a Vieja/, n);
+  assert.match(n, /el turno ya está reservado para el pase de Vieja: avisale que lo lance/, n);
+});
+
 // 🔴 mutación: comparar la tarea con quien llama (y no con la designada) deja abrir a otra sesión y le propone descartarla.
 test('R3 Open_DropModeTask_SoloLaDesignada @story-9.12 @ac-8 @ac-10: otra sesión no abre ni descarta; sin designada, ninguna tarea frena', () => {
   const t = openToy();
@@ -2683,7 +2727,7 @@ test('R3 Open_DropModeTask_SoloLaDesignada @story-9.12 @ac-8 @ac-10: otra sesió
   for (const extra of [{}, { modeChoice: urgente }]) {
     const r = C.open({ ...otra, name: 'n1', task: 'otra cosa', ...extra });
     assert.strictEqual(r.ok, false, r.message);
-    assert.match(r.message, new RegExp(`«arreglar el cobro» .*: la abre la coordinadora designada \\(${COORD}\\)\\. No abrí lo pedido\\.`));
+    assert.match(r.message, /«arreglar el cobro» .*: la abre la coordinadora designada \(Coordinadora\)\. No abrí lo pedido\./);
     assert.doesNotMatch(r.message, /drop-mode-task/);
   }
   const d = C.dropModeTask({ ...otra, id: urgente, why: 'no hace falta' });
@@ -2702,4 +2746,12 @@ test('R3 Open_DropModeTask_SoloLaDesignada @story-9.12 @ac-8 @ac-10: otra sesió
   const d2 = C.dropModeTask({ ...t2.openOpts, id: id2, why: 'x' });
   assert.strictEqual(d2.ok, false);
   assert.match(d2.message, /No hay una coordinadora designada/);
+  // 🔴 mutación: no mirar si la designada vive deja su tarea frenando todo open hasta 12 horas
+  const t3 = openToy();
+  task(t3, COORD, 'la de la cerrada', 'Urgencia', mins(50));
+  session(t3, COORD, 'Coordinadora', { pid: deadPid() });
+  const r3 = C.open({ ...t3.openOpts, name: 'n1', task: 'otra cosa' });
+  assert.strictEqual(r3.ok, true, r3.message);
+  assert.match(r3.message, /«la de la cerrada» con prioridad ya no se puede abrir \(la coordinadora designada se cerró\): la descarta la coordinadora designada, o vence sola a las 12 horas\./);
+  assert.match(C.dropModeTask({ ...t3.openOpts, id: '0123456789ab', why: 'x' }).message, /La coordinadora designada se cerró/);
 });

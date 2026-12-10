@@ -490,7 +490,8 @@ cuatro lugares:
   coordinadora no frenan; sin designada, ninguna frena y vencen solas.
 - **El turno pesado.** El «arrancá» y la reserva sólo van para la sesión con prioridad más vieja de la fila; el turno del
   pase adversarial también. Una sesión con prioridad que debe su pase y lleva una hora quieta cede el turno, como las
-  otras esperas: no pierde la prioridad, y cuando vuelve a moverse recupera el primer lugar.
+  otras esperas: no pierde la prioridad, y cuando vuelve a moverse recupera el primer lugar. La hora corre sólo con el
+  turno libre para ella: esperar a que termine otra no le cuenta.
 - **La cola de main** (los repos que declara el arnés). Un pedido con prioridad listo se avisa ya, sin esperar los 10
   minutos, y los demás de su repo esperan a que entre. Nunca salta al frente de la cola ni saca a nadie: entra detrás de
   lo que ya corre. Si lleva una hora listo sin entrar, deja de retener a los demás y se dice.

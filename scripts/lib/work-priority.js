@@ -210,7 +210,8 @@ const masNueva = (xs, de) => xs.slice().sort((a, b) => de(b) - de(a))[0] || null
 
 /**
  * La prioridad de una sesión viva: la ficha más reciente con esa `sesion`, de menos de 12 horas, cuya carpeta sigue en
- * la rama del cambio. `problema` dice lo que no se pudo leer (no cuenta, no frena).
+ * la rama del cambio; con `origen`, la de un cambio de ese repo. `problema` dice lo que no se pudo leer (no cuenta, no
+ * frena).
  */
 function ofSession(o = {}) {
   const casa = casaDe(o);
@@ -220,7 +221,8 @@ function ofSession(o = {}) {
   // el mismo texto para cualquier sesión o pedido: quien junta los problemas dice cada archivo roto una sola vez
   const problema = problemas.length ? `no pude leer fichas de prioridad (${problemas.join('; ')})` : null;
   if (!sid) return { ...NADA, problema };
-  const suyas = fichas.filter((f) => f.sesion === sid && vigente(Date.parse(f.en), now));
+  // con `origen`, sólo los cambios de ese repo: una sesión con cambios en dos repos tiene prioridad en los dos
+  const suyas = fichas.filter((f) => f.sesion === sid && vigente(Date.parse(f.en), now) && (o.origen === undefined || f.origen === o.origen));
   if (!suyas.length || !sesionViva(casa, sid)) return { ...NADA, problema };
   const enRama = suyas.filter((f) => ramaDeCarpeta(f.carpeta) === f.cambio);
   const f = masNueva(enRama, (x) => Date.parse(x.en));

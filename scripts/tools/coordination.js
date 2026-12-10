@@ -881,7 +881,8 @@ function status(opts = {}) {
   for (const o of opened) {
     if (!alive.has(o.name)) working.push({ session: o.name, sid: null, why: 'recién abierta, todavía sin archivo de sesión', since: o.at });
   }
-  const adversarial = inFlight(markers, nameOf, home).map(({ sid, ...a }) => a);
+  const flights = inFlight(markers, nameOf, home);
+  const adversarial = flights.map(({ sid, ...a }) => a);
   const r = recipe({ home, arnes: opts.arnes, env });
   if (r.problem) problems.push(r.problem);
   const signatures = { terminal: 0, firma: 0, permiso: 0, delegated: 0 };
@@ -941,6 +942,16 @@ function status(opts = {}) {
       }
     }
   } catch (e) { priorityProblems.push(`no pude leer la prioridad de las que esperan turno (${label(e.code || e.message, 120)})`); }
+  // la hora quieta sólo la usa la prioridad: sin ninguna, la salida queda como era
+  if (!Object.keys(priorities).length) for (const p of passWaiting) delete p.quietSince;
+  else {
+    // la hora quieta de una con prioridad cuenta sólo con el turno pesado libre para ella: esperar a otra no le cuenta
+    const ocupadoPara = (sid) => suites.length > 0 || gates.length > 0
+      || flights.some((a) => a.sid !== sid && !passIsStale(a.since, now))
+      || Boolean(turnReserve && turnReserve.inForce && (turnReserve.to || turnReserve.sid) !== sid)
+      || Boolean(turnGrant && turnGrant.inForce && turnGrant.to !== sid);
+    try { priorityQuietClock(home, now, passWaiting.filter((p) => priorities[p.sid]), ocupadoPara); } catch (e) { priorityProblems.push(`desde cuándo el turno está libre para las que esperan su pase (${label(e.code || e.message, 120)})`); }
+  }
   return {
     priorities, priorityProblems,
     now, overlaps, working, waiting, quiet, agentSilent, busySilent, backgroundStalled, passWaiting, suiteWaiting, outsideWaiting, stopped, cap: r.max_working, storiesCap: r.max_stories_in_cycle, adversarial, stalled, asking,
@@ -1014,7 +1025,43 @@ function priorityHead(opts = {}) {
 const PRIORITY_PASS_QUIET_MS = 60 * 60000;
 function priorityPassCeded(p, now) {
   const n = now == null ? Date.now() : Number(now);
-  return Number.isFinite(p.quietSince) && n - p.quietSince >= PRIORITY_PASS_QUIET_MS;
+  if (p.ceded) return true;
+  if (p.turnBusy) return false;
+  const desde = Math.max(Number.isFinite(p.quietSince) ? p.quietSince : NaN, Number.isFinite(p.busySeenAt) ? p.busySeenAt : -Infinity);
+  return Number.isFinite(desde) && n - desde >= PRIORITY_PASS_QUIET_MS;
+}
+
+/**
+ * El reloj de la hora quieta, que corre sólo con el turno libre: a cada sesión con prioridad que espera su pase le marca
+ * `turnBusy` si ahora otra tiene el turno, y `busySeenAt`, la última vez que se lo vio ocupado para ella. Esa hora queda
+ * en `<estado>/coordination/priority-busy/<sesión>.json`, porque el turno no deja anotado cuándo se liberó; la de una
+ * sesión que ya no espera su pase se borra. Una vez que cedió, sigue cedida (`ceded`) hasta que vuelva a moverse: si
+ * no, el turno que pasa a otra contaría como ocupado y le devolvería el lugar.
+ */
+function priorityQuietClock(home, now, waiting, ocupadoPara) {
+  const dir = path.join(stateDir(home), 'coordination', 'priority-busy');
+  const archivo = (sid) => path.join(dir, `${String(sid).replace(/[^\w-]/g, '_')}.json`);
+  const anotar = (p, extra = {}) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(archivo(p.sid), `${JSON.stringify({ sid: p.sid, at: p.busySeenAt == null ? null : p.busySeenAt, ...extra })}\n`);
+  };
+  for (const p of waiting) {
+    const visto = readJson(archivo(p.sid), null);
+    // cedida con la misma hora quieta: no se movió desde que cedió
+    if (visto && Number.isFinite(p.quietSince) && visto.ceded === p.quietSince) { p.ceded = true; continue; }
+    if (ocupadoPara(p.sid)) {
+      p.turnBusy = true;
+      p.busySeenAt = now;
+      anotar(p);
+    } else {
+      if (visto && Number.isFinite(visto.at)) p.busySeenAt = visto.at;
+      if (priorityPassCeded(p, now)) anotar(p, { ceded: p.quietSince });
+    }
+  }
+  const siguen = new Set(waiting.map((p) => path.basename(archivo(p.sid))));
+  let nombres = [];
+  try { nombres = fs.readdirSync(dir); } catch { return; }
+  for (const n of nombres) if (n.endsWith('.json') && !siguen.has(n)) { try { fs.rmSync(path.join(dir, n), { force: true }); } catch { /* en la próxima */ } }
 }
 
 /**
@@ -1027,7 +1074,15 @@ function priorityPassAhead(opts, me) {
   if (!opts.statusCache && !WPL().anyPriority({ casa: home, now })) return null;
   const s = opts.statusCache || status({ ...opts, home, now, noTranscripts: true, readMemory: MUTE_MEMORY });
   const pr = s.priorities || {};
-  const head = WPL().order((s.passWaiting || []).filter((p) => pr[p.sid] && pr[p.sid].prioridad && !priorityPassCeded(p, now)), (p) => pr[p.sid])[0];
+  // la que tiene el turno reservado a su nombre lo usa: nadie la frena
+  const rv = s.turnReserve;
+  if (me && rv && rv.inForce && (rv.to || rv.sid) === me) return null;
+  const candidatas = (s.passWaiting || []).filter((p) => p.sid !== me && pr[p.sid] && pr[p.sid].prioridad && !priorityPassCeded(p, now));
+  // quien pregunta está trabajando (no figura entre las quietas): si tiene prioridad, compite por la hora de su elección
+  const propia = me ? WPL().ofSession({ casa: home, sid: me, now }) : null;
+  const prOf = (p) => (p.sid === me ? propia : pr[p.sid]);
+  if (propia && propia.prioridad) candidatas.push({ sid: me });
+  const head = WPL().order(candidatas, prOf)[0];
   return head && head.sid !== me ? { sid: head.sid, session: head.session, nombre: pr[head.sid].nombre, desde: pr[head.sid].desde } : null;
 }
 
@@ -1150,14 +1205,15 @@ const taskName = (t) => `«${label(t.encargo || t.id, 120)}»`;
  * más vieja que esta coordinadora puede abrir), y `orphans`, las que ya no puede abrir (de otra coordinadora, o sin su
  * propuesta): ésas no frenan nada, se nombran para descartarlas. Sin fichas, `{ head: null, orphans: [] }`.
  */
-function priorityTaskFor(opts, problems = []) {
+function priorityTaskFor(opts, problems = [], designada = null) {
   const home = opts.home || require('os').homedir();
   const now = opts.now == null ? Date.now() : Number(opts.now);
   try {
     const W = WPL();
     for (const p of W.taskProblems({ casa: home })) problems.push(`la prioridad de una tarea que espera (${label(p, 120)})`);
-    // cuentan las tareas de la coordinadora designada de ahora, no las de quien pregunta: sin designada, ninguna frena
-    const d = designatedCoordinator(home);
+    // cuentan las tareas de la coordinadora designada de ahora, no las de quien pregunta: sin designada viva, ninguna
+    // frena. Quien ya la leyó la pasa, para que todo lo que decide use la misma
+    const d = designada || designatedCoordinator(home);
     if (d.problem) { problems.push(`la coordinadora designada (${label(d.problem, 120)})`); return { head: null, orphans: [] }; }
     const tareas = W.waitingTasks({ casa: home, now, coordinadora: d.sid }).filter((t) => t.prioridad);
     return { head: W.order(tareas.filter((t) => !t.huerfana), (t) => t)[0] || null, orphans: tareas.filter((t) => t.huerfana) };
@@ -1167,11 +1223,18 @@ function priorityTaskFor(opts, problems = []) {
   }
 }
 
-/** La sesión de la coordinadora designada de ahora: `{ sid }` (null sin designada) o `{ problem }` si no se puede leer. */
+/**
+ * La coordinadora designada de ahora, viva: `{ sid, name }`. Sin designada, `{ sid: null }`; con la designada cerrada,
+ * `{ sid: null, closed }` (para el resto del arnés es lo mismo que no tener coordinadora); `{ problem }` si no se puede
+ * leer la designación.
+ */
 function designatedCoordinator(home) {
   const d = designacionVigente({ home });
   if (d && d.error) return { sid: null, problem: d.error };
-  return { sid: d && d.sesion ? d.sesion : null };
+  if (!d || !d.sesion) return { sid: null };
+  const s = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(d.sesion);
+  if (!s || !s.alive) return { sid: null, closed: d.sesion };
+  return { sid: d.sesion, name: s.name ? label(s.name) : label(String(d.sesion).slice(0, 8)) };
 }
 
 // Las reglas se mandan a leer, no se pegan: son unos 32 KB, y cada contexto nuevo las necesita una sola vez.
@@ -2780,6 +2843,8 @@ function capNotice(opts = {}) {
       : `el turno está reservado para «${rsv.what}» de ${reserveWho(rsv)}${rsv.inForce ? ` hasta las ${hhmm(rsv.venceAt)}` : ' (venció sin soltarse)'}: cuando se suelte, sigue ${w.session}`)
     : given
     ? `ya le diste el «arrancá» a ${given.session} a las ${hhmm(grant.at)}: si no lo toma en 10 min, vence y sigue la próxima`
+    // la que espera su pase ya tiene el turno reservado: falta que lo lance
+    : w.pass && rsv && rsv.inForce && (rsv.to || rsv.sid) === w.sid ? `el turno ya está reservado para el pase de ${w.session}: avisale que lo lance`
     : w.what && PARA_UN_PASE.test(w.what) ? `reservale el turno a ${w.session} para su pase: heavy-turn.js reserve --for "${w.what}" --to ${w.sid}`
       : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
   // la primera de la fila espera su pase (con prioridad) y hay otro pase en vuelo: no se corta, sigue ella cuando termine
@@ -4006,23 +4071,23 @@ function openNow(opts) {
   if (!oneLine(task)) return no('Falta el encargo de la sesión: no la abrí.');
   // una tarea con prioridad que espera sesión va primero: en el tope no se corta a nadie, se dice
   const prioProblems = [];
-  const pt = priorityTaskFor({ ...opts, home, now }, prioProblems);
+  // la designación se lee una vez: la tarea que cuenta, quién la abre y quién descarta salen de la misma
+  const laCoordinadora = designatedCoordinator(home);
+  const esLaDesignada = Boolean(laCoordinadora.sid) && sessionOf({ ...opts, env }) === laCoordinadora.sid;
+  const pt = priorityTaskFor({ ...opts, home, now }, prioProblems, laCoordinadora);
   const primero = pt.head ? ` ${taskName(pt.head)} (prioridad, modo ${pt.head.nombre}) va primero cuando se libere un lugar.` : '';
   if (s.atCap) return no(`Ya hay ${s.working.length} trabajando y el tope es ${s.cap.value} (${ORIGIN[s.cap.origin] || s.cap.origin}): no la abrí, espera su turno.${primero}`);
   // la tarea con prioridad la abre sólo la coordinadora designada; otra sesión (o una persona en su terminal) no abre
   // nada mientras espera, ni la tarea ni otra cosa
-  const abreLaTarea = pt.head ? designatedCoordinator(home).sid : null;
-  if (pt.head && sessionOf({ ...opts, env }) !== abreLaTarea) {
-    return no(`hay una tarea con prioridad esperando lugar: ${taskName(pt.head)} (modo ${pt.head.nombre}, desde ${hhmm(pt.head.desde)}): la abre la coordinadora designada (${label(abreLaTarea, 40)}). No abrí lo pedido.`);
+  if (pt.head && !esLaDesignada) {
+    return no(`hay una tarea con prioridad esperando lugar: ${taskName(pt.head)} (modo ${pt.head.nombre}, desde ${hhmm(pt.head.desde)}): la abre la coordinadora designada (${laCoordinadora.name}). No abrí lo pedido.`);
   }
   if (pt.head && String(opts.modeChoice == null ? '' : opts.modeChoice) !== pt.head.id) {
     return no(`hay una tarea con prioridad esperando lugar: ${taskName(pt.head)} (modo ${pt.head.nombre}, desde ${hhmm(pt.head.desde)}): abrila primero con --mode-choice ${pt.head.id}. No abrí lo pedido.`);
   }
   // las que esta coordinadora ya no puede abrir no frenan: se nombran para descartarlas: frenar por una tarea que nadie puede abrir trabaría la máquina
   // descartarla lo puede sólo la designada: a otra sesión se le dice que vence sola
-  const laDesignada = pt.orphans.length ? designatedCoordinator(home).sid : null;
-  const esDesignada = Boolean(laDesignada) && sessionOf({ ...opts, env }) === laDesignada;
-  const huerfanas = [...pt.orphans.map((t) => `la tarea ${taskName(t)} con prioridad ya no se puede abrir (${t.huerfana}): ${esDesignada ? `descartala con drop-mode-task ${t.id} --why "…"` : 'la descarta la coordinadora designada, o vence sola a las 12 horas'}.`),
+  const huerfanas = [...pt.orphans.map((t) => `la tarea ${taskName(t)} con prioridad ya no se puede abrir (${laCoordinadora.closed ? 'la coordinadora designada se cerró' : t.huerfana}): ${esLaDesignada ?`descartala con drop-mode-task ${t.id} --why "…"` : 'la descarta la coordinadora designada, o vence sola a las 12 horas'}.`),
     ...prioProblems.map((p) => `No pude leer ${p}: no cuenta como prioridad.`)].join(' ');
   const rev = reviewVerdict(s, { home, donde: 'open' });
   if (rev.niega) return no(rev.niega);
@@ -4202,8 +4267,8 @@ function dropModeTask(opts = {}) {
   // sólo la coordinadora designada descarta: otra sesión no tira la tarea que el dueño marcó con prioridad
   const d = designatedCoordinator(home);
   if (d.problem) return { ok: false, message: `No pude saber cuál es la coordinadora designada (${label(d.problem, 120)}): no descarto la tarea.` };
-  if (!d.sid) return { ok: false, message: 'No hay una coordinadora designada: no descarto la tarea. Sin designada no frena a nadie, y vence sola a las 12 horas.' };
-  if (sessionOf({ ...opts, env }) !== d.sid) return { ok: false, message: `Sólo la coordinadora designada (${label(d.sid, 40)}) descarta una tarea con prioridad: no la descarté.` };
+  if (!d.sid) return { ok: false, message: `${d.closed ? 'La coordinadora designada se cerró' : 'No hay una coordinadora designada'}: no descarto la tarea. Sin designada viva no frena a nadie, y vence sola a las 12 horas.` };
+  if (sessionOf({ ...opts, env }) !== d.sid) return { ok: false, message: `Sólo la coordinadora designada (${d.name}) descarta una tarea con prioridad: no la descarté.` };
   const file = path.join(WPL().tareasDir(home), `${id}.json`);
   let ficha;
   try { ficha = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {

@@ -1619,6 +1619,34 @@ test('R3 StuckPr_ConPrioridad_YaEntro_SueltaLaRetencion @story-9.12 @ac-19', () 
   assert.ok(!r.lines.some((l) => /pedido 900 /.test(l)), r.lines.join('\n'));
 });
 
+// 🔴 mutación: preguntar en vivo sólo por los trabados deja retenido al 882 detrás de un 900 con auto-merge que ya entró.
+test('R4 StuckPr_ConPrioridad_AutoMerge_YaEntro @story-9.12 @ac-19', () => {
+  const w = mundo([]);
+  const ahora = Date.now();
+  conPrioridad(w.home, 'fix/900', 'Urgencia', ahora - 30 * 60000);
+  const dir = fotoDeLaCoordinadora(w, { 'acme/harness': { ok: true, value: [verde(882), conPrio({ autoComplete: true })] } }, 1, ahora);
+  fs.writeFileSync(path.join(dir, 'green-prs.json'), JSON.stringify({ 'acme/harness#882': { estado: 'verde-sin-auto', punta: 'c882', vistoDesde: new Date(ahora - 12 * 60000).toISOString() } }));
+  const pedidas = [];
+  const r = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora, enLaCola: (ids) => { pedidas.push(...ids); return new Map(ids.map((id) => [id, id === 'PR_kw900'])); } });
+  assert.ok(pedidas.includes('PR_kw900'), JSON.stringify(pedidas));
+  const l882 = r.lines.find((l) => /pedido 882 /.test(l));
+  assert.ok(l882 && !/esperá: primero el pedido 900/.test(l882), r.lines.join('\n'));
+});
+
+// 🔴 mutación: soltar la retención del repo entera cuando entra el primero deja al 882 encolarse antes que el 901 con prioridad.
+test('R5 StuckPr_DosConPrioridad_ElPrimeroEntro_RetieneElSiguiente @story-9.12 @ac-17 @ac-19', () => {
+  const w = mundo([]);
+  const ahora = Date.now();
+  conPrioridad(w.home, 'fix/900', 'Urgencia', ahora - 30 * 60000);
+  conPrioridad(w.home, 'fix/901', 'Urgencia', ahora - 5 * 60000);
+  const p901 = verde(901, { sourceBranch: 'fix/901', nodeId: 'PR_kw901', reviewDecision: null, mergeStatus: 'CLEAN', ciState: 'SUCCESS', sourceCommit: OID(901) });
+  const dir = fotoDeLaCoordinadora(w, { 'acme/harness': { ok: true, value: [verde(882), conPrio(), p901] } }, 1, ahora);
+  fs.writeFileSync(path.join(dir, 'green-prs.json'), JSON.stringify({ 'acme/harness#882': { estado: 'verde-sin-auto', punta: 'c882', vistoDesde: new Date(ahora - 12 * 60000).toISOString() } }));
+  const r = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora, enLaCola: (ids) => new Map(ids.map((id) => [id, id === 'PR_kw900'])) });
+  const l882 = r.lines.find((l) => /pedido 882 /.test(l));
+  assert.match(l882 || '', /esperá: primero el pedido 901 \(prioridad, modo Urgencia\)/, r.lines.join('\n'));
+});
+
 test('T20 StuckPr_ConPrioridad_NoSacaDeLaCola @story-9.12 @ac-20', () => {
   const w = mundo([]);
   conPrioridad(w.home, 'fix/900');

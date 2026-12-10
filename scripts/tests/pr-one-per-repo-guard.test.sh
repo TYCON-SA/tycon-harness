@@ -175,8 +175,8 @@ mkdir -p "$SES912"
 MUERTO="$(node -e 'console.log(require("child_process").spawnSync(process.execPath,["-e",""]).pid)')"
 sesion912(){ printf '{"pid":%s,"sessionId":"%s","name":"%s","nameSource":"user","status":"idle"}' "${3:-$$}" "$1" "$2" > "$SES912/$1.json"; }
 # un clon de FrontEnd en la rama de la sesión, y la ficha de su modo escrita por `record`
-prioridad912(){ # <sesion> <rama> [origin]
-  local d="$TMP/clon-$1"
+prioridad912(){ # <sesion> <rama> [origin] [sufijo del clon]
+  local d="$TMP/clon-$1${4:+-$4}"
   git init -q -b main "$d" && git -C "$d" config user.email d@d && git -C "$d" config user.name d && git -C "$d" config commit.gpgsign false
   GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_DATE='2026-01-01T00:00:00Z' git -C "$d" -c maintenance.auto=false commit -q --allow-empty -m base && git -C "$d" checkout -q -b "$2"
   git -C "$d" remote add origin "${3:-https://dev.azure.com/acme/Totora/_git/FrontEnd}"
@@ -247,6 +247,14 @@ prioridad912 ses-prio3 wt/prio3 https://github.com/acme/otro.git || no "T23 no p
 rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio3 "$FE wt/prio3" "$TMP")
 { [ "$rc" -eq 2 ] && ! grep -q "tu tarea tiene prioridad" "$TMP/err.txt" && [ ! -f "$ESPERAS/$HUELLA-ses-prio3.json" ]; } \
   && ok "T23 la prioridad de otro repo no cuenta: frena por la construcción, sin línea ni espera" || no "T23 🔴 contó la prioridad de otro repo ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
+# una sesión con cambios con prioridad en dos repos la tiene en los dos, no sólo en el del último registro
+# 🔴 Falla con: mirar sólo la ficha más nueva de la sesión (la del otro repo)
+sesion912 ses-dos Dos
+{ prioridad912 ses-dos wt/dos && prioridad912 ses-dos wt/dos-back https://github.com/acme/back.git back; } || no "T23 no pude dejar las dos fichas con record"
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-dos "$FE wt/dos" "$TMP/clon-ses-dos")
+{ [ "$rc" -eq 2 ] && grep -q "tu tarea tiene prioridad (modo Urgencia)" "$TMP/err.txt" && [ -f "$ESPERAS/$HUELLA-ses-dos.json" ]; } \
+  && ok "T23 con cambios con prioridad en dos repos, la tiene en el más viejo también" || no "T23 🔴 perdió la prioridad en el repo más viejo ($rc): $(head -c 200 "$TMP/err.txt")"
+rm -f "$ESPERAS/$HUELLA-ses-dos.json"
 # la carpeta de las esperas ilegible: se dice y no frena
 chmod 000 "$ESPERAS"
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
