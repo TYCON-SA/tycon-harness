@@ -365,10 +365,14 @@ function stateDirOf() {
   return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir();
 }
 
-/** El entorno de un proceso hijo sin lo que git le pone a un gancho ni lo que apunta el arnés a otra carpeta. */
+/**
+ * El entorno de un proceso hijo sin lo que git le pone a un gancho ni lo que apunta el arnés a otra carpeta, y con la
+ * carpeta interna de git al final del PATH (clean-git-env.js `gitCoreLast`).
+ */
 function cleanEnv(env) {
   const out = {};
-  for (const k of Object.keys(env)) if (!/^(GIT_|TYCON_)/.test(k) && k !== 'NODE_TEST_CONTEXT') out[k] = env[k];
+  const base = require('../lib/clean-git-env.js').gitCoreLast(env);
+  for (const k of Object.keys(base)) if (!/^(GIT_|TYCON_)/.test(k) && k !== 'NODE_TEST_CONTEXT') out[k] = base[k];
   return out;
 }
 
