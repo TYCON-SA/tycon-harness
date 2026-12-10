@@ -226,6 +226,9 @@ test('T4 WorkModeGate_Registro_Rechazos @story-9.6 @ac-2', () => {
     'la huella de otro contenido': (() => { const o = copia(valido); o.nota = 'cambiada'; return o; })(),
     'sin persona con un modo que no es el predeterminado': (() => { const o = copia(sp); o.copia.default = false; o.huella_modo = sha(SRA.canonico(o.copia)); return o; })(),
     'sin persona con cuadro': { ...copia(sp), cuadro: copia(valido).cuadro },
+    'una fecha que no se lee': conCuadroNuevo({ ...copia(valido), en: 'no-es-fecha' }),
+    'sin persona con una fecha que no se lee': { ...copia(sp), en: 'no-es-fecha' },
+    'la fecha de la aprobación del cuadro que no se lee': (() => { const o = copia(valido); o.cuadro.aprobada_en = 'ayer'; return o; })(),
   };
   for (const [nombre, obj] of Object.entries(casos)) {
     const v = verificarRegistro({ texto: JSON.stringify(obj), ruta: `${CARPETA}/x.json` });
@@ -321,6 +324,13 @@ test('T6 WorkModeGate_RegistroCambiado @story-9.6 @ac-3', () => {
   const r2 = repo({ base: enCarpeta(viejo) });
   r2.commit({ [`${CARPETA}/${viejo.nombre}`]: null });
   assert.ok(reglas(correr(r2, { modeGate: 'freno' })).includes('modo-registro-cambiado'), 'borrarlo también');
+  // la constancia de la corrida (`historias/`, la reescribe run-mode.js) y otro archivo de la carpeta no son registros:
+  // reescribirlos o borrarlos no frena
+  const constancia = `${CARPETA}/historias/abc.json`;
+  const r3 = repo({ base: { [constancia]: '{"pasos":1}\n', [`${CARPETA}/LEEME.md`]: 'hola\n' } });
+  r3.commit({ [constancia]: '{"pasos":2}\n', [`${CARPETA}/LEEME.md`]: null, 'src/a.js': 'x\n' });
+  const res3 = correr(r3, { modeGate: 'freno' });
+  assert.ok(!reglas(res3).includes('modo-registro-cambiado'), JSON.stringify(res3.hallazgos));
 });
 
 test('T7 SignedRecords_CarpetaDelModo_EnElCatalogo @story-9.6 @ac-4', () => {
@@ -401,6 +411,13 @@ test('T9 CiGateWorkMode_Summary @story-9.6 @ac-6', () => {
   const antes = fs.readdirSync(dir).length;
   consola(r, EN_AVISO);
   assert.equal(fs.readdirSync(dir).length, antes, 'sin --summary no escribe');
+  // el texto del registro sale literal en el markdown: sin enlaces, imágenes ni etiquetas
+  const md = WMG().resumen({ renglones: ['Modo de trabajo: Mejora · eligió Nadie <img src=x> [ver](http://example.com) · x'], noTuvo: ['No tuvo: *nada*'], linea: null, fase: 'aviso' },
+    [{ regla: 'modo-registro-rechazado', archivo: '![a](b).json' }]);
+  assert.doesNotMatch(md, /(^|[^\\])<img/, md);
+  assert.doesNotMatch(md, /(^|[^\\])\[ver\]/, md);
+  assert.doesNotMatch(md, /(^|[^\\])!\[a\]/, md);
+  assert.match(md, /\\<img src=x\\>/);
 });
 
 // ── la línea del pedido ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -460,6 +477,8 @@ test('T12 StoriesGate_Plantillas_PasanCuerpoYResumen @story-9.6 @ac-9 @ac-10', (
     assert.match(y, /resumen|summary/i, `${f}: publica el resumen`);
     assert.doesNotMatch(y, /\$\(System\.TeamProject\)\//, `${f}: el proyecto va por su id (su nombre puede traer espacios)`);
   }
+  // en GitHub el cuerpo sale del evento: editar el texto del pedido tiene que volver a correr el portón
+  assert.match(fs.readFileSync(plantillas[1], 'utf8'), /types:\s*\[[^\]]*\bedited\b[^\]]*\]/, 'la de GitHub corre también al editar el pedido');
   // el candado de las plataformas (check-core-neutrality.js) no tiene entrada para el portón ni para la biblioteca: no
   // pueden nombrar un comando ni una dirección de una plataforma
   const lista = fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'neutrality-allowlist.json'), 'utf8');

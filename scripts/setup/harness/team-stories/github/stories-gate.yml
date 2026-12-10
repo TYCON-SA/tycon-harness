@@ -10,6 +10,8 @@
 name: stories-gate
 on:
   pull_request:
+    # `edited`: corregir el renglón del modo en el texto del pedido vuelve a correr el portón con el texto nuevo
+    types: [opened, synchronize, reopened, edited]
     branches: [main]
 permissions:
   contents: read

@@ -137,8 +137,10 @@ function registrosDelPedido({ repo, base, staged }) {
     for (let i = 0; i + 1 < partes.length; i += 2) {
       const estado = partes[i].charAt(0);
       const ruta = partes[i + 1];
+      // sólo los registros: la constancia de la corrida (`historias/`) y cualquier otro archivo de la carpeta se
+      // reescriben o se borran sin que eso cambie una elección
+      if (!ES_REGISTRO.test(ruta)) continue;
       if (estado === 'A') {
-        if (!ES_REGISTRO.test(ruta)) continue;
         const texto = leer(ruta);
         // al cerrar a mano un merge, lo que trae el otro padre (main, dev) es de otro pedido
         if (padres.some((p) => { try { return git(repo, ['show', `${p}:${ruta}`]) === texto; } catch (_) { return false; } })) continue;
@@ -167,6 +169,8 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
   const faltan = esperadas.filter((k) => !(k in reg));
   if (de.length || faltan.length) return no(`las claves no son las del registro (${[...de.map((k) => `de más: ${k}`), ...faltan.map((k) => `falta: ${k}`)].join(', ')})`);
   if (reg.version !== W.VERSION || !W.COMOS.includes(reg.como)) return no('la versión o el «como» no son los de un registro');
+  // la fecha decide cuál es el vigente de cada tanda: una que no se lee lo dejaría al azar
+  if (typeof reg.en !== 'string' || !Number.isFinite(Date.parse(reg.en))) return no('la fecha del registro (`en`) no se lee');
   if (!reg.copia || typeof reg.copia !== 'object' || Array.isArray(reg.copia)) return no('no trae la copia del modo');
   if (reg.huella_modo !== sha(sra().canonico(reg.copia))) return no('la huella del modo no es la de su copia');
   if (reg.copia.id !== reg.modo || reg.copia.name !== reg.nombre) return no('la copia no es la del modo registrado');
@@ -183,6 +187,7 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
   const incompletos = ['aprobacion', 'firma', 'via', 'aprobada_en', 'huella'].filter((k) => typeof c[k] !== 'string' || !c[k]);
   if (incompletos.length) return no(`el cuadro está incompleto (falta ${incompletos.join(', ')})`);
   if (!esHex64(c.aprobacion) || !esHex64(c.huella)) return no('el cuadro no tiene la forma de un registro');
+  if (!Number.isFinite(Date.parse(c.aprobada_en))) return no('la fecha de la aprobación del cuadro no se lee');
   if (c.firma !== W.FIRMA) return no(`el cuadro no es de «${W.FIRMA}»`);
   if (!sra().VIAS.includes(c.via)) return no(`«${String(c.via).slice(0, 40)}» no es una vía de una persona`);
   if (c.huella !== sra().huella(reg)) return no('la huella del cuadro no es la de este archivo');
@@ -296,11 +301,13 @@ function revisarModo({ repo, base, staged, fase, prBody = null, aprobacionesDeLa
 
 /** El renglón del modo y lo que no tuvo, en markdown, para el resumen de la compilación. */
 function resumen(modo, hallazgos = []) {
+  // el resumen se lee como markdown: el texto del registro sale literal, sin enlaces, imágenes ni etiquetas
+  const md = (t) => seguro(t).replace(/[\\`*_[\]<>|!]/g, '\\$&');
   const out = ['### Modo de trabajo', ''];
   if (!modo.renglones.length) out.push('Sin registro del modo aceptado.');
-  modo.renglones.forEach((r, i) => { out.push(`- ${r}`); out.push(`  - ${modo.noTuvo[i]}`); });
+  modo.renglones.forEach((r, i) => { out.push(`- ${md(r)}`); out.push(`  - ${md(modo.noTuvo[i])}`); });
   if (modo.linea === 'no-comparada') out.push('', `_${SIN_CUERPO}._`);
-  if (hallazgos.length) { out.push('', modo.fase === 'freno' ? '**Lo que frena:**' : '**Avisos (desde la fecha de salida, frenan):**'); for (const h of hallazgos) out.push(`- \`${h.regla}\` · ${h.archivo}`); }
+  if (hallazgos.length) { out.push('', modo.fase === 'freno' ? '**Lo que frena:**' : '**Avisos (desde la fecha de salida, frenan):**'); for (const h of hallazgos) out.push(`- \`${h.regla}\` · ${md(h.archivo)}`); }
   out.push('', `Nivel: ${VERIFICACION} (la CI no ve el registro de aprobaciones de la máquina).`);
   return `${out.join('\n')}\n`;
 }
