@@ -667,14 +667,41 @@ function swapLine(s) {
 // Los procesos del usuario cerca del tope (desde este porcentaje): con el tope no arranca ningún comando, ni los ganchos ni
 // los frenos. Pasó con varios pases adversariales a la vez y una prueba colgada.
 const PROCS_HIGH_PCT = 70;
-// Lo que lee de más el comando `status`: la memoria de intercambio y los procesos. El aviso de cada turno y el freno del
-// cierre no corren `sysctl` ni `ps`.
-const STATUS_READS = Object.freeze({ swap: true, procs: true });
+// Lo que lee de más el comando `status`: la memoria de intercambio, los procesos y los huérfanos que comen CPU. El aviso de
+// cada turno y el freno del cierre no corren `sysctl` ni `ps`.
+const STATUS_READS = Object.freeze({ swap: true, procs: true, orphans: true });
 // La lectura de los procesos del usuario para `status`: `{ used, max, pct, why }`. Como la memoria de intercambio, sólo la
 // pide el comando `status` (`opts.procs`).
 function procsOf(opts) {
   if (!opts.procs && !opts.readProcs) return null;
   try { return (opts.readProcs || require('./heavy-turn.js').userProcs)() || { used: null, max: null, pct: null, why: 'sin respuesta' }; } catch (e) { return { used: null, max: null, pct: null, why: oneLine(e.message) }; }
+}
+// Los procesos huérfanos que comen CPU, para `status` (`opts.orphans`): `{ groups, why }`. Como los procesos del usuario,
+// sólo los lee el comando `status`.
+function orphansOf(opts) {
+  if (!opts.orphans && !opts.readOrphans) return null;
+  try { return (opts.readOrphans || require('./heavy-turn.js').orphanHogs)() || { groups: null, why: 'sin respuesta' }; } catch (e) { return { groups: null, why: oneLine(e.message) }; }
+}
+const ORPHAN_PIDS_SHOWN = 5;
+const ORPHAN_GROUPS_SHOWN = 5;
+// La edad de un huérfano: en minutos hasta la hora, después en horas y en días.
+const ageText = (min) => (min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}` : `${Math.floor(min / 1440)} d${Math.floor((min % 1440) / 60) ? ` ${Math.floor((min % 1440) / 60)} h` : ''}`);
+// Una línea por programa con huérfanos comiendo CPU: cuántos, la edad, la CPU y los pids (nunca la línea de comando).
+// Sin huérfanos, nada; sin poder medir, «no medido» con el motivo.
+function orphansLines(s) {
+  const o = s.orphans;
+  if (!o) return [];
+  if (!o.groups) return [`Procesos huérfanos comiendo CPU: no medido (${oneLine(o.why || 'sin motivo').slice(0, 120)})`];
+  const lines = o.groups.slice(0, ORPHAN_GROUPS_SHOWN).map((g) => {
+    const one = g.count === 1;
+    const age = g.minAgeMin === g.maxAgeMin ? ageText(g.minAgeMin)
+      : g.maxAgeMin < 60 ? `${g.minAgeMin}-${g.maxAgeMin} min` : `${ageText(g.minAgeMin)} a ${ageText(g.maxAgeMin)}`;
+    const shown = g.pids.slice(0, ORPHAN_PIDS_SHOWN).join(', ');
+    const more = g.pids.length > ORPHAN_PIDS_SHOWN ? ` y ${g.pids.length - ORPHAN_PIDS_SHOWN} más` : '';
+    return `${g.count} ${one ? 'proceso' : 'procesos'} «${g.name}» ${one ? 'huérfano' : 'huérfanos'}, ${age}, ~${g.cpuPct} % CPU${one ? '' : ' cada uno'} (pid ${shown}${more})`;
+  });
+  if (o.groups.length > ORPHAN_GROUPS_SHOWN) lines.push(`… y huérfanos comiendo CPU de ${o.groups.length - ORPHAN_GROUPS_SHOWN} programas más`);
+  return lines;
 }
 // La línea de los procesos, o null: medidos y lejos del tope no dice nada.
 function procsLine(s) {
@@ -903,7 +930,7 @@ function status(opts = {}) {
     now, overlaps, working, waiting, quiet, agentSilent, busySilent, backgroundStalled, passWaiting, suiteWaiting, outsideWaiting, stopped, cap: r.max_working, storiesCap: r.max_stories_in_cycle, adversarial, stalled, asking,
     // lo que espera revisión, de la foto del arranque: para mostrar, nunca para decidir
     review: RL.leerFoto(stateDir(home), now), reviewCap: r.max_awaiting_review,
-    retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts),
+    retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts), orphans: orphansOf(opts),
     suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, gates, turnReserve, turnGrant,
     signatures, plansWaiting: planWaits, pendingDesignation,
     unnamed, problems,
@@ -954,6 +981,7 @@ function statusText(s) {
   if (swap) lines.push(swap);
   const procs = procsLine(s);
   if (procs) lines.push(procs);
+  lines.push(...orphansLines(s));
   const passText = (a) => `pase adversarial de ${a.storyId ? `la ${a.storyId}` : 'una sesión sin story'} (${a.session}, desde las ${hhmm(a.since)})`;
   const h = s.heavyTurn;
   // con una ejecución grande, si entra la segunda; con dos, las dos
