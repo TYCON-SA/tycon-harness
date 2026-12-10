@@ -328,7 +328,8 @@ test('@story-10.4 @ac-12 @lint-install T15 Lint_Install_AtomicAndConcurrent — 
   fs.mkdirSync(path.join(sweep, 'x.tmp-2-bbbbbbbb'));
   lib().sweepStaleTemps(sweep);
   assert.deepEqual(fs.readdirSync(sweep), ['x.tmp-2-bbbbbbbb'], 'barre la vieja y deja la reciente');
-  const env = { PATH: `${bin}${path.delimiter}${bare(t)}`, HOME: home, USERPROFILE: home, TMPDIR: os.tmpdir() };
+  // con las variables de Windows, como run(): sin ellas no hay cmd.exe para el npm de mentira
+  const env = { ...WIN_ENV, PATH: `${bin}${path.delimiter}${bare(t)}`, HOME: home, USERPROFILE: home, TMPDIR: os.tmpdir() };
   const uno = () => new Promise((res) => {
     const p = spawn(process.execPath, [SCRIPT, 'install', '--root', d], { cwd: d, env });
     let out = ''; p.stdout.on('data', (b) => { out += b; }); p.stderr.on('data', (b) => { out += b; });

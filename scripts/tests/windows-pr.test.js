@@ -280,6 +280,14 @@ test('T12 @story-10.4 @ac-12 lint-install: las pruebas de la instalación corren
   assert.strictEqual(W.lintInstallVerdict(tap(3), 0).status, 'not_measured', 'faltan pruebas');
   assert.strictEqual(W.lintInstallVerdict(tap(3, 1), 1).status, 'finding');
   assert.ok(W.lintInstallVerdict(tap(0), 1).blocked, 'ninguna corrió');
+  // el reporte de Windows muestra la cola de la salida: el veredicto nombra cada prueba en rojo con su error
+  const rojo = `ok 1 - @lint-install T13 a\nnot ok 2 - @lint-install T14 b\n  ---\n  duration_ms: 3\n  error: |-\n    quedó la carpeta a medias\n  code: 'ERR'\n  ...\n${tap(3, 1)}`;
+  assert.match(W.lintInstallVerdict(rojo, 1).detail, /T14 b — quedó la carpeta a medias$/m, 'la clave siguiente (code:) no entra en el error');
+  // un error de un renglón, y dos rojas seguidas: cada una con el suyo
+  const dos = `not ok 1 - @lint-install T14 b\n  ---\n  error: 'no encuentro npm'\n  ...\nnot ok 2 - @lint-install T15 c\n  ---\n  error: |-\n    carpeta ocupada\n\n    EBUSY\n  stack: x\n  ...\n${tap(2, 2)}`;
+  const det = W.lintInstallVerdict(dos, 1).detail;
+  assert.match(det, /T14 b — 'no encuentro npm'$/m);
+  assert.match(det, /T15 c — carpeta ocupada EBUSY$/m);
   // las de verdad llevan la marca: el filtro del paso las encuentra
   const src = fs.readFileSync(path.join(__dirname, 'lint-baseline.test.js'), 'utf8');
   assert.strictEqual((src.match(/^test\('[^']*@lint-install /gm) || []).length, 4);

@@ -105,7 +105,9 @@ function installTools({ root, home, timeoutMs = INSTALL_TIMEOUT_MS, log = (m) =>
     const final = sharedToolsDir(home, lock);
     const win = process.platform === 'win32';
     const npm = win ? 'npm.cmd' : 'npm';
-    const probe = spawnSync(npm, ['--version'], { encoding: 'utf8', shell: win, timeout: 30000, windowsHide: true });
+    // en Windows un .cmd corre por cmd.exe: por su ruta, para no depender de que esté en el PATH
+    const shell = win ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe') : false;
+    const probe = spawnSync(npm, ['--version'], { encoding: 'utf8', shell, timeout: 30000, windowsHide: true });
     if (probe.error || probe.status !== 0) return { ok: false, reason: 'no encuentro npm en el PATH' };
     fs.mkdirSync(path.dirname(final), { recursive: true });
     sweepStaleTemps(path.dirname(final));
@@ -114,26 +116,63 @@ function installTools({ root, home, timeoutMs = INSTALL_TIMEOUT_MS, log = (m) =>
     fs.copyFileSync(path.join(lintDir(root), 'package.json'), path.join(tmp, 'package.json'));
     fs.writeFileSync(path.join(tmp, 'package-lock.json'), lock);
     log(`▸ lint: instalando las herramientas de lint (una vez por máquina, en ${final})…`);
-    const r = spawnSync(npm, ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: tmp, encoding: 'utf8', shell: win, timeout: timeoutMs, windowsHide: true });
-    if (r.error && r.error.code === 'ETIMEDOUT') return { ok: false, reason: `npm ci pasó el tope de ${Math.round(timeoutMs / 1000)} s` };
+    const r = spawnSync(npm, ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: tmp, encoding: 'utf8', shell, timeout: timeoutMs, windowsHide: true });
+    if (r.error && r.error.code === 'ETIMEDOUT') {
+      // el tope mata a cmd.exe; el npm de abajo sigue vivo, instalando en la temporal: se lo mata también
+      if (win && r.pid) killChildrenOf(r.pid);
+      return { ok: false, reason: `npm ci pasó el tope de ${Math.round(timeoutMs / 1000)} s` };
+    }
     if (r.error || r.status !== 0) {
       const last = String(r.stderr || (r.error && r.error.message) || '').trim().split('\n').pop();
       return { ok: false, reason: `npm ci falló (exit ${r.status})${last ? `: ${last}` : ''}` };
     }
     if (!toolsAt(path.join(tmp, 'node_modules'), pinned)) return { ok: false, reason: `npm ci terminó sin dejar eslint ${pinned}` };
-    try {
-      fs.renameSync(tmp, final);
-      tmp = null;
-    } catch (e) {
-      // otra copia de trabajo terminó antes: se usa la suya
-      if (!toolsAt(path.join(final, 'node_modules'), pinned)) return { ok: false, reason: `no pude dejar la carpeta en su lugar: ${e.code || e.message}` };
-    }
+    const moved = renameWithRetries(tmp, final);
+    if (moved === true) tmp = null;
+    // otra copia de trabajo terminó antes: se usa la suya
+    else if (!toolsAt(path.join(final, 'node_modules'), pinned)) return { ok: false, reason: `no pude dejar la carpeta en su lugar: ${moved}` };
     return { ok: true, dir: path.join(final, 'node_modules') };
   } catch (e) {
     return { ok: false, reason: e.message };
   } finally {
-    // en Windows un archivo que npm todavía tiene abierto no se deja borrar: la carpeta queda y la barre la próxima
-    if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* la barre sweepStaleTemps */ } }
+    // en Windows una carpeta que un proceso todavía tiene abierta no se deja borrar: se reintenta unos segundos, y si
+    // sigue ocupada la barre la próxima instalación
+    if (tmp) removeWithRetries(tmp);
+  }
+}
+
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const BUSY = ['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY'];
+
+/** Borra una carpeta reintentando, hasta unos 10 s, lo que Windows da como ocupado. Nunca tira. */
+function removeWithRetries(dir) {
+  for (let i = 0; i < 34; i++) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); return true; } catch (e) {
+      if (!BUSY.includes(e.code)) return false;
+      pause(300);
+    }
+  }
+  return false;
+}
+
+/** Windows: mata a los hijos de un proceso que ya no está (cmd.exe cortado por el tope), con todo lo que cuelga de ellos. */
+function killChildrenOf(pid) {
+  const ps = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${Number(pid)}" | ForEach-Object { taskkill /T /F /PID $_.ProcessId | Out-Null }`;
+  try { spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 15000, windowsHide: true, stdio: 'ignore' }); } catch { /* si no se puede, la temporal la barre la próxima */ }
+}
+
+/**
+ * Renombra la carpeta temporal a la final. En Windows un renombre recién escrita la carpeta falla un momento (el
+ * antivirus la está mirando: EPERM, EACCES, EBUSY): se reintenta hasta unos 3 s mientras la final no exista. Devuelve
+ * true, o el código del error.
+ */
+function renameWithRetries(from, to) {
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(from, to); return true; } catch (e) {
+      const passing = ['EPERM', 'EACCES', 'EBUSY'].includes(e.code) && !fs.existsSync(to);
+      if (!passing || i >= 10) return e.code || e.message;
+      pause(300);
+    }
   }
 }
 

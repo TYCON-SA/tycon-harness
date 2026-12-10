@@ -576,6 +576,36 @@ function stepWaiverKey(report) {
 }
 
 /**
+ * Las pruebas en rojo de una salida TAP, cada una con los primeros renglones de su error: el reporte de un trabajo de
+ * Windows muestra la cola de la salida, que es el resumen, y sin esto no se sabe cuál falló ni por qué.
+ */
+function failingTests(out) {
+  const lines = String(out || '').replace(/\r/g, '').split('\n');
+  const found = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^\s*not ok \d+ - (.*)$/.exec(lines[i]);
+    if (!m) continue;
+    const err = [];
+    for (let j = i + 1; j < lines.length && !/^\s*(not )?ok \d+ - /.test(lines[j]) && err.length < 4; j++) {
+      if (/^\s*error: /.test(lines[j])) {
+        const first = lines[j].replace(/^\s*error: \|?-?\s*/, '').trim();
+        if (first) err.push(first);
+        // los renglones del error van más adentro que su clave: uno al mismo nivel (`code:`, `stack:`) ya es otra clave
+        const indent = /^\s*/.exec(lines[j])[0].length;
+        for (let k = j + 1; k < lines.length && err.length < 4; k++) {
+          if (!lines[k].trim()) continue;
+          if (/^\s*/.exec(lines[k])[0].length <= indent) break;
+          err.push(lines[k].trim());
+        }
+        break;
+      }
+    }
+    found.push(`  · ${m[1].slice(0, 120)}${err.length ? ` — ${err.join(' ').slice(0, 300)}` : ''}`);
+  }
+  return found;
+}
+
+/**
  * Lee la salida TAP de las pruebas de la instalación del lint: tienen que correr las LINT_INSTALL_MIN y pasar todas;
  * una salteada en Windows es «no medido». Devuelve { blocked } si no corrió ninguna, o { status, detail }.
  */
@@ -585,7 +615,7 @@ function lintInstallVerdict(out, code) {
   const fail = n('fail');
   const skipped = n('skipped');
   if (!pass && !fail && !skipped) return { blocked: `las pruebas ${LINT_INSTALL} no corrieron ninguna (salió ${code}): el filtro no encontró nada que medir` };
-  if (fail || code !== 0) return { status: 'finding', detail: `${fail} prueba(s) en rojo de ${pass + fail}` };
+  if (fail || code !== 0) return { status: 'finding', detail: [`${fail} prueba(s) en rojo de ${pass + fail}`, ...failingTests(out)].join('\n') };
   if (skipped) return { status: 'not_measured', detail: `${skipped} prueba(s) de la instalación salteadas: en Windows tienen que correr` };
   if (pass < LINT_INSTALL_MIN) return { status: 'not_measured', detail: `corrieron ${pass} de las ${LINT_INSTALL_MIN} pruebas de la instalación` };
   return { status: 'ok', detail: `${pass} prueba(s) de la instalación en verde` };
@@ -597,7 +627,7 @@ function stepLintInstall(report) {
   if (r.timedOut) return step(report, 'lint-install', 'finding', `las pruebas no terminaron en ${CAP.tests} s`, r.ms);
   const v = lintInstallVerdict(r.out, r.code);
   if (v.blocked) return blocked(report, `${v.blocked}\n${tail(r.out, 4)}`);
-  return step(report, 'lint-install', v.status, v.status === 'finding' ? `${v.detail}:\n${tail(r.out)}` : v.detail, r.ms);
+  return step(report, 'lint-install', v.status, v.status === 'finding' ? `${v.detail}\n${tail(r.out)}` : v.detail, r.ms);
 }
 
 // ── el reporte ──────────────────────────────────────────────────────────────────────────────────────────────
