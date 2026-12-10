@@ -166,7 +166,7 @@ test('T2 GhModels_SecurityRules: los tres cumplen, y una copia alterada por regl
   const alteraciones = {
     'pull-request-target': t.replace('  workflow_dispatch:', '  pull_request_target:\n  workflow_dispatch:'),
     triggers: t.replace('  workflow_dispatch:', '  push:\n  workflow_dispatch:'),
-    'uses-by-sha': t.replace(/actions\/setup-node@[0-9a-f]{40} # v7\.0\.0/, 'actions/setup-node@v7'),
+    'uses-by-sha': t.replace(/actions\/setup-node@[0-9a-f]{40} # v\d+\.\d+\.\d+/, 'actions/setup-node@v7'),
     permissions: t.replace('    permissions: {}\n    env:', '    permissions:\n      contents: read\n    env:'),
     secrets: t.replace('secrets.TELEGRAM_BOT_TOKEN', 'secrets.OTRO_TOKEN'),
     'secret-scope': t.replace('    permissions: {}\n    env:\n', '    permissions: {}\n    env:\n      TODO_EL_TRABAJO: ${{ secrets.HARNESS_ORG_TOKEN }}\n'),
@@ -888,7 +888,8 @@ test('T8 ProcesoGitHub_InstalaSegunRepos @story-8.50 @ac-5: setup-dotnet y setup
   assert.ok(conf >= 0 && dotnet > conf && python > conf && pipAudit > python, `orden: configuración ${conf} < .NET ${dotnet}, Python ${python} < pip-audit ${pipAudit}`);
   assert.match(all[dotnet], /if: env\.HAS_NUGET == '1'/);
   for (const i of [python, pipAudit]) assert.match(all[i], /if: env\.HAS_PIP == '1'/);
-  assert.match(all[python], /uses: actions\/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7\.0\.0/);
+  // fijado por sha con su tag, cualquiera: la versión la pone al día quien actualiza la plantilla, y la prueba la lee de ahí
+  assert.match(all[python], /uses: actions\/setup-python@[0-9a-f]{40} # v\d+\.\d+\.\d+/);
   // el paso de la configuración, corrido de verdad sobre un árbol de juguete
   const m = all[conf].match(/run: \|\n([\s\S]*)$/);
   assert.ok(m, 'el paso de la configuración es un run: |');
