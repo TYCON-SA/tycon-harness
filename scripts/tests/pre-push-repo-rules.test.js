@@ -293,10 +293,33 @@ test('T18 PrePush_PruebasDeLoTocado_InformaYDejaSalir @story-10.3 @ac-17 — T17
   assert.doesNotMatch(sin.err, /pruebas de lo tocado/);
 });
 
+test('T19 PrePush_PruebasDeLoTocado_SombraOficial @story-10.3 @ac-26 — T26 de la 10.3: un rojo queda anotado en la sombra y el empuje sale', (t) => {
+  const lab = laboratorio(t, conComando(1));
+  const r = correr(lab);
+  assert.strictEqual(r.code, 0, r.err);
+  assert.match(r.err, /en sombra/);
+  const { stateDir } = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const frenos = path.join(stateDir(lab.casa), 'frenos.jsonl');
+  const lineas = fs.readFileSync(frenos, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.ok(lineas.some((l) => l.freno === 'pre-push-repo-rules' && l.regla === 'pruebas-de-lo-tocado' && l.veredicto === 'sombra'),
+    `no quedó la línea de la sombra: ${JSON.stringify(lineas)}`);
+  const shadow = require(path.join(RAIZ, 'scripts', 'lib', 'shadow-mode.js'));
+  // la entrada real: su `from` no puede ser posterior a hoy, o la ficha no contaría lo que se anota desde el merge
+  const entrada = shadow.IN_CODE.find((e) => e.guard === 'pre-push-repo-rules');
+  assert.ok(entrada, 'la regla no está declarada en sombra en el código');
+  const ficha = shadow.report({ home: lab.casa, inCode: [entrada] }).find((f) => f.guard === 'pre-push-repo-rules');
+  assert.ok(ficha, 'la regla no está en el informe de la sombra');
+  assert.strictEqual(ficha.times, 1);
+  // un verde no anota nada
+  const verde = laboratorio(t, conComando(0));
+  assert.strictEqual(correr(verde).code, 0);
+  assert.ok(!fs.existsSync(path.join(stateDir(verde.casa), 'frenos.jsonl')) || !fs.readFileSync(path.join(stateDir(verde.casa), 'frenos.jsonl'), 'utf8').includes('pruebas-de-lo-tocado'));
+});
+
 // 🔴 Falla con: git le antepone su carpeta interna (GIT_EXEC_PATH) al PATH del gancho, y las suites la heredaban primera.
 // El corredor portable enlazaba el `git` de ahí, que no encuentra sus plantillas: los repos de prueba nacían sin
 // `.git/hooks`, y commit-checks-first salía roja sólo dentro de un empuje.
-test('T19 PrePushRules_GitExecPath_LastInPath — las reglas y las pruebas de lo tocado reciben la carpeta interna de git al final del PATH', (t) => {
+test('T20 PrePushRules_GitExecPath_LastInPath — las reglas y las pruebas de lo tocado reciben la carpeta interna de git al final del PATH', (t) => {
   const interna = spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim();
   assert.ok(interna, 'git --exec-path no contestó');
   // la carpeta interna, si está en el PATH, va última: un git de otra carpeta se encuentra antes

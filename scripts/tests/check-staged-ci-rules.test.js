@@ -302,3 +302,94 @@ test('T10 CiRules_RealCause_Reproduced (no-regresión) @story-8.288 @ac-12', asy
   assert.strictEqual(r.rc, 0, r.out);
   assert.match(r.out, /el inventario de los controles contra el pre-commit del privado/);
 });
+
+// ── Las dos reglas que veía sólo el empuje: la lista de suites y la guarda del piso de Node ──
+// Un repo de juguete del arnés (con la lista blanca de publicación) con las dos suites de juguete. Corren sobre una copia
+// de lo que entra al commit: dejan su marca en la carpeta LAB_MARKS del laboratorio, y la de la lista falla si en la
+// carpeta donde corre hay un borrador sin agregar o si su suites.json no nombra la prueba nueva (cuando la hay).
+const regla = (nombre, salida, texto) => `'use strict';
+const fs = require('fs'); const path = require('path');
+fs.writeFileSync(path.join(process.env.LAB_MARKS, 'corrio-${nombre}'), process.cwd());
+${nombre === 'listed' ? `if (fs.existsSync('scripts/tests/borrador.test.js')) { console.log('falta registrar scripts/tests/borrador.test.js'); process.exitCode = 1; }
+else if (fs.existsSync('scripts/tests/nueva.test.js') && !fs.readFileSync('scripts/tests/suites.json', 'utf8').includes('nueva')) { console.log('falta registrar scripts/tests/nueva.test.js en suites.json'); process.exitCode = 1; }` : ''}
+${salida ? `console.log(${JSON.stringify(texto)}); process.exitCode = ${salida};` : ''}
+`;
+function arnesDeJuguete({ floor = 0, sinListed = false } = {}) {
+  const d = lab();
+  put(d, 'scripts/publishing/allowlist.json', '{}\n');
+  put(d, 'scripts/tests/suites.json', '{"diarias":[]}\n');
+  if (!sinListed) put(d, 'scripts/tests/suites-listed.test.js', regla('listed', 0, ''));
+  put(d, 'scripts/tests/node-floor.test.js', regla('floor', floor, 'scripts/tools/nuevo.js no arranca por la guarda del piso de Node'));
+  git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'el arnés de juguete');
+  const marcas = tmpdir('staged-ci-rules-marcas-');
+  return { d, marcas, correr: () => { const r = spawnSync(process.execPath, [FRENO, '--repo', d], { env: { ...ENV, LAB_MARKS: marcas }, encoding: 'utf8' }); return { rc: r.status, out: `${r.stdout}${r.stderr}` }; } };
+}
+const corrio = (lab_, nombre) => fs.existsSync(path.join(lab_.marcas, `corrio-${nombre}`));
+
+test('PreCommit_SuiteSinListar_NoEntra @story-10.3 @ac-18 — T18 de la 10.3: una prueba nueva sin su renglón frena el commit', () => {
+  const a = arnesDeJuguete();
+  stage(a.d, 'scripts/tests/nueva.test.js', "'use strict';\nconsole.log('una prueba');\n");
+  const r = a.correr();
+  assert.strictEqual(r.rc, 1, r.out);
+  assert.match(r.out, /falta registrar scripts\/tests\/nueva\.test\.js/);
+  assert.match(r.out, /scripts\/tests\/suites\.json/);
+  // el renglón escrito en suites.json pero sin agregar al commit no cuenta: la regla mira lo que entra
+  put(a.d, 'scripts/tests/suites.json', '{"diarias":[{"ruta":"tests/nueva.test.js"}]}\n');
+  assert.strictEqual(a.correr().rc, 1, 'contó un renglón que no entra al commit');
+  git(a.d, 'add', 'scripts/tests/suites.json');
+  assert.strictEqual(a.correr().rc, 0, 'con el renglón agregado tiene que entrar');
+});
+
+test('PreCommit_GuionSinGuardaDeNode_NoEntra @story-10.3 @ac-19 — T19 de la 10.3: un guion nuevo sin la guarda frena el commit', () => {
+  const a = arnesDeJuguete({ floor: 1 });
+  stage(a.d, 'scripts/tools/nuevo.js', "'use strict';\nconsole.log('un guion');\n");
+  const r = a.correr();
+  assert.strictEqual(r.rc, 1, r.out);
+  assert.match(r.out, /no arranca por la guarda del piso de Node/);
+  assert.match(r.out, /node-floor\.js/);
+});
+
+test('PreCommit_SinPruebasNiGuiones_NoCorrenLasReglas @story-10.3 @ac-20 — T20 de la 10.3: un commit de prosa no las corre; una prueba, un guion, la lista o una prueba borrada sí', () => {
+  const prosa = arnesDeJuguete({ floor: 1 });
+  stage(prosa.d, 'guides/una.md', 'sólo prosa\n');
+  const r = prosa.correr();
+  assert.strictEqual(r.rc, 0, r.out);
+  assert.ok(!corrio(prosa, 'listed') && !corrio(prosa, 'floor'), 'corrieron las reglas en un commit sin pruebas ni guiones');
+  for (const [que, hacer] of [
+    ['un guion .js', (d) => stage(d, 'scripts/tools/nuevo.js', "'use strict';\n")],
+    ['un guion .sh', (d) => stage(d, 'scripts/tools/nuevo.sh', '#!/usr/bin/env bash\necho hola\n')],
+    ['la lista de suites sola', (d) => stage(d, 'scripts/tests/suites.json', '{"diarias":[],"semanales":[]}\n')],
+    ['una prueba borrada', (d) => git(d, 'rm', '-q', 'scripts/tests/node-floor.test.js', '--cached')],
+  ]) {
+    const a = arnesDeJuguete();
+    hacer(a.d);
+    a.correr();
+    assert.ok(corrio(a, 'listed'), `con ${que} no corrió la regla de la lista`);
+  }
+  // un borrador sin agregar no entra al commit y no lo frena
+  const b = arnesDeJuguete();
+  put(b.d, 'scripts/tests/borrador.test.js', "'use strict';\n");
+  stage(b.d, 'scripts/tools/nuevo.js', "'use strict';\n");
+  const rb = b.correr();
+  assert.strictEqual(rb.rc, 0, `un borrador sin agregar frenó el commit:\n${rb.out}`);
+  assert.notStrictEqual(fs.readFileSync(path.join(b.marcas, 'corrio-listed'), 'utf8'), b.d, 'corrió sobre el árbol y no sobre lo que entra');
+});
+
+test('PreCommit_SinElGuionDeLaRegla_Frena @story-10.3 @ac-21 — T21 de la 10.3: en el arnés, sin una de las dos no es verde', () => {
+  const a = arnesDeJuguete({ sinListed: true });
+  stage(a.d, 'scripts/tools/nuevo.js', "'use strict';\n");
+  const r = a.correr();
+  assert.strictEqual(r.rc, 2, r.out);
+  assert.match(r.out, /suites-listed\.test\.js/);
+  assert.match(r.out, /No medido no es verde/);
+  // fuera del arnés (sin la lista blanca), sin las suites no hay nada que correr
+  const fuera = lab();
+  stage(fuera, 'scripts/tools/nuevo.js', "'use strict';\n");
+  assert.strictEqual(run(fuera).rc, 0);
+  // una copia parcial con la lista blanca y sin scripts/tests/ (los laboratorios de los ganchos) tampoco frena
+  const parcial = lab();
+  put(parcial, 'scripts/publishing/allowlist.json', '{}\n');
+  stage(parcial, 'scripts/tools/nuevo.js', "'use strict';\n");
+  const rp = run(parcial);
+  assert.strictEqual(rp.rc, 0, rp.out);
+});

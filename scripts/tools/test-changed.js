@@ -520,13 +520,19 @@ function main(argv, env) {
     repo = r.stdout.trim();
   }
   if (!isHarness(repo)) { console.error(`test-changed: ${repo} no es un clon del arnés (le falta el selector, la lista de suites o el corredor portable): el comando es para el repo del arnés`); return 2; }
-  const d = realDeps(repo, env);
-  // en el empuje el presupuesto es también un tope: lo que no terminó a tiempo se corta y queda sin medir
-  if (opts.prePush) opts.deadline = Date.now() + opts.budget * 1000;
+  // un error del propio comando no es un rojo de las pruebas: sale 77 (no medido), y el empuje no lo cuenta como lo que
+  // habría frenado
+  let d = null;
   try {
+    d = realDeps(repo, env);
+    // en el empuje el presupuesto es también un tope: lo que no terminó a tiempo se corta y queda sin medir
+    if (opts.prePush) opts.deadline = Date.now() + opts.budget * 1000;
     return runAll(opts, d).code;
+  } catch (e) {
+    console.error(`⏸ test-changed: no medido — el comando falló (${String((e && e.message) || e).split('\n')[0]}). No cuenta como verde ni como rojo.`);
+    return 77;
   } finally {
-    try { fs.rmSync(d.tmpRoot, { recursive: true, force: true }); } catch (_) { /* lo limpia la máquina */ }
+    if (d) { try { fs.rmSync(d.tmpRoot, { recursive: true, force: true }); } catch (_) { /* lo limpia la máquina */ } }
   }
 }
 

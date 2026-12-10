@@ -98,6 +98,10 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ${{ matrix.node }}
+      # las herramientas de lint: versiones exactas del lock y ningún paquete corre código al instalarse.
+      # Las usan el paso lint de public-ci.sh (parte checks) y la suite del lint (en las partes de las portables)
+      - name: Las herramientas de lint, con las versiones fijas
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint
       - name: Los pasos de la CI pública que le tocan a esta parte
         env:
           TYCON_PUBLIC_CI_OUT: ${{ runner.temp }}/public-ci

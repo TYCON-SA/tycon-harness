@@ -83,6 +83,10 @@ const dayMs = (d) => Date.parse(`${d}T00:00:00Z`);
 const IN_CODE = [
   { guard: 'test-scope-guard', rule: 'pase-abierto', from: '2026-12-06', until: '2027-01-05', decides: 'el dueño del arnés',
     why: 'scripts/lib/pass-open-tests.js: medida con 400 frenos de más en 53 sesiones (el gancho no ve el fin del pase)' },
+  // `from`: desde que se programó (antes del merge no hay anotaciones); `until`: el merge previsto más 14 días, que se corre
+  // en el mismo pedido si el merge se demora
+  { guard: 'pre-push-repo-rules', rule: 'pruebas-de-lo-tocado', from: '2026-12-09', until: '2026-12-25', decides: 'el dueño del arnés',
+    why: 'scripts/hooks/pre-push-repo-rules.js: un rojo de las pruebas de lo tocado (scripts/tools/test-changed.js) frenaría el empuje; regla nueva, se mide antes de frenar' },
 ];
 
 /** Las reglas en sombra del perfil del equipo, ya validadas por team-repos.js; `[]` si no hay o no se pueden leer. */
