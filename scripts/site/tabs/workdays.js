@@ -14,7 +14,8 @@
  *
  * El costo es una estimación: los tokens de cada modelo (`tokens.por_modelo`, desde la versión 2 del día) por los precios
  * de `site.prices` de operations.json, en dólares por millón. Un día de la versión 1 dice «sin dato de modelo» y un modelo
- * sin precio, «sin precio para <modelo>»: ninguno de los dos suma cero.
+ * sin precio, «sin precio para <modelo>»: ninguno de los dos suma cero. El modelo se busca por su nombre exacto y, si no
+ * está, con el sufijo de la nube de Ollama (`-cloud` o `:cloud`), que la respuesta de Ollama no trae.
  *
  * Rutas (`maintainer`): GET /horas · GET /api/horas. Casos: scripts/tests/site-workdays.test.js.
  */
@@ -122,15 +123,24 @@ function jornadasDe(crudo) {
 function leerJornadas(dirBuzon) {
   const crudo = {};
   const ilegibles = {};
-  // las que suben ejecuciones (tienen carpeta en el buzón) y ningún día de horas: una máquina con un arnés viejo
+  // las que suben ejecuciones y ningún día de horas: una máquina con un arnés viejo. Una carpeta con sólo sus registros o
+  // las huellas de la oficina (una máquina de laboratorio, o un nombre viejo de una máquina que ya sube con otro) no sube
+  // ejecuciones y no cuenta. `ultimaEjecucion` dice el día de la ejecución más nueva de cada una (null si ningún nombre
+  // trae fecha): la que no sube nada hace mucho es una máquina vieja, no una que haya que actualizar
   const sinJornadas = [];
+  const ultimaEjecucion = {};
   let maquinas = [];
   try { maquinas = fs.readdirSync(dirBuzon, { withFileTypes: true }).filter((e) => e.isDirectory() && MAQUINA.test(e.name)).map((e) => e.name); } catch (e) {
     return e.code === 'ENOENT' ? { maquinas: {}, ilegibles } : { maquinas: {}, ilegibles, problema: e.code || 'error' };
   }
   for (const maq of maquinas) {
     let nombres = [];
-    try { nombres = fs.readdirSync(path.join(dirBuzon, maq, 'jornadas')); } catch (e) { if (e.code !== 'ENOENT') ilegibles[maq] = e.code || 'error'; else sinJornadas.push(maq); continue; }
+    try { nombres = fs.readdirSync(path.join(dirBuzon, maq, 'jornadas')); } catch (e) {
+      if (e.code !== 'ENOENT') { ilegibles[maq] = e.code || 'error'; continue; }
+      const ejecuciones = ejecucionesDe(path.join(dirBuzon, maq));
+      if (ejecuciones.hay) { sinJornadas.push(maq); ultimaEjecucion[maq] = ejecuciones.ultima; }
+      continue;
+    }
     crudo[maq] = {};
     for (const n of nombres) {
       const m = ARCHIVO.exec(n);
@@ -152,7 +162,26 @@ function leerJornadas(dirBuzon) {
     const u = Object.prototype.hasOwnProperty.call(union, vieja) ? union[vieja] : null;
     return !!u && u.estado === 'unida' && typeof u.nueva === 'string' && subeHoras(u.nueva);
   };
-  return { ...jornadasDe(crudo), ilegibles, sinJornadas: sinJornadas.filter((m) => !unidaAUnaConHoras(m)) };
+  const avisables = sinJornadas.filter((m) => !unidaAUnaConHoras(m));
+  return { ...jornadasDe(crudo), ilegibles, sinJornadas: avisables, ultimaEjecucion: Object.fromEntries(avisables.map((m) => [m, ultimaEjecucion[m]])) };
+}
+
+// una ejecución en la carpeta de una máquina: un `.json` suelto en su raíz (las demás cosas van en subcarpetas). Su día
+// sale del nombre («…-2026-10-15T1249.json», «…-20261009135749-sin-cerrar.json»); el más nuevo es la última subida
+const FECHA_EJECUCION = /(\d{4})-?(\d{2})-?(\d{2})(?:T|\d{6})/;
+function ejecucionesDe(dir) {
+  let hay = false; let ultima = null;
+  let entradas = [];
+  // una carpeta que no se puede listar se avisa, como antes: no se sabe si sube ejecuciones
+  try { entradas = fs.readdirSync(dir, { withFileTypes: true }); } catch { return { hay: true, ultima: null }; }
+  for (const e of entradas) {
+    if (!e.isFile() || e.name.startsWith('.') || !e.name.endsWith('.json')) continue;
+    hay = true;
+    const f = FECHA_EJECUCION.exec(e.name);
+    const d = f ? `${f[1]}-${f[2]}-${f[3]}` : null;
+    if (d && esDia(d) && (!ultima || d > ultima)) ultima = d;
+  }
+  return { hay, ultima };
 }
 
 const diaMas = (dia, n) => new Date(Date.parse(`${dia}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -162,7 +191,7 @@ const diaMas = (dia, n) => new Date(Date.parse(`${dia}T00:00:00Z`) + n * 864e5).
  * máquinas, cada celda y el total de cada día. Celda: `{ estado: 'no_medido' | 'raro' | 'medido', horas, tokens,
  * horasMotivo, tokensMotivo }`. El total suma lo medido de cada máquina, cada hora por separado, y cuenta las no medidas.
  */
-function armarTabla({ maquinas, ilegibles = {}, problema = null, sinJornadas = [] }, { ayer, dias: cuantos = DIAS }) {
+function armarTabla({ maquinas, ilegibles = {}, problema = null, sinJornadas = [], ultimaEjecucion = {} }, { ayer, dias: cuantos = DIAS }) {
   // una máquina cuya carpeta no se pudo leer sigue en la tabla, con sus celdas «no se pudo leer»
   const nombres = [...new Set([...Object.keys(maquinas), ...Object.keys(ilegibles)])].sort();
   // la tabla termina en el día más nuevo que se entendió: un archivo raro no corre la ventana
@@ -194,7 +223,7 @@ function armarTabla({ maquinas, ilegibles = {}, problema = null, sinJornadas = [
     }
     totales[d] = t;
   }
-  return { dias, maquinas: nombres, celdas, totales, problema, sinJornadas: sinJornadas.slice().sort() };
+  return { dias, maquinas: nombres, celdas, totales, problema, sinJornadas: sinJornadas.slice().sort(), ultimaEjecucion };
 }
 
 // los decimales con coma en castellano, como el resto del sitio («2,1 h»); con punto en inglés
@@ -255,6 +284,18 @@ const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const costoVacio = () => ({ usd: 0, conCosto: false, conPrecio: false, sinModelo: 0, sinPrecio: new Set(), sinPrecioCache: new Set() });
 const numeroValido = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const precioValido = (p) => isObj(p) && PARTES.every((k) => typeof p[k] === 'number' && Number.isFinite(p[k]) && p[k] >= 0);
+// el precio de un modelo: por su nombre exacto y, si no está, por su nombre de la nube de Ollama. Ollama contesta con el
+// nombre sin el sufijo de la nube (pedido «gemma4:31b-cloud», responde «gemma4:31b»), y la tabla lo escribe como lo
+// publica Ollama («gemma4:31b-cloud», «deepseek-v4-pro:cloud»). Sólo se agrega el sufijo, nunca se saca: un modelo
+// con precio propio lo usa siempre
+const tiene = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const SUFIJOS_NUBE = ['-cloud', ':cloud'];
+function precioDe(tabla, m) {
+  if (tiene(tabla, m)) return tabla[m];
+  if (/[-:]cloud$/.test(m)) return null;
+  for (const s of SUFIJOS_NUBE) if (tiene(tabla, m + s)) return tabla[m + s];
+  return null;
+}
 function costeador(precios) {
   const tabla = isObj(precios) ? precios : {};
   return (tokens) => {
@@ -265,7 +306,7 @@ function costeador(precios) {
     if (!Object.keys(tokens.porModelo).length) c.conCosto = true;
     for (const [m, v] of Object.entries(tokens.porModelo)) {
       if (m === SIN_MODELO) { sinModelo = true; continue; }
-      const p = Object.prototype.hasOwnProperty.call(tabla, m) ? tabla[m] : null;
+      const p = precioDe(tabla, m);
       if (!precioValido(p)) { c.sinPrecio.add(m); continue; }
       // la escritura de caché sale de la lectura y se cobra con el precio de su plazo; sin ese precio no se cuenta (no
       // se cobra como entrada) y se dice
@@ -390,8 +431,16 @@ function resumen(tabla, people, precios = null) {
     }
     semanas.push({ desde: ds[6], hasta: ds[0], porPersona, tokens: conTokens ? tokens : null, medida, diasConDato: conDato(ds) });
   }
-  const sinHoras = (tabla.sinJornadas || []).filter((m) => !Object.prototype.hasOwnProperty.call(ocultas, m));
-  return { semana: { ...equipo(semana), sinMedir, tokensSinMedir }, anterior: equipo(anterior), personas, fuera: tabla.maquinas.length - visibles.length, semanas, sinHoras };
+  // sin horas: las que subieron alguna ejecución en los últimos 30 días (o sin fecha en el nombre) se avisan, para que
+  // se actualicen; las de antes son máquinas viejas y sólo se nombran, con el día de su última subida
+  const desde = tabla.dias.length ? diaMas(tabla.dias[0], -(DIAS - 1)) : null;
+  const ultimas = isObj(tabla.ultimaEjecucion) ? tabla.ultimaEjecucion : {};
+  const sinHoras = []; const viejas = [];
+  for (const m of (tabla.sinJornadas || []).filter((x) => !Object.prototype.hasOwnProperty.call(ocultas, x))) {
+    const u = Object.prototype.hasOwnProperty.call(ultimas, m) ? ultimas[m] : null;
+    if (u && desde && u < desde) viejas.push({ maquina: m, ultima: u }); else sinHoras.push(m);
+  }
+  return { semana: { ...equipo(semana), sinMedir, tokensSinMedir }, anterior: equipo(anterior), personas, fuera: tabla.maquinas.length - visibles.length, semanas, sinHoras, viejas };
 }
 
 /** El resumen en HTML: cuatro fichas (la del costo, estimado) y la tabla por persona, con su costo estimado. */
@@ -423,7 +472,10 @@ function htmlResumen(r, idioma) {
     + `<td>${h(f.promedioDia)}</td><td>${h(f.segundos)}</td><td>${esc(t('horas.nDe7', { n: f.diasMedidos }))}</td><td>${tk(f.tokens)}</td><td>${textoCosto(f.costo, t, idioma)}</td></tr>`).join('');
   const tabla = r.personas.length ? `<h3>${esc(t('horas.porPersona'))}</h3><div class="desliza" tabindex="0"><table class="horas-personas"><thead><tr><th>${esc(t('horas.persona'))}</th><th>${esc(t('horas.promedioDia'))}</th><th>${esc(t('horas.totalSemana'))}</th><th>${esc(t('horas.diasMedidos'))}</th><th>${esc(t('horas.tokensSinCache'))}</th><th>${esc(t('horas.costoColumna'))}</th></tr></thead><tbody>${filas}</tbody></table></div>` : '';
   const fuera = r.fuera ? `<p class="nota">${esc(r.fuera === 1 ? t('horas.fuera1') : t('horas.fueraN', { n: r.fuera }))}</p>` : '';
-  const avisos = (r.sinHoras || []).map((m) => `<p class="aviso">${esc(t('horas.sinHoras', { maquina: m }))}</p>`).join('');
+  // un solo aviso con todas las máquinas que hay que actualizar, y una nota chica con las viejas
+  const sh = r.sinHoras || [];
+  const avisos = (sh.length ? `<p class="aviso">${esc(sh.length === 1 ? t('horas.sinHoras', { maquina: sh[0] }) : t('horas.sinHorasVarias', { lista: sh.join(', ') }))}</p>` : '')
+    + ((r.viejas || []).length ? `<p class="nota">${esc(t('horas.maquinasViejas', { n: DIAS, lista: r.viejas.map((v) => t('horas.maquinaVieja', { maquina: v.maquina, dia: textoDia(v.ultima, idioma) })).join(', ') }))}</p>` : '');
   // cómo se suman las horas: cada máquina manda la unión de sus sesiones del día, y el sitio no tiene sus tramos para
   // unir las de varias máquinas; por eso las de una persona se suman aunque trabajen a la vez, y la página lo dice
   const comoSeSuman = `<p class="nota">${esc(t('horas.notaParalelo'))}</p>`;

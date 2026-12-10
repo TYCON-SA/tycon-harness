@@ -762,3 +762,66 @@ test('A282 Costo_SinNingunPrecio_DiceSinPrecio_NuncaCero — un día sin tokens 
   const mezcla = WD().resumen(WD().armarTabla(WD().leerJornadas(espejo({ 'maquina-c': { ...maquinas['maquina-c'], '2026-11-07': dia2('2026-11-07', { 'claude-opus-5-5': { lectura: M, escritura: 0, cache: 0 } }) } })), { ayer: '2026-11-09' }), PEOPLE, PRECIOS);
   assert.strictEqual(mezcla.semana.costo.usd, 4);
 });
+
+// 🔴 Falla con (10/12): «gemma4:31b» y «deepseek-v4-pro» sin precio, con la tabla que los tiene como «gemma4:31b-cloud» y
+// «deepseek-v4-pro:cloud». Ollama contesta con el nombre sin el sufijo de la nube; el costo decía «parcial» por eso.
+test('OH24 Costo_NombreSinSufijoDeLaNube_UsaElPrecioDeLaNube — y un precio propio gana; un nombre de la nube no se recorta', () => {
+  const M = 1e6;
+  const precios = {
+    'gemma4:31b-cloud': { lectura: 0.14, escritura: 0.4, cache: 0.14, fuente: 'https://precios.example/ollama', fecha: '2026-11-29' },
+    'deepseek-v4-pro:cloud': { lectura: 1.32, escritura: 3.96, cache: 1.32, fuente: 'https://precios.example/ollama', fecha: '2026-11-29' },
+    'modelo-x': { lectura: 1, escritura: 1, cache: 0, fuente: 'https://precios.example/x', fecha: '2026-11-29' },
+    'modelo-x-cloud': { lectura: 50, escritura: 50, cache: 0, fuente: 'https://precios.example/x', fecha: '2026-11-29' },
+  };
+  const costo = (porModelo) => {
+    const t = WD().armarTabla(WD().leerJornadas(espejo({ 'maquina-c': { '2026-11-09': dia2('2026-11-09', porModelo) } })), { ayer: '2026-11-09' });
+    return WD().resumen(t, PEOPLE, precios).semana.costo;
+  };
+  const sinSufijo = costo({ 'gemma4:31b': { lectura: M, escritura: M, cache: 0 }, 'deepseek-v4-pro': { lectura: M, escritura: 0, cache: 0 } });
+  assert.deepStrictEqual(sinSufijo.sinPrecio, [], 'los dos encuentran el precio de la nube');
+  assert.strictEqual(Math.round(sinSufijo.usd * 100), Math.round((0.14 + 0.4 + 1.32) * 100));
+  // el nombre exacto gana: «modelo-x» tiene precio propio y no toma el de «modelo-x-cloud»
+  assert.strictEqual(costo({ 'modelo-x': { lectura: M, escritura: 0, cache: 0 } }).usd, 1);
+  // un nombre que ya es de la nube no se recorta para buscar otro precio
+  assert.deepStrictEqual(costo({ 'modelo-y:cloud': { lectura: M, escritura: 0, cache: 0 } }).sinPrecio, ['modelo-y:cloud']);
+  // un modelo sin precio en ninguna forma se sigue diciendo
+  assert.deepStrictEqual(costo({ 'gemma4:12b': { lectura: M, escritura: 0, cache: 0 } }).sinPrecio, ['gemma4:12b']);
+});
+
+// 🔴 Falla con (10/12): siete avisos «sube ejecuciones pero no horas», uno por máquina, para las máquinas de laboratorio
+// (su carpeta sólo trae registros y huellas de la oficina, ninguna ejecución) y para nombres viejos de una máquina que ya
+// no sube nada. El aviso pedía actualizar máquinas que no existen.
+test('OH25 SinHoras_SoloLasQueSubenEjecuciones_UnSoloAviso — las de laboratorio no avisan y las viejas salen con su última subida', () => {
+  const todos = diasAtras('2026-11-09', 7);
+  const dir = espejo({ 'maquina-a': Object.fromEntries(todos.map((d) => [d, dia(d)])) });
+  const carpeta = (m, archivos) => {
+    for (const [rel, txt] of Object.entries(archivos)) { fs.mkdirSync(path.dirname(path.join(dir, m, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, m, rel), txt); }
+  };
+  // de laboratorio: sólo registros y huellas de la oficina
+  carpeta('lab-win-1', { 'registros/place.json': '{}', 'registros/cobertura.json': '{}', 'office-keys/abc.json': '{}' });
+  carpeta('lab-win-2', { 'registros/place.json': '{}' });
+  // con ejecuciones recientes y sin horas: hay que actualizarlas
+  carpeta('maquina-nb', { '1.1-2026-11-08T1200.json': '{}', 'registros/place.json': '{}' });
+  carpeta('maquina-nc', { '001-20261105101010-sin-cerrar.json': '{}' });
+  // con ejecuciones de hace más de 30 días: una máquina vieja
+  carpeta('maquina-old', { '1.1-2026-09-01T1959.json': '{}', '1.1-2026-10-05T0800.json': '{}' });
+  const j = WD().leerJornadas(dir);
+  assert.deepStrictEqual(j.sinJornadas.slice().sort(), ['maquina-nb', 'maquina-nc', 'maquina-old'], 'las de laboratorio no suben ejecuciones');
+  assert.strictEqual(j.ultimaEjecucion['maquina-old'], '2026-10-05', 'la ejecución más nueva');
+  const r = WD().resumen(WD().armarTabla(j, { ayer: '2026-11-09' }), PEOPLE);
+  assert.deepStrictEqual(r.sinHoras, ['maquina-nb', 'maquina-nc']);
+  assert.deepStrictEqual(r.viejas, [{ maquina: 'maquina-old', ultima: '2026-10-05' }]);
+  for (const [idioma, aviso, vieja] of [['es', /Suben ejecuciones pero no horas: maquina-nb, maquina-nc\. Actualizá el arnés/, /Máquinas viejas, sin ejecuciones en los últimos 30 días: maquina-old \(última subida: [^)]+\)/], ['en', /upload runs but no hours: maquina-nb, maquina-nc\./, /Old machines, with no runs in the last 30 days: maquina-old \(last upload: [^)]+\)/]]) {
+    const html = WD().htmlResumen(r, idioma);
+    assert.strictEqual((html.match(/class="aviso"/g) || []).length, 1, `${idioma}: un solo aviso`);
+    assert.match(html, aviso);
+    assert.match(html, vieja);
+    assert.doesNotMatch(html, /lab-win/, `${idioma}: las de laboratorio no salen`);
+  }
+  // una sola máquina, con una ejecución sin fecha en el nombre: se avisa (no se sabe si es vieja), con el texto de una
+  const uno = espejo({ 'maquina-a': Object.fromEntries(todos.map((d) => [d, dia(d)])) });
+  fs.mkdirSync(path.join(uno, 'maquina-nd'), { recursive: true }); fs.writeFileSync(path.join(uno, 'maquina-nd', 's1.json'), '{}');
+  const r1 = WD().resumen(WD().armarTabla(WD().leerJornadas(uno), { ayer: '2026-11-09' }), PEOPLE);
+  assert.deepStrictEqual([r1.sinHoras, r1.viejas], [['maquina-nd'], []]);
+  assert.match(WD().htmlResumen(r1, 'es'), /maquina-nd sube ejecuciones pero no horas: actualizá el arnés en esa máquina\./);
+});
