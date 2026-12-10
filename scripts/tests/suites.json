@@ -1443,6 +1443,12 @@
       "requiere": []
     },
     {
+      "__nota": "Correr una prueba de shell (x.test.sh) idéntica a main, con un comando que sólo la corre y lee su salida, no es escribir lo que sus renglones nombran; cambiada, con un cd, una variable delante o un destino dentro de la copia, frena (T-728, T-730).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-reviewed-shell-test.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Un shell que sólo revisa la sintaxis (bash -n, sh -n, -o noexec) no corre el guion: pasa. Si el guion corre (sin -n, con -n después del guion, o corrido después), frena.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-shell-syntax-check.test.js",
