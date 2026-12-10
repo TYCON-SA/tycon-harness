@@ -118,9 +118,14 @@ test('T1 WorkPriority_SinFichas_ComoHoy @story-9.12 @ac-1', () => {
   const sin = wp.ofSession({ casa: home, sid: 'ses-1', now: AHORA });
   assert.equal(sin.prioridad, false);
   assert.equal(sin.problema, null, 'sin carpeta de fichas no hay nada que no se pudo leer');
-  assert.equal(wp.ofChange({ casa: home, origen: 'github/acme/widgets', rama: 'wt/a', now: AHORA }).prioridad, false);
+  assert.equal(wp.ofChange({ casa: home, origen: 'github.com/acme/widgets', rama: 'wt/a', now: AHORA }).prioridad, false);
   assert.deepEqual(wp.waitingTasks({ casa: home, now: AHORA, coordinadora: 'coord-1' }), []);
   assert.equal(wp.anyPriority({ casa: home, now: AHORA }), false, 'sin fichas, nadie arma el estado para mirar prioridades');
+  // 🔴 mutación: tomar una ficha ilegible como «no hay prioridad» calla lo que no se pudo leer
+  fs.mkdirSync(vigentes(home), { recursive: true });
+  fs.writeFileSync(path.join(vigentes(home), 'rota.json'), '{ no es json');
+  assert.equal(wp.anyPriority({ casa: home, now: AHORA }), true, 'una ficha ilegible no es «sin prioridad»: los lectores dicen lo que no pudieron leer');
+  fs.rmSync(path.join(vigentes(home), 'rota.json'));
   // el orden sin ninguna con prioridad es el que ya tenían
   const xs = [{ sid: 'b' }, { sid: 'a' }, { sid: 'c' }];
   assert.deepEqual(wp.order(xs, () => null).map((x) => x.sid), ['b', 'a', 'c']);
@@ -148,7 +153,7 @@ test('T2 WorkPriority_Record_DejaLaFicha @story-9.12 @ac-2', () => {
   const [f] = fichas(home);
   assert.deepEqual(Object.keys(f), CLAVES_FICHA, 'la ficha con todas sus claves, en orden');
   assert.equal(f.version, 1);
-  assert.equal(f.origen, 'github/acme/widgets', 'sin usuario ni clave, en minúsculas');
+  assert.equal(f.origen, 'github.com/acme/widgets', 'sin usuario ni clave, en minúsculas');
   assert.equal(f.cambio, 'wt/a');
   assert.equal(f.tanda, null);
   assert.equal(f.sesion, 'ses-1');
@@ -159,7 +164,7 @@ test('T2 WorkPriority_Record_DejaLaFicha @story-9.12 @ac-2', () => {
   assert.equal(f.registro, path.basename(r.archivo));
   assert.equal(f.carpeta, dir);
   const nombre = fs.readdirSync(vigentes(home))[0];
-  assert.equal(nombre, `${sha(`github/acme/widgets\nwt/a\n`).slice(0, 16)}.json`, 'la huella: origen, cambio y tanda');
+  assert.equal(nombre, `${sha(`github.com/acme/widgets\nwt/a\n`).slice(0, 16)}.json`, 'la huella: origen, cambio y tanda');
   assert.ok(!fs.readdirSync(vigentes(home)).some((x) => x.endsWith('.tmp')), 'escrita entera: no queda el temporal');
   // un record que no escribe registro (cuadro sin respuesta) no toca la ficha
   const home2 = casa({ vivas: ['ses-2'] });
@@ -196,7 +201,7 @@ test('T3 WorkPriority_SegundoRegistro_Reemplaza @story-9.12 @ac-3', () => {
   assert.equal(fs2.length, 2, 'una ficha por tanda');
   assert.equal(fs2.find((f) => f.tanda === null).nombre, 'Urgencia', 'el segundo registro de la tanda reemplaza al primero');
   assert.equal(fs2.find((f) => f.tanda === '2').nombre, 'Mejora');
-  const c = WP().ofChange({ casa: home, origen: 'github/acme/widgets', rama: 'wt/a', now: AHORA });
+  const c = WP().ofChange({ casa: home, origen: 'github.com/acme/widgets', rama: 'wt/a', now: AHORA });
   assert.equal(c.nombre, 'Mejora', 'con varias tandas vale la de la elección más reciente');
   assert.equal(c.prioridad, false);
 });
@@ -259,19 +264,22 @@ test('T5 WorkPriority_CualquierModo @story-9.12 @ac-5', () => {
   // en el archivo, el control de publicación las toma por correos
   const con = (usuario, resto) => [usuario, resto].join('@');
   for (const x of ['https://github.com/Acme/Widgets.git', con('git', 'github.com:acme/widgets.git'), `ssh://${con('git', 'github.com/acme/widgets')}`, `https://${con('usuario:clave', 'github.com/acme/widgets')}`, { platform: 'github', org: 'Acme', repo: 'Widgets' }]) {
-    assert.equal(wp.originOf(x), 'github/acme/widgets', JSON.stringify(x));
+    assert.equal(wp.originOf(x), 'github.com/acme/widgets', JSON.stringify(x));
   }
-  for (const x of ['https://dev.azure.com/Org/My%20Proj/_git/Repo', `https://${con('org', 'dev.azure.com/Org/My%20Proj/_git/Repo')}`, con('git', 'ssh.dev.azure.com:v3/Org/My%20Proj/Repo'), { platform: 'azure', org: 'Org', project: 'My Proj', repo: 'Repo' }, { platform: 'azure-devops', org: 'Org', project: 'My Proj', repo: 'Repo' }]) {
-    assert.equal(wp.originOf(x), 'azure/org/my proj/repo', JSON.stringify(x));
+  for (const x of ['https://dev.azure.com/Org/My%20Proj/_git/Repo', `https://${con('org', 'dev.azure.com/Org/My%20Proj/_git/Repo')}`, con('git', 'ssh.dev.azure.com:v3/Org/My%20Proj/Repo'), 'https://org.visualstudio.com/My%20Proj/_git/Repo', { platform: 'azure', org: 'Org', project: 'My Proj', repo: 'Repo' }]) {
+    assert.equal(wp.originOf(x), 'dev.azure.com/org/my proj/repo', JSON.stringify(x));
   }
-  for (const x of [null, '', '/tmp/un/repo/local', 'https://gitlab.com/a/b.git', { platform: 'github', org: 'a' }]) assert.equal(wp.originOf(x), null, JSON.stringify(x));
+  // la clave no nombra plataformas: el repo de cualquier servidor la tiene, por su servidor y su ruta
+  assert.equal(wp.originOf('https://gitlab.com/a/b.git'), 'gitlab.com/a/b');
+  // 🔴 mutación: armar la dirección de un repo declarado incompleto da una clave falsa (`…/undefined`)
+  for (const x of [null, '', '/tmp/un/repo/local', { platform: 'github', org: 'a' }, { platform: 'azure', org: 'o', repo: 'r' }, { org: 'a', repo: 'b' }]) assert.equal(wp.originOf(x), null, JSON.stringify(x));
   // 🔴 mutación: no reconocer la ssh vieja de visualstudio.com ni la dirección corta sin proyecto deja el cambio sin
   // prioridad en la cola y en el freno, sin decirlo
   for (const x of [con('org', 'vs-ssh.visualstudio.com:v3/Org/My%20Proj/Repo'), `ssh://${con('org', 'vs-ssh.visualstudio.com:22/v3/Org/My%20Proj/Repo')}`]) {
-    assert.equal(wp.originOf(x), 'azure/org/my proj/repo', JSON.stringify(x));
+    assert.equal(wp.originOf(x), 'dev.azure.com/org/my proj/repo', JSON.stringify(x));
   }
   for (const x of ['https://dev.azure.com/Org/_git/Repo', 'https://org.visualstudio.com/_git/Repo']) {
-    assert.equal(wp.originOf(x), 'azure/org/repo/repo', JSON.stringify(x));
+    assert.equal(wp.originOf(x), 'dev.azure.com/org/repo/repo', JSON.stringify(x));
   }
 });
 

@@ -393,10 +393,34 @@ function prioridadDelRepo(origen, construye) {
   if (construye === false && mia) { try { fs.rmSync(mia, { force: true }); } catch { /* vence sola a la hora */ } }
   return nada;
 }
-/** La clave del repo de un pedido ya leído (`{ platform, org, project?, repo }`), o null. */
-// la capa de plataforma arma `{ org, repo }` sin `platform` para un repo de GitHub (`dueño/nombre`): sin plataforma, es GitHub
+/**
+ * ¿Hay alguna ficha con prioridad en la máquina? Sin ninguna, el freno no arma la clave del repo: ni lee el origin ni la
+ * configuración de la extensión, ni avisa lo que no pudo leer (hace lo mismo que sin la prioridad). Una vez por corrida.
+ */
+function hayPrioridad() {
+  if (hayPrioridad.v !== undefined) return hayPrioridad.v;
+  try { hayPrioridad.v = Boolean(wp912() && wp912().anyPriority({ casa: require('os').homedir() })); } catch (e) {
+    console.error(`[pr-uno-por-repo] no pude leer si hay fichas con prioridad (${String((e && e.message) || e).slice(0, 80)}): esta vez no miro la prioridad.`);
+    hayPrioridad.v = false;
+  }
+  return hayPrioridad.v;
+}
+/**
+ * La clave del repo de un pedido ya leído (`{ platform, org, project?, repo }`), o null. La capa de plataforma arma el
+ * repo con sus claves y sin `platform`: la plataforma es la del conector que atiende sus pedidos, el mismo que eligió la
+ * consulta.
+ */
 function origenDe(repo) {
-  try { return wp912() && repo ? wp912().originOf(typeof repo === 'object' ? { ...repo, platform: repo.platform || 'github' } : repo) : null; } catch (e) {
+  if (!repo || !hayPrioridad()) return null;
+  try {
+    if (typeof repo !== 'object' || repo.platform) return wp912().originOf(repo);
+    const elegido = require('../lib/platform/platform.js').choose('change-request.list', { env: process.env, repo });
+    const { CONNECTORS } = require('../lib/team-repos.js');
+    const platform = elegido.ok ? Object.keys(CONNECTORS).find((k) => CONNECTORS[k] === elegido.value.connector) : null;
+    const clave = platform ? wp912().originOf({ ...repo, platform }) : null;
+    if (!clave) console.error('[pr-uno-por-repo] no sé de qué plataforma es el repo del pedido: esta vez no miro la prioridad.');
+    return clave;
+  } catch (e) {
     console.error(`[pr-uno-por-repo] no pude armar la clave del repo para la prioridad (${String((e && e.message) || e).slice(0, 80)}): esta vez no la miro.`);
     return null;
   }
@@ -426,16 +450,17 @@ function defaultsDeAz() {
 /** La clave del repo de un pedido de Azure leído del comando: de sus opciones, o del origin de la carpeta si no trae ninguna. */
 function origenDeAz(org, proyecto, repo, cwd) {
   const WP = wp912();
-  if (!WP) return null;
-  let deLaCarpeta = null;
+  if (!WP || !hayPrioridad()) return null;
+  let direccion = null;
   try {
-    deLaCarpeta = WP.originOf(execFileSync('git', ['-C', cwd || process.cwd(), 'remote', 'get-url', 'origin'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).trim());
+    direccion = execFileSync('git', ['-C', cwd || process.cwd(), 'remote', 'get-url', 'origin'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).trim();
   } catch { /* sin origin, lo que diga el comando y los valores por defecto de az */ }
-  if (!org && !proyecto && !repo) return deLaCarpeta;
+  if (!org && !proyecto && !repo) return direccion ? WP.originOf(direccion) : null;
   // lo que el comando no dice sale de los valores por defecto de la extensión (como los resuelve ella) y, si no, del origin de la
   // carpeta: es la forma más común, con la organización por defecto y el proyecto en cada comando
   const def = defaultsDeAz();
-  const [, orgC, proyC, repoC] = deLaCarpeta && deLaCarpeta.startsWith('azure/') ? deLaCarpeta.split('/') : [];
+  const carpeta = direccion ? require('../lib/harness-repo.js').identidadAzure(direccion) : null;
+  const [orgC, proyC, repoC] = carpeta ? [carpeta.org, carpeta.proyecto, carpeta.repo] : [];
   const url = org || def.organization;
   const m = url ? (String(url).match(/^https:\/\/dev\.azure\.com\/([^/]+)\/?$/i) || String(url).match(/^https:\/\/([^./]+)\.visualstudio\.com\/?$/i)) : null;
   if (url && !m) {

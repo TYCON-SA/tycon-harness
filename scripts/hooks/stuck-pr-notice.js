@@ -430,8 +430,11 @@ const verdeMin = () => { const v = Number(readVar('TYCON_GREEN_IDLE_MIN')); retu
 const comandoDeLaCola = (id) => `gh api graphql -f query='${MUTACION_ENCOLAR}' -f id=${id}`;
 const comandoParaEncolar = (repo, n, id) => `gh pr merge ${Number(n)} -R ${repo.org}/${repo.repo} --merge`
   + (ID_PEDIDO.test(String(id || '')) ? ` (con cola de merge: ${comandoDeLaCola(id)})` : '');
+// Los repos cuyos pedidos se re-encolan con esos comandos: la retención de un pedido con prioridad, el re-encolado y su
+// aviso miran sólo éstos.
+const seReencola = (repo) => repo.platform === 'github';
 
-// UN PEDIDO CON PRIORIDAD, en GitHub: el de una rama con la ficha de un modo con prioridad (`ofChange` de
+// UN PEDIDO CON PRIORIDAD, en un repo que se re-encola (`seReencola`): el de una rama con la ficha de un modo con prioridad (`ofChange` de
 // work-priority.js). Listo y fuera de la cola, se avisa ya, sin esperar TYCON_GREEN_IDLE_MIN, y retiene a los demás del
 // mismo repo: no se re-encolan ni se pide encolarlos hasta que él entre. Nunca se salta al frente de la cola ni se saca a
 // nadie de ella: entra detrás de lo que ya corre. La retención termina si deja de estar listo o lleva una hora listo sin
@@ -469,7 +472,7 @@ function retencion({ dir, casa = os.homedir(), repos, leidas, ahora = Date.now()
   const out = { prioridades: {}, porRepo: {}, lineas: [], problemas: [] };
   const estado = {};
   for (const repo of repos) {
-    if (repo.platform !== 'github') continue;
+    if (!seReencola(repo)) continue;
     const base = claveDe(repo);
     const r = leidas[base];
     // una lectura fallida conserva desde cuándo está listo cada uno de ese repo: no es un cambio de estado
@@ -484,7 +487,7 @@ function retencion({ dir, casa = os.homedir(), repos, leidas, ahora = Date.now()
       const k = `${base}#${p.number}`;
       out.prioridades[k] = { nombre: pr.nombre };
       const antes = previo[k];
-      // GitHub todavía calcula si se puede mezclar: no es un cambio de estado, sigue con su hora (como verdesSinEntrar)
+      // la plataforma todavía calcula si se puede mezclar: no es un cambio de estado, sigue con su hora (como verdesSinEntrar)
       const calculando = p.mergeStateComputing === true || p.mergeState === 'unknown';
       if (calculando && antes && Number.isFinite(Date.parse(antes.listoDesde)) && p.inQueue !== true) {
         estado[k] = antes;
@@ -723,7 +726,7 @@ function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equip
   const esperan = [];
   const conEquipo = Boolean(equipo && Array.isArray(equipo.cuentas));
   for (const repo of repos) {
-    if (repo.platform !== 'github') continue;
+    if (!seReencola(repo)) continue;
     const r = leidas[claveDe(repo)];
     if (!r || !r.ok || !Array.isArray(r.value)) continue;
     for (const p of porNumero(r.value)) {
@@ -820,7 +823,7 @@ function reencolarLosListos(dir, repos, leidas, ahora, opciones = {}) {
 function lineasDeReencolado(repos, leidas, intentos, ahora) {
   const lineas = [];
   for (const repo of repos) {
-    if (repo.platform !== 'github') continue;
+    if (!seReencola(repo)) continue;
     const r = leidas[claveDe(repo)];
     if (!r || !r.ok || !Array.isArray(r.value)) continue;
     for (const p of porNumero(r.value)) {

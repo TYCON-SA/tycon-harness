@@ -170,7 +170,7 @@ N="$(fake_home_count frenos.jsonl '"freno":"pr-uno-por-repo"')"
 SES912="$(node -e 'console.log(require(process.argv[1]).claudeDir(process.env.HOME))' "$AQUI/skills/tycon-pipeline/scripts/lib/state-dir.js")/sessions"
 ESTADO912="$(node -e 'console.log(require(process.argv[1]).stateDir(process.env.HOME))' "$AQUI/scripts/setup/harness/tycon-home.js")"
 ESPERAS="$ESTADO912/coordination/pr-waits"
-HUELLA="$(node -e 'console.log(require("crypto").createHash("sha256").update("azure/acme/totora/frontend").digest("hex").slice(0,16))')"
+HUELLA="$(node -e 'console.log(require("crypto").createHash("sha256").update("dev.azure.com/acme/totora/frontend").digest("hex").slice(0,16))')"
 mkdir -p "$SES912"
 MUERTO="$(node -e 'console.log(require("child_process").spawnSync(process.execPath,["-e",""]).pid)')"
 sesion912(){ printf '{"pid":%s,"sessionId":"%s","name":"%s","nameSource":"user","status":"idle"}' "${3:-$$}" "$1" "$2" > "$SES912/$1.json"; }
@@ -210,7 +210,7 @@ rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio 
 { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt" && grep -q "tu tarea tiene prioridad (modo Urgencia): reintentá cuando termine esa construcción; mientras tanto este freno no deja abrir otro pedido sin prioridad en este repo" "$TMP/err.txt"; } \
   && ok "T21 @story-9.12 @ac-21 con prioridad y otro construyendo: frena como hoy y dice que su tarea tiene prioridad" || no "T21 🔴 sin la línea de prioridad ($rc): $(head -c 300 "$TMP/err.txt")"
 ESPERA="$ESPERAS/$HUELLA-ses-prio.json"
-{ [ -f "$ESPERA" ] && node -e 'const w=require(process.argv[1]); if (JSON.stringify(Object.keys(w))!==JSON.stringify(["sid","origen","desde"])||w.sid!=="ses-prio"||w.origen!=="azure/acme/totora/frontend"||!Date.parse(w.desde)) process.exit(1)' "$ESPERA"; } \
+{ [ -f "$ESPERA" ] && node -e 'const w=require(process.argv[1]); if (JSON.stringify(Object.keys(w))!==JSON.stringify(["sid","origen","desde"])||w.sid!=="ses-prio"||w.origen!=="dev.azure.com/acme/totora/frontend"||!Date.parse(w.desde)) process.exit(1)' "$ESPERA"; } \
   && ok "T21 …y anota su espera { sid, origen, desde } por repo y sesión" || no "T21 🔴 no anotó la espera: $(ls "$ESPERAS" 2>&1)"
 
 # T22: con esa espera, una sin prioridad frena aunque nada construya; de dos esperas con prioridad pasa la más vieja
@@ -235,9 +235,9 @@ sesion912 ses-muerta Muerta "$MUERTO"
 AHORA_ISO="$(node -e 'console.log(new Date().toISOString())')"
 VIEJA_ISO="$(node -e 'console.log(new Date(Date.now()-61*60000).toISOString())')"
 mkdir -p "$ESPERAS"
-printf '{"sid":"ses-muerta","origen":"azure/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-muerta.json"
-printf '{"sid":"ses-prio","origen":"azure/acme/totora/frontend","desde":"%s"}' "$VIEJA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"
-printf '{"sid":"ses-otra","origen":"azure/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-otra.json"
+printf '{"sid":"ses-muerta","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-muerta.json"
+printf '{"sid":"ses-prio","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$VIEJA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"
+printf '{"sid":"ses-otra","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-otra.json"
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
 { [ "$rc" -eq 0 ] && [ -z "$(ls "$ESPERAS")" ]; } && ok "T23 las esperas muertas, vencidas o sin prioridad se descartan y no frenan" || no "T23 🔴 frenó o quedaron esperas ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
 # la prioridad de un cambio de otro repo no cuenta en éste: frena por la construcción, sin línea ni espera
@@ -282,17 +282,18 @@ rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-ot
   && ok "T22 una organización que no se reconoce se dice sin repetir su valor" || no "T22 🔴 el aviso repitió la organización ($rc): $(head -c 200 "$TMP/err.txt")"
 rm -f "$ESPERAS/$HUELLA-ses-prio.json"
 # un pedido abierto con la capa de plataforma (`platform.js change-request open --repo dueño/repo`) también ve la espera
+# (la plataforma, la que eligió la organización: la capa la necesita para listar y el freno para armar la clave)
 # 🔴 Falla con: pasarle a originOf el repo de la capa sin su plataforma
-HUELLA_OTRO="$(node -e 'console.log(require("crypto").createHash("sha256").update("github/acme/otro").digest("hex").slice(0,16))')"
-printf '{"sid":"ses-prio3","origen":"github/acme/otro","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA_OTRO-ses-prio3.json"
+HUELLA_OTRO="$(node -e 'console.log(require("crypto").createHash("sha256").update("github.com/acme/otro").digest("hex").slice(0,16))')"
+printf '{"sid":"ses-prio3","origen":"github.com/acme/otro","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA_OTRO-ses-prio3.json"
 printf '#!/bin/sh\necho "gh de mentira: sin red" >&2\nexit 1\n' > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
-rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "node $AQUI/scripts/lib/platform/platform.js change-request open --repo acme/otro --args '{\"sourceBranch\":\"feat/otra\",\"targetBranch\":\"main\"}'" "$TMP")
+rc=$(TYCON_PLATFORM=github AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "node $AQUI/scripts/lib/platform/platform.js change-request open --repo acme/otro --args '{\"sourceBranch\":\"feat/otra\",\"targetBranch\":\"main\"}'" "$TMP")
 rm -f "$TMP/bin/gh" "$ESPERAS/$HUELLA_OTRO-ses-prio3.json"
 { [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
   && ok "T22 un pedido abierto con la capa de plataforma queda detrás de la espera" || no "T22 🔴 la capa de plataforma abrió delante de la prioridad ($rc): $(head -c 200 "$TMP/err.txt")"
 # las fichas de prioridad ilegibles: la espera de la otra no cuenta esta vez, se dice y no se borra
 # 🔴 Falla con: tomar «no pude leer» como «ya no tiene prioridad» y borrar la espera válida
-printf '{"sid":"ses-prio","origen":"azure/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"
+printf '{"sid":"ses-prio","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"
 VIGENTES="$ESTADO912/work-mode-choices/vigentes"
 chmod 000 "$VIGENTES"
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")

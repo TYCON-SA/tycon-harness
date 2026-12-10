@@ -42,37 +42,25 @@ const NADA = Object.freeze({ prioridad: false, modo: null, nombre: null, desde: 
 
 // --- la clave del repo -----------------------------------------------------------------------------------------------
 
-const limpio = (s) => { try { return decodeURIComponent(String(s)).trim().toLowerCase(); } catch (_) { return String(s).trim().toLowerCase(); } };
-const sinGit = (s) => String(s).replace(/\.git$/i, '').replace(/\/+$/, '');
-
 /**
- * La clave de un repo: `github/<dueño>/<repo>` o `azure/<org>/<proyecto>/<repo>`, en minúsculas y sin usuario ni clave.
- * Acepta la dirección de `origin` (https o ssh, de GitHub o de Azure) o el repo declarado (`{ platform, org, project?,
- * repo }`). Lo que no reconoce da null: un repo sin `origin` o en otra plataforma no tiene prioridad en los pedidos.
+ * La clave de un repo: `<servidor>/<ruta>`, en minúsculas y sin usuario ni clave, como la arma el lector de direcciones
+ * del núcleo (`identidadRemoto` de harness-repo.js): las formas https y ssh de un mismo repo dan la misma clave. Acepta la
+ * dirección de `origin` o el repo declarado (`{ platform, org, project?, repo }`): si es un repo válido para
+ * team-repos.js (`repoProblems`), se lleva a su dirección con su `url`. Lo que no se puede leer da null: un repo sin
+ * `origin`, o uno declarado al que le falta una parte, no tiene prioridad en los pedidos.
  */
 function originOf(x) {
   if (x && typeof x === 'object') {
-    const p = String(x.platform || '').toLowerCase();
-    if (p === 'github' && x.org && x.repo) return `github/${limpio(x.org)}/${limpio(sinGit(x.repo))}`;
-    if ((p === 'azure' || p === 'azure-devops' || p === 'ado') && x.org && x.project && x.repo) return `azure/${limpio(x.org)}/${limpio(x.project)}/${limpio(sinGit(x.repo))}`;
-    return null;
+    let u = null;
+    try {
+      const TR = require('./team-repos.js');
+      if (!TR.repoProblems(x, 'repo', { platforms: TR.PLATFORMS }).length) u = TR.url(x);
+    } catch (_) { u = null; }
+    return u ? originOf(u) : null;
   }
   if (typeof x !== 'string' || !x.trim()) return null;
-  const u = x.trim();
-  let m = u.match(/^(?:https?:\/\/|ssh:\/\/)?(?:[^@/]+@)?github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?\/?$/i);
-  if (m) return `github/${limpio(m[1])}/${limpio(m[2])}`;
-  m = u.match(/^https?:\/\/(?:[^@/]+@)?dev\.azure\.com\/([^/]+)\/([^/]+)\/_git\/([^/?#]+?)\/?$/i);
-  if (m) return `azure/${limpio(m[1])}/${limpio(m[2])}/${limpio(sinGit(m[3]))}`;
-  // la dirección corta, sin proyecto: Azure la da cuando el proyecto se llama como el repo
-  m = u.match(/^https?:\/\/(?:[^@/]+@)?dev\.azure\.com\/([^/]+)\/_git\/([^/?#]+?)\/?$/i);
-  if (m) return `azure/${limpio(m[1])}/${limpio(sinGit(m[2]))}/${limpio(sinGit(m[2]))}`;
-  m = u.match(/^(?:ssh:\/\/)?(?:[^@/]+@)?(?:ssh\.dev\.azure\.com|vs-ssh\.visualstudio\.com)(?::22)?[:/]v3\/([^/]+)\/([^/]+)\/([^/?#]+?)\/?$/i);
-  if (m) return `azure/${limpio(m[1])}/${limpio(m[2])}/${limpio(sinGit(m[3]))}`;
-  m = u.match(/^https?:\/\/(?:[^@/]+@)?([^./]+)\.visualstudio\.com\/(?:defaultcollection\/)?([^/]+)\/_git\/([^/?#]+?)\/?$/i);
-  if (m) return `azure/${limpio(m[1])}/${limpio(m[2])}/${limpio(sinGit(m[3]))}`;
-  m = u.match(/^https?:\/\/(?:[^@/]+@)?([^./]+)\.visualstudio\.com\/(?:defaultcollection\/)?_git\/([^/?#]+?)\/?$/i);
-  if (m) return `azure/${limpio(m[1])}/${limpio(sinGit(m[2]))}/${limpio(sinGit(m[2]))}`;
-  return null;
+  const id = require('./harness-repo.js').identidadRemoto(x.trim());
+  return id && id.host && id.ruta ? `${id.host}/${id.ruta}` : null;
 }
 
 // --- escribir --------------------------------------------------------------------------------------------------------
@@ -285,12 +273,18 @@ function waitingTasks(o = {}) {
 /** Lo que `waitingTasks` no puede leer: `{ problemas }`. */
 function taskProblems(o = {}) { return leerCarpeta(tareasDir(casaDe(o)), CLAVES_TAREA).problemas; }
 
-/** ¿Hay alguna ficha con prioridad vigente? Evita armar el estado de la máquina cuando no hay ninguna. */
+/**
+ * ¿Hay alguna ficha con prioridad vigente? Evita armar el estado de la máquina cuando no hay ninguna. Si una carpeta o
+ * una ficha no se pudo leer, contesta que sí: quien pregunta sigue de largo y los lectores dicen lo que no pudieron leer,
+ * en lugar de tomarlo como «no hay prioridad» callado.
+ */
 function anyPriority(o = {}) {
   const casa = casaDe(o);
   const now = ahoraDe(o);
-  if (leerCarpeta(vigentesDir(casa), CLAVES_CAMBIO).fichas.some((f) => f.prioridad === true && vigente(Date.parse(f.en), now))) return true;
-  return leerCarpeta(tareasDir(casa), CLAVES_TAREA).fichas.some((f) => f.prioridad === true && vigente(Date.parse(f.desde), now));
+  const cambios = leerCarpeta(vigentesDir(casa), CLAVES_CAMBIO);
+  if (cambios.problemas.length || cambios.fichas.some((f) => f.prioridad === true && vigente(Date.parse(f.en), now))) return true;
+  const tareas = leerCarpeta(tareasDir(casa), CLAVES_TAREA);
+  return tareas.problemas.length > 0 || tareas.fichas.some((f) => f.prioridad === true && vigente(Date.parse(f.desde), now));
 }
 
 /** La tarea con prioridad más vieja que esta coordinadora puede abrir, o null. */
