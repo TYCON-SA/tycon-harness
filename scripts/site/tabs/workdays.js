@@ -263,13 +263,19 @@ function armarTabla({ maquinas, ilegibles = {}, problema = null, sinJornadas = [
   // hasta qué día subió cada máquina: el primer día que todavía no se sabe. Del día más nuevo que trajo, el siguiente (un
   // día se arma cerrado). Del día de su place.json, el anterior: ese día es UTC, y una subida del 10 UTC puede ser del 9 a
   // la noche en la zona de la máquina, con el 9 todavía abierto
+  // `contacto`, el último día en que la máquina subió algo (el de su place.json, o el siguiente a su día más nuevo): para
+  // el aviso de «sin subir», que pregunta cuándo subió, no hasta qué día se sabe
   const ultimaSubida = {};
+  const contacto = {};
   for (const m of nombres) {
-    let u = Object.prototype.hasOwnProperty.call(subidas, m) ? diaMas(subidas[m], -1) : null;
-    for (const [d, v] of Object.entries(maquinas[m] || {})) if (v && v.ok && esDia(d)) { const sig = diaMas(d, 1); if (!u || sig > u) u = sig; }
+    const lugar = Object.prototype.hasOwnProperty.call(subidas, m) ? subidas[m] : null;
+    let u = lugar ? diaMas(lugar, -1) : null;
+    let c = lugar;
+    for (const [d, v] of Object.entries(maquinas[m] || {})) if (v && v.ok && esDia(d)) { const sig = diaMas(d, 1); if (!u || sig > u) u = sig; if (!c || sig > c) c = sig; }
     if (u) ultimaSubida[m] = u;
+    if (c) contacto[m] = c;
   }
-  return { dias, maquinas: nombres, celdas, totales, problema, sinJornadas: sinJornadas.slice().sort(), ultimaEjecucion, ultimaSubida, huellas };
+  return { dias, maquinas: nombres, celdas, totales, problema, sinJornadas: sinJornadas.slice().sort(), ultimaEjecucion, ultimaSubida, contacto, huellas };
 }
 
 // los decimales con coma en castellano, como el resto del sitio («2,1 h»); con punto en inglés
@@ -447,9 +453,11 @@ function resumen(tabla, people, precios = null) {
   const huellaDe = (m) => (typeof huellas[m] === 'string' ? huellas[m] : null);
   const equipoDe = (m) => (huellaDe(m) ? `h:${huellaDe(m)}` : `c:${m}`);
   const asignada = (m) => isObj(duenos[m]) && texto(duenos[m].person);
-  // una carpeta sin persona con la huella de una que la tiene es de esa persona
+  // una carpeta sin persona con la huella de una que la tiene es de esa persona; si ninguna de esa huella tiene persona,
+  // van todas juntas con el nombre de la primera (es una sola máquina, no dos filas)
   const porHuella = {};
   for (const m of Object.keys(duenos).sort()) if (asignada(m) && huellaDe(m) && !porHuella[huellaDe(m)]) porHuella[huellaDe(m)] = duenos[m].person;
+  for (const m of tabla.maquinas.slice().sort()) if (!ocultaM(m) && huellaDe(m) && !porHuella[huellaDe(m)]) porHuella[huellaDe(m)] = m;
   const personaDe = (m) => (asignada(m) ? duenos[m].person : (huellaDe(m) && porHuella[huellaDe(m)]) || m);
   // sale la que trajo horas, y también su hermana de la misma huella (el mismo equipo con otra carpeta)
   const conHorasVisibles = new Set(tabla.maquinas.filter((m) => !ocultaM(m) && conHoras(m)).map(equipoDe));
@@ -582,11 +590,18 @@ function resumen(tabla, people, precios = null) {
   // subió el viernes). Una que no sube hace más de 30 días ya no se avisa: es una máquina vieja
   const hoy = tabla.dias.length ? diaMas(tabla.dias[0], 1) : null;
   const habilesEntre = (a, b) => { let n = 0; for (let d = diaMas(a, 1); d < b; d = diaMas(d, 1)) if (!esFinde(d)) n += 1; return n; };
+  // por máquina: de las carpetas de una misma huella, la que subió último
+  const contactos = isObj(tabla.contacto) ? tabla.contacto : {};
+  const contactoDe = (m) => (Object.prototype.hasOwnProperty.call(contactos, m) ? contactos[m] : '');
   const sinSubir = [];
   if (hoy) {
-    for (const f of personas) for (const m of f.maquinas) {
-      const u = subidaDe(m);
-      if (u && u >= diaMas(hoy, -DIAS) && habilesEntre(diaMas(u, -1), hoy) > 2) sinSubir.push({ maquina: m, persona: f.persona, sinPersona: f.sinPersona, desde: diaMas(u, -1) });
+    for (const f of personas) {
+      const porEquipo = new Map();
+      for (const m of f.maquinas) { const k = equipoDe(m); if (!porEquipo.has(k) || contactoDe(m) > contactoDe(porEquipo.get(k))) porEquipo.set(k, m); }
+      for (const m of porEquipo.values()) {
+        const c = contactoDe(m);
+        if (c && c >= diaMas(hoy, -DIAS) && habilesEntre(c, hoy) > 2) sinSubir.push({ maquina: m, persona: f.persona, sinPersona: f.sinPersona, desde: c });
+      }
     }
   }
   return { semana: { ...equipo(semana), sinMedir, tokensSinMedir }, anterior: equipo(anterior), personas, fuera: tabla.maquinas.length - visibles.length, semanas, sinHoras, viejas, sinSubir };
@@ -627,8 +642,7 @@ function htmlResumen(r, idioma) {
   const avisos = (ss.length ? `<p class="aviso">${esc(t('horas.sinSubirAviso', { lista: ss.map((x) => t(x.sinPersona ? 'horas.sinSubirMaquina' : 'horas.sinSubirDesde', { maquina: x.maquina, persona: x.persona, dia: textoDia(x.desde, idioma) })).join(', ') }))}</p>` : '')
     + (sh.length ? `<p class="aviso">${esc(sh.length === 1 ? t('horas.sinHoras', { maquina: sh[0] }) : t('horas.sinHorasVarias', { lista: sh.join(', ') }))}</p>` : '')
     + ((r.viejas || []).length ? `<p class="nota">${esc(t('horas.maquinasViejas', { n: DIAS, lista: r.viejas.map((v) => t('horas.maquinaVieja', { maquina: v.maquina, dia: textoDia(v.ultima, idioma) })).join(', ') }))}</p>` : '');
-  // cómo se suman las horas: cada máquina manda la unión de sus sesiones del día, y el sitio no tiene sus tramos para
-  // unir las de varias máquinas; por eso las de una persona se suman aunque trabajen a la vez, y la página lo dice
+  // cómo se cuentan las horas de una persona: la unión de los tramos de sus máquinas, y la suma si alguna no los sube
   const comoSeSuman = `<p class="nota">${esc(t('horas.notaParalelo'))}</p>`;
   return `${titulo}${avisos}${fichas}${comoSeSuman}${tabla}${fuera}`;
 }

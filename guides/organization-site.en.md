@@ -508,7 +508,7 @@ working, team average per measured day; the week's tokens without cache; the day
 estimated cost of the week. Below, one row per person: it groups each person's machines through `people.machines`, and
 a machine without a person shows its own name. A folder without a person that has the same machine fingerprint as an
 assigned one (the machine changed folders in the mailbox) belongs to that person, and a day the machine uploaded through
-both folders counts once. It gives the hours per measured day, the week total, how many of the 7
+both folders (with the same tokens) counts once; with different tokens they are two machines and both count. It gives the hours per measured day, the week total, how many of the 7
 days were measured, the tokens without cache and the estimated cost. A person with no measured day says "not
 measured", not zero. Hidden machines and those that never uploaded hours (old names, CI machines) are left out: the page
 says how many.
@@ -534,7 +534,8 @@ over a bar shows its value. The cards at the top carry an arrow against the prev
 The machines that upload runs but no day of hours (an old harness) go in a single notice, with the list: the harness
 needs an update on them. A folder with only logs (a lab machine, an old name) uploads no runs and gives no notice. One
 with no runs in more than 30 days goes in a note as an old machine, with its last upload. A machine that has uploaded
-nothing in more than 2 working days goes in another notice, with its person and the day its data reaches.
+nothing in more than 2 working days (and uploaded something in the last 30) goes in another notice, with its person and
+its last upload.
 
 **Below, folded, the day-by-day table.** First one row per person with the hours of each day: the hours with at least
 one agent working on any of their machines, so two machines working the same hour count as one. For that, each machine

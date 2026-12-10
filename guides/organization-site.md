@@ -508,8 +508,8 @@ contesta que no tiene permiso.
 trabajando, promedio del equipo por día medido; los tokens de la semana sin caché; los días sin medir (máquina × día); y
 el costo estimado de la semana. Debajo, una fila por persona: junta las máquinas de cada una según `people.machines`, y
 una máquina sin persona sale con su nombre. Una carpeta sin persona con la misma huella de máquina que una asignada (la
-máquina cambió de carpeta en el buzón) es de esa persona, y un día que la máquina subió por las dos carpetas cuenta una
-vez. Dice las horas por día medido, el total de la semana, cuántos días de los 7
+máquina cambió de carpeta en el buzón) es de esa persona, y un día que la máquina subió por las dos carpetas (con los
+mismos tokens) cuenta una vez; con tokens distintos son dos máquinas y cuentan las dos. Dice las horas por día medido, el total de la semana, cuántos días de los 7
 se midieron, los tokens sin caché y el costo estimado. Una persona sin ningún día medido dice «no medido», no cero. No
 salen las máquinas ocultas ni las que nunca subieron horas (nombres viejos, máquinas de CI): la página dice cuántas
 quedaron afuera.
@@ -535,8 +535,8 @@ Al pasar el mouse cada barra dice su valor. Las fichas de arriba llevan una flec
 las dos se midieron. Las máquinas que suben ejecuciones pero ningún día de horas (un arnés viejo) salen en un solo
 aviso, con la lista: hay que actualizar el arnés en ellas. Una carpeta con sólo registros (una máquina de laboratorio,
 un nombre viejo) no sube ejecuciones y no avisa. Una que no sube ejecuciones hace más de 30 días sale en una nota como
-máquina vieja, con su última subida. Una máquina que no sube nada hace más de 2 días hábiles sale en otro aviso, con su
-persona y hasta qué día trajo datos.
+máquina vieja, con su última subida. Una máquina que no sube nada hace más de 2 días hábiles (y subió algo en los últimos
+30) sale en otro aviso, con su persona y su última subida.
 
 **Abajo, plegada, la tabla de cada día.** Primero una fila por persona con las horas de cada día: las horas con al
 menos un agente trabajando en alguna de sus máquinas, así que dos máquinas trabajando la misma hora cuentan una. Para
