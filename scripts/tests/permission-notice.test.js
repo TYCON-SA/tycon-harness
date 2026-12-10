@@ -526,7 +526,8 @@ test('T22 Open_Windows_CmdDeNpm_LanzaElPrograma @story-8.202 @ac-16 @ac-17', () 
   assert.deepStrictEqual(C.resolveLauncher({ launcher: { bin: 'x', prefix: [] }, windows: win({}) }), { bin: 'x', prefix: [] }, 'el inyectado gana');
   assert.deepStrictEqual(C.launchArgv(viaNode, ['--bg', '-n', 'prueba']), ['C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js', '--bg', '-n', 'prueba']);
   const src = fs.readFileSync(COORD_SCRIPT, 'utf8');
-  assert.strictEqual((src.match(/resolveLauncher\(opts\b/g) || []).length, 2, 'open y close usan el mismo lanzador');
+  // open, los verbos de close/stop/relaunch y la retomada con otro modo de relaunch (T-719)
+  assert.strictEqual((src.match(/resolveLauncher\(opts\b/g) || []).length, 3, 'open, close y relaunch usan el mismo lanzador');
   assert.doesNotMatch(src, /opts\.launcher \|\| \{ bin: 'claude'/, 'ninguno lanza «claude» a secas');
 });
 

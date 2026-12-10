@@ -393,6 +393,20 @@ test('T9 CapGuard_RevisionLlena_MismoVeredicto @story-8.326 @ac-6', () => {
   assert.ok(frenos(t).some((f) => f.motivo === 'revision-llena'), JSON.stringify(frenos(t)));
 });
 
+test('T719g Guard_MarcaLaAperturaDeFondoConNombre: sólo «claude --bg» con su nombre queda marcada para liberar su lugar si falla', () => {
+  // 🔴 mutación: marcar todas, y una «claude -p … &» (que no deja ficha de fondo) dejaría de contar a los 45 s
+  const t = toy({ cap: 5 });
+  assert.strictEqual(run(t, 'claude --bg -n Juguete -- hola').code, 0);
+  assert.deepStrictEqual(opened(t).map((o) => [o.name, o.bg === true]), [['Juguete', true]]);
+  clearOpened(t);
+  assert.strictEqual(run(t, 'claude -p x &').code, 0);
+  assert.strictEqual(opened(t).length, 1);
+  assert.strictEqual(opened(t)[0].bg, undefined, 'de fondo sin --bg: sin marca');
+  clearOpened(t);
+  assert.strictEqual(run(t, 'claude --bg -- hola').code, 0);
+  assert.match(opened(t)[0].name, /^sin-nombre-/);
+  assert.strictEqual(opened(t)[0].bg, undefined, 'sin nombre, su ficha lleva otro: sin marca');
+});
 // ── el conteo y la anotación, bajo el mismo candado que `open` ──
 const LOCK = (t) => path.join(stateDir(t.home), 'coordination-open.lock');
 const apertura = (t, name) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: t.root, tool_input: { command: `claude --bg -n ${name} -- x` } });
