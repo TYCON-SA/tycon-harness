@@ -35,3 +35,13 @@ harness sessions and product sessions, on any machine, with no list of machines.
 - **The routine escapes** (the `escape:…` entries in the list, which go through the safety guard) also go out on their
   own, each in its usual form and with no other signature in the same command. The safety guard writes their record with
   via `automatica`, and it counts for what asks for it later (closing as debt, the expected red of the matrix).
+
+## A file signature for another session
+
+The coordinator does not write to the repos. So it always asks for a signature on a file in a repo (`marker.js sign-file
+<signature> <file>`) for the session that will write the file, with `--for-session <session>` at the end. Routine signatures go out
+on their own. Those only the owner gives, such as `escape:dod_runtime_exempt`, `escape:advisors_exempt` or
+`escape:story-skill-bypass`, reach the owner in the coordinator's tab: there is no need to go to the session's tab. Only
+the next Edit or Write of that session on that file uses the record, once and within 30 minutes. Without
+`--for-session`, or with the coordinator's own session, the safety guard and the script refuse it before the box: in the
+coordinator's name it would serve nobody. The notice names the session working in the file's copy and gives the exact command.
