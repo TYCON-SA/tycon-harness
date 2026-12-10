@@ -702,5 +702,24 @@ if grep -q 'PowerShell 7' <<<"$o7"; then
   ok "T12 una carpeta pwsh.exe o un pwsh sin extensión no cuentan: avisa"
 else bad "T12 con un pwsh que Windows no ejecuta calló: «${o7}»"; fi
 
+# T14 · el clon que la máquina mantiene (paths.maintained) quedó pelado (core.bare = true): el arranque lo dice con el
+# arreglo; sano, calla. 🔴 Falla con: el aviso sin bareCloneLines (el clon pelado pasa callado, y las sesiones leen
+# archivos viejos)
+BH="$BASE/h-pelado"; BC="$BASE/clon-pelado"; mkdir -p "$BH/.tycon" "$BC"
+env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR HOME="$BH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+  git -C "$BC" init -q -b main >/dev/null 2>&1
+printf '{"paths":{"maintained":"%s"}}\n' "$BC" > "$BH/.tycon/config.json"
+bare_notice() {
+  env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR -u TYCON_HOME -u TYCON_BRANCH_GUARD HOME="$BH" \
+    TYCON_MAINTAINERS_SYNC=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null node "$TCG/scripts/hooks/branch-guard-notice.js" 2>/dev/null
+}
+env -u GIT_DIR HOME="$BH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$BC" config core.bare true
+o8="$(bare_notice)"
+env -u GIT_DIR HOME="$BH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$BC" config core.bare false
+o9="$(bare_notice)"
+if grep -q "el clon $BC quedó pelado" <<<"$o8" && grep -q "config core.bare false" <<<"$o8" && ! grep -q 'quedó pelado' <<<"$o9"; then
+  ok "T14 el clon mantenido pelado se avisa con su arreglo; sano, calla"
+else bad "T14 pelado «${o8}» · sano «${o9}»"; fi
+
 [ "$FALLAS" -eq 0 ] && { echo "branch-guard-notice: todo verde"; exit 0; }
 echo "branch-guard-notice: $FALLAS en rojo"; exit 1

@@ -58,6 +58,12 @@
       ]
     },
     {
+      "why": "el que decide qué partes de la CI de un pedido no vuelven a correr (T-737): vive en el conector de la plataforma porque lee su evento y su API, y cambiarlo pide la firma como el resto de la CI",
+      "paths": [
+        "integrations/github/scripts/ci-fast-path.js"
+      ]
+    },
+    {
       "why": "los frenos",
       "paths": [
         "scripts/hooks/safety-guard*",

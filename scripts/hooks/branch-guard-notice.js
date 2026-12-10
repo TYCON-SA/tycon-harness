@@ -445,10 +445,30 @@ function pwshMissingLines() {
   ];
 }
 
+/**
+ * El clon que la máquina mantiene (`paths.maintained`) con su carpeta de trabajo y `core.bare = true`: git ya no ve su
+ * árbol («this operation must be run in a work tree») y quien lo lee toma archivos viejos o se cae, mientras las copias
+ * enlazadas siguen andando y nadie lo nota. Pasa cuando un hijo de un gancho de git hace `git init` o `git config` en
+ * otra carpeta con el GIT_DIR de una copia heredado. Sin el clon declarado, o sin poder leer su configuración, no dice
+ * nada: el resto del arranque ya avisa lo que no puede leer.
+ */
+function bareCloneLines() {
+  if (!homeLib || typeof homeLib.maintainedPath !== 'function') return [];
+  const dir = homeLib.maintainedPath();
+  if (!dir || !require('fs').existsSync(path.join(dir, '.git'))) return [];
+  const bare = gitTry(dir, ['config', '--bool', '--get', 'core.bare']);
+  if (!bare.ok || bare.out !== 'true') return [];
+  return [
+    `🔔 TYCON — el clon ${dir} quedó pelado (core.bare = true): git no ve su carpeta de trabajo y las sesiones que lo leen toman archivos viejos.`,
+    `   Decile a la persona en una línea; se arregla con: git -C ${sh(dir)} config core.bare false`,
+  ];
+}
+
 try {
   if (process.env.TYCON_BRANCH_GUARD === '0') process.exit(0);
   const harnessLines = [];
   try { harnessLines.push(...pwshMissingLines()); } catch (_) { /* fail-open: un aviso que tira no frena el arranque */ }
+  try { harnessLines.push(...bareCloneLines()); } catch (_) { /* fail-open: un aviso que tira no frena el arranque */ }
   try { harnessLines.push(...oldIndexLines()); } catch (_) { /* fail-open: lo repone el próximo arranque */ }
   // El clon de mantenimiento (`paths.maintainers`). Primero lo pendiente de la corrida anterior (una línea, una
   // vez), después se lanza la de esta sesión, de fondo y sin esperarla. La pieza se carga SI ESTÁ, por su ruta: el banco

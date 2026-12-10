@@ -612,6 +612,7 @@
   {"nombre":"TYCON_CHECKS_ONLY","por":"la pone el arnés para un proceso hijo (el pre-commit del repo, .githooks/pre-commit-checks); no es una configuración de la persona"},
   {"nombre":"TYCON_CHECKS_ON_PR","por":"la pone el arnés para un proceso hijo (el pre-commit del repo que revisa un pedido); no es una configuración de la persona"},
   {"nombre":"TYCON_CHROME","por":"la pone el arnés para un proceso hijo (las suites, para que no abran el navegador); no es una configuración de la persona"},
+  {"nombre":"TYCON_CI_JOB","por":"la pone la CI pública (ci.yml) en el paso que decide si una parte hereda el verde de la punta anterior: el nombre del trabajo, que lee integrations/github/scripts/ci-fast-path.js en el conector; no apaga nada y no es una configuración de la persona"},
   {"nombre":"TYCON_CLEAN_MACHINE","por":"la pone el arnés para un proceso hijo (la prueba de máquina limpia de la CI); no es una configuración de la persona"},
   {"nombre":"TYCON_CLEAN_MACHINE_SOURCE","por":"la pone el arnés para un proceso hijo (la prueba de máquina limpia de la CI); no es una configuración de la persona"},
   {"nombre":"TYCON_COMPARE_REAL_GIT","por":"la pone el arnés para un proceso hijo (el git envuelto de la comparación con la ejecución anterior); no es una configuración de la persona"},

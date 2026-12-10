@@ -163,3 +163,80 @@ test('HookEnv_BareInitWithoutFolder_CleansGitEnv — toda prueba con un init --b
   assert.ok(LIMPIA.test("for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('GIT_')) e[k] = v;"));
   assert.ok(!LIMPIA.test("const env = { ...process.env, GIT_AUTHOR_NAME: 'lab' };"));
 });
+
+// ── los ganchos de git: sacan GIT_DIR al entrar, así ningún hijo lo hereda ─────────────────────────────────────────────
+// Un hijo que hace `git init <carpeta>` (sin --bare) o `git config` en otra carpeta con el GIT_DIR de una copia enlazada
+// también deja pelado al repo común, no sólo `init --bare` sin carpeta. Esas formas están en cientos de pruebas: en vez
+// de inventariarlas, la entrada de cada gancho de git saca GIT_DIR, GIT_WORK_TREE y GIT_COMMON_DIR antes de correr nada,
+// si git encuentra el mismo repo sin ellas (un commit con --git-dir y --work-tree las necesita). GIT_INDEX_FILE queda: en
+// un commit parcial es el índice temporal con lo que se commitea. Los ganchos propios las reciben como llegaron.
+const GANCHOS = () => [
+  ...fs.readdirSync(path.join(ROOT, 'scripts', 'hooks')).filter((f) => /^git-.+-global\.sh$/.test(f)).map((f) => path.join(ROOT, 'scripts', 'hooks', f)),
+  path.join(ROOT, '.githooks', 'pre-commit'),
+  path.join(ROOT, '.githooks', 'pre-push'),
+];
+const GUARDA = /^_tycon_gd_set=\$\{GIT_DIR\+1\}; _tycon_gd=\$\{GIT_DIR-\}/;
+const SACA = /^unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR$/;
+// los renglones que ejecutan algo (sin comentarios ni renglones vacíos), tal cual, con su número
+const ejecutables = (renglones) => renglones.map((l, i) => [l.trim(), i]).filter(([l]) => l && !l.startsWith('#'));
+// la entrada de un gancho: del principio hasta el cierre de `con_variables_de_git`
+function entradaDe(archivo) {
+  const renglones = fs.readFileSync(archivo, 'utf8').split('\n');
+  const desde = renglones.findIndex((l) => /^con_variables_de_git\(\) \($/.test(l));
+  const hasta = desde < 0 ? -1 : renglones.findIndex((l, i) => i > desde && l === ')');
+  return hasta < 0 ? null : renglones.slice(0, hasta + 1);
+}
+
+test('HookEnv_GitHooks_DropGitDirOnEntry — cada gancho de git saca GIT_DIR, GIT_WORK_TREE y GIT_COMMON_DIR antes de correr nada', () => {
+  const ganchos = GANCHOS();
+  assert.ok(ganchos.length >= 6, `encontré ${ganchos.length} ganchos de git; se esperaban al menos 6`);
+  const faltan = [];
+  const llamanSinVariables = [];
+  for (const g of ganchos) {
+    const texto = fs.readFileSync(g, 'utf8');
+    const ej = ejecutables(texto.split('\n'));
+    // el `set` de las opciones del shell no corre nada; lo que sigue es la entrada, y su `unset` en los primeros renglones
+    const ok = ej[0] && /^set -/.test(ej[0][0]) && ej[1] && GUARDA.test(ej[1][0]) && ej.slice(2, 6).some(([l]) => SACA.test(l)) && entradaDe(g);
+    if (!ok) faltan.push(path.relative(ROOT, g));
+    // un gancho propio (el `.local` de la persona, el `.git/hooks` del repo) recibe las variables como llegaron
+    for (const [l, i] of ej) {
+      if (/"\$LOCAL_HOOK" "\$@"|"\$hook" "\$@"/.test(l) && !/con_variables_de_git "\$(LOCAL_HOOK|hook)" "\$@"/.test(l)) llamanSinVariables.push(`${path.relative(ROOT, g)}:${i + 1}`);
+    }
+  }
+  assert.deepStrictEqual(faltan, [], 'ganchos de git que no sacan GIT_DIR y compañía apenas entran');
+  assert.deepStrictEqual(llamanSinVariables, [], 'ganchos propios llamados sin las variables de git con que llegó el gancho');
+});
+
+// 🔴 Falla con: el gancho sin su entrada: el `git init <carpeta>` de un hijo deja pelado al repo común (el control).
+test('HookEnv_HookEntry_GitInitWithFolder_KeepsCommonWithTree — con la entrada de un gancho real, un git init <carpeta> de un hijo no deja pelado al común', () => {
+  const entrada = entradaDe(path.join(ROOT, 'scripts', 'hooks', 'git-pre-commit-global.sh'));
+  assert.ok(entrada, 'el gancho real trae su entrada');
+  const hijo = ['T="$(mktemp -d)"', 'git init -q "$T/juguete"', 'git -C "$T/juguete" config core.bare true', 'rm -rf "$T"'];
+  const correr = (lineas, { cwd, env }) => {
+    const guion = path.join(tmp('gancho'), 'pre-commit');
+    fs.writeFileSync(guion, `${lineas.join('\n')}\n`);
+    const out = spawnSync('bash', [guion], { cwd, encoding: 'utf8', env: { ...ENV_LAB, ...env } });
+    assert.strictEqual(out.status, 0, out.stderr);
+    return out.stdout.trim();
+  };
+  const desdeLaCopia = (r) => ({ cwd: path.join(path.dirname(r.repo), 'copia'), env: r.gancho });
+  const r = repoConCopia();
+  // el gancho sigue viendo su copia, y el gancho propio recibe el GIT_DIR con que llegó
+  const visto = correr([...entrada, 'echo "$(git rev-parse --show-toplevel)|${GIT_DIR-<no>}"', ...hijo,
+    'con_variables_de_git sh -c \'echo "propio=${GIT_DIR-<no>}"\''], desdeLaCopia(r)).split('\n');
+  assert.strictEqual(visto[0], `${fs.realpathSync(path.join(path.dirname(r.repo), 'copia'))}|<no>`);
+  assert.strictEqual(visto[1], `propio=${r.gancho.GIT_DIR}`);
+  sigueConArbol(r, 'con la entrada del gancho');
+  // el control: el mismo hijo con el GIT_DIR del gancho heredado deja pelado al común (si no, esta prueba no mide nada)
+  const control = repoConCopia();
+  correr(['set -uo pipefail', ...hijo], desdeLaCopia(control));
+  assert.strictEqual(git(control.repo, 'config', '--get', 'core.bare').stdout.trim(), 'true', 'sin la entrada del gancho, el hijo deja pelado al común');
+  // un commit con --git-dir y --work-tree (una carpeta de trabajo sin .git): las variables quedan y el gancho ve el repo
+  const base = tmp('dotfiles');
+  const gitDir = path.join(base, 'dot.git');
+  const arbol = path.join(base, 'arbol');
+  fs.mkdirSync(arbol);
+  git(base, 'init', '-q', '--bare', gitDir);
+  const conVariables = correr([...entrada, 'echo "$(git rev-parse --show-toplevel)|${GIT_DIR-<no>}"'], { cwd: arbol, env: { GIT_DIR: gitDir, GIT_WORK_TREE: arbol } });
+  assert.strictEqual(conVariables, `${fs.realpathSync(arbol)}|${gitDir}`);
+});

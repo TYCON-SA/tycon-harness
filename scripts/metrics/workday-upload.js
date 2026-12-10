@@ -7,7 +7,7 @@
  * scripts/metrics/upload-runs.js lo suba como `<maquina>/jornadas/v<versión>/<AAAA-MM-DD>.json`. Lo llama la subida en
  * cada pasada; no sube nada por su cuenta.
  *
- *   { v: 2, dia, tz, horas: { arnes_segundos, sesion_segundos, sesiones, medido: true },
+ *   { v: 2, dia, tz, horas: { arnes_segundos, sesion_segundos, sesiones, medido: true, tramos: [[desde, hasta], …] },
  *                    tokens: { lectura, escritura, cache, medido: true, por_modelo: { <modelo>: { lectura, escritura, cache } } } }
  *
  * `por_modelo` reparte los mismos tokens por modelo, para el costo estimado del sitio; lo que llegó sin modelo va a
@@ -16,6 +16,9 @@
  * sale en la versión 2 sin `por_modelo` (no tiene el reparto y no se inventa).
  *
  * `arnes_segundos` es el tiempo con al menos una sesión trabajando (la unión de los tramos); `sesion_segundos`, la suma.
+ * `tramos` es esa unión en segundos desde la medianoche UTC de la fecha: el sitio junta los de las máquinas de una persona
+ * y cuenta una vez las horas en que trabajó en dos a la vez. Un sitio de antes no lo lee, y la versión sigue siendo la 2.
+ * Un día armado antes, sin tramos, se rearma una vez con sus mismos tokens para sumarlos.
  * Una parte que no se pudo leer va `{ medido: false, motivo }`, con el motivo sin rutas; `horas.ilegibles`,
  * `tokens.sin_hora` y `tokens.ilegibles` aparecen sólo si son más de cero. 🔴 NADA MÁS: ni ids de sesión, ni rutas, ni repos ni historias.
  *
@@ -177,7 +180,9 @@ function prepareDays({ sdir, home, outDir, now = Date.now(), env = process.env, 
     const prev = armados[d];
     const rastroGancho = Boolean(m.abierto) || m.hayTramos;
     let tokens;
-    if (prev && !prev.vacio && !(m.changedAt > prev.armadoAt)) {
+    // un día armado antes de los tramos se rearma una vez (sin releer conversaciones) para que los traiga
+    const sinTramos = Boolean(prev && !prev.vacio && typeof prev.contenido === 'string' && m.hayTramos && !m.problema && !prev.contenido.includes('"tramos"'));
+    if (prev && !prev.vacio && !(m.changedAt > prev.armadoAt) && !sinTramos) {
       dias[d] = 'reusado';
       tokens = null;
     } else if (prev && !prev.vacio) {
@@ -255,7 +260,7 @@ function prepareDays({ sdir, home, outDir, now = Date.now(), env = process.env, 
       let horas;
       if (m.problema) horas = { medido: false, motivo: `los tramos de ese día no se pudieron leer (${m.problema})` };
       else if (!rastroGancho) horas = { medido: false, motivo: 'el gancho de estado no anotó ese día (apagado o sin instalar)' };
-      else horas = { arnes_segundos: m.arnes_segundos, sesion_segundos: m.sesion_segundos, sesiones: m.sesiones, medido: true, ...(m.ilegibles ? { ilegibles: m.ilegibles } : {}) };
+      else horas = { arnes_segundos: m.arnes_segundos, sesion_segundos: m.sesion_segundos, sesiones: m.sesiones, medido: true, ...(m.ilegibles ? { ilegibles: m.ilegibles } : {}), tramos: m.tramos || [] };
       const tz = (m.abierto && typeof m.abierto.tz === 'string' && m.abierto.tz) || WT.tzOf(WT.midnightOf(d));
       contenido = `${JSON.stringify({ v: 2, dia: d, tz, horas, tokens })}\n`;
       armados[d] = { armadoAt, tokens, contenido };
