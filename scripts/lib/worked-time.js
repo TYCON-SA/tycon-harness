@@ -178,9 +178,11 @@ function closeDead(sdir, { now = Date.now(), env = process.env, isAlive = null }
 }
 
 /**
- * La cuenta de los renglones de un día: `{ arnes_segundos, sesion_segundos, sesiones, ilegibles }`. `arnes_segundos` es la
- * unión de los tramos (el tiempo con al menos una sesión trabajando); `sesion_segundos`, su suma. Un renglón repetido
- * (misma sesión, mismo `desde`) cuenta una vez; uno que no se entiende se cuenta en `ilegibles`.
+ * La cuenta de los renglones de un día: `{ arnes_segundos, sesion_segundos, sesiones, ilegibles, tramos }`. `arnes_segundos`
+ * es la unión de los tramos (el tiempo con al menos una sesión trabajando); `sesion_segundos`, su suma. Un renglón repetido
+ * (misma sesión, mismo `desde`) cuenta una vez; uno que no se entiende se cuenta en `ilegibles`. `tramos` es esa unión
+ * como `[[desde, hasta], …]` en segundos desde la medianoche local del día, ordenados y sin pisarse: con ellos el sitio
+ * cuenta una vez las horas de una persona que trabaja en dos máquinas a la vez. Sin `day` no hay medianoche y no hay tramos.
  */
 function dayTotals(lines, day) {
   const lo = day ? midnightOf(day) : -Infinity;
@@ -206,11 +208,24 @@ function dayTotals(lines, day) {
   const sum = spans.reduce((t, [a, b]) => t + (b - a), 0);
   let union = 0;
   let cur = null;
+  const unidos = [];
   for (const [a, b] of spans.sort((x, y) => x[0] - y[0])) {
-    if (!cur || a > cur[1]) { if (cur) union += cur[1] - cur[0]; cur = [a, b]; } else cur[1] = Math.max(cur[1], b);
+    if (!cur || a > cur[1]) { if (cur) { union += cur[1] - cur[0]; unidos.push(cur); } cur = [a, b]; } else cur[1] = Math.max(cur[1], b);
   }
-  if (cur) union += cur[1] - cur[0];
-  return { arnes_segundos: Math.round(union / 1000), sesion_segundos: Math.round(sum / 1000), sesiones: sids.size, ilegibles };
+  if (cur) { union += cur[1] - cur[0]; unidos.push(cur); }
+  const out = { arnes_segundos: Math.round(union / 1000), sesion_segundos: Math.round(sum / 1000), sesiones: sids.size, ilegibles };
+  if (day) {
+    // al redondear a segundos dos tramos pueden quedar pegados: se juntan, y uno que queda en cero no va
+    const tramos = [];
+    for (const [a, b] of unidos) {
+      const t = [Math.round((a - lo) / 1000), Math.round((b - lo) / 1000)];
+      const prev = tramos[tramos.length - 1];
+      if (prev && t[0] <= prev[1]) prev[1] = Math.max(prev[1], t[1]);
+      else if (t[1] > t[0]) tramos.push(t);
+    }
+    out.tramos = tramos;
+  }
+  return out;
 }
 
 /**
@@ -218,7 +233,7 @@ function dayTotals(lines, day) {
  * puede leer devuelve `problema` (el código del error, sin la ruta).
  */
 function readDay(sdir, day) {
-  const out = { arnes_segundos: 0, sesion_segundos: 0, sesiones: 0, ilegibles: 0, abierto: null, hayTramos: false, problema: null };
+  const out = { arnes_segundos: 0, sesion_segundos: 0, sesiones: 0, ilegibles: 0, tramos: [], abierto: null, hayTramos: false, problema: null };
   try { out.abierto = JSON.parse(fs.readFileSync(path.join(dirOf(sdir), `${day}.abierto`), 'utf8')); } catch (e) {
     if (e.code && e.code !== 'ENOENT') out.problema = e.code;
     else if (!e.code) out.abierto = { abierto: null, tz: null };
