@@ -85,20 +85,13 @@ function lugarPara(repo, sha) {
 /**
  * El entorno de las suites que corren sobre el commit que viaja. Sin las variables que git le pone al gancho: apuntan al
  * repo que se empuja, y en la copia temporal un `git` de la suite leería ése. Sin las del arnés (TYCON_SKILLS_DIR y
- * compañía), que llevan a una suite a medir otra carpeta y no el commit que viaja. Y sin la carpeta interna de git que git
- * le antepone al PATH del gancho (GIT_EXEC_PATH): un `git` tomado de ahí, o enlazado desde ahí como lo hace el corredor
- * portable, no encuentra sus plantillas y crea los repos de prueba sin `.git/hooks`.
+ * compañía), que llevan a una suite a medir otra carpeta y no el commit que viaja. Y con la carpeta interna de git que git
+ * le antepone al PATH del gancho al final (clean-git-env.js `gitCoreLast`): un `git` tomado de ahí no encuentra sus
+ * plantillas y los repos de prueba nacen sin `.git/hooks`.
  */
 function entornoDeLaCopia(base = process.env) {
-  const env = { ...base };
+  const env = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).gitCoreLast(base);
   delete env.NODE_TEST_CONTEXT;   // corrido desde una prueba, el hijo escribiría en el formato interno de node --test
-  const interna = env.GIT_EXEC_PATH ? path.resolve(env.GIT_EXEC_PATH) : null;
-  if (interna) {
-    // en Windows la variable puede llamarse Path
-    for (const k of Object.keys(env).filter((x) => x.toUpperCase() === 'PATH')) {
-      env[k] = String(env[k]).split(path.delimiter).filter((d) => !d || path.resolve(d) !== interna).join(path.delimiter);
-    }
-  }
   for (const k of Object.keys(env)) if (/^(GIT_|TYCON_)/.test(k)) delete env[k];
   return env;
 }

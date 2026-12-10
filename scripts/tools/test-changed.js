@@ -191,7 +191,9 @@ function safeTmp(env) {
 /** El entorno del corredor: sin las variables de git ni del arnés de quien llama, con las suites elegidas. */
 function runnerEnv(env, { only }) {
   const out = {};
-  for (const k of Object.keys(env)) if (!/^(GIT_|TYCON_)/.test(k)) out[k] = env[k];
+  // la carpeta interna de git al final del PATH: el corredor enlaza el primer git, y el de ahí no encuentra sus plantillas
+  const base = require('../lib/clean-git-env.js').gitCoreLast(env);
+  for (const k of Object.keys(base)) if (!/^(GIT_|TYCON_)/.test(k)) out[k] = base[k];
   out.TYCON_PORTABLE_ONLY = only.join(',');
   out.TMPDIR = safeTmp(env);
   return out;

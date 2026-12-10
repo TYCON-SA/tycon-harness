@@ -67,4 +67,31 @@ function conConfigDeGit(base, pares) {
   return env;
 }
 
-module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit };
+/**
+ * Copia de `base` con la carpeta interna de git (`GIT_EXEC_PATH`) al final del PATH. git se la antepone al PATH de sus
+ * ganchos (y de `rebase -x`, `bisect run`, un alias con `!`): un `git` tomado de ahí, o enlazado desde otra carpeta como
+ * lo hace el corredor portable, no encuentra sus plantillas, y `git init` crea los repos sin `.git/hooks`. Al final y no
+ * afuera: si es el único git de la máquina, sigue estando. Compara sin la barra final, y en Windows sin mayúsculas ni
+ * comillas; la variable puede llamarse Path. Sin `GIT_EXEC_PATH`, la copia queda igual.
+ */
+function gitCoreLast(base, { platform = process.platform } = {}) {
+  const env = Object.assign({}, base || process.env);
+  const win = platform === 'win32';
+  const sep = win ? ';' : ':';
+  const norm = (d) => {
+    let x = String(d).trim();
+    if (win) x = x.replace(/^"(.*)"$/, '$1').replace(/\//g, '\\').toLowerCase();
+    while (x.length > 1 && /[\\/]$/.test(x) && !/^[a-z]:\\$/.test(x)) x = x.slice(0, -1);
+    return x;
+  };
+  if (!env.GIT_EXEC_PATH) return env;
+  const core = norm(env.GIT_EXEC_PATH);
+  for (const k of Object.keys(env).filter((x) => (win ? x.toUpperCase() === 'PATH' : x === 'PATH'))) {
+    const parts = String(env[k]).split(sep);
+    const own = parts.filter((d) => d && norm(d) === core);
+    if (own.length) env[k] = [...parts.filter((d) => !(d && norm(d) === core)), ...own].join(sep);
+  }
+  return env;
+}
+
+module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast };

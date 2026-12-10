@@ -110,6 +110,11 @@ test('T4 TestChanged_Entorno_CasaVaciaBaseYTmpdir @story-10.3 @ac-3', () => {
   assert.ok(!/\.claude/.test(env.TMPDIR), env.TMPDIR);
   assert.ok(!env.TMPDIR.endsWith('/') && !env.TMPDIR.includes('//'), env.TMPDIR);
   assert.equal(env.PATH, '/bin');
+  // la carpeta interna de git que git antepone al PATH (rebase -x, bisect run, un gancho) va al final: el corredor enlaza
+  // el primer git, y el de ahí no encuentra sus plantillas
+  const conInterna = tc.runnerEnv({ PATH: ['/x/git-core', '/usr/bin'].join(path.delimiter), GIT_EXEC_PATH: '/x/git-core', HOME: '/h' }, { only: ['tests/a.test.js'] });
+  assert.equal(conInterna.PATH, ['/usr/bin', '/x/git-core'].join(path.delimiter));
+  assert.equal(conInterna.GIT_EXEC_PATH, undefined);
   assert.match(tc.upstreamWarning('origin/wt/otra-rama') || '', /origin\/main/);
   assert.equal(tc.upstreamWarning('origin/main'), null);
   assert.equal(tc.upstreamWarning(null), null);
