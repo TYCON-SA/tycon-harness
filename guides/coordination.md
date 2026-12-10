@@ -469,6 +469,13 @@ comando que falla) dice «no medidos» y no supone nada; si `ps` no arranca por 
 tope. Como la memoria de intercambio, sólo los cuenta el comando
 `status`.
 
+`status` también dice los procesos huérfanos que comen CPU: los de la persona sin padre, con 5 minutos de vida o más y
+más de la mitad de una CPU, sostenida o en el último minuto. Una línea por programa, con cuántos son, la edad, la CPU y
+hasta cinco pids, nunca la línea de comando. Pasó el 9/12 con 32 «yes» de una carga de prueba suelta: llevaron la
+MacBook a carga 100. Qué hacer: preguntá en las sesiones quién los lanzó; si nadie los usa, se cortan con `kill` y los
+pids de la línea. En Mac no cuentan los del sistema ni los de una app, que también tienen padre 1. Si no se pueden
+medir, dice «no medido».
+
 ## Las revisiones automáticas: qué hace la coordinadora
 
 Cuándo corre cada revisión lo dice la configuración de la organización (`guides/automatic-reviews.md`). En cada
