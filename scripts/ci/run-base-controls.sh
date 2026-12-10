@@ -159,6 +159,8 @@ function opt(name) {
   return v;
 }
 function notRun(msg) { console.log(`no pude correr: ${msg}`); process.exit(NOT_RUN); }
+// antes de leer nada: una ruta con «~» se niega aunque el comando fuera a fallar antes por otra cosa
+for (const name of PATH_OPTIONS) { const i = rest.indexOf(name); if (i >= 0 && String(rest[i + 1] || '').startsWith('~')) opt(name); }
 
 // git sin las variables que un hook le pasa a lo que lanza: decide la carpeta
 const GIT_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|INDEX_FILE|WORK_TREE|COMMON_DIR|PREFIX|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/.test(k)));
