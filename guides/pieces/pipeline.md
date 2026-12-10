@@ -150,10 +150,10 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-priority.js — la prioridad de un modo
 
-**Qué es:** Lee si un modo con prioridad pasa primero. `record` deja una ficha por cada cambio y tanda; el gancho del cuadro de la coordinadora deja otra por cada tarea que todavía no tiene sesión. Responde tres preguntas: si una sesión tiene prioridad, si la tiene un pedido y qué tareas esperan sesión. Cada ficha vale 12 horas. **Apagado:** sin fichas (los modos tienen `LIVE` en `false`), todo hace lo de siempre.
+**Qué es:** Lee las fichas de un modo con prioridad (una por cambio y tanda, otra por tarea sin sesión, 12 horas cada una): si una sesión o un pedido tiene prioridad y qué tareas esperan. **Apagado:** sin fichas (`LIVE` en `false`), todo como siempre.
 
-**Por qué existe:** Para que una urgencia no espere detrás de lo que llegó antes: va primero en la próxima sesión, en el turno pesado, en la cola de main y en el freno de un pedido por repo. Lo que ya corre no se corta.
+**Por qué existe:** Para que una urgencia vaya primero en la próxima sesión, el turno pesado, la cola de main y el freno de un pedido por repo, sin cortar lo que ya corre.
 
-**Quién la usa:** `coordination.js` (`open`, el aviso, la fila del turno, `drop-mode-task`), `heavy-turn.js` (`grant` y `reserve`), `stuck-pr-notice.js` y `pr-one-per-repo-guard.js`.
+**Quién la usa:** `coordination.js`, `heavy-turn.js`, `stuck-pr-notice.js` y `pr-one-per-repo-guard.js`.
 
-**Dónde se prueba:** `scripts/tests/work-priority.test.js`, `coordination-notice.test.js`, `heavy-turn.test.js`, `stuck-pr-notice.test.js`, `pr-one-per-repo-guard.test.sh` y el caso del banco `pr-uno-por-repo-prioridad-espera.json`
+**Dónde se prueba:** `work-priority.test.js`, `coordination-notice.test.js`, `heavy-turn.test.js`, `stuck-pr-notice.test.js`, `pr-one-per-repo-guard.test.sh` y el caso del banco `pr-uno-por-repo-prioridad-espera.json`
