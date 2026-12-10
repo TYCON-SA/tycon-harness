@@ -2533,7 +2533,7 @@ COORD="dddddddd-0000-4000-8000-0000000000d1"
 volcado "${T}/r" "${S1}" "" '{"firmas":{"estado":"leido","ilegibles":0,"recortadas":0,"lineas":[
  {"cuando":"2026-08-15T06:30:00.000Z","firma":"extra-round","nivel":1,"via":"delegation","delegada":true,"quien":"coordinadora (sesión dddddddd)","pedida_por":"dddddddd","razon":"vuelta extra 4 de revisores"},
  {"cuando":"2026-08-15T06:00:00.000Z","firma":"plan-approval","nivel":1,"via":"click","delegada":false,"quien":"persona","pedida_por":null,"razon":"siguió recibiendo después de la mudanza"},
- {"cuando":"2026-08-15T07:00:00.000Z","firma":"pending-approval","nivel":1,"via":"notified","delegada":false,"quien":"sesión dddddddd, en una pestaña sin permisos (hecho y avisado)","pedida_por":"dddddddd","razon":"un pendiente nuevo"},
+ {"cuando":"2026-08-15T07:00:00.000Z","firma":"adhoc-lane","nivel":1,"via":"notified","delegada":false,"quien":"sesión dddddddd, en una pestaña sin permisos (hecho y avisado)","pedida_por":"dddddddd","razon":"un arreglo rápido"},
  {"cuando":"2026-08-15T07:30:00.000Z","firma":"save","nivel":1,"via":"window","delegada":false,"quien":"persona","pedida_por":null,"razon":"guardar","otra_casa":true}]}}'
 generar "${T}/r" "${T}/o.html" "${T}/log"
 D="$(cliente "${T}/o.html" detail 0)"

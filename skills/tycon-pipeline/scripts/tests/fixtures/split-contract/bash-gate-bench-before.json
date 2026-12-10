@@ -800,22 +800,6 @@
       "claude": "verde",
       "codex": "verde"
     },
-    "on-bash-write-gate.js::pending-approvals-carpeta-consola-cp-frena": {
-      "claude": "verde",
-      "codex": "verde"
-    },
-    "on-bash-write-gate.js::pending-approvals-carpeta-consola-redireccion-frena": {
-      "claude": "verde",
-      "codex": "verde"
-    },
-    "on-bash-write-gate.js::pending-approvals-consola-cp-frena": {
-      "claude": "verde",
-      "codex": "verde"
-    },
-    "on-bash-write-gate.js::pending-approvals-consola-redireccion-frena": {
-      "claude": "verde",
-      "codex": "verde"
-    },
     "on-bash-write-gate.js::ps-bloquea-copy-item-a-codigo-sin-carril": {
       "claude": "verde",
       "codex": "salteado"

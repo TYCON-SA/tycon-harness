@@ -451,7 +451,7 @@ test('T24 Modo_FijoEnElCodigo: un valor desconocido frena; ninguna variable ni o
 
 test('T25 Guias_DicenLaRegla: las dos guías nombran el cuadro, la regla, los modos, qué se mira y lo que no protege', () => {
   const pide = ['cuadro', 'constancia-sin-cuadro', '`aviso`', '`freno`', 'MODO', 'Lo que no protege',
-    '.tycon/exemptions.jsonl', '.tycon/runtime-waivers.jsonl', 'approvals.jsonl', 'control-changes', 'tasks/pending-approvals',
+    '.tycon/exemptions.jsonl', '.tycon/runtime-waivers.jsonl', 'approvals.jsonl', 'control-changes',
     'delegación', 'refresh-after-main', 'huella', 'aprobada_en'];
   for (const guia of ['guides/owner-signatures.md', 'guides/ci-gate.md']) {
     const texto = fs.readFileSync(path.join(RAIZ, guia), 'utf8');

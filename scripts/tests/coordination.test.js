@@ -3863,7 +3863,7 @@ test('Aviso_SeparaLasDeLaCoordinadoraDeLasDelDueno (T21) — @story-8.295 @ac-7 
     assert.strictEqual((n.match(/sin firmar nada vos/g) || []).length, 1, n);
   } finally { OA.coordinadoraConfirmada = confirmada; }
   // owner-next: el comando literal, sin cuadro
-  const comando = 'node /h/marker.js approve-pending --id DEF-x --repo /r --for-session ses-a';
+  const comando = 'node /h/pipeline.js extra-round --repo /r --story /r/specs/story-1.md --for-session ses-a';
   const txt = C.ownerNextText({ tipo: 'delegable', id: 'firma-ab12', destino: 'ses-a', nombre: 'Alma', comando, cwd: '/c', problemas: [], faltaRepetir: [], saltados: [] }, 's-coord');
   assert.ok(txt.includes(`Firmala vos por delegación, en tu pestaña, desde /c: ${comando}`), txt);
   assert.doesNotMatch(txt, /AskUserQuestion/);

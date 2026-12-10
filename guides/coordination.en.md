@@ -120,7 +120,10 @@ nothing and says how to update it (with `sudo`, it asks for the dev's password):
 owner has to open once; meanwhile, the owner opens the session and the coordinator gives it the task. The approval
 belongs to a person: the agent does not write it. The other failures also take one line: the launcher is not
 installed, the first line of its error, or it did not come back within 30 seconds. A failed opening does not count
-toward the cap.
+toward the cap. Neither does one the session guard let through and recorded as `claude --bg` with its name, if the
+launcher failed afterwards (for example, with "Workspace not trusted"): after 45 seconds without Claude Code creating
+its background record with that name, it frees its place. A background one without `--bg` (`claude -p … &`) or without
+a name leaves no such record, and counts for the usual ten minutes; so does any, when the records cannot be read.
 
 **With `--repo <repo>` instead of `--cwd`, `open` sets up the folder itself.** It creates a sibling copy of the repo,
 `<repo>--wt-<name>`, from the tip of `origin/main`, on the branch `wt/<name>` (or the one in `--branch`), and opens the
@@ -157,12 +160,29 @@ mode or if the coordinator is in plan mode (the new session would wait for someo
 from the coordinator's conversation, which records it with each of the person's messages; the whole conversation is
 searched, so it is also found for a coordinator working alone, with no message from the owner for hours. **Known limit:** if someone
 changes its mode with Shift+Tab and sends no message afterwards, `open` copies the previous mode, however far back in
-the conversation it is: it does not expire. A session opened by
-hand, or before this change, that got stuck like that, the coordinator stops and relaunches:
-`claude --bg --resume <id> -n <name> --permission-mode <its mode> --remote-control <name> -- <task>` (relaunched that
-way it is not recorded as opened by the coordinator). To stop a
-background session, use `coordination.js stop --name <name>`: it looks up the background id that the session recorded
-and runs `claude stop` with it. It removes nothing, and the session is resumed with `coordination.js relaunch --id <id>`. By hand,
+the conversation it is: it does not expire.
+
+**When the coordinator changes mode, it warns.** If the owner changes the coordinator's mode after it opened sessions,
+the ones still alive stay in the old mode and their messages are held (it happened on 8/12: two sessions showed
+"waiting for a permission" for ten minutes, and the coordinator believed they had the task). The coordinator's turn
+notice compares its mode with that of each live background session, which Claude Code keeps in the session's background
+record (`jobs/<id>/state.json`, the options to relaunch it with). If any runs in another mode, it says so once per
+change: which ones, with their mode and id, and what to do: go back to their mode, or stop them and relaunch them with
+its own. `owner-wait` and `owner-next`, when a background session waits for a permission with no tool and runs in a
+mode other than the coordinator's, say it is most likely a held message from another session, not a permission for the
+person. A session whose mode could not be read is named too, as "don't know". For comparing, "manual" is the default
+mode. Interactive tabs are left out: their mode is only in their conversation. **Known limit:** a mode change made
+inside a background session (with `claude attach` and Shift+Tab) may not reach its record.
+
+To stop a background session, use `coordination.js stop --name <name>`: it looks up the background id that the session
+recorded and runs `claude stop` with it. It removes nothing, and the session is resumed with
+`coordination.js relaunch --id <id>`, which records it as opened by the coordinator. From the coordinator, `relaunch`
+launches it again with the coordinator's mode: with the same mode it runs `claude respawn <id>`, and with another it
+resumes it with `claude --bg --resume <conversation>` and the same options it ran with (its name, its model, its extra
+folders), changing only `--permission-mode`, because `respawn` repeats the old mode. Resumed that way, Claude Code gives it another background id (measured on 2026-12-09 with version 2.1.340): `relaunch` recognizes it by its name and folder. If its folder no longer exists, it
+does not relaunch it and says so. The coordinator does not choose a mode other than its own. From a person's terminal,
+`--mode <mode>` chooses it, and without `--mode` it keeps the one it had. A session relaunched by hand with
+`claude --bg --resume` is not recorded as opened by the coordinator: that is why `relaunch` is better. By hand,
 `claude stop <id>` and `claude rm <id>` need the id that `claude agents` shows: neither the name nor the ref that
 ListAgents shows (the six characters in brackets) works, and they answer that they cannot find it (measured on
 2026-11-01 and 2026-11-15).
@@ -610,7 +630,7 @@ turned on in the profile, or on the machine to try it out.
 - **What closes it.** The signature given for that request (same signature, target and command), 24 hours, or its session
   no longer being alive. Using one signature does not close the session's other pending ones: each row waits for its own
   signature. An older signature, or one given in the terminal without `--for-session`, closes as always: the same
-  signature for that target, or the pending item's code in its reason. If the sessions cannot be read, it stays. The same
+  signature for that target. If the sessions cannot be read, it stays. The same
   request asked again in another form replaces it: the control change of the same folder with another base or print
   (main moved), or the plan of the same session with another quote. Only the last one counts, and its signature closes
   both. The signature of a file that main brought (`--file`) replaces nothing: each one waits for its own. A «No» to the

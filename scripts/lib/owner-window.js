@@ -873,7 +873,6 @@ function firmaDeLlamado(guion, sub, args, llamada = null, topes = null, donde = 
       const valor = (b) => { const i = a.indexOf(b); if (i >= 0) return a[i + 1]; const w = a.find((x) => x.startsWith(`${b}=`)); return w ? w.slice(b.length + 1) : undefined; };
       return valor('--kind') === 'code' && valor('--choice') === 'skip' && !pide('--by-profile') ? 'review-skip' : null;
     }
-    if (sub === 'approve-pending') return 'pending-approval';
     if (sub === 'approve-save') return 'save';
     if (sub === 'sign-atdd-skip') return 'atdd-skip';
     // nombrar a la coordinadora: sin frase, con el click del dueño; con `--quote` (aun vacío), la frase de respaldo, que
@@ -984,18 +983,6 @@ function forSessionDe(palabras) {
   if (i >= 0) return palabras[i + 1] || '';
   const conIgual = palabras.find((w) => String(w).startsWith('--for-session='));
   return conIgual ? conIgual.slice('--for-session='.length) : null;
-}
-
-/** El valor de `--repo` del comando canónico (la carpeta del pendiente que se aprueba); null si no está. */
-function repoDe(palabras) {
-  const i = palabras ? palabras.indexOf('--repo') : -1;
-  return i >= 0 ? palabras[i + 1] || null : null;
-}
-
-/** El código del pendiente que nombra el comando canónico (`--id <código>`), o null. */
-function pendienteDe(palabras) {
-  const i = palabras ? palabras.indexOf('--id') : -1;
-  return i >= 0 ? palabras[i + 1] || null : null;
 }
 
 /**
@@ -2064,7 +2051,7 @@ const PRECHEQUEO_VIA = 'TYCON_SIGN_PRECHECK_VIA';
 // las firmas de guion con requisitos propios; el carril y las firmas sobre un archivo no comprueban nada antes de firmar
 // (`adhoc-lane`: el largo del motivo y un tope menor que lo ya tocado se niegan antes de la ventana)
 const CON_PRECHEQUEO = new Set(['extra-round', 'save', 'atdd-skip', 'plan-approval', 'control-change', 'refresh-after-main', 'critical-waiver', 'runtime-waiver', 'adhoc-lane', SOBRE_CUPO,
-  'manual-test', 'browser-test', 'lost-run', 'adversarial-skip', 'review-skip', 'pending-approval', 'escape:force-manual', 'escape:trust-ran',
+  'manual-test', 'browser-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran',
   // una deuda sin anotar, un rojo esperado sin ejecución en deuda o con la fecha fuera del tope, una ejecución que no hay
   'escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous',
   // saltear los mutantes sin motivo, o en un paso que no corre las pruebas
@@ -2170,7 +2157,7 @@ function comprobarConElGuion({ firma, palabras, cwd, sesion, casa, env, via = nu
 
 // lo que en una pestaña sin permisos se hace sin firma y queda «hecho y avisado»: autorizaciones de rutina, no lo que
 // afloja un control (cambiar el estado, cerrar una corrida perdida, subir el tope de un arreglo rápido siguen con firma)
-const RUTINA_SIN_PERMISOS = new Set(['pending-approval', 'save', 'plan-approval', 'adhoc-lane']);
+const RUTINA_SIN_PERMISOS = new Set(['save', 'plan-approval', 'adhoc-lane']);
 // las que avisan a la persona desde los controles de la delegación de su propio guion (save-ok.js, marker.js adhoc)
 const AVISA_SU_GUION = new Set(['save', 'adhoc-lane']);
 
@@ -2305,15 +2292,6 @@ const envSwitches = () => require('./env-switches.js');
  */
 function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.pid, casa, ahora = Date.now(), delegacion, tramite, huellaDeLaMaquina, clasificar = clasificarConElGuion, comprobar = comprobarConElGuion, userInfo, aprobador = approverOf, aprobaciones, plataforma = process.platform, gitBash = buscarGitBash, lista, topes, sinAviso = [], env = process.env } = {}) {
   const arranque = Date.now();
-  // la declaración de un pendiente no es una firma, pero vale como de la sesión que la corre: con una variable de sesión
-  // en el comando, una sesión declararía por otra y después aprobaría lo suyo por delegación. Va antes que todo, también
-  // del período de aviso, y mira la palabra del subcomando, se escriba como se escriba el guion
-  {
-    const cmd = String((evento.tool_input && evento.tool_input.command) || '');
-    if (/declare-pending/.test(cmd) && VARIABLES_DE_SESION.test(cmd)) {
-      return { decision: 'deny', firmas: [], texto: '🔒 un pendiente lo declara la sesión que lo abrió: el comando va sin variables de sesión' };
-    }
-  }
   if (!sinAviso.length) { const p = periodoDeAviso(arguments[0] || {}); if (p) return p; }
   if (!topes) topes = topesDelCaminoCorto(casa);
   const enWindows = plataforma === 'win32';
@@ -2570,7 +2548,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   const clickDelegable = (!(soloClick || clickDelDueno) || DELEGABLE_EXCEPTIONS.includes(pendientes[0])) && !pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id)) && !pideCuadro;
   if (!enWindows && clickDelegable) try {
     const estado = stateDir(casa);
-    const rs = pendientes.map((id) => delegacion({ firma: id, sesion, destino, home: casa, estado, cwd: evento.cwd, repo: repoDe(can && can.palabras), pendiente: pendienteDe(can && can.palabras) }));
+    const rs = pendientes.map((id) => delegacion({ firma: id, sesion, destino, home: casa, estado }));
     if (rs.every((r) => r && r.ok)) delegada = rs[0];
     // una firma que el perfil delega y no se delegó lleva su motivo a la ventana; la que no se delega, no (es lo normal)
     else sinDelegar = rs.map((r) => r && !r.ok && r.motivo).find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
@@ -2923,7 +2901,7 @@ function consumirPedido({ validos, dir, firma, casa, ahora, antes, no }) {
   return { ok: true, registro: ultimo.reg, previo };
 }
 
-function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = Date.now(), userInfo, sesion, destino, antes, plataforma = process.platform, gitBash = buscarGitBash, terminal = null, cwd = process.cwd(), sesionDelClick } = {}) {
+function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = Date.now(), userInfo, sesion, destino, antes, plataforma = process.platform, gitBash = buscarGitBash, terminal = null, cwd = process.cwd() } = {}) {
   antes = antes || antesDeTramite(firma);
   const enWindows = plataforma === 'win32';
   const s = firmaDe(firma);
@@ -2935,8 +2913,7 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return no(`no se pudo resolver la casa de la cuenta (${e.message})`); }
   }
   // con un click, el pedido del freno alcanza: el guion no vuelve a recorrer los procesos (vence a los 10 minutos)
-  // `sesionDelClick`: la sesión que corre el guion cuando firma por otra (aprobar un pendiente), sólo para este pedido
-  const porClick = pedidosPorClick({ firma, argv, casa, ahora, sesion: sesion || sesionDelClick, destino, enWindows, cwd });
+  const porClick = pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows, cwd });
   if (porClick.vigentes.length) return consumirPedido({ validos: porClick.vigentes, dir: porClick.dir, firma, casa, ahora, antes, no });
   const clickVencido = porClick.vencido === null ? null
     : { ok: false, motivo: `esta firma no pasó: el pedido del click vence a los ${VENCE_CLICK_MS / 60000} minutos y pasaron ${Math.floor(porClick.vencido / 60000)}. Repetí el mismo comando: el freno da el cuadro de nuevo` };
@@ -3375,7 +3352,7 @@ function claveDelPedido({ firma, destino, comando, argv, cwd = process.cwd(), ca
   } catch (_) { return null; }
 }
 
-function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null, sesionDelClick } = {}) {
+function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = process.pid, arbol, casa, ahora, tty, anotar, propia, salir, antes, extra, aprobador, env, escribir, notificar, avisarSinAprobacion, terminal = null } = {}) {
   const pedidaComo = firma;
   antes = antes || antesDeTramite(firma);
   // sin variable de sesión (la terminal del dueño) el guion no tiene sesión propia: la dice --for-session
@@ -3425,7 +3402,7 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     const r = porTerminal({ firma, sesion: propia || null, destino, resumen, casa, ahora, tty: t, anotar, extra, aprobador });
     return { ...r, destino, sesion: propia || null };
   }
-  let v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal, sesionDelClick });
+  let v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal });
   // La refirma que el freno no pudo comprobar (la clase no contestó, o se cayó) se le pidió al dueño como cambio de
   // control, y el pedido quedó con esa firma. El guion clasifica otra vez al firmar: si ahora ve la refirma, buscaría
   // un pedido que no existe y el Sí del dueño se perdería. Ahí usa el pedido de cambio de control y firma eso, que es
@@ -3435,7 +3412,7 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
   if (!v.ok && firma === REFIRMA) {
     const deUnaPersona = (via, registro) => (registro && SIN_PERSONA.has(registro.via)
       ? { codigo: 1, motivo: 'el pedido de cambio de control no lo aprobó una persona' } : (antes ? antes(via, registro) : null));
-    const c = verificar({ firma: CONTROL, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes: deUnaPersona, terminal, sesionDelClick });
+    const c = verificar({ firma: CONTROL, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes: deUnaPersona, terminal });
     if (c.ok) { v = c; firmada = CONTROL; }
     // el pedido de cambio de control está, y lo que el guion comprueba antes lo negó (la constancia ya está en la
     // carpeta, no lo aprobó una persona): ése es el motivo, no «no hay un pedido»

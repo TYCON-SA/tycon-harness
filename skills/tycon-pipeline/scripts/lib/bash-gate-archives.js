@@ -128,7 +128,7 @@ function entradasDeNodeDeCopia(cmd, bases, instalados) {
 
 /** ¿`g` es un guion que no se lee entero y nombra una constancia (o no se pudo leer nada de él)? */
 function grandeQueNombraConstancia(g) {
-  return g.grande && (!g.texto || /control-changes|exemptions|runtime-waivers|approvals\.jsonl|adversarial-skips|pending-approvals/i.test(g.texto));
+  return g.grande && (!g.texto || /control-changes|exemptions|runtime-waivers|approvals\.jsonl|adversarial-skips/i.test(g.texto));
 }
 
 module.exports = { firmaConGuionDeCopia, entradasDeNodeDeCopia, grandeQueNombraConstancia, dejaConstancia, estaEnOtraCarpeta, carpetaDeMktemp };

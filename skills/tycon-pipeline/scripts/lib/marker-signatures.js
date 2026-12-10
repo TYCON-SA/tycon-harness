@@ -696,103 +696,6 @@ function cmdSignAdversarialSkip(argv) {
   process.exit(0);
 }
 
-// `approve-pending --id <CÓDIGO> [--repo <carpeta>] [--for-session <sesión>] [--terminal]`: la aprobación de un pendiente
-// nuevo de la lista de pendientes (scripts/lib/pending-approvals.js). El pendiente tiene que estar abierto en la lista del
-// repo; la firma va por la ventana de permiso, la terminal del dueño o la delegación del perfil: la coordinadora, desde
-// su pestaña, con --for-session <la sesión que lo abrió> y sólo sobre un repo de esa sesión (delegated-signing.js).
-// Recién con la firma se escribe la línea del registro.
-// `declare-pending --id <CÓDIGO> [--repo <carpeta>]`: la sesión que abrió un pendiente en una copia que armó ella (modo
-// ágil, sin ejecución ni arreglo rápido) lo declara suyo, para que la coordinadora lo apruebe por delegación con
-// --for-session (delegated-signing.js motivoDelRepo). No aprueba nada: anota la sesión, el código y la carpeta real.
-// La sesión es la del proceso: el freno niega este comando con una variable de sesión escrita en él.
-function cmdDeclarePending(argv) {
-  const PA = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'pending-approvals.js'));
-  const DS = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js'));
-  const { val, tiene } = opcionesDe(argv);
-  const id = (val('--id') || '').trim();
-  if (!id) { console.error('uso: marker.js declare-pending --id <código del pendiente> [--repo <carpeta>]'); process.exit(2); }
-  if (tiene('--for-session')) { console.error('🚫 marker.js declare-pending: un pendiente lo declara la sesión que lo abrió, no otra por ella.'); process.exit(1); }
-  if (PROPIA === '_nosession') { console.error('🚫 marker.js declare-pending: no sé de qué sesión es el pedido: se declara desde la sesión que abrió el pendiente.'); process.exit(1); }
-  const r = DS.raizDelRepo(path.resolve(val('--repo') || process.cwd()));
-  if (!r) { console.error(`marker.js declare-pending: ${val('--repo') || process.cwd()} no es un repo de git.`); process.exit(2); }
-  let todo;
-  try { todo = fs.readFileSync(path.join(r.ruta, PA.TODO), 'utf8'); } catch (e) { console.error(`marker.js declare-pending: no pude leer ${PA.TODO} de ${r.ruta} (${e.code || e.message}).`); process.exit(2); }
-  if (!PA.pendientesAbiertos(todo).some((p) => p.codigo === id)) { console.error(`marker.js declare-pending: ${id} no es un pendiente abierto (\`- [ ] [${id}] …\`) en ${path.join(r.ruta, PA.TODO)}.`); process.exit(1); }
-  try { appendLog('gates.log', { name: DS.DECLARADO, status: 'ok', sesion: PROPIA, id, repo: r.clave, ruta: r.ruta }, { estricto: true }); } catch (e) {
-    console.error(`marker.js declare-pending: no pude anotarlo en el registro de firmas (${e.code || e.message}).`); process.exit(2);
-  }
-  console.error(`✅ ${id} declarado por esta sesión en ${r.ruta}. No lo apruebes desde acá: mandale a la coordinadora el código y la carpeta, y ella corre desde su pestaña \`marker.js approve-pending --id ${id} --repo ${r.ruta} --for-session ${PROPIA}\`. Sin coordinadora, lo aprueba la persona: corré \`marker.js approve-pending --id ${id} --repo ${r.ruta}\` solo y mostrale el cuadro que da el freno.`);
-  process.exit(0);
-}
-
-function cmdApprovePending(argv) {
-  const PA = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'pending-approvals.js'));
-  const { val, tiene } = opcionesDe(argv);
-  const id = (val('--id') || '').trim();
-  if (!id) { console.error('uso: marker.js approve-pending --id <código del pendiente> [--repo <carpeta>] [--terminal]'); process.exit(2); }
-  if (tiene('--quote') || tiene('--relayed-by') || tiene('--ok')) {
-    console.error('🚫 marker.js approve-pending: la cita, el reenvío y --ok no aprueban: la aprobación es una firma (la delegación, la ventana o --terminal).');
-    process.exit(1);
-  }
-  let repo = val('--repo');
-  try {
-    repo = require('child_process').execFileSync('git', ['-C', path.resolve(repo || process.cwd()), 'rev-parse', '--show-toplevel'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch (_) { console.error(`marker.js approve-pending: ${repo || process.cwd()} no es un repo de git.`); process.exit(2); }
-  let todo; let registro;
-  try { todo = fs.readFileSync(path.join(repo, PA.TODO), 'utf8'); } catch (e) { console.error(`marker.js approve-pending: no pude leer ${PA.TODO} de ${repo} (${e.code || e.message}).`); process.exit(2); }
-  try { registro = PA.registroDelDisco(repo) || ''; } catch (e) {
-    console.error(`marker.js approve-pending: no pude leer el registro de aprobaciones (${e.code || e.message}).`); process.exit(2);
-  }
-  const pendiente = PA.pendientesAbiertos(todo).find((p) => p.codigo === id);
-  if (!pendiente) { console.error(`marker.js approve-pending: ${id} no es un pendiente abierto (\`- [ ] [${id}] …\`) en ${path.join(repo, PA.TODO)}: se aprueba lo que está escrito.`); process.exit(1); }
-  const leido = PA.leerRegistro(registro);
-  if (leido.ilegibles.length) { console.error(`marker.js approve-pending: el registro de aprobaciones tiene renglones que no se leen (${leido.ilegibles.join(', ')}): no se firma sobre un registro roto.`); process.exit(1); }
-  // en el chequeo antes de la ventana sale 1: sin eso la ventana se abre para una firma que no escribe nada
-  // una aprobación que ya está vale para el commit que se arma si, en el último commit y en el ancestro común con la rama
-  // principal (lo que mira la validación del pedido), el pendiente ya estaba abierto o esa aprobación no estaba: un
-  // pendiente cerrado que se reabre, aunque la rama ya lo haya commiteado abierto, pide una aprobación nueva, y la vieja
-  // no la reemplaza. Si git no se puede leer, ninguna aprobación del registro se da por buena: se pide la firma, que a
-  // lo sumo escribe una aprobación de más
-  let vigente = false;
-  let puntos = [];
-  try { puntos = PA.puntosDeComparacion(repo); vigente = PA.aprobacionVigente({ id, registro, puntos }); } catch (e) {
-    console.error(`marker.js approve-pending: no pude leer los commits contra los que se va a revisar (${(e && e.message) || e}): pido la firma igual.`);
-  }
-  if (vigente) {
-    // el ancestro sale del origin/main de esta copia, sin red: si está viejo, la validación del pedido compara contra
-    // otro, y el mensaje dice contra cuál comparó y cómo se sale
-    const contra = puntos.map((p, i) => `${i ? 'el ancestro con main' : 'el último commit'} ${String(p.donde).slice(0, 9)}`).join(' y ');
-    console.error(`✅ ${id} ya estaba aprobado${contra ? ` (comparado contra ${contra})` : ''}: no escribí nada.`);
-    if (puntos.length) console.error(`   Si la validación del pedido lo sigue frenando, el main de esta copia puede estar viejo: traelo (git fetch origin) y volvé a correr este comando.`);
-    process.exit(PREVIO ? 1 : 0);
-  }
-  let maquina = null;
-  try { maquina = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'machine-id.js')).huella().huella || null; } catch (_) { /* va sin máquina */ }
-  const linea = PA.lineaNueva({ id, maquina });
-  const ow = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
-  const { casaDeLaCuenta } = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'real-home.js'));
-  // la firma va al registro de la casa de la cuenta: es el que lee el pre-commit
-  // sin persona, los mismos controles que la delegación, comprobados acá y no sólo en el freno: la sesión que pide no es
-  // la que abrió el pendiente, es la coordinadora confirmada, y el repo es de la sesión destino
-  const DS = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js'));
-  const antes = (via, reg) => DS.antesDelPendiente({ via, registro: reg, propia: PROPIA === '_nosession' ? null : PROPIA, pedida: PEDIDA, estado: STATE_DIR, cwd: process.cwd(), repo, pendiente: id });
-  const r = ow.exigir({ firma: PA.FIRMA, argv: process.argv.slice(1), resumen: `huella ${linea.huella} · ${id} · ${pendiente.linea.slice(0, 140)}`, casa: casaDeLaCuenta(), propia: undefined, antes,
-    // la sesión que corre esto, sólo para encontrar el pedido que dejó el click: firma por otra y no actúa sobre ella
-    sesionDelClick: PROPIA === '_nosession' ? undefined : PROPIA });
-  if (r.codigo !== 0) { console.error(`🔒 marker.js approve-pending: no se aprobó ${id} — ${r.motivo}`); process.exit(r.codigo); }
-  const persona = process.env.USER || process.env.LOGNAME || process.env.USERNAME || 'persona';
-  const q = r.via === 'terminal' ? { tipo: 'manual', quien: persona } : quienFirmo(r, persona);
-  const escrita = { ...linea, via: PA.viaDeLaFirma(r), quien: q.quien, ...(q.delegacion ? { delegacion: q.delegacion } : {}), ...(r.sesion ? { sesion: r.sesion } : {}) };
-  // cada aprobación en su archivo: dos ramas que aprueban a la vez no chocan en el merge
-  const archivo = PA.archivoDe(escrita);
-  try {
-    fs.mkdirSync(path.join(repo, PA.RECORD_DIR), { recursive: true });
-    fs.writeFileSync(path.join(repo, archivo), `${JSON.stringify(escrita)}\n`, { flag: 'wx' });
-  } catch (e) { console.error(`🔒 marker.js approve-pending: la firma se dio, pero no pude escribir ${archivo} (${e.code || e.message}).`); process.exit(2); }
-  console.error(`✅ ${id} aprobado (${r.via}, ${escrita.quien}). Queda en ${archivo}: commitealo junto con la lista.`);
-  process.exit(0);
-}
-
 // Las firmas `-signed` del gates.log de la corrida `m` (save-ok.js exencionesDeLaCorrida: su sesión, la que adoptó o
 // su story): el ok por delegación mira si hubo una exención. El log no se lee a medias: si no se puede leer entero,
 // tira, y el ok por delegación no se da.
@@ -1439,7 +1342,7 @@ function cmdSignFile(firma, archivo) {
 module.exports = {
   carpetaParaLaFirma, quienFirmo, firmadoEnLaTerminal, sinCorrerFueraDeLaDeuda, runtimeWaiverConOk, opcionesDe,
   cmdPlanReview, cmdReviewAsk, cmdReviewAnswer, cmdOwnerAway, cmdWaiveCritical, cmdCompareWaiver, cmdReleaseWriteAfter,
-  cmdSignAdversarialSkip, cmdSignAtddSkip, cmdDeclarePending, cmdApprovePending, firmasDeLaCorrida, cmdApproveSave, cmdSaveCheck,
+  cmdSignAdversarialSkip, cmdSignAtddSkip, firmasDeLaCorrida, cmdApproveSave, cmdSaveCheck,
   respaldosDeDesignar, firmaDeLaDesignacion, cmdDesignateRelay, negarSiEsPruebaSobreLoReal, designarPorClick,
   vidaDeLaSesion, cmdWithdrawRelay, cmdMarkTested, cmdRuntimeWaiver, cmdCheckRuntimeWaiver, cmdSignFile,
 };

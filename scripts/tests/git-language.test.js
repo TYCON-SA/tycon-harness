@@ -9,7 +9,7 @@
  *
  * El git de Apple no trae traducciones: con LANG=es_AR sigue en inglés. Por eso las pruebas de punta a punta usan un git
  * sustituto (fixtures/git-in-spanish/git) que contesta en castellano salvo con idioma C. Es un guion de shell: en
- * Windows Node no lo lanza desde el PATH, y T4 y T5 se saltean (lo cubre T8); T3 lo corre con bash.
+ * Windows Node no lo lanza desde el PATH, y T4 se saltea (lo cubre T8); T3 lo corre con bash.
  *
  * Correr:  node --test scripts/tests/git-language.test.js
  */
@@ -137,28 +137,6 @@ console.log(JSON.stringify(s.raizDe(${JSON.stringify(path.join(d, 'x.txt'))})));
   const r = spawnSync(process.execPath, ['-e', codigo], { encoding: 'utf8', env: entornoSustituto({ extra: { GIT_CEILING_DIRECTORIES: path.dirname(d) } }) });
   assert.strictEqual(r.status, 0, `raizDe tiró con git en castellano:\n${r.stderr}`);
   assert.strictEqual(r.stdout.trim(), 'null');
-});
-
-test('T5 PendientesStaged_SinRegistro_IgualQueEnIngles', { skip: SIN_SUSTITUTO }, (t) => {
-  exigirSustituto(t);
-  const repo = tmp(t, 'git-idioma-pendientes-');
-  const home = tmp(t, 'git-idioma-home-');
-  git(repo, ['init', '-q', '-b', 'main']);
-  escribir(repo, 'LEEME.md', 'un repo de juguete\n');
-  git(repo, ['add', 'LEEME.md']);
-  git(repo, ['commit', '-q', '-m', 'base']);
-  escribir(repo, 'tasks/todo.md', '- [ ] algo\n');
-  git(repo, ['add', 'tasks/todo.md']);
-  const correr = (idioma) => {
-    const r = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'ci', 'check-pending-approvals.js'), '--staged', '--repo', repo], {
-      encoding: 'utf8', env: entornoSustituto({ idioma, extra: { HOME: home, USERPROFILE: home } }),
-    });
-    return { status: r.status, salida: `${r.stdout}${r.stderr}`.split(repo).join('<repo>') };
-  };
-  const enC = correr('C');
-  const enCastellano = correr('castellano');
-  assert.strictEqual(enC.status, 1, `con git en inglés tenía que encontrar el pendiente sin aprobar (1):\n${enC.salida}`);
-  assert.deepStrictEqual(enCastellano, enC, 'con git en castellano tiene que dar lo mismo que en inglés');
 });
 
 test('T6 CleanGitEnv_SinDependencias', (t) => {

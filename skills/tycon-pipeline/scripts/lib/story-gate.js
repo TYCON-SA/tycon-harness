@@ -230,10 +230,6 @@ function isControlApproval(p) {
 // La constancia del salteo del pase adversarial: la escribe sólo `marker.js sign-adversarial-skip`, con la firma del dueño.
 const ADVERSARIAL_SKIP_FILE = /(^|\/)adversarial-skips\.jsonl$/i;
 function isAdversarialSkipRecord(p) { return ADVERSARIAL_SKIP_FILE.test(norm(String(p || ''))); }
-// El registro de aprobaciones de la lista de pendientes: lo escribe sólo `marker.js approve-pending`, con la firma.
-// El archivo de antes y la carpeta de un archivo por aprobación (la carpeta misma también: `cp x tasks/pending-approvals/`)
-const PENDING_APPROVALS_FILE = /(^|\/)tasks\/pending-approvals(\.jsonl$|\/|$)/i;
-function isPendingApprovalsRecord(p) { return PENDING_APPROVALS_FILE.test(norm(String(p || ''))); }
 // El registro de las aprobaciones de la persona (scripts/lib/owner-approvals.js) y lo ya gastado (`usadas/`): lo escribe sólo
 // su gancho, y borrar una usada devuelve una aprobación ya gastada. Sólo se lee del estado de la cuenta, en una de sus dos
 // carpetas (la carpeta misma también): una con ese nombre en un producto no es el registro
@@ -295,13 +291,13 @@ const RUN_APPROVALS_FILE = /(^|\/)\.advisors\/pipeline-runs\/[^/]+\/approvals\.j
 function isRunApprovalsRecord(p) { return RUN_APPROVALS_FILE.test(norm(String(p || ''))); }
 // Las carpetas de constancias del repo: donde todo archivo es una constancia, o donde vive el archivo de una. Un comodín o
 // una copia con un origen que no se lee frena si cae en una de éstas, y en ninguna otra
-const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.tycon\/work-mode-choices|\.tycon\/exemptions|\.tycon\/runtime-waivers|\.github\/control-changes|tasks\/pending-approvals|\.advisors\/pipeline-runs\/[^/]+)\/?$/i;
+const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.tycon\/work-mode-choices|\.tycon\/exemptions|\.tycon\/runtime-waivers|\.github\/control-changes|\.advisors\/pipeline-runs\/[^/]+)\/?$/i;
 function isRecordsDir(p) { return RECORDS_DIR.test(norm(String(p || ''))); }
 // Los nombres de los archivos de constancias, en la carpeta que sea (el comodín o la ruta armada que los nombra)
-const RECORD_FILE_NAMES = ['exemptions.jsonl', 'control-changes.jsonl', 'adversarial-skips.jsonl', 'pending-approvals.jsonl', 'runtime-waivers.jsonl', 'approvals.jsonl'];
+const RECORD_FILE_NAMES = ['exemptions.jsonl', 'control-changes.jsonl', 'adversarial-skips.jsonl', 'runtime-waivers.jsonl', 'approvals.jsonl'];
 /** ¿El nombre (sin carpeta) es el de un archivo de constancias? */
 function isRecordFileName(nombre) { return RECORD_FILE_NAMES.includes(String(nombre || '').toLowerCase()); }
-/** ¿Es una constancia firmada que no se escribe a mano? `control-approvals`, `adversarial-skip-record`, `pending-approvals`, `owner-approvals`, `terminal-acknowledgments`, `launched-sessions`, `office-mailbox`, `reported-criticals`, `plan-review`, `work-mode-choices`, `exemptions`, `runtime-waivers`, `run-approvals` o null. */
+/** ¿Es una constancia firmada que no se escribe a mano? `control-approvals`, `adversarial-skip-record`, `owner-approvals`, `terminal-acknowledgments`, `launched-sessions`, `office-mailbox`, `reported-criticals`, `plan-review`, `work-mode-choices`, `exemptions`, `runtime-waivers`, `run-approvals` o null. */
 function signedRecordKind(p) {
   if (isPlanReviewRecord(p)) return 'plan-review';
   if (isWorkModeChoicesRecord(p)) return 'work-mode-choices';
@@ -309,7 +305,6 @@ function signedRecordKind(p) {
   if (isRuntimeWaiversRecord(p)) return 'runtime-waivers';
   if (isRunApprovalsRecord(p)) return 'run-approvals';
   if (isControlApproval(p)) return 'control-approvals';
-  if (isPendingApprovalsRecord(p)) return 'pending-approvals';
   if (isOwnerApprovalsRecord(p)) return 'owner-approvals';
   if (isTerminalAcknowledgmentsRecord(p)) return 'terminal-acknowledgments';
   if (isLaunchedSessionsRecord(p)) return 'launched-sessions';
@@ -358,9 +353,6 @@ function computeStoryGate({
   }
   if (isAdversarialSkipRecord(filePath) || isAdversarialSkipRecord(real)) {
     return { action: 'block', kind: 'adversarial-skip-record', reason: 'escritura a mano de la constancia del salteo del pase adversarial' };
-  }
-  if (isPendingApprovalsRecord(filePath) || isPendingApprovalsRecord(real)) {
-    return { action: 'block', kind: 'pending-approvals', reason: 'escritura a mano del registro de aprobaciones de pendientes' };
   }
   if (isOwnerApprovalsRecord(filePath) || isOwnerApprovalsRecord(real)) {
     return { action: 'block', kind: 'owner-approvals', reason: 'escritura a mano del registro de aprobaciones de la persona' };
@@ -908,17 +900,6 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  el plan, corré el comando que devuelve marker.js plan-review.',
     ].filter((l) => l !== '').join('\n');
   }
-  if (r.kind === 'pending-approvals') {
-    return [
-      '⛔ el registro de aprobaciones de pendientes no se escribe a mano',
-      viaLine.replace(/\n$/, ''),
-      `  ${f}`,
-      '  Un pendiente nuevo lo aprueba la coordinadora desde su pestaña, para la sesión que lo abrió:',
-      '  `marker.js approve-pending --id <CÓDIGO> --repo <carpeta absoluta> --for-session <sesión que lo abrió>` (o la persona',
-      '  en la ventana de permiso, o en su terminal con `--terminal`). Esa firma escribe la línea.',
-      '  Cómo seguir: pedile a la coordinadora que apruebe el pendiente.',
-    ].filter((l) => l !== '').join('\n');
-  }
   if (r.kind === 'story-out-of-group') {
     const repoDeLaHistoria = marker && marker.repoPath ? norm(marker.repoPath) : '(el repo de la historia)';
     const repoDelArchivo = r.repoDelArchivo ? norm(r.repoDelArchivo) : '(no se pudo leer)';
@@ -1090,7 +1071,7 @@ function storyByConsoleMessage(rutas, via) {
 module.exports = {
   MODO_FUERA_DEL_GRUPO,
   markerDeleteMessage, storyByConsoleMessage,
-  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isPendingApprovalsRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isWritePhotosRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
+  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isWritePhotosRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
   STORY_INTENT_PATTERNS,
   DEFAULT_ADHOC_MAX_FILES, DELEGATED_ADHOC_MAX_FILES, cupoDelegado, cupoAlDeclarar, EXTRA_CODE_EXTS, NEVER_CODE_SEGMENTS, HARNESS_REPO_SEGMENTS, MARKER_JS, MARKER_REL,
 };
