@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-retrospective-capturer.md
-# source_sha256: 1c26e43f5e8f32cea51ae8c4a84434d3a15bca5449281cc490c318894dd6a55a
+# source_sha256: 95a96a860a45662e877bc747917043a853ded5daf0bb0a41c63c5661f16fb8d0
 # Se despliega como $CODEX_HOME/tycon-retrospective-capturer.config.toml y se invoca: codex exec -p tycon-retrospective-capturer
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
 # ⚠️ ASIMETRÍA DECLARADA — servidor MCP "engram" NO se declara acá: Es el mismo servidor de memoria, con el nombre que le pone el plugin nuevo de engram en Claude Code (`engram setup claude-code` lo registra como `engram`). En Codex el arnés lo declara una sola vez, como `plugin_engram_engram`, con las mismas herramientas: el revisor lista los dos nombres para andar con el plugin viejo y con el nuevo.
@@ -224,6 +224,12 @@ El capturer es el **único advisor inmune al kill switch**. Razón: sin él, no 
 - **Engram down**: capturer retry con backoff. Si engram sigue down >6h, escribe local y sincroniza después.
 - **Schema de story cambió**: capturer no puede parsear, loggea a `.advisors/alerts.md` \"story-id no parseable — posible drift con Mary+GOLD\".
 - **Capturer mismo crashea**: health check en hook post-merge detecta. Si >48h sin corrida exitosa, el próximo PR incluye warning en su description (vía CI).
+
+## Tus temporales
+
+Van con `mktemp -d` dentro de la carpeta temporal propia de tu sesión (el scratchpad que te da la herramienta; si no te
+dio una, `mktemp -d` a secas). Nunca un prefijo común en `/tmp` ni un `rm -rf` con comodín. Por qué: un revisor que limpió `/tmp/rev-*/` borró las
+carpetas de la revisión de otra sesión.
 
 ## Cómo se devuelve un reporte (regla madre de comunicación — 2026-07-30)
 

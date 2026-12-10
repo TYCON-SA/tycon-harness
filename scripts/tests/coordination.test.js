@@ -156,6 +156,7 @@ const MEASURES = {
   'Comprobar un mensaje para el equipo': 'nadie',
   'La coordinadora no cambia código ni guías ella misma': 'freno',
   'Un plan para el dueño pasa antes por un revisor aparte': 'nadie',
+  'Los temporales, con `mktemp` en el scratchpad propio': 'nadie',
   'Afirmar sólo lo comprobado, y medir el uso antes de sacar algo': 'nadie',
   'Medir un cambio de velocidad en un día con carga': 'nadie',
   'El cuadro de una pregunta lleva el contexto adentro': 'nadie',

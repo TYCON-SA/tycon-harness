@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-dod-runtime-checker.md
-# source_sha256: 550399a4effd09ed9c94b20f913b24dc1ab3ec6215b5dcea013a82f0c327ceae
+# source_sha256: d8a771a4b9ef4f2efff40a2181d4a34cec3296b8f7a71330059d218abd8befe4
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-dod-runtime-checker.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-dod-runtime-checker").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -505,6 +505,12 @@ Sin engram entry → el waive es ilegítimo + el advisor lo levantará en próxi
 
 - `guides/definition-of-done.md` del arnés (la ruta completa, arriba) — la definición de terminado del arnés.
 - El `trigger` del pipeline de cada repo — un filtro de rutas no se dispara con un commit que no toca ninguna de sus rutas.
+
+## Tus temporales
+
+Van con `mktemp -d` dentro de la carpeta temporal propia de tu sesión (el scratchpad que te da la herramienta; si no te
+dio una, `mktemp -d` a secas). Nunca un prefijo común en `/tmp` ni un `rm -rf` con comodín. Por qué: un revisor que limpió `/tmp/rev-*/` borró las
+carpetas de la revisión de otra sesión.
 
 ## 🔴 Cómo se devuelve un reporte (regla dura del harness — 2026-07-27)
 

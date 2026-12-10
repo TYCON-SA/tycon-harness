@@ -22,6 +22,7 @@ function correr(args, extra = {}) {
   const r = spawnSync(process.execPath, [HOOK, ...args], { env, encoding: 'utf8' });
   const log = path.join(home, '.claude', '.tycon-pipeline', 'bypass.log');
   const lineas = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+  fs.rmSync(home, { recursive: true, force: true });
   return { ...r, lineas };
 }
 
@@ -187,13 +188,73 @@ test('V13 ConfirmacionSinReporte_Frena', (t) => {
 
 // 🔴 Falla con: el reporte de una ejecución anterior leído como el de ésta.
 test('V14 ReporteViejo_NoPasaPorElDeEstaEjecucion', (t) => {
-  let viejo;
-  const r = conMotorFalso(t, (args) => { viejo = reporteDe(args); return sinReporte()(); });
-  assert.strictEqual(r.codigo, 1);
-  // una ejecución anterior con el mismo número de proceso dejó un reporte verde: se borra antes de correr
-  reporte(['--json', viejo]);
-  t.after(() => fs.rmSync(viejo, { force: true }));
-  const otra = conMotorFalso(t, sinReporte());
+  const dirs = [];
+  const r = conMotorFalso(t, (args) => { dirs.push(path.dirname(reporteDe(args))); return reporte(args); });
+  assert.strictEqual(r.codigo, 0, r.texto);
+  // cada chequeo escribe en una carpeta nueva que se borra al terminar: el reporte verde de recién no queda
+  assert.ok(!fs.existsSync(dirs[0]), 'la carpeta del chequeo anterior ya no está');
+  const otra = conMotorFalso(t, (args) => { dirs.push(path.dirname(reporteDe(args))); return sinReporte()(); });
+  assert.notStrictEqual(dirs[1], dirs[0]);
   assert.strictEqual(otra.codigo, 1, otra.texto);
   assert.match(otra.texto, /no dejó su reporte/);
+});
+
+// 🔴 Falla con: los reportes del motor en una ruta fija de `/tmp` (no existe en Windows y la comparten todas las sesiones
+// de la máquina), una carpeta que queda después del chequeo, o un borrado que alcanza la carpeta de otra sesión.
+test('V6 Reportes_EnCarpetaPropia_SeBorraSoloLaSuya', (t) => {
+  const lab = fs.mkdtempSync(path.join(os.tmpdir(), 'vida-lab-'));
+  const antes = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+  // os.tmpdir() lee TMPDIR en Mac y Linux, y TEMP o TMP en Windows
+  process.env.TMPDIR = lab; process.env.TEMP = lab; process.env.TMP = lab;
+  t.after(() => {
+    for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fs.rmSync(lab, { recursive: true, force: true });
+  });
+  // la carpeta de otra sesión, con el mismo prefijo: no se toca
+  const ajena = path.join(lab, 'vida-precommit-otra');
+  fs.mkdirSync(ajena);
+  fs.writeFileSync(path.join(ajena, 'primera.json'), '{}');
+
+  const vistas = [];
+  const r = VIDA.conCarpetaPropia((dir) => {
+    vistas.push(dir);
+    fs.writeFileSync(path.join(dir, 'primera.json'), '{}');
+    return 'hecho';
+  });
+  assert.strictEqual(r, 'hecho');
+  assert.throws(() => VIDA.conCarpetaPropia((dir) => { vistas.push(dir); throw new Error('el motor se cayó'); }), /el motor se cayó/);
+
+  assert.strictEqual(vistas.length, 2);
+  assert.notStrictEqual(vistas[0], vistas[1], 'cada chequeo tiene su carpeta');
+  for (const d of vistas) {
+    assert.strictEqual(path.dirname(d), lab, `${d} está en la carpeta temporal del sistema`);
+    assert.ok(!fs.existsSync(d), `${d} se borró al terminar`);
+  }
+  assert.deepStrictEqual(fs.readdirSync(lab), ['vida-precommit-otra'], 'queda sólo la carpeta de la otra sesión');
+  assert.ok(fs.existsSync(path.join(ajena, 'primera.json')));
+});
+
+// 🔴 Falla con: una ruta fija en `/tmp` que vuelve al gancho.
+test('V7 SinRutaFijaEnTmp', () => {
+  const fuente = fs.readFileSync(HOOK, 'utf8');
+  assert.doesNotMatch(fuente, /['"`]\/tmp\//, 'el gancho no arma rutas en /tmp');
+  assert.match(fuente, /mkdtempSync\(path\.join\(os\.tmpdir\(\)/);
+  // el chequeo de verdad escribe sus reportes dentro de la carpeta propia
+  const principal = fuente.slice(fuente.indexOf('function main('));
+  assert.match(principal, /conCarpetaPropia\(\(dir\) =>/);
+  assert.match(principal, /const primeraJson = path\.join\(dir, /);
+  assert.match(principal, /const confirmaJson = path\.join\(dir, /);
+  assert.match(principal, /'--json', primeraJson\]/);
+  assert.match(principal, /'--json', confirmaJson\]/);
+});
+
+// 🔴 Falla con: un commit frenado porque la carpeta temporal no se pudo armar (es plomería, como la falta de red).
+// Sin `claude` en el camino: si el gancho siguiera de largo, el motor falla rápido y no gasta un modelo.
+test('V8 SinCarpetaTemporal_AvisaYDejaPasar', () => {
+  const noExiste = path.join(os.tmpdir(), `vida-no-existe-${process.pid}`, 'adentro');
+  const r = correr(['agents/tycon-silent-failure-hunter.md'],
+    { TMPDIR: noExiste, TEMP: noExiste, TMP: noExiste, PATH: path.dirname(process.execPath) });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /el chequeo de vida no corrió: no pude armar su carpeta temporal/);
+  assert.doesNotMatch(r.stderr, /▸ chequeo de vida de/);
 });

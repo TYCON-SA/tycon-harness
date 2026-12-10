@@ -1420,6 +1420,10 @@ They come from a whole day of coordinating several sessions. Each says what to d
   gate. Why: the shortcut skips the tests that pin down what changes, and the pull request drops without anyone seeing it.
 - **A plan or proposal for the owner first goes through a separate reviewer.** An agent that looks for where it fails,
   and the owner sees what it found along with the plan. Why: whoever builds the plan does not see their own assumptions.
+- **A session's and its reviewers' temporary files go with `mktemp` inside its own scratchpad.** The request to the
+  reviewer says so (if the tool gives no scratchpad, a plain `mktemp -d`): never a shared prefix in `/tmp`, never an
+  `rm -rf` with a wildcard. The adversarial pass's lab follows its own rule. Why: a reviewer that cleaned
+  `/tmp/rev-*/` deleted the folders of another session's review.
 - **What the coordinator states, it checked; if not, it says «I did not check it».** Before proposing to remove or
   change something, it measures whether it is used. Why: a false statement costs the owner a badly made decision.
 - **A change that promises speed is measured before and after on a loaded day.** Not only with the machine idle. Why:
@@ -1520,6 +1524,7 @@ product's. Each one, with its why.
 | Check a message for the team | nadie | The message goes out outside the machine. |
 | The coordinator does not change code or guides itself | freno | The designated session does not write, edit or delete files of a repo or of the installed copy of the harness, through Edit, Write or the console: the brake tells it to hand the change to a session. Its memory and what is outside the repos pass. Limit, by choice: what a script saved in a file writes from inside is not looked at, because the harness scripts the coordinator runs write its state. |
 | A plan for the owner first goes through a separate reviewer | nadie | It is a judgment call: no data separates a plan from any other message. |
+| Temporary files, with `mktemp` in its own scratchpad | nadie | Where a reviewer writes is set by its request; no brake looks at a temporary file's folder. |
 | State only what was checked, and measure use before removing something | nadie | It is the coordinator's judgment call. |
 | Measure a speed change on a loaded day | nadie | Which change promises speed is said in the message, not in a piece of data. |
 | A question's box carries its context inside | nadie | It is the shape of the message: no data on the machine sees it. |

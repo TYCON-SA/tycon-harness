@@ -116,6 +116,31 @@ function correr(args) {
 }
 
 /**
+ * Corre `fn` con una carpeta propia para los reportes del motor y la borra al terminar, pase lo que pase.
+ * `mkdtemp` le da un nombre único dentro de la carpeta temporal del sistema (`os.tmpdir()`: la de cada usuario en Mac,
+ * `%TEMP%` en Windows, `/tmp` en Linux), así que dos commits a la vez no se pisan y el borrado toca sólo la suya, por su
+ * ruta exacta. Una ruta fija en `/tmp` no existe en Windows y la comparten todas las sesiones de la máquina.
+ * Si la carpeta no se puede armar (la temporal no existe, disco lleno, sin permiso) es plomería: avisa, no corre `fn` y
+ * el commit pasa, como cuando falta la herramienta.
+ */
+function conCarpetaPropia(fn) {
+  let dir;
+  try {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vida-precommit-'));
+  } catch (e) {
+    console.error(`⚠️  el chequeo de vida no corrió: no pude armar su carpeta temporal en ${os.tmpdir()} (${e.message}). El commit pasa.`);
+    return undefined;
+  }
+  try {
+    return fn(dir);
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {
+      console.error(`⚠️  no pude borrar la carpeta temporal del chequeo de vida (${dir}): ${e.message}`);
+    }
+  }
+}
+
+/**
  * Un motor que salió SIN reporte, ¿dijo que no pudo correr? Sólo las frases de la herramienta que falta o no tiene
  * sesión: una palabra suelta (`ENOENT`, `401`) también aparece en una ruta o en la caída por un archivo que falta, y
  * ésa no es plomería. Con `claude` ausente pero el motor entero, el motor sí escribe su reporte (cada caso con su
@@ -153,12 +178,6 @@ function leerReporte(archivo, advisor, ids) {
     else if (!v || typeof v.pass !== 'boolean') sinMedir.push({ id, salteado: false, motivo: v ? 'sin veredicto' : 'no está en el reporte' });
   }
   return { rojos, sinMedir };
-}
-
-/** Borra el reporte de una ejecución anterior con el mismo número de proceso. Devuelve por qué no pudo, o null. */
-function sinReporteViejo(archivo) {
-  try { fs.rmSync(archivo, { force: true }); } catch (e) { return `no pude borrar el reporte anterior ${archivo} (${e.message})`; }
-  return fs.existsSync(archivo) ? `el reporte anterior ${archivo} sigue ahí` : null;
 }
 
 function selftest() {
@@ -267,50 +286,53 @@ function main(argv, deps = {}) {
   }
 
   let frena = false;
-  for (const advisor of conCanario) {
-    const ids = canariosDe(advisor);
-    console.error(`▸ chequeo de vida de ${advisor} (${ids.length} caso(s), ~40 s)…`);
-    // el reporte de una ejecución anterior con el mismo número de proceso no puede pasar por el de ésta
-    const viejo = sinReporteViejo(`/tmp/vida-precommit-${process.pid}.json`);
-    const r = viejo ? { code: -1, infra: viejo, salida: '' } : correrMotor(['--liveness', '--tool', 'claude', '--runs', '1', '--only', ids.join(','), '--json', `/tmp/vida-precommit-${process.pid}.json`]);
-    const leido = r.infra ? null : leerReporte(`/tmp/vida-precommit-${process.pid}.json`, advisor, ids);
-    // sin reporte, dijo que no encuentra la herramienta o que no tiene sesión: es plomería, como no arrancar
-    const infra = r.infra || (!leido && noPudoCorrer(r.salida) ? 'la herramienta no pudo correr' : null);
-    const rojos = (leido && leido.rojos) || [];
-    const primera = { rojos, infra, sinReporte: !infra && !leido, sinMedir: leido ? leido.sinMedir : [], code: r.code };
+  conCarpetaPropia((dir) => {
+    for (const advisor of conCanario) {
+      // un reporte por revisor, en una carpeta nueva: el de una ejecución anterior o el del revisor anterior no pasan
+      // por el de éste
+      const primeraJson = path.join(dir, `${advisor}-primera.json`);
+      const confirmaJson = path.join(dir, `${advisor}-confirmacion.json`);
+      const ids = canariosDe(advisor);
+      console.error(`▸ chequeo de vida de ${advisor} (${ids.length} caso(s), ~40 s)…`);
+      const r = correrMotor(['--liveness', '--tool', 'claude', '--runs', '1', '--only', ids.join(','), '--json', primeraJson]);
+      const leido = r.infra ? null : leerReporte(primeraJson, advisor, ids);
+      // sin reporte, dijo que no encuentra la herramienta o que no tiene sesión: es plomería, como no arrancar
+      const infra = r.infra || (!leido && noPudoCorrer(r.salida) ? 'la herramienta no pudo correr' : null);
+      const rojos = (leido && leido.rojos) || [];
+      const primera = { rojos, infra, sinReporte: !infra && !leido, sinMedir: leido ? leido.sinMedir : [], code: r.code };
 
-    let confirmacion = null;
-    const deCriterio = rojos.filter((x) => x.clase === 'criterio');
-    if (deCriterio.length) {
-      console.error(`▸ salió rojo — confirmando con 3 ejecuciones antes de decidir (un rojo de una ejecución es una SOSPECHA)…`);
-      const viejoC = sinReporteViejo(`/tmp/vida-confirm-${process.pid}.json`);
-      const c = viejoC ? { code: -1, infra: viejoC, salida: '' } : correrMotor(['--tool', 'claude', '--runs', '3', '--only', deCriterio[0].key.split('::')[1], '--json', `/tmp/vida-confirm-${process.pid}.json`]);
-      const idRojo = deCriterio[0].key.split('::')[1];
-      const rc = c.infra ? null : leerReporte(`/tmp/vida-confirm-${process.pid}.json`, advisor, [idRojo]);
-      if (rc || (!c.infra && !noPudoCorrer(c.salida))) {
-        const v = rc && rc.rojos.find((x) => x.key === deCriterio[0].key);
-        // sin reporte, o con el caso que no está ni salteado: la confirmación corrió y no midió
-        const noMidio = !rc || rc.sinMedir.some((x) => !x.salteado);
-        // Rojo en las 3: el motor lo reporta como rojo NO inestable (mixto ⇒ clase 'inestable').
-        confirmacion = { flags: (v && v.flags) || [], todasMal: !!v && v.clase !== 'inestable', sinReporte: noMidio, code: c.code, salida: c.salida };
+      let confirmacion = null;
+      const deCriterio = rojos.filter((x) => x.clase === 'criterio');
+      if (deCriterio.length) {
+        console.error(`▸ salió rojo — confirmando con 3 ejecuciones antes de decidir (un rojo de una ejecución es una SOSPECHA)…`);
+        const idRojo = deCriterio[0].key.split('::')[1];
+        const c = correrMotor(['--tool', 'claude', '--runs', '3', '--only', idRojo, '--json', confirmaJson]);
+        const rc = c.infra ? null : leerReporte(confirmaJson, advisor, [idRojo]);
+        if (rc || (!c.infra && !noPudoCorrer(c.salida))) {
+          const v = rc && rc.rojos.find((x) => x.key === deCriterio[0].key);
+          // sin reporte, o con el caso que no está ni salteado: la confirmación corrió y no midió
+          const noMidio = !rc || rc.sinMedir.some((x) => !x.salteado);
+          // Rojo en las 3: el motor lo reporta como rojo NO inestable (mixto ⇒ clase 'inestable').
+          confirmacion = { flags: (v && v.flags) || [], todasMal: !!v && v.clase !== 'inestable', sinReporte: noMidio, code: c.code, salida: c.salida };
+        }
+      }
+
+      const { accion, motivo } = decidir(primera, confirmacion);
+      if (accion === 'block') {
+        for (const l of cartelDeBloqueo(advisor, deCriterio.length ? deCriterio[0].key : null, motivo, ids)) console.error(l);
+        // sin reporte, lo que dijo el motor es lo único que explica por qué
+        const salidaSinMedir = primera.sinReporte || (primera.sinMedir || []).some((x) => !x.salteado) ? r.salida : (confirmacion && confirmacion.sinReporte ? confirmacion.salida : null);
+        if (salidaSinMedir !== null) for (const l of colaDeSalida(salidaSinMedir)) console.error(l);
+        frena = true;
+      } else if (accion === 'warn') {
+        console.error(`⚠️  ${advisor}: ${motivo}`);
+      } else {
+        console.error(`✅ ${advisor}: sigue vivo`);
       }
     }
-
-    const { accion, motivo } = decidir(primera, confirmacion);
-    if (accion === 'block') {
-      for (const l of cartelDeBloqueo(advisor, deCriterio.length ? deCriterio[0].key : null, motivo, ids)) console.error(l);
-      // sin reporte, lo que dijo el motor es lo único que explica por qué
-      const salidaSinMedir = primera.sinReporte || (primera.sinMedir || []).some((x) => !x.salteado) ? r.salida : (confirmacion && confirmacion.sinReporte ? confirmacion.salida : null);
-      if (salidaSinMedir !== null) for (const l of colaDeSalida(salidaSinMedir)) console.error(l);
-      frena = true;
-    } else if (accion === 'warn') {
-      console.error(`⚠️  ${advisor}: ${motivo}`);
-    } else {
-      console.error(`✅ ${advisor}: sigue vivo`);
-    }
-  }
+  });
   return frena ? 1 : 0;
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { decidir, advisorDeArchivo, canariosDe, cartelDeBloqueo, leerReporte, noPudoCorrer, main };
+module.exports = { decidir, advisorDeArchivo, canariosDe, cartelDeBloqueo, conCarpetaPropia, leerReporte, noPudoCorrer, main };

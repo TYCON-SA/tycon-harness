@@ -313,7 +313,7 @@ test('T8 Agentes_OmitClaudeMd_Decidido — 25 del núcleo con el campo (más los
   }).filter(Boolean)];
   const defs = carpetas.flatMap((dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => {
     const md = fs.readFileSync(path.join(dir, f), 'utf8');
-    return { file: f, md, fm: frontmatter(md) };
+    return { file: f, dir, md, fm: frontmatter(md) };
   }));
   // sin los paquetes del equipo (la copia pública) quedan las 14 del núcleo, 12 con el campo
   const DEL_NUCLEO = SKIP_PUBLIC ? 14 : 27;
@@ -351,6 +351,8 @@ test('T8 Agentes_OmitClaudeMd_Decidido — 25 del núcleo con el campo (más los
     assert.match(seccion, /sin filtro/i, `${d.fm.name}: nunca una suite sin filtro`);
     assert.match(seccion, /base de datos/i, `${d.fm.name}: nunca escribir en una base`);
     assert.match(seccion, /appsettings/i, `${d.fm.name}: no consultar bases compartidas o remotas`);
+    // los temporales en su propia carpeta: sólo en los del núcleo (los de los paquetes del equipo viven en su repo)
+    if (d.dir === AGENTS) assert.match(seccion, /mktemp -d.*carpeta temporal propia/s, `${d.fm.name}: los temporales en su propia carpeta`);
   }
 });
 
