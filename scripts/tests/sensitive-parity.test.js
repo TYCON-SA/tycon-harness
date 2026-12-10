@@ -136,9 +136,6 @@ test('T11 SensitivePaths_ScriptsCi_PideConstancia @T-574: todo lo de scripts/ci 
   assert.ok(saveOk.esSensible('scripts/ci/uno-nuevo.js'), 'un guion nuevo de scripts/ci es sensible');
   assert.ok(saveOk.esSensible('scripts/ci/lib/algo.sh'), 'también lo de sus subcarpetas');
   assert.ok(!saveOk.esSensible('scripts/cio/otro.js'), 'el nombre parecido no cuenta');
-  // el guion que decide qué partes de la CI de un pedido heredan el verde vive en el conector y pide la firma igual (T-737)
-  assert.ok(saveOk.esSensible('integrations/github/scripts/ci-fast-path.js'), 'el atajo de la CI del conector es sensible');
-  assert.ok(!saveOk.esSensible('integrations/github/scripts/repos.js'), 'el resto del conector no lo es');
   const u = lab('ci');
   const w = (rel, texto) => { const f = path.join(u.repo, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, texto); };
   w('scripts/lib/sensitive-paths.json', fs.readFileSync(LISTA, 'utf8'));
@@ -149,6 +146,25 @@ test('T11 SensitivePaths_ScriptsCi_PideConstancia @T-574: todo lo de scripts/ci 
   u.git('commit', '-qm', 'ci');
   const ci = comparar(u, ['scripts/ci/tycon-ci-gate.js', 'scripts/ci/lib/algo.sh', 'scripts/cio/otro.js']);
   assert.deepStrictEqual([...ci].sort(), ['scripts/ci/lib/algo.sh', 'scripts/ci/tycon-ci-gate.js']);
+});
+
+test('T11b SensitivePaths_AtajoDelConector_EsSensible @T-737: los dos lectores, la máquina y la CI, clasifican sensible el guion del atajo de la CI, que vive en el conector; el resto del conector no (que un cambio sensible sin constancia salga rojo lo prueba base-controls.test.sh)', () => {
+  assert.ok(fs.existsSync(path.join(ROOT, 'integrations', 'github', 'scripts', 'ci-fast-path.js')), 'el atajo de la CI vive en esa ruta: si se muda, la lista tiene que mudarse con él');
+  assert.ok(saveOk.esSensible('integrations/github/scripts/ci-fast-path.js'), 'el atajo de la CI del conector es sensible');
+  assert.ok(!saveOk.esSensible('integrations/github/scripts/repos.js'), 'otro guion del conector no lo es');
+  assert.ok(!saveOk.esSensible('integrations/github/scripts/ci-queue.js'), 'ni otro guion de la CI del conector: va el archivo, no un patrón');
+  assert.ok(!saveOk.esSensible('integrations/github/scripts/ci-fast-path.js.bak'), 'un nombre que empieza igual no cuenta');
+  const u = lab('conector');
+  const w = (rel, texto) => { const f = path.join(u.repo, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, texto); };
+  w('scripts/lib/sensitive-paths.json', fs.readFileSync(LISTA, 'utf8'));
+  w('integrations/github/scripts/ci-fast-path.js', '// sin cargar nada sensible\n');
+  w('integrations/github/scripts/repos.js', '// nada\n');
+  w('integrations/github/scripts/ci-queue.js', '// nada\n');
+  w('integrations/github/scripts/ci-fast-path.js.bak', '// nada\n');
+  u.git('add', '-A');
+  u.git('commit', '-qm', 'conector');
+  const ci = comparar(u, ['integrations/github/scripts/ci-fast-path.js', 'integrations/github/scripts/repos.js', 'integrations/github/scripts/ci-fast-path.js.bak', 'integrations/github/scripts/ci-queue.js']);
+  assert.deepStrictEqual([...ci].sort(), ['integrations/github/scripts/ci-fast-path.js']);
 });
 
 test('T12 RequiereSensible_RutaArmada_PathJoin @T-574: cargar un archivo de firmas armando la ruta con path.join o path.resolve también cuenta, en la máquina y en la CI', () => {

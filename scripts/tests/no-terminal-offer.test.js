@@ -8,6 +8,8 @@
  * de firma por terminal al dueño.
  *
  * Todo en proceso, con una casa de prueba por caso: nada lee ni escribe la casa real.
+ *
+ * stable-data: T8 lee el reloj sólo para medir cuánto tarda la cita de un renglón larguísimo; no compara fechas.
  */
 require('./lib/without-team-profile.js');
 const test = require('node:test');
@@ -177,4 +179,32 @@ test('T7 Signature_SoloEmergenciaYContrasena @T-466: por la terminal van la emer
   const clave = C.signature({ ...base, command: ['sudo', 'bash', 'install-guard.sh'] });
   assert.strictEqual(clave.wrote, true, clave.message);
   assert.strictEqual(fs.readdirSync(carpeta).length, 2);
+});
+
+// T8 Ofertas_RutaLarga_LaCitaNombraLaFirma
+// 🔴 Falla con: la cita del comando se corta a 120 letras empezando por la ruta entera del guion. Con una ruta larga (una
+//    copia en una carpeta temporal honda) la cita queda en «…/marker.js res» y no dice qué firma es: el aviso no sirve,
+//    y T4 pasa o falla según dónde esté la copia. El guion se cita por su nombre, sin sus carpetas.
+test('T8 Ofertas_RutaLarga_LaCitaNombraLaFirma', (t) => {
+  const honda = path.join(path.sep, 'x'.repeat(80), 'y'.repeat(80), 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+  for (const comando of [`node ${honda} resume-autonomy --terminal --for-session abc`, `node "${honda}" resume-autonomy --terminal`]) {
+    const [cita] = TO.ofertas(comando);
+    assert.ok(cita, `reconoce: ${comando.slice(0, 40)}…`);
+    assert.match(cita, /^marker\.js resume-autonomy --terminal/, cita);
+    assert.ok(cita.length <= 120, `cortada a 120 letras: ${cita.length}`);
+  }
+  // sólo el guion del principio pierde sus carpetas: una dirección o una ruta en un argumento quedan como están
+  const [conDireccion] = TO.ofertas(`node /a/b/tool.js --url https://example.com/a/b.js --note si/no.sh --terminal`);
+  assert.strictEqual(conDireccion, 'tool.js --url https://example.com/a/b.js --note si/no.sh --terminal');
+  // un renglón larguísimo (un aviso que va como JSON en un solo renglón) no vuelve lento el recorte
+  const desde = Date.now();
+  const [larga] = TO.ofertas(`node /a/tool.js ${'a/'.repeat(40000)} --terminal`);
+  assert.ok(larga && larga.startsWith('tool.js '), larga);
+  assert.ok(Date.now() - desde < 1000, `tardó ${Date.now() - desde} ms`);
+  const casa = casaNueva(t);
+  const ruta = transcripcion(casa, [
+    deLaPersona('¿qué falta?', '2026-12-04T12:00:00Z'),
+    delAgente([{ type: 'text', text: `corré node ${honda} resume-autonomy --terminal --for-session abc` }], '2026-12-04T12:00:05Z'),
+  ]);
+  assert.match(TO.aviso({ transcript: ruta, prompt: 'ok' }) || '', /«marker\.js resume-autonomy --terminal/);
 });
