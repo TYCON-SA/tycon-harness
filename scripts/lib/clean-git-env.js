@@ -68,7 +68,7 @@ function conConfigDeGit(base, pares) {
 }
 
 /**
- * Copia de `base` con la carpeta interna de git (`GIT_EXEC_PATH`) al final del PATH. git se la antepone al PATH de sus
+ * Copia de `base` con la carpeta interna de git (`GIT_EXEC_PATH`) que encabeza el PATH movida al final. git se la antepone al PATH de sus
  * ganchos (y de `rebase -x`, `bisect run`, un alias con `!`): un `git` tomado de ahí, o enlazado desde otra carpeta como
  * lo hace el corredor portable, no encuentra sus plantillas, y `git init` crea los repos sin `.git/hooks`. Al final y no
  * afuera: si es el único git de la máquina, sigue estando. Compara sin la barra final, y en Windows sin mayúsculas ni
@@ -87,9 +87,9 @@ function gitCoreLast(base, { platform = process.platform } = {}) {
   if (!env.GIT_EXEC_PATH) return env;
   const core = norm(env.GIT_EXEC_PATH);
   for (const k of Object.keys(env).filter((x) => (win ? x.toUpperCase() === 'PATH' : x === 'PATH'))) {
+    // sólo la primera, que es la que antepuso git: otra aparición ya estaba en el PATH de la persona y queda donde estaba
     const parts = String(env[k]).split(sep);
-    const own = parts.filter((d) => d && norm(d) === core);
-    if (own.length) env[k] = [...parts.filter((d) => !(d && norm(d) === core)), ...own].join(sep);
+    if (parts.length > 1 && parts[0] && norm(parts[0]) === core) env[k] = [...parts.slice(1), parts[0]].join(sep);
   }
   return env;
 }
