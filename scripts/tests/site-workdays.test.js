@@ -941,6 +941,8 @@ test('OH28 Huella_MismaMaquina_MismaPersona_ElDiaCuentaUnaVez', () => {
   const sinNadie = WD().resumen(WD().armarTabla(WD().leerJornadas(dir), { ayer: '2026-11-09' }), {});
   const filas = sinNadie.personas.filter((p) => p.maquinas.includes('maquina-a') || p.maquinas.includes('maquina-a-nueva'));
   assert.strictEqual(filas.length, 1, 'una fila para la máquina');
+  assert.strictEqual(filas[0].sinPersona, true, 'y dice que no tiene persona');
+  assert.match(WD().htmlResumen(sinNadie, 'es'), /maquina-a · sin persona asignada/);
   assert.strictEqual(filas[0].tokens, 1000 + 500);
   // la carpeta vieja de una máquina que sube por la nueva no se avisa como «sin subir»
   const conVieja = espejo({ 'maquina-a': { '2026-10-30': dia('2026-10-30') }, 'maquina-a-nueva': { '2026-11-09': dia('2026-11-09') } });

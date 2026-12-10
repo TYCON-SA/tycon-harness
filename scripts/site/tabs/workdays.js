@@ -519,7 +519,9 @@ function resumen(tabla, people, precios = null) {
   const conDato = (dias) => dias.filter((d) => visibles.some((m) => { const c = tabla.celdas[d][m]; return c && c.estado === 'medido' && (c.horas || c.tokens); })).length;
   // una máquina sin persona asignada va con su nombre, y lo dice: no es una persona (una persona con dos máquinas sin
   // asignar saldría como dos)
-  const sinDueno = (k) => !visibles.some((m) => personaDe(m) === k && m !== k);
+  // sin persona: ninguna de sus carpetas tiene una, ni la tiene otra carpeta de su misma huella
+  const huellasConPersona = new Set(Object.keys(duenos).filter((m) => asignada(m) && huellaDe(m)).map(huellaDe));
+  const sinDueno = (maqs) => !maqs.some((m) => asignada(m) || (huellaDe(m) && huellasConPersona.has(huellaDe(m))));
   // cada día de la tabla, por persona: medido (con sus horas, y si se sumaron), horas no medidas, sin actividad o sin
   // subir. Sin actividad, sólo si se sabe: alguna máquina subió después de ese día y no lo armó (no hubo ninguna sesión), y
   // ninguna otra que venía subiendo quedó sin subirlo. Una que no subía nada desde una semana antes de ese día no cuenta
@@ -542,7 +544,7 @@ function resumen(tabla, people, precios = null) {
     if (cs.some((c) => c.estado === 'raro' || c.estado === 'ilegible')) return [d, { estado: 'no_medido' }];
     return [d, { estado: estadoSinArchivo(maqs, d) }];
   }));
-  const personas = [...grupos.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([persona, maqs]) => ({ persona, sinPersona: sinDueno(persona) && !asignada(persona), maquinas: maqs.slice().sort(), ...medir(maqs, semana), ultimaSubida: ultimaDe(maqs), dias: estadosDe(maqs) }));
+  const personas = [...grupos.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([persona, maqs]) => ({ persona, sinPersona: sinDueno(maqs), maquinas: maqs.slice().sort(), ...medir(maqs, semana), ultimaSubida: ultimaDe(maqs), dias: estadosDe(maqs) }));
   const equipo = (dias) => {
     const filas = [...grupos.values()].map((maqs) => medir(maqs, dias));
     const dm = filas.reduce((a, f) => a + f.diasMedidos, 0);
@@ -590,7 +592,8 @@ function resumen(tabla, people, precios = null) {
   // subió el viernes). Una que no sube hace más de 30 días ya no se avisa: es una máquina vieja
   const hoy = tabla.dias.length ? diaMas(tabla.dias[0], 1) : null;
   const habilesEntre = (a, b) => { let n = 0; for (let d = diaMas(a, 1); d < b; d = diaMas(d, 1)) if (!esFinde(d)) n += 1; return n; };
-  // por máquina: de las carpetas de una misma huella, la que subió último
+  // por máquina: de las carpetas de una misma huella, la que subió último. Dos copias de una misma máquina (tokens
+  // distintos el mismo día) comparten huella: si una deja de subir y la otra no, no se avisa
   const contactos = isObj(tabla.contacto) ? tabla.contacto : {};
   const contactoDe = (m) => (Object.prototype.hasOwnProperty.call(contactos, m) ? contactos[m] : '');
   const sinSubir = [];
