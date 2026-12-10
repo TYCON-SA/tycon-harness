@@ -1504,7 +1504,7 @@ const GANCHO912 = () => require(path.join(ROOT, 'scripts', 'hooks', 'owner-appro
 const ENV912 = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre();
 const git912 = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: ENV912 }).trim();
 /** La ficha de prioridad del pedido de la rama `rama` de acme/harness, escrita por `record` en la casa `home`. */
-function conPrioridad(home, rama, respuesta = 'Urgencia', ahora = Date.now()) {
+function conPrioridad(home, rama, respuesta = 'Urgencia', ahora = Date.now(), url = 'https://github.com/acme/harness.git') {
   const dir = tmp('spn-912-repo-');
   git912(dir, 'init', '-q', '-b', 'main');
   git912(dir, 'config', 'user.name', 'Dev Uno');
@@ -1514,7 +1514,7 @@ function conPrioridad(home, rama, respuesta = 'Urgencia', ahora = Date.now()) {
   git912(dir, 'add', '.');
   git912(dir, 'commit', '-q', '-m', 'base');
   git912(dir, 'checkout', '-q', '-b', rama);
-  git912(dir, 'remote', 'add', 'origin', 'https://github.com/acme/harness.git');
+  git912(dir, 'remote', 'add', 'origin', url);
   const tree = tmp('spn-912-tree-');
   const o = { live: true, presencia: null, casa: home, tree, sesion: 'ses-912', cambio: rama, tanda: null, ahora };
   const c = WMC912().askFor(o);
@@ -1571,6 +1571,27 @@ test('T19 StuckPr_ConPrioridad_RetieneLosDemas @story-9.12 @ac-19', () => {
   const b = llamadasDe();
   SPN().reencolarLosListos(dir, repos, leidas(conPrio({ inQueue: true })), ahora + 60000, { run: b.run, env: {}, equipo, home: w.home });
   assert.ok(b.calls.some((c) => c.includes('PR_kw1039')), b.calls.join('\n'));
+});
+
+// 🔴 mutación: retener en un repo cuyos pedidos no se re-encolan deja a sus pedidos esperando un «encolalo» que nunca sale
+test('R9 StuckPr_ConPrioridad_RepoQueNoSeReencola_NoRetiene @story-9.12 @ac-19', () => {
+  const w = mundo([]);
+  const repo = azRepo('frontend');
+  const ahora = Date.now();
+  conPrioridad(w.home, 'fix/900', 'Urgencia', ahora, 'https://dev.azure.com/acme/Harness/_git/frontend');
+  const dir = stateDir(w.home);
+  fs.mkdirSync(dir, { recursive: true });
+  const leidas = { 'acme/Harness/frontend': { ok: true, value: [conPrio(), listo(1041, { sourceCommit: OID(1041) })] } };
+  const r = SPN().retencion({ dir, casa: w.home, repos: [repo], leidas, ahora });
+  assert.deepStrictEqual(r.prioridades, {}, JSON.stringify(r));
+  assert.deepStrictEqual(r.porRepo, {}, JSON.stringify(r));
+  // la misma ficha, en un repo que se re-encola, sí retiene: la clave del repo y la rama coinciden
+  const w2 = mundo([]);
+  conPrioridad(w2.home, 'fix/900', 'Urgencia', ahora);
+  const dir2 = stateDir(w2.home);
+  fs.mkdirSync(dir2, { recursive: true });
+  const r2 = SPN().retencion({ dir: dir2, casa: w2.home, repos: [ghRepo], leidas: { 'acme/harness': { ok: true, value: [conPrio()] } }, ahora });
+  assert.strictEqual((r2.porRepo['acme/harness'] || {}).number, 900, JSON.stringify(r2));
 });
 
 test('T25 StuckPr_ConPrioridad_RetencionTermina @story-9.12 @ac-19', () => {

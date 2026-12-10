@@ -47,15 +47,13 @@ const NADA = Object.freeze({ prioridad: false, modo: null, nombre: null, desde: 
  * del núcleo (`identidadRemoto` de harness-repo.js): las formas https y ssh de un mismo repo dan la misma clave. Acepta la
  * dirección de `origin` o el repo declarado (`{ platform, org, project?, repo }`): si es un repo válido para
  * team-repos.js (`repoProblems`), se lleva a su dirección con su `url`. Lo que no se puede leer da null: un repo sin
- * `origin`, o uno declarado al que le falta una parte, no tiene prioridad en los pedidos.
+ * `origin`, o uno declarado al que le falta una parte, no tiene prioridad en los pedidos. Si no se puede cargar
+ * team-repos.js, lanza: quien llama lo dice, en lugar de tomarlo por un repo sin prioridad.
  */
 function originOf(x) {
   if (x && typeof x === 'object') {
-    let u = null;
-    try {
-      const TR = require('./team-repos.js');
-      if (!TR.repoProblems(x, 'repo', { platforms: TR.PLATFORMS }).length) u = TR.url(x);
-    } catch (_) { u = null; }
+    const TR = require('./team-repos.js');
+    const u = TR.repoProblems(x, 'repo', { platforms: TR.PLATFORMS }).length ? null : TR.url(x);
     return u ? originOf(u) : null;
   }
   if (typeof x !== 'string' || !x.trim()) return null;

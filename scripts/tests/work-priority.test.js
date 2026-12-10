@@ -126,6 +126,11 @@ test('T1 WorkPriority_SinFichas_ComoHoy @story-9.12 @ac-1', () => {
   fs.writeFileSync(path.join(vigentes(home), 'rota.json'), '{ no es json');
   assert.equal(wp.anyPriority({ casa: home, now: AHORA }), true, 'una ficha ilegible no es «sin prioridad»: los lectores dicen lo que no pudieron leer');
   fs.rmSync(path.join(vigentes(home), 'rota.json'));
+  // lo mismo con la ficha de una tarea sin abrir
+  fs.mkdirSync(tareas(home), { recursive: true });
+  fs.writeFileSync(path.join(tareas(home), 'rota.json'), '{ no es json');
+  assert.equal(wp.anyPriority({ casa: home, now: AHORA }), true, 'una tarea ilegible tampoco es «sin prioridad»');
+  fs.rmSync(path.join(tareas(home), 'rota.json'));
   // el orden sin ninguna con prioridad es el que ya tenían
   const xs = [{ sid: 'b' }, { sid: 'a' }, { sid: 'c' }];
   assert.deepEqual(wp.order(xs, () => null).map((x) => x.sid), ['b', 'a', 'c']);

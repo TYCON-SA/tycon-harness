@@ -413,12 +413,16 @@ function hayPrioridad() {
 function origenDe(repo) {
   if (!repo || !hayPrioridad()) return null;
   try {
-    if (typeof repo !== 'object' || repo.platform) return wp912().originOf(repo);
+    if (typeof repo !== 'object' || repo.platform) {
+      const clave = wp912().originOf(repo);
+      if (!clave) console.error('[pr-uno-por-repo] no reconozco el repo del pedido: esta vez no miro la prioridad.');
+      return clave;
+    }
     const elegido = require('../lib/platform/platform.js').choose('change-request.list', { env: process.env, repo });
     const { CONNECTORS } = require('../lib/team-repos.js');
     const platform = elegido.ok ? Object.keys(CONNECTORS).find((k) => CONNECTORS[k] === elegido.value.connector) : null;
     const clave = platform ? wp912().originOf({ ...repo, platform }) : null;
-    if (!clave) console.error('[pr-uno-por-repo] no sé de qué plataforma es el repo del pedido: esta vez no miro la prioridad.');
+    if (!clave) console.error(`[pr-uno-por-repo] ${platform ? 'no reconozco el repo del pedido' : 'no sé de qué plataforma es el repo del pedido'}: esta vez no miro la prioridad.`);
     return clave;
   } catch (e) {
     console.error(`[pr-uno-por-repo] no pude armar la clave del repo para la prioridad (${String((e && e.message) || e).slice(0, 80)}): esta vez no la miro.`);
@@ -447,15 +451,29 @@ function defaultsDeAz() {
   }
 }
 
-/** La clave del repo de un pedido de Azure leído del comando: de sus opciones, o del origin de la carpeta si no trae ninguna. */
+/**
+ * La clave del repo de un pedido de Azure leído del comando: de sus opciones, o del origin de la carpeta si no trae
+ * ninguna. Lo que falla al armarla se dice y el pedido va sin prioridad.
+ */
 function origenDeAz(org, proyecto, repo, cwd) {
+  try { return origenDeAzSinCuidar(org, proyecto, repo, cwd); } catch (e) {
+    console.error(`[pr-uno-por-repo] no pude armar la clave del repo para la prioridad (${String((e && e.message) || e).slice(0, 80)}): esta vez no la miro.`);
+    return null;
+  }
+}
+function origenDeAzSinCuidar(org, proyecto, repo, cwd) {
   const WP = wp912();
   if (!WP || !hayPrioridad()) return null;
   let direccion = null;
   try {
     direccion = execFileSync('git', ['-C', cwd || process.cwd(), 'remote', 'get-url', 'origin'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).trim();
   } catch { /* sin origin, lo que diga el comando y los valores por defecto de az */ }
-  if (!org && !proyecto && !repo) return direccion ? WP.originOf(direccion) : null;
+  if (!org && !proyecto && !repo) {
+    // el pedido va al repo de la carpeta: sin origin, o con uno que no se reconoce, la prioridad no se mira y se dice
+    const clave = direccion ? WP.originOf(direccion) : null;
+    if (!clave) console.error(`[pr-uno-por-repo] no sé a qué repo va el pedido (${direccion ? 'el origin de la carpeta no se reconoce' : 'la carpeta no tiene origin'}): esta vez no miro la prioridad.`);
+    return clave;
+  }
   // lo que el comando no dice sale de los valores por defecto de la extensión (como los resuelve ella) y, si no, del origin de la
   // carpeta: es la forma más común, con la organización por defecto y el proyecto en cada comando
   const def = defaultsDeAz();
