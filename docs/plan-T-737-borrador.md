@@ -14,9 +14,9 @@ todo porque la corrida anterior quedó cancelada al empujar la constancia encima
   (un freno que se afloja).
 - Un pedido corre 8 partes a la vez: `checks` (5-7 min), `controls-bench` (7-10), `controls-bench-base` (~10) y
   `suites-1..5-of-5` (3-16 cada una). De reloj, 10-30 min; de máquina, ~60-80 min.
-- Las reglas de `main` exigen un solo chequeo, `public-ci` (de la app de GitHub Actions), y la rama tiene cola de merge.
+- Las reglas de `main` exigen un solo chequeo, `public-ci` (de la app de la CI de la plataforma), y la rama tiene cola de merge.
   La cola corre todo de nuevo (también Windows y el piso del instalador) sobre el pedido mezclado con lo de adelante.
-- Quién lee `.github/control-changes/` en la CI: `run-base-controls.sh` (y lo que lanza: el pre-commit, el portón
+- Quién lee la carpeta de las constancias en la CI: `run-base-controls.sh` (y lo que lanza: el pre-commit, el portón
   `tycon-ci-gate.js`, `spanish-names.js`), todo dentro del paso 9, y `bench-against-base.js` (paso 7b). Las suites que
   nombran esa carpeta arman sus propios repos de prueba; ninguna lee las constancias reales del repo.
 
@@ -27,7 +27,7 @@ una matriz armada por un trabajo previo deja a `public-ci` sin poder comprobar q
 la lista fija del control de la forma, y si ese trabajo falla se saltean las partes también en la cola). Ese primer
 paso corre sólo en un pedido (`pull_request`, acción `synchronize`) de una rama de este repo; en un fork, en la cola,
 en un push a `main`, o en `opened`/`reopened`/`ready_for_review` no pregunta nada y la parte corre entera. Usa el
-guion de la BASE (`scripts/ci/ci-fast-path.js` leído de la base, igual que `run-base-controls.sh`): un pedido no
+guion de la BASE (`integrations/github/scripts/ci-fast-path.js` leído de la base, igual que `run-base-controls.sh`): un pedido no
 puede cambiar la regla que lo deja correr menos. Si la base no trae el guion → corre entera. Si hereda, termina verde
 en segundos y dice de qué corrida heredó. Costo: cada parte heredada igual pide una máquina (segundos de uso, pero
 espera turno cuando hay muchos trabajos en cola).
@@ -38,7 +38,7 @@ paso, que lee la API ANTES del checkout (el diff, con la API `compare`) y no cor
 
 **2. Cuándo hay camino corto (todo tiene que cumplirse; si algo falla o no se pudo leer → corrida entera y lo dice):**
 - `before` (la punta anterior, del evento) es ancestro de `after`; en el tramo no hay merges; y cada cambio del
-  tramo es un archivo NUEVO con el nombre exacto de una constancia: `^\.github/control-changes/[0-9a-f]{64}\.json$`,
+  tramo es un archivo NUEVO con el nombre exacto de una constancia (`CONSTANCIA` en `integrations/github/scripts/ci-fast-path.js`),
   modo 100644 (ni enlace ni ejecutable), JSON válido, sin `\r` y con tope de tamaño (cambio por Fable: hay pruebas y
   controles que recorren el repo real y sólo exceptúan ese nombre; un `sub/x.sh` o un fin de línea de Windows
   heredaría verde y lo frenaría la cola media hora después). Una constancia que se modifica o se borra → entera.
@@ -49,7 +49,7 @@ paso, que lee la API ANTES del checkout (el diff, con la API `compare`) y no cor
 - Vale la última corrida terminada de ese commit (un borrador que pasa a listo deja dos), y no más vieja que un tope
   de horas (24 propuestas), que el resumen dice.
 - En esa corrida, `controls-bench` y las cinco `suites-*` salieron `success`. `checks` puede haber salido rojo (ahí
-  está la firma). Los resultados salen de la API de trabajos de GitHub, nunca de un archivo que haya dejado la corrida
+  está la firma). Los resultados salen de la API de trabajos de la plataforma, nunca de un archivo que haya dejado la corrida
   anterior: ese archivo lo pudo tocar el código del pedido.
 
 **3. Qué corre en el camino corto:** `checks` entera (5-7 min: ahí van el paso 9, el portón y la lista de nombres), y
@@ -80,12 +80,12 @@ propia. La de `main` la sube la cola, que corre todo, así que `main` no pierde 
 heredan y otras no (raro: las heredables heredan todas o ninguna, salvo que a una le falte su trabajo en la ejecución
 anterior), la cobertura del pedido sale a medias. Es informativa y no frena; arreglarlo toca el diseño de la cobertura
 (T-588), y queda anotado acá. Si `main` avanzó entre los dos commits, las suites heredadas son de la mezcla con
-el `main` anterior. Es el mismo atraso que GitHub ya acepta hoy: un pedido verde no se vuelve a correr cuando `main`
+el `main` anterior. Es el mismo atraso que la plataforma ya acepta hoy: un pedido verde no se vuelve a correr cuando `main`
 se mueve, y la cola lo prueba contra el `main` de verdad.
 
 ## «Pendiente en vez de fallo»: recomiendo NO hacerlo ahora
 
-Un trabajo de GitHub Actions no puede terminar «pendiente», y todas las salidas tienen un costo:
+Un trabajo de la CI de la plataforma no puede terminar «pendiente», y todas las salidas tienen un costo:
 - un segundo chequeo exigido escrito por la API (`statuses: write`): desde la misma CI los forks no lo pueden
   escribir; se podría con un workflow aparte disparado al terminar la corrida (`workflow_run`), al costo de tener un
   workflow con permiso de escritura, que hoy el control de la CI no acepta;
@@ -93,13 +93,13 @@ Un trabajo de GitHub Actions no puede terminar «pendiente», y todas las salida
   ponerlo en verde a mano, salvo que la regla lo ate a la app de Actions;
 - cancelar la corrida: se ve igual que una cortada por un empuje nuevo, y pide `actions: write`.
 Con el camino corto se va la segunda corrida entera y su correo; queda un correo de «failed» por pedido firmado. Si
-molesta, el dueño puede apagar los correos de Actions en su cuenta de GitHub (es un ajuste suyo, no del repo).
+molesta, el dueño puede apagar los correos de la CI en su cuenta de la plataforma (es un ajuste suyo, no del repo).
 
 ## Qué archivos
 
-- `scripts/ci/ci-fast-path.js` (nuevo): la decisión, sin red salvo la API de GitHub, con una salida JSON
+- `integrations/github/scripts/ci-fast-path.js` (nuevo): la decisión, sin red salvo la API de la plataforma, con una salida JSON
   (`hereda`, `de_la_corrida`, `por_que`).
-- `.github/workflows/ci.yml`: el `run-name` con pedido y base, el primer paso de las partes heredables y el permiso
+- El workflow de la CI pública (`ci.yml`): el `run-name` con pedido y base, el primer paso de las partes heredables y el permiso
   `actions: read`.
 - `scripts/ci/check-public-workflow.js`: la forma nueva (`SHAPE`), la excepción literal del token para ese paso, y un
   caso rojo por cada regla nueva.

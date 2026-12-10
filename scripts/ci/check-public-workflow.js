@@ -63,7 +63,7 @@
  *                        que decidió el dueño (`WINDOWS_PR_MODE`), después de `checks` (corre donde ella corre: en
  *                        cada pedido que no es borrador), y el veredicto lo exige en verde
  *   fast-path            el commit que sólo suma una constancia (T-737): en `checks` y en `windows-pr`, un paso
- *                        `heredar`, sólo en un pedido en `synchronize`, que corre `scripts/ci/ci-fast-path.js` sacado de
+ *                        `heredar`, sólo en un pedido en `synchronize`, que corre `integrations/github/scripts/ci-fast-path.js` sacado de
  *                        la BASE con `git show` (nunca el del pedido) antes de cualquier código del pedido; el paso que
  *                        corre la parte sale verde sin correr nada sólo con su salida `hereda=si`. Qué parte puede
  *                        heredar y cuándo lo decide ese guion, no este archivo
@@ -162,7 +162,9 @@ const COVERAGE_TOKEN_LINE = '          GH_TOKEN: ${{ github.token }}';
  * lo que no se pudo leer es «corre entera» (sale 0 sin `hereda=si`). Es el único paso de esos trabajos con el token, y
  * corre antes que cualquier código del pedido.
  */
-const FAST_PATH_IF = `${EVENT_NAME} == 'pull_request' && github.event.action == 'synchronize'`;
+// el objeto del contexto del workflow, sacado de la condición de la cola como EVENT_NAME: el nombre no se escribe otra vez
+const CONTEXT = EVENT_NAME.split('.')[0];
+const FAST_PATH_IF = `${EVENT_NAME} == 'pull_request' && ${CONTEXT}.event.action == 'synchronize'`;
 // en `checks`, el paso ni corre para las partes que leen las constancias: el guion tampoco las deja heredar
 const FAST_PATH_IF_CHECKS = `${FAST_PATH_IF} && matrix.part != 'checks' && matrix.part != 'controls-bench-base'`;
 const FAST_PATH_STEP = (job, cond = FAST_PATH_IF) => [
@@ -173,11 +175,11 @@ const FAST_PATH_STEP = (job, cond = FAST_PATH_IF) => [
   '        env:',
   COVERAGE_TOKEN_LINE,
   `          TYCON_CI_JOB: ${job}`,
-  '          BASE_REF: ${{ github.base_ref }}',
+  '          BASE_REF: ${{ ' + CONTEXT + '.base_ref }}',
   '        run: |',
   '          BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "corre entera: no encuentro la base"; exit 0; }',
-  '          git cat-file -e "${BASE}:scripts/ci/ci-fast-path.js" || { echo "corre entera: la base no trae scripts/ci/ci-fast-path.js"; exit 0; }',
-  '          git show "${BASE}:scripts/ci/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }',
+  '          git cat-file -e "${BASE}:integrations/github/scripts/ci-fast-path.js" || { echo "corre entera: la base no trae integrations/github/scripts/ci-fast-path.js"; exit 0; }',
+  '          git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }',
   '          DECISION="$(cd "${RUNNER_TEMP}" && node ci-fast-path.js --root "${GITHUB_WORKSPACE}")" && SALIO=0 || SALIO=$?',
   '          MOSTRAR="${DECISION:-corre entera, el guion no contestó}"',
   '          echo "${MOSTRAR//[#:]/ }"',
@@ -211,7 +213,7 @@ const pinned = (prefix, action) => ({
  */
 const SHAPE = [
   'name: public-ci',
-  "run-name: ${{ github.event_name == 'pull_request' && format('{0} · pedido {1} → {2}', github.event.pull_request.title, github.event.pull_request.number, github.base_ref) || '' }}",
+  `run-name: \${{ ${EVENT_NAME} == 'pull_request' && format('{0} · pedido {1} → {2}', ${CONTEXT}.event.pull_request.title, ${CONTEXT}.event.pull_request.number, ${CONTEXT}.base_ref) || '' }}`,
   'on:',
   '  pull_request:',
   `    types: [${PR_TYPES.join(', ')}]`,

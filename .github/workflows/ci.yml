@@ -51,8 +51,8 @@
 #   · la cobertura de código (T-588) la arma `coverage-xml`, sin permisos, y la sube `public-ci` sin correr código del
 #     repo. Main la recibe de `coverage-main`, el único trabajo que corre en el push a main que hace la cola;
 #   · el commit que sólo suma la firma del dueño (T-737): en un pedido, cuando lo único nuevo desde la punta anterior es
-#     una constancia de .github/control-changes/, las partes que no leen las constancias (las suites, el banco y Windows
-#     en cada pedido) heredan el verde de la ejecución de ESA punta, si lo tenía (scripts/ci/ci-fast-path.js, sacado de
+#     una constancia del dueño, las partes que no leen las constancias (las suites, el banco y Windows
+#     en cada pedido) heredan el verde de la ejecución de ESA punta, si lo tenía (integrations/github/scripts/ci-fast-path.js, sacado de
 #     la base). `checks` (la firma, el portón) y `controls-bench-base` corren siempre, y la cola corre todo. Para leer
 #     la ejecución anterior esos trabajos llevan `actions: read`, y el token se le pasa sólo al paso que decide, que
 #     corre antes que nada del pedido. El título de cada ejecución termina en «· pedido <n> → <base>» (`run-name`):
@@ -126,8 +126,8 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "corre entera: no encuentro la base"; exit 0; }
-          git cat-file -e "${BASE}:scripts/ci/ci-fast-path.js" || { echo "corre entera: la base no trae scripts/ci/ci-fast-path.js"; exit 0; }
-          git show "${BASE}:scripts/ci/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }
+          git cat-file -e "${BASE}:integrations/github/scripts/ci-fast-path.js" || { echo "corre entera: la base no trae integrations/github/scripts/ci-fast-path.js"; exit 0; }
+          git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }
           DECISION="$(cd "${RUNNER_TEMP}" && node ci-fast-path.js --root "${GITHUB_WORKSPACE}")" && SALIO=0 || SALIO=$?
           MOSTRAR="${DECISION:-corre entera, el guion no contestó}"
           echo "${MOSTRAR//[#:]/ }"
@@ -318,8 +318,8 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "corre entera: no encuentro la base"; exit 0; }
-          git cat-file -e "${BASE}:scripts/ci/ci-fast-path.js" || { echo "corre entera: la base no trae scripts/ci/ci-fast-path.js"; exit 0; }
-          git show "${BASE}:scripts/ci/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }
+          git cat-file -e "${BASE}:integrations/github/scripts/ci-fast-path.js" || { echo "corre entera: la base no trae integrations/github/scripts/ci-fast-path.js"; exit 0; }
+          git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }
           DECISION="$(cd "${RUNNER_TEMP}" && node ci-fast-path.js --root "${GITHUB_WORKSPACE}")" && SALIO=0 || SALIO=$?
           MOSTRAR="${DECISION:-corre entera, el guion no contestó}"
           echo "${MOSTRAR//[#:]/ }"

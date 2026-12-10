@@ -967,7 +967,7 @@ else
   altered "la cobertura en XML esperando otro trabajo" "after-queue" 'return t.replace(/^(  coverage-xml:\n)    needs: \[checks\]$/m, "$1    needs: [checks, windows]");'
   altered "un paso de la cobertura sin su tope" "aggregate-job" 'return t.replace(/^(        continue-on-error: true\n)        timeout-minutes: 3\n/m, "$1");'
   # T-737: el commit que sólo suma una constancia hereda el verde de la punta anterior; cada forma de abrirlo de más es roja
-  altered "el paso que decide corre el guion del pedido" "fast-path" 'return t.replace("node ci-fast-path.js --root", "node \"${GITHUB_WORKSPACE}/scripts/ci/ci-fast-path.js\" --root");'
+  altered "el paso que decide corre el guion del pedido" "fast-path" 'return t.replace("node ci-fast-path.js --root", "node \"${GITHUB_WORKSPACE}/integrations/github/scripts/ci-fast-path.js\" --root");'
   altered "el paso que decide en todo evento" "fast-path" 'return t.replace(" && github.event.action == \x27synchronize\x27", "");'
   altered "la parte se saltea sin la salida del paso" "fast-path" 'return t.replace("\"${INHERIT:-}\" = \"si\"", "\"${INHERIT:-si}\" = \"si\"");'
   altered "Windows en cada pedido se saltea sin la salida del paso" "fast-path" 'return t.replace("if ($env:INHERIT -eq \x27si\x27)", "if ($true)");'

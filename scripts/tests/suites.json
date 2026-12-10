@@ -3725,7 +3725,7 @@
       "requiere": []
     },
     {
-      "__nota": "T-737: cuándo una parte de la CI de un pedido hereda el verde de la ejecución de la punta anterior (scripts/ci/ci-fast-path.js): sólo un pedido de una rama del repo en synchronize, con una única constancia nueva y bien formada, y el verde de la ejecución de ESA punta y de ESE pedido, terminada, reciente y con lo heredable en verde; un fork, otro cambio, un empuje forzado, un merge y toda lectura que falla corren enteros. Repo de juguete con git de verdad y la API falsa con la forma de respuestas reales, sin red. ~3 s. Viaja.",
+      "__nota": "T-737: cuándo una parte de la CI de un pedido hereda el verde de la ejecución de la punta anterior (integrations/github/scripts/ci-fast-path.js): sólo un pedido de una rama del repo en synchronize, con una única constancia nueva y bien formada, y el verde de la ejecución de ESA punta y de ESE pedido, terminada, reciente y con lo heredable en verde; un fork, otro cambio, un empuje forzado, un merge y toda lectura que falla corren enteros. Repo de juguete con git de verdad y la API falsa con la forma de respuestas reales, sin red. ~3 s. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/ci-fast-path.test.js",
       "requiere": []

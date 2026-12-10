@@ -2,7 +2,7 @@
 
 /**
  * ci-fast-path.test.js — cuándo una parte de la CI de un pedido hereda el verde de la ejecución de la punta anterior
- * (scripts/ci/ci-fast-path.js).
+ * (integrations/github/scripts/ci-fast-path.js).
  *
  * Lo que fija: hereda SÓLO un pedido de una rama de este repo, en `synchronize`, cuyo único cambio desde la punta
  * anterior es una constancia nueva, y sólo del verde de la ejecución de ESA punta, de ESE pedido, terminada y reciente,
@@ -25,7 +25,7 @@ const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'ci-fast-path.js');
+const SCRIPT = path.join(ROOT, 'integrations', 'github', 'scripts', 'ci-fast-path.js');
 const fp = require(SCRIPT);
 const FIX = path.join(__dirname, 'fixtures', 'ci-fast-path');
 const RUNS_REAL = JSON.parse(fs.readFileSync(path.join(FIX, 'runs-real.json'), 'utf8'));
@@ -364,7 +364,7 @@ function pasoHeredar() {
 
 function correrPaso(guionFalso) {
   const r = repo((d) => {
-    escribir(d, 'scripts/ci/ci-fast-path.js', guionFalso);
+    escribir(d, 'integrations/github/scripts/ci-fast-path.js', guionFalso);
     commit(d, 'base');
     git(d, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
   });

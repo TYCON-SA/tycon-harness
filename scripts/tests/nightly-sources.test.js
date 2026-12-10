@@ -685,6 +685,20 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   assert.deepStrictEqual(nombresNuevos(lab('skills/x/SKILL.md', 'en GitHub'), names, core).map((x) => x.archivo), ['skills/x/SKILL.md'], 'el resto de la skill sí cuenta');
   assert.deepStrictEqual(nombresNuevos(lab('.github/dependabot.yml', '  - package-ecosystem: github-actions'), names, core), [], 'la configuración de Dependabot nombra su ecosistema');
   assert.deepStrictEqual(nombresNuevos(lab('.github/otro.yml', '# las acciones de GitHub'), names, core).map((x) => x.archivo), ['.github/otro.yml'], 'el resto de .github sí cuenta');
+  // 🔴 un workflow lee su contexto con la sintaxis de la plataforma: dentro de `${{ … }}` o de un `if:` no es un nombre
+  //    nuevo; un comentario, un texto suelto o una dirección en el mismo workflow sí cuentan (T-737)
+  const wf = '.github/workflows/ci.yml';
+  for (const linea of ["        if: github.event_name == 'pull_request' && github.event.action == 'synchronize'",
+    '          GH_TOKEN: ${{ github.token }}',
+    "run-name: ${{ github.event_name == 'pull_request' && format('{0} · {1}', github.event.pull_request.title, github.base_ref) || '' }}"]) {
+    assert.deepStrictEqual(nombresNuevos(lab(wf, linea), names, core), [], `el contexto del workflow no es un nombre: ${linea}`);
+  }
+  for (const linea of ['# las acciones de GitHub', '          echo "subo a GitHub"', '          curl -s https://github.com/acme/x', '        if: always() # en GitHub',
+    "          X: ${{ format('https://github.com/{0}', x) }}", "          X: ${{ 'api.github.com' }}", "          X: ${{ 'GitHub.Actions' }}",
+    '        if: always() # ver github.com/acme/x', "        if: contains(x, 'github.com/acme')", '          X: ${{ github.com }}', '          X: ${{ GitHub.token }}']) {
+    assert.deepStrictEqual(nombresNuevos(lab(wf, linea), names, core).map((x) => x.archivo), [wf], `en un workflow, fuera del contexto, sí cuenta: ${linea}`);
+  }
+  assert.deepStrictEqual(nombresNuevos(lab('.github/otro.yml', '  x: ${{ github.token }}'), names, core).map((x) => x.archivo), ['.github/otro.yml'], 'fuera de los workflows, el contexto sí cuenta');
   // 🔴 una ruta a la carpeta de un conector (integrations/<nombre>/…) no es un nombre nuevo en el núcleo: el inventario
   //    de controles lleva todas las reglas de un control en un renglón, y sumarle una tocaba un renglón que ya traía
   //    integrations/github/… (el control de verdad, check-core-neutrality.js, tampoco cuenta lo de integrations/)
@@ -1449,6 +1463,17 @@ function nombresNuevos(diff, names, core) {
     // «Contributing», y esos papeles viven en la carpeta que impone la plataforma: la ruta no la nombra por elección
     let sinRutas = l.replace(/\bintegrations\/[\w.-]+\//g, 'integrations/<conector>/');
     if (archivo === '.github/CONTRIBUTING.md') sinRutas = sinRutas.replace(/\(\/\.github\/(CODE_OF_CONDUCT|SECURITY)\.md\)/g, '(/<papeles>/$1.md)');
+    // un workflow lee el evento y el token con el contexto que le da su lenguaje (`github.event_name`, `github.token`):
+    // dentro de una expresión `${{ … }}` o de un `if:`, ese nombre lo impone la sintaxis, no es una elección. Un
+    // comentario, un texto o una dirección que nombra la plataforma en un workflow sí cuenta (T-737)
+    if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(archivo)) {
+      // sólo las propiedades del contexto que se leen, fuera de los textos entre comillas y fuera del comentario del `if:`:
+      // una dirección (`github.com`), un texto o un comentario siguen nombrando la plataforma
+      const PROPIEDAD = /\bgithub\.(?=(?:event_name|event|token|base_ref|head_ref|ref|ref_name|sha|actor|repository|run_id|run_attempt|workspace)\b)/g;
+      const contexto = (s) => s.split(/('(?:[^']|'')*')/).map((p, i) => (i % 2 ? p : p.replace(PROPIEDAD, '<contexto>.'))).join('');
+      sinRutas = sinRutas.replace(/\$\{\{[\s\S]*?\}\}/g, contexto)
+        .replace(/^([+-]\s*(?:-\s+)?if:)(.*?)(\s#.*)?$/, (_m, k, v, com) => k + contexto(v) + (com || ''));
+    }
     if (!re.test(sinRutas)) continue;
     const c = porArchivo.get(archivo) || { entran: [], salen: 0, porNombre: new Map() };
     if (l.startsWith('+')) c.entran.push(l.slice(1).trim()); else c.salen++;
