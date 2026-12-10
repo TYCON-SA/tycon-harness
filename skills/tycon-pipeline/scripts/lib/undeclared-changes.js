@@ -79,7 +79,10 @@ function generadosDelArnes(storyPath) {
     const { qaDir, qk } = require('../qa-guide.js').qaPlace(abs);
     const { shotsPaths } = require('./mockup-shots.js');
     const shots = shotsPaths(path.join(qaDir, `${qk}-mockup.html`));
-    return { rutas: [...Object.values(shots.shots), shots.report, path.join(qaDir, `${path.basename(abs, '.md')}-guia-qa.html`)] };
+    // la constancia del modo de trabajo de la historia y de cada tanda (lib/run-mode.js): la escribe sólo `sync`
+    const RM = require('./run-mode.js');
+    const constancias = [null, ...RM.tandasDe(abs)].map((tanda) => RM.stampPath({ storyPath: abs, tanda })).filter(Boolean).map((l) => l.file);
+    return { rutas: [...Object.values(shots.shots), shots.report, path.join(qaDir, `${path.basename(abs, '.md')}-guia-qa.html`), ...constancias] };
   } catch (e) { return { rutas: [], error: e.message }; }
 }
 

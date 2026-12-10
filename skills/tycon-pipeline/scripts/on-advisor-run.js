@@ -532,7 +532,7 @@ function frenoDelTope({ sessionId, advisor, anotar = true, toolUseId = null }) {
     const servida = rt.readServed(runDir);
     const espejo = rt.readServedMirror({ stateDir, runDir });
     const n = Math.max(rr.vueltas(m), servida.ok ? servida.last : 0, espejo.ok ? espejo.last : 0);
-    if (n < rr.tope({ repo }).value) return null;
+    if (n < rr.tope({ repo, marker: m }).value) return null;
     // la vuelta abierta: un revisor de su set que todavía no se lanzó en ella es de esa vuelta, no de una más
     let parsed = [];
     try {
@@ -545,7 +545,7 @@ function frenoDelTope({ sessionId, advisor, anotar = true, toolUseId = null }) {
     const mismaLlamada = (d) => typeof toolUseId === 'string' && toolUseId && d.tool_use_id === toolUseId;
     if (idx >= 0 && Array.isArray(parsed[idx].expected) && parsed[idx].expected.includes(advisor)
       && !parsed.slice(idx + 1).some((d) => d && d.advisor === advisor && !mismaLlamada(d))) return null;
-    const r = ctx.topeDeVueltas({ args: {}, iter: n + 1, rr, runDir, repoAbs: repo, storyId, storyPath: storyAbs, sesion: key });
+    const r = ctx.topeDeVueltas({ args: {}, iter: n + 1, rr, marcador: m, runDir, repoAbs: repo, storyId, storyPath: storyAbs, sesion: key });
     // al tope sin nada abierto tampoco hay otra vuelta: lanzarlo a mano sería una
     const cartel = r && typeof r === 'object' ? r.sinAbiertos : r;
     if (!cartel) return null;

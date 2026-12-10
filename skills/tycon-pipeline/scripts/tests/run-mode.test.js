@@ -1,0 +1,758 @@
+#!/usr/bin/env node
+'use strict';
+// run-mode.test.js — la corrida con historia hace los pasos de su modo y nada más (lib/run-mode.js): los pasos y el
+// orden del modo, el marcador que el agente no puede cambiar, el núcleo que no se apaga, los topes del modo, el cambio de
+// modo a mitad, las tandas, el renglón del pedido, la constancia para el cierre después del merge, y que sin registro
+// todo sea como hoy.
+//
+// El registro del modo se escribe con `record` de scripts/lib/work-mode-choice.js (`live: true`) y un click anotado de verdad en la casa de
+// prueba. Los guiones que se lanzan por subproceso leen esa casa como la de la cuenta (tests/lib/account-home-stub.js).
+//
+// stable-data: sin red; cada prueba arma su casa, su repo de git y su perfil en temporales.
+// Correr: node --test skills/tycon-pipeline/scripts/tests/run-mode.test.js < /dev/null
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
+
+const SCRIPTS = path.join(__dirname, '..');
+const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
+const RM = require(path.join(SCRIPTS, 'lib', 'run-mode.js'));
+const S = require(path.join(SCRIPTS, 'lib', 'steps.js'));
+const WM = require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
+const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
+const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
+const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
+const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
+const STUB = path.join(__dirname, 'lib', 'account-home-stub.js');
+
+const AHORA = Date.now();
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const temps = [];
+test.after(() => { for (const d of temps) fs.rmSync(d, { recursive: true, force: true }); });
+const tmp = (pre) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), pre))); temps.push(d); return d; };
+const ENV_GIT = sinGitDelPadre();
+const git = (cwd, ...args) => {
+  const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], { cwd, encoding: 'utf8', windowsHide: true, env: ENV_GIT });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+
+const fabrica = (id) => JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === id)));
+const con = (base, id, name, cambios) => {
+  const m = { ...fabrica(base), id, name, default: false };
+  for (const [paso, v] of Object.entries(cambios)) m.steps[paso] = { ...m.steps[paso], ...v };
+  return m;
+};
+// los modos de la organización de la historia (Given/Fixture)
+const MODOS_ORG = {
+  'sin-plan-aprobado': con('improvement', 'sin-plan-aprobado', 'Sin plan aprobado', { 'approve-plan': { on: false } }),
+  'con-historia-sin-revisores': con('improvement', 'con-historia-sin-revisores', 'Con historia sin revisores', { reviewers: { on: false } }),
+  'plan-con-tope-dos': con('new-feature', 'plan-con-tope-dos', 'Plan con tope dos', { 'plan-review': { max_rounds: 2 } }),
+};
+function perfil(work_modes = MODOS_ORG) {
+  const dir = tmp('rm-tree-');
+  fs.writeFileSync(path.join(dir, 'team-repos.json'), JSON.stringify({
+    version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
+    profile: { platform: 'azure', org: 'acme', project: 'P', repo: 'team-profile' },
+    operations: { platform: 'azure', org: 'acme', project: 'P', repo: 'team-operations' }, work_modes,
+  }, null, 2));
+  return dir;
+}
+
+/** Un repo con `origin` local, la rama `wt/<rama>` desde main, una historia y un archivo de código. */
+function repoDePrueba({ rama = 'wt/a', historia = 'specs/story-9.9-prueba.md', pipelines = null } = {}) {
+  const origin = tmp('rm-origin-');
+  git(origin, 'init', '-q', '--bare', '-b', 'main');
+  const dir = tmp('rm-repo-');
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.name', 'Dev Uno');
+  git(dir, 'config', 'user.email', 'dev@example.com');
+  git(dir, 'config', 'commit.gpgsign', 'false');
+  fs.mkdirSync(path.join(dir, 'specs'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(dir, historia), [
+    '---', 'story: "9.9"', 'title: "prueba"', 'status: ready-for-dev', 'files_to_modify:', '  - src/a.js',
+    ...(pipelines ? ['pipelines:', ...pipelines.flatMap((t) => [`  - name: ${t}`, '    status: pending'])] : []),
+    '---', '# Story 9.9', '', '## Acceptance Criteria', '', '1. hace algo', '',
+    '### Tests', '', '| # | Test |', '|---|---|', '| T1 | a |', '', '## Dev Agent Record', '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'module.exports = 1;\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'base');
+  git(dir, 'remote', 'add', 'origin', origin);
+  git(dir, 'push', '-q', 'origin', 'main');
+  git(dir, 'checkout', '-q', '-b', rama);
+  return { dir, story: path.join(dir, historia), rama };
+}
+
+/** El click de la persona en el cuadro del modo, anotado como lo anota el gancho. */
+function clickear(casa, sesion, pregunta, respuesta, ahora) {
+  const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: `toolu_${sha(pregunta + respuesta + ahora).slice(0, 6)}`, tool_response: { answers: { [pregunta]: respuesta } } };
+  for (const r of registrosDe(evento, { ahora })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
+}
+let reloj = AHORA - 50 * 60000;
+/** El registro del modo de `nombre` en la rama, como lo deja la entrada con el cuadro prendido. */
+function elegir({ casa, dir, tree = perfil(), nombre, tanda = null, sesion = 'ses-rm' }) {
+  reloj += 60000;
+  const ahora = reloj;
+  const cambio = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
+  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia: '9.9', repo: dir };
+  const c = WMC.askFor(o);
+  clickear(casa, sesion, c.pregunta, nombre, ahora - 30000);
+  const r = WMC.record(o);
+  assert.ok(r.ok, `registró ${nombre}: ${r.motivo}`);
+  return r.registro;
+}
+
+/** Un marcador del esquema nuevo con `workMode` del modo `copia` (o sin modo). */
+function marcador({ copia = null, hechos = [], pendientes = null, extra = {} } = {}) {
+  const m = { storyId: '9.9', stepScheme: S.SCHEME, stepsCompleted: hechos, ...extra };
+  if (copia) m.workMode = RM.workModeOf({ copia, modo: copia.id, nombre: copia.name, huella_modo: sha(JSON.stringify(copia)), tanda: null });
+  const todos = copia ? m.workMode.pasos : S.STEPS.map((s) => s.id);
+  m.stepsPending = pendientes || todos.filter((id) => !S.STEPS.find((s) => s.id === id).flag && !hechos.includes(id));
+  return m;
+}
+const ONCE = S.STEPS.map((s) => s.id);
+const NUEVE = S.STEPS.filter((s) => !s.flag).map((s) => s.id);
+const MEJORA = ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'findings', 'prepare-commit'];
+
+// --- unidades ---------------------------------------------------------------------------------------------------------
+
+test('T2 RunMode_FuncionalidadNueva_IgualQueHoy @story-9.7 @ac-2', () => {
+  const fn = fabrica('new-feature');
+  assert.deepEqual(RM.stepsFor(fn), ONCE, 'los once pasos de hoy');
+  for (const s of S.STEPS) assert.deepEqual(RM.requiresFor(fn, s.id), S.ORDER_REQUIRES[s.id] || [], `el orden de hoy para ${s.id}`);
+  assert.deepEqual(RM.topesOf(fn), { reviewers: 3, 'plan-review': 3, 'run-tests': 3 });
+});
+
+test('T3 RunMode_Mejora_PasosDelModo @story-9.7 @ac-3 @ac-11', () => {
+  assert.deepEqual(RM.stepsFor(fabrica('improvement')), MEJORA, 'Mejora: sin el pase ni «Probar en vivo»');
+  const renglones = [];
+  const sinPruebas = con('improvement', 'sin-pruebas', 'Sin pruebas', { 'run-tests': { on: false }, start: { on: false }, implement: { on: false }, 'prepare-commit': { on: false } });
+  const pasos = RM.stepsFor(sinPruebas, { log: (r) => renglones.push(r) });
+  for (const id of ['start', 'implement', 'run-tests', 'prepare-commit']) assert.ok(pasos.includes(id), `${id} está igual (candado del núcleo)`);
+  assert.deepEqual(renglones.filter((r) => r.name === 'mode-core-kept').map((r) => r.step).sort(), ['implement', 'prepare-commit', 'run-tests', 'start']);
+});
+
+test('T4 RunMode_Orden_SaltaLosApagados @story-9.7 @ac-4', () => {
+  const chico = fabrica('small-change');
+  assert.deepEqual(RM.requiresFor(chico, 'implement'), []);
+  assert.deepEqual(RM.requiresFor(chico, 'prepare-commit'), ['run-tests']);
+  assert.deepEqual(RM.requiresFor(fabrica('improvement'), 'implement'), ['approve-plan']);
+  const conPlanSinAprobar = MODOS_ORG['sin-plan-aprobado'];
+  assert.deepEqual(RM.requiresFor(conPlanSinAprobar, 'implement').sort(), ['plan', 'validate-story']);
+});
+
+test('T8 IsPending_BanderasFueraDelModo @story-9.7 @ac-6', () => {
+  const m = marcador({ copia: fabrica('improvement'), hechos: ['start'] });
+  assert.equal(S.isPending(m, 'adversarial-pass'), false);
+  assert.equal(S.isPending(m, 'live-check'), false);
+  assert.ok(!S.pendingSteps(m).includes('adversarial-pass') && !S.pendingSteps(m).includes('live-check'));
+  const RC = require(path.join(SCRIPTS, 'lib', 'run-close.js'));
+  const sin = RC.estado(m).sinCorrer;
+  assert.ok(!sin.includes('adversarial-pass') && !sin.includes('live-check'), `sinCorrer sin las banderas: ${sin}`);
+  // sin workMode, como hoy
+  const hoy = marcador({ hechos: ['start'] });
+  assert.equal(S.isPending(hoy, 'adversarial-pass'), true);
+  assert.equal(S.isPending(hoy, 'live-check'), true);
+});
+
+test('T10 StopGate_LineaDePendientes_DelModo @story-9.7 @ac-6', () => {
+  const m = marcador({ copia: fabrica('improvement'), hechos: MEJORA.filter((id) => !['reviewers', 'findings', 'prepare-commit'].includes(id)), pendientes: ['reviewers', 'findings', 'prepare-commit'] });
+  const linea = S.stepNames(S.pendingSteps(m));
+  assert.match(linea, /Revisores/);
+  assert.match(linea, /Preparar el pull request/);
+  assert.doesNotMatch(linea, /Pase adversarial|Probar en vivo/);
+});
+
+test('T11 StoryGate_PlanPendiente_SegunElModo @story-9.7 @ac-8', () => {
+  const gate = require(path.join(SCRIPTS, 'lib', 'story-gate.js'));
+  const { dir } = repoDePrueba();
+  const archivo = path.join(dir, 'src', 'a.js');
+  const sinAprobar = marcador({ copia: MODOS_ORG['sin-plan-aprobado'], hechos: ['start', 'validate-story', 'plan'], extra: { repoPath: dir } });
+  const r1 = gate.computeStoryGate({ filePath: archivo, repoRoot: dir, repoHasStories: true, repoHasTycon: true, marker: sinAprobar, adhoc: null, isHarness: false });
+  assert.notEqual(r1.action, 'block', `sin «Aprobar el plan» en el modo, no frena: ${r1.reason}`);
+  const conAprobar = marcador({ copia: fabrica('improvement'), hechos: ['start', 'validate-story', 'plan'], extra: { repoPath: dir } });
+  const r2 = gate.computeStoryGate({ filePath: archivo, repoRoot: dir, repoHasStories: true, repoHasTycon: true, marker: conAprobar, adhoc: null, isHarness: false });
+  assert.equal(r2.action, 'block', 'con «Aprobar el plan» pendiente frena como hoy');
+});
+
+test('T15 Topes_Revisores_DelModo @story-9.7 @ac-14', () => {
+  const RR = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  const { dir } = repoDePrueba();
+  fs.mkdirSync(path.join(dir, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.tycon', 'advisors.yaml'), 'review:\n  max_rounds: 5\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'tope 5');
+  const casa = tmp('rm-casa-');
+  const urgencia = marcador({ copia: fabrica('urgent') });
+  const fn = marcador({ copia: fabrica('new-feature') });
+  assert.deepEqual(RR.tope({ repo: dir, home: casa, marker: urgencia }), { value: 1, source: 'modo', problems: [] });
+  assert.equal(RR.tope({ repo: dir, home: casa, marker: fn }).value, 3);
+  assert.equal(RR.tope({ repo: dir, home: casa, marker: fn }).source, 'modo');
+  assert.equal(RR.tope({ repo: dir, home: casa, marker: marcador() }).value, 5, 'sin workMode, el del repo como hoy');
+  assert.equal(RR.topeSinMaquina({ repo: dir, home: casa, marker: urgencia }).value, 1, 'el renglón de run-lines lee el mismo');
+  // los seis lectores le pasan el marcador: se mira en su código
+  const lectores = {
+    'lib/pipeline-advisor-context.js': /rr\.tope\(\{[^}]*marker:/,
+    'lib/pipeline-reviewers.js': /rr\.tope\(\{[^}]*marker:/,
+    'lib/pipeline-rounds.js': /rr\.tope\(\{[^}]*marker:/,
+    'on-advisor-run.js': /rr\.tope\(\{[^}]*marker:/,
+    'lib/marker-shared.js': /\.tope\(\{[^}]*,\s*marker\s*\}/,
+    'lib/run-lines.js': /topeSinMaquina\(\{[^}]*marker:/,
+  };
+  for (const [f, re] of Object.entries(lectores)) assert.ok(re.test(fs.readFileSync(path.join(SCRIPTS, f), 'utf8')), `${f} le pasa el marcador al tope`);
+  assert.ok(/topeDeVueltas\(\{ args: \{\}, [^}]*marcador: m,/.test(fs.readFileSync(path.join(SCRIPTS, 'on-advisor-run.js'), 'utf8')), 'la segunda llamada de on-advisor-run también');
+});
+
+test('T16 Topes_RevisarElPlan_PartirAlTope @story-9.7 @ac-15', () => {
+  const PR = require(path.join(SCRIPTS, 'lib', 'plan-review.js'));
+  const cfg = { review: { max_rounds: 3 } };
+  const conTope = marcador({ copia: MODOS_ORG['plan-con-tope-dos'] });
+  assert.equal(PR.topeDeRechazos(cfg, null, conTope), 2);
+  assert.equal(PR.vueltaParaPartir(conTope), 2);
+  assert.equal(PR.topeDeRechazos(cfg, null, marcador()), 3, 'sin modo, el de la organización');
+  assert.equal(PR.vueltaParaPartir(marcador()), PR.VUELTA_PARA_PARTIR);
+});
+
+test('T17 Topes_ProbarLoTocado_Autonomo @story-9.7 @ac-16', () => {
+  assert.deepEqual(RM.capOf(marcador({ copia: fabrica('urgent') }), 'run-tests'), { value: 1, source: 'modo' });
+  assert.equal(RM.capOf(marcador(), 'run-tests'), null, 'sin modo, el tope de hoy');
+  const src = fs.readFileSync(path.join(SCRIPTS, 'on-stop-dod-gate.js'), 'utf8');
+  assert.ok(/const CAP = 6;/.test(src), 'CAP no cambia');
+  assert.ok(/capOf\(marker, 'run-tests'\)/.test(src), 'el tope de cierres seguidos sale del modo');
+});
+
+test('T18 PlanReview_Apagado_LoApruebaUnaPersona @story-9.7 @ac-17', () => {
+  const m = marcador({ copia: fabrica('improvement') });
+  assert.equal(m.workMode.topes['plan-review'], null, 'Mejora no tiene «Revisar el plan»');
+  const PR = require(path.join(SCRIPTS, 'lib', 'plan-review.js'));
+  assert.match(PR.sinRevisionDelModo(m) || '', /el modo de esta corrida no tiene Revisar el plan/);
+  assert.equal(PR.sinRevisionDelModo(marcador({ copia: fabrica('new-feature') })), null);
+  assert.equal(PR.sinRevisionDelModo(marcador()), null);
+});
+
+// --- con los guiones reales -------------------------------------------------------------------------------------------
+
+/** La casa de prueba con el arnés enlazado, y cómo correr un guion en ella con una sesión. */
+function entorno(opts = {}) {
+  const casa = tmp('rm-casa-');
+  fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
+  fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'agent-skills'));
+  fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'tycon-harness'));
+  const R = repoDePrueba(opts);
+  const env = (sid, { cuenta = casa } = {}) => ({
+    ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0',
+    TYCON_TEST_ACCOUNT_HOME: cuenta, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB}`.trim(),
+  });
+  const correr = (script, args, sid, o = {}) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid, o), input: '', cwd: R.dir });
+  const estado = () => [path.join(casa, '.tycon', 'state'), path.join(casa, '.claude', '.tycon-pipeline')].find((d) => fs.existsSync(path.join(d, 'active'))) || path.join(casa, '.tycon', 'state');
+  const activo = (sid) => path.join(estado(), 'active', `${sid}.json`);
+  const leer = (sid) => JSON.parse(fs.readFileSync(activo(sid), 'utf8'));
+  const escribir = (sid, m) => fs.writeFileSync(activo(sid), JSON.stringify(m));
+  const log = (f) => { try { return fs.readFileSync(path.join(estado(), f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
+  const arrancar = (sid, extra = []) => correr('pipeline.js', ['start', '--story', R.story, '--repo', R.dir, '--brief', '--no-autonomous', ...extra], sid);
+  const siguiente = (sid) => { const r = correr('pipeline.js', ['next'], sid); return { r, j: (() => { try { return JSON.parse(r.stdout); } catch (_) { return null; } })() }; };
+  return { casa, ...R, correr, leer, escribir, log, arrancar, siguiente, activo };
+}
+
+test('T1 RunMode_SinRegistro_ComoHoy @story-9.7 @ac-1 @ac-21', () => {
+  const E = entorno();
+  let r = E.arrancar('s-t1');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  let m = E.leer('s-t1');
+  assert.equal(m.workMode, undefined, 'sin workMode');
+  assert.deepEqual(m.stepsPending, NUEVE.filter((id) => id !== 'start'));
+  const { j } = E.siguiente('s-t1');
+  assert.match(j.note, /paso 2 de 11/);
+  // un registro de otra máquina (su click está en otra casa): rechazado, y todo como hoy
+  const otra = entorno();
+  elegir({ casa: tmp('rm-otra-maquina-'), dir: otra.dir, nombre: 'Mejora' });
+  r = otra.arrancar('s-t1b');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  m = otra.leer('s-t1b');
+  assert.equal(m.workMode, undefined, 'el registro rechazado no da modo');
+  assert.deepEqual(m.stepsPending, NUEVE.filter((id) => id !== 'start'));
+  // un registro que no se puede leer: como sin registro, y queda su renglón `mode-read-failed`
+  const leerDeVerdad = WMC.read;
+  const renglones = [];
+  WMC.read = () => { throw new Error('disco roto\nsegundo renglón'); };
+  try {
+    assert.equal(RM.modeOf({ repo: E.dir, tanda: 'a', log: (l) => renglones.push(l) }), null);
+  } finally { WMC.read = leerDeVerdad; }
+  const l = renglones.find((x) => x.name === 'mode-read-failed');
+  assert.ok(l && l.status === 'warning' && l.repo === E.dir && l.tanda === 'a' && l.error === 'disco roto', JSON.stringify(renglones));
+});
+
+test('T5 PipelineStart_ConRegistro_PendientesDelModo @story-9.7 @ac-3', () => {
+  const E = entorno();
+  const reg = elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  const r = E.arrancar('s-t5');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const m = E.leer('s-t5');
+  assert.equal(m.workMode.id, 'improvement');
+  assert.equal(m.workMode.nombre, 'Mejora');
+  assert.equal(m.workMode.huella_modo, reg.huella_modo);
+  assert.deepEqual(m.workMode.pasos, MEJORA);
+  assert.deepEqual(m.stepsPending, MEJORA.filter((id) => id !== 'start'));
+});
+
+test('T13 PipelineStart_ModoSinHistoria_NoArranca @story-9.7 @ac-12', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  const r = E.arrancar('s-t13');
+  const out = JSON.parse(r.stdout);
+  const p = (out.pauses || []).find((x) => x.id === 'modo-sin-historia');
+  assert.ok(p, r.stdout);
+  assert.match(p.detail, /el modo Cambio chico no lleva historia: es el camino corto \(`marker\.js adhoc set`\)/);
+  assert.equal(fs.existsSync(E.activo('s-t13')), false, 'sin marcador');
+  // la decisión del arranque: el registro de antes, el recién escrito por la elección y el cuadro pendiente
+  const chico = { copia: fabrica('small-change'), nombre: 'Cambio chico' };
+  assert.equal(RM.modoAlArrancar({ eleccion: null, vigente: null }), null, 'sin modo: arranca como hoy');
+  assert.equal(RM.modoAlArrancar({ eleccion: null, vigente: chico }).id, 'modo-sin-historia');
+  assert.equal(RM.modoAlArrancar({ eleccion: { ok: true, registro: chico }, vigente: chico }).id, 'modo-sin-historia');
+  const pend = RM.modoAlArrancar({ eleccion: { ok: false, motivo: 'falta el click', cuadro: { questions: [] } }, vigente: null });
+  assert.equal(pend.id, 'modo-sin-elegir');
+  assert.match(pend.detail, /mostrá el cuadro y volvé a entrar/);
+  assert.equal(RM.modoAlArrancar({ eleccion: null, vigente: { copia: fabrica('improvement'), nombre: 'Mejora' } }), null);
+  // el arranque decide el modo ANTES de escribir el marcador
+  const src = fs.readFileSync(path.join(SCRIPTS, 'lib', 'pipeline-start.js'), 'utf8');
+  assert.ok(src.indexOf('eleccionDelModo({') < src.indexOf("[markerJs, 'set'") || src.indexOf('eleccionDelModo({') < src.indexOf('markerJs, \'set\''), 'la elección va antes del set del marcador');
+});
+
+test('T6 CompleteStep_OrdenDelModo @story-9.7 @ac-4 @ac-8', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, tree: perfil(), nombre: 'Sin plan aprobado' });
+  assert.equal(E.arrancar('s-t6').status, 0);
+  const m = E.leer('s-t6');
+  assert.ok(!m.workMode.pasos.includes('approve-plan'));
+  E.escribir('s-t6', { ...m, stepsCompleted: ['start', 'validate-story', 'plan'], stepsPending: m.workMode.pasos.filter((id) => !['start', 'validate-story', 'plan'].includes(id) && !S.byId(id).flag) });
+  const r = E.correr('marker.js', ['complete-step', 'implement'], 's-t6');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!E.log('bypass.log').some((l) => /out-of-order|MARKER_SKIPS_PLAN/i.test(JSON.stringify(l))), 'sin renglón en bypass.log');
+  const BS = require(path.join(SCRIPTS, 'lib', 'batch-scope.js'));
+  const vuelta = BS.volverAlPlan(E.leer('s-t6'));
+  assert.ok(!vuelta.stepsPending.includes('approve-plan'), 'volverAlPlan no repone un paso que el modo no tiene');
+});
+
+test('T12 MarkerSet_NoCambiaElModo_YRepone @story-9.7 @ac-10', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+  assert.equal(E.arrancar('s-t12').status, 0);
+  const m = E.leer('s-t12');
+  const ajeno = RM.workModeOf({ copia: fabrica('small-change'), modo: 'small-change', nombre: 'Cambio chico', huella_modo: 'x', tanda: null });
+  let r = E.correr('marker.js', ['set', JSON.stringify({ ...m, workMode: ajeno })], 's-t12');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(E.leer('s-t12').workMode.id, 'new-feature', 'el workMode queda el del registro');
+  r = E.correr('marker.js', ['set', JSON.stringify({ ...E.leer('s-t12'), stepsPending: E.leer('s-t12').stepsPending.filter((id) => !['approve-plan', 'reviewers'].includes(id)) })], 's-t12');
+  assert.equal(r.status, 0, r.stderr);
+  const despues = E.leer('s-t12');
+  assert.ok(despues.stepsPending.includes('approve-plan') && despues.stepsPending.includes('reviewers'), 'los dos vuelven a pendientes');
+  const linea = E.log('bypass.log').find((l) => l.kind === 'MARKER_MODE_RESTORED');
+  assert.ok(linea, 'MARKER_MODE_RESTORED en bypass.log');
+  assert.deepEqual([...linea.steps].sort(), ['approve-plan', 'reviewers']);
+});
+
+test('T9 EstadoDeLaHistoria_SinPruebaEnVivo @story-9.7 @ac-7', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  assert.equal(E.arrancar('s-t9').status, 0);
+  let r = E.correr('marker.js', ['update-story-status', E.story, 'done'], 's-t9');
+  assert.equal(r.status, 0, `sin «Probar en vivo» en el modo, pasa sin matriz: ${r.stderr}`);
+  const F = entorno();
+  elegir({ casa: F.casa, dir: F.dir, nombre: 'Funcionalidad nueva' });
+  assert.equal(F.arrancar('s-t9b').status, 0);
+  r = F.correr('marker.js', ['update-story-status', F.story, 'done'], 's-t9b');
+  assert.notEqual(r.status, 0, 'con «Probar en vivo» frena como hoy');
+  assert.match(r.stderr, /BLOQUEADO/);
+});
+
+test('T19 PipelineNext_PasoNDeM @story-9.7 @ac-9', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  assert.equal(E.arrancar('s-t19').status, 0);
+  const m = E.leer('s-t19');
+  E.escribir('s-t19', { ...m, stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan'], stepsPending: ['implement', 'run-tests', 'reviewers', 'findings', 'prepare-commit'] });
+  const { j } = E.siguiente('s-t19');
+  assert.equal(j.next_step, 'implement');
+  assert.match(j.note, /«Implementar» \(paso 5 de 9\)/);
+  assert.equal(j.step_number, 5, 'el número del JSON es el de la etiqueta');
+  assert.equal(j.step_total, 9);
+  // con las pruebas hechas y sin el pase en el modo: next no pide consultar su portón
+  const hasta = MEJORA.filter((id) => id !== 'prepare-commit');
+  E.escribir('s-t19', { ...E.leer('s-t19'), stepsCompleted: hasta, stepsPending: ['prepare-commit'] });
+  const sin = E.siguiente('s-t19').j;
+  assert.equal(sin.next_step, 'prepare-commit');
+  assert.equal(sin.step_number, 9);
+  assert.ok(!sin.pending_action || !/porton|pase/.test(sin.pending_action.kind), JSON.stringify(sin.pending_action));
+  assert.doesNotMatch(sin.note, /pase adversarial/i);
+  E.escribir('s-t19', { ...E.leer('s-t19'), stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan'], stepsPending: ['implement', 'run-tests', 'reviewers', 'findings', 'prepare-commit'] });
+  for (const id of ['adversarial-pass', 'live-check']) assert.equal(j.steps.find((s) => s.step === id).off, true, `${id} con off: true`);
+  const RL = require(path.join(SCRIPTS, 'lib', 'run-lines.js'));
+  assert.equal(RL.proximoPaso(E.leer('s-t19')), 'implement');
+  const hechoTodo = { ...E.leer('s-t19'), stepsCompleted: MEJORA.filter((id) => id !== 'prepare-commit'), stepsPending: ['prepare-commit'] };
+  assert.equal(RL.proximoPaso(hechoTodo), 'prepare-commit', 'nunca el pase ni «Probar en vivo»');
+});
+
+test('T20 CambioDeModo_AMitad @story-9.7 @ac-18', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  assert.equal(E.arrancar('s-t20').status, 0);
+  E.escribir('s-t20', { ...E.leer('s-t20'), stepsCompleted: ['start', 'validate-story', 'plan'], stepsPending: ['approve-plan', 'implement', 'run-tests', 'reviewers', 'findings', 'prepare-commit'] });
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva' });
+  E.siguiente('s-t20');
+  let m = E.leer('s-t20');
+  assert.equal(m.workMode.id, 'new-feature');
+  assert.ok(S.isPending(m, 'adversarial-pass') && S.isPending(m, 'live-check'), 'sube: el pase y «Probar en vivo» se exigen');
+  assert.ok(m.stepsCompleted.includes('plan'), 'plan sigue hecho');
+  // baja, sin código: salen los dos
+  const F = entorno();
+  elegir({ casa: F.casa, dir: F.dir, nombre: 'Funcionalidad nueva' });
+  assert.equal(F.arrancar('s-t20b').status, 0);
+  // el arranque deja su .gitignore: sin código del cambio, bajar de modo vale (9.5)
+  fs.rmSync(path.join(F.dir, '.gitignore'), { force: true });
+  elegir({ casa: F.casa, dir: F.dir, nombre: 'Mejora' });
+  F.siguiente('s-t20b');
+  m = F.leer('s-t20b');
+  assert.equal(m.workMode.id, 'improvement');
+  assert.ok(!S.isPending(m, 'adversarial-pass') && !S.isPending(m, 'live-check'), 'baja: salen los dos');
+  const cambios = [...E.log('gates.log'), ...F.log('gates.log')].filter((l) => l.name === 'mode-changed');
+  assert.equal(cambios.length, 2, 'mode-changed en los dos cambios');
+  // la sesión restaurada conserva su workMode
+  const MS = require(path.join(SCRIPTS, 'lib', 'marker-sessions.js'));
+  assert.equal(typeof MS.conservarModo, 'function');
+  assert.equal(MS.conservarModo({ workMode: m.workMode }, {}).workMode.id, 'improvement');
+});
+
+test('T21 Tandas_CadaUnaSuModo @story-9.7 @ac-19', () => {
+  const E = entorno({ pipelines: ['a', 'b'] });
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora', tanda: 'a' });
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Funcionalidad nueva', tanda: 'b' });
+  assert.equal(E.arrancar('s-t21a', ['--batch', 'a']).status, 0);
+  assert.equal(E.arrancar('s-t21b', ['--batch', 'b']).status, 0);
+  assert.deepEqual(E.leer('s-t21a').workMode.pasos, MEJORA);
+  assert.equal(E.leer('s-t21a').workMode.tanda, 'a');
+  assert.deepEqual(E.leer('s-t21b').workMode.pasos, ONCE);
+});
+
+test('T22 PrLine_PasosQueNoTuvoYSumados @story-9.7 @ac-20', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  const prLine = (o = {}) => WMC.prLine({ repo: E.dir, casa: E.casa, ...o });
+  // sin gates.log legible: no medido
+  let r = prLine();
+  assert.ok(r.lines.some((l) => l === 'Pasos que este modo no tiene: Revisar el plan, Pase adversarial, Probar en vivo'), r.lines.join('\n'));
+  assert.ok(r.lines.includes('Lo que sumó el núcleo: no medido en esta máquina'));
+  // con renglones del núcleo: los de la rama, no los de otra
+  // la carpeta del estado que resuelve el arnés para esa casa (crear otra cambiaría dónde se leen las aprobaciones)
+  const estado = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(E.casa);
+  fs.mkdirSync(estado, { recursive: true });
+  const rama = git(E.dir, 'rev-parse', '--abbrev-ref', 'HEAD');
+  const repo = fs.realpathSync(E.dir);
+  fs.writeFileSync(path.join(estado, 'gates.log'), [
+    { name: 'mode-core-added', repo, rama, tanda: null, step: 'run-tests', motivo: 'migracion-destructiva', archivo: 'db/1.sql' },
+    { name: 'untested-accepted', repo, rama, tanda: null, persona: 'Dev Uno', archivo: 'src/calc.go', porque: 'go sin cobertura' },
+    { name: 'mode-core-added', repo, rama: 'wt/otra', tanda: null, step: 'run-tests', motivo: 'sin-detector', archivo: 'x.zig' },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  r = prLine();
+  assert.ok(r.lines.includes('Se sumaron por el núcleo: Revisores (migracion-destructiva: db/1.sql)'), r.lines.join('\n'));
+  assert.ok(r.lines.includes('Pruebas de lo tocado: sin medir en src/calc.go, lo aceptó Dev Uno: go sin cobertura'));
+  assert.ok(!r.lines.some((l) => l.includes('x.zig')), 'ninguno de otra rama');
+  // lo que el núcleo sumó por un archivo de un repo hermano también sale en el pedido de la corrida
+  const hermano = repoDePrueba();
+  const m = marcador({ copia: MODOS_ORG['con-historia-sin-revisores'], extra: { repoPath: E.dir, batch: null } });
+  RM.addCore(m, [{ id: 'migracion-destructiva', strength: 'strong', repo: hermano.dir, file: 'db/0042.sql' }], {
+    step: 'run-tests', log: (l) => fs.appendFileSync(path.join(estado, 'gates.log'), `${JSON.stringify(l)}\n`) });
+  r = prLine();
+  assert.ok(r.lines.includes(`Se sumaron por el núcleo: Revisores (migracion-destructiva: (${path.basename(hermano.dir)}) db/0042.sql)`), r.lines.join('\n'));
+  // Funcionalidad nueva: sin el renglón de los pasos
+  const F = entorno();
+  elegir({ casa: F.casa, dir: F.dir, nombre: 'Funcionalidad nueva' });
+  assert.ok(!WMC.prLine({ repo: F.dir, casa: F.casa }).lines.some((l) => l.startsWith('Pasos que este modo no tiene')));
+});
+
+/** La corrida lista para «Preparar el pull request»: todos los pasos del modo hechos menos ése, sin pase ni prueba en vivo. */
+function listaParaPreparar(E, sid, { sinHallazgos = false } = {}) {
+  const m = E.leer(sid);
+  const pasos = m.workMode ? m.workMode.pasos : ONCE;
+  E.escribir(sid, {
+    ...m, stepsCompleted: pasos.filter((id) => id !== 'prepare-commit' && !S.byId(id).flag), stepsPending: ['prepare-commit'],
+    checks: { tests: 'green', advisors: 'green' }, stepTimings: { reviewers: { completedAt: new Date(AHORA - 60000).toISOString(), rounds: 1 } },
+  });
+  if (sinHallazgos) return;
+  const w = spawnSync(process.execPath, [path.join(SCRIPTS, 'pipeline.js'), 'write-findings', '--story', E.story, '--findings', '-'], {
+    encoding: 'utf8', input: '[]', cwd: E.dir, env: { ...process.env, HOME: E.casa, USERPROFILE: E.casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '' } });
+  assert.equal(w.status, 0, w.stderr + w.stdout);
+}
+const FRENOS_DE_BANDERA = /Pase adversarial|pase adversarial|Probar en vivo|dodRuntimeChecked|deepReviewDone/;
+
+test('T7 PrepareCommit_SinLosPasosDelModo_Cierra @story-9.7 @ac-5', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
+  // el registro va commiteado en la rama, como en una corrida de verdad: sin seguir, la foto del pedido frena
+  const commitearRegistro = (X) => { git(X.dir, 'add', '.tycon'); git(X.dir, 'commit', '-q', '-m', 'el modo de la rama'); };
+  commitearRegistro(E);
+  const arranque = E.arrancar('s-t7');
+  assert.equal(arranque.status, 0, arranque.stderr + arranque.stdout);
+  listaParaPreparar(E, 's-t7');
+  const r = E.correr('marker.js', ['complete-step', 'prepare-commit'], 's-t7');
+  assert.doesNotMatch(r.stderr, FRENOS_DE_BANDERA, `Mejora no pide el pase ni «Probar en vivo»: ${r.stderr}`);
+  // ni la matriz de «Probar en vivo» (DODRT-C6): cierra
+  assert.doesNotMatch(r.stderr, /DODRT-C6/, r.stderr);
+  assert.equal(r.status, 0, `Mejora cierra «Preparar el pull request»: ${r.stderr}`);
+  // un modo sin revisores ni «Hallazgos»: no pide findings.json, y cierra
+  const G = entorno();
+  elegir({ casa: G.casa, dir: G.dir, nombre: 'Con historia sin revisores', tree: perfil() });
+  commitearRegistro(G);
+  assert.equal(G.arrancar('s-t7c').status, 0);
+  assert.ok(!G.leer('s-t7c').workMode.pasos.includes('findings'));
+  listaParaPreparar(G, 's-t7c', { sinHallazgos: true });
+  const rg = G.correr('marker.js', ['complete-step', 'prepare-commit'], 's-t7c');
+  assert.doesNotMatch(rg.stderr, /findings\.json/, rg.stderr);
+  assert.equal(rg.status, 0, `sin «Hallazgos» cierra sin findings.json: ${rg.stderr}`);
+  const F = entorno();
+  elegir({ casa: F.casa, dir: F.dir, nombre: 'Funcionalidad nueva' });
+  assert.equal(F.arrancar('s-t7b').status, 0);
+  listaParaPreparar(F, 's-t7b');
+  const rf = F.correr('marker.js', ['complete-step', 'prepare-commit'], 's-t7b');
+  assert.notEqual(rf.status, 0, 'Funcionalidad nueva frena como hoy');
+  assert.match(rf.stderr, FRENOS_DE_BANDERA);
+});
+
+test('T14 Nucleo_SumaRevisores @story-9.7 @ac-13', () => {
+  const senales = [
+    { id: 'filtro-por-usuario', strength: 'strong', files: ['**/*.cs'], pattern: 'UserId\\s*==', says: 'un filtro por usuario' },
+    { id: 'migracion-destructiva', strength: 'strong', files: ['**/*.sql'], pattern: 'DROP\\s+COLUMN', says: 'borra una columna' },
+  ];
+  const caso = (archivo, texto, { commitear = true } = {}) => {
+    const R = repoDePrueba();
+    const base = git(R.dir, 'rev-parse', 'HEAD');
+    fs.mkdirSync(path.dirname(path.join(R.dir, archivo)), { recursive: true });
+    fs.writeFileSync(path.join(R.dir, archivo), texto);
+    if (commitear) { git(R.dir, 'add', '.'); git(R.dir, 'commit', '-q', '-m', 'cambio'); }
+    return { ...R, base };
+  };
+  const datos = caso('src/permisos/RolUsuario.cs', 'var q = items.Where(x => x.UserId == actual);\n');
+  const borra = caso('database/migrations/0042.sql', 'ALTER TABLE t DROP COLUMN email;\n');
+  const nada = caso('README.md', 'hola de nuevo\n');
+  const sinCommit = caso('database/migrations/0043.sql', 'ALTER TABLE t DROP COLUMN nombre;\n', { commitear: false });
+  for (const [c, espera] of [[datos, 'filtro-por-usuario'], [borra, 'migracion-destructiva'], [sinCommit, 'migracion-destructiva']]) {
+    const r = RM.buscarEnCorrida({ repo: c.dir, base: c.base, hermanos: [] }, senales);
+    assert.ok(r.hallazgos.some((h) => h.id === espera), `${espera} en ${c.dir}: ${JSON.stringify(r)}`);
+  }
+  assert.equal(RM.buscarEnCorrida({ repo: nada.dir, base: nada.base, hermanos: [] }, senales).hallazgos.filter((h) => h.strength === 'strong').length, 0);
+  // el código en un repo hermano (la historia en otro repo): lo mira contra su base con main
+  const hermano = caso('database/migrations/0044.sql', 'ALTER TABLE t DROP COLUMN x;\n');
+  const historias = repoDePrueba();
+  const rh = RM.buscarEnCorrida({ repo: historias.dir, base: git(historias.dir, 'rev-parse', 'HEAD'), hermanos: [hermano.dir] }, senales);
+  assert.ok(rh.hallazgos.some((h) => h.id === 'migracion-destructiva' && fs.realpathSync(h.repo) === fs.realpathSync(hermano.dir)), JSON.stringify(rh));
+  // con hallazgos y un modo sin revisores, vuelven `reviewers` y `findings`, con su renglón
+  const renglones = [];
+  const m = marcador({ copia: MODOS_ORG['con-historia-sin-revisores'], hechos: ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests'], extra: { repoPath: borra.dir, batch: null } });
+  assert.ok(!m.workMode.pasos.includes('reviewers'));
+  const sumado = RM.addCore(m, RM.buscarEnCorrida({ repo: borra.dir, base: borra.base, hermanos: [] }, senales).hallazgos, { log: (l) => renglones.push(l), step: 'run-tests' });
+  assert.ok(sumado.stepsPending.includes('reviewers') && sumado.stepsPending.includes('findings'));
+  assert.ok(sumado.workMode.pasos.includes('reviewers'), 'el cierre de prepare-commit los exige');
+  const l = renglones.find((x) => x.name === 'mode-core-added');
+  assert.ok(l && l.repo && l.rama && l.motivo === 'migracion-destructiva' && l.archivo === 'database/migrations/0042.sql' && l.step === 'run-tests', JSON.stringify(renglones));
+  // sin hallazgos, nada
+  assert.deepEqual(RM.addCore(marcador({ copia: MODOS_ORG['con-historia-sin-revisores'] }), [], {}).stepsPending, marcador({ copia: MODOS_ORG['con-historia-sin-revisores'] }).stepsPending);
+  // los repos hermanos que no se pueden leer: no medido, y vuelven los revisores aunque el repo propio no tenga hallazgos
+  const CR = require(path.join(SCRIPTS, 'lib', 'companion-repos.js'));
+  const hechosHastaPruebas = ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests'];
+  const sinRevisores = () => marcador({ copia: MODOS_ORG['con-historia-sin-revisores'], hechos: hechosHastaPruebas, extra: { repoPath: nada.dir, baseSha: nada.base, batch: null } });
+  // las señales de la prueba y sin hermanos: el resultado no depende de los paquetes instalados en la casa que corre
+  const SSN = require(path.join(SCRIPTS, 'lib', 'source-signals.js'));
+  const nucleoCon = ({ cargar = () => ({ senales }), roots = () => [], buscar = null, log = () => {} } = {}) => {
+    const de = { cargar: SSN.cargar, roots: CR.companionRoots, buscar: SSN.buscarEnCorrida };
+    SSN.cargar = cargar;
+    CR.companionRoots = roots;
+    if (buscar) SSN.buscarEnCorrida = buscar;
+    try { return RM.nucleo(sinRevisores(), { log, step: 'run-tests' }); } finally { SSN.cargar = de.cargar; CR.companionRoots = de.roots; SSN.buscarEnCorrida = de.buscar; }
+  };
+  const deControl = nucleoCon();
+  assert.ok(!deControl.stepsPending.includes('reviewers'), 'con los hermanos leídos y sin hallazgos, no suma');
+  const renglonesH = [];
+  const conFalla = nucleoCon({ roots: () => { throw new Error('sin permiso'); }, log: (x) => renglonesH.push(x) });
+  assert.ok(conFalla.stepsPending.includes('reviewers') && conFalla.stepsPending.includes('findings'), JSON.stringify(conFalla.stepsPending));
+  assert.ok(renglonesH.some((x) => x.name === 'mode-core-added' && x.motivo === 'no-medido' && /no pude leer los repos hermanos: sin permiso/.test(x.archivo)), JSON.stringify(renglonesH));
+  // las señales que no se cargan, y las fallas de la búsqueda: también no medido
+  const conSustituto = (nombre, sustituto) => {
+    const renglonesS = [];
+    const m2 = nucleoCon({ ...(nombre === 'cargar' ? { cargar: sustituto } : { buscar: sustituto }), log: (x) => renglonesS.push(x) });
+    return { m2, renglonesS };
+  };
+  for (const [nombre, sustituto, espera] of [
+    ['cargar', () => { throw new Error('paquete roto'); }, /las señales no se pudieron cargar: paquete roto/],
+    ['buscarEnCorrida', () => ({ hallazgos: [], fallas: ['(git diff falló en el repo)'] }), /git diff falló en el repo/],
+  ]) {
+    const { m2, renglonesS } = conSustituto(nombre, sustituto);
+    assert.ok(m2.stepsPending.includes('reviewers') && m2.stepsPending.includes('findings'), `${nombre}: ${JSON.stringify(m2.stepsPending)}`);
+    assert.ok(renglonesS.some((x) => x.name === 'mode-core-added' && x.motivo === 'no-medido' && espera.test(x.archivo)), `${nombre}: ${JSON.stringify(renglonesS)}`);
+  }
+  // cada repo se mide con sus propias señales, como el camino corto: las del repo de la corrida no tapan las del hermano
+  const conHermano = repoDePrueba();
+  const cargarDeVerdad = SSN.cargar;
+  const buscarDeVerdad = SSN.buscarEnCorrida;
+  const rootsDeVerdad2 = CR.companionRoots;
+  let porRepo = null;
+  SSN.cargar = ({ repo }) => ({ senales: [{ id: `de-${path.basename(repo)}`, strength: 'strong', files: ['**/*'], pattern: 'x', says: 'x' }] });
+  SSN.buscarEnCorrida = (o, senalesDe) => { porRepo = { o, senalesDe }; return { hallazgos: [], fallas: [] }; };
+  CR.companionRoots = () => [conHermano.dir];
+  try { RM.nucleo(sinRevisores(), { log: () => {}, step: 'run-tests' }); } finally { SSN.cargar = cargarDeVerdad; SSN.buscarEnCorrida = buscarDeVerdad; CR.companionRoots = rootsDeVerdad2; }
+  assert.equal(typeof porRepo.senalesDe, 'function', 'las señales van por repo');
+  SSN.cargar = ({ repo }) => ({ senales: [{ id: `de-${path.basename(repo)}` }] });
+  try {
+    assert.equal(porRepo.senalesDe(nada.dir)[0].id, `de-${path.basename(nada.dir)}`);
+    assert.equal(porRepo.senalesDe(conHermano.dir)[0].id, `de-${path.basename(conHermano.dir)}`);
+  } finally { SSN.cargar = cargarDeVerdad; }
+  // una carpeta sin seguimiento (un repo anidado, un enlace a una carpeta) no es una falla: se dice y no se lee
+  const anidado = caso('README.md', 'otra vez\n');
+  const adentro = path.join(anidado.dir, 'vendor', 'otro');
+  fs.mkdirSync(adentro, { recursive: true });
+  git(adentro, 'init', '-q');
+  fs.writeFileSync(path.join(adentro, 'a.js'), 'x\n');
+  fs.symlinkSync(path.join(anidado.dir, 'src'), path.join(anidado.dir, 'enlace'));
+  const rc = RM.buscarEnCorrida({ repo: anidado.dir, base: anidado.base, hermanos: [] }, senales);
+  assert.deepEqual(rc.fallas, [], JSON.stringify(rc));
+  assert.ok(rc.avisos.some((a) => /vendor\/otro\/ .*es una carpeta/.test(a)) && rc.avisos.some((a) => /enlace .*es una carpeta/.test(a)), JSON.stringify(rc.avisos));
+  // la corrida arrancada en una carpeta de adentro del repo: se mide desde la raíz, y la señal aparece
+  const r2 = RM.buscarEnCorrida({ repo: path.join(borra.dir, 'database'), base: borra.base, hermanos: [] }, senales);
+  assert.ok(r2.hallazgos.some((h) => h.id === 'migracion-destructiva'), JSON.stringify(r2));
+  // un binario (un .sql en UTF-16) que cubre una señal fuerte: no medido, y vuelven los revisores
+  const utf16 = caso('database/migrations/0045.sql', Buffer.from('﻿ALTER TABLE t DROP COLUMN email;\n', 'utf16le'));
+  const rb = RM.buscarEnCorrida({ repo: utf16.dir, base: utf16.base, hermanos: [] }, senales);
+  assert.ok(rb.fallas.some((f) => /0045\.sql .*es binario y lo cubre una señal fuerte/.test(f)), JSON.stringify(rb));
+  // un archivo movido de una carpeta de pruebas al código se mira entero: no lo tapa el renombre
+  const movido = caso('tests/0046.sql', 'ALTER TABLE t DROP COLUMN x;\n');
+  const antesDeMover = git(movido.dir, 'rev-parse', 'HEAD');
+  fs.mkdirSync(path.join(movido.dir, 'database'), { recursive: true });
+  git(movido.dir, 'mv', 'tests/0046.sql', 'database/0046.sql');
+  git(movido.dir, 'commit', '-q', '-m', 'mover');
+  const rm2 = RM.buscarEnCorrida({ repo: movido.dir, base: antesDeMover, hermanos: [] }, senales);
+  assert.ok(rm2.hallazgos.some((h) => h.id === 'migracion-destructiva' && h.file === 'database/0046.sql'), JSON.stringify(rm2));
+  // `buscar` del camino corto no cambia: su cuerpo por repo es el mismo (sus pruebas de siempre lo cubren)
+  const SS = require(path.join(SCRIPTS, 'lib', 'source-signals.js'));
+  assert.equal(typeof SS.buscar, 'function');
+  assert.equal(SS.buscar.length, 2);
+});
+
+test('T33 Constancia_CierreDespuesDelMerge @story-9.7 @ac-7 @ac-32', () => {
+  // la historia en un repo y el código (y el registro) en otro
+  const E = entorno();
+  const codigo = repoDePrueba();
+  elegir({ casa: E.casa, dir: codigo.dir, nombre: 'Mejora' });
+  let r = E.correr('pipeline.js', ['start', '--story', E.story, '--repo', codigo.dir, '--brief', '--no-autonomous'], 's-t33');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const lugar = RM.stampPath({ storyPath: E.story, tanda: null });
+  assert.equal(fs.realpathSync(lugar.repo), fs.realpathSync(E.dir), 'la constancia va en el repo de la historia');
+  assert.ok(fs.existsSync(lugar.file), 'el arranque deja la constancia');
+  assert.equal(RM.checkStamp(E.leer('s-t33')), null, 'el cierre de prepare-commit la encuentra al día');
+  // se fusiona a main y se cierra sin marcador, en otra sesión
+  git(E.dir, 'add', '.');
+  git(E.dir, 'commit', '-q', '-m', 'la historia con su constancia');
+  git(E.dir, 'checkout', '-q', 'main');
+  git(E.dir, 'merge', '-q', '--no-ff', '-m', 'merge', E.rama);
+  fs.rmSync(E.activo('s-t33'), { force: true });
+  assert.equal(RM.liveCheckOff({ storyPath: E.story, marker: null }), true);
+  r = E.correr('marker.js', ['update-story-status', E.story, 'done'], 's-t33-cierre');
+  assert.equal(r.status, 0, `Mejora pasa a done sin matriz: ${r.stderr}`);
+  // el humo de staging frena igual: el atajo va después de ese freno
+  const src = fs.readFileSync(path.join(SCRIPTS, 'lib', 'marker-steps.js'), 'utf8');
+  const cuerpo = src.slice(src.indexOf('function frenarDoneSinMatriz'));
+  assert.ok(cuerpo.indexOf('faltaStaging.length') < cuerpo.indexOf('liveCheckOff'), 'el humo de staging se mira antes que la constancia');
+  // Funcionalidad nueva: frena como hoy
+  const F = entorno();
+  elegir({ casa: F.casa, dir: F.dir, nombre: 'Funcionalidad nueva' });
+  assert.equal(F.arrancar('s-t33b').status, 0);
+  fs.rmSync(F.activo('s-t33b'), { force: true });
+  assert.equal(RM.liveCheckOff({ storyPath: F.story, marker: null }), false);
+  r = F.correr('marker.js', ['update-story-status', F.story, 'done'], 's-t33b-cierre');
+  assert.notEqual(r.status, 0, 'con «Probar en vivo» frena');
+  // escrita a mano: el freno la niega (Edit/Write y la consola)
+  const gate = require(path.join(SCRIPTS, 'lib', 'story-gate.js'));
+  assert.equal(gate.computeStoryGate({ filePath: lugar.file, repoRoot: E.dir, repoHasStories: true, repoHasTycon: true, marker: null, adhoc: null, isHarness: false }).action, 'block');
+  const BG = require(path.join(SCRIPTS, 'lib', 'bash-gate-commands.js'));
+  for (const cmd of [`cat > ${lugar.file}`, `cp /tmp/x.json ${lugar.file}`]) assert.ok(BG.eleccionesDeModoTocadas(cmd, E.dir, path.join(E.casa, '.tycon', 'state')), `la consola no la escribe: ${cmd}`);
+  // alteradas: no valen
+  const buena = JSON.parse(fs.readFileSync(lugar.file, 'utf8'));
+  const probar = (cambiada) => { fs.writeFileSync(lugar.file, JSON.stringify(cambiada)); return RM.stampedSteps({ storyPath: E.story, tanda: null }); };
+  assert.equal(probar({ ...buena, pasos: ONCE.filter((id) => id !== 'live-check') }).ok, false, 'pasos cambiados');
+  assert.equal(probar({ ...buena, registro: { ...buena.registro, cambio: 'wt/otra' } }).ok, false, 'registro de otra rama');
+  assert.equal(probar({ ...buena, registro: { ...buena.registro, huella_modo: 'x' } }).ok, false, 'registro alterado');
+  const { registro: _r, ...sinRegistro } = buena;
+  assert.equal(probar(sinRegistro).ok, false, 'sin registro');
+  // con una alterada, el paso a `done` frena y queda el renglón `mode-stamp-rejected`
+  const rechazadas = [];
+  assert.equal(RM.liveCheckOff({ storyPath: E.story, marker: null, log: (x) => rechazadas.push(x) }), false);
+  assert.ok(rechazadas.some((x) => x.name === 'mode-stamp-rejected' && x.tanda === null && x.motivo), JSON.stringify(rechazadas));
+  fs.writeFileSync(lugar.file, JSON.stringify(buena));
+  assert.equal(RM.stampedSteps({ storyPath: E.story, tanda: null }).ok, true);
+  // la historia reabierta y corrida sin modo: el arranque la borra; repuesta, el cierre de prepare-commit frena
+  const G = entorno();
+  const reg = elegir({ casa: G.casa, dir: G.dir, nombre: 'Mejora' });
+  assert.equal(G.arrancar('s-t33c').status, 0);
+  const lugarG = RM.stampPath({ storyPath: G.story, tanda: null });
+  const guardada = fs.readFileSync(lugarG.file, 'utf8');
+  for (const f of fs.readdirSync(path.join(G.dir, '.tycon', 'work-mode-choices')).filter((x) => x.endsWith('.json'))) fs.rmSync(path.join(G.dir, '.tycon', 'work-mode-choices', f));
+  assert.ok(reg);
+  fs.rmSync(G.activo('s-t33c'), { force: true });
+  // la historia quedó in-progress sin corrida: se reabre como la reabre una persona, y arranca otra corrida
+  fs.writeFileSync(G.story, fs.readFileSync(G.story, 'utf8').replace(/^status: in-progress$/m, 'status: ready-for-dev'));
+  const otra = G.arrancar('s-t33d');
+  assert.equal(otra.status, 0, otra.stderr + otra.stdout);
+  assert.equal(fs.existsSync(lugarG.file), false, 'sin modo, el arranque la borra');
+  fs.mkdirSync(path.dirname(lugarG.file), { recursive: true });
+  fs.writeFileSync(lugarG.file, guardada);
+  assert.match(RM.checkStamp(G.leer('s-t33d')) || '', /constancia del modo/, 'repuesta, el cierre frena');
+  // un bloque pipelines en forma de mapa: lee sus tandas
+  const H = entorno();
+  fs.writeFileSync(H.story, fs.readFileSync(H.story, 'utf8').replace('files_to_modify:', 'pipelines:\n  a:\n    status: pending\n  b:\n    status: pending\nfiles_to_modify:'));
+  assert.deepEqual(RM.tandasDe(H.story), ['a', 'b']);
+  // «sin tandas» no es «no pude leer»: la historia que no se lee cuenta como con «Probar en vivo», con su renglón
+  assert.deepEqual(RM.leerTandasDe(E.story), { ok: true, tandas: [] });
+  // con CRLF y un comentario en `pipelines:`, las tandas se leen igual (no «sin tandas»)
+  const crlf = path.join(H.dir, 'specs', 'story-9.9-crlf.md');
+  fs.writeFileSync(crlf, ['---', 'story: "9.9"', 'pipelines: # las dos tandas', '  - name: a', '    status: pending', '  - name: b', '    status: pending', '---', '# x', ''].join('\r\n'));
+  assert.deepEqual(RM.leerTandasDe(crlf), { ok: true, tandas: ['a', 'b'] });
+  const perdida = path.join(H.dir, 'specs', 'story-no-existe.md');
+  assert.equal(RM.leerTandasDe(perdida).ok, false);
+  assert.deepEqual(RM.tandasDe(perdida), []);
+  const rechazos = [];
+  assert.equal(RM.liveCheckOff({ storyPath: perdida, marker: null, log: (x) => rechazos.push(x) }), false);
+  assert.ok(rechazos.some((x) => x.name === 'mode-stamp-rejected' && /no se pudo leer/.test(x.motivo)), JSON.stringify(rechazos));
+  // la corrida viva de una tanda mira también las constancias de las otras tandas
+  const T = entorno({ pipelines: ['a', 'b'] });
+  elegir({ casa: T.casa, dir: T.dir, nombre: 'Mejora', tanda: 'a' });
+  elegir({ casa: T.casa, dir: T.dir, nombre: 'Mejora', tanda: 'b' });
+  assert.equal(T.arrancar('s-t33e', ['--batch', 'a']).status, 0);
+  const vivaA = T.leer('s-t33e');
+  assert.equal(RM.liveCheckOff({ storyPath: T.story, marker: vivaA }), false, 'la tanda b todavía no tiene constancia');
+  assert.equal(T.arrancar('s-t33f', ['--batch', 'b']).status, 0);
+  assert.equal(RM.liveCheckOff({ storyPath: T.story, marker: vivaA }), true, 'las dos tandas sin «Probar en vivo»');
+  assert.equal(RM.liveCheckOff({ storyPath: T.story, marker: { ...vivaA, workMode: { ...vivaA.workMode, pasos: 'start,implement' } } }), false, 'pasos que no son una lista');
+  const V = entorno({ pipelines: ['a', 'b'] });
+  elegir({ casa: V.casa, dir: V.dir, nombre: 'Mejora', tanda: 'a' });
+  elegir({ casa: V.casa, dir: V.dir, nombre: 'Funcionalidad nueva', tanda: 'b' });
+  assert.equal(V.arrancar('s-t33g', ['--batch', 'a']).status, 0);
+  assert.equal(V.arrancar('s-t33h', ['--batch', 'b']).status, 0);
+  assert.equal(RM.liveCheckOff({ storyPath: V.story, marker: V.leer('s-t33g') }), false, 'la tanda b tiene «Probar en vivo»');
+});
+
+test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2', { timeout: 20 * 60000 }, () => {
+  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'tests', 'lib', 'product-lab.js'), '--json', '--with-mode'], { encoding: 'utf8', input: '', timeout: 20 * 60000, maxBuffer: 64 * 1024 * 1024 });
+  assert.ok([0, 2].includes(r.status), r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.ok(Array.isArray(out.conModo) && out.conModo.length === out.casos.length, 'la segunda pasada corrió todos los casos');
+  for (const c of out.casos) {
+    const otro = out.conModo.find((x) => x.id === c.id);
+    assert.equal(otro.estado, c.estado, `${c.id}: mismo resultado`);
+    assert.equal(otro.motivo, c.motivo, `${c.id}: mismo motivo`);
+  }
+});

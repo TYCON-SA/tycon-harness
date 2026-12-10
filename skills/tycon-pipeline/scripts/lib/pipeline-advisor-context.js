@@ -598,7 +598,7 @@ function pasosDeLaVueltaExtra({ iter, runDir, repoAbs = null, storyPath = null, 
 }
 
 function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, storyId, storyPath = null, sesion = null, vueltaChica = false, sinCodigo = false, baseIter = null, vueltaDeMain = false }) {
-  const tope = rr.tope({ repo: repoAbs });
+  const tope = rr.tope({ repo: repoAbs, marker: marcador });
   const stateDir = stateDirOf(os.homedir());
   const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), story: storyId, iter, ...g })}\n`); };
   // pedida para otra sesión sin firma que dar: se dice por qué no la necesita y quién la pide

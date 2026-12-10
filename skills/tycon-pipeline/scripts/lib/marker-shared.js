@@ -553,7 +553,7 @@ function comprobarLoRevisado(marker, quien) {
     // pasado el tope, la coordinadora no firma sola otra vuelta: lo cambiado vuelve a lo
     // revisado, va a una historia de arreglo, o el dueño firma la vuelta extra
     let tope = null;
-    try { tope = require('./review-rounds.js').tope({ repo: marker.repoPath || undefined }).value; } catch (_e) { tope = null; }
+    try { tope = require('./review-rounds.js').tope({ repo: marker.repoPath || undefined, marker }).value; } catch (_e) { tope = null; }
     // las vueltas hechas: la etiqueta del sello o las fotos del marcador, la mayor (pedidas sin --iter caen en la misma etiqueta)
     let hechas = iter - 1;
     try { hechas = Math.max(hechas, require('./review-rounds.js').vueltas(marker)); } catch (_e) { /* la etiqueta */ }

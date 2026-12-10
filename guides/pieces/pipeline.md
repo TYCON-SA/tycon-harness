@@ -122,7 +122,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para que todo el arnés lea de un solo lugar qué pasos y qué controles tiene cada modo, y que la organización nunca quede sin modos ni sin predeterminado.
 
-**Quién la usa:** El registro del modo que elige el dev (`work-mode-choice.js`, abajo), apagado, y «Corrió con», que anota los modos activos. La ejecución todavía no corre según un modo.
+**Quién la usa:** El registro del modo que elige el dev (`work-mode-choice.js`, abajo), apagado; la corrida (`run-mode.js`, abajo), sólo con un registro aceptado; y «Corrió con», que anota los modos activos.
 
 **Dónde se prueba:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
 
@@ -147,3 +147,13 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 **Quién la usa:** `pipeline.js start`, `marker.js adhoc set`, `coordination.js open` y `harness.js sign work-mode`, detrás de `LIVE`.
 
 **Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
+
+## skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo
+
+**Qué es:** Los pasos, el orden y los topes de una corrida con historia según el modo que eligió el dev. Lee el registro aceptado de la rama y deja en el marcador `workMode`, que leen los frenos (el orden, el plan pendiente, el cierre, el estado de la historia, los topes de vueltas). El núcleo no se apaga: el arranque, programar, las pruebas y guardar están siempre, y un cambio que toca quién ve qué dato, borra datos o no se puede medir trae de vuelta a los revisores. Deja una constancia del modo junto a la historia para el paso a `done` después del merge. **Apagada hasta la salida de los modos (9.24):** sin registro aceptado no responde nada y todo es como hoy.
+
+**Por qué existe:** Para que un Cambio chico no termine frenado por un paso que su modo no tiene, sin que el agente pueda cambiar el modo ni sacar un paso del núcleo.
+
+**Quién la usa:** `pipeline.js start` y `next`, `marker.js` (`set`, `set-batch`, `sync-mode`, `complete-step`, `update-story-status`, la restauración), los frenos de edición, del estado de la historia y del commit, los topes de revisores, de la revisión del plan y del cierre de turno, y `work-mode-choice.js pr-line`.
+
+**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/run-mode.test.js`, `scripts/tests/work-modes.test.js` (quién lee los modos) y el caso del banco `marcador-sin-los-pasos-del-modo.json`

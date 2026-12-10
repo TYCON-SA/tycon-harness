@@ -123,6 +123,14 @@ function cmdSet(payloadJson) {
     console.error(`marker.js set: «${k}» no se escribe con set: la tanda se anota con marker.js set-batch <tanda>, una vez. No escribí nada.`);
     process.exit(2);
   }
+  // El modo de trabajo de la corrida sale sólo del registro aceptado de la rama (lib/run-mode.js `sync`, más abajo): el
+  // que trae un `set` se descarta, y los pasos del modo que el pedido saca vuelven a pendientes
+  if (Object.prototype.hasOwnProperty.call(payload, 'workMode')) {
+    delete payload.workMode;
+    console.error('marker.js set: «workMode» no se escribe con set (sale del registro del modo de la rama): se descartó.');
+    appendLog('bypass.log', { kind: 'MARKER_SET_FIELD_DISCARDED', field: 'workMode', storyId: payload.storyId });
+  }
+  const pendientesPedidos = Array.isArray(payload.stepsPending) ? payload.stepsPending.map(String) : null;
   // 🔴 Anti-leak cross-story: el spread de abajo preserva
   // campos ante un `set` de la MISMA story — pero si esta sesión arranca una story NUEVA sobre un
   // marker viejo sin clear (pipeline cancelado, crash, "listo" antes de «Preparar el pull request»), la story B
@@ -271,7 +279,13 @@ function cmdSet(payloadJson) {
     const freshWithoutPlan = !sameStory && !conPlan(payload.stepsPending, payload.stepsCompleted);
     const dropsPlan = sameStory && STEPS_LIB.isPending(existingBefore, 'approve-plan')
       && !conPlan(payload.stepsPending, payload.stepsCompleted);
-    if (freshWithoutPlan || dropsPlan) {
+    // un modo de trabajo sin «Aprobar el plan» no se saltea nada: su corrida no tiene ese paso (lib/run-mode.js)
+    const sinAprobarEnElModo = () => {
+      const RM = require('./run-mode.js');
+      const reg = RM.modeOf({ repo: payload.repoPath || at(existing, 'repoPath') || null, tanda: sameStory && existingBefore.batch != null ? existingBefore.batch : null });
+      return !!reg && !RM.stepsFor(reg.copia).includes('approve-plan');
+    };
+    if ((freshWithoutPlan || dropsPlan) && !sinAprobarEnElModo()) {
       appendLog('bypass.log', { kind: dropsPlan ? 'MARKER_DROPS_PLAN' : 'MARKER_SKIPS_PLAN', storyId: payload.storyId, stepsPending: payload.stepsPending, cwd: process.cwd() });
       console.error(`⚠️  marker.js set: el marker queda SIN el paso «Aprobar el plan» ${dropsPlan ? 'que estaba pendiente' : 'desde el arranque'} — el portón de carril`);
       console.error(`    no va a exigir aprobación del plan en esta sesión. Queda en bypass.log (${dropsPlan ? 'MARKER_DROPS_PLAN' : 'MARKER_SKIPS_PLAN'}).`);
@@ -389,6 +403,19 @@ function cmdSet(payloadJson) {
     console.error('marker.js set: el marcador quedaría sin esquema de pasos legible (números y nombres mezclados, o un paso que lib/steps.js no conoce): no se escribe.');
     console.error(`  stepsCompleted=${JSON.stringify(marker.stepsCompleted)} stepsPending=${JSON.stringify(marker.stepsPending)}${marker.stepScheme !== undefined ? ` stepScheme=${marker.stepScheme}` : ''}`);
     process.exit(2);
+  }
+  // El modo de trabajo del registro aceptado de la rama (lib/run-mode.js): los pasos del modo, sus topes y la constancia.
+  // Sin registro, nada cambia. Los pasos del modo que el pedido sacó vuelven, y queda anotado
+  {
+    const s = require('./run-mode.js').sync(marker, { log: (l) => appendLog('gates.log', l) }).marker;
+    if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
+    marker.stepsPending = s.stepsPending;
+    const misma = existingBefore && existingBefore.storyId === payload.storyId;
+    const repuestos = marker.workMode && misma && pendientesPedidos ? marker.stepsPending.filter((id) => !pendientesPedidos.includes(String(id))) : [];
+    if (repuestos.length) {
+      appendLog('bypass.log', { kind: 'MARKER_MODE_RESTORED', storyId: payload.storyId, steps: repuestos });
+      console.error(`marker.js set: ${repuestos.join(', ')} es(son) del modo de trabajo de la corrida y no estaba(n) hecho(s): sigue(n) pendiente(s).`);
+    }
   }
   // El Arranque arranca cuando nace la corrida. Nadie lo pide con `next` (start lo cierra
   // enseguida); sin esto el Arranque sale siempre «estimado» y toda corrida real «parcial».

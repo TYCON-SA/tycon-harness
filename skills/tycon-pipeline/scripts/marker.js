@@ -233,6 +233,7 @@ const cmdMarkModelsWarned = (...a) => parte(() => require('./lib/marker-steps.js
 const cmdResumeAutonomy = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdResumeAutonomy(...a);
 const cmdRethink = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdRethink(...a);
 const cmdSetBatch = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetBatch(...a);
+const cmdSyncMode = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSyncMode(...a);
 const cmdSetModels = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetModels(...a);
 const cmdSetSize = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetSize(...a);
 const cmdReanchorBase = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdReanchorBase(...a);
@@ -303,6 +304,9 @@ switch (cmd) {
     break;
   case 'set-batch':
     cmdSetBatch(arg1);
+    break;
+  case 'sync-mode':
+    cmdSyncMode();
     break;
   case 'set-check':
     // la bandera puede ir en cualquier lugar después del estado (`--for-session <D> --force-manual`)
