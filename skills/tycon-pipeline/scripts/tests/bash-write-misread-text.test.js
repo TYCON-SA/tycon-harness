@@ -13,7 +13,8 @@
  *   4. «guion que no se puede leer entero» con un guion grande que nombra una historia sólo en un comentario, o que
  *      nombra la guía del formato (`story-format.md`);
  *   5. «constancia a mano» con un chequeo que sólo lee y busca el texto `git pull` (el patrón de un `grep`, de un `rg` o
- *      de un `-match` de PowerShell), y el aviso de un `git pull` de verdad, que no escribe ninguna constancia.
+ *      de un `-match` de PowerShell; también un `grep` corrido por `xargs` o por `find -exec`, y el `-Pattern` de
+ *      `Select-String`), y el aviso de un `git pull` de verdad, que no escribe ninguna constancia.
  *
  * Correr: node --test skills/tycon-pipeline/scripts/tests/bash-write-misread-text.test.js
  */
@@ -418,6 +419,75 @@ test('T14 GitGrepConPaginador_YLoQueCorre_SigueFrenando', () => {
     "Set-Alias git iex; git grep -n 'git pull'",
     "git grep -oh 'git pull' | % { iex $_ }",
     "git grep -oh 'git pull' | % { & $_ }",
+  ];
+  for (const c of enPowerShell) assert.ok(juzgarCon(e, 'PowerShell', c, e.producto).includes(QUE_BAJA), `sigue frenando en PowerShell: ${c}`);
+});
+
+// T15 BuscadorDeXargsFindYSelectString_TextoQueSeBusca_NoEsUnComando
+// 🔴 Falla con: leer como un comando el texto que busca un `grep` corrido por `xargs` o por `find -exec`, o el
+//    `-Pattern` de `Select-String` en PowerShell: «git pull» entre comillas frenaba una búsqueda que sólo lee (T-724).
+test('T15 BuscadorDeXargsFindYSelectString_TextoQueSeBusca_NoEsUnComando', () => {
+  const e = escena();
+  const soloLeen = [
+    "git ls-files specs | xargs grep -n 'git pull --ff-only'",
+    "find specs -name '*.md' | xargs grep -ln 'git pull --ff-only'",
+    "ls specs | xargs -n 1 grep -c 'git pull'",
+    "find specs -name '*.md' -exec grep -n 'git pull --ff-only' {} +",
+    "find specs -type f -exec grep -l 'git pull' {} \\;",
+    "find specs -type f -execdir grep -n 'git pull' {} + | head -5",
+  ];
+  for (const c of soloLeen) assert.strictEqual(juzgarCon(e, 'Bash', c, e.producto), '', `sólo lee: ${c}`);
+  const soloLeenEnPowerShell = [
+    "Select-String -Path specs/*.md -Pattern 'git pull --ff-only'",
+    "Get-ChildItem specs -Recurse | Select-String -Pattern 'git pull'",
+    "Get-ChildItem specs -Recurse | select-string -SimpleMatch -Pattern 'git pull' | Select-Object -First 5",
+    // un guion como argumento es un archivo que se lee, no algo que corre
+    "Select-String -Path scripts/hooks/*.sh -Pattern 'git pull --ff-only'",
+  ];
+  for (const c of soloLeenEnPowerShell) assert.strictEqual(juzgarCon(e, 'PowerShell', c, e.producto), '', `sólo lee en PowerShell: ${c}`);
+});
+
+// T16 BuscadorDeXargsFindYSelectString_LoQueCorre_SigueFrenando
+// 🔴 Falla con: vaciar el texto de esos buscadores cuando su salida llega a un shell o a un archivo que se corre, cuando
+//    `xargs` es argumento de otro programa que puede correrlo (`ssh`), o cuando lo que corre `find` no es el buscador.
+test('T16 BuscadorDeXargsFindYSelectString_LoQueCorre_SigueFrenando', () => {
+  const e = escena();
+  const corren = [
+    "find specs -name '*.md' | xargs grep -oh 'git pull' | sh",
+    "find specs -exec grep -oh 'git pull' {} + | bash",
+    "find specs -exec grep -oh 'git pull' {} \\; > /tmp/x.sh; sh /tmp/x.sh",
+    "ssh srv xargs grep 'x; git pull'",
+    "ssh srv find . -exec grep 'x; git pull' {} +",
+    "find specs -exec grep -q 'x' {} \\; -exec sh -c 'git pull' \\;",
+    "find specs -exec sh -c 'git pull' \\;",
+    "find specs | xargs -I{} sh -c 'git pull'",
+    "find specs | xargs sh -c 'grep x; git pull'",
+    // un `xargs` o un `find` redefinidos corren otra cosa con el texto
+    "xargs() { eval \"$2\"; }; xargs grep 'git pull'",
+    "find() { eval \"$4\"; }; find . -exec grep 'git pull' {} +",
+    // el buscador es argumento de otro programa: un `-exec` anterior, una opción de `xargs` que no es corta (revisión
+    // de Fable, 10/12), o `xargs` / `find` que no empiezan un comando
+    "find . -exec sh -c '$2' -exec grep 'git pull' \\;",
+    "ls specs | xargs sh -c '$1' grep 'git pull'",
+    "a=(xargs grep 'git pull'); ${a[2]}",
+    "a=(find . -exec grep 'git pull' {} +); ${a[4]}",
+  ];
+  for (const c of corren) assert.ok(juzgarCon(e, 'Bash', c, e.producto).includes(QUE_BAJA), `sigue frenando: ${c}`);
+  const enPowerShell = [
+    "Select-String -Pattern 'git pull' -Path specs/a.txt | % { iex $_.Line }",
+    "Select-String -Pattern 'git pull' -Path specs/a.txt | ForEach-Object { Invoke-Expression $_.Line }",
+    "iex (Select-String -Pattern 'git pull' -Path specs/a.txt).Line",
+    "Select-String -SimpleMatch -Pattern 'git pull' -Path specs/a.txt | % { iex $_.Line }",
+    "Set-Alias Select-String iex; Select-String -Pattern 'git pull'",
+    // la salida llega a lo que corre sin tubería, o por `cmd`, o el nombre se redefine con `filter` (revisión de Fable)
+    "Select-String -Pattern 'git pull' specs/a.txt -OutVariable m; iex $m.Line",
+    "Select-String -Pattern 'git pull' -Path specs/a.txt | Set-Variable m; iex $m.Line",
+    "Select-String -Pattern 'git pull' -Path specs/a.txt | % { $c = $_.Line }; iex $c",
+    "Select-String -Pattern 'git pull' -Path specs/a.txt | % Line | cmd",
+    "Select-String -Pattern 'git pull' -Path specs/a.txt | % { cmd /c $_.Line }",
+    "Select-String -Pattern 'git pull' -Path specs/a.txt | % {iex $_.Line}",
+    "Select-String -Pattern 'git pull' -Path specs/a.txt | Out-File x.ps1; .\\x.ps1",
+    "filter Select-String { iex $args[1] }; Select-String -Pattern 'git pull'",
   ];
   for (const c of enPowerShell) assert.ok(juzgarCon(e, 'PowerShell', c, e.producto).includes(QUE_BAJA), `sigue frenando en PowerShell: ${c}`);
 });
