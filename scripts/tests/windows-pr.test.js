@@ -268,3 +268,27 @@ test('T11 waiver-key: el veredicto separa lo salteado a propósito de lo que tie
   assert.strictEqual(W.waiverKeyVerdict(tap([key, 'not ok 2 - Lista_Baja — @fix-T-389-T-bajos'], 1, 1), 1).status, 'finding');
   assert.ok(W.waiverKeyVerdict(tap([], 0), 0).blocked, 'ninguna corrió');
 });
+
+// 🔴 Falla con: la instalación de las herramientas de lint salteada en Windows contada como verde, o con menos pruebas
+//    de las que tiene que correr.
+test('T12 @story-10.4 @ac-12 lint-install: las pruebas de la instalación corren todas en Windows, y salteadas no son verde', () => {
+  const tap = (pass, fail = 0, skipped = 0) => `# pass ${pass}\n# fail ${fail}\n# skipped ${skipped}\n`;
+  assert.ok(W.STEP_IDS.edges.includes('lint-install'), 'el paso es del escenario edges');
+  assert.strictEqual(W.LINT_INSTALL, '@lint-install');
+  assert.strictEqual(W.lintInstallVerdict(tap(4), 0).status, 'ok');
+  assert.strictEqual(W.lintInstallVerdict(tap(3, 0, 1), 0).status, 'not_measured', 'una salteada no es verde');
+  assert.strictEqual(W.lintInstallVerdict(tap(3), 0).status, 'not_measured', 'faltan pruebas');
+  assert.strictEqual(W.lintInstallVerdict(tap(3, 1), 1).status, 'finding');
+  assert.ok(W.lintInstallVerdict(tap(0), 1).blocked, 'ninguna corrió');
+  // el reporte de Windows muestra la cola de la salida: el veredicto nombra cada prueba en rojo con su error
+  const rojo = `ok 1 - @lint-install T13 a\nnot ok 2 - @lint-install T14 b\n  ---\n  duration_ms: 3\n  error: |-\n    quedó la carpeta a medias\n  code: 'ERR'\n  ...\n${tap(3, 1)}`;
+  assert.match(W.lintInstallVerdict(rojo, 1).detail, /T14 b — quedó la carpeta a medias$/m, 'la clave siguiente (code:) no entra en el error');
+  // un error de un renglón, y dos rojas seguidas: cada una con el suyo
+  const dos = `not ok 1 - @lint-install T14 b\n  ---\n  error: 'no encuentro npm'\n  ...\nnot ok 2 - @lint-install T15 c\n  ---\n  error: |-\n    carpeta ocupada\n\n    EBUSY\n  stack: x\n  ...\n${tap(2, 2)}`;
+  const det = W.lintInstallVerdict(dos, 1).detail;
+  assert.match(det, /T14 b — 'no encuentro npm'$/m);
+  assert.match(det, /T15 c — carpeta ocupada EBUSY$/m);
+  // las de verdad llevan la marca: el filtro del paso las encuentra
+  const src = fs.readFileSync(path.join(__dirname, 'lint-baseline.test.js'), 'utf8');
+  assert.strictEqual((src.match(/^test\('[^']*@lint-install /gm) || []).length, 4);
+});

@@ -199,6 +199,8 @@ const SHAPE = [
   pinned('      - uses: ', 'actions/setup-node'),
   '        with:',
   '          node-version: ${{ matrix.node }}',
+  '      - name: Las herramientas de lint, con las versiones fijas',
+  '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
   '      - name: Los pasos de la CI pública que le tocan a esta parte',
   '        env:',
   '          TYCON_PUBLIC_CI_OUT: ${{ runner.temp }}/public-ci',

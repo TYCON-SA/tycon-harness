@@ -20,6 +20,10 @@
 #                          una máquina instalada `skills/` tiene además las skills de terceros)
 #   2 build-check          node build/check.js
 #   3 build-generate       node build/generate.js --check
+#   3b lint                node scripts/ci/lint-baseline.js check --ci: ESLint con las reglas de corrección sobre el árbol
+#                          entero, contra build/lint/baseline.json; frena sólo lo nuevo. Las herramientas las instala el
+#                          workflow (este guion no usa la red): sin ellas, «no pude correr». Lo que la línea de base
+#                          tiene de más sube como `::warning::`
 #   4 suites-coverage      node scripts/tests/suites-coverage.test.js
 #   5 portable-suites      bash scripts/tests/portable-suites.test.sh. Con --range (fuera de installer-floor), sin las
 #                          del instalador que el cambio no toca: el criterio de la validación de Azure
@@ -275,6 +279,7 @@ run_step() {
     [ "${name}" != control-size ] || grep -E '^⚠️ control-size: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != bench-copied-deps ] || grep -E '^⚠️ bench-copied-deps: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != fix-reproduces ] || grep -E '^⚠️ fix-reproduces: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
+    [ "${name}" != lint ] || grep -E '^⚠️ lint: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
   elif [ "${kind}" = "own" ] && [ "${rc}" -eq "${BLOCKED_EXIT}" ]; then
     blocked "${name}" "$(tail -n 1 "${log}" | sed 's/^no pude correr: //')"
   else
@@ -633,6 +638,25 @@ pr_summary() {
   } >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null || true
 }
 
+# ── paso 3b · el lint de corrección contra su línea de base ────────────────────────────────────────
+# Casos: scripts/tests/public-ci.test.sh y scripts/tests/lint-baseline.test.js
+# Con las herramientas que instaló el workflow (build/lint/node_modules) o las de la máquina; nunca las instala: este
+# guion no usa la red. «No medido» (el 3 del guion: sin herramientas, ESLint que no corre, línea de base ilegible) es
+# «no pude correr», nunca verde.
+lint_step() {
+  local rc out why
+  # con --base, las reglas salen de la base: un pedido que afloja la configuración no se mide con la suya
+  out="$(node "${ROOT}/scripts/ci/lint-baseline.js" check --ci --root "${ROOT}" ${BASE_ARG:+--base "${BASE_ARG}" --config-from "${BASE_ARG}"} < /dev/null 2>&1)"; rc=$?
+  printf '%s\n' "${out}"
+  if [ "${rc}" -eq 3 ]; then
+    # el motivo va en el renglón de «no pude correr», que es lo único que el resumen muestra de un paso que no corrió
+    why="$(printf '%s\n' "${out}" | sed -n 's/^⚠️ lint: no medido — //p' | tail -n 1)"
+    echo "no pude correr: ${why:-el lint no pudo medir y no dijo por qué}"
+    return "${BLOCKED_EXIT}"
+  fi
+  return "${rc}"
+}
+
 # ── paso 9 · el pre-commit del repo sobre lo que trae el rango ─────────────────────────────────────
 # En una copia de trabajo APARTE: el checkout de la CI no se mueve (los pasos de antes y de después miden la punta tal
 # cual). La base es el ancestro común, como el `...` del rango: lo que trae el pedido, no lo que la base avanzó.
@@ -837,6 +861,7 @@ fi
 wants node-check && run_step node-check own "" "git node" node_check
 wants build-check && run_step build-check file build/check.js "node" node build/check.js
 wants build-generate && run_step build-generate file build/generate.js "node" node build/generate.js --check
+wants lint && run_step lint own build/lint/rules.cjs "node" lint_step
 wants suites-coverage && run_step suites-coverage file scripts/tests/suites-coverage.test.js "node" node scripts/tests/suites-coverage.test.js
 # TYCON_PORTABLE_SHARD siempre se pasa: vacía (la corrida entera, o la parte checks) corre todas las portables, aunque
 # quien llama la tenga puesta. TYCON_PORTABLE_SKIP también: sólo con --range y fuera de installer-floor lleva algo.

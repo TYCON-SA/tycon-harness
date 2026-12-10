@@ -113,6 +113,11 @@ make_repo() { # <carpeta>
   mkdir -p "${r}/scripts/tests" "${r}/scripts/controls-bench"
   fake_js "${r}/build/check.js" build-check
   fake_js "${r}/build/generate.js" build-generate
+  # el lint: su configuración y su guion (el paso lo llama con --ci; el exit lo pone la variante: lint-exit)
+  mkdir -p "${r}/build/lint" "${r}/scripts/ci"; printf 'module.exports = () => [];\n' > "${r}/build/lint/rules.cjs"
+  printf '%s\n' "require('fs').appendFileSync('.calls', 'lint ' + process.argv.slice(2).join(' ') + '\\n');" \
+    "const fs = require('fs'); if (fs.existsSync('lint-exit')) { console.log('⚠️ lint: no medido — motivo de juguete'); process.exit(Number(fs.readFileSync('lint-exit', 'utf8'))); }" \
+    > "${r}/scripts/ci/lint-baseline.js"
   fake_js "${r}/scripts/tests/suites-coverage.test.js" suites-coverage
   # las portables: anota además con qué layout la llamaron y qué repo ve git desde un paso (el de --root, no el de quien llama)
   printf '%s\n' 'echo "portable-suites skills=${TYCON_SKILLS_DIR:-} guides=${TYCON_GUIDES_DIR:-} git=$(git rev-parse --show-toplevel 2>/dev/null) shard=${TYCON_PORTABLE_SHARD:-}" >> .calls' \
@@ -193,7 +198,7 @@ run_ci() { # PATH_PREFIX (opcional): entradas que van ADELANTE en el PATH, con s
   RC=$?
 }
 # los pasos sin rango, en orden (el nombre de la variable viene de cuando eran siete)
-SEVEN="node-check build-check build-generate suites-coverage portable-suites agent-skills-suites controls-bench control-size"
+SEVEN="node-check build-check build-generate lint suites-coverage portable-suites agent-skills-suites controls-bench control-size"
 
 make_repo "${T}/base"
 is "T21 armar los repos de mentira no toca el repo de quien llama (GIT_DIR y compañía puestos)" "${OUTER_BEFORE}" "$(outer_state)"
@@ -204,16 +209,16 @@ is "T21 armar los repos de mentira no toca el repo de quien llama (GIT_DIR y com
 variant green; SKILLS_ENV=""; run_ci
 is "T21 (d) todo verde sale 0" 0 "${RC}"
 is "T21 (d) los ocho pasos, en orden" "${SEVEN}" "$(steps_of "${R}.out")"
-is "T21 (d) una línea «✅ public-ci: <paso> (Ns)» por paso" 8 "$(grep -cE '^✅ public-ci: [a-z-]+ \([0-9]+s\)$' "${R}.out")"
-is "T21 (d) la última línea es el resumen" "✅ public-ci: 8 pasos verdes" "$(tail -n 1 "${R}.out")"
-printf '%s\n' "build-check " "build-generate --check" "suites-coverage " "portable-suites skills=${R}/skills guides=${R} git=${R} shard=" \
+is "T21 (d) una línea «✅ public-ci: <paso> (Ns)» por paso" 9 "$(grep -cE '^✅ public-ci: [a-z-]+ \([0-9]+s\)$' "${R}.out")"
+is "T21 (d) la última línea es el resumen" "✅ public-ci: 9 pasos verdes" "$(tail -n 1 "${R}.out")"
+printf '%s\n' "build-check " "build-generate --check" "lint check --ci --root ${R}" "suites-coverage " "portable-suites skills=${R}/skills guides=${R} git=${R} shard=" \
   "controls-bench --tool both --baseline check --json ${R}.ci/bench.json" > "${R}.expected"
 if calls_of "${R}" | cmp -s - "${R}.expected"; then ok "T21 (d) cada paso se llamó una vez, en orden, con sus argumentos, desde la raíz y con git mirando el repo de --root"
 else no "T21 (d) las llamadas no son las esperadas: $(calls_of "${R}" | tr '\n' '|')"; fi
 lacks "T21 (d) no corre el detector" "${R}/.calls" "detector"
 lacks "T21 (d) sin --range no corre el freno de nombres" "${R}/.calls" "spanish-names"
 lacks "T21 (d) sin --clean-machine no corre la máquina limpia" "${R}/.calls" "clean-machine"
-has "T21 (d) node --check mira sólo lo versionado (el .js roto sin versionar no cuenta)" "${R}.ci/1-node-check.log" "node-check: 12 .js versionados · 0 no compilan"
+has "T21 (d) node --check mira sólo lo versionado (el .js roto sin versionar no cuenta)" "${R}.ci/1-node-check.log" "node-check: 13 .js versionados · 0 no compilan"
 # las suites que piden agent-skills: las tres, entre las portables y el banco, cada una en su HOME vacía
 is "T21 (d) corren las tres suites que piden exactamente agent-skills (diarias y semanales), y ninguna otra" \
   "suite-alpha suite-beta suite-weekly" "$(grep '^suite-' "${R}/.calls" | cut -d' ' -f1 | sort | tr '\n' ' ' | sed 's/ $//')"
@@ -235,8 +240,8 @@ printf '✅\t%s\n' "agent-skills/tycon-pipeline/scripts/tests/beta.test.sh" "arn
 if cmp -s "${R}.ci/agent-skills-suites.tsv" "${R}.tsv"; then ok "T21 (d) agent-skills-suites.tsv trae el veredicto de cada suite, ordenado por raiz/ruta"
 else no "T21 (d) agent-skills-suites.tsv no es el esperado: $(tr '\n\t' '| ' < "${R}.ci/agent-skills-suites.tsv" 2>/dev/null)"; fi
 MISSING=""
-for f in 1-node-check.log 2-build-check.log 3-build-generate.log 4-suites-coverage.log 5-portable-suites.log 6-agent-skills-suites.log \
-  7-controls-bench.log 8-control-size.log bench.json agent-skills-suites/arnes__tests__alpha.test.js.log agent-skills-suites/arnes__tests__weekly.test.sh.log \
+for f in 1-node-check.log 2-build-check.log 3-build-generate.log 4-lint.log 5-suites-coverage.log 6-portable-suites.log 7-agent-skills-suites.log \
+  8-controls-bench.log 9-control-size.log bench.json agent-skills-suites/arnes__tests__alpha.test.js.log agent-skills-suites/arnes__tests__weekly.test.sh.log \
   agent-skills-suites/agent-skills__tycon-pipeline__scripts__tests__beta.test.sh.log; do
   [ -f "${R}.ci/${f}" ] || MISSING="${MISSING} ${f}"
 done
@@ -247,8 +252,8 @@ has "T21 (d) el archivo de cada suite trae SU salida" "${R}.ci/agent-skills-suit
 variant green9
 ( cd "${T}/elsewhere" && TYCON_SKILLS_DIR="${T}/no-skills" bash "${SCRIPT}" --root "${R}" --range 'HEAD~1...HEAD' --clean-machine ) > "${R}.out" 2>&1; RC=$?
 is "T21 (d) todo verde con --range y --clean-machine sale 0" 0 "${RC}"
-is "T21 (d) los catorce pasos, en orden" "${SEVEN} bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
-is "T21 (d) el resumen cuenta los catorce" "✅ public-ci: 14 pasos verdes" "$(tail -n 1 "${R}.out")"
+is "T21 (d) los quince pasos, en orden" "${SEVEN} bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
+is "T21 (d) el resumen cuenta los quince" "✅ public-ci: 15 pasos verdes" "$(tail -n 1 "${R}.out")"
 has "T21 (d) bench-copied-deps sin su guion lo dice como aviso del pedido y sigue verde" "${R}.out" "::warning::⚠️ bench-copied-deps: no pude medir: falta scripts/ci/bench-copied-deps.js"
 is "T21 (d) el freno de nombres recibe el rango, el pre-commit ve lo que trae el rango sobre la base, y la máquina limpia va al final" \
   "spanish-names --range HEAD~1...HEAD|repo-lint head=base staged=build/check.js version.json |clean-machine |" \
@@ -256,10 +261,10 @@ is "T21 (d) el freno de nombres recibe el rango, el pre-commit ve lo que trae el
 is "T21 (d) la copia de trabajo del pre-commit no queda" "" "$(git -C "${R}" worktree list | sed -n 2p)"
 lacks "T21 (d) tampoco con todas las opciones corre el detector" "${R}/.calls" "detector"
 OUT_DIR="$(sed -n 's/^public-ci: la salida de cada paso quedó en \(.*\)$/\1/p' "${R}.out")"
-if [ -n "${OUT_DIR}" ] && [ -f "${OUT_DIR}/14-clean-machine.log" ]; then
+if [ -n "${OUT_DIR}" ] && [ -f "${OUT_DIR}/15-clean-machine.log" ]; then
   ok "T21 (d) sin TYCON_PUBLIC_CI_OUT la salida va a una carpeta temporal que el resumen nombra"
   # la máquina limpia corre en su modo PÚBLICO: pedida de forma explícita y sobre el repo de --root
-  has "T21 (d) la máquina limpia recibe TYCON_CLEAN_MACHINE=1 y TYCON_CLEAN_MACHINE_SOURCE=<raíz>" "${OUT_DIR}/14-clean-machine.log" \
+  has "T21 (d) la máquina limpia recibe TYCON_CLEAN_MACHINE=1 y TYCON_CLEAN_MACHINE_SOURCE=<raíz>" "${OUT_DIR}/15-clean-machine.log" \
     "TYCON_CLEAN_MACHINE=1 TYCON_CLEAN_MACHINE_SOURCE=${R}"
   rm -rf "${OUT_DIR}"
 else no "T21 (d) el resumen no nombra una carpeta con la salida de cada paso («${OUT_DIR}»): $(tail -n 3 "${R}.out" | tr '\n' ' ')"; fi
@@ -356,7 +361,7 @@ variant tracked; ( cd "${R}" && lab_git add scratch/broken.js && lab_git commit 
 is "T21 (d) un .js versionado que no compila sale 1" 1 "${RC}"
 has "T21 (d) …con node-check en rojo" "${R}.out" "❌ public-ci: node-check — rojo (exit 1)"
 has "T21 (d) …nombrando el archivo" "${R}.out" "scratch/broken.js"
-is "T21 (d) …y el resumen nombra el paso" "❌ public-ci: 1 de 8 pasos en rojo: node-check" "$(tail -n 1 "${R}.out")"
+is "T21 (d) …y el resumen nombra el paso" "❌ public-ci: 1 de 9 pasos en rojo: node-check" "$(tail -n 1 "${R}.out")"
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # T21 (a) · falta el archivo de un paso: rojo «no pude correr», nunca un salto (y los demás corren igual)
@@ -366,8 +371,8 @@ is "T21 (a) con el archivo de un paso faltando sale 1" 1 "${RC}"
 has "T21 (a) el paso es rojo con «no pude correr» y el archivo" "${R}.out" "❌ public-ci: build-generate — no pude correr: falta build/generate.js"
 has "T21 (a) --clean-machine sin su prueba (antes de la tanda C) es rojo «no pude correr»" "${R}.out" "❌ public-ci: clean-machine — no pude correr: falta scripts/tests/clean-machine.test.sh"
 is "T21 (a) el paso que no corrió figura en su lugar: no se saltea" "${SEVEN} clean-machine" "$(steps_of "${R}.out")"
-is "T21 (a) los demás pasos corren igual" "build-check|suites-coverage|portable-suites|controls-bench|" "$(calls_of "${R}" | cut -d' ' -f1 | tr '\n' '|')"
-is "T21 (a) el resumen nombra los pasos en rojo" "❌ public-ci: 2 de 9 pasos en rojo: build-generate, clean-machine" "$(tail -n 1 "${R}.out")"
+is "T21 (a) los demás pasos corren igual" "build-check|lint|suites-coverage|portable-suites|controls-bench|" "$(calls_of "${R}" | cut -d' ' -f1 | tr '\n' '|')"
+is "T21 (a) el resumen nombra los pasos en rojo" "❌ public-ci: 2 de 10 pasos en rojo: build-generate, clean-machine" "$(tail -n 1 "${R}.out")"
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # T21 (b) · un paso sale distinto de 0, y una suite de las que piden agent-skills da rojo: no corta en el primero
@@ -381,8 +386,8 @@ has "T21 (b) el paso es rojo con su exit" "${R}.out" "❌ public-ci: suites-cove
 has "T21 (b) el paso de las suites es rojo" "${R}.out" "❌ public-ci: agent-skills-suites — rojo (exit 1)"
 has "T21 (b) …y nombra la suite roja" "${R}.out" "❌ arnes/tests/alpha.test.js"
 is "T21 (b) no corta en el primer rojo: salen los ocho pasos" "${SEVEN}" "$(steps_of "${R}.out")"
-is "T21 (b) …y los pasos de después se corrieron" "build-check|build-generate|suites-coverage|portable-suites|controls-bench|" "$(calls_of "${R}" | cut -d' ' -f1 | tr '\n' '|')"
-is "T21 (b) el resumen nombra los dos" "❌ public-ci: 2 de 8 pasos en rojo: suites-coverage, agent-skills-suites" "$(tail -n 1 "${R}.out")"
+is "T21 (b) …y los pasos de después se corrieron" "build-check|build-generate|lint|suites-coverage|portable-suites|controls-bench|" "$(calls_of "${R}" | cut -d' ' -f1 | tr '\n' '|')"
+is "T21 (b) el resumen nombra los dos" "❌ public-ci: 2 de 9 pasos en rojo: suites-coverage, agent-skills-suites" "$(tail -n 1 "${R}.out")"
 { printf '✅\t%s\n' "agent-skills/tycon-pipeline/scripts/tests/beta.test.sh"; printf '❌\t%s\n' "arnes/tests/alpha.test.js"; printf '✅\t%s\n' "arnes/tests/weekly.test.sh"; } > "${R}.tsv"
 if cmp -s "${R}.ci/agent-skills-suites.tsv" "${R}.tsv"; then ok "T21 (b) agent-skills-suites.tsv trae la verde y la roja"
 else no "T21 (b) agent-skills-suites.tsv no es el esperado: $(tr '\n\t' '| ' < "${R}.ci/agent-skills-suites.tsv" 2>/dev/null)"; fi
@@ -399,7 +404,7 @@ lacks "T21 (c) el freno de nombres no se llama con un rango que no resuelve" "${
 has "T21 (c) el pre-commit del rango tampoco corre: «no pude correr»" "${R}.out" "❌ public-ci: repo-lint — no pude correr: "
 has "T21 (c) ni la versión: «no pude correr»" "${R}.out" "❌ public-ci: version — no pude correr: "
 lacks "T21 (c) el pre-commit no se llama con un rango que no resuelve" "${R}/.calls" "repo-lint"
-is "T21 (c) el resumen nombra los tres pasos del rango" "❌ public-ci: 3 de 13 pasos en rojo: spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
+is "T21 (c) el resumen nombra los tres pasos del rango" "❌ public-ci: 3 de 14 pasos en rojo: spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
 variant badrange; run_ci --range 'HEAD'
 has "T21 (c) un rango que no es <base>...<punta> también es «no pude correr»" "${R}.out" "❌ public-ci: spanish-names — no pude correr: "
 
@@ -496,6 +501,20 @@ printf '✅\t%s\n' "agent-skills/tycon-pipeline/scripts/tests/beta.test.sh" "arn
 if cmp -s "${R}.ci/agent-skills-suites.tsv" "${R}.tsv"; then ok "T21 con una entrada relativa en el PATH las suites en bash corren (el enlace no queda roto)"
 else no "T21 con una entrada relativa en el PATH las suites no corrieron: $(grep -F 'no pude lanzarla' "${R}.out" | head -n 2 | tr '\n' ' ')"; fi
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# T17 · el paso lint: un hallazgo nuevo es rojo; no poder medir (exit 3) o sin la configuración es «no pude
+# correr», nunca verde; con --base, las reglas salen de la base
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+variant lintnew; echo 1 > "${R}/lint-exit"; commit_all "un hallazgo nuevo"; run_ci
+is "T17 @story-10.4 @ac-15 un hallazgo nuevo del lint sale 1" 1 "${RC}"
+has "T17 …con el paso lint en rojo" "${R}.out" "❌ public-ci: lint — rojo (exit 1)"
+variant lintblind; echo 3 > "${R}/lint-exit"; commit_all "lint sin medir"; run_ci
+has "T17 @story-10.4 @ac-15 @ac-18 el lint que no pudo medir es «no pude correr»" "${R}.out" "❌ public-ci: lint — no pude correr: motivo de juguete"
+variant lintnocfg; rm -f "${R}/build/lint/rules.cjs"; commit_all "sin la configuración"; run_ci
+has "T17 @story-10.4 @ac-15 sin la configuración es «no pude correr»" "${R}.out" "❌ public-ci: lint — no pude correr: falta build/lint/rules.cjs"
+is "T17 @story-10.4 @ac-23 el paso figura en su lugar aunque no corra" "${SEVEN}" "$(steps_of "${R}.out")"
+variant lintbase; run_ci --range 'HEAD~1...HEAD' --base HEAD~1
+has "T17 @story-10.4 @ac-15 con --base, el lint lleva las reglas de la base" "${R}/.calls" "lint check --ci --root ${R} --base HEAD~1 --config-from HEAD~1"
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # T2 (8.163) · control-size: el tamaño de los controles avisa en el pedido y nunca frena
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # sin el guion en el repo (el repo de mentira de siempre): lo dice como aviso y el paso sigue verde
@@ -508,7 +527,7 @@ is "T2 un control por encima del tope no frena: sale 0" 0 "${RC}"
 has "T2 …el paso queda verde" "${R}.out" "✅ public-ci: control-size ("
 has "T2 …y el aviso sube como aviso del pedido, con el nombre neutralizado" "${R}.out" "::warning::⚠️ control-size: scripts/ci/en: :orme.js tiene 95.000 letras; el tope es 90.000"
 lacks "T2 …el «::» del nombre no llega crudo" "${R}.out" "en::orme.js tiene"
-is "T2 …y el resumen sigue verde" "✅ public-ci: 8 pasos verdes" "$(tail -n 1 "${R}.out")"
+is "T2 …y el resumen sigue verde" "✅ public-ci: 9 pasos verdes" "$(tail -n 1 "${R}.out")"
 # con el guion roto: «no pude medir» como aviso, el paso sigue verde
 variant csizebroken; printf '%s\n' 'throw new Error("roto a propósito")' > "${R}/scripts/ci/control-size.js"; commit_all "el guion roto"; run_ci
 is "T2 con control-size roto sale 0" 0 "${RC}"
@@ -531,11 +550,11 @@ has "T29 …y el paso sigue verde" "${R}.out" "✅ public-ci: fix-reproduces ("
 ELEVEN="${SEVEN} bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine"
 variant partchecks; export TYCON_PUBLIC_CI_PART=checks; run_ci --range 'HEAD~1...HEAD' --clean-machine; unset TYCON_PUBLIC_CI_PART
 is "T24 (a) la parte checks, todo verde, sale 0" 0 "${RC}"
-is "T24 (a) la parte checks corre todos los pasos menos las portables y el banco, en orden" "node-check build-check build-generate suites-coverage agent-skills-suites control-size bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
+is "T24 (a) la parte checks corre todos los pasos menos las portables y el banco, en orden" "node-check build-check build-generate lint suites-coverage agent-skills-suites control-size bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
 lacks "T24 (a) …y no llama a las portables" "${R}/.calls" "portable-suites"
 lacks "T24 (a) …ni al banco" "${R}/.calls" "controls-bench"
 has "T24 (a) …y lo dice al arrancar" "${R}.out" "public-ci: parte checks — todos los pasos menos portable-suites y controls-bench"
-is "T24 (a) el resumen dice que es sólo una parte" "✅ public-ci: 12 pasos verdes (sólo la parte checks)" "$(tail -n 1 "${R}.out")"
+is "T24 (a) el resumen dice que es sólo una parte" "✅ public-ci: 13 pasos verdes (sólo la parte checks)" "$(tail -n 1 "${R}.out")"
 STEPS_CHECKS="$(steps_of "${R}.out")"
 variant partbench; export TYCON_PUBLIC_CI_PART=controls-bench; run_ci --range 'HEAD~1...HEAD' --clean-machine; unset TYCON_PUBLIC_CI_PART
 is "T24 (a) la parte del banco, todo verde, sale 0" 0 "${RC}"
