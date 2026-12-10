@@ -199,7 +199,7 @@ function ramaDeCarpeta(dir) {
  * Codex, en la base de Codex con actividad dentro de la ventana con que la coordinadora la cuenta viva
  * (`codexThreads` y `CODEX_IDLE_MS` de coordination.js, que se cargan sólo si la de Claude Code no aparece).
  */
-function sesionViva(casa, sid) {
+function sesionViva(casa, sid, problemas = null) {
   const dir = path.join(claudeDir(casa), 'sessions');
   let nombres = [];
   try { nombres = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (_) { nombres = []; }
@@ -211,11 +211,16 @@ function sesionViva(casa, sid) {
     if (!Number.isInteger(pid) || pid <= 0) continue;
     try { process.kill(pid, 0); return true; } catch (e) { if (e.code === 'EPERM') return true; }
   }
+  // lo que no se pudo leer de Codex va a `problemas`: «no sé si vive» no es «terminó»
+  const ps = [];
+  let viva = false;
   try {
     const C = require(path.join(__dirname, '..', 'tools', 'coordination.js'));
     const ahora = Date.now();
-    return C.codexThreads(path.join(casa, '.codex'), []).some((c) => c.id === String(sid) && c.last && ahora - c.last < C.CODEX_IDLE_MS);
-  } catch (_) { return false; }
+    viva = C.codexThreads(path.join(casa, '.codex'), ps).some((c) => c.id === String(sid) && c.last && ahora - c.last < C.CODEX_IDLE_MS);
+  } catch (e) { ps.push(`no pude mirar las sesiones de Codex (${e.code || e.message})`); }
+  if (!viva && ps.length && problemas) problemas.push(...ps);
+  return viva;
 }
 
 const resultado = (f, desde, extra = {}) => ({ prioridad: f.prioridad === true, modo: f.modo, nombre: f.nombre, desde, ...extra });
@@ -236,7 +241,13 @@ function ofSession(o = {}) {
   if (!sid) return { ...NADA, problema };
   // con `origen`, sólo los cambios de ese repo: una sesión con cambios en dos repos tiene prioridad en los dos
   const suyas = fichas.filter((f) => f.sesion === sid && vigente(Date.parse(f.en), now) && (o.origen === undefined || f.origen === o.origen));
-  if (!suyas.length || !sesionViva(casa, sid)) return { ...NADA, problema };
+  if (!suyas.length) return { ...NADA, problema };
+  const pv = [];
+  if (!sesionViva(casa, sid, pv)) {
+    // sin poder saber si vive, no cuenta y se dice: quien la lee no la toma por terminada (el freno no borra su espera)
+    const noSe = pv.length ? `no sé si la sesión ${sid} sigue viva (${pv.join('; ')})` : null;
+    return { ...NADA, problema: [problema, noSe].filter(Boolean).join('; ') || null };
+  }
   const enRama = suyas.filter((f) => ramaDeCarpeta(f.carpeta) === f.cambio);
   const f = masNueva(enRama, (x) => Date.parse(x.en));
   return f ? { ...resultado(f, Date.parse(f.en)), cambio: f.cambio, origen: f.origen, problema } : { ...NADA, problema };

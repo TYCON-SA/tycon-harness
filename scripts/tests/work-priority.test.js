@@ -290,6 +290,13 @@ test('R8 WorkPriority_SesionDeCodex_Viva @story-9.12 @ac-6: una sesión de Codex
   assert.equal(wp.sesionViva(home, 'cx-vivo'), true);
   assert.equal(wp.sesionViva(home, 'cx-viejo'), false);
   assert.equal(wp.sesionViva(home, 'no-existe'), false);
+  // 🔴 mutación: tragar la base de Codex ilegible la confunde con una sesión terminada
+  const rota = casa();
+  fs.mkdirSync(path.join(rota, '.codex'), { recursive: true });
+  fs.writeFileSync(path.join(rota, '.codex', 'state_1.sqlite'), 'no es una base');
+  const ps = [];
+  assert.equal(wp.sesionViva(rota, 'cx-vivo', ps), false);
+  assert.ok(ps.length === 1 && /Codex/.test(ps[0]), JSON.stringify(ps));
 });
 
 test('T6 WorkPriority_OfSession_Condiciones @story-9.12 @ac-6', () => {

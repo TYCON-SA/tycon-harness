@@ -270,6 +270,11 @@ rc=$(AZURE_CONFIG_DIR="$TMP/azcfg" AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/c
 rc=$(AZURE_CONFIG_DIR="$TMP/sin-azcfg" AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$PARCIAL feat/otra" "$TMP/clon-ses-prio2")
 { [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
   && ok "T22 sin --org ni valores por defecto, la organización sale del origin de la carpeta" || no "T22 🔴 sin valores por defecto no armó la clave ($rc): $(head -c 200 "$TMP/err.txt")"
+# sin organización en el comando, ni valores por defecto, ni origin de Azure: lo dice y no frena por prioridad
+# 🔴 Falla con: devolver la clave nula callada (pasa como «no hay prioridad en este repo»)
+rc=$(AZURE_CONFIG_DIR="$TMP/sin-azcfg" AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$PARCIAL feat/otra" "$TMP")
+grep -q "no sé a qué repo de Azure va el pedido (organización sin leer): esta vez no miro la prioridad" "$TMP/err.txt" \
+  && ok "T22 sin organización por ningún lado, dice que no miró la prioridad" || no "T22 🔴 la clave nula pasó callada ($rc): $(head -c 200 "$TMP/err.txt")"
 rm -f "$ESPERAS/$HUELLA-ses-prio.json"
 # un pedido abierto con la capa de plataforma (`platform.js change-request open --repo dueño/repo`) también ve la espera
 # 🔴 Falla con: pasarle a originOf el repo de la capa sin su plataforma

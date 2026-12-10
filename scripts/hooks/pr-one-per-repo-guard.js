@@ -396,7 +396,10 @@ function prioridadDelRepo(origen, construye) {
 /** La clave del repo de un pedido ya leído (`{ platform, org, project?, repo }`), o null. */
 // la capa de plataforma arma `{ org, repo }` sin `platform` para un repo de GitHub (`dueño/nombre`): sin plataforma, es GitHub
 function origenDe(repo) {
-  try { return wp912() && repo ? wp912().originOf(typeof repo === 'object' ? { ...repo, platform: repo.platform || 'github' } : repo) : null; } catch { return null; }
+  try { return wp912() && repo ? wp912().originOf(typeof repo === 'object' ? { ...repo, platform: repo.platform || 'github' } : repo) : null; } catch (e) {
+    console.error(`[pr-uno-por-repo] no pude armar la clave del repo para la prioridad (${String((e && e.message) || e).slice(0, 80)}): esta vez no la miro.`);
+    return null;
+  }
 }
 
 /** `organization` y `project` por defecto de la extensión de Azure DevOps (su archivo de config), o `{}`. */
@@ -413,7 +416,11 @@ function defaultsDeAz() {
       if (kv && kv[2].trim()) out[kv[1]] = kv[2].trim();
     }
     return out;
-  } catch { return {}; }
+  } catch (e) {
+    // sin archivo es lo normal (nadie configuró valores por defecto); otro error se dice
+    if (e && e.code !== 'ENOENT') console.error(`[pr-uno-por-repo] no pude leer los valores por defecto de la extensión de Azure DevOps (${e.code || e.message}): uso sólo el comando y el origin de la carpeta.`);
+    return {};
+  }
 }
 
 /** La clave del repo de un pedido de Azure leído del comando: de sus opciones, o del origin de la carpeta si no trae ninguna. */
@@ -431,11 +438,17 @@ function origenDeAz(org, proyecto, repo, cwd) {
   const [, orgC, proyC, repoC] = deLaCarpeta && deLaCarpeta.startsWith('azure/') ? deLaCarpeta.split('/') : [];
   const url = org || def.organization;
   const m = url ? (String(url).match(/^https:\/\/dev\.azure\.com\/([^/]+)\/?$/i) || String(url).match(/^https:\/\/([^./]+)\.visualstudio\.com\/?$/i)) : null;
-  if (url && !m) return null;
+  if (url && !m) {
+    console.error(`[pr-uno-por-repo] la organización «${String(url).slice(0, 80)}» no es una dirección de Azure DevOps que reconozca: esta vez no miro la prioridad.`);
+    return null;
+  }
   const o = m ? m[1] : orgC;
   const pr = proyecto || def.project || proyC;
   const r = repo || repoC;
-  return o && pr && r ? WP.originOf({ platform: 'azure', org: o, project: pr, repo: r }) : null;
+  const clave = o && pr && r ? WP.originOf({ platform: 'azure', org: o, project: pr, repo: r }) : null;
+  // sin clave la prioridad no se mira: se dice, para que no pase por «no hay prioridad en este repo»
+  if (!clave) console.error(`[pr-uno-por-repo] no sé a qué repo de Azure va el pedido (${[!o && 'organización', !pr && 'proyecto', !r && 'repo'].filter(Boolean).join(', ') || 'organización'} sin leer): esta vez no miro la prioridad.`);
+  return clave;
 }
 
 /** `dueño/nombre` de GitHub del origin de una carpeta, o null. */

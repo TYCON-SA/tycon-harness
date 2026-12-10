@@ -804,9 +804,11 @@ function reencolarLosListos(dir, repos, leidas, ahora, opciones = {}) {
     };
     try { equipo = require(path.join(__dirname, '..', 'lib', 'external-pr.js')).cuentasDelEquipo({ home: opciones.home, env, run }); } catch (e) { equipo = { error: e.message }; }
   }
-  // el pedido con prioridad de un repo retiene a los demás de ese repo; si no se puede leer, no retiene
-  let retenidos = {};
-  try { retenidos = retencion({ dir, casa: opciones.home || os.homedir(), repos, leidas, ahora }).porRepo; } catch { retenidos = {}; }
+  // el pedido con prioridad de un repo retiene a los demás de ese repo. Si la retención se cae, falla cerrado como con
+  // los intentos ilegibles: sin saber qué retiene no re-encola nada, y el aviso de la próxima lectura (que corre la
+  // misma retención) dice por qué
+  let retenidos;
+  try { retenidos = retencion({ dir, casa: opciones.home || os.homedir(), repos, leidas, ahora }).porRepo; } catch { return; }
   const { encolar } = paraReencolar(repos, leidas, intentos, ahora, { equipo, retenidos });
   if (!encolar.length) return;
   const pendientes = Object.fromEntries(encolar.map((e) => [e.clave, { punta: e.punta, nodeId: e.nodeId, at: new Date(ahora).toISOString(), ok: false, detalle: 'sin respuesta todavía' }]));
