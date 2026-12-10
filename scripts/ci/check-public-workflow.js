@@ -13,17 +13,20 @@
  * contracara: el control exige UNA forma de escribir cada cosa (la del `ci.yml` que hay); otra forma válida de YAML para
  * decir lo mismo sale roja, a propósito.
  *
- * LAS REGLAS (un id por regla; una línea por regla rota). Las quince primeras dicen POR QUÉ algo está mal:
+ * LAS REGLAS (un id por regla; una línea por regla rota). Las dieciséis primeras dicen POR QUÉ algo está mal:
  *   triggers             corre en `pull_request`, en `merge_group` (la cola de merge) y en `push` a `main`, y en nada más;
  *                        el pedido, también al salir del borrador (`ready_for_review`)
  *   pull-request-target  `pull_request_target` no aparece en ninguna parte (ni en un comentario)
  *   secrets              no lee ningún secreto: ni el contexto de secretos ni el token por otro camino (ni en un comentario).
- *                        La única excepción es un renglón fijo en el trabajo `coverage-main` (`COVERAGE_TOKEN_LINE`)
+ *                        Las únicas excepciones son un renglón fijo en el trabajo `coverage-main` (`COVERAGE_TOKEN_LINE`)
+ *                        y el mismo renglón en el paso que decide si se hereda el verde (`FAST_PATH_STEP`), dentro de
+ *                        `checks` y de `windows-pr`
  *   uses-by-sha          cada `uses:` va fijado por el sha completo (40 hex) de su commit, con el tag como comentario
  *   permissions          un bloque `permissions` arriba de todo, con `contents: read` y nada más; aparte, sólo el trabajo
  *                        `public-ci` lleva el suyo, con `contents: read` y `code-quality: write` (subir la cobertura), y
  *                        `coverage-main` el suyo, con `contents: read`, `actions: read` y `code-quality: write`. Esos
- *                        dos no hacen checkout ni corren código del repo
+ *                        dos no hacen checkout ni corren código del repo. `checks` y `windows-pr` llevan el suyo con
+ *                        `contents: read` y `actions: read` y nada más: leen la ejecución de la punta anterior (T-737)
  *   fetch-depth          el checkout trae la historia completa (`fetch-depth: 0`): la necesita `--range`
  *   node-matrix          la matriz es Node 24 y es la que se instala; aparte, el job `installer-floor` instala Node 22 (el
  *                        piso del instalador) y es el único que no instala el de la matriz
@@ -59,7 +62,13 @@
  *   windows-pr           Windows en cada pedido (T-712): los escenarios de windows-pr.js en windows-latest, con el modo
  *                        que decidió el dueño (`WINDOWS_PR_MODE`), después de `checks` (corre donde ella corre: en
  *                        cada pedido que no es borrador), y el veredicto lo exige en verde
- * …y la decimosexta es la red:
+ *   fast-path            el commit que sólo suma una constancia (T-737): en `checks` y en `windows-pr`, un paso
+ *                        `heredar`, sólo en un pedido en `synchronize`, que corre `integrations/github/scripts/ci-fast-path.js` sacado de
+ *                        la BASE con `git show` (nunca el del pedido) antes de cualquier código del pedido; el paso que
+ *                        corre la parte sale verde sin correr la parte sólo con su salida `hereda=si` (en `checks`,
+ *                        entre los dos sólo va la instalación de lint, tal cual). Qué parte puede
+ *                        heredar y cuándo lo decide ese guion, no este archivo
+ * …y la decimoséptima es la red:
  *   shape                las líneas de código del archivo son EXACTAMENTE las de `SHAPE` (abajo), en ese orden
  *
  * 🔴 POR QUÉ `shape`. Una regla que
@@ -148,6 +157,49 @@ const COVERAGE_MAIN_IF = AFTER_QUEUE.replace(/ != /g, ' == ').replace(' || ', ' 
  * Ese trabajo no hace checkout ni corre código del repo, y corre sólo en un push a main.
  */
 const COVERAGE_TOKEN_LINE = '          GH_TOKEN: ${{ github.token }}';
+/**
+ * El paso que decide si una parte hereda el verde de la ejecución de la punta anterior (T-737), con la sangría con que va:
+ * el mismo en `checks` y en `windows-pr`, salvo el nombre del trabajo que le pasa al guion. El guion sale de la base y
+ * lo que no se pudo leer es «corre entera» (sale 0 sin `hereda=si`). Es el único paso de esos trabajos con el token, y
+ * corre antes que cualquier código del pedido.
+ */
+// el objeto del contexto del workflow, sacado de la condición de la cola como EVENT_NAME: el nombre no se escribe otra vez
+const CONTEXT = EVENT_NAME.split('.')[0];
+const FAST_PATH_IF = `${EVENT_NAME} == 'pull_request' && ${CONTEXT}.event.action == 'synchronize'`;
+// en `checks`, el paso ni corre para las partes que leen las constancias: el guion tampoco las deja heredar
+const FAST_PATH_IF_CHECKS = `${FAST_PATH_IF} && matrix.part != 'checks' && matrix.part != 'controls-bench-base'`;
+const FAST_PATH_STEP = (job, cond = FAST_PATH_IF) => [
+  '      - name: El verde de la punta anterior, si este commit sólo suma una constancia',
+  '        id: heredar',
+  `        if: ${cond}`,
+  '        shell: bash',
+  '        env:',
+  COVERAGE_TOKEN_LINE,
+  `          TYCON_CI_JOB: ${job}`,
+  '          BASE_REF: ${{ ' + CONTEXT + '.base_ref }}',
+  '        run: |',
+  '          BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "corre entera: no encuentro la base"; exit 0; }',
+  '          git cat-file -e "${BASE}:integrations/github/scripts/ci-fast-path.js" || { echo "corre entera: la base no trae integrations/github/scripts/ci-fast-path.js"; exit 0; }',
+  '          git show "${BASE}:integrations/github/scripts/ci-fast-path.js" > "${RUNNER_TEMP}/ci-fast-path.js" || { echo "corre entera: no pude sacar el guion de la base"; exit 0; }',
+  '          DECISION="$(cd "${RUNNER_TEMP}" && node ci-fast-path.js --root "${GITHUB_WORKSPACE}")" && SALIO=0 || SALIO=$?',
+  '          MOSTRAR="${DECISION:-corre entera, el guion no contestó}"',
+  '          echo "${MOSTRAR//[#:]/ }"',
+  '          if [ "${SALIO}" = 0 ] && [ "${DECISION%% *}" = "hereda" ]; then echo "hereda=si" >> "${GITHUB_OUTPUT}"; fi',
+];
+const FAST_PATH_ENV = '          INHERIT: ${{ steps.heredar.outputs.hereda }}';
+const FAST_PATH_GUARD_BASH = '          if [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi';
+const FAST_PATH_GUARD_PWSH = "          if ($env:INHERIT -eq 'si') { Write-Output \"verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)\"; exit 0 }";
+// los pasos que pueden ir entre el que decide y el que corre la parte, por job: cada uno, entero y tal cual
+const FAST_PATH_BETWEEN = {
+  checks: [[
+    '      - name: Las herramientas de lint, con las versiones fijas',
+    '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
+  ]],
+};
+const FAST_PATH_JOBS = { checks: 'Node ${{ matrix.node }} · ${{ matrix.part }}', 'windows-pr': 'Windows en cada pedido · ${{ matrix.scenario }}' };
+const FAST_PATH_IFS = { checks: FAST_PATH_IF_CHECKS, 'windows-pr': FAST_PATH_IF };
+const READ_RUNS_PERMISSIONS = ['    permissions:', '      contents: read', '      actions: read'];
+
 /** El disparador de un pedido: los de siempre más `ready_for_review`, que corre todo al sacarlo del borrador. */
 const PR_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
 
@@ -169,6 +221,7 @@ const pinned = (prefix, action) => ({
  */
 const SHAPE = [
   'name: public-ci',
+  `run-name: \${{ ${EVENT_NAME} == 'pull_request' && format('{0} · pedido {1} → {2}', ${CONTEXT}.event.pull_request.title, ${CONTEXT}.event.pull_request.number, ${CONTEXT}.base_ref) || '' }}`,
   'on:',
   '  pull_request:',
   `    types: [${PR_TYPES.join(', ')}]`,
@@ -186,6 +239,7 @@ const SHAPE = [
   `    if: ${JOB_IF}`,
   '    runs-on: ubuntu-latest',
   '    timeout-minutes: 90',
+  ...READ_RUNS_PERMISSIONS,
   '    strategy:',
   '      fail-fast: false',
   '      matrix:',
@@ -199,16 +253,19 @@ const SHAPE = [
   pinned('      - uses: ', 'actions/setup-node'),
   '        with:',
   '          node-version: ${{ matrix.node }}',
+  ...FAST_PATH_STEP(FAST_PATH_JOBS.checks, FAST_PATH_IF_CHECKS),
   '      - name: Las herramientas de lint, con las versiones fijas',
   '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
   '      - name: Los pasos de la CI pública que le tocan a esta parte',
   '        env:',
+  FAST_PATH_ENV,
   '          TYCON_PUBLIC_CI_OUT: ${{ runner.temp }}/public-ci',
   '          TYCON_PUBLIC_CI_PART: ${{ matrix.part }}',
   '          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}',
   '          BASE_SHA: ${{ github.event.merge_group.base_sha }}',
   '          TYCON_COVERAGE_OUT: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov',
   '        run: |',
+  FAST_PATH_GUARD_BASH,
   '          export TYCON_PUBLIC_CI_EVENT="${GITHUB_EVENT_NAME}"',
   '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then',
   '            BASE="${BASE_SHA:-$(git rev-parse --verify "origin/${BASE_REF#refs/heads/}^{commit}")}" || exit 1',
@@ -308,6 +365,7 @@ const SHAPE = [
   '    needs: [checks]',
   '    runs-on: windows-latest',
   '    timeout-minutes: 40',
+  ...READ_RUNS_PERMISSIONS,
   '    strategy:',
   '      fail-fast: false',
   '      matrix:',
@@ -317,12 +375,15 @@ const SHAPE = [
   '        with:',
   '          fetch-depth: 0',
   '          persist-credentials: false',
+  ...FAST_PATH_STEP(FAST_PATH_JOBS['windows-pr']),
   '      - name: El escenario de Windows de este pedido',
   '        env:',
+  FAST_PATH_ENV,
   '          SCENARIO: ${{ matrix.scenario }}',
   '          WORK: ${{ runner.temp }}\\windows-pr',
   `          TYCON_WINDOWS_PR_MODE: ${WINDOWS_PR_MODE}`,
   '        run: |',
+  FAST_PATH_GUARD_PWSH,
   '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"',
   '          exit $LASTEXITCODE',
   '  coverage-xml:',
@@ -756,6 +817,17 @@ function jobBlock(lines, id) {
   return job ? blockOf(lines, lines.indexOf(job)) : [];
 }
 
+/**
+ * El paso que decide si se hereda (T-737) dentro del job `id`: su línea `- name:` y lo que cuelga de ella. Vacío si el
+ * job no lo tiene una sola vez.
+ */
+function fastPathStep(lines, id) {
+  const job = jobBlock(lines, id);
+  const heads = job.filter((l) => l.raw === FAST_PATH_STEP('')[0]);
+  if (heads.length !== 1) return [];
+  return [heads[0], ...blockOf(lines, lines.indexOf(heads[0]))];
+}
+
 const RULES = [
   {
     id: 'triggers',
@@ -792,9 +864,11 @@ const RULES = [
     id: 'secrets',
     check(lines) {
       // el contexto de secretos, y el token por cualquier camino: con punto, por índice, o volcando el contexto entero
-      // salvo el renglón fijo del trabajo `coverage-main`, literal y dentro de ese trabajo
+      // salvo el renglón fijo del trabajo `coverage-main`, literal y dentro de ese trabajo, y el mismo renglón dentro del
+      // paso que decide si se hereda (T-737), en `checks` y en `windows-pr`
       const main = jobBlock(lines, 'coverage-main');
-      const hits = lines.filter((l) => !(l.raw === COVERAGE_TOKEN_LINE && main.includes(l))
+      const heredar = Object.keys(FAST_PATH_JOBS).flatMap((id) => fastPathStep(lines, id));
+      const hits = lines.filter((l) => !(l.raw === COVERAGE_TOKEN_LINE && (main.includes(l) || heredar.includes(l)))
         && (/\bsecrets\b/i.test(l.raw) || /\bgithub\s*\.\s*token\b/i.test(l.raw)
         || /\bgithub\s*\[/i.test(l.raw) || /\btojson\s*\(\s*github\s*\)/i.test(l.raw)));
       return hits.length ? `lee un secreto (línea ${at(hits)}): la CI pública no usa ninguno` : null;
@@ -821,9 +895,12 @@ const RULES = [
       };
       const own = propio('public-ci');
       const delMain = propio('coverage-main');
-      const top = all.filter((l) => !own.includes(l) && !delMain.includes(l));
-      if (top.length !== 1 || top[0].indent !== 0 || own.length > 1 || delMain.length > 1) {
-        return all.length ? `\`permissions\` va una vez arriba de todo y, aparte, sólo en los trabajos \`public-ci\` y \`coverage-main\` (línea ${at(all)})` : 'falta `permissions: contents: read` arriba de todo';
+      // los que leen la ejecución de la punta anterior (T-737)
+      const leen = Object.keys(FAST_PATH_JOBS).map((id) => [id, propio(id)]);
+      const deLosQueLeen = leen.flatMap(([, ls]) => ls);
+      const top = all.filter((l) => !own.includes(l) && !delMain.includes(l) && !deLosQueLeen.includes(l));
+      if (top.length !== 1 || top[0].indent !== 0 || own.length > 1 || delMain.length > 1 || leen.some(([, ls]) => ls.length > 1)) {
+        return all.length ? `\`permissions\` va una vez arriba de todo y, aparte, sólo en los trabajos \`public-ci\`, \`coverage-main\`, \`checks\` y \`windows-pr\` (línea ${at(all)})` : 'falta `permissions: contents: read` arriba de todo';
       }
       const inside = (l) => blockOf(lines, lines.indexOf(l)).map((x) => x.body.replace(/\s+#.*$/, ''));
       const arriba = inside(top[0]);
@@ -841,6 +918,14 @@ const RULES = [
       const corre = [...jobBlock(lines, 'public-ci'), ...jobBlock(lines, 'coverage-main')]
         .filter((l) => l.code && (/uses:\s+actions\/checkout@/.test(l.body) || /(^|[\s;&|(])(node|bash|sh|python3?|npx|npm)\s/.test(l.body)));
       if (corre.length) return `un trabajo con \`code-quality: write\` hace checkout o corre código del repo (línea ${at(corre)}): eso va en \`coverage-xml\`, sin permisos`;
+      // los de `checks` y `windows-pr`: leer el repo y las ejecuciones (la de la punta anterior), y nada más
+      for (const [id, ls] of leen) {
+        if (!ls.length) continue;
+        const suyo = inside(ls[0]);
+        if (valueOf(ls[0].body) || suyo.join('|') !== 'contents: read|actions: read') {
+          return `el trabajo \`${id}\` lleva \`contents: read\` y \`actions: read\` y nada más (línea ${ls[0].n})`;
+        }
+      }
       // el de `coverage-main`: además, leer las corridas, para bajar la cobertura que armó la cola
       if (delMain.length) {
         const suyo = inside(delMain[0]);
@@ -1078,8 +1163,8 @@ const RULES = [
       if (mode.length !== 1 || valueOf(mode[0].body) !== WINDOWS_PR_MODE) return `el modo de \`windows-pr\` es \`${WINDOWS_PR_MODE}\`, el que decidió el dueño (cambiarlo es cambiar \`WINDOWS_PR_MODE\` acá, con su firma)${mode.length ? ` (línea ${at(mode)})` : ''}`;
       // corre en un pedido: sin `if:` propio, espera sólo a `checks` y corre donde ella corre (la regla after-queue lo
       // mira también), y ningún paso lo esquiva
-      const cond = job.find((l) => /^if\s*:/.test(l.body));
-      const needs = job.find((l) => /^needs\s*:/.test(l.body));
+      const cond = childrenOf(job).find((l) => /^if\s*:/.test(l.body));
+      const needs = childrenOf(job).find((l) => /^needs\s*:/.test(l.body));
       if (cond || !needs || listAt(lines, lines.indexOf(needs)).join(',') !== 'checks') return 'el job `windows-pr` no lleva `if:` y espera sólo a `checks` (`needs: [checks]`): corre donde ella corre, en cada pedido que no es borrador, en la cola y en el push a main';
       const evento = job.filter((l) => /_EVENT_NAME\b|\.event_name\b/.test(l.body) && !/^if\s*:/.test(l.body));
       if (evento.length) return `un paso del job \`windows-pr\` mira el evento (línea ${at(evento)}): corre entero donde corre`;
@@ -1087,6 +1172,53 @@ const RULES = [
       const verdict = jobBlock(lines, 'public-ci').map((l) => l.body);
       // sin el job del veredicto lo dice aggregate-job
       if (verdict.length && (!verdict.includes('WINDOWS_PR: ${{ needs.windows-pr.result }}') || !verdict.includes('[ "${WINDOWS_PR}" = "success" ] || exit 1'))) return 'el veredicto (`public-ci`) no exige `windows-pr` en verde en un pedido: salteado pasaría como aprobado';
+      return null;
+    },
+  },
+  {
+    // el commit que sólo suma una constancia (T-737): el paso que decide, en `checks` y en `windows-pr`, sale de la base,
+    // corre antes del código del pedido, y el paso que corre la parte sólo se saltea con su salida
+    id: 'fast-path',
+    check(lines) {
+      // los únicos renglones que pueden nombrar el guion o la salida: el paso que decide y, en el paso que le sigue,
+      // su renglón `INHERIT` y la salida temprana
+      const propios = new Set();
+      for (const [id, nombre] of Object.entries(FAST_PATH_JOBS)) {
+        const job = jobBlock(lines, id);
+        if (!job.length) return `falta el job \`${id}\``;
+        const step = fastPathStep(lines, id);
+        const want = FAST_PATH_STEP(nombre, FAST_PATH_IFS[id]);
+        if (step.length !== want.length || step.some((l, k) => l.raw !== want[k])) {
+          return `el job \`${id}\` no tiene, una vez y tal cual, el paso que decide si se hereda (\`id: heredar\`, sólo en un pedido en synchronize, con el guion de la base)${step.length ? ` (línea ${step[0].n})` : ''}`;
+        }
+        // antes que cualquier código del pedido: sólo el checkout (y en `checks`, setup-node) van antes
+        const steps = childrenOf(job.filter((l) => l.indent >= 6)).filter((l) => l.body.startsWith('- '));
+        const antes = steps.slice(0, steps.indexOf(step[0])).map((l) => l.body.replace(/@.*$/, ''));
+        const permitido = id === 'checks' ? ['- uses: actions/checkout', '- uses: actions/setup-node'] : ['- uses: actions/checkout'];
+        if (antes.join('|') !== permitido.join('|')) return `en el job \`${id}\` el paso que decide si se hereda va justo después de ${id === 'checks' ? 'checkout y setup-node' : 'checkout'}: antes no corre nada del pedido (línea ${step[0].n})`;
+        // el paso que corre la parte: el siguiente, con la salida del que decide y la salida temprana como primera línea.
+        // Entre los dos sólo puede ir, en `checks`, la instalación de las herramientas de lint (sin token, con el lock y
+        // sin correr código al instalarse): la forma exacta de ese paso la fija SHAPE
+        let k = steps.indexOf(step[0]) + 1;
+        const entero = (st) => [st.raw, ...blockOf(lines, lines.indexOf(st)).map((l) => l.raw)].join('\n');
+        const entre = (FAST_PATH_BETWEEN[id] || []).map((p) => p.join('\n'));
+        while (steps[k] && entre.includes(entero(steps[k]))) k++;
+        const sig = steps[k];
+        const cuerpo = sig ? blockOf(lines, lines.indexOf(sig)) : [];
+        const run = cuerpo.findIndex((l) => l.body === 'run: |');
+        const guard = id === 'checks' ? FAST_PATH_GUARD_BASH : FAST_PATH_GUARD_PWSH;
+        if (!cuerpo.some((l) => l.raw === FAST_PATH_ENV) || run < 0 || !cuerpo[run + 1] || cuerpo[run + 1].raw !== guard) {
+          return `en el job \`${id}\` el paso que corre la parte lee la salida del que decide (\`INHERIT\`) y su primera línea sale verde sólo con \`hereda=si\`${sig ? ` (línea ${sig.n})` : ''}`;
+        }
+        for (const l of step) propios.add(l);
+        propios.add(cuerpo.find((l) => l.raw === FAST_PATH_ENV));
+        propios.add(cuerpo[run + 1]);
+      }
+      // el guion nunca sale del pedido, y la salida no se lee en otro lado
+      const guion = lines.filter((l) => l.code && /ci-fast-path\.js/.test(l.raw) && !propios.has(l));
+      if (guion.length) return `\`ci-fast-path.js\` aparece fuera del paso que decide (línea ${at(guion)}): el guion sale de la base, nunca del pedido`;
+      const salida = lines.filter((l) => l.code && /steps\s*\.\s*heredar\b|\bhereda\b|\bINHERIT\b/.test(l.raw) && !propios.has(l));
+      if (salida.length) return `la salida del paso que decide se lee fuera de su lugar (línea ${at(salida)})`;
       return null;
     },
   },

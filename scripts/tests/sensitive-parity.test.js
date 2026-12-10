@@ -136,6 +136,9 @@ test('T11 SensitivePaths_ScriptsCi_PideConstancia @T-574: todo lo de scripts/ci 
   assert.ok(saveOk.esSensible('scripts/ci/uno-nuevo.js'), 'un guion nuevo de scripts/ci es sensible');
   assert.ok(saveOk.esSensible('scripts/ci/lib/algo.sh'), 'también lo de sus subcarpetas');
   assert.ok(!saveOk.esSensible('scripts/cio/otro.js'), 'el nombre parecido no cuenta');
+  // el guion que decide qué partes de la CI de un pedido heredan el verde vive en el conector y pide la firma igual (T-737)
+  assert.ok(saveOk.esSensible('integrations/github/scripts/ci-fast-path.js'), 'el atajo de la CI del conector es sensible');
+  assert.ok(!saveOk.esSensible('integrations/github/scripts/repos.js'), 'el resto del conector no lo es');
   const u = lab('ci');
   const w = (rel, texto) => { const f = path.join(u.repo, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, texto); };
   w('scripts/lib/sensitive-paths.json', fs.readFileSync(LISTA, 'utf8'));
