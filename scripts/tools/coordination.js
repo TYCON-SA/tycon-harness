@@ -1077,11 +1077,13 @@ function priorityPassAhead(opts, me) {
   // la que tiene el turno reservado a su nombre lo usa: nadie la frena
   const rv = s.turnReserve;
   if (me && rv && rv.inForce && (rv.to || rv.sid) === me) return null;
-  const candidatas = (s.passWaiting || []).filter((p) => p.sid !== me && pr[p.sid] && pr[p.sid].prioridad && !priorityPassCeded(p, now));
-  // quien pregunta está trabajando (no figura entre las quietas): si tiene prioridad, compite por la hora de su elección
+  // quien pregunta compite por la hora de su elección. Si está entre las quietas, en su lugar de la fila (un empate se
+  // resuelve igual que en la fila de la coordinadora); si está trabajando, al final
   const propia = me ? WPL().ofSession({ casa: home, sid: me, now }) : null;
   const prOf = (p) => (p.sid === me ? propia : pr[p.sid]);
-  if (propia && propia.prioridad) candidatas.push({ sid: me });
+  const conPrioridad = (p) => (p.sid === me ? Boolean(propia && propia.prioridad) : Boolean(pr[p.sid] && pr[p.sid].prioridad && !priorityPassCeded(p, now)));
+  const candidatas = (s.passWaiting || []).filter(conPrioridad);
+  if (propia && propia.prioridad && !candidatas.some((p) => p.sid === me)) candidatas.push({ sid: me });
   const head = WPL().order(candidatas, prOf)[0];
   return head && head.sid !== me ? { sid: head.sid, session: head.session, nombre: pr[head.sid].nombre, desde: pr[head.sid].desde } : null;
 }

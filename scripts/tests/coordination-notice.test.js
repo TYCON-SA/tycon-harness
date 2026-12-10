@@ -2588,6 +2588,49 @@ test('T11 CapNotice_TareaConPrioridad @story-9.12 @ac-11: en el tope y con lugar
   assert.doesNotMatch(f.reason, /historia lista/);
 });
 
+// 🔴 mutación: proponer la fila del tablero en lugar de la tarea con prioridad, en la espera de afuera o en la fila larga.
+test('R7 CapNotice_TareaConPrioridad_EsperaDeAfueraYFilaLarga @story-9.12 @ac-11: las dos propuestas nombran la tarea, no la fila del tablero', () => {
+  const t = toy();
+  outsideNote(t, 's-1', 'Ana', 'que entre el pedido 6578', 30);
+  busy(t, 's-b', 'Uno', 10);
+  board(t, [row('T-20', 'la historia nueva', { historia: '8.300' })]);
+  const id = task(t, COORD, 'arreglar el cobro', 'Urgencia', mins(50));
+  const n = C.capNotice({ ...t.opts, readMemory: mem(55) });
+  const prop = n.split('\n').find((l) => /abrí una sesión nueva/.test(l));
+  assert.strictEqual(prop, `Coordinación: hay lugar (1 de 3) y memoria (55 %): abrí una sesión nueva para «arreglar el cobro» (prioridad) con open --mode-choice ${id}.`, n);
+  assert.doesNotMatch(prop, /T-20/);
+  // la fila larga del portón: pará a las otras y abrí la tarea con prioridad; en el tope, va primero cuando se libere
+  const t2 = toy();
+  waitNote(t2, 's-a', 'A', 60);
+  waitNote(t2, 's-b', 'B', 50);
+  waitNote(t2, 's-c', 'C', 40);
+  board(t2, [row('T-12', 'papeleo')]);
+  const id2 = task(t2, COORD, 'arreglar el cobro', 'Urgencia', mins(50));
+  const l2 = gateLine(C.capNotice({ ...t2.opts, readMemory: mem(55) }));
+  assert.strictEqual(l2, `Coordinación: 3 sesiones esperan el portón: pará B y C, y abrí «arreglar el cobro» (prioridad) con open --mode-choice ${id2}.`);
+  const t3 = toy();
+  fs.writeFileSync(path.join(t3.home, '.claude', 'tycon.json'), JSON.stringify({ coordination: { max_working: 1 } }));
+  busy(t3, 's-x', 'X', 5);
+  waitNote(t3, 's-a', 'A', 60);
+  waitNote(t3, 's-b', 'B', 50);
+  waitNote(t3, 's-c', 'C', 40);
+  task(t3, COORD, 'arreglar el cobro', 'Urgencia', mins(50));
+  const l3 = gateLine(C.capNotice({ ...t3.opts, readMemory: mem(55) }));
+  assert.strictEqual(l3, 'Coordinación: 3 sesiones esperan el portón: pará B y C; cuando se libere un lugar, va primero «arreglar el cobro» (prioridad).');
+});
+
+// 🔴 mutación: devolver 0 (o 2) cuando open no abre por la tarea con prioridad.
+test('R8 Coordination_Open_PrioridadPorConsola_Sale1 @story-9.12 @ac-8: por la consola, open que no abre por la prioridad sale 1', () => {
+  const t = openToy();
+  // la consola corre con la hora real: la tarea se elige hace 50 minutos de verdad, no del reloj fijo de la prueba
+  task(t, COORD, 'arreglar el cobro', 'Urgencia', Date.now() - 50 * 60000);
+  session(t, COORD, 'Coordinadora');
+  const cli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'coordination.js'), 'open', '--name', 'n1', 'otra', 'cosa'],
+    { encoding: 'utf8', cwd: t.root, env: { ...process.env, HOME: t.home, USERPROFILE: t.home, CLAUDE_CODE_SESSION_ID: 's-otra', TYCON_REPOS_ROOT: t.openOpts.env.TYCON_REPOS_ROOT } });
+  assert.strictEqual(cli.status, 1, `${cli.stdout}${cli.stderr}`);
+  assert.match(cli.stdout, /hay una tarea con prioridad esperando lugar: «arreglar el cobro» .*No abrí lo pedido\./);
+});
+
 test('T12 CapNotice_FilaDelTurno_PrioridadPrimero @story-9.12 @ac-12: las de prioridad primero, por la hora de su elección', () => {
   const t = toy();
   waitNote(t, 's-sin', 'SinPrioridad', 60);
@@ -2661,6 +2704,9 @@ test('R4 PaseConPrioridad_UnaHoraQuieta_CedeElTurno @story-9.12 @ac-13 @ac-14 @a
   const env = { CLAUDE_CODE_SESSION_ID: COORD };
   // una hora y diez quieta: no retiene el turno
   assert.strictEqual(C.priorityHead(t.opts), null);
+  // el turno del pase tampoco frena por ella: otra sin prioridad puede lanzar el suyo
+  const turnoOtra = C.adversarialTurn({ ...t.opts, sessionId: 's-uma' }) || {};
+  assert.ok(!turnoOtra.waiting_turn, JSON.stringify(turnoOtra));
   const g = HT.grant({ home: t.home, arnes: t.arnes, env, to: 's-uma', now: NOW });
   assert.strictEqual(g.ok, true, g.message);
   const r = HT.reserve({ home: t.home, arnes: t.arnes, env, what: 'revisores', now: NOW });
@@ -2673,6 +2719,19 @@ test('R4 PaseConPrioridad_UnaHoraQuieta_CedeElTurno @story-9.12 @ac-13 @ac-14 @a
   // a los 59 minutos todavía retiene
   bg(t, 's-pri', 'Pri', 59);
   assert.strictEqual(C.priorityHead(t.opts).sid, 's-pri');
+});
+
+// 🔴 mutación: poner siempre al final a la que pregunta hace que dos empatadas se vean una a la otra delante y se frenen.
+test('R9 PaseConPrioridad_Empate_UnaSolaEspera @story-9.12 @ac-17: dos con prioridad elegida a la misma hora: pasa una, la otra espera', () => {
+  const t = toy();
+  owesPassWithPriority(t, 's-a', 'A', 30);
+  owesPassWithPriority(t, 's-b', 'B', 30);
+  const a = C.adversarialTurn({ ...t.opts, sessionId: 's-a' }) || {};
+  const b = C.adversarialTurn({ ...t.opts, sessionId: 's-b' }) || {};
+  assert.strictEqual([a, b].filter((x) => x.waiting_turn).length, 1, JSON.stringify({ a, b }));
+  // la que pasa es la primera de la fila de la coordinadora
+  const head = (C.priorityHead(t.opts) || {}).sid;
+  assert.strictEqual((head === 's-a' ? a : b).waiting_turn || false, false, JSON.stringify({ head, a, b }));
 });
 
 // 🔴 mutación: contar la hora quieta desde que quedó quieta, con el turno ocupado por otra, le saca el lugar mientras espera.

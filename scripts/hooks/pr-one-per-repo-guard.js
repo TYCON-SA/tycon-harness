@@ -360,7 +360,12 @@ function prioridadDelRepo(origen, construye) {
     const desde = Date.parse(w && w.desde);
     // la prioridad cuenta sólo en el repo de un cambio suyo: la de otro repo no frena acá
     const suya = w && typeof w.sid === 'string' ? WP.ofSession({ casa, sid: w.sid, now: ahora, origen }) : null;
-    const vale = w && w.origen === origen && Number.isFinite(desde) && ahora - desde >= 0 && ahora - desde < 3600000
+    // sin poder leer su prioridad no se sabe si la espera vale: se dice, no cuenta y queda para la próxima
+    if (suya && suya.problema && !suya.prioridad) {
+      if (!prioridadDelRepo.dicho) { prioridadDelRepo.dicho = true; console.error(`[pr-uno-por-repo] ${suya.problema}: la espera ${n} no cuenta esta vez.`); }
+      continue;
+    }
+    const vale =w && w.origen === origen && Number.isFinite(desde) && ahora - desde >= 0 && ahora - desde < 3600000
       && suya && WP.sesionViva(casa, w.sid) && suya.prioridad === true;
     if (!vale) { try { fs.rmSync(f, { force: true }); } catch { /* se vuelve a descartar en la próxima */ } continue; }
     validas.push({ sid: w.sid, desde });
@@ -389,20 +394,48 @@ function prioridadDelRepo(origen, construye) {
   return nada;
 }
 /** La clave del repo de un pedido ya leído (`{ platform, org, project?, repo }`), o null. */
-function origenDe(repo) { try { return wp912() ? wp912().originOf(repo) : null; } catch { return null; } }
+// la capa de plataforma arma `{ org, repo }` sin `platform` para un repo de GitHub (`dueño/nombre`): sin plataforma, es GitHub
+function origenDe(repo) {
+  try { return wp912() && repo ? wp912().originOf(typeof repo === 'object' ? { ...repo, platform: repo.platform || 'github' } : repo) : null; } catch { return null; }
+}
+
+/** `organization` y `project` por defecto de la extensión de Azure DevOps (su archivo de config), o `{}`. */
+function defaultsDeAz() {
+  try {
+    const p = require('path');
+    const dir = process.env.AZURE_CONFIG_DIR || p.join(require('os').homedir(), '.azure');
+    const out = {};
+    let enDefaults = false;
+    for (const l of fs.readFileSync(p.join(dir, 'azuredevops', 'config'), 'utf8').split(/\r?\n/)) {
+      const sec = l.match(/^\s*\[([^\]]+)\]\s*$/);
+      if (sec) { enDefaults = sec[1].trim() === 'defaults'; continue; }
+      const kv = enDefaults && l.trim().match(/^(organization|project)\s*=(.*)$/);
+      if (kv && kv[2].trim()) out[kv[1]] = kv[2].trim();
+    }
+    return out;
+  } catch { return {}; }
+}
 
 /** La clave del repo de un pedido de Azure leído del comando: de sus opciones, o del origin de la carpeta si no trae ninguna. */
 function origenDeAz(org, proyecto, repo, cwd) {
   const WP = wp912();
   if (!WP) return null;
-  if (org && proyecto && repo) {
-    const m = String(org).match(/^https:\/\/dev\.azure\.com\/([^/]+)\/?$/i) || String(org).match(/^https:\/\/([^./]+)\.visualstudio\.com\/?$/i);
-    return m ? WP.originOf({ platform: 'azure', org: m[1], project: proyecto, repo }) : null;
-  }
-  if (org || proyecto || repo) return null;
+  let deLaCarpeta = null;
   try {
-    return WP.originOf(execFileSync('git', ['-C', cwd || process.cwd(), 'remote', 'get-url', 'origin'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).trim());
-  } catch { return null; }
+    deLaCarpeta = WP.originOf(execFileSync('git', ['-C', cwd || process.cwd(), 'remote', 'get-url', 'origin'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).trim());
+  } catch { /* sin origin, lo que diga el comando y los valores por defecto de az */ }
+  if (!org && !proyecto && !repo) return deLaCarpeta;
+  // lo que el comando no dice sale de los valores por defecto de la extensión (como los resuelve ella) y, si no, del origin de la
+  // carpeta: es la forma más común, con la organización por defecto y el proyecto en cada comando
+  const def = defaultsDeAz();
+  const [, orgC, proyC, repoC] = deLaCarpeta && deLaCarpeta.startsWith('azure/') ? deLaCarpeta.split('/') : [];
+  const url = org || def.organization;
+  const m = url ? (String(url).match(/^https:\/\/dev\.azure\.com\/([^/]+)\/?$/i) || String(url).match(/^https:\/\/([^./]+)\.visualstudio\.com\/?$/i)) : null;
+  if (url && !m) return null;
+  const o = m ? m[1] : orgC;
+  const pr = proyecto || def.project || proyC;
+  const r = repo || repoC;
+  return o && pr && r ? WP.originOf({ platform: 'azure', org: o, project: pr, repo: r }) : null;
 }
 
 /** `dueño/nombre` de GitHub del origin de una carpeta, o null. */

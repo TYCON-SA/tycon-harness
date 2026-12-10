@@ -69,12 +69,14 @@ function fichasDeTareas(casa, registros, { live, tree } = {}) {
   for (const r of modos) {
     const m = String(r.pregunta || '').match(/· tarea ([0-9a-f]{12}) ·/);
     if (!m) continue;
+    const sinFicha = (porque) => out.problemas.push(`No pude anotar la prioridad de la tarea ${m[1]} (${porque}): espera como una tarea sin prioridad.`);
     let propuesta;
-    try { propuesta = JSON.parse(fs.readFileSync(path.join(estado, `${m[1]}.json`), 'utf8')); } catch (_) { continue; }
+    try { propuesta = JSON.parse(fs.readFileSync(path.join(estado, `${m[1]}.json`), 'utf8')); } catch (e) { sinFicha(`su propuesta no se lee: ${e.code || e.message}`); continue; }
+    // una pregunta que no es la de la propuesta (o de otra sesión) no es el click de esta tarea: no se dice nada
     if (!propuesta || propuesta.pregunta !== r.pregunta || propuesta.sesion !== r.sesion) continue;
     if (!activos) activos = WMC.modosActivos(tree);
     const modo = activos.find((x) => String(x.name).trim().toLowerCase() === String(r.respuesta).trim().toLowerCase());
-    if (!modo) continue;
+    if (!modo) { sinFicha(`el modo «${String(r.respuesta).slice(0, 60)}» ya no está entre los activos`); continue; }
     try {
       out.escritas.push(WP.writeTask(casa, { id: m[1], encargo: propuesta.encargo, modo: modo.id, nombre: modo.name, prioridad: modo.priority === true, desde: r.ts, coordinadora: r.sesion }));
     } catch (e) { out.problemas.push(`No pude anotar la prioridad de la tarea ${m[1]} (${e.code || e.message}): espera como una tarea sin prioridad.`); }

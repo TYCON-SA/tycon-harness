@@ -265,6 +265,31 @@ test('T5 WorkPriority_CualquierModo @story-9.12 @ac-5', () => {
     assert.equal(wp.originOf(x), 'azure/org/my proj/repo', JSON.stringify(x));
   }
   for (const x of [null, '', '/tmp/un/repo/local', 'https://gitlab.com/a/b.git', { platform: 'github', org: 'a' }]) assert.equal(wp.originOf(x), null, JSON.stringify(x));
+  // 🔴 mutación: no reconocer la ssh vieja de visualstudio.com ni la dirección corta sin proyecto deja el cambio sin
+  // prioridad en la cola y en el freno, sin decirlo
+  for (const x of [con('org', 'vs-ssh.visualstudio.com:v3/Org/My%20Proj/Repo'), `ssh://${con('org', 'vs-ssh.visualstudio.com:22/v3/Org/My%20Proj/Repo')}`]) {
+    assert.equal(wp.originOf(x), 'azure/org/my proj/repo', JSON.stringify(x));
+  }
+  for (const x of ['https://dev.azure.com/Org/_git/Repo', 'https://org.visualstudio.com/_git/Repo']) {
+    assert.equal(wp.originOf(x), 'azure/org/repo/repo', JSON.stringify(x));
+  }
+});
+
+// 🔴 mutación: mirar sólo las sesiones de Claude Code deja sin prioridad a una sesión de Codex viva.
+test('R8 WorkPriority_SesionDeCodex_Viva @story-9.12 @ac-6: una sesión de Codex con actividad reciente cuenta como viva; una vieja, no', () => {
+  const home = casa();
+  const codexHome = path.join(home, '.codex');
+  fs.mkdirSync(codexHome, { recursive: true });
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(codexHome, 'state_1.sqlite'));
+  db.exec('CREATE TABLE threads (id TEXT, name TEXT, updated_at_ms INTEGER, source TEXT)');
+  db.prepare('INSERT INTO threads VALUES (?, ?, ?, ?)').run('cx-vivo', 'Con Codex', Date.now() - 60000, 'cli');
+  db.prepare('INSERT INTO threads VALUES (?, ?, ?, ?)').run('cx-viejo', 'Codex viejo', Date.now() - 4 * HORA, 'cli');
+  db.close();
+  const wp = WP();
+  assert.equal(wp.sesionViva(home, 'cx-vivo'), true);
+  assert.equal(wp.sesionViva(home, 'cx-viejo'), false);
+  assert.equal(wp.sesionViva(home, 'no-existe'), false);
 });
 
 test('T6 WorkPriority_OfSession_Condiciones @story-9.12 @ac-6', () => {
@@ -366,6 +391,25 @@ function propuestaContestada({ home, tree, respuestas, ahora }) {
   HOOK.fichasDeTareas(home, rs, { live: true, tree });
   return p;
 }
+
+// 🔴 mutación: seguir de largo sin decir nada cuando el click no deja ficha deja a la tarea sin prioridad en silencio.
+test('R7 WorkPriority_ClickSinFicha_LoDice @story-9.12 @ac-7: propuesta ilegible o modo que ya no está: lo dice y espera sin prioridad', () => {
+  const home = casa({ vivas: ['coord-1'] });
+  const tree = perfil();
+  const p = WMC.proposeModes({ casa: home, tree, sesion: 'coord-1', tasks: [{ task: 'encargo 0', mode: 'improvement', why: 'por qué' }, { task: 'encargo 1', mode: 'improvement', why: 'por qué' }], ahora: AHORA - MIN, live: true });
+  assert.equal(p.ok, true, p.motivo);
+  const [q0, q1] = p.cuadros[0].questions.map((q) => q.question);
+  const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: 'coord-1', tool_use_id: 'toolu_r7', tool_response: { answers: { [q0]: 'Urgencia', [q1]: 'Un modo que no existe' } } };
+  const rs = HOOK.registrosDe(evento, { ahora: AHORA });
+  for (const r of rs) oa.anotar(home, { ...r, herramienta: HERRAMIENTA });
+  // la propuesta de la primera no se puede leer
+  fs.writeFileSync(path.join(stateDir(home), 'work-mode-choices', 'proposals', `${p.tareas[0].id}.json`), '{ roto');
+  const out = HOOK.fichasDeTareas(home, rs, { live: true, tree });
+  assert.equal(out.escritas.length, 0);
+  assert.equal(out.problemas.length, 2, out.problemas.join('\n'));
+  assert.match(out.problemas[0], new RegExp(`^No pude anotar la prioridad de la tarea ${p.tareas[0].id} \\(su propuesta no se lee: .*\\): espera como una tarea sin prioridad\\.$`));
+  assert.match(out.problemas[1], new RegExp(`^No pude anotar la prioridad de la tarea ${p.tareas[1].id} \\(el modo «Un modo que no existe» ya no está entre los activos\\): espera como una tarea sin prioridad\\.$`));
+});
 
 test('T7 WorkPriority_WaitingTasks_NoVenceALos30 @story-9.12 @ac-7', () => {
   const home = casa({ vivas: ['coord-1'] });

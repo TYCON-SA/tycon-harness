@@ -208,7 +208,7 @@ prioridad912 ses-prio wt/prio && prioridad912 ses-prio2 wt/prio2 || no "T21 no p
 # T21: con prioridad y otro construyendo, frena como hoy, suma la línea y anota la espera
 rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio" "$TMP/clon-ses-prio")
 { [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt" && grep -q "tu tarea tiene prioridad (modo Urgencia): reintentá cuando termine esa construcción; mientras tanto este freno no deja abrir otro pedido sin prioridad en este repo" "$TMP/err.txt"; } \
-  && ok "T21 con prioridad y otro construyendo: frena como hoy y dice que su tarea tiene prioridad" || no "T21 🔴 sin la línea de prioridad ($rc): $(head -c 300 "$TMP/err.txt")"
+  && ok "T21 @story-9.12 @ac-21 con prioridad y otro construyendo: frena como hoy y dice que su tarea tiene prioridad" || no "T21 🔴 sin la línea de prioridad ($rc): $(head -c 300 "$TMP/err.txt")"
 ESPERA="$ESPERAS/$HUELLA-ses-prio.json"
 { [ -f "$ESPERA" ] && node -e 'const w=require(process.argv[1]); if (JSON.stringify(Object.keys(w))!==JSON.stringify(["sid","origen","desde"])||w.sid!=="ses-prio"||w.origen!=="azure/acme/totora/frontend"||!Date.parse(w.desde)) process.exit(1)' "$ESPERA"; } \
   && ok "T21 …y anota su espera { sid, origen, desde } por repo y sesión" || no "T21 🔴 no anotó la espera: $(ls "$ESPERAS" 2>&1)"
@@ -216,7 +216,7 @@ ESPERA="$ESPERAS/$HUELLA-ses-prio.json"
 # T22: con esa espera, una sin prioridad frena aunque nada construya; de dos esperas con prioridad pasa la más vieja
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
 { [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera para abrir su pedido en este repo: Prio, desde [0-9][0-9]:[0-9][0-9]" "$TMP/err.txt"; } \
-  && ok "T22 una sesión sin prioridad frena con la espera de la que tiene prioridad, sin nada construyendo" || no "T22 🔴 la sin prioridad abrió ($rc): $(head -c 300 "$TMP/err.txt")"
+  && ok "T22 @story-9.12 @ac-22 una sesión sin prioridad frena con la espera de la que tiene prioridad, sin nada construyendo" || no "T22 🔴 la sin prioridad abrió ($rc): $(head -c 300 "$TMP/err.txt")"
 rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio2 "$FE wt/prio2" "$TMP/clon-ses-prio2")
 # 🔴 Falla con: salir con la espera de la primera antes de mirar la prioridad propia (la segunda no anota la suya)
 { [ "$rc" -eq 2 ] && [ -f "$ESPERAS/$HUELLA-ses-prio2.json" ] && grep -q "espera para abrir su pedido en este repo: Prio," "$TMP/err.txt" && grep -q "tu tarea tiene prioridad (modo Urgencia)" "$TMP/err.txt"; } \
@@ -227,7 +227,7 @@ rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-pr
 
 # T23: la de prioridad reintenta sin construcción: pasa y borra su espera
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio" "$TMP/clon-ses-prio")
-{ [ "$rc" -eq 0 ] && [ ! -f "$ESPERA" ]; } && ok "T23 la sesión con prioridad pasa y borra su espera" || no "T23 🔴 no pasó o no borró su espera ($rc): $(head -c 300 "$TMP/err.txt")"
+{ [ "$rc" -eq 0 ] && [ ! -f "$ESPERA" ]; } && ok "T23 @story-9.12 @ac-23 la sesión con prioridad pasa y borra su espera" || no "T23 🔴 no pasó o no borró su espera ($rc): $(head -c 300 "$TMP/err.txt")"
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio2 "$FE wt/prio2" "$TMP/clon-ses-prio2")
 [ "$rc" -eq 0 ] && ok "T23 …y después pasa la siguiente" || no "T23 🔴 la siguiente sigue frenada ($rc)"
 # una de sesión muerta, una de 61 min y una de una sesión sin ficha de prioridad: se descartan al leerlas y no frenan
@@ -255,6 +255,41 @@ rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-dos "
 { [ "$rc" -eq 2 ] && grep -q "tu tarea tiene prioridad (modo Urgencia)" "$TMP/err.txt" && [ -f "$ESPERAS/$HUELLA-ses-dos.json" ]; } \
   && ok "T23 con cambios con prioridad en dos repos, la tiene en el más viejo también" || no "T23 🔴 perdió la prioridad en el repo más viejo ($rc): $(head -c 200 "$TMP/err.txt")"
 rm -f "$ESPERAS/$HUELLA-ses-dos.json"
+# Azure sin --org (la organización por defecto de az): la sesión con prioridad recibe su línea y su espera, y una sin
+# prioridad queda detrás de esa espera. Sin --org ni valores por defecto, la organización sale del origin de la carpeta.
+# 🔴 Falla con: armar la clave del repo sólo con las tres banderas o con ninguna
+PARCIAL='az repos pr create -p Totora -r FrontEnd --target-branch main --title t --source-branch'
+mkdir -p "$TMP/azcfg/azuredevops"
+printf '[defaults]\norganization = https://dev.azure.com/acme\n' > "$TMP/azcfg/azuredevops/config"
+rc=$(AZURE_CONFIG_DIR="$TMP/azcfg" AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$PARCIAL wt/prio" "$TMP/clon-ses-prio")
+{ [ "$rc" -eq 2 ] && grep -q "tu tarea tiene prioridad (modo Urgencia)" "$TMP/err.txt" && [ -f "$ESPERAS/$HUELLA-ses-prio.json" ]; } \
+  && ok "T21 @story-9.12 @ac-21 sin --org (la de los valores por defecto de az): la línea y la espera" || no "T21 🔴 sin --org no vio la prioridad ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
+rc=$(AZURE_CONFIG_DIR="$TMP/azcfg" AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$PARCIAL feat/otra" "$TMP")
+{ [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
+  && ok "T22 @story-9.12 @ac-22 sin --org, una sin prioridad queda detrás de la espera" || no "T22 🔴 sin --org abrió delante de la prioridad ($rc): $(head -c 200 "$TMP/err.txt")"
+rc=$(AZURE_CONFIG_DIR="$TMP/sin-azcfg" AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$PARCIAL feat/otra" "$TMP/clon-ses-prio2")
+{ [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
+  && ok "T22 sin --org ni valores por defecto, la organización sale del origin de la carpeta" || no "T22 🔴 sin valores por defecto no armó la clave ($rc): $(head -c 200 "$TMP/err.txt")"
+rm -f "$ESPERAS/$HUELLA-ses-prio.json"
+# un pedido abierto con la capa de plataforma (`platform.js change-request open --repo dueño/repo`) también ve la espera
+# 🔴 Falla con: pasarle a originOf el repo de la capa sin su plataforma
+HUELLA_OTRO="$(node -e 'console.log(require("crypto").createHash("sha256").update("github/acme/otro").digest("hex").slice(0,16))')"
+printf '{"sid":"ses-prio3","origen":"github/acme/otro","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA_OTRO-ses-prio3.json"
+printf '#!/bin/sh\necho "gh de mentira: sin red" >&2\nexit 1\n' > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "node $AQUI/scripts/lib/platform/platform.js change-request open --repo acme/otro --args '{\"sourceBranch\":\"feat/otra\",\"targetBranch\":\"main\"}'" "$TMP")
+rm -f "$TMP/bin/gh" "$ESPERAS/$HUELLA_OTRO-ses-prio3.json"
+{ [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
+  && ok "T22 un pedido abierto con la capa de plataforma queda detrás de la espera" || no "T22 🔴 la capa de plataforma abrió delante de la prioridad ($rc): $(head -c 200 "$TMP/err.txt")"
+# las fichas de prioridad ilegibles: la espera de la otra no cuenta esta vez, se dice y no se borra
+# 🔴 Falla con: tomar «no pude leer» como «ya no tiene prioridad» y borrar la espera válida
+printf '{"sid":"ses-prio","origen":"azure/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"
+VIGENTES="$ESTADO912/work-mode-choices/vigentes"
+chmod 000 "$VIGENTES"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
+chmod 755 "$VIGENTES"
+{ [ "$rc" -eq 0 ] && [ -f "$ESPERAS/$HUELLA-ses-prio.json" ] && grep -q "no cuenta esta vez" "$TMP/err.txt"; } \
+  && ok "T23 con las fichas ilegibles, la espera no cuenta, se dice y queda" || no "T23 🔴 borró la espera o se calló ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
+rm -f "$ESPERAS/$HUELLA-ses-prio.json"
 # la carpeta de las esperas ilegible: se dice y no frena
 chmod 000 "$ESPERAS"
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")

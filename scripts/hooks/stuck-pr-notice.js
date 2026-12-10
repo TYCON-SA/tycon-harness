@@ -483,8 +483,15 @@ function retencion({ dir, casa = os.homedir(), repos, leidas, ahora = Date.now()
       if (!pr.prioridad) continue;
       const k = `${base}#${p.number}`;
       out.prioridades[k] = { nombre: pr.nombre };
-      if (!listoParaEntrar(p)) continue;
       const antes = previo[k];
+      // GitHub todavía calcula si se puede mezclar: no es un cambio de estado, sigue con su hora (como verdesSinEntrar)
+      const calculando = p.mergeStateComputing === true || p.mergeState === 'unknown';
+      if (calculando && antes && Number.isFinite(Date.parse(antes.listoDesde)) && p.inQueue !== true) {
+        estado[k] = antes;
+        candidatos.push({ number: p.number, nombre: pr.nombre, desdeFicha: pr.desde, listoMs: ahora - Date.parse(antes.listoDesde), nodeId: ID_PEDIDO.test(String(p.nodeId || '')) ? String(p.nodeId) : null });
+        continue;
+      }
+      if (!listoParaEntrar(p)) continue;
       const desde = antes && Number.isFinite(Date.parse(antes.listoDesde)) ? antes.listoDesde : new Date(ahora).toISOString();
       estado[k] = { listoDesde: desde };
       candidatos.push({ number: p.number, nombre: pr.nombre, desdeFicha: pr.desde, listoMs: ahora - Date.parse(desde), nodeId: ID_PEDIDO.test(String(p.nodeId || '')) ? String(p.nodeId) : null });

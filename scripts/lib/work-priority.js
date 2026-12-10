@@ -63,10 +63,15 @@ function originOf(x) {
   if (m) return `github/${limpio(m[1])}/${limpio(m[2])}`;
   m = u.match(/^https?:\/\/(?:[^@/]+@)?dev\.azure\.com\/([^/]+)\/([^/]+)\/_git\/([^/?#]+?)\/?$/i);
   if (m) return `azure/${limpio(m[1])}/${limpio(m[2])}/${limpio(sinGit(m[3]))}`;
-  m = u.match(/^(?:ssh:\/\/)?(?:[^@/]+@)?ssh\.dev\.azure\.com[:/]v3\/([^/]+)\/([^/]+)\/([^/?#]+?)\/?$/i);
+  // la dirección corta, sin proyecto: Azure la da cuando el proyecto se llama como el repo
+  m = u.match(/^https?:\/\/(?:[^@/]+@)?dev\.azure\.com\/([^/]+)\/_git\/([^/?#]+?)\/?$/i);
+  if (m) return `azure/${limpio(m[1])}/${limpio(sinGit(m[2]))}/${limpio(sinGit(m[2]))}`;
+  m = u.match(/^(?:ssh:\/\/)?(?:[^@/]+@)?(?:ssh\.dev\.azure\.com|vs-ssh\.visualstudio\.com)(?::22)?[:/]v3\/([^/]+)\/([^/]+)\/([^/?#]+?)\/?$/i);
   if (m) return `azure/${limpio(m[1])}/${limpio(m[2])}/${limpio(sinGit(m[3]))}`;
   m = u.match(/^https?:\/\/(?:[^@/]+@)?([^./]+)\.visualstudio\.com\/(?:defaultcollection\/)?([^/]+)\/_git\/([^/?#]+?)\/?$/i);
   if (m) return `azure/${limpio(m[1])}/${limpio(m[2])}/${limpio(sinGit(m[3]))}`;
+  m = u.match(/^https?:\/\/(?:[^@/]+@)?([^./]+)\.visualstudio\.com\/(?:defaultcollection\/)?_git\/([^/?#]+?)\/?$/i);
+  if (m) return `azure/${limpio(m[1])}/${limpio(sinGit(m[2]))}/${limpio(sinGit(m[2]))}`;
   return null;
 }
 
@@ -189,11 +194,15 @@ function ramaDeCarpeta(dir) {
   } catch (_) { return null; }
 }
 
-/** ¿La sesión está viva? La anota Claude Code en `sessions/<pid>.json` con su `sessionId` y su `pid`. */
+/**
+ * ¿La sesión está viva? Una de Claude Code está en `sessions/<pid>.json` con su `sessionId` y un `pid` vivo; una de
+ * Codex, en la base de Codex con actividad dentro de la ventana con que la coordinadora la cuenta viva
+ * (`codexThreads` y `CODEX_IDLE_MS` de coordination.js, que se cargan sólo si la de Claude Code no aparece).
+ */
 function sesionViva(casa, sid) {
   const dir = path.join(claudeDir(casa), 'sessions');
   let nombres = [];
-  try { nombres = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (_) { return false; }
+  try { nombres = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (_) { nombres = []; }
   for (const n of nombres) {
     let s;
     try { s = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch (_) { continue; }
@@ -202,7 +211,11 @@ function sesionViva(casa, sid) {
     if (!Number.isInteger(pid) || pid <= 0) continue;
     try { process.kill(pid, 0); return true; } catch (e) { if (e.code === 'EPERM') return true; }
   }
-  return false;
+  try {
+    const C = require(path.join(__dirname, '..', 'tools', 'coordination.js'));
+    const ahora = Date.now();
+    return C.codexThreads(path.join(casa, '.codex'), []).some((c) => c.id === String(sid) && c.last && ahora - c.last < C.CODEX_IDLE_MS);
+  } catch (_) { return false; }
 }
 
 const resultado = (f, desde, extra = {}) => ({ prioridad: f.prioridad === true, modo: f.modo, nombre: f.nombre, desde, ...extra });

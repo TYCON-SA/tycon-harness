@@ -1634,6 +1634,27 @@ test('R4 StuckPr_ConPrioridad_AutoMerge_YaEntro @story-9.12 @ac-19', () => {
 });
 
 // 🔴 mutación: soltar la retención del repo entera cuando entra el primero deja al 882 encolarse antes que el 901 con prioridad.
+// 🔴 mutación: tomar «GitHub todavía calcula» como «dejó de estar listo» vuelve a cero la hora y retiene de más.
+test('R6 StuckPr_ConPrioridad_LecturaCalculando_NoReiniciaLaHora @story-9.12 @ac-19', () => {
+  const t0 = Date.now() - 2 * 3600000;
+  const w = mundo([]);
+  conPrioridad(w.home, 'fix/900', 'Urgencia', t0 - 2 * 60000);
+  const dir = stateDir(w.home);
+  fs.mkdirSync(dir, { recursive: true });
+  const leer = (p) => ({ 'acme/harness': { ok: true, value: [p, listo(1039, { sourceCommit: OID(1039) })] } });
+  const paso = (t, p) => SPN().retencion({ dir, casa: w.home, repos: [ghRepo], leidas: leer(p), ahora: t });
+  paso(t0, conPrio());
+  // a los 40 minutos GitHub todavía calcula: sigue reteniendo, con la hora de antes
+  const calculando = paso(t0 + 40 * 60000, conPrio({ mergeState: 'unknown', mergeStatus: 'UNKNOWN', mergeStateComputing: true }));
+  assert.strictEqual((calculando.porRepo['acme/harness'] || {}).number, 900);
+  const guardado = JSON.parse(fs.readFileSync(path.join(dir, 'priority-prs.json'), 'utf8'));
+  assert.strictEqual(Date.parse(guardado['acme/harness#900'].listoDesde), t0);
+  // a la hora y diez, limpio otra vez: ya no retiene y lo dice
+  const despues = paso(t0 + 70 * 60000, conPrio());
+  assert.strictEqual(despues.porRepo['acme/harness'], undefined, JSON.stringify(despues.porRepo));
+  assert.ok(despues.lineas.some((l) => /el pedido 900 con prioridad lleva una hora listo sin encolar/.test(l)), despues.lineas.join('\n'));
+});
+
 test('R5 StuckPr_DosConPrioridad_ElPrimeroEntro_RetieneElSiguiente @story-9.12 @ac-17 @ac-19', () => {
   const w = mundo([]);
   const ahora = Date.now();
