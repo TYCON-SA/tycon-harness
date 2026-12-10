@@ -2241,6 +2241,11 @@
     },
     {
       "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/marker-clear-usage.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/repo-attrib.test.js",
       "requiere": []
     },
@@ -2984,6 +2989,11 @@
       "requiere": []
     },
     {
+      "raiz": "arnes",
+      "ruta": "tests/guard-record-vocabulary.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Parte 1 de 8 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
       "raiz": "arnes",
       "ruta": "tests/safety-escape.p1.test.js",
@@ -3041,6 +3051,11 @@
       "__nota": "el examen de revisores encuentra los revisores donde el arnés los instala, también en una máquina sólo con Codex.",
       "raiz": "arnes",
       "ruta": "tests/advisor-runner-agents-dir.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/advisor-runner-usage.test.js",
       "requiere": []
     },
     {
