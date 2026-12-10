@@ -223,6 +223,19 @@ test('T8 TestChanged_Salida_LosCincoCodigos @story-10.3 @ac-7', () => {
   assert.equal(mal.status, 2);
 });
 
+test('T8b TestChanged_ErrorPropio_NoMedidoNoRojo @story-10.3 @ac-7 — un error del comando sale 77, no 1', (t) => {
+  // un clon del arnés con la lista de suites rota: el comando no puede ni empezar, y eso no es un rojo de las pruebas
+  const T = tmpDir(t, 'tc-roto-');
+  git(T, ['init', '-q', '-b', 'main']);
+  for (const [f, txt] of [['scripts/ci/suites-for-change.js', ''], ['scripts/tests/suites.json', '{ roto'], ['scripts/tests/portable-suites.test.sh', '']]) {
+    fs.mkdirSync(path.dirname(path.join(T, f)), { recursive: true });
+    fs.writeFileSync(path.join(T, f), txt);
+  }
+  const r = spawnSync(process.execPath, [GUION, '--repo', T], { encoding: 'utf8', env: { ...envGit(), HOME: T } });
+  assert.equal(r.status, 77, r.stderr);
+  assert.match(r.stderr, /no medido/);
+});
+
 test('T9 TestChanged_Rojo_NombraLaSuiteYComoCorrerlaSola @story-10.3 @ac-8', () => {
   const d = deps({ runPortables: (only) => ({ code: 1, green: [], red: [{ ruta: only[0], tail: 'AssertionError: esperaba 2' }] }) });
   const r = tc.runAll(OPTS, d);
