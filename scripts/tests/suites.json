@@ -2225,6 +2225,17 @@
       ]
     },
     {
+      "__nota": "La bajada del buzón que corta por su tope (de tiempo, o de conversaciones) dice cuántos archivos faltan y que la pasada siguiente sigue, y la línea de comandos sale 3 en vez de 0; la pasada siguiente baja lo que faltaba y sale 0, entera. Almacén falso; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/download-runs-cut.test.js",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/metrics/**",
+        "scripts/site/**",
+        "scripts/nightly/dashboard/**"
+      ]
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/download-runs-open.test.js",
       "requiere": []
@@ -5370,6 +5381,12 @@
       "__nota": "La cabecera de Ejecuciones en el sitio: el sello con la versión del sitio (o «desconocida») y el encabezado que nombra dónde están las seis preguntas. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/runs-site-stamp.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "La vista de Ejecuciones armada desde la copia instalada (una versión bajada, sin git) dice el commit de su manifiesto, no «commit desconocido»; y el filtro de fechas llega hasta el día actual del navegador (el más nuevo entre ése y la última ejecución). Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/runs-header-commit-range.test.js",
       "requiere": []
     },
     {

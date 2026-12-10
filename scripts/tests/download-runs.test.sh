@@ -257,7 +257,13 @@ T="${BASE}/t10c"; buzon "${T}/b"; config "${T}/cfg.json"; az_doble "${T}" token;
 i=0; while [ "${i}" -lt 80 ]; do blob "${T}/b" "maq-z/7.$(printf %02d ${i})-2026-09-07T0500.json" 200; i=$((i+1)); done
 bajar "${T}" "${T}/bin/az" --budget-ms 200
 BJ=$(campo "${T}" bajados); ST=$(campo "${T}" sin_tiempo)
-[ "${RC}" -eq 0 ] && [ "${ST}" -gt 0 ] 2>/dev/null && [ "$((BJ + ST))" = "80" ] && ok "T10c tope chico: bajados ${BJ} + sin_tiempo ${ST} = 80" || mal "T10c rc=${RC} bajados=${BJ} sin_tiempo=${ST}"
+# 🔴 Falla con: salir 0 y sin motivo con la pasada cortada. Sale 3, «a medias», con cuántos faltan; la pasada siguiente
+#    baja el resto y sale 0, entera.
+[ "${RC}" -eq 3 ] && [ "$(campo "${T}" codigo)" = "3" ] && [ "${ST}" -gt 0 ] 2>/dev/null && [ "$((BJ + ST))" = "80" ] && campo "${T}" motivo | grep "quedan ${ST} archivo(s) pendiente(s)" > /dev/null && grep "a medias:" "${T}/err.txt" > /dev/null \
+  && ok "T10c tope chico: sale 3 a medias, bajados ${BJ} + sin_tiempo ${ST} = 80, con su motivo" || mal "T10c rc=${RC} codigo=$(campo "${T}" codigo) bajados=${BJ} sin_tiempo=${ST} motivo=$(campo "${T}" motivo)"
+rm -f "${T}/b/demora"; bajar "${T}" "${T}/bin/az"
+[ "${RC}" -eq 0 ] && [ "$(campo "${T}" completo)" = "true" ] && [ "$(campo "${T}" bajados)" = "${ST}" ] \
+  && ok "T10c la pasada siguiente baja los ${ST} que faltaban y sale 0, entera" || mal "T10c siguiente: rc=${RC} completo=$(campo "${T}" completo) bajados=$(campo "${T}" bajados) (faltaban ${ST})"
 T="${BASE}/t10d"; buzon "${T}/b"; config "${T}/cfg.json"; az_doble "${T}" token
 for p in ${PIDS}; do :; done; kill "${p}" 2>/dev/null; cerrado "$(cat "${T}/b/puerto")"
 bajar "${T}" "${T}/bin/az"
