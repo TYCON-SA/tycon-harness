@@ -206,7 +206,7 @@ function selftest() {
       decidir({ rojos: [], sinMedir: [{ id: 'a', salteado: true, motivo: 'engram no está en el PATH' }] }, null).accion === 'warn'],
     ['«no pude correr» por la herramienta que falta, sí', noPudoCorrer('Error: spawn claude ENOENT')],
     ['«no pude correr» por un 401 en una ruta o un archivo que falta, no',
-      !noPudoCorrer('/x/tycon-harness--wt-T401/agents\nError: ENOENT: no such file or directory, open \'agents/x.md\'')],
+      !noPudoCorrer('/x/arnes--wt-T401/agents\nError: ENOENT: no such file or directory, open \'agents/x.md\'')],
     ['un rojo de criterio SIN confirmación no frena (no se bloquea sobre una sospecha)',
       decidir({ rojos: [{ key: 'x', clase: 'criterio' }] }, null).accion === 'warn'],
     ['criterio + plomería juntos: sigue siendo criterio y se confirma',

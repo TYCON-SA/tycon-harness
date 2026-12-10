@@ -159,7 +159,7 @@ test('V11 NoPudoCorrer_AvisaYDejaPasar_UnaCaidaFrena', (t) => {
     assert.strictEqual(r.codigo, 0, r.texto);
     assert.match(r.texto, /no se pudo medir/);
   }
-  const caida = conMotorFalso(t, sinReporte("advisor-runner: los revisores salen de /x/tycon-harness--wt-T401/agents\nError: ENOENT: no such file or directory, open 'agents/x.md'"));
+  const caida = conMotorFalso(t, sinReporte("advisor-runner: los revisores salen de /x/arnes--wt-T401/agents\nError: ENOENT: no such file or directory, open 'agents/x.md'"));
   assert.strictEqual(caida.codigo, 1, caida.texto);
 });
 
