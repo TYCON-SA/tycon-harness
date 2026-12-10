@@ -998,8 +998,10 @@ function priorityHead(opts = {}) {
   if (!WPL().anyPriority({ casa: home, now })) return null;
   const s = status({ ...opts, home, now, noTranscripts: true, readMemory: MUTE_MEMORY });
   const pr = s.priorities || {};
-  const head = turnQueue(s, null, s.turnGrant).find((x) => pr[x.sid] && pr[x.sid].prioridad);
-  if (!head) return null;
+  // la cabeza de la fila, si tiene prioridad: la misma regla que el aviso y owner-wait. La que dejó vencer su «arrancá»
+  // pasó al final y ya no frena a la siguiente
+  const head = turnQueue(s, null, s.turnGrant)[0];
+  if (!head || !(pr[head.sid] && pr[head.sid].prioridad)) return null;
   return { sid: head.sid, session: head.session, nombre: pr[head.sid].nombre, desde: pr[head.sid].desde, what: head.what || null, pass: Boolean(head.pass) };
 }
 
@@ -2583,8 +2585,10 @@ function outsideWaitLines(opts, sid, s, working, cap, getBoard, problems) {
  * detenida, el renglón sale si hay lugar o memoria; la memoria que no se pudo medir no cuenta como libre.
  */
 function longQueueLines(opts, sid, s, queue, working, cap, getBoard, problems) {
-  if (queue.length < 2) { noteSaid(opts, sid, 'gate', '', problems); return []; }
-  const stop = queue.slice(1).map((w) => w.session);
+  // a una sesión con prioridad no se le pide parar
+  const pr = s.priorities || {};
+  const stop = queue.length < 2 ? [] : queue.slice(1).filter((w) => !(pr[w.sid] && pr[w.sid].prioridad)).map((w) => w.session);
+  if (!stop.length) { noteSaid(opts, sid, 'gate', '', problems); return []; }
   const stopText = stop.length === 1 ? stop[0] : `${stop.slice(0, -1).join(', ')} y ${stop[stop.length - 1]}`;
   const head = `Coordinación: ${queue.length} sesiones esperan el portón: pará ${stopText}`;
   const reopen = (s.stopped || [])[0];
@@ -2772,7 +2776,8 @@ function capNotice(opts = {}) {
   for (const w of s.suiteWaiting.filter((x) => x.sid !== sid && x.worked).sort((a, b) => a.since - b.since)) {
     lines.push(`Coordinación: ${w.session} anotó a las ${hhmm(w.since)} que espera turno y trabajó después: preguntale si sigue esperando.`);
   }
-  try { lines.push(...longQueueLines(opts, sid, s, queue, working, cap, getBoard, problems)); } catch (e) { problems.push(`la fila del portón larga (${e.code || e.message})`); }
+  // la fila larga del portón es la de la suite: las que esperan su pase no esperan el portón
+  try { lines.push(...longQueueLines(opts, sid, s, queue.filter((x) => !x.pass), working, cap, getBoard, problems)); } catch (e) { problems.push(`la fila del portón larga (${e.code || e.message})`); }
   try { lines.push(...outsideWaitLines(opts, sid, s, working, cap, getBoard, problems)); } catch (e) { problems.push(`las que esperan algo de afuera (${e.code || e.message})`); }
   lines.push(...greenPrLines(opts, problems));
   lines.push(...keeperLines(opts, problems));

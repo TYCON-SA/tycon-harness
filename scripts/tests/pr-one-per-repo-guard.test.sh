@@ -175,11 +175,11 @@ mkdir -p "$SES912"
 MUERTO="$(node -e 'console.log(require("child_process").spawnSync(process.execPath,["-e",""]).pid)')"
 sesion912(){ printf '{"pid":%s,"sessionId":"%s","name":"%s","nameSource":"user","status":"idle"}' "${3:-$$}" "$1" "$2" > "$SES912/$1.json"; }
 # un clon de FrontEnd en la rama de la sesión, y la ficha de su modo escrita por `record`
-prioridad912(){ # <sesion> <rama>
+prioridad912(){ # <sesion> <rama> [origin]
   local d="$TMP/clon-$1"
   git init -q -b main "$d" && git -C "$d" config user.email d@d && git -C "$d" config user.name d && git -C "$d" config commit.gpgsign false
   GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_DATE='2026-01-01T00:00:00Z' git -C "$d" -c maintenance.auto=false commit -q --allow-empty -m base && git -C "$d" checkout -q -b "$2"
-  git -C "$d" remote add origin https://dev.azure.com/acme/Totora/_git/FrontEnd
+  git -C "$d" remote add origin "${3:-https://dev.azure.com/acme/Totora/_git/FrontEnd}"
   node -e '
     const [root, casa, repo, sesion] = process.argv.slice(1);
     const p = require("path"); const fs = require("fs");
@@ -218,6 +218,9 @@ rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-ot
 { [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera para abrir su pedido en este repo: Prio, desde [0-9][0-9]:[0-9][0-9]" "$TMP/err.txt"; } \
   && ok "T22 una sesión sin prioridad frena con la espera de la que tiene prioridad, sin nada construyendo" || no "T22 🔴 la sin prioridad abrió ($rc): $(head -c 300 "$TMP/err.txt")"
 rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio2 "$FE wt/prio2" "$TMP/clon-ses-prio2")
+# 🔴 Falla con: salir con la espera de la primera antes de mirar la prioridad propia (la segunda no anota la suya)
+{ [ "$rc" -eq 2 ] && [ -f "$ESPERAS/$HUELLA-ses-prio2.json" ] && grep -q "espera para abrir su pedido en este repo: Prio," "$TMP/err.txt" && grep -q "tu tarea tiene prioridad (modo Urgencia)" "$TMP/err.txt"; } \
+  && ok "T22 la segunda con prioridad, frenada por la construcción, anota su espera y recibe su línea" || no "T22 🔴 la segunda no anotó su espera ($rc): $(ls "$ESPERAS") $(head -c 300 "$TMP/err.txt")"
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio2 "$FE wt/prio2" "$TMP/clon-ses-prio2")
 { [ "$rc" -eq 2 ] && grep -q "espera para abrir su pedido en este repo: Prio," "$TMP/err.txt"; } \
   && ok "T22 de dos esperas con prioridad, la más nueva espera a la más vieja" || no "T22 🔴 pasó la más nueva ($rc): $(head -c 300 "$TMP/err.txt")"
@@ -237,6 +240,13 @@ printf '{"sid":"ses-prio","origen":"azure/acme/totora/frontend","desde":"%s"}' "
 printf '{"sid":"ses-otra","origen":"azure/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-otra.json"
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
 { [ "$rc" -eq 0 ] && [ -z "$(ls "$ESPERAS")" ]; } && ok "T23 las esperas muertas, vencidas o sin prioridad se descartan y no frenan" || no "T23 🔴 frenó o quedaron esperas ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
+# la prioridad de un cambio de otro repo no cuenta en éste: frena por la construcción, sin línea ni espera
+# 🔴 Falla con: contar la prioridad de la sesión sin mirar el repo de su cambio
+sesion912 ses-prio3 Prio3
+prioridad912 ses-prio3 wt/prio3 https://github.com/acme/otro.git || no "T23 no pude dejar la ficha de otro repo con record"
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio3 "$FE wt/prio3" "$TMP")
+{ [ "$rc" -eq 2 ] && ! grep -q "tu tarea tiene prioridad" "$TMP/err.txt" && [ ! -f "$ESPERAS/$HUELLA-ses-prio3.json" ]; } \
+  && ok "T23 la prioridad de otro repo no cuenta: frena por la construcción, sin línea ni espera" || no "T23 🔴 contó la prioridad de otro repo ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
 # la carpeta de las esperas ilegible: se dice y no frena
 chmod 000 "$ESPERAS"
 rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")

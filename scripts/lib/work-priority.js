@@ -81,6 +81,31 @@ function escribirEntero(destino, obj) {
   return destino;
 }
 
+/**
+ * Borra de `dir` las fichas vencidas: las de `campo` (la hora de la elección) más de 12 horas antes de `hasta`, la hora de
+ * la ficha que se acaba de escribir. Un archivo que no se puede leer y lleva más de 12 horas sin tocarse también se va:
+ * si quedara, cada lectura lo diría para siempre. Sin esto la carpeta crece con cada cambio y cada lectura se hace lenta.
+ * Lo que no puede borrar lo deja: se intenta otra vez en la próxima escritura.
+ */
+function podar(dir, campo, hasta) {
+  let nombres;
+  try { nombres = fs.readdirSync(dir); } catch (_) { return; }
+  const ahora = Date.now();
+  for (const n of nombres) {
+    const f = path.join(dir, n);
+    let vencida = null;
+    if (n.endsWith('.json')) {
+      try {
+        const x = JSON.parse(fs.readFileSync(f, 'utf8'));
+        const t = Date.parse(x && x[campo]);
+        if (Number.isFinite(t) && Number.isFinite(hasta)) vencida = hasta - t > VIGENCIA_MS;
+      } catch (_) { /* ilegible: decide la hora del archivo */ }
+    } else if (!n.endsWith('.tmp')) continue;
+    if (vencida === null) { try { vencida = ahora - fs.statSync(f).mtimeMs > VIGENCIA_MS; } catch (_) { continue; } }
+    if (vencida) { try { fs.rmSync(f, { force: true }); } catch (_) { /* en la próxima */ } }
+  }
+}
+
 /** La huella de un cambio y su tanda: con `origen`, o con la carpeta si el repo no tiene `origin`. */
 function huella(origen, carpetaDelCambio, cambio, tanda) {
   return sha(`${origen == null ? `carpeta:${carpetaDelCambio}` : origen}\n${cambio}\n${tanda == null ? '' : tanda}`).slice(0, 16);
@@ -96,14 +121,18 @@ function writeChange(casa, { origen, carpeta: dir, sesion, reg, registro }) {
     sesion: sesion || null, modo: reg.modo, nombre: reg.nombre, prioridad: Boolean(reg.copia && reg.copia.priority === true),
     en: reg.en, registro, carpeta: dir,
   };
-  return escribirEntero(path.join(vigentesDir(casa), `${huella(ficha.origen, dir, ficha.cambio, ficha.tanda)}.json`), ficha);
+  const ruta = escribirEntero(path.join(vigentesDir(casa), `${huella(ficha.origen, dir, ficha.cambio, ficha.tanda)}.json`), ficha);
+  podar(vigentesDir(casa), 'en', Date.parse(ficha.en));
+  return ruta;
 }
 
 /** La ficha de una tarea propuesta que el dev contestó (todavía sin sesión). */
 function writeTask(casa, { id, encargo, modo, nombre, prioridad, desde, coordinadora }) {
   if (!/^[0-9a-f]{12}$/.test(String(id || ''))) throw new Error(`id de tarea inválido: ${id}`);
   const ficha = { version: VERSION, id, encargo: String(encargo || ''), modo, nombre, prioridad: prioridad === true, desde, coordinadora: coordinadora || null };
-  return escribirEntero(path.join(tareasDir(casa), `${id}.json`), ficha);
+  const ruta = escribirEntero(path.join(tareasDir(casa), `${id}.json`), ficha);
+  podar(tareasDir(casa), 'desde', Date.parse(ficha.desde));
+  return ruta;
 }
 
 /** Borra la ficha de una tarea (abierta o descartada). `true` si estaba. */
@@ -134,16 +163,25 @@ function leerCarpeta(dir, claves) {
   return { fichas, problemas };
 }
 
-/** La rama en que está la carpeta hoy, leída de su `HEAD` (sigue el `.git` de un worktree), o null. */
+/**
+ * La rama en que está la carpeta hoy, leída de su `HEAD` (sigue el `.git` de un worktree), o null. La carpeta puede ser
+ * una subcarpeta del repo: se sube hasta encontrar su `.git`.
+ */
 function ramaDeCarpeta(dir) {
   if (!dir) return null;
   try {
-    let git = path.join(dir, '.git');
+    let raiz = path.resolve(dir);
+    while (!fs.existsSync(path.join(raiz, '.git'))) {
+      const arriba = path.dirname(raiz);
+      if (arriba === raiz) return null;
+      raiz = arriba;
+    }
+    let git = path.join(raiz, '.git');
     const st = fs.statSync(git);
     if (st.isFile()) {
       const m = fs.readFileSync(git, 'utf8').match(/^gitdir:\s*(.+)\s*$/m);
       if (!m) return null;
-      git = path.resolve(dir, m[1].trim());
+      git = path.resolve(raiz, m[1].trim());
     }
     const head = fs.readFileSync(path.join(git, 'HEAD'), 'utf8').trim();
     const r = head.match(/^ref:\s*refs\/heads\/(.+)$/);
@@ -179,7 +217,8 @@ function ofSession(o = {}) {
   const now = ahoraDe(o);
   const sid = o.sid;
   const { fichas, problemas } = leerCarpeta(vigentesDir(casa), CLAVES_CAMBIO);
-  const problema = problemas.length ? `no pude leer la prioridad de ${sid} (${problemas.join('; ')})` : null;
+  // el mismo texto para cualquier sesión o pedido: quien junta los problemas dice cada archivo roto una sola vez
+  const problema = problemas.length ? `no pude leer fichas de prioridad (${problemas.join('; ')})` : null;
   if (!sid) return { ...NADA, problema };
   const suyas = fichas.filter((f) => f.sesion === sid && vigente(Date.parse(f.en), now));
   if (!suyas.length || !sesionViva(casa, sid)) return { ...NADA, problema };
@@ -193,7 +232,7 @@ function ofChange(o = {}) {
   const casa = casaDe(o);
   const now = ahoraDe(o);
   const { fichas, problemas } = leerCarpeta(vigentesDir(casa), CLAVES_CAMBIO);
-  const problema = problemas.length ? `no pude leer la prioridad de ${o.origen || 'un repo'} ${o.rama || ''} (${problemas.join('; ')})`.replace(/\s+\(/, ' (') : null;
+  const problema = problemas.length ? `no pude leer fichas de prioridad (${problemas.join('; ')})` : null;
   if (!o.origen || !o.rama) return { ...NADA, problema };
   const f = masNueva(fichas.filter((x) => x.origen === o.origen && x.cambio === o.rama && vigente(Date.parse(x.en), now)), (x) => Date.parse(x.en));
   return f ? { ...resultado(f, Date.parse(f.en)), sesion: f.sesion, problema } : { ...NADA, problema };

@@ -487,13 +487,13 @@ function retencion({ dir, casa = os.homedir(), repos, leidas, ahora = Date.now()
       const antes = previo[k];
       const desde = antes && Number.isFinite(Date.parse(antes.listoDesde)) ? antes.listoDesde : new Date(ahora).toISOString();
       estado[k] = { listoDesde: desde };
-      candidatos.push({ number: p.number, nombre: pr.nombre, desdeFicha: pr.desde, listoMs: ahora - Date.parse(desde) });
+      candidatos.push({ number: p.number, nombre: pr.nombre, desdeFicha: pr.desde, listoMs: ahora - Date.parse(desde), nodeId: ID_PEDIDO.test(String(p.nodeId || '')) ? String(p.nodeId) : null });
     }
     for (const c of candidatos.filter((x) => x.listoMs >= RETIENE_MS)) {
       out.lineas.push(`⚠️ el pedido ${c.number} con prioridad lleva una hora listo sin encolar: ya no retengo los demás de ${limpio(repo.repo, 60)}.`);
     }
     const head = wp.order(candidatos.filter((x) => x.listoMs < RETIENE_MS), (x) => ({ prioridad: true, desde: x.desdeFicha }))[0];
-    if (head) out.porRepo[base] = { number: head.number, nombre: head.nombre };
+    if (head) out.porRepo[base] = { number: head.number, nombre: head.nombre, nodeId: head.nodeId };
   }
   if (escribir) { try { escribirJson(archivo, estado); } catch (e) { out.problemas.push(`no pude guardar desde cuándo está listo cada pedido con prioridad (${e.code || e.message})`); } }
   return out;
@@ -917,12 +917,18 @@ function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env
   // los pedidos con prioridad y lo que retienen; si no se puede leer, se dice y no cuenta
   let ret = { prioridades: {}, porRepo: {}, lineas: [], problemas: [] };
   try { ret = retencion({ dir, casa: home, repos: declarados.repos, leidas: foto.lecturas, ahora: now }); } catch (e) { ret.problemas = [`no pude leer la prioridad de los pedidos (${limpio(e.message, 120)})`]; }
-  const { trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo });
+  let { trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo });
   // la foto vale FOTO_MS: uno que entró a la cola después de ella saldría como afuera en cada turno. Antes de decirlo se
   // pregunta por la cola de esos (una consulta); si no contesta, se avisa como antes
   const aConfirmar = segunLaFoto.filter((t) => t.nodeId).map((t) => t.nodeId);
   let cola = null;
   if (aConfirmar.length) { try { cola = enLaCola(aConfirmar); } catch { cola = null; } }
+  // el pedido con prioridad que ya entró a la cola no retiene más a los de su repo: vuelven a pedir que los encolen
+  const soltar = cola ? Object.keys(ret.porRepo).filter((b) => ret.porRepo[b].nodeId && cola.get(ret.porRepo[b].nodeId) === true) : [];
+  if (soltar.length) {
+    for (const b of soltar) delete ret.porRepo[b];
+    ({ trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo }));
+  }
   const trabados = cola ? segunLaFoto.filter((t) => !(t.nodeId && cola.get(t.nodeId) === true)) : segunLaFoto;
   let problem = sinLeer.length ? avisoSinLeer(dir, sinLeer, tree, now) : null;
   try { escribirJson(relojArchivo, estado); } catch (e) { problem = `no pude guardar desde cuándo está verde cada pedido (${e.code || e.message})`; }

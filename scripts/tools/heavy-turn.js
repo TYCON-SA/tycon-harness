@@ -536,7 +536,12 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
   if (r.error) return { ok: false, code: 2, message: r.error };
   // una sesión con prioridad en la fila: el «arrancá» va primero para ella
   const p = priorityGate({ home, env, arnes, now, priorityHead });
-  if (p.head && p.head.sid !== r.sid) return { ok: false, code: 2, message: `${priorityText(p.head)}: el «arrancá» va primero para ella (heavy-turn.js grant --to ${p.head.sid})` };
+  // a la que espera su pase no le sirve el «arrancá»: le sirve una reserva
+  if (p.head && p.head.sid !== r.sid) {
+    return { ok: false, code: 2, message: p.head.pass
+      ? `${priorityText(p.head)}: el turno va primero para su pase (heavy-turn.js reserve --for "pase adversarial" --to ${p.head.sid})`
+      : `${priorityText(p.head)}: el «arrancá» va primero para ella (heavy-turn.js grant --to ${p.head.sid})` };
+  }
   writeWhole(grantFile(home), { to: r.sid, by, at: now });
   return { ok: true, code: 0, message: `«arrancá» para ${sessionName(home, r.sid)}: el turno libre es suyo por ${GRANT_MS / 60000} min${p.problem ? ` (no pude mirar la prioridad de la fila: ${p.problem})` : ''}` };
 }
@@ -559,7 +564,9 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   // una sesión con prioridad esperando turno (de suite o de pase): la reserva es para ella
   const pg = priorityGate({ home, env, arnes, now, priorityHead });
   if (pg.head && !(para && para.sid === pg.head.sid)) {
-    return { ok: false, code: 2, message: `${priorityText(pg.head)}: el turno es para ${oneLine(pg.head.session)}. Reservaselo con heavy-turn.js reserve --for "${oneLine(what)}" --to ${pg.head.sid}` };
+    // la reserva que se propone es para lo que espera ella, no para lo que pidió quien llama
+    const suyo = pg.head.pass ? 'pase adversarial' : (pg.head.what || what);
+    return { ok: false, code: 2, message: `${priorityText(pg.head)}: el turno es para ${oneLine(pg.head.session)}. Reservaselo con heavy-turn.js reserve --for "${oneLine(suyo)}" --to ${pg.head.sid}` };
   }
   const running = holders({ home, now });
   if (running.length) return { ok: false, code: BUSY_EXIT, message: `No reservo: ya corre ${running.map(describe).join(' y ')}. La reserva no la pisa: esperá que termine.` };
@@ -583,7 +590,7 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   const replaced = foreign
     ? `; reemplaza la de «${oneLine(foreign.what)}» de ${reserveWho(home, foreign)}${gone ? ', cuya sesión ya se cerró' : ': avisale que ya no tiene el turno'}`
     : prev && reserveOwner(prev) !== owner ? `; reemplaza tu reserva para «${oneLine(prev.what)}»` : '';
-  return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min${replaced}` };
+  return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min${replaced}${pg.problem ? ` (no pude mirar la prioridad de la fila: ${pg.problem})` : ''}` };
 }
 
 /** Suelta la reserva; la suelta la coordinadora, la sesión que la puso o la sesión para la que es (@T-580). */

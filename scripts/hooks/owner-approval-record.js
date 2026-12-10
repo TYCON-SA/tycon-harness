@@ -253,7 +253,10 @@ function atender(evento, { casaDe = () => require(path.join(LIB, 'real-home.js')
     }
   }
   // la ficha de prioridad de cada tarea propuesta que el dev contestó: apagada mientras los modos lo estén
-  for (const aviso of fichasDeTareas(casa, anotados).problemas) { anotarFalla(casa, aviso); sinEscribir.push(aviso); }
+  // una excepción acá no corta los avisos de los clicks sin anotar ni el del click tardío: se anota como una falla más
+  let deTareas;
+  try { deTareas = fichasDeTareas(casa, anotados).problemas; } catch (e) { deTareas = [`no pude dejar la ficha de prioridad de las tareas contestadas (${String((e && e.message) || e).slice(0, 120)})`]; }
+  for (const aviso of deTareas) { anotarFalla(casa, aviso); sinEscribir.push(aviso); }
   const tarde = clickTardio(casa, rs);
   const avisos = [...sinEscribir, ...(tarde ? [tarde] : [])];
   // a mano y de una vez: main sale con process.exit, que en un tubo de Mac puede cortar una escritura pendiente

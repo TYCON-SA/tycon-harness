@@ -1473,4 +1473,9 @@ test('T14 HeavyTurn_Reserve_PrioridadPrimero @story-9.12 @ac-14: con una sesión
   const cli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'), 'reserve', '--for', 'revisores'], { env: { ...machineEnv(m2), CLAUDE_CODE_SESSION_ID: COORD }, encoding: 'utf8' });
   assert.strictEqual(cli.status, 2, `${cli.stdout}${cli.stderr}`);
   assert.match(cli.stderr, /el turno es para Pri/);
+  // 🔴 mutación: proponer la reserva con el motivo de quien llama («revisores») o un «arrancá» para la que espera su pase
+  assert.match(cli.stderr, /reserve --for "pase adversarial" --to s-pri/);
+  const g = HT.grant({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, to: 's-uma' });
+  assert.strictEqual(g.code, 2, g.message);
+  assert.match(g.message, /el turno va primero para su pase \(heavy-turn\.js reserve --for "pase adversarial" --to s-pri\)/);
 });

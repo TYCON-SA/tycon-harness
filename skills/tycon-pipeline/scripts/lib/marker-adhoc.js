@@ -844,7 +844,7 @@ function cmdAdhoc(sub, payloadJson) {
       try { WMC = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { WMC = null; }
       // la carpeta del cambio es la de la sesión destino (o la de --repo), no la del proceso que corre el comando
       const modo = modoAlAbrir({ WMC, repo: carpetaDeLaLista, quienLlama: estado.SID, destino });
-      if (modo) console.error(modo.ok ? `modo de trabajo: registrado «${modo.registro.nombre}»` : `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}`);
+      if (modo) console.error(modo.ok ? `modo de trabajo: registrado «${modo.registro.nombre}»${modo.motivo_ficha ? ` — ${modo.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}` : `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}`);
     }
     process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
     // el aviso de las pruebas, al abrir y no recién al guardar; por la salida de errores: el JSON queda igual (@story-8.319)

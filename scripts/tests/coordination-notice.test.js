@@ -2604,3 +2604,50 @@ test('T12 CapNotice_FilaDelTurno_PrioridadPrimero @story-9.12 @ac-12: las de pri
   waitNote(t2, 's-p950', 'Elegida950', 55);
   assert.deepStrictEqual(C.turnQueue(C.status({ ...t2.opts, noTranscripts: true }), COORD, null).map((x) => x.session), ['SinPrioridad', 'Elegida950']);
 });
+
+const HT = require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
+/** Una sesión con prioridad, quieta, que debe su pase adversarial. */
+function owesPassWithPriority(t, sid, name, minutesAgo) {
+  bg(t, sid, name, minutesAgo);
+  marker(t, sid, { storyId: '9.99', adversarialGate: { run: true, files: ['a.js'] } });
+  chose(t, sid, 'Urgencia', mins(minutesAgo));
+}
+
+// 🔴 mutación: pasarle a la fila larga del portón la fila con las del pase vuelve «2 sesiones esperan el portón: pará …».
+test('R1 CapNotice_PaseConPrioridad_NoEsperaElPorton @story-9.12 @ac-12: las que esperan su pase no cuentan para la fila larga, y a una con prioridad no se le pide parar', () => {
+  const t = toy();
+  waitNote(t, 's-uma', 'Uma', 30);
+  owesPassWithPriority(t, 's-pri', 'Pri', 40);
+  const n = C.capNotice(t.opts) || '';
+  assert.doesNotMatch(n, /esperan el portón|pará/, n);
+  const t2 = toy();
+  owesPassWithPriority(t2, 's-pri', 'Pri', 40);
+  owesPassWithPriority(t2, 's-pri2', 'PriNueva', 20);
+  const n2 = C.capNotice(t2.opts) || '';
+  assert.doesNotMatch(n2, /esperan el portón|pará/, n2);
+  // tres en la fila de la suite, una con prioridad: sólo se les pide parar a las otras
+  const t3 = toy();
+  waitNote(t3, 's-sin', 'SinPrioridad', 60);
+  waitNote(t3, 's-p', 'ConPrioridad', 50);
+  waitNote(t3, 's-otra', 'Otra', 40);
+  chose(t3, 's-p', 'Urgencia', mins(70));
+  const n3 = C.capNotice({ ...t3.opts, readMemory: () => ({ pct: 50, why: null }) }) || '';
+  assert.match(n3, /3 sesiones esperan el portón: pará SinPrioridad y Otra/, n3);
+});
+
+// 🔴 mutación: buscar la primera con prioridad en toda la fila (y no sólo la cabeza) vuelve a negarle el «arrancá» a Uma.
+test('R2 PriorityHead_ArrancaVencido @story-9.12 @ac-13: la que dejó vencer su «arrancá» ya no frena a la siguiente', () => {
+  const t = toy();
+  waitNote(t, 's-uma', 'Uma', 30);
+  waitNote(t, 's-pri', 'Pri', 25);
+  chose(t, 's-pri', 'Urgencia', mins(40));
+  const env = { CLAUDE_CODE_SESSION_ID: COORD };
+  assert.strictEqual(C.priorityHead(t.opts).sid, 's-pri');
+  const dado = HT.grant({ home: t.home, arnes: t.arnes, env, to: 's-pri', now: mins(15) });
+  assert.strictEqual(dado.ok, true, dado.message);
+  // pasaron 15 minutos sin tomarlo: Pri pasa al final y la cabeza es Uma, sin prioridad
+  assert.strictEqual(C.priorityHead(t.opts), null);
+  assert.match(C.capNotice(t.opts), /dale el «arrancá» a Uma: heavy-turn\.js grant --to s-uma/);
+  const r = HT.grant({ home: t.home, arnes: t.arnes, env, to: 's-uma', now: NOW });
+  assert.strictEqual(r.ok, true, r.message);
+});

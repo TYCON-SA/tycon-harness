@@ -1603,6 +1603,22 @@ test('T25 StuckPr_ConPrioridad_RetencionTermina @story-9.12 @ac-19', () => {
   assert.ok(r.lines.includes('⚠️ el pedido 900 con prioridad lleva una hora listo sin encolar: ya no retengo los demás de harness.'), r.lines.join('\n'));
 });
 
+// 🔴 mutación: armar las líneas con la retención de la foto sin mirar la consulta en vivo deja al 882 con «esperá: primero el pedido 900».
+test('R3 StuckPr_ConPrioridad_YaEntro_SueltaLaRetencion @story-9.12 @ac-19', () => {
+  const w = mundo([]);
+  conPrioridad(w.home, 'fix/900');
+  const ahora = Date.now();
+  const dir = fotoDeLaCoordinadora(w, { 'acme/harness': { ok: true, value: [verde(882), conPrio()] } }, 1, ahora);
+  fs.writeFileSync(path.join(dir, 'green-prs.json'), JSON.stringify({ 'acme/harness#882': { estado: 'verde-sin-auto', punta: 'c882', vistoDesde: new Date(ahora - 12 * 60000).toISOString() } }));
+  // la foto ve al 900 afuera; la consulta en vivo dice que ya entró
+  const r = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora, enLaCola: (ids) => new Map(ids.map((id) => [id, id === 'PR_kw900'])) });
+  const l882 = r.lines.find((l) => /pedido 882 /.test(l));
+  assert.ok(l882, r.lines.join('\n'));
+  assert.doesNotMatch(l882, /esperá: primero el pedido 900/);
+  assert.match(l882, /encolalo con/);
+  assert.ok(!r.lines.some((l) => /pedido 900 /.test(l)), r.lines.join('\n'));
+});
+
 test('T20 StuckPr_ConPrioridad_NoSacaDeLaCola @story-9.12 @ac-20', () => {
   const w = mundo([]);
   conPrioridad(w.home, 'fix/900');

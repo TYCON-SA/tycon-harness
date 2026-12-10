@@ -299,13 +299,59 @@ test('T6 WorkPriority_OfSession_Condiciones @story-9.12 @ac-6', () => {
   fs.writeFileSync(path.join(vigentes(home2), 'rota.json'), '{ no es json');
   const r = wp.ofSession({ casa: home2, sid: 'ses-x', now: AHORA });
   assert.equal(r.prioridad, true, 'la que se lee sigue contando');
-  assert.match(r.problema, /no pude leer la prioridad de ses-x/);
+  assert.match(r.problema, /no pude leer fichas de prioridad \(rota\.json/);
+  assert.doesNotMatch(r.problema, /ses-x/, 'sin el nombre de la sesión: el mismo texto para todas');
   const home3 = casa({ vivas: ['ses-y'] });
   fs.mkdirSync(vigentes(home3), { recursive: true });
   fs.writeFileSync(path.join(vigentes(home3), 'rota.json'), '{ no es json');
   const r3 = wp.ofSession({ casa: home3, sid: 'ses-y', now: AHORA });
   assert.equal(r3.prioridad, false);
-  assert.match(r3.problema, /no pude leer la prioridad de ses-y/);
+  assert.match(r3.problema, /no pude leer fichas de prioridad/);
+});
+
+// 🔴 mutación: sin podar al escribir, las fichas de hace más de 12 horas (y el archivo roto viejo) quedan para siempre.
+test('R4 WorkPriority_PodaLasVencidas @story-9.12: al escribir una ficha se borran las vencidas y los archivos rotos viejos', () => {
+  const home = casa({ vivas: ['ses-a', 'ses-b'] });
+  const tree = perfil();
+  const a = repo({ rama: 'wt/a' });
+  const b = repo({ rama: 'wt/b' });
+  assert.equal(elegir({ home, dir: a, tree, sesion: 'ses-a', ahora: AHORA - 13 * HORA }).ok, true);
+  fs.writeFileSync(path.join(vigentes(home), 'rota-vieja.json'), '{ no es json');
+  const viejo = new Date(Date.now() - 13 * HORA);
+  fs.utimesSync(path.join(vigentes(home), 'rota-vieja.json'), viejo, viejo);
+  fs.writeFileSync(path.join(vigentes(home), 'rota-nueva.json'), '{ no es json');
+  assert.equal(fs.readdirSync(vigentes(home)).length, 3);
+  assert.equal(elegir({ home, dir: b, tree, sesion: 'ses-b', ahora: AHORA }).ok, true);
+  const quedan = fs.readdirSync(vigentes(home)).sort();
+  assert.equal(quedan.length, 2, quedan.join(', '));
+  assert.ok(quedan.includes('rota-nueva.json'), 'la rota reciente queda: puede ser de una escritura en curso');
+  assert.equal(WP().ofSession({ casa: home, sid: 'ses-b', now: AHORA }).prioridad, true);
+});
+
+// 🔴 mutación: callar la falla de la ficha deja a la sesión creyendo que eligió con prioridad.
+test('R5 WorkPriority_FichaSinEscribir_SeDice @story-9.12: si la ficha no se puede escribir, el registro queda y lo dice', () => {
+  const home = casa({ vivas: ['ses-f'] });
+  const dir = repo({ rama: 'wt/f' });
+  fs.mkdirSync(path.dirname(vigentes(home)), { recursive: true });
+  fs.writeFileSync(vigentes(home), 'un archivo donde va la carpeta');
+  const r = elegir({ home, dir, tree: perfil(), sesion: 'ses-f' });
+  assert.equal(r.ok, true, r.motivo);
+  assert.match(r.motivo_ficha, /no pude escribir la ficha de la prioridad/);
+  // las dos entradas que registran el modo lo muestran
+  for (const f of ['skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js']) {
+    assert.match(fs.readFileSync(path.join(ROOT, f), 'utf8'), /motivo_ficha \? ` — \$\{[a-z]+\.motivo_ficha\}: este cambio no tiene prioridad en ningún lado`/, f);
+  }
+});
+
+// 🔴 mutación: buscar el `.git` sólo en la carpeta de la ficha deja sin prioridad a un cambio registrado desde una subcarpeta.
+test('R6 WorkPriority_DesdeUnaSubcarpeta @story-9.12: un cambio registrado desde una subcarpeta del repo tiene prioridad', () => {
+  const home = casa({ vivas: ['ses-sub'] });
+  const dir = repo({ rama: 'wt/sub' });
+  const sub = path.join(dir, 'paquete', 'interno');
+  fs.mkdirSync(sub, { recursive: true });
+  assert.equal(WP().ramaDeCarpeta(sub), 'wt/sub');
+  assert.equal(elegir({ home, dir: sub, tree: perfil(), sesion: 'ses-sub' }).ok, true);
+  assert.equal(WP().ofSession({ casa: home, sid: 'ses-sub', now: AHORA }).prioridad, true);
 });
 
 /** La coordinadora propone, el dev contesta su cuadro y el gancho deja las fichas de las tareas. */

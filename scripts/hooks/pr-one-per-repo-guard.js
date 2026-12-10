@@ -357,28 +357,33 @@ function prioridadDelRepo(origen, construye) {
     let w;
     try { w = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { console.error(`[pr-uno-por-repo] no pude leer la espera ${n} (${e.code || 'no es JSON'}): no la cuento.`); continue; }
     const desde = Date.parse(w && w.desde);
-    const vale = w && w.origen === origen && typeof w.sid === 'string' && Number.isFinite(desde) && ahora - desde >= 0 && ahora - desde < 3600000
-      && WP.sesionViva(casa, w.sid) && WP.ofSession({ casa, sid: w.sid, now: ahora }).prioridad === true;
+    // la prioridad cuenta sólo en el repo de su cambio: la de otro repo no frena acá
+    const suya = w && typeof w.sid === 'string' ? WP.ofSession({ casa, sid: w.sid, now: ahora }) : null;
+    const vale = w && w.origen === origen && Number.isFinite(desde) && ahora - desde >= 0 && ahora - desde < 3600000
+      && suya && WP.sesionViva(casa, w.sid) && suya.prioridad === true && suya.origen === origen;
     if (!vale) { try { fs.rmSync(f, { force: true }); } catch { /* se vuelve a descartar en la próxima */ } continue; }
     validas.push({ sid: w.sid, desde });
   }
   validas.sort((a, b) => a.desde - b.desde);
   const primera = validas[0];
-  if (primera && primera.sid !== me) return { espera: { nombre: nombreDeSesion(primera.sid), desde: primera.desde }, linea: null };
-  const yo = prioridadMia();
+  const propia = prioridadMia();
+  const yo = propia && propia.origen === origen ? propia : null;
   const mia = me ? path.join(dir, `${h}-${me}.json`) : null;
-  if (yo && construye && mia) {
-    // la espera conserva el `desde` de la primera vez que frenó
-    if (!validas.some((v) => v.sid === me)) {
-      try {
-        fs.mkdirSync(dir, { recursive: true });
-        const tmp = `${mia}.${process.pid}.tmp`;
-        fs.writeFileSync(tmp, `${JSON.stringify({ sid: me, origen, desde: new Date(ahora).toISOString() })}\n`);
-        fs.renameSync(tmp, mia);
-      } catch (e) { console.error(`[pr-uno-por-repo] no pude anotar la espera con prioridad (${e.code || e.message}): los demás no la ven.`); }
-    }
-    return { espera: null, linea: `tu tarea tiene prioridad (modo ${String(yo.nombre || yo.modo).slice(0, 40)}): reintentá cuando termine esa construcción; mientras tanto este freno no deja abrir otro pedido sin prioridad en este repo` };
+  const antes = primera && primera.sid !== me ? primera : null;
+  // la sesión con prioridad frenada (por una construcción o por la espera de otra más vieja) anota la suya, que conserva
+  // el `desde` de la primera vez: así queda delante de las sin prioridad y detrás de la más vieja
+  if (yo && mia && (construye || antes) && !validas.some((v) => v.sid === me)) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const tmp = `${mia}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, `${JSON.stringify({ sid: me, origen, desde: new Date(ahora).toISOString() })}\n`);
+      fs.renameSync(tmp, mia);
+      (prioridadDelRepo.anotadas = prioridadDelRepo.anotadas || []).push(mia);
+    } catch (e) { console.error(`[pr-uno-por-repo] no pude anotar la espera con prioridad (${e.code || e.message}): los demás no la ven.`); }
   }
+  const linea = yo && construye ? `tu tarea tiene prioridad (modo ${String(yo.nombre || yo.modo).slice(0, 40)}): reintentá cuando termine esa construcción; mientras tanto este freno no deja abrir otro pedido sin prioridad en este repo` : null;
+  if (antes) return { espera: { nombre: nombreDeSesion(antes.sid), desde: antes.desde }, linea };
+  if (linea) return { espera: null, linea };
   // sin saber si algo construye (la consulta falló), la espera propia queda como está
   if (construye === false && mia) { try { fs.rmSync(mia, { force: true }); } catch { /* vence sola a la hora */ } }
   return nada;
@@ -565,6 +570,8 @@ try { perfil = require(require('path').join(__dirname, '..', 'lib', 'control-pro
 if (perfil.aviso) console.error(`[pr-uno-por-repo] ${perfil.aviso}`);
 if (!perfil.on) {
   console.error(`[pr-uno-por-repo] no freno: ${perfil.motivo}.`);
+  // la sesión abre su pedido: la espera que anotó esta vez no tiene que frenar a las demás
+  for (const f of prioridadDelRepo.anotadas || []) { try { fs.rmSync(f, { force: true }); } catch { /* vence sola a la hora */ } }
   constancia.anotar({ freno: 'pr-uno-por-repo', regla: 'pr-duplicado', veredicto: 'paso-por-perfil', cmd, sesion });
   process.exit(0);
 }
