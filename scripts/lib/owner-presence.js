@@ -74,6 +74,15 @@ const CONFIRMA_PASO_MS = 500;
 // el mensaje de la conversación es el de la hora que anotó el gancho, con este margen: uno igual de otra hora no lo prueba
 const MARGEN_MS = 30 * 1000;
 const sha = (t) => require('crypto').createHash('sha256').update(String(t)).digest('hex');
+// Un comando con barra: la conversación lo anota con sus etiquetas, y el gancho lo vio como `/comando argumentos`
+const ETIQUETA = (n) => new RegExp(`<${n}>([\\s\\S]*?)</${n}>`);
+const SOLO_ETIQUETAS = /^\s*(?:<(command-message|command-name|command-args)>[\s\S]*?<\/\1>\s*)+$/;
+function comoLoTipeo(t) {
+  if (!SOLO_ETIQUETAS.test(t)) return t;
+  const nombre = (ETIQUETA('command-name').exec(t) || [])[1];
+  if (!nombre || !nombre.startsWith('/')) return t;
+  return `${nombre} ${(ETIQUETA('command-args').exec(t) || [])[1] || ''}`.trim();
+}
 const textoDe = (r) => {
   const c = r && r.message && r.message.content;
   if (typeof c === 'string') return c;
@@ -81,23 +90,59 @@ const textoDe = (r) => {
   return c.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n');
 };
 
+// El texto llano de un mensaje: sin los bloques que la extensión del editor antepone (el archivo abierto, lo seleccionado)
+// si queda algo después de ellos, y con los espacios juntados. La conversación guarda esos bloques aparte, y unirlos no da
+// siempre el mismo texto que vio el gancho.
+const BLOQUE_DEL_EDITOR = /^\s*<([a-z][\w-]*)\b[^>]*>[\s\S]*?<\/\1>\s*/i;
+function llano(s) {
+  let t = String(s);
+  for (let m = BLOQUE_DEL_EDITOR.exec(t); m && t.slice(m[0].length).trim(); m = BLOQUE_DEL_EDITOR.exec(t)) t = t.slice(m[0].length);
+  return t.replace(/\s+/g, ' ').trim();
+}
+/** La huella del texto llano de un mensaje (`llano`): la que se compara cuando la del texto entero no coincide. */
+const huellaLlana = (texto) => sha(llano(texto));
+
+// Lo que la persona escribe mientras la sesión trabaja queda como un adjunto `queued_command`, no como un renglón `user`
+const textoDeBloques = (p) => (typeof p === 'string' ? p : Array.isArray(p) ? p.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n') : null);
+const enCola = (x) => x && x.type === 'attachment' && x.attachment && x.attachment.type === 'queued_command';
+
 /**
- * ¿La conversación anotó el mensaje (`huella`, el sha256 de su texto) como tipeado por la persona? `'si'`, `'no'` (lo anotó
- * como de un programa, o envuelto) o `'todavia'` (no está, o no se pudo leer). El criterio del «aprobado» escrito
- * (owner-approvals.js `TIPEADO`): origen humano, tipeado en la consola o la extensión, nunca envuelto.
+ * ¿La conversación anotó el mensaje (`huella`, el sha256 de su texto; `llana`, la de su texto llano) como tipeado por la
+ * persona? `'si'`, `'no'` (lo anotó como de un programa, o envuelto), `'todavia'` (no está) o `'ilegible'` (no se pudo
+ * leer la conversación). El criterio del «aprobado» escrito (owner-approvals.js `TIPEADO`): origen humano, tipeado en la
+ * consola o la extensión, nunca envuelto. Un turno que la conversación anota como no humano (`turnOrigin` programado, de
+ * otra sesión, de un aviso; un `wakeupSource` del despertador o de un cron) no es de la persona aunque traiga el origen
+ * humano. Un comando con barra queda anotado con sus etiquetas (`<command-name>`): se compara con el texto que vio el
+ * gancho (`/comando argumentos`), y cuenta sólo con turno humano. Lo que escribe mientras la sesión trabaja cuenta con el
+ * origen humano y `humanTurn` de su adjunto.
  */
-function mensajeDeLaPersona({ transcript, huella, desde }) {
+function mensajeDeLaPersona({ transcript, huella, llana, desde }) {
   if (!transcript || !huella) return 'todavia';
   const OA = require('./owner-approvals.js');
   let rs;
   try {
     rs = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'jsonl-lines.js'))
       .leerDesdeElFinal(transcript, { tope: true, hasta: (_r, hora) => Number.isFinite(hora) && hora < desde - MARGEN_MS });
-  } catch (_) { return 'todavia'; }
+  } catch (_) { return 'ilegible'; }
   const cerca = (x) => { const t = Date.parse(x && x.timestamp); return Number.isFinite(t) && Math.abs(t - desde) <= MARGEN_MS; };
-  const r = [...rs].reverse().find((x) => x && x.type === 'user' && cerca(x) && textoDe(x) !== null && sha(String(textoDe(x)).trim()) === huella);
+  const crudo = (x) => (enCola(x) ? textoDeBloques(x.attachment.prompt) : x && x.type === 'user' ? textoDe(x) : null);
+  const coincide = (x) => {
+    const t = crudo(x);
+    if (t === null || !cerca(x)) return false;
+    const tipeado = comoLoTipeo(t);
+    return sha(tipeado.trim()) === huella || (Boolean(llana) && huellaLlana(tipeado) === llana);
+  };
+  const r = [...rs].reverse().find(coincide);
   if (!r) return 'todavia';
-  const humano = r.isMeta !== true && r.origin && r.origin.kind === 'human' && (OA.TIPEADO[r.entrypoint] || []).includes(r.promptSource) && !OA.ENVUELTO.test(textoDe(r));
+  const texto = crudo(r);
+  if (r.wakeupSource || (r.turnOrigin !== undefined && r.turnOrigin !== 'human')) return 'no';
+  if (enCola(r)) {
+    const a = r.attachment;
+    return a.origin && a.origin.kind === 'human' && a.humanTurn === true && !OA.ENVUELTO.test(texto) ? 'si' : 'no';
+  }
+  if (r.isMeta === true || !r.origin || r.origin.kind !== 'human') return 'no';
+  const comando = comoLoTipeo(texto) !== texto;
+  const humano = comando ? r.turnOrigin === 'human' : (OA.TIPEADO[r.entrypoint] || []).includes(r.promptSource) && !OA.ENVUELTO.test(texto);
   return humano ? 'si' : 'no';
 }
 
@@ -120,8 +165,8 @@ async function horaPropia(estado, { esperaMs = CONFIRMA_MS } = {}) {
     let si = j.origen === 'cuadro';
     if (j.origen === 'mensaje') {
       for (let t = 0; ; t += CONFIRMA_PASO_MS) {
-        const v = mensajeDeLaPersona({ transcript: j.transcript, huella: j.huella, desde: at });
-        if (v !== 'todavia' || t >= esperaMs) { si = v === 'si'; break; }
+        const v = mensajeDeLaPersona({ transcript: j.transcript, huella: j.huella, llana: j.llana, desde: at });
+        if ((v !== 'todavia' && v !== 'ilegible') || t >= esperaMs) { si = v === 'si'; break; }
         await esperar(CONFIRMA_PASO_MS);
       }
     }
@@ -217,7 +262,7 @@ function avisar(o = {}) {
   return true;
 }
 
-module.exports = { CACHE, ENVIADO, VERIFICADO, IDO, CADA_MS, ESPERA_MS, sincronizar, otraMaquina, refrescar, avisar, horaPropia, mensajeDeLaPersona, sha };
+module.exports = { CACHE, ENVIADO, VERIFICADO, IDO, CADA_MS, ESPERA_MS, sincronizar, otraMaquina, refrescar, avisar, horaPropia, mensajeDeLaPersona, huellaLlana, sha };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

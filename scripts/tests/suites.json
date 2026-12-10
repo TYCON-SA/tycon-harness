@@ -6202,6 +6202,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.4 (T1 a T23 menos T17): el lint de corrección (scripts/ci/lint-baseline.js) contra su línea de base: lo nuevo frena, lo de antes no, la línea de base sube sólo a la vista, la instalación de las herramientas una vez por máquina (atómica, con tope, y en sólo lectura no instala), no medido nunca es verde, las reglas de la base mandan con --config-from, y el tramo del pre-commit. Repos de juguete y un npm de mentira; sin red. Las que necesitan ESLint lo toman de build/lint/node_modules (lo instala el workflow) o de la carpeta compartida de la máquina; sin ninguno salen NO MEDIDO.",
+      "raiz": "arnes",
+      "ruta": "tests/lint-baseline.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.40, el cierre (T48 y T49): lo que el paquete tiene PUBLICADO en npm. La versión del package.json está publicada con su constancia de procedencia y es la latest; con una sesión de npm, la cuenta pide el segundo factor también para escribir y la latest no es el marcador 0.0.0-stage. Sin red, con la versión sin aprobar o sin sesión: NO MEDIDO, nunca verde. Pide red: corre de noche, no en cada pedido.",
       "raiz": "arnes",
       "ruta": "tests/npm-published.test.js",

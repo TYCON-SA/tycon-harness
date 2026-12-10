@@ -2329,13 +2329,15 @@ test('BSW4 BackgroundTasks_ProcessesSampledAtMostOncePerMinute: dentro del minut
 test('T-445C4 MensajeTipeado_SeAnotaParaElSilencio @t-445 — cualquier sesión, la coordinadora y sin coordinadora; nunca el encargo de fondo', () => {
   const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
   const ultimo = (t) => OA.status({ estado: t.state, ahora: NOW, minutes: 20 }).lastTypedAt;
+  // cuenta cuando la conversación lo anota como tipeado por la persona, cerca de la hora del gancho
+  const tipeado = (hora) => ({ origin: { kind: 'human' }, promptSource: 'typed', entrypoint: 'cli', turnOrigin: 'human', timestamp: new Date(hora).toISOString() });
   // sin coordinadora: se anota igual
   const sin = conLista({ coord: false });
-  contesta(sin, 'ses-a', 'hola', charla(sin, 'ses-a', ['hola']));
+  contesta(sin, 'ses-a', 'hola', charla(sin, 'ses-a', ['hola'], tipeado(NOW)));
   assert.strictEqual(ultimo(sin), NOW);
   // la propia coordinadora también cuenta: el dueño le escribe a ella
   const con = conCoordinadora();
-  contesta(con, COORD, 'seguí', charla(con, COORD, ['seguí']), { now: NOW - 60000 });
+  contesta(con, COORD, 'seguí', charla(con, COORD, ['seguí'], tipeado(NOW - 60000)), { now: NOW - 60000 });
   assert.strictEqual(ultimo(con), NOW - 60000);
   // el encargo de una sesión de fondo no lo tipeó la persona
   const fondo = conLista({ coord: false });

@@ -426,5 +426,24 @@ mocha --spec=../**/*.test.js
 jest --test-path-pattern=../
 CASOS
 
+# el cartel de un freno, parado en una carpeta: imprime lo que el freno le dice a quien corrió el comando
+cartel() {
+  local entrada
+  entrada="$(node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", tool_input: { command: process.argv[1] }, cwd: process.argv[2] }))' "$1" "$2")"
+  printf '%s' "$entrada" | env -u TYCON_TEST_SCOPE_GUARD -u TYCON_FULL_SUITE HOME="$T" "$BASH" "$GUARD" 2>&1 >/dev/null
+}
+ARNES="$T/arnes"; COMUN="$T/comun"
+mkdir -p "$ARNES/scripts/tools" "$COMUN"
+git -C "$ARNES" init -q && : > "$ARNES/scripts/tools/test-changed.js"
+git -C "$COMUN" init -q
+
+# TestScopeGuard_Cartel_OfreceElComandoEnElArnes @story-10.3 @ac-22 — en el repo del arnés el cartel ofrece el comando
+if cartel 'npm test' "$ARNES" | grep -q 'node scripts/tools/test-changed.js'; then ok "en el arnés, el cartel ofrece test-changed.js"
+else mal "en el arnés, el cartel no ofrece test-changed.js"; fi
+
+# TestScopeGuard_Cartel_FueraDelArnesNoLoNombra @story-10.3 @ac-23 — en otro repo no lo nombra: ahí no existe
+if cartel 'npm test' "$COMUN" | grep -q 'test-changed'; then mal "fuera del arnés, el cartel nombra un comando que ahí no existe"
+else ok "fuera del arnés, el cartel no nombra test-changed.js"; fi
+
 echo "test-scope-guard: $PASA ok, $FALLA mal"
 [ "$FALLA" = "0" ]

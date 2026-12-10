@@ -17,6 +17,12 @@
 //      (scripts/lib/private-inventory.js; la prueba: private-inventory.test.js). Avisa y no frena: el privado sólo puede
 //      sumar un control nuevo después de que éste entra. Una comparación cortada (por su tope o por una señal) sí frena:
 //      no se sabe si miró algo.
+//   5. Dos que veía sólo el empuje (scripts/hooks/pre-push-repo-rules.js): toda prueba en scripts/tests/suites.json o
+//      declarada aparte (scripts/tests/suites-listed.test.js), y todo guion que una instrucción manda correr con `node`
+//      arranca por la guarda del piso de Node (scripts/tests/node-floor.test.js). Corren las dos suites tal cual, sobre
+//      una copia de lo que entra al commit, sólo si el commit trae una prueba, un guion o la lista de suites: el commit
+//      pasaba y el empuje fallaba. En el arnés (trae la lista blanca de publicación y la lista de suites), sin una de las
+//      dos no se pudo mirar.
 // La lógica de cada regla vive en su módulo y la usan la prueba y este freno: no hay una segunda copia que se separe.
 //
 // Rápido a propósito, porque corre en cada commit: una sola lectura del índice (`git cat-file --batch`) para todos los
@@ -90,6 +96,53 @@ function readIndex(root, rels) {
   return out;
 }
 
+// La regla 5: las dos suites del empuje, cuándo le tocan a un commit y qué dice cada una cuando sale en rojo.
+const PUSH_RULES = [
+  { suite: 'scripts/tests/suites-listed.test.js', fix: 'sumá la prueba a scripts/tests/suites.json (portable: `requiere: []`) o declarala en scripts/tests/suites-unlisted.json' },
+  { suite: 'scripts/tests/node-floor.test.js', fix: 'que el guion arranque por la guarda del piso de Node (scripts/lib/node-floor.js), justo después de \'use strict\'' },
+];
+const PUSH_RULES_TAIL = 12;
+function touchesPushRules(rel) {
+  return /^(scripts|skills|integrations|adapters|build)\/.+\.(c?js|mjs|sh)$/.test(rel)
+    || rel === 'scripts/tests/suites.json' || rel === 'scripts/tests/suites-unlisted.json';
+}
+const PUSH_RULES_CAP_MS = 60000;
+/**
+ * Las dos suites del empuje sobre lo que entra al commit: una copia del índice en una carpeta temporal (las dos recorren
+ * el disco; sobre el árbol, un borrador sin agregar frenaría y un renglón de suites.json sin agregar pasaría). Devuelve
+ * los hallazgos, o tira si no se pudo mirar: en el arnés falta una, se pasó de su tope o no se pudo copiar el índice.
+ */
+function pushRules(root) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'staged-push-rules-'));
+  try {
+    git(root, ['checkout-index', '-a', `--prefix=${tmp}/`]);
+    // el arnés con sus pruebas: la lista blanca de publicación y la lista de suites. Una copia parcial (los laboratorios
+    // de los ganchos traen la lista blanca sin scripts/tests/) no tiene las reglas que correr
+    const harness = fs.existsSync(path.join(tmp, 'scripts', 'publishing', 'allowlist.json'))
+      && fs.existsSync(path.join(tmp, 'scripts', 'tests', 'suites.json'));
+    const out = [];
+    // sin las variables que git le pone al gancho (llevarían un `git` de la suite al repo y no a la copia) ni las del
+    // arnés (la mandarían a medir otra carpeta)
+    const env = {};
+    for (const k of Object.keys(process.env)) if (!/^(GIT_|TYCON_)/.test(k) && k !== 'NODE_TEST_CONTEXT') env[k] = process.env[k];
+    for (const r of PUSH_RULES) {
+      if (!fs.existsSync(path.join(tmp, r.suite))) {
+        if (harness) throw new Error(`en el arnés el commit queda sin ${r.suite}, la regla del empuje que tiene que pasar (si el checkout está incompleto: git checkout ${r.suite})`);
+        continue;
+      }
+      const p = spawnSync(process.execPath, [r.suite], { cwd: tmp, env, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, input: '', timeout: PUSH_RULES_CAP_MS, killSignal: 'SIGKILL' });
+      if (p.error && p.error.code === 'ETIMEDOUT') throw new Error(`${r.suite} pasó su tope de ${PUSH_RULES_CAP_MS / 1000} s`);
+      if (p.error) throw new Error(`no pude correr ${r.suite}: ${p.error.message}`);
+      if (p.status === 0) continue;
+      const tail = `${p.stdout || ''}${p.stderr || ''}`.trimEnd().split('\n').slice(-PUSH_RULES_TAIL).map((l) => `        ${l}`).join('\n');
+      out.push(`${r.suite} — la regla del empuje sale en rojo sobre lo que entra al commit (código ${p.status === null ? p.signal : p.status}). Arreglo: ${r.fix}, y agregalo al commit. Sus últimas líneas:\n${tail}`);
+    }
+    return out;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 // Separadas por NUL (`-z`): sin eso git pone entre comillas una ruta con comillas, tabulador o barra invertida, aunque
 // core.quotePath esté apagado, y esa ruta no coincidiría con ninguna regla.
 function paths(out) { return String(out).split('\0').filter(Boolean); }
@@ -112,7 +165,8 @@ function main() {
     const catalogTouched = touched.some((r) => r === CATALOG_REL || r.startsWith('agents/')
       || r.startsWith('adapters/codex/agents/') || r === 'packs/clients/pack.json');
     const inventoryTouched = privateInventory.toca(touched);
-    if (!shs.length && !tests.length && !gone.length && !catalogTouched && !inventoryTouched) return 0;
+    const pushRulesTouched = touched.some((r) => touchesPushRules(r) || stable.isTestFile(r));
+    if (!shs.length && !tests.length && !gone.length && !catalogTouched && !inventoryTouched && !pushRulesTouched) return 0;
 
     const wanted = [...new Set([...shs, ...tests, ...(tests.length || gone.length ? stable.BASELINES : []), ...(catalogTouched ? [CATALOG_REL, THIN_LIST_REL] : [])])];
     const index = readIndex(root, wanted);
@@ -180,6 +234,9 @@ function main() {
         }
       }
     }
+
+    // 5. las dos reglas del empuje, antes del commit
+    if (pushRulesTouched) for (const f of pushRules(root)) findings.push(f);
 
     // 4. el inventario contra el pre-commit del privado: un aviso, nunca un hallazgo que frene
     if (inventoryTouched) {

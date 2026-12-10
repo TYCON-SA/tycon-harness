@@ -132,6 +132,10 @@ jobs:
           MOSTRAR="${DECISION:-corre entera, el guion no contestó}"
           echo "${MOSTRAR//[#:]/ }"
           if [ "${SALIO}" = 0 ] && [ "${DECISION%% *}" = "hereda" ]; then echo "hereda=si" >> "${GITHUB_OUTPUT}"; fi
+      # las herramientas de lint: versiones exactas del lock y ningún paquete corre código al instalarse.
+      # Las usan el paso lint de public-ci.sh (parte checks) y la suite del lint (en las partes de las portables)
+      - name: Las herramientas de lint, con las versiones fijas
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint
       - name: Los pasos de la CI pública que le tocan a esta parte
         env:
           INHERIT: ${{ steps.heredar.outputs.hereda }}

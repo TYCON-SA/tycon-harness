@@ -204,6 +204,18 @@ _scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + the connector's
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptscipublic-cish)
 
+## scripts/ci/lint-baseline.js
+
+_scripts/ci/lint-baseline.js + build/lint/_
+
+**What it is:** The harness lint, with correctness rules only, against a baseline: what was already there does not stop anything; what is new does.
+
+**Why it exists:** An undefined variable or a require of a missing file switch a brake off without warning: hooks let things through on an exception.
+
+**Who uses it:** The pre-commit, on what the commit brings (it installs the tools once per machine; if it cannot, it goes through saying «not reviewed»), and the `lint` step of `public-ci.sh`, with the base's rules.
+
+**Where it is tested:** `scripts/tests/lint-baseline.test.js` and `scripts/tests/public-ci.test.sh`
+
 ## scripts/ci/run-base-controls.sh
 
 _(scripts/ci/run-base-controls.sh + scripts/ci/controls-from-base.json + scripts/ci/bench-against-base.js + the `repo-lint` step of public-ci.sh with `--base`)_

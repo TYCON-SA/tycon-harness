@@ -65,7 +65,8 @@
  *   fast-path            el commit que sólo suma una constancia (T-737): en `checks` y en `windows-pr`, un paso
  *                        `heredar`, sólo en un pedido en `synchronize`, que corre `integrations/github/scripts/ci-fast-path.js` sacado de
  *                        la BASE con `git show` (nunca el del pedido) antes de cualquier código del pedido; el paso que
- *                        corre la parte sale verde sin correr nada sólo con su salida `hereda=si`. Qué parte puede
+ *                        corre la parte sale verde sin correr la parte sólo con su salida `hereda=si` (en `checks`,
+ *                        entre los dos sólo va la instalación de lint, tal cual). Qué parte puede
  *                        heredar y cuándo lo decide ese guion, no este archivo
  * …y la decimoséptima es la red:
  *   shape                las líneas de código del archivo son EXACTAMENTE las de `SHAPE` (abajo), en ese orden
@@ -188,6 +189,13 @@ const FAST_PATH_STEP = (job, cond = FAST_PATH_IF) => [
 const FAST_PATH_ENV = '          INHERIT: ${{ steps.heredar.outputs.hereda }}';
 const FAST_PATH_GUARD_BASH = '          if [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi';
 const FAST_PATH_GUARD_PWSH = "          if ($env:INHERIT -eq 'si') { Write-Output \"verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)\"; exit 0 }";
+// los pasos que pueden ir entre el que decide y el que corre la parte, por job: cada uno, entero y tal cual
+const FAST_PATH_BETWEEN = {
+  checks: [[
+    '      - name: Las herramientas de lint, con las versiones fijas',
+    '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
+  ]],
+};
 const FAST_PATH_JOBS = { checks: 'Node ${{ matrix.node }} · ${{ matrix.part }}', 'windows-pr': 'Windows en cada pedido · ${{ matrix.scenario }}' };
 const FAST_PATH_IFS = { checks: FAST_PATH_IF_CHECKS, 'windows-pr': FAST_PATH_IF };
 const READ_RUNS_PERMISSIONS = ['    permissions:', '      contents: read', '      actions: read'];
@@ -246,6 +254,8 @@ const SHAPE = [
   '        with:',
   '          node-version: ${{ matrix.node }}',
   ...FAST_PATH_STEP(FAST_PATH_JOBS.checks, FAST_PATH_IF_CHECKS),
+  '      - name: Las herramientas de lint, con las versiones fijas',
+  '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
   '      - name: Los pasos de la CI pública que le tocan a esta parte',
   '        env:',
   FAST_PATH_ENV,
@@ -1186,8 +1196,14 @@ const RULES = [
         const antes = steps.slice(0, steps.indexOf(step[0])).map((l) => l.body.replace(/@.*$/, ''));
         const permitido = id === 'checks' ? ['- uses: actions/checkout', '- uses: actions/setup-node'] : ['- uses: actions/checkout'];
         if (antes.join('|') !== permitido.join('|')) return `en el job \`${id}\` el paso que decide si se hereda va justo después de ${id === 'checks' ? 'checkout y setup-node' : 'checkout'}: antes no corre nada del pedido (línea ${step[0].n})`;
-        // el paso que corre la parte: el siguiente, con la salida del que decide y la salida temprana como primera línea
-        const sig = steps[steps.indexOf(step[0]) + 1];
+        // el paso que corre la parte: el siguiente, con la salida del que decide y la salida temprana como primera línea.
+        // Entre los dos sólo puede ir, en `checks`, la instalación de las herramientas de lint (sin token, con el lock y
+        // sin correr código al instalarse): la forma exacta de ese paso la fija SHAPE
+        let k = steps.indexOf(step[0]) + 1;
+        const entero = (st) => [st.raw, ...blockOf(lines, lines.indexOf(st)).map((l) => l.raw)].join('\n');
+        const entre = (FAST_PATH_BETWEEN[id] || []).map((p) => p.join('\n'));
+        while (steps[k] && entre.includes(entero(steps[k]))) k++;
+        const sig = steps[k];
         const cuerpo = sig ? blockOf(lines, lines.indexOf(sig)) : [];
         const run = cuerpo.findIndex((l) => l.body === 'run: |');
         const guard = id === 'checks' ? FAST_PATH_GUARD_BASH : FAST_PATH_GUARD_PWSH;

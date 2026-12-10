@@ -5,12 +5,13 @@
 # se crea sólo si pasan las dos.
 #   · checks_harness — lo que mira el árbol entero: el frontmatter de las stories, el portón de cierre, los frenos de
 #     claves enteras, de nombres y de historia interna, el mapa de renombres, el quoting de bash 3.2, la versión bajada,
-#     las reglas de la CI, el presupuesto de los bloques del CLAUDE.md, la versión pública del mapa del arnés y la
-#     paridad Claude↔Codex.
+#     las reglas de la CI, el lint de corrección, el presupuesto de los bloques del CLAUDE.md, la versión pública del
+#     mapa del arnés y la paridad Claude↔Codex.
 #   · checks_skills — lo que mira las skills y los revisores: los frenos de nombres con la fuente de las skills, las skills
 #     de terceros sin declarar, la paridad de un revisor tocado y su chequeo de vida.
 # La llama `.githooks/pre-commit`. Los cuerpos de las dos partes van sin sangría: las pruebas que cortan el tramo de un
-# control lo buscan hasta su `fi` de primer nivel. Un control que no puede mirar frena: no poder mirar no es verde. Un control que se
+# control lo buscan hasta su `fi` de primer nivel. Un control que no puede mirar frena: no poder mirar no es verde (la
+# única excepción, el lint de corrección sin sus herramientas, la dice su tramo). Un control que se
 # corre en cada commit tiene que ser barato: cada uno mira sólo si el commit trae lo suyo.
 set -uo pipefail
 
@@ -448,6 +449,36 @@ if [ "$CI_RULES_RC" = 1 ]; then
 elif [ "$CI_RULES_RC" != 0 ]; then
   echo "⛔ COMMIT RECHAZADO — no pude mirar las reglas que frena la CI pública (arriba dice por qué): no medido no es verde." >&2
   exit 1
+fi
+
+# ── El lint de corrección (ESLint, contra su línea de base) ──
+# Una variable sin definir, un require a un archivo que no está o una expresión que puede colgarse en un freno: frena
+# sólo lo nuevo, lo que la línea de base (build/lint/baseline.json) no tiene. Mira sólo los .js del alcance que trae el
+# commit, leídos del índice. Sin las herramientas las instala una vez por máquina; si no puede, el commit pasa diciendo
+# «no revisado»: es la única excepción a «no poder mirar frena», porque la CI lo mira siempre, con
+# su propio paso. Por eso en la CI (el paso repo-lint de public-ci.sh) este tramo no mira. En sólo lectura no instala.
+# Casos: scripts/tests/lint-baseline.test.js
+LINT="${TCG:-$REPO_ROOT}/scripts/ci/lint-baseline.js"
+if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/lint-baseline.js; then :
+elif [ -z "$(printf '%s\n' "$STAGED_ACMR" | grep -E '^(scripts|skills/tycon-pipeline/scripts|build|integrations)/.*\.c?js$' | grep -vE '(^|/)(tests?|fixtures|vendor|node_modules)/|\.test\.c?js$|\.workflow\.js$')" ]; then :
+elif [ "${GITHUB_ACTIONS:-}" = true ]; then
+  echo "▸ pre-commit: lint — en la CI lo mira el paso lint de public-ci.sh, sobre el árbol entero" >&2
+elif [ ! -f "$LINT" ]; then
+  if [ -f "$REPO_ROOT/scripts/publishing/allowlist.json" ]; then
+    echo "⛔ COMMIT RECHAZADO — no encontré $LINT, así que NO pude mirar el lint de corrección. No medido no es verde. Si el checkout está incompleto: git checkout scripts/ci/lint-baseline.js" >&2
+    exit 1
+  fi
+  echo "▸ pre-commit: sin el guion del lint ni lista blanca de publicación: no es el arnés; se saltea" >&2
+else
+  echo "▸ pre-commit: el lint de corrección de los .js que trae el commit…"
+  LINT_RO=""; if solo_lectura; then LINT_RO="--read-only"; fi
+  node "$LINT" check --staged --root "$REPO_ROOT" ${LINT_RO:+"$LINT_RO"}; LINT_RC=$?
+  if [ "$LINT_RC" = 1 ]; then
+    echo "⛔ COMMIT RECHAZADO — el lint encontró algo nuevo (arriba dice archivo, renglón y regla)." >&2
+    exit 1
+  elif [ "$LINT_RC" != 0 ]; then
+    echo "▸ pre-commit: lint NO REVISADO en este commit (arriba dice por qué); la CI lo mira igual." >&2
+  fi
 fi
 
 # ── El presupuesto de lo que se carga en cada sesión ──

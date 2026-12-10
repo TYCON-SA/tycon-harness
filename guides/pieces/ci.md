@@ -204,6 +204,18 @@ _scripts/ci/public-ci.sh + scripts/ci/check-public-workflow.js + el atajo del co
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptscipublic-cish)
 
+## scripts/ci/lint-baseline.js
+
+_scripts/ci/lint-baseline.js + build/lint/_
+
+**Qué es:** El lint del arnés, sólo con reglas de corrección, contra una línea de base: lo que ya estaba no frena; lo nuevo, sí.
+
+**Por qué existe:** Una variable sin definir o un require a un archivo que falta apagan un freno sin aviso: los ganchos dejan pasar ante una excepción.
+
+**Quién la usa:** El pre-commit, sobre lo que trae el commit (instala las herramientas una vez por máquina; si no puede, pasa diciendo «no revisado»), y el paso `lint` de `public-ci.sh`, con las reglas de la base.
+
+**Dónde se prueba:** `scripts/tests/lint-baseline.test.js` y `scripts/tests/public-ci.test.sh`
+
 ## scripts/ci/run-base-controls.sh
 
 _(scripts/ci/run-base-controls.sh + scripts/ci/controls-from-base.json + scripts/ci/bench-against-base.js + el paso `repo-lint` de public-ci.sh con `--base`)_
