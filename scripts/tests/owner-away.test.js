@@ -467,3 +467,88 @@ test('PulsoProgramado_NoCuentaComoTipeado_NiBorraLaMarca @t-pulso-ausente — el
     assert.ok(OA.tipeoConfirmado(D.estado), 'el comando con barra del dueño cuenta');
   });
 });
+
+// 🔴 Falla con: el arreglo de arriba sólo confirmaba renglones `user` con el texto exacto del gancho y guardaba un solo
+// mensaje pendiente. Lo que el dueño escribe con la sesión trabajando (un adjunto `queued_command`), un mensaje con los
+// bloques del editor adelante, uno pisado por un pulso de otra sesión o por un cuadro antes de que su conversación lo
+// anotara, nunca se confirmaban: el dueño presente quedaba ausente y la marca puesta hasta 24 horas.
+test('MensajeRealDelDueno_SiempreSeConfirma @t-pulso-ausente — en cola, con bloques del editor, pisado por un pulso o un cuadro; ilegible cuenta como presente', (t) => {
+  const SID = 'ses-a';
+  const VSCODE = { entrypoint: 'claude-vscode' };
+  const PERSONA = { ...VSCODE, origin: { kind: 'human' }, promptSource: 'sdk', turnOrigin: 'human' };
+  const PULSO = { ...VSCODE, turnOrigin: 'scheduled', wakeupSource: 'schedule_wakeup', promptSource: 'system', isMeta: true };
+  const caso = () => {
+    const L = lab(t);
+    const dir = path.join(L.home, '.claude', 'projects', '-repo');
+    fs.mkdirSync(dir, { recursive: true });
+    const conv = path.join(dir, `${SID}.jsonl`);
+    fs.writeFileSync(conv, '');
+    const renglon = (extra, hora = Date.now()) => fs.appendFileSync(conv, `${JSON.stringify({ timestamp: new Date(hora).toISOString(), sessionId: SID, ...extra })}\n`);
+    const user = (content, como, hora) => renglon({ type: 'user', message: { role: 'user', content }, ...como }, hora);
+    const anota = (prompt, ahora = Date.now(), transcript = conv) => OA.noteTyped({ estado: L.estado, ahora, sesion: SID, prompt, transcript });
+    const marca = () => assert.strictEqual(OA.set({ estado: L.estado, quien: 'coordinadora', frase: 'me voy', ahora: Date.now() - 5 * 60000 }).codigo, 0);
+    return { L, conv, renglon, user, anota, marca };
+  };
+
+  // en cola: escribió con la sesión trabajando; la conversación lo guarda como adjunto, sin renglón `user`
+  const cola = caso();
+  cola.marca();
+  cola.anota('volví');
+  cola.renglon({ type: 'attachment', attachment: { type: 'queued_command', prompt: [{ type: 'text', text: 'volví' }], commandMode: 'prompt', origin: { kind: 'human' }, humanTurn: true } });
+  assert.strictEqual(OA.get({ estado: cola.L.estado }).mark, null, 'en cola: la marca se va');
+  // el mensaje de otra sesión que llega en cola no es el dueño
+  const par = caso();
+  par.marca();
+  par.anota('dale');
+  par.renglon({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'dale', origin: { kind: 'peer' } } });
+  assert.ok(OA.get({ estado: par.L.estado }).mark, 'en cola de otra sesión: la marca sigue');
+
+  // bloques del editor: la conversación los guarda aparte y el gancho los vio pegados, o no los vio
+  for (const prompt of ['<ide_opened_file>abrió a.js</ide_opened_file>\nya   volví', 'ya volví']) {
+    const ed = caso();
+    ed.marca();
+    ed.anota(prompt);
+    ed.user([{ type: 'text', text: '<ide_opened_file>abrió a.js</ide_opened_file>' }, { type: 'text', text: 'ya volví' }], PERSONA);
+    assert.strictEqual(OA.get({ estado: ed.L.estado }).mark, null, `con bloques del editor (${JSON.stringify(prompt)}): la marca se va`);
+  }
+
+  // un pulso de otra sesión, o un cuadro, pisa el registro antes de que la conversación anote el mensaje del dueño
+  for (const pisa of ['pulso', 'cuadro']) {
+    const c = caso();
+    c.marca();
+    c.anota('ya estoy');
+    if (pisa === 'pulso') { c.anota('pulso'); c.user('pulso', PULSO); } else OA.noteTyped({ estado: c.L.estado, sesion: SID });
+    c.user('ya estoy', PERSONA);
+    assert.strictEqual(OA.get({ estado: c.L.estado }).mark, null, `pisado por un ${pisa}: la marca se va igual`);
+    assert.strictEqual(OA.status({ estado: c.L.estado, minutes: 20, otras: false }).away, false, pisa);
+  }
+
+  // lo confirmado queda anotado: sin la conversación, sigue contando (no se relee en cada consulta)
+  const guardado = caso();
+  guardado.anota('hola');
+  guardado.user('hola', PERSONA);
+  assert.ok(OA.tipeoConfirmado(guardado.L.estado));
+  fs.rmSync(guardado.conv);
+  assert.ok(OA.tipeoConfirmado(guardado.L.estado), 'confirmado una vez, no depende de volver a leer');
+
+  // una conversación que no se puede leer: ante la duda, presente y se dice; la marca no se borra con eso
+  const rota = caso();
+  rota.anota('hola', Date.now() - 30 * 60000);
+  rota.user('hola', PERSONA, Date.now() - 30 * 60000);
+  const carpeta = path.join(rota.L.home, 'no-es-un-archivo.jsonl');
+  fs.mkdirSync(carpeta);
+  rota.marca();
+  rota.anota('sigo acá', Date.now(), carpeta);
+  assert.ok(OA.get({ estado: rota.L.estado }).mark, 'ilegible: la marca sigue');
+  OA.clear({ estado: rota.L.estado, motivo: 'prueba' });
+  const st = OA.status({ estado: rota.L.estado, minutes: 20, otras: false });
+  assert.strictEqual(st.away, false, st.reason);
+  assert.match(st.problem, /no pude leer la conversación de un mensaje/);
+
+  // un mensaje que la conversación nunca anota no cuenta pasada la ventana, y el motivo lo dice
+  const nunca = caso();
+  nunca.anota('algo', Date.now() - 30 * 60000);
+  const n = OA.status({ estado: nunca.L.estado, minutes: 20, otras: false });
+  assert.strictEqual(n.away, true);
+  assert.match(n.reason, /mensaje de hace 30 minutos que la conversación no confirmó/);
+});
