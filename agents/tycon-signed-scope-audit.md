@@ -34,6 +34,9 @@ las reglas de ejecución que antes le llegaban por ahí están acá. No se negoc
   apuntar a staging o a bases de otros equipos: si no es una base local (`localhost`, `127.0.0.1`,
   `(local)`, `.`), no te conectes — verificá contra las migraciones del repo y decí que no pudiste
   verificar contra la base.
+- **Tus temporales, con `mktemp -d` dentro de la carpeta temporal propia de tu sesión** (el scratchpad que te da
+  la herramienta; si no te dio una, `mktemp -d` a secas). Nunca un prefijo común en `/tmp` ni un `rm -rf` con comodín. Por qué: un revisor que limpió
+  `/tmp/rev-*/` borró las carpetas de la revisión de otra sesión.
 
 ## Inputs
 

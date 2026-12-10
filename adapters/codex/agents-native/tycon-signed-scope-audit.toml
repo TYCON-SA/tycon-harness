@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-signed-scope-audit.md
-# source_sha256: 7b03a2fe9577bcd5ec3c09b5682a61e29530531c4c575d88a8309dbf61b5276c
+# source_sha256: 568be097abebeb444583e92c09add7a11ec37bd3f628f8dde3dd61c9a9f361d4
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-signed-scope-audit.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-signed-scope-audit").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -47,6 +47,9 @@ las reglas de ejecución que antes le llegaban por ahí están acá. No se negoc
   apuntar a staging o a bases de otros equipos: si no es una base local (`localhost`, `127.0.0.1`,
   `(local)`, `.`), no te conectes — verificá contra las migraciones del repo y decí que no pudiste
   verificar contra la base.
+- **Tus temporales, con `mktemp -d` dentro de la carpeta temporal propia de tu sesión** (el scratchpad que te da
+  la herramienta; si no te dio una, `mktemp -d` a secas). Nunca un prefijo común en `/tmp` ni un `rm -rf` con comodín. Por qué: un revisor que limpió
+  `/tmp/rev-*/` borró las carpetas de la revisión de otra sesión.
 
 ## Inputs
 
