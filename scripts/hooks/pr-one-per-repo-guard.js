@@ -439,7 +439,8 @@ function origenDeAz(org, proyecto, repo, cwd) {
   const url = org || def.organization;
   const m = url ? (String(url).match(/^https:\/\/dev\.azure\.com\/([^/]+)\/?$/i) || String(url).match(/^https:\/\/([^./]+)\.visualstudio\.com\/?$/i)) : null;
   if (url && !m) {
-    console.error(`[pr-uno-por-repo] la organización «${String(url).slice(0, 80)}» no es una dirección de Azure DevOps que reconozca: esta vez no miro la prioridad.`);
+    // el valor no se repite: puede traer usuario y clave adentro
+    console.error('[pr-uno-por-repo] la organización del pedido no es una dirección de Azure DevOps que reconozca: esta vez no miro la prioridad.');
     return null;
   }
   const o = m ? m[1] : orgC;

@@ -275,6 +275,11 @@ rc=$(AZURE_CONFIG_DIR="$TMP/sin-azcfg" AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$T
 rc=$(AZURE_CONFIG_DIR="$TMP/sin-azcfg" AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$PARCIAL feat/otra" "$TMP")
 grep -q "no sé a qué repo de Azure va el pedido (organización sin leer): esta vez no miro la prioridad" "$TMP/err.txt" \
   && ok "T22 sin organización por ningún lado, dice que no miró la prioridad" || no "T22 🔴 la clave nula pasó callada ($rc): $(head -c 200 "$TMP/err.txt")"
+# una organización que no se reconoce no se repite: puede traer usuario y clave
+# 🔴 Falla con: imprimir el valor de --org en el aviso
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "az repos pr create --org https://usuario:clave-secreta@otro.example/x -p Totora -r FrontEnd --target-branch main --title t --source-branch feat/otra" "$TMP")
+{ grep -q "la organización del pedido no es una dirección de Azure DevOps que reconozca" "$TMP/err.txt" && ! grep -q "clave-secreta" "$TMP/err.txt"; } \
+  && ok "T22 una organización que no se reconoce se dice sin repetir su valor" || no "T22 🔴 el aviso repitió la organización ($rc): $(head -c 200 "$TMP/err.txt")"
 rm -f "$ESPERAS/$HUELLA-ses-prio.json"
 # un pedido abierto con la capa de plataforma (`platform.js change-request open --repo dueño/repo`) también ve la espera
 # 🔴 Falla con: pasarle a originOf el repo de la capa sin su plataforma

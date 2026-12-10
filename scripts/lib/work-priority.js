@@ -218,7 +218,7 @@ function sesionViva(casa, sid, problemas = null) {
     const C = require(path.join(__dirname, '..', 'tools', 'coordination.js'));
     const ahora = Date.now();
     viva = C.codexThreads(path.join(casa, '.codex'), ps).some((c) => c.id === String(sid) && c.last && ahora - c.last < C.CODEX_IDLE_MS);
-  } catch (e) { ps.push(`no pude mirar las sesiones de Codex (${e.code || e.message})`); }
+  } catch (e) { ps.push(`no pude mirar las sesiones de Codex (${e.code || 'error'})`); }
   if (!viva && ps.length && problemas) problemas.push(...ps);
   return viva;
 }
