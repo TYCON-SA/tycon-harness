@@ -1416,6 +1416,43 @@ function pedidoDeOtraSesion({ firma, palabras, cwd, casa, sesion, lista, ahora =
   return ajena ? { destino: String(ajena.destino), id: String(ajena.id) } : null;
 }
 
+/** Las sesiones vivas en la copia de `archivo`, salvo `sesion`: las que pueden escribirlo (live-sessions.js). */
+function sesionesEnLaCopia({ archivo, casa, sesion }) {
+  const vivas = require('./live-sessions.js').others({ root: path.dirname(archivo), selfSessionId: sesion, home: casa === undefined ? casaDeLaCuenta() : casa });
+  return vivas.sessions.map((s) => String(s.id)).filter((s) => SESION.test(s));
+}
+
+/**
+ * La coordinadora que pide para sí una firma sobre un archivo de un repo: la constancia quedaría a su nombre, y ella no
+ * escribe en los repos, así que no le serviría a nadie y gastaría el cuadro del dueño. La coordinadora y «dentro de un
+ * repo» son los del freno que no la deja escribir (coordination-writes.js): la designada vigente, aun sin confirmar.
+ * `{ archivo, sesiones }`, con las sesiones vivas en la copia del archivo (las que lo pueden escribir), o null si quien
+ * pide no es la coordinadora o el archivo está fuera de un repo. No poder leer la designación es null.
+ */
+function coordinadoraSinDestino({ firma, palabras, cwd, casa, sesion, vivas = sesionesEnLaCopia }) {
+  const archivo = archivoDelPedido(firma, palabras, cwd);
+  if (!archivo || archivo.startsWith('sin-carpeta:')) return null;
+  try {
+    const cw = require('./coordination-writes.js');
+    const home = casa === undefined ? casaDeLaCuenta() : casa;
+    const coordinadora = cw.currentCoordinator({ home });
+    if (!coordinadora || coordinadora.error || coordinadora.session !== sesion) return null;
+    if (!cw.insideRepo(archivo, { home }).inside) return null;
+  } catch (_) { return null; }
+  let sesiones = [];
+  try { sesiones = vivas({ archivo, casa, sesion }); } catch (_) { sesiones = []; }
+  return { archivo, sesiones };
+}
+
+/** El texto de la negativa de `coordinadoraSinDestino`, el mismo en el freno y en el guion, con el comando exacto. */
+function sinForSessionDeLaCoordinadora({ archivo, sesiones }, firma, { casa } = {}) {
+  const comando = (id) => `${comoSeFirma(String(firma).replace(/^escape:/, ''), archivo, { casa })} --for-session ${id}`;
+  const cual = sesiones.length === 1
+    ? `En esa copia trabaja la sesión ${sesiones[0]}; si es la que va a escribir el archivo, corré: ${comando(sesiones[0])}`
+    : `${sesiones.length ? `En esa copia trabajan las sesiones ${sesiones.join(', ')}` : 'No encontré una sesión viva en esa copia'}; corré, con la sesión que va a escribir el archivo: ${comando('<sesión>')}`;
+  return `la coordinadora no escribe en los repos: sin --for-session la firma quedaría a su nombre y no le serviría a nadie. ${cual}`;
+}
+
 /**
  * El cuadro de opciones de una firma, armado por este módulo y no por el agente (owner-approvals.js `cuadroDe`). El mismo
  * pedido da el mismo cuadro: la huella y el comando que se muestra salen de su forma canónica (`formaCanonica`), sin la
@@ -2439,6 +2476,12 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   if (guion && pedida === null && destino === sesion) {
     const duena = pedidoDeOtraSesion({ firma: guion, palabras: can && can.palabras, cwd: evento.cwd || null, casa, sesion, lista, ahora });
     if (duena) return negar(sinForSessionDeOtra(duena), pendientes);
+  }
+  // la coordinadora no escribe en los repos: una firma sobre un archivo a su nombre (sin --for-session, o con el suyo)
+  // no le sirve a nadie
+  if (guion && destino === sesion) {
+    const sinDestino = coordinadoraSinDestino({ firma: guion, palabras: can && can.palabras, cwd: evento.cwd || null, casa, sesion });
+    if (sinDestino) return negar(sinForSessionDeLaCoordinadora(sinDestino, guion, { casa }), pendientes);
   }
   if (destino !== sesion && guion && firmaDe(guion).otherSession !== 'yes') return negar(`«${firmaDe(guion).approves}» no se corre desde la pestaña de otra sesión`, pendientes);
   // la refirma tras traer main: la dice el clasificador del guion (decisión 28); si no la comprueba, cambio de control
@@ -3476,7 +3519,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
+module.exports = { mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

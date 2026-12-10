@@ -1412,6 +1412,15 @@ function cmdSignFile(firma, archivo) {
       process.exit(2);
     }
   }
+  // la coordinadora no escribe en los repos: a su nombre (sin --for-session, o con el suyo) la firma no le serviría a nadie
+  const i = process.argv.indexOf('--for-session');
+  if (i < 0 || process.argv[i + 1] === estado.SID) {
+    const sinDestino = ow.coordinadoraSinDestino({ firma: `escape:${firma}`, palabras: ['marker.js', 'sign-file', firma, archivo], cwd: process.cwd(), casa: require('os').homedir(), sesion: estado.SID });
+    if (sinDestino) {
+      console.error(`🔒 marker.js sign-file: ${ow.sinForSessionDeLaCoordinadora(sinDestino, firma)}.`);
+      process.exit(2);
+    }
+  }
   const r = firmaDelDueno(`escape:${firma}`, `${firma} sobre ${archivo}`);
   const sesion = r.destino || estado.SID;
   if (sesion === '_nosession') {
