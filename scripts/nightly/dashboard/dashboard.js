@@ -50,7 +50,6 @@ const path = require('path');
 // laboratorios copian carpetas sueltas de scripts/ sin scripts/setup/; ahí vale la ruta de siempre, que es la misma (T5 de
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
-const { execSync } = require('child_process');
 const { medida, noMedida, ratio, mediana, pct, num1, edadDias, edadTexto, esc, juzgar, chip, ficha, CSS_BASE, CSS_CHIPS, DENOMINADORES } = require('./common');
 const { readEnv } = require('../../lib/legacy-names.js');
 const { constancia } = require('../../lib/merge-metrics.js');
@@ -1914,7 +1913,8 @@ function selloDe(d, ahora) {
 function render(d) {
   const cfg = d.cfg, E = d.paneles.extra || {}, L = d.paneles.local || {}, X = d.paneles.encuentra || {}, M = d.paneles.mejora || {};
   const P = d.paneles.poda || { candidatas: noMedida('sin panel de poda'), probadas: noMedida('sin panel de poda'), revisores: noMedida('sin panel de poda') };
-  const commit = (() => { try { return execSync('git rev-parse --short HEAD', { cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch (e) { return 'desconocido'; } })();
+  // el commit del árbol que armó la página: el del manifiesto en la copia instalada (sin git) o el del clon
+  const commit = (() => { try { return require('../../lib/ran-with.js').commitQueCorre(RAIZ) || 'desconocido'; } catch (e) { return 'desconocido'; } })();
   const ahora = new Date().toISOString();
   const sello = selloDe(d, ahora);
   const cob = d.cobertura;
