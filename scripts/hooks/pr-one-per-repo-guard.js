@@ -491,7 +491,9 @@ function origenDeAzSinCuidar(org, proyecto, repo, cwd) {
   const r = repo || repoC;
   const clave = o && pr && r ? WP.originOf({ platform: 'azure', org: o, project: pr, repo: r }) : null;
   // sin clave la prioridad no se mira: se dice, para que no pase por «no hay prioridad en este repo»
-  if (!clave) console.error(`[pr-uno-por-repo] no sé a qué repo de Azure va el pedido (${[!o && 'organización', !pr && 'proyecto', !r && 'repo'].filter(Boolean).join(', ') || 'organización'} sin leer): esta vez no miro la prioridad.`);
+  // con las tres partes leídas y sin clave, el repo no se reconoce: el aviso no culpa a una parte que sí se leyó
+  const faltan = [!o && 'organización', !pr && 'proyecto', !r && 'repo'].filter(Boolean);
+  if (!clave) console.error(`[pr-uno-por-repo] ${faltan.length ? `no sé a qué repo de Azure va el pedido (${faltan.join(', ')} sin leer)` : 'no reconozco el repo del pedido'}: esta vez no miro la prioridad.`);
   return clave;
 }
 

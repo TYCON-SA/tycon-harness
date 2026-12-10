@@ -303,6 +303,22 @@ rc=$(TYCON_PLATFORM=azure-devops AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/cor
 rm -f "$ESPERAS/$HUELLA-ses-prio.json"
 { [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
   && ok "T22 la capa con la otra plataforma arma la misma clave y queda detrás de la espera" || no "T22 🔴 la capa con la otra plataforma no vio la espera ($rc): $(head -c 300 "$TMP/err.txt")"
+# un proyecto y un repo con signos que la plataforma admite (paréntesis, «&»), con opciones en el comando: la misma clave
+# que la del origin del clon, y queda detrás de la espera
+# 🔴 Falla con: validar los nombres con el patrón del archivo del equipo (la clave da null y el pedido pasa adelante)
+HUELLA_SIG="$(node -e 'console.log(require("crypto").createHash("sha256").update(require(process.argv[1]).originOf("https://dev.azure.com/acme/Proy%20(v2)/_git/Front%26Back")).digest("hex").slice(0,16))' "$AQUI/scripts/lib/work-priority.js")"
+sesion912 ses-sig Signos
+prioridad912 ses-sig wt/sig 'https://dev.azure.com/acme/Proy%20(v2)/_git/Front%26Back' || no "T22 no pude dejar la ficha del repo con signos con record"
+printf '{"sid":"ses-sig","origen":"dev.azure.com/acme/proy (v2)/front&back","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA_SIG-ses-sig.json"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "az repos pr create --org https://dev.azure.com/acme --project 'Proy (v2)' --repository 'Front&Back' --target-branch main --title t --source-branch feat/otra" "$TMP")
+rm -f "$ESPERAS/$HUELLA_SIG-ses-sig.json"
+{ [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
+  && ok "T22 un proyecto y un repo con paréntesis o «&», con opciones, quedan detrás de la espera" || no "T22 🔴 con signos en el nombre no vio la espera ($rc): $(head -c 300 "$TMP/err.txt")"
+# un repo que no se reconoce con las tres partes leídas: el aviso no culpa a la organización
+# 🔴 Falla con: caer en «organización sin leer» cuando la organización sí se leyó
+rc=$(TYCON_PLATFORM=azure-devops AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "node $AQUI/scripts/lib/platform/platform.js change-request open --repo '{\"org\":\"acme\",\"project\":\"totora\",\"repo\":\" \"}' --args '{\"sourceBranch\":\"feat/otra\",\"targetBranch\":\"main\"}'" "$TMP")
+! grep -q "organización sin leer" "$TMP/err.txt" \
+  && ok "T22 un repo que no se reconoce no culpa a la organización" || no "T22 🔴 culpó a la organización ($rc): $(head -c 300 "$TMP/err.txt")"
 # las fichas de prioridad ilegibles: la espera de la otra no cuenta esta vez, se dice y no se borra
 # 🔴 Falla con: tomar «no pude leer» como «ya no tiene prioridad» y borrar la espera válida
 printf '{"sid":"ses-prio","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"

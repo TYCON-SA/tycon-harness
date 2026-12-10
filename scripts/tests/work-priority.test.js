@@ -274,6 +274,12 @@ test('T5 WorkPriority_CualquierModo @story-9.12 @ac-5', () => {
   for (const x of ['https://dev.azure.com/Org/My%20Proj/_git/Repo', `https://${con('org', 'dev.azure.com/Org/My%20Proj/_git/Repo')}`, con('git', 'ssh.dev.azure.com:v3/Org/My%20Proj/Repo'), 'https://org.visualstudio.com/My%20Proj/_git/Repo', { platform: 'azure', org: 'Org', project: 'My Proj', repo: 'Repo' }]) {
     assert.equal(wp.originOf(x), 'dev.azure.com/org/my proj/repo', JSON.stringify(x));
   }
+  // 🔴 mutación: validar los nombres del repo declarado con el patrón del archivo del equipo deja sin clave a un proyecto o
+  // repo con signos que la plataforma admite (paréntesis, «&»): el freno no encuentra la prioridad que `record` anotó
+  for (const [u, x] of [['https://dev.azure.com/acme/Proy%20(v2)/_git/Front%26Back', { platform: 'azure', org: 'acme', project: 'Proy (v2)', repo: 'Front&Back' }], [con('git', 'ssh.dev.azure.com:v3/acme/Proy%20(v2)/FrontEnd'), { platform: 'azure', org: 'acme', project: 'Proy (v2)', repo: 'FrontEnd' }]]) {
+    assert.ok(wp.originOf(u), u);
+    assert.equal(wp.originOf(x), wp.originOf(u), JSON.stringify(x));
+  }
   // la clave no nombra plataformas: el repo de cualquier servidor la tiene, por su servidor y su ruta
   assert.equal(wp.originOf('https://gitlab.com/a/b.git'), 'gitlab.com/a/b');
   // 🔴 mutación: armar la dirección de un repo declarado incompleto da una clave falsa (`…/undefined`)
