@@ -191,7 +191,9 @@ function safeTmp(env) {
 /** El entorno del corredor: sin las variables de git ni del arnés de quien llama, con las suites elegidas. */
 function runnerEnv(env, { only }) {
   const out = {};
-  for (const k of Object.keys(env)) if (!/^(GIT_|TYCON_)/.test(k)) out[k] = env[k];
+  // la carpeta interna de git al final del PATH: el corredor enlaza el primer git, y el de ahí no encuentra sus plantillas
+  const base = require('../lib/clean-git-env.js').gitCoreLast(env);
+  for (const k of Object.keys(base)) if (!/^(GIT_|TYCON_)/.test(k)) out[k] = base[k];
   out.TYCON_PORTABLE_ONLY = only.join(',');
   out.TMPDIR = safeTmp(env);
   return out;
@@ -363,10 +365,14 @@ function stateDirOf() {
   return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir();
 }
 
-/** El entorno de un proceso hijo sin lo que git le pone a un gancho ni lo que apunta el arnés a otra carpeta. */
+/**
+ * El entorno de un proceso hijo sin lo que git le pone a un gancho ni lo que apunta el arnés a otra carpeta, y con la
+ * carpeta interna de git al final del PATH (clean-git-env.js `gitCoreLast`).
+ */
 function cleanEnv(env) {
   const out = {};
-  for (const k of Object.keys(env)) if (!/^(GIT_|TYCON_)/.test(k) && k !== 'NODE_TEST_CONTEXT') out[k] = env[k];
+  const base = require('../lib/clean-git-env.js').gitCoreLast(env);
+  for (const k of Object.keys(base)) if (!/^(GIT_|TYCON_)/.test(k) && k !== 'NODE_TEST_CONTEXT') out[k] = base[k];
   return out;
 }
 
