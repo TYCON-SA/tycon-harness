@@ -46,18 +46,31 @@ const NADA = Object.freeze({ prioridad: false, modo: null, nombre: null, desde: 
  * La clave de un repo: `<servidor>/<ruta>`, en minúsculas y sin usuario ni clave, como la arma el lector de direcciones
  * del núcleo (`identidadRemoto` de harness-repo.js): las formas https y ssh de un mismo repo dan la misma clave. Acepta la
  * dirección de `origin` o el repo declarado (`{ platform, org, project?, repo }`): si trae las claves que pide la forma
- * de su conector (`repoShape` de team-repos.js), se lleva a su dirección con su `url`. Lo que no se puede leer da null: un repo sin
+ * de su conector (`repoShape` de team-repos.js, con sus valores por defecto), se lleva a su dirección con su `url`. Lo
+ * que no se puede leer da null: un repo sin
  * `origin`, o uno declarado al que le falta una parte, no tiene prioridad en los pedidos. Si no se puede cargar
  * team-repos.js, lanza: quien llama lo dice, en lugar de tomarlo por un repo sin prioridad.
  */
 function originOf(x) {
   if (x && typeof x === 'object') {
     const TR = require('./team-repos.js');
-    // las claves que la forma del conector pide, no vacías; los nombres no pasan por el patrón del archivo del equipo:
-    // la plataforma admite signos (paréntesis, «&»…) que ese patrón no, y la dirección de `origin` los trae igual
+    // las claves que la forma del conector pide, con sus valores por defecto, sin espacios al borde y no vacías; los
+    // nombres no pasan por el patrón del archivo del equipo: la plataforma admite signos (paréntesis, «&»…) que ese
+    // patrón no, y la dirección de `origin` los trae igual. Una «/» sólo vale donde la forma separa partes con ella:
+    // en otro nombre partiría la ruta y daría la clave de otro repo
     const forma = TR.PLATFORMS.includes(x.platform) ? TR.repoShape(x.platform) : null;
-    const completo = Boolean(forma) && forma.keys.every((k) => typeof x[k] === 'string' && x[k].trim() !== '');
-    const u = completo ? TR.url(x) : null;
+    if (!forma) return null;
+    const y = { platform: x.platform };
+    for (const k of [...forma.keys, ...forma.optional]) {
+      const v = x[k] === undefined ? forma.defaults[k] : x[k];
+      if (v === undefined && !forma.keys.includes(k)) continue;
+      if (typeof v !== 'string' || !v.trim()) return null;
+      const limpio = v.trim();
+      const partes = forma.rules[k] && forma.rules[k].parts === '/';
+      if (partes ? limpio.split('/').some((p) => !p.trim()) : limpio.includes('/')) return null;
+      y[k] = limpio;
+    }
+    const u = TR.url(y);
     return u ? originOf(u) : null;
   }
   if (typeof x !== 'string' || !x.trim()) return null;

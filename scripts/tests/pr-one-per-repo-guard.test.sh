@@ -317,8 +317,13 @@ rm -f "$ESPERAS/$HUELLA_SIG-ses-sig.json"
 # un repo que no se reconoce con las tres partes leídas: el aviso no culpa a la organización
 # 🔴 Falla con: caer en «organización sin leer» cuando la organización sí se leyó
 rc=$(TYCON_PLATFORM=azure-devops AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "node $AQUI/scripts/lib/platform/platform.js change-request open --repo '{\"org\":\"acme\",\"project\":\"totora\",\"repo\":\" \"}' --args '{\"sourceBranch\":\"feat/otra\",\"targetBranch\":\"main\"}'" "$TMP")
-! grep -q "organización sin leer" "$TMP/err.txt" \
-  && ok "T22 un repo que no se reconoce no culpa a la organización" || no "T22 🔴 culpó a la organización ($rc): $(head -c 300 "$TMP/err.txt")"
+grep -q "no reconozco el repo del pedido" "$TMP/err.txt" \
+  && ok "T22 la capa con un repo que no se reconoce lo dice" || no "T22 🔴 la capa no dijo que no reconoce el repo ($rc): $(head -c 300 "$TMP/err.txt")"
+# con opciones y las tres partes leídas, un nombre que no arma clave: lo dice, sin culpar a la organización
+# 🔴 Falla con: caer en «organización sin leer» cuando la organización sí se leyó
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "az repos pr create --org https://dev.azure.com/acme --project 'a/b' --repository FrontEnd --target-branch main --title t --source-branch feat/otra" "$TMP")
+{ grep -q "no reconozco el repo del pedido" "$TMP/err.txt" && ! grep -q "organización sin leer" "$TMP/err.txt"; } \
+  && ok "T22 con opciones, un repo que no se reconoce no culpa a la organización" || no "T22 🔴 culpó a la organización o calló ($rc): $(head -c 300 "$TMP/err.txt")"
 # las fichas de prioridad ilegibles: la espera de la otra no cuenta esta vez, se dice y no se borra
 # 🔴 Falla con: tomar «no pude leer» como «ya no tiene prioridad» y borrar la espera válida
 printf '{"sid":"ses-prio","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"

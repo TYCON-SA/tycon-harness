@@ -280,6 +280,16 @@ test('T5 WorkPriority_CualquierModo @story-9.12 @ac-5', () => {
     assert.ok(wp.originOf(u), u);
     assert.equal(wp.originOf(x), wp.originOf(u), JSON.stringify(x));
   }
+  // el repo declarado toma los valores por defecto de su forma y no trae espacios al borde: da la clave de su origin
+  // 🔴 mutación: sin los valores por defecto, el repo de GitLab sin servidor queda sin clave y pierde su prioridad
+  for (const [x, u] of [[{ platform: 'gitlab', namespace: 'acme/grupo', repo: 'api' }, 'https://gitlab.com/acme/grupo/api.git'], [{ platform: 'azure', org: 'acme', project: 'Proy', repo: 'Front ' }, 'https://dev.azure.com/acme/Proy/_git/Front']]) {
+    assert.ok(wp.originOf(u), u);
+    assert.equal(wp.originOf(x), wp.originOf(u), JSON.stringify(x));
+  }
+  // vacío, no texto, plataforma desconocida o una «/» donde la forma no separa partes: sin clave, nunca la de otro repo
+  for (const x of [{ platform: 'github', org: '', repo: 'r' }, { platform: 'github', org: ' ', repo: 'r' }, { platform: 'github', org: 5, repo: 'r' }, { platform: 'bitbucket', org: 'a', repo: 'b' }, { platform: 'azure', org: 'acme', project: 'a/b', repo: 'r' }, { platform: 'github', org: 'a/b', repo: 'r' }, { platform: 'gitlab', namespace: 'a//b', repo: 'r' }, { platform: 'gitlab', host: '', namespace: 'a', repo: 'b' }]) {
+    assert.equal(wp.originOf(x), null, JSON.stringify(x));
+  }
   // la clave no nombra plataformas: el repo de cualquier servidor la tiene, por su servidor y su ruta
   assert.equal(wp.originOf('https://gitlab.com/a/b.git'), 'gitlab.com/a/b');
   // 🔴 mutación: armar la dirección de un repo declarado incompleto da una clave falsa (`…/undefined`)
