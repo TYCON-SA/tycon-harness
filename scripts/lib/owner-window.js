@@ -1979,6 +1979,19 @@ function clasificarConElGuion(palabras, cwd, env = process.env, ahora = Date.now
   try { return JSON.parse(String(r.stdout).trim().split('\n').pop()); } catch (_) { return null; }
 }
 
+// las opciones del guion de los controles que son rutas
+const PATH_OPTIONS = ['--root', '--out', '--file', '--approvals-out', '--files-from'];
+
+/** La primera opción de ruta cuyo valor empieza con «~» (`~`, `~/…`, `~\\…`, `~cuenta/…`): `{ option, value }`, o null. */
+function pathWithTilde(palabras) {
+  for (const option of PATH_OPTIONS) {
+    const i = palabras.indexOf(option);
+    const value = i >= 0 ? palabras[i + 1] : undefined;
+    if (typeof value === 'string' && value.startsWith('~')) return { option, value };
+  }
+  return null;
+}
+
 /** La lista de una firma de controles por rango (`signature-sources.js listaDelRango`, recordada en el proceso), o null. */
 function listaDeLaDecision(palabras, cwd) {
   if (!Array.isArray(palabras) || !esGuionDeControl(palabras[0]) || palabras[1] !== 'approve') return null;
@@ -2404,6 +2417,15 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   };
   const saltoElArbol = automatica.ok;
   if (!saltoElArbol) { const n = arbolNiega(); if (n) return n; }
+  // una ruta escrita con «~» (--root, --out…) en la firma de los controles: el freno y el cuadro leen el comando tal como
+  // está escrito, y ese «~» no es una carpeta (entre comillas, tampoco para el guion). El cuadro no podría decir qué se
+  // firma: se niega antes, con la ruta absoluta que va cuando es la de la propia cuenta. Las otras firmas no arman su
+  // cuadro con esas rutas, y un «~» sin comillas les llega expandido
+  const tilde = guion && can && Array.isArray(can.palabras) && esGuionDeControl(can.palabras[0]) ? pathWithTilde(can.palabras) : null;
+  if (tilde) {
+    const own = /^~(?:[\\/]|$)/.test(tilde.value) ? ` (${una(path.join(casa || os.homedir(), tilde.value.replace(/^~[\\/]?/, '')), 300)})` : '';
+    return negar(`${tilde.option} ${una(tilde.value, 200)} empieza con «~», y ni el cuadro ni el guion lo leen como la carpeta de una cuenta: escribí la ruta absoluta${own} y repetí el comando`, pendientes);
+  }
   const destino = destinoDe(can && can.palabras, sesion, guion);
   if (!SESION.test(destino)) return negar(sesionNombrada(guion, can && can.palabras) !== null ? 'la sesión que nombra el comando no se puede leer' : 'la sesión de --for-session no se puede leer', pendientes);
   const pedida = forSessionDe(can && can.palabras);
