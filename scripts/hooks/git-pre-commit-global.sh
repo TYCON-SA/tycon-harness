@@ -20,6 +20,23 @@
 # engram (nunca lo rechaza). Al revés, un commit rechazado igual dejaría chunks stageados.
 
 set -uo pipefail
+# git les exporta GIT_DIR a sus ganchos, y desde una copia enlazada vale `<repo>/.git/worktrees/<copia>`: un hijo que hace
+# `git init <carpeta>` o `git config` en una carpeta temporal con esa variable le escribe el config al repo común y lo deja
+# pelado (core.bare=true). Se sacan GIT_DIR, GIT_WORK_TREE y GIT_COMMON_DIR si git encuentra el mismo repo sin ellas: el
+# gancho corre en la raíz de su copia. Un commit con --git-dir y --work-tree (una carpeta de trabajo sin .git) las
+# necesita: ahí quedan. GIT_INDEX_FILE queda siempre: en un commit parcial es el índice temporal con lo que se commitea.
+# Los ganchos propios de la persona y del repo las reciben como llegaron (`con_variables_de_git`).
+_tycon_gd_set=${GIT_DIR+1}; _tycon_gd=${GIT_DIR-}; _tycon_wt_set=${GIT_WORK_TREE+1}; _tycon_wt=${GIT_WORK_TREE-}
+_tycon_cd_set=${GIT_COMMON_DIR+1}; _tycon_cd=${GIT_COMMON_DIR-}
+if [ "$(git rev-parse --absolute-git-dir 2>/dev/null || true)" = "$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git rev-parse --absolute-git-dir 2>/dev/null || true)" ]; then
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+fi
+con_variables_de_git() (
+  if [ -n "$_tycon_gd_set" ]; then export GIT_DIR="$_tycon_gd"; fi
+  if [ -n "$_tycon_wt_set" ]; then export GIT_WORK_TREE="$_tycon_wt"; fi
+  if [ -n "$_tycon_cd_set" ]; then export GIT_COMMON_DIR="$_tycon_cd"; fi
+  exec "$@"
+)
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 
@@ -36,7 +53,7 @@ fi
 # Mandarlo a un .bak lo dejaría de correr sin aviso.
 LOCAL_HOOK="$(dirname "$0")/pre-commit.local"
 if [ -x "$LOCAL_HOOK" ]; then
-  if ! "$LOCAL_HOOK" "$@"; then
+  if ! con_variables_de_git "$LOCAL_HOOK" "$@"; then
     echo "⛔ tu pre-commit propio (pre-commit.local) rechazó el commit" >&2
     exit 1
   fi
@@ -79,7 +96,7 @@ git_dir_hook() {
   if [ ! -e "$seen" ] && { mkdir -p "$(dirname "$seen")" 2>/dev/null; ( set -C; : > "$seen" ) 2>/dev/null || [ ! -e "$seen" ]; }; then
     echo "ℹ desde esta versión del arnés corre también el gancho propio de este repo, $hook (con la carpeta global de ganchos de git no corría). Para dejarlo como estaba: borralo o sacale el permiso de ejecución (chmod -x \"$hook\")." >&2
   fi
-  TYCON_GIT_DIR_HOOK="$name:$common" "$hook" "$@"
+  TYCON_GIT_DIR_HOOK="$name:$common" con_variables_de_git "$hook" "$@"
 }
 if ! git_dir_hook pre-commit "$@"; then
   echo "⛔ el gancho propio del repo (.git/hooks/pre-commit) rechazó el commit" >&2
