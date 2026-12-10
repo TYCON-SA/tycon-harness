@@ -407,15 +407,19 @@ test('OH4 Flecha_YMaquinaQueNoSubeHoras — la flecha contra la semana anterior 
   assert.match(html, /↑/, 'esta semana trabajó más que la anterior');
 });
 
-test('OH5 DiaADia_PorPersona — la tabla diaria plegada tiene una fila por persona y «no medido» donde no hubo horas', () => {
+test('OH5 DiaADia_PorPersona — la tabla diaria plegada tiene una fila por persona y dice qué pasó donde no hubo horas', () => {
   const maquinas = { 'maquina-a': { '2026-11-09': dia('2026-11-09'), '2026-11-08': dia('2026-11-08') }, 'maquina-b': { '2026-11-09': dia('2026-11-09') }, 'maquina-c': { '2026-11-07': dia('2026-11-07') } };
   const t = WD().armarTabla(WD().leerJornadas(espejo(maquinas)), { ayer: '2026-11-09' });
   const r = WD().resumen(t, PEOPLE);
   const html = WD().htmlDiaPorPersona(t, r, 'es');
   const fila = (p) => (html.match(new RegExp(`<tr><th scope="row">${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</th>(.*?)</tr>`)) || [])[1] || '';
   const celdas = (f) => [...f.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1]);
-  assert.deepStrictEqual(celdas(fila('ana@acme.example')).slice(0, 3), ['2,0 h', '1,0 h', 'no medido'], 'ana: las dos máquinas suman el 9');
-  assert.deepStrictEqual(celdas(fila('beto@acme.example')).slice(0, 3), ['no medido', 'no medido', '1,0 h']);
+  // ana: el 9 sus dos máquinas, sin tramos, se suman y lo dicen; el 7 sus máquinas subieron después y no armaron el día
+  const ana = celdas(fila('ana@acme.example')).slice(0, 3);
+  assert.match(ana[0], /^2,0 h<div class="nota"[^>]*>sumado, puede pisarse<\/div>$/);
+  assert.deepStrictEqual(ana.slice(1), ['1,0 h', '—']);
+  // beto: su máquina subió por última vez el 8 (trae el 7): del 8 en adelante no subió nada
+  assert.deepStrictEqual(celdas(fila('beto@acme.example')).slice(0, 3), ['sin subir', 'sin subir', '1,0 h']);
 });
 
 // ── O-horas, parte 3: el costo estimado por modelo (los días de la versión 2 traen el reparto) ─────────────────────────
@@ -714,8 +718,8 @@ test('A240 Costo_SinPrecio_DiceCuantos_YLaListaEnChico — y las horas dicen có
   const uno = WD().resumen(WD().armarTabla(WD().leerJornadas(espejo({ 'maquina-c': { '2026-11-09': dia2('2026-11-09', { 'gpt-6-luna': { lectura: M, escritura: M, cache: 0 } }) } })), { ayer: '2026-11-09' }), PEOPLE, {});
   assert.ok(WD().htmlResumen(uno, 'es').includes('sin precio para 1 modelo<'), 'el singular');
   // las horas: en cada máquina las sesiones en paralelo cuentan una vez; entre máquinas de una persona, se suman
-  assert.match(WD().htmlResumen(r, 'es'), /En cada máquina, las sesiones que trabajan a la vez cuentan una sola vez\. Las máquinas de una persona se suman/);
-  assert.match(WD().htmlResumen(r, 'en'), /On each machine, sessions working at the same time count once\. A person(?:'|&#39;)s machines are added up/);
+  assert.match(WD().htmlResumen(r, 'es'), /Las horas de una persona son las horas con al menos un agente trabajando en alguna de sus máquinas: dos máquinas trabajando la misma hora cuentan una/);
+  assert.match(WD().htmlResumen(r, 'en'), /A person(?:'|&#39;)s hours are the hours with at least one agent working on any of their machines/);
 });
 
 // 🔴 Falla con: en el celular, «Ver por máquina» parte cada renglón de una celda palabra por palabra («Horas con el /
@@ -824,4 +828,125 @@ test('OH25 SinHoras_SoloLasQueSubenEjecuciones_UnSoloAviso — las de laboratori
   const r1 = WD().resumen(WD().armarTabla(WD().leerJornadas(uno), { ayer: '2026-11-09' }), PEOPLE);
   assert.deepStrictEqual([r1.sinHoras, r1.viejas], [['maquina-nd'], []]);
   assert.match(WD().htmlResumen(r1, 'es'), /maquina-nd sube ejecuciones pero no horas: actualizá el arnés en esa máquina\./);
+});
+
+// 🔴 Falla con (10/12): un día de una persona con dos máquinas daba 31,5 h (20,8 + 10,7): las máquinas se sumaban aunque
+// trabajaran a la vez. Con los tramos de cada máquina, el sitio cuenta las horas con al menos un agente trabajando.
+test('OH26 Horas_TramosDeVariasMaquinas_SeUnen — dos máquinas a la vez cuentan una hora; sin tramos se suman y lo dicen', () => {
+  const H = 3600;
+  // los tramos cuentan desde la medianoche UTC de la fecha
+  const conTramos = (d, tramos) => {
+    const arnes = tramos.reduce((a, [x, y]) => a + y - x, 0);
+    return { ...dia(d, { horas: { arnes_segundos: arnes, sesion_segundos: arnes, sesiones: 1, medido: true, tramos } }), v: 2 };
+  };
+  const leer = (maquinas) => {
+    const t = WD().armarTabla(WD().leerJornadas(espejo(maquinas)), { ayer: '2026-11-09' });
+    return WD().resumen(t, PEOPLE).personas.find((p) => p.persona === 'ana@acme.example').dias['2026-11-09'];
+  };
+  // de 8 a 20 en una y de 10 a 23 en la otra: la unión es de 8 a 23, 15 h (la suma daría 25 h)
+  assert.deepStrictEqual(leer({ 'maquina-a': { '2026-11-09': conTramos('2026-11-09', [[8 * H, 20 * H]]) }, 'maquina-b': { '2026-11-09': conTramos('2026-11-09', [[10 * H, 23 * H]]) } }),
+    { estado: 'medido', segundos: 15 * H, sumado: false });
+  // tramos de una zona al oeste: de 22 h a 26 h UTC (pasan la medianoche UTC) se juntan con los de 25 h a 27 h
+  assert.deepStrictEqual(leer({ 'maquina-a': { '2026-11-09': conTramos('2026-11-09', [[22 * H, 26 * H]]) }, 'maquina-b': { '2026-11-09': conTramos('2026-11-09', [[25 * H, 27 * H]]) } }),
+    { estado: 'medido', segundos: 5 * H, sumado: false });
+  // una sin tramos (arnés de antes): se suman, y lo dice
+  assert.deepStrictEqual(leer({ 'maquina-a': { '2026-11-09': conTramos('2026-11-09', [[8 * H, 20 * H]]) }, 'maquina-b': { '2026-11-09': dia('2026-11-09', { arnes: 2 * H, sesion: 2 * H }) } }),
+    { estado: 'medido', segundos: 14 * H, sumado: true });
+  // una sola máquina trabajando: sus horas, aunque no traiga tramos
+  assert.deepStrictEqual(leer({ 'maquina-a': { '2026-11-09': dia('2026-11-09', { arnes: 2 * H, sesion: 2 * H }) }, 'maquina-b': { '2026-11-09': dia('2026-11-09', { arnes: 0, sesion: 0 }) } }),
+    { estado: 'medido', segundos: 2 * H, sumado: false });
+  // tramos que no cierran con las horas del día, o que se pisan: el día se lee igual, sin tramos (se suma)
+  for (const malos of [[[8 * H, 9 * H]], [[8 * H, 12 * H], [10 * H, 11 * H]]]) {
+    const raro = { ...dia('2026-11-09', { horas: { arnes_segundos: 4 * H, sesion_segundos: 4 * H, sesiones: 1, medido: true, tramos: malos } }), v: 2 };
+    assert.ok(WD().validarDia(raro, '2026-11-09').ok, 'el día se sigue leyendo');
+    assert.strictEqual(WD().validarDia(raro, '2026-11-09').horas.tramos, undefined, 'sin los tramos que no tienen la forma');
+  }
+});
+
+// 🔴 Falla con (10/12): «no medido» mezclaba no trabajar, la máquina apagada y la subida que falla. Cada subida arma los
+// 30 días anteriores y salta los días sin ninguna sesión: un día sin archivo antes de lo que la máquina ya subió es «sin
+// actividad». El día de place.json es UTC: sólo asegura hasta dos días antes.
+test('OH27 DiaADia_CuatroEstados — sin actividad sólo si se sabe, sin subir, horas no medidas y el fin de semana sombreado', () => {
+  const lugar = (dir, m, day) => { fs.mkdirSync(path.join(dir, m, 'registros'), { recursive: true }); fs.writeFileSync(path.join(dir, m, 'registros', 'place.json'), JSON.stringify({ day })); };
+  const dir = espejo({
+    'maquina-a': { '2026-11-05': dia('2026-11-05'), '2026-11-04': dia('2026-11-04', { horas: { medido: false, motivo: 'el gancho de estado no anotó ese día (apagado o sin instalar)' } }) },
+    'maquina-c': { '2026-11-09': dia('2026-11-09') },
+  });
+  // ana subió el 8 UTC: asegura hasta el 6 (el 7 pudo estar abierto en su zona)
+  lugar(dir, 'maquina-a', '2026-11-08');
+  const t = WD().armarTabla(WD().leerJornadas(dir), { ayer: '2026-11-09' });
+  const r = WD().resumen(t, PEOPLE);
+  const ana = r.personas.find((p) => p.persona === 'ana@acme.example');
+  assert.deepStrictEqual(['2026-11-09', '2026-11-08', '2026-11-07', '2026-11-06', '2026-11-05', '2026-11-04'].map((d) => ana.dias[d].estado), ['sin_subir', 'sin_subir', 'sin_subir', 'sin_actividad', 'medido', 'horas_no_medidas']);
+  // beto tiene subido el 9: los días anteriores sin archivo son sin actividad
+  assert.strictEqual(r.personas.find((p) => p.persona === 'beto@acme.example').dias['2026-11-08'].estado, 'sin_actividad');
+  for (const [idioma, sinSubir, noMedidas] of [['es', 'sin subir', 'horas no medidas'], ['en', 'not uploaded', 'hours not measured']]) {
+    const html = WD().htmlDiaPorPersona(t, r, idioma);
+    assert.match(html, new RegExp(`>${sinSubir}</td>`));
+    assert.match(html, new RegExp(`>${noMedidas}</td>`));
+    assert.match(html, /class="sin-actividad[^"]*"[^>]*>—<\/td>/);
+    // del 11/10 al 9/11 de 2026 hay 9 días de sábado o domingo (el 11/10 es domingo)
+    assert.strictEqual((html.match(/<th class="finde">/g) || []).length, 9, `${idioma}: los sábados y domingos de los 30 días`);
+    // ana tiene datos hasta el 6 (viernes): del 7 al 9 hay un solo día hábil, y no se avisa
+    assert.doesNotMatch(WD().htmlResumen(r, idioma), /class="aviso"/);
+  }
+
+  // dos máquinas: la b subió hasta el 9; la a venía subiendo y se cortó después del 3. Del 4 al 8 no se sabe si la a trabajó
+  const dos = espejo({ 'maquina-a': { '2026-11-03': dia('2026-11-03') }, 'maquina-b': { '2026-11-09': dia('2026-11-09'), '2026-11-01': dia('2026-11-01') } });
+  const r2 = WD().resumen(WD().armarTabla(WD().leerJornadas(dos), { ayer: '2026-11-09' }), PEOPLE);
+  const ana2 = r2.personas.find((p) => p.persona === 'ana@acme.example');
+  assert.deepStrictEqual(['2026-11-08', '2026-11-05', '2026-11-02'].map((d) => ana2.dias[d].estado), ['sin_subir', 'sin_subir', 'sin_actividad'], 'el 2 lo saben las dos');
+  // la a subió por última vez el 4 (trajo el 3): del 5 al 9 faltan el 5, 6 y 9, tres días hábiles; se avisa, con su persona
+  for (const [idioma, aviso] of [['es', /Sin subir hace más de 2 días hábiles: maquina-a de ana@acme\.example \(última subida: [^)]+\)/], ['en', /Nothing uploaded for more than 2 working days: ana@acme\.example(?:'|&#39;)s maquina-a \(last upload/]]) {
+    const html = WD().htmlResumen(r2, idioma);
+    assert.match(html, aviso);
+    assert.doesNotMatch(html, /maquina-b (?:de|\()/, `${idioma}: la que sube no se avisa`);
+  }
+  // una máquina que no sube nada desde más de una semana antes de un día no cuenta para ese día
+  const vieja = espejo({ 'maquina-a': { '2026-10-20': dia('2026-10-20') }, 'maquina-b': { '2026-11-09': dia('2026-11-09'), '2026-11-02': dia('2026-11-02') } });
+  const ana3 = WD().resumen(WD().armarTabla(WD().leerJornadas(vieja), { ayer: '2026-11-09' }), PEOPLE).personas.find((p) => p.persona === 'ana@acme.example');
+  assert.strictEqual(ana3.dias['2026-11-05'].estado, 'sin_actividad');
+});
+
+// 🔴 Falla con (10/12): una persona cuya máquina cambió de carpeta en el buzón salía «no medido»: la carpeta nueva no estaba
+// asignada a nadie. La misma huella de máquina es la misma máquina; y un día que subió por las dos carpetas cuenta una vez.
+test('OH28 Huella_MismaMaquina_MismaPersona_ElDiaCuentaUnaVez', () => {
+  const dir = espejo({
+    'maquina-a': { '2026-11-08': dia('2026-11-08', { arnes: 3600, lectura: 1000, escritura: 0 }) },
+    // la carpeta nueva de la misma máquina: volvió a subir el 8 sin horas y trae el 9
+    'maquina-a-nueva': { '2026-11-08': dia('2026-11-08', { horas: { medido: false, motivo: 'el gancho de estado no anotó ese día (apagado o sin instalar)' }, lectura: 1000, escritura: 0 }), '2026-11-09': dia('2026-11-09', { arnes: 7200, sesion: 7200, lectura: 500, escritura: 0 }) },
+    // otra máquina sin asignar y con otra huella: sigue saliendo con su nombre
+    'maquina-z': { '2026-11-09': dia('2026-11-09') },
+  });
+  const lugar = (m, huella) => { fs.mkdirSync(path.join(dir, m, 'registros'), { recursive: true }); fs.writeFileSync(path.join(dir, m, 'registros', 'place.json'), JSON.stringify({ day: '2026-11-10', machine_id: { fingerprint: huella } })); };
+  lugar('maquina-a', 'aaaaaaaaaaaaaaaa'); lugar('maquina-a-nueva', 'aaaaaaaaaaaaaaaa'); lugar('maquina-z', 'ffffffffffffffff');
+  const lugar2 = (d, m, huella) => { fs.mkdirSync(path.join(d, m, 'registros'), { recursive: true }); fs.writeFileSync(path.join(d, m, 'registros', 'place.json'), JSON.stringify({ day: '2026-11-10', machine_id: { fingerprint: huella } })); };
+  const people = { machines: { 'maquina-a': PEOPLE.machines['maquina-a'] } };
+  const r = WD().resumen(WD().armarTabla(WD().leerJornadas(dir), { ayer: '2026-11-09' }), people);
+  const ana = r.personas.find((p) => p.persona === 'ana@acme.example');
+  assert.deepStrictEqual(ana.maquinas, ['maquina-a', 'maquina-a-nueva'], 'la carpeta nueva es de ana');
+  assert.strictEqual(ana.segundos, 3600 + 7200);
+  assert.strictEqual(ana.tokens, 1000 + 500, 'el 8, que subió por las dos carpetas, cuenta una vez');
+  assert.ok(r.personas.some((p) => p.persona === 'maquina-z' && p.sinPersona), 'otra huella no se junta');
+  // una carpeta oculta sigue oculta aunque tenga la huella de una asignada
+  const oculta = WD().resumen(WD().armarTabla(WD().leerJornadas(dir), { ayer: '2026-11-09' }), { ...people, hidden_machines: { 'maquina-a-nueva': { reason: 'not-team', hidden_by: 'lider@acme.example', hidden_on: '2026-11-02' } } });
+  assert.deepStrictEqual(oculta.personas.find((p) => p.persona === 'ana@acme.example').maquinas, ['maquina-a']);
+  // la misma huella con tokens distintos ese día: son dos máquinas (una copia de la misma imagen) y cuentan las dos
+  const copia = espejo({ 'maquina-a': { '2026-11-09': dia('2026-11-09', { arnes: 3600, sesion: 3600, lectura: 1000, escritura: 0 }) }, 'maquina-a-copia': { '2026-11-09': dia('2026-11-09', { arnes: 7200, sesion: 7200, lectura: 500, escritura: 0 }) } });
+  lugar2(copia, 'maquina-a', 'aaaaaaaaaaaaaaaa'); lugar2(copia, 'maquina-a-copia', 'aaaaaaaaaaaaaaaa');
+  const ambas = WD().resumen(WD().armarTabla(WD().leerJornadas(copia), { ayer: '2026-11-09' }), people).personas.find((p) => p.persona === 'ana@acme.example');
+  assert.strictEqual(ambas.tokens, 1500);
+  assert.deepStrictEqual(ambas.dias['2026-11-09'], { estado: 'medido', segundos: 3600 + 7200, sumado: true });
+  // dos carpetas de la misma huella sin persona: una sola fila, y el día repetido cuenta una vez
+  const sinNadie = WD().resumen(WD().armarTabla(WD().leerJornadas(dir), { ayer: '2026-11-09' }), {});
+  const filas = sinNadie.personas.filter((p) => p.maquinas.includes('maquina-a') || p.maquinas.includes('maquina-a-nueva'));
+  assert.strictEqual(filas.length, 1, 'una fila para la máquina');
+  assert.strictEqual(filas[0].sinPersona, true, 'y dice que no tiene persona');
+  assert.match(WD().htmlResumen(sinNadie, 'es'), /maquina-a · sin persona asignada/);
+  assert.strictEqual(filas[0].tokens, 1000 + 500);
+  // la carpeta vieja de una máquina que sube por la nueva no se avisa como «sin subir»
+  const conVieja = espejo({ 'maquina-a': { '2026-10-30': dia('2026-10-30') }, 'maquina-a-nueva': { '2026-11-09': dia('2026-11-09') } });
+  lugar2(conVieja, 'maquina-a', 'aaaaaaaaaaaaaaaa'); lugar2(conVieja, 'maquina-a-nueva', 'aaaaaaaaaaaaaaaa');
+  fs.writeFileSync(path.join(conVieja, 'maquina-a', 'registros', 'place.json'), JSON.stringify({ day: '2026-10-31', machine_id: { fingerprint: 'aaaaaaaaaaaaaaaa' } }));
+  assert.deepStrictEqual(WD().resumen(WD().armarTabla(WD().leerJornadas(conVieja), { ayer: '2026-11-09' }), people).sinSubir, []);
 });

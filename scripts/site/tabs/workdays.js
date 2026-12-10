@@ -95,7 +95,25 @@ function validarDia(o, dia) {
     }
   }
   if (horas.medido && horas.arnes_segundos > horas.sesion_segundos) return { ok: false };
+  // los tramos (opcionales): si no tienen la forma, el día se lee igual, sin tramos (sus horas se suman)
+  if (horas.medido) { const t = tramosDe(o.horas.tramos, horas.arnes_segundos); if (t) horas.tramos = t; }
   return { ok: true, horas, tokens };
+}
+
+// los tramos van en segundos desde la medianoche UTC de la fecha: un día local cae entre las -14 h y las +38 h de ella
+const MIN_TRAMO = -14 * 3600;
+const MAX_TRAMO = 38 * 3600;
+/** Los tramos del día validados: pares de enteros ordenados, sin pisarse, que suman las horas del día; o null. */
+function tramosDe(tr, arnes) {
+  if (!Array.isArray(tr)) return null;
+  let fin = -Infinity; let suma = 0;
+  const num = (n) => Number.isInteger(n) && n >= MIN_TRAMO && n <= MAX_TRAMO;
+  for (const t of tr) {
+    if (!Array.isArray(t) || t.length !== 2 || !num(t[0]) || !num(t[1]) || t[0] < fin || t[1] <= t[0]) return null;
+    fin = t[1]; suma += t[1] - t[0];
+  }
+  // cada tramo se redondea a segundos por separado: la suma puede correrse un segundo por tramo
+  return Math.abs(suma - arnes) <= tr.length ? tr.map((t) => [t[0], t[1]]) : null;
 }
 
 /** Los días de horas y tokens a partir de su texto: `{ <máquina>: { <día>: texto } }` → `{ maquinas: { <máquina>: { <día>: validado } } }`. */
@@ -163,7 +181,26 @@ function leerJornadas(dirBuzon) {
     return !!u && u.estado === 'unida' && typeof u.nueva === 'string' && subeHoras(u.nueva);
   };
   const avisables = sinJornadas.filter((m) => !unidaAUnaConHoras(m));
-  return { ...jornadasDe(crudo), ilegibles, sinJornadas: avisables, ultimaEjecucion: Object.fromEntries(avisables.map((m) => [m, ultimaEjecucion[m]])) };
+  // de cada carpeta, lo que dice su place.json: el día de su última subida y la huella de la máquina
+  const subidas = {};
+  const huellas = {};
+  for (const maq of maquinas) {
+    const l = lugarDe(path.join(dirBuzon, maq));
+    if (l.dia) subidas[maq] = l.dia;
+    if (l.huella) huellas[maq] = l.huella;
+  }
+  return { ...jornadasDe(crudo), ilegibles, sinJornadas: avisables, ultimaEjecucion: Object.fromEntries(avisables.map((m) => [m, ultimaEjecucion[m]])), subidas, huellas };
+}
+
+// el place.json que la máquina sube con sus registros cada día que sube (scripts/metrics/upload-runs.js): `day` es el de
+// esa subida y `machine_id.fingerprint`, la huella de la máquina. Viene de otra máquina: sólo cuenta con su forma exacta
+function lugarDe(dir) {
+  let p = null;
+  try { p = JSON.parse(fs.readFileSync(path.join(dir, 'registros', 'place.json'), 'utf8')); } catch { return {}; }
+  if (!isObj(p)) return {};
+  const dia = typeof p.day === 'string' && esDia(p.day) ? p.day : null;
+  const f = isObj(p.machine_id) ? p.machine_id.fingerprint : null;
+  return { dia, huella: typeof f === 'string' && /^[0-9a-f]{16}$/.test(f) ? f : null };
 }
 
 // una ejecución en la carpeta de una máquina: un `.json` suelto en su raíz (las demás cosas van en subcarpetas). Su día
@@ -191,7 +228,7 @@ const diaMas = (dia, n) => new Date(Date.parse(`${dia}T00:00:00Z`) + n * 864e5).
  * máquinas, cada celda y el total de cada día. Celda: `{ estado: 'no_medido' | 'raro' | 'medido', horas, tokens,
  * horasMotivo, tokensMotivo }`. El total suma lo medido de cada máquina, cada hora por separado, y cuenta las no medidas.
  */
-function armarTabla({ maquinas, ilegibles = {}, problema = null, sinJornadas = [], ultimaEjecucion = {} }, { ayer, dias: cuantos = DIAS }) {
+function armarTabla({ maquinas, ilegibles = {}, problema = null, sinJornadas = [], ultimaEjecucion = {}, subidas = {}, huellas = {} }, { ayer, dias: cuantos = DIAS }) {
   // una máquina cuya carpeta no se pudo leer sigue en la tabla, con sus celdas «no se pudo leer»
   const nombres = [...new Set([...Object.keys(maquinas), ...Object.keys(ilegibles)])].sort();
   // la tabla termina en el día más nuevo que se entendió: un archivo raro no corre la ventana
@@ -223,7 +260,22 @@ function armarTabla({ maquinas, ilegibles = {}, problema = null, sinJornadas = [
     }
     totales[d] = t;
   }
-  return { dias, maquinas: nombres, celdas, totales, problema, sinJornadas: sinJornadas.slice().sort(), ultimaEjecucion };
+  // hasta qué día subió cada máquina: el primer día que todavía no se sabe. Del día más nuevo que trajo, el siguiente (un
+  // día se arma cerrado). Del día de su place.json, el anterior: ese día es UTC, y una subida del 10 UTC puede ser del 9 a
+  // la noche en la zona de la máquina, con el 9 todavía abierto
+  // `contacto`, el último día en que la máquina subió algo (el de su place.json, o el siguiente a su día más nuevo): para
+  // el aviso de «sin subir», que pregunta cuándo subió, no hasta qué día se sabe
+  const ultimaSubida = {};
+  const contacto = {};
+  for (const m of nombres) {
+    const lugar = Object.prototype.hasOwnProperty.call(subidas, m) ? subidas[m] : null;
+    let u = lugar ? diaMas(lugar, -1) : null;
+    let c = lugar;
+    for (const [d, v] of Object.entries(maquinas[m] || {})) if (v && v.ok && esDia(d)) { const sig = diaMas(d, 1); if (!u || sig > u) u = sig; if (!c || sig > c) c = sig; }
+    if (u) ultimaSubida[m] = u;
+    if (c) contacto[m] = c;
+  }
+  return { dias, maquinas: nombres, celdas, totales, problema, sinJornadas: sinJornadas.slice().sort(), ultimaEjecucion, ultimaSubida, contacto, huellas };
 }
 
 // los decimales con coma en castellano, como el resto del sitio («2,1 h»); con punto en inglés
@@ -353,6 +405,30 @@ function textoCosto(c, t, idioma) {
 }
 
 /**
+ * Las horas de una persona en un día, de las celdas de sus máquinas (una por máquina): `{ segundos, sumado }` o null si
+ * ninguna trae horas. Con una sola máquina trabajando, las suyas. Con varias, la unión de sus tramos: las horas con al
+ * menos un agente trabajando en alguna (con sus máquinas en una misma zona, no pasan de un día). Si a alguna le faltan
+ * los tramos (un arnés de antes), se suman y `sumado` lo dice: pueden pisarse.
+ */
+function horasDelDia(celdas) {
+  const con = celdas.filter((c) => c && c.estado === 'medido' && c.horas);
+  if (!con.length) return null;
+  const trabajaron = con.filter((c) => c.horas.arnes_segundos > 0);
+  if (trabajaron.length <= 1) return { segundos: trabajaron.length ? trabajaron[0].horas.arnes_segundos : 0, sumado: false };
+  if (!trabajaron.every((c) => c.horas.tramos)) return { segundos: trabajaron.reduce((a, c) => a + c.horas.arnes_segundos, 0), sumado: true };
+  // los tramos de todas cuentan desde la misma medianoche UTC de la fecha: se juntan sin mirar la zona
+  const todos = [];
+  for (const c of trabajaron) for (const [a, b] of c.horas.tramos) todos.push([a, b]);
+  todos.sort((x, y) => x[0] - y[0]);
+  let total = 0; let cur = null;
+  for (const [a, b] of todos) {
+    if (!cur || a > cur[1]) { if (cur) total += cur[1] - cur[0]; cur = [a, b]; } else cur[1] = Math.max(cur[1], b);
+  }
+  if (cur) total += cur[1] - cur[0];
+  return { segundos: total, sumado: false };
+}
+
+/**
  * El resumen de la semana para quien decide: la semana son los 7 días más nuevos de la tabla y la anterior, los 7 de
  * antes. Junta las máquinas de cada persona (`people.machines`: la máquina → `person`); una máquina sin persona sale con
  * su nombre. No salen las ocultas (`people.hidden_machines`) ni las que no trajeron horas medidas en ningún día de la
@@ -369,37 +445,106 @@ function resumen(tabla, people, precios = null) {
   const costoDe = costeador(precios);
   const duenos = isObj(p.machines) ? p.machines : {};
   const ocultas = isObj(p.hidden_machines) ? p.hidden_machines : {};
+  const ocultaM = (m) => Object.prototype.hasOwnProperty.call(ocultas, m);
   const conHoras = (m) => tabla.dias.some((d) => { const c = tabla.celdas[d][m]; return c && c.estado === 'medido' && c.horas; });
-  const visibles = tabla.maquinas.filter((m) => !Object.prototype.hasOwnProperty.call(ocultas, m) && conHoras(m));
-  const personaDe = (m) => (isObj(duenos[m]) && texto(duenos[m].person) ? duenos[m].person : m);
+  // la huella de la máquina (place.json): dos carpetas con la misma huella son la misma máquina (un nombre que cambió de
+  // código, o que volvió a subir sus días desde otra carpeta)
+  const huellas = isObj(tabla.huellas) ? tabla.huellas : {};
+  const huellaDe = (m) => (typeof huellas[m] === 'string' ? huellas[m] : null);
+  const equipoDe = (m) => (huellaDe(m) ? `h:${huellaDe(m)}` : `c:${m}`);
+  const asignada = (m) => isObj(duenos[m]) && texto(duenos[m].person);
+  // una carpeta sin persona con la huella de una que la tiene es de esa persona; si ninguna de esa huella tiene persona,
+  // van todas juntas con el nombre de la primera (es una sola máquina, no dos filas)
+  const porHuella = {};
+  for (const m of Object.keys(duenos).sort()) if (asignada(m) && huellaDe(m) && !porHuella[huellaDe(m)]) porHuella[huellaDe(m)] = duenos[m].person;
+  for (const m of tabla.maquinas.slice().sort()) if (!ocultaM(m) && huellaDe(m) && !porHuella[huellaDe(m)]) porHuella[huellaDe(m)] = m;
+  const personaDe = (m) => (asignada(m) ? duenos[m].person : (huellaDe(m) && porHuella[huellaDe(m)]) || m);
+  // sale la que trajo horas, y también su hermana de la misma huella (el mismo equipo con otra carpeta)
+  const conHorasVisibles = new Set(tabla.maquinas.filter((m) => !ocultaM(m) && conHoras(m)).map(equipoDe));
+  const visibles = tabla.maquinas.filter((m) => !ocultaM(m) && (conHoras(m) || conHorasVisibles.has(equipoDe(m))));
   const grupos = new Map();
   for (const m of visibles) { const k = personaDe(m); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(m); }
+  // las celdas de un día de varias carpetas. Un día que la misma máquina subió por dos carpetas de la misma huella trae los
+  // mismos tokens: cuenta una vez, con la más completa (con horas, después con tokens) o, si empatan, la que subió último.
+  // Con tokens distintos son dos máquinas (una copia de la misma imagen, dos cuentas) y cuentan las dos
+  const ultimas = isObj(tabla.ultimaSubida) ? tabla.ultimaSubida : {};
+  const subidaDe = (m) => (Object.prototype.hasOwnProperty.call(ultimas, m) ? ultimas[m] : '');
+  const rango = (c) => (!c ? -1 : c.estado === 'medido' ? (c.horas ? 3 : 2) : c.estado === 'no_medido' ? 0 : 1);
+  const mismoDia = (a, b) => a.estado === 'medido' && b.estado === 'medido' && (a.tokens && b.tokens
+    ? PARTES.every((k) => a.tokens[k] === b.tokens[k])
+    : !a.tokens && !b.tokens && !!a.horas && !!b.horas && a.horas.arnes_segundos === b.horas.arnes_segundos);
+  const celdasDelDia = (maqs, d) => {
+    const grupos = new Map();
+    for (const m of maqs) {
+      const c = tabla.celdas[d][m];
+      if (!c) continue;
+      const k = equipoDe(m);
+      if (!grupos.has(k)) grupos.set(k, []);
+      grupos.get(k).push({ m, c });
+    }
+    const out = [];
+    for (const g of grupos.values()) {
+      g.sort((x, y) => rango(y.c) - rango(x.c) || (subidaDe(y.m) > subidaDe(x.m) ? 1 : subidaDe(y.m) < subidaDe(x.m) ? -1 : 0));
+      const quedan = [];
+      for (const x of g) {
+        // sin archivo no suma nada si otra carpeta de la máquina trae el día
+        if (x.c.estado === 'no_medido' && quedan.length) continue;
+        if (quedan.some((q) => mismoDia(q.c, x.c))) continue;
+        quedan.push(x);
+      }
+      out.push(...quedan.map((x) => x.c));
+    }
+    return out;
+  };
   const medir = (maqs, dias) => {
-    let segundos = 0; let dm = 0; let tokens = 0; let conTokens = false;
+    let segundos = 0; let dm = 0; let tokens = 0; let conTokens = false; let sumados = 0;
     const costo = costoVacio();
     for (const d of dias) {
-      let medido = false;
+      const cs = celdasDelDia(maqs, d);
+      const h = horasDelDia(cs);
       // el costo del día de la persona: «sin dato de modelo» cuenta días, aunque falte en dos de sus máquinas
       const delDia = costoVacio();
-      for (const m of maqs) {
-        const c = tabla.celdas[d][m];
-        if (!c || c.estado !== 'medido') continue;
-        if (c.horas) { segundos += c.horas.arnes_segundos; medido = true; }
-        if (c.tokens) { tokens += c.tokens.lectura + c.tokens.escritura; conTokens = true; sumarCosto(delDia, costoDe(c.tokens)); }
+      for (const c of cs) {
+        if (c.estado !== 'medido' || !c.tokens) continue;
+        tokens += c.tokens.lectura + c.tokens.escritura; conTokens = true; sumarCosto(delDia, costoDe(c.tokens));
       }
       delDia.sinModelo = Math.min(1, delDia.sinModelo);
       sumarCosto(costo, delDia);
-      if (medido) dm += 1;
+      if (h) { segundos += h.segundos; dm += 1; if (h.sumado) sumados += 1; }
     }
-    return { segundos: dm ? segundos : null, diasMedidos: dm, promedioDia: dm ? segundos / dm : null, tokens: conTokens ? tokens : null, costo: cerrarCosto(costo) };
+    return { segundos: dm ? segundos : null, diasMedidos: dm, promedioDia: dm ? segundos / dm : null, tokens: conTokens ? tokens : null, costo: cerrarCosto(costo), sumados };
   };
   const semana = tabla.dias.slice(0, 7);
   const anterior = tabla.dias.slice(7, 14);
   const conDato = (dias) => dias.filter((d) => visibles.some((m) => { const c = tabla.celdas[d][m]; return c && c.estado === 'medido' && (c.horas || c.tokens); })).length;
   // una máquina sin persona asignada va con su nombre, y lo dice: no es una persona (una persona con dos máquinas sin
   // asignar saldría como dos)
-  const sinDueno = (k) => !visibles.some((m) => personaDe(m) === k && m !== k);
-  const personas = [...grupos.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([persona, maqs]) => ({ persona, sinPersona: sinDueno(persona) && !(isObj(duenos[persona]) && texto(duenos[persona].person)), maquinas: maqs.slice().sort(), ...medir(maqs, semana) }));
+  // sin persona: ninguna de sus carpetas tiene una, ni la tiene otra carpeta de su misma huella
+  const huellasConPersona = new Set(Object.keys(duenos).filter((m) => asignada(m) && huellaDe(m)).map(huellaDe));
+  const sinDueno = (maqs) => !maqs.some((m) => asignada(m) || (huellaDe(m) && huellasConPersona.has(huellaDe(m))));
+  // cada día de la tabla, por persona: medido (con sus horas, y si se sumaron), horas no medidas, sin actividad o sin
+  // subir. Sin actividad, sólo si se sabe: alguna máquina subió después de ese día y no lo armó (no hubo ninguna sesión), y
+  // ninguna otra que venía subiendo quedó sin subirlo. Una que no subía nada desde una semana antes de ese día no cuenta
+  // (apagada o retirada): si no, una máquina vieja dejaría para siempre los días en «sin subir»
+  const ultimaDe = (maqs) => maqs.map(subidaDe).filter(Boolean).sort().pop() || null;
+  const estadoSinArchivo = (maqs, d) => {
+    // por máquina: las carpetas de una misma huella cuentan con la que subió último
+    const porEquipo = new Map();
+    for (const m of maqs) { const k = equipoDe(m); if (!porEquipo.has(k) || subidaDe(m) > porEquipo.get(k)) porEquipo.set(k, subidaDe(m)); }
+    const subidas = [...porEquipo.values()];
+    const sabe = subidas.filter((u) => u > d);
+    const debe = subidas.filter((u) => u && u <= d && u >= diaMas(d, -7));
+    return sabe.length && !debe.length ? 'sin_actividad' : 'sin_subir';
+  };
+  const estadosDe = (maqs) => Object.fromEntries(tabla.dias.slice(0, DIAS).map((d) => {
+    const cs = celdasDelDia(maqs, d);
+    const h = horasDelDia(cs);
+    if (h) return [d, { estado: 'medido', segundos: h.segundos, sumado: h.sumado }];
+    if (cs.some((c) => c.estado === 'medido')) return [d, { estado: 'horas_no_medidas' }];
+    if (cs.some((c) => c.estado === 'raro' || c.estado === 'ilegible')) return [d, { estado: 'no_medido' }];
+    return [d, { estado: estadoSinArchivo(maqs, d) }];
+  }));
+  const personas = [...grupos.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([persona, maqs]) => ({ persona, sinPersona: sinDueno(maqs), maquinas: maqs.slice().sort(), ...medir(maqs, semana), ultimaSubida: ultimaDe(maqs), dias: estadosDe(maqs) }));
   const equipo = (dias) => {
     const filas = [...grupos.values()].map((maqs) => medir(maqs, dias));
     const dm = filas.reduce((a, f) => a + f.diasMedidos, 0);
@@ -412,10 +557,13 @@ function resumen(tabla, people, precios = null) {
   let sinMedir = 0;
   // los días con horas y sin tokens: los tokens de la semana los dejan afuera, y la ficha lo dice
   let tokensSinMedir = 0;
-  for (const m of visibles) for (const d of semana) {
-    const c = tabla.celdas[d][m];
-    if (!(c && c.estado === 'medido' && c.horas)) sinMedir += 1;
-    else if (!c.tokens) tokensSinMedir += 1;
+  // por máquina (las carpetas de una misma huella cuentan una vez)
+  const equipos = new Map();
+  for (const m of visibles) { const k = equipoDe(m); if (!equipos.has(k)) equipos.set(k, []); equipos.get(k).push(m); }
+  for (const maqs of equipos.values()) for (const d of semana) {
+    const cs = celdasDelDia(maqs, d).filter((c) => c.estado === 'medido' && c.horas);
+    if (!cs.length) sinMedir += 1;
+    else if (cs.some((c) => !c.tokens)) tokensSinMedir += 1;
   }
   // hasta 6 semanas enteras, de la más nueva a la más vieja; una persona sin días medidos en una semana va en null
   const semanas = [];
@@ -434,13 +582,32 @@ function resumen(tabla, people, precios = null) {
   // sin horas: las que subieron alguna ejecución en los últimos 30 días (o sin fecha en el nombre) se avisan, para que
   // se actualicen; las de antes son máquinas viejas y sólo se nombran, con el día de su última subida
   const desde = tabla.dias.length ? diaMas(tabla.dias[0], -(DIAS - 1)) : null;
-  const ultimas = isObj(tabla.ultimaEjecucion) ? tabla.ultimaEjecucion : {};
+  const ejecs = isObj(tabla.ultimaEjecucion) ? tabla.ultimaEjecucion : {};
   const sinHoras = []; const viejas = [];
-  for (const m of (tabla.sinJornadas || []).filter((x) => !Object.prototype.hasOwnProperty.call(ocultas, x))) {
-    const u = Object.prototype.hasOwnProperty.call(ultimas, m) ? ultimas[m] : null;
+  for (const m of (tabla.sinJornadas || []).filter((x) => !ocultaM(x))) {
+    const u = Object.prototype.hasOwnProperty.call(ejecs, m) ? ejecs[m] : null;
     if (u && desde && u < desde) viejas.push({ maquina: m, ultima: u }); else sinHoras.push(m);
   }
-  return { semana: { ...equipo(semana), sinMedir, tokensSinMedir }, anterior: equipo(anterior), personas, fuera: tabla.maquinas.length - visibles.length, semanas, sinHoras, viejas };
+  // las máquinas que no suben nada hace más de 2 días hábiles (el fin de semana no cuenta: un lunes no avisa de quien
+  // subió el viernes). Una que no sube hace más de 30 días ya no se avisa: es una máquina vieja
+  const hoy = tabla.dias.length ? diaMas(tabla.dias[0], 1) : null;
+  const habilesEntre = (a, b) => { let n = 0; for (let d = diaMas(a, 1); d < b; d = diaMas(d, 1)) if (!esFinde(d)) n += 1; return n; };
+  // por máquina: de las carpetas de una misma huella, la que subió último. Dos copias de una misma máquina (tokens
+  // distintos el mismo día) comparten huella: si una deja de subir y la otra no, no se avisa
+  const contactos = isObj(tabla.contacto) ? tabla.contacto : {};
+  const contactoDe = (m) => (Object.prototype.hasOwnProperty.call(contactos, m) ? contactos[m] : '');
+  const sinSubir = [];
+  if (hoy) {
+    for (const f of personas) {
+      const porEquipo = new Map();
+      for (const m of f.maquinas) { const k = equipoDe(m); if (!porEquipo.has(k) || contactoDe(m) > contactoDe(porEquipo.get(k))) porEquipo.set(k, m); }
+      for (const m of porEquipo.values()) {
+        const c = contactoDe(m);
+        if (c && c >= diaMas(hoy, -DIAS) && habilesEntre(c, hoy) > 2) sinSubir.push({ maquina: m, persona: f.persona, sinPersona: f.sinPersona, desde: c });
+      }
+    }
+  }
+  return { semana: { ...equipo(semana), sinMedir, tokensSinMedir }, anterior: equipo(anterior), personas, fuera: tabla.maquinas.length - visibles.length, semanas, sinHoras, viejas, sinSubir };
 }
 
 /** El resumen en HTML: cuatro fichas (la del costo, estimado) y la tabla por persona, con su costo estimado. */
@@ -474,10 +641,11 @@ function htmlResumen(r, idioma) {
   const fuera = r.fuera ? `<p class="nota">${esc(r.fuera === 1 ? t('horas.fuera1') : t('horas.fueraN', { n: r.fuera }))}</p>` : '';
   // un solo aviso con todas las máquinas que hay que actualizar, y una nota chica con las viejas
   const sh = r.sinHoras || [];
-  const avisos = (sh.length ? `<p class="aviso">${esc(sh.length === 1 ? t('horas.sinHoras', { maquina: sh[0] }) : t('horas.sinHorasVarias', { lista: sh.join(', ') }))}</p>` : '')
+  const ss = r.sinSubir || [];
+  const avisos = (ss.length ? `<p class="aviso">${esc(t('horas.sinSubirAviso', { lista: ss.map((x) => t(x.sinPersona ? 'horas.sinSubirMaquina' : 'horas.sinSubirDesde', { maquina: x.maquina, persona: x.persona, dia: textoDia(x.desde, idioma) })).join(', ') }))}</p>` : '')
+    + (sh.length ? `<p class="aviso">${esc(sh.length === 1 ? t('horas.sinHoras', { maquina: sh[0] }) : t('horas.sinHorasVarias', { lista: sh.join(', ') }))}</p>` : '')
     + ((r.viejas || []).length ? `<p class="nota">${esc(t('horas.maquinasViejas', { n: DIAS, lista: r.viejas.map((v) => t('horas.maquinaVieja', { maquina: v.maquina, dia: textoDia(v.ultima, idioma) })).join(', ') }))}</p>` : '');
-  // cómo se suman las horas: cada máquina manda la unión de sus sesiones del día, y el sitio no tiene sus tramos para
-  // unir las de varias máquinas; por eso las de una persona se suman aunque trabajen a la vez, y la página lo dice
+  // cómo se cuentan las horas de una persona: la unión de los tramos de sus máquinas, y la suma si alguna no los sube
   const comoSeSuman = `<p class="nota">${esc(t('horas.notaParalelo'))}</p>`;
   return `${titulo}${avisos}${fichas}${comoSeSuman}${tabla}${fuera}`;
 }
@@ -532,17 +700,28 @@ function htmlSemanas(r, idioma) {
   return `<h3>${esc(t('horas.evolucion'))}</h3>${grafico(t('horas.graficoHoras'), horas, (v) => horasDe(v, idioma), true)}${leyenda}${grafico(t('horas.graficoTokens'), semanas.map((s) => s.tokens), abreviar, false)}`;
 }
 
-/** La tabla de cada día por persona: las horas con el arnés trabajando de sus máquinas sumadas, o «no medido». */
+// sábado o domingo: la columna va sombreada (los feriados no se saben: el sitio no tiene calendario)
+const esFinde = (d) => { const w = new Date(`${d}T00:00:00Z`).getUTCDay(); return w === 0 || w === 6; };
+
+/**
+ * La tabla de cada día por persona: las horas con al menos un agente trabajando en alguna de sus máquinas, o qué pasó
+ * ese día: «—» sin actividad, «sin subir», «horas no medidas» o «no medido».
+ */
 function htmlDiaPorPersona(tabla, r, idioma) {
   const t = (k, v) => TX.t(idioma, k, v);
   const dias = tabla.dias.slice(0, DIAS);
+  const fin = (d) => (esFinde(d) ? ' class="finde"' : '');
   // el día como en los gráficos (día/mes): la página no mezcla «11-27» con «27/11»
-  const cab = `<tr><th>${esc(t('horas.persona'))}</th>${dias.map((d) => `<th>${esc(textoDia(d, idioma))}</th>`).join('')}</tr>`;
+  const cab = `<tr><th>${esc(t('horas.persona'))}</th>${dias.map((d) => `<th${fin(d)}>${esc(textoDia(d, idioma))}</th>`).join('')}</tr>`;
   const filas = r.personas.map((p) => {
     const celdas = dias.map((d) => {
-      let s = 0; let medido = false;
-      for (const m of p.maquinas) { const c = tabla.celdas[d][m]; if (c && c.estado === 'medido' && c.horas) { s += c.horas.arnes_segundos; medido = true; } }
-      return medido ? `<td>${horasDe(s, idioma)}</td>` : `<td class="no-medido">${esc(t('horas.noMedido'))}</td>`;
+      const e = (p.dias && p.dias[d]) || { estado: 'no_medido' };
+      const clase = (k) => ` class="${[k, esFinde(d) ? 'finde' : ''].filter(Boolean).join(' ')}"`;
+      if (e.estado === 'medido') return `<td${fin(d)}>${horasDe(e.segundos, idioma)}${e.sumado ? `<div class="nota" title="${esc(t('horas.sumadoTitulo'))}">${esc(t('horas.sumado'))}</div>` : ''}</td>`;
+      if (e.estado === 'sin_actividad') return `<td${clase('sin-actividad')} title="${esc(t('horas.sinActividadTitulo'))}">—</td>`;
+      if (e.estado === 'sin_subir') return `<td${clase('no-medido')} title="${esc(t('horas.sinSubirTitulo'))}">${esc(t('horas.sinSubir'))}</td>`;
+      if (e.estado === 'horas_no_medidas') return `<td${clase('no-medido')} title="${esc(t('horas.horasNoMedidasTitulo'))}">${esc(t('horas.horasNoMedidas'))}</td>`;
+      return `<td${clase('no-medido')}>${esc(t('horas.noMedido'))}</td>`;
     }).join('');
     return `<tr><th scope="row">${esc(nombreDeFila(p, t))}</th>${celdas}</tr>`;
   }).join('');

@@ -506,7 +506,9 @@ they have no permission.
 **At the top, the week.** The 7 newest days, against the 7 before. Four cards: the hours per day with the harness
 working, team average per measured day; the week's tokens without cache; the days not measured (machine × day); and the
 estimated cost of the week. Below, one row per person: it groups each person's machines through `people.machines`, and
-a machine without a person shows its own name. It gives the hours per measured day, the week total, how many of the 7
+a machine without a person shows its own name. A folder without a person that has the same machine fingerprint as an
+assigned one (the machine changed folders in the mailbox) belongs to that person, and a day the machine uploaded through
+both folders (with the same tokens) counts once; with different tokens they are two machines and both count. It gives the hours per measured day, the week total, how many of the 7
 days were measured, the tokens without cache and the estimated cost. A person with no measured day says "not
 measured", not zero. Hidden machines and those that never uploaded hours (old names, CI machines) are left out: the page
 says how many.
@@ -517,7 +519,8 @@ each one came from and the day it was taken; they change through a pull request 
 as zero without knowing it:
 
 - A day uploaded by an older harness does not carry tokens per model: it says "no model data".
-- A model missing from `site.prices` says "no price for <model>".
+- A model missing from `site.prices` says "no price for <model>". It is also looked up with the Ollama cloud suffix
+  (`-cloud` or `:cloud`) first, because Ollama answers with the name without the suffix.
 - If part of the week has a cost and part does not, the page shows the cost of what could be counted and, below it,
   what was not counted.
 
@@ -528,10 +531,21 @@ model has no such price, that part is not counted as input: the page says "no ca
 **The last 6 weeks.** Two bar charts, one per measure: the hours with the harness working per person, stacked by week,
 and the tokens without cache per week. A week not measured stays empty and says "not measured", never zero. Hovering
 over a bar shows its value. The cards at the top carry an arrow against the previous week, only if both were measured.
-If a machine uploads runs but no day of hours (an old harness), the page names it: the harness needs an update there.
+The machines that upload runs but no day of hours (an old harness) go in a single notice, with the list: the harness
+needs an update on them. A folder with only logs (a lab machine, an old name) uploads no runs and gives no notice. One
+with no runs in more than 30 days goes in a note as an old machine, with its last upload. A machine that has uploaded
+nothing in more than 2 working days (and uploaded something in the last 30) goes in another notice, with its person and
+its last upload.
 
-**Below, folded, the day-by-day table.** First one row per person with the hours of each day; inside, folded again, the
-usual one by machine. It is a table of the last 30 days, one column per machine and a total row per day. The day is each machine's own day
+**Below, folded, the day-by-day table.** First one row per person with the hours of each day: the hours with at least
+one agent working on any of their machines, so two machines working the same hour count as one. For that, each machine
+uploads its time ranges for the day. If one of their machines has an older harness
+and does not upload them, that day's hours are added up and the cell says "added up, may overlap". A day without hours
+says what happened: "—" no activity (their machines already uploaded that day and there was no session: no agent work,
+a holiday or the machine was off), "not uploaded" (one of their machines has not uploaded that day yet; one that has
+uploaded nothing since a week before does not count), "hours not measured"
+(there were sessions, but their hours were not recorded) or "not measured". Saturdays and Sundays are shaded; holidays
+are not told apart, because the site has no calendar. Inside, folded again, the usual one by machine. It is a table of the last 30 days, one column per machine and a total row per day. The day is each machine's own day
 (its time zone), and only closed days arrive: today is watched in the office. Each cell has:
 
 - **Hours with the harness working:** the time when at least one session was working on that machine. Two sessions at
