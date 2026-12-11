@@ -257,7 +257,7 @@ const REVIEW_SEVERITY_SINCE = '2026.11.07.1';
 const WORK_MODES_SINCE = '2026.12.06.99';
 // `work_rules` y `work_rules_factory_baseline` (las reglas que suman controles): lo mismo que `work_modes`. Provisoria
 // hasta la etiqueta del merge que las trae al lector
-const WORK_RULES_SINCE = '2026.12.10.99';
+const WORK_RULES_SINCE = '2026.12.11.99';
 const CLAVES_DE_LA_MATRIZ = Object.freeze(['delicate', 'small_max_files', 'small_routine_day', 'small_routine_owner_away', 'large_routine']);
 const CLAVES_CON_VERSION = Object.freeze([['review_runner', REVIEW_RUNNER_SINCE], ['plan_review', PLAN_REVIEW_SINCE], ['merge_suites', MERGE_SUITES_SINCE], ['models', MODELS_SINCE], ['wait_notice', WAIT_NOTICE_SINCE], ['coverage', COVERAGE_SINCE], ['review', REVIEW_SINCE], ['stack', STACK_SINCE], ['estimates', ESTIMATES_SINCE], ['context_notice', CONTEXT_NOTICE_SINCE], ['deep_review', DEEP_REVIEW_SINCE], ['weekly_review', WEEKLY_REVIEW_SINCE], ['story_index', STORY_INDEX_SINCE], ['work_modes', WORK_MODES_SINCE], ['work_rules', WORK_RULES_SINCE], ['work_rules_factory_baseline', WORK_RULES_SINCE]]);
 /** La versión que tiene que pedir el perfil para este `team-repos.json` (sin archivo, la de siempre), y las claves por las que la pide. */
