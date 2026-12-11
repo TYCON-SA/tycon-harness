@@ -846,7 +846,7 @@ function anotar({ lanza, destino, estado, resultado, sinHerramienta, noVale = nu
       // el número que marcó el revisor (`previo`) sirve para numerar; en la constancia queda sólo el número
       const conPrevio = (fuente, lista) => lista.map((h, k) => ({ ...h, previo: fuente[k].previo }));
       // con modo de trabajo, la propuesta de partir sale al tope de «Revisar el plan» del modo (lib/run-mode.js)
-      let partirEn = VUELTA_PARA_PARTIR;
+      let partirEn;
       try { partirEn = vueltaParaPartir(marcadorDe(estado, dest)); } catch (_) { partirEn = VUELTA_PARA_PARTIR; }
       const r = convergenciaDe({ estado, storyId: pedido.storyId, historia: pedido.storyFile ? path.basename(pedido.storyFile) : null, pedido: pedido.numero,
         veredicto, hallazgos: conPrevio(frenan, hallazgos), notas: conPrevio(noFrenan, notas), ahora, partirEn });
