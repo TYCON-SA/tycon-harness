@@ -247,13 +247,16 @@ const pinned = (prefix, action) => ({
   shown: `${prefix}${action}@<sha de 40 hex> # vX.Y.Z`,
 });
 
+/** El título de cada ejecución: el del pedido y, al final, de qué pedido y contra qué base es. La CI y el análisis llevan el mismo. */
+const RUN_NAME = `run-name: \${{ ${EVENT_NAME} == 'pull_request' && format('{0} · pedido {1} → {2}', ${CONTEXT}.event.pull_request.title, ${CONTEXT}.event.pull_request.number, ${CONTEXT}.base_ref) || '' }}`;
+
 /**
  * LA FORMA del `ci.yml`: sus líneas de código (ni las vacías ni las que son sólo comentario), literales y en orden.
  * Cambiar el `ci.yml` es cambiar esto en el mismo commit (ver la cabecera).
  */
 const SHAPE = [
   'name: public-ci',
-  `run-name: \${{ ${EVENT_NAME} == 'pull_request' && format('{0} · pedido {1} → {2}', ${CONTEXT}.event.pull_request.title, ${CONTEXT}.event.pull_request.number, ${CONTEXT}.base_ref) || '' }}`,
+  RUN_NAME,
   'on:',
   '  pull_request:',
   `    types: [${PR_TYPES.join(', ')}]`,
@@ -740,6 +743,7 @@ const PUBLISHER_SHAPE = [
  */
 const SCANNING_SHAPE = [
   'name: code-scanning',
+  RUN_NAME,
   'on:',
   '  pull_request:',
   `    types: [${PR_TYPES.join(', ')}]`,
@@ -781,9 +785,9 @@ const SCANNING_SHAPE = [
   '        continue-on-error: true',
   '        env:',
   '          CODEQL: ${{ steps.init.outputs.codeql-path }}',
-  '          BASE: ${{ github.event.pull_request.base.sha }}',
   '        run: |',
-  '          git fetch --no-tags --depth=1 origin "${BASE}" || true',
+  '          git fetch --no-tags --depth=2 origin "${GITHUB_SHA}" || true',
+  '          BASE="$(git rev-parse --verify --quiet "${GITHUB_SHA}^1")" || BASE=""',
   '          timeout 900 "${CODEQL}" database analyze "${RUNNER_TEMP}/codeql_databases/javascript" codeql/javascript-queries:codeql-suites/javascript-code-quality.qls --format=sarif-latest --output="${RUNNER_TEMP}/calidad.sarif" --threads=0 || true',
   '          node scripts/ci/new-quality-findings.js --sarif "${RUNNER_TEMP}/calidad.sarif" --base "${BASE}"',
 ];

@@ -44,16 +44,24 @@ function changedLines(diff) {
   const out = new Map();
   let file = null;
   let anterior = '';
+  // los renglones que le quedan al bloque abierto: son contenido, aunque parezcan la cabecera de otro archivo (un `-- x`
+  // borrado y un `++ y` agregado se ven como `---` y `+++`)
+  let menos = 0;
+  let mas = 0;
   for (const l of String(diff).split('\n')) {
-    // la cabecera `+++` va justo después de su `---`: un renglón agregado que empieza con `++` no es una cabecera
+    if (menos > 0 && l.startsWith('-')) { menos -= 1; continue; }
+    if (mas > 0 && l.startsWith('+')) { mas -= 1; continue; }
+    if (l.startsWith('\\')) continue;
     const esCabecera = l.startsWith('+++ ') && anterior.startsWith('--- ');
     anterior = l;
     if (esCabecera) { file = rutaDelDiff(l.slice(4)); continue; }
-    const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(l);
-    if (!m || !file) continue;
-    const desde = Number(m[1]);
-    const cuantos = m[2] === undefined ? 1 : Number(m[2]);
-    if (!cuantos) continue;
+    const m = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(l);
+    if (!m) continue;
+    const desde = Number(m[2]);
+    const cuantos = m[3] === undefined ? 1 : Number(m[3]);
+    menos = m[1] === undefined ? 1 : Number(m[1]);
+    mas = cuantos;
+    if (!file || !cuantos) continue;
     if (!out.has(file)) out.set(file, new Set());
     for (let i = 0; i < cuantos; i++) out.get(file).add(desde + i);
   }
@@ -114,8 +122,10 @@ function main(argv) {
   // un resultado vacío (sin `runs`) no es «sin hallazgos»: el análisis no dejó nada que leer
   if (!sarif || !Array.isArray(sarif.runs) || !sarif.runs.length) { noMedida('el resultado del análisis viene vacío'); return; }
   let diff;
+  // `--text` y `--no-textconv`: el diff no respeta los atributos que trae el pedido; un archivo marcado como binario no
+  // mostraría sus renglones, y sus hallazgos se callarían
   try {
-    diff = execFileSync('git', ['-C', root, '-c', 'core.quotepath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', base, 'HEAD'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    diff = execFileSync('git', ['-C', root, '-c', 'core.quotepath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', '--no-textconv', base, 'HEAD'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) { noMedida(`no puedo comparar con la base ${String(base).slice(0, 12)}: ${String(e.stderr || e.message).trim().split('\n')[0]}`); return; }
   const nuevos = newFindings(sarif, changedLines(diff), { root });
   console.log(`::notice title=${TITULO_MEDIDA}::${nuevos.length} hallazgo(s) de calidad nuevo(s) en los renglones del pedido`);

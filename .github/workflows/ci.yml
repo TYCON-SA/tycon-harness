@@ -348,8 +348,9 @@ jobs:
   # si no la midió. El análisis corre en su propio flujo (code-scanning.yml) y sale en verde con un hallazgo: sin este
   # trabajo, un pedido entraba a main con él. Lee esa ejecución con integrations/github/scripts/pr-quality-gate.js sacado
   # de la BASE, y la espera si todavía corre. Va después de `checks`, que tarda casi lo mismo que el análisis: así no
-  # ocupa una máquina esperando. Fuera de un pedido no hay nada que mirar y sale verde: la cola recibe sólo pedidos cuyo
-  # `public-ci` ya lo exigió. Una base que todavía no trae el guion también sale verde, y lo dice.
+  # ocupa una máquina esperando. Fuera de un pedido sale verde sin mirar: la cola no repite el análisis de calidad, y un
+  # pedido al que le cambian la base después del verde llega con la medición de la base anterior. Una base que todavía no
+  # trae el guion también sale verde, y lo dice.
   # Corre donde corre `checks` y también si `checks` sale rojo (`!cancelled()`): el rojo de siempre es la firma que falta,
   # y así el commit que la trae hereda esta calidad (T-737) en vez de esperar otro análisis entero.
   quality:

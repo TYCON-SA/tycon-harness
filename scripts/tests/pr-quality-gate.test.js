@@ -38,13 +38,13 @@ const REPO = 'acme/arnes';
 const PUNTA = 'a'.repeat(40);
 const RAMA = 'wt/algo';
 const FLUJO = '.github/workflows/code-scanning.yml';
-const evento = { pull_request: { number: 77, head: { sha: PUNTA, ref: RAMA, repo: { full_name: REPO } } } };
+const evento = { pull_request: { number: 77, base: { ref: 'main' }, head: { sha: PUNTA, ref: RAMA, repo: { full_name: REPO } } } };
 
 const HALLAZGO = { path: 'scripts/setup/harness/channel.js', start_line: 224, annotation_level: 'warning', title: 'CodeQL calidad (js/trivial-conditional)', message: 'This use of variable always evaluates to true.' };
 const MEDIDA = { path: '.github', start_line: 1, annotation_level: 'notice', title: Q.TITULO_MEDIDA, message: '0 hallazgo(s) nuevo(s)' };
 const NO_MEDIDA = { path: '.github', start_line: 1, annotation_level: 'warning', title: Q.TITULO_NO_MEDIDA, message: 'no se pudo ver' };
 
-const corrida = (extra = {}) => ({ id: 500, run_number: 9, head_sha: PUNTA, head_branch: RAMA, event: 'pull_request', path: FLUJO, head_repository: { full_name: REPO }, ...extra });
+const corrida = (extra = {}) => ({ id: 500, run_number: 9, head_sha: PUNTA, head_branch: RAMA, event: 'pull_request', path: FLUJO, head_repository: { full_name: REPO }, display_title: 'un cambio · pedido 77 → main', ...extra });
 const trabajo = (extra = {}) => ({ id: 9001, name: 'Analyze (javascript-typescript)', status: 'completed', conclusion: 'success', ...extra });
 
 /** La API de mentira: `pasos` son los estados sucesivos del trabajo que mide; el último se repite. */
@@ -125,6 +125,12 @@ test('T4 QualityGate_NotMeasured_Red — sin medir nunca es verde', async () => 
   assert.equal(callado.ok, false, 'el silencio no es limpio');
   assert.match(callado.porque, /no dice si midió/);
   assert.ok(callado.hora <= G.MARGEN_MS + G.CADA_MS, `el margen es corto: ${callado.hora}`);
+  // 🔴 Falla con: creerle al título «medida» sin mirar su cuenta: los avisos que no llegaron se leerían como limpio
+  for (const message of ['3 hallazgo(s) nuevo(s)', '10 hallazgo(s) nuevo(s)', 'sin cuenta', undefined]) {
+    const r = await decidir(api({ notas: [{ ...MEDIDA, message }] }));
+    assert.equal(r.ok, false, `${message}: no es verde`);
+    assert.match(r.porque, /la cuenta del análisis/);
+  }
   // una lista de anotaciones que puede estar cortada tampoco
   const muchas = await decidir(api({ notas: [MEDIDA, ...Array.from({ length: 99 }, () => ({ title: 'otra' }))] }));
   assert.equal(muchas.ok, false);
@@ -150,8 +156,14 @@ test('T6 QualityGate_OtherRuns_Ignored — sólo la ejecución de esta punta, la
   assert.equal((await decidir(a)).ok, true);
   assert.ok(!a.vistas.some((v) => v.includes('/actions/runs/100/jobs')));
   // un pedido desde una copia ajena: su ejecución trae el nombre de esa copia
-  const deFork = { pull_request: { number: 78, head: { sha: PUNTA, ref: RAMA, repo: { full_name: 'ajeno/arnes' } } } };
+  const deFork = { pull_request: { number: 77, base: { ref: 'main' }, head: { sha: PUNTA, ref: RAMA, repo: { full_name: 'ajeno/arnes' } } } };
   assert.equal((await decidir(api({ corridas: [corrida({ head_repository: { full_name: 'ajeno/arnes' } })] }), { event: deFork })).ok, true);
+  // 🔴 Falla con: otro pedido desde la misma rama contra otra base, que mide sólo su parte: su verde taparía el hallazgo
+  for (const titulo of ['un cambio · pedido 78 → otra', 'un cambio · pedido 177 → main', 'un cambio · pedido 77 → otra', 'x · pedido 77 → main · pedido 78 → otra', undefined]) {
+    const otro = api({ corridas: [corrida({ id: 600, run_number: 10, display_title: titulo }), corrida()], notas: [HALLAZGO, MEDIDA] });
+    assert.match((await decidir(otro)).porque, /trivial-conditional/, `${titulo}: manda la del pedido`);
+    assert.ok(!otro.vistas.some((v) => v.includes('/actions/runs/600/jobs')), `${titulo}: no la lee`);
+  }
   // un evento sin la punta no se puede mirar
   assert.equal((await decidir(api(), { event: { pull_request: {} } })).ok, false);
 });
@@ -170,6 +182,9 @@ test('T8 QualityGate_Titles_SameAsTheStep — busca los títulos que escribe el 
   const flujo = fs.readFileSync(path.join(ROOT, FLUJO), 'utf8');
   assert.match(flujo, /^ {4}name: Analyze \(\$\{\{ matrix\.language \}\}\)$/m, 'el nombre del trabajo que busca');
   assert.ok(flujo.includes('javascript-typescript'));
+  // el final del título de la ejecución, con el que sabe de qué pedido es: el mismo que pone la CI
+  const titulo = (f) => /^run-name: .*$/m.exec(f)[0];
+  assert.equal(titulo(flujo), titulo(fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')));
 });
 
 test('T9 QualityGate_Main — el guion entero: rojo 1, verde 0, sin datos 1', async (t) => {

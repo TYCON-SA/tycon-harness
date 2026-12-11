@@ -11,13 +11,13 @@
  * `quality` de ci.yml, que el chequeo exigido (`public-ci`) pide en verde: vale desde cualquier máquina y desde la web.
  *
  * QUÉ MIRA: la ejecución del flujo `code-scanning` de la punta del pedido (mismo commit, misma rama, misma copia del
- * repo), la más nueva, y en ella el trabajo de JavaScript, el único que corre el paso de calidad. Se busca por su flujo y
+ * repo, y el mismo pedido contra la misma base, que dice el final de su título), la más nueva, y en ella el trabajo de JavaScript, el único que corre el paso de calidad. Se busca por su flujo y
  * no por su nombre: GitHub corre otro análisis con un trabajo que se llama igual y no anota nada.
  *
  * CÓMO DECIDE:
- *   verde  el trabajo terminó bien, dejó escrito que midió (TITULO_MEDIDA) y no hay hallazgos
+ *   verde  el trabajo terminó bien, dejó escrito que midió con cuenta cero (TITULO_MEDIDA) y no hay hallazgos
  *   rojo   hay al menos un hallazgo; el paso dice que no pudo medir; el trabajo terminó en otra cosa que `success`;
- *          terminó bien y no dijo si midió; no terminó a tiempo; o algo no se pudo leer
+ *          terminó bien y no dijo si midió; la cuenta no es cero y los avisos no están; no terminó a tiempo; o algo no se pudo leer
  * El silencio no es limpio. Mientras el análisis corre, espera (hasta ESPERA_MAX_MS) y vuelve a mirar. Una lectura que
  * falla se reintenta hasta ese mismo tope.
  *
@@ -40,26 +40,32 @@ const TITULO_DE_CALIDAD = 'CodeQL calidad (';
 const TITULO_MEDIDA = 'Calidad de CodeQL medida';
 const TITULO_NO_MEDIDA = 'Calidad de CodeQL NO MEDIDA';
 const SHA = /^[0-9a-f]{40}$/;
-const CADA_MS = 20 * 1000;
+// cada mirada son dos lecturas, y el token de la CI tiene un tope por hora para todo el repo
+const CADA_MS = 60 * 1000;
 // menos que el tope del trabajo en ci.yml, para que el rojo diga por qué
 const ESPERA_MAX_MS = 40 * 60 * 1000;
 // las anotaciones pueden aparecer un momento después de que el trabajo termina
 const MARGEN_MS = 2 * 60 * 1000;
 const POR_PAGINA = 100;
 
-/** La ejecución del análisis de esta punta: la más nueva de ese flujo, de esta rama y de esta copia del repo, o null. */
-function ejecucionDe(lista, head) {
+/**
+ * La ejecución del análisis de este pedido en esta punta: la más nueva de ese flujo, de esta rama y de esta copia del
+ * repo, o null. Dos pedidos desde la misma rama comparten la punta, y cada análisis mide contra su base: se distinguen por
+ * el final del título, que pone el flujo (`run-name`) después del título del pedido.
+ */
+function ejecucionDe(lista, head, final) {
   return lista
     .filter((r) => r && r.path === RUTA_DEL_FLUJO && r.event === 'pull_request' && r.head_sha === head.sha && r.head_branch === head.ref
-      && r.head_repository && r.head_repository.full_name === head.repo.full_name)
+      && r.head_repository && r.head_repository.full_name === head.repo.full_name
+      && typeof r.display_title === 'string' && r.display_title.endsWith(final))
     .sort((a, b) => b.run_number - a.run_number || b.id - a.id)[0] || null;
 }
 
 /** Una mirada: `{ ok: true }`, `{ ok: false, porque }`, o `{ espera, corto }` si todavía no se puede decidir. */
-async function mirar({ api, repository, head }) {
+async function mirar({ api, repository, head, final }) {
   const runs = await api(`/repos/${repository}/actions/workflows/${FLUJO}/runs?head_sha=${head.sha}&event=pull_request&per_page=${POR_PAGINA}`);
   if (!runs || !Array.isArray(runs.workflow_runs)) throw new Error('GitHub contestó las ejecuciones del análisis sin forma');
-  const run = ejecucionDe(runs.workflow_runs, head);
+  const run = ejecucionDe(runs.workflow_runs, head, final);
   if (!run) return { espera: 'no hay una ejecución del análisis para la punta del pedido' };
   const jobs = await api(`/repos/${repository}/actions/runs/${Number(run.id)}/jobs?filter=latest&per_page=${POR_PAGINA}`);
   if (!jobs || !Array.isArray(jobs.jobs)) throw new Error('GitHub contestó los trabajos del análisis sin forma');
@@ -81,7 +87,10 @@ async function mirar({ api, repository, head }) {
   if (con((t) => t === TITULO_NO_MEDIDA).length) return { ok: false, porque: `la calidad del pedido no se midió: lo dice el propio análisis (${cual}). Volvé a correr esa ejecución y después este trabajo` };
   // una página llena puede dejar afuera la que importa
   if (notas.length >= POR_PAGINA) return { ok: false, porque: `el análisis tiene ${POR_PAGINA} anotaciones o más y se leyó una página: no sé si hay hallazgos` };
-  if (!con((t) => t === TITULO_MEDIDA).length) return { corto: true, espera: `el análisis terminó y no dice si midió la calidad (${cual})` };
+  const medida = con((t) => t === TITULO_MEDIDA);
+  if (!medida.length) return { corto: true, espera: `el análisis terminó y no dice si midió la calidad (${cual})` };
+  // los avisos pueden no llegar (GitHub guarda unos pocos por paso): la cuenta del análisis manda sobre lo que se ve
+  if (!medida.every((n) => /^0 hallazgo/.test(String(n.message || '')))) return { ok: false, porque: `la cuenta del análisis no es cero y sus avisos no están (${cual}): mirá el resumen de esa ejecución, arreglá el renglón y empujá` };
   return { ok: true };
 }
 
@@ -89,14 +98,16 @@ async function mirar({ api, repository, head }) {
 async function decidir({ event, repository, api, ahora = Date.now, dormir = (ms) => new Promise((r) => { setTimeout(r, ms); }) }) {
   const pr = event && event.pull_request;
   const head = pr && pr.head;
-  if (!head || !SHA.test(String(head.sha || '')) || !head.ref || !head.repo || !head.repo.full_name || !repository) {
+  if (!head || !SHA.test(String(head.sha || '')) || !head.ref || !head.repo || !head.repo.full_name || !repository
+    || !Number.isInteger(pr.number) || !pr.base || !pr.base.ref) {
     return { ok: false, porque: 'el evento no trae la punta del pedido' };
   }
+  const final = ` · pedido ${pr.number} → ${pr.base.ref}`;
   const desde = ahora();
   let calladoDesde = null;
   for (;;) {
     let v;
-    try { v = await mirar({ api, repository, head }); } catch (e) { v = { espera: `no pude leer el análisis: ${String((e && e.message) || e).split('\n')[0]}` }; }
+    try { v = await mirar({ api, repository, head, final }); } catch (e) { v = { espera: `no pude leer el análisis: ${String((e && e.message) || e).split('\n')[0]}` }; }
     if (typeof v.ok === 'boolean') return v;
     if (!v.corto) calladoDesde = null;
     else if (calladoDesde === null) calladoDesde = ahora();

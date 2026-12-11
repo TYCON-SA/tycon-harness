@@ -50,6 +50,10 @@ test('T1 QualityNew_ChangedLines — los renglones agregados o cambiados de cada
   const mas = Q.changedLines(['--- a/a.js', '+++ b/a.js', '@@ -1,0 +2,1 @@', '+++ b/otro.js', '@@ -5,0 +7 @@', '+x'].join('\n'));
   assert.deepEqual([...mas.keys()], ['a.js']);
   assert.deepEqual([...mas.get('a.js')].sort((x, y) => x - y), [2, 7]);
+  // 🔴 Falla con: un `-- x` borrado seguido de un `++ y` agregado, que juntos parecen la cabecera de otro archivo
+  const par = Q.changedLines(['diff --git a/b.js b/b.js', '--- a/b.js', '+++ b/b.js', '@@ -2 +2 @@', '--- viejo', '+++ b/otro.js', '\\ No newline at end of file', '@@ -5,0 +6 @@', '+const sinUsar = 3;'].join('\n'));
+  assert.deepEqual([...par.keys()], ['b.js']);
+  assert.deepEqual([...par.get('b.js')].sort((x, y) => x - y), [2, 6]);
 });
 
 test('T2 QualityNew_OnlyNewFindings — sólo los hallazgos en renglones del pedido', () => {
@@ -105,6 +109,23 @@ test('T3 QualityNew_WarnsNeverRed — avisa lo nuevo y sale 0', (t) => {
   assert.doesNotMatch(limpio.out, /::warning/);
   assert.match(limpio.out, /^::notice title=Calidad de CodeQL medida::0 hallazgo/m);
   assert.match(limpio.resumen, /sin hallazgos de calidad nuevos/i);
+});
+
+// 🔴 Falla con: el diff que respeta los atributos del pedido: un archivo marcado como binario no muestra sus renglones y
+//    sus hallazgos se callan con «medida, 0»
+test('T3b QualityNew_AttributesOfThePr_DoNotHide — un archivo marcado como binario en el pedido se mira igual', (t) => {
+  for (const marca of ['a.js -diff', 'a.js binary', '* -text -diff']) {
+    const { d, base } = repo(t);
+    const g = (...a) => execFileSync('git', ['-c', 'user.email=t@example.invalid', '-c', 'user.name=t', ...a], { cwd: d, encoding: 'utf8' });
+    fs.writeFileSync(path.join(d, '.gitattributes'), `${marca}\n`);
+    g('add', '-A');
+    g('commit', '-q', '-m', 'atributos');
+    const f = path.join(d, 'q.sarif');
+    fs.writeFileSync(f, JSON.stringify(sarif([resultado('a.js', 2)])));
+    const r = correr(d, ['--sarif', f, '--base', base]);
+    assert.match(r.out, /^::warning file=a\.js,line=2,/m, `${marca}: ${r.out}`);
+    assert.match(r.out, /medida::1 hallazgo/);
+  }
 });
 
 test('T4 QualityNew_NotMeasured_Says — sin análisis o sin base, «no medido» y sale 0', (t) => {
