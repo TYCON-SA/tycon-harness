@@ -223,6 +223,33 @@ test('T2b VueltaDeMain_SinLaFotoAutomatica_ConLaDelSello (T-784) — la vuelta l
   vueltaDeMainDespuesDeLaExtra('s-rrh-784b', { sinFoto2: true });
 });
 
+// 🔴 Falla con: en un clon sin origin/main (sólo sigue su propia rama) y con la rama main local atrasada, la mezcla limpia
+// traída con `git pull origin main` no se reconocía como de main: el punto en común con la main local no cambiaba, y la
+// mezcla contaba como cambio propio con firma (T-784, visto en otra máquina)
+test('T2c VueltaDeMain_ClonSinOriginMain_MainLocalAtrasada (T-784) — la mezcla traída de origin se reconoce aunque la main local esté atrasada', () => {
+  const C = vueltasHechas('s-rrh-784c', 2);
+  const g = C.codigo.git;
+  const bare = path.join(tmp('rrh-origen-'), 'origen.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare], { windowsHide: true });
+  g('remote', 'add', 'origin', bare);
+  g('push', '-q', 'origin', 'main');
+  // el clon sigue sólo su rama: `origin/main` no existe, y la main local queda donde estaba
+  g('config', 'remote.origin.fetch', '+refs/heads/feat/x:refs/remotes/origin/feat/x');
+  try { g('update-ref', '-d', 'refs/remotes/origin/main'); } catch { /* no estaba */ }
+  // otro pedido entra a main en el remoto
+  const otro = path.join(tmp('rrh-otro-'), 'otro');
+  execFileSync('git', ['clone', '-q', '-b', 'main', bare, otro], { windowsHide: true });
+  const go = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-C', otro, ...a], { windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  fs.writeFileSync(path.join(otro, 'src', 'a.js'), CINCO.replace('const cuatro = 4;', 'const cuatro = 40;'));
+  go('commit', '-qam', 'otro pedido');
+  go('push', '-q', 'origin', 'main');
+  g('pull', '-q', '--no-edit', '--no-rebase', 'origin', 'main');
+  const r = C.correr('marker.js', ['complete-step', 'prepare-commit', '--out-of-order']);
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.match(salida(r), /vuelta de main/, salida(r));
+  assert.doesNotMatch(salida(r), /--extra-round/, salida(r));
+});
+
 // 🔴 Falla con: dos vueltas extra seguidas, firmadas y lanzadas enteras, sin la foto automática de ninguna de las dos:
 // traer main limpio pedía otra vuelta firmada (T-784, el segundo caso)
 test('T2d VueltaDeMain_DosExtrasSinFotoAutomatica (T-784) — con las dos vueltas extra lanzadas enteras, la mezcla limpia pide la vuelta de main', () => {
