@@ -383,7 +383,7 @@ function pendingStop({ marker, paso, momento }) {
     const p = previos[f.action];
     if (okVigente(p, carpeta)) continue;
     const motivo = !p ? 'no corrió todavía'
-      : p.resultado === 'ok' ? `salió bien con otra carpeta de paquetes (${p.carpeta || 'sin anotar'}); con la de ahora no corrió`
+      : p.resultado === 'ok' ? `salió bien con otra carpeta de paquetes (${p.carpeta || 'sin anotar'}); con la de ahora (${carpeta || 'no se sabe'}) no corrió`
         : (p.motivo || 'no salió bien');
     return { ref: f.action, nombre: (p && p.nombre) || f.action, motivo };
   }

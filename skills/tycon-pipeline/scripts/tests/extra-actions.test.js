@@ -425,9 +425,14 @@ test('T8 DespuesDelArranque_FrenaLosDemasPasos @story-9.14 @ac-8', () => {
   assert.match(r.stderr, /flag file[^\n]*después de Arranque[^\n]*el Arranque sigue abierto/);
   assert.ok(!E.leer('s-t8f').stepsCompleted.includes('plan'), '`plan` no cerró');
   assert.ok(E.log('gates.log').some((l) => l.name === 'extra-action-stop' && l.paso === 'start' && l.momento === 'after'));
+  assert.match(r.stderr, /volvé a correr `pipeline\.js start`, que la corre y cierra el Arranque/);
   // tampoco con --out-of-order: no es el orden lo que falta
   r = E.correr('marker.js', ['complete-step', 'plan', '--out-of-order'], 's-t8f');
   assert.equal(r.status, 5, r.stderr);
+  // el chequeo previo de la firma también lo niega: la ventana no se abre para un cierre que va a frenar
+  r = E.correr('marker.js', ['complete-step', 'plan'], 's-t8f', { TYCON_SIGN_PRECHECK: '1' });
+  assert.notEqual(r.status, 0, r.stderr);
+  assert.equal(E.corridas().filter((x) => x === 'flag-file').length, 1, 'ni el chequeo ni los cierres frenados corren acciones');
   // el cierre de la corrida cuenta el Arranque abierto como sin correr (con modo; sin modo, como hoy)
   const RC = require(path.join(SCRIPTS, 'lib', 'run-close.js'));
   assert.ok(RC.estado(E.leer('s-t8f')).sinCorrer.includes('start'), JSON.stringify(RC.estado(E.leer('s-t8f'))));

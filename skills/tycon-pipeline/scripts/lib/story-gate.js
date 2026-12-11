@@ -974,6 +974,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       `  ${r.reason}.`,
       '',
       '  La acción vive en un paquete revisado y la nombra el modo; el código espera a que salga bien.',
+      `  Cómo seguir: arreglá la acción y corré \`node "${MARKER_JS}" extra-actions retry\`, o pedile a quien mantiene los modos que la saque.`,
     ].join('\n');
   }
   if (r.kind === 'adhoc-cap') {

@@ -100,14 +100,16 @@ edición lo trata como una constancia. Para volver a correr una que falló, `mar
 Con `"stop_on_fail": true`, una falla no deja seguir:
 
 - antes del Arranque, la corrida no arranca y no queda marcador;
-- después del Arranque, el Arranque queda abierto con el marcador puesto;
+- después del Arranque, el Arranque queda abierto con el marcador puesto, y ningún otro paso se cierra hasta que salga
+  bien (se destraba volviendo a correr `pipeline.js start`);
 - después de un paso, el paso no se cierra;
 - antes de Programar, no se puede editar código.
 
 Las siguientes del mismo momento no corren («no corrió: frenó <nombre>»). Para destrabar, se arregla la acción y se
 vuelve a cerrar el paso (o a correr `pipeline.js start`), o se corre `marker.js extra-actions retry`, que vuelve a
 correr las de los momentos ya pasados que no salieron bien, sin cerrar ni abrir pasos. Sin «frena si falla», la falla
-se anota y la corrida sigue.
+se anota y la corrida sigue. Cada resultado anota la carpeta de paquetes con la que corrió, y un «salió bien» vale sólo
+con esa misma carpeta: con otra (`TYCON_PACKS_DIR`), la acción vuelve a contar como pendiente.
 
 ## Qué queda en el pedido
 

@@ -100,14 +100,16 @@ file as a record. To run a failed one again, `marker.js extra-actions retry`.
 With `"stop_on_fail": true`, a failure does not let the run go on:
 
 - before Start, the run does not start and no marker is left;
-- after Start, Start stays open with the marker in place;
+- after Start, Start stays open with the marker in place, and no other step closes until it succeeds (run
+  `pipeline.js start` again to unblock it);
 - after a step, the step is not closed;
 - before Implement, code cannot be edited.
 
 The following actions of the same moment do not run («no corrió: frenó <name>»). To unblock, fix the action and close
 the step again (or run `pipeline.js start` again), or run `marker.js extra-actions retry`, which reruns the actions of
 past moments that did not succeed, without closing or opening steps. Without «stop on fail», the failure is logged and
-the run goes on.
+the run goes on. Each result records the packs folder it ran with, and a success counts only with that same folder: with
+another one (`TYCON_PACKS_DIR`), the action counts as pending again.
 
 ## What the pull request says
 
