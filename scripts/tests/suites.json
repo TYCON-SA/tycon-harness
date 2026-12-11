@@ -4687,6 +4687,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.8: los controles de adentro de cada paso, con una casilla sí/no por modo (tycon-pipeline/scripts/lib/run-mode.js checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor): pruebas primero, mutantes, cobertura mínima, revisión de la historia, matriz por criterio, guía para el tester y prueba a mano; las banderas no apagan una casilla prendida; el renglón del pedido. Sin registro, todo como hoy. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode-checks.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.13, tanda a: el nivel y el esfuerzo de cada paso del modo (tycon-pipeline/scripts/lib/step-runners.js). Quién hace cada paso por herramienta, el nivel y el esfuerzo de cada lanzamiento con la excepción del revisor y el pedido de la corrida, el techo de esfuerzo, el máximo que pide el dev, lo anotado en la carpeta de la ejecución y en el gancho, y sin modo todo como hoy. Con los guiones reales en una casa de prueba.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/step-runners.test.js",

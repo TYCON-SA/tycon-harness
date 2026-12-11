@@ -1002,14 +1002,16 @@ function cmdMarkTested(argv) {
     console.error('marker.js mark-tested: falta --acs <números de criterio, separados por coma> (la persona lo aprueba en la ventana de permiso, con un click o un «aprobado», o con --terminal).');
     process.exit(2);
   }
-  const p = mc.prendida();
+  // el marcador antes de decidir: con un modo de trabajo manda su casilla, no la opción de la organización
+  const m = readMarker();
+  const p = mc.pedida({ marker: m });
   if (!p.prendida) {
     // en el chequeo previo de la ventana se niega: si saliera 0 sin su ok, la ventana se abriría para una firma sin efecto
     const previo = process.env[require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'owner-window.js')).PRECHEQUEO] === '1';
-    console.error(`marker.js mark-tested: tu organización no pide la marca a mano; no anoté nada${previo ? ' y no hace falta firmar' : ''}.`);
+    const quien = p.quien ? `${p.quien.replace(/^El/, 'el')} no pide` : 'tu organización no pide';
+    console.error(`marker.js mark-tested: ${quien} la marca a mano; no anoté nada${previo ? ' y no hace falta firmar' : ''}.`);
     process.exit(previo ? 1 : 0);
   }
-  const m = readMarker();
   if (!m) { console.error('marker.js mark-tested: no hay marker activo para esta sesión'); process.exit(1); }
   const storyAbs = resolveStoryPath(m.storyPath, m);
   if (!storyAbs) { console.error('marker.js mark-tested: no encontré la story de la corrida'); process.exit(2); }

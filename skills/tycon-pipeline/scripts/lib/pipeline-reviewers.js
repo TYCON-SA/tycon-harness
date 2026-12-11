@@ -314,7 +314,7 @@ function modelHintsForSet({ all, tier }) {
 // `no-medido` y una historia cambiada sí. `TYCON_STORY_REVIEW=0` la apaga, y el salteo igual se registra con su motivo.
 const storyReviewRecord = require('./story-review-record.js');
 const validationRecord = require('./validation-record.js');
-function computeStoryReviewGate({ story, env = process.env, home = os.homedir() }) {
+function computeStoryReviewGate({ story, env = process.env, home = os.homedir(), marker = undefined }) {
   const { estado, record } = storyReviewRecord.readRecord(home, story);
   // un salteo no es una revisión: se vuelve a decidir cada vez (la revisión prendida otra vez, o la historia ya no LOW)
   // `pendiente` no se relanza (una sola pasada) pero tampoco es una revisión hecha: falta la respuesta a su pregunta
@@ -341,6 +341,15 @@ function computeStoryReviewGate({ story, env = process.env, home = os.homedir() 
     }
   }
   const rc = computeRiskClass({ story });
+  // con la corrida de esta historia en un modo de trabajo, la casilla manda (lib/run-mode.js): apagada no corre, y el
+  // salteo se registra con el motivo `modo`; prendida, decide la regla de riesgo de siempre. Sin corrida (al escribir la
+  // historia), como siempre
+  const vivo = marker === undefined ? readSessionMarker() : marker;
+  const realPath = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(String(p)); } };
+  if (vivo && vivo.storyPath && realPath(path.resolve(vivo.repoPath || '', vivo.storyPath)) === realPath(story)
+    && require('./run-mode.js').checkOn(vivo, 'story_review') === false) {
+    return { run: false, record: estado, riesgo: rc.risk, motivo: 'modo', nota: `el modo ${(vivo.workMode && (vivo.workMode.nombre || vivo.workMode.id)) || ''} tiene apagada la revisión adversarial de la historia` };
+  }
   if (env.TYCON_STORY_REVIEW === '0') {
     // el salteo lo anota el portón, no el modelo
     // la lista se busca también con las skills en un clon aparte; sin ella no se puede anotar, y se dice
@@ -1188,4 +1197,4 @@ function cmdMechCheck(cmd, args) {
   process.exit(result.findings.some((f) => f.severity === 'CRITICAL') ? 2 : 0);
 }
 
-module.exports = { cmdAdvisors, cmdSiblings, cmdReviewerNotes, cmdValidators, cmdCheckCount, cmdLintConfig, cmdAdvisorRuns, cmdReviewersRun, cmdMechCheck, cmdOrgRules, cmdStoryReviewGate, cmdStoryReviewRecord, cmdValidationRecord, cmdMoveStory,advisorsRunSinceStart, CORE_REVIEWERS, coreReviewersDrift, coreReviewerNames, codeReviewerNames, computeValidadores, aplicarTamanoALosRevisores };
+module.exports = { cmdAdvisors, cmdSiblings, cmdReviewerNotes, cmdValidators, cmdCheckCount, cmdLintConfig, cmdAdvisorRuns, cmdReviewersRun, cmdMechCheck, cmdOrgRules, cmdStoryReviewGate, computeStoryReviewGate, cmdStoryReviewRecord, cmdValidationRecord, cmdMoveStory,advisorsRunSinceStart, CORE_REVIEWERS, coreReviewersDrift, coreReviewerNames, codeReviewerNames, computeValidadores, aplicarTamanoALosRevisores };
