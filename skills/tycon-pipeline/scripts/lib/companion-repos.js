@@ -412,6 +412,30 @@ function alDiaOVieja(w, worktrees, nombre, elegir, porNumero) {
 }
 
 /**
+ * El hermano declarado visto desde la copia donde corre la ejecución (`codeRepo`, la del marcador): si `codeRepo` es de
+ * ese mismo repo (la misma carpeta de git compartida), la copia, con la subcarpeta si el hermano se declara como
+ * subcarpeta. Ahí está el código de la historia, aunque el checkout compartido esté en `main` y al día. `null` si es de
+ * otro repo, si no está en disco o si git no contestó: se elige por la rama (enLaMismaRama).
+ */
+function copiaDeLaEjecucion(declarado, codeRepo) {
+  const env = entornoDeGit();
+  const leer = (dir) => {
+    const r = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--show-toplevel'],
+      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env });
+    if (r.error || r.status !== 0) return null;
+    const [comun, raiz] = String(r.stdout || '').trim().split('\n');
+    return comun && raiz ? { comun: real(comun), raiz: real(raiz) } : null;
+  };
+  const a = leer(declarado);
+  const b = a && leer(codeRepo);
+  if (!b || a.comun !== b.comun) return null;
+  const copia = real(path.join(b.raiz, path.relative(a.raiz, real(declarado))));
+  if (!esDir(copia)) return null;
+  if (copia !== real(declarado)) DECLARADO.set(copia, real(declarado));
+  return copia;
+}
+
+/**
  * Cuánto está `dir` atrás de su `origin/main` local, cuántos commits tiene que `main` no tiene y si está sin cambios:
  * `{ atras, propios, limpio }`, con lo que trajo el último `fetch` (no sale a la red). Sin `origin/main` no hay contra
  * qué medir: `atras` y `propios` en 0. Git que no contesta, null.
@@ -764,7 +788,7 @@ function anclasDeLaEvidencia(repo, historia) {
 
 module.exports = {
   anclasDeLaEvidencia, nombreDelRepo,
-  companionRoots, touchedRoots, hermanosDeLaStory, ramaDe, RAMA_DE_LA_CORRIDA, limpiarRamas, enLaMismaRama, mainAlDia, mainCambioDespues, ramaNombraLaStory, numeroDeLaStory, gitRootOf, label, ownerOf, groupByRepo, resolveDeclared, parseRepoPrefixed, resolveRepoRef,
+  companionRoots, touchedRoots, hermanosDeLaStory, ramaDe, RAMA_DE_LA_CORRIDA, limpiarRamas, enLaMismaRama, copiaDeLaEjecucion, mainAlDia, mainCambioDespues, ramaNombraLaStory, numeroDeLaStory, gitRootOf, label, ownerOf, groupByRepo, resolveDeclared, parseRepoPrefixed, resolveRepoRef,
   companionTargets, declaredHere, declaredIn, declaredFor, real,
 };
 

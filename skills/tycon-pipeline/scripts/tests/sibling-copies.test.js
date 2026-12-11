@@ -182,3 +182,30 @@ test('M1 la matriz sobre la copia temporal del commit encuentra la carpeta de lo
   assert.deepStrictEqual(noLeido(delCommit), noLeido(delPipeline));
   assert.deepStrictEqual(noLeido(delCommit), []);
 });
+
+// La historia se lee del clon compartido en `main` y el código vive en la copia de la ejecución, la del marcador. Con el
+// checkout del hermano en `main`, al día y limpio, la búsqueda por rama elegía ese checkout, que no tiene el código de la
+// historia: «No pude leer» y ninguna evidencia contaba.
+test('E1 la copia de la ejecución gana sobre el checkout del hermano en main', () => {
+  const raiz = tmp('sibling-copies-run-');
+  const prod = repo(path.join(raiz, 'Prod'), { '.tycon/advisors.yaml': 'evidence:\n  companion_repos:\n    - ProdForms\n', '.advisors/dod-runtime/.keep': '' });
+  const forms = repo(path.join(raiz, 'ProdForms'), { 'build-form.js': CLI });
+  const formsCopia = copia(forms, 'corrida');
+  escribir(formsCopia, { 'nuevo.js': 'lo de la historia\n', 'sub/x.js': 'x\n' });
+  const storyPath = historia(prod, ['ProdForms/nuevo.js']);
+  fs.appendFileSync(storyPath, ['## Acceptance Criteria', '', '1. **Given** un formulario, **Then** se arma.', ''].join('\n'));
+  const noLeido = (m) => (m.warnings || []).filter((w) => /^No pude leer ProdForms\/nuevo\.js/.test(w));
+  // sin la copia de la ejecución, como hoy: el checkout en main no tiene el archivo
+  assert.strictEqual(noLeido(rm().compute({ storyPath })).length, 1);
+  const conCopia = rm().compute({ storyPath, codeRepo: formsCopia });
+  assert.deepStrictEqual(noLeido(conCopia), [], JSON.stringify(conCopia.warnings));
+  assert.ok(conCopia.warnings.some((w) => w.includes(formsCopia) && /copia de la ejecución/.test(w)), JSON.stringify(conCopia.warnings));
+  // una carpeta de la copia (no su raíz) también es la copia
+  assert.deepStrictEqual(noLeido(rm().compute({ storyPath, codeRepo: path.join(formsCopia, 'sub') })), []);
+  // el código de otro repo no es una copia del hermano: no cambia nada
+  const otro = repo(path.join(raiz, 'Otro'), { 'nuevo.js': 'x\n' });
+  assert.strictEqual(noLeido(rm().compute({ storyPath, codeRepo: otro })).length, 1);
+  // el marcador de la misma historia da la copia aunque la ejecución no tenga tandas; el de otra historia, no
+  assert.deepStrictEqual(rm().opcionesDeTandaDelMarcador({ storyPath, repoPath: formsCopia }, storyPath), { batch: null, codeRepo: formsCopia });
+  assert.deepStrictEqual(rm().opcionesDeTandaDelMarcador({ storyPath: path.join(prod, 'otra.md'), repoPath: formsCopia }, storyPath), { batch: null });
+});

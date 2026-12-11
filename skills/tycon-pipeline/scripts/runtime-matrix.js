@@ -1571,6 +1571,18 @@ function compute(opts) {
   // sin rama (la cabeza suelta), el worktree se busca igual por el número de la historia
   const numeroDeLaHistoria = /\d/.test(sid) ? sid : null;
   const enRama = repoRoot && (rama || numeroDeLaHistoria) ? evCfg.roots.map((r) => companionLib.enLaMismaRama(companionLib.real(r), rama, numeroDeLaHistoria)) : [];
+  // La copia donde corre la ejecución (`opts.codeRepo`, la del marcador) tiene el código de la historia: para su
+  // hermano gana sobre la elegida por la rama, que con la historia en `main` es el checkout compartido.
+  const copiasDeLaEjecucion = [];
+  if (repoRoot && opts.codeRepo) {
+    evCfg.roots.forEach((r, i) => {
+      const copia = companionLib.copiaDeLaEjecucion(companionLib.real(r), path.resolve(opts.codeRepo));
+      if (!copia || copia === (enRama[i] || companionLib.real(r))) return;
+      for (let k = 0; k < evCfg.roots.length; k++) if (!enRama[k]) enRama[k] = companionLib.real(evCfg.roots[k]);
+      enRama[i] = copia;
+      copiasDeLaEjecucion.push(`${companionLib.label(copia)} se lee de la copia de la ejecución ${copia}, la del marcador.`);
+    });
+  }
 
   const tandas = sc.parsePipelinesBlock(content);
   const pedidas = opts.batch != null ? [String(opts.batch)]
@@ -1706,6 +1718,7 @@ function compute(opts) {
   }
 
   const fePaths = evCfg.fePaths;
+  warnings.push(...copiasDeLaEjecucion);
   const evidenceRoots = repoRoot ? [...new Set([repoRoot, ...evCfg.roots, ...enRama])] : [];
   // Cómo se resolvió cada hermano que no está al lado del repo (la raíz de repos), o por qué no: nunca en silencio.
   warnings.push(...evCfg.warnings);
@@ -3090,7 +3103,6 @@ function tandaDeLaLinea(argv, opt, storyPath) {
   const base = opt('--base');
   if (base && !repoDelCodigo) return { error: '--base sin --code-repo: no sé en qué repo está esa base.' };
   if (todas && pedida) return { error: '--batch y --all-batches a la vez: elegí una.' };
-  if (todas) return { batch: null };
   const lista = () => require(path.join(__dirname, 'lib', 'ui-signal.js')).changedFiles(repoDelCodigo, base);
   const sid = require(path.join(__dirname, 'lib', 'session-id.js')).sessionIdFileKey();
   let marker = null;
@@ -3101,17 +3113,20 @@ function tandaDeLaLinea(argv, opt, storyPath) {
     } catch { marker = null; }
   }
   const op = opcionesDeTandaDelMarcador(marker, storyPath);
+  // sin medir una tanda, la copia de la ejecución igual dice dónde está el código de la historia
+  const copia = repoDelCodigo || op.codeRepo;
+  if (todas) return { batch: null, ...(copia ? { codeRepo: copia } : {}) };
   if (op.batch) {
     if (pedida && pedida !== op.batch) return { error: `--batch ${pedida} no es la tanda del marcador de esta sesión (${op.batch}): no mido.` };
     return repoDelCodigo ? { batch: op.batch, changed: lista(), codeRepo: repoDelCodigo, deLaCorrida: true } : { batch: op.batch, changed: op.changed, codeRepo: op.codeRepo, deLaCorrida: true };
   }
   if (repoDelCodigo) return { batch: pedida, changed: lista(), codeRepo: repoDelCodigo };
-  if (pedida) return { batch: pedida };
+  if (pedida) return { batch: pedida, ...(copia ? { codeRepo: copia } : {}) };
   const porQueTodas = sid === '_nosession' ? 'sin sesión no leo la tanda del marcador'
     : op.otraHistoria ? 'el marcador de esta sesión es de otra historia'
       : marker && marker.storyId ? 'el marcador de esta sesión no tiene tanda anotada'
         : 'esta sesión no tiene marcador de esta historia';
-  return { batch: null, porQueTodas };
+  return { batch: null, ...(copia ? { codeRepo: copia } : {}), porQueTodas };
 }
 
 function main() {
@@ -3178,16 +3193,18 @@ function main() {
  * Las opciones de tanda que salen del marcador de una ejecución: la tanda anotada, la lista de lo que cambió el repo
  * del código desde el arranque (lo commiteado durante la corrida y lo nuevo sin rastrear) y ese repo. Una sola función
  * para la matriz de «Preparar el pull request», la de la línea de comando y la de la firma. La tanda vale sólo si el marcador
- * es de la misma historia (la misma ruta real); con el de otra, `{ batch: null, otraHistoria: true }`. Sin `repoPath` o
+ * es de la misma historia (la misma ruta real); con el de otra, `{ batch: null, otraHistoria: true }`. Una ejecución sin
+ * tandas da igual su repo (`codeRepo`): es la copia con el código de la historia. Sin `repoPath` o
  * sin `baseSha` no hay lista (`changed: null`): la matriz mide todas las tandas y lo dice.
  */
 function opcionesDeTandaDelMarcador(marker, storyPath) {
-  if (!marker || !marker.batch || !storyPath) return { batch: null };
+  if (!marker || !storyPath) return { batch: null };
   const real = require(path.join(__dirname, 'lib', 'companion-repos.js')).real;
   const suya = marker.storyPath
     ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.resolve(marker.repoPath || process.cwd(), marker.storyPath))
     : null;
-  if (!suya || real(suya) !== real(path.resolve(storyPath))) return { batch: null, otraHistoria: true };
+  if (!suya || real(suya) !== real(path.resolve(storyPath))) return { batch: null, ...(marker.batch ? { otraHistoria: true } : {}) };
+  if (!marker.batch) return { batch: null, ...(marker.repoPath ? { codeRepo: marker.repoPath } : {}) };
   const changed = marker.repoPath && marker.baseSha
     ? sinLoQueTrajoMain(marker.repoPath, require(path.join(__dirname, 'lib', 'ui-signal.js')).changedFiles(marker.repoPath, marker.baseSha))
     : null;
