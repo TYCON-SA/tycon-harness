@@ -842,8 +842,9 @@ function cmdAdhoc(sub, payloadJson) {
     if (!existing) {
       let WMC = null;
       try { WMC = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { WMC = null; }
-      const modo = modoAlAbrir({ WMC, repo: process.cwd(), quienLlama: estado.SID, destino });
-      if (modo) console.error(modo.ok ? `modo de trabajo: registrado «${modo.registro.nombre}»` : `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}`);
+      // la carpeta del cambio es la de la sesión destino (o la de --repo), no la del proceso que corre el comando
+      const modo = modoAlAbrir({ WMC, repo: carpetaDeLaLista, quienLlama: estado.SID, destino });
+      if (modo) console.error(modo.ok ? `modo de trabajo: registrado «${modo.registro.nombre}»${modo.motivo_ficha ? ` — ${modo.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}` : `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}`);
     }
     process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
     // el aviso de las pruebas, al abrir y no recién al guardar; por la salida de errores: el JSON queda igual (@story-8.319)
@@ -863,7 +864,8 @@ function cmdAdhoc(sub, payloadJson) {
 // eslint-disable-next-line no-unused-vars
 function modoAlAbrir({ WMC, repo, quienLlama, destino }) {
   if (!WMC) return null;
-  return WMC.atEntry({ live: WMC.LIVE, repo, sesion: quienLlama });
+  // el click es de quien contestó el cuadro (quienLlama); la ficha de la prioridad, de la sesión que trabaja el cambio
+  return WMC.atEntry({ live: WMC.LIVE, repo, sesion: quienLlama, ...(destino && destino !== quienLlama ? { sesionDeTrabajo: destino } : {}) });
 }
 
 module.exports = {
