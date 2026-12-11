@@ -135,10 +135,42 @@ function plazoMs({ casa, arnes, env } = {}) {
 /**
  * El motivo por el que la firma `firma` para `destino` la da una persona aunque el perfil se la delegue a la coordinadora,
  * o null. Es el plan (y su maqueta, que se firma como el plan) de una historia delicada, medido como al aprobarlo
- * (plan-review.js `planParaDelegar`); sin poder saber si es delicada, también. Lo preguntan el desvío (`delegable`) y
- * owner-next (signature-list.js `viaQueAnda`) antes de ofrecerle la firma a la coordinadora.
+ * (plan-review.js `planParaDelegar`); sin poder saber si es delicada, también. Y el camino corto que el freno no deja
+ * abrir por delegación (riesgo alto, más archivos que el cupo, sin lista o con un motivo vago: owner-window.js
+ * `adhocDeUnaPersona`), con `palabras` (las canónicas del pedido) y `cwd` (la carpeta desde la que se pidió). Se mide como
+ * lo va a medir el freno cuando la coordinadora corra el comando delegado: con `--for-session <destino>` y las rutas
+ * absolutas, la lista va contra la carpeta de la transcripción del destino, o contra `--repo` resuelto desde `cwd`. Lo
+ * preguntan el desvío (`delegable`) y owner-next (signature-list.js `viaQueAnda`) antes de ofrecerle la firma a la
+ * coordinadora; el camino corto no tiene desvío (no está en `RUTAS`): ése lo pregunta sólo owner-next.
  */
-function deUnaPersona({ firma, casa, destino } = {}) {
+function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null } = {}) {
+  if (firma === 'adhoc-lane') {
+    if (!palabras) return 'no pude leer el camino corto que se pide, y sin saber si es de riesgo alto lo abre una persona';
+    const sinCarpeta = 'no sé desde qué carpeta se mide el camino corto, y sin ella no sé si es de riesgo alto: lo abre una persona';
+    try {
+      // las palabras del comando delegado: sin el `--for-session` que traía, con el del destino y `--repo` absoluto
+      const comoLaCoordinadora = [];
+      for (let i = 0; i < palabras.length; i++) {
+        if (palabras[i] === '--for-session') { i++; continue; }
+        comoLaCoordinadora.push(palabras[i]);
+      }
+      const r = comoLaCoordinadora.indexOf('--repo');
+      if (r >= 0) {
+        const dir = comoLaCoordinadora[r + 1];
+        if (!dir) return sinCarpeta;
+        if (!path.isAbsolute(dir)) {
+          if (!cwd) return sinCarpeta;
+          comoLaCoordinadora[r + 1] = path.resolve(cwd, dir);
+        }
+      }
+      comoLaCoordinadora.push('--for-session', destino);
+      // `sesion: null`: quien corre el comando delegado no es el destino, así que la carpeta sale de su transcripción
+      if (!ow().carpetaDelPedido({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null })) return sinCarpeta;
+      return ow().adhocDeUnaPersona({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null });
+    } catch (e) {
+      return `no pude medir el camino corto que se pide (${e.message}), y sin saber si es de riesgo alto lo abre una persona`;
+    }
+  }
   // eximir de la comparación con main: el control previo que corre marker.js por delegación, con el mismo marcador. Con
   // la historia delicada, desviada a la coordinadora se negaba y no le llegaba al dueño (T-542)
   if (firma === 'compare-waiver') {
