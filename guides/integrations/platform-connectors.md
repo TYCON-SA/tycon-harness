@@ -259,6 +259,7 @@ controles que no terminan a tiempo son `no_medido`, nunca «entró».
 | `deployments.read` | `entrada` (el pipeline o repo, sus etapas, el entorno) y `entorno` | los despliegues de ese entorno |
 | `branch-rules.read` | opcional `branch` (si no, la rama principal del repo) | `branch` y `approval`: la regla de aprobación mínima de esa rama (`enabled`, `blocking`, `minimum`, `creatorVoteCounts`, `resetOnSourcePush`), o `null` si no tiene; con varias, la que menos le falta |
 | `security-alerts.list` | nada | las alertas abiertas del análisis de seguridad en la rama principal del repo: `number`, `rule`, `severity`, `path`, `line`, `createdAt`; un repo sin análisis es `no_soportado`. La lee el aviso de pedidos trabados: el chequeo de antes de encolar mira las referencias del pedido, y una alerta que aparece recién en main no la ve |
+| `quality-findings.list` | nada | los hallazgos de calidad abiertos en la rama principal del repo, con la misma forma; un repo con la calidad apagada es `no_soportado`. La lee el aviso de pedidos trabados: la plataforma puede darlos sólo de la rama principal, y un pedido que mete uno entra con sus controles en verde |
 
 **Lo asignado a la persona del token (`mine: true`).** Lo pide la máquina de cada dev con su propio token
 (`scripts/tools/office/my-assigned.js`), para que el sitio de la organización muestre lo asignado en vivo sin tener una

@@ -67,6 +67,10 @@
 // repo sin análisis o una plataforma sin la operación se callan; una lectura que falló es «no medido», y sin foto de las
 // últimas 24 h también.
 //
+// LOS HALLAZGOS DE CALIDAD ABIERTOS EN MAIN, en la misma foto (`quality-findings.list`): la plataforma puede darlos sólo de
+// la rama principal, y ningún control del pedido los muestra, así que un pedido que mete uno entra con todo en verde. Con
+// main en cero, cualquiera es nuevo: el renglón nombra el más nuevo, que apunta al último pedido que entró.
+//
 // EL CUIDADOR DE PEDIDOS (scripts/tools/pr-keeper.js): con uno vivo en la máquina, la lectura de fondo la hace él en cada
 // vuelta. El arranque y el turno de la coordinadora leen su foto de hoy sin salir a la red ni lanzar otra lectura, y el
 // arranque dice de hace cuánto es si pasó de 10 minutos. Sin cuidador vivo, todo sigue como arriba.
@@ -257,12 +261,19 @@ const propiosDe = (dir) => path.join(dir, 'own-prs.json');
 const afueraDe = (dir) => path.join(dir, 'outside-contributions.json');
 const alertasDe = (dir) => path.join(dir, 'main-security-alerts.json');
 
-/** Las alertas abiertas en la rama principal de cada repo, por la capa: `{ at, lecturas: { <repo>: respuesta } }`. */
+/**
+ * Las alertas abiertas y los hallazgos de calidad abiertos en la rama principal de cada repo, por la capa:
+ * `{ at, lecturas: { <repo>: respuesta }, calidad: { <repo>: respuesta } }`.
+ */
 async function leerAlertas(repos, tree, ahora) {
   const platform = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
   const lecturas = {};
-  for (const repo of repos) lecturas[claveDe(repo)] = await platform.run('security-alerts.list', {}, { env: process.env, repo, tree });
-  return { at: new Date(ahora).toISOString(), lecturas };
+  const calidad = {};
+  for (const repo of repos) {
+    lecturas[claveDe(repo)] = await platform.run('security-alerts.list', {}, { env: process.env, repo, tree });
+    calidad[claveDe(repo)] = await platform.run('quality-findings.list', {}, { env: process.env, repo, tree });
+  }
+  return { at: new Date(ahora).toISOString(), lecturas, calidad };
 }
 
 /**
@@ -290,6 +301,22 @@ function lineasDeAlertas(repos, dir, ahora) {
     const lugar = `${limpio(a.path, 160)}${Number.isInteger(a.line) ? `:${a.line}` : ''}`;
     lineas.push(`⚠️ main de ${nombre}: ${n} ${n > 1 ? 'alertas de seguridad abiertas' : 'alerta de seguridad abierta'} — #${Number(a.number)} ${limpio(a.rule, 80)} en ${lugar}`
       + `${Number.isFinite(desde) ? ` (hace ${haceDe(ahora - desde)})` : ''}${n > 1 ? ` y ${n - 1} más` : ''}. El chequeo de antes de encolar no ${n > 1 ? 'las' : 'la'} ve: se arregla con un pedido`);
+  }
+  // los hallazgos de calidad: una foto de antes de que se leyeran no los trae, y entonces no se dice nada
+  for (const repo of foto.calidad ? repos : []) {
+    const x = foto.calidad[claveDe(repo)];
+    if (!x || x.reason === 'no_soportado' || x.reason === 'sin_plataforma') continue;
+    const nombre = limpio(repo.repo, 60);
+    if (!x.ok) { lineas.push(`hallazgos de calidad de main: no medido en ${nombre} (${motivoBreve(x)})`); continue; }
+    // el más nuevo primero: es el que metió el último pedido que entró
+    const abiertos = (Array.isArray(x.value) ? x.value : []).slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.number - a.number);
+    if (!abiertos.length) continue;
+    const [h] = abiertos;
+    const n = abiertos.length;
+    const desde = Date.parse(h.createdAt);
+    const lugar = `${limpio(h.path, 160)}${Number.isInteger(h.line) ? `:${h.line}` : ''}`;
+    lineas.push(`⚠️ main de ${nombre}: ${n} ${n > 1 ? 'hallazgos de calidad abiertos' : 'hallazgo de calidad abierto'} — el más nuevo, #${Number(h.number)} ${limpio(h.rule, 80)} en ${lugar}`
+      + `${Number.isFinite(desde) ? ` (hace ${haceDe(ahora - desde)})` : ''}${n > 1 ? ` y ${n - 1} más` : ''}. Ningún control del pedido los muestra: entró con un pedido en verde y se arregla con otro`);
   }
   return { vieja: false, lineas };
 }
