@@ -2814,3 +2814,34 @@ test('R3 Open_DropModeTask_SoloLaDesignada @story-9.12 @ac-8 @ac-10: otra sesió
   assert.match(r3.message, /«la de la cerrada» con prioridad ya no se puede abrir \(la coordinadora designada se cerró\): la descarta la coordinadora designada, o vence sola a las 12 horas\./);
   assert.match(C.dropModeTask({ ...t3.openOpts, id: '0123456789ab', why: 'x' }).message, /La coordinadora designada se cerró/);
 });
+
+// 🔴 Falla con: una sesión que espera que entre su propio pedido (en CI o en la cola) recibía «dale algo liviano», y la
+// coordinadora tenía que anotar keep-idle cada 30 min para dejarla libre; esa sesión tiene que quedar libre para cerrar
+// su historia apenas entre (T-806). La espera de su propio pedido se declara con `marker.js doing --waiting-for … --kind
+// pedido`; sin esa marca, una espera de afuera sigue recibiendo lo liviano, y pasadas dos horas también la propia.
+test('Aviso_EsperaDeSuPropioPedido_NoLeDaLoLiviano (T-806)', () => {
+  const t = toy();
+  outsideNote(t, 's-pecari', 'Pecari', 'que entre su pedido 2563 (CI y cola)', 40, {}, 'pedido');
+  outsideNote(t, 's-ana', 'Ana', 'que entre el pedido 6578', 40);
+  board(t, [row('T-12', 'papeleo de la 8.1', { orden: 1 })]);
+  const n = C.capNotice({ ...t.opts, readMemory: mem(55) });
+  const lines = outsideLines(n);
+  assert.ok(lines.some((l) => /Ana .*dale algo liviano/.test(l)), n);
+  const suya = lines.find((l) => /Pecari/.test(l));
+  assert.ok(!suya || !/dale algo liviano/.test(suya), n);
+  if (suya) assert.match(suya, /su propio pedido|libre para cerrar/, suya);
+  // y el freno de nadie quieto no la cuenta: no hace falta keep-idle por ella
+  const s = C.status({ ...t.opts, noTranscripts: true });
+  const pecari = s.outsideWaiting.find((w) => w.session === 'Pecari');
+  assert.ok(pecari && pecari.propio === true, JSON.stringify(s.outsideWaiting));
+  // `--kind main` es esperar a main (main roto, el arreglo de otro): no es su propio pedido
+  const t2 = toy();
+  outsideNote(t2, 's-main', 'Main', 'que entre el arreglo de main', 40, {}, 'main');
+  assert.ok(!C.status({ ...t2.opts, noTranscripts: true }).outsideWaiting.some((w) => w.propio), 'main no es su propio pedido');
+  // pasadas dos horas esperando, vuelve a ser una espera de afuera: no se esconde para siempre
+  const t3 = toy();
+  outsideNote(t3, 's-vieja', 'Vieja', 'que entre su pedido 2563', 130, {}, 'pedido');
+  board(t3, [row('T-12', 'papeleo de la 8.1', { orden: 1 })]);
+  assert.ok(!C.status({ ...t3.opts, noTranscripts: true }).outsideWaiting.some((w) => w.propio), 'vieja, ya no es propia');
+  assert.ok(outsideLines(C.capNotice({ ...t3.opts, readMemory: mem(55) })).some((l) => /Vieja .*dale algo liviano/.test(l)));
+});
