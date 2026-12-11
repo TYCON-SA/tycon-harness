@@ -2440,7 +2440,7 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   let justApplied = null;   // el aplicador de la versión nueva que aplicó este arranque (lo reusa el paso del aplicador)
   let bmadChanged = false;   // el interruptor de BMAD puso o sacó carpetas en este arranque: el aplicador corre
   if (state.mode === 'developer') log(`startup: modo desarrollador (${state.tree}): no se actualiza`);
-  else if (!policy.enabled) log('startup: TYCON_UPDATE=0: sin actualización');
+  else if (!policy.enabled) log(`startup: ${require('./channel.js').offText(policy)}: sin actualización`);
   else if (!policy.errors.length) {
     const window = FETCH_WINDOW_MS[policy.apply] || FETCH_WINDOW_MS.auto;
     const sinceLook = Date.now() - (Date.parse(state.last_fetch || '') || 0);
@@ -2554,6 +2554,8 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   if (teamNotice && !(notice || '').includes(teamNotice)) notice = notice ? `${notice} · ${teamNotice}` : teamNotice;
   // una herramienta instalada y sin enchufar: se dice en cada arranque, sin pisar otro aviso
   { const tn = typeof H.toolNotice === 'function' ? H.toolNotice(ctx, own.harness, state) : null; if (tn) notice = notice ? `${notice} · ${tn}` : tn; }
+  // la pausa para pruebas (TYCON_UPDATE_PAUSE_UNTIL): puesta y cuándo vence, o por qué no se usa, en cada arranque
+  { const C = require('./channel.js'); notice = C.withoutPauseLine(notice); const pl = C.pauseLine(policy); if (pl) notice = notice ? `${notice} · ${pl}` : pl; }
   // la carpeta global de hooks de git: con `auto` la pone este arranque y lo dice una vez; con `ask`, el aviso
   // la pide. Sólo con el aplicador sano (el pre-push tiene que estar en su lugar)
   if (typeof H.hooksPathUnattended === 'function') {
@@ -2585,6 +2587,7 @@ function cmdUpdate(ctx, state, H, { log, asked = null }) {
   const own = TH.ownPathsOf(ctx);
   const policy = H.policyOf(ctx, own.harness);
   if (policy.errors.length) return { code: 2, lines: [`harness.js update: la política de actualización está mal escrita: ${policy.errors.join(' · ')}`] };
+  if (!policy.enabled && require('./channel.js').pausedOnly(policy)) return { code: 0, lines: [`la actualización está ${require('./channel.js').offText(policy)}: sacá la variable para actualizar ya`] };
   if (!policy.enabled) return { code: 0, lines: ['TYCON_UPDATE=0: la actualización está apagada del todo (sacá la variable para actualizar)'] };
   if (exists(own.journal) || exists(own.linkJournal)) { const rep = repair(ctx, { log }); if (exists(own.journal) || exists(own.linkJournal)) return { code: 2, lines: [`harness.js update: hay un cambio de versión a medias que no pude reparar: ${rep.lines[0] || 'ver el diario'}`] }; }
   // `update --yes` en una terminal suelta es lo que el aviso de la conversión manda correr: convierte
@@ -2679,7 +2682,7 @@ function cmdTeamRefresh(ctx, state, H, { log }) {
   // lo que no mira también queda en el registro de arranque: una política rota o un cambio a medias se repiten cada 30 min
   const skip = (line) => { log(`none: ${line}`); return { code: 0, status: 'none', lines: [line] }; };
   if (policy.errors.length) return skip(`la política de actualización está mal escrita (${policy.errors[0]}): la capa no se mira`);
-  if (!policy.enabled) return skip('TYCON_UPDATE=0: la capa del equipo no se mira');
+  if (!policy.enabled) return skip(`${require('./channel.js').offText(policy)}: la capa del equipo no se mira`);
   // un cambio de versión a medias lo repara el arranque; mientras tanto la capa no se toca
   if (exists(own.journal) || exists(own.linkJournal)) return skip('hay un cambio de versión a medias: la capa la mira el próximo arranque');
   const t = refreshTeam(ctx, state, { log, publicRepo: repo(S.releaseSource(state)) });
