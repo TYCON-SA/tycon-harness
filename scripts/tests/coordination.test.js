@@ -4684,3 +4684,18 @@ test('T-731B2 BoardRows_LaQuePerdioSuSesion_VaPrimero @t-731 — el aviso de la 
   assert.strictEqual(b.problem, null);
   assert.deepStrictEqual(b.light.map((r) => r.id), ['T-2', 'T-1']);
 });
+
+// 🔴 Falla con: una sesión abierta y parada enseguida seguía en la lista de recién abiertas: sin su archivo de sesión (una
+// parada no lo deja), status la contaba para el tope como «recién abierta» hasta que vencía, y stop ya no la encontraba
+// (T-791)
+test('Stop_RecienAbierta_DejaDeContarParaElTope (T-791): parar una sesión la saca de las recién abiertas', () => {
+  const t = closeLab();
+  bg(t, 'pratto', t.repo, { status: 'busy' });
+  C.noteOpened({ home: t.home, now: mins(1), name: 'pratto', cwd: t.repo, bg: true });
+  const r = stopIt(t, 'pratto');
+  assert.strictEqual(r.ok, true, r.message);
+  // parada, Claude Code ya no deja su archivo de sesión
+  fs.rmSync(path.join(t.home, '.claude', 'sessions', 'sid-pratto.json'));
+  const s = C.status({ ...t.opts, noTranscripts: true });
+  assert.ok(!s.working.some((w) => w.session === 'pratto'), `sigue contando para el tope: ${JSON.stringify(s.working)}`);
+});

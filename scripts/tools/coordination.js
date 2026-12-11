@@ -4933,15 +4933,7 @@ function close(opts = {}) {
   // hereda (la reconoce también por la hora de arranque)
   let unlaunched = '';
   try { pruneLaunched({ home, now, drop: name, sessions }); } catch (e) { unlaunched = ` No pude sacarla de las que abrió la coordinadora (${e.code || e.message}).`; }
-  // sin leer la lista no se la reescribe: vacía, el tope dejaría de contar a las recién abiertas (adentro del candado)
-  // bajo el candado de las aperturas: sin él, reescribir la lista puede pisar la que el freno del tope o `open` acaban de
-  // anotar, y esa sesión dejaría de contar. Sin candado, el renglón queda y vence solo a los diez minutos
-  const sacada = withOpenLock(home, CLOSE_LOCK_WAIT_MS, () => {
-    const problemas = [];
-    const lista = recentOpened(home, now, problemas);
-    if (problemas.length) return { problema: problemas[0], leer: true };
-    try { writeJson(openedFile(home), lista.filter((o) => o.name !== name)); return { ok: true }; } catch (e) { return { problema: e.code || e.message }; }
-  });
+  const sacada = sacarDeLasAbiertas(home, name, now);
   if (sacada.problema || sacada.ok === false) {
     const que = sacada.leer ? 'leer las abiertas' : 'sacarla de las abiertas';
     return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude ${que} (${sacada.problema || sacada.message}): sigue contando para el tope hasta que venza.${unlaunched}`) };
@@ -4986,6 +4978,22 @@ function freeRows({ home = require('os').homedir(), name, board = null } = {}) {
  * el nombre ni por el ref que muestra ListAgents. No mira si quedó limpia, porque parar no borra nada (borrar es de
  * `close`), y se retoma con `relaunch`. Quién puede y cuál es la sesión, como en `close`. `{ ok, message }`.
  */
+/**
+ * Saca a `name` de las recién abiertas (`opened.json`): una sesión cerrada o parada ya no ocupa su lugar en el tope.
+ * `{ ok: true }`, o `{ problema, leer? }` sin tocar nada. Sin leer la lista no se la reescribe: vacía, el tope dejaría de
+ * contar a las recién abiertas. Va bajo el candado de las aperturas: sin él, reescribir la lista puede pisar la que el
+ * freno del tope o `open` acaban de anotar, y esa sesión dejaría de contar. Sin candado, el renglón queda y vence solo a
+ * los diez minutos.
+ */
+function sacarDeLasAbiertas(home, name, now) {
+  return withOpenLock(home, CLOSE_LOCK_WAIT_MS, () => {
+    const problemas = [];
+    const lista = recentOpened(home, now, problemas);
+    if (problemas.length) return { problema: problemas[0], leer: true };
+    try { writeJson(openedFile(home), lista.filter((o) => o.name !== name)); return { ok: true }; } catch (e) { return { problema: e.code || e.message }; }
+  });
+}
+
 function stop(opts = {}) {
   const name = opts.name;
   // un nombre con la forma del ref de ListAgents: cada negativa dice que va el nombre
@@ -5001,7 +5009,11 @@ function stop(opts = {}) {
   if (job.error) return no(job.error);
   const failed = job.run('stop');
   if (failed) return no(`«${name}»: no la pude parar (${failed}), no paré nada.${job.note}`);
-  return { ok: true, message: `paré ${name} (${s.jobId}); se retoma con coordination.js relaunch --id ${s.jobId}` };
+  // parada, Claude Code no deja su archivo de sesión: si sigue entre las recién abiertas, el tope la cuenta hasta que vence
+  const home = opts.home || require('os').homedir();
+  const sacada = sacarDeLasAbiertas(home, name, opts.now == null ? Date.now() : Number(opts.now));
+  const sigue = sacada.ok === true ? '' : ` Pero no pude ${sacada.leer ? 'leer las abiertas' : 'sacarla de las abiertas'} (${sacada.problema || sacada.message}): si se abrió hace poco, sigue contando para el tope hasta que venza.`;
+  return { ok: true, message: `paré ${name} (${s.jobId}); se retoma con coordination.js relaunch --id ${s.jobId}${sigue}` };
 }
 
 /**
