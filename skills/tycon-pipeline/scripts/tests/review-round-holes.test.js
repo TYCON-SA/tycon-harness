@@ -75,7 +75,7 @@ function corrida(sid, { tope = 3 } = {}) {
     'tasks/todo.md': '- nada\n',
   });
   const codigo = repoDeJuguete('codigo', {
-    'src/a.js': CINCO, 'src/b.js': 'module.exports = 2;\n', '.tycon/advisors.yaml': `review:\n  max_rounds: ${tope}\n`,
+    'src/a.js': CINCO, 'src/b.js': 'module.exports = 2;\n', 'test/a.test.js': "require('../src/a.js');\n", '.tycon/advisors.yaml': `review:\n  max_rounds: ${tope}\n`,
   });
   codigo.git('branch', 'main');
   const story = path.join(historias.repo, 'specs', 'story-9.9-sello.md');
@@ -221,6 +221,30 @@ test('T2 VueltaDeMain_DespuesDeUnaVueltaExtra_SinFirma (T-784) — pasado el top
 // su sello: no contaba como vista entera, y la mezcla limpia de main pedía la vuelta extra con firma (T-784)
 test('T2b VueltaDeMain_SinLaFotoAutomatica_ConLaDelSello (T-784) — la vuelta lanzada entera cuenta como vista con la foto de su sello', () => {
   vueltaDeMainDespuesDeLaExtra('s-rrh-784b', { sinFoto2: true });
+});
+
+// Pasado el tope, con la vuelta extra lanzada entera, un cambio que sólo toca una prueba: «Preparar» no pide otra vuelta y
+// el re-loop la cierra sola, sin firma
+function soloUnaPruebaDespuesDeLaExtra(sid, opciones) {
+  const C = vueltasHechas(sid, 2, opciones);
+  editar(C, 'test/a.test.js', "require('../src/a.js');\n// no depende de la carpeta de las guías\n");
+  C.codigo.git('commit', '-qam', 'la prueba');
+  const r = C.correr('marker.js', ['complete-step', 'prepare-commit', '--out-of-order']);
+  assert.doesNotMatch(salida(r), /lo que se guarda no es lo revisado|--extra-round/, salida(r));
+  const v3 = C.vuelta(3);
+  assert.strictEqual(v3.r.status, 0, salida(v3.r));
+  assert.doesNotMatch(salida(v3.r), /--extra-round/, salida(v3.r));
+  assert.deepStrictEqual(v3.json.rerun || [], [], salida(v3.r));
+  assert.ok(!C.gates().some((x) => x.name === 'extra-round' && x.iter === 3), 'una vuelta sin código no pide firma');
+}
+test('T4 SoloUnaPrueba_PasadoElTope_SeCierraSola (T-790) — con la foto automática de la vuelta extra', () => {
+  soloUnaPruebaDespuesDeLaExtra('s-rrh-790');
+});
+// 🔴 Falla con: pasado el tope, un cambio que sólo tocaba una prueba pedía la vuelta extra con firma, aunque la guía dice
+// que una vuelta sin código se cierra sola; la vuelta extra anterior se había lanzado entera pero sin la foto automática
+// (T-790, el mismo hueco que T-784)
+test('T4b SoloUnaPrueba_SinLaFotoAutomatica_SeCierraSola (T-790) — la vuelta extra cuenta como vista con la foto de su sello', () => {
+  soloUnaPruebaDespuesDeLaExtra('s-rrh-790b', { sinFoto2: true });
 });
 
 // 🔴 Falla con: la foto de la vuelta se fechaba al lanzar el último revisor, sobre el disco de ese momento; lo mezclado
