@@ -397,7 +397,7 @@ function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, 
     // click y el primero vencería sin usarse. Sin poder saberlo, también se queda (de más, nunca de menos)
     if (abierto && !delegable && !abierto.delegable && (abierto.comando !== comando || (abierto.cwd || null) !== (cwd || null))) {
       // `yaAprobada` (fila → boolean) se inyecta en las pruebas
-      let conClick = true;
+      let conClick;
       try { conClick = yaAprobada ? yaAprobada(abierto) : hayClickSinUsar(casa, abierto, ahora); } catch (_) { conClick = true; }
       if (!conClick) escribir(casa, leer(casa).map((f) => (f && f.id === abierto.id ? { ...f, comando, cwd: cwd || null } : f)));
     }

@@ -829,7 +829,7 @@ function coordinatorMode(opts, sid) {
   if (!sid) return null;
   let r;
   try { r = callerPermissionMode({ home: opts.home || require('os').homedir(), env: { CLAUDE_CODE_SESSION_ID: sid } }); } catch { return null; }
-  return r && r.mode && r.mode !== 'plan' ? canonMode(r.mode) : null;
+  return r.mode && r.mode !== 'plan' ? canonMode(r.mode) : null;
 }
 
 // ¿La trabada `x` espera, en realidad, que le acepten un mensaje de otra sesión? Sin herramienta anotada por el gancho de

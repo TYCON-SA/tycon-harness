@@ -23,7 +23,7 @@
  *   conflict   choca con su destino
  *   behind     le falta lo último de su destino (la regla de la rama pide estar al día)
  *   ci-red     sus comprobaciones de la punta están en rojo
- *   codeql     su análisis de seguridad está en rojo
+ *   codeql     su análisis de CodeQL está en rojo: una alerta de seguridad o un hallazgo de calidad nuevo
  * LO QUE ARREGLA SOLO (fase 2), con la capa de plataforma y sin correr nada en la máquina:
  *   · le falta lo último de su destino y no choca: lo trae en la plataforma (`change-request.update`, sólo con la punta
  *     que vio). Si el pedido lleva una constancia de cambio de control (las rutas de la lista `approvals` del inventario
@@ -160,14 +160,14 @@ const SEGUIR = {
   conflict: (p) => `traé ${limpio(p.baseBranch || 'main', 60)} a su rama y resolvé el choque`,
   behind: (p) => `traé ${limpio(p.baseBranch || 'main', 60)} a su rama`,
   'ci-red': () => 'mirá qué comprobación falló en su punta',
-  codeql: () => 'mirá la alerta en su punta',
+  codeql: () => 'mirá la alerta o el aviso de calidad en su punta',
 };
 
 const QUE = {
   conflict: 'choca con su destino',
   behind: 'le falta lo último de su destino',
   'ci-red': 'tiene sus comprobaciones en rojo',
-  codeql: 'tiene su análisis de seguridad en rojo',
+  codeql: 'tiene su análisis de CodeQL en rojo',
 };
 
 /** Las causas de un pedido abierto, en el orden en que se avisan. Un borrador o uno de un bot no avisa nada. */
