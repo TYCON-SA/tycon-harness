@@ -165,3 +165,59 @@ test('Engram_RelojSoloParaUnCommit @fix-T-672', { skip: process.platform === 'wi
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
   assert.ok(sleepers().length >= 1, 'un commit arma el reloj');
 });
+
+// 🔴 Falla con (banco de controles de T-672): el banco corre los frenos de consola con un PATH mínimo, sin `sleep`. El
+// reloj de fondo hacía `sleep` sin mirar si había salido bien: sin `sleep` fallaba al instante, el vigilante seguía y le
+// mandaba TERM al freno enseguida, que frenaba un comando sano con «no alcanzó a decidir» (safety-guard: «no terminó de
+// mirar»). Sin `sleep` no hay reloj, como ya pasa sin `ps`: el freno decide igual y deja pasar lo sano. El PATH lleva
+// `ps` y `pgrep` (para que el reloj se arme también en la Mac, sin /proc) y no lleva ni `sleep` ni `jq`.
+const NO_SLEEP = [
+  { name: 'test-scope-guard', file: 'scripts/hooks/test-scope-guard-pre.sh', command: 'npm test -- ListadoToolbar' },
+  { name: 'engram-pre-commit', file: 'scripts/hooks/engram-pre-commit.sh', command: 'git commit -m "algo"' },
+  { name: 'safety-guard', file: 'scripts/hooks/safety-guard-pre.sh', command: 'ls -la' },
+];
+/** Un PATH de laboratorio sin `sleep` ni `jq`, con una casa (HOME) temporal; `run(guion, comando)` corre el freno ahí. */
+function noSleepLab(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reloj-sin-sleep-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(path.join(home, '.claude', '.tycon-pipeline'), { recursive: true });
+  const lab = path.join(dir, 'lab');
+  fs.mkdirSync(lab);
+  const tools = ['bash', 'node', 'git', 'cat', 'cp', 'gzip', 'date', 'mkdir', 'mktemp', 'rm', 'env', 'dirname', 'basename', 'readlink',
+    'grep', 'sed', 'tr', 'head', 'find', 'sort', 'cksum', 'awk', 'comm', 'wc', 'ps', 'pgrep'];
+  for (const tool of tools) {
+    const found = spawnSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+    if (found) fs.symlinkSync(found, path.join(lab, tool));
+  }
+  assert.ok(!fs.existsSync(path.join(lab, 'sleep')), 'el laboratorio no tiene sleep');
+  const env = { ...process.env, PATH: lab, HOME: home, USERPROFILE: home, TYCON_GUIDES_HEAL: '0', ENGRAM_HOOK_LOG: path.join(dir, 'engram.log') };
+  for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_TEST_CONTEXT']) delete env[k];
+  const run = (file, command) => {
+    const input = JSON.stringify({ tool_name: 'Bash', session_id: 'sin-sleep', cwd: dir, tool_input: { command } });
+    const r = spawnSync(path.join(lab, 'bash'), [path.join(ROOT, file)], { input, encoding: 'utf8', env, cwd: dir, timeout: CUT_MS, killSignal: 'SIGKILL', windowsHide: true });
+    return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
+  };
+  return { run };
+}
+const NO_SLEEP_SKIP = { skip: process.platform === 'win32' ? 'el reloj de consola se mira con ps' : false };
+for (const b of NO_SLEEP) {
+  test(`SinSleep_NoHayReloj_PasaLoSano_${b.name} @fix-T-672`, NO_SLEEP_SKIP, (t) => {
+    const r = noSleepLab(t).run(b.file, b.command);
+    assert.doesNotMatch(r.out, /no alcanzó a decidir|no terminó de mirar/, `${b.name}: sin sleep no se corta solo\n${r.out}`);
+    assert.strictEqual(r.code, 0, `${b.name}: deja pasar lo sano\n${r.out}`);
+  });
+}
+
+// 🔴 Falla con (revisión de T-672): safety-guard tiene otros dos vigías con `sleep 5; kill -9` sobre el node que decide si
+// un comando sólo lee la biblioteca de la firma (ESC-C3) o sólo busca el texto de una sentencia que borra una base (SQL-C1).
+// Sin `sleep` mataban al node al instante: sin respuesta, el freno frenaba lo que sólo lee. Sin `sleep`, ese vigía no corta.
+test('SinSleep_LosVigiasDeLaFirmaYElSql_NoFrenanLoQueSoloLee @fix-T-672', NO_SLEEP_SKIP, (t) => {
+  const l = noSleepLab(t);
+  const base = ['DROP', 'DATABASE'].join(' ');
+  const lib = ['harness', 'sign'].join('-');
+  for (const command of [`git grep -n "${base}" -- scripts | wc -l`, `grep -n firma scripts/lib/${lib}.js`]) {
+    const r = l.run('scripts/hooks/safety-guard-pre.sh', command);
+    assert.strictEqual(r.code, 0, `sólo lee, no frena: ${command}\n${r.out.slice(0, 400)}`);
+  }
+});

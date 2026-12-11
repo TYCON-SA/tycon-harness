@@ -54,7 +54,7 @@ log() {
 # corta solo, frena (sale 2) y lo anota en hook-errors.log. Sin él, la herramienta lo cortaría a los 600 s y el commit
 # correría sin la memoria sincronizada. El mismo reloj que safety-guard-pre.sh: un proceso de fondo duerme el tope y, si
 # el freno sigue siendo él, le manda TERM y corta lo que lanzó (lo trabado); la trampa de TERM sale 2. Se arma sólo
-# para un commit (más abajo, al leer la entrada). Sin `ps` ni /proc, o sin `pgrep`, no hay corte.
+# para un commit (más abajo, al leer la entrada). Sin `ps` ni /proc, sin `pgrep` o sin `sleep`, no hay corte.
 EP_CLOCK_S="${TYCON_ENGRAM_HOOK_TIMEOUT_S:-50}"
 if ! [[ "$EP_CLOCK_S" =~ ^[1-9][0-9]?$ ]] || (( EP_CLOCK_S > 50 )); then EP_CLOCK_S=50; fi
 ep_clock_fired() {
@@ -80,7 +80,7 @@ ep_armar_reloj() {
   ( (
     _ep_id="$(ep_identity "$_ep_pid")"
     [[ "$_ep_id" == *engram-pre-commit.sh* ]] || exit 0
-    sleep "$EP_CLOCK_S"
+    sleep "$EP_CLOCK_S" || exit 0
     # el número del proceso pudo pasar a otro: sólo se corta si sigue siendo este freno
     _ep_now="$(ep_identity "$_ep_pid")"
     [[ -n "$_ep_now" && "$_ep_now" == "$_ep_id" ]] || exit 0

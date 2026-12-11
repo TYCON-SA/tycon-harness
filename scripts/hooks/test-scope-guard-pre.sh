@@ -59,7 +59,8 @@ if [[ "${TYCON_TEST_SCOPE_GUARD:-1}" == "0" ]]; then exit 0; fi
 # ── El reloj propio del freno: si no alcanza a decidir en su tope (50 s, TYCON_TEST_SCOPE_TIMEOUT_S, de 1 a 50), se
 # corta solo, frena (sale 2) y lo anota en hook-errors.log. Sin él, la herramienta lo cortaría a los 600 s y la suite
 # correría sin mirar. El mismo reloj que safety-guard-pre.sh: un proceso de fondo duerme el tope y, si el freno sigue
-# siendo él, le manda TERM y corta lo que lanzó (lo trabado); la trampa de TERM sale 2. Sin `ps` (Git Bash), no hay reloj.
+# siendo él, le manda TERM y corta lo que lanzó (lo trabado); la trampa de TERM sale 2. Sin `ps` (Git Bash) o sin
+# `sleep`, no hay reloj.
 TS_CLOCK_S="${TYCON_TEST_SCOPE_TIMEOUT_S:-50}"
 if ! [[ "$TS_CLOCK_S" =~ ^[1-9][0-9]?$ ]] || (( TS_CLOCK_S > 50 )); then TS_CLOCK_S=50; fi
 ts_clock_fired() {
@@ -85,7 +86,7 @@ _ts_pid=$$
 ( (
   _ts_id="$(ts_identity "$_ts_pid")"
   [[ "$_ts_id" == *test-scope-guard-pre.sh* ]] || exit 0
-  sleep "$TS_CLOCK_S"
+  sleep "$TS_CLOCK_S" || exit 0
   # el número del proceso pudo pasar a otro: sólo se corta si sigue siendo este freno
   _ts_now="$(ts_identity "$_ts_pid")"
   [[ -n "$_ts_now" && "$_ts_now" == "$_ts_id" ]] || exit 0
