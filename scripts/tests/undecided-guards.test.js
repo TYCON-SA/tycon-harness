@@ -41,10 +41,12 @@ test('T9 UndecidedGuards_GuideCoversEveryBlockingHook @story-8.308 @ac-9 — la 
   assert.deepStrictEqual(faltantes(conGancho, guia), ['freno-de-juguete.js']);
 });
 
-test('T9b UndecidedGuards_ClockColumnIsTrue @story-8.308 @ac-9 — los frenos con reloj propio frenan al vencer; los demás los corta la herramienta a los 600 s', () => {
+test('T9b UndecidedGuards_ClockColumnIsTrue @story-8.308 @ac-9 @fix-T-672 — los doce frenos de consola tienen reloj propio y frenan al vencer', () => {
   const filas = filasDeLaGuia(leer('guides/safety-guard.md'));
   const conReloj = filas.filter((f) => /^\d+ s\b/.test(f.reloj)).map((f) => f.guion).sort();
-  assert.deepStrictEqual(conReloj, ['on-bash-write-gate.js', 'on-pre-commit.js', 'pr-auto-complete-guard.js', 'public-push-guard.js', 'safety-guard-pre.sh']);
+  assert.deepStrictEqual(conReloj, ['background-question-guard.js', 'engram-pre-commit.sh', 'on-bash-write-after.js', 'on-bash-write-gate.js', 'on-pre-commit.js',
+    'pr-auto-complete-guard.js', 'pr-one-per-repo-guard.js', 'public-push-guard.js', 'safety-guard-pre.sh', 'session-cap-guard.js',
+    'session-collision-guard.js', 'test-scope-guard-pre.sh']);
   for (const f of filas) {
     if (conReloj.includes(f.guion)) assert.match(f.siSeTraba, /frena/i, f.guion);
     else assert.match(f.siSeTraba, /600 s/, f.guion);
@@ -58,3 +60,75 @@ test('T9c UndecidedGuards_ProductionGuideSaysHowItCloses @story-8.308 @ac-9 — 
   assert.match(guia, /2\.1\.295/);
   assert.match(guia, /falta el lanzador[\s\S]{0,400}sudo[\s\S]{0,200}reinstal[\s\S]{0,300}managed-settings\.d/i);
 });
+
+// ── Los siete frenos que no tenían reloj propio se cortan solos y frenan (T-672) ──────────────────────────────────────
+// Cinco frenos cumplían la regla con su reloj (lib/gate-clock.js en JavaScript, el reloj propio de safety-guard-pre.sh en
+// consola). Estos siete no: si se trababan, Claude Code los cortaba a los 600 s y el comando corría igual. Trabado, cada
+// uno tiene que cortarse solo antes de su tope (acá 2 s), salir 2, decirlo y anotarlo como «FRENÓ POR FALLA». Se traban
+// así: los de JavaScript, con un módulo cargado antes (`-r`) que cuelga la lectura de la entrada, el primer paso de
+// todos; los de consola, con un `jq` de mentira que se duerme. Todo en una casa (HOME) temporal.
+const os = require('os');
+const { spawnSync } = require('child_process');
+
+// un freno trabado sin reloj espera esto antes de que la prueba lo corte: con un reloj de 2 s tiene que salir mucho antes
+const CUT_MS = 20000;
+const CLOCK_S = '2';
+const BRAKES = [
+  { name: 'pr-one-per-repo-guard', file: 'scripts/hooks/pr-one-per-repo-guard.js', clock: 'TYCON_PR_ONE_PER_REPO_TIMEOUT_S', command: 'az repos pr create --title x' },
+  { name: 'session-cap-guard', file: 'scripts/hooks/session-cap-guard.js', clock: 'TYCON_SESSION_CAP_TIMEOUT_S', command: 'claude --bg "hacé algo"' },
+  { name: 'session-collision-guard', file: 'scripts/hooks/session-collision-guard.js', clock: 'TYCON_SESSION_COLLISION_TIMEOUT_S', command: 'git commit -m "algo"' },
+  { name: 'background-question-guard', file: 'scripts/hooks/background-question-guard.js', clock: 'TYCON_BACKGROUND_QUESTION_TIMEOUT_S', command: 'ls' },
+  { name: 'on-bash-write-after', file: 'skills/tycon-pipeline/scripts/on-bash-write-after.js', clock: 'TYCON_BASH_WRITE_AFTER_TIMEOUT_S', command: 'echo x > archivo.txt', event: 'PostToolUse' },
+  { name: 'test-scope-guard', file: 'scripts/hooks/test-scope-guard-pre.sh', clock: 'TYCON_TEST_SCOPE_TIMEOUT_S', command: 'npm test', shell: true },
+  { name: 'engram-pre-commit', file: 'scripts/hooks/engram-pre-commit.sh', clock: 'TYCON_ENGRAM_HOOK_TIMEOUT_S', command: 'git commit -m "algo"', shell: true },
+];
+// cuelga la lectura de la entrada (fd 0), en el hilo que sea: sin reloj, el freno se queda ahí
+const HANG_STDIN = `
+const fs = require('fs');
+const read = fs.readFileSync;
+fs.readFileSync = function (f, ...rest) { if (f === 0 || f === '/dev/stdin') { for (;;) {} } return read.call(this, f, ...rest); };
+`;
+
+function clockLab(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'brakes-own-clock-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = path.join(dir, 'home');
+  const state = path.join(home, '.claude', '.tycon-pipeline');
+  fs.mkdirSync(state, { recursive: true });
+  const hang = path.join(dir, 'hang-stdin.js');
+  fs.writeFileSync(hang, HANG_STDIN);
+  // un jq que se duerme con un hijo propio: lo que el reloj tiene que cortar es el árbol entero
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'jq'), '#!/bin/sh\nsleep 60 &\nwait\n', { mode: 0o755 });
+  const env = (extra) => {
+    const e = { ...process.env, HOME: home, USERPROFILE: home, TYCON_GUIDES_HEAL: '0', ENGRAM_HOOK_LOG: path.join(dir, 'engram.log'), ...extra };
+    for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_TEST_CONTEXT']) delete e[k];
+    return e;
+  };
+  const run = (b) => {
+    const input = JSON.stringify({ hook_event_name: b.event || 'PreToolUse', session_id: 'reloj-propio', tool_name: 'Bash', cwd: dir, tool_input: { command: b.command }, tool_response: { stdout: '', stderr: '' } });
+    const file = path.join(ROOT, b.file);
+    const args = b.shell ? ['bash', [file]] : [process.execPath, ['-r', hang, file]];
+    const extra = { [b.clock]: CLOCK_S, ...(b.shell ? { PATH: `${bin}${path.delimiter}${process.env.PATH}` } : {}) };
+    // stable-data: lo que se mide es cuánto tardó el freno en salir; no es una fecha
+    const t0 = Date.now();
+    const r = spawnSync(args[0], args[1], { input, encoding: 'utf8', env: env(extra), cwd: dir, timeout: CUT_MS, killSignal: 'SIGKILL', windowsHide: true });
+    return { code: r.status, err: r.stderr || '', ms: Date.now() - t0 };
+  };
+  const log = () => { try { return fs.readFileSync(path.join(state, 'hook-errors.log'), 'utf8'); } catch (_) { return ''; } };
+  return { run, log };
+}
+
+// 🔴 Falla con: un freno sin reloj propio: trabado, la herramienta lo corta a los 600 s y el comando corre (acá lo corta
+// la prueba a los 20 s, sin salida 2); o uno con reloj que al vencer deja pasar en vez de frenar.
+for (const b of BRAKES) {
+  test(`FrenoTrabado_SeCortaSoloYFrena_${b.name} @fix-T-672`, { skip: b.shell && process.platform === 'win32' ? 'el jq de mentira es un guion de sh' : false }, (t) => {
+    const l = clockLab(t);
+    const r = l.run(b);
+    assert.strictEqual(r.code, 2, `${b.name}: frena (salió ${r.code} a los ${r.ms} ms)\n${r.err}`);
+    assert.ok(r.ms < CUT_MS - 2000, `${b.name}: se cortó solo, no lo cortó la prueba (${r.ms} ms)`);
+    assert.match(r.err, /no alcanzó a decidir|no contestó/, `${b.name}: lo dice\n${r.err}`);
+    assert.match(l.log(), new RegExp(`${b.name}[^\\n]*FRENÓ POR FALLA`), `${b.name}: queda anotado\n${l.log()}`);
+  });
+}
