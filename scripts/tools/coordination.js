@@ -563,6 +563,17 @@ function inFlight(markers, nameOf, home) {
 const passIsStale = (since, now) => { const at = Date.parse(since); return !(Number.isFinite(at) && now - at < ADVERSARIAL_TURN_MAX_MS); };
 
 /**
+ * El pase que frena las tareas pesadas de la máquina, o null: el mismo criterio que heavy-turn.js take y grant (de una
+ * sesión viva, también la propia, de menos de una hora, y no uno que cuenta sólo porque no se pudo leer todo). El aviso de
+ * la fila y el turno que da la coordinadora lo usan para no decir «esperá al pase» de un pase que ya no frena.
+ */
+function passBlockingTurn({ home, env, now }) {
+  try {
+    return heavyPassesInFlight({ home, env, now, includeOwn: true }).passes.find((p) => !p.stale && !p.uncertain) || null;
+  } catch (_) { return null; }
+}
+
+/**
  * Los pases que ocupan la máquina, de sesiones vivas: `{ passes: [{ storyId, session, since, stale }], problems }`. Vive
  * la sesión con su archivo vivo, o la de Codex con actividad reciente (Codex no escribe esos archivos); si no se pudieron
  * leer las sesiones, en la duda, cuenta. `includeOwn` suma el pase de `sessionId`: entre dos pases no cuenta, para el turno
@@ -1971,7 +1982,7 @@ function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
   a.reserva = rv ? { at: rv.at, what: rv.what, session: rv.session, to: rv.to, toSession: rv.toSession, avisada: !rv.inForce } : null;
   const runs = s.suites || (s.suite ? [s.suite] : []);
   // un pase de una sesión cerrada o de más de una hora no ocupa el lugar, con el mismo criterio que el portón
-  const pase = (s.adversarial || []).some((x) => !passIsStale(x.since, now));
+  const pase = Boolean(passBlockingTurn({ home, env: opts.env || process.env, now }));
   const libre = !runs.length && !(s.gates || []).length && !pase && !rv && !(s.turnGrant && s.turnGrant.inForce);
   const queue = libre ? turnQueue(s, me, s.turnGrant) : [];
   if (queue.length) {
@@ -3023,8 +3034,8 @@ function capNotice(opts = {}) {
       : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
   // con un pase en vuelo, la primera de la fila sigue cuando termine, espere un pase o una ejecución grande: el pase frena
   // toda tarea pesada (heavy-turn.js take), así que un «arrancá» dado ahora no se puede tomar (T-789)
-  const passNow = queue.length ? (s.adversarial || []).find((x) => !passIsStale(x.since, opts.now == null ? Date.now() : Number(opts.now))) : null;
-  if (passNow && !runs.length) {
+  const passNow = queue.length ? passBlockingTurn({ home: opts.home || require('os').homedir(), env: opts.env || process.env, now: opts.now == null ? Date.now() : Number(opts.now) }) : null;
+  if (passNow) {
     lines.push(`Coordinación: corre el pase adversarial de ${passNow.session} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.`);
   } else if (queue.length && !runs.length) {
     lines.push(s.gates.length

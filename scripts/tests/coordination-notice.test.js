@@ -2825,4 +2825,16 @@ test('Fila_PaseEnVuelo_NoPideArranca (T-789): con un pase en vuelo, la fila dice
   const n = C.capNotice(t.opts);
   assert.doesNotMatch(n, /grant --to|no corre ninguna suite completa/, n);
   assert.match(n, /corre el pase adversarial de Ana y hay 1 esperando turno: cuando termine, sigue Moreno\./, n);
+  // con una ejecución grande corriendo además del pase, tampoco pide el «arrancá» de una segunda
+  fs.mkdirSync(path.join(t.state, 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(t.state, 'coordination', 'suite-turn.json'), JSON.stringify({ pid: process.pid, sid: 'otra-2', session: 'Vecina', what: '279 suites de repo', at: mins(10) }));
+  const conGrande = C.capNotice(t.opts);
+  assert.doesNotMatch(conGrande, /grant --to/, conGrande);
+  assert.match(conGrande, /cuando termine, sigue Moreno\./, conGrande);
+  // el pase de una sesión cerrada no frena el turno (heavy-turn.js take y grant no lo cuentan): la fila no se traba
+  const t2 = toy();
+  inFlight(t2, 's-cerrada', '9.8', 5);
+  waitNote(t2, 's-moreno', 'Moreno', 30);
+  const n2 = C.capNotice(t2.opts);
+  assert.match(n2, /dale el «arrancá» a Moreno: heavy-turn\.js grant --to s-moreno\./, n2);
 });
