@@ -301,3 +301,28 @@ test('RaizDelRepo_LosSegundosIntentosTienenTope — @fix-plazos', (t) => {
   assert.strictEqual(L.raizDelRepo(base), base, 'el primer segundo intento alcanza');
   assert.strictEqual(L.raizDelRepo(base), null, 'con el tope gastado, la segunda pregunta no alcanza');
 });
+
+test('LS9 Transcript_SubagentsOnlyUnderRecentMain @fix-T-814', () => {
+  // 🔴 mutación: recorrer los subagentes de toda transcripción (miles de carpetas viejas demoraban el arranque), o no
+  // recorrerlos cuando la principal se movió en el día (una sesión quieta con un pase largo en vuelo parecería muerta)
+  const t = toy();
+  const checkout = repo(t, 'producto');
+  const conSub = (id, mainAgeMs) => {
+    transcript(t, checkout, id, { ageMs: mainAgeMs });
+    const sub = path.join(folderOf(t, checkout), id, 'subagents');
+    fs.mkdirSync(sub, { recursive: true });
+    const agent = path.join(sub, 'agent-x.jsonl');
+    fs.writeFileSync(agent, '{}\n');
+    age(agent, 1 * MIN);
+  };
+  conSub('aaaa1111-del-dia', 23 * 60 * MIN);
+  conSub('bbbb2222-de-ayer', 25 * 60 * MIN);
+  const leidas = [];
+  const orig = fs.readdirSync;
+  fs.readdirSync = function (dir, ...rest) { leidas.push(String(dir)); return orig.call(this, dir, ...rest); };
+  let r;
+  try { r = others(t, checkout); } finally { fs.readdirSync = orig; }
+  assert.deepStrictEqual(r.sessions.map((s) => s.id), ['aaaa1111-del-dia'], JSON.stringify(r));
+  assert.match(r.sessions[0].why, /subagente/);
+  assert.ok(!leidas.some((d) => d.includes('bbbb2222-de-ayer')), `no se recorren los subagentes de la vieja: ${leidas.join(', ')}`);
+});
