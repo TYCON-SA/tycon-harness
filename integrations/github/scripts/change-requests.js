@@ -424,23 +424,30 @@ function analisisDelPedido(ctx, repo, p, rollup, llamar = gh, { conAlertas = tru
 }
 
 // LOS HALLAZGOS DE CALIDAD QUE EL PEDIDO AGREGA. GitHub no los da por pedido (su lista es sólo de la rama principal) y
-// no son alertas: el control del análisis sale en verde con ellos. El paso de calidad nueva del flujo de análisis los deja
-// como anotaciones «CodeQL calidad (<regla>)» en su trabajo «Analyze (…)», que también termina en verde. Un aviso que
-// nadie lee antes de encolar dejó entrar seis a main (T-818): con una abierta, el pedido no está listo.
+// no son alertas: el control del análisis sale en verde con ellos. El paso de calidad nueva del flujo de análisis
+// (`code-scanning`) los deja como anotaciones «CodeQL calidad (<regla>)» en su trabajo de JavaScript, que también termina
+// en verde. Un aviso que nadie lee antes de encolar dejó entrar seis a main (T-818): con una abierta, el pedido no está
+// listo. Si el paso dice «NO MEDIDA», o el trabajo no terminó bien, la calidad no se midió: tampoco es verde.
+const FLUJO_DEL_ANALISIS = 'code-scanning';
 const TITULO_DE_CALIDAD = 'CodeQL calidad (';
-const esTrabajoDelAnalisis = (n) => n && n.__typename === 'CheckRun' && /^Analyze\b/.test(String(n.name || ''));
+const TITULO_NO_MEDIDA = 'Calidad de CodeQL NO MEDIDA';
+const flujoDe = (n) => (n && n.checkSuite && n.checkSuite.workflowRun && n.checkSuite.workflowRun.workflow ? n.checkSuite.workflowRun.workflow.name : null);
+const esTrabajoDeCalidad = (n) => n && n.__typename === 'CheckRun' && /^Analyze \(javascript/.test(String(n.name || '')) && flujoDe(n) === FLUJO_DEL_ANALISIS;
 
-/** Verde, o lo que dicen las anotaciones de calidad de los trabajos del análisis de la punta. */
+/** Verde, o lo que dicen las anotaciones de calidad del trabajo de JavaScript del análisis de la punta. */
 function calidadDelPedido(ctx, repo, rollup, llamar) {
-  const trabajos = rollup.nodes.filter(esTrabajoDelAnalisis);
+  const trabajos = rollup.nodes.filter(esTrabajoDeCalidad);
   // el paso de calidad corre después de subir el análisis: su control puede estar en verde con el paso todavía corriendo
   if (trabajos.some((n) => String(n.status || '').toUpperCase() !== 'COMPLETED')) return { estado: 'corriendo', motivo: 'el análisis todavía corre su paso de calidad' };
+  const malo = trabajos.find((n) => String(n.conclusion || '').toUpperCase() !== 'SUCCESS');
+  if (malo) return { estado: 'no-se-pudo', motivo: `la calidad del pedido no se midió: «${malo.name}» terminó en ${String(malo.conclusion || 'sin resultado').toLowerCase()}` };
   const nuevos = [];
   for (const n of trabajos) {
     if (!Number.isInteger(n.databaseId)) return { estado: 'no-se-pudo', motivo: `GitHub no dio el número del trabajo «${n.name}» para leer sus avisos de calidad` };
     const a = llamar(ctx, 'GET', `repos/${repo}/check-runs/${n.databaseId}/annotations?per_page=100`);
     if (a.problem || !Array.isArray(a.value)) return { estado: 'no-se-pudo', motivo: 'no pude leer los avisos de calidad del análisis del pedido' };
     for (const x of a.value) if (x && String(x.title || '').startsWith(TITULO_DE_CALIDAD)) nuevos.push(x);
+    if (a.value.some((x) => x && String(x.title || '') === TITULO_NO_MEDIDA)) return { estado: 'no-se-pudo', motivo: 'el paso de calidad del análisis dice que no la pudo medir' };
   }
   if (!nuevos.length) return { estado: 'verde', motivo: null };
   const [h] = nuevos;
