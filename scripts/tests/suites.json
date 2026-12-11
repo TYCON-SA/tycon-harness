@@ -883,6 +883,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-794: la huella del código parte de una copia del índice real vuelta a HEAD (no vuelve a leer todo el repo) y da el mismo árbol exacto, también con lo preparado de forma rara. Repo de juguete por caso.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-ok-fast-fingerprint.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "saltear pruebas primero pide la firma del dueño por ejecución (atdd-skip): sin ella no saltea, con la de otra ejecución tampoco, y se firma desde una terminal sin sesión (8.283).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/atdd-skip.test.js",
@@ -2603,6 +2609,18 @@
       "__nota": "un pase con lentes sin medir se completa repitiendo sólo esas lentes (solo_lentes) y juntándolas con adversarial-verdict.js juntar, sólo sobre lo mismo congelado. Carpetas temporales, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adversarial-repeat.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la cuenta de vueltas de revisores no gasta firmas de más: una vuelta frenada antes de lanzar no queda servida, una vuelta lanzada entera cuenta como vista con la foto de su sello, y la foto lleva la hora del sello. Una HOME de laboratorio y repos de juguete, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/review-round-holes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el pase de un camino corto que queda sin medir tiene salida: juntar la repetición de sus lentes sobre la misma huella del carril, o pedir el salteo firmado. Carpetas temporales y un repo de juguete, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-adversarial-unmeasured.test.js",
       "requiere": []
     },
     {

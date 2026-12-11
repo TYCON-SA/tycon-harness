@@ -289,7 +289,12 @@ test('T9 Models_EsfuerzoMaximo_PideAlDev @story-9.13 @ac-9', () => {
   assert.equal(g.j.effort, 'high');
   // el nivel máximo (Fable) sin pedido corre en potente, con su aviso
   assert.equal(g.j.model, 'opus');
-  assert.ok((g.j.models_warnings || []).some((w) => /nivel máximo/.test(w)), JSON.stringify(g.j.models_warnings));
+  const avisoNivel = (g.j.models_warnings || []).find((w) => /nivel máximo/.test(w));
+  assert.ok(avisoNivel, JSON.stringify(g.j.models_warnings));
+  // el aviso dice con qué trabajo se sube cada paso (T-786), no un «<trabajo>» genérico
+  assert.match(avisoNivel, /set-models adversarial=max/);
+  assert.match(avisoNivel, /--deep-review-fable/);
+  assert.doesNotMatch(avisoNivel, /<trabajo>/);
   // con el pedido del dev: máximo en los dos, y el validador (medio en el modo) sigue en medio
   const se = E.correr('marker.js', ['set-effort', 'max'], 's-t9');
   assert.equal(se.status, 0, se.stderr);
@@ -323,6 +328,26 @@ test('T9 Models_EsfuerzoMaximo_PideAlDev @story-9.13 @ac-9', () => {
   try { r = PR.modeloDeLaRevision(P.leer('s-t9p'), { casa: P.casa }); } finally { process.stderr.write = original; }
   assert.equal(r.model, 'opus');
   assert.match(escrito.join(''), /nivel máximo/);
+  // la revisión del plan se sube con su propio trabajo, no con el del pase (T-786)
+  assert.match(escrito.join(''), /set-models adversarial-verify=max/);
+  // y con ese pedido corre en el máximo
+  assert.equal(P.correr('marker.js', ['set-models', 'adversarial-verify=max'], 's-t9p').status, 0);
+  assert.equal(PR.modeloDeLaRevision(P.leer('s-t9p'), { casa: P.casa }).model, 'fable');
+  // el aviso por paso: la validación y los revisores suben con dos pedidos («y»), el pase con uno «o» la bandera, y un
+  // paso sin trabajo propio no recibe un comando que no hace nada
+  const todos = MR.modo('new-feature', 'todos-max', 'Todos máximo', { 'validate-story': { level: 'max' }, reviewers: { level: 'max' }, 'plan-review': { level: 'max' }, 'adversarial-pass': { level: 'max' } });
+  const wsTodos = [];
+  SR.resolveStep({ copia: todos, step: 'plan-review', type: 'workflow', agent: 'adversarial-verify', warnings: wsTodos });
+  const msg = (wsTodos.find((w) => w.key === 'mode:level-max') || {}).message || '';
+  assert.match(msg, /`set-models tycon-story-validator=max` y `set-models tycon-story-adversarial-reviewer=max`/);
+  assert.match(msg, /`set-models reviewers=max` y `set-models reviewers_reloop=max`/);
+  assert.match(msg, /`set-models adversarial=max` o --deep-review-fable/);
+  assert.doesNotMatch(msg, /helpers=max/);
+  // pedir por su nombre al agente de otro paso no es un «pedido perdido» de los revisores
+  const M = require(path.join(MR.SCRIPTS, 'lib', 'models.js'));
+  const wsRev = [];
+  M.resolveReviewers({ requests: { 'adversarial-verify': 'fable', 'tycon-story-validator': 'fable', 'tycon-otro': 'opus' }, set: ['tycon-plugin-security-basics'], warnings: wsRev });
+  assert.deepEqual(wsRev.map((w) => w.key).filter((k) => /^request-unused/.test(k)), ['request-unused:tycon-otro']);
 });
 
 test('T10 AdvisorRun_AnotaEsfuerzoYPaso @story-9.13 @ac-10', () => {

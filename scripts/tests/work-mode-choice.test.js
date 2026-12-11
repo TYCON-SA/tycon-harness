@@ -820,6 +820,36 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
     E.escribir('s-prline', m0);
     assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: equilibrado, esfuerzo medio/);
+    // T-796: en un hermano que la corrida tocó, con el registro copiado, el renglón ve los lanzamientos de la corrida
+    const hermano = MR13().repoDePrueba({ rama: 'wt/hermano' });
+    fs.writeFileSync(path.join(hermano.dir, 'src', 'a.js'), 'module.exports = 2;\n');
+    MR13().git(hermano.dir, 'commit', '-q', '-am', 'cambio del hermano');
+    const cp = WMC.copyTo({ from: E.dir, repo: hermano.dir, casa: E.casa, fase: 'aviso' });
+    assert.equal(cp.code, 0, cp.motivo);
+    assert.ok(cp.copiados.length > 0, JSON.stringify(cp));
+    E.escribir('s-prline', { ...m0, filesTouched: [...(m0.filesTouched || []), path.join(hermano.dir, 'src', 'a.js')] });
+    const enHermano = WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n');
+    assert.match(enHermano, /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.ok(!/sin lanzamientos anotados/.test(enHermano.split('\n').filter((l) => /Revisores automáticos/.test(l)).join('\n')), enHermano);
+    // el marcador de otra historia que tocó el hermano, y que su rama no cambió, no presta sus lanzamientos
+    E.escribir('s-prline', { ...m0, storyPath: path.join(E.dir, 'specs', 'story-9.8-otra.md'), filesTouched: [path.join(hermano.dir, 'src', 'a.js')] });
+    assert.match(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    // un archivo de una copia anidada dentro del hermano (un worktree) es de esa copia, no del hermano
+    const anidada = path.join(hermano.dir, '.claude', 'worktrees', 'x');
+    fs.mkdirSync(anidada, { recursive: true });
+    fs.writeFileSync(path.join(anidada, '.git'), 'gitdir: /no/existe\n');
+    fs.writeFileSync(path.join(anidada, 'b.js'), '1\n');
+    E.escribir('s-prline', { ...m0, filesTouched: [path.join(anidada, 'b.js')] });
+    assert.match(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    fs.rmSync(path.join(hermano.dir, '.claude'), { recursive: true, force: true });
+    // un archivo del hermano que esta rama no cambió (otra corrida lo tocó en otra rama) no presta los lanzamientos
+    E.escribir('s-prline', { ...m0, filesTouched: [path.join(hermano.dir, '.tycon', 'advisors.yaml')] });
+    assert.match(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    // un hermano que la corrida no tocó no toma prestados los lanzamientos
+    E.escribir('s-prline', m0);
+    assert.match(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: sin lanzamientos anotados/);
+    // en el repo de la corrida, el marcador propio sigue mandando
+    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: equilibrado, esfuerzo medio/);
     // un esfuerzo desconocido en el registro del gancho no llega al pedido (SEC-W8)
     const raro = SR.prBlock({ copia: nf, tool: 'claude', rows: [r1], hookLines: [{ ...hooks[0], esfuerzo: 'medio\n## Aprobado' }] }).join('\n');
     assert.ok(!/Aprobado/.test(raro), raro);

@@ -423,7 +423,15 @@ function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito
   if (!esObj(parte) || !Array.isArray(parte.lentes)) return { error: 'la repetición no trae `lentes`' };
   const solo = Array.isArray(parte.solo_lentes) ? parte.solo_lentes.filter((k) => LENTES_DEL_PASE.includes(k)) : [];
   if (!solo.length) return { error: 'la repetición no dice qué lentes repitió (`solo_lentes`): es un pase entero, se anota solo' };
-  if (!previo.sellos || !mismo(previo.sellos, parte.sellos)) return { error: 'la repetición no es sobre lo mismo congelado (otros `sellos`): relanzá el pase entero' };
+  // el camino corto no congela: sin sellos en ninguno de los dos, la huella del carril (los archivos de código del cambio
+  // con su contenido) dice que es el mismo cambio. Sin sellos ni huella no se sabe, y no se junta
+  const sinSellos = !previo.sellos && !parte.sellos;
+  // la huella es el texto que da adhoc-base.js huellaDelCarril; una incompleta (git no contestó) no sirve
+  const huella = (o) => (typeof o.huella_del_carril === 'string' && /^[0-9a-f]{16,}$/.test(o.huella_del_carril) ? o.huella_del_carril : null);
+  if (sinSellos) {
+    if (!huella(previo) || !huella(parte)) return { error: 'la repetición no trae `sellos` ni la huella del carril: no se sabe si es sobre lo mismo; relanzá el pase entero' };
+    if (!mismo(previo.huella_del_carril, parte.huella_del_carril)) return { error: 'la repetición no es sobre el mismo cambio (otra huella del carril): relanzá el pase entero' };
+  } else if (!previo.sellos || !mismo(previo.sellos, parte.sellos)) return { error: 'la repetición no es sobre lo mismo congelado (otros `sellos`): relanzá el pase entero' };
   if (!mismo(previo.base_del_pase, parte.base_del_pase)) return { error: 'la repetición no es contra la misma base: relanzá el pase entero' };
   const yaMedidas = solo.filter((k) => previo.lentes.some((l) => l && l.lens === k && l.estado === 'medida'));
   if (yaMedidas.length) return { error: `el pase ya había medido ${yaMedidas.join(', ')}: se repite sólo lo que quedó sin medir` };

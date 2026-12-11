@@ -110,10 +110,34 @@ function runnersFor(copia, { tool = 'claude' } = {}) {
  * Los pasos prendidos de la copia que piden `campo` = `valor`, entre los que lanza el arnés (los de agente, y los de
  * ayudante con «delega: sí»): para nombrarlos en un aviso. Los de la sesión no corren con el nivel del modo.
  */
-function stepsWith(copia, campo, valor) {
+function stepsWith(copia, campo, valor, { ids = false } = {}) {
   const lanzados = new Set(runnersFor(copia).filter((r) => r.quien === 'agente' || r.quien === 'ayudante').map((r) => r.paso));
   return WM().MODE_STEPS.filter((s) => lanzados.has(s.id))
-    .filter((s) => (stepOf(copia, s.id) || {})[campo] === valor).map((s) => s.name);
+    .filter((s) => (stepOf(copia, s.id) || {})[campo] === valor).map((s) => (ids ? s : s.name));
+}
+
+/**
+ * Con qué sube el dev cada paso al nivel máximo: los `<trabajo>` de `marker.js set-models <trabajo>=max` que lee ese
+ * paso (el nombre del agente para la validación y la revisión del plan, el trabajo para los demás) y cómo se juntan:
+ * «y» si cada uno sube una parte del paso, «o» si cualquiera lo sube entero. Un paso sin trabajo propio (el ayudante de
+ * «Armar el plan» o «Programar», que hoy no se lanza con el nivel del modo) sale con su nombre solo.
+ */
+const TRABAJO_DEL_PASO = Object.freeze({
+  // el validador y el revisor de historias suben cada uno por su nombre
+  'validate-story': { trabajos: ['tycon-story-validator', 'tycon-story-adversarial-reviewer'], une: 'y' },
+  'plan-review': { trabajos: ['adversarial-verify'], une: 'o' },
+  // la primera vuelta y las siguientes tienen su propio pedido (models.js resolveReviewers)
+  reviewers: { trabajos: ['reviewers', 'reviewers_reloop'], une: 'y' },
+  'adversarial-pass': { trabajos: ['adversarial'], une: 'o', extra: '--deep-review-fable' },
+});
+
+/** «<paso> (`set-models <trabajo>=max` …)» para el aviso del nivel máximo. */
+function comoSubir(s) {
+  const t = TRABAJO_DEL_PASO[s.id];
+  if (!t) return `${s.name} (hoy no se sube por pedido)`;
+  const cmds = t.trabajos.map((x) => `\`set-models ${x}=max\``);
+  if (t.extra) cmds.push(t.extra);
+  return `${s.name} (${cmds.join(` ${t.une} `)})`;
 }
 
 /**
@@ -130,7 +154,8 @@ function modeLevel({ copia, step }) {
 
 function avisarNivelMaximo(copia, warnings) {
   if (warnings.some((w) => w && w.key === 'mode:level-max')) return;
-  warnings.push({ key: 'mode:level-max', message: `el modo pide el nivel máximo en ${stepsWith(copia, 'level', 'max').join(', ')}; corren en potente: el máximo lo pide el dev (\`marker.js set-models <trabajo>=max\`, o --deep-review-fable en el pase)` });
+  const pasos = stepsWith(copia, 'level', 'max', { ids: true });
+  warnings.push({ key: 'mode:level-max', message: `el modo pide el nivel máximo en ${pasos.map((s) => s.name).join(', ')}; corren en potente: el máximo lo pide el dev con marker.js, paso por paso: ${pasos.map(comoSubir).join('; ')}` });
 }
 
 /**

@@ -568,6 +568,17 @@ function inFlight(markers, nameOf, home) {
 const passIsStale = (since, now) => { const at = Date.parse(since); return !(Number.isFinite(at) && now - at < ADVERSARIAL_TURN_MAX_MS); };
 
 /**
+ * El pase que frena las tareas pesadas de la máquina, o null: el mismo criterio que heavy-turn.js take y grant (de una
+ * sesión viva, también la propia, de menos de una hora, y no uno que cuenta sólo porque no se pudo leer todo). El aviso de
+ * la fila y el turno que da la coordinadora lo usan para no decir «esperá al pase» de un pase que ya no frena.
+ */
+function passBlockingTurn({ home, env, now }) {
+  try {
+    return heavyPassesInFlight({ home, env, now, includeOwn: true }).passes.find((p) => !p.stale && !p.uncertain) || null;
+  } catch (_) { return null; }
+}
+
+/**
  * Los pases que ocupan la máquina, de sesiones vivas: `{ passes: [{ storyId, session, since, stale }], problems }`. Vive
  * la sesión con su archivo vivo, o la de Codex con actividad reciente (Codex no escribe esos archivos); si no se pudieron
  * leer las sesiones, en la duda, cuenta. `includeOwn` suma el pase de `sessionId`: entre dos pases no cuenta, para el turno
@@ -1976,7 +1987,7 @@ function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
   a.reserva = rv ? { at: rv.at, what: rv.what, session: rv.session, to: rv.to, toSession: rv.toSession, avisada: !rv.inForce } : null;
   const runs = s.suites || (s.suite ? [s.suite] : []);
   // un pase de una sesión cerrada o de más de una hora no ocupa el lugar, con el mismo criterio que el portón
-  const pase = (s.adversarial || []).some((x) => !passIsStale(x.since, now));
+  const pase = Boolean(passBlockingTurn({ home, env: opts.env || process.env, now }));
   const libre = !runs.length && !(s.gates || []).length && !pase && !rv && !(s.turnGrant && s.turnGrant.inForce);
   const queue = libre ? turnQueue(s, me, s.turnGrant) : [];
   if (queue.length) {
@@ -3028,10 +3039,13 @@ function capNotice(opts = {}) {
     : w.pass && rsv && rsv.inForce && (rsv.to || rsv.sid) === w.sid ? `el turno ya está reservado para el pase de ${w.session}: avisale que lo lance`
     : w.what && PARA_UN_PASE.test(w.what) ? `reservale el turno a ${w.session} para su pase: heavy-turn.js reserve --for "${w.what}" --to ${w.sid}`
       : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
-  // la primera de la fila espera su pase (con prioridad) y hay otro pase en vuelo: no se corta, sigue ella cuando termine
-  const passNow = queue.length && queue[0].pass ? (s.adversarial || []).find((x) => !passIsStale(x.since, opts.now == null ? Date.now() : Number(opts.now))) : null;
-  if (passNow && !runs.length) {
-    lines.push(`Coordinación: corre el pase adversarial de ${passNow.session} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.`);
+  // con un pase en vuelo, la primera de la fila sigue cuando termine, espere un pase o una ejecución grande: el pase frena
+  // toda tarea pesada (heavy-turn.js take), así que un «arrancá» dado ahora no se puede tomar (T-789)
+  const passNow = queue.length ? passBlockingTurn({ home: opts.home || require('os').homedir(), env: opts.env || process.env, now: opts.now == null ? Date.now() : Number(opts.now) }) : null;
+  if (passNow) {
+    // la reserva de una sesión cerrada nadie la va a soltar: se dice ahora, no cuando termine el pase
+    const suelta = rsv && rsv.inForce && rsv.ownerAlive === false ? ` Antes, la reserva del turno para «${rsv.what}» es de ${reserveWho(rsv)}, cuya sesión se cerró: soltala (heavy-turn.js release --reserve).` : '';
+    lines.push(`Coordinación: corre el pase adversarial de ${passNow.session} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.${suelta}`);
   } else if (queue.length && !runs.length) {
     lines.push(s.gates.length
       ? `Coordinación: corre ${s.gates.map(gateText).join(' y ')} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.`
@@ -4929,15 +4943,7 @@ function close(opts = {}) {
   // hereda (la reconoce también por la hora de arranque)
   let unlaunched = '';
   try { pruneLaunched({ home, now, drop: name, sessions }); } catch (e) { unlaunched = ` No pude sacarla de las que abrió la coordinadora (${e.code || e.message}).`; }
-  // sin leer la lista no se la reescribe: vacía, el tope dejaría de contar a las recién abiertas (adentro del candado)
-  // bajo el candado de las aperturas: sin él, reescribir la lista puede pisar la que el freno del tope o `open` acaban de
-  // anotar, y esa sesión dejaría de contar. Sin candado, el renglón queda y vence solo a los diez minutos
-  const sacada = withOpenLock(home, CLOSE_LOCK_WAIT_MS, () => {
-    const problemas = [];
-    const lista = recentOpened(home, now, problemas);
-    if (problemas.length) return { problema: problemas[0], leer: true };
-    try { writeJson(openedFile(home), lista.filter((o) => o.name !== name)); return { ok: true }; } catch (e) { return { problema: e.code || e.message }; }
-  });
+  const sacada = sacarDeLasAbiertas(home, [name, s.name, fullSessionName(home, sid, opts)], now);
   if (sacada.problema || sacada.ok === false) {
     const que = sacada.leer ? 'leer las abiertas' : 'sacarla de las abiertas';
     return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude ${que} (${sacada.problema || sacada.message}): sigue contando para el tope hasta que venza.${unlaunched}`) };
@@ -4982,6 +4988,27 @@ function freeRows({ home = require('os').homedir(), name, board = null } = {}) {
  * el nombre ni por el ref que muestra ListAgents. No mira si quedó limpia, porque parar no borra nada (borrar es de
  * `close`), y se retoma con `relaunch`. Quién puede y cuál es la sesión, como en `close`. `{ ok, message }`.
  */
+/**
+ * Saca a `name` de las recién abiertas (`opened.json`): una sesión cerrada o parada ya no ocupa su lugar en el tope.
+ * `{ ok: true }`, o `{ problema, leer? }` sin tocar nada. Sin leer la lista no se la reescribe: vacía, el tope dejaría de
+ * contar a las recién abiertas. Va bajo el candado de las aperturas: sin él, reescribir la lista puede pisar la que el
+ * freno del tope o `open` acaban de anotar, y esa sesión dejaría de contar. Sin candado, el renglón queda y vence solo a
+ * los diez minutos.
+ */
+function sacarDeLasAbiertas(home, names, now) {
+  // por cualquiera de sus nombres: el pedido pudo nombrarla por su id, y la lista guarda el nombre con que se abrió
+  const fuera = new Set((Array.isArray(names) ? names : [names]).filter((n) => typeof n === 'string' && n));
+  const r = withOpenLock(home, CLOSE_LOCK_WAIT_MS, () => {
+    const problemas = [];
+    const lista = recentOpened(home, now, problemas);
+    if (problemas.length) return { problema: problemas[0], leer: true };
+    try { writeJson(openedFile(home), lista.filter((o) => !fuera.has(o.name))); return { ok: true }; } catch (e) { return { problema: e.code || e.message }; }
+  });
+  // el texto del candado es el de una apertura («no la abrí»): acá se dice qué pasó con el candado
+  if (r && r.ok === false && r.code) return { problema: r.code === 'busy' ? 'otra apertura de sesión tenía tomado el candado de las aperturas' : `el candado de las aperturas (${r.code})` };
+  return r;
+}
+
 function stop(opts = {}) {
   const name = opts.name;
   // un nombre con la forma del ref de ListAgents: cada negativa dice que va el nombre
@@ -4997,7 +5024,11 @@ function stop(opts = {}) {
   if (job.error) return no(job.error);
   const failed = job.run('stop');
   if (failed) return no(`«${name}»: no la pude parar (${failed}), no paré nada.${job.note}`);
-  return { ok: true, message: `paré ${name} (${s.jobId}); se retoma con coordination.js relaunch --id ${s.jobId}` };
+  // parada, Claude Code no deja su archivo de sesión: si sigue entre las recién abiertas, el tope la cuenta hasta que vence
+  const home = opts.home || require('os').homedir();
+  const sacada = sacarDeLasAbiertas(home, [name, s.name, fullSessionName(home, found.sid, opts)], opts.now == null ? Date.now() : Number(opts.now));
+  const sigue = sacada.ok === true ? '' : ` Pero no pude ${sacada.leer ? 'leer las abiertas' : 'sacarla de las abiertas'} (${sacada.problema || sacada.message}): si se abrió hace poco, sigue contando para el tope hasta que venza.`;
+  return { ok: true, message: `paré ${name} (${s.jobId}); se retoma con coordination.js relaunch --id ${s.jobId}${sigue}` };
 }
 
 /**
