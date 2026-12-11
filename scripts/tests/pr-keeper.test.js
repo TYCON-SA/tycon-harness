@@ -555,6 +555,24 @@ test('T887b PrKeeper_BranchUnknownOrOfAnotherPerson_StillNotices @T-887 — sin 
   assert.match(K.takeNotices({ home: w2.home }).join('\n'), /pedido 75 /);
 });
 
+test('T887d PrKeeper_QuietHasALimit @T-887 — si la otra máquina no lo resolvió en el plazo, se avisa acá', async () => {
+  // 🔴 mutación: sacar el plazo (la rama borrada, o la otra máquina apagada: nadie avisa nunca)
+  const w = mundo();
+  const { ops } = opsDePrueba({ why: { ok: true, value: { kind: 'constancia', text: 'falta la constancia', jobs: [] } } });
+  const t0 = Date.now();
+  const vuelta = (minutos, o = {}) => pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(78, { ciState: 'FAILURE', ...o })]), readOne: sinLeer, enEstaMaquina: () => false, designada: false, now: t0 + minutos * 60000 });
+  await vuelta(0);
+  await vuelta(K.CALLA_MS / 60000 - 1);
+  assert.deepStrictEqual(K.takeNotices({ home: w.home }), [], 'dentro del plazo calla');
+  await vuelta(K.CALLA_MS / 60000 + 1);
+  const avisos = K.takeNotices({ home: w.home });
+  assert.strictEqual(avisos.length, 1, avisos.join('\n'));
+  assert.match(avisos[0], /pedido 78 .*su rama no está en esta máquina/);
+  // una punta nueva es que alguien lo está trabajando: el plazo empieza de nuevo
+  await vuelta(K.CALLA_MS / 60000 + 2, { sourceCommit: 'b'.repeat(40) });
+  assert.deepStrictEqual(K.takeNotices({ home: w.home }), []);
+});
+
 test('T887c PrKeeper_DesignatedKeeper_SaysTheBranchIsElsewhere @T-887 — el único cuidador de la organización no calla: dice que la rama está en otra máquina', async () => {
   // 🔴 mutación: callar también con un cuidador designado (nadie más lo avisa)
   const w = mundo();
@@ -562,7 +580,7 @@ test('T887c PrKeeper_DesignatedKeeper_SaysTheBranchIsElsewhere @T-887 — el ún
   await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(76, { ciState: 'FAILURE' }), pr(77, { mergeState: 'conflict' })]), readOne: sinLeer, enEstaMaquina: () => false, designada: true });
   const avisos = K.takeNotices({ home: w.home });
   assert.strictEqual(avisos.length, 2, avisos.join('\n'));
-  for (const a of avisos) assert.match(a, /su rama no está en esta máquina: es de otra/);
+  for (const a of avisos) assert.match(a, /su rama no está en esta máquina/);
 });
 
 test('PrKeeper_Cancelled_IsNeverRerun', async () => {
