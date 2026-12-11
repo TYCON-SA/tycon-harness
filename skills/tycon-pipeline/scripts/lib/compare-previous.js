@@ -492,6 +492,17 @@ async function compararHumo({ argv, cmd, cwd = process.cwd(), runDir, sid, state
   const entrada = { ts: new Date().toISOString(), sid, cmd: cmd || argv.join(' '), covers, encierro: enc };
   const fin = (extra) => anotarEntrada(runDir, stateDir, { ...entrada, ...extra, ms: Date.now() - t0 });
   const noComparado = (motivo, extra = {}) => fin({ resultado: 'no-comparado', motivo, ...extra });
+  // la casa de cada lado va al temporal del sistema: si ese temporal queda dentro de la casa real (un TMPDIR puesto ahí),
+  // los guiones de laboratorio se negarían en los dos lados y «igual» no diría nada: no se compara, y se dice. Antes de
+  // traer main y de armar los clones: no depende de eso. En Windows el temporal vive siempre en el perfil del usuario,
+  // así que ahí no se mira y la comparación corre como corría
+  if (process.platform !== 'win32') {
+    const temporalDelSistema = real(os.tmpdir());
+    const casaReal = real(os.homedir());
+    if (temporalDelSistema === casaReal || dentroDe(casaReal, temporalDelSistema)) {
+      return noComparado(`la carpeta temporal del sistema (${temporalDelSistema}) queda dentro de la casa real: las casas de la comparación no se pueden armar afuera`);
+    }
+  }
   barrer(stateDir);
   const previas = leerInforme(runDir).filter((e) => e.sid === sid);
   const cuentan = humosQueCuentan(previas, tp.humos);

@@ -202,28 +202,46 @@ function postSinCorte(url, op = {}) {
     let u;
     try { u = new URL(url); } catch (e) { reject(e); return; }
     const lib = u.protocol === 'https:' ? require('https') : require('http');
+    // pasado el tope, la promesa ya se resolvió con el rechazo: el error de cortar la conexión no la cambia
+    let cut = false;
     const req = lib.request(u, { method: op.method || 'POST', headers: op.headers || {} }, (res) => {
       const chunks = [];
       let bytes = 0;
-      // el mismo tope que tenía el curl de antes (maxBuffer de 50 MB): un servidor que no corta no llena la memoria
+      // el mismo tope que tenía el curl de antes (maxBuffer de 50 MB): un servidor que no corta no llena la memoria. Pasado,
+      // vuelve como un rechazo (413): la llamada común no lo reintenta (no es la red) y `cortado` dice la causa
       res.on('data', (c) => {
+        if (cut) return;
         bytes += c.length;
-        if (bytes > POST_MAX_BYTES) { req.destroy(new Error(`la respuesta pasó ${POST_MAX_BYTES} bytes`)); return; }
+        if (bytes > POST_MAX_BYTES) {
+          cut = true;
+          resolve({ ok: false, status: 413, cortado: true, text: async () => '' });
+          req.destroy();
+          return;
+        }
         chunks.push(c);
       });
       res.on('end', () => {
+        if (cut) return;
         const text = Buffer.concat(chunks).toString('utf8');
         resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: async () => text });
       });
-      res.on('error', reject);
+      res.on('error', (e) => { if (!cut) reject(e); });
     });
-    req.on('error', reject);
+    req.on('error', (e) => { if (!cut) reject(e); });
     if (op.signal) {
       if (op.signal.aborted) { req.destroy(Object.assign(new Error('abortado'), { name: 'AbortError' })); return; }
       op.signal.addEventListener('abort', () => req.destroy(Object.assign(new Error('abortado'), { name: 'AbortError' })), { once: true });
     }
     req.end(op.body || '');
   });
+}
+
+/** Si el cuerpo de Ollama es una respuesta completa sin texto: `message.content` vacío y no cortada por largo. */
+function respuestaVacia(body) {
+  try {
+    const c = JSON.parse(body);
+    return Boolean(c && c.message && typeof c.message.content === 'string' && c.message.content.trim() === '' && c.done_reason !== 'length');
+  } catch (_) { return false; }
 }
 
 // Llama al modelo del ejecutor resuelto. Devuelve el texto de la respuesta (mismo contrato para
@@ -268,13 +286,32 @@ async function callModel(prompt, executor, { fetchImpl } = {}) {
   }
   if (executor === 'ollama') {
     const NC = require(path.join(__dirname, '..', 'lib', 'nightly-call.js'));
+    // lo último que contestó el servidor, para leer dos casos que la llamada común no distingue: el corte de 50 MB y la
+    // respuesta vacía
+    const seen = { body: null, cortado: false };
+    const post = fetchImpl || postSinCorte;
+    const watched = async (url, op) => {
+      const res = await post(url, op);
+      if (res && res.cortado) seen.cortado = true;
+      if (!res || typeof res.text !== 'function') return res;
+      const text = await res.text();
+      seen.body = text;
+      return { ...res, ok: res.ok, status: res.status, text: async () => text };
+    };
     const r = await NC.call({
       choice: { access: 'local', provider: 'ollama', model: OLLAMA_MODEL, url: OLLAMA_URL }, secretEnv: null, prompt,
       maxTokens: OLLAMA_MAX_TOKENS, temperature: 0.2, contexto: contextoOllama(prompt), timeoutMs: OLLAMA_TIMEOUT_MS,
-      fetchImpl: fetchImpl || postSinCorte,
+      fetchImpl: watched,
     });
-    if (!r.ok) throw new Error(`ollama call failed (${r.fallo})`);
-    return r.texto;
+    if (r.ok) return r.texto;
+    if (seen.cortado) throw new Error(`ollama call failed (la respuesta pasó ${POST_MAX_BYTES} bytes)`);
+    // el modelo contestó sin texto: no tiene nada que proponer, que es «0 propuestas», no una falla (para la llamada
+    // común, sin texto no es una respuesta; acá sí). Lo que no se puede leer sigue siendo una falla
+    if (r.fallo === 'respuesta_ilegible' && respuestaVacia(seen.body)) {
+      log('el modelo contestó vacío: se toma como 0 propuestas');
+      return '';
+    }
+    throw new Error(`ollama call failed (${r.fallo})`);
   }
   throw new Error(`ejecutor desconocido: ${executor}`);
 }
