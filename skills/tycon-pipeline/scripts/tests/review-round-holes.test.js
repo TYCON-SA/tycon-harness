@@ -1,0 +1,246 @@
+#!/usr/bin/env node
+'use strict';
+// review-round-holes.test.js — tres agujeros de la cuenta de vueltas de revisores que le costaron firmas al dueño.
+//
+//   T-752  una vuelta que un control frena antes de lanzar sus revisores (sin set, sin contexto, sin copia congelada) no
+//          cuenta como servida: arreglado lo que frenó, la misma vuelta sale sin otra firma
+//   T-784  pasado el tope, con la última vuelta extra firmada y lanzada entera, traer main con una mezcla limpia pide la
+//          vuelta de main (sin firma), no otra vuelta extra
+//   T-788  la foto de una vuelta tiene la hora de su sello (lo que leyeron los revisores), no la del disco al lanzar el
+//          último revisor: lo cambiado entre servirla y lanzarla entra en el delta de la vuelta siguiente
+//
+// Todo corre con una HOME de laboratorio y repos temporales; nada toca la casa real. Las horas salen del reloj de los
+// archivos y del sello, nunca de leer el reloj en la prueba.
+//
+// Correr: node --test skills/tycon-pipeline/scripts/tests/review-round-holes.test.js < /dev/null
+
+const { test, after } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+
+const SCRIPTS = path.join(__dirname, '..');
+const RAIZ = path.join(SCRIPTS, '..', '..', '..');
+
+const tmpDirs = [];
+function tmp(prefix) {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  tmpDirs.push(d);
+  return d;
+}
+// las copias congeladas son de sólo lectura: se devuelve el permiso antes de borrar
+after(() => {
+  for (const d of tmpDirs) {
+    try { execFileSync('chmod', ['-R', 'u+w', d], { windowsHide: true }); } catch { /* ya no está */ }
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+const FECHA = '2026-01-01T10:00:00';
+function repoDeJuguete(nombre, archivos) {
+  const repo = path.join(tmp(`rrh-${nombre}-`), nombre);
+  fs.mkdirSync(repo, { recursive: true });
+  const git = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', repo, ...a], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    env: { ...process.env, GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' },
+  }).trim();
+  git('init', '-q', '-b', 'feat/x');
+  git('config', 'user.email', 't@t');
+  git('config', 'user.name', 't');
+  for (const [rel, txt] of Object.entries(archivos)) {
+    fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repo, rel), txt);
+  }
+  git('add', '.');
+  git('commit', '-qm', 'inicio');
+  return { repo, git };
+}
+
+const CINCO = 'const uno = 1;\nconst dos = 2;\nconst tres = 3;\nconst cuatro = 4;\nmodule.exports = uno;\n';
+
+// La corrida de juguete: la historia en un repo, el código en otro, una HOME propia, el tope de vueltas `tope`.
+function corrida(sid, { tope = 3 } = {}) {
+  const base = tmp('rrh-corrida-');
+  const home = path.join(base, 'home');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.symlinkSync(RAIZ, path.join(home, '.claude', 'agent-skills'));
+  fs.symlinkSync(RAIZ, path.join(home, '.claude', 'tycon-harness'));
+  const historias = repoDeJuguete('historias', {
+    'specs/story-9.9-sello.md': ['---', 'story: "9.9"', 'title: "sello"', 'status: ready-for-dev', 'files_to_modify:', '  - src/a.js', '---',
+      '# Story 9.9', '', '## Acceptance Criteria', '', '1. **Given** algo, **Then** resultado.', '', '### Tests', '',
+      '| ID | Test | AC | Nivel | Escenario | Esperado |', '|---|---|---|---|---|---|', '| T1 | `a.caso1` | 1 | unit | x | y |', '',
+      '## Tasks / Subtasks', '', '- [ ] Task 1: hacerlo (AC: 1)', '', '## Change Log', '', '- hoy: escrita', ''].join('\n'),
+    'tasks/todo.md': '- nada\n',
+  });
+  const codigo = repoDeJuguete('codigo', {
+    'src/a.js': CINCO, 'src/b.js': 'module.exports = 2;\n', '.tycon/advisors.yaml': `review:\n  max_rounds: ${tope}\n`,
+  });
+  codigo.git('branch', 'main');
+  const story = path.join(historias.repo, 'specs', 'story-9.9-sello.md');
+  const env = {
+    ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1',
+  };
+  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
+  const correr = (script, args) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env, input: '', cwd: codigo.repo, windowsHide: true });
+  const estado = () => [path.join(home, '.tycon', 'state'), path.join(home, '.claude', '.tycon-pipeline')].find((d) => fs.existsSync(path.join(d, 'active')));
+  const marcador = () => JSON.parse(fs.readFileSync(path.join(estado(), 'active', `${sid}.json`), 'utf8'));
+  const r = correr('pipeline.js', ['start', '--story', story, '--repo', codigo.repo, '--brief']);
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  const vuelta = (iter, extra = []) => {
+    const v = correr('pipeline.js', [iter > 1 ? 'smart-reloop' : 'advisors', '--story', story, '--repo', codigo.repo, '--files', path.join(codigo.repo, 'src', 'a.js'), '--iter', String(iter), ...extra]);
+    return { r: v, json: (() => { try { return JSON.parse(v.stdout); } catch { return {}; } })() };
+  };
+  const gates = () => {
+    let txt = '';
+    try { txt = fs.readFileSync(path.join(estado(), 'gates.log'), 'utf8'); } catch { return []; }
+    return txt.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
+  };
+  return { home, historias, codigo, story, sid, correr, estado, marcador, vuelta, gates };
+}
+const salida = (r) => `${r.stdout}\n${r.stderr}`;
+
+// La hora del sello de la vuelta `n` (lo que leyeron sus revisores), del registro de vueltas congeladas de la sesión.
+function horaDelSello(C, n) {
+  const f = path.join(C.estado(), 'frozen', C.sid, 'vueltas.jsonl');
+  const v = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.etiqueta === `rev-iter${n}`).pop();
+  assert.ok(v && v.ts, `la vuelta ${n} tiene su sello`);
+  return Date.parse(v.ts);
+}
+
+// Los revisores de una vuelta, lanzados: el renglón que escribe el gancho de cada lanzamiento, a la hora `ms`
+function lanzarLaVuelta(C, json, ms) {
+  const nombres = json.rerun || json.all || [];
+  assert.ok(nombres.length, 'la vuelta trae revisores');
+  const reg = path.join(C.estado(), 'advisor-runs', `${C.sid}.jsonl`);
+  fs.mkdirSync(path.dirname(reg), { recursive: true });
+  for (const a of nombres) fs.appendFileSync(reg, `${JSON.stringify({ ts: new Date(ms).toISOString(), advisor: a })}\n`);
+}
+
+// La firma del dueño para la vuelta extra `iter`, como la anota la ventana
+function firmarVueltaExtra(C, iter) {
+  fs.appendFileSync(path.join(C.estado(), 'gates.log'), `${JSON.stringify({ ts: new Date(horaDelSello(C, 1)).toISOString(), name: 'extra-round', status: 'ok', story: '9.9', iter, quien: 'dueño', via: 'ventana' })}\n`);
+}
+
+// Un archivo editado (la hora es la de su reloj de archivo), y la edición anotada en el marcador, como la anota el gancho.
+// Devuelve esa hora.
+function editar(C, rel, txt) {
+  const f = path.join(C.codigo.repo, rel);
+  fs.writeFileSync(f, txt);
+  const ms = Math.ceil(fs.statSync(f).mtimeMs);
+  const m = C.marcador();
+  const fileEvents = [...(m.fileEvents || []), { path: f, ts: new Date(ms).toISOString() }];
+  const filesTouchedAt = { ...(m.filesTouchedAt || {}), [f]: { ts: ms } };
+  const filesTouched = [...new Set([...(m.filesTouched || []), f])];
+  const s = C.correr('marker.js', ['set', JSON.stringify({ storyId: m.storyId, fileEvents, filesTouchedAt, filesTouched })]);
+  assert.strictEqual(s.status, 0, salida(s));
+  return ms;
+}
+
+// Un gancho pre-commit en el repo del código que frena mientras exista `prohibido.txt` (como un control del commit)
+function ganchoQueFrena(C) {
+  const hooks = path.join(C.codigo.repo, '.git', 'hooks');
+  fs.mkdirSync(hooks, { recursive: true });
+  fs.writeFileSync(path.join(hooks, 'pre-commit'),
+    '#!/bin/sh\nif git diff --cached --name-only | grep -q prohibido; then echo "control del commit: prohibido.txt" >&2; exit 1; fi\nexit 0\n', { mode: 0o755 });
+}
+
+// Las vueltas 1 (lanzada entera, con foto) y, si `hasta` es 2, la 2 (extra firmada, lanzada entera, con foto), con tope 1.
+// `sinFoto2`: la foto automática de la vuelta 2 no se guardó (el gancho que la toma al lanzar el último revisor no pudo);
+// queda la foto que pipeline.js toma al sellarla
+function vueltasHechas(sid, hasta, { sinFoto2 = false } = {}) {
+  const C = corrida(sid, { tope: 1 });
+  const a = path.join(C.codigo.repo, 'src', 'a.js');
+  assert.strictEqual(C.correr('marker.js', ['append-file', a]).status, 0);
+  fs.writeFileSync(a, CINCO.replace('const uno = 1;', 'const uno = 10;'));
+  C.codigo.git('commit', '-qam', 'la corrida');
+  const v1 = C.vuelta(1);
+  assert.strictEqual(v1.r.status, 0, salida(v1.r));
+  lanzarLaVuelta(C, v1.json, horaDelSello(C, 1) + 1);
+  assert.strictEqual(C.correr('marker.js', ['snapshot-iter', '1']).status, 0);
+  if (hasta < 2) return C;
+  // un arreglo propio después de la vuelta 1 y, pasado el tope de 1, la vuelta 2 firmada por el dueño
+  const arreglo = editar(C, 'src/a.js', CINCO.replace('const uno = 1;', 'const uno = 11;'));
+  C.codigo.git('commit', '-qam', 'el arreglo');
+  firmarVueltaExtra(C, 2);
+  const v2 = C.vuelta(2);
+  assert.strictEqual(v2.r.status, 0, salida(v2.r));
+  lanzarLaVuelta(C, v2.json, Math.max(horaDelSello(C, 2), arreglo) + 1);
+  if (!sinFoto2) assert.strictEqual(C.correr('marker.js', ['snapshot-iter', '2']).status, 0);
+  return C;
+}
+
+// 🔴 Falla con: la vuelta 2 firmada se anotaba como servida antes de que el control del commit la frenara; arreglado lo
+// que frenó, el pedido de la misma vuelta contaba como la 3 y pedía otra firma del dueño (T-752)
+test('T1 VueltaFrenadaAntesDeLanzar_NoGastaLaFirma (T-752) — un control que frena antes de lanzar no deja la vuelta como servida', () => {
+  const C = vueltasHechas('s-rrh-752', 1);
+  editar(C, 'src/a.js', CINCO.replace('const uno = 1;', 'const uno = 11;'));
+  firmarVueltaExtra(C, 2);
+  ganchoQueFrena(C);
+  fs.writeFileSync(path.join(C.codigo.repo, 'prohibido.txt'), 'x\n');
+  const frenada = C.vuelta(2);
+  assert.strictEqual(frenada.r.status, 2, salida(frenada.r));
+  assert.match(salida(frenada.r), /no se lanza/, salida(frenada.r));
+  assert.ok(!C.gates().some((g) => g.name === 'review-served' && g.iter === 2), 'la vuelta frenada antes de lanzar no queda como servida');
+  // el arreglo de lo que frenó (otra edición, como la del lint) y la misma vuelta otra vez: sale, con la misma firma
+  fs.rmSync(path.join(C.codigo.repo, 'prohibido.txt'));
+  editar(C, 'src/b.js', 'module.exports = 3;\n');
+  const otraVez = C.vuelta(2);
+  assert.strictEqual(otraVez.r.status, 0, salida(otraVez.r));
+  assert.doesNotMatch(salida(otraVez.r), /vuelta 3/, salida(otraVez.r));
+  assert.ok((otraVez.json.rerun || []).length > 0, 'la vuelta extra trae revisores');
+  assert.deepStrictEqual(C.gates().filter((g) => g.name === 'review-served').map((g) => g.iter), [1, 2]);
+});
+
+// 🔴 Falla con: con la última vuelta extra firmada y lanzada entera, una mezcla limpia de main pedía otra vuelta extra
+// con firma, en vez de la vuelta de main (T-784)
+function vueltaDeMainDespuesDeLaExtra(sid, opciones) {
+  const C = vueltasHechas(sid, 2, opciones);
+  const g = C.codigo.git;
+  g('checkout', '-q', 'main');
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO.replace('const cuatro = 4;', 'const cuatro = 40;'));
+  g('commit', '-qam', 'otro pedido');
+  g('checkout', '-q', 'feat/x');
+  g('merge', '-q', '--no-edit', 'main');
+  const r = C.correr('marker.js', ['complete-step', 'prepare-commit', '--out-of-order']);
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.match(salida(r), /vuelta de main/, salida(r));
+  assert.doesNotMatch(salida(r), /--extra-round/, salida(r));
+  const v3 = C.vuelta(3);
+  assert.strictEqual(v3.r.status, 0, salida(v3.r));
+  assert.strictEqual(v3.json.mode, 'main-merge-round', salida(v3.r));
+  assert.ok(!C.gates().some((x) => x.name === 'extra-round' && x.iter === 3), 'la vuelta de main no pide firma');
+}
+test('T2 VueltaDeMain_DespuesDeUnaVueltaExtra_SinFirma (T-784) — pasado el tope con la extra lanzada, la mezcla limpia pide la vuelta de main', () => {
+  vueltaDeMainDespuesDeLaExtra('s-rrh-784');
+});
+
+// 🔴 Falla con: la vuelta extra lanzada entera, sin la foto automática (el gancho no la pudo tomar) pero con la foto de
+// su sello: no contaba como vista entera, y la mezcla limpia de main pedía la vuelta extra con firma (T-784)
+test('T2b VueltaDeMain_SinLaFotoAutomatica_ConLaDelSello (T-784) — la vuelta lanzada entera cuenta como vista con la foto de su sello', () => {
+  vueltaDeMainDespuesDeLaExtra('s-rrh-784b', { sinFoto2: true });
+});
+
+// 🔴 Falla con: la foto de la vuelta se fechaba al lanzar el último revisor, sobre el disco de ese momento; lo mezclado
+// entre servir la vuelta y lanzar sus revisores quedaba adentro de la foto y la vuelta siguiente salía con el delta
+// vacío (T-788)
+test('T3 FotoDeLaVuelta_ConLaHoraDelSello (T-788) — lo cambiado entre servir la vuelta y lanzarla entra en el delta siguiente', () => {
+  const C = corrida('s-rrh-788');
+  const a = path.join(C.codigo.repo, 'src', 'a.js');
+  assert.strictEqual(C.correr('marker.js', ['append-file', a]).status, 0);
+  const v1 = C.vuelta(1);
+  assert.strictEqual(v1.r.status, 0, salida(v1.r));
+  const sello = horaDelSello(C, 1);
+  // la mezcla llega después de servir la vuelta y antes de lanzar sus revisores (que leen la copia congelada)
+  const mezcla = editar(C, 'src/a.js', CINCO.replace('const cuatro = 4;', 'const cuatro = 40;'));
+  assert.ok(mezcla > sello, 'la mezcla es posterior al sello');
+  lanzarLaVuelta(C, v1.json, mezcla + 1);
+  const foto = C.correr('marker.js', ['snapshot-iter', '1']);
+  assert.strictEqual(foto.status, 0, salida(foto));
+  const v2 = C.vuelta(2);
+  assert.strictEqual(v2.r.status, 0, salida(v2.r));
+  assert.ok(!v2.json.suspect_empty_delta, salida(v2.r));
+  assert.ok((v2.json.delta_files || []).some((f) => String(f).endsWith(path.join('src', 'a.js'))), `src/a.js entra en el delta: ${salida(v2.r)}`);
+});
