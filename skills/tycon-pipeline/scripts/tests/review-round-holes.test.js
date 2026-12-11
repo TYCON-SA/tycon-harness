@@ -223,6 +223,35 @@ test('T2b VueltaDeMain_SinLaFotoAutomatica_ConLaDelSello (T-784) — la vuelta l
   vueltaDeMainDespuesDeLaExtra('s-rrh-784b', { sinFoto2: true });
 });
 
+// 🔴 Falla con: dos vueltas extra seguidas, firmadas y lanzadas enteras, sin la foto automática de ninguna de las dos:
+// traer main limpio pedía otra vuelta firmada (T-784, el segundo caso)
+test('T2d VueltaDeMain_DosExtrasSinFotoAutomatica (T-784) — con las dos vueltas extra lanzadas enteras, la mezcla limpia pide la vuelta de main', () => {
+  const C = vueltasHechas('s-rrh-784d', 2, { sinFoto2: true });
+  const arreglo = editar(C, 'src/a.js', CINCO.replace('const uno = 1;', 'const uno = 12;'));
+  C.codigo.git('commit', '-qam', 'otro arreglo');
+  firmarVueltaExtra(C, 3);
+  const nota = C.correr('marker.js', ['rethink', '--iter', '3', '--repo', C.codigo.repo, '--story', C.story,
+    '--repeated', 'Volvió el mismo hallazgo de cobertura en las dos vueltas, siempre sobre el mismo archivo',
+    '--change', 'Cambia el enfoque: el cálculo pasa a una función pura y deja de leer el estado de la sesión']);
+  assert.strictEqual(nota.status, 0, salida(nota));
+  const v3 = C.vuelta(3);
+  assert.strictEqual(v3.r.status, 0, salida(v3.r));
+  lanzarLaVuelta(C, v3.json, Math.max(horaDelSello(C, 3), arreglo) + 1);
+  const g = C.codigo.git;
+  g('checkout', '-q', 'main');
+  fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), CINCO.replace('const cuatro = 4;', 'const cuatro = 40;'));
+  g('commit', '-qam', 'otro pedido');
+  g('checkout', '-q', 'feat/x');
+  g('merge', '-q', '--no-edit', 'main');
+  const r = C.correr('marker.js', ['complete-step', 'prepare-commit', '--out-of-order']);
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.match(salida(r), /vuelta de main/, salida(r));
+  assert.doesNotMatch(salida(r), /--extra-round/, salida(r));
+  const v4 = C.vuelta(4);
+  assert.strictEqual(v4.r.status, 0, salida(v4.r));
+  assert.strictEqual(v4.json.mode, 'main-merge-round', salida(v4.r));
+});
+
 // Pasado el tope, con la vuelta extra lanzada entera, un cambio que sólo toca una prueba: «Preparar» no pide otra vuelta y
 // el re-loop la cierra sola, sin firma
 function soloUnaPruebaDespuesDeLaExtra(sid, opciones) {
