@@ -172,15 +172,24 @@ test('T3 Topics_Carpeta_MarcaSoloSuRepo @story-9.4 @ac-2 @ac-13', () => {
 // ── los detectores del núcleo ───────────────────────────────────────────────────────────────────────────────────────
 
 // 🔴 Falla con: un tema del núcleo que promete cubrir lo que no mira, o un detector de pagos en el núcleo.
-test('T4 Topics_DetectoresDelNucleo_Cobertura @story-9.4 @ac-3', () => {
+// Cuatro detectores del núcleo marcan como la regla de hoy y no cubren nada: la cobertura no cambia por ellos.
+test('T4 Topics_DetectoresDelNucleo_Cobertura @story-9.4 @ac-3 @story-9.26 @ac-6', () => {
   const { CORE_DETECTORS } = T();
   const cubre = (topic) => [...new Set(CORE_DETECTORS.filter((d) => d.topic === topic).flatMap((d) => d.covers))].sort();
+  const ids = (topic) => CORE_DETECTORS.filter((d) => d.topic === topic).map((d) => d.id).sort();
   assert.deepStrictEqual(cubre('database'), ['.sql']);
   assert.deepStrictEqual(cubre('dependencies'), ['.cjs', '.cs', '.cshtml', '.go', '.java', '.js', '.jsx', '.kt', '.mjs', '.mts', '.py', '.razor', '.rb', '.svelte', '.ts', '.tsx', '.vue'].sort());
   assert.deepStrictEqual(cubre('screen'), ['.jsx', '.svelte', '.tsx', '.vue']);
-  assert.ok(CORE_DETECTORS.some((d) => d.topic === 'permissions'), 'permisos tiene la débil');
-  assert.deepStrictEqual(cubre('permissions'), [], 'la débil marca pero no cubre');
-  assert.ok(!CORE_DETECTORS.some((d) => d.topic === 'payments'), 'pagos no tiene detector en el núcleo');
+  assert.deepStrictEqual(ids('permissions'), ['nombre-de-archivo', 'ruta-de-permisos'], 'la débil y la ruta de permisos');
+  assert.deepStrictEqual(cubre('permissions'), [], 'marcan pero no cubren');
+  assert.deepStrictEqual(ids('payments'), ['ruta-de-pagos'], 'pagos marca por la ruta, como hoy');
+  assert.deepStrictEqual(cubre('payments'), [], 'la ruta de pagos marca pero no cubre');
+  assert.deepStrictEqual(ids('dependencies'), ['manifiesto-de-dependencias', 'manifiesto-en-pruebas']);
+  assert.deepStrictEqual(ids('database'), ['archivo-de-base', 'migracion-en-pruebas']);
+  for (const id of ['ruta-de-permisos', 'ruta-de-pagos', 'manifiesto-en-pruebas', 'migracion-en-pruebas']) {
+    const d = CORE_DETECTORS.find((x) => x.id === id);
+    assert.deepStrictEqual([d.source, d.tests, d.covers], ['núcleo', true, []], id);
+  }
   assert.ok(Object.isFrozen(CORE_DETECTORS));
 });
 
@@ -228,14 +237,16 @@ test('T7 Topics_Pantalla_ComoUiSignal @story-9.4 @ac-3 @ac-11 @ac-13', (t) => {
 });
 
 // 🔴 Falla con: un archivo de prueba que dispara un tema de contenido (sobre todo los que `isTestFile` no reconoce
-// por su carpeta), o `size` que deja de contarlos.
-test('T8 Topics_Pruebas_NoMarcan @story-9.4 @ac-4', (t) => {
+// por su carpeta), o `size` que deja de contarlos. Un .sql dentro de las pruebas marca base de datos, como lo marca la
+// regla del portón: lo hace su detector propio, `migracion-en-pruebas`, no `archivo-de-base`.
+test('T8 Topics_Pruebas_NoMarcan @story-9.4 @ac-4 @story-9.26 @ac-6', (t) => {
   const c = catalogoCon(t, [PAGOS_POR_RUTA, CONSULTA_SQL]);
   const pruebas = ['PagoFacilTest.cs', 'pagos.test.ts', 'tests/db/x.sql', 'src/__tests__/pago.ts', 'Api.Tests/Migrations/x.cs'];
   const files = pruebas.map((f) => arch(f));
   const lines = pruebas.map((f) => renglon(f, 'var q = "SELECT * FROM pagos";'));
   const r = T().detect({ files, lines, catalog: c, params: { size: { maxFiles: 4 } } });
-  assert.deepStrictEqual(r.hits.filter((h) => h.topic !== 'size'), [], JSON.stringify(r.hits));
+  assert.deepStrictEqual(r.hits.filter((h) => h.topic !== 'size').map((h) => [h.topic, h.detector, h.file, h.line]),
+    [['database', 'migracion-en-pruebas', 'tests/db/x.sql', null]], JSON.stringify(r.hits));
   assert.match(r.hits.find((h) => h.topic === 'size').texto, /5 de 4/);
 });
 
@@ -488,9 +499,71 @@ test('T17 Topics_BaseDeDatos_Dotnet_Consulta @story-9.4 @ac-16 @ac-18', (t) => {
 });
 
 // 🔴 Falla con: `author` que se toma por permisos (el falso positivo de `auth`), o un nombre en castellano que no marca.
-test('T18 Topics_Permisos_NoConfundeAuthor @story-9.4 @ac-17', () => {
+// `author` marca permisos por la ruta («auth»), como la regla de hoy: lo marca la ruta de permisos, no la débil, que
+// sigue sin confundirlo.
+test('T18 Topics_Permisos_NoConfundeAuthor @story-9.4 @ac-17 @story-9.26 @ac-6', () => {
   const files = ['AuthorCard.tsx', 'src/authors/list.ts', 'Autorizacion.cs', 'RolUsuario.ts', 'PermisosTab.tsx'].map((f) => arch(f));
-  assert.deepStrictEqual(de(T().detect({ files, lines: [] }), 'permissions'), ['Autorizacion.cs', 'RolUsuario.ts', 'PermisosTab.tsx']);
+  const r = T().detect({ files, lines: [] });
+  assert.deepStrictEqual(de(r, 'permissions'), ['AuthorCard.tsx', 'src/authors/list.ts', 'Autorizacion.cs', 'RolUsuario.ts', 'PermisosTab.tsx']);
+  const porDetector = (id) => r.hits.filter((h) => h.topic === 'permissions' && h.detector === id).map((h) => h.file);
+  assert.deepStrictEqual(porDetector('ruta-de-permisos'), ['AuthorCard.tsx', 'src/authors/list.ts']);
+  assert.deepStrictEqual(porDetector('nombre-de-archivo'), ['Autorizacion.cs', 'RolUsuario.ts', 'PermisosTab.tsx']);
+});
+
+// ── lo que marca la regla de hoy y los demás detectores dejan afuera (@story-9.26) ─────────────────────────────────
+
+// 🔴 Falla con: `auth`, `security` o `payment` en la ruta que no marca (también en una prueba o en un .md), o un
+// hallazgo con otro texto que la ruta.
+test('T4 Topics_RutaDePermisosYPagos_ComoHoy @story-9.26 @ac-4', () => {
+  const files = ['src/AuthorCard.tsx', 'docs/security.md', 'tests/auth.test.ts', 'src/payment/Cobro.ts', 'src/Pagina.ts'].map((f) => arch(f));
+  const r = T().detect({ files, lines: [] });
+  const vistos = (topic, id) => r.hits.filter((h) => h.topic === topic && h.detector === id).map((h) => [h.file, h.texto]);
+  assert.deepStrictEqual(vistos('permissions', 'ruta-de-permisos'),
+    [['src/AuthorCard.tsx', 'src/AuthorCard.tsx'], ['docs/security.md', 'docs/security.md'], ['tests/auth.test.ts', 'tests/auth.test.ts']]);
+  assert.deepStrictEqual(vistos('payments', 'ruta-de-pagos'), [['src/payment/Cobro.ts', 'src/payment/Cobro.ts']]);
+  assert.deepStrictEqual(r.hits.filter((h) => h.file === 'src/Pagina.ts'), [], 'una ruta sin las palabras no marca');
+  // la misma expresión que la regla de hoy, letra por letra
+  const RP = require(path.join(SCRIPTS, 'lib', 'risk-paths.js'));
+  for (const f of files) {
+    const hoy = RP.RE_RUTA_SENSIBLE.test(f.file) && !/crypto|secret|credential/i.test(f.file);
+    assert.strictEqual(r.hits.some((h) => ['permissions', 'payments'].includes(h.topic) && /^ruta-de-/.test(h.detector) && h.file === f.file), hoy, f.file);
+  }
+});
+
+// 🔴 Falla con: un manifiesto o una migración dentro de una carpeta de pruebas que no marca, uno que marca dos veces, o
+// un archivo de bloqueo en pruebas que marca (la regla de hoy no los mira).
+test('T5 Topics_PruebasConManifiestoOMigracion @story-9.26 @ac-5', () => {
+  const files = ['tests/package.json', 'e2e/package.json', 'tests/fixtures/alta.sql', 'db/seed.test.sql', 'tests/drizzle/meta/_journal.json',
+    'package.json', 'tests/yarn.lock', 'tests/fixtures/notas.md'].map((f) => arch(f));
+  const r = T().detect({ files, lines: [] });
+  const vistos = (topic) => r.hits.filter((h) => h.topic === topic).map((h) => [h.file, h.detector, h.texto]);
+  assert.deepStrictEqual(vistos('dependencies'), [
+    ['tests/package.json', 'manifiesto-en-pruebas', 'tests/package.json'],
+    ['e2e/package.json', 'manifiesto-en-pruebas', 'e2e/package.json'],
+    ['package.json', 'manifiesto-de-dependencias', 'package.json'],
+  ]);
+  assert.deepStrictEqual(vistos('database'), [
+    ['tests/fixtures/alta.sql', 'migracion-en-pruebas', 'tests/fixtures/alta.sql'],
+    ['db/seed.test.sql', 'migracion-en-pruebas', 'db/seed.test.sql'],
+    ['tests/drizzle/meta/_journal.json', 'migracion-en-pruebas', 'tests/drizzle/meta/_journal.json'],
+  ]);
+  // lo que no es prueba lo sigue marcando el detector de siempre, y el de pruebas no lo mira
+  const fuera = T().detect({ files: [arch('db/alta.sql'), arch('drizzle/0001.sql')], lines: [] });
+  assert.deepStrictEqual(fuera.hits.map((h) => [h.file, h.detector]), [['db/alta.sql', 'archivo-de-base'], ['drizzle/0001.sql', 'archivo-de-base']]);
+});
+
+// 🔴 Falla con: un detector nuevo que cubre alguna terminación, y con eso cambia el estado de un tema en el catálogo.
+test('T6 Topics_Catalogo_SinCambioDeEstado @story-9.26 @ac-4', (t) => {
+  organizacion(t);
+  const c = T().catalog({ extensions: ['.cs', '.csproj', '.sql', '.json', '.md'], packsDir: sinPaquetes(t) });
+  assert.deepStrictEqual(c.avisos, []);
+  // los estados medidos sin los cuatro detectores que copian la regla de hoy
+  assert.deepStrictEqual(c.topics.map((x) => [x.id, x.state, x.covered, x.missing]), [
+    ['database', 'partial', ['.sql'], ['.cs']], ['permissions', 'none', [], ['.cs', '.sql']], ['dependencies', 'covered', ['.cs'], []],
+    ['payments', 'none', [], ['.cs', '.sql']], ['screen', 'not-applicable', [], []], ['size', 'covered', [], []], ['folder', 'covered', [], []],
+    ['production', 'covered', [], []], ['harness-controls', 'covered', [], []], ['secrets', 'covered', ['.cs', '.sql'], []],
+    ['concurrency', 'covered', ['.cs'], []], ['declared', 'covered', [], []],
+  ]);
 });
 
 // ── los paquetes que trae esta historia ─────────────────────────────────────────────────────────────────────────────

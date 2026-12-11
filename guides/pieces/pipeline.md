@@ -128,11 +128,11 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/topics.js — los temas que el arnés reconoce
 
-**Qué es:** La lista cerrada de temas que una regla puede elegir, con un detector por tecnología; los paquetes suman los suyos. `catalog` dice qué temas puede elegir un repo y qué no mira; `detect`, qué temas toca un cambio (`node topics.js list` y `detect`).
+**Qué es:** La lista cerrada de temas que una regla puede elegir, con un detector por tecnología; los paquetes suman los suyos. `catalog` dice qué puede elegir un repo; `detect`, qué temas toca un cambio. Como hoy, pagos y permisos marcan por la ruta, y manifiestos y .sql también en pruebas.
 
 **Por qué existe:** Para que una regla diga «toca pagos» sin texto libre que interprete un modelo, y nunca prometa mirar lo que el arnés no sabe mirar.
 
-**Quién la usa:** Las reglas (`work-rules.js`); `risk-paths.js` y `pipeline-risk.js` toman de acá sus expresiones: una sola copia.
+**Quién la usa:** Las reglas (`work-rules.js`); `risk-paths.js` y `pipeline-risk.js` toman de acá sus expresiones.
 
 **Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, `scripts/tests/work-rules.test.js`, y las claves del manifiesto en `packs.test.js`
 
@@ -146,7 +146,17 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Quién la usa:** Nadie en la corrida: queda apagada hasta la salida de los modos (9.24).
 
-**Dónde se prueba:** `scripts/tests/work-rules.test.js` (también la forma de la sección en `team-repos.json`)
+**Dónde se prueba:** `scripts/tests/work-rules.test.js` (también la forma de la sección en `team-repos.json`) y `work-rules-checks.test.js` (`convert` y el lector de `concurrency_paths:`)
+
+## scripts/tools/risk-vs-topics.js — lo que la regla de hoy marca y los temas no
+
+**Qué es:** Una medición de sólo lectura: en los commits de los últimos días de cada clon, los archivos que hoy piden controles y que ningún tema con regla de fábrica marca, por caso (permisos o pagos por la ruta, un manifiesto o un .sql en pruebas, otros). Mira el clon de hoy, no el árbol de cada commit; en una docena de repos tarda minutos.
+
+**Por qué existe:** Para decidir con números, y no a ojo, qué deja de pedir controles el día que deciden los modos.
+
+**Quién la usa:** Quien mantiene, a mano (`--repo <clon>… [--days <n>] [--json]`).
+
+**Dónde se prueba:** `scripts/tests/risk-vs-topics.test.js`
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
