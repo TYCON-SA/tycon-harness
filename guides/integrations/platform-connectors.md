@@ -157,6 +157,7 @@ module.exports = { run };
 | `readSecret(clave)` | el valor, sólo cuando lo va a usar |
 | `configValue('sección.clave')` | un valor de la configuración de la máquina, o `undefined` |
 | `configProblem(sección)` | si la configuración de esa sección no se pudo leer: «no se pudo leer» no es «falta el dato» |
+| `deadlineMs` | la hora límite de toda la operación, si quien llama la puso (si no, null): cada consulta se corta ahí |
 
 ### El remoto de un clon (opcional)
 
