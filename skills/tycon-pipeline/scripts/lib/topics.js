@@ -5,13 +5,18 @@
  *
  * Una regla que suma controles se arma eligiendo temas de una lista cerrada, nunca con texto libre que interpreta un
  * modelo. Un tema sólo se puede elegir donde un detector de verdad lo mira: la lista de un repo dice, tema por tema, qué
- * terminaciones mira y cuáles no. Hoy nadie la usa en la corrida (lo nuevo entra apagado): la leen sus pruebas y su línea
- * de comandos, y la van a leer las reglas.
+ * terminaciones mira y cuáles no. Hoy la corrida no la usa para decidir (lo nuevo entra apagado): la leen sus pruebas, su
+ * línea de comandos y las reglas (scripts/lib/work-rules.js). `risk-paths.js` y `pipeline-risk.js` toman de acá las
+ * expresiones de lo que hoy es riesgo alto, para que haya una sola copia.
  *
- *   TOPICS             los siete temas del núcleo, congelados: `content` (se detectan en lo que el cambio toca) o
- *                      `structural` (`size` y `folder`: no dependen de la tecnología).
+ *   TOPICS             los doce temas del núcleo, congelados: `content` (se detectan en lo que el cambio toca),
+ *                      `structural` (no dependen de la tecnología: `size`, `folder`, `production`, `harness-controls`)
+ *                      o `declared` (lo marca la historia; no se elige en el catálogo).
  *   CORE_DETECTORS     los detectores del núcleo, cada uno con las terminaciones que cubre (`covers`). La débil de
- *                      permisos (el nombre del archivo) marca pero no cubre; pagos no tiene detector en el núcleo.
+ *                      permisos (el nombre del archivo) marca pero no cubre; pagos no tiene detector en el núcleo. Los
+ *                      de producción, controles del arnés, secretos y concurrencia marcan lo mismo que la regla de hoy,
+ *                      también en las pruebas (`tests`); los `read` leen el repo y lo que no pueden leer marca igual,
+ *                      con «no pude leer» y un aviso «no medido».
  *   packDetectors(p)   `{ temas, detectores, avisos }` de un paquete con la forma de `cargarPaquetes`: sus temas
  *                      (`topics`), sus detectores (`topicSignals`) y las señales del camino corto con `topic`. Una entrada
  *                      rota es un aviso con el paquete y la entrada, y no cuenta: el paquete sigue.
@@ -19,7 +24,8 @@
  *                      `git ls-files`) o para una lista de terminaciones (`extensions`, sin clon). Los paquetes son los
  *                      que activa la organización, sin el recorte de `packs:` del repo. Tira si git o un paquete fallan.
  *   detect(o)          `{ hits, avisos }`: los hallazgos de un cambio, un por tema, archivo y renglón. Los archivos de
- *                      prueba no disparan temas de contenido; `size` los cuenta.
+ *                      prueba no disparan los detectores sin `tests`; `size` los cuenta.
+ *   carpetaRota(r)     lo que está mal de una regla de carpeta `{ repo, glob }`, o null.
  *   changeFromGit(o)   `{ files, lines, avisos }` de un repo contra una base, listo para `detect`.
  *
  * Línea de comandos: `node topics.js list --repo <ruta> [--json]` · `node topics.js detect --repo <ruta> --base <ref>
@@ -45,9 +51,86 @@ const TOPICS = Object.freeze([
   { id: 'screen', name: 'Pantalla', kind: 'content', says: 'lo que la persona ve en pantalla' },
   { id: 'size', name: 'Tamaño', kind: 'structural', says: 'cuántos archivos toca el cambio' },
   { id: 'folder', name: 'Carpeta', kind: 'structural', says: 'una carpeta del repo' },
+  // lo que marca «delicada» (risk-paths.js y la concurrencia de pipeline-risk.js) y ningún otro tema cubre
+  { id: 'production', name: 'Producción', kind: 'structural', says: 'lo que llega a producción: su configuración y los pipelines con paso a producción' },
+  { id: 'harness-controls', name: 'Controles del arnés', kind: 'structural', says: 'los frenos, las firmas, el portón y el instalador' },
+  { id: 'secrets', name: 'Secretos y cifrado', kind: 'content', says: 'secretos, credenciales y cifrado' },
+  { id: 'concurrency', name: 'Concurrencia', kind: 'content', says: 'hilos, colas, candados y servicios de fondo' },
+  { id: 'declared', name: 'Declarado por la historia', kind: 'declared', says: 'lo marca la historia, no el código' },
 ].map(Object.freeze));
 const DEL_NUCLEO = new Set(TOPICS.map((x) => x.id));
 const ESTRUCTURALES = new Set(TOPICS.filter((x) => x.kind === 'structural').map((x) => x.id));
+
+// ── lo que hoy marca riesgo alto (risk-paths.js y pipeline-risk.js lo toman de acá: una sola copia) ─────────────────
+// las rutas de secretos, credenciales o cifrado: el tema `secrets` y una parte de las rutas sensibles
+const RE_SECRETOS = /crypto|secret|credential/i;
+const RE_RUTA_SENSIBLE = new RegExp(`auth|security|payment|${RE_SECRETOS.source}`, 'i');
+// el portón de CI (también por su nombre suelto), el instalador y los ganchos de git (también la carpeta)
+const RE_PORTON_SIN_MIGRACION = /(^|\/)(tycon-ci-gate\.js|guides\/ci-gate(\.en)?\.md|install-tycon-hooks\.[^/]+)$|(^|\/)(scripts\/setup|\.githooks)(\/|$)/i;
+// lo mismo, más una migración
+const RE_PORTON = new RegExp(`${RE_PORTON_SIN_MIGRACION.source}|\\.sql$|(^|\\/)drizzle(\\/|$)`, 'i');
+// las migraciones de `computeRiskClass` (un .sql o algo adentro de drizzle/)
+const RE_MIGRACION_SQL = /\.sql$|(^|\/)drizzle\//i;
+const RE_PRODUCCION = /(^|\/)\.tycon\/production\.json$|(^|\/)scripts\/production(\/|$)/i;
+const RE_PIPELINE_YML = /(^|\/)(azure-pipelines[^/]*|pipelines\/.+)\.ya?ml$/i;
+// un paso a producción: `stage|environment|deployment: …prod…` en el mismo renglón, o el entorno en su forma de objeto
+// (`environment:` y abajo `name: production`)
+const RE_STAGE_PROD = /^\s*-?\s*(stage|environment|deployment)\s*:\s*['"]?[\w.-]*prod|^\s*environment\s*:\s*\r?\n\s+(name\s*:\s*)?['"]?[\w.-]*prod/im;
+// lo que delata hilos, colas, candados o servicios de fondo en el código (la versión estricta de la medición de A300:
+// sin setInterval ni Promise.all, que están en casi todo y no son concurrencia de datos compartidos)
+const CONCURRENCIA = /\b(BackgroundService|IHostedService|worker_threads|SemaphoreSlim|BlockingCollection|Mutex|flock)\b|\bnew Worker\(|\bInterlocked\.|\bConcurrent(Dictionary|Queue|Bag|Stack)\b|\bChannel<|\bParallel\.(For|ForEach|Invoke)\b|\bAtomics\.|(^|[^\w.])lock\s*\(/m;
+const CONCURRENCIA_BYTES = 1024 * 1024;
+
+/**
+ * Los archivos de la constancia de controles de un repo (scripts/ci/controls-from-base.json), o null si no la tiene: lo
+ * que la lista nombra, los guiones que nombra el pre-commit y el código que cargan los guiones de control (sus `require`
+ * relativos y sus `path.join(__dirname, …)`, sin las pruebas), como el cierre de `run-base-controls.sh`.
+ */
+function archivosDeControles(raiz) {
+  const f = path.join(raiz, 'scripts', 'ci', 'controls-from-base.json');
+  if (!fs.existsSync(f)) return null;
+  const inv = JSON.parse(fs.readFileSync(f, 'utf8'));
+  if (!inv || !Array.isArray(inv.controls)) throw new Error(`${path.relative(raiz, f)} no tiene «controls»`);
+  const ruta = (r) => (typeof r === 'string' ? r : r && r.path) || null;
+  const todo = new Set(['scripts/ci/controls-from-base.json', inv.hook, ...inv.controls.flatMap((c) => [c.script, ...(c.rules || []).map(ruta)]),
+    ...(inv.workflows || []).map(ruta)].filter(Boolean));
+  const leer = (rel) => { try { return fs.readFileSync(path.join(raiz, rel), 'utf8'); } catch (_) { return null; } };
+  const existe = (rel) => { try { return fs.statSync(path.join(raiz, rel)).isFile(); } catch (_) { return false; } };
+  const cola = inv.controls.map((c) => c.script).filter(Boolean);
+  const hook = inv.hook ? leer(inv.hook) : null;
+  if (hook) for (const m of hook.matchAll(/\$\{?(?:REPO_ROOT|TCG)\}?\/([\w.@/-]+?\.(?:c?js|mjs|sh))(?![\w.])/g)) { todo.add(m[1]); cola.push(m[1]); }
+  const vistos = new Set();
+  while (cola.length && vistos.size < 2000) {
+    const g = cola.shift();
+    if (vistos.has(g)) continue;
+    vistos.add(g);
+    const texto = leer(g);
+    if (texto === null) continue;
+    const dir = path.posix.dirname(g);
+    const nombrados = [...texto.matchAll(/require\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)].map((m) => m[1]);
+    for (const m of texto.matchAll(/path\.(?:join|resolve)\(\s*__dirname\s*,([^()]*)\)/g)) {
+      const lits = [...m[1].matchAll(/(['"`])([^'"`\n$]*)\1/g)].map((x) => x[2]).filter(Boolean);
+      if (lits.length) nombrados.push(lits.join('/'));
+    }
+    for (const n of nombrados) {
+      let c = path.posix.normalize(path.posix.join(dir, n));
+      if (c.startsWith('..') || /(^|\/)tests?\//.test(c)) continue;
+      if (!/\.\w+$/.test(c) && existe(`${c}.js`)) c = `${c}.js`;
+      if (!/\.(c?js|mjs|sh)$/.test(c) || !existe(c)) continue;
+      todo.add(c);
+      cola.push(c);
+    }
+  }
+  return todo;
+}
+
+/** Las expresiones de lo sensible del arnés (`SENSITIVE` de scripts/lib/signatures.js), como en save-ok.js. */
+function sensiblesDelArnes() {
+  const lista = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signatures.js')).SENSITIVE;
+  return lista.map((p) => new RegExp(`^${String(p).toLowerCase()
+    .replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*\//g, '\u0001').replace(/\*\*/g, '\u0002').replace(/\*/g, '[^/]*')
+    .replace(/\u0001/g, '(?:.*/)?').replace(/\u0002/g, '.*')}$`));
+}
 
 // los manifiestos y archivos de bloqueo de cada ecosistema, con las terminaciones de su código
 const ECOSISTEMAS = Object.freeze([
@@ -92,6 +175,74 @@ const CORE_DETECTORS = Object.freeze([
   congelar({ topic: 'permissions', id: SS.DEBILES[0].id, source: NUCLEO, kind: 'file', covers: [], files: null,
     says: SS.DEBILES[0].says,
     match: (rel) => SS.LENGUAJES_CON_DATOS.includes(terminacion(rel)) && new RegExp(SS.DEBILES[0].path, 'i').test(String(rel).replace(/\\/g, '/')) }),
+  // estos marcan lo mismo que su regla de `risk-paths.js`, con su renglón, y como ella también en las pruebas (`tests`): cada
+  // uno hace sólo el salteo de su regla. Los `read` miran el repo (`root`) y devuelven `{ texto }`, `{ noPude }` (marca y
+  // avisa), `{ sinMedir }` (sin la carpeta: avisa sin marcar) o null
+  congelar({ topic: 'production', id: 'produccion', source: NUCLEO, kind: 'read', tests: true, covers: [], files: null,
+    says: 'la configuración de producción o un pipeline con paso a producción',
+    match: (rel, { root }) => {
+      if (RE_PRODUCCION.test(rel)) return { texto: rel };
+      if (!RE_PIPELINE_YML.test(rel)) return null;
+      // sin la carpeta, o sin poder leerlo, en duda marca, como hoy; si no es porque no está, además avisa la causa
+      if (!root) return { noPude: `${rel}: un pipeline que no pude leer (sin la carpeta del repo)` };
+      let txt;
+      try { txt = fs.readFileSync(path.join(root, rel), 'utf8'); } catch (e) {
+        if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return { texto: `${rel}: un pipeline que no pude leer` };
+        return { noPude: `${rel}: un pipeline que no pude leer (${e.code || e.message})` };
+      }
+      return RE_STAGE_PROD.test(txt) ? { texto: `${rel}: tiene un paso a producción` } : null;
+    } }),
+  congelar({ topic: 'harness-controls', id: 'porton-e-instalador', source: NUCLEO, kind: 'path', tests: true, covers: [], files: null,
+    re: RE_PORTON_SIN_MIGRACION, says: 'el portón de CI, el instalador o los ganchos de git' }),
+  congelar({ topic: 'harness-controls', id: 'sensible-del-arnes', source: NUCLEO, kind: 'read', tests: true, covers: [], files: null,
+    says: 'las firmas, los frenos o el perfil del arnés',
+    // compara la ruta con la lista de lo sensible: no lee el repo, así que no necesita la carpeta
+    match: (rel, { cache }) => {
+      if (!cache.has('sensibles')) {
+        try { cache.set('sensibles', { lista: sensiblesDelArnes() }); } catch (e) { cache.set('sensibles', { error: e.message }); }
+      }
+      const s = cache.get('sensibles');
+      if (s.error) return { noPude: `no pude leer la lista de lo sensible (${s.error})` };
+      return s.lista.some((re) => re.test(rel.toLowerCase())) ? { texto: `${rel} (firmas, frenos o perfil)` } : null;
+    } }),
+  congelar({ topic: 'harness-controls', id: 'archivo-de-control', source: NUCLEO, kind: 'read', tests: true, covers: [], files: null,
+    says: 'un archivo de la constancia de controles del repo',
+    match: (rel, { repo, root, cache }) => {
+      if (!root) return { sinMedir: `sin la carpeta de ${repo}, no leo su constancia de controles` };
+      const k = `controles\0${root}`;
+      if (!cache.has(k)) {
+        try {
+          const ctl = archivosDeControles(root);
+          cache.set(k, ctl ? { ctl, bases: new Set([...ctl].map((c) => path.posix.basename(c))) } : {});
+        } catch (e) { cache.set(k, { error: e.message }); }
+      }
+      const c = cache.get(k);
+      if (c.error) return { noPude: `no pude leer la constancia de controles de ${path.basename(root)} (${c.error})` };
+      if (!c.ctl) return null;
+      // un nombre suelto (sin carpeta) cuenta si coincide con el de un archivo de control: en duda, marca
+      return c.ctl.has(rel) || (!rel.includes('/') && c.bases.has(path.posix.basename(rel))) ? { texto: rel } : null;
+    } }),
+  congelar({ topic: 'secrets', id: 'ruta-de-secretos', source: NUCLEO, kind: 'path', tests: true, covers: SS.LENGUAJES_CON_DATOS, files: null,
+    re: RE_SECRETOS, says: 'una ruta de secretos, credenciales o cifrado' }),
+  congelar({ topic: 'concurrency', id: 'concurrencia', source: NUCLEO, kind: 'read', tests: true,
+    covers: SS.LENGUAJES_CON_DATOS.filter((t) => t !== '.sql'), files: null,
+    says: 'código que usa hilos, colas, candados o servicios de fondo',
+    // sólo el código que no es prueba, leído hasta el primer MB; sin la carpeta no mira y lo avisa; un archivo que no está
+    // no cuenta
+    match: (rel, { repo, root }) => {
+      if (require('./run-size.js').classifyFile(rel).kind !== 'code' || require('./code-files.js').isTestFile(rel)) return null;
+      if (!root) return { sinMedir: `sin la carpeta de ${repo}, concurrencia no lee su código` };
+      let texto;
+      try {
+        const fd = fs.openSync(path.join(root, rel), 'r');
+        try { const b = Buffer.alloc(CONCURRENCIA_BYTES); texto = b.subarray(0, fs.readSync(fd, b, 0, CONCURRENCIA_BYTES, 0)).toString('utf8'); } finally { fs.closeSync(fd); }
+      } catch (e) {
+        if (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'EISDIR') return null;
+        return { noPude: `no pude leer ${rel} para ver si usa hilos o colas (${e.code || e.message})` };
+      }
+      const m = CONCURRENCIA.exec(texto);
+      return m ? { texto: `${rel} usa hilos, colas, candados o servicios de fondo (${m[0].replace(/^[^\w]/, '').trim()})` } : null;
+    } }),
 ]);
 
 /** Las terminaciones que cubre una lista de globs (`**\/*.cs` → `.cs`, `*.{ts,tsx}` → las dos); sin globs, todas las con datos. */
@@ -210,7 +361,7 @@ function gitPorDefecto(repo, args) {
 
 /** Las terminaciones que mira cada tema en un repo. */
 function miradas(id) {
-  if (id === 'dependencies') return SS.LENGUAJES_CON_DATOS.filter((t) => t !== '.sql');
+  if (id === 'dependencies' || id === 'concurrency') return SS.LENGUAJES_CON_DATOS.filter((t) => t !== '.sql');
   if (id === 'screen') return [...PANTALLA_MIRA];
   return [...SS.LENGUAJES_CON_DATOS];
 }
@@ -232,6 +383,8 @@ function catalog({ repo, extensions, packsDir, git = gitPorDefecto } = {}) {
   const filas = topics.map((t) => {
     const fila = { id: t.id, name: t.name, kind: t.kind, source: t.source, state: 'covered', covered: [], missing: [], selectable: true, says: t.says };
     if (t.kind === 'structural') return fila;
+    // lo marca la historia (`sensible:`, `riesgo_alto_por:`): no hay detector que elegir
+    if (t.kind === 'declared') return { ...fila, selectable: false };
     const mira = miradas(t.id);
     const enElRepo = [...delRepo].filter((e) => mira.includes(e)).sort();
     if (!enElRepo.length) return { ...fila, state: 'not-applicable', selectable: false, says: 'tu repo no tiene archivos de este tema' };
@@ -272,15 +425,32 @@ function detect({ files = [], lines = [], roots, catalog: cat, params = {} } = {
     vistos.add(k);
     hits.push({ topic: d.topic, detector: d.id, source: d.source, repo, file, line, texto: corto(texto), says: d.says });
   };
-  const aplica = (d, rel) => !esDePrueba(rel, d.exclude) && (!d.files || d.files.some((g) => matchGlob(rel, g)));
+  // un detector con `tests` mira también las pruebas (su regla de hoy no las saltea); su `exclude` vale igual
+  const aplica = (d, rel) => (d.tests ? !(d.exclude || []).some((g) => matchGlob(rel, g)) : !esDePrueba(rel, d.exclude))
+    && (!d.files || d.files.some((g) => matchGlob(rel, g)));
   let pantallaSinRepo = false;
+  const cache = new Map();
   for (const f of files) {
     if (f.error) avisos.push(`no medido: no pude leer ${f.file} en ${f.repo} (${f.error})`);
     for (const d of detectors) {
-      if (!['file', 'path', 'screen'].includes(d.kind) || !aplica(d, f.file)) continue;
+      if (!['file', 'path', 'screen', 'read'].includes(d.kind) || !aplica(d, f.file)) continue;
       const root = roots && roots[f.repo];
+      // la ruta como la compara la regla de hoy: con «/» y sin el «./» del principio
+      const rel = String(f.file).replace(/\\/g, '/').replace(/^\.\//, '');
+      if (d.kind === 'read') {
+        const r = d.match(rel, { repo: f.repo, root: root || null, cache });
+        if (r && r.noPude) {
+          // marca cada archivo, pero un «no pude» de todo el repo se dice una vez
+          if (!avisos.includes(`no medido: ${r.noPude}`)) avisos.push(`no medido: ${r.noPude}`);
+          sumar(d, f.repo, f.file, null, r.noPude);
+        } else if (r && r.sinMedir) {
+          // no marca: sin la carpeta no hay qué leer, pero lo dice una vez
+          if (!avisos.includes(`no medido: ${r.sinMedir}`)) avisos.push(`no medido: ${r.sinMedir}`);
+        } else if (r) sumar(d, f.repo, f.file, null, r.texto);
+        continue;
+      }
       if (d.kind === 'screen' && !root) pantallaSinRepo = true;
-      const ok = d.kind === 'path' ? d.re.test(f.file) : d.match(f.file, { repo: f.repo, root });
+      const ok = d.kind === 'path' ? d.re.test(rel) : d.match(f.file, { repo: f.repo, root });
       if (ok) sumar(d, f.repo, f.file, null, f.file);
     }
   }
@@ -391,6 +561,10 @@ function main(argv, { out = (s) => process.stdout.write(`${s}\n`), err = (s) => 
   }
 }
 
-module.exports = { TOPICS, CORE_DETECTORS, esDePrueba, packDetectors, catalog, detect, changeFromGit, main };
+module.exports = {
+  TOPICS, CORE_DETECTORS, esDePrueba, packDetectors, catalog, detect, changeFromGit, carpetaRota, main,
+  RE_RUTA_SENSIBLE, RE_PORTON, RE_MIGRACION_SQL, RE_PRODUCCION, RE_PIPELINE_YML, RE_STAGE_PROD, CONCURRENCIA, CONCURRENCIA_BYTES,
+  archivosDeControles, sensiblesDelArnes,
+};
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
