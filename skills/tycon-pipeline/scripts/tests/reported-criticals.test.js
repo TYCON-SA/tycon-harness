@@ -1621,14 +1621,15 @@ test('Preexistentes_SinBaseLegible_NoSeAcepta — sin una base que se pueda leer
  * llevan la hora real (después del arranque); la base, la fija de GIT_ENV (antes).
  * `tandaMezclada`: el cambio del renglón 5 es una primera tanda que ya entró a la rama principal del hermano, empujada a
  * su remoto; la rama sigue con `lib/nuevo.js`. `principal`: el nombre de la rama principal del hermano; `empujado`: el
- * hermano parado en su rama principal empuja lo de la historia a su remoto.
+ * hermano parado en su rama principal empuja lo de la historia a su remoto. `declarado`: cómo lo declara el repo de la
+ * historia (una subcarpeta del hermano también vale). `sinHistoria`: la historia no toca el hermano.
  */
-function labConHermano({ hermanoEnMain = false, tandaMezclada = false, principal = 'main', empujado = false } = {}) {
+function labConHermano({ hermanoEnMain = false, tandaMezclada = false, principal = 'main', empujado = false, declarado = '../publico', sinHistoria = false } = {}) {
   const l = labConBase();
   const RAMA = 'wt/juguete';
   l.git('checkout', '-qb', RAMA);
   fs.mkdirSync(path.join(l.repo, '.tycon'), { recursive: true });
-  fs.writeFileSync(path.join(l.repo, '.tycon', 'advisors.yaml'), 'evidence:\n  companion_repos:\n    - ../publico\n');
+  fs.writeFileSync(path.join(l.repo, '.tycon', 'advisors.yaml'), `evidence:\n  companion_repos:\n    - ${declarado}\n`);
   // `base` de labConBase es el commit: la carpeta del juguete es la de arriba del repo
   const pub = path.join(path.dirname(l.repo), 'publico');
   fs.mkdirSync(path.join(pub, 'lib'), { recursive: true });
@@ -1641,6 +1642,7 @@ function labConHermano({ hermanoEnMain = false, tandaMezclada = false, principal
   const viejo = ['uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'].map((x) => `// ${x}`);
   fs.writeFileSync(path.join(pub, 'lib', 'viejo.js'), viejo.join('\n') + '\n');
   gp('add', '.'); gp('commit', '-qm', 'base del público');
+  if (sinHistoria) return { ...l, pub };
   if (tandaMezclada || empujado) {
     const remoto = path.join(path.dirname(l.repo), 'publico.git');
     execFileSync('git', ['init', '-q', '--bare', '-b', principal, remoto], { stdio: 'ignore', env: GIT_ENV });
@@ -1740,6 +1742,34 @@ test('Preexistentes_MismaRutaEnLosDosRepos_SeCotejaEnLosDos @T-765 — la ruta r
   assert.equal(w.status, 0, out(w));
   const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
   assert.deepEqual(escrito.map((f) => [f.line, f.disposition]), [[2, 'deferred'], [5, 'open']]);
+});
+
+// 🔴 Falla con: cotejar contra la base una ruta que es de una subcarpeta del repo hermano (`git cat-file <ref>:<ruta>` lee
+// desde la raíz): un hermano declarado así deja todo «no estaba en la base»
+test('Preexistentes_HermanoDeclaradoComoSubcarpeta_SeCoteja @T-765 — la ruta se lee desde la carpeta declarada', () => {
+  const l = labConHermano({ declarado: '../publico/lib' });
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 2 }]));
+  const w = l.writeFindings([PRE('viejo.js', 2), PRE('viejo.js', 5)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.line, f.disposition]), [[2, 'deferred'], [5, 'open']]);
+});
+
+// 🔴 Falla con: dejar abierta una ruta que está en los dos repos sólo porque el hermano no tiene commits propios, cuando la
+// historia no lo tocó: el repo de la historia conserva copias de rutas del hermano. Ese archivo del hermano no opina
+test('Preexistentes_MismaRutaHermanoSinTocar_DecideElRepoDeLaHistoria @T-765 — sin cambios ni commits del arranque para acá, el hermano no opina', () => {
+  const l = labConHermano({ hermanoEnMain: true, sinHistoria: true });
+  fs.mkdirSync(path.join(l.repo, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(l.repo, 'lib', 'viejo.js'), ['uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'].map((x) => `// ${x}`).join('\n') + '\n');
+  l.git('add', 'lib'); l.git('commit', '-qm', 'la copia de la historia');
+  l.setMarker({ baseSha: execFileSync('git', ['-C', l.repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() });
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 1 }]));
+  const w = l.writeFindings([PRE('lib/viejo.js', 2)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.line, f.disposition]), [[2, 'deferred']]);
 });
 
 test('Preexistentes_PendienteVencido_AvisaSinRomperLaCI — vencido, avisa en todas las corridas y frena sólo en la programada', () => {
