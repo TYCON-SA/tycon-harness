@@ -405,7 +405,24 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   function usarTablero(t) {
     tablero = t || null;
     if (tablero && typeof tablero.alCambiar === 'function') tablero.alCambiar(releerTablero);
+    // la versión del arnés de cada oficina va con la lectura del tablero: `board.js check` nombra las máquinas con un
+    // arnés de antes del modo compartido, que siguen mandando sus filas en la foto (T-718)
+    if (tablero && typeof tablero.conArneses === 'function') tablero.conArneses(arnesesDeLasOficinas);
     releerTablero();
+  }
+  /**
+   * `[{ maquina, version, conectada }]` de las oficinas con foto que ve la persona de la clave que pide (`pide.persona`),
+   * con la misma regla que la página de oficinas (`site.offices.visibility`); por nombre. `version` es null si la foto no
+   * la dice.
+   */
+  function arnesesDeLasOficinas(pide) {
+    const reglas = reglasAhora();
+    const quien = pide && typeof pide.persona === 'string' && pide.persona ? quienEs({ email: pide.persona }) : { rol: 'none' };
+    const ve = access.oficinasQueVe(quien, reglas, visibilidadAhora());
+    return [...oficinas].filter(([maquina]) => ve(maquina)).map(([maquina, o]) => {
+      const v = o.foto && o.foto.meta && typeof o.foto.meta.arnes === 'string' ? o.foto.meta.arnes : null;
+      return { maquina, version: v, conectada: maquinas.has(maquina) && o.sinConexionDesde === null };
+    }).sort((a, b) => (a.maquina < b.maquina ? -1 : a.maquina > b.maquina ? 1 : 0));
   }
   function repartirTablero(perilla) {
     if (!tablero || !leido) return;

@@ -9,7 +9,9 @@
  * Se borra sola cuando el dueño vuelve: un mensaje tipeado por la persona (el gancho de cada mensaje lo anota, y cuenta
  * cuando la conversación confirma que lo tipeó: `resolverTipeo`), un mensaje de la
  * oficina verificado, una firma suya posterior a la marca (los renglones `<firma>-signed` de gates.log por ventana,
- * terminal, click o mensaje; una firma por delegación no cuenta) o el vencimiento a las 24 horas. Cada puesta y cada
+ * terminal, click o mensaje; una firma por delegación no cuenta) o el vencimiento a las 24 horas. La hora de una firma
+ * por click o mensaje es la de la aprobación (`aprobada_ts`), no la del renglón: la sesión puede usar tarde un click que
+ * el dueño dio antes de irse, y ese uso no dice que esté. Cada puesta y cada
  * borrado dejan un renglón `owner-away` en gates.log con quién la puso o qué la borró, la hora y la frase.
  *
  * La marca vive en la carpeta de estado del arnés (`owner-away.json`): es de la máquina, no de una sesión.
@@ -106,6 +108,16 @@ function clear(o = {}) {
 }
 
 /**
+ * La hora (ms) en que el dueño dio la firma de un renglón `-signed`: la de su click o su mensaje (`aprobada_ts`) si el
+ * renglón la trae y es legible y no posterior al renglón; si no, la del renglón (la ventana y la terminal firman al usarse).
+ */
+function horaDeLaFirma(j) {
+  const ts = Date.parse(j.ts);
+  const aprobada = typeof j.aprobada_ts === 'string' ? Date.parse(j.aprobada_ts) : NaN;
+  return Number.isFinite(aprobada) && Number.isFinite(ts) && aprobada <= ts ? aprobada : ts;
+}
+
+/**
  * La firma del dueño más vieja posterior a `desde` (ms): `{ firma }` (null si no hay) o `{ problema }` si el registro
  * existe y no se puede leer, que no es lo mismo que «no firmó».
  */
@@ -119,7 +131,7 @@ function firmaDelDuenoDesde(estado, desde) {
     let j;
     try { j = JSON.parse(l); } catch (_) { continue; }
     if (!j || typeof j.name !== 'string' || !/-signed$/.test(j.name) || j.status !== 'ok' || !VIAS_DEL_DUENO.includes(j.via)) continue;
-    const ts = Date.parse(j.ts);
+    const ts = horaDeLaFirma(j);
     if (Number.isFinite(ts) && ts > desde) return { firma: j };
   }
   return { firma: null };
@@ -285,7 +297,7 @@ function ultimaFirmaDelDueno(estado) {
     let j;
     try { j = JSON.parse(l); } catch (_) { continue; }
     if (!j || typeof j.name !== 'string' || !/-signed$/.test(j.name) || j.status !== 'ok' || !VIAS_DEL_DUENO.includes(j.via)) continue;
-    const ts = Date.parse(j.ts);
+    const ts = horaDeLaFirma(j);
     if (Number.isFinite(ts) && (ultima === null || ts > ultima)) ultima = ts;
   }
   return ultima;
