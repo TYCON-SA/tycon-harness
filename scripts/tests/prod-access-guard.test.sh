@@ -172,6 +172,40 @@ frena "T4ak · una redirección que la ruta no reconoce" "az sql server >| firew
 frena "T4al · un valor que az lee de un archivo" "az sql server firewall-rule create --server @/tmp/srv.txt -n abrir -g ACME --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4"
 pasa  "T4am · la regla sobre no-producción con la salida a un archivo" "az sql server firewall-rule create --server acme-sql-staging -n abrir -g ACME --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4 > /tmp/regla.json 2>&1"
 pasa  "T4an · el -n de otro programa delante de az no es el servidor" "watch -n 5 az sql server list -g ACME"
+# T-845: un --query entre comillas (las llaves de JMESPath) o una IP que es UNA variable entre comillas dobles no vuelven
+# ilegible la regla de firewall: el shell no los parte. Antes, ilegible, el -n (el nombre de la regla) se leía como
+# servidor y frenaba una base no productiva. Sin comillas, o con una variable o una sustitución adentro, siguen ilegibles:
+# con un -n de producción, frena
+pasa  "T4ao · --query entre comillas con llaves sobre no-producción" "az sql server firewall-rule update -g ACME -s acme-sql-staging -n \"Regla Mac\" --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4 --query \"{n:name}\" -o tsv"
+pasa  "T4ap · --query= pegado entre comillas sobre no-producción" "az sql server firewall-rule update -g ACME -s acme-sql-staging -n abrir --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4 --query=\"{n:name}\""
+pasa  "T4aq · la IP en una variable entre comillas sobre no-producción" "az sql server firewall-rule create -g ACME -s acme-sql-staging -n abrir --start-ip-address \"\$IP\" --end-ip-address \"\${IP}\""
+frena "T4ar · la IP en una variable sin comillas" "az sql server firewall-rule create -g ACME -s acme-sql-staging -n acme-sql --start-ip-address \$IP --end-ip-address 1.2.3.4"
+frena "T4as · llaves sin comillas en --query" "az sql server firewall-rule create -g ACME -s acme-sql-staging -n acme-sql --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4 --query {a,b}"
+frena "T4at · --query entre comillas con una variable" "az sql server firewall-rule create -g ACME -s acme-sql-staging -n acme-sql --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4 --query \"\$Q\""
+frena "T4au · la IP con una sustitución entre comillas" "az sql server firewall-rule create -g ACME -s acme-sql-staging -n acme-sql --start-ip-address \"\$(curl -s ifconfig.me)\" --end-ip-address 1.2.3.4"
+frena "T4av · producción en --server con --query entre comillas" "az sql server firewall-rule create --server acme-sql -g ACME -n abrir --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4 --query \"{n:name}\""
+# T-845 (revisión de Fable): una variable de OTRA palabra que aparece antes del servidor no lo reemplaza. Antes, el
+# servidor escrito tal cual se juzgaba como esa variable, que se resolvía a la base de prueba, y el comando pasaba
+frena "T4aw · una variable de prueba antes del -S de producción" "X=$STAGING; sqlcmd -v a=\$X -S $PROD -Q \"select 1\""
+frena "T4ax · una variable de prueba antes del --server de producción" "IP=acme-sql-staging; az sql server firewall-rule create -g ACME --start-ip-address \"\$IP\" --end-ip-address 1.2.3.4 --server acme-sql -n abrir"
+frena "T4az · producción escrita por partes con comillas, y una variable de prueba antes" "X=$STAGING; sqlcmd -v a=\$X -S acme-\"sql\".database.windows.net -Q \"select 1\""
+frena "T4ba · --server de producción escrito por partes, y una variable de prueba antes" "IP=acme-sql-staging; az sql server firewall-rule create -g ACME --start-ip-address \"\$IP\" --end-ip-address 1.2.3.4 --server acme-\"sql\" -n abrir"
+frena "T4bb · producción que arma el shell (\$'…' con escape), y una variable de prueba antes" "X=$STAGING; sqlcmd -v a=\$X -S \$'acme-sql.database.\\x77indows.net' -Q \"select 1\""
+# T-850: en un cliente de base, `servidor\instancia` no es una ruta: se juzga el servidor. Antes toda barra «parecía un
+# archivo» y se descartaba como inofensiva, y producción con instancia pasaba
+frena "T4bc · producción con instancia" "sqlcmd -S '$PROD\\inst' -Q \"select 1\""
+frena "T4bd · producción con instancia y una variable antes" "X=1; sqlcmd -v a=\$X -S '$PROD\\inst' -Q \"select 1\""
+frena "T4be · una barra sin comillas que el shell quita" "sqlcmd -S acme-sql.database.\\windows.net -Q \"select 1\""
+pasa  "T4bf · la de prueba con instancia" "sqlcmd -S '$STAGING\\inst' -Q \"select 1\""
+pasa  "T4bg · localhost con instancia" "sqlcmd -S 'localhost\\SQLEXPRESS' -Q \"select 1\""
+pasa  "T4bh · punto con instancia" "sqlcmd -S '.\\SQLEXPRESS' -Q \"select 1\""
+frena "T4bi · producción con barra doble sin comillas (el shell la deja en una)" "sqlcmd -S $PROD\\\\inst -Q \"select 1\""
+frena "T4bj · cadena de conexión con producción e instancia" "dotnet ef database update --connection \"Server=$PROD\\inst;Database=a\""
+pasa  "T4bk · cadena de conexión con un archivo de Windows" "dotnet ef database update --connection \"Data Source=C:\\app.db\""
+frena "T4bl · el servidor con instancia por variable de entorno" "SQLCMDSERVER='$PROD\\inst' sqlcmd -Q \"select 1\""
+frena "T4bm · producción con una instancia que termina en .db" "sqlcmd -S '$PROD\\inst.db' -Q \"select 1\""
+pasa  "T4bn · cadena de conexión con |DataDirectory|" "dotnet ef database update --connection \"Data Source=|DataDirectory|\\app.mdf\""
+pasa  "T4ay · la IP en una variable entre comillas antes del -s no productivo" "az sql server firewall-rule create -g ACME --start-ip-address \"\$IP\" --end-ip-address \"\$IP\" -s acme-sql-staging -n abrir"
 # 6.3 · T11 y T12: el borrado de un servidor o de una base de producción ya frenaba; se fija. La sentencia de borrado se
 # arma por partes: escrita entera, el freno general corta el comando que corre esta suite.
 frena "6.3 T11 · borrar el servidor de producción por -n" "az sql server delete -n acme-sql --yes"
