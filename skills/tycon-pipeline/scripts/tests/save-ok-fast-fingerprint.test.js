@@ -5,12 +5,14 @@
  * El freno de guardar saca la huella de cada repo antes de empujar dentro de una corrida (save-ok.js, `huella`). La
  * armaba en un índice aparte desde cero: git volvía a leer y hashear cada archivo, 12,8 s en un repo de 15.600 archivos
  * con la máquina cargada, y el freno del commit no alcanzaba a decidir en sus 20 s. Arrancar el índice aparte desde una
- * copia del índice real (que ya sabe qué archivos no cambiaron) y volverlo a HEAD con `read-tree -m` da el mismo árbol.
+ * copia del índice real (que ya sabe qué archivos no cambiaron) y volverlo a HEAD con `read-tree --reset` da el mismo
+ * árbol.
  *
  * Lo que no se puede perder:
  *   · el árbol de la huella es exactamente el de siempre (HEAD más todo lo del disco que git no ignora), también con lo
  *     preparado de forma rara: un ignorado agregado a mano, uno de HEAD sacado del índice, un cambio preparado y
- *     deshecho en el disco;
+ *     deshecho en el disco, uno preparado y vuelto a editar, archivos marcados para no mirarse, un cambio del mismo
+ *     tamaño en el segundo del índice;
  *   · con índice real, la huella parte de él (no de cero); sin índice, como siempre;
  *   · el índice real del repo no cambia.
  *
@@ -89,7 +91,7 @@ test('Huella_MismoArbolQueSiempre_ConLoPreparadoRaro @fix-T-794', (t) => {
   assert.deepStrictEqual(fs.readdirSync(path.join(repo, '.git')).filter((f) => f.startsWith('save-ok-index')), [], 'no deja índices aparte');
 });
 
-// 🔴 Falla con: la huella que arma el índice aparte desde cero (read-tree HEAD sin -m): git vuelve a leer y hashear
+// 🔴 Falla con: la huella que arma el índice aparte desde cero (read-tree HEAD sin --reset): git vuelve a leer y hashear
 // cada archivo del repo, y con la máquina cargada el freno del commit se pasa de su tope.
 test('Huella_ConIndiceReal_ParteDeEl_YSinIndiceComoSiempre @fix-T-794', (t) => {
   const repo = toyRepo(t);
@@ -99,7 +101,8 @@ test('Huella_ConIndiceReal_ParteDeEl_YSinIndiceComoSiempre @fix-T-794', (t) => {
   assert.ok(!h.error, JSON.stringify(h));
   const add = launched.findIndex((c) => c === 'add -A');
   assert.ok(add > 0, launched.join('\n'));
-  assert.strictEqual(launched[add - 1], 'read-tree -m HEAD', `parte del índice real: ${launched.join(' | ')}`);
+  assert.ok(launched.slice(0, add).includes('read-tree --reset HEAD'), `parte del índice real: ${launched.join(' | ')}`);
+  assert.ok(!launched.includes('read-tree HEAD'), `no arma desde cero: ${launched.join(' | ')}`);
   assert.strictEqual(h.arbol, referenceTree(repo));
   // sin índice real (un repo recién clonado con el índice borrado): como siempre, y el mismo árbol
   fs.rmSync(path.join(repo, '.git', 'index'));
@@ -108,4 +111,53 @@ test('Huella_ConIndiceReal_ParteDeEl_YSinIndiceComoSiempre @fix-T-794', (t) => {
   assert.ok(!sin.error, JSON.stringify(sin));
   assert.ok(launched.includes('read-tree HEAD'), launched.join(' | '));
   assert.strictEqual(sin.arbol, referenceTree(repo));
+});
+
+// 🔴 Falla con: volver el índice copiado a HEAD con `read-tree -m`: con algo preparado y vuelto a editar git se niega, y
+// la huella vuelve a armar el índice desde cero (lo lento).
+test('Huella_PreparadoYVueltoAEditar_NoVuelveALoLento @fix-T-794', (t) => {
+  const repo = toyRepo(t);
+  fs.writeFileSync(path.join(repo, 'src', 'f1.js'), 'module.exports = "preparado";\n');
+  git(repo, ['add', 'src/f1.js']);
+  fs.writeFileSync(path.join(repo, 'src', 'f1.js'), 'module.exports = "vuelto a editar";\n');
+  launched.length = 0;
+  const h = S.huella(repo);
+  assert.ok(!h.error, JSON.stringify(h));
+  assert.ok(!launched.includes('read-tree HEAD'), `no arma desde cero: ${launched.join(' | ')}`);
+  assert.strictEqual(h.arbol, referenceTree(repo));
+});
+
+// 🔴 Falla con: una huella que copia el índice real con sus marcas de no mirar: `add -A` saltea el archivo
+// assume-unchanged editado y el skip-worktree borrado, y la huella no ve esos cambios.
+test('Huella_ArchivosMarcadosParaNoMirarse_MismoArbolQueSiempre @fix-T-794', (t) => {
+  const repo = toyRepo(t);
+  git(repo, ['update-index', '--assume-unchanged', 'src/f1.js']);
+  fs.writeFileSync(path.join(repo, 'src', 'f1.js'), 'module.exports = "cambiado sin mirar";\n');
+  git(repo, ['update-index', '--skip-worktree', 'src/f2.js']);
+  fs.rmSync(path.join(repo, 'src', 'f2.js'));
+  launched.length = 0;
+  const h = S.huella(repo);
+  assert.ok(!h.error, JSON.stringify(h));
+  assert.ok(launched.includes('read-tree HEAD'), `con marcas se arma desde HEAD: ${launched.join(' | ')}`);
+  assert.strictEqual(h.arbol, referenceTree(repo));
+});
+
+// 🔴 Falla con: una copia del índice real con fecha nueva. Un archivo cambiado con el mismo tamaño y la misma fecha que
+// el índice deja de volver a mirarse (git sólo desconfía de los archivos tan nuevos como su índice) y queda fuera.
+test('Huella_CambioDelMismoTamanoEnElSegundoDelIndice_LoVe @fix-T-794', (t) => {
+  const repo = toyRepo(t);
+  git(repo, ['config', 'core.trustctime', 'false']);
+  git(repo, ['config', 'core.checkStat', 'minimal']);
+  const f1 = path.join(repo, 'src', 'f1.js');
+  const index = path.join(repo, '.git', 'index');
+  const second = 1765454400;
+  fs.utimesSync(f1, second, second);
+  git(repo, ['update-index', '--refresh']);
+  fs.writeFileSync(f1, 'module.exports = 7;\n');
+  fs.utimesSync(f1, second, second);
+  fs.utimesSync(index, second, second);
+  const h = S.huella(repo);
+  assert.ok(!h.error, JSON.stringify(h));
+  assert.notStrictEqual(h.arbol, git(repo, ['rev-parse', 'HEAD^{tree}']), 'el cambio entra a la huella');
+  assert.strictEqual(h.arbol, referenceTree(repo));
 });

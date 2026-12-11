@@ -253,20 +253,38 @@ function reposDeLaCorrida({ marker = {}, hermanos = [] } = {}) {
 
 /**
  * El índice aparte `indice` con el árbol de HEAD (o vacío, sin commits), listo para `add -A`: `{ ok }` o `{ ok: false,
- * err }`. Parte de una copia del índice real vuelta a HEAD con `read-tree -m`, que conserva lo que git ya sabe de cada
- * archivo que no cambió: desde cero, `add -A` volvía a leer y hashear cada archivo del repo (12,8 s en un repo de 15.600
- * archivos con la máquina cargada, y el freno del commit no alcanzaba a decidir). El árbol es el mismo: lo preparado se
- * descarta igual. Sin índice real, o si no se puede volver a HEAD así (un choque sin resolver), desde HEAD como siempre.
+ * err }`. Parte de una copia del índice real vuelta a HEAD con `read-tree --reset`, que conserva lo que git ya sabe de
+ * cada archivo que no cambió: desde cero, `add -A` volvía a leer y hashear cada archivo del repo (12,8 s en un repo de
+ * 15.600 archivos con la máquina cargada, y el freno del commit no alcanzaba a decidir). El árbol es el mismo:
+ *   · lo preparado se descarta igual, también lo preparado y vuelto a editar (con `-m`, git se niega y volvía lo lento);
+ *   · la copia conserva la fecha del índice real: con una fecha nueva, git dejaría de volver a mirar un archivo editado en
+ *     el mismo segundo en que se escribió el índice, y un cambio del mismo tamaño quedaría fuera de la huella;
+ *   · un índice con archivos marcados para no mirarse (assume-unchanged, skip-worktree) se arma desde HEAD, como antes:
+ *     la copia llevaría las marcas y `add -A` los saltearía.
+ * Sin índice real, o si algo de lo anterior falla, desde HEAD como siempre.
  */
 function indiceDesdeHead(repo, indice, env, tieneHead) {
   if (tieneHead) {
     const delRepo = git(repo, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
     let copiado = false;
-    if (delRepo.ok && delRepo.out) { try { fs.copyFileSync(delRepo.out, indice); copiado = true; } catch (_) { copiado = false; } }
-    if (copiado && git(repo, ['read-tree', '-m', 'HEAD'], env).ok) return { ok: true };
+    if (delRepo.ok && delRepo.out) {
+      try {
+        const st = fs.statSync(delRepo.out);
+        fs.copyFileSync(delRepo.out, indice);
+        fs.utimesSync(indice, st.atime, st.mtime);
+        copiado = true;
+      } catch (_) { copiado = false; }
+    }
+    if (copiado && git(repo, ['read-tree', '--reset', 'HEAD'], env).ok && sinMarcasDeNoMirar(repo, env)) return { ok: true };
   }
   const r = git(repo, tieneHead ? ['read-tree', 'HEAD'] : ['read-tree', '--empty'], env);
   return r.ok ? { ok: true } : { ok: false, err: r.err };
+}
+// ¿Ninguna entrada del índice `env` marcada para no mirarse? En `ls-files -v`, una letra minúscula es assume-unchanged
+// y una «S», skip-worktree. Sin poder preguntar, false: se arma desde HEAD
+function sinMarcasDeNoMirar(repo, env) {
+  const ls = git(repo, ['ls-files', '-v', '-z'], env);
+  return ls.ok && !ls.crudo.split('\0').some((e) => e && (/^[a-z]/.test(e) || e[0] === 'S'));
 }
 
 /** La huella de un repo: `{ repo, rama, base, arbol }` (`base` null si `origin/main` no se resuelve; `error` si no se pudo). */
