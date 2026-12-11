@@ -369,7 +369,7 @@
           "setup": [
             "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
             "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
-            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D/cccc3333-con-subagente/subagents/workflows/wf_x\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"pase adversarial\"}}' > \"$D/cccc3333-con-subagente.jsonl\" && touch -t 200001010000 \"$D/cccc3333-con-subagente.jsonl\" && printf '{}\\n' > \"$D/cccc3333-con-subagente/subagents/workflows/wf_x/agent-y.jsonl\""
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D/cccc3333-con-subagente/subagents/workflows/wf_x\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"pase adversarial\"}}' > \"$D/cccc3333-con-subagente.jsonl\" && node -e 'const t=new Date(Date.now()-600000);require(\"fs\").utimesSync(process.argv[1],t,t)' \"$D/cccc3333-con-subagente.jsonl\" && printf '{}\\n' > \"$D/cccc3333-con-subagente/subagents/workflows/wf_x/agent-y.jsonl\""
           ],
           "stdin": {
             "session_id": "bbbb2222-la-mia"
