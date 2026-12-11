@@ -28,8 +28,17 @@ const esRegistroDeCorrida = (ruta) => String(ruta).split(/[\\/]/).includes('.adv
 
 /**
  * Si un texto de la historia nombra el archivo `rel`: el nombre del archivo, entero, ni pegado a otra palabra ni
- * seguido de otra extensión (un punto final sí lo cierra). Si otro archivo declarado se llama igual, el nombre solo no
- * dice cuál es: hace falta la ruta entera.
+ * seguido de otra extensión (un punto final sí lo cierra). Escrito con carpetas, nombra esa ruta: vale si es la de
+ * `rel` o una cola suya (`tabs/x.js`), o si `rel` es cola de lo escrito (la ruta desde la carpeta de arriba); otra ruta
+ * relativa con el mismo nombre (`lib/x.js` para `src/x.js`) es otro archivo. Una ruta absoluta o desde la casa
+ * (`/opt/…`, `~/…`) vale como el nombre a secas: suele ser la copia instalada del mismo archivo. Si otro archivo
+ * declarado se llama igual, el nombre solo no dice cuál es: hace falta la ruta entera.
+ * Las rutas se comparan sin distinguir mayúsculas.
+ * Límites conocidos (no se separan sin adivinar): el nombre a secas ata aunque quiera decir otro archivo; una ruta con
+ * algo pegado adelante (`lista:-src/x.js`) o dos nombres unidos por barra (`a.test.js/x.js`) se leen como otra ruta; un
+ * declarado en la raíz (`package.json`) lo ata cualquier `carpeta/package.json`, y uno ajeno más adentro que termina
+ * igual (`skills/a/src/x.js` para `src/x.js`) también ata; una ruta con un tramo entre signos (`<pkg>/`, `{m}/`,
+ * `[id]/`, `(grupo)/`), una URL o un tachado (`~~x~~`) se corta en el signo, se lee como absoluta y ata.
  */
 function nombrador(fm, rel) {
   const items = renglonesDeLista(fm);
@@ -37,7 +46,40 @@ function nombrador(fm, rel) {
   const buscado = (gemelos ? sinPunto(rel) : path.basename(rel)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // con la ruta entera, tampoco vale como cola de otra ruta más larga (`lib/src/a/x.js` no nombra a `src/a/x.js`)
   const antes = gemelos ? '[^\\w./-]' : '[^\\w.-]';
-  return (texto) => new RegExp(`(^|${antes})${buscado}($|[^\\w.-]|\\.(?![\\w-]))`).test(texto);
+  const patron = `(^|${antes})${buscado}(?=$|[^\\w.-]|\\.(?![\\w-]))`;
+  if (gemelos) return (texto) => new RegExp(patron).test(texto);
+  // las dos rutas igual: sin tramos vacíos, `.` ni `..`, en minúsculas; un tramo de elipsis o comodín deja la cola que sigue
+  const norm = (r) => {
+    const tramos = [];
+    for (const p of String(r).replace(/\\/g, '/').split('/')) {
+      if (!p || p === '.') continue;
+      if (p === '..') { tramos.pop(); continue; }
+      if (/^(?:\.{3,}|…|\*+)$/.test(p)) { tramos.length = 0; continue; }
+      tramos.push(p);
+    }
+    return tramos.join('/').toLowerCase();
+  };
+  const propia = norm(sinPunto(rel));
+  const literal = sinPunto(rel).replace(/\\/g, '/').replace(/\/+$/, '');
+  return (texto) => {
+    const t = String(texto);
+    for (const m of t.matchAll(new RegExp(patron, 'g'))) {
+      const fin = m.index + m[0].length;
+      // la ruta declarada, escrita entera: la nombra, tenga los caracteres que tenga (`@`, acentos, espacios)
+      if (t.slice(0, fin).endsWith(literal) && !/[\w.-]/.test(t[fin - literal.length - 1] || ' ')) return true;
+      // la ruta escrita que termina en el nombre: hacia atrás, hasta un separador de texto
+      let inicio = m.index + m[1].length;
+      while (inicio > 0 && !/[\s`'"()[\]{}<>,;:|=«»“”‘’¿¡!?]/.test(t[inicio - 1])) inicio--;
+      let cruda = t.slice(inicio, fin).replace(/\\/g, '/');
+      // la negrita cierra con asteriscos después del nombre; un comodín no: sólo ahí se sacan los de adelante
+      if (t[fin] === '*') cruda = cruda.replace(/^\*+/, '');
+      // anclada fuera del repo (absoluta, `~`, una variable, un disco): suele ser la copia instalada, vale como el nombre
+      if (/^[/~$%]/.test(cruda) || /^[A-Za-z]:\//.test(cruda)) return true;
+      const escrita = norm(cruda);
+      if (!escrita.includes('/') || propia === escrita || propia.endsWith(`/${escrita}`) || escrita.endsWith(`/${propia}`)) return true;
+    }
+    return false;
+  };
 }
 
 /** Los ID de las filas de la tabla de pruebas que nombran el archivo `rel`, con la misma regla que ata un archivo. */
