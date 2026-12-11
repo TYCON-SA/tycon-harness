@@ -940,10 +940,11 @@ function horaDe(file) {
   try { return fs.statSync(file).mtimeMs; } catch { return null; }
 }
 
-// ¿Desde `desde` (ms) se lanzó algún revisor en esta sesión o cambió algún archivo de la corrida? Sin hora, no.
-function movidaDesde(desde, marcador, storyId, repoAbs) {
+// ¿Desde `desde` (ms) se lanzó algún revisor en esta sesión o cambió algún archivo de la corrida? Sin hora, no. Con
+// `soloRevisores`, sólo los revisores lanzados.
+function movidaDesde(desde, marcador, storyId, repoAbs, { soloRevisores = false } = {}) {
   if (!desde) return false;
-  if (Object.values((marcador && marcador.filesTouchedAt) || {}).some((v) => v && Number(v.ts) > desde)) return true;
+  if (!soloRevisores && Object.values((marcador && marcador.filesTouchedAt) || {}).some((v) => v && Number(v.ts) > desde)) return true;
   let lineas = [];
   try { lineas = fs.readFileSync(sessionLogPath(), 'utf8').split('\n'); } catch { return false; }
   // revisor = del set (núcleo y paquetes) y no de otra etapa: lo mismo que cuenta el gancho de lanzamientos
@@ -970,7 +971,7 @@ function movidaDesde(desde, marcador, storyId, repoAbs) {
 // `vueltaChica`: el re-loop ya calculó que desde la última vuelta sólo cambiaron textos. Esa vuelta pasa el tope sin firma
 // y no pide la nota de repensar: no es un arreglo que se repite. `sinCodigo`: la vuelta no trae código ni revisores que
 // lanzar; se cierra sola, sin tope, sin firma y sin nota.
-function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = null, vueltaDeMain = false } = {}) {
+function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = null, vueltaDeMain = false, anotarDespues = false } = {}) {
   const rt = require('./rethink.js');
   // La vuelta que vale es la MAYOR entre la que declara quien llama, la que cuenta el marcador (las fotos de iteración
   // guardadas: la última + 1, o el `iter` que lleve alguna) y la de la propia carpeta de la corrida: si ya se sirvió alguna
@@ -1062,12 +1063,16 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   // Una vuelta es un número de iteración que llegó a lanzar revisores (la foto que el arnés toma al lanzar el último).
   // Pedir de nuevo el set de la última vuelta servida, sin que se haya lanzado, es la MISMA vuelta; con sus revisores
   // lanzados, pedirla otra vez es una vuelta nueva: max(declarada, marcador, última servida + 1). También es nueva si desde
-  // que se sirvió se lanzó algún revisor o cambió algún archivo: si no, dejar un revisor sin lanzar repetía la vuelta con
-  // arreglos en el medio. Sin el marcador de esta corrida no hay fotos que mirar (las de otra historia no cuentan): ahí cada
-  // pedido es una vuelta nueva, para que repetir no esquive la nota.
+  // que se sirvió se lanzó algún revisor (una vuelta lanzada a medias). Por debajo del tope, un archivo cambiado sin ningún
+  // revisor lanzado no la hace nueva: nadie revisó nada todavía, y el pedido de otra vez cubre el cambio. En la última
+  // vuelta que el tope permite sí la hace nueva: ahí repetirla con arreglos en el medio sería otra vuelta sin firma, y un
+  // revisor lanzado fuera del registro no se vería. Sin el marcador de esta corrida no hay fotos que mirar (las de otra
+  // historia no cuentan): ahí cada pedido es una vuelta nueva, para que repetir no esquive la nota.
   const rr = require('./review-rounds.js');
   const servidaEn = espejo.last === ultima && espejo.ts ? espejo.ts : (runDir ? horaDe(rt.servedPath(runDir)) : null);
-  const ultimaLanzada = ultima > 0 && (!deEstaCorrida || rr.lanzada(marcador, ultima) || movidaDesde(servidaEn, marcador, storyId, repoAbs));
+  // sin poder leer el tope, del lado seguro: como en la última vuelta permitida
+  const enElTope = (() => { try { return ultima >= rr.tope({ repo: repoAbs, marker: marcador }).value; } catch (_e) { return true; } })();
+  const ultimaLanzada = ultima > 0 && (!deEstaCorrida || rr.lanzada(marcador, ultima) || movidaDesde(servidaEn, marcador, storyId, repoAbs, { soloRevisores: !enElTope }));
   const iter = ultima > 0 ? Math.max(pedida, ultimaLanzada ? ultima + 1 : ultima) : pedida;
   // El tope de vueltas: más allá, sólo una vuelta extra que autorizó una persona.
   const bloqueoDelTope = topeDeVueltas({ args, iter, rr, marcador, runDir, repoAbs, storyId, vueltaChica, sinCodigo, baseIter, vueltaDeMain });
@@ -1091,13 +1096,21 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   } else if (ajena) {
     return `🛑 --run-dir ${ajena} no es la carpeta de corrida de esta story${storyId ? ` (${storyId})` : ''}: quitá --run-dir o pasá la carpeta de .advisors/pipeline-runs/ de esta story.\n`;
   }
-  // Pasó: se anota la vuelta servida en la carpeta de la corrida (la crea si todavía no existe).
+  // Pasó: se anota la vuelta servida en la carpeta de la corrida (la crea si todavía no existe). Con `anotarDespues`, la
+  // anota quien llama recién con la vuelta congelada (anotarVueltaServida): un control que frena antes de lanzar no deja
+  // la vuelta como servida, y repetir el pedido después de arreglarlo no gasta otra firma
   const donde = runDir || (storyId && !ajena ? resolveRunDir(repoAbs, storyId, true, storyAbs, { marker: marcador || null }) : null);
   if (donde) {
-    const anotada = rt.recordServed(donde, iter);
-    if (!anotada.ok) return `🛑 No pude anotar la vuelta ${iter} en la carpeta de la corrida (${rt.servedPath(donde)}): ${anotada.reason}. Sin ese registro la próxima vuelta no se puede contar, y ante la duda no devuelvo el set.\n`;
-    const copia = rt.recordServedMirror({ stateDir: stateDirOf(os.homedir()), runDir: donde, iter, story: storyId, sessionId: resolveSessionId() || null });
-    if (!copia.ok) return `🛑 No pude anotar la vuelta ${iter} en el gates.log de la carpeta de estado: ${copia.reason}. Sin esa copia, borrar served.json bajaría la cuenta, y ante la duda no devuelvo el set.\n`;
+    const anotar = () => {
+      const anotada = rt.recordServed(donde, iter);
+      if (!anotada.ok) return `🛑 No pude anotar la vuelta ${iter} en la carpeta de la corrida (${rt.servedPath(donde)}): ${anotada.reason}. Sin ese registro la próxima vuelta no se puede contar, y ante la duda no devuelvo el set.\n`;
+      const copia = rt.recordServedMirror({ stateDir: stateDirOf(os.homedir()), runDir: donde, iter, story: storyId, sessionId: resolveSessionId() || null });
+      if (!copia.ok) return `🛑 No pude anotar la vuelta ${iter} en el gates.log de la carpeta de estado: ${copia.reason}. Sin esa copia, borrar served.json bajaría la cuenta, y ante la duda no devuelvo el set.\n`;
+      return null;
+    };
+    if (anotarDespues) { estadoPipeline.vueltaPorAnotar = anotar; return null; }
+    const fallo = anotar();
+    if (fallo) return fallo;
   } else {
     // Sin carpeta de corrida no hay dónde contar las vueltas: un `--iter 1` repetido podría ser la tercera. Ante la duda,
     // no se devuelve el set.
@@ -1106,4 +1119,14 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   return null;
 }
 
-module.exports = { filasDeRevisores, lanzamientosDelSet, bloqueDeudas, pasosDeLaVueltaExtra, horaDe, movidaDesde, fotoAlLanzar, topeDeVueltas, cambiosDesdeLoRevisado, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start, lineaDeCobertura };
+/**
+ * Anota la vuelta que `rethinkGate(…, { anotarDespues: true })` dejó pendiente: null si quedó anotada o no había nada que
+ * anotar, o el mensaje de por qué no se pudo (y entonces la vuelta no se lanza).
+ */
+function anotarVueltaServida() {
+  const f = estadoPipeline.vueltaPorAnotar;
+  estadoPipeline.vueltaPorAnotar = null;
+  return typeof f === 'function' ? f() : null;
+}
+
+module.exports = { anotarVueltaServida, filasDeRevisores, lanzamientosDelSet, bloqueDeudas, pasosDeLaVueltaExtra, horaDe, movidaDesde, fotoAlLanzar, topeDeVueltas, cambiosDesdeLoRevisado, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start, lineaDeCobertura };
