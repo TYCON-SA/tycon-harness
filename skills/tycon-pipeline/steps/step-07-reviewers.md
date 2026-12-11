@@ -387,8 +387,9 @@ Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no · preexistentes (SEC-C1, S
 **Lo preexistente lo marca el revisor, no quien arregla.** El arnés lee la parte «preexistentes (…)» del renglón
 (`lib/reported-criticals.js`) y `write-findings` acepta `"deuda": "preexistente"` (con `"disposition": "deferred"`)
 sólo para los hallazgos de ese revisor, hasta cuantos marcó para esa regla, y sólo si el hallazgo cae fuera de lo que
-cambió la historia contra la base de la corrida (`lib/preexisting-scope.js`). Lo demás queda `open`, también cuando la
-base o el diff no se pueden leer. Un crítico preexistente sigue anotado como crítico, aunque el revisor lo nombre sólo
+cambió la historia contra la base de la corrida (`lib/preexisting-scope.js`); un archivo que vive en un repo hermano, contra
+la base de ese hermano (su bifurcación con su rama principal). Lo demás queda `open`, también cuando la base o el diff no
+se pueden leer, o cuando el hermano está parado en su rama principal. Un crítico preexistente sigue anotado como crítico, aunque el revisor lo nombre sólo
 en «preexistentes (…)», y lo decide una persona al cerrar.
 
 **En la vuelta 2 en adelante, el prompt de cada revisor que vuelve trae su veredicto de la vuelta anterior y el detalle

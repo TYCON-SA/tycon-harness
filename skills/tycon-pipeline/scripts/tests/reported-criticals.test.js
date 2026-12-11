@@ -1613,6 +1613,70 @@ test('Preexistentes_SinBaseLegible_NoSeAcepta — sin una base que se pueda leer
   assert.match(out(w), /no pude (leer|comparar)[^\n]*base|base[^\n]*no/i);
 });
 
+/**
+ * El repo de la historia con un hermano declarado (`../publico`): el código de la historia vive en el hermano, en una rama
+ * de nombre igual a la del repo de la historia. En la base del hermano (su bifurcación con main) está `lib/viejo.js` de 6
+ * renglones; la historia, en un commit de su rama, cambia el 5 y agrega `lib/nuevo.js`. En el repo de la historia esos
+ * archivos no existen: es el repo privado adelgazado, con sólo la historia.
+ */
+function labConHermano({ hermanoEnMain = false } = {}) {
+  const l = labConBase();
+  const RAMA = 'wt/juguete';
+  l.git('checkout', '-qb', RAMA);
+  fs.mkdirSync(path.join(l.repo, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(l.repo, '.tycon', 'advisors.yaml'), 'evidence:\n  companion_repos:\n    - ../publico\n');
+  // `base` de labConBase es el commit: la carpeta del juguete es la de arriba del repo
+  const pub = path.join(path.dirname(l.repo), 'publico');
+  fs.mkdirSync(path.join(pub, 'lib'), { recursive: true });
+  const gp = (...a) => execFileSync('git', ['-C', pub, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a], { stdio: 'ignore', env: GIT_ENV });
+  gp('init', '-q', '-b', 'main'); gp('config', 'user.email', 'noreply@example.com'); gp('config', 'user.name', 'lab');
+  const viejo = ['uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'].map((x) => `// ${x}`);
+  fs.writeFileSync(path.join(pub, 'lib', 'viejo.js'), viejo.join('\n') + '\n');
+  gp('add', '.'); gp('commit', '-qm', 'base del público');
+  if (!hermanoEnMain) gp('checkout', '-qb', RAMA);
+  viejo[4] = '// CINCO DE LA HISTORIA';
+  fs.writeFileSync(path.join(pub, 'lib', 'viejo.js'), viejo.join('\n') + '\n');
+  fs.writeFileSync(path.join(pub, 'lib', 'nuevo.js'), '// nuevo\n');
+  gp('add', '.'); gp('commit', '-qm', 'lo de la historia');
+  return { ...l, pub };
+}
+
+// 🔴 Falla con: cotejar un archivo del repo hermano contra la base del repo de la historia. Con la historia en un repo
+// y el código en su hermano, un renglón viejo del hermano queda abierto como «no estaba en la base: lo agregó la
+// historia», porque el repo de la historia no tiene ese archivo. Se coteja contra la base del repo donde vive: su
+// bifurcación con main
+test('Preexistentes_ArchivoDelHermano_ContraLaBaseDelHermano @T-765 — lo de un hermano se coteja con la base del hermano', () => {
+  const l = labConHermano();
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 5 }]));
+  const w = l.writeFindings([PRE('lib/viejo.js', 2), PRE('lib/viejo.js:2', null), PRE('lib/viejo.js', 5), PRE('lib/nuevo.js', 1),
+    PRE('../publico/lib/viejo.js', 3)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.file, f.line || null, f.disposition]), [
+    ['lib/viejo.js', 2, 'deferred'], // en la base del hermano y fuera del cambio: preexistente
+    ['lib/viejo.js:2', null, 'deferred'], // el renglón pegado a la ruta, igual
+    ['lib/viejo.js', 5, 'open'], // el renglón que la historia cambió en el hermano
+    ['lib/nuevo.js', 1, 'open'], // lo agregó la historia en el hermano
+    ['../publico/lib/viejo.js', 3, 'deferred'], // la ruta con el hermano adelante
+  ]);
+  assert.match(out(w), /lib\/viejo\.js:5 lo cambió la historia/);
+  assert.match(out(w), /lib\/nuevo\.js no estaba en la base/);
+});
+
+// 🔴 Falla con: tomar como base de un hermano parado en su rama principal la bifurcación con main, que ahí es la punta:
+// lo commiteado por la historia parecería viejo. Ante la duda, es nuevo
+test('Preexistentes_HermanoEnSuRamaPrincipal_NoSeAcepta @T-765 — sin una rama propia del hermano no hay base que separe lo de la historia', () => {
+  const l = labConHermano({ hermanoEnMain: true });
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 1 }]));
+  const w = l.writeFindings([PRE('lib/viejo.js', 2)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.disposition, f.deuda || null]), [['open', null]]);
+  assert.match(out(w), /rama principal/);
+});
+
 test('Preexistentes_PendienteVencido_AvisaSinRomperLaCI — vencido, avisa en todas las corridas y frena sólo en la programada', () => {
   const v = vencimientoDelPendiente;
   const p = { motivo: 'su examen necesita la herramienta de memoria', vence: '2026-12-31' };
