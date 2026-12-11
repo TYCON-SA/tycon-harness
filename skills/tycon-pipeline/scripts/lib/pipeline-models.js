@@ -108,11 +108,78 @@ function orgDeepReview(opts = {}) {
   }
 }
 
-/** Lo que la línea de comandos le pasa a las funciones que deciden: la configuración y el pedido de la corrida. */
+/** Lo que la línea de comandos le pasa a las funciones que deciden: la configuración, el pedido y el modo de la corrida. */
 function conModelosDeLaCorrida(args) {
   const politica = orgDeepReview();
-  return { ...args, orgModels: orgModels(), modelRequests: pedidosDeModelos(readSessionMarker()), orgDeepReview: politica.value, orgDeepReviewProblem: politica.problem,
-    ...revisionDeLaOrganizacion() };
+  const marker = readSessionMarker();
+  return { ...args, orgModels: orgModels(), modelRequests: pedidosDeModelos(marker), orgDeepReview: politica.value, orgDeepReviewProblem: politica.problem,
+    modo: modoDeLaCorrida(marker), ...revisionDeLaOrganizacion() };
+}
+
+/**
+ * El modo de trabajo de la corrida de esta sesión, para los lanzamientos (lib/step-runners.js): `{ copia, tool,
+ * effortRequest, marker }`, o null sin modo (todo como hoy). La copia sale del registro aceptado de la rama y vale sólo
+ * con la huella del marcador. La lee sólo la línea de comandos. Nunca tira.
+ */
+function modoDeLaCorrida(marker = readSessionMarker(), opts = {}) {
+  if (!marker || !marker.workMode) return null;
+  // el modo estaba aceptado y no se puede usar: se dice una vez por corrida (la corrida lanza como hoy)
+  const avisar = (texto) => avisarUnaVez(marker, 'mode:unreadable', texto);
+  try {
+    const SR = require('./step-runners.js');
+    const copia = SR.copiaDeLaCorrida(marker, { ...opts, onProblem: avisar });
+    if (!copia) return null;
+    const er = marker.effortRequest && marker.effortRequest.value === 'max' ? 'max' : null;
+    const prov = proveedorDeLaMaquina(opts);
+    if (prov.problem) avisarUnaVez(marker, 'mode:provider-unreadable', `no pude leer el proveedor de modelos de la máquina (${prov.problem}): tomo la herramienta por su sesión (Codex o Claude Code), y Cursor no se reconoce`);
+    return { copia, tool: SR.toolOf({ env: opts.env || process.env, provider: prov.provider }), effortRequest: er, marker };
+  } catch (e) {
+    avisar(`el modo «${marker.workMode.nombre || marker.workMode.id}» está en el marcador, pero no pude prepararlo (${String((e && e.message) || e).split('\n')[0]}): los lanzamientos van como hoy`);
+    return null;
+  }
+}
+
+/** Un aviso de la corrida por la salida de error, una sola vez por corrida (la clave queda en `modelsWarned`). Nunca tira. */
+function avisarUnaVez(marker, key, texto) {
+  try {
+    if (Array.isArray(marker && marker.modelsWarned) && marker.modelsWarned.includes(key)) return;
+    process.stderr.write(`⚠️  ${texto}\n`);
+    if (marker) { marker.modelsWarned = [...(marker.modelsWarned || []), key]; anotarModelosAvisados([key]); }
+  } catch (_) { /* un aviso que no sale no frena la corrida */ }
+}
+
+/**
+ * El proveedor de modelos de la máquina (`cursor` lo dice la máquina a mano: no se detecta solo): `{ provider, problem }`.
+ * Sin lector o sin declarar, `provider: null` sin problema; un lector que falla lo dice en `problem`. Nunca tira.
+ */
+function proveedorDeLaMaquina(opts = {}) {
+  try {
+    const env = opts.env || process.env;
+    const dir = require('./harness-path.js').rutaArnesHook({ env, home: opts.home }).dir;
+    const lector = dir ? path.join(dir, 'scripts', 'lib', 'tycon-config.js') : null;
+    if (!lector || !fs.existsSync(lector)) return { provider: null, problem: null };
+    const r = require(lector).modelProvider({ env, home: opts.home }) || {};
+    return { provider: r.provider || null, problem: r.problem || null };
+  } catch (e) { return { provider: null, problem: String((e && e.message) || e).split('\n')[0] }; }
+}
+
+/**
+ * Anota los lanzamientos de una corrida con modo en `models-launched.jsonl` de su carpeta de la ejecución. Sin modo no
+ * escribe nada. Un archivo que no se puede escribir se dice en la salida de error: el pedido diría «sin lanzamientos».
+ */
+function anotarLanzamientos(modo, launches) {
+  if (!modo || !modo.marker || !launches || !launches.length) return;
+  const m = modo.marker;
+  try {
+    const repo = path.resolve(m.repoPath);
+    const storyAbs = typeof m.storyPath === 'string' && m.storyPath ? (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(repo, m.storyPath)) : undefined;
+    const runDir = require('./run-dir.js').resolveRunDir(repo, String(m.storyId), true, storyAbs, { marker: m });
+    const SR = require('./step-runners.js');
+    const err = SR.writeLaunches(runDir, launches.map(SR.launchRow));
+    if (err) process.stderr.write(`⚠️  no pude anotar los lanzamientos del modo (${err}): el pedido va a decir «sin lanzamientos anotados»\n`);
+  } catch (e) {
+    process.stderr.write(`⚠️  no pude anotar los lanzamientos del modo (${String((e && e.message) || e).split('\n')[0]})\n`);
+  }
 }
 
 /**
@@ -253,4 +320,4 @@ function equivalenciasDeModelos() {
   catch (_) { return {}; }
 }
 
-module.exports = { orgModels, orgDeepReview, revisionDeLaOrganizacion, computeModelHint, pedidosDeModelos, conModelosDeLaCorrida, decirModelos };
+module.exports = { orgModels, orgDeepReview, revisionDeLaOrganizacion, computeModelHint, pedidosDeModelos, conModelosDeLaCorrida, decirModelos, modoDeLaCorrida, anotarLanzamientos };

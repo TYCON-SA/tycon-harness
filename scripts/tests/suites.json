@@ -4651,6 +4651,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.13, tanda a: el nivel y el esfuerzo de cada paso del modo (tycon-pipeline/scripts/lib/step-runners.js). Quién hace cada paso por herramienta, el nivel y el esfuerzo de cada lanzamiento con la excepción del revisor y el pedido de la corrida, el techo de esfuerzo, el máximo que pide el dev, lo anotado en la carpeta de la ejecución y en el gancho, y sin modo todo como hoy. Con los guiones reales en una casa de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/step-runners.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.14, tanda a: las acciones extra antes y después de un paso (tycon-pipeline/scripts/lib/extra-actions.js). La acción en su paquete, sólo los paquetes activos, cuándo corre (antes del Arranque, al cerrar un paso, antes del que sigue), «frena si falla», el freno de edición antes de Programar, qué es fallar, el contexto y la salida, el cambio de modo a mitad, el renglón del pedido, la guía, el ejemplo y `try`. Con los guiones reales en una casa de prueba.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/extra-actions.test.js",

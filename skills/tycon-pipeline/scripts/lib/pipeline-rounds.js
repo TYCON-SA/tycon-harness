@@ -7,9 +7,9 @@
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
 const { STEPS_TABLE, at, companionLib, deriveStoryId, estadoPipeline, fs, logGate, os, path, readSessionMarker, resolveRunDir, sessionIdFileKey, stateDirOf } = require('./pipeline-shared.js');
-const { PRECHEQUEO, aplicarModelosDeRevisores, buildAdvisorContext, cambiosDesdeLoRevisado, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
+const { PRECHEQUEO, aplicarModelosDeRevisores, filasDeRevisores, lanzamientosDelSet, buildAdvisorContext, cambiosDesdeLoRevisado, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
 const { MECH_NUNCA_SACA, advisorAffectedByDelta, aplicarDecisionValidador, computeAdvisorSet, computeMechDiscount, readSessionMarkerStrict, revisoresPorConfirmar, salidaGrande, sumarPorConfirmar } = require('./pipeline-advisor-set.js');
-const { conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
+const { anotarLanzamientos, conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
 const honesty = require('./ledger-honesty.js');
 
 /**
@@ -850,7 +850,10 @@ function cmdSmartReloop(cmd, args) {
     for (const r of Object.keys(result.reviewer_models)) if (!(result.rerun || []).includes(r)) delete result.reviewer_models[r];
   }
   decirModelos(result, conModelos.orgModels, avisosModelos);
-  logStep5Start(result.rerun, { mode: result.mode, iter: args.iter, story: args.story ? deriveStoryId(path.resolve(args.repo || '.', args.story)) : ((readSessionMarker() || {}).storyId || null), repo: path.resolve(args.repo || '.'), context_file: result.context_file, context_file_overrides: result.context_file_overrides });
+  // con modo de trabajo, lo que se le da a cada revisor que vuelve queda en la carpeta de la ejecución
+  anotarLanzamientos(conModelos.modo, filasDeRevisores(result, conModelos.modo, result.rerun || []));
+  logStep5Start(result.rerun, { mode: result.mode, iter: args.iter, story: args.story ? deriveStoryId(path.resolve(args.repo || '.', args.story)) : ((readSessionMarker() || {}).storyId || null), repo: path.resolve(args.repo || '.'), context_file: result.context_file, context_file_overrides: result.context_file_overrides,
+    ...lanzamientosDelSet(result, conModelos.modo, result.rerun || []) });
   salidaGrande(JSON.stringify(result, null, 2) + '\n', 0);
   return;
 }

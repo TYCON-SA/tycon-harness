@@ -272,8 +272,14 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // registro en la CI: detrás de su propia fecha, MODE_GATE_FROM, que nace en null)
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
   const PORTON = 'scripts/lib/work-mode-gate.js';
-  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', PORTON, RUN_MODE].sort(), 'leen los modos el registro de la elección, la corrida y el portón del modo (salvo los que sólo los anotan)');
+  // step-runners.js lee de work-modes.js sólo la tabla de pasos (MODE_STEPS); el modo de la corrida lo toma de
+  // run-mode.js (`modeOf`), es decir del registro aceptado
+  const STEP_RUNNERS = 'skills/tycon-pipeline/scripts/lib/step-runners.js';
+  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo y quién hace cada paso (salvo los que sólo los anotan)');
   assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).MODE_GATE_FROM, null, 'el portón del modo está apagado de fábrica');
+  const sr = fs.readFileSync(path.join(ROOT, STEP_RUNNERS), 'utf8');
+  assert.match(sr, /require\('\.\/run-mode\.js'\)\.modeOf\(/, 'step-runners.js toma el modo de la corrida del registro, por run-mode.js');
+  assert.ok(!/readModes\(/.test(sr), 'step-runners.js no lee los modos de la organización');
   // las tres entradas del encargo, la constancia de Codex que la persona da en su terminal, la corrida y el portón del
   // modo (que usa el renglón y la tabla de claves del registro, detrás de su fecha)
   const entradas = ['scripts/lib/harness-sign.js', 'scripts/tools/coordination.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js'];

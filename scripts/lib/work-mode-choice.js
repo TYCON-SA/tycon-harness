@@ -476,6 +476,7 @@ function prLine(o = {}) {
     lines.push(renglonDe(r));
     const sin = pasosQueNoTiene(r.copia);
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
+    lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
   const tandas = vig.map((r) => r.tanda);
   lines.push(...lineasDelNucleo({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
@@ -485,6 +486,85 @@ function prLine(o = {}) {
     lines.push(...lineasDeAcciones({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), cuando: EA.cuando }));
   }
   return { code: 0, lines };
+}
+
+const tandaDe = (x) => (x == null ? null : String(x));
+
+/**
+ * ¿La historia del marcador `m` es de esta rama? Con la historia dentro de `repo`, la rama la cambió contra su base (o
+ * la creó sin commitear). Con la historia en otro repo, o sin base, no se puede mirar desde acá: cuenta.
+ */
+function historiaDeLaRama(repo, m, base) {
+  const sp = typeof m.storyPath === 'string' && m.storyPath ? (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(repo, m.storyPath)) : null;
+  if (!sp) return true;
+  const rel = path.relative(repo, real(sp));
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return true;
+  const b = baseDe(repo, base);
+  if (!b) return true;
+  const cambio = git(repo, ['diff', '--name-only', b, '--', rel]);
+  const nueva = git(repo, ['ls-files', '--others', '--exclude-standard', '--', rel]);
+  // git que no contesta: no se sabe, y cuenta (ante la duda, el renglón muestra lo de la corrida más reciente)
+  if (cambio == null || nueva == null) return true;
+  return Boolean(String(cambio).trim() || String(nueva).trim());
+}
+
+/**
+ * El bloque «Modelo y esfuerzo:» de un registro: lo que se lanzó en la última ejecución de la rama, de
+ * `models-launched.jsonl` de la carpeta que nombra el marcador vivo de esa rama, cruzado con el registro del gancho de
+ * esa sesión (skills/tycon-pipeline/scripts/lib/step-runners.js `prBlock`). Los marcadores son por sesión: se busca el
+ * más reciente con el repo y la huella del modo del registro. Sin marcador o sin lanzamientos, cada paso de agente dice
+ * «sin lanzamientos anotados»; si el archivo no se pudo leer, «no medido» con el motivo. Nunca tira.
+ */
+function modeloYEsfuerzo({ repo, reg, casa, base }) {
+  try {
+    const SR = require(path.join(LIB, 'step-runners.js'));
+    const dir = stateDir(casa);
+    let marker = null;
+    let sid = null;
+    let nombres = [];
+    // lo que no se pudo leer (que no sea «no está»): sin el marcador de la rama, «sin lanzamientos» sería mentira
+    const ilegibles = [];
+    const noEsta = (e) => e && e.code === 'ENOENT';
+    try { nombres = fs.readdirSync(path.join(dir, 'active')).filter((f) => f.endsWith('.json')); } catch (e) {
+      nombres = [];
+      if (!noEsta(e)) ilegibles.push(`no pude leer la carpeta de marcadores (${e.code || e.message})`);
+    }
+    let marcadoresRotos = 0;
+    for (const f of nombres) {
+      let m;
+      try { m = JSON.parse(fs.readFileSync(path.join(dir, 'active', f), 'utf8')); } catch (e) { if (!noEsta(e)) marcadoresRotos += 1; continue; }
+      if (!m || !m.workMode || m.workMode.huella_modo !== reg.huella_modo || !m.repoPath || real(m.repoPath) !== repo) continue;
+      // la misma tanda que el registro, y una historia que esta rama tocó: dos tandas con el mismo modo, o el marcador
+      // viejo de otra historia en el mismo checkout, no prestan sus lanzamientos
+      if (tandaDe(m.workMode.tanda) !== tandaDe(reg.tanda) || !historiaDeLaRama(repo, m, base)) continue;
+      const cuando = Date.parse(m.lastTouch || m.startedAt || '') || 0;
+      if (!marker || cuando >= (Date.parse(marker.lastTouch || marker.startedAt || '') || 0)) { marker = m; sid = f.replace(/\.json$/, ''); }
+    }
+    if (!marker && marcadoresRotos) ilegibles.push(marcadoresRotos === 1 ? '1 marcador de ejecución ilegible' : `${marcadoresRotos} marcadores de ejecución ilegibles`);
+    let rows = [];
+    let problem = null;
+    let hookLines = [];
+    if (marker) {
+      const storyAbs = typeof marker.storyPath === 'string' && marker.storyPath ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(repo, marker.storyPath)) : undefined;
+      const runDir = require(path.join(LIB, 'run-dir.js')).resolveRunDir(repo, String(marker.storyId), false, storyAbs, { marker });
+      if (runDir) ({ rows, problem } = SR.readLaunches(runDir));   // problem: el archivo está y no se leyó entero
+      try {
+        hookLines = fs.readFileSync(path.join(dir, 'advisor-runs', `${sid}.jsonl`), 'utf8').split('\n').filter(Boolean)
+          .map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean);
+      } catch (e) {
+        hookLines = [];
+        // sin el registro del gancho, lo lanzado sale de lo que dio el arnés, sin el cruce
+        if (!noEsta(e)) ilegibles.push(`no pude leer el registro del gancho (${e.code || e.message}): sin el cruce con lo que vio`);
+      }
+    }
+    problem = [problem, ...ilegibles].filter(Boolean).join('; ') || null;
+    const conHerramienta = rows.filter((x) => x && x.herramienta);
+    // la herramienta sale de lo lanzado; sin lanzamientos no se sabe, y no se toma la de quien arma el renglón
+    const tool = conHerramienta.length ? conHerramienta[conHerramienta.length - 1].herramienta : null;
+    return SR.prBlock({ copia: reg.copia, tool, rows, hookLines, problem });
+  } catch (e) {
+    return [`Modelo y esfuerzo: no medido (${String((e && e.message) || e).split('\n')[0]})`];
+  }
 }
 
 /**
