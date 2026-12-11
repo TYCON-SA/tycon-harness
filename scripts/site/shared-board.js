@@ -807,7 +807,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
   };
 
   /** La lectura: las filas, «Te toca», la base, el próximo número y la hora del último cambio; anota la foto del día. */
-  async function leer(todo, tz) {
+  async function leer(todo, tz, quien = null) {
     const raw = sinPedidos(todo.raw);
     await anotarFoto(todo.raw.pendientes, tz);
     const meta = B.metaOf(raw) || {};
@@ -817,7 +817,22 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       ...(meta.teTocaDesde && typeof meta.teTocaDesde === 'object' && !Array.isArray(meta.teTocaDesde) ? { teTocaDesde: meta.teTocaDesde } : {}),
       ...(typeof meta.pronosticoDesde === 'string' ? { pronosticoDesde: meta.pronosticoDesde } : {}),
     };
-    return ok({ filas: raw.pendientes, teToca: Array.isArray(meta.teToca) ? meta.teToca : [], ...extra, base: baseDe(todo.raw), proximo: `T-${todo.numbers.ultimo + 1}`, dados: todo.numbers.dados, ultimoCambio: Number.isFinite(hora) ? new Date(hora).toISOString() : null, campos: B.FIELDS });
+    return ok({ filas: raw.pendientes, teToca: Array.isArray(meta.teToca) ? meta.teToca : [], ...extra, base: baseDe(todo.raw), proximo: `T-${todo.numbers.ultimo + 1}`, dados: todo.numbers.dados, ultimoCambio: Number.isFinite(hora) ? new Date(hora).toISOString() : null, campos: B.FIELDS, ...arnesesParaLeer(quien) });
+  }
+
+  // la versión del arnés de cada oficina que ve la persona de la clave, de quien las tiene (el centro de las oficinas:
+  // live-hub.js): `board.js check` nombra con ella las máquinas atrasadas (T-718). Sin centro, la lectura sale sin ella
+  // (como la de un sitio de antes); si el centro falla, lo dice `arnesesNoSe`, para que check no lo tome por un sitio viejo
+  let arneses = null;
+  const ARNESES_NO_SE = 'el sitio no pudo leer las oficinas';
+  function arnesesParaLeer(quien) {
+    if (!arneses) return {};
+    try {
+      const l = arneses(quien);
+      if (Array.isArray(l)) return { arneses: l };
+      log('tablero: las versiones de las oficinas no vinieron como una lista');
+    } catch (e) { log(`tablero: no pude leer las versiones de las oficinas (${e.message})`); }
+    return { arnesesNoSe: ARNESES_NO_SE };
   }
 
   /**
@@ -894,7 +909,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
         return falla(500, 'disco', `no pude leer el tablero (${e.code || e.message})`);
       }
       if (todo.estado !== 'cargado') return ESTADOS[todo.estado]();
-      if (comando === 'read') return leer(todo, cuerpo.zona);
+      if (comando === 'read') return leer(todo, cuerpo.zona, quien);
       if (comando === 'photos') {
         await anotarFoto(todo.raw.pendientes, cuerpo.zona);
         try { return ok({ fotos: (await leerJson(f.fotos)).valor || {} }); } catch (e) { return falla(500, 'disco', `no pude leer las fotos (${e.code || e.message})`); }
@@ -966,7 +981,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     return p;
   }
 
-  return { atender, yaVista, vista, alCambiar: (fn) => { alCambiarFns.add(fn); }, conDisco: Boolean(dir) };
+  return { atender, yaVista, vista, alCambiar: (fn) => { alCambiarFns.add(fn); }, conArneses: (fn) => { arneses = typeof fn === 'function' ? fn : null; }, conDisco: Boolean(dir) };
 }
 
 module.exports = { crearTableroCompartido, sinPedidos, baseDe, hechosDe };

@@ -144,9 +144,29 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
 
-**Quién la usa:** `pipeline.js start`, `marker.js adhoc set`, `coordination.js open` y `harness.js sign work-mode`, detrás de `LIVE`.
+**Quién la usa:** las entradas, detrás de `LIVE`; `choose`, `record-process` y `copy-to`, detrás de la fase de `work-mode-gate.js`.
 
-**Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
+**Dónde se prueba:** `scripts/tests/work-mode-choice.test.js`, `ci-gate-work-mode.test.js`, `coordination-mode-choice.test.js`, `owner-approvals.test.js`, `work-modes.test.js` y `story-gate.test.js`
+
+## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
+
+**Qué es:** El modo de trabajo de cada pedido en el portón de CI: verifica sin la máquina los registros que el pedido agrega, muestra el modo, compara la línea del pedido y dice qué deja de pedir el modo. **Apagado:** `MODE_GATE_FROM` es `null`.
+
+**Por qué existe:** Para que ningún pedido entre con un modo que nadie eligió.
+
+**Quién la usa:** `tycon-ci-gate.js`, `signed-record-approval.js` y `work-mode-choice.js`.
+
+**Dónde se prueba:** `ci-gate-work-mode.test.js`, `signed-record-approval-ci.test.js` y el banco (`porton-modo-registro-falso.json`)
+
+## scripts/lib/work-priority.js — la prioridad de un modo
+
+**Qué es:** Lee las fichas de un modo con prioridad (una por cambio y tanda, otra por tarea sin sesión, 12 horas cada una): si una sesión o un pedido tiene prioridad y qué tareas esperan. **Apagado:** sin fichas (`LIVE` en `false`), todo como siempre.
+
+**Por qué existe:** Para que una urgencia vaya primero en la próxima sesión, el turno pesado, la cola de main y el freno de un pedido por repo, sin cortar lo que ya corre.
+
+**Quién la usa:** `coordination.js`, `heavy-turn.js`, `stuck-pr-notice.js` y `pr-one-per-repo-guard.js`.
+
+**Dónde se prueba:** `work-priority.test.js`, `coordination-notice.test.js`, `heavy-turn.test.js`, `stuck-pr-notice.test.js`, `pr-one-per-repo-guard.test.sh` y el caso del banco `pr-uno-por-repo-prioridad-espera.json`
 
 ## skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo
 

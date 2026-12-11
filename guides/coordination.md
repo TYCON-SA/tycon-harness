@@ -496,6 +496,40 @@ MacBook a carga 100. Qué hacer: preguntá en las sesiones quién los lanzó; si
 pids de la línea. En Mac no cuentan los del sistema ni los de una app, que también tienen padre 1. Si no se pueden
 medir, dice «no medido».
 
+## La prioridad de un modo
+
+**Apagada hasta que salgan los modos de trabajo.** Un modo del perfil con `priority: true` (de fábrica, Urgencia) hace
+que su trabajo pase primero. La prioridad sale de la elección del dev: el registro del modo de cada cambio, o el click en
+el cuadro de `propose-modes` para una tarea que todavía no tiene sesión. Vale 12 horas desde la elección. Manda en
+cuatro lugares:
+
+- **La próxima sesión.** `open` sólo abre la tarea con prioridad más vieja (`open --mode-choice <id>`); en el tope, dice
+  que va primero cuando se libere un lugar. El aviso la nombra. Una tarea que ya no hace falta se descarta con
+  `coordination.js drop-mode-task <id> --why "<por qué>"`, que queda anotado. Cuentan sólo las tareas de la coordinadora
+  designada de ahora, y sólo ella las abre o las descarta: otra sesión no abre nada mientras una espera. Las de otra
+  coordinadora no frenan; sin designada, ninguna frena y vencen solas.
+- **El turno pesado.** El «arrancá» y la reserva sólo van para la sesión con prioridad más vieja de la fila; el turno del
+  pase adversarial también. Una sesión con prioridad que debe su pase y lleva una hora quieta cede el turno, como las
+  otras esperas: no pierde la prioridad, y cuando vuelve a moverse recupera el primer lugar. La hora corre sólo con el
+  turno libre para ella: esperar a que termine otra no le cuenta.
+- **La cola de main** (los repos que declara el arnés). Un pedido con prioridad listo se avisa ya, sin esperar los 10
+  minutos, y los demás de su repo esperan a que entre. Nunca salta al frente de la cola ni saca a nadie: entra detrás de
+  lo que ya corre. Si lleva una hora listo sin entrar, deja de retener a los demás y se dice.
+- **Un pedido a la vez por repo** (con el freno prendido). Si a una sesión con prioridad la frena una construcción, anota
+  su espera; hasta que abra el suyo, ninguna otra abre un pedido en ese repo. La espera vence a la hora.
+
+Lo que ya corre no se corta: una sesión abierta, una suite con turno, un pase en vuelo, un pedido en la cola, una
+construcción. Dos con prioridad: va la de elección más vieja.
+
+**Lo que no protege:**
+
+- Un pedido que una persona encola a mano entra cuando ella lo encola.
+- Sin coordinadora viva no hay fila de sesiones ni turno pesado: la prioridad sólo manda en la cola de main y en el freno
+  de un pedido por repo.
+- La cola de main sólo mira los repos que declara el arnés: en un repo de producto, la prioridad manda en el freno de un
+  pedido por repo, no en la cola.
+- Una sesión reabierta sobre la rama de un cambio con prioridad la conserva hasta 12 horas desde la elección.
+
 ## Las revisiones automáticas: qué hace la coordinadora
 
 Cuándo corre cada revisión lo dice la configuración de la organización (`guides/automatic-reviews.md`). En cada

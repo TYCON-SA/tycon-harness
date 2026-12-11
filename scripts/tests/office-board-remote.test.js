@@ -883,6 +883,68 @@ test('T29 BoardRemote_Check_RecuerdaElArnesAlDia — @fix-T-650 @story-8.342 @ac
   } finally { await sitio.cerrar(); }
 });
 
+test('T718c BoardRemote_Check_NombraLasMaquinasAtrasadas @t-718', async () => {
+  // 🔴 mutación: check sin nombres (sólo el recordatorio), una máquina al día contada como atrasada, la comparación de
+  // versiones por texto (2026.12.10.3 < 2026.12.05.49 como texto), o un sitio viejo que sale como «todas al día»
+  const sitio = await sitioDePrueba();
+  try {
+    sembrar(sitio.dataDir, [F1]);
+    const m = maquina(sitio);
+    sitio.tablero.conArneses(() => [
+      { maquina: 'maq-vieja', version: '2026.12.01.3', conectada: true },
+      { maquina: 'maq-muda', version: null, conectada: false },
+      { maquina: 'maq-nueva', version: '2026.12.10.3', conectada: true },
+      { maquina: 'maq-justa', version: BR.VERSION_MINIMA_COMPARTIDO, conectada: true },
+    ]);
+    const r = await correr(m, sitio.base, ['check']);
+    assert.strictEqual(r.code, 0, r.texto);
+    assert.match(r.texto, /1 máquina\(s\) con el arnés de antes del tablero compartido \(anterior a 2026\.12\.05\.49\).*maq-vieja \(2026\.12\.01\.3\)/);
+    // sin versión, las dos causas posibles: un arnés de antes (las anteriores a la mínima están acá) o sin estado de instalación
+    assert.match(r.texto, /1 máquina\(s\) no mandan la versión del arnés en su foto: o tienen un arnés de antes de que la foto la mande \(si es anterior a 2026\.12\.05\.49, sigue mandando las filas del tablero en su foto\) o no tienen estado de instalación\. Revisá su arnés: maq-muda, sin conexión/);
+    assert.doesNotMatch(r.texto, /maq-nueva|maq-justa/, 'las que están al día no se nombran');
+    // todas al día: lo dice
+    sitio.tablero.conArneses(() => [{ maquina: 'maq-nueva', version: '2026.12.10.3', conectada: true }]);
+    assert.match((await correr(m, sitio.base, ['check'])).texto, /✅ las 1 máquina\(s\) con oficina que ves en el sitio tienen el arnés al día/);
+    // ninguna oficina a la vista: no es «todas al día», y dice por qué puede ser
+    sitio.tablero.conArneses(() => []);
+    const vacia = (await correr(m, sitio.base, ['check'])).texto;
+    assert.match(vacia, /no veo ninguna oficina con foto en el sitio \(no hay, o la regla de visibilidad de las oficinas no te deja ver las de otras personas\)/);
+    assert.doesNotMatch(vacia, /✅/);
+    // más de 200: dice cuántas no entraron, contando sólo las que tienen forma (una entrada rota no es una oficina)
+    sitio.tablero.conArneses(() => [...Array.from({ length: 10 }, () => ({ version: '2026.12.10.3' })), ...Array.from({ length: 240 }, (_, i) => ({ maquina: `maq-${i}`, version: '2026.12.10.3', conectada: true }))]);
+    const muchas = (await correr(m, sitio.base, ['check'])).texto;
+    assert.match(muchas, /y 40 oficina\(s\) más que no entran en la lista: no las revisé/);
+    // el centro de las oficinas falla: no es un sitio viejo
+    sitio.tablero.conArneses(() => { throw new Error('roto'); });
+    const rota = (await correr(m, sitio.base, ['check'])).texto;
+    assert.match(rota, /el sitio no pudo leer la versión del arnés de las oficinas en esta lectura/);
+    assert.doesNotMatch(rota, /todavía no dice la versión|✅/);
+    // un sitio que todavía no devuelve las versiones: el recordatorio de siempre, y que no sabe cuáles
+    sitio.tablero.conArneses(null);
+    const viejo = (await correr(m, sitio.base, ['check'])).texto;
+    assert.match(viejo, /todas las máquinas tienen que tener el arnés al día/);
+    assert.match(viejo, /el sitio todavía no dice la versión del arnés de cada máquina: no sé cuáles están atrasadas/);
+    assert.doesNotMatch(viejo, /✅/);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T718d BoardRemote_Arneses_SoloConLaFormaEsperada @t-718', () => {
+  // 🔴 mutación: guardar en la copia lo que diga el sitio sin mirar la forma (un nombre que no es texto, una versión
+  // cualquiera que después se compara)
+  assert.deepStrictEqual(BR.arnesesDe([{ maquina: 'a', version: '2026.12.10.1' }, { maquina: 5 }, null, { maquina: 'b', version: '1.2.3', conectada: false }, { maquina: 'x'.repeat(5000) }]),
+    [{ maquina: 'a', version: '2026.12.10.1', conectada: false }, { maquina: 'b', version: null, conectada: false }], 'sin `conectada: true`, no se da por conectada');
+  assert.strictEqual(BR.arnesesDe(Array.from({ length: 500 }, (_, i) => ({ maquina: `m${i}` }))).length, 200);
+  assert.strictEqual(BR.versionAnterior('2026.12.05.48', '2026.12.05.49'), true);
+  assert.strictEqual(BR.versionAnterior('2026.12.05.49', '2026.12.05.49'), false);
+  assert.strictEqual(BR.versionAnterior('2026.12.10.3', '2026.12.05.49'), false);
+  assert.strictEqual(BR.versionAnterior('2027.01.01.1', '2026.12.05.49'), false);
+  assert.strictEqual(BR.versionAnterior('2026.11.30.99', '2026.12.05.49'), true, 'un mes menor del mismo año');
+  // lo que no entró en la lista se dice, y no hay ✅ sin aclararlo
+  const fuera = BR.lineasDeArneses([{ maquina: 'a', version: '2026.12.10.1', conectada: true }], { fuera: 3 });
+  assert.ok(fuera.some((l) => /y 3 oficina\(s\) más que no entran en la lista: no las revisé/.test(l)), fuera.join('\n'));
+  assert.strictEqual(BR.versionAnterior('otra', '2026.12.05.49'), null);
+});
+
 test('T-731R1 SitioViejo_NoRecibeLosCamposNuevos @t-731 — sin «campos» en la lectura, corto y falta no viajan y se dice; con ellos, viajan', async () => {
   const sitio = await sitioDePrueba();
   try {
