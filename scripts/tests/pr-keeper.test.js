@@ -91,7 +91,7 @@ test('PrKeeper_Notices_BehindAndCodeql', async () => {
     refresh: conFoto(w, [pr(9, { mergeStatus: 'BEHIND', codeScanning: { estado: 'rojo', motivo: 'una alerta abierta' } })]) });
   const lineas = K.takeNotices({ home: w.home });
   assert.match(lineas[0], /pedido 9 \(harness\) le falta lo último de su destino: traé main a su rama · wt\/9$/);
-  assert.match(lineas[1], /pedido 9 \(harness\) tiene su análisis de seguridad en rojo \(una alerta abierta\)/);
+  assert.match(lineas[1], /pedido 9 \(harness\) tiene su análisis de CodeQL en rojo \(una alerta abierta\)/);
 });
 
 test('PrKeeper_DraftOrBot_NoNotice', async () => {

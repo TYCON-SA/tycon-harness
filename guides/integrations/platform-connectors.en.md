@@ -263,6 +263,7 @@ merges it; checks that do not finish in time are `no_medido`, never «it went in
 | `deployments.read` | `entrada` (the pipeline or repo, its stages, the environment) and `entorno` | the deployments of that environment |
 | `branch-rules.read` | optional `branch` (if not, the repo's main branch) | `branch` and `approval`: that branch's minimum approval rule (`enabled`, `blocking`, `minimum`, `creatorVoteCounts`, `resetOnSourcePush`), or `null` if it has none; with several, the one that is missing the least |
 | `security-alerts.list` | nothing | the open security analysis alerts on the repo's main branch: `number`, `rule`, `severity`, `path`, `line`, `createdAt`; a repo without analysis is `no_soportado`. The stuck pull requests notice reads it: the check before queuing looks at the pull request's refs, and an alert that only shows up in main is not seen there |
+| `quality-findings.list` | nothing | the open code quality findings on the repo's main branch, same shape; a repo with code quality turned off is `no_soportado`. The stuck pull requests notice reads it: the platform may give them only for the main branch, and one the pull request does not see (a line that moved) only shows up there |
 
 **What is assigned to the token's person (`mine: true`).** Each dev's machine asks for it with its own token
 (`scripts/tools/office/my-assigned.js`), so the organization site shows assigned work live without holding a credential

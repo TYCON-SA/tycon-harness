@@ -737,7 +737,7 @@ and what it sees on each request.
   for it. Without the key, one per machine, as before. Both machines watched the same requests of the same account, and
   the platform's query quota is one per account (T-600).
 - **What it reports.** A request that conflicts with its target, that is behind its target, whose checks are red, or
-  whose security analysis is red. Each notice says what to do and is reported once per request, cause
+  whose CodeQL analysis is red (a security alert or a new code quality finding). Each notice says what to do and is reported once per request, cause
   and head. It reaches the coordinator's turn, 20 at a time; the rest come in the next turn. Queue drops and ready
   requests nobody queued are reported as before.
 - **What it could not read is reported too.** A pass without a new reading does not mark any request as seen, and a
