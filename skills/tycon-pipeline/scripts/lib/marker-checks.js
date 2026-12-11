@@ -838,6 +838,11 @@ function cmdSetFlag(flag, valRaw, extra = []) {
   // prender el escape es un pedido: sin la firma del dueño para esta ejecución no se escribe, y el pedido queda anotado
   // para que la pueda dar (lib/atdd-skip.js)
   if (flag === 'atddBypass' && valor) {
+    // con modo de trabajo (lib/run-mode.js): la casilla prendida no se saltea, y apagada la marca no tiene efecto. Se
+    // pregunta antes de pedir la firma
+    const f = require('./run-mode.js').flagCheck(marker, 'tests_first', 'set-flag atddBypass', { log: (l) => appendLog('gates.log', l) });
+    if (f.accion === 'refuse') { console.error(`marker.js set-flag: ${f.texto}`); process.exit(1); }
+    if (f.accion === 'redundant') { console.error(`ℹ️  ${f.texto}: no la escribí.`); process.exit(0); }
     const d = require('./atdd-skip.js').decidir({ marker, pide: true, camino: 'set-flag atddBypass' });
     if (!d.saltea) {
       console.error(d.texto);

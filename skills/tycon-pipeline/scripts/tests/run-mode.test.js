@@ -788,14 +788,26 @@ test('T33 Constancia_CierreDespuesDelMerge @story-9.7 @ac-7 @ac-32', () => {
   assert.equal(RM.liveCheckOff({ storyPath: V.story, marker: V.leer('s-t33g') }), false, 'la tanda b tiene «Probar en vivo»');
 });
 
-test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2', { timeout: 20 * 60000 }, () => {
+test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2', { timeout: 20 * 60000 }, async (t) => {
   const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'tests', 'lib', 'product-lab.js'), '--json', '--with-mode'], { encoding: 'utf8', input: '', timeout: 20 * 60000, maxBuffer: 64 * 1024 * 1024 });
   assert.ok([0, 2].includes(r.status), r.stderr);
   const out = JSON.parse(r.stdout);
-  assert.ok(Array.isArray(out.conModo) && out.conModo.length === out.casos.length, 'la segunda pasada corrió todos los casos');
-  for (const c of out.casos) {
-    const otro = out.conModo.find((x) => x.id === c.id);
-    assert.equal(otro.estado, c.estado, `${c.id}: mismo resultado`);
-    assert.equal(otro.motivo, c.motivo, `${c.id}: mismo motivo`);
-  }
+  const igualesConYSinRegistro = () => {
+    assert.ok(Array.isArray(out.conModo) && out.conModo.length === out.casos.length, 'la segunda pasada corrió todos los casos');
+    for (const c of out.casos) {
+      const otro = out.conModo.find((x) => x.id === c.id);
+      assert.equal(otro.estado, c.estado, `${c.id}: mismo resultado`);
+      assert.equal(otro.motivo, c.motivo, `${c.id}: mismo motivo`);
+    }
+  };
+  igualesConYSinRegistro();
+  // la misma corrida del laboratorio (son minutos): los casos no arrancan una corrida, así que muestra que el registro de
+  // «Funcionalidad nueva» no cambia ningún caso; lo que hacen sus casillas se mira en el marcador que deja su copia
+  await t.test('T2 ProductLab_FuncionalidadNueva_ConCasillas @story-9.8 @ac-2', () => {
+    igualesConYSinRegistro();
+    const wm = RM.workModeOf({ copia: fabrica('new-feature'), modo: 'new-feature', nombre: 'Funcionalidad nueva', huella_modo: 'x', tanda: null });
+    // prendidas las cinco que hoy corren y frenan; apagadas la cobertura (hoy sólo avisa) y la prueba a mano (apagada
+    // en una organización sin `qa.manual_check`)
+    assert.deepEqual(wm.checks, { story_review: true, tests_first: true, mutation: true, coverage_min: false, criteria_matrix: true, tester_guide: true, manual_check: false });
+  });
 });

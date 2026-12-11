@@ -128,10 +128,16 @@ function handle(event, opts = {}) {
   const r = computeAtddPreEdit({ ...base, bypassed: false });
   if (r.action !== 'block') return null;
 
+  // Con modo de trabajo (lib/run-mode.js): la casilla «pruebas antes del código» apagada no frena; prendida, la marca
+  // `atddBypass` no la saltea (sólo cambiando de modo). Sin modo, como siempre.
+  const casilla = require('./lib/run-mode.js').checkOn(marker, 'tests_first', {
+    log: (l) => appendLog(stateDir, 'gates.log', sessionId, { repoPath: marker.repoPath || null, ...l }) });
+  if (casilla === false) return null;
+
   // La marca saltea sólo con la firma del dueño para esta ejecución (lib/atdd-skip.js), también una puesta antes de que
   // existiera la firma; sin ella frena, y el pedido queda anotado para que la pueda dar.
   let pedido = '';
-  if (marker.atddBypass === true) {
+  if (marker.atddBypass === true && casilla !== true) {
     const d = require('./lib/atdd-skip.js').decidir({ marker, pide: true, camino: 'la marca atddBypass', casa: opts.casa });
     if (d.saltea) {
       // El bypass se audita SOLO cuando evitó un bloqueo real (sin esto, una línea por CADA
@@ -150,7 +156,8 @@ function handle(event, opts = {}) {
     repoPath: marker.repoPath || null, name: 'atdd-preedit', status: 'blocked', story: marker.storyId, file: filePath, reason: r.reason,
   });
   return {
-    block: preEditBlockMessage({ filePath, storyId: marker.storyId, storyPath: storyAbs }) + '\n' + (pedido ? `${pedido}` : ''),
+    block: preEditBlockMessage({ filePath, storyId: marker.storyId, storyPath: storyAbs,
+      modo: casilla === true ? (marker.workMode.nombre || marker.workMode.id) : null }) + '\n' + (pedido ? `${pedido}` : ''),
   };
 }
 

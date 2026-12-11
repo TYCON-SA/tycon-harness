@@ -128,8 +128,21 @@ function computeAtddPreEdit({ filePath, repoPath, priorPaths, storyHasTests, ste
 }
 
 /** Texto del bloqueo: qué pasó, por qué frena, y las DOS salidas concretas. */
-function preEditBlockMessage({ filePath, storyId, storyPath }) {
+function preEditBlockMessage({ filePath, storyId, storyPath, modo = null }) {
   const rel = path.basename(String(filePath || ''));
+  // con un modo de trabajo que tiene prendida la casilla, no hay escape por la marca: sólo cambiando de modo
+  const salida = modo ? [
+    `   (b) El modo de trabajo de esta corrida (${modo}) tiene prendida «pruebas antes del código»: la marca de salteo`,
+    '       no la apaga. Si el orden invertido es legítimo, lo que cambia es el modo, y lo elige la persona antes de programar.',
+  ] : [
+    '   (b) Si el orden invertido es legítimo y lo podés justificar (refactor sobre una red de tests',
+    '       que ya existe, spike acordado), pedí el escape; lo firma una persona, no el agente:',
+    '',
+    `         ${homeCommand(pipelineRel('scripts/marker.js'))} set-flag atddBypass true --reason "<por qué>"`,
+    '',
+    '       Sin su firma no se escribe: anota el pedido y te da el comando de la firma',
+    '       (`sign-atdd-skip`), que vale para toda la ejecución. Queda en bypass.log con el detalle.',
+  ];
   return [
     `🔴 ATDD — edición DENEGADA: "${rel}" es el primer archivo de código de esta corrida y todavía no se`,
     `   escribió ningún test (Story ${storyId || '?'}, pruebas primero en «Implementar y correr las pruebas»).`,
@@ -147,13 +160,7 @@ function preEditBlockMessage({ filePath, storyId, storyPath }) {
     '       ausente — no un import roto). Recién ahí escribí este archivo: el portón se abre solo.',
     storyPath ? `       Story: ${storyPath}` : '',
     '',
-    '   (b) Si el orden invertido es legítimo y lo podés justificar (refactor sobre una red de tests',
-    '       que ya existe, spike acordado), pedí el escape; lo firma una persona, no el agente:',
-    '',
-    `         ${homeCommand(pipelineRel('scripts/marker.js'))} set-flag atddBypass true --reason "<por qué>"`,
-    '',
-    '       Sin su firma no se escribe: anota el pedido y te da el comando de la firma',
-    '       (`sign-atdd-skip`), que vale para toda la ejecución. Queda en bypass.log con el detalle.',
+    ...salida,
   ].filter((l) => l !== '').join('\n');
 }
 

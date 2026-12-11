@@ -152,6 +152,35 @@ function configFreno(cwd) {
   } catch (_e) { return undefined; }
 }
 
+// La sesión que trae el evento del gancho: el marcador se busca por ella, no por la del ambiente (que el proceso del
+// gancho puede no traer, o traer la de otra sesión). La pone `main` al leer el evento.
+let sesionDelEvento = null;
+/** El marcador de la sesión del evento (`active/<sesión>.json`), o null si no hay o no se lee. */
+function marcadorDeLaSesionDelEvento() {
+  if (!sesionDelEvento) return null;
+  try {
+    const mf = path.join(stateDirOf(os.homedir()), 'active', `${require('./lib/session-id.js').sessionIdFileKey(sesionDelEvento)}.json`);
+    return fs.existsSync(mf) ? JSON.parse(fs.readFileSync(mf, 'utf8')) : null;
+  } catch (_e) { return null; }
+}
+/**
+ * El marcador vivo de la sesión si es de la historia `storyAbs`; si no (otra historia, sin corrida, ilegible), null.
+ * Primero el de la sesión del evento; sin él, el de la sesión del ambiente.
+ */
+function marcadorDeLaHistoria(storyAbs) {
+  let m = marcadorDeLaSesionDelEvento();
+  if (!m || !m.storyPath) {
+    try { m = require('./lib/marker-shared.js').readMarker(); } catch (_e) { return null; }
+  }
+  if (!m || !m.storyPath) return null;
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(String(p)); } };
+  return real(path.isAbsolute(m.storyPath) ? m.storyPath : path.join(m.repoPath || '', m.storyPath)) === real(storyAbs) ? m : null;
+}
+/** El modo de la guía para el tester de una historia: con su corrida en un modo de trabajo, la casilla (lib/run-mode.js). */
+function modoDeLaGuia(storyAbs, modoDelRepo) {
+  try { return require('./lib/run-mode.js').qaGuideModeFor(marcadorDeLaHistoria(storyAbs), modoDelRepo); } catch (_e) { return modoDelRepo; }
+}
+
 function dodEvidenceDirsFor(cwd) {
   const ec = require('./lib/evidence-config.js');
   const root = ec.discoverRepoRoot(cwd) || cwd;
@@ -1265,6 +1294,7 @@ function main() {
   if (!event) {
     process.exit(0);
   }
+  sesionDelEvento = event.session_id || null;
 
   // Bash, o la herramienta PowerShell con que Claude Code corre los comandos en Windows (misma entrada,
   // tool_input.command; con matcher `Bash` solo, este portón no se dispara ahí).
@@ -1502,7 +1532,27 @@ function main() {
       const events = atddCommit.eventsForRepo(stateDir, sessionId, repoRoot);
       // sin story a mano: un guion de medición del repo nunca cuenta como código
       const verdict = computeAtddOrder(events, repoRoot);
-      const mode = atddCommit.resolveMode(repoRoot, process.env);
+      // con modo de trabajo y la casilla «pruebas antes del código» apagada, el portón no avisa ni frena (lib/run-mode.js)
+      let marcadorDeLaSesion = null;
+      try {
+        const mf = path.join(stateDir, 'active', `${require('./lib/session-id.js').sessionIdFileKey(event.session_id)}.json`);
+        marcadorDeLaSesion = fs.existsSync(mf) ? JSON.parse(fs.readFileSync(mf, 'utf8')) : null;
+      } catch { marcadorDeLaSesion = null; }
+      // la casilla vale sólo en un repo de la corrida: el de la historia, o uno donde la corrida editó archivos (lo anota
+      // el arnés en `filesTouched`); en otro repo, el commit decide como hoy
+      const realDe = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(String(p)); } };
+      const raiz = realDe(repoRoot);
+      const deLaCorrida = Boolean(marcadorDeLaSesion) && ((marcadorDeLaSesion.repoPath && realDe(marcadorDeLaSesion.repoPath) === raiz)
+        || (Array.isArray(marcadorDeLaSesion.filesTouched) && marcadorDeLaSesion.filesTouched.some((f) => {
+          // sólo rutas absolutas, y del mismo repo git (un repo anidado adentro de éste es otro repo)
+          if (typeof f !== 'string' || !path.isAbsolute(f)) return false;
+          const suyo = findRepoRoot(path.dirname(f));
+          return Boolean(suyo) && realDe(suyo) === raiz;
+        })));
+      const pruebasPrimero = deLaCorrida ? require('./lib/run-mode.js').checkOn(marcadorDeLaSesion, 'tests_first') : null;
+      // la casilla decide con el portón (lib/atdd-commit-gate.js `resolveModeForCheck`): apagada, off; prendida, el
+      // archivo del repo no la apaga
+      const mode = atddCommit.resolveModeForCheck(repoRoot, process.env, pruebasPrimero);
       const decision = atddCommit.computeCommitGate({ verdict, mode });
 
       // Se mide siempre: "cuántos commits llevan los tests después" es un dato, no una impresión.
@@ -1594,7 +1644,8 @@ function main() {
           // 🔴 Modo FRENO: `qa_guide: off` APAGA un aviso, así que se lee
           // de lo COMMITEADO. Escribirlo en la carpeta no alcanza — apagar es aflojar.
           const advisorsYaml = configFreno(cwd);
-          const mode = atddCommit.qaGuideMode(advisorsYaml);
+          // con la corrida de esta historia en un modo de trabajo, la casilla de la guía manda (el repo sólo suma con always)
+          const mode = modoDeLaGuia(storyAbs, atddCommit.qaGuideMode(advisorsYaml));
           const handOperable = atddCommit.storyIsHandOperable(content, cwd);
           const status = atddCommit.computeQaGuideStatus({
             hasAcs: true,
@@ -1679,7 +1730,7 @@ function main() {
           // el generador pero no este aviso: media escotilla, que es peor que ninguna.
           const advisorsYamlEv = configFreno(cwd);   // modo FRENO — ver arriba
           const pidePasos = evGate.pidePasosDeTester({
-            qaGuideMode: atddCommit.qaGuideMode(advisorsYamlEv),
+            qaGuideMode: modoDeLaGuia(storyAbs, atddCommit.qaGuideMode(advisorsYamlEv)),
             handOperable: atddCommit.storyIsHandOperable(content, cwd),
           });
 
@@ -2117,7 +2168,18 @@ function main() {
     // todos los checks anteriores validan PROSA que el agente puede redactar; este
     // recalcula qué ACs tienen evidencia de EJECUCIÓN real — gate E2E con exit 0,
     // smokes vía smoke-run.sh — y valida el ack del usuario con hash anti-drift).
+    // un modo de trabajo con la matriz por criterio apagada no la pide (lib/run-mode.js). Con la corrida viva de esta
+    // historia, la casilla de su modo (es la tanda que este commit cierra, como en el cierre del paso); sin corrida viva
+    // (el paso a done después del merge), la constancia del modo de cada tanda; sin constancia, la de hoy
+    let matrizApagada = false;
     try {
+      const RMC = require('./lib/run-mode.js');
+      const vivo = marcadorDeLaHistoria(specAbs);
+      matrizApagada = vivo && vivo.workMode
+        ? RMC.checkOn(vivo, 'criteria_matrix') === false
+        : RMC.checkOnStamp({ storyPath: specAbs, marker: null, casilla: 'criteria_matrix' }) === false;
+    } catch (_) { matrizApagada = false; }
+    if (!matrizApagada) try {
       // OJO: se computa sobre el contenido STAGED (lo que se está por commitear), no el
       // working tree — un ack agregado sin stagear no cuenta. El cálculo es el mismo del chequeo por AC.
       const calcC6 = matrizDe(specRel, staged);
@@ -2408,6 +2470,7 @@ module.exports = {
   prepararIndiceConLosAdd, contenidosDelIndice,
   isGitCommit, usaNoVerify, mensajeGenerico, MENSAJES_GENERICOS, parseAcsFromSpec, parseAcsFromEvidence, findDodEvidence, evidenciaDeclaraFail, findAdvisorsEvidence,
   parseFrontmatter, looksLikeStorySpec, selectStorySpecs, storiesOutsidePattern, revisarRosterLocal, checkSelfAudit, REGLA_DE_MOTIVO, storyIsUiStory, getStagedDiff, limpiarStaged,
+  marcadorDeLaHistoria, fijarSesionDelEvento: (sid) => { sesionDelEvento = sid || null; },
 };
 
 if (require.main === module) {

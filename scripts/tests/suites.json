@@ -4130,6 +4130,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-727: la pausa de la actualización automática para pruebas (TYCON_UPDATE_PAUSE_UNTIL en scripts/setup/harness/channel.js) — frena aunque el perfil fije la actualización; el tope de 6 h desde la primera vez que la máquina la vio; vencida, lejana o mal escrita no frena y se dice; TYCON_UPDATE=0 aparte; el aviso y la marca no se acumulan. Casa y árbol temporales, hora fija, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-channel-pause.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 2.75: el registro de estimaciones (scripts/lib/estimates.js) — sólo agrega, nunca reescribe; la vigente es la última; las quince claves fijas de la línea; una línea ilegible se cuenta y no tira el resto; entrada inválida sale 2 sin escribir; la unidad de la organización por el lector del árbol; unidades mezcladas a horas y, con puntos sin tasa, sin marca de rango. Laboratorios con acme, sin red.",
       "raiz": "arnes",
       "ruta": "tests/estimates.test.js",
@@ -4633,6 +4639,18 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.26: los arreglos que dejó la revisión de la 9.9 en convert (scripts/lib/work-rules.js) y en el lector de concurrency_paths (batch-scope.js): la huella sin depender del orden de las claves, cada regla con su copia de los controles, un advisors.yml ilegible, las formas del lector, cada rechazo de una regla mal escrita, un clon cuyo git no contesta y un perfil sin team-repos.json. Perfiles y clones en temporales. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-rules-checks.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.26: la medición de lo que la regla de hoy marca y los temas no (scripts/tools/risk-vs-topics.js): los cuatro casos en commits armados (un archivo en cada caso que cumple, sin los merges), un repo roto o un archivo sin decidir que salen «no medido», y que no escribe nada. Repos de git en temporales, sin los paquetes de la máquina. Unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/risk-vs-topics.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "«Corrió con» (scripts/lib/ran-with.js, T-565): la versión del arnés, el perfil, la huella de la configuración local y los modos con que arranca cada ejecución; marker.js set la anota al nacer; la vista de Ejecuciones la muestra por lista blanca con la marca «cambió desde». HOME temporal. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/ran-with.test.js",
@@ -4666,6 +4684,12 @@
       "__nota": "Historia 9.7, tanda a: la corrida con historia hace los pasos de su modo y nada más (tycon-pipeline/scripts/lib/run-mode.js). Los pasos y el orden del modo, el marcador que el agente no cambia, el núcleo que no se apaga y suma revisores, los topes del modo, el cambio de modo a mitad, las tandas, el renglón del pedido, la constancia para el cierre después del merge, y sin registro todo como hoy. Con los guiones reales en una casa de prueba.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-mode.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.8: los controles de adentro de cada paso, con una casilla sí/no por modo (tycon-pipeline/scripts/lib/run-mode.js checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor): pruebas primero, mutantes, cobertura mínima, revisión de la historia, matriz por criterio, guía para el tester y prueba a mano; las banderas no apagan una casilla prendida; el renglón del pedido. Sin registro, todo como hoy. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode-checks.test.js",
       "requiere": []
     },
     {

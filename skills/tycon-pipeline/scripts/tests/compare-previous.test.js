@@ -530,3 +530,15 @@ test('T780 Compare_LaCasaVaAlTemporalDelSistema @t-780 — la casa de cada lado 
   assert.deepStrictEqual(fs.existsSync(session) ? fs.readdirSync(session).filter((n) => /^casa-/.test(n)) : [], [], 'en la carpeta de estado no hay casas');
   assert.deepStrictEqual(leftovers().filter((n) => !before.includes(n)), [], 'las casas se borraron al terminar');
 });
+
+test('T780b Compare_TemporalDentroDeLaCasaReal_NoCompara @t-780 @t-727 — con TMPDIR dentro de la casa real, no se corre y se dice', () => {
+  // 🔴 mutación: con el temporal del sistema dentro de la casa real, las casas se arman ahí, los guiones de laboratorio se
+  // niegan en los dos lados y la comparación da «igual» sin haber corrido nada
+  const L = laboratorio({ cambio: 'console.log("chau");\n' });
+  const inside = path.join(L.home, 'tmp');
+  fs.mkdirSync(inside, { recursive: true });
+  const { e } = L.comparar(node('tool.js'), { TMPDIR: inside, TMP: inside, TEMP: inside });
+  assert.strictEqual(e.resultado, 'no-comparado', JSON.stringify(e));
+  assert.match(e.motivo, /la carpeta temporal del sistema .* queda dentro de la casa real/);
+  assert.deepStrictEqual(fs.readdirSync(inside).filter((n) => /^compare-casa-/.test(n)), [], 'no armó casas ahí');
+});
