@@ -4130,6 +4130,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-727: la pausa de la actualización automática para pruebas (TYCON_UPDATE_PAUSE_UNTIL en scripts/setup/harness/channel.js) — frena aunque el perfil fije la actualización; el tope de 6 h desde la primera vez que la máquina la vio; vencida, lejana o mal escrita no frena y se dice; TYCON_UPDATE=0 aparte; el aviso y la marca no se acumulan. Casa y árbol temporales, hora fija, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-channel-pause.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 2.75: el registro de estimaciones (scripts/lib/estimates.js) — sólo agrega, nunca reescribe; la vigente es la última; las quince claves fijas de la línea; una línea ilegible se cuenta y no tira el resto; entrada inválida sale 2 sin escribir; la unidad de la organización por el lector del árbol; unidades mezcladas a horas y, con puntos sin tasa, sin marca de rango. Laboratorios con acme, sin red.",
       "raiz": "arnes",
       "ruta": "tests/estimates.test.js",
