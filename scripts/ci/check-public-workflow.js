@@ -1057,11 +1057,13 @@ const RULES = [
       const calls = lines.filter((l) => l.code && INVOCATION.test(l.body));
       // desde la rama destino, o desde la base que corre los controles (que en un pedido es la punta de esa rama)
       const ranged = calls.filter((l) => /--range[ =]["']?(?:origin\/\S+|\$\{BASE\})\.\.\.HEAD\b/.test(l.body));
-      const onPr = lines.some((l) => l.code && /(GITHUB_EVENT_NAME|github\.event_name)\b.*=.*\bpull_request\b/.test(l.body));
+      // el evento se mira donde se elige el rango: `quality` también lo nombra, para otra cosa
+      const enChecks = jobBlock(lines, 'checks');
+      const onPr = enChecks.some((l) => l.code && /(GITHUB_EVENT_NAME|github\.event_name)\b.*=.*\bpull_request\b/.test(l.body));
       if (!ranged.length) return 'ninguna llamada a public-ci.sh lleva `--range origin/<base>...HEAD`';
       if (!onPr) return 'no se ve que `--range` se pase cuando el evento es pull_request';
       // la cola de merge prueba lo mismo que un pedido: sin `--range` ahí, el freno de nombres no corre antes de main
-      const onQueue = lines.some((l) => l.code && /(GITHUB_EVENT_NAME|github\.event_name)\b.*=.*\bmerge_group\b/.test(l.body));
+      const onQueue = enChecks.some((l) => l.code && /(GITHUB_EVENT_NAME|github\.event_name)\b.*=.*\bmerge_group\b/.test(l.body));
       if (!onQueue) return 'no se ve que `--range` se pase cuando el evento es merge_group (la cola de merge)';
       return null;
     },
@@ -1087,7 +1089,8 @@ const RULES = [
       if (!code.some((b) => b === BASE_SCRIPT_GUARD.trim())) return 'una base sin scripts/ci/run-base-controls.sh no frena en rojo «no pude correr»';
       const own = lines.filter((l) => l.code && /^bash scripts\/ci\/public-ci\.sh .*--range\b/.test(l.body));
       if (own.length) return `en un pedido corre el public-ci.sh del pedido (línea ${at(own)}): los controles salen de la base, nunca del pedido`;
-      if (!code.some((b) => b === 'BASE_SHA: ${{ github.event.merge_group.base_sha }}')) return 'en la cola la base no es la del grupo (`BASE_SHA: ${{ github.event.merge_group.base_sha }}`)';
+      // la de `checks`, que es quien los corre: `quality` lleva la suya
+      if (!jobBlock(lines, 'checks').some((l) => l.code && l.body === 'BASE_SHA: ${{ github.event.merge_group.base_sha }}')) return 'en la cola la base no es la del grupo (`BASE_SHA: ${{ github.event.merge_group.base_sha }}`)';
       return null;
     },
   },
