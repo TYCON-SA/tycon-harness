@@ -881,7 +881,7 @@ function main(argv, env = process.env) {
           escribir(out, { ...resumen, no_medido: b.message });
           return Promise.resolve(mod.BUSY_EXIT);
         }
-        beside = b && b.pass;
+        beside = b && (b.pass || b.reserve);
       }
       try {
         const g = mod.gateStarted({ env, what: `${count} suites de ${path.basename(process.cwd())}`, suites: count });
