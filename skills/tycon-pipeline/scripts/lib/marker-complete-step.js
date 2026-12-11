@@ -44,17 +44,23 @@ function coberturaDeLoTocado(repo) {
   try { informe = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch (e) {
     return { estado: 'no-medido', motivo: e && e.code === 'ENOENT' ? 'no hay informe del portón de pruebas (.advisors/tests-result.json)' : `el informe del portón no se pudo leer (${(e && e.message) || e})` };
   }
-  // el informe de este repo y el de cada repo hermano que corrió en la misma pasada del portón (`companions[].artifact`)
-  const partes = [{ donde: null, r: coberturaDeUnInforme(informe.coverage) }];
+  // el informe de este repo y el de cada repo hermano que corrió en la misma pasada del portón (`companions[].artifact`).
+  // Con el portón corrido por partes (una por proyecto tocado), la cobertura del total no mide: está en el artefacto de
+  // cada parte (`parts[].artifact`), y se lee de ahí
+  const leerArtefacto = (artifact, donde) => {
+    let cov;
+    try { cov = JSON.parse(fs.readFileSync(artifact, 'utf8')).coverage; } catch (e) {
+      return { donde, r: { estado: 'no-medido', motivo: `el informe de ${donde} no se pudo leer (${(e && e.code) || (e && e.message) || e})` } };
+    }
+    return { donde, r: coberturaDeUnInforme(cov) };
+  };
+  const porPartes = (Array.isArray(informe.parts) ? informe.parts : []).filter((p) => p && p.artifact && path.resolve(p.artifact) !== path.resolve(archivo));
+  const partes = porPartes.length
+    ? porPartes.map((p) => leerArtefacto(p.artifact, String(p.scope || path.basename(path.dirname(path.dirname(p.artifact))))))
+    : [{ donde: null, r: coberturaDeUnInforme(informe.coverage) }];
   for (const c of Array.isArray(informe.companions) ? informe.companions : []) {
     if (!c || !c.artifact || path.resolve(c.artifact) === path.resolve(archivo)) continue;
-    const donde = path.basename(c.root || path.dirname(path.dirname(c.artifact)));
-    let cov;
-    try { cov = JSON.parse(fs.readFileSync(c.artifact, 'utf8')).coverage; } catch (e) {
-      partes.push({ donde, r: { estado: 'no-medido', motivo: `el informe de ${donde} no se pudo leer (${(e && e.code) || (e && e.message) || e})` } });
-      continue;
-    }
-    partes.push({ donde, r: coberturaDeUnInforme(cov) });
+    partes.push(leerArtefacto(c.artifact, path.basename(c.root || path.dirname(path.dirname(c.artifact)))));
   }
   const frena = partes.find((p) => p.r.estado === 'blocked');
   if (frena) return { ...frena.r, origen: frena.donde ? `${frena.r.origen}, en ${frena.donde}` : frena.r.origen };
@@ -78,12 +84,13 @@ function coberturaDeUnInforme(cov) {
 /**
  * `qa_guide` de `.tycon/advisors.yaml` del repo, de lo COMMITEADO (lib/config-source.js `textoParaFreno`, como el gancho
  * del commit): con la guía apagada por el modo, `always` del repo la vuelve a pedir, y borrar esa línea sin commitear
- * aflojaría el freno. `auto` sin archivo o sin la clave, como `qaGuideMode`.
+ * aflojaría el freno. `auto` sin archivo o sin la clave, como `qaGuideMode`. Si no se puede leer, `always`: ante la
+ * duda, la guía se pide.
  */
 function modoDeLaGuiaDelRepo(repo) {
   const { qaGuideMode } = require('./atdd-commit-gate.js');
   let texto = null;
-  try { texto = require('./config-source.js').textoParaFreno(repo || process.cwd()); } catch (_) { texto = null; }
+  try { texto = require('./config-source.js').textoParaFreno(repo || process.cwd()); } catch (_) { return 'always'; }
   return qaGuideMode(texto || '');
 }
 // Quién corre la suite completa cuando el repo acota el portón (`scoped_by_repo` del informe del gate), o null.
@@ -1513,5 +1520,5 @@ function decirRenglonDelPaso(marker, paso) {
 
 module.exports = {
   pruebasQueFallan, portonAcotadoPorElRepo, frenarSinTurno, cmdCompleteStep, avisarContextoAlCerrar,
-  markerStoryHasScreens, decirRenglonDelPaso,
+  markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo,
 };

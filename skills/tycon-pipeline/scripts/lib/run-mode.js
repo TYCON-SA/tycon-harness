@@ -141,19 +141,22 @@ function checksOfCopia(copia) {
 
 /**
  * ¿Corre la casilla en esta corrida? `true` o `false` con `workMode`; `null` sin él (el freno hace lo de hoy). Un
- * `workMode` sin `checks` (un marcador de antes) cuenta como prendida y lo anota: ante la duda, cerrado. Una casilla que
- * no es de `MODE_CHECKS` es un error de quien llama, nunca un `false` callado.
+ * `workMode` sin `checks` (un marcador de antes), o con `checks` sin esa casilla o con un valor que no es booleano (un
+ * marcador a medio escribir), cuenta como prendida y lo anota: ante la duda, cerrado. Una casilla que no es de
+ * `MODE_CHECKS` es un error de quien llama, nunca un `false` callado.
  */
 function checkOn(marker, casilla, { log = gatesLog } = {}) {
   exigirCasilla(casilla);
   const wm = marker && marker.workMode;
   if (!wm) return null;
-  if (!wm.checks || typeof wm.checks !== 'object' || Array.isArray(wm.checks)) {
+  const faltante = () => {
     log({ name: 'mode-checks-missing', status: 'warning', casilla, repo: marker.repoPath || null, modo: wm.id || null });
     return true;
-  }
+  };
+  if (!wm.checks || typeof wm.checks !== 'object' || Array.isArray(wm.checks)) return faltante();
   if (Array.isArray(wm.pasos) && !wm.pasos.includes(checkDef(casilla).step)) return false;
-  return wm.checks[casilla] === true;
+  if (typeof wm.checks[casilla] !== 'boolean') return faltante();
+  return wm.checks[casilla];
 }
 
 /**

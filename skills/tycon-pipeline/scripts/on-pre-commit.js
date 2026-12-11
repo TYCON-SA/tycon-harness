@@ -152,10 +152,26 @@ function configFreno(cwd) {
   } catch (_e) { return undefined; }
 }
 
-/** El marcador vivo de la sesión si es de la historia `storyAbs`; si no (otra historia, sin corrida, ilegible), null. */
+// La sesión que trae el evento del gancho: el marcador se busca por ella, no por la del ambiente (que el proceso del
+// gancho puede no traer, o traer la de otra sesión). La pone `main` al leer el evento.
+let sesionDelEvento = null;
+/** El marcador de la sesión del evento (`active/<sesión>.json`), o null si no hay o no se lee. */
+function marcadorDeLaSesionDelEvento() {
+  if (!sesionDelEvento) return null;
+  try {
+    const mf = path.join(stateDirOf(os.homedir()), 'active', `${require('./lib/session-id.js').sessionIdFileKey(sesionDelEvento)}.json`);
+    return fs.existsSync(mf) ? JSON.parse(fs.readFileSync(mf, 'utf8')) : null;
+  } catch (_e) { return null; }
+}
+/**
+ * El marcador vivo de la sesión si es de la historia `storyAbs`; si no (otra historia, sin corrida, ilegible), null.
+ * Primero el de la sesión del evento; sin él, el de la sesión del ambiente.
+ */
 function marcadorDeLaHistoria(storyAbs) {
-  let m = null;
-  try { m = require('./lib/marker-shared.js').readMarker(); } catch (_e) { return null; }
+  let m = marcadorDeLaSesionDelEvento();
+  if (!m || !m.storyPath) {
+    try { m = require('./lib/marker-shared.js').readMarker(); } catch (_e) { return null; }
+  }
   if (!m || !m.storyPath) return null;
   const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(String(p)); } };
   return real(path.isAbsolute(m.storyPath) ? m.storyPath : path.join(m.repoPath || '', m.storyPath)) === real(storyAbs) ? m : null;
@@ -1278,6 +1294,7 @@ function main() {
   if (!event) {
     process.exit(0);
   }
+  sesionDelEvento = event.session_id || null;
 
   // Bash, o la herramienta PowerShell con que Claude Code corre los comandos en Windows (misma entrada,
   // tool_input.command; con matcher `Bash` solo, este portón no se dispara ahí).
@@ -1521,8 +1538,20 @@ function main() {
         const mf = path.join(stateDir, 'active', `${require('./lib/session-id.js').sessionIdFileKey(event.session_id)}.json`);
         marcadorDeLaSesion = fs.existsSync(mf) ? JSON.parse(fs.readFileSync(mf, 'utf8')) : null;
       } catch { marcadorDeLaSesion = null; }
-      const pruebasPrimero = require('./lib/run-mode.js').checkOn(marcadorDeLaSesion, 'tests_first');
-      const mode = pruebasPrimero === false ? 'off' : atddCommit.resolveMode(repoRoot, process.env);
+      // la casilla vale sólo en un repo de la corrida: el de la historia, o uno donde la corrida editó archivos (lo anota
+      // el arnés en `filesTouched`); en otro repo, el commit decide como hoy
+      const realDe = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(String(p)); } };
+      const raiz = realDe(repoRoot);
+      const deLaCorrida = Boolean(marcadorDeLaSesion) && ((marcadorDeLaSesion.repoPath && realDe(marcadorDeLaSesion.repoPath) === raiz)
+        || (Array.isArray(marcadorDeLaSesion.filesTouched) && marcadorDeLaSesion.filesTouched.some((f) => {
+          const r = realDe(path.dirname(String(f)));
+          return r === raiz || r.startsWith(raiz + path.sep);
+        })));
+      const pruebasPrimero = deLaCorrida ? require('./lib/run-mode.js').checkOn(marcadorDeLaSesion, 'tests_first') : null;
+      let mode = pruebasPrimero === false ? 'off' : atddCommit.resolveMode(repoRoot, process.env);
+      // con la casilla prendida, `.tycon/atdd-gate` del repo no la apaga: la casilla es la única fuente que apaga un
+      // control, y queda en el modo de hoy sin archivo. La variable de máquina `TYCON_ATDD_COMMIT_GATE` sigue mandando
+      if (pruebasPrimero === true && mode === 'off' && String(process.env.TYCON_ATDD_COMMIT_GATE || '').toLowerCase() !== 'off') mode = 'warn';
       const decision = atddCommit.computeCommitGate({ verdict, mode });
 
       // Se mide siempre: "cuántos commits llevan los tests después" es un dato, no una impresión.
@@ -2440,6 +2469,7 @@ module.exports = {
   prepararIndiceConLosAdd, contenidosDelIndice,
   isGitCommit, usaNoVerify, mensajeGenerico, MENSAJES_GENERICOS, parseAcsFromSpec, parseAcsFromEvidence, findDodEvidence, evidenciaDeclaraFail, findAdvisorsEvidence,
   parseFrontmatter, looksLikeStorySpec, selectStorySpecs, storiesOutsidePattern, revisarRosterLocal, checkSelfAudit, REGLA_DE_MOTIVO, storyIsUiStory, getStagedDiff, limpiarStaged,
+  marcadorDeLaHistoria, fijarSesionDelEvento: (sid) => { sesionDelEvento = sid || null; },
 };
 
 if (require.main === module) {

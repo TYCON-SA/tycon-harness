@@ -333,10 +333,11 @@ function guiaApagadaPorElModo(storyAbs, repoRoot) {
   const vivo = marcadorDeLaHistoria(storyAbs);
   const RM = require(path.join(__dirname, 'lib', 'run-mode.js'));
   if (!vivo || RM.checkOn(vivo, 'tester_guide') === null) return false;
-  // `qa_guide` del repo, de lo commiteado (como el gancho del commit): borrar `always` sin commitear no afloja el freno
+  // `qa_guide` del repo, de lo commiteado (como el gancho del commit): borrar `always` sin commitear no afloja el freno.
+  // Si no se puede leer, la guía se pide: ante la duda, no se apaga
   const { qaGuideMode } = require(path.join(__dirname, 'lib', 'atdd-commit-gate.js'));
   let texto = null;
-  try { texto = require(path.join(__dirname, 'lib', 'config-source.js')).textoParaFreno(vivo.repoPath || repoRoot); } catch (_) { texto = null; }
+  try { texto = require(path.join(__dirname, 'lib', 'config-source.js')).textoParaFreno(vivo.repoPath || repoRoot); } catch (_) { return false; }
   return RM.qaGuideModeFor(vivo, qaGuideMode(texto || '')) === 'off';
 }
 
@@ -1356,7 +1357,7 @@ function main() {
   process.exit(0);
 }
 
-module.exports = { estadoDelArnes, contarCriterios, cuandoEnLlano, parseAcsWithText, parseTestsFull, parsePasos, tienePasos, parseDefaultRole, resolveRoles, parsePasosSequence, detectJargon, JARGON_ALLOW, qaGuideTerms, isUiStory, renderHtml, qaLocation, qaPlace, parseOpenApp, teamLines, mockupLayers };
+module.exports = { guiaApagadaPorElModo, estadoDelArnes, contarCriterios, cuandoEnLlano, parseAcsWithText, parseTestsFull, parsePasos, tienePasos, parseDefaultRole, resolveRoles, parsePasosSequence, detectJargon, JARGON_ALLOW, qaGuideTerms, isUiStory, renderHtml, qaLocation, qaPlace, parseOpenApp, teamLines, mockupLayers };
 if (require.main === module) {
   // La opción vieja sigue andando hasta el retiro
   require('./lib/legacy-names.js').aliasArgv('skills/tycon-pipeline/scripts/qa-guide.js');

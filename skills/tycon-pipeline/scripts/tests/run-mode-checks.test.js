@@ -173,6 +173,14 @@ test('T3 CheckOn_DelMarcador @story-9.8 @ac-3', () => {
   delete viejo.workMode.checks;
   assert.equal(RM.checkOn(viejo, 'mutation', { log: (l) => renglones.push(l) }), true, 'sin checks, cerrado');
   assert.ok(renglones.some((l) => l.name === 'mode-checks-missing'), JSON.stringify(renglones));
+  // un marcador a medio escribir (`checks` sin la casilla, o con un valor que no es booleano) tampoco la apaga: cerrado,
+  // y la bandera no sobra
+  for (const checks of [{}, { ...m.workMode.checks, mutation: 'true' }]) {
+    const medio = { ...m, workMode: { ...m.workMode, checks } };
+    const antes = renglones.length;
+    assert.equal(RM.checkOn(medio, 'mutation', { log: (l) => renglones.push(l) }), true, `checks ${JSON.stringify(checks.mutation)}: cerrado`);
+    assert.ok(renglones.slice(antes).some((l) => l.name === 'mode-checks-missing' && l.casilla === 'mutation'), JSON.stringify(renglones));
+  }
   assert.throws(() => RM.checkOn(m, 'no_existe'), /no_existe/);
   // `marker.js set` no cambia las casillas
   const otro = { ...m, workMode: { ...m.workMode, checks: { ...m.workMode.checks, mutation: false } } };
@@ -230,6 +238,29 @@ function tresCapas(E, sid) {
   return { pre, cierre, commit, renglon };
 }
 
+/** El gancho del commit sobre un cambio de código en `dir`, con la sesión `sid` en el evento; el renglón `atdd-commit`. */
+function commitEn(E, sid, dir, envExtra = {}) {
+  fs.writeFileSync(path.join(dir, 'src', 'a.js'), `module.exports = ${Math.random()};\n`);
+  git(dir, 'add', 'src/a.js');
+  const msg = path.join(tmp('rmc-msg-'), 'mensaje.txt');
+  fs.writeFileSync(msg, 'un cambio\n');
+  spawnSync(process.execPath, [path.join(SCRIPTS, 'lib', 'commit-trailers.js'), 'add', msg], { cwd: dir, encoding: 'utf8', env: E.env(sid) });
+  const antes = E.log('gates.log').filter((l) => l.name === 'atdd-commit').length;
+  const commit = spawnSync(process.execPath, [path.join(SCRIPTS, 'on-pre-commit.js')], {
+    cwd: dir, encoding: 'utf8', env: { ...E.env(sid), TYCON_ATDD_COMMIT_GATE: '', TYCON_CLOSURE_RECORD: 'off', TYCON_ADVISORS_GATE: 'off', ...envExtra },
+    input: JSON.stringify({ session_id: sid, cwd: dir, tool_name: 'Bash', tool_input: { command: `git commit -F ${msg}` } }),
+  });
+  const renglones = E.log('gates.log').filter((l) => l.name === 'atdd-commit');
+  return { commit, renglon: renglones.length > antes ? renglones.pop() : null };
+}
+/** `.tycon/atdd-gate` commiteado en `dir` con `modo`. */
+function llaveDelRepo(dir, modo) {
+  fs.mkdirSync(path.join(dir, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.tycon', 'atdd-gate'), `${modo}\n`);
+  git(dir, 'add', '.tycon/atdd-gate');
+  git(dir, 'commit', '-q', '-m', `atdd-gate ${modo}`);
+}
+
 test('T5 PruebasPrimero_Prendida_TresCapas @story-9.8 @ac-5', () => {
   const E = entorno();
   E.elegirAca('Mejora');
@@ -239,6 +270,13 @@ test('T5 PruebasPrimero_Prendida_TresCapas @story-9.8 @ac-5', () => {
   assert.notEqual(cierre.status, 0, `el cierre de «Programar» frena: ${cierre.stderr}`);
   assert.ok(renglon && renglon.action === 'block' && renglon.mode === 'block', JSON.stringify(renglon));
   assert.match(commit.stderr, /tycon-atdd-commit BLOQUEADO/, commit.stderr);
+  // con la casilla prendida, `.tycon/atdd-gate: off` del repo no apaga la capa del commit: queda en el modo de hoy sin
+  // archivo (D15); la variable de máquina sigue mandando (9.19)
+  llaveDelRepo(E.dir, 'off');
+  let c = commitEn(E, 's-t5', E.dir);
+  assert.ok(c.renglon && c.renglon.mode === 'warn', `el archivo del repo no la apaga: ${JSON.stringify(c.renglon)} ${c.commit.stderr}`);
+  c = commitEn(E, 's-t5', E.dir, { TYCON_ATDD_COMMIT_GATE: 'off' });
+  assert.ok(c.renglon && c.renglon.mode === 'off', `la variable de máquina es de la 9.19: ${JSON.stringify(c.renglon)}`);
 });
 
 test('T6 PruebasPrimero_Apagada_NoFrena @story-9.8 @ac-5', () => {
@@ -251,6 +289,12 @@ test('T6 PruebasPrimero_Apagada_NoFrena @story-9.8 @ac-5', () => {
   // el portón del commit corrió y, con la casilla apagada, quedó apagado (no avisa ni frena)
   assert.ok(renglon && renglon.mode === 'off' && renglon.action === 'pass', JSON.stringify(renglon));
   assert.doesNotMatch(commit.stderr, /tycon-atdd-commit/, commit.stderr);
+  // la casilla apagada vale sólo en los repos de la corrida: un commit de esta sesión en un repo ajeno, con su
+  // `.tycon/atdd-gate: block`, decide como hoy
+  const ajeno = repoDePrueba({ rama: 'wt/b' });
+  llaveDelRepo(ajeno.dir, 'block');
+  const c = commitEn(E, 's-t6', ajeno.dir);
+  assert.ok(c.renglon && c.renglon.mode === 'block', `en un repo ajeno no apaga: ${JSON.stringify(c.renglon)} ${c.commit.stderr}`);
   // un solo mode-check por la casilla, del arranque, aunque los frenos corrieron varias veces
   E.correr('pipeline.js', ['next'], 's-t6');
   const mc = E.log('gates.log').filter((l) => l.name === 'mode-check' && l.casilla === 'tests_first');
@@ -290,6 +334,16 @@ test('T7 Mutantes_Prendida_FrenaComoHoy @story-9.8 @ac-6', () => {
   const cero = { verdict: 'TESTS_NO_EJERCEN_EL_CODIGO', killed: 0, total: 4, survived: mut(4), runner: 'vitest' };
   assert.equal(correr(m, cero, 1, { today: antes }).g.block, true, 'la receta nueva frena con la casilla prendida');
   assert.equal(correr({ ...m, workMode: undefined }, cero, 1, { today: antes }).g.block, false, 'sin modo, la receta nueva avisa como hoy');
+  // con la casilla prendida y el chequeo apagado por la variable de máquina, el pedido dice «no medido»: queda un
+  // renglón sin medir con el repo y la rama de la corrida (sin modo, como hoy: sin renglón)
+  r = correr(m, {}, 0, { env: { TYCON_MUTATION_CHECK: 'off' } });
+  assert.equal(r.g.invoked, false);
+  const sinMedir = r.log.find((x) => x.name === 'mutation');
+  assert.ok(sinMedir && sinMedir.status === 'warn-unmeasured' && /TYCON_MUTATION_CHECK=off/.test(sinMedir.reason), JSON.stringify(r.log));
+  assert.equal(fs.realpathSync(sinMedir.repo_corrida), fs.realpathSync(R.dir));
+  assert.equal(sinMedir.rama, 'wt/a');
+  r = correr({ ...m, workMode: undefined }, {}, 0, { env: { TYCON_MUTATION_CHECK: 'off' } });
+  assert.ok(!r.log.some((x) => x.name === 'mutation'), 'sin modo, como hoy');
 });
 
 test('T8 Mutantes_Apagada_NoCorre @story-9.8 @ac-6', () => {
@@ -344,6 +398,17 @@ test('T9 CoberturaMinima_Prendida_Frena @story-9.8 @ac-7', () => {
   r = E.correr('marker.js', ['complete-step', 'run-tests'], 's-t9');
   assert.notEqual(r.status, 0, 'el hermano bajo el umbral frena');
   assert.match(r.stderr, new RegExp(`en ${path.basename(hermano)}`), r.stderr);
+  // con el portón corrido por partes (una por proyecto tocado), la cobertura del total no mide: cuenta la de cada parte
+  // (`parts[].artifact`), y una parte bajo el umbral frena
+  const parte = path.join(tmp('rmc-parte-'), 'tests-result.json');
+  fs.writeFileSync(parte, JSON.stringify({ coverage: COBERTURA_BAJA }));
+  hastaAntesDe(E, 's-t9', 'run-tests', VERDE);
+  fs.writeFileSync(path.join(E.dir, '.advisors', 'tests-result.json'), JSON.stringify({ totals: { passed: 3, failed: 0 },
+    parts: [{ scope: 'web', exit: 0, green: true, artifact: parte }],
+    coverage: { per_new_file: {}, new_files_pct: null, threshold: null, meets_threshold: null, no_cross_check: 'la cobertura está en el artefacto de cada parte (parts[].artifact)' } }));
+  r = E.correr('marker.js', ['complete-step', 'run-tests'], 's-t9');
+  assert.notEqual(r.status, 0, 'la parte bajo el umbral frena');
+  assert.match(r.stderr, /cobertura de lo tocado 40 %.*en web/, r.stderr);
   hastaAntesDe(E, 's-t9', 'run-tests', VERDE);
   resultadoDePruebas(E, { ...COBERTURA_BAJA, touched_lines_pct: 80, meets_threshold: true });
   r = E.correr('marker.js', ['complete-step', 'run-tests'], 's-t9');
@@ -504,6 +569,26 @@ test('T15 GuiaYPruebaAMano_SegunLasCasillas @story-9.8 @ac-13', () => {
   const conAlways = check('s-t15', ['--no-tester-guide']);
   assert.match(conAlways, /no vale acá/, conAlways);
   assert.match(conAlways, /\(1\) Falta el archivo de pasos-tester/, 'always commiteado pide la guía aunque la carpeta lo borre');
+  // si la configuración commiteada no se puede leer, la guía se pide: ante la duda, no se apaga (qa-guide.js y el cierre
+  // de «Guardar»)
+  git(E.dir, 'rm', '-q', '-f', '.tycon/advisors.yaml');
+  git(E.dir, 'commit', '-q', '-m', 'sin qa_guide');
+  const roto = path.join(tmp('rmc-roto-'), 'config-rota.js');
+  fs.writeFileSync(roto, `require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'config-source.js'))}).textoParaFreno = () => { throw new Error('git roto'); };\n`);
+  const conRoto = E.correr('qa-guide.js', ['--story', E.story, '--check', '--no-tester-guide'], 's-t15', { NODE_OPTIONS: `${E.env('s-t15').NODE_OPTIONS} --require ${roto}` });
+  assert.match(conRoto.stderr + conRoto.stdout, /\(1\) Falta el archivo de pasos-tester/, `sin poder leer qa_guide, la guía se pide: ${conRoto.stderr}`);
+  const CS = require(path.join(SCRIPTS, 'lib', 'config-source.js'));
+  const original = CS.textoParaFreno;
+  CS.textoParaFreno = () => { throw new Error('git roto'); };
+  try { assert.equal(require(path.join(SCRIPTS, 'lib', 'marker-complete-step.js')).modoDeLaGuiaDelRepo(E.dir), 'always'); } finally { CS.textoParaFreno = original; }
+  // el gancho del commit busca la corrida por la sesión del evento, no por la del ambiente
+  const buscar = (conEvento) => spawnSync(process.execPath, ['-e', [
+    `const h = require(${JSON.stringify(path.join(SCRIPTS, 'on-pre-commit.js'))});`,
+    conEvento ? "h.fijarSesionDelEvento('s-t15');" : '',
+    `process.stdout.write(String(Boolean(h.marcadorDeLaHistoria(${JSON.stringify(E.story)}))));`,
+  ].join('\n')], { encoding: 'utf8', env: E.env('otra-sesion'), cwd: E.dir });
+  assert.equal(buscar(true).stdout, 'true', buscar(true).stderr);
+  assert.equal(buscar(false).stdout, 'false', 'sin la sesión del evento, la del ambiente (otra) no tiene la corrida');
   // el cierre de «Guardar» las pide por esas funciones, y los cuatro lugares de la prueba a mano por `pedida`
   const src = (f) => fs.readFileSync(path.join(SCRIPTS, f), 'utf8');
   assert.match(src('lib/marker-complete-step.js'), /qaGuideModeFor\(marker/);
