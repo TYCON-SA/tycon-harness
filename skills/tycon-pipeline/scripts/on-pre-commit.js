@@ -1550,10 +1550,9 @@ function main() {
           return Boolean(suyo) && realDe(suyo) === raiz;
         })));
       const pruebasPrimero = deLaCorrida ? require('./lib/run-mode.js').checkOn(marcadorDeLaSesion, 'tests_first') : null;
-      let mode = pruebasPrimero === false ? 'off' : atddCommit.resolveMode(repoRoot, process.env);
-      // con la casilla prendida, `.tycon/atdd-gate` del repo no la apaga: la casilla es la única fuente que apaga un
-      // control, y queda en el modo de hoy sin archivo. La variable de máquina `TYCON_ATDD_COMMIT_GATE` sigue mandando
-      if (pruebasPrimero === true && mode === 'off' && String(process.env.TYCON_ATDD_COMMIT_GATE || '').toLowerCase() !== 'off') mode = 'warn';
+      // la casilla decide con el portón (lib/atdd-commit-gate.js `resolveModeForCheck`): apagada, off; prendida, el
+      // archivo del repo no la apaga
+      const mode = atddCommit.resolveModeForCheck(repoRoot, process.env, pruebasPrimero);
       const decision = atddCommit.computeCommitGate({ verdict, mode });
 
       // Se mide siempre: "cuántos commits llevan los tests después" es un dato, no una impresión.

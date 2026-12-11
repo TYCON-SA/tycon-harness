@@ -139,6 +139,20 @@ function resolveMode(repoRoot, env = process.env) {
 }
 
 /**
+ * El modo del portón con la casilla «pruebas antes del código» del modo de trabajo de la corrida (lib/run-mode.js
+ * `checkOn`): apagada, `off`; prendida, `.tycon/atdd-gate: off` del repo no la apaga y queda en el modo de hoy sin
+ * archivo (la casilla es la única fuente que apaga un control), aunque la variable de máquina sigue mandando; sin modo
+ * (`null`), como `resolveMode`.
+ */
+function resolveModeForCheck(repoRoot, env = process.env, casilla = null) {
+  if (casilla === false) return 'off';
+  const fromEnv = String(env.TYCON_ATDD_COMMIT_GATE || '').toLowerCase();
+  if (fromEnv === 'off' || fromEnv === 'warn' || fromEnv === 'block') return fromEnv;
+  const delRepo = modoDeArchivo(repoRoot, '.tycon/atdd-gate') || 'warn';
+  return casilla === true && delRepo === 'off' ? 'warn' : delRepo;
+}
+
+/**
  * Modo del gate de EVIDENCIA DE STORY ("estos criterios de aceptación no están verificados").
  *
  * 🔴 LLAVE PROPIA: si este control heredara el modo del gate de ATDD, **apagar "la prueba antes que el
@@ -283,6 +297,7 @@ function qaGuideMessage(status, { storyPath, guidePath }) {
 }
 
 module.exports = {
+  resolveModeForCheck,
   qaGuidePathFor,
   computeQaGuideStatus,
   qaGuideMessage,
