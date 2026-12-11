@@ -1544,8 +1544,10 @@ function main() {
       const raiz = realDe(repoRoot);
       const deLaCorrida = Boolean(marcadorDeLaSesion) && ((marcadorDeLaSesion.repoPath && realDe(marcadorDeLaSesion.repoPath) === raiz)
         || (Array.isArray(marcadorDeLaSesion.filesTouched) && marcadorDeLaSesion.filesTouched.some((f) => {
-          const r = realDe(path.dirname(String(f)));
-          return r === raiz || r.startsWith(raiz + path.sep);
+          // sólo rutas absolutas, y del mismo repo git (un repo anidado adentro de éste es otro repo)
+          if (typeof f !== 'string' || !path.isAbsolute(f)) return false;
+          const suyo = findRepoRoot(path.dirname(f));
+          return Boolean(suyo) && realDe(suyo) === raiz;
         })));
       const pruebasPrimero = deLaCorrida ? require('./lib/run-mode.js').checkOn(marcadorDeLaSesion, 'tests_first') : null;
       let mode = pruebasPrimero === false ? 'off' : atddCommit.resolveMode(repoRoot, process.env);

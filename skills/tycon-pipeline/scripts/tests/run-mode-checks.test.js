@@ -293,8 +293,19 @@ test('T6 PruebasPrimero_Apagada_NoFrena @story-9.8 @ac-5', () => {
   // `.tycon/atdd-gate: block`, decide como hoy
   const ajeno = repoDePrueba({ rama: 'wt/b' });
   llaveDelRepo(ajeno.dir, 'block');
-  const c = commitEn(E, 's-t6', ajeno.dir);
+  let c = commitEn(E, 's-t6', ajeno.dir);
   assert.ok(c.renglon && c.renglon.mode === 'block', `en un repo ajeno no apaga: ${JSON.stringify(c.renglon)} ${c.commit.stderr}`);
+  // una ruta relativa en `filesTouched`, o una de un repo anidado, no hace del repo ajeno uno de la corrida
+  const anidado = path.join(ajeno.dir, 'vendor', 'otro');
+  fs.mkdirSync(anidado, { recursive: true });
+  git(anidado, 'init', '-q', '-b', 'main');
+  E.escribir('s-t6', { ...E.leer('s-t6'), filesTouched: ['src/a.js', path.join(anidado, 'x.js')] });
+  c = commitEn(E, 's-t6', ajeno.dir);
+  assert.ok(c.renglon && c.renglon.mode === 'block', `ni relativa ni anidada: ${JSON.stringify(c.renglon)}`);
+  // un archivo que la corrida editó en ese repo sí lo hace de la corrida (un hermano)
+  E.escribir('s-t6', { ...E.leer('s-t6'), filesTouched: [path.join(ajeno.dir, 'src', 'a.js')] });
+  c = commitEn(E, 's-t6', ajeno.dir);
+  assert.ok(c.renglon && c.renglon.mode === 'off', `un hermano de la corrida: ${JSON.stringify(c.renglon)}`);
   // un solo mode-check por la casilla, del arranque, aunque los frenos corrieron varias veces
   E.correr('pipeline.js', ['next'], 's-t6');
   const mc = E.log('gates.log').filter((l) => l.name === 'mode-check' && l.casilla === 'tests_first');
@@ -589,6 +600,8 @@ test('T15 GuiaYPruebaAMano_SegunLasCasillas @story-9.8 @ac-13', () => {
   ].join('\n')], { encoding: 'utf8', env: E.env('otra-sesion'), cwd: E.dir });
   assert.equal(buscar(true).stdout, 'true', buscar(true).stderr);
   assert.equal(buscar(false).stdout, 'false', 'sin la sesión del evento, la del ambiente (otra) no tiene la corrida');
+  // y `main` toma la sesión del evento antes de decidir nada
+  assert.match(fs.readFileSync(path.join(SCRIPTS, 'on-pre-commit.js'), 'utf8'), /const event = readEvent\(\);[\s\S]{0,120}sesionDelEvento = event\.session_id/);
   // el cierre de «Guardar» las pide por esas funciones, y los cuatro lugares de la prueba a mano por `pedida`
   const src = (f) => fs.readFileSync(path.join(SCRIPTS, f), 'utf8');
   assert.match(src('lib/marker-complete-step.js'), /qaGuideModeFor\(marker/);
