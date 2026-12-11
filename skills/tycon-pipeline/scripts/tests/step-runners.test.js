@@ -262,7 +262,8 @@ test('T8 Models_TechoDeNivelYDeEsfuerzo @story-9.13 @ac-8', () => {
     // un archivo sensible en el alcance: el riesgo no es bajo y la revisión corre
     fs.writeFileSync(O.story, fs.readFileSync(O.story, 'utf8').replace('  - src/a.js', '  - src/auth/login.js'));
     assert.equal(O.arrancar('s-t8h').status, 0);
-    return O.json(O.correr('pipeline.js', ['story-review-gate', '--story', O.story], 's-t8h'));
+    // la variable del arnés gana sobre el enlace (la CI la define con la raíz del repo): apunta a este árbol
+    return O.json(O.correr('pipeline.js', ['story-review-gate', '--story', O.story], 's-t8h', { env: { TYCON_GUIDES_DIR: arbol, TCG: '' } }));
   };
   const enTecho = revision('balanced');
   assert.equal(enTecho.run, true, JSON.stringify(enTecho));
