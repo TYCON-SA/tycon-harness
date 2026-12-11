@@ -316,6 +316,30 @@ function detectJargon(text, extra = []) {
  * (`[A, B]`) o en renglones (`- A`). Sólo en el primer nivel, como `qa_guide`: anidada es una llave de otro bloque. Sin
  * repo, sin archivo o sin la llave, ninguna.
  */
+/** El marcador vivo de la sesión si es de la historia `storyAbs`; si no (otra historia, sin corrida, ilegible), null. */
+function marcadorDeLaHistoria(storyAbs) {
+  try {
+    const m = require(path.join(__dirname, 'lib', 'marker-shared.js')).readMarker();
+    const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(String(p)); } };
+    return m && m.storyPath && real(path.resolve(m.repoPath || '', m.storyPath)) === real(storyAbs) ? m : null;
+  } catch (_) { return null; }
+}
+
+/**
+ * ¿La guía para el tester está apagada por el modo de trabajo de la corrida viva de esta historia? (lib/run-mode.js
+ * `qaGuideModeFor` con el `qa_guide` del repo: `always` la pide igual). Sin corrida de esta historia o sin modo, no.
+ */
+function guiaApagadaPorElModo(storyAbs, repoRoot) {
+  const vivo = marcadorDeLaHistoria(storyAbs);
+  const RM = require(path.join(__dirname, 'lib', 'run-mode.js'));
+  if (!vivo || RM.checkOn(vivo, 'tester_guide') === null) return false;
+  // `qa_guide` del repo, de lo commiteado (como el gancho del commit): borrar `always` sin commitear no afloja el freno
+  const { qaGuideMode } = require(path.join(__dirname, 'lib', 'atdd-commit-gate.js'));
+  let texto = null;
+  try { texto = require(path.join(__dirname, 'lib', 'config-source.js')).textoParaFreno(vivo.repoPath || repoRoot); } catch (_) { texto = null; }
+  return RM.qaGuideModeFor(vivo, qaGuideMode(texto || '')) === 'off';
+}
+
 function qaGuideTerms(repoRoot) {
   if (!repoRoot) return [];
   let txt = null;
@@ -1171,6 +1195,15 @@ function main() {
     const guiaHtml = opt('--out') || path.join(qaDirStory, path.basename(abs, '.md') + '-guia-qa.html');
     if (!isFile(guiaHtml)) problems.push(`(11) Falta la guía HTML del tester: ${guiaHtml}. Se genera con: node ${__filename} --story ${abs}`);
     if (sinRol.length) problems.push(`(5) ACs verificados corriendo SIN usuario de prueba declarado — agregá 'Usuario: <rol>' en el bloque del AC de ${pasosEsperado}, o un 'Usuario por defecto: <rol>' al tope del archivo: ${sinRol.map((n) => '#' + n).join(', ')}`);
+    // `--no-tester-guide`: el modo de trabajo tiene apagada la guía para el tester (lib/run-mode.js). Hasta acá todo es
+    // de la guía (puntos 1 a 7 y 11); lo de abajo (la pantalla, la maqueta, la evidencia por capa) se revisa igual. La
+    // bandera sola no alcanza: vale sólo si la corrida viva de esta historia tiene la casilla apagada (y el repo no dice
+    // `qa_guide: always`); si no, se dice y la guía se pide igual
+    const sinGuia = argv.includes('--no-tester-guide') && guiaApagadaPorElModo(abs, matrix.repoRoot);
+    if (argv.includes('--no-tester-guide') && !sinGuia) {
+      console.log('   · --no-tester-guide no vale acá: la corrida de esta historia no tiene la guía para el tester apagada por su modo de trabajo; la guía se pide igual.');
+    }
+    if (sinGuia) problems.length = 0;
     // La pantalla de una tanda bloqueada no se revisa en esta corrida: puede estar a medias en el disco, y su
     // maqueta es de esa tanda. La guía de los criterios de backend, sí. Si lo que cambió en el repo toca pantalla, se
     // revisa igual.
@@ -1204,7 +1237,9 @@ function main() {
       for (const v of qaViejos) console.error(`   · ${v} no cuenta: el número ${sid} lo comparten varias stories de este repo y ese archivo no dice de cuál es (no se tocó). La guía de esta story va en ${qk}-….`);
       process.exit(2);
     }
-    console.log(`✅ qa-guide --check OK (story ${sid}): pasos-tester presentes, cubren los ${runtimeAcs.length} ACs corridos, sin jerga, legibilidad OK, usuario de prueba declarado, los ${acs.length} ACs con titular legible, y ${!deTandaBloqueada ? `la pantalla revisada (${pantalla.screens.length} archivo/s)` : `la pantalla sin revisar: es de ${cuyaTanda}`}.`);
+    const deLaGuia = sinGuia ? 'sin la guía para el tester (el modo de trabajo la tiene apagada)'
+      : `pasos-tester presentes, cubren los ${runtimeAcs.length} ACs corridos, sin jerga, legibilidad OK, usuario de prueba declarado, los ${acs.length} ACs con titular legible`;
+    console.log(`✅ qa-guide --check OK (story ${sid}): ${deLaGuia}, y ${!deTandaBloqueada ? `la pantalla revisada (${pantalla.screens.length} archivo/s)` : `la pantalla sin revisar: es de ${cuyaTanda}`}.`);
     process.exit(0);
   }
 
@@ -1262,7 +1297,8 @@ function main() {
   let manual = null;
   try {
     const mc = require(path.join(__dirname, 'lib', 'manual-checks.js'));
-    if (mc.prendida().prendida) {
+    // con la corrida de esta historia en un modo de trabajo, su casilla decide (manual-checks.js `pedida`)
+    if (mc.pedida({ marker: marcadorDeLaHistoria(abs) }).prendida) {
       const storyId = (fm.match(/^story:\s*["']?([^"'\s#]+)/m) || [])[1] || sid;
       const runDir = require(path.join(__dirname, 'pipeline.js')).resolveRunDir(matrix.repoRoot || path.dirname(abs), String(storyId), false, abs);
       const stateDir = require(path.join(__dirname, 'lib', 'story-gate-io.js')).DEFAULT_STATE_DIR;

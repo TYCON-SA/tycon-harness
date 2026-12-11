@@ -150,12 +150,12 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo
 
-**Qué es:** Los pasos, el orden y los topes de una ejecución con historia según el modo que eligió el dev. Lee el registro aceptado de la rama y deja `workMode` en el marcador para los frenos. Un cambio que toca quién ve qué dato, borra datos o no se puede medir trae de vuelta a los revisores. **Apagada hasta la salida de los modos (9.24):** sin registro aceptado todo es como hoy.
+**Qué es:** Los pasos, los topes y las casillas de adentro de cada paso (`checkOn`) de una ejecución con historia, según el modo que eligió el dev. Lee el registro aceptado de la rama y deja `workMode` en el marcador para los frenos. Un cambio que toca datos o no se puede medir trae de vuelta a los revisores. **Apagada hasta la salida de los modos (9.24).**
 
-**Por qué existe:** Para que a un Cambio chico no lo frene un paso que su modo no tiene, sin que el agente cambie el modo ni saque un paso del núcleo.
+**Por qué existe:** Para que a un Cambio chico no lo frene un paso que su modo no tiene, sin que el agente cambie el modo ni apague una casilla con una bandera.
 
-**Quién la usa:** `pipeline.js`, `marker.js`, los frenos de edición, de la historia y del commit, y los topes de revisores y de turno.
+**Quién la usa:** `pipeline.js`, `marker.js`, los frenos de edición, de la historia y del commit, y la ventana de permiso.
 
-**Dónde se prueba:** `run-mode.test.js` del pipeline, `scripts/tests/work-modes.test.js` y un caso del banco
+**Dónde se prueba:** `run-mode.test.js` y `run-mode-checks.test.js` del pipeline, `work-modes.test.js` y el banco
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibrun-modejs--la-corrida-hace-los-pasos-de-su-modo)

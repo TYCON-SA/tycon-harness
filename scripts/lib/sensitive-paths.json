@@ -30,6 +30,12 @@
       ]
     },
     {
+      "why": "el portón de pruebas primero del commit y la lectura de qa_guide del repo, que el cierre de «Guardar» usa para decidir si pide la guía para el tester: editarlo dejaría al agente apagar la guía o el portón",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/atdd-commit-gate.js"
+      ]
+    },
+    {
       "why": "los que deciden qué cambiado después de la última vuelta de revisores no pide otra (el portón de «Preparar» y la vuelta sin código que pasa el tope sola)",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/reviewed-diff.js",

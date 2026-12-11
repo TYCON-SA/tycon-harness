@@ -4627,6 +4627,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.8: los controles de adentro de cada paso, con una casilla sí/no por modo (tycon-pipeline/scripts/lib/run-mode.js checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor): pruebas primero, mutantes, cobertura mínima, revisión de la historia, matriz por criterio, guía para el tester y prueba a mano; las banderas no apagan una casilla prendida; el renglón del pedido. Sin registro, todo como hoy. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode-checks.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-543: el modo sombra de los frenos nuevos (scripts/lib/shadow-mode.js). En sombra, un freno nuevo anota sin frenar; sin entrada en el perfil o con una mala, frena; seguridad, producción, firmas y los frenos de antes nunca entran; vencida sigue en sombra hasta que decide una persona. Un freno nuevo de guard-record.js sin soporte de sombra no pasa. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/shadow-mode.test.js",

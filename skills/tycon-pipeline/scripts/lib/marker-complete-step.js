@@ -33,6 +33,59 @@ function pruebasQueFallan(repo) {
     return lista.slice(0, 10).join(', ') + (lista.length > 10 ? ` y ${lista.length - 10} más` : '');
   } catch { return null; }
 }
+/**
+ * La cobertura de lo tocado según el informe del gate, para la cobertura mínima del modo: `{ estado: 'blocked', pct,
+ * umbral, origen, peores }` bajo el umbral, `{ estado: 'cumple' }`, o `{ estado: 'no-medido', motivo }` con cualquier
+ * otra forma (sin cruce con lo tocado, medido sobre los archivos nuevos, sin informe o ilegible).
+ */
+function coberturaDeLoTocado(repo) {
+  const archivo = path.join(repo || process.cwd(), '.advisors', 'tests-result.json');
+  let informe;
+  try { informe = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch (e) {
+    return { estado: 'no-medido', motivo: e && e.code === 'ENOENT' ? 'no hay informe del portón de pruebas (.advisors/tests-result.json)' : `el informe del portón no se pudo leer (${(e && e.message) || e})` };
+  }
+  // el informe de este repo y el de cada repo hermano que corrió en la misma pasada del portón (`companions[].artifact`)
+  const partes = [{ donde: null, r: coberturaDeUnInforme(informe.coverage) }];
+  for (const c of Array.isArray(informe.companions) ? informe.companions : []) {
+    if (!c || !c.artifact || path.resolve(c.artifact) === path.resolve(archivo)) continue;
+    const donde = path.basename(c.root || path.dirname(path.dirname(c.artifact)));
+    let cov;
+    try { cov = JSON.parse(fs.readFileSync(c.artifact, 'utf8')).coverage; } catch (e) {
+      partes.push({ donde, r: { estado: 'no-medido', motivo: `el informe de ${donde} no se pudo leer (${(e && e.code) || (e && e.message) || e})` } });
+      continue;
+    }
+    partes.push({ donde, r: coberturaDeUnInforme(cov) });
+  }
+  const frena = partes.find((p) => p.r.estado === 'blocked');
+  if (frena) return { ...frena.r, origen: frena.donde ? `${frena.r.origen}, en ${frena.donde}` : frena.r.origen };
+  const sinMedir = partes.filter((p) => p.r.estado === 'no-medido');
+  if (sinMedir.length) return { estado: 'no-medido', motivo: sinMedir.map((p) => (p.donde ? `${p.donde}: ${p.r.motivo}` : p.r.motivo)).join('; ') };
+  return { estado: 'cumple' };
+}
+function coberturaDeUnInforme(cov) {
+  if (!cov || typeof cov !== 'object') return { estado: 'no-medido', motivo: 'el informe del portón no trae cobertura' };
+  if (cov.threshold_basis !== 'touched_lines' || typeof cov.touched_lines_pct !== 'number' || typeof cov.meets_threshold !== 'boolean') {
+    const motivo = cov.touched_no_cross_check || cov.no_cross_check
+      || (cov.threshold_basis === 'new_files' ? 'el informe midió los archivos nuevos, no lo tocado' : 'el informe no midió lo tocado');
+    return { estado: 'no-medido', motivo };
+  }
+  if (cov.meets_threshold) return { estado: 'cumple' };
+  const porArchivo = (cov.touched_lines && cov.touched_lines.per_file) || {};
+  const peores = Object.entries(porArchivo).filter(([, v]) => v && typeof v.pct === 'number')
+    .sort((a, b) => a[1].pct - b[1].pct).slice(0, 3).map(([file, v]) => ({ file, pct: v.pct }));
+  return { estado: 'blocked', pct: cov.touched_lines_pct, umbral: cov.threshold, origen: cov.threshold_source || 'sin origen', peores };
+}
+/**
+ * `qa_guide` de `.tycon/advisors.yaml` del repo, de lo COMMITEADO (lib/config-source.js `textoParaFreno`, como el gancho
+ * del commit): con la guía apagada por el modo, `always` del repo la vuelve a pedir, y borrar esa línea sin commitear
+ * aflojaría el freno. `auto` sin archivo o sin la clave, como `qaGuideMode`.
+ */
+function modoDeLaGuiaDelRepo(repo) {
+  const { qaGuideMode } = require('./atdd-commit-gate.js');
+  let texto = null;
+  try { texto = require('./config-source.js').textoParaFreno(repo || process.cwd()); } catch (_) { texto = null; }
+  return qaGuideMode(texto || '');
+}
 // Quién corre la suite completa cuando el repo acota el portón (`scoped_by_repo` del informe del gate), o null.
 function portonAcotadoPorElRepo(repo) {
   try {
@@ -201,6 +254,19 @@ function cmdCompleteStep(nRaw, flags) {
     if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
     marker.stepsPending = s.stepsPending;
   }
+
+  // Con modo de trabajo (lib/run-mode.js), una bandera de salteo no apaga una casilla prendida: sólo cambiando de modo.
+  // Con la casilla apagada, sobra: se dice y se sigue sin firma. Se decide con el modo ya releído (arriba): con el del
+  // disco, un modo que cambió a mitad dejaba saltear sin firma. Se pregunta antes de pedir o mostrar una firma
+  const RMODE_BANDERAS = RMODE;
+  const banderaDeModo = (casilla, bandera) => {
+    const f = RMODE_BANDERAS.flagCheck(marker, casilla, bandera, { log: (l) => appendLog('gates.log', l) });
+    if (f.accion === 'refuse') { console.error(`marker.js complete-step: ${f.texto}`); process.exit(1); }
+    if (f.accion === 'redundant') console.error(`ℹ️  ${f.texto}`);
+    return f.accion;
+  };
+  const mutacionSobra = opts.includes('--no-mutation') && banderaDeModo('mutation', '--no-mutation') === 'redundant';
+  if (opts.includes('--no-atdd')) banderaDeModo('tests_first', '--no-atdd');
   const pendingNow = (marker.stepsPending || []).map(String);
   const requeridos = !nuevo ? ids.flatMap((id) => ORDER_REQUIRES_OLD[id] || [])
     : marker.workMode ? RMODE.requiresIn(marker.workMode.pasos, paso) : (STEPS_LIB.ORDER_REQUIRES[paso] || []);
@@ -578,7 +644,9 @@ function cmdCompleteStep(nRaw, flags) {
   // Sin gate mecánico el ATDD es la regla que se saltea.
   // La evidencia NO es nueva: `marker.fileEvents` ya registra cada edición con `{path, ts}`. Detalle del calibrado (qué bloquea y qué sólo avisa, para no dar falsos
   // positivos con un refactor legítimo): `lib/atdd-order.js`.
-  if (controles.has('atdd')) {
+  // con modo de trabajo y la casilla «pruebas antes del código» apagada, el freno no juzga ni pide firma (lib/run-mode.js)
+  const pruebasPrimero = controles.has('atdd') ? RMODE_BANDERAS.checkOn(marker, 'tests_first', { log: (l) => appendLog('gates.log', l) }) : null;
+  if (controles.has('atdd') && pruebasPrimero !== false) {
     const { computeAtddOrder, atddBlockMessage } = require('./atdd-order.js');
     // 🔴 Stories de dos repos: el código vive en un repo hermano declarado
     //    (`evidence.companion_repos`). Si se mira sólo el repo de la story, toda edición del hermano queda
@@ -612,7 +680,8 @@ function cmdCompleteStep(nRaw, flags) {
     }
     // `--no-atdd` y la marca `atddBypass` (la del portón previo) son el mismo pedido, y saltean sólo con la firma del
     // dueño para esta ejecución (lib/atdd-skip.js): una firma cubre la ejecución entera. Se pide sólo si el freno frena.
-    const pide = opts.includes('--no-atdd') || marker.atddBypass === true;
+    // con la casilla prendida, una marca `atddBypass` de antes del modo tampoco saltea
+    const pide = opts.includes('--no-atdd') || (marker.atddBypass === true && pruebasPrimero !== true);
     let bypass = false;
     let pedido = null;
     if (r.verdict === 'blocked' && pide) {
@@ -741,7 +810,7 @@ function cmdCompleteStep(nRaw, flags) {
     {
       const { runMutationGate } = require('./mutation-gate.js');
       let sinMutantes = null;
-      if (opts.includes('--no-mutation')) {
+      if (opts.includes('--no-mutation') && !mutacionSobra) {
         const ES = require('./controls-off.js').listaDeInterruptores();
         if (ES.antesDelCorte('TYCON_MUTATION_CHECK')) {
           console.error(`⚠️  --no-mutation: desde ${ES.corteDe('TYCON_MUTATION_CHECK')} esto pide la firma de una persona (escape:no-mutation); hasta entonces pasa, avisado y anotado.`);
@@ -753,6 +822,23 @@ function cmdCompleteStep(nRaw, flags) {
       }
       const g = runMutationGate({ marker, opts, appendLog, sinMutantes });
       if (g.block) process.exit(1);
+    }
+
+    // ── Cobertura mínima — frena sólo con la casilla del modo prendida (lib/run-mode.js) ─────────
+    // Decide sólo con la medida sobre las líneas tocadas: sin cruce, el informe calcula `meets_threshold` sobre los
+    // archivos nuevos, y eso no es lo tocado. Cualquier otra forma queda `no-medido`, con su motivo, nunca un verde.
+    if (RMODE_BANDERAS.checkOn(marker, 'coverage_min', { log: (l) => appendLog('gates.log', l) }) === true) {
+      const c = coberturaDeLoTocado(marker.repoPath);
+      const donde = { story: marker.storyId || null, repo: marker.repoPath || null, rama: RMODE_BANDERAS.branchOf(marker.repoPath), step: n };
+      if (c.estado === 'blocked') {
+        appendLog('gates.log', { name: 'coverage-min', status: 'blocked', ...donde, pct: c.pct, umbral: c.umbral, origen: c.origen });
+        console.error(`marker.js complete-step ${n} BLOQUEADO — cobertura de lo tocado ${c.pct} % por debajo del umbral ${c.umbral} % (${c.origen}).`);
+        if (c.peores.length) console.error(`  Los de menos cobertura: ${c.peores.map((p) => `${p.file} (${p.pct} %)`).join(', ')}.`);
+        console.error('  Se sale con pruebas que ejecuten las líneas tocadas, o cambiando de modo antes de programar.');
+        process.exit(1);
+      }
+      appendLog('gates.log', { name: 'coverage-min', status: c.estado, ...donde, ...(c.motivo ? { motivo: c.motivo } : {}) });
+      if (c.estado === 'no-medido') console.error(`⚠️  cobertura mínima: no medido (${c.motivo}); no frena.`);
     }
   }
 
@@ -1144,6 +1230,8 @@ function cmdCompleteStep(nRaw, flags) {
     // `done` (lib/run-mode.js, `liveCheckOff`).
     if (!blocked && !RMODE.has(marker, 'live-check')) {
       appendLog('gates.log', { name: 'acmatrix-gate', status: 'ok', motivo: 'el modo de trabajo no tiene «Probar en vivo»', story: marker.storyId || null, step: 8 });
+    } else if (!blocked && RMODE.checkOn(marker, 'criteria_matrix', { log: (l) => appendLog('gates.log', l) }) === false) {
+      appendLog('gates.log', { name: 'acmatrix-gate', status: 'ok', motivo: 'el modo de trabajo tiene apagada la matriz por criterio', story: marker.storyId || null, step: 8 });
     } else if (!blocked) {
       const storyPath = resolveStoryPath(marker.storyPath, marker);
       if (!storyPath) {
@@ -1223,11 +1311,15 @@ function cmdCompleteStep(nRaw, flags) {
     // Con la maqueta aprobada también corre aunque la story no tenga pantalla (la revisión sí ve
     // pantalla), y le pasa la huella aprobada: borrar el archivo de aprobación no saltea la comparación.
     // Mira la story entera: con la pantalla en una tanda bloqueada, la guía de backend se sigue pidiendo.
+    // Con modo de trabajo, la guía la decide su casilla (el repo sólo suma con `qa_guide: always`, lib/run-mode.js). El
+    // chequeo corre igual: además de la guía revisa la pantalla, la maqueta y la evidencia por capa, que no son de la
+    // casilla; con la guía apagada sólo se saltean los chequeos de la guía (`--no-tester-guide`).
+    const sinGuia = RMODE.qaGuideModeFor(marker, modoDeLaGuiaDelRepo(marker.repoPath)) === 'off' && RMODE.checkOn(marker, 'tester_guide') !== null;
     if (!blocked && (markerStoryHasScreens(marker) || (marker.mockupApproval && maqueta.compare)) && qaStoryPath) {
       try {
         require('child_process').execFileSync(
           'node',
-          require('../mockup.js').qaGuideCheckArgs(qaStoryPath, marker),
+          [...require('../mockup.js').qaGuideCheckArgs(qaStoryPath, marker), ...(sinGuia ? ['--no-tester-guide'] : [])],
           { windowsHide: true, stdio: 'inherit' },
         );
       } catch (e) {
@@ -1245,7 +1337,7 @@ function cmdCompleteStep(nRaw, flags) {
       try {
         const esPantalla = markerStoryHasScreens(marker) || !!(marker.mockupApproval && maqueta.compare);
         const rdMc = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, qaStoryPath, { marker });
-        const f = require('./manual-checks.js').freno({ storyPath: qaStoryPath, storyId: String(marker.storyId), runDir: rdMc, stateDir: STATE_DIR, esPantalla });
+        const f = require('./manual-checks.js').freno({ storyPath: qaStoryPath, storyId: String(marker.storyId), runDir: rdMc, stateDir: STATE_DIR, esPantalla, marker });
         appendLog('gates.log', { name: 'manual-checks', status: f.status, story: marker.storyId, ...(f.faltan.length ? { faltan: f.faltan } : {}) });
         if (f.status === 'blocked') {
           blocked = 'manualcheck';

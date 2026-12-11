@@ -155,6 +155,10 @@ function runMutationGate({
   destinosDe = null,
   sinMutantes = null,
 }) {
+  // La casilla del modo de trabajo (lib/run-mode.js): apagada, el chequeo no corre ni avisa (el renglón `mode-check` lo
+  // dejó el arranque); prendida, frena con cero detectados también en el período de aviso de una receta nueva.
+  const casilla = require('./run-mode.js').checkOn(marker, 'mutation');
+  if (casilla === false) return { invoked: false, block: false, reason: 'modo' };
   // Apagado global: no se invoca, pero queda en bypass.log para que la revisión de la noche lo cuente. Antes de la fecha
   // de corte de la lista única de interruptores, el agente lee el aviso: desde ese día la variable pide la firma
   if (String(env.TYCON_MUTATION_CHECK || '').toLowerCase() === 'off') {
@@ -166,8 +170,9 @@ function runMutationGate({
     return { invoked: false, block: false, reason: 'off' };
   }
   // Bypass por corrida: no se invoca, pero NO es silencioso (mismo patrón --no-atdd). `sinMutantes` dice quién lo
-  // decidió (`via`: la firma del dueño, o el agente antes de la fecha de corte) y por qué (`motivo`)
-  if (opts.includes('--no-mutation')) {
+  // decidió (`via`: la firma del dueño, o el agente antes de la fecha de corte) y por qué (`motivo`). Con la casilla del
+  // modo prendida la bandera no saltea (sólo cambiando de modo): quien cierra el paso ya la rechazó, y acá no se confía
+  if (opts.includes('--no-mutation') && casilla !== true) {
     appendLog('bypass.log', { kind: 'MUTATION_BYPASS', story: marker.storyId, ...(sinMutantes ? { via: sinMutantes.via, motivo: sinMutantes.motivo } : {}) });
     log('⚠️  Chequeo de mutantes saltado con --no-mutation (queda en bypass.log).');
     return { invoked: false, block: false, reason: 'no-mutation' };
@@ -184,11 +189,14 @@ function runMutationGate({
     return { invoked: false, block: false, reason: 'sin-insumos' };
   }
   const storyPath = path.isAbsolute(storyRaw) ? storyRaw : path.join(repo, storyRaw);
+  // el renglón lleva el repo y la rama de la corrida (donde vive el registro del modo, lo que lee el renglón del pedido);
+  // su `repo` sigue siendo el medido, que puede ser un hermano
+  const corrida = { repo_corrida: repo, rama: require('./run-mode.js').branchOf(repo) };
   // Script ausente: sólo aplica al invoke real; con invokeCheck inyectado no hay archivo.
   if (!invokeCheck && !fs.existsSync(scriptPath)) {
     log(`⚠️  Chequeo de mutantes salteado: script no encontrado (${scriptPath}) — fail-open.`);
     appendLog('gates.log', {
-      name: 'mutation', status: 'error', story: marker.storyId,
+      name: 'mutation', status: 'error', story: marker.storyId, ...corrida,
       reason: `script no encontrado: ${scriptPath}`, maxMutants,
     });
     return { invoked: false, block: false, reason: 'script-ausente' };
@@ -197,21 +205,21 @@ function runMutationGate({
   // El código y sus pruebas pueden vivir en un repo hermano (`evidence.companion_repos`), no en el de la story: se
   // mide en cada hermano que la story toca, y en el de la story sólo si declara código ahí
   const destinos = (destinosDe || destinosDeLaStory)(repo, storyPath, log, marker.filesTouched);
-  const ctx = { marker, storyPath, appendLog, log, maxMutants, scriptPath, invokeCheck, today };
+  const ctx = { marker, storyPath, appendLog, log, maxMutants, scriptPath, invokeCheck, today, corrida, sinAviso: casilla === true };
   const resultados = destinos.map((r) => medirEn(r, ctx));
   // gana el que frena; si no frena ninguno, el que no salió limpio: un «no medido» en otro repo no queda tapado
   return resultados.find((x) => x.block) || resultados.find((x) => x.reason !== 'ok') || resultados[0];
 }
 
 /** Una corrida del chequeo en `repo`, con su veredicto en gates.log y su aviso: `{ invoked, block, reason }`. */
-function medirEn(repo, { marker, storyPath, appendLog, log, maxMutants, scriptPath, invokeCheck, today }) {
+function medirEn(repo, { marker, storyPath, appendLog, log, maxMutants, scriptPath, invokeCheck, today, corrida = {}, sinAviso = false }) {
   let out;
   try {
     out = (invokeCheck || defaultInvokeCheck)({ scriptPath, repo, storyPath, maxMutants });
   } catch (e) {
     log(`⚠️  Chequeo de mutantes falló inesperadamente (${e && e.message}) — fail-open, sigue sin frenar.`);
     appendLog('gates.log', {
-      name: 'mutation', status: 'error', story: marker.storyId,
+      name: 'mutation', status: 'error', story: marker.storyId, ...corrida,
       reason: `excepción: ${e && e.message}`, maxMutants,
     });
     return { invoked: true, block: false, reason: 'excepcion' };
@@ -224,6 +232,7 @@ function medirEn(repo, { marker, storyPath, appendLog, log, maxMutants, scriptPa
     name: 'mutation',
     story: marker.storyId,
     repo,
+    ...corrida,
     total: res.total != null ? res.total : null,
     killed: res.killed != null ? res.killed : null,
     survived: survived.length,
@@ -279,10 +288,11 @@ function medirEn(repo, { marker, storyPath, appendLog, log, maxMutants, scriptPa
     volcarStderr();
     return { invoked: true, block: false, reason: 'exit1-incoherente' };
   }
-  // Período de aviso de las recetas nuevas: cero cazados avisa y deja pasar hasta su fecha (bash, la suya).
+  // Período de aviso de las recetas nuevas: cero cazados avisa y deja pasar hasta su fecha (bash, la suya). Con la casilla
+  // del modo prendida no hay período de aviso: frena (sin tercer valor «avisa»).
   const hoy = (today instanceof Date ? today : new Date(today)).toISOString().slice(0, 10);
   const hasta = res.runner === 'bash' ? MUTATION_BASH_NOTICE_UNTIL : MUTATION_NOTICE_UNTIL;
-  if (code === 1 && res.runner && res.runner !== 'node-test' && hoy < hasta) {
+  if (code === 1 && !sinAviso && res.runner && res.runner !== 'node-test' && hoy < hasta) {
     appendLog('gates.log', { ...entryBase, status: 'warn-notice', until: hasta });
     log(`⚠️  Chequeo de mutantes (${res.runner}): NINGÚN mutante murió — los tests no ejercen el código que la story agregó.`);
     for (const m of survived.slice(0, 3)) {

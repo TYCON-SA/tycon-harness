@@ -16,7 +16,7 @@ const RECORD_DIR = 'story-reviews';
 // `revalidada`: la vuelta del plan que siguió a un plan rechazado aprobó la historia con su cambio técnico a la vista
 // (story-revalidation.js); la escribe la revisión del plan, no se pide a mano
 const RESULTS = ['limpio', 'corregido', 'preguntado', 'saltado', 'pendiente', 'no-medido', 'revalidada'];
-const MOTIVOS = ['riesgo-bajo', 'apagado'];
+const MOTIVOS = ['riesgo-bajo', 'apagado', 'modo'];
 const DESTINOS = ['corregido', 'preguntado', 'descartado'];
 // las secciones que cambian con el avance del trabajo, a cualquier nivel de título
 const SECCIONES_DE_AVANCE = ['change log', 'dev agent record', 'review follow-ups (advisors)'];

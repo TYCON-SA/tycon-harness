@@ -141,6 +141,15 @@ function bloqueDeudas(storyId) {
   return [titulo, '', ...deudas.map((d) => `- ${d.id} · ${d.key} · ${d.title}${d.detail ? `\n  ${String(d.detail).replace(/\n+/g, ' ')}` : ''}`), '', ''].join('\n');
 }
 
+/**
+ * «cobertura mínima: apagada por el modo <nombre>» si la corrida tiene un modo de trabajo con la casilla apagada; con la
+ * casilla prendida o sin modo, null. Con esa línea el revisor de pruebas no emite TEST-W2 (agents/tycon-plugin-tests-coverage.md).
+ */
+function lineaDeCobertura(marker) {
+  if (require('./run-mode.js').checkOn(marker, 'coverage_min') !== false) return null;
+  return `cobertura mínima: apagada por el modo ${marker.workMode.nombre || marker.workMode.id}`;
+}
+
 function buildAdvisorContext({ repo, story, files, iter }) {
   const sid = sessionIdFileKey();
   const ctxDir = path.join(stateDirOf(os.homedir()), 'advisor-context');
@@ -388,6 +397,8 @@ function buildAdvisorContext({ repo, story, files, iter }) {
       digest || '(sin story)',
       '',
       deudas,
+      // los controles que el modo de trabajo de la corrida tiene apagados y cambian lo que dice un revisor (TEST-W2)
+      ...(lineaDeCobertura(marcadorDeLaCorrida) ? ['## Controles del modo de trabajo', '', lineaDeCobertura(marcadorDeLaCorrida), ''] : []),
       `## Diff unificado (git diff contra ${principal.base})`,
       '',
       '```diff',
@@ -1053,4 +1064,4 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   return null;
 }
 
-module.exports = { bloqueDeudas, pasosDeLaVueltaExtra, horaDe, movidaDesde, fotoAlLanzar, topeDeVueltas, cambiosDesdeLoRevisado, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start };
+module.exports = { bloqueDeudas, lineaDeCobertura, pasosDeLaVueltaExtra, horaDe, movidaDesde, fotoAlLanzar, topeDeVueltas, cambiosDesdeLoRevisado, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start };
