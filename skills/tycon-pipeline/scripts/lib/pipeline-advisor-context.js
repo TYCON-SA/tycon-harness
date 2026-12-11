@@ -1017,8 +1017,8 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   // historia no cuentan): ahí cada pedido es una vuelta nueva, para que repetir no esquive la nota.
   const rr = require('./review-rounds.js');
   const servidaEn = espejo.last === ultima && espejo.ts ? espejo.ts : (runDir ? horaDe(rt.servedPath(runDir)) : null);
-  let enElTope = true;
-  try { enElTope = ultima >= rr.tope({ repo: repoAbs, marker: marcador }).value; } catch (_e) { enElTope = true; }
+  // sin poder leer el tope, del lado seguro: como en la última vuelta permitida
+  const enElTope = (() => { try { return ultima >= rr.tope({ repo: repoAbs, marker: marcador }).value; } catch (_e) { return true; } })();
   const ultimaLanzada = ultima > 0 && (!deEstaCorrida || rr.lanzada(marcador, ultima) || movidaDesde(servidaEn, marcador, storyId, repoAbs, { soloRevisores: !enElTope }));
   const iter = ultima > 0 ? Math.max(pedida, ultimaLanzada ? ultima + 1 : ultima) : pedida;
   // El tope de vueltas: más allá, sólo una vuelta extra que autorizó una persona.
