@@ -350,3 +350,84 @@ test('T21 WorkModesCli_List_SaleComoCheck @story-9.1 @ac-14', () => {
   assert.match(list.stderr, /work_modes lo conoce desde/, 'y dice por qué');
   assert.deepEqual(JSON.parse(list.stdout), JSON.parse(JSON.stringify(WM.readModes({ tree: pideViejo }))), 'imprime lo mismo que readModes');
 });
+
+// --- las acciones extra de un paso (9.14) ------------------------------------------------------------------------------
+
+const conAccion = (base, paso, momento, renglones) => {
+  const m = factory(base);
+  m.steps[paso].actions = { ...m.steps[paso].actions, [momento]: renglones };
+  return m;
+};
+
+test('T2 WorkModes_Actions_Forma @story-9.14 @ac-2', () => {
+  for (const m of WM.FACTORY_MODES) {
+    for (const s of WM.STEP_IDS) assert.deepEqual(m.steps[s].actions, { before: [], after: [] }, `${m.id}.${s}: listas vacías`);
+    assert.deepEqual(WM.validateMode(m, { key: m.id }), [], `${m.id} de fábrica vale`);
+  }
+  const sinClave = factory('improvement'); delete sinClave.steps.plan.actions;
+  assert.ok(WM.validateMode(sinClave, { key: 'improvement' }).some((p) => /steps\.plan\.actions: falta/.test(p)));
+  const repetida = conAccion('improvement', 'plan', 'after', [{ action: 'p/a' }, { action: 'p/a', stop_on_fail: true }]);
+  assert.ok(WM.validateMode(repetida, { key: 'improvement' }).some((p) => /steps\.plan\.actions\.after: .*«p\/a».*repetida/.test(p)));
+  const seis = conAccion('improvement', 'plan', 'before', [1, 2, 3, 4, 5, 6].map((n) => ({ action: `p/a${n}` })));
+  assert.ok(WM.validateMode(seis, { key: 'improvement' }).some((p) => /steps\.plan\.actions\.before: hasta 5 acciones por momento \(son 6\)/.test(p)));
+  const siTexto = conAccion('improvement', 'plan', 'after', [{ action: 'p/a', stop_on_fail: 'si' }]);
+  assert.ok(WM.validateMode(siTexto, { key: 'improvement' }).some((p) => /steps\.plan\.actions\.after\[0\]\.stop_on_fail: .*true o false/.test(p)));
+  const otraForma = factory('improvement'); otraForma.steps.plan.actions = { before: [], after: [], during: [] };
+  assert.ok(WM.validateMode(otraForma, { key: 'improvement' }).some((p) => /steps\.plan\.actions\.during: clave desconocida/.test(p)));
+  const claveDeMas = conAccion('improvement', 'plan', 'after', [{ action: 'p/a', cuando: 'siempre' }]);
+  assert.ok(WM.validateMode(claveDeMas, { key: 'improvement' }).some((p) => /steps\.plan\.actions\.after\[0\]\.cuando: clave desconocida/.test(p)));
+  // un modo con una acción mal escrita queda afuera, como cualquier modo roto
+  const r = WM.readModes({ tree: withModes({ improvement: repetida }) });
+  assert.ok(r.problems.length > 0);
+  assert.equal(r.active.find((m) => m.id === 'improvement').source, 'factory', 'vuelve el de fábrica');
+});
+
+test('T3 WorkModes_Actions_PasosDeControl @story-9.14 @ac-3', () => {
+  assert.deepEqual([...WM.CONTROL_STEPS], ['validate-story', 'plan-review', 'run-tests', 'reviewers', 'adversarial-pass', 'live-check']);
+  for (const paso of WM.CONTROL_STEPS) {
+    const ps = WM.validateMode(conAccion('new-feature', paso, 'after', [{ action: 'p/a' }]), { key: 'new-feature' });
+    assert.ok(ps.some((p) => p.includes(`${paso}: es un paso de control: no lleva acciones extra`)), `${paso}: ${JSON.stringify(ps)}`);
+  }
+  const permitidos = WM.STEP_IDS.filter((s) => !WM.CONTROL_STEPS.includes(s));
+  assert.deepEqual(permitidos, ['start', 'plan', 'approve-plan', 'implement', 'prepare-commit']);
+  for (const paso of permitidos) {
+    for (const momento of ['before', 'after']) {
+      assert.deepEqual(WM.validateMode(conAccion('new-feature', paso, momento, [{ action: 'p/a', stop_on_fail: true }]), { key: 'new-feature' }), [], `${paso}.${momento}`);
+    }
+  }
+});
+
+test('T4 WorkModes_Actions_SoloNombre @story-9.14 @ac-4', () => {
+  for (const malo of ['node x.js', '../x', 'pack sin barra', 'p/', '/a', 'P/a', 'p/a/b']) {
+    const ps = WM.validateMode(conAccion('improvement', 'plan', 'after', [{ action: malo }]), { key: 'improvement' });
+    assert.ok(ps.some((p) => /steps\.plan\.actions\.after\[0\]\.action: .*<paquete>\/<id>/.test(p)), `${malo}: ${JSON.stringify(ps)}`);
+  }
+  assert.deepEqual(WM.validateMode(conAccion('improvement', 'plan', 'after', [{ action: 'extra-action-example/write-note' }]), { key: 'improvement' }), [],
+    'válido aunque el paquete no esté instalado');
+});
+
+test('T28 WorkModes_LectoresDeLasAcciones @story-9.14 @ac-28', () => {
+  // fuera de pruebas, sólo extra-actions.js lee `actions` de un modo, y lo lee de la copia que da run-mode.js
+  const SKIP = new Set(['.git', 'node_modules', '.claude', 'tests', 'examples', 'controls-bench']);
+  const EA = 'skills/tycon-pipeline/scripts/lib/extra-actions.js';
+  const lectores = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(p); continue; }
+      if (!/\.(c|m)?js$/.test(e.name)) continue;
+      const rel = path.relative(ROOT, p).split(path.sep).join('/');
+      if (rel === 'scripts/lib/work-modes.js') continue;   // la que define y valida la forma
+      // `actions` de otra cosa que un modo: lo que devuelve el despliegue de las skills compartidas
+      if (rel === 'build/deploy-shared-skills.js') continue;
+      const src = fs.readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      if (/\.actions\b|\[['"]actions['"]\]/.test(src)) lectores.push(rel);
+    }
+  };
+  walk(ROOT);
+  assert.deepEqual(lectores, [EA], 'sólo extra-actions.js lee las acciones de un modo');
+  const src = fs.readFileSync(path.join(ROOT, EA), 'utf8');
+  assert.doesNotMatch(src, /require\([^)]*work-modes(\.js)?['"]/, 'no lee los modos del perfil');
+  assert.doesNotMatch(src, /require\([^)]*work-mode-choice(\.js)?['"]/, 'no lee el registro por su cuenta');
+  assert.match(src, /require\([^)]*run-mode(\.js)?['"]/, 'la copia sale de run-mode.js');
+});

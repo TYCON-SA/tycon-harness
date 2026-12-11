@@ -189,3 +189,17 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 **Dónde se prueba:** `run-mode.test.js` del pipeline, `scripts/tests/work-modes.test.js` y un caso del banco
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibrun-modejs--la-corrida-hace-los-pasos-de-su-modo)
+
+## skills/tycon-pipeline/scripts/lib/extra-actions.js — acciones extra antes y después de un paso
+
+**Qué es:** Corre las acciones de un paquete que el modo pide antes o después de un paso: sin consola, con su tope, y falla si sale distinto de 0, no termina, no está disponible o cambia archivos del repo. Con «frena si falla», la corrida espera. Sin modo, nada.
+
+**Por qué existe:** Para que una organización sume sus pasos propios a la corrida sin tocar el arnés, desde un paquete revisado. Apagada hasta la salida de los modos (9.24): sin un modo elegido, no corre nada.
+
+**Quién la usa:** `pipeline.js start`, `marker.js complete-step` y `extra-actions retry`, el freno de edición y el renglón del pedido.
+
+**Dónde se prueba:** `extra-actions.test.js` del pipeline, `scripts/tests/work-modes.test.js` y un caso del banco
+
+**Guía:** [extra-actions](../extra-actions.md)
+
+**Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibextra-actionsjs--acciones-extra-antes-y-después-de-un-paso)

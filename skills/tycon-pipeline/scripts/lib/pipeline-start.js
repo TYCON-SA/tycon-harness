@@ -91,17 +91,8 @@ function proveedorDeModelos(org, opts = {}) {
 // check-por-check en prosa (5 turnos → 1). PAUSA (ready:false, sin mutar nada)
 // solo ante conflicto cross-session, rama protegida o pipeline abandonado.
 // ── Specs que envejecen sin revalidar ────────────────
-// Una story queda `ready-for-dev` y se implementa MESES después. El spec no envejece solo: el
-// código que cita se mueve abajo. Ejemplo: tras 2.5 meses en
-// `ready-for-dev`, una revalidación puede encontrar correcciones de fondo, como un esqueleto que
-// manda a llamar `PluginManager.GetLoadedPlugin(name)`, un método que NO EXISTE.
-// Sin esa revisión, la story manda a escribir código que no compila. También pueden cambiar los
-// hechos del dominio (un 3er plugin afectado que la story da por inexistente) y un bug que la
-// story documenta como abierto puede estar cerrado.
-//
-// Esto AVISA, no frena: la antigüedad no es un defecto, es una señal de que conviene reverificar
-// las anclas `archivo:línea` antes de codear. Frenar por una fecha sería castigar el backlog.
-// Umbral configurable: TYCON_STALE_SPEC_DAYS (default 75). Apagado con 0.
+// Una story `ready-for-dev` vieja puede citar código que ya se movió. Avisa, no frena: conviene reverificar las anclas
+// `archivo:línea` antes de codear. Umbral: TYCON_STALE_SPEC_DAYS (default 75); con 0, apagado.
 function computeSpecStaleness(fm, hoyMs) {
   const dias = Number(process.env.TYCON_STALE_SPEC_DAYS || 75);
   if (!Number.isFinite(dias) || dias <= 0) return null;
@@ -190,6 +181,8 @@ function tandaDelArranque(content, storyId, storyPath, nombre) {
     ? (path.isAbsolute(propio.storyPath) ? propio.storyPath : path.join(propio.repoPath || process.cwd(), propio.storyPath)) : null;
   if (!propio || String(propio.storyId) !== String(storyId) || !suya || real(suya) !== real(storyPath)) return { nombre };
   if (propio.batch) {
+    // Arranque abierto (lo frenó una acción): se retoma
+    if (String(propio.batch) === nombre && !(propio.stepsCompleted || []).includes('start')) return { nombre };
     if (String(propio.batch) === nombre) {
       return { salida: { ready: true, story_id: storyId, actions_done: [`TANDA: esta ejecución ya tenía anotada la tanda ${nombre}; no cambié nada.`], next: 'pipeline.js next te dice el próximo paso' } };
     }
@@ -714,12 +707,14 @@ function computeStart(args) {
   // contestar, o con un modo sin historia, la corrida no arranca (lib/run-mode.js `modoAlArrancar`). La elección está
   // apagada hasta la salida de los modos (el LIVE de work-mode-choice.js); sin registro, nada cambia.
   let modo = null;
+  let modoVigente = null;
   if (!pauses.length) {
     const nombreTanda = tanda && tanda.nombre ? tanda.nombre : null;
     const elegida = eleccionDelModo({ repo, sesion: resolveSessionId(), tanda: nombreTanda, historia: storyId });
     modo = elegida ? elegida.linea : null;
     const RMODE = require('./run-mode.js');
-    const pausa = RMODE.modoAlArrancar({ eleccion: elegida ? elegida.r : null, vigente: RMODE.modeOf({ repo, tanda: nombreTanda }) });
+    modoVigente = RMODE.modeOf({ repo, tanda: nombreTanda });
+    const pausa = RMODE.modoAlArrancar({ eleccion: elegida ? elegida.r : null, vigente: modoVigente });
     if (pausa) pauses.push({ id: pausa.id, detail: pausa.detail, ...(pausa.cuadro ? { cuadro: pausa.cuadro } : {}) });
   }
 
@@ -744,6 +739,13 @@ function computeStart(args) {
   const est = runSizeLib.estimate({ size: sizeCls.size, historyDir: path.join(stateDirOf(os.homedir()), 'timing-history') });
   const runSize = { size: sizeCls.size, reason: sizeCls.reason, estimate_min: est.minutes, estimate_source: est.source };
   actions.push(`TAMAÑO: corrida ${runSize.size} (${runSize.reason}) · estimado ${runSize.estimate_min} min (${runSize.estimate_source})`);
+
+  // las acciones de antes del Arranque (lib/extra-actions.js): si una frena, no se escribe nada
+  const EA = require('./extra-actions.js');
+  const antes = EA.startBefore({ vigente: modoVigente, repo, clave: runDirKey(storyId, storyPath).key || storyId, rama: branch,
+    tanda: tanda && tanda.nombre, historia: storyId, sesion: resolveSessionId() });
+  actions.push(...antes.avisos);
+  if (antes.freno) return { ready: false, story_id: storyId, branch, pauses: [antes.freno], ...faltasOut, actions_done: actions };
 
   // PIPE-C4: marker set (vía marker.js — único owner de writes del marker).
   const markerJs = markerInstalado();
@@ -808,25 +810,23 @@ function computeStart(args) {
       ...(args.codexSession ? { codexSession: args.codexSession } : {}),
       ...(parallelWith ? { parallelWith } : {}),
     })], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    execFileSync(process.execPath, [markerJs, 'complete-step', esquema.arranque], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    logRunStart(storyId);
-    // La apertura en el registro y su copia en la carpeta, después del marcador: con las tres piezas, si falta una, la
-    // ejecución frena como perdida (lib/open-runs.js). Retomar la misma historia sobrescribe la copia.
-    try {
-      require('./open-runs.js').abrir({ sid: resolveSessionId(), story: storyId, storyPath: path.resolve(storyPath), repo, runDir });
-    } catch (e) {
-      return { ready: false, story_id: storyId, pauses: [{ id: 'apertura-failed', detail: `no pude anotar la apertura de la ejecución (${e.message}); el marcador quedó puesto, pero sin apertura no se vería al faltar` }], actions_done: actions };
-    }
-    actions.push(`PIPE-C4: marker seteado (Arranque cerrado${sigueVieja ? '; sigue el marcador viejo de esta ejecución' : ''})`);
-    // la tanda, después del marcador: si no se puede anotar, el marcador queda sin tanda y la salida lo pausa
-    if (tanda) {
-      const r = anotarTanda(tanda.nombre);
-      if (r.ok) actions.push(`TANDA: anotada ${tanda.nombre} (marker.js set-batch)`);
-      else tandaFallida = pausaSinTanda(tanda.nombre, r.motivo);
-    }
   } catch (e) {
     return { ready: false, story_id: storyId, pauses: [{ id: 'marker-set-failed', detail: String(e.message || e) }], actions_done: actions };
   }
+  EA.moveStart(antes.carpeta, runDir);
+  // la tanda, antes de cerrar el Arranque (sus acciones usan su modo); sin anotar, pausa
+  if (tanda) {
+    const r = anotarTanda(tanda.nombre);
+    if (r.ok) actions.push(`TANDA: anotada ${tanda.nombre} (marker.js set-batch)`);
+    else tandaFallida = pausaSinTanda(tanda.nombre, r.motivo);
+  }
+  // la apertura, después del marcador: si falta una de las tres piezas, la ejecución frena como perdida (lib/open-runs.js)
+  try {
+    require('./open-runs.js').abrir({ sid: resolveSessionId(), story: storyId, storyPath: path.resolve(storyPath), repo, runDir });
+  } catch (e) {
+    return { ready: false, story_id: storyId, pauses: [{ id: 'apertura-failed', detail: `no pude anotar la apertura de la ejecución (${e.message}); el marcador quedó puesto, pero sin apertura no se vería al faltar` }], actions_done: actions };
+  }
+  logRunStart(storyId);
 
   // PIPE-C5 (escritura): status → in-progress.
   try {
@@ -835,6 +835,14 @@ function computeStart(args) {
   } catch (e) {
     actions.push(`PIPE-C5 FALLÓ (no bloqueante): ${String(e.message || e)}`);
   }
+
+  // el cierre del Arranque, último: con una «frena si falla» de después que falla, queda abierto
+  try {
+    execFileSync(process.execPath, [markerJs, 'complete-step', esquema.arranque], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) {
+    return { ready: false, story_id: storyId, branch, pauses: [EA.closeStartPause(e)], ...faltasOut, actions_done: actions };
+  }
+  actions.push(`PIPE-C4: marker seteado (Arranque cerrado${sigueVieja ? '; sigue el marcador viejo de esta ejecución' : ''})`);
 
   if (args.autonomous) {
     try {
@@ -959,21 +967,12 @@ function recortarStart(result) {
 }
 
 // ── pipeline.js tooling-expected — aviso de tooling no disponible ──
-// El pipeline ASUME herramientas del harness (CodeGraph para symbol lookup, engram
-// para memoria persistente, la tool Workflow para el pase adversarial). Si están declaradas pero
-// NO disponibles en la sesión, el orquestador degrada a fallbacks (grep / sin
-// memoria / sin pase adversarial), y sin aviso el user no se entera
-// de que el run corre más lento o con menos cobertura. Contrato (PIPE-C9):
-// este script detecta la EXPECTATIVA (mecánica, verificable); la disponibilidad
-// real del MCP/tool la conoce SOLO el orquestador (las tools viven en su harness,
-// no en el shell) → él la verifica y AVISA al user ANTES de degradar.
+// PIPE-C9: el script dice qué herramientas espera el pipeline (CodeGraph, engram, la tool Workflow); si están en la
+// sesión lo sabe sólo el orquestador, que avisa antes de seguir sin ellas.
 // ── Las skills de terceros que el pipeline invoca por nombre ──
-// Lo ajeno sale de agent-skills y lo restituye el paso del instalador desde el manifiesto del arnés
-// (scripts/publishing/third-party-skills.json). Si una skill que el pipeline invoca (los pasos «Armar el plan» e «Implementar», el portón de
-// stories, el paso de revisores a pedido) no está, el pipeline no puede enterarse en silencio: se suma al tooling esperado con
-// `present` y la acción. Sin manifiesto legible, una entrada que lo dice. opts: { skillsDir, manifestPath } (pruebas).
-// El manifiesto vive en scripts/publishing; una copia atrasada del arnés lo tiene en scripts/publicacion (un `.json` no tiene reemplazo):
-// primero publishing, luego publicacion; sin ninguna, publishing (el aviso la nombra).
+// Las restituye el instalador desde scripts/publishing/third-party-skills.json. Una que falte se suma al tooling esperado
+// con `present` y la acción; sin manifiesto legible, una entrada lo dice. opts: { skillsDir, manifestPath } (pruebas).
+// El manifiesto se busca en scripts/publishing y, en una copia atrasada del arnés, en scripts/publicacion.
 function thirdPartyManifestPath(harnessDir) {
   if (!harnessDir) return null;
   const at = (dir) => path.join(harnessDir, 'scripts', dir, 'third-party-skills.json');

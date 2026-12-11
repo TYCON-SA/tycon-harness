@@ -234,6 +234,7 @@ const cmdResumeAutonomy = (...a) => parte(() => require('./lib/marker-steps.js')
 const cmdRethink = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdRethink(...a);
 const cmdSetBatch = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetBatch(...a);
 const cmdSyncMode = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSyncMode(...a);
+const cmdExtraActions = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdExtraActions(...a);
 const cmdSetModels = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetModels(...a);
 const cmdSetSize = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetSize(...a);
 const cmdReanchorBase = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdReanchorBase(...a);
@@ -307,6 +308,9 @@ switch (cmd) {
     break;
   case 'sync-mode':
     cmdSyncMode();
+    break;
+  case 'extra-actions':
+    cmdExtraActions(arg1);
     break;
   case 'set-check':
     // la bandera puede ir en cualquier lugar después del estado (`--for-session <D> --force-manual`)
