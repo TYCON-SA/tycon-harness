@@ -132,11 +132,21 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para que una regla diga «toca pagos» sin texto libre que interprete un modelo, y nunca prometa mirar lo que el arnés no sabe mirar.
 
-**Quién la usa:** Todavía nadie en la ejecución; la van a leer las reglas que suman controles.
+**Quién la usa:** Las reglas (`work-rules.js`); `risk-paths.js` y `pipeline-risk.js` toman de acá sus expresiones: una sola copia.
 
-**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, y las claves del manifiesto en `packs.test.js`
+**Dónde se prueba:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, `scripts/tests/work-rules.test.js`, y las claves del manifiesto en `packs.test.js`
 
 **Guía:** [reviewer-packs](../reviewer-packs.md#qué-lleva-un-paquete)
+
+## scripts/lib/work-rules.js — las reglas que suman controles
+
+**Qué es:** Las reglas «si el cambio toca este tema, en estos modos, suma estos controles», como dato de `team-repos.json` (`work_rules`). Sin la sección valen las diez de fábrica; una de fábrica nueva llega sugerida y una borrada no vuelve. `convert` pasa las carpetas de hoy a reglas.
+
+**Por qué existe:** Para que haya una sola forma de marcar riesgo, que la organización ve y cambia, en lugar de «delicada» y el riesgo alto del camino corto por separado.
+
+**Quién la usa:** Nadie en la corrida: queda apagada hasta la salida de los modos (9.24).
+
+**Dónde se prueba:** `scripts/tests/work-rules.test.js` (también la forma de la sección en `team-repos.json`)
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 

@@ -251,6 +251,12 @@
       ]
     },
     {
+      "why": "las expresiones del riesgo alto de hoy (rutas sensibles, portón, producción, concurrencia, controles del arnés): las cargan pipeline-risk.js y risk-paths.js, y editarlas cambia qué cambio pide revisores y plan con persona (9.9)",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/topics.js"
+      ]
+    },
+    {
       "why": "lo que decide si el dueño se entera",
       "paths": [
         "scripts/lib/notify.js",
