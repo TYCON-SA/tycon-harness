@@ -114,7 +114,10 @@ const FIELDS = {
     // la memoria y el procesador en uso, para los racks: sólo los dos porcentajes, nada que diga qué máquina es
     maquina: record({ memoria: percent, procesador: percent }),
     // quién corre una ejecución grande y cuántas suites: el nombre de la sesión y la cuenta, sin su proceso ni su carpeta
-    turnoPesado: list(record({ sesion: text, suites: count })) }),
+    turnoPesado: list(record({ sesion: text, suites: count })),
+    // la versión del arnés de la máquina (AAAA.MM.DD.N): con el tablero en el sitio, `board.js check` nombra las
+    // máquinas que siguen con un arnés de antes del modo compartido (T-718)
+    arnes: text }),
   rows: list(record({ work: text, state: text, end: text, session: text, folder })),
   free: list(text),
   unreadable: list(text),
