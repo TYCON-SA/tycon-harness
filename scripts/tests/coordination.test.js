@@ -2414,8 +2414,10 @@ test('8.187 T4 Open_NotTrusted_NombraLaCopia @story-8.187 @ac-4: una línea que 
   assert.strictEqual(r.message.trim().split('\n').length, 1, r.message);
   assert.ok(r.message.includes(`cd '${copyOf(repo, 'n1')}'`), `nombra la copia: ${r.message}`);
   assert.doesNotMatch(r.message, /falta aprobar la carpeta principal/, r.message);
-  // la ruta del propio guion no cuenta: corrida desde un puesto (tycon-harness--slot-N) la nombra, y no es la copia
-  assert.doesNotMatch(r.message.split(COORD).join('<coordination.js>'), /--slot-\d/, 'no habla de un puesto');
+  // las rutas de los guiones del arnés no cuentan (el propio y el que aprueba la carpeta): corrida desde un puesto
+  // (tycon-harness--slot-N) las nombra, y no son la copia
+  const sinGuiones = r.message.split(COORD).join('<coordination.js>').split(path.join(ROOT, 'scripts', 'tools', 'trust-folder.js')).join('<trust-folder.js>');
+  assert.doesNotMatch(sinGuiones, /--slot-\d/, 'no habla de un puesto');
   assert.match(r.message, /--reuse\b/, 'dice cómo reintentar reusándola');
   assert.strictEqual(calls(t).length, 1, 'no reintenta');
   assert.strictEqual(calls(t)[0].cwd, copyOf(repo, 'n1'), 'lo intentó en la copia hermana');
@@ -4681,4 +4683,35 @@ test('T-731B2 BoardRows_LaQuePerdioSuSesion_VaPrimero @t-731 — el aviso de la 
   const b = C.boardRows(home, { env: {} });
   assert.strictEqual(b.problem, null);
   assert.deepStrictEqual(b.light.map((r) => r.id), ['T-2', 'T-1']);
+});
+
+// 🔴 Falla con: una sesión abierta y parada enseguida seguía en la lista de recién abiertas: sin su archivo de sesión (una
+// parada no lo deja), status la contaba para el tope como «recién abierta» hasta que vencía, y stop ya no la encontraba
+// (T-791)
+test('Stop_RecienAbierta_DejaDeContarParaElTope (T-791): parar una sesión la saca de las recién abiertas', () => {
+  const t = closeLab();
+  bg(t, 'pratto', t.repo, { status: 'busy' });
+  C.noteOpened({ home: t.home, now: mins(1), name: 'pratto', cwd: t.repo, bg: true });
+  const r = stopIt(t, 'pratto');
+  assert.strictEqual(r.ok, true, r.message);
+  // parada, Claude Code ya no deja su archivo de sesión
+  fs.rmSync(path.join(t.home, '.claude', 'sessions', 'sid-pratto.json'));
+  const s = C.status({ ...t.opts, noTranscripts: true });
+  assert.ok(!s.working.some((w) => w.session === 'pratto'), `sigue contando para el tope: ${JSON.stringify(s.working)}`);
+  // parada por su id: la lista la guarda por el nombre con que se abrió, y sale igual
+  const u = closeLab();
+  bg(u, 'moreno', u.repo, { status: 'busy' });
+  C.noteOpened({ home: u.home, now: mins(1), name: 'moreno', cwd: u.repo, bg: true });
+  assert.strictEqual(stopIt(u, 'sid-moreno').ok, true);
+  const abiertas = JSON.parse(fs.readFileSync(path.join(stateDir(u.home), 'coordination', 'opened.json'), 'utf8'));
+  assert.ok(!abiertas.some((o) => o.name === 'moreno'), JSON.stringify(abiertas));
+  // sin poder leer la lista, para igual y lo dice, sin el texto de una apertura
+  const v = closeLab();
+  bg(v, 'rota', v.repo, { status: 'busy' });
+  fs.mkdirSync(path.join(stateDir(v.home), 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(stateDir(v.home), 'coordination', 'opened.json'), '{ roto');
+  const rv = stopIt(v, 'rota');
+  assert.strictEqual(rv.ok, true, rv.message);
+  assert.match(rv.message, /paré rota .*Pero no pude leer las abiertas/, rv.message);
+  assert.doesNotMatch(rv.message, /no la abrí/, rv.message);
 });

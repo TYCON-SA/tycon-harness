@@ -2612,6 +2612,18 @@
       "requiere": []
     },
     {
+      "__nota": "la cuenta de vueltas de revisores no gasta firmas de más: una vuelta frenada antes de lanzar no queda servida, una vuelta lanzada entera cuenta como vista con la foto de su sello, y la foto lleva la hora del sello. Una HOME de laboratorio y repos de juguete, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/review-round-holes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el pase de un camino corto que queda sin medir tiene salida: juntar la repetición de sus lentes sobre la misma huella del carril, o pedir el salteo firmado. Carpetas temporales y un repo de juguete, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-adversarial-unmeasured.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.217: un .js que sólo movió comentarios no pide otra vuelta de revisores; el lector de tokens ante la duda no decide. Textos de juguete y los .js de lib/ leídos, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/comment-only.test.js",
