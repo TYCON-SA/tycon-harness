@@ -738,7 +738,7 @@ const USO = [
   'uso: node scripts/lib/work-mode-choice.js pr-line --repo <repo> [--base <ref>]',
   '     node scripts/lib/work-mode-choice.js choose --repo <repo> [--base <ref>]',
   '     node scripts/lib/work-mode-choice.js record-process --repo <repo> --change <rama> --to <carpeta> [--base <ref>]',
-  '     node scripts/lib/work-mode-choice.js copy-to --from <repo de la corrida> --repo <otro repo> [--base <ref>]',
+  '     node scripts/lib/work-mode-choice.js copy-to --from <repo de la ejecución> --repo <otro repo> [--base <ref>]',
 ].join('\n');
 
 function main(argv) {
