@@ -478,13 +478,26 @@ const PARA_UN_PASE = /\b(pase|adversari\w*|workflow)\b/i;
  * Le da el turno libre a la primera de la fila, a nombre de la coordinadora (lo llama owner-wait, que corre en su
  * sesión): la reserva para ella si espera un pase, el «arrancá» si espera un portón. `{ ok, code, message, como }` (@T-580).
  */
-function giveTurn({ home = require('os').homedir(), env = process.env, arnes, to, what, now = Date.now() } = {}) {
+function giveTurn({ home = require('os').homedir(), env = process.env, arnes, to, what, now = Date.now(), priorityHead } = {}) {
   if (PARA_UN_PASE.test(String(what || ''))) {
-    const r = reserve({ home, env, arnes, what: oneLine(what) || 'pase adversarial', to, now });
+    const r = reserve({ home, env, arnes, what: oneLine(what) || 'pase adversarial', to, now, priorityHead });
     return { ...r, como: 'reserva' };
   }
-  return { ...grant({ home, env, arnes, to, now }), como: 'arranca' };
+  return { ...grant({ home, env, arnes, to, now, priorityHead }), como: 'arranca' };
 }
+
+/**
+ * La sesión con prioridad que va primero en la fila: la de `priorityHead` si quien llama ya la calculó (aun
+ * null), o la que da coordination.js, con la misma fila que el aviso y owner-wait. `{ head, problem }`: si no se puede
+ * mirar, no frena y se dice.
+ */
+function priorityGate({ home, env, arnes, now, priorityHead }) {
+  if (priorityHead !== undefined) return { head: priorityHead, problem: null };
+  try { return { head: require('./coordination.js').priorityHead({ home, env, arnes, now }), problem: null }; } catch (e) {
+    return { head: null, problem: oneLine(e.message) };
+  }
+}
+const priorityText = (h) => `en la fila hay una sesión con prioridad: ${oneLine(h.session)} (modo ${oneLine(h.nombre)}, desde ${hhmm(h.desde)})`;
 
 // ¿Hay una coordinadora designada y viva? Sin ella no hay quien dé el «arrancá».
 function designatedAlive(home) {
@@ -515,14 +528,22 @@ function resolveSession(home, to) {
 }
 
 /** El «arrancá» de la coordinadora para `to`: `{ ok, code, message }` (code 2 = no se puede dar). */
-function grant({ home = require('os').homedir(), env = process.env, arnes, to, now = Date.now() } = {}) {
+function grant({ home = require('os').homedir(), env = process.env, arnes, to, now = Date.now(), priorityHead } = {}) {
   const by = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   const c = coordinatorSession({ home, env, arnes, sid: by });
   if (c.why) return { ok: false, code: 2, message: c.why };
   const r = resolveSession(home, to);
   if (r.error) return { ok: false, code: 2, message: r.error };
+  // una sesión con prioridad en la fila: el «arrancá» va primero para ella
+  const p = priorityGate({ home, env, arnes, now, priorityHead });
+  // a la que espera su pase no le sirve el «arrancá»: le sirve una reserva
+  if (p.head && p.head.sid !== r.sid) {
+    return { ok: false, code: 2, message: p.head.pass
+      ? `${priorityText(p.head)}: el turno va primero para su pase (heavy-turn.js reserve --for "pase adversarial" --to ${p.head.sid})`
+      : `${priorityText(p.head)}: el «arrancá» va primero para ella (heavy-turn.js grant --to ${p.head.sid})` };
+  }
   writeWhole(grantFile(home), { to: r.sid, by, at: now });
-  return { ok: true, code: 0, message: `«arrancá» para ${sessionName(home, r.sid)}: el turno libre es suyo por ${GRANT_MS / 60000} min` };
+  return { ok: true, code: 0, message: `«arrancá» para ${sessionName(home, r.sid)}: el turno libre es suyo por ${GRANT_MS / 60000} min${p.problem ? ` (no pude mirar la prioridad de la fila: ${p.problem})` : ''}` };
 }
 
 /**
@@ -532,7 +553,7 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
  * coordinadora pisó callada la reserva de otra sesión. La de la misma sesión, o la propia de la coordinadora sin `--to`,
  * se cambia como siempre; la de una sesión cerrada se reemplaza diciéndolo.
  */
-function reserve({ home = require('os').homedir(), env = process.env, arnes, what, to, replace = false, now = Date.now() } = {}) {
+function reserve({ home = require('os').homedir(), env = process.env, arnes, what, to, replace = false, now = Date.now(), priorityHead } = {}) {
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   const c = coordinatorSession({ home, env, arnes, sid });
   if (c.why) return { ok: false, code: 2, message: c.why };
@@ -540,6 +561,13 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   // `--to <sesión>`: la sesión que lanza lo reservado (su pase en modo ágil; agile-pass-turn.js la reconoce por esto)
   const para = to == null ? null : resolveSession(home, to);
   if (para && para.error) return { ok: false, code: 2, message: para.error };
+  // una sesión con prioridad esperando turno (de suite o de pase): la reserva es para ella
+  const pg = priorityGate({ home, env, arnes, now, priorityHead });
+  if (pg.head && !(para && para.sid === pg.head.sid)) {
+    // la reserva que se propone es para lo que espera ella, no para lo que pidió quien llama
+    const suyo = pg.head.pass ? 'pase adversarial' : (pg.head.what || what);
+    return { ok: false, code: 2, message: `${priorityText(pg.head)}: el turno es para ${oneLine(pg.head.session)}. Reservaselo con heavy-turn.js reserve --for "${oneLine(suyo)}" --to ${pg.head.sid}` };
+  }
   const running = holders({ home, now });
   if (running.length) return { ok: false, code: BUSY_EXIT, message: `No reservo: ya corre ${running.map(describe).join(' y ')}. La reserva no la pisa: esperá que termine.` };
   // la escrita, vigente o vencida sin soltar: lo que reservó puede seguir corriendo (@T-580)
@@ -562,7 +590,7 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   const replaced = foreign
     ? `; reemplaza la de «${oneLine(foreign.what)}» de ${reserveWho(home, foreign)}${gone ? ', cuya sesión ya se cerró' : ': avisale que ya no tiene el turno'}`
     : prev && reserveOwner(prev) !== owner ? `; reemplaza tu reserva para «${oneLine(prev.what)}»` : '';
-  return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min${replaced}` };
+  return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min${replaced}${pg.problem ? ` (no pude mirar la prioridad de la fila: ${pg.problem})` : ''}` };
 }
 
 /** Suelta la reserva; la suelta la coordinadora, la sesión que la puso o la sesión para la que es (@T-580). */
@@ -979,6 +1007,8 @@ function main(argv) {
   return 2;
 }
 
-if (require.main === module) process.exitCode = main(process.argv.slice(2));
-
+// las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
+// vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
 module.exports = { take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));

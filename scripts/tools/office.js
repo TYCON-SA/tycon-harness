@@ -2687,6 +2687,21 @@ async function machineLoad({ platform = process.platform, run, readFile, readCpu
 }
 
 /**
+ * La versión del arnés de la máquina (`AAAA.MM.DD.N`), del estado del mecanismo de instalación, o null si no se sabe
+ * (sin estado, ilegible o sin número con esa forma al principio). Viaja en la foto: con el tablero en el sitio, `board.js check`
+ * nombra las máquinas con un arnés de antes del modo compartido (T-718).
+ */
+function harnessVersion(home) {
+  try {
+    const r = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'state.js')).read(home);
+    const v = r && r.state && r.state.version && typeof r.state.version === 'object' ? r.state.version.number : null;
+    // el número puede venir con lo que sigue («2026.10.27.3 · capa 1a2b3c4»): viaja sólo el número
+    const m = typeof v === 'string' ? /^(\d{4}\.\d{2}\.\d{2}\.\d{1,4})(?=$|\s)/.exec(v) : null;
+    return m ? m[1] : null;
+  } catch { return null; }
+}
+
+/**
  * Quién corre una ejecución grande y cuántas suites, para la etiqueta de los racks: `[{ sesion, suites }]`, de la más vieja
  * a la más nueva (`holders()` de heavy-turn.js), o null sin turno tomado. Lo que no se sabe (una sesión sin nombre, un
  * `what` sin la cuenta) no va; un lugar del turno que no se puede leer va a `problems`, una sola vez: /wip lee los mismos
@@ -2887,6 +2902,8 @@ async function collect(opts = {}) {
   const url = site.code === 0 ? String(site.out || '').trim() : '';
   if (/^https?:\/\/\S+$/i.test(url)) data.meta.sitio = url;
   else if (site.code === 2) data.unreadable.push(`la dirección del sitio no se pudo leer: ${String(site.out || '').trim().split('\n')[0] || 'sin motivo'}`);
+  const arnes = (opts.harnessVersion || harnessVersion)(home);
+  if (arnes) data.meta.arnes = arnes;
   if (load) {
     data.meta.maquina = await load;
     // el turno de tarea pesada va con la carga: quien no mide la máquina (el lector de las firmas) tampoco lo lee
@@ -3065,4 +3082,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { transcriptOf, answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardForecast, boardReadOf, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, namedPrsNow, declaredTasks, boardFacts, applyRowPrs, settleRowPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };
+module.exports = { harnessVersion, transcriptOf, answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardForecast, boardReadOf, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, namedPrsNow, declaredTasks, boardFacts, applyRowPrs, settleRowPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };

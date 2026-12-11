@@ -1034,3 +1034,84 @@ test('T39 SharedBoard_RenombreHechoQueAvisaError_EsExito @story-8.340 @ac-6', as
   assert.strictEqual((await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo: 'Otra' } })).cuerpo.id, 'T-3');
   assert.strictEqual((await pide(tb, { comando: 'set', id: 'T-2', campos: { nota: 'anda' } })).status, 200);
 });
+
+test('T718a SharedBoard_Read_TraeLaVersionDelArnesDeCadaOficina @t-718', async () => {
+  // 🔴 mutación: la lectura sin `arneses` (board.js check no puede nombrar las máquinas atrasadas), o una lista que
+  // falla y tumba la lectura entera
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const registro = [];
+  const tb = tablero(dir, { log: (l) => registro.push(l) });
+  // sin centro de oficinas, la lectura sale como siempre, sin la lista
+  assert.ok(!Object.hasOwn((await pide(tb, { comando: 'read' })).cuerpo, 'arneses'), 'sin centro no hay lista');
+  const lista = [{ maquina: 'maquina-a', version: '2026.12.10.1', conectada: true }, { maquina: 'maquina-b', version: null, conectada: false }];
+  const pidieron = [];
+  tb.conArneses((quien) => { pidieron.push(quien); return lista; });
+  const r = await pide(tb, { comando: 'read' });
+  assert.deepStrictEqual(pidieron, [QUIEN_A], 'la lista se pide para la clave que lee: cada una ve sólo las oficinas que le tocan');
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual(r.cuerpo.arneses, lista);
+  assert.deepStrictEqual(r.cuerpo.filas.map((x) => x.id), ['T-1']);
+  // si el centro falla, la lectura sale igual, sin la lista y diciendo que no supo (no es un sitio viejo), y queda anotado
+  tb.conArneses(() => { throw new Error('se rompió'); });
+  const s = await pide(tb, { comando: 'read' });
+  assert.strictEqual(s.status, 200);
+  assert.ok(!Object.hasOwn(s.cuerpo, 'arneses'));
+  assert.strictEqual(s.cuerpo.arnesesNoSe, 'el sitio no pudo leer las oficinas');
+  assert.ok(registro.some((l) => /no pude leer las versiones de las oficinas \(se rompió\)/.test(l)), registro.join('\n'));
+  // lo mismo si lo que devuelve no es una lista
+  tb.conArneses(() => ({ no: 'lista' }));
+  const n = await pide(tb, { comando: 'read' });
+  assert.ok(!Object.hasOwn(n.cuerpo, 'arneses'));
+  assert.strictEqual(n.cuerpo.arnesesNoSe, 'el sitio no pudo leer las oficinas');
+  assert.ok(registro.some((l) => /no vinieron como una lista/.test(l)), registro.join('\n'));
+});
+
+test('T718b LiveBoard_LaFotoDiceSuVersion_LaLecturaLaDevuelve @t-718', async () => {
+  // 🔴 mutación: el centro de las oficinas no le pasa al tablero la versión de cada foto (la lectura sale sin ella o
+  // con null), la foto pierde `meta.arnes` al limpiarse en el sitio, o la lista no respeta quién ve qué oficinas
+  const WS = require(path.join(ROOT, 'scripts', 'tools', 'office', 'vendor', 'ws'));
+  const hasta = async (fn, ms, que) => {
+    const t0 = Date.now();
+    for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error(`no llegó ${que}`); await pausa(25); }
+  };
+  const h = await montar();
+  const abiertas = [];
+  /** La máquina conectada a las oficinas con su clave: `{ k, foto(data) }`. */
+  const conectar = async (nombre) => {
+    const k = h.maquinaAprobada(nombre);
+    const ws = new WS(`${h.base.replace('http', 'ws')}/live/machine`);
+    abiertas.push(ws);
+    const msgs = [];
+    ws.on('message', (m) => { try { msgs.push(JSON.parse(String(m))); } catch { /* no es JSON */ } });
+    ws.on('error', () => {});
+    const reto = await hasta(() => msgs.find((m) => m.type === 'challenge'), 3000, 'el desafío');
+    const firma = crypto.sign(null, Buffer.from(F.signedText(h.base, reto.nonce)), crypto.createPrivateKey(k.privateKey)).toString('base64');
+    ws.send(JSON.stringify({ type: 'auth', publicKey: k.publicKey, fingerprint: k.fingerprint, signature: firma }));
+    await hasta(() => msgs.some((m) => m.type === 'ack'), 3000, 'el ack');
+    return { k, foto: (data) => ws.send(JSON.stringify({ type: 'foto', data: { agents: [], free: [], unreadable: [], ...data } })) };
+  };
+  const lista = async (k) => (await h.board(k, { comando: 'read' })).json.arneses;
+  try {
+    sembrar(h.dir, [F1]);
+    const a = await conectar('maquina-a');
+    // antes de la primera foto, la máquina no tiene oficina: la lista está vacía
+    assert.deepStrictEqual(await lista(a.k), []);
+    a.foto({ meta: { arnes: '2026.12.10.1' } });
+    const arneses = await hasta(async () => { const l = await lista(a.k); return l && l.length ? l : null; }, 3000, 'la versión en la lectura');
+    assert.deepStrictEqual(arneses, [{ maquina: 'maquina-a', version: '2026.12.10.1', conectada: true }]);
+    // la máquina de otra persona: con la perilla en «maintainers», cada una ve sólo las suyas, como en la página
+    const b = await conectar('maquina-b');
+    b.foto({});
+    await hasta(async () => { const l = await lista(b.k); return l && l.length ? l : null; }, 3000, 'la foto de la otra');
+    assert.deepStrictEqual(await lista(b.k), [{ maquina: 'maquina-b', version: null, conectada: true }], 'una foto sin la versión (un arnés de antes) sale con null');
+    assert.deepStrictEqual((await lista(a.k)).map((x) => x.maquina), ['maquina-a'], 'la de otra persona no le llega');
+    // con la perilla abierta a todos, las dos
+    h.fuentes.st.config = { ...h.fuentes.st.config, site: { ...h.fuentes.st.config.site, offices: { visibility: 'everyone' } } };
+    assert.deepStrictEqual((await lista(a.k)).map((x) => x.maquina), ['maquina-a', 'maquina-b']);
+    // la que se desconecta sigue en la lista, sin conexión
+    abiertas[1].close();
+    const sinConexion = await hasta(async () => { const l = await lista(a.k); const x = l.find((y) => y.maquina === 'maquina-b'); return x && x.conectada === false ? x : null; }, 3000, 'la desconexión');
+    assert.deepStrictEqual(sinConexion, { maquina: 'maquina-b', version: null, conectada: false });
+  } finally { for (const ws of abiertas) ws.close(); await h.cerrar(); }
+});

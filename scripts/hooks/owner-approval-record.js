@@ -52,6 +52,39 @@ function registrosDe(evento, { ahora = Date.now() } = {}) {
 }
 
 /**
+ * Las fichas de las tareas que esperan sesión (work-priority.js `tareas/`): por cada renglón `modo` anotado que contesta
+ * la pregunta de una propuesta de `propose-modes` de esa misma sesión, la ficha con el modo elegido y su prioridad según
+ * los modos activos a esta hora, y `desde` = la hora del click. Apagado (`live` falso, como `LIVE` de los modos) no
+ * escribe nada. `{ escritas, problemas }`: una ficha que no se escribe se dice, no frena.
+ */
+function fichasDeTareas(casa, registros, { live, tree } = {}) {
+  const WMC = require(path.join(LIB, 'work-mode-choice.js'));
+  const out = { escritas: [], problemas: [] };
+  if (!(typeof live === 'boolean' ? live : WMC.LIVE)) return out;
+  const modos = (registros || []).filter((r) => r && r.tipo === 'modo');
+  if (!modos.length) return out;
+  const WP = require(path.join(LIB, 'work-priority.js'));
+  const estado = path.join(require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(casa), 'work-mode-choices', 'proposals');
+  let activos = null;
+  for (const r of modos) {
+    const m = String(r.pregunta || '').match(/· tarea ([0-9a-f]{12}) ·/);
+    if (!m) continue;
+    const sinFicha = (porque) => out.problemas.push(`No pude anotar la prioridad de la tarea ${m[1]} (${porque}): espera como una tarea sin prioridad.`);
+    let propuesta;
+    try { propuesta = JSON.parse(fs.readFileSync(path.join(estado, `${m[1]}.json`), 'utf8')); } catch (e) { sinFicha(`su propuesta no se lee: ${e.code || e.message}`); continue; }
+    // una pregunta que no es la de la propuesta (o de otra sesión) no es el click de esta tarea: no se dice nada
+    if (!propuesta || propuesta.pregunta !== r.pregunta || propuesta.sesion !== r.sesion) continue;
+    if (!activos) activos = WMC.modosActivos(tree);
+    const modo = activos.find((x) => String(x.name).trim().toLowerCase() === String(r.respuesta).trim().toLowerCase());
+    if (!modo) { sinFicha(`el modo «${String(r.respuesta).slice(0, 60)}» ya no está entre los activos`); continue; }
+    try {
+      out.escritas.push(WP.writeTask(casa, { id: m[1], encargo: propuesta.encargo, modo: modo.id, nombre: modo.name, prioridad: modo.priority === true, desde: r.ts, coordinadora: r.sesion }));
+    } catch (e) { out.problemas.push(`No pude anotar la prioridad de la tarea ${m[1]} (${e.code || e.message}): espera como una tarea sin prioridad.`); }
+  }
+  return out;
+}
+
+/**
  * El aviso para la coordinadora cuando la persona aprueba con un click el cuadro de un permiso que ya no espera (venció, o
  * su sesión dejó de esperar): el renglón ya no está en la lista, así que el click no aprobó nada. Sin esto la coordinadora
  * le decía «Aprobaste el pedido…». null si todos los clicks son de permisos que esperan, o no son de permisos.
@@ -214,12 +247,18 @@ function atender(evento, { casaDe = () => require(path.join(LIB, 'real-home.js')
   try { presenciaDelCuadro(evento, { casa, h }); } catch (_) { /* sin la hora, el silencio se mide desde el mensaje anterior */ }
   // cada renglón por su cuenta: uno que no se escribe no deja sin anotar a los demás, y se dice cuál fue
   const sinEscribir = [];
+  const anotados = [];
   for (const r of rs) {
-    try { oa.anotar(casa, conElProceso(r, h.herramienta, casa, oa)); } catch (e) {
+    try { oa.anotar(casa, conElProceso(r, h.herramienta, casa, oa)); anotados.push(r); } catch (e) {
       const aviso = sinAnotar(r, e);
       if (aviso) { anotarFalla(casa, aviso); sinEscribir.push(aviso); }
     }
   }
+  // la ficha de prioridad de cada tarea propuesta que el dev contestó: apagada mientras los modos lo estén
+  // una excepción acá no corta los avisos de los clicks sin anotar ni el del click tardío: se anota como una falla más
+  let deTareas;
+  try { deTareas = fichasDeTareas(casa, anotados).problemas; } catch (e) { deTareas = [`no pude dejar la ficha de prioridad de las tareas contestadas (${String((e && e.message) || e).slice(0, 120)})`]; }
+  for (const aviso of deTareas) { anotarFalla(casa, aviso); sinEscribir.push(aviso); }
   const tarde = clickTardio(casa, rs);
   const avisos = [...sinEscribir, ...(tarde ? [tarde] : [])];
   // a mano y de una vez: main sale con process.exit, que en un tubo de Mac puede cortar una escritura pendiente
@@ -238,4 +277,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { atender, quienLoLanzo, registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick, presenciaDelCuadro, sinProcesos, sinProcesosDelMensaje, sinAnotar, anotarFalla, textoDelIntento };
+module.exports = { atender, fichasDeTareas, quienLoLanzo, registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick, presenciaDelCuadro, sinProcesos, sinProcesosDelMensaje, sinAnotar, anotarFalla, textoDelIntento };
