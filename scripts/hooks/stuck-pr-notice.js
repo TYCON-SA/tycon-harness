@@ -430,6 +430,88 @@ const verdeMin = () => { const v = Number(readVar('TYCON_GREEN_IDLE_MIN')); retu
 const comandoDeLaCola = (id) => `gh api graphql -f query='${MUTACION_ENCOLAR}' -f id=${id}`;
 const comandoParaEncolar = (repo, n, id) => `gh pr merge ${Number(n)} -R ${repo.org}/${repo.repo} --merge`
   + (ID_PEDIDO.test(String(id || '')) ? ` (con cola de merge: ${comandoDeLaCola(id)})` : '');
+// Los repos cuyos pedidos se re-encolan con esos comandos: la retención de un pedido con prioridad, el re-encolado y su
+// aviso miran sólo éstos.
+const seReencola = (repo) => repo.platform === 'github';
+
+// UN PEDIDO CON PRIORIDAD, en un repo que se re-encola (`seReencola`): el de una rama con la ficha de un modo con prioridad (`ofChange` de
+// work-priority.js). Listo y fuera de la cola, se avisa ya, sin esperar TYCON_GREEN_IDLE_MIN, y retiene a los demás del
+// mismo repo: no se re-encolan ni se pide encolarlos hasta que él entre. Nunca se salta al frente de la cola ni se saca a
+// nadie de ella: entra detrás de lo que ya corre. La retención termina si deja de estar listo o lleva una hora listo sin
+// entrar; desde cuándo está listo lo anota `priority-prs.json` (`<repo>#<n>`: `{ listoDesde }`).
+const prioridadesDe = (dir) => path.join(dir, 'priority-prs.json');
+const RETIENE_MS = HORA_MS;
+const conPrioridadTexto = (pr) => `(prioridad, modo ${limpio(pr.nombre, 40)})`;
+
+/** Listo para entrar a la cola, con las condiciones de re-encolar: limpio, aprobado o sin revisión exigida, en verde. */
+function listoParaEntrar(p) {
+  if (!p || p.draft || p.inQueue === true || esBot(p.author) || p.mergeState !== 'clean') return false;
+  if (p.reviewDecision != null && p.reviewDecision !== 'APPROVED') return false;
+  if (p.ciState != null && p.ciState !== 'SUCCESS') return false;
+  return !analisisNoVerde(p);
+}
+
+/**
+ * Los pedidos con prioridad de las lecturas: `{ prioridades, porRepo, lineas, problemas }`. `prioridades` (`<repo>#<n>`:
+ * `{ nombre }`) son todos los de una rama con prioridad; `porRepo` (`<repo>`: `{ number, nombre }`), el que retiene a los
+ * demás de su repo (listo, fuera de la cola, de menos de una hora listo; con dos, el de la ficha más vieja); `lineas`,
+ * los que ya no retienen por llevar una hora listos. Sin fichas, todo vacío y no escribe nada. Lo que no se pudo leer va
+ * en `problemas` y no cuenta como prioridad.
+ */
+function retencion({ dir, casa = os.homedir(), repos, leidas, ahora = Date.now(), escribir = true }) {
+  const vacio = { prioridades: {}, porRepo: {}, lineas: [], problemas: [] };
+  let wp;
+  try { wp = require(path.join(__dirname, '..', 'lib', 'work-priority.js')); } catch (e) { return { ...vacio, problemas: [`no pude cargar la prioridad de los modos (${limpio(e.message, 120)})`] }; }
+  const archivo = prioridadesDe(dir);
+  const guardado = leerJson(archivo);
+  const previo = guardado && typeof guardado === 'object' && !Array.isArray(guardado) ? guardado : {};
+  if (!wp.anyPriority({ casa, now: ahora })) {
+    if (escribir && Object.keys(previo).length) { try { escribirJson(archivo, {}); } catch { /* sin prioridad no retiene igual */ } }
+    return vacio;
+  }
+  const out = { prioridades: {}, porRepo: {}, lineas: [], problemas: [] };
+  const estado = {};
+  for (const repo of repos) {
+    if (!seReencola(repo)) continue;
+    const base = claveDe(repo);
+    const r = leidas[base];
+    // una lectura fallida conserva desde cuándo está listo cada uno de ese repo: no es un cambio de estado
+    if (!r || !r.ok || !Array.isArray(r.value)) { for (const k of Object.keys(previo)) if (k.startsWith(`${base}#`)) estado[k] = previo[k]; continue; }
+    const origen = wp.originOf(repo);
+    const candidatos = [];
+    for (const p of porNumero(r.value)) {
+      if (!p || p.draft || esBot(p.author)) continue;
+      const pr = wp.ofChange({ casa, origen, rama: p.sourceBranch, now: ahora });
+      if (pr.problema && !out.problemas.includes(pr.problema)) out.problemas.push(pr.problema);
+      if (!pr.prioridad) continue;
+      const k = `${base}#${p.number}`;
+      out.prioridades[k] = { nombre: pr.nombre };
+      const antes = previo[k];
+      // la plataforma todavía calcula si se puede mezclar: no es un cambio de estado, sigue con su hora (como verdesSinEntrar)
+      const calculando = p.mergeStateComputing === true || p.mergeState === 'unknown';
+      if (calculando && antes && Number.isFinite(Date.parse(antes.listoDesde)) && p.inQueue !== true) {
+        estado[k] = antes;
+        candidatos.push({ number: p.number, nombre: pr.nombre, desdeFicha: pr.desde, listoMs: ahora - Date.parse(antes.listoDesde), nodeId: ID_PEDIDO.test(String(p.nodeId || '')) ? String(p.nodeId) : null });
+        continue;
+      }
+      if (!listoParaEntrar(p)) continue;
+      const desde = antes && Number.isFinite(Date.parse(antes.listoDesde)) ? antes.listoDesde : new Date(ahora).toISOString();
+      estado[k] = { listoDesde: desde };
+      candidatos.push({ number: p.number, nombre: pr.nombre, desdeFicha: pr.desde, listoMs: ahora - Date.parse(desde), nodeId: ID_PEDIDO.test(String(p.nodeId || '')) ? String(p.nodeId) : null });
+    }
+    for (const c of candidatos.filter((x) => x.listoMs >= RETIENE_MS)) {
+      out.lineas.push(`⚠️ el pedido ${c.number} con prioridad lleva una hora listo sin encolar: ya no retengo los demás de ${limpio(repo.repo, 60)}.`);
+    }
+    const [head, ...resto] = wp.order(candidatos.filter((x) => x.listoMs < RETIENE_MS), (x) => ({ prioridad: true, desde: x.desdeFicha }));
+    // `siguientes`: los otros con prioridad del repo, en orden, por si el primero ya entró a la cola
+    if (head) out.porRepo[base] = { number: head.number, nombre: head.nombre, nodeId: head.nodeId, siguientes: resto.map((x) => ({ number: x.number, nombre: x.nombre, nodeId: x.nodeId })) };
+  }
+  if (escribir) { try { escribirJson(archivo, estado); } catch (e) { out.problemas.push(`no pude guardar desde cuándo está listo cada pedido con prioridad (${e.code || e.message})`); } }
+  return out;
+}
+
+/** El renglón de un pedido retenido: espera al de prioridad de su repo. */
+const esperaAlDePrioridad = (ret) => `esperá: primero el pedido ${Number(ret.number)} ${conPrioridadTexto(ret)}; encolalo después`;
 
 /**
  * Por qué el análisis de seguridad de un pedido no deja darlo por listo, o null. Lo trae el conector de la plataforma
@@ -468,7 +550,7 @@ function reglaSinAnalisis(repos, leidas) {
  * `lecturaDeHace` (`{ <repo>: ms }`): los repos leídos de una foto de más de FOTO_MS. De ésos no se afirma que el pedido
  * sigue fuera de la cola: pudo entrar después de la foto, y en un repo con cola GitHub no trae el auto-merge.
  */
-function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { lecturaDeHace = {} } = {}) {
+function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { lecturaDeHace = {}, prioridades = {}, retenidos = {} } = {}) {
   const trabados = [];
   const estado = {};
   for (const repo of repos) {
@@ -490,7 +572,9 @@ function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { l
       const desde = mismo ? antes.vistoDesde : new Date(ahora).toISOString();
       estado[k] = { estado: VERDE, punta: p.sourceCommit, vistoDesde: desde };
       const ms = ahora - Date.parse(desde);
-      if (ms < minutos * 60000) continue;
+      // el de prioridad no espera los minutos
+      const prio = azure ? null : prioridades[k] || null;
+      if (ms < minutos * 60000 && !prio) continue;
       const creado = Date.parse(p.createdAt);
       const vieja = lecturaDeHace[base];
       // en Azure la lista no trae sus controles: «limpio» sólo dice que no choca, así que no se afirma que está listo.
@@ -509,11 +593,14 @@ function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { l
         continue;
       }
       const deLaFoto = Number.isFinite(vieja) && vieja >= FOTO_MS;
-      trabados.push({ ms, creado: Number.isFinite(creado) ? creado : Infinity, number: p.number,
+      // con prioridad, su modo; retenido por el de prioridad de su repo, espera en lugar del comando
+      const quien = `pedido ${p.number} (${limpio(repo.repo, 60)})${prio ? ` ${conPrioridadTexto(prio)}` : ''}`;
+      const ret = retenidos[base] && retenidos[base].number !== p.number ? retenidos[base] : null;
+      trabados.push({ ms, creado: Number.isFinite(creado) ? creado : Infinity, number: p.number, prioridad: Boolean(prio),
         ...(!deLaFoto && ID_PEDIDO.test(String(p.nodeId || '')) ? { nodeId: String(p.nodeId) } : {}),
         linea: deLaFoto
-          ? `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) listo hace ${haceDe(ms)} según la lectura de hace ${haceDe(vieja)}: no sé si ya entró a la cola; la lectura nueva corre de fondo. Si sigue afuera, se encola con ${comandoParaEncolar(repo, p.number, p.nodeId)} · ${limpio(p.sourceBranch, 120)}`
-          : `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) listo y sin auto-merge hace ${haceDe(ms)}, fuera de la cola: nadie lo va a mergear — encolalo con ${comandoParaEncolar(repo, p.number, p.nodeId)} · ${limpio(p.sourceBranch, 120)}` });
+          ? `⚠️ ${quien} listo hace ${haceDe(ms)} según la lectura de hace ${haceDe(vieja)}: no sé si ya entró a la cola; la lectura nueva corre de fondo. Si sigue afuera, ${ret ? esperaAlDePrioridad(ret) : `se encola con ${comandoParaEncolar(repo, p.number, p.nodeId)}`} · ${limpio(p.sourceBranch, 120)}`
+          : `⚠️ ${quien} listo y sin auto-merge hace ${haceDe(ms)}, fuera de la cola: ${ret ? esperaAlDePrioridad(ret) : `nadie lo va a mergear — encolalo con ${comandoParaEncolar(repo, p.number, p.nodeId)}`} · ${limpio(p.sourceBranch, 120)}` });
     }
   }
   return { trabados, estado };
@@ -634,12 +721,12 @@ function deAfuera(p, equipo) {
  * encola con `equipo` leído (`{ cuentas }`): sin él, o con `{ error }`, `encolar` sale vacío, y uno de afuera o de un
  * fork sale en `esperan` sólo cuando se sabe.
  */
-function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equipo } = {}) {
+function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equipo, retenidos = {} } = {}) {
   const encolar = [];
   const esperan = [];
   const conEquipo = Boolean(equipo && Array.isArray(equipo.cuentas));
   for (const repo of repos) {
-    if (repo.platform !== 'github') continue;
+    if (!seReencola(repo)) continue;
     const r = leidas[claveDe(repo)];
     if (!r || !r.ok || !Array.isArray(r.value)) continue;
     for (const p of porNumero(r.value)) {
@@ -651,7 +738,14 @@ function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equip
         continue;
       }
       const antes = intentos[clave];
-      if (!conEquipo || (antes && antes.punta === p.sourceCommit)) continue;
+      if (antes && antes.punta === p.sourceCommit) continue;
+      // el pedido con prioridad de su repo va primero: éste espera a que entre
+      const ret = retenidos[claveDe(repo)];
+      if (ret && ret.number !== p.number) {
+        esperan.push({ clave, linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) quedó fuera de la cola ${comoQuedoAfuera(p, ahora)}: ${esperaAlDePrioridad(ret)} · ${limpio(p.sourceBranch, 120)}` });
+        continue;
+      }
+      if (!conEquipo) continue;
       encolar.push({ clave, repo, number: p.number, nodeId: p.nodeId, punta: p.sourceCommit });
     }
   }
@@ -713,7 +807,12 @@ function reencolarLosListos(dir, repos, leidas, ahora, opciones = {}) {
     };
     try { equipo = require(path.join(__dirname, '..', 'lib', 'external-pr.js')).cuentasDelEquipo({ home: opciones.home, env, run }); } catch (e) { equipo = { error: e.message }; }
   }
-  const { encolar } = paraReencolar(repos, leidas, intentos, ahora, { equipo });
+  // el pedido con prioridad de un repo retiene a los demás de ese repo. Si la retención se cae, falla cerrado como con
+  // los intentos ilegibles: sin saber qué retiene no re-encola nada, y el aviso de la próxima lectura (que corre la
+  // misma retención) dice por qué
+  let retenidos;
+  try { retenidos = retencion({ dir, casa: opciones.home || os.homedir(), repos, leidas, ahora }).porRepo; } catch { return; }
+  const { encolar } = paraReencolar(repos, leidas, intentos, ahora, { equipo, retenidos });
   if (!encolar.length) return;
   const pendientes = Object.fromEntries(encolar.map((e) => [e.clave, { punta: e.punta, nodeId: e.nodeId, at: new Date(ahora).toISOString(), ok: false, detalle: 'sin respuesta todavía' }]));
   try { escribirJson(reencoladosDe(dir), { ...intentos, ...pendientes }); } catch { return; }
@@ -724,7 +823,7 @@ function reencolarLosListos(dir, repos, leidas, ahora, opciones = {}) {
 function lineasDeReencolado(repos, leidas, intentos, ahora) {
   const lineas = [];
   for (const repo of repos) {
-    if (repo.platform !== 'github') continue;
+    if (!seReencola(repo)) continue;
     const r = leidas[claveDe(repo)];
     if (!r || !r.ok || !Array.isArray(r.value)) continue;
     for (const p of porNumero(r.value)) {
@@ -828,26 +927,45 @@ function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env
   const previo = leerJson(relojArchivo) || {};
   // con la foto de más de FOTO_MS, ninguno se da por fuera de la cola (la lectura nueva ya se lanzó)
   const lecturaDeHace = edad >= FOTO_MS ? Object.fromEntries(declarados.repos.map((r) => [claveDe(r), edad])) : {};
-  const { trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace });
+  // los pedidos con prioridad y lo que retienen; si no se puede leer, se dice y no cuenta
+  let ret = { prioridades: {}, porRepo: {}, lineas: [], problemas: [] };
+  try { ret = retencion({ dir, casa: home, repos: declarados.repos, leidas: foto.lecturas, ahora: now }); } catch (e) { ret.problemas = [`no pude leer la prioridad de los pedidos (${limpio(e.message, 120)})`]; }
+  let { trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo });
   // la foto vale FOTO_MS: uno que entró a la cola después de ella saldría como afuera en cada turno. Antes de decirlo se
   // pregunta por la cola de esos (una consulta); si no contesta, se avisa como antes
-  const aConfirmar = segunLaFoto.filter((t) => t.nodeId).map((t) => t.nodeId);
+  // también los pedidos con prioridad que retienen: uno con auto-merge no está entre los trabados y puede haber entrado
+  const retienen = Object.values(ret.porRepo).flatMap((h) => [h, ...(h.siguientes || [])]).map((h) => h.nodeId).filter(Boolean);
+  const aConfirmar = [...new Set([...segunLaFoto.filter((t) => t.nodeId).map((t) => t.nodeId), ...retienen])];
   let cola = null;
   if (aConfirmar.length) { try { cola = enLaCola(aConfirmar); } catch { cola = null; } }
+  // el pedido con prioridad que ya entró a la cola no retiene más a los de su repo: retiene el siguiente con prioridad
+  // que sigue afuera, y si no queda ninguno, los demás vuelven a pedir que los encolen
+  const adentro = (h) => Boolean(h.nodeId && cola && cola.get(h.nodeId) === true);
+  const soltar = cola ? Object.keys(ret.porRepo).filter((b) => adentro(ret.porRepo[b])) : [];
+  if (soltar.length) {
+    for (const b of soltar) {
+      const sigue = (ret.porRepo[b].siguientes || []).find((h) => !adentro(h));
+      if (sigue) ret.porRepo[b] = sigue; else delete ret.porRepo[b];
+    }
+    ({ trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo }));
+  }
   const trabados = cola ? segunLaFoto.filter((t) => !(t.nodeId && cola.get(t.nodeId) === true)) : segunLaFoto;
   let problem = sinLeer.length ? avisoSinLeer(dir, sinLeer, tree, now) : null;
   try { escribirJson(relojArchivo, estado); } catch (e) { problem = `no pude guardar desde cuándo está verde cada pedido (${e.code || e.message})`; }
   trabados.sort((a, b) => b.ms - a.ms || a.creado - b.creado || a.number - b.number);
+  for (const p of ret.problemas) problem = problem ? `${problem} · ${p}` : p;
   // las caídas de la cola y lo que pasó con los que quedaron afuera después de un empuje, también en cada turno
   const { intentos, problema: sinIntentos } = leerIntentos(dir);
   if (sinIntentos) problem = problem ? `${problem} · ${sinIntentos}` : sinIntentos;
-  // las alertas abiertas en main, de su foto, primero: ninguna otra cosa las dice
+  // los pedidos con prioridad listos, primero de todo; después las alertas abiertas en main, de su foto:
+  // ninguna otra cosa las dice
   const alertas = lineasDeAlertas(declarados.repos, dir, now);
-  const todas = [...(alertas.vieja ? [] : alertas.lineas), ...reglaSinAnalisis(declarados.repos, foto.lecturas),
+  const todas = [...trabados.filter((t) => t.prioridad).map((t) => t.linea), ...(alertas.vieja ? [] : alertas.lineas), ...reglaSinAnalisis(declarados.repos, foto.lecturas),
     ...caidasDeLaCola(declarados.repos, foto.lecturas, now, leerMotivos(dir)),
     ...lineasDeReencolado(declarados.repos, foto.lecturas, intentos, now),
-    ...paraReencolar(declarados.repos, foto.lecturas, intentos, now).esperan.map((e) => e.linea),
-    ...trabados.map((t) => t.linea)];
+    ...paraReencolar(declarados.repos, foto.lecturas, intentos, now, { retenidos: ret.porRepo }).esperan.map((e) => e.linea),
+    ...ret.lineas,
+    ...trabados.filter((t) => !t.prioridad).map((t) => t.linea)];
   const lines = todas.slice(0, MAX_LINEAS);
   if (todas.length > MAX_LINEAS) lines.push(`   (+${todas.length - MAX_LINEAS} más)`);
   return { lines, problem };
@@ -922,13 +1040,18 @@ async function main() {
     }
   }
   // los listos que nadie encoló, con su propio reloj en el mismo estado
-  const verdes = verdesSinEntrar(declarados.repos, leidas, previo, ahora, verdeMin(), { lecturaDeHace });
+  // los pedidos con prioridad y lo que retienen: el aviso de arranque dice lo mismo que el de la coordinadora
+  let ret = { prioridades: {}, porRepo: {}, lineas: [], problemas: [] };
+  try { ret = retencion({ dir, casa: os.homedir(), repos: declarados.repos, leidas, ahora }); } catch (e) { ret.problemas = [`no pude leer la prioridad de los pedidos (${limpio(e.message, 120)})`]; }
+  for (const p of ret.problemas) console.log(`pedidos con prioridad: ${limpio(p, 200)}`);
+  const verdes = verdesSinEntrar(declarados.repos, leidas, previo, ahora, verdeMin(), { lecturaDeHace, prioridades: ret.prioridades, retenidos: ret.porRepo });
   Object.assign(estado, verdes.estado);
-  trabados.push(...verdes.trabados);
+  // los de prioridad, delante de todos
+  trabados.push(...verdes.trabados.map((t) => (t.prioridad ? { ...t, ms: Number.MAX_SAFE_INTEGER, creado: -Infinity } : t)));
   // los que quedaron fuera de la cola después de un empuje: lo que hizo la lectura de fondo, o por qué no los re-encola
   const { intentos, problema: sinIntentos } = leerIntentos(dir);
   if (sinIntentos) console.log(`pedidos re-encolados: ${limpio(sinIntentos, 200)}`);
-  for (const linea of [...reglaSinAnalisis(declarados.repos, leidas), ...lineasDeReencolado(declarados.repos, leidas, intentos, ahora), ...paraReencolar(declarados.repos, leidas, intentos, ahora).esperan.map((e) => e.linea)]) {
+  for (const linea of [...reglaSinAnalisis(declarados.repos, leidas), ...lineasDeReencolado(declarados.repos, leidas, intentos, ahora), ...paraReencolar(declarados.repos, leidas, intentos, ahora, { retenidos: ret.porRepo }).esperan.map((e) => e.linea), ...ret.lineas]) {
     trabados.push({ ms: Number.MAX_SAFE_INTEGER, creado: Infinity, number: 0, linea });
   }
   let sinGuardar = false;
@@ -956,7 +1079,7 @@ async function main() {
 
 // Si algo falla después de saber que el repo aplica, se dice; antes, se calla. El arranque nunca se rompe.
 let aplica = false;
-module.exports = { colaEnVivo, reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
+module.exports = { retencion, colaEnVivo, reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
 if (require.main !== module) { /* lo usa la coordinadora: no corre el arranque */ } else if (process.argv[2] === '--refresh') {
   refrescar(path.resolve(process.argv[3] || ROOT)).catch(() => { /* la próxima lo intenta otra vez */ }).finally(() => process.exit(0));
 } else main().catch((e) => {

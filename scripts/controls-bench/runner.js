@@ -562,7 +562,8 @@ function runCase(tool, hookDef, caseDef, ctx) {
   // entornos) y trae el suyo, así que un caso se comporta igual en cualquier máquina. Red:
   // bench-git-deterministic.test.sh.
   fs.writeFileSync(path.join(SANDBOX_HOME, '.gitconfig'), '[init]\n\tdefaultBranch = main\n');
-  const vars = { TCG, SKILLS, HOME: SANDBOX_HOME, SANDBOX_HOME, FIXTURE, REAL_HOME };
+  // `${NODE}`: el node que corre el banco, para la preparación de un caso que achica el PATH (un `az` de mentira)
+  const vars = { TCG, SKILLS, HOME: SANDBOX_HOME, SANDBOX_HOME, FIXTURE, REAL_HOME, NODE: process.execPath };
   // el nombre del lugar del arnés, de place.js: los casos gemelos con el nombre público lo usan como
   // `${PLACE_NAME}` y nunca lo escriben (el nombre del repo público vive sólo en public-repos.json)
   if (PLACE_NAME) vars.PLACE_NAME = PLACE_NAME;
