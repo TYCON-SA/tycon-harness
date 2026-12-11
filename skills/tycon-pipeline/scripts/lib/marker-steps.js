@@ -74,7 +74,11 @@ function cmdSnapshotIter(nRaw, flags) {
   const ft = (() => { try { return require('./late-snapshot.js'); } catch (_e) { return null; } })();
   const nom = g && ft ? ft.nombrados(g.posteriores) : { lista: [], resto: 0, corto: '' };
   const hhmmss = (iso) => (typeof iso === 'string' && iso.length >= 19 ? `${iso.slice(11, 19)} UTC` : String(iso));
-  const escribir = (ts) => {
+  // la hora de la foto no pasa de la del sello de su vuelta: los revisores leyeron la copia sellada, así que lo cambiado
+  // entre sellar y lanzar (una mezcla de main, un arreglo) no lo vio nadie y entra en el delta de la vuelta siguiente
+  const selloDeLaVuelta = congelada && congelada.etiqueta === `rev-iter${n}` ? Date.parse(congelada.ts) : NaN;
+  const escribir = (ts0) => {
+    const ts = Number.isFinite(selloDeLaVuelta) && Date.parse(ts0) > selloDeLaVuelta ? new Date(selloDeLaVuelta).toISOString() : ts0;
     marker.iterations[String(n)] = {
       ts,
       filesSnapshot: foto,

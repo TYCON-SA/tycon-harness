@@ -599,7 +599,11 @@ async function main() {
   if (ri >= 0 && !(runners && runners.length)) { console.error('workflow-lite: --runners sin lista'); return 1; }
   const cwd = (argsValue && argsValue.repo) || process.cwd();
   const usoFile = oi >= 0 && argv[oi + 1] ? usoDe(argv[oi + 1]) : null;
+  // un pase sin sellos (el del camino corto, que no congela) lleva la huella del carril de la sesión al lanzarlo: con
+  // ella, la repetición de sus lentes sin medir se junta sólo sobre el mismo cambio (adversarial-verdict.js juntar)
+  const huellaDelCarril = argsValue && typeof argsValue === 'object' && !argsValue.sellos ? huellaDelCaminoCorto() : null;
   const crudo = await runWorkflow(scriptPath, argsValue, { cwd, timeoutMs: 20 * 60 * 1000, agentsDir, runners, usoFile });
+  if (huellaDelCarril && crudo && typeof crudo === 'object' && !Array.isArray(crudo) && Array.isArray(crudo.lentes)) crudo.huella_del_carril = huellaDelCarril;
   // Una lente limpia vale sólo con su prueba en disco, junto al resultado del pase (`step-05b-adversarial.json`, el
   // archivo del contrato, el mismo que mira el control de antes de editar): la caja del guion no lee archivos, así que se
   // comprueba acá, ANTES de escribir. La que no la tiene queda sin-medir y el pase, no medido (sale 3). Que la prueba sea
@@ -625,7 +629,26 @@ async function main() {
   return 0;
 }
 
-module.exports = { slugFor, modelFor, anotarUso, escribirUso, usoDe, runWorkflow, spawnAgent };
+/**
+ * La huella del camino corto firmado de esta sesión (lib/adhoc-base.js huellaDelCarril), o null: sin camino corto, sin
+ * firma o sin una huella completa no hay con qué atar el pase, y la repetición de sus lentes no se podrá juntar.
+ */
+function huellaDelCaminoCorto() {
+  try {
+    const io = require('./lib/story-gate-io.js');
+    const { stateDir } = require('./lib/state-dir.js');
+    const { sessionIdFileKey } = require('./lib/session-id.js');
+    const casa = stateDir(require('os').homedir());
+    const sid = sessionIdFileKey();
+    const a = io.adhocFirmado(casa, sid, io.readAdhoc(casa, sid));
+    if (!a) return null;
+    const ab = require('./lib/adhoc-base.js');
+    const h = ab.huellaDelCarril(a);
+    return ab.huellaCompleta(h) ? h : null;
+  } catch (_) { return null; }
+}
+
+module.exports = { slugFor, modelFor, anotarUso, escribirUso, usoDe, runWorkflow, spawnAgent, huellaDelCaminoCorto };
 
 if (require.main === module) {
   main().then((c) => process.exit(c)).catch((e) => { console.error(`workflow-lite: ${e.message}`); process.exit(1); });

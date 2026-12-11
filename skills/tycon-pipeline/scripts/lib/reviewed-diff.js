@@ -98,11 +98,37 @@ function sinCodigoParaLaVuelta(marker, storyAbs) {
   };
 }
 
+/**
+ * `(repo, rel) => bool`: ¿es un archivo suelto de otra sesión que ya no está? Estaba en el sello de la vuelta (el sello
+ * toma todo lo que hay en la carpeta, también las salidas sin seguir de otra sesión en un clon compartido), hoy no está
+ * en la carpeta ni lo sigue git (ni el índice ni `HEAD`), y no tiene ninguna edición de esta ejecución (`filesTouched`,
+ * `fileEvents`): que otra sesión se lo haya llevado no es un cambio de lo revisado. Un archivo nuevo sin seguir sí
+ * cuenta, aunque no tenga edición anotada: puede ser código propio escrito por consola. Si git no contesta, no es ajeno.
+ */
+function sueltoAjeno(marker) {
+  const propios = new Set([...(Array.isArray(marker && marker.filesTouched) ? marker.filesTouched : []),
+    ...(Array.isArray(marker && marker.fileEvents) ? marker.fileEvents.map((e) => e && e.path) : [])]
+    .filter((p) => typeof p === 'string' && p).map((p) => path.resolve(p)));
+  const { spawnSync } = require('child_process');
+  const sigue = (repo, args) => {
+    const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'] });
+    return r.error ? null : r.status === 0;
+  };
+  return (repo, rel) => {
+    if (propios.has(path.resolve(repo, rel))) return false;
+    if (fs.existsSync(path.resolve(repo, rel))) return false;
+    const enIndice = sigue(repo, ['ls-files', '--error-unmatch', '--', rel]);
+    const enHead = sigue(repo, ['cat-file', '-e', `HEAD:${rel}`]);
+    return enIndice === false && enHead === false;
+  };
+}
+
 function comparar({ marker, v, storyAbs, stateDir, cierre }) {
   const ft = require('./frozen-tree.js');
   const { isControlApproval } = require('./story-gate.js');
-  const out = { distintos: [], adentro: [], papeleo: [], deMain: [], sinSepararMain: [], huellas: [], movidos: [], sinCodigo: [], mezclaLimpia: [] };
+  const out = { distintos: [], adentro: [], papeleo: [], deMain: [], sinSepararMain: [], huellas: [], movidos: [], sinCodigo: [], mezclaLimpia: [], ajenos: [] };
   const noPideVuelta = sinCodigoParaLaVuelta(marker, storyAbs);
+  const ajeno = sueltoAjeno(marker);
   // sólo comentarios movidos: contra una vuelta ya cerrada y de esta historia; nunca una lanzada sin cerrar
   let conComentarios = false;
   try {
@@ -130,6 +156,7 @@ function comparar({ marker, v, storyAbs, stateDir, cierre }) {
     for (const f of c.files) {
       // una constancia de cambio de control la firma el dueño: no es código que los revisores tengan que ver
       if (isControlApproval(f)) out.papeleo.push(f);
+      else if (ajeno(r.repo, f)) out.ajenos.push({ repo: r.repo, f });
       else if (noPideVuelta(r.repo, ahora.tree, f, rel)) out.sinCodigo.push(f);
       else {
         out.distintos.push({ repo: r.repo, f });

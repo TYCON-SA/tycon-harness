@@ -524,6 +524,11 @@ function comprobarLoRevisado(marker, quien) {
     process.exit(2);
   }
   const { distintos, adentro, papeleo, deMain, sinSepararMain, huellas, movidos, sinCodigo } = cmp;
+  // lo suelto de otra sesión en un clon compartido (sin seguir y sin edición de esta ejecución) no es un cambio de lo
+  // revisado: se dice y sigue
+  if ((cmp.ajenos || []).length) {
+    console.error(`ℹ️  ${quien}: no cuento ${cmp.ajenos.length} archivo(s) sin seguir que esta ejecución no tocó (de otra sesión del mismo clon): ${cmp.ajenos.slice(0, 5).map((d) => d.f).join(', ')}${cmp.ajenos.length > 5 ? '…' : ''}.`);
+  }
   // todo lo distinto es lo revisado más una fusión limpia de main (la regla de la constancia de controles): se revisa,
   // con la vuelta de main sólo sobre esos archivos, que no cuenta para el tope ni pide firma (pipeline.js smart-reloop
   // la reconoce sola). Lo escrito a mano al resolver un choque, o un cambio propio, sigue abajo, como siempre

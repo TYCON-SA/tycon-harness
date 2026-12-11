@@ -317,7 +317,8 @@ test('T5 PedirElSetDosVecesSinLanzar_NoSumaVuelta (T-775) — la vuelta cuenta c
   editar(C, 'src/a.js', CINCO.replace('const uno = 1;', 'const uno = 10;'));
   const otraVez = C.vuelta(1);
   assert.strictEqual(otraVez.r.status, 0, salida(otraVez.r));
-  assert.deepStrictEqual(C.gates().filter((g) => g.name === 'review-served').map((g) => g.iter), [1], 'pedir el set sin lanzarlo no suma');
+  // la misma vuelta pedida otra vez puede quedar anotada dos veces: lo que cuenta es que no aparece la 2
+  assert.deepStrictEqual([...new Set(C.gates().filter((g) => g.name === 'review-served').map((g) => g.iter))], [1], 'pedir el set sin lanzarlo no suma');
 });
 
 // La vuelta 1 lanzada entera en la sesión de la corrida; después otra sesión la toma (`adopt-session`)

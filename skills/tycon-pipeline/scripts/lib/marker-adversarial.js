@@ -161,11 +161,43 @@ function cmdMarkAdversarialLaunched(runId, stepRaw) {
 // «Forzado» lo decide el interruptor presente (TYCON_NO_DEEP_REVIEW=1 o --no-deep-review), no el texto del
 // `reason`. Con el pase ya lanzado, sin interruptor se niega (un pase lanzado se cierra con su resultado);
 // con interruptor se anota como ABANDONO, con el runId del lanzamiento, y queda en bypass.log.
+/**
+ * El salteo del pase en el camino corto de la sesión, sin ejecución del pipeline: lo firma una persona con
+ * `sign-adversarial-skip`, como en una ejecución (lib/adversarial-skip.js). La constancia es de este camino corto: su
+ * sesión, su carpeta de estado y la hora de su firma. Sin la firma se anota el pedido y salen los comandos; con ella, la
+ * constancia queda como el pase del carril, con la huella de ahora, y un cambio de código después la vence como a un pase
+ * corrido. Sale 2 sin camino corto firmado, o sin la firma.
+ */
+function salteoDelCaminoCorto() {
+  const salir = (t) => { console.error(`marker.js mark-adversarial-skipped: ${t}`); process.exit(2); };
+  const io = require('./story-gate-io.js');
+  const a = io.adhocFirmado(STATE_DIR, estado.SID, io.readAdhoc(STATE_DIR, estado.SID));
+  if (!a) salir('no hay corrida del pipeline en esta sesión ni un camino corto firmado — el salteo del pase adversarial se anota sobre una ejecución o sobre el camino corto de la sesión');
+  const sid = String(estado.SID).replace(/[/\\]/g, '_');
+  const carpeta = path.join(STATE_DIR, 'adhoc', `${sid}-pase`);
+  try { fs.mkdirSync(carpeta, { recursive: true }); } catch (e) { salir(`no pude preparar ${carpeta} (${e.code || e.message})`); }
+  const sk = require('./adversarial-skip.js');
+  const story = `camino-corto-${sid.slice(0, 8)}`;
+  const p = sk.pedirFirma({ story, carpeta, ejecucion: a.firmadaEn || a.declaredAt || null, camino: 'mark-adversarial-skipped en el camino corto' });
+  if (!p.ok) {
+    process.stderr.write(p.texto);
+    process.exit(2);
+  }
+  const ab = require('./adhoc-base.js');
+  const huella = ab.huellaDelCarril(a);
+  if (!ab.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
+  io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
+    huella, at: new Date().toISOString(), salteado: true, constancia: p.linea.huella, motivo: p.linea.motivo || null,
+  } });
+  appendLog('gates.log', { name: 'adversarial-skip-adhoc', status: 'ok', story, constancia: p.linea.huella });
+  console.log(JSON.stringify({ ok: true, adhoc: true, salteado: true, constancia: p.linea.huella }, null, 2));
+}
+
 function cmdMarkAdversarialSkipped(argsGate) {
   const marker = readMarker();
   if (!marker) {
-    console.error('marker.js mark-adversarial-skipped: no hay corrida del pipeline en esta sesión — el salteo del pase adversarial se anota sobre una ejecución');
-    process.exit(2);
+    salteoDelCaminoCorto();
+    return;
   }
   const args = [...(argsGate || [])];
   const sk = require('./adversarial-skip.js');
