@@ -253,3 +253,31 @@ test('T16 CodeScanning_NeutralMientrasFaltaUnLenguaje_NoEsRojoNiVerde — espera
   const aviso = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
   assert.match(aviso.analisisNoVerde(pedidos[0]) || '', /neutral/);
 });
+
+// ── Los hallazgos de calidad que el pedido agrega (T-818) ──────────────────────────────────────────────────────────────
+// 🔴 Falla con: el paso de calidad nueva del análisis avisaba «CodeQL calidad (…)» como anotación del trabajo
+// «Analyze (javascript-typescript)», que termina en verde, y el control del análisis también: el pedido salía listo y
+// entraba con el hallazgo. Así entraron seis a main.
+const trabajo = (o = {}) => ({ __typename: 'CheckRun', databaseId: 77, name: 'Analyze (javascript-typescript)', status: 'COMPLETED', conclusion: 'SUCCESS', checkSuite: { app: { slug: 'github-actions' } }, ...o });
+const AVISO_DE_CALIDAD = { title: 'CodeQL calidad (js/unneeded-defensive-code)', path: 'scripts/tools/coordination.js', start_line: 816, annotation_level: 'warning', message: 'This guard always evaluates to true.' };
+
+test('T-818 Calidad_AvisoDelAnalisis_EsRojo @T-818 — una anotación «CodeQL calidad» en el trabajo del análisis deja al pedido en rojo', () => {
+  const { pedidos, llamadas } = leer([nodo(6, [corrida(), trabajo()])], [CONFIGURADO, SIN_ALERTAS, [/check-runs\/77\/annotations/, { value: [AVISO_DE_CALIDAD] }]]);
+  assert.strictEqual(pedidos[0].codeScanning.estado, 'rojo');
+  assert.match(pedidos[0].codeScanning.motivo, /1 hallazgo\(s\) de calidad nuevo\(s\) del análisis, el primero js\/unneeded-defensive-code en scripts\/tools\/coordination\.js:816/);
+  assert.ok(llamadas.includes('repos/acme/widgets/check-runs/77/annotations?per_page=100'), llamadas.join('\n'));
+});
+
+test('T-818 Calidad_SinAvisoOConOtrasAnotaciones_EsVerde @T-818 — otras anotaciones (o «NO MEDIDA») no frenan', () => {
+  const otras = [{ title: 'Calidad de CodeQL NO MEDIDA', path: '.github', start_line: 1 }, { title: 'Node.js 20 actions are deprecated', path: '.github', start_line: 1 }];
+  const { pedidos } = leer([nodo(7, [corrida(), trabajo(), trabajo({ databaseId: 78, name: 'Analyze (python)' })])], [CONFIGURADO, SIN_ALERTAS, [/check-runs\/77\/annotations/, { value: otras }], [/check-runs\/78\/annotations/, { value: [] }]]);
+  assert.deepStrictEqual(pedidos[0].codeScanning, { estado: 'verde', motivo: null });
+});
+
+test('T-818 Calidad_PasoCorriendoOIlegible_NuncaEsVerde @T-818 — el trabajo sin terminar, sin número o sus avisos sin leer', () => {
+  const avisos = [/check-runs\/77\/annotations/, { value: [] }];
+  assert.strictEqual(leer([nodo(8, [corrida(), trabajo({ status: 'IN_PROGRESS', conclusion: null })])], [CONFIGURADO, SIN_ALERTAS, avisos]).pedidos[0].codeScanning.estado, 'corriendo', 'el control en verde con el paso de calidad todavía corriendo');
+  assert.strictEqual(leer([nodo(8, [corrida(), trabajo({ databaseId: undefined })])], [CONFIGURADO, SIN_ALERTAS, avisos]).pedidos[0].codeScanning.estado, 'no-se-pudo');
+  const ilegible = [/annotations/, { problem: { ok: false, reason: 'red', detail: 'sin red' } }];
+  assert.strictEqual(leer([nodo(8, [corrida(), trabajo()])], [CONFIGURADO, SIN_ALERTAS, ilegible]).pedidos[0].codeScanning.estado, 'no-se-pudo');
+});

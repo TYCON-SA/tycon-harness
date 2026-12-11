@@ -1364,7 +1364,7 @@ test('MainAlerts_WithoutPhoto_SaysNotMeasured — sin una lectura de las última
 });
 
 // ── Los hallazgos de calidad abiertos en main (T-818) ───────────────────────────────────────────────────────────────
-// 🔴 Falla con: GitHub da los hallazgos de calidad sólo de la rama principal y ningún control del pedido los muestra (ni
+// 🔴 Falla con: GitHub da los hallazgos de calidad sólo de la rama principal y ningún control del pedido los frenaba (ni
 // sus alertas ni las anotaciones del análisis). Entraron seis a main con todo en verde y nadie los vio.
 
 function hallazgo(n, o = {}) {
@@ -1390,7 +1390,7 @@ test('MainQuality_OpenOnMain_StartAndCoordinatorSayTheNewest @T-818 — un halla
   const r = correr(w);
   assert.strictEqual(r.rc, 0, r.err);
   assert.match(r.out, /⚠️ main de harness: 1 hallazgo de calidad abierto — el más nuevo, #1030 js\/useless-assignment-to-local en scripts\/lib\/signature-list\.js:400 \(hace 2 h\)/, r.out);
-  assert.match(r.out, /Ningún control del pedido los muestra: entró con un pedido en verde y se arregla con otro/, r.out);
+  assert.match(r.out, /El chequeo de antes de encolar no lo vio: se arregla con un pedido/, r.out);
   // los privados no tienen la operación: no son una lectura fallida
   assert.doesNotMatch(r.out, /hallazgos de calidad de main: no medido/, r.out);
   const c = SPN().coordinatorLines({ home: w.home, tree: w.tree });
@@ -1399,6 +1399,10 @@ test('MainQuality_OpenOnMain_StartAndCoordinatorSayTheNewest @T-818 — un halla
   ponerHallazgos(w, [hallazgo(1030), hallazgo(1036, { created_at: HACE(10), location: { path: 'scripts/tools/coordination.js', start_line: 821 } })]);
   refrescar(w);
   assert.match(correr(w).out, /main de harness: 2 hallazgos de calidad abiertos — el más nuevo, #1036 js\/useless-assignment-to-local en scripts\/tools\/coordination\.js:821 \(hace 10 min\) y 1 más/);
+  // la lectura trae una página de 100: llena, puede haber más
+  ponerHallazgos(w, Array.from({ length: 100 }, (_, i) => hallazgo(2000 + i)));
+  refrescar(w);
+  assert.match(correr(w).out, /main de harness: 100 o más hallazgos de calidad abiertos/);
 });
 
 test('MainQuality_OffOrNone_Silent; una lectura que falla es «no medido» @T-818', () => {

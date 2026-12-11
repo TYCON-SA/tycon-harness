@@ -5,10 +5,10 @@
 // que estaba cerrada), sólo se ve acá. Lo lee la lectura de fondo del aviso de pedidos (scripts/hooks/stuck-pr-notice.js).
 //
 // También los hallazgos de calidad abiertos en la rama principal (`quality-findings.list`): GitHub los da sólo de main (la
-// API ignora `ref`) y no aparecen en ningún control del pedido, ni en sus alertas ni en las anotaciones del análisis. Un
-// pedido que mete uno entra con todo en verde: el hallazgo se ve recién acá, después de que entró.
+// API ignora `ref`). El chequeo de antes de encolar ve los que el análisis del pedido anota en los renglones que toca; uno
+// que el pedido no ve (un renglón que se movió) aparece recién acá, después de que entró.
 
-const { no } = require('./gh-api.js');
+const { gh, no } = require('./gh-api.js');
 const CR = require('./change-requests.js');
 
 /**
@@ -40,13 +40,15 @@ function alertasDeMain(_args, ctx) {
 }
 
 /**
- * `[{ number, rule, severity, path, line, createdAt }]`, los hallazgos de calidad abiertos de la rama principal. Un repo con
- * la calidad apagada es no_soportado; una lectura que no se pudo hacer es un «no», nunca una lista vacía.
+ * `[{ number, rule, severity, path, line, createdAt }]`, los hallazgos de calidad abiertos de la rama principal, hasta 100: esta
+ * lista pagina con un cursor (`after`) e ignora `page`, y con main en cero alcanza una página; 100 quiere decir «100 o más».
+ * Un repo con la calidad apagada es no_soportado; una lectura que no se pudo hacer es un «no», nunca una lista vacía.
  */
 function hallazgosDeCalidad(_args, ctx) {
   const repo = CR.repoDe(ctx);
   if (!repo) return no('rechazado', 'el repo no trae dueño/nombre de GitHub (team-repos.json)');
-  const l = CR.todas(ctx, `repos/${repo}/code-quality/findings?state=open`);
+  const l = gh(ctx, 'GET', `repos/${repo}/code-quality/findings?state=open&per_page=100`);
+  if (!l.problem && !Array.isArray(l.value)) return no('no_medido', 'GitHub contestó una lista sin forma');
   if (l.problem) {
     // GitHub contesta 403 con este texto cuando el repo no tiene la calidad prendida: no hay nada que mirar
     if (/code quality is not enabled/i.test(String(l.problem.detail || ''))) return no('no_soportado', 'el repo no tiene la calidad de código prendida');

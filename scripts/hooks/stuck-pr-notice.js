@@ -68,7 +68,7 @@
 // últimas 24 h también.
 //
 // LOS HALLAZGOS DE CALIDAD ABIERTOS EN MAIN, en la misma foto (`quality-findings.list`): la plataforma puede darlos sólo de
-// la rama principal, y ningún control del pedido los muestra, así que un pedido que mete uno entra con todo en verde. Con
+// la rama principal, y el chequeo de antes de encolar sólo ve los que el análisis del pedido anota en sus renglones. Con
 // main en cero, cualquiera es nuevo: el renglón nombra el más nuevo, que apunta al último pedido que entró.
 //
 // EL CUIDADOR DE PEDIDOS (scripts/tools/pr-keeper.js): con uno vivo en la máquina, la lectura de fondo la hace él en cada
@@ -315,8 +315,9 @@ function lineasDeAlertas(repos, dir, ahora) {
     const n = abiertos.length;
     const desde = Date.parse(h.createdAt);
     const lugar = `${limpio(h.path, 160)}${Number.isInteger(h.line) ? `:${h.line}` : ''}`;
-    lineas.push(`⚠️ main de ${nombre}: ${n} ${n > 1 ? 'hallazgos de calidad abiertos' : 'hallazgo de calidad abierto'} — el más nuevo, #${Number(h.number)} ${limpio(h.rule, 80)} en ${lugar}`
-      + `${Number.isFinite(desde) ? ` (hace ${haceDe(ahora - desde)})` : ''}${n > 1 ? ` y ${n - 1} más` : ''}. Ningún control del pedido los muestra: entró con un pedido en verde y se arregla con otro`);
+    // la lectura trae una página de 100: llena, puede haber más
+    lineas.push(`⚠️ main de ${nombre}: ${n >= 100 ? '100 o más' : n} ${n > 1 ? 'hallazgos de calidad abiertos' : 'hallazgo de calidad abierto'} — el más nuevo, #${Number(h.number)} ${limpio(h.rule, 80)} en ${lugar}`
+      + `${Number.isFinite(desde) ? ` (hace ${haceDe(ahora - desde)})` : ''}${n > 1 ? ` y ${n - 1} más` : ''}. El chequeo de antes de encolar no ${n > 1 ? 'los' : 'lo'} vio: se arregla con un pedido`);
   }
   return { vieja: false, lineas };
 }
