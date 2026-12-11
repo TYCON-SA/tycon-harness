@@ -351,6 +351,12 @@ function cmdSetBatch(nombre) {
   marker.batchValid = !!valida.valid;
   if (valida.valid) delete marker.batchInvalidReason; else marker.batchInvalidReason = valida.reason;
   marker.lastTouch = marker.batchSetAt;
+  // la tanda tiene su propio modo de trabajo (lib/run-mode.js): con la tanda anotada, los pasos son los del suyo
+  {
+    const s = require('./run-mode.js').sync(marker, { log: (l) => appendLog('gates.log', l) }).marker;
+    if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
+    marker.stepsPending = s.stepsPending;
+  }
   writeMarker(marker);
   appendLog('gates.log', { name: 'set-batch', story: marker.storyId || null, batch: nombre, valid: marker.batchValid, ...(valida.valid ? {} : { reason: valida.reason }), ts: marker.batchSetAt });
   process.stdout.write(`batch: ${nombre}\n`);
@@ -359,6 +365,23 @@ function cmdSetBatch(nombre) {
   if (!valida.valid) process.stdout.write(`batch: la parte no vale para medir el riesgo (${valida.reason}): el plan se mide por la historia entera\n`);
   if (decision && decision.mantener) process.stdout.write(`batch: ${decision.caso}: «Aprobar el plan» sigue hecho\n`);
   else if (decision) process.stdout.write(`batch: el plan estaba aprobado sin parte (${decision.caso}): «Aprobar el plan» queda pendiente otra vez\n`);
+}
+
+/**
+ * `sync-mode`: el marcador de esta sesión con el modo de trabajo del registro de la rama y lo que sumó el núcleo
+ * (lib/run-mode.js). Lo llama `pipeline.js next` antes de decir qué sigue. Sin marcador o sin cambios, no escribe nada.
+ */
+function cmdSyncMode() {
+  const marker = readMarker();
+  if (!marker || !marker.storyId || marker.stepScheme !== 2) return;
+  const RM = require('./run-mode.js');
+  const log = (l) => appendLog('gates.log', l);
+  let s = RM.sync(marker, { log }).marker;
+  if ((marker.stepsCompleted || []).map(String).includes('run-tests')) s = RM.nucleo(s, { log, step: 'pipeline.js next' });
+  if (JSON.stringify(s.workMode || null) === JSON.stringify(marker.workMode || null) && JSON.stringify(s.stepsPending) === JSON.stringify(marker.stepsPending)) return;
+  if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
+  marker.stepsPending = s.stepsPending;
+  writeMarker(marker);
 }
 
 // DODRT-C5.1 — ¿la story del marker toca UI? Si sí, el check `dod` NO se puede marcar
@@ -682,6 +705,14 @@ function frenarDoneSinMatriz(storyPath) {
     console.error('  Con el humo verde, este mismo comando la pasa a done. Si staging falla, la historia queda en review: arreglalo y volvé a desplegar.');
     process.exit(1);
   }
+  // el modo de trabajo sin «Probar en vivo» no pide la matriz (lib/run-mode.js): lo dice la corrida viva de esta
+  // historia o, después del merge, la constancia del modo. El humo de staging ya frenó arriba
+  let vivo = null;
+  try { vivo = readMarker(); } catch (_e) { vivo = null; }
+  if (require('./run-mode.js').liveCheckOff({ storyPath, marker: vivo, log: (l) => appendLog('gates.log', l) })) {
+    appendLog('gates.log', { name: 'story-done', status: 'ok', storyPath: path.resolve(storyPath), ...donde, motivo: 'el modo de trabajo no tiene «Probar en vivo»' });
+    return;
+  }
   const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(String(p)); } };
   const misma = (l) => (donde.storyRel && donde.repoCommon && l.storyRel && l.repoCommon
     ? l.storyRel === donde.storyRel && real(l.repoCommon) === real(donde.repoCommon)
@@ -969,6 +1000,6 @@ function cmdRethink(argv) {
 
 module.exports = {
   cmdSnapshotIter, planSigueAprobado, cmdStartStep, cmdSetBatch, cmdApproveMockup, cmdSetSize, cmdSetModels,
-  cmdMarkModelsWarned, withBodyStatus, cmdUpdateStoryStatus, frenarDoneSinMatriz, cmdUpdatePipelineStatus,
+  cmdMarkModelsWarned, withBodyStatus, cmdUpdateStoryStatus, frenarDoneSinMatriz, cmdUpdatePipelineStatus, cmdSyncMode,
   cmdResumeAutonomy, cmdStorySkillBypass, cmdRethink, cmdReanchorBase,
 };

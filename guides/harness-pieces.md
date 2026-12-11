@@ -137,6 +137,7 @@ En [pieces/pipeline.md](pieces/pipeline.md):
 - [scripts/lib/work-modes.js — los modos de trabajo](pieces/pipeline.md#scriptslibwork-modesjs--los-modos-de-trabajo)
 - [skills/tycon-pipeline/scripts/lib/topics.js — los temas que el arnés reconoce](pieces/pipeline.md#skillstycon-pipelinescriptslibtopicsjs--los-temas-que-el-arnés-reconoce)
 - [scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar](pieces/pipeline.md#scriptslibwork-mode-choicejs--el-modo-que-elige-el-dev-al-encargar)
+- [skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo](pieces/pipeline.md#skillstycon-pipelinescriptslibrun-modejs--la-corrida-hace-los-pasos-de-su-modo)
 
 ## Los procesos de la noche y el sitio
 

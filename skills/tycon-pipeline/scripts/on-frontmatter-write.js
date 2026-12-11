@@ -71,6 +71,17 @@ function parseFrontmatter(content) {
   return out;
 }
 
+/** ¿El modo de trabajo de esta historia no tiene «Probar en vivo»? Ante cualquier duda, no (y se pide como hoy). */
+function modoSinPruebaEnVivo(filePath) {
+  try {
+    let marker = null;
+    try { marker = require('./lib/marker-shared.js').readMarker(); } catch (_) { marker = null; }
+    return require('./lib/run-mode.js').liveCheckOff({ storyPath: filePath, marker });
+  } catch (_) {
+    return false;
+  }
+}
+
 function storyRequiresRuntimeEvidence(content) {
   if (!content) return false;
   const markers = [
@@ -675,6 +686,12 @@ function handle(event, { casa } = {}) {
   // Story requiere runtime evidence?
   if (!storyRequiresRuntimeEvidence(newContent)) {
     anotarDecision('sin-superficie-runtime', 'paso', storyId, newS);
+    return null;
+  }
+  // un modo de trabajo sin «Probar en vivo» no pide su evidencia (lib/run-mode.js): la corrida viva de esta historia o,
+  // después del merge, la constancia del modo
+  if (modoSinPruebaEnVivo(filePath)) {
+    anotarDecision('modo-sin-prueba-en-vivo', 'paso', storyId, newS);
     return null;
   }
 
