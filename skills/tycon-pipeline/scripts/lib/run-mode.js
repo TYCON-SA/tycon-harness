@@ -102,8 +102,23 @@ function topesOf(copia) {
 }
 
 function workModeOf(reg, { log } = {}) {
-  return { id: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, tanda: reg.tanda == null ? null : String(reg.tanda),
+  const wm = { id: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, tanda: reg.tanda == null ? null : String(reg.tanda),
     pasos: stepsFor(reg.copia, { log }), topes: topesOf(reg.copia) };
+  // las acciones extra de la copia, por paso y momento (lib/extra-actions.js, la única que lee `actions`): sólo si hay
+  const acciones = require('./extra-actions.js').momentsOf(reg.copia);
+  if (Object.keys(acciones).length) wm.acciones = acciones;
+  return wm;
+}
+
+/** Los pasos de control de los modos (work-modes.js): no llevan acciones extra. */
+function controlSteps() { return WM().CONTROL_STEPS; }
+
+/** El nombre de un paso para la persona: el del modo («Programar»), o el de steps.js si el modo no lo tiene. */
+function stepName(id) {
+  const m = WM().MODE_STEPS.find((s) => s.id === id);
+  if (m) return m.name;
+  const s = S.byId(id);
+  return (s && (s.name || s.label)) || String(id);
 }
 
 function capOf(marker, paso) {
@@ -403,4 +418,5 @@ function liveCheckOff({ storyPath, marker = null, log = gatesLog } = {}) {
 module.exports = {
   CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar,
   buscarEnCorrida, addCore, nucleo, stampPath, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
+  controlSteps, stepName,
 };

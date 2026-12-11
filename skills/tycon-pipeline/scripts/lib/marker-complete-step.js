@@ -12,7 +12,7 @@ const {
   SCRIPTS_DIR, STATE_DIR, STEPS_LIB, anotarAprobacion, anotarFirma,
   anotarOtraVuelta, antesDeLaRevision, appendLog, avisarBajaDePantalla,
   comprobarLoRevisado, conHoraDelPaso, deudaDeLaMatriz, dondeViveLaHistoria,
-  estado, firmaDelDueno, formasDeFirmarArchivo, fs, hermanosDeLaCorrida,
+  estado, firmaDelDueno, formasDeFirmarArchivo, fs, hermanosDeLaCorrida, PREVIO,
   homeCommand, huellaDelPlan, markerFilePath, markerScreenRule, markerStoryIsUi,
   mensajeDelPaseAdversarial, motivoDe, nn, nowIso, os, path, planDeLaCorrida,
   planParaLaPersona, planVisto, porDe, quienDeLasOpciones, readMarker,
@@ -217,6 +217,21 @@ function cmdCompleteStep(nRaw, flags) {
       process.exit(1);
     }
   }
+
+  // ── Las acciones extra de antes de este paso (lib/extra-actions.js) que no corrieron, o una «frena si falla» que no
+  // salió bien: corren primero, y con una «frena si falla» en falla el paso no se cierra. Sin modo, nada
+  // ningún paso pide el Arranque en su orden: con su «frena si falla» de después sin salir bien, no cierra ningún otro.
+  // Va antes de correr nada, y también en el chequeo previo de la firma: así la ventana no se abre para nada
+  if (nuevo && marker.workMode && !ids.includes('start') && (marker.stepsPending || []).map(String).includes('start')) {
+    const fr = require('./extra-actions.js').pendingStop({ marker, paso: 'start', momento: 'after' });
+    if (fr) {
+      appendLog('gates.log', { name: 'extra-action-stop', status: 'blocked', story: marker.storyId, step: String(n), paso: 'start', momento: 'after', accion: fr.ref });
+      console.error(`accion-extra-freno: la acción extra ${fr.nombre} (después de Arranque) no salió bien: ${fr.motivo}; el Arranque sigue abierto y ${n} no cierra.`);
+      console.error('  Arreglá la acción y volvé a correr `pipeline.js start`, que la corre y cierra el Arranque, o pedí a quien mantiene los modos que la saque.');
+      process.exit(5);
+    }
+  }
+  if (nuevo) for (const id of ids) accionesExtra(marker, id, 'before', 'pendientes', n);
 
   // ── «Armar el plan» de una historia con código no cierra sin lo que da por cierto del código ──
   // La sección «## Suposiciones sobre el código», cada renglón con su archivo:línea comprobado en el repo
@@ -1361,6 +1376,10 @@ function cmdCompleteStep(nRaw, flags) {
     if (marker.riskScore && marker.riskScore.linea) console.error(`Riesgo del cambio: ${marker.riskScore.linea}`);
   }
 
+  // ── Las acciones extra de después de este paso, con sus propios controles ya pasados: corren antes de anotarlo hecho.
+  // Al volver a cerrarlo corren sólo las que no salieron bien (lib/extra-actions.js)
+  if (nuevo) for (const id of ids) accionesExtra(marker, id, 'after', 'no-ok', n);
+
   // El marcador viejo guarda sus pasos principales como números; el nuevo, por nombre.
   const comoSeGuarda = (id) => (!nuevo && /^\d+$/.test(id) ? Number(id) : id);
   marker.stepsPending = (marker.stepsPending || []).filter((s) => !ids.includes(String(s)));
@@ -1389,8 +1408,49 @@ function cmdCompleteStep(nRaw, flags) {
   writeMarker(conHoraDelPaso(marker));
   syncSessionState(estado.SID);
   process.stdout.write(JSON.stringify(marker, null, 2));
+  // con el paso cerrado, las acciones de antes del paso que sigue, una sola vez por corrida: una falla avisa y no
+  // reabre lo cerrado (lo que frena, lo frena al cerrar ese paso o al editar código antes de Programar)
+  if (nuevo) {
+    const sigue = (marker.stepsPending || []).map(String).find((id) => !(STEPS_LIB.byId(id) && STEPS_LIB.byId(id).flag));
+    if (sigue) accionesExtra(marker, sigue, 'before', 'sin-correr', n, { frena: false });
+  }
   if (nuevo) decirRenglonDelPaso(marker, paso);
   avisarContextoAlCerrar(ids);
+}
+
+/**
+ * Las acciones extra de un paso y un momento de la corrida (lib/extra-actions.js). Las fallas sin freno se avisan; una
+ * «frena si falla» en falla sale con 5 y el paso sigue abierto (salvo `frena: false`, que sólo avisa). Sin modo, nada.
+ */
+function accionesExtra(marker, paso, momento, filtro, n, { frena = true } = {}) {
+  // el chequeo previo de la firma corre adentro de un gancho y no escribe nada: las acciones las corre el cierre de verdad
+  if (PREVIO || !marker || !marker.workMode || !marker.workMode.acciones) return;
+  const EA = require('./extra-actions.js');
+  let r;
+  try {
+    r = EA.forMarker({ marker, paso, momento, filtro, log: (l) => appendLog('gates.log', l) });
+  } catch (e) {
+    // no poder correrlas no es que salieran bien: con una «frena si falla» en el momento, el paso no se cierra
+    const motivo = `no pude correrlas (${String(e.message).split('\n')[0]})`;
+    const lista = (marker.workMode.acciones[`${paso}.${momento}`] || []);
+    const frenaAlguna = lista.find((f) => f && f.stop_on_fail === true) || null;
+    let rama = null;
+    try { rama = EA.ramaDe(marker.repoPath); } catch (_) { /* sin rama, el renglón igual queda */ }
+    for (const f of lista) {
+      // con la rama, como los renglones de extra-actions.js: el renglón del pedido filtra por rama
+      appendLog('gates.log', { name: 'extra-action-failed', status: f && f.stop_on_fail === true ? 'blocked' : 'warning', story: marker.storyId,
+        repo: marker.repoPath || null, rama, tanda: marker.batch == null ? null : String(marker.batch), paso, momento, accion: f && f.action, nombre: f && f.action, motivo, stop_on_fail: !!(f && f.stop_on_fail === true) });
+    }
+    r = { resultados: [], frenada: frenaAlguna ? { ref: frenaAlguna.action, nombre: frenaAlguna.action, motivo } : null };
+    console.error(`⚠️  acciones extra (${EA.cuando(paso, momento)}): ${motivo}`);
+  }
+  for (const l of EA.avisos(r, paso, momento)) console.error(l);
+  if (r.frenada && frena) {
+    appendLog('gates.log', { name: 'extra-action-stop', status: 'blocked', story: marker.storyId, step: String(n), paso, momento, accion: r.frenada.ref });
+    console.error(`accion-extra-freno: ${EA.textoDelFreno(r.frenada, paso, momento)}`);
+    console.error('  Arreglá la acción y volvé a cerrar el paso (o `marker.js extra-actions retry`), o pedí a quien mantiene los modos que la saque.');
+    process.exit(5);
+  }
 }
 
 // Al cerrar un paso pesado con la sesión sobre el umbral de contexto, que es el momento de compactar o de abrir una

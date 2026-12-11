@@ -1,0 +1,17 @@
+{
+  "name": "extra-action-example",
+  "description": "Paquete de ejemplo para copiar: una acción extra, write-note, que anota en su carpeta de salida el paso y el momento en que corrió. No viene instalado ni activo; la guía guides/extra-actions.md dice cómo copiarlo, activarlo y prenderlo en un modo.",
+  "guides": [],
+  "extraActions": [
+    {
+      "id": "write-note",
+      "name": "Anotar el paso",
+      "run": [
+        "node",
+        "-e",
+        "const fs=require('fs');const path=require('path');const c=JSON.parse(fs.readFileSync(process.env.TYCON_ACTION_CONTEXT,'utf8'));fs.writeFileSync(path.join(process.env.TYCON_ACTION_OUT,'note.txt'),'paso: '+c.paso+'\\nmomento: '+c.momento+'\\nmodo: '+(c.modo&&c.modo.nombre)+'\\n');console.log('nota escrita en '+process.env.TYCON_ACTION_OUT);"
+      ],
+      "timeoutSeconds": 30
+    }
+  ]
+}
