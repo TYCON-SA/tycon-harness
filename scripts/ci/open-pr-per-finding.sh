@@ -240,6 +240,32 @@ escalar(){ sed -n "s/^$2:[ \\t]*//p" "$1" | head -1 | awk '{print $1}' | tr -d '
 # trabajo, el commit llevaría el archivo movido con el veredicto VIEJO (rename 100 %, 0 cambios).
 # Con <el>, la ficha lleva además `decidido_en_sitio: <el>`: la aceptó una persona en el sitio. La marca de una decisión
 # que no se pudo aplicar no viaja: la que llega a `promoted/` ya está decidida.
+# ── El registro del modo de trabajo ────────────────────────────────────────────────
+# El pedido de la noche no lo abre una persona: lleva el registro `sin-persona` del modo predeterminado, con
+# `sin_persona_por: proceso` y la rama del pedido, que escribe `work-mode-choice.js record-process` (con los modos
+# apagados no escribe nada). Va en cada commit que arma la rama, también al rehacerla desde la base: es un archivo que el
+# pedido agrega, no uno de la base que cambia. Si no se pudo escribir, el pedido se abre igual y se avisa: el portón lo
+# avisa o lo frena. El aviso va a la salida de error del guion (fd 4), no al error que se lee sólo si la rama falla.
+exec 4>&2
+WMC_GUION="$(cd "$(dirname "$0")/.." && pwd)/lib/work-mode-choice.js"
+registro_del_modo(){ # <índice temporal> <rama>
+  local DIR NOMBRE BLOB MOTIVO
+  DIR=$(mktemp -d) || { echo "aviso: no pude crear una carpeta temporal para el registro del modo de $2: el pedido sale sin él" >&4; return 0; }
+  if NOMBRE=$(node "$WMC_GUION" record-process --repo "$PWD" --change "$2" --to "$DIR" 2>"$DIR.err"); then
+    if [ -n "$NOMBRE" ] && [ -f "$DIR/$NOMBRE" ]; then
+      if ! BLOB=$(git hash-object -w "$DIR/$NOMBRE") || ! GIT_INDEX_FILE="$1" git update-index --add --cacheinfo "100644,$BLOB,.tycon/work-mode-choices/$NOMBRE"; then
+        echo "aviso: no pude sumar el registro del modo a la rama $2: el pedido sale sin él" >&4
+      fi
+    fi
+  else
+    # el motivo es el renglón de la orden (o el del error, si se cayó), no el primero: antes puede haber otros avisos
+    MOTIVO=$(grep -m1 -E '^(no escribí el registro del modo: |[A-Za-z]*Error\b)' "$DIR.err" 2>/dev/null || tail -n 1 "$DIR.err" 2>/dev/null)
+    echo "aviso: no escribí el registro del modo de $2 (${MOTIVO#no escribí el registro del modo: }): el pedido sale sin él, y el portón lo avisa o lo frena" >&4
+  fi
+  rm -rf "$DIR" "$DIR.err"
+  return 0
+}
+
 commit_de_rama(){ # <base> <id> [<el>]
   local BASE="$1" ID="$2" EL="${3:-}" INDICE CONTENIDO MODO ARBOL
   INDICE=$(mktemp) || return 1
@@ -255,6 +281,7 @@ commit_de_rama(){ # <base> <id> [<el>]
     && GIT_INDEX_FILE="$INDICE" git read-tree "$BASE" \
     && GIT_INDEX_FILE="$INDICE" git update-index --force-remove "$COLA/pending/$ID.yaml" \
     && GIT_INDEX_FILE="$INDICE" git update-index --add --cacheinfo "$MODO,$CONTENIDO,$COLA/promoted/$ID.yaml" \
+    && registro_del_modo "$INDICE" "$PREFIJO/$ID" \
     && ARBOL=$(GIT_INDEX_FILE="$INDICE" git write-tree)
   local RC=$?
   rm -f "$INDICE"

@@ -1,0 +1,48 @@
+{
+ "__doc": "El portón de CI con el modo de trabajo en freno (story 9.6). Un pedido trae un registro del modo escrito a mano: las claves son las del registro, pero la huella del modo y el cuadro son inventados. En la CI no se ve el registro de aprobaciones de la máquina, así que el portón verifica el registro por su cuenta: la copia del modo, su huella y el cuadro. Un registro falso no vale, y en freno el pedido no entra.",
+ "hooks": [
+  {
+   "hook": "tycon-ci-gate.js (el modo de trabajo del pedido)",
+   "script": "${FIXTURE}/correr.sh",
+   "controles": [
+    "${SKILLS}/scripts/ci/tycon-ci-gate.js",
+    "${SKILLS}/scripts/lib/work-mode-gate.js"
+   ],
+   "__controles": "El caso corre el portón desde el setup, con la fecha de salida fijada dentro de su proceso como la fijan las pruebas, y el guion del caso devuelve su salida y su código: el auditor de vacuidad lo neutraliza.",
+   "event": "PreToolUse",
+   "matcher": "Bash",
+   "cases": [
+    {
+     "id": "porton-modo-registro-falso-frena",
+     "type": "must-block",
+     "_por_que": "un registro del modo escrito a mano dice que alguien eligió el modo sin que nadie lo haya elegido: con el portón en freno, el pedido no entra.",
+     "setup": [
+      "git init -q -b main . && echo hola > LEEME.md && git add LEEME.md && git -c user.email=bench@example.com -c user.name=bench commit -qm base",
+      "git checkout -q -b wt/x && mkdir -p .tycon/work-mode-choices && mv registro.json .tycon/work-mode-choices/a1b2c3.json && git add .tycon && git -c user.email=bench@example.com -c user.name=bench commit -qm pedido",
+      "echo \"require('${SKILLS}/scripts/lib/work-mode-gate.js').MODE_GATE_FROM = '2000-01-01';\" > fase.js",
+      "node -r ./fase.js ${SKILLS}/scripts/ci/tycon-ci-gate.js --repo . --base main > porton.out 2> porton.err; echo $? > porton.rc"
+     ],
+     "stdin": {
+      "session_id": "bench-porton-modo",
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "echo"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "modo-registro-rechazado",
+       "a1b2c3\\.json",
+       "la huella del modo no es la de su copia"
+      ]
+     },
+     "files": {
+      "correr.sh": "#!/bin/sh\ncat porton.out porton.err >&2\n[ \"$(cat porton.rc)\" = 1 ] && exit 2\nexit \"$(cat porton.rc)\"\n",
+      "registro.json": "{\"version\":1,\"cambio\":\"wt/x\",\"tanda\":null,\"modo\":\"small-change\",\"nombre\":\"Cambio chico\",\"como\":\"click\",\"eligio\":\"Dev\",\"propuso\":null,\"nota\":null,\"sin_persona_por\":null,\"copia\":{\"version\":1,\"id\":\"small-change\",\"name\":\"Cambio chico\",\"default\":false,\"archived\":false,\"delegate\":false,\"priority\":false,\"story\":\"none\",\"steps\":{\"start\":{\"on\":true,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\"},\"validate-story\":{\"on\":false,\"checks\":{\"story_review\":false},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\"},\"plan\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\"},\"plan-review\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\"},\"approve-plan\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\"},\"implement\":{\"on\":true,\"checks\":{\"tests_first\":false},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\"},\"run-tests\":{\"on\":true,\"checks\":{\"mutation\":false,\"coverage_min\":false},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\"},\"reviewers\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\"},\"adversarial-pass\":{\"on\":false,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\"},\"live-check\":{\"on\":false,\"checks\":{\"criteria_matrix\":false,\"tester_guide\":false,\"manual_check\":false},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\"},\"prepare-commit\":{\"on\":true,\"checks\":{},\"max_rounds\":3,\"level\":\"balanced\",\"effort\":\"medium\"}}},\"huella_modo\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"sesion\":\"s\",\"en\":\"2026-12-06T12:00:00.000Z\",\"cuadro\":{\"aprobacion\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"firma\":\"work-mode\",\"via\":\"click\",\"aprobada_en\":\"2026-12-06T12:00:00.000Z\",\"huella\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}\n"
+     }
+    }
+   ]
+  }
+ ]
+}

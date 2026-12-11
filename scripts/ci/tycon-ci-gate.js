@@ -49,6 +49,7 @@
  *      del arnés pasa en la máquina del dev y en la CI del proyecto da «Cannot find module». Sólo en el servidor: en el
  *      commit lo corre el freno de commit global. Sin el control junto a este guion, en el repo del arnés o si git no
  *      contesta, no medido (con el porqué).
+ *   9. **El modo de trabajo del pedido** (`modo-*`): fases, registro, línea y resumen en `lib/work-mode-gate.js`.
  *
  * Todos corren sin modelo, sin red y sin estado de sesión, pero no verifican lo mismo. Cada chequeo dice su nivel en la
  * salida y en `--json` (`verificacion`):
@@ -75,7 +76,10 @@
  * el inventario de adopción (`scripts/nightly/gate-adoption/gate-adoption.js`).
  *
  * Uso:  node tycon-ci-gate.js [--repo <dir>] [--base <ref>] [--staged] [--only-signed-records] [--json] [--selftest]
+ *                          [--pr-body <archivo>] [--summary <archivo>]
  *       `--only-signed-records` corre sólo la regla 7 (la pasada de la revisión que ninguna constancia tapa).
+ *       `--pr-body` el texto del pedido, que la plantilla de cada plataforma trae aparte; `--summary` dónde escribir el
+ *       modo en markdown para el resumen de la compilación (los dos, sólo con el modo en aviso o en freno).
  *       `--staged` mira lo que está por commitearse (para el `.githooks/pre-commit` del repo) en
  *       vez del diff contra una rama; mismo criterio, mismo mensaje, diez segundos antes.
  * Exit: 0 al día · 1 hay stories que no deberían haber llegado al servidor
@@ -102,6 +106,8 @@ const { aliasLegacyOptions } = require(path.join(__dirname, 'legacy-options.js')
 // el catálogo de las constancias que llevan el cuadro del dueño, su verificación y el modo de la regla: la misma lista que
 // usan los escritores, y la regla la carga de la base como el resto del código de este portón
 const SRA = require(path.join(__dirname, '..', 'lib', 'signed-record-approval.js'));
+// el modo de trabajo de cada pedido: la fase por fecha, la verificación del registro y lo que el modo perdona
+const WMG = require(path.join(__dirname, '..', 'lib', 'work-mode-gate.js'));
 const WHERE = 'scripts/ci/tycon-ci-gate.js';
 
 // Las dos llaves que avisan (TYCON_REVIEW_A_DONE y TYCON_ROSTER_NAMES) vuelven a frenar con el mismo valor: `block`
@@ -1135,6 +1141,9 @@ const RUTAS_DEL_CATALOGO = Object.freeze([
   ':(icase).tycon/runtime-waivers.jsonl',
   ':(glob,icase).tycon/runtime-waivers/*.json',
   ':(glob,icase)**/.advisors/pipeline-runs/*/approvals.jsonl',
+  // los registros del modo de trabajo: el catálogo los cuenta sólo con el portón del modo en aviso o en freno; su
+  // historial sirve igual para ver una aprobación ya usada
+  ':(glob,icase).tycon/work-mode-choices/*.json',
 ]);
 // el renglón que nombra una aprobación, como lo busca `git grep` en el árbol de la base
 const RENGLON_CON_APROBACION = '"aprobacion"[[:space:]]*:[[:space:]]*"[0-9a-f]{64}"';
@@ -1157,28 +1166,51 @@ function otrosPadres(repo) {
 }
 
 /** Los archivos del catálogo que cambian entre `viejo` y la punta (el índice con `staged`): `[{ estado, ruta }]`. */
-function cambiosDelCatalogo(repo, viejo, staged) {
+function cambiosDelCatalogo(repo, viejo, staged, fase) {
   const args = staged
     ? ['diff', '--cached', '--name-status', '--no-renames', '-z', viejo || ARBOL_VACIO]
     : ['diff', '--name-status', '--no-renames', '-z', viejo, 'HEAD'];
   const partes = git(repo, args).split('\0');
   const out = [];
-  for (let i = 0; i + 1 < partes.length; i += 2) if (SRA.entradaDe(partes[i + 1])) out.push({ estado: partes[i].charAt(0), ruta: partes[i + 1] });
+  for (let i = 0; i + 1 < partes.length; i += 2) if (SRA.entradaDe(partes[i + 1], { fase })) out.push({ estado: partes[i].charAt(0), ruta: partes[i + 1] });
   return out;
 }
 
 /** Las constancias que la regla mira en `ref` (cada línea, o el archivo entero en una carpeta): una ruta por cada una. */
-function constanciasEn(repo, ref) {
+function constanciasEn(repo, ref, fase) {
   let rutas;
-  try { rutas = git(repo, ['ls-tree', '-r', '-z', '--name-only', ref]).split('\0').filter((r) => r && SRA.entradaDe(r)); } catch (_e) { return []; }
+  try { rutas = git(repo, ['ls-tree', '-r', '-z', '--name-only', ref]).split('\0').filter((r) => r && SRA.entradaDe(r, { fase })); } catch (_e) { return []; }
   const out = [];
   for (const ruta of rutas) {
     const texto = contenidoEn(repo, ref, ruta);
     if (texto === null) continue;
-    const partes = SRA.entradaDe(ruta).entero ? [texto] : renglones(texto).filter((l) => l.trim());
-    for (const t of partes) if (!SRA.verificar({ ruta, texto: t }).fuera) out.push(ruta);
+    const partes = SRA.entradaDe(ruta, { fase }).entero ? [texto] : renglones(texto).filter((l) => l.trim());
+    for (const t of partes) if (!SRA.verificar({ ruta, texto: t, fase }).fuera) out.push(ruta);
   }
   return out;
+}
+
+/**
+ * Las aprobaciones ya usadas en `historial` (la base): las de las líneas que su historial agregó o sacó en los archivos
+ * del catálogo, y las de su árbol. `{ enLaBase, error }`; `error` si git no leyó el historial.
+ */
+function aprobacionesDeLaBase(repo, historial) {
+  const enLaBase = new Set();
+  if (!historial) return { enLaBase, error: null };
+  try {
+    const largo = { timeout: 120000, maxBuffer: 256 * 1024 * 1024 };
+    for (const a of SRA.aprobacionesEnTexto(git(repo, ['log', '-p', '--no-renames', '--no-ext-diff', '--no-textconv', '--format=', historial, '--', ...RUTAS_DEL_CATALOGO], largo))) enLaBase.add(a);
+    let presentes = '';
+    try { presentes = git(repo, ['grep', '-h', '-E', '-e', RENGLON_CON_APROBACION, historial, '--', ...RUTAS_DEL_CATALOGO], largo); } catch (e) { if (e.status !== 1) throw e; }
+    for (const a of SRA.aprobacionesEnTexto(presentes)) enLaBase.add(a);
+  } catch (e) { return { enLaBase, error: (e && e.message) || 'git no leyó el historial de la base' }; }
+  return { enLaBase, error: null };
+}
+/** El historial donde se buscan las aprobaciones ya usadas: la base del pedido, o antes del commit donde salió la rama. */
+function historialDe({ repo, base, staged }) {
+  if (!staged) return esCommit(repo, base) ? base : null;
+  // antes del commit: desde donde salió la rama, con el mismo criterio que los registros del modo
+  return WMG.baseDelCommit(repo);
 }
 
 /**
@@ -1189,13 +1221,15 @@ function constanciasEn(repo, ref) {
  * borrar una constancia lo frena run-base-controls.sh. Según el modo de la biblioteca, lo que no corresponde va a los
  * avisos o a los hallazgos.
  */
-function revisarConstancias({ repo, base, staged }) {
+function revisarConstancias({ repo, base, staged, fase }) {
   const hallazgos = [];
   const avisos = [];
   const verificacion = [];
   const enAviso = SRA.modo() === 'aviso';
-  const decir = (archivo, mensaje, extra) => (enAviso ? avisos : hallazgos).push({ archivo, regla: REGLA_DEL_CUADRO,
-    mensaje: `${mensaje}${enAviso ? ' Hoy avisa; con la regla en freno, frena.' : ''}`, ...(extra || {}) });
+  // el nombre del archivo y lo que dice la constancia los escribe quien abre el pedido: sin saltos de línea ni órdenes
+  // de la plataforma (WMG.seguro) antes de imprimirlos
+  const decir = (archivo, mensaje, extra) => (enAviso ? avisos : hallazgos).push({ archivo: WMG.seguro(archivo), regla: REGLA_DEL_CUADRO,
+    mensaje: WMG.seguro(`${mensaje}${enAviso ? ' Hoy avisa; con la regla en freno, frena.' : ''}`), ...(extra || {}) });
   const nivel = (n, detalle) => verificacion.push({ story: null, chequeo: 'constancias-con-cuadro', nivel: n, detalle });
   const fin = () => ({ hallazgos, avisos, verificacion });
   const lista = (rutas) => [...new Set(rutas)].join(', ');
@@ -1215,7 +1249,7 @@ function revisarConstancias({ repo, base, staged }) {
     nuevo = 'HEAD';
     if (!esCommit(repo, base)) {
       // sin la base no hay diff: toda constancia que trae la punta cuenta como nueva
-      const todas = constanciasEn(repo, 'HEAD');
+      const todas = constanciasEn(repo, 'HEAD', fase);
       if (todas.length) {
         decir(lista(todas), `${NO_SE_MIRARON}: \`${textoDeAfuera(base)}\` no es un commit de este repo, y sin la base las ${todas.length} constancia(s) de la punta cuentan como nuevas.`);
         nivel(NIVELES.NO_MEDIDO, 'sin la base');
@@ -1227,7 +1261,7 @@ function revisarConstancias({ repo, base, staged }) {
   }
 
   let cambios;
-  try { cambios = cambiosDelCatalogo(repo, viejo, staged); } catch (_e) {
+  try { cambios = cambiosDelCatalogo(repo, viejo, staged, fase); } catch (_e) {
     decir('(constancias)', `${NO_SE_MIRARON}: git no listó lo que cambia el pedido.`);
     nivel(NIVELES.NO_MEDIDO, 'git no contestó');
     return fin();
@@ -1237,7 +1271,7 @@ function revisarConstancias({ repo, base, staged }) {
   // las constancias de carpeta que el pedido saca: un archivo agregado con el mismo objeto es un movimiento
   const sacadas = new Map();
   for (const c of cambios) {
-    if (c.estado !== 'D' || !SRA.entradaDe(c.ruta).entero) continue;
+    if (c.estado !== 'D' || !SRA.entradaDe(c.ruta, { fase }).entero) continue;
     const o = objetoDe(contenidoEn(repo, viejo, c.ruta));
     if (o) { const h = SRA.huella(o); sacadas.set(h, (sacadas.get(h) || 0) + 1); }
   }
@@ -1246,7 +1280,7 @@ function revisarConstancias({ repo, base, staged }) {
     if (c.estado === 'D') continue;
     const texto = contenidoEn(repo, nuevo, c.ruta);
     if (texto === null) continue;
-    if (SRA.entradaDe(c.ruta).entero) {
+    if (SRA.entradaDe(c.ruta, { fase }).entero) {
       if (padres.some((p) => contenidoEn(repo, p, c.ruta) === texto)) continue;
       const o = c.estado === 'A' ? objetoDe(texto) : null;
       const h = o && SRA.huella(o);
@@ -1270,7 +1304,7 @@ function revisarConstancias({ repo, base, staged }) {
     });
   }
   // las que llevan cuadro: las automáticas de una ejecución no
-  const miradas = nuevas.filter((n) => !SRA.verificar({ ruta: n.ruta, texto: n.texto }).fuera);
+  const miradas = nuevas.filter((n) => !SRA.verificar({ ruta: n.ruta, texto: n.texto, fase }).fuera);
   if (!miradas.length) return fin();
 
   // por aprobación, las firmas y horas de las líneas nuevas: las de una misma acción comparten el id
@@ -1283,17 +1317,9 @@ function revisarConstancias({ repo, base, staged }) {
   }
   // las aprobaciones ya usadas: las de las líneas que el historial de la base agregó o sacó, y las del árbol de la base
   // (una línea que sólo trajo la resolución de un merge no está en ningún parche). Una vez para todas las rutas
-  const enLaBase = new Set();
-  let sinHistorial = false;
-  if (historial) {
-    try {
-      const largo = { timeout: 120000, maxBuffer: 256 * 1024 * 1024 };
-      for (const a of SRA.aprobacionesEnTexto(git(repo, ['log', '-p', '--no-renames', '--no-ext-diff', '--no-textconv', '--format=', historial, '--', ...RUTAS_DEL_CATALOGO], largo))) enLaBase.add(a);
-      let presentes = '';
-      try { presentes = git(repo, ['grep', '-h', '-E', '-e', RENGLON_CON_APROBACION, historial, '--', ...RUTAS_DEL_CATALOGO], largo); } catch (e) { if (e.status !== 1) throw e; }
-      for (const a of SRA.aprobacionesEnTexto(presentes)) enLaBase.add(a);
-    } catch (_e) { sinHistorial = true; }
-  }
+  const usadas = aprobacionesDeLaBase(repo, historial);
+  const enLaBase = usadas.enLaBase;
+  const sinHistorial = Boolean(usadas.error);
   let superficial = false;
   try { superficial = git(repo, ['rev-parse', '--is-shallow-repository']).trim() === 'true'; } catch (_e) { superficial = false; }
   if (superficial || sinHistorial) {
@@ -1302,7 +1328,7 @@ function revisarConstancias({ repo, base, staged }) {
       : 'git no leyó el historial de la base, y sin él no se ve una aprobación repetida.'}`);
   }
   for (const n of miradas) {
-    const v = SRA.verificar({ ruta: n.ruta, texto: n.texto, aprobacionesDeLaBase: enLaBase, delPedido });
+    const v = SRA.verificar({ ruta: n.ruta, texto: n.texto, aprobacionesDeLaBase: enLaBase, delPedido, fase });
     if (v.ok) continue;
     const cual = n.linea ? `la línea ${n.linea}` : 'el archivo';
     const muestra = objetoDe(n.texto) ? '' : ` (${JSON.stringify(textoDeAfuera(n.texto.slice(0, 80)))})`;
@@ -1313,15 +1339,17 @@ function revisarConstancias({ repo, base, staged }) {
   return fin();
 }
 
-function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit }) {
+function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody = null }) {
   const hallazgos = [];
   const avisos = [];
   const revisadas = [];
   const aprobaciones = [];
   const verificacion = [];
   const exenciones = [];
+  // (9) la fase del portón del modo: la de su fecha (MODE_GATE_FROM), o la que pasan las pruebas
+  const fase = WMG.faseDelPorton({ modeGate, hoy });
   // (7) se mira antes que las historias: con la base ilegible, lo que dice sale igual junto al error
-  const cuadros = revisarConstancias({ repo, base, staged });
+  const cuadros = revisarConstancias({ repo, base, staged, fase });
   const { files, error } = mdDelDiff(repo, base, staged);
   if (error) {
     return { error, hallazgos: cuadros.hallazgos, revisadas, verificacion: cuadros.verificacion, exenciones,
@@ -1721,7 +1749,28 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit }) {
   avisos.push(...cuadros.avisos);
   verificacion.push(...cuadros.verificacion);
 
-  return { hallazgos, avisos, revisadas, aprobaciones, verificacion, exenciones, archivos: files.length, ...(mem && mem.engram ? { engram: mem.engram } : {}) };
+  // (9) el modo de trabajo del pedido. Apagado no lee nada: la salida es la de siempre
+  let modo = null;
+  if (fase !== 'apagado') {
+    const usadas = aprobacionesDeLaBase(repo, historialDe({ repo, base, staged }));
+    const m = WMG.revisarModo({ repo, base, staged, fase, prBody, aprobacionesDeLaBase: usadas.enLaBase, sinHistorial: usadas.error });
+    modo = m.modo;
+    const desde = WMG.MODE_GATE_FROM ? `desde el ${WMG.MODE_GATE_FROM}` : 'desde la fecha de salida';
+    for (const h of m.hallazgos) {
+      if (fase === 'freno') hallazgos.push(h);
+      else avisos.push({ ...h, mensaje: `${h.mensaje} Hoy avisa; ${desde}, frena.` });
+    }
+    // en freno, el modo deja de pedir lo que falta y todos los vigentes tienen apagado; lo que está y es malo, no
+    if (fase === 'freno') {
+      const pedido = (h) => !(h.story && WMG.perdona(h.regla, m.vigentes));
+      const sacados = [...hallazgos.filter((h) => !pedido(h)), ...avisos.filter((h) => !pedido(h))];
+      modo.perdonados = sacados.map((h) => `${h.regla}: ${h.archivo}`);
+      for (const lista of [hallazgos, avisos]) { const quedan = lista.filter(pedido); lista.length = 0; lista.push(...quedan); }
+    }
+    verificacion.push({ story: null, chequeo: 'modo-de-trabajo', nivel: NIVELES.REGISTRO, detalle: `en ${fase}` });
+  }
+
+  return { hallazgos, avisos, revisadas, aprobaciones, verificacion, exenciones, archivos: files.length, ...(mem && mem.engram ? { engram: mem.engram } : {}), ...(modo ? { modo } : {}) };
 }
 
 // ── selftest ────────────────────────────────────────────────────────────────────────────────────
@@ -2218,11 +2267,29 @@ function main() {
   // sólo la regla del cuadro: la pasada propia de la revisión de un pedido, que corre siempre con el código de la base
   // (scripts/ci/controls-from-base.json, `not_covered_by_approval`), porque mira las constancias mismas
   if (process.argv.includes('--only-signed-records')) return soloConstancias({ repo, base, staged });
-  const r = revisar({ repo, base, staged });
+  // el texto del pedido (lo trae la plantilla de cada plataforma, que lo lee aparte) y el resumen de la compilación
+  const prBody = arg('--pr-body', null);
+  const resumenEn = arg('--summary', null);
+  const r = revisar({ repo, base, staged, prBody });
+  if (r.modo && resumenEn) {
+    const delModo = [...r.hallazgos, ...(r.avisos || [])].filter((h) => /^modo-/.test(h.regla));
+    try { fs.writeFileSync(resumenEn, WMG.resumen(r.modo, delModo)); } catch (e) { console.error(`⚠ tycon-ci-gate: no pude escribir el resumen del modo en ${resumenEn} (${e.code || e.message})`); }
+  }
 
   if (process.argv.includes('--json')) {
     console.log(JSON.stringify({ repo, base: staged ? 'HEAD' : base, staged, ...r }, null, 2));
     return r.error || r.hallazgos.length ? 1 : 0;
+  }
+  if (r.modo) {
+    console.log(`tycon-ci-gate: modo de trabajo (${r.modo.fase}; nivel: ${r.modo.verificacion}, la CI no ve el registro de aprobaciones de la máquina):`);
+    r.modo.renglones.forEach((l, i) => { console.log(`   ${l}`); console.log(`     ${r.modo.noTuvo[i]}`); });
+    if (!r.modo.renglones.length) console.log('   sin registro del modo aceptado');
+    if (r.modo.linea === 'no-comparada') console.log(`   ${WMG.SIN_CUERPO}`);
+    const avisosDelModo = (r.avisos || []).filter((h) => /^modo-/.test(h.regla));
+    if (avisosDelModo.length) {
+      console.error(`\n⚠️  AVISO — el modo de trabajo del pedido (avisa; ${WMG.MODE_GATE_FROM ? `desde el ${WMG.MODE_GATE_FROM}` : 'desde la fecha de salida'}, frena):`);
+      for (const h of avisosDelModo) console.error(`   · [${h.regla}] ${h.archivo}: ${h.mensaje}`);
+    }
   }
   if (r.error) {
     console.error(`⚠ tycon-ci-gate: ${r.error} — no se pudo revisar nada. NO se da por bueno.`);
@@ -2268,7 +2335,7 @@ function main() {
     if (!total) continue;
     console.log(`   aprobaciones de ${a.story}: ${a.manual} ${a.manual === 1 ? 'manual' : 'manuales'} · ${a.automatica} ${a.automatica === 1 ? 'automática' : 'automáticas'}${a.sinNombrar ? ` (${a.sinNombrar} sin nombrar)` : ''}`);
   }
-  const avisosDeStory = (r.avisos || []).filter((h) => !/^indice-de-memoria/.test(h.regla) && h.regla !== 'roster-incoherente' && h.regla !== 'storyid-sin-story' && !/^reviewer-/.test(h.regla) && h.regla !== 'sin-registro-de-aprobaciones' && h.regla !== 'exencion-sin-razon' && !h.porFecha && h.regla !== 'carpeta-fecha-contradictoria' && !h.porFechaAtada && h.regla !== 'evidencia-atada-otro-repo' && h.regla !== REGLA_DEL_CUADRO && h.regla !== 'pruebas-sin-rutas-no-medido');
+  const avisosDeStory = (r.avisos || []).filter((h) => !/^indice-de-memoria/.test(h.regla) && h.regla !== 'roster-incoherente' && h.regla !== 'storyid-sin-story' && !/^reviewer-/.test(h.regla) && h.regla !== 'sin-registro-de-aprobaciones' && h.regla !== 'exencion-sin-razon' && !h.porFecha && h.regla !== 'carpeta-fecha-contradictoria' && !h.porFechaAtada && h.regla !== 'evidencia-atada-otro-repo' && h.regla !== REGLA_DEL_CUADRO && h.regla !== 'pruebas-sin-rutas-no-medido' && !/^modo-/.test(h.regla));
   // Las constancias sin su cuadro: su propio bloque, porque no dependen de una historia ni de su estado
   const avisosDeCuadro = (r.avisos || []).filter((h) => h.regla === REGLA_DEL_CUADRO);
   if (avisosDeCuadro.length) {
