@@ -20,14 +20,11 @@
 const fs = require('fs');
 const path = require('path');
 
-const RE_RUTA_SENSIBLE = /auth|security|payment|crypto|secret|credential/i;
-// el portón de CI (también por su nombre suelto), el instalador y los ganchos de git (también la carpeta), una migración
-const RE_PORTON = /(^|\/)(tycon-ci-gate\.js|guides\/ci-gate(\.en)?\.md|install-tycon-hooks\.[^/]+)$|(^|\/)(scripts\/setup|\.githooks)(\/|$)|\.sql$|(^|\/)drizzle(\/|$)/i;
-const RE_PRODUCCION = /(^|\/)\.tycon\/production\.json$|(^|\/)scripts\/production(\/|$)/i;
-const RE_PIPELINE_YML = /(^|\/)(azure-pipelines[^/]*|pipelines\/.+)\.ya?ml$/i;
-// un paso a producción: `stage|environment|deployment: …prod…` en el mismo renglón, o el entorno en su forma de objeto
-// (`environment:` y abajo `name: production`)
-const RE_STAGE_PROD = /^\s*-?\s*(stage|environment|deployment)\s*:\s*['"]?[\w.-]*prod|^\s*environment\s*:\s*\r?\n\s+(name\s*:\s*)?['"]?[\w.-]*prod/im;
+// las expresiones y los lectores de lo que es riesgo alto viven en topics.js (una sola copia, @story-9.9): el tema de cada
+// regla los usa igual que acá. El portón incluye una migración.
+const {
+  RE_RUTA_SENSIBLE, RE_PORTON, RE_PRODUCCION, RE_PIPELINE_YML, RE_STAGE_PROD, archivosDeControles, sensiblesDelArnes,
+} = require('./topics.js');
 
 // Los valores de `riesgo_alto_por:` en el frontmatter de una historia: lo que la máquina no lee en los archivos.
 const VALORES_RIESGO_ALTO_POR = ['alcance', 'seguridad', 'dependencia-nueva', 'plata', 'clientes', 'personas'];
@@ -66,57 +63,6 @@ function leerRiesgoAltoPor(fmTexto) {
     }
   }
   return { valores, invalidos: valores.filter((v) => !VALORES_RIESGO_ALTO_POR.includes(v)) };
-}
-
-/**
- * Los archivos de la constancia de controles de un repo (scripts/ci/controls-from-base.json), o null si no la tiene: lo
- * que la lista nombra, los guiones que nombra el pre-commit y el código que cargan los guiones de control (sus `require`
- * relativos y sus `path.join(__dirname, …)`, sin las pruebas), como el cierre de `run-base-controls.sh`.
- */
-function archivosDeControles(raiz) {
-  const f = path.join(raiz, 'scripts', 'ci', 'controls-from-base.json');
-  if (!fs.existsSync(f)) return null;
-  const inv = JSON.parse(fs.readFileSync(f, 'utf8'));
-  if (!inv || !Array.isArray(inv.controls)) throw new Error(`${path.relative(raiz, f)} no tiene «controls»`);
-  const ruta = (r) => (typeof r === 'string' ? r : r && r.path) || null;
-  const todo = new Set(['scripts/ci/controls-from-base.json', inv.hook, ...inv.controls.flatMap((c) => [c.script, ...(c.rules || []).map(ruta)]),
-    ...(inv.workflows || []).map(ruta)].filter(Boolean));
-  const leer = (rel) => { try { return fs.readFileSync(path.join(raiz, rel), 'utf8'); } catch (_) { return null; } };
-  const existe = (rel) => { try { return fs.statSync(path.join(raiz, rel)).isFile(); } catch (_) { return false; } };
-  const cola = inv.controls.map((c) => c.script).filter(Boolean);
-  const hook = inv.hook ? leer(inv.hook) : null;
-  if (hook) for (const m of hook.matchAll(/\$\{?(?:REPO_ROOT|TCG)\}?\/([\w.@/-]+?\.(?:c?js|mjs|sh))(?![\w.])/g)) { todo.add(m[1]); cola.push(m[1]); }
-  const vistos = new Set();
-  while (cola.length && vistos.size < 2000) {
-    const g = cola.shift();
-    if (vistos.has(g)) continue;
-    vistos.add(g);
-    const texto = leer(g);
-    if (texto === null) continue;
-    const dir = path.posix.dirname(g);
-    const nombrados = [...texto.matchAll(/require\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)].map((m) => m[1]);
-    for (const m of texto.matchAll(/path\.(?:join|resolve)\(\s*__dirname\s*,([^()]*)\)/g)) {
-      const lits = [...m[1].matchAll(/(['"`])([^'"`\n$]*)\1/g)].map((x) => x[2]).filter(Boolean);
-      if (lits.length) nombrados.push(lits.join('/'));
-    }
-    for (const n of nombrados) {
-      let c = path.posix.normalize(path.posix.join(dir, n));
-      if (c.startsWith('..') || /(^|\/)tests?\//.test(c)) continue;
-      if (!/\.\w+$/.test(c) && existe(`${c}.js`)) c = `${c}.js`;
-      if (!/\.(c?js|mjs|sh)$/.test(c) || !existe(c)) continue;
-      todo.add(c);
-      cola.push(c);
-    }
-  }
-  return todo;
-}
-
-/** Las expresiones de lo sensible del arnés (`SENSITIVE` de scripts/lib/signatures.js), como en save-ok.js. */
-function sensiblesDelArnes() {
-  const lista = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signatures.js')).SENSITIVE;
-  return lista.map((p) => new RegExp(`^${String(p).toLowerCase()
-    .replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*\//g, '\u0001').replace(/\*\*/g, '\u0002').replace(/\*/g, '[^/]*')
-    .replace(/\u0001/g, '(?:.*/)?').replace(/\u0002/g, '.*')}$`));
 }
 
 /** La superficie compartida de pipeline.js, pedida recién cuando hace falta (es un archivo grande). */

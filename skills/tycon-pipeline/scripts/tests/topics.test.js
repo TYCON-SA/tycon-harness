@@ -129,6 +129,9 @@ test('T1 Topics_ListaDelNucleo @story-9.4 @ac-1', () => {
   assert.deepStrictEqual(TOPICS.map((x) => [x.id, x.name, x.kind]), [
     ['database', 'Base de datos', 'content'], ['permissions', 'Permisos', 'content'], ['dependencies', 'Dependencias', 'content'],
     ['payments', 'Pagos', 'content'], ['screen', 'Pantalla', 'content'], ['size', 'Tamaño', 'structural'], ['folder', 'Carpeta', 'structural'],
+    // los cinco de lo que marca «delicada» y ningún otro tema cubre
+    ['production', 'Producción', 'structural'], ['harness-controls', 'Controles del arnés', 'structural'],
+    ['secrets', 'Secretos y cifrado', 'content'], ['concurrency', 'Concurrencia', 'content'], ['declared', 'Declarado por la historia', 'declared'],
   ]);
   assert.ok(Object.isFrozen(TOPICS) && TOPICS.every(Object.isFrozen), 'la lista y cada tema están congelados');
 });
@@ -576,8 +579,9 @@ test('T15c Topics_ArchivoNuevoBinario_NoSeLeeComoTexto @story-9.4 @ac-14', (t) =
 
 // ── no-regresión ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-// 🔴 Falla con: algo de la corrida, del camino corto o de los ganchos que carga topics.js (lo nuevo entra apagado).
-test('T20 Topics_NadieLoUsaEnLaCorrida @story-9.4 @ac-24', () => {
+// 🔴 Falla con: algo de la corrida, del camino corto o de los ganchos que carga topics.js (lo nuevo entra apagado). Lo
+// cargan sólo `risk-paths.js` y `pipeline-risk.js`, que toman de acá sus expresiones (una sola copia).
+test('T20 Topics_NadieLoUsaEnLaCorrida @story-9.4 @ac-24 @story-9.9 @ac-7', () => {
   const carpetas = [SCRIPTS, path.join(RAIZ, 'scripts', 'hooks')].filter((d) => fs.existsSync(d));
   const quienes = [];
   const recorrer = (d) => {
@@ -591,5 +595,6 @@ test('T20 Topics_NadieLoUsaEnLaCorrida @story-9.4 @ac-24', () => {
   };
   carpetas.forEach(recorrer);
   assert.ok(carpetas.length >= 1);
-  assert.deepStrictEqual(quienes.sort(), ['skills/tycon-pipeline/scripts/tests/topics.test.js']);
+  assert.deepStrictEqual(quienes.sort(), ['skills/tycon-pipeline/scripts/lib/pipeline-risk.js', 'skills/tycon-pipeline/scripts/lib/risk-paths.js',
+    'skills/tycon-pipeline/scripts/tests/topics.test.js']);
 });
