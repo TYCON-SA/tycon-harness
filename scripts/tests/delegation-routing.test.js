@@ -881,18 +881,25 @@ test('Firma_ConOwnerWaitDeFondo_NoFrena_ConElCuidadorSi (T34) — @T-581', (t) =
   // y la negativa lo nombra
   // 🔴 mutación: no pedir la pausa (frena como antes), o no mirar la vuelta en curso (deja firmar con una vuelta corriendo)
   const PAUSA = require(path.join(RAIZ, 'scripts', 'lib', 'pr-keeper-pause.js'));
-  // el cuidador anota en su latido que mira la pausa, con su número de proceso
+  // el cuidador anota en su latido que mira la pausa, con su número de proceso: el de la prueba, hijo de la consola 501
   const respeta = (L, pid = process.pid) => {
     fs.mkdirSync(path.dirname(PAUSA.pausaDe(L.casa)), { recursive: true });
-    fs.writeFileSync(path.join(path.dirname(PAUSA.pausaDe(L.casa)), 'keeper.json'), JSON.stringify({ pid: process.pid, respetaPausa: pid }));
+    fs.writeFileSync(path.join(path.dirname(PAUSA.pausaDe(L.casa)), 'keeper.json'), JSON.stringify({ pid: process.pid, respetaPausa: pid, beatAt: new Date(AHORA - 60000).toISOString() }));
   };
+  const nodoDelCuidador = { pid: process.pid, ppid: 501, inicio: INICIO, comando: 'node pr-keeper.js run' };
   const solo = laboratorio(t);
   respeta(solo);
-  const conCuidador = (L, mas = []) => firma(L, [fondo(L.casa, `node "${COORD}" owner-wait`, 500), fondo(L.casa, `node "${KEEPER}" run`, 501), ...mas]);
+  const conCuidador = (L, mas = []) => firma(L, [fondo(L.casa, `node "${COORD}" owner-wait`, 500), fondo(L.casa, `node "${KEEPER}" run`, 501), nodoDelCuidador, ...mas]);
   const r0 = conCuidador(solo);
   assert.deepStrictEqual([r0.decision, r0.via], ['allow', 'delegacion'], r0.texto);
   assert.ok(fs.existsSync(PAUSA.pausaDe(solo.casa)), 'le pidió la pausa al cuidador');
   // en medio de una vuelta (la anotó un proceso vivo): frena, y dice que no lo pare
+  // otra consola con el nombre del cuidador, que no es el proceso del latido: frena
+  // 🔴 mutación: no atar la consola al proceso del latido (la firma pasa con una consola cualquiera llamada pr-keeper.js)
+  const disfrazada = laboratorio(t);
+  respeta(disfrazada);
+  const rd = firma(disfrazada, [fondo(disfrazada.casa, `node "${KEEPER}" run`, 501), { ...nodoDelCuidador, ppid: 999 }]);
+  assert.strictEqual(rd.decision, 'deny', rd.texto);
   // uno que no mira la pausa (de una versión anterior: el campo heredado con otro número) frena como siempre
   const viejo = laboratorio(t);
   respeta(viejo, 12345);

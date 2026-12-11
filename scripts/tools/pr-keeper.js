@@ -527,8 +527,9 @@ async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora,
       if (duenoDelPuesto(home) !== process.pid) return { code: 0, text: 'otro proceso tomó el puesto del cuidador: termino' };
       // con el dueño firmando, la vuelta espera a la siguiente (T-831, scripts/lib/pr-keeper-pause.js): una vuelta trae main
       // o encola, y eso cambiaría lo firmado
-      if (!PAUSA.entrar({ home })) {
-        latir(home, intervalo, { paused: new Date().toISOString() });
+      const entra = PAUSA.entrar({ home });
+      if (!entra.ok) {
+        latir(home, intervalo, { paused: { at: new Date().toISOString(), why: entra.motivo } });
         // pausado, espera a que venza la pausa y no una vuelta entera más
         const falta = PAUSA.hasta({ home }) - Date.now();
         if (Number.isFinite(falta) && falta > 0 && falta < intervalo * 1000 && i + 1 < vueltas) { await sleep(falta + 1000); continue; }
@@ -553,12 +554,14 @@ function status({ home = os.homedir(), now = Date.now() } = {}) {
   const latido = leerJson(latidoDe(home));
   let prs = [];
   try { prs = fs.readdirSync(prsDe(home)).filter((f) => f.endsWith('.json')).map((f) => leerJson(path.join(prsDe(home), f))).filter(Boolean); } catch { /* sin pedidos */ }
-  return { alive: k, lastPass: latido && latido.lastPass ? latido.lastPass : null, prs };
+  return { alive: k, lastPass: latido && latido.lastPass ? latido.lastPass : null, paused: latido && latido.paused && typeof latido.paused === 'object' ? latido.paused : null, prs };
 }
 
 function statusText(s) {
   const out = [s.alive ? `cuidador de pedidos: corre (proceso ${s.alive.pid}, último latido ${s.alive.beatAt})` : 'cuidador de pedidos: no corre'];
   if (s.lastPass) out.push(`última vuelta: ${s.lastPass.at}${s.lastPass.ok ? '' : ` con problemas: ${(s.lastPass.problems || []).join(' · ')}`}`);
+  // la vuelta salteada: por la firma del dueño, o porque no pudo anotarla (scripts/lib/pr-keeper-pause.js)
+  if (s.paused) out.push(`vuelta salteada a las ${s.paused.at}: ${s.paused.why}`);
   for (const e of s.prs.filter((x) => x.state === 'open').sort((a, b) => String(a.repo).localeCompare(String(b.repo)) || a.number - b.number)) {
     out.push(`  ${e.repo}#${e.number}${e.draft ? ' (borrador)' : ''}: ${e.causes && e.causes.length ? e.causes.join(', ') : 'sin novedad'} · ${e.branch}`);
   }

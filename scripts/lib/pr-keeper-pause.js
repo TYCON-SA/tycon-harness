@@ -49,13 +49,26 @@ function hasta({ home } = {}) {
   return p ? Date.parse(p.until) : NaN;
 }
 
+// un latido más viejo que esto es de un cuidador que ya no late: dos vueltas largas y cinco minutos (pr-keeper.js vencidoMs)
+const LATIDO_VIEJO_MS = (2 * 540 + 300) * 1000;
+
 /**
- * ¿El cuidador vivo mira la pausa? Lo anota en su latido (`keeper.json`, `respetaPausa` igual a su número de proceso). Uno
- * de una versión anterior no lo anota: con él, la firma frena como siempre.
+ * ¿La consola `consola` (un número de proceso del árbol `arbol`, `{ pid, ppid }`) corre el cuidador que mira la pausa? Sí
+ * con el latido del cuidador (`keeper.json`) reciente, de un proceso vivo que es esa consola o cuelga de ella, y con
+ * `respetaPausa` igual a su número: uno de una versión anterior no lo anota, y otra consola con el mismo nombre no es el
+ * proceso del latido. Sin ver el árbol hasta él (en Windows se leen sólo los procesos cercanos), no: la firma frena.
  */
-function cuidadorLaRespeta({ home, vivo = procesoVivo } = {}) {
+function cuidadorLaRespeta({ home, consola, arbol, vivo = procesoVivo, now = Date.now() } = {}) {
   const k = leer(path.join(carpeta(home), 'keeper.json'));
-  return Boolean(k && Number.isInteger(k.pid) && k.pid > 0 && k.respetaPausa === k.pid && vivo(k.pid));
+  if (!(k && Number.isInteger(k.pid) && k.pid > 0 && k.respetaPausa === k.pid && vivo(k.pid))) return false;
+  const latido = Date.parse(k.beatAt);
+  if (!(Number.isFinite(latido) && now - latido >= 0 && now - latido <= LATIDO_VIEJO_MS)) return false;
+  if (!Number.isInteger(consola) || !Array.isArray(arbol)) return false;
+  const padre = new Map(arbol.map((p) => [Number(p.pid), Number(p.ppid)]));
+  for (let pid = k.pid, pasos = 0; Number.isInteger(pid) && pid > 1 && pasos < 32; pid = padre.get(pid), pasos += 1) {
+    if (pid === consola) return true;
+  }
+  return false;
 }
 
 /** ¿Hay una pausa vigente? Un archivo roto no es pausa: el cuidador sigue, del lado de siempre. */
@@ -66,14 +79,17 @@ function vigente({ home, now = Date.now() } = {}) {
 }
 
 /**
- * El cuidador entra a una vuelta: anota que entra y después mira la pausa. true si puede hacer la vuelta; false si hay
- * una pausa vigente (ya borró su anotación). Sin poder anotar, no entra: el freno no sabría que corre.
+ * El cuidador entra a una vuelta: anota que entra y después mira la pausa. `{ ok: true }` si puede hacer la vuelta;
+ * `{ ok: false, motivo }` con una pausa vigente (ya borró su anotación) o sin poder anotar: sin la anotación el freno no
+ * sabría que corre, así que tampoco entra, y el motivo lo dice.
  */
 function entrar({ home, pid = process.pid, now = Date.now() } = {}) {
-  try { escribir(vueltaDe(home), { pid, at: new Date(now).toISOString() }); } catch { return false; }
-  if (!vigente({ home, now })) return true;
+  try { escribir(vueltaDe(home), { pid, at: new Date(now).toISOString() }); } catch (e) {
+    return { ok: false, motivo: `no pude anotar la vuelta (${(e && (e.code || e.message)) || 'sin motivo'}): no la hago, para no correr sin que el freno de firmas lo vea` };
+  }
+  if (!vigente({ home, now })) return { ok: true };
   salir({ home, pid });
-  return false;
+  return { ok: false, motivo: 'pausado mientras el dueño firma' };
 }
 
 /** El cuidador sale de la vuelta: borra su anotación, si es suya. */

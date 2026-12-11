@@ -279,8 +279,11 @@ test('T-831 PrKeeper_Run_PausaDeLaFirma_SalteaLaVuelta @T-831', async () => {
   assert.deepStrictEqual([n, enLaVuelta], [1, true], 'sin pausa da la vuelta, y mientras corre se la ve en curso');
   assert.strictEqual(PAUSA.enVuelta({ home: w.home }), false, 'al terminar la vuelta lo borra');
   PAUSA.pedir({ home: w.home });
-  await correr();
+  // entre las dos vueltas pausadas, el estado dice por qué no dio la vuelta
+  let visto = '';
+  await K.run({ home: w.home, maquina: () => ({ otra: false }), intervalo: 1, coordinadora: () => true, vuelta, vueltas: 2, sleep: async () => { visto = K.statusText(K.status({ home: w.home })); } });
   assert.strictEqual(n, 1, 'con la pausa vigente no da la vuelta');
+  assert.match(visto, /vuelta salteada a las .*: pausado mientras el dueño firma/, visto);
   assert.strictEqual(PAUSA.enVuelta({ home: w.home }), false);
   // vencida, sigue solo
   PAUSA.pedir({ home: w.home, now: Date.now() - PAUSA.PAUSA_MS - 1000 });

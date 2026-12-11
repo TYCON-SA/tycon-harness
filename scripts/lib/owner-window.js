@@ -2420,14 +2420,15 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     // frena, salvo que esté en medio de una vuelta. Cualquier otra consola de fondo frena como siempre
     const esElCuidador = (p) => deFondoDe(p).comando && esCuidador(deFondoDe(p).comando);
     let cuidadorEnVuelta = false;
+    let sinPausa = null;
     // sólo uno, y que mire la pausa: uno de una versión anterior no la conoce y la firma pasaría con él corriendo
     const PAUSA = require('./pr-keeper-pause.js');
-    if (frenan.length === 1 && esElCuidador(frenan[0]) && PAUSA.cuidadorLaRespeta({ home: casa })) {
+    if (frenan.length === 1 && esElCuidador(frenan[0]) && PAUSA.cuidadorLaRespeta({ home: casa, consola: Number(frenan[0].pid), arbol, now: ahora })) {
       try {
         PAUSA.pedir({ home: casa, now: ahora });
         cuidadorEnVuelta = PAUSA.enVuelta({ home: casa });
         if (!cuidadorEnVuelta) frenan = [];
-      } catch { /* sin poder pedir la pausa, el cuidador frena como antes */ }
+      } catch (e) { sinPausa = (e && (e.code || e.message)) || 'sin motivo'; }
     }
     const vivas = frenan.map((p) => Number(p.pid)).filter(Number.isInteger);
     if (vivas.length) {
@@ -2436,7 +2437,9 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
       const despertador = hijas.some((p) => !deFondoDe(p).frena && deFondoDe(p).comando && esOwnerWait(deFondoDe(p).comando, { casa, plataforma }));
       // la negativa agrega su propio punto: las notas van sin el último
       const notas = [
-        cuidador.length ? (cuidadorEnVuelta && cuidador.length === vivas.length
+        cuidador.length ? (sinPausa
+          ? `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): no pude pedirle la pausa (${una(String(sinPausa), 80)}), así que frena`
+          : cuidadorEnVuelta && cuidador.length === vivas.length
           ? `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): ya le pedí la pausa, pero está en medio de una vuelta. No lo pares: repetí el comando en un minuto`
           : `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): encola y trae main, así que frena mientras haya otra consola de fondo viva`) : null,
         despertador ? 'El despertador de la coordinadora (owner-wait) no frena: no lo pares' : null,
