@@ -2433,3 +2433,28 @@ test('T12 StoryGate_RegistroDelModo_Frena @story-9.5 @ac-11', (t) => {
   }
   assert.ok(fs.existsSync(enRepo) && fs.existsSync(enEstado), 'nada se borró');
 });
+
+// 🔴 Falla con: el comando del corredor que imprime marker.js plan-review, con `< /dev/null` al final (lo que se suma para
+// que no espere la entrada), se frenaba como «escritura a mano de la constancia»: una redirección de entrada no escribe
+// nada (T-803). Una de salida, o una entrada desde otro archivo, siguen fuera de la forma que pasa.
+test('PlanReview_Corredor_ConEntradaDeDevNull_Pasa (T-803)', () => {
+  const { stateDir, repo } = corridaAbierta();
+  const E = stateDir;
+  fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
+  const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
+  const res = path.join(E, 'plan-review', 's1', 's1.resultado.json');
+  const args = path.join(E, 'plan-review', 's1', 's1.args.json');
+  const arnes = path.join(SCRIPTS, '..', '..', '..');
+  const lite = path.join(SCRIPTS, 'workflow-lite.js');
+  const wf = path.join(SCRIPTS, 'adversarial-verify.workflow.js');
+  conEnv(SIN_REGISTRO, () => {
+    const corredor = `node '${lite}' '${wf}' --args-file '${args}' --out '${res}'`;
+    const pasa = (cmd) => assert.equal(bash.handle(ev(cmd), { stateDir, installedRoots: [arnes] }), null, cmd);
+    const frena = (cmd) => { const r = bash.handle(ev(cmd), { stateDir, installedRoots: [arnes] }); assert.ok(r && r.block, cmd); };
+    pasa(`${corredor} < /dev/null`);
+    pasa(`${corredor} </dev/null`);
+    frena(`${corredor} > /tmp/otra.json`);
+    frena(`${corredor} < /tmp/otro-pedido.json`);
+    frena(`${corredor} < /dev/null > '${res}'`);
+  });
+});
