@@ -530,23 +530,65 @@ function modeloYEsfuerzo({ repo, reg, casa, base }) {
       if (!noEsta(e)) ilegibles.push(`no pude leer la carpeta de marcadores (${e.code || e.message})`);
     }
     let marcadoresRotos = 0;
+    // un marcador de otro repo cuenta sólo si su corrida tocó archivos de éste: «Preparar el pull request» pide el
+    // renglón en cada repo de la corrida, y en un hermano el marcador vive en el repo de la historia
+    // `p` dentro de `dir` (sin salir por «..»; path.relative no distingue mayúsculas en Windows)
+    const dentro = (dir, p) => { const rel = path.relative(dir, p); return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel); };
+    // un archivo dentro de una copia anidada (un worktree bajo el repo, un submódulo) es de esa copia, no de éste
+    const dentroDeOtraCopia = (p) => {
+      for (let d = path.dirname(p); dentro(repo, d); d = path.dirname(d)) {
+        if (fs.existsSync(path.join(d, '.git'))) return true;
+      }
+      return false;
+    };
+    // lo que esta rama cambió contra su base (y lo nuevo sin commitear); sin base no se puede mirar, y cuenta
+    let cambiosDeLaRama = null;
+    const bRama = baseDe(repo, base);
+    if (bRama) {
+      const dif = git(repo, ['diff', '--name-only', bRama]);
+      const nuevos = git(repo, ['ls-files', '--others', '--exclude-standard']);
+      if (dif != null && nuevos != null) cambiosDeLaRama = new Set(`${dif}\n${nuevos}`.split('\n').map((l) => l.trim()).filter(Boolean));
+    }
+    const tocoEsteRepo = (m) => Array.isArray(m.filesTouched) && m.filesTouched.some((p) => {
+      if (typeof p !== 'string' || !path.isAbsolute(p)) return false;
+      // un archivo borrado no se resuelve con realpath: se resuelve su carpeta (en macOS /tmp es un enlace)
+      const abs = fs.existsSync(p) ? real(p) : path.join(real(path.dirname(p)), path.basename(p));
+      if (!dentro(repo, abs) || dentroDeOtraCopia(abs)) return false;
+      // un archivo bajo el repo del propio marcador es de esa copia aunque esté adentro de éste (un worktree anidado,
+      // aun borrado)
+      if (dentro(real(m.repoPath), abs)) return false;
+      // y lo cambió esta rama: otra corrida que tocó el mismo repo en otra rama no presta sus lanzamientos
+      return !cambiosDeLaRama || cambiosDeLaRama.has(path.relative(repo, abs).split(path.sep).join('/'));
+    });
+    let otro = null;
+    let otroSid = null;
+    const masNuevo = (m, actual) => !actual || (Date.parse(m.lastTouch || m.startedAt || '') || 0) >= (Date.parse(actual.lastTouch || actual.startedAt || '') || 0);
     for (const f of nombres) {
       let m;
       try { m = JSON.parse(fs.readFileSync(path.join(dir, 'active', f), 'utf8')); } catch (e) { if (!noEsta(e)) marcadoresRotos += 1; continue; }
-      if (!m || !m.workMode || m.workMode.huella_modo !== reg.huella_modo || !m.repoPath || real(m.repoPath) !== repo) continue;
-      // la misma tanda que el registro, y una historia que esta rama tocó: dos tandas con el mismo modo, o el marcador
-      // viejo de otra historia en el mismo checkout, no prestan sus lanzamientos
-      if (tandaDe(m.workMode.tanda) !== tandaDe(reg.tanda) || !historiaDeLaRama(repo, m, base)) continue;
-      const cuando = Date.parse(m.lastTouch || m.startedAt || '') || 0;
-      if (!marker || cuando >= (Date.parse(marker.lastTouch || marker.startedAt || '') || 0)) { marker = m; sid = f.replace(/\.json$/, ''); }
+      if (!m || !m.workMode || m.workMode.huella_modo !== reg.huella_modo || !m.repoPath) continue;
+      // la misma tanda que el registro: dos tandas con el mismo modo no prestan sus lanzamientos
+      if (tandaDe(m.workMode.tanda) !== tandaDe(reg.tanda)) continue;
+      if (real(m.repoPath) !== repo) {
+        // y su historia es de la rama de su repo: el marcador viejo de otra historia no presta sus lanzamientos
+        if (tocoEsteRepo(m) && historiaDeLaRama(real(m.repoPath), m) && masNuevo(m, otro)) { otro = m; otroSid = f.replace(/\.json$/, ''); }
+        continue;
+      }
+      // en el repo de la corrida, una historia que esta rama tocó: el marcador viejo de otra historia en el mismo
+      // checkout no presta sus lanzamientos
+      if (!historiaDeLaRama(repo, m, base)) continue;
+      if (masNuevo(m, marker)) { marker = m; sid = f.replace(/\.json$/, ''); }
     }
+    if (!marker && otro) { marker = otro; sid = otroSid; }
     if (!marker && marcadoresRotos) ilegibles.push(marcadoresRotos === 1 ? '1 marcador de ejecución ilegible' : `${marcadoresRotos} marcadores de ejecución ilegibles`);
     let rows = [];
     let problem = null;
     let hookLines = [];
     if (marker) {
-      const storyAbs = typeof marker.storyPath === 'string' && marker.storyPath ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(repo, marker.storyPath)) : undefined;
-      const runDir = require(path.join(LIB, 'run-dir.js')).resolveRunDir(repo, String(marker.storyId), false, storyAbs, { marker });
+      // la carpeta de la corrida vive en el repo del marcador (en un hermano, el de la historia)
+      const repoDeLaCorrida = real(marker.repoPath);
+      const storyAbs = typeof marker.storyPath === 'string' && marker.storyPath ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(repoDeLaCorrida, marker.storyPath)) : undefined;
+      const runDir = require(path.join(LIB, 'run-dir.js')).resolveRunDir(repoDeLaCorrida, String(marker.storyId), false, storyAbs, { marker });
       if (runDir) ({ rows, problem } = SR.readLaunches(runDir));   // problem: el archivo está y no se leyó entero
       try {
         hookLines = fs.readFileSync(path.join(dir, 'advisor-runs', `${sid}.jsonl`), 'utf8').split('\n').filter(Boolean)
