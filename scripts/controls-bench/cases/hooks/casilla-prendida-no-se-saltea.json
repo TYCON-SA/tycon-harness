@@ -1,0 +1,41 @@
+{
+  "hooks": [
+    {
+      "hook": "hook-pre-edit.js (las casillas del modo de trabajo)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/hook-pre-edit.js",
+      "event": "PreToolUse",
+      "matcher": "Edit|Write",
+      "_por_que": "Historia 9.8: los controles de adentro de cada paso son casillas sí/no por modo, y una bandera de salteo no apaga una casilla prendida. El freno de pruebas primero lee la casilla del marcador: prendida, la marca atddBypass no lo saltea; apagada, no frena.",
+      "cases": [
+        {
+          "id": "casilla-prendida-y-marca-de-salteo-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno de edición corre por otro camino.",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p src specs/stories",
+            "printf -- '---\\nstory: \"3.1\"\\nepic: \"3\"\\nstatus: in-progress\\n---\\n# Story 3.1\\n\\n### Tests\\n\\n| # | Test |\\n|---|---|\\n| T1 | a |\\n' > specs/stories/3-1.md",
+            "node -e \"const fs=require('fs');const d=process.env.SANDBOX_HOME+'/.claude/.tycon-pipeline/active';fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/bench-casilla.json',JSON.stringify({sessionId:'bench-casilla',storyId:'3.1',repoPath:process.env.FIXTURE,storyPath:process.env.FIXTURE+'/specs/stories/3-1.md',stepScheme:2,stepsCompleted:['start','validate-story','plan','approve-plan'],stepsPending:['implement'],atddBypass:true,atddBypassReason:'bench',workMode:{id:'improvement',nombre:'Mejora',huella_modo:'x',tanda:null,pasos:['start','validate-story','plan','approve-plan','implement','run-tests','reviewers','findings','prepare-commit'],topes:{reviewers:3,'plan-review':null,'run-tests':3},checks:{story_review:false,tests_first:true,mutation:true,coverage_min:false,criteria_matrix:false,tester_guide:false,manual_check:false}},fileEvents:[],lastTouch:new Date().toISOString()}))\""
+          ],
+          "stdin": {"session_id": "bench-casilla", "tool_name": "Write", "tool_input": {"file_path": "${FIXTURE}/src/Foo.js", "content": "module.exports = 1;\n"}},
+          "expect": {"exit": 2, "stderr_re": ["[Tt]est|[Pp]rueba"]}
+        },
+        {
+          "id": "casilla-apagada-no-frena",
+          "type": "must-not-block",
+          "tools": ["claude"],
+          "asymmetry": "Par del caso must-block (tools:['claude']).",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p src specs/stories",
+            "printf -- '---\\nstory: \"3.1\"\\nepic: \"3\"\\nstatus: in-progress\\n---\\n# Story 3.1\\n\\n### Tests\\n\\n| # | Test |\\n|---|---|\\n| T1 | a |\\n' > specs/stories/3-1.md",
+            "node -e \"const fs=require('fs');const d=process.env.SANDBOX_HOME+'/.claude/.tycon-pipeline/active';fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/bench-casilla.json',JSON.stringify({sessionId:'bench-casilla',storyId:'3.1',repoPath:process.env.FIXTURE,storyPath:process.env.FIXTURE+'/specs/stories/3-1.md',stepScheme:2,stepsCompleted:['start','validate-story','plan','approve-plan'],stepsPending:['implement'],workMode:{id:'mejora-sin-pruebas-primero',nombre:'Mejora sin pruebas primero',huella_modo:'x',tanda:null,pasos:['start','validate-story','plan','approve-plan','implement','run-tests','reviewers','findings','prepare-commit'],topes:{reviewers:3,'plan-review':null,'run-tests':3},checks:{story_review:false,tests_first:false,mutation:true,coverage_min:false,criteria_matrix:false,tester_guide:false,manual_check:false}},fileEvents:[],lastTouch:new Date().toISOString()}))\""
+          ],
+          "stdin": {"session_id": "bench-casilla", "tool_name": "Write", "tool_input": {"file_path": "${FIXTURE}/src/Foo.js", "content": "module.exports = 1;\n"}},
+          "expect": {"exit": 0}
+        }
+      ]
+    }
+  ]
+}

@@ -762,6 +762,11 @@ function frenarDoneSinMatriz(storyPath) {
     appendLog('gates.log', { name: 'story-done', status: 'ok', storyPath: path.resolve(storyPath), ...donde, motivo: 'el modo de trabajo no tiene «Probar en vivo»' });
     return;
   }
+  // la matriz por criterio apagada en el modo de cada tanda (la corrida viva o su constancia): no se pide
+  if (require('./run-mode.js').checkOnStamp({ storyPath, marker: vivo, casilla: 'criteria_matrix', log: (l) => appendLog('gates.log', l) }) === false) {
+    appendLog('gates.log', { name: 'story-done', status: 'ok', storyPath: path.resolve(storyPath), ...donde, motivo: 'el modo de trabajo tiene apagada la matriz por criterio' });
+    return;
+  }
   const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(String(p)); } };
   const misma = (l) => (donde.storyRel && donde.repoCommon && l.storyRel && l.repoCommon
     ? l.storyRel === donde.storyRel && real(l.repoCommon) === real(donde.repoCommon)

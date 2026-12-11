@@ -95,6 +95,27 @@ test('el gate de evidencia tiene su propia variable de entorno', () => {
 });
 
 // ── el lector genérico ────────────────────────────────────────────────────────────────────────
+test('el modo con la casilla del modo de trabajo: apagada apaga, prendida no la apaga el archivo, sin modo como hoy', () => {
+  // casilla × variable de máquina × archivo commiteado → modo esperado
+  const archivos = { ninguno: repo('atdd-gate', '', null), off: repo('atdd-gate', 'off\n', 'commiteado'),
+    block: repo('atdd-gate', 'block\n', 'commiteado') };
+  const esperado = (casilla, variable, archivo) => {
+    if (casilla === false) return 'off';
+    if (variable) return variable;
+    if (archivo === 'off') return casilla === true ? 'warn' : 'off';
+    return archivo === 'block' ? 'block' : 'warn';
+  };
+  for (const casilla of [null, true, false]) {
+    for (const variable of [undefined, 'off', 'warn', 'block']) {
+      for (const archivo of Object.keys(archivos)) {
+        const env = variable ? { TYCON_ATDD_COMMIT_GATE: variable } : SIN_ENV;
+        assert.equal(atdd.resolveModeForCheck(archivos[archivo], env, casilla), esperado(casilla, variable, archivo),
+          `casilla ${casilla} · variable ${variable} · archivo ${archivo}`);
+      }
+    }
+  }
+});
+
 test('un repo sin historia todavía cae a la carpeta (fail-open explícito)', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'escot-nohist-'));
   fs.mkdirSync(path.join(d, '.tycon'), { recursive: true });

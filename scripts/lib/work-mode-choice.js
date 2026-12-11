@@ -476,16 +476,75 @@ function prLine(o = {}) {
     lines.push(renglonDe(r));
     const sin = pasosQueNoTiene(r.copia);
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
+    lines.push(...casillasQueNoTiene(r.copia));
     lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
   const tandas = vig.map((r) => r.tanda);
   lines.push(...lineasDelNucleo({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
+  lines.push(...lineasDeControles({ repo: real(o.repo || process.cwd()), casa: casaDe(o) }));
   // las acciones extra (lib/extra-actions.js): sólo si el modo de alguna tanda las tiene
   const EA = require(path.join(LIB, 'extra-actions.js'));
   if (vig.some((r) => Object.keys(EA.momentsOf(r.copia)).length)) {
     lines.push(...lineasDeAcciones({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), cuando: EA.cuando }));
   }
   return { code: 0, lines };
+}
+
+/**
+ * Las casillas apagadas de los pasos que el modo tiene («Controles que este modo no tiene») y, en un modo sin historia,
+ * las que necesitan una («No aplican sin historia»), con su nombre (lib/run-mode.js `checksOf`).
+ */
+function casillasQueNoTiene(copia) {
+  const RM = require(path.join(LIB, 'run-mode.js'));
+  const pasos = new Set(RM.stepsFor(copia));
+  const casillas = RM.checksOf(copia);
+  const out = [];
+  const apagadas = casillas.filter((c) => c.estado === 'no' && pasos.has(c.paso)).map((c) => c.nombre);
+  if (apagadas.length) out.push(`Controles que este modo no tiene: ${apagadas.join(', ')}`);
+  const noAplican = casillas.filter((c) => c.estado === 'no-aplica').map((c) => c.nombre);
+  if (noAplican.length) out.push(`No aplican sin historia: ${noAplican.join(', ')}`);
+  return out;
+}
+
+// los estados del chequeo de mutantes que no midieron (lib/mutation-gate.js)
+const MUTANTES_SIN_MEDIR = new Set(['warn-no-mutants', 'warn-unmeasured', 'warn-unparsed', 'warn-deadline', 'structural', 'error', 'timeout-posible-mutacion']);
+
+/**
+ * De `gates.log` de esta máquina, por repo y rama de la corrida, lo que dice el ÚLTIMO de cada control: la última
+ * cobertura mínima, si no pudo medir; y del último chequeo de mutantes de cada repo medido (el de la historia y cada
+ * hermano dejan su renglón), los que no midieron y los sobrevivientes sumados. Un chequeo posterior limpio borra los
+ * sobrevivientes y el «no medido» de uno anterior. Los dos frenos escriben el repo de la corrida explícito (`repo` en la
+ * cobertura; `repo_corrida` en los mutantes, cuyo `repo` es el medido). Sin `gates.log` legible lo dice.
+ */
+function lineasDeControles({ repo, casa }) {
+  let texto;
+  try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Controles medidos: no medido en esta máquina']; }
+  const rama = ramaDe(repo);
+  const WM = require('./work-modes.js');
+  const nombre = (id) => (WM.MODE_CHECKS.find((c) => c.id === id) || { name: id }).name;
+  let cobertura = null;
+  const mutantes = new Map();
+  for (const t of texto.split('\n')) {
+    let l;
+    try { l = JSON.parse(t); } catch (_) { continue; }
+    if (!l || l.rama !== rama) continue;
+    if (l.name === 'coverage-min' && l.repo && real(l.repo) === repo) cobertura = l;
+    if (l.name === 'mutation' && l.repo_corrida && real(l.repo_corrida) === repo) mutantes.set(l.repo ? real(l.repo) : repo, l);
+  }
+  const out = [];
+  if (cobertura && cobertura.status === 'no-medido') out.push(`${nombre('coverage_min')}: no medido (${cobertura.motivo || 'sin motivo'})`);
+  const varios = mutantes.size > 1;
+  let vivos = 0;
+  let total = 0;
+  for (const [medido, l] of mutantes) {
+    if (MUTANTES_SIN_MEDIR.has(l.status)) {
+      out.push(`${nombre('mutation')}${varios ? ` en ${path.basename(medido)}` : ''}: no medido (${l.reason || l.status})`);
+      continue;
+    }
+    if (Number(l.survived) > 0) { vivos += Number(l.survived); total += Number(l.total) || 0; }
+  }
+  if (vivos) out.push(`Mutantes que sobrevivieron: ${vivos} de ${total || '?'}`);
+  return out;
 }
 
 const tandaDe = (x) => (x == null ? null : String(x));
