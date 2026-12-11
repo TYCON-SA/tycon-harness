@@ -265,6 +265,34 @@ test('PrKeeper_Run_EndsAfterThreePassesWithoutCoordinator', async () => {
   assert.strictEqual(K.alive({ home: w.home }), null, 'al terminar suelta su latido');
 });
 
+// 🔴 Falla con (T-831): el freno de firmas frena con el cuidador vivo, y la coordinadora lo paraba y lo relanzaba en cada
+// firma. Ahora el freno le pide una pausa y el cuidador saltea sus vueltas mientras dura; y mientras corre una vuelta,
+// lo dice, para que el freno espere.
+test('T-831 PrKeeper_Run_PausaDeLaFirma_SalteaLaVuelta @T-831', async () => {
+  const PAUSA = require(path.join(ROOT, 'scripts', 'lib', 'pr-keeper-pause.js'));
+  const w = mundo();
+  let n = 0;
+  let enLaVuelta = null;
+  const vuelta = async () => { n += 1; enLaVuelta = PAUSA.enVuelta({ home: w.home }); return { ok: true, problems: [], open: 0, notices: 0 }; };
+  const correr = () => K.run({ home: w.home, maquina: () => ({ otra: false }), intervalo: 1, sleep: async () => {}, coordinadora: () => true, vuelta, vueltas: 1 });
+  await correr();
+  assert.deepStrictEqual([n, enLaVuelta], [1, true], 'sin pausa da la vuelta, y mientras corre se la ve en curso');
+  assert.strictEqual(PAUSA.enVuelta({ home: w.home }), false, 'al terminar la vuelta lo borra');
+  PAUSA.pedir({ home: w.home });
+  await correr();
+  assert.strictEqual(n, 1, 'con la pausa vigente no da la vuelta');
+  assert.strictEqual(PAUSA.enVuelta({ home: w.home }), false);
+  // vencida, sigue solo
+  PAUSA.pedir({ home: w.home, now: Date.now() - PAUSA.PAUSA_MS - 1000 });
+  await correr();
+  assert.strictEqual(n, 2, 'con la pausa vencida vuelve a dar vueltas');
+  // una anotación de un proceso muerto no cuenta como vuelta en curso
+  fs.writeFileSync(PAUSA.vueltaDe(w.home), JSON.stringify({ pid: 1, at: new Date().toISOString() }));
+  assert.strictEqual(PAUSA.enVuelta({ home: w.home, vivo: () => false }), false);
+  fs.writeFileSync(PAUSA.vueltaDe(w.home), '{roto');
+  assert.strictEqual(PAUSA.enVuelta({ home: w.home }), true, 'ilegible, en duda: en curso');
+});
+
 test('PrKeeper_PrWait_UsesTheKeeperAndNeverTheNetwork', async () => {
   const vistos = ['open', 'merged'];
   const r = await C.prWait({ rest: [], repo: REPO, number: '15', interval: '1' }, {

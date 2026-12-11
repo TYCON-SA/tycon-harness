@@ -47,6 +47,9 @@
  * terminó) no procesa la foto vieja como de ahora; un repo que la lectura no trae, o cuya plataforma no lista pedidos, se
  * nombra. Callar se leería como «no hay nada».
  *
+ * LA PAUSA DE LAS FIRMAS: mientras el dueño firma, el freno de firmas le pide una pausa y el cuidador saltea sus vueltas
+ * hasta que vence (scripts/lib/pr-keeper-pause.js). Así no hay que pararlo para firmar.
+ *
  * UNO POR MÁQUINA: `run` toma el puesto de la máquina de una vez (`keeper.lock`, creado con un enlace que falla si ya
  * existe) y, con el puesto de otro proceso vivo, sale sin hacer nada; el de un proceso muerto lo toma. Su latido va en
  * `keeper.json`. Lo lanza la coordinadora confirmada, de fondo (su turno le dice el comando cuando no corre), y termina
@@ -64,6 +67,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
+const PAUSA = require(path.join(ROOT, 'scripts', 'lib', 'pr-keeper-pause.js'));
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 
 // cada 9 minutos: la foto queda siempre por debajo de los 10 que el aviso da por vigentes
@@ -519,8 +523,14 @@ async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora,
   try {
     for (let i = 0; i < vueltas; i++) {
       if (duenoDelPuesto(home) !== process.pid) return { code: 0, text: 'otro proceso tomó el puesto del cuidador: termino' };
-      const r = await vuelta(home);
-      latir(home, intervalo, { lastPass: { at: new Date().toISOString(), ok: r.ok, problems: r.problems.slice(0, 5), open: r.open, notices: r.notices } });
+      // con el dueño firmando, la vuelta espera a la siguiente (T-831, scripts/lib/pr-keeper-pause.js): una vuelta trae main
+      // o encola, y eso cambiaría lo firmado
+      if (!PAUSA.entrar({ home })) latir(home, intervalo, { paused: new Date().toISOString() });
+      else {
+        let r;
+        try { r = await vuelta(home); } finally { PAUSA.salir({ home }); }
+        latir(home, intervalo, { paused: null, lastPass: { at: new Date().toISOString(), ok: r.ok, problems: r.problems.slice(0, 5), open: r.open, notices: r.notices } });
+      }
       let hay = false;
       try { hay = hayCoordinadora(); } catch { hay = false; }
       sinCoordinadora = hay ? 0 : sinCoordinadora + 1;

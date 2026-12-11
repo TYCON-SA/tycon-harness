@@ -1727,8 +1727,11 @@ function ownerWaitTurn(opts, a, lines, { home, me, stalled, now, quiet = new Set
   if ((lectura.problemas || []).length) return true;
   for (const [sid, prev] of Object.entries(o.esperas)) {
     if (ahora.has(sid)) continue;
-    // la que pasó a la lista o a un permiso sigue esperando: tiene su aviso por otro lado
-    if (!fuera.has(sid)) {
+    // la que pasó a la lista o a un permiso sigue esperando: tiene su aviso por otro lado, y queda anotada. Al volver con la
+    // misma espera no es una novedad: si se olvidara, cada permiso que la persona contesta en la pestaña de la sesión la
+    // anunciaría de nuevo y terminaría owner-wait
+    if (fuera.has(sid)) continue;
+    {
       // la oficina saca de «Tu firma» a la sesión ocupada (le llegó un mensaje, corre un comando) aunque su plan siga sin
       // aprobar: esa espera se retira sólo con el plan aprobado o la corrida cerrada
       if (prev.espera === PLAN_WAIT && planStillUnapproved(home, sid)) continue;
@@ -2809,6 +2812,35 @@ function noteSaid(opts, sid, field, key, problems) {
   return key !== '';
 }
 
+/**
+ * Los renglones que salen una sola vez cada uno (T-824): de `keys`, los que todavía no se le dijeron a esta coordinadora.
+ * Anota los de ahora; los que ya no están se olvidan, y si vuelven salen otra vez. Antes, una espera de turno con trabajo
+ * después o una pregunta desviada salían en cada turno durante horas, aunque ya se hubieran resuelto. Sin poder leer o
+ * anotar, salen todos y lo dice en `problems`, del lado seguro.
+ */
+function unsaid(opts, sid, field, keys, problems) {
+  const todas = new Set(keys);
+  if (!sid || !SAFE_SID.test(String(sid))) return todas;
+  const file = outsideNoticeFile(opts.home || require('os').homedir(), sid);
+  let prev;
+  try { prev = readJson(file, {}) || {}; } catch (e) {
+    if (todas.size) problems.push(`el archivo del aviso de las que esperan (${label(e.message, 120)}): lo cuento como no avisado`);
+    return todas;
+  }
+  if (typeof prev !== 'object' || Array.isArray(prev)) prev = {};
+  let dichas = [];
+  try { dichas = JSON.parse(prev[field] || '[]'); } catch { dichas = []; }
+  if (!Array.isArray(dichas)) dichas = [];
+  const ahora = JSON.stringify([...todas].sort());
+  if ((prev[field] || '[]') !== ahora) {
+    try { writeJson(file, { ...prev, [field]: ahora }); } catch (e) {
+      problems.push(`no pude anotar el aviso de las que esperan: ${label(e.code || e.message, 120)}`);
+      return todas;
+    }
+  }
+  return new Set([...todas].filter((k) => !dichas.includes(k)));
+}
+
 // La memoria libre, sólo cuando decide algo: `{ pct, why }`, con `pct` null si no se pudo medir.
 function measureMemory(opts) {
   try { return (opts.readMemory || require('./heavy-turn.js').freeMemory)() || { pct: null, why: 'sin respuesta' }; } catch (e) { return { pct: null, why: oneLine(e.message) }; }
@@ -2941,6 +2973,7 @@ function capNotice(opts = {}) {
   if (!who) return null;
   const s = status({ ...opts, noTranscripts: true });
   const problems = who.problem ? [who.problem, ...s.problems] : [...s.problems];
+  // la coordinadora no ocupa lugar en el tope: la misma cuenta que `open` y el freno de cierre (occupied, T-809)
   const working = s.working.filter((w) => w.sid !== sid);
   const cap = s.cap.value;
   const lines = [];
@@ -3058,7 +3091,10 @@ function capNotice(opts = {}) {
       ? `Coordinación: corre ${runText(runs[0])}; hay lugar para una segunda (${closedText(st)}): ${arranca(queue[0])}.`
       : `Coordinación: corre ${runText(runs[0])}; la segunda no entra (${closedText(st)}): cuando termine, sigue ${queue[0].session}.`);
   }
-  for (const w of s.suiteWaiting.filter((x) => x.sid !== sid && x.worked).sort((a, b) => a.since - b.since)) {
+  // una vez por espera (T-824): la pregunta ya se hizo; si la sesión anota otra espera, sale de nuevo
+  const trabajaron = s.suiteWaiting.filter((x) => x.sid !== sid && x.worked).sort((a, b) => a.since - b.since);
+  const nuevas = unsaid(opts, sid, 'trabajo-tras-espera', trabajaron.map((w) => `${w.sid}@${w.since}`), problems);
+  for (const w of trabajaron.filter((x) => nuevas.has(`${x.sid}@${x.since}`))) {
     lines.push(`Coordinación: ${w.session} anotó a las ${hhmm(w.since)} que espera turno y trabajó después: preguntale si sigue esperando.`);
   }
   // la fila larga del portón es la de la suite: las que esperan su pase no esperan el portón
@@ -3075,7 +3111,7 @@ function capNotice(opts = {}) {
   try { lines.push(...reviewAskLines(opts, sid, opts.now == null ? Date.now() : Number(opts.now), problems)); } catch (e) { problems.push(`las preguntas de revisar (${e.code || e.message})`); }
   try { lines.push(...stalePlanReviewLines(opts, sid, problems)); } catch (e) { problems.push(`las revisiones del plan preparadas (${e.code || e.message})`); }
   try { lines.push(...askingLines(opts, sid, s, problems)); } catch (e) { problems.push(`las preguntas directas (${e.code || e.message})`); }
-  try { lines.push(...questionRelayLines(opts, sid, opts.now == null ? Date.now() : Number(opts.now))); } catch (e) { problems.push(`las preguntas que te mandó el freno (${e.code || e.message})`); }
+  try { lines.push(...questionRelayLines(opts, sid, opts.now == null ? Date.now() : Number(opts.now), problems)); } catch (e) { problems.push(`las preguntas que te mandó el freno (${e.code || e.message})`); }
   try { lines.push(...planRequestLines(opts, sid, opts.now == null ? Date.now() : Number(opts.now))); } catch (e) { problems.push(`los planes que esperan tu revisión (${e.code || e.message})`); }
   // con la marca de ausente, los planes que esperan a la persona se juntan para su vuelta
   try {
@@ -3180,7 +3216,7 @@ function readyStories({ home, now, cwd, launcher, problems }) {
 /** El texto del freno: la cuenta, la memoria, hasta FILL_SHOWN historias y el comando del motivo. Ningún comando para abrir. */
 function fillReason(r) {
   const opened = r.recent ? ` — ${r.recent} ya se ${r.recent === 1 ? 'abrió' : 'abrieron'} hace menos de 10 min` : '';
-  const lines = [`⛔ Coordinación: hay lugar (${r.working} otras trabajando de un tope de ${r.cap}, con vos ${r.working + 1}), memoria libre ${r.memoryPct} % y trabajo listo${opened}. Abrí una sesión antes de cerrar el turno:`];
+  const lines = [`⛔ Coordinación: hay lugar (${r.working} otras trabajando de un tope de ${r.cap}; vos no contás), memoria libre ${r.memoryPct} % y trabajo listo${opened}. Abrí una sesión antes de cerrar el turno:`];
   for (const w of r.work.slice(0, FILL_SHOWN)) {
     lines.push(w.tarea ? `  · tarea con prioridad: ${taskName(w.tarea)} (modo ${w.tarea.nombre}): open --mode-choice ${w.tarea.id}`
       : `  · historia lista: ${label(w.id)} «${label(w.titulo || 'sin título', 80)}»${w.prioridad ? ` (${label(w.prioridad, 8)})` : ''}`);
@@ -3217,7 +3253,8 @@ function fillCheck(opts = {}) {
   const others = s.working.filter((w) => w.sid !== sid);
   out.working = others.length;
   out.cap = s.cap.value;
-  if (others.length + 1 >= s.cap.value) return { ...out, why: 'sin-lugar' };
+  // la misma cuenta que open y el aviso (occupied, T-809): la coordinadora no ocupa lugar
+  if (others.length >= s.cap.value) return { ...out, why: 'sin-lugar' };
   // una tarea con prioridad que espera sesión va antes que cualquier fila del tablero: no se lee el tablero
   const pt = priorityTaskFor({ ...opts, home, now }, out.problems);
   out.work = pt.head ? [{ key: `tarea:${pt.head.id}`, tarea: pt.head }]
@@ -3821,13 +3858,26 @@ function callerPermissionMode({ home, env }) {
 }
 
 /**
+ * La cuenta del tope, una sola para el aviso de la coordinadora, `open`, el freno de sesiones de fondo y el de cierre
+ * (T-809): las sesiones que trabajan, sin la coordinadora confirmada (la guía: «la coordinadora no cuenta»). Antes el
+ * aviso la dejaba afuera y `open` la contaba cuando estaba ocupada, que es siempre que abre: el aviso decía «hay lugar»
+ * y `open` no abría. `{ coord, others, count }`.
+ */
+function occupied(s, home) {
+  const coord = confirmedCoordinator(home);
+  const others = s.working.filter((w) => !coord || w.sid !== coord);
+  return { coord, others, count: others.length };
+}
+
+/**
  * El tope, como lo cuentan `open` y el freno de sesiones (scripts/hooks/session-cap-guard.js): `{ atCap, working, cap,
  * problems }`. Lee las conversaciones, como `open`. Con `problems` no vacío el conteo no es confiable: cada uno decide.
  */
 function capCheck(opts = {}) {
   const s = status(opts);
-  const atCap = s.working.length >= s.cap.value;
-  const out = { atCap, working: s.working, cap: s.cap, problems: s.problems, review: null, atReviewCap: false };
+  const used = occupied(s, opts.home || require('os').homedir());
+  const atCap = used.count >= s.cap.value;
+  const out = { atCap, working: s.working, used: used.count, cap: s.cap, problems: s.problems, review: null, atReviewCap: false };
   // la cuenta de lo que espera revisión, de nuevo (nunca la foto) y sólo si el tope de sesiones deja abrir. Sus problemas
   // quedan en `review.problems`: no poder contarla nunca impide abrir
   if (s.problems.length || atCap) return out;
@@ -3957,10 +4007,11 @@ function questionRelay({ home, sesion, a, pregunta, ahora = Date.now(), minutos 
 }
 
 /**
- * Las líneas del aviso de cada turno de la coordinadora `sid`: las preguntas que le mandó el freno, durante una hora.
+ * Las líneas del aviso de cada turno de la coordinadora `sid`: las preguntas que le mandó el freno en la última hora, cada
+ * una una sola vez (T-824: salía en cada turno aunque la sesión la hubiera descartado o la persona la hubiera contestado).
  * Ninguna se le pasa a la persona en la pestaña de la sesión (T-463).
  */
-function questionRelayLines(opts, sid, now = Date.now()) {
+function questionRelayLines(opts, sid, now = Date.now(), problems = []) {
   const home = opts.home || require('os').homedir();
   const porPregunta = new Map();
   for (const r of questionRelays(home)) {
@@ -3974,9 +4025,11 @@ function questionRelayLines(opts, sid, now = Date.now()) {
   const nombres = signatureList.sesiones(home).mapa;
   const quienEs = (s) => (nombres.get(s) && nombres.get(s).name ? `${nombres.get(s).name} (${s})` : s);
   const out = [];
-  // la pregunta no vuelve a la pestaña de la sesión (T-463): sale en el aviso durante una hora, la resuelva o no ella
-  for (const x of porPregunta.values()) {
-    if (!Number.isFinite(x.desde) || now - x.desde >= RELAY_SEEN_MS) continue;
+  // la pregunta no vuelve a la pestaña de la sesión (T-463): sale en el aviso una vez, dentro de la hora
+  const vigentes = [...porPregunta.values()].filter((x) => Number.isFinite(x.desde) && now - x.desde < RELAY_SEEN_MS);
+  const nuevas = unsaid(opts, sid, 'preguntas-desviadas', vigentes.map((x) => `${x.sesion}@${x.desde}`), problems);
+  for (const x of vigentes) {
+    if (!nuevas.has(`${x.sesion}@${x.desde}`)) continue;
     const hace = Math.max(0, Math.floor((now - x.desde) / 60000));
     out.push(`Coordinación: ${quienEs(x.sesion)} quiso preguntarle algo a la persona a las ${hhmm(x.desde)} y el freno te la mandó a vos; si sigue sin resolver (hace ${hace} min), buscala en tus mensajes (SendMessage) y contestale o mostrásela a la persona en tu pestaña. En la pestaña de la sesión no se le muestra.`);
   }
@@ -4275,7 +4328,7 @@ function openNow(opts) {
   const esLaDesignada = Boolean(laCoordinadora.sid) && sessionOf({ ...opts, env }) === laCoordinadora.sid;
   const pt = priorityTaskFor({ ...opts, home, now }, prioProblems, laCoordinadora);
   const primero = pt.head ? ` ${taskName(pt.head)} (prioridad, modo ${pt.head.nombre}) va primero cuando se libere un lugar.` : '';
-  if (s.atCap) return no(`Ya hay ${s.working.length} trabajando y el tope es ${s.cap.value} (${ORIGIN[s.cap.origin] || s.cap.origin}): no la abrí, espera su turno.${primero}`);
+  if (s.atCap) return no(`Ya hay ${s.used} trabajando${s.used < s.working.length ? ' (sin contar a la coordinadora)' : ''} y el tope es ${s.cap.value} (${ORIGIN[s.cap.origin] || s.cap.origin}): no la abrí, espera su turno.${primero}`);
   // la tarea con prioridad la abre sólo la coordinadora designada; otra sesión (o una persona en su terminal) no abre
   // nada mientras espera, ni la tarea ni otra cosa
   if (pt.head && !esLaDesignada) {

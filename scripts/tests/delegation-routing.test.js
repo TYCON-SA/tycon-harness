@@ -877,13 +877,31 @@ test('Firma_ConOwnerWaitDeFondo_NoFrena_ConElCuidadorSi (T34) — @T-581', (t) =
     const r = firma(L, [fondo(L.casa, `node ${ruta} owner-wait`, 500)]);
     assert.deepStrictEqual([r.decision, r.via], ['allow', 'delegacion'], `${forma}: ${r.texto}`);
   }
+  // el cuidador solo se pausa y no frena, salvo en medio de una vuelta; con otra consola de fondo viva, frena como siempre
+  // y la negativa lo nombra
+  // 🔴 mutación: no pedir la pausa (frena como antes), o no mirar la vuelta en curso (deja firmar con una vuelta corriendo)
+  const PAUSA = require(path.join(RAIZ, 'scripts', 'lib', 'pr-keeper-pause.js'));
+  const solo = laboratorio(t);
+  const conCuidador = (L, mas = []) => firma(L, [fondo(L.casa, `node "${COORD}" owner-wait`, 500), fondo(L.casa, `node "${KEEPER}" run`, 501), ...mas]);
+  const r0 = conCuidador(solo);
+  assert.deepStrictEqual([r0.decision, r0.via], ['allow', 'delegacion'], r0.texto);
+  assert.ok(fs.existsSync(PAUSA.pausaDe(solo.casa)), 'le pidió la pausa al cuidador');
+  // en medio de una vuelta (la anotó un proceso vivo): frena, y dice que no lo pare
+  const enVuelta = laboratorio(t);
+  fs.mkdirSync(require('path').dirname(PAUSA.vueltaDe(enVuelta.casa)), { recursive: true });
+  fs.writeFileSync(PAUSA.vueltaDe(enVuelta.casa), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+  const r1 = conCuidador(enVuelta);
+  assert.strictEqual(r1.decision, 'deny', r1.texto);
+  assert.match(r1.texto, /El proceso 501 es el cuidador de pedidos \(pr-keeper\): ya le pedí la pausa, pero está en medio de una vuelta\. No lo pares/, r1.texto);
+  // con otra consola de fondo viva: frena como siempre, sin pedir la pausa
   const L = laboratorio(t);
-  const r = firma(L, [fondo(L.casa, `node "${COORD}" owner-wait`, 500), fondo(L.casa, `node "${KEEPER}" run`, 501)]);
+  const r = conCuidador(L, [fondo(L.casa, 'sleep 100', 502)]);
   assert.strictEqual(r.decision, 'deny', r.texto);
-  assert.match(r.texto, /la consola de fondo es el proceso 501/, r.texto);
-  assert.match(r.texto, /El proceso 501 es el cuidador de pedidos \(pr-keeper\)/, r.texto);
+  assert.match(r.texto, /las consolas de fondo son los procesos 501, 502/, r.texto);
+  assert.match(r.texto, /El proceso 501 es el cuidador de pedidos \(pr-keeper\): encola y trae main, así que frena mientras haya otra consola de fondo viva/, r.texto);
   assert.match(r.texto, /owner-wait\) no frena: no lo pares/, r.texto);
   assert.doesNotMatch(r.texto, /pr-keeper\.js|coordination\.js/, 'sin la línea de comando');
+  assert.strictEqual(fs.existsSync(PAUSA.pausaDe(L.casa)), false, 'con otra consola no se pausa al cuidador');
 });
 
 // 🔴 Falla con (T-577): la sesión que cierra su ejecución con un control en rojo (la 8.346, que ya había entrado a main)
