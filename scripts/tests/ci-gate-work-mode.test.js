@@ -719,7 +719,10 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
     escribir(J, 'scripts/nightly/dependencies/repos.json', `${JSON.stringify({ repos: [] })}\n`);
     if (modos) fs.copyFileSync(path.join(perfil(modos), 'team-repos.json'), path.join(J, 'team-repos.json'));
     g(T, 'init', '-q', '-b', 'main', J);
-    const tar = spawnSync('bash', ['-c', 'git -C "$1" archive main inbox | tar -x -C "$2"', '_', remoto, J], { encoding: 'utf8', env: ENV_GIT });
+    // los datos de `main`, sin shell: el archivo de git a un temporal y tar lo abre en el árbol
+    const paquete = path.join(T, 'inbox.tar');
+    g(T, '-C', remoto, 'archive', '-o', paquete, 'main', 'inbox');
+    const tar = spawnSync('tar', ['-x', '-f', paquete, '-C', J], { encoding: 'utf8' });
     if (tar.status !== 0) throw new Error(tar.stderr);
     g(J, 'config', 'user.name', 'github-actions[bot]');
     g(J, 'config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com');
