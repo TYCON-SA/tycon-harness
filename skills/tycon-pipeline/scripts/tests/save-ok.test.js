@@ -51,6 +51,13 @@ function escribir(d, r, c) {
   fs.writeFileSync(f, c);
   fs.utimesSync(f, new Date(ANTES), new Date(ANTES));
 }
+// un cambio del mismo tamaño que el archivo de antes, con la hora fija `n` segundos después: la huella sigue la regla de
+// git (la de `git status`), que no vuelve a leer un archivo con el mismo tamaño y la misma fecha si además se cambió en
+// el mismo segundo en que se preparó. Un archivo ya movido un segundo se mueve otro más (n = 2)
+function otroSegundo(d, r, n = 1) {
+  const despues = new Date(new Date(ANTES).getTime() + n * 1000);
+  fs.utimesSync(path.join(d, r), despues, despues);
+}
 
 /** La corrida limpia sobre `repos`: preparación cerrada con estas huellas, pruebas y pase después del último cambio. */
 function corridaLimpia(repos, extra = {}) {
@@ -562,6 +569,7 @@ test('Delegada_LoQueEscribeElPipeline_NoEsCambioDeCodigo (T23) @story-8.143 @ac-
 test('ApproveSave_SpecsYTasks_NoVencenElOk (T26)', (t) => {
   const a = repo(t, { 'LEEME.md': 'hola\n', 'specs/story-9.99.md': '---\nstatus: in-progress\n---\n', 'app.js': '1\n' });
   escribir(a, 'app.js', '2\n');
+  otroSegundo(a, 'app.js');
   const saveOk = { storyId: '9.99', startedAt: ANTES, huellas: SO.huellas([a]) };
   // el papeleo de la story después del ok: su estado, una tabla de tareas, un dato
   escribir(a, 'specs/story-9.99.md', '---\nstatus: review\n---\n');
@@ -582,6 +590,7 @@ test('ApproveSave_SpecsYTasks_NoVencenElOk (T26)', (t) => {
   fs.rmSync(path.join(a, 'tasks', 'x.sh'));
   // y el código, como siempre
   escribir(a, 'app.js', '3\n');
+  otroSegundo(a, 'app.js', 2);
   assert.strictEqual(SO.vigente({ saveOk, repoActual: a }).ok, false, 'cambiar el código vence el ok');
 });
 
@@ -714,6 +723,7 @@ test('Huella_TrozosDeMemoria_SonPapeleo (T11) @story-8.151 @ac-11', (t) => {
   assert.strictEqual(SO.vigente({ saveOk, repoActual: a }).ok, false, 'un .js entre los trozos vence el ok');
   fs.rmSync(path.join(a, '.engram', 'chunks', 'c.js'));
   escribir(a, '.engram/config.json', '{"project":"otro"}\n');
+  otroSegundo(a, '.engram/config.json');
   r = SO.vigente({ saveOk, repoActual: a });
   assert.strictEqual(r.ok, false, 'la configuración de la memoria vence el ok');
   assert.ok(SO.esPapeleoDeLaHuella('.engram/chunks/x.jsonl.gz', '100644'));
@@ -931,6 +941,7 @@ test('8.242-Huella_ElPapeleoNoLaVence (T27) @story-8.242 @ac-19', (t) => {
   assert.notStrictEqual(SO.huella(a).arbol, antes, 'el estado del sprint fuera de specs/ no es papeleo');
   fs.rmSync(path.join(a, 'sprint-status.yaml'));
   escribir(a, 'app.js', '2\n');
+  otroSegundo(a, 'app.js');
   assert.notStrictEqual(SO.huella(a).arbol, antes, 'el código vence la foto');
 });
 
@@ -989,6 +1000,7 @@ test('Huella_QaLegibilidadUiDespuesDelOk_NoLaVence @story-8.271 @ac-19', (t) => 
   escribir(a, 'qa/9.99-legibilidad-ui.md', 'después de tocar el File List\n');
   assert.strictEqual(SO.huella(a).arbol, antes, 'la revisión de la pantalla no cambia la huella');
   escribir(a, 'qa/helpers.js', 'module.exports = 2;\n');
+  otroSegundo(a, 'qa/helpers.js');
   assert.notStrictEqual(SO.huella(a).arbol, antes, 'un .js de qa/ sí la cambia');
 });
 
