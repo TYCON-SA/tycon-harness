@@ -2974,7 +2974,7 @@ function capNotice(opts = {}) {
   const s = status({ ...opts, noTranscripts: true });
   const problems = who.problem ? [who.problem, ...s.problems] : [...s.problems];
   // la coordinadora no ocupa lugar en el tope: la misma cuenta que `open` y el freno de cierre (occupied, T-809)
-  const working = s.working.filter((w) => w.sid !== sid);
+  const working = occupied(s, opts.home || require('os').homedir()).others.filter((w) => w.sid !== sid);
   const cap = s.cap.value;
   const lines = [];
   // la línea del tope sale una vez por cada cambio del conteo o del tope, no en cada turno
@@ -3250,7 +3250,7 @@ function fillCheck(opts = {}) {
   out.session = me ? me.session : label(String(sid).slice(0, 8));
   out.problems = who.problem ? [who.problem, ...s.problems] : [...s.problems];
   if (out.problems.length) return { ...out, why: 'estado-ilegible' };
-  const others = s.working.filter((w) => w.sid !== sid);
+  const others = occupied(s, home).others.filter((w) => w.sid !== sid);
   out.working = others.length;
   out.cap = s.cap.value;
   // la misma cuenta que open y el aviso (occupied, T-809): la coordinadora no ocupa lugar
