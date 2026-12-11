@@ -56,6 +56,11 @@ function toyRepo(t) {
   return repo;
 }
 
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+// espera al principio del próximo segundo del reloj
+// stable-data: lee el reloj sólo para alinearse con el segundo en que git anota los archivos; no compara fechas con él
+const startOfASecond = () => pause(1000 - (Date.now() % 1000) + 5);
+
 /** El árbol de siempre: un índice aparte desde HEAD, con todo lo del disco. */
 function referenceTree(repo) {
   const index = path.join(repo, '.git', `ref-index-${process.pid}`);
@@ -146,17 +151,62 @@ test('Huella_ArchivosMarcadosParaNoMirarse_MismoArbolQueSiempre @fix-T-794', (t)
 // el índice deja de volver a mirarse (git sólo desconfía de los archivos tan nuevos como su índice) y queda fuera.
 test('Huella_CambioDelMismoTamanoEnElSegundoDelIndice_LoVe @fix-T-794', (t) => {
   const repo = toyRepo(t);
-  git(repo, ['config', 'core.trustctime', 'false']);
-  git(repo, ['config', 'core.checkStat', 'minimal']);
   const f1 = path.join(repo, 'src', 'f1.js');
   const index = path.join(repo, '.git', 'index');
   const second = 1765454400;
+  // todo dentro de un mismo segundo del reloj: así el instante del último cambio de f1 tampoco lo delata, y lo único que
+  // hace que git lo vuelva a leer es la fecha del índice
+  startOfASecond();
   fs.utimesSync(f1, second, second);
   git(repo, ['update-index', '--refresh']);
   fs.writeFileSync(f1, 'module.exports = 7;\n');
   fs.utimesSync(f1, second, second);
   fs.utimesSync(index, second, second);
   const h = S.huella(repo);
+  assert.ok(!h.error, JSON.stringify(h));
+  assert.notStrictEqual(h.arbol, git(repo, ['rev-parse', 'HEAD^{tree}']), 'el cambio entra a la huella');
+  assert.strictEqual(h.arbol, referenceTree(repo));
+});
+
+// 🔴 Falla con: una huella que deja mandar a la configuración de git de la persona. Con core.trustctime=false y
+// core.checkStat=minimal, git sólo mira el tamaño y la fecha: un cambio del mismo tamaño con la fecha forzada hacia atrás
+// no entra en la huella, aunque se haga mucho después.
+test('Huella_ConfigQueNoMiraElUltimoCambio_IgualVeElCambio @fix-T-794', (t) => {
+  const repo = toyRepo(t);
+  git(repo, ['config', 'core.trustctime', 'false']);
+  git(repo, ['config', 'core.checkStat', 'minimal']);
+  const f1 = path.join(repo, 'src', 'f1.js');
+  const second = 1765454400;
+  fs.utimesSync(f1, second, second);
+  git(repo, ['update-index', '--refresh']);
+  // otro segundo del reloj: el instante del último cambio de f1 ya no es el que anotó el índice
+  pause(1100);
+  fs.writeFileSync(f1, 'module.exports = 7;\n');
+  fs.utimesSync(f1, second, second);
+  const h = S.huella(repo);
+  assert.ok(!h.error, JSON.stringify(h));
+  assert.notStrictEqual(h.arbol, git(repo, ['rev-parse', 'HEAD^{tree}']), 'el cambio entra a la huella');
+  assert.strictEqual(h.arbol, referenceTree(repo));
+});
+
+// 🔴 Falla con: una regla fija que no saca lo que deja un `git -c` en el entorno (GIT_CONFIG_PARAMETERS). Gana sobre la
+// regla: un commit con `-c core.trustctime=false -c core.checkStat=minimal` esconde un cambio del mismo tamaño con la
+// fecha forzada hacia atrás.
+test('Huella_GitConDashC_NoAflojaLaRegla @fix-T-794', (t) => {
+  const repo = toyRepo(t);
+  const f1 = path.join(repo, 'src', 'f1.js');
+  const second = 1765454400;
+  fs.utimesSync(f1, second, second);
+  git(repo, ['update-index', '--refresh']);
+  pause(1100);
+  fs.writeFileSync(f1, 'module.exports = 7;\n');
+  fs.utimesSync(f1, second, second);
+  const before = process.env.GIT_CONFIG_PARAMETERS;
+  process.env.GIT_CONFIG_PARAMETERS = "'core.trustctime'='false' 'core.checkstat'='minimal'";
+  let h;
+  try { h = S.huella(repo); } finally {
+    if (before === undefined) delete process.env.GIT_CONFIG_PARAMETERS; else process.env.GIT_CONFIG_PARAMETERS = before;
+  }
   assert.ok(!h.error, JSON.stringify(h));
   assert.notStrictEqual(h.arbol, git(repo, ['rev-parse', 'HEAD^{tree}']), 'el cambio entra a la huella');
   assert.strictEqual(h.arbol, referenceTree(repo));

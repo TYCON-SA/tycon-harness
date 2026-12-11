@@ -255,10 +255,14 @@ function reposDeLaCorrida({ marker = {}, hermanos = [] } = {}) {
  * El índice aparte `indice` con el árbol de HEAD (o vacío, sin commits), listo para `add -A`: `{ ok }` o `{ ok: false,
  * err }`. Parte de una copia del índice real vuelta a HEAD con `read-tree --reset`, que conserva lo que git ya sabe de
  * cada archivo que no cambió: desde cero, `add -A` volvía a leer y hashear cada archivo del repo (12,8 s en un repo de
- * 15.600 archivos con la máquina cargada, y el freno del commit no alcanzaba a decidir). El árbol es el mismo:
+ * 15.600 archivos con la máquina cargada, y el freno del commit no alcanzaba a decidir). El árbol es el de siempre, con
+ * la regla de git (la de `git status`): un archivo con el mismo tamaño, la misma fecha, el mismo instante del último
+ * cambio y el mismo inodo que anotó el índice no se vuelve a leer. Un cambio del mismo tamaño con la fecha forzada hacia
+ * atrás y hecho dentro del mismo segundo en que el archivo se preparó queda fuera; desde cero se veía.
  *   · lo preparado se descarta igual, también lo preparado y vuelto a editar (con `-m`, git se niega y volvía lo lento);
  *   · la copia conserva la fecha del índice real: con una fecha nueva, git dejaría de volver a mirar un archivo editado en
  *     el mismo segundo en que se escribió el índice, y un cambio del mismo tamaño quedaría fuera de la huella;
+ *   · `env` trae la regla fija (conReglaDeGit): la configuración de la persona no la afloja;
  *   · un índice con archivos marcados para no mirarse (assume-unchanged, skip-worktree) se arma desde HEAD, como antes:
  *     la copia llevaría las marcas y `add -A` los saltearía.
  * Sin índice real, o si algo de lo anterior falla, desde HEAD como siempre.
@@ -280,6 +284,20 @@ function indiceDesdeHead(repo, indice, env, tieneHead) {
   const r = git(repo, tieneHead ? ['read-tree', 'HEAD'] : ['read-tree', '--empty'], env);
   return r.ok ? { ok: true } : { ok: false, err: r.err };
 }
+// El entorno del índice aparte con la regla de git fija, para que la configuración de la persona no deje fuera de la
+// huella lo que desde cero entraba:
+//   · git mira también el instante del último cambio de cada archivo (core.trustctime, core.checkStat): con `false` o
+//     `minimal`, alcanzaría con forzar la fecha de un archivo hacia atrás para esconder un cambio del mismo tamaño;
+//   · sin monitor de archivos (core.fsmonitor): uno que no avisa de un cambio lo dejaría fuera;
+//   · sin la memoria de carpetas de los archivos nuevos (core.untrackedCache), que la copia traería del índice real y
+//     desde cero no estaba: git vuelve a recorrer las carpetas.
+// Sin lo que deja un `git -c` en el entorno (GIT_CONFIG_PARAMETERS), que gana sobre GIT_CONFIG_COUNT: un commit con
+// `-c core.trustctime=false` aflojaría la regla. Vacío y no borrado, porque `git()` vuelve a sumar el entorno del proceso
+function conReglaDeGit(env) {
+  return entornoDeGit().conConfigDeGit({ ...process.env, ...env, GIT_CONFIG_PARAMETERS: '' }, {
+    'core.trustctime': 'true', 'core.checkStat': 'default', 'core.fsmonitor': 'false', 'core.untrackedCache': 'false',
+  });
+}
 // ¿Ninguna entrada del índice `env` marcada para no mirarse? En `ls-files -v`, una letra minúscula es assume-unchanged
 // y una «S», skip-worktree. Sin poder preguntar, false: se arma desde HEAD
 function sinMarcasDeNoMirar(repo, env) {
@@ -298,7 +316,7 @@ function huella(repo) {
   // huella, y la story cambia de estado después del ok
   const indice = path.join(gitDir.out, `save-ok-index-${process.pid}-${Date.now()}`);
   try {
-    const env = { GIT_INDEX_FILE: indice };
+    const env = conReglaDeGit({ GIT_INDEX_FILE: indice });
     const falla = (p, r) => ({ repo, rama: rama.out, base: base.ok ? base.out : null, arbol: null, error: `git ${p}: ${r.err}` });
     // `cabeza`: el commit en que estaba la rama al tomar la foto. Empujarlo es empujar lo de antes de preparar. Sin
     // commits no hay; si git no pudo decirlo, no hay foto
@@ -525,7 +543,7 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
     // commit de todo, como siempre
     let preparado = false;
     try {
-      const env = { GIT_INDEX_FILE: indice, TYCON_PRECOMMIT_READ_ONLY: '1' };
+      const env = conReglaDeGit({ GIT_INDEX_FILE: indice, TYCON_PRECOMMIT_READ_ONLY: '1' });
       const head = git(repo, ['rev-parse', '--verify', '--quiet', 'HEAD']);
       // sin commits se mira el árbol vacío; si git no pudo decirlo, no se mira nada
       if (!head.ok && head.status !== 1) return no(`no pude leer HEAD (${head.err || 'sin respuesta'})`);
