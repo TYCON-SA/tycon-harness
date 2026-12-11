@@ -128,7 +128,7 @@ function registrosDelPedido({ repo, base, staged }) {
       leer = (ruta) => git(repo, ['show', `:${ruta}`]);
     } else {
       if (!esCommit(repo, base)) { out.error = `\`${String(base).slice(0, 80)}\` no es un commit de este repo`; return out; }
-      let viejo = base;
+      let viejo;
       try { viejo = git(repo, ['merge-base', base, 'HEAD']).trim() || base; } catch (_) { viejo = base; }
       args = ['diff', '--name-status', '--no-renames', '-z', viejo, 'HEAD'];
       leer = (ruta) => git(repo, ['show', `HEAD:${ruta}`]);
