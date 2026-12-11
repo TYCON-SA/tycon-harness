@@ -29,7 +29,8 @@ const { juntarRepeticion, LENTES_DEL_PASE } = require(path.join(SCRIPTS, 'lib', 
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const BASE = { repo: '/r', base: 'b'.repeat(40) };
-const HUELLA = { '/r': { 'scripts/lib/plan-review.js': 'c'.repeat(40) } };
+// la huella del carril es el texto que da adhoc-base.js huellaDelCarril
+const HUELLA = 'c'.repeat(64);
 
 /** Una carpeta con la prueba guardada de cada lente nombrada, como la deja el cazador. */
 function carpetaDelPase(lentes) {
@@ -65,10 +66,12 @@ test('T1 Juntar_CaminoCorto_MismaHuella (T-753) — sin sellos, la misma huella 
   assert.equal(r.obj.medido, true);
   assert.deepEqual(r.obj.lentes_sin_medir, []);
   // otro cambio entre el pase y la repetición: no junta
-  const otra = { '/r': { 'scripts/lib/plan-review.js': 'd'.repeat(40) } };
+  const otra = 'd'.repeat(64);
   assert.ok(juntarRepeticion(paseDelCarril(run, [k]), parte(otra), opciones).error, 'otra huella del carril no junta');
   // sin sellos y sin huella no hay con qué saber que es el mismo cambio
   assert.ok(juntarRepeticion(paseDelCarril(run, [k], null), parte(null), opciones).error, 'sin sellos ni huella no junta');
+  // una huella incompleta (git no contestó al medir) no sirve
+  assert.ok(juntarRepeticion(paseDelCarril(run, [k], `incompleta:${HUELLA}`), parte(`incompleta:${HUELLA}`), opciones).error, 'huella incompleta no junta');
 });
 
 // ── T2: el salteo firmable del pase en un camino corto ─────────────────────────────────────────────────────────────
@@ -113,4 +116,6 @@ test('T2 Salteo_CaminoCorto_Firmable (T-753) — en un camino corto, el salteo d
   const out = `${r.stdout}\n${r.stderr}`;
   assert.doesNotMatch(out, /no hay corrida del pipeline/, out);
   assert.match(out, /sign-adversarial-skip/, out);
+  // la constancia es de este cambio: la ejecución lleva la huella del carril, y un cambio de código pide otra firma
+  assert.match(out, /ejecución [^\n]*·[0-9a-f]{16}/, out);
 });

@@ -426,7 +426,8 @@ function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito
   // el camino corto no congela: sin sellos en ninguno de los dos, la huella del carril (los archivos de código del cambio
   // con su contenido) dice que es el mismo cambio. Sin sellos ni huella no se sabe, y no se junta
   const sinSellos = !previo.sellos && !parte.sellos;
-  const huella = (o) => o.huella_del_carril && typeof o.huella_del_carril === 'object' && Object.keys(o.huella_del_carril).length ? o.huella_del_carril : null;
+  // la huella es el texto que da adhoc-base.js huellaDelCarril; una incompleta (git no contestó) no sirve
+  const huella = (o) => (typeof o.huella_del_carril === 'string' && /^[0-9a-f]{16,}$/.test(o.huella_del_carril) ? o.huella_del_carril : null);
   if (sinSellos) {
     if (!huella(previo) || !huella(parte)) return { error: 'la repetición no trae `sellos` ni la huella del carril: no se sabe si es sobre lo mismo; relanzá el pase entero' };
     if (!mismo(previo.huella_del_carril, parte.huella_del_carril)) return { error: 'la repetición no es sobre el mismo cambio (otra huella del carril): relanzá el pase entero' };

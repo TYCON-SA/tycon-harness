@@ -102,23 +102,28 @@ function sinCodigoParaLaVuelta(marker, storyAbs) {
  * `(repo, rel) => bool`: ¿es un archivo suelto de otra sesión que ya no está? Estaba en el sello de la vuelta (el sello
  * toma todo lo que hay en la carpeta, también las salidas sin seguir de otra sesión en un clon compartido), hoy no está
  * en la carpeta ni lo sigue git (ni el índice ni `HEAD`), y no tiene ninguna edición de esta ejecución (`filesTouched`,
- * `fileEvents`): que otra sesión se lo haya llevado no es un cambio de lo revisado. Un archivo nuevo sin seguir sí
- * cuenta, aunque no tenga edición anotada: puede ser código propio escrito por consola. Si git no contesta, no es ajeno.
+ * `fileEvents`): que otra sesión se lo haya llevado no es un cambio de lo revisado. Un archivo de código no es ajeno
+ * nunca, ni uno nuevo sin seguir aunque no tenga edición anotada: puede ser código propio escrito por consola. Si git no
+ * contesta, no es ajeno.
  */
 function sueltoAjeno(marker) {
   const propios = new Set([...(Array.isArray(marker && marker.filesTouched) ? marker.filesTouched : []),
     ...(Array.isArray(marker && marker.fileEvents) ? marker.fileEvents.map((e) => e && e.path) : [])]
     .filter((p) => typeof p === 'string' && p).map((p) => path.resolve(p)));
   const { spawnSync } = require('child_process');
-  const sigue = (repo, args) => {
-    const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'] });
-    return r.error ? null : r.status === 0;
+  // ¿git lo lista? true / false, o null si git no contestó (falla al lanzarlo o sale con error): entonces no es ajeno
+  const lista = (repo, args) => {
+    const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return r.error || r.status !== 0 ? null : String(r.stdout || '').trim() !== '';
   };
+  const { isCodeFile } = require('./story-checks.js');
   return (repo, rel) => {
     if (propios.has(path.resolve(repo, rel))) return false;
     if (fs.existsSync(path.resolve(repo, rel))) return false;
-    const enIndice = sigue(repo, ['ls-files', '--error-unmatch', '--', rel]);
-    const enHead = sigue(repo, ['cat-file', '-e', `HEAD:${rel}`]);
+    // un archivo de código sellado y revisado que desaparece sigue contando: pudo escribirlo la ejecución por consola
+    if (isCodeFile(rel)) return false;
+    const enIndice = lista(repo, ['ls-files', '--', rel]);
+    const enHead = lista(repo, ['ls-tree', '--name-only', 'HEAD', '--', rel]);
     return enIndice === false && enHead === false;
   };
 }

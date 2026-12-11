@@ -164,9 +164,9 @@ function cmdMarkAdversarialLaunched(runId, stepRaw) {
 /**
  * El salteo del pase en el camino corto de la sesión, sin ejecución del pipeline: lo firma una persona con
  * `sign-adversarial-skip`, como en una ejecución (lib/adversarial-skip.js). La constancia es de este camino corto: su
- * sesión, su carpeta de estado y la hora de su firma. Sin la firma se anota el pedido y salen los comandos; con ella, la
- * constancia queda como el pase del carril, con la huella de ahora, y un cambio de código después la vence como a un pase
- * corrido. Sale 2 sin camino corto firmado, o sin la firma.
+ * sesión, su carpeta de estado, la hora de su firma y la huella del cambio. Sin la firma se anota el pedido y salen los
+ * comandos; con ella, la constancia queda como el pase del carril, con la huella de ahora. Un cambio de código después la
+ * vence como a un pase corrido, y saltearlo otra vez pide otra firma. Sale 2 sin camino corto firmado, o sin la firma.
  */
 function salteoDelCaminoCorto() {
   const salir = (t) => { console.error(`marker.js mark-adversarial-skipped: ${t}`); process.exit(2); };
@@ -177,15 +177,18 @@ function salteoDelCaminoCorto() {
   const carpeta = path.join(STATE_DIR, 'adhoc', `${sid}-pase`);
   try { fs.mkdirSync(carpeta, { recursive: true }); } catch (e) { salir(`no pude preparar ${carpeta} (${e.code || e.message})`); }
   const sk = require('./adversarial-skip.js');
+  const ab = require('./adhoc-base.js');
+  const huella = ab.huellaDelCarril(a);
+  if (!ab.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
   const story = `camino-corto-${sid.slice(0, 8)}`;
-  const p = sk.pedirFirma({ story, carpeta, ejecucion: a.firmadaEn || a.declaredAt || null, camino: 'mark-adversarial-skipped en el camino corto' });
+  // la constancia es de este cambio: la ejecución lleva la huella del carril, así que un cambio de código después (o
+  // ampliar el carril, que conserva su firma) pide otra firma en lugar de renovar la anterior
+  const ejecucion = `${a.firmadaEn || a.declaredAt || 'sin-firma'}·${String(huella).slice(0, 16)}`;
+  const p = sk.pedirFirma({ story, carpeta, ejecucion, camino: 'mark-adversarial-skipped en el camino corto' });
   if (!p.ok) {
     process.stderr.write(p.texto);
     process.exit(2);
   }
-  const ab = require('./adhoc-base.js');
-  const huella = ab.huellaDelCarril(a);
-  if (!ab.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
   io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
     huella, at: new Date().toISOString(), salteado: true, constancia: p.linea.huella, motivo: p.linea.motivo || null,
   } });

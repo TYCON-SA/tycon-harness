@@ -252,6 +252,37 @@ test('T2c VueltaDeMain_ClonSinOriginMain_MainLocalAtrasada (T-784) — la mezcla
   assert.doesNotMatch(salida(r), /--extra-round/, salida(r));
 });
 
+// 🔴 Falla con: con origin/main en el clon, una main local con commits propios mezclados movía el punto en común con main,
+// y esos commits pasaban por «de main» sin revisores; lo mismo una main traída de otro clon (revisión del arreglo de T-784)
+test('T2e PuntoComunConMain_ConOriginMain_LaLocalNoCuenta (T-784) — sólo origin/main y la main de origin del último pull', () => {
+  const ft = require(path.join(SCRIPTS, 'lib', 'frozen-tree.js'));
+  const r = repoDeJuguete('codigo', { 'src/a.js': CINCO });
+  r.git('branch', 'main');
+  const bare = path.join(tmp('rrh-origen-'), 'origen.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare], { windowsHide: true });
+  r.git('remote', 'add', 'origin', bare);
+  r.git('push', '-q', 'origin', 'main');
+  r.git('fetch', '-q', 'origin');
+  const antes = ft.puntoComunConMain(r.repo).sha;
+  // un commit propio en la rama, mezclado a la main local: no es de main
+  fs.writeFileSync(path.join(r.repo, 'src', 'a.js'), CINCO.replace('const uno = 1;', 'const uno = 10;'));
+  r.git('commit', '-qam', 'propio');
+  r.git('checkout', '-q', 'main');
+  r.git('merge', '-q', '--ff-only', 'feat/x');
+  r.git('checkout', '-q', 'feat/x');
+  assert.strictEqual(ft.puntoComunConMain(r.repo).sha, antes, 'la main local con commits propios no mueve el punto en común');
+  // la main de otro clon, traída con un pull, tampoco
+  const otro = path.join(tmp('rrh-otro-'), 'otro');
+  execFileSync('git', ['clone', '-q', '-b', 'feat/x', r.repo, otro], { windowsHide: true });
+  const go = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-C', otro, ...a], { windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  go('checkout', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(otro, 'src', 'b.js'), 'module.exports = 9;\n');
+  go('add', '.');
+  go('commit', '-qm', 'propio del otro clon');
+  r.git('fetch', '-q', otro, 'main');
+  assert.strictEqual(ft.puntoComunConMain(r.repo).sha, antes, 'la main de otro clon no mueve el punto en común');
+});
+
 // 🔴 Falla con: dos vueltas extra seguidas, firmadas y lanzadas enteras, sin la foto automática de ninguna de las dos:
 // traer main limpio pedía otra vuelta firmada (T-784, el segundo caso)
 test('T2d VueltaDeMain_DosExtrasSinFotoAutomatica (T-784) — con las dos vueltas extra lanzadas enteras, la mezcla limpia pide la vuelta de main', () => {
@@ -368,12 +399,16 @@ test('T8 FotoDeLoRevisado_SinLosSueltosDeOtraSesion (T-782) — un archivo sin s
   // la salida de humo de otra sesión, sin seguir, en el mismo clon
   fs.mkdirSync(path.join(C.codigo.repo, 'qa'), { recursive: true });
   fs.writeFileSync(path.join(C.codigo.repo, 'qa', 'humo-de-otra.log'), 'salida de la prueba de humo de otra historia\n');
+  fs.writeFileSync(path.join(C.codigo.repo, 'qa', '9.9-evidencia.json'), '{"criterio":1,"paso":true}\n');
+  fs.writeFileSync(path.join(C.codigo.repo, 'qa', '9.9-salida.md'), '# salida de la prueba en vivo de otra historia\n');
   const v1 = C.vuelta(1);
   assert.strictEqual(v1.r.status, 0, salida(v1.r));
   lanzarLaVuelta(C, v1.json, horaDelSello(C, 1) + 1);
   assert.strictEqual(C.correr('marker.js', ['snapshot-iter', '1']).status, 0);
   // la otra sesión se lleva su salida a su rama
   fs.rmSync(path.join(C.codigo.repo, 'qa', 'humo-de-otra.log'));
+  // y otra historia cierra y borra su evidencia sin seguir (el segundo caso: un .json y un .md de su carpeta qa)
+  for (const f of ['9.9-evidencia.json', '9.9-salida.md']) fs.rmSync(path.join(C.codigo.repo, 'qa', f));
   const r = C.correr('marker.js', ['complete-step', 'prepare-commit', '--out-of-order']);
   assert.doesNotMatch(salida(r), /lo que se guarda no es lo revisado/, salida(r));
 });
