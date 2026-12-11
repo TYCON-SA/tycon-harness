@@ -49,6 +49,10 @@ const MOMENTO_TEXTO = { before: 'antes de', after: 'después de' };
 const sinGit = () => require(path.join(RAIZ_DEL_ARNES, 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre();
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 const primerRenglon = (e) => String((e && e.message) || e).split('\n')[0];
+/** La carpeta de los paquetes de este proceso (`TYCON_PACKS_DIR` o la del arnés), o null si no se sabe. */
+function carpetaDePaquetes() { try { return real(require('./packs.js').dirPaquetes()); } catch (_) { return null; } }
+/** ¿Salió bien con la carpeta de paquetes de ahora? Un «ok» con otra carpeta (otra variable) no cuenta. */
+const okVigente = (p, carpeta) => !!p && p.resultado === 'ok' && !!carpeta && p.carpeta === carpeta;
 
 /** El nombre de un paso para la persona («Programar», «Armar el plan»). */
 function stepName(paso) { return RM.stepName(paso); }
@@ -206,7 +210,7 @@ function cabezaDe(repo) {
 }
 
 // `TYCON_HARNESS_DIR`, `TYCON_REPO_DIR` y `TYCON_PACK_DIR` (con `$` o sin él) se reemplazan sólo como palabra entera o al
-// principio de una ruta (`TYCON_PACK_DIR/actions/x.js`): dentro de un código (`process.env.TYCON_REPO_DIR`) quedan como
+// principio de una ruta (`TYCON_PACK_DIR/actions/x.js`): dentro del código de un `node -e`, que lee el ambiente, quedan como
 // están, y la acción las lee del ambiente
 const CARPETA_RE = /^\$?TYCON_(HARNESS|REPO|PACK)_DIR(?=$|[\\/])/;
 
@@ -269,6 +273,7 @@ function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}
   const previos = todos.momentos[clave] || {};
   const disp = available(repo);
   const porRef = new Map(disp.acciones.map((a) => [a.ref, a]));
+  const carpeta = carpetaDePaquetes();
   const resultados = [];
   let frenada = null;
   for (const f of filas) {
@@ -278,12 +283,13 @@ function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}
     const nombre = accion ? accion.nombre : (previo && previo.nombre) || f.action;
     // una que quedó cortada porque frenó otra no corrió: vuelve a tocarle
     const nuncaCorrio = !previo || previo.resultado === 'no-corrio';
+    const bien = okVigente(previo, carpeta);
     const toca = efectivo === 'todas' ? true
-      : efectivo === 'no-ok' ? !(previo && previo.resultado === 'ok')
-        : efectivo === 'pendientes' ? nuncaCorrio || (stop && previo.resultado !== 'ok')
+      : efectivo === 'no-ok' ? !bien
+        : efectivo === 'pendientes' ? nuncaCorrio || (stop && !bien)
           : nuncaCorrio;
     if (!toca) {
-      if (stop && previo && previo.resultado !== 'ok' && !frenada) frenada = { ref: f.action, nombre, motivo: previo.motivo || 'no salió bien' };
+      if (stop && previo && !bien && !frenada) frenada = { ref: f.action, nombre, motivo: previo.motivo || 'no salió bien' };
       continue;
     }
     let res;
@@ -299,13 +305,14 @@ function runMoment({ repo, paso, momento, lista, dir, resultsFile, contexto = {}
         historia: contexto.historia == null ? null : String(contexto.historia), sesion: contexto.sesion || null };
       try { res = correrUna({ accion, repo, out, logFile, contexto: ctx }); } catch (e) { res = { resultado: 'falla', motivo: `no corrió (${primerRenglon(e)})` }; }
     }
+    // con la carpeta de paquetes con la que corrió: un «ok» vale sólo con esa misma carpeta (okVigente)
     const entrada = { resultado: res.resultado, nombre, stop_on_fail: stop, ...(res.motivo ? { motivo: res.motivo } : {}),
-      ...(res.resultado !== 'no-corrio' && accion && accion.disponible && !disp.error ? { log: logFile } : {}), en: new Date().toISOString() };
+      ...(res.resultado !== 'no-corrio' && accion && accion.disponible && !disp.error ? { log: logFile } : {}), carpeta, en: new Date().toISOString() };
     previos[f.action] = entrada;
     resultados.push({ ref: f.action, ...entrada });
-    if (res.resultado === 'ok') log({ name: 'extra-action-ok', status: 'ok', ...base, accion: f.action, nombre });
-    else if (res.resultado === 'falla') log({ name: 'extra-action-failed', status: stop ? 'blocked' : 'warning', ...base, accion: f.action, nombre, motivo: res.motivo, stop_on_fail: stop });
-    else log({ name: 'extra-action-not-run', status: 'warning', ...base, accion: f.action, nombre, motivo: res.motivo, stop_on_fail: stop });
+    if (res.resultado === 'ok') log({ name: 'extra-action-ok', status: 'ok', ...base, accion: f.action, nombre, carpeta });
+    else if (res.resultado === 'falla') log({ name: 'extra-action-failed', status: stop ? 'blocked' : 'warning', ...base, accion: f.action, nombre, motivo: res.motivo, stop_on_fail: stop, carpeta });
+    else log({ name: 'extra-action-not-run', status: 'warning', ...base, accion: f.action, nombre, motivo: res.motivo, stop_on_fail: stop, carpeta });
     if (stop && res.resultado === 'falla' && !frenada) frenada = { ref: f.action, nombre, motivo: res.motivo };
   }
   todos.momentos[clave] = previos;
@@ -371,10 +378,14 @@ function pendingStop({ marker, paso, momento }) {
   const lista = listaDe(marker, paso, momento).filter((f) => f.stop_on_fail === true);
   if (!lista.length) return null;
   const previos = leerResultados(lugarDe(marker).resultsFile).momentos[`${paso}.${momento}`] || {};
+  const carpeta = carpetaDePaquetes();
   for (const f of lista) {
     const p = previos[f.action];
-    if (p && p.resultado === 'ok') continue;
-    return { ref: f.action, nombre: (p && p.nombre) || f.action, motivo: p ? (p.motivo || 'no salió bien') : 'no corrió todavía' };
+    if (okVigente(p, carpeta)) continue;
+    const motivo = !p ? 'no corrió todavía'
+      : p.resultado === 'ok' ? `salió bien con otra carpeta de paquetes (${p.carpeta || 'sin anotar'}); con la de ahora no corrió`
+        : (p.motivo || 'no salió bien');
+    return { ref: f.action, nombre: (p && p.nombre) || f.action, motivo };
   }
   return null;
 }

@@ -57,6 +57,8 @@ function estado(marker) {
   const lista = m.workMode && Array.isArray(m.workMode.pasos)
     ? [...new Set((function delModo(p, vistos) { for (const r of require('./run-mode.js').requiresIn(m.workMode.pasos, p)) if (!vistos.includes(r)) { vistos.push(r); delModo(r, vistos); } return vistos; })('prepare-commit', []))]
     : requeridos();
+  // con modo, el Arranque abierto (una acción extra de después que frenó) también es sin correr: ningún paso lo pide
+  if (m.workMode && !lista.includes('start')) lista.unshift('start');
   const sinCorrer = lista.filter((p) => pendientes.includes(p) || isPending(m, p));
   const paseSinCerrar = !!m.adversarial && veredictoPaseAdversarial(m).veredicto !== 'paso';
   // el control de cierre la detuvo y espera la decisión del dueño (lib/autonomy-decision.js): no es un rojo, pero

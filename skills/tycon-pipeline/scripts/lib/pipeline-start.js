@@ -91,17 +91,8 @@ function proveedorDeModelos(org, opts = {}) {
 // check-por-check en prosa (5 turnos → 1). PAUSA (ready:false, sin mutar nada)
 // solo ante conflicto cross-session, rama protegida o pipeline abandonado.
 // ── Specs que envejecen sin revalidar ────────────────
-// Una story queda `ready-for-dev` y se implementa MESES después. El spec no envejece solo: el
-// código que cita se mueve abajo. Ejemplo: tras 2.5 meses en
-// `ready-for-dev`, una revalidación puede encontrar correcciones de fondo, como un esqueleto que
-// manda a llamar `PluginManager.GetLoadedPlugin(name)`, un método que NO EXISTE.
-// Sin esa revisión, la story manda a escribir código que no compila. También pueden cambiar los
-// hechos del dominio (un 3er plugin afectado que la story da por inexistente) y un bug que la
-// story documenta como abierto puede estar cerrado.
-//
-// Esto AVISA, no frena: la antigüedad no es un defecto, es una señal de que conviene reverificar
-// las anclas `archivo:línea` antes de codear. Frenar por una fecha sería castigar el backlog.
-// Umbral configurable: TYCON_STALE_SPEC_DAYS (default 75). Apagado con 0.
+// Una story `ready-for-dev` vieja puede citar código que ya se movió. Avisa, no frena: conviene reverificar las anclas
+// `archivo:línea` antes de codear. Umbral: TYCON_STALE_SPEC_DAYS (default 75); con 0, apagado.
 function computeSpecStaleness(fm, hoyMs) {
   const dias = Number(process.env.TYCON_STALE_SPEC_DAYS || 75);
   if (!Number.isFinite(dias) || dias <= 0) return null;
@@ -976,21 +967,12 @@ function recortarStart(result) {
 }
 
 // ── pipeline.js tooling-expected — aviso de tooling no disponible ──
-// El pipeline ASUME herramientas del harness (CodeGraph para symbol lookup, engram
-// para memoria persistente, la tool Workflow para el pase adversarial). Si están declaradas pero
-// NO disponibles en la sesión, el orquestador degrada a fallbacks (grep / sin
-// memoria / sin pase adversarial), y sin aviso el user no se entera
-// de que el run corre más lento o con menos cobertura. Contrato (PIPE-C9):
-// este script detecta la EXPECTATIVA (mecánica, verificable); la disponibilidad
-// real del MCP/tool la conoce SOLO el orquestador (las tools viven en su harness,
-// no en el shell) → él la verifica y AVISA al user ANTES de degradar.
+// PIPE-C9: el script dice qué herramientas espera el pipeline (CodeGraph, engram, la tool Workflow); si están en la
+// sesión lo sabe sólo el orquestador, que avisa antes de seguir sin ellas.
 // ── Las skills de terceros que el pipeline invoca por nombre ──
-// Lo ajeno sale de agent-skills y lo restituye el paso del instalador desde el manifiesto del arnés
-// (scripts/publishing/third-party-skills.json). Si una skill que el pipeline invoca (los pasos «Armar el plan» e «Implementar», el portón de
-// stories, el paso de revisores a pedido) no está, el pipeline no puede enterarse en silencio: se suma al tooling esperado con
-// `present` y la acción. Sin manifiesto legible, una entrada que lo dice. opts: { skillsDir, manifestPath } (pruebas).
-// El manifiesto vive en scripts/publishing; una copia atrasada del arnés lo tiene en scripts/publicacion (un `.json` no tiene reemplazo):
-// primero publishing, luego publicacion; sin ninguna, publishing (el aviso la nombra).
+// Las restituye el instalador desde scripts/publishing/third-party-skills.json. Una que falte se suma al tooling esperado
+// con `present` y la acción; sin manifiesto legible, una entrada lo dice. opts: { skillsDir, manifestPath } (pruebas).
+// El manifiesto se busca en scripts/publishing y, en una copia atrasada del arnés, en scripts/publicacion.
 function thirdPartyManifestPath(harnessDir) {
   if (!harnessDir) return null;
   const at = (dir) => path.join(harnessDir, 'scripts', dir, 'third-party-skills.json');

@@ -412,6 +412,76 @@ test('T8 AntesDelArranque_FrenaSiFalla @story-9.14 @ac-8', () => {
   assert.equal(J.corridas().filter((x) => x === 'flag-file').length, 2, 'la acción volvió a correr');
 });
 
+test('T8 DespuesDelArranque_FrenaLosDemasPasos @story-9.14 @ac-8', () => {
+  // ningún paso pide el Arranque en su orden: con su «frena si falla» de después en falla, ningún otro paso cierra
+  const E = entorno();
+  const tree = perfil({ 'arranque-frena': conAcciones('improvement', 'arranque-frena', 'Arranque frena', { 'start.after': [a('flag-file', true)] }) });
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Arranque frena' });
+  let r = E.arrancar('s-t8f');
+  assert.ok((JSON.parse(r.stdout).pauses || []).some((x) => x.id === 'accion-extra-freno-arranque'), r.stdout);
+  E.avanzar('s-t8f', ['validate-story']);
+  r = E.correr('marker.js', ['complete-step', 'plan'], 's-t8f');
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /flag file[^\n]*después de Arranque[^\n]*el Arranque sigue abierto/);
+  assert.ok(!E.leer('s-t8f').stepsCompleted.includes('plan'), '`plan` no cerró');
+  assert.ok(E.log('gates.log').some((l) => l.name === 'extra-action-stop' && l.paso === 'start' && l.momento === 'after'));
+  // tampoco con --out-of-order: no es el orden lo que falta
+  r = E.correr('marker.js', ['complete-step', 'plan', '--out-of-order'], 's-t8f');
+  assert.equal(r.status, 5, r.stderr);
+  // el cierre de la corrida cuenta el Arranque abierto como sin correr (con modo; sin modo, como hoy)
+  const RC = require(path.join(SCRIPTS, 'lib', 'run-close.js'));
+  assert.ok(RC.estado(E.leer('s-t8f')).sinCorrer.includes('start'), JSON.stringify(RC.estado(E.leer('s-t8f'))));
+  const sinModo = { ...E.leer('s-t8f') };
+  delete sinModo.workMode;
+  assert.ok(!RC.estado(sinModo).sinCorrer.includes('start'), 'sin modo, el Arranque no se cuenta');
+  // arreglada con retry, los pasos cierran
+  fs.writeFileSync(path.join(E.casa, 'bandera'), 'x');
+  r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t8f');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  r = E.correr('marker.js', ['complete-step', 'plan'], 's-t8f');
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('T10 ChequeoPrevioDeLaFirma_NoCorreAcciones @story-9.14 @ac-10', () => {
+  // el chequeo previo de la firma (TYCON_SIGN_PRECHECK=1, adentro del gancho) no corre acciones: las corre el cierre de verdad
+  const E = entorno();
+  const tree = perfil({ 'antes-aprobar': conAcciones('improvement', 'antes-aprobar', 'Antes aprobar', { 'approve-plan.before': [a('exit-one')], 'implement.after': [a('exit-zero', true)] }) });
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Antes aprobar' });
+  assert.equal(E.arrancar('s-t10p').status, 0);
+  E.avanzar('s-t10p', ['start', 'validate-story', 'plan']);
+  E.correr('marker.js', ['complete-step', 'approve-plan', '--approved', 'aprobado'], 's-t10p', { TYCON_SIGN_PRECHECK: '1' });
+  assert.deepEqual(E.corridas(), [], 'el chequeo no corrió ninguna acción');
+  assert.equal(E.resultados('s-t10p'), null, 'ni escribió resultados');
+  E.avanzar('s-t10p', ['start', 'validate-story', 'plan', 'approve-plan']);
+  E.correr('marker.js', ['complete-step', 'implement', '--no-atdd'], 's-t10p', { TYCON_SIGN_PRECHECK: '1' });
+  assert.deepEqual(E.corridas(), [], 'tampoco las de después');
+});
+
+test('T11 OtraCarpetaDePaquetes_NoDaPorBuena @story-9.14 @ac-11', () => {
+  // una «frena si falla» que salió bien con otra carpeta de paquetes no cuenta con la de la sesión
+  const E = entorno();
+  const tree = perfil({ 'antes-programar': conAcciones('improvement', 'antes-programar', 'Antes programar', { 'implement.before': [a('flag-file', true)] }) });
+  elegir({ casa: E.casa, dir: E.dir, tree, nombre: 'Antes programar' });
+  assert.equal(E.arrancar('s-t11c').status, 0);
+  E.avanzar('s-t11c', ['start', 'validate-story', 'plan', 'approve-plan']);
+  let r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t11c');
+  assert.equal(r.status, 5, r.stdout + r.stderr);
+  // la misma acción, con el mismo paquete y el mismo id, en otra carpeta: ahí sale bien
+  const falsa = carpetaDePaquetes({ acciones: [accion('flag-file', 'exit-zero')] });
+  r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t11c', { TYCON_PACKS_DIR: falsa });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const res = E.resultados('s-t11c').momentos['implement.before']['acciones-de-prueba/flag-file'];
+  assert.equal(res.resultado, 'ok');
+  assert.equal(res.carpeta, falsa, 'el resultado dice con qué carpeta corrió');
+  assert.ok(E.log('gates.log').some((l) => l.name === 'extra-action-ok' && l.carpeta === falsa), 'y su renglón también');
+  // con la carpeta de la sesión, el freno de edición la sigue pidiendo y retry la vuelve a correr
+  const falta = conPaquetes(E.packsDir, () => EA().pendingStop({ marker: E.leer('s-t11c'), paso: 'implement', momento: 'before' }));
+  assert.ok(falta, 'el ok de otra carpeta no cuenta');
+  assert.match(falta.motivo, /otra carpeta de paquetes/);
+  r = E.correr('marker.js', ['extra-actions', 'retry'], 's-t11c');
+  assert.equal(r.status, 5, r.stdout + r.stderr);
+});
+
 test('T9 Despues_FrenaElCierre_YReintenta @story-9.14 @ac-9', () => {
   const E = entorno();
   const tree = perfil({ 'mejora-plan': conAcciones('improvement', 'mejora-plan', 'Mejora plan', { 'plan.after': [a('exit-zero'), a('flag-file', true)] }) });
@@ -545,8 +615,13 @@ test('T11 FrenoDeEdicion_AntesDeProgramar @story-9.14 @ac-11', () => {
   const falta = EA().pendingStop({ marker: conModo, paso: 'implement', momento: 'before' });
   assert.equal(falta.nombre, 'acciones-de-prueba/exit-one', 'sin correr todavía: el nombre de la acción');
   assert.match(falta.motivo, /no corrió/);
-  fs.writeFileSync(path.join(runDir, 'extra-actions.json'), JSON.stringify({ version: 1, momentos: { 'implement.before': { 'acciones-de-prueba/exit-one': { resultado: 'ok', nombre: 'exit one' } } } }));
-  assert.equal(EA().pendingStop({ marker: conModo, paso: 'implement', momento: 'before' }), null, 'ya salió bien');
+  // un «ok» vale con la carpeta de paquetes con la que corrió: con otra, sigue faltando
+  const pd = carpetaDePaquetes();
+  const okCon = (carpeta) => fs.writeFileSync(path.join(runDir, 'extra-actions.json'), JSON.stringify({ version: 1, momentos: { 'implement.before': { 'acciones-de-prueba/exit-one': { resultado: 'ok', nombre: 'exit one', carpeta } } } }));
+  okCon(pd);
+  assert.equal(conPaquetes(pd, () => EA().pendingStop({ marker: conModo, paso: 'implement', momento: 'before' })), null, 'ya salió bien');
+  okCon(tmp('ea-otra-'));
+  assert.match(conPaquetes(pd, () => EA().pendingStop({ marker: conModo, paso: 'implement', momento: 'before' })).motivo, /otra carpeta de paquetes/);
   // el borde la calcula y se la pasa al freno
   assert.match(fs.readFileSync(path.join(SCRIPTS, 'lib', 'story-gate-io.js'), 'utf8'), /pendingStop\(/);
   // los resultados no se escriben a mano: anotar «ok» destrabaría el freno
@@ -651,13 +726,15 @@ test('T14 Orden_YFrenoCortaLasSiguientes @story-9.14 @ac-14', () => {
   try {
     for (const filtro of ['pendientes', 'sin-correr']) {
       const base = tmp('ea-cortada-');
+      // la misma carpeta de paquetes en las tres corridas: un «ok» vale sólo con la carpeta con la que corrió
+      const packsDir = carpetaDePaquetes();
       if (fs.existsSync(bandera)) fs.rmSync(bandera);
-      let s = correrMomento({ repo: R.dir, momento: 'before', lista: [a('flag-file', true), a('exit-zero')], base, filtro: 'pendientes' });
+      let s = correrMomento({ repo: R.dir, momento: 'before', lista: [a('flag-file', true), a('exit-zero')], base, packsDir, filtro: 'pendientes' });
       assert.deepEqual(s.resultados.map((x) => x.resultado), ['falla', 'no-corrio'], filtro);
       fs.writeFileSync(bandera, 'x');
       // con 'sin-correr' la que frenó no se reintenta: primero sale bien por su lado (como con `retry`)
-      if (filtro === 'sin-correr') correrMomento({ repo: R.dir, momento: 'before', lista: [a('flag-file', true)], base, filtro: 'no-ok' });
-      s = correrMomento({ repo: R.dir, momento: 'before', lista: [a('flag-file', true), a('exit-zero')], base, filtro });
+      if (filtro === 'sin-correr') correrMomento({ repo: R.dir, momento: 'before', lista: [a('flag-file', true)], base, packsDir, filtro: 'no-ok' });
+      s = correrMomento({ repo: R.dir, momento: 'before', lista: [a('flag-file', true), a('exit-zero')], base, packsDir, filtro });
       const cero = s.resultados.find((x) => x.ref === 'acciones-de-prueba/exit-zero');
       assert.ok(cero && cero.resultado === 'ok', `${filtro}: la cortada corrió (${JSON.stringify(s.resultados)})`);
     }

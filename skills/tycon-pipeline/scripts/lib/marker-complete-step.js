@@ -12,7 +12,7 @@ const {
   SCRIPTS_DIR, STATE_DIR, STEPS_LIB, anotarAprobacion, anotarFirma,
   anotarOtraVuelta, antesDeLaRevision, appendLog, avisarBajaDePantalla,
   comprobarLoRevisado, conHoraDelPaso, deudaDeLaMatriz, dondeViveLaHistoria,
-  estado, firmaDelDueno, formasDeFirmarArchivo, fs, hermanosDeLaCorrida,
+  estado, firmaDelDueno, formasDeFirmarArchivo, fs, hermanosDeLaCorrida, PREVIO,
   homeCommand, huellaDelPlan, markerFilePath, markerScreenRule, markerStoryIsUi,
   mensajeDelPaseAdversarial, motivoDe, nn, nowIso, os, path, planDeLaCorrida,
   planParaLaPersona, planVisto, porDe, quienDeLasOpciones, readMarker,
@@ -221,6 +221,16 @@ function cmdCompleteStep(nRaw, flags) {
   // ── Las acciones extra de antes de este paso (lib/extra-actions.js) que no corrieron, o una «frena si falla» que no
   // salió bien: corren primero, y con una «frena si falla» en falla el paso no se cierra. Sin modo, nada
   if (nuevo) for (const id of ids) accionesExtra(marker, id, 'before', 'pendientes', n);
+  // ningún paso pide el Arranque en su orden: con su «frena si falla» de después sin salir bien, no cierra ningún otro
+  if (nuevo && marker.workMode && !ids.includes('start') && (marker.stepsPending || []).map(String).includes('start') && !PREVIO) {
+    const fr = require('./extra-actions.js').pendingStop({ marker, paso: 'start', momento: 'after' });
+    if (fr) {
+      appendLog('gates.log', { name: 'extra-action-stop', status: 'blocked', story: marker.storyId, step: String(n), paso: 'start', momento: 'after', accion: fr.ref });
+      console.error(`accion-extra-freno: la acción extra ${fr.nombre} (después de Arranque) no salió bien: ${fr.motivo}; el Arranque sigue abierto y ${n} no cierra.`);
+      console.error('  Arreglá la acción y volvé a correr `pipeline.js start` (o `marker.js extra-actions retry`), o pedí a quien mantiene los modos que la saque.');
+      process.exit(5);
+    }
+  }
 
   // ── «Armar el plan» de una historia con código no cierra sin lo que da por cierto del código ──
   // La sección «## Suposiciones sobre el código», cada renglón con su archivo:línea comprobado en el repo
@@ -1412,7 +1422,8 @@ function cmdCompleteStep(nRaw, flags) {
  * «frena si falla» en falla sale con 5 y el paso sigue abierto (salvo `frena: false`, que sólo avisa). Sin modo, nada.
  */
 function accionesExtra(marker, paso, momento, filtro, n, { frena = true } = {}) {
-  if (!marker || !marker.workMode || !marker.workMode.acciones) return;
+  // el chequeo previo de la firma corre adentro de un gancho y no escribe nada: las acciones las corre el cierre de verdad
+  if (PREVIO || !marker || !marker.workMode || !marker.workMode.acciones) return;
   const EA = require('./extra-actions.js');
   let r;
   try {
