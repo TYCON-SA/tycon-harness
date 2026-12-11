@@ -3021,8 +3021,9 @@ function capNotice(opts = {}) {
     : w.pass && rsv && rsv.inForce && (rsv.to || rsv.sid) === w.sid ? `el turno ya está reservado para el pase de ${w.session}: avisale que lo lance`
     : w.what && PARA_UN_PASE.test(w.what) ? `reservale el turno a ${w.session} para su pase: heavy-turn.js reserve --for "${w.what}" --to ${w.sid}`
       : `dale el «arrancá» a ${w.session}: heavy-turn.js grant --to ${w.sid}`);
-  // la primera de la fila espera su pase (con prioridad) y hay otro pase en vuelo: no se corta, sigue ella cuando termine
-  const passNow = queue.length && queue[0].pass ? (s.adversarial || []).find((x) => !passIsStale(x.since, opts.now == null ? Date.now() : Number(opts.now))) : null;
+  // con un pase en vuelo, la primera de la fila sigue cuando termine, espere un pase o una ejecución grande: el pase frena
+  // toda tarea pesada (heavy-turn.js take), así que un «arrancá» dado ahora no se puede tomar (T-789)
+  const passNow = queue.length ? (s.adversarial || []).find((x) => !passIsStale(x.since, opts.now == null ? Date.now() : Number(opts.now))) : null;
   if (passNow && !runs.length) {
     lines.push(`Coordinación: corre el pase adversarial de ${passNow.session} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.`);
   } else if (queue.length && !runs.length) {

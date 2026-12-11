@@ -2814,3 +2814,15 @@ test('R3 Open_DropModeTask_SoloLaDesignada @story-9.12 @ac-8 @ac-10: otra sesió
   assert.match(r3.message, /«la de la cerrada» con prioridad ya no se puede abrir \(la coordinadora designada se cerró\): la descarta la coordinadora designada, o vence sola a las 12 horas\./);
   assert.match(C.dropModeTask({ ...t3.openOpts, id: '0123456789ab', why: 'x' }).message, /La coordinadora designada se cerró/);
 });
+
+// 🔴 Falla con: con un pase adversarial en vuelo y la primera de la fila esperando un portón (no un pase), el aviso decía
+// «no corre ninguna suite completa … dale el «arrancá»», que la sesión no puede tomar mientras corre el pase (T-789)
+test('Fila_PaseEnVuelo_NoPideArranca (T-789): con un pase en vuelo, la fila dice que sigue cuando termine y no pide el «arrancá»', () => {
+  const t = toy();
+  session(t, 's-ana', 'Ana', { status: 'busy', statusUpdatedAt: mins(5) });
+  inFlight(t, 's-ana', '9.8', 5);
+  waitNote(t, 's-moreno', 'Moreno', 30);
+  const n = C.capNotice(t.opts);
+  assert.doesNotMatch(n, /grant --to|no corre ninguna suite completa/, n);
+  assert.match(n, /corre el pase adversarial de Ana y hay 1 esperando turno: cuando termine, sigue Moreno\./, n);
+});
