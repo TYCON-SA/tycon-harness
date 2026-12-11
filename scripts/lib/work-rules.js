@@ -242,25 +242,39 @@ function readRules({ tree = ROOT } = {}) {
 const slug = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 /**
- * Las reglas `folder` de un clon: `{ reglas, problemas, avisos }`. Tira si `.tycon/advisors.yaml` existe y no se lee.
+ * Las reglas `folder` de un clon: `{ reglas, problemas, avisos }`. Tira si `.tycon/advisors.yaml` o `.tycon/advisors.yml`
+ * existe y no se lee. Si git no contesta en el clon, avisa; si además la carpeta es una copia (`<x>--wt-<y>`), es un problema.
  * `concurrency_paths:` hoy se compara con `comoPatron` (batch-scope.js) y una regla `folder` con `matchGlob`: cada ruta
  * se traduce para cubrir lo mismo. `deep_review_always_paths:` ya se compara con `matchGlob`: pasa tal cual.
  */
 function convertirRepo(dir) {
   const carpeta = path.basename(path.resolve(dir));
   const avisos = [];
+  const problemas = [];
   // una copia de trabajo (`<repo>--wt-<x>`) es el mismo repo: la regla lleva el nombre de la carpeta principal
   let repo = carpeta;
   if (fs.existsSync(path.join(dir, '.git'))) {
     const main = require('./sibling-copy.js').mainOf(dir);
-    if (main && path.basename(main) !== carpeta) {
+    if (!main) {
+      // git no contesta (un puntero roto, `safe.directory`, git fuera del PATH): no se sabe de qué repo es la carpeta
+      avisos.push(`repo «${carpeta}»: git no contesta en ${dir}; la regla queda con el nombre de la carpeta`);
+      const copia = /^(.+)--wt-.+$/.exec(carpeta);
+      if (copia) problemas.push(`repo «${carpeta}»: parece una copia de «${copia[1]}» y git no contesta: la regla quedaría con el nombre de la copia y nunca coincidiría con el repo; convertí el clon principal`);
+    } else if (path.basename(main) !== carpeta) {
       repo = path.basename(main);
       avisos.push(`repo «${carpeta}»: es una copia de «${repo}»; la regla queda con el nombre «${repo}»`);
     }
   }
+  // un archivo de configuración que existe y no se lee no pasa por «nada que convertir»: tira con su nombre
+  for (const n of ['advisors.yaml', 'advisors.yml']) {
+    const f = path.join(dir, '.tycon', n);
+    try { fs.readFileSync(f, 'utf8'); } catch (e) {
+      if (e && e.code === 'ENOENT') continue;
+      throw Object.assign(new Error(`no puedo leer .tycon/${n} de ${dir} (${e.code || e.message})`), { code: e.code, conArchivo: true });
+    }
+  }
   const scope = require(path.join(PIPELINE_LIB, 'batch-scope.js'));
   const { deepReviewAlwaysPaths } = require(path.join(PIPELINE_LIB, 'pipeline-risk.js'));
-  const problemas = [];
   const reglas = [];
   const concurrencia = [];
   // una ruta equivocada no pasa callada por «nada que convertir» (la superficie también se lee de advisors.yml)
@@ -290,8 +304,9 @@ function convertirRepo(dir) {
   const regla = (pre, name, globs, adds) => {
     const id = `${pre}-${s}`;
     if (!s || id.length > ID_MAX) { problemas.push(`repo «${repo}»: su nombre no da un id de regla de hasta ${ID_MAX} letras (${show(id)}): escribila a mano`); return; }
+    // cada regla con su propia lista de controles: modificar una salida no toca las otras ni a `FULL`
     reglas.push({ version: VERSION, id, name: `${name} de ${repo}`.slice(0, NAME_MAX), topic: 'folder',
-      params: [...new Set(globs)].map((glob) => ({ repo, glob })), modes: 'all', adds, skippable: false, state: 'applied', source: 'converted' });
+      params: [...new Set(globs)].map((glob) => ({ repo, glob })), modes: 'all', adds: [...adds], skippable: false, state: 'applied', source: 'converted' });
   };
   if (concurrencia.length) regla('concurrencia', 'Concurrencia', concurrencia, ['reviewers', 'human-plan']);
   if (superficie.length) regla('superficie', 'Superficie compartida', superficie, FULL);
@@ -302,6 +317,9 @@ function convertirRepo(dir) {
 function convert({ tree, repos }) {
   const r = readTeamRepos(tree);
   if (r.error) return { error: r.error };
+  // sin el archivo, la carpeta no es la del perfil (o la ruta está mal tipeada): imprimir las de fábrica para reemplazar
+  // la sección perdería lo que la organización escribió
+  if (r.data === null) return { error: `no encuentro team-repos.json en ${tree}: ¿es la carpeta del perfil?` };
   // una sección escrita con la forma rota no se reemplaza por la de fábrica: se perdería lo que la organización decidió
   const rotas = ['work_rules', 'work_rules_factory_baseline'].flatMap((k) => (r.sectionProblems[k] || []).map((p) => `${p.path}: ${p.message}`));
   if (rotas.length) return { error: `team-repos.json tiene la sección de reglas con la forma rota (${rotas.join('; ')}): arreglala antes de convertir` };
@@ -312,7 +330,9 @@ function convert({ tree, repos }) {
   const deQuien = new Map();
   for (const dir of repos) {
     let c;
-    try { c = convertirRepo(dir); } catch (e) { return { error: `no puedo leer .tycon/advisors.yaml de ${dir} (${e.code || e.message})` }; }
+    try { c = convertirRepo(dir); } catch (e) {
+      return { error: e && e.conArchivo ? e.message : `no puedo leer .tycon/advisors.yaml de ${dir} (${e.code || e.message})` };
+    }
     problemas.push(...c.problemas);
     avisos.push(...c.avisos);
     for (const x of c.reglas) {
@@ -326,7 +346,10 @@ function convert({ tree, repos }) {
   const existente = isObject(data.work_rules) && Object.keys(data.work_rules).some((k) => !isComment(k)) ? data.work_rules : null;
   const work_rules = existente ? clone(existente) : Object.fromEntries(FACTORY_RULES.map((x) => [x.id, clone(x)]));
   // lo ya escrito no se toca; si no cubre lo mismo que el clon de hoy, se dice
-  const huella = (x) => JSON.stringify(isObject(x) ? [x.params, x.topic] : x);
+  // sin depender del orden de las claves ni del de las entradas: `{ glob, repo }` y `{ repo, glob }` cubren lo mismo
+  const ordenado = (v) => (Array.isArray(v) ? v.map(ordenado).map((x) => JSON.stringify(x)).sort().map((x) => JSON.parse(x))
+    : isObject(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, ordenado(v[k])])) : v);
+  const huella = (x) => JSON.stringify(isObject(x) ? [ordenado(x.params), x.topic] : x);
   for (const x of convertidas) {
     if (!(x.id in work_rules)) work_rules[x.id] = x;
     else if (huella(work_rules[x.id]) !== huella(x)) problemas.push(`la regla «${x.id}» ya está escrita y no cubre lo mismo que ${deQuien.get(x.id)}: no la toco; revisala a mano`);
