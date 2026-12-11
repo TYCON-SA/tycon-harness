@@ -184,4 +184,4 @@ function wholeRepoSha(text) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { suiteDeps, touchedBy, candidates, wholeRepoLines, wholeRepoSha };
+module.exports = { suiteDeps, touchedBy, candidates, wholeRepoLines, wholeRepoSha, TOO_BROAD };

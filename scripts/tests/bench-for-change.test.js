@@ -143,6 +143,7 @@ const READERS = {
   'scripts/tools/test-changed.js': 'scripts/tests/suites.json y scripts/tests/portable-suites.test.sh, para elegir y correr las suites de lo tocado (dispara)',
   'scripts/tools/grace-deadlines.js':'scripts/tests/suites.json y las suites que alcanzan a un plazo de gracia, para correrlas con el reloj adelantado; no decide qué corre',
   'skills/tycon-pipeline/scripts/lib/adhoc-list.js': 'scripts/tests/suites.json (dispara)',
+  'skills/tycon-pipeline/scripts/lib/commit-checks-first.js': 'scripts/tests/nightly-sources.test.js, el caso de los nombres de plataforma que corre antes de revisar (una suite: dispara)',
   'skills/tycon-pipeline/scripts/lib/failed-first.js': 'scripts/tests/suites.json (dispara)',
   'skills/tycon-pipeline/scripts/lib/inherited-reds.js': 'scripts/tests/suites.json (dispara)',
   'skills/tycon-pipeline/scripts/lib/isolated-run.js': 'scripts/tests/lib/real-home-guard.js, la red que precarga en la ejecución aislada (scripts/tests/lib/: dispara)',

@@ -1362,6 +1362,36 @@ test('Direct_RepoWalker_RunsOnAnyChange — una suite que recorre el repo mira e
   assert.deepStrictEqual(directPlan(dir, ['scripts/lib/util.js'], { addedRemoved: null }).run.sort(), ['a.test.js', 'c.test.js'], 'sin la lista de altas y bajas');
 });
 
+test('Direct_FolderWalker_RunsWhenTheChangeIsInsideTheFolderItReads @T-801 — una suite que lee una carpeta con readdir corre si el cambio cae adentro', { skip: NO_RULE }, () => {
+  // 🔴 mutación: sacar la regla → human-words.test.js (que barre scripts/lib y otras con readdirSync) se salteaba en el
+  //    pedido con un texto nuevo en scripts/lib/work-mode-choice.js, y lo frenaba recién la cola de merge.
+  const dir = depsRepo({ whole: false });
+  const put = (rel, body) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
+  // w lee scripts/hooks entera; n nombra la carpeta sin leerla; x lee una carpeta demasiado amplia (`scripts`)
+  put('scripts/tests/w.test.js', "for (const d of ['scripts/hooks', 'scripts/setup']) for (const e of fs.readdirSync(path.join(ROOT, d))) mirar(e);\n");
+  put('scripts/tests/n.test.js', "const d = 'scripts/hooks'; console.log(d);\n");
+  put('scripts/tests/x.test.js', "for (const e of fs.readdirSync(path.join(ROOT, 'scripts'))) mirar(e);\n");
+  // r lee scripts/hooks nombrada desde su propia carpeta
+  put('scripts/tests/r.test.js', "for (const e of fs.readdirSync(path.join(__dirname, '..', 'hooks'))) mirar(e);\n");
+  // s la arma con una suma, con la barra adelante
+  put('scripts/tests/s.test.js', "for (const e of fs.readdirSync(ROOT + '/scripts/hooks')) mirar(e);\n");
+  const suites = JSON.parse(fs.readFileSync(path.join(dir, 'scripts/tests/suites.json'), 'utf8'));
+  for (const n of ['w.test.js', 'n.test.js', 'x.test.js', 'r.test.js', 's.test.js']) suites.diarias.push({ raiz: 'arnes', ruta: `tests/${n}`, requiere: [] });
+  fs.writeFileSync(path.join(dir, 'scripts/tests/suites.json'), JSON.stringify(suites));
+  const todas = ['a.test.js', 'b.test.sh', 'd.test.js', 'w.test.js', 'n.test.js', 'x.test.js', 'r.test.js', 's.test.js'];
+  nightlyRan(dir, { ran: todas, complete: true });
+  const dentro = directPlan(dir, ['scripts/hooks/guard-lib.js']);
+  assert.ok(dentro.run.includes('w.test.js'), `el cambio cae en una carpeta que w lee: corre\n${dentro.err}`);
+  assert.ok(dentro.run.includes('r.test.js'), 'también nombrada desde la carpeta de la suite');
+  assert.ok(dentro.run.includes('s.test.js'), 'también armada con una suma (`ROOT + \'/scripts/hooks\'`)');
+  assert.ok(!dentro.run.includes('n.test.js'), 'nombrar la carpeta sin leerla no alcanza');
+  assert.ok(!dentro.run.includes('x.test.js'), 'una carpeta demasiado amplia no cuenta, como en suite-deps.js');
+  assert.ok(directPlan(dir, ['scripts/setup/install.sh']).run.includes('w.test.js'), 'cualquiera de las carpetas que lee');
+  const fuera = directPlan(dir, ['scripts/lib/util.js']);
+  assert.ok(!fuera.run.includes('w.test.js') && !fuera.run.includes('r.test.js'), `fuera de sus carpetas se saltea como siempre\n${fuera.err}`);
+  assert.ok(fuera.skip.some((s) => s.startsWith('SKIP\tw.test.js\t')), 'y lo dice en el plan');
+});
+
 test('T11 GroupCriterion_Incluye @story-8.299 @ac-2 — incluye dice si una suite es del grupo; skips no cambia', () => {
   // 🔴 mutación: un incluye que devuelva siempre false deja a las suites del grupo sin volver por sus carpetas; skips
   // devuelve false para una suite de afuera, y eso no dice si es del grupo.

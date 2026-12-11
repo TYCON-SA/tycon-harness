@@ -218,6 +218,27 @@ test('T16 Topes_RevisarElPlan_PartirAlTope @story-9.7 @ac-15', () => {
   assert.equal(PR.vueltaParaPartir(conTope), 2);
   assert.equal(PR.topeDeRechazos(cfg, null, marcador()), 3, 'sin modo, el de la organización');
   assert.equal(PR.vueltaParaPartir(marcador()), PR.VUELTA_PARA_PARTIR);
+  // desde el marcador de la sesión en el estado; si no se deja leer, la de siempre, y lo dice
+  const estado = fs.mkdtempSync(path.join(os.tmpdir(), 'partir-de-'));
+  temps.push(estado);
+  fs.mkdirSync(path.join(estado, 'active'));
+  fs.writeFileSync(path.join(estado, 'active', 'con-tope.json'), JSON.stringify(conTope));
+  fs.writeFileSync(path.join(estado, 'active', 'roto.json'), '{ no es json');
+  const avisos = [];
+  const escribir = process.stderr.write;
+  process.stderr.write = (s) => { avisos.push(String(s)); return true; };
+  let deModo; let sinMarcador; let roto;
+  try {
+    deModo = PR.partirDe(estado, 'con-tope');
+    sinMarcador = PR.partirDe(estado, 'no-esta');
+    roto = PR.partirDe(estado, 'roto');
+  } finally { process.stderr.write = escribir; }
+  assert.equal(deModo, 2, 'el tope del modo, leído del marcador');
+  assert.equal(sinMarcador, PR.VUELTA_PARA_PARTIR, 'sin marcador, la de siempre');
+  assert.equal(roto, PR.VUELTA_PARA_PARTIR, 'con el marcador ilegible, la de siempre');
+  assert.equal(avisos.length, 1, `sólo el marcador ilegible avisa: ${avisos.join(' | ')}`);
+  assert.match(avisos[0], /no pude leer el tope de «Revisar el plan» del modo \(no pude leer el marcador de la sesión roto/);
+  assert.match(avisos[0], new RegExp(`sale en la vuelta ${PR.VUELTA_PARA_PARTIR}, la de siempre`));
 });
 
 test('T17 Topes_ProbarLoTocado_Autonomo @story-9.7 @ac-16', () => {
