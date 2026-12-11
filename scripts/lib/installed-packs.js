@@ -94,6 +94,9 @@ function leerPaquetes({ packsDir, explicito } = {}) {
       out.errores.push({ archivo, motivo: `claves viejas y nuevas en conflicto: ${e.message}` });
       continue;
     }
+    // un paquete de sólo acciones extra (`extraActions` no vacía) puede no traer revisores, como en el cargador del pipeline
+    const soloAcciones = json && typeof json === 'object' && json.reviewers == null && Array.isArray(json.extraActions) && json.extraActions.length > 0;
+    if (soloAcciones) json = { ...json, reviewers: [] };
     if (!json || typeof json !== 'object' || !Array.isArray(json.reviewers)) {
       out.errores.push({ archivo, motivo: 'el manifiesto no tiene la lista «reviewers»' });
       continue;

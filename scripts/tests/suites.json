@@ -4651,6 +4651,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.14, tanda a: las acciones extra antes y después de un paso (tycon-pipeline/scripts/lib/extra-actions.js). La acción en su paquete, sólo los paquetes activos, cuándo corre (antes del Arranque, al cerrar un paso, antes del que sigue), «frena si falla», el freno de edición antes de Programar, qué es fallar, el contexto y la salida, el cambio de modo a mitad, el renglón del pedido, la guía, el ejemplo y `try`. Con los guiones reales en una casa de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/extra-actions.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-543: el modo sombra de los frenos nuevos (scripts/lib/shadow-mode.js). En sombra, un freno nuevo anota sin frenar; sin entrada en el perfil o con una mala, frena; seguridad, producción, firmas y los frenos de antes nunca entran; vencida sigue en sombra hasta que decide una persona. Un freno nuevo de guard-record.js sin soporte de sombra no pasa. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/shadow-mode.test.js",

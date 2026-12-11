@@ -384,6 +384,28 @@ function cmdSyncMode() {
   writeMarker(marker);
 }
 
+/**
+ * `marker.js extra-actions retry`: vuelve a correr las acciones extra de los momentos ya pasados que no salieron bien
+ * (lib/extra-actions.js), sin cerrar ni abrir pasos, e imprime el resultado de cada una. Sale 5 si una «frena si falla»
+ * sigue sin salir bien. El modo se sincroniza antes: corren las de la copia vigente.
+ */
+function cmdExtraActions(sub) {
+  if (sub !== 'retry') { console.error('marker.js extra-actions: uso: marker.js extra-actions retry'); process.exit(2); }
+  const marker = readMarker();
+  if (!marker) { console.error('marker.js extra-actions retry: no hay marker activo para esta sesión'); process.exit(1); }
+  if (marker.storyId && marker.stepScheme === 2) {
+    const s = require('./run-mode.js').sync(marker, { log: (l) => appendLog('gates.log', l) }).marker;
+    if (JSON.stringify(s.workMode || null) !== JSON.stringify(marker.workMode || null)) {
+      if (s.workMode) marker.workMode = s.workMode; else delete marker.workMode;
+      marker.stepsPending = s.stepsPending;
+      writeMarker(marker);
+    }
+  }
+  const r = require('./extra-actions.js').retry({ marker, log: (l) => appendLog('gates.log', l) });
+  process.stdout.write(`${r.lineas.join('\n')}\n`);
+  if (r.frenadas) process.exit(5);
+}
+
 // DODRT-C5.1 — ¿la story del marker toca UI? Si sí, el check `dod` NO se puede marcar
 // manual: exige un run-check con Playwright (evidencia por-AC, no falseable). Sin esto, una UI
 // podría declararse «probada en runtime» sin correr el E2E.
@@ -1024,5 +1046,5 @@ function cmdRethink(argv) {
 module.exports = {
   cmdSnapshotIter, planSigueAprobado, cmdStartStep, cmdSetBatch, cmdApproveMockup, cmdSetSize, cmdSetModels, cmdSetEffort,
   cmdMarkModelsWarned, withBodyStatus, cmdUpdateStoryStatus, frenarDoneSinMatriz, cmdUpdatePipelineStatus, cmdSyncMode,
-  cmdResumeAutonomy, cmdStorySkillBypass, cmdRethink, cmdReanchorBase,
+  cmdResumeAutonomy, cmdStorySkillBypass, cmdRethink, cmdReanchorBase, cmdExtraActions,
 };

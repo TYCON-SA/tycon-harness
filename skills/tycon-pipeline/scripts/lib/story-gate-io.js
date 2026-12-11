@@ -718,9 +718,18 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
     // por la ruta real: un enlace dentro del repo de la corrida que lleva a otro repo no lo vuelve del repo de la corrida
     grupo = grupoDelArchivo({ abs, real: realFilePath, marker, deps: grupoDeps || {} });
   }
+  // la acción extra «frena si falla» de antes de Programar que no salió bien (lib/extra-actions.js): del resumen del modo
+  // en el marcador y de `extra-actions.json` de la carpeta de la ejecución, sin git. Sin modo, nada, como hoy
+  let extraActionStop = null;
+  if (conHistoria && marker.workMode && marker.workMode.acciones) {
+    try {
+      if (require('./steps.js').isPending(marker, 'implement')) extraActionStop = require('./extra-actions.js').pendingStop({ marker, paso: 'implement', momento: 'before' });
+    } catch (e) { extraActionStop = { ref: null, nombre: '(no pude leerla)', motivo: `no pude leer las acciones extra (${String(e.message).split('\n')[0]})` }; }
+  }
   const hipotetico = (isHarness) => gate.computeStoryGate({
     filePath: abs, stateDir, homeDir: os.homedir(), repoRoot: '/__unknown__', repoHasTycon: true, repoHasStories: true,
     marker, adhoc, isHarness, realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, riesgoAlto, listGateEnabled, batchList, grupo,
+    extraActionStop,
   });
   let pre = hipotetico(false);
   let esDelArnes = false;
@@ -734,7 +743,7 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
     // el tope en un repo del arnés se reevalúa como tal: con `isHarness: false`, un clon sin `.tycon/` dejaría pasar
     verdict = gate.computeStoryGate({
       filePath: abs, stateDir, homeDir: os.homedir(), ...repo, marker, adhoc, isHarness: esDelArnes,
-      realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, listGateEnabled, batchList, grupo,
+      realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, listGateEnabled, batchList, grupo, extraActionStop,
       gateEnabled: gateEnabledForRepo(repo.repoRoot),
     });
   }

@@ -108,6 +108,10 @@ reviewer answers `✅ OK`). If your repo has a lot of non-web Python, narrow it:
 `surface` says which files make it run again on each review round; `depth` (`lean`, `standard`, `deep`) says how
 expensive the model that runs it is.
 
+**Extra actions.** A pack can bring, in `extraActions`, commands that a work mode runs before or after a step (notify
+another system, log the step). A pack with only actions needs no reviewers. How to write them, when they run and what
+counts as a failure: [extra-actions.en.md](extra-actions.en.md).
+
 **A reviewer that compares against other repos** (for example, sibling projects of yours) declares them in the
 manifest's `siblings` (`[{ "path": "Product/Repo", "name": "Repo" }]`, paths relative to the repos root). The harness
 does not search for them: it checks whether each one is at its expected path. In the `validacion` group the `prompt`
