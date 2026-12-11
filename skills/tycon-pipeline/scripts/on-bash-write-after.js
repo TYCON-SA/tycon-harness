@@ -118,7 +118,7 @@ if (require.main === module && require('worker_threads').isMainThread) {
   try { reloj = require('./lib/gate-clock.js'); } catch { reloj = null; }
   if (reloj) {
     reloj.vigilar({ archivo: __filename, segundos: reloj.segundosDelReloj(process.env.TYCON_BASH_WRITE_AFTER_TIMEOUT_S, 50),
-      nombre: 'on-bash-write-after', que: 'el control de lo que escribió el comando', siCae: 'pasa' });
+      nombre: 'on-bash-write-after', que: 'el control de lo que escribió el comando', siCae: 'pasa', despuesDelComando: true });
     return;
   }
 }

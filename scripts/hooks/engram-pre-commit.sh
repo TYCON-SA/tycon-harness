@@ -53,8 +53,8 @@ log() {
 # ── El reloj propio del freno: si no alcanza a decidir en su tope (50 s, TYCON_ENGRAM_HOOK_TIMEOUT_S, de 1 a 50), se
 # corta solo, frena (sale 2) y lo anota en hook-errors.log. Sin él, la herramienta lo cortaría a los 600 s y el commit
 # correría sin la memoria sincronizada. El mismo reloj que safety-guard-pre.sh: un proceso de fondo duerme el tope y, si
-# el freno sigue siendo él, le manda TERM y corta lo que lanzó (lo trabado); la trampa de TERM sale 2. Sin `ps` (Git
-# Bash), no hay reloj.
+# el freno sigue siendo él, le manda TERM y corta lo que lanzó (lo trabado); la trampa de TERM sale 2. Se arma sólo
+# para un commit (más abajo, al leer la entrada). Sin `ps` ni /proc, o sin `pgrep`, no hay corte.
 EP_CLOCK_S="${TYCON_ENGRAM_HOOK_TIMEOUT_S:-50}"
 if ! [[ "$EP_CLOCK_S" =~ ^[1-9][0-9]?$ ]] || (( EP_CLOCK_S > 50 )); then EP_CLOCK_S=50; fi
 ep_clock_fired() {
@@ -66,7 +66,6 @@ ep_clock_fired() {
   echo "⛔ TYCON engram-pre-commit no alcanzó a decidir (no contestó en ${EP_CLOCK_S} s): el comando no corrió. Reintentalo; si se repite, decíselo a la persona." >&2
   exit 2
 }
-trap 'ep_clock_fired' TERM
 # cómo se ve el freno en la lista de procesos; sin `ps` (algunos contenedores), su línea de /proc
 ep_identity() {
   local s
@@ -74,23 +73,30 @@ ep_identity() {
   if [[ -z "$s" && -r "/proc/$1/cmdline" ]]; then s="$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)"; fi
   printf '%s' "$s"
 }
-_ep_pid=$$
-( (
-  _ep_id="$(ep_identity "$_ep_pid")"
-  [[ "$_ep_id" == *engram-pre-commit.sh* ]] || exit 0
-  sleep "$EP_CLOCK_S"
-  # el número del proceso pudo pasar a otro: sólo se corta si sigue siendo este freno
-  _ep_now="$(ep_identity "$_ep_pid")"
-  [[ -n "$_ep_now" && "$_ep_now" == "$_ep_id" ]] || exit 0
-  # lo trabado son los hijos de antes del TERM: los que lance la trampa (la fecha, la carpeta del registro) no se tocan
-  _ep_kids="$(pgrep -P "$_ep_pid" 2>/dev/null)"
-  kill -TERM "$_ep_pid" 2>/dev/null
-  _ep_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do _ep_tree "$c"; kill -KILL "$c" 2>/dev/null; done; }
-  for _ep_c in $_ep_kids; do _ep_tree "$_ep_c"; kill -KILL "$_ep_c" 2>/dev/null; done
-) </dev/null >/dev/null 2>&1 & ) </dev/null >/dev/null 2>&1
+ep_armar_reloj() {
+  # la trampa va con el reloj: sin reloj (un comando que no es un commit), un TERM de afuera no es «no alcanzó a decidir»
+  trap 'ep_clock_fired' TERM
+  _ep_pid=$$
+  ( (
+    _ep_id="$(ep_identity "$_ep_pid")"
+    [[ "$_ep_id" == *engram-pre-commit.sh* ]] || exit 0
+    sleep "$EP_CLOCK_S"
+    # el número del proceso pudo pasar a otro: sólo se corta si sigue siendo este freno
+    _ep_now="$(ep_identity "$_ep_pid")"
+    [[ -n "$_ep_now" && "$_ep_now" == "$_ep_id" ]] || exit 0
+    # lo trabado son los hijos de antes del TERM: los que lance la trampa (la fecha, la carpeta del registro) no se tocan
+    _ep_kids="$(pgrep -P "$_ep_pid" 2>/dev/null)"
+    kill -TERM "$_ep_pid" 2>/dev/null
+    _ep_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do _ep_tree "$c"; kill -KILL "$c" 2>/dev/null; done; }
+    for _ep_c in $_ep_kids; do _ep_tree "$_ep_c"; kill -KILL "$_ep_c" 2>/dev/null; done
+  ) </dev/null >/dev/null 2>&1 & ) </dev/null >/dev/null 2>&1
+}
 
 INPUT=$(cat 2>/dev/null) || INPUT=""
 log "invoked | stdin-len=${#INPUT}"
+# el reloj se arma sólo si la entrada nombra un commit: este gancho corre en cada comando, y sólo le compete el commit.
+# Sin esto, cada comando dejaba un proceso dormido hasta el tope. Una entrada que nunca se cierra queda sin reloj
+case "$INPUT" in *commit*) ep_armar_reloj ;; esac
 
 # ── Leer JSON sin depender de `jq` ──────────────────────────────────────────────
 # Leer el comando con `jq` solo dejaría el comando VACÍO sin `jq`: «no era un commit», y

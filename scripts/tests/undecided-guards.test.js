@@ -132,3 +132,36 @@ for (const b of BRAKES) {
     assert.match(l.log(), new RegExp(`${b.name}[^\\n]*FRENÓ POR FALLA`), `${b.name}: queda anotado\n${l.log()}`);
   });
 }
+
+// 🔴 Falla con (revisión de Fable de T-672): on-bash-write-after corre DESPUÉS del comando; si su reloj vence, el aviso
+// decía «el comando no corrió. Reintentalo», y el agente podía repetir un empuje o un commit que ya habían corrido.
+test('DespuesDelComando_AlVencer_DiceQueYaCorrio @fix-T-672', (t) => {
+  const l = clockLab(t);
+  const r = l.run(BRAKES.find((b) => b.name === 'on-bash-write-after'));
+  assert.strictEqual(r.code, 2, r.err);
+  assert.doesNotMatch(r.err, /no corrió|[Rr]eintentalo/, `no invita a repetir el comando\n${r.err}`);
+  assert.match(r.err, /ya corrió/, `dice que el comando ya corrió\n${r.err}`);
+  assert.match(r.err, /no lo repitas/i, r.err);
+});
+
+// 🔴 Falla con (revisión de Fable de T-672): el gancho de engram corre en cada comando y armaba su reloj antes de saber si
+// era un commit: cada comando dejaba un proceso dormido hasta el tope. Ahora lo arma sólo para un commit.
+test('Engram_RelojSoloParaUnCommit @fix-T-672', { skip: process.platform === 'win32' ? 'el reloj de consola se mira con ps' : false }, (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engram-reloj-')));
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home);
+  // un tope que no usa nadie más en la máquina, para reconocer el proceso dormido de este gancho
+  const clock = '43';
+  const sleepers = () => spawnSync('pgrep', ['-f', `^sleep ${clock}$`], { encoding: 'utf8', windowsHide: true }).stdout.split('\n').filter(Boolean);
+  t.after(() => { for (const p of sleepers()) { try { process.kill(Number(p), 'SIGKILL'); } catch (_) { /* ya no está */ } } fs.rmSync(dir, { recursive: true, force: true }); });
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_ENGRAM_HOOK_TIMEOUT_S: clock, ENGRAM_HOOK_LOG: path.join(dir, 'engram.log') };
+  for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'NODE_TEST_CONTEXT']) delete env[k];
+  const run = (command) => spawnSync('bash', [path.join(ROOT, 'scripts/hooks/engram-pre-commit.sh')],
+    { input: JSON.stringify({ tool_name: 'Bash', cwd: dir, tool_input: { command } }), encoding: 'utf8', env, cwd: dir, timeout: 20000, windowsHide: true });
+  run('ls -la');
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  assert.deepStrictEqual(sleepers(), [], 'un comando que no es un commit no deja un proceso dormido');
+  run('git commit -m "algo"');
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  assert.ok(sleepers().length >= 1, 'un commit arma el reloj');
+});
