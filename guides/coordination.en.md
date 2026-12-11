@@ -947,6 +947,10 @@ through, in a multi-repo lane too. If it does not recognize the runner, or the s
 writes down the green run and says so: «no pude saber cuántas pruebas corrió». A suite from another folder that runs and
 passes still counts.
 
+**Green is not ready to save.** With the tests green, `adhoc test` dry-runs the commit checks on the change. If they
+stop it, it still records the green run, says «las pruebas pasaron, pero…» with the reason and exits 1. Fix it before
+asking for reviewers, because fixing it afterwards changes what was reviewed.
+
 **A foreign save, while the lane waits for its reviewers, asks for the click.** While a high-risk short path waits for its
 reviewers and the pass, the session saves nothing, not in another repo or another worktree either. If what it saves is
 not part of the lane and can be seen whole, the brake writes down the request and gives the session `marker.js adhoc

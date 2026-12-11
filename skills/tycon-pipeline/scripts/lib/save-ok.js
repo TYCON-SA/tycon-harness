@@ -305,8 +305,12 @@ function sinMarcasDeNoMirar(repo, env) {
   return ls.ok && !ls.crudo.split('\0').some((e) => e && (/^[a-z]/.test(e) || e[0] === 'S'));
 }
 
-/** La huella de un repo: `{ repo, rama, base, arbol }` (`base` null si `origin/main` no se resuelve; `error` si no se pudo). */
-function huella(repo) {
+/**
+ * La huella de un repo: `{ repo, rama, base, arbol }` (`base` null si `origin/main` no se resuelve; `error` si no se pudo).
+ * Con `{ conPapeleo: true }`, `arbol` es el del commit entero, papeleo incluido: lo que mira el gancho pre-commit.
+ */
+function huella(repo, opciones) {
+  const conPapeleo = !!(opciones && typeof opciones === 'object' && opciones.conPapeleo === true);
   const rama = git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']);
   const base = git(repo, ['rev-parse', '--verify', '--quiet', `${BASE}^{commit}`]);
   const gitDir = git(repo, ['rev-parse', '--absolute-git-dir']);
@@ -335,7 +339,7 @@ function huella(repo) {
       const rm = git(repo, ['update-index', '--force-remove', '-z', '--stdin'], env, anidados.rutas.map((f) => `${f}\0`).join(''));
       if (!rm.ok) return falla('update-index', rm);
     }
-    const arbol = arbolSinPapeleo(repo, env);
+    const arbol = conPapeleo ? arbolEntero(repo, env) : arbolSinPapeleo(repo, env);
     if (arbol.error) return falla(arbol.paso, arbol);
     return { repo, rama: rama.out, base: base.ok && base.out ? base.out : null, arbol: arbol.out, cabeza: tieneHead ? head.out : null };
   } finally {
@@ -356,6 +360,12 @@ function reposAnidadosNuevos(repo, env, tieneHead) {
   if (!lt.ok) return { error: true, paso: 'ls-tree', err: lt.err };
   const enHead = new Set(lt.crudo.split('\0').filter((e) => e.startsWith('160000 ')).map((e) => e.slice(e.indexOf('\t') + 1)));
   return { rutas: enlaces.filter((r) => !enHead.has(r)) };
+}
+
+// El árbol del índice aparte `env`, tal cual: `{ out }` o `{ error, paso, err }`.
+function arbolEntero(repo, env) {
+  const arbol = git(repo, ['write-tree'], env);
+  return arbol.ok ? { out: arbol.out } : { error: true, paso: 'write-tree', err: arbol.err };
 }
 
 // El árbol del índice aparte `env`, sin el papeleo: `{ out }` o `{ error, paso, err }`.
@@ -510,14 +520,16 @@ const ultimas = (texto, max = 1200) => {
  * hacía falta. Si el árbol cambió igual, el ok nacería vencido y no se firma. Colgados o sin poder correrlos, tampoco:
  * no poder mirar no es verde. `{ codigo: 0 }` o `{ codigo: 2, motivo }`. `para`: 'firma' (el ok de guardar) o 'pedido'
  * (el cierre de «Preparar el pull request», que toma la foto del pedido): cambia sólo lo que el motivo dice que hay que hacer.
+ * Con 'revision', `volver` reemplaza el «volvé a lanzar» del motivo.
  */
-function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', story = null }) {
+function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', story = null, volver: volverPedido = null }) {
   const pedido = para === 'pedido';
   // 'revision': antes de lanzar los revisores o el pase (lib/commit-checks-first.js). Mira todo el disco, como la foto
   // del pedido: lo que se revisa es el cambio entero, no lo preparado
   const revision = para === 'revision';
+  // `volver` cambia qué hacer después en una revisión que no se lanza sino que cierra un paso (commit-checks-first.js)
   const volver = pedido ? 'commiteá lo regenerado y volvé a cerrar «Preparar el pull request»'
-    : revision ? 'volvé a lanzar' : 'volvé a pedir la firma';
+    : revision ? (volverPedido || 'volvé a lanzar') : 'volvé a pedir la firma';
   const vencido = pedido ? 'la foto del pull request nacería vieja'
     : revision ? 'lo revisado no sería lo que se guarda' : 'el ok nacería vencido';
   const limite = Date.now() + timeoutMs;
