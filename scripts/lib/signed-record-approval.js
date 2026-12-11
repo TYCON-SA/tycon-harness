@@ -20,7 +20,8 @@
  *   · reemplazarSinCuadro(...): la firma de nuevo con el cuadro en el lugar de la del pedido que no lo traía (T-464); la
  *     usan los escritores por skills/tycon-pipeline/scripts/lib/signed-record-resign.js, que lee el archivo y la base.
  *
- * Sin dependencias fuera del arnés: sólo `crypto` y el catálogo de las firmas (signatures.js, que no carga nada).
+ * Sin dependencias fuera del arnés: sólo `crypto` y el catálogo de las firmas (signatures.js, que no carga nada). La fase
+ * del portón del modo (work-mode-gate.js) se carga sólo al mirar una ruta de `.tycon/work-mode-choices/`.
  */
 const crypto = require('crypto');
 const { isId } = require('./signatures.js');
@@ -74,13 +75,32 @@ const CATALOGO = Object.freeze([
   // manual nombra la firma que la escribió, y vale cualquiera del catálogo de las firmas
   { nombre: 'approvals', patron: /(?:^|\/)\.advisors\/pipeline-runs\/[^/]+\/approvals\.jsonl$/i,
     mira: (l) => Boolean(l) && l.tipo === 'manual', firmas: (l, firma) => (isId(firma) ? [firma] : []) },
+  // el registro del modo de trabajo (work-mode-choice.js): uno por elección; el de un proceso sin persona no
+  // lleva cuadro. Cuenta sólo con el portón del modo en aviso o en freno (work-mode-gate.js): apagado, nada cambia
+  { nombre: 'work-mode-choices', patron: /^\.tycon\/work-mode-choices\/[^/]+\.json$/i, entero: true, delModo: true,
+    mira: (l) => Boolean(l) && l.como !== 'sin-persona', firmas: () => ['work-mode'] },
 ]);
 
 const sinBarras = (ruta) => String(ruta || '').replace(/\\/g, '/').replace(/^\.\//, '');
-/** La entrada del catálogo de una ruta relativa a la raíz del repo, o null si no lleva cuadro. */
-function entradaDe(ruta) {
+// la fase del portón del modo: la que pasa quien llama (el portón, con su opción de las pruebas) o la de la fecha. Si su
+// biblioteca no carga, la carpeta del modo cuenta (como en freno) y se dice: un control que no se pudo medir no se apaga
+let avisoDeFase = false;
+function faseDelModo(o) {
+  if (o && o.fase) return o.fase;
+  try { return require('./work-mode-gate.js').faseDe(); } catch (e) {
+    if (!avisoDeFase) { avisoDeFase = true; process.stderr.write(`⚠️ signed-record-approval: no cargó work-mode-gate.js (${(e && e.code) || (e && e.message) || e}): la carpeta del modo de trabajo se mira como en freno\n`); }
+    return 'freno';
+  }
+}
+/**
+ * La entrada del catálogo de una ruta relativa a la raíz del repo, o null si no lleva cuadro. La del modo de trabajo
+ * cuenta sólo con la fase del portón del modo en aviso o en freno (`o.fase`, o la de su fecha).
+ */
+function entradaDe(ruta, o) {
   const r = sinBarras(ruta);
-  return CATALOGO.find((e) => e.patron.test(r)) || null;
+  const e = CATALOGO.find((x) => x.patron.test(r)) || null;
+  if (e && e.delModo && faseDelModo(o) === 'apagado') return null;
+  return e;
 }
 
 /**
@@ -148,8 +168,8 @@ function aprobacionesEnTexto(texto) {
  *   · aprobacionesDeLaBase: los ids que ya aparecen en el historial de la base (un cuadro no se usa dos veces);
  *   · delPedido: por id, las {firma, aprobada_en} de las líneas nuevas del pedido (las de una misma acción comparten id).
  */
-function verificar({ ruta, texto, aprobacionesDeLaBase = new Set(), delPedido = new Map() } = {}) {
-  const e = entradaDe(ruta);
+function verificar({ ruta, texto, aprobacionesDeLaBase = new Set(), delPedido = new Map(), fase } = {}) {
+  const e = entradaDe(ruta, { fase });
   if (!e) return { ok: true, fuera: true };
   let l;
   try { l = JSON.parse(String(texto)); } catch (_) { return { ok: false, motivo: 'no es JSON: no es una constancia' }; }

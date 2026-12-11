@@ -394,6 +394,40 @@ test('T-445C6 OwnerAway_Status_UnaFirmaTambienEsPresencia @t-445 — su firma po
 // la hora en owner-typed.json («presente: escribió hace 0 minutos») y borraba la marca de ausente: con el dueño dormido,
 // las sesiones abrían cuadros que nadie contestaba. Lo mismo con un cron, el mensaje de otra sesión o un aviso.
 
+// 🔴 Falla con: la firma se medía con la hora del renglón (cuando la sesión usó la aprobación), no con la del click o el
+// mensaje del dueño: un click de antes de irse, usado tarde, borraba la marca puesta en el medio (T-766).
+test('FirmaUsadaTarde_CuentaLaHoraDelClick_NoLaDelUso @T-766', (t) => {
+  const L = lab(t);
+  const renglon = (via, ts, aprobada) => fs.appendFileSync(path.join(L.estado, 'gates.log'), `${JSON.stringify({ ts: new Date(ts).toISOString(), name: 'extra-round-signed', status: 'ok', via, sesion: 's1',
+    ...(aprobada === undefined ? {} : { aprobada_ts: aprobada === null ? null : typeof aprobada === 'string' ? aprobada : new Date(aprobada).toISOString() }) })}\n`);
+  const min = 60000;
+  OA.set({ estado: L.estado, quien: 'coordinadora', frase: 'hasta mañana', ahora: T0 });
+  // el click fue a T0-2 min; la sesión lo usó a T0+1 min
+  renglon('click', T0 + min, T0 - 2 * min);
+  assert.ok(OA.get({ estado: L.estado, ahora: T0 + 2 * min }).mark, 'el click de antes de la marca no la borra');
+  assert.strictEqual(OA.ultimaFirmaDelDueno(L.estado), T0 - 2 * min);
+  // sin la marca, el silencio se cuenta desde el click
+  const D = lab(t);
+  fs.copyFileSync(path.join(L.estado, 'gates.log'), path.join(D.estado, 'gates.log'));
+  OA.noteTyped({ estado: D.estado, ahora: T0 - 60 * min });
+  // a los 20 min y medio: 22 desde el click (ausente), 19 desde el uso
+  const st = OA.status({ estado: D.estado, ahora: T0 + 20 * min + 30000, minutes: 20, otras: false });
+  assert.strictEqual(st.away, true, st.reason);
+  // un click posterior a la marca, aunque se use más tarde, sí la borra
+  renglon('mensaje', T0 + 10 * min, T0 + 5 * min);
+  assert.strictEqual(OA.get({ estado: L.estado, ahora: T0 + 11 * min }).mark, null);
+  assert.match(L.renglones().pop().motivo, /firma del dueño.*mensaje/);
+  // sin hora del click (un renglón de antes, la ventana, la terminal) o con una ilegible o posterior al uso: la del renglón
+  for (const aprobada of [undefined, null, 'no es hora', T0 + 30 * min]) {
+    const M = lab(t);
+    OA.set({ estado: M.estado, quien: 'c', frase: 'me voy', ahora: T0 });
+    fs.appendFileSync(path.join(M.estado, 'gates.log'), `${JSON.stringify({ ts: new Date(T0 + min).toISOString(), name: 'extra-round-signed', status: 'ok', via: 'click',
+      ...(aprobada === undefined ? {} : { aprobada_ts: typeof aprobada === 'number' ? new Date(aprobada).toISOString() : aprobada }) })}\n`);
+    assert.strictEqual(OA.get({ estado: M.estado, ahora: T0 + 2 * min }).mark, null, `aprobada_ts=${aprobada}: cuenta la hora del renglón`);
+    assert.strictEqual(OA.ultimaFirmaDelDueno(M.estado), T0 + min);
+  }
+});
+
 test('PulsoProgramado_NoCuentaComoTipeado_NiBorraLaMarca @t-pulso-ausente — el despertador, un cron, otra sesión o un aviso no son el dueño; su mensaje sí', (t) => {
   const L = lab(t);
   const SID = 'ses-coord';

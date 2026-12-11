@@ -39,6 +39,7 @@
  * Línea de comandos (sólo lee):
  *   node scripts/lib/work-mode-choice.js pr-line --repo <repo> [--base <ref>]   el renglón del pedido; sale 1 sin registro
  */
+if (require.main === module) { try { require('./node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -149,34 +150,49 @@ function ausente(casa, ahora) {
 }
 const AUSENTE = 'la persona no está (marca owner-away): no se arma el cuadro; corre el predeterminado, sin persona presente';
 
+/**
+ * Los modos que ofrece el cuadro: los activos, o sólo los de `o.modos` (ids) si viene la lista (`choose`, con el núcleo
+ * de datos tocado).
+ */
+function ofrecidos(activos, o) {
+  return Array.isArray(o.modos) ? activos.filter((m) => o.modos.includes(m.id)) : activos;
+}
+
 function askFor(o = {}) {
   if (!on(o)) return null;
   const casa = casaDe(o);
   const sesion = sesionDe(o);
-  const { activos } = modosDe(o.tree);
-  if (activos.length < 2) return { sinModos: true, motivo: POCOS(activos.length) };
+  const activos = ofrecidos(modosDe(o.tree).activos, o);
+  if (activos.length < 2 && !Array.isArray(o.modos)) return { sinModos: true, motivo: POCOS(activos.length) };
+  if (!activos.length) return { sinModos: true, motivo: 'ningún modo activo cumple lo que pide el cambio: no hay nada que ofrecer' };
   if (!sesion) return { sinPersona: 'proceso', motivo: 'sin sesión no hay quién haga click: no se arma el cuadro; corre el predeterminado, sin persona presente' };
-  if (ausente(casa, ahoraDe(o))) return { sinPersona: 'owner-away', motivo: AUSENTE };
+  // `presente`: quien corre `choose` está ahí, aunque la marca de ausente siga puesta
+  if (o.presente !== true && ausente(casa, ahoraDe(o))) return { sinPersona: 'owner-away', motivo: AUSENTE };
   const tanda = o.tanda == null ? null : String(o.tanda);
   const historia = o.historia == null ? null : String(o.historia);
   const cambio = o.cambio || (o.repo ? ramaDe(o.repo) : null);
   const codigo = sha(sra().canonico({ modos: activos.map((m) => [m.id, m.name]), cambio, tanda, historia, sesion })).slice(0, 12);
   const sello = `modo de trabajo · sesión ${sesion} · código ${codigo}`;
   const objeto = historia ? `la historia ${historia}${tanda ? `, tanda ${tanda}` : ''}` : `el cambio ${cambio}`;
-  const pregunta = `¿Con qué modo de trabajo va ${objeto}? Queda registrado con el cambio. (${sello})`;
+  const porque = o.porque ? ` ${una(o.porque, 240)}.` : '';
+  const pregunta = `¿Con qué modo de trabajo va ${objeto}?${porque} Queda registrado con el cambio. (${sello})`;
   return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos) }], pregunta, sello };
 }
 
 // --- los clicks ------------------------------------------------------------------------------------------------------
 
 const usada = (casa, id) => fs.existsSync(path.join(oa().carpeta(casa), 'usadas', id));
-const fresca = (r, ahora) => { const edad = ahora - Date.parse(r.ts); return edad >= 0 && edad <= VENCE_MIN * 60000; };
+const fresca = (r, ahora, min = VENCE_MIN) => { const edad = ahora - Date.parse(r.ts); return edad >= 0 && edad <= min * 60000; };
+// la elección de una tarea que espera sesión con su ficha (work-priority.js) vale lo que vale la ficha: 12 horas
+const VENCE_TAREA_MIN = 12 * 60;
+const wp = () => require('./work-priority.js');
+const tareaConFicha = (casa, id) => /^[0-9a-f]{12}$/.test(String(id || '')) && fs.existsSync(path.join(wp().tareasDir(casa), `${id}.json`));
 
-/** El click más nuevo, sin usar y de los últimos 30 minutos, de `sesion` en la pregunta `pregunta`. */
-function clickDe(casa, sesion, pregunta, ahora) {
+/** El click más nuevo, sin usar y de los últimos `ventanaMin` minutos (30 si no se dice), de `sesion` en la pregunta `pregunta`. */
+function clickDe(casa, sesion, pregunta, ahora, ventanaMin = VENCE_MIN) {
   let rs = [];
   try { rs = oa().leerSesion(casa, sesion); } catch (_) { rs = []; }
-  return rs.filter((r) => r.sesion === sesion && r.tipo === 'modo' && r.pregunta === pregunta && typeof r.respuesta === 'string' && fresca(r, ahora) && !usada(casa, r.id))
+  return rs.filter((r) => r.sesion === sesion && r.tipo === 'modo' && r.pregunta === pregunta && typeof r.respuesta === 'string' && fresca(r, ahora, ventanaMin) && !usada(casa, r.id))
     .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts))[0] || null;
 }
 
@@ -249,7 +265,9 @@ function primerCodigo(repo, base) {
 // --- escribir --------------------------------------------------------------------------------------------------------
 
 function escribir(repo, reg) {
-  const carpeta = path.join(repo, CARPETA);
+  return escribirEn(path.join(repo, CARPETA), reg);
+}
+function escribirEn(carpeta, reg) {
   const texto = JSON.stringify(reg);
   const destino = path.join(carpeta, require(path.join(LIB, 'signed-record-folder.js')).nombreDe(texto));
   fs.mkdirSync(carpeta, { recursive: true });
@@ -281,8 +299,9 @@ function record(o = {}) {
 
   let reg;
   let gastar = null;
-  const pend = pendientePath(casa, repo);
-  let pendiente = fs.existsSync(pend) ? leerJson(pend) : null;
+  // `sinPendiente` (choose, record-process): la elección pendiente de la coordinadora para esta carpeta no se lee ni se toca
+  const pend = o.sinPendiente === true ? null : pendientePath(casa, repo);
+  let pendiente = pend && fs.existsSync(pend) ? leerJson(pend) : null;
   // la propuesta sin persona vale mientras la persona siga ausente: si volvió antes de que arranque la sesión, se
   // descarta y la elección va por su cuadro
   if (pendiente && pendiente.sinPersona === true && !ausente(casa, ahora)) {
@@ -296,7 +315,7 @@ function record(o = {}) {
     const nota = `la coordinadora habría propuesto «${propuesto ? propuesto.name : una(pendiente.mode, 60)}»${pendiente.why ? `: ${una(pendiente.why, 200)}` : ''}`;
     reg = { ...vacio, modo: def.id, nombre: def.name, como: 'sin-persona', eligio: null, nota, sin_persona_por: 'owner-away', copia: def };
     gastar = { pendiente: pend };
-  } else if (pendiente || fs.existsSync(pend)) {
+  } else if (pend && (pendiente || fs.existsSync(pend))) {
     // los 30 minutos del click se midieron hasta el open, que dejó la pendiente con su hora: una sesión que tarda en
     // arrancar no pierde la elección. La pendiente la escribe sólo openChoice (la carpeta del estado no se toca a mano)
     const alAbrir = pendiente && Number.isFinite(Date.parse(pendiente.ts)) ? Date.parse(pendiente.ts) : ahora;
@@ -319,8 +338,9 @@ function record(o = {}) {
     const r = click || term;
     if (!r) return { ok: false, motivo: SIN_ELEGIR, sinClick: true };
     const texto = click ? click.respuesta : term.texto;
-    const modo = delNombre(activos, texto);
-    if (!modo) return { ok: false, motivo: `«${una(texto, 60)}» no es un modo activo: valen ${nombres(activos)}. Repetí el cuadro`, repetir: true };
+    const valen = ofrecidos(activos, o);
+    const modo = delNombre(valen, texto);
+    if (!modo) return { ok: false, motivo: `«${una(texto, 60)}» no es un modo de los que ofreció el cuadro: valen ${nombres(valen)}. Repetí el cuadro`, repetir: true };
     reg = { ...vacio, modo: modo.id, nombre: modo.name, como: click ? 'click' : 'terminal', eligio: devDe(repo), copia: modo };
     gastar = { click: r, via: click ? 'click' : 'terminal' };
   }
@@ -345,12 +365,20 @@ function record(o = {}) {
     if (!u.ok) return { ok: false, motivo: u.motivo };
   }
   let archivo;
-  try { archivo = escribir(repo, final); } catch (e) {
+  // `destino` (record-process): la carpeta donde lo deja, para que el guion lo sume a la rama que arma sin copia de trabajo
+  try { archivo = o.destino ? escribirEn(o.destino, final) : escribir(repo, final); } catch (e) {
     if (gastar && gastar.click) oa().devolver(casa, gastar.click);
     return { ok: false, motivo: `no pude escribir el registro del modo (${e.code || e.message})` };
   }
   if (gastar && gastar.pendiente) { try { fs.rmSync(gastar.pendiente, { force: true }); } catch (_) { /* la vuelve a ver la próxima entrada, ya gastada */ } }
-  return { ok: true, archivo, registro: final };
+  // la ficha de la prioridad (work-priority.js): la sesión es la que trabaja el cambio, que en `adhoc set --for-session`
+  // no es la que contestó el cuadro. Si no se puede escribir, el registro queda y se dice
+  let motivoFicha = null;
+  try {
+    const url = git(repo, ['remote', 'get-url', 'origin']);
+    wp().writeChange(casa, { origen: wp().originOf(url ? url.trim() : null), carpeta: repo, sesion: o.sesionDeTrabajo || final.sesion, reg: final, registro: path.basename(archivo) });
+  } catch (e) { motivoFicha = `no pude escribir la ficha de la prioridad (${e.code || e.message})`; }
+  return { ok: true, archivo, registro: final, ...(motivoFicha ? { motivo_ficha: motivoFicha } : {}) };
 }
 
 // --- leer ------------------------------------------------------------------------------------------------------------
@@ -422,29 +450,35 @@ function read(o = {}) {
 // --- el renglón del pedido -------------------------------------------------------------------------------------------
 
 const dos = (n) => String(n).padStart(2, '0');
-const fecha = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())} ${dos(d.getHours())}:${dos(d.getMinutes())}`; };
+// en UTC: la máquina que arma el pedido y la CI que lo compara pueden estar en zonas distintas
+const fecha = (iso) => { const d = new Date(iso); return `${d.getUTCFullYear()}-${dos(d.getUTCMonth() + 1)}-${dos(d.getUTCDate())} ${dos(d.getUTCHours())}:${dos(d.getUTCMinutes())} UTC`; };
 function quien(r) {
   if (r.como === 'propuesta') return `propuso la coordinadora, aprobó ${r.eligio || 'la persona'}`;
   if (r.como === 'sin-persona') return `predeterminado, sin persona presente (${r.sin_persona_por})`;
   return `eligió ${r.eligio || 'la persona'} (${r.como === 'terminal' ? 'terminal' : 'click'})`;
+}
+/** El renglón de un registro: el mismo texto en el pedido (`prLine`) y en el portón de CI (work-mode-gate.js). */
+const renglonDe = (r) => `Modo de trabajo${r.tanda == null ? '' : `, tanda ${r.tanda}`}: ${r.nombre}${r.copia && r.copia.priority === true ? ' (con prioridad)' : ''} · ${quien(r)} · ${fecha(r.en)}`;
+/** El vigente de cada tanda (el de `en` más reciente), ordenado por tanda. */
+function vigentesDe(aceptados) {
+  const porTanda = new Map();
+  for (const r of [...aceptados].sort((a, b) => Date.parse(a.en) - Date.parse(b.en))) porTanda.set(r.tanda, r);
+  return [...porTanda.keys()].sort((a, b) => String(a).localeCompare(String(b))).map((t) => porTanda.get(t));
 }
 
 /** El renglón del modo para el pedido: uno, o uno por tanda. `{ code: 0, lines }`, o `{ code: 1 }` sin registro aceptado. */
 function prLine(o = {}) {
   const { aceptados } = read({ ...o, tanda: undefined });
   if (!aceptados.length) return { code: 1, lines: ['Modo de trabajo: sin registro'] };
-  const porTanda = new Map();
-  for (const r of aceptados) porTanda.set(r.tanda, r);
-  const tandas = [...porTanda.keys()].sort((a, b) => String(a).localeCompare(String(b)));
+  const vig = vigentesDe(aceptados);
   const lines = [];
-  for (const t of tandas) {
-    const r = porTanda.get(t);
-    lines.push(`Modo de trabajo${t == null ? '' : `, tanda ${t}`}: ${r.nombre} · ${quien(r)} · ${fecha(r.en)}`);
+  for (const r of vig) {
+    lines.push(renglonDe(r));
     const sin = pasosQueNoTiene(r.copia);
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
     lines.push(...casillasQueNoTiene(r.copia));
   }
-  lines.push(...lineasDelNucleo({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o) }));
+  lines.push(...lineasDelNucleo({ repo: real(o.repo || process.cwd()), tandas: vig.map((r) => r.tanda), casa: casaDe(o) }));
   lines.push(...lineasDeControles({ repo: real(o.repo || process.cwd()), casa: casaDe(o) }));
   return { code: 0, lines };
 }
@@ -537,6 +571,133 @@ function lineasDelNucleo({ repo, tandas, casa }) {
   return out;
 }
 
+// --- un cambio de afuera, los procesos y los otros repos de la corrida --------------------------------------------------
+
+const faseActual = (o) => (o && o.fase) || require('./work-mode-gate.js').faseDe({ hoy: new Date(ahoraDe(o)).toISOString().slice(0, 10) });
+
+/**
+ * El núcleo de datos sobre lo que la rama cambia respecto de su base (source-signals.js): el primer archivo con
+ * una señal fuerte o sin detector, o `{ ciego }` si no se pudo medir. Sin hallazgo, null.
+ */
+function nucleoTocado(repo, base, o) {
+  const SS = require(path.join(LIB, 'source-signals.js'));
+  let senales = o.senales;
+  try { if (!senales) senales = SS.cargar({ repo, packsDir: o.packsDir }).senales; } catch (e) { return { ciego: `no pude cargar las señales de los paquetes (${e.message})` }; }
+  const mb = git(repo, ['merge-base', 'HEAD', base]);
+  if (!mb) return { ciego: `git merge-base con ${base} falló` };
+  const carril = { reason: 'elegir el modo de trabajo', maxFiles: 100000, files: [], bases: { [repo]: { sha: mb.trim(), traida: true } } };
+  let r;
+  try { r = SS.buscar(carril, senales, { repos: [repo], sinSeguir: true }); } catch (e) { return { ciego: e.message }; }
+  if (r.fallas && r.fallas.length) return { ciego: r.fallas[0] };
+  const h = (r.hallazgos || []).find((x) => x.strength === 'strong');
+  return h ? { archivo: h.file, says: h.says } : null;
+}
+
+/**
+ * El modo de un pedido que el portón frenó por no traer registro (un cambio desde la web, otra máquina o con los ganchos
+ * salteados). Lo corre una persona en una sesión parada en la rama del pedido: mide el núcleo de datos, arma el cuadro
+ * (sólo los modos con revisores si el cambio toca el núcleo) y, con el click ya dado, escribe el registro. Funciona con
+ * `LIVE` apagado. `{ ok, archivo, registro }`, `{ ok: false, motivo, cuadro }` (mostrar el cuadro y volver a correrlo) o
+ * `{ ok: false, motivo }`.
+ */
+function choose(o = {}) {
+  if (!o.repo) return { ok: false, motivo: 'falta --repo' };
+  const repo = real(o.repo);
+  const base = baseDe(repo, o.base);
+  if (!base) return { ok: false, motivo: o.base ? `la base ${o.base} no existe` : 'no encontré la base (origin/main, origin/master, main ni master)' };
+  const n = nucleoTocado(repo, base, o);
+  let modos = null;
+  let porque = null;
+  if (n) {
+    modos = modosDe(o.tree).activos.filter((m) => m.steps && m.steps.reviewers && m.steps.reviewers.on === true).map((m) => m.id);
+    porque = n.ciego
+      ? `No pude medir si el cambio toca de dónde sale un dato (${n.ciego}): sólo los modos con revisores`
+      : `El cambio toca ${n.archivo} (${n.says}): sólo los modos con revisores`;
+  }
+  const opciones = { ...o, repo, base, live: true, cambio: o.cambio || ramaDe(repo), modos, porque, presente: true, sinPendiente: true, presencia: { causa: null } };
+  const r = record(opciones);
+  if (r.ok || !r.sinClick) return r;
+  const c = askFor(opciones);
+  if (!c || !c.questions) return { ok: false, motivo: (c && c.motivo) || SIN_ELEGIR };
+  return { ok: false, motivo: `${SIN_ELEGIR}. Mostrá este cuadro tal cual y volvé a correr choose`, cuadro: c };
+}
+
+/**
+ * El registro sin persona de un proceso que abre un pedido (open-pr-per-finding.sh): el predeterminado, con
+ * `sin_persona_por: 'proceso'` y la rama `cambio` del pedido, escrito en la carpeta `destino` (el guion arma la rama sin
+ * copia de trabajo). En `apagado` no escribe nada. `{ ok, archivo }`, `{ ok: true, apagado: true }` o `{ ok: false, motivo }`.
+ */
+function recordProcess(o = {}) {
+  if (faseActual(o) === 'apagado') return { ok: true, apagado: true };
+  if (!o.repo || !o.cambio || !o.destino) return { ok: false, motivo: 'faltan --repo, --change o --to' };
+  return record({ ...o, live: true, sesion: null, presencia: { causa: 'proceso' }, sinPendiente: true });
+}
+
+/** ¿El repo tiene cambios propios en su rama? Cambios sin commitear, o commits sobre su base. */
+function cambiosPropios(repo, base) {
+  const estado = git(repo, ['status', '--porcelain']);
+  if (estado == null) return true;
+  if (estado.trim()) return true;
+  const b = baseDe(repo, base);
+  if (!b) return true;
+  const n = git(repo, ['rev-list', '--count', `${b}..HEAD`]);
+  return n == null ? true : Number(n.trim()) > 0;
+}
+
+/**
+ * Copia a `repo` los registros que acepta `read` en el repo de la corrida `from` (tal cual, con su cuadro) y los commitea
+ * en la rama de `repo`: el portón de cada pedido mira sólo su repo. No escribe registros nuevos. `{ code: 0|1, motivo,
+ * copiados }`: 1 si un archivo con el mismo nombre y otro contenido ya está (no se pisa).
+ */
+function copyTo(o = {}) {
+  if (faseActual(o) === 'apagado') return { code: 0, motivo: 'los modos todavía están apagados: no se copia nada', copiados: [] };
+  if (!o.from || !o.repo) return { code: 2, motivo: 'faltan --from o --repo', copiados: [] };
+  const desde = real(o.from);
+  const hacia = real(o.repo);
+  if (desde === hacia) return { code: 0, motivo: 'es el mismo repo', copiados: [] };
+  if (!cambiosPropios(hacia, o.base)) return { code: 0, motivo: `${hacia} no tiene cambios propios en su rama: no recibe el registro`, copiados: [] };
+  // el commit va en la rama de trabajo del otro repo, nunca en una compartida ni con la cabeza suelta
+  const rama = ramaDe(hacia);
+  if (!rama || rama === 'HEAD' || COMPARTIDAS.test(rama)) return { code: 1, motivo: `${hacia} está en ${rama && rama !== 'HEAD' ? `la rama ${rama}` : 'un commit suelto'}: el registro va en la rama de trabajo del pedido, no lo commiteo ahí`, copiados: [] };
+  const casa = casaDe(o);
+  // una carpeta que no está es «nada que copiar»; una que no se puede leer, o registros que esta máquina rechaza, no:
+  // el otro repo se quedaría sin registro y su portón lo frenaría después
+  const carpetaDesde = path.join(desde, CARPETA);
+  if (fs.existsSync(carpetaDesde)) {
+    try { fs.readdirSync(carpetaDesde); } catch (e) { return { code: 1, motivo: `no pude leer ${carpetaDesde} (${e.code || e.message})`, copiados: [] }; }
+  }
+  const deLaRama = archivosDeLaRama(desde, o.base);
+  const rechazados = deLaRama.map((f) => ({ f, m: rechazo(leerJson(f), casa) })).filter((x) => x.m);
+  if (rechazados.length) return { code: 1, motivo: `no copio registros que esta máquina no acepta: ${rechazados.map((x) => `${path.basename(x.f)} (${x.m})`).join('; ')}`, copiados: [] };
+  const aceptados = deLaRama;
+  const copiados = [];
+  const porCommitear = [];
+  for (const f of aceptados) {
+    const texto = fs.readFileSync(f, 'utf8');
+    const rel = path.join(CARPETA, path.basename(f)).split(path.sep).join('/');
+    const destino = path.join(hacia, CARPETA, path.basename(f));
+    if (fs.existsSync(destino)) {
+      if (fs.readFileSync(destino, 'utf8') !== texto) return { code: 1, motivo: `${destino} ya existe con otro contenido: no lo piso`, copiados };
+      // el mismo archivo que un intento anterior dejó sin commitear: se commitea ahora
+      const estado = git(hacia, ['status', '--porcelain', '--', rel]);
+      if (estado == null) return { code: 1, motivo: `git no dijo si ${rel} está commiteado en ${hacia}`, copiados };
+      if (estado.trim()) porCommitear.push(rel);
+      continue;
+    }
+    fs.mkdirSync(path.dirname(destino), { recursive: true });
+    fs.writeFileSync(destino, texto, { flag: 'wx' });
+    copiados.push(rel);
+    porCommitear.push(rel);
+  }
+  if (porCommitear.length) {
+    if (git(hacia, ['add', '--', ...porCommitear]) == null) return { code: 1, motivo: 'git add de los registros copiados falló', copiados };
+    if (git(hacia, ['commit', '-q', '-m', 'chore(modo): el registro del modo de trabajo de la ejecución', '--', ...porCommitear]) == null) return { code: 1, motivo: 'el commit de los registros copiados falló', copiados };
+  }
+  return { code: 0, motivo: porCommitear.length ? `commiteados ${porCommitear.length}` : 'nada nuevo que copiar', copiados };
+}
+// las ramas compartidas: el registro copiado no se commitea ahí
+const COMPARTIDAS = /^(main|master|dev|release\/.+)$/;
+
 // --- la coordinadora -------------------------------------------------------------------------------------------------
 
 /**
@@ -577,12 +738,16 @@ function proposeModes(o = {}) {
   return { ok: true, cuadros, tareas };
 }
 
-/** La propuesta de la tarea y el click del dev en su pregunta (de los últimos 30 minutos, sin usar). */
+/**
+ * La propuesta de la tarea y el click del dev en su pregunta (sin usar). Vale 30 minutos; 12 horas si la tarea espera
+ * con su ficha de prioridad (la ventana la deja `openChoice` en la pendiente: `ventana_min`).
+ */
 function propuestaElegida(casa, pendiente, ahora) {
   if (!pendiente || !/^[0-9a-f]{12}$/.test(String(pendiente.tarea || ''))) return { ok: false, motivo: NO_TAREA };
   const propuesta = leerJson(path.join(estadoModos(casa), 'proposals', `${pendiente.tarea}.json`));
   if (!propuesta || propuesta.sesion !== pendiente.coordinadora) return { ok: false, motivo: NO_TAREA };
-  const click = clickDe(casa, propuesta.sesion, propuesta.pregunta, ahora);
+  const ventana = pendiente.ventana_min === VENCE_TAREA_MIN ? VENCE_TAREA_MIN : VENCE_MIN;
+  const click = clickDe(casa, propuesta.sesion, propuesta.pregunta, ahora, ventana);
   return click ? { ok: true, propuesta, click } : { ok: false, motivo: NO_TAREA };
 }
 
@@ -595,11 +760,14 @@ function openChoice(o = {}) {
   const casa = casaDe(o);
   const ahora = ahoraDe(o);
   if (!o.cwd) return { ok: false, motivo: 'falta la carpeta de la sesión' };
-  const p = propuestaElegida(casa, { tarea: o.tarea, coordinadora: o.coordinadora }, ahora);
+  // una tarea que espera con su ficha de prioridad no vence a los 30 minutos: la ficha vale 12 horas. La ficha no se borra
+  // acá (esto corre antes de lanzar): la borra `open` cuando la sesión arrancó
+  const ventana = tareaConFicha(casa, o.tarea) ? VENCE_TAREA_MIN : VENCE_MIN;
+  const p = propuestaElegida(casa, { tarea: o.tarea, coordinadora: o.coordinadora, ventana_min: ventana }, ahora);
   if (!p.ok) return p;
   const f = pendientePath(casa, o.cwd);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, `${JSON.stringify({ tarea: o.tarea, coordinadora: o.coordinadora, cwd: real(o.cwd), name: o.name || null, ts: new Date(ahora).toISOString() })}\n`);
+  fs.writeFileSync(f, `${JSON.stringify({ tarea: o.tarea, coordinadora: o.coordinadora, cwd: real(o.cwd), name: o.name || null, ts: new Date(ahora).toISOString(), ventana_min: ventana })}\n`);
   return { ok: true, pendiente: f };
 }
 
@@ -643,23 +811,51 @@ function atEntry(o = {}) {
 
 // --- línea de comandos -----------------------------------------------------------------------------------------------
 
+const USO = [
+  'uso: node scripts/lib/work-mode-choice.js pr-line --repo <repo> [--base <ref>]',
+  '     node scripts/lib/work-mode-choice.js choose --repo <repo> [--base <ref>]',
+  '     node scripts/lib/work-mode-choice.js record-process --repo <repo> --change <rama> --to <carpeta> [--base <ref>]',
+  '     node scripts/lib/work-mode-choice.js copy-to --from <repo de la ejecución> --repo <otro repo> [--base <ref>]',
+].join('\n');
+
 function main(argv) {
   const [cmd, ...rest] = argv;
   const val = (k) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : undefined; };
-  if (cmd !== 'pr-line' || !val('--repo')) {
-    process.stderr.write('uso: node scripts/lib/work-mode-choice.js pr-line --repo <repo> [--base <ref>]\n');
-    return 2;
-  }
   let casa;
   try { casa = require('./real-home.js').casaDeLaCuenta(); } catch (_) { casa = os.homedir(); }
-  const r = prLine({ repo: val('--repo'), base: val('--base'), casa });
-  process.stdout.write(`${r.lines.join('\n')}\n`);
-  return r.code;
+  if (cmd === 'pr-line' && val('--repo')) {
+    const r = prLine({ repo: val('--repo'), base: val('--base'), casa });
+    process.stdout.write(`${r.lines.join('\n')}\n`);
+    return r.code;
+  }
+  if (cmd === 'choose' && val('--repo')) {
+    const sesion = process.env.CLAUDE_CODE_SESSION_ID || null;
+    if (!sesion) { process.stderr.write('choose lo corre una sesión de Claude Code (desde Codex: harness.js sign work-mode en tu terminal)\n'); return 2; }
+    const r = choose({ repo: val('--repo'), base: val('--base'), casa, sesion });
+    if (r.ok) { process.stdout.write(`registrado «${r.registro.nombre}»: ${r.archivo}. Commitealo y empujalo a la rama del pedido.\n`); return 0; }
+    if (r.cuadro) { process.stdout.write(`${JSON.stringify({ questions: r.cuadro.questions })}\n`); process.stderr.write(`${r.motivo}\n`); return 3; }
+    process.stderr.write(`${r.motivo}\n`);
+    return 1;
+  }
+  if (cmd === 'record-process' && val('--repo')) {
+    const r = recordProcess({ repo: val('--repo'), base: val('--base'), cambio: val('--change'), destino: val('--to'), casa });
+    if (r.ok && r.apagado) return 0;
+    if (r.ok) { process.stdout.write(`${path.basename(r.archivo)}\n`); return 0; }
+    process.stderr.write(`no escribí el registro del modo: ${r.motivo}\n`);
+    return 1;
+  }
+  if (cmd === 'copy-to' && val('--from') && val('--repo')) {
+    const r = copyTo({ from: val('--from'), repo: val('--repo'), base: val('--base'), casa });
+    process.stdout.write(`${r.motivo}\n`);
+    return r.code;
+  }
+  process.stderr.write(`${USO}\n`);
+  return 2;
 }
 
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { LIVE, VERSION, CARPETA, FIRMA, CLAVES, VENCE_MIN, askFor, record, read, prLine, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro };
+module.exports = { LIVE, VERSION, CARPETA, FIRMA, CLAVES, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

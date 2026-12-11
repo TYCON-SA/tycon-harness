@@ -501,6 +501,40 @@ drove the MacBook to load 100. What to do: ask in the sessions who started them;
 `kill` and the pids from the line. On a Mac, system processes and app processes, which also have parent 1, don't
 count. If they can't be measured, it says «no medido».
 
+## The priority of a mode
+
+**Off until the work modes ship.** A profile mode with `priority: true` (out of the box, Urgent) makes its work go
+first. The priority comes from the dev's choice: the mode record of each change, or the click in the `propose-modes`
+box for a task that has no session yet. It lasts 12 hours from the choice. It applies in four places:
+
+- **The next session.** `open` only opens the oldest task with priority (`open --mode-choice <id>`); at the cap, it
+  says that task goes first when a slot frees up. The notice names it. A task that is no longer needed is dropped with
+  `coordination.js drop-mode-task <id> --why "<why>"`, which is logged. Only the tasks of the coordinator designated
+  now count, and only she opens or drops them: no other session opens anything while one waits. Tasks of another
+  coordinator do not hold anyone back; with no designated coordinator, none does and they expire on their own.
+- **The heavy turn.** The «arrancá» and the reservation only go to the oldest session with priority in the queue; so
+  does the adversarial pass turn. A session with priority that owes its pass and has been idle for an hour gives up the
+  turn, like the other waits: it keeps its priority, and when it moves again it gets first place back. The hour only
+  runs while the turn is free for it: waiting for another session to finish does not count.
+- **The main queue** (the repos the harness declares). A ready pull request with priority is reported right away,
+  without waiting the 10 minutes, and the others of its repo wait until it gets in. It never jumps to the front of the
+  queue or takes anyone out: it goes in behind what is already running. If it has been ready for an hour without
+  getting in, it stops holding the others back, and says so.
+- **One pull request per repo** (with the guard on). If a build stops a session with priority, the session writes down
+  its wait; until it opens its own, no other session opens a pull request in that repo. The wait expires after an hour.
+
+What is already running is never cut: an open session, a suite with the turn, a pass in flight, a pull request in the
+queue, a build. Two with priority: the one with the older choice goes first.
+
+**What it does not protect:**
+
+- A pull request that a person queues by hand gets in when that person queues it.
+- Without a live coordinator there is no session queue and no heavy turn: priority only applies in the main queue and
+  in the one-pull-request-per-repo guard.
+- The main queue only looks at the repos the harness declares: in a product repo, priority applies in the
+  one-pull-request-per-repo guard, not in the queue.
+- A session reopened on the branch of a change with priority keeps it for up to 12 hours from the choice.
+
 ## The automatic reviews: what the coordinator does
 
 When each review runs is set by the organization's configuration (`guides/automatic-reviews.en.md`). In each one,

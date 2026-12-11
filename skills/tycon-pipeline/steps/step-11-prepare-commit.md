@@ -213,6 +213,18 @@ commit de una ejecución sin esas líneas, o con otro valor, y dice este mismo c
    (`lib/risk-score.js`). Ese renglón va en la descripción del pedido, tal cual: es el mismo que la persona ve en la
    ventana de permiso. Es un aviso: no frena nada. Si dice «no medido», va igual, con su motivo.
 
+6. **El modo de trabajo del pedido**. En cada repo de la corrida, antes de armar su descripción:
+   `node ~/.claude/tycon-harness/scripts/lib/work-mode-choice.js pr-line --repo <repo> [--base <ref>]`.
+   Si sale 0, sus renglones van primero en el cuerpo del pedido, tal cual: el portón de la CI los compara con el registro.
+   Si sale 1 (sin registro, o los modos todavía apagados), el cuerpo no cambia.
+   Si la corrida cambió más de un repo, el registro del modo vive en el de la corrida (donde lo escribió el arranque) y
+   el portón de cada pedido mira sólo su repo. Antes de commitear, por cada otro repo de la corrida (el de la historia y
+   los hermanos que cambió):
+   `node ~/.claude/tycon-harness/scripts/lib/work-mode-choice.js copy-to --from <repo de la corrida> --repo <otro repo>`.
+   Copia tal cual los registros aceptados y los commitea en la rama de ese repo; un repo sin cambios propios no recibe
+   nada, y con los modos apagados no hace nada. Si sale 1 (un archivo con el mismo nombre y otro contenido), frená y
+   decilo: no se pisa un registro.
+
 ## La persona aprueba el pull request, en la ventana de permiso
 
 Autorización siempre, firma nunca, y donde tiene consecuencias: la persona aprueba el pull request, no cada commit. El

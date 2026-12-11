@@ -325,6 +325,8 @@ function richFoto() {
   // la carga de la máquina que mide collect()
   data.meta.maquina = { memoria: 62, procesador: 35 };
   data.meta.turnoPesado = [{ sesion: 'Sesión A', suites: 120 }];
+  // la versión del arnés de la máquina, que collect() le agrega a la foto (T-718)
+  data.meta.arnes = '2026.12.10.24';
   // lo que fitPhoto le agrega a una foto que achicó para el sitio
   data.meta.recorte = 'foto achicada para el sitio: no viajaron las notas de 3 tarjetas';
   // lo que collect() le agrega con la oficina viva, y lo que buildOffice arma con agentes corriendo o con un pedido
@@ -397,7 +399,9 @@ test('T1 Foto_LaMismaQueLaOficinaLocal: viaja sólo lo que lee la página; la li
     ['filas', allOf(tableList.flatMap((t) => t.filas)), tableFields.filas.of.fields, readBy('r', fn('renderTablas'))],
     ['trabajos', allOf(tableList.flatMap((t) => t.filas).flatMap((r) => r.trabajos)), tableFields.filas.of.fields.trabajos.of.fields, readBy('w', fn('renderTablas'))],
     // `sitio`: la oficina local lo muestra, pero lo lee del atributo que arma office.js, nunca de la foto
-    ['meta', foto.meta, FIELDS.meta.fields, (k) => k === 'sitio' || readBy('meta')(k) || readBy('m', fn('umbral') + src.split('\n').find((l) => l.startsWith('const puestos=')))(k)],
+    // `arnes` lo lee el sitio, no la página: va con la lectura del tablero, para que board.js check nombre las máquinas
+    // con el arnés atrasado (T-718)
+    ['meta', foto.meta, FIELDS.meta.fields, (k) => k === 'sitio' || k === 'arnes' || readBy('meta')(k) || readBy('m', fn('umbral') + src.split('\n').find((l) => l.startsWith('const puestos=')))(k)],
     // cada rack lee su número por su tipo: `m[r.tipo]`, con el tipo escrito al armar los racks
     ['maquina', foto.meta.maquina, FIELDS.meta.fields.maquina.fields, (k) => (src.split('\n').find((l) => l.startsWith('const racks=')) || '').includes(`"${k}"`)],
     // el renglón del turno de tarea pesada en la etiqueta de los racks
@@ -2582,4 +2586,29 @@ test('A441 Restos_ElCandadoQueSeEstaEscribiendoNoEsUnResto', async () => {
   const antes = Date.now();
   assert.ok((await restos(d, 200)).includes('server.json.4244.tmp'), 'el candado que queda cuenta');
   assert.ok(Date.now() - antes < 2000, 'y no espera más que su tope');
+});
+
+test('T718e Office_LaFotoDiceLaVersionDelArnes @t-718', async () => {
+  // 🔴 mutación: la foto sin `meta.arnes` (el sitio no sabe qué máquinas están atrasadas), o una versión sin la forma
+  // AAAA.MM.DD.N que viaja igual
+  const home = tmp('arnes-');
+  const sdir = path.join(home, '.tycon', 'state');
+  fs.mkdirSync(sdir, { recursive: true });
+  const estado = (number) => fs.writeFileSync(path.join(sdir, 'harness-state.json'), JSON.stringify({ schema: 1, version: { number } }));
+  assert.strictEqual(office().harnessVersion(home), null, 'sin estado, no se sabe');
+  estado('2026.12.10.24');
+  assert.strictEqual(office().harnessVersion(home), '2026.12.10.24');
+  estado('2026.12.10.24 · capa 1a2b3c4');
+  assert.strictEqual(office().harnessVersion(home), '2026.12.10.24', 'con la capa detrás viaja sólo el número');
+  estado('v2026.12.10.24');
+  assert.strictEqual(office().harnessVersion(home), null, 'otra forma no viaja');
+  fs.writeFileSync(path.join(sdir, 'harness-state.json'), '{roto');
+  assert.strictEqual(office().harnessVersion(home), null, 'ilegible, no se sabe');
+  // y la lista de campos la deja viajar
+  assert.strictEqual(fields().pick({ meta: { arnes: '2026.12.10.24' } }, home).meta.arnes, '2026.12.10.24');
+  // la foto que arma collect() la lleva; sin versión, no va el campo
+  const m = toy({ name: 'Coordinadora' });
+  const foto = (v) => office().collect({ home: m.home, now: '2026-06-01T12:00:00.000Z', siteUrl: async () => ({ code: 3, out: '' }), harnessVersion: () => v });
+  assert.strictEqual((await foto('2026.12.10.24')).meta.arnes, '2026.12.10.24');
+  assert.ok(!Object.hasOwn((await foto(null)).meta, 'arnes'));
 });
