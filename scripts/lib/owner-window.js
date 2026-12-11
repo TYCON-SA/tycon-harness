@@ -2193,8 +2193,17 @@ function rutinaSinPermisos({ guion, pendientes = [], palabras, destino, casa, to
     return { ok: false, motivo: `subir el tope del arreglo rápido (de ${existente.maxFiles} a ${pedido.maxFiles} archivos) sigue siendo una firma` };
   }
   // la lista pedida para otra sesión se mira con la carpeta de esa sesión, como en la delegación
-  const pasa = pasaDelCupoDelegado(palabras, (topes || topesDelCaminoCorto(casa)).delegado, carpetaDelPedido({ palabras, cwd, casa, sesion }));
+  const pasa = adhocDeUnaPersona({ palabras, cwd, casa, sesion, topes });
   return pasa ? { ok: false, motivo: pasa } : { ok: true };
+}
+
+/**
+ * Por qué el `adhoc set` de `palabras` (canónicas, desde el guion) no lo abre la coordinadora por delegación, o null: la
+ * regla del freno (`pasaDelCupoDelegado`) con la carpeta del pedido y el cupo de la organización. La preguntan el freno
+ * y owner-next (delegation-routing.js `deUnaPersona`): lo que el freno le niega a la coordinadora no se le ofrece.
+ */
+function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, topes = null } = {}) {
+  return pasaDelCupoDelegado(palabras, (topes || topesDelCaminoCorto(casa)).delegado, carpetaDelPedido({ palabras, cwd, casa, sesion }));
 }
 
 /**
@@ -2430,7 +2439,21 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     if (arribaNiega) return negarCon(arribaNiega, pendientes, paraTerminal, { terminal: true });
     // dice cuál cerrar por su número de proceso (la herramienta no expone el id de la tarea), nunca su línea de comando
     const hijas = arbol.filter((p) => p.ppid === tool.pid);
-    const frenan = hijas.filter(viva);
+    let frenan = hijas.filter(viva);
+    // el cuidador de pedidos se pausa solo (T-831, decisión del dueño): si es lo único que frena, se le pide la pausa y no
+    // frena, salvo que esté en medio de una vuelta. Cualquier otra consola de fondo frena como siempre
+    const esElCuidador = (p) => deFondoDe(p).comando && esCuidador(deFondoDe(p).comando);
+    let cuidadorEnVuelta = false;
+    let sinPausa = null;
+    // sólo uno, y que mire la pausa: uno de una versión anterior no la conoce y la firma pasaría con él corriendo
+    const PAUSA = require('./pr-keeper-pause.js');
+    if (frenan.length === 1 && esElCuidador(frenan[0]) && PAUSA.cuidadorLaRespeta({ home: casa, consola: Number(frenan[0].pid), arbol, now: ahora })) {
+      try {
+        PAUSA.pedir({ home: casa, now: ahora });
+        cuidadorEnVuelta = PAUSA.enVuelta({ home: casa });
+        if (!cuidadorEnVuelta) frenan = [];
+      } catch (e) { sinPausa = (e && (e.code || e.message)) || 'sin motivo'; }
+    }
     const vivas = frenan.map((p) => Number(p.pid)).filter(Number.isInteger);
     if (vivas.length) {
       const cual = vivas.length === 1 ? `la consola de fondo es el proceso ${vivas[0]}` : `las consolas de fondo son los procesos ${vivas.join(', ')}`;
@@ -2438,7 +2461,11 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
       const despertador = hijas.some((p) => !deFondoDe(p).frena && deFondoDe(p).comando && esOwnerWait(deFondoDe(p).comando, { casa, plataforma }));
       // la negativa agrega su propio punto: las notas van sin el último
       const notas = [
-        cuidador.length ? `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): encola y trae main, así que frena` : null,
+        cuidador.length ? (sinPausa
+          ? `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): no pude pedirle la pausa (${una(String(sinPausa), 80)}), así que frena`
+          : cuidadorEnVuelta && cuidador.length === vivas.length
+          ? `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): ya le pedí la pausa, pero está en medio de una vuelta. No lo pares: repetí el comando en un minuto`
+          : `El proceso ${cuidador.join(', ')} es el cuidador de pedidos (pr-keeper): encola y trae main, así que frena mientras haya otra consola de fondo viva`) : null,
         despertador ? 'El despertador de la coordinadora (owner-wait) no frena: no lo pares' : null,
       ].filter(Boolean).map((x) => `. ${x}`).join('');
       return negar(`cerrá los procesos de fondo: hay una consola de fondo viva que no es un vigilante de sólo lectura (${cual}: pará esa tarea de fondo (o kill ${vivas.join(' ')}) y repetí el comando)${notas}`, pendientes);
@@ -2569,7 +2596,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     else sinDelegar = rs.map((r) => r && !r.ok && r.motivo).find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
   } catch (e) { return negar(`no se pudo consultar la delegación del perfil (${e.message})`, pendientes); }
   // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
-  const fueraDelCupo = delegada && firmaGuion === 'adhoc-lane' ? pasaDelCupoDelegado(can && can.palabras, topes.delegado, carpetaDelPedido({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion })) : null;
+  const fueraDelCupo = delegada && firmaGuion === 'adhoc-lane' ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes }) : null;
   if (fueraDelCupo) { delegada = null; sinDelegar = fueraDelCupo; }
   // un cuadro de sólo click no se contesta desde la pestaña de otra sesión: para otra, sólo la delegación del perfil
   if (destino !== sesion && soloClick && !delegada) {
@@ -3517,7 +3544,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
 
 module.exports = { mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, esOwnerWait, esVigilanteDeLectura, esCoordinacionPropia, esCuidador, consolaQueFrena, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
-  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
+  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

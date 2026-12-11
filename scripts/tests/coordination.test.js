@@ -600,6 +600,26 @@ test('T9 Open_CapCheck_MismoMensaje @story-8.178 @ac-6: open usa capCheck y su m
   assert.strictEqual(C.capCheck({ ...u.opts, ...caller(u) }).atCap, true);
 });
 
+// 🔴 Falla con (T-809): el aviso decía «hay lugar» y open respondía «ya hay N trabajando, no la abrí». El aviso dejaba
+// afuera a la coordinadora y open la contaba (siempre está ocupada cuando abre). La cuenta es una sola, la de la guía: la
+// coordinadora confirmada no ocupa lugar en el tope, esté ocupada o quieta.
+test('T-809 Tope_UnaSolaCuenta_SinLaCoordinadora @T-809: con la coordinadora ocupada y dos trabajando, tope 3, open y el aviso ven lugar', () => {
+  const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
+  const t = toy();
+  const COORD_SID = 's-coord';
+  session(t, COORD_SID, 'Coordinadora', { status: 'busy' });
+  for (const x of ['a', 'b']) session(t, `busy-${x}`, x, { status: 'busy' });
+  const confirmada = OA.coordinadoraConfirmada;
+  OA.coordinadoraConfirmada = () => COORD_SID;
+  try {
+    const c = C.capCheck({ ...t.opts, sessionId: COORD_SID });
+    assert.deepStrictEqual({ atCap: c.atCap, used: c.used, working: c.working.length }, { atCap: false, used: 2, working: 3 }, 'ocupada, la coordinadora no cuenta');
+    // la tercera que trabaja llena el tope
+    session(t, 'busy-c', 'c', { status: 'busy' });
+    assert.strictEqual(C.capCheck({ ...t.opts, sessionId: COORD_SID }).atCap, true);
+  } finally { OA.coordinadoraConfirmada = confirmada; }
+});
+
 // ── What the adversarial pass reproduced (regressions) ───────────────────────────────────────────────────────────
 
 test('T8c Status_SkipsInternalAgents @story-8.122 @ac-8: un agente interno (nombre armado, carpeta temporal) no cuenta ni se pide nombrar', () => {
@@ -2059,6 +2079,36 @@ test('T7 OwnerWait_UnaVezCadaDosMinutosYEntreProcesos @story-8.219 @ac-7: owner-
     const final = C.readAnnounced(t.home);
     assert.ok(final.waits['s-perm'], 'las trabadas siguen en waits');
     assert.deepStrictEqual(final.retired, {});
+  } finally { OA.coordinadoraConfirmada = confirmada; }
+});
+
+// 🔴 Falla con (T-823): una espera ya anunciada que pasaba un rato a la lista de firmas o a un permiso (el que la persona
+// contesta en la pestaña de la sesión) se olvidaba; al volver con la misma espera era «nueva», despertaba a la coordinadora
+// y owner-wait terminaba. Con esperas así, la coordinadora lo relanzaba unas diez veces por hora.
+test('T-823 OwnerWait_EsperaQueVuelveDeLaListaOUnPermiso_NoSeAnunciaDeNuevo @T-823', () => {
+  const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
+  const DS = require(path.join(ROOT, 'scripts', 'lib', 'delegated-signing.js'));
+  const t = toy();
+  fs.writeFileSync(path.join(t.arnes, 'team-profile.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' } }));
+  const COORD_SID = 's-coord';
+  const d = { name: 'relay-designation', status: 'ok', ts: new Date(NOW).toISOString(), sesion: COORD_SID, rol: 'coordinadora', quien: 'el dueño', cita: 'Esta sesión es la coordinadora' };
+  fs.writeFileSync(path.join(t.state, 'gates.log'), `${JSON.stringify(d)}\n${JSON.stringify(DS.confirmationRecord(d, new Date(NOW).toISOString()))}\n`);
+  session(t, COORD_SID, 'Coordinadora', { status: 'busy' });
+  const confirmada = OA.coordinadoraConfirmada;
+  OA.coordinadoraConfirmada = (casa, o = {}) => confirmada(casa, { arnes: t.arnes, ...o });
+  try {
+    let destinos = [];
+    const lectura = { esperas: [espera('s-a', 'Ana', PLAN)], problemas: [] };
+    const vuelta = (seg) => C.ownerWaitOnce({ ...t.opts, sessionId: COORD_SID, now: NOW + seg * 1000, ownerWaits: () => lectura, signatureDestinos: () => destinos });
+    assert.deepStrictEqual(vuelta(0).lines, ['«Ana» («Tres») espera de la persona: «que apruebes el plan»']);
+    destinos = ['s-a'];
+    const enLaLista = vuelta(120);
+    assert.deepStrictEqual(enLaLista.lines, [], 'en la lista tiene su aviso por otro lado');
+    destinos = [];
+    const vuelve = vuelta(240);
+    assert.deepStrictEqual(vuelve.lines, [], 'vuelve con la misma espera: no es una novedad');
+    assert.strictEqual(vuelve.wake, false, 'no despierta a la coordinadora: owner-wait sigue corriendo');
+    assert.ok(C.readAnnounced(t.home).owner.esperas['s-a'], 'sigue anotada');
   } finally {
     OA.coordinadoraConfirmada = confirmada;
   }

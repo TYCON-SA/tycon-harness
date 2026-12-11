@@ -420,7 +420,7 @@ function decidir(evento, opts = {}) {
       }
       if (c.atCap) {
         const nombres = c.working.map((w) => w.session).join(', ');
-        return niega('en-el-tope', `No abro otra sesión de fondo: la máquina está en el tope (${c.working.length} de ${c.cap.value} trabajando: ${nombres}). El tope es ${c.cap.value} (${C.ORIGIN[c.cap.origin] || c.cap.origin}). Cuando haya lugar, abrila con el camino que espera su turno:\n  ${comandoOpen(lectura.nombre, cwd)}\n(o --repo <repo> en vez de --cwd, para un puesto fijo del repo).`);
+        return niega('en-el-tope', `No abro otra sesión de fondo: la máquina está en el tope (${c.used} de ${c.cap.value} trabajando${c.used < c.working.length ? ', sin contar a la coordinadora' : ''}: ${nombres}). El tope es ${c.cap.value} (${C.ORIGIN[c.cap.origin] || c.cap.origin}). Cuando haya lugar, abrila con el camino que espera su turno:\n  ${comandoOpen(lectura.nombre, cwd)}\n(o --repo <repo> en vez de --cwd, para un puesto fijo del repo).`);
       }
       // Lo que espera la revisión de la persona, con el mismo veredicto que `open`: en freno niega; en aviso pasa y anota
       const rev = C.reviewVerdict(c, { home: base.home, donde: 'session-cap-guard' });

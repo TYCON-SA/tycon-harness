@@ -629,7 +629,7 @@ El dueño firma desde el celular, con un click en el cuadro de la coordinadora. 
   pueda tomar; si no hay, la pregunta va al dueño al instante.
 - **El `owner-wait` de fondo no le quita el click al dueño**: el freno lo deja pasar, si corre exactamente como lo pide su
   aviso (con la ruta completa o con `~/`, también en Windows desde la consola Bash de Git). No hace falta pararlo para
-  firmar: si el freno niega por una consola de fondo, dice cuál es, y nombra al cuidador de pedidos, que sí frena. Tampoco el vigilante de sólo lectura de un pedido
+  firmar: si el freno niega por una consola de fondo, dice cuál es. El cuidador de pedidos tampoco hace falta pararlo: si es la única consola que frena, el freno le pide una pausa de 10 minutos y deja firmar; si está en medio de una vuelta, pide repetir en un minuto. Con otra consola viva, frena como siempre y lo nombra. Tampoco el vigilante de sólo lectura de un pedido
   (`coordination.js pr-wait --repo <org/repo> --number <n>`, también con `--ci`), ni la espera de que una historia abra su pedido
   (`pr-wait --repo <org/repo> --story <historia>`). Los dos además dejan firmar por delegación (`guides/owner-signatures.md`, «Aprobar en
   nombre del dueño»). Cualquier otra consola de fondo viva sí lo frena: se cierra antes de pedir el cuadro.

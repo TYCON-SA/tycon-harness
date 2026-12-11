@@ -46,7 +46,7 @@ if (require.main === module) {
  * esperando. Este freno no deja cerrar el turno en esa situación hasta que abra una sesión o deje escrito por qué no.
  *
  * QUÉ MIRA. Sólo en la sesión designada coordinadora, al cerrar cada turno: `fillCheck` de scripts/tools/coordination.js,
- * que cuenta el lugar como `open` (las otras que trabajan más la coordinadora, por debajo del tope), lee las historias
+ * que cuenta el lugar como `open` (las que trabajan, sin la coordinadora, por debajo del tope), lee las historias
  * listas sin sesión del proyecto de la coordinadora (la lectura de proyectos de la oficina, que el freno manda a refrescar
  * de fondo si está vencida) y mide la memoria libre al final (40 % o más). Un motivo vigente (`coordination.js keep-free`,
  * scripts/lib/free-slots.js) que cubra ese trabajo lo calla. Las corridas detenidas no entran: las sigue nombrando el aviso
