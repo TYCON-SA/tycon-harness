@@ -80,7 +80,8 @@ const NAME_OK = /^[A-Za-z0-9._-]+$/;
 const API_TIMEOUT_MS = 30000;
 const API_MAX_BYTES = 8 * 1024 * 1024;
 // Las rutas ficticias bajo las que el detector revisa lo que no es un archivo: ninguna excepción por ruta de un archivo
-// de verdad las cubre, y la de identidad es donde vive la única excepción de nombre de persona (quien mergea).
+// de verdad las cubre. Las excepciones de nombre de persona viven en estas rutas y en ninguna otra: la identidad (quien
+// mergea) y, por decisión del dueño, los pedidos y los mensajes de commit; en el código y en las guías sigue frenando.
 const ROUTES = Object.freeze({
   pullRequest: '<pull-request>',
   identity: '<commit-identity>',

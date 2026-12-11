@@ -1298,8 +1298,8 @@ incidente, mientras la publicación está apagada (§«Si `verify` da 1»). En l
     se encoló la corrida, sale 2 la primera etapa, y también el paso que corre `mirror.js`. Si la ruta donde se
     busca agent-skills no es un repo con la historia entera y con `origin/main`, sale 2 antes de bajar la llave
     (con un solo repo interno esa ruta lleva al clon, que ya se bajó entero: el paso queda mientras la plantilla
-    compartida no lo garantice ella misma). Y cada etapa tiene un tope de tiempo: 5 minutos la primera y 45 la
-    segunda.
+    compartida no lo garantice ella misma). Y cada etapa tiene un tope de tiempo: 5 minutos la primera y 90 la
+    segunda: la verificación lee cada pedido y cada comentario del público, y eso crece.
 
 **Lo que no sale de la corrida.** El token se registra como secreto antes de cualquier eco, y ningún paso deja rastro
 de lo que ejecuta. A `mirror.js` le llega por una tubería, no en un argumento: un argumento lo ve cualquier proceso
