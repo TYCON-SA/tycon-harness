@@ -488,3 +488,18 @@ test('A439 Decidir_DeAfueraConWorkflowOConstancia_FrenaSinVentana', (t) => {
   assert.ok(decidir(t, 'gh pr merge 1304 -R acme/arnes --merge', { gh, tree }).firmas);
   assert.strictEqual(decidir(t, 'gh pr merge 77 -R acme/arnes --merge', { gh, tree }), null);
 });
+
+// 🔴 Falla con: un `gh` suelto (sin subcomando, que sólo muestra su ayuda) en una línea con consultas que nombran
+// «merge» en sus campos (`mergedAt`, `mergeCommit`, `mergeStatus`) se leía como un merge que el freno no ve entero, y
+// frenaba la consulta (T-804). Un `gh` suelto, o con sólo --version o --help, no corre ningún pedido.
+test('GitC7_GhSueltoEnUnaConsulta_NoEsUnMerge (T-804)', () => {
+  const leer = require(LECTOR).leer;
+  const literal = "gh pr view 2563 -R acme/arnes --json state,mergedAt,mergeCommit --jq '{state,mergedAt,c:.mergeCommit.oid}'; cd /tmp && git fetch -q origin && gh 2>/dev/null; az repos pr show --id 7652 --query \"{status:status,merge:mergeStatus}\" -o json 2>&1 | head";
+  assert.deepStrictEqual(leer(literal), [], literal);
+  for (const cmd of ['gh pr view 2563 --json state,mergedAt; gh', 'gh pr view 2563 --json mergedAt; gh --version', 'gh --help; gh pr view 1 --json mergeCommit']) {
+    assert.deepStrictEqual(leer(cmd), [], cmd);
+  }
+  // un merge de verdad en la misma línea sigue contando, y un gh armado por la terminal sigue sin leerse
+  assert.ok(leer('gh pr view 1 --json mergedAt; gh; gh pr merge 1 -R acme/arnes --merge').some((x) => !x.ilegible), 'el merge de verdad no se lee');
+  assert.ok(leer('gh pr view 1 --json mergedAt; gh $SUB 1 --merge').some((x) => x.ilegible), 'un gh con el subcomando en una variable pasa');
+});
