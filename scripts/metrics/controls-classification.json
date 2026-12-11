@@ -645,5 +645,14 @@
     "estado": "propuesta",
     "ganchos": [],
     "del_pipeline": true
+  },
+  "extra-action-stop": {
+    "tipo": "preferencia",
+    "motivo": "Una regla de la organización: una acción extra marcada «frena si falla» en un modo de trabajo que no salió bien no deja cerrar el paso (lib/extra-actions.js). La pone quien mantiene los modos, y de fábrica ningún modo trae acciones.",
+    "review_before": "2027-06-11",
+    "estado": "propuesta",
+    "ganchos": [],
+    "del_pipeline": true,
+    "dudoso": "A decidir: la acción la elige la organización y puede proteger algo que no se deshace (un aviso obligatorio) o ser un trámite."
   }
 }
