@@ -247,6 +247,22 @@ const x = 1;
   assert.deepEqual(checks.acTextsFromSpec(''), {});
 });
 
+// 🔴 Falla con: el «2.» de adentro del AC-1 se leía como el criterio 2. La marca del título del AC-2 no se veía, y al dueño se le
+// mostraba para firmar el texto de otro criterio.
+test('acTextsFromSpec: con títulos AC-N, los ítems numerados son de su título', () => {
+  const s = ['## Acceptance Criteria', '', '### AC-1 — el alta', '', '1. crea la fila', '2. avisa al operador', '',
+    '### AC-2 — el aviso @sin-pantalla', '', '1. manda el correo', '2. lo registra', ''].join('\n');
+  assert.deepEqual(checks.parseAcsFromSpec(s), [1, 2]);
+  const t = checks.acTextsFromSpec(s, { maxChars: Infinity });
+  assert.match(t[1], /el alta.*crea la fila.*avisa al operador/);
+  assert.match(t[2], /el aviso @sin-pantalla.*manda el correo.*lo registra/);
+  assert.doesNotMatch(t[2], /operador/);
+  // títulos de grupo con la lista corrida que los pasa: los criterios siguen siendo los numerados
+  const grupo = ['## Acceptance Criteria', '', '### AC-1 — alta', '', '1. uno', '2. dos', '', '### AC-2 — baja', '', '3. tres', ''].join('\n');
+  assert.deepEqual(checks.parseAcsFromSpec(grupo), [1, 2, 3]);
+  assert.match(checks.acTextsFromSpec(grupo)[3], /tres/);
+});
+
 test('parseAcsFromSpec: headings ### AC-N autoritativos, sin fantasmas de sub-items (caso R-9 FRESNO)', () => {
   const headingStory = `## Acceptance Criteria
 

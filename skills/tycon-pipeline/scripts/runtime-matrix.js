@@ -1570,18 +1570,22 @@ function compute(opts) {
   const rama = repoRoot ? companionLib.ramaDe(repoRoot) : null;
   // sin rama (la cabeza suelta), el worktree se busca igual por el número de la historia
   const numeroDeLaHistoria = /\d/.test(sid) ? sid : null;
-  const enRama = repoRoot && (rama || numeroDeLaHistoria) ? evCfg.roots.map((r) => companionLib.enLaMismaRama(companionLib.real(r), rama, numeroDeLaHistoria)) : [];
-  // La copia donde corre la ejecución (`opts.codeRepo`, la del marcador) tiene el código de la historia: para su
-  // hermano gana sobre la elegida por la rama, que con la historia en `main` es el checkout compartido.
-  const copiasDeLaEjecucion = [];
-  if (repoRoot && opts.codeRepo) {
-    evCfg.roots.forEach((r, i) => {
-      const copia = companionLib.copiaDeLaEjecucion(companionLib.real(r), path.resolve(opts.codeRepo));
-      if (!copia || copia === (enRama[i] || companionLib.real(r))) return;
-      for (let k = 0; k < evCfg.roots.length; k++) if (!enRama[k]) enRama[k] = companionLib.real(evCfg.roots[k]);
-      enRama[i] = copia;
-      copiasDeLaEjecucion.push(`${companionLib.label(copia)} se lee de la copia de la ejecución ${copia}, la del marcador.`);
-    });
+  const porRama = repoRoot && (rama || numeroDeLaHistoria) ? evCfg.roots.map((r) => companionLib.enLaMismaRama(companionLib.real(r), rama, numeroDeLaHistoria)) : [];
+  // La copia donde corre la ejecución (`opts.codeRepo`: la del marcador, o la de `--code-repo`) tiene el código de la
+  // historia: si tiene trabajo propio, gana sobre la elegida por la rama, que con la historia en `main` es el checkout
+  // compartido. Los otros hermanos van a su copia del mismo sufijo
+  const { elegidas: enRama, avisos: copiasDeLaEjecucion } = companionLib.enLaEjecucion(repoRoot ? evCfg.roots : [], porRama, opts.codeRepo, { rama, numero: numeroDeLaHistoria });
+
+  // La historia leída del clon compartido, en `main`: su evidencia y su código están en la copia donde se trabaja. Pasar a
+  // done y el control del commit miden el repo de la historia tal como está. Con el número repetido en el repo, la rama
+  // no dice de cuál es
+  const deLaHistoria = repoRoot && !opts.paraDone && !opts.keyStoryPath
+    ? companionLib.copiaDeLaHistoria(repoRoot, storyPath, { codeRepo: opts.codeRepo, numero: keyInfo.repeated ? null : numeroDeLaHistoria }) : null;
+  const copiaPropia = (deLaHistoria && deLaHistoria.copia) || null;
+  if (copiaPropia) {
+    copiasDeLaEjecucion.push(`La evidencia y el código de ${path.basename(repoRoot)} se leen también de la copia de la historia ${copiaPropia}${deLaHistoria.atras > 0 ? `, ${deLaHistoria.atras} commits atrás de main` : ''}.`);
+  } else if (deLaHistoria) {
+    copiasDeLaEjecucion.push(`${deLaHistoria.varias.length} copias de ${path.basename(repoRoot)} nombran la historia ${sid} (${deLaHistoria.varias.join(' · ')}): no elijo ninguna.`);
   }
 
   const tandas = sc.parsePipelinesBlock(content);
@@ -1627,7 +1631,7 @@ function compute(opts) {
   const vuelven = new Map();
   if (midiendoTanda) {
     const codeRepo = opts.codeRepo ? path.resolve(opts.codeRepo) : repoRoot;
-    const lugares = [...new Set([repoRoot, wsRoot, ...evCfg.roots, ...enRama, codeRepo].filter(Boolean))];
+    const lugares = [...new Set([repoRoot, copiaPropia, wsRoot, ...evCfg.roots, ...enRama, codeRepo].filter(Boolean))];
     const bloqueadas = new Set(tandas.filter((t) => String(t.status || '').toLowerCase() === 'blocked').map((t) => t.name));
     for (const c of opts.changed) {
       const donde = { codeRepo: codeRepo || '.', lugares, real: companionLib.real };
@@ -1719,7 +1723,7 @@ function compute(opts) {
 
   const fePaths = evCfg.fePaths;
   warnings.push(...copiasDeLaEjecucion);
-  const evidenceRoots = repoRoot ? [...new Set([repoRoot, ...evCfg.roots, ...enRama])] : [];
+  const evidenceRoots = repoRoot ? [...new Set([repoRoot, ...(copiaPropia ? [copiaPropia] : []), ...evCfg.roots, ...enRama])] : [];
   // Cómo se resolvió cada hermano que no está al lado del repo (la raíz de repos), o por qué no: nunca en silencio.
   warnings.push(...evCfg.warnings);
   for (const miss of evCfg.missing) {
@@ -1759,6 +1763,12 @@ function compute(opts) {
     const copia = companionLib.real(enRama[i]);
     if (copia !== declarado) copiaDe.set(declarado, copia);
   });
+  // El repo de la historia, igual: se juzga donde se trabaja. `<su nombre>/ruta`, desde la carpeta de arriba, caería en su
+  // checkout principal, que con la historia en una copia con sufijo está en otra rama
+  const propio = repoRoot ? companionLib.real(copiaPropia || repoRoot) : null;
+  const principal = repoRoot ? companionLib.checkoutPrincipal(repoRoot) : null;
+  const delPropio = new Set([repoRoot && companionLib.real(repoRoot), principal].filter((d) => d && d !== propio));
+  for (const d of delPropio) if (!copiaDe.has(d)) copiaDe.set(d, propio);
   // sin copia aparte, el declarado que está él mismo en la rama de la historia (o en una que nombra su número) es su copia.
   // `main` no nombra a ninguna historia: un declarado en `main` es su copia sólo al día con su origin/main y limpio
   const enSuRama = (r) => {
@@ -1781,6 +1791,9 @@ function compute(opts) {
   // carpeta de arriba sólo se encuentra si el hermano vive ahí. Con su copia en la rama, va a la copia (más abajo). El
   // nombre escrito con otra mayúscula cuenta sólo donde el disco no las distingue, como la misma ruta desde arriba
   const porNombre = evCfg.roots.map((r) => ({ nombre: companionLib.label(r), raiz: companionLib.real(r) }));
+  if (principal && !porNombre.some((h) => h.nombre === path.basename(principal))) porNombre.push({ nombre: path.basename(principal), raiz: propio });
+  // un hermano que vive adentro de la carpeta del repo de la historia es suyo, no de la copia
+  const deUnHermano = (p) => evCfg.roots.some((r) => dentroDe(p, companionLib.real(r)));
   const nombra = (primero, h) => primero === h.nombre
     || (primero.toLowerCase() === h.nombre.toLowerCase() && fs.existsSync(path.join(path.dirname(h.raiz), primero)));
   for (const rel of declared) {
@@ -1801,7 +1814,7 @@ function compute(opts) {
       // una ruta escrita desde la carpeta de arriba que cae en un hermano con copia: la misma ruta en la copia (salvo que ya
       // esté en ella: un worktree puede vivir dentro de la carpeta de su repo). Antes de mirar si existe: un archivo que la
       // historia crea sólo en su copia no está en el declarado
-      const reemplazado = [...copiaDe.keys()].find((d) => dentroDe(real, d) && !dentroDe(real, copiaDe.get(d)));
+      const reemplazado = [...copiaDe.keys()].find((d) => dentroDe(real, d) && !dentroDe(real, copiaDe.get(d)) && !(delPropio.has(d) && deUnHermano(real)));
       if (reemplazado) {
         lugar = copiaDe.get(reemplazado);
         abs = path.join(lugar, path.relative(reemplazado, real));
@@ -2148,7 +2161,7 @@ function compute(opts) {
     const porArchivo = new Map();
     // Sin filtro, el portón corrió todos los specs: se miran todos.
     for (const filtro of (g.specFilters.length ? g.specFilters : [''])) {
-      const { archivos, motivo, problemas } = specsDelFiltro(g.frontendDir, filtro, [repoRoot, wsRoot]);
+      const { archivos, motivo, problemas } = specsDelFiltro(g.frontendDir, filtro, [copiaPropia, repoRoot, wsRoot]);
       if (!archivos.length) {
         warnings.push(`Gate E2E ${path.basename(g.path)}: no pude leer ${filtro || 'sus specs'} (${motivo}): no sé si simuló el servidor.`);
         continue;
@@ -2218,7 +2231,9 @@ function compute(opts) {
   // imagen, que piden `app-run`.
   for (const e of freshSmokes.filter((x) => x.evidenceKind === 'app-run')) {
     const hallazgos = [];
-    const guiones = guionesDelComando(e.cmd, repoRoot || path.dirname(storyPath));
+    // con la evidencia en la copia de la historia, el guion puede estar sólo ahí: sin leerlo no se ve si simula
+    const enLaCopia = new Map((copiaPropia ? guionesDelComando(e.cmd, copiaPropia) : []).filter((g) => isFile(g.ruta)).map((g) => [g.token, g]));
+    const guiones = guionesDelComando(e.cmd, repoRoot || path.dirname(storyPath)).map((g) => enLaCopia.get(g.token) || g);
     if (!guiones.length && !soloRed(e.cmd)) {
       warnings.push(`Smoke ${e.ts}: \`${smokeSecrets.truncate(smokeSecrets.redact(e.cmd).text, 90)}\` corre un guion que no nombra: no sé si simuló el servidor.`);
     }
@@ -2753,7 +2768,7 @@ function compute(opts) {
     const nombres = [];
     for (const p of ps) {
       for (const filtro of (p.gate.specFilters.length ? p.gate.specFilters : [''])) {
-        const { archivos, problemas } = specsDelFiltro(p.gate.frontendDir, filtro, [repoRoot, wsRoot]);
+        const { archivos, problemas } = specsDelFiltro(p.gate.frontendDir, filtro, [copiaPropia, repoRoot, wsRoot]);
         if (!archivos.length || (problemas && problemas.length)) return null;
         for (const x of archivos) {
           let t;
@@ -3093,7 +3108,8 @@ function tieneTandas(storyPath) {
 /**
  * La tanda que mide la línea de comando. Sale del marcador de la sesión cuando es de la misma historia; `--batch`
  * distinta de la del marcador es un error, igual que `--base` sin `--code-repo` o `--batch` con `--all-batches`.
- * `--code-repo <dir> [--base <sha>]` da la lista de cambios sin marcador (o en lugar de la del marcador).
+ * `--code-repo <dir> [--base <sha>]` da la lista de cambios sin marcador (o en lugar de la del marcador), y la copia
+ * donde se lee el hermano que es de ese repo, si tiene trabajo propio.
  * Devuelve `{ batch, changed?, codeRepo?, porQueTodas? }` o `{ error }`; `porQueTodas` dice por qué no hay tanda.
  */
 function tandaDeLaLinea(argv, opt, storyPath) {
@@ -3112,7 +3128,8 @@ function tandaDeLaLinea(argv, opt, storyPath) {
       marker = JSON.parse(fs.readFileSync(path.join(dir, 'active', `${sid}.json`), 'utf8'));
     } catch { marker = null; }
   }
-  const op = opcionesDeTandaDelMarcador(marker, storyPath);
+  // con `--all-batches` la tanda del marcador no cuenta: sólo su repo, sin calcular la lista de cambios
+  const op = opcionesDeTandaDelMarcador(todas && marker ? { ...marker, batch: null } : marker, storyPath);
   // sin medir una tanda, la copia de la ejecución igual dice dónde está el código de la historia
   const copia = repoDelCodigo || op.codeRepo;
   if (todas) return { batch: null, ...(copia ? { codeRepo: copia } : {}) };
@@ -3200,15 +3217,16 @@ function main() {
 function opcionesDeTandaDelMarcador(marker, storyPath) {
   if (!marker || !storyPath) return { batch: null };
   const real = require(path.join(__dirname, 'lib', 'companion-repos.js')).real;
-  const suya = marker.storyPath
-    ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.resolve(marker.repoPath || process.cwd(), marker.storyPath))
+  const suRepo = typeof marker.repoPath === 'string' && marker.repoPath ? marker.repoPath : null;
+  const suya = typeof marker.storyPath === 'string' && marker.storyPath
+    ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.resolve(suRepo || process.cwd(), marker.storyPath))
     : null;
   if (!suya || real(suya) !== real(path.resolve(storyPath))) return { batch: null, ...(marker.batch ? { otraHistoria: true } : {}) };
-  if (!marker.batch) return { batch: null, ...(marker.repoPath ? { codeRepo: marker.repoPath } : {}) };
-  const changed = marker.repoPath && marker.baseSha
-    ? sinLoQueTrajoMain(marker.repoPath, require(path.join(__dirname, 'lib', 'ui-signal.js')).changedFiles(marker.repoPath, marker.baseSha))
+  if (!marker.batch) return { batch: null, ...(suRepo ? { codeRepo: suRepo } : {}) };
+  const changed = suRepo && marker.baseSha
+    ? sinLoQueTrajoMain(suRepo, require(path.join(__dirname, 'lib', 'ui-signal.js')).changedFiles(suRepo, marker.baseSha))
     : null;
-  return { batch: String(marker.batch), changed, codeRepo: marker.repoPath || null, deLaCorrida: true };
+  return { batch: String(marker.batch), changed, codeRepo: suRepo, deLaCorrida: true };
 }
 
 /**

@@ -237,6 +237,16 @@ function criteriaOf(specContent) {
   return { acs, found, reason };
 }
 
+// ¿Mandan los títulos `### AC-N`? La misma regla de parseAcsFromSpec: sí, salvo que la lista numerada corra entera y pase
+// el último título (ahí los títulos son de grupo y los criterios son los numerados).
+function mandanLosTitulos(section) {
+  const numeros = (form) => [...section.matchAll(new RegExp(FORM[form].re.source, 'gm'))].map((m) => parseInt(m[1], 10));
+  const titulos = numeros('titulo-ac');
+  const numerados = numeros('numerada');
+  const corrida = numerados.length > 0 && numerados.every((x, i) => i === 0 || x > numerados[i - 1]);
+  return titulos.length > 0 && !(corrida && Math.max(...numerados) > Math.max(...titulos));
+}
+
 // AC → su TEXTO, para poder MOSTRARLE al usuario qué está aprobando.
 //
 // 🔴 Por qué existe: el prompt de `marker.js runtime-waiver` muestra la RAZÓN por la que un AC no se
@@ -261,12 +271,14 @@ function acTextsFromSpec(specContent, { maxChars = 600, crudo = false } = {}) {
   // forma el contenido del bloque se lee.
   const OLD_START = OLD_FORMS.map((name) => FORM[name].re);
   const hasOld = lines.some((l) => OLD_START.some((re) => re.test(l)));
+  // con títulos `### AC-N` que mandan, sólo el título abre un criterio: un «2.» adentro del AC-1 es un sub-item suyo
+  const arranques = mandanLosTitulos(section) ? [FORM['titulo-ac'].re] : OLD_START;
   const nueva = hasOld ? null : newFormStarts(section);
   const nuevaPorLinea = new Map(nueva ? nueva.starts.map((s) => [s.line, s.n]) : []);
   const leerBloques = !!nueva && nueva.form === 'gherkin';
   const startOf = (line, i) => {
     if (nueva) return nuevaPorLinea.has(i) ? nuevaPorLinea.get(i) : null;
-    for (const re of OLD_START) {
+    for (const re of arranques) {
       const m = re.exec(line);
       if (m) return parseInt(m[1], 10);
     }
@@ -322,11 +334,8 @@ const ETIQUETA_RE = /^[ \t]*@\S/;
 function textosCrudos(section) {
   const lines = section.split('\n');
   const numeros = (form) => [...section.matchAll(new RegExp(FORM[form].re.source, 'gm'))].map((m) => parseInt(m[1], 10));
-  const titulos = numeros('titulo-ac');
   const numerados = numeros('numerada');
-  const corrida = numerados.length > 0 && numerados.every((x, i) => i === 0 || x > numerados[i - 1]);
-  const porTitulo = titulos.length > 0 && !(corrida && Math.max(...numerados) > Math.max(...titulos));
-  const forma = porTitulo ? 'titulo-ac' : numerados.length ? 'numerada' : numeros('vineta-ac').length ? 'vineta-ac' : null;
+  const forma = mandanLosTitulos(section) ? 'titulo-ac' : numerados.length ? 'numerada' : numeros('vineta-ac').length ? 'vineta-ac' : null;
   const nueva = forma ? null : newFormStarts(section);
   const porLinea = new Map(nueva ? nueva.starts.map((s) => [s.line, s.n]) : []);
   const conEscenarios = !!nueva && (nueva.form === 'gherkin' || nueva.form === 'dado');
