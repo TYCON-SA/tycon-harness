@@ -41,6 +41,8 @@ function parseFrontmatterList(content, key) {
 // lo que la story DECLARA; `args.runSize` (el forzado del marcador, que sólo leen las ramas de línea de comandos)
 // manda. Sin story legible, completa. El repo aporta sus superficies del pase adversarial.
 const runSizeLib = require('./run-size.js');
+// las expresiones de riesgo alto (migraciones, rutas sensibles, concurrencia): una sola copia, en topics.js (@story-9.9)
+const topicsLib = require('./topics.js');
 function computeRunSize(args) {
   if (args.runSize && runSizeLib.SIZES.includes(args.runSize.size)) {
     const forzado = { size: args.runSize.size, reason: `forzado a mano: ${args.runSize.reason || '(sin motivo)'}`, first_code_file: null, forced: true };
@@ -105,7 +107,7 @@ function computeRiskClass(args) {
   const criteria = [];
   const add = (name, pass, detail) => criteria.push({ name, pass, detail });
 
-  add('sin-migraciones-sql', !scopeFiles.some((f) => /\.sql$|(^|\/)drizzle\//i.test(f)),
+  add('sin-migraciones-sql', !scopeFiles.some((f) => topicsLib.RE_MIGRACION_SQL.test(f)),
     'migraciones de schema cambian datos — siempre plan HITL');
   add('sin-scope-firmado', !fm.signed_for_sprint && !fm.signed_ac_ref,
     `signed_for_sprint=${fm.signed_for_sprint || '(ausente)'} signed_ac_ref=${fm.signed_ac_ref || '(ausente)'} — stories firmadas con cliente siempre plan HITL`);
@@ -118,7 +120,7 @@ function computeRiskClass(args) {
     add('superficie-chica', scopeFiles.length > 0 && scopeFiles.length <= 6,
       `${scopeFiles.length} archivos en scope (límite 6; 0 archivos = scope no declarado → NORMAL)`);
   }
-  add('sin-paths-sensibles', !scopeFiles.some((f) => /auth|security|payment|crypto|secret|credential/i.test(f)),
+  add('sin-paths-sensibles', !scopeFiles.some((f) => topicsLib.RE_RUTA_SENSIBLE.test(f)),
     'archivos de auth/seguridad/pagos siempre plan HITL');
   if (parte) {
     add('sin-pipelines-multi-tanda', true, `la parte ${parte.nombre} es válida: la dependencia entre partes la dice blocked_by`);
@@ -358,10 +360,9 @@ function computeDelicate(args) {
   return { value: false, rule: null, reason: 'ninguna' };
 }
 
-// lo que delata hilos, colas, candados o servicios de fondo en el código (la versión estricta de la medición de A300:
-// sin setInterval ni Promise.all, que están en casi todo y no son concurrencia de datos compartidos)
-const CONCURRENCIA = /\b(BackgroundService|IHostedService|worker_threads|SemaphoreSlim|BlockingCollection|Mutex|flock)\b|\bnew Worker\(|\bInterlocked\.|\bConcurrent(Dictionary|Queue|Bag|Stack)\b|\bChannel<|\bParallel\.(For|ForEach|Invoke)\b|\bAtomics\.|(^|[^\w.])lock\s*\(/m;
-const CONCURRENCIA_BYTES = 1024 * 1024;
+// lo que delata hilos, colas, candados o servicios de fondo en el código, y cuánto se lee de cada archivo: en topics.js,
+// una sola copia con el tema `concurrency` (@story-9.9)
+const { CONCURRENCIA, CONCURRENCIA_BYTES } = topicsLib;
 
 /**
  * El primer archivo del alcance con concurrencia: `{ archivo, por }`, `{ noPude }` o `{}`. Mira la ruta declarada en

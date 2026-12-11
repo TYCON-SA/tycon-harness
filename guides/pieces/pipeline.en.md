@@ -132,8 +132,18 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Why it exists:** So that a rule says «touches payments» with no free text read by a model, and never promises to watch what the harness cannot watch.
 
-**Who uses it:** Nothing in the run yet; the rules that add controls will read it.
+**Who uses it:** The rules (`work-rules.js`); `risk-paths.js` and `pipeline-risk.js` take their expressions from here: a single copy.
 
-**Where it is tested:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, and the manifest keys in `packs.test.js`
+**Where it is tested:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, `scripts/tests/work-rules.test.js`, and the manifest keys in `packs.test.js`
 
 **Guide:** [reviewer-packs](../reviewer-packs.en.md#what-a-pack-contains)
+
+## scripts/lib/work-rules.js — the rules that add controls
+
+**What it is:** The rules «if the change touches this topic, in these modes, add these controls», as data in `team-repos.json` (`work_rules`). Without the section the ten factory rules apply; a new factory rule arrives suggested and a removed one does not come back. `convert` turns today's folders into rules.
+
+**Why it exists:** So there is a single way to mark risk, which the organization sees and changes, instead of «delicate» and the short path's high risk apart.
+
+**Who uses it:** Nothing in the run: it stays off until the modes go live (9.24).
+
+**Where it is tested:** `scripts/tests/work-rules.test.js` (also the shape of the section in `team-repos.json`)
