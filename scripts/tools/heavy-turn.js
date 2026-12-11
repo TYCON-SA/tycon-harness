@@ -285,7 +285,7 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
   const mineReserve = Boolean(reserved && sid && reserved.to === sid);
   if (reserved && reserved.sid !== sid && !mineReserve) {
     return refuse({ ok: false, taken: false, note, holder: { kind: 'reserve', ...reserved },
-      message: `El turno de tarea pesada está reservado por la ${role} para «${oneLine(reserved.what)}» (${oneLine(reserved.session) || 'su sesión'}, desde las ${hhmm(reserved.at)}): esperá que lo suelte, o pedile turno a la ${role} (guides/coordination.md, «Lo pesado, con turno»).` });
+      message: `El turno de tarea pesada está ${describeReserve(home, reserved)}: esperá que lo suelte, o pedile turno a la ${role} (guides/coordination.md, «Lo pesado, con turno»).` });
   }
   // el «arrancá»: quien ya está en la fila toma el turno sólo con el suyo; quien no, no toma el que se le dio a otra
   const grant = grantInForce({ home, now });
@@ -921,9 +921,10 @@ function besidePass({ home = require('os').homedir(), env = process.env, arnes, 
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   const { pass, note } = passHolder({ home, env, now, sid });
   if (note) process.stderr.write(`heavy-turn: ${note}\n`);
-  // la reserva de esta misma sesión (la puso o es para ella) no la frena: es su turno
+  // la reserva de esta sesión no la frena: es su turno. La dueña es la de `--to`; la coordinadora que la puso para otra
+  // sesión no es la dueña, y su portón grande pesa igual al lado de lo reservado
   const rv = pass ? null : reserveInForce({ home, now });
-  const reserve = rv && rv.sid !== sid && rv.to !== sid ? rv : null;
+  const reserve = rv && reserveOwner(rv) !== sid ? rv : null;
   if (!pass && !reserve) return { ok: true, pass: null, reserve: null, note };
   const what = pass
     ? `Hay un pase adversarial en vuelo en esta máquina: pase adversarial de la ${oneLine(pass.storyId) || 'sin story'} (${oneLine(pass.session)}, desde las ${hhmmIso(pass.since)})`
@@ -946,8 +947,8 @@ function besidePass({ home = require('os').homedir(), env = process.env, arnes, 
 }
 
 /**
- * Después de anotarse al lado de un pase: sigue sólo el primero de los portones anotados (menor `at`; a igual hora, menor
- * proceso). El que pierde borra su registro y dice cuál sigue: `{ ok, message }`.
+ * Después de anotarse al lado de un pase o de una reserva ajena: sigue sólo el primero de los portones anotados (menor
+ * `at`; a igual hora, menor proceso). El que pierde borra su registro y dice cuál sigue: `{ ok, message }`.
  */
 function besideRecheck({ home = require('os').homedir(), pid = process.pid, now = Date.now() } = {}) {
   const all = gatesRead({ home, now });
@@ -956,7 +957,7 @@ function besideRecheck({ home = require('os').homedir(), pid = process.pid, now 
   const first = all.filter((g) => g.at < mine.at || (g.at === mine.at && Number(g.pid) < pid))[0];
   if (!first) return { ok: true };
   gateEnded({ home, pid });
-  return { ok: false, message: `Al lado del pase adversarial ya arrancó otro portón: ${describeGate(first)}. Al lado del pase va uno solo: esperá que termine (guides/coordination.md, «Lo pesado, con turno»).` };
+  return { ok: false, message: `Al lado del pase adversarial o de lo reservado ya arrancó otro portón: ${describeGate(first)}. Al lado va uno solo: esperá que termine (guides/coordination.md, «Lo pesado, con turno»).` };
 }
 
 /** Suelta el lugar del turno de `pid`, el que sea. El de otro proceso no se toca. */

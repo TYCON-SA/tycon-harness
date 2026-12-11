@@ -296,7 +296,7 @@ function runAll(opts, d) {
         suelta = () => d.turn.gateEnded({});
         if (b && (b.pass || b.reserve)) {
           const again = d.turn.besideRecheck({});
-          if (!again.ok) { suelta(); return noMedido(again.message || 'otro portón tomó el lugar al lado del pase'); }
+          if (!again.ok) { suelta(); return noMedido(again.message || 'otro portón tomó el lugar al lado del pase o de lo reservado'); }
         }
       }
     }

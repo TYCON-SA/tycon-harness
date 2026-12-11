@@ -392,7 +392,8 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   con menos memoria libre, el portón espera al pase (sale 75 y dice por qué). La memoria se mira una vez, al arrancar; si
   no se puede medir, no frena, y se dice. Con el turno reservado para otra sesión vale lo mismo, aunque su pase todavía
   no se haya anotado: el 11/12 un portón de 84 suites corrió al lado de un pase reservado, la carga llegó a 42 y el pase
-  se cortó (T-853). El portón de la sesión dueña de la reserva no tiene ese tope.
+  se cortó (T-853). El portón de la sesión dueña de la reserva (la de `--to`) no tiene ese tope; el de la coordinadora que
+  la puso para otra sesión, sí.
 
 - **Dos ejecuciones grandes a la vez, con memoria libre.** Piden el turno (`scripts/tools/heavy-turn.js`) el corredor de
   las suites, cuando va a correr 100 suites o más, esté acotado o no, las portables enteras y la suite rápida del arranque.

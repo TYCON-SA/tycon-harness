@@ -396,7 +396,7 @@ The harness controls this, not anyone's memory:
   says why). Memory is checked once, at the start; if it cannot be measured, it does not stop the gate, and that is said.
   The same holds with the turn reserved for another session, even before its pass is recorded: on 11/12 a gate of 84
   suites ran beside a reserved pass, the load reached 42 and the pass was cut (T-853). The gate of the session that owns
-  the reservation has no such cap.
+  the reservation (the `--to` one) has no such cap; the gate of the coordinator that set it for another session does.
 
 - **Two large runs at once, with free memory.** The turn (`scripts/tools/heavy-turn.js`) is requested by the suite runner,
   when it is about to run 100 suites or more, scoped or not, by the whole portable run and by the quick suite at startup.
