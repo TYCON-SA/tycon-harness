@@ -11,6 +11,9 @@
  *     ejecución, pero ocupa su lugar para las demás ramas del mismo empuje;
  *   · con 3 no sale y el aviso dice cuántos y cuáles; con 2, sale callado; un empuje con más ramas que el tope dice que
  *     se empuje de a menos;
+ *   · el tope sale del perfil del equipo (`coordination.max_running_prs`): con 8, el cuarto sale y el aviso dice 8; sin
+ *     la clave, con un valor que no es un entero de 1 a 50 o sin perfil, 3 (lo rechazado queda en ci-queue.log); el
+ *     archivo de la máquina no lo sube;
  *   · una ejecución en cola hace más de 2 horas, con otra más nueva ya en curso, está colgada y no cuenta: su pedido no
  *     ocupa lugar, la rama que se empuja con sólo una colgada suma como nueva, el aviso las nombra y el empuje que sale
  *     por no contar las de otros lo dice; una en curso, una sin hora, una de menos de 2 horas, cualquiera si no hay otra
@@ -201,6 +204,75 @@ test('decide_LasColgadasNoOcupanLugarYElAvisoLasNombra @T-623', async () => {
       runs: [...[0, 1, 2].map((i) => ({ branch: `wt/p${i}`, state: 'running', since: '2026-12-08T11:40:00Z' })), { branch: 'wt/yo', state: 'queued', since: '2026-12-08T11:30:00Z' }] });
     assert.deepStrictEqual(await Q.decide(base({ now, stateDir: dir, ask: mineFresh })), { code: 0, lines: [] });
   } finally { borrar(dir); }
+});
+
+test('decide_ElTopeLoDiceElPerfil_ConOchoSaleElCuartoYElAvisoDiceOcho', async () => {
+  // con el tope de fábrica, 3 en marcha frenan; con 8 en el perfil, la misma cola deja salir el cuarto
+  assert.strictEqual((await Q.decide(base({ ask: enMarcha(3) }))).code, 1);
+  assert.deepStrictEqual(await Q.decide(base({ ask: enMarcha(3), maxOf: () => 8 })), { code: 0, lines: [] });
+  assert.deepStrictEqual(await Q.decide(base({ ask: enMarcha(7), maxOf: () => 8 })), { code: 0, lines: [] });
+  const ocho = await Q.decide(base({ ask: enMarcha(8), maxOf: () => 8 }));
+  assert.strictEqual(ocho.code, 1);
+  assert.match(ocho.lines[0], /^⛔ EMPUJE EN ESPERA — hay 8 pedidos del arnés con su CI corriendo o esperando máquina, y el tope es 8: /);
+  const nueve = await Q.decide(base({ ask: enMarcha(0), maxOf: () => 8, input: Array.from({ length: 9 }, (_, i) => push(`wt/r${i}`)).join('') }));
+  assert.match(nueve.lines[0], /y el tope de pedidos con la CI en marcha es 8: así no sale nunca\./);
+  // el tope se lee recién cuando el freno va a contar: otro repo no lo pide
+  let pedido = 0;
+  await Q.decide(base({ repoOf: () => null, ask: enMarcha(3), maxOf: () => { pedido += 1; return 8; } }));
+  assert.strictEqual(pedido, 0);
+});
+
+test('maxRunning_DelPerfilDelEquipo_SinClaveOConBasuraEsTres_YLaMaquinaNoLoSube', () => {
+  const tyconHome = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const T = tmp('tope');
+  try {
+    const casa = path.join(T, 'casa');
+    fs.mkdirSync(casa);
+    const env = { HOME: casa, USERPROFILE: casa };
+    const conPerfil = (perfil) => { fs.writeFileSync(path.join(T, 'team-profile.json'), JSON.stringify(perfil)); return Q.maxRunning({ arnes: T, home: casa, env }); };
+    assert.strictEqual(Q.MAX_RUNNING, 3);
+    assert.strictEqual(conPerfil({}), 3, 'sin la clave, el de fábrica');
+    assert.strictEqual(conPerfil({ coordination: { max_running_prs: 8 } }), 8);
+    for (const basura of ['muchos', 0, -2, 2.5, 51, null, true]) {
+      assert.strictEqual(conPerfil({ coordination: { max_running_prs: basura } }), 3, `con ${JSON.stringify(basura)}`);
+    }
+    // la máquina no se lo sube: el archivo de la máquina no cuenta, aunque el perfil no diga nada
+    const archivo = tyconHome.configFile(casa);
+    fs.mkdirSync(path.dirname(archivo), { recursive: true });
+    fs.writeFileSync(archivo, JSON.stringify({ coordination: { max_running_prs: 10 } }));
+    assert.strictEqual(conPerfil({}), 3);
+    const c = require(path.join(RAIZ, 'scripts', 'lib', 'tycon-config.js')).cargar({ arnes: T, home: casa, env });
+    assert.strictEqual(c.shadowed['coordination.max_running_prs'].by, 'solo-perfil', 'lo de la máquina queda tapado');
+    assert.strictEqual(conPerfil({ coordination: { max_running_prs: 8 } }), 8, 'el perfil manda');
+    // otro perfil por variable tampoco: la clave sale del perfil del árbol del arnés
+    const otro = path.join(T, 'otro-perfil.json');
+    fs.writeFileSync(otro, JSON.stringify({ coordination: { max_running_prs: 50 } }));
+    fs.writeFileSync(path.join(T, 'team-profile.json'), '{}');
+    assert.strictEqual(Q.maxRunning({ arnes: T, home: casa, env: { ...env, TYCON_PROFILE: otro } }), 3);
+    assert.strictEqual(Q.maxRunning({ arnes: T, home: casa, env: { ...env, TYCON_PROFILE: '0' } }), 3);
+    // sin el perfil del equipo, el de fábrica
+    fs.rmSync(path.join(T, 'team-profile.json'));
+    assert.strictEqual(Q.maxRunning({ arnes: T, home: casa, env }), 3);
+    // volver al de fábrica por un valor rechazado o un perfil ilegible queda en el registro, con el motivo; sin la clave, no
+    const stateDir = path.join(T, 'estado');
+    const logged = () => { try { return fs.readFileSync(path.join(stateDir, Q.LOG), 'utf8'); } catch (_) { return ''; } };
+    fs.writeFileSync(path.join(T, 'team-profile.json'), JSON.stringify({ coordination: { max_running_prs: 51 } }));
+    assert.strictEqual(Q.maxRunning({ arnes: T, home: casa, env, stateDir }), 3);
+    assert.match(logged(), /tope de fábrica 3: coordination\.max_running_prs rechazada \(.*51/);
+    fs.writeFileSync(path.join(T, 'team-profile.json'), '{roto');
+    assert.strictEqual(Q.maxRunning({ arnes: T, home: casa, env, stateDir }), 3);
+    assert.strictEqual(logged().trim().split('\n').length, 2, logged());
+    assert.match(logged(), /tope de fábrica 3: el perfil del equipo no se pudo leer \(/);
+    // la sección entera mal escrita (no es un objeto): también queda el motivo
+    fs.writeFileSync(path.join(T, 'team-profile.json'), JSON.stringify({ coordination: 8 }));
+    assert.strictEqual(Q.maxRunning({ arnes: T, home: casa, env, stateDir }), 3);
+    assert.strictEqual(logged().trim().split('\n').length, 3, logged());
+    fs.writeFileSync(path.join(T, 'team-profile.json'), JSON.stringify({ coordination: { max_running_prs: 8 } }));
+    assert.strictEqual(Q.maxRunning({ arnes: T, home: casa, env, stateDir }), 8);
+    fs.writeFileSync(path.join(T, 'team-profile.json'), '{}');
+    assert.strictEqual(Q.maxRunning({ arnes: T, home: casa, env, stateDir }), 3);
+    assert.strictEqual(logged().trim().split('\n').length, 3, 'con 8 o sin la clave no anota nada');
+  } finally { borrar(T); }
 });
 
 test('decide_UnBorradorSaleYVariasRamasSumanCadaUna', async () => {
@@ -601,6 +673,18 @@ test('instalado_SinGitNiInyectarNada_ReconoceElRepoCuentaYFrena', () => {
     assert.strictEqual(caida.status, 0);
     assert.match(caida.stderr, /^⚠ no pude contar los pedidos con la CI en marcha \(la cola de la CI: .*\): el empuje sale igual\.\n$/);
     assert.match(fs.readFileSync(a.delEstado(Q.LOG), 'utf8'), /no pude contar \(la cola de la CI: .*\); salió wt\/yo/);
+  } finally { borrar(a.T); }
+});
+
+test('instalado_ConOchoEnElPerfilSaleElCuarto', () => {
+  const a = arbolInstalado();
+  try {
+    fs.writeFileSync(path.join(a.arnes, 'team-profile.json'), JSON.stringify({ coordination: { max_running_prs: 8 } }));
+    const cuarto = a.empujar({ FAKE_REQUESTS: '3' });
+    assert.deepStrictEqual([cuarto.status, cuarto.stderr], [0, ''], 'con 8 en el perfil, 3 en marcha no frenan');
+    const lleno = a.empujar({ FAKE_REQUESTS: '8' });
+    assert.strictEqual(lleno.status, Q.WAIT_EXIT, lleno.stderr);
+    assert.match(lleno.stderr, /y el tope es 8: /);
   } finally { borrar(a.T); }
 });
 

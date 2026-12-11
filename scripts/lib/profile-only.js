@@ -21,4 +21,5 @@ module.exports = Object.freeze([
   'approvals.delegation_wait_minutes',
   'pull_requests.team_authors',
   'approvals.local_commit',
+  'coordination.max_running_prs',
 ]);
