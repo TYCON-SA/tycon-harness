@@ -315,7 +315,10 @@ test('T19 CI_AprobacionRepetida: una aprobación del historial de la base, o con
     `.tycon/control-changes/${hex('x')}.json`, `.GITHUB/Control-Changes/${hex('y')}.JSON`, '.github/control-changes.jsonl',
     '.Tycon/control-changes.jsonl', '.tycon/EXEMPTIONS.jsonl', '.tycon/runtime-waivers.jsonl',
     '.advisors/pipeline-runs/r1/approvals.jsonl', 'app/sub/.advisors/pipeline-runs/r2/approvals.jsonl',
+    // el registro del modo de trabajo: del catálogo con el portón del modo en aviso o en freno
+    `.tycon/work-mode-choices/${hex('m')}.json`, `.TYCON/Work-Mode-Choices/${hex('n')}.JSON`,
     // fuera del catálogo
+    '.tycon/work-mode-choices/sub/m.json', '.tycon/work-mode-choices.jsonl',
     'tasks/pending-approvals.jsonl', 'tasks/pending-approvals/p1.json', 'docs/exemptions.jsonl', '.tycon/control-changes/sub/z.json',
     '.advisors/pipeline-runs/r1/sub/approvals.jsonl', '.tycon/exemptions.jsonl.bak', '.advisors/dod-runtime/approvals.jsonl',
   ];
@@ -326,7 +329,8 @@ test('T19 CI_AprobacionRepetida: una aprobación del historial de la base, o con
   const blob = indice(['hash-object', '-w', '--stdin'], '{}\n').trim();
   for (const p of rutas) indice(['update-index', '--add', '--cacheinfo', `100644,${blob},${p}`]);
   const halladas = indice(['ls-files', '--', ...gate.RUTAS_DEL_CATALOGO]).split('\n').filter(Boolean).sort();
-  assert.deepStrictEqual(halladas, rutas.filter((p) => SRA.entradaDe(p)).sort());
+  // con el portón del modo en aviso: la carpeta del modo es del catálogo, y las dos listas la encuentran igual
+  assert.deepStrictEqual(halladas, rutas.filter((p) => SRA.entradaDe(p, { fase: 'aviso' })).sort());
 });
 
 test('T20 CI_LineaQueNoEsJson: una línea que no es JSON no corresponde, y se nombra', (t) => {
