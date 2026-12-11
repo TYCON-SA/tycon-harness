@@ -348,9 +348,9 @@ jobs:
   # si no la midió. El análisis corre en su propio flujo (code-scanning.yml) y sale en verde con un hallazgo: sin este
   # trabajo, un pedido entraba a main con él. Lee esa ejecución con integrations/github/scripts/pr-quality-gate.js sacado
   # de la BASE, y la espera si todavía corre. Va después de `checks`, que tarda casi lo mismo que el análisis: así no
-  # ocupa una máquina esperando. Fuera de un pedido sale verde sin mirar: la cola no repite el análisis de calidad, y un
-  # pedido al que le cambian la base después del verde llega con la medición de la base anterior. Una base que todavía no
-  # trae el guion también sale verde, y lo dice.
+  # ocupa una máquina esperando. En la cola mira el análisis del grupo: GitHub le cambia la base a un pedido sin
+  # relanzar nada, y su verde puede ser de la medición contra otra rama. En un push a main sale verde sin mirar. Una base
+  # que todavía no trae el guion también sale verde, y lo dice.
   # Corre donde corre `checks` y también si `checks` sale rojo (`!cancelled()`): el rojo de siempre es la firma que falta,
   # y así el commit que la trae hereda esta calidad (T-737) en vez de esperar otro análisis entero.
   quality:
@@ -391,10 +391,11 @@ jobs:
           INHERIT: ${{ steps.heredar.outputs.hereda }}
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           if [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi
-          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then echo "fuera de un pedido no hay nada que mirar: el pedido ya pasó por acá"; exit 0; fi
-          BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "::error::no pude correr: no encuentro la base"; exit 1; }
+          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ] && [ "${GITHUB_EVENT_NAME}" != "merge_group" ]; then echo "fuera de un pedido y de la cola no hay nada que mirar"; exit 0; fi
+          BASE="$(git rev-parse --verify "${BASE_SHA:-origin/${BASE_REF}}^{commit}")" || { echo "::error::no pude correr: no encuentro la base"; exit 1; }
           git cat-file -e "${BASE}:integrations/github/scripts/pr-quality-gate.js" || { echo "::notice::la base todavía no trae integrations/github/scripts/pr-quality-gate.js: la calidad de este pedido no se exige"; exit 0; }
           git show "${BASE}:integrations/github/scripts/pr-quality-gate.js" > "${RUNNER_TEMP}/pr-quality-gate.js" || exit 1
           cd "${RUNNER_TEMP}" && node pr-quality-gate.js

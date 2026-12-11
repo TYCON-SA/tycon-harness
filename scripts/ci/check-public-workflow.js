@@ -66,8 +66,8 @@
  *                        cada pedido que no es borrador), y el veredicto lo exige en verde
  *   quality              la calidad del pedido (T-862): un trabajo que corre el guion del conector
  *                        (`pr-quality-gate.js`) sacado de la BASE con `git show`, nunca el del pedido, con su paso tal cual
- *                        (`QUALITY_STEP`), y el veredicto lo exige en verde en un pedido: sin él, un hallazgo de calidad
- *                        que el análisis anotó entra a main con todo en verde
+ *                        (`QUALITY_STEP`), en un pedido y en la cola, y el veredicto lo exige en verde: sin él, un hallazgo
+ *                        de calidad que el análisis anotó entra a main con todo en verde
  *   fast-path            el commit que sólo suma una constancia (T-737): en `checks`, `windows-pr` y `quality`, un paso
  *                        `heredar`, sólo en un pedido en `synchronize`, que corre `integrations/github/scripts/ci-fast-path.js` sacado de
  *                        la BASE con `git show` (nunca el del pedido) antes de cualquier código del pedido; el paso que
@@ -222,10 +222,11 @@ const QUALITY_STEP = [
   FAST_PATH_ENV,
   COVERAGE_TOKEN_LINE,
   '          BASE_REF: ${{ ' + CONTEXT + '.base_ref }}',
+  '          BASE_SHA: ${{ ' + CONTEXT + '.event.merge_group.base_sha }}',
   '        run: |',
   FAST_PATH_GUARD_BASH,
-  '          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then echo "fuera de un pedido no hay nada que mirar: el pedido ya pasó por acá"; exit 0; fi',
-  '          BASE="$(git rev-parse --verify "origin/${BASE_REF}^{commit}")" || { echo "::error::no pude correr: no encuentro la base"; exit 1; }',
+  '          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ] && [ "${GITHUB_EVENT_NAME}" != "merge_group" ]; then echo "fuera de un pedido y de la cola no hay nada que mirar"; exit 0; fi',
+  '          BASE="$(git rev-parse --verify "${BASE_SHA:-origin/${BASE_REF}}^{commit}")" || { echo "::error::no pude correr: no encuentro la base"; exit 1; }',
   '          git cat-file -e "${BASE}:' + QUALITY_GATE + '" || { echo "::notice::la base todavía no trae ' + QUALITY_GATE + ': la calidad de este pedido no se exige"; exit 0; }',
   '          git show "${BASE}:' + QUALITY_GATE + '" > "${RUNNER_TEMP}/pr-quality-gate.js" || exit 1',
   '          cd "${RUNNER_TEMP}" && node pr-quality-gate.js',
@@ -781,13 +782,15 @@ const SCANNING_SHAPE = [
   '          category: /language:${{ matrix.language }}',
   // el aviso de los hallazgos de calidad que el pedido agrega (scripts/ci/new-quality-findings.js): nunca rojo
   '      - name: Calidad nueva del pedido (aviso, no frena)',
-  "        if: github.event_name == 'pull_request' && matrix.language == 'javascript-typescript'",
+  "        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && matrix.language == 'javascript-typescript'",
   '        continue-on-error: true',
   '        env:',
   '          CODEQL: ${{ steps.init.outputs.codeql-path }}',
+  '          GROUP_BASE: ${{ github.event.merge_group.base_sha }}',
   '        run: |',
   '          git fetch --no-tags --depth=2 origin "${GITHUB_SHA}" || true',
-  '          BASE="$(git rev-parse --verify --quiet "${GITHUB_SHA}^1")" || BASE=""',
+  '          if [ -n "${GROUP_BASE}" ]; then git fetch --no-tags --depth=1 origin "${GROUP_BASE}" || true; fi',
+  '          BASE="$(git rev-parse --verify --quiet "${GROUP_BASE:-${GITHUB_SHA}^1}")" || BASE=""',
   '          timeout 900 "${CODEQL}" database analyze "${RUNNER_TEMP}/codeql_databases/javascript" codeql/javascript-queries:codeql-suites/javascript-code-quality.qls --format=sarif-latest --output="${RUNNER_TEMP}/calidad.sarif" --threads=0 || true',
   '          node scripts/ci/new-quality-findings.js --sarif "${RUNNER_TEMP}/calidad.sarif" --base "${BASE}"',
 ];

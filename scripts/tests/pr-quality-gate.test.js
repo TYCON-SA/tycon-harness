@@ -168,6 +168,26 @@ test('T6 QualityGate_OtherRuns_Ignored — sólo la ejecución de esta punta, la
   assert.equal((await decidir(api(), { event: { pull_request: {} } })).ok, false);
 });
 
+// 🔴 Falla con: una cola que confía en el verde del pedido. GitHub le cambia la base a main cuando entra la rama de la que
+//    colgaba, no relanza nada, y el chequeo exigido queda con la medición contra la base anterior
+test('T10 QualityGate_Queue_MeasuresTheGroup — en la cola decide el análisis del grupo, no el del pedido', async () => {
+  const GRUPO = 'c'.repeat(40);
+  const REF = `gh-readonly-queue/main/pr-77-${'d'.repeat(40)}`;
+  const enCola = { merge_group: { head_sha: GRUPO, head_ref: `refs/heads/${REF}`, base_sha: 'd'.repeat(40), base_ref: 'refs/heads/main' } };
+  const delGrupo = corrida({ id: 700, run_number: 12, event: 'merge_group', head_sha: GRUPO, head_branch: REF, display_title: 'Merge pull request #77' });
+  const contraOtra = corrida({ display_title: 'un cambio · pedido 77 → otra' });
+  const a = api({ corridas: [contraOtra, delGrupo], notas: [HALLAZGO, MEDIDA] });
+  const r = await decidir(a, { event: enCola });
+  assert.equal(r.ok, false);
+  assert.match(r.porque, /trivial-conditional/);
+  assert.ok(a.vistas[0].includes(`head_sha=${GRUPO}`) && a.vistas[0].includes('event=merge_group'), a.vistas[0]);
+  assert.ok(a.vistas.some((v) => v.includes('/actions/runs/700/jobs')));
+  assert.equal((await decidir(api({ corridas: [delGrupo] }), { event: enCola })).ok, true, 'medido y limpio, entra');
+  assert.equal((await decidir(api({ corridas: [contraOtra] }), { event: enCola })).ok, false, 'la medición del pedido no vale en la cola');
+  assert.equal((await decidir(api({ corridas: [{ ...delGrupo, head_branch: 'gh-readonly-queue/main/pr-78-x' }] }), { event: enCola })).ok, false, 'la de otro grupo tampoco');
+  assert.equal((await decidir(api(), { event: { merge_group: {} } })).ok, false, 'sin la punta del grupo no se puede mirar');
+});
+
 test('T7 QualityGate_ReadFails — una lectura que falla se reintenta, y sin recuperarse es rojo', async () => {
   const r = await decidir(api({ falla: (_ruta, n) => n <= 2 }));
   assert.equal(r.ok, true, r.porque);

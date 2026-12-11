@@ -1332,7 +1332,8 @@ if [ -e "${T}/reh" ]; then no "T27 con un error de uso armó la carpeta"; else o
 is "T27 los escenarios del guion" "all,waiver,old-node,npx" "$(node -e 'process.stdout.write(require(process.argv[1]).SCENARIOS.join(","))' "${REH}")"
 
 # T31 · el paso de la calidad del pedido (T-862), sacado del ci.yml real y corrido con `bash -e` sobre un repo de juguete:
-#       corre el guion de la BASE aunque el pedido traiga otro, sale con su código, no hace nada fuera de un pedido, y con
+#       corre el guion de la BASE aunque el pedido traiga otro, sale con su código, en la cola también (con la base del
+#       grupo), no hace nada en un push a main, y con
 #       una base que todavía no lo trae sale verde y lo dice
 # 🔴 Falla con: un pedido que se aprueba a sí mismo con su propia versión del guion
 QSTEP="${T}/quality-step.sh"
@@ -1345,7 +1346,7 @@ QREPO="${T}/quality-repo"
 # sin el GIT_DIR de quien llama: toda la suite corre con él apuntando a otro repo
 QCLEAN="env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR"
 qgit() { ${QCLEAN} git -c maintenance.auto=false -c gc.auto=0 -c user.name=lab -c user.email=lab@example.invalid -C "${QREPO}" "$@"; }
-# quality_case <evento> <hereda> <base con el guion: 1|0|no-esta> → «rc=<n> <lo que dijo el guion que corrió>»
+# quality_case <evento> <hereda> <base con el guion: 1|0|no-esta>, en la cola con la base del grupo en BASE_SHA → «rc=<n> <lo que dijo el guion que corrió>»
 quality_case() {
   local d="${T}/quality-run"
   rm -rf "${QREPO}" "${d}"; mkdir -p "${QREPO}" "${d}"
@@ -1353,17 +1354,20 @@ quality_case() {
   mkdir -p "${QREPO}/${QGATE%/*}"
   if [ "$3" = 1 ]; then printf 'console.log("guion=base"); process.exit(1);\n' > "${QREPO}/${QGATE}"; else echo x > "${QREPO}/a"; fi
   qgit add -A; qgit commit -q -m base
-  if [ "$3" != no-esta ]; then qgit update-ref refs/remotes/origin/main HEAD; fi
+  local grupo=""
+  if [ "$1" = merge_group ]; then grupo="$(qgit rev-parse HEAD)"; elif [ "$3" != no-esta ]; then qgit update-ref refs/remotes/origin/main HEAD; fi
   mkdir -p "${QREPO}/${QGATE%/*}"; printf 'console.log("guion=pedido"); process.exit(0);\n' > "${QREPO}/${QGATE}"
   qgit add -A; qgit commit -q -m pedido
-  ( cd "${QREPO}" && GITHUB_EVENT_NAME="$1" INHERIT="$2" BASE_REF=main RUNNER_TEMP="${d}" ${QCLEAN} bash -e "${QSTEP}" > "${d}/log" 2>&1 )
+  ( cd "${QREPO}" && GITHUB_EVENT_NAME="$1" INHERIT="$2" BASE_REF=main BASE_SHA="${grupo}" RUNNER_TEMP="${d}" ${QCLEAN} bash -e "${QSTEP}" > "${d}/log" 2>&1 )
   echo "rc=$? $(grep -oE 'guion=[a-z]+|todavía no trae|verde heredado|fuera de un pedido|no encuentro la base' "${d}/log" | head -n 1)"
 }
 if [ -s "${QSTEP}" ]; then
   is "T31 en un pedido corre el guion de la base, no el del pedido, y sale con su código" "rc=1 guion=base" "$(quality_case pull_request "" 1)"
   is "T31 con una base que todavía no trae el guion sale verde y lo dice" "rc=0 todavía no trae" "$(quality_case pull_request "" 0)"
   is "T31 sin encontrar la base es rojo" "rc=1 no encuentro la base" "$(quality_case pull_request "" no-esta)"
-  is "T31 en la cola no hay nada que mirar" "rc=0 fuera de un pedido" "$(quality_case merge_group "" 1)"
+  is "T31 en la cola corre el guion de la base del grupo: un pedido medido contra otra base no entra por su verde" "rc=1 guion=base" "$(quality_case merge_group "" 1)"
+  is "T31 en la cola, con una base que todavía no trae el guion, sale verde y lo dice" "rc=0 todavía no trae" "$(quality_case merge_group "" 0)"
+  is "T31 en un push a main no hay nada que mirar" "rc=0 fuera de un pedido" "$(quality_case push "" 1)"
   is "T31 con el verde heredado no mira" "rc=0 verde heredado" "$(quality_case pull_request si 1)"
 else
   no "T31 no encuentro el paso de la calidad del pedido en ${CI_YML#${ROOT}/}"
