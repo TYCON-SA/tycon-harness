@@ -170,13 +170,17 @@ function askFor(o = {}) {
 // --- los clicks ------------------------------------------------------------------------------------------------------
 
 const usada = (casa, id) => fs.existsSync(path.join(oa().carpeta(casa), 'usadas', id));
-const fresca = (r, ahora) => { const edad = ahora - Date.parse(r.ts); return edad >= 0 && edad <= VENCE_MIN * 60000; };
+const fresca = (r, ahora, min = VENCE_MIN) => { const edad = ahora - Date.parse(r.ts); return edad >= 0 && edad <= min * 60000; };
+// la elección de una tarea que espera sesión con su ficha (work-priority.js) vale lo que vale la ficha: 12 horas
+const VENCE_TAREA_MIN = 12 * 60;
+const wp = () => require('./work-priority.js');
+const tareaConFicha = (casa, id) => /^[0-9a-f]{12}$/.test(String(id || '')) && fs.existsSync(path.join(wp().tareasDir(casa), `${id}.json`));
 
-/** El click más nuevo, sin usar y de los últimos 30 minutos, de `sesion` en la pregunta `pregunta`. */
-function clickDe(casa, sesion, pregunta, ahora) {
+/** El click más nuevo, sin usar y de los últimos `ventanaMin` minutos (30 si no se dice), de `sesion` en la pregunta `pregunta`. */
+function clickDe(casa, sesion, pregunta, ahora, ventanaMin = VENCE_MIN) {
   let rs = [];
   try { rs = oa().leerSesion(casa, sesion); } catch (_) { rs = []; }
-  return rs.filter((r) => r.sesion === sesion && r.tipo === 'modo' && r.pregunta === pregunta && typeof r.respuesta === 'string' && fresca(r, ahora) && !usada(casa, r.id))
+  return rs.filter((r) => r.sesion === sesion && r.tipo === 'modo' && r.pregunta === pregunta && typeof r.respuesta === 'string' && fresca(r, ahora, ventanaMin) && !usada(casa, r.id))
     .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts))[0] || null;
 }
 
@@ -350,7 +354,14 @@ function record(o = {}) {
     return { ok: false, motivo: `no pude escribir el registro del modo (${e.code || e.message})` };
   }
   if (gastar && gastar.pendiente) { try { fs.rmSync(gastar.pendiente, { force: true }); } catch (_) { /* la vuelve a ver la próxima entrada, ya gastada */ } }
-  return { ok: true, archivo, registro: final };
+  // la ficha de la prioridad (work-priority.js): la sesión es la que trabaja el cambio, que en `adhoc set --for-session`
+  // no es la que contestó el cuadro. Si no se puede escribir, el registro queda y se dice
+  let motivoFicha = null;
+  try {
+    const url = git(repo, ['remote', 'get-url', 'origin']);
+    wp().writeChange(casa, { origen: wp().originOf(url ? url.trim() : null), carpeta: repo, sesion: o.sesionDeTrabajo || final.sesion, reg: final, registro: path.basename(archivo) });
+  } catch (e) { motivoFicha = `no pude escribir la ficha de la prioridad (${e.code || e.message})`; }
+  return { ok: true, archivo, registro: final, ...(motivoFicha ? { motivo_ficha: motivoFicha } : {}) };
 }
 
 // --- leer ------------------------------------------------------------------------------------------------------------
@@ -439,7 +450,7 @@ function prLine(o = {}) {
   const lines = [];
   for (const t of tandas) {
     const r = porTanda.get(t);
-    lines.push(`Modo de trabajo${t == null ? '' : `, tanda ${t}`}: ${r.nombre} · ${quien(r)} · ${fecha(r.en)}`);
+    lines.push(`Modo de trabajo${t == null ? '' : `, tanda ${t}`}: ${r.nombre}${r.copia && r.copia.priority === true ? ' (con prioridad)' : ''} · ${quien(r)} · ${fecha(r.en)}`);
     const sin = pasosQueNoTiene(r.copia);
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
     lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
@@ -598,12 +609,16 @@ function proposeModes(o = {}) {
   return { ok: true, cuadros, tareas };
 }
 
-/** La propuesta de la tarea y el click del dev en su pregunta (de los últimos 30 minutos, sin usar). */
+/**
+ * La propuesta de la tarea y el click del dev en su pregunta (sin usar). Vale 30 minutos; 12 horas si la tarea espera
+ * con su ficha de prioridad (la ventana la deja `openChoice` en la pendiente: `ventana_min`).
+ */
 function propuestaElegida(casa, pendiente, ahora) {
   if (!pendiente || !/^[0-9a-f]{12}$/.test(String(pendiente.tarea || ''))) return { ok: false, motivo: NO_TAREA };
   const propuesta = leerJson(path.join(estadoModos(casa), 'proposals', `${pendiente.tarea}.json`));
   if (!propuesta || propuesta.sesion !== pendiente.coordinadora) return { ok: false, motivo: NO_TAREA };
-  const click = clickDe(casa, propuesta.sesion, propuesta.pregunta, ahora);
+  const ventana = pendiente.ventana_min === VENCE_TAREA_MIN ? VENCE_TAREA_MIN : VENCE_MIN;
+  const click = clickDe(casa, propuesta.sesion, propuesta.pregunta, ahora, ventana);
   return click ? { ok: true, propuesta, click } : { ok: false, motivo: NO_TAREA };
 }
 
@@ -616,11 +631,14 @@ function openChoice(o = {}) {
   const casa = casaDe(o);
   const ahora = ahoraDe(o);
   if (!o.cwd) return { ok: false, motivo: 'falta la carpeta de la sesión' };
-  const p = propuestaElegida(casa, { tarea: o.tarea, coordinadora: o.coordinadora }, ahora);
+  // una tarea que espera con su ficha de prioridad no vence a los 30 minutos: la ficha vale 12 horas. La ficha no se borra
+  // acá (esto corre antes de lanzar): la borra `open` cuando la sesión arrancó
+  const ventana = tareaConFicha(casa, o.tarea) ? VENCE_TAREA_MIN : VENCE_MIN;
+  const p = propuestaElegida(casa, { tarea: o.tarea, coordinadora: o.coordinadora, ventana_min: ventana }, ahora);
   if (!p.ok) return p;
   const f = pendientePath(casa, o.cwd);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, `${JSON.stringify({ tarea: o.tarea, coordinadora: o.coordinadora, cwd: real(o.cwd), name: o.name || null, ts: new Date(ahora).toISOString() })}\n`);
+  fs.writeFileSync(f, `${JSON.stringify({ tarea: o.tarea, coordinadora: o.coordinadora, cwd: real(o.cwd), name: o.name || null, ts: new Date(ahora).toISOString(), ventana_min: ventana })}\n`);
   return { ok: true, pendiente: f };
 }
 
@@ -681,6 +699,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { LIVE, VERSION, CARPETA, FIRMA, CLAVES, VENCE_MIN, askFor, record, read, prLine, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro };
+module.exports = { LIVE, VERSION, CARPETA, FIRMA, CLAVES, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

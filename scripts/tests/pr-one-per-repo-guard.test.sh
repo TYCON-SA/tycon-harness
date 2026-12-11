@@ -161,5 +161,184 @@ N="$(fake_home_count frenos.jsonl '"freno":"pr-uno-por-repo"')"
 [ "${N:-0}" -gt 0 ] && ok "T23 las constancias de los casos quedaron en la HOME de la prueba ($N), no en la real" \
   || no "T23 🔴 ninguna constancia en la HOME de la prueba: fueron al frenos.jsonl real del dev"
 
+# ---------------------------------------------------------------- 8. una tarea con prioridad espera su pedido
+# La sesión con prioridad la da la ficha que deja `record` de los modos de trabajo, con los modos prendidos (`live: true`), nunca
+# escrita a mano. Las esperas (`coordination/pr-waits/`) no son constancias protegidas: las de los casos de descarte se
+# escriben a mano a propósito, porque el freno tiene que descartarlas aunque estén.
+# 🔴 Falla con: la sesión con prioridad sin la línea ni la espera; una sin prioridad que abre igual; la más nueva antes
+# que la más vieja; una espera vencida, muerta o sin prioridad que sigue frenando; una carpeta ilegible que frena.
+SES912="$(node -e 'console.log(require(process.argv[1]).claudeDir(process.env.HOME))' "$AQUI/skills/tycon-pipeline/scripts/lib/state-dir.js")/sessions"
+ESTADO912="$(node -e 'console.log(require(process.argv[1]).stateDir(process.env.HOME))' "$AQUI/scripts/setup/harness/tycon-home.js")"
+ESPERAS="$ESTADO912/coordination/pr-waits"
+HUELLA="$(node -e 'console.log(require("crypto").createHash("sha256").update("dev.azure.com/acme/totora/frontend").digest("hex").slice(0,16))')"
+mkdir -p "$SES912"
+MUERTO="$(node -e 'console.log(require("child_process").spawnSync(process.execPath,["-e",""]).pid)')"
+sesion912(){ printf '{"pid":%s,"sessionId":"%s","name":"%s","nameSource":"user","status":"idle"}' "${3:-$$}" "$1" "$2" > "$SES912/$1.json"; }
+# un clon de FrontEnd en la rama de la sesión, y la ficha de su modo escrita por `record`
+prioridad912(){ # <sesion> <rama> [origin] [sufijo del clon]
+  local d="$TMP/clon-$1${4:+-$4}"
+  git init -q -b main "$d" && git -C "$d" config user.email d@d && git -C "$d" config user.name d && git -C "$d" config commit.gpgsign false
+  GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_DATE='2026-01-01T00:00:00Z' git -C "$d" -c maintenance.auto=false commit -q --allow-empty -m base && git -C "$d" checkout -q -b "$2"
+  git -C "$d" remote add origin "${3:-https://dev.azure.com/acme/Totora/_git/FrontEnd}"
+  node -e '
+    const [root, casa, repo, sesion] = process.argv.slice(1);
+    const p = require("path"); const fs = require("fs");
+    const WMC = require(p.join(root, "scripts/lib/work-mode-choice.js"));
+    const HOOK = require(p.join(root, "scripts/hooks/owner-approval-record.js"));
+    const oa = require(p.join(root, "scripts/lib/owner-approvals.js"));
+    const cambio = require("child_process").execFileSync("git", ["-C", repo, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim();
+    const ahora = Date.now();
+    const o = { live: true, presencia: null, casa, tree: fs.mkdtempSync(p.join(require("os").tmpdir(), "pr912-")), sesion, cambio, tanda: null, ahora };
+    const c = WMC.askFor(o);
+    const ev = { hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", session_id: sesion, tool_use_id: "toolu_" + sesion, tool_response: { answers: { [c.pregunta]: "Urgencia" } } };
+    for (const r of HOOK.registrosDe(ev, { ahora: ahora - 60000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: "x" } });
+    const r = WMC.record({ ...o, repo: fs.realpathSync(repo) });
+    if (!r.ok) { console.error(r.motivo); process.exit(1); }
+  ' "$AQUI" "$HOME" "$d" "$1" || return 1
+}
+corre912(){ # <sesion> <comando> <carpeta>
+  printf '{"session_id":"%s","cwd":"%s","tool_input":{"command":%s}}' "$1" "$3" "$(printf '%s' "$2" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
+    | PATH="$TMP/bin:$PATH" node "$HOOK" >"$TMP/out.txt" 2>"$TMP/err.txt"
+  echo $?
+}
+FE='az repos pr create --org https://dev.azure.com/acme --project Totora --repository FrontEnd --target-branch main --title t --source-branch'
+sesion912 ses-prio Prio; sesion912 ses-prio2 Prio2; sesion912 ses-otra Otra
+prioridad912 ses-prio wt/prio && prioridad912 ses-prio2 wt/prio2 || no "T21 no pude dejar la ficha de prioridad con record"
+
+# T21: con prioridad y otro construyendo, frena como hoy, suma la línea y anota la espera
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio" "$TMP/clon-ses-prio")
+{ [ "$rc" -eq 2 ] && grep -q "2845" "$TMP/err.txt" && grep -q "tu tarea tiene prioridad (modo Urgencia): reintentá cuando termine esa construcción; mientras tanto este freno no deja abrir otro pedido sin prioridad en este repo" "$TMP/err.txt"; } \
+  && ok "T21 @story-9.12 @ac-21 con prioridad y otro construyendo: frena como hoy y dice que su tarea tiene prioridad" || no "T21 🔴 sin la línea de prioridad ($rc): $(head -c 300 "$TMP/err.txt")"
+ESPERA="$ESPERAS/$HUELLA-ses-prio.json"
+{ [ -f "$ESPERA" ] && node -e 'const w=require(process.argv[1]); if (JSON.stringify(Object.keys(w))!==JSON.stringify(["sid","origen","desde"])||w.sid!=="ses-prio"||w.origen!=="dev.azure.com/acme/totora/frontend"||!Date.parse(w.desde)) process.exit(1)' "$ESPERA"; } \
+  && ok "T21 …y anota su espera { sid, origen, desde } por repo y sesión" || no "T21 🔴 no anotó la espera: $(ls "$ESPERAS" 2>&1)"
+
+# T22: con esa espera, una sin prioridad frena aunque nada construya; de dos esperas con prioridad pasa la más vieja
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
+{ [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera para abrir su pedido en este repo: Prio, desde [0-9][0-9]:[0-9][0-9]" "$TMP/err.txt"; } \
+  && ok "T22 @story-9.12 @ac-22 una sesión sin prioridad frena con la espera de la que tiene prioridad, sin nada construyendo" || no "T22 🔴 la sin prioridad abrió ($rc): $(head -c 300 "$TMP/err.txt")"
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio2 "$FE wt/prio2" "$TMP/clon-ses-prio2")
+# 🔴 Falla con: salir con la espera de la primera antes de mirar la prioridad propia (la segunda no anota la suya)
+{ [ "$rc" -eq 2 ] && [ -f "$ESPERAS/$HUELLA-ses-prio2.json" ] && grep -q "espera para abrir su pedido en este repo: Prio," "$TMP/err.txt" && grep -q "tu tarea tiene prioridad (modo Urgencia)" "$TMP/err.txt"; } \
+  && ok "T22 la segunda con prioridad, frenada por la construcción, anota su espera y recibe su línea" || no "T22 🔴 la segunda no anotó su espera ($rc): $(ls "$ESPERAS") $(head -c 300 "$TMP/err.txt")"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio2 "$FE wt/prio2" "$TMP/clon-ses-prio2")
+{ [ "$rc" -eq 2 ] && grep -q "espera para abrir su pedido en este repo: Prio," "$TMP/err.txt"; } \
+  && ok "T22 de dos esperas con prioridad, la más nueva espera a la más vieja" || no "T22 🔴 pasó la más nueva ($rc): $(head -c 300 "$TMP/err.txt")"
+
+# T23: la de prioridad reintenta sin construcción: pasa y borra su espera
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$FE wt/prio" "$TMP/clon-ses-prio")
+{ [ "$rc" -eq 0 ] && [ ! -f "$ESPERA" ]; } && ok "T23 @story-9.12 @ac-23 la sesión con prioridad pasa y borra su espera" || no "T23 🔴 no pasó o no borró su espera ($rc): $(head -c 300 "$TMP/err.txt")"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio2 "$FE wt/prio2" "$TMP/clon-ses-prio2")
+[ "$rc" -eq 0 ] && ok "T23 …y después pasa la siguiente" || no "T23 🔴 la siguiente sigue frenada ($rc)"
+# una de sesión muerta, una de 61 min y una de una sesión sin ficha de prioridad: se descartan al leerlas y no frenan
+sesion912 ses-muerta Muerta "$MUERTO"
+AHORA_ISO="$(node -e 'console.log(new Date().toISOString())')"
+VIEJA_ISO="$(node -e 'console.log(new Date(Date.now()-61*60000).toISOString())')"
+mkdir -p "$ESPERAS"
+printf '{"sid":"ses-muerta","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-muerta.json"
+printf '{"sid":"ses-prio","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$VIEJA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"
+printf '{"sid":"ses-otra","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-otra.json"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
+{ [ "$rc" -eq 0 ] && [ -z "$(ls "$ESPERAS")" ]; } && ok "T23 las esperas muertas, vencidas o sin prioridad se descartan y no frenan" || no "T23 🔴 frenó o quedaron esperas ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
+# la prioridad de un cambio de otro repo no cuenta en éste: frena por la construcción, sin línea ni espera
+# 🔴 Falla con: contar la prioridad de la sesión sin mirar el repo de su cambio
+sesion912 ses-prio3 Prio3
+prioridad912 ses-prio3 wt/prio3 https://github.com/acme/otro.git || no "T23 no pude dejar la ficha de otro repo con record"
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio3 "$FE wt/prio3" "$TMP")
+{ [ "$rc" -eq 2 ] && ! grep -q "tu tarea tiene prioridad" "$TMP/err.txt" && [ ! -f "$ESPERAS/$HUELLA-ses-prio3.json" ]; } \
+  && ok "T23 la prioridad de otro repo no cuenta: frena por la construcción, sin línea ni espera" || no "T23 🔴 contó la prioridad de otro repo ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
+# una sesión con cambios con prioridad en dos repos la tiene en los dos, no sólo en el del último registro
+# 🔴 Falla con: mirar sólo la ficha más nueva de la sesión (la del otro repo)
+sesion912 ses-dos Dos
+{ prioridad912 ses-dos wt/dos && prioridad912 ses-dos wt/dos-back https://github.com/acme/back.git back; } || no "T23 no pude dejar las dos fichas con record"
+rc=$(AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-dos "$FE wt/dos" "$TMP/clon-ses-dos")
+{ [ "$rc" -eq 2 ] && grep -q "tu tarea tiene prioridad (modo Urgencia)" "$TMP/err.txt" && [ -f "$ESPERAS/$HUELLA-ses-dos.json" ]; } \
+  && ok "T23 con cambios con prioridad en dos repos, la tiene en el más viejo también" || no "T23 🔴 perdió la prioridad en el repo más viejo ($rc): $(head -c 200 "$TMP/err.txt")"
+rm -f "$ESPERAS/$HUELLA-ses-dos.json"
+# Azure sin --org (la organización por defecto de az): la sesión con prioridad recibe su línea y su espera, y una sin
+# prioridad queda detrás de esa espera. Sin --org ni valores por defecto, la organización sale del origin de la carpeta.
+# 🔴 Falla con: armar la clave del repo sólo con las tres banderas o con ninguna
+PARCIAL='az repos pr create -p Totora -r FrontEnd --target-branch main --title t --source-branch'
+mkdir -p "$TMP/azcfg/azuredevops"
+printf '[defaults]\norganization = https://dev.azure.com/acme\n' > "$TMP/azcfg/azuredevops/config"
+rc=$(AZURE_CONFIG_DIR="$TMP/azcfg" AZ_SALIDA="$TMP/pr.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-prio "$PARCIAL wt/prio" "$TMP/clon-ses-prio")
+{ [ "$rc" -eq 2 ] && grep -q "tu tarea tiene prioridad (modo Urgencia)" "$TMP/err.txt" && [ -f "$ESPERAS/$HUELLA-ses-prio.json" ]; } \
+  && ok "T21 @story-9.12 @ac-21 sin --org (la de los valores por defecto de az): la línea y la espera" || no "T21 🔴 sin --org no vio la prioridad ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
+rc=$(AZURE_CONFIG_DIR="$TMP/azcfg" AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$PARCIAL feat/otra" "$TMP")
+{ [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
+  && ok "T22 @story-9.12 @ac-22 sin --org, una sin prioridad queda detrás de la espera" || no "T22 🔴 sin --org abrió delante de la prioridad ($rc): $(head -c 200 "$TMP/err.txt")"
+rc=$(AZURE_CONFIG_DIR="$TMP/sin-azcfg" AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$PARCIAL feat/otra" "$TMP/clon-ses-prio2")
+{ [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
+  && ok "T22 sin --org ni valores por defecto, la organización sale del origin de la carpeta" || no "T22 🔴 sin valores por defecto no armó la clave ($rc): $(head -c 200 "$TMP/err.txt")"
+# sin organización en el comando, ni valores por defecto, ni origin de Azure: lo dice y no frena por prioridad
+# 🔴 Falla con: devolver la clave nula callada (pasa como «no hay prioridad en este repo»)
+rc=$(AZURE_CONFIG_DIR="$TMP/sin-azcfg" AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$PARCIAL feat/otra" "$TMP")
+grep -q "no sé a qué repo de Azure va el pedido (organización sin leer): esta vez no miro la prioridad" "$TMP/err.txt" \
+  && ok "T22 sin organización por ningún lado, dice que no miró la prioridad" || no "T22 🔴 la clave nula pasó callada ($rc): $(head -c 200 "$TMP/err.txt")"
+# una organización que no se reconoce no se repite: puede traer usuario y clave
+# 🔴 Falla con: imprimir el valor de --org en el aviso
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "az repos pr create --org https://usuario:clave-secreta@otro.example/x -p Totora -r FrontEnd --target-branch main --title t --source-branch feat/otra" "$TMP")
+{ grep -q "la organización del pedido no es una dirección de Azure DevOps que reconozca" "$TMP/err.txt" && ! grep -q "clave-secreta" "$TMP/err.txt"; } \
+  && ok "T22 una organización que no se reconoce se dice sin repetir su valor" || no "T22 🔴 el aviso repitió la organización ($rc): $(head -c 200 "$TMP/err.txt")"
+rm -f "$ESPERAS/$HUELLA-ses-prio.json"
+# un pedido abierto con la capa de plataforma (`platform.js change-request open --repo dueño/repo`) también ve la espera
+# (la plataforma, la que eligió la organización: la capa la necesita para listar y el freno para armar la clave)
+# 🔴 Falla con: pasarle a originOf el repo de la capa sin su plataforma
+HUELLA_OTRO="$(node -e 'console.log(require("crypto").createHash("sha256").update("github.com/acme/otro").digest("hex").slice(0,16))')"
+printf '{"sid":"ses-prio3","origen":"github.com/acme/otro","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA_OTRO-ses-prio3.json"
+printf '#!/bin/sh\necho "gh de mentira: sin red" >&2\nexit 1\n' > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
+rc=$(TYCON_PLATFORM=github AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "node $AQUI/scripts/lib/platform/platform.js change-request open --repo acme/otro --args '{\"sourceBranch\":\"feat/otra\",\"targetBranch\":\"main\"}'" "$TMP")
+{ [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
+  && ok "T22 un pedido abierto con la capa de plataforma queda detrás de la espera" || no "T22 🔴 la capa de plataforma abrió delante de la prioridad ($rc): $(head -c 200 "$TMP/err.txt")"
+# sin plataforma elegida, la capa no sabe a qué plataforma va el repo: la prioridad no se mira, y se dice
+# 🔴 Falla con: dar por hecha una plataforma, o seguir callado como si el repo no tuviera prioridad
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "node $AQUI/scripts/lib/platform/platform.js change-request open --repo acme/otro --args '{\"sourceBranch\":\"feat/otra\",\"targetBranch\":\"main\"}'" "$TMP")
+rm -f "$TMP/bin/gh" "$ESPERAS/$HUELLA_OTRO-ses-prio3.json"
+{ [ "$rc" -eq 0 ] && grep -q "no sé de qué plataforma es el repo del pedido: esta vez no miro la prioridad" "$TMP/err.txt"; } \
+  && ok "T22 sin plataforma elegida, la capa no mira la prioridad y lo dice" || no "T22 🔴 sin plataforma elegida, frenó o se calló ($rc): $(head -c 200 "$TMP/err.txt")"
+# la capa con la otra plataforma: la clave sale de su conector y da la misma que el pedido por el comando de Azure
+# 🔴 Falla con: armar la clave del repo de la capa sin pasar por el conector que eligió
+printf '{"sid":"ses-prio","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"
+rc=$(TYCON_PLATFORM=azure-devops AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "node $AQUI/scripts/lib/platform/platform.js change-request open --repo '{\"org\":\"acme\",\"project\":\"totora\",\"repo\":\"frontend\"}' --args '{\"sourceBranch\":\"feat/otra\",\"targetBranch\":\"main\"}'" "$TMP")
+rm -f "$ESPERAS/$HUELLA-ses-prio.json"
+{ [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
+  && ok "T22 la capa con la otra plataforma arma la misma clave y queda detrás de la espera" || no "T22 🔴 la capa con la otra plataforma no vio la espera ($rc): $(head -c 300 "$TMP/err.txt")"
+# un proyecto y un repo con signos que la plataforma admite (paréntesis, «&»), con opciones en el comando: la misma clave
+# que la del origin del clon, y queda detrás de la espera
+# 🔴 Falla con: validar los nombres con el patrón del archivo del equipo (la clave da null y el pedido pasa adelante)
+HUELLA_SIG="$(node -e 'console.log(require("crypto").createHash("sha256").update(require(process.argv[1]).originOf("https://dev.azure.com/acme/Proy%20(v2)/_git/Front%26Back")).digest("hex").slice(0,16))' "$AQUI/scripts/lib/work-priority.js")"
+sesion912 ses-sig Signos
+prioridad912 ses-sig wt/sig 'https://dev.azure.com/acme/Proy%20(v2)/_git/Front%26Back' || no "T22 no pude dejar la ficha del repo con signos con record"
+printf '{"sid":"ses-sig","origen":"dev.azure.com/acme/proy (v2)/front&back","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA_SIG-ses-sig.json"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "az repos pr create --org https://dev.azure.com/acme --project 'Proy (v2)' --repository 'Front&Back' --target-branch main --title t --source-branch feat/otra" "$TMP")
+rm -f "$ESPERAS/$HUELLA_SIG-ses-sig.json"
+{ [ "$rc" -eq 2 ] && grep -q "una tarea con prioridad espera" "$TMP/err.txt"; } \
+  && ok "T22 un proyecto y un repo con paréntesis o «&», con opciones, quedan detrás de la espera" || no "T22 🔴 con signos en el nombre no vio la espera ($rc): $(head -c 300 "$TMP/err.txt")"
+# un repo que no se reconoce con las tres partes leídas: el aviso no culpa a la organización
+# 🔴 Falla con: caer en «organización sin leer» cuando la organización sí se leyó
+rc=$(TYCON_PLATFORM=azure-devops AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "node $AQUI/scripts/lib/platform/platform.js change-request open --repo '{\"org\":\"acme\",\"project\":\"totora\",\"repo\":\" \"}' --args '{\"sourceBranch\":\"feat/otra\",\"targetBranch\":\"main\"}'" "$TMP")
+grep -q "no reconozco el repo del pedido" "$TMP/err.txt" \
+  && ok "T22 la capa con un repo que no se reconoce lo dice" || no "T22 🔴 la capa no dijo que no reconoce el repo ($rc): $(head -c 300 "$TMP/err.txt")"
+# con opciones y las tres partes leídas, un nombre que no arma clave: lo dice, sin culpar a la organización
+# 🔴 Falla con: caer en «organización sin leer» cuando la organización sí se leyó
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "az repos pr create --org https://dev.azure.com/acme --project 'a/b' --repository FrontEnd --target-branch main --title t --source-branch feat/otra" "$TMP")
+{ grep -q "no reconozco el repo del pedido" "$TMP/err.txt" && ! grep -q "organización sin leer" "$TMP/err.txt"; } \
+  && ok "T22 con opciones, un repo que no se reconoce no culpa a la organización" || no "T22 🔴 culpó a la organización o calló ($rc): $(head -c 300 "$TMP/err.txt")"
+# las fichas de prioridad ilegibles: la espera de la otra no cuenta esta vez, se dice y no se borra
+# 🔴 Falla con: tomar «no pude leer» como «ya no tiene prioridad» y borrar la espera válida
+printf '{"sid":"ses-prio","origen":"dev.azure.com/acme/totora/frontend","desde":"%s"}' "$AHORA_ISO" > "$ESPERAS/$HUELLA-ses-prio.json"
+VIGENTES="$ESTADO912/work-mode-choices/vigentes"
+chmod 000 "$VIGENTES"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
+chmod 755 "$VIGENTES"
+{ [ "$rc" -eq 0 ] && [ -f "$ESPERAS/$HUELLA-ses-prio.json" ] && grep -q "no cuenta esta vez" "$TMP/err.txt"; } \
+  && ok "T23 con las fichas ilegibles, la espera no cuenta, se dice y queda" || no "T23 🔴 borró la espera o se calló ($rc): $(ls "$ESPERAS") $(head -c 200 "$TMP/err.txt")"
+rm -f "$ESPERAS/$HUELLA-ses-prio.json"
+# la carpeta de las esperas ilegible: se dice y no frena
+chmod 000 "$ESPERAS"
+rc=$(AZ_SALIDA="$TMP/vacio.json" AZ_POLICY="$TMP/corriendo.json" corre912 ses-otra "$FE feat/otra" "$TMP")
+chmod 755 "$ESPERAS"
+{ [ "$rc" -eq 0 ] && grep -q "no pude leer las esperas con prioridad" "$TMP/err.txt"; } && ok "T23 con la carpeta de las esperas ilegible, lo dice y no frena" || no "T23 🔴 la carpeta ilegible frenó o se calló ($rc): $(head -c 200 "$TMP/err.txt")"
+
 echo "─────────────"
 [ "$fallos" -eq 0 ] && { echo "✅ pr-uno-por-repo: todo verde ($casos casos)"; exit 0; } || { echo "❌ pr-uno-por-repo: $fallos falla(s)"; exit 1; }
