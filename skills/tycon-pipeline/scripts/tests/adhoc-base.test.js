@@ -510,3 +510,68 @@ test('T17b AdhocBase_TipConflictsWithMain_MainAsToday @story-8.276 @ac-15 @fila-
   assert.deepStrictEqual(e.base, { sha: sh(d, 'rev-parse', 'origin/main'), de: 'integracion' });
   assert.deepStrictEqual(rutasDe(e), ['src/a0.js', 'src/a1.js']);
 });
+
+// ── La memoria de qué repo es cada carpeta (T-838) ──────────────────────────────────────────────────────────────────
+//
+// El freno del commit pregunta por las mismas carpetas cientos de veces, desde llamadas que no comparten `ubicados`.
+
+const ADHOC_BASE = path.join(SCRIPTS, 'lib', 'adhoc-base.js');
+
+// 🔴 Falla con: un `ubicar` sin memoria del proceso (`raizDe` no le pasa `ubicados`): cada llamada vuelve a lanzar git.
+test('Ubicar_MismaCarpetaMuchasVeces_GitUnaSolaVez @fix-T-838', (t) => {
+  const repo = tmp(t, 'memo-repo-');
+  sh(repo, 'init', '-q');
+  const inside = escribir(repo, 'src/a.js');
+  const outside = tmp(t, 'memo-fuera-');
+  // en un proceso aparte: la memoria arranca vacía y el contador ve cada git que lanza adhoc-base
+  const probe = [
+    "const cp = require('child_process');",
+    'const original = cp.execFileSync;',
+    'let calls = 0;',
+    "cp.execFileSync = function (file, args, ...rest) { if (file === 'git' && args.includes('--show-toplevel')) calls += 1; return original.call(this, file, args, ...rest); };",
+    'const [lib, inside, outside] = process.argv.slice(1);',
+    'const AB = require(lib);',
+    'const answers = [];',
+    'for (let i = 0; i < 25; i += 1) answers.push([AB.raizDe(inside), AB.ubicar(outside).fuera === true]);',
+    'console.log(JSON.stringify({ calls, answers: [...new Set(answers.map((a) => JSON.stringify(a)))] }));',
+  ].join('\n');
+  const r = spawnSync(process.execPath, ['-e', probe, ADHOC_BASE, inside, outside], { encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.strictEqual(out.calls, 2, `una llamada a git por carpeta, no por pregunta: ${r.stdout}`);
+  assert.deepStrictEqual(out.answers, [JSON.stringify([repo, true])], 'las 25 respuestas son las mismas y correctas');
+});
+
+// 🔴 Falla con: una memoria que no mira si cambió el repo de la carpeta: la carpeta que pasó a ser repo, el repo anidado
+// nuevo o el repo borrado en el mismo proceso siguen con la respuesta vieja.
+test('Ubicar_RepoNuevoAnidadoOBorrado_NoQuedaLaRespuestaVieja @fix-T-838', (t) => {
+  const AB = require(ADHOC_BASE);
+  const folder = tmp(t, 'memo-cambia-');
+  assert.strictEqual(AB.ubicar(folder).fuera, true, 'antes del git init, fuera de un repo');
+  sh(folder, 'init', '-q');
+  assert.strictEqual(AB.raizDe(folder), folder, 'después del git init, su propio repo');
+  const sub = path.join(folder, 'sub');
+  fs.mkdirSync(sub);
+  assert.strictEqual(AB.raizDe(sub), folder, 'una subcarpeta, del repo de arriba');
+  sh(sub, 'init', '-q');
+  assert.strictEqual(AB.raizDe(sub), sub, 'un repo anidado nuevo es el suyo');
+  fs.rmSync(path.join(sub, '.git'), { recursive: true, force: true });
+  assert.strictEqual(AB.raizDe(sub), folder, 'borrado el anidado, vuelve al de arriba');
+});
+
+// 🔴 Falla con: una memoria que busca el `.git` por la ruta escrita: una carpeta que es un enlace y pasa a apuntar a otro
+// repo sigue con el repo viejo, aunque git ya contesta el nuevo.
+test('Ubicar_EnlaceQueCambiaDeRepo_NoQuedaLaRespuestaVieja @fix-T-838', (t) => {
+  const AB = require(ADHOC_BASE);
+  const first = tmp(t, 'memo-enlace-a-');
+  const second = tmp(t, 'memo-enlace-b-');
+  sh(first, 'init', '-q');
+  sh(second, 'init', '-q');
+  const holder = tmp(t, 'memo-enlace-');
+  const link = path.join(holder, 'enlace');
+  fs.symlinkSync(first, link, 'junction');
+  assert.strictEqual(AB.raizDe(link), first, 'el enlace apunta al primer repo');
+  fs.unlinkSync(link);
+  fs.symlinkSync(second, link, 'junction');
+  assert.strictEqual(AB.raizDe(link), second, 'apuntado al segundo, el segundo');
+});
