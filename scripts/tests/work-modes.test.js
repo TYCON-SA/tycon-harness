@@ -275,8 +275,11 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // las tres entradas del encargo, la constancia de Codex que la persona da en su terminal, la corrida y el portón del
   // modo (que usa el renglón y la tabla de claves del registro, detrás de su fecha)
   const entradas = ['scripts/lib/harness-sign.js', 'scripts/tools/coordination.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js'];
-  assert.deepEqual(found['work-mode-choice'].sort(), [...entradas, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js y el portón del modo');
+  // y el gancho del cuadro, que deja la ficha de la tarea con prioridad, también detrás de LIVE
+  const gancho = 'scripts/hooks/owner-approval-record.js';
+  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro y el portón del modo');
   for (const rel of entradas) assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /live:\s*WMC\.LIVE\b/, `${rel} llama detrás de LIVE`);
+  assert.match(fs.readFileSync(path.join(ROOT, gancho), 'utf8'), /typeof live === 'boolean' \? live : WMC\.LIVE\b/, `${gancho} escribe detrás de LIVE`);
   // run-mode.js lee el registro con `read`, que sólo devuelve registros aceptados (vigente sale de los aceptados)
   assert.match(fs.readFileSync(path.join(ROOT, RUN_MODE), 'utf8'), /\.read\(\{/, 'run-mode.js lee el modo por `read` del registro');
 });

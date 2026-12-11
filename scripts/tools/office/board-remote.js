@@ -237,8 +237,21 @@ async function leerDelSitio(sdir, site, { zona, fotos = false } = {}) {
     proximo: c.proximo, dados: esObjeto(c.dados) ? c.dados : {}, ultimoCambio: typeof c.ultimoCambio === 'string' ? c.ultimoCambio : null, hechos,
     ...(fotosDelSitio !== undefined ? { fotos: fotosDelSitio } : {}),
     ...(Array.isArray(c.campos) ? { campos: c.campos.filter((x) => typeof x === 'string').slice(0, 64) } : {}),
+    // las que no entran se cuentan entre las que tienen la forma esperada: una entrada rota no es una oficina de más
+    ...(Array.isArray(c.arneses) ? (() => { const v = arnesesValidas(c.arneses); return { arneses: v.slice(0, ARNESES_MAX), arnesesFuera: Math.max(0, v.length - ARNESES_MAX) }; })() : {}),
+    ...(!Array.isArray(c.arneses) && typeof c.arnesesNoSe === 'string' ? { arnesesNoSe: true } : {}),
   });
   return r;
+}
+
+// las oficinas que se guardan de una lectura: tantas como el tope de máquinas del sitio
+const ARNESES_MAX = 200;
+const VERSION = /^(\d{4})\.(\d{2})\.(\d{2})\.(\d{1,4})$/;
+/** La versión del arnés de cada oficina que dijo el sitio, sólo con la forma esperada: `[{ maquina, version, conectada }]`. */
+const arnesesDe = (lista) => arnesesValidas(lista).slice(0, ARNESES_MAX);
+function arnesesValidas(lista) {
+  return lista.filter((x) => esObjeto(x) && typeof x.maquina === 'string' && x.maquina && x.maquina.length <= core.TEXT_MAX)
+    .map((x) => ({ maquina: x.maquina, version: typeof x.version === 'string' && VERSION.test(x.version) ? x.version : null, conectada: x.conectada === true }));
 }
 
 /**
@@ -570,9 +583,40 @@ async function quitarDeCola(sdir, n) {
 }
 
 // Con el tablero en el sitio, una máquina con el arnés de antes del modo compartido sigue mandando las filas del tablero
-// en su foto de la oficina. `check` lo recuerda; nombrar las máquinas atrasadas pide que el sitio guarde la versión del
-// arnés de cada foto (pendiente aparte)
+// en su foto de la oficina. `check` nombra las atrasadas con la versión que cada foto le dice al sitio (T-718); con un
+// sitio que todavía no la devuelve, lo recuerda sin nombres
 const ARNES_AL_DIA = 'ℹ️ con el tablero en el sitio, todas las máquinas tienen que tener el arnés al día: una con el arnés viejo sigue mandando las filas del tablero en su foto de la oficina';
+// la primera versión con el tablero en el sitio: board.js escribe en él (8.341) y la foto no repite el tablero (8.342)
+const VERSION_MINIMA_COMPARTIDO = '2026.12.05.49';
+const partesDe = (v) => { const m = VERSION.exec(String(v || '')); return m ? m.slice(1).map(Number) : null; };
+/** Si `v` es anterior a `min`; null si alguna no tiene la forma AAAA.MM.DD.N. */
+function versionAnterior(v, min) {
+  const a = partesDe(v);
+  const b = partesDe(min);
+  if (!a || !b) return null;
+  for (let i = 0; i < 4; i += 1) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
+}
+/**
+ * Las líneas de `check` sobre el arnés de cada máquina, de la copia: `arneses` es lo que dijo el sitio (las oficinas que
+ * ve la persona de la clave), o undefined; `noSe`, que el sitio no pudo leerlas; `fuera`, cuántas no entraron en la lista.
+ */
+function lineasDeArneses(arneses, { min = VERSION_MINIMA_COMPARTIDO, noSe = false, fuera = 0 } = {}) {
+  if (noSe) return [ARNES_AL_DIA, 'ℹ️ el sitio no pudo leer la versión del arnés de las oficinas en esta lectura: no sé cuáles están atrasadas. Probá de nuevo; si sigue, está en el registro del sitio'];
+  if (!Array.isArray(arneses)) return [ARNES_AL_DIA, 'ℹ️ el sitio todavía no dice la versión del arnés de cada máquina: no sé cuáles están atrasadas'];
+  if (!arneses.length) return [ARNES_AL_DIA, 'ℹ️ no veo ninguna oficina con foto en el sitio (no hay, o la regla de visibilidad de las oficinas no te deja ver las de otras personas): no tengo máquinas que revisar'];
+  const nombre = (x) => `${x.maquina}${x.version ? ` (${x.version})` : ''}${x.conectada ? '' : ', sin conexión'}`;
+  const atrasadas = arneses.filter((x) => versionAnterior(x.version, min) === true);
+  const sinVersion = arneses.filter((x) => !x.version);
+  const lines = [];
+  if (atrasadas.length) lines.push(`⚠️ ${atrasadas.length} máquina(s) con el arnés de antes del tablero compartido (anterior a ${min}): siguen mandando las filas del tablero en su foto. Hay que actualizarles el arnés: ${atrasadas.map(nombre).join(' · ')}`);
+  // sin versión: un arnés de antes de que la foto la mande (las de antes de la mínima están acá, porque nunca la mandan) o
+  // una máquina sin estado de instalación (un clon a mano)
+  if (sinVersion.length) lines.push(`ℹ️ ${sinVersion.length} máquina(s) no mandan la versión del arnés en su foto: o tienen un arnés de antes de que la foto la mande (si es anterior a ${min}, sigue mandando las filas del tablero en su foto) o no tienen estado de instalación. Revisá su arnés: ${sinVersion.map(nombre).join(' · ')}`);
+  if (!lines.length) lines.push(`✅ las ${arneses.length} máquina(s) con oficina que ves en el sitio tienen el arnés al día para el tablero compartido`);
+  if (fuera > 0) lines.push(`ℹ️ y ${fuera} oficina(s) más que no entran en la lista: no las revisé`);
+  return lines;
+}
 function lineaDeCopia(c) {
   if (!c || !Number.isFinite(c.hora)) return 'el tablero vive en el sitio';
   return `el tablero vive en el sitio (leído a las ${core.localIso(c.hora).slice(11)})`;
@@ -638,8 +682,8 @@ async function compartido(ctx, cmd, rest, flags) {
     const c = leerCopia(sdir);
     const lines = [ctx.decision.enLinea ? lineaDeCopia(c) : `el tablero vive en el sitio, pero ${ctx.decision.motivo}`];
     if (ctx.decision.puede === false) lines.push(`⛔ ${ctx.decision.motivo}`);
-    // el modo compartido pide el arnés al día en todas las máquinas (ARNES_AL_DIA)
-    lines.push(ARNES_AL_DIA);
+    // el modo compartido pide el arnés al día en todas las máquinas: las atrasadas, con su nombre
+    lines.push(...lineasDeArneses(c ? c.arneses : undefined, { noSe: Boolean(c && c.arnesesNoSe), fuera: c && Number.isInteger(c.arnesesFuera) ? c.arnesesFuera : 0 }));
     const rs = leerCola(sdir).renglones;
     const trabados = rs.filter((r) => r.estado !== 'pendiente');
     if (rs.length) lines.push(`${rs.length} cambio(s) en la cola${trabados.length ? `, ${trabados.length} en choque o rechazados: board.js queue los lista y queue drop <n> saca uno` : ''}`);
@@ -913,6 +957,6 @@ function metaDeLaCopia(c) {
 }
 
 module.exports = {
-  run, decidir, lineaDeCaida, caidaDe, drain, vaciarCola, sync, migrar, sharedMode, usaElSitio, localPorRevisar, porElHijo, rawDeLaCopia, metaDeLaCopia,
+  run, decidir, lineasDeArneses, versionAnterior, arnesesDe, VERSION_MINIMA_COMPARTIDO, lineaDeCaida, caidaDe, drain, vaciarCola, sync, migrar, sharedMode, usaElSitio, localPorRevisar, porElHijo, rawDeLaCopia, metaDeLaCopia,
   leerCopia, escribirCopia, leerCola, pendientesDeCola, leerNombres, clasificar, cortar, files, PARTE_TOPE, VIEJO_MS, pedir,
 };

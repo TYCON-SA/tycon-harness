@@ -158,6 +158,16 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Dónde se prueba:** `ci-gate-work-mode.test.js`, `signed-record-approval-ci.test.js` y el banco (`porton-modo-registro-falso.json`)
 
+## scripts/lib/work-priority.js — la prioridad de un modo
+
+**Qué es:** Lee las fichas de un modo con prioridad (una por cambio y tanda, otra por tarea sin sesión, 12 horas cada una): si una sesión o un pedido tiene prioridad y qué tareas esperan. **Apagado:** sin fichas (`LIVE` en `false`), todo como siempre.
+
+**Por qué existe:** Para que una urgencia vaya primero en la próxima sesión, el turno pesado, la cola de main y el freno de un pedido por repo, sin cortar lo que ya corre.
+
+**Quién la usa:** `coordination.js`, `heavy-turn.js`, `stuck-pr-notice.js` y `pr-one-per-repo-guard.js`.
+
+**Dónde se prueba:** `work-priority.test.js`, `coordination-notice.test.js`, `heavy-turn.test.js`, `stuck-pr-notice.test.js`, `pr-one-per-repo-guard.test.sh` y el caso del banco `pr-uno-por-repo-prioridad-espera.json`
+
 ## skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo
 
 **Qué es:** Los pasos, el orden y los topes de una ejecución con historia según el modo que eligió el dev. Lee el registro aceptado de la rama y deja `workMode` en el marcador para los frenos. Un cambio que toca quién ve qué dato, borra datos o no se puede medir trae de vuelta a los revisores. **Apagada hasta la salida de los modos (9.24):** sin registro aceptado todo es como hoy.

@@ -443,6 +443,10 @@ test('T10 CiGateWorkMode_LineaDelPedido @story-9.6 @ac-7', () => {
   const res = correr(r, { modeGate: 'freno', prBody: cuerpo });
   const h = res.hallazgos.find((x) => x.regla === 'modo-linea-distinta');
   assert.ok(h && h.mensaje.includes('Modo de trabajo: Urgencia') && h.mensaje.includes(WMC.renglonDe(reg.registro)), JSON.stringify(res.hallazgos));
+  // un modo con prioridad: el renglón que compara el portón es el mismo que escribe el pedido, con «(con prioridad)»
+  const conPrioridad = { ...reg.registro, copia: { ...reg.registro.copia, priority: true } };
+  assert.match(WMC.renglonDe(conPrioridad), /^Modo de trabajo: [^·]+ \(con prioridad\) · /);
+  assert.doesNotMatch(WMC.renglonDe(reg.registro), /con prioridad/);
 });
 
 test('T11 CiGateWorkMode_SinCuerpo_NoComparado @story-9.6 @ac-8', () => {
