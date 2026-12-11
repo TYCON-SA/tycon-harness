@@ -19,8 +19,9 @@ const fs = require('fs');
 const path = require('path');
 const { stateDir } = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
 
-// lo que dura una pausa: alcanza para firmar y commitear la constancia; vencida, el cuidador sigue solo
-const PAUSA_MS = 10 * 60 * 1000;
+// lo que dura una pausa: el click del dueño vale 10 minutos (owner-window.js VENCE_CLICK_MS), y dos más para correr el
+// comando firmado; vencida, el cuidador sigue solo
+const PAUSA_MS = 12 * 60 * 1000;
 
 const carpeta = (home) => path.join(stateDir(home), 'pr-keeper');
 const pausaDe = (home) => path.join(carpeta(home), 'pause.json');
@@ -40,6 +41,21 @@ function pedir({ home, now = Date.now() } = {}) {
   const until = now + PAUSA_MS;
   escribir(pausaDe(home), { at: new Date(now).toISOString(), until: new Date(until).toISOString() });
   return until;
+}
+
+/** Hasta cuándo vale la pausa pedida (en milisegundos), o NaN. */
+function hasta({ home } = {}) {
+  const p = leer(pausaDe(home));
+  return p ? Date.parse(p.until) : NaN;
+}
+
+/**
+ * ¿El cuidador vivo mira la pausa? Lo anota en su latido (`keeper.json`, `respetaPausa` igual a su número de proceso). Uno
+ * de una versión anterior no lo anota: con él, la firma frena como siempre.
+ */
+function cuidadorLaRespeta({ home, vivo = procesoVivo } = {}) {
+  const k = leer(path.join(carpeta(home), 'keeper.json'));
+  return Boolean(k && Number.isInteger(k.pid) && k.pid > 0 && k.respetaPausa === k.pid && vivo(k.pid));
 }
 
 /** ¿Hay una pausa vigente? Un archivo roto no es pausa: el cuidador sigue, del lado de siempre. */
@@ -75,4 +91,4 @@ function enVuelta({ home, vivo = procesoVivo } = {}) {
   return !(v && Number.isInteger(v.pid) && v.pid > 0) || vivo(v.pid);
 }
 
-module.exports = { PAUSA_MS, pedir, vigente, entrar, salir, enVuelta, pausaDe, vueltaDe };
+module.exports = { PAUSA_MS, pedir, vigente, hasta, cuidadorLaRespeta, entrar, salir, enVuelta, pausaDe, vueltaDe };

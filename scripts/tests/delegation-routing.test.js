@@ -881,13 +881,26 @@ test('Firma_ConOwnerWaitDeFondo_NoFrena_ConElCuidadorSi (T34) — @T-581', (t) =
   // y la negativa lo nombra
   // 🔴 mutación: no pedir la pausa (frena como antes), o no mirar la vuelta en curso (deja firmar con una vuelta corriendo)
   const PAUSA = require(path.join(RAIZ, 'scripts', 'lib', 'pr-keeper-pause.js'));
+  // el cuidador anota en su latido que mira la pausa, con su número de proceso
+  const respeta = (L, pid = process.pid) => {
+    fs.mkdirSync(path.dirname(PAUSA.pausaDe(L.casa)), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(PAUSA.pausaDe(L.casa)), 'keeper.json'), JSON.stringify({ pid: process.pid, respetaPausa: pid }));
+  };
   const solo = laboratorio(t);
+  respeta(solo);
   const conCuidador = (L, mas = []) => firma(L, [fondo(L.casa, `node "${COORD}" owner-wait`, 500), fondo(L.casa, `node "${KEEPER}" run`, 501), ...mas]);
   const r0 = conCuidador(solo);
   assert.deepStrictEqual([r0.decision, r0.via], ['allow', 'delegacion'], r0.texto);
   assert.ok(fs.existsSync(PAUSA.pausaDe(solo.casa)), 'le pidió la pausa al cuidador');
   // en medio de una vuelta (la anotó un proceso vivo): frena, y dice que no lo pare
+  // uno que no mira la pausa (de una versión anterior: el campo heredado con otro número) frena como siempre
+  const viejo = laboratorio(t);
+  respeta(viejo, 12345);
+  const rv = conCuidador(viejo);
+  assert.strictEqual(rv.decision, 'deny', rv.texto);
+  assert.strictEqual(fs.existsSync(PAUSA.pausaDe(viejo.casa)), false, 'a un cuidador que no la mira no se le pide la pausa');
   const enVuelta = laboratorio(t);
+  respeta(enVuelta);
   fs.mkdirSync(require('path').dirname(PAUSA.vueltaDe(enVuelta.casa)), { recursive: true });
   fs.writeFileSync(PAUSA.vueltaDe(enVuelta.casa), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
   const r1 = conCuidador(enVuelta);

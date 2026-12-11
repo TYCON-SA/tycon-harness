@@ -2420,8 +2420,9 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     // frena, salvo que esté en medio de una vuelta. Cualquier otra consola de fondo frena como siempre
     const esElCuidador = (p) => deFondoDe(p).comando && esCuidador(deFondoDe(p).comando);
     let cuidadorEnVuelta = false;
-    if (frenan.length && frenan.every(esElCuidador)) {
-      const PAUSA = require('./pr-keeper-pause.js');
+    // sólo uno, y que mire la pausa: uno de una versión anterior no la conoce y la firma pasaría con él corriendo
+    const PAUSA = require('./pr-keeper-pause.js');
+    if (frenan.length === 1 && esElCuidador(frenan[0]) && PAUSA.cuidadorLaRespeta({ home: casa })) {
       try {
         PAUSA.pedir({ home: casa, now: ahora });
         cuidadorEnVuelta = PAUSA.enVuelta({ home: casa });

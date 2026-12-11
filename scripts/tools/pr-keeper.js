@@ -513,7 +513,9 @@ async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora,
   if (m && m.otra) return { code: 0, text: `el cuidador de pedidos de la organización corre en la máquina ${m.designada} (coordination.pr_keeper_machine): en ésta no lanzo otro` };
   if (!reserve({ home })) return { code: 0, text: `ya hay un cuidador en esta máquina (proceso ${duenoDelPuesto(home) || 'sin leer'}): no lanzo otro` };
   const hayCoordinadora = coordinadora || (() => Boolean(require(path.join(__dirname, 'coordination.js')).confirmedCoordinator(home)));
-  latir(home, intervalo, { startedAt: new Date().toISOString() });
+  // `respetaPausa` con el propio número de proceso: el freno de firmas deja firmar sólo con un cuidador que mira la pausa
+  // (uno de una versión anterior hereda el campo del archivo, pero no su número)
+  latir(home, intervalo, { startedAt: new Date().toISOString(), respetaPausa: process.pid });
   const soltar = () => {
     try { const k = leerJson(latidoDe(home)); if (k && k.pid === process.pid) fs.rmSync(latidoDe(home), { force: true }); } catch { /* vence solo */ }
     try { if (duenoDelPuesto(home) === process.pid) fs.rmSync(puestoDe(home), { force: true }); } catch { /* lo toma el próximo */ }
@@ -525,8 +527,12 @@ async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora,
       if (duenoDelPuesto(home) !== process.pid) return { code: 0, text: 'otro proceso tomó el puesto del cuidador: termino' };
       // con el dueño firmando, la vuelta espera a la siguiente (T-831, scripts/lib/pr-keeper-pause.js): una vuelta trae main
       // o encola, y eso cambiaría lo firmado
-      if (!PAUSA.entrar({ home })) latir(home, intervalo, { paused: new Date().toISOString() });
-      else {
+      if (!PAUSA.entrar({ home })) {
+        latir(home, intervalo, { paused: new Date().toISOString() });
+        // pausado, espera a que venza la pausa y no una vuelta entera más
+        const falta = PAUSA.hasta({ home }) - Date.now();
+        if (Number.isFinite(falta) && falta > 0 && falta < intervalo * 1000 && i + 1 < vueltas) { await sleep(falta + 1000); continue; }
+      } else {
         let r;
         try { r = await vuelta(home); } finally { PAUSA.salir({ home }); }
         latir(home, intervalo, { paused: null, lastPass: { at: new Date().toISOString(), ok: r.ok, problems: r.problems.slice(0, 5), open: r.open, notices: r.notices } });

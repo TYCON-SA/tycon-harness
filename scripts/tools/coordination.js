@@ -3233,7 +3233,7 @@ function fillReason(r) {
  * vigente (free-slots.js) cubra ese trabajo. Cuando no frena, `why` dice por qué: `no-coordinadora` · `estado-ilegible` ·
  * `sin-lugar` · `sin-trabajo` · `recien-abiertas` · `motivo-vigente` · `memoria`. El orden importa: sin lugar no se lee la
  * lectura de proyectos ni el tablero; sin trabajo listo no se mide la memoria. «Hay lugar» se cuenta como `open`: las otras
- * que trabajan más la coordinadora, por debajo del tope. Lo usan el gancho Stop (scripts/hooks/coordination-fill-gate.js) y
+ * que trabajan, sin la coordinadora (occupied), por debajo del tope. Lo usan el gancho Stop (scripts/hooks/coordination-fill-gate.js) y
  * `keep-free`, con `ignoreReason` (un motivo vigente se renueva). Para las pruebas: `now`, `readMemory`, `refreshLauncher`
  * y `cwd` (la carpeta de la coordinadora).
  */
@@ -3859,14 +3859,16 @@ function callerPermissionMode({ home, env }) {
 
 /**
  * La cuenta del tope, una sola para el aviso de la coordinadora, `open`, el freno de sesiones de fondo y el de cierre
- * (T-809): las sesiones que trabajan, sin la coordinadora confirmada (la guía: «la coordinadora no cuenta»). Antes el
- * aviso la dejaba afuera y `open` la contaba cuando estaba ocupada, que es siempre que abre: el aviso decía «hay lugar»
- * y `open` no abría. `{ coord, others, count }`.
+ * (T-809): las sesiones que trabajan, sin la coordinadora (la guía: «la coordinadora no cuenta»), sea la confirmada o la
+ * designada todavía sin confirmar: el aviso y el freno de cierre la sacan por designada, y `open` tiene que ver el mismo
+ * lugar. `{ coord, others, count }`.
  */
 function occupied(s, home) {
-  const coord = confirmedCoordinator(home);
-  const others = s.working.filter((w) => !coord || w.sid !== coord);
-  return { coord, others, count: others.length };
+  let designada = null;
+  try { designada = designatedCoordinator(home).sid; } catch { designada = null; }
+  const fuera = new Set([confirmedCoordinator(home), designada].filter(Boolean).map(String));
+  const others = s.working.filter((w) => !fuera.has(String(w.sid)));
+  return { coord: [...fuera][0] || null, others, count: others.length };
 }
 
 /**
@@ -4328,7 +4330,7 @@ function openNow(opts) {
   const esLaDesignada = Boolean(laCoordinadora.sid) && sessionOf({ ...opts, env }) === laCoordinadora.sid;
   const pt = priorityTaskFor({ ...opts, home, now }, prioProblems, laCoordinadora);
   const primero = pt.head ? ` ${taskName(pt.head)} (prioridad, modo ${pt.head.nombre}) va primero cuando se libere un lugar.` : '';
-  if (s.atCap) return no(`Ya hay ${s.used} trabajando${s.used < s.working.length ? ' (sin contar a la coordinadora)' : ''} y el tope es ${s.cap.value} (${ORIGIN[s.cap.origin] || s.cap.origin}): no la abrí, espera su turno.${primero}`);
+  if (s.atCap) return no(`Ya hay ${s.used} trabajando y el tope es ${s.cap.value} (${ORIGIN[s.cap.origin] || s.cap.origin}): no la abrí, espera su turno.${primero}`);
   // la tarea con prioridad la abre sólo la coordinadora designada; otra sesión (o una persona en su terminal) no abre
   // nada mientras espera, ni la tarea ni otra cosa
   if (pt.head && !esLaDesignada) {

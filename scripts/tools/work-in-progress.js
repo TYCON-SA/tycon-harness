@@ -304,12 +304,12 @@ function isInternalAgent(cwd, nameSource, entrypoint) {
   return [tmp, '/var/folders', '/private/var/folders'].some((t) => real === t || real.startsWith(t + path.sep));
 }
 
-// Un proceso de reserva de Claude Code (`claude bg-spare`): deja su archivo de sesión antes de tener trabajo, sin nombre,
-// en la carpeta de la persona y sin conversación (T-787). No es una sesión de trabajo: no está «quieta». Cuando Claude Code
+// Un proceso de reserva de Claude Code (`claude bg-spare`): deja su archivo de sesión de fondo antes de tener trabajo, sin
+// nombre, en la carpeta de la persona y sin conversación (T-787). Una interactiva recién abierta ahí no lo es. No es una sesión de trabajo: no está «quieta». Cuando Claude Code
 // lo usa para una sesión de verdad sigue llamándose igual en la lista de procesos, pero ya tiene nombre y conversación:
 // por eso se miran las tres señales y no el nombre del proceso. La conversación se busca junto a la carpeta de sesiones.
 function isSpareProcess(s, cwd, dir) {
-  if ((typeof s.name === 'string' && s.name.trim()) || s.nameSource || !cwd) return false;
+  if (s.kind !== 'bg' || (typeof s.name === 'string' && s.name.trim()) || s.nameSource || !cwd) return false;
   const casas = [os.homedir(), path.resolve(dir, '..', '..')].map((c) => path.resolve(c));
   if (!casas.includes(path.resolve(cwd))) return false;
   return transcriptMs(path.join(path.dirname(path.resolve(dir)), 'projects'), cwd, s.sessionId) == null;
