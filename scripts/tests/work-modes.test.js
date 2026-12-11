@@ -267,7 +267,13 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   };
   walk(ROOT);
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
-  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', RUN_MODE], 'leen los modos el registro de la elección y la corrida (salvo los que sólo los anotan)');
+  // step-runners.js lee de work-modes.js sólo la tabla de pasos (MODE_STEPS); el modo de la corrida lo toma de
+  // run-mode.js (`modeOf`), es decir del registro aceptado
+  const STEP_RUNNERS = 'skills/tycon-pipeline/scripts/lib/step-runners.js';
+  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', RUN_MODE, STEP_RUNNERS], 'leen los modos el registro de la elección y la corrida (salvo los que sólo los anotan)');
+  const sr = fs.readFileSync(path.join(ROOT, STEP_RUNNERS), 'utf8');
+  assert.match(sr, /require\('\.\/run-mode\.js'\)\.modeOf\(/, 'step-runners.js toma el modo de la corrida del registro, por run-mode.js');
+  assert.ok(!/readModes\(/.test(sr), 'step-runners.js no lee los modos de la organización');
   // las tres entradas del encargo, la constancia de Codex que la persona da en su terminal, y la corrida
   const entradas = ['scripts/lib/harness-sign.js', 'scripts/tools/coordination.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'skills/tycon-pipeline/scripts/lib/pipeline-start.js'];
   assert.deepEqual(found['work-mode-choice'].sort(), [...entradas, RUN_MODE].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex y run-mode.js');

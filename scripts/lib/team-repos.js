@@ -32,6 +32,7 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
 //                                       repo sin entrada, o con otro valor, es «manual» (como siempre).
 //     "models": {                       opcional — el modelo de cada trabajo del pipeline
 //       "mandatory_ceiling"?: <bool>, "ceiling"?: <modelo>,   techo obligatorio (paga la organización): van juntos
+//       "effort_ceiling"?: «low» | «medium» | «high»,   techo del esfuerzo de los pasos del modo; sólo con el techo obligatorio
 //       "reviewers"?: <modelo>, "reviewer"?: { "<revisor>": <modelo> }, "reviewers_reloop"?: <modelo>,
 //       "adversarial"?: { "model"?, "heavy"?, "story"?: <modelo> }, "helpers"?: <modelo>,   ("fable_question": retirada, se acepta)
 //       "session"?: { "low"?, "normal"?, "heavy"?: <modelo> },
@@ -326,7 +327,9 @@ const MODEL_LEVELS = ['economy', 'balanced', 'strong', 'max'];
 /** La posición de un nivel o de un nombre (los dos en el mismo orden); -1 si no es ninguno. */
 const modelRank = (v) => (MODEL_LEVELS.includes(v) ? MODEL_LEVELS.indexOf(v) : MODEL_NAMES.indexOf(v));
 const levelName = (v) => MODEL_LEVELS[modelRank(v)];
-const MODELS_KEYS = ['mandatory_ceiling', 'ceiling', 'reviewers', 'reviewer', 'reviewers_reloop', 'adversarial', 'helpers', 'session', 'codex_reviewers', 'providers', 'allowed', 'nightly'];
+/** Los techos de esfuerzo que se aceptan, en orden (`models.effort_ceiling`); models.js tiene su copia (EFFORT_CEILINGS). */
+const EFFORT_CEILINGS = ['low', 'medium', 'high'];
+const MODELS_KEYS = ['mandatory_ceiling', 'ceiling', 'effort_ceiling', 'reviewers', 'reviewer', 'reviewers_reloop', 'adversarial', 'helpers', 'session', 'codex_reviewers', 'providers', 'allowed', 'nightly'];
 // Copia de `PROVIDERS` de models.js, en su orden (T6 las compara): de quién es el modelo de cada nivel. La tabla de
 // Anthropic es fija (el alias de cada nivel): no se declara
 const PROVIDERS = ['anthropic', 'openai', 'ollama', 'cursor'];
@@ -693,6 +696,10 @@ function modelsProblems(value) {
     const at = `models.${k}`;
     if (k === 'mandatory_ceiling') {
       if (typeof v !== 'boolean') out.push({ path: at, message: `tiene que ser true o false (es ${JSON.stringify(v)})` });
+    } else if (k === 'effort_ceiling') {
+      // el techo del esfuerzo de los pasos del modo (models.js tiene la misma lista: EFFORT_CEILINGS)
+      if (!EFFORT_CEILINGS.includes(v)) out.push({ path: at, message: `tiene que ser ${EFFORT_CEILINGS.join(', ')} (es ${JSON.stringify(v)})` });
+      else if (value.mandatory_ceiling !== true) out.push({ path: at, message: 'un techo de esfuerzo sin «mandatory_ceiling: true» no limita nada' });
     } else if (k === 'codex_reviewers') {
       if (!CODEX_REVIEWERS.includes(v)) out.push({ path: at, message: `el único valor es «inherit» (los revisores de Codex usan el modelo de cada máquina); sin la clave, el equivalente de cada nivel (es ${JSON.stringify(v)})` });
     } else if (k === 'providers') {

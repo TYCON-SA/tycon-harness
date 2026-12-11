@@ -329,6 +329,13 @@
       "stderr": "uso: marker.js set-models <trabajo>=<nivel> … | --clear   (trabajos: reviewers, reviewers_reloop, adversarial, helpers o un revisor; niveles: economy, balanced, strong, max; también haiku, sonnet, opus, fable)\n",
       "archivos": {}
     },
+    "set-effort-sin-args": {
+      "status": 2,
+      "signal": null,
+      "stdout": "",
+      "stderr": "uso: marker.js set-effort max | --clear   (el esfuerzo máximo de los pasos que el modo tiene en máximo; sin él corren en alto) — no escribí nada\n",
+      "archivos": {}
+    },
     "mark-models-warned": {
       "status": 2,
       "signal": null,

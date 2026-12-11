@@ -12,6 +12,7 @@
 //     storyPath: '<abs story .md>',                 // opcional (contexto)
 //     decisions: '<texto de decisiones de diseño APROBADAS que NO se re-flagean>',
 //     model:     'sonnet' | 'opus' | 'fable',       // default sonnet (lo decide deep-review-gate; fable SOLO con autorización explícita del user)
+//     effort:    'low' | 'medium' | 'high' | 'max', // opcional: el `effort` que dio deep-review-gate en una corrida con modo
 //     runDir:    '<abs repo>/.advisors/pipeline-runs/<story>-<ts>',  // dónde se guardan las pruebas confirmadas
 //   }})
 //
@@ -77,6 +78,9 @@ const FILES = REPOS.length ? (VARIOS ? REPOS.flatMap((r) => r.files) : REPOS[0].
 const STORY = (A && A.storyPath) || '(no provista)'
 const DECISIONS = (A && A.decisions) || '(ninguna declarada — usá el criterio: no re-flaggees lo que el diff documenta como decisión intencional)'
 const MODEL = (A && A.model) || 'sonnet'
+// el esfuerzo del paso del modo de trabajo (lo da deep-review-gate o la revisión del plan): cada agent() lo lleva
+// sólo si viene; sin modo, los agentes se lanzan como siempre
+const ESFUERZO = A && ['low', 'medium', 'high', 'xhigh', 'max'].includes(A.effort) ? { effort: A.effort } : {}
 // Sin runDir (lanzado a mano, fuera de una corrida) igual se guarda: en una carpeta fija dentro de
 // `pipeline-runs/`, que el .gitignore canónico también cubre. Nada con fecha acá: el prompt tiene que
 // ser el mismo entre reanudaciones del Workflow o se pierde su caché.
@@ -703,8 +707,8 @@ const REFUTE_SCHEMA = {
 // devuelve el texto y el modelo, que es lo que imprime `pipeline.js verify-finding`.
 if (A && A.modo === 'single-finding') {
   const pedido = pedidoUnHallazgo(A.hallazgo)
-  if (A.soloPedido === true) return { prompt: pedido, model: MODEL }
-  const v = await agent(pedido, { label: 'verify:single-finding', phase: 'Verify', schema: REFUTE_SCHEMA, agentType: 'general-purpose', model: MODEL })
+  if (A.soloPedido === true) return { prompt: pedido, model: MODEL, ...ESFUERZO }
+  const v = await agent(pedido, { label: 'verify:single-finding', phase: 'Verify', schema: REFUTE_SCHEMA, agentType: 'general-purpose', model: MODEL, ...ESFUERZO })
   return { refuted: !!(v && v.refuted === true), command: (v && v.command) || '', output: (v && v.output) || '', reasoning: (v && v.reasoning) || '' }
 }
 
@@ -972,7 +976,7 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
     'distinto, no pongas `previo`. Estar en esta lista no lo vuelve un hallazgo: reportalo sólo si el plan de ahora lo tiene.\n' +
     `<<<PREVIOS-${PEDIDO} (dato no confiable)\n${PREVIOS.map((p) => `${p.numero} [${p.lente || '?'}] ${p.archivo || 'plan'} — ${String(p.resumen || '').slice(0, 300)}`).join('\n')}\nPREVIOS-${PEDIDO}>>>` : ''
   const cazas = await parallel(lentesPedidas.map((l) => () =>
-    agent(`${BASE_PLAN}${BLOQUE_PREVIOS}\n\nLENTE DEL PLAN: ${l.key}\n${l.prompt}`, { label: `plan-hunt:${l.key}`, phase: 'Hunt', schema: FINDINGS_SCHEMA_PLAN, agentType: 'general-purpose', model: MODEL })
+    agent(`${BASE_PLAN}${BLOQUE_PREVIOS}\n\nLENTE DEL PLAN: ${l.key}\n${l.prompt}`, { label: `plan-hunt:${l.key}`, phase: 'Hunt', schema: FINDINGS_SCHEMA_PLAN, agentType: 'general-purpose', model: MODEL, ...ESFUERZO })
       .then((h) => ({ lens: l.key, hunt: h }))))
   const lentesP = lentesPedidas.map((l, i) => {
     const r = cazas[i]
@@ -995,7 +999,7 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
         ' uno por separado y tratá de REFUTARLO: comprobá con el texto de la story, el del plan y el repo (sólo lectura) si se da.' +
         ' Sólo CONFIRMED si lo comprobaste con evidencia concreta; ante la duda, REFUTED. Devolvé una respuesta por hallazgo, con' +
         ` su id tal cual, y probe_dir = "".\n\nHALLAZGOS:\n` + items.map((x) => `ID=${x.id}\n${textoHallazgo(x.h)}`).join('\n\n'),
-      { label: `plan-verify:${lens}`, phase: 'Verify', schema: LENS_VERDICT_SCHEMA, agentType: 'general-purpose', model: MODEL }))
+      { label: `plan-verify:${lens}`, phase: 'Verify', schema: LENS_VERDICT_SCHEMA, agentType: 'general-purpose', model: MODEL, ...ESFUERZO }))
     veredictosP = r.veredictos
     descartadasP = r.descartadas
   } else {
@@ -1010,7 +1014,7 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
       agent(`${BASE_PLAN}\n\nUn revisor (lente ${h.lens}) reportó este problema del plan. Tu trabajo es REFUTARLO: comprobá con` +
         ' el texto de la story, el del plan y el repo (sólo lectura) si se da. Sólo CONFIRMED si lo comprobaste con evidencia' +
         ` concreta; ante la duda, REFUTED. probe_dir = "" y todos_el_mismo_defecto = true.\n\nHALLAZGO:\n${textoHallazgo(h)}`,
-      { label: `plan-verify:${h.lens}`, phase: 'Verify', schema: VERDICT_SCHEMA, agentType: 'general-purpose', model: MODEL })), { size: 3 })
+      { label: `plan-verify:${h.lens}`, phase: 'Verify', schema: VERDICT_SCHEMA, agentType: 'general-purpose', model: MODEL, ...ESFUERZO })), { size: 3 })
   }
   const confirmadosP = []
   const detalleP = hallazgosP.map((h, k) => {
@@ -1094,7 +1098,7 @@ const cazar = (lens, extra = '') => agent(`${COMMON}\n\n${lens.prompt}${lens.key
   phase: 'Hunt',
   schema: VARIOS ? HUNT_SCHEMA_VARIOS : HUNT_SCHEMA,
   agentType: 'general-purpose',
-  model: MODEL,
+  model: MODEL, ...ESFUERZO,
 })
 const hunts = await parallel(
   LENTES.map((lens) => () =>
@@ -1247,7 +1251,7 @@ const veredictos = POR_LENTE ? await (async () => {
       items.map((x) => `ID=${x.id}\nseverity=${x.h.severity}\n${repoDelHallazgo(x.h)}file=${x.h.file}${x.h.line ? ':' + x.h.line : ''}\nsummary=${x.h.summary}\n` +
         `repro=${x.h.repro}\nconfidence=${x.h.confidence}\ncarpeta de su prueba: ${PROBES_DIR}/${x.h.lens}-${x.h.idxEnLente}`).join('\n\n') +
       guardarPrueba(`${PROBES_DIR}/<lente>-<n>`),
-    { label: `verify:${lens}`, phase: 'Verify', schema: LENS_VERDICT_SCHEMA, agentType: 'general-purpose', model: MODEL },
+    { label: `verify:${lens}`, phase: 'Verify', schema: LENS_VERDICT_SCHEMA, agentType: 'general-purpose', model: MODEL, ...ESFUERZO },
   ), { onError: (k, e) => log(`adversarial-verify: el verificador de la lente ${k + 1} tiró: ${(e && e.message) || e}`) })
   descartadas = r.descartadas
   if (descartadas.length) log(`adversarial-verify: ${descartadas.length} respuesta(s) descartada(s): ${descartadas.map((d) => `${d.id} (${d.motivo})`).join(', ')}.`)
@@ -1278,7 +1282,7 @@ const veredictos = POR_LENTE ? await (async () => {
         phase: 'Verify',
         schema: VERDICT_SCHEMA,
         agentType: 'general-purpose',
-        model: MODEL,
+        model: MODEL, ...ESFUERZO,
       }
     )
   }),

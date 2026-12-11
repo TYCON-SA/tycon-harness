@@ -209,6 +209,10 @@ cierra la máquina de estados del pipeline.
 > primera vuelta, ya recortado al techo): la excepción «el delta toca specs» usa `first_round`, nunca el frontmatter.
 > `models_warnings` (algo se bajó al techo de la organización, un pedido que no aplica) se anuncia en 1 línea;
 > `codex_note` aclara que en Codex los revisores usan el modelo con que se desplegaron.
+> **Con modo de trabajo**, cada entrada de `reviewer_models` trae además `effort`: pasar
+> `effort: reviewer_models[<revisor>].effort` a CADA `Agent()` junto con su `model`. Un `disponible` en la salida
+> («no disponible en Cursor») dice que la herramienta no deja fijarlos: los revisores se lanzan como siempre. En Codex,
+> el lanzador de los revisores ya pasa el modelo y el esfuerzo a cada proceso.
 > Requiere la FOTO de la iteración N-1, que el arnés toma SOLA al lanzar el último revisor de
 > esa vuelta (aviso `📸`) — no hay que llamarla. Si el JSON trae `suspect_late_snapshot: true`
 > (y su aviso por stderr), esa foto se fechó después del último revisor y tapó código: el delta ya

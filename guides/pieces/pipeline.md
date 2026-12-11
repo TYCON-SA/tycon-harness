@@ -12,7 +12,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** La instalación por defecto es la mínima: quien no lee la portada nunca veía un freno. La oferta llega cuando ya vio funcionar el arnés.
 
-**Quién la usa:** `marker.js clear` (la oferta, después de archivar el volcado), el paso «preparar el pull request» (la respuesta) y la corrida de primera vez (`isFirstStory`).
+**Quién la usa:** `marker.js clear` (la oferta, después de archivar el volcado), el paso «preparar el pull request» (la respuesta) y la ejecución de primera vez (`isFirstStory`).
 
 **Dónde se prueba:** `scripts/tests/first-story.test.js`, T7 de `harness-state.test.js` y el grupo `UPGRADE` de `harness-questions.test.sh`
 
@@ -159,3 +159,15 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 **Dónde se prueba:** `run-mode.test.js` del pipeline, `scripts/tests/work-modes.test.js` y un caso del banco
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibrun-modejs--la-corrida-hace-los-pasos-de-su-modo)
+
+## skills/tycon-pipeline/scripts/lib/step-runners.js — quién hace cada paso y con qué
+
+**Qué es:** Quién hace cada paso del modo (la máquina, una persona, un agente o la sesión) y con qué nivel y esfuerzo se lanza cada agente del arnés, con el techo y sin máximos automáticos. **Apagada hasta la salida de los modos (9.24).**
+
+**Por qué existe:** Para que cada modo cueste lo que vale y el pedido diga con qué se lanzó cada paso, sin inventar el esfuerzo de la sesión.
+
+**Quién la usa:** `pipeline.js` (`validators`, `advisors`, `smart-reloop`, `deep-review-gate`), la revisión del plan, `reviewers-run` de Codex y `work-mode-choice.js pr-line`.
+
+**Dónde se prueba:** `step-runners.test.js` del pipeline, y T6, T11 y T12 en las de Codex y del modo
+
+**Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibstep-runnersjs--quién-hace-cada-paso-y-con-qué)

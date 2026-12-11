@@ -11,7 +11,9 @@
  * - El set, el contexto y la vuelta salen de la última marca `step5-start` del registro de la sesión: lo que fijó
  *   `pipeline.js advisors` (o `smart-reloop`). Sin esa marca no se lanza nada.
  * - Ventana de a lo sumo 4 vivos; 2 con el pase adversarial en vuelo (lanzado y sin cerrar en el marcador).
- * - El modelo: el de la sesión de Codex del marcador (`start --codex-session`) o, sin ella, el del perfil.
+ * - El modelo: el de la sesión de Codex del marcador (`start --codex-session`) o, sin ella, el del perfil. Con modo de
+ *   trabajo, el del nivel del paso «Revisores» (`-m` de su equivalencia) y su esfuerzo (`-c
+ *   model_reasoning_effort`, `max` como `xhigh`); sin equivalencia o con proveedor local, sin `-m`, y se dice.
  * - Tope por revisor: `TYCON_REVIEWER_TIMEOUT_MS` (15 minutos por defecto); pasado, se corta y queda `exit: "timeout"`.
  * - Relanzado: corta los procesos de una corrida anterior que siguen vivos (`reviewers-run.pids.json` de la carpeta de
  *   la ejecución) y saltea los revisores que ya tienen su reporte y salida 0 en esta vuelta.
@@ -94,6 +96,69 @@ function sessionArgs(codexSession) {
   if (s.oss && s.provider) out.push('--local-provider', s.provider);
   for (const c of Array.isArray(s.config) ? s.config : []) out.push('-c', c);
   if (s.model) out.push('-m', s.model);
+  return out;
+}
+
+/**
+ * Los argumentos del modo de trabajo para un revisor:`-m <equivalencia de Codex>` y `-c
+ * model_reasoning_effort=<x>`. `launch` = `{ model, effort }` (el apodo de Claude y el esfuerzo ya resuelto, `xhigh`
+ * en lugar de `max`), o null sin modo. Sin equivalencia, o con un proveedor local (`--oss`, donde el modelo de OpenAI no
+ * existe), sin `-m`, y `say` lo dice. → `{ args, say }`.
+ */
+function modeArgs(launch, { equivalences = {}, session = null, org = null } = {}) {
+  if (!launch || !launch.model) return { args: [], say: null };
+  const args = [];
+  let say = null;
+  if (session && session.oss) say = `con proveedor local (--oss) el modelo del modo no se pasa: ${launch.model} no es un modelo de ese proveedor`;
+  // la organización pidió el modelo de cada máquina (su config.toml puede ser de otro proveedor): no se pisa con -m
+  else if (org && org.codex_reviewers === 'inherit') say = 'la organización pide el modelo de cada máquina (codex_reviewers: inherit): el modelo del modo no se pasa';
+  else {
+    const r = require('./models.js').resolveProviderModel({ org, provider: 'openai', model: launch.model, equivalences });
+    if (r.model && r.model !== 'inherit') args.push('-m', r.model);
+    else say = `${launch.model} sin equivalencia en Codex: lanzo sin -m (el modelo del perfil)`;
+  }
+  if (launch.effort) args.push('-c', `model_reasoning_effort=${launch.effort}`);
+  return { args, say };
+}
+
+/**
+ * Con modo de trabajo, por revisor: `{ args, codexModel, effort, esfuerzo_pedido, esfuerzo_lanzado }`. Sin modo, `{}`.
+ * Son los lanzamientos que `advisors` o `smart-reloop` le dieron al set y dejaron en su línea (`lanzamientos_del_modo`):
+ * no se recalculan, así el pedido de la corrida (`--cost-tier`, `set-models`) y lo anotado son lo mismo que se lanza.
+ * Un set con modo que no los trae se lanza como siempre, y se dice.
+ */
+function lanzamientosDelModo({ marker, start, expected, say }) {
+  try {
+    if (!marker || !marker.workMode) return {};
+    const lanz = start && start.lanzamientos_del_modo && typeof start.lanzamientos_del_modo === 'object' ? start.lanzamientos_del_modo : null;
+    if (!lanz) {
+      say('reviewers-run: la corrida tiene modo de trabajo, pero el set de la vuelta no trae sus lanzamientos (lo arma `pipeline.js advisors` o `smart-reloop`): lanzo como siempre.');
+      return {};
+    }
+    const org = require('./pipeline-models.js').orgModels().data;
+    let equivalences = {};
+    try { equivalences = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'build', 'equivalences.json'), 'utf8')).models || {}; } catch { equivalences = {}; }
+    const out = {};
+    const dichos = new Set();
+    for (const a of expected) {
+      const l = lanz[a];
+      if (!l || !l.model) continue;
+      const m = modeArgs(l, { equivalences, session: marker.codexSession || null, org });
+      if (m.say && !dichos.has(m.say)) { dichos.add(m.say); say(`reviewers-run: ${m.say}.`); }
+      const i = m.args.indexOf('-m');
+      out[a] = { args: m.args, codexModel: i >= 0 ? m.args[i + 1] : null, effort: l.effort, esfuerzo_pedido: l.esfuerzo_pedido, esfuerzo_lanzado: l.esfuerzo_lanzado };
+    }
+    return out;
+  } catch (e) {
+    say(`reviewers-run: no pude leer el modo de la corrida (${(e && e.message) || e}): lanzo como siempre.`);
+    return {};
+  }
+}
+
+/** Los argumentos de la sesión sin su `-m` (cuando el modo da el modelo). */
+function sinModelo(args) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) { if (args[i] === '-m') { i++; continue; } out.push(args[i]); }
   return out;
 }
 
@@ -228,7 +293,18 @@ async function run(o) {
   const window = adversarialInFlight(marker) ? WINDOW_WITH_ADVERSARIAL : WINDOW;
   const timeoutMs = Number.parseInt(env.TYCON_REVIEWER_TIMEOUT_MS || '', 10) > 0 ? Number.parseInt(env.TYCON_REVIEWER_TIMEOUT_MS, 10) : DEFAULT_TIMEOUT_MS;
   const session = marker.codexSession || null;
-  const modelOf = (a) => (session && session.model) || profileModel(codexHome, a);
+  // con modo de trabajo: el modelo y el esfuerzo del paso «Revisores» para cada revisor (lib/step-runners.js)
+  const delModo = lanzamientosDelModo({ marker, start, expected, say });
+  // lo que sale sin -m (sin equivalencia, --oss o el modelo de cada máquina): el renglón que dejó `advisors` da un nivel
+  // que no corre; éste lo corrige para el renglón del pedido (step-runners.js prBlock)
+  const sinM = pending.filter((a) => delModo[a] && !delModo[a].codexModel).map((a) => ({ paso: 'reviewers', agente: a, herramienta: 'codex',
+    nivel: null, nivel_pedido: null, modelo: null, esfuerzo_pedido: delModo[a].esfuerzo_pedido || null, esfuerzo_lanzado: delModo[a].esfuerzo_lanzado || null,
+    disponible: true, lanzado_sin_modelo: true }));
+  if (sinM.length) {
+    const err = require('./step-runners.js').writeLaunches(runDir, sinM);
+    if (err) say(`reviewers-run: no pude anotar los revisores lanzados sin -m (${err}): el pedido puede decir un nivel que no corrió.`);
+  }
+  const modelOf = (a) => (delModo[a] && delModo[a].codexModel) || (session && session.model) || profileModel(codexHome, a);
   const overrides = start.context_file_overrides || {};
 
   say(`reviewers-run: lanzo ${pending.length} revisor(es) como procesos de Codex, de a ${window} a la vez` +
@@ -327,7 +403,9 @@ async function run(o) {
     const preamble = helpers.codexInvokePreamble ? (() => { try { return helpers.codexInvokePreamble(advisor); } catch { return ''; } })() : '';
     const sandbox = helpers.codexSandbox ? helpers.codexSandbox(advisor) : 'read-only';
     const prompt = promptFor({ advisor, contextFile, storyPath, repo, preamble, previous: conCriticos && fs.existsSync(previousReport) ? previousReport : null });
-    const argsDe = (out, p) => ['exec', '-p', advisor, '--sandbox', sandbox, '--skip-git-repo-check', ...sessionArgs(session), '-o', out, p];
+    const modo = delModo[advisor] ? delModo[advisor].args : [];
+    const deSesion = modo.includes('-m') ? sinModelo(sessionArgs(session)) : sessionArgs(session);
+    const argsDe = (out, p) => ['exec', '-p', advisor, '--sandbox', sandbox, '--skip-git-repo-check', ...deSesion, ...modo, '-o', out, p];
     const errLog = path.join(reportsDir, `${advisor}.stderr.log`);
     const salida = anotar(() => rc.recordLaunched({ stateDir, sessionKey: sessionId, advisor, story: storyId, run: runName, launcher: 'pipeline' }),
       `el lanzamiento de ${advisor}`);
@@ -363,7 +441,9 @@ async function run(o) {
     // Sólo un revisor que corrió pasa por la constancia común (cuenta para la ronda, la foto y el registro de autoría).
     // El que falló queda en su propia línea, sin `advisor`: `check-count` la nombra en el rojo y nada lo da por corrido.
     let rec = { ok: true };
-    if (corrio) rec = recordLaunch({ sessionId, cwd: repo, advisor, model: modelOf(advisor), extra: { launcher: 'pipeline', lanzado_ts: primerArranque[advisor], exit, report } });
+    // con modo, la constancia dice el esfuerzo pedido y el lanzado (`xhigh` en lugar de `max`) y el paso
+    const esf = delModo[advisor] ? { esfuerzo: delModo[advisor].effort || null, esfuerzo_pedido: delModo[advisor].esfuerzo_pedido || null, esfuerzo_lanzado: delModo[advisor].esfuerzo_lanzado || null, paso: 'reviewers' } : {};
+    if (corrio) rec = recordLaunch({ sessionId, cwd: repo, advisor, model: modelOf(advisor), extra: { launcher: 'pipeline', lanzado_ts: primerArranque[advisor], exit, report, ...esf } });
     else {
       try {
         fs.appendFileSync(logPath, JSON.stringify({ ts: new Date().toISOString(), event: 'launch-failed', failed_advisor: advisor,
@@ -395,4 +475,4 @@ async function run(o) {
   return { code: bad.length ? 1 : 0, launched: pending, skipped: [...done], results, reports_dir: reportsDir };
 }
 
-module.exports = { run, promptFor, findCodex, sessionArgs, adversarialInFlight, killLeftovers, WINDOW, WINDOW_WITH_ADVERSARIAL, DEFAULT_TIMEOUT_MS };
+module.exports = { run, promptFor, findCodex, sessionArgs, modeArgs, adversarialInFlight, killLeftovers, WINDOW, WINDOW_WITH_ADVERSARIAL, DEFAULT_TIMEOUT_MS };

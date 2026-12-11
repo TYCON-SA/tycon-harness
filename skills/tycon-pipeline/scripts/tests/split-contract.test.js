@@ -132,6 +132,7 @@ const CASOS = [
   { id: 'note-red-test-sin-args', marcador: true, argv: ['note-red-test'] },
   { id: 'set-size', marcador: true, argv: ['set-size', 'completa', '--reason', 'superficie compartida'] },
   { id: 'set-models-sin-args', marcador: true, argv: ['set-models'] },
+  { id: 'set-effort-sin-args', marcador: true, argv: ['set-effort'] },
   { id: 'mark-models-warned', marcador: true, argv: ['mark-models-warned'] },
   { id: 'snapshot-iter-sin-n', marcador: true, argv: ['snapshot-iter'] },
   { id: 'snapshot-iter', marcador: true, argv: ['snapshot-iter', '1'] },
