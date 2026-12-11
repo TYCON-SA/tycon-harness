@@ -251,6 +251,24 @@ function reposDeLaCorrida({ marker = {}, hermanos = [] } = {}) {
   return out;
 }
 
+/**
+ * El índice aparte `indice` con el árbol de HEAD (o vacío, sin commits), listo para `add -A`: `{ ok }` o `{ ok: false,
+ * err }`. Parte de una copia del índice real vuelta a HEAD con `read-tree -m`, que conserva lo que git ya sabe de cada
+ * archivo que no cambió: desde cero, `add -A` volvía a leer y hashear cada archivo del repo (12,8 s en un repo de 15.600
+ * archivos con la máquina cargada, y el freno del commit no alcanzaba a decidir). El árbol es el mismo: lo preparado se
+ * descarta igual. Sin índice real, o si no se puede volver a HEAD así (un choque sin resolver), desde HEAD como siempre.
+ */
+function indiceDesdeHead(repo, indice, env, tieneHead) {
+  if (tieneHead) {
+    const delRepo = git(repo, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
+    let copiado = false;
+    if (delRepo.ok && delRepo.out) { try { fs.copyFileSync(delRepo.out, indice); copiado = true; } catch (_) { copiado = false; } }
+    if (copiado && git(repo, ['read-tree', '-m', 'HEAD'], env).ok) return { ok: true };
+  }
+  const r = git(repo, tieneHead ? ['read-tree', 'HEAD'] : ['read-tree', '--empty'], env);
+  return r.ok ? { ok: true } : { ok: false, err: r.err };
+}
+
 /** La huella de un repo: `{ repo, rama, base, arbol }` (`base` null si `origin/main` no se resuelve; `error` si no se pudo). */
 function huella(repo) {
   const rama = git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']);
@@ -269,10 +287,10 @@ function huella(repo) {
     const head = git(repo, ['rev-parse', '--verify', '--quiet', 'HEAD']);
     if (!head.ok && head.status !== 1) return falla('rev-parse HEAD', head);
     const tieneHead = head.ok && !!head.out;
-    for (const p of [tieneHead ? ['read-tree', 'HEAD'] : ['read-tree', '--empty'], ['add', '-A']]) {
-      const r = git(repo, p, env);
-      if (!r.ok) return falla(p[0], r);
-    }
+    const desde = indiceDesdeHead(repo, indice, env, tieneHead);
+    if (!desde.ok) return falla('read-tree', desde);
+    const add = git(repo, ['add', '-A'], env);
+    if (!add.ok) return falla('add', add);
     // otra copia de un repo anidada sin commitear entra como un enlace a su commit (modo 160000): nunca sale en un pedido
     // y la foto no coincidiría con ningún commit de la rama. La que ya está commiteada (un submódulo) queda
     const anidados = reposAnidadosNuevos(repo, env, tieneHead);
@@ -501,10 +519,10 @@ function controlesDelCommit({ repos, timeoutMs = CONTROLES_MS, para = 'firma', s
       if (hayPreparado) {
         try { fs.copyFileSync(delIndice.out, indice); preparado = true; } catch (e) { return no(`no pude copiar lo preparado (${e.code || e.message})`); }
       } else {
-        for (const p of [tieneHead ? ['read-tree', 'HEAD'] : ['read-tree', '--empty'], ['add', '-A']]) {
-          const r = git(repo, p, env);
-          if (!r.ok) return no(`no pude armar lo que guardaría el commit (git ${p[0]}: ${r.err})`);
-        }
+        const desde = indiceDesdeHead(repo, indice, env, tieneHead);
+        if (!desde.ok) return no(`no pude armar lo que guardaría el commit (git read-tree: ${desde.err})`);
+        const add = git(repo, ['add', '-A'], env);
+        if (!add.ok) return no(`no pude armar lo que guardaría el commit (git add: ${add.err})`);
       }
       const queda = limite - Date.now();
       const r = queda <= 0 ? { error: { code: 'ETIMEDOUT' }, status: null } : spawnSync('git', ['-C', repo, 'hook', 'run', '--ignore-missing', 'pre-commit'], {
