@@ -253,8 +253,9 @@ function resolveReviewers({ org, requests, costTier, tierOf, set, fullSet, iter,
   }
   // un pedido o una entrada de la organización para un revisor que no está en la corrida / no existe
   for (const r of Object.keys(req)) {
-    // el revisor de historias se pide por su nombre y corre en «Validar la historia», fuera del set de revisores: no es un pedido perdido
-    if (!JOBS.includes(r) && r !== STORY_REVIEWER && REVIEWER_NAME.test(r) && !corrida.includes(r)) {
+    // los agentes de otros pasos se piden por su nombre y corren fuera del set de revisores (el validador y el revisor de
+    // historias en «Validar la historia», adversarial-verify en «Revisar el plan»): no son un pedido perdido
+    if (!JOBS.includes(r) && !STEP_AGENTS.includes(r) && REVIEWER_NAME.test(r) && !corrida.includes(r)) {
       warnings.push({ key: `request-unused:${r}`, message: `pediste un modelo para \`${r}\`, que no está en el set de esta corrida: no se aplica` });
     }
   }
@@ -300,6 +301,8 @@ function resolveAdversarial({ org, requests, flags = {}, heavy, modeModel, warni
 
 /** El nombre del revisor de historias: un pedido de la corrida para él se escribe con su nombre, como el de cualquier revisor. */
 const STORY_REVIEWER = 'tycon-story-adversarial-reviewer';
+/** Los agentes que se piden por su nombre y corren en un paso que no es el de los revisores (step-runners.js `resolveStep`). */
+const STEP_AGENTS = Object.freeze(['tycon-story-validator', STORY_REVIEWER, 'adversarial-verify']);
 
 /**
  * El modelo del revisor de historias: pedido por su nombre → `adversarial.story` de la organización → valor de hoy,
@@ -472,6 +475,7 @@ function readOrgModels({ dir, teamRepos } = {}) {
 }
 
 module.exports = {
+  STEP_AGENTS,
   MODELS, LEVELS, EFFORTS, EFFORT_CEILINGS, effortCeilingOf, capEffort, isLevel, modelOf, levelOf, ANTHROPIC_API_IDS, anthropicApiId, toClaudeModels, PROVIDERS, isProvider, INHERIT, DEFAULTS, TIERS, JOBS, rank, isModel, capAt, ceilingOf, frontmatterModel, defaultFor, reviewerExists,
   resolveReviewers, resolveAdversarial, resolveStoryReview, STORY_REVIEWER, resolveHelpers, resolveSession, resolveModels, normalizeSessionModel, isJobName,
   resolveProviderModel, CURSOR_NOT_APPLIED,
