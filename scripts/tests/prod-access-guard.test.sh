@@ -1428,6 +1428,22 @@ pasa  "G1 SqlcmdSeparador_Pasa" "sqlcmd -S localhost -s '|' -Q \"select 1\""
 frena "G1 SqlcmdSeparadorContraProduccion_Frena" "sqlcmd -S $PROD -s '|' -Q \"select 1\""
 frena "G1 SqlcmdSeparadorAntesDelServidor_Frena" "sqlcmd -s '|' -S $PROD -Q \"select 1\""
 frena "G1 InvokeSqlcmdSinDistinguir_SigueFrenando" "pwsh -c 'Invoke-Sqlcmd -serverinstance \$h -Query \"select 1\"'"
+# T-855 · la tubería con nombre (`np:\\<servidor>\pipe\sql\query`, o sin el prefijo `\\<servidor>\pipe\…`) llega al
+# servidor que nombra, y se juzga ese servidor. La local (`np:\\.\pipe\…`, la de LocalDB) no se juzga.
+# 🔴 Falla con: las varias barras de la tubería leídas como la ruta de un archivo, que se descarta como inofensiva.
+frena "G1 NamedPipeToProduction_Blocks" "sqlcmd -S 'np:\\\\$PROD\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeUppercasePrefix_Blocks" "sqlcmd -S 'NP:\\\\$PROD\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeShortName_Blocks" "sqlcmd -S 'np:\\\\acme-sql\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeUnquotedDoubledSlashes_Blocks" "sqlcmd -S np:\\\\\\\\$PROD\\\\pipe\\\\sql\\\\query -Q \"select 1\""
+frena "G1 NamedPipeWithoutPrefix_Blocks" "sqlcmd -S '\\\\$PROD\\pipe\\sql\\query' -Q \"select 1\""
+frena "G1 NamedPipeConnectionString_Blocks" "dotnet ef database update --connection \"Server=np:\\\\$PROD\\pipe\\sql\\query;Database=a\""
+frena "G1 NamedPipeServerVariable_Blocks" "SQLCMDSERVER='np:\\\\$PROD\\pipe\\sql\\query' sqlcmd -Q \"select 1\""
+pasa  "G1 NamedPipeLocalDot_Passes" "sqlcmd -S 'np:\\\\.\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalhost_Passes" "sqlcmd -S 'np:\\\\localhost\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalDb_Passes" "sqlcmd -S 'np:\\\\.\\pipe\\LOCALDB#1A2B3C4D\\tsql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalWithoutPrefix_Passes" "sqlcmd -S '\\\\.\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeToStaging_Passes" "sqlcmd -S 'np:\\\\$STAGING\\pipe\\sql\\query' -Q \"select 1\""
+pasa  "G1 NamedPipeLocalConnectionString_Passes" "dotnet ef database update --connection \"Server=np:\\\\.\\pipe\\sql\\query;Database=a\""
 # La carpeta de estado del arnés: borrarla esconde a la vez el estado de las reglas y el registro de producción.
 # 🔴 Falla con: sólo los archivos de la carpeta protegidos, y no la carpeta entera.
 frena "G1 CarpetaDeEstado_Borrarla_Frena" "rm -rf ~/.tycon/state"
