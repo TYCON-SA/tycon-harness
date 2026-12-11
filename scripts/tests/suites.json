@@ -4657,6 +4657,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.15: las integraciones de hoy como acciones extra del arnés (harness/time-tracking-start, harness/work-item-activate, harness/notify-run-closed) y la casilla del comentario vivo (tycon-pipeline/scripts/lib/extra-actions.js). Su disponibilidad según el perfil, el modo que decide las partes del Arranque, el aviso del cierre y el comentario, la máquina contra el modo, «frena si falla», cerrar sólo lo que se abrió, el renglón del pedido y la guía. Con el laboratorio de productos para el predeterminado de fábrica. Sin registro, todo como hoy.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/extra-actions-harness.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-543: el modo sombra de los frenos nuevos (scripts/lib/shadow-mode.js). En sombra, un freno nuevo anota sin frenar; sin entrada en el perfil o con una mala, frena; seguridad, producción, firmas y los frenos de antes nunca entran; vencida sigue en sombra hasta que decide una persona. Un freno nuevo de guard-record.js sin soporte de sombra no pasa. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/shadow-mode.test.js",

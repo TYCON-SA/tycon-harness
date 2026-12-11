@@ -17,6 +17,10 @@ function marcarHechoExterno(flag, detalle, campos = {}) {
   const r = anotarEnMarker(campos, (x) => STEPS_TABLE.setExternalFlag(x, flag));
   if (!r.ok) return r;
   logGate({ name: 'external-flag', flag, storyId: nn(r.marker.storyId, null), ...detalle });
+  // la parte salió bien: con registro, su acción del arnés queda «hecha», y un «no se pudo» o un «apagada» anterior
+  // deja de salir en el pedido
+  const part = STEPS_TABLE.partOfFlag(flag);
+  if (part) require('./extra-actions.js').harnessOutcome({ marker: r.marker, part, resultado: 'ok' });
   return r;
 }
 
@@ -242,6 +246,7 @@ function workSignalForRun(event, opts = {}) {
   const sid = resolveSessionId();
   const session = sid === '_nosession' ? null : sid;
   let run;
+  let deLaCorrida = null;
   if (opts.storyPath) {
     const fm = frontmatter(opts.storyPath);
     const storyId = field(fm, 'story');
@@ -254,17 +259,34 @@ function workSignalForRun(event, opts = {}) {
     const spec = marker.storyPath ? path.resolve(marker.repoPath || process.cwd(), marker.storyPath) : null;
     run = { storyId: String(marker.storyId), title: field(frontmatter(spec), 'title'), repo: marker.repoPath || null,
       sessionId: marker.sessionId || session, spec };
+    deLaCorrida = marker;
   }
   const spec = opts.storyPath || run.spec || null;
+  // con registro de la rama, el modo decide (lib/extra-actions.js): al abrir, con «frena si falla», la herramienta del
+  // perfil sin lo que apaga la máquina; al cerrar, nada que cerrar si ninguna tanda abrió el registro de horas
+  const EA = require('./extra-actions.js');
+  const delModo = [];
+  let herramienta = null;
+  if (event === 'start' && deLaCorrida) {
+    const t = EA.timeToolFor({ marker: deLaCorrida, env: opts.env || process.env });
+    if (t && t.falla) return { error: `${t.falla} (si no se puede, el Arranque espera: quien mantiene los modos la saca del modo)` };
+    // lo que el modo ignoró va aparte de los avisos: un aviso deja la parte sin marcar
+    if (t) { herramienta = t.herramienta; if (t.texto) opts = { ...opts, notaDelModo: t.texto }; }
+  }
+  if (event === 'stop' && spec) {
+    const hs = EA.harnessForStory({ storyPath: spec });
+    if (!hs.cerrarHoras) return constanciaDeHoras(event, spec, {}, opts, { ran: false, warnings: hs.lineas });
+    delModo.push(...hs.lineas);
+  }
   const h = harnessWorkSignal(opts);
-  if (!h) return constanciaDeHoras(event, spec, {}, opts, { ran: false, warnings: ['aviso de trabajo: el arnés de esta máquina no trae el evento de trabajo (scripts/lib/work-signal.js); sigo sin registrar'] });
-  if (h.loadError) return constanciaDeHoras(event, spec, {}, opts, { ran: false, warnings: [`aviso de trabajo: el evento de trabajo del arnés no carga (${h.loadError}); sigo sin registrar`] });
+  if (!h) return constanciaDeHoras(event, spec, {}, opts, { ran: false, warnings: [...delModo, 'aviso de trabajo: el arnés de esta máquina no trae el evento de trabajo (scripts/lib/work-signal.js); sigo sin registrar'] });
+  if (h.loadError) return constanciaDeHoras(event, spec, {}, opts, { ran: false, warnings: [...delModo, `aviso de trabajo: el evento de trabajo del arnés no carga (${h.loadError}); sigo sin registrar`] });
   let r;
-  try { r = h.ws.emit(event, { storyId: run.storyId, title: run.title || null, repo: run.repo, sessionId: run.sessionId }, { env: opts.env || process.env }); } catch (e) {
+  try { r = h.ws.emit(event, { storyId: run.storyId, title: run.title || null, repo: run.repo, sessionId: run.sessionId }, { env: opts.env || process.env, ...(herramienta ? { herramienta } : {}) }); } catch (e) {
     constanciaDeHoras(event, spec, {}, opts, { warnings: [] });
     throw e;
   }
-  const out = { ran: r.ran, warnings: r.warnings };
+  const out = { ran: r.ran, warnings: [...delModo, ...r.warnings], ...(opts.notaDelModo ? { modo: opts.notaDelModo } : {}) };
   if (r.result.action) out.action = r.result.action;
   if (event === 'stop' && Number.isInteger(r.result.seconds)) {
     out.seconds = r.result.seconds;
@@ -493,6 +515,7 @@ function cmdWorkSignal(cmd, args) {
   let r;
   try { r = workSignalForRun(event, args.story ? { storyPath: path.resolve(args.story), repo: args.repo ? path.resolve(args.repo) : null } : {}); } catch (e) { r = { ran: false, warnings: [`aviso de trabajo: falló (${e.code || e.message}); sigo sin registrar`] }; }
   if (r.error) { process.stderr.write(`work-signal: ${r.error}\n`); process.exit(1); }
+  if (r.modo) process.stderr.write(`work-signal: ${r.modo}\n`);
   for (const w of r.warnings) process.stderr.write(`${w}\n`);
   // la bandera del aviso de trabajo la pone el arnés: con el evento atendido sin avisos y sin acción pendiente
   if (event === 'start' && !args.story && r.ran && !r.warnings.length) {
@@ -544,6 +567,9 @@ function cmdAdoMarkActive(cmd, args) {
   if (r.marked) {
     const m = marcarHechoExterno('adoMarkedActive', { via: 'ado-mark-active', workItem: wi });
     if (!m.ok) { process.stderr.write(`ado-mark-active: el pedido quedó activo pero no marqué la parte — ${m.motivo}\n`); process.exit(1); }
+  } else if (marker && require('./extra-actions.js').adoOffOnMachine(r)) {
+    // la plataforma sin configurar en esta máquina: con registro, queda como la máquina que apagó la acción del arnés
+    require('./extra-actions.js').harnessOutcome({ marker, part: 'ado', resultado: 'machine-off', motivo: 'Azure DevOps apagado en esta máquina' });
   }
   (r.code === 0 ? process.stdout : process.stderr).write(`${r.line}\n`);
   if (r.code === 3) process.stdout.write(`${r.line}\n`);
@@ -575,4 +601,4 @@ function cmdDepGate(cmd, args) {
   process.exit(result.gate === 'pause' ? 2 : 0);
 }
 
-module.exports = { cmdWorkSignal, cmdAdoMarkActive, cmdDepGate, cmdPreflightFrontmatter, completedWorkHours, computeDepGate, findRepoRootsForStory, computePreflightFrontmatter };
+module.exports = { marcarHechoExterno, cmdWorkSignal, cmdAdoMarkActive, cmdDepGate, cmdPreflightFrontmatter, completedWorkHours, computeDepGate, findRepoRootsForStory, computePreflightFrontmatter };

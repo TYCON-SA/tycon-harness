@@ -82,6 +82,19 @@ const ACTION_MOMENTS = Object.freeze(['before', 'after']);
 const ACTIONS_MAX = 5;
 const ACTION_ROW_KEYS = Object.freeze(['action', 'stop_on_fail']);
 const ACTION_REF_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/**
+ * Las acciones extra del arnés (`harness/<id>`): las integraciones de hoy, cada una con su único momento. Su código no es
+ * de un paquete: deciden si la parte de hoy corre (lib/extra-actions.js las sirve a la corrida). Un modo sin historia no
+ * las lleva: el camino corto no tiene esas partes.
+ */
+const HARNESS_PACK = 'harness';
+const HARNESS_ACTIONS = Object.freeze([
+  { id: 'time-tracking-start', name: 'Abrir el registro de horas', moment: { step: 'start', when: 'after' } },
+  { id: 'work-item-activate', name: 'Pasar la tarjeta a activa', moment: { step: 'start', when: 'after' } },
+  { id: 'notify-run-closed', name: 'Avisar el cierre de la ejecución', moment: { step: 'prepare-commit', when: 'after' } },
+].map((a) => Object.freeze({ ...a, moment: Object.freeze(a.moment) })));
+/** Las claves que un modo puede llevar o no: sin ellas vale su valor por omisión (un modo guardado antes sigue válido). */
+const OPTIONAL_MODE_KEYS = Object.freeze(['status_comment']);
 
 /** Los controles de adentro de un paso: la casilla, su paso y si necesita historia. */
 const MODE_CHECKS = Object.freeze([
@@ -101,7 +114,7 @@ const deepFreeze = (o) => {
 };
 
 /** Un modo de fábrica: `on` es la lista de pasos que no son del núcleo y van prendidos; `checks`, las casillas prendidas. */
-function factoryMode({ id, name, isDefault = false, story, delegate, priority = false, on, checks, rounds = 3, tuned = {} }) {
+function factoryMode({ id, name, isDefault = false, story, delegate, priority = false, on, checks, rounds = 3, tuned = {}, harness = false }) {
   const steps = {};
   for (const s of MODE_STEPS) {
     const t = tuned[s.id] || {};
@@ -114,7 +127,11 @@ function factoryMode({ id, name, isDefault = false, story, delegate, priority = 
       actions: { before: [], after: [] },
     };
   }
-  return { version: VERSION, id, name, default: isDefault, archived: false, delegate, priority, story, steps };
+  // las integraciones de hoy, en su momento y sin «frena si falla»: el recorrido de siempre
+  if (harness) {
+    for (const a of HARNESS_ACTIONS) steps[a.moment.step].actions[a.moment.when].push({ action: `${HARNESS_PACK}/${a.id}`, stop_on_fail: false });
+  }
+  return { version: VERSION, id, name, default: isDefault, archived: false, delegate, priority, story, steps, status_comment: harness };
 }
 
 const ALL_OPTIONAL_STEPS = MODE_STEPS.filter((s) => !s.core).map((s) => s.id);
@@ -125,11 +142,13 @@ const FACTORY_MODES = deepFreeze([
     on: ALL_OPTIONAL_STEPS,
     checks: ['story_review', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide'],
     tuned: { 'plan-review': { level: 'strong', effort: 'high' }, 'adversarial-pass': { level: 'max', effort: 'high' } },
+    harness: true,
   }),
   factoryMode({
     id: 'improvement', name: 'Mejora', story: 'short', delegate: true,
     on: ['validate-story', 'plan', 'approve-plan', 'reviewers'],
     checks: ['tests_first', 'mutation'],
+    harness: true,
   }),
   factoryMode({ id: 'small-change', name: 'Cambio chico', story: 'none', delegate: false, on: [], checks: [] }),
   factoryMode({ id: 'urgent', name: 'Urgencia', story: 'none', delegate: false, priority: true, on: [], checks: [], rounds: 1 }),
@@ -149,8 +168,12 @@ function validateMode(mode, { key } = {}) {
   const add = (where, message) => out.push(`${label}: ${where ? `${where}: ` : ''}${message}`);
   if (!isObject(mode)) { add('', `tiene que ser un objeto (es ${show(mode)})`); return out; }
 
-  for (const k of Object.keys(mode)) if (!MODE_KEYS.includes(k)) add(k, `clave desconocida (vale ${show(mode[k])})`);
+  for (const k of Object.keys(mode)) if (!MODE_KEYS.includes(k) && !OPTIONAL_MODE_KEYS.includes(k)) add(k, `clave desconocida (vale ${show(mode[k])})`);
   for (const k of MODE_KEYS) if (mode[k] === undefined) add(k, 'falta');
+  if (mode.status_comment !== undefined) {
+    if (typeof mode.status_comment !== 'boolean') add('status_comment', `tiene que ser true o false (es ${show(mode.status_comment)})`);
+    else if (mode.status_comment === true && mode.story === 'none') add('status_comment', 'el camino corto no escribe comentario vivo (story: "none")');
+  }
 
   if (mode.version !== undefined && mode.version !== VERSION) add('version', `tiene que ser ${VERSION} (es ${show(mode.version)})`);
   if (mode.id !== undefined) {
@@ -191,7 +214,7 @@ function validateMode(mode, { key } = {}) {
   }
   for (const s of MODE_STEPS) {
     const step = mode.steps[s.id];
-    if (isObject(step) && step.actions !== undefined) actionProblems(s.id, step.actions, add);
+    if (isObject(step) && step.actions !== undefined) actionProblems(s.id, step.actions, add, { noStory: mode.story === 'none' });
   }
   // las dependencias se miran sólo sobre una forma sana: con un paso mal escrito, el problema ya está dicho
   if (out.length > before) return out;
@@ -204,7 +227,7 @@ function validateMode(mode, { key } = {}) {
  * `{ action: "<paquete>/<id>", stop_on_fail?: true|false }`, sin repetidas ni más de ACTIONS_MAX por momento, y ninguna
  * en un paso de control. No mira si el paquete está instalado: eso depende de la máquina y se mide al correr.
  */
-function actionProblems(stepId, actions, add) {
+function actionProblems(stepId, actions, add, { noStory = false } = {}) {
   const at = `steps.${stepId}.actions`;
   if (!isObject(actions)) { add(at, `tiene que ser un objeto con ${ACTION_MOMENTS.join(' y ')} (es ${show(actions)})`); return; }
   for (const k of Object.keys(actions)) if (!ACTION_MOMENTS.includes(k)) add(`${at}.${k}`, `clave desconocida (vale ${show(actions[k])})`);
@@ -224,11 +247,39 @@ function actionProblems(stepId, actions, add) {
       if (typeof row.action !== 'string' || !ACTION_REF_RE.test(row.action)) {
         add(`${w}.action`, `tiene que ser el nombre <paquete>/<id> de una acción, en minúsculas con guiones (es ${show(row.action)})`);
       } else if (vistas.has(row.action)) add(where, `la acción «${row.action}» está repetida en el mismo momento`);
-      else vistas.add(row.action);
+      else {
+        vistas.add(row.action);
+        const delArnes = harnessProblem(row.action, stepId, momento, noStory);
+        if (delArnes) add(`${w}.action`, delArnes);
+      }
       if (row.stop_on_fail !== undefined && typeof row.stop_on_fail !== 'boolean') add(`${w}.stop_on_fail`, `tiene que ser true o false (es ${show(row.stop_on_fail)})`);
     });
   }
   if (alguna && CONTROL_STEPS.includes(stepId)) add(at, `${stepId}: es un paso de control: no lleva acciones extra`);
+}
+
+/**
+ * Lo que está mal de un renglón `harness/<id>` en un paso y un momento, o null (también para una de un paquete): que no
+ * sea una acción del arnés, que esté fuera de su único momento, o que esté en un modo sin historia. No mira si está
+ * disponible: eso depende de la organización y de la máquina, y se mide al correr.
+ */
+function harnessProblem(ref, stepId, momento, noStory) {
+  const [pack, id] = String(ref).split('/');
+  if (pack !== HARNESS_PACK) return null;
+  const a = HARNESS_ACTIONS.find((x) => x.id === id);
+  if (!a) return `${ref}: no es una acción del arnés (las del arnés: ${HARNESS_ACTIONS.map((x) => `${HARNESS_PACK}/${x.id}`).join(', ')})`;
+  if (a.moment.step !== stepId || a.moment.when !== momento) {
+    const paso = MODE_STEPS.find((s) => s.id === a.moment.step).name;
+    return `${ref}: va sólo ${a.moment.when === 'after' ? 'después' : 'antes'} ${paso === 'Arranque' ? 'del Arranque' : `de ${paso}`}`;
+  }
+  if (noStory) return `${ref}: el camino corto no tiene esa parte (story: "none")`;
+  return null;
+}
+
+/** La casilla del comentario vivo de un modo: la suya, o sin ella `true` con historia y `false` sin historia. */
+function statusCommentOf(mode) {
+  if (mode && typeof mode.status_comment === 'boolean') return mode.status_comment;
+  return Boolean(mode && mode.story !== 'none');
 }
 
 /** Los pasos y las casillas prendidos que necesitan algo apagado, y los pasos del núcleo apagados. */
@@ -423,8 +474,8 @@ function main(argv) {
 
 module.exports = {
   VERSION, MODE_KEYS, STEP_KEYS, STORY_VALUES, EFFORTS, MODE_STEPS, MODE_CHECKS, STEP_IDS, FACTORY_MODES, DEFAULT_ID,
-  CONTROL_STEPS, ACTION_MOMENTS, ACTIONS_MAX,
-  validateMode, readModes, stepsOf, layerRequires,
+  CONTROL_STEPS, ACTION_MOMENTS, ACTIONS_MAX, HARNESS_PACK, HARNESS_ACTIONS, OPTIONAL_MODE_KEYS,
+  validateMode, readModes, stepsOf, layerRequires, statusCommentOf,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

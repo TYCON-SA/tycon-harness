@@ -308,6 +308,13 @@ sin aviso.
 El Arranque igual queda cerrado, no frena el pipeline (registrar horas no es camino crítico) y el aviso sale en `next`,
 en el cartel y en el cierre.
 
+**Con un modo elegido** (registro de la rama), las dos partes opcionales son las acciones del arnés
+`harness/time-tracking-start` y `harness/work-item-activate`, y las decide el modo (`guides/extra-actions.md`
+§«Las acciones del arnés»). `pipeline.js next` lista sólo las que el modo trae. Si una está marcada «frena si falla»,
+`start-warning` la rechaza: el Arranque queda abierto hasta que la parte salga bien, y se destraba volviendo a correr
+`pipeline.js start`. En ese caso las horas usan la herramienta del perfil del equipo aunque la máquina las apague, y
+`work-signal start` lo dice en una línea. Sin registro, todo como está escrito arriba.
+
 **Lo que NO hace**: NO cierra el registro al final del pipeline (lo cierra `close-work-item.md`, la propia integración
 por inactividad o el dev; la lista está en `step-11-prepare-commit.md` §«NO cerrar el registro de horas») y NO nombra
 ninguna herramienta: lo propio de cada una vive en su integración.

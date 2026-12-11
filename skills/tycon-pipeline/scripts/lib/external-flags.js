@@ -72,7 +72,7 @@ function adoMarkActive({ workItem, repoDir, reopen = false, assignTo = null, pla
     return { code: 1, marked: false, line: conAviso(`ado-mark-active: la capa de plataforma no contestó (${detalle}); ${salida}`) };
   }
   const resumen = typeof r.summary === 'string' && r.summary ? r.summary : null;
-  if (r.ok !== true) return { code: 1, marked: false, line: conAviso(`ado-mark-active: ${resumen || `${r.reason}: ${r.detail}`}; ${salida}`) };
+  if (r.ok !== true) return { code: 1, marked: false, reason: r.reason || null, line: conAviso(`ado-mark-active: ${resumen || `${r.reason}: ${r.detail}`}; ${salida}`) };
   const v = r.value || {};
   // un «sí» sin estado, o de un proceso que salió mal, no prueba que el pedido quedó activo
   if (p.status !== 0 || typeof v.estado !== 'string' || !v.estado) {

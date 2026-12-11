@@ -1594,6 +1594,32 @@ function timeTracking(config) {
   }
   return { value: 'none', origin: 'sin-valor', legacy: false };
 }
+/** Las variables de la máquina que eligen o apagan la herramienta de horas (la nueva y la vieja). */
+const VARIABLES_DE_HORAS = Object.freeze(['TYCON_TIME_TRACKING', 'TYCON_CLOCKIFY']);
+/**
+ * La herramienta de horas que eligió el perfil del equipo, de las entradas de `leerPerfil`: en minúsculas, 'none', o
+ * null si el perfil no dice nada (ni la llave nueva ni la vieja).
+ */
+function timeTrackingOfProfile(entradas) {
+  const de = (ruta) => (entradas || []).find((x) => x.ruta === ruta) || null;
+  const tt = de('integraciones.timeTracking');
+  if (tt && typeof tt.valor === 'string' && tt.valor.trim()) return tt.valor.trim().toLowerCase();
+  const vieja = de('integraciones.clockify');
+  if (vieja) return vieja.valor ? 'clockify' : 'none';
+  return null;
+}
+/**
+ * La clave del archivo de la máquina que apaga la herramienta de horas, como se le dice a la persona («<clave>: <valor> en
+ * la configuración de esta máquina»), o null si no la apaga el archivo de la máquina. `config`: la de `cargar`.
+ */
+function timeTrackingOffByMachineFile(config) {
+  const t = timeTracking(config);
+  if (t.value !== 'none' || t.origin !== 'maquina') return null;
+  // se nombra la clave que dio el valor (`legacy`: la vieja), no la primera que esté escrita en el archivo
+  const i = config.valores.integraciones;
+  if (t.legacy) return `integrations.clockify: ${JSON.stringify(i.clockify)} en la configuración de esta máquina`;
+  return `integrations.timeTracking: ${JSON.stringify(i.timeTracking)} en la configuración de esta máquina`;
+}
 // las áreas de la plataforma del equipo: la copia de AREAS de scripts/lib/platform/contract.js (este lector no carga la
 // capa; una prueba compara las dos)
 const AREAS_PLATAFORMA = Object.freeze(['default', 'workItems', 'queue', 'pending']);
@@ -2139,7 +2165,7 @@ module.exports = {
   VOCABULARIO, DEFAULTS, PROFILE_WINS, PROFILE_ONLY, SHORT_PATH_MAX, SHORT_PATH_FACTORY, caminoCorto, mantenimiento, pipelineDe, INTEGRACIONES, LAS_OCHO, TOOLS, toolKeys, coordinacion, temasDeSesion, sessionNames, COMO_SE_PRENDE, VARIABLES, INTERRUPTORES_POR_HOOK, RAIZ_ARNES, NOMBRE_PERFIL, NOMBRE_PERFIL_VIEJO, perfilDelArbol, avisoNombrePerfil, NOMBRE_ENLACE, PLACE_NAME, LEGACY_PLACE_NAME, DONDE_CLAVES, ConfigError,
   rutaMaquina, nombreArchivoMaquina, comoSePrende, rutaPerfil, leerPerfil, rutaLlaveBuzon, cargar, leer, leerParaHook, avisoParaHook, valor, explicar, estadoEnlace, formaPersonal,
   normalizarOrg, nombreDeOrganizacion, resolverRutaDeArchivo, personalEnComentario,
-  esIntegracion, estadoIntegracion, integraciones, timeTracking, plataforma, validarTipo, delegaFirma, AREAS_PLATAFORMA, respuesta, modelProvider, TOPE_POR_ESTILO, integracionParaComando, integracionParaHook, sinAnotar, setKey, guardKnows, guardAccepts, cli,
+  esIntegracion, estadoIntegracion, integraciones, timeTracking, VARIABLES_DE_HORAS, timeTrackingOfProfile, timeTrackingOffByMachineFile, plataforma, validarTipo, delegaFirma, AREAS_PLATAFORMA, respuesta, modelProvider, TOPE_POR_ESTILO, integracionParaComando, integracionParaHook, sinAnotar, setKey, guardKnows, guardAccepts, cli,
   SWITCHES, switchState, switchOn, brakeOptIns,
 };
 

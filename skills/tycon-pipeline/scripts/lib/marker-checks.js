@@ -877,6 +877,13 @@ function cmdStartWarning(part, mensaje) {
     console.error(`marker.js start-warning: ${STEPS_LIB.START_PARTS[part].name} ya corrió (su bandera está puesta): no hay nada que declarar`);
     process.exit(2);
   }
+  // con registro, la parte de una acción del arnés marcada «frena si falla» no se da por fallada: el Arranque espera
+  const EA = require('./extra-actions.js');
+  const niega = EA.refuseStartWarning({ marker, part });
+  if (niega) {
+    console.error(`marker.js start-warning: ${niega}`);
+    process.exit(2);
+  }
   const lista = Array.isArray(marker.startWarnings) ? marker.startWarnings : [];
   // las horas con una entrada abierta en la sesión (lo dice la integración): el registro está abierto, sin confirmar
   const aviso = { part, message: motivo };
@@ -889,6 +896,8 @@ function cmdStartWarning(part, mensaje) {
   marker.lastTouch = nowIso();
   writeMarker(marker);
   appendLog('gates.log', { name: 'start-warning', part, motivo, ...(aviso.unconfirmed ? { unconfirmed: true } : {}), at: nowIso(), story: nn(marker.storyId, null) });
+  // la falla de la parte es la de su acción del arnés, si el modo la trae (sin registro, nada)
+  EA.harnessOutcome({ marker, part, resultado: 'falla', motivo, log: (l) => appendLog('gates.log', l) });
   process.stdout.write(`${STEPS_LIB.startWarningLines({ startWarnings: [aviso] })[0]}\n`);
   // una sola vez, al declararlo: la nota de `next` la lee el agente, no la persona
   const persona = STEPS_LIB.startWarningPersonLine(aviso);

@@ -76,12 +76,29 @@ function repoIdentityOf(dir) {
  * `pipeline.status_comment` en `off`. Una configuración que no se puede leer no lo apaga: el comentario no es un control,
  * y apagarlo en silencio por un archivo roto dejaría a quien aprueba sin el estado de la ejecución.
  */
-function apagado({ env = process.env, home, arnes } = {}) {
-  if (String(env.TYCON_STATUS_COMMENT || '').trim() === '0') return 'TYCON_STATUS_COMMENT=0';
+function apagado({ env = process.env, home, arnes, marker = null, log } = {}) {
+  // con registro de la rama, la casilla del modo reemplaza a la del perfil; lo que dice la máquina lo sigue apagando
+  // (la casilla no tiene «frena si falla»), y queda el renglón de que la máquina lo apagó (lib/extra-actions.js)
+  let EA = null;
+  try { EA = require('./extra-actions.js'); } catch (e) {
+    // sin la pieza, la casilla del modo no se puede leer: se dice, y decide el perfil como sin registro
+    if (marker && marker.workMode) process.stderr.write(`[comentario] no pude leer la casilla del modo (${String((e && e.message) || e).split('\n')[0]}): decide el perfil\n`);
+    EA = null;
+  }
+  const casilla = EA && marker ? EA.statusCommentOf(marker) : null;
+  const deLaMaquina = (motivo) => {
+    if (casilla === true) { try { EA.statusCommentMachineOff({ marker, motivo, ...(log ? { log } : {}) }); } catch (_) { /* no frena */ } }
+    return motivo;
+  };
+  if (String(env.TYCON_STATUS_COMMENT || '').trim() === '0') return deLaMaquina('TYCON_STATUS_COMMENT=0');
+  if (casilla === false) return 'el modo de la corrida no escribe comentario vivo (status_comment: false)';
   try {
     const TC = require(path.join(RAIZ, 'scripts', 'lib', 'tycon-config.js'));
     const r = TC.pipelineDe(TC.cargar({ home: home || env.HOME || os.homedir(), env, ...(arnes ? { arnes } : {}) })).status_comment;
-    if (r && r.value === 'off') return `pipeline.status_comment en off (${r.origin})`;
+    if (r && r.value === 'off') {
+      if (casilla === true && r.origin === 'perfil') return null;
+      return deLaMaquina(`pipeline.status_comment en off (${r.origin})`);
+    }
   } catch (_) { /* sin configuración legible, prendido */ }
   return null;
 }
@@ -148,7 +165,7 @@ async function writeFor({ marker, stateDir, env = process.env, run, matrix = nul
  */
 function launch({ marker, final = null, measure = false, env = process.env } = {}) {
   try {
-    if (!marker || !marker.runDir || !fs.existsSync(marker.runDir) || apagado({ env })) return;
+    if (!marker || !marker.runDir || !fs.existsSync(marker.runDir) || apagado({ env, marker })) return;
     const { spawn } = require('child_process');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-comment-'));
     const copia = path.join(dir, 'marker.json');
@@ -173,7 +190,7 @@ async function main(argv) {
   try { steps = require('./run-lines.js').lines({ marker, runDir: marker.runDir, stateDir: dir }); } catch (_) { steps = []; }
   const platform = require(path.join(RAIZ, 'scripts', 'lib', 'platform', 'platform.js'));
   await writeFor({
-    marker, stateDir: dir, run: platform.run, off: apagado({ env: process.env }), matrix: argv.includes('--measure') ? (s) => matrixOf(s) : null, siteUrl: siteUrlOf(),
+    marker, stateDir: dir, run: platform.run, off: apagado({ env: process.env, marker }), matrix: argv.includes('--measure') ? (s) => matrixOf(s) : null, siteUrl: siteUrlOf(),
     repo: marker.repoPath ? repoIdentityOf(marker.repoPath) : null, steps, final: opt('--final'),
   });
   return 0;

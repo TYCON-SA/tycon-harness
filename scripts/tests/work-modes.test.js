@@ -361,7 +361,9 @@ const conAccion = (base, paso, momento, renglones) => {
 
 test('T2 WorkModes_Actions_Forma @story-9.14 @ac-2', () => {
   for (const m of WM.FACTORY_MODES) {
-    for (const s of WM.STEP_IDS) assert.deepEqual(m.steps[s].actions, { before: [], after: [] }, `${m.id}.${s}: listas vacías`);
+    // sin acciones de paquetes; las del arnés (las integraciones de hoy) las mira WorkModes_FabricaConLasDeHoy
+    const sinArnes = (l) => l.filter((r) => !String(r.action).startsWith(`${WM.HARNESS_PACK}/`));
+    for (const s of WM.STEP_IDS) assert.deepEqual({ before: sinArnes(m.steps[s].actions.before), after: sinArnes(m.steps[s].actions.after) }, { before: [], after: [] }, `${m.id}.${s}: listas vacías`);
     assert.deepEqual(WM.validateMode(m, { key: m.id }), [], `${m.id} de fábrica vale`);
   }
   const sinClave = factory('improvement'); delete sinClave.steps.plan.actions;
@@ -430,4 +432,90 @@ test('T28 WorkModes_LectoresDeLasAcciones @story-9.14 @ac-28', () => {
   assert.doesNotMatch(src, /require\([^)]*work-modes(\.js)?['"]/, 'no lee los modos del perfil');
   assert.doesNotMatch(src, /require\([^)]*work-mode-choice(\.js)?['"]/, 'no lee el registro por su cuenta');
   assert.match(src, /require\([^)]*run-mode(\.js)?['"]/, 'la copia sale de run-mode.js');
+});
+
+// --- historia 9.15: las acciones del arnés y la casilla del comentario vivo --------------------------------------------
+
+const deFabrica = (id) => JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === id)));
+function conRenglon(base, paso, momento, renglones, extra = {}) {
+  const m = { ...deFabrica(base), ...extra };
+  for (const st of Object.values(m.steps)) st.actions = { before: [], after: [] };
+  m.steps[paso].actions[momento] = renglones;
+  return m;
+}
+
+test('T4 WorkModes_HarnessMomentoUnico @story-9.15 @ac-4', () => {
+  const p1 = WM.validateMode(conRenglon('new-feature', 'implement', 'after', [{ action: 'harness/notify-run-closed' }]), { key: 'new-feature' });
+  assert.ok(p1.some((p) => /harness\/notify-run-closed: va sólo después de Guardar el cambio/.test(p)), p1.join('\n'));
+  const p2 = WM.validateMode(conRenglon('new-feature', 'start', 'before', [{ action: 'harness/time-tracking-start' }]), { key: 'new-feature' });
+  assert.ok(p2.some((p) => /harness\/time-tracking-start: va sólo después del Arranque/.test(p)), p2.join('\n'));
+  const p3 = WM.validateMode(conRenglon('small-change', 'start', 'after', [{ action: 'harness/time-tracking-start' }]), { key: 'small-change' });
+  assert.ok(p3.some((p) => /harness\/time-tracking-start: el camino corto no tiene esa parte/.test(p)), p3.join('\n'));
+  const p4 = WM.validateMode(conRenglon('new-feature', 'implement', 'after', [{ action: 'harness/no-existe' }]), { key: 'new-feature' });
+  assert.ok(p4.some((p) => /harness\/no-existe: no es una acción del arnés/.test(p)), p4.join('\n'));
+  const bien = conRenglon('new-feature', 'start', 'after', [{ action: 'harness/time-tracking-start' }, { action: 'harness/work-item-activate', stop_on_fail: true }]);
+  bien.steps['prepare-commit'].actions.after = [{ action: 'harness/notify-run-closed' }];
+  assert.deepEqual(WM.validateMode(bien, { key: 'new-feature' }), [], 'las tres en su momento');
+  assert.deepEqual(WM.HARNESS_ACTIONS.map((a) => [a.id, a.moment.step, a.moment.when]), [
+    ['time-tracking-start', 'start', 'after'], ['work-item-activate', 'start', 'after'], ['notify-run-closed', 'prepare-commit', 'after'],
+  ]);
+});
+
+test('T5 WorkModes_FabricaConLasDeHoy @story-9.15 @ac-5', () => {
+  const acciones = (m, paso, momento) => m.steps[paso].actions[momento];
+  for (const id of ['new-feature', 'improvement']) {
+    const m = WM.FACTORY_MODES.find((x) => x.id === id);
+    assert.deepEqual(acciones(m, 'start', 'after'), [{ action: 'harness/time-tracking-start', stop_on_fail: false }, { action: 'harness/work-item-activate', stop_on_fail: false }], id);
+    assert.deepEqual(acciones(m, 'prepare-commit', 'after'), [{ action: 'harness/notify-run-closed', stop_on_fail: false }], id);
+    assert.equal(m.status_comment, true, id);
+  }
+  for (const id of ['small-change', 'urgent']) {
+    const m = WM.FACTORY_MODES.find((x) => x.id === id);
+    for (const st of Object.values(m.steps)) assert.deepEqual(st.actions, { before: [], after: [] }, id);
+    assert.equal(m.status_comment, false, id);
+  }
+  for (const m of WM.FACTORY_MODES) assert.deepEqual(WM.validateMode(m, { key: m.id }), [], m.id);
+});
+
+test('T14 WorkModes_StatusComment @story-9.15 @ac-14', () => {
+  const p1 = WM.validateMode({ ...deFabrica('new-feature'), status_comment: 'si' }, { key: 'new-feature' });
+  assert.ok(p1.some((p) => /status_comment: tiene que ser true o false/.test(p)), p1.join('\n'));
+  const p2 = WM.validateMode({ ...deFabrica('small-change'), status_comment: true }, { key: 'small-change' });
+  assert.ok(p2.some((p) => /status_comment: el camino corto no escribe comentario vivo/.test(p)), p2.join('\n'));
+  assert.deepEqual(WM.validateMode({ ...deFabrica('new-feature'), status_comment: false }, { key: 'new-feature' }), []);
+  const sinClave = deFabrica('new-feature');
+  delete sinClave.status_comment;
+  assert.deepEqual(WM.validateMode(sinClave, { key: 'new-feature' }), [], 'un modo guardado sin la clave sigue válido');
+  assert.equal(WM.statusCommentOf(sinClave), true, 'sin la clave, con historia: true');
+  const corto = deFabrica('small-change');
+  delete corto.status_comment;
+  assert.equal(WM.statusCommentOf(corto), false, 'sin la clave, sin historia: false');
+  assert.ok(WM.OPTIONAL_MODE_KEYS.includes('status_comment'));
+  assert.ok(!WM.MODE_KEYS.includes('status_comment'), 'opcional: fuera de las que se exigen');
+});
+
+test('T20 WorkModes_LectoresDetrasDelRegistro @story-9.15 @ac-20', () => {
+  // fuera de pruebas, sólo extra-actions.js (con la copia de run-mode.js) y work-modes.js nombran las acciones del arnés
+  // o leen la casilla del comentario vivo de un modo
+  const SKIP = new Set(['.git', 'node_modules', '.claude', 'tests', 'examples', 'controls-bench']);
+  const nombran = [];
+  const leen = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(p); continue; }
+      if (!/\.(c|m)?js$/.test(e.name)) continue;
+      const rel = path.relative(ROOT, p).split(path.sep).join('/');
+      const src = fs.readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      // la referencia entera o el id suelto de una de las tres
+      if (/['"`]harness\/[a-z]|['"`](time-tracking-start|work-item-activate|notify-run-closed)['"`]/.test(src)) nombran.push(rel);
+      // la clave de la copia, o la casilla ya leída en el marcador (run-mode.js la escribe, no la lee)
+      if (/\b(copia|mode|modo|copy)\.status_comment\b|\[['"]status_comment['"]\]|\bworkMode\.statusComment\b|\bwm\.statusComment\b/.test(src)) leen.push(rel);
+    }
+  };
+  walk(ROOT);
+  const permitidos = ['scripts/lib/work-modes.js', 'skills/tycon-pipeline/scripts/lib/extra-actions.js'];
+  assert.deepEqual(nombran.filter((r) => !permitidos.includes(r)), [], 'nadie más nombra las acciones del arnés');
+  assert.deepEqual(leen.filter((r) => ![...permitidos, 'skills/tycon-pipeline/scripts/lib/run-mode.js'].includes(r)), [], 'nadie más lee status_comment de un modo');
+  assert.ok(leen.includes('skills/tycon-pipeline/scripts/lib/extra-actions.js'), 'extra-actions.js la lee');
 });
