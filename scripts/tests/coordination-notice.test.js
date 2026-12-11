@@ -2837,4 +2837,13 @@ test('Fila_PaseEnVuelo_NoPideArranca (T-789): con un pase en vuelo, la fila dice
   waitNote(t2, 's-moreno', 'Moreno', 30);
   const n2 = C.capNotice(t2.opts);
   assert.match(n2, /dale el «arrancá» a Moreno: heavy-turn\.js grant --to s-moreno\./, n2);
+  // con el pase en vuelo y una reserva vigente de una sesión que se cerró: el «soltala» sale ahora, no cuando termine el pase
+  const t3 = toy();
+  session(t3, 's-ana', 'Ana', { status: 'busy', statusUpdatedAt: mins(5) });
+  inFlight(t3, 's-ana', '9.8', 5);
+  waitNote(t3, 's-moreno', 'Moreno', 30);
+  fs.mkdirSync(path.join(t3.state, 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(t3.state, 'coordination', 'suite-reserve.json'), JSON.stringify({ sid: 's-ida', session: 'Ida', what: 'revisores de la 9.9', at: mins(2) }));
+  const n3 = C.capNotice(t3.opts);
+  assert.match(n3, /cuando termine, sigue Moreno\. Antes, la reserva del turno para «revisores de la 9\.9» es de Ida, cuya sesión se cerró: soltala \(heavy-turn\.js release --reserve\)\./, n3);
 });

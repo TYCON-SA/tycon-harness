@@ -3036,7 +3036,9 @@ function capNotice(opts = {}) {
   // toda tarea pesada (heavy-turn.js take), así que un «arrancá» dado ahora no se puede tomar (T-789)
   const passNow = queue.length ? passBlockingTurn({ home: opts.home || require('os').homedir(), env: opts.env || process.env, now: opts.now == null ? Date.now() : Number(opts.now) }) : null;
   if (passNow) {
-    lines.push(`Coordinación: corre el pase adversarial de ${passNow.session} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.`);
+    // la reserva de una sesión cerrada nadie la va a soltar: se dice ahora, no cuando termine el pase
+    const suelta = rsv && rsv.inForce && rsv.ownerAlive === false ? ` Antes, la reserva del turno para «${rsv.what}» es de ${reserveWho(rsv)}, cuya sesión se cerró: soltala (heavy-turn.js release --reserve).` : '';
+    lines.push(`Coordinación: corre el pase adversarial de ${passNow.session} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.${suelta}`);
   } else if (queue.length && !runs.length) {
     lines.push(s.gates.length
       ? `Coordinación: corre ${s.gates.map(gateText).join(' y ')} y hay ${queue.length} esperando turno: cuando termine, sigue ${queue[0].session}.`
@@ -4933,7 +4935,7 @@ function close(opts = {}) {
   // hereda (la reconoce también por la hora de arranque)
   let unlaunched = '';
   try { pruneLaunched({ home, now, drop: name, sessions }); } catch (e) { unlaunched = ` No pude sacarla de las que abrió la coordinadora (${e.code || e.message}).`; }
-  const sacada = sacarDeLasAbiertas(home, name, now);
+  const sacada = sacarDeLasAbiertas(home, [name, s.name, fullSessionName(home, sid, opts)], now);
   if (sacada.problema || sacada.ok === false) {
     const que = sacada.leer ? 'leer las abiertas' : 'sacarla de las abiertas';
     return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude ${que} (${sacada.problema || sacada.message}): sigue contando para el tope hasta que venza.${unlaunched}`) };
@@ -4985,13 +4987,18 @@ function freeRows({ home = require('os').homedir(), name, board = null } = {}) {
  * freno del tope o `open` acaban de anotar, y esa sesión dejaría de contar. Sin candado, el renglón queda y vence solo a
  * los diez minutos.
  */
-function sacarDeLasAbiertas(home, name, now) {
-  return withOpenLock(home, CLOSE_LOCK_WAIT_MS, () => {
+function sacarDeLasAbiertas(home, names, now) {
+  // por cualquiera de sus nombres: el pedido pudo nombrarla por su id, y la lista guarda el nombre con que se abrió
+  const fuera = new Set((Array.isArray(names) ? names : [names]).filter((n) => typeof n === 'string' && n));
+  const r = withOpenLock(home, CLOSE_LOCK_WAIT_MS, () => {
     const problemas = [];
     const lista = recentOpened(home, now, problemas);
     if (problemas.length) return { problema: problemas[0], leer: true };
-    try { writeJson(openedFile(home), lista.filter((o) => o.name !== name)); return { ok: true }; } catch (e) { return { problema: e.code || e.message }; }
+    try { writeJson(openedFile(home), lista.filter((o) => !fuera.has(o.name))); return { ok: true }; } catch (e) { return { problema: e.code || e.message }; }
   });
+  // el texto del candado es el de una apertura («no la abrí»): acá se dice qué pasó con el candado
+  if (r && r.ok === false && r.code) return { problema: r.code === 'busy' ? 'otra apertura de sesión tenía tomado el candado de las aperturas' : `el candado de las aperturas (${r.code})` };
+  return r;
 }
 
 function stop(opts = {}) {
@@ -5011,7 +5018,7 @@ function stop(opts = {}) {
   if (failed) return no(`«${name}»: no la pude parar (${failed}), no paré nada.${job.note}`);
   // parada, Claude Code no deja su archivo de sesión: si sigue entre las recién abiertas, el tope la cuenta hasta que vence
   const home = opts.home || require('os').homedir();
-  const sacada = sacarDeLasAbiertas(home, name, opts.now == null ? Date.now() : Number(opts.now));
+  const sacada = sacarDeLasAbiertas(home, [name, s.name, fullSessionName(home, found.sid, opts)], opts.now == null ? Date.now() : Number(opts.now));
   const sigue = sacada.ok === true ? '' : ` Pero no pude ${sacada.leer ? 'leer las abiertas' : 'sacarla de las abiertas'} (${sacada.problema || sacada.message}): si se abrió hace poco, sigue contando para el tope hasta que venza.`;
   return { ok: true, message: `paré ${name} (${s.jobId}); se retoma con coordination.js relaunch --id ${s.jobId}${sigue}` };
 }

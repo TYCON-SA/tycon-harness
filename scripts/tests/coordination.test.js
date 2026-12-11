@@ -4698,4 +4698,20 @@ test('Stop_RecienAbierta_DejaDeContarParaElTope (T-791): parar una sesión la sa
   fs.rmSync(path.join(t.home, '.claude', 'sessions', 'sid-pratto.json'));
   const s = C.status({ ...t.opts, noTranscripts: true });
   assert.ok(!s.working.some((w) => w.session === 'pratto'), `sigue contando para el tope: ${JSON.stringify(s.working)}`);
+  // parada por su id: la lista la guarda por el nombre con que se abrió, y sale igual
+  const u = closeLab();
+  bg(u, 'moreno', u.repo, { status: 'busy' });
+  C.noteOpened({ home: u.home, now: mins(1), name: 'moreno', cwd: u.repo, bg: true });
+  assert.strictEqual(stopIt(u, 'sid-moreno').ok, true);
+  const abiertas = JSON.parse(fs.readFileSync(path.join(stateDir(u.home), 'coordination', 'opened.json'), 'utf8'));
+  assert.ok(!abiertas.some((o) => o.name === 'moreno'), JSON.stringify(abiertas));
+  // sin poder leer la lista, para igual y lo dice, sin el texto de una apertura
+  const v = closeLab();
+  bg(v, 'rota', v.repo, { status: 'busy' });
+  fs.mkdirSync(path.join(stateDir(v.home), 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(stateDir(v.home), 'coordination', 'opened.json'), '{ roto');
+  const rv = stopIt(v, 'rota');
+  assert.strictEqual(rv.ok, true, rv.message);
+  assert.match(rv.message, /paré rota .*Pero no pude leer las abiertas/, rv.message);
+  assert.doesNotMatch(rv.message, /no la abrí/, rv.message);
 });

@@ -1494,4 +1494,12 @@ test('HT-T789 Grant_PassInFlight_NoArranca (T-789) — con un pase en vuelo no s
   // con el resultado del pase anotado, el «arrancá» se da como siempre
   passMarker(m, 's-ana', '9.8', 30, { adversarialPasses: [result(2, 'listo')], deepReviewDone: true });
   assert.strictEqual(grantAs(m, COORD, 's-uma').ok, true);
+  // un pase de más de una hora, o de una sesión cerrada, no frena take: tampoco el «arrancá»
+  const viejo = toy();
+  addSession(viejo, 's-ana', 'Ana');
+  passMarker(viejo, 's-ana', '9.8', 61);
+  assert.strictEqual(grantAs(viejo, COORD, 's-uma').ok, true, 'un pase de más de una hora');
+  const cerrada = toy();
+  passMarker(cerrada, 's-cerrada', '9.8', 5);
+  assert.strictEqual(grantAs(cerrada, COORD, 's-uma').ok, true, 'el pase de una sesión cerrada');
 });
