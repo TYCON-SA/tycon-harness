@@ -28,6 +28,16 @@ en verde y sin alertas abiertas de CodeQL en su merge
 control se pide y se commitea antes: GitHub rechaza empujes a una rama que está en la cola, y un pedido encolado sin
 ella hay que sacarlo de la cola, empujar y volver a encolarlo.
 
+Los hallazgos de calidad de CodeQL no son alertas: no entran en ese cero y el control del análisis sale en verde con
+ellos. Los que caen en renglones que el pedido toca salen como anotación «CodeQL calidad (<regla>)» en el trabajo
+«Analyze (…)» de su punta, y también cuentan: un pedido con una no se encola (el aviso de pedidos y el turno de la
+coordinadora lo dan por no listo). GitHub da la lista entera sólo de main
+(`gh api repos/<dueño>/<repo>/code-quality/findings?state=open`, que ignora `?ref=`), y ahí aparecen también los que
+el pedido no ve, como uno que se movió de renglón. Después de que un pedido entra, esa lista tiene que seguir en cero. El
+aviso de arranque y el turno de la coordinadora dicen el más nuevo («hallazgo de calidad abierto»); se arregla con un
+pedido antes de encolar el siguiente. Una anotación no se puede descartar como una alerta: un hallazgo que no es tal se
+resuelve cambiando el renglón, o lo decide el dueño.
+
 ## 4. La identidad noreply en las copias de prueba
 
 Una copia de laboratorio que hace commits usa una identidad de prueba (`lab@example.invalid`) o la noreply de GitHub

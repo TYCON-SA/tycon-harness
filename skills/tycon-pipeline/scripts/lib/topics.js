@@ -13,10 +13,11 @@
  *                      `structural` (no dependen de la tecnología: `size`, `folder`, `production`, `harness-controls`)
  *                      o `declared` (lo marca la historia; no se elige en el catálogo).
  *   CORE_DETECTORS     los detectores del núcleo, cada uno con las terminaciones que cubre (`covers`). La débil de
- *                      permisos (el nombre del archivo) marca pero no cubre; pagos no tiene detector en el núcleo. Los
- *                      de producción, controles del arnés, secretos y concurrencia marcan lo mismo que la regla de hoy,
- *                      también en las pruebas (`tests`); los `read` leen el repo y lo que no pueden leer marca igual,
- *                      con «no pude leer» y un aviso «no medido».
+ *                      permisos (el nombre del archivo) marca pero no cubre. Los de producción, controles del arnés,
+ *                      secretos y concurrencia marcan lo mismo que la regla de hoy, también en las pruebas (`tests`);
+ *                      los `read` leen el repo y lo que no pueden leer marca igual, con «no pude leer» y un aviso «no
+ *                      medido». Como la regla de hoy, permisos y pagos marcan también por la ruta, y los manifiestos y
+ *                      las migraciones también dentro de las pruebas (@story-9.26): esos cuatro marcan pero no cubren.
  *   packDetectors(p)   `{ temas, detectores, avisos }` de un paquete con la forma de `cargarPaquetes`: sus temas
  *                      (`topics`), sus detectores (`topicSignals`) y las señales del camino corto con `topic`. Una entrada
  *                      rota es un aviso con el paquete y la entrada, y no cuenta: el paquete sigue.
@@ -64,11 +65,16 @@ const ESTRUCTURALES = new Set(TOPICS.filter((x) => x.kind === 'structural').map(
 // ── lo que hoy marca riesgo alto (risk-paths.js y pipeline-risk.js lo toman de acá: una sola copia) ─────────────────
 // las rutas de secretos, credenciales o cifrado: el tema `secrets` y una parte de las rutas sensibles
 const RE_SECRETOS = /crypto|secret|credential/i;
-const RE_RUTA_SENSIBLE = new RegExp(`auth|security|payment|${RE_SECRETOS.source}`, 'i');
+// las otras partes de las rutas sensibles: permisos (auth, security) y pagos (payment), cada una con su tema (@story-9.26)
+const RE_RUTA_PERMISOS = /auth|security/i;
+const RE_RUTA_PAGOS = /payment/i;
+const RE_RUTA_SENSIBLE = new RegExp(`${RE_RUTA_PERMISOS.source}|${RE_RUTA_PAGOS.source}|${RE_SECRETOS.source}`, 'i');
 // el portón de CI (también por su nombre suelto), el instalador y los ganchos de git (también la carpeta)
 const RE_PORTON_SIN_MIGRACION = /(^|\/)(tycon-ci-gate\.js|guides\/ci-gate(\.en)?\.md|install-tycon-hooks\.[^/]+)$|(^|\/)(scripts\/setup|\.githooks)(\/|$)/i;
+// la migración del portón: un .sql o algo bajo una carpeta drizzle
+const RE_MIGRACION_DEL_PORTON = /\.sql$|(^|\/)drizzle(\/|$)/i;
 // lo mismo, más una migración
-const RE_PORTON = new RegExp(`${RE_PORTON_SIN_MIGRACION.source}|\\.sql$|(^|\\/)drizzle(\\/|$)`, 'i');
+const RE_PORTON = new RegExp(`${RE_PORTON_SIN_MIGRACION.source}|${RE_MIGRACION_DEL_PORTON.source}`, 'i');
 // las migraciones de `computeRiskClass` (un .sql o algo adentro de drizzle/)
 const RE_MIGRACION_SQL = /\.sql$|(^|\/)drizzle\//i;
 const RE_PRODUCCION = /(^|\/)\.tycon\/production\.json$|(^|\/)scripts\/production(\/|$)/i;
@@ -224,6 +230,20 @@ const CORE_DETECTORS = Object.freeze([
     } }),
   congelar({ topic: 'secrets', id: 'ruta-de-secretos', source: NUCLEO, kind: 'path', tests: true, covers: SS.LENGUAJES_CON_DATOS, files: null,
     re: RE_SECRETOS, says: 'una ruta de secretos, credenciales o cifrado' }),
+  // lo que la regla de hoy marca y los de arriba dejan afuera (@story-9.26): permisos y pagos por la ruta (las otras
+  // partes de `RE_RUTA_SENSIBLE`), y un manifiesto o una migración dentro de las pruebas. Marcan pero no cubren: el
+  // estado de un tema en el catálogo no cambia por ellos
+  congelar({ topic: 'permissions', id: 'ruta-de-permisos', source: NUCLEO, kind: 'path', tests: true, covers: [], files: null,
+    re: RE_RUTA_PERMISOS, says: 'una ruta de autenticación o seguridad' }),
+  congelar({ topic: 'payments', id: 'ruta-de-pagos', source: NUCLEO, kind: 'path', tests: true, covers: [], files: null,
+    re: RE_RUTA_PAGOS, says: 'una ruta de pagos' }),
+  // los manifiestos de la regla de hoy (`esManifiesto` de risk-paths.js, pedido acá adentro: risk-paths.js carga este archivo)
+  congelar({ topic: 'dependencies', id: 'manifiesto-en-pruebas', source: NUCLEO, kind: 'file', tests: true, covers: [], files: null,
+    says: 'un manifiesto de dependencias dentro de las pruebas',
+    match: (rel) => SS.esDePrueba(rel) && require('./risk-paths.js').esManifiesto(rel) }),
+  congelar({ topic: 'database', id: 'migracion-en-pruebas', source: NUCLEO, kind: 'file', tests: true, covers: [], files: null,
+    says: 'un .sql o una migración dentro de las pruebas',
+    match: (rel) => SS.esDePrueba(rel) && RE_MIGRACION_DEL_PORTON.test(String(rel).replace(/\\/g, '/')) }),
   congelar({ topic: 'concurrency', id: 'concurrencia', source: NUCLEO, kind: 'read', tests: true,
     covers: SS.LENGUAJES_CON_DATOS.filter((t) => t !== '.sql'), files: null,
     says: 'código que usa hilos, colas, candados o servicios de fondo',
@@ -563,7 +583,7 @@ function main(argv, { out = (s) => process.stdout.write(`${s}\n`), err = (s) => 
 
 module.exports = {
   TOPICS, CORE_DETECTORS, esDePrueba, packDetectors, catalog, detect, changeFromGit, carpetaRota, main,
-  RE_RUTA_SENSIBLE, RE_PORTON, RE_MIGRACION_SQL, RE_PRODUCCION, RE_PIPELINE_YML, RE_STAGE_PROD, CONCURRENCIA, CONCURRENCIA_BYTES,
+  RE_RUTA_SENSIBLE, RE_RUTA_PERMISOS, RE_RUTA_PAGOS, RE_MIGRACION_DEL_PORTON, RE_PORTON, RE_MIGRACION_SQL, RE_PRODUCCION, RE_PIPELINE_YML, RE_STAGE_PROD, CONCURRENCIA, CONCURRENCIA_BYTES,
   archivosDeControles, sensiblesDelArnes,
 };
 

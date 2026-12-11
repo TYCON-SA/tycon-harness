@@ -99,13 +99,13 @@ test('SignatureQuestion_StoryWithTitle_NamesTitle (T33)', (t) => {
   const pendiente = conFirma('write-after-release');
   const cmd = () => `node ${MARKER} release-write-after --for-session ses-a --reason probado`;
   const con = corrida(t);
-  assert.match(pendiente(con, cmd(con)).pregunta, new RegExp(`Historia 9\\.99, «${TITULO}», sesión ses-a\\.`));
+  assert.match(pendiente(con, cmd()).pregunta, new RegExp(`Historia 9\\.99, «${TITULO}», sesión ses-a\\.`));
   const sin = corrida(t, { titulo: null });
-  assert.match(pendiente(sin, cmd(sin)).pregunta, /Historia 9\.99 \(sin título en su archivo\), sesión ses-a\./);
+  assert.match(pendiente(sin, cmd()).pregunta, /Historia 9\.99 \(sin título en su archivo\), sesión ses-a\./);
   // sin corrida no hay historia que nombrar, pero sí la sesión sobre la que se firma
   const ninguna = corrida(t);
   fs.rmSync(path.join(ninguna.estado, 'active', 'ses-a.json'));
-  const q = pendiente(ninguna, cmd(ninguna)).pregunta;
+  const q = pendiente(ninguna, cmd()).pregunta;
   assert.doesNotMatch(q, /Historia/);
   assert.match(q, /\? Sesión ses-a\./);
 });

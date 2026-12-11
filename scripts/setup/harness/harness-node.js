@@ -591,7 +591,7 @@ function doctorFacts({ tree = DEFAULT_TREE, env = process.env, platform = proces
     const parts = [`Node del arnés: ${interp.version}, el propio (${json.path})`];
     parts.push(json.verified === null ? 'huella del binario sin recalcular (comprobación de salud)' : json.verified ? 'huella del binario igual a la de la lista' : 'la huella del binario NO es la de la lista');
     if (hooks && (hooks.path_node > 0 || hooks.other > 0)) {
-      let instaladoEn = NaN;
+      let instaladoEn;
       try { instaladoEn = Date.parse(JSON.parse(fs.readFileSync(path.join(p.current, MANIFEST), 'utf8')).installed_at); } catch (_) { instaladoEn = NaN; }
       const texto = textoDeHooks({ instaladoEn, aplicadoEn: Date.parse(lastApply || ''), comando: nodeFloor().repairCommand(env, platform) });
       parts.push(`hooks: ${hooks.own} de ${hooks.total} con el Node del arnés${hooks.other ? ` (${hooks.other} con otro Node)` : ''}${texto}`);

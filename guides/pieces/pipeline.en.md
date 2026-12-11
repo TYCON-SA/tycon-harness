@@ -128,11 +128,11 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 ## skills/tycon-pipeline/scripts/lib/topics.js — the topics the harness recognizes
 
-**What it is:** The closed list of topics a rule can pick, with one detector per technology; packs add their own. `catalog` says which topics a repo can pick and what it does not watch; `detect`, which topics a change touches (`node topics.js list` and `detect`).
+**What it is:** The closed list of topics a rule can pick, with one detector per technology; packs add their own. `catalog` says what a repo can pick; `detect`, which topics a change touches. As today, payments and permissions mark by the path, and manifests and .sql files also inside tests.
 
 **Why it exists:** So that a rule says «touches payments» with no free text read by a model, and never promises to watch what the harness cannot watch.
 
-**Who uses it:** The rules (`work-rules.js`); `risk-paths.js` and `pipeline-risk.js` take their expressions from here: a single copy.
+**Who uses it:** The rules (`work-rules.js`); `risk-paths.js` and `pipeline-risk.js` take their expressions from here.
 
 **Where it is tested:** `skills/tycon-pipeline/scripts/tests/topics.test.js`, `scripts/tests/work-rules.test.js`, and the manifest keys in `packs.test.js`
 
@@ -146,4 +146,14 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Who uses it:** Nothing in the run: it stays off until the modes go live (9.24).
 
-**Where it is tested:** `scripts/tests/work-rules.test.js` (also the shape of the section in `team-repos.json`)
+**Where it is tested:** `scripts/tests/work-rules.test.js` (also the shape of the section in `team-repos.json`) and `work-rules-checks.test.js` (`convert` and the `concurrency_paths:` reader)
+
+## scripts/tools/risk-vs-topics.js — what today's rule marks and the topics do not
+
+**What it is:** A read-only measurement: in each clone's commits of the last days, the files that ask for controls today and that no topic with a factory rule marks, by case (permissions or payments by the path, a manifest or a .sql in tests, others). It looks at today's clone, not at each commit's tree; on a dozen repos it takes minutes.
+
+**Why it exists:** To decide with numbers, and not by eye, what stops asking for controls the day the modes decide.
+
+**Who uses it:** Whoever maintains the harness, by hand (`--repo <clone>… [--days <n>] [--json]`).
+
+**Where it is tested:** `scripts/tests/risk-vs-topics.test.js`
