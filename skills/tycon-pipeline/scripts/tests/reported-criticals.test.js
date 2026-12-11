@@ -1615,11 +1615,15 @@ test('Preexistentes_SinBaseLegible_NoSeAcepta — sin una base que se pueda leer
 
 /**
  * El repo de la historia con un hermano declarado (`../publico`): el código de la historia vive en el hermano, en una rama
- * de nombre igual a la del repo de la historia. En la base del hermano (su bifurcación con main) está `lib/viejo.js` de 6
- * renglones; la historia, en un commit de su rama, cambia el 5 y agrega `lib/nuevo.js`. En el repo de la historia esos
- * archivos no existen: es el repo privado adelgazado, con sólo la historia.
+ * de nombre igual a la del repo de la historia. En la base del hermano (su rama principal, de antes del arranque) está
+ * `lib/viejo.js` de 6 renglones; la historia, en un commit de su rama, cambia el 5 y agrega `lib/nuevo.js`. En el repo de
+ * la historia esos archivos no existen: es el repo privado adelgazado, con sólo la historia. Los commits de la historia
+ * llevan la hora real (después del arranque); la base, la fija de GIT_ENV (antes).
+ * `tandaMezclada`: el cambio del renglón 5 es una primera tanda que ya entró a la rama principal del hermano, empujada a
+ * su remoto; la rama sigue con `lib/nuevo.js`. `principal`: el nombre de la rama principal del hermano; `empujado`: el
+ * hermano parado en su rama principal empuja lo de la historia a su remoto.
  */
-function labConHermano({ hermanoEnMain = false } = {}) {
+function labConHermano({ hermanoEnMain = false, tandaMezclada = false, principal = 'main', empujado = false } = {}) {
   const l = labConBase();
   const RAMA = 'wt/juguete';
   l.git('checkout', '-qb', RAMA);
@@ -1628,23 +1632,44 @@ function labConHermano({ hermanoEnMain = false } = {}) {
   // `base` de labConBase es el commit: la carpeta del juguete es la de arriba del repo
   const pub = path.join(path.dirname(l.repo), 'publico');
   fs.mkdirSync(path.join(pub, 'lib'), { recursive: true });
-  const gp = (...a) => execFileSync('git', ['-C', pub, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a], { stdio: 'ignore', env: GIT_ENV });
-  gp('init', '-q', '-b', 'main'); gp('config', 'user.email', 'noreply@example.com'); gp('config', 'user.name', 'lab');
+  const conf = ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0'];
+  const gp = (...a) => execFileSync('git', ['-C', pub, ...conf, ...a], { stdio: 'ignore', env: GIT_ENV });
+  const ahora = { ...process.env };
+  for (const k of ['GIT_AUTHOR_DATE', 'GIT_COMMITTER_DATE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete ahora[k];
+  const gh = (...a) => execFileSync('git', ['-C', pub, ...conf, ...a], { stdio: 'ignore', env: ahora });
+  gp('init', '-q', '-b', principal); gp('config', 'user.email', 'noreply@example.com'); gp('config', 'user.name', 'lab');
   const viejo = ['uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'].map((x) => `// ${x}`);
   fs.writeFileSync(path.join(pub, 'lib', 'viejo.js'), viejo.join('\n') + '\n');
   gp('add', '.'); gp('commit', '-qm', 'base del público');
+  if (tandaMezclada || empujado) {
+    const remoto = path.join(path.dirname(l.repo), 'publico.git');
+    execFileSync('git', ['init', '-q', '--bare', '-b', principal, remoto], { stdio: 'ignore', env: GIT_ENV });
+    gp('remote', 'add', 'origin', remoto);
+    gp('push', '-q', 'origin', principal);
+  }
   if (!hermanoEnMain) gp('checkout', '-qb', RAMA);
   viejo[4] = '// CINCO DE LA HISTORIA';
   fs.writeFileSync(path.join(pub, 'lib', 'viejo.js'), viejo.join('\n') + '\n');
+  gh('add', '.'); gh('commit', '-qm', 'lo de la historia');
+  if (tandaMezclada) {
+    // la primera tanda entra a la rama principal del remoto y se trae, como un pedido mezclado
+    gh('push', '-q', 'origin', `${RAMA}:main`);
+    gh('fetch', '-q', 'origin');
+    gh('remote', 'set-head', 'origin', 'main');
+  }
   fs.writeFileSync(path.join(pub, 'lib', 'nuevo.js'), '// nuevo\n');
-  gp('add', '.'); gp('commit', '-qm', 'lo de la historia');
+  gh('add', '.'); gh('commit', '-qm', 'más de la historia');
+  if (empujado) {
+    gh('push', '-q', 'origin', principal);
+    gh('fetch', '-q', 'origin');
+    gh('remote', 'set-head', 'origin', principal);
+  }
   return { ...l, pub };
 }
 
 // 🔴 Falla con: cotejar un archivo del repo hermano contra la base del repo de la historia. Con la historia en un repo
 // y el código en su hermano, un renglón viejo del hermano queda abierto como «no estaba en la base: lo agregó la
-// historia», porque el repo de la historia no tiene ese archivo. Se coteja contra la base del repo donde vive: su
-// bifurcación con main
+// historia», porque el repo de la historia no tiene ese archivo. Se coteja contra la base del repo donde vive
 test('Preexistentes_ArchivoDelHermano_ContraLaBaseDelHermano @T-765 — lo de un hermano se coteja con la base del hermano', () => {
   const l = labConHermano();
   l.anotar(LANZADO(at(-100)));
@@ -1664,9 +1689,9 @@ test('Preexistentes_ArchivoDelHermano_ContraLaBaseDelHermano @T-765 — lo de un
   assert.match(out(w), /lib\/nuevo\.js no estaba en la base/);
 });
 
-// 🔴 Falla con: tomar como base de un hermano parado en su rama principal la bifurcación con main, que ahí es la punta:
-// lo commiteado por la historia parecería viejo. Ante la duda, es nuevo
-test('Preexistentes_HermanoEnSuRamaPrincipal_NoSeAcepta @T-765 — sin una rama propia del hermano no hay base que separe lo de la historia', () => {
+// 🔴 Falla con: tomar como base de un hermano sin commits propios sobre su rama principal la bifurcación, que ahí es la
+// punta: lo commiteado por la historia parecería viejo, sea cual sea el nombre de esa rama. Ante la duda, es nuevo
+test('Preexistentes_HermanoSinCommitsPropios_NoSeAcepta @T-765 — si la bifurcación es la punta, no hay base que separe lo de la historia', () => {
   const l = labConHermano({ hermanoEnMain: true });
   l.anotar(LANZADO(at(-100)));
   l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 1 }]));
@@ -1674,7 +1699,47 @@ test('Preexistentes_HermanoEnSuRamaPrincipal_NoSeAcepta @T-765 — sin una rama 
   assert.equal(w.status, 0, out(w));
   const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
   assert.deepEqual(escrito.map((f) => [f.disposition, f.deuda || null]), [['open', null]]);
-  assert.match(out(w), /rama principal/);
+  assert.match(out(w), /no tiene commits propios sobre su rama principal/);
+});
+
+// 🔴 Falla con: decidir por el nombre de la rama. Una rama principal con otro nombre y sin declarar, con lo de la historia
+// ya empujado: la bifurcación con `origin/HEAD` es la punta y el renglón cambiado parecería viejo
+test('Preexistentes_HermanoEnOtraPrincipalEmpujada_NoSeAcepta @T-765 — la rama principal se llame como se llame', () => {
+  const l = labConHermano({ hermanoEnMain: true, principal: 'master', empujado: true });
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 2 }]));
+  const w = l.writeFindings([PRE('lib/viejo.js', 5), PRE('lib/nuevo.js', 1)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.line, f.disposition]), [[5, 'open'], [1, 'open']]);
+});
+
+// 🔴 Falla con: la bifurcación del hermano como base cuando una tanda de la historia ya entró a su rama principal durante
+// la corrida: lo de esa tanda parecería viejo. La base es la rama principal de antes del arranque
+test('Preexistentes_TandaYaMezcladaEnElHermano_SigueSiendoDeLaHistoria @T-765 — lo que la corrida mezcló a la rama principal del hermano no es preexistente', () => {
+  const l = labConHermano({ tandaMezclada: true });
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 3 }]));
+  const w = l.writeFindings([PRE('lib/viejo.js', 2), PRE('lib/viejo.js', 5), PRE('lib/nuevo.js', 1)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.line, f.disposition]), [[2, 'deferred'], [5, 'open'], [1, 'open']]);
+});
+
+// 🔴 Falla con: elegir sólo el repo de la historia cuando la misma ruta vive también en el hermano. El revisor puede estar
+// hablando del hermano, donde la historia cambió ese renglón: es preexistente sólo si lo es en los dos
+test('Preexistentes_MismaRutaEnLosDosRepos_SeCotejaEnLosDos @T-765 — la ruta repetida vale como preexistente sólo fuera del cambio en los dos', () => {
+  const l = labConHermano();
+  fs.mkdirSync(path.join(l.repo, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(l.repo, 'lib', 'viejo.js'), ['uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'].map((x) => `// ${x}`).join('\n') + '\n');
+  l.git('add', 'lib'); l.git('commit', '-qm', 'la copia de la historia');
+  l.setMarker({ baseSha: execFileSync('git', ['-C', l.repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() });
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 2 }]));
+  const w = l.writeFindings([PRE('lib/viejo.js', 2), PRE('lib/viejo.js', 5)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.line, f.disposition]), [[2, 'deferred'], [5, 'open']]);
 });
 
 test('Preexistentes_PendienteVencido_AvisaSinRomperLaCI — vencido, avisa en todas las corridas y frena sólo en la programada', () => {

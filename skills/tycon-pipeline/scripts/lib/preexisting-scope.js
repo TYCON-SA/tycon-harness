@@ -14,9 +14,12 @@
  *
  * Un archivo que no está en el repo de la historia (ni en disco ni en su base) y sí en un repo hermano
  * (`evidence.companion_repos`, lib/companion-repos.js) se coteja contra la base de ese hermano: el repo privado guarda la
- * historia y el código vive en el público, donde el archivo existe. La base del hermano es su bifurcación con su rama
- * principal, como la mide lib/source-signals.js: el marcador anota sólo la del repo de la historia. Un hermano parado en
- * su rama principal no tiene bifurcación que separe lo de la historia, y lo suyo queda nuevo.
+ * historia y el código vive en el público, donde el archivo existe. El marcador anota sólo el arranque del repo de la
+ * historia; la base del hermano es su rama principal tal como estaba al arrancar la corrida: de su bifurcación con esa
+ * rama, el último commit de la línea principal anterior a la hora de arranque. Así, lo que la historia mezcló a la rama
+ * principal durante la corrida (una tanda que ya entró) sigue contando como suyo. Un hermano sin commits propios sobre su
+ * rama principal (la bifurcación es la punta) no tiene base que separe lo de la historia, y lo suyo queda nuevo. Una ruta
+ * que existe en el repo de la historia y en un hermano se coteja en los dos, y es preexistente sólo si lo es en todos.
  *
  *   · `comprobar(lista, { repo, marker })` → `{ aceptados: [hallazgos], rechazados: [{ f, motivo }] }`.
  */
@@ -69,22 +72,26 @@ function dondeEsta(f) {
 }
 
 /**
- * La base de un repo hermano: `{ ref }` o `{ error }`. Su bifurcación con su rama principal, salvo que esté parado en
- * ella: ahí la bifurcación es la punta y lo commiteado por la historia parecería viejo.
+ * La base de un repo hermano: `{ ref }` o `{ error }`. Su rama principal al arrancar la corrida (`desde`, ISO): de su
+ * bifurcación con esa rama, el último commit de la línea principal anterior al arranque. Sin commits propios sobre la
+ * rama principal (la bifurcación es la punta), o sin la hora de arranque, no hay base.
  */
-function baseDelHermano(raiz) {
+function baseDelHermano(raiz, desde) {
   const nombre = path.basename(raiz);
-  const rama = git(raiz, ['symbolic-ref', '-q', '--short', 'HEAD']);
-  if (rama.error) return { error: `no pude leer la rama del repo hermano ${nombre} (${rama.error})` };
-  const actual = rama.status === 0 ? rama.out.trim() : '';
-  let troncal = 'main';
-  try { troncal = require('./trunk-branch.js').trunkOf(raiz).name || 'main'; } catch (_e) { /* queda main */ }
-  if (actual && (actual === troncal || actual === 'main')) {
-    return { error: `el repo hermano ${nombre} está en su rama principal (${actual}): no hay base que separe lo de la historia` };
-  }
   const b = require('./coverage-base.js').bifurcacion(raiz);
   if (!b.sha) return { error: `no encontré la base del repo hermano ${nombre} (${b.motivo})` };
-  return { ref: b.sha };
+  const head = git(raiz, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']);
+  if (head.error || head.status !== 0) return { error: `no pude leer la punta del repo hermano ${nombre}${head.error ? ` (${head.error})` : ''}` };
+  if (head.out.trim() === b.sha) {
+    return { error: `el repo hermano ${nombre} no tiene commits propios sobre su rama principal (${b.rama}): no hay base que separe lo de la historia` };
+  }
+  const ms = Date.parse(desde || '');
+  if (!Number.isFinite(ms)) return { error: `sin la hora de arranque de la corrida no sé qué del repo hermano ${nombre} es de antes` };
+  const r = git(raiz, ['rev-list', '-1', '--first-parent', `--before=@${Math.floor(ms / 1000)}`, b.sha]);
+  if (r.error || r.status !== 0) return { error: `no pude leer la rama principal del repo hermano ${nombre} al arrancar la corrida${r.error ? ` (${r.error})` : ''}` };
+  const sha = r.out.trim();
+  if (!sha) return { error: `la rama principal del repo hermano ${nombre} no tiene commits anteriores al arranque de la corrida` };
+  return { ref: sha };
 }
 
 /** Si `rel` estaba en `ref` de `raiz`, cuántos renglones tiene hoy y qué renglones cambió la historia (ver `comprobar`). */
@@ -115,7 +122,7 @@ function comprobar(lista, { repo, marker = null } = {}) {
   }
   let real = raiz;
   try { real = fs.realpathSync(raiz); } catch (_e) { /* queda la que dio git */ }
-  // los hermanos y sus bases, sólo si algún archivo no está en el repo de la historia
+  // los hermanos y sus bases se leen una vez, sólo si hay algo que cotejar
   let hermanos = null;
   const deHermanos = () => {
     if (hermanos) return hermanos;
@@ -126,9 +133,20 @@ function comprobar(lista, { repo, marker = null } = {}) {
     return hermanos;
   };
   const bases = new Map();
-  const baseDe = (r) => { if (!bases.has(r)) bases.set(r, baseDelHermano(r)); return bases.get(r); };
+  const baseDe = (r) => { if (!bases.has(r)) bases.set(r, baseDelHermano(r, marker && marker.startedAt)); return bases.get(r); };
   const cache = new Map();
   const enLaHistoria = new Map();
+  /** Lo que da el cotejo en un repo: null si cae fuera de lo que cambió la historia, o el motivo por el que no. */
+  const cotejar = ({ raiz: r, ref, rel }, line) => {
+    const clave = `${r}\0${rel}`;
+    if (!cache.has(clave)) cache.set(clave, cotejoDe(r, ref, rel));
+    const c = cache.get(clave);
+    if (c.error) return c.error;
+    if (c.nuevo) return `${rel} no estaba en la base: lo agregó la historia`;
+    const renglon = line !== null && c.renglones !== null && line <= c.renglones ? line : null;
+    if (renglon === null) return c.rangos.length ? `sin renglón, en ${rel}, que lo cambió la historia` : null;
+    return c.rangos.some(([a, z]) => renglon >= a && renglon <= z) ? `${rel}:${renglon} lo cambió la historia` : null;
+  };
   for (const f of lista) {
     const { file, line } = dondeEsta(f);
     if (!file) { rechazados.push({ f, motivo: 'no dice en qué archivo está' }); continue; }
@@ -137,39 +155,40 @@ function comprobar(lista, { repo, marker = null } = {}) {
     if (rel.startsWith('..') || path.isAbsolute(rel)) rel = path.relative(real, abs);
     const adentro = !(rel.startsWith('..') || path.isAbsolute(rel));
     rel = rel.split(path.sep).join('/');
-    // del repo de la historia si está ahí, en disco o en su base (uno que la historia borró); si no, del hermano que lo tiene
-    let donde = null;
+    // dónde vive: en el repo de la historia (en disco o en su base: uno que la historia borró) y en cada hermano que la tiene
+    const donde = [];
     if (adentro) {
       if (!enLaHistoria.has(rel)) {
         let esta = fs.existsSync(path.join(raiz, rel));
         if (!esta) { const c = git(raiz, ['cat-file', '-e', `${b.ref}:${rel}`]); esta = !c.error && c.status === 0; }
         enLaHistoria.set(rel, esta);
       }
-      if (enLaHistoria.get(rel)) donde = { raiz, ref: b.ref, rel };
+      if (enLaHistoria.get(rel)) donde.push({ raiz, ref: b.ref, rel });
     }
-    if (!donde) {
-      const h = deHermanos();
-      const d = h.error ? null : h.cr.resolveDeclared(file, raiz, h.roots);
-      if (d && d.where === 'companion') {
-        const bh = baseDe(d.root);
-        if (bh.error) { rechazados.push({ f, motivo: bh.error }); continue; }
-        donde = { raiz: d.root, ref: bh.ref, rel: d.rel };
-      } else if (adentro) donde = { raiz, ref: b.ref, rel };
-      else { rechazados.push({ f, motivo: `${file} no está en el repo de la historia${h.error ? ` y ${h.error}` : ' ni en sus hermanos'}` }); continue; }
+    const h = deHermanos();
+    if (h.error) { rechazados.push({ f, motivo: `${h.error}: no sé si ${file} vive también en un hermano` }); continue; }
+    let motivo = null;
+    for (const c of h.roots) {
+      let enEl = null;
+      if (donde.length) {
+        // la misma ruta en el hermano: resolveDeclared se queda con la del repo de la historia
+        if (fs.existsSync(path.join(c, rel))) enEl = { root: h.cr.real(c), rel };
+      } else {
+        const d = h.cr.resolveDeclared(file, raiz, [c]);
+        if (d.where === 'companion') enEl = { root: d.root, rel: d.rel };
+      }
+      if (!enEl) continue;
+      const bh = baseDe(enEl.root);
+      if (bh.error) { motivo = bh.error; break; }
+      donde.push({ raiz: enEl.root, ref: bh.ref, rel: enEl.rel });
     }
-    const clave = `${donde.raiz}\0${donde.rel}`;
-    if (!cache.has(clave)) cache.set(clave, cotejoDe(donde.raiz, donde.ref, donde.rel));
-    const c = cache.get(clave);
-    const r = donde.rel;
-    if (c.error) { rechazados.push({ f, motivo: c.error }); continue; }
-    if (c.nuevo) { rechazados.push({ f, motivo: `${r} no estaba en la base: lo agregó la historia` }); continue; }
-    const renglon = line !== null && c.renglones !== null && line <= c.renglones ? line : null;
-    if (renglon === null) {
-      if (c.rangos.length) rechazados.push({ f, motivo: `sin renglón, en ${r}, que lo cambió la historia` });
-      else aceptados.push(f);
-      continue;
+    if (motivo) { rechazados.push({ f, motivo }); continue; }
+    if (!donde.length) {
+      if (adentro) donde.push({ raiz, ref: b.ref, rel });
+      else { rechazados.push({ f, motivo: `${file} no está en el repo de la historia ni en sus hermanos` }); continue; }
     }
-    if (c.rangos.some(([a, z]) => renglon >= a && renglon <= z)) rechazados.push({ f, motivo: `${r}:${renglon} lo cambió la historia` });
+    for (const d of donde) { motivo = cotejar(d, line); if (motivo) break; }
+    if (motivo) rechazados.push({ f, motivo });
     else aceptados.push(f);
   }
   return { aceptados, rechazados };
