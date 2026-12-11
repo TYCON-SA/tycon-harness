@@ -132,7 +132,7 @@ function lanzamientosDelModo({ marker, start, expected, say }) {
     if (!marker || !marker.workMode) return {};
     const lanz = start && start.lanzamientos_del_modo && typeof start.lanzamientos_del_modo === 'object' ? start.lanzamientos_del_modo : null;
     if (!lanz) {
-      say('reviewers-run: la corrida tiene modo de trabajo, pero el set de la vuelta no trae sus lanzamientos (lo arma `pipeline.js advisors` o `smart-reloop`): lanzo como siempre.');
+      say('reviewers-run: la ejecución tiene modo de trabajo, pero el set de la vuelta no trae sus lanzamientos (lo arma `pipeline.js advisors` o `smart-reloop`): lanzo como siempre.');
       return {};
     }
     const org = require('./pipeline-models.js').orgModels().data;
@@ -150,7 +150,7 @@ function lanzamientosDelModo({ marker, start, expected, say }) {
     }
     return out;
   } catch (e) {
-    say(`reviewers-run: no pude leer el modo de la corrida (${(e && e.message) || e}): lanzo como siempre.`);
+    say(`reviewers-run: no pude leer el modo de la ejecución (${(e && e.message) || e}): lanzo como siempre.`);
     return {};
   }
 }

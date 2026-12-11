@@ -829,7 +829,7 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     fs.appendFileSync(archivo, '{roto\n');
     const conRoto = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
     assert.match(conRoto, /Revisores automáticos: equilibrado, esfuerzo medio/);
-    assert.match(conRoto, /ojo: 1 renglón\(es\) ilegible\(s\) en models-launched\.jsonl/);
+    assert.match(conRoto, /ojo: 1 renglón ilegible en models-launched\.jsonl/);
     // el registro del gancho que está y no se puede leer: se dice que falta el cruce
     const registro = path.join(E.estado(), 'advisor-runs', 's-prline.jsonl');
     fs.rmSync(registro);
@@ -860,7 +860,7 @@ test('T11b WorkModeChoice_PrLine_SinMarcador_NoDependeDeQuienLoCorre @story-9.13
     fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
     fs.writeFileSync(path.join(estado, 'active', 'roto.json'), '{roto');
     const conRoto = WMC.prLine({ repo: E.dir, casa: E.casa, env: { CLAUDE_CODE_SESSION_ID: 'x' } }).lines.join('\n');
-    assert.match(conRoto, /Revisar la historia: no medido \(1 marcador\(es\) de corrida ilegible\(s\)\)/);
+    assert.match(conRoto, /Revisar la historia: no medido \(1 marcador de ejecución ilegible\)/);
   } finally { MR13().limpiar(); }
 });
 

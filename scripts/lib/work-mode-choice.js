@@ -534,7 +534,7 @@ function modeloYEsfuerzo({ repo, reg, casa, base }) {
       const cuando = Date.parse(m.lastTouch || m.startedAt || '') || 0;
       if (!marker || cuando >= (Date.parse(marker.lastTouch || marker.startedAt || '') || 0)) { marker = m; sid = f.replace(/\.json$/, ''); }
     }
-    if (!marker && marcadoresRotos) ilegibles.push(`${marcadoresRotos} marcador(es) de corrida ilegible(s)`);
+    if (!marker && marcadoresRotos) ilegibles.push(marcadoresRotos === 1 ? '1 marcador de ejecución ilegible' : `${marcadoresRotos} marcadores de ejecución ilegibles`);
     let rows = [];
     let problem = null;
     let hookLines = [];

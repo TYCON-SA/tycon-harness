@@ -52,7 +52,7 @@ function modeloDeLaRevision(marker, { casa, runDir, env = process.env } = {}) {
     if (err) process.stderr.write(`⚠️  no pude anotar el lanzamiento de la revisión del plan (${err}): el pedido va a decir «sin lanzamientos anotados»\n`);
     return l.disponible === true ? { model: l.model, ...(l.effort ? { effort: l.effort } : {}) } : { model: MODELO };
   } catch (e) {
-    process.stderr.write(`⚠️  el modo de la corrida está en el marcador, pero no pude resolver el modelo de la revisión del plan (${String((e && e.message) || e).split('\n')[0]}): va como hoy (${MODELO})\n`);
+    process.stderr.write(`⚠️  el modo de la ejecución está en el marcador, pero no pude resolver el modelo de la revisión del plan (${String((e && e.message) || e).split('\n')[0]}): va como hoy (${MODELO})\n`);
     return { model: MODELO };
   }
 }

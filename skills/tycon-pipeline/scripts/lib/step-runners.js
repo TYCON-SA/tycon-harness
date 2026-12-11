@@ -223,10 +223,10 @@ function copiaDeLaCorrida(marker, { casa, log, onProblem } = {}) {
   if (!wm) return null;
   const decir = (motivo) => { if (typeof onProblem === 'function') onProblem(`el modo «${wm.nombre || wm.id}» está en el marcador, pero ${motivo}: los lanzamientos van como hoy`); };
   try {
-    if (!marker.repoPath) { decir('el marcador no dice el repo de la corrida'); return null; }
+    if (!marker.repoPath) { decir('el marcador no dice el repo de la ejecución'); return null; }
     const reg = require('./run-mode.js').modeOf({ repo: marker.repoPath, tanda: wm.tanda == null ? null : wm.tanda, ...(casa ? { casa } : {}), ...(log ? { log } : {}) });
     if (!reg) { decir('no encontré su registro aceptado en la rama (o no se pudo leer: gates.log, mode-read-failed)'); return null; }
-    if (reg.huella_modo !== wm.huella_modo) { decir('su registro cambió desde que arrancó la corrida (otra huella)'); return null; }
+    if (reg.huella_modo !== wm.huella_modo) { decir('su registro cambió desde que arrancó la ejecución (otra huella)'); return null; }
     if (!isObject(reg.copia)) { decir('su registro no trae la copia del modo'); return null; }
     return reg.copia;
   } catch (e) {
@@ -266,7 +266,7 @@ function readLaunches(runDir) {
   const rows = text.split('\n').filter((l) => l.trim())
     .map((l) => { try { const r = JSON.parse(l); if (r && typeof r === 'object') return r; } catch (_) { /* roto: se cuenta abajo */ } rotos += 1; return null; })
     .filter(Boolean);
-  return { rows, problem: rotos ? `${rotos} renglón(es) ilegible(s) en ${LAUNCHES_FILE}` : null };
+  return { rows, problem: rotos ? `${rotos === 1 ? '1 renglón ilegible' : `${rotos} renglones ilegibles`} en ${LAUNCHES_FILE}` : null };
 }
 
 /** El renglón del archivo para un lanzamiento ya resuelto. */
